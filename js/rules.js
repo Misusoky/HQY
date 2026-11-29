@@ -1140,9 +1140,9 @@ function rankProgOf(s){
   p.lastRank=String((st.protagonist||{}).rank||'');
   return p;
 }
-function heirSeatCount(s){ // 在世皇嗣，加上已请脉确认的那一口
-  const n=Array.isArray((s||{}).heirs)?s.heirs.filter(h=>h&&h.name).length:0;
-  const p=(s||{}).pregnancy;
+function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认的身孕（兼容无 confirmed 字段的旧档）
+  const n=heirMine(s).length;
+  const p=s&&s.pregnancy;
   return n+(p&&p.confirmed!==false?1:0);
 }
 function rankLadder(s){
@@ -1164,13 +1164,17 @@ function rankLadder(s){
   const met=items.filter(x=>x.ok).length;
   const gateXun=gate.xun,xunOk=!!next&&xun>=gateXun; // 资历是硬门槛：在本阶熬够旬数，不占可凑的项
   const win=rankWindowAt(now),nextWinIn=nextRankWindow(now);
-  const breakOpen=!!prog.break&&((Number(st.turn)||0)-(Number(prog.breakTurn)||0))<=1; // 破格只留两旬
+  const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
+  const breakAge=turn-Number(prog.breakTurn);
+  const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
+  const ok=!!next&&met>=gate.need&&xunOk;
+  const canPush=ok&&(win.open||breakOpen)&&lastPush<turn&&!disguiseActive(st);
   return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,gateXun,xunOk,
-    ok:!!next&&met>=gate.need&&xunOk,xun,since:Number(prog.since)||0,
+    ok,canPush,xun,since:Number(prog.since)||0,
     windowOpen:!!win.open,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
-    lastDenied:Number(prog.lastDenied)||-99,lastPush:prog.lastPush==null?-99:Number(prog.lastPush)};
+    lastDenied:Number(prog.lastDenied??-99),lastPush};
 }
 function rankBlockText(L){ // 驳回原因：说清是缺实绩、缺资历，还是窗口没开
   if(!L||!L.next)return '';
@@ -1188,23 +1192,23 @@ function rankBrief(s){
   if(!st||!st.protagonist)return '';
   const L=rankLadder(st);
   if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
-  const now=xunSerial(st.time||{});
+  const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
   const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
   if(!L.xunOk)miss.push(`资历 ${L.xun}／${L.gateXun}旬`);
   const lines=[`\n【晋位·${L.cur}→${L.next}（${L.grade}）】
 已备 ${L.met}／${L.need} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}`];
-  if(L.lastDenied===st.turn)lines.push(`上一版擅自改了主控位份，被前端驳回（资未足）：本轮不得再写 protagonist.rank，改写这件事没成——谁压的、卡在哪一步、你怎么知道。`);
+  if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
   if(L.ok){
     const canNow=L.windowOpen||L.breakOpen;
     if(!canNow){
       lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
-    }else if(now-L.lastPush>=1){
+    }else if(turn-L.lastPush>=1){
       lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着（他近日心情极好，你挑这时开口，他肯松一松）':'，本旬正是季末晋位窗口'}：本旬必须让晋位上台面——风闻、廷议、拟名单、册文，或被人添一笔「再议」皆可；须有具体的人、文书或一道手续，并有人当场得失，不得只用一句「时机未到」带过。晋位一露头就有人不愿意：让反对者当场露面（卡名单、放话、抢差事、抬出中宫或太后），不许顺顺当当落地。成了写 statePatch["protagonist.rank"]="${rankWithGrade(L.next)}"，并写 statePatch.rankPush=true。被压住就不改位份，改写阻力（谁、为什么、下一步找谁），同样写 rankPush=true 与 rankBlock。`);
     }else{
-      lines.push(`资已足，但上一旬刚有进展：本旬可垫一层（跑手续、递话、听风声），不催着再升；若有人趁势下绊，就演这一手。`);
+      lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
     }
-  }else if(now-L.lastPush>=4&&L.met>=Math.max(1,L.need-1)){
+  }else if(turn-L.lastPush>=4&&L.met>=Math.max(1,L.need-1)){
     lines.push(`距上次进展已久：本旬须给一件与晋位相关的实际进展或明确阻力（谁替你说项、谁压着、走哪道手续），落到人、物或文书上；确有进展或受阻写 statePatch.rankPush=true，受阻另写 rankBlock。`);
   }
   lines.push(`功绩另记：查清一桩旧案、救驾、家族立功、诞育皇嗣等，写 statePatch["rankProg.merit"]＝现有功绩（${Math.round(Number(rankProgOf(st).merit)||0)}）＋1。位份升降由前端核准，资未足时不认你的改写。`);
@@ -2983,8 +2987,9 @@ const HEIR_TEACHERS={
   coach:{name:'内廷教习',subject:'body',silver:40,label:'健体'}
 };
 function heirMine(s){ // 主控能教养的：亲生或抚养
-  const st=s||state,p=st.protagonist||{};
-  return (Array.isArray(st.heirs)?st.heirs:[]).filter(h=>h&&(h.mother===p.name||h.raisedBy===p.name));
+  const st=s||state,name=st&&st.protagonist&&st.protagonist.name;
+  if(!name||!Array.isArray(st.heirs))return [];
+  return st.heirs.filter(h=>h&&h.name&&(h.mother===name||h.raisedBy===name));
 }
 function heirGain(h,kind){
   const at=(state.protagonist&&state.protagonist.attributes)||{};
@@ -3251,7 +3256,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='2026-11-28·琴列入曲目＋对话先定人＋子嗣系统'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='2026-11-29·晋位窗口与子嗣统计修复'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸：按位份每月下旬末由前端自动入账（单位：两） */
 const SALARY_BY_GRADE={'正一品':220,'从一品':150,'正二品':110,'从二品':80,'正三品':60,'从三品':45,'正四品':36,'从四品':28,'正五品':20,'从五品':15,'正六品':12,'从六品':10,'正七品':8,'从七品':6,'正八品':5,'从八品':4,'正九品':3,'从九品':2};
 const SALARY_TITLES=[[/皇后/,220],[/皇贵妃/,150],[/贵妃/,110],[/贤妃|良妃|淑妃|德妃/,80],[/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,45],[/贵嫔/,36],[/嫔/,28],[/贵人/,20],[/才人/,15],[/美人/,12],[/宝林/,10],[/常在/,8],[/答应/,6],[/选侍/,5],[/更衣/,4],[/采女/,3],[/官女子/,2],[/妃/,60]];

@@ -96,6 +96,20 @@ function advanceTime(t){ // 两旬制日历推进：上旬→同月下旬；下�
 }
 function applyPatch(patch){
   if(!patch)return[];
+  // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
+  patch={...patch};
+  const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
+  delete patch['protagonist.rank'];
+  if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
+    const {rank,...rest}=patch.protagonist;
+    patch.protagonist=rest;
+  }
+  if(patch.rankBreak!=null){
+    const grant=patch.rankBreak;
+    delete patch.rankBreak;
+    patch.rankBreak=grant;
+  }
+  if(typeof proposedRank==='string'&&proposedRank.trim())patch['protagonist.rank']=proposedRank.trim();
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
   let rankChanged=false;
@@ -151,7 +165,7 @@ function applyPatch(patch){
     }
     if(k==='turn')continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
-    if(k==='time')continue;  // 日历前端自管（两旬制固定规则，避免与模型重复推进）
+    if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
     if(k==='disguise')continue; // 易容由前端管理：模型回写整块会把本旬的脸冲掉
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]]);continue} // 行囊入库（前端合并件数）
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
@@ -222,7 +236,7 @@ function applyPatch(patch){
       continue}
     if(k==='rankBreak'){ // 帝意偶动或大功破格：资足、且宠爱到槛或功绩够，才开这一次口子（两旬有效）
       const L=rankLadder(state),prog=rankProgOf(state);
-      if((v===true||v==='true'||v===1)&&L.ok&&!prog.break&&(mlFavor(state)>=L.items[0].need||Number(prog.merit)>=2)){
+      if(!dgNow&&(v===true||v==='true'||v===1)&&L.ok&&!prog.break&&(mlFavor(state)>=L.items[0].need||Number(prog.merit)>=2)){
         prog.break=1;prog.breakTurn=state.turn;
         prog.breakNote=String(patch.rankBreakNote||'御前破格').slice(0,40);
       }
@@ -243,23 +257,8 @@ function applyPatch(patch){
         if(ni0>oi0+1&&Number(rankProgOf(state).merit)<3)v=rankWithGrade(RANK_ORDER[L.idx+1]); // 一次只升一级：连跳须大功
       }
     }
-    if(k==='protagonist'&&v&&typeof v==='object'&&v.rank){ // 整块写 protagonist 时同样过闸：只丢 rank，别的字段照收
-      const cur=String((state.protagonist||{}).rank||'');
-      if(rankScoreOf(v.rank)>rankScoreOf(cur)){
-        const L=rankLadder(state);
-        if(!L.ok||!(L.windowOpen||L.breakOpen)){
-          const prog=rankProgOf(state);
-          prog.denied=(Number(prog.denied)||0)+1;prog.lastDenied=state.turn;
-          prog.block=rankBlockText(L)||'晋位未准';
-          v=Object.assign({},v);delete v.rank;
-          if(!Object.keys(v).length)continue;
-        }else if(rankScoreOf(v.rank)>L.idx+1&&Number(rankProgOf(state).merit)<3){
-          v=Object.assign({},v);v.rank=rankWithGrade(RANK_ORDER[L.idx+1]);
-        }
-      }
-    }
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
-    if(/^rankProg\.(since|lastPush|denied|lastDenied|lastRank)$/.test(k))continue; // 晋位排期字段由前端管，模型只能写功绩
+    if(/^rankProg(?:\.|$)/.test(k)&&k!=='rankProg.merit')continue; // 晋位排期字段由前端管，模型只能写功绩
     if(k==='rankProg.merit'&&typeof v==='number'){
       v=Math.max(0,Math.min(9,Math.round(v)));
       const prog=rankProgOf(state),before=Number(prog.merit)||0;
@@ -275,11 +274,12 @@ function applyPatch(patch){
     const rankBefore=(k==='protagonist.rank')?String(((state.protagonist||{}).rank)||''):'';
     setPath(state,k,v);
     if(k==='protagonist.rank'){
+      if(v===rankBefore)continue;
       majors.push('位份变动');
       if(state.protagonist)state.protagonist.salary=`每月${monthlySalaryFor(v)}两，月初份例领取`;
       rankChanged=true;
       const ni=rankScoreOf(v),oi=rankScoreOf(rankBefore),prog=rankProgOf(state);
-      prog.since=xunSerial(state.time);prog.block='';prog.lastPush=state.turn;
+      prog.since=xunSerial(state.time);prog.block='';prog.lastPush=state.turn;delete prog.lastDenied;
       prog.break=0;prog.breakNote=''; // 破格口子用过即收
       if(ni>oi){ // 晋位：威势随位份起，功绩折一件
         const at=state.protagonist.attributes||(state.protagonist.attributes={});
@@ -1260,7 +1260,10 @@ const Game={
     }
     if(woo&&state.openingWoo)state.openingWoo.done=true;
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
-    if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!fest&&!dueNow.length)return;
+    if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!fest&&!dueNow.length){
+      this.seekPromotion();
+      return;
+    }
     const items=fest?'':[...adj.stale.map(p=>`「${p.title}」`),...adj.pendStale.map(x=>pendText(x))].join('；');
     let msg=`第${xunNo()}旬旬首：`;
     if(fest)msg+=`本旬逢固定节宴「${fest.name}」（${fest.scale}，${festWhen(fest)}必至），宴照常开、照常散。`;
@@ -1278,6 +1281,22 @@ const Game={
     else msg+='玩家点「结束对话」后统一结算本旬；';
     const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
     this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+  },
+  seekPromotion(){ // 空闲旬首先议位；若有其他主戏，散场后可从状态页发起
+    if(!state||phase!=='FOCUS_SELECT'||this._questOpen||!rankLadder(state).canPush)return;
+    UI.closeSheet();
+    if(this._questOpen)return;
+    const who=emperorSceneId();
+    this._lastAdj=null;
+    this._lastInterlude=null;
+    this._lastFocus='晋位议事';
+    phase='NARRATING';
+    this.showIncident({
+      _promotion:true,eventSource:'晋位议事',narrative:'内廷把拟定的册封名册送到了御前。传话的人引你进殿回话。',
+      hasEvent:true,scene:{state:'ongoing',who,where:'养心殿',line:'帝按住案上的名册，抬眼道：“这次议你的位份，有人赞成，也有人还没签字。你有何话要说？”'},
+      options:[{text:'陈明自己的资历与实绩，请帝当面定夺。'},{text:'先问还有哪一道手续未过，再据实回话。'}]
+    });
+    $('#incTitle').textContent='事发 · 晋位议事';
   },
   collapse(){ // 精力归零：当场昏迷，扣体质，弹窗确认后强制进入下一旬
     this.leavePlace();
@@ -1959,6 +1978,7 @@ const Game={
       scheme:Game._pendingScheme||null,schemeDone:false};
     Game._pendingScheme=null; // 只认本场：下一场不继承
     const adj0=Game._lastAdj||{};
+    sceneCtx.promotion=!!p._promotion;
     sceneCtx.banquet=p._fest||null; // 本场是照常过的节宴：群聊场，不锁单一对话人（由结算时按本轮裁决打标）
     if(!sceneCtx.banquet&&state&&state.npcMeets&&sceneCtx.who&&!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))){ // 会面账：亲疏档位据此封顶（宴席上人来人往，不算单独会面）
       state.npcMeets[sceneCtx.who]=(Number(state.npcMeets[sceneCtx.who])||0)+1;
@@ -2390,7 +2410,11 @@ const Game={
       :'';
     const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、威望、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一两句旁白即可，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${schemeAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
-    this.requestScene(msg,'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    const promotion=sceneCtx.promotion
+      ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列下一阶。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
+      :'';
+    const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
+    this.requestScene(msg+promotion+rank,'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';
@@ -2419,6 +2443,7 @@ const Game={
       sceneCtx.schemeDone=true;
       this.bubble('sys','',`【暗流结账】${schemeOutcomeText(result)}——后果已按你的应对与当场局势写实`);
     }
+    if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};
     finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj});
     body.scrollTop=body.scrollHeight;
     $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
