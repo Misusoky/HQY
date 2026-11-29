@@ -10,6 +10,7 @@
 | `css/game.css` | 封面、住处、宫城图、对话、面板和弹窗的样式 |
 | `js/content.js` | 世界书、叙事文风、提示词底稿、默认档与铺排诗句 |
 | `js/rules.js` | 宫中玩法规则、人物资料、世界生成和行动规则 |
+| `js/appearance.js`、`assets/appearance/` | 主角换装、位份校验和头像合成 |
 | `js/storage.js` | 设置、音乐、存档与旧档兼容 |
 | `js/model.js` | 拼装提示词、请求模型与解析结果 |
 | `js/ui.js` | 游戏界面和面板的显示 |

@@ -3256,7 +3256,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='2026-11-29·晋位窗口与子嗣统计修复'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='2026-11-29·主角外观试用版'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸：按位份每月下旬末由前端自动入账（单位：两） */
 const SALARY_BY_GRADE={'正一品':220,'从一品':150,'正二品':110,'从二品':80,'正三品':60,'从三品':45,'正四品':36,'从四品':28,'正五品':20,'从五品':15,'正六品':12,'从六品':10,'正七品':8,'从七品':6,'正八品':5,'从八品':4,'正九品':3,'从九品':2};
 const SALARY_TITLES=[[/皇后/,220],[/皇贵妃/,150],[/贵妃/,110],[/贤妃|良妃|淑妃|德妃/,80],[/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,45],[/贵嫔/,36],[/嫔/,28],[/贵人/,20],[/才人/,15],[/美人/,12],[/宝林/,10],[/常在/,8],[/答应/,6],[/选侍/,5],[/更衣/,4],[/采女/,3],[/官女子/,2],[/妃/,60]];
@@ -4089,7 +4089,6 @@ const AVATAR_SEX={emperor:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',cons
 function hashStr(s){let h=2166136261;const t=String(s||'');for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 function usedAvatars(s){ // 存档中已被占用的头像
   const used=new Set();
-  if(s.protagonist&&s.protagonist.avatar)used.add(s.protagonist.avatar);
   for(const id in s.npcs||{}){const n=s.npcs[id];if(n&&n.avatar)used.add(n.avatar)}
   const m=s.avatarMap||{};for(const k in m)if(m[k])used.add(m[k]);
   return used;
@@ -4250,10 +4249,6 @@ function avatarIsAcceptable(id,cat,traits,age){ // 旧档校正：身份、性�
   return true;
 }
 function enforceAvatarRules(s){ // 已分配头像的校正：停用图、跨身份、性别错配、性情相斥、年龄悬殊
-  const p=s.protagonist=s.protagonist||{};
-  const pcat=avatarCatFor(s,p.name,p.rank)||'consort';
-  const pid=avatarIdOf(p.avatar);
-  if(pid&&!avatarIsAcceptable(pid,pcat,p.personality,p.age))p.avatar='';
   for(const id in s.npcs||{}){
     const n=s.npcs[id];if(!n||!n.avatar)continue;
     const cat=avatarCatLive(s,id,n);
@@ -4266,12 +4261,11 @@ function enforceAvatarRules(s){ // 已分配头像的校正：停用图、跨身
     if(!aid||!avatarIsAcceptable(aid,avatarCatFor(s,name,''),[],null))delete m[name];
   }
 }
-function backfillAvatars(s){ // 旧档/缺配人物补头像：主控 → npc 档案 → 仅知名讳者（关系簿、配属宫人）
+function backfillAvatars(s){ // 旧档/缺配人物补头像：NPC 档案 → 仅知名讳者（关系簿、配属宫人）
   s.avatarMap=s.avatarMap||{};
   enforceAvatarRules(s);
   const p=s.protagonist=s.protagonist||{};
   const assign=[];
-  if(!p.avatar)assign.push({who:'__me__',cat:avatarCatFor(s,p.name,p.rank)||'consort',traits:p.personality,age:p.age}); // 主控头像随位份：妃位以上用高位档
   const byHash=(a,b)=>(hashStr(a)%997)-(hashStr(b)%997);
   for(const id of Object.keys(s.npcs||{}).sort(byHash)){
     const n=s.npcs[id];if(!n)continue;
@@ -4289,8 +4283,7 @@ function backfillAvatars(s){ // 旧档/缺配人物补头像：主控 → npc �
   const dealt=dealAvatars(assign,usedAvatars(s));
   for(const who in dealt){
     const v=dealt[who];
-    if(who==='__me__')p.avatar=v;
-    else if(who.startsWith('map::'))s.avatarMap[who.slice(5)]=v;
+    if(who.startsWith('map::'))s.avatarMap[who.slice(5)]=v;
     else if(s.npcs[who])s.npcs[who].avatar=v;
   }
 }
@@ -4298,10 +4291,8 @@ function syncAvatarsToRanks(){ // 位份升降后就地校正头像：降位不�
   if(!state)return;
   const p=state.protagonist;
   if(p){
-    const cat=avatarCatFor(state,p.name,p.rank)||'consort';
-    const aid=avatarIdOf(p.avatar);
-    if(aid&&!avatarIsAcceptable(aid,cat,p.personality,p.age))p.avatar='';
-    if(!p.avatar)p.avatar=giveAvatar(state,p.name,p.rank,p.personality,p.age,cat)||'';
+    Appearance.sync(p);
+    Appearance.refreshAvatars(p);
   }
   for(const id in state.npcs||{}){
     const n=state.npcs[id];if(!n||(!n.name&&!n.avatar))continue; // 只校正真有档案或已有脸的人，不给空壳补图
@@ -4312,10 +4303,8 @@ function syncAvatarsToRanks(){ // 位份升降后就地校正头像：降位不�
     if(!n.avatar)n.avatar=giveAvatar(state,id,n.rank||'',npcTraits(n),n.age,cat)||'';
   }
 }
-function avatarOf(who){ // 对话/面板取头像：主控 → npc 档案 → 仅知名讳映射；都没有返回 ''
+function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知名讳映射
   if(!who)return'';
-  const p=state&&state.protagonist;
-  if(p&&who===p.name)return p.avatar||'';
   const npcs=state&&state.npcs||{};
   // 称谓别名：正文里写「陛下」「中宫」时，仍取对应人物的脸，不要退成姓氏占位
   if(/^(陛下|皇上|圣人|官家|万岁|今上|帝)$/.test(String(who).trim())&&!npcs[who]){
@@ -4333,6 +4322,8 @@ function avatarOf(who){ // 对话/面板取头像：主控 → npc 档案 → �
   return '';
 }
 function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
+  const p=state?.protagonist;
+  if(p&&who&&who===p.name)return Appearance.avatarHtml(p,cls);
   const src=avatarOf(who);
   if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
@@ -4420,8 +4411,6 @@ function crRollSkills(){
 }
 function crRollEmpPersona(){cr.emperorPersona=''} // 帝设由玩家亲撰：骰子＝清空恢复，回到世界书库随机性情
 function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollPersona();crRollLook();crRollAttrs();crRollSkills()}
-function crAvatarCat(){return avatarClassOf('',CR_FAMILIES[cr.family].rank)||'consort'} // 候选池按位份定档：低位 consort／嫔及以上 consortHi
-function crAvatarValidate(){if(cr.avatar!=null&&!avatarFitsCat(cr.avatar,crAvatarCat()))cr.avatar=null} // 家世重掷、位份档变了：已选的脸作废回随机
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -4456,15 +4445,7 @@ function ensureNpcSkills(n,id){
   n.skills=out;
   return n.skills;
 }
-function crAvatarHtml(){ // 头像自选：按当前位份的池子摆开，不选＝入宫时随机
-  const cat=crAvatarCat();
-  const pool=avatarPoolOf(cat,true).slice().sort((a,b)=>a-b);
-  return `<div class="cr-avgrid"><button type="button" class="cr-av cr-av-rnd${cr.avatar==null?' on':''}" onclick="Game.crPickAvatar(null)">随机</button>${
-    pool.map(id=>`<button type="button" class="cr-av${cr.avatar===id?' on':''}" onclick="Game.crPickAvatar(${id})"><img src="${AV(id)}" alt="" loading="lazy"></button>`).join('')
-  }</div><div class="cr-note">${cat==='consortHi'?'高位妃嫔妆':'低位妃嫔妆'} · 候选按位份定档 · 入宫后随位份升降换装</div>`;
-}
 function renderCreator(){
-  crAvatarValidate();
   const fam=CR_FAMILIES[cr.family];
   const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
   $('#createBody').innerHTML=
@@ -4475,7 +4456,7 @@ function renderCreator(){
     row('出身',`<span class="cr-txt">${esc(cr.origin)}</span>`,'origin')+
     row('性情',`<div class="cr-tags">${normalizePersona(cr.persona).map(p=>`<span class="tag">${esc(p)}</span>`).join('')}</div>`,'persona')+
     row('容貌',`<span class="cr-txt">${esc(cr.look)}</span><div class="cr-note num">外貌 ${cr.attrs['外貌']}</div>`,'look')+
-    row('头像',crAvatarHtml(),'avatar')+
+    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${Appearance.initialAvatar}" alt="主角头像"></div></div>`+
     row('属性',`<div class="cr-attrs num">${Object.entries(cr.attrs).map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('')}</div>`,'attrs')+
     row('才艺',`<span class="cr-txt num">${Object.entries(cr.skills).map(([k,v])=>`${esc(k)} ${v}`).join('　')||'暂未开窍'}</span><div class="cr-note num">共 ${Object.values(cr.skills).reduce((a,b)=>a+b,0)} 点 · 余下诸艺可求师或往藏书阁另学</div>`,'skills')+
     `<div class="cr-row"><span class="cr-k">帝设</span><div class="cr-v cr-emp">
@@ -5926,16 +5907,16 @@ function buildOpeningWorld(proto){
     nextStep:'从住处安排第一旬生活重心'
   };
 
-  /* 开局头像：按身份、年龄与性情为每人（含主控）分配一张，全档不重复 */
+  Appearance.sync(protagonist);
+  /* 开局按身份、年龄与性情为 NPC 分配头像 */
   {const heirCat={};heirs.forEach(h=>heirCat[h.name]=(h.gender==='皇子'?'prince':'princess'));
-   const assign=[{who:'__me__',cat:avatarCatFor(state,'__me__',protagonist.rank)||'consort',traits:protagonist.personality,age:protagonist.age}];
+   const assign=[];
    for(const id in npcs){
      const cat=heirCat[id]||avatarCatFor(state,id,npcs[id].rank)||'consort';
      npcs[id].avatarCat=cat; // 记下发放时的身份池：皇嗣等泛称旧档回读时仍按皇子/皇女校验
      assign.push({who:id,cat,traits:npcTraits(npcs[id]),age:npcs[id].age});
    }
-   const dealt=dealAvatars(assign,cr.avatar?[AV(cr.avatar)]:[]); // 玩家选定的脸优先占位，其余按池分发、全局不重复
-   protagonist.avatar=cr.avatar?AV(cr.avatar):(dealt['__me__']||'');
+   const dealt=dealAvatars(assign);
    for(const id in npcs)npcs[id].avatar=dealt[id];}
 
   /* 开局隐秘：每个在册人物自带一两条秘密，是日后查证线与读心笺的交付物 */

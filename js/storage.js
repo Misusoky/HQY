@@ -303,7 +303,8 @@ function normalizeState(s){
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
   s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
-  backfillAvatars(s); // 头像：旧档主控/人物补配（新档在开局生成时已分配）
+  Appearance.sync(s.protagonist=s.protagonist||{});
+  backfillAvatars(s);
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   return s;
 }

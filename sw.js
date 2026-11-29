@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-9';
+const VERSION = 'hqy-10';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -9,6 +9,7 @@ const ASSETS = [
   './css/game.css',
   './js/content.js',
   './js/rules.js',
+  './js/appearance.js',
   './js/storage.js',
   './js/model.js',
   './js/ui.js',
@@ -17,6 +18,16 @@ const ASSETS = [
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/ui/cover.jpg',
   './assets/ui/map.jpg',
+  './assets/appearance/default-avatar.webp',
+  './assets/appearance/body.webp',
+  './assets/appearance/silver-plum.webp',
+  './assets/appearance/gilt-chrysanthemum.webp',
+  './assets/appearance/white-pearl.webp',
+  './assets/appearance/green-jade.webp',
+  './assets/appearance/pink-jacket.webp',
+  './assets/appearance/red-jacket.webp',
+  './assets/appearance/sage-skirt.webp',
+  './assets/appearance/teal-skirt.webp',
   './assets/rooms/suju.jpg',
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',

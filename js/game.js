@@ -101,7 +101,7 @@ function applyPatch(patch){
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,...rest}=patch.protagonist;
+    const {rank,appearance,avatar,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -165,6 +165,7 @@ function applyPatch(patch){
     }
     if(k==='turn')continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
+    if(/^protagonist\.(appearance|avatar)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
     if(k==='disguise')continue; // 易容由前端管理：模型回写整块会把本旬的脸冲掉
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]]);continue} // 行囊入库（前端合并件数）
@@ -535,10 +536,21 @@ const Game={
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
   rollCreator(field){ // 单项重掷
-    ({name:crRollName,age:crRollAge,family:()=>crRollFamily(),origin:crRollOrigin,persona:crRollPersona,look:crRollLook,attrs:crRollAttrs,skills:crRollSkills,empPersona:crRollEmpPersona,avatar:()=>{cr.avatar=null}}[field]||(()=>{}))();
+    ({name:crRollName,age:crRollAge,family:()=>crRollFamily(),origin:crRollOrigin,persona:crRollPersona,look:crRollLook,attrs:crRollAttrs,skills:crRollSkills,empPersona:crRollEmpPersona}[field]||(()=>{}))();
     renderCreator();
   },
-  crPickAvatar(id){cr.avatar=(id==null)?null:id;renderCreator()}, // 选脸：null＝随机；位份档不符的在渲染时自动作废
+  wearAppearance(outfit){
+    const p=state?.protagonist;
+    if(!p||!outfit)return false;
+    const valid=Appearance.outfitFor(p,outfit);
+    if(Appearance.slots.some(({id})=>valid[id]!==outfit[id]))return false;
+    p.appearance=valid;
+    const saved=safePoint?.state?.protagonist; // 对话期间也可保存穿搭，只更新回退点中的穿搭
+    if(saved)saved.appearance=Appearance.outfitFor(saved,valid);
+    persistCurrent();
+    Appearance.refreshAvatars(p);
+    return true;
+  },
   pickFamily(i){crRollFamily(i);renderCreator()},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
   crSetEmpPersona(v){cr.emperorPersona=String(v||'').slice(0,1000);const c=$('#crEmpCount');if(c)c.textContent=cr.emperorPersona.length+'/1000';syncEmpPresets('crEmpPersona')},

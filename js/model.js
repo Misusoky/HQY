@@ -51,7 +51,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist);
-    delete out.protagonist.avatar; // 头像由前端按身份分配
+    delete out.protagonist.avatar;
+    delete out.protagonist.appearance; // 穿搭由前端按位份校验
   }
   { // 易容：只送这张脸的名字、位份与形容；旬号与来源留在前端
     const dg=disguiseActive(s);

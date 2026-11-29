@@ -1049,14 +1049,22 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
+    this.appearanceDraft=null;
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     flushQuestQueue(); // 面板关掉后，排队的主线弹窗可以出来了
   },
   renderSheet(name,param){
     if(name==='吩咐'){gongPane='吩咐';name='宫务'}
+    this.appearanceDraft=null;
     $('#sheetTitle').textContent=name;
     const B=$('#sheetBody');
     if(name==='状态')B.innerHTML=this.sheetStatus();
+    else if(name==='外观'){
+      this.appearanceDraft={player:state.protagonist,outfit:Appearance.outfitFor(state.protagonist)};
+      B.innerHTML=this.sheetAppearance(this.appearanceDraft);
+      this.paintAppearance();
+      Appearance.preload().catch(()=>{}); // 把未选部件也备好，换装时直接重绘
+    }
     else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -1155,7 +1163,58 @@ const UI={
     ];
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
-    return this.splitPanes('状态',panes)+'<div class="sheet-note">剧情账、待续与六宫动向在顶栏时间处。</div>';
+    const portrait=`<button type="button" class="status-appearance" onclick="UI.goSheet('外观')">
+      ${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span><span class="status-appearance-link">外观 ›</span></button>`;
+    return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">剧情账、待续与六宫动向在顶栏时间处。</div>';
+  },
+  sheetAppearance({player,outfit}){
+    const groups=Appearance.slots.map(({id,label,items})=>`<fieldset class="appearance-slot">
+      <legend>${label}</legend><div class="appearance-choices">${items.map(item=>{
+        const locked=!Appearance.allowed(item,player.rank);
+        return `<button type="button" data-slot="${id}" data-item="${item.id}" aria-pressed="${outfit[id]===item.id}"
+          ${locked?'disabled':''} onclick="UI.pickAppearance(this)"><span>${item.name}</span>
+          ${locked?`<small>${item.minRank}及以上</small>`:''}</button>`;
+      }).join('')}</div></fieldset>`).join('');
+    return `<div class="appearance">
+      <div class="appearance-top"><button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回状态</button>
+        <span>${esc(player.rank||'—')}</span></div>
+      <div class="appearance-grid">
+        <div class="appearance-previews">
+          <div class="appearance-frame"><canvas id="appearancePortrait" width="${Appearance.width}" height="${Appearance.height}" role="img" aria-label="全身立绘预览"></canvas></div>
+          <div class="appearance-avatar"><canvas id="appearanceAvatar" width="${Appearance.avatarSize}" height="${Appearance.avatarSize}" role="img" aria-label="头像预览"></canvas><span>头像</span></div>
+        </div>
+        <div class="appearance-controls">${groups}
+          <p class="appearance-error" role="status" hidden>外观图片未能载入。<button type="button" onclick="UI.paintAppearance()">重试</button></p>
+          <button type="button" class="btn btn-primary" id="appearanceSave" onclick="UI.confirmAppearance()" disabled>确认穿搭</button>
+        </div>
+      </div></div>`;
+  },
+  pickAppearance(btn){
+    const draft=this.appearanceDraft;
+    if(!draft||draft.player!==state?.protagonist)return;
+    const {slot,item}=btn.dataset;
+    const choice=Appearance.slots.find(s=>s.id===slot)?.items.find(i=>i.id===item);
+    if(!choice||!Appearance.allowed(choice,draft.player.rank))return;
+    draft.outfit={...draft.outfit,[slot]:item};
+    btn.closest('.appearance-choices').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+    this.paintAppearance();
+  },
+  async paintAppearance(){
+    const draft=this.appearanceDraft;
+    if(!draft)return;
+    const outfit=draft.outfit,portrait=$('#appearancePortrait'),avatar=$('#appearanceAvatar'),save=$('#appearanceSave');
+    const error=save.parentElement.querySelector('.appearance-error');
+    const current=()=>this.appearanceDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
+    save.disabled=true;error.hidden=true;
+    try{
+      if(await Appearance.paint(outfit,portrait,avatar,current))save.disabled=false;
+    }catch(e){if(current())error.hidden=false}
+  },
+  confirmAppearance(){
+    const draft=this.appearanceDraft;
+    if(!draft||draft.player!==state?.protagonist||$('#appearanceSave').disabled)return;
+    if(Game.wearAppearance(draft.outfit))this.sheetBack();
+    else this.renderSheet('外观'); // 预览后位份若有变动，重新按当前位份显示可用部件
   },
   rankPaneHtml(){ // 晋位：五样之资任凑 N 项，资历单算；窗口与破格写清楚
     const L=rankLadder(state);
