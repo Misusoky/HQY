@@ -5,7 +5,7 @@
     python3 -m venv /tmp/fv && /tmp/fv/bin/pip install fonttools brotli
     /tmp/fv/bin/python tools/subset-font.py
 
-取字范围：项目里出现过的全部汉字（index.html、文案原料、docs、存档）+ GB2312 一级常用字
+取字范围：页面、样式、脚本、文案原料、文档与存档里的汉字 + GB2312 一级常用字
 + ASCII + 常用标点。界面新增文案若出现回落字体，多半是这个字的字形不在子集里，重跑即可。
 完整字库 assets/fonts/zhuque-fangsong.woff2 只作底本，不要在前端引用。
 """
@@ -20,6 +20,8 @@ FULL = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong.woff2')
 OUT = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong-subset.woff2')
 
 SOURCES = [os.path.join(ROOT, n) for n in ('index.html', 'AGENTS.md', 'README.md')]
+SOURCES += glob.glob(os.path.join(ROOT, 'css', '**', '*.css'), recursive=True)
+SOURCES += glob.glob(os.path.join(ROOT, 'js', '**', '*.js'), recursive=True)
 SOURCES += glob.glob(os.path.join(ROOT, '宫斗模拟器原料', '*'))
 SOURCES += glob.glob(os.path.join(ROOT, 'docs', '*'))
 SOURCES += glob.glob(os.path.join(ROOT, '*.json'))

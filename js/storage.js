@@ -1,0 +1,443 @@
+/* 设置、音乐、存档与旧档兼容 */
+
+/* ============================================================ 设置 */
+const SET_KEY='sgd_settings';
+const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',settleModel:'',slimSettle:true,theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],fastRoutine:true};
+function loadSettings(){
+  try{return Object.assign({},DEFAULT_SETTINGS,JSON.parse(localStorage.getItem(SET_KEY)||'{}'))}
+  catch(e){return Object.assign({},DEFAULT_SETTINGS)}
+}
+function saveSettings(s){localStorage.setItem(SET_KEY,JSON.stringify(s));applyTheme()}
+function applyTheme(){const t=loadSettings().theme;document.documentElement.dataset.theme=t==='auto'?'':t}
+applyTheme();
+/* 常用接口：最多三份快照（地址＋模型＋Key＋流式）。切换只写回本机设置，不动存档。
+   去重按「地址＋模型＋Key」三样全同；同一份再存一次即覆盖。 */
+const API_PROFILES_MAX=3;
+function apiHostOf(u){
+  const raw=String(u||'').trim();
+  try{return new URL(raw).host||raw}
+  catch(e){return raw.replace(/^https?:\/\//,'').replace(/\/.*$/,'')||'自定义接口'}
+}
+function readApiProfiles(){
+  const list=loadSettings().apiProfiles;
+  return (Array.isArray(list)?list:[]).filter(p=>p&&p.baseUrl).slice(0,API_PROFILES_MAX);
+}
+function writeApiProfiles(list){
+  const s=loadSettings();s.apiProfiles=list.slice(0,API_PROFILES_MAX);saveSettings(s);
+}
+function apiProfileTail(key){const k=String(key||'');return k?('密钥 …'+k.slice(-4)):'未填密钥'}
+function apiProfileActive(p,s){
+  return !!p&&p.baseUrl===s.baseUrl&&(p.model||'deepseek-chat')===(s.model||'deepseek-chat')
+    &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false);
+}
+
+/* ============================================================ BGM
+   曲目按加入顺序命名：一、二、三……；新增曲目只需在 BGM_TRACKS 末尾追加一项。
+   默认开启，受浏览器自动播放限制，首次点击页面后启动；设置里可随时切换曲目、开关与变速率。 */
+const BGM_TRACKS=[
+  {id:1,name:'一',src:'assets/audio/bgm.m4a'},
+  {id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'}
+];
+const BGM=(()=>{
+  const FADE_MS=800,VOL=0.6;
+  let audio=null,timer=null,playing=false,rate=1,track=1;
+  function meta(id){return BGM_TRACKS.find(t=>t.id===id)||BGM_TRACKS[0]}
+  function ensure(id){ // 始终复用同一个 audio 元素：iOS 切曲时新建元素容易被拦成"无声"
+    const m=meta(id||track);
+    if(!audio){
+      audio=new Audio();
+      audio.loop=true;audio.preload='auto';
+      audio.volume=0;audio.playbackRate=rate;
+      try{audio.setAttribute('playsinline','');audio.style.display='none';document.body.appendChild(audio)}catch(e){} // 挂进 DOM：iOS 对游离的 audio 切源更挑剔
+    }
+    if(audio.dataset.track!==String(m.id)){
+      try{audio.pause()}catch(e){}
+      audio.src=m.src;
+      audio.dataset.track=String(m.id);
+      try{audio.load()}catch(e){}
+    }
+    track=m.id;
+    return true;
+  }
+  function fadeTo(v){
+    clearInterval(timer);
+    timer=setInterval(()=>{
+      if(!audio){clearInterval(timer);return}
+      const d=1/(FADE_MS/100); // 每 100ms 一步，FADE_MS 内线性淡完
+      let nv=audio.volume+(v>audio.volume?d:-d);
+      if(Math.abs(nv-v)<=d){nv=v;clearInterval(timer)}
+      audio.volume=Math.max(0,Math.min(1,nv));
+    },100);
+  }
+  function playNow(){
+    ensure(track);playing=true;
+    clearInterval(timer);
+    audio.playbackRate=rate;
+    try{audio.volume=VOL}catch(e){} // 直接给足音量：不把出声与否押在 play() 的 promise 上
+    const p=audio.play();
+    if(p&&p.catch)p.catch(err=>{
+      playing=false;
+      const nm=(err&&(err.name||err.message))||'未知';
+      toast(err&&err.name==='NotAllowedError'?'浏览器拦住了播放：点一下页面再试':'背景音乐播放失败：'+nm);
+    });
+  }
+  function start(){if(playing)return;playNow()}
+  function stop(){if(!playing)return;playing=false;
+    fadeTo(0);setTimeout(()=>{if(!playing&&audio)audio.pause()},FADE_MS+100);}
+  function setTrack(id,play){ // play=undefined 只换曲；true 立即播放；false 只记曲目不播
+    id=Number(id)||1;
+    if(!BGM_TRACKS.some(t=>t.id===id))id=BGM_TRACKS[0].id;
+    const wasPlaying=playing;
+    clearInterval(timer);
+    ensure(id);
+    if(play===false||(!wasPlaying&&play!==true)){playing=false;try{audio.pause()}catch(e){}return}
+    playNow();
+  }
+  document.addEventListener('visibilitychange',()=>{ // 切后台暂停，回来自动续
+    if(!audio)return;
+    if(document.hidden)audio.pause();else if(playing)audio.play().catch(()=>{});});
+  return{start,stop,setTrack,
+    setRate(v){rate=Math.max(0.5,Math.min(1.5,v||1));if(audio)audio.playbackRate=rate;},
+    get playing(){return playing},
+    get track(){return track},
+    get current(){return meta(track)}};
+})();
+function applyBgm(){
+  const s=loadSettings();
+  if(s.bgm!==false){BGM.setTrack(s.bgmTrack||1,false);BGM.start()}
+  else BGM.stop();
+}
+document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次点击后按设置启动（绕开自动播放限制）
+
+/* ============================================================ 存档 */
+const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
+function persistCurrent(){if(!state)return;try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
+function loadCurrent(){try{const raw=localStorage.getItem(SV.cur);if(!raw)return null;const p=JSON.parse(raw);return{state:p.state,history:p.history||[]}}catch(e){return null}}
+function saveToSlot(i,auto){
+  if(!state)return false;
+  const log=(history.length&&history[history.length-1].log)||state.lastNode||'';
+  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history}));return true}
+  catch(e){return false}
+}
+function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把本机当前进度复制进手动档
+  try{
+    const p=JSON.parse(localStorage.getItem(SV.cur)||'null');
+    if(!p||!p.state)return false;
+    const log=(p.history&&p.history.length&&p.history[p.history.length-1].log)||p.state.lastNode||'';
+    localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,state:p.state,history:p.history||[]}));
+    return true;
+  }catch(e){return false}
+}
+function loadFromSlot(key){
+  try{const p=JSON.parse(localStorage.getItem(key));if(!p||!p.state)return false;
+    state=normalizeState(p.state);history=p.history||[];
+    persistCurrent();return true}catch(e){return false}
+}
+const HAREM_TITLE_WORDS=['皇贵妃','贵妃','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','贤妃','良妃','淑妃','德妃','妃','嫔','贵人','美人','才人','宝林','常在','答应','选侍','更衣','采女','官女子'];
+function npcRealName(n,used){ // 旧档里「姓+位份」的称谓补一个稳定本名；已是本名的原样返回
+  const raw=String(n&&n.name||'').trim();
+  if(!raw)return '';
+  let surname='';
+  const q=raw.match(/^皇后(.+?)氏$/);
+  if(q)surname=q[1];
+  if(!surname)for(const t of HAREM_TITLE_WORDS){
+    if(raw.length>t.length&&raw.endsWith(t)){surname=raw.slice(0,-t.length);break}
+  }
+  const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.givenNames))?WORLD_LIB.givenNames:[];
+  if(!surname||surname.length>1||!pool.length)return raw;
+  const start=hashStr('npc:'+raw)%pool.length;
+  for(let k=0;k<pool.length;k++){
+    const cand=surname+pool[(start+k)%pool.length];
+    if(!used.has(cand)){used.add(cand);return cand}
+  }
+  return raw;
+}
+function ensureNpcRealNames(s){ // 幂等：已有本名不动，缺的按名讳哈希稳定补齐
+  const npcs=(s&&s.npcs)||{};
+  const used=new Set();
+  for(const id in npcs){const n=npcs[id];if(!n)continue;if(n.name)used.add(n.name);if(n.realName)used.add(n.realName)}
+  const emperorName=s.world&&s.world.emperor&&s.world.emperor.name;
+  for(const id in npcs){
+    const n=npcs[id];if(!n||typeof n!=='object'||n.realName)continue;
+    if(emperorName&&(n.name==='皇帝'||id==='皇帝')){n.realName=emperorName;continue}
+    n.realName=npcRealName(n,used)||n.name||id;
+  }
+}
+function normalizeState(s){
+  s.npcs=(s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs))?s.npcs:{};
+  ensureDecor(s); // 装潢：旧档/新档补默认房间
+  s.items=(s.items&&typeof s.items==='object')?s.items:{};
+  s.relationships=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
+  if(!Number(s.lastConsortYear))s.lastConsortYear=Number((s.time&&s.time.year)||0); // 每年新人：旧档从当前年起算，不补发往年的秀女
+  ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计
+  s.system=(s.system&&typeof s.system==='object')?s.system:{shop:[]};
+  if(!Array.isArray(s.system.shop))s.system.shop=[];
+  if(!Array.isArray(s.secrets)){ // 旧档补隐秘账：在册人物各发一两条，只发一次
+    s.secrets=[];s.secretSeq=0;
+    for(const id in s.npcs){const n=s.npcs[id];if(n&&n.rank)secretAssignS(s,id,((n.profile||{}).traits)||[])}
+  }
+  { // 旧档把妃嫔池秘密错发给帝的，换发帝专用池：只换未掌握的（玩家已见过的留在账上，不改口）
+    const wEmp=String((((s||{}).world||{}).emperor)||{}).name||'';
+    const empKeys=[...new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})])]
+      .filter(k=>EMPEROR_ID_RE.test(String(k).trim())||(wEmp&&String(k)===wEmp));
+    for(const k of empKeys){
+      const foreign=(s.secrets||[]).filter(x=>x.who===k&&!x.learned&&!SECRET_POOL_EMPEROR.some(p=>p.text.split('{w}').join(k)===x.text));
+      if(!foreign.length)continue;
+      s.secrets=s.secrets.filter(x=>!foreign.includes(x));
+      secretAssignS(s,k,(((s.npcs||{})[k]||{}).profile||{}).traits||[],true);
+    }
+  }
+  s.time=s.time||{era:'元朔',year:1,month:3,xun:'上旬'};
+  if(!s.plotLedgerV1){migratePlotLedger(s);s.plotLedgerV1=true} // 一次性迁移须先于 pending 归一：此时剧情类条目还是字符串，模式才匹配得上；归一后再迁永远命中不了
+  s.pending=normalizePending(s.pending,s.turn);
+  if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
+  if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
+    s.energy=ENERGY_MAX;
+    s.turn=(typeof s.turn==='number'?s.turn:0)+1;
+  }
+  s.energy=Math.min(ENERGY_MAX,Math.round(s.energy));
+  if(typeof s.mealCount!=='number'||!(s.mealCount>=0))s.mealCount=0; // 本旬已传膳次数（每旬至多三次）
+  libState(s); // 藏书阁账目：旧档首次编目上架，缺项补齐
+  studioState(s); // 墨妙斋账目：旧档/新档补份例纸墨与作品记录
+  s.repertoire=Array.isArray(s.repertoire)?s.repertoire:[]; // 歌舞医的成品：曲目／舞段／医案
+  migratePieceItems(s); // 旧版功课成品若还在行囊，移入才艺面板
+  for(const id in s.npcs){ // 人物档案补全：旧档或模型新建的人物缺字段时人物谱会直接报错
+    const n=s.npcs[id];if(!n||typeof n!=='object')continue;
+    ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
+    if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
+    const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
+    pr.traits=normalizePersona(Array.isArray(pr.traits)?pr.traits:[]);
+    pr.biography=Array.isArray(pr.biography)?pr.biography:[];
+    pr.impressions=pr.impressions&&typeof pr.impressions==='object'?pr.impressions:{};
+    for(const who in pr.impressions)if(typeof pr.impressions[who]==='string')pr.impressions[who]={note:pr.impressions[who]};
+    pr.recent=Array.isArray(pr.recent)?pr.recent:[];
+    pr.depth=pr.depth||'初识';
+    const rk=String(n.rank||'');
+    if(!/皇帝|太后|皇嗣|皇子|皇女|宫女|太监|管事|姑姑|嬷嬷|太医|院判|医官|侍卫|总领|首领/.test(rk)&&/皇后|妃|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女|官女子/.test(rk)){
+      if(n.favor==null)n.favor=clamp01_100(8+rankScoreOf(rk)*2+(hashStr(n.name||id)%18)); // 旧档补帝宠
+      if(n.emperorStory==null)n.emperorStory='';
+      if(n.arc==null)n.arc='';
+      if(n.child==null)n.child=false;
+    }
+  }
+  ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
+  ensureFactions(s); // 派系账：由 world.factionLeaders 与人物归属折回；新档补领袖与成员
+  s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
+  s.world=(s.world&&typeof s.world==='object')?s.world:{};
+  if(s.world.emperor!=null&&typeof s.world.emperor!=='object')delete s.world.emperor; // 旧档脏数据兜底
+  if(s.world.emperor&&s.world.emperor.persona!=null){ // 帝设（玩家亲撰）：统一截断一千字
+    const ps=String(s.world.emperor.persona).slice(0,1000);
+    if(ps)s.world.emperor.persona=ps;else delete s.world.emperor.persona;
+  }
+  if(s.world.emperor&&s.world.emperor.persona)s.world.emperor.traits=''; // 帝设在档：随机性情清空——旧档里的「温和持重」之类会与帝设唱对台戏
+  if(typeof s.protagonist.maids==='string')s.protagonist.maids=s.protagonist.maids.split(/[、,，\s]+/).filter(Boolean);
+  if(!Array.isArray(s.protagonist.maids))s.protagonist.maids=[];
+  s.protagonist.personality=normalizePersona(s.protagonist.personality); // 旧档性情去重、归并近义、剔除相斥
+  s.protagonist.salary=`每月${monthlySalaryFor(s.protagonist.rank)}两，月初份例领取`; // 旧档月俸口径统一到位份俸额
+  if(!s.rankProg||typeof s.rankProg!=='object')s.rankProg={since:xunSerial(s.time||{}),merit:0,denied:0}; // 晋位进度的起点：旧档自本旬起计资历
+  else if(s.rankProg.since==null)s.rankProg.since=xunSerial(s.time||{});
+  const at=s.protagonist.attributes,sk=s.protagonist.skills;
+  if(sk['医术·药理']&&!sk['医术']){sk['医术']=sk['医术·药理'];delete sk['医术·药理']} // 旧档才艺名归一
+  if(at['才华']==null)at['才华']=50+Math.floor(Math.random()*21); // 识字读书人人有之：才华开局随机，与才艺修习无关
+  if(at['体质']==null)at['体质']=50+Math.floor(Math.random()*21);
+  if(s.protagonist.constitutionBase==null){ // 旧档补设体质根基（先天禀赋）：不高于70，高出的气血逐旬回落
+    s.protagonist.constitutionBase=Math.max(50,Math.min(70,Math.round(Number(at['体质'])||50)));
+  }
+  if(at['忌惮']==null){ // 心机+野心合并为「忌惮」：宫中众人对主控的忌惮程度
+    const a=Number(at['心机']),b=Number(at['野心']);
+    at['忌惮']=clamp01_100((a>0&&b>0)?(a+b)/2:((a>0?a:(b>0?b:0))));
+  }
+  delete at['心机'];delete at['野心'];
+  // 行囊迁移：旧分类 items → 统一 inventory（名/件数/备注/可否典卖）
+  if(!Array.isArray(s.inventory)){
+    s.inventory=[];
+    const cats=[['systemItems','系统'],['medical','医药'],['empressDowager','太后所赐'],['emperor','御赐'],['others','其他'],['misc','杂物'],['plants','花草']];
+    for(const [k,label] of cats){
+      const raw=(s.items||{})[k];if(!raw)continue;
+      for(const x of (Array.isArray(raw)?raw:[raw])){
+        const it=parseLegacyItem(x,label);
+        if(it)s.inventory.push(it);
+      }
+    }
+    if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
+  }
+  s.inventory=s.inventory.filter(it=>it&&it.name);
+  delete s.items; // 旧分类行囊已并入 inventory
+  if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
+  if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
+  for(const it of s.inventory)itemFlags(it); // 补齐缺失词条
+  for(const it of s.inventory)if(it.crafted&&it.matValue==null)revalueCraftItem(it); // 旧档手作按「料钱＋工钱」重估
+  for(const it of s.inventory)if(it.cook&&it.matValue==null)revalueCookItem(it); // 旧档菜式同款重估：价钱与回补都按品质、精力、食材算
+  ensureCraftState(s); // 手作：补 craft 状态；旧档首次接入补一份入门材料
+  ensureKitchenState(s); // 小厨房与月份例账：旧档补空账，不追发往月
+  migrateEmperor(s); // 恩宠账：旧档补知心/上次接触/共同经历（内部一次性守卫）
+  migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
+  revivePregnancy(s); refreshHeirAges(s);
+  if(!Array.isArray(s.plots))s.plots=[];
+  dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条
+  if(s.mainLine&&typeof s.mainLine==='object'&&s.mainLine.id==='dan'){ // 丹墀已并入翻手为云：旧档顺着同一阶改走执柄
+    s.mainLine.id='fan';
+    if(!(Number(s.mainLine.fanBase)>0))s.mainLine.fanBase=mlFanRivals(s).length;
+  }
+  if(s.mainLine&&typeof s.mainLine==='object'&&MAIN_LINES[s.mainLine.id]){ // 命途：字段补齐，坏档不至于卡死
+    const m=s.mainLine;
+    m.stage=Math.max(1,Math.min(5,Number(m.stage)||1));
+    m.beats=(m.beats&&typeof m.beats==='object')?m.beats:{};
+    ['rankBase','maxRank','startAt','fails','debt'].forEach(k=>{m[k]=Number(m[k])||0});
+    ['fireOpen','switched','finished'].forEach(k=>{m[k]=!!m[k]});
+    delete m.dueAt;delete m.dueWarned;m.blocked=false;m.hard=false; // 命途不设期限：旧档的期限、堵路与硬撑一并作废
+    if(m.id==='fan'&&!(Number(m.fanBase)>0))m.fanBase=mlFanRivals(s).length; // 翻手为云：剪羽门槛要一个起手人数，旧档补记一次
+    const dp=(s.plots||[]).find(p=>p&&p.id===DESTINY_PLOT_ID);
+    if(dp){dp.latest=null;dp.dueText='';} // 命途不挂限期：旧档那条 p-destiny 的期限当场清掉
+  }else if(s.mainLine)s.mainLine=null; // 认不出的线路（旧档/写坏）：当作没有，旬首按现状补记
+  s.plotMeta=s.plotMeta&&typeof s.plotMeta==='object'?s.plotMeta:{lastEventTurn:-99,lastBigTurn:-99};
+  if(!Array.isArray(s.plotMeta.seenMain))s.plotMeta.seenMain=s.plots.filter(p=>p.line==='主线'&&p.stage==='进行中').map(p=>p.id); // 首接：现有主线不补报；之后新发布的主线才弹窗
+  if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
+  s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
+  s.interludeMeta=(s.interludeMeta&&typeof s.interludeMeta==='object')?s.interludeMeta:{turn:-1,last:{},seen:{}}; // 本旬插曲：已出的牌与冷却
+  if(s.disguise&&typeof s.disguise==='object'){ // 易容：只在本旬有效；旧档或跨旬残留一律作废
+    if(!s.disguise.name||Number(s.disguise.turn)!==Number(s.turn))delete s.disguise;
+  }else if(s.disguise)delete s.disguise;
+  if(!s.readMindV1)s.readMindV1=true; // 读心笺已入常备货架，由 refreshShop 统一上架
+  refreshShop(s); // 商城货色按旬轮换：旧档读入即对齐到当前轮次与新版价目
+  if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
+  s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
+  s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
+  backfillAvatars(s); // 头像：旧档主控/人物补配（新档在开局生成时已分配）
+  syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
+  return s;
+}
+function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖
+  if(x==null)return null;
+  if(typeof x==='object'){
+    const o=Object.assign({count:1,note:'',pawnable:null,usable:null},x);
+    o.src=o.src||src;return itemFlags(o);
+  }
+  let s=String(x),count=1,note='';
+  const m=s.match(/×\s*(\d+)/);if(m){count=+m[1];s=s.replace(/×\s*\d+/,'')}
+  const pi=s.indexOf('（');
+  if(pi>=0){const pe=s.lastIndexOf('）');if(pe>pi){note=s.slice(pi+1,pe);s=s.slice(0,pi)}}
+  s=s.replace(/[：:]\s*$/,'').trim();
+  if(!s)return null;
+  return itemFlags({name:s,count,note,pawnable:null,usable:null,src});
+}
+const USABLE_RE=/药|丸|散|膏|丹|汤|茶|香|露|酒|糖|羹|粥|饼|酥|糕|点心|蜜饯|果脯|藕粉|月饼|元宵|粽|汤圆|馄饨|饺|包子|馒头|汤面|面条|酪|果|符|珠|笺|玉容|益气|静心|驻颜|子嗣|免罪|藏锋|传声/;
+function guessUsable(name,note){ // 只有能实际消耗/生效的东西才可"使用"；信物、文书、衣饰、摆件只能收藏或转赠
+  return USABLE_RE.test(String(name||'')+String(note||''));
+}
+function guessPawnable(name,note){ // 御赐/御前之物、有情感羁绊或违禁之物不可典卖
+  return !/御赐|御前|太后|先皇后|自书|自抄|密信|七夕诗|地藏经|药|谱|抄本|避毒|藏锋|旧函|手串|当票|私藏|风险|不当|帕|纸|笺|帖/.test(String(name||'')+String(note||''));
+}
+function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（读心笺）走人物谱消耗；长期之物标记 durable（不耗件数、不可典卖、入手即启用）
+  if(!it)return it;
+  const cat=SHOP_CATALOG[it.name];
+  if(!cat)return it;
+  if(cat.usable===false)it.usable=false;
+  else if(cat.kind==='consumable'&&shopModeOf(it.name)!=='guard')it.usable=true; // 商城消耗品都能在行囊里点用；自动触发的护身物除外
+  if(cat.kind!=='durable')return it;
+  it.durable=true;it.usable=false;it.pawnable=false;
+  if(typeof it.equipped!=='boolean')it.equipped=true;
+  return it;
+}
+function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；商城长期之物再落 durable
+  if(!it)return it;
+  if(it.cook){ // 小厨房菜式：入食品栏，可吃可赠可典当；词条由下厨接口生成，不再按名字猜
+    if(typeof it.usable!=='boolean')it.usable=true;
+    if(typeof it.pawnable!=='boolean')it.pawnable=true;
+    return it;
+  }
+  if(!it.crafted&&!it.mat){const meta=craftInferMat(it.name,it.note);if(meta){it.mat=true;it.matKind=meta.kind;it.matTier=meta.tier;it.matTags=meta.tags}} // 赠品里的净材料归入手作料
+  if(it.mat){ // 手作材料：只能当料，不能直接使用
+    it.usable=false;
+    if(typeof it.pawnable!=='boolean')it.pawnable=!/御赐|禁物/.test(String(it.name||'')+String(it.note||''));
+    return it;
+  }
+  if(it.crafted){ // 手作成品：词条由手作接口生成，不再按名字猜
+    if(typeof it.usable!=='boolean')it.usable=true;
+    if(typeof it.pawnable!=='boolean')it.pawnable=!/剧毒|禁物|御赐|僭越|信物/.test(String((it.traits||[]).join(''))+String(it.note||'')+String(it.effect||''));
+    return it;
+  }
+  if(typeof it.usable!=='boolean')it.usable=guessUsable(it.name,it.note);
+  if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
+  return applyShopCatalog(it);
+}
+const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['tool','道具']]; // 行囊分类：作品|任务剧情|食品|道具
+const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
+function itemKindOf(it){ // 行囊归类：只按词条与用途判断，模型新给的物品也能落进对的一栏
+  if(!it)return 'tool';
+  if(it.crafted)return 'work'; // 修习功课、手作、书画：都有自己的品质与描述
+  if(it.mat)return 'tool';
+  if(SHOP_CATALOG[it.name])return 'tool'; // 商城之物：丹药、香露、长期之宝
+  if(/食物|吃食/.test(String(it.kind||it.category||'')))return 'food';
+  const nm=String(it.name||'');
+  if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(nm)&&ITEM_FOOD_RE.test(nm))return 'food';
+  if(/御赐|御前|太后|先皇后|家传/.test(String(it.src||'')))return 'story'; // 御赐、太后与家中旧物：先归剧情，取用照旧
+  if(it.usable===true)return 'tool'; // 可吃用之外的可使用之物，仍归道具（药、香、笺）
+  if(it.pawnable===false)return 'story'; // 不可卖又不可用：信物、文书、御赐珍藏
+  if(/信物|密信|书信|旧函|手迹|脉案|抄本|证据|当票|遗物|御赐|御前|太后所赐|家传|封存|禁物|令牌|钥匙|密旨|口谕|玉牒/.test(`${nm} ${it.note||''} ${it.src||''} ${it.description||''}`))return 'story';
+  return 'tool';
+}
+let acquiredThisTurn=[]; // 新得之物：入库即提示"可使用/可典当"，不攒到下一旬
+let _acqTimer=null;
+function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
+  if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}
+  if(!Array.isArray(acquiredThisTurn)||!acquiredThisTurn.length)return;
+  const list=acquiredThisTurn.slice(0,3).map(x=>`「${x.name}」${x.usable?'可使用':'不可使用'}·${x.pawnable?'可典当':'不可典当'}`).join('、');
+  toast('获得 '+list+(acquiredThisTurn.length>3?' 等':''),4200);
+  toastHoldUntil=Date.now()+4300;
+  acquiredThisTurn=[];
+}
+function addToInventory(list){ // 入库：按 名+备注 合并件数，件数归零即除名
+  if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
+  for(const raw0 of list){
+    const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
+    if(!raw||!raw.name)continue;
+    const it=itemFlags(Object.assign({count:1,note:''},raw));
+    const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
+    if(key<0&&it.count<0)key=state.inventory.findIndex(o=>o.name===it.name); // 消耗/送出：备注可能不同，按名扣减
+    if(key>=0){
+      const ex=state.inventory[key];
+      ex.count=(Number(ex.count)||0)+it.count;
+      if(it.count>0&&it.note)ex.note=it.note;
+      if(typeof raw.usable==='boolean')ex.usable=raw.usable;
+      if(typeof raw.pawnable==='boolean')ex.pawnable=raw.pawnable;
+      if(ex.count<=0)state.inventory.splice(key,1); // 归零除名
+    }else if(it.count>0){
+      state.inventory.push(it);
+    }
+    if(it.count>0)acquiredThisTurn.push({name:it.name,usable:it.usable,pawnable:it.pawnable});
+  }
+  if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
+    if(_acqTimer)clearTimeout(_acqTimer);
+    _acqTimer=setTimeout(flushAcquired,350);
+  }
+}
+function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/毒物，当票不算
+  if(!it||!it.name||(Number(it.count)||0)<=0)return false;
+  const blob=String(it.name)+' '+String(it.note||'')+' '+String(it.src||'')+' '+((Array.isArray(it.traits)?it.traits:[]).join(''));
+  if(/御赐|禁物|剧毒|信物/.test(blob))return false;
+  if(/^当票/.test(String(it.name)))return false;
+  return true;
+}
+function consumeInventoryRef(ref){ // 按对象引用扣一件；用尽即除名
+  if(!state||!Array.isArray(state.inventory)||!ref)return false;
+  const idx=state.inventory.indexOf(ref);
+  if(idx<0)return false;
+  const it=state.inventory[idx];
+  it.count=(Number(it.count)||0)-1;
+  if(it.count<=0)state.inventory.splice(idx,1);
+  return true;
+}
+function pawnPrice(it){ // 典卖估价：手作与小厨房菜式按「料钱＋工钱」，其余按质地分档（本地即时结算，通报主持人）
+  if(it&&(it.crafted||it.cook)){ // 成品：按生成时记下的估价；旧档未记则只算工钱
+    const v=Number(it.craftValue);
+    if(Number.isFinite(v)&&v>0)return Math.max(1,Math.round(v));
+    return Math.max(2,(it.cook?COOK_LABOR:CRAFT_QUALITY_VALUE)[it.quality]||0);
+  }
+  const s=String(it.name||'')+String(it.note||'');
+  if(/赤金|金错|东珠|红宝石|白玉|翡翠|玛瑙/.test(s))return 20;
+  if(/云锦|锦缎|织金|缂丝|裘/.test(s))return 12;
+  if(/镇纸|错金|刀|墨|砚|笔|香露|香膏|灯|羹|冬衣|簪|珠|扇|镜/.test(s))return 6;
+  return 3;
+}

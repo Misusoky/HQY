@@ -1,0 +1,6492 @@
+/* 宫中玩法、人物资料、世界生成与行动规则 */
+
+/* 装潢：住处背景。素居默认拥有，其余每幅 10 两解锁，解锁后免费更换。 */
+const DECOR_COST=10;
+const DECOR_ROOMS=[
+  {id:'suju',name:'素居',file:'assets/rooms/suju.jpg',thumb:'assets/rooms/thumbs/suju.jpg',cost:0},
+  {id:'qingling',name:'青绫',file:'assets/rooms/qingling.jpg',thumb:'assets/rooms/thumbs/qingling.jpg',cost:DECOR_COST},
+  {id:'zixiao',name:'紫绡',file:'assets/rooms/zixiao.jpg',thumb:'assets/rooms/thumbs/zixiao.jpg',cost:DECOR_COST},
+  {id:'xuanlu',name:'玄炉',file:'assets/rooms/xuanlu.jpg',thumb:'assets/rooms/thumbs/xuanlu.jpg',cost:DECOR_COST},
+  {id:'zhuwei',name:'朱帷',file:'assets/rooms/zhuwei.jpg',thumb:'assets/rooms/thumbs/zhuwei.jpg',cost:DECOR_COST},
+  {id:'bisha',name:'碧纱',file:'assets/rooms/bisha.jpg',thumb:'assets/rooms/thumbs/bisha.jpg',cost:DECOR_COST}
+];
+function ensureDecor(s){
+  s=s||state;if(!s)return {unlocked:['suju'],current:'suju'};
+  const d=(s.decor&&typeof s.decor==='object')?s.decor:(s.decor={});
+  if(!Array.isArray(d.unlocked))d.unlocked=[];
+  d.unlocked=d.unlocked.filter(id=>DECOR_ROOMS.some(r=>r.id===id));
+  if(!d.unlocked.includes('suju'))d.unlocked.unshift('suju');
+  if(!DECOR_ROOMS.some(r=>r.id===d.current))d.current='suju';
+  return d;
+}
+function applyDecor(){
+  if(!state)return;
+  const d=ensureDecor(state);
+  const room=DECOR_ROOMS.find(r=>r.id===d.current)||DECOR_ROOMS[0];
+  const el=document.querySelector('.homebg');
+  if(el)el.style.backgroundImage=`url("${room.file}")`;
+}
+/* ============================================================ 剧情台账（Plot Ledger）
+   代码管"什么时候必须发生什么"：结构化剧情账 + 旬首裁决 + 到期结账。
+   模型只负责演绎：把到期剧情写成戏，并用 statePatch.plots 增量回写台账。 */
+function xunSerial(t){return ((Number(t.year)||1)-1)*24+((Number(t.month)||1)-1)*2+(t.xun==='下旬'?1:0)} // 元年正月上旬=0，逐旬+1
+function serialTimeText(s){ // 旬号还原成年月旬：给剧情账详情页显示"起于／限期"用
+  if(s==null||!Number.isFinite(+s))return '';
+  const n=Math.max(0,Math.floor(+s)),era=(state&&state.time&&state.time.era)||'';
+  return `${era}${toCN(Math.floor(n/24)+1)}年${MONTHS[Math.floor((n%24)/2)+1]}${n%2?'下旬':'上旬'}`;
+}
+function shortSerial(n){ // 只留「三月下旬」：面板里追述时间用
+  const t=serialTimeText(n);
+  return t?t.replace(/^.*?年/,''):'';
+}
+function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
+  let y=Number(t.year)||1;
+  if(m<Number(t.month)||(m===Number(t.month)&&t.xun==='下旬'))y+=1;
+  return (y-1)*24+(m-1)*2+1;
+}
+function nextMonthFirstSerial(t,m){ // 同一处「m 月上旬」的旬号（与 nextMonthSerial 同期）
+  return nextMonthSerial(t,m)-1;
+}
+function dueTextFor(t,m){let y=Number(t.year)||1;if(m<Number(t.month)||(m===Number(t.month)&&t.xun==='下旬'))y+=1;return `${t.era||''}${y}年${MONTHS[m]}内`}
+/* 期限话术 → 旬号：模型只会写「九月内」「冬月上旬」「三旬内」这类人话，内部旬号必须由前端换算，
+   绝不让模型直接给数字（它不知道 serial 的起点，才会出现"起于九月下旬、限期冬月上旬"这种自相矛盾）。 */
+function cnNum(v){
+  const t=String(v||'').trim();
+  if(/^\d+$/.test(t))return +t;
+  const m={一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
+  if(/^十[一二]$/.test(t))return 10+m[t[1]];
+  return m[t]||null;
+}
+const DUE_FEST_MONTH=[['中秋',8],['上元',1],['元宵',1],['端午',5],['七夕',7],['重阳',9],['冬至',11],['岁末',12],['年关',12]]; // 节令落到对应月份
+function dueRangeFromText(txt){ // {earliest,latest}；认不出返回 null（宁可无期限，也不瞎编）
+  if(!state||!state.time)return null;
+  const s=String(txt||'').trim();if(!s)return null;
+  const now=xunSerial(state.time),curYear=Number(state.time.year)||1,curMonth=Number(state.time.month)||1;
+  if(/本旬/.test(s))return {earliest:now,latest:now};
+  if(/下(一)?旬/.test(s)&&!/(上旬|中旬|下旬)/.test(s))return {earliest:now+1,latest:now+1};
+  const rel=s.match(/(\d+|[一二三四五六七八九十]+)\s*旬\s*(?:之?内|以内)?/);
+  if(rel&&!/(上旬|中旬|下旬)/.test(s)){ // 「三旬内」「两旬之内」：本旬起算
+    const n=cnNum(rel[1]);
+    if(n)return {earliest:now,latest:now+Math.max(0,n-1)};
+  }
+  const ym=s.match(/(\d+)\s*年/);
+  let m=null;
+  for(let i=1;i<=12;i++)if(s.includes(MONTHS[i])){m=i;break}
+  if(!m)for(const w of DUE_FEST_MONTH)if(s.includes(w[0])){m=w[1];break}
+  if(!m)return null;
+  let y=ym?+ym[1]:curYear;
+  if(!ym&&(m<curMonth||(m===curMonth&&state.time.xun==='下旬')))y+=1;
+  let first=(y-1)*24+(m-1)*2;
+  let latest=/上旬/.test(s)?first:first+1; // 中旬/下旬/「月内」都按月末那一旬算
+  if(!ym&&latest<now){ // 话术里的日子今年已经过去：按本旬到期处理，别让它悬在明年
+    first=now;latest=now;
+  }
+  return {earliest:Math.min(first,now),latest};
+}
+
+/* ============================================================ 岁岁节宴（写死的固定日历）
+   日期钉在月旬上：每年到这一旬必触发，不掷骰、不受剧情冷却影响，模型不得改期、略过或推到来旬。
+   模型只负责把宴演出来：宴是照常过的群聊场面，不预设有人找事；到期引线不在宴上了结。
+   席上是否有人特意来搭话由前端掷骰（festApproachBlock），主角可在席上献艺（interAct('fest')）。 */
+const FESTIVALS=[
+  {id:'yuandan',m:1,x:'上旬',name:'元日大朝宴',scale:'大宴',
+   host:'帝与皇后同席，太后若在世则同临',
+   scene:'正月初一天未亮宫门即启，帝御含元殿受百官与命妇朝贺，午后移驾麟德殿赐宴。后妃依位份列席，座次便是体面；席上进椒柏酒、五辛盘，散席后按位份颁彩胜、衣料。',
+   chance:['座次升沉，谁被挪前、谁被挪后','母族命妇入宫朝贺，递话、托事，或带来外朝风声','席前献贺、呈物，一年里头一个露脸的机会','与皇后、太后同席的分寸，及旁人看在眼里的亲疏'],
+   rule:'一年之首最重礼数，失仪会传遍六宫；也是新岁立威、结识命妇之机，也可以是旧怨发难之机。'},
+  {id:'duanwu',m:5,x:'上旬',name:'端午竞渡宴',scale:'常宴',
+   host:'帝与皇后登临水殿，皇嗣可随侍',
+   scene:'五月初五，太液池龙舟竞渡，鼓声喧天。帝率后妃登临水殿观赛，赐扇、五色缕、角黍；宫人系缕于腕，谓可辟邪。',
+   chance:['赐物分等，谁得头一份、谁被漏下','皇嗣同观，子嗣线露脸或出岔子','席间暑热、落水、船只相撞等突发','借观竞渡挤到帝近前说话'],
+   rule:'热闹场中最易出事；帝若在，注意力有限，谁抢到那一瞬谁得势。'},
+  {id:'qixi',m:7,x:'上旬',name:'七夕乞巧宴',scale:'常宴',
+   host:'皇后或太后主宴，帝夜临与否不定',
+   scene:'七月初七，庭中陈瓜果、设乞巧楼，妃嫔与宫人穿针乞巧、以蛛丝验巧。入夜设宴，灯影重重，人多私语。',
+   chance:['穿针、乞巧胜负，女红见高下','以绣品、诗笺寄意，赠帝或赠人','帝夜临，月下有一段短暂独处','宫人私情、失物、密信借夜色交接'],
+   rule:'夜宴最宜写人前热闹、人后各怀心事；帝至与否须有明确交代。'},
+  {id:'zhongqiu',m:8,x:'上旬',name:'中秋赏月宴',scale:'大宴',
+   host:'帝、皇后与皇嗣同席，太后若在世必临',
+   scene:'八月十五，月台设宴，帝与后妃、皇嗣同席，分月饼、陈瓜果，赏月至夜半。家宴之制，座次按位份与子嗣排定。',
+   chance:['座次与皇嗣位次，牵动后位与夺嫡暗流','皇嗣席上露脸或失仪，子嗣线推进','席散后月下独处，与帝说体己话','旧案、密信借家宴人多眼杂交接或撞破'],
+   rule:'帝必至；团圆场里最宜埋“看似圆满、各有所缺”的伏笔，但不要每场都翻旧案。'},
+  {id:'chuxi',m:12,x:'下旬',name:'除夕守岁宴',scale:'大宴',
+   host:'帝与皇后同席，太后若在世同席',
+   scene:'腊月除夜，宫中张灯、贴桃符、燃爆竹，帝与后妃同席守岁。席间赐金银钱、新衣，封赏宫人；宴后各宫围炉守岁至天明。',
+   chance:['岁末封赏与来年位份风声，谁得脸、谁失宠','旧年恩怨在守岁夜摊开或按下','围炉私语，与帝、与心腹宫人','来年布局：托事、结盟、递话'],
+   rule:'一年收束，宜有回望与前望；封赏按位份与这一年的事来，不凭空大涨。'}
+];
+function festivalOf(t){ // 本旬是否有固定节宴（月旬写死）
+  if(!t)return null;
+  const x=t.xun==='下旬'?'下旬':'上旬';
+  return FESTIVALS.find(f=>f.m===(Number(t.month)||0)&&f.x===x)||null;
+}
+function festWhen(f){return (MONTHS[f.m]||'')+f.x}
+function festivalSoon(t){ // 本旬之后最近的一场节宴（最多找一年）
+  let tt=Object.assign({},t||{});
+  for(let i=0;i<24;i++){tt=advanceTime(tt);const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
+  return null;
+}
+function festivalBlock(f,soft){ // 注入提示词的固定底本：soft=初入宫缓冲期，只作背景不占剧情额度
+  const scale=f.scale==='大宴'?'大宴':'常宴';
+  if(soft)return [
+    `【定例·本旬节宴·初入宫】${fmtTime()} · ${f.name}（每年${festWhen(f)}必至，前端写死）`,
+    `宫中照例设${f.name}，但主控新入宫、尚在安顿：本旬只在养成叙事里带一两句——宫人备办、远处鼓乐、听闻席上情形皆可，作为背景，不单独成戏。`,
+    '本旬 hasEvent 保持 false，不占剧情额度，不另开引子；节宴的正式戏留待来年此旬。'
+  ].join('\n');
+  return [
+    `【定例·本旬节宴】${fmtTime()} · ${f.name}（${scale}｜前端写死：每年${festWhen(f)}必至，不掷骰、不可改期或略过）`,
+    `场面（固定底本）：${f.scene}`,
+    `主宴：${f.host}。来客、座次、仪注依${scale==='大宴'?'大朝旧制':'六宫常例'}，主控按位份列席。`,
+    `这场宴照常开、照常散，不是一场冲突：hasEvent=true，用剧情对话 scene 结构开场，先按位份入席（座次、赐物、乐舞／竞渡／乞巧），把场面演足；每个说话人都在 parts 里用 who 标明（如 {who:"郑嫔",type:"say",text:"……"}），一轮里可有二三人各自开口，各成一只气泡；scene.who 写这一轮开口最要紧的那一位。`,
+    `宴上不预设有人发难、挑刺、翻旧账、派差事、递话设套——除下方点名的来客外，旁人只作席间往来（行礼、让座、敬酒、寒暄半句）。`,
+    `谁都没有理由一开口就找主控的麻烦：真要出事，也只能由既有的恩怨与身份推出来，不得临时编一个由头。`,
+    `主角可以自己上前献艺：玩家会在宴未散时从「互动·献艺」自行择艺，你只管写她献艺前后席上的反应（谁在看、谁应了一句），她不献就不写献艺。`,
+    `帝若列席：他与主控之间至多一两句真实的往来（记挂着什么、多看一眼、隔席递一句话）；不临席也须一句交代缘由。`,
+    `给 2—4 个席间举动作选项（是行动，不是逼她应对某事）：如向上首谢恩、与邻座搭话、借故起身走动、先行告退；选项不给好处也不预示后果。`,
+    `收场由玩家点「结束对话」时才散席结算；在此之前 scene.state 只写 "ongoing"。`,
+    `席上机缘（只作背景与谈资，不强制兑现）：${f.chance.map((c,i)=>`${'①②③④'[i]}${c}`).join('；')}。`,
+    `分寸：${f.rule}主控若位份低，多写位次、礼数与听来的话；被排到末座、被漏下赏赐也是有效结果。`
+  ].join('\n');
+}
+const FEST_APPROACH_CHANCE=0.5; // 宴席上有人特意来搭话的概率：多数宴席只是吃酒看戏，不是每场都有人找上门
+const FEST_TALK_REASONS=[
+  '借着敬酒探你的口风','问起你近日在忙什么','提起上回那件事的余波，看你怎么应',
+  '夸了你的衣裳，话里带刺','说自己宫里一桩烦心事，听你接不接','托你捎句话给别处的贵人',
+  '说起席上的座次与赏赐，试探你的意思','问你会不会作诗，想听你当场应一句'
+];
+const FEST_SHORT_REASONS=[ // 份例、赏赐这类事只是概率之一，不是每场必有的由头
+  '低声说这月份的份例短了，问你那边是不是也一样','说尚服局这回的料子分得不匀，想听你的意思',
+  '抱怨赏赐漏了她那一份，问该不该去讨'
+];
+function festApproachBlock(fest,meta,now){ // 宴席上有人来搭话：一旬只掷一次骰，同旬反复调用不重掷
+  const key=String(fest.id);
+  if(!meta.festApproach||meta.festApproach.xun!==now||meta.festApproach.fest!==key){
+    let who=null;
+    if(Math.random()<FEST_APPROACH_CHANCE){
+      const rel=state.relationships||{},cands=[];
+      const dg=disguiseActive(state); // 易容中：被冒名者本人来搭话会当场穿帮
+      for(const id in (state.npcs||{})){
+        const n=state.npcs[id];if(!n)continue;
+        if(id===emperorKey()||/太后|皇后/.test(id))continue;
+        if(dg&&(id===dg.who||id===dg.name))continue;
+        if(/死|废|幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
+        if(rankScoreOf(n.rank||id)>=rankScoreOf('皇后'))continue;
+        cands.push({id,w:25+Math.abs(Number((rel[id]||{}).value)||0)}); // 交好与结怨一样惹眼：都更可能凑过来说话
+      }
+      if(cands.length){
+        let sum=cands.reduce((a,c)=>a+c.w,0),r=Math.random()*sum;
+        for(const c of cands){r-=c.w;if(r<=0){who=c.id;break}}
+        if(!who)who=cands[cands.length-1].id;
+      }
+    }
+    const pick=a=>a[Math.floor(Math.random()*a.length)];
+    meta.festApproach={fest:key,xun:now,who,reason:who?pick(Math.random()<0.3?FEST_SHORT_REASONS:FEST_TALK_REASONS):''};
+  }
+  const a=meta.festApproach;
+  if(!a.who)return '【宴席·无人特意来】本场没有谁特意来找主控说话：只演席上的场面与旁人的往来（行礼、让座、敬酒、乐舞，或远处一句闲话），不硬派一个人凑上来搭话。';
+  const n=(state.npcs||{})[a.who]||{};
+  const tr=npcTraitsOf(a.who).join('、')||'档案未载性情';
+  const t=relTier(a.who);
+  return `【宴席·有人来找】${dispName(a.who)}（${n.rank||'位份未载'}，${tr}；与主控 ${t.label}）在席间挨过来搭话，由头：${a.reason}。本场只她一位特意来找主控；她只就这个由头说话，态度与分寸按性情、位份与交情写，说完这一层就够——不得顺势派差事、翻旧账或另起一事；主控不接，她自会退开。`;
+}
+function migratePlotLedger(s){ // 一次性迁移：pending/npcGoalCards → 结构化 plots
+  s.plotMeta={lastEventTurn:-99,lastBigTurn:-99};
+  if(Array.isArray(s.plots))return;
+  const base=s.time||{};const plots=[];const used=new Set();
+  const add=cfg=>{const id=String(cfg.id||('p-'+cfg.title));if(used.has(id))return;used.add(id);
+    plots.push(Object.assign({line:'支线',stage:'进行中',earliest:null,latest:null,dueText:'',note:''},cfg,{id}))};
+  const keep=[];
+  for(const x of (s.pending||[])){
+    const t=String(x);
+    if(/裴贵妃/.test(t))add({title:'裴贵妃记怨',line:'敌对',note:'记怨未发；拓字传闻存疑，留意',earliest:nextMonthFirstSerial(base,1),latest:nextMonthSerial(base,1),dueText:dueTextFor(base,1)});
+    else if(/先皇后旧档|旧档线索/.test(t))add({title:'先皇后旧档三线',line:'支线',note:'秦院判＋中宫脉案单独立档＋柳氏"两份底档"，宜慢查'});
+    else if(/柳氏密信/.test(t))add({title:'柳氏密信未答',line:'支线',note:'藏于藏锋匣；求情之请未答'});
+    else if(/郑贵人/.test(t))add({title:'郑贵人小产旧案',line:'支线',note:'真伪未证'});
+    else if(/子嗣/.test(t))add({title:'子嗣线',line:'主线',note:'缘符随身，等待中'});
+    else keep.push(x);
+  }
+  s.pending=keep; // pending 降级为非剧情琐事（当票、节令预备、回礼等）
+  for(const name in (s.npcGoalCards||{})){
+    if(plots.some(p=>p.title.indexOf(name)>-1))continue;
+    add({title:name+'动向',line:'目标',note:String(s.npcGoalCards[name]).slice(0,100)});
+  }
+  s.plots=plots;
+}
+function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（仅新建条目用）
+  if(!p||!p.id)return null;
+  const numOrNull=v=>(v==null||v===''||!Number.isFinite(+v))?null:+v;
+  return {
+    id:String(p.id),
+    line:['主线','支线','引线','敌对','目标'].includes(p.line)?p.line:'支线',
+    title:String(p.title||'').slice(0,30),
+    stage:['进行中','已兑现','已作废'].includes(p.stage)?p.stage:'进行中',
+    earliest:numOrNull(p.earliest),latest:numOrNull(p.latest),
+    dueText:String(p.dueText||'').slice(0,40),goal:String(p.goal||'').slice(0,180),note:String(p.note||'').slice(0,300),
+    next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24), // next=下一步（一次见面内能办完的动作）；tie=所系（挂在哪条长期线上）
+    touch:numOrNull(p.touch),staleMiss:numOrNull(p.staleMiss)||0, // touch=最近推进旬号（xunSerial 单位，与裁决一致）；staleMiss=发酵后连续被无视次数
+    echo:numOrNull(p.echo),echoMiss:numOrNull(p.echoMiss)||0, // echo=最近被呼应的旬号；echoMiss=连续被呼应却无台账回写的次数
+    echoTotal:numOrNull(p.echoTotal)||0,// echoTotal=被呼应的总次数（到 ECHO_LEAD_TOTAL 后不再主动提示）
+    schemeId:p.schemeId?String(p.schemeId):undefined, // 暗流账的镜像条目：到期/发酵结账交给暗流账，不让台账代结
+    factionId:p.factionId?String(p.factionId):undefined, // 派系排期的条目：到期无人应对时由派系账记一笔损失
+    seed:p.seed?String(p.seed):undefined // 故事引子的条目：铺垫/回响的分段提示靠它认
+  };
+}
+function plotKeyOf(title){ // 同一件事的不同说法：去掉标点空白后取前 16 字作键，用来认重复条目
+  return String(title||'').replace(/[\s，。、；：！？…—·「」『』“”‘’"'（）()《》\[\]]/g,'').slice(0,16);
+}
+function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化条目，未提及的保持不变；凡回写即记 touch=本旬
+  const list=Array.isArray(base)?base.slice():[];
+  const byId=new Map(list.map(p=>[p.id,p]));
+  const arr=Array.isArray(incoming)?incoming:[incoming];
+  for(const raw of arr){
+    if(!raw||!raw.id)continue;
+    if(String(raw.id)===DESTINY_PLOT_ID)continue; // 命途条目前端维护，模型回写一律不认
+    const old=byId.get(String(raw.id));
+    if(!old){
+      const p=sanitizePlot(raw);
+      if(p&&p.title){
+        const twin=list.find(x=>x&&x.stage==='进行中'&&!x.schemeId&&!p.schemeId&&!/^暗流/.test(p.title)&&plotKeyOf(x.title)===plotKeyOf(p.title));
+        if(twin){ // 同一件事换个 id 又发一遍：并进原条目，不再另起一条
+          for(const k of ['line','stage','goal','note'])if(raw[k]!==undefined)twin[k]=sanitizePlot(Object.assign({},twin,{[k]:raw[k]}))[k];
+          twin.touch=nowTurn;twin.staleMiss=0;
+          continue;
+        }
+        // 起于=建档这一旬；限期只从 dueText 换算，模型给的旬号一律不认
+        if(!p.schemeId){
+          const r=dueRangeFromText(raw.dueText);
+          p.earliest=nowTurn;
+          p.latest=r?Math.max(r.latest,nowTurn):null; // 话术写成过去了就是本旬到期，别让新条目一落地就逾期
+        }
+        p.touch=nowTurn;list.push(p);byId.set(p.id,p)
+      }
+      continue;
+    }
+    const merged=Object.assign({},old);
+    for(const k of ['title','line','stage','dueText','goal','note','next','tie'])if(raw[k]!==undefined)merged[k]=raw[k];
+    // 期限跟着 dueText 走：模型改期限话术才重算，没改就沿用旧旬号；它直接写的数字不作数
+    if(!merged.schemeId&&raw.dueText!==undefined&&String(raw.dueText||'')!==String(old.dueText||'')){
+      const r=dueRangeFromText(raw.dueText);
+      merged.latest=r?Math.max(r.latest,nowTurn):(raw.latest!=null?Number(raw.latest):old.latest);
+    } else if(merged.schemeId&&raw.latest!==undefined){
+      merged.latest=sanitizePlot(raw).latest; // 暗流钉死的时刻由暗流账写，照收
+    }
+    const p=sanitizePlot(merged);
+    if(p){
+      const stepMoved=raw.next!==undefined&&String(raw.next||'').trim()&&String(raw.next||'').trim()!==String(old.next||'').trim(); // 换了一步：这条线真的往前走了一格（只改措辞不算，见 note 同款逻辑）
+      const progressed=(raw.stage!==undefined&&raw.stage!==old.stage)||(p.latest!=null&&p.latest!==old.latest)||(raw.dueText!==undefined&&raw.dueText!==old.dueText)||stepMoved; // 实质推进：兑现/作废/立改期限；原样重发期限或只改写 note 文案都不算（防止"每旬换个说法"架空发酵裁决）
+      if(progressed){p.touch=nowTurn;p.staleMiss=0}else{p.touch=old.touch;p.staleMiss=old.staleMiss} // 敷衍回写：挂账时钟照走
+      p.echoMiss=0;Object.assign(old,p)}
+  }
+  return list;
+}
+function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一状态的，只留先立的那条
+  if(!s||!Array.isArray(s.plots))return 0;
+  const seen=new Map(),out=[];let dropped=0;
+  for(const p of s.plots){
+    if(!p||!p.id){continue}
+    if(String(p.id)===DESTINY_PLOT_ID){out.push(p);continue}
+    const key=plotKeyOf(p.title)+'｜'+p.stage+'｜'+(p.schemeId||'')+'｜'+(p.factionId||'');
+    const twin=seen.get(key);
+    if(!twin){seen.set(key,p);out.push(p);continue}
+    if(p.note&&String(p.note)!==String(twin.note||''))twin.note=((twin.note||'')+'；'+String(p.note)).slice(0,140);
+    if(twin.latest==null&&p.latest!=null)twin.latest=p.latest;
+    dropped++;
+  }
+  if(dropped){
+    s.plots=out;
+    console.info('[台账] 合并重复条目 '+dropped+' 条');
+  }
+  return dropped;
+}
+function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
+function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明年月的期限以 dueText 为准（模型给的旬号常自相矛盾）
+  if(!state||!Array.isArray(state.plots))return;
+  const now=xunSerial(state.time);
+  for(const p of state.plots){
+    if(!p||p.stage!=='进行中'||p.schemeId)continue;
+    if(p.earliest!=null&&p.earliest>now)p.earliest=now;
+    const t=String(p.dueText||'');
+    if(/(正月|二月|三月|四月|五月|六月|七月|八月|九月|十月|冬月|腊月)|\d+\s*年/.test(t)){
+      const r=dueRangeFromText(t);
+      // 只纠「写得明明白白、又和限期对不上」的：不翻早已埋掉的旧账，也不把期限推到一年外
+      if(r&&r.latest!=null&&r.latest!==p.latest&&r.latest>=now-2&&r.latest<=now+6)p.latest=r.latest;
+    }
+  }
+}
+const GRACE_GUIDE=[ // 新入宫引导旬：缓冲期内每旬一项指引，借剧情带玩家认识玩法（融在叙事里，不说破系统与界面）
+'认住处——借掌事宫女之口带主控走一遍寝殿：何处可静养、何处打开宫务安排本旬行事、召宫人问话、从哪儿出门往宫城去、何处可修习才艺；挑两处自然带入行文',
+'识宫人——把配属的掌事姑姑与宫女演活（姓名、性情、可靠与否的初印象），顺势演一场主仆对话，让主控试着吩咐一件小事，带出"吩咐下去、日后某旬兑现"的章法',
+'立章法——借日常带过精力与作息的讲究：乏了可传膳进补，撑不住就早些歇下、一旬便过去；若主控尚未出过门，可演一回往六宫或御花园方向的认路，提点请安与位份礼数'];
+function describePlot(p){
+  const head=`「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''})`;
+  const next=p.next?`下一步：${p.next}`:'';
+  const plan=!!p.factionId&&isFactionPlanNote(p.note);
+  const note=p.note?(plan?`；这一手（前端排的动议，本旬才落地，此前没有演过）：${String(p.note).slice(0,80)}`:`；前情：${String(p.note).slice(0,80)}`):'';
+  const recap=p.factionId?(plan?'（派系账：把这一手落到本旬具体的人、物、差事上，作为本场主戏开场；不得写成“上回已经……”或“前情如此”，也不得换成别的事。）':'（派系账：开场先用一两句把前情交到主控眼前——此前谁、在哪、做了什么，此刻来要什么；前情此前已演过则承接，不得再凭空加新桥段）'):'';
+  return `${head}${next}${note}${recap}`;
+}
+function ensurePlotMeta(){return state.plotMeta=state.plotMeta||{lastEventTurn:-99,lastBigTurn:-99}}
+function pendText(x){return typeof x==='string'?x:(x&&x.t)||''} // 待续条目取文本（兼容旧档纯字符串）
+function addPending(text){ // 记一条待续琐事（去重；touch 以本旬起算）
+  if(!state||!text)return false;
+  state.pending=state.pending||[];
+  if(state.pending.some(x=>pendText(x)===text))return false;
+  state.pending.push({t:String(text),touch:Number(state.turn)||0,staleMiss:0});
+  return true;
+}
+function dispName(who){return (typeof UI!=='undefined'&&UI.isEmperorId(who))?'帝':who} // 展示名：天子第三人称一律称"帝"（存档键、匹配、头像仍用原称谓）
+function normalizePending(arr,turn){ // 统一为 {t:文本, touch:最近推进旬号, staleMiss:连续未理次数}；旧档字符串视为已发酵（下轮裁决即强制处理）
+  return (arr||[]).map(x=>typeof x==='string'?{t:x,touch:(turn??0)-STALE_PLOT_XUN,staleMiss:0}:(x&&x.t?{t:String(x.t),touch:typeof x.touch==='number'?x.touch:(turn??0),staleMiss:0}:null)).filter(Boolean);
+}
+function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
+  const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
+  if(!cvs.length||!state)return[];
+  return (state.pending||[]).filter(x=>{
+    const hay=pendText(x);if(!hay)return false;
+    return cvs.some(cv=>{
+      if(hay.includes(cv))return true;
+      for(let i=0;i+2<=cv.length;i++)if(hay.includes(cv.slice(i,i+2)))return true;
+      return false;
+    });
+  });
+}
+function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 前端剧情骰被动触发（每旬一次，冷却 gated；skipDice=玩家主动触发，骰子让位；mode={kind:'act'|'fest'}：本场是玩家自己安排的事／固定节宴，到期引线不在这一场里算）
+  repairPlotTimes();
+  const now=xunSerial(state.time);
+  const meta=ensurePlotMeta();
+  const fest=festivalOf(state.time); // 本旬固定节宴（月旬写死，不参与掷骰）
+  const festNew=!!fest&&state.lastFestSerial!==now; // 本旬节宴尚未演过
+  for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
+  const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
+  const dueAll=eligible.filter(p=>p.latest!=null&&now<=p.latest);
+  const overdueAll=eligible.filter(p=>p.latest!=null&&now>p.latest);
+  // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
+  // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
+  const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'));
+  const staleAll=eligible.filter(p=>p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵
+  const pendStaleAll=(state.pending||[]).filter(x=>(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 待续琐事同款发酵
+  const parkedList=parked?[...overdueAll,...dueAll]:[];
+  const due=parked?[]:dueAll;
+  const overdue=parked?[]:overdueAll;
+  const stale=parked?[]:staleAll;
+  const pendStale=parked?[]:pendStaleAll;
+  const hasMain=(state.plots||[]).some(p=>p.stage==='进行中'&&p.line==='主线'); // 主线断档检测：进行中的主线清零即须发布新主线，主线没有"完结散场"
+  const graceNow=(meta.graceTurn||0)>(state.turn||0); // 新入宫缓冲期不开新主线：引导内容已占剧情额度
+  const needMain=!graceNow&&!hasMain&&!state.mainLine; // 有命途时不再随机发主线：主线由三途接手
+  const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
+  const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
+  // 剧情骰：触发权从模型收回，代码真随机；一旬只掷一次（同旬内所有行动共用结果与目标）
+  if(skipDice){meta.rollHit=false;meta.rollTargetId=null;meta.rollFresh=false;meta.graceOn=false} // 主动触发：骰子让位，不沿用旧掷留
+  else if(meta.rollTurn!==state.turn){
+    meta.rollTurn=state.turn;
+    const coolEvent=(state.turn-(meta.lastEventTurn??-99))>=1;
+    const coolBig=(state.turn-(meta.lastBigTurn??-99))>=3;
+    const grace=(meta.graceTurn||0)>(state.turn||0); // 新入宫缓冲期：头几旬只安顿，不掷剧情骰（到期剧情不受限）
+    meta.rollHit=!fest&&!grace&&coolEvent&&coolBig&&Math.random()<PLOT_TRIGGER_BASE; // 节宴之旬不掷骰：宴席即当旬剧情
+    const pool0=eligible.filter(p=>!due.includes(p)&&!overdue.includes(p)&&!(p.factionId&&isFactionPlanNote(p.note))); // 派系账还停在底本上（这一步没演过）：没有"后续"可接
+    const fresh=meta.rollHit&&(!pool0.length||Math.random()<PLOT_NEW_LEAD_CHANCE); // 新引子与在途后续混抽
+    meta.rollTargetId=(meta.rollHit&&!fresh&&pool0.length)?pool0[Math.floor(Math.random()*pool0.length)].id:null;
+    meta.rollFresh=!!(meta.rollHit&&fresh); // 命中且开新线：本旬从引子牌堆抽一张开头
+    meta.graceOn=grace;
+  }
+  const hit=!!meta.rollHit&&!(due.length||overdue.length||stale.length||pendStale.length||needMain); // 到期/超期/发酵/新主线优先，命中不与之叠加
+  const target=hit?(state.plots.find(p=>p.id===meta.rollTargetId&&p.stage==='进行中')||null):null; // 命中：掷骰时抽定的在途线做后续；否则开全新引子
+  const atCap=ledged.length>=PLOT_ACTIVE_CAP;
+  const seed=(hit&&meta.rollFresh&&!atCap)?storySeedPick():null; // 全新引子：优先用写死的开头牌；账满时不开新线
+  const mainPub=needMain&&!skipDice&&!mode&&!(due.length||overdue.length)&&((meta.lastEventTurn??-99)<(state.turn||0)); // 主线断档：到期/超期主线优先（死线当场兑现）；与在途引线、发酵条目共存可同场处置；本旬剧情额度已用掉则顺延至本旬后续行动或下一旬
+  const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,hit,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
+  const sch=adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
+  const schemeFire=sch.fire.length>0;
+  const lines=[];
+  const festSoft=festNew&&!!graceNow; // 初入宫缓冲期：节宴只作背景，不占剧情额度
+  if(festNew){lines.push(festivalBlock(fest,festSoft));if(!festSoft)lines.push(festApproachBlock(fest,meta,now));}
+  else if(fest)lines.push(`【节令】本旬节宴「${fest.name}」已演过，本旬不再重复摆宴；散席后的余波可在后续行动里承接。`);
+  else {const soon=festivalSoon(state.time);if(soon)lines.push(`【节令·预告】下一场固定节宴：${festWhen(soon.fest)}「${soon.fest.name}」（每年此旬必至）。本旬不必演，可让主控听见备办风声，或提前备办献物、衣裳、贺礼。`)}
+  if(overdue.length)lines.push(`【须立即兑现·已超期】${overdue.map(describePlot).join('；')}。本轮必须触发，且正文须体现其搁置期间发酵的后果；原场景不成立时，改写为符合当前处境的兑现方式。`);
+  if(due.length)lines.push(`【须兑现·本旬到期】${due.map(describePlot).join('；')}。本轮必须触发，嵌入主控所选重心场景自然发生。`);
+  if(parked&&(parkedList.length||staleAll.length||pendStaleAll.length)){
+    const others=[...parkedList.map(describePlot),...staleAll.map(describePlot),...pendStaleAll.map(pendText)];
+    lines.push(mode.kind==='fest'
+      ? `【节宴·另案】这些账目不在本场宴里了结：${others.join('；')}。宴是照常过的，不因它们改戏；席间有人顺口提起、或主控自己想起，带一句即可，不当场逼迫、不结账，下个旬首另行催办。`
+      : `【另案·不占本轮额度】${others.join('；')}。这些已在本旬旬首摆到台面（尚未了结的下个旬首再催）；本轮只办你自己安排的这件事——不另开场、不结算它们；若安排恰好与其中的人、地方对得上，顺口带一句即可。`);
+  }
+  if(ledged.length>=PLOT_ACTIVE_CAP)lines.push(`【账满·不再立新】在途 ${ledged.length} 条，已到上限 ${PLOT_ACTIVE_CAP} 条。本轮不得新增 line="支线/引线/敌对" 的条目：要用的新线头并进最贴近的一条（改它的 next 与 note），或只作一句传闻写进正文与 haremNews。先把旧的兑现或作废，再谈新的。`);
+  else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
+  if(invLedged.length)lines.push(`【查证类·只许一条】在途查证线：${invLedged.map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。全档同时只许一条查证线：不得再立第二条，新得的线索并进这一条的 next 或只作传闻。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
+  if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
+  const freshPend=(state.pending||[]).filter(x=>!pendStale.includes(x));
+  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的从 statePatch.pending 移除；确需时日的改写一句现状（回写重置计旬，不得以同一措辞反复拖延）。`);
+  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，从 statePatch.pending 移除；②升级为剧情——移入 statePatch.plots 立为引线（从 pending 移除，按引线规则走）；③仍需时日——改写文本说明现状（回写即重置计旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
+  const invInPlay=[...(target?[target]:[]),...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
+  if(target)lines.push(`【触发·剧情骰命中】${describePlot(target)}。本轮必须触发该线的后续剧情，用剧情对话 scene 结构呈现（对方说话、玩家接话），本轮 hasEvent=true。这场要把它的 next 办成、办砸或被拒——不是再听一遍风声；结果写回 statePatch.plots（next 换成新的一步，note 写这一步的结果）。`);
+  else if(hit)lines.push(atCap?'【账满·本轮不开新线】剧情骰命中了新引子，但账上已满：把这次骰子用在你手上最贴近的一件事上——推进它的 next（办成、办砸或被拒），不另立条目；确无一件可推进的，就作废一条时机已过的。':(seed?storySeedPrompt(seed):`【触发·全新引子】剧情骰命中：本轮必须触发一条全新剧情引子，用 scene 对话结构呈现；引子须从主控本旬所选重心与当前处境自然长出（主控正在做的事、见过或将要见的人）。不得默认写「查旧案、查账、打听旧事」这三样懒素材——除非有人此刻正拿这件事换她什么、压她什么、抢她什么，旧事才成戏。立条时写 next（一次见面内能办完的下一步）与 tie（挂在哪条长期线上：命途本阶、位份、子嗣、母族、派系、与某人的旧怨、眼前实事；能挂命途接口就优先挂）；挂不上任何一条，就当成一场当场了结的日常，不立账。`));
+  else if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给 2—4 个接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
+  else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
+  if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
+  if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；剧情骰若命中，只能从这件事里长出（查账查出亏空、求见时撞上旁人），不得把它换成另一件事，也不得顶替它。');
+  if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
+  else if(stale.length||pendStale.length)lines.push('【触发·发酵条目优先】本旬的主要剧情额度用于处理上述搁置发酵条目（含琐事），不再另开新剧情；处理完毕并回写台账后，本旬其余安排照常演绎养成。');
+  else if(!due.length&&!overdue.length&&!schemeFire)lines.push(skipDice?'本轮为玩家主动触发，剧情骰不参与、不消耗；按上方指令照常演绎，相关剧情线变动仍须回写台账。':meta.graceOn?`新入宫·引导旬（第 ${(state.turn||0)+1}／${meta.graceTurn} 旬）：不触发需要应对的随机剧情，hasEvent 保持 false。请在演绎本旬重心的同时，自然带出一项入宫引导——${GRACE_GUIDE[Math.min(state.turn||0,GRACE_GUIDE.length-1)]}。`:`本旬剧情骰未命中（触发概率 ${Math.round(PLOT_TRIGGER_BASE*100)}%；冷却：距上次主要剧情 ${state.turn-(meta.lastEventTurn??-99)} 旬、距上次大事件 ${state.turn-(meta.lastBigTurn??-99)} 旬）。本旬不触发需要应对的剧情，只演绎养成过程；可酌情添加不占冷却的轻量日常碎事。`);
+  if(due.length||overdue.length)lines.push('本旬至多突出一条主要剧情；到期剧情兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果。');
+  else if(stale.length||pendStale.length)lines.push('发酵条目兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果；改写期限或作废（琐事办掉/升级/改写）则 hasEvent 可保持 false，但 statePatch.plots 与 statePatch.pending 必须回写。');
+  else if(hit)lines.push('剧情骰命中的触发同样每旬至多一条；进入 scene 对话后给 2—4 个接话选项，等待玩家应对。');
+  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给 2—4 个接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
+  for(const l of emp.lines)lines.push(l);
+  for(const l of sch.lines)lines.push(l);
+  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给 2—4 个应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch。不要写成虚惊一场，也不要让出手的人无代价退走。');
+  { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
+    const activeNow=activePlots();
+    if(activeNow.length){
+      const persons=[...new Set([
+        ...Object.keys(state.relationships||{}),
+        ...(((state.world||{}).keyServants)||[]).map(s=>String(s).replace(/（[^）]*）|\([^)]*\)/g,'').trim())
+      ])].filter(n=>n&&n.length>=2);
+      const crafts=((state.craft&&state.craft.history)||[]).slice(-4);
+      const inv=Array.isArray(state.inventory)?state.inventory:[];
+      const stopCommon=['主线','任务','剧情','进行','完成','兑现','需要','送去','送到','做成','一件','此事','这件','当面','已有','目前','所托','约定','先皇后'];
+      const sharedKey=(hay,text,minLen)=>{ // 双方共有的、不含套话的最长公共子串；命中即视为该物品/手作与此账相关
+        if(!hay||!text)return null;
+        for(let len=Math.min(8,hay.length);len>=minLen;len--)
+          for(let i=0;i+len<=hay.length;i++){
+            const sub=hay.slice(i,i+len);
+            if(stopCommon.some(s=>sub.includes(s)))continue;
+            if(text.includes(sub))return sub;
+          }
+        return null;
+      };
+      const rows=activeNow.map(p=>{
+        const hay=`${p.title||''}｜${p.note||''}`;
+        const who=persons.filter(n=>hay.includes(n));
+        const ev=[];
+        for(const c of crafts){
+          const t=`${c.name||''} ${c.inspiration||''} ${(c.traits||[]).join('')}`;
+          if((who.length&&who.some(n=>t.includes(n)))||sharedKey(hay,t,4))ev.push(`手作「${c.name}」（${c.quality||''}·灵感："${String(c.inspiration||'').slice(0,40)}"）`);
+        }
+        for(const it of inv)if(it&&it.name&&sharedKey(hay,String(it.name),2))ev.push(`行囊「${it.name}」×${it.count||1}${it.crafted?'（手作成品）':''}`);
+        for(const n of who){const r=(state.relationships||{})[n];if(r&&typeof r.value==='number')ev.push(`${n}当前好感/宠爱 ${r.value}`)}
+        return `「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''}）：${p.goal?`目标：${p.goal}；`:''}下一步：${p.next?p.next:'（未写——本轮须补一句一次见面内能办完的具体动作，或作废此条）'}；现状：${p.note||'—'}${ev.length?`；事实线索：${ev.join('；')}`:''}${p.seed?'；【铺垫中】这条线是故事引子：本旬只让它的痕迹渗出来（相关人物的异样、六宫里的一句议论、第二件小事冒出来），别急着爆；到期那旬才把话说破。了结时写清回响（谁记恨/欠情、留下什么实物或把柄）':''}`;
+      });
+      lines.push(`【自查·在途账目】以下条目仍在账上（stage=进行中）。请逐条对照截至本旬已真实发生的剧情事实（含手作记录、行囊变动、人物相处、面板数值）自查：条件其实已经满足的——东西已做成并送出/被收下、事已办成、约定已履行、数值已达成——本轮必须兑现（stage 改"已兑现"，写任务进度（积分由前端按条目发放）），不得继续挂账；确未发生的照实留账，可顺手在 note 写一句现状。客观线索仅供对照、不作裁决，以剧情事实为准：\n${rows.map((r,i)=>`${i+1}. ${r}`).join('\n')}`);
+    }
+  }
+  lines.push('结算只经 statePatch.plots 回写【发生变化】的台账条目：兑现者 stage 改"已兑现"；改写期限者须在 note 说明理由并给出新 dueText；新埋引线新增条目（id 用 "p-" 加短标题，与现存 id 区分，goal 写一句目标和怎样算成）；作废者 stage 改"已作废"并注明缘由。只回写变化的条目，前端按 id 合并。注意：条件已足的条目必须兑现（stage 改"已兑现"，可附积分与任务进度），只改写 note 不算办结；手作成品相赠、请托办妥皆可兑现任务，规则见系统提示词手作模块与剧情台账条。pending 只留非剧情琐事。');
+  if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
+  const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
+  const self={due,overdue,stale,pendStale,hit,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
+  return {due,overdue,stale,pendStale,target,hit,seed,mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布＋剧情骰被动触发，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+}
+function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
+  const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
+  if(!cvs.length||!state)return[];
+  const now=xunSerial(state.time);
+  const rank={主线:0,敌对:1,支线:2,引线:3,目标:4};
+  return activePlots().filter(p=>{
+    if(p.schemeId){const sc=(state.schemes||[]).find(x=>x&&x.id===p.schemeId);if(!sc||!sc.clueShown)return false} // 暗流未露征兆前，不借散步/拜访提前撞破
+    if((p.echoMiss||0)>=ECHO_MISS_MAX)return false; // 连续呼应无回写：不再借散步拜访硬凑交集，留待旬首发酵强制处置
+    if((p.echoTotal||0)>=ECHO_LEAD_TOTAL)return false; // 总呼应次数到顶：交回旬首发酵/到期裁决，散步不再永远撞同一件事
+    if(p.echo===now)return false; // 本旬已呼应过：同一引线不连演两场，免得每次闲逛都撞同一件事
+    const hay=`${p.title||''}｜${p.note||''}`;
+    if(!hay||hay==='｜')return false;
+    return cvs.some(cv=>{
+      if(hay.includes(cv))return true;
+      for(let i=0;i+2<=cv.length;i++)if(hay.includes(cv.slice(i,i+2)))return true; // 名讳取连续二字（如"砚秋"），防止全名对不上
+      return false;
+    });
+  }).sort((a,b)=>(rank[a.line]??9)-(rank[b.line]??9)); // 主线/敌对排前：同场多条时先带要紧的
+}
+function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当旬改写期限算顺延，拖得太久的直接作废
+  if(!adj||!state)return [];
+  const now=xunSerial(state.time);
+  const settled=[],expired=[];
+  for(const old of [...(adj.overdue||[]),...(adj.due||[])]){
+    if(String(old.id)===DESTINY_PLOT_ID)continue; // 命途不设期限、不结账，只随门槛与关目推进
+    const cur=(state.plots||[]).find(p=>p.id===old.id);
+    if(!cur||cur.stage!=='进行中')continue;
+    const snap=adj.before&&adj.before[old.id];
+    const tooLate=old.latest!=null&&now-old.latest>STALE_PLOT_XUN; // 超期过久：反复顺延也不认了
+    if(!tooLate&&snap!=null&&cur.dueText&&cur.dueText!==snap)continue; // 当旬已改写期限并在 note 说明理由
+    if(tooLate){ // 拖得太久：这条线不再兑现，按错过处理
+      cur.stage='已作废';
+      const f=cur.factionId?(state.factions||[]).find(x=>x.name===cur.factionId):null;
+      if(f)factionClearStep(f);
+      cur.note=(cur.note?cur.note+'；':'')+'拖得太久，时机已过（前端自动作废）';
+      expired.push(cur.title||cur.id);
+      continue;
+    }
+    if(cur.factionId){ // 派系排的账：到期无人应对，这一步就真落了地，不能无声揭过
+      cur.stage='已兑现';
+      const f=(state.factions||[]).find(x=>x.name===cur.factionId);
+      const ch=factionLandUnopposed(f);
+      factionClearStep(f);
+      cur.note=(cur.note?cur.note+'；':'')+'无人应对，这一步落了地'+(ch?`（${ch}）`:'');
+    }else{ // 主控这边没人办成：按错过销账，不算任务兑现，也不发积分
+      cur.stage='已作废';
+      cur.note=(cur.note?cur.note+'；':'')+'到期没人办，时机已过（前端销账，不计积分）';
+    }
+    settled.push(cur.title||cur.id);
+  }
+  if(settled.length)console.info('[台账] 到期未办，前端销账：'+settled.join('、')); // 没人办成的事不发积分
+  if(expired.length)console.info('[台账] 超期太久，前端自动作废：'+expired.join('、'));
+  return settled.concat(expired);
+}
+function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 staleMiss，满额自动作废/清除（机会流失）；本旬有回写则重置
+  if(!adj||!state)return [];
+  const now=xunSerial(state.time);const expired=[];
+  if(Array.isArray(adj.stale))for(const old of adj.stale){
+    if(String(old.id)===DESTINY_PLOT_ID)continue;
+    const p=(state.plots||[]).find(x=>x.id===old.id);
+    if(!p||p.stage!=='进行中')continue;
+    if(p.touch===now){p.staleMiss=0;continue} // 本旬已回写（兑现/改写/作废）：重置计数（touch 与 now 同为 xunSerial 旬号）
+    if(p.latest!=null)continue; // 已改为有期限：转到期/超期流程
+    if(now-(p.touch??now)<STALE_PLOT_XUN)continue;
+    p.staleMiss=(p.staleMiss||0)+1;
+    if(p.staleMiss>=STALE_AUTO_EXPIRE){
+      p.stage='已作废';p.staleMiss=0;
+      p.note=(p.note?cur_note(p):'')+'搁置太久无人理会，机会流失（前端自动作废）';
+      expired.push(p.title||p.id);
+    }
+  }
+  if(Array.isArray(adj.pendStale))for(const old of adj.pendStale){ // 待续琐事同款：连续不理自动清除
+    const cur=(state.pending||[]).find(x=>pendText(x)===pendText(old));
+    if(!cur)continue; // 已被模型处理（办掉/升级/改写）
+    if((cur.touch??null)===state.turn){cur.staleMiss=0;continue} // 本旬有回写：重置
+    cur.staleMiss=(cur.staleMiss||0)+1;
+    if(cur.staleMiss>=STALE_AUTO_EXPIRE){
+      state.pending=(state.pending||[]).filter(x=>x!==cur);
+      expired.push(pendText(cur));
+    }
+  }
+  if(expired.length)console.info('[台账] 前端自动作废：'+expired.join('、'));
+  return expired;
+}
+function cur_note(p){return (p.note?p.note+'；':'')}
+
+/* ============================================================ 本旬插曲（写死的牌堆）
+   前端每旬抽一张小插曲，作为「本旬发生的一件小事」交给模型演。
+   牌面只写条件与底本，不写固定人名：人名、地点、旧事由当前存档填。
+   每旬至多一张；本旬已有到期引线／暗流／节宴／来客／偶遇时不抽，避免压过大戏。 */
+const INTERLUDE_CHANCE=0.45, INTERLUDE_COOLDOWN=12;
+const INTERLUDE_SEASON={1:'春',2:'春',3:'春',4:'夏',5:'夏',6:'夏',7:'秋',8:'秋',9:'秋',10:'冬',11:'冬',12:'冬'};
+function interludeSeasonOf(s){return INTERLUDE_SEASON[Number((s&&s.time&&s.time.month)||1)]||'春'}
+function interludePick(a){return Array.isArray(a)&&a.length?a[Math.floor(Math.random()*a.length)]:null}
+function interludeNeighbors(s){
+  const out=[];
+  const add=id=>{
+    if(!id||out.includes(id))return;
+    if(/皇帝|太后|皇后/.test(id))return; // 帝、太后、中宫不按“邻宫”送吃食
+    const n=(s.npcs||{})[id]||{};
+    if(!rankTitleOf(id)&&!rankTitleOf(n.rank||''))return; // 只留带位份的妃嫔，太医、宫人、外臣不在此列
+    out.push(id);
+  };
+  for(const id in (s.relationships||{}))add(id);
+  if(!out.length)for(const id in (s.npcs||{})){const n=s.npcs[id];if(n&&n.known&&n.rank)add(id)}
+  return out;
+}
+function interludeHostile(s){
+  const rels=s.relationships||{};
+  for(const id in rels){const r=rels[id]||{};if(r.type==='仇恨'||Number(r.value)<0)return id}
+  const sc=(s.schemes||[]).find(x=>x&&x.who);
+  return sc?sc.who:null;
+}
+function interludeOldThing(s){
+  const it=(s.inventory||[]).find(x=>x&&/御赐|旧|先皇后|绣样|手串|旧函|香囊|帕|信/.test(String(x.name||'')+String(x.note||'')));
+  return it?it.name:null;
+}
+const INTERLUDES=[
+  {id:'supply_short',title:'份例短了一截',cat:'宫务',tone:'bad',weight:3,cooldown:12,event:true,
+   check:s=>{const r=rankScoreOf((s.protagonist||{}).rank);const se=interludeSeasonOf(s);return r>=3&&r<=11&&(se==='冬'||se==='夏')},
+   build:s=>{
+     const winter=interludeSeasonOf(s)==='冬',thing=winter?'炭火':'冰例';
+     return {hook:`内务府送来的${thing}比上月短了一截，管事的只说“路上损耗”。`,
+       prompt:`内务府送来的${thing}比账上少了约两成，管事太监赔着笑说“路上损耗”，账册却记着足数。这事不大，却足够让宫里人看你的笑话。\n分寸：不是暗流发难，没有必须揪出的幕后黑手；可以问、可以忍、可以敲打自己宫里的人。若你查到经手人，最多得到一句名字或一句推脱，不要当场翻出大案。\n结算：只动银两、份例、宫人忠诚或一句可记的线索；不改位份、不触发暗流。`};
+   }},
+  {id:'maid_gossip',title:'廊下嘴碎',cat:'宫务',tone:'neutral',weight:3,cooldown:10,event:true,
+   check:s=>Array.isArray((s.protagonist||{}).maids)&&s.protagonist.maids.length>0,
+   build:s=>{
+     const maid=interludePick((s.protagonist||{}).maids)||'宫女';
+     return {hook:`两个宫女在廊下咬耳朵，见你过来立刻散了；其中一个是你屋里的${maid}。`,
+       prompt:`她们方才在议论一件与你有关的闲事——可能是别宫传来的话，也可能是你近来的行止。不是阴谋，只是嘴碎。\n分寸：可以装作没听见、当面问、暗中留意、或借别的事敲打一句。若追问，最多得到一句半真半假的传闻；若发作，宫人忠诚小损，且话会传得更快。不要写成有人要害你。\n结算：只动宫人忠诚、一句传闻或一点心绪，不改位份、不触发暗流。`};
+   }},
+  {id:'old_thing',title:'旧物触景',cat:'旧事',tone:'neutral',weight:2,cooldown:14,event:false,
+   check:s=>!!interludeOldThing(s)||!!(((s.emperor||{}).memories||[]).length),
+   build:s=>{
+     const thing=interludeOldThing(s)||'一只旧香囊';
+     return {hook:`收拾妆奁时，翻出一件旧物：${thing}。`,
+       prompt:`这件旧物牵出一段旧事——帝的旧赐、故人的手迹、母家带来的东西，依当前存档里真有的关系与旧事写，不得另编一段大历史。\n分寸：只写触景与心绪，可以收起来或摆出来；不给选项，不改数值、不立台账。若主控自己提起要送还或写信，再由你按实际记一条 statePatch.pending 或一句人情。`};
+   }},
+  {id:'neighbor_gift',title:'邻宫送糕',cat:'人情',tone:'good',weight:3,cooldown:10,event:true,
+   check:s=>interludeNeighbors(s).length>0,
+   build:s=>{
+     const who=interludePick(interludeNeighbors(s))||'邻宫';
+     const se=interludeSeasonOf(s);
+     const food=se==='春'?'枣泥糕':se==='夏'?'莲子酥':se==='秋'?'桂花糕':'栗粉糕';
+     return {hook:`${who}宫里的宫女送来一碟${food}，说“顺路，尝个鲜”。`,
+       prompt:`这是一次寻常人情往来，不是下毒试探，也不预设对方别有用心。\n分寸：可以收下并回一份礼、先验再吃、原样退回、或亲自去谢。收下回礼要花一点银两或欠一份小人情；退回会让对方没脸；验得太明显会被传“多心”。\n结算：只动少量银两、好感或一句宫中人议论，不改位份、不触发暗流。`};
+   }},
+  {id:'rain_cat',title:'雨夜猫',cat:'风物',tone:'neutral',weight:2,cooldown:8,event:false,
+   build:()=>({hook:'夜里落雨，檐下有只猫叫了半宿。',
+     prompt:'纯闲笔：写雨声、灯影、宫人要不要去赶猫，可带一句主控自己的心事。不安排人物登场，不设选择，不改数值，不立台账。'})},
+  {id:'rain_eaves',title:'午后急雨',cat:'风物',tone:'neutral',weight:2,cooldown:7,event:false,
+   build:()=>({hook:'午后一阵急雨，把檐下的铜铃打得乱响。',
+     prompt:'纯闲笔：写雨势、檐溜、廊下宫人收衣裳的动静，可带一句主控的走神。不安排人物登场，不设选择，不改数值，不立台账。'})},
+  {id:'flower_sprig',title:'案头花信',cat:'风物',tone:'good',weight:2,cooldown:9,event:false,
+   build:s=>{
+     const se=interludeSeasonOf(s);
+     const flower=se==='春'?'一枝杏花':se==='夏'?'半盏荷花':se==='秋'?'两枝木樨':'一枝早梅';
+     return {hook:`宫人从园里回来，顺手折了${flower}插在你案头。`,
+       prompt:'纯闲笔：写花气、瓶影、宫人一句闲话，可带一句主控对时令的感触。不安排人物登场，不设选择，不改数值，不立台账。'};
+   }},
+  {id:'wrong_message',title:'递错话',cat:'小人',tone:'bad',weight:2,cooldown:12,event:true,
+   check:s=>!!interludeHostile(s),
+   build:s=>{
+     const who=interludeHostile(s)||'一位近来不大来往的妃嫔';
+     return {hook:`一个小太监把别宫的话错递到了你门上，话里提到${who}。`,
+       prompt:`这不是暗流发难，只是一次错递；话里可能有一句有用的消息，也可能是有人借错递来挑拨。\n分寸：可以装没听见、追问、把话递回去、或告诉一个可信的人。若追问，最多得到一句模糊线索；若声张，可能得罪人，也可能让对方收敛。不要当场揭出大案，不要替主控断定真假。\n结算：只动一句线索、少量好感或一点风险；不改位份、不触发暗流。`};
+   }}
+];
+/* 牌面关键词：核对模型有没有真的把这张插曲演出来（正文、气泡、选项里一个都没有＝被略过） */
+const INTERLUDE_KEYS={
+  supply_short:/炭|冰例|份例|内务府/,
+  maid_gossip:/咬耳|嘴碎|议论|闲话|廊下/,
+  old_thing:/妆奁|旧物|旧赐|旧事|旧函|手迹/,
+  neighbor_gift:/糕|酥|一碟|回礼|送来/,
+  rain_cat:/猫/,
+  rain_eaves:/雨|檐|铜铃/,
+  flower_sprig:/花|枝|瓶/,
+  wrong_message:/递错|错递|传错|听错|送错|小太监/
+};
+for(const c of INTERLUDES)if(!c.keys)c.keys=INTERLUDE_KEYS[c.id]||null;
+function interludeMetaOf(s){
+  s=s||state;
+  const m=(s.interludeMeta&&typeof s.interludeMeta==='object')?s.interludeMeta:{};
+  if(!m.last||typeof m.last!=='object')m.last={};
+  if(!m.seen||typeof m.seen!=='object')m.seen={};
+  m.turn=Number.isFinite(Number(m.turn))?Number(m.turn):-1;
+  s.interludeMeta=m;
+  return m;
+}
+function drawInterlude(s,ctx){
+  if(!s)return null;
+  const meta=interludeMetaOf(s),turn=Number(s.turn)||0;
+  if(meta.turn===turn)return null;
+  if(ctx&&ctx.bigEvent)return null;
+  meta.turn=turn; // 本旬只掷一次：掷不中也算用掉这一旬的插曲额度，免得多做几件事反复抽
+  if(Math.random()>=INTERLUDE_CHANCE)return null;
+  const pool=INTERLUDES.filter(c=>{
+    if(!c)return false;
+    if(c.once&&meta.seen[c.id])return false;
+    const last=Number(meta.last[c.id]);
+    if(Number.isFinite(last)&&turn-last<(c.cooldown||INTERLUDE_COOLDOWN))return false;
+    try{return !c.check||!!c.check(s,ctx)}catch(e){return false}
+  });
+  if(!pool.length)return null;
+  let total=0;for(const c of pool)total+=(Number(c.weight)||1);
+  let r=Math.random()*total,card=pool[pool.length-1];
+  for(const c of pool){r-=(Number(c.weight)||1);if(r<=0){card=c;break}}
+  let built={};
+  try{built=(card.build?card.build(s,ctx):{hook:card.hook||'',prompt:card.prompt||''})||{}}catch(e){built={}}
+  meta.last[card.id]=turn;meta.seen[card.id]=(meta.seen[card.id]||0)+1;
+  return {card,hook:built.hook||'',prompt:built.prompt||'',event:!!card.event,focus:(ctx&&ctx.focus)||''};
+}
+function interludePromptOf(d){
+  if(!d||!d.card)return '';
+  const c=d.card;
+  const mode=d.event
+    ? '这张插曲就是本旬唯一的一场戏：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 写在场的人），scene.parts 写对方第一轮的动作与台词，顶层 options 给 2—4 个方向不同的接话选项，就此停下等玩家应对；不结算后果。它不是暗流发难，不预设有人害你，也不要当场翻出大案。'
+    : '这张插曲要单独成段演出来：正文里给它整整一段（不少于 80 字），写具体的人、声、光、手上在做什么，不要只用一句话带过。hasEvent=false，不给选项。';
+  const focus=d.focus?`\n主控本旬原定安排是「${d.focus}」；插曲发生在其中或旁边，一句交代原定的事，不要让她改掉。`:'';
+  return `【本旬插曲·${c.title}】（前端抽定；本旬就这一段事，正文以它为主，不得另起别的剧情）\n${d.hook}\n${d.prompt}${focus}\n${mode}\n若与主控本旬所做的事不搭，写成“事发生在身边／路上／回屋时”，不要打断她正在做的事，也不要替她改变原定安排。`;
+}
+
+/* ============================================================ 故事引子牌堆（写死的开头，活人往下演）
+   前端在剧情骰命中「全新引子」时抽一张，只交给模型事发那一刻与眼下要争的事。
+   牌面不写人名、不写真凶、不写结局；人名从当前存档填，谁做的与谁赢由在场诸人自己演。
+   与暗流账分工：引子只起事，不代替暗流的排期与胜负。 */
+const SEED_GAP=14; // 同一张牌至少隔多少旬再抽到
+function seedPick(a){return Array.isArray(a)&&a.length?a[Math.floor(Math.random()*a.length)]:null}
+function seedAlive(s,n){ // 已故、幽禁、冷宫、禁足、出家、逐出的人不进出事牌
+  const npc=((s&&s.npcs)||{})[n]||{},rel=((s&&s.relationships)||{})[n]||{};
+  const txt=String(npc.status||npc.state||'')+' '+String(rel.note||'');
+  return !/已故|薨|殁|幽禁|冷宫|禁足|出家|逐出/.test(txt);
+}
+function seedConsorts(s){
+  s=s||state||{};const out=[];
+  const add=n=>{
+    if(!n||out.includes(n))return;
+    if(/皇帝|陛下|皇上|太后|皇后/.test(n))return;
+    const npc=(s.npcs||{})[n]||{};
+    if(!(rankTitleOf(n)||rankTitleOf(npc.rank||'')))return;
+    if(!seedAlive(s,n))return;
+    out.push(n);
+  };
+  for(const n in (s.relationships||{}))add(n);
+  for(const n in (s.npcs||{})){const x=s.npcs[n];if(x&&(x.known||x.rank))add(n)}
+  return out;
+}
+function seedRankNum(s,n){const npc=(s&&s.npcs||{})[n]||{};return RANK_ORDER.indexOf(rankTitleOf(n)||rankTitleOf(npc.rank||''))}
+function seedHigh(s){return seedConsorts(s).filter(n=>seedRankNum(s,n)>=RANK_ORDER.indexOf('嫔'))}
+function seedLow(s){return seedConsorts(s).filter(n=>seedRankNum(s,n)<RANK_ORDER.indexOf('贵人'))}
+function seedHostile(s){const rel=(s&&s.relationships)||{};return seedConsorts(s).filter(n=>{const r=rel[n]||{};return r.type==='仇恨'||Number(r.value)<25})}
+function seedMaid(s){return seedPick(((s&&s.protagonist||{}).maids)||[])||'你宫里的掌事宫女'}
+function seedFertile(s){ // 有生育可能的妃嫔：不知年龄的照算，老妇与幼女不算
+  return seedConsorts(s).filter(n=>{const a=Number((((s&&s.npcs)||{})[n]||{}).age);return !Number.isFinite(a)||(a>=16&&a<=45)})
+}
+function seedHeirs(s){return (((s&&s.heirs)||[]).filter(h=>h&&(!Number.isFinite(Number(h.age))||Number(h.age)<=12)))}
+
+function seedMetaOf(s){
+  s=s||state||{};
+  const m=(s.seedMeta&&typeof s.seedMeta==='object')?s.seedMeta:{};
+  if(!m.last||typeof m.last!=='object')m.last={};
+  m.turn=Number.isFinite(Number(m.turn))?Number(m.turn):-1;
+  s.seedMeta=m;return m;
+}
+const STORY_SEEDS=[
+  {id:'accounts_forge',query:true,title:'账上多了一笔',cat:'宫务',weight:3,cooldown:18,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`内务府送来本旬的份例单子，末尾多出一笔你没有领过的绸缎，画押处却是你宫里的印。`,
+       opening:`管事的太监陪着笑，把单子往你面前推了推，说“娘娘宫里领的，账上都有数”。可你这个月没动过那笔料子；${who}那边恰好新裁了两身衣裳，料色与单子上写的一模一样。`,
+       stake:`这笔账若认下，是你冒领；若不认，就是你宫里的人偷印私领。`,
+       entry:{title:'份例单上的冒领',goal:`查清是谁用你宫里的印领走了那笔绸缎`,next:`调内务府本旬的领料簿，对经手人的字迹`,tie:'宫务·份例'}};
+   }},
+  {id:'seal_missing',query:true,title:'印信不见了',cat:'宫务',weight:2,cooldown:20,
+   build:s=>{
+     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的人';
+     return {hook:`你宫里的对牌印不见了。${maid}翻遍了妆奁与柜底，脸色发白。`,
+       opening:`印是昨夜还在的。今早${who}宫里的人拿着盖了你印的对牌，从内库领走了一匣东珠；对牌上的印色新得刺眼。`,
+       stake:`印在你手里是权，在别人手里就是你的罪证。`,
+       entry:{title:'对牌印失窃',goal:`找回印信，查清谁拿它去内库领了东西`,next:`问昨夜守门与值夜的人，排出印信离柜的时辰`,tie:'宫务·宫人'}};
+   }},
+  {id:'gift_resold',query:true,title:'御赐流到市上',cat:'名声',weight:2,cooldown:20,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`宫外传来一句话：市上有人卖一匹内造云锦，说是从宫里贵人手里流出来的。`,
+       opening:`那匹锦的纹样与你去年得的御赐一模一样。${maid}听见这话，手里的针线停在半空。御赐之物不得出宫，更不得买卖；这话若坐实，先丢的是你的体面，再往上是欺君。`,
+       stake:`御赐外流，轻则失宠，重则问罪；可东西若真不在你库里，就是有人栽赃。`,
+       entry:{title:'御赐云锦外流',goal:`查明流到市上的云锦是不是你那一匹，谁经的手`,next:`先清点自己库里的云锦，再问经手浆洗与收存的人`,tie:'名声·御赐'}};
+   }},
+  {id:'tea_sick',query:true,title:'一杯茶',cat:'子嗣',weight:3,cooldown:18,
+   build:s=>{
+     const who=seedPick(seedConsorts(s))||'一位来坐坐的妃嫔';
+     return {hook:`${who}在你这里坐了一盏茶的工夫，回去便腹痛不止，太医守了半宿。`,
+       opening:`茶是你宫里的茶，水是你宫里的水，端茶的是${seedMaid(s)}。太医说像是吃坏了东西，又问了一句“席上还用过什么”。${who}宫里的人连夜来问，话说得客气，眼睛却盯着你的脸。`,
+       stake:`她若在你这里出事，你脱不了干系；可若急着撇清，反倒像早知有鬼。`,
+       entry:{title:'茶后腹痛',goal:`查明${who}腹痛的由头，洗清或坐实你宫里的干系`,next:`封存剩下的茶叶与茶具，请可信的太医验看`,tie:'子嗣·宫务'}};
+   }},
+  {id:'feast_poison',title:'同席',cat:'位份',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedConsorts(s))||'同席的一位妃嫔';
+     return {hook:`宴到一半，${who}忽然捂住胸口，酒盏落地。满席都静了。`,
+       opening:`她方才敬过你一杯，你也回敬了一杯，用的是同一壶酒。太医赶来时，她的唇色已经发青。席上有人低声说：“方才只看见崔……看见她那一桌动过酒壶。”话说了一半，足够让所有人听清。`,
+       stake:`同一壶酒，她倒了，你站着——这本身就是一句话。`,
+       entry:{title:'同席中毒',goal:`查明酒里的东西从哪来，别让“同席”变成“同谋”`,next:`让人看住酒壶与酒具，问清斟酒、传酒的人`,tie:'位份·名声'}};
+   }},
+  {id:'miscarry_night',query:true,title:'夜半见红',cat:'子嗣',weight:2,cooldown:26,
+   build:s=>{
+     const who=seedPick(seedFertile(s))||'一位刚诊出喜脉的妃嫔';
+     return {hook:`天没亮，${who}宫里就传了太医。说是见了红。`,
+       opening:`前月太医才诊出她的喜脉，合宫都等着这一胎。偏生昨日她派人来你这里讨了一碟你亲手做的点心，说“馋这一口”。如今那碟子的碎片还在她廊下，你的名字已经传到了中宫。`,
+       stake:`这一胎若保不住，总得有人担这个名；你送过东西，就站在最前头。`,
+       entry:{title:`${who}小产风波`,goal:`查明她见红的缘由，把你送点心这件事说清楚`,next:`请太医当面说清脉案与吃食的关系，再查点心的经手人`,tie:'子嗣·中宫'}};
+   }},
+  {id:'fake_preg',title:'喜脉',cat:'子嗣',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedFertile(s))||'一位急着上位的妃嫔';
+     return {hook:`${who}当众扶了扶腰，说太医已诊出喜脉。满宫道贺，只有太医的脸色不太对。`,
+       opening:`你恰好在场。那太医退到廊下时，袖口抖了一下；他先前替人诊脉，从没有过这样的神色。${who}身边的人已经开始往各宫送红蛋，话说得很满。`,
+       stake:`假孕是欺君的大罪；可若没人点破，她就能拿这一胎换几个月的恩宠与照顾。`,
+       entry:{title:'喜脉可疑',goal:`查清${who}这一胎是真是假，要不要点破`,next:`私下问那位太医一句实话，或调她的请脉记录`,tie:'子嗣·位份'}};
+   }},
+  {id:'maid_night_talk',title:'宫女夜会',cat:'宫人',weight:3,cooldown:16,
+   build:s=>{
+     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的管事';
+     return {hook:`巡夜的人撞见${maid}在夹道里跟${who}宫里的管事说话，见了灯就散，手里像塞了什么。`,
+       opening:`巡夜的没敢当场拿人，只来回了我一句。${maid}回来时鞋底沾着夹道的湿泥，袖子里空空的；问她去哪儿了，她说“去替主子问炭火”。`,
+       stake:`你身边的人若被别宫买通，你屋里说的话就不再是你的。`,
+       entry:{title:`${maid}夜会别宫`,goal:`查清${maid}是否被人收买，她递出去的是什么`,next:`翻她的箱笼与近来的出入，再寻个由头试她一句`,tie:'宫人·身边'}};
+   }},
+  {id:'well_found',query:true,title:'井里捞起',cat:'宫人',weight:2,cooldown:24,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`西角门的井里捞起一个宫女，已经没气了。怀里揣着半封信，字被水泡得只剩几个。`,
+       opening:`人是别宫的，可那半封信上认得出“披香”“崔”几个字——也可能是别的宫名、别的人。管事太监把信收走了，说“内廷的事，主子不必沾”。`,
+       stake:`死了一个人，信上又有你的姓；沾不沾，都由不得你。`,
+       entry:{title:'井中宫女',goal:`弄清那半封信与你有没有干系，谁在借死人做文章`,next:`找到捞尸的宫人，问信上还认得出什么`,tie:'宫人·名声'}};
+   }},
+  {id:'eunuch_dead',query:true,title:'墙下',cat:'宫人',weight:2,cooldown:24,
+   build:s=>{
+     const who=seedPick(seedHostile(s))||'一位与你不大来往的妃嫔';
+     return {hook:`替你跑过几回腿的小太监死在宫墙下，手里还攥着一只空药包。`,
+       opening:`夜里没听见动静，天亮才有人发现。那药包是太医院包药的纸，印章模糊；他前日刚替你去${who}那边送过一回东西。`,
+       stake:`死的是你使过的人，攥着的是药——这两样摆在一起，够别人讲一个很长的故事。`,
+       entry:{title:'小太监之死',goal:`查明他为何死在墙下，那只药包是谁的`,next:`去太医院对药包上的印，再问他近日替谁跑过腿`,tie:'宫人·暗处'}};
+   }},
+  {id:'frame_item',query:true,title:'逾制之物',cat:'位份',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`内务府来点库，从你本旬的份例匣底翻出一支逾制的金凤簪，登记册上写着你的名字。`,
+       opening:`点库的人是${who}举荐的，来得很巧，翻得也很准。那支簪子你从没见过，可匣子是内务府封好送来的，封条没破。`,
+       stake:`逾制是现成的把柄：认了是僭越，不认是库里有人栽赃。`,
+       entry:{title:'份例匣里的金凤簪',goal:`查清这支逾制簪子怎么进了你的份例匣`,next:`对封条、问送匣的人，查内务府出库那一笔`,tie:'位份·宫务'}};
+   }},
+  {id:'scripture_lost',query:true,title:'经卷',cat:'名声',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedConsorts(s))||'别宫的一位妃嫔';
+     return {hook:`太后赏你的那卷经不见了。隔日，${who}宫里的人说在廊下捡到一卷，已经呈给了中宫。`,
+       opening:`经卷上有太后的私印，也有你每月初一读经时留下的指甲痕。捡到的地方在你每日必经的廊下；${who}那边说是“怕放在外头失敬”，先送去了中宫。`,
+       stake:`太后的东西丢在你手里，是中宫问你的由头；经卷落在别人手里，就是你说不清的短处。`,
+       entry:{title:'太后经卷遗落',goal:`把经卷怎么丢的、谁捡到的说清楚，别让中宫先定你的罪`,next:`去中宫请见，先自陈失物，再看那卷经上的痕迹`,tie:'太后·名声'}};
+   }},
+  {id:'anon_letter',query:true,title:'无名信',cat:'名声',weight:3,cooldown:18,
+   build:s=>{
+     const who=seedPick(seedConsorts(s))||'某位妃嫔';
+     return {hook:`门缝里塞进一封没有落款的信，只写了两行：某夜某时，某侍卫曾在你宫门外候过。`,
+       opening:`那夜你确实没见什么人，可宫门外当值的是谁、换班在什么时辰，你一时说不清。信纸是寻常的竹纸，字迹故意写歪；末尾添了一句“若不想闹大，初五前给个回话”。`,
+       stake:`这不像是要把你告倒，倒像是要你拿什么去换。`,
+       entry:{title:'无名信与侍卫',goal:`弄清写信的人要什么，那夜宫门外到底有谁`,next:`查当夜值守名册，把信原样收好`,tie:'名声·暗处'}};
+   }},
+  {id:'mother_claim',title:'认亲',cat:'母族',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedLow(s))||'一位低位妃嫔';
+     const maid=seedMaid(s);
+     return {hook:`宫门外有个妇人跪了半日，说自己是${who}的生母，求人递一句话进去。`,
+       opening:`${who}不肯认，说母亲早已不在。那妇人却能说出她小时候的乳名与身上的胎记。宫门侍卫不敢做主，把话递到了你这里——因为那妇人先报的是你的名号，说“崔主子心善”。`,
+       stake:`认下是替人担一份亲缘，不认是断一个人的路；可这妇人来路不明，也可能是冲着你来的。`,
+       entry:{title:`宫门外的妇人`,goal:`弄清这妇人的来历，${who}到底认不认`,next:`先隔着门问清她的乡贯与凭据，再探${who}的口风`,tie:'母族·人情'}};
+   }},
+  {id:'promotion_list',title:'名单',cat:'位份',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`晋位的名单从内廷流出来，你的名字先被划掉，旁边又添了两个字：“再议”。`,
+       opening:`名单是抄本，已经传了三宫。${who}那边的人说“这不过是底稿”，可底稿上不该有朱笔。按你今年的宠爱与资历，本该轮得到；偏偏卡在这两个字上。`,
+       stake:`“再议”可以议上去，也可以议没了；总得有人去问一句为什么。`,
+       entry:{title:'晋位名单上的“再议”',goal:`弄清是谁在你的名字上动了朱笔，把这一阶争回来`,next:`寻一个能见着底稿的人，问清“再议”出自谁手`,tie:'位份·恩宠'}};
+   }},
+  {id:'seat_moved',title:'座次',cat:'位份',weight:3,cooldown:16,
+   build:s=>{
+     const who=seedPick(seedLow(s))||'一位位份不如你的妃嫔';
+     return {hook:`开宴前，你的席牌被人挪到了末席；原本的位置坐着${who}。`,
+       opening:`引座的太监说“里头安排的”，拿不出凭据。满殿的人都看见了，有人低头笑，有人装没看见。你若不坐，是抗旨失仪；坐了，这一旬的体面就折在这里。`,
+       stake:`座次不是椅子，是所有人当场认不认你的位份。`,
+       entry:{title:'宴上挪席',goal:`把席位的安排问清楚，别让这一次挪动变成惯例`,next:`问引座太监要安排单子，或当场请中宫的人一句话`,tie:'位份·面子'}};
+   }},
+  {id:'broken_gift',title:'御前失手',cat:'恩宠',weight:2,cooldown:20,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`御前传赏，${maid}捧着的那只玉盏在门槛上磕碎了。满屋的人都跪了下去。`,
+       opening:`玉盏是帝前日才赏的，碎在御前，比碎在别处重十倍。${maid}说是地上滑，可门槛前那块砖今早才擦过；她捧着盏时，旁边有人递了她一下。`,
+       stake:`碎的是御赐之物，问的是你调教下人的本事，也是帝还愿不愿意给你留脸。`,
+       entry:{title:'御前碎盏',goal:`把碎盏这件事在帝面前说圆，保住${maid}也保住自己的脸`,next:`先当众认下管教不严，再私下问${maid}谁碰了她`,tie:'恩宠·宫人'}};
+   }},
+  {id:'rumor_affair',query:true,title:'外臣',cat:'名声',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedHostile(s))||'一位与你不睦的妃嫔';
+     return {hook:`宫里忽然传开：你母家托人递了信进来，信里提到一位外臣的名字。`,
+       opening:`话是从${who}宫里起的，说得有鼻子有眼：哪一日、哪一道门、哪个太监接的手。你母家确实来过信，可信里只有家常与银钱。`,
+       stake:`后宫结交外臣，是能压死人的罪名；辟谣没人听，不辟又像默认。`,
+       entry:{title:'外臣传言',goal:`把母家来信与外臣传言分开，找出放话的人`,next:`把家书原样收好，先问递信的太监经了谁的手`,tie:'名声·母族'}};
+   }},
+  {id:'letter_opened',query:true,title:'家书被拆',cat:'母族',weight:3,cooldown:18,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`母家来信送到时，封口的火漆已经裂了，里头少了一页。`,
+       opening:`少的那一页，写的是家里想让你替弟弟谋个差事。信是${maid}从门房取回来的，她说“接过来就是这样”。门房的人却说，信交出去时是完好的。`,
+       stake:`家里要办的事见不得光，拆信的人若拿这一页去做文章，你连否认都不好否认。`,
+       entry:{title:'母家书信被拆',goal:`查清信在哪一环被拆，少的那页落到了谁手里`,next:`逐个问经手的人，再给家里回一封试探的信`,tie:'母族·宫人'}};
+   }},
+  {id:'well_water',query:true,title:'井水',cat:'宫务',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'两三宫里的人';
+     return {hook:`一夜之间，${who}那边病倒了几个宫人，症状都一样：上吐下泻。只有你宫里这口井，没人动过。`,
+       opening:`太医说是水不干净。可六宫同用一条水脉，偏偏病的是那几处；你宫里日日从这口井打水，反倒无事。有人已经开始说“怎么单单她那里干净”。`,
+       stake:`别人病你不病，比一起病更惹眼；这话往下传，就是“你知道内情”。`,
+       entry:{title:'井水之疑',goal:`查明水是从哪一段坏的，别让“唯独你无事”变成把柄`,next:`请人验自己这口井，再问送水的人这几日改没改道`,tie:'宫务·名声'}};
+   }},
+  {id:'ledger_fire',query:true,title:'账房走水',cat:'宫务',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'内务府的人';
+     return {hook:`内务府偏房半夜走水，烧掉的大半是账册。你宫里这个月的份例账，恰好也在里头。`,
+       opening:`火起得蹊跷：偏房夜里不上锁，水缸却是空的。${who}那边一早就来人问，说“听说崔主子的账也在里头，可还清得出来”。`,
+       stake:`账烧了，你报多少就是多少；可别人也能说你报多少就是多少。`,
+       entry:{title:'内务府偏房失火',goal:`在别人替你“算账”之前，把你这边的份例账补清`,next:`找经手你宫份例的书吏，抄一份底账出来`,tie:'宫务·位份'}};
+   }},
+  {id:'newcomer_past',title:'旧识',cat:'名声',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedLow(s))||'新入宫的秀女';
+     return {hook:`新入宫的${who}在请安时多看了你两眼，忽然说：“主子不记得我了？入宫前，我们在同一处见过。”`,
+       opening:`她说的地方不算体面——是选秀前借住的一处宅子，那里发生过什么，你不愿再提。满屋的人都听见了，${who}却像只是认亲，笑得很真。`,
+       stake:`她若只是认旧，是个人情；她若拿旧事做引子，你就得先弄清她知道多少。`,
+       entry:{title:`新人${who}提起旧事`,goal:`弄清${who}知道多少，她要在宫里靠什么立身`,next:`寻个由头单独见她一面，问她进宫的打算`,tie:'位份·旧怨'}};
+   }},
+  {id:'emperor_ill',title:'帝病',cat:'恩宠',weight:2,cooldown:24,
+   check:s=>true,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`帝罢了两日朝。御前只说“偶感风寒”，可太医院的人进出得比往常勤。`,
+       opening:`六宫都在猜谁在侍疾。${who}已经递了三次汤药进去，你这边还没有动静。此时去，是关心；去得太急，是探病探到御前；不去，又像不把帝放在心上。`,
+       stake:`这种时候，去与不去都在表态，谁先谁后都有人记。`,
+       entry:{title:'帝病侍疾',goal:`在帝病中找到一个既不失礼、也不落人话柄的位置`,next:`先问御前准不准探，再备一样不张扬的东西`,tie:'恩宠·六宫'}};
+   }},
+  {id:'heir_fever',title:'皇嗣发热',cat:'皇嗣',weight:2,cooldown:20,
+   check:s=>seedHeirs(s).length>0,
+   build:s=>{
+     const h=seedPick(seedHeirs(s))||{},who=seedMaid(s);
+     const name=h.name||'孩子';
+     return {hook:`夜里${name}发起热来，太医说是吃了不干净的东西。`,
+       opening:`孩子白天只在你这里用过一碗甜羹，是${who}端来的。太医问“还吃过什么”，${who}跪在地上说不出话。孩子的乳母站在门边，眼睛一直往你脸上看。`,
+       stake:`孩子若有个好歹，先问的是你这碗羹；可若急着怪${who}，又像在找人顶罪。`,
+       entry:{title:`${name}发热`,goal:`查明孩子吃了什么，把乳母与身边人理清`,next:`封存剩下的甜羹，单独问乳母白日里谁近过孩子`,tie:'子嗣·身边'}};
+   }},
+  {id:'joint_plea',title:'联名',cat:'人情',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedConsorts(s))||'几位妃嫔';
+     return {hook:`几位妃嫔联名递了一张帖子来，要你出面，请中宫宽一宽今冬的炭例。`,
+       opening:`帖子上头一个名字是${who}，后面跟着四五个。她们说“如今只有你说话，中宫还肯听两句”。可这事若办成，是她们的体面；办不成，是你去顶中宫的不快。`,
+       stake:`接帖子是收一份人情，也是接一桩得罪人的差事。`,
+       entry:{title:'联名请宽炭例',goal:`决定接不接这张联名帖，接了要怎么向中宫开口`,next:`先见${who}，问清她们肯出多少力`,tie:'人情·派系'}};
+   }},
+  {id:'scapegoat',title:'顶罪',cat:'宫人',weight:3,cooldown:18,
+   build:s=>{
+     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的人';
+     return {hook:`${maid}忽然跪在你面前，说${who}宫里丢的那只镯子是她拿的，求你把她交出去。`,
+       opening:`她说得平静，连什么时候拿的、藏在哪儿都编好了。可你记得，那一日她一直在你跟前，没出过殿门。她抬头看你，只说了一句：“主子别问了。”`,
+       stake:`她认了，事情就了了；可一个替你顶罪的人，日后也能替别人咬你。`,
+       entry:{title:`${maid}认下偷镯`,goal:`弄清${maid}为什么替人顶罪，谁在背后逼她`,next:`先把她留下，单独问她家里与近日见过谁`,tie:'宫人·身边'}};
+   }},
+  {id:'cold_palace_note',query:true,title:'冷宫递话',cat:'旧怨',weight:2,cooldown:24,
+   build:s=>{
+     return {hook:`冷宫那边托一个送炭的老太监递出一句话：“我知道当年那件事是谁做的，只求见一面。”`,
+       opening:`递话的人指名要见你。那地方轻易不许人进，去了就是沾；可“当年那件事”几个字，又恰好踩在你心里那处没结的地方。`,
+       stake:`她要拿一桩旧事换一条路；你去不去，都可能被人拿去做话柄。`,
+       entry:{title:'冷宫递出的话',goal:`判断这句话值不值得接，接了要担什么`,next:`先问送炭太监，她在冷宫还能见谁、说什么`,tie:'旧怨·暗处'}};
+   }},
+  {id:'birthday_gift',title:'寿礼',cat:'位份',weight:2,cooldown:22,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`给太后备的寿礼抬到半路，匣盖松了——里头那尊玉佛换成了一只素面木匣。`,
+       opening:`东西是你亲自看着装匣的。抬匣的是${maid}与两个小太监，一路上没离人。寿宴就在明日，重新备来不及；空着手去，是失礼，抬着空匣去，是失敬。`,
+       stake:`寿礼出差错，丢的是你在太后跟前那份体面；换东西的人，也算准了明日之前你查不出来。`,
+       entry:{title:'太后寿礼被换',goal:`在寿宴前找回玉佛，或想出一个不失礼的补救`,next:`封住经手的人，查这一路谁碰过匣子`,tie:'太后·位份'}};
+   }},
+  {id:'poem_attributed',title:'盗诗',cat:'名声',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedHostile(s))||'一位与你不睦的妃嫔';
+     return {hook:`诗社集稿，${who}献的一首咏梅，连你自己都看得出是你上月丢的那首——只改动了三个字。`,
+       opening:`你那首原稿没给外人看过，只在宫里给两个宫女念过。如今它署着${who}的名，传到第三宫了。说破，是撕破脸；不说，这首就是你的上限、她的台阶。`,
+       stake:`一首诗是小，往后你写的每一首，都可能先署别人的名。`,
+       entry:{title:'诗稿被署他人之名',goal:`查明稿子怎么流出去的，把这首诗的名分拿回来`,next:`先查宫里谁抄过你的稿子，再找诗社集稿的人问来路`,tie:'名声·旧怨'}};
+   }},
+  {id:'heir_tutor',title:'夺师',cat:'子嗣',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`你费心为皇嗣请的老翰林，明日就要进${who}宫里当差了——是${who}宫里先递的话，许了双倍的束脩。`,
+       opening:`老先生本来已经应了你。今儿他遣书童来回话，说“另有了高就”。这事办得干净：话是宫里传的话，钱是内帑出的钱，你连争的由头都没有。`,
+       stake:`先生可以另请，可这宫里的人若看明白“抢你的东西最划算”，后头就轮着来了。`,
+       entry:{title:`为皇嗣请的先生被${who}截走`,goal:`弄清这背后是谁递的话，把先生争回来或另请一位不逊的`,next:`探老先生那位书童的口风，弄清是谁递的话、许了什么`,tie:'子嗣·位份'}};
+   }},
+  {id:'alliance_test',title:'结盟之试',cat:'派系',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`${who}请你过宫吃茶，屏退左右后推来一只小匣：里头是一份名单——六宫里谁收过谁的银子，记着七七八八。`,
+       opening:`她说“妹妹是个明白人”，名单却只许你看这一盏茶的工夫，看完她要烧。这不是送礼，是递投名状：接了这份人情，你就上了她的船；不接，今日你看见的东西，来日都是她嘴里的把柄。`,
+       stake:`收下是结盟，也是把柄易主；推了是结怨，也是自清。`,
+       entry:{title:`${who}递来的名单`,goal:`定夺接不接这份投名状；接了换什么，不接怎么全身而退`,next:`当场缓一缓，说事关重大容想两日，再探她背后的图谋`,tie:'派系·暗处'}};
+   }},
+  {id:'wrong_medicine',title:'错药',cat:'宫务',weight:2,cooldown:22,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`${maid}替你从小厨房取回来的安神汤，尝了一口是苦的——你这两年喝的安神汤，一直是甜的。`,
+       opening:`方子没变，煎药的人没变。苦的这一碗里多了一味你不认得的药渣，捞起来看，像是不慎混进去的，又像特意熬化了一半。喝是不喝、查是明查暗查，都在你一念。`,
+       stake:`一味药可能是失误，也可能是试探：试你的舌头灵不灵，试你身边的人严不严。`,
+       entry:{title:'安神汤里多了一味药',goal:`查明药渣是什么、从哪一环进的汤锅`,next:`留住药渣找懂行的人辨认，查今日煎药经手的人`,tie:'宫务·身边'}};
+   }},
+  {id:'banquet_dish',title:'献菜',cat:'恩宠',weight:2,cooldown:22,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'一位主位娘娘';
+     return {hook:`帝驾到${who}宫里用膳，席间一道“翡翠羹”得了圣赞——而那道菜，是你小厨房上月敬献过的方子。`,
+       opening:`宫里人都在学：今日${who}宫里赏了小厨房，明日御膳房也来讨方子。你的方子成了别人的功劳，你连吃醋都显得小气。可你若顺势说是家传，又坐实了“沽名邀宠”。`,
+       stake:`一道菜的方子是小事，帝记性里的“谁的巧思”是大事。`,
+       entry:{title:'你的羹方被别人献了功',goal:`在帝心里把这道羹的出处落回自己头上，又不显得争功`,next:`寻机再献一道更好的，席间提一句“上月那道羹也是臣妾家的方子”`,tie:'恩宠·名声'}};
+   }},
+  {id:'maid_marriage',title:'宫人婚配',cat:'宫人',weight:2,cooldown:24,
+   build:s=>{
+     const maid=seedMaid(s);
+     return {hook:`${maid}来跪你：尚宫局要把她指给内侍省的一个老太监“对食”，她求你留她。`,
+       opening:`按例宫女到了年纪可以放出宫去，也可以许配。可尚宫局这回指的人，明面上是“恩典”，暗地里是${maid}知道了些不该知道的事，有人要堵她的嘴。你若留她，就得给她一条活路与一个名目。`,
+       stake:`护一个宫女是小事，得罪要堵她嘴的人是大事；可不护，往后你宫里没人再敢替你办事。`,
+       entry:{title:`保住${maid}不被指对食`,goal:`弄清是谁要堵她的嘴，给她一个脱身的名目`,next:`问${maid}她到底知道了什么，再寻尚宫局的转圜余地`,tie:'宫人·身边'}};
+   }},
+  {id:'dowager_query',title:'太后问对',cat:'太后',weight:2,cooldown:24,
+   build:s=>{
+     const who=seedPick(seedHigh(s))||'两派相争的高位妃嫔';
+     return {hook:`太后忽然传你，问了一句没头没尾的话：“近日${who}与那一位争得凶，你说是非在谁？”`,
+       opening:`太后宫里烧着檀香，问完就端茶，等你答。这话怎么答都是坑：说${who}不是，是结怨；说那一位不是，是站队；和稀泥，太后最恨和稀泥。你知道这是太后在称你的斤两——答好了，是中宫之外又一条路；答砸了，这宫里多一双不待见你的眼睛。`,
+       stake:`一句话定太后眼里你的分量：是可用之人，还是墙头之草。`,
+       entry:{title:'太后称你的斤两',goal:`答好这一问，让太后记住你是个有主见又不轻狂的`,next:`答前先摸太后的喜怒与她对两派的真实态度`,tie:'太后·派系'}};
+   }},
+  {id:'stolen_sketch',title:'绣样失窃',cat:'宫务',weight:2,cooldown:20,
+   build:s=>{
+     const who=seedPick(seedLow(s))||'一位低位妃嫔';
+     return {hook:`你给帝绣到一半的那幅《春江图》，底样不见了——${who}宫里今日偏巧挂出了一幅起稿极像的绣屏。`,
+       opening:`底样锁在你妆奁下层，钥匙不离身。${who}那幅的起针、用色、连江水的走势都与你一般无二，只技艺生涩些。生涩说明是照着底样新学的——底样怎么出的你的殿门？`,
+       stake:`绣样本身不值什么，可今日能出去的若是绣样，明日就能出去别的。`,
+       entry:{title:'绣样外流',goal:`查清底样怎么流出去的，堵住这个口子`,next:`不动声色，查近两日进过你寝殿的所有人`,tie:'宫务·身边'}};
+   }}
+];
+function storySeedPick(s){
+  s=s||state;if(!s)return null;
+  const meta=seedMetaOf(s),turn=Number(s.turn)||0;
+  if(meta.turn===turn&&meta.pick)return meta.pick;
+  const invActive=((s.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&!p.factionId&&p.id!==DESTINY_PLOT_ID&&INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`)));
+  const pool=STORY_SEEDS.filter(c=>{
+    if(!c)return false;
+    if(invActive.length&&c.query)return false; // 查证类只许一条：手上已有查证线，不再抽查证牌
+    const last=Number(meta.last[c.id]);
+    if(Number.isFinite(last)&&turn-last<(c.cooldown||SEED_GAP))return false;
+    try{return !c.check||!!c.check(s)}catch(e){return false}
+  });
+  if(!pool.length)return null;
+  let short=pool.filter(c=>c.cat!==meta.lastCat); // 尽量不连着抽同一类事
+  if(!short.length)short=pool;
+  let total=0;for(const c of short)total+=(Number(c.weight)||1);
+  let r=Math.random()*total,card=short[short.length-1];
+  for(const c of short){r-=(Number(c.weight)||1);if(r<=0){card=c;break}}
+  let built={};try{built=card.build?card.build(s):{}}catch(e){built={}}
+  const pick={id:card.id,card,title:card.title,hook:built.hook||'',opening:built.opening||'',stake:built.stake||'',entry:built.entry||{}};
+  pick.plotId='p-'+card.id+'-'+turn;
+  meta.turn=turn;meta.pick=pick;meta.last[card.id]=turn;meta.lastCat=card.cat;meta.seen=(Number(meta.seen)||0)+1;
+  return pick;
+}
+function storySeedPrompt(d){
+  if(!d||!d.card)return '';
+  const e=d.entry||{},pid=d.plotId||('p-'+d.id);
+  return `【本旬引子·${d.card.title}】（前端抽定的一张牌：只给开头，不给结局）
+${d.hook}
+${d.opening}
+眼下要争的：${d.stake}
+正面这场的要求：开场三句内必须让人看清——谁来找、为了什么事、要主控当场交出什么（一句答复、一件东西、一个态度）。用 scene 结构当场演出来（hasEvent=true，scene.state="ongoing"），给 2—4 个方向不同的接话或处置选项后停下，不结算后果。不许把这场写成「又听到一桩风声就散了」：牌面已经把事推到眼前，必须有人当场站出来要个说法。
+分寸：牌面只定“发生了什么、谁被牵连、你眼下被逼到哪一步”；谁做的、为什么、最后谁赢，由在场各人按自己的性情、立场与手里的把柄演出来，不得照牌面预设真凶，也不要让人一被问就认罪。它不是暗流账的发难：不写 schemeOutcome，不在本旬结出幕后大案；若当真牵出真凶，另立条目慢慢走。
+落账：同时在 statePatch.plots 立一条：id="${pid}"，title="${e.title||d.card.title}"，line="支线"，goal="${e.goal||''}"，next="${e.next||''}"，tie="${e.tie||''}"，dueText="四旬内"，note 一句话写本旬进展。此后这条线进入铺垫期：接下来的几旬里，它的痕迹要继续渗（相关人物的异样、六宫的议论、第二件事冒出来），别急着一两旬就结——到期那旬才把话说破、把账结清。了结时必须写清回响：谁因此记恨或欠情、六宫如何传这件事、留下什么实物或把柄（写进 statePatch.npcMemory、pending 或 inventory.add），别演完就散。牌面里的人若要留下后果（身孕、伤病、失窃、位份变动、把柄），一并写进 statePatch.npcArc、relationships.<称谓>.note 或 inventory.add。`;
+}
+function seedPlotEntry(d){
+  const e=(d&&d.entry)||{};
+  return {id:(d&&d.plotId)||('p-'+(d&&d.id)),title:e.title||(d&&d.title)||'未了之事',line:'支线',goal:e.goal||'',next:e.next||'',tie:e.tie||'',stage:'进行中',note:(d&&d.hook)||'',dueText:'三旬内',seed:d&&d.id};
+}
+
+/* ============================================================ 暗流账（Schemes）
+   前端管"谁在何时动手"：每条图谋有布子、发难两个时刻；布子只给征兆，发难必演；不应对就真扣。
+   模型只负责演，胜负由前端判定，不依赖模型自觉。 */
+const SCHEME_MAX_ACTIVE=2;    // 同时可存的图谋上限：再多会挤占养成与帝线
+const SCHEME_SPAWN_GAP=3;     // 两起新图谋之间至少隔几旬：敌意来得快，但也要给一口喘息
+const RANK_ORDER=['官女子','采女','更衣','选侍','答应','常在','宝林','美人','才人','贵人','嫔','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','妃','贤妃','良妃','淑妃','德妃','贵妃','皇贵妃','皇后'];
+const RANK_GRADE={官女子:'从九品',采女:'正九品',更衣:'从八品',选侍:'正八品',答应:'从七品',常在:'正七品',宝林:'从六品',美人:'正六品',才人:'从五品',贵人:'正五品',嫔:'从四品',贵嫔:'正四品',昭仪:'从三品',昭容:'从三品',昭媛:'从三品',修仪:'从三品',修容:'从三品',修媛:'从三品',充仪:'从三品',充容:'从三品',充媛:'从三品',妃:'正三品',贤妃:'从二品',良妃:'从二品',淑妃:'从二品',德妃:'从二品',贵妃:'正二品',皇贵妃:'从一品',皇后:'正一品'};
+function rankWithGrade(title){return (RANK_GRADE[title]||'')+title}
+function rankScoreOf(rank){
+  const t=String(rank||'');
+  for(let i=RANK_ORDER.length-1;i>=0;i--)if(t.includes(RANK_ORDER[i]))return i;
+  return 0;
+}
+/* 晋位：门槛与进度全由前端算，模型不得擅自升位。
+   六样「晋位之资」——宠爱、威望、忌惮、子嗣、功绩、本阶资历（旬）——凑够本阶所需项数才准升；
+   资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
+const RANK_GATE=[
+  {max:3, need:1, favor:35, prestige:15, fear:12, merit:1, xun:4},   // 官女子—选侍
+  {max:7, need:2, favor:45, prestige:25, fear:20, merit:1, xun:6},   // 答应—美人
+  {max:9, need:2, favor:55, prestige:35, fear:28, merit:1, xun:8},   // 才人、贵人
+  {max:11,need:3, favor:60, prestige:45, fear:38, merit:2, xun:10},  // 嫔、贵嫔
+  {max:21,need:3, favor:66, prestige:55, fear:48, merit:2, xun:12},  // 九嫔—妃
+  {max:27,need:3, favor:72, prestige:65, fear:58, merit:3, xun:14},  // 四妃—皇贵妃
+  {max:99,need:3, favor:999,prestige:999,fear:999,merit:99,xun:999}
+];
+const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
+/* 晋位窗口：一年四个，季末（三、六、九、腊月）下旬。资足不等于当旬就升，要等窗口；
+   帝意偶动（宠爱高、知心不浅）或大功可破格一次。 */
+function rankWindowAt(serial){
+  const rest=((Math.round(Number(serial)||0)%24)+24)%24;
+  const m=Math.floor(rest/2)+1,xun=rest%2? '下旬':'上旬';
+  return {open:(m===3||m===6||m===9||m===12)&&xun==='下旬',month:m,xun};
+}
+function nextRankWindow(now){
+  for(let d=0;d<=30;d++)if(rankWindowAt((Number(now)||0)+d).open)return d;
+  return 6;
+}
+function rankWindowLabel(serial){
+  const w=rankWindowAt(serial);
+  return `${MONTHS[w.month]||w.month+'月'}${w.xun}`;
+}
+function rankBreakRoll(why){ // 帝意偶动：只在资已足时开一道破格口子，一档一次
+  if(!state||!state.protagonist)return false;
+  const L=rankLadder(state),prog=rankProgOf(state);
+  if(!L.ok||prog.break)return false;
+  const fav=mlFavor(state),inti=Math.max(0,Number((state.emperor||{}).intimacy)||0);
+  const p=Math.max(0,Math.min(0.3,(fav-55)/220+Math.max(0,inti-40)/700));
+  if(Math.random()>=p)return false;
+  prog.break=1;prog.breakTurn=state.turn;
+  prog.breakNote=String(why||'御前气氛极好').slice(0,40);
+  return true;
+}
+function fearFloorOf(rank){
+  const i=rankScoreOf(rank);
+  for(const [min,v] of FEAR_FLOOR)if(i>=min)return v;
+  return 0;
+}
+function rankProgOf(s){
+  const st=s||state;
+  if(!st)return {since:0,merit:0,denied:0};
+  const p=st.rankProg=(st.rankProg&&typeof st.rankProg==='object')?st.rankProg:{};
+  if(p.since==null)p.since=xunSerial(st.time||{});
+  if(!Number.isFinite(Number(p.merit)))p.merit=0;
+  if(!Number.isFinite(Number(p.denied)))p.denied=0;
+  p.lastRank=String((st.protagonist||{}).rank||'');
+  return p;
+}
+function heirSeatCount(s){ // 在世皇嗣，加上已请脉确认的那一口
+  const n=Array.isArray((s||{}).heirs)?s.heirs.filter(h=>h&&h.name).length:0;
+  const p=(s||{}).pregnancy;
+  return n+(p&&p.confirmed!==false?1:0);
+}
+function rankLadder(s){
+  const st=s||state;
+  const p=(st&&st.protagonist)||{};
+  const cur=String(p.rank||'官女子'),idx=rankScoreOf(cur);
+  const next=idx<RANK_ORDER.length-1?RANK_ORDER[idx+1]:'';
+  const gate=RANK_GATE.find(g=>idx<=g.max)||RANK_GATE[RANK_GATE.length-1];
+  const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
+  const since0=(prog.since==null)?now:Number(prog.since)||0;
+  const xun=Math.max(0,now-since0);
+  const items=[
+    {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
+    {k:'威望',label:'威望',have:Math.round(Number(at['威望'])||0),need:gate.prestige},
+    {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:gate.fear},
+    {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:1},
+    {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
+  ].map(x=>(x.ok=x.have>=x.need,x));
+  const met=items.filter(x=>x.ok).length;
+  const gateXun=gate.xun,xunOk=!!next&&xun>=gateXun; // 资历是硬门槛：在本阶熬够旬数，不占可凑的项
+  const win=rankWindowAt(now),nextWinIn=nextRankWindow(now);
+  const breakOpen=!!prog.break&&((Number(st.turn)||0)-(Number(prog.breakTurn)||0))<=1; // 破格只留两旬
+  return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,gateXun,xunOk,
+    ok:!!next&&met>=gate.need&&xunOk,xun,since:Number(prog.since)||0,
+    windowOpen:!!win.open,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
+    breakOpen,breakNote:String(prog.breakNote||''),
+    block:String(prog.block||''),denied:Number(prog.denied)||0,
+    lastDenied:Number(prog.lastDenied)||-99,lastPush:prog.lastPush==null?-99:Number(prog.lastPush)};
+}
+function rankBlockText(L){ // 驳回原因：说清是缺实绩、缺资历，还是窗口没开
+  if(!L||!L.next)return '';
+  if(!L.ok){
+    const lacks=[];
+    if(L.met<L.need)lacks.push(`实绩 ${L.met}／${L.need} 项（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`);
+    if(!L.xunOk)lacks.push(`资历 ${L.xun}／${L.gateXun} 旬`);
+    return `晋位之资未足：${lacks.join('；')||'门槛未达'}`;
+  }
+  if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
+  return '';
+}
+function rankBrief(s){
+  const st=s||state;
+  if(!st||!st.protagonist)return '';
+  const L=rankLadder(st);
+  if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
+  const now=xunSerial(st.time||{});
+  const has=L.items.filter(x=>x.ok).map(x=>x.label);
+  const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
+  if(!L.xunOk)miss.push(`资历 ${L.xun}／${L.gateXun}旬`);
+  const lines=[`\n【晋位·${L.cur}→${L.next}（${L.grade}）】
+已备 ${L.met}／${L.need} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}`];
+  if(L.lastDenied===st.turn)lines.push(`上一版擅自改了主控位份，被前端驳回（资未足）：本轮不得再写 protagonist.rank，改写这件事没成——谁压的、卡在哪一步、你怎么知道。`);
+  if(L.ok){
+    const canNow=L.windowOpen||L.breakOpen;
+    if(!canNow){
+      lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
+    }else if(now-L.lastPush>=1){
+      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着（他近日心情极好，你挑这时开口，他肯松一松）':'，本旬正是季末晋位窗口'}：本旬必须让晋位上台面——风闻、廷议、拟名单、册文，或被人添一笔「再议」皆可；须有具体的人、文书或一道手续，并有人当场得失，不得只用一句「时机未到」带过。晋位一露头就有人不愿意：让反对者当场露面（卡名单、放话、抢差事、抬出中宫或太后），不许顺顺当当落地。成了写 statePatch["protagonist.rank"]="${rankWithGrade(L.next)}"，并写 statePatch.rankPush=true。被压住就不改位份，改写阻力（谁、为什么、下一步找谁），同样写 rankPush=true 与 rankBlock。`);
+    }else{
+      lines.push(`资已足，但上一旬刚有进展：本旬可垫一层（跑手续、递话、听风声），不催着再升；若有人趁势下绊，就演这一手。`);
+    }
+  }else if(now-L.lastPush>=4&&L.met>=Math.max(1,L.need-1)){
+    lines.push(`距上次进展已久：本旬须给一件与晋位相关的实际进展或明确阻力（谁替你说项、谁压着、走哪道手续），落到人、物或文书上；确有进展或受阻写 statePatch.rankPush=true，受阻另写 rankBlock。`);
+  }
+  lines.push(`功绩另记：查清一桩旧案、救驾、家族立功、诞育皇嗣等，写 statePatch["rankProg.merit"]＝现有功绩（${Math.round(Number(rankProgOf(st).merit)||0)}）＋1。位份升降由前端核准，资未足时不认你的改写。`);
+  return lines.join('\n');
+}
+function fearBrief(s){ // 忌惮每旬点一次：不给模型自己忘掉的机会
+  const st=s||state;
+  if(!st||!st.protagonist)return '';
+  if(typeof disguiseActive==='function'&&disguiseActive(st))return '';
+  const v=Number((st.protagonist.attributes||{})['忌惮']);
+  if(!Number.isFinite(v))return '';
+  const f=presenceFear(v);
+  const cue=v>=70?'不熟的人回话前先看你一眼、把半句话咽回去；让路、压低声、递东西时手不敢抖；敌对者不当面冒犯，改在背后合议、挑你不便发作的时机。'
+    :v>=50?'不熟的人先观色再表态，试探改用迂回话；下人做事更殷勤，也怕担责而瞒事。'
+    :v>=30?'旁人按位份与交情待你，谈不上怕，也谈不上轻慢。'
+    :'容易被轻慢、被打断、被支使；有人会当面试你的底，下人回话随意、办事拖拉。';
+  return `\n【威势·忌惮 ${Math.round(v)}（${f.label}）】${cue}相熟且信任者不受影响。本旬至少一处落在具体动作或措辞上，不只写形容词；不报数值与档位。`;
+}
+function fearTick(){ // 每旬一次的威势消长：位份地板托底，久不立威则自散
+  if(!state||!state.protagonist)return '';
+  const at=state.protagonist.attributes||(state.protagonist.attributes={});
+  const before=Math.round(Number(at['忌惮'])||0),floor=fearFloorOf(state.protagonist.rank);
+  let nv=before;
+  if(before<floor)nv=Math.min(floor,before+(floor-before>=12?2:1));
+  else if(before>floor+30)nv=before-1;
+  if(nv!==before)at['忌惮']=clamp01_100(nv);
+  const t0=presenceFear(before).label,t1=presenceFear(at['忌惮']).label;
+  if(before!==nv&&t0!==t1){
+    chronicleAdd(`宫中看你的眼光变了：忌惮 ${Math.round(at['忌惮'])}（${t1}）`);
+    toast(`宫中看你的眼光变了：${t1}`,3000);
+  }
+  return before!==nv?`忌惮 ${nv>before?'+':''}${Math.round(nv-before)}`:'';
+}
+function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫觊觎
+  const st=s||state,p=st.pregnancy;
+  if(!p)return '';
+  if(!p.confirmed)return `\n【孕事·未验】主控这旬晨起易倦、闻不得油腻，月信也迟了（太医尚未请脉，正文不得写成已知有孕，更不得自己报喜）。`;
+  const m=Math.max(1,Number(p.month)||1);
+  const left=Math.max(0,(Number(p.dueTurn)||st.turn)-(st.turn||0));
+  const envy=(p.envy||[]).slice(0,3).map(x=>dispName(x)).filter(Boolean).join('、');
+  return `\n【孕事】已孕 ${m} 月，胎象${p.health||'平稳'}，约 ${left} 旬后临盆（太医${p.doctor?dispName(p.doctor):'按时请脉'}）。禁令：不上马、不下场骑射、不习舞、不出宫、不承宠——玩家点了也写成劝阻未成。` +
+    (envy?`六宫里已经有人动了心思：${envy}。她们的笑意、话头或手里的东西会变，本旬至少一处落到具体动作上，不点破幕后。`:'六宫尚未见明显动静。') +
+    `孕中易乏：同等精力下比平日少办一件事。不报数值与档位。`;
+}
+function schemeMetaOf(){return state.schemeMeta=state.schemeMeta||{lastSpawn:-99,tickTurn:-1};}
+const SCHEME_METHODS=[
+  {id:'medicine',name:'药食手脚',target:'子嗣',fire:'在你的药食里做了手脚，要你病得说不出话，或动了胎气',
+   clues:['药渣里多了一味不该有的收涩药，煎药的人换了生面孔。','送来的补汤比往日稠，闻着多一股甜苦交杂的气味。','太医开的方子被人动过两味，抄本与脉案对不上。']},
+  {id:'rumor',name:'放话毁名',target:'名声',fire:'在六宫放话，说你结交外臣、私递书信，要把你钉在“不安分”三个字上',
+   clues:['宫中忽然有人传说你与外臣有书信往来，话头起得蹊跷。','两个宫女在廊下咬耳朵，见你过来立刻散了。','皇后宫里来人问了一句你近来的“往来”，问得没头没尾。']},
+  {id:'frame',name:'栽赃构陷',target:'位份',fire:'把一件逾制之物塞进你的份例里，再让人“恰好”查出来',
+   clues:['内务府送来的匣子里多出一件逾制的首饰，登记册上却写着你的名字。','管事太监来点库，点的尽是些不该由你过目的东西。','有人借问安之名，在你的妆奁前多站了片刻。']},
+  {id:'steal',name:'截宠夺机',target:'恩宠',fire:'抢在你前头把御前的事截了，让你连面都见不上',
+   clues:['你递上去的牌子被压在后面，同一日她的名字却排到了前面。','御前传话的人绕开了你的殿门，去了另一处。','你备好的东西被人先一步送了上去，连说辞都像。']},
+  {id:'accounts',name:'克扣账目',target:'财物',fire:'在份例与账目上做文章，让你银钱短、体面也短',
+   clues:['这个月的炭火份例短了两成，账上却记着足数。','内务府送来的料子次了一等，说“库里只剩这些”。','你宫里领月例的人回话支吾，账册上多了一笔没头没尾的支出。']},
+  {id:'divide',name:'离间盟友',target:'盟友',fire:'往你身边的人耳边递话，要把你孤立起来',
+   clues:['韦昭仪那边忽然对你冷淡，听说有人递了话。','你宫里的掌事姑姑这几日总往别处跑，问起来只说“去理事”。','一位素来亲厚的姐妹忽然推了你的约，理由是“身子不适”。']}
+];
+const SCHEME_METHOD_BY_ID=Object.fromEntries(SCHEME_METHODS.map(m=>[m.id,m]));
+const SCHEME_TARGET_TEXT={子嗣:'身孕与子嗣',名声:'宫中名声',位份:'位份与体面',恩宠:'恩宠与召见',财物:'银钱份例',盟友:'身边的人'};
+function rankTitleOf(name){
+  const t=String(name||'');
+  for(let i=RANK_ORDER.length-1;i>=0;i--)if(t.includes(RANK_ORDER[i]))return RANK_ORDER[i];
+  return '';
+}
+function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
+  const me=rankScoreOf((s.protagonist||{}).rank);
+  const npcs=s.npcs||{};
+  const cards=s.npcGoalCards||{};
+  const out=[];
+  for(const who in (s.relationships||{})){
+    const r=s.relationships[who];
+    if(!r||typeof r!=='object')continue;
+    if(/皇帝|太后|皇后/.test(who))continue; // 帝后太后另有线，不入暗流
+    const v=Number(r.value);
+    const hate=r.type==='仇恨';
+    const depth=String(((npcs[who]||{}).profile||{}).depth||'初识');
+    const envied=!!(s.pregnancy&&Array.isArray(s.pregnancy.envy)&&s.pregnancy.envy.includes(who)); // 有孕报喜后生嫉的人：起念资格放宽
+    if(!envied&&!hate&&!(Number.isFinite(v)&&v<=18&&(v<0||depth!=='初识')))continue; // 0 与初识都是中性：没有嫌隙就不下手；嫌隙线放宽到 18，敌意起念更早
+    const n=npcs[who]||Object.values(npcs).find(x=>x&&x.name===who)||null;
+    const rank=(n&&n.rank)||rankTitleOf(who); // 旧档 npcs 可能为空：关系里带着位份称谓也能起念
+    if(!n&&!rank&&!cards[who])continue;
+    let sc=hate?70:Math.max(0,25-v);
+    sc+=Math.max(0,rankScoreOf(rank)-me)*3;
+    if(((s.world||{}).factionLeaders||[]).some(f=>f&&f.leader===who))sc+=12;
+    if(/幽禁|禁足|冷宫/.test(String((n&&(n.status||n.state))||r.note||'')))sc-=10; // 幽禁者手短，但仍能借旧部
+    if((s.plots||[]).some(p=>p.stage==='进行中'&&p.line==='敌对'&&!p.schemeId&&String(p.title||'').includes(who)))sc-=20; // 已有敌对线在账：先让那条走完，别同一个人两路开火
+    if(envied)sc+=18; // 有孕更招人恨：她最先动手
+    sc+=Math.random()*12;
+    out.push({who,score:sc});
+  }
+  return out.sort((a,b)=>b.score-a.score);
+}
+function schemeMethodFor(s){
+  const hasPearl=(s.inventory||[]).some(x=>x&&x.name==='避毒珠'&&x.durable!==false&&x.equipped!==false);
+  if(s.pregnancy&&!hasPearl)return SCHEME_METHOD_BY_ID.medicine; // 避毒珠在身：药食这条路先不走
+  const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
+  const pool=favor>=65
+    ?['steal','rumor','frame','medicine']
+    :(rankScoreOf((s.protagonist||{}).rank)>=9?['frame','accounts','rumor','divide']:['rumor','divide','accounts','steal']);
+  const usable=hasPearl?pool.filter(id=>id!=='medicine'):pool;
+  return SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]||SCHEME_METHODS[1];
+}
+function schemeSeverity(s,who){
+  let sev=1;
+  if(rankScoreOf(((s.npcs||{})[who]&&s.npcs[who].rank)||rankTitleOf(who))>rankScoreOf((s.protagonist||{}).rank))sev++;
+  const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
+  if(favor>=75)sev++;
+  return Math.max(1,Math.min(3,sev));
+}
+function addSchemePlot(s,sc){
+  if(!Array.isArray(s.plots))s.plots=[];
+  if(s.plots.some(p=>p.id===sc.id))return;
+  s.plots.push({id:sc.id,line:'敌对',title:'暗流·未明',stage:'进行中',earliest:sc.clueAt,latest:sc.fireAt,
+    dueText:serialTimeText(sc.fireAt),note:'宫里有些不对，尚未看破。',touch:xunSerial(s.time),staleMiss:0,schemeId:sc.id});
+}
+function spawnScheme(s,who){
+  if(!s||!who)return null;
+  if(!s.npcs)s.npcs={};
+  if(!s.npcs[who])s.npcs[who]={known:true,metAt:fmtTime(),name:who,realName:'',rank:rankTitleOf(who),faction:'',age:null,
+    profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:{'当前目标':String((s.npcGoalCards||{})[who]||'')}}; // 旧档缺档：先立一份能演的最小档案
+  secretAssignS(s,who,[]); // 补上隐秘账
+  const m=schemeMethodFor(s);
+  const now=xunSerial(s.time);
+  const clueAt=now+1; // 起念次旬即见征兆
+  const fireAt=clueAt+1+Math.floor(Math.random()*2); // 再过一至两旬发难：全程两三旬，逼出应对节奏
+  const sc={id:`sc-${now}-${(s.schemes||[]).length}`,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
+    severity:schemeSeverity(s,who),stage:'布子',start:now,clueAt,fireAt,firedTurn:null,clueShown:false,
+    exposed:false,done:false,result:'',clues:m.clues.slice(),note:'尚未显形'};
+  if(!Array.isArray(s.schemes))s.schemes=[];
+  s.schemes.push(sc);
+  addSchemePlot(s,sc);
+  return sc;
+}
+function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬首第一个动作前调用
+  if(!state)return [];
+  const meta=schemeMetaOf(),turn=Number(state.turn)||0,now=xunSerial(state.time);
+  const notes=[];
+  if(meta.tickTurn===turn)return notes;
+  meta.tickTurn=turn;
+  for(const sc of (state.schemes||[])){
+    if(!sc||sc.stage==='已了'||sc.done)continue;
+    if(sc.stage==='发难'&&sc.firedTurn!=null&&turn>sc.firedTurn){ // 发难当旬没应对：过了这旬就真扣
+      const ch=applySchemeOutcome(sc,'lose');
+      notes.push({sc,changes:ch,auto:true});
+    }
+  }
+  const grace=(ensurePlotMeta().graceTurn||0)>turn;
+  const active=(state.schemes||[]).filter(sc=>sc&&sc.stage!=='已了');
+  const spawnGap=state.pregnancy?2:SCHEME_SPAWN_GAP; // 有孕在身：图谋来得更勤
+  if(!grace&&active.length<SCHEME_MAX_ACTIVE&&now-(meta.lastSpawn??-99)>=spawnGap){
+    const hosts=schemeHosts(state);
+    if(hosts.length){
+      const sc=spawnScheme(state,hosts[0].who);
+      if(sc){meta.lastSpawn=now;console.info('[暗流] 起念：'+sc.who+'，'+sc.aim)}
+    }
+  }
+  if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 这一旬真动过手（结账或发难）：派系态度当旬就翻
+  return notes;
+}
+function schemeClueLine(sc){
+  return `【暗流·征兆】宫中有些不对：${sc.clues[0]} 本旬叙事或 haremNews 里顺带写出这一处异样，只写主控可感知的表象，不点破是谁、不写幕后。若主控本旬正查问相关人事，可让她抓住这条线：写 statePatch.schemeExpose={"id":"${sc.id}"}，前端据此降低她发难时的难度。`;
+}
+function schemeFireLine(sc){
+  const t=SCHEME_TARGET_TEXT[sc.target]||sc.target;
+  const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
+  return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}
+本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
+给 2—4 个应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、威望、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
+}
+function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前端交出本轮要发难的图谋
+  const lines=[],fire=[],clues=[];
+  for(const sc of (state.schemes||[])){
+    if(!sc||sc.stage==='已了'||sc.done)continue;
+    if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
+    if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
+    if(sc.stage==='发难'&&sc.firedTurn==null){fire.push(sc);lines.push(schemeFireLine(sc))}
+  }
+  return {lines,fire,clues};
+}
+function schemeCostText(sc){
+  const sev=sc.severity||1;
+  const map={恩宠:`宠爱 -${6+4*sev}、知心 -${2+sev}`,名声:`威望 -${4+3*sev}、忌惮 +${2+sev}`,
+    位份:`罚俸 ${20+15*sev} 两、威望 -${3+2*sev}${sev>=3?'、位份降一级':''}`,
+    财物:`银两 -${15+12*sev}`,子嗣:`动了胎气：孕况转“不稳”、体质 -${6+3*sev}`,盟友:`身边人好感 -${8+5*sev}`};
+  return map[sc.target]||'威望与银钱受损';
+}
+function _schemeRel(who,delta){
+  const rs=state.relationships=state.relationships||{};
+  const r=rs[who];
+  if(r&&typeof r==='object'&&typeof r.value==='number'){
+    const before=r.value;r.value=Math.max(-100,Math.min(100,Math.round(before+delta)));
+    return `${who} ${r.value-before>0?'+':''}${Math.round((r.value-before)*10)/10}`;
+  }
+  if(r&&typeof r==='object'&&delta<0){ // 旧档把“长期死敌”写在 value 里：保留原形容，转为可结算的数值
+    const old=String(r.value||'');
+    r.value=Math.max(-100,Math.round(delta));
+    if(old)r.note=(r.note?r.note+'；':'')+old;
+    return `${who} ${Math.round(delta)}`;
+  }
+  if(typeof r==='string'&&delta<0){
+    rs[who]={type:/仇/.test(r)?'仇恨':'好感',value:Math.max(-100,Math.round(delta))};
+    return `${who} ${Math.round(delta)}`;
+  }
+  return '';
+}
+function _schemeAttr(name,delta){
+  const a=state.protagonist&&state.protagonist.attributes;if(!a)return '';
+  const before=Number(a[name])||0;
+  a[name]=clamp01_100(before+delta);
+  const d=Math.round((a[name]-before)*10)/10;
+  return d?`${name} ${d>0?'+':''}${d}`:'';
+}
+function _schemeSilver(delta){
+  const p=state.protagonist;if(!p)return '';
+  const before=Number(p.silver)||0;
+  p.silver=Math.max(0,Math.round(before+delta));
+  const d=p.silver-before;
+  return d?`银两 ${d>0?'+':''}${d}`:'';
+}
+function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真实会痛的地方
+  const sev=sc.severity||1,k=Math.max(0.35,Math.min(1,Number(factor)||1));
+  const ch=[];
+  const rel=state.relationships||{};
+  if(sc.target==='恩宠'){
+    const r=rel['皇帝'];
+    if(r&&typeof r==='object'&&typeof r.value==='number')ch.push(_schemeRel('皇帝',-Math.round((6+4*sev)*k)));
+    const e=state.emperor=state.emperor||{};
+    if(typeof e.intimacy==='number')e.intimacy=Math.max(0,Math.round(e.intimacy-(2+sev)*k));
+    if(!e.absence)e.absence={reason:`${sc.who}借故生事，御前不宁`,since:xunSerial(state.time)};
+  }else if(sc.target==='名声'){
+    ch.push(_schemeAttr('威望',-Math.round((4+3*sev)*k)));
+    ch.push(_schemeAttr('忌惮',Math.round((2+sev)*k)));
+  }else if(sc.target==='位份'){
+    ch.push(_schemeSilver(-Math.round((20+15*sev)*k)));
+    ch.push(_schemeAttr('威望',-Math.round((3+2*sev)*k)));
+    if(sev>=3&&k>=1){
+      const p=state.protagonist,i=rankScoreOf(p.rank);
+      if(i>2){
+        const old=p.rank;
+        p.rank=rankWithGrade(RANK_ORDER[i-1]);
+        p.salary=`每月${monthlySalaryFor(p.rank)}两，月初份例领取`;
+        ch.push(`位份 ${old} → ${p.rank}`);
+      }
+    }
+  }else if(sc.target==='财物'){
+    ch.push(_schemeSilver(-Math.round((15+12*sev)*k)));
+  }else if(sc.target==='子嗣'){
+    const p=state.protagonist;
+    const preg=state.pregnancy;
+    if(preg){
+      preg.health=k>=1?'不稳':'将稳';
+      if(k>=1)preg.hurtUntil=(state.turn||0)+2; // 两旬内不自动转稳：要吃药、要静养
+      ch.push(`孕况 ${preg.health}`);
+    }
+    ch.push(_schemeAttr('体质',-Math.round((6+3*sev)*k)));
+  }else if(sc.target==='盟友'){
+    const ally=Object.entries(rel).filter(([n,r])=>!/皇帝|太后|皇后/.test(n)&&r&&typeof r==='object'&&typeof r.value==='number'&&r.type!=='仇恨').sort((a,b)=>b[1].value-a[1].value)[0];
+    if(ally)ch.push(_schemeRel(ally[0],-Math.round((8+5*sev)*k)));
+    else ch.push(_schemeAttr('威望',-Math.round((3+2*sev)*k)));
+  }
+  return ch.filter(Boolean);
+}
+function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':'勉强挡下'))}
+function inferSchemeOutcome(p){
+  const blob=((p&&Array.isArray(p.changes)?p.changes:[]).join(' '))+' '+String((p&&p.narrative)||'');
+  if(/败露|挫败|反将|拿住|拆穿|化解/.test(blob))return 'win';
+  if(/得手|受损|失手|丢了|被夺|罚俸|降位|蒙冤/.test(blob))return 'lose';
+  return 'draw';
+}
+function resolveSchemeByModel(sc,result){ // 暗流结果由模型按玩家选择、局势与人设裁定：前端只落账，不掷骰、不代改数值
+  if(!sc||sc.done)return;
+  const r=/^(win|draw|lose|defuse)$/.test(String(result||''))?String(result):'draw';
+  sc.done=true;sc.stage='已了';sc.result=r;sc.resolvedTurn=state.turn;
+  const plot=(state.plots||[]).find(p=>p.id===sc.id);
+  if(plot){
+    plot.stage='已兑现';
+    plot.note=(plot.note?plot.note+'；':'')+`已了：${schemeOutcomeText(r)}`;
+  }
+  chronicleAdd(`暗流「${sc.who}」：${sc.methodName||sc.aim||'出手'}——${schemeOutcomeText(r)}`);
+  npcMemoryAdd(sc.who,`对主控使了${sc.methodName||sc.aim||'手段'}——${schemeOutcomeText(r)}`);
+  if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 这一手已当面发作：态度当旬就翻，别留在「观望」
+  try{if(sc.mainLine)mainLineOnScheme(sc,r)}catch(e){console.warn('[命途] 发难结账失败',e)}
+}
+function applySchemeOutcome(sc,result,opt){ // result: win 挫败 / draw 勉强挡下 / lose 得手 / defuse 提前化解
+  if(!sc||sc.done)return [];
+  const sev=sc.severity||1;let ch=[];
+  if(result==='win'){
+    ch.push(`暗流挫败：${sc.who}的布置败露`);
+    ch.push(_schemeRel(sc.who,-(10+5*sev)));
+    ch.push(_schemeAttr('威望',3+sev));
+    ch.push(_schemeAttr('忌惮',4+sev));
+  }else if(result==='defuse'){
+    ch.push(`暗流化解：你抢先按住了${sc.who}的手`);
+    ch.push(_schemeRel(sc.who,-(6+3*sev)));
+    ch.push(_schemeAttr('威望',2));
+  }else if(result==='draw'){
+    ch.push('暗流·勉强挡下');
+    ch=ch.concat(applySchemeCost(sc,0.5));
+    ch.push(_schemeRel(sc.who,-2));
+  }else{
+    ch.push('暗流·得手');
+    ch=ch.concat(applySchemeCost(sc,1));
+  }
+  sc.done=true;sc.stage='已了';sc.result=result;sc.resolvedTurn=state.turn;
+  const plot=(state.plots||[]).find(p=>p.id===sc.id);
+  if(plot){
+    plot.stage='已兑现';
+    plot.note=(plot.note?plot.note+'；':'')+`已了：${result==='lose'?'对方得手':(result==='draw'?'勉强挡下':(result==='defuse'?'提前化解':'对方布置败露'))}`;
+  }
+  chronicleAdd(`暗流「${sc.who}」：${sc.methodName||sc.aim||'出手'}——${schemeOutcomeText(result)}`);
+  npcMemoryAdd(sc.who,`对主控使了${sc.methodName||sc.aim||'手段'}——${schemeOutcomeText(result)}`);
+  try{if(sc.mainLine)mainLineOnScheme(sc,result)}catch(e){console.warn('[命途] 发难结账失败',e)}
+  return ch.filter(Boolean);
+}
+
+/* ============================================================ 宫中派系（Factions）
+   前端管“谁在何时走哪一步”：每 2—4 旬由一派走一步，落成剧情账的一条；
+   模型只负责演这一步的痕迹与到期清算，态度、实力、成员变动只经 statePatch.factions 回写。
+   派系不是独立剧情通道：它的每一步都必须落到具体的人、物、差事上。 */
+const FACTION_ATTITUDES=['盟友','拉拢','观望','压制','敌对'];
+const FACTION_STANCES=['主和','主宠','观望','强硬','清流'];
+const FACTION_MOVE_GAP=1; // 同一派两次出手至少隔 1 旬（不连旬即可再走）
+/* 派系动作库：每一招都是一场有场合、有在场者、有关键物/信息、要主控当场给答复的戏。
+   step=这一步怎么落地（写进派系"当前一步"与剧情账 note）；next=兑现那一场必须交出的东西；esc=升级发难（压制/敌对得手后启用，才是真刀真枪） */
+const FACTION_MOVES={
+  盟友:[
+    {kind:'speak',title:'替你说话',line:'支线',goal:'把你从一桩是非里摘出来',step:'皇后宫中问起近日一桩闲话，涉及你名下的人，她在众人开口前先把话接过去，三两句把事引到旁人头上，回头只字不提',next:'当面向她道谢，或记一份人情'},
+    {kind:'share',title:'递个消息',line:'支线',goal:'让你早一步知道风向',step:'她的心腹宫女借送花的由头来，压低声音说：尚宫局下月要裁撤几处份例，名单里有你宫里，让你早做打算，说完就走，不留名',next:'回赠一份谢礼，或据此提前布置'},
+    {kind:'cover',title:'替你兜一件事',line:'支线',goal:'免你一处短处',step:'你宫里上月领的料子对不上数，内务府要查，她派人来把单子揽过去，说是她家借去用了忘了记账，替你抹平',next:'登门致谢，这份人情记在账上'},
+    {kind:'hand',title:'借你人手',line:'支线',goal:'替你补一处缺',step:'听说你宫里掌事姑姑病了，她把自家得用的嬷嬷连人带铺盖送来，说用几日再还，嬷嬷进门就动手归置，嘴上严得很',next:'用好此人，或婉拒送还'},
+    {kind:'warn',title:'递一句祸事',line:'支线',goal:'让你躲过一发暗箭',step:'她借看戏的由头邀你同席，散了场在廊下“随口”说：近来有人把你的诗字拓了样去，你且留神那人要拿它做什么，说完登轿就走',next:'查出拓样落在谁手里、要做什么'},
+    {kind:'intro',title:'引荐一条路',line:'支线',goal:'给你递一个用得着的人',step:'她做东请吃茶，席间“恰好”有位太医院的旧识女官在座，她当着你的面夸你勤奋好学，把话头递到那位女官面前',next:'接住话头，与那人搭上关系'},
+    {kind:'voice',title:'御前递你名字',line:'支线',goal:'让你在御前露一回脸',step:'帝在御苑随口问起近来的诗会，她在旁边答得自然，说那日夺魁的正是你，还背得出你一句诗，帝记住了你的名字',next:'御前若有召见，接住这阵风'},
+    {kind:'shield',title:'替你挡一场问话',line:'支线',goal:'免你被当众盘问',step:'太后宫里传你去问话，她抢先一步到了，坐在下手替你答了三两句，话说得圆，太后摆摆手让你回去，她留下接着伺候',next:'记下这份相护，寻机相还'}
+  ],
+  拉拢:[
+    {kind:'invite',title:'递帖相邀',line:'支线',goal:'把你拉到她这一边',step:'她的心腹宫女亲自来递帖子，说她家主子新得了前朝的古琴谱，知道你懂琴，请你过宫一起参详——谱子摊开，茶也沏了，就等你坐下',next:'赴约或回绝，都须有个说法'},
+    {kind:'gift',title:'节礼探意',line:'支线',goal:'先卖你一份人情',step:'节礼单子上多出一盒澄心堂的旧墨，附一张字笺只写“物赠识者”，东西不轻不重，恰是你正寻的物件，宫里人人都看见抬进了你门',next:'收或退，收了怎么还礼'},
+    {kind:'praise',title:'帝前美言',line:'支线',goal:'让你欠她一句',step:'帝前说起六宫近况，她顺口提了你一句，不夸容貌不夸宠，单说你抄经抄得用心，话说得淡，却恰好让该听见的人都听见',next:'谢她，或装作不知'},
+    {kind:'lend',title:'荐人帮衬',line:'支线',goal:'在你身边安一只眼',step:'她说自家有位绣活极精的嬷嬷闲置着，执意荐到你宫里帮衬，人来了手脚麻利，嘴也甜——只是眼睛总往你的书案上瞟',next:'用她、防她，或找个由头退回去'},
+    {kind:'copart',title:'邀你合办一桩事',line:'支线',goal:'把你们绑在一件事上',step:'中宫命各宫协办一件节礼，她来寻你合伙：她出银子你出主意，做成了六宫都看得见，做砸了也是你俩一起担',next:'应或不应，应了怎么分工'},
+    {kind:'dinner',title:'私设小宴',line:'支线',goal:'在私下与你交底',step:'她宫里小厨房做了几样南边的菜，请你去尝，席上没旁人，酒过三巡她忽然说“宫里太冷，想寻个能说话的人”，眼睛看着你',next:'接她的话，或把话岔开'},
+    {kind:'trade',title:'拿消息换交情',line:'支线',goal:'用一条有用的消息套牢你',step:'她遣人来，说知道你要找的那味药材哪里有，可以告诉你——但请你下回御前献艺时，替她带一句话给帝',next:'换或不换，带了话就要担干系'},
+    {kind:'favor',title:'替你料理小事',line:'支线',goal:'让你欠一份说不出口的人情',step:'你上月托人办的一件事，办成了，来回报的却是她宫里的小太监，说“我家主子顺手帮了把”——你从没告诉过她你在办这事',next:'这份人情认还是不认'}
+  ],
+  观望:[
+    {kind:'probe',title:'探你口风',line:'支线',goal:'看清你站哪边',step:'她宫里的人来给你送时令果子，坐下不走，绕来绕去问你“前儿宴上那桩事，你觉得皇后处置得可公？”——问的是旧事，听的是你的立场',next:'给一句答话，答成什么样都是把柄'},
+    {kind:'seat',title:'席上试你',line:'支线',goal:'看你在人前怎么接话',step:'在人多的一处，她当着半席的人把一件要你露本事的差事递到你面前：“妹妹才学最好，何不即席一首给大家助兴？”满席都放下筷子看你',next:'应或不应，应了成不成'},
+    {kind:'word',title:'借话探路',line:'支线',goal:'试你会不会顺着往下问',step:'她在御花园与你“偶遇”，叹一句“这园子里的花，开得太好的都先被折了”，说完看你一眼，看你接不接、怎么接',next:'接话探她底细，或装听不懂'},
+    {kind:'watch',title:'袖手看你的热闹',line:'支线',goal:'看清你的斤两',step:'有人当面对你发难时，她就在旁边坐着，不帮也不踩，只看你怎么拆——散场时她的宫女来递了杯茶，说“我家主子请你润润口”',next:'事后探她的口风'},
+    {kind:'ask',title:'请你评一件东西',line:'支线',goal:'借物试你的眼界与立场',step:'她拿出一件新得的器物请你掌眼，是一方前朝的砚——她真正想问的不是砚，是你懂不懂、识不识货、背后有没有高人',next:'评或不评，评到什么分寸'},
+    {kind:'cold',title:'刻意冷落',line:'支线',goal:'试你的耐性',step:'接下来几场场合她都对你视而不见：请安时不答你的话，宴上不与你的目光相接，连你宫里的人去领东西都被晾着',next:'沉住气，或主动去破局'},
+    {kind:'maid',title:'透过下人打听',line:'支线',goal:'摸清你的底',step:'你的宫女回来学舌：她宫里的掌事姑姑借借针线的由头，把你宫里几人的来历、月钱、谁管着钥匙，问了个遍',next:'处置这个漏风的口子'},
+    {kind:'invite2',title:'邀你同路',line:'支线',goal:'制造独处试探你',step:'去请安的路上她“恰好”与你同路，轿子并着走了一程，说了些天气衣裳的闲话，临分手忽然问：“你说这宫里，什么人最靠得住？”',next:'答她一句，答多答少都是表态'}
+  ],
+  压制:[
+    {kind:'supply',title:'份例做文章',line:'敌对',goal:'让你在宫人面前短了体面',step:'本月份例发下来，你宫里的银霜炭只剩半数，管事太监摊着手说单子上就是这么写的，来领东西的宫女们都在看',next:'当场追问或事后查单，找出是谁改的'},
+    {kind:'rank',title:'座次挪位',line:'敌对',goal:'让六宫看见你被挪了位子',step:'宴席开席，引座的太监把你往末席领，说席单就是这么排的——满殿的目光跟着你一路走到最下首，挑不出错，又明明白白是羞辱',next:'当场忍下或寻机翻回来'},
+    {kind:'swap',title:'换你掌事',line:'敌对',goal:'让你宫里少一个得用的人',step:'一纸调令，你宫里得力的掌事姑姑被“借调”去尚宫局帮差，换来个眼生的，问你什么都摇头说不知道',next:'把人弄回来，或驯服这个新来的'},
+    {kind:'warn',title:'捎话敲打',line:'敌对',goal:'让你自己收敛',step:'赏菊宴散后，她宫里的嬷嬷堵住你的轿子，皮笑肉不笑地学她家主子的话：“年轻人风头太盛，仔细闪了腰”——说完福一福就走',next:'忍、顶回去，或记下这一笔'},
+    {kind:'cut',title:'抢你的差事',line:'敌对',goal:'让你空忙一场',step:'你备了半月的节礼花样，呈上去的却是她的——你的花样怎么会到她手里，经手的太监只说“小的只管递匣子”',next:'查出花样怎么漏的，堵上这个口子'},
+    {kind:'audit',title:'查你的账',line:'敌对',goal:'从账目上拿你的把柄',step:'尚宫局忽然派人来核你宫里的账，一笔一笔问得极细，连三年前赏下人的几百钱都翻出来对——核的人背后站着谁，人人都知道',next:'把账做平，或让查的人无功而返'},
+    {kind:'block',title:'断你一条门路',line:'敌对',goal:'让你求人无门',step:'你托人往宫外递的家书被退回来，说近来宫门查得严；替你递了两年信的那个小太监，忽然被调去了浣衣局',next:'另寻门路，或查是谁打的招呼'},
+    {kind:'snub',title:'抢你的风头',line:'敌对',goal:'让你备的场子替她做嫁衣',step:'你苦练了一旬准备在节宴上献的艺，她却抢先一步演了同题的曲目，演得还不差——你的节目再上去，就成了拾人牙慧',next:'临场换节目，或硬着头皮比一场'},
+    {kind:'rule',title:'借规矩挑错',line:'敌对',goal:'用礼制拿捏你',step:'尚宫局的女官来“提点”你：你上月请安时用的帕子颜色逾了位份的规矩，按例要申饬——规矩是真的，挑这时候提也是真的',next:'认罚或翻查旧例驳回去'},
+    {kind:'esc_seat',title:'esc·宴上发难',line:'敌对',esc:true,goal:'当众让你下不来台',step:'她在节宴上借着酒意当众问你一句：“听闻你才人妹妹前儿那首咏菊诗，是抄了前人的集子？”满殿安静下来，连帝后都抬了头',next:'当场自证，或让她这句话成为众矢之的'},
+    {kind:'esc_proof',title:'esc·拿实证说话',line:'敌对',esc:true,goal:'用一件实物钉死你',step:'她当着众人的面，命人呈上一方“你赏出去的”香囊，说这里头的东西逾了制——香囊确实出自你宫，里头的料却是谁换的',next:'当众拆开对质，揪出换药的人'},
+    {kind:'esc_order',title:'esc·借上命夺差',line:'敌对',esc:true,goal:'让中宫亲口削你的事',step:'中宫忽然传你，说有人举荐你协办万寿节的差事“年轻担不起”，要收回成命——旨意是真的，举荐的人站在皇后身侧',next:'在中宫面前把事接稳，或体面认下'},
+    {kind:'esc_ally',title:'esc·逼你站队',line:'敌对',esc:true,goal:'当众逼你表态',step:'她在几位高位妃嫔都在的场合，笑吟吟地问你：“方才那桩事，我与众位姐姐意见不合——才人妹妹说，谁对？”答谁都得罪另一边',next:'答出一番两边都挑不出错的话，或把话推回去'}
+  ],
+  敌对:[
+    {kind:'rumor',title:'放话毁名',line:'敌对',goal:'把你往不安分上引',step:'这两日六宫都在传：你宫里夜夜灯火到三更，说是描花样子，谁知道在绣什么见不得人的东西——传得有鼻子有眼，源头却摸不着',next:'止住谣言，或查出源头反打'},
+    {kind:'cut',title:'截你机会',line:'敌对',goal:'让你连御前的门都摸不着',step:'帝前传召精通琴艺的妃嫔伴驾，名单拟的是你，去的人却成了她——尚宫局说临时的旨意，谁也不知道旨意从哪儿来',next:'查证这道旨意，把机会夺回来'},
+    {kind:'turn',title:'挑你身边的人',line:'敌对',goal:'在你身边埋一颗子',step:'你宫里最机灵的小宫女近来手头阔绰得反常，新簪子、新鞋；你一问，她跪下哭着说没做什么，就是替人抄了两回书',next:'处置这颗子，或反用她递假消息'},
+    {kind:'break',title:'坏你的心血',line:'敌对',goal:'让你一场辛苦归零',step:'你备了十日的绣样，临呈前一夜被人浸了水，颜色晕成一团；守夜的太监说没听见动静，窗纸却破了个指节大的洞',next:'补救或重做，查出是谁伸的手'},
+    {kind:'expose',title:'揭你的私隐',line:'敌对',goal:'让六宫拿你的家世嚼舌',step:'宫人们嚼起你父兄的旧事，说你家门当年如何如何——这话只可能从你递回府的家书里漏出去，而你的家书两个月前丢过一封',next:'找回那封家书，堵住传话的人'},
+    {kind:'isolate',title:'拉人孤立你',line:'敌对',goal:'让你在这宫里没人说话',step:'这月三场聚会，两场你没接到帖子，接到的第三场到场才发现日子记错了——不是你记错，是帖子上的日子被改过',next:'破局重入她们的圈子，或另起炉灶'},
+    {kind:'steal',title:'夺你的窗口',line:'敌对',goal:'抢在你前头固宠',step:'帝翻了你的牌子——又被她“病中惊梦”截了去，敬事房的太监一脸为难，说她的宫女哭到了御前',next:'咽下这口气，或让帝知道这梦病得蹊跷'},
+    {kind:'plant',title:'栽一件小物',line:'敌对',goal:'在你的地方放见不得人的东西',step:'你宫里“搜”出一双男子的鞋——搜宫的由头是有人举报你私相授受。鞋是新的，码是宫外的，可它是从你床底下翻出来的',next:'当场洗清，反查出塞鞋的人'},
+    {kind:'proxy',title:'驱低位使坏',line:'敌对',goal:'借刀给你添恶心',step:'低位的小妃嫔开始处处学你：你穿什么她穿什么，你献什么她隔日也献什么，还在人前说“才人妹妹教得好”——她背后站着谁，人人心里有数',next:'处置这个马前卒，或点给主使她看'},
+    {kind:'family',title:'拿你家人说事',line:'敌对',goal:'用你的软肋拿捏你',step:'她宫里来“探病”的嬷嬷拉着你的手说了半天你娘身子不好、你弟弟读书不用功——每句都是关心，每句都是刀子',next:'把家人的事捂住，或让她够不着'},
+    {kind:'esc_trial',title:'esc·当面对质',line:'敌对',esc:true,goal:'把一桩旧事翻到人前',step:'她把一桩压了数月的旧事当着帝后的面翻出来，人证物证各备了一份，请帝后“评个是非”——那桩事你真的沾过边',next:'在帝后面前把这件事说清楚，全身而退'},
+    {kind:'esc_lever',title:'esc·把柄要挟',line:'敌对',esc:true,goal:'逼你交一件东西或退一场事',step:'她单独请你吃茶，屏退左右，推过来一封信——信里是你不想让人看见的东西。她说：不是要你命，是要你下月那场比试，称病',next:'答应她、骗过她，或把信夺回来'},
+    {kind:'esc_frame',title:'esc·实证构陷',line:'敌对',esc:true,goal:'让经手人出面钉死你',step:'一个本该死了心的小太监忽然当堂翻供，说受你指使做过见不得人的事，连时辰地点都说得有鼻子有眼——他袖子里有人塞的银子',next:'当庭拆穿翻供，让塞银子的人现形'},
+    {kind:'esc_banquet',title:'esc·宴上夺彩',line:'敌对',esc:true,goal:'在你露脸的场子踩死你的节目',step:'你备了半旬的献艺成了全宴的彩头——因为她在开宴前“无意”把你的节目透给了所有要献艺的人，人人都有了准备，你的成了最不出挑的那个',next:'临场拿出压箱底的东西翻回来'}
+  ]
+};
+/* 派系账的 note 初值是前端从 FACTION_MOVES 排的底本（她打算这么做），这一旬才开始落地。
+   底本不能当成「前情」讲给玩家，也不能当成「上回已经演过」喂给模型——否则戏还没开演，前情先编完了。 */
+const FACTION_PLAN_STEPS=(()=>{const out=[];Object.keys(FACTION_MOVES).forEach(k=>(FACTION_MOVES[k]||[]).forEach(m=>{if(m&&m.step)out.push(String(m.step))}));return out})();
+function isFactionPlanNote(t){
+  const x=String(t||'').trim();
+  if(!x)return false;
+  return FACTION_PLAN_STEPS.some(s=>s===x||s.startsWith(x));
+}
+function factionNpc(name){
+  if(!state||!name)return null;
+  const npcs=state.npcs||{};
+  return npcs[name]||Object.values(npcs).find(n=>n&&(n.name===name||n.realName===name))||null;
+}
+function factionInScene(fid,text){ // 本场是否真有这一系的人：派系账的底本还没落地时，正文对不上就不拿它当本场标题
+  const f=((state&&state.factions)||[]).find(x=>x&&x.name===fid);
+  if(!f)return true;
+  const toks=[f.name,String(f.name||'').replace(/一系$/,'').replace(/·.*$/,''),f.leader,...(f.members||[])];
+  const ln=factionNpc(f.leader);
+  if(ln&&ln.realName)toks.push(ln.realName);
+  const blob=String(text||'');
+  return toks.filter(t=>t&&String(t).length>1).some(t=>blob.includes(String(t)));
+}
+function factionMemberRank(name,s){ // 一个人物的位份排序：认称谓也认本名；0＝未定位份
+  const npcs=((s||state||{}).npcs)||{};
+  const n=npcs[name]||Object.values(npcs).find(x=>x&&(x.name===name||x.realName===name));
+  return n?rankScoreOf(n.rank):0;
+}
+function pruneFactionMembers(f,s){ // 尊卑不许倒置：帝、太后、皇后不入派系，位份高于领袖的也不算成员
+  if(!f||!Array.isArray(f.members))return f;
+  const npcs=((s||state||{}).npcs)||{};
+  const npcOf=nm=>npcs[nm]||Object.values(npcs).find(x=>x&&(x.name===nm||x.realName===nm));
+  const ls=f.leader?factionMemberRank(f.leader,s):0;
+  const seen=new Set();
+  const drop=nm=>{const n=npcOf(nm);if(n&&n.faction===f.name)n.faction=''}; // 清掉错挂的归属，重载时不再被反推回来
+  f.members=f.members.map(x=>String(x||'').trim()).filter(nm=>{
+    if(!nm||nm===f.leader||seen.has(nm))return false;
+    seen.add(nm);
+    if(/皇帝|皇上|太后|皇后/.test(nm)){drop(nm);return false}
+    const sc=factionMemberRank(nm,s);
+    if(sc>0&&ls>0&&sc>ls){drop(nm);return false}
+    return true;
+  }).slice(0,12);
+  return f;
+}
+function factionRelValue(who,s){
+  if(!who)return null;
+  const rels=((s||state||{}).relationships)||{};
+  const r=rels[who];
+  if(r==null)return null;
+  const v=(r&&typeof r==='object')?Number(r.value):Number(r);
+  return Number.isFinite(v)?v:null;
+}
+function factionRelLine(f){ // 派系对你的数值化交代：只给一个关系值（首领×0.6＋相识成员均值×0.4，另有实力表）；明细不逐项列出
+  if(!f||f.defunct)return '';
+  const mix=factionRelMix(f);
+  return mix==null?'关系未明':`关系 ${mix}`;
+}
+function factionRelMix(f){ // 派系对主控的关系值：首领六成、相识成员均值四成；首领无账全看成员，成员无账全看首领
+  if(!f)return null;
+  const lv=factionRelValue(f.leader);
+  const mem=(f.members||[]).map(m=>factionRelValue(m)).filter(v=>v!=null);
+  const avg=mem.length?mem.reduce((a,b)=>a+b,0)/mem.length:null;
+  let base=null;
+  if(lv==null&&avg==null)return null;
+  else if(lv==null)base=avg;
+  else if(avg==null)base=lv;
+  else base=lv*0.6+avg*0.4;
+  const ev=factionHostileEvidence(f); // 真动过手的关系值要见血：账面再好也压下去
+  const hit=ev.near*18+Math.max(0,ev.mid-ev.near)*4;
+  return Math.max(-100,Math.min(100,Math.round(base-hit)));
+}
+function factionPowerOf(f,s){
+  const npcs=(s&&s.npcs)||{};
+  const lead=npcs[(f||{}).leader]||null;
+  const rk=lead?rankScoreOf(lead.rank):rankScoreOf((f||{}).leader);
+  const fav=lead?(Number(lead.favor)||0):0;
+  const mem=((f||{}).members||[]).length;
+  return clamp01_100(Math.round(12+Math.min(rk,18)*2+fav*0.2+mem*3));
+}
+function playerFactionOf(s){ // 主控自领的一系
+  const st=s||state,me=st&&st.protagonist;
+  return ((st&&st.factions)||[]).find(f=>f&&!f.defunct&&(f.player||(me&&f.leader===me.name)))||null;
+}
+function playerFactionFollowers(s){ // 能入主控这一系的人：位份不高于她、好感到相熟、仍在走动
+  const st=s||state,me=st&&st.protagonist;if(!me)return [];
+  const ls=rankScoreOf(me.rank),out=[];
+  for(const id in (st.npcs||{})){
+    const n=st.npcs[id];if(!n||!n.known)continue;
+    if(/皇帝|皇上|太后|皇后/.test(id))continue;
+    if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))continue;
+    if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
+    const rk=rankScoreOf(n.rank);if(!(rk>0)||rk>ls)continue;
+    if((relValueOf(id)||0)>=40)out.push(id);
+  }
+  return out;
+}
+function playerFactionName(){ // 系名不能与已有的撞：先取所居宫殿，再退到姓氏
+  const me=(state&&state.protagonist)||{};
+  const taken=new Set(((state&&state.factions)||[]).map(f=>f&&f.name));
+  const cands=[];
+  const home=String((typeof Game!=='undefined'&&Game.homeLocation)?Game.homeLocation():'');
+  const m=home.match(/^([^殿宫阁轩堂斋楼]{1,9}[殿宫阁轩堂斋楼])/);
+  if(m)cands.push(m[1]+'一系',m[1]+'主位');
+  cands.push(String(me.name||'主控').charAt(0)+'氏一系');
+  for(const c of cands)if(c&&!taken.has(c))return c;
+  let base=cands[0]||'本宫一系',i=2;
+  while(taken.has(base+i))i++;
+  return base+i;
+}
+function foundPlayerFaction(){ // 自立一系：位至嫔、两个相熟可入系的人、三十两与十点精力
+  if(!state)return {ok:false,msg:'无存档'};
+  const me=state.protagonist||{};
+  if(playerFactionOf())return {ok:false,msg:'已自立一系'};
+  if(rankScoreOf(me.rank)<rankScoreOf('嫔'))return {ok:false,msg:'位份未至嫔'};
+  const followers=playerFactionFollowers();
+  if(followers.length<2)return {ok:false,msg:'相熟可入系者不足两人'};
+  if((Number(me.silver)||0)<30)return {ok:false,msg:'银两不足三十'};
+  if((Number(state.energy)||0)<10)return {ok:false,msg:'精力不足'};
+  me.silver=Number(me.silver)-30;
+  state.energy=Math.max(0,Math.round((Number(state.energy)||0)-10));
+  const ls=rankScoreOf(me.rank),at=me.attributes||{};
+  const ids=followers.slice(0,6);
+  const members=ids.map(id=>(state.npcs[id]||{}).name||id);
+  const f={name:playerFactionName(),leader:me.name,player:true,stance:'主和',goal:'把这一系人站稳，替自己看住六宫',
+    power:clamp01_100(Math.round(18+Math.min(ls,18)*2+(Number(at['威望'])||0)/5+members.length*3)),
+    attitude:'盟友',members,step:'',stepLine:'支线',stepGoal:'',lastMove:xunSerial(state.time),lastMoveKind:'',
+    notes:[{xun:fmtTime(),text:'自立一系'+(members.length?'：'+members.join('、')+'先后来投':'')}],defunct:false};
+  state.factions=state.factions||[];
+  state.factions.push(f);
+  for(const id of ids){const n=state.npcs[id];if(n)n.faction=f.name}
+  chronicleAdd('自立一系：'+f.name+(members.length?'，'+members.join('、')+'入系':''));
+  logXunAction('自立一系');
+  return {ok:true,f};
+}
+function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系的旧人，可能另立门户
+  if(!state)return null;
+  if((state.turn||0)<6)return null; // 刚入宫不折腾
+  const year=Number(state.time&&state.time.year)||1;
+  if(Number(state.lastFactionYear)>=year)return null;
+  state.lastFactionYear=year;
+  const live=(state.factions||[]).filter(f=>f&&!f.defunct);
+  if(live.length>=5)return null; // 在世最多五系
+  if(Math.random()>=0.4)return null;
+  const cands=[];
+  for(const id in (state.npcs||{})){
+    const n=state.npcs[id];if(!n||!n.known)continue;
+    if(/皇帝|皇上|太后|皇后/.test(id))continue;
+    if(rankScoreOf(n.rank)<rankScoreOf('嫔'))continue;
+    if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))continue;
+    if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
+    const joined=(state.factions||[]).some(f=>f&&!f.defunct&&(f.leader===id||(f.members||[]).includes(id)||(f.members||[]).includes(n.name)));
+    if(joined)continue;
+    if((relValueOf(id)||0)<=-20)continue;
+    cands.push(id);
+  }
+  if(!cands.length)return null;
+  cands.sort((a,b)=>rankScoreOf((state.npcs[b]||{}).rank)-rankScoreOf((state.npcs[a]||{}).rank));
+  const id=cands[0],n=state.npcs[id];
+  const trait=normalizePersona((n.profile||{}).traits||[]).join('');
+  const stance=/好胜|骄矜|果决|执拗|清傲/.test(trait)?'强硬':(/温厚|柔婉|淡泊/.test(trait)?'主和':'观望');
+  const v=relValueOf(id);
+  const f={name:(String(n.realName||n.name||'某').charAt(0)||'某')+'氏一系',leader:id,stance,
+    goal:wlPick(['自立门户，不再看人脸色','把人手拢住，好在六宫里说得上话','与中宫别一别苗头']),
+    power:factionPowerOf({leader:id,members:[]},state),attitude:factionAttitudeFrom(v,stance),
+    members:[],step:'',stepLine:'支线',stepGoal:'',lastMove:0,lastMoveKind:'',
+    notes:[{xun:fmtTime(),text:'自立一系'}],defunct:false};
+  state.factions.push(f);
+  n.faction=f.name;
+  chronicleAdd((n.name||id)+'自立一系：'+f.name);
+  addPending((n.name||id)+'自立一系，六宫格局有变；宜探她站哪一边');
+  return f;
+}
+function sanitizeFaction(raw,s){
+  if(!raw||typeof raw!=='object')return null;
+  const name=String(raw.name||'').trim().slice(0,20);
+  const leader=String(raw.leader||'').trim().slice(0,20);
+  if(!name&&!leader)return null;
+  const me=s&&s.protagonist;
+  const out={
+    name:name||leader+'一系',
+    leader,
+    player:!!(raw.player||(me&&leader&&leader===me.name)), // 主控自领的一系：读档后仍要认得出来
+    stance:FACTION_STANCES.includes(raw.stance)?raw.stance:'观望',
+    goal:String(raw.goal||'').slice(0,40),
+    power:Number(raw.power)>0?clamp01_100(raw.power):0,
+    attitude:FACTION_ATTITUDES.includes(raw.attitude)?raw.attitude:'观望',
+    members:Array.isArray(raw.members)?raw.members.map(x=>String(x)).filter(Boolean).slice(0,12):[],
+    step:String(raw.step||'').slice(0,90),
+    stepPlotId:String(raw.stepPlotId||'').slice(0,40),
+    stepLine:['支线','敌对','引线'].includes(raw.stepLine)?raw.stepLine:'支线',
+    stepGoal:String(raw.stepGoal||'').slice(0,60),
+    lastMove:Number(raw.lastMove)||0,
+    lastMoveKind:String(raw.lastMoveKind||'').slice(0,20),
+    notes:Array.isArray(raw.notes)?raw.notes.slice(-4).map(n=>({xun:String((n&&n.xun)||'').slice(0,24),text:String((n&&n.text)||n||'').slice(0,90)})).filter(n=>n.text):[],
+    defunct:!!raw.defunct
+  };
+  if(!out.power)out.power=factionPowerOf(out,s);
+  if(!raw.attitude){
+    const v=factionRelValue(out.leader,s);
+    out.attitude=factionAttitudeFrom(v,out.stance);
+  }
+  return out;
+}
+function factionLeaderCandidates(s){ // 旧档没有 factionLeaders 时，从关系账里挑有妃嫔位号的人，位高者先
+  const out=[];
+  for(const who in ((s||{}).relationships||{})){
+    if(/皇帝|太后|皇后/.test(who))continue;
+    if(rankScoreOf(who)<=0)continue;
+    const r=s.relationships[who];
+    if(r&&typeof r==='object'&&r.type==='仇恨')continue;
+    if(/幽禁|冷宫|禁足|已故|薨/.test(String((r&&r.note)||'')))continue;
+    out.push(who);
+  }
+  out.sort((a,b)=>rankScoreOf(b)-rankScoreOf(a));
+  return out;
+}
+function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → 派系账；缺成员从人物归属反推
+  if(!s)return [];
+  const out=[];
+  const add=raw=>{
+    const f=sanitizeFaction(raw,s);
+    if(f&&!out.some(x=>x.name===f.name))out.push(f);
+  };
+  if(Array.isArray(s.factions))for(const f of s.factions)add(f);
+  const leaders=Array.isArray((s.world||{}).factionLeaders)?s.world.factionLeaders:[];
+  for(const r of leaders)add(r);
+  if(!out.length&&Array.isArray((s.world||{}).factions)){
+    for(const n of s.world.factions)add({name:n,leader:'',stance:'观望',goal:''});
+  }
+  for(const f of out){
+    if(!f.leader){ // 没有领袖：从本档人物的 faction 字段里找位份最高者
+      const mem=Object.keys(s.npcs||{}).filter(id=>{const n=s.npcs[id];return n&&String(n.faction||'')===f.name});
+      mem.sort((a,b)=>rankScoreOf((s.npcs[b]||{}).rank)-rankScoreOf((s.npcs[a]||{}).rank));
+      if(mem.length)f.leader=(s.npcs[mem[0]]||{}).name||mem[0];
+    }
+    for(const id in (s.npcs||{})){
+      const n=s.npcs[id];
+      if(!n||String(n.faction||'')!==f.name)continue;
+      const nm=n.name||id;
+      if(nm===f.leader||id===f.leader)continue;
+      if(!f.members.includes(nm))f.members.push(nm);
+    }
+    f.members=f.members.slice(0,12);
+    pruneFactionMembers(f,s); // 皇后、太后、帝与位份高于领袖的人，不算成员
+    if(!f.power)f.power=factionPowerOf(f,s);
+  }
+  // 旧档兜底：仍无领袖的派系，从关系账里按位份高低认一位领头人（只改一次，之后以账上为准）
+  const need=out.filter(f=>!f.leader);
+  if(need.length){
+    const cands=factionLeaderCandidates(s).filter(w=>!out.some(f=>f.leader===w));
+    for(const f of need){
+      const who=cands.shift();
+      if(!who)continue;
+      f.leader=who;
+      if(!/一系$/.test(f.name))f.name=who+'一系';
+      const v=factionRelValue(who,s);
+      if(!f.goal)f.goal='争宠固位';
+      if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      f.attitude=factionAttitudeFrom(v,f.stance);
+      f.power=factionPowerOf(f,s);
+    }
+  }
+  if(!s.factionFix1){ // 旧档一次性校正：按领袖位份与交情重算实力与立场，之后以账上为准（模型可再改）
+    for(const f of out){
+      f.power=factionPowerOf(f,s);
+      const v=factionRelValue(f.leader,s);
+      if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      if(v!=null&&f.attitude!=='敌对')f.attitude=factionAttitudeFrom(v,f.stance);
+    }
+    s.factionFix1=true;
+  }
+  s.factions=out;
+  return out;
+}
+function factionAttitudeFrom(v,stance){ // 只按交情与立场排座次；真动作另由 factionHostileEvidence 校正
+  if(v==null)return '观望';
+  if(v<=-20)return '敌对';
+  if(v>=70)return '盟友';
+  if(v>=50)return '拉拢';
+  return stance==='强硬'?'压制':'观望';
+}
+function factionHostileEvidence(f){ // 近期真对你下过几次手：以剧情账、派系这一步与暗流账为准，不认口头态度
+  const id=String((f&&f.name)||'');
+  const now=xunSerial(state&&state.time)||0;
+  const when=new Set();
+  let hasPlot=false;
+  for(const p of ((state&&state.plots)||[])){
+    if(!p||p.factionId!==id||p.stage==='已作废')continue;
+    if(p.line!=='敌对'&&!p.esc)continue; // 这一系的账只要是敌对路数（含升级发难），就算一次
+    if(p.stage==='进行中')hasPlot=true;
+    const t=Number(p.touch||p.earliest||0);
+    if(t)when.add(t);
+  }
+  if(f&&f.stepLine==='敌对'&&Number(f.lastMove))when.add(Number(f.lastMove)); // 派系记的这一步本身就是敌对动作：账结了也算
+  // 暗流：本系的人瞒着派系动手也算这一系的手脚——账上没有 factionId 时，只此一处能认出来
+  const lead=String((f&&f.leader)||''),mem=((f&&f.members)||[]).map(String);
+  for(const sc of ((state&&state.schemes)||[])){
+    if(!sc||sc.stage==='布子')continue; // 只放征兆、尚未出手的不算
+    const who=String(sc.who||'');
+    if(!who||(who!==lead&&!mem.includes(who)))continue;
+    const t=Number(sc.fireAt||0);
+    if(t)when.add(t);
+  }
+  if(!when.size&&f&&f.step&&f.stepLine==='敌对')when.add(now); // 旧档只留了这一步、没立账的，也算一次
+  let near=0,mid=0;
+  for(const t of when){if(now-t<=4)near++;if(now-t<=8)mid++;}
+  return {near,mid};
+}
+function recalcFactionAttitude(f){ // 态度看领袖亲疏，也看这一系最近真做过什么；敌对不自动降，只有关系转厚才松
+  if(!f||f.defunct)return f?f.attitude:'观望';
+  const me=state&&state.protagonist;
+  if(f.player||(me&&f.leader===me.name)){f.attitude='盟友';return f.attitude} // 自己这一系：不按亲疏算
+  const t=relTier(f.leader);
+  const ev=factionHostileEvidence(f);
+  if(t.key==='feud'||ev.near>=2||ev.mid>=3){f.attitude='敌对';return f.attitude}
+  if(ev.near>=1){if(f.attitude!=='敌对')f.attitude='压制';return f.attitude} // 四旬内动过手：不是观望
+  if(f.attitude==='敌对'){
+    if(t.key==='close'||t.key==='ally')f.attitude='压制'; // 亲厚起来才能松一档
+    return f.attitude;
+  }
+  if(t.key==='ally'){f.attitude='盟友';return f.attitude} // 知己交情：这一系会主动替你办事
+  if(f.stance==='强硬'&&(t.key==='new'||t.key==='cold')){f.attitude='压制';return f.attitude}
+  if(t.key==='close'){f.attitude='拉拢';return f.attitude}
+  if(f.attitude==='压制')f.attitude='观望'; // 安静过六旬、也没别的由头，才回落
+  return f.attitude;
+}
+function factionMovePick(f){
+  const pool0=FACTION_MOVES[f.attitude]||FACTION_MOVES['观望'];
+  const hostile=f.attitude==='压制'||f.attitude==='敌对';
+  const esc=hostile&&(Number(f.esc)||0)>=1; // 得手过：下一招从升级发难里挑
+  const escPool=pool0.filter(m=>m.esc),normPool=pool0.filter(m=>!m.esc);
+  const pool=(esc&&escPool.length)?escPool:(normPool.length?normPool:pool0);
+  const fresh=pool.filter(m=>m.kind!==f.lastMoveKind);
+  const use=fresh.length?fresh:pool;
+  return use[Math.floor(Math.random()*use.length)];
+}
+function factionClearStep(f){ // 该步已结（兑现/作废/到期落地）：清掉当前一步，别让模型照着旧棋继续演
+  if(!f)return;
+  f.step='';f.stepPlotId='';
+}
+function factionCanCollapse(f){ // 世界书写死的瓦解条件：领袖死亡，或被降至从四品以下
+  if(!f)return false;
+  if(f.player){const me=state&&state.protagonist;return !me||rankScoreOf(me.rank)<rankScoreOf('嫔')} // 主控降到嫔以下，自己这一系也散
+  const lead=factionNpc(f.leader)||((state&&state.npcs)||{})[f.leader];
+  const rel=((state&&state.relationships)||{})[f.leader];
+  if(rel&&/薨|病逝|已故|殁/.test(String((rel&&rel.note)||'')))return true;
+  if(!lead)return false;
+  if(lead.dead||/薨|病逝|殁/.test(String(lead.health||lead.state||'')))return true;
+  return rankScoreOf(lead.rank)<rankScoreOf('嫔');
+}
+function factionLandUnopposed(f){ // 到期无人应对：这一步就真落了地，前端记一笔可见损失
+  if(!f||f.defunct)return '';
+  const at=state&&state.protagonist&&state.protagonist.attributes;
+  if(f.attitude!=='压制'&&f.attitude!=='敌对')return '';
+  if(at&&at['威望']!=null)at['威望']=clamp01_100(Number(at['威望'])-2);
+  f.power=clamp01_100((Number(f.power)||0)+3);
+  f.esc=Math.min(2,(Number(f.esc)||0)+1); // 无人理会，她们尝到甜头：下一招升级
+  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'无人理会，这一步落了地'}].slice(-4);
+  return '威望-2';
+}
+function factionTick(){ // 旬首排期：一派一步，落成剧情账；一次只许一家走棋；软挡（节宴/到期/发酵）至多连挡一旬，两旬内必有一步走棋
+  if(!state||!Array.isArray(state.factions)||!state.factions.length)return null;
+  const now=xunSerial(state.time);
+  const meta=ensurePlotMeta();
+  if((state.turn||0)<(meta.graceTurn||0))return null; // 初入宫缓冲：先让玩家认路
+  if((state.plots||[]).some(p=>p&&p.factionId&&p.stage==='进行中'))return null; // 硬挡：已有派系账在途，账期本身就是这一系的活动
+  meta.factionGap=meta.factionGap||0;
+  const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  const softBlock=festivalOf(state.time)||eligible.some(p=>(p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN)); // 节宴之旬/到期发酵线旬首必弹： normally 不排派系棋
+  if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null} // 软挡连挡两旬后让路：节奏不拖过两旬
+  else meta.factionGap=0;
+  for(const f of state.factions)recalcFactionAttitude(f);
+  const ready=state.factions.filter(f=>!f.defunct&&!f.player&&f.leader&&(!f.lastMove||now-(Number(f.lastMove)||0)>=FACTION_MOVE_GAP)); // 自己这一系不另排棋
+  if(!ready.length)return null;
+  ready.sort((a,b)=>(Number(a.lastMove)||0)-(Number(b.lastMove)||0)); // 最久没动的一派先走
+  const f=ready[0],mv=factionMovePick(f);
+  f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;
+  f.stepPlotId='p-faction-'+now;
+  f.lastMove=now;f.lastMoveKind=mv.kind;
+  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:`${mv.title}：${mv.step}`}].slice(-4);
+  const dueText=mv.esc?'三旬内':((now%2)?'四旬内':'三旬内');
+  state.plots=mergePlots(state.plots,[{
+    id:'p-faction-'+now,
+    line:mv.line,
+    title:f.name+'·'+mv.title,
+    stage:'进行中',
+    goal:mv.goal,
+    note:mv.step,
+    next:mv.next||'',
+    dueText,
+    factionId:f.name
+  }],now);
+  return f;
+}
+function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一步、这一步要落到谁身上；本旬已有主戏时各派只留痕迹
+  if(!state||!Array.isArray(state.factions)||!state.factions.length)return '';
+  const live=state.factions.filter(f=>!f.defunct);
+  const dead=state.factions.filter(f=>f.defunct);
+  if(!live.length&&!dead.length)return '';
+  const active=(state.plots||[]).filter(p=>p&&p.factionId&&p.stage==='进行中');
+  const rows=live.map(f=>{
+    const npc=factionNpc(f.leader);
+    const tr=npc?normalizePersona((npc.profile||{}).traits||[]).join('、'):'';
+    const ls=f.leader?factionMemberRank(f.leader):0;
+    const mem=(f.members||[]).filter(m=>{const n=factionNpc(m);if(!n||!n.known)return false;if(/皇帝|皇上|太后|皇后/.test(m))return false;const sc=rankScoreOf(n.rank);return !(sc>0&&ls>0&&sc>ls)}).slice(0,6);
+    const pl=active.find(p=>p.factionId===f.name);
+    const due=pl?(pl.latest!=null?serialTimeText(pl.latest):pl.dueText||'缓图'):'';
+    return `${f.name}｜领袖 ${f.leader||'未明'}${npc&&npc.rank?`（${npc.rank}${tr?`，${tr}`:''}）`:''}｜${f.stance}·${f.goal||'目标未明'}｜实力 ${f.power}｜对你：${f.attitude}（${factionRelLine(f)}）`
+      +`\n  成员：${mem.length?mem.join('、'):'尚无相识的成员'}`
+      +`\n  当前一步：${f.step||'按兵不动'}${pl?`（已立账「${pl.title}」，限期 ${due}前，id=${pl.id}）`:''}`;
+  }).join('\n');
+  const own=playerFactionOf();
+  const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${own.power}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
+  const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
+  const anyStep=live.some(f=>f.step);
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.hit||adj.mainPub||(adj.fest&&!adj.festSoft));
+  const rule2=busy
+    ? (anyStep?'本旬主戏已有着落：有“当前一步”的派系也必须在 haremNews 留一条这一步的可见痕迹（谁来了、动了什么、传了什么话）——一句话也算，但必须有：这是主控与玩家知道此事的唯一途径。正戏里不必展开、别逼主控当场表态，清算照旧留给该账到期那一旬。玩家若主动查问、当面应对，照常接戏并可达标兑现（statePatch.plots，stage 改“已兑现”）。':'本旬主戏已有着落，各派按兵不动：只允许在 haremNews 留一条可见痕迹，不得平地起派系冲突。')
+    : (anyStep?'本旬有“当前一步”的派系，必须先在正文或 haremNews 里演出它的可见痕迹（谁来了、动了什么、传了什么话）——一句话也算，但必须有：这是主控与玩家知道此事的唯一途径。不要当旬就逼她当场表态——清算留给该账到期那一旬。玩家若主动查问、当面应对，照常接戏并可达标兑现（statePatch.plots，stage 改“已兑现”）。':'本旬各派按兵不动：只允许在 haremNews 留一条可见痕迹（谁得了差事、谁被赏、谁宫里换了人），不得平地起派系冲突。');
+  return `\n【派系动向·本旬】
+${rows}${off}
+规矩：
+1. 派系不是独立剧情通道：每一步都要落到具体的人、物、差事、座次、份例、传话上。禁止只写“宫里暗流涌动”“众人心思各异”这类空转；一场派系戏必须有人当场得失（位份、差事、份例、眼线、人情、把柄，至少一项）。
+2. ${rule2}
+3. 主控不入党派，除非玩家明确应下；不得替玩家表态、站队或收下人情。
+4. 派系实力、成员、态度与近况只经 statePatch.factions 回写：{"派系名":{"power":数字,"attitude":"盟友/拉拢/观望/压制/敌对","members":["…"],"step":"一句话","note":"本旬近况","defunct":false}}。power 单旬变动不超过 ±10；members 只写本档已有的人物；note 会进“最近动向”。
+5. 派系不得凭空出现或瓦解：领袖死亡或被降至从四品以下，前端才认瓦解；你只演事件，不自行宣布某系散了。
+6. 与暗流账分工：暗流是个人手段针对主控，派系是立场与资源。同一件事只走一本账，不要重复扣减。`;
+}
+
+/* ============================================================ 三途 · 命途（写死的主线）
+   前端管路线、五阶门槛、关目与过阶；模型只负责演，并在演完后写 statePatch.mainBeat。
+   命途不设期限：门槛与关目都到了就过阶，不催、不扣、不设考场。
+   存档 state.mainLine={id,stage,rankBase,maxRank,startAt,beats,switched,finished}
+   剧情账里 id='p-destiny' 的条目前端维护，模型不得回写。 */
+const DESTINY_PLOT_ID='p-destiny';
+const ATTR5=['外貌','才华','交际','手段','威望'];
+function mlAttr(s,k){return Number((((s||{}).protagonist||{}).attributes||{})[k])||0}
+function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能是他的本名：两处都要认
+  const rels=(s&&s.relationships)||{};
+  return Object.keys(rels).find(k=>{
+    if(/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(k)))return true;
+    if(s&&s.world&&s.world.emperor&&s.world.emperor.name===k)return true;
+    return (rels[k]&&typeof rels[k]==='object'&&rels[k].type==='宠爱');
+  })||'皇帝';
+}
+function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
+function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
+function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
+function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return Number.isFinite(v)&&v>=60&&rk>=minRank}).length}
+function mlSkillCount(s,min){const sk=((s||{}).protagonist||{}).skills||{};return Object.values(sk).filter(v=>Number(v)>=min).length}
+function mlSpread(s){const vs=ATTR5.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
+function mlHateCount(s,min){const rels=(s||{}).relationships||{};return Object.keys(rels).filter(w=>{const r=rels[w];return r&&typeof r==='object'&&r.type==='仇恨'&&Number(r.value)>=min}).length}
+function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
+/* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
+   “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
+const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
+function mlFanOwnFactions(s){
+  const me=String((((s||{}).protagonist||{}).name)||'').trim();
+  return (((s||{}).factions)||[]).filter(f=>{
+    if(!f||f.defunct)return false;
+    return f.attitude==='盟友'||f.attitude==='拉拢'||(!!me&&String(f.leader||'')===me);
+  });
+}
+function mlFanOwnSet(s){
+  const own=new Set();
+  for(const f of mlFanOwnFactions(s)){
+    if(f.leader)own.add(String(f.leader));
+    for(const m of (f.members||[]))own.add(String(m));
+  }
+  return own;
+}
+function mlFanRankOf(s,who){
+  const n=((s||{}).npcs||{})[who]||Object.values((s||{}).npcs||{}).find(x=>x&&(x.name===who||x.realName===who));
+  return rankScoreOf((n&&n.rank)||rankTitleOf(who));
+}
+function mlFanActiveOf(s,who,n,names){
+  if(n&&(n.alive===false||n.dead))return false;
+  if(n&&/已死|身死|亡故/.test(String(n.life||'')))return false;
+  const rels=(s||{}).relationships||{};
+  const noteOf=nm=>{const r=rels[nm];return r&&(r.note||r.state)||''};
+  const txt=[n&&n.status,n&&n.state,n&&n.health,n&&n.note,
+    n&&n.profile&&n.profile.note,noteOf(who),
+    ...(names||[]).map(noteOf)].filter(Boolean).join(' ');
+  return !FAN_OUT_MARK.test(txt);
+}
+function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的妃嫔；只算有位份的女性
+  s=s||state;if(!s)return [];
+  const own=mlFanOwnSet(s);
+  const rels=(s||{}).relationships||{};
+  const me=String((((s||{}).protagonist||{}).name)||'').trim();
+  const seen=new Set(),out=[];
+  const consider=(id,n)=>{
+    const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
+    if(!names.length)return;
+    if(me&&names.indexOf(me)>=0)return;
+    if(names.some(x=>/皇帝|皇上|太后/.test(x)))return;
+    if(names.some(x=>own.has(x)))return; // 自己这一系的人不算
+    if(names.some(x=>seen.has(x)))return;
+    const rk=rankScoreOf((n&&n.rank)||rankTitleOf(id));
+    if(rk<=0)return; // 宫女、女官、太医等无妃嫔位号者不算
+    if(!mlFanActiveOf(s,id,n,names))return; // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
+    names.forEach(x=>seen.add(x));out.push(names[0]);
+  };
+  for(const id in (s.npcs||{}))consider(id,s.npcs[id]);
+  for(const who in rels)consider(who,(s.npcs||{})[who]||null);
+  out.sort((a,b)=>mlFanRankOf(s,b)-mlFanRankOf(s,a));
+  return out;
+}
+
+const MAIN_LINES={
+  tong:{name:'白首同心',sub:'一心之途',call:'痴心人',finale:'愿得一心人，白首不相离',cost:'他先是皇帝，才是你的；每一分偏宠，都要有人来讨。',buff:'帝心先偏你三分：初始宠爱 +20，知心 +10',longBuff:'长赐：帝宠每涨一次，额外 +1（每旬至多 +5）',
+    stages:[
+      {title:'入眼',
+       goal:'他先得看见你，且看见的不是你的位份。',
+       reqs:[{label:'宠爱',need:32,get:s=>mlFavor(s)},
+             {label:'知心',need:8,get:s=>mlIntimacy(s)}],
+       beat:{id:'remembered',text:'他主动记住你的一件小事，并在下一回提起'},
+       slots:{block:'挡在他与后宫之间的人——例行的规矩、别人的牌子、他自己不肯多看一眼的性子',
+              help:'肯替你递话的御前太监、看得见你的主位、一句恰到好处的引荐',
+              twist:'一场雨、一件旧物、一次并不刻意的偶遇'}},
+      {title:'知意',
+       goal:'召见谢恩不算。得有一次像样的私下相处。',
+       reqs:[{label:'宠爱',need:44,get:s=>mlFavor(s)},
+             {label:'知心',need:24,get:s=>mlIntimacy(s)}],
+       beat:{id:'private',text:'一次有内容的私下相处：谈的不是赏赐，也不是请安'},
+       slots:{block:'宫里不许人有私情的那套规矩——言官、太后、中宫的耳报神',
+              help:'肯替你们遮掩的人；一间能说话的偏阁；一个不必惊动六宫的由头',
+              twist:'他烦心的事、他念着的旧人旧物、他身体不好的一夜'}},
+      {title:'交心',
+       goal:'他要能听你说一句不顺从的话，而这句话没有把你推远。',
+       reqs:[{label:'宠爱',need:48,get:s=>mlFavor(s)},
+             {label:'知心',need:40,get:s=>mlIntimacy(s)}],
+       beat:{id:'dissent',text:'你敢对他说一句逆着他意思的话，他没有走'},
+       slots:{block:'你们之间真正的那道坎——他的身份、你的处境、一个不能提的名字',
+              help:'一次只有两个人在场的时机；一件你们都放在心上过的事',
+              twist:'前朝出事、故人旧事、一场病、一封不该到的信'}},
+      {title:'独钟',
+       goal:'他得为你破一次例，并且自己担下代价。',
+       reqs:[{label:'宠爱',need:60,get:s=>mlFavor(s)},
+             {label:'知心',need:56,get:s=>mlIntimacy(s)}],
+       beat:{id:'exception',text:'他为你破例一次，并为此受了阻力或代价'},
+       slots:{block:'不许他偏心的所有东西——祖制、言官、太后、其余妃嫔的眼睛',
+              help:'一个非他不可的时刻；他自己愿意认下的那份私心',
+              twist:'一次该按规矩办却办不下去的事；一场你被推到风口上的危机'}},
+      {title:'一心',
+       goal:'把最后一句话说出口。要的不是名分，是一个回答。',
+       reqs:[{label:'宠爱',need:76,get:s=>mlFavor(s)},
+             {label:'知心',need:72,get:s=>mlIntimacy(s)}],
+       beat:{id:'vow',text:'把那句“愿得一心人”说出口，并得到他的回答'},
+       slots:{block:'最后横在中间的东西——他的身份、你的位份、一个更大的局',
+              help:'这些年你们一起攒下的每一件小事；他自己心里那点不肯认的软',
+              twist:'一个只有你们两个人在场的夜晚；一件旧物；一次几乎失去'}}
+    ]},
+  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
+    stages:[
+      {title:'立身',
+       goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
+       reqs:[{label:'五维底线',need:44,dir:'low',unit:'',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
+              disp:(have,need)=>`五维最低 ${have}（不低于 ${need}）`},
+             {label:'气血',need:5,dir:'low',text:'气血距根基不超过 5，或已达根基',get:s=>Math.max(0,(Number((s.protagonist||{}).constitutionBase)||mlAttr(s,'体质'))-mlAttr(s,'体质'))}],
+       beat:{id:'home',text:'把住处与身边人理顺：谁管什么、哪里能藏东西、门口几道手'},
+       slots:{block:'宫里对新人的轻慢与盘剥——份例短、人手懒、住得偏',
+              help:'掌事姑姑、两个宫女、一个肯多说一句的旧仆',
+              twist:'一场雨、一次份例差错、一个偷懒的下人'}},
+      {title:'结善',
+       goal:'不求人人喜欢你，只求没有人非踩你一脚不可。',
+       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,50),unit:'人'},
+             {label:'结怨',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,40),
+              disp:(have)=>`仇恨≥40 的人 ${have}（须为 0）`}],
+       beat:{id:'grudge',text:'主动化解一次小怨：赔礼、递梯子、或把话说开'},
+       slots:{block:'记着你小错的人；看你不顺眼却还不至于下手的同侪',
+              help:'一场可以递梯子的宴；一个能替你说话的人',
+              twist:'一件被误传的小事；一份送错的东西'}},
+      {title:'四艺',
+       goal:'要有一样能拿得出手的东西，让人挑不出错处。',
+       reqs:[{label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,50),disp:(have)=>`三门才艺达 50（现有 ${have} 门）`},
+             {label:'威望',need:48,get:s=>mlAttr(s,'威望')}],
+       beat:{id:'grace',text:'一次不争输赢、却得了体面的露脸：献艺、抄经、侍疾、替人补台皆可'},
+       slots:{block:'抢你风头的人；一场非要分出高下的比较',
+              help:'良师、一间安静的屋子、一件拿得出手的旧物',
+              twist:'节宴、太后点人、一幅字一件事被人记住'}},
+      {title:'持盈',
+       goal:'最难的不是往上走，是有人出手时全身而退。',
+       reqs:[{label:'均衡',need:48,dir:'low',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
+              disp:(have)=>`五维最低 ${have}（须不低于 48）`},
+             {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
+             {label:'宠爱',need:36,get:s=>mlFavor(s)}],
+       beat:{id:'storm',text:'有人明着对你出手，你全身而退，且没把谁逼到绝路'},
+       slots:{block:'这一次真的冲你来的那双手——暗流、构陷、当众难堪',
+              help:'你自己攒下的眼线、人证、退路',
+              twist:'一件恰好留在你手里的东西；一个不肯作证的人'}},
+      {title:'岁安',
+       goal:'走到这里，你想要的不是赢，是没有人再敢动你。',
+       reqs:[{label:'五维',need:52,dir:'low',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
+              disp:(have)=>`五维最低 ${have}（须不低于 52）`},
+             {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
+             {label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,60),disp:(have)=>`三门才艺达 60（现有 ${have} 门）`},
+             {label:'死敌',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,50),disp:(have)=>`仇恨≥50 的人 ${have}（须为 0）`}],
+       beat:{id:'safe',text:'一场几乎让你失去一切、最终站住的劫'},
+       slots:{block:'最后一波要把你按下去的人——旧怨、派系、前朝的风向',
+              help:'这些年你留过的每一条退路、每一个人情',
+              twist:'一场大病、一次宫变风声、一件旧案翻出来'}}
+    ]},
+  fan:{name:'翻手为云',sub:'执柄之途',call:'执柄人',finale:'六宫之内，再无人敢与你并肩',cost:'你走的是一条用名字铺成的路；每少一个人，夜里就多一个声音。',buff:'积分 +100，忌惮 +5',longBuff:'长赐：每完成一件任务，额外 +10 积分',
+    stages:[
+      {title:'立威',
+       goal:'先让人怕你。敬可以装，怕装不出来。',
+       reqs:[{label:'位份',need:1,text:'晋一阶位份',get:(s,ml)=>mlRankNow(s)-ml.rankBase,unit:'阶'},
+             {label:'忌惮',need:44,get:s=>mlAttr(s,'忌惮')}],
+       beat:{id:'awe',text:'当众压住一个不肯低头的人，且她真的退了'},
+       slots:{block:'不服你的旧人——位份比你高、资历比你老、背后有人',
+              help:'肯替你传话的宫人；一个可以借来立威的由头',
+              twist:'一场当众的争执、一次份例差错、一句传到御前的话'}},
+      {title:'剪羽',
+       goal:'挡路的不是位子，是人。先送走两个，让剩下的自己掂量。',
+       reqs:[{label:'六宫余众',need:(s,ml)=>Math.max(1,(Number(ml&&ml.fanBase)||mlFanRivals(s).length)-3),dir:'low',
+              get:s=>mlFanRivals(s).length,
+              disp:(have,need)=>`还在走动的非你系妃嫔与中宫 ${have} 人（须不多于 ${need}）`},
+             {label:'忌惮',need:52,get:s=>mlAttr(s,'忌惮')}],
+       beat:{id:'purge',text:'亲手送走第一个不在你这一系的人：废、幽、逐、死皆可，名册上少一个'},
+       slots:{block:'你要动的那个人，与她身后的派系、娘家、旧恩',
+              help:'把柄、眼线、一个愿意替你办脏事的人',
+              twist:'一场病、一桩旧案、一次宫里丢了东西'}},
+      {title:'立系',
+       goal:'一个人杀不完六宫。得有一系人替你看着、替你办、替你顶。',
+       reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
+              disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
+             {label:'从四品以上盟友',need:1,get:s=>mlAllyCount(s,10),unit:'人'},
+             {label:'忌惮',need:56,get:s=>mlAttr(s,'忌惮')}],
+       beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
+       slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
+              help:'一个够得着的位子、一次派系内部的裂缝、一份足够重的人情',
+              twist:'派系领袖出事、宫里重新排位、前朝风向变了'}},
+      {title:'清宫',
+       goal:'到了这一步，六宫里只剩几种人：你的人、不再走动的人、和还没轮到的。',
+       reqs:[{label:'六宫余众',need:3,dir:'low',get:s=>mlFanRivals(s).length,
+              disp:(have)=>`还在走动的非你系妃嫔与中宫 ${have} 人（须不多于 3）`},
+             {label:'忌惮',need:64,get:s=>mlAttr(s,'忌惮')},
+             {label:'威望',need:60,get:s=>mlAttr(s,'威望')}],
+       beat:{id:'cull',text:'当众处置一名正三品及以上的人：贬、废、幽、赐死，由你定'},
+       slots:{block:'最后几个还站得住的人，与她们联起手来的可能',
+              help:'你这一系的刀、御前的默许、一桩足够大的罪证',
+              twist:'一次大宴、一道圣旨、一桩翻出来的旧案'}},
+      {title:'独掌',
+       goal:'把最后一个也清掉。往后这宫里说话，只该有一个声音。',
+       reqs:[{label:'六宫余众',need:0,dir:'low',get:s=>mlFanRivals(s).length,
+              disp:(have)=>`还在走动的非你系妃嫔与中宫 ${have} 人（须为 0）`},
+             {label:'位份',need:22,text:'至从二品（四妃）',get:s=>mlRankNow(s)},
+             {label:'忌惮',need:68,get:s=>mlAttr(s,'忌惮')}],
+       beat:{id:'cloud',text:'六宫名册上再没有第二个声音——你当着众人翻手为云'},
+       slots:{block:'最后一个不肯消失的人；帝与太后终于看明白你在做什么',
+              help:'你这些年布下的每一颗子；一个不得不动手的时机',
+              twist:'一场宫变风声、一次大丧、一道迟来的旨意'}}
+    ]}
+};
+const MAIN_LINE_IDS=['tong','an','fan'];
+
+function mainLineDef(){const ml=state&&state.mainLine;return ml?MAIN_LINES[ml.id]||null:null}
+function mlStageCheck(s,ml){
+  if(!s||!ml)return null;
+  const d=MAIN_LINES[ml.id];if(!d)return null;
+  const st=d.stages[ml.stage-1];if(!st)return null;
+  const reqs=st.reqs.map(r=>{
+    let have=0;try{have=Number(r.get(s,ml))||0}catch(e){have=0}
+    const need=(typeof r.need==='function')?(Number(r.need(s,ml))||0):r.need; // 门槛可随开局人数浮动（翻手为云·剪羽）
+    const ok=(r.dir==='low')?(have<=need):(have>=need);
+    const body=r.disp?r.disp(have,need):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
+    return {label:r.label,have,need,ok,dir:r.dir||'high',text:body+(ok?' ✓':'')};
+  });
+  const beatDone=!!(ml.beats&&ml.beats[st.beat.id]);
+  return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,done:reqs.every(x=>x.ok)&&beatDone};
+}
+function mlPct(c){
+  if(!c)return 0;
+  let sum=0;
+  for(const x of c.reqs){
+    if(x.ok){sum+=1;continue}
+    if(x.dir==='low'){sum+=x.need>0?Math.max(0,1-x.have/x.need):0}
+    else sum+=x.need>0?Math.max(0,Math.min(0.95,x.have/x.need)):0;
+  }
+  const reqAvg=sum/(c.reqs.length||1);
+  return Math.round((reqAvg*0.8+(c.beatDone?0.2:0))*100);
+}
+function mainLinePlot(){
+  if(!state)return null;
+  let p=(state.plots||[]).find(x=>x.id===DESTINY_PLOT_ID);
+  if(!p){p={id:DESTINY_PLOT_ID,line:'主线',title:'命途',stage:'进行中',earliest:null,latest:null,dueText:'',goal:'',note:'',touch:xunSerial(state.time),staleMiss:0};(state.plots=state.plots||[]).push(p)}
+  return p;
+}
+function mainLineSync(){
+  const ml=state&&state.mainLine;if(!ml)return null;
+  const c=mlStageCheck(state,ml);if(!c)return null;
+  const p=mainLinePlot();
+  p.line='主线';
+  p.title=c.def.name+'·'+c.st.title;
+  p.goal=c.st.goal;
+  p.earliest=ml.startAt||null;p.latest=null; // 命途不设期限：剧情账里只记起于，不挂限期
+  p.dueText='';
+  p.stage=ml.finished?'已兑现':'进行中';
+  if(ml.finished){p.note='此路已走到头：'+c.def.finale}
+  else{
+    const gaps=c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,''));
+    p.note='第'+ml.stage+'阶：'+(c.beatDone?'关目已演，':'关目待演，')+(gaps.length?'还差 '+gaps.join('、'):'门槛已足，只差关目')+(ml.fails?'；已记债 '+ml.fails+'/2':'');
+  if(ml.id==='fan')p.note+='；六宫尚有 '+mlFanRivals(state).length+' 人在走动';
+  }
+  p.touch=xunSerial(state.time);
+  return {p,c};
+}
+function startMainLine(id,silent){
+  const def=MAIN_LINES[id];if(!def||!state)return false;
+  const now=xunSerial(state.time);
+  const st=def.stages[0];
+  const rk=mlRankNow(state);
+  state.mainLine={id,stage:1,rankBase:rk,maxRank:rk,startAt:now,beats:{},fails:0,debt:0,
+    fireOpen:false,fireScheme:null,blocked:false,hard:false,switched:false,finished:false,beatWait:0};
+  if(id==='fan')state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
+  state.system=state.system||{};
+  for(const p of (state.plots||[])){ // 旧档遗留的“主线”条目并到命途之下，剧情账只留一条主线
+    if(p&&p.id!==DESTINY_PLOT_ID&&p.line==='主线'&&p.stage==='进行中'){
+      p.line='支线';p.note=(p.note?p.note+'；':'')+'归入命途之下的支线';
+    }
+  }
+  state.system.mainQuests='命途「'+def.name+'」：'+def.sub;
+  state.system.activeQuest=def.name+'·'+st.title+'：'+st.goal;
+  mainLineSync();
+  chronicleAdd('入梦定途：愿作'+def.call+'，走「'+def.name+'」——'+def.sub+'。');
+  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:def.name+'·'+st.title,goal:st.goal,note:'第一阶关目：'+st.beat.text,dueText:''});
+  return true;
+}
+function applyOpeningBuff(id){ // 入梦定线时的一次性开局赏赐；改道与旧档补记不发；同一档只发一次
+  if(!state||!id)return '';
+  const p=state.protagonist||{};
+  const ml=state.mainLine;
+  if(ml&&ml.openingBuff)return ''; // 已经领过：入梦重进、手滑连点都不再叠加
+  let text='';
+  if(id==='tong'){
+    const rels=state.relationships=state.relationships||{};
+    const key=(typeof chamberFavorKey==='function'?chamberFavorKey():'')||'皇帝'; // 帝的存档键可能是本名，别往「皇帝」这个空位上发
+    const rel=rels[key];
+    const cur=rel&&typeof rel==='object'?(Number(rel.value)||0):(Number(rel)||0);
+    if(rel&&typeof rel==='object')rel.value=cur+20;
+    else rels[key]={type:'宠爱',value:cur+20};
+    state.emperor=state.emperor||{};
+    state.emperor.intimacy=Math.min(100,(Number(state.emperor.intimacy)||0)+10);
+    text='开局之赐：帝心先偏你三分——宠爱 +20，知心 +10';
+  }
+  if(id==='an'){
+    state.openingWoo={until:xunSerial(state.time)+2,done:false}; // 头一个月（本旬起三旬）之内，必有一人登门拉拢
+    text='开局之赐：入宫头一个月内，必有人登门拉拢';
+  }
+  if(id==='fan'){
+    p.points=(Number(p.points)||0)+100;
+    state.system=state.system||{};
+    state.system.points=(Number(state.system.points)||0)+100;
+    const at=p.attributes=p.attributes||{};
+    at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+5);
+    text='开局之赐：积分 +100，忌惮 +5';
+  }
+  if(text&&ml)ml.openingBuff=text; // 记在命途上：命途页可查，也不会再发第二次
+  return text;
+}
+function grantMissedOpeningBuff(){ // 刚开局却漏领（入梦被打断、从命途页补选）：读档时补发一次，旧档不追溯
+  if(!state||!state.mainLine||state.mainLine.openingBuff)return '';
+  if((state.turn||0)>6)return '';
+  const b=applyOpeningBuff(state.mainLine.id);
+  if(b){chronicleAdd(b);toast(b,4200)}
+  return b;
+}
+function openingWooActive(){
+  const w=state&&state.openingWoo;
+  return !!(w&&!w.done&&xunSerial(state.time)<=Number(w.until));
+}
+function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先——高位者看不上低位新人是常理；不挑结怨与中宫
+  const pool=consortVisitIds().filter(id=>relTier(id).key!=='feud'&&Math.abs(rankGapToMe(id))<4);
+  if(!pool.length)return null;
+  const leads=new Set((state.factions||[]).filter(f=>f&&!f.defunct&&f.leader).map(f=>String(f.leader)));
+  const gapOf=id=>Math.abs(rankGapToMe(id));
+  pool.sort((a,b)=>(leads.has(String(b))-leads.has(String(a)))||gapOf(a)-gapOf(b)||rankScoreOf(((state.npcs||{})[b]||{}).rank||rankTitleOf(b))-rankScoreOf(((state.npcs||{})[a]||{}).rank||rankTitleOf(a)));
+  return {id:pool[0],kind:'consort',reason:'你新入宫，她来看你，话里带着拉拢之意'};
+}
+/* 命途长赐：入梦定线后一直生效，按旬封顶 */
+function relNumOf(who){
+  const r=((state&&state.relationships)||{})[who];
+  if(r==null)return null;
+  if(typeof r==='object'){const v=Number(r.value);return Number.isFinite(v)?v:null}
+  const v=Number(r);return Number.isFinite(v)?v:null;
+}
+function relIsHatred(who){
+  const r=((state&&state.relationships)||{})[who];
+  return !!(r&&typeof r==='object'&&r.type==='仇恨');
+}
+function relSetNum(who,val){
+  const rs=state.relationships=state.relationships||{};
+  const r=rs[who];
+  if(r&&typeof r==='object')r.value=val;
+  else rs[who]={type:'好感',value:val};
+}
+function relSnapshotNum(){
+  const m={},rels=(state&&state.relationships)||{};
+  for(const who in rels){const v=relNumOf(who);if(v!=null)m[who]=v}
+  return m;
+}
+/* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
+function statSnapshot(){
+  const p=(state&&state.protagonist)||{};
+  return {at:Object.assign({},p.attributes||{}),rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(state&&state.system&&state.system.points)||0};
+}
+function statDeltaList(b){
+  const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
+  for(const k of ['威望','忌惮','交际','外貌','才华','体质']){
+    const a=Number(b.at[k])||0,c=Number(at[k])||0;
+    if(c!==a)out.push(`${k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
+  }
+  const rels=(state&&state.relationships)||{};
+  for(const who of Object.keys(b.rels)){
+    const v=rels[who],n=relNumOf(who);
+    if(n==null||n===b.rels[who])continue;
+    const type=(v&&typeof v==='object'&&v.type)||'好感';
+    out.push(`${who} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
+  }
+  const dS=(Number(p.silver)||0)-b.silver,dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
+  if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
+  if(dP)out.push(`积分 ${dP>0?'+':'−'}${Math.abs(dP)}`);
+  return out;
+}
+/* 不进 applyPatch 的本地结算（侍寝夜账、节宴献艺）也走这一步：包一层，结束后照同样口径弹变动 */
+function withDeltas(fn){
+  const hasAttrs=!!(state&&state.protagonist&&state.protagonist.attributes&&Object.keys(state.protagonist.attributes).length);
+  const snap=hasAttrs?statSnapshot():null;
+  try{return fn()}
+  finally{if(snap){try{UI.flashDeltas(statDeltaList(snap))}catch(e){console.warn('[数值] 变动提示失败',e)}}}
+}
+function longBuffState(){
+  const now=xunSerial(state.time);
+  if(!state.longBuff||Number(state.longBuff.xun)!==now)state.longBuff={xun:now,tong:0,an:0};
+  return state.longBuff;
+}
+function longBuffOneGain(who){ // 刚涨过一次好感：按命途补 1 点，返回实加数
+  const ml=state&&state.mainLine;if(!ml||relIsHatred(who))return 0;
+  const b=longBuffState();
+  if(ml.id==='tong'){
+    if(!UI.isEmperorId(who)||b.tong>=5)return 0;
+    relSetNum(who,(relNumOf(who)||0)+1);b.tong++;return 1;
+  }
+  if(ml.id==='an'){
+    if(b.an>=3)return 0;
+    relSetNum(who,(relNumOf(who)||0)+1);b.an++;return 1;
+  }
+  return 0;
+}
+function longBuffAfterGains(before){ // before＝涨之前的数值快照；给每一处上涨补 1 点
+  const ml=state&&state.mainLine;if(!ml||!before)return [];
+  const out=[];
+  for(const who in before){
+    const now=relNumOf(who);
+    if(now==null||!(now>before[who]))continue;
+    if(longBuffOneGain(who))out.push(who+' 好感 +1');
+  }
+  if(out.length)toast('命途长赐：'+out.join('、'),2600);
+  return out;
+}
+function awardQuestPoints(n){ // 任务兑现：积分由前端按条目发放，模型不写 points（提示由调用方合并成一句）
+  if(!state||!n)return 0;
+  const p=state.protagonist||{};
+  const add=QUEST_POINTS*n;
+  p.points=(Number(p.points)||0)+add;
+  return add;
+}
+function longBuffQuestPoints(n,silent){ // 翻手为云：每兑现一件任务，额外 10 积分
+  const ml=state&&state.mainLine;if(!ml||ml.id!=='fan'||!n)return 0;
+  const p=state.protagonist||{};
+  const add=10*n;
+  p.points=(Number(p.points)||0)+add;
+  if(!silent)toast('命途长赐：任务积分 +'+add,2600);
+  return add;
+}
+function mainLineAdvance(){
+  const ml=state&&state.mainLine;if(!ml||ml.finished)return false;
+  const def=MAIN_LINES[ml.id];if(!def)return false;
+  const now=xunSerial(state.time),st=def.stages[ml.stage-1];
+  chronicleAdd('命途「'+def.name+'」第'+ml.stage+'阶「'+st.title+'」已过：'+st.beat.text+'。');
+  if(ml.stage>=def.stages.length){
+    ml.finished=true;ml.finishedAt=now;ml.beats={};
+    mainLineSync();
+    const p=mainLinePlot();p.stage='已兑现';p.note='此路已走到头：'+def.finale;
+    queueQuest({kind:'done',id:'p-destiny-final',title:def.name+'·此路已尽',goal:def.finale,note:'终局条件达成；要不要就此收束，由你决定',dueText:''});
+    return true;
+  }
+  ml.stage++;
+  const nx=def.stages[ml.stage-1];
+  ml.startAt=now;ml.fireOpen=false;ml.fireScheme=null;ml.fails=0;ml.debt=0;ml.beats={};ml.beatWait=0;
+  state.system.activeQuest=def.name+'·'+nx.title+'：'+nx.goal;
+  mainLineSync();
+  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:def.name+'·'+nx.title,goal:nx.goal,note:'第'+ml.stage+'阶关目：'+nx.beat.text,dueText:''});
+  return true;
+}
+function mainLineNoteBeat(v){
+  const ml=state&&state.mainLine;if(!ml||ml.finished||!v)return false;
+  const c=mlStageCheck(state,ml);if(!c)return false;
+  const raw=String(v).trim().toLowerCase(),id=String(c.st.beat.id).toLowerCase();
+  if(!raw)return false;
+  if(raw===id||raw===String(ml.stage)+'.'+id||raw.indexOf(id)>=0||raw.indexOf(String(c.st.beat.text))>=0){
+    ml.beats[c.st.beat.id]=state.turn;return true;
+  }
+  return false;
+}
+function mainLineAfterSettle(){
+  const ml=state&&state.mainLine;if(!ml)return;
+  if(ml.finished)return;
+  const rk=mlRankNow(state);
+  if(rk>ml.maxRank)ml.maxRank=rk;
+  else if(rk<ml.maxRank)ml.demoted=true; // 降过位：长乐岁安线的"未降位"从此不再满足
+  const c=mlStageCheck(state,ml);
+  mainLineSync();
+  if(!c)return;
+  if(ml.forcePass){
+    ml.forcePass=false;
+    // 翻手为云的终局不接受“考场代过”：六宫还有人走动，这一阶就不算完
+    if(ml.id==='fan'&&ml.stage===c.def.stages.length&&mlFanRivals(state).length>0){
+      chronicleAdd('命途「翻手为云」：这一关赢了，可六宫还有人走动——此阶不算过，须再清。');
+      mainLineSync();return;
+    }
+    mainLineAdvance();return;
+  }
+  if(c.done){mainLineAdvance();return}
+  if(c.all&&!c.beatDone){
+    ml.beatWait=(ml.beatWait||0)+1;
+    if(ml.beatWait===4)chronicleAdd('命途「'+c.def.name+'」：门槛已足，只差一场戏——'+c.st.beat.text+'。');
+  }else ml.beatWait=0;
+}
+function mainLineOnScheme(sc,result){
+  const ml=state&&state.mainLine;if(!ml||!sc||!sc.mainLine||ml.finished)return;
+  if(sc.mlStage!=null&&sc.mlStage!==ml.stage)return;
+  const def=MAIN_LINES[ml.id];if(!def)return;
+  const st=def.stages[ml.stage-1];
+  ml.fireOpen=false;ml.fireScheme=null;
+  if(result==='win'||result==='defuse'){
+    ml.beats[st.beat.id]=state.turn; // 旧档遗留的命途考：赢了以战代关目
+    ml.forcePass=true;
+    chronicleAdd('命途（'+st.title+'）：'+(result==='win'?'你接住了这一手':'你抢先按住了')+'——以战代关目，此阶算过。');
+  }else if(result==='draw'){
+    chronicleAdd('命途（'+st.title+'）：勉强挡下，这一关先记着。');
+  }else{
+    ml.fails=(ml.fails||0)+1;ml.debt=(ml.debt||0)+1;
+    chronicleAdd('命途（'+st.title+'）：你败了这一手，记一债（'+ml.fails+'）。');
+  }
+  mainLineSync();
+}
+function mainLineBrief(){
+  const ml=state&&state.mainLine;if(!ml)return '';
+  const def=MAIN_LINES[ml.id];if(!def)return '';
+  const st=def.stages[ml.stage-1];if(!st)return '';
+  if(ml.finished)return '\n【命途·'+def.name+'】终局条件已达成（'+def.finale+'）。玩家若选择收束，可进入结局篇；不主动收束则照常过日子。';
+  const c=mlStageCheck(state,ml);
+  const gaps=c?c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,'')):[];
+  const lines=[];
+  lines.push('【命途·'+def.name+'（'+def.sub+'）第'+ml.stage+'阶「'+st.title+'」】不设期限：门槛与关目都到了才算过阶。');
+  lines.push('目标：'+st.goal);
+  lines.push('门槛：'+(gaps.length?'还差 '+gaps.join('、'):'数值已足')+'；关目：'+st.beat.text+(c&&c.beatDone?'（已演毕）':'（必须在本阶的戏里真演出来，只报数值不算）'));
+  lines.push('本阶接口：阻力——'+st.slots.block+'；助力——'+st.slots.help+'；意外——'+st.slots.twist+'。在途引线只要人物、事由、地点对得上接口，就并进同一场戏推进，别另开一场；一场最多吸收两条引线。');
+  if(ml.beatWait>=4&&c&&c.all&&!c.beatDone)lines.push('门槛早够了，却一直没演关目：本旬务必把「'+st.beat.text+'」演出来。');
+  if(ml.id==='fan'){
+    const rivals=mlFanRivals(state);
+    const camps=mlFanOwnFactions(state).map(f=>f.name+'（'+(f.leader||'领袖未明')+'）').join('、')||'尚无';
+    lines.push('【翻手为云·清册】你这一系：'+camps+'；六宫仍在走动、且不在你这一系的妃嫔与中宫共 '+rivals.length+' 人'+(rivals.length?'：'+rivals.slice(0,6).join('、')+(rivals.length>6?' 等':''):'')+'。');
+    lines.push('此路的门槛只认“还在走动的人”：已死、已废、幽禁、冷宫、禁足、逐出、出家的人不算；倒向你这一系（派系态度为「盟友」或「拉拢」）的人也不算。清人须先有布置、有代价、有知情边界；清掉之后必须回写痕迹——relationships.<称谓>.note 写清「已故／幽禁／冷宫／禁足／逐出／出家」之一，或 npcs.<称谓>.status 写同义字样，前端才会计数，口头宣称不算。');
+    lines.push('不要为凑数把活人写成死人：能废、能幽、能逐、能令其自请出宫，就先走这些路；真要写到死，须有证据、时机与代价，且一阶之内至多一次，过程点到为止。她若还有用处，也可先留着，把账挂到后头。');
+  }
+  lines.push('命途的剧情账条目（p-destiny）由前端维护：不要改它的 title/goal/note/dueText/stage。关目演完时，在 statePatch 里写 "mainBeat":"'+st.beat.id+'"；没有真演就不要写。');
+  return '\n'+lines.join('\n');
+}
+function personaActTable(){ // 本档在场人物的性情→言行对照（只列存档里真实出现的性情词）
+  if(!state)return '';
+  const set=new Set();
+  for(const id in (state.npcs||{})){
+    const n=state.npcs[id];if(!n)continue;
+    for(const t of normalizePersona(((n.profile||{}).traits)||[]))set.add(t);
+  }
+  const me=state.protagonist||{};
+  for(const t of normalizePersona(me.personality||[]))set.add(t);
+  if(!set.size)return '';
+  return [...set].slice(0,10).map(t=>{const a=PERSONA_ACT[t];return a?`${t}：说话${a.voice}；做法${a.act}；雷区${a.trigger}`:''}).filter(Boolean).join('\n');
+}
+function npcMoveBrief(adj){ // 人物动向：旁人不能只在旁白里点头，每旬至少一人的主动动作落到主控身上；本旬已有主戏时降格为背景
+  if(!state)return '';
+  const cards=state.npcGoalCards||{};
+  const names=Object.keys(cards).filter(n=>n&&n!=='皇帝'&&n!=='命途');
+  if(!names.length)return '';
+  const turn=Number(state.turn)||0;
+  const picks=[];
+  for(let i=0;i<Math.min(2,names.length);i++)picks.push(names[(turn+i)%names.length]);
+  const rows=picks.map(n=>{
+    const tr=npcTraitsOf(n);
+    const act=tr.length?PERSONA_ACT[tr[0]]:null;
+    const npc=(state.npcs||{})[n]||Object.values(state.npcs||{}).find(x=>x&&(x.name===n||x.realName===n))||{};
+    const arc=String(npc.arc||'').trim();
+    const tier=relTier(n);
+    return `${n}（${tr.join('、')||'档案未载性情，按其出身与位份演'}；与主控：${tier.label}）：${arc||cards[n]}${act?`；按她的性子，本旬多半会「${act.act}」，话也照「${act.voice}」的调子说`:''}。`;
+  }).join('\n');
+  const em=state.emperor||{};
+  const et=String(((state.world||{}).emperor||{}).traits||'');
+  const empLine=et?`\n帝（${et}）：${em.hisState?em.hisState+'；':''}他若本旬有动作，须由这条性情推出——同一句话换个性情的帝，结果应当不同。`:'';
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.hit||adj.mainPub||(adj.fest&&!adj.festSoft));
+  const demand=busy
+    ? '本旬主戏已有着落：人物动向只作背景——可在 haremNews 留一句她们的动静，至多让一人在正文里以一个眼神、一句试探掠过，别抢主戏，也不必强行让谁对主控出手。'
+    : '本旬至少让其中一人的主动动作落到主控身上：试她、压她、避她，或（相熟以上才可）有求于她、托她办事——写成一个具体动作，改变她一个选项、一笔人情、一处关系或一桩风险，并在 changes/statePatch 里落账。不得只在旁白里提一句“某某来过”。';
+  return `\n【人物动向·本旬】\n${rows}${empLine}\n动作须合亲疏：初识及以下只会试探、打听、挑刺、施压、避让或托人递话，不会开口托主控办事，也不会请她捎手帮个忙；要托事，先给上命、利益、把柄或人情作由头。
+${demand}
+这件事若要延续成一件要主控在几旬内应对的事（有得失、有后续），才以 statePatch.plots 立条：line 用“支线”或“敌对”，id 用“p-人物-事由”，goal 写清此人要什么、卡在哪、怎样算成，next 写一次见面内能办完的下一步，tie 写它挂在哪条长期线上，dueText 给 2—4 旬。一句话就能了结的试探、传话、避让，当场演完、只改关系或留一句传闻，不立账——别为每旬一动的规矩往账上堆空条目。账上已有 ${PLOT_ACTIVE_CAP} 条在途时不得再立新条，把这个动作演成一次当场的事。
+arc 里若写着期限或下一步，本旬须推进或改写它（statePatch.npcArc）；连续三旬不动，视为搁置——她自己的事会自己往前拱，不能让全宫停着等你。`;
+}
+function mainLineSwitch(id){
+  const ml=state&&state.mainLine;if(!ml||!MAIN_LINES[id]||id===ml.id)return false;
+  if(ml.switched)return false;
+  const oldName=(MAIN_LINES[ml.id]||{}).name||ml.id;
+  const next=MAIN_LINES[id];
+  chronicleAdd('改道：舍「'+oldName+'」，自「'+next.name+'」重走。');
+  const oldSchemes=(state.schemes||[]).filter(sc=>sc&&sc.mainLine&&!sc.done);
+  for(const sc of oldSchemes){sc.done=true;sc.stage='已了';sc.result='defuse';}
+  startMainLine(id,true);
+  state.mainLine.switched=true;
+  state.mainLine.switchedAt=xunSerial(state.time);
+  mainLineSync();
+  queueQuest({kind:'new',id:'p-destiny-switch',title:'改道 · '+next.name+'·'+next.stages[0].title,goal:next.stages[0].goal,note:'从头走起；这一条路的积分与旧账都已清零',dueText:''});
+  return true;
+}
+function ensureMainLine(){ // 旧档补记：没有命途按现状推一条，别让老档卡死
+  if(!state||state.mainLine)return state&&state.mainLine;
+  if((state.turn||0)<=0)return null; // 新档由入梦定线
+  const tong=mlFavor(state)*0.6+mlIntimacy(state)*1.2;
+  const bal=ATTR5.map(k=>mlAttr(state,k)).reduce((a,b)=>a+b,0)/ATTR5.length-mlSpread(state)*0.5-mlHateCount(state,50)*4;
+  const fan=(mlAttr(state,'忌惮')+mlAttr(state,'手段'))*0.6+mlHateCount(state,50)*5; // 手段狠、仇家多、宫里怕她：才推到翻手为云
+  const id=(fan>tong&&fan>bal)?'fan':(tong>=bal?'tong':'an');
+  startMainLine(id,true);
+  chronicleAdd('旧档补记命途：按你眼下的处境与手段，系统替你认定——「'+MAIN_LINES[id].name+'」。');
+  return state.mainLine;
+}
+
+function queueQuest(q){
+  if(!q)return false;
+  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
+  if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
+  if(Game._questQueue.some(x=>x.kind===q.kind&&x.id===q.id))return false;
+  Game._questQueue.push(q);return true;
+}
+function markQuestNotice(q){
+  if(!q)return;
+  const meta=ensurePlotMeta();
+  if(q.kind==='new'){
+    meta.seenMain=Array.isArray(meta.seenMain)?meta.seenMain:[];
+    if(!meta.seenMain.includes(q.id))meta.seenMain.push(q.id);
+  }else if(q.kind==='done'){
+    meta.ackedMain=Array.isArray(meta.ackedMain)?meta.ackedMain:[];
+    if(!meta.ackedMain.includes(q.id))meta.ackedMain.push(q.id);
+  }
+}
+function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
+  if(!state||Game._questOpen)return false;
+  if(phase!=='FOCUS_SELECT')return false;
+  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
+  if(blocked)return false;
+  if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
+  if(document.getElementById('sheet').classList.contains('on'))return false;
+  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
+  const q=Game._questQueue.shift();if(!q)return false;
+  UI.showQuestNotice(q);return true;
+}
+function checkMainQuestNotices(){ // 主线发布/了结：弹窗 + 大事记；只报一次
+  if(!state||!Array.isArray(state.plots))return;
+  const meta=ensurePlotMeta();
+  const mains=state.plots.filter(p=>p.line==='主线');
+  if(!Array.isArray(meta.seenMain))meta.seenMain=mains.filter(p=>p.stage==='进行中').map(p=>p.id);
+  if(!Array.isArray(meta.ackedMain))meta.ackedMain=mains.filter(p=>p.stage!=='进行中').map(p=>p.id);
+  for(const p of mains){
+    if(p.id===DESTINY_PLOT_ID)continue; // 命途的发布/了结与阶进弹窗由命途自己发，不走这条通用通道
+    if(p.stage==='进行中'&&!meta.seenMain.includes(p.id)){
+      queueQuest({kind:'new',id:p.id,title:p.title,note:p.note,goal:p.goal,dueText:p.dueText});
+    }else if(p.stage!=='进行中'&&!meta.ackedMain.includes(p.id)){
+      queueQuest({kind:'done',id:p.id,title:p.title,note:p.note,goal:p.goal,dueText:p.dueText,stage:p.stage});
+    }
+  }
+  flushQuestQueue();
+}
+function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
+  if(!state||!Array.isArray(state.plots))return;
+  try{ensureMainLine()}catch(e){console.warn('[命途] 旧档补记失败',e)}
+  checkMainQuestNotices();
+  const now=xunSerial(state.time);
+  const main=state.plots.find(p=>p.line==='主线'&&p.stage==='进行中'&&p.id!==DESTINY_PLOT_ID)||null;
+  if(main&&main.latest!=null&&now>main.latest)toast(`【宫斗系统】警示：主线任务「${main.title}」已逾期（期限：${main.dueText||'已过'}）。本旬务必了结；再搁置将按发酵处置。`,5200);
+}
+/* ============================================================ 恩宠账（帝感情线双轨）
+   明面恩宠=relationships.皇帝.value（宠爱，面板可见）；内里知心=emperor.intimacy（不显示数字，只显阶段）。
+   代码管节奏：相处逾期注入裁决；模型管演绎：写戏并经 statePatch["emperor.*"] 回写。 */
+function emperorStage(v){v=Number(v)||0;return v>=90?'牵挂':v>=70?'亲近':v>=50?'信任':v>=30?'熟悉':v>=10?'留意':'生疏'}
+const EMPEROR_MEM_TYPES=['共历','约定','信物','分歧','误会','和解'];
+function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由前端补当前旬）
+  if(!m||typeof m!=='object')return null;
+  const text=String(m.text||'').slice(0,90);if(!text)return null;
+  return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
+}
+function trimEmperorMemories(e){if(Array.isArray(e.memories)&&e.memories.length>30)e.memories=e.memories.slice(-30)}
+function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
+  const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
+  const majors=[];
+  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(v)));majors.push('知心变化')}
+  else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
+    const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
+    if(m&&!e.memories.some(x=>x.text===m.text)){e.memories.push(m);trimEmperorMemories(e)}
+    majors.push('帝相处');
+    try{rankBreakRoll('御前那日他心情极好')}catch(err){console.warn('[晋位] 破格掷骰失败',err)}} // 相处得好也可能开一道破格口子
+  else if(field==='memories'){for(const raw of (Array.isArray(v)?v:[v])){const m=sanitizeEmperorMemory(raw);if(m){if(!m.xun)m.xun=fmtTime();const ex=e.memories.find(x=>x.text===m.text);if(ex)Object.assign(ex,m);else e.memories.push(m)}}trimEmperorMemories(e)} // 同文本视为更新（可关闭 open/改类型），不重复堆叠
+  else if(field==='absence'){e.absence=(v&&typeof v==='object')?{reason:String(v.reason||v.note||'').slice(0,60),since:xunSerial(state.time)}:null;if(e.absence&&!e.absence.reason)e.absence=null}
+  else if(field==='hisState'&&typeof v==='string'){e.hisState=v.slice(0,90)}
+  return majors;
+}
+function migrateEmperor(s){ // 旧档补恩宠账：知心按宠爱保守初值，上次接触自本旬起算（不追溯历史）；已有 emperor 块只补旗标，不动数据
+  if(s.emperorV1)return;
+  if(!s.emperor||typeof s.emperor!=='object'){
+    const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
+    s.emperor={intimacy:favor>=70?50:favor>=50?35:favor>=30?20:8,lastContact:xunSerial(s.time),absence:null,hisState:'',memories:[]};
+  }
+  s.emperorV1=true;
+}
+function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注意力经济软约束；与剧情账并行，剧情额度紧张时降格"并账"
+  const e=state.emperor;if(!e)return{lines:[],due:false};
+  const openVows=(e.memories||[]).filter(m=>m.type==='约定'&&m.open&&m.xun&&m.xun!==fmtTime()); // 许在往旬、至今未了的约定（如"定戌时来"）：不许无声放过
+  const favor=Number((state.relationships&&state.relationships['皇帝']||{}).value)||0;
+  if(favor<40&&!openVows.length)return{lines:[],due:false}; // 恩宠未至：相处随缘，不查岗（但未了约定仍要交代）
+  const win=favor>=60?2:4; // 60—74与75以上：每1—2旬；40—59：每2—4旬
+  const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
+  const stage=emperorStage(e.intimacy);
+  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.hit||ctx.mainPub||ctx.skipDice||ctx.playerAct);
+  const lines=[`【恩宠账】宠爱 ${favor}（每 ${win} 旬须至少一次有内容相处，现距上次 ${Math.max(0,gap)} 旬）；知心阶段「${stage}」${e.hisState?`；他近来：${e.hisState}`:''}。世界后台给帝安排一处注意力落点（这旬他看了谁、宿在何处、为何事烦），主控可感知的部分写入 haremNews；本旬与主控有相处则不必单写。`];
+  let due=false;
+  if(openVows.length){
+    due=!busy;
+    lines.push(`${due?'【恩宠账·未了约定】':'【恩宠账·未了约定·并账】'}${openVows.map(m=>`「${m.text}」`).join('；')}——许自往旬，至今未兑现：本旬必须给出交代。①依约兑现：补演这场相处（他来了/改期再约），写 statePatch["emperor.contact"] 并把该条约定 open 改 false；②他失约：演绎主控空等与被失约的分寸，给出世界内原因（前朝急务、他人阻挠、他改了主意），可另立"分歧/误会"条目，原约定作废或重订，同样回写；③实为远期之约：改写该条文本写明新的兑现时点。不得无声略过。`);
+  }
+  if(favor<40)return{lines,due}; // 恩宠未至：只催未了约定，不查相处节奏
+  if(e.absence&&e.absence.reason){
+    lines.push(`【恩宠账·搁置】不召见原因「${e.absence.reason}」已挂 ${Math.max(0,now-(typeof e.absence.since==='number'?e.absence.since:now))} 旬：本旬须推进——让主控可感知地接近缘由、化解误会，或任其发酵成剧情线；原因消除当旬恢复相处并写 statePatch["emperor.contact"]，不得无声揭过。`);
+  }else if(gap>win){
+    due=!busy;
+    lines.push(`${due?'【恩宠账·到期】':'【恩宠账·并账】'}已 ${gap} 旬未见有内容相处（上限 ${win} 旬）。${due?'本旬必须安排一场有内容的帝相处戏（召见、夜访、共膳、游园、书信往还皆可，须有具体内容，不得走赏赐过场），scene 或 narrative 呈现':'本旬剧情额度另有安排：相处戏并入本轮剧情（作该场戏的一部分或其后场），或至少在 narrative 写一段真实的相处或挂念'}，并经 statePatch["emperor.contact"] 记一句注记。若确不宜相见，给出主控可感知的世界内原因，写 statePatch["emperor.absence"]={reason,note}，并使之成为日后可追查消除的线头。`);
+  }
+  return{lines,due};
+}
+/* ============================================================ 承宠与子嗣（前端裁决）
+   侍寝、夜账、孕事、生产都由前端结算：模型只写戏，不得改写招幸对象、日期、孕事与皇嗣性别。
+   每旬一次「帝召谁」：主控可在【宫务·行事】里争取／静候／避宠，旬末结账，点「结束本旬」后弹出夜账。 */
+const CHAMBER_RANKS=/皇后|皇贵妃|贵妃|贤妃|良妃|淑妃|德妃|妃|贵嫔|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子/;
+const CHAMBER_BLOCK=/皇嗣|皇子|皇女|公主|太后|太妃|太嫔|宫女|太监|太医|侍卫|掌事|姑姑|女官|女史|乳母/;
+function isConsortNpc(id,n){
+  if(!n||!n.rank)return false;
+  const s=String(id||'')+' '+String(n.rank||'');
+  if(CHAMBER_BLOCK.test(s))return false;
+  return CHAMBER_RANKS.test(String(n.rank||''));
+}
+function favorOf(who){
+  const r=(state.relationships||{})[who];
+  const v=r&&typeof r==='object'?r.value:r;
+  const n=Number(v);
+  return Number.isFinite(n)?n:0;
+}
+function nightCharmActive(){ // 子嗣缘符：佩戴中才有效（长期之物 equipped!==false）
+  return (state.inventory||[]).some(it=>it&&it.name==='子嗣缘符'&&it.durable&&it.equipped!==false&&(Number(it.count)||0)>0);
+}
+function chamberFavorKey(){return Object.keys(state.relationships||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
+function chamberFavor(){return favorOf(chamberFavorKey())}
+function chamberRankTier(rank){
+  const r=String(rank||'');
+  if(/皇后/.test(r))return 2.2;
+  if(/皇贵妃|贵妃|贤妃|良妃|淑妃|德妃|妃/.test(r))return 1.7;
+  if(/贵嫔|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/.test(r))return 1.35;
+  if(/贵人|美人|才人/.test(r))return 1.1;
+  return 1;
+}
+function nightNpcWeight(id,n){
+  let w=chamberRankTier(n.rank);
+  const v=favorOf(id);if(v>0)w+=Math.min(2.2,v/45);
+  if(v<0)w*=0.6;
+  const tr=String((state.world&&state.world.emperor&&state.world.emperor.traits)||'');
+  if(/勤政|励精|冷|寡情|端方|清冷/.test(tr))w*=0.9;
+  if(/荒|昏|好色|多情|风流/.test(tr))w*=1.25;
+  const last=(state.bedchamber&&state.bedchamber.log||[]).slice().reverse().find(x=>x&&x.who===id);
+  if(last){const gap=(state.turn||0)-(Number(last.turn)||0);if(gap<=1)w*=0.35;else if(gap<=2)w*=0.6}
+  return Math.max(0.05,w);
+}
+function nightAloneWeight(){
+  let w=2.4;
+  const tr=String((state.world&&state.world.emperor&&state.world.emperor.traits)||'');
+  if(/勤政|励精|端方|清冷/.test(tr))w+=0.7;
+  if(/荒|昏|好色|多情|风流/.test(tr))w*=0.7;
+  if((Number(state.world&&state.world.emperor&&state.world.emperor.age)||0)>=28)w+=0.2;
+  return w;
+}
+function nightMeWeight(intent){
+  const p=state.protagonist||{},at=p.attributes||{};
+  const favor=Math.max(0,chamberFavor());
+  let w=0.35+favor/45;
+  if((state.turn||0)<12)w+=0.8; // 新入宫：帝对新人有几分好奇
+  const looks=Number(at['外貌'])||50,social=Number(at['交际'])||50;
+  w*=0.85+looks/200;
+  w*=0.9+social/250;
+  w*=chamberRankTier(p.rank);
+  if(favor>=75)w*=1.15;
+  if(intent&&intent.mode==='strive')w*=1.5;
+  if(intent&&intent.mode==='strive'&&intent.paid)w*=1.12;
+  return Math.max(0,w);
+}
+function nightSummonAllowed(){
+  if(state.pregnancy)return false;
+  if((Number(state.postpartumUntil)||0)>(state.turn||0))return false;
+  const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||0;
+  return ti>=30;
+}
+function pickNightPartner(intent){
+  const entries=[];
+  if(nightSummonAllowed()&&(!intent||intent.mode!=='avoid')){
+    const w=nightMeWeight(intent);if(w>0)entries.push({kind:'me',w});
+  }
+  for(const id in (state.npcs||{})){
+    const n=state.npcs[id];
+    if(!isConsortNpc(id,n))continue;
+    if(state.protagonist&&id===state.protagonist.name)continue;
+    entries.push({kind:'npc',id,w:nightNpcWeight(id,n)});
+  }
+  const alone=nightAloneWeight();
+  entries.push({kind:'alone',w:alone});
+  const total=entries.reduce((a,x)=>a+x.w,0);
+  let r=Math.random()*total;
+  for(const x of entries){r-=x.w;if(r<=0)return x}
+  return entries[entries.length-1];
+}
+function chamberRecord(rec){
+  const b=state.bedchamber=state.bedchamber||{log:[],last:null,seq:0};
+  b.seq=(Number(b.seq)||0)+1;rec.seq=b.seq;
+  b.last=rec;b.log=Array.isArray(b.log)?b.log:[];
+  b.log.push(rec);if(b.log.length>30)b.log=b.log.slice(-30);
+  return rec;
+}
+function nightRecordText(rec){
+  if(!rec)return '尚无记档';
+  if(rec.kind==='me')return '帝召你侍寝';
+  if(rec.kind==='npc')return `帝召${rec.who}侍寝`;
+  if(rec.kind==='none')return '帝未召人';
+  return '帝未召人';
+}
+function nightGossip(id,n){
+  const rank=String(n&&n.rank||'');
+  const pool=/皇后/.test(rank)?[
+    '今早各宫请安，中宫比平日早开了一刻钟的门。',
+    '皇后宫里赏了当值的宫人，说是昨夜伺候得好。'
+  ]:/贵妃|妃|贵嫔|嫔/.test(rank)?[
+    '今早她宫里换了新供的花，宫人走路都带风。',
+    '听说她昨夜留帝用了早膳，别宫去请安的人都多等了一会儿。'
+  ]:[
+    '今早她门前的宫人多提了两盏灯，像是怕人看不见。',
+    '她宫里传出话，说昨夜帝夸了她一句针线。'
+  ];
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+function conceptionChance(){
+  const p=state.protagonist||{},at=p.attributes||{};
+  let c=0.10+(Number(at['孕率'])||50)*0.0035;
+  if(nightCharmActive())c+=0.14;
+  if((Number(p.age)||18)<=20)c+=0.04;
+  const ti=Number(at['体质'])||50;
+  if(ti<50)c-=0.08;if(ti<35)c-=0.07;
+  if(chamberFavor()>=70)c+=0.03;
+  return Math.max(0.02,Math.min(0.75,c));
+}
+function startPregnancy(){ // 有孕之初先不落孕月：须等下一旬太医请脉报喜（confirmPregnancy）
+  const doctor=((state.world&&state.world.keyServants)||[]).find(x=>/太医|林守拙|院判/.test(String(x)))||'太医';
+  const turn=Number(state.turn)||0;
+  state.pregnancy={startTurn:turn,confirmTurn:turn+1,dueTurn:turn+20,month:0,health:'未验',doctor,confirmed:false,envy:[]};
+  state.postpartumUntil=0;
+}
+function pregnancyEnvy(){ // 报喜之后谁生嫉：看派系态度、性情与交情，不是六宫一律黑脸
+  const me=state.protagonist||{};
+  const out=[];
+  const attitudeOf=id=>{const f=(state.factions||[]).find(x=>x&&!x.defunct&&(x.leader===id||(x.members||[]).includes(id)));return f?String(f.attitude||''):''};
+  for(const id in (state.npcs||{})){
+    const n=state.npcs[id];
+    if(!n||!isConsortNpc(id,n))continue;
+    if(me.name&&id===me.name)continue;
+    const rel=state.relationships[id];
+    const v=(rel&&typeof rel==='object'&&typeof rel.value==='number')?rel.value:50;
+    let sc=0;
+    const att=attitudeOf(id),tr=normalizePersona((n.profile&&n.profile.traits)||[]).join(' ');
+    if(/敌对/.test(att))sc+=3;else if(/压制/.test(att))sc+=2;else if(/盟友|拉拢/.test(att))sc-=2.4;
+    if(/骄矜|好胜|多疑|执拗|孤傲|清傲/.test(tr))sc+=1.6;
+    if(/温厚|淡泊|柔婉|大气|怯懦/.test(tr))sc-=1.4;
+    if(v<=20)sc+=1.6;else if(v>=70)sc-=1.6;
+    if((state.heirs||[]).some(h=>h&&(h.mother===id||h.raisedBy===id)))sc-=0.6; // 自己已有子女：没那么急
+    sc+=Math.random()*1.2;
+    if(sc>=2){
+      const drop=3+Math.floor(Math.random()*4);
+      if(rel&&typeof rel==='object'&&typeof rel.value==='number')rel.value=Math.max(-100,Math.round(v-drop));
+      out.push({who:id,drop});
+    }
+  }
+  return out.slice(0,4);
+}
+function confirmPregnancy(){ // 太医把脉报喜：落孕月与胎象、记档，六宫自此各有心思
+  const p=state.pregnancy;
+  if(!p||p.confirmed)return null;
+  const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||50;
+  p.confirmed=true;p.month=1;p.health=(p.health==='不稳')?'不稳':(ti<45?'偏弱':'平稳');
+  p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(Number(state.turn)||0);
+  const envy=pregnancyEnvy();
+  p.envy=envy.map(x=>x.who);
+  chronicleAdd(`太医请脉，诊出喜脉：孕一月，胎象${p.health}${p.doctor?`（${p.doctor}请脉）`:''}。`);
+  addPending('孕中保养：太医请脉、忌骑射出宫');
+  if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 有孕是六宫大事：态度按新局势校正
+  return {month:1,health:p.health,doctor:p.doctor||'',envy};
+}
+function losePregnancy(report){
+  const p=state.pregnancy;if(!p)return;
+  const at=state.protagonist.attributes||(state.protagonist.attributes={});
+  at['体质']=clamp01_100((Number(at['体质'])||50)-3);
+  const month=Math.min(10,Number(p.month)||1);
+  state.pregnancy=null;
+  state.postpartumUntil=(state.turn||0)+3;
+  const text=`${fmtTime()}，孕${month}月小产，太医令静养。`;
+  state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
+  state.chronicle.push({time:fmtTime(),text});
+  (state.pending=state.pending||[]).push({t:'小月调养，查清缘由',touch:state.turn});
+  report.loss={month,text};
+}
+function advancePregnancy(report){
+  const p=state.pregnancy;if(!p)return;
+  const turn=Number(state.turn)||0;
+  if(!p.confirmed){ // 未验：只报“身子有些不对”，孕月与胎象等太医请脉
+    p.month=0;if(p.health!=='不稳')p.health='未验';
+    if(turn>=Number(p.confirmTurn||turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
+    else return;
+  }
+  const month=Math.min(10,Math.max(1,Math.floor((turn-Number(p.confirmTurn||p.startTurn||turn))/2)+1));
+  p.month=month;
+  if(turn>=Number(p.dueTurn)){birthChild(report);return}
+  const ti=Number((state.protagonist.attributes||{})['体质'])||50;
+  let risk=0;
+  if(ti<30)risk=0.18;else if(ti<40)risk=0.06;else if(ti<50)risk=0.02;
+  if(p.health==='不稳')risk+=0.06; // 被人动过手脚、胎象转不稳：再跌一档就容易保不住
+  if(Math.random()<risk){losePregnancy(report);return}
+  const base=ti<45?'偏弱':month>=7?'沉重':'平稳';
+  p.health=(turn<Number(p.hurtUntil||0))?'不稳':base; // 被人动过手脚的胎象要养两旬才稳
+  report.pregnancy={month,health:p.health};
+}
+function heirSurname(){
+  const w=state.world||{};
+  return String(w.surname||((w.emperor&&w.emperor.name)||'').slice(0,1)||'李');
+}
+function newHeirName(){
+  const used=new Set([...Object.keys(state.npcs||{}),...(state.heirs||[]).map(h=>h&&h.name)]);
+  const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.heirGiven))?WORLD_LIB.heirGiven:['承瑾','昭宁'];
+  const sur=heirSurname();
+  for(let i=0;i<60;i++){const n=sur+pool[Math.floor(Math.random()*pool.length)];if(!used.has(n))return n}
+  return sur+'承'+(10+Math.floor(Math.random()*90));
+}
+function heirAgeOf(h,turn){
+  const bt=Number(h&&h.birthTurn);
+  if(Number.isFinite(bt))return Math.max(0,Math.floor(((turn??state.turn)-bt)/24));
+  return Math.max(0,Number(h&&h.age)||0);
+}
+function refreshHeirAges(s){
+  s=s||state;if(!s||!Array.isArray(s.heirs))return;
+  for(const h of s.heirs)if(h)h.age=heirAgeOf(h,s.turn);
+}
+function heirSummary(s){
+  s=s||state;const list=Array.isArray(s.heirs)?s.heirs:[];
+  return list.length?list.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣';
+}
+/* 子女教养：只对主控所生或实际抚养的皇嗣开放；按年龄开项，按主控才艺与师傅定进益，前端结算 */
+const HEIR_ACTIONS=[
+  {k:'study',label:'启蒙读书',cap:'学识',min:3},
+  {k:'rites',label:'习礼',cap:'礼仪',min:4},
+  {k:'body',label:'健体',cap:'体魄',min:5},
+  {k:'bond',label:'陪伴',cap:'依赖',min:0}
+];
+const HEIR_TEACHERS={
+  scholar:{name:'老翰林',subject:'study',silver:30,label:'启蒙读书'},
+  matron:{name:'教引嬷嬷',subject:'rites',silver:25,label:'习礼'},
+  coach:{name:'内廷教习',subject:'body',silver:40,label:'健体'}
+};
+function heirMine(s){ // 主控能教养的：亲生或抚养
+  const st=s||state,p=st.protagonist||{};
+  return (Array.isArray(st.heirs)?st.heirs:[]).filter(h=>h&&(h.mother===p.name||h.raisedBy===p.name));
+}
+function heirGain(h,kind){
+  const at=(state.protagonist&&state.protagonist.attributes)||{};
+  const tr=(Array.isArray(h.traits)?h.traits:[]).join(' ');
+  let g=1+(Math.random()<0.4?1:0);
+  if(kind==='study'&&(Number(at['才华'])||50)>=70)g++;
+  if(kind==='rites'&&(Number(at['交际'])||50)>=70)g++;
+  if(kind==='body'&&(Number(at['体质'])||50)>=70)g++;
+  if(kind==='study'&&/早慧|爱读书/.test(tr))g++;
+  if(kind==='rites'&&/懂事|嘴甜/.test(tr))g++;
+  if(kind==='body'&&/好动/.test(tr))g++;
+  if(kind==='body'&&/体弱/.test(tr))g=Math.max(1,g-1);
+  if(h.teacher&&h.teacher.subject===kind)g++;
+  if(Number(h.age)<3&&kind!=='bond')g=Math.min(g,1); // 太小的孩子只认习惯与陪伴
+  return Math.max(1,Math.min(4,g));
+}
+function birthChild(report){
+  const p=state.protagonist||{};
+  const gender=Math.random()<0.5?'皇子':'皇女';
+  const name=newHeirName();
+  const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.heirTraits))?WORLD_LIB.heirTraits:['懂事'];
+  const trait=pool[Math.floor(Math.random()*pool.length)];
+  const ti=Number((p.attributes||{})['体质'])||50;
+  const weak=ti<35;
+  const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,gender,age:0,birthTurn:state.turn,
+    mother:p.name,raisedBy:p.name,traits:[trait],health:weak?'偏弱':'康健',teacher:null,
+    学识:Math.floor(Math.random()*8),礼仪:Math.floor(Math.random()*8),
+    体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:70+Math.floor(Math.random()*21)};
+  state.heirs=Array.isArray(state.heirs)?state.heirs:[];
+  state.heirs.push(heir);
+  state.world=state.world||{};
+  refreshHeirAges(state);
+  state.world.heirs=heirSummary(state);
+  const cat=gender==='皇子'?'prince':'princess';
+  const npc={known:true,metAt:fmtTime(),name,rank:'皇嗣',faction:'',realName:'',age:0,
+    profile:{traits:[trait],biography:[{time:fmtTime(),text:`${fmtTime()}生于${(state.world&&state.world.residence)||state.location||'宫中'}，生母${p.name}`,src:'亲见'}],impressions:{},recent:[],depth:'初识'},
+    hidden:{生母:p.name,性情:[trait],对主控:'依赖'},avatarCat:cat};
+  npc.avatar=giveAvatar(state,name,'皇嗣',[trait],0,cat);
+  state.npcs[name]=npc;
+  state.relationships[name]={type:'亲子',value:85};
+  if(p.attributes)p.attributes['体质']=clamp01_100((Number(p.attributes['体质'])||50)-(weak?5:2));
+  const rel=state.relationships[chamberFavorKey()];
+  if(rel&&typeof rel==='object')rel.value=Math.min(100,(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
+  state.emperor=state.emperor||{};
+  state.emperor.memories=Array.isArray(state.emperor.memories)?state.emperor.memories:[];
+  state.emperor.memories.push({xun:fmtTime(),text:`${p.name}诞下${gender}${name}`,type:'共历',open:false});
+  trimEmperorMemories(state.emperor);
+  state.pregnancy=null;
+  state.postpartumUntil=(state.turn||0)+3;
+  { // 诞育皇嗣记一笔功绩：晋位之资里的「功绩」由前端落账
+    const prog=rankProgOf(state);
+    const before=Number(prog.merit)||0;
+    prog.merit=before+1;
+    prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];
+    prog.meritLog.push({xun:xunSerial(state.time||{}),d:1});
+    if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6);
+  }
+  state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
+  state.chronicle.push({time:fmtTime(),text:`诞下${gender}${name}，生母${p.name}。`});
+  (state.pending=state.pending||[]).push({t:`皇嗣${name}洗三与满月礼`,touch:state.turn});
+  report.birth={name,gender,health:heir.health,weak,trait};
+}
+function resolveNight(prevTurn){
+  const report={turn:state.turn,time:fmtTime(),kind:'alone',who:'',rank:'',intent:'wait'};
+  const buffBefore=relSnapshotNum(); // 承宠与召幸带来的好感上涨，同样吃命途长赐
+  state.bedchamber=state.bedchamber&&typeof state.bedchamber==='object'?state.bedchamber:{log:[],last:null,seq:0};
+  if(!Array.isArray(state.bedchamber.log))state.bedchamber.log=[];
+  revivePregnancy(); // 旧档/读档后孕月对齐
+  if(state.pregnancy)advancePregnancy(report);
+  refreshHeirAges(state);
+  const intent=(state.xunIntent&&state.xunIntent.turn===prevTurn)?state.xunIntent:{mode:'wait'};
+  report.intent=intent.mode;
+  const e=state.emperor||(state.emperor={});
+  if(e.absence&&e.absence.reason){
+    if(state.nightForce!=null)delete state.nightForce; // 帝不进后宫：承恩香也白点
+    report.kind='none';report.reason=String(e.absence.reason).slice(0,60);
+    chamberRecord({turn:state.turn,time:fmtTime(),kind:'none',who:'',note:'帝未召人：'+report.reason,intent:intent.mode,paid:!!intent.paid});
+    state.xunIntent=null;
+    return report;
+  }
+  const forced=(state.nightForce!=null&&Number(state.nightForce)===Number(state.turn)&&nightSummonAllowed()); // 承恩香：今夜必得召幸
+  if(state.nightForce!=null)delete state.nightForce;
+  const pick=forced?{kind:'me'}:pickNightPartner(intent);
+  if(pick.kind==='me'){
+    report.kind='me';
+    const rel=state.relationships[chamberFavorKey()];
+    if(rel&&typeof rel==='object'){
+      const add=1+(Math.random()<0.35?1:0);
+      rel.value=Math.min(100,(Number(rel.value)||0)+add);
+      report.favor=add;
+    }
+    e.lastContact=xunSerial(state.time);
+    e.absence=null;
+    e.memories=Array.isArray(e.memories)?e.memories:[];
+    e.memories.push({xun:fmtTime(),text:intent.mode==='strive'?'承宠：你递了牌子，帝召了你':'承宠：帝召你侍寝',type:'共历',open:false});
+    trimEmperorMemories(e);
+    report.where=Math.random()<0.5?'养心殿':((state.world&&state.world.residence)||state.location||'你的住处');
+    chamberRecord({turn:state.turn,time:fmtTime(),kind:'me',who:state.protagonist.name,note:'帝召主控侍寝',favor:report.favor||0,intent:intent.mode,paid:!!intent.paid});
+    try{if(rankBreakRoll('侍寝那夜他心情极好'))report.rankBreak=true}catch(err){console.warn('[晋位] 破格掷骰失败',err)} // 帝意偶动：资已足时偶开一道破格口子
+    if(!state.pregnancy&&Math.random()<conceptionChance()){startPregnancy();report.conceived=true}
+  }else if(pick.kind==='npc'){
+    const id=pick.id,n=state.npcs[id]||{};
+    report.kind='npc';report.who=n.name||id;report.rank=n.rank||'';
+    unlockNpc(id,'听说');
+    const rel=state.relationships[id];
+    if(rel&&typeof rel==='object'&&typeof rel.value==='number')rel.value=Math.min(100,rel.value+1);
+    report.gossip=nightGossip(id,n);
+    chamberRecord({turn:state.turn,time:fmtTime(),kind:'npc',who:id,rank:n.rank||'',note:`帝召${id}侍寝`,intent:intent.mode,paid:!!intent.paid});
+  }else{
+    report.kind='alone';
+    chamberRecord({turn:state.turn,time:fmtTime(),kind:'alone',who:'',note:'帝未召人',intent:intent.mode,paid:!!intent.paid});
+  }
+  if(intent.mode==='avoid'&&report.kind!=='me'){
+    const rel=state.relationships[chamberFavorKey()];
+    if(rel&&typeof rel==='object'&&(Number(rel.value)||0)>=40){
+      rel.value=Math.max(0,(Number(rel.value)||0)-1);report.avoided=true;
+    }
+  }
+  state.xunIntent=null;
+  longBuffAfterGains(buffBefore);
+  return report;
+}
+function revivePregnancy(s){ // 读档/旧档：补孕月与产期；字段残缺则按月份推算
+  const st=s||state;
+  const p=st.pregnancy;
+  if(!p||typeof p!=='object'){st.pregnancy=null;return}
+  p.startTurn=Number.isFinite(Number(p.startTurn))?Number(p.startTurn):(st.turn||0);
+  p.dueTurn=Number.isFinite(Number(p.dueTurn))?Number(p.dueTurn):p.startTurn+20;
+  if(p.confirmed==null)p.confirmed=Number(p.month)>=1; // 旧档已有孕月：视为已请脉报喜
+  p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(p.startTurn+1);
+  if(p.confirmed){
+    const m=Math.min(10,Math.max(1,Math.floor(((st.turn||0)-p.confirmTurn)/2)+1));
+    p.month=Math.max(m,Math.min(10,Number(p.month)||1));
+  }else p.month=0;
+  p.health=String(p.health||(p.confirmed?'平稳':'未验'));
+  if(!Array.isArray(p.envy))p.envy=[];
+}
+function migrateChamber(s){ // 旧档接入：建承宠账/皇嗣册，旧档 world.heirs 文本尽量解析成档案
+  if(!s.bedchamber||typeof s.bedchamber!=='object'||!Array.isArray(s.bedchamber.log)){
+    s.bedchamber={log:[],last:null,seq:0};
+  }
+  if(!Array.isArray(s.heirs)){
+    s.heirs=[];
+    const txt=String((s.world&&s.world.heirs)||'');
+    if(txt&&!/暂无皇嗣|无皇嗣/.test(txt)){
+      const re=/皇(子|女)([^（(]+)[（(](\d+)岁，生母([^）)]+)[）)]/g;let m;
+      while((m=re.exec(txt))!==null){
+        const h={id:'h-old-'+s.heirs.length,name:String(m[2]||'').trim(),gender:'皇'+m[1],age:+m[3],
+          birthTurn:(Number(s.turn)||0)-(+m[3])*24,mother:String(m[4]||'').trim(),raisedBy:String(m[4]||'').trim(),
+          traits:[],health:'康健',学识:40,礼仪:40,体魄:40,依赖:50,legacy:true};
+        s.heirs.push(h);
+        if(h.name&&s.npcs&&!s.npcs[h.name]){ // 旧档皇嗣补人物档：人物谱与对话里认得出人
+          s.npcs[h.name]={known:true,metAt:fmtTime(s.time),name:h.name,rank:'皇嗣',faction:'',realName:h.name,age:h.age,
+            avatarCat:/皇子|男/.test(String(h.gender||''))?'prince':'princess',
+            profile:{traits:[],biography:[{time:fmtTime(s.time),text:`生母${h.mother}`,src:'听说'}],impressions:{},recent:[],depth:'初识'},
+            hidden:{生母:h.mother,对主控:'尚不熟悉'}};
+        }
+      }
+    }
+  }
+  if(s.pregnancy&&typeof s.pregnancy!=='object')s.pregnancy=null;
+  if(typeof s.postpartumUntil!=='number')s.postpartumUntil=0;
+  if(!s.xunIntent||typeof s.xunIntent!=='object'||s.xunIntent.turn!==s.turn)s.xunIntent=null; // 跨旬旧打算作废
+  s.chamberV1=true;
+}
+function dawnReportHtml(r){
+  const rows=[];
+  let head='';
+  if(r.kind==='me'){
+    head=`本旬末，敬事房的记档上添了你的名字。帝召你侍寝${r.where?`，在${r.where}`:''}。`;
+    rows.push('事毕你回到住处，宫人看你的眼神比往日多了几分小心。');
+    if(r.favor)rows.push(`恩宠 +${r.favor}。`);
+    if(r.conceived)rows.push('敬事房照例记了档。');
+  }else if(r.kind==='npc'){
+    head=`本旬末，帝翻了「${r.who}」的牌子。`;
+    if(r.intent==='strive')rows.push('你的牌子也递上去了，到底落到了旁人手里。');
+    if(r.intent==='avoid')rows.push('你称病避了牌子；帝便召了旁人。');
+    if(r.gossip)rows.push('转日六宫都在传：'+r.gossip);
+  }else if(r.kind==='none'){
+    head=`帝近来${r.reason}，本旬末未召任何人。`;
+    if(r.intent==='strive')rows.push('你的牌子递上去了，帝未召人。');
+    if(r.intent==='avoid')rows.push('你称病避了牌子。');
+  }else{
+    head='本旬末，帝宿在御书房，未召任何人。';
+    if(r.intent==='strive')rows.push('你的牌子递上去了，帝没有翻。');
+    if(r.intent==='avoid')rows.push('你称病避了牌子，帝也未召旁人。');
+  }
+  if(r.pregnancy)rows.push(`太医请脉：已孕${r.pregnancy.month}月，胎象${r.pregnancy.health}。`);
+  if(r.loss)rows.push(`<b style="color:var(--cinnabar)">小月</b>　${esc(r.loss.text)}`);
+  if(r.birth)rows.push(`<b style="color:var(--cinnabar)">生产</b>　你诞下${r.birth.gender}「${esc(r.birth.name)}」，${esc(r.birth.health)}${r.birth.weak?'，太医嘱咐仔细将养':''}。`);
+  if(r.kind==='me'&&!r.pregnancy&&!r.birth&&!r.conceived)rows.push('敬事房问要不要留档；你让人记下了。');
+  const recent=(state.bedchamber&&state.bedchamber.log||[]).slice(-5,-1).reverse();
+  const recentHtml=recent.length?`<div class="sheet-note" style="margin-top:12px">承宠录 · 近旬</div>`+recent.map(x=>`<div class="itemrow"><span>第${xunNoOf(x.turn)}旬</span><span class="cnt">${esc(nightRecordText(x))}</span></div>`).join(''):'';
+  return `<div style="font-size:14px;line-height:1.9;color:var(--ink)">${esc(head)}</div>`
+    +(rows.length?`<div style="font-size:13px;line-height:1.85;color:var(--ink-soft);margin-top:8px">${rows.map(x=>`<div>${x}</div>`).join('')}</div>`:'')
+    +recentHtml
+    +`<div class="sheet-note" style="margin-top:12px">${r.kind==='me'?'要入帐，点下面「入帐相见」。':'帝召幸他人，记入承宠录。'}</div>`;
+}
+/* 外貌/忌惮分档：提示词、剧情对话与面板共用，数值以存档为准 */
+function presenceLook(v){
+  v=Number(v);
+  if(!Number.isFinite(v))return {label:'未知',short:'',cue:''};
+  if(v>=90)return {label:'绝色',short:'见者失神',cue:'见者目光追随、易失神；有他人在场时每旬至多两处「另眼相看」小勾子，代价也更明显（议论、防备、借机近身）。'};
+  if(v>=85)return {label:'殊色',short:'席间目光追随',cue:'席间目光会追随你；有他人在场时每旬可出现一至两处「另眼相看」小勾子，须写成细节，可招妒。'};
+  if(v>=70)return {label:'出众',short:'旁人易多看一眼',cue:'初见者易多看一眼、语气放软；有他人在场时可出现 1—2 处「另眼相看」的小勾子（多答半句、让话头、请摹样子等），只是机会，不改数值。'};
+  if(v>=50)return {label:'清秀',short:'顺眼不夺目',cue:'清秀顺眼，不额外给「另眼相看」；旁人态度由位份、交情与忌惮决定。'};
+  return {label:'寻常',short:'不惹眼',cue:'不被多看；旁人态度只看位份、交情与忌惮。'};
+}
+function presenceFear(v){
+  v=Number(v);
+  if(!Number.isFinite(v))return {label:'未知',short:'',cue:''};
+  if(v>=85)return {label:'敬畏',short:'敬畏而疏远',cue:'连高位者也要掂量，下人不敢多话；但易被孤立、被表面恭敬地架空。'};
+  if(v>=70)return {label:'慎言',short:'不敢当面冒犯',cue:'不敢当面冒犯，回话斟酌、背后更周密；相熟信任者不受影响。'};
+  if(v>=50)return {label:'有分寸',short:'不熟者留三分',cue:'不熟者留三分、先观色再表态；敌对者不当面轻慢，背后仍会试探。'};
+  if(v>=30)return {label:'寻常',short:'按交情待你',cue:'多按位份与交情说话。'};
+  return {label:'无威',short:'易被轻慢',cue:'易被轻慢、试探、推诿；下人回话随意，敌对者敢当面试你。'};
+}
+function presencePair(look,fear){
+  const l=Number(look),f=Number(fear);
+  if(!Number.isFinite(l)||!Number.isFinite(f))return null;
+  if(l>=70&&f>=60)return {label:'艳而有锋',cue:'旁人既想看又不敢多看，连搭话都先掂量分寸。'};
+  if(l>=70&&f<40)return {label:'美而无威',cue:'容易被当摆设、被轻慢调笑，也容易被人低估。'};
+  if(l<50&&f>=70)return {label:'威重于色',cue:'敬畏多于亲近，旁人先看你的规矩与手段。'};
+  if(l<50&&f<40)return {label:'存在感弱',cue:'容易被漏掉、被插话，得自己把话递出去。'};
+  return null;
+}
+function presenceOf(p){
+  const at=(p&&p.attributes)||{};
+  const lv=Number(at['外貌']),fv=Number(at['忌惮']);
+  return {lookValue:Number.isFinite(lv)?lv:null,fearValue:Number.isFinite(fv)?fv:null,look:presenceLook(lv),fear:presenceFear(fv),pair:presencePair(lv,fv)};
+}
+function presenceCue(s){ // 剧情对话【本场信息】用的一句话
+  const p=presenceOf(s&&s.protagonist);
+  if(p.lookValue==null&&p.fearValue==null)return '';
+  const bits=[];
+  if(p.lookValue!=null)bits.push(`外貌 ${p.lookValue}·${p.look.label}（${p.look.short}）`);
+  if(p.fearValue!=null)bits.push(`忌惮 ${p.fearValue}·${p.fear.label}（${p.fear.short}）`);
+  return bits.join('｜')+(p.pair?`；${p.pair.label}：${p.pair.cue}`:'');
+}
+function presenceBrief(s){ // 每旬系统提示里的档位硬约束
+  if(disguiseActive(s))return ''; // 易容期间言行按被冒名者：另由 disguiseBrief 给，别让主控的数值抢先
+  const p=presenceOf(s&&s.protagonist);
+  if(p.lookValue==null&&p.fearValue==null)return '';
+  const lines=['【本旬言行态度（前端按当前数值生成，硬约束）】'];
+  const head=[];
+  if(p.lookValue!=null)head.push(`外貌 ${p.lookValue}（${p.look.label}）`);
+  if(p.fearValue!=null)head.push(`忌惮 ${p.fearValue}（${p.fear.label}）`);
+  lines.push('主控 '+head.join('｜'));
+  if(p.lookValue!=null)lines.push(`- 外貌：${p.look.cue}`);
+  if(p.fearValue!=null)lines.push(`- 忌惮（${p.fear.label}）：${p.fear.cue}`);
+  if(p.pair)lines.push(`- 相合：${p.pair.label}——${p.pair.cue}`);
+  lines.push('- 只落实为 NPC 的措辞、眼神、距离、回话快慢与下人殷勤程度；无人在场时不必硬加小勾子，也不为凑勾子让无关 NPC 登场；不报数值与档位，不据此改任何数值、好感或宠爱。');
+  return lines.join('\n');
+}
+function presenceNote(p){ // 面板「属性」里的一行说明
+  const x=presenceOf(p);
+  if(x.lookValue==null&&x.fearValue==null)return '';
+  const bits=[];
+  if(x.lookValue!=null)bits.push(`外貌 ${x.lookValue}·${x.look.label}（${x.look.short}）`);
+  if(x.fearValue!=null)bits.push(`忌惮 ${x.fearValue}·${x.fear.label}（${x.fear.short}）`);
+  return bits.join('｜')+(x.pair?`｜${x.pair.label}`:'');
+}
+
+/* ============================================================ 工具 */
+const $=s=>document.querySelector(s);
+const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
+const BUILD='2026-11-28·琴列入曲目＋对话先定人＋子嗣系统'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+/* 月俸：按位份每月下旬末由前端自动入账（单位：两） */
+const SALARY_BY_GRADE={'正一品':220,'从一品':150,'正二品':110,'从二品':80,'正三品':60,'从三品':45,'正四品':36,'从四品':28,'正五品':20,'从五品':15,'正六品':12,'从六品':10,'正七品':8,'从七品':6,'正八品':5,'从八品':4,'正九品':3,'从九品':2};
+const SALARY_TITLES=[[/皇后/,220],[/皇贵妃/,150],[/贵妃/,110],[/贤妃|良妃|淑妃|德妃/,80],[/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,45],[/贵嫔/,36],[/嫔/,28],[/贵人/,20],[/才人/,15],[/美人/,12],[/宝林/,10],[/常在/,8],[/答应/,6],[/选侍/,5],[/更衣/,4],[/采女/,3],[/官女子/,2],[/妃/,60]];
+function monthlySalaryFor(rank){ // 位份 → 每月俸银；先认品级，缺品级时按位号兜底
+  const s=String(rank||'');
+  const m=s.match(/([正从])([一二三四五六七八九])品/);
+  if(m&&SALARY_BY_GRADE[m[1]+m[2]+'品']!=null)return SALARY_BY_GRADE[m[1]+m[2]+'品'];
+  for(const [re,pay] of SALARY_TITLES)if(re.test(s))return pay;
+  return 6;
+}
+/* 月份例：每月在住处领一次——例银＋手作料（总值约为例银三倍）＋厨下食料。
+   月俸仍按旬自动入账，份例另算；只在前端结算，不进剧情额度。 */
+function allowanceMonthKey(){const t=(state&&state.time)||{};return `${Number(t.year)||0}-${Number(t.month)||0}`}
+function allowanceDue(){ // 本月还没领
+  if(!state||!state.protagonist)return false;
+  return !(state.allowance&&state.allowance.month===allowanceMonthKey());
+}
+function allowanceSilverFor(rank){ // 例银＝当月月俸：月俸已并入月份例，不另发
+  return monthlySalaryFor(rank);
+}
+function allowanceMatUnit(name){ // 一份料的折价：与手作面板同口径
+  const meta=CRAFT_MATERIALS[name];if(!meta)return 2;
+  const tier=Math.max(1,Math.min(4,Math.round(Number(meta.tier)||1)));
+  return CRAFT_MAT_VALUE[tier]||2;
+}
+function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近 budget（约三倍例银）
+  const pool=wlShuffle(CRAFT_RESTOCK_POOL.slice()).slice(0,4+Math.floor(Math.random()*2));
+  const picked=pool.map(name=>({name,count:0}));
+  let left=Math.max(2,Math.round(Number(budget)||0));
+  for(const it of picked){const v=allowanceMatUnit(it.name);if(left>=v){it.count=1;left-=v}}
+  for(let guard=0;left>=2&&guard<300;guard++){
+    const cands=picked.filter(it=>it.count>0&&it.count<99&&allowanceMatUnit(it.name)<=left);
+    if(!cands.length)break;
+    const it=cands[Math.floor(Math.random()*cands.length)];
+    it.count+=1;left-=allowanceMatUnit(it.name);
+  }
+  return picked.filter(it=>it.count>0);
+}
+function rollAllowanceFood(){ // 厨下食料：按位份 3—5 种，每种 1—2 份
+  const names=Object.keys(KITCHEN_MATERIALS);
+  const n=3+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=20?1:0)+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=60?1:0);
+  return wlShuffle(names).slice(0,n).map(name=>({name,count:1+(Math.random()<0.4?1:0)}));
+}
+/* 精力系统 */
+const ENERGY_MAX=100;        // 每旬精力上限
+const FOOD_ENERGY_GAIN=5;    // 行囊吃食：吃用不耗精力，演一场后精力略复（传膳另算，见 MEAL_MENUS）
+/* 小厨房菜式的实际回补：基础 5 点，再加上按品质、投入精力与食材算出的份量（黑暗料理不再加，另掷奇效或生病） */
+function foodRestoreOf(it){return FOOD_ENERGY_GAIN+(it&&!it.dark?(Number(it.cookEnergy)||0):0)}
+const MEAL_LIMIT_PER_XUN=3; // 每旬最多传膳次数
+/* 传膳菜单：预制六单，每三旬轮换一单；银两不同、回精力不同；每单最贵一味另加属性 1 点 */
+const MEAL_MENUS=[
+  {theme:'温补清鲜',dishes:[
+    {name:'粳米粥配酱菜',cost:1,gain:10},
+    {name:'鸡丝汤面',cost:3,gain:18},
+    {name:'三鲜羹',cost:6,gain:28},
+    {name:'山药炖乳鸽',cost:10,gain:38},
+    {name:'冰糖燕窝',cost:16,gain:52,attr:'体质'}
+  ]},
+  {theme:'家常暖胃',dishes:[
+    {name:'桂花藕粉',cost:1,gain:10},
+    {name:'虾仁馄饨',cost:3,gain:18},
+    {name:'蜜炙火腿',cost:6,gain:28},
+    {name:'栗子焖鸡',cost:10,gain:38},
+    {name:'人参乌鸡汤',cost:16,gain:52,attr:'体质'}
+  ]},
+  {theme:'时令山珍',dishes:[
+    {name:'芝麻胡饼',cost:2,gain:10},
+    {name:'羊肉汤饼',cost:4,gain:18},
+    {name:'炙鹿肉',cost:7,gain:30},
+    {name:'笋尖炒虾',cost:11,gain:40},
+    {name:'花胶炖乳鸽',cost:18,gain:55,attr:'外貌'}
+  ]},
+  {theme:'河鲜小宴',dishes:[
+    {name:'荷叶粥',cost:1,gain:10},
+    {name:'鱼片粥',cost:3,gain:18},
+    {name:'蟹粉豆腐',cost:6,gain:28},
+    {name:'清蒸鲈鱼',cost:10,gain:38},
+    {name:'阿胶红枣羹',cost:16,gain:52,attr:'外貌'}
+  ]},
+  {theme:'京中炙味',dishes:[
+    {name:'豆沙蒸饼',cost:1,gain:10},
+    {name:'羊肉胡辣汤',cost:3,gain:18},
+    {name:'炙羊肋',cost:6,gain:28},
+    {name:'酒糟鸭',cost:10,gain:38},
+    {name:'参茸养元汤',cost:17,gain:53,attr:'体质'}
+  ]},
+  {theme:'清淡素斋',dishes:[
+    {name:'青菜豆腐羹',cost:2,gain:12},
+    {name:'香菇素面',cost:4,gain:20},
+    {name:'笋干焖豆',cost:7,gain:30},
+    {name:'松茸炖盅',cost:11,gain:40},
+    {name:'官燕雪蛤',cost:18,gain:55,attr:'外貌'}
+  ]}
+];
+function mealMenuIndex(){return Math.floor((Number(state&&state.turn)||0)/3+600)%MEAL_MENUS.length} // 每 3 旬换一单
+function mealMenu(){return MEAL_MENUS[mealMenuIndex()]}
+function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.mealCount)||0))}
+const REST_THRESHOLD=20;     // 低于等于此值弹窗建议休息
+const COLLAPSE_PENALTY=5;    // 昏迷扣体质
+const PLOT_TRIGGER_BASE=0.55; // 剧情骰基础触发概率：一旬一次，冷却期自动不触发；到期/超期/发酵不受骰子限制
+const PLOT_NEW_LEAD_CHANCE=0.3; // 骰中后开全新引子的概率（其余为在途剧情线的后续）；无在途线时必为新引子
+const PLOT_ACTIVE_CAP=5;     // 在途支线/引线/敌对（不含命途、暗流、派系）上限：账满即不许再立新条，先了结旧的
+const INVESTIGATION_RE=/查账|查旧|旧案|旧档|旧账|旧事|脉案|底档|密信|密函|证物|查证|追查|暗查|探听|经手人/; // 查证类：全档同时只许一条在途
+const STALE_PLOT_XUN=4;      // 无期限在途线悬置 N 旬未推进即"发酵"：旬首强制处理（兑现/改写/作废），不许干挂
+const QUEST_POINTS=10;       // 每兑现一件任务：前端发 10 积分（模型的 points 回写一律不认）
+const STALE_AUTO_EXPIRE=3;   // 发酵后连续 N 旬被裁决列出仍无回写：前端自动作废（机会流失）
+const ECHO_MISS_MAX=2;       // 同一引线连续被散步/拜访呼应 N 次却无台账回写：此后不再借行动硬凑交集，留待旬首发酵处置
+const ECHO_LEAD_TOTAL=3;     // 同一引线被呼应的总次数硬上限（无论有无回写）：到顶不再主动提示——防"每次改个说法"无限续命、散步永远撞同一件事
+const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池
+const EMPEROR_VISIT_OVERDUE=0.65; // 恩宠账逾期（距上次相处超过每N旬上限）：他主动来/召的概率大增——宠爱须兑现成动静，不兑现则无感
+const INVITE_ENERGY=10;                   // 递帖相邀的精力开销：成与不成都要耗
+const INVITE_RATE=0.9;                    // 相邀成算乘区：好感（帝看恩宠）÷100×0.9
+function emperorVisitChance(favor){ // 帝主动相见的成算：恩宠越高越常来
+  return Math.max(0.05,Math.min(0.45,0.06+(Number(favor)||0)*0.0035));
+}
+function isConsortWho(id,n){ // 此人是否妃嫔（太后与宫人除外；中宫另由 consortVisitIds 过滤）
+  const w=String(id||'');const rank=String((n&&n.rank)||'');
+  if(/太后/.test(w+rank))return false;
+  if(/后|妃|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女/.test(rank))return true;
+  return /皇后|贵妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|妃|嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女/.test(w);
+}
+function rankGapToMe(id){ // 对方位份比主控高几级：正数=高于主控，负数=低于主控
+  const n=(state.npcs||{})[id]||{};
+  return rankScoreOf(n.rank||rankTitleOf(id))-rankScoreOf((state.protagonist||{}).rank);
+}
+
+function consortVisitIds(){ // 可主动登门或受邀的妃嫔：已认识、未结怨、未幽禁病重
+
+  const ids=new Set();const npcs=(state&&state.npcs)||{};
+  const dg=disguiseActive(state); // 易容中：被她本人登门/受邀会当场穿帮，先把这张脸从名单里摘掉
+  for(const id in npcs){const n=npcs[id]||{};if(n.known&&isConsortWho(id,n))ids.add(id)}
+  for(const id in ((state&&state.relationships)||{})){if(isConsortWho(id,npcs[id]||{}))ids.add(id)}
+  return [...ids].filter(id=>{
+    if(dg&&(id===dg.who||id===dg.name))return false;
+    if(/皇后|中宫/.test(id))return false; // 中宫不轻易移驾/赴低位之约，另走请安与传召
+    const n=npcs[id]||{};
+    if(n.alive===false||n.dead)return false;
+    const rel=(state.relationships||{})[id];const note=typeof rel==='object'?String(rel.note||''):'';
+    if(/幽禁|冷宫|禁足|病重|卧床|薨|殁/.test(String(n.status||'')+String(n.rank||'')+String(n.note||'')+note))return false;
+    return relTier(id).key!=='feud';
+  });
+}
+function consortVisitReason(id){ // 来访由头：交情不到相熟的人，必须有一件共同的事、一个共同的敌人，或有求于你
+  const n=(state.npcs||{})[id]||{};
+  const name=String(n.name||id);
+  const tier=relTier(id);
+  if(tier.key==='feud')return null;
+  const goal=String(((state.npcGoalCards||{})[id])||n.arc||'');
+  const enemies=Object.keys((state&&state.relationships)||{}).filter(k=>{
+    if(k===id)return false;
+    const r=state.relationships[k];const v=(r&&typeof r==='object')?Number(r.value):Number(r);
+    return (r&&typeof r==='object'&&r.type==='仇恨')||v<=-20;
+  });
+  const shared=enemies.find(en=>goal&&goal.includes(en));
+  if(shared)return {kind:'enemy',text:`她与${shared}不睦——敌人的敌人，正可彼此借力`,weight:1.25};
+  const leads=matchLeads([id,name]);
+  const pends=matchPending([id,name]);
+  if(leads.length||pends.length)return {kind:'stake',text:`与你同在一件事上：${leads.length?leads[0].title:pendText(pends[0])}`,weight:1.2};
+  if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
+  if(tier.key==='familiar')return {kind:'familiar',text:'相熟了，顺路来坐坐',weight:0.85};
+  if(goal&&state.protagonist&&(String(state.protagonist.name||'')&&goal.includes(state.protagonist.name)))return {kind:'business',text:'她有事要与你商量',weight:0.9};
+  if(tier.key==='new')return {kind:'errand',text:'新近照过面，提了些时令东西来认认门',weight:0.55}; // 初识只送东西、闲话，不托事
+  return null;
+}
+function pickConsortVisitor(){ // 在可来的妃嫔里按交情、由头与位份差择一人：高位不登低位者的门，低位更爱来试探结交
+  const pool=[];
+  for(const id of consortVisitIds()){
+    const r=consortVisitReason(id);if(!r)continue;
+    const gap=rankGapToMe(id);
+    if(gap>=5&&r.kind!=='enemy'&&r.kind!=='stake')continue; // 高五级以上不主动来：低位新人何劳她移驾（同仇敌忾/同在一件事上除外）
+    const bond=Math.max(0,Number(relValueOf(id))||0);
+    let w=r.weight*(0.4+bond/140);
+    if(gap>=3)w*=0.35; // 高三四级：来得少，多是居高施恩的姿态
+    else if(gap<=0)w*=1.3; // 平位与低位：更爱登门试探、结交、投靠
+    pool.push({id,kind:'consort',reason:r.text,reasonKind:r.kind,w});
+  }
+  if(!pool.length)return null;
+  const total=pool.reduce((a,b)=>a+b.w,0);let x=Math.random()*total;
+  for(const p of pool){x-=p.w;if(x<=0)return {id:p.id,kind:p.kind,reason:p.reason,reasonKind:p.reasonKind}}
+  return {id:pool[pool.length-1].id,kind:'consort',reason:pool[pool.length-1].reason,reasonKind:pool[pool.length-1].reasonKind};
+}
+function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按交情与由头，各掷一回
+  const e=(state&&state.emperor)||{};
+  const favor=mlFavor(state);
+  const now=xunSerial(state.time);
+  const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
+  const absence=String(e.absence||'').trim();
+  if(favor>=35&&!absence&&gap>=1&&Math.random()<emperorVisitChance(favor)*(stage==='mid'?0.55:1)){
+    return {id:emperorKey(),kind:'emperor',reason:'恩宠所致，他肯亲自走一趟'};
+  }
+  if(Math.random()<(stage==='mid'?0.6:0.34))return pickConsortVisitor();
+  return null;
+}
+function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
+function inviteChance(who){ // 相邀成算：直接由好感（帝看恩宠）乘固定乘区
+  if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE));
+  if(relTier(who).key==='feud')return 0;
+  return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE));
+}
+function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结怨者不列）
+  const out=[{id:emperorKey(),kind:'emperor',name:'皇帝'}];
+  for(const id of consortVisitIds())out.push({id,kind:'consort',name:dispName(id)});
+  return out;
+}
+function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对象与交情分档
+  const pick=arr=>arr[Math.floor(Math.random()*arr.length)];
+  if(UI.isEmperorId(who)){
+    const e=(state&&state.emperor)||{};
+    const absence=String(e.absence||'').trim();
+    return absence
+      ? pick([`高德全捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，小主的心意奴才先替您收着。”`,
+              `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替小主寻空。”`])
+      : pick([`高德全捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；小主这份心，奴才替您递进去了。”`,
+              `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
+              `高德全把帖子原样捧回：“陛下说这几日实在抽不出空，让小主不必再等。”`]);
+  }
+  const t=relTier(who);
+  if(t.key==='feud'||t.key==='cold'){
+    return pick([`${who}打发宫女把帖子送回来：“我们主子说了，受不起。”`,
+                 `回话客气，却把帖子原样退回——那边显然不打算来。`]);
+  }
+  if(t.key==='new'){
+    return pick([`宫女把帖子送回来，说话客客气气：“我们主子说，这几日身上不大好，改日再叙。”`,
+                 `隔了半晌才有人来回：“主子今日不得闲，小主的心意心领了。”`,
+                 `帖子留下了，人没来；回话说宫中事忙，脱不开身。`]);
+  }
+  return pick([`${who}遣人来致意：“今日实在脱不开身，改日亲自来给小主赔罪。”`,
+               `让人捎了话，说这几日宫务缠身，过些时候一定来坐。`,
+               `回帖写了两句客气话，人没到——显然被别的事绊住了。`]);
+}
+function focusEnergyCost(focus){ // 各类行动精力消耗
+  const f=String(focus||'');
+  if(/使用道具|使用物品/.test(f))return 5; // 用物最轻
+  if(/才艺/.test(f))return 15;
+  if(/献艺|对弈|问诊/.test(f))return 15;
+  if(/休养|闲逛|散步/.test(f))return 10;
+  if(/家族|书信|抄经|妆奁/.test(f))return 10;
+  return 20; // 社交拜访、宫务经营、子女教育、自定义
+}
+function customActionWho(text){ // 自拟行动里点到的已知人物：取其称谓或姓名最先出现者（配属宫女不算交涉对象）
+  const t=String(text||'');const npcs=(state&&state.npcs)||{};
+  const maids=new Set(((state&&state.protagonist&&state.protagonist.maids)||[]).map(String));
+  let best=null,bestAt=Infinity;
+  for(const id of Object.keys(npcs)){
+    const n=npcs[id]||{};
+    for(const nm of [id,n.name]){
+      const s=String(nm||'');if(s.length<2||maids.has(s))continue;
+      const at=t.indexOf(s);
+      if(at>=0&&at<bestAt){bestAt=at;best=id}
+    }
+  }
+  return best;
+}
+function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物与宫中地点
+  const t=String(text||'');const out=[];
+  const who=customActionWho(t);
+  if(who){const n=(state&&state.npcs&&state.npcs[who])||{};out.push(who);if(n.name&&n.name!==who)out.push(n.name)}
+  ['御花园','藏书阁','墨妙斋','太医院','养心殿','六宫','慈宁宫','冷宫','戏台','马球场','太液池','出宫','东市','西市','茶楼','寺观','回府'].forEach(p=>{if(t.includes(p))out.push(p)});
+  return out;
+}
+/* 才艺池：十艺可日常修习；骑射只在马球场，烹饪只在小厨房。 */
+const ART_SKILLS=['琴','棋','书','画','歌','舞','女红','医术','莳花','香道']; // 可在才艺修习／节宴献艺里用的十艺
+const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪']; // 骑射只在马球场练；烹饪只在小厨房下厨
+const HORSE_WATCH_COST=10, HORSE_TRAIN_COST=20;
+const SKILL_INTEL_BOND=30;  // 好感达到此数，自然知晓对方才艺
+const SKILL_TEACH_BOND=30;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）
+const SKILL_TEACH_MIN=50;   // 对方此艺须高于此数，方可为人师
+const SKILL_PRACTICE_BOND=30; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
+const SKILL_PRACTICE_MIN=30;  // 陪练者此艺的最低门槛
+function skillKeyIn(sk,k){return Object.keys(sk||{}).find(x=>x.indexOf(k)>-1)}
+function skillPoolKeyOf(name){ // 显示名（琴艺／歌艺…）折回才艺池的单字键
+  const s=String(name||'');
+  for(const k of SKILL_POOL)if(s.indexOf(k)>-1)return k;
+  return s;
+}
+function skillUnlocked(sk,k){return !!skillKeyIn(sk,k)}
+const SKILL_MAX=Number.POSITIVE_INFINITY; // 才艺不设上限：骑射亦同；保留 Math.min 护栏的位置不影响数值
+const SKILL_LEVEL=v=>v>=160?'通神':v>=130?'入化':v>=100?'冠绝':v>=90?'卓绝':v>=70?'出众':v>=50?'娴熟':v>=30?'入门':'生疏';
+function skillGainAt(v){ // 本地修习进益：100以下1—3点；过100后递减速，仍始终留有余地
+  const base=1+Math.floor(Math.random()*3);
+  if(v<100)return base;
+  const p=Math.max(0.12,1-(v-100)/220); // 100→必得；150→约0.77；200→约0.55；300以后仍有约一成
+  if(Math.random()>=p)return 0;
+  return (v<130&&Math.random()<0.2)?2:1;
+}
+/* 藏书阁书册：前端自结。书不占中段的修习轨道——未习→研读入门；已习未过百→持谱修习取高档；过百→唯孤本研读+1 */
+const LIB_TIERS=['','蒙学','进阶','孤本'];
+const LIB_BOOKS=[
+  {id:'q1',name:'《琴学入门》',cat:'琴谱',skill:'琴',tier:1,copy:6,desc:'右手八法、左手吟猱，先正指法。'},
+  {id:'q2',name:'《弈理指归》',cat:'棋谱',skill:'棋',tier:1,copy:6,desc:'布局定势，先学算路。'},
+  {id:'s1',name:'《笔阵图说》',cat:'字帖',skill:'书',tier:1,copy:6,desc:'执笔五字、点画八法，入门津梁。'},
+  {id:'h1',name:'《写形浅说》',cat:'画谱',skill:'画',tier:1,copy:6,desc:'六法之要，先习传移摹写。'},
+  {id:'g1',name:'《乐府声律启蒙》',cat:'曲谱',skill:'歌',tier:1,copy:6,desc:'五音吐纳，板眼先行。'},
+  {id:'w1',name:'《习舞初阶》',cat:'舞谱',skill:'舞',tier:1,copy:6,desc:'软开身形，从云手起步。'},
+  {id:'n1',name:'《针黹入门》',cat:'绣谱',skill:'女红',tier:1,copy:6,desc:'劈丝配色，先平针而后抢针。'},
+  {id:'y1',name:'《本草蒙求》',cat:'医书',skill:'医术',tier:1,copy:6,desc:'辨性味归经，识常见百药。'},
+  {id:'z1',name:'《花月令》',cat:'花谱',skill:'莳花',tier:1,copy:6,desc:'十二月令花事，浇水施肥皆有度。'},
+  {id:'x1',name:'《名香小识》',cat:'香谱',skill:'香道',tier:1,copy:6,desc:'辨沉檀龙麝，合香先识底料。'},
+  {id:'q3',name:'《溪山琴况》',cat:'琴谱',skill:'琴',tier:2,copy:16,desc:'二十四况，和静清远。'},
+  {id:'q4',name:'《弈括》',cat:'棋谱',skill:'棋',tier:2,copy:16,desc:'虚实弃取，棋路须算深一层。'},
+  {id:'s3',name:'《九成宫醴泉铭拓本》',cat:'字帖',skill:'书',tier:2,copy:16,desc:'欧体险峻，间架森严。'},
+  {id:'h3',name:'《林泉高致》',cat:'画谱',skill:'画',tier:2,copy:16,desc:'三远之法，山水的眼睛。'},
+  {id:'g3',name:'《唱论摘》',cat:'曲谱',skill:'歌',tier:2,copy:16,desc:'字正腔圆，气息为根。'},
+  {id:'n3',name:'《绣谱》',cat:'绣谱',skill:'女红',tier:2,copy:16,desc:'齐光直匀，绣理从画理中来。'},
+  {id:'y3',name:'《伤寒论摘》',cat:'医书',skill:'医术',tier:2,copy:16,desc:'六经辨证，方随证转。'},
+  {id:'z3',name:'《菊谱》',cat:'花谱',skill:'莳花',tier:2,copy:16,desc:'嫁接扦插，品类渐繁。'},
+  {id:'q5',name:'《幽兰残谱》',cat:'琴谱',skill:'琴',tier:3,copy:0,desc:'古谱残卷，指法古奥，只许在阁内研读。'},
+  {id:'q6',name:'《玄玄棋经古本》',cat:'棋谱',skill:'棋',tier:3,copy:0,desc:'死活三百六十式，宫外已无传本。'},
+  {id:'s5',name:'《快雪残帖》',cat:'字帖',skill:'书',tier:3,copy:0,desc:'前人手泽，只剩半卷。'},
+  {id:'n5',name:'《顾氏绣谱真本》',cat:'绣谱',skill:'女红',tier:3,copy:0,desc:'劈丝细过发，配色暗有光。'},
+  {id:'h5',name:'《雪江归棹图卷》',cat:'画谱',skill:'画',tier:3,copy:0,desc:'禁中旧藏，摹本难求。'},
+  {id:'x5',name:'《北苑名芳香谱》',cat:'香谱',skill:'香道',tier:3,copy:0,desc:'宫中旧香方，大半已经失传。'}
+];
+function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
+function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时编目上架
+  s=s||state;
+  s.library=s.library&&typeof s.library==='object'&&!Array.isArray(s.library)?s.library:{};
+  const L=s.library;
+  L.present=Array.isArray(L.present)?L.present:[];
+  if(!L.present.length){
+    const pick=(arr,n)=>arr.slice().sort(()=>Math.random()-.5).slice(0,n).map(b=>b.id);
+    L.present=LIB_BOOKS.filter(b=>b.tier===1).map(b=>b.id)
+      .concat(pick(LIB_BOOKS.filter(b=>b.tier===2),6),pick(LIB_BOOKS.filter(b=>b.tier===3),2));
+  }
+  L.revealed=Array.isArray(L.revealed)?L.revealed:[];
+  L.owned=Array.isArray(L.owned)?L.owned:[];
+  if(typeof L.borrowed!=='string')L.borrowed=null;
+  if(L.borrowed&&!L.present.includes(L.borrowed))L.borrowed=null;
+  if('desk' in L)delete L.desk; // 旧档的「案头」已并入「手头有书」：抄录到手即可修习，不再单设案头
+  if(typeof L.lastSearchTurn!=='number')L.lastSearchTurn=-1;
+  if(typeof L.lastReadTurn!=='number')L.lastReadTurn=-1;
+  return L;
+}
+function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）→ 返回该书册：抄到手就算在侧，不必再备案头
+  const L=libState(s);if(!L)return null;
+  for(const id of [L.borrowed,...L.owned]){
+    const b=id&&libBook(id);
+    if(b&&b.skill===k)return b;
+  }
+  return null;
+}
+function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 4—6；过百后仍按递减，档越高越易得点
+  const t=Math.max(1,Math.min(3,Number(tier)||1));
+  if(v<100)return [3,4,5][t-1]+Math.floor(Math.random()*(t+1));
+  const p=Math.min(1,Math.max(0.12,1-(v-100)/220)*1.5*(1+0.2*(t-1)));
+  if(Math.random()>=p)return 0;
+  return (v<130&&Math.random()<0.35)?2:1;
+}
+function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感≥30、此艺高于主控且不低于30；取最合适的一人
+  const ps=state&&state.protagonist&&state.protagonist.skills?state.protagonist.skills:{};
+  const pk=skillKeyIn(ps,k),pv=pk?Number(ps[pk])||0:0;
+  const skillName=CR_SKILLNAME[k]||k;
+  let best=null;
+  for(const id in ((state&&state.npcs)||{})){
+    const n=state.npcs[id];if(!n||!n.known)continue;
+    if(!(n.skillIntel&&n.skillIntel[skillName]))continue;
+    const sk=ensureNpcSkills(n,id)||{};const key=skillKeyIn(sk,k);
+    const tv=key?Number(sk[key])||0:0;
+    if(tv<=pv||tv<SKILL_PRACTICE_MIN)continue;
+    const bond=Number(bondValue(state,id))||0;
+    if(bond<SKILL_PRACTICE_BOND)continue;
+    const score=tv+bond*0.4;
+    if(!best||score>best.score)best={id,name:n.realName||n.name||id,tv,bond,score};
+  }
+  return best;
+}
+/* 才艺功课：同一门技艺连续修习三回成一件作品，入行囊后可赠、可献、可陈设 */
+const SKILL_WORK_TITLES={
+  琴:['《平沙落雁》','《良宵引》','《梅花三弄》','《阳关三叠》','《潇湘水云》'],
+  棋:['《听松局》','《烂柯谱》','《溪山弈局》','《秋枰残局》'],
+  书:['《临〈兰亭〉》','《九成宫临本》','《自书诗稿》','《楷书千字》'],
+  画:['《秋山晚照》','《寒江独钓》','《墨菊图》','《溪桥烟雨》'],
+  歌:['《月下引》','《清平调》','《长相思》','《采莲曲》'],
+  舞:['《回风舞》','《绿腰》','《凌波步》','《春莺啭》'],
+  女红:['《缠枝莲绣样》','《折枝海棠》','《双蝶穿花》','《云纹领缘》'],
+  医术:['《调气方》','《脉案札记》','《本草抄》','《伤寒按》'],
+  莳花:['《菊谱新编》','《盆兰记》','《四时花候》','《嫁接法》'],
+  香道:['《清远香方》','《沉檀合谱》','《四和香》','《柏子香》']
+};
+const SKILL_WORK_KIND={琴:'曲',棋:'棋谱',书:'字幅',画:'画稿',歌:'唱段',舞:'舞谱',女红:'绣样',医术:'医案',莳花:'花谱',香道:'香方'};
+const WORK_TRAITS=['清雅','端丽','古拙','温润','疏朗','绵密','灵动','沉静','妍秀','质朴','苍秀','妍雅'];
+const WORK_QUALITIES=['粗陋','寻常','精巧','珍品','绝品'];
+/* 琴、歌、舞、棋、医术的成品不占行囊：作为曲目／唱段／舞段／棋谱／医案收进才艺面板，供温习与对人施用 */
+const PIECE_SKILLS={琴:'曲',歌:'唱段',舞:'舞段',棋:'棋谱',医术:'医案'};
+const PIECE_LABELS={琴:'曲目',歌:'曲目',舞:'舞段',棋:'棋谱',医术:'医案'};
+function skillWorks(){return state.skillWorks=state.skillWorks&&typeof state.skillWorks==='object'?state.skillWorks:{}}
+function repertoire(){return state.repertoire=Array.isArray(state.repertoire)?state.repertoire:[]}
+function piecesOfSkill(k){return repertoire().filter(pc=>pc&&pc.skill===k)}
+function pieceById(id){return repertoire().find(pc=>pc&&pc.id===id)||null}
+function nextPieceId(){state.pieceSeq=(Number(state.pieceSeq)||0)+1;return 'pc'+state.pieceSeq}
+function npcSkillValue(who,k){ // 对方某项才艺的实际数值；未载则按寻常宫人
+  const n=(state&&state.npcs&&state.npcs[who])||{};
+  const key=skillKeyIn(n.skills||{},k);
+  return key?Number(n.skills[key])||0:0;
+}
+function chessPieceBonus(pc){ // 棋谱成色与熟练换算成棋力
+  if(!pc)return 0;
+  return Math.max(0,WORK_QUALITIES.indexOf(pc.quality))*4+Math.round((Number(pc.mastery)||0)/10);
+}
+function chessEstimate(my,opp,bonus){
+  const d=(Number(my)||0)+(Number(bonus)||0)-(Number(opp)||0);
+  return Math.max(0.05,Math.min(0.95,0.5+d/120));
+}
+function chessRoll(my,opp,bonus){ // 双方各乘一个临场乘区：棋力高者赢面大，但非必胜
+  const m=Math.max(5,(Number(my)||0)+(Number(bonus)||0))*(0.3+Math.random()*1.4);
+  const o=Math.max(5,Number(opp)||0)*(0.3+Math.random()*1.4);
+  const d=(m-o)/Math.max(1,m+o);
+  return d>0.04?'win':d<-0.04?'lose':'draw';
+}
+function chessResultText(r){return {win:'玩家胜',draw:'和局',lose:'玩家负'}[r]||''}
+function newSkillWork(k,skillName){
+  const pool=SKILL_WORK_TITLES[k]||['《课业》'];
+  const title=pool[Math.floor(Math.random()*pool.length)];
+  const w={title,kind:SKILL_WORK_KIND[k]||'课业',progress:0,need:3,momentum:0,startedTurn:Number(state.turn)||0};
+  skillWorks()[skillName]=w;
+  return w;
+}
+function advanceSkillWork(k,skillName,mode,accepted,skillValue){ // 推进一件功课；修满三次即成作品
+  const W=skillWorks();
+  const w=W[skillName]||newSkillWork(k,skillName);
+  w.progress=(Number(w.progress)||0)+1;
+  if(mode==='book')w.momentum=(Number(w.momentum)||0)+2;
+  else if(mode==='teacher'&&accepted)w.momentum=(Number(w.momentum)||0)+3;
+  if(w.progress<w.need)return {work:w,completed:false};
+  const v=Number(skillValue)||0;
+  const score=v+(Number(w.momentum)||0)+Math.floor(Math.random()*9)-4;
+  const cap=v>=80?4:v>=50?3:v>=20?2:1; // 技艺封顶：未至火候，出不了绝品
+  let qi=score>=95?4:score>=80?3:score>=60?2:score>=40?1:0;
+  qi=Math.min(qi,cap);
+  const quality=WORK_QUALITIES[Math.max(0,qi)];
+  const traits=[];
+  const nTraits=qi>=3?2:1;
+  for(let i=0;i<nTraits;i++){const t=WORK_TRAITS[Math.floor(Math.random()*WORK_TRAITS.length)];if(!traits.includes(t))traits.push(t)}
+  const kindDesc={曲:'一支完整的曲子，指法、气口与收放都已齐备。',棋谱:'一局完整的棋谱，起手、中盘与收束都记了下来。',字幅:'一幅完整的字，笔意、间架与落款都成了。',画稿:'一幅完整的画稿，山石、留白与题款都已收拾停当。',唱段:'一支完整的唱段，字正腔圆，气口也顺了。',舞谱:'一段完整的舞，起势、回旋与收束都记成了谱。',绣样:'一件绣样收针，配色与针脚都已齐整。',医案:'一册医案理成，脉证与方药对得上。',花谱:'一册花谱记成，节候、土宜与接法都写清了。',香方:'一炉香合成了，底料与火候都记了下来。'}[w.kind]||'一件功课做成了。';
+  const qDesc={粗陋:'手艺尚生，却是亲手做成的。',寻常:'中规中矩，拿得出手。',精巧:'看得出用了心，细处经得起看。',珍品:'在这一门里已是难得的佳作。',绝品:'可遇不可求，连你自己也知道这一件不同寻常。'}[quality];
+  const description=`${w.title}，${w.kind}，${traits.join('、')}。${kindDesc}${qDesc}`;
+  if(PIECE_SKILLS[k]){ // 歌舞医：收进才艺面板，不入行囊
+    const pc={id:nextPieceId(),name:w.title,skill:k,skillName,kind:w.kind,quality,traits,description,mastery:0,madeTurn:Number(state.turn)||0,perfCount:0,lastPerfSerial:null};
+    repertoire().push(pc);
+    delete W[skillName];
+    return {work:w,completed:true,piece:pc};
+  }
+  const laborFor=CRAFT_QUALITY_VALUE[quality]||0; // 功课是自己练出来的，无料钱，只算工钱
+  const item={name:w.title,count:1,note:`功课·${skillName}`,usable:false,pawnable:true,crafted:true,category:w.kind,quality,traits,description,src:'功课',maker:(state.protagonist&&state.protagonist.name)||'',inspiration:`${skillName}·${w.kind}`,matValue:0,labor:laborFor,craftValue:Math.max(1,laborFor)};
+  addToInventory([item]);
+  delete W[skillName];
+  return {work:w,completed:true,item};
+}
+function migratePieceItems(s){ // 旧档迁移：琴／歌／舞／棋／医术的功课成品原本压在行囊里，改收进才艺面板
+  if(!s||!Array.isArray(s.inventory)||!s.inventory.length)return false;
+  if(!Array.isArray(s.repertoire))s.repertoire=[];
+  const map={'琴艺':'琴','琴':'琴','歌艺':'歌','舞艺':'舞','棋艺':'棋','医术':'医术'};
+  let moved=false;
+  for(let i=s.inventory.length-1;i>=0;i--){
+    const it=s.inventory[i];if(!it||it.src!=='功课')continue;
+    const m=String(it.inspiration||'').match(/^(琴艺|琴|歌艺|舞艺|棋艺|医术)[·\s]/);if(!m)continue;
+    const k=map[m[1]];if(!k)continue;
+    s.pieceSeq=(Number(s.pieceSeq)||0)+1;
+    s.repertoire.push({id:'pc'+s.pieceSeq,name:it.name,skill:k,skillName:m[1],kind:it.category||PIECE_SKILLS[k],quality:it.quality||'寻常',traits:Array.isArray(it.traits)?it.traits:[],description:it.description||'',mastery:0,madeTurn:Number(s.turn)||0,perfCount:0,lastPerfSerial:null});
+    s.inventory.splice(i,1);
+    moved=true;
+  }
+  return moved;
+}
+function bondValue(s,who){ // 可作交情的数值：仇恨不算；帝的宠爱视同好感
+  const rel=(s&&s.relationships||{})[who];
+  if(!rel||typeof rel!=='object')return null;
+  if(rel.type==='仇恨')return null;
+  const v=Number(rel.value);
+  return Number.isFinite(v)?v:null;
+}
+function revealNpcSkill(n,name,src,time){ // 写入“已知此人擅此艺”，不改变真实技能值
+  if(!n||!name||!n.skills||n.skills[name]==null)return false;
+  n.skillIntel=n.skillIntel&&typeof n.skillIntel==='object'?n.skillIntel:{};
+  if(n.skillIntel[name])return false;
+  n.skillIntel[name]={src,at:time?fmtTime(time):(state?fmtTime(state.time):'')};
+  return true;
+}
+function syncSkillIntel(s){ // 交好到相熟：自然知道对方擅长什么
+  if(!s||!s.npcs)return false;
+  let changed=false;
+  for(const who in s.npcs){
+    const n=s.npcs[who];if(!n||!n.known)continue;
+    const v=bondValue(s,who);
+    if(!(v>=SKILL_INTEL_BOND))continue;
+    for(const name in (n.skills||{}))if(revealNpcSkill(n,name,'结交',s.time))changed=true;
+  }
+  return changed;
+}
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+/* ============================================================ 性情系统
+   固定词表 + 同义归并 + 相斥校验：同一人物的性情词条不得重复、近义叠用或互相矛盾。
+   开局随机、档案增补、旧档迁移与界面展示都走这一套口径。 */
+const PERSONA_ALL='机敏 谨慎 隐忍 爽直 温厚 孤傲 执拗 柔婉 果决 多疑 淡泊 好胜 细腻 大气 怯懦 风趣 坚忍 清傲 圆滑 骄矜'.split(' ');
+const PERSONA_ALIAS={
+  '机灵':'机敏','伶俐':'机敏','聪慧':'机敏','聪敏':'机敏','灵敏':'机敏','颖悟':'机敏',
+  '慎重':'谨慎','审慎':'谨慎','稳重':'谨慎','小心':'谨慎','周谨':'谨慎','持重':'谨慎',
+  '忍让':'隐忍','含蓄':'隐忍','能忍':'隐忍','容忍':'隐忍',
+  '直率':'爽直','爽朗':'爽直','耿直':'爽直','直爽':'爽直','泼辣':'爽直','快人快语':'爽直','爽利':'爽直','爽快':'爽直',
+  '温柔':'温厚','温婉':'温厚','和善':'温厚','宽厚':'温厚','仁厚':'温厚','温和':'温厚','敦厚':'温厚','和煦':'温厚','和气':'温厚','心软':'温厚',
+  '高傲':'孤傲','孤高':'孤傲','孤僻':'孤傲','冷傲':'孤傲','落落寡合':'孤傲','自傲':'孤傲','冷漠':'孤傲',
+  '固执':'执拗','倔强':'执拗','倔':'执拗','认死理':'执拗',
+  '柔顺':'柔婉','婉柔':'柔婉','温顺':'柔婉','娴静':'柔婉','柔静':'柔婉',
+  '果断':'果决','决断':'果决','刚决':'果决','果敢':'果决','利落':'果决',
+  '猜忌':'多疑','多心':'多疑','疑心':'多疑','善疑':'多疑','疑神疑鬼':'多疑',
+  '恬淡':'淡泊','超脱':'淡泊','无争':'淡泊','清心':'淡泊','与世无争':'淡泊',
+  '争强':'好胜','好强':'好胜','要强':'好胜','争胜':'好胜','不服输':'好胜',
+  '细心':'细腻','心细':'细腻','细致':'细腻','敏感':'细腻','体贴':'细腻',
+  '豁达':'大气','宽宏':'大气','开朗':'大气','大度':'大气','从容':'大气',
+  '胆小':'怯懦','懦弱':'怯懦','畏缩':'怯懦','胆怯':'怯懦','怕事':'怯懦','怯弱':'怯懦',
+  '幽默':'风趣','诙谐':'风趣','爱笑':'风趣',
+  '坚韧':'坚忍','顽强':'坚忍','坚毅':'坚忍','能熬':'坚忍','百折不挠':'坚忍',
+  '清高':'清傲','高洁':'清傲','孤洁':'清傲','清冷':'清傲',
+  '世故':'圆滑','圆融':'圆滑','圆通':'圆滑','八面玲珑':'圆滑','玲珑':'圆滑',
+  '傲慢':'骄矜','自矜':'骄矜','矜贵':'骄矜','娇矜':'骄矜','骄纵':'骄矜','自视甚高':'骄矜','骄横':'骄矜'
+};
+const PERSONA_GROUPS=[['孤傲','清傲','骄矜'],['温厚','柔婉'],['隐忍','坚忍']];
+const PERSONA_CONFLICT=[
+  ['爽直','隐忍'],['爽直','圆滑'],['爽直','怯懦'],['爽直','骄矜'],
+  ['温厚','孤傲'],['温厚','清傲'],['温厚','骄矜'],
+  ['柔婉','果决'],['柔婉','孤傲'],['柔婉','清傲'],['柔婉','骄矜'],['柔婉','爽直'],
+  ['孤傲','圆滑'],['孤傲','风趣'],['孤傲','爽直'],
+  ['清傲','圆滑'],['清傲','风趣'],['清傲','爽直'],
+  ['骄矜','隐忍'],['骄矜','淡泊'],['骄矜','怯懦'],['骄矜','圆滑'],
+  ['果决','怯懦'],['果决','多疑'],['果决','柔婉'],
+  ['淡泊','好胜'],['淡泊','骄矜'],
+  ['好胜','怯懦'],
+  ['多疑','大气'],['多疑','果决'],
+  ['大气','多疑'],
+  ['怯懦','果决'],['怯懦','好胜'],['怯懦','爽直'],['怯懦','骄矜'],['怯懦','坚忍'],
+  ['坚忍','怯懦'],
+  ['执拗','圆滑']
+];
+const PERSONA_PAIR=(()=>{const s=new Set();const add=(a,b)=>{s.add(a+'|'+b);s.add(b+'|'+a)};
+  for(const g of PERSONA_GROUPS)for(let i=0;i<g.length;i++)for(let j=i+1;j<g.length;j++)add(g[i],g[j]);
+  for(const [a,b] of PERSONA_CONFLICT)add(a,b);
+  return s})();
+/* 性情落到言行：每一条都写清「怎么说话」「惯用什么手段」「什么会立刻触怒她」。
+   模型据此刻画，读者不看标签也应能反推出性情；同一句话对不同性情的人，结果可以相反。 */
+const PERSONA_ACT={
+  机敏:{voice:'话不说满，先递半句看人反应，爱用反问与设问；答非所问其实是答了',act:'借别人的手办事，自己不出面',trigger:'被当众点破心思，会立刻换一副说辞'},
+  谨慎:{voice:'先问清来由再答，「容我想想」「这话谁还听过」常挂嘴边；出口的话都留三分',act:'留退路、留凭据，绝不第一个表态',trigger:'被逼着当场站队，会记恨很久'},
+  隐忍:{voice:'受了气也只答「是」，语气平得听不出情绪；越客气，越是在记账',act:'把账记在心里，等一个能一次算清的机会',trigger:'被当成软柿子反复拿捏，会突然翻脸'},
+  爽直:{voice:'开口见底不绕弯，敬语省半；想到什么说什么，不管场合',act:'当场把话挑明，先动手再想后果',trigger:'被人阴阳怪气地绕话，会直接拍桌'},
+  温厚:{voice:'先问对方冷暖，拒绝也先给台阶；口头禅是「不打紧」',act:'替人补台、私下劝和，不当众驳人',trigger:'被辜负一次，会沉默很久，此后不再多管'},
+  孤傲:{voice:'惜字如金，不接闲话，称呼能省则省；答你一句是给你脸',act:'独来独往，宁可自损也不求人',trigger:'被当众轻慢，会当场冷脸，此后不见'},
+  执拗:{voice:'别人说三句，她只说一句「不」；认定的事翻来覆去还是那句',act:'认死理，撞了南墙也不改口',trigger:'被强压着改主意，会记一辈子'},
+  柔婉:{voice:'轻声细语，句末常带「罢了」「也好」；拒绝人先道歉',act:'以退为进，用示弱换余地',trigger:'被逼到没有退路，会做出极狠的事'},
+  果决:{voice:'短句，问一句要一句答复；「行」「不行」当场给，不拖',act:'先定后说，宁可错也不拖',trigger:'被人拖着不办，会直接掀桌'},
+  多疑:{voice:'爱反问「你怎么知道」「谁告诉你的」；同一件事要换个人再问一遍',act:'听一半信一半，暗中派人去对',trigger:'一句对不上的话，能让她想三天'},
+  淡泊:{voice:'不争不辩，常说「随它去」「与我何干」',act:'避开是非，能不出面就不出面',trigger:'被硬拖进争斗，会记住是谁拖的'},
+  好胜:{voice:'句句带比较，见人先看位份穿戴；夸人也要压半头：「这点子东西，难得你当宝贝」',act:'抢在前头，哪怕多花银子',trigger:'被人压一头，会当众找回场子'},
+  细腻:{voice:'记得旁人随口说过的细节，不动声色地提一句；送人东西必合人心意',act:'从小处入手，织人缘',trigger:'被敷衍，会默默疏远，不再多话'},
+  大气:{voice:'不缠小节先说大局，称呼人带笑；真恼了反而客气：「好，很好」',act:'肯让利、肯担责，收人心',trigger:'被算计到头上才出手，一出手不留情'},
+  怯懦:{voice:'话尾带「许是我想多了」，先把自己说小；请示多，主见少',act:'推给别人拿主意，遇事先躲',trigger:'被逼到墙角，会哭着去告状'},
+  风趣:{voice:'正经话也包在玩笑里；打岔、自嘲、顺水推舟',act:'用玩笑试探，用自嘲脱身',trigger:'玩笑被当真、被当众驳面，会收起笑脸'},
+  坚忍:{voice:'不多说苦，只报结果；被问难处也只说「还过得去」',act:'熬，一件事做十遍也不喊累',trigger:'被说她熬不住，会格外较劲'},
+  清傲:{voice:'用词讲究不肯附和，不肯说俗话；夸人也像点评：「尚可」',act:'宁可不合群，也不改自己的规矩',trigger:'被逼着低头，会当场拂袖'},
+  圆滑:{voice:'两头都留话，句句能进能退；场面称呼最齐整，谁也不得罪',act:'递消息、牵线、做和事佬，从中取利',trigger:'被逼表态，会立刻称病避开'},
+  骄矜:{voice:'抬声拖腔，自称本宫；称呼人挑最生疏的叫；爱用反问压人：「也配？」「凭她？」；施恩像赏，道谢免谈',act:'以势压人，先声夺人',trigger:'被驳面子，会当场发作'}
+};
+function npcTraitsOf(who){
+  const w=String(who||'').trim();if(!w)return [];
+  const npcs=(state&&state.npcs)||{};
+  let n=npcs[w];
+  if(!n)n=Object.values(npcs).find(x=>x&&(x.name===w||x.realName===w))||null;
+  if(!n&&typeof UI!=='undefined'&&UI.isEmperorId(w)){
+    const em=((state||{}).world||{}).emperor||{};
+    return normalizePersona(String(em.traits||'').split(/[，,、；;]/).filter(Boolean));
+  }
+  let tr=normalizePersona(((n&&n.profile)||{}).traits||[]);
+  if(!tr.length){ // 旧档/新角色缺 tags：从 hidden.真实性情 的措辞反推
+    const hid=String(((n||{}).hidden||{})['真实性情']||'');
+    if(hid)tr=PERSONA_ALL.filter(t=>PERSONA_FLAVOR[t]&&hid.includes(PERSONA_FLAVOR[t]));
+  }
+  return tr;
+}
+function npcActCue(who){ // 本场对方的性情→言行提示：让模型照着写，而不是泛泛“宫斗腔”
+  const w=String(who||'').trim();if(!w)return '';
+  if(typeof UI!=='undefined'&&UI.isEmperorId(w)){
+    const em=((state||{}).world||{}).emperor||{};
+    return em.traits?`此人（帝）的性情：${em.traits}。他的反应须照此推出；同一句话换个性情的帝，结果应当不同。`:'';
+  }
+  const tr=npcTraitsOf(w),act=personaActText(tr);
+  if(!tr.length)return '';
+  return `此人（${w}）的性情：${tr.join('、')}。${act}。本轮的反应必须能从这些性情推出；若不看标签也能猜出是她，才算写对。`;
+}
+/* 亲疏档位：好感/仇恨决定她肯跟你说到什么份上。低亲疏只会试探与客套，不会一见面就托账托银。 */
+const REL_TIERS=[
+  {key:'feud',label:'结怨',min:-9999,max:-20,allow:'话里带刺，能推就推，当众不留情；不接你的好意，也不受你的礼',deny:'任何请托与共谋：托付、借银、作保、帮忙、说情'},
+  {key:'cold',label:'有隙',min:-19,max:-1,allow:'客气但疏远，场面话为主，私下多半推托',deny:'请托、交底、重托'},
+  {key:'new',label:'初识',min:0,max:19,allow:'按位份称呼，只谈场面话、天气、宫务与传闻；会打量你、试探你的底细，也防着你；她若有难处，只露在神色与动作里',deny:'任何请托——缠线、捎话、递物、代笔、跑腿、借银借物、作保、说情、托办、评理、共谋，哪怕是举手之劳；也不先探你会不会写字、针线、认不认路再派差；也不与你交底'},
+  {key:'familiar',label:'相熟',min:20,max:49,allow:'可闲话、可捎话递物，仍不交底',deny:'重托、请她出力、共谋、性命相托'},
+  {key:'close',label:'亲厚',min:50,max:69,allow:'可托事、可诉苦，会替你遮掩，也会开口求你',deny:''},
+  {key:'ally',label:'知己',min:70,max:9999,allow:'可交底、可共谋、肯替你担风险',deny:''}
+];
+function relValueOf(who){
+  const r=((state&&state.relationships)||{})[who];
+  if(r==null)return null;
+  if(typeof r==='object'){const v=Number(r.value);return Number.isFinite(v)?v:null}
+  const v=Number(r);return Number.isFinite(v)?v:null;
+}
+function meetCountOf(who){ // 会面账：见过几次。没有这本账（旧档）返回 null，不据此封顶
+  const m=state&&state.npcMeets;
+  if(!m||typeof m!=='object')return null;
+  const c=Number(m[who]);
+  if(Number.isFinite(c))return c;
+  const npcs=(state&&state.npcs)||{}; // 称谓与本名两种写法都能对上
+  for(const id in npcs){const n=npcs[id];
+    if(n&&(n.name===who||n.realName===who)){const v=Number(m[id]);return Number.isFinite(v)?v:0}
+  }
+  return 0;
+}
+function ensureNpcMeets(s){ // 旧档按已有好感折回见面次数，免得老关系一夜之间变成初识
+  if(!s)return null;
+  if(s.npcMeets&&typeof s.npcMeets==='object'&&s.npcMeetsV)return s.npcMeets;
+  const m=(s.npcMeets&&typeof s.npcMeets==='object')?s.npcMeets:{};
+  for(const id in (s.relationships||{})){
+    if(m[id]!=null)continue;
+    const r=s.relationships[id];
+    const v=(r&&typeof r==='object')?Number(r.value):Number(r);
+    m[id]=!(v>=0)?2:v>=70?8:v>=50?6:v>=20?4:2;
+  }
+  s.npcMeets=m;s.npcMeetsV=1;
+  return m;
+}
+function relTier(who){
+  const r=((state&&state.relationships)||{})[who]||null;
+  const raw=relValueOf(who);
+  const v=raw==null?0:raw; // 没有账＝尚无往来，按初识算；0 也是初识，不是有隙
+  const meets=meetCountOf(who);
+  if((r&&typeof r==='object'&&r.type==='仇恨')||v<=-20){
+    return {key:'feud',label:'结怨',value:raw,meets,first:false,allow:REL_TIERS[0].allow,deny:REL_TIERS[0].deny};
+  }
+  let t=REL_TIERS.find(x=>v>=x.min&&v<=x.max)||REL_TIERS[2];
+  // 交情靠见面攒：好感数字再高，见过一两回的也到不了相熟以上
+  if(meets!=null){
+    if(meets<=1&&t.min>=20)t=REL_TIERS[2];
+    else if(meets<=3&&t.min>=50)t=REL_TIERS[3];
+    else if(meets<=5&&t.min>=70)t=REL_TIERS[4];
+  }
+  return {key:t.key,label:t.label,value:raw,meets,first:meets!=null&&meets<=1,allow:t.allow,deny:t.deny};
+}
+function empTier(){ // 帝的两档：明面宠爱、内里知心
+  const favor=mlFavor(state||{}),inti=mlIntimacy(state||{});
+  const att=favor>=75?'盛宠：常召见、肯破例，也肯在人前护着'
+    :favor>=55?'偏宠：召见与赏赐不断，遇事愿意听一句'
+    :favor>=35?'有来有往：照例召见，赏赐不薄不厚'
+    :favor>=15?'客套：逢节有赏，平日想不起来'
+    :favor>0?'冷淡：牌子常被压着，年节也未必见一面'
+    :'未入眼：他此刻还不知道宫里有你这么个人';
+  const talk=inti>=70?'肯说私心与旧事，也听得进逆耳的话'
+    :inti>=50?'能谈旧事与心事，遇分歧会争两句'
+    :inti>=30?'可谈些旧事，仍不许你过问朝政与私心'
+    :inti>=10?'只问起居与场面，不交底'
+    :'公事公办，不谈私事';
+  return {favor,inti,attitude:att,talk};
+}
+function emperorAttitudeOf(n){ // 帝待某位妃嫔：宠爱＋帝的性情＋旧事＋子嗣
+  const f=Number(n&&n.favor)||0;
+  let a=f>=75?'盛宠：破例、护短，六宫都看得见'
+    :f>=55?'偏宠：召见与赏赐不断'
+    :f>=35?'照例：有召见，赏赐不薄不厚'
+    :f>=15?'客套：逢节有赏，平日想不起'
+    :f>0?'冷淡：牌子常被压着'
+    :'尚未留意：他甚至想不起她';
+  const et=String((((state||{}).world||{}).emperor||{}).traits||'');
+  if(f>=55&&/多疑/.test(et))a+='；他会留意她与旁人来往';
+  if(f>=55&&/念旧/.test(et))a+='；旧日情分记得比别人清楚';
+  if(f>=55&&/寡情|冷淡/.test(et))a+='；再宠也不肯说软话';
+  if(f>=55&&/重规矩/.test(et))a+='；宠归宠，越制一样不饶';
+  const story=String((n&&n.emperorStory)||'');
+  if(/母家|势大|红妆/.test(story))a+='；她的母家是一层分量，也是一层顾忌';
+  else if(/病|侍疾/.test(story))a+='；那场病他记着';
+  else if(/失手|淡了|不如前/.test(story))a+='；旧事未消，他待她已不如前';
+  if(n&&n.child)a+='；有子女在，恩宠多一层';
+  return a;
+}
+function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是一见面就托账
+  const w=String(who||'').trim();if(isPlaceholderWho(w))return '';
+  if(typeof UI!=='undefined'&&UI.isEmperorId(w)){
+    const t=empTier();
+    return `帝对你：明面宠爱 ${t.favor}（${t.attitude}）；知心 ${t.inti}（${t.talk}）。他待你的分寸就照这两条写：宠爱决定见不见、赏不赏、护不护，知心决定肯不肯谈私事；不可一见面就如知己，也不可无缘无故亲近。`;
+  }
+  const t=relTier(w),v=t.value==null?'尚无往来':t.value;
+  const seen=t.meets==null?'':(t.first?'你们这是头一回照面；':`你们此前见过 ${t.meets} 次；`);
+  const low=t.key==='new'||t.key==='cold'||t.key==='feud';
+  const tail=low
+    ?'交情不到时，她要办的事只露在动作与神色里（东西断了、人慌了、话到一半咽回去），搭不搭手由玩家自己提；她不得先开口请主控帮忙，不得把手里的活计往你眼前一递，也不得先问你会不会写字、针线、认不认路、认不认得人，再顺势把差事派给你。真要托事，须先有上命、共同利益、把柄或人情作由头。'
+    :'托事仍须有由头（上命、共同利益、把柄或人情），不是想到什么就使唤你；她不会一见面就熟络到没有分寸。';
+  return `此人（${w}）与主控：${t.label}（好感 ${v}）。${seen}分寸：${t.allow}。${t.deny?`不可：${t.deny}。`:''}${tail}`;
+}
+function relOpeningNote(who){ // 开场轮的单句约束：拜访、偶遇写在哪一段，够模型看
+  const w=String(who||'').trim();if(isPlaceholderWho(w))return '';
+  if(typeof UI!=='undefined'&&UI.isEmperorId(w))return '';
+  const t=relTier(w);
+  if(!(t.key==='new'||t.key==='cold'||t.key==='feud'))return '';
+  return `\n【交情】${w}与主控${t.first?'只是头一回照面':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
+}
+function personaActText(traits){
+  const ps=normalizePersona(traits||[]).map(t=>PERSONA_ACT[t]).filter(Boolean);
+  if(!ps.length)return '';
+  return ps.map(x=>`说话：${x.voice}；做法：${x.act}；雷区：${x.trigger}`).join('。');
+}
+const PERSONA_FLAVOR={
+  机敏:'心思转得快，最会看人脸色',谨慎:'凡事先留退路，不肯轻易表态',隐忍:'有气也先咽下去，账记在心里',
+  爽直:'有话直说，得罪人也不在乎',温厚:'待人和气，肯给人留体面',孤傲:'清高，不肯与人凑趣',
+  执拗:'认准的事九头牛拉不回',柔婉:'说话轻声细语，不爱与人争',果决:'该断就断，不拖泥带水',
+  多疑:'耳朵软，心里又爱多想',淡泊:'不争不抢，只求安生',好胜:'见不得旁人越过自己去',
+  细腻:'心细，旁人一句半句都记得',大气:'不爱计较，场面上的事看得开',怯懦:'胆子小，遇事先想退',
+  风趣:'爱说笑，苦中也能找乐',坚忍:'能熬，认准的路再难也走',清傲:'骨子里傲，不肯低头',
+  圆滑:'八面玲珑，谁也不得罪',骄矜:'自视高，受不得轻慢'
+};
+function personaCanon(t){ // 词条归一：去标点、同义词折回标准词；认不出的保留原描述
+  let s=String(t==null?'':t).trim();
+  s=s.replace(/^[·、，,。；;：:\s]+/,'').replace(/[。；;：:\s]+$/,'');
+  if(!s)return'';
+  if(PERSONA_ALL.includes(s))return s;
+  if(PERSONA_ALIAS[s])return PERSONA_ALIAS[s];
+  if(s.length<=6){
+    const hits=new Set();
+    for(const x of PERSONA_ALL)if(s.includes(x))hits.add(x);
+    for(const k in PERSONA_ALIAS)if(s.includes(k))hits.add(PERSONA_ALIAS[k]);
+    if(hits.size===1)return [...hits][0];
+  }
+  return s;
+}
+function personaCompatible(list,t){
+  for(const x of list){if(x===t||PERSONA_PAIR.has(x+'|'+t))return false}
+  return true;
+}
+function normalizePersona(list){ // 去重、归并近义、剔除相斥；保序
+  const raw=Array.isArray(list)?list:(list==null||list===''?[]:[list]);
+  const out=[];
+  for(const x of raw){
+    const t=personaCanon(x);
+    if(!t||out.includes(t)||!personaCompatible(out,t))continue;
+    out.push(t);
+  }
+  return out;
+}
+function addPersonaTrait(list,t){ // 档案增补：只收相容的新词条
+  const out=normalizePersona(list),c=personaCanon(t);
+  if(c&&!out.includes(c)&&personaCompatible(out,c))out.push(c);
+  return out;
+}
+function rollPersona(n){ // 开局随机：从固定词表中抽 1—3 项相容词条
+  const out=[];
+  for(const t of wlShuffle(PERSONA_ALL)){
+    if(out.length>=(n||2))break;
+    if(personaCompatible(out,t))out.push(t);
+  }
+  return out;
+}
+function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真实性情描述，保证两层同源
+  const ps=normalizePersona(traits).map(t=>PERSONA_FLAVOR[t]).filter(Boolean);
+  let s=ps.join('；');
+  if(tail)s+=s?'；'+tail:tail;
+  return s?s+'。':'';
+}
+/* ============================================================ 头像系统
+   「深宫群像 · 古风头像集」assets/avatars/1—43.jpg（34—43 为后补的九张妃嫔像，40 出图有瑕未登记）。
+   AVATAR_META 是人工逐张看图后的登记：身份池、性别、适龄区间、适配／相斥性情、外观注记。
+   不是按文件名猜的，也不是按性情随机撒的——换图、加图必须先看原图再改这张表。
+   发像规则：身份/性别/年龄先过关，再按性情选最合气质的一张；全档不重复。
+   帝只用 1（年轻俊朗）；28 为肥硕老者，已停用，任何角色都不会再分到。 */
+const AV=id=>'assets/avatars/'+id+'.jpg';
+const AVATAR_META={
+  1:{cat:'emperor',sex:'m',age:[22,34],persona:['果决','机敏','骄矜','清傲'],avoid:['怯懦','柔婉'],note:'年轻俊朗，金冠龙袍'},
+  2:{cat:'prince',sex:'m',age:[18,28],persona:['温厚','谨慎','淡泊','细腻'],avoid:['骄矜','爽直'],note:'黑冠金饰，清秀温润'},
+  3:{cat:'dowager',sex:'f',age:[52,68],persona:['大气','淡泊','谨慎','坚忍'],avoid:['怯懦','风趣'],note:'银发金冠，年长贵妇'},
+  4:{cat:'consortHi',sex:'f',age:[26,36],persona:['果决','大气','骄矜','谨慎'],avoid:['柔婉','怯懦','风趣'],note:'凤冠端严，深色华服'},
+  5:{cat:'consortHi',sex:'f',age:[25,36],persona:['好胜','机敏','骄矜','果决'],avoid:['温厚','柔婉','怯懦','淡泊'],note:'金冠凌厉，红金宫装'},
+  6:{cat:'consortHi',sex:'f',age:[24,34],persona:['温厚','柔婉','细腻','大气','谨慎','果决'],avoid:['骄矜','爽直'],note:'高冠垂珠，端方'},
+  7:{cat:'consort',sex:'f',age:[18,26],persona:['孤傲','清傲','淡泊','隐忍'],avoid:['爽直','好胜','骄矜','风趣'],note:'素白花冠，清冷'},
+  8:{cat:'consortHi',sex:'f',age:[24,34],persona:['温厚','风趣','大气'],avoid:['孤傲','清傲','骄矜'],note:'金花冠含笑，可亲'},
+  9:{cat:'consort',sex:'f',age:[16,23],persona:['柔婉','怯懦','细腻','隐忍'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'素净纤弱'},
+  10:{cat:'consortHi',sex:'f',age:[23,33],persona:['爽直','果决','好胜','坚忍'],avoid:['温厚','柔婉','怯懦','淡泊','细腻'],note:'高金冠，深蓝宫装，眉眼飒爽'},
+  11:{cat:'consortHi',sex:'f',age:[24,34],persona:['孤傲','清傲','多疑','机敏','执拗'],avoid:['温厚','柔婉','风趣','怯懦','爽直'],note:'玄色珠冠，冷厉'},
+  12:{cat:'princess',sex:'f',age:[10,14],persona:['风趣','好胜'],avoid:[],note:'粉花双髻，稚气'},
+  13:{cat:'consort',sex:'f',age:[15,20],persona:['温厚','谨慎','柔婉'],avoid:['骄矜','爽直','好胜'],note:'青衣素髻，温顺'},
+  14:{cat:'maid',sex:'f',age:[22,32],persona:['谨慎','隐忍','坚忍'],avoid:['骄矜','爽直'],note:'素蓝宫装，沉静'},
+  15:{cat:'consort',sex:'f',age:[17,25],persona:['柔婉','细腻','温厚','隐忍'],avoid:['骄矜','爽直','果决','好胜'],note:'蓝衫花钿，温婉'},
+  16:{cat:'princess',sex:'f',age:[12,16],persona:['风趣','好胜'],avoid:[],note:'双髻粉花，活泼'},
+  17:{cat:'maid',sex:'f',age:[16,23],persona:['柔婉','细腻','怯懦','隐忍'],avoid:['爽直','果决','骄矜','好胜'],note:'粉衫纤细，柔顺'},
+  18:{cat:'matron',sex:'f',age:[30,42],persona:['谨慎','大气','坚忍'],avoid:['怯懦','风趣'],note:'素簪深衣，持重'},
+  19:{cat:'consort',sex:'f',age:[17,25],persona:['温厚','风趣','细腻'],avoid:['孤傲','清傲','骄矜'],note:'白花侧髻，柔和'},
+  20:{cat:'consort',sex:'f',age:[15,21],persona:['爽直','风趣','好胜'],avoid:['孤傲','清傲','怯懦','骄矜'],note:'双髻圆脸，娇俏'},
+  21:{cat:'consortHi',sex:'f',age:[24,34],persona:['谨慎','机敏','骄矜','大气'],avoid:['怯懦','风趣','爽直','柔婉'],note:'珠翠高髻，端庄'},
+  22:{cat:'matron',sex:'f',age:[30,42],persona:['谨慎','孤傲','执拗'],avoid:['怯懦','风趣'],note:'素髻深衣，严肃'},
+  23:{cat:'consort',sex:'f',age:[23,32],persona:['温厚','柔婉','淡泊','细腻'],avoid:['骄矜','爽直','好胜'],note:'花簪浅衣，娴静'},
+  24:{cat:'matron',sex:'f',age:[34,46],persona:['谨慎','坚忍','执拗'],avoid:['风趣'],note:'素髻素衣，朴实'},
+  25:{cat:'princess',sex:'f',age:[12,16],persona:['风趣','好胜'],avoid:[],note:'双髻少女'},
+  26:{cat:'maid',sex:'f',age:[26,38],persona:['谨慎','淡泊','坚忍'],avoid:['骄矜','爽直'],note:'青衫素髻，沉稳'},
+  27:{cat:'matron',sex:'f',age:[32,46],persona:['坚忍','执拗','淡泊'],avoid:['骄矜','风趣'],note:'圆脸素髻，敦厚'},
+  28:{cat:'retired',sex:'m',age:[40,60],persona:[],avoid:[],retired:true,note:'肥硕老者，停用'},
+  29:{cat:'eunuch',sex:'m',age:[16,24],persona:['谨慎','圆滑'],avoid:[],note:'青帽内侍，年轻'},
+  30:{cat:'eunuch',sex:'m',age:[22,32],persona:['圆滑','机敏'],avoid:[],note:'执拂尘的内侍'},
+  31:{cat:'physician',sex:'m',age:[34,50],persona:['谨慎','圆滑'],avoid:[],note:'官帽长须，老太医'},
+  32:{cat:'guard',sex:'m',age:[21,30],persona:['果决','坚忍','爽直'],avoid:[],note:'武冠甲胄，年轻侍卫'},
+  33:{cat:'dowager',sex:'f',age:[48,64],persona:['淡泊','谨慎','坚忍'],avoid:[],note:'素髻深衣，年长妇人'},
+  34:{cat:'consortHi',sex:'f',age:[38,46],persona:['温厚','大气','爽直','谨慎'],avoid:['怯懦','柔婉','清傲','骄矜'],note:'福相含笑，赤金点翠，绛紫团花'},
+  35:{cat:'consortHi',sex:'f',age:[25,33],persona:['柔婉','温厚','细腻','隐忍','谨慎'],avoid:['爽直','骄矜','果决','好胜'],note:'银珠冠白花，藕荷宫装，温软'},
+  36:{cat:'consortHi',sex:'f',age:[30,40],persona:['淡泊','孤傲','清傲','坚忍','谨慎'],avoid:['风趣','爽直','骄矜','好胜'],note:'素银冠青玉簪，墨绿立领，清冷'},
+  37:{cat:'consortHi',sex:'f',age:[23,31],persona:['骄矜','好胜','果决','多疑'],avoid:['怯懦','柔婉','温厚','淡泊','风趣'],note:'金凤衔珠，紫红织金，矜贵'},
+  38:{cat:'consort',sex:'f',age:[19,26],persona:['机敏','多疑','执拗','隐忍'],avoid:['温厚','爽直','大气','风趣','怯懦'],note:'鸦青素缎，偏髻斜簪，眼风冷'},
+  39:{cat:'consort',sex:'f',age:[20,27],persona:['爽直','果决','好胜','坚忍'],avoid:['柔婉','怯懦','温厚','淡泊','细腻'],note:'枣红窄袖，红绳圆髻，飒爽'},
+  41:{cat:'consort',sex:'f',age:[21,28],persona:['温厚','隐忍','谨慎','细腻'],avoid:['爽直','骄矜','好胜','果决'],note:'青蓝叠领，素簪低髻，带倦意'},
+  42:{cat:'consort',sex:'f',age:[15,20],persona:['柔婉','怯懦','细腻','温厚'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'双髻粉花，圆眼怯生'},
+  43:{cat:'consort',sex:'f',age:[25,34],persona:['坚忍','执拗','淡泊','孤傲'],avoid:['风趣','柔婉','怯懦','骄矜','爽直'],note:'藏青素衣，辫髻银簪，目光倔'}
+};
+const AVATAR_POOLS={
+  emperor:[1],
+  prince:[2],
+  consortHi:[4,5,6,8,10,11,21,34,35,36,37],
+  consort:[7,9,13,15,17,19,20,23,38,39,41,42,43],
+  dowager:[3,33],
+  matron:[18,22,24,27],
+  maid:[14,17,26],
+  eunuch:[29,30],
+  guard:[32],
+  physician:[31],
+  princess:[12,16,25]
+};
+const AVATAR_FALLBACK={emperor:[1],prince:[2],consortHi:[4,5,6,8,10,11,21,34,35,36,37],consort:[7,9,13,15,17,19,20,23,38,39,41,42,43],maid:[14,17,26],matron:[18,22,24,27],princess:[12,16,25],eunuch:[29,30],guard:[32],physician:[31],dowager:[3,33]};
+/* 头像只在本类池内分发；池子不够时，宁可在同类里重复一张脸，也不跨身份借图。
+   单向放宽：低位可借高位图（consort→consortHi）、宫女可借掌事图（maid→matron）；反过来不行，高位不穿低位妆。 */
+const AVATAR_GROUPS={consort:['consort','consortHi'],consortHi:['consortHi'],maid:['maid','matron'],matron:['matron']};
+const AVATAR_SEX={emperor:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',consortHi:'f',consort:'f',dowager:'f',matron:'f',maid:'f',princess:'f'};
+function hashStr(s){let h=2166136261;const t=String(s||'');for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function usedAvatars(s){ // 存档中已被占用的头像
+  const used=new Set();
+  if(s.protagonist&&s.protagonist.avatar)used.add(s.protagonist.avatar);
+  for(const id in s.npcs||{}){const n=s.npcs[id];if(n&&n.avatar)used.add(n.avatar)}
+  const m=s.avatarMap||{};for(const k in m)if(m[k])used.add(m[k]);
+  return used;
+}
+function shuffled(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t}return a}
+function libAvatarCat(name){ // 只有称谓、没有职司的旧档人物：按世界书固定人名补身份
+  const n=String(name||'').replace(/（.*?）/g,'').replace(/\(.*?\)/g,'').trim();
+  try{
+    if(WORLD_LIB.eunuchs.some(x=>x.name===n))return'eunuch';
+    if(WORLD_LIB.guards.some(x=>x.name===n))return'guard';
+    if(WORLD_LIB.headMaids.some(x=>x.name===n))return'matron';
+    if(WORLD_LIB.physicians.some(x=>x.name===n))return'physician';
+    if(WORLD_LIB.maids.some(x=>x.name===n))return'maid';
+  }catch(e){}
+  return'';
+}
+function avatarClassOf(name,rank){ // 按位份/称谓归类到身份池；认不出返回 ''
+  const r=String(rank||''),n=String(name||''),both=n+r;
+  if(/皇帝|皇上|陛下|圣人|帝/.test(both))return'emperor';
+  if(/太后|太妃|太嫔/.test(both))return'dowager';
+  if(/林守拙|太医|院判|医官|名医/.test(both))return'physician';
+  if(/太监|内侍|宦官/.test(both))return'eunuch';
+  if(/侍卫|羽林|禁军|校尉/.test(both))return'guard';
+  if(/皇子|王爷|亲王|世子|郡王|皇叔/.test(both))return'prince';
+  if(/皇女|公主|郡主|皇嗣|阿哥|格格/.test(both))return'princess';
+  if(/掌事|姑姑|嬷嬷|女官|女史|乳母/.test(both))return'matron';
+  if(/宫女|丫鬟|侍女/.test(both))return'maid';
+  if(/皇后|皇贵妃|贵妃|贵嫔|嫔|妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子|秀女/.test(r))return/皇后|皇贵妃|贵妃|贵嫔|嫔|妃/.test(r)?'consortHi':'consort';
+  if(npcKind(n)==='妃')return/皇后|皇贵妃|贵妃|贵嫔|嫔|妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/.test(n)?'consortHi':'consort'; // 只有称谓的旧档人物
+  return libAvatarCat(n);
+}
+function avatarCatFor(s,who,rank){ // 位份/称谓之外，再看一眼存档里的帝本名与皇嗣性别，避免真名出场时配错
+  if(s&&s.world&&s.world.emperor){
+    const en=String(s.world.emperor.name||'');
+    if(en&&(who===en||who==='皇帝'))return'emperor';
+  }
+  if(s&&Array.isArray(s.heirs)){ // 皇嗣档里有性别：比 world.heirs 的文本更可靠
+    const h=s.heirs.find(x=>x&&x.name===who);
+    if(h)return /皇子|男/.test(String(h.gender||''))?'prince':'princess';
+  }
+  if(s&&s.world){
+    const hs=String(s.world.heirs||'');
+    if(who&&hs.indexOf('皇子'+who+'（')>-1)return'prince';
+    if(who&&hs.indexOf('皇女'+who+'（')>-1)return'princess';
+  }
+  const maids=(s&&s.protagonist&&Array.isArray(s.protagonist.maids))?s.protagonist.maids:[];
+  if(who&&maids.indexOf(who)>-1&&!/妃|嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女|官女子/.test(String(rank||'')))return'maid'; // 配属宫女：一律用宫人池，别落成妃嫔的脸
+  return avatarClassOf(who,rank);
+}
+function avatarIdOf(src){const m=String(src||'').match(/(\d+)\.jpg$/);return m?Number(m[1]):0}
+function npcSexOf(s,id){ // 人物性别：优先看已配头像的登记，其次按身份池推断；默认女
+  const n=(s&&s.npcs||{})[id];
+  const m=n&&n.avatar?AVATAR_META[avatarIdOf(n.avatar)]:null;
+  if(m&&m.sex)return m.sex;
+  const cat=avatarCatFor(s,id,n&&(n.rank||n.name));
+  return (AVATAR_SEX[cat])||'f';
+}
+function avatarMatchScore(id,traits,age){ // 性情越合、年龄越近，分越高；明确相斥扣分
+  const m=AVATAR_META[id];if(!m)return-99;
+  let s=0;
+  for(const t of normalizePersona(traits)){
+    if((m.persona||[]).includes(t))s+=3;
+    if((m.avoid||[]).includes(t))s-=5;
+  }
+  if(age!=null&&age!==''&&m.age){
+    const a=Number(age);
+    if(a>=m.age[0]&&a<=m.age[1])s+=2;
+    else if(a<m.age[0]-3||a>m.age[1]+3)s-=2;
+  }
+  return s;
+}
+function avatarPoolOf(cat,withGroup){ // 本类池（含备用）；withGroup 时并入可互通的同类池
+  const cats=withGroup?(AVATAR_GROUPS[cat]||[cat]):[cat];
+  const out=new Set();
+  for(const c of cats)for(const id of [...(AVATAR_POOLS[c]||[]),...(AVATAR_FALLBACK[c]||[])])out.add(id);
+  return [...out];
+}
+function avatarFitsCat(id,cat){ // 这张图是否本类身份可用：帝/王爷专人专图，其余只认本类池与互通类
+  if(!cat)return false;
+  if(cat==='emperor')return id===1;
+  if(cat==='prince')return id===2;
+  if((AVATAR_POOLS[cat]||[]).indexOf(id)>=0)return true;
+  return (AVATAR_GROUPS[cat]||[]).some(c=>(AVATAR_POOLS[c]||[]).indexOf(id)>=0);
+}
+function avatarCatLive(s,id,n){ // 在世人物的当前身份池：妃嫔随位份升降换档，其余按职司固定
+  const stored=(n&&n.avatarCat&&AVATAR_POOLS[n.avatarCat])?n.avatarCat:'';
+  if(stored&&stored!=='consort'&&stored!=='consortHi')return stored;
+  const derived=avatarCatFor(s,id,(n&&n.rank)||'');
+  if(derived==='consort'||derived==='consortHi')return derived;
+  return stored||derived||'consort';
+}
+function avatarPick(pool,used,traits,age,cat){ // 池内挑一张最合气质的未占用头像：先过硬条件，再比气质分
+  const avail=shuffled(pool||[]).filter(id=>!used.has(AV(id)));
+  if(!avail.length)return null;
+  const strict=avail.filter(id=>avatarIsAcceptable(id,cat,traits,age));
+  const list=strict.length?strict:avail; // 池内实在没有完全合气质的，才在同一身份池里放宽
+  let best=list[0],score=-Infinity;
+  for(const id of list){const s=avatarMatchScore(id,traits,age);if(s>score){score=s;best=id}}
+  return best;
+}
+function avatarReuse(pool,traits,age,cat){ // 人头超过可用头像：宁可在同类池里重复一张脸，也不跨身份借图
+  let list=(pool&&pool.length?pool:(AVATAR_POOLS[cat]||[])).filter(id=>avatarFitsCat(id,cat));
+  if(!list.length)list=avatarPoolOf(cat,true).filter(id=>avatarFitsCat(id,cat));
+  if(!list.length)return null;
+  const a=Number(age);
+  const aged=list.filter(id=>{const m=AVATAR_META[id];if(!m||!m.age||!Number.isFinite(a)||a<=0)return true;return a>=m.age[0]-6&&a<=m.age[1]+6});
+  const use=aged.length?aged:list;
+  let best=use[0],score=-Infinity;
+  for(const id of use){const s=avatarMatchScore(id,traits,age);if(s>score){score=s;best=id}}
+  return best;
+}
+function resolveAvatar(cat,used,traits,age){ // 本类池 → 备用池 → 同类复用 → 互通类复用；都不行就留白，绝不跨身份
+  const pool=AVATAR_POOLS[cat]||[];
+  let id=avatarPick(pool,used,traits,age,cat);
+  if(id==null)id=avatarPick(AVATAR_FALLBACK[cat]||[],used,traits,age,cat);
+  if(id==null)id=avatarReuse(pool,traits,age,cat);
+  if(id==null)id=avatarReuse(avatarPoolOf(cat,true),traits,age,cat);
+  return id;
+}
+function dealAvatars(assign,used0){ // assign:[{who,cat,traits,age}] 依池发像：先小池后大池，全局不重复
+  const out={},used=new Set(used0||[]);
+  const scarcity={emperor:0,eunuch:1,guard:2,physician:3,prince:4,dowager:5,princess:6,matron:7,consortHi:8,consort:9,maid:10};
+  const list=assign.slice().sort((a,b)=>(scarcity[a.cat]??99)-(scarcity[b.cat]??99)); // 池小的先发，免得被占
+  for(const {who,cat,traits,age} of list){
+    const id=resolveAvatar(cat,used,traits,age);
+    if(id==null)continue;
+    used.add(AV(id));out[who]=AV(id);
+  }
+  return out;
+}
+function giveAvatar(s,who,rank,traits,age,catOverride){ // 给单个新登场人物配一张身份与性情相符的剩余头像
+  const cat=catOverride||avatarCatFor(s,who,rank);
+  const id=resolveAvatar(cat,usedAvatars(s),traits,age);
+  return id==null?'':AV(id);
+}
+function npcTraits(n){
+  const p=n&&n.profile;
+  if(p&&Array.isArray(p.traits)&&p.traits.length)return p.traits;
+  const h=n&&n.hidden;
+  if(h&&h.真实性情)return Array.isArray(h.真实性情)?h.真实性情:[h.真实性情];
+  return [];
+}
+function avatarAgeTol(cat){ // 年龄容差：妃嫔与皇嗣贴得紧，宫人、长辈可以松一些
+  if(cat==='consort'||cat==='consortHi')return 4;
+  if(cat==='maid'||cat==='matron')return 8;
+  if(cat==='dowager')return 10;
+  if(cat==='princess'||cat==='prince')return 6;
+  return 0;
+}
+function avatarIsAcceptable(id,cat,traits,age){ // 旧档校正：身份、性别、年龄、性情明显不合即重配
+  const m=AVATAR_META[id];if(!m||m.retired)return false;
+  if(!avatarFitsCat(id,cat))return false;
+  const sex=AVATAR_SEX[cat];
+  if(sex&&m.sex!==sex)return false;
+  for(const t of normalizePersona(traits))if((m.avoid||[]).includes(t))return false;
+  const a=Number(age),tol=avatarAgeTol(cat);
+  if(Number.isFinite(a)&&a>0&&m.age&&tol>0&&(a<m.age[0]-tol||a>m.age[1]+tol))return false;
+  return true;
+}
+function enforceAvatarRules(s){ // 已分配头像的校正：停用图、跨身份、性别错配、性情相斥、年龄悬殊
+  const p=s.protagonist=s.protagonist||{};
+  const pcat=avatarCatFor(s,p.name,p.rank)||'consort';
+  const pid=avatarIdOf(p.avatar);
+  if(pid&&!avatarIsAcceptable(pid,pcat,p.personality,p.age))p.avatar='';
+  for(const id in s.npcs||{}){
+    const n=s.npcs[id];if(!n||!n.avatar)continue;
+    const cat=avatarCatLive(s,id,n);
+    const aid=avatarIdOf(n.avatar);
+    if(!aid||!avatarIsAcceptable(aid,cat,npcTraits(n),n.age))n.avatar='';
+  }
+  const m=s.avatarMap||{};
+  for(const name in m){
+    const aid=avatarIdOf(m[name]);
+    if(!aid||!avatarIsAcceptable(aid,avatarCatFor(s,name,''),[],null))delete m[name];
+  }
+}
+function backfillAvatars(s){ // 旧档/缺配人物补头像：主控 → npc 档案 → 仅知名讳者（关系簿、配属宫人）
+  s.avatarMap=s.avatarMap||{};
+  enforceAvatarRules(s);
+  const p=s.protagonist=s.protagonist||{};
+  const assign=[];
+  if(!p.avatar)assign.push({who:'__me__',cat:avatarCatFor(s,p.name,p.rank)||'consort',traits:p.personality,age:p.age}); // 主控头像随位份：妃位以上用高位档
+  const byHash=(a,b)=>(hashStr(a)%997)-(hashStr(b)%997);
+  for(const id of Object.keys(s.npcs||{}).sort(byHash)){
+    const n=s.npcs[id];if(!n)continue;
+    if(!n.avatar&&s.avatarMap[id]){n.avatar=s.avatarMap[id];delete s.avatarMap[id]} // 同一人只留一张脸
+    const cat=avatarCatLive(s,id,n);
+    if(cat&&n.avatarCat!==cat)n.avatarCat=cat;
+    if(!n.avatar)assign.push({who:id,cat,traits:npcTraits(n),age:n.age});
+  }
+  const names=[...new Set([...Object.keys(s.relationships||{}),...(Array.isArray(p.maids)?p.maids:[])])].sort(byHash);
+  for(const name of names){
+    if(!name||name===(p.name||''))continue;
+    if(s.npcs[name]&&s.npcs[name].avatar)continue; // 档案里有头像就不另立映射
+    if(!s.avatarMap[name])assign.push({who:'map::'+name,cat:avatarCatFor(s,name,''),traits:[],age:null});
+  }
+  const dealt=dealAvatars(assign,usedAvatars(s));
+  for(const who in dealt){
+    const v=dealt[who];
+    if(who==='__me__')p.avatar=v;
+    else if(who.startsWith('map::'))s.avatarMap[who.slice(5)]=v;
+    else if(s.npcs[who])s.npcs[who].avatar=v;
+  }
+}
+function syncAvatarsToRanks(){ // 位份升降后就地校正头像：降位不退回高位妆，晋位换上对应档
+  if(!state)return;
+  const p=state.protagonist;
+  if(p){
+    const cat=avatarCatFor(state,p.name,p.rank)||'consort';
+    const aid=avatarIdOf(p.avatar);
+    if(aid&&!avatarIsAcceptable(aid,cat,p.personality,p.age))p.avatar='';
+    if(!p.avatar)p.avatar=giveAvatar(state,p.name,p.rank,p.personality,p.age,cat)||'';
+  }
+  for(const id in state.npcs||{}){
+    const n=state.npcs[id];if(!n||(!n.name&&!n.avatar))continue; // 只校正真有档案或已有脸的人，不给空壳补图
+    const cat=avatarCatLive(state,id,n);
+    if(n.avatarCat!==cat)n.avatarCat=cat;
+    const aid=avatarIdOf(n.avatar);
+    if(aid&&!avatarIsAcceptable(aid,cat,npcTraits(n),n.age))n.avatar='';
+    if(!n.avatar)n.avatar=giveAvatar(state,id,n.rank||'',npcTraits(n),n.age,cat)||'';
+  }
+}
+function avatarOf(who){ // 对话/面板取头像：主控 → npc 档案 → 仅知名讳映射；都没有返回 ''
+  if(!who)return'';
+  const p=state&&state.protagonist;
+  if(p&&who===p.name)return p.avatar||'';
+  const npcs=state&&state.npcs||{};
+  // 称谓别名：正文里写「陛下」「中宫」时，仍取对应人物的脸，不要退成姓氏占位
+  if(/^(陛下|皇上|圣人|官家|万岁|今上|帝)$/.test(String(who).trim())&&!npcs[who]){
+    const k=Object.keys(npcs).find(k=>/皇帝/.test(String((npcs[k]||{}).rank||''))||UI.isEmperorId(k));
+    if(k)who=k;
+  }else if(/^(中宫|皇后娘娘)$/.test(String(who).trim())&&!npcs[who]){
+    const k=Object.keys(npcs).find(k=>/皇后/.test(String((npcs[k]||{}).rank||''))||String(k).startsWith('皇后'));
+    if(k)who=k;
+  }
+  const n=npcs[who];
+  if(n&&n.avatar)return n.avatar;
+  for(const id in npcs){const x=npcs[id];if(x&&(x.name===who||x.realName===who)&&x.avatar)return x.avatar} // 本名与称谓都能对上
+  const m=(state&&state.avatarMap)||{};
+  if(m[who])return m[who];
+  return '';
+}
+function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
+  const src=avatarOf(who);
+  if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
+  return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
+}
+/* ============================================================ 捏主控（本地随机生成） */
+const CR_SURNAMES='李 王 张 刘 陈 杨 赵 黄 周 吴 徐 孙 胡 朱 高 林 何 郭 马 罗 梁 宋 郑 谢 韩 唐 冯 董 萧 程 曹 袁 邓 许 傅 沈 曾 彭 吕 苏 顾 陆 卫 秦 温 姜 戚 阮 叶 江 梅 乔 段 钟 邢 岑 翟 严 华 金'.split(' ');
+const CR_GIVEN='明蘅 令仪 婉宁 昭华 静姝 柔嘉 清如 砚秋 佩兰 纫秋 惠然 采薇 文茵 琼华 疏影 惊鸿 望舒 兰因 素问 知夏 南絮 初晴 栖迟 静婉 含章 稚鱼 雪君 妙仪 徽音 攸宁 陶然 灵均 云韶 书瑶 芃芃 舜华 清欢 知微 见月 听雪 疏桐 揽星 衔月 望春 拾翠 纫蕙 语棠 枕书 酌月 漱玉 停云 拾萤 衔霜 照水 映棠 依梅 素心 素衣 锦书 玉簪 珠帘 翠微 令昭 令月 怡然 恬宁 婉柔 柔止 温言 温如 清和 清妍 清芷 清漪 清婉 雪晴 雪芝 云舒 云卿 云初 照影 灼华 夭夭 若兰 若薇 若初 含烟 湘君 湘灵 听澜 昭月 明溪 明妆 静言 婉兮 芷若 凝霜 凝之 映月 弄月 邀月 揽月 步月 待月 问月 栖月 枕月 听风 听雨 听松 听琴 疏雨 疏星 采葛 采莲 采菱 小满 玉京 玉茗 素娥 素秋 素月 清商 清徽 清弦 清霜 清露 清晓 云岫 云萝 云屏 云和 雪衣 梅英 梅影 梅妆 荷衣 荷珠 桂魄 菊英 月娥 盈盈 脉脉 纤纤 燕绥 静好 嘉禾 嘉树 令姿 令淑 令婉 柔则 徽月 照夜 横波 解语'.split(' ');
+const CR_FAMILIES=[ // 家世六档：决定初始位份与体己银
+  {k:'平民',d:'市井人家，父为匠户',rank:'官女子（从九品）',silver:20},
+  {k:'商贾',d:'绸缎起家，资财殷实',rank:'采女（正九品）',silver:90},
+  {k:'小吏',d:'父为县丞，官微人熟',rank:'更衣（从八品）',silver:50},
+  {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:130},
+  {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:220},
+  {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:160}];
+const CR_ORIGINS=['家道中落的嫡女','被继母迫害的嫡女','想为生母一搏的庶女','被嫡母迫害的庶女','家庭幸福、野心勃勃想上位的嫡女','父母双亡、寄居亲戚家被侵吞财产的孤女','被未婚夫退婚的女子'];
+const CR_LOOK={ // 容貌描述部件池：各抽一二，拼成一段话
+  eyes:['一双丹凤眼眼尾微挑','杏眼澄澈，看人时先垂三分','凤眼含威，不笑时略显清冷','眸色偏浅，顾盼间波光流转','一双瑞凤眼，眼尾一粒朱砂小痣'],
+  brows:['眉如远山含黛','眉似新月','眉峰微挑，自带英气','眉心一点花钿似的红痕'],
+  lips:['唇色天生朱红','唇若含樱','唇角微翘，不笑也像含笑','唇线单薄，抿起来显得倔强'],
+  skin:['肤色胜雪','肌肤细腻如瓷','蜜色肌肤，透出健康润泽','肤色白皙，略带三分病气'],
+  figure:['身形纤细如柳','体态匀称，行止有度','肩薄腰细','身量高挑，比寻常女子拔高一些'],
+  air:['气度沉静，不言不笑时叫人猜不透','眉眼间有书卷气','举止爽利，不带闺阁扭捏','神态怯生生的，像受惊的小鹿','自带三分傲气，不肯轻易低头']};
+const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳
+  {name:'菀菀类卿',desc:'旧影替身：寡言念旧，偏宠里掺着另一个人的影子',
+   text:`【骨相】念旧成疾，寡言冷肃。他待人的方式像在还一笔旧债，越动情，越像在补偿另一个人。
+【旧事】少年登基，元后成婚三载便病逝。此后十年不立后，寝殿深处供着她半旧的玉簪、褪色的香囊与一幅从不示人的小像；旧物不许人碰，连擦拭都亲自动手。
+【初见】<player>入宫那日，他隔着廊下的灯影看见她抬头，当场失态唤错了一个名字，随即掩饰过去，此后却记住了她。
+【惯常】话少，问句多：“像不像？”“谁教你这样？”“再说一遍。”批折时不喜人出声；赏东西从不解释缘由。
+【待<player>】赏她旧人爱吃的桂花糖蒸酥酪、旧样式的钗环；看她时会走神半晌，回神后移开眼。她病一场，他能整夜守在榻边，却一句温言也说不出口，只在次日加派太医、换更厚的褥子。
+【雷区】问起先皇后、穿月白、碰那匣旧物——他先沉默，继而冷脸动怒，事后再以重赏掩过。
+【旁人眼里】礼数周全，不远不近；宫人最怕他“看一眼”。
+【要走到心里】得由<player>自己把那道影子一点点揭下来；他承认之前，先会在无人处低声唤她的名字。`},
+  {name:'高岭之花',desc:'冷面端方：礼法先于情意，亲近一寸一寸给',
+   text:`【骨相】礼法先于情意。他不是无情，是把心收得太深；亲近从不靠风情，只靠“许可”。
+【日常】卯正起身，案上无杂物；批折时不喜人出声；起居有定例，连茶盏摆放都不许挪位。
+【口癖】“知道了。”“退下。”“这话不该你说。”“再想想。”不称昵称，只称位份或名讳。
+【初见】头回召见不问容貌家世，只问读什么书、会什么艺；答得敷衍便挥手让她退下。
+【赏罚】做得好像没看见，隔旬却赏下一部旧书、一方端砚，从不夸出口；搬弄是非、谄媚邀宠，他当众让人下不来台，事后也不解释。
+【待<player>】亲近一寸一寸给：先许御前多说两句，再留她陪看灯、听雨，最后才肯露出一点倦色。她若撞见他撑额小憩、对一封旧信出神，装作没看见，他会记这份分寸；刻意点破，他会立刻把门关上。
+【雷区】借宠求事、拿他与旁人比较、当众哭闹——一律按规矩办，谁也不破例。
+【旁人眼里】圣明、冷硬、挑不出错；宫人怕他，不是怕罚，是怕他那一眼。
+【要走到心里】靠的是<player>身上那点不肯折的骨气；他破例时也不说破，只把事安排妥当。`},
+  {name:'暴戾昏君',desc:'喜怒无常：占有与试探，赏罚全凭一时兴致',
+   text:`【骨相】喜怒无常，以人为玩物。偏宠不是温柔，是占有、试探与不肯放手。
+【日常】不上早朝，昼寝夜宴；酒至半酣便要人跪着说笑话，说不笑的人拖出去。翻脸只在顷刻，前一刻赏金珠，下一刻掀案几。
+【口癖】“抬头。”“怕不怕？”“没意思。”“再说一句。”爱用问句把人逼到墙角。
+【初见】宴上众妃争艳，他谁也不看，只在<player>低头时忽然开口叫她抬头；她抬了，他便笑，笑得人心里发毛。
+【待<player>】赏她、囚她、半夜闯进她的宫室；她伏地称怕，他嫌无趣；她迎着他的眼睛说不怕，他反倒来了兴致，捏着她的下巴说有意思。他记得住她的名字，也记得住她哪句话没顺着他的意。
+【雷区】拿他与旁人比、替他做主、哭着求他——轻则当众下不来台，重则拖出去；他罚人不必有道理，但一定有由头。
+【反常处】夜里睡得极浅，不让人近身；偶尔盯着<player>看很久，像在确认她还在。
+【旁人眼里】朝野噤声，宫人贴墙走；没人知道他下一句是赏还是罚。
+【要活下去】得比谁都清楚他哪句话是刀子、哪句话是钩子；顺着他不算本事，接得住才算。`}
+];
+const CR_SKILLNAME={'琴':'琴艺','棋':'棋艺','书':'书法','画':'画艺','歌':'歌艺','舞':'舞艺','女红':'女红','医术':'医术','莳花':'莳花','香道':'香道','骑射':'骑射','烹饪':'烹饪'};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const pickN=(a,n)=>{const c=a.slice(),o=[];while(o.length<n&&c.length)o.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);return o};
+const cr={}; // 当前捏人数据
+let _crNameDeck=[];
+function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才重洗
+  if(!_crNameDeck.length){
+    const deck=[];
+    for(const s of CR_SURNAMES)for(const g of CR_GIVEN)if(s&&g)deck.push(s+g);
+    _crNameDeck=wlShuffle(deck);
+  }
+  return _crNameDeck.pop();
+}
+function crRollName(){cr.name=crDrawName()}
+function crRollAge(){cr.age=15+Math.floor(Math.random()*4)} // 15—18
+function crRollFamily(i){cr.family=(i==null)?Math.floor(Math.random()*CR_FAMILIES.length):i}
+function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
+function crRollPersona(){cr.persona=rollPersona(2+(Math.random()<0.4?1:0))}
+function crRollLook(){cr.look=`你${pick(CR_LOOK.eyes)}，${pick(CR_LOOK.brows)}；${pick(CR_LOOK.lips)}；${pick(CR_LOOK.skin)}；${pick(CR_LOOK.figure)}，${pick(CR_LOOK.air)}。`}
+function crRollAttrs(){
+  const d=n=>Math.floor(Math.random()*n);
+  cr.attrs={'体质':50+d(21),'才华':50+d(21),'交际':50+d(21),'手段':50+d(21),
+    '外貌':Math.random()<0.15?73+d(8):55+d(18), // 少数人容貌出众
+    '孕率':40+d(25),'威望':8+d(13),'忌惮':8+d(13)}; // 初入宫，威望与忌惮皆低
+  cr.constitutionBase=cr.attrs['体质']; // 体质根基＝先天禀赋：气血可恢复到的上限，日后可锻炼/调理小幅拔高
+}
+function crRollSkills(){
+  const n=Math.random()<0.5?1:2,ks=pickN(ART_SKILLS,n),o={}; // 开局只在十艺里抽：骑射、烹饪不预置
+  if(n===1){o[CR_SKILLNAME[ks[0]]]=40} // 独擅一门：四十点
+  else{const first=15+Math.floor(Math.random()*11);o[CR_SKILLNAME[ks[0]]]=first;o[CR_SKILLNAME[ks[1]]]=40-first} // 两门并修：合计四十
+  cr.skills=o;
+}
+function crRollEmpPersona(){cr.emperorPersona=''} // 帝设由玩家亲撰：骰子＝清空恢复，回到世界书库随机性情
+function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollPersona();crRollLook();crRollAttrs();crRollSkills()}
+function crAvatarCat(){return avatarClassOf('',CR_FAMILIES[cr.family].rank)||'consort'} // 候选池按位份定档：低位 consort／嫔及以上 consortHi
+function crAvatarValidate(){if(cr.avatar!=null&&!avatarFitsCat(cr.avatar,crAvatarCat()))cr.avatar=null} // 家世重掷、位份档变了：已选的脸作废回随机
+/* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
+   旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
+function npcSkillPlan(id,rank){
+  const s=String(id||'')+' '+String(rank||'');
+  if(/林守拙/.test(s))return{fixed:['棋','医术'],pool:[]};
+  if(/太医|院判|医官/.test(s))return{fixed:['医术'],pool:['莳花','香道','书']};
+  if(/掌事|姑姑|嬷嬷|女官|女史/.test(s))return{fixed:['女红'],pool:['香道','书','莳花']};
+  if(/宫女|侍女/.test(s))return{fixed:['女红'],pool:['歌','舞','香道','书']};
+  if(/太监|内侍|宦官/.test(s))return{fixed:['棋'],pool:['书','香道']};
+  if(/侍卫|禁军|校尉/.test(s))return{fixed:['棋'],pool:['书','医术']};
+  if(/皇帝|皇上|陛下|帝/.test(s))return{fixed:[],pool:['琴','棋','书']};
+  if(/太后|太妃|太嫔/.test(s))return{fixed:[],pool:['书','画','香道']};
+  if(/后|妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子/.test(s))
+    return{fixed:[],pool:['琴','棋','书','画','歌','舞','女红','莳花','香道']};
+  return{fixed:[],pool:['棋','书','女红']};
+}
+function ensureNpcSkills(n,id){
+  if(!n||typeof n!=='object')return n&&n.skills;
+  if(n.skills&&typeof n.skills==='object'&&Object.keys(n.skills).length)return n.skills;
+  if(/皇嗣|皇子|皇女|公主|阿哥|格格/.test(String(n.rank||'')))return n.skills; // 年幼皇嗣不设
+  const plan=npcSkillPlan(id||n.name,n.rank);
+  const h=hashStr('nsk|'+(n.realName||n.name||id||''));
+  const out={};
+  const add=(k,v)=>{const nm=CR_SKILLNAME[k]||k;if(out[nm]==null)out[nm]=clamp01_100(v)};
+  plan.fixed.forEach((k,i)=>add(k,45+((h>>>(3+i*6))%36))); // 吃饭的本事：45—80
+  const extra=plan.pool.filter(k=>!plan.fixed.includes(k));
+  if(extra.length){
+    const want=Math.min(extra.length,plan.fixed.length?(h%2):1+(h%2)); // 专业者另可兼一门；妃嫔等一至二门
+    const start=(h>>>9)%extra.length;
+    for(let i=0;i<want;i++)add(extra[(start+i)%extra.length],30+((h>>>(4+i*7))%41)); // 兼任与闲艺：30—70
+  }
+  n.skills=out;
+  return n.skills;
+}
+function crAvatarHtml(){ // 头像自选：按当前位份的池子摆开，不选＝入宫时随机
+  const cat=crAvatarCat();
+  const pool=avatarPoolOf(cat,true).slice().sort((a,b)=>a-b);
+  return `<div class="cr-avgrid"><button type="button" class="cr-av cr-av-rnd${cr.avatar==null?' on':''}" onclick="Game.crPickAvatar(null)">随机</button>${
+    pool.map(id=>`<button type="button" class="cr-av${cr.avatar===id?' on':''}" onclick="Game.crPickAvatar(${id})"><img src="${AV(id)}" alt="" loading="lazy"></button>`).join('')
+  }</div><div class="cr-note">${cat==='consortHi'?'高位妃嫔妆':'低位妃嫔妆'} · 候选按位份定档 · 入宫后随位份升降换装</div>`;
+}
+function renderCreator(){
+  crAvatarValidate();
+  const fam=CR_FAMILIES[cr.family];
+  const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
+  $('#createBody').innerHTML=
+    row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
+    row('年龄',`<span class="cr-txt num">${cr.age} 岁</span>`,'age')+
+    `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
+      <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
+    row('出身',`<span class="cr-txt">${esc(cr.origin)}</span>`,'origin')+
+    row('性情',`<div class="cr-tags">${normalizePersona(cr.persona).map(p=>`<span class="tag">${esc(p)}</span>`).join('')}</div>`,'persona')+
+    row('容貌',`<span class="cr-txt">${esc(cr.look)}</span><div class="cr-note num">外貌 ${cr.attrs['外貌']}</div>`,'look')+
+    row('头像',crAvatarHtml(),'avatar')+
+    row('属性',`<div class="cr-attrs num">${Object.entries(cr.attrs).map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('')}</div>`,'attrs')+
+    row('才艺',`<span class="cr-txt num">${Object.entries(cr.skills).map(([k,v])=>`${esc(k)} ${v}`).join('　')||'暂未开窍'}</span><div class="cr-note num">共 ${Object.values(cr.skills).reduce((a,b)=>a+b,0)} 点 · 余下诸艺可求师或往藏书阁另学</div>`,'skills')+
+    `<div class="cr-row"><span class="cr-k">帝设</span><div class="cr-v cr-emp">
+      ${empPresetChips('crEmpPersona')}
+      <textarea id="crEmpPersona" maxlength="1000" placeholder="不填则由世界书库随机性情。写他的口癖、惯用动作、固定赏赐与忌讳、待你的方式——他会照此行事；&lt;player&gt; 会换成你的名字。" oninput="Game.crSetEmpPersona(this.value)">${esc(cr.emperorPersona||'')}</textarea>
+      <div class="cr-empbar"><button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button><span class="cr-count num" id="crEmpCount">${String(cr.emperorPersona||'').length}/1000</span></div>
+      <div class="cr-note">一千字以内 · 极大影响帝的举止与待你的态度 · 点「插入 &lt;player&gt;」可在文中代入你的名讳</div>
+    </div><button class="cr-dice" onclick="Game.rollCreator('empPersona')">⟳</button></div>`;
+  syncEmpPresets('crEmpPersona');
+}
+function empPresetChips(taId){
+  return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
+    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${esc(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
+  }</div><div class="cr-note" id="${taId}PresetNote">点选一段现成人设，套用后仍可自行删改</div></div>`;
+}
+function syncEmpPresets(taId){ // 预设按钮高亮：文本与某段预设完全一致时点亮
+  const ta=$('#'+taId);if(!ta)return;
+  const val=ta.value.trim(),idx=EMP_PRESETS.findIndex(p=>p.text===val);
+  const box=ta.closest('.cr-emp');
+  if(box)box.querySelectorAll('.emp-preset').forEach(b=>b.classList.toggle('on',Number(b.dataset.i)===idx));
+  const note=$('#'+taId+'PresetNote');
+  if(note)note.textContent=idx>=0?EMP_PRESETS[idx].desc:'点选一段现成人设，套用后仍可自行删改';
+}
+function filterText(t){ // 正文过滤：去 emoji / markdown 残留
+  return String(t||'')
+    .replace(/```[a-z]*\n?|```/g,'').replace(/`|\*\*/g,'')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'')
+    .trim();
+}
+function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
+  return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
+}
+function npcKind(who){ // 粗略分类：妃（六宫）/医（太医院）/其他
+  if(/太医|院判|医官|林守拙|秦狰/.test(who))return '医';
+  if(/皇帝|皇上|陛下|帝|皇后|太后|贵妃|贵嫔|妃$|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|嫔$|贵人|美人|才人|宝林|常在|选侍|答应|更衣|采女|官女子/.test(who))return '妃';
+  return '其他';
+}
+function clamp01_100(v){return Math.max(0,Math.min(100,Math.round(v)))}
+function checkRestWarn(){ // 精力首次跌至阈值（≤20）时弹一次"将尽"警示，每旬只弹一次；归零走昏迷弹窗，不弹此窗
+  if(!state)return;
+  if((state.energy??0)>0&&(state.energy??0)<=REST_THRESHOLD&&!state.energyWarned){
+    state.energyWarned=true;
+    UI.showRestTip();
+  }
+}
+function setPath(obj,path,val){
+  const ks=path.split('.');let o=obj;
+  for(let i=0;i<ks.length-1;i++){if(o[ks[i]]==null||typeof o[ks[i]]!=='object')o[ks[i]]={};o=o[ks[i]]}
+  o[ks[ks.length-1]]=val;
+}
+function getPath(obj,path){
+  const ks=path.split('.');let o=obj;
+  for(const k of ks){if(o==null||typeof o!=='object')return undefined;o=o[k]}
+  return o;
+}
+function mergeDeep(target,src){ // 模型偶尔把嵌套对象整块写进 statePatch：合并而非替换，避免丢掉未提及的字段
+  for(const k in src){
+    if(k==='__proto__'||k==='constructor'||k==='prototype')continue;
+    const v=src[k],cur=target[k];
+    if(v&&typeof v==='object'&&!Array.isArray(v)&&cur&&typeof cur==='object'&&!Array.isArray(cur))mergeDeep(cur,v);
+    else if(v!==undefined)target[k]=v;
+  }
+  return target;
+}
+function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]||String(n);if(n<20)return'十'+(n%10?'一二三四五六七八九'[n%10-1]:'');return Math.floor(n/10)+'十'+(n%10?'一二三四五六七八九'[n%10-1]:'')}
+function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1
+function xunNo(){return xunNoOf(state&&state.turn)}
+function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${t.xun||''}`}
+function chronicleAdd(text){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
+  if(!state||!text)return;
+  const t=String(text).replace(/\s+/g,' ').trim().slice(0,200);
+  if(!t)return;
+  if(!Array.isArray(state.chronicle)){state.chronicle=[];state.chronicleLegacy=true;} // 旧档首次追加：保留原静态沿革
+  const last=state.chronicle[state.chronicle.length-1];
+  if(last&&String(last.text||'')===t)return;
+  state.chronicle.push({time:fmtTime(),text:t});
+  if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
+}
+function npcMemoryAdd(who,text){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
+  if(!state||!who||!text)return;
+  const n=(state.npcs||{})[who];
+  if(!n)return; // 只记在册人物
+  if(!Array.isArray(n.memories))n.memories=[];
+  const entry={xun:fmtTime(),text:String(text).slice(0,80)};
+  if(n.memories.some(m=>m&&m.text===entry.text))return; // 同款不重复
+  n.memories.push(entry);
+  if(n.memories.length>10)n.memories=n.memories.slice(-10);
+}
+
+/* ============================================================ 隐秘与把柄（信息差经济）
+   每个在册人物藏着 1—2 条秘密；查证线交付、读心笺、交底可让主控 learn；
+   已掌握的把柄是对话里的硬通货（暗示、交易、要挟、当众抖出），use 后即公开、不再是把柄。 */
+const SECRET_POOL=[
+  {kind:'把柄',fit:['机敏','圆滑','好胜'],text:'入宫前家里曾托人改动过{w}的生辰帖，为合一句吉谶——改帖的牙人如今还在京里'},
+  {kind:'把柄',fit:['谨慎','多疑','隐忍'],text:'{w}宫里三年前没了一个小太监，对外说病故，卷宗上写的却是"暴亡"，当夜正是{w}当值'},
+  {kind:'把柄',fit:['机敏','大气','果决'],text:'{w}曾替母家递过一封信出宫，走的是宫里小太监的路子；那太监后来被发落去了浣衣局，至今不敢翻案'},
+  {kind:'把柄',fit:['柔婉','清傲','孤傲'],text:'{w}那份"风寒"病档其实是避宠装病——太医院的脉案与她宫里煎的药，药性对不上'},
+  {kind:'把柄',fit:['温厚','柔婉','细腻'],text:'{w}与一位太医往来过密，早过了问诊该有的分寸，有人撞见过那太医从角门进出'},
+  {kind:'把柄',fit:['执拗','坚忍','多疑'],text:'{w}暗地查过先皇后病故的旧档，抄了半本带走——宫里忌讳私录中宫病档'},
+  {kind:'把柄',fit:['圆滑','风趣','大气'],text:'{w}收过宫外递进来的东西，回礼走的是赏戏班子的账——戏班的班主是她家旧人'},
+  {kind:'把柄',fit:['骄矜','孤傲','好胜'],text:'{w}殿上挂的那副"御赐"的字其实是她自仿的——真迹被她拿去换了东西'},
+  {kind:'把柄',fit:['多疑','谨慎','细腻'],text:'{w}身边最得用的嬷嬷手里攥着她早年一封不该留的信——主仆情分，其实是互相拴着'},
+  {kind:'隐私',fit:['柔婉','细腻','温厚'],text:'{w}入宫前心里有过一个人，是母家的表兄；如今逢年过节，两家还借着礼数互通音讯'},
+  {kind:'隐私',fit:['怯懦','柔婉','细腻'],text:'{w}怕雷，雷雨天必遣散左右独自躲着；这事她宫里人得了封口钱，从不外传'},
+  {kind:'隐私',fit:['孤傲','清傲','骄矜'],text:'{w}生母出身寒微，是外室抬进来的；她最忌人提出身，谁多说半句都要记恨'},
+  {kind:'隐私',fit:['淡泊','坚忍','谨慎'],text:'{w}夜里偷偷抄经为亡母祈福——宫里忌讳私设灵位，那卷经藏在佛堂签筒的夹层里'},
+  {kind:'隐私',fit:['爽直','风趣','好胜'],text:'{w}酒品极差偏又贪杯，去年节宴失态那次，是被身边嬷嬷掐着人中拖回去的'},
+  {kind:'隐私',fit:['谨慎','机敏','多疑'],text:'{w}睡前必亲自查看门窗，柜里还备着一包石灰——刚入宫时被人吓过一回，落下了病根'},
+  {kind:'隐私',fit:['细腻','柔婉','机敏'],text:'{w}养猫只是幌子，猫笼夹层是她藏私信的地方——送信的是御膳房采买的小太监'},
+  {kind:'隐私',fit:['风趣','爽直','好胜'],text:'{w}暗地学得一手驯鸟的绝活，御花园那只爱停在帝肩上的鹦哥，见了她比见了谁都亲'},
+  {kind:'旧事',fit:['大气','果决','孤傲'],text:'先皇后在时{w}是贴身伺候的旧人，先皇后驾崩那夜她当值——太医院没记下来的事，她知道一些'},
+  {kind:'旧事',fit:['圆滑','多疑','机敏'],text:'{w}刚入宫时投过另一派的门，后来那边败了，她顺势跳了出来；老宫人都记得，只是没人点破'},
+  {kind:'旧事',fit:['淡泊','温厚','柔婉'],text:'{w}与一位已出家的太妃是旧识，每月借着送供品的名义通信，信走的是太后宫里的路子'},
+  {kind:'旧事',fit:['好胜','骄矜','执拗'],text:'{w}当年选秀本不是头名，是前头那位病了才补上去的——这事她自己最忌讳人提'},
+  {kind:'旧事',fit:['隐忍','坚忍','谨慎'],text:'{w}入宫头一年在尚宫局当过差，各宫账目的门道她摸得门清——这也是她如今手眼通明的来处'},
+  {kind:'旧事',fit:['果决','爽直','坚忍'],text:'{w}的兄长在前朝站错过队，如今外放赎罪；她每月省下的份例银，一半都填了那个窟窿'},
+  {kind:'旧事',fit:['温厚','淡泊','柔婉'],text:'{w}入宫前在闺中替人抄书养家，一手馆阁体是那时候练的——她从不提，一提就岔开话'}
+];
+const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/; // 帝的称谓键：身份闸与归一都用
+const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——妃嫔池的「入宫/份例/请脉」口吻不配帝王身份
+  {kind:'旧事',text:'{w}登基前在东宫蛰伏了七年，最信不过的就是身边人递的好话——潜邸的旧仆如今只剩一个还在御前'},
+  {kind:'旧事',text:'{w}继位那年冬天病过一场，太医院的脉案锁在御前，连太后都只许看摘要'},
+  {kind:'隐私',text:'{w}每月朔望独自在奉先殿坐半日，不许人跟——不是先皇后忌辰，没人知道那是什么日子'},
+  {kind:'隐私',text:'{w}枕下压着一枚磨旧的铜钱，是潜邸时一位旧人留下的；那旧人的名字，如今宫里没人敢提'}
+];
+function secretAddS(s,who,text,kind){ // 新立一条秘密（s 可为任意存档对象；全局态走 secretAdd）
+  if(!s||!who||!text)return null;
+  s.secrets=Array.isArray(s.secrets)?s.secrets:[];
+  s.secretSeq=(Number(s.secretSeq)||0)+1;
+  const sec={id:'sec'+s.secretSeq,who:String(who).slice(0,20),text:String(text).slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time)};
+  s.secrets.push(sec);
+  return sec;
+}
+function secretAdd(who,text,kind){return secretAddS(state,who,text,kind)}
+function secretAssignS(s,who,traits,force){ // 给一个人物从牌库挑 1—2 条合性情的秘密（幂等：一人只发一次，force 跳检）；帝走专用池
+  if(!s)return;
+  s.secrets=Array.isArray(s.secrets)?s.secrets:[];
+  if(!force&&s.secrets.some(x=>x.who===who))return;
+  const tr=Array.isArray(traits)?traits:[];
+  const isEmp=EMPEROR_ID_RE.test(String(who).trim())||(typeof UI!=='undefined'&&UI.isEmperorId(who));
+  const src=isEmp?SECRET_POOL_EMPEROR:SECRET_POOL;
+  const fit=src.filter(x=>!tr.length||!x.fit||x.fit.some(f=>tr.includes(f)));
+  const pool=(fit.length>=2?fit:src).slice();
+  const n=1+(Math.random()<0.35?1:0),picks=[];
+  while(picks.length<n&&pool.length)picks.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+  for(const p of picks)secretAddS(s,who,p.text.split('{w}').join(who),p.kind);
+}
+function secretAssign(who,traits){secretAssignS(state,who,traits)}
+function secretLearn(ref){ // 主控掌握一条秘密：按 id，或按 who 取此人最早未掌握的一条
+  if(!state||!Array.isArray(state.secrets))return null;
+  const s=state.secrets.find(x=>x.id===ref)||state.secrets.find(x=>x.who===ref&&!x.learned);
+  if(!s||s.learned)return s||null;
+  s.learned=true;
+  toast(`掌握了${s.who}的一条${s.kind}`,3200);
+  chronicleAdd(`掌握了${s.who}的一条${s.kind}`);
+  return s;
+}
+function secretUse(id){
+  if(!state||!Array.isArray(state.secrets))return;
+  const s=state.secrets.find(x=>x.id===id&&x.learned&&!x.used);
+  if(!s)return;
+  s.used=true;
+  npcMemoryAdd(s.who,`把柄被抖了出来：${s.text.slice(0,36)}`);
+  chronicleAdd(`抖出了${s.who}的隐秘：${s.text.slice(0,40)}`);
+}
+function secretsKnownOf(who){return ((state&&state.secrets)||[]).filter(s=>s.who===who&&s.learned)}
+let toastHoldUntil=0; // 新得物品的提示要看完：这段时间里别的寒暄提示不许覆盖它
+function toast(msg,ms=2200){const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),ms)}
+/* ============================================================ 世界书库（本地随机开局）
+   开局不再让模型现写整座后宫：从本库抽取朝代、帝后、宫册、派系与皇嗣，
+   前端一次组装成完整存档，再交给模型承接第一旬。 */
+
+const WORLD_LIB = {
+  dynasties: [
+    {name:'昭', surname:'萧', eras:['承光','景和','永熙'], years:'一百三十余年', flavor:'四海无事，市井殷富，宫里的选秀也办得一年比一年体面'},
+    {name:'煜', surname:'李', eras:['元和','长庆','太和'], years:'九十余年', flavor:'文教昌明，士林清议颇重，后宫亦多以诗书传家'},
+    {name:'晏', surname:'赵', eras:['熙宁','元祐','绍圣'], years:'七十余年', flavor:'边患初平，宫中用度尚俭，旧例却一条也少不得'},
+    {name:'朔', surname:'慕容', eras:['天授','神功','长安'], years:'二百余年', flavor:'旧族林立，礼法森严，一茶一坐皆有分寸'},
+    {name:'澜', surname:'沈', eras:['景元','咸熙','泰始'], years:'一百一十年', flavor:'河清海晏，商旅辐辏，宫中器物也添了几分精巧'},
+    {name:'曜', surname:'谢', eras:['建武','永平','章和'], years:'八十余年', flavor:'武风犹存，后宫多将门之女，说话行事都带着股利落'},
+    {name:'宸', surname:'顾', eras:['天禧','乾兴','嘉祐'], years:'六十余年', flavor:'新朝气象，旧例未定，宫里处处都在看人下菜'},
+    {name:'沅', surname:'陆', eras:['绍兴','隆兴','淳熙'], years:'一百五十年', flavor:'江南富庶，宫室精巧，连廊下的风都带水气'}
+  ],
+  emperorNames: ['元朗','景行','承煜','知远','怀瑾','昭衡','明烨','允恭','修然','子珩','承祐','元恪','昱','珩'],
+  emperorTraits: [
+    '念旧而寡情，重旧物与“不取”','温和持重，最厌后宫以人命做局','多疑，耳根却软，容易被近侍的话带偏',
+    '少年登基，锐意政务，来后宫的时候不多','风雅好诗，喜欢能接得上话的人','寡言，喜怒不形于色，赏罚却极有准头',
+    '重规矩，最忌越制；对守分寸的人另眼相看','心软，见不得人哭，却也最怕被人拿捏','好武，喜欢爽利的人，厌烦拐弯抹角',
+    '耳聪目明，后宫的动静大多瞒不过他','冷淡，待谁都隔一层；偶尔的破例才显得重','爱重才学，常以诗文试探身边的人'
+  ],
+  emperorHealth: ['康健','康健','康健','尚可','尚可','旧疾未愈'],
+  emperorHobbies: ['弈棋','书法','听琴','校猎','香道','读书','观画','赏花'],
+  dowagers: [
+    {title:'太后王氏', family:'太原王氏', personality:'信佛，心软而有主意', health:'尚健', stance:'对新人尚算和善，但最重规矩'},
+    {title:'太后崔氏', family:'清河崔氏', personality:'端严，喜怒不轻示人', health:'偶有咳疾', stance:'看重门第与礼数，对低位妃嫔不多看一眼'},
+    {title:'太后谢氏', family:'旧族谢氏', personality:'淡泊，常闭门礼佛', health:'尚健', stance:'不轻易表态，宫里的事多半由皇后经手'},
+    {title:'太后宋氏', family:'外戚宋氏', personality:'精明，最护自家人', health:'尚可', stance:'对同出宋氏的妃嫔多有照拂，对旁人先看用处'},
+    {title:'太后周氏', family:'将门周氏', personality:'爽利，厌烦弯绕', health:'尚健', stance:'喜欢爽直懂事的人，最烦在她面前演孝心'},
+    {title:'太后顾氏', family:'江南顾氏', personality:'温和，耳根偏软', health:'体弱', stance:'待人和气，却容易被身边人拿话带着走'},
+    {title:'太后陆氏', family:'吴郡陆氏', personality:'谨慎，凡事留三分', health:'尚健', stance:'先看新人行事是否稳妥，不急着亲近'},
+    {title:'太后赵氏', family:'宗室赵氏', personality:'孤高，重血统', health:'尚可', stance:'对寒门出身的妃嫔天然疏淡，对宗室女另眼相看'}
+  ],
+  palaces: [
+    {name:'披香殿', area:'西六宫', flavor:'殿前一株老海棠，春深时落花铺地'},
+    {name:'含凉殿', area:'西六宫', flavor:'临水而建，夏日最凉，冬日却阴冷'},
+    {name:'流霞阁', area:'东六宫', flavor:'地势高，推开窗能看见大半个宫城'},
+    {name:'听雨轩', area:'东六宫', flavor:'院中芭蕉成林，雨夜声最响'},
+    {name:'长信宫', area:'西六宫', flavor:'旧朝所建，梁上彩画已褪，规矩却最重'},
+    {name:'昭阳殿', area:'东六宫', flavor:'阳光最好，冬日里连地龙都省些炭'},
+    {name:'关雎宫', area:'西六宫', flavor:'院里有对旧铜鹤，宫人说那是先帝时所铸'},
+    {name:'棠梨宫', area:'东六宫', flavor:'梨花开时满院皆白，落下来像一场不合时宜的雪'},
+    {name:'桂宫', area:'西六宫', flavor:'秋日桂香能飘过两道宫墙'},
+    {name:'玉堂殿', area:'东六宫', flavor:'殿宇新修，木料还带着淡淡的香'},
+    {name:'延禧宫', area:'西六宫', flavor:'离御花园近，来往的人杂，消息也最灵通'},
+    {name:'椒房殿', area:'中宫', flavor:'中宫正殿，丹漆铜环，进门先要过三道帘'}
+  ],
+  surnames: ['裴','柳','韦','郑','杜','薛','沈','崔','谢','王','李','赵','周','吴','徐','孙','胡','朱','高','林','何','郭','马','罗','梁','宋','韩','唐','冯','董'],
+  givenNames: ['明蘅','令仪','婉宁','昭华','静姝','柔嘉','清如','砚秋','佩兰','纫秋','惠然','采薇','文茵','琼华','疏影','惊鸿','望舒','兰因','素问','知夏','南絮','初晴','栖迟','静婉','含章','稚鱼','雪君','妙仪','徽音','攸宁','陶然','灵均','云韶','书瑶','芃芃','舜华','清晏','若微','元君','令姜',
+    '蓁蓁','燕婉','静嘉','思媚','懿柔','淑慎','惠心','婉如','清扬','子衿','婉清','清猗','舒窈','月出','零露','琼琚','美清','懿厥','柔桑','菀柳','采苓','采绿','采芑','苕华','绿竹','淇奥','燕燕','凯风','伯兮','君子','巧笑','美盼','硕人','绿衣','终风','谷风','溱洧','子佩','秉蕳','采蘩','采蘋','白华','绵蛮','苕之','静女','彤管','炜彤','洵美','琼莹','琇莹','充耳','尚琼','以雅','以南','思柔','仲山甫','穆清','秉文','纯嘏','聿怀','令闻','令望','淑声','嘉卉','嘉言','嘉玉','琼瑶','瑶华','璇玑','璎珞','琳琅','瑟瑟','泠泠','芊芊','菁菁','楚楚','依依','霏霏','雰雰','霭霭','曦和','望之','倚兰','纫兰','杜若','辛夷','江蓠','荃蕙','芳芷','沅芷','澧兰','秋蘅','落蕊','繁枝','初桃','幼薇','苏木','青黛','白蔹','红绡','紫陌','碧梧','翠翘','金茎','玉衡','瑶光','云锦','雨师','雪见','半夏','空青','忘忧','长离','飞廉','素商','白藏','玄英','青阳','朱明','北辰','南箕','东璧','扶光','纤阿','灵曜','曜灵'],
+  consortTraits: PERSONA_ALL, // 性情词表只有一处源头（见 PERSONA_ALL）
+  highFamilies: ['太原王氏旁支','河东裴氏','清河崔氏','范阳卢氏','荥阳郑氏','兰陵萧氏旁支','将门霍氏','江南顾氏','外戚宋氏','旧族谢氏'],
+  lowFamilies: ['父任县令，官微人熟','商贾之家，嫁妆丰厚','罪臣之后，谨小慎微','寒门秀女，靠才学入选','边将之女，性子爽利','织户出身，手艺极好','书香门第，家道中落','宫中旧人举荐','小吏之女，最会看人脸色','医家出身，略通药理'],
+  factionStances: ['主和','主宠','观望','强硬','清流'],
+  factionGoals: ['稳住中宫','争宠固位','扶持皇嗣','打压新贵','结好前朝'],
+  heirGiven: ['承瑾','承瑄','承璋','承瑞','承瑜','昭宁','令仪','令姜','明玥','怀玉','令徽','元君'],
+  heirTraits: ['早慧','体弱','好动','沉静','怕生','嘴甜','倔强','爱读书','爱缠人','懂事'],
+  eunuchs: [
+    {name:'高德全', personality:'圆滑老练，最会看眼色'},
+    {name:'李福安', personality:'谨慎少言，办事极稳'},
+    {name:'王保', personality:'贪些小利，却不敢误大事'},
+    {name:'刘全', personality:'嘴碎，宫里的消息他知道一半'},
+    {name:'陈忠', personality:'死心眼的旧仆，只认规矩'}
+  ],
+  guards: [
+    {name:'韩峥', personality:'冷面寡言，武艺极好'},
+    {name:'秦狰', personality:'爽利，最烦后宫的人情往来'},
+    {name:'霍骁', personality:'将门出身，重义气'},
+    {name:'沈拓', personality:'谨慎，凡事按章程'},
+    {name:'周叙', personality:'年轻，眼神活，心思也活'}
+  ],
+  headMaids: [
+    {name:'沈姑姑', personality:'滴水不漏，先讲规矩再讲情分'},
+    {name:'方姑姑', personality:'面软心细，最爱提点新人'},
+    {name:'宋嬷嬷', personality:'嘴严，最会看人下菜'},
+    {name:'柳姑姑', personality:'手脚麻利，性子急'},
+    {name:'容嬷嬷', personality:'旧宫人，知道许多年前的旧事'}
+  ],
+  physicians: [
+    {name:'秦院判', personality:'医术老到，话少，诊金分明'},
+    {name:'林太医', personality:'温和，愿意提点药理'},
+    {name:'沈太医', personality:'谨慎，开方先看身份'},
+    {name:'周医官', personality:'年轻，胆子大，爱试新方'},
+    {name:'许院判', personality:'圆滑，最会说话'}
+  ],
+  maids: [
+    {name:'春韶', personality:'爱笑，手脚快，嘴也快'},
+    {name:'晚晴', personality:'沉静，识字，记性极好'},
+    {name:'青禾', personality:'老实，做事慢些却不出错'},
+    {name:'素心', personality:'细心，最会察言观色'},
+    {name:'小满', personality:'年纪小，胆子也小'},
+    {name:'阿棠', personality:'爽利，力气大，护主'},
+    {name:'秋砚', personality:'会写字，从前在书房伺候'},
+    {name:'半夏', personality:'懂些药性，是医女出身'},
+    {name:'云岫', personality:'寡言，做事极稳'},
+    {name:'白露', personality:'嘴甜，最会讨赏'}
+  ],
+  quests: [
+    {title:'初见天颜', desc:'三月内让帝记住你的名字', months:3, hint:'露脸、献艺、请安都可能被看见'},
+    {title:'立稳脚跟', desc:'三月内与主位建立可用的关系', months:3, hint:'先摸清主位的性情与忌讳'},
+    {title:'一艺傍身', desc:'三月内把一项才艺练到四十以上', months:3, hint:'选一项你已有底子的才艺'},
+    {title:'宫中耳目', desc:'三月内收服一名宫人，得到一条有用消息', months:3, hint:'银钱、情分与把柄都能用'},
+    {title:'节令露脸', desc:'在端午宴上得一次称赞', months:3, hint:'节令前备好一首诗或一支曲'},
+    {title:'药里乾坤', desc:'三月内学会辨三味常见药材', months:3, hint:'太医院与藏书阁都有门路'},
+    {title:'家书抵万金', desc:'三月内与家族建立一条可靠传递渠道', months:3, hint:'宫人、采买与外臣都可能带信'},
+    {title:'不卑不亢', desc:'三月内应对一次来自高位妃嫔的刁难', months:2, hint:'退让与顶撞都要付代价'}
+  ],
+};
+
+/* 商城总商品库（写死 27 种）：类别 / 积分 / 详情 / 用法 / 效用 / 使用方式。
+   mode：instant＝前端即结（不占本旬、不耗精力）；scene＝需演一场（占本旬一轮、耗 5 精力）；
+         guard＝随身自动触发；system＝系统专用入口。
+   货架＝常备即用 9 件＋护身常备 7 件＋本轮珍品 4 件（每 SHOP_CYCLE 旬轮换）。 */
+const SHOP_CYCLE=3, SHOP_ROTATE=4;
+const SHOP_CATALOG = {
+  '读心笺': {kind:'consumable', mode:'system', cost:10, usable:false,
+    desc:'素白小笺一张，无字无墨，入手微温。系统之物，只你可见可触。',
+    usage:'人物详情里点「其心底如何看待你」即用；不占回合、不耗精力，所知只此一瞬，不落档。',
+    fx:'即时窥见一人此刻对你的真实心意。'},
+  '明目露': {kind:'consumable', mode:'scene', cost:20,
+    desc:'以清晨荷叶露调的眼露，清亮微凉。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'旬余目明神清：夜读细作不伤眼，修习书画、女红收效稍好（小档）。'},
+  '安神香': {kind:'consumable', mode:'scene', cost:20,
+    desc:'安息香末合制的线香，气味温沉。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'一觉沉酣：病中、惊悸或思虑过度时助眠稳神，体质与心绪小益。'},
+  '双鲤笺': {kind:'consumable', mode:'scene', cost:25,
+    desc:'双鱼纹样的名笺一对，一留一寄。信到即焚，不留纸迹。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'安全通一次书信：传情、报信、试探皆可，途经与风险由主持人裁定。'},
+  '玉容散': {kind:'consumable', mode:'instant', cost:30,
+    desc:'宫中养颜的细粉，调蜜敷面。据说是旧时贵妃们妆前的私藏，宫婢间千金难求。',
+    usage:'在行囊详情页点「使用」，调蜜匀敷，即刻生效；不占本旬、不耗精力。',
+    fx:'敷后肤色细润：外貌 +1（每旬限用一件即效之物，属性至多 100）。'},
+  '同心结': {kind:'consumable', mode:'instant', cost:30,
+    desc:'并蒂锦结一枚，结心无痕，赠人有情。',
+    usage:'在行囊详情页点「使用」，择一人相赠，即刻生效；不占本旬、不耗精力。',
+    fx:'相赠之时对方好感 +2（帝为宠爱 +1，增益更微）。'},
+  '静心香篆': {kind:'consumable', mode:'scene', cost:35,
+    desc:'篆香一盘，焚之烟细如线，气味清苦回甘，能定心神。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'宁神定志：缓和惊悸与戾气，心绪宁定时不易生事、不易树敌。'},
+  '益气丸': {kind:'consumable', mode:'instant', cost:35,
+    desc:'温补丸药，丸小力沉，与太医院益气固本的路数同源。',
+    usage:'在行囊详情页点「使用」，温水送服，即刻生效；不占本旬、不耗精力。气血已足根基时服之无益。',
+    fx:'补养气血：气血 +5，至多回到根基；根基不由此拔高。'},
+  '传声鹤': {kind:'consumable', mode:'scene', cost:40,
+    desc:'折纸白鹤，吹气即成，翅振三声便到那人耳边，说完即散作光尘。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'隔空传一句话：不经人手、不落字迹，隔墙有耳时最稳。'},
+  '邂逅笺': {kind:'consumable', mode:'system', cost:45,
+    desc:'当你有话想说，又不愿显得刻意。',
+    usage:'行囊里使用，择定一人；不占回合、不耗精力。下一次往御花园必遇。',
+    fx:'下一次御花园散步必遇所选之人：帝、太后、妃嫔、皇嗣、宫人皆可（重择会作废前一次）。'},
+  '驻颜膏': {kind:'consumable', mode:'instant', cost:40,
+    desc:'琥珀色小盒膏子，膏体细滑，带一缕冷香，据说是前朝方士所传。',
+    usage:'在行囊详情页点「使用」，晨起妆前点敷，即刻生效；不占本旬、不耗精力。',
+    fx:'养颜驻容：外貌 +2（每旬限用一件即效之物，属性至多 100）。'},
+  '易容膏': {kind:'consumable', mode:'system', cost:50,
+    desc:'灰白药膏，匀敷眉目，一旬之内形容移位，水洗不褪。',
+    usage:'在行囊详情页点「使用」，择一位已相识之人（帝除外），写一句易容的样子；即刻生效，不占本旬、不耗精力。',
+    fx:'一旬之内顶着所选之人的脸行事：旁人只认她，不认你；赏罚、好感与流言都记在她名下，可借这张脸栽赃。每次使用气血 -10。'},
+  '《青囊残方》': {kind:'consumable', mode:'scene', cost:45,
+    desc:'医书残卷一册，缺页少行，药性脉理却讲得透彻。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'医理入门：医术·药理小幅进益，兼能识毒辨药。'},
+  '迷魂香': {kind:'consumable', mode:'scene', cost:55,
+    desc:'甜腻香饼一块，嗅之骨软神恍。',
+    usage:'行囊里点「使用 · 择一人」，先选对谁下手；或在剧情对话中点「互动 → 迷魂香」，对眼前这个人用。占本旬一轮、耗 5 精力。',
+    fx:'嗅者恍惚一盏茶工夫，问什么答什么；位份越高越难成，败露则当场翻脸、记仇告状。'},
+  '承恩香': {kind:'consumable', mode:'instant', cost:60,
+    desc:'一匣暗红香末，甜暖里带一点辛，据说是前朝教坊司流出来的方子。',
+    usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。',
+    fx:'今夜敬事房必记你的名字：本旬末必得召幸。有孕、产后、气血亏虚或帝不进后宫时用不得。'},
+  '壮骨膏': {kind:'consumable', mode:'scene', cost:60,
+    desc:'黑亮膏药一方，药气辛辣，专治筋骨亏虚。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'拔高体质根基（单次至多+1，根基不设上限，须同写 constitutionBase 与体质）。'},
+  '替身纸人': {kind:'consumable', mode:'guard', cost:65,
+    desc:'剪纸成人形，以指尖血点目，眉目酷似主控。',
+    usage:'贴身收好，不言不动，祸起时它代你受过；挡过即焚。',
+    fx:'自动替身：挡一次暗算或小祸（毒、针、坠物、顶罪皆可）。'},
+  '小还丹': {kind:'consumable', mode:'instant', cost:60,
+    desc:'龙眼大的一丸丹药，色如蜜珀，有价无市。',
+    usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。气血在 30 以上时不必用它。',
+    fx:'吊住一口气：气血低于 30 时服下，回到 30，仍须静养。'},
+  '坐胎药': {kind:'consumable', mode:'scene', cost:80,
+    desc:'温养宫胞的丸药，太医院对妃嫔不外传的方子。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'一段时日内提升受孕之望；与子嗣缘符同用更佳。'},
+  '假孕散': {kind:'consumable', mode:'scene', cost:90,
+    desc:'色味皆无的药散，入水即溶，饮后脉象如孕。',
+    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
+    fx:'近两月脉象如孕，可欺太医与六宫；败露之日大祸临头，慎用。'},
+  '玉髓杯': {kind:'durable', mode:'guard', cost:50,
+    desc:'白玉小杯，莹润生光；酒液有毒，杯壁即泛青色。',
+    usage:'宴饮自斟必用此杯，入手即随身启用。行囊详情页可「收存」停用。',
+    fx:'长期之效：入口之前先验酒食——饮用之物有毒即显形。'},
+  '避毒珠': {kind:'durable', mode:'guard', cost:55,
+    desc:'乌沉珠子一颗，贴身戴着冬暖夏凉；百毒近身，则微微发烫示警。',
+    usage:'佩着即生效；行囊里可「收存」摘下。',
+    fx:'长期之效：佩戴中可避寻常毒物与慢药暗算——凡针对你的下毒皆不能得手，毒近身时珠身发烫，你会有所察觉。'},
+  '敛息佩': {kind:'durable', mode:'guard', cost:60,
+    desc:'墨玉小佩，佩之气息内收，人往人堆里一站便不起眼。',
+    usage:'随身佩戴（入手即启用）。行囊详情页可「收存」停用。',
+    fx:'长期之效：行止低调、不易被留意；他人打探、跟踪、嫁祸于你更难成。'},
+  '免罪金牌（小）': {kind:'durable', mode:'guard', cost:65,
+    desc:'小小一枚鎏金令牌，先朝式样，宫中旧档可验，能抵一次小过。',
+    usage:'长期收好即可，无需使用。闯下小祸（言语失当、礼仪有亏之类）时它自动替你挡下一次责罚，挡过即碎。',
+    fx:'遇事自动生效：抵一次小罪责罚；大逆不赦之罪不抵。'},
+  '藏锋匣': {kind:'durable', mode:'guard', cost:70,
+    desc:'夹层小匣，外看是寻常妆匣，内里一格暗层，锁钥精巧。',
+    usage:'安置在住处夹墙或妆台暗处（入手即安置妥当），无需也不可「使用」。行囊详情页可「收存」停用。',
+    fx:'长期之效：启用中可匿藏密信、违禁样本等物，不列入明面清点，搜查时更难暴露。'},
+  '耳报铃': {kind:'durable', mode:'guard', cost:75,
+    desc:'黄铜小铃，不响于风，只响于人近。',
+    usage:'系在住处窗棂或门轴暗处（入手即启用）。行囊详情页可「收存」停用。',
+    fx:'长期之效：有人夜近窗门、翻检物件时铃先轻响，眼线与夜客难近身。'},
+  '子嗣缘符': {kind:'durable', mode:'guard', cost:75,
+    desc:'朱砂符纸折成的符令，贴身收着，微微发热。',
+    usage:'贴身佩戴（入手即启用），无需也不可「使用」。行囊详情页可「收存」停用，再「启用」戴回。',
+    fx:'长期之效：佩戴中增益子嗣缘，帷帐之事后更易有信；收存则无效。'},
+  '移性符': {kind:'consumable', mode:'system', cost:80,
+    desc:'朱砂符纸一道，纹如蟠龙，入手微温，不焚不化。系统之物，只你可见可触。',
+    usage:'行囊里使用，为帝重写一段人设（一千字以内，可插入 <player> 代名讳）；不占回合、不耗精力。',
+    fx:'改写皇帝人设：帝自此依新设性情行事、待你。每件限改一次，用毕即焚。'}
+};
+/* 货架分组：常备即用 10 件、护身常备 7 件常驻；其余消耗品三旬轮换 4 件 */
+const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香','易容膏'];
+const SHOP_GUARDS=['避毒珠','玉髓杯','敛息佩','免罪金牌（小）','藏锋匣','耳报铃','子嗣缘符'];
+const SHOP_ROTATE_POOL=['驻颜膏','静心香篆','传声鹤','邂逅笺','《青囊残方》','迷魂香','壮骨膏','替身纸人','坐胎药','假孕散','移性符'];
+const SHOP_STAPLE_SET=new Set(SHOP_STAPLES), SHOP_GUARD_SET=new Set(SHOP_GUARDS);
+const SHOP_INSTANT=new Set(['玉容散','驻颜膏','益气丸','小还丹','同心结','承恩香']);
+const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符','易容膏']);
+const SHOP_VER=4; // 货架与价目改版：旧档读入时按新版本重排一次
+const SHOP_MODE_LABEL={instant:'即时',scene:'演一场',guard:'护身',system:'系统'};
+function shopModeOf(name){const c=SHOP_CATALOG[name];return (c&&c.mode)||(SHOP_INSTANT.has(name)?'instant':(SHOP_SYSTEM.has(name)?'system':'scene'))}
+function shopCycleOf(turn){return Math.floor(((Number(turn)||1)-1)/SHOP_CYCLE)} // 第几轮货色（每 3 旬一轮）
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function refreshShop(s){ // 常备货固定，珍品按轮次洗牌：同轮货色固定，旧档读入与新旬推进都会重算
+  const sys=s.system=s.system||{};if(!Array.isArray(sys.shop))sys.shop=[];
+  const cycle=shopCycleOf(s.turn);
+  if(sys.shopV===SHOP_VER&&sys.shopCycle===cycle&&sys.shop.length)return;
+  const rnd=mulberry32((cycle+1)*2654435761>>>0);
+  const pool=SHOP_ROTATE_POOL.slice();
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t}
+  const names=SHOP_STAPLES.concat(SHOP_GUARDS,pool.slice(0,SHOP_ROTATE));
+  sys.shop=names.map(n=>({name:n,cost:SHOP_CATALOG[n].cost}));
+  sys.shopCycle=cycle;sys.shopV=SHOP_VER;
+}
+
+/* ============================================================ 手作系统
+   材料 + 精力 + 灵感 → 单独调用 API 生成成品。
+   公开入口：Craft.materials() / Craft.validate(input) / Craft.make(input) */
+const CRAFT_QUALITY=['粗陋','寻常','精巧','珍品','绝品'];
+const CRAFT_QUALITY_ALIAS={
+  '粗陋':'粗陋','粗糙':'粗陋','劣质':'粗陋','下品':'粗陋','粗制':'粗陋',
+  '寻常':'寻常','普通':'寻常','一般':'寻常','中品':'寻常','家常':'寻常',
+  '精巧':'精巧','精良':'精巧','上品':'精巧','精品':'精巧','细致':'精巧','工整':'精巧',
+  '珍品':'珍品','珍稀':'珍品','珍异':'珍品','极品':'珍品','上上品':'珍品',
+  '绝品':'绝品','神品':'绝品','孤品':'绝品','传世':'绝品','无双':'绝品'
+};
+const CRAFT_QUALITY_VALUE={'粗陋':0,'寻常':4,'精巧':10,'珍品':20,'绝品':38}; // 品质→工钱，叠在料钱之上
+const CRAFT_MAT_VALUE={1:2,2:6,3:15,4:35};                              // 材料品级→每份折银（低于市价，买了再卖不划算）
+const CRAFT_ENERGY_MIN=10;
+const CRAFT_ENERGY_MAX=50;
+const CRAFT_MAX_KINDS=4;       // 一次最多放几种材料
+const CRAFT_MAX_TOTAL=8;       // 一次最多放几份材料
+const CRAFT_INSPIRATION_MAX=120;
+const CRAFT_STARTER_ON=true;   // 首次接入是否送入门材料；不想白送就改成 false
+const CRAFT_STARTER=[          // 旧档/新档首次接入时的一次性入门材料：只够试做一两件
+  ['素绢',2],['绣线',2],['檀香末',1],['黄芪',1],['当归',1],['蜂蜜',1]
+];
+const CRAFT_RESTOCK_POOL=['素绢','绣线','檀香末','蜂蜜','黄芪','当归','白菊','艾草','榆皮粉']; // 每旬内务府可领的常用料
+const CRAFT_MATERIALS={
+  /* 绣作 */
+  '素绢':{kind:'绣',tier:1,tags:['布帛','素净']},
+  '素缎':{kind:'绣',tier:2,tags:['布帛','光润']},
+  '细麻布':{kind:'绣',tier:1,tags:['布帛','粗朴']},
+  '绣线':{kind:'绣',tier:1,tags:['线','彩色']},
+  '彩线':{kind:'绣',tier:1,tags:['线','彩色']},
+  '金线':{kind:'绣',tier:2,tags:['线','贵重','华贵']},
+  '云锦':{kind:'绣',tier:4,tags:['布帛','华贵','御赐','不可轻动']},
+  '旧衣料':{kind:'绣',tier:1,tags:['布帛','旧物','可拆改']},
+  /* 合香 */
+  '檀香末':{kind:'香',tier:1,tags:['香','温沉']},
+  '沉香屑':{kind:'香',tier:4,tags:['香','贵重','清远']},
+  '榆皮粉':{kind:'香',tier:1,tags:['黏合','无味']},
+  '蜂蜜':{kind:'香',tier:1,tags:['甘润','黏合']},
+  '龙脑':{kind:'香',tier:3,tags:['香','清凉','贵重','提神']},
+  '麝香':{kind:'香',tier:4,tags:['香','浓烈','贵重','孕者忌']},
+  '艾草':{kind:'花',tier:1,tags:['草','辛香','端午','驱虫']},
+  /* 花材 */
+  '干桂花':{kind:'花',tier:2,tags:['花','甜香','秋']},
+  '干茉莉':{kind:'花',tier:2,tags:['花','清甜','夏']},
+  '白菊':{kind:'花',tier:1,tags:['花','清苦','秋']},
+  '红梅':{kind:'花',tier:2,tags:['花','冷香','冬']},
+  '荷花瓣':{kind:'花',tier:1,tags:['花','清润','夏']},
+  '忍冬':{kind:'花',tier:1,tags:['花','清热解毒','夏']},
+  /* 丸散 */
+  '黄芪':{kind:'药',tier:1,tags:['药','补气']},
+  '当归':{kind:'药',tier:1,tags:['药','养血']},
+  '茯苓':{kind:'药',tier:1,tags:['药','安神','健脾']},
+  '酸枣仁':{kind:'药',tier:1,tags:['药','安神']},
+  '甘草':{kind:'药',tier:1,tags:['药','调和']},
+  '三七':{kind:'药',tier:2,tags:['药','止血','化瘀']},
+  '川芎':{kind:'药',tier:1,tags:['药','活血']},
+  '白芍':{kind:'药',tier:1,tags:['药','柔肝']},
+  '葛花':{kind:'药',tier:1,tags:['药','解酒']},
+  '黄酒':{kind:'药',tier:1,tags:['酒','行药']},
+  '附子':{kind:'药',tier:3,tags:['药','大热','有毒']},
+  '乌头':{kind:'药',tier:3,tags:['药','剧毒','禁物']},
+  '牵机药':{kind:'药',tier:4,tags:['药','剧毒','禁物']}
+};
+/* ============================================================ 小厨房：食材与菜式
+   食材照手作材料的样子入行囊（mat:true, matKind:'食'），只能下厨用，不能生吃。
+   烹饪不走手作面板：选食材、写灵感、投精力，单独调一次模型；食材离谱会做坏。 */
+const KITCHEN_MATERIALS={
+  '粳米':{tier:1,tags:['主食','甘平']},
+  '糯米':{tier:1,tags:['主食','软糯']},
+  '白面':{tier:1,tags:['主食','麦香']},
+  '鸡蛋':{tier:1,tags:['荤','鲜嫩']},
+  '鸡脯':{tier:2,tags:['荤','清鲜']},
+  '鲜鱼':{tier:2,tags:['荤','鲜']},
+  '羊肉':{tier:2,tags:['荤','温补']},
+  '乳鸽':{tier:3,tags:['荤','滋补']},
+  '冬笋':{tier:1,tags:['素','清鲜']},
+  '鲜藕':{tier:1,tags:['素','清润']},
+  '山药':{tier:1,tags:['素','健脾']},
+  '青菜':{tier:1,tags:['素','清口']},
+  '菌子':{tier:2,tags:['素','山味']},
+  '豆腐':{tier:1,tags:['素','清淡']},
+  '莲子':{tier:2,tags:['甜','清心']},
+  '红枣':{tier:1,tags:['甜','补血']},
+  '栗子':{tier:1,tags:['甜','粉糯']},
+  '姜':{tier:1,tags:['辛','去腥']},
+  '椒':{tier:1,tags:['辛','提味']},
+  '盐':{tier:1,tags:['咸','本味']},
+  '酱':{tier:1,tags:['咸','厚味']},
+  '醋':{tier:1,tags:['酸','解腻']}
+};
+const KITCHEN_SHARED=['蜂蜜','干桂花','干茉莉','荷花瓣','白菊','忍冬','黄酒']; // 手作料里也能入菜的几样
+const COOK_QUALITY=CRAFT_QUALITY;
+const COOK_LABOR={'粗陋':0,'寻常':2,'精巧':6,'珍品':12,'绝品':20};   // 菜的手艺钱：食物卖价低于手作，别靠下厨套银
+const COOK_RESTORE={'粗陋':1,'寻常':3,'精巧':5,'珍品':8,'绝品':12}; // 品质本身带来的精力回补
+const COOK_ENERGY_MIN=10;
+const COOK_ENERGY_MAX=50;
+const COOK_MAX_KINDS=6;
+const COOK_MAX_TOTAL=8;
+const COOK_INSPIRATION_MAX=120;
+const COOK_SYSTEM=[
+'你是文字游戏《带着系统去宫斗》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材、精力和一句“灵感”做一道吃食。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
+'',
+'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感，protagonist.skills.烹饪 是她的烹饪修为。',
+'【先判食材】先看这些食材放在一起是否合庖厨之理：荤素、主辅、调味是否相配，火候与做法能不能成立。',
+'- 合情理的，做正常菜式：dark=false。',
+'- 明显不合（生熟相冲、甜咸乱掺、把药材当菜、食材与灵感南辕北辙、该去腥的不去、该焯水的不焯），就做黑暗料理：dark=true。黑暗料理也要像一道真做出来的东西，不要写成“无法完成”。',
+'- 不要因为玩家写得少就判黑暗；只有食材与做法真的立不住才判。',
+'【品质】只能是：粗陋、寻常、精巧、珍品、绝品。食材新鲜、搭配得当、精力足、灵感具体、烹饪修为高，则品质高；反之则低。',
+'- 烹饪未习或很低时仍可做，但品质最多寻常；烹饪 20 以上才可能精巧，50 以上才可能珍品，80 以上才可能绝品。',
+'【成品】',
+'- name：2—8 个汉字，像宫里人会叫的菜名，不要引号；黑暗料理的名字也要像真菜名，可带一点不祥。',
+'- traits：1—3 项，每项 2—6 个汉字。正常菜写风味与性味（鲜香、清润、温补、酥烂、酸甜、解腻等）；黑暗料理写焦糊、腥气、苦涩、怪味、半生不熟之类。',
+'- description：一句，不超过 50 字，写色香味形，不写数值。',
+'- effect：一句，不超过 80 字，只写吃下去的口感与身体反应，不写具体数值（数值由前端结算）。正常菜可写“暖胃”“唇齿留香”；黑暗料理可写“腹中翻搅”“一时竟觉神清气爽”这类两可的话。',
+'- usable：true；pawnable：true（寻常吃食可典卖）。',
+'- dark：true 或 false。',
+'【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
+'{"name":"","quality":"精巧","traits":["鲜香","温补"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
+].join('\n');
+const CRAFT_SYSTEM=[
+'你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料、精力和一句“灵感”亲手做一件东西。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
+'',
+'【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感，protagonist.skills 是相关才艺。',
+'【用料】所有投入的材料必须是同一类（绣／香／药／花），不得跨类混用；category 取材料类。',
+'【品质】只能是：粗陋、寻常、精巧、珍品、绝品。',
+'- 材料品级高、份数足、精力多、灵感具体且与材料相合、相关才艺高，则品质高；反之则低。',
+'- 材料与灵感明显不合时降品，但仍须做出成品，不要拒绝。',
+'- 技艺门槛：绣作看女红，合香看香道，丸散看医术/药理，花作看莳花。相关技艺未习或很低时，成品仍可做，但品质最多寻常，effect 要写出将就、生涩或火候不足；相关技艺达到 50 才可能出珍品，达到 80 才可能出绝品。',
+'- 绝品极罕见：至少需要高档材料、足量精力、具体灵感与高才艺之一加持；没有就不给。',
+'【成品】',
+'- name：2—8 个汉字，古风，像宫里人会叫的名字，不要引号。',
+'- category：绣、香、药、花、杂 之一。',
+'- traits：1—3 项，每项 2—6 个汉字。可写风格（典雅、华丽、质朴、清冷、端方、俏皮、古拙）或性质（安神、提神、驱虫、活血、止血、润燥、解酒、致幻、剧毒、易燃、易碎、御赐、僭越）。traits 必须与 effect 一致。',
+'- description：一句，不超过 50 字，写它看起来、闻起来或摸起来如何，不要写数值。',
+'- effect：一句，不超过 80 字，写使用后的具体效果与代价。医药只写温和调理、缓解、救急；不得起死回生、不得保证怀孕、不得出现现代医学。剧毒、致幻、迷香只有在材料带毒性且灵感明确要求时才可出现，并写明败露、追查或反噬风险。',
+'- usable：能否实际使用、服用或生效；赠人不受此限。',
+'- pawnable：能否典卖；御赐、禁物、信物、剧毒之物为 false，寻常手作为 true。',
+'【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
+'{"name":"","category":"绣","quality":"精巧","traits":["典雅","安神"],"description":"","effect":"","usable":true,"pawnable":true}'
+].join('\n');
+
+function craftPushItemTo(s,item){ // 不依赖全局 state 的入库：供旧档迁移补入门材料
+  if(!s||!Array.isArray(s.inventory)||!item||!item.name)return null;
+  const it=itemFlags(Object.assign({count:1,note:''},item));
+  const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
+  if(it.count<=0)return null;
+  if(!it.crafted){
+    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted);
+    if(ex){ex.count=(Number(ex.count)||0)+it.count;return ex}
+  }
+  s.inventory.push(it);
+  return it;
+}
+function ensureCraftState(s){ // 旧档/新档：补 craft 状态；只补一次入门材料，不追溯历史成品
+  if(!s||typeof s!=='object')return;
+  if(!s.craft||typeof s.craft!=='object'||Array.isArray(s.craft))s.craft={v:1,history:[]};
+  if(!Array.isArray(s.craft.history))s.craft.history=[];
+  if(!s.craft.v)s.craft.v=1;
+  if(!s.craftV1){
+    s.craftV1=true;
+    if(!Array.isArray(s.inventory))s.inventory=[];
+    const hasMat=s.inventory.some(it=>craftIsMaterialItem(it)&&String(it.matKind||'')!=='食'); // 已有手作料就不补，厨下食材不算
+    if(CRAFT_STARTER_ON&&!hasMat){
+      for(const [name,count] of CRAFT_STARTER){
+        const meta=CRAFT_MATERIALS[name];if(!meta)continue;
+        craftPushItemTo(s,{name,count,note:'手作材料',usable:false,pawnable:true,src:'内务府',mat:true,matKind:meta.kind,matTier:meta.tier,matTags:meta.tags});
+      }
+    }
+  }
+}
+function ensureKitchenState(s){ // 小厨房与份例账：旧档补空账，不追溯补发本月例
+  if(!s||typeof s!=='object')return;
+  if(!s.kitchen||typeof s.kitchen!=='object'||Array.isArray(s.kitchen))s.kitchen={v:1,history:[]};
+  if(!Array.isArray(s.kitchen.history))s.kitchen.history=[];
+  if(!s.kitchen.v)s.kitchen.v=1;
+  if(!s.allowance||typeof s.allowance!=='object'||Array.isArray(s.allowance))s.allowance={month:''};
+}
+function craftInferMat(name,note){ // 按名字辨认别人送的净材料：明显是料才认；御赐、禁物、信物、已完工之物不算；材料库已有的名字不重复认
+  const s=String(name||'').trim();
+  const n=String(note||'');
+  if(!s||CRAFT_MATERIALS[s])return null;
+  if(/御赐|御前|先皇后|太后|不当|不裁|禁物|信物|已完工|私藏|密|旧函|手串|抄本|谱|帖|帕$|油$|手膏/.test(s+n))return null;
+  if(ITEM_FOOD_RE.test(s))return null; // 吃食不认作材料：桂花糕、玫瑰酥别被当成花材香料
+  if(/香末|香屑|香粉|香料|香饼|香块|线香|盘香|熏香|安息香|苏合香|沉香|檀香|龙脑|麝香|乳香|松香|合香/.test(s))return{kind:'香',tier:/沉香|龙脑|麝香|苏合|安息/.test(s)?3:2,tags:['香']};
+  if(/绢|缎|绫|绸|帛|纱|素罗|轻罗|罗缎|绣线|彩线|金线|丝线|绒线|衣料/.test(s))return{kind:'绣',tier:/金线|锦/.test(s)?2:1,tags:['布帛']};
+  if(/药材|药粉|药末|药露|黄芪|当归|茯苓|甘草|白芍|川芎|川贝|三七|酸枣仁|枸杞|人参|阿胶|燕窝/.test(s))return{kind:'药',tier:/人参|阿胶|燕窝|三七/.test(s)?2:1,tags:['药']};
+  if(/干花|干桂|桂花|茉莉|白菊|黄菊|红梅|腊梅|荷花|芙蓉|忍冬|花瓣|干梅|桃枝|梅枝/.test(s))return{kind:'花',tier:1,tags:['花']};
+  return null;
+}
+function craftIsMaterialItem(it){ // 材料判定：有 mat 标记，或名字在材料库中且不是同名成品
+  return !!(it&&it.name&&(it.mat||(CRAFT_MATERIALS[it.name]&&!it.crafted)));
+}
+function craftMaterialMeta(name){
+  const key=String(name||'').trim();
+  if(CRAFT_MATERIALS[key])return CRAFT_MATERIALS[key];
+  const it=(state&&Array.isArray(state.inventory))?state.inventory.find(x=>x&&x.name===key&&craftIsMaterialItem(x)):null;
+  if(!it)return null;
+  return {kind:it.matKind||'杂',tier:Number(it.matTier)||1,tags:Array.isArray(it.matTags)?it.matTags:[]};
+}
+function craftInventoryCount(name,s){
+  s=s||state;
+  if(!s||!Array.isArray(s.inventory))return 0;
+  return s.inventory.reduce((a,it)=>a+((it&&it.name===name&&craftIsMaterialItem(it))?(Number(it.count)||0):0),0);
+}
+function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的东西；同名材料合并计数
+  if(!state||!Array.isArray(state.inventory))return [];
+  const byName={};
+  for(const it of state.inventory){
+    const n=Number(it&&it.count)||0;
+    if(n<=0||!craftIsMaterialItem(it))continue;
+    if(String(it.matKind||'')==='食')continue; // 厨下食材不进手作面板
+    const cat=CRAFT_MATERIALS[it.name]||{};
+    if(!byName[it.name]){
+      byName[it.name]={
+        name:it.name,count:0,
+        kind:it.matKind||cat.kind||'杂',
+        tier:Number(it.matTier)||Number(cat.tier)||1,
+        tags:(Array.isArray(it.matTags)&&it.matTags.length)?it.matTags:(cat.tags||[])
+      };
+    }
+    byName[it.name].count+=n;
+  }
+  return Object.keys(byName).map(k=>byName[k]);
+}
+function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data}
+  const errs=[];
+  if(!state||!state.protagonist)errs.push('尚未开局');
+  const rawMats=Array.isArray(input&&input.materials)
+    ? input.materials
+    : (input&&input.materials&&typeof input.materials==='object'
+      ? Object.keys(input.materials).map(name=>({name,count:input.materials[name]}))
+      : []);
+  if(!rawMats.length)errs.push('至少放一样材料');
+  const mats=[],seen=new Set();
+  for(const x of rawMats){
+    const name=String((x&&x.name)||x||'').trim();
+    if(!name)continue;
+    const count=Math.max(1,Math.round(Number(x&&x.count)||1));
+    if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
+    seen.add(name);
+    const meta=craftMaterialMeta(name);
+    if(!meta){errs.push('「'+name+'」不是可用的手作材料');continue}
+    const have=craftInventoryCount(name);
+    if(have<count)errs.push('「'+name+'」不够（有 '+have+' 份，需 '+count+' 份）');
+    mats.push({name,count,kind:meta.kind||'杂',tier:Number(meta.tier)||1,tags:Array.isArray(meta.tags)?meta.tags:[]});
+  }
+  if(mats.length>CRAFT_MAX_KINDS)errs.push('材料至多 '+CRAFT_MAX_KINDS+' 种');
+  const kinds=[];for(const m of mats)if(!kinds.includes(m.kind))kinds.push(m.kind);
+  if(kinds.length>1)errs.push('做一类东西只能用同类材料（'+kinds.join('、')+' 不能混用）');
+  const total=mats.reduce((a,m)=>a+m.count,0);
+  if(total>CRAFT_MAX_TOTAL)errs.push('材料总数至多 '+CRAFT_MAX_TOTAL+' 份');
+  const energy=Math.round(Number(input&&input.energy));
+  if(!Number.isFinite(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
+  if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
+  const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
+  if(!inspiration)errs.push('先写一句灵感');
+  if(inspiration.length>CRAFT_INSPIRATION_MAX)errs.push('灵感最多 '+CRAFT_INSPIRATION_MAX+' 字');
+  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
+}
+function craftBuildPayload(data){
+  const p=(state&&state.protagonist)||{};
+  const sk=p.skills||{},relevant={};
+  for(const k in sk)if(/女红|香道|医术|药理|莳花|画|书/.test(k))relevant[k]=sk[k];
+  return {
+    time:fmtTime(),
+    place:(state&&state.location)||'',
+    protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),skills:relevant},
+    kind:(data.materials[0]&&data.materials[0].kind)||'杂', // 本次手作类别：同类不混用，取材料类
+    materials:data.materials.map(m=>({name:m.name,count:m.count,kind:m.kind,tier:m.tier,tags:m.tags})),
+    energy:data.energy,
+    inspiration:data.inspiration
+  };
+}
+function craftParseJson(raw){
+  const src=String(raw==null?'':raw);
+  const t=src.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
+  const a=t.indexOf('{'),b=t.lastIndexOf('}');
+  const fail=m=>{const e=new Error(m);e.raw=src;e.invalidJson=true;throw e};
+  if(a<0||b<=a)fail('手作结果不是完整 JSON');
+  try{return JSON.parse(t.slice(a,b+1))}catch(e){fail('手作结果 JSON 解析失败：'+e.message)}
+}
+function craftCleanText(v,max){
+  if(v&&typeof v==='object')v=v.text||v.content||v.value||'';
+  return String(v==null?'':v).replace(/\s+/g,' ').replace(/^["'“”‘’《》「」]+|["'“”‘’《》「」]+$/g,'').trim().slice(0,max);
+}
+function craftNormalizeQuality(q){
+  const s=String(q||'').trim();
+  if(CRAFT_QUALITY.includes(s))return s;
+  for(const k in CRAFT_QUALITY_ALIAS)if(s.includes(k))return CRAFT_QUALITY_ALIAS[k];
+  return '寻常';
+}
+function craftSkillValue(category){ // 手作对应的才艺：绣看女红、香看香道、药看医术/药理、花看莳花、杂取最高
+  const sk=(state&&state.protagonist&&state.protagonist.skills)||{};
+  const keys=category==='绣'?['女红']:category==='香'?['香道']:category==='药'?['医术','药理']:category==='花'?['莳花']:['女红','香道','医术','药理','莳花'];
+  let v=0;
+  for(const k of keys){const key=skillKeyIn(sk,k);if(key)v=Math.max(v,Number(sk[key])||0)}
+  return v;
+}
+function craftCapQuality(q,category){ // 前端硬封顶：技艺未习最多寻常，20—49最多精巧，50—79最多珍品，80以上才可能绝品
+  const v=craftSkillValue(category);
+  const cap=v>=80?4:v>=50?3:v>=20?2:1;
+  const idx=Math.max(0,CRAFT_QUALITY.indexOf(q));
+  return CRAFT_QUALITY[Math.min(idx,cap)];
+}
+function craftNormalizeTraits(v){
+  const raw=(Array.isArray(v)?v:String(v==null?'':v).split(/[、,，;；/|]+/)).map(x=>x&&typeof x==='object'?(x.name||x.trait||x.label||x.text||''):x);
+  const out=[];
+  for(const x of raw){
+    const t=String(x||'').replace(/\s+/g,'').replace(/^\[object Object\]$/,'').slice(0,8);
+    if(t&&!out.includes(t))out.push(t);
+    if(out.length>=3)break;
+  }
+  return out.length?out:['质朴'];
+}
+function craftNormalizeCategory(c,data){
+  const s=String(c||'').trim();
+  if(['绣','香','药','花','杂'].includes(s))return s;
+  if(/绣|织|帕|囊|屏|衣|线/.test(s))return '绣';
+  if(/香|熏|线香|露/.test(s))return '香';
+  if(/药|丹|丸|散|膏|汤/.test(s))return '药';
+  if(/花|草|枝/.test(s))return '花';
+  const kinds=((data&&data.materials)||[]).map(m=>m.kind);
+  for(const k of ['绣','香','药','花'])if(kinds.includes(k))return k;
+  return '杂';
+}
+function craftFallbackDescription(category,traits){
+  const t=traits[0]||'寻常';
+  const noun=category==='绣'?'针线':(category==='香'?'香物':(category==='药'?'丸散':'手作'));
+  return '一件'+t+'的'+noun+'，看得出是你亲手做的。';
+}
+function craftFallbackEffect(traits){
+  return '使用后显出「'+traits.join('、')+'」的性情，具体效用随情境而定。';
+}
+function craftParse(raw,data){
+  const obj=craftParseJson(raw);
+  const name=craftCleanText(obj.name,12);
+  if(!name)throw new Error('手作结果缺少名字');
+  const category=craftNormalizeCategory(obj.category,data);
+  const quality=craftCapQuality(craftNormalizeQuality(obj.quality),category);
+  const traits=craftNormalizeTraits(obj.traits);
+  const description=craftCleanText(obj.description,60)||craftFallbackDescription(category,traits);
+  const effect=craftCleanText(obj.effect||obj.useEffect||obj.use,100)||craftFallbackEffect(traits);
+  const usable=obj.usable!==false;
+  let pawnable=obj.pawnable!==false;
+  if(/剧毒|禁物|御赐|僭越|信物/.test(traits.join('')+description+effect))pawnable=false;
+  return {name,category,quality,traits,description,effect,usable,pawnable};
+}
+function craftMaterialValue(mats){ // 料钱：按材料品级与份数折算
+  return (mats||[]).reduce((a,m)=>{
+    const tier=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));
+    const n=Math.max(1,Math.round(Number(m&&m.count)||1));
+    return a+(CRAFT_MAT_VALUE[tier]||2)*n;
+  },0);
+}
+function craftValueParts(parsed,data){ // 估价＝料钱＋工钱：料看品级与份数，工钱看品质
+  const matValue=craftMaterialValue(data.materials);
+  const labor=CRAFT_QUALITY_VALUE[parsed.quality]||0;
+  return {matValue,labor,value:Math.max(1,Math.round(matValue+labor))};
+}
+function revalueCraftItem(it){ // 旧档手作按「料钱＋工钱」重估：耗料记作「名×N」，按名查材料品级（书画查纸价）
+  if(!it||!it.crafted)return;
+  let matValue=0;
+  for(const raw of (Array.isArray(it.materials)?it.materials:[])){
+    const m=/^(.+?)\s*[×xX]\s*(\d+)$/.exec(String(raw||'').trim());
+    const name=(m?m[1]:String(raw||'')).trim();
+    const n=m?Math.max(1,Math.round(Number(m[2])||1)):1;
+    let unit=0;
+    const meta=CRAFT_MATERIALS[name];
+    if(meta)unit=CRAFT_MAT_VALUE[Math.max(1,Math.min(4,Math.round(Number(meta.tier)||1)))]||2;
+    else{const paper=STUDIO_PAPERS.find(pp=>pp.name===name);if(paper)unit=Number(paper.cost)||0}
+    matValue+=unit*n;
+  }
+  it.matValue=matValue;
+  it.labor=CRAFT_QUALITY_VALUE[it.quality]||0;
+  it.craftValue=Math.max(1,Math.round(it.matValue+it.labor));
+}
+function craftConsumeMaterials(s,mats){
+  for(const m of mats){
+    let left=m.count;
+    for(let i=(s.inventory||[]).length-1;i>=0&&left>0;i--){
+      const it=s.inventory[i];
+      if(!it||it.name!==m.name||!craftIsMaterialItem(it))continue;
+      const have=Number(it.count)||0;
+      const take=Math.min(have,left);
+      it.count=have-take;left-=take;
+      if(it.count<=0)s.inventory.splice(i,1);
+    }
+    if(left>0)throw new Error('材料「'+m.name+'」不足');
+  }
+}
+function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，才真正扣料、扣精力、入库
+  s=s||state;
+  for(const m of data.materials){
+    if(craftInventoryCount(m.name,s)<m.count)throw new Error('材料「'+m.name+'」不足');
+  }
+  if((Number(s.energy)||0)<data.energy)throw new Error('精力不足，手作未成');
+  craftConsumeMaterials(s,data.materials);
+  s.energy=Math.max(0,Math.round((Number(s.energy)||0)-data.energy));
+  const worth=craftValueParts(parsed,data);
+  const item={
+    name:parsed.name,count:1,
+    note:'手作·'+parsed.quality+'·'+parsed.traits.join('・'),
+    usable:parsed.usable,pawnable:parsed.pawnable,src:'手作',
+    crafted:true,category:parsed.category,quality:parsed.quality,traits:parsed.traits,
+    description:parsed.description,effect:parsed.effect,
+    inspiration:data.inspiration,
+    materials:data.materials.map(m=>m.name+'×'+m.count),
+    energy:data.energy,
+    maker:(s.protagonist&&s.protagonist.name)||'',
+    madeAt:fmtTime(),
+    matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
+  };
+  craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
+  if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
+    acquiredThisTurn.push({name:item.name,usable:item.usable,pawnable:item.pawnable});
+    if(typeof flushAcquired==='function')flushAcquired(); // 手作成品当场提示，不等下次结算
+  }
+  const c=s.craft=s.craft&&typeof s.craft==='object'?s.craft:{v:1,history:[]};
+  if(!Array.isArray(c.history))c.history=[];
+  c.history.push({turn:s.turn,time:fmtTime(),name:item.name,quality:item.quality,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration});
+  if(c.history.length>30)c.history=c.history.slice(-30);
+  c.lastItem={turn:s.turn,name:item.name,quality:item.quality,traits:item.traits,inspiration:item.inspiration}; // 供下一轮回合提醒主持人：成品可能对应任务，相赠时须落账兑现
+  if(typeof logXunAction==='function')logXunAction('手作·'+item.name);
+  if(typeof persistCurrent==='function')persistCurrent();
+  if(typeof markSafe==='function')markSafe();
+  if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
+  return item;
+}
+async function craftMake(input){ // 公开入口：失败不扣料、不扣精力
+  if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
+  const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
+  const v=craftValidate(input);
+  if(!v.ok){const e=new Error(v.errors[0]||'手作条件不足');e.craftErrors=v.errors;throw e}
+  const data=v.data;
+  const payload=craftBuildPayload(data);
+  const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
+  const raw=await callModel(userMsg,{
+    messages:[{role:'system',content:CRAFT_SYSTEM},{role:'user',content:userMsg}],
+    maxTokens:700,
+    expect:'craft'
+  });
+  if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
+  const parsed=craftParse(raw,data);
+  return craftCommit(data,parsed,s);
+}
+const Craft={ // 后端公开接口：供手作面板与调试台调用
+  quality:CRAFT_QUALITY,
+  energy:{min:CRAFT_ENERGY_MIN,max:CRAFT_ENERGY_MAX},
+  materials:craftMaterialsInBag,
+  meta:craftMaterialMeta,
+  validate:craftValidate,
+  make:craftMake,
+  parse:craftParse,
+  starter:CRAFT_STARTER.slice()
+};
+
+/* ============================================================ 小厨房
+   食材 + 精力 + 灵感 → 单独调模型裁定菜式；再离谱也要出成品，只是变成黑暗料理。 */
+function kitchenMetaOf(name){
+  const key=String(name||'').trim();
+  if(KITCHEN_MATERIALS[key]){
+    const k=KITCHEN_MATERIALS[key];
+    return {kind:'食',tier:Number(k.tier)||1,tags:['食'].concat(k.tags||[])};
+  }
+  const c=CRAFT_MATERIALS[key];
+  if(c&&KITCHEN_SHARED.indexOf(key)>=0)return {kind:'食',tier:Number(c.tier)||1,tags:['食'].concat(c.tags||[])};
+  return null;
+}
+function kitchenMaterialsInBag(){ // 厨下可用的食材：同名合并计数
+  if(!state||!Array.isArray(state.inventory))return [];
+  const byName={};
+  for(const it of state.inventory){
+    const n=Number(it&&it.count)||0;
+    if(n<=0||!kitchenMetaOf(it.name))continue;
+    const meta=kitchenMetaOf(it.name);
+    if(!byName[it.name])byName[it.name]={name:it.name,count:0,tier:meta.tier,tags:meta.tags};
+    byName[it.name].count+=n;
+  }
+  return Object.keys(byName).map(k=>byName[k]);
+}
+function cookSkillValue(){
+  const sk=(state&&state.protagonist&&state.protagonist.skills)||{};
+  const key=skillKeyIn(sk,'烹饪');
+  return key?Number(sk[key])||0:0;
+}
+function cookCapQuality(q){ // 前端硬封顶：烹饪 20 精巧、50 珍品、80 绝品
+  const v=cookSkillValue();
+  const cap=v>=80?4:v>=50?3:v>=20?2:1;
+  const idx=Math.max(0,COOK_QUALITY.indexOf(q));
+  return COOK_QUALITY[Math.min(idx,cap)];
+}
+function cookValidate(input){ // 只校验、不扣料
+  const errs=[];
+  if(!state||!state.protagonist)errs.push('尚未开局');
+  const rawMats=Array.isArray(input&&input.materials)
+    ? input.materials
+    : (input&&input.materials&&typeof input.materials==='object'
+      ? Object.keys(input.materials).map(name=>({name,count:input.materials[name]}))
+      : []);
+  if(!rawMats.length)errs.push('至少放一样食材');
+  const mats=[],seen=new Set();
+  for(const x of rawMats){
+    const name=String((x&&x.name)||x||'').trim();
+    if(!name)continue;
+    const count=Math.max(1,Math.round(Number(x&&x.count)||1));
+    if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
+    seen.add(name);
+    const meta=kitchenMetaOf(name);
+    if(!meta){errs.push('「'+name+'」不是厨下可用的食材');continue}
+    const have=craftInventoryCount(name);
+    if(have<count)errs.push('「'+name+'」不够（有 '+have+' 份，需 '+count+' 份）');
+    mats.push({name,count,kind:'食',tier:meta.tier,tags:meta.tags});
+  }
+  if(mats.length>COOK_MAX_KINDS)errs.push('食材至多 '+COOK_MAX_KINDS+' 种');
+  const total=mats.reduce((a,m)=>a+m.count,0);
+  if(total>COOK_MAX_TOTAL)errs.push('食材总数至多 '+COOK_MAX_TOTAL+' 份');
+  const energy=Math.round(Number(input&&input.energy));
+  if(!Number.isFinite(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
+  if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
+  const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
+  if(!inspiration)errs.push('先写一句灵感');
+  if(inspiration.length>COOK_INSPIRATION_MAX)errs.push('灵感最多 '+COOK_INSPIRATION_MAX+' 字');
+  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
+}
+function cookBuildPayload(data){
+  const p=(state&&state.protagonist)||{};
+  const sk=p.skills||{},relevant={};
+  for(const k in sk)if(/烹饪|药理|医术/.test(k))relevant[k]=sk[k];
+  return {
+    time:fmtTime(),place:'小厨房',
+    protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),skills:relevant},
+    materials:data.materials.map(m=>({name:m.name,count:m.count,tier:m.tier,tags:m.tags})),
+    energy:data.energy,inspiration:data.inspiration
+  };
+}
+function cookParse(raw,data){
+  const obj=craftParseJson(raw);
+  const name=craftCleanText(obj.name,12);
+  if(!name)throw new Error('菜式缺少名字');
+  const quality=cookCapQuality(craftNormalizeQuality(obj.quality));
+  const traits=craftNormalizeTraits(obj.traits);
+  const description=craftCleanText(obj.description,60)||`一道${traits[0]||'寻常'}的${data.materials[0]?data.materials[0].name:'家常'}菜。`;
+  const effect=craftCleanText(obj.effect||obj.taste,100)||'入口之后，滋味一时说不清。';
+  const dark=obj.dark===true||traits.some(t=>/焦糊|腥|馊|苦涩|怪味|夹生/.test(t));
+  const usable=obj.usable!==false;
+  const pawnable=obj.pawnable!==false;
+  return {name,quality,traits,description,effect,dark,usable,pawnable};
+}
+function cookValueParts(parsed,data){ // 菜的估价与精力回补：品质、投入精力、食材三者一起算
+  const matValue=craftMaterialValue(data.materials);
+  const labor=parsed.dark?0:(COOK_LABOR[parsed.quality]||0); // 做坏了没手艺钱，只当半价料处理
+  const eBase=COOK_RESTORE[parsed.quality]||0;
+  const eLabor=Math.round((Number(data.energy)||0)/10);
+  const eMat=Math.min(6,(data.materials||[]).reduce((a,m)=>a+Math.max(0,(Number(m.tier)||1)-1)*(Number(m.count)||1),0));
+  return {
+    matValue,labor,value:Math.max(1,Math.round(parsed.dark?matValue*0.5:matValue+labor)),
+    cookEnergy:parsed.dark?0:Math.max(0,eBase+eLabor+eMat),
+    eBase,eLabor,eMat
+  };
+}
+function revalueCookItem(it){ // 旧档菜式按同一套重估：耗料记作「名×N」，品级查厨下食材表
+  if(!it||!it.cook)return;
+  const rows=Array.isArray(it.materials)?it.materials:[];
+  let matValue=0,eMat=0;
+  for(const raw of rows){
+    const m=/^(.+?)\s*[×xX]\s*(\d+)$/.exec(String(raw||'').trim());
+    const name=(m?m[1]:String(raw||'')).trim();
+    const n=m?Math.max(1,Math.round(Number(m[2])||1)):1;
+    const meta=kitchenMetaOf(name)||craftMaterialMeta(name);
+    const tier=Math.max(1,Math.min(4,Math.round(Number(meta&&meta.tier)||1)));
+    matValue+=(CRAFT_MAT_VALUE[tier]||2)*n;
+    eMat+=Math.max(0,tier-1)*n;
+  }
+  eMat=Math.min(6,eMat);
+  const labor=it.dark?0:(COOK_LABOR[it.quality]||0);
+  it.matValue=matValue;it.labor=labor;
+  it.craftValue=Math.max(1,Math.round(it.dark?matValue*0.5:matValue+labor));
+  it.cookEnergy=it.dark?0:(COOK_RESTORE[it.quality]||0)+Math.round((Number(it.energy)||0)/10)+eMat;
+}
+function cookCommit(data,parsed,s){
+  s=s||state;
+  for(const m of data.materials){
+    if(craftInventoryCount(m.name,s)<m.count)throw new Error('食材「'+m.name+'」不足');
+  }
+  if((Number(s.energy)||0)<data.energy)throw new Error('精力不足，菜未做成');
+  craftConsumeMaterials(s,data.materials);
+  s.energy=Math.max(0,Math.round((Number(s.energy)||0)-data.energy));
+  const p=s.protagonist=s.protagonist||{};
+  p.skills=p.skills||{};
+  const oldSkill=Number(p.skills['烹饪'])||0;
+  const qIdx=Math.max(0,COOK_QUALITY.indexOf(parsed.quality));
+  const skillGain=1+(qIdx>=2?1:0);
+  p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
+  const worth=cookValueParts(parsed,data);
+  const cookEnergy=worth.cookEnergy;
+  const item={
+    name:parsed.name,count:1,kind:'食物',
+    note:'小厨房·'+parsed.quality+(parsed.dark?'·黑暗料理':'')+'·'+parsed.traits.join('・'),
+    usable:true,pawnable:true,src:'小厨房',
+    cook:true,dark:!!parsed.dark,quality:parsed.quality,traits:parsed.traits,
+    description:parsed.description,effect:parsed.effect,
+    inspiration:data.inspiration,
+    materials:data.materials.map(m=>m.name+'×'+m.count),
+    energy:data.energy,maker:p.name||'',madeAt:fmtTime(),
+    matValue:worth.matValue,labor:worth.labor,craftValue:worth.value,
+    cookEnergy,cookQi:!parsed.dark&&qIdx>=2,cookGlow:!parsed.dark&&qIdx>=4,
+    skillGain
+  };
+  craftPushItemTo(s,item);
+  if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
+    acquiredThisTurn.push({name:item.name,usable:true,pawnable:true});
+    if(typeof flushAcquired==='function')flushAcquired();
+  }
+  const k=s.kitchen=s.kitchen&&typeof s.kitchen==='object'?s.kitchen:{v:1,history:[]};
+  if(!Array.isArray(k.history))k.history=[];
+  k.history.push({turn:s.turn,time:fmtTime(),name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration,skillGain});
+  if(k.history.length>30)k.history=k.history.slice(-30);
+  k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
+  if(typeof logXunAction==='function')logXunAction('下厨·'+item.name);
+  if(typeof persistCurrent==='function')persistCurrent();
+  if(typeof markSafe==='function')markSafe();
+  if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
+  item.skillGain=skillGain;
+  return item;
+}
+async function cookMake(input){
+  if(abortCtrl)throw new Error('已有请求正在进行，稍候再下厨');
+  const s=state;
+  const v=cookValidate(input);
+  if(!v.ok){const e=new Error(v.errors[0]||'下厨条件不足');e.cookErrors=v.errors;throw e}
+  const data=v.data;
+  const payload=cookBuildPayload(data);
+  const userMsg='请按规则裁定这道菜。输入：'+JSON.stringify(payload);
+  const raw=await callModel(userMsg,{
+    messages:[{role:'system',content:COOK_SYSTEM},{role:'user',content:userMsg}],
+    maxTokens:700,
+    expect:'craft'
+  });
+  if(state!==s)throw new Error('下厨期间存档已切换，菜式未入库');
+  const parsed=cookParse(raw,data);
+  return cookCommit(data,parsed,s);
+}
+const Cook={
+  quality:COOK_QUALITY,
+  energy:{min:COOK_ENERGY_MIN,max:COOK_ENERGY_MAX},
+  materials:kitchenMaterialsInBag,
+  meta:kitchenMetaOf,
+  validate:cookValidate,
+  make:cookMake,
+  parse:cookParse
+};
+
+const WL_HIGH_RANKS = {
+  '贵妃':'正二品 贵妃','贤妃':'从二品 贤妃','良妃':'从二品 良妃','淑妃':'从二品 淑妃',
+  '德妃':'从二品 德妃','妃':'正三品 妃','贵嫔':'正四品 贵嫔','嫔':'从四品 嫔'
+};
+const WL_LOW_RANKS = {
+  '贵人':'正五品 贵人','才人':'从五品 才人','美人':'正六品 美人','宝林':'从六品 宝林',
+  '常在':'正七品 常在','答应':'从七品 答应','选侍':'正八品 选侍','更衣':'从八品 更衣','采女':'正九品 采女'
+};
+
+function wlPick(a){return a[Math.floor(Math.random()*a.length)]}
+function wlInt(a,b){return a+Math.floor(Math.random()*(b-a+1))}
+function wlShuffle(a){const c=a.slice();for(let i=c.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=c[i];c[i]=c[j];c[j]=t}return c}
+function wlPickN(a,n){return wlShuffle(a).slice(0,n)}
+
+/* ============================================================ 每年新人（写死的年例）
+   每年正月上旬固定有一名新选秀女入宫；名字、位份、家世与性情都由前端生成，模型只演入场。
+   性情从“现存妃嫔里最少见的词条”起手，组合不得与任何在位者重样，避免满宫一个模子。 */
+const ANNUAL_RANKS={
+  high:['贵人','才人','美人'],
+  mid:['才人','美人','宝林','常在'],
+  low:['宝林','常在','答应','选侍','更衣','采女']
+};
+function consortPersonaScan(){
+  const freq={},combos=new Set();
+  PERSONA_ALL.forEach(t=>freq[t]=0);
+  const npcs=(state&&state.npcs)||{};
+  for(const id in npcs){
+    const n=npcs[id];
+    if(!n||rankScoreOf(n.rank)<=0)continue;
+    const tr=normalizePersona(npcTraits(n));
+    if(!tr.length)continue;
+    combos.add(tr.slice().sort().join('|'));
+    tr.forEach(t=>{freq[t]=(freq[t]||0)+1});
+  }
+  return {freq,combos};
+}
+function freshConsortPersona(){ // 冷门词条优先、组合唯一：新人的性情一眼能和旧人分开
+  const scan=consortPersonaScan();
+  const order=wlShuffle(PERSONA_ALL.slice()).sort((a,b)=>(scan.freq[a]||0)-(scan.freq[b]||0));
+  for(const first of order){
+    const out=[first];
+    for(const t of order){if(out.length>=3)break;if(personaCompatible(out,t))out.push(t)}
+    for(const n of [3,2]){
+      const pick=out.slice(0,n);
+      if(pick.length===n&&!scan.combos.has(pick.slice().sort().join('|')))return pick;
+    }
+  }
+  const out=[order[0]||'机敏'];
+  for(const t of wlShuffle(PERSONA_ALL)){if(out.length>=2)break;if(personaCompatible(out,t))out.push(t)}
+  return out;
+}
+function annualConsortName(short){
+  const used=new Set();
+  const npcs=(state&&state.npcs)||{};
+  for(const id in npcs){const n=npcs[id];used.add(id);if(!n)continue;if(n.name)used.add(n.name);if(n.realName)used.add(n.realName)}
+  for(const who in ((state&&state.relationships)||{}))used.add(who);
+  const me=state&&state.protagonist&&state.protagonist.name;
+  if(me)used.add(me);
+  let surname='';
+  for(const s of wlShuffle(WORLD_LIB.surnames.slice())){
+    if(!used.has(s+short)){surname=s;break}
+  }
+  if(!surname)surname=wlPick(WORLD_LIB.surnames);
+  let realName='';
+  for(const g of wlShuffle(WORLD_LIB.givenNames.slice())){
+    if(!used.has(surname+g)){realName=surname+g;break}
+  }
+  if(!realName)realName=surname+short;
+  return {name:surname+short,realName,surname};
+}
+function annualConsortIntake(){ // 每年一次；已在此年发过则不重复（读档、重进同一旬都安全）
+  if(!state)return null;
+  const year=Number(state.time&&state.time.year)||1;
+  if(Number(state.lastConsortYear)>=year)return null;
+  state.lastConsortYear=year;
+  const high=Math.random()<0.22;
+  const family=high?wlPick(WORLD_LIB.highFamilies):wlPick(WORLD_LIB.lowFamilies);
+  const pool=/宗室|勋贵/.test(family)?ANNUAL_RANKS.high
+    :/父任县令|书香|小吏|罪臣|医家|织户/.test(family)?ANNUAL_RANKS.mid:ANNUAL_RANKS.low;
+  const short=wlPick(pool);
+  const rank=WL_LOW_RANKS[short]||'正九品 采女';
+  const {name,realName}=annualConsortName(short);
+  const traits=freshConsortPersona();
+  const age=wlInt(15,19);
+  const goal=wlPick(['站稳脚跟，先看清谁说得上话','寻一位靠得住的姐姐','攒些体面，好在人前不怯','替母家探一探宫里的风向']);
+  const npc={known:false,metAt:fmtTime(),name,realName,rank,faction:'',age,
+    profile:{traits,biography:[{time:fmtTime(),text:`今岁选秀入宫，出身${String(family||'').split('，')[0]}`,src:'听说'}],impressions:{},recent:[],depth:'初识'},
+    hidden:{真实性情:personaLine(traits,'初入宫，锋芒还收着'),当前目标:goal,对主控:'新入宫，先看你在这宫里站得稳不稳'}};
+  npc.avatarCat='consort';
+  npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
+  npc.favor=clamp01_100(10+rankScoreOf(rank)*2+wlInt(-4,8));
+  npc.emperorStory=wlPick(['选秀时被帝多看了一眼，还没轮上说话','入宫那年正逢宫中办宴，只在席末露过一面','是太后宫里的人先提起的名字','没人替她说话，全凭家世与品貌入选']);
+  npc.arc='眼下的心思：'+wlPick(['先认全宫里的路，免得走错门','想寻个由头去给主位请安','攒着家里带来的体己，不敢乱花','听人说起宫里旧事，正琢磨真假']);
+  state.npcs=state.npcs||{};
+  state.npcs[name]=npc;
+  state.relationships=state.relationships||{};
+  state.relationships[name]={type:'好感',value:wlInt(0,8)};
+  secretAssign(name,traits); // 新人自带一两条隐秘：日后查证与读心的交付物
+  const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&rankScoreOf(f.leader)>=rankScoreOf(rank));
+  if(cands.length&&Math.random()<0.4){ // 有现成靠山就挂进去；没有就暂不入派系
+    const f=wlPick(cands);
+    npc.faction=f.name;
+    if(!f.members.includes(name))f.members.push(name);
+    pruneFactionMembers(f,state);
+  }
+  ensureNpcSkills(npc,name);
+  state.npcGoalCards=state.npcGoalCards||{};
+  state.npcGoalCards[name]=goal+'；下一步：先给主控递个话头，试她接不接';
+  addPending(`新入宫：${name}（${rank}，${traits.join('、')}）。尚未照面，宜往见或探她站哪一边`);
+  chronicleAdd(`${MONTHS[(state.time||{}).month]||''}，今岁选秀新人入宫：${name}，封${rank}，性情${traits.join('、')}。`);
+  maybeNewNpcFaction(); // 新人在册，旧人也可能借势另立门户
+  return npc;
+}
+
+function buildOpeningWorld(proto){
+  const d=wlPick(WORLD_LIB.dynasties);
+  const era=wlPick(d.eras);
+  const eraYear=wlInt(1,8);
+  const emperor={
+    name:d.surname+wlPick(WORLD_LIB.emperorNames),
+    age:wlInt(20,30),
+    traits:wlPick(WORLD_LIB.emperorTraits),
+    health:wlPick(WORLD_LIB.emperorHealth),
+    hobby:wlPick(WORLD_LIB.emperorHobbies)
+  };
+  if(proto.emperorPersona){emperor.persona=String(proto.emperorPersona).slice(0,1000);emperor.traits=''} // 玩家亲撰帝设：开局写入存档并清空随机性情——两者并存只会打架，帝设独大
+  const hasQueen=Math.random()<0.6;
+  const dowager=Math.random()<0.7?Object.assign({},wlPick(WORLD_LIB.dowagers)):null;
+  if(dowager&&!hasQueen)dowager.stance=dowager.stance.replace(/皇后/g,'主位');
+  const time={era,year:eraYear,month:3,xun:'上旬'};
+  const metAt=fmtTime(time);
+  const used=new Set([proto.name, emperor.name, dowager?dowager.title:'']);
+  const otherSurnames=WORLD_LIB.surnames.filter(x=>x!==d.surname);
+  const takeName=(make)=>{
+    for(let i=0;i<40;i++){const n=make();if(n&&!used.has(n)){used.add(n);return n}}
+    return make()+wlInt(2,9);
+  };
+  const makeConsortName=(short)=>{ // 本名不入称谓：称谓随位份（姓+位份），本名另取且长期不变
+    let surname=wlPick(otherSurnames),name='';
+    for(let i=0;i<40;i++){
+      const s=i?wlPick(otherSurnames):surname;
+      if(!used.has(s+short)){surname=s;name=s+short;break}
+    }
+    if(name)used.add(name);else{name=surname+short+wlInt(2,9);used.add(name)}
+    const realName=takeName(()=>surname+wlPick(WORLD_LIB.givenNames));
+    return{name,realName};
+  };
+
+  /* 宫殿：中宫固定椒房殿，其余高位各占一宫 */
+  const allPalaces=WORLD_LIB.palaces.slice();
+  const jiaofang=allPalaces.find(p=>p.name==='椒房殿');
+  const restPalaces=wlShuffle(allPalaces.filter(p=>p.name!=='椒房殿'));
+
+  const consorts=[];
+  const highTitles=wlPickN(['贵妃','贤妃','良妃','淑妃','德妃','妃','贵嫔','嫔','嫔','贵嫔'],wlInt(4,6));
+  let palaceIdx=0;
+  /* 性情发牌：整副词表洗一次、逐人发牌（用尽再重洗）——一局之内性情覆盖面广、不扎堆撞车 */
+  let personaDeck=[];
+  const dealPersona=n=>{
+    const out=[];
+    while(out.length<(n||2)){
+      if(!personaDeck.length)personaDeck=wlShuffle(PERSONA_ALL);
+      const t=personaDeck.pop();
+      if(personaCompatible(out,t))out.push(t);
+    }
+    return out;
+  };
+  if(hasQueen){
+    const surname=wlPick(otherSurnames.filter(x=>x!==proto.name.slice(0,1)));
+    const realName=takeName(()=>surname+wlPick(WORLD_LIB.givenNames));
+    const queenTraits=dealPersona(wlInt(2,3));
+    const queen={name:takeName(()=>'皇后'+surname+'氏'), realName, rank:'正一品 皇后', short:'皇后',
+      age:wlInt(21,29), palace:jiaofang, isQueen:true, faction:'',
+      traits:queenTraits,
+      family:wlPick(WORLD_LIB.highFamilies),
+      hidden:{真实性情:personaLine(queenTraits,'最重中宫体面'), 当前目标:'稳住六宫次序，不让任何一派坐大', 对主控:'尚未留意'}};
+    consorts.push(queen);
+  }
+  for(const short of highTitles){
+    const palace=restPalaces[palaceIdx++];
+    if(!palace)break;
+    const rank=WL_HIGH_RANKS[short];
+    const {name,realName}=makeConsortName(short);
+    const traits=dealPersona(wlInt(2,3));
+    consorts.push({name, realName, rank, short, age:wlInt(18,30), palace, isQueen:false, faction:'',
+      traits,
+      family:wlPick(WORLD_LIB.highFamilies),
+      hidden:{
+        真实性情:personaLine(traits),
+        当前目标:wlPick(['争一争圣心','守住现有位份','扶持自己人','看清宫里谁可用']),
+        对主控:'新入宫的低位妃嫔，先看主控的分量与用处'
+      }});
+  }
+
+  /* 低位妃嫔：分居各宫侧殿 */
+  const lowTitles=wlPickN(Object.keys(WL_LOW_RANKS),wlInt(6,8));
+  const highForLow=consorts.filter(c=>!c.isQueen);
+  for(const short of lowTitles){
+    const rank=WL_LOW_RANKS[short];
+    const {name,realName}=makeConsortName(short);
+    const main=wlPick(highForLow);
+    const traits=dealPersona(wlInt(2,3));
+    consorts.push({name, realName, rank, short, age:wlInt(15,27), palace:main.palace, isQueen:false,
+      faction:'', mainName:main.name,
+      traits,
+      family:wlPick(WORLD_LIB.lowFamilies),
+      hidden:{
+        真实性情:personaLine(traits),
+        当前目标:wlPick(['熬出资历','攀上一门靠山','攒些银钱','不被人踩下去']),
+        对主控:'同是低位，既可能结伴，也可能先踩一脚'
+      }});
+  }
+
+  /* 派系：由高位妃嫔领衔 */
+  const leaders=wlShuffle(consorts.filter(c=>c.isQueen||WL_HIGH_RANKS[c.short]));
+  const factionCount=Math.min(3,Math.max(2,leaders.length));
+  const factions=[];
+  for(let i=0;i<factionCount;i++){
+    const leader=leaders[i];if(!leader)break;
+    const name=leader.isQueen?'中宫':leader.palace.name+'一系';
+    const f={name,leader:leader.name,
+      stance:leader.isQueen?'主和':wlPick(WORLD_LIB.factionStances),
+      goal:leader.isQueen?'稳住中宫':wlPick(WORLD_LIB.factionGoals),members:[]};
+    leader.faction=name;
+    const memberPool=consorts.filter(x=>x!==leader&&!x.isQueen&&!leaders.includes(x));
+    for(const c of wlPickN(memberPool,wlInt(2,3))){
+      if(!c.faction){c.faction=name;f.members.push(c.name)}
+    }
+    factions.push(f);
+  }
+  for(const c of consorts){
+    if(!c.faction&&factions.length&&Math.random()<0.35)c.faction=wlPick(factions).name;
+  }
+
+  /* 主控居所：选一位非皇后的高位主位 */
+  const mainCandidates=consorts.filter(c=>!c.isQueen&&WL_HIGH_RANKS[c.short]);
+  const main=wlPick(mainCandidates);
+  const hall=/官女子/.test(proto.rank||'')?'配殿':'侧殿';
+  const location=main.palace.name+hall;
+
+  /* 皇嗣 */
+  const maxConsortAge=Math.max(...consorts.map(c=>c.age));
+  const maxHeirAge=Math.min(12,emperor.age-14,maxConsortAge-14);
+  const heirCount=maxHeirAge<0?0:wlPick([0,0,1,1,1,2,2,3]);
+  const heirs=[];
+  const usedHeirGiven=new Set();
+  for(let i=0;i<heirCount;i++){
+    const age=wlInt(0,maxHeirAge);
+    const mothers=consorts.filter(c=>c.age>=age+14);
+    if(!mothers.length)continue;
+    const mother=wlPick(mothers);
+    let given=wlPick(WORLD_LIB.heirGiven.filter(g=>!usedHeirGiven.has(g)));
+    if(!given)continue;
+    usedHeirGiven.add(given);
+    heirs.push({name:d.surname+given, given, gender:Math.random()<0.6?'皇子':'皇女',
+      age, mother:mother.name, traits:wlPick(WORLD_LIB.heirTraits),
+      学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:wlInt(40,80)});
+  }
+
+  /* 关键下人 */
+  const eunuch=wlPick(WORLD_LIB.eunuchs);
+  const guard=wlPick(WORLD_LIB.guards);
+  const headMaid=wlPick(WORLD_LIB.headMaids);
+  const physician=wlPick(WORLD_LIB.physicians);
+  const maids=wlPickN(WORLD_LIB.maids.filter(m=>m.name!==headMaid.name),2);
+
+  const npcs={};
+  const rels={};
+  const addNpc=(name,rank,faction,traits,family,hidden,depth='初识',known=false,realName='',age=null)=>{
+    if(!name||npcs[name])return;
+    npcs[name]={known, metAt, name, rank, faction, realName, age,
+      profile:{traits:normalizePersona(traits||[]), biography:family?[{time:metAt,text:`出身${family}`,src:'亲见'}]:[], impressions:{}, recent:[], depth},
+      hidden:hidden||{}};
+  };
+  const addRelRaw=(who,val)=>{if(who&&!rels[who])rels[who]=val};
+  const addRel=(who,type,value)=>addRelRaw(who,{type,value:clamp01_100(value)});
+
+  addNpc('皇帝','皇帝','',[emperor.traits],'',{
+    真实性情:emperor.traits, 在意:'旧物与“不取”；最厌被人拿命做局', 当前目标:'前朝与后宫都求一个稳', 对主控:'尚未留意'
+  },'听说',true,emperor.name,emperor.age);
+  addRel('皇帝','宠爱',0);
+
+  if(dowager){
+    addNpc('太后','太后','',[dowager.personality],dowager.family,{
+      真实性情:dowager.personality, 健康:dowager.health, 当前目标:dowager.stance, 对主控:'先看行事，不急着表态'
+    },'听说',true,'',50);
+    addRel('太后','好感',wlInt(0,20));
+  }
+
+  for(const c of consorts){
+    addNpc(c.name,c.rank,c.faction,c.traits,c.family,c.hidden,c.isQueen?'听说':'初识',c.isQueen,c.realName,c.age);
+    const np=npcs[c.name];
+    if(np){ // 帝与妃嫔各有一笔账：帝宠、旧事、眼下的事
+      const kids=heirs.filter(h=>h.mother===c.name).length;
+      np.child=kids>0;
+      np.favor=clamp01_100(8+rankScoreOf(c.rank)*2+(c.isQueen?22:0)+(kids?10:0)+wlInt(-6,10));
+      const tt=normalizePersona(c.traits||[]).join('');
+      np.emperorStory=c.isQueen?'中宫多年，帝待她以礼，敬多于亲'
+        :(/温厚|柔婉|细腻/.test(tt)?'曾侍过帝一场病，此后逢年节总记得她一句'
+        :(/骄矜|好胜|清傲/.test(tt)?'母家势大，入宫那年十里红妆，帝也给过三分体面'
+        :(kids?'膝下有子女，帝偶尔会问起孩子':'入宫几年，不功不过，牌子时有时无')));
+      np.arc='眼下的心思：'+wlPick(['为入冬的份例与人别苗头','盯着中宫行事的分寸，想寻个错处','替母家求一件事，还没寻着由头','与新入宫的人暗中较劲','想把养在名下的孩子往前推一步','称病避着，不肯站队']);
+    }
+    if(c.isQueen)addRel(c.name,'好感',wlInt(0,15));
+  }
+  for(const h of heirs){
+    addNpc(h.name,'皇嗣','',[h.traits],`生母${h.mother}`,{
+      生母:h.mother, 性情:h.traits, 对主控:'尚不熟悉'
+    },'初识',false,'',h.age);
+  }
+  for(const [role,person] of [['太监总管',eunuch],['侍卫总领',guard],['掌事姑姑',headMaid],['太医',physician]]){
+    addNpc(person.name,role,'',[person.personality],'',{
+      真实性情:person.personality, 对主控:'新主子的分量还看不准，先守着本分'
+    },'初识',false,'',role==='太医'?40:role==='掌事姑姑'?38:role==='侍卫总领'?25:35);
+  }
+  for(const m of maids){
+    addNpc(m.name,'宫女','',[m.personality],'',{
+      真实性情:m.personality, 对主控:'刚分到新主子，且看主控待下人如何'
+    },'初识',false,'',18);
+  }
+
+  /* 主线：入梦定途，路线在此不生成；由入梦选择后 startMainLine 落账 */
+
+  /* 初始行囊 */
+  const inventory=[
+    {name:'家传玉佩',count:1,note:'贴身之物，不典不卖',pawnable:false,usable:false,src:'家中所赠'},
+    {name:'素缎帕子',count:2,note:'',pawnable:true,usable:false,src:'行囊'},
+    {name:'宫花一匣',count:1,note:'入宫时内务府所发',pawnable:true,usable:false,src:'内务府'}
+  ];
+  if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
+
+  const protagonist=JSON.parse(JSON.stringify(proto));
+  protagonist.maids=maids.map(m=>m.name);
+  protagonist.points=protagonist.points||0;
+  protagonist.health=protagonist.health||'康健';
+  protagonist.salary=`每月${monthlySalaryFor(protagonist.rank)}两，月初份例领取`;
+  protagonist.special='宫斗系统已激活；首个主线任务见剧情账';
+  protagonist.security='入口两道手，药食先验';
+  protagonist.settleRule='并行多事时主收益打折＋一项附带收益';
+
+  const state={
+    game:'带着系统去宫斗', saveVersion:'web-2', turn:0,
+    time, location, lastNode:`选秀入宫，居${location}`,
+    energy:100, energyWarned:false, mealCount:0,
+    bedchamber:{log:[],last:null,seq:0}, pregnancy:null, postpartumUntil:0, xunIntent:null,
+    heirs:heirs.map((h,i)=>({id:'h-init-'+i,name:h.name,gender:h.gender,age:h.age,birthTurn:-h.age*24,
+      mother:h.mother,raisedBy:h.mother,traits:[h.traits],health:'康健',
+      学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖']})),
+    world:{
+      dynasty:d.name, surname:d.surname, era, year:eraYear, years:d.years, flavor:d.flavor,
+      emperor, dowager: dowager?{title:dowager.title, family:dowager.family, personality:dowager.personality, health:dowager.health, stance:dowager.stance}:null,
+      factions:factions.map(f=>f.name),
+      factionLeaders:factions.map(f=>({name:f.name, leader:f.leader, stance:f.stance, goal:f.goal})),
+      mainConsort:main.name, mainPalace:main.palace.name, residence:location,
+      heirs:heirs.length?heirs.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣',
+      keyServants:[eunuch.name,guard.name,headMaid.name,physician.name]
+    },
+    protagonist, npcs, relationships:rels,
+    system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
+    inventory, items:{}, pending:[{t:`向主位${main.name}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
+    plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
+    chronicle:[{time:fmtTime(time),text:`选秀入宫，初封${proto.rank}，居${location}；宫斗系统激活，入梦相问。`}],
+    plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
+    npcGoalCards:{
+      [main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`,
+      '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁选秀的新人里有没有可留意者`,
+      ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先试探新入宫的低位妃嫔`}:{})
+    },
+    recentConfirmedFacts:[
+      `${d.name}${era}${eraYear}年三月上旬入宫，初封${proto.rank}，居${location}，主位${main.name}`,
+      `当今帝${emperor.name}，${emperor.traits}`,
+      `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
+      '宫斗系统入梦相问，命途待定'
+    ],
+    nextStep:'从住处安排第一旬生活重心'
+  };
+
+  /* 开局头像：按身份、年龄与性情为每人（含主控）分配一张，全档不重复 */
+  {const heirCat={};heirs.forEach(h=>heirCat[h.name]=(h.gender==='皇子'?'prince':'princess'));
+   const assign=[{who:'__me__',cat:avatarCatFor(state,'__me__',protagonist.rank)||'consort',traits:protagonist.personality,age:protagonist.age}];
+   for(const id in npcs){
+     const cat=heirCat[id]||avatarCatFor(state,id,npcs[id].rank)||'consort';
+     npcs[id].avatarCat=cat; // 记下发放时的身份池：皇嗣等泛称旧档回读时仍按皇子/皇女校验
+     assign.push({who:id,cat,traits:npcTraits(npcs[id]),age:npcs[id].age});
+   }
+   const dealt=dealAvatars(assign,cr.avatar?[AV(cr.avatar)]:[]); // 玩家选定的脸优先占位，其余按池分发、全局不重复
+   protagonist.avatar=cr.avatar?AV(cr.avatar):(dealt['__me__']||'');
+   for(const id in npcs)npcs[id].avatar=dealt[id];}
+
+  /* 开局隐秘：每个在册人物自带一两条秘密，是日后查证线与读心笺的交付物 */
+  state.secrets=[];state.secretSeq=0;
+  for(const id in npcs)if(npcs[id]&&npcs[id].rank)secretAssignS(state,id,npcTraits(npcs[id]));
+
+  /* 开局正文 */
+  const closing=wlPick([
+    '你站在殿门前，忽然明白，从今往后，每一步都要自己走。',
+    '宫墙很高，春日的日头落在檐角。你攥了攥袖口，没有回头。',
+    '远处传来更漏声。你知道自己没有退路，也不打算退。',
+    '风从廊下过，吹动新换的宫装。你把腰背挺直了些。'
+  ]);
+  const maidFlavor=wlPick([
+    '宫人手脚麻利，话却不多；你看得出来，这些人还在看你这个新主子的分量。',
+    '两个宫女一个爱笑，一个沉静，替你归置箱笼时，眼睛都往那几匹料子上瞟。',
+    '掌事姑姑说话滴水不漏，问一句答一句，倒把宫里的规矩先摆在了前头。'
+  ]);
+  const familyLabel=(protagonist.family||'').split('：')[0]||'寒门';
+  const heirLine=heirs.length
+    ? heirs.slice(0,2).map(h=>`${h.gender}${h.name}${h.age}岁，养在${h.mother}名下`).join('；')
+    : (hasQueen?'皇后膝下犹空':'宫中膝下犹空');
+  const factionLine=factions.length?factions.map(f=>f.name).join('、')+'各有各的往来':'六宫表面和气';
+  const paras=[
+    `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁，${emperor.traits}。`,
+    `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${protagonist.rank}，居${location}，主位${main.name}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
+    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。主位${main.name}遣人传话，说今日不必过去，明日晨起再叙。你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
+    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“小主”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
+    `【宫斗系统】激活。那声音只说了一句：今夜入梦，我要问你几句话。它不疾不徐，只有你一个人听得见。`,
+    closing
+  ];
+  const text=paras.join('\n\n');
+  const tutorial=[
+    {title:'入宫',depth:'',text:[paras[0],paras[1],paras[5]].join('\n\n'),unlock:[]},
+    {title:'六宫格局',depth:'听说',
+      text:paras[2]+'\n\n'+`掌事姑姑说，几处派系各有领头的人：${state.world.factionLeaders.map(f=>`${f.name}以${f.leader}为首`).join('；')}。这些名字先记下，往后遇上了，才知谁该敬、谁该避。`,
+      unlock:[main.name,...state.world.factionLeaders.map(f=>f.leader),...heirs.map(h=>h.name)]},
+    {title:'住处与身边人',depth:'初识',
+      text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
+      unlock:[headMaid.name,...maids.map(m=>m.name)]},
+    {title:'宫斗系统',depth:'',
+      text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点【局面】里的剧情账，或底下的「命途」，随时可看走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      unlock:[]},
+    {title:'第一旬',depth:'',
+      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，得先打听谁会——与相识之人交好，或问身边侍女。知道之后，才好登门求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
+      unlock:[]}
+  ];
+
+  const news=[
+    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}`,
+    `${factions.map(f=>f.name).join('、')}在宫中各有往来`,
+    heirs.length?`${heirs[0].gender}${heirs[0].name}${heirs[0].age}岁`:'宫中暂无皇嗣'
+  ].join('；')+'。';
+
+  const topSkill=Object.keys(protagonist.skills||{})[0];
+  const options=[
+    '往御花园散步，认一认宫中路径',
+    `去给主位${main.name}请安`,
+    '认一认身边宫人，理清宫务',
+    topSkill?`闭门修习才艺·${topSkill}`:'闭门修习才艺·读书习字'
+  ];
+
+  return {
+    state, text, tutorial,
+    news,
+    changes:[],
+    todo:[`向主位${main.name}请安`],
+    options
+  };
+}
+function unlockNpc(name,depth='听说'){ // 渐进解锁：听说过/打过交道后才进人物谱
+  if(!state||!state.npcs)return;
+  const n=state.npcs[name];if(!n)return;
+  n.known=true;
+  n.profile=n.profile||{traits:[],biography:[],impressions:{},recent:[],depth:'初识'};
+  if(depth)n.profile.depth=depth;
+  if(!state.relationships[name])state.relationships[name]={type:'好感',value:0};
+  if(depth==='听说'&&Array.isArray(n.profile.biography)&&!n.profile.biography.some(b=>b.src==='传闻')){
+    n.profile.biography.unshift({time:fmtTime(),text:'在宫中听人提起过此人',src:'传闻'});
+  }
+}
+
+const WHO_PLACEHOLDER=/^(宫中来人|来人|某人|某某|众人|宫人|宫女|太监|内侍|侍女|嬷嬷|姑姑|不详|未知|无名|此人|对方|旁人|无|你|我|主控)$/;
+function isPlaceholderWho(who){ // 「…」「某人」这类占位不是人：当作没写，交给 parts 与叙述去认人
+  const w=String(who==null?'':who).trim();
+  if(!w)return true;
+  if(/^[\s.。·…⋯、，,．\-—－_~～?？!！:：;；'"“”‘’*＊]+$/.test(w))return true;
+  return WHO_PLACEHOLDER.test(w);
+}
+function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「…」时，先认 parts 里的 say.who／拜访对象，再从叙述里认人
+  const raw=String((sc&&sc.who)||(p&&p.eventSource)||'').trim();
+  if(!isPlaceholderWho(raw))return raw;
+  const parts=Array.isArray(sc&&sc.parts)?sc.parts:[];
+  const isQuote=x=>/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x&&(x.type||x.t||x.role))||'').trim());
+  const partWho=[...new Set(parts.filter(x=>!isQuote(x)).map(x=>String((x&&x.who)||'').trim()).filter(w=>!isPlaceholderWho(w)))]; // quote 的 who 是原话者，不是对话对方
+  if(partWho.length===1)return partWho[0];
+  if(!isPlaceholderWho(sceneWhoHint))return sceneWhoHint; // 主动拜访：拜访对象比叙述里被提及的人更可靠
+  if(partWho.length>1)return partWho[0]; // 一轮里几个人都开了口：认最先开口的那个
+  const line=[String((sc&&sc.line)||''),...parts.map(x=>String((x&&x.text)||x||'')),String((p&&p.narrative)||'')].join(' ');
+  const npcs=(state&&state.npcs)||{},proto=String((state&&state.protagonist&&state.protagonist.name)||'');
+  let best='',bestHits=0,tie=false;
+  for(const id in npcs){
+    if(!id||id===proto)continue;
+    const n=npcs[id]||{};let hits=0;
+    for(const nm of [id,n.name,n.realName]){const s=String(nm||'').trim();if(s.length<2||s===proto)continue;const c=line.split(s).length-1;if(c>hits)hits=c}
+    if(!hits)continue;
+    if(hits>bestHits){best=id;bestHits=hits;tie=false}
+    else if(hits===bestHits)tie=true;
+  }
+  if(best&&(!tie||bestHits>=2))return best; // 只提到一个人，或其中一人被反复提起：就认这一个
+  return '宫中来人'; // 实在认不出：不把「…」当人名带进对话
+}
+function isServantWho(who){ // 通传引路一类：太监、宫女、嬷嬷——能开场，但不能一直占着对话人
+  const w=String(who||'').trim();if(!w)return false;
+  if(((state&&state.protagonist&&state.protagonist.maids)||[]).map(String).includes(w))return true; // 主控的配属宫女
+  const n=((state&&state.npcs)||{})[w]||{};
+  const name=String(n.realName||n.name||w),rank=String(n.rank||n.role||n.title||'');
+  const cls=avatarClassOf(name,rank);
+  if(cls==='eunuch'||cls==='maid'||cls==='matron')return true;
+  if(/公公|太监|内侍|宦官|宫女|宫人|侍女|姑姑|嬷嬷|首领/.test(name+' '+rank+' '+w))return true;
+  const lib=libAvatarCat(name);return lib==='eunuch'||lib==='maid'||lib==='matron';
+}
+function emperorSceneId(){ // 帝的存档键：档案、关系两处兜底，实在没有就用「皇帝」
+  const npcs=(state&&state.npcs)||{},rels=(state&&state.relationships)||{};
+  const isEmp=id=>(typeof UI!=='undefined'?UI.isEmperorId(id):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(id));
+  return Object.keys(npcs).find(isEmp)||Object.keys(rels).find(isEmp)||'皇帝';
+}
+function sceneHandoffTarget(parts,narr,cur){ // 该不该把对话人交回正主：帝已开口或已到场，宫人却还占着位置
+  const curW=String(cur||'').trim();if(!curW)return '';
+  const isEmpId=w=>typeof UI!=='undefined'?UI.isEmperorId(w):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(w||'').trim());
+  if(isEmpId(curW))return '';
+  if((parts||[]).some(p=>p&&p.who&&canonicalSceneWho(p.who)&&canonicalSceneWho(p.who)!==curW))return ''; // 模型自己标了换人：按它的标注分气泡，不猜
+  const says=(parts||[]).filter(p=>p&&p.type==='say').map(p=>String(p.text||'')).join(' ');
+  const acts=(parts||[]).filter(p=>p&&p.type==='act').map(p=>String(p.text||'')).join(' ');
+  const narrs=(parts||[]).filter(p=>p&&p.type==='narr').map(p=>String(p.text||'')).join(' ');
+  const strayEmp=(parts||[]).some(p=>p&&p.type==='say'&&/朕|寡人/.test(String(p.text||''))&&!isEmpId(p.who)); // 只有帝自称，却挂在旁人名下
+  if(strayEmp)return emperorSceneId();
+  if(!isServantWho(curW))return '';
+  const scene=String(narr||'')+' '+narrs+' '+acts;
+  const presence=/御案|御笔|御前|御览|御座|龙颜|龙袍|天子/.test(scene)||/(^|[。！？；\s])(陛下|皇上|圣上)[，,]/.test(says); // 「上首」是座次、「御书房／御膳房」是地方：都不等于帝在场
+  return presence?emperorSceneId():'';
+}
+function whoNamesOf(id){ // 一个人物的三种叫法：存档键、官称、本名
+  const n=((state&&state.npcs)||{})[id]||{};
+  return [id,n.name,n.realName].filter(Boolean).map(String).filter(s=>s.length>=2);
+}
+function servantOnStage(cur,narrAll){ // 场上那个宫人：旁白里正点到的人优先，其次本场唯一的宫人，再从旁白里认在册的人
+  const cast=(typeof sceneCtx!=='undefined'&&sceneCtx&&Array.isArray(sceneCtx.cast))?sceneCtx.cast:[];
+  const others=cast.filter(w=>w&&w!==cur);
+  for(const w of others){const id=canonicalSceneWho(w)||w;if(whoNamesOf(id).some(nm=>String(narrAll||'').includes(nm)))return id}
+  const servants=others.map(w=>canonicalSceneWho(w)||w).filter(id=>isServantWho(id));
+  if(servants.length===1)return servants[0];
+  const hits=[];
+  for(const id in ((state&&state.npcs)||{})){
+    if(!id||id===cur||!isServantWho(id))continue;
+    if(whoNamesOf(id).some(nm=>String(narrAll||'').includes(nm)))hits.push(id);
+  }
+  return hits.length===1?hits[0]:'';
+}
+function sceneHandoffAway(parts,narr,cur){ // 帝走了、留下的人接话：帝这一轮没开口，台词却在称「陛下」、自称「奴才」，就不能再挂在他名下
+  const curW=String(cur||'').trim();
+  const isEmp=w=>typeof UI!=='undefined'?UI.isEmperorId(w):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(w||'').trim());
+  if(!curW||!isEmp(curW))return '';
+  const says=(parts||[]).filter(p=>p&&p.type==='say');
+  if(!says.length)return '';
+  if(says.some(p=>/朕|寡人/.test(String(p.text||''))))return ''; // 帝这一轮真开了口
+  const servantish=t=>/陛下|皇上|圣上|万岁|圣驾|奴才|老奴|奴婢|小的/.test(String(t||''));
+  const empLabeled=says.filter(p=>(canonicalSceneWho(p.who)||'')===curW);
+  if(empLabeled.some(p=>!servantish(p.text)))return ''; // 帝标了名的台词不像宫人腔：帝还在这场上
+  const narrAll=[String(narr||''),...(parts||[]).filter(p=>p&&/narr/i.test(String(p.type||p.t||''))).map(p=>String(p.text||''))].join(' ');
+  // 帝只是被丢在台上不开口，还不算离场：旁白要写出他真走了（起驾、袍角消失、退出去），才把对话人交出去
+  const gone=/(帝|御驾|圣驾|袍角|龙袍|明黄|玄色)[^。！？]{0,26}(离开|消失|起驾|摆驾|远去|走了|出门|退了出去|不见了|不见)/.test(narrAll);
+  if(!gone&&!empLabeled.length)return '';
+  const labeled=[...new Set(says.map(p=>canonicalSceneWho(p.who)).filter(w=>w&&w!==curW))];
+  if(labeled.length===1)return labeled[0]; // 模型自己标了别人
+  if(labeled.length>1)return '';
+  const text=says.map(p=>String(p.text||'')).join(' ');
+  if(!servantish(text))return '';
+  return servantOnStage(curW,narrAll);
+}
+function applySceneHandoff(parts,narr,cur){ // 交人：未标 who 的台词归正主，交人后的动作也归正主，宫人的陪衬动作仍归宫人
+  const narrAll=[String(narr||''),...(parts||[]).filter(p=>p&&/narr/i.test(String(p.type||p.t||''))).map(p=>String(p.text||''))].join(' ');
+  const curIsEmp=typeof UI!=='undefined'?UI.isEmperorId(cur):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(cur||'').trim());
+  // 帝还在场时，未标 who 却自称奴才的话也是宫人说的：先把这类段落摘给场上那个宫人，标题仍留在帝
+  if(curIsEmp)for(const p of parts||[]){if(p&&p.type==='say'&&isPlaceholderWho(p.who)&&/奴才|老奴|奴婢|小的/.test(String(p.text||''))){const sv=servantOnStage(cur,narrAll);if(sv)p.who=sv}}
+  const away=sceneHandoffAway(parts,narr,cur); // 帝离场、留下的人接话：先把错挂到帝名下的话摘出来
+  if(away){
+    const empId=emperorSceneId();
+    for(const p of parts||[]){
+      if(!p||(p.type!=='act'&&p.type!=='say'))continue;
+      const txt=String(p.text||'');
+      if(/朕|寡人/.test(txt)){p.who=empId;continue} // 帝自己的话：仍归帝
+      const labeled=canonicalSceneWho(p.who)||'';
+      if(labeled&&labeled!==empId)continue; // 模型标了第三个人：不动
+      if(/陛下|皇上|圣上|万岁|圣驾|奴才|老奴|奴婢|小的/.test(txt))p.who=away; // 称陛下、自称奴才：归留下的那位
+    }
+    return away;
+  }
+  const to=sceneHandoffTarget(parts,narr,cur);
+  if(!to)return '';
+  const curName=String(cur||'');
+  const empSpeaks=(parts||[]).some(p=>p&&p.type==='say'&&isPlaceholderWho(p.who)); // 正主开口却没标 who：这时没点名的动作就是在写他
+  for(const p of parts||[]){
+    if(!p)continue;
+    if(p.who&&p.type==='say'&&/朕|寡人/.test(String(p.text||''))&&canonicalSceneWho(p.who)!==to)p.who=to; // 帝自称的台词被错挂到旁人名下
+    if(!isPlaceholderWho(p.who)||(p.type!=='act'&&p.type!=='say'))continue;
+    if(p.type==='say'){p.who=to;continue}
+    const txt=String(p.text||'');
+    const aboutCur=(curName&&txt.includes(curName))||/奴才|奴婢|公公|太监|宫人|内侍|退到一边|退了出去/.test(txt)||/听他|听她/.test(txt); // 明确写宫人的动作：仍归他
+    p.who=(/御|龙|朕|陛下|皇上|圣上|天子/.test(txt)||(empSpeaks&&!aboutCur))?to:cur;
+  }
+  return to;
+}
+function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册的人物并归一到称谓 id；认不出返回 ''
+  const w=String(who||'').trim();
+  if(isPlaceholderWho(w))return '';
+  const npcs=(state&&state.npcs)||{};
+  if(npcs[w])return w;
+  for(const id in npcs){const x=npcs[id];if(x&&(x.name===w||x.realName===w))return id}
+  if(typeof UI!=='undefined'&&UI.isEmperorId(w)){ // 皇上/陛下/圣上等称谓：归一到帝的存档键，标题、头像、关系才找得到人
+    return Object.keys(npcs).find(id=>UI.isEmperorId(id))||Object.keys((state&&state.relationships)||{}).find(id=>UI.isEmperorId(id))||'皇帝';
+  }
+  return '';
+}
+
+/* ============================================================ 墨妙斋（书画）
+   写字作画：前端自结，不走模型。宫中每旬供给份例纸墨两幅，不费银两；
+   份额用尽后仍要动笔，须自备佳纸、澄心堂纸，按幅扣银。
+   作品按手作成品入行囊（crafted），可赠人、陈设、典卖。 */
+const STUDIO_QUOTA=2;              // 每旬份例纸墨：两幅
+const STUDIO_ENERGIES=[10,20,30];  // 用心程度
+const STUDIO_TITLE_MAX=40;
+const STUDIO_PAPERS=[
+  {id:'li',name:'份例纸墨',cost:0,bonus:0,desc:'寻常纸墨。'},
+  {id:'jia',name:'佳纸良墨',cost:8,bonus:7,desc:'宣纸徽墨，浓淡易分，笔锋立得住。'},
+  {id:'chengxin',name:'澄心堂纸',cost:25,bonus:15,desc:'南唐旧制，滑如春冰；好纸配好墨，最见工夫。'}
+];
+const STUDIO_FORMS={
+  字:[
+    {id:'kai',name:'楷书',traits:['端正','法度'],line:'点画端严，间架守法'},
+    {id:'xing',name:'行书',traits:['流转','洒脱'],line:'笔意连贯，行气自成'},
+    {id:'xiaokai',name:'小楷',traits:['清秀','精谨'],line:'字字如豆，笔笔不苟'},
+    {id:'lishu',name:'隶书',traits:['古拙','沉厚'],line:'蚕头燕尾，古意盎然'}
+  ],
+  画:[
+    {id:'shanshui',name:'山水',traits:['高远','清旷'],line:'远山淡墨，近树浓皴'},
+    {id:'huaniao',name:'花鸟',traits:['妍丽','生动'],line:'花枝顾盼，翎毛欲动'},
+    {id:'renwu',name:'人物',traits:['传神','工细'],line:'衣纹流转，眉眼含情'},
+    {id:'lanzhu',name:'兰竹',traits:['清劲','疏朗'],line:'叶分个字，枝挺如玉'}
+  ]
+};
+const STUDIO_SUBJECTS={
+  字:['秋兴','心经','兰亭','家书','旧诗','扇面','屏风','雪夜'],
+  画:['秋山','寒江','春禽','墨竹','兰石','仕女','溪岸','梅影','荷塘','远岫']
+};
+const STUDIO_QUALITY_TRAIT={'粗陋':'笔力未稳','寻常':'中规中矩','精巧':'气韵初成','珍品':'笔墨精妙','绝品':'神来之笔'};
+function studioPaper(id){return STUDIO_PAPERS.find(p=>p.id===id)||STUDIO_PAPERS[0]}
+function studioForm(type,id){const list=STUDIO_FORMS[type==='画'?'画':'字'];return list.find(f=>f.id===id)||list[0]}
+function studioState(s){ // 墨妙斋账目：幂等建账，份例按旬归零
+  s=s||state;if(!s)return null;
+  const st=(s.studio&&typeof s.studio==='object'&&!Array.isArray(s.studio))?s.studio:{};
+  s.studio=st;
+  if(typeof st.turn!=='number')st.turn=-1;
+  if(st.turn!==s.turn){st.turn=s.turn;st.made=0}
+  if(typeof st.made!=='number'||st.made<0)st.made=0;
+  if(!Array.isArray(st.works))st.works=[];
+  st.lastItem=st.lastItem&&typeof st.lastItem==='object'?st.lastItem:null;
+  return st;
+}
+function studioSkillOf(s,type){ // 写字看「书」，作画看「画」；未解锁返回 key=null
+  const sk=(s&&s.protagonist&&s.protagonist.skills)||{};
+  const key=skillKeyIn(sk,type==='画'?'画':'书');
+  return {key:key||null,value:key?(Number(sk[key])||0):null};
+}
+function studioQualityOf(score,skill){ // 分数定档，造诣封顶：未至20最多寻常，20—49精巧，50—79珍品，80以上才可能绝品
+  const tier=score>=86?'绝品':score>=66?'珍品':score>=46?'精巧':score>=26?'寻常':'粗陋';
+  const cap=skill>=80?'绝品':skill>=50?'珍品':skill>=20?'精巧':'寻常';
+  return CRAFT_QUALITY[Math.min(CRAFT_QUALITY.indexOf(tier),CRAFT_QUALITY.indexOf(cap))];
+}
+function studioDescribe(type,form,quality,paper,title){
+  const qLine={
+    字:{粗陋:'笔画尚有些浮，收锋处散了力气。',寻常:'通篇平正，只是还欠一点精神。',精巧:'行间疏密得宜，已见章法。',珍品:'墨色枯润相生，字里有了筋骨。',绝品:'一气呵成，笔断意连，几乎不似人手。'},
+    画:{粗陋:'墨色有些滞，远近也糊在一处。',寻常:'形貌大体不差，气韵还差一层。',精巧:'皴染渐有层次，题款也压得住。',珍品:'笔墨相发，山色空蒙，已自成一境。',绝品:'落笔如有神助，看久了竟觉纸上有风。'}
+  };
+  let d=`${form.line}；${qLine[type][quality]}`;
+  d+=title?`题款：「${title}」。`:(type==='画'?'未及题款，只在石角钤了一方小印。':'未及题款，落款处只写了一个小字。');
+  d+=`用的是${paper.name}。`;
+  return d;
+}
+function studioFlavor(type,quality,paper){
+  const lines={
+    字:{
+      粗陋:['笔尖一落就洇了墨。你皱着眉写完，越看越觉得拿不出手——倒也不必扔，留着往后比对。','写了半日，腕子发酸，字却还是软塌塌的。你搁下笔，知道这火候急不得。'],
+      寻常:['你照着旧帖写了一幅，笔下有几分样子，到底还欠些精神。','一张纸写完，自己退后半步端详，说不上好，也说不上坏。'],
+      精巧:['你写废了两张纸，第三张才算顺眼。墨色匀净，只是题款处略紧了些。','落笔时心里有数，收锋也稳。写完看看，至少这一幅拿得出手。'],
+      珍品:['你研墨铺纸，先把章法在心里走了一遍，才落笔。收锋时退后半步，笔画之间已有了自己的筋骨。','灯下写到更漏三转，最后一笔落下，纸上的字像是自己站住了。'],
+      绝品:['你屏息落笔，一气呵成。搁笔时腕上微汗，纸上墨色未干，竟连自己都怔了一怔——这一幅，怕是你至今写得最好的。']
+    },
+    画:{
+      粗陋:['墨调得太浓，山石糊成一团。你搁了笔，到底不甘心，又在角上补了两笔。','画到一半就觉出不对，远近拉不开。你叹口气，把纸卷起来收进匣底。'],
+      寻常:['你照着旧谱勾了轮廓，再慢慢染开。形貌大体不差，气韵还差一层。','一幅画完，花去半日。看着尚可，只是没有让自己眼前一亮的地方。'],
+      精巧:['皴染渐渐有了层次。你退后两步看，觉得这一幅已能挂在墙上。','花枝与鸟雀都活了，只是留白处还嫌满。你提笔题了一行小字。'],
+      珍品:['你画到暮色上来，忘了叫人掌灯。最后一点远山用淡墨扫过，纸上竟有了空濛的雾气。','笔墨相发，浓淡干湿都在该在的地方。你看着这一幅，心里生出一点舍不得。'],
+      绝品:['落笔时像有谁在腕上托了一把。画完很久，你还站在原地——纸上那阵风，像是真要吹出来。']
+    }
+  };
+  let f=lines[type][quality][Math.floor(Math.random()*lines[type][quality].length)];
+  if(paper.id==='chengxin')f+='澄心堂纸吃墨极稳，连最细的笔锋都留得住。';
+  else if(paper.id==='jia')f+='佳纸托墨，浓淡枯润都分得明白。';
+  return f;
+}
+function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Game.studioSubmit 里做
+  const p=s.protagonist||{};
+  const type=opt.type==='画'?'画':'字';
+  const form=studioForm(type,opt.form);
+  const paper=studioPaper(opt.paper);
+  const energy=Math.max(10,Math.min(30,Math.round(Number(opt.energy)||20)));
+  const skill=studioSkillOf(s,type);
+  const talent=Number((p.attributes||{})['才华'])||50;
+  const score=Math.max(0,skill.value*0.55+energy*1.1+paper.bonus+talent*0.18+Math.random()*10-8);
+  const quality=studioQualityOf(score,skill.value);
+  const used=new Set((s.inventory||[]).filter(x=>x&&x.workType===type&&x.subject).map(x=>x.subject));
+  const pool=STUDIO_SUBJECTS[type].filter(x=>!used.has(x));
+  const list=pool.length?pool:STUDIO_SUBJECTS[type];
+  const subject=list[Math.floor(Math.random()*list.length)];
+  const title=String(opt.title||'').trim().slice(0,STUDIO_TITLE_MAX);
+  const traits=form.traits.concat([STUDIO_QUALITY_TRAIT[quality]]);
+  if(paper.id==='chengxin')traits.push('纸墨相发');
+  const name=type==='字'?`《${form.name}·${subject}》`:`《${subject}图》`;
+  const item={
+    name,count:1,crafted:true,usable:false,pawnable:true,src:'墨妙斋',
+    category:'书画',workType:type,subject,form:form.name,paper:paper.name,
+    quality,traits,description:studioDescribe(type,form,quality,paper,title),
+    effect:'可作赠礼、陈设或典卖；懂书画的人，看得出其中工夫。',
+    maker:p.name||'主控',materials:[paper.name],energy,
+    matValue:paper.cost,labor:CRAFT_QUALITY_VALUE[quality]||0,
+    craftValue:Math.max(1,paper.cost+(CRAFT_QUALITY_VALUE[quality]||0))
+  };
+  return {item,type,form,paper,energy,title,skill,quality,
+    flavor:studioFlavor(type,quality,paper),score:Math.round(score)};
+}
+let studioSel={type:'字',form:'kai',paper:'li',energy:20,title:''};
+let studioResult=null;
+
+/* ============================================================ 市集采买
+   顶栏「银两」入口：宫人每月出宫采买一单货色。货单由模型按月生成（首次点开该月时），
+   前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
+   请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（布料/香料/药品）收入手作料。 */
+const MARKET_KINDS=['布料','香料','药品','食物','玩意儿','奇物'];
+const MARKET_MAT_KIND={'布料':'绣','香料':'香','药品':'药'};
+const MARKET_SLOTS=8; // 每月货色件数
+const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]}; // 品相→银两带宽
+const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};               // 品相→存货
+const MARKET_TIER_MAT={'寻常':1,'精巧':2,'珍罕':3};
+const MARKET_FALLBACK=[ // 兜底货单：接口失败或货色不足时补齐，按月散列轮换
+  {name:'素色细棉布',kind:'布料',tier:'寻常',desc:'浆洗得发白的细棉布，裁中衣正好。'},
+  {name:'茜色暗花罗',kind:'布料',tier:'精巧',desc:'茜草染的暗花罗，日头下隐隐流转。'},
+  {name:'檀香末',kind:'香料',tier:'寻常',desc:'捣得细细的檀香末，一捻清甜。'},
+  {name:'安息香饼',kind:'香料',tier:'精巧',desc:'蜜合的安息香饼，炉上一枚满室生温。'},
+  {name:'川贝母',kind:'药品',tier:'寻常',desc:'润肺止咳的川贝母，研末冲服。'},
+  {name:'阿胶糕',kind:'药品',tier:'精巧',desc:'阿胶合核桃仁蒸的糕，养血润燥。'},
+  {name:'玫瑰酥',kind:'食物',tier:'寻常',desc:'层层起酥的玫瑰馅点心，甜香不腻。',usable:true,effect:'佐茶吃两块，唇齿留香，心绪稍展。'},
+  {name:'桂花糖藕',kind:'食物',tier:'寻常',desc:'糯米灌藕沁足桂花糖，软糯清甜。',usable:true,effect:'吃一盏解馋，甜意漫上眉梢。'},
+  {name:'雪浪纸',kind:'玩意儿',tier:'精巧',desc:'帘纹细密的雪浪纸，写字不洇墨。'},
+  {name:'九连环',kind:'玩意儿',tier:'精巧',desc:'铜打的九连环，解得开的人不多。',usable:true,effect:'把玩半晌，指上活络，心思也静下来。'},
+  {name:'走马灯',kind:'玩意儿',tier:'精巧',desc:'纸扎走马灯，点上蜡烛人马追逐。',usable:true,effect:'夜点一盏，满室活气，孩子看了欢喜。'},
+  {name:'波斯绿葡萄干',kind:'食物',tier:'珍罕',desc:'西域来的绿葡萄干，蜜也似的，宫里难得一见。',usable:true,effect:'含一枚，甜津生津，是外邦的滋味。'},
+  {name:'錾花小铜手炉',kind:'玩意儿',tier:'珍罕',desc:'錾花小铜手炉，炭灰一捧暖到指尖。',usable:true,effect:'寒夜捧在袖中，十指回温，睡得也安稳。'}
+];
+const MARKET_SYSTEM=[
+'你是文字游戏《带着系统去宫斗》的市集开单人。架空盛唐后宫，主控遣心腹宫人出宫采买。你只负责开本月货单，不推进剧情、不结算、不输出解释。',
+'',
+'【输入】time 是本月（年号、月名、旬），season 是季节，silver 是主控现有银两，rank 是主控位份。',
+'【货单】共 8 件：寻常布料、香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
+'- kind：布料／香料／药品／食物／玩意儿／奇物。布料、香料、药品是净材料（裁衣的料、熏香的料、入药的料，不是成品）；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
+'- 五类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
+'- tier：寻常／精巧／珍罕。寻常是市井大路货；精巧是匠人手笔；珍罕是宫里也难见的（外邦来的、节令限有的、带点小传闻的）。',
+'- name：2—8 个汉字，像宫人会在市上随口叫的名字；不要引号，不要“款”“式”等标注。',
+'- desc：一句，40 字以内，写它看起来、闻起来或尝起来如何；不写数值、不写功效。',
+'- usable：食物、玩意儿按实际写（能入口、能把玩生趣的 true；只作摆设收藏的 false）；布料、香料、药品一律 false。',
+'- effect：usable 为 true 时写一句具体效用与分寸（50 字以内：解馋、安神、驱寒、逗趣之类）；医药只写温和调理，不写疗效打包票；usable 为 false 时不写此字段。',
+'【时令】货色贴合 time 与 season：春日新茶夏冰碗，秋风蟹肥冬腊味；节令限有的货色最讨喜。',
+'【禁忌】不出现现代物件与词名；不出现御赐之物、兵刃、方术仙药等超现实或犯禁之物；货色是民间市上的东西，宫里稀见即可，不可僭越逾制。',
+'【输出】只输出一个 JSON 对象，不要 markdown、不要解释：',
+'{"items":[{"name":"","kind":"食物","tier":"寻常","desc":"","usable":true,"effect":""}]}'
+].join('\n');
+function marketKey(){const t=state.time||{};return `${Number(t.year)||1}-${Number(t.month)||1}`} // 货单按月对键：换月初次点开即重采买
+function marketSeason(m){m=Number(m)||1;return m>=3&&m<=5?'春':(m>=6&&m<=8?'夏':(m>=9&&m<=11?'秋':'冬'))}
+function marketHash(str){let h=0;const s=String(str);for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
+function marketFinish(it,ym){ // 落价与存货：品相定带宽，名字散列取稳定扰动，本月内价码不变
+  const band=MARKET_TIER_PRICE[it.tier]||MARKET_TIER_PRICE['寻常'];
+  const h=marketHash(it.name+'@'+ym);
+  it.price=band[0]+h%(band[1]-band[0]+1);
+  it.stock=MARKET_TIER_STOCK[it.tier]||3;
+  it.desc=String(it.desc||'').trim().slice(0,60);
+  if(MARKET_MAT_KIND[it.kind]){ // 净材料：入库即作手作之料
+    it.mat=true;it.matKind=MARKET_MAT_KIND[it.kind];
+    it.matTier=MARKET_TIER_MAT[it.tier]||1;
+    it.matTags=it.matKind==='绣'?['布帛']:(it.matKind==='香'?['香']:['药']);
+    it.usable=false;delete it.effect;
+  }else{
+    it.usable=!!it.usable;
+    if(it.usable)it.effect=String(it.effect||'').trim().slice(0,60);
+    else delete it.effect;
+  }
+  return it;
+}
+function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件数、珍罕至多一件，缺品类/缺件数从兜底补
+  const seen=new Set(),out=[];
+  let rare=0;
+  for(const raw of (Array.isArray(list)?list:[])){
+    if(!raw||typeof raw!=='object')continue;
+    const name=String(raw.name||'').trim().replace(/["'「」『』]/g,'').slice(0,12);
+    if(!name||seen.has(name))continue;
+    const kind=MARKET_KINDS.includes(raw.kind)?raw.kind:'玩意儿';
+    let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
+    if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
+    seen.add(name);
+    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect},ym));
+    if(out.length>=MARKET_SLOTS)break;
+  }
+  for(const k of ['布料','香料','药品','食物','玩意儿']){ // 常见五类每类至少一件
+    if(out.length>=MARKET_SLOTS)break;
+    if(out.some(x=>x.kind===k))continue;
+    const fb=MARKET_FALLBACK.find(f=>f.kind===k&&!seen.has(f.name));
+    if(fb){seen.add(fb.name);out.push(marketFinish(Object.assign({},fb),ym))}
+  }
+  for(const fb of MARKET_FALLBACK){ // 补足额定件数；已有一件珍罕则不再添珍罕
+    if(out.length>=MARKET_SLOTS)break;
+    if(seen.has(fb.name))continue;
+    if(fb.tier==='珍罕'&&out.some(x=>x.tier==='珍罕'))continue;
+    seen.add(fb.name);out.push(marketFinish(Object.assign({},fb),ym));
+  }
+  return out;
+}
+function marketFallback(ym){ // 接口失败时的兜底货单：按月散列洗牌，五类俱全
+  let seed=marketHash('fb@'+ym)||1;
+  const rnd=()=>((seed=(seed*1103515245+12345)>>>0)/4294967296);
+  const pool=MARKET_FALLBACK.slice();
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t}
+  const out=[],seen=new Set();
+  for(const k of ['布料','香料','药品','食物','玩意儿']){
+    const it=pool.find(x=>x.kind===k);
+    if(it){seen.add(it.name);out.push(marketFinish(Object.assign({},it),ym))}
+  }
+  for(const it of pool){
+    if(out.length>=MARKET_SLOTS)break;
+    if(seen.has(it.name))continue;
+    seen.add(it.name);out.push(marketFinish(Object.assign({},it),ym));
+  }
+  return out;
+}
+async function marketGenerate(ym){ // 首次点开该月：请求模型开货单；失败与空货单由调用方兜底
+  if(abortCtrl)throw new Error('已有请求正在进行，稍候再采买');
+  const s=state,t=s.time||{};
+  const input={time:fmtTime(t),season:marketSeason(t.month),silver:Number(s.protagonist.silver)||0,rank:s.protagonist.rank||''};
+  const msg='请按规则开本月货单。输入：'+JSON.stringify(input);
+  const raw=await callModel(msg,{
+    messages:[{role:'system',content:MARKET_SYSTEM},{role:'user',content:msg}],
+    maxTokens:1200,
+    expect:'market'
+  });
+  if(state!==s)throw new Error('采买期间存档已切换，货单未落地');
+  const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
+  const o=JSON.parse(raw.slice(a,b+1));
+  return marketNormalize(o.items,ym);
+}
+
+/* ============================================================ 出宫与易容 */
+/* 出宫门禁：御赐腰牌（宠爱 > 50 时向帝求得，入行囊）或本旬易容。 */
+function hasPalacePass(){
+  return (state.inventory||[]).some(it=>it&&String(it.name||'')==='出宫腰牌'&&(Number(it.count)||0)>0);
+}
+function disguiseActive(s){
+  const d=s&&s.disguise;
+  if(!d||typeof d!=='object'||!d.name)return null;
+  if(Number(d.turn)!==Number(s.turn))return null; // 只在本旬有效：跨旬自动作废
+  return d;
+}
+function disguiseBrief(s){
+  const d=disguiseActive(s);
+  if(!d)return '';
+  return [
+    '【本旬易容·硬约束】',
+    `1. 主控此刻顶着「${d.name}」${d.rank?`（${d.rank}）`:''}的脸与身段，药力维持到本旬结束。${d.desc?`易容细节：${d.desc}。`:''}`,
+    '2. 凡与外人照面（宫人、妃嫔、帝、太后、侍卫、门禁、市井人等），对方都认这张脸：按被冒名者的位份、名声、与对方的交情相待；不得认出主控，不得称主控本名或本位份，不得写“她看出是你”。',
+    '3. 叙述仍用第二人称“你”，但“你”此刻是这张脸的主人：可用其名义说话、受礼、领份例、进出门禁、支使人。主控与对方的旧情不算在这张脸上；对方与主控的旧事不得当成与你的旧事。',
+    '4. 后果记在被冒名者名下：赏赐、好感、结怨、流言、罪责都落到她身上；主控自己的关系、宠爱、威望本旬不因这张脸增减。被冒名者若有孕、病、禁足等状态，不会因你的行动消失。',
+    '5. 可借这张脸栽赃：以她的名义留话柄、赊账、递物、传话、与人争执，旁人只记在她账上；事后查证也会先指向她。是否留下破绽由情境决定，不保证成功。',
+    '6. 帝前风险最高：若以这张脸面圣，帝认得她；除非剧情明确写出起疑，他仍当你是她。一旦被识破即欺君，后果照实写。',
+    '7. 收尾时把被冒名者的处境变化写进 plots / npcArc / pending（如“X被人看见在……”），不要改写主控的位份、宠爱与关系。'
+  ].join('\n');
+}
+const OUTINGS={
+  market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
+  teahouse:{label:'茶楼听书',cost:10,desc:'一壶茶，听半日闲话与传闻'},
+  temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
+  family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
+};
+const FRAME_ACTS={
+  debt:{label:'赊账留名',desc:'在铺子里赊一笔，落她的名号',
+    body:d=>`找一家铺子赊一笔账，报「${d.name}」的名号，或留下她的住处、位份作凭。写清铺子、掌柜、赊了什么、旁人听见了什么；日后这张账会找上她。`},
+  quarrel:{label:'当街争执',desc:'与人争执，报她的名号让旁人记住',
+    body:d=>`在街市或茶楼与人口角，故意报出「${d.name}」的名号，或让她身边的人听见。写清因何起争执、谁看见、话传到哪一步；不得写成她本人也在场。`},
+  letter:{label:'递物署名',desc:'递一件东西或帖子，署她的名',
+    body:d=>`把一件东西或一封帖子递到某处（铺子、茶楼、寺观、某府门房），署「${d.name}」的名，或留下她的信物。写清递了什么、交给谁、对方如何记下；日后可被查证。`},
+  incense:{label:'寺观留名帖',desc:'上香时把她的名帖留在香案',
+    body:d=>`往寺观上香，在香案或功德簿上留「${d.name}」的名帖，或替她捐一笔香火。写清庙里谁看见、记在何处；日后可被查证。`}
+};
+/* 宫城图各处的场景页：进门先看景，再择行事。底图在 assets/scenes/，缺图时退到御花园 */
+const PLACE_BG_FALLBACK='assets/scenes/garden.jpg';
+const PLACES={
+  yangxin:{name:'养心殿',keys:['养心殿','御案','御书房'],bg:'assets/scenes/yangxin.jpg',acts:[
+    {label:'求见',go:'visitNpc',arg:'皇帝',cost:20},
+    {label:'求出宫腰牌',go:'askPalacePass',cost:20,show:()=>chamberFavor()>50&&!hasPalacePass()}
+  ]},
+  liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[
+    {label:'往各宫拜访',go:'openPlaceSheet',arg:'六宫'}
+  ]},
+  library:{name:'藏书阁',keys:['藏书阁','书阁'],bg:'assets/scenes/library.jpg',acts:[
+    {label:'寻书借阅',go:'openPlaceSheet',arg:'藏书阁'}
+  ]},
+  studio:{name:'墨妙斋',keys:['墨妙斋'],bg:'assets/scenes/studio.jpg',acts:[
+    {label:'写字作画',go:'openPlaceSheet',arg:'墨妙斋'}
+  ]},
+  hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
+    {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
+  ]},
+  garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
+    {label:'闲逛',go:'gardenWalk',cost:10}
+  ]},
+  polo:{name:'马球场',keys:['马球场','球场','马场'],bg:'assets/scenes/polo.jpg',acts:[
+    {label:'场边观赛',go:'horseWatch',cost:10},
+    {label:'下场学骑射',go:'horseTrain',cost:20}
+  ]},
+  market:{name:'东市西市',keys:['东市','西市','市集','街市','市井'],bg:'assets/scenes/market.jpg',acts:[
+    {label:'逛市',go:'outing',arg:'market',cost:10}
+  ]},
+  teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',acts:[
+    {label:'听书',go:'outing',arg:'teahouse',cost:10}
+  ]},
+  temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',acts:[
+    {label:'上香',go:'outing',arg:'temple',cost:10}
+  ]},
+  family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',acts:[
+    {label:'回府探亲',go:'outing',arg:'family',cost:20}
+  ]},
+  courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
+    {label:'子女',go:'openPlaceSheet',arg:'子女'},
+    {label:'小厨房',go:'enterPlace',arg:'kitchen'}
+  ]},
+  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',fallback:'assets/scenes/courtyard.jpg',back:'courtyard',acts:[
+    {label:'教养子女',go:'openPlaceSheet',arg:'子女'}
+  ]},
+  kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',fallback:'assets/scenes/courtyard.jpg',back:'courtyard',acts:[
+    {label:'下厨',go:'openKitchen'}
+  ]}
+};
+const PLACE_BY_NAME=Object.keys(PLACES).reduce((o,k)=>{o[PLACES[k].name]=k;return o},{});

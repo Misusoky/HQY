@@ -1,11 +1,18 @@
-/* 红墙引 · 离线缓存：首屏 HTML 走网络优先（保证 push 后能拿到新版），字体与图片走缓存优先。
-   改了 assets 里的字体或图片，把 VERSION 加一：旧缓存会在下次激活时清掉，客户端随即换新。 */
-const VERSION = 'hqy-8';
+/* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
+   改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
+const VERSION = 'hqy-9';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
+  './css/game.css',
+  './js/content.js',
+  './js/rules.js',
+  './js/storage.js',
+  './js/model.js',
+  './js/ui.js',
+  './js/game.js',
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/ui/cover.jpg',
@@ -46,19 +53,28 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // 模型接口等跨域请求一律放行，不掺和
   if (req.mode === 'navigate') { e.respondWith(navigate(req)); return; }
+  if (req.destination === 'script' || req.destination === 'style') {
+    e.respondWith(networkFirst(req, req));
+    return;
+  }
   e.respondWith(asset(req));
 });
 
 async function navigate(req) {
+  const res = await networkFirst(req, './index.html');
+  return res || new Response('离线状态，且页面尚未缓存：请连网打开一次。', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+}
+
+async function networkFirst(req, cacheKey) {
   const cache = await caches.open(ASSET_CACHE);
-  const cached = await cache.match('./index.html');
   try {
-    const res = await withTimeout(fetch(req), 5000);
-    if (res && res.ok) cache.put('./index.html', res.clone()); // 每次联网成功都刷新离线副本（与 precache 同一本账，不会留旧版）
+    const res = await withTimeout(fetch(req, { cache: 'no-cache' }), 5000);
+    if (res.ok) await cache.put(cacheKey, res.clone()).catch(() => {});
     return res;
   } catch (err) {
-    if (cached) return cached;
-    return new Response('离线状态，且页面尚未缓存：请连网打开一次。', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    const cached = await cache.match(cacheKey);
+    if (cached || req.mode === 'navigate') return cached;
+    return new Response('', { status: 504 });
   }
 }
 
