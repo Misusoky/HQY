@@ -1,6 +1,8 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
+  const artVersion='?v=2'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
   const slots=[
@@ -48,13 +50,13 @@ const Appearance=(()=>{
         const img=new Image();
         img.onload=()=>resolve(img);
         img.onerror=()=>reject(new Error(`未能载入外观：${id}`));
-        img.src=dir+id+'.webp';
+        img.src=assetUrl(id);
       }).catch(error=>{imageLoads.delete(id);throw error});
       imageLoads.set(id,task);
     }
     return imageLoads.get(id);
   }
-  const thumbnail=id=>dir+'thumbs/'+id+'.webp';
+  const thumbnail=id=>assetUrl(id,'thumbs/');
   function paint(outfit,portrait,avatar,stillCurrent=()=>true){
     return Promise.all([outfit.bottom,'body',outfit.top,outfit.head].map(load)).then(layers=>{
       if(!stillCurrent())return false;
@@ -71,7 +73,7 @@ const Appearance=(()=>{
   }
   function canvas(w,h){const el=document.createElement('canvas');el.width=w;el.height=h;return el}
   const avatarSize=160;
-  const initialAvatar=dir+'default-avatar.webp';
+  const initialAvatar=assetUrl('default-avatar');
   const keyOf=outfit=>itemsByLayer.map(id=>outfit[id]).join('/');
   let lastAvatar=null;
   function refreshAvatars(p){
