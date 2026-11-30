@@ -1377,7 +1377,8 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   return notes;
 }
 function schemeClueLine(sc){
-  return `【暗流·征兆】宫中有些不对：${sc.clues[0]} 本旬叙事或 haremNews 里顺带写出这一处异样，只写主控可感知的表象，不点破是谁、不写幕后。若主控本旬正查问相关人事，可让她抓住这条线：写 statePatch.schemeExpose={"id":"${sc.id}"}，前端据此降低她发难时的难度。`;
+  const cup=sc.method==='medicine'&&guardOn('玉髓杯')?'你以玉髓杯试过本旬的汤药酒食，杯壁泛起一层青——':'';
+  return `【暗流·征兆】${cup}宫中有些不对：${sc.clues[0]} 本旬叙事或 haremNews 里顺带写出这一处异样，只写主控可感知的表象，不点破是谁、不写幕后。若主控本旬正查问相关人事，可让她抓住这条线：写 statePatch.schemeExpose={"id":"${sc.id}"}，前端据此降低她发难时的难度。`;
 }
 function schemeFireLine(sc){
   const t=SCHEME_TARGET_TEXT[sc.target]||sc.target;
