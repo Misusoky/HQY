@@ -1152,6 +1152,19 @@ const UI={
     dialog.showModal();
     this.paintDressing();
   },
+  toggleDressingFitting(){
+    const draft=this.dressingDraft;
+    if(!draft||draft.player!==state?.protagonist)return;
+    const savedOutfit=draft.outfitBeforeFitting;
+    this.dressingDraft={
+      ...draft,
+      outfit:savedOutfit?Appearance.outfitFor(draft.player,savedOutfit):draft.outfit,
+      outfitBeforeFitting:savedOutfit?null:draft.outfit
+    };
+    this.showDressingMenu();
+    $('#dressingMenu [data-slot]').focus({preventScroll:true});
+    this.paintDressing();
+  },
   showDressingMenu(slotId){
     const draft=this.dressingDraft;
     if(!draft)return;
@@ -1165,16 +1178,20 @@ const UI={
     menu.classList.toggle('is-inventory',!!slot);
     menu.dataset.slot=draft.slot||'';
     menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
+    const fitting=!!draft.outfitBeforeFitting;
+    $('#dressingTitle').textContent=fitting?'试穿':'梳妆';
+    $('#dressingSave').textContent=fitting?'退出试穿':'整衣';
     if(slot){
-      const mine=slot.items.filter(item=>Appearance.owned(draft.player,item.id)); // 只列衣柜里已有的；新衣往尚衣局制
-      menu.innerHTML=`<button type="button" class="dressing-menu-title" aria-label="返回梳妆分类" onclick="UI.showDressingMenu()">‹ ${slot.label}</button>`+mine.map(item=>`
+      const choices=fitting?slot.items:slot.items.filter(item=>Appearance.owned(draft.player,item.id));
+      menu.innerHTML=`<button type="button" class="dressing-menu-title" aria-label="返回梳妆分类" onclick="UI.showDressingMenu()">‹ ${slot.label}</button>`+choices.map(item=>`
         <button type="button" class="dressing-item" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
-          ${Appearance.allowed(item,draft.player)?'':'disabled'} onclick="UI.pickDressing(this)">
+          ${fitting||Appearance.allowed(item,draft.player)?'':'disabled'} onclick="UI.pickDressing(this)">
           <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span><span class="dressing-worn">试穿中</span>
         </button>`).join('');
     }else{
       menu.innerHTML=Appearance.slots.map(({id,label})=>`
         <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
+      if(!fitting)menu.insertAdjacentHTML('beforeend','<button type="button" class="dressing-tab" onclick="UI.toggleDressingFitting()">全部试穿</button>');
     }
     menu.scrollTop=0;
     if(previous||slot){
@@ -1213,7 +1230,7 @@ const UI={
     if(!draft||draft.player!==state?.protagonist)return;
     const slot=Appearance.slots.find(s=>s.id===draft.slot);
     const item=slot?.items.find(i=>i.id===btn.dataset.item);
-    if(!item||!Appearance.allowed(item,draft.player))return;
+    if(!item||(!draft.outfitBeforeFitting&&!Appearance.allowed(item,draft.player)))return;
     if(draft.preview!==item.id){ // 第一次点：对应小图左方亮出详情卡，再点一次才上身
       draft.preview=item.id;
       const pop=$('#dressPop');
@@ -1238,7 +1255,7 @@ const UI={
     const {outfit}=draft;
     const save=$('#dressingSave'),error=$('#dressing .dressing-error');
     const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
-    save.disabled=true;error.hidden=true;
+    save.disabled=!draft.outfitBeforeFitting;error.hidden=true;
     try{
       if(await Appearance.paintPreview(outfit,$('#dressingPortrait'),current))save.disabled=false;
     }catch(e){if(current())error.hidden=false}
@@ -1246,6 +1263,7 @@ const UI={
   confirmDressing(){
     const draft=this.dressingDraft;
     if(!draft||draft.player!==state?.protagonist||$('#dressingSave').disabled)return;
+    if(draft.outfitBeforeFitting){this.toggleDressingFitting();return}
     const outfit=draft.outfit;
     if(Game.wearAppearance(outfit)){
       $('#dressing').close();
