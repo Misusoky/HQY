@@ -1160,7 +1160,10 @@ const UI={
       selected?.focus({preventScroll:true});
     }
   },
-  backDressing(){
+  backDressing(){ // 「‹ 返回」一次到位回住处；点立绘才逐级回菜单
+    $('#dressing').close();
+  },
+  dressingStepBack(){ // 点立绘：返回装扮区的上一层菜单
     if(this.dressingDraft?.slot)this.showDressingMenu();
     else $('#dressing').close();
   },
@@ -1179,10 +1182,16 @@ const UI={
     const slot=Appearance.slots.find(s=>s.id===draft.slot);
     const item=slot?.items.find(i=>i.id===btn.dataset.item);
     if(!item||!Appearance.allowed(item,draft.player))return;
-    if(draft.preview!==item.id){ // 第一次点：左侧亮出详情卡，再点一次才上身
+    if(draft.preview!==item.id){ // 第一次点：对应小图左方亮出详情卡，再点一次才上身
       draft.preview=item.id;
       const pop=$('#dressPop');
-      if(pop){pop.innerHTML=this.dressPopHtml(item);pop.hidden=false}
+      if(pop){
+        pop.innerHTML=this.dressPopHtml(item);
+        pop.hidden=false;
+        const sr=pop.parentElement.getBoundingClientRect(),br=btn.getBoundingClientRect();
+        const half=pop.offsetHeight/2;
+        pop.style.top=Math.max(half+6,Math.min(sr.height-half-6,br.top-sr.top+br.height/2))+'px'; // 与小图平齐，不出舞台
+      }
       $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.classList.toggle('previewing',b===btn));
       return;
     }

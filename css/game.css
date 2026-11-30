@@ -233,9 +233,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dressing-item:disabled{opacity:.5}
 .dressing-item.previewing{border-color:var(--cinnabar);border-style:dashed;color:var(--cinnabar)}
 .dressing-stage canvas{cursor:pointer}
-.dress-pop{position:absolute;left:clamp(8px,2vw,18px);top:50%;transform:translateY(-50%);z-index:2;max-width:min(52%,230px);background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:10px 14px 12px}
+.dress-pop{position:absolute;right:clamp(6px,1.5vw,14px);top:50%;transform:translateY(-50%);z-index:2;width:max-content;max-width:min(78%,320px);background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.97),rgba(233,220,189,.95));border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:10px 16px 12px}
 .dress-pop-name{font-size:15px;font-weight:700;letter-spacing:.08em;text-align:center;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-.dress-pop-row{display:flex;gap:8px;font-size:12px;line-height:1.8;color:var(--ink)}
+.dress-pop-row{display:flex;gap:8px;font-size:12px;line-height:1.8;color:var(--ink);white-space:nowrap}
 .dress-pop-row span{flex:none;color:var(--ink-soft)}
 .dress-verdict{line-height:1.9}
 .dress-verdict-items{margin-top:10px;font-size:12px;color:var(--ink-soft)}
