@@ -1149,7 +1149,7 @@ const UI={
           ${Appearance.allowed(item,draft.player)?'':'disabled'} onclick="UI.pickDressing(this)">
           <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span>
         </button>`).join('')+
-        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button>';
+        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.dressingStepBack()"></button>';
     }else{
       menu.innerHTML=Appearance.slots.map(({id,label})=>`
         <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
@@ -1160,12 +1160,20 @@ const UI={
       selected?.focus({preventScroll:true});
     }
   },
-  backDressing(){ // 「‹ 返回」一次到位回住处；点立绘才逐级回菜单
+  backDressing(){ // 「‹ 返回」一次到位回住处；主菜单点空白回不去
     $('#dressing').close();
   },
-  dressingStepBack(){ // 点立绘：返回装扮区的上一层菜单
-    if(this.dressingDraft?.slot)this.showDressingMenu();
-    else $('#dressing').close();
+  dressingStepBack(){ // 空白处（含立绘与菜单空当）：先关详情卡，再回服饰主菜单；主菜单不再后退
+    const draft=this.dressingDraft;
+    if(!draft)return;
+    if(draft.preview){
+      draft.preview=null;
+      const pop=$('#dressPop');
+      if(pop)pop.hidden=true;
+      $('#dressingMenu').querySelectorAll('.previewing').forEach(b=>b.classList.remove('previewing'));
+      return;
+    }
+    if(draft.slot)this.showDressingMenu();
   },
   clearDressing(){
     if($('#dressing').open)return;

@@ -106,7 +106,7 @@
       <div class="dress-pop" id="dressPop" hidden></div>
       <p class="dressing-error" role="status" hidden>立绘载入失败 <button type="button" onclick="UI.paintDressing()">重试</button></p>
     </div>
-    <nav class="dressing-menu" id="dressingMenu" aria-label="梳妆菜单" onclick="if (!event.target.closest('button')) UI.showDressingMenu()"></nav>
+    <nav class="dressing-menu" id="dressingMenu" aria-label="梳妆菜单" onclick="if (!event.target.closest('button')) UI.dressingStepBack()"></nav>
   </div>
 </dialog>
 
