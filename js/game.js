@@ -280,7 +280,7 @@ function applyPatch(patch){
       if(state.protagonist)state.protagonist.salary=`每月${monthlySalaryFor(v)}两，月初份例领取`;
       rankChanged=true;
       const ni=rankScoreOf(v),oi=rankScoreOf(rankBefore),prog=rankProgOf(state);
-      prog.since=xunSerial(state.time);prog.block='';prog.lastPush=state.turn;delete prog.lastDenied;
+      prog.block='';prog.lastPush=state.turn;delete prog.lastDenied;
       prog.break=0;prog.breakNote=''; // 破格口子用过即收
       if(ni>oi){ // 晋位：威势随位份起，功绩折一件
         const at=state.protagonist.attributes||(state.protagonist.attributes={});
@@ -1306,7 +1306,7 @@ const Game={
     this.showIncident({
       _promotion:true,eventSource:'晋位议事',narrative:'内廷把拟定的册封名册送到了御前。传话的人引你进殿回话。',
       hasEvent:true,scene:{state:'ongoing',who,where:'养心殿',line:'帝按住案上的名册，抬眼道：“这次议你的位份，有人赞成，也有人还没签字。你有何话要说？”'},
-      options:[{text:'陈明自己的资历与实绩，请帝当面定夺。'},{text:'先问还有哪一道手续未过，再据实回话。'}]
+      options:[{text:'陈明自己的实绩，请帝当面定夺。'},{text:'先问还有哪一道手续未过，再据实回话。'}]
     });
     $('#incTitle').textContent='事发 · 晋位议事';
   },

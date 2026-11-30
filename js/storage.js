@@ -234,8 +234,9 @@ function normalizeState(s){
   if(!Array.isArray(s.protagonist.maids))s.protagonist.maids=[];
   s.protagonist.personality=normalizePersona(s.protagonist.personality); // 旧档性情去重、归并近义、剔除相斥
   s.protagonist.salary=`每月${monthlySalaryFor(s.protagonist.rank)}两，月初份例领取`; // 旧档月俸口径统一到位份俸额
-  if(!s.rankProg||typeof s.rankProg!=='object')s.rankProg={since:xunSerial(s.time||{}),merit:0,denied:0}; // 晋位进度的起点：旧档自本旬起计资历
-  else if(s.rankProg.since==null)s.rankProg.since=xunSerial(s.time||{});
+  if(!s.rankProg||typeof s.rankProg!=='object')s.rankProg={merit:0,denied:0};
+  // 旧档可能留有已取消的资历驳回，保留剧情另记的阻力。
+  if(/^晋位之资未足：.*资历 \d+／\d+ 旬$/.test(s.rankProg.block||''))delete s.rankProg.block;
   const at=s.protagonist.attributes,sk=s.protagonist.skills;
   if(sk['医术·药理']&&!sk['医术']){sk['医术']=sk['医术·药理'];delete sk['医术·药理']} // 旧档才艺名归一
   if(at['才华']==null)at['才华']=50+Math.floor(Math.random()*21); // 识字读书人人有之：才华开局随机，与才艺修习无关

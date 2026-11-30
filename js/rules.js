@@ -1087,16 +1087,16 @@ function rankScoreOf(rank){
   return 0;
 }
 /* 晋位：门槛与进度全由前端算，模型不得擅自升位。
-   六样「晋位之资」——宠爱、威望、忌惮、子嗣、功绩、本阶资历（旬）——凑够本阶所需项数才准升；
+   五样「晋位之资」——宠爱、威望、忌惮、子嗣、功绩——凑够本阶所需项数才准升；
    资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
 const RANK_GATE=[
-  {max:3, need:1, favor:35, prestige:15, fear:12, merit:1, xun:4},   // 官女子—选侍
-  {max:7, need:2, favor:45, prestige:25, fear:20, merit:1, xun:6},   // 答应—美人
-  {max:9, need:2, favor:55, prestige:35, fear:28, merit:1, xun:8},   // 才人、贵人
-  {max:11,need:3, favor:60, prestige:45, fear:38, merit:2, xun:10},  // 嫔、贵嫔
-  {max:21,need:3, favor:66, prestige:55, fear:48, merit:2, xun:12},  // 九嫔—妃
-  {max:27,need:3, favor:72, prestige:65, fear:58, merit:3, xun:14},  // 四妃—皇贵妃
-  {max:99,need:3, favor:999,prestige:999,fear:999,merit:99,xun:999}
+  {max:3, need:1, favor:35, prestige:15, fear:12, merit:1},   // 官女子—选侍
+  {max:7, need:2, favor:45, prestige:25, fear:20, merit:1},   // 答应—美人
+  {max:9, need:2, favor:55, prestige:35, fear:28, merit:1},   // 才人、贵人
+  {max:11,need:3, favor:60, prestige:45, fear:38, merit:2},  // 嫔、贵嫔
+  {max:21,need:3, favor:66, prestige:55, fear:48, merit:2},  // 九嫔—妃
+  {max:27,need:3, favor:72, prestige:65, fear:58, merit:3},  // 四妃—皇贵妃
+  {max:99,need:3, favor:999,prestige:999,fear:999,merit:99}
 ];
 const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
 /* 晋位窗口：一年四个，季末（三、六、九、腊月）下旬。资足不等于当旬就升，要等窗口；
@@ -1132,9 +1132,8 @@ function fearFloorOf(rank){
 }
 function rankProgOf(s){
   const st=s||state;
-  if(!st)return {since:0,merit:0,denied:0};
+  if(!st)return {merit:0,denied:0};
   const p=st.rankProg=(st.rankProg&&typeof st.rankProg==='object')?st.rankProg:{};
-  if(p.since==null)p.since=xunSerial(st.time||{});
   if(!Number.isFinite(Number(p.merit)))p.merit=0;
   if(!Number.isFinite(Number(p.denied)))p.denied=0;
   p.lastRank=String((st.protagonist||{}).rank||'');
@@ -1152,8 +1151,6 @@ function rankLadder(s){
   const next=idx<RANK_ORDER.length-1?RANK_ORDER[idx+1]:'';
   const gate=RANK_GATE.find(g=>idx<=g.max)||RANK_GATE[RANK_GATE.length-1];
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
-  const since0=(prog.since==null)?now:Number(prog.since)||0;
-  const xun=Math.max(0,now-since0);
   const items=[
     {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
     {k:'威望',label:'威望',have:Math.round(Number(at['威望'])||0),need:gate.prestige},
@@ -1162,28 +1159,21 @@ function rankLadder(s){
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
   ].map(x=>(x.ok=x.have>=x.need,x));
   const met=items.filter(x=>x.ok).length;
-  const gateXun=gate.xun,xunOk=!!next&&xun>=gateXun; // 资历是硬门槛：在本阶熬够旬数，不占可凑的项
   const win=rankWindowAt(now),nextWinIn=nextRankWindow(now);
   const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
   const breakAge=turn-Number(prog.breakTurn);
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
-  const ok=!!next&&met>=gate.need&&xunOk;
+  const ok=!!next&&met>=gate.need;
   const canPush=ok&&(win.open||breakOpen)&&lastPush<turn&&!disguiseActive(st);
-  return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,gateXun,xunOk,
-    ok,canPush,xun,since:Number(prog.since)||0,
+  return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
     windowOpen:!!win.open,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};
 }
-function rankBlockText(L){ // 驳回原因：说清是缺实绩、缺资历，还是窗口没开
+function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
   if(!L||!L.next)return '';
-  if(!L.ok){
-    const lacks=[];
-    if(L.met<L.need)lacks.push(`实绩 ${L.met}／${L.need} 项（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`);
-    if(!L.xunOk)lacks.push(`资历 ${L.xun}／${L.gateXun} 旬`);
-    return `晋位之资未足：${lacks.join('；')||'门槛未达'}`;
-  }
+  if(!L.ok)return `晋位之资未足：实绩 ${L.met}／${L.need} 项（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
   if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
   return '';
 }
@@ -1195,7 +1185,6 @@ function rankBrief(s){
   const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
   const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
-  if(!L.xunOk)miss.push(`资历 ${L.xun}／${L.gateXun}旬`);
   const lines=[`\n【晋位·${L.cur}→${L.next}（${L.grade}）】
 已备 ${L.met}／${L.need} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}`];
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);

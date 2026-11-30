@@ -1195,7 +1195,7 @@ const UI={
       this.paintDressing();
     }
   },
-  rankPaneHtml(){ // 晋位：五样之资任凑 N 项，资历单算；窗口与破格写清楚
+  rankPaneHtml(){ // 晋位：五样之资任凑 N 项；窗口与破格写清楚
     const L=rankLadder(state);
     const p=state.protagonist||{};
     const heading=`<div class="sec-cap rank-cap">${L.next?'下一阶':'位份'}
@@ -1211,14 +1211,14 @@ const UI={
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${heading}
         <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">${esc(rankWithGrade(L.next))}</span></div></div>
-      <div class="sec"><div class="sec-cap">满足 ${L.need} 项即可晋位</div>${items}${okRow('资历 · 本阶旬数',L.xun,L.gateXun,L.xunOk)}${logText}</div>
+      <div class="sec"><div class="sec-cap">满足 ${L.need} 项即可晋位</div>${items}${logText}</div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；威望、忌惮看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。资历单算，不计入项数。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；威望、忌惮看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
