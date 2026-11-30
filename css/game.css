@@ -180,19 +180,30 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 /* ---------- 查询面板（bottom sheet） ---------- */
 .scrim{position:fixed;inset:0;z-index:68;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .25s}
 .scrim.on{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:70;background:var(--grain),var(--paper);border:1px solid var(--line-strong);border-bottom:0;max-height:86dvh;display:flex;flex-direction:column;transform:translateY(105%);transition:transform .28s cubic-bezier(.32,.72,.35,1);padding-bottom:var(--sab)}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:70;background:var(--grain),var(--paper);border:1px solid var(--line-strong);border-bottom:0;display:flex;flex-direction:column;transform:translateY(105%);transition:transform .28s cubic-bezier(.32,.72,.35,1);padding-bottom:var(--sab);
+  height:min(clamp(420px,74vh,680px),calc(100vh - var(--gbar-h)));
+  height:min(clamp(420px,74dvh,680px),calc(100dvh - var(--gbar-h)))}
 .sheet::before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:12px;pointer-events:none;background:var(--corner-tr) right top/10px 10px no-repeat,var(--corner-tl) left top/10px 10px no-repeat}
 .sheet.on{transform:translateY(0)}
 /* 面板提手：菱花替胶囊 */
-.sheet-handle{width:7px;height:7px;background:var(--gold);transform:rotate(45deg);margin:12px auto 8px}
+.sheet-handle{flex:none;width:7px;height:7px;background:var(--gold);transform:rotate(45deg);margin:12px auto 8px}
 /* 界画式分隔：细墨线＋中点菱花 */
-.sheet-head{position:relative;display:flex;align-items:center;justify-content:space-between;padding:6px 18px 10px;border-bottom:1px solid var(--line-strong)}
+.sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:6px 18px 10px;border-bottom:1px solid var(--line-strong)}
 .sheet-head::after{content:"";position:absolute;left:50%;bottom:-3.5px;width:6px;height:6px;transform:translateX(-50%) rotate(45deg);background:var(--paper);border:1px solid var(--gold)}
 /* 签条式标题：名前一枚小朱砂方块 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.1em}
 .sheet-title::before{content:"";width:8px;height:8px;background:var(--cinnabar);flex:none}
 .sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-height:44px;padding:0 4px}
-.sheet-body{overflow-y:auto;padding:6px 18px 24px;-webkit-overflow-scrolling:touch}
+.sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 24px;-webkit-overflow-scrolling:touch}
+/* 页签和返回留在原位；分栏与人物列表使用面板内的剩余空间。 */
+.sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)){display:flex;flex-direction:column}
+.sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)) > *{flex:none}
+.sheet-body > :is(.sheet-split,.gongpu-body,.npcbody){flex:1;min-height:0}
+:is(.sheet-spane,.gongpu-body,.npcbody){overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px}
+@media (max-height:480px){
+  .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)){display:block}
+  :is(.sheet-spane,.gongpu-body,.npcbody){overflow-y:visible}
+}
 /* 主角外观 */
 .status-portrait{display:flex;align-items:center;gap:10px;min-height:54px;margin-top:6px;padding:4px 0 8px;border-bottom:1px solid var(--line);font-size:16px}
 
@@ -226,15 +237,14 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dressing-empty:focus-visible{outline-offset:-2px}
 .sec{margin-top:16px}
 /* 左栏子菜单＋右侧内容分栏（状态/行囊/宫务） */
-.sheet-split{display:flex;gap:14px;align-items:flex-start}
-.sheet-snav{flex:none;width:74px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;align-self:flex-start;padding:16px 0 8px}
-.sheet-snav button{min-height:40px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);color:var(--ink-soft);font-size:14px;letter-spacing:.06em}
+.sheet-split{display:flex;gap:14px}
+.sheet-snav{flex:none;width:74px;display:flex;flex-direction:column;gap:8px;padding:16px 0 8px;overflow-y:auto;overscroll-behavior:contain}
+.sheet-snav button{flex:none;min-height:40px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);color:var(--ink-soft);font-size:14px;letter-spacing:.06em}
 .sheet-snav button:hover{border-color:var(--gold)}
 .sheet-snav button.on{border-color:var(--cinnabar);color:var(--cinnabar)}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}
-.sheet-split.steady .sheet-spane{height:clamp(320px,52dvh,560px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px}
 .sheet-pane{display:none}
 .sheet-pane.on{display:block}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}
@@ -261,10 +271,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .segline .seg{flex:1;min-height:38px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);font-size:14px;letter-spacing:.14em;text-indent:.14em;color:var(--ink-soft)}
 .segline .seg:hover{border-color:var(--gold)}
 .segline .seg.on{border-color:var(--cinnabar);color:var(--cinnabar)}
-/* 宫谱内容区：固定高度，展开／收起分组与切换人物／派系都不改面板高度，只在框内滚动 */
-.gongpu-body{height:clamp(320px,52dvh,560px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px}
-/* NPC 详情：整页定高、栏内滚动；各栏可折叠，开合不改面板高度 */
-.npcbody{height:clamp(320px,52dvh,560px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:8px}
+/* 人物详情：各栏展开后仍在同一面板内。 */
+.npcbody{padding-right:8px}
 .npcbody details.sec{margin-top:14px}
 .npcbody details.sec>summary{list-style:none;cursor:pointer;user-select:none}
 .npcbody details.sec>summary::-webkit-details-marker{display:none}
@@ -596,8 +604,9 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-tool:hover{border-color:var(--gold)}
 .chat-tool.gift{border-color:var(--line-gold);color:var(--gold)}
 .chat-tool:active{border-color:var(--cinnabar);color:var(--cinnabar)}
-.chat-inter{display:none;grid-template-columns:1fr 1fr;gap:8px}
-.chat-inter.on{display:grid}
+.chat-inter{display:none;grid-template-columns:1fr 1fr;gap:8px;align-content:start;height:min(136px,25dvh);overflow-y:auto;overscroll-behavior:contain}
+.chat-inter.on{display:grid;flex:none}
+.chat-opts:has(.chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
 .chat-inter .chat-tool{min-height:40px;background:var(--card);letter-spacing:.1em;text-indent:.1em}
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}

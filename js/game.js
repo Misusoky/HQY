@@ -37,7 +37,7 @@ let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失�
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
 let sceneWhoHint=null;        // 本轮剧情的说话人兜底：模型漏写 scene.who 时用拜访对象补上
 let npcFold={};               // NPC 详情各栏的开合状态：面板重绘后仍按玩家上次动过的留着
-/* NPC 详情的一栏：可折叠（默认收起），页高由 .npcbody 定住，开合只影响栏内滚动 */
+/* NPC 详情的一栏：可折叠（默认收起），页高由共用面板定住，开合只影响栏内滚动 */
 function npcFoldSec(id,key,cap,body){
   const k=String(id)+'|'+key;
   return `<details class="sec" ${npcFold[k]===true?'open':''} ontoggle="UI.npcFoldToggle(this,'${esc(k)}')">`
