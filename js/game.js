@@ -4113,7 +4113,6 @@ const Game={
     BGM.setTrack(id,true);
     toast('背景音乐：'+t.name);
   },
-  setBgmRate(v){if(!(v>=0.5&&v<=1.5))return;const s=loadSettings();s.bgmRate=Math.round(v*100)/100;localStorage.setItem(SET_KEY,JSON.stringify(s));BGM.setRate(s.bgmRate);const el=$('#bgmRateVal');if(el)el.textContent=Math.round(s.bgmRate*100)+'%';},
   setFastRoutine(on){const s=loadSettings();s.fastRoutine=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));toast(on?'例行速览已开启':'例行速览已关闭',1800);},
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
@@ -4121,7 +4120,7 @@ const Game={
     UI.openSheet('设置');
   },
   saveSettingsFromUI(){
-    const cur=loadSettings(); // 合并保存：别把背景音乐曲目、速率等本次没改的设置冲掉
+    const cur=loadSettings(); // 合并保存：别把背景音乐曲目等本次没改的设置冲掉
     const sm=$('#setSettleModel'),ss=$('#setSlimSettle');
     saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat',settleModel:sm?sm.value.trim():cur.settleModel,slimSettle:ss?ss.value!=='0':cur.slimSettle,theme:$('#setTheme').value,stream:$('#setStream').value!=='0'}));
     toast('设置已保存');

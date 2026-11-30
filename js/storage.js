@@ -33,21 +33,22 @@ function apiProfileActive(p,s){
 
 /* ============================================================ BGM
    曲目按加入顺序命名：一、二、三……；新增曲目只需在 BGM_TRACKS 末尾追加一项。
-   默认开启，受浏览器自动播放限制，首次点击页面后启动；设置里可随时切换曲目、开关与变速率。 */
+   默认开启，受浏览器自动播放限制，首次点击页面后启动；设置里可随时切换曲目与开关。 */
 const BGM_TRACKS=[
   {id:1,name:'一',src:'assets/audio/bgm.m4a'},
-  {id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'}
+  {id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'},
+  {id:3,name:'三',src:'assets/audio/bgm3.mp3'}
 ];
 const BGM=(()=>{
   const FADE_MS=800,VOL=0.6;
-  let audio=null,timer=null,playing=false,rate=1,track=1;
+  let audio=null,timer=null,playing=false,track=1;
   function meta(id){return BGM_TRACKS.find(t=>t.id===id)||BGM_TRACKS[0]}
   function ensure(id){ // 始终复用同一个 audio 元素：iOS 切曲时新建元素容易被拦成"无声"
     const m=meta(id||track);
     if(!audio){
       audio=new Audio();
       audio.loop=true;audio.preload='auto';
-      audio.volume=0;audio.playbackRate=rate;
+      audio.volume=0;
       try{audio.setAttribute('playsinline','');audio.style.display='none';document.body.appendChild(audio)}catch(e){} // 挂进 DOM：iOS 对游离的 audio 切源更挑剔
     }
     if(audio.dataset.track!==String(m.id)){
@@ -72,7 +73,6 @@ const BGM=(()=>{
   function playNow(){
     ensure(track);playing=true;
     clearInterval(timer);
-    audio.playbackRate=rate;
     try{audio.volume=VOL}catch(e){} // 直接给足音量：不把出声与否押在 play() 的 promise 上
     const p=audio.play();
     if(p&&p.catch)p.catch(err=>{
@@ -97,7 +97,6 @@ const BGM=(()=>{
     if(!audio)return;
     if(document.hidden)audio.pause();else if(playing)audio.play().catch(()=>{});});
   return{start,stop,setTrack,
-    setRate(v){rate=Math.max(0.5,Math.min(1.5,v||1));if(audio)audio.playbackRate=rate;},
     get playing(){return playing},
     get track(){return track},
     get current(){return meta(track)}};
