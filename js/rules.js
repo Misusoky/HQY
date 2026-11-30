@@ -6708,3 +6708,41 @@ const PLACES={
   ]}
 };
 const PLACE_BY_NAME=Object.keys(PLACES).reduce((o,k)=>{o[PLACES[k].name]=k;return o},{});
+
+/* 场景底图的归属：去处 → 本宫住处（留白，用装潢图）→ 别人的宫室 → 园子 */
+const CHAMBER_BG='assets/scenes/hall.jpg';   // 妃嫔宫室（他宫殿堂）
+const NURSERY_BG='assets/scenes/nursery.jpg'; // 子女的房间
+function placeKeyOfWhere(where){ // 认点得到的去处；「六宫·咸福宫侧殿」写明具体宫室时，不当作宫道
+  const w=String(where||'').trim();if(!w)return '';
+  const key=Object.keys(PLACES).find(k=>PLACES[k].keys.some(x=>w.includes(x)))||'';
+  if(key==='liugong'){
+    const specific=w.replace(/六宫|宫道|宫墙|长街|夹道/g,'');
+    if(/[\u4e00-\u9fa5]{1,4}(?:宫|殿|阁|轩|堂|斋|楼)/.test(specific))return '';
+  }
+  return key;
+}
+function isChamberWho(who){ // 妃嫔、太后、皇后：她的居处用妃嫔宫室图
+  if(!who)return false;
+  if(typeof UI!=='undefined'&&UI.isEmperorId(who))return false;
+  const n=(state&&state.npcs&&state.npcs[who])||{};
+  const rank=String(n.rank||'')||rankTitleOf(who);
+  if(/皇嗣/.test(rank))return false;
+  if(/太后|皇后/.test(rank))return true;
+  return !!rankTitleOf(rank);
+}
+function isHeirWho(who){
+  if(!who)return false;
+  const n=(state&&state.npcs&&state.npcs[who])||{};
+  return /皇嗣/.test(String(n.rank||''));
+}
+function sceneBgFileOf(where,home){ // 只认去处本身：认不出时留空，由调用方再按在场之人兜底
+  const w=String(where||'').trim();
+  const key=placeKeyOfWhere(w);
+  if(key)return PLACES[key].bg;
+  if(w&&home&&w.includes(home))return /正殿|主殿|中殿|殿中|正厅/.test(w)?CHAMBER_BG:''; // 侧殿就是自己屋里
+  if(/你的屋子|自己屋里|本宫住处|本宫的住处|我的住处/.test(w))return '';
+  if(/住处|宫室|寝殿|暖阁|厢房|侧殿|配殿/.test(w))return CHAMBER_BG;
+  if(/殿|宫|阁|轩|堂|斋|楼|寝/.test(w))return CHAMBER_BG;
+  if(/园|苑|梅林|菊山|亭|池|廊|桥|石径|假山|山石|水边|院中|后院|庭院/.test(w))return 'assets/scenes/garden.jpg';
+  return '';
+}
