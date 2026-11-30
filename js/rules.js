@@ -1243,6 +1243,20 @@ function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫�
     `孕中易乏：同等精力下比平日少办一件事。不报数值与档位。`;
 }
 function schemeMetaOf(){return state.schemeMeta=state.schemeMeta||{lastSpawn:-99,tickTurn:-1};}
+/* 护身常备的实际结算：长期之物，收存即停用；与 SHOP_CATALOG 的 fx 词条一一对应。
+   玉髓杯验毒、避毒珠挡毒、敛息佩压行迹、免罪金牌抵小过、藏锋匣藏证物、耳报铃先示警。 */
+function guardOn(name,s=state){
+  return ((s&&s.inventory)||[]).some(it=>it&&it.name===name&&it.durable!==false&&it.equipped!==false&&(it.count==null||Number(it.count)>0));
+}
+function guardSpend(name){
+  const inv=(state&&state.inventory)||[];
+  const it=inv.find(x=>x&&x.name===name&&(x.count==null||Number(x.count)>0));
+  if(!it)return false;
+  const left=(Number(it.count)||1)-1;
+  if(left<=0)inv.splice(inv.indexOf(it),1);else it.count=left;
+  return true;
+}
+const LOW_PROFILE_EVADE=0.35; // 敛息佩：行止不显，旁人连着几旬想不起要对你下手
 const SCHEME_METHODS=[
   {id:'medicine',name:'药食手脚',target:'子嗣',fire:'在你的药食里做了手脚，要你病得说不出话，或动了胎气',
    clues:['药渣里多了一味不该有的收涩药，煎药的人换了生面孔。','送来的补汤比往日稠，闻着多一股甜苦交杂的气味。','太医开的方子被人动过两味，抄本与脉案对不上。']},
@@ -1299,7 +1313,10 @@ function schemeMethodFor(s){
   const pool=favor>=65
     ?['steal','rumor','frame','medicine']
     :(rankScoreOf((s.protagonist||{}).rank)>=9?['frame','accounts','rumor','divide']:['rumor','divide','accounts','steal']);
-  const usable=hasPearl?pool.filter(id=>id!=='medicine'):pool;
+  let usable=hasPearl?pool.filter(id=>id!=='medicine'):pool;
+  if(guardOn('藏锋匣',s))usable=usable.filter(id=>id!=='frame'); // 匣有暗层：栽赃的物证送不进来，换别的路
+  if(guardOn('敛息佩',s))usable=usable.filter(id=>id!=='rumor'); // 人不起眼，放话也难钉死在你身上
+  if(!usable.length)usable=pool;
   return SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]||SCHEME_METHODS[1];
 }
 function schemeSeverity(s,who){
@@ -1349,7 +1366,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   const grace=(ensurePlotMeta().graceTurn||0)>turn;
   const active=(state.schemes||[]).filter(sc=>sc&&sc.stage!=='已了');
   const spawnGap=state.pregnancy?2:SCHEME_SPAWN_GAP; // 有孕在身：图谋来得更勤
-  if(!grace&&active.length<SCHEME_MAX_ACTIVE&&now-(meta.lastSpawn??-99)>=spawnGap){
+  if(!grace&&active.length<SCHEME_MAX_ACTIVE&&now-(meta.lastSpawn??-99)>=spawnGap&&!(guardOn('敛息佩')&&Math.random()<LOW_PROFILE_EVADE)){
     const hosts=schemeHosts(state);
     if(hosts.length){
       const sc=spawnScheme(state,hosts[0].who);
@@ -1369,13 +1386,20 @@ function schemeFireLine(sc){
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
 给 2—4 个应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、威望、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
 }
+function schemeBellLine(sc){
+  return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
+}
 function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前端交出本轮要发难的图谋
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done)continue;
+    if(sc.stage==='布子'&&sc.method==='medicine'&&guardOn('玉髓杯')&&now<Number(sc.clueAt))sc.clueAt=now; // 玉杯验出毒：征兆当场显形，不再等下一旬
     if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
     if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
-    if(sc.stage==='发难'&&sc.firedTurn==null){fire.push(sc);lines.push(schemeFireLine(sc))}
+    if(sc.stage==='发难'){
+      if(sc.firedTurn==null&&guardOn('耳报铃')){sc.exposed=true;lines.push(schemeBellLine(sc))} // 铃先响：发难当旬给主控一层准备（同一轮内两处裁决都带上，交到本轮为止）
+      if(sc.firedTurn==null){fire.push(sc);lines.push(schemeFireLine(sc))}
+    }
   }
   return {lines,fire,clues};
 }
@@ -1422,6 +1446,11 @@ function _schemeSilver(delta){
 function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真实会痛的地方
   const sev=sc.severity||1,k=Math.max(0.35,Math.min(1,Number(factor)||1));
   const ch=[];
+  if(k>=1&&sev<=2&&['名声','位份','财物'].includes(sc.target)&&guardOn('免罪金牌（小）')&&guardSpend('免罪金牌（小）')){
+    toast('免罪金牌替你挡下这一桩小过，金牌碎了',4200);
+    chronicleAdd('免罪金牌挡下一桩小过');
+    return ['免罪金牌挡下此劫（已碎）'];
+  }
   const rel=state.relationships||{};
   if(sc.target==='恩宠'){
     const r=rel['皇帝'];
