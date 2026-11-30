@@ -194,6 +194,7 @@ function applyPatch(patch){
     if(k==='turn')continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
+    if(k==='palaceOffice'||k.startsWith('palaceOffice.'))continue; // 宫权只由份例案落账
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
     if(k==='disguise')continue; // 易容由前端管理：模型回写整块会把本旬的脸冲掉
@@ -201,7 +202,8 @@ function applyPatch(patch){
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
       const wasActive={}; // 只认「本来就是进行中、这一轮被模型改成已兑现」的条目：新立的、重复发来的都不算任务完成
       for(const p of (state.plots||[]))if(p&&p.id)wasActive[p.id]=p.stage==='进行中';
-      state.plots=mergePlots(state.plots,patch[k],xunSerial(state.time));
+      const edits=Array.isArray(patch[k])?patch[k]:[patch[k]];
+      state.plots=mergePlots(state.plots,edits.filter(p=>!(state.schemes||[]).some(sc=>sc.supply&&sc.id===p?.id)),xunSerial(state.time));
       const doneNow=[];
       for(const p of (state.plots||[]))if(p&&p.id&&wasActive[p.id]&&p.stage==='已兑现')doneNow.push({id:p.id,title:p.title||p.id});
       if(doneNow.length){ // 任务兑现：前端发积分，翻手为云另补长赐，提示里写明是哪几件
@@ -284,7 +286,8 @@ function applyPatch(patch){
           prog.block=rankBlockText(L)||'晋位未准';
           continue;
         }
-        if(ni0>oi0+1&&Number(rankProgOf(state).merit)<3)v=rankWithGrade(RANK_ORDER[L.idx+1]); // 一次只升一级：连跳须大功
+        if(RANK_GRADE[RANK_ORDER[ni0]]!==L.grade&&(ni0<rankScoreOf(L.next)||Number(rankProgOf(state).merit)<3))
+          v=rankWithGrade(L.next); // 常规升下一台阶；同品封号可直接择其一
       }
     }
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
@@ -1287,6 +1290,54 @@ const Game={
       else Game._pendingXunPop=true;
     }
   },
+  openSupplyCase(id){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const sc=(state.schemes||[]).find(x=>x.id===id&&x.supply&&!x.done&&x.clueAt<=xunSerial(state.time));
+    if(!sc)return;
+    this._supplyId=id;
+    UI.openSheet('份例案');
+  },
+  supplyCaseAction(action){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const now=xunSerial(state.time);
+    const sc=(state.schemes||[]).find(x=>x.id===this._supplyId&&x.supply&&!x.done&&x.clueAt<=now);
+    if(!sc)return;
+    const c=sc.supply;
+    const clerk='内务府经手人';
+    let result='';
+    if(action==='read'&&!c.lead&&!c.ledger&&guardSpend('读心笺')){
+      c.lead=true;
+      result='经手人心里只惦记西架上的库房副册。这是线索，还要核对押记。';
+    }else if(action==='ledger'&&!c.ledger&&(c.lead||state.energy>=10)){
+      if(!c.lead)state.energy-=10;
+      c.ledger=true;
+      result='副册的押记与领用簿对不上。';
+    }else if(action==='meet'&&c.ledger&&!c.witness&&!c.meeting&&guardSpend('邂逅笺')){
+      c.meeting=true;
+      c.witness=true;
+      result=clerk+'按约来见你。看过副册，他答应在核对时说出实情，并肯在副册上画押。';
+    }else if(action==='witness'&&c.ledger&&!c.witness&&state.energy>=10){
+      state.energy-=10;
+      c.witness=true;
+      result=clerk+'核过副册，肯签字作证。';
+    }else if(action==='guard'&&now>=sc.fireAt&&!c.penalty&&!c.protected&&guardOn('免罪金牌（小）')&&guardSpend('免罪金牌（小）')){
+      c.protected=true;sc.fireAt=now+1;
+      result='金牌挡下了当场处分，留出一旬找证人。';
+    }else if(action==='plead'&&now>=sc.fireAt&&!c.penalty&&!c.protected){
+      supplyCasePenalty(sc,now);
+      result='当场证据不足，份例核查暂扣；下一旬仍可申辩。';
+    }else if(action==='peace'&&c.ledger&&now>=sc.fireAt){
+      result=finishSupplyCase(sc,action);
+    }else if(action==='expose'&&c.ledger&&c.witness&&now>=sc.fireAt){
+      result=finishSupplyCase(sc,action);
+    }
+    if(!result)return;
+    c.resultText=result;
+    if(!sc.done)updateSupplyPlot(state,sc);
+    logXunAction('份例案');
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet('份例案');
+  },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;
     if(Game._questOpen){Game._pendingXunPop=true;return;} // 主线弹窗未关：旬首处置等它关完再走
@@ -1294,6 +1345,13 @@ const Game={
     const schemeNotes=schemeTick(); // 暗流账：结上旬未应对的旧账、起新图谋（态度已在其中按真动作校正）
     for(const n of schemeNotes){
       UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc((SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target))}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
+    }
+    const supply=(state.schemes||[]).find(sc=>sc.supply&&!sc.done&&xunSerial(state.time)>=sc.fireAt&&!sc.supply.opened);
+    if(supply){
+      supply.supply.opened=true;
+      persistCurrent();markSafe();
+      this.openSupplyCase(supply.id);
+      return;
     }
     const adj=adjudicatePlots(true); // skipDice：本旬剧情额度即此，不再另掷
     const fest=adj.festSoft?null:adj.fest; // 本旬固定节宴（写死日历）尚未演：旬首即开席；初入宫缓冲期只作背景，不旬首强弹
@@ -3051,6 +3109,9 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!allowanceDue()){toast('本月份例已领过了');return}
+    if((state.schemes||[]).some(sc=>!sc.done&&sc.supply?.penalty)){
+      toast('份例暂扣，须等份例案了结');return;
+    }
     ensureXunBook();
     const p=state.protagonist;
     const silver=allowanceSilverFor(p.rank);

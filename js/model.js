@@ -41,7 +41,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
-      name:f.name,leader:f.leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,
+      name:f.name,leader:f.leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,supplyTruce:f.supplyTruce||undefined,supplyChannelLost:f.supplyChannelLost||undefined,
       members:(f.members||[]).slice(0,10),
       step:String(f.step||'').slice(0,90),
       notes:(f.notes||[]).slice(-2).map(n=>({xun:n.xun,text:n.text})),
