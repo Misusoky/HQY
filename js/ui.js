@@ -1135,18 +1135,19 @@ const UI={
     const slot=Appearance.slots.find(s=>s.id===slotId);
     const previous=draft.slot;
     draft.slot=slot?.id||null;
+    draft.preview=null; // 换菜单即收起详情卡
+    const pop=$('#dressPop');
+    if(pop)pop.hidden=true;
     menu.classList.toggle('is-inventory',!!slot);
     menu.dataset.slot=draft.slot||'';
     menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
     if(slot){
-      const worn=slot.items.find(i=>i.id===draft.outfit[slot.id]);
-      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div><div class="dressing-items">`+slot.items.map(item=>`
+      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+slot.items.map(item=>`
         <button type="button" class="dressing-item" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
           ${Appearance.allowed(item,draft.player.rank)?'':'disabled'} onclick="UI.pickDressing(this)">
-          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span><small class="dressing-tags">${(item.tags||[]).join(' · ')}</small>
+          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span>
         </button>`).join('')+
-        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button></div>'+
-        `<div class="dressing-info" id="dressingInfo" onclick="event.stopPropagation()">${this.dressingInfoHtml(worn)}</div>`;
+        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button>';
     }else{
       menu.innerHTML=Appearance.slots.map(({id,label})=>`
         <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
@@ -1166,10 +1167,9 @@ const UI={
     this.dressingDraft=null;
     flushQuestQueue();
   },
-  dressingInfoHtml(item){ // 菜单底部信息行：推荐位份区间｜简介
-    if(!item)return '—';
-    const text=[Appearance.rangeText(item),item.intro].filter(Boolean).join('｜');
-    return esc(text||'—');
+  dressPopHtml(item){ // 部件详情卡：标签、简介、品阶各占一行
+    const rows=[['标签',(item.tags||[]).join(' · ')],['简介',item.intro],['品阶',Appearance.rangeText(item)]].filter(r=>r[1]);
+    return `<div class="dress-pop-name">${esc(item.name)}</div>`+rows.map(r=>`<div class="dress-pop-row"><span>${r[0]}</span>${esc(r[1])}</div>`).join('');
   },
   pickDressing(btn){
     const draft=this.dressingDraft;
@@ -1177,10 +1177,16 @@ const UI={
     const slot=Appearance.slots.find(s=>s.id===draft.slot);
     const item=slot?.items.find(i=>i.id===btn.dataset.item);
     if(!item||!Appearance.allowed(item,draft.player.rank))return;
+    if(draft.preview!==item.id){ // 第一次点：左侧亮出详情卡，再点一次才上身
+      draft.preview=item.id;
+      const pop=$('#dressPop');
+      if(pop){pop.innerHTML=this.dressPopHtml(item);pop.hidden=false}
+      $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.classList.toggle('previewing',b===btn));
+      return;
+    }
+    if(draft.outfit[slot.id]===item.id)return; // 已穿在身上
     draft.outfit={...draft.outfit,[slot.id]:item.id};
-    $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-    const info=$('#dressingInfo');
-    if(info)info.innerHTML=this.dressingInfoHtml(item);
+    $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>{b.setAttribute('aria-pressed',String(b===btn));b.classList.remove('previewing')});
     this.paintDressing();
   },
   async paintDressing(){
@@ -1200,7 +1206,7 @@ const UI={
     const outfit=draft.outfit;
     if(Game.wearAppearance(outfit)){
       $('#dressing').close();
-      Game.dressReview(outfit); // 定妆后请女官品评；评语失败不碍定妆
+      Game.dressReview(outfit); // 保存后请女官品评；评语失败不碍整衣
     }else{
       draft.outfit=Appearance.outfitFor(draft.player,draft.outfit);
       this.showDressingMenu(draft.slot);

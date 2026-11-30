@@ -551,11 +551,11 @@ const Game={
     Appearance.refreshAvatars(p);
     return true;
   },
-  async dressReview(outfit){ // 定妆评语：只评这一身，不推进剧情；失败不碍定妆
+  async dressReview(outfit){ // 整衣评语：只评这一身，不推进剧情；失败不碍保存
     const p=state&&state.protagonist;
     if(!p||!loadSettings().apiKey)return;
     const meta=Appearance.outfitMeta(outfit,p.rank);
-    UI.showBusy('品妆中','尚宫局的女官搁下针线，正替你细细端详这一身……',true);
+    UI.showBusy('品衣中','尚宫局的女官搁下针线，正替你细细端详这一身……',true);
     const msg='请为这一身穿搭写总评。输入：'+JSON.stringify(meta);
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:DRESS_SYSTEM},{role:'user',content:msg}],maxTokens:260,expect:'impression'});

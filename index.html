@@ -98,11 +98,12 @@
   <header class="dressing-head">
     <button type="button" class="dressing-back" onclick="UI.backDressing()">‹ 返回</button>
     <h2 id="dressingTitle">梳妆</h2>
-    <button type="button" class="dressing-save" id="dressingSave" onclick="UI.confirmDressing()" disabled>定妆</button>
+    <button type="button" class="dressing-save" id="dressingSave" onclick="UI.confirmDressing()" disabled>整衣</button>
   </header>
   <div class="dressing-body">
     <div class="dressing-stage">
-      <canvas id="dressingPortrait" role="img" aria-label="全身立绘预览"></canvas>
+      <canvas id="dressingPortrait" role="img" aria-label="全身立绘预览" onclick="UI.backDressing()"></canvas>
+      <div class="dress-pop" id="dressPop" hidden></div>
       <p class="dressing-error" role="status" hidden>立绘载入失败 <button type="button" onclick="UI.paintDressing()">重试</button></p>
     </div>
     <nav class="dressing-menu" id="dressingMenu" aria-label="梳妆菜单" onclick="if (!event.target.closest('button')) UI.showDressingMenu()"></nav>
@@ -267,10 +268,10 @@
     <div id="busyElapsed" style="margin-top:10px;font-size:12px;color:var(--ink-soft);font-family:var(--sans)">已等候 0 秒</div>
   </div>
 </div>
-<!-- 定妆评语：品妆结果 -->
+<!-- 整衣评语：品衣结果 -->
 <div class="restmodal" id="dressModal">
   <div class="rm-card">
-    <div class="rm-title">品妆</div>
+    <div class="rm-title">品衣</div>
     <div class="rm-body" id="dressBody"></div>
     <div class="rm-ops"><button class="btn btn-primary" onclick="$('#dressModal').classList.remove('on')">好</button></div>
   </div>
