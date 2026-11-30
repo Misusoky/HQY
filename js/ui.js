@@ -462,124 +462,78 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('命途')">${state.mainLine?'命途 · '+esc(MAIN_LINES[state.mainLine.id].name):'命途 · 未定'}</button><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
     return this.splitPanes('局面',[{k:'时局',html:now},{k:'账目',html:ledger,n:active.length||null},{k:'承宠',html:favor}]);
   },
-  /* 才艺修习（v2 网格面板） */
+  /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
-    const sk=(state.protagonist&&state.protagonist.skills)||{};
-    const inScene=phase==='EVENT_CHOICE';
+    const sk=state.protagonist.skills||{};
     const cells=SKILL_POOL.map(k=>{
-      if(k==='烹饪'){ // 小厨房专属：不走求师／谱册那一套
-        const key=skillKeyIn(sk,k),v=key?Number(sk[key])||0:0;
-        const sel=selSkill===k?' sel':'';
-        return `<button class="skillcell${sel}" onclick="UI.pickSkill('烹饪')"><span>烹饪</span><span class="slv">${v>0?SKILL_LEVEL(v)+' '+v:'未习'}</span></button>`;
-      }
-      if(k==='骑射'){ // 马球场专属：不走求师／谱册那一套
-        const key=skillKeyIn(sk,k),v=key?Number(sk[key])||0:0;
-        const sel=selSkill===k?' sel':'';
-        return `<button class="skillcell${sel}" onclick="UI.pickSkill('骑射')"><span>骑射</span><span class="slv">${v>0?SKILL_LEVEL(v)+' '+v:'未习'}</span></button>`;
-      }
-      const key=skillKeyIn(sk,k),v=key?Number(sk[key])||0:0;
-      if(!key)return `<button class="skillcell lock" onclick="UI.goSheet('求艺','${k}')"><span>${k}</span><span class="slv">未解锁 · 求师／寻书</span></button>`;
-      const sel=selSkill===k?' sel':'';
-      return `<button class="skillcell${sel}" onclick="UI.pickSkill('${k}')"><span>${k}</span><span class="slv">${v>0?SKILL_LEVEL(v)+' '+v:'未学'}</span></button>`;
+      const key=skillKeyIn(sk,k);
+      const locked=!key&&k!=='烹饪'&&k!=='骑射';
+      const action=locked?`UI.goSheet('求艺','${k}')`:`UI.pickSkill('${k}')`;
+      return `<button class="skillcell${locked?' lock':''}" onclick="${action}">
+        <span>${k}</span><span class="num">${locked?'未入门':Number(sk[key])||0}</span></button>`;
     }).join('');
-    const cost=focusEnergyCost('才艺修习');
-    const energy=Number(state.energy)||0;
-    const isRide=selSkill==='骑射',isCook=selSkill==='烹饪';
-    const bk=selSkill?libHeldBook(state,selSkill):null;
-    const teacher=selSkill?practiceTeacherFor(selSkill):null;
-    const workKey=selSkill?(CR_SKILLNAME[selSkill]||selSkill):'';
-    const wk=workKey?skillWorks()[workKey]:null;
-    const workHtml=(selSkill&&!isRide&&!isCook)?(wk?`<div class="sec"><div class="sec-cap">手上的功课</div>
-        <div class="itemrow"><span>${esc(wk.title)}（${esc(wk.kind)}）</span><span class="cnt">${wk.progress}／${wk.need}</span></div>
-        <div class="sheet-note" style="margin:6px 0 0">再修习 ${Math.max(0,wk.need-wk.progress)} 次可成。</div></div>`:`<div class="sheet-note" style="margin:8px 0 0">修习三次成一件。</div>`):'';
-    const rideKey=isRide?skillKeyIn(sk,'骑射'):null;
-    const rideV=rideKey?Number(sk[rideKey])||0:0;
-    const rideNext=Math.floor(rideV/20)*20+20;
-    const cookKey=isCook?skillKeyIn(sk,'烹饪'):null;
-    const cookV=cookKey?Number(sk[cookKey])||0:0;
-    const modeHtml=isRide
-      ? `<div class="sec"><div class="sec-cap">骑射 · 马球场</div>
-          <div class="itemrow"><span>骑射</span><span class="cnt num">${esc(rideV)} · ${esc(SKILL_LEVEL(rideV))}</span></div>
-          <div class="itemrow"><span>距下一槛</span><span class="cnt num">${esc(Math.max(1,rideNext-rideV))} 点（${esc(rideNext)}）</span></div>
-          <div class="sheet-note" style="margin:0 0 6px">每满 20 点，气血根基 +1；根基与骑射都不设上限。骑射只在马球场下场。</div>
-          <button class="npcrow" ${inScene?'disabled style="opacity:.45"':''} onclick="UI.goSheet('马球场')"><span class="nr-name">往马球场</span><span class="nr-depth">观赛 · 下场学骑射</span></button>
-        </div>`
-      : isCook
-      ? `<div class="sec"><div class="sec-cap">烹饪 · 小厨房</div>
-          <div class="itemrow"><span>烹饪</span><span class="cnt num">${esc(cookV)} · ${esc(SKILL_LEVEL(cookV))}</span></div>
-          <div class="sheet-note" style="margin:0 0 6px">下厨做成的菜式越精，烹饪长进越快；火候到了才能出精巧以上的菜。</div>
-          <button class="npcrow" ${inScene?'disabled style="opacity:.45"':''} onclick="Game.goKitchen()"><span class="nr-name">往小厨房</span><span class="nr-depth">选食材 · 写灵感 · 下厨</span></button>
-        </div>`
-      : selSkill?`<div class="sec"><div class="sec-cap">怎么练「${esc(selSkill)}」</div>
-        <div class="sheet-note" style="margin:0 0 6px">四种练法同耗 ${cost} 精力。${inScene?'<br>对话中只可查看，修习须回住处。':''}</div>
-        <button class="npcrow" ${(inScene||energy<cost)?'disabled style="opacity:.45"':''} onclick="Game.practiceSkill('solo')"><span class="nr-name">独自苦练</span><span class="nr-depth">稳进 1—2 点 · 无门槛</span></button>
-        <button class="npcrow" ${(!bk||inScene||energy<cost)?'disabled style="opacity:.45"':''} onclick="Game.practiceSkill('book')"><span class="nr-name">临帖／读谱</span><span class="nr-depth">${bk?`${esc(bk.name)}在侧 · 进益 ${bk.tier>=2?'4—6':'3—4'} 点`:'手边没有此艺谱册'}</span></button>
-        <button class="npcrow" ${(!teacher||inScene||energy<cost)?'disabled style="opacity:.45"':''} onclick="Game.practiceSkill('teacher')"><span class="nr-name">请教／陪练</span><span class="nr-depth">${teacher?`${esc(teacher.name)}（此艺 ${teacher.tv}）· 进益 3—4 点，也可能婉拒`:'没有可请教的人——须相熟、且此艺高过你'}</span></button>
-        ${PIECE_SKILLS[selSkill]
-          ? `<button class="npcrow" ${(inScene||energy<cost)?'disabled style="opacity:.45"':''} onclick="UI.goSheet('修习曲目')"><span class="nr-name">修习${PIECE_LABELS[selSkill]}</span><span class="nr-depth">${piecesOfSkill(selSkill).length?`已会 ${piecesOfSkill(selSkill).length} 件 · 择一件温习`:'还没有成品'}</span></button>`
-          : `<button class="npcrow" disabled style="opacity:.45"><span class="nr-name">修习曲目</span><span class="nr-depth">此艺不列曲目，成品在行囊</span></button>`}
-      </div>`:`<button class="btn btn-primary" style="letter-spacing:.12em;font-size:14px" disabled>先在上头择一门技艺</button>`;
-    const pieceHtml=(selSkill&&!isRide&&!isCook&&PIECE_SKILLS[selSkill])?this.pieceListHtml(selSkill,cost):'';
-    return `<div class="skillgrid">${cells}</div>
-      ${modeHtml}
-      ${workHtml}
-      ${pieceHtml}
-      <div class="sheet-note">未解锁的技艺，先打听谁会，再当面求师；骑射在马球场，烹饪在小厨房。</div>
-      <div class="setbtns"><button class="btn btn-line" ${inScene?'disabled style="opacity:.45"':''} onclick="Game.openCraft()">手作 · 用材料做一件东西</button></div>`;
+    return `<div class="skillgrid">${cells}</div>`;
   },
-  pieceListHtml(k,cost){ // 曲目／舞段／棋谱／医案：温习与对人施用
-    const label=PIECE_LABELS[k]||'曲目';
-    const list=piecesOfSkill(k);
+  sheetSkillPractice(){
+    const k=selSkill;
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>';
+    const sk=state.protagonist.skills||{};
+    const value=Number(sk[skillKeyIn(sk,k)])||0;
+    const name=CR_SKILLNAME[k]||k;
+    const canAct=phase==='FOCUS_SELECT';
+    if(k==='骑射'||k==='烹饪'){
+      const ride=k==='骑射';
+      const go=ride?"UI.goSheet('马球场')":"Game.goKitchen()";
+      return `<div class="skill-practice">${back}
+        <div class="sec"><div class="sec-cap">${k} · ${value}</div>
+          <button class="npcrow" ${canAct?'':'disabled'} onclick="${go}">${ride?'往马球场':'往小厨房'}</button>
+        </div></div>`;
+    }
+    const cost=focusEnergyCost('才艺修习');
+    const canPractice=canAct&&(Number(state.energy)||0)>=cost;
+    const hasBook=!!libHeldBook(state,k);
+    const hasTeacher=!!practiceTeacherFor(k);
+    const label=PIECE_LABELS[k];
+    const pieces=label?piecesOfSkill(k):[];
+    const work=skillWorks()[name];
+    const workHtml=work?`<div class="sec"><div class="sec-cap">手上的功课</div>
+      <div class="itemrow"><span>${esc(work.title)}</span><span class="num">${work.progress}／${work.need}</span></div></div>`:'';
+    return `<div class="skill-practice">${back}
+      <div class="sec"><div class="sec-cap">${esc(name)} · ${value}</div>
+        <div class="itemrow"><span>练法</span><span class="num">精力 −${cost}</span></div>
+        <div class="skillgrid practice-methods">
+          <button class="skillcell" ${canPractice?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
+          <button class="skillcell" ${canPractice&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱</button>
+          <button class="skillcell" ${canPractice&&hasTeacher?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练</button>
+          <button class="skillcell" ${canPractice&&pieces.length?'':'disabled'}
+            onclick="$('#practicePieces [data-practice-piece]').focus()">修习${label||'曲目'}</button>
+        </div>
+      </div>
+      ${label?this.pieceListHtml(k,pieces,canPractice):''}
+      ${workHtml}
+    </div>`;
+  },
+  pieceListHtml(k,list,canPractice){ // 曲目／舞段／棋谱／医案：温习与对人施用
+    const label=PIECE_LABELS[k];
     const inScene=phase==='EVENT_CHOICE'&&sceneCtx&&!sceneCtx.chamber;
     const fest=festivalOf(state.time);
-    const festOk=!!fest&&state.lastFestSerial!==xunSerial(state.time)&&state.lastFestPerfSerial!==xunSerial(state.time)&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0);
-    const canPractice=phase==='FOCUS_SELECT'&&(Number(state.energy)||0)>=cost;
-    const actOf=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
+    const serial=xunSerial(state.time);
+    const festOk=!!fest&&state.lastFestSerial!==serial&&state.lastFestPerfSerial!==serial&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0);
+    const canPerf=inScene||((k!=='医术'&&k!=='棋')&&festOk);
+    const act=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
     const rows=list.map(pc=>{
-      const canPerf=(k==='医术'||k==='棋')?inScene:(inScene||festOk);
-      const act=actOf;
-      const hint=canPerf?'':
-        k==='医术'?(sceneCtx&&sceneCtx.chamber?'夜话不必施治':'施治须与人相对：对话中再点')
-        :k==='棋'?(sceneCtx&&sceneCtx.chamber?'夜话不必对弈':'对弈须与人相对：对话中再点')
-        :(festOk?'':'献艺须有场合：节宴席上，或与人相对时');
       const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
-      const traitText=Array.isArray(pc.traits)&&pc.traits.length?` · ${pc.traits.map(t=>esc(t)).join('、')}`:'';
       return `<div class="piececard">
         <div class="piece-top"><span class="pc-name">${esc(pc.name)}</span><span class="qbadge ${this.qualityClass(pc.quality)}">${esc(pc.quality||'寻常')}</span></div>
-        <div class="pc-meta">${esc(pc.kind)}${traitText}<br>熟练 ${mt}／100（${this.masteryText(mt)}）${pc.perfCount?` · 已用 ${pc.perfCount} 回`:''}</div>
+        <div class="practice-mastery">熟练 ${mt}／100</div>
         <div class="pc-btns">
-          <button class="btn btn-line" ${canPractice?'':'disabled style="opacity:.45"'} onclick="Game.practicePiece('${pc.id}')">温习 · 精力 −${cost}</button>
-          <button class="btn btn-line" ${canPerf?'':'disabled style="opacity:.45"'} onclick="Game.performPiece('${pc.id}')">${act}</button>
+          <button class="btn btn-line" data-practice-piece ${canPractice?'':'disabled'} onclick="Game.practicePiece('${pc.id}')">温习</button>
+          <button class="btn btn-line" ${canPerf?'':'disabled'} onclick="Game.performPiece('${pc.id}')">${act}</button>
         </div>
-        ${hint?`<div class="sheet-note" style="margin:6px 0 0">${esc(hint)}</div>`:''}
       </div>`;
     }).join('');
-    return `<details class="libgroup piecegroup"><summary>手上的${label}（${list.length}）</summary>
-      ${rows||`<div class="sheet-note" style="margin:0">修习三次成一件。</div>`}
-      <div class="sheet-note">温习只精熟这一件。</div></details>`;
-  },
-  sheetPiecePick(){ // 才艺修习的第四个入口：择一件已会的成品温习
-    const k=selSkill;
-    const cost=focusEnergyCost('才艺修习');
-    const name=k?(CR_SKILLNAME[k]||k):'';
-    const can=phase==='FOCUS_SELECT'&&(Number(state.energy)||0)>=cost;
-    if(!k)return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
-      <div class="sec"><div class="sheet-note">先在上头择一门技艺。</div></div>`;
-    if(!PIECE_SKILLS[k])return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
-      <div class="sec"><div class="sec-cap">修习曲目 · ${esc(name)}</div>
-        <div class="sheet-note">成品入行囊。</div></div>`;
-    const list=piecesOfSkill(k);
-    const rows=list.map(pc=>{
-      const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
-      return `<button class="npcrow" ${can?'':'disabled style="opacity:.45"'} onclick="Game.practicePiece('${pc.id}')">
-        <span class="nr-main"><span class="nr-name">${esc(pc.name)}</span><span class="nr-role">${esc(pc.quality||'寻常')} · ${esc(pc.kind||'')} · 熟练 ${mt}（${this.masteryText(mt)}）</span></span>
-        <span class="nr-rel num">温习 −${cost}</span></button>`;
-    }).join('');
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
-      <div class="sec"><div class="sec-cap">修习${PIECE_LABELS[k]} · ${esc(name)}</div>
-        <div class="sheet-note" style="margin:0 0 6px">温习耗精力 ${cost}。${can?'':(phase!=='FOCUS_SELECT'?'<br>对话中只可查看，修习须回住处。':'<br>精力不足，先歇一歇。')}</div>
-        ${rows||'<div class="sheet-note">修习三次成一件。</div>'}
-      </div>`;
+    return `<section class="sec" id="practicePieces"><div class="sec-cap">手上的${label}（${list.length}）</div>
+      ${rows||`<div class="itemrow">暂无${label}</div>`}</section>`;
   },
   sheetSkillDetail(k){ // 状态页点才艺进来：只读，看已会的成品与熟练
     const name=CR_SKILLNAME[k]||k;
@@ -638,7 +592,7 @@ const UI={
       </div>
       ${workHtml}${body}`;
   },
-  pickSkill(k){selSkill=(selSkill===k)?null:k;UI.renderSheet('才艺修习')},
+  pickSkill(k){selSkill=k;this.goSheet('修习练法')},
   /* 求艺：未习之艺——先打听“谁会”，再登门求师 */
   sheetUnlock(k){
     if(k==='骑射')return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
@@ -1069,7 +1023,7 @@ const UI={
     else if(name==='行囊')B.innerHTML=this.sheetItems();
     else if(name==='才艺修习')B.innerHTML=this.sheetSkills();
     else if(name==='才艺详情')B.innerHTML=this.sheetSkillDetail(param);
-    else if(name==='修习曲目')B.innerHTML=this.sheetPiecePick();
+    else if(name==='修习练法')B.innerHTML=this.sheetSkillPractice();
     else if(name==='节宴献艺')B.innerHTML=this.sheetFestPerf();
     else if(name==='求艺')B.innerHTML=this.sheetUnlock(param);
     else if(name==='赠礼')B.innerHTML=this.sheetGift();

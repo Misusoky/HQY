@@ -466,12 +466,14 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 /* 底部胶囊按钮（弹窗/旬末用） */
 /* 才艺修习面板（v2 圆角卡片网格） */
 .skillgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-.skillcell{min-height:60px;border:1px solid var(--line-strong);border-radius:2px;background:var(--grain),var(--card);box-shadow:var(--shadow-flat);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:15px}
+.skillcell{min-height:52px;border:1px solid var(--line-strong);border-radius:2px;background:var(--grain),var(--card);box-shadow:var(--shadow-flat);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;font-size:15px}
 .skillcell:hover{border-color:var(--gold)}
-.skillcell .slv{font-size:12px;color:var(--ink-soft);font-family:var(--sans)}
-.skillcell.sel{border-color:var(--cinnabar);color:var(--cinnabar)}
-.skillcell.sel .slv{color:var(--cinnabar)}
-.skillcell.lock{opacity:.42}
+.skillcell.lock{border-style:dashed}
+.skill-practice .itemrow{justify-content:space-between}
+.skill-practice button:disabled{opacity:.45}
+.practice-methods{margin:8px 0 0;gap:8px}
+.practice-methods .skillcell{justify-content:center;min-height:44px}
+.practice-mastery{font-size:14px;margin-top:4px;font-variant-numeric:tabular-nums}
 /* 装潢：住处背景 */
 .decorgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:2px 0 12px}
 .decorcard{position:relative;border:1px solid var(--line-strong);border-radius:2px;background:var(--grain),var(--card);box-shadow:var(--shadow-flat);padding:6px 6px 8px;text-align:left;overflow:hidden}
