@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-10';
+const VERSION = 'hqy-11';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -94,7 +94,8 @@ async function asset(req) {
   const hit = await cache.match(req);
   if (hit) return hit;
   try {
-    const res = await fetch(req);
+    const isAvatar = new URL(req.url).pathname.includes('/assets/avatars/');
+    const res = await fetch(req, isAvatar ? { cache: 'reload' } : undefined); // 新版离线缓存避免重新收录 HTTP 缓存里的旧头像
     if (res && res.status === 200 && res.type === 'basic') { // 206 分段响应（音频 Range）不能进 Cache
       cache.put(req, res.clone()).catch(() => {}); // 头像、住处、BGM 用过一次就留底
     }
