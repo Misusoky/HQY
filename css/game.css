@@ -366,6 +366,11 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .rm-card{position:relative;background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:clamp(16px,4vw,24px);max-width:400px;width:100%;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);display:flex;flex-direction:column}
 /* 签条式标题：名前一枚小朱砂方块 */
 .rm-title{font-size:20px;letter-spacing:.08em;text-align:center;flex:none;padding-bottom:10px;border-bottom:1px solid var(--line)}
+/* 铺排窗：旧版小卡，四角鎏金拐子纹 */
+#busyModal .rm-card{max-width:330px;padding:20px}
+#busyModal .rm-card::before{content:"";position:absolute;inset:4px;pointer-events:none;background:var(--corner-tl) left top/10px 10px no-repeat,var(--corner-tr) right top/10px 10px no-repeat,var(--corner-bl) left bottom/10px 10px no-repeat,var(--corner-br) right bottom/10px 10px no-repeat}
+#busyModal .rm-title{font-size:16px;letter-spacing:.15em;padding-bottom:0;border-bottom:0}
+#busyModal .rm-title::before{content:"";display:inline-block;width:8px;height:8px;background:var(--cinnabar);margin-right:8px;vertical-align:1px}
 .rm-body{font-size:13px;line-height:1.8;color:var(--ink-soft);margin:12px 0 18px;min-height:0;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 .rm-body::-webkit-scrollbar{width:6px}
 .rm-body::-webkit-scrollbar-track{background:transparent}
