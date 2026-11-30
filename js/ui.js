@@ -1017,6 +1017,7 @@ const UI={
     const B=$('#sheetBody');
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
+    else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -1197,22 +1198,20 @@ const UI={
   rankPaneHtml(){ // 晋位：五样之资任凑 N 项，资历单算；窗口与破格写清楚
     const L=rankLadder(state);
     const p=state.protagonist||{};
-    if(!L.next)return `<div class="sec"><div class="sec-cap">位份</div>
+    const heading=`<div class="sec-cap rank-cap">${L.next?'下一阶':'位份'}
+      <button type="button" class="minibtn" onclick="UI.goSheet('位份表')">位份表</button></div>`;
+    if(!L.next)return `<div class="sec">${heading}
       <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">已至顶阶</span></div>
       <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
-    const lack=Math.max(0,L.need-L.met),lackXun=Math.max(0,L.gateXun-L.xun);
-    const stateText=L.ok?((L.windowOpen||L.breakOpen)?'可晋':'资已足 · 待窗口'):(lack>0?`尚差 ${lack} 项`:`资历还差 ${lackXun} 旬`);
     const winText=L.windowOpen?`本旬开（${rankWindowLabel(now)}）`:(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
-    return `<div class="sec"><div class="sec-cap">下一阶</div>
-        <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">${esc(rankWithGrade(L.next))}</span></div>
-        <div class="itemrow"><span>之资</span><span class="cnt">已备 ${L.met} 项 · 需 ${L.need} 项</span></div>
-        <div class="itemrow"><span>当前</span><span class="cnt">${esc(stateText)}</span></div></div>
-      <div class="sec"><div class="sec-cap">五样之资（任凑 ${L.need} 项）</div>${items}${okRow('资历 · 本阶旬数',L.xun,L.gateXun,L.xunOk)}${logText}</div>
+    return `<div class="sec">${heading}
+        <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">${esc(rankWithGrade(L.next))}</span></div></div>
+      <div class="sec"><div class="sec-cap">满足 ${L.need} 项即可晋位</div>${items}${okRow('资历 · 本阶旬数',L.xun,L.gateXun,L.xunOk)}${logText}</div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
@@ -1220,6 +1219,16 @@ const UI={
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
       <div class="sec"><div class="sheet-note">宠爱看帝前；威望、忌惮看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。资历单算，不计入项数。</div></div>`;
+  },
+  rankTableHtml(){
+    const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
+    const rows=[...RANK_ORDER].reverse().map(title=>`
+      <div class="itemrow"${title===current?' aria-current="true"':''}>
+        <span>${esc(RANK_GRADE[title])}</span><span>${esc(title)}</span>
+        ${title===current?'<span class="cnt">当前位份</span>':''}
+      </div>`).join('');
+    return `<button type="button" class="backbtn" onclick="UI.sheetBack()">‹ 返回位份</button>
+      <div class="rank-table">${rows}</div>`;
   },
   sheetChronicle(){
     const entries=state&&Array.isArray(state.chronicle)?state.chronicle:null;
