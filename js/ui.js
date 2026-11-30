@@ -1141,19 +1141,18 @@ const UI={
     menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
     if(slot){
       const mine=slot.items.filter(item=>Appearance.owned(draft.player,item.id)); // 只列衣柜里已有的；新衣往尚衣局制
-      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+mine.map(item=>`
+      menu.innerHTML=`<button type="button" class="dressing-menu-title" aria-label="返回梳妆分类" onclick="UI.showDressingMenu()">‹ ${slot.label}</button>`+mine.map(item=>`
         <button type="button" class="dressing-item" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
           ${Appearance.allowed(item,draft.player)?'':'disabled'} onclick="UI.pickDressing(this)">
-          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span>
-        </button>`).join('')+
-        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.dressingStepBack()"></button>';
+          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span><span class="dressing-worn">试穿中</span>
+        </button>`).join('');
     }else{
       menu.innerHTML=Appearance.slots.map(({id,label})=>`
         <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
     }
     menu.scrollTop=0;
     if(previous||slot){
-      const selected=slot?menu.querySelector('[aria-pressed="true"]')||menu.querySelector('.dressing-empty'):menu.querySelector(`[data-slot="${previous}"]`);
+      const selected=slot?menu.querySelector('[aria-pressed="true"]')||menu.querySelector('.dressing-menu-title'):menu.querySelector(`[data-slot="${previous}"]`);
       selected?.focus({preventScroll:true});
     }
   },
@@ -1179,7 +1178,7 @@ const UI={
   },
   dressPopHtml(item){ // 部件详情卡：标签、简介、品阶各占一行
     const rows=[['标签',(item.tags||[]).join(' · ')],['简介',item.intro],['品阶',Appearance.rangeText(item)]].filter(r=>r[1]);
-    return `<div class="dress-pop-name">${esc(item.name)}</div>`+rows.map(r=>`<div class="dress-pop-row"><span>${r[0]}</span>${esc(r[1])}</div>`).join('');
+    return `<div class="dress-pop-name">${esc(item.name)}</div>`+rows.map(r=>`<div class="dress-pop-row"><span class="dress-pop-label">${r[0]}</span><span>${esc(r[1])}</span></div>`).join('');
   },
   pickDressing(btn){
     const draft=this.dressingDraft;
@@ -1195,7 +1194,7 @@ const UI={
         pop.hidden=false;
         const sr=pop.parentElement.getBoundingClientRect(),br=btn.getBoundingClientRect();
         const half=pop.offsetHeight/2;
-        pop.style.top=Math.max(half+6,Math.min(sr.height-half-6,br.top-sr.top+br.height/2))+'px'; // 与小图平齐，不出舞台
+        pop.style.setProperty('--detail-y',Math.max(half+6,Math.min(sr.height-half-6,br.top-sr.top+br.height/2))+'px'); // 与小图平齐，不出舞台
       }
       $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.classList.toggle('previewing',b===btn));
       return;
