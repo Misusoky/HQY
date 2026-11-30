@@ -656,7 +656,7 @@ const Game={
     markSafe();
     UI.goHome();
     UI.updateStatusbar();
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
     $('#sheetTitle').textContent='主角档案';
     $('#sheetBody').innerHTML=UI.profileCard();
@@ -710,7 +710,7 @@ const Game={
     $('#tutBody').innerHTML=esc(st.text).replace(/\n/g,'<br>');
     $('#tutStep').textContent=`第 ${i+1} / ${steps.length} 步`;
     $('#tutBtn').textContent=(i>=steps.length-1)?'开始第一旬':'继续';
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     markSafe();
   },
   tutorialNext(){
@@ -748,7 +748,7 @@ const Game={
     UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 住处即主界面：各热区与面板直接发起
     UI.goHome();
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     markSafe();
     const festStarted=this._festivalPop(); // 读档/导入时正逢节宴且尚未演：直接开席，不因中途读档把固定节宴跳过
     if(!festStarted)checkMainQuestNotices(); // 主线发布/了结的弹窗；节宴先占场，弹窗等散席
@@ -901,9 +901,9 @@ const Game={
     $('#chatTitle').textContent='承宠 · 帝';
     Game._chamberReport=null;
   },
-  hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}$('#mapview').classList.add('on');UI.syncGlobalSet()}, // 出门＝宫城图选目的地
+  hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}$('#mapview').classList.add('on');UI.syncGlobalBar()}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
-  mapBack(){$('#mapview').classList.remove('on');UI.syncGlobalSet()},
+  mapBack(){$('#mapview').classList.remove('on');UI.syncGlobalBar()},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
     const dg=disguiseActive(state); // 易容中：撞见被冒名者本人会当场穿帮，先从名册里摘掉
     if(state&&state.gardenMeetWhom){
@@ -952,7 +952,7 @@ const Game={
     $('#placeBg').style.backgroundImage=this.bgLayers(key);
     this.renderPlaceActs();
     $('#placeview').classList.add('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
   },
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     const w=String(where||'').trim();if(!w)return '';
@@ -990,14 +990,14 @@ const Game={
     $('#placeview').classList.remove('on');
     this._place=null;
     $('#mapview').classList.add('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
   },
   leavePlace(){ // 事毕回住处：收起场景页；场景中触发的剧情、结果弹窗不再压在这张景上
     this._placeCloseAfterResult=false;
     if(!this._place)return;
     this._place=null;
     $('#placeview').classList.remove('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
   },
   gardenWalk(){ // 御花园闲逛：风物、偶遇与康健
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -2003,7 +2003,7 @@ const Game={
     if(phase==='RESOLVING'){toast('正在结算本旬，稍候');return}
     if(phase==='EVENT_CHOICE'){toast('剧情未了，请先应对');return}
     $('#chatview').classList.remove('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
   },
   sceneMeta(sc){ // 场景地点/时辰标注：同一场里只在地点或时辰真正变化时显示，避免每轮重复
     if(!sceneCtx||!sc)return;
@@ -2058,7 +2058,7 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     $('#chatview').classList.add('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
   },
   renderSceneOpts(options){
@@ -2502,7 +2502,7 @@ const Game={
     sceneCtx=null;currentEvent=null;Game._pendingScheme=null;
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
     const pendingDawn=!!Game._dawnPending;
     Game._dawnPending=false;
@@ -2666,7 +2666,7 @@ const Game={
     UI.show('#screen-main');
     UI.updateStatusbar();
     UI.goHome();
-    UI.syncGlobalSet();
+    UI.syncGlobalBar();
     const diffs=restored?refundSummary(before,restored):[];
     const brief=diffs.slice(0,4).join('、');
     toast('已脱离卡死，回到住处'+(brief?`；数值已回退 ${brief}${diffs.length>4?' 等':''}`:''),4200);
@@ -4121,7 +4121,7 @@ Game.confirmProfile=function(){
   const sc=$('.sheet-close');if(sc)sc.style.display='';
   UI.closeSheet();
   markSafe();
-  UI.syncGlobalSet();
+  UI.syncGlobalBar();
   currentEvent={options:(Game._openingOptions||[]).map(t=>({text:t}))};
   Game.showTutorial(); // 五步引导走完，再进首旬安排
 };

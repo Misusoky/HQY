@@ -2,8 +2,8 @@
 
 /* ============================================================ UI */
 const UI={
-  show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.remove('active'));$(id).classList.add('active');window.scrollTo(0,0);this.syncGlobalSet()},
-  syncGlobalSet(){ // 常驻顶栏与设置入口：对局内所有界面共用顶栏；设置只在没有全屏界面时浮出
+  show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.remove('active'));$(id).classList.add('active');window.scrollTo(0,0);this.syncGlobalBar()},
+  syncGlobalBar(){ // 对局内共用顶栏，并同步高度
     const bar=$('#globalbar');
     const main=$('#screen-main');
     const on=!!(state&&main&&main.classList.contains('active')&&phase!=='PROFILE');
@@ -11,13 +11,10 @@ const UI={
       bar.classList.toggle('on',on);
       if(on){const h=Math.round(bar.getBoundingClientRect().height);if(h)document.documentElement.style.setProperty('--gbar-h',h+'px')}
     }
-    const el=$('#globalSet');if(!el)return;
-    const overlay=$('#chatview').classList.contains('on')||$('#mapview').classList.contains('on')||$('#placeview').classList.contains('on');
-    el.classList.toggle('on',on&&!overlay);
   },
   updateStatusbar(){this.updateHomebar()}, // 状态统一由常驻顶栏呈现
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
-    this.syncGlobalSet();
+    this.syncGlobalBar();
     if(!state||!state.protagonist)return;
     const p=state.protagonist;
     const t=state.time||{};
@@ -1990,7 +1987,9 @@ const UI={
       <button class="${setPane==='API'?'on':''}" onclick="Game.switchSetPane('API')">API 设置</button>
       <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
       <button class="${setPane==='脱困'?'on':''}" onclick="Game.switchSetPane('脱困')">脱困</button>
-    </div>${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():setPane==='脱困'?this.paneEscape():this.paneApi()}`;
+    </div>
+    <div class="settings-home"><button type="button" class="btn btn-line" onclick="location.reload()">回到主界面</button></div>
+    ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():setPane==='脱困'?this.paneEscape():this.paneApi()}`;
   },
   paneEscape(){
     const hasState=!!state;
