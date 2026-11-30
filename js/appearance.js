@@ -1,10 +1,11 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=3'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=4'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
+  const faceDetail={x:100,y:75,width:160,height:205}; // 面部局部图对应原画布的坐标
   /* 属性标签：每件至多两个且互不矛盾，互斥对记在这里；新增标签先补互斥表。 */
   const TAGS=['简约','素净','典雅','端庄','华丽','秾丽','清新','灵秀','婉约','英气'];
   const TAG_CONFLICTS={简约:['华丽','秾丽'],素净:['华丽','秾丽'],华丽:['简约','素净'],秾丽:['简约','素净','清新'],清新:['秾丽'],婉约:['英气'],英气:['婉约']};
@@ -109,7 +110,7 @@ const Appearance=(()=>{
     ctx.putImageData(frame,0,0);
   }
   async function paintPreview(outfit,portrait,stillCurrent){
-    const layers=await loadOutfit(outfit);
+    const [layers,face]=await Promise.all([loadOutfit(outfit),load('face-detail').catch(()=>null)]);
     if(!stillCurrent())return false;
     const original=canvas(width,height);
     const ctx=original.getContext('2d',{willReadFrequently:true});
@@ -123,6 +124,13 @@ const Appearance=(()=>{
     const preview=portrait.getContext('2d');
     preview.imageSmoothingQuality='high';
     preview.drawImage(original,0,0,portrait.width,portrait.height);
+    if(face){
+      // 直接画到屏幕像素，避免先缩回旧立绘尺寸；只保留原立绘轮廓以内的部分。
+      const scale=portrait.width/width;
+      preview.globalCompositeOperation='source-atop';
+      preview.drawImage(face,faceDetail.x*scale,faceDetail.y*scale,faceDetail.width*scale,faceDetail.height*scale);
+      preview.globalCompositeOperation='source-over';
+    }
     return true;
   }
   function canvas(w,h){const el=document.createElement('canvas');el.width=w;el.height=h;return el}
