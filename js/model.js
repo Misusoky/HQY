@@ -53,6 +53,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.protagonist=Object.assign({},s.protagonist);
     delete out.protagonist.avatar;
     delete out.protagonist.appearance; // 穿搭由前端按位份校验
+    delete out.protagonist.wardrobeFabrics;
     delete out.protagonist.wardrobe; // 衣柜归前端管，制衣另有专用请求
   }
   { // 易容：只送这张脸的名字、位份与形容；旬号与来源留在前端
@@ -65,6 +66,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(Array.isArray(s.inventory))out.inventory=s.inventory.map(it=>{
     const o={name:it.name,count:it.count,note:String(it.note||'').slice(0,40)};
     if(it.mat)o.mat=it.matKind||true;
+    if(it.matKind==='衣料')Object.assign(o,{unit:'匹',color:it.color,texture:it.texture});
     if(it.crafted){
       o.quality=it.quality;
       o.traits=Array.isArray(it.traits)?it.traits.slice(0,3):[];

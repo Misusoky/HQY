@@ -1177,7 +1177,9 @@ const UI={
     flushQuestQueue();
   },
   dressPopHtml(item){ // 部件详情卡：标签、简介、品阶各占一行
-    const rows=[['标签',(item.tags||[]).join(' · ')],['简介',item.intro],['品阶',Appearance.rangeText(item)]].filter(r=>r[1]);
+    const fabric=this.dressingDraft?.player?.wardrobeFabrics?.[item.id];
+    const rows=[['标签',(item.tags||[]).join(' · ')],['简介',item.intro],
+      ['品阶',Appearance.rangeText(item)],['衣料',fabric?`${fabric.color} · ${fabric.texture}`:'']].filter(r=>r[1]);
     return `<div class="dress-pop-name">${esc(item.name)}</div>`+rows.map(r=>`<div class="dress-pop-row"><span class="dress-pop-label">${r[0]}</span><span>${esc(r[1])}</span></div>`).join('');
   },
   pickDressing(btn){
@@ -1236,15 +1238,15 @@ const UI={
   /* 尚衣局制衣 */
   sheetTailor(){
     const fabrics=tailorFabrics(),threads=tailorThreads(),sel=tailorSel;
-    const chip=(kind,name,sub,on)=>`<button type="button" class="tailor-chip${on?' on':''}" onclick="Game.tailorPick('${kind}','${name}')">${esc(name)}${sub?`<span>${esc(sub)}</span>`:''}</button>`;
+    const chip=(kind,index,item,sub)=>`<button type="button" class="tailor-chip${sel[kind]===item?' on':''}" onclick="Game.tailorPick('${kind}',${index})">${esc(item.name)}${sub?`<span>${esc(sub)}</span>`:''}</button>`;
     const fabricSec=fabrics.length
-      ?`<div class="tailor-grid">${fabrics.map(f=>chip('fabric',f.name,`${f.color} · 存${f.count}`,sel.fabric===f.name)).join('')}</div>`
-      :'<div class="sheet-note">囊中并无布料；本月份例与市集采买可有。</div>';
+      ?`<div class="tailor-grid">${fabrics.map((f,i)=>chip('fabric',i,f,`${f.color} · ${f.texture} · ${f.count} 匹`)).join('')}</div>`
+      :'<div class="sheet-note">尚无衣料。</div>';
     const threadSec=threads.length
-      ?`<div class="tailor-grid">${threads.map(t=>chip('thread',t.name,`存${t.count}`,sel.thread===t.name)).join('')}</div>`
+      ?`<div class="tailor-grid">${threads.map((t,i)=>chip('thread',i,t,`${t.count} 束`)).join('')}</div>`
       :'<div class="sheet-note">囊中并无绣线；月份例的手作料里常有。</div>';
     const tagSec=`<div class="tailor-grid">${Appearance.TAGS.map(t=>`<button type="button" class="tailor-chip${sel.tags.includes(t)?' on':''}" onclick="Game.tailorTag('${t}')">${t}</button>`).join('')}</div>`;
-    return `<div class="sec"><div class="sec-cap">布料 · 择一</div>${fabricSec}</div>
+    return `<div class="sec"><div class="sec-cap">衣料 · 择一匹</div>${fabricSec}</div>
       <div class="sec"><div class="sec-cap">绣线 · 择一</div>${threadSec}</div>
       <div class="sec"><div class="sec-cap">风格 · 至多两项，须不相悖</div>${tagSec}</div>
       <div class="sec"><button class="btn btn-primary" style="width:100%" onclick="Game.tailorMake()">制衣 · 精力${TAILOR_ENERGY}</button>
@@ -1428,8 +1430,10 @@ const UI={
       const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
+        :bagPane==='fabric'?`${it.color} · ${it.texture}`
+        :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
         :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
-      const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
+      const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?(bagPane==='fabric'?esc(it.count)+' 匹':'×'+esc(it.count)):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
     return h+`<div class="sheet-split"><div class="sheet-snav bag-nav">${tabs}</div><div class="sheet-spane">
@@ -1528,7 +1532,9 @@ const UI={
     const crafted=!!it.crafted;
     const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材',fabric:'衣料'}[it.bag||itemKindOf(it)]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const matRow=it.matKind==='衣料'
+      ?wide('颜色',it.color)+wide('质地',it.texture)
+      :(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
@@ -1554,7 +1560,7 @@ const UI={
       ${cat.kind?`<div class="itemrow"><span>类别</span><span class="cnt">${cat.kind==='durable'?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>`:''}
       <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
       ${craftedBlock}
-      ${it.durable?'':`<div class="itemrow"><span>件数</span><span class="cnt num">×${esc(it.count)}</span></div>`}
+      ${it.durable?'':`<div class="itemrow"><span>${it.matKind==='衣料'?'匹数':'件数'}</span><span class="cnt num">${it.matKind==='衣料'?esc(it.count)+' 匹':'×'+esc(it.count)}</span></div>`}
       ${it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}
       ${it.durable?`<div class="itemrow"><span>状态</span><span class="cnt">${it.equipped!==false?'佩戴中 · 效用生效':'已收存 · 效用暂停'}</span></div>`:''}
       ${it.note?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">备注</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(it.note)}</span></div>`:''}
@@ -1787,7 +1793,7 @@ const UI={
     return `<div class="sec"><div class="sec-cap">宫市 · 采买</div>
       <div class="sheet-note" style="margin:0">囊中银两 <b class="num">${esc(p.silver??0)}</b> 两 · 货色每月初入新，本月这单采买回来便不再变动</div></div>
       <div class="sec">${list||'<div class="sheet-note">本月货色未至，稍后再来。</div>'}</div>
-      <div class="sheet-note">布料、香料、药材入手作料，其余入行囊。</div>`;
+      <div class="sheet-note">整匹布归衣料，香料与药材可用于手作。</div>`;
   },
   sheetMarketDetail(i){
     const m=state.market;
@@ -1806,6 +1812,7 @@ const UI={
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫市</button>
       <div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       <div class="itemrow"><span>品类</span><span class="cnt">${esc(it.kind)}${it.mat?' · 净材料':''}</span></div>
+      ${it.kind==='布料'?wide('颜色',fabricColorOf(it.color||it.name))+wide('质地',fabricTextureOf(it.texture||it.name)):''}
       <div class="itemrow"><span>品相</span><span class="cnt">${esc(it.tier)}</span></div>
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>

@@ -344,10 +344,10 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
 const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材'],['fabric','衣料']]; // 行囊九栏：作品|剧情|食品 + 六类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient','fabric']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
-function materialBagOf(it){ // 手作料落到六栏：绣类再按线／布帛分绣物与衣料
+function materialBagOf(it){ // 小块布与绣线归绣物，整匹布归衣料
   const kind=normalizeMatKind(it&&it.matKind)||'杂';
-  const tags=Array.isArray(it&&it.matTags)?it.matTags:[];
-  if(kind==='绣')return tags.includes('线')?'embroidery':'fabric';
+  if(kind==='衣料')return 'fabric';
+  if(kind==='绣')return 'embroidery';
   if(kind==='香')return 'incense';
   if(kind==='药')return 'medicine';
   if(kind==='花')return 'flower';
@@ -374,6 +374,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
+    if(!it.crafted&&!it.mat&&(it.matKind==='衣料'||it.bag==='fabric'&&it.unit==='匹'))it.mat=true;
     if(!it.crafted&&!it.mat){ // 净材料：先认材料库，再按名字推断
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
@@ -385,7 +386,6 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(it.mat){ // 手作材料：只能当料，不能直接使用
       normalizeMaterialItem(it);
       it.usable=false;
-      if((it.matTags||[]).includes('布帛')&&!it.color)it.color=fabricColorOf(it.name); // 布料带颜色正字，制衣配色用
       if(typeof it.pawnable!=='boolean')it.pawnable=!/御赐|禁物/.test(String(it.name||'')+String(it.note||''));
     }else if(it.crafted){ // 手作成品：词条由手作接口生成，不再按名字猜
       if(typeof it.usable!=='boolean')it.usable=true;
@@ -416,7 +416,7 @@ function addToInventory(list){ // 入库：按 名+备注 合并件数，件数�
     if(!raw||!raw.name)continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&!(it.crafted||o.crafted)&&sameFabricStack(o,it)); // 手作成品不并堆：每件都保留自己的描述与效果
     if(key<0&&it.count<0)key=state.inventory.findIndex(o=>o.name===it.name); // 消耗/送出：备注可能不同，按名扣减
     if(key>=0){
       const ex=state.inventory[key];

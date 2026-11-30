@@ -33,22 +33,33 @@ function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收�
 }
 let craftResult=null;       // 最近一次手作成品（结果页展示）
 let abortCtrl=null;
-function tailorFabrics(){ // 囊中带颜色的布料（布帛类净材料）
-  return ((state&&state.inventory)||[]).filter(it=>it&&it.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('布帛')&&(Number(it.count)||0)>0)
-    .map(it=>({name:it.name,color:it.color||fabricColorOf(it.name),count:Number(it.count)||0}));
+function tailorFabrics(){
+  return ((state&&state.inventory)||[]).filter(it=>it?.matKind==='衣料'&&it.color&&it.texture&&it.count>0);
 }
-function tailorThreads(){ // 囊中绣线（线类净材料）
-  return ((state&&state.inventory)||[]).filter(it=>it&&it.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('线')&&(Number(it.count)||0)>0)
-    .map(it=>({name:it.name,count:Number(it.count)||0}));
+function tailorThreads(){
+  return ((state&&state.inventory)||[]).filter(it=>it?.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('线')&&it.count>0);
 }
 function tailorSameTags(a,b){a=a||[];b=b||[];return a.length===b.length&&a.every(t=>b.includes(t))}
-function tailorPickLocal(cands,color,tags){ // 接口失手时的本地挑法：同色优先，风格重合次之
-  let best=null,bs=-1;
-  for(const it of cands){
-    const s=(it.color===color?4:0)+(it.tags||[]).filter(t=>tags.includes(t)).length*3+((it.tags||[]).length===tags.length?1:0);
-    if(s>bs){bs=s;best=it}
-  }
-  return best;
+const TAILOR_TEXTURE_STYLES={
+  棉布:['素净','简约','清新'],麻布:['素净','简约','清新'],绢:['婉约','素净','清新'],
+  罗:['清新','灵秀','婉约'],纱:['清新','灵秀','婉约'],绫:['典雅','婉约','端庄'],
+  缎:['端庄','典雅','华丽'],绸:['典雅','端庄','婉约'],锦:['华丽','秾丽','端庄']
+};
+const TAILOR_COLOR_FAMILIES=[
+  ['素白','月白','银白','浅杏','杏红','鹅黄','金色'],
+  ['藕粉','妃色','粉','茜色','绛红','绯红','朱红','红'],
+  ['浅艾','豆绿','草绿','碧色','青色'],
+  ['黛青','靛蓝','墨蓝','宝蓝','蓝','玄色'],
+  ['烟紫','藤紫','紫檀','紫'],
+  ['灰褐','灰']
+];
+function tailorScore(item,fabric,tags){
+  const textureStyles=TAILOR_TEXTURE_STYLES[fabric.texture]||[];
+  const itemTags=item.tags||[];
+  const colorScore=item.color===fabric.color?24:
+    TAILOR_COLOR_FAMILIES.some(group=>group.includes(item.color)&&group.includes(fabric.color))?12:0;
+  return colorScore+itemTags.filter(t=>textureStyles.includes(t)).length*3+
+    itemTags.filter(t=>tags.includes(t)).length*2;
 }
 let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失败时恢复）
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
@@ -118,7 +129,7 @@ function applyPatch(patch){
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,appearance,avatar,...rest}=patch.protagonist;
+    const {rank,appearance,avatar,wardrobeFabrics,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -182,7 +193,8 @@ function applyPatch(patch){
     }
     if(k==='turn')continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
-    if(/^protagonist\.(appearance|avatar)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
+    if(/^protagonist\.(appearance|avatar|wardrobeFabrics)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
+    if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
     if(k==='disguise')continue; // 易容由前端管理：模型回写整块会把本旬的脸冲掉
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]]);continue} // 行囊入库（前端合并件数）
@@ -1230,9 +1242,17 @@ const Game={
   nextTurn(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
     const prevTurn=state.turn||0;
+    const prevYear=Number(state.time.year);
     if(state.disguise){delete state.disguise;toast('易容药力已散，镜中人又是你自己',3000)} // 易容只保一旬
     const dawn=withDeltas(()=>resolveNight(prevTurn)); // 本旬末先结敬事房这一夜：时间还停在本旬，弹出的侍寝/夜账才合时序
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.energyWarned=false;state.mealCount=0;state.walkCount=0;state.time=advanceTime(state.time);
+    if(Number(state.time.year)>prevYear){
+      const cloth=issueFabricAllowance(state);
+      if(cloth.length){
+        chronicleAdd(`新年衣料份例：${cloth.join('、')}各一匹`);
+        UI.flashDeltas(cloth.map(name=>`新年衣料 · ${name} +1 匹`));
+      }
+    }
     if(state.protagonist&&state.protagonist.health==='肠胃不适')state.protagonist.health='康健'; // 黑暗料理的肠胃不适只拖一旬
     let newcomer=null;
     try{newcomer=annualConsortIntake()}catch(e){console.warn('[年例] 新人入宫失败',e)} // 每年正月一位新秀女：前端落档，入场戏交给模型
@@ -2729,8 +2749,8 @@ const Game={
     it.stock-=1;
     const obj={name:it.name,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
     if(it.effect)obj.effect=it.effect;
-    if(it.color)obj.color=it.color;
-    if(it.mat){obj.mat=true;obj.matKind=it.matKind;obj.matTier=it.matTier;obj.matTags=it.matTags}
+    if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
+    if(it.kind==='布料')Object.assign(obj,{mat:true,matKind:'衣料',color:it.color,texture:it.texture});
     addToInventory([obj]);
     logXunAction(`采买·${it.name}`);
     persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('采买详情',i);
@@ -2744,10 +2764,12 @@ const Game={
     tailorSel={fabric:null,thread:null,tags:[]};
     UI.openSheet('尚衣局');
   },
-  tailorPick(kind,name){
+  tailorPick(kind,index){
     if(!state)return;
-    if(kind==='fabric')tailorSel.fabric=tailorSel.fabric===name?null:name;
-    else tailorSel.thread=tailorSel.thread===name?null:name;
+    const items=kind==='fabric'?tailorFabrics():tailorThreads();
+    const item=items[index];
+    if(!item)return;
+    tailorSel[kind]=tailorSel[kind]===item?null:item;
     UI.renderSheet('尚衣局');
   },
   tailorTag(t){
@@ -2763,9 +2785,9 @@ const Game={
   async tailorMake(){
     if(!state||phase!=='FOCUS_SELECT')return;
     if(abortCtrl){toast('已有请求正在进行，稍候再制');return}
-    const s=state,p=s.protagonist;
-    const fabric=tailorFabrics().find(f=>f.name===tailorSel.fabric);
-    const thread=tailorThreads().find(f=>f.name===tailorSel.thread);
+    const s=state,p=s.protagonist,turn=s.turn,epoch=runEpoch;
+    const fabric=tailorFabrics().find(f=>f===tailorSel.fabric);
+    const thread=tailorThreads().find(f=>f===tailorSel.thread);
     if(!fabric){toast('先择一匹布料');return}
     if(!thread){toast('先择一束绣线');return}
     const tags=tailorSel.tags.slice();
@@ -2779,27 +2801,35 @@ const Game={
     const cands=Appearance.allItems().filter(it=>!Appearance.owned(p,it.id));
     if(!cands.length){UI.actResult('尚衣局 · 制衣','库里的新样子都裁遍了，尚衣局一时拿不出新花样。',[]);return}
     UI.showBusy('裁衣中','尚衣局的女官捧着料子与绣线，正比着花样裁衣……',true);
-    const input={fabric:{name:fabric.name,color:fabric.color},thread:thread.name,tags,candidates:cands.map(it=>({id:it.id,name:it.name,slot:it.slot,color:it.color,tags:it.tags}))};
+    const best=Math.max(...cands.map(it=>tailorScore(it,fabric,tags)));
+    const matches=cands.filter(it=>tailorScore(it,fabric,tags)===best);
+    const input={fabric:{name:fabric.name,color:fabric.color,texture:fabric.texture},thread:thread.name,tags,candidates:matches.map(it=>({id:it.id,name:it.name,slot:it.slot,color:it.color,tags:it.tags}))};
     const msg='请按规则从候选里挑一件最相称的新衣。输入：'+JSON.stringify(input);
     let picked=null;
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:TAILOR_SYSTEM},{role:'user',content:msg}],maxTokens:120,expect:'tailor'});
       const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
       const id=String((JSON.parse(raw.slice(a,b+1))||{}).id||'');
-      picked=cands.find(it=>it.id===id)||null;
+      picked=matches.find(it=>it.id===id)||null;
     }catch(e){picked=null}
-    if(state!==s){UI.hideBusy();return} // 制衣期间存档已切换，料子不动
-    if(!picked)picked=tailorPickLocal(cands,fabric.color,tags); // 接口失手：本地按颜色与风格挑
+    if(state!==s||runEpoch!==epoch)return;
     UI.hideBusy();
-    craftConsumeMaterials(s,[{name:fabric.name,count:1},{name:thread.name,count:1}]);
+    if(s.turn!==turn||!tailorFabrics().includes(fabric)||!tailorThreads().includes(thread)||(Number(s.energy)||0)<TAILOR_ENERGY){
+      toast('衣料、绣线或精力有变，请重新选料');return;
+    }
+    picked=picked||matches[0];
+    if(Appearance.owned(p,picked.id))return;
+    consumeInventoryRef(fabric);
+    consumeInventoryRef(thread);
     s.energy=Math.max(0,Math.round((Number(s.energy)||0)-TAILOR_ENERGY));
     Appearance.grant(p,picked.id);
+    (p.wardrobeFabrics??={})[picked.id]={color:fabric.color,texture:fabric.texture};
     if(typeof logXunAction==='function')logXunAction('制衣·'+picked.name);
     persistCurrent();markSafe();UI.updateStatusbar();
     tailorSel.fabric=tailorSel.thread=null;
     UI.actResult('尚衣局 · 制衣',`女官量了尺寸，比着料子裁出一件「${picked.name}」。${picked.intro?`\n${picked.intro}。`:''}`,[
       `新衣入柜：${picked.name}（${(picked.tags||[]).join(' · ')}）`,
-      `耗 ${fabric.name}、${thread.name} 各一份 · 精力 −${TAILOR_ENERGY}`
+      `衣料：${fabric.color} · ${fabric.texture}；耗 ${fabric.name}一匹、${thread.name}一束 · 精力 −${TAILOR_ENERGY}`
     ]);
     if($('#sheet').classList.contains('on'))UI.renderSheet('尚衣局');
   },
@@ -3038,7 +3068,7 @@ const Game={
       craftPushItemTo(state,{name:f.name,count:f.count,note:'厨下食料',usable:false,pawnable:true,src:'内务府',mat:true,matKind:'食',matTier:meta.tier,matTags:['食'].concat(meta.tags||[])});
       deltas.push(`${f.name}×${f.count}（食料）`);
     }
-    state.allowance={month:allowanceMonthKey(),turn:state.turn,silver};
+    state.allowance={...state.allowance,month:allowanceMonthKey(),turn:state.turn,silver};
     logXunAction('领取本月份例');
     persistCurrent();markSafe();UI.updateStatusbar();UI.updateHomebar();
     this.claimResult(silver,deltas);

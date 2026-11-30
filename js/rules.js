@@ -3293,6 +3293,31 @@ function allowanceDue(){ // 本月还没领
   if(!state||!state.protagonist)return false;
   return !(state.allowance&&state.allowance.month===allowanceMonthKey());
 }
+// 小主按发放当时的位份领色与质地，入宫和岁首各是独立一笔。
+const FABRIC_ALLOWANCE=[
+  {rank:'贵妃',cloth:[['藤紫','锦'],['墨蓝','锦']]},
+  {rank:'贵嫔',cloth:[['墨蓝','缎'],['绛红','锦']]},
+  {rank:'贵人',cloth:[['黛青','绫'],['藤紫','缎']]},
+  {rank:'常在',cloth:[['浅艾','绢'],['烟紫','罗']]},
+  {rank:'官女子',cloth:[['浅杏','棉布'],['藕粉','绢']]}
+];
+function issueFabricAllowance(s,opening=false){
+  const ledger=s.allowance??={month:''};
+  const year=Number(s.time?.year)||1;
+  if(opening?ledger.openingCloth:ledger.clothYear>=year)return [];
+  if(!opening&&(Number(s.time?.month)!==1||s.time?.xun!=='上旬'))return [];
+  const rank=rankScoreOf(s.protagonist.rank);
+  const {cloth}=FABRIC_ALLOWANCE.find(band=>rank>=rankScoreOf(band.rank));
+  const note=opening?'入宫衣料份例':'新年衣料份例';
+  const names=cloth.map(([color,texture])=>{
+    const name=color+texture;
+    craftPushItemTo(s,{name,note,count:1,src:'内务府',mat:true,matKind:'衣料',color,texture});
+    return name;
+  });
+  if(opening)ledger.openingCloth=true;
+  else ledger.clothYear=year;
+  return names;
+}
 function allowanceSilverFor(rank){ // 例银＝当月月俸：月俸已并入月份例，不另发
   return monthlySalaryFor(rank);
 }
@@ -5050,7 +5075,7 @@ function craftPushItemTo(s,item){ // 不依赖全局 state 的入库：供旧档
   const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
   if(it.count<=0)return null;
   if(!it.crafted){
-    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted);
+    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted&&sameFabricStack(o,it));
     if(ex){ex.count=(Number(ex.count)||0)+it.count;return ex}
   }
   s.inventory.push(it);
@@ -5082,13 +5107,13 @@ function ensureKitchenState(s){ // 小厨房与份例账：旧档补空账，不
 }
 function normalizeMatKind(v){ // 手作料内部沿用绣／香／药／花／食五个大类；六栏分类再看标签与名字
   const s=String(v||'').trim();
-  const alias={绣物:'绣',衣料:'绣',香料:'香',药材:'药',花料:'花',食材:'食'};
+  const alias={绣物:'绣',香料:'香',药材:'药',花料:'花',食材:'食'};
   if(alias[s])return alias[s];
-  return /^(绣|香|药|花|食|杂)$/.test(s)?s:'';
+  return /^(衣料|绣|香|药|花|食|杂)$/.test(s)?s:'';
 }
-function materialTagsFor(name,kind){ // 材料标签：绣类再分线（绣物）与布帛（衣料）
+function materialTagsFor(name,kind){ // 绣类手作料分绣线和小块布帛
   const s=String(name||'');
-  if(kind==='绣')return /线|丝|绒|绦|绳/.test(s)?['线']:['布帛'];
+  if(kind==='绣')return /线|绦|绳/.test(s)?['线']:['布帛'];
   if(kind==='香')return ['香'];
   if(kind==='药')return ['药'];
   if(kind==='花')return ['花'];
@@ -5098,36 +5123,46 @@ function materialTagsFor(name,kind){ // 材料标签：绣类再分线（绣物�
 function normalizeMaterialItem(it){ // 模型给的六类新写法与旧档的绣／香／药／花统一到内部五类，并补齐标签
   if(!it||!it.mat)return it;
   const cat=CRAFT_MATERIALS[it.name]||{};
-  const kind=normalizeMatKind(it.matKind)||normalizeMatKind(cat.kind)||'杂';
+  let kind=normalizeMatKind(it.matKind)||normalizeMatKind(cat.kind)||'杂';
+  const tagsHint=Array.isArray(it.matTags)?it.matTags:[];
+  if(kind==='衣料'||tagsHint.includes('整匹')||it.unit==='匹'||
+      (kind==='绣'&&tagsHint.includes('布帛')&&(it.src==='市集'||it.note==='市中购得'||/匹/.test(it.name)))){
+    it.matKind='衣料';
+    it.color=fabricColorOf(it.color||it.name);
+    it.texture=fabricTextureOf(it.texture||it.name);
+    it.matTags=['整匹',it.color,it.texture];
+    if(it.matTier==null)it.matTier=['缎','锦'].includes(it.texture)?3:['棉布','麻布'].includes(it.texture)?1:2;
+    return it;
+  }
   it.matKind=kind;
   let tags=Array.isArray(it.matTags)?it.matTags.filter(Boolean):[];
   if(!tags.length)tags=Array.isArray(cat.tags)?cat.tags.slice():[];
   if(kind==='绣'){
-    if(/线|丝|绒|绦|绳/.test(String(it.name||'')))tags=['线',...tags.filter(t=>t!=='布帛')];
+    if(/线|绦|绳/.test(String(it.name||'')))tags=['线',...tags.filter(t=>t!=='布帛')];
     else if(!tags.includes('布帛')&&!tags.includes('线'))tags=materialTagsFor(it.name,kind);
   }else if(!tags.length){
     tags=materialTagsFor(it.name,kind);
   }
   it.matTags=[...new Set(tags)];
   if(it.matTier==null)it.matTier=Number(cat.tier)||1;
-  if(it.matTags.includes('布帛')&&!it.color)it.color=fabricColorOf(it.name);
   return it;
 }
 function craftInferMat(name,note){ // 按名字辨认别人送的净材料：明显是料才认；御赐、禁物、信物、已完工之物不算；材料库已有的名字不重复认
   const s=String(name||'').trim();
   const n=String(note||'');
-  if(!s||CRAFT_MATERIALS[s])return null;
+  if(!s||CRAFT_MATERIALS[s]||/(?:手帕|帕子|香囊|荷包)$/.test(s))return null;
   if(/御赐|御前|先皇后|太后|不当|不裁|禁物|信物|已完工|私藏|密|旧函|手串|抄本|谱|帖|帕$|油$|手膏/.test(s+n))return null;
   if(ITEM_FOOD_RE.test(s))return null; // 吃食不认作材料：桂花糕、玫瑰酥别被当成花材香料
   if(/香末|香屑|香粉|香料|香饼|香块|线香|盘香|熏香|安息香|苏合香|沉香|檀香|龙脑|麝香|乳香|松香|合香/.test(s))return{kind:'香',tier:/沉香|龙脑|麝香|苏合|安息/.test(s)?3:2,tags:['香']};
   if(/绣线|彩线|金线|丝线|绒线|绦|绳/.test(s))return{kind:'绣',tier:/金线/.test(s)?2:1,tags:['线']};
-  if(/绢|缎|绫|绸|帛|纱|素罗|轻罗|罗缎|衣料/.test(s))return{kind:'绣',tier:/金线|锦/.test(s)?2:1,tags:['布帛']};
+  if(/匹/.test(s)&&/布|绢|缎|绫|绸|帛|纱|罗|锦/.test(s))return{kind:'衣料',tags:['整匹']};
+  if(/绢|缎|绫|绸|帛|纱|素罗|轻罗|罗缎|衣料|布片|碎布|棉布|麻布/.test(s))return{kind:'绣',tier:/金线|锦/.test(s)?2:1,tags:['布帛']};
   if(/药材|药粉|药末|药露|黄芪|当归|茯苓|甘草|白芍|川芎|川贝|三七|酸枣仁|枸杞|人参|阿胶|燕窝/.test(s))return{kind:'药',tier:/人参|阿胶|燕窝|三七/.test(s)?2:1,tags:['药']};
   if(/干花|干桂|桂花|茉莉|白菊|黄菊|红梅|腊梅|荷花|芙蓉|忍冬|花瓣|干梅|桃枝|梅枝/.test(s))return{kind:'花',tier:1,tags:['花']};
   return null;
 }
 function craftIsMaterialItem(it){ // 材料判定：有 mat 标记，或名字在材料库中且不是同名成品
-  return !!(it&&it.name&&(it.mat||(CRAFT_MATERIALS[it.name]&&!it.crafted)));
+  return !!(it&&it.name&&it.matKind!=='衣料'&&(it.mat||(CRAFT_MATERIALS[it.name]&&!it.crafted)));
 }
 function craftMaterialMeta(name){
   const key=String(name||'').trim();
@@ -5966,6 +6001,7 @@ function buildOpeningWorld(proto){
     nextStep:'从住处安排第一旬生活重心'
   };
 
+  const openingCloth=issueFabricAllowance(state,true);
   Appearance.sync(protagonist);
   /* 开局按身份、年龄与性情为 NPC 分配头像 */
   {const heirCat={};heirs.forEach(h=>heirCat[h.name]=(h.gender==='皇子'?'prince':'princess'));
@@ -6041,7 +6077,7 @@ function buildOpeningWorld(proto){
   return {
     state, text, tutorial,
     news,
-    changes:[],
+    changes:[`入宫衣料份例：${openingCloth.join("、")}各一匹`],
     todo:[`向主位${main.name}请安`],
     options
   };
@@ -6346,8 +6382,17 @@ function fabricColorOf(name){ // 从名字认颜色；认不出按素白
   for(const [canon,words] of FABRIC_COLORS)if(words.some(w=>s.includes(w)))return canon;
   return '素白';
 }
+const FABRIC_TEXTURES=['棉布','绢','罗','绫','缎','锦','麻布','绸','纱'];
+function fabricTextureOf(value){
+  const text=String(value||'');
+  return FABRIC_TEXTURES.find(texture=>text.includes(texture))||'棉布';
+}
+function sameFabricStack(a,b){
+  if(a.matKind!=='衣料'&&b.matKind!=='衣料')return true;
+  return a.matKind===b.matKind&&a.color===b.color&&a.texture===b.texture;
+}
 const MARKET_KINDS=['布料','香料','药品','食物','玩意儿','奇物'];
-const MARKET_MAT_KIND={'布料':'绣','香料':'香','药品':'药'};
+const MARKET_MAT_KIND={'布料':'衣料','香料':'香','药品':'药'};
 const MARKET_SLOTS=8; // 每月货色件数
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]}; // 品相→银两带宽
 const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};               // 品相→存货
@@ -6373,7 +6418,7 @@ const MARKET_SYSTEM=[
 '【输入】time 是本月（年号、月名、旬），season 是季节，silver 是主控现有银两，rank 是主控位份。',
 '【货单】共 8 件：寻常布料、香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
 '- kind：布料／香料／药品／食物／玩意儿／奇物。布料、香料、药品是净材料（裁衣的料、熏香的料、入药的料，不是成品）；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
-'- 布料另须给 color：一个颜色词（如 茜色、月白、黛青、藕粉、藤紫），与名字相称；其余品类不写 color。',
+'- 布料限可裁衣的整匹布，另须给 color（颜色）和 texture（质地，如棉布、绢、罗、绫、缎、锦）；颜色和质地须与名字相称。',
 '- 五类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
 '- tier：寻常／精巧／珍罕。寻常是市井大路货；精巧是匠人手笔；珍罕是宫里也难见的（外邦来的、节令限有的、带点小传闻的）。',
 '- name：2—8 个汉字，像宫人会在市上随口叫的名字；不要引号，不要“款”“式”等标注。',
@@ -6397,8 +6442,7 @@ function marketFinish(it,ym){ // 落价与存货：品相定带宽，名字散�
   if(MARKET_MAT_KIND[it.kind]){ // 净材料：入库即作手作之料
     it.mat=true;it.matKind=MARKET_MAT_KIND[it.kind];
     it.matTier=MARKET_TIER_MAT[it.tier]||1;
-    it.matTags=it.matKind==='绣'?['布帛']:(it.matKind==='香'?['香']:['药']);
-    if(it.kind==='布料')it.color=fabricColorOf(it.color||it.name); // 布料带颜色正字，制衣配色用
+    normalizeMaterialItem(it);
     it.usable=false;delete it.effect;
   }else{
     it.usable=!!it.usable;
@@ -6418,7 +6462,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
     let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
     if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
     seen.add(name);
-    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect,color:raw.color},ym));
+    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect,color:raw.color,texture:raw.texture},ym));
     if(out.length>=MARKET_SLOTS)break;
   }
   for(const k of ['布料','香料','药品','食物','玩意儿']){ // 常见五类每类至少一件
