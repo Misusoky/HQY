@@ -963,8 +963,6 @@ const Game={
     UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
     this._place=key;
     $('#mapview').classList.remove('on');
-    $('#placeTitle').textContent=p.name;
-    $('#placeBackBtn').textContent=p.back==='home'?'◀ 住处':(p.back&&PLACES[p.back]?'◀ '+PLACES[p.back].name:'◀ 宫城图');
     $('#placeBg').style.backgroundImage=this.bgLayers(key);
     this.renderPlaceActs();
     $('#placeview').classList.add('on');
@@ -986,7 +984,7 @@ const Game={
       if(a.show&&!a.show())return '';
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
-    }).join('');
+    }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>返回</span></button>`;
   },
   placeAct(i){
     const p=PLACES[this._place];if(!p)return;
