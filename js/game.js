@@ -551,6 +551,23 @@ const Game={
     Appearance.refreshAvatars(p);
     return true;
   },
+  async dressReview(outfit){ // 定妆评语：只评这一身，不推进剧情；失败不碍定妆
+    const p=state&&state.protagonist;
+    if(!p||!loadSettings().apiKey)return;
+    const meta=Appearance.outfitMeta(outfit,p.rank);
+    UI.showBusy('品妆中','尚宫局的女官搁下针线，正替你细细端详这一身……',true);
+    const msg='请为这一身穿搭写总评。输入：'+JSON.stringify(meta);
+    try{
+      const raw=await callModel(msg,{messages:[{role:'system',content:DRESS_SYSTEM},{role:'user',content:msg}],maxTokens:260,expect:'impression'});
+      let text='';
+      try{const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(b>a)text=String((JSON.parse(raw.slice(a,b+1))||{}).impression||'').trim()}catch(e){}
+      UI.hideBusy();
+      if(text)UI.dressVerdict(text,meta);
+    }catch(e){
+      UI.hideBusy();
+      if(!(e&&e.noKey))toast('评语未得：'+String(e&&e.message||e).slice(0,60));
+    }
+  },
   pickFamily(i){crRollFamily(i);renderCreator()},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
   crSetEmpPersona(v){cr.emperorPersona=String(v||'').slice(0,1000);const c=$('#crEmpCount');if(c)c.textContent=cr.emperorPersona.length+'/1000';syncEmpPresets('crEmpPersona')},
@@ -2541,7 +2558,7 @@ const Game={
   maybeIncomingVisit(){ // 旬中来客：每次行动收尾掷一回（本旬尚无戏、尚未来客），越到后半晌越容易有人找上门
     if(!state||phase!=='FOCUS_SELECT')return false;
     if(sceneCtx||currentEvent)return false;
-    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','errModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
+    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','errModal','dressModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
     const meta=ensurePlotMeta();
     if(meta.visitThisTurn===state.turn||meta.midVisitDone===state.turn)return false;
     if(meta.lastEventTurn===state.turn)return false; // 本旬已有一场需应对的戏，不再叠一场
