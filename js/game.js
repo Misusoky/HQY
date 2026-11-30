@@ -7,7 +7,7 @@ let currentEvent=null;       // {options:[]}
 let lastRequest=null;        // {userMsg, round:1|2} 供重试
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
-let setPane='存档';          // 设置面板当前栏：存档|API|音乐|脱困
+let setPane='存档';          // 设置面板当前栏：存档|API|音乐
 let gongPane='行事';         // 宫务面板当前栏：行事|装潢|吩咐
 let gongpuPane='人物';       // 宫谱面板当前栏：人物|派系
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric

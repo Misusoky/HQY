@@ -2044,10 +2044,9 @@ const UI={
       <button class="${setPane==='存档'?'on':''}" onclick="Game.switchSetPane('存档')">存档</button>
       <button class="${setPane==='API'?'on':''}" onclick="Game.switchSetPane('API')">API 设置</button>
       <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
-      <button class="${setPane==='脱困'?'on':''}" onclick="Game.switchSetPane('脱困')">脱困</button>
+      <button onclick="location.reload()">回到主界面</button>
     </div>
-    <div class="settings-home"><button type="button" class="btn btn-line" onclick="location.reload()">回到主界面</button></div>
-    ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():setPane==='脱困'?this.paneEscape():this.paneApi()}`;
+    ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():this.paneApi()}`;
   },
   paneEscape(){
     const hasState=!!state;
