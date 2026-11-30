@@ -4164,7 +4164,10 @@ if(window.visualViewport){
     if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'))setTimeout(()=>a.scrollIntoView({block:'center'}),80);
   });
 }
-window.addEventListener('resize',()=>UI.layoutHotspots());
+window.addEventListener('resize',()=>{
+  UI.layoutHotspots();
+  if($('#dressing').open)UI.paintDressing();
+});
 /* 开屏主菜单：继续 / 开新档 / 设置（不再自动进入） */
 (function(){
   setTimeout(()=>{

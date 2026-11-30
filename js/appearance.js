@@ -86,19 +86,23 @@ const Appearance=(()=>{
   function drawLayers(ctx,layers){
     for(const img of layers)ctx.drawImage(img,0,0,width,height);
   }
-  // 在原像素上轻提衣纹与五官边缘，跳过轮廓的透明像素，避免出现白边。
+  // 在部件原尺寸上增强线条与衣纹。透明轮廓和极轻的色差不作锐化。
   function sharpenPreview(ctx){
     const frame=ctx.getImageData(0,0,width,height);
     const pixels=frame.data;
     const source=new Uint8ClampedArray(pixels);
     const row=width*4;
-    for(let y=1;y<height-1;y++){
-      for(let x=1;x<width-1;x++){
+    for(let y=2;y<height-2;y++){
+      for(let x=2;x<width-2;x++){
         const i=y*row+x*4;
-        if(Math.min(source[i+3],source[i-1],source[i+7],source[i-row+3],source[i+row+3])<250)continue;
+        if(Math.min(source[i+3],source[i-5],source[i+11],source[i-2*row+3],source[i+2*row+3],
+          source[i-1],source[i+7],source[i-row+3],source[i+row+3])<250)continue;
         for(let c=i;c<i+3;c++){
-          const detail=source[c]-(source[c-4]+source[c+4]+source[c-row]+source[c+row])/4;
-          pixels[c]=source[c]+Math.max(-12,Math.min(12,detail*.65));
+          const near=(source[c-4]+source[c+4]+source[c-row]+source[c+row])/4;
+          const far=(source[c-8]+source[c+8]+source[c-2*row]+source[c+2*row])/4;
+          const detail=(source[c]-near)*.8+(source[c]-far)*.45;
+          const lift=Math.sign(detail)*Math.min(20,Math.max(0,Math.abs(detail)-.8));
+          pixels[c]=source[c]+lift;
         }
       }
     }
@@ -111,8 +115,11 @@ const Appearance=(()=>{
     const ctx=original.getContext('2d',{willReadFrequently:true});
     drawLayers(ctx,layers);
     sharpenPreview(ctx);
-    portrait.width=width*2;
-    portrait.height=height*2;
+    // 按画框内实际可见的立绘尺寸和屏幕像素密度输出，避免先放大再被浏览器缩一遍。
+    const fit=Math.min(portrait.clientWidth/width,portrait.clientHeight/height);
+    const units=Math.max(1,Math.min(360,Math.ceil(fit*120*(window.devicePixelRatio||1))));
+    portrait.width=units*3;
+    portrait.height=units*8;
     const preview=portrait.getContext('2d');
     preview.imageSmoothingQuality='high';
     preview.drawImage(original,0,0,portrait.width,portrait.height);
