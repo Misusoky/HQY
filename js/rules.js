@@ -1173,6 +1173,12 @@ function rankLadder(s){
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};
 }
+function promotionResult(ladder){
+  if(!ladder.ok)return '';
+  const first=PROMOTION_RUNGS.indexOf(ladder.next);
+  // 踩线晋一阶，每多满足一项多走一阶，最高止于皇后。
+  return PROMOTION_RUNGS[Math.min(PROMOTION_RUNGS.length-1,first+ladder.met-ladder.need)];
+}
 function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
   if(!L||!L.next)return '';
   if(!L.ok)return `晋位之资未足：实绩 ${L.met}／${L.need} 项（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
@@ -1195,7 +1201,7 @@ function rankBrief(s){
     if(!canNow){
       lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
     }else if(turn-L.lastPush>=1){
-      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着（他近日心情极好，你挑这时开口，他肯松一松）':'，本旬正是季末晋位窗口'}：本旬必须让晋位上台面——风闻、廷议、拟名单、册文，或被人添一笔「再议」皆可；须有具体的人、文书或一道手续，并有人当场得失，不得只用一句「时机未到」带过。晋位一露头就有人不愿意：让反对者当场露面（卡名单、放话、抢差事、抬出中宫或太后），不许顺顺当当落地。成了写 statePatch["protagonist.rank"]="${rankWithGrade(L.next)}"，并写 statePatch.rankPush=true。被压住就不改位份，改写阻力（谁、为什么、下一步找谁），同样写 rankPush=true 与 rankBlock。`);
+      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着（他近日心情极好，你挑这时开口，他肯松一松）':'，本旬正是季末晋位窗口'}：本旬必须让晋位上台面——风闻、廷议、拟名单、册文，或被人添一笔「再议」皆可；须有具体的人、文书或一道手续，并有人当场得失，不得只用一句「时机未到」带过。晋位一露头就有人不愿意：让反对者当场露面（卡名单、放话、抢差事、抬出中宫或太后），不许顺顺当当落地。若准晋，本场册命用「${rankWithGrade(promotionResult(L))}」，写入 statePatch["protagonist.rank"]，并写 statePatch.rankPush=true。只演册命与缘由，勿解释升了几阶是如何计算的。被压住就不改位份，改写阻力（谁、为什么、下一步找谁），同样写 rankPush=true 与 rankBlock。`);
     }else{
       lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
     }

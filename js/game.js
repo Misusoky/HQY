@@ -286,8 +286,9 @@ function applyPatch(patch){
           prog.block=rankBlockText(L)||'晋位未准';
           continue;
         }
-        if(RANK_GRADE[RANK_ORDER[ni0]]!==L.grade&&(ni0<rankScoreOf(L.next)||Number(rankProgOf(state).merit)<3))
-          v=rankWithGrade(L.next); // 常规升下一台阶；同品封号可直接择其一
+        const target=promotionResult(L);
+        const requested=RANK_ORDER[ni0];
+        v=rankWithGrade(RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
       }
     }
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
@@ -2535,7 +2536,7 @@ const Game={
     const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、威望、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一两句旁白即可，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${schemeAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
     const promotion=sceneCtx.promotion
-      ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列下一阶。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
+      ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
     this.requestScene(msg+promotion+rank,'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
