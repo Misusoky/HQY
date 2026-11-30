@@ -5,13 +5,13 @@
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preload" href="assets/fonts/zhuque-fangsong-subset.woff2" as="font" type="font/woff2" crossorigin>
 <title>红墙引 · 带着系统去宫斗</title>
 <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#F5EFE3">
+<meta name="theme-color" content="#F4EEE4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -72,7 +72,6 @@
   </div>
   <div id="dim"></div>
   <nav class="tabbar">
-    <i class="nav-corners"></i>
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="4.9" r="1.7"/><path d="M12 6.6v1.2"/><rect x="7.4" y="7.8" width="9.2" height="11.6" rx="2.6"/><path d="M10 11.7h4M10 14.3h4"/><path d="M10.5 19.4v1.9M12 19.4v2.3M13.5 19.4v1.9"/></svg>
       <span class="tab-label">状态</span>
@@ -111,7 +110,7 @@
 </dialog>
 
 <div class="scrim" id="scrim" onclick="UI.closeSheet()"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="sheet-handle"></div>
   <div class="sheet-head">
     <div class="sheet-title" id="sheetTitle">查询面板</div>
@@ -130,7 +129,6 @@
   <div class="chat-body" id="chatBody"></div>
   <div class="chat-opts" id="chatOpts"></div>
   <nav class="tabbar chat-tabbar" id="chatTabbar">
-    <i class="nav-corners"></i>
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="4.9" r="1.7"/><path d="M12 6.6v1.2"/><rect x="7.4" y="7.8" width="9.2" height="11.6" rx="2.6"/><path d="M10 11.7h4M10 14.3h4"/><path d="M10.5 19.4v1.9M12 19.4v2.3M13.5 19.4v1.9"/></svg>
       <span class="tab-label">状态</span>
