@@ -4489,13 +4489,6 @@ const CR_FAMILIES=[ // 家世六档：决定初始位份、体己银与开局忌
   {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:220,fear:15},
   {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:160,fear:15}];
 const CR_ORIGINS=['家道中落的嫡女','被继母迫害的嫡女','想为生母一搏的庶女','被嫡母迫害的庶女','家庭幸福、野心勃勃想上位的嫡女','父母双亡、寄居亲戚家被侵吞财产的孤女','被未婚夫退婚的女子'];
-const CR_LOOK={ // 容貌描述部件池：各抽一二，拼成一段话
-  eyes:['一双丹凤眼眼尾微挑','杏眼澄澈，看人时先垂三分','凤眼含威，不笑时略显清冷','眸色偏浅，顾盼间波光流转','一双瑞凤眼，眼尾一粒朱砂小痣'],
-  brows:['眉如远山含黛','眉似新月','眉峰微挑，自带英气','眉心一点花钿似的红痕'],
-  lips:['唇色天生朱红','唇若含樱','唇角微翘，不笑也像含笑','唇线单薄，抿起来显得倔强'],
-  skin:['肤色胜雪','肌肤细腻如瓷','蜜色肌肤，透出健康润泽','肤色白皙，略带三分病气'],
-  figure:['身形纤细如柳','体态匀称，行止有度','肩薄腰细','身量高挑，比寻常女子拔高一些'],
-  air:['气度沉静，不言不笑时叫人猜不透','眉眼间有书卷气','举止爽利，不带闺阁扭捏','神态怯生生的，像受惊的小鹿','自带三分傲气，不肯轻易低头']};
 const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳
   {name:'菀菀类卿',desc:'旧影替身：寡言念旧，偏宠里掺着另一个人的影子',
    text:`【骨相】念旧成疾，寡言冷肃。他待人的方式像在还一笔旧债，越动情，越像在补偿另一个人。
@@ -4549,23 +4542,20 @@ function crSyncFamilyFear(){ // 忌惮开局随家世：平民商贾 5、小吏�
   cr.attrs['忌惮']=Number(fam.fear)||5;
 }
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
-function crRollLook(){cr.look=`你${pick(CR_LOOK.eyes)}，${pick(CR_LOOK.brows)}；${pick(CR_LOOK.lips)}；${pick(CR_LOOK.skin)}；${pick(CR_LOOK.figure)}，${pick(CR_LOOK.air)}。`}
-const CR_ATTR_BASE=55,CR_ATTR_POINTS=30; // 体质／才华／外貌各 55 起，另给 30 点自由分配
+const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 体质／才华／外貌各 60 起，另给 10 点自由分配
+const CR_SKILL_POINTS=40,CR_SKILL_STEP=5,CR_SKILL_MAX=2; // 才艺：除骑射、烹饪外至多两门，共 40 点，每次 ±5
 function crAllocSpent(){return ['体质','才华','外貌'].reduce((n,k)=>n+Math.max(0,(Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE)-CR_ATTR_BASE),0)}
+function crSkillSpent(){return Object.keys(cr.skills||{}).reduce((n,k)=>n+(Number(cr.skills[k])||0),0)}
+function crSkillCount(){return Object.keys(cr.skills||{}).filter(k=>(Number(cr.skills[k])||0)>0).length}
 function crRollAttrs(){
   const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
   cr.attrs={'体质':CR_ATTR_BASE,'才华':CR_ATTR_BASE,'外貌':CR_ATTR_BASE,'忌惮':Number(fam.fear)||5};
   cr.constitutionBase=CR_ATTR_BASE;
   syncPregRate(cr.attrs);
 }
-function crRollSkills(){
-  const n=Math.random()<0.5?1:2,ks=pickN(ART_SKILLS,n),o={}; // 开局只在十艺里抽：骑射、烹饪不预置
-  if(n===1){o[CR_SKILLNAME[ks[0]]]=40} // 独擅一门：四十点
-  else{const first=15+Math.floor(Math.random()*11);o[CR_SKILLNAME[ks[0]]]=first;o[CR_SKILLNAME[ks[1]]]=40-first} // 两门并修：合计四十
-  cr.skills=o;
-}
+function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
 function crRollEmpPersona(){cr.emperorPersona=''} // 帝设由玩家亲撰：骰子＝清空恢复，回到世界书库随机性情
-function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollLook();crRollAttrs();crRollSkills()}
+function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -4604,23 +4594,31 @@ function renderCreator(){
   const fam=CR_FAMILIES[cr.family];
   const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
   const left=CR_ATTR_POINTS-crAllocSpent();
+  const leftSkill=CR_SKILL_POINTS-crSkillSpent();
   const step=(k)=>{
     const v=Number(cr.attrs[k])||CR_ATTR_BASE;
     const canAdd=left>0&&v<CR_ATTR_BASE+CR_ATTR_POINTS;
     return `<span class="cr-alloc-item">${k}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${k}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${k}加一点">＋</button></span>`;
+  };
+  const skillStep=(k)=>{
+    const v=Number(cr.skills[k])||0;
+    const canAdd=leftSkill>0&&v<CR_SKILL_POINTS&&(v>0||crSkillCount()<CR_SKILL_MAX);
+    return `<span class="cr-skill-item">${CR_SKILLNAME[k]||k}<button class="cr-step" onclick="Game.crSkillStep('${k}',-1)" ${v<=0?'disabled':''} aria-label="${CR_SKILLNAME[k]||k}减五点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crSkillStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${CR_SKILLNAME[k]||k}加五点">＋</button></span>`;
   };
   $('#createBody').innerHTML=
     row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<span class="cr-txt">${esc(cr.origin)}</span>`,'origin')+
-    row('容貌',`<span class="cr-txt">${esc(cr.look)}</span><div class="cr-note num">外貌 ${cr.attrs['外貌']}</div>`,'look')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${Appearance.initialAvatar}" alt="主角头像"></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
       <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）· 忌惮 ${cr.attrs['忌惮']}（家世所定）</div>
     </div></div>`+
-    row('才艺',`<span class="cr-txt num">${Object.entries(cr.skills).map(([k,v])=>`${esc(k)} ${v}`).join('　')||'暂未开窍'}</span><div class="cr-note num">共 ${Object.values(cr.skills).reduce((a,b)=>a+b,0)} 点 · 余下诸艺可求师或往藏书阁另学</div>`,'skills')+
+    `<div class="cr-row"><span class="cr-k">才艺</span><div class="cr-v">
+      <div class="cr-skills num">${ART_SKILLS.map(skillStep).join('')}</div>
+      <div class="cr-note num">至多两门 · 共 ${CR_SKILL_POINTS} 点 · 余 ${leftSkill} 点（每次 5 点）</div>
+    </div></div>`+
     `<div class="cr-row"><span class="cr-k">帝设</span><div class="cr-v cr-emp">
       ${empPresetChips('crEmpPersona')}
       <textarea id="crEmpPersona" maxlength="1000" placeholder="不填则由世界书库随机性情。写他的口癖、惯用动作、固定赏赐与忌讳、待你的方式——他会照此行事；&lt;player&gt; 会换成你的名字。" oninput="Game.crSetEmpPersona(this.value)">${esc(cr.emperorPersona||'')}</textarea>

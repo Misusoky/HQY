@@ -2105,7 +2105,7 @@ UI.profileCard=function(){
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
-    ${p.look?`<div class="rowline"><span class="rk">容貌</span><span class="rv">${esc(p.look)}</span></div>`:''}</div>
+    </div>
     <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>
     <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(row).join('')}</div>
     <div class="setbtns"><button class="btn btn-primary" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;

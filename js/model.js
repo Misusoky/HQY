@@ -331,7 +331,7 @@ function buildSceneSystem(who){
   const em=state.emperor||{};
   const payload={
     time:fmtTime(),location:isChamber?(sceneCtx.chamberWhere||'寝殿'):state.location,residence:Game.homeLocation(), // 夜话在帝的寝宫或主控住处：按本场实际地点，别拿主控住处糊弄模型
-    protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),look:p.look,stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
+    protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
     disguise:dg?{name:dg.name,rank:dg.rank||'',desc:dg.desc||'',note:'本场所有人只认这张脸；主控的姓名、位份与旧情都不适用。'}:null,
     npc:{name:who,realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,

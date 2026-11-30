@@ -573,10 +573,10 @@ const Game={
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
   rollCreator(field){ // 单项重掷
-    ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,look:crRollLook,attrs:crRollAttrs,skills:crRollSkills,empPersona:crRollEmpPersona}[field]||(()=>{}))();
+    ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,attrs:crRollAttrs,empPersona:crRollEmpPersona}[field]||(()=>{}))();
     renderCreator();
   },
-  crAttrStep(k,d){ // 加点：体质／才华／外貌各 55 起，30 点自由分配
+  crAttrStep(k,d){ // 加点：体质／才华／外貌各 60 起，10 点自由分配
     if(!['体质','才华','外貌'].includes(k))return;
     const cur=Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE;
     const nv=Math.max(CR_ATTR_BASE,Math.min(CR_ATTR_BASE+CR_ATTR_POINTS,cur+Math.sign(d||0)));
@@ -584,6 +584,17 @@ const Game={
     if(spent>CR_ATTR_POINTS)return;
     cr.attrs[k]=nv;
     if(k==='体质'){cr.constitutionBase=nv;syncPregRate(cr.attrs)} // 根基随初始体质；孕率跟着体质走
+    renderCreator();
+  },
+  crSkillStep(k,d){ // 才艺加点：至多两门、共 40 点、每次 5 点
+    if(!ART_SKILLS.includes(k))return;
+    const cur=Number(cr.skills&&cr.skills[k])||0;
+    const nv=Math.max(0,Math.min(CR_SKILL_POINTS,cur+Math.sign(d||0)*CR_SKILL_STEP));
+    if(nv===cur)return;
+    if(d>0&&cur===0&&crSkillCount()>=CR_SKILL_MAX){toast('才艺至多选两门',2600);return}
+    const spent=crSkillSpent()-cur+nv;
+    if(spent>CR_SKILL_POINTS){toast('才艺点数不够',2400);return}
+    if(nv>0)cr.skills[k]=nv; else delete cr.skills[k];
     renderCreator();
   },
   wearAppearance(outfit){
@@ -646,7 +657,7 @@ const Game={
     const fam=CR_FAMILIES[cr.family];
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
-      family:`${fam.k}：${fam.d}`,origin:cr.origin,look:cr.look,
+      family:`${fam.k}：${fam.d}`,origin:cr.origin,
       attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),
       constitutionBase:cr.attrs['体质']||CR_ATTR_BASE,
       silver:fam.silver,points:100,health:'康健',maids:[],
