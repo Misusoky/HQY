@@ -57,19 +57,41 @@ const Appearance=(()=>{
     return imageLoads.get(id);
   }
   const thumbnail=id=>assetUrl(id,'thumbs/');
-  function paint(outfit,portrait,avatar,stillCurrent=()=>true){
-    return Promise.all([outfit.bottom,'body',outfit.top,outfit.head].map(load)).then(layers=>{
-      if(!stillCurrent())return false;
-      const ctx=portrait.getContext('2d');
-      ctx.clearRect(0,0,width,height);
-      for(const img of layers)ctx.drawImage(img,0,0,width,height);
-      if(avatar){
-        const square=avatar.getContext('2d');
-        square.clearRect(0,0,avatar.width,avatar.height);
-        square.drawImage(portrait,crop.x,crop.y,crop.size,crop.size,0,0,avatar.width,avatar.height);
+  const loadOutfit=outfit=>Promise.all([outfit.bottom,'body',outfit.top,outfit.head].map(load));
+  function drawLayers(ctx,layers){
+    for(const img of layers)ctx.drawImage(img,0,0,width,height);
+  }
+  // 在原像素上轻提衣纹与五官边缘，跳过轮廓的透明像素，避免出现白边。
+  function sharpenPreview(ctx){
+    const frame=ctx.getImageData(0,0,width,height);
+    const pixels=frame.data;
+    const source=new Uint8ClampedArray(pixels);
+    const row=width*4;
+    for(let y=1;y<height-1;y++){
+      for(let x=1;x<width-1;x++){
+        const i=y*row+x*4;
+        if(Math.min(source[i+3],source[i-1],source[i+7],source[i-row+3],source[i+row+3])<250)continue;
+        for(let c=i;c<i+3;c++){
+          const detail=source[c]-(source[c-4]+source[c+4]+source[c-row]+source[c+row])/4;
+          pixels[c]=source[c]+Math.max(-12,Math.min(12,detail*.65));
+        }
       }
-      return true;
-    });
+    }
+    ctx.putImageData(frame,0,0);
+  }
+  async function paintPreview(outfit,portrait,stillCurrent){
+    const layers=await loadOutfit(outfit);
+    if(!stillCurrent())return false;
+    const original=canvas(width,height);
+    const ctx=original.getContext('2d',{willReadFrequently:true});
+    drawLayers(ctx,layers);
+    sharpenPreview(ctx);
+    portrait.width=width*2;
+    portrait.height=height*2;
+    const preview=portrait.getContext('2d');
+    preview.imageSmoothingQuality='high';
+    preview.drawImage(original,0,0,portrait.width,portrait.height);
+    return true;
   }
   function canvas(w,h){const el=document.createElement('canvas');el.width=w;el.height=h;return el}
   const avatarSize=160;
@@ -80,7 +102,12 @@ const Appearance=(()=>{
     const outfit=outfitFor(p),key=keyOf(outfit);
     if(lastAvatar?.key!==key){
       const avatar=canvas(avatarSize,avatarSize);
-      const task=paint(outfit,canvas(width,height),avatar).then(()=>avatar.toDataURL('image/png'));
+      const task=loadOutfit(outfit).then(layers=>{
+        const portrait=canvas(width,height);
+        drawLayers(portrait.getContext('2d'),layers);
+        avatar.getContext('2d').drawImage(portrait,crop.x,crop.y,crop.size,crop.size,0,0,avatarSize,avatarSize);
+        return avatar.toDataURL('image/png');
+      });
       lastAvatar={key,task,src:''};
     }
     const request=lastAvatar;
@@ -94,5 +121,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {width,height,avatarSize,initialAvatar,slots,allowed,outfitFor,sync,paint,thumbnail,refreshAvatars,avatarHtml};
+  return {initialAvatar,slots,allowed,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml};
 })();

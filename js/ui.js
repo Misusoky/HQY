@@ -1016,6 +1016,7 @@ const UI={
     $('#sheetTitle').textContent=name;
     const B=$('#sheetBody');
     if(name==='状态')B.innerHTML=this.sheetStatus();
+    else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -1104,14 +1105,10 @@ const UI={
     const displayed=(state.inventory||[]).filter(it=>it&&it.displayed);
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
-    const L=rankLadder(state);
-    const rankLine=`<div class="sec"><div class="sec-cap">位份</div>
-        <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">${L.next?`下一阶 ${esc(rankWithGrade(L.next))}`:'已至顶阶'}</span></div></div>`;
     const panes=[
-      {k:'属性',html:rankLine+`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${baseNote}${disguiseRow}
+      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${baseNote}${disguiseRow}
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
-      {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`},
-      {k:'晋位',html:this.rankPaneHtml()}
+      {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
@@ -1125,8 +1122,7 @@ const UI={
     if(!player||dialog.open)return;
     this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
     const portrait=$('#dressingPortrait');
-    portrait.width=Appearance.width;
-    portrait.height=Appearance.height;
+    portrait.getContext('2d').clearRect(0,0,portrait.width,portrait.height);
     this.showDressingMenu();
     dialog.showModal();
     this.paintDressing();
@@ -1139,6 +1135,7 @@ const UI={
     const previous=draft.slot;
     draft.slot=slot?.id||null;
     menu.classList.toggle('is-inventory',!!slot);
+    menu.dataset.slot=draft.slot||'';
     menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
     if(slot){
       menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+slot.items.map(item=>`
@@ -1149,7 +1146,7 @@ const UI={
         '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button>';
     }else{
       menu.innerHTML=Appearance.slots.map(({id,label})=>`
-        <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}<span aria-hidden="true">›</span></button>`).join('');
+        <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
     }
     menu.scrollTop=0;
     if(previous||slot){
@@ -1184,7 +1181,7 @@ const UI={
     const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
     save.disabled=true;error.hidden=true;
     try{
-      if(await Appearance.paint(outfit,$('#dressingPortrait'),null,current))save.disabled=false;
+      if(await Appearance.paintPreview(outfit,$('#dressingPortrait'),current))save.disabled=false;
     }catch(e){if(current())error.hidden=false}
   },
   confirmDressing(){

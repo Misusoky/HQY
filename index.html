@@ -50,7 +50,7 @@
 <div class="gbar num" id="globalbar">
   <button class="gb-time" onclick="UI.openSheet('局面')" title="局面"><span id="tbEra">—</span><span id="tbXun">—</span></button>
   <div class="gb-stats">
-    <div class="tstat rank"><label>位份</label><b id="tbRank">—</b></div>
+    <button type="button" class="tstat rank" onclick="UI.openSheet('位份')" title="晋位条件与窗口"><label>位份</label><b id="tbRank">—</b></button>
     <div class="tstat"><label>精力</label><b id="tbEnergy">—</b></div>
     <button class="tstat" onclick="Game.openMarket()" title="宫中采买"><label>银两</label><b id="tbSilver">—</b></button>
     <button class="tstat" onclick="Game.openShop()" title="打开商城"><label>积分</label><b id="tbPoints">—</b></button>
@@ -94,7 +94,7 @@
   <div class="stream" id="stream" style="display:none"></div>
 </section>
 
-<dialog id="dressing" aria-labelledby="dressingTitle" oncancel="event.preventDefault();UI.backDressing()" onclose="UI.clearDressing()">
+<dialog id="dressing" autofocus aria-labelledby="dressingTitle" oncancel="event.preventDefault();UI.backDressing()" onclose="UI.clearDressing()">
   <header class="dressing-head">
     <button type="button" class="dressing-back" onclick="UI.backDressing()">‹ 返回</button>
     <h2 id="dressingTitle">梳妆</h2>

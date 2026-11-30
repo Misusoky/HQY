@@ -206,10 +206,12 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dressing-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;flex:none;min-height:52px;padding:0 clamp(12px,4vw,30px);border-bottom:1px solid var(--line-gold);background:var(--grain),var(--card)}
 .dressing-head h2{font-weight:400;font-size:21px;letter-spacing:.24em;text-indent:.24em}
 .dressing-back,.dressing-save{min-height:44px;font-size:14px;white-space:nowrap}
-.dressing-back{justify-self:start;padding-right:10px;color:var(--ink-soft)}
+.dressing-back{justify-self:start;padding:0 12px;border:1px solid var(--line-strong);border-radius:2px;background:var(--paper);color:var(--ink)}
+.dressing-back:hover{background:var(--paper-deep);border-color:var(--gold)}
+#dressing .dressing-back:focus-visible{outline-offset:-3px}
 .dressing-save{justify-self:end;padding-left:10px;color:var(--cinnabar)}
 .dressing-save:disabled{color:var(--ink-soft);opacity:.55}
-.dressing-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(101px,29vw,172px);gap:clamp(8px,2.5vw,22px);flex:1;min-height:0;width:min(100%,880px);margin:auto;padding:clamp(10px,2.8vw,25px) clamp(10px,3vw,26px) calc(clamp(12px,3vw,26px) + var(--sab))}
+.dressing-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(80px,24vw,128px);gap:clamp(8px,2.5vw,22px);flex:1;min-height:0;width:min(100%,880px);margin:auto;padding:clamp(10px,2.8vw,25px) clamp(10px,3vw,26px) calc(clamp(12px,3vw,26px) + var(--sab))}
 .dressing-stage{position:relative;display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;padding:clamp(5px,1.75vw,16px);border:1px solid var(--line-gold);background:var(--grain),#ebdeca;isolation:isolate}
 .dressing-stage::before{content:"";position:absolute;inset:4px;border:1px solid rgba(151,111,57,.26);pointer-events:none;background:var(--corner-tl) top left no-repeat,var(--corner-tr) top right no-repeat,var(--corner-br) bottom right no-repeat,var(--corner-bl) bottom left no-repeat}
 .dressing-stage canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
@@ -218,11 +220,15 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dressing-menu{display:flex;flex-direction:column;gap:7px;min-height:0;padding:0 2px;overflow:auto;overscroll-behavior:contain}
 .dressing-menu.is-inventory{cursor:pointer}
 .dressing-tab,.dressing-item,.dressing-menu-title{flex:none;width:100%;border:1px solid var(--line-gold);background:var(--grain),var(--card)}
-.dressing-tab{position:relative;display:flex;align-items:center;justify-content:space-between;min-height:clamp(50px,9dvh,70px);padding:0 clamp(9px,3vw,20px);font-size:16px;letter-spacing:.12em}
-.dressing-tab span{color:var(--gold);font-size:19px;line-height:1}
+.dressing-tab{display:grid;place-items:center;min-height:44px;padding:4px 6px;font-size:15px;font-weight:700;letter-spacing:.1em;text-indent:.1em}
 .dressing-menu-title{min-height:34px;display:grid;place-items:center;color:var(--ink-soft);font-size:14px;letter-spacing:.12em;border-width:0 0 1px;background:none}
 .dressing-item{display:grid;justify-items:center;align-content:center;gap:2px;min-height:64px;padding:3px;color:var(--ink);font-size:13px;line-height:1.35;text-align:center}
 .dressing-item img{display:block;width:100%;height:clamp(35px,7.7dvh,78px);object-fit:contain}
+.dressing-menu[data-slot="head"] .dressing-item img{
+  width:auto;height:auto;max-width:100%;max-height:clamp(35px,7.7dvh,78px);
+  -webkit-mask-image:linear-gradient(#000 72%,transparent);
+  mask-image:linear-gradient(#000 72%,transparent)
+}
 .dressing-item[aria-pressed="true"]{border-color:var(--cinnabar);box-shadow:inset 0 0 0 1px var(--cinnabar);color:var(--cinnabar)}
 .dressing-item:disabled{opacity:.5}
 .dressing-empty{flex:1 0 44px;width:100%}
@@ -615,12 +621,12 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .pc-btns{display:flex;gap:8px;margin-top:8px}
 .pc-btns .btn{flex:1;min-height:38px;font-size:13px;padding:0 8px}
 /* 宫城图：全屏目的地选择 */
-.mapview{position:fixed;inset:0;width:var(--reader);margin-inline:auto;z-index:30;display:none;flex-direction:column;background:#292521;padding-top:var(--gbar-h)}
+.mapview{position:fixed;inset:0;width:var(--reader);margin-inline:auto;z-index:30;display:none;flex-direction:column;background:var(--grain),#ddc7a3;padding-top:var(--gbar-h)}
 .mapview.on{display:flex}
 .map-head{position:relative;z-index:2;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:5px;height:45px;padding:0 var(--gutter);background:var(--card);color:var(--ink);border-bottom:1px solid var(--line-strong)}
 .map-head button{justify-self:start;color:var(--indigo);font-size:13px;min-height:44px;white-space:nowrap}
 .map-head span{font-size:15px;letter-spacing:.12em;text-align:center}
-.map-bg{flex:none;aspect-ratio:804 / 1280;position:relative;margin:auto;width:min(100%,calc((100dvh - var(--gbar-h) - 45px) * .628125));background:url(../assets/ui/map.jpg) center/contain no-repeat #b69b74}
+.map-bg{flex:none;aspect-ratio:804 / 1280;position:relative;margin:0 auto;width:min(100%,calc((100dvh - var(--gbar-h) - 45px) * .628125));background:url(../assets/ui/map.jpg) center/contain no-repeat #b69b74}
 /* 场景页：进了门先看景，再择行事；底图按 PLACES 换，缺图时退到御花园 */
 .placeview{position:fixed;inset:0;width:var(--stage);margin-inline:auto;z-index:30;display:none;flex-direction:column;background:#221d16;padding-top:var(--gbar-h)}
 .placeview.on{display:flex}

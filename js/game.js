@@ -1294,7 +1294,7 @@ const Game={
     const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
     this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
   },
-  seekPromotion(){ // 空闲旬首先议位；若有其他主戏，散场后可从状态页发起
+  seekPromotion(){ // 空闲旬首先议位；若有其他主戏，散场后可从顶栏位份发起
     if(!state||phase!=='FOCUS_SELECT'||this._questOpen||!rankLadder(state).canPush)return;
     UI.closeSheet();
     if(this._questOpen)return;
