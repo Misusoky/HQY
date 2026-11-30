@@ -1038,6 +1038,7 @@ const UI={
     else if(name==='手作')B.innerHTML=this.sheetCraft();
     else if(name==='手作结果')B.innerHTML=this.sheetCraftResult();
     else if(name==='小厨房')B.innerHTML=this.sheetKitchen();
+    else if(name==='尚衣局')B.innerHTML=this.sheetTailor();
     else if(name==='小厨房结果')B.innerHTML=this.sheetCookResult();
     else if(name==='物品详情')B.innerHTML=this.sheetItemDetail(param);
     else if(name==='择人')B.innerHTML=this.sheetMeetTargets();
@@ -1142,9 +1143,10 @@ const UI={
     menu.dataset.slot=draft.slot||'';
     menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
     if(slot){
-      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+slot.items.map(item=>`
+      const mine=slot.items.filter(item=>Appearance.owned(draft.player,item.id)); // 只列衣柜里已有的；新衣往尚衣局制
+      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+mine.map(item=>`
         <button type="button" class="dressing-item" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
-          ${Appearance.allowed(item,draft.player.rank)?'':'disabled'} onclick="UI.pickDressing(this)">
+          ${Appearance.allowed(item,draft.player)?'':'disabled'} onclick="UI.pickDressing(this)">
           <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span>
         </button>`).join('')+
         '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button>';
@@ -1176,7 +1178,7 @@ const UI={
     if(!draft||draft.player!==state?.protagonist)return;
     const slot=Appearance.slots.find(s=>s.id===draft.slot);
     const item=slot?.items.find(i=>i.id===btn.dataset.item);
-    if(!item||!Appearance.allowed(item,draft.player.rank))return;
+    if(!item||!Appearance.allowed(item,draft.player))return;
     if(draft.preview!==item.id){ // 第一次点：左侧亮出详情卡，再点一次才上身
       draft.preview=item.id;
       const pop=$('#dressPop');
@@ -1213,10 +1215,27 @@ const UI={
       this.paintDressing();
     }
   },
-  dressVerdict(text,meta){ // 品妆评语弹窗：评语在上，身上部件小字在下
+  dressVerdict(text,meta){ // 品衣评语弹窗：评语在上，身上部件小字在下
     const names=((meta&&meta.items)||[]).map(x=>x.name).join(' · ');
     $('#dressBody').innerHTML=`<div class="dress-verdict">${esc(text)}</div>${names?`<div class="dress-verdict-items">${esc(names)}</div>`:''}`;
     $('#dressModal').classList.add('on');
+  },
+  /* 尚衣局制衣 */
+  sheetTailor(){
+    const fabrics=tailorFabrics(),threads=tailorThreads(),sel=tailorSel;
+    const chip=(kind,name,sub,on)=>`<button type="button" class="tailor-chip${on?' on':''}" onclick="Game.tailorPick('${kind}','${name}')">${esc(name)}${sub?`<span>${esc(sub)}</span>`:''}</button>`;
+    const fabricSec=fabrics.length
+      ?`<div class="tailor-grid">${fabrics.map(f=>chip('fabric',f.name,`${f.color} · 存${f.count}`,sel.fabric===f.name)).join('')}</div>`
+      :'<div class="sheet-note">囊中并无布料；本月份例与市集采买可有。</div>';
+    const threadSec=threads.length
+      ?`<div class="tailor-grid">${threads.map(t=>chip('thread',t.name,`存${t.count}`,sel.thread===t.name)).join('')}</div>`
+      :'<div class="sheet-note">囊中并无绣线；月份例的手作料里常有。</div>';
+    const tagSec=`<div class="tailor-grid">${Appearance.TAGS.map(t=>`<button type="button" class="tailor-chip${sel.tags.includes(t)?' on':''}" onclick="Game.tailorTag('${t}')">${t}</button>`).join('')}</div>`;
+    return `<div class="sec"><div class="sec-cap">布料 · 择一</div>${fabricSec}</div>
+      <div class="sec"><div class="sec-cap">绣线 · 择一</div>${threadSec}</div>
+      <div class="sec"><div class="sec-cap">风格 · 至多两项，须不相悖</div>${tagSec}</div>
+      <div class="sec"><button class="btn btn-primary" style="width:100%" onclick="Game.tailorMake()">制衣 · 精力${TAILOR_ENERGY}</button>
+      <div class="sheet-note">已有同色同风格的衣服时，女官劝你另选，不耗料子。</div></div>`;
   },
   rankPaneHtml(){ // 晋位：五样之资任凑 N 项；窗口与破格写清楚
     const L=rankLadder(state);

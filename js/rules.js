@@ -6250,10 +6250,32 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
 let studioSel={type:'字',form:'kai',paper:'li',energy:20,title:''};
 let studioResult=null;
 
+/* ============================================================ 尚衣局制衣
+   玩家出布料（带颜色）与绣线、择风格标签，调 API 从未拥有里挑最相称的一件；
+   同色同风格皆已有则劝退（前端先拦，不耗料）。 */
+const TAILOR_ENERGY=15;
+let tailorSel={fabric:null,thread:null,tags:[]};
+
 /* ============================================================ 市集采买
    顶栏「银两」入口：宫人每月出宫采买一单货色。货单由模型按月生成（首次点开该月时），
    前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
    请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（布料/香料/药品）收入手作料。 */
+const FABRIC_COLORS=[ // 布料颜色正字：按序先中先得，制衣配色与重复判定都以此为准
+  ['月白',['月白']],['银白',['银']],['玉白',['玉']],['素白',['素','白']],
+  ['藕粉',['藕']],['妃色',['妃']],['粉',['粉']],
+  ['茜色',['茜']],['绛红',['绛']],['绯红',['绯']],['朱红',['朱']],['红',['红']],
+  ['杏红',['杏红']],['浅杏',['杏']],
+  ['鹅黄',['鹅黄','鹅','黄']],['金色',['金']],
+  ['豆绿',['豆绿']],['草绿',['草绿','绿']],['碧色',['碧']],['浅艾',['艾']],
+  ['黛青',['黛']],['靛蓝',['靛']],['墨蓝',['墨蓝','墨']],['宝蓝',['宝蓝']],['蓝',['蓝']],['青色',['青']],
+  ['烟紫',['烟紫']],['藤紫',['藤']],['紫檀',['紫檀']],['紫',['紫']],
+  ['灰褐',['灰褐','褐']],['灰',['灰']],['玄色',['玄','皂','黑']]
+];
+function fabricColorOf(name){ // 从名字认颜色；认不出按素白
+  const s=String(name||'');
+  for(const [canon,words] of FABRIC_COLORS)if(words.some(w=>s.includes(w)))return canon;
+  return '素白';
+}
 const MARKET_KINDS=['布料','香料','药品','食物','玩意儿','奇物'];
 const MARKET_MAT_KIND={'布料':'绣','香料':'香','药品':'药'};
 const MARKET_SLOTS=8; // 每月货色件数
@@ -6281,6 +6303,7 @@ const MARKET_SYSTEM=[
 '【输入】time 是本月（年号、月名、旬），season 是季节，silver 是主控现有银两，rank 是主控位份。',
 '【货单】共 8 件：寻常布料、香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
 '- kind：布料／香料／药品／食物／玩意儿／奇物。布料、香料、药品是净材料（裁衣的料、熏香的料、入药的料，不是成品）；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
+'- 布料另须给 color：一个颜色词（如 茜色、月白、黛青、藕粉、藤紫），与名字相称；其余品类不写 color。',
 '- 五类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
 '- tier：寻常／精巧／珍罕。寻常是市井大路货；精巧是匠人手笔；珍罕是宫里也难见的（外邦来的、节令限有的、带点小传闻的）。',
 '- name：2—8 个汉字，像宫人会在市上随口叫的名字；不要引号，不要“款”“式”等标注。',
@@ -6305,6 +6328,7 @@ function marketFinish(it,ym){ // 落价与存货：品相定带宽，名字散�
     it.mat=true;it.matKind=MARKET_MAT_KIND[it.kind];
     it.matTier=MARKET_TIER_MAT[it.tier]||1;
     it.matTags=it.matKind==='绣'?['布帛']:(it.matKind==='香'?['香']:['药']);
+    if(it.kind==='布料')it.color=fabricColorOf(it.color||it.name); // 布料带颜色正字，制衣配色用
     it.usable=false;delete it.effect;
   }else{
     it.usable=!!it.usable;
@@ -6324,7 +6348,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
     let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
     if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
     seen.add(name);
-    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect},ym));
+    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect,color:raw.color},ym));
     if(out.length>=MARKET_SLOTS)break;
   }
   for(const k of ['布料','香料','药品','食物','玩意儿']){ // 常见五类每类至少一件
@@ -6433,6 +6457,9 @@ const PLACES={
   ]},
   hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
     {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
+  ]},
+  shangyi:{name:'尚衣局',keys:['尚衣局','制衣局','衣局','尚功局'],bg:'assets/scenes/shangyi.jpg',fallback:'assets/scenes/hall.jpg',acts:[
+    {label:'制衣',go:'openTailor'}
   ]},
   garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
     {label:'闲逛',go:'gardenWalk',cost:10}

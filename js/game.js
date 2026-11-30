@@ -33,6 +33,23 @@ function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收�
 }
 let craftResult=null;       // 最近一次手作成品（结果页展示）
 let abortCtrl=null;
+function tailorFabrics(){ // 囊中带颜色的布料（布帛类净材料）
+  return ((state&&state.inventory)||[]).filter(it=>it&&it.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('布帛')&&(Number(it.count)||0)>0)
+    .map(it=>({name:it.name,color:it.color||fabricColorOf(it.name),count:Number(it.count)||0}));
+}
+function tailorThreads(){ // 囊中绣线（线类净材料）
+  return ((state&&state.inventory)||[]).filter(it=>it&&it.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('线')&&(Number(it.count)||0)>0)
+    .map(it=>({name:it.name,count:Number(it.count)||0}));
+}
+function tailorSameTags(a,b){a=a||[];b=b||[];return a.length===b.length&&a.every(t=>b.includes(t))}
+function tailorPickLocal(cands,color,tags){ // 接口失手时的本地挑法：同色优先，风格重合次之
+  let best=null,bs=-1;
+  for(const it of cands){
+    const s=(it.color===color?4:0)+(it.tags||[]).filter(t=>tags.includes(t)).length*3+((it.tags||[]).length===tags.length?1:0);
+    if(s>bs){bs=s;best=it}
+  }
+  return best;
+}
 let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失败时恢复）
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
 let sceneWhoHint=null;        // 本轮剧情的说话人兜底：模型漏写 scene.who 时用拜访对象补上
@@ -2712,11 +2729,79 @@ const Game={
     it.stock-=1;
     const obj={name:it.name,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
     if(it.effect)obj.effect=it.effect;
+    if(it.color)obj.color=it.color;
     if(it.mat){obj.mat=true;obj.matKind=it.matKind;obj.matTier=it.matTier;obj.matTags=it.matTags}
     addToInventory([obj]);
     logXunAction(`采买·${it.name}`);
     persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('采买详情',i);
     toast(`已购「${it.name}」，${it.price} 两，即刻入囊`);
+  },
+  /* 尚衣局制衣 */
+  openTailor(){
+    if(!state||!state.protagonist){toast('尚未开局');return}
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(this._place!=='shangyi'){toast('制衣须往尚衣局');return}
+    tailorSel={fabric:null,thread:null,tags:[]};
+    UI.openSheet('尚衣局');
+  },
+  tailorPick(kind,name){
+    if(!state)return;
+    if(kind==='fabric')tailorSel.fabric=tailorSel.fabric===name?null:name;
+    else tailorSel.thread=tailorSel.thread===name?null:name;
+    UI.renderSheet('尚衣局');
+  },
+  tailorTag(t){
+    const tags=tailorSel.tags;
+    if(tags.includes(t))tailorSel.tags=tags.filter(x=>x!==t);
+    else{
+      if(tags.length>=2){toast('风格至多两项');return}
+      if(!Appearance.tagsOk([...tags,t])){toast('这两项风格相悖，另选一样');return}
+      tailorSel.tags=[...tags,t];
+    }
+    UI.renderSheet('尚衣局');
+  },
+  async tailorMake(){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    if(abortCtrl){toast('已有请求正在进行，稍候再制');return}
+    const s=state,p=s.protagonist;
+    const fabric=tailorFabrics().find(f=>f.name===tailorSel.fabric);
+    const thread=tailorThreads().find(f=>f.name===tailorSel.thread);
+    if(!fabric){toast('先择一匹布料');return}
+    if(!thread){toast('先择一束绣线');return}
+    const tags=tailorSel.tags.slice();
+    if(!tags.length){toast('先择一两样风格');return}
+    if((Number(s.energy)||0)<TAILOR_ENERGY){toast(`精力不足：制衣要耗 ${TAILOR_ENERGY} 精力`);return}
+    const dup=Appearance.allItems().find(it=>Appearance.owned(p,it.id)&&it.color===fabric.color&&tailorSameTags(it.tags,tags));
+    if(dup){ // 同色同风格皆已有：女官劝退，不耗料不耗精力
+      UI.actResult('尚衣局 · 制衣',`小主已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
+      return;
+    }
+    const cands=Appearance.allItems().filter(it=>!Appearance.owned(p,it.id));
+    if(!cands.length){UI.actResult('尚衣局 · 制衣','库里的新样子都裁遍了，尚衣局一时拿不出新花样。',[]);return}
+    UI.showBusy('裁衣中','尚衣局的女官捧着料子与绣线，正比着花样裁衣……',true);
+    const input={fabric:{name:fabric.name,color:fabric.color},thread:thread.name,tags,candidates:cands.map(it=>({id:it.id,name:it.name,slot:it.slot,color:it.color,tags:it.tags}))};
+    const msg='请按规则从候选里挑一件最相称的新衣。输入：'+JSON.stringify(input);
+    let picked=null;
+    try{
+      const raw=await callModel(msg,{messages:[{role:'system',content:TAILOR_SYSTEM},{role:'user',content:msg}],maxTokens:120,expect:'tailor'});
+      const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
+      const id=String((JSON.parse(raw.slice(a,b+1))||{}).id||'');
+      picked=cands.find(it=>it.id===id)||null;
+    }catch(e){picked=null}
+    if(state!==s){UI.hideBusy();return} // 制衣期间存档已切换，料子不动
+    if(!picked)picked=tailorPickLocal(cands,fabric.color,tags); // 接口失手：本地按颜色与风格挑
+    UI.hideBusy();
+    craftConsumeMaterials(s,[{name:fabric.name,count:1},{name:thread.name,count:1}]);
+    s.energy=Math.max(0,Math.round((Number(s.energy)||0)-TAILOR_ENERGY));
+    Appearance.grant(p,picked.id);
+    if(typeof logXunAction==='function')logXunAction('制衣·'+picked.name);
+    persistCurrent();markSafe();UI.updateStatusbar();
+    tailorSel.fabric=tailorSel.thread=null;
+    UI.actResult('尚衣局 · 制衣',`女官量了尺寸，比着料子裁出一件「${picked.name}」。${picked.intro?`\n${picked.intro}。`:''}`,[
+      `新衣入柜：${picked.name}（${(picked.tags||[]).join(' · ')}）`,
+      `耗 ${fabric.name}、${thread.name} 各一份 · 精力 −${TAILOR_ENERGY}`
+    ]);
+    if($('#sheet').classList.contains('on'))UI.renderSheet('尚衣局');
   },
   toggleEquip(i){ // 长期之物：启用（随身佩戴）／收存（停用效用）；不耗件数、不占回合
     const it=(state.inventory||[])[i];if(!it||!it.durable)return;

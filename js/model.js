@@ -53,6 +53,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.protagonist=Object.assign({},s.protagonist);
     delete out.protagonist.avatar;
     delete out.protagonist.appearance; // 穿搭由前端按位份校验
+    delete out.protagonist.wardrobe; // 衣柜归前端管，制衣另有专用请求
   }
   { // 易容：只送这张脸的名字、位份与形容；旬号与来源留在前端
     const dg=disguiseActive(s);
@@ -435,6 +436,14 @@ async function callModel(userMsg,opts){
         }
       }catch(e){}
       if(!ok){const err=new Error('返回不是市集 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}
+    }
+    if(expect==='tailor'){
+      let ok=false;
+      try{
+        const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
+        if(b>a)ok=typeof (JSON.parse(t.slice(a,b+1))||{}).id==='string';
+      }catch(e){}
+      if(!ok){const err=new Error('返回不是制衣 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}
     }
   };
   const send=async(messages,useStream=true,sansFormat=false)=>{

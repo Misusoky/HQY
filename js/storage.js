@@ -351,6 +351,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   if(!it.crafted&&!it.mat){const meta=craftInferMat(it.name,it.note);if(meta){it.mat=true;it.matKind=meta.kind;it.matTier=meta.tier;it.matTags=meta.tags}} // 赠品里的净材料归入手作料
   if(it.mat){ // 手作材料：只能当料，不能直接使用
     it.usable=false;
+    if((it.matTags||[]).includes('布帛')&&!it.color)it.color=fabricColorOf(it.name); // 布料带颜色正字，制衣配色用
     if(typeof it.pawnable!=='boolean')it.pawnable=!/御赐|禁物/.test(String(it.name||'')+String(it.note||''));
     return it;
   }
