@@ -253,6 +253,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 /* 左栏子菜单＋右侧内容分栏（状态/行囊/宫务） */
 .sheet-split{display:flex;gap:14px}
 .sheet-snav{flex:none;width:clamp(66px,18vw,106px);display:flex;flex-direction:column;gap:3px;padding:16px 0 8px;overflow-y:auto;overscroll-behavior:contain}
+.sheet-snav.bag-nav{padding:10px 0 4px;gap:2px}
 .sheet-snav button{flex:none;min-height:44px;box-shadow:inset -1px 0 var(--line);background:transparent;color:var(--ink-soft);font-size:14px;letter-spacing:.06em}
 .sheet-snav button:hover{background:var(--paper-deep)}
 .sheet-snav button.on{background:var(--delta-up);box-shadow:inset -2px 0 var(--cinnabar);color:var(--cinnabar)}

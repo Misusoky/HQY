@@ -1392,8 +1392,9 @@ const UI={
       }
     }
     const inv=state.inventory||[];
-    const counts={work:0,story:0,food:0,tool:0};
-    const rows=inv.map((it,i)=>{itemFlags(it);const k=itemKindOf(it);counts[k]++;return {it,i,k}});
+    const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
+    const rows=inv.map((it,i)=>{itemFlags(it);const k=itemKindOf(it);counts[k]=(counts[k]||0)+1;return {it,i,k}});
+    if(!ITEM_TABS.some(([k])=>k===bagPane))bagPane='work';
     if(!bagPaneTouched&&!counts[bagPane]){ // 初次打开：落在第一类有东西的栏上
       const first=ITEM_TABS.find(([k])=>counts[k]);
       if(first)bagPane=first[0];
@@ -1401,36 +1402,39 @@ const UI={
     const tabs=ITEM_TABS.map(([k,label])=>`<button class="${bagPane===k?'on':''}" onclick="UI.setBagPane('${k}')">${label}<span class="snav-n num">${counts[k]}</span></button>`).join('');
     const notes={
       work:'修习功课、手作与书画所得，可赠、可献、可陈设。',
-      story:'信物、文书、御赐与查案线索，多半不可典卖。',
-      food:'吃食点心，吃用不耗精力，演一场后精力略复。',
-      tool:'药物、香露、长期之物、手作材料与厨下食材。'
+      story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
+      food:'吃食点心，吃用不耗精力，演一场后精力略复。'
     };
     const empties={
       work:'还没有修习、手作或书画的成品。',
       story:'还没有任务、信物或查案所得。',
       food:'还没有吃食。',
-      tool:'还没有药物、香露或手作物料。'
+      embroidery:'还没有绣物。',
+      incense:'还没有香料。',
+      medicine:'还没有药材。',
+      flower:'还没有花料。',
+      ingredient:'还没有食材。',
+      fabric:'还没有衣料。'
     };
+    const matTab=MAT_TABS.has(bagPane);
     const list=rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
       const ftag=bagPane==='food'?'<span class="itag on">可食</span>':'';
-      const stag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
+      const srcTag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
+      const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
-      const ttag=bagPane==='tool'
-        ?(it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`
-          :`${it.mat?'<span class="itag on">材料</span>':''}<span class="itag${(it.usable||specialUse)?' on':''}">${it.usable?'可使用':(specialUse?'人物谱使用':(it.pawnable===false?'收藏':'不可使用'))}</span>`)
-        :'';
+      const useTag=matTab?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
       const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
-        :String(it.mat?'手作材料':(it.effect||it.note||'')).slice(0,20);
+        :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
-      return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${stag}${ttag}<span class="nr-rel num">${count}</span></button>`;
+      return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
-    return h+`<div class="sheet-split"><div class="sheet-snav">${tabs}</div><div class="sheet-spane">
-      <div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`
-      +(list||`<div class="sec"><div class="sheet-note">${esc(empties[bagPane])}</div></div>`)+`</div></div>`;
+    return h+`<div class="sheet-split"><div class="sheet-snav bag-nav">${tabs}</div><div class="sheet-spane">
+      ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
+      +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
   sheetGift(){
     const who=sceneCtx?sceneCtx.who:'';
@@ -1522,8 +1526,10 @@ const UI={
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
-    const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',杂:'杂件'};
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>手作</span><span class="cnt">可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料</span></div>`:'';
+    const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材',fabric:'衣料'}[it.bag||itemKindOf(it)]||'剧情';
+    const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
       ${Array.isArray(it.traits)&&it.traits.length?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">特质</span><span class="cnt" style="text-align:right;max-width:70%">${it.traits.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</span></div>`:''}
@@ -1542,9 +1548,11 @@ const UI={
       ${it.inspiration?wide('灵感',it.inspiration):''}`:'';
     return `<div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       ${matRow}
+      ${kitchenRow}
       ${cookBlock}
       ${isFood?`<div class="itemrow"><span>吃用</span><span class="cnt num">不耗精力 · ${it.dark?'看相不对，福祸未定':'精力 +'+foodRestoreOf(it)}</span></div>`:''}
       ${cat.kind?`<div class="itemrow"><span>类别</span><span class="cnt">${cat.kind==='durable'?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>`:''}
+      <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
       ${craftedBlock}
       ${it.durable?'':`<div class="itemrow"><span>件数</span><span class="cnt num">×${esc(it.count)}</span></div>`}
       ${it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}

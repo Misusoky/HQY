@@ -4874,6 +4874,12 @@ const SHOP_CATALOG = {
     fx:'改写皇帝人设：帝自此依新设性情行事、待你。每件限改一次，用毕即焚。'}
 };
 /* 货架分组：常备即用 10 件、护身常备 7 件常驻；其余消耗品三旬轮换 4 件 */
+/* 商城物品的行囊归属：药材／香料按实物归栏，其余符物、笺、系统奇物归剧情 */
+const SHOP_BAG_KIND={
+  明目露:'medicine',玉容散:'medicine',益气丸:'medicine',驻颜膏:'medicine',
+  壮骨膏:'medicine',小还丹:'medicine',坐胎药:'medicine',假孕散:'medicine',
+  安神香:'incense',静心香篆:'incense',迷魂香:'incense',承恩香:'incense'
+};
 const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香','易容膏'];
 const SHOP_GUARDS=['避毒珠','玉髓杯','敛息佩','免罪金牌（小）','藏锋匣','耳报铃','子嗣缘符'];
 const SHOP_ROTATE_POOL=['驻颜膏','静心香篆','传声鹤','邂逅笺','《青囊残方》','迷魂香','壮骨膏','替身纸人','坐胎药','假孕散','移性符'];
@@ -5074,6 +5080,39 @@ function ensureKitchenState(s){ // 小厨房与份例账：旧档补空账，不
   if(!s.kitchen.v)s.kitchen.v=1;
   if(!s.allowance||typeof s.allowance!=='object'||Array.isArray(s.allowance))s.allowance={month:''};
 }
+function normalizeMatKind(v){ // 手作料内部沿用绣／香／药／花／食五个大类；六栏分类再看标签与名字
+  const s=String(v||'').trim();
+  const alias={绣物:'绣',衣料:'绣',香料:'香',药材:'药',花料:'花',食材:'食'};
+  if(alias[s])return alias[s];
+  return /^(绣|香|药|花|食|杂)$/.test(s)?s:'';
+}
+function materialTagsFor(name,kind){ // 材料标签：绣类再分线（绣物）与布帛（衣料）
+  const s=String(name||'');
+  if(kind==='绣')return /线|丝|绒|绦|绳/.test(s)?['线']:['布帛'];
+  if(kind==='香')return ['香'];
+  if(kind==='药')return ['药'];
+  if(kind==='花')return ['花'];
+  if(kind==='食')return ['食'];
+  return [];
+}
+function normalizeMaterialItem(it){ // 模型给的六类新写法与旧档的绣／香／药／花统一到内部五类，并补齐标签
+  if(!it||!it.mat)return it;
+  const cat=CRAFT_MATERIALS[it.name]||{};
+  const kind=normalizeMatKind(it.matKind)||normalizeMatKind(cat.kind)||'杂';
+  it.matKind=kind;
+  let tags=Array.isArray(it.matTags)?it.matTags.filter(Boolean):[];
+  if(!tags.length)tags=Array.isArray(cat.tags)?cat.tags.slice():[];
+  if(kind==='绣'){
+    if(/线|丝|绒|绦|绳/.test(String(it.name||'')))tags=['线',...tags.filter(t=>t!=='布帛')];
+    else if(!tags.includes('布帛')&&!tags.includes('线'))tags=materialTagsFor(it.name,kind);
+  }else if(!tags.length){
+    tags=materialTagsFor(it.name,kind);
+  }
+  it.matTags=[...new Set(tags)];
+  if(it.matTier==null)it.matTier=Number(cat.tier)||1;
+  if(it.matTags.includes('布帛')&&!it.color)it.color=fabricColorOf(it.name);
+  return it;
+}
 function craftInferMat(name,note){ // 按名字辨认别人送的净材料：明显是料才认；御赐、禁物、信物、已完工之物不算；材料库已有的名字不重复认
   const s=String(name||'').trim();
   const n=String(note||'');
@@ -5081,7 +5120,8 @@ function craftInferMat(name,note){ // 按名字辨认别人送的净材料：明
   if(/御赐|御前|先皇后|太后|不当|不裁|禁物|信物|已完工|私藏|密|旧函|手串|抄本|谱|帖|帕$|油$|手膏/.test(s+n))return null;
   if(ITEM_FOOD_RE.test(s))return null; // 吃食不认作材料：桂花糕、玫瑰酥别被当成花材香料
   if(/香末|香屑|香粉|香料|香饼|香块|线香|盘香|熏香|安息香|苏合香|沉香|檀香|龙脑|麝香|乳香|松香|合香/.test(s))return{kind:'香',tier:/沉香|龙脑|麝香|苏合|安息/.test(s)?3:2,tags:['香']};
-  if(/绢|缎|绫|绸|帛|纱|素罗|轻罗|罗缎|绣线|彩线|金线|丝线|绒线|衣料/.test(s))return{kind:'绣',tier:/金线|锦/.test(s)?2:1,tags:['布帛']};
+  if(/绣线|彩线|金线|丝线|绒线|绦|绳/.test(s))return{kind:'绣',tier:/金线/.test(s)?2:1,tags:['线']};
+  if(/绢|缎|绫|绸|帛|纱|素罗|轻罗|罗缎|衣料/.test(s))return{kind:'绣',tier:/金线|锦/.test(s)?2:1,tags:['布帛']};
   if(/药材|药粉|药末|药露|黄芪|当归|茯苓|甘草|白芍|川芎|川贝|三七|酸枣仁|枸杞|人参|阿胶|燕窝/.test(s))return{kind:'药',tier:/人参|阿胶|燕窝|三七/.test(s)?2:1,tags:['药']};
   if(/干花|干桂|桂花|茉莉|白菊|黄菊|红梅|腊梅|荷花|芙蓉|忍冬|花瓣|干梅|桃枝|梅枝/.test(s))return{kind:'花',tier:1,tags:['花']};
   return null;

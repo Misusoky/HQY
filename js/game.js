@@ -10,7 +10,7 @@ let soldNotes=[];            // 典卖通报队列（并入下一次主持人请
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐|脱困
 let gongPane='行事';         // 宫务面板当前栏：行事|装潢|吩咐
 let gongpuPane='人物';       // 宫谱面板当前栏：人物|派系
-let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|tool
+let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric
 let libOpen={};              // 藏书阁各才艺分类的展开状态
 let selSkill=null;          // 才艺修习面板当前选中项
 let craftSel={mats:{},energy:20,inspiration:'',kind:null}; // 手作面板当前选料/精力/灵感/所做类别

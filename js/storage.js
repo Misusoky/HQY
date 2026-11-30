@@ -341,44 +341,63 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；商城长期之物再落 durable
+const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材'],['fabric','衣料']]; // 行囊九栏：作品|剧情|食品 + 六类材料
+const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient','fabric']);
+const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
+function materialBagOf(it){ // 手作料落到六栏：绣类再按线／布帛分绣物与衣料
+  const kind=normalizeMatKind(it&&it.matKind)||'杂';
+  const tags=Array.isArray(it&&it.matTags)?it.matTags:[];
+  if(kind==='绣')return tags.includes('线')?'embroidery':'fabric';
+  if(kind==='香')return 'incense';
+  if(kind==='药')return 'medicine';
+  if(kind==='花')return 'flower';
+  if(kind==='食')return 'ingredient';
+  const meta=craftInferMat(it&&it.name,it&&it.note);
+  if(meta)return materialBagOf({name:it.name,matKind:meta.kind,matTags:meta.tags});
+  return 'embroidery'; // 认不出细类的杂料归绣物，九栏都落得下
+}
+function itemBagOf(it){ // 九栏归类：每件物品入库时都写 bag，界面直接按栏放
+  let bag='story';
+  if(!it)return bag;
+  if(it.crafted)bag='work';
+  else if(it.mat)bag=materialBagOf(it);
+  else if(it.cook||/食物|吃食/.test(String(it.kind||it.category||'')))bag='food';
+  else if(SHOP_BAG_KIND[it.name])bag=SHOP_BAG_KIND[it.name];
+  else if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(String(it.name||''))&&ITEM_FOOD_RE.test(String(it.name||'')))bag='food';
+  it.bag=bag;
+  return bag;
+}
+function itemKindOf(it){return itemBagOf(it)}
+function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；分类落到九栏之一
   if(!it)return it;
   if(it.cook){ // 小厨房菜式：入食品栏，可吃可赠可典当；词条由下厨接口生成，不再按名字猜
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
-    return it;
+  }else{
+    if(!it.crafted&&!it.mat){ // 净材料：先认材料库，再按名字推断
+      const cat=CRAFT_MATERIALS[it.name];
+      if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
+      else{
+        const meta=craftInferMat(it.name,it.note);
+        if(meta){it.mat=true;it.matKind=meta.kind;it.matTier=meta.tier;it.matTags=meta.tags}
+      }
+    }
+    if(it.mat){ // 手作材料：只能当料，不能直接使用
+      normalizeMaterialItem(it);
+      it.usable=false;
+      if((it.matTags||[]).includes('布帛')&&!it.color)it.color=fabricColorOf(it.name); // 布料带颜色正字，制衣配色用
+      if(typeof it.pawnable!=='boolean')it.pawnable=!/御赐|禁物/.test(String(it.name||'')+String(it.note||''));
+    }else if(it.crafted){ // 手作成品：词条由手作接口生成，不再按名字猜
+      if(typeof it.usable!=='boolean')it.usable=true;
+      if(typeof it.pawnable!=='boolean')it.pawnable=!/剧毒|禁物|御赐|僭越|信物/.test(String((it.traits||[]).join(''))+String(it.note||'')+String(it.effect||''));
+    }else{
+      if(typeof it.usable!=='boolean')it.usable=guessUsable(it.name,it.note);
+      if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
+      applyShopCatalog(it);
+    }
   }
-  if(!it.crafted&&!it.mat){const meta=craftInferMat(it.name,it.note);if(meta){it.mat=true;it.matKind=meta.kind;it.matTier=meta.tier;it.matTags=meta.tags}} // 赠品里的净材料归入手作料
-  if(it.mat){ // 手作材料：只能当料，不能直接使用
-    it.usable=false;
-    if((it.matTags||[]).includes('布帛')&&!it.color)it.color=fabricColorOf(it.name); // 布料带颜色正字，制衣配色用
-    if(typeof it.pawnable!=='boolean')it.pawnable=!/御赐|禁物/.test(String(it.name||'')+String(it.note||''));
-    return it;
-  }
-  if(it.crafted){ // 手作成品：词条由手作接口生成，不再按名字猜
-    if(typeof it.usable!=='boolean')it.usable=true;
-    if(typeof it.pawnable!=='boolean')it.pawnable=!/剧毒|禁物|御赐|僭越|信物/.test(String((it.traits||[]).join(''))+String(it.note||'')+String(it.effect||''));
-    return it;
-  }
-  if(typeof it.usable!=='boolean')it.usable=guessUsable(it.name,it.note);
-  if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
-  return applyShopCatalog(it);
-}
-const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['tool','道具']]; // 行囊分类：作品|任务剧情|食品|道具
-const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
-function itemKindOf(it){ // 行囊归类：只按词条与用途判断，模型新给的物品也能落进对的一栏
-  if(!it)return 'tool';
-  if(it.crafted)return 'work'; // 修习功课、手作、书画：都有自己的品质与描述
-  if(it.mat)return 'tool';
-  if(SHOP_CATALOG[it.name])return 'tool'; // 商城之物：丹药、香露、长期之宝
-  if(/食物|吃食/.test(String(it.kind||it.category||'')))return 'food';
-  const nm=String(it.name||'');
-  if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(nm)&&ITEM_FOOD_RE.test(nm))return 'food';
-  if(/御赐|御前|太后|先皇后|家传/.test(String(it.src||'')))return 'story'; // 御赐、太后与家中旧物：先归剧情，取用照旧
-  if(it.usable===true)return 'tool'; // 可吃用之外的可使用之物，仍归道具（药、香、笺）
-  if(it.pawnable===false)return 'story'; // 不可卖又不可用：信物、文书、御赐珍藏
-  if(/信物|密信|书信|旧函|手迹|脉案|抄本|证据|当票|遗物|御赐|御前|太后所赐|家传|封存|禁物|令牌|钥匙|密旨|口谕|玉牒/.test(`${nm} ${it.note||''} ${it.src||''} ${it.description||''}`))return 'story';
-  return 'tool';
+  it.bag=itemBagOf(it);
+  return it;
 }
 let acquiredThisTurn=[]; // 新得之物：入库即提示"可使用/可典当"，不攒到下一旬
 let _acqTimer=null;
