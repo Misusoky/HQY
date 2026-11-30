@@ -1089,16 +1089,16 @@ function rankScoreOf(rank){
   return 0;
 }
 /* 晋位：门槛与进度全由前端算，模型不得擅自升位。
-   五样「晋位之资」——宠爱、威望、忌惮、子嗣、功绩——凑够本阶所需项数才准升；
+   四样「晋位之资」——宠爱、忌惮、子嗣、功绩——凑够本阶所需项数才准升；
    资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
 const RANK_GATE=[
-  {max:3, need:1, favor:35, prestige:15, fear:12, merit:1},   // 官女子—选侍
-  {max:7, need:2, favor:45, prestige:25, fear:20, merit:1},   // 答应—美人
-  {max:9, need:2, favor:55, prestige:35, fear:28, merit:1},   // 才人、贵人
-  {max:11,need:3, favor:60, prestige:45, fear:38, merit:2},  // 嫔、贵嫔
-  {max:21,need:3, favor:66, prestige:55, fear:48, merit:2},  // 九嫔—妃
-  {max:27,need:3, favor:72, prestige:65, fear:58, merit:3},  // 四妃—皇贵妃
-  {max:99,need:3, favor:999,prestige:999,fear:999,merit:99}
+  {max:3, need:1, favor:35, fear:12, merit:1},   // 官女子—选侍
+  {max:7, need:2, favor:45, fear:20, merit:1},   // 答应—美人
+  {max:9, need:2, favor:55, fear:28, merit:1},   // 才人、贵人
+  {max:11,need:3, favor:60, fear:38, merit:2},  // 嫔、贵嫔
+  {max:21,need:3, favor:66, fear:48, merit:2},  // 九嫔—妃
+  {max:27,need:3, favor:72, fear:58, merit:3},  // 四妃—皇贵妃
+  {max:99,need:3, favor:999,fear:999,merit:99}
 ];
 const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
 /* 晋位窗口：一年四个，季末（三、六、九、腊月）下旬。资足不等于当旬就升，要等窗口；
@@ -1155,7 +1155,6 @@ function rankLadder(s){
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
   const items=[
     {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
-    {k:'威望',label:'威望',have:Math.round(Number(at['威望'])||0),need:gate.prestige},
     {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:gate.fear},
     {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:1},
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
@@ -1443,7 +1442,7 @@ function supplyCasePenalty(sc,now){
 function finishSupplyCase(sc,action){
   const c=sc.supply,f=supplyFaction(state,sc.who);
   if(action==='expose'){
-    _schemeAttr('威望',3);
+    _schemeAttr('忌惮',3);
     _schemeAttr('忌惮',4);
     state.palaceOffice={name:'份例核查',suspended:false};
     if(f)f.supplyChannelLost=true;
@@ -1489,7 +1488,7 @@ function schemeFireLine(sc){
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
   return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
-给 2—4 个应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、威望、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
+给 2—4 个应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
 }
 function schemeBellLine(sc){
   return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
@@ -1510,10 +1509,10 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
 }
 function schemeCostText(sc){
   const sev=sc.severity||1;
-  const map={恩宠:`宠爱 -${6+4*sev}、知心 -${2+sev}`,名声:`威望 -${4+3*sev}、忌惮 +${2+sev}`,
-    位份:`罚俸 ${20+15*sev} 两、威望 -${3+2*sev}${sev>=3?'、位份降一级':''}`,
+  const map={恩宠:`宠爱 -${6+4*sev}、知心 -${2+sev}`,名声:`忌惮 -${2+2*sev}`,
+    位份:`罚俸 ${20+15*sev} 两、忌惮 -${3+2*sev}${sev>=3?'、位份降一级':''}`,
     财物:`银两 -${15+12*sev}`,子嗣:`动了胎气：孕况转“不稳”、体质 -${6+3*sev}`,盟友:`身边人好感 -${8+5*sev}`};
-  return map[sc.target]||'威望与银钱受损';
+  return map[sc.target]||'忌惮与银钱受损';
 }
 function _schemeRel(who,delta){
   const rs=state.relationships=state.relationships||{};
@@ -1564,11 +1563,10 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
     if(typeof e.intimacy==='number')e.intimacy=Math.max(0,Math.round(e.intimacy-(2+sev)*k));
     if(!e.absence)e.absence={reason:`${sc.who}借故生事，御前不宁`,since:xunSerial(state.time)};
   }else if(sc.target==='名声'){
-    ch.push(_schemeAttr('威望',-Math.round((4+3*sev)*k)));
-    ch.push(_schemeAttr('忌惮',Math.round((2+sev)*k)));
+    ch.push(_schemeAttr('忌惮',-Math.round((2+2*sev)*k)));
   }else if(sc.target==='位份'){
     ch.push(_schemeSilver(-Math.round((20+15*sev)*k)));
-    ch.push(_schemeAttr('威望',-Math.round((3+2*sev)*k)));
+    ch.push(_schemeAttr('忌惮',-Math.round((3+2*sev)*k)));
     if(sev>=3&&k>=1){
       const p=state.protagonist,i=rankScoreOf(p.rank);
       if(i>2){
@@ -1592,7 +1590,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
   }else if(sc.target==='盟友'){
     const ally=Object.entries(rel).filter(([n,r])=>!/皇帝|太后|皇后/.test(n)&&r&&typeof r==='object'&&typeof r.value==='number'&&r.type!=='仇恨').sort((a,b)=>b[1].value-a[1].value)[0];
     if(ally)ch.push(_schemeRel(ally[0],-Math.round((8+5*sev)*k)));
-    else ch.push(_schemeAttr('威望',-Math.round((3+2*sev)*k)));
+    else ch.push(_schemeAttr('忌惮',-Math.round((3+2*sev)*k)));
   }
   return ch.filter(Boolean);
 }
@@ -1623,12 +1621,11 @@ function applySchemeOutcome(sc,result,opt){ // result: win 挫败 / draw 勉强�
   if(result==='win'){
     ch.push(`暗流挫败：${sc.who}的布置败露`);
     ch.push(_schemeRel(sc.who,-(10+5*sev)));
-    ch.push(_schemeAttr('威望',3+sev));
-    ch.push(_schemeAttr('忌惮',4+sev));
+    ch.push(_schemeAttr('忌惮',7+2*sev));
   }else if(result==='defuse'){
     ch.push(`暗流化解：你抢先按住了${sc.who}的手`);
     ch.push(_schemeRel(sc.who,-(6+3*sev)));
-    ch.push(_schemeAttr('威望',2));
+    ch.push(_schemeAttr('忌惮',2));
   }else if(result==='draw'){
     ch.push('暗流·勉强挡下');
     ch=ch.concat(applySchemeCost(sc,0.5));
@@ -1845,7 +1842,7 @@ function foundPlayerFaction(){ // 自立一系：位至嫔、两个相熟可入�
   const ids=followers.slice(0,6);
   const members=ids.map(id=>(state.npcs[id]||{}).name||id);
   const f={name:playerFactionName(),leader:me.name,player:true,stance:'主和',goal:'把这一系人站稳，替自己看住六宫',
-    power:clamp01_100(Math.round(18+Math.min(ls,18)*2+(Number(at['威望'])||0)/5+members.length*3)),
+    power:clamp01_100(Math.round(18+Math.min(ls,18)*2+(Number(at['忌惮'])||0)/5+members.length*3)),
     attitude:'盟友',members,step:'',stepLine:'支线',stepGoal:'',lastMove:xunSerial(state.time),lastMoveKind:'',
     notes:[{xun:fmtTime(),text:'自立一系'+(members.length?'：'+members.join('、')+'先后来投':'')}],defunct:false};
   state.factions=state.factions||[];
@@ -2078,11 +2075,11 @@ function factionLandUnopposed(f){ // 到期无人应对：这一步就真落了�
   if(!f||f.defunct)return '';
   const at=state&&state.protagonist&&state.protagonist.attributes;
   if(f.attitude!=='压制'&&f.attitude!=='敌对')return '';
-  if(at&&at['威望']!=null)at['威望']=clamp01_100(Number(at['威望'])-2);
+  if(at&&at['忌惮']!=null)at['忌惮']=clamp01_100(Number(at['忌惮'])-2);
   f.power=clamp01_100((Number(f.power)||0)+3);
   f.esc=Math.min(2,(Number(f.esc)||0)+1); // 无人理会，她们尝到甜头：下一招升级
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'无人理会，这一步落了地'}].slice(-4);
-  return '威望-2';
+  return '忌惮-2';
 }
 function factionTick(){ // 旬首排期：一派一步，落成剧情账；一次只许一家走棋；软挡（节宴/到期/发酵）至多连挡一旬，两旬内必有一步走棋
   if(!state||!Array.isArray(state.factions)||!state.factions.length)return null;
@@ -2160,7 +2157,6 @@ ${rows}${off}
    存档 state.mainLine={id,stage,rankBase,maxRank,startAt,beats,switched,finished}
    剧情账里 id='p-destiny' 的条目前端维护，模型不得回写。 */
 const DESTINY_PLOT_ID='p-destiny';
-const ATTR5=['外貌','才华','交际','手段','威望'];
 function mlAttr(s,k){return Number((((s||{}).protagonist||{}).attributes||{})[k])||0}
 function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能是他的本名：两处都要认
   const rels=(s&&s.relationships)||{};
@@ -2175,7 +2171,7 @@ function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
 function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return Number.isFinite(v)&&v>=60&&rk>=minRank}).length}
 function mlSkillCount(s,min){const sk=((s||{}).protagonist||{}).skills||{};return Object.values(sk).filter(v=>Number(v)>=min).length}
-function mlSpread(s){const vs=ATTR5.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
+function mlSpread(s){const vs=ATTR3.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
 function mlHateCount(s,min){const rels=(s||{}).relationships||{};return Object.keys(rels).filter(w=>{const r=rels[w];return r&&typeof r==='object'&&r.type==='仇恨'&&Number(r.value)>=min}).length}
 function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
@@ -2282,8 +2278,8 @@ const MAIN_LINES={
     stages:[
       {title:'立身',
        goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
-       reqs:[{label:'五维底线',need:44,dir:'low',unit:'',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
-              disp:(have,need)=>`五维最低 ${have}（不低于 ${need}）`},
+       reqs:[{label:'三才底线',need:44,dir:'low',unit:'',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
+              disp:(have,need)=>`三才最低 ${have}（不低于 ${need}）`},
              {label:'气血',need:5,dir:'low',text:'气血距根基不超过 5，或已达根基',get:s=>Math.max(0,(Number((s.protagonist||{}).constitutionBase)||mlAttr(s,'体质'))-mlAttr(s,'体质'))}],
        beat:{id:'home',text:'把住处与身边人理顺：谁管什么、哪里能藏东西、门口几道手'},
        slots:{block:'宫里对新人的轻慢与盘剥——份例短、人手懒、住得偏',
@@ -2301,15 +2297,15 @@ const MAIN_LINES={
       {title:'四艺',
        goal:'要有一样能拿得出手的东西，让人挑不出错处。',
        reqs:[{label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,50),disp:(have)=>`三门才艺达 50（现有 ${have} 门）`},
-             {label:'威望',need:48,get:s=>mlAttr(s,'威望')}],
+             {label:'忌惮',need:48,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'grace',text:'一次不争输赢、却得了体面的露脸：献艺、抄经、侍疾、替人补台皆可'},
        slots:{block:'抢你风头的人；一场非要分出高下的比较',
               help:'良师、一间安静的屋子、一件拿得出手的旧物',
               twist:'节宴、太后点人、一幅字一件事被人记住'}},
       {title:'持盈',
        goal:'最难的不是往上走，是有人出手时全身而退。',
-       reqs:[{label:'均衡',need:48,dir:'low',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
-              disp:(have)=>`五维最低 ${have}（须不低于 48）`},
+       reqs:[{label:'均衡',need:48,dir:'low',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
+              disp:(have)=>`三才最低 ${have}（须不低于 48）`},
              {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
              {label:'宠爱',need:36,get:s=>mlFavor(s)}],
        beat:{id:'storm',text:'有人明着对你出手，你全身而退，且没把谁逼到绝路'},
@@ -2318,8 +2314,8 @@ const MAIN_LINES={
               twist:'一件恰好留在你手里的东西；一个不肯作证的人'}},
       {title:'岁安',
        goal:'走到这里，你想要的不是赢，是没有人再敢动你。',
-       reqs:[{label:'五维',need:52,dir:'low',get:s=>Math.min.apply(null,ATTR5.map(k=>mlAttr(s,k))),
-              disp:(have)=>`五维最低 ${have}（须不低于 52）`},
+       reqs:[{label:'三才',need:52,dir:'low',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
+              disp:(have)=>`三才最低 ${have}（须不低于 52）`},
              {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
              {label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,60),disp:(have)=>`三门才艺达 60（现有 ${have} 门）`},
              {label:'死敌',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,50),disp:(have)=>`仇恨≥50 的人 ${have}（须为 0）`}],
@@ -2360,8 +2356,7 @@ const MAIN_LINES={
       {title:'清宫',
        goal:'把内务府的一桩差事握在自己手里。',
        reqs:[{label:'份例核查权',need:1,text:'掌握份例核查权',get:s=>Number(!!s.palaceOffice&&!s.palaceOffice.suspended)},
-             {label:'忌惮',need:60,get:s=>mlAttr(s,'忌惮')},
-             {label:'威望',need:55,get:s=>mlAttr(s,'威望')}],
+             {label:'忌惮',need:60,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'cull',text:'当众对清一桩份例旧账，接手或保住份例核查'},
        slots:{block:'想夺回核查差事的经手人与背后的派系',
               help:'你这一系的刀、御前的默许、一桩足够大的罪证',
@@ -2531,7 +2526,7 @@ function statSnapshot(){
 }
 function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
-  for(const k of ['威望','忌惮','交际','外貌','才华','体质']){
+  for(const k of ['忌惮','外貌','才华','体质']){
     const a=Number(b.at[k])||0,c=Number(at[k])||0;
     if(c!==a)out.push(`${k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
@@ -2750,11 +2745,11 @@ function ensureMainLine(){ // 旧档补记：没有命途按现状推一条，�
   if(!state||state.mainLine)return state&&state.mainLine;
   if((state.turn||0)<=0)return null; // 新档由入梦定线
   const tong=mlFavor(state)*0.6+mlIntimacy(state)*1.2;
-  const bal=ATTR5.map(k=>mlAttr(state,k)).reduce((a,b)=>a+b,0)/ATTR5.length-mlSpread(state)*0.5-mlHateCount(state,50)*4;
-  const fan=(mlAttr(state,'忌惮')+mlAttr(state,'手段'))*0.6+mlHateCount(state,50)*5; // 手段狠、仇家多、宫里怕她：才推到翻手为云
+  const bal=ATTR3.map(k=>mlAttr(state,k)).reduce((a,b)=>a+b,0)/ATTR3.length-mlSpread(state)*0.5-mlHateCount(state,50)*4;
+  const fan=mlAttr(state,'忌惮')*1.2+mlHateCount(state,50)*5; // 威势重、仇家多、宫里怕她：才推到翻手为云
   const id=(fan>tong&&fan>bal)?'fan':(tong>=bal?'tong':'an');
   startMainLine(id,true);
-  chronicleAdd('旧档补记命途：按你眼下的处境与手段，系统替你认定——「'+MAIN_LINES[id].name+'」。');
+  chronicleAdd('旧档补记命途：按你眼下的处境与威势，系统替你认定——「'+MAIN_LINES[id].name+'」。');
   return state.mainLine;
 }
 
@@ -2922,9 +2917,9 @@ function nightMeWeight(intent){
   const favor=Math.max(0,chamberFavor());
   let w=0.35+favor/45;
   if((state.turn||0)<12)w+=0.8; // 新入宫：帝对新人有几分好奇
-  const looks=Number(at['外貌'])||50,social=Number(at['交际'])||50;
+  const looks=Number(at['外貌'])||50,charm=Number(at['才华'])||50;
   w*=0.85+looks/200;
-  w*=0.9+social/250;
+  w*=0.9+charm/250;
   w*=chamberRankTier(p.rank);
   if(favor>=75)w*=1.15;
   if(intent&&intent.mode==='strive')w*=1.5;
@@ -2985,7 +2980,7 @@ function nightGossip(id,n){
 }
 function conceptionChance(){
   const p=state.protagonist||{},at=p.attributes||{};
-  let c=0.10+(Number(at['孕率'])||50)*0.0035;
+  let c=0.10+(Number(at['体质'])||50)/2*0.0035; // 孕率＝体质一半
   if(nightCharmActive())c+=0.14;
   if((Number(p.age)||18)<=20)c+=0.04;
   const ti=Number(at['体质'])||50;
@@ -3117,7 +3112,7 @@ function heirGain(h,kind){
   const tr=(Array.isArray(h.traits)?h.traits:[]).join(' ');
   let g=1+(Math.random()<0.4?1:0);
   if(kind==='study'&&(Number(at['才华'])||50)>=70)g++;
-  if(kind==='rites'&&(Number(at['交际'])||50)>=70)g++;
+  if(kind==='rites'&&(Number(at['才华'])||50)>=70)g++;
   if(kind==='body'&&(Number(at['体质'])||50)>=70)g++;
   if(kind==='study'&&/早慧|爱读书/.test(tr))g++;
   if(kind==='rites'&&/懂事|嘴甜/.test(tr))g++;
@@ -3743,6 +3738,15 @@ function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）�
     if(b&&b.skill===k)return b;
   }
   return null;
+}
+function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每旬至多 4 点
+  const at=(state&&state.protagonist&&state.protagonist.attributes)||{};
+  if((Number(at['才华'])||0)<=100)return 0;
+  const now=xunSerial(state.time);
+  const b=(state.talentExtra&&Number(state.talentExtra.xun)===now)?state.talentExtra:(state.talentExtra={xun:now,n:0});
+  if(Number(b.n)>=4)return 0;
+  b.n=Number(b.n)+1;
+  return 1;
 }
 function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 4—6；过百后仍按递减，档越高越易得点
   const t=Math.max(1,Math.min(3,Number(tier)||1));
@@ -4477,13 +4481,13 @@ function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作�
 /* ============================================================ 捏主控（本地随机生成） */
 const CR_SURNAMES='李 王 张 刘 陈 杨 赵 黄 周 吴 徐 孙 胡 朱 高 林 何 郭 马 罗 梁 宋 郑 谢 韩 唐 冯 董 萧 程 曹 袁 邓 许 傅 沈 曾 彭 吕 苏 顾 陆 卫 秦 温 姜 戚 阮 叶 江 梅 乔 段 钟 邢 岑 翟 严 华 金'.split(' ');
 const CR_GIVEN='明蘅 令仪 婉宁 昭华 静姝 柔嘉 清如 砚秋 佩兰 纫秋 惠然 采薇 文茵 琼华 疏影 惊鸿 望舒 兰因 素问 知夏 南絮 初晴 栖迟 静婉 含章 稚鱼 雪君 妙仪 徽音 攸宁 陶然 灵均 云韶 书瑶 芃芃 舜华 清欢 知微 见月 听雪 疏桐 揽星 衔月 望春 拾翠 纫蕙 语棠 枕书 酌月 漱玉 停云 拾萤 衔霜 照水 映棠 依梅 素心 素衣 锦书 玉簪 珠帘 翠微 令昭 令月 怡然 恬宁 婉柔 柔止 温言 温如 清和 清妍 清芷 清漪 清婉 雪晴 雪芝 云舒 云卿 云初 照影 灼华 夭夭 若兰 若薇 若初 含烟 湘君 湘灵 听澜 昭月 明溪 明妆 静言 婉兮 芷若 凝霜 凝之 映月 弄月 邀月 揽月 步月 待月 问月 栖月 枕月 听风 听雨 听松 听琴 疏雨 疏星 采葛 采莲 采菱 小满 玉京 玉茗 素娥 素秋 素月 清商 清徽 清弦 清霜 清露 清晓 云岫 云萝 云屏 云和 雪衣 梅英 梅影 梅妆 荷衣 荷珠 桂魄 菊英 月娥 盈盈 脉脉 纤纤 燕绥 静好 嘉禾 嘉树 令姿 令淑 令婉 柔则 徽月 照夜 横波 解语'.split(' ');
-const CR_FAMILIES=[ // 家世六档：决定初始位份与体己银
-  {k:'平民',d:'市井人家，父为匠户',rank:'官女子（从九品）',silver:20},
-  {k:'商贾',d:'绸缎起家，资财殷实',rank:'采女（正九品）',silver:90},
-  {k:'小吏',d:'父为县丞，官微人熟',rank:'更衣（从八品）',silver:50},
-  {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:130},
-  {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:220},
-  {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:160}];
+const CR_FAMILIES=[ // 家世六档：决定初始位份、体己银与开局忌惮
+  {k:'平民',d:'市井人家，父为匠户',rank:'官女子（从九品）',silver:20,fear:5},
+  {k:'商贾',d:'绸缎起家，资财殷实',rank:'采女（正九品）',silver:90,fear:5},
+  {k:'小吏',d:'父为县丞，官微人熟',rank:'更衣（从八品）',silver:50,fear:10},
+  {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:130,fear:10},
+  {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:220,fear:15},
+  {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:160,fear:15}];
 const CR_ORIGINS=['家道中落的嫡女','被继母迫害的嫡女','想为生母一搏的庶女','被嫡母迫害的庶女','家庭幸福、野心勃勃想上位的嫡女','父母双亡、寄居亲戚家被侵吞财产的孤女','被未婚夫退婚的女子'];
 const CR_LOOK={ // 容貌描述部件池：各抽一二，拼成一段话
   eyes:['一双丹凤眼眼尾微挑','杏眼澄澈，看人时先垂三分','凤眼含威，不笑时略显清冷','眸色偏浅，顾盼间波光流转','一双瑞凤眼，眼尾一粒朱砂小痣'],
@@ -4537,17 +4541,22 @@ function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才
   return _crNameDeck.pop();
 }
 function crRollName(){cr.name=crDrawName()}
-function crRollAge(){cr.age=15+Math.floor(Math.random()*4)} // 15—18
+function crRollAge(){cr.age=15+Math.floor(Math.random()*4)} // 15—18：只在档内记录，不再让玩家挑
 function crRollFamily(i){cr.family=(i==null)?Math.floor(Math.random()*CR_FAMILIES.length):i}
+function crSyncFamilyFear(){ // 忌惮开局随家世：平民商贾 5、小吏官员 10、勋贵宗室 15
+  if(!cr.attrs)return;
+  const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
+  cr.attrs['忌惮']=Number(fam.fear)||5;
+}
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
-function crRollPersona(){cr.persona=rollPersona(2+(Math.random()<0.4?1:0))}
 function crRollLook(){cr.look=`你${pick(CR_LOOK.eyes)}，${pick(CR_LOOK.brows)}；${pick(CR_LOOK.lips)}；${pick(CR_LOOK.skin)}；${pick(CR_LOOK.figure)}，${pick(CR_LOOK.air)}。`}
+const CR_ATTR_BASE=55,CR_ATTR_POINTS=30; // 体质／才华／外貌各 55 起，另给 30 点自由分配
+function crAllocSpent(){return ['体质','才华','外貌'].reduce((n,k)=>n+Math.max(0,(Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE)-CR_ATTR_BASE),0)}
 function crRollAttrs(){
-  const d=n=>Math.floor(Math.random()*n);
-  cr.attrs={'体质':50+d(21),'才华':50+d(21),'交际':50+d(21),'手段':50+d(21),
-    '外貌':Math.random()<0.15?73+d(8):55+d(18), // 少数人容貌出众
-    '孕率':40+d(25),'威望':8+d(13),'忌惮':8+d(13)}; // 初入宫，威望与忌惮皆低
-  cr.constitutionBase=cr.attrs['体质']; // 体质根基＝先天禀赋：气血可恢复到的上限，日后可锻炼/调理小幅拔高
+  const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
+  cr.attrs={'体质':CR_ATTR_BASE,'才华':CR_ATTR_BASE,'外貌':CR_ATTR_BASE,'忌惮':Number(fam.fear)||5};
+  cr.constitutionBase=CR_ATTR_BASE;
+  syncPregRate(cr.attrs);
 }
 function crRollSkills(){
   const n=Math.random()<0.5?1:2,ks=pickN(ART_SKILLS,n),o={}; // 开局只在十艺里抽：骑射、烹饪不预置
@@ -4556,7 +4565,7 @@ function crRollSkills(){
   cr.skills=o;
 }
 function crRollEmpPersona(){cr.emperorPersona=''} // 帝设由玩家亲撰：骰子＝清空恢复，回到世界书库随机性情
-function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollPersona();crRollLook();crRollAttrs();crRollSkills()}
+function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollLook();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -4594,16 +4603,23 @@ function ensureNpcSkills(n,id){
 function renderCreator(){
   const fam=CR_FAMILIES[cr.family];
   const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
+  const left=CR_ATTR_POINTS-crAllocSpent();
+  const step=(k)=>{
+    const v=Number(cr.attrs[k])||CR_ATTR_BASE;
+    const canAdd=left>0&&v<CR_ATTR_BASE+CR_ATTR_POINTS;
+    return `<span class="cr-alloc-item">${k}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${k}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${k}加一点">＋</button></span>`;
+  };
   $('#createBody').innerHTML=
     row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
-    row('年龄',`<span class="cr-txt num">${cr.age} 岁</span>`,'age')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<span class="cr-txt">${esc(cr.origin)}</span>`,'origin')+
-    row('性情',`<div class="cr-tags">${normalizePersona(cr.persona).map(p=>`<span class="tag">${esc(p)}</span>`).join('')}</div>`,'persona')+
     row('容貌',`<span class="cr-txt">${esc(cr.look)}</span><div class="cr-note num">外貌 ${cr.attrs['外貌']}</div>`,'look')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${Appearance.initialAvatar}" alt="主角头像"></div></div>`+
-    row('属性',`<div class="cr-attrs num">${Object.entries(cr.attrs).map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('')}</div>`,'attrs')+
+    `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
+      <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
+      <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）· 忌惮 ${cr.attrs['忌惮']}（家世所定）</div>
+    </div></div>`+
     row('才艺',`<span class="cr-txt num">${Object.entries(cr.skills).map(([k,v])=>`${esc(k)} ${v}`).join('　')||'暂未开窍'}</span><div class="cr-note num">共 ${Object.values(cr.skills).reduce((a,b)=>a+b,0)} 点 · 余下诸艺可求师或往藏书阁另学</div>`,'skills')+
     `<div class="cr-row"><span class="cr-k">帝设</span><div class="cr-v cr-emp">
       ${empPresetChips('crEmpPersona')}
@@ -4641,6 +4657,47 @@ function npcKind(who){ // 粗略分类：妃（六宫）/医（太医院）/其�
   return '其他';
 }
 function clamp01_100(v){return Math.max(0,Math.min(100,Math.round(v)))}
+/* 属性归一：交际／手段已撤，威望并入忌惮；孕率恒等于体质的一半，随体质自动走 */
+function syncPregRate(at){
+  if(!at||typeof at!=='object')return at;
+  at['孕率']=Math.max(0,Math.round((Number(at['体质'])||0)/2));
+  return at;
+}
+function sanitizeAttrs(at){
+  if(!at||typeof at!=='object')return at;
+  delete at['交际'];delete at['手段'];
+  if(at['威望']!=null){
+    at['忌惮']=clamp01_100(Math.round(((Number(at['忌惮'])||0)+(Number(at['威望'])||0))/2));
+    delete at['威望'];
+  }
+  if(at['忌惮']==null)at['忌惮']=5;
+  if(at['才华']==null)at['才华']=55;
+  if(at['外貌']==null)at['外貌']=55;
+  if(at['体质']==null)at['体质']=55;
+  syncPregRate(at);
+  return at;
+}
+function cleanPatchAttrs(at){ // 回写用：只清理旧键，不给补默认值——否则局部补丁会把未提及的属性冲成默认
+  if(!at||typeof at!=='object')return at;
+  delete at['交际'];delete at['手段'];delete at['孕率'];
+  if(at['威望']!=null){
+    const cur=(state&&state.protagonist&&state.protagonist.attributes)||{};
+    const base=(at['忌惮']!=null?at['忌惮']:cur['忌惮']);
+    at['忌惮']=clamp01_100(Math.round(((Number(base)||0)+(Number(at['威望'])||0))/2));
+    delete at['威望'];
+  }
+  return at;
+}
+function clampStateAttrs(){ // 整块回写后兜底：才华可过百、其余夹 0—100，气血不越根基
+  const p=state&&state.protagonist;if(!p||!p.attributes)return;
+  const at=p.attributes;
+  at['才华']=Math.max(0,Math.min(999,Math.round(Number(at['才华'])||0)));
+  for(const k of ['体质','外貌','忌惮'])at[k]=clamp01_100(Number(at[k])||0);
+  const base=Number(p.constitutionBase)||0;
+  if(base>0)at['体质']=Math.min(at['体质'],base);
+  syncPregRate(at);
+}
+const ATTR3=['外貌','才华','体质']; // 可分配的三项；忌惮随家世与行事单记
 function checkRestWarn(){ // 精力首次跌至阈值（≤20）时弹一次"将尽"警示，每旬只弹一次；归零走昏迷弹窗，不弹此窗
   if(!state)return;
   if((state.energy??0)>0&&(state.energy??0)<=REST_THRESHOLD&&!state.energyWarned){
@@ -6633,7 +6690,7 @@ function disguiseBrief(s){
     `1. 主控此刻顶着「${d.name}」${d.rank?`（${d.rank}）`:''}的脸与身段，药力维持到本旬结束。${d.desc?`易容细节：${d.desc}。`:''}`,
     '2. 凡与外人照面（宫人、妃嫔、帝、太后、侍卫、门禁、市井人等），对方都认这张脸：按被冒名者的位份、名声、与对方的交情相待；不得认出主控，不得称主控本名或本位份，不得写“她看出是你”。',
     '3. 叙述仍用第二人称“你”，但“你”此刻是这张脸的主人：可用其名义说话、受礼、领份例、进出门禁、支使人。主控与对方的旧情不算在这张脸上；对方与主控的旧事不得当成与你的旧事。',
-    '4. 后果记在被冒名者名下：赏赐、好感、结怨、流言、罪责都落到她身上；主控自己的关系、宠爱、威望本旬不因这张脸增减。被冒名者若有孕、病、禁足等状态，不会因你的行动消失。',
+    '4. 后果记在被冒名者名下：赏赐、好感、结怨、流言、罪责都落到她身上；主控自己的关系、宠爱、忌惮本旬不因这张脸增减。被冒名者若有孕、病、禁足等状态，不会因你的行动消失。',
     '5. 可借这张脸栽赃：以她的名义留话柄、赊账、递物、传话、与人争执，旁人只记在她账上；事后查证也会先指向她。是否留下破绽由情境决定，不保证成功。',
     '6. 帝前风险最高：若以这张脸面圣，帝认得她；除非剧情明确写出起疑，他仍当你是她。一旦被识破即欺君，后果照实写。',
     '7. 收尾时把被冒名者的处境变化写进 plots / npcArc / pending（如“X被人看见在……”），不要改写主控的位份、宠爱与关系。'

@@ -110,7 +110,7 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
-function persistCurrent(){if(!state)return;try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
+function persistCurrent(){if(!state)return;try{syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
 function loadCurrent(){try{const raw=localStorage.getItem(SV.cur);if(!raw)return null;const p=JSON.parse(raw);return{state:p.state,history:p.history||[]}}catch(e){return null}}
 function saveToSlot(i,auto){
   if(!state)return false;
@@ -231,7 +231,7 @@ function normalizeState(s){
   if(s.world.emperor&&s.world.emperor.persona)s.world.emperor.traits=''; // 帝设在档：随机性情清空——旧档里的「温和持重」之类会与帝设唱对台戏
   if(typeof s.protagonist.maids==='string')s.protagonist.maids=s.protagonist.maids.split(/[、,，\s]+/).filter(Boolean);
   if(!Array.isArray(s.protagonist.maids))s.protagonist.maids=[];
-  s.protagonist.personality=normalizePersona(s.protagonist.personality); // 旧档性情去重、归并近义、剔除相斥
+  delete s.protagonist.personality; // 主控性情已撤：选项口吻按当场言行，不再预置词条
   s.protagonist.salary=`每月${monthlySalaryFor(s.protagonist.rank)}两，月初份例领取`; // 旧档月俸口径统一到位份俸额
   if(!s.rankProg||typeof s.rankProg!=='object')s.rankProg={merit:0,denied:0};
   // 旧档可能留有已取消的资历驳回，保留剧情另记的阻力。
@@ -248,6 +248,7 @@ function normalizeState(s){
     at['忌惮']=clamp01_100((a>0&&b>0)?(a+b)/2:((a>0?a:(b>0?b:0))));
   }
   delete at['心机'];delete at['野心'];
+  sanitizeAttrs(at); // 交际／手段撤除，威望并入忌惮，孕率＝体质一半
   // 行囊迁移：旧分类 items → 统一 inventory（名/件数/备注/可否典卖）
   if(!Array.isArray(s.inventory)){
     s.inventory=[];

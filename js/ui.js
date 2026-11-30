@@ -1117,7 +1117,7 @@ const UI={
     const base=Number(p.constitutionBase)||0;
     const salary=monthlySalaryFor(p.rank);
     const tiMeter=(base>0)?`<div class="meter m-ink"><span class="meter-nm">体质</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
-    const attrs=Object.entries(at).filter(([k])=>k!=='才华'&&!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k,v,(['威望','交际'].includes(k)?'m-gold':(['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')))).join('');
+    const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
     const stance=presenceNote(p);
     const tiNow=Number(at['体质'])||0;
     const baseNote=(base>0&&tiNow>base)?`<div class="sheet-note">气血高出根基 ${tiNow-base} 点，每旬回落 1。</div>`
@@ -1296,7 +1296,7 @@ const UI={
       <div class="sec"><button class="btn btn-primary" style="width:100%" onclick="Game.tailorMake()">制衣 · 精力${TAILOR_ENERGY}</button>
       <div class="sheet-note">已有同色同风格的衣服时，女官劝你另选，不耗料子。</div></div>`;
   },
-  rankPaneHtml(){ // 晋位：五样之资任凑 N 项；窗口与破格写清楚
+  rankPaneHtml(){ // 晋位：四样之资任凑 N 项；窗口与破格写清楚
     const L=rankLadder(state);
     const p=state.protagonist||{};
     const heading=`<div class="sec-cap rank-cap">${L.next?'下一阶':'位份'}
@@ -1319,7 +1319,7 @@ const UI={
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；威望、忌惮看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、才华看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
@@ -2104,9 +2104,9 @@ UI.profileCard=function(){
     <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(p.rank||'—')}</span></div>
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
-    <div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>
+    ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
     ${p.look?`<div class="rowline"><span class="rk">容貌</span><span class="rv">${esc(p.look)}</span></div>`:''}</div>
-    <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).filter(([k])=>k!=='才华').map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>
-    <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(row).join('')}<div class="rowline"><span class="rk">才华</span><span class="rv num">${esc(at.才华??'—')}</span></div></div>
+    <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>
+    <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(row).join('')}</div>
     <div class="setbtns"><button class="btn btn-primary" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;
 };

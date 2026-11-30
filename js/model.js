@@ -37,7 +37,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const out=Object.assign({},s);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','interludeMeta','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
+  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','interludeMeta','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -51,6 +51,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist);
+    if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
     delete out.protagonist.avatar;
     delete out.protagonist.appearance; // 穿搭由前端按位份校验
     delete out.protagonist.wardrobeFabrics;
@@ -297,7 +298,7 @@ SCENE_PARTS_RULES,
 '【在场人】scene.who 写场上开口的那位在册人物的称谓（如「赵贵妃」「冯常在」；帝写「皇帝」，也可写「帝」），同一场沿用同一称呼，不得写「…」「⋯」「某人」「宫人」这类占位——写成占位，前端就查不到她的性情与交情，人物会当场走形。一轮里不止一人开口时，每一段 act/say 都要在 who 写明是谁（包括当前说话人的段），前端按 who 分气泡、换头像；没标 who 的台词按上一位说话人算。换个说话人先写一段 narr 交代过场，再让新人开口。玩家没有当面叫到别人时，scene.who 沿用当前对象：由本人回应（可为难、可推说不敢、可反问），旁人可以插一句并标 who，但不得替她作答，也不得顶掉 scene.who——玩家话里提到谁只是在说谁，不是要跟谁说。',
 '【推进】不得原地盘问：问过并得到回答的事不再问、不换说法重问；关键信息一轮给足，不拆成多轮挤牙膏。问完必须给出自己的立场、条件或处置，不能只问不答。每轮至少推进一项：新信息、决定、态度/关系变化、后果或新的具体行动。',
 '【收束】核心问题落定后主动往收场走：给带去意的回应（改日再叙、起身相送、吩咐下人），不另起话头。玩家追问、续聊是她的权利：可简短作答，也可婉拒（不便深谈、时机不对、话到此处），婉拒也是有效回应；只有玩家明确转开一件新事，才重新展开。',
-'【选项】本轮 options 与上一轮不同，不重复原句或同义改写，玩家已选过的方向不再作为选项；每个选项是不同策略（答应、拒绝、拖延、反将、求助、交换条件），并写出当下可见的机会或代价，不得全是「答：……」。从第二轮起至少一个选项是把事推进的动作（递出去、去见某人、当场办、暂且搁下、起身告退）。选项一律写成现场言行：括号内是她此刻的动作/神情/环境，括号外是当场说出口的原话，不带引号；不用转述口吻，不把「回殿后连夜理清」「次日送来」这类后话写进选项。整轮只做动作、不开口时，整个选项放括号里。接话选项是主控当场说出口的话：她的性情要落在选项口吻里——骄矜者带三分傲、爽直者不绕弯、温厚者先留余地、谨慎者留退路、柔婉者先致歉；选项不是主持人的旁观转述。',
+'【选项】本轮 options 与上一轮不同，不重复原句或同义改写，玩家已选过的方向不再作为选项；每个选项是不同策略（答应、拒绝、拖延、反将、求助、交换条件），并写出当下可见的机会或代价，不得全是「答：……」。从第二轮起至少一个选项是把事推进的动作（递出去、去见某人、当场办、暂且搁下、起身告退）。选项一律写成现场言行：括号内是她此刻的动作/神情/环境，括号外是当场说出口的原话，不带引号；不用转述口吻，不把「回殿后连夜理清」「次日送来」这类后话写进选项。整轮只做动作、不开口时，整个选项放括号里。接话选项是主控当场说出口的话：口吻须贴合她此前已表现出的性情与身份（未表现过就写得中性，不替她凭空定性情）；选项不是主持人的旁观转述。',
 '【玩家】用户消息里「玩家应对」引号内的文字是主控这一轮的言行：括号内是动作/神情，括号外是当场说出口的话。NPC 只回应她实际做了与说了的，不得把她没开口的打算、离开之后的安排当成她当众说出的台词来复述或应答。',
 '【不抛回】对方自己拿主意：除开场第一次请示外，不用「你打算怎么办」「你说呢」「你怎么答」「要不要」把决定推回玩家；只问能改变结果的具体事实（谁、何时、何地、何物、经手人），一轮至多一个问句，问的同时给出自己的判断、条件或处置。旁人提醒一件还没发生的事（谁要问你什么、该怎么答），只写一句提醒并给行动选项，不得围着「打算怎么答」再演一轮。',
 '【已确认】scene.ledger 逐轮累积本场已交代清楚、已有结论的事（每条≤20字，含人物给过的答复与已定的处置）；写进 ledger 的事后续不得再问、不换说法重提，玩家不必重复表态。',

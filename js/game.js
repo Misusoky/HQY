@@ -148,7 +148,8 @@ function applyPatch(patch){
   if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
   for(const k in patch){
     if(k==='log')continue;
-    if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|威望|忌惮|交际)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
+    if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
+    if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
     if(k==='mainBeat'){mainLineNoteBeat(patch[k]);continue} // 命途关目：模型演完后报 id，前端校验后落账
     if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
       const obj=patch[k]||{};for(const w in obj){const n=(state.npcs||{})[w]||Object.values(state.npcs||{}).find(x=>x&&(x.name===w||x.realName===w));if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(obj[w]);if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
@@ -299,9 +300,11 @@ function applyPatch(patch){
       if(v>before){prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];prog.meritLog.push({xun:xunSerial(state.time||{}),d:v-before});if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6)}
     }
     if(/protagonist\.skills\./.test(k)&&typeof v==='number')v=Math.max(0,Math.min(SKILL_MAX,Math.round(v)));
-    else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=clamp01_100(v);
+    else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=(k==='protagonist.attributes.才华')?Math.max(0,Math.min(999,Math.round(v))):clamp01_100(v);
     if(k==='protagonist.attributes.体质'&&baseCap>0)v=Math.min(v,baseCap); // 气血（体质）永不高于根基
     if(v&&typeof v==='object'&&!Array.isArray(v)){ // 模型把 {"protagonist":{"attributes":{...}}} 整块写进来时按字段合并
+      if(k==='protagonist')cleanPatchAttrs(v.attributes);
+      else if(k==='protagonist.attributes')cleanPatchAttrs(v);
       const cur=getPath(state,k);
       if(cur&&typeof cur==='object'&&!Array.isArray(cur)){mergeDeep(cur,v);continue}
     }
@@ -327,6 +330,7 @@ function applyPatch(patch){
     if(/死亡|薨|病逝|暴毙/.test(k))majors.push('死亡');
   }
   if(rankChanged){try{syncAvatarsToRanks()}catch(e){console.warn('[头像] 位份变动后校正失败',e)}}
+  try{clampStateAttrs()}catch(e){}
   longBuffAfterGains(buffBefore);
   try{if(Object.keys(__snap.at).length)UI.flashDeltas(statDeltaList(__snap))}catch(e){console.warn('[数值] 变动提示失败',e)}
   return majors;
@@ -378,7 +382,7 @@ function isMajorTurn(patch,payload){
   return /晋|降位|有孕|遇喜|喜脉|薨|病逝|死亡|派系|剧情阶段/.test(blob);
 }
 /* 侍女问话等旬中插话：本旬养成不在此结算。模型若仍写了才艺/属性成长，剔除键与对应变化条目 */
-const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|交际|忌惮|手段|威望|体质|孕率)\s*[+＋\-－]/;
+const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|忌惮|体质|孕率)\s*[+＋\-－]/;
 function stripStandaloneGrowth(p){
   if(!p)return p;
   const patch=(p.statePatch&&typeof p.statePatch==='object'&&!Array.isArray(p.statePatch))?p.statePatch:{};
@@ -483,7 +487,7 @@ function finalize(payload,meta){
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
     const majors=applyPatch(payload.statePatch);
     if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
-      payload.changes=payload.changes.map(c=>/好感|宠爱|威望|忌惮|交际|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
+      payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
     }
     try{mainLineAfterSettle()}catch(e){console.warn('[命途] 过阶检查失败',e)} // 数值与关目都到了就进下一阶；剧情账主线条目在前端维护
     for(const p of (state.plots||[]).filter(x=>x.line==='主线')){
@@ -569,7 +573,17 @@ const Game={
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
   rollCreator(field){ // 单项重掷
-    ({name:crRollName,age:crRollAge,family:()=>crRollFamily(),origin:crRollOrigin,persona:crRollPersona,look:crRollLook,attrs:crRollAttrs,skills:crRollSkills,empPersona:crRollEmpPersona}[field]||(()=>{}))();
+    ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,look:crRollLook,attrs:crRollAttrs,skills:crRollSkills,empPersona:crRollEmpPersona}[field]||(()=>{}))();
+    renderCreator();
+  },
+  crAttrStep(k,d){ // 加点：体质／才华／外貌各 55 起，30 点自由分配
+    if(!['体质','才华','外貌'].includes(k))return;
+    const cur=Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE;
+    const nv=Math.max(CR_ATTR_BASE,Math.min(CR_ATTR_BASE+CR_ATTR_POINTS,cur+Math.sign(d||0)));
+    const spent=crAllocSpent()-Math.max(0,cur-CR_ATTR_BASE)+Math.max(0,nv-CR_ATTR_BASE);
+    if(spent>CR_ATTR_POINTS)return;
+    cr.attrs[k]=nv;
+    if(k==='体质'){cr.constitutionBase=nv;syncPregRate(cr.attrs)} // 根基随初始体质；孕率跟着体质走
     renderCreator();
   },
   wearAppearance(outfit){
@@ -601,7 +615,7 @@ const Game={
       if(!(e&&e.noKey))toast('评语未得：'+String(e&&e.message||e).slice(0,60));
     }
   },
-  pickFamily(i){crRollFamily(i);renderCreator()},
+  pickFamily(i){crRollFamily(i);crSyncFamilyFear();renderCreator()},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
   crSetEmpPersona(v){cr.emperorPersona=String(v||'').slice(0,1000);const c=$('#crEmpCount');if(c)c.textContent=cr.emperorPersona.length+'/1000';syncEmpPresets('crEmpPersona')},
   applyEmpPreset(i,taId){ // 套用预设帝设：已有自撰内容时先确认覆盖
@@ -630,10 +644,11 @@ const Game={
   rerollCreator(){crRollAll();renderCreator();toast('重新掷过了')},
   confirmCreate(){ // 捏定主控 → 本地世界书库组装其余世界
     const fam=CR_FAMILIES[cr.family];
+    sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
-      family:`${fam.k}：${fam.d}`,origin:cr.origin,personality:normalizePersona(cr.persona),look:cr.look,
+      family:`${fam.k}：${fam.d}`,origin:cr.origin,look:cr.look,
       attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),
-      constitutionBase:cr.constitutionBase||(cr.attrs&&cr.attrs['体质'])||50,
+      constitutionBase:cr.attrs['体质']||CR_ATTR_BASE,
       silver:fam.silver,points:100,health:'康健',maids:[],
       emperorPersona:String(cr.emperorPersona||'').trim().slice(0,1000)};
     this.startWorldGen();
@@ -2535,7 +2550,7 @@ const Game={
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场已赠出并当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」`).join('、')}——这些赠礼的关系/恩宠与任务变化已在前端入账，收场时不得重复计算；若赠礼已使剧情账条目条件满足而尚未改 stage，收场时补写 plots 兑现。`
       :'';
-    const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、威望、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
+    const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、忌惮、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一两句旁白即可，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${schemeAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
     const promotion=sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
@@ -3174,12 +3189,12 @@ const Game={
     const skillName=CR_SKILLNAME[k]||k;
     const cost=focusEnergyCost('才艺修习');
     const book=(mode==='book')?libHeldBook(state,k):null; // 临帖读谱：手头须有该艺谱册
-    let accepted=false,iouNew=false,gain=0;
+    let accepted=false,iouNew=false,gain=0,talentNote='';
     if(mode==='teacher'&&teacher){
       const chance=Math.min(0.92,0.35+teacher.bond/150); // 交情越厚，越肯带你
       accepted=Math.random()<chance;
     }
-    if(mode==='book')gain=skillGainAtBook(before,book?book.tier:1);
+    if(mode==='book'){const ex=talentBookExtra();gain+=ex;talentNote=ex?`（才华过人，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:''}
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
     p.skills[key]=Math.min(SKILL_MAX,before+gain);
@@ -3222,10 +3237,12 @@ const Game={
       ])[Math.floor(Math.random()*(gain>0?5:3))];
       if(book)flavor+=gain>0?` 手边${book.name}翻在膝上，章法可循，这一旬进益比平日扎实。`:` 手边${book.name}翻在膝上，章法虽明，这一旬仍差些火候。`;
     }
+    if(talentNote)flavor+=talentNote;
     const made=workRes.completed?(workRes.item||workRes.piece):null;
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(talentNote)deltas.push(`才华加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);
     if(mode==='teacher'&&teacher){
       deltas.push(accepted?`${teacher.name}应了这次陪练`:`未能讨到${teacher.name}的指教`);
       if(iouNew)deltas.push(`欠${teacher.name}一份人情`);
@@ -3270,7 +3287,7 @@ const Game={
     const deltas=[];
     const at=p.attributes=p.attributes||{};
     const dW=tier==='great'?2:tier==='good'?1:tier==='fail'?-1:0;
-    if(dW){at['威望']=clamp01_100((Number(at['威望'])||0)+dW);deltas.push(`威望 ${dW>0?'+':''}${dW}`)}
+    if(dW){at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+dW);deltas.push(`忌惮 ${dW>0?'+':''}${dW}`)}
     const fk=emperorKey();state.relationships=state.relationships||{};
     const buffBefore=relSnapshotNum();
     const rel=state.relationships[fk];
