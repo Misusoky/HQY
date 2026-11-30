@@ -543,9 +543,9 @@ const Game={
     const p=state?.protagonist;
     if(!p||!outfit)return false;
     const valid=Appearance.outfitFor(p,outfit);
-    if(Appearance.slots.some(({id})=>valid[id]!==outfit[id]))return false;
+    if(Object.keys(valid).some(id=>valid[id]!==outfit[id]))return false;
     p.appearance=valid;
-    const saved=safePoint?.state?.protagonist; // 对话期间也可保存穿搭，只更新回退点中的穿搭
+    const saved=safePoint?.state?.protagonist;
     if(saved)saved.appearance=Appearance.outfitFor(saved,valid);
     persistCurrent();
     Appearance.refreshAvatars(p);

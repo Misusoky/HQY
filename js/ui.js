@@ -53,6 +53,11 @@ const UI={
       el.style.left=px+'px';
       el.style.top=py+'px';
     });
+    const allowance=$('#hsAllowance'),dressing=$('#hsDressing');
+    const allowanceY=parseFloat(allowance.style.top);
+    if(Math.abs(parseFloat(dressing.style.top)-allowanceY)<64){
+      dressing.style.top=(allowanceY>=minY+64?allowanceY-64:allowanceY+64)+'px';
+    }
   },
   goHome(){ // 住处即全部主界面：无第二层视图可退
     const ae=document.activeElement;
@@ -1049,22 +1054,14 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
-    this.appearanceDraft=null;
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     flushQuestQueue(); // 面板关掉后，排队的主线弹窗可以出来了
   },
   renderSheet(name,param){
     if(name==='吩咐'){gongPane='吩咐';name='宫务'}
-    this.appearanceDraft=null;
     $('#sheetTitle').textContent=name;
     const B=$('#sheetBody');
     if(name==='状态')B.innerHTML=this.sheetStatus();
-    else if(name==='外观'){
-      this.appearanceDraft={player:state.protagonist,outfit:Appearance.outfitFor(state.protagonist)};
-      B.innerHTML=this.sheetAppearance(this.appearanceDraft);
-      this.paintAppearance();
-      Appearance.preload().catch(()=>{}); // 把未选部件也备好，换装时直接重绘
-    }
     else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -1163,58 +1160,87 @@ const UI={
     ];
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
-    const portrait=`<button type="button" class="status-appearance" onclick="UI.goSheet('外观')">
-      ${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span><span class="status-appearance-link">外观 ›</span></button>`;
+    const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
     return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">剧情账、待续与六宫动向在顶栏时间处。</div>';
   },
-  sheetAppearance({player,outfit}){
-    const groups=Appearance.slots.map(({id,label,items})=>`<fieldset class="appearance-slot">
-      <legend>${label}</legend><div class="appearance-choices">${items.map(item=>{
-        const locked=!Appearance.allowed(item,player.rank);
-        return `<button type="button" data-slot="${id}" data-item="${item.id}" aria-pressed="${outfit[id]===item.id}"
-          ${locked?'disabled':''} onclick="UI.pickAppearance(this)"><span>${item.name}</span>
-          ${locked?`<small>${item.minRank}及以上</small>`:''}</button>`;
-      }).join('')}</div></fieldset>`).join('');
-    return `<div class="appearance">
-      <div class="appearance-top"><button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回状态</button>
-        <span>${esc(player.rank||'—')}</span></div>
-      <div class="appearance-grid">
-        <div class="appearance-previews">
-          <div class="appearance-frame"><canvas id="appearancePortrait" width="${Appearance.width}" height="${Appearance.height}" role="img" aria-label="全身立绘预览"></canvas></div>
-          <div class="appearance-avatar"><canvas id="appearanceAvatar" width="${Appearance.avatarSize}" height="${Appearance.avatarSize}" role="img" aria-label="头像预览"></canvas><span>头像</span></div>
-        </div>
-        <div class="appearance-controls">${groups}
-          <p class="appearance-error" role="status" hidden>外观图片未能载入。<button type="button" onclick="UI.paintAppearance()">重试</button></p>
-          <button type="button" class="btn btn-primary" id="appearanceSave" onclick="UI.confirmAppearance()" disabled>确认穿搭</button>
-        </div>
-      </div></div>`;
+  /* 梳妆 */
+  openDressing(){
+    const player=state?.protagonist;
+    const dialog=$('#dressing');
+    if(!player||dialog.open)return;
+    this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
+    const portrait=$('#dressingPortrait');
+    portrait.width=Appearance.width;
+    portrait.height=Appearance.height;
+    this.showDressingMenu();
+    dialog.showModal();
+    this.paintDressing();
   },
-  pickAppearance(btn){
-    const draft=this.appearanceDraft;
-    if(!draft||draft.player!==state?.protagonist)return;
-    const {slot,item}=btn.dataset;
-    const choice=Appearance.slots.find(s=>s.id===slot)?.items.find(i=>i.id===item);
-    if(!choice||!Appearance.allowed(choice,draft.player.rank))return;
-    draft.outfit={...draft.outfit,[slot]:item};
-    btn.closest('.appearance-choices').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-    this.paintAppearance();
-  },
-  async paintAppearance(){
-    const draft=this.appearanceDraft;
+  showDressingMenu(slotId){
+    const draft=this.dressingDraft;
     if(!draft)return;
-    const outfit=draft.outfit,portrait=$('#appearancePortrait'),avatar=$('#appearanceAvatar'),save=$('#appearanceSave');
-    const error=save.parentElement.querySelector('.appearance-error');
-    const current=()=>this.appearanceDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
+    const menu=$('#dressingMenu');
+    const slot=Appearance.slots.find(s=>s.id===slotId);
+    const previous=draft.slot;
+    draft.slot=slot?.id||null;
+    menu.classList.toggle('is-inventory',!!slot);
+    menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
+    if(slot){
+      menu.innerHTML=`<div class="dressing-menu-title">${slot.label}</div>`+slot.items.map(item=>`
+        <button type="button" class="dressing-item" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
+          ${Appearance.allowed(item,draft.player.rank)?'':'disabled'} onclick="UI.pickDressing(this)">
+          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span>
+        </button>`).join('')+
+        '<button type="button" class="dressing-empty" aria-label="返回梳妆菜单" onclick="UI.showDressingMenu()"></button>';
+    }else{
+      menu.innerHTML=Appearance.slots.map(({id,label})=>`
+        <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}<span aria-hidden="true">›</span></button>`).join('');
+    }
+    menu.scrollTop=0;
+    if(previous||slot){
+      const selected=slot?menu.querySelector('[aria-pressed="true"]')||menu.querySelector('.dressing-empty'):menu.querySelector(`[data-slot="${previous}"]`);
+      selected?.focus({preventScroll:true});
+    }
+  },
+  backDressing(){
+    if(this.dressingDraft?.slot)this.showDressingMenu();
+    else $('#dressing').close();
+  },
+  clearDressing(){
+    if($('#dressing').open)return;
+    this.dressingDraft=null;
+    flushQuestQueue();
+  },
+  pickDressing(btn){
+    const draft=this.dressingDraft;
+    if(!draft||draft.player!==state?.protagonist)return;
+    const slot=Appearance.slots.find(s=>s.id===draft.slot);
+    const item=slot?.items.find(i=>i.id===btn.dataset.item);
+    if(!item||!Appearance.allowed(item,draft.player.rank))return;
+    draft.outfit={...draft.outfit,[slot.id]:item.id};
+    $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+    this.paintDressing();
+  },
+  async paintDressing(){
+    const draft=this.dressingDraft;
+    if(!draft)return;
+    const {outfit}=draft;
+    const save=$('#dressingSave'),error=$('#dressing .dressing-error');
+    const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
     save.disabled=true;error.hidden=true;
     try{
-      if(await Appearance.paint(outfit,portrait,avatar,current))save.disabled=false;
+      if(await Appearance.paint(outfit,$('#dressingPortrait'),null,current))save.disabled=false;
     }catch(e){if(current())error.hidden=false}
   },
-  confirmAppearance(){
-    const draft=this.appearanceDraft;
-    if(!draft||draft.player!==state?.protagonist||$('#appearanceSave').disabled)return;
-    if(Game.wearAppearance(draft.outfit))this.sheetBack();
-    else this.renderSheet('外观'); // 预览后位份若有变动，重新按当前位份显示可用部件
+  confirmDressing(){
+    const draft=this.dressingDraft;
+    if(!draft||draft.player!==state?.protagonist||$('#dressingSave').disabled)return;
+    if(Game.wearAppearance(draft.outfit))$('#dressing').close();
+    else{
+      draft.outfit=Appearance.outfitFor(draft.player,draft.outfit);
+      this.showDressingMenu(draft.slot);
+      this.paintDressing();
+    }
   },
   rankPaneHtml(){ // 晋位：五样之资任凑 N 项，资历单算；窗口与破格写清楚
     const L=rankLadder(state);

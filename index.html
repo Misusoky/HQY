@@ -65,6 +65,7 @@
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出门</span></button>
+    <button class="hs" id="hsDressing" data-x="0.16" data-y="0.54" onclick="UI.openDressing()"><i></i><span>梳妆</span></button>
     <button class="hs" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
     <button class="hs" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
@@ -93,6 +94,21 @@
   <!-- 隐藏叙事流：结算卡片仍写入（历史/导出用），不再作为界面呈现 -->
   <div class="stream" id="stream" style="display:none"></div>
 </section>
+
+<dialog id="dressing" aria-labelledby="dressingTitle" oncancel="event.preventDefault();UI.backDressing()" onclose="UI.clearDressing()">
+  <header class="dressing-head">
+    <button type="button" class="dressing-back" onclick="UI.backDressing()">‹ 返回</button>
+    <h2 id="dressingTitle">梳妆</h2>
+    <button type="button" class="dressing-save" id="dressingSave" onclick="UI.confirmDressing()" disabled>确认穿搭</button>
+  </header>
+  <div class="dressing-body">
+    <div class="dressing-stage">
+      <canvas id="dressingPortrait" role="img" aria-label="全身立绘预览"></canvas>
+      <p class="dressing-error" role="status" hidden>立绘载入失败 <button type="button" onclick="UI.paintDressing()">重试</button></p>
+    </div>
+    <nav class="dressing-menu" id="dressingMenu" aria-label="梳妆菜单" onclick="if (!event.target.closest('button')) UI.showDressingMenu()"></nav>
+  </div>
+</dialog>
 
 <div class="scrim" id="scrim" onclick="UI.closeSheet()"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true">

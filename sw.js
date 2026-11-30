@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-11';
+const VERSION = 'hqy-12';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -20,14 +20,23 @@ const ASSETS = [
   './assets/ui/map.jpg',
   './assets/appearance/default-avatar.webp',
   './assets/appearance/body.webp',
-  './assets/appearance/silver-plum.webp',
-  './assets/appearance/gilt-chrysanthemum.webp',
-  './assets/appearance/white-pearl.webp',
-  './assets/appearance/green-jade.webp',
-  './assets/appearance/pink-jacket.webp',
-  './assets/appearance/red-jacket.webp',
-  './assets/appearance/sage-skirt.webp',
-  './assets/appearance/teal-skirt.webp',
+  ...[
+    'silver-plum',
+    'gold-leaf',
+    'jade-pin',
+    'red-silk',
+    'blue-butterfly',
+    'pink-jacket',
+    'mauve-jacket',
+    'sage-jacket',
+    'red-jacket',
+    'blue-jacket',
+    'sage-skirt',
+    'teal-skirt',
+    'apricot-skirt',
+    'taupe-skirt',
+    'wisteria-skirt',
+  ].flatMap(id => [`./assets/appearance/${id}.webp`, `./assets/appearance/thumbs/${id}.webp`]),
   './assets/rooms/suju.jpg',
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
@@ -53,7 +62,7 @@ self.addEventListener('message', e => {
   e.waitUntil((async () => {
     const c = await caches.open(ASSET_CACHE);
     await Promise.all(ASSETS.map(async u => {
-      try { if (!(await c.match(u))) await c.add(u); } catch (err) {} // 单件失败不拖累其余
+      try { if (!(await c.match(u))) await c.add(new Request(u, artFetchOptions(new URL(u, self.location.href)))); } catch (err) {} // 单件失败不拖累其余
     }));
   })());
 });
@@ -89,13 +98,16 @@ async function networkFirst(req, cacheKey) {
   }
 }
 
+function artFetchOptions(url) {
+  if (/\/assets\/(avatars|appearance)\//.test(url.pathname)) return { cache: 'reload' }; // 换版时跳过 HTTP 旧图
+}
+
 async function asset(req) {
   const cache = await caches.open(ASSET_CACHE);
   const hit = await cache.match(req);
   if (hit) return hit;
   try {
-    const isAvatar = new URL(req.url).pathname.includes('/assets/avatars/');
-    const res = await fetch(req, isAvatar ? { cache: 'reload' } : undefined); // 新版离线缓存避免重新收录 HTTP 缓存里的旧头像
+    const res = await fetch(req, artFetchOptions(new URL(req.url)));
     if (res && res.status === 200 && res.type === 'basic') { // 206 分段响应（音频 Range）不能进 Cache
       cache.put(req, res.clone()).catch(() => {}); // 头像、住处、BGM 用过一次就留底
     }
