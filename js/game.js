@@ -1024,12 +1024,13 @@ const Game={
     if(!r||r.kind!=='me'){this.closeDawn();return}
     $('#dawnModal').classList.remove('on');
     const where=r.where||'养心殿',opening=this.chamberOpening(where);
+    const up=consortSelfUp(state&&state.protagonist&&state.protagonist.rank);
     this.openScene({
       eventSource:'皇帝',narrative:opening.narr,
       options:[
-        {id:'a',text:'（垂首谢恩，按着礼数来）臣妾遵旨'},
+        {id:'a',text:`（垂首谢恩，按着礼数来）${up}遵旨`},
         {id:'b',text:'（替他把外袍解了，低声）陛下今日累不累'},
-        {id:'c',text:'（不急着入正题）臣妾今日有件小事，想同陛下说'}
+        {id:'c',text:`（不急着入正题）${up}今日有件小事，想同陛下说`}
       ],
       scene:{state:'ongoing',who:'皇帝',line:opening.line,when:'今夜',where}
     });
@@ -1374,10 +1375,11 @@ const Game={
     ensureXunBook();
     UI.closeSheet();
     Game._lastAdj=null; // 宫务对话不跑剧情裁决与剧情骰：到期/发酵引线留给本旬后续行动的 round1 照常强制
+    const greetHonor=consortHonorific(state.protagonist&&state.protagonist.rank);
     const greet=[
-      `${name}掀帘进来，垂手侍立：“小主唤奴婢，有什么吩咐？”`,
-      `“小主，奴婢在。”${name}敛衽一礼，“今儿要吩咐点什么？”`,
-      `${name}近前来，压着声儿：“奴婢听着呢，小主只管说。”`
+      `${name}掀帘进来，垂手侍立：“${greetHonor}唤奴婢，有什么吩咐？”`,
+      `“${greetHonor}，奴婢在。”${name}敛衽一礼，“今儿要吩咐点什么？”`,
+      `${name}近前来，压着声儿：“奴婢听着呢，${greetHonor}只管说。”`
     ][Math.floor(Math.random()*3)];
     Game._lastFocus='吩咐·问话'+name;
     const home=this.homeLocation()||'本宫住处'; // 旧档实在认不出住处时，宁可写得笼统，也不沿用园中地点
@@ -2429,9 +2431,9 @@ const Game={
     const warn=sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
     box.innerHTML=`<div class="cap">— 接话或行动 —</div>`+warn+
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
-      `<div class="chat-tools">${interBtn}<button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button></div>`+
+      `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button>${interBtn}</div>`+
       interMenu+
-      `<div class="chat-act"><input id="chatInput" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter')Game.sceneCustom()"><button class="go" onclick="Game.sceneCustom()">发送</button></div>`;
+      `<div class="chat-act"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();Game.sceneCustom()}"></textarea><button class="go" onclick="Game.sceneCustom()">发送</button></div>`;
   },
   playerSegs(text){ // 玩家气泡按现场对话渲染：括号/【】内是动作，括号外是当场说出口的话
     const s=String(text||'').trim();
@@ -2776,7 +2778,8 @@ const Game={
     this.recordLine('me',byeAct);
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
     if(sceneCtx.local&&!said){
-      const bye=['“奴婢省得，小主早些安置。”她福身退下，帘子轻轻一落，屋里静下来。','“那奴婢不打扰小主了。”她敛衽一礼，悄声退出去。','“小主若有事，再唤奴婢。”她放下帘子，退了出去。'][Math.floor(Math.random()*3)];
+      const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
+      const bye=[`“奴婢省得，${hon}早些安置。”她福身退下，帘子轻轻一落，屋里静下来。`,`“那奴婢不打扰${hon}了。”她敛衽一礼，悄声退出去。`,`“${hon}若有事，再唤奴婢。”她放下帘子，退了出去。`][Math.floor(Math.random()*3)];
       phase='RESOLVING';
       this.sayLine(bye); // 收尾台词同样拆开引号内外的旁白
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
@@ -3118,7 +3121,7 @@ const Game={
     if((Number(s.energy)||0)<TAILOR_ENERGY){toast(`精力不足：制衣要耗 ${TAILOR_ENERGY} 精力`);return}
     const dup=Appearance.allItems().find(it=>(it.slot==='top'||it.slot==='bottom')&&Appearance.owned(p,it.id)&&it.color===fabric.color&&tailorSameTags(it.tags,tags));
     if(dup){ // 同色同风格皆已有：女官劝退，不耗料不耗精力
-      UI.actResult('尚衣局 · 制衣',`小主已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
+      UI.actResult('尚衣局 · 制衣',`${consortHonorific(state.protagonist.rank)}已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
       return;
     }
     const cands=Appearance.allItems().filter(it=>(it.slot==='top'||it.slot==='bottom')&&!Appearance.owned(p,it.id));
@@ -3831,9 +3834,10 @@ const Game={
       if(!c.n.known)unlockNpc(c.who,'听说');
       revealNpcSkill(c.n,skillName,'侍女打听');
       const name=c.n.name||c.n.realName||c.who;
+      const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
       flavor=(c.who===maid)
-        ?`你唤${maid}来问，她脸一红，低声道：“奴婢自己倒会些${skillName}，只是不敢说教得了小主。小主若不嫌弃，奴婢把知道的都说给您听。”`
-        :`你唤${maid}来问，宫里谁在${skillName}上有真本事。她想了一会儿，压低声音道：“若说${skillName}，${name}是下过苦功的。小主若想学，怕是得亲自登门。”`;
+        ?`你唤${maid}来问，她脸一红，低声道：“奴婢自己倒会些${skillName}，只是不敢说教得了${hon}。${hon}若不嫌弃，奴婢把知道的都说给您听。”`
+        :`你唤${maid}来问，宫里谁在${skillName}上有真本事。她想了一会儿，压低声音道：“若说${skillName}，${name}是下过苦功的。${hon}若想学，怕是得亲自登门。”`;
       deltas=[`听说${name}精于${skillName}`];
       history.push({turn:state.turn,focus:`侍女打听·${skillName}`,choice:'',narrative:flavor,log:`听说${name}精于${skillName}`});
     }else{

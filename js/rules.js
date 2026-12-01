@@ -1006,7 +1006,7 @@ const STORY_SEEDS=[
      return {hook:`帝驾到${who}宫里用膳，席间一道“翡翠羹”得了圣赞——而那道菜，是你小厨房上月敬献过的方子。`,
        opening:`宫里人都在学：今日${who}宫里赏了小厨房，明日御膳房也来讨方子。你的方子成了别人的功劳，你连吃醋都显得小气。可你若顺势说是家传，又坐实了“沽名邀宠”。`,
        stake:`一道菜的方子是小事，帝记性里的“谁的巧思”是大事。`,
-       entry:{title:'你的羹方被别人献了功',goal:`在帝心里把这道羹的出处落回自己头上，又不显得争功`,next:`寻机再献一道更好的，席间提一句“上月那道羹也是臣妾家的方子”`,tie:'恩宠·名声'}};
+       entry:{title:'你的羹方被别人献了功',goal:`在帝心里把这道羹的出处落回自己头上，又不显得争功`,next:`寻机再献一道更好的，席间提一句“上月那道羹原是我家的方子”`,tie:'恩宠·名声'}};
    }},
   {id:'maid_marriage',title:'宫人婚配',cat:'宫人',weight:2,cooldown:24,
    build:s=>{
@@ -1284,6 +1284,46 @@ function rankTitleOf(name){
   const t=String(name||'');
   for(let i=RANK_ORDER.length-1;i>=0;i--)if(t.includes(RANK_ORDER[i]))return RANK_ORDER[i];
   return '';
+}
+/* ============================================================ 称呼系统（全局统一）
+   以「嫔」（从四品）为分水岭：嫔及以上为尊（娘娘／臣妾／本宫），贵人及以下为卑（小主／嫔妾／我）。
+   详见世界书 8.5「称呼」；界面与提示词都走这里，别在各处另写一套。 */
+const ADDRESS_HIGH_INDEX=RANK_ORDER.indexOf('嫔');
+function addressIsHighRank(rank){return rankScoreOf(rank)>=ADDRESS_HIGH_INDEX}
+function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'} // 宫人／低位者当面称主控
+function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}   // 对帝、太后、皇后及位份高于己者
+function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}   // 对平级、低于己者与宫人
+function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0,1):''}
+function consortTitleOf(name,rank){
+  const t=rankTitleOf(rank)||String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'');
+  if(t==='皇后'||t==='皇贵妃')return t; // 中宫与副后不冠姓
+  return (consortSurname(name)||'')+t;
+}
+function addressBrief(s){
+  if(!s||!s.protagonist)return '';
+  const p=s.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
+  const title=consortTitleOf(p.name,rank)||String(p.name||'主控');
+  return '【称呼·硬规则】主控位份「'+(rank||'未定')+'」，正式称谓「'+title+'」，宫人当面称「'+consortHonorific(rank)+'」（贵人及以下称小主，嫔及以上称娘娘；禁称「姑娘」，贵人及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。'+(high?'':'本档位份在嫔以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
+}
+function sceneAddress(who){ // 本场对话双方的确切称呼
+  if(!state||!state.protagonist)return null;
+  const p=state.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
+  const npc=(state.npcs||{})[who]||{};
+  const emp=(typeof UI!=='undefined'&&UI.isEmperorId)?UI.isEmperorId(who):false;
+  const npcRank=String(npc.rank||'');
+  const isQueen=/皇后/.test(who)||/皇后/.test(npcRank);
+  const isDowager=/太后/.test(who);
+  const servant=(typeof isServantWho==='function'&&isServantWho(who))||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
+  const npcHigh=isQueen||isDowager||rankScoreOf(npcRank)>rankScoreOf(rank);
+  const title=consortTitleOf(p.name,rank);
+  let callMe,iCall;
+  if(emp){callMe='人前称「'+title+'」，私下可称名或「你」';iCall='陛下'}
+  else if(isDowager){callMe=title||'主控';iCall='太后娘娘'}
+  else if(isQueen){callMe=title||'主控';iCall='皇后娘娘'}
+  else if(servant){callMe=consortHonorific(rank);iCall='按宫女名字／公公／嬷嬷相称'}
+  else if(npcHigh){callMe=title||consortHonorific(rank);iCall=(rankTitleOf(npcRank)?(String(npc.name||who)+'娘娘'):consortHonorific(npcRank))}
+  else{callMe=high?'娘娘':(title||'主控');iCall=String(npc.name||who)}
+  return {protagonistRank:rank,callMe:callMe,iCall:iCall,mySelf:(emp||isQueen||isDowager||npcHigh)?consortSelfUp(rank):consortSelfPeer(rank),peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title:title,note:'贵人及以下不得称娘娘，嫔及以上不得自称嫔妾；同一场不改口。'};
 }
 function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
   const me=rankScoreOf((s.protagonist||{}).rank);
@@ -3602,15 +3642,16 @@ function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结
 }
 function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对象与交情分档
   const pick=arr=>arr[Math.floor(Math.random()*arr.length)];
+  const honor=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
   if(UI.isEmperorId(who)){
     const e=(state&&state.emperor)||{};
     const absence=String(e.absence||'').trim();
     return absence
-      ? pick([`高德全捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，小主的心意奴才先替您收着。”`,
-              `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替小主寻空。”`])
-      : pick([`高德全捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；小主这份心，奴才替您递进去了。”`,
+      ? pick([`高德全捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
+              `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替${honor}寻空。”`])
+      : pick([`高德全捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
               `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
-              `高德全把帖子原样捧回：“陛下说这几日实在抽不出空，让小主不必再等。”`]);
+              `高德全把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
   }
   const t=relTier(who);
   if(t.key==='feud'||t.key==='cold'){
@@ -3619,10 +3660,10 @@ function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对�
   }
   if(t.key==='new'){
     return pick([`宫女把帖子送回来，说话客客气气：“我们主子说，这几日身上不大好，改日再叙。”`,
-                 `隔了半晌才有人来回：“主子今日不得闲，小主的心意心领了。”`,
+                 `隔了半晌才有人来回：“主子今日不得闲，${honor}的心意心领了。”`,
                  `帖子留下了，人没来；回话说宫中事忙，脱不开身。`]);
   }
-  return pick([`${who}遣人来致意：“今日实在脱不开身，改日亲自来给小主赔罪。”`,
+  return pick([`${who}遣人来致意：“今日实在脱不开身，改日亲自来给${honor}赔罪。”`,
                `让人捎了话，说这几日宫务缠身，过些时候一定来坐。`,
                `回帖写了两句客气话，人没到——显然被别的事绊住了。`]);
 }
@@ -3964,7 +4005,7 @@ const PERSONA_ACT={
   坚忍:{voice:'不多说苦，只报结果；被问难处也只说「还过得去」',act:'熬，一件事做十遍也不喊累',trigger:'被说她熬不住，会格外较劲'},
   清傲:{voice:'用词讲究不肯附和，不肯说俗话；夸人也像点评：「尚可」',act:'宁可不合群，也不改自己的规矩',trigger:'被逼着低头，会当场拂袖'},
   圆滑:{voice:'两头都留话，句句能进能退；场面称呼最齐整，谁也不得罪',act:'递消息、牵线、做和事佬，从中取利',trigger:'被逼表态，会立刻称病避开'},
-  骄矜:{voice:'抬声拖腔，自称本宫；称呼人挑最生疏的叫；爱用反问压人：「也配？」「凭她？」；施恩像赏，道谢免谈',act:'以势压人，先声夺人',trigger:'被驳面子，会当场发作'}
+  骄矜:{voice:'抬声拖腔，位至嫔以上自称本宫、以下称我；称呼人挑最生疏的叫；爱用反问压人：「也配？」「凭她？」；施恩像赏，道谢免谈',act:'以势压人，先声夺人',trigger:'被驳面子，会当场发作'}
 };
 function npcTraitsOf(who){
   const w=String(who||'').trim();if(!w)return [];
@@ -6195,7 +6236,7 @@ function buildOpeningWorld(proto){
     `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁，${emperor.traits}。`,
     `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${protagonist.rank}，居${location}，主位${main.name}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
     `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。主位${main.name}遣人传话，说今日不必过去，明日晨起再叙。你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
-    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“小主”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
+    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
     `【宫斗系统】激活。那声音只说了一句：今夜入梦，我要问你几句话。它不疾不徐，只有你一个人听得见。`,
     closing
   ];

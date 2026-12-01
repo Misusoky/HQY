@@ -228,6 +228,7 @@ function buildSystem(focusMsg,kind){
   const sys=buildStaticSystem(kind)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compactState(state,focusMsg))
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
+    +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
     +'\n\n'+disguiseBrief(state) // 本旬易容：旁人只认这张脸，后果记在被冒名者名下
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
@@ -274,6 +275,7 @@ function buildSettleSystem(){
 function buildSettleMessages(userMsg){
   return [{role:'system',content:buildSettleSystem()
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state))
+      +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()},
     {role:'user',content:String(userMsg)+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
@@ -295,6 +297,7 @@ SCENE_PARTS_RULES,
 '【台词】每轮 scene.parts 至少一段 say：对方的原话必须落在 say 的 text 里（动作神态放 act，场面旁白放 narr），不得只写 act 就把台词吞掉，也不得把台词挪去 scene.line。若对方确实一言不发，须在 act 或 narr 里写明缘由（只摇了摇头、转身走了、把帘子放下），并照常给接话选项。',
 '【琐事不成场】核对簿册、传话、礼数、花色、茶点等，除非直接牵连位份/恩宠/银钱/子嗣/性命/把柄/派系/任务，否则不得单独成场。她手上的小事（断线、找物、缺人、赶不上时辰）只作场景底色：可以让你看见她的窘迫，但不由她先开口请你搭手——帮不帮由玩家自己提。',
 '【称谓】scene.parts 的 say/quote 中，人物提到天子一律称「陛下」，不得写「帝」；narr 与 narrative 等叙述仍称「帝」。',
+'【称呼】按【本场信息】address 执行，不得漂移：宫人、位份低于主控者当面称主控 address.callMe（贵人及以下为「小主」，嫔及以上为「娘娘」；禁称「姑娘」，贵人及以下禁称「娘娘」）；主控对帝、太后、皇后及位份高于己者自称 address.mySelf（嫔及以上「臣妾」、贵人及以下「嫔妾」），对平级、低于己者与宫人自称 address.peerSelf（嫔及以上「本宫」、贵人及以下「我」）；同一场不改口。主控称眼前这位按 address.iCall（帝为「陛下」，太后「太后娘娘」，皇后「皇后娘娘」，位份高于己者「位份＋娘娘」或「姓＋位份」）。其余人：帝自称朕、太后哀家、宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。位份低于嫔的妃嫔，任何人口中都不出现「娘娘」二字指她。',
 '【在场人】scene.who 写场上开口的那位在册人物的称谓（如「赵贵妃」「冯常在」；帝写「皇帝」，也可写「帝」），同一场沿用同一称呼，不得写「…」「⋯」「某人」「宫人」这类占位——写成占位，前端就查不到她的性情与交情，人物会当场走形。一轮里不止一人开口时，每一段 act/say 都要在 who 写明是谁（包括当前说话人的段），前端按 who 分气泡、换头像；没标 who 的台词按上一位说话人算。换个说话人先写一段 narr 交代过场，再让新人开口。玩家没有当面叫到别人时，scene.who 沿用当前对象：由本人回应（可为难、可推说不敢、可反问），旁人可以插一句并标 who，但不得替她作答，也不得顶掉 scene.who——玩家话里提到谁只是在说谁，不是要跟谁说。',
 '【推进】不得原地盘问：问过并得到回答的事不再问、不换说法重问；关键信息一轮给足，不拆成多轮挤牙膏。问完必须给出自己的立场、条件或处置，不能只问不答。每轮至少推进一项：新信息、决定、态度/关系变化、后果或新的具体行动。',
 '【少废话】台词与旁白都不许空转：不写「顿了顿／沉默片刻／意味深长／眼底闪过一丝／话里有话／弦外之音／空气安静了一瞬／气氛微妙」，不替人物解释她这句话的意思，不重复玩家刚说的话再加评价，不用反问代替回答。一段 say 只说一件事，超过两句就砍到两句；narr 一句够用。每轮必须落一件新事实——一句准信、一个数目、一个去处、一次当场决定；只有互相试探、寒暄或放狠话而没有新事实的轮次，删掉重写。',
@@ -342,6 +345,7 @@ function buildSceneSystem(who){
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:String(w.emperor.persona||'').split('<player>').join(String(p.name||'主控'))}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
+    address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
     recentFacts:(state.recentConfirmedFacts||[]).slice(-3),
