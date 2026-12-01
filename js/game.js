@@ -1853,7 +1853,6 @@ const Game={
       msg+='\n'+interludePromptOf(itl);
     }
     if(adj.text)msg+='\n'+adj.text;
-    if(loadSettings().fastRoutine!==false&&!bigEvent&&!sceneLike&&!itl)msg+='\n【速览】本旬大概率是例行养成：narrative 只写≤40字的一句摘要（交代做了什么、有何进益即可），不铺陈过程、景物与心绪，把笔墨留给 changes 与 statePatch；若剧情骰命中或横生枝节，照常展开不必受这句限制。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!bigEvent&&!sceneLike&&!itl&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
@@ -1998,20 +1997,6 @@ const Game={
         UI.showBusy('铺排中','正在重新生成剧情……',true);
         return callModel(fixMsg,{kind:'event'}).then(raw2=>settle(parsePayload(raw2)));
       }
-      const filler=loadSettings().terseRewrite===false?null:this._fillerTrips(p0); // 空话太多或超长：按清单重写一次
-      if(filler){
-        const cap=p0.hasEvent?100:(reqKind==='routine'?150:260);
-        const why=filler.over?`正文 ${filler.zh} 字，超出本作上限`:filler.tailSum?'结尾又落回总结与感慨':`有 ${filler.count} 处空话套式（${filler.hits.join('、')}）`;
-        const beat=p0.hasEvent?'narrative 只写怎么走到这件事跟前，不超过 100 字，不复述台词':'narrative 压到 '+cap+' 字以内，按三拍写（你做了什么→对方给了什么准信→你得了或失了什么）';
-        const fixMsg=msg+`\n【纠正】上一版${why}。请重写完整 JSON：情节、人物、地点、数值与 statePatch 一律不变，只把叙述改实——凡含上述词句的整句删掉，删掉后不丢信息的过渡、神态、解释、感慨也删掉；${beat}，结尾落在动作、结果或一句原话上；scene.parts 与 options 同样不许出现这些词句，不得借重写改掉本旬已定的结果。`;
-        lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
-        UI.showBusy('铺排中','正在删去空话重写……',true);
-        return callModel(fixMsg,{kind:reqKind}).then(raw2=>{
-          const p2=parsePayload(raw2);
-          if(!p2.hasEvent&&p0.hasEvent){p2.hasEvent=true;p2.scene=p0.scene;p2.options=p0.options} // 重写丢了场次：这场的对话与选项照旧保留
-          settle(p2);
-        });
-      }
       settle(p0);
     }).catch(e=>{UI.hideBusy();this.handleCallErr(e)});
   },
@@ -2073,29 +2058,6 @@ const Game={
     return itl;
   },
   /* 空话体检：超长、套话密度高或结尾总结，返回需要纠正的凭据；只在本旬第一次生成后查一次，重写不再查 */
-  _fillerTrips(p){
-    const raw=String((p&&p.narrative)||'');
-    const zh=(raw.match(/[\u4e00-\u9fa5]/g)||[]).length;
-    if(zh<60)return null; // 例行速览与短答不查
-    const sets=[
-      /顿了顿|沉默(?:了)?(?:片刻|一瞬)|垂眸|抿(?:了抿)?唇|眼底(?:闪过|掠过)|意味不明|若有所思|不易察觉|几不可闻|神色复杂|欲言又止/g,
-      /空气(?:安静|静了)|气氛(?:微妙|一滞|凝固)|不知为何|说不上来|不知不觉|话锋一转/g,
-      /(?:这是|是在)试探|潜台词|弦外之音|言外之意|原来如此|这才明白|心里明白/g,
-      /从此|往后的日子|这一局|说到底|终究是|命运|世事|深宫几重/g,
-      /仿佛|似乎|像是|宛如|犹如/g
-    ];
-    const hits=[];let count=0;
-    for(const re of sets){
-      const m=raw.match(re)||[];
-      count+=m.length;
-      for(const x of m)if(hits.indexOf(x)<0)hits.push(x);
-    }
-    const over=zh>440;
-    const tailSum=/(才(?:明白|知道)|原来|从此|往后|这一局|日子还长|来日方长|回不去了)/.test(raw.slice(-60));
-    const dense=count>=5||(count>=4&&zh<=300);
-    if(!over&&!dense&&!tailSum)return null;
-    return {zh,count,hits:hits.slice(0,6),over,tailSum};
-  },
   /* 剧情触发判定辅助：裁决是否强制本旬出剧情（到期/超期/剧情骰命中/主线断档/御花园偶遇） */
   _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||(adj.fest&&!adj.festSoft)||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.hit||adj.mainPub||adj.gardenMeet||adj.empDue||adj.factionNow))},
   _mandateText(adj,opts){
@@ -2837,12 +2799,7 @@ const Game={
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     const req={};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?sceneCtx.who:'')},{role:'user',content:msg}]; // ongoing：精简提示词，不结算
-    else if(endReq){ // 收尾轮：精简提示词＋可选的结算模型，输入少一半，慢模型上省的是整段 prefill
-      const st=loadSettings();
-      if(st.slimSettle!==false)req.messages=buildSettleMessages(msg);
-      else req.noHistory=true;
-      if(st.settleModel)req.model=st.settleModel;
-    }
+    else if(endReq)req.messages=buildSettleMessages(msg); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
     callModel(msg,req).then(raw=>{
       const p=parsePayload(raw);
@@ -4678,8 +4635,6 @@ const Game={
     BGM.setTrack(id,true);
     toast('背景音乐：'+t.name);
   },
-  setFastRoutine(on){const s=loadSettings();s.fastRoutine=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));toast(on?'例行速览已开启':'例行速览已关闭',1800);},
-  setTerseRewrite(on){const s=loadSettings();s.terseRewrite=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));toast(on?'去废话重写已开启':'去废话重写已关闭',1800);},
   setSfx(on){const s=loadSettings();s.sfx=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));if(typeof Sfx!=='undefined')Sfx.setEnabled(!!on);toast(on?'按钮音效已开启':'按钮音效已关闭',1800);},
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
@@ -4688,8 +4643,7 @@ const Game={
   },
   saveSettingsFromUI(){
     const cur=loadSettings(); // 合并保存：别把背景音乐曲目等本次没改的设置冲掉
-    const sm=$('#setSettleModel'),ss=$('#setSlimSettle');
-    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat',settleModel:sm?sm.value.trim():cur.settleModel,slimSettle:ss?ss.value!=='0':cur.slimSettle,theme:$('#setTheme').value,stream:$('#setStream').value!=='0'}));
+    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat',theme:$('#setTheme').value,stream:$('#setStream').value!=='0'}));
     toast('设置已保存');
   },
   applyApiProfile(i){

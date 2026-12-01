@@ -462,7 +462,7 @@ async function callModel(userMsg,opts){
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     const started=Date.now();
     try{
-      const body={model:(opts&&opts.model)||s.model||'deepseek-chat',messages,temperature:0.75,max_tokens:maxTokens};
+      const body={model:s.model||'deepseek-chat',messages,temperature:0.75,max_tokens:maxTokens};
       if(!sansFormat)body.response_format={type:'json_object'};
       if(useStream)body.stream=true;
       const res=await fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{

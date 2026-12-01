@@ -2211,12 +2211,8 @@ const UI={
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${esc(s.apiKey)}"></div>
       <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${esc(s.baseUrl)}"></div>
       <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${esc(s.model)}"></div>
-      <div class="setrow"><span class="sk">结算模型</span><input id="setSettleModel" placeholder="留空＝同上" value="${esc(s.settleModel||'')}"></div>
-      <div class="setrow"><span class="sk">精简结算</span><select id="setSlimSettle"><option value="1" ${s.slimSettle!==false?'selected':''}>开启</option><option value="0" ${s.slimSettle===false?'selected':''}>关闭</option></select></div>
       <div class="setrow"><span class="sk">流式输出</span><select id="setStream"><option value="1" ${s.stream!==false?'selected':''}>开启（边写边看，推荐）</option><option value="0" ${s.stream===false?'selected':''}>关闭（接口不支持流式时）</option></select></div>
       <div class="setrow"><span class="sk">外观</span><select id="setTheme"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
-      <div class="setrow"><span class="sk">例行速览</span><select onchange="Game.setFastRoutine(this.value==='1')"><option value="1" ${s.fastRoutine!==false?'selected':''}>开启（无事旬正文压成一句）</option><option value="0" ${s.fastRoutine===false?'selected':''}>关闭（无事旬也全文演绎）</option></select></div>
-      <div class="setrow"><span class="sk">去废话重写</span><select onchange="Game.setTerseRewrite(this.value==='1')"><option value="1" ${s.terseRewrite!==false?'selected':''}>开启（空话过多时重写一次）</option><option value="0" ${s.terseRewrite===false?'selected':''}>关闭（照原样收下）</option></select></div>
       <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:'尚无请求记录'}</div>
       <div class="setbtns"><button class="btn btn-primary" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
       <div id="apiTestRes" style="display:none;margin-top:10px;font-size:13px;line-height:1.7;border-radius:2px;padding:8px 10px"></div></div>
