@@ -1200,7 +1200,7 @@ function rankBrief(s){
     if(!canNow){
       lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
     }else if(turn-L.lastPush>=1){
-      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着（他近日心情极好，你挑这时开口，他肯松一松）':'，本旬正是季末晋位窗口'}：本旬必须让晋位上台面——风闻、廷议、拟名单、册文，或被人添一笔「再议」皆可；须有具体的人、文书或一道手续，并有人当场得失，不得只用一句「时机未到」带过。晋位一露头就有人不愿意：让反对者当场露面（卡名单、放话、抢差事、抬出中宫或太后），不许顺顺当当落地。若准晋，本场册命用「${rankWithGrade(promotionResult(L))}」，写入 statePatch["protagonist.rank"]，并写 statePatch.rankPush=true。只演册命与缘由，勿解释升了几阶是如何计算的。被压住就不改位份，改写阻力（谁、为什么、下一步找谁），同样写 rankPush=true 与 rankBlock。`);
+      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着':'，本旬正是季末晋位窗口'}：晋位由前端直接下册命（位份页「争取晋位」），本旬不必另开与帝的对话，也不要写 protagonist.rank。可写宫中听见风声、谁在拟名单、谁不情愿、谁在等消息，把册命的来由铺出来；册命本身由弹窗呈现。被压住时写清阻力（谁、为什么、下一步找谁），并写 rankPush=true 与 rankBlock。`);
     }else{
       lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
     }

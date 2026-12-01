@@ -775,7 +775,7 @@ const Game={
   /* 进入主界面 */
   enterMain(){
     UI.hideBusy();
-    ['errModal','incidentModal','restModal','actModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].forEach(id=>{
+    ['errModal','incidentModal','restModal','actModal','promoteModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');
     });
     $('#chatview').classList.remove('on');
@@ -1436,21 +1436,34 @@ const Game={
     const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
     this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
   },
-  seekPromotion(){ // 空闲旬首先议位；若有其他主戏，散场后可从顶栏位份发起
-    if(!state||phase!=='FOCUS_SELECT'||this._questOpen||!rankLadder(state).canPush)return;
+  seekPromotion(){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
+    if(!state||phase!=='FOCUS_SELECT'||this._questOpen)return;
+    const L=rankLadder(state);
+    if(!L.canPush)return;
     UI.closeSheet();
-    if(this._questOpen)return;
-    const who=emperorSceneId();
-    this._lastAdj=null;
-    this._lastInterlude=null;
-    this._lastFocus='晋位议事';
-    phase='NARRATING';
-    this.showIncident({
-      _promotion:true,eventSource:'晋位议事',narrative:'内廷把拟定的册封名册送到了御前。传话的人引你进殿回话。',
-      hasEvent:true,scene:{state:'ongoing',who,where:'养心殿',line:'帝按住案上的名册，抬眼道：“这次议你的位份，有人赞成，也有人还没签字。你有何话要说？”'},
-      options:[{text:'陈明自己的实绩，请帝当面定夺。'},{text:'先问还有哪一道手续未过，再据实回话。'}]
-    });
-    $('#incTitle').textContent='事发 · 晋位议事';
+    const before=String(state.protagonist.rank||'');
+    const target=promotionResult(L);
+    if(!target)return;
+    applyPatch({'protagonist.rank':target,rankPush:true});
+    const after=String(state.protagonist.rank||'');
+    if(rankScoreOf(after)<=rankScoreOf(before)){toast(rankBlockText(rankLadder(state))||'晋位未准');return}
+    persistCurrent();markSafe();UI.updateStatusbar();
+    this.showPromotion(after,before);
+  },
+  showPromotion(after,before){ // 册命弹窗：只写诏书与位份，不再演对话
+    const p=state&&state.protagonist||{};
+    const name=esc(p.name||'');
+    $('#promoteTitle').textContent='册命';
+    $('#promoteBody').innerHTML=`<div class="promote-edict">
+      <p>奉天承运，皇帝诏曰：</p>
+      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(after)}</em>。</p>
+      <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
+    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em></div>`;
+    $('#promoteModal').classList.add('on');
+  },
+  closePromotion(){
+    $('#promoteModal').classList.remove('on');
+    persistCurrent();markSafe();UI.updateStatusbar();
   },
   collapse(){ // 精力归零：当场昏迷，扣体质，弹窗确认后强制进入下一旬
     this.leavePlace();
@@ -2732,7 +2745,7 @@ const Game={
   maybeIncomingVisit(){ // 旬中来客：每次行动收尾掷一回（本旬尚无戏、尚未来客），越到后半晌越容易有人找上门
     if(!state||phase!=='FOCUS_SELECT')return false;
     if(sceneCtx||currentEvent)return false;
-    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','errModal','dressModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
+    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','promoteModal','errModal','dressModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
     const meta=ensurePlotMeta();
     if(meta.visitThisTurn===state.turn||meta.midVisitDone===state.turn)return false;
     if(meta.lastEventTurn===state.turn)return false; // 本旬已有一场需应对的戏，不再叠一场
@@ -2784,7 +2797,7 @@ const Game={
     cancelInFlight(); // 晚到的模型回复一律作废
     Game._dawnPending=false;Game._chamberReport=null;Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._pendingXunPop=false;Game._pregPending=false;Game._pregReport=null;
     UI.hideBusy();
-    ['errModal','incidentModal','restModal','actModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].forEach(id=>{
+    ['errModal','incidentModal','restModal','actModal','promoteModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');
     });
     $('#chatview').classList.remove('on');
