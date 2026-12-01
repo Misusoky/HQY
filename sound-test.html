@@ -12,69 +12,68 @@
   h1{font-size:20px;font-weight:400;letter-spacing:.18em;text-align:center;margin-bottom:4px}
   .sub{text-align:center;color:var(--ink-soft);font-size:12px;margin-bottom:18px}
   .note{font-size:12.5px;color:var(--ink-soft);background:var(--card);border:1px solid var(--line);border-left:2px solid var(--cinnabar);padding:9px 12px;margin-bottom:16px;line-height:1.8}
+  h2{font-size:13px;font-weight:600;letter-spacing:.16em;color:var(--cinnabar);margin:20px 0 8px;padding-left:2px}
   .row{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:2px;padding:9px 12px;margin-bottom:8px}
   .no{flex:none;width:24px;font-size:12px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
   .nm{flex:1;min-width:0}
   .nm b{display:block;font-weight:600;font-size:14px;letter-spacing:.04em}
-  .nm span{display:block;font-size:11px;color:var(--ink-soft)}
+  .nm span{display:block;font-size:11px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   button{font-family:inherit;cursor:pointer}
   .play{flex:none;min-width:74px;height:38px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:linear-gradient(165deg,#f7efdd,#e9dfc6);color:#33302a;font-size:13px;letter-spacing:.14em;text-indent:.14em;box-shadow:0 1px 2px rgba(46,36,24,.18)}
   .play:active{transform:translateY(1px)}
-  .all{display:block;width:100%;height:44px;margin:6px 0 18px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:linear-gradient(165deg,#f7efdd,#e9dfc6);color:#33302a;font-size:14px;letter-spacing:.18em;text-indent:.18em}
-  .foot{font-size:11.5px;color:var(--ink-soft);text-align:center;line-height:1.9;margin-top:20px}
+  .all{display:block;width:100%;height:44px;margin:6px 0 4px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:linear-gradient(165deg,#f7efdd,#e9dfc6);color:#33302a;font-size:14px;letter-spacing:.18em;text-indent:.18em}
+  .foot{font-size:11.5px;color:var(--ink-soft);text-align:center;line-height:1.9;margin-top:24px}
   .foot a{color:var(--gold)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>按钮音效试听</h1>
-  <div class="sub">Kenney · UI Audio（CC0，可商用，无需署名）</div>
-  <div class="note">点「试听」逐条听，或「连播全部」。听完告诉我用哪几个（说编号或名字即可），我再接进游戏按钮。</div>
+  <div class="sub">现行 click1 ＋ 古风候选</div>
+  <div class="note">已按你的反馈补了一批「更复杂、更古风」的候选（木叩、木鱼、颂钵、钟磬、瓷盏、拨弦与几种叠加）。听完告诉我编号或名字，我再接进按钮。</div>
   <button class="all" onclick="playAll()">连播全部</button>
   <div id="list"></div>
   <div class="foot">
-    来源：<a href="https://kenney.nl/assets/ui-audio" target="_blank" rel="noreferrer">kenney.nl / UI Audio</a><br>
-    授权：CC0 1.0 · 文件已转为 WAV，放在 assets/audio/ui/
+    古风候选来自 <a href="https://freesound.org/" target="_blank" rel="noreferrer">Freesound</a>（逐条核对 CC0）与 <a href="https://kenney.nl/assets/ui-audio" target="_blank" rel="noreferrer">Kenney UI Audio</a>（CC0）。<br>
+    已统一裁剪、归一、淡入淡出并转为 WAV，放在 assets/audio/ui/
   </div>
 </div>
 <script>
 const S=[
- ['click1',42],
- ['click2',53],
- ['click3',40],
- ['click4',35],
- ['click5',32],
- ['mouseclick1',51],
- ['mouserelease1',51],
- ['rollover1',159],
- ['switch1',102],
- ['switch4',83],
- ['switch12',51],
- ['switch20',114],
- ['switch28',44]
+ {n:'click1',t:'现行 · click1（对照）',ms:42},
+ {n:'ui-click-wood',t:'木叩 · 短',ms:119},
+ {n:'ui-wood-soft',t:'木叩 · 轻',ms:88},
+ {n:'ui-mokugyo',t:'木鱼',ms:166},
+ {n:'ui-bowl',t:'颂钵',ms:1000},
+ {n:'ui-bell-small',t:'小钟',ms:799},
+ {n:'ui-bell-temple',t:'寺钟',ms:1100},
+ {n:'ui-porcelain-hit',t:'瓷盏 · 轻敲',ms:225},
+ {n:'ui-porcelain-tap',t:'瓷盏 · 碰',ms:478},
+ {n:'ui-pluck',t:'拨弦',ms:308},
+ {n:'ui-chime',t:'钟磬',ms:470},
+ {n:'ui-click-bowl',t:'复合 · 木叩＋颂钵',ms:629},
+ {n:'ui-click-porcelain',t:'复合 · 木叩＋瓷',ms:407},
+ {n:'ui-pluck-bowl',t:'复合 · 拨弦＋颂钵',ms:800}
 ];
 let audio=null;
 function play(i){
   if(audio){audio.pause();audio=null}
-  audio=new Audio('assets/audio/ui/'+S[i][0]+'.wav');
+  audio=new Audio('assets/audio/ui/'+S[i].n+'.wav');
   audio.volume=.85;
   audio.play().catch(()=>{});
   const btn=document.querySelector('[data-i="'+i+'"]');
-  if(btn){const old=btn.textContent;btn.textContent='▶ 播放中';setTimeout(()=>{btn.textContent=old},Math.max(400,S[i][1]+150))}
+  if(btn){const old=btn.textContent;btn.textContent='▶ 播放中';setTimeout(()=>{btn.textContent=old},Math.max(400,S[i].ms+150))}
 }
-let stopAll=false;
 async function playAll(){
-  stopAll=false;
   for(let i=0;i<S.length;i++){
-    if(stopAll)break;
     play(i);
-    await new Promise(r=>setTimeout(r,S[i][1]+260));
+    await new Promise(r=>setTimeout(r,S[i].ms+300));
   }
 }
 document.getElementById('list').innerHTML=S.map((s,i)=>`
   <div class="row">
     <span class="no">${i+1}</span>
-    <span class="nm"><b>${s[0]}</b><span>${s[1]} ms · ${s[0]}.wav</span></span>
+    <span class="nm"><b>${s.t}</b><span>${s.ms} ms · ${s.n}.wav</span></span>
     <button class="play" data-i="${i}" onclick="play(${i})">试听</button>
   </div>`).join('');
 </script>
