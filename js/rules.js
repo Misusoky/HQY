@@ -3533,7 +3533,6 @@ const MEAL_MENUS=[
 function mealMenuIndex(){return Math.floor((Number(state&&state.turn)||0)/3+600)%MEAL_MENUS.length} // 每 3 旬换一单
 function mealMenu(){return MEAL_MENUS[mealMenuIndex()]}
 function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.mealCount)||0))}
-const REST_THRESHOLD=20;     // 低于等于此值弹窗建议休息
 const COLLAPSE_PENALTY=5;    // 昏迷扣体质
 const PLOT_TRIGGER_BASE=0.55; // 剧情骰基础触发概率：一旬一次，冷却期自动不触发；到期/超期/发酵不受骰子限制
 const PLOT_NEW_LEAD_CHANCE=0.3; // 骰中后开全新引子的概率（其余为在途剧情线的后续）；无在途线时必为新引子
@@ -4740,13 +4739,6 @@ function clampStateAttrs(){ // 整块回写后兜底：才华可过百、其余�
   syncPregRate(at);
 }
 const ATTR3=['外貌','才华','体质']; // 可分配的三项；忌惮随家世与行事单记
-function checkRestWarn(){ // 精力首次跌至阈值（≤20）时弹一次"将尽"警示，每旬只弹一次；归零走昏迷弹窗，不弹此窗
-  if(!state)return;
-  if((state.energy??0)>0&&(state.energy??0)<=REST_THRESHOLD&&!state.energyWarned){
-    state.energyWarned=true;
-    UI.showRestTip();
-  }
-}
 function setPath(obj,path,val){
   const ks=path.split('.');let o=obj;
   for(let i=0;i<ks.length-1;i++){if(o[ks[i]]==null||typeof o[ks[i]]!=='object')o[ks[i]]={};o=o[ks[i]]}

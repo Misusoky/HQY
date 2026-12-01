@@ -1061,13 +1061,6 @@ const UI={
       </div>
       <div class="sheet-note">已入行囊；可在行囊里吃用，也可赠人。</div>`;
   },
-  /* 歇下一旬：本旬小结弹窗 */
-  showRestTip(){
-    const title=$('#restTitle');if(title)title.textContent='歇下一旬';
-    const body=$('#restBody');
-    if(body)body.innerHTML=this.markHtml(xunSummaryHtml());
-    $('#restModal').classList.add('on');
-  },
   hideRestTip(){$('#restModal').classList.remove('on')},
   dawnReport(r){
     Game._chamberReport=r&&r.kind==='me'?r:null;
