@@ -376,47 +376,64 @@ const UI={
     toast('已作废');
     this.sheetBack();
   },
-  sheetDestiny(){ // 命途总览：路线、五阶、本阶门槛与关目、改道
+  destinyFold(cap,body){ // 命途页的折叠栏：默认收起，只把本阶与终局留在明面上
+    return `<details class="sec destiny-fold"><summary class="sec-cap">${cap}<span class="fold"></span></summary>${body}</details>`;
+  },
+  sheetDestiny(){ // 命途总览：终局与本阶固定可见，接口／五阶／赏赐／改道／清册折叠
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const ml=state&&state.mainLine;
     if(!ml){
       return back+`<div class="sec"><div class="sec-cap">命途未定</div>
-        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——选定后五阶从头走起。</div>
-        ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="npcrow" style="width:100%" onclick="UI.askSwitch('${id}',1)"><span class="nr-name">${esc(d.name)}</span><span class="nr-main"><span class="nr-role">${esc(d.sub)}</span></span><span class="nr-rel">${esc(d.stages[0].goal)}</span></button>`}).join('')}</div>`;
+        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——五阶走完即圆满，选定后从头走起。</div>
+        ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="destinycard" onclick="UI.askSwitch('${id}',1)">
+          <span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>
+          <span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>
+          <span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span></button>`}).join('')}</div>`;
     }
     const def=MAIN_LINES[ml.id],st=def.stages[ml.stage-1];
     const c=mlStageCheck(state,ml),pct=mlPct(c);
-    const stageRows=def.stages.map((s,i)=>{
+    const reqRows=c?c.reqs.map(r=>{
+      const plain=r.text?r.text.replace(/\s*✓$/,''):'';
+      const numeric=`${r.label} ${Math.round(r.have)}/${Math.round(r.need)}${r.unit||''}`;
+      const val=plain===numeric?`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`:(plain||`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`);
+      return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
+    }).join(''):'';
+    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.beatDone?'已演':'待演'}</span></div><div class="destiny-beat">${esc(st.beat.text)}</div>`:'';
+    const steps=def.stages.map((s,i)=>{
       const done=ml.finished||i+1<ml.stage;
       const cur=!ml.finished&&i+1===ml.stage;
-      return `<div class="itemrow"><span>${done?'✓':'·'} 第${i+1}阶 · ${esc(s.title)}</span><span class="cnt">${done?'已过':(cur?'当前':'')}</span></div>`;
+      return `<span class="dstep${done?' done':''}${cur?' cur':''}">${i+1} ${esc(s.title)}</span>`;
     }).join('');
-    const reqRows=c?c.reqs.map(r=>`<div class="itemrow"><span>${esc(r.text)}</span><span class="cnt">${r.ok?'已足':'未足'}</span></div>`).join(''):'';
-    const beatRow=c?`<div class="itemrow"><span>关目：${esc(c.st.beat.text)}</span><span class="cnt">${c.beatDone?'已演':'待演'}</span></div>`:'';
-    const stateNote=ml.finished?`<div class="sheet-note" style="margin-top:0">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div>`
-      :(ml.fails?`<div class="sheet-note" style="margin-top:0">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
-    const switchSec=ml.finished?'':(ml.switched
-      ?`<div class="sheet-note">已改道一次，不能再改。</div>`
-      :`<div class="sec"><div class="sec-cap">改道</div><div class="sheet-note" style="margin-top:0">只此一次：换一条路，进度与旧债全部清零。</div>
-        ${MAIN_LINE_IDS.filter(id=>id!==ml.id).map(id=>{const d=MAIN_LINES[id];return `<button class="itemrow" onclick="UI.askSwitch('${id}')"><span>${esc(d.name)} · ${esc(d.sub)}</span><span class="go">改走›</span></button>`}).join('')}</div>`);
+    const switchBody=ml.finished?'':(ml.switched
+      ?'<div class="sheet-note">已改道一次，不能再改。</div>'
+      :`<div class="sheet-note">只此一次：换一条路，进度与旧债全部清零。</div>
+        ${MAIN_LINE_IDS.filter(id=>id!==ml.id).map(id=>{const d=MAIN_LINES[id];return `<button class="itemrow" onclick="UI.askSwitch('${id}')"><span>${esc(d.name)} · ${esc(d.sub)}</span><span class="go">改走›</span></button>`}).join('')}`);
+    const buffBody=[
+      ml.openingBuff?`<div class="sheet-note">${esc(ml.openingBuff)}</div>`:'',
+      def.buff?`<div class="sheet-note">开局：${esc(def.buff)}</div>`:'',
+      def.longBuff?`<div class="sheet-note">${esc(def.longBuff)}</div>`:''
+    ].filter(Boolean).join('');
     const fanSec=(ml.id==='fan'&&!ml.finished)?this.fanDestinySec():'';
-    return back+`<div class="sec">
-        <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div></div>
+    const stateNote=ml.finished
+      ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div>`
+      :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
+    return back+`<div class="sec destiny-head">
+        <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / 5 阶</span></div>
         <div class="meter m-gold"><span class="meter-nm">命途</span><span class="meter-track"><span class="meter-fill" style="width:${ml.finished?100:pct}%"></span></span><span class="meter-v num">${ml.finished?'圆满':pct+'%'}</span></div>
-        <div class="itemrow"><span>本阶</span><span class="cnt">第${ml.stage}阶 · ${esc(st.title)}</span></div>
-        <div class="sheet-note" style="margin-top:10px">${esc(st.goal)}</div>
-        ${ml.openingBuff?`<div class="sheet-note">${esc(ml.openingBuff)}</div>`:''}
-        ${def.longBuff?`<div class="sheet-note" style="margin-top:6px">${esc(def.longBuff)}</div>`:''}
+        <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(def.win)}</span></div>
         ${stateNote}
       </div>
-      ${fanSec}
-      <div class="sec"><div class="sec-cap">本阶门槛</div>${reqRows||'<div class="sheet-note">—</div>'}${beatRow}</div>
-      <div class="sec"><div class="sec-cap">本阶接口</div>
-        <div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
+      <div class="sec"><div class="sec-cap">本阶 · ${esc(st.title)}</div>
+        <div class="destiny-goal">${esc(st.goal)}</div>
+        ${reqRows}
+        ${beatRow}</div>
+      ${this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
         <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
-        <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div></div>
-      <div class="sec"><div class="sec-cap">五阶</div>${stageRows}</div>
-      ${switchSec}`;
+        <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
+      ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}
+      ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
+      ${switchBody?this.destinyFold('改道',switchBody):''}
+      ${fanSec}`;
   },
   fanDestinySec(){
     const rivals=mlFanRivals(state);
@@ -426,11 +443,8 @@ const UI={
       :'<div class="sheet-note">除你这一系的人，六宫里已无人还在走动。</div>';
     const campRows=camps.length?camps.map(f=>`<div class="itemrow"><span>${esc(f.name)}</span><span class="cnt">${esc(f.leader||'领袖未明')} · ${esc(f.attitude)}</span></div>`).join('')
       :'<div class="sheet-note">眼下还没有一系公开站在你这边。门槛只把“态度为盟友或拉拢的派系”算作你的人。</div>';
-    return `<div class="sec"><div class="sec-cap">清册</div>
-      <div class="itemrow"><span>仍在走动的非你系妃嫔与中宫</span><span class="cnt">${rivals.length} 人</span></div>
-      ${rows}
-      <div class="sheet-note" style="margin-top:6px">已死、已废、幽禁、冷宫、禁足、逐出、出家的人不再计入；新人入宫会重新计入。</div></div>
-      <div class="sec"><div class="sec-cap">你这一系</div>${campRows}</div>`;
+    return `<div class="sec"><div class="itemrow"><span>清册</span><span class="cnt">六宫尚有 ${rivals.length} 人 · 你这一系 ${camps.length} 系</span></div>
+      ${this.destinyFold('清册详情', `${rows}<div class="sec-cap">你这一系</div>${campRows}<div class="sheet-note">已死、已废、幽禁、冷宫、禁足、逐出、出家的人不再计入；新人入宫会重新计入。</div>`)}</div>`;
   },
   askSwitch(id,force){ // 改道：一次机会；force=旧档补选（不算改道）
     const ml=state&&state.mainLine;
@@ -2003,10 +2017,10 @@ const UI={
     const n=(state.npcs||{})[id];
     if(!n){ // 只知名讳：暂无双层档案，先给关系概况
       return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>
-      <div class="npcbody">${npcFoldSec(id,'概况','概况',
-        `<div class="rowline"><span class="rk">称谓</span><span class="rv">${esc(id)}</span></div>
+      <div class="npcbody"><div class="sec npc-overview"><div class="sec-cap">概况</div>
+        <div class="rowline"><span class="rk">称谓</span><span class="rv">${esc(id)}</span></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
-        <div class="rowline"><span class="rk">相识</span><span class="rv">—</span></div>`)}
+        <div class="rowline"><span class="rk">相识</span><span class="rv">—</span></div></div>
       ${this.isEmperorId(id)?this.empSection(id):''}
       <div class="sheet-note">尚无档案。</div></div>`;
     }
@@ -2036,14 +2050,14 @@ const UI={
     }).join('');
     const sec=this.isEmperorId(id)?'':`<div class="rowline"><span class="rk">亲疏</span><span class="rv">${esc(relTier(id).label)}${relTier(id).value==null?'':'（'+relTier(id).value+'）'}${relTier(id).meets==null?'':' · 见过 '+relTier(id).meets+' 次'}</span></div>`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
-      ${npcFoldSec(id,'概况','概况',
-        `<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(realName)}</div><div class="nd-rk">${esc([n.rank,n.faction].filter(Boolean).join(' · ')||'宫中之人')}</div></div></div>
+      <div class="sec npc-overview"><div class="sec-cap">概况</div>
+        <div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(realName)}</div><div class="nd-rk">${esc([n.rank,n.faction].filter(Boolean).join(' · ')||'宫中之人')}</div></div></div>
         <div class="rowline"><span class="rk">本名</span><span class="rv">${esc(realName)}</span></div>
         ${addr!==realName?`<div class="rowline"><span class="rk">称谓</span><span class="rv">${esc(addr)}</span></div>`:''}
         ${n.rank?`<div class="rowline"><span class="rk">位份</span><span class="rv">${esc(n.rank)}</span></div>`:''}
         ${n.faction?`<div class="rowline"><span class="rk">派系</span><span class="rv">${esc(n.faction)}</span></div>`:''}
         <div class="rowline"><span class="rk">相识</span><span class="rv">${esc(n.metAt||'—')}</span></div>${sec}
-        <div class="rowline"><span class="rk">解锁度</span><span class="rv">${esc(prof.depth||'初识')}</span></div>`)}
+        <div class="rowline"><span class="rk">解锁度</span><span class="rv">${esc(prof.depth||'初识')}</span></div></div>
       ${this.isEmperorId(id)?this.empSection(id):''}
       ${(n.favor!=null&&!this.isEmperorId(id))?npcFoldSec(id,'帝前','帝前',
         `<div class="rowline"><span class="rk">帝宠</span><span class="rv num">${esc(n.favor)}</span></div>

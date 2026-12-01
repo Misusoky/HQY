@@ -677,11 +677,16 @@ const Game={
       const d=MAIN_LINES[id];
       return `<button class="destinycard" onclick="Game._dreamChoose('${id}')">`+
         `<span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>`+
-        `<span class="dc-note">${esc(d.stages[0].goal)}</span><span class="dc-note">代价：${esc(d.cost)}</span>${d.buff?`<span class="dc-note">开局：${esc(d.buff)}</span>`:''}${d.longBuff?`<span class="dc-note">${esc(d.longBuff)}</span>`:''}</button>`;
+        `<span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>`+
+        `<span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span>`+
+        `<span class="dc-note"><span class="dc-k">代价</span>${esc(d.cost)}</span></button>`;
     }).join('');
-    body.innerHTML=`<div style="line-height:1.95">夜里落灯，帐子里静得能听见自己的心跳。梦里有声音替你把宫里的路数了一遍。</div>
-      <div style="line-height:1.95;margin-top:8px">三条路摆在面前，每一条都写着代价。</div>`;
-    ops.innerHTML=rows;
+    body.innerHTML='';
+    ops.style.flex='1 1 auto';
+    ops.style.minHeight='0';
+    ops.style.overflowY='auto';
+    ops.innerHTML=`<div class="dream-lead">五阶走完即圆满；不设期限，不判失败，只记债。圆满后是否收束进入结局，由你决定。</div>
+      <div class="dream-lead dream-flavor">夜里落灯，帐子里静得能听见自己的心跳。梦里有声音替你把宫里的路数了一遍。三条路摆在面前，每一条都写着代价。</div>`+rows;
     step.textContent='选定之后不可反悔；日后若走不下去，还有一次改道的机会。';
   },
   _dreamChoose(id){
