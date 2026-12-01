@@ -183,12 +183,12 @@ const UI={
     }
     const fest=festivalOf(state.time);
     const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）——座次、仪注与席上机缘见「局面」。</div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+this.nightIntentHtml()+
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+
       `<div class="sec"><div class="sec-cap">自己安排一件</div>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
         <div class="sheet-note">没有专门入口的事在这里安排，照常扣精力。</div>
-      </div>`+this.inviteHtml();
+      </div>`;
   },
   festPerfHtml(){ // 宫务·行事：本旬节宴的献艺入口（宴已演过就不再补献）
     const fest=festivalOf(state.time);
@@ -254,8 +254,12 @@ const UI={
   },
   sheetGongwu(){
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
-    const body=gongPane==='装潢'?this.gongDecorHtml():(gongPane==='吩咐'?this.gongMaidHtml():this.sheetFocus());
-    return `<div class="sheet-split"><div class="sheet-snav">${tab('行事','行事')}${tab('装潢','装潢')}${tab('吩咐','吩咐')}</div><div class="sheet-spane">${body}</div></div>`;
+    const body=gongPane==='装潢'?this.gongDecorHtml()
+      :gongPane==='吩咐'?this.gongMaidHtml()
+      :gongPane==='承宠'?this.nightIntentHtml()
+      :gongPane==='邀请'?this.inviteHtml()
+      :this.sheetFocus();
+    return `<div class="sheet-split"><div class="sheet-snav">${tab('行事','行事')}${tab('承宠','承宠')}${tab('吩咐','吩咐')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -595,7 +599,7 @@ const UI={
           <button class="skillcell" ${canPractice&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱</button>
           <button class="skillcell" ${canPractice&&hasTeacher?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练</button>
           <button class="skillcell" ${canPractice&&pieces.length?'':'disabled'}
-            onclick="$('#practicePieces [data-practice-piece]').focus()">修习${label||'曲目'}</button>
+            onclick="UI.focusPieces()">修习${label||'曲目'}</button>
         </div>
       </div>
       ${label?this.pieceListHtml(k,pieces,canPractice):''}
@@ -610,7 +614,9 @@ const UI={
     const festOk=!!fest&&state.lastFestSerial!==serial&&state.lastFestPerfSerial!==serial&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0);
     const canPerf=inScene||((k!=='医术'&&k!=='棋')&&festOk);
     const act=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
-    const rows=list.map(pc=>{
+    const qRank=q=>{const i=CRAFT_QUALITY.indexOf(q||'寻常');return i<0?1:i};
+    const sorted=list.slice().sort((a,b)=>qRank(b.quality)-qRank(a.quality)||(Number(b.mastery)||0)-(Number(a.mastery)||0));
+    const rows=sorted.map(pc=>{
       const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
       return `<div class="piececard">
         <div class="piece-top"><span class="pc-name">${esc(pc.name)}</span><span class="qbadge ${this.qualityClass(pc.quality)}">${esc(pc.quality||'寻常')}</span></div>
@@ -621,8 +627,10 @@ const UI={
         </div>
       </div>`;
     }).join('');
-    return `<section class="sec" id="practicePieces"><div class="sec-cap">手上的${label}（${list.length}）</div>
-      ${rows||`<div class="itemrow">暂无${label}</div>`}</section>`;
+    const open=pieceOpen[k]!=null?pieceOpen[k]:true;
+    return `<details class="libgroup piecegroup" id="practicePieces"${open?' open':''} ontoggle="UI.pieceToggle('${k}',this.open)">
+      <summary><span class="lg-name">手上的${label}</span><span class="lg-count">${list.length} 件</span></summary>
+      <div class="piecegroup-body">${rows||`<div class="itemrow">暂无${label}</div>`}</div></details>`;
   },
   sheetSkillDetail(k){ // 状态页点才艺进来：只读，看已会的成品与熟练
     const name=CR_SKILLNAME[k]||k;
@@ -720,6 +728,13 @@ const UI={
         <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('藏书阁')">往藏书阁寻书</button></div></div>`;
   },
   libToggle(skill,open){libOpen[skill]=!!open},
+  pieceToggle(skill,open){pieceOpen[skill]=!!open},
+  focusPieces(){ // 「修习曲目」：先展开手上的曲目，再把第一件温习按钮置焦
+    const d=$('#practicePieces');
+    if(d&&!d.open){d.open=true;pieceOpen[selSkill]=true}
+    const b=d&&d.querySelector('[data-practice-piece]');
+    if(b)b.focus();
+  },
   sheetLibrary(){
     const L=libState();
     const energy=Math.round(state.energy??0);

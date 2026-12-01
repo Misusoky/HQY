@@ -321,6 +321,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .libgroup>summary::before{content:'▸';flex:none;width:14px;color:var(--ink-soft);font-size:12px}
 .libgroup[open]>summary::before{content:'▾'}
 .libgroup .piececard{margin-top:8px}
+.piecegroup{margin-top:16px}
 .lg-name{flex:none}
 .lg-count{flex:none;font-size:12px;color:var(--ink-soft);font-family:var(--sans)}
 .lg-meta{margin-left:auto;font-size:11px;color:var(--gold);letter-spacing:.04em}

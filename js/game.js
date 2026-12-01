@@ -8,10 +8,11 @@ let lastRequest=null;        // {userMsg, round:1|2} 供重试
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
-let gongPane='行事';         // 宫务面板当前栏：行事|装潢|吩咐
+let gongPane='行事';         // 宫务面板当前栏：行事|承宠|吩咐|邀请|装潢
 let gongpuPane='人物';       // 宫谱面板当前栏：人物|派系
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric
 let libOpen={};              // 藏书阁各才艺分类的展开状态
+let pieceOpen={};            // 才艺修习「手上的曲目」折叠状态（按才艺）
 let selSkill=null;          // 才艺修习面板当前选中项
 let craftSel={mats:{},energy:20,inspiration:'',kind:null}; // 手作面板当前选料/精力/灵感/所做类别
 let kitSel={mats:{},energy:20,inspiration:''}; // 小厨房当前选食材/精力/灵感
@@ -902,7 +903,7 @@ const Game={
     return true;
   },
   openFocus(){if(phase!=='FOCUS_SELECT'&&phase!=='FOCUS_PICK'){toast('请先结束当前旬务');return}gongPane='行事';UI.openSheet('宫务',document.querySelector('.tab[data-tab="宫务"]'))},
-  setGongPane(p){if(!['行事','装潢','吩咐'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','吩咐','邀请','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   pickDecor(id){ // 装潢：未解锁先花银，已解锁直接换
     if(!state)return;
     const room=DECOR_ROOMS.find(r=>r.id===id);if(!room)return;
@@ -932,18 +933,18 @@ const Game={
       if(pay)p.silver=silver-10;
       state.xunIntent={turn,mode:'strive',paid:pay};
       logXunAction('承宠·争取');
-      persistCurrent();markSafe();UI.updateStatusbar();gongPane='行事';UI.renderSheet('宫务');
+      persistCurrent();markSafe();UI.updateStatusbar();gongPane='承宠';UI.renderSheet('宫务');
       toast(pay?'牌子递上去了，敬事房也打点过了':'银两不足，只递了牌子；敬事房那边未必肯上心',3000);
       if(state.energy<=0){UI.closeSheet();this.collapse();return}
       checkRestWarn();
     }else if(mode==='avoid'){
       state.xunIntent={turn,mode:'avoid',paid:false};
       logXunAction('承宠·避宠');
-      persistCurrent();markSafe();gongPane='行事';UI.renderSheet('宫务');
+      persistCurrent();markSafe();gongPane='承宠';UI.renderSheet('宫务');
       toast('你称病避了牌子：这一旬图个安稳，恩宠会缓跌');
     }else{
       state.xunIntent={turn,mode:'wait',paid:false};
-      persistCurrent();markSafe();gongPane='行事';UI.renderSheet('宫务');
+      persistCurrent();markSafe();gongPane='承宠';UI.renderSheet('宫务');
       toast('本旬静候敬事房安排');
     }
   },
