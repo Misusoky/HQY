@@ -870,6 +870,14 @@ const Game={
     Game._tutorialStage='open';
     document.body.classList.add('guide-active');
     if(!Game._guideCapture){Game._guideCapture=e=>Game._tutorialCapture(e);document.addEventListener('click',Game._guideCapture,true)}
+    if(!Game._guideTransitionEnd){
+      Game._guideTransitionEnd=e=>{
+        if(e.propertyName!=='transform'||!e.target.closest||!e.target.closest('#sheet'))return;
+        const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
+        Game._tutorialPosition(!!now&&!!now.info&&Game._tutorialStage!=='close'&&!now.selector);
+      };
+      document.addEventListener('transitionend',Game._guideTransitionEnd,true);
+    }
     window.addEventListener('resize',Game._guideReposition||(Game._guideReposition=()=>Game._tutorialPosition()));
     this.renderTutorial();
   },
@@ -910,6 +918,14 @@ const Game={
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
     Game._tutorialTarget=close?st.close:st.selector;
     Game._tutorialPosition(info&&!st.selector);
+    // 面板有 0.28 秒的滑入动画；等它停稳后再量一次位置，
+    // 否则手机上高亮框会记住动画途中的坐标，落在“收起”按钮下方。
+    clearTimeout(Game._guideSettleTimer);
+    Game._guideSettleTimer=setTimeout(()=>{
+      if(!document.body.classList.contains('guide-active'))return;
+      const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
+      Game._tutorialPosition(!!now&&!!now.info&&Game._tutorialStage!=='close'&&!now.selector);
+    },340);
     UI.syncGlobalBar();
     markSafe();
   },
@@ -957,7 +973,9 @@ const Game={
     document.body.classList.remove('guide-active');
     $('#guideTip').classList.remove('on','centered','has-next');$('#guideSpot').classList.remove('on');
     if(Game._guideCapture){document.removeEventListener('click',Game._guideCapture,true);Game._guideCapture=null}
+    if(Game._guideTransitionEnd){document.removeEventListener('transitionend',Game._guideTransitionEnd,true);Game._guideTransitionEnd=null}
     if(Game._guideReposition){window.removeEventListener('resize',Game._guideReposition);Game._guideReposition=null}
+    clearTimeout(Game._guideSettleTimer);Game._guideSettleTimer=null;
     Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
     state.tutorialDone=true;delete state.tutorialOpening;phase='FOCUS_SELECT';persistCurrent();saveToSlot(0,true);markSafe();UI.goHome();UI.syncGlobalBar();
     toast('第一旬开始');
