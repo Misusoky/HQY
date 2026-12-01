@@ -1128,12 +1128,12 @@ function rankScoreOf(rank){
    四样「晋位之资」——宠爱、忌惮、子嗣、功绩——凑够本阶所需项数才准升；
    资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
 const RANK_GATE=[
-  {max:3, need:1, favor:35, fear:12, merit:1},   // 官女子—选侍
-  {max:7, need:2, favor:45, fear:20, merit:1},   // 答应—美人
-  {max:9, need:2, favor:55, fear:28, merit:1},   // 才人、贵人
-  {max:11,need:3, favor:60, fear:38, merit:2},  // 嫔、贵嫔
-  {max:21,need:3, favor:66, fear:48, merit:2},  // 九嫔—妃
-  {max:27,need:3, favor:72, fear:58, merit:3},  // 四妃—皇贵妃
+  {max:3, need:1, favor:35, fear:15, merit:1},   // 官女子—选侍
+  {max:7, need:2, favor:45, fear:25, merit:1},   // 答应—美人
+  {max:9, need:2, favor:55, fear:35, merit:1},   // 才人、贵人
+  {max:11,need:3, favor:60, fear:45, merit:2},  // 嫔、贵嫔
+  {max:21,need:3, favor:66, fear:55, merit:2},  // 九嫔—妃
+  {max:27,need:3, favor:72, fear:65, merit:3},  // 四妃—皇贵妃
   {max:99,need:3, favor:999,fear:999,merit:99}
 ];
 const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
