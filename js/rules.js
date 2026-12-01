@@ -5877,7 +5877,6 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   state.npcs=state.npcs||{};
   state.npcs[name]=npc;
   state.relationships=state.relationships||{};
-  state.relationships[name]={type:'好感',value:wlInt(0,8)};
   secretAssign(name,traits); // 新人自带一两条隐秘：日后查证与读心的交付物
   const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&rankScoreOf(f.leader)>=rankScoreOf(rank));
   if(cands.length&&Math.random()<0.4){ // 有现成靠山就挂进去；没有就暂不入派系
@@ -6067,7 +6066,6 @@ function buildOpeningWorld(proto){
     addNpc('太后','太后','',[dowager.personality],dowager.family,{
       真实性情:dowager.personality, 健康:dowager.health, 当前目标:dowager.stance, 对主控:'先看行事，不急着表态'
     },'听说',true,'',50);
-    addRel('太后','好感',wlInt(0,20));
   }
 
   for(const c of consorts){
@@ -6084,7 +6082,6 @@ function buildOpeningWorld(proto){
         :(kids?'膝下有子女，帝偶尔会问起孩子':'入宫几年，不功不过，牌子时有时无')));
       np.arc='眼下的心思：'+wlPick(['为入冬的份例与人别苗头','盯着中宫行事的分寸，想寻个错处','替母家求一件事，还没寻着由头','与新入宫的人暗中较劲','想把养在名下的孩子往前推一步','称病避着，不肯站队']);
     }
-    if(c.isQueen)addRel(c.name,'好感',wlInt(0,15));
   }
   for(const h of heirs){
     addNpc(h.name,'皇嗣','',[h.traits],`生母${h.mother}`,{
@@ -6138,7 +6135,7 @@ function buildOpeningWorld(proto){
       heirs:heirs.length?heirs.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣',
       keyServants:[eunuch.name,guard.name,headMaid.name,physician.name]
     },
-    protagonist, npcs, relationships:rels,
+    protagonist, npcs, relationships:rels, npcMeets:{}, npcMeetsV:1, // 新档尚无会面：显式落空账，免得旧档迁移按好感折回“见过两次”
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:[{t:`向主位${main.name}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
