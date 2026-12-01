@@ -562,8 +562,9 @@ const UI={
       const key=skillKeyIn(sk,k);
       const locked=!key&&k!=='烹饪'&&k!=='骑射';
       const action=locked?`UI.goSheet('求艺','${k}')`:`UI.pickSkill('${k}')`;
+      const val=key?Number(sk[key])||0:0;
       return `<button class="skillcell${locked?' lock':''}" onclick="${action}">
-        <span>${k}</span><span class="num">${locked?'未入门':Number(sk[key])||0}</span></button>`;
+        <span>${k}</span><span class="num">${locked?'未入门':`${val}<span class="sk-lv">${SKILL_LEVEL(val)}</span>`}</span></button>`;
     }).join('');
     return `<div class="skillgrid">${cells}</div>`;
   },
@@ -592,7 +593,7 @@ const UI={
     const workHtml=work?`<div class="sec"><div class="sec-cap">手上的功课</div>
       <div class="itemrow"><span>${esc(work.title)}</span><span class="num">${work.progress}／${work.need}</span></div></div>`:'';
     return `<div class="skill-practice">${back}
-      <div class="sec"><div class="sec-cap">${esc(name)} · ${value}</div>
+      <div class="sec"><div class="sec-cap">${esc(name)} · ${esc(SKILL_LEVEL(value))} ${value}</div>
         <div class="itemrow"><span>练法</span><span class="num">精力 −${cost}</span></div>
         <div class="skillgrid practice-methods">
           <button class="skillcell" ${canPractice?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
@@ -684,8 +685,8 @@ const UI={
     }
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回状态</button>
       <div class="sec"><div class="sec-cap">${esc(name)}</div>
-        ${this.meter('修为',v,(v>100?'m-gold':'m-indigo'))}
-        <div class="sheet-note">${esc(SKILL_LEVEL(v))}；才艺越高，修习进益越慢。</div>
+        ${this.meter('修为',v,(v>100?'m-gold':'m-indigo'),SKILL_LEVEL(v))}
+        <div class="sheet-note">才艺越高，修习进益越慢。</div>
       </div>
       ${workHtml}${body}`;
   },
@@ -945,7 +946,7 @@ const UI={
     const insp=String(craftSel.inspiration||'');
     const canGo=selList.length>0&&!!insp.trim()&&energy>=CRAFT_ENERGY_MIN&&craftSel.energy<=energy;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
-    const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]:'未习'}`}).join(' · ');
+    const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
       <div class="sec"><div class="sec-cap">一、做什么</div>
@@ -1195,7 +1196,7 @@ const UI={
     el.classList.add('on');
     clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),4200);
   },
-  meter(nm,v,cls){return `<div class="meter ${cls}"><span class="meter-nm">${esc(nm)}</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(v)||0)}%"></span></span><span class="meter-v num">${esc(v)}</span></div>`},
+  meter(nm,v,cls,lv){return `<div class="meter ${cls}"><span class="meter-nm">${esc(nm)}</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(v)||0)}%"></span></span><span class="meter-v num">${esc(v)}</span>${lv?`<span class="meter-lv">${esc(lv)}</span>`:''}</div>`},
   sheetStatus(){
     const p=state.protagonist,at=p.attributes||{},sk=p.skills||{};
     const base=Number(p.constitutionBase)||0;
@@ -1208,7 +1209,7 @@ const UI={
       :(base>0&&tiNow===base)?'<div class="sheet-note">气血已达根基。</div>':'';
     const skills=Object.entries(sk).map(([name,v])=>{
       const kk=skillPoolKeyOf(name);
-      return `<div class="sklink" role="button" tabindex="0" onclick="UI.goSheet('才艺详情','${esc(kk)}')">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo')}<span class="sk-go">详情›</span></div>`;
+      return `<div class="sklink" role="button" tabindex="0" onclick="UI.goSheet('才艺详情','${esc(kk)}')">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo',SKILL_LEVEL(Number(v)||0))}<span class="sk-go">详情›</span></div>`;
     }).join('');
     const talent=`<div class="itemrow"><span>才华</span><span class="cnt num">${esc(at.才华??'—')}</span></div>`;
     const displayed=(state.inventory||[]).filter(it=>it&&it.displayed);
@@ -2226,6 +2227,7 @@ const UI={
 UI.profileCard=function(){
   const p=state.protagonist;const at=p.attributes||{},sk=p.skills||{};
   const row=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)}</span></div>`;
+  const skRow=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)} · ${SKILL_LEVEL(Number(v)||0)}</span></div>`;
   return `<div class="sec"><div class="sec-cap">主角档案</div>
     <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([p.rank,(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
     <div class="rowline"><span class="rk">姓名</span><span class="rv">${esc(p.name||'—')}</span></div>
@@ -2235,6 +2237,6 @@ UI.profileCard=function(){
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
     </div>
     <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>
-    <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(row).join('')}</div>
+    <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(skRow).join('')}</div>
     <div class="setbtns"><button class="btn btn-primary" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;
 };

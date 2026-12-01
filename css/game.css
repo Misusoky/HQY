@@ -289,6 +289,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .meter-track{flex:1;height:3px;background:var(--paper-deep);border-radius:2px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
 .meter-fill{display:block;height:100%;border-radius:2px}
 .meter-v{flex:none;width:34px;text-align:right;font-size:13px;color:var(--ink-soft)}
+.meter-lv{flex:none;font-size:11px;color:var(--ink-soft);letter-spacing:.04em;margin-left:-2px}
 .meter.m-cinnabar .meter-fill{background:var(--cinnabar)}.meter.m-indigo .meter-fill{background:var(--indigo)}
 .meter.m-gold .meter-fill{background:var(--gold)}.meter.m-ink .meter-fill{background:var(--ink-soft)}
 .sklink{display:flex;align-items:center;gap:6px;width:100%;background:transparent;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
@@ -545,6 +546,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 /* 才艺修习面板（v2 圆角卡片网格） */
 .skillgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .skillcell{min-height:52px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;font-size:15px}
+.skillcell .sk-lv{margin-left:6px;font-size:11px;color:var(--ink-soft);letter-spacing:.04em;font-family:var(--serif)}
 .skillcell:hover{border-color:var(--gold)}
 .skillcell.lock{border-style:dashed}
 .skill-practice .itemrow{justify-content:space-between}
