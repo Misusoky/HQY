@@ -920,6 +920,7 @@ const Game={
       {title:'宫斗系统',text:'命途已定。\n\n从此这道声音只对你一人响起。命途分为五阶，每一阶都有要做到的事。完成命途的子任务，便能得到积分，在系统商城换取道具。',info:true,next:'认识界面'},
       {selector:'#globalbar .gb-time',title:'时间与局面',text:'这里记着当前的年月与旬次。\n请点它，查看宫中局势、要紧事和命途进度。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
+      {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
@@ -974,9 +975,12 @@ const Game={
     Game._tutorialStage='open';
     this.renderTutorial();
   },
+  tutorialSkip(){ // 跳过整段界面教学，直接落到第一旬
+    this._tutorialFinish();
+  },
   _tutorialCapture(e){
     if(!document.body.classList.contains('guide-active'))return;
-    if(e.target.closest('#guideNext'))return;
+    if(e.target.closest('#guideNext')||e.target.closest('#guideSkip'))return;
     const sel=Game._tutorialTarget,target=sel&&document.querySelector(sel);
     if(!target||!e.target.closest(sel)){e.preventDefault();e.stopPropagation();return}
     if(Game._tutorialStage==='open'){
