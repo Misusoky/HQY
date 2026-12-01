@@ -2612,6 +2612,7 @@ const Game={
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button>${interBtn}</div>`+
       interMenu+
       `<div class="chat-act"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();Game.sceneCustom()}"></textarea><button class="go" onclick="Game.sceneCustom()">发送</button></div>`;
+    this.renderActChip(); // 面板重绘后互动命令签仍在
   },
   playerSegs(text){ // 玩家气泡按现场对话渲染：括号/【】内是动作，括号外是当场说出口的话
     const s=String(text||'').trim();
@@ -2633,6 +2634,7 @@ const Game={
     const opt=(sceneCtx.lastOptions||[])[i];if(!opt)return;
     const t=String(opt.text||opt).trim();
     const inp=$('#chatInput');if(!inp)return;
+    sceneCtx.pendingAct=null;this.renderActChip(); // 改选接话项就撤掉互动命令签
     inp.value=t; // 先落进输入框，玩家可改再发
     const box=$('#chatOpts');
     if(box)box.querySelectorAll('.chat-opt').forEach((b,j)=>b.classList.toggle('on',j===i));
@@ -2646,7 +2648,20 @@ const Game={
   },
   sceneCustom(){
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
-    const v=$('#chatInput').value.trim();if(!v)return;
+    const inp=$('#chatInput');
+    const pa=sceneCtx.pendingAct;
+    if(pa){ // 带着互动命令发送：说明随命令进对应的择物面板，选定后一并进请求
+      const note=inp?inp.value.trim():'';
+      sceneCtx.pendingAct=null;this.renderActChip();
+      sceneCtx.actNote=note;
+      if(inp)inp.value='';
+      if(pa.kind==='gift')this.openGift();
+      else if(pa.kind==='perform')UI.openSheet('献艺');
+      else if(pa.kind==='chess')UI.openSheet('对弈');
+      else if(pa.kind==='consult')UI.openSheet('问诊');
+      return;
+    }
+    const v=inp?inp.value.trim():'';if(!v)return;
     this.bubble('me','',v,this.playerSegs(v));
     this.sceneRound(v);
   },
@@ -2658,18 +2673,34 @@ const Game={
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
     if(sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
     const m=$('#chatInter');if(m)m.classList.remove('on');
-    if(sceneCtx.chamber){ // 帷帐之内：只留枕边该有的两项
-      if(kind==='gift'){this.openGift();return}
-      if(kind==='perform'){UI.openSheet('献艺');return}
-      toast('此刻不宜');return
-    }
-    if(kind==='gift'){this.openGift();return}
     if(kind==='incense'){this.useIncenseInScene();return}
     if(kind==='fest'){UI.openSheet('节宴献艺');return} // 宴席上献艺：本地结算赏罚，席上反应由下一轮承接
-    if(kind==='perform')UI.openSheet('献艺');
-    else if(kind==='chess')UI.openSheet('对弈');
-    else if(kind==='consult')UI.openSheet('问诊');
+    const label={gift:'赠礼',perform:'献艺',chess:'对弈',consult:'问诊'}[kind];
+    if(!label)return;
+    if(sceneCtx.chamber&&kind!=='gift'&&kind!=='perform'){toast('此刻不宜');return} // 帷帐之内只留枕边该有的两项
+    sceneCtx.pendingAct={kind,label}; // 命令先落成输入框前的彩签，玩家可补说明再发
+    this.renderActChip();
   },
+  renderActChip(){ // 互动命令签：写在输入框一行、用另一色区分；点签可撤，不聚焦输入框
+    const row=$('#chatOpts')&&$('#chatOpts').querySelector('.chat-act');
+    if(!row)return;
+    const pa=sceneCtx&&sceneCtx.pendingAct;
+    let chip=$('#actChip');
+    if(!pa){if(chip)chip.remove();return}
+    if(!chip){
+      chip=document.createElement('button');
+      chip.id='actChip';chip.type='button';chip.className='act-chip';
+      chip.title='点一下撤掉这道命令';
+      chip.onclick=()=>Game.clearActChip();
+      row.insertBefore(chip,row.firstChild);
+    }
+    chip.textContent='【'+pa.label+'】';
+    const inp=$('#chatInput');
+    if(inp){try{inp.scrollIntoView({block:'nearest'})}catch(e){}} // 只滚进视野，不 focus，免得触屏弹起输入法
+  },
+  clearActChip(){if(sceneCtx)sceneCtx.pendingAct=null;this.renderActChip()},
+  takeActNote(){const n=String(sceneCtx&&sceneCtx.actNote||'').trim();if(sceneCtx)sceneCtx.actNote='';return n},
+  actNoteLine(note){return note?`玩家随这一手另有一句：「${note}」——对方的反应须承接这句话。`:''},
   interPerform(id){this.performPiece(id)},
   interImprov(k){this.sceneImprov(k)},
   interChess(id){this.sceneChess(id||'')},
@@ -2688,9 +2719,10 @@ const Game={
     const who=sceneCtx.who;
     sceneCtx.giftBusy=true;
     UI.closeSheet();
-    this.bubble('me','',`（取出「${it.name}」，递给${dispName(who)}）`);
-    this.recordLine('me',`（取出一件「${it.name}」递给${who}）`);
-    this.requestScene(this.giftMsg(it,who),`赠礼·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who});
+    const note=this.takeActNote();
+    this.bubble('me','',`（取出「${it.name}」，递给${dispName(who)}）${note}`);
+    this.recordLine('me',`（取出一件「${it.name}」递给${who}）${note}`);
+    this.requestScene(this.giftMsg(it,who,note),`赠礼·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who});
   },
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
@@ -2711,7 +2743,7 @@ const Game={
     this.recordLine('me',`（趁人不备，把一小块迷魂香投进炭盆）`);
     this.requestScene(this.incenseMsg(who,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',who,beforeEnergy,cost});
   },
-  giftMsg(it,who){    const ta=npcSexOf(state,who)==='m'?'他':'她';
+  giftMsg(it,who,note){    const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=[
       it.quality?`品质：${it.quality}`:'',
       it.category?`类别：${it.category}`:'',
@@ -2726,7 +2758,7 @@ const Game={
     return `第${xunNo()}旬剧情对话（赠礼）：玩家从行囊中取出一件东西，亲手递给「${who}」——「${it.name}」${bits?`（${bits}）`:''}。请只演${ta}看见这件东西后的即时反应与场面（细看、问来历、推辞、收下、回礼、起疑、转赠皆可），用 scene.parts 呈现（1—4 段，act/say/quote/narr 规则同前，总长 ≤120 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次赠礼，且必须结算：用 giftAccepted 写${ta}是否收下（true/false）；statePatch 只写这次赠礼引起的关系/恩宠/任务/待续变化（如 relationships 中对${who}的那一条、emperor.contact、plots），不得写才艺、属性成长或与赠礼无关的数值；changes 只列这次赠礼的实际变化。narrative 可写空字符串。`+
       `收不收、加不加好感，由物品品质与来历、双方关系、性情与场合决定；品质只提供更好的起点，不保证收下与好感；关系差、礼过重、犯忌或来路可疑时可以推辞、起疑甚至反感。`+
-      `若此物是主控亲手所做且正是剧情账所系之物，${ta}收下时须同轮以 statePatch.plots 把对应条目 stage 改为"已兑现"，并在"本旬变化"里写任务进度（积分由前端发放，不必写 protagonist.points）。${prevNote}`+
+      `若此物是主控亲手所做且正是剧情账所系之物，${ta}收下时须同轮以 statePatch.plots 把对应条目 stage 改为"已兑现"，并在"本旬变化"里写任务进度（积分由前端发放，不必写 protagonist.points）。${prevNote}${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
   _giftResolve(p,gift){
@@ -3921,6 +3953,7 @@ const Game={
     ensureXunBook();
     UI.closeSheet();
     const who=sceneCtx.who;
+    const note=this.takeActNote();
     const chm=sceneCtx.chamber,sp=pc.skill;
     const act=pc.improv
       ?(chm?(sp==='琴'?'（就着灯影，轻轻抚了一曲）':`（就着灯影，轻轻${sp==='舞'?'旋了':'哼唱了'}一段）`)
@@ -3930,9 +3963,9 @@ const Game={
         :sp==='琴'
           ?(chm?`（移步灯下，轻轻抚了一曲${pc.name}）`:`（起身，当众抚了一曲${pc.name}）`)
           :(chm?`（移步灯下，轻轻唱了一曲${pc.name}）`:`（起身，当众唱了一曲${pc.name}）`);
-    this.bubble('me','',act);
-    this.recordLine('me',pc.improv?(sp==='琴'?'（即席抚了一曲）':`（即席${sp==='舞'?'舞':'唱'}了一段）`):(sp==='琴'?`（抚了一曲${pc.name}）`:`（献上${pc.name}）`));
-    this.requestScene(this.perfMsg(pc,who),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'perform',piece:pc,who,beforeEnergy,cost});
+    this.bubble('me','',act+note);
+    this.recordLine('me',(pc.improv?(sp==='琴'?'（即席抚了一曲）':`（即席${sp==='舞'?'舞':'唱'}了一段）`):(sp==='琴'?`（抚了一曲${pc.name}）`:`（献上${pc.name}）`))+note);
+    this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'perform',piece:pc,who,beforeEnergy,cost});
   },
   sceneImprov(k){ // 没有成曲时即席唱／舞／抚一段
     if(!sceneCtx)return;
@@ -3940,7 +3973,7 @@ const Game={
     const fake={id:null,improv:true,name:names[k]||'即席一段',skill:k,kind:PIECE_SKILLS[k]||'唱段',quality:'寻常',traits:[],mastery:0,description:'',perfCount:0};
     this.scenePerform(fake);
   },
-  perfMsg(pc,who){
+  perfMsg(pc,who,note){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=[
       pc.improv?'':(pc.quality?`品质：${pc.quality}`:''),
@@ -3955,7 +3988,7 @@ const Game={
         :`玩家当着「${who}」的面献上一段${pc.skill==='舞'?'舞':'曲'}——「${pc.name}」${bits?`（${bits}）`:''}。`);
     return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（1—4 段，act/say/quote/narr 规则同前，总长 ≤120 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
-      `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。`+
+      `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
   sceneChess(pieceId){ // 对弈：胜负由前端按棋力与临场乘区掷定，模型只演过程与反应
@@ -3978,17 +4011,18 @@ const Game={
     ensureXunBook();
     UI.closeSheet();
     const who=sceneCtx.who;
-    this.bubble('me','',pc?`（命人摆下棋盘，按${pc.name}里记的旧局，与${dispName(who)}对坐手谈）`:`（命人摆下棋盘，与${dispName(who)}对坐手谈）`);
-    this.recordLine('me',`（与${who}对弈）`);
-    this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result}),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'chess',piece:pc,who,beforeEnergy,cost,result,my,opp});
+    const note=this.takeActNote();
+    this.bubble('me','',(pc?`（命人摆下棋盘，按${pc.name}里记的旧局，与${dispName(who)}对坐手谈）`:`（命人摆下棋盘，与${dispName(who)}对坐手谈）`)+note);
+    this.recordLine('me',`（与${who}对弈）${note}`);
+    this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result},note),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'chess',piece:pc,who,beforeEnergy,cost,result,my,opp});
   },
-  chessMsg(pc,who,info){
+  chessMsg(pc,who,info,note){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const resText={win:'玩家胜',draw:'和局',lose:'玩家负'}[info.result]||'未定';
     return `第${xunNo()}旬剧情对话（对弈）：玩家与「${who}」摆开棋盘，${pc?`以棋谱${pc.name}应局（${pc.quality||'寻常'}，熟练 ${pc.mastery||0}/100，另加 ${info.bonus} 分棋力）`:'空手对弈'}。`+
       `本局胜负已由前端按双方棋力加临场乘区掷定，结果是「${resText}」——玩家棋艺 ${info.my}，对方棋艺约 ${info.opp}。请严格按这个结果演棋局过程与${ta}的反应（落子、沉吟、收官、投子、复盘、旁人观棋皆可），用 scene.parts 呈现（1—4 段，act/say/quote/narr 规则同前，总长 ≤120 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话，也不得改写胜负。`+
       `本轮只结算这局棋，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与棋局无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
-      `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。`+
+      `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
   sceneConsult(pieceId){ // 问诊：持医案或空手搭脉，成败由模型按病情、交情与场合判
@@ -4006,11 +4040,12 @@ const Game={
     ensureXunBook();
     UI.closeSheet();
     const who=sceneCtx.who;
-    this.bubble('me','',pc?`（取出一册亲录的医案${pc.name}，要为${dispName(who)}诊看）`:`（伸手为${dispName(who)}搭脉问诊）`);
-    this.recordLine('me',pc?`（取出医案${pc.name}为${who}诊看）`:`（为${who}问诊）`);
-    this.requestScene(this.consultMsg(pc,who),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'consult',piece:pc,who,beforeEnergy,cost});
+    const note=this.takeActNote();
+    this.bubble('me','',(pc?`（取出一册亲录的医案${pc.name}，要为${dispName(who)}诊看）`:`（伸手为${dispName(who)}搭脉问诊）`)+note);
+    this.recordLine('me',(pc?`（取出医案${pc.name}为${who}诊看）`:`（为${who}问诊）`)+note);
+    this.requestScene(this.consultMsg(pc,who,note),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'consult',piece:pc,who,beforeEnergy,cost});
   },
-  consultMsg(pc,who){
+  consultMsg(pc,who,note){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=pc?[
       pc.quality?`品质：${pc.quality}`:'',
@@ -4021,7 +4056,7 @@ const Game={
     return `第${xunNo()}旬剧情对话（问诊）：玩家要为「${who}」诊看${pc?`，手边有亲录的医案${pc.name}${bits?`（${bits}）`:''}`:'，没有医案可参，只凭所学搭脉'}。`+
       `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（1—4 段，act/say/quote/narr 规则同前，总长 ≤120 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，changes 写"未诊出实证"即可。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。`+
-      `若对方确有病痛且这册医案对得上，可同轮以 statePatch.pending 清掉相应的病痛待续；误诊、当众说破私密病症、或贸然下重药，也可能招忌。`+
+      `若对方确有病痛且这册医案对得上，可同轮以 statePatch.pending 清掉相应的病痛待续；误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
   _perfResolve(p,perf){
