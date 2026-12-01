@@ -2925,12 +2925,12 @@ const Game={
     const tags=tailorSel.tags.slice();
     if(!tags.length){toast('先择一两样风格');return}
     if((Number(s.energy)||0)<TAILOR_ENERGY){toast(`精力不足：制衣要耗 ${TAILOR_ENERGY} 精力`);return}
-    const dup=Appearance.allItems().find(it=>Appearance.owned(p,it.id)&&it.color===fabric.color&&tailorSameTags(it.tags,tags));
+    const dup=Appearance.allItems().find(it=>(it.slot==='top'||it.slot==='bottom')&&Appearance.owned(p,it.id)&&it.color===fabric.color&&tailorSameTags(it.tags,tags));
     if(dup){ // 同色同风格皆已有：女官劝退，不耗料不耗精力
       UI.actResult('尚衣局 · 制衣',`小主已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
       return;
     }
-    const cands=Appearance.allItems().filter(it=>!Appearance.owned(p,it.id));
+    const cands=Appearance.allItems().filter(it=>(it.slot==='top'||it.slot==='bottom')&&!Appearance.owned(p,it.id));
     if(!cands.length){UI.actResult('尚衣局 · 制衣','库里的新样子都裁遍了，尚衣局一时拿不出新花样。',[]);return}
     UI.showBusy('裁衣中','尚衣局的女官捧着料子与绣线，正比着花样裁衣……',true);
     const best=Math.max(...cands.map(it=>tailorScore(it,fabric,tags)));

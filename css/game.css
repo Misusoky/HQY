@@ -238,6 +238,10 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dressing-item[aria-pressed="true"]{background:var(--delta-up);box-shadow:inset 2px 0 var(--cinnabar);color:var(--cinnabar)}
 .dressing-item.previewing{background:var(--card);outline:1px dashed var(--cinnabar);outline-offset:-1px}
 .dressing-item:disabled{opacity:.55}
+.dressing-item.locked{color:var(--ink-soft)}
+.dressing-item.locked img{filter:grayscale(1) saturate(0);opacity:.42}
+.dressing-lock{font-size:11px;color:var(--ink-soft)}
+.dressing-item:not(.locked) .dressing-lock{display:none}
 .dressing-worn{font-size:11px;color:var(--ink-soft)}
 .dressing-item:not([aria-pressed="true"]) .dressing-worn{display:none}
 #dressing button:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
@@ -251,6 +255,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .dress-pop-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px;font-size:12px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
 .dress-pop-row + .dress-pop-row{margin-top:3px}
 .dress-pop-label{color:var(--ink-soft)}
+.dress-unlock{display:block;width:100%;margin-top:8px;text-align:center}
+.dress-unlock:disabled{opacity:.5}
 .dress-verdict{line-height:1.9}
 .dress-verdict-items{margin-top:10px;font-size:12px;color:var(--ink-soft)}
 .tailor-grid{display:flex;flex-wrap:wrap;gap:6px}

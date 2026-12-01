@@ -27,6 +27,11 @@ const Appearance=(()=>{
   const owned=(p,id)=>ensureWardrobe(p).includes(id);
   const grant=(p,id)=>{if(p&&byId(id)&&!owned(p,id))p.wardrobe.push(id);return p?p.wardrobe:[]};
   const allowed=(item,p)=>!!item&&owned(p,item.id)&&(!item.minRank||rankScoreOf(p&&p.rank)>=rankScoreOf(item.minRank));
+  const hairTier=item=>{
+    if(!item||item.slot!=='head'||typeof HAIR_TIERS==='undefined')return null;
+    return HAIR_TIERS[item.hairTier]||null;
+  };
+  const hairTierReady=(item,p)=>{const t=hairTier(item);return !!(t&&p&&rankScoreOf(p.rank)>=rankScoreOf(t.rank))};
   const equippedSlots=slots.filter(({items})=>items.length);
   const gradeOf=t=>(typeof RANK_GRADE!=='undefined'&&RANK_GRADE[t])||t;
   const rangeText=item=>item&&item.lo&&item.hi?gradeOf(item.lo)+'—'+gradeOf(item.hi):'';
@@ -161,5 +166,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {initialAvatar,slots,allItems,byId,STARTERS,ensureWardrobe,owned,grant,TAGS,allowed,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,rankBand,outfitMeta,tagsOk};
+  return {initialAvatar,slots,allItems,byId,STARTERS,ensureWardrobe,owned,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,rankBand,outfitMeta,tagsOk};
 })();
