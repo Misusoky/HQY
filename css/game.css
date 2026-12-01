@@ -364,6 +364,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .destinycard .dc-name{display:block;letter-spacing:.14em;font-size:15px}
 .destinycard .dc-note{display:block;font-size:12px;color:var(--ink-soft);margin-top:4px;letter-spacing:0}
 .destinycard .dc-win{display:block;font-size:13px;line-height:1.7;margin-top:6px;color:var(--ink)}
+.destinycard .dc-buff{display:block;font-size:12px;line-height:1.65;margin-top:3px;color:var(--ink-soft)}
 .dc-k{display:inline-block;margin-right:7px;font-size:11px;letter-spacing:.12em;color:var(--cinnabar)}
 .dream-lead{line-height:1.9;font-size:13px}
 .dream-lead+.dream-lead{margin-top:8px;color:var(--ink-soft)}
@@ -375,6 +376,16 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
 #dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
+#dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}
+#dreamModal.dream-selecting .rm-title{font-size:20px;margin-bottom:4px}
+#dreamModal.dream-selecting .rm-body{font-size:13px;line-height:1.7;margin-bottom:3px}
+#dreamModal.dream-selecting .destinycard{padding:7px 10px;margin:4px 0;line-height:1.5}
+#dreamModal.dream-selecting .destinycard .dc-name{font-size:14px}
+#dreamModal.dream-selecting .destinycard .dc-win{font-size:12px;line-height:1.55;margin-top:3px}
+#dreamModal.dream-selecting .destinycard.sel{background:var(--grain),color-mix(in srgb,var(--card) 82%,var(--cinnabar) 18%)}
+#dreamModal .dream-choice-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
+#dreamModal .dream-choice-foot>span{line-height:1.5}
+#dreamModal .dream-confirm{flex:none;width:auto;min-width:88px;min-height:40px;padding:7px 18px}
 #screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}
 
 /* ---------- 新手教学：透明聚光框只放行当前按钮 ---------- */

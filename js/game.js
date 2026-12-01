@@ -767,6 +767,7 @@ const Game={
   _dreamStart(){ // 先用住处作底讲清时代与入宫，再在梦里摆出三条命途
     phase='PROFILE'; // 剧情读完前藏起顶栏与房间按钮
     this._dreamIndex=0;
+    this._dreamSelected=null;
     $('#screen-main').classList.add('opening-story');
     $('#dreamModal').classList.add('opening-story','on');
     this._dreamRender();
@@ -778,33 +779,49 @@ const Game={
     const i=Math.min(Game._dreamIndex||0,pages.length);
     if(i<pages.length){
       const p=pages[i];
+      $('#dreamModal').classList.remove('dream-selecting');
+      step.classList.remove('dream-choice-foot');
       title.textContent=p.title||'入宫';
       body.innerHTML=`<div>${esc(p.text||'').replace(/\n/g,'<br>')}</div>`;
       ops.innerHTML=`<button class="btn btn-primary" onclick="Game._dreamNext()">${i===pages.length-1?'入梦':'继续'}</button>`;
       step.textContent=`${i+1} / ${pages.length+1}`;
       return;
     }
+    $('#dreamModal').classList.add('dream-selecting');
+    step.classList.add('dream-choice-foot');
     title.textContent='梦中定途';
     const rows=MAIN_LINE_IDS.map(id=>{
       const d=MAIN_LINES[id];
-      return `<button class="destinycard" onclick="Game._dreamChoose('${id}')">`+
+      const gain=[d.buff,String(d.longBuff||'').replace(/^长赐：/,'')].filter(Boolean).join('；');
+      return `<button class="destinycard" type="button" data-destiny="${id}" aria-pressed="false" onclick="Game._dreamPick('${id}')">`+
         `<span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>`+
         `<span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>`+
-        `<span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span>`+
-        `<span class="dc-note"><span class="dc-k">代价</span>${esc(d.cost)}</span></button>`;
+        `<span class="dc-buff"><span class="dc-k">增益</span>${esc(gain)}</span></button>`;
     }).join('');
-    body.innerHTML=`<div class="dream-lead">帐外更漏滴答，你却忽然坠入一片无边的黑。黑暗深处，三缕微光如久候的灯，一盏一盏亮起。</div>
-      <div class="dream-lead">五阶走完即圆满；不设期限，不判失败，只记债。圆满后是否收束进入结局，由你决定。</div>`;
+    body.innerHTML='<div class="dream-lead">黑暗深处，三缕微光如久候的灯，一盏一盏亮起。那道声音请你从中选定一条命途。</div>';
     ops.style.flex='1 1 auto';
     ops.style.minHeight='0';
-    ops.style.overflowY='auto';
+    ops.style.overflowY='visible';
     ops.innerHTML=rows;
-    step.textContent='命途选定后，日后仍有一次改道的机会。';
+    step.innerHTML='<span>日后仍有一次改道的机会。</span><button class="btn btn-primary dream-confirm" id="dreamConfirm" type="button" onclick="Game._dreamConfirm()" disabled>选定</button>';
   },
   _dreamNext(){
     const pages=Game._openingStoryPages||[];
     Game._dreamIndex=Math.min((Game._dreamIndex||0)+1,pages.length);
     this._dreamRender();
+  },
+  _dreamPick(id){
+    if(!MAIN_LINES[id])return;
+    Game._dreamSelected=id;
+    document.querySelectorAll('#dreamOps .destinycard').forEach(card=>{
+      const on=card.dataset.destiny===id;
+      card.classList.toggle('sel',on);card.setAttribute('aria-pressed',on?'true':'false');
+    });
+    const btn=$('#dreamConfirm');if(btn)btn.disabled=false;
+  },
+  _dreamConfirm(){
+    if(!Game._dreamSelected){toast('请先选一条命途');return}
+    this._dreamChoose(Game._dreamSelected);
   },
   _dreamChoose(id){
     if(!MAIN_LINES[id])return;
