@@ -2896,10 +2896,11 @@ function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其�
   const q=Game._questQueue.shift();if(!q)return false;
   UI.showQuestNotice(q);return true;
 }
-function checkPlotNotices(){ // 任务发布/了结：弹窗说明办成条件；只报一次（暗流镜像与命途不走这条）
+function checkPlotNotices(){ // 只在「危机落到头上」与「主线了结」时弹窗；传闻、派系酝酿、支线线索只记账，不派任务
   if(!state||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
-  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  const now=xunSerial(state.time);
+  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&p.stage!=='已作废'); // 暗流镜像、派系棋、已作废一律不弹
   if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
     meta.plotNoticeV1=true;
     meta.seenMain=list.map(p=>p.id);
@@ -2909,14 +2910,18 @@ function checkPlotNotices(){ // 任务发布/了结：弹窗说明办成条件�
   if(!Array.isArray(meta.seenMain))meta.seenMain=list.filter(p=>p.stage==='进行中').map(p=>p.id);
   if(!Array.isArray(meta.ackedMain))meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
   for(const p of list){
-    if(p.stage==='进行中'&&!meta.seenMain.includes(p.id)){
-      queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
-    }else if(p.stage!=='进行中'&&!meta.ackedMain.includes(p.id)){
+    if(p.stage==='进行中'){
+      const b=plotBucketOf(p,now);
+      if(b!=='urgent'&&b!=='long')continue; // 正在办理与传闻：进「要紧事」就好，不弹窗派任务
+      if(!meta.seenMain.includes(p.id))queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
+    }else if(!meta.ackedMain.includes(p.id)){
+      if(p.line!=='主线')continue; // 支线了结只发一条积分提示，不再弹窗
       queueQuest({kind:'done',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,dueText:p.dueText,stage:p.stage});
     }
   }
   flushQuestQueue();
 }
+
 function checkMainQuestNotices(){return checkPlotNotices()}
 function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
   if(!state||!Array.isArray(state.plots))return;

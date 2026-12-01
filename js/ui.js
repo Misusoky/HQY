@@ -529,8 +529,8 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const now=xunSerial(state.time);
-    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&
-      !(state.schemes||[]).some(sc=>sc.id===p.id&&sc.supply&&sc.clueAt>now)).sort((a,b)=>rank(a)-rank(b)); // 同一件事只列一次；暗流镜像不露
+    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&!p.factionId&&
+      !(state.schemes||[]).some(sc=>sc.id===p.id&&sc.supply&&sc.clueAt>now)).sort((a,b)=>rank(a)-rank(b)); // 同一件事只列一次；暗流镜像与派系棋不露（后台演，不派给玩家）
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
@@ -1086,7 +1086,7 @@ const UI={
     const cond=isNew?(q.win||(main?'':q.goal)):''; // 老档没有 win 时退一步用目标说事
     const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    const tip=isNew?'详情在「局面 · 要紧事」里：未追查的线索记在「传闻」，点开可追查，追查后才占办理位。':'已记入大事记。';
+    const tip=isNew?'详情在「局面 · 要紧事」里，点开就能直接办理。':'已记入大事记。';
     $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'要紧事':(main?'长远目标了结':'了结')}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
       ${status}${goal}${row('办成条件',cond)}${due}
