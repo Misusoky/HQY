@@ -4168,11 +4168,12 @@ function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真�
   return s?s+'。':'';
 }
 /* ============================================================ 头像系统
-   「深宫群像 · 古风头像集」assets/avatars/1—43.jpg（34—43 为后补的九张妃嫔像，40 出图有瑕未登记）。
+   「深宫群像 · 古风头像集」assets/avatars/1—47.jpg（34—43 为后补的九张妃嫔像，40 出图有瑕未登记；
+   44—47 为后补的四张帝像，只在开局发像时随机取一张）。
    AVATAR_META 是人工逐张看图后的登记：身份池、性别、适龄区间、适配／相斥性情、外观注记。
    不是按文件名猜的，也不是按性情随机撒的——换图、加图必须先看原图再改这张表。
    发像规则：身份/性别/年龄先过关，再按性情选最合气质的一张；全档不重复。
-   帝只用 1（年轻俊朗）；28 为肥硕老者，已停用，任何角色都不会再分到。 */
+   帝用 1、44—47（年轻俊朗），发像时取一张，之后整档不再换；28 为肥硕老者，已停用，任何角色都不会再分到。 */
 const AV=id=>'assets/avatars/'+id+'.jpg';
 const AVATAR_META={
   1:{cat:'emperor',sex:'m',age:[22,34],persona:['果决','机敏','骄矜','清傲'],avoid:['怯懦','柔婉'],note:'年轻俊朗，金冠龙袍'},
@@ -4216,10 +4217,14 @@ const AVATAR_META={
   39:{cat:'consort',sex:'f',age:[20,27],persona:['爽直','果决','好胜','坚忍'],avoid:['柔婉','怯懦','温厚','淡泊','细腻'],note:'枣红窄袖，红绳圆髻，飒爽'},
   41:{cat:'consort',sex:'f',age:[21,28],persona:['温厚','隐忍','谨慎','细腻'],avoid:['爽直','骄矜','好胜','果决'],note:'青蓝叠领，素簪低髻，带倦意'},
   42:{cat:'consort',sex:'f',age:[15,20],persona:['柔婉','怯懦','细腻','温厚'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'双髻粉花，圆眼怯生'},
-  43:{cat:'consort',sex:'f',age:[25,34],persona:['坚忍','执拗','淡泊','孤傲'],avoid:['风趣','柔婉','怯懦','骄矜','爽直'],note:'藏青素衣，辫髻银簪，目光倔'}
+  43:{cat:'consort',sex:'f',age:[25,34],persona:['坚忍','执拗','淡泊','孤傲'],avoid:['风趣','柔婉','怯懦','骄矜','爽直'],note:'藏青素衣，辫髻银簪，目光倔'},
+  44:{cat:'emperor',sex:'m',age:[21,32],persona:['骄矜','多疑','好胜','机敏'],avoid:['温厚','怯懦','柔婉','淡泊'],note:'玄袍金龙，眉眼上挑，笑里带威'},
+  45:{cat:'emperor',sex:'m',age:[21,32],persona:['温厚','淡泊','谨慎','细腻'],avoid:['骄矜','爽直','好胜','果决'],note:'明黄龙袍，珠冠端正，神色平和'},
+  46:{cat:'emperor',sex:'m',age:[21,32],persona:['果决','机敏','清傲','坚忍'],avoid:['怯懦','柔婉','风趣','温厚'],note:'金袍云龙，眉峰凌厉，目光冷定'},
+  47:{cat:'emperor',sex:'m',age:[21,32],persona:['谨慎','隐忍','淡泊','圆滑'],avoid:['爽直','骄矜','好胜','果决'],note:'玄袍金龙，珠冠素面，神色沉静'}
 };
 const AVATAR_POOLS={
-  emperor:[1],
+  emperor:[1,44,45,46,47],
   prince:[2],
   consortHi:[4,5,6,8,10,11,21,34,35,36,37],
   consort:[7,9,13,15,17,19,20,23,38,39,41,42,43],
@@ -4231,7 +4236,7 @@ const AVATAR_POOLS={
   physician:[31],
   princess:[12,16,25]
 };
-const AVATAR_FALLBACK={emperor:[1],prince:[2],consortHi:[4,5,6,8,10,11,21,34,35,36,37],consort:[7,9,13,15,17,19,20,23,38,39,41,42,43],maid:[14,17,26],matron:[18,22,24,27],princess:[12,16,25],eunuch:[29,30],guard:[32],physician:[31],dowager:[3,33]};
+const AVATAR_FALLBACK={emperor:[1,44,45,46,47],prince:[2],consortHi:[4,5,6,8,10,11,21,34,35,36,37],consort:[7,9,13,15,17,19,20,23,38,39,41,42,43],maid:[14,17,26],matron:[18,22,24,27],princess:[12,16,25],eunuch:[29,30],guard:[32],physician:[31],dowager:[3,33]};
 /* 头像只在本类池内分发；池子不够时，宁可在同类里重复一张脸，也不跨身份借图。
    单向放宽：低位可借高位图（consort→consortHi）、宫女可借掌事图（maid→matron）；反过来不行，高位不穿低位妆。 */
 const AVATAR_GROUPS={consort:['consort','consortHi'],consortHi:['consortHi'],maid:['maid','matron'],matron:['matron']};
@@ -4318,7 +4323,7 @@ function avatarPoolOf(cat,withGroup){ // 本类池（含备用）；withGroup �
 }
 function avatarFitsCat(id,cat){ // 这张图是否本类身份可用：帝/王爷专人专图，其余只认本类池与互通类
   if(!cat)return false;
-  if(cat==='emperor')return id===1;
+  if(cat==='emperor')return (AVATAR_POOLS.emperor||[]).indexOf(id)>=0;
   if(cat==='prince')return id===2;
   if((AVATAR_POOLS[cat]||[]).indexOf(id)>=0)return true;
   return (AVATAR_GROUPS[cat]||[]).some(c=>(AVATAR_POOLS[c]||[]).indexOf(id)>=0);
