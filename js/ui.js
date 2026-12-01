@@ -2116,6 +2116,7 @@ const UI={
     const s=loadSettings();
     return `<div class="sec"><div class="sec-cap">背景音乐</div>
       <div class="setrow"><span class="sk">曲目</span><select onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
+      <div class="setrow"><span class="sk">界面音效</span><select onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
       <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>`;
   },
   paneApi(){

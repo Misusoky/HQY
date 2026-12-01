@@ -4371,6 +4371,7 @@ const Game={
   },
   setFastRoutine(on){const s=loadSettings();s.fastRoutine=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));toast(on?'例行速览已开启':'例行速览已关闭',1800);},
   setTerseRewrite(on){const s=loadSettings();s.terseRewrite=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));toast(on?'去废话重写已开启':'去废话重写已关闭',1800);},
+  setSfx(on){const s=loadSettings();s.sfx=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));if(typeof Sfx!=='undefined')Sfx.setEnabled(!!on);toast(on?'按钮音效已开启':'按钮音效已关闭',1800);},
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     if(p)setPane=p;

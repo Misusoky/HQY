@@ -1,0 +1,53 @@
+/* 按钮音效：统一用 Kenney UI Audio 的 click1（CC0）。
+   只绑真正的按钮；音量压低、连点节流，避免一串叠音。
+   用 WebAudio 的 GainNode 控音量（iOS 上 HTMLAudio 的 volume 不可靠）。
+   设置→音乐「界面音效」（sfx，默认开）可关；单个按钮加 data-nosfx 可静音。 */
+const Sfx=(function(){
+  const SRC='assets/audio/ui/click1.wav';
+  const VOLUME=0.18;
+  let enabled=true,ctx=null,buf=null,loading=null,lastAt=0;
+  try{enabled=loadSettings().sfx!==false}catch(e){}
+  function ensureCtx(){
+    if(ctx)return ctx;
+    try{ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){ctx=null}
+    return ctx;
+  }
+  function load(){
+    if(buf)return Promise.resolve(buf);
+    if(loading)return loading;
+    const c=ensureCtx();if(!c)return Promise.resolve(null);
+    loading=fetch(SRC)
+      .then(r=>r.arrayBuffer())
+      .then(ab=>new Promise((res,rej)=>c.decodeAudioData(ab,res,rej)))
+      .then(b=>{buf=b;return b})
+      .catch(()=>null);
+    return loading;
+  }
+  function fire(){
+    const c=ensureCtx();if(!c||!buf)return;
+    try{
+      if(c.state==='suspended')c.resume().catch(()=>{});
+      const src=c.createBufferSource();src.buffer=buf;
+      const g=c.createGain();g.gain.value=VOLUME;
+      src.connect(g);g.connect(c.destination);src.start(0);
+    }catch(e){}
+  }
+  function play(){
+    if(!enabled)return;
+    const now=Date.now();
+    if(now-lastAt<45)return; // 连点只留一声
+    lastAt=now;
+    if(buf)fire();else load().then(()=>{if(enabled&&buf)fire()});
+  }
+  function setEnabled(on){enabled=!!on}
+  document.addEventListener('click',function(e){
+    if(!enabled)return;
+    const t=e.target&&e.target.closest?e.target.closest('button,[role="button"]'):null;
+    if(!t||t.disabled||t.getAttribute('aria-disabled')==='true'||t.hasAttribute('data-nosfx'))return;
+    play();
+  },true);
+  // 首次交互前把音频读进来，减少第一声的延迟
+  ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{ensureCtx();load()},{once:true,capture:true,passive:true}));
+  try{load()}catch(e){}
+  return {play,setEnabled,isEnabled:()=>enabled,get volume(){return VOLUME},get lastPlayedAt(){return lastAt},get ready(){return !!buf}};
+})();
