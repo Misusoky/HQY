@@ -122,7 +122,55 @@ function advanceTime(t){ // 两旬制日历推进：上旬→同月下旬；下�
   delete t.note;
   return t;
 }
-function applyPatch(patch){
+function sameNpcName(a,b){ // 同一人的称谓／本名互认：好感落账前用它核对是否在场
+  const x=String(a==null?'':a).trim(),y=String(b==null?'':b).trim();
+  if(!x||!y)return false;
+  if(x===y)return true;
+  const cx=(typeof canonicalSceneWho==='function'?canonicalSceneWho(x):'')||x;
+  const cy=(typeof canonicalSceneWho==='function'?canonicalSceneWho(y):'')||y;
+  if(cx===cy)return true;
+  const npcKeys=Object.keys((state&&state.npcs)||{}),relKeys=Object.keys((state&&state.relationships)||{});
+  const core=w=>{ // 「皇后」与「皇后萧氏」这类：一边是称谓、一边是带姓氏的全称
+    if(npcKeys.includes(w)||relKeys.includes(w))return w;
+    const hit=npcKeys.find(k=>k.startsWith(w)||w.startsWith(k))||relKeys.find(k=>k.startsWith(w)||w.startsWith(k));
+    return hit||w;
+  };
+  if(core(x)===core(y))return true;
+  const nx=(state&&state.npcs&&state.npcs[x])||{},ny=(state&&state.npcs&&state.npcs[y])||{};
+  return (!!nx.name&&nx.name===y)||(!!nx.realName&&nx.realName===y)||(!!ny.name&&ny.name===x)||(!!ny.realName&&ny.realName===x);
+}
+function isEmperorRelKey(who){
+  if(typeof UI!=='undefined'&&UI.isEmperorId(who))return true;
+  try{if(who===emperorKey())return true}catch(e){}
+  const r=state&&state.relationships&&state.relationships[who];
+  return !!(r&&typeof r==='object'&&r.type==='宠爱'); // 帝的存档键可能是本名：type 认得就行
+}
+function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、对话对象、拜访／自拟行动点名的人
+  const out=new Set();
+  const add=w=>{
+    const t=String(w==null?'':w).trim();
+    if(!t||(typeof isPlaceholderWho==='function'&&isPlaceholderWho(t)))return;
+    out.add(t);
+    const c=(typeof canonicalSceneWho==='function'?canonicalSceneWho(t):'')||'';
+    if(c)out.add(c);
+  };
+  const sc=payload&&payload.scene;
+  if(sc&&typeof sc==='object'){
+    add(sc.who);
+    if(Array.isArray(sc.speakers))sc.speakers.forEach(add);
+    if(Array.isArray(sc.parts))sc.parts.forEach(pt=>add(pt&&pt.who));
+  }
+  if(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.who)add(sceneCtx.who);
+  if(typeof sceneWhoHint!=='undefined'&&sceneWhoHint)add(sceneWhoHint);
+  return out;
+}
+function relInCast(who,castSet){
+  if(!castSet||!castSet.size)return false;
+  for(const x of castSet)if(sameNpcName(x,who))return true;
+  return false;
+}
+let _relBlockedGains=[]; // 本补丁里被拦下的「不在场却涨好感」，供 finalize 过滤变化条
+function applyPatch(patch,castSet){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
@@ -140,6 +188,7 @@ function applyPatch(patch){
   if(typeof proposedRank==='string'&&proposedRank.trim())patch['protagonist.rank']=proposedRank.trim();
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
+  _relBlockedGains=[];
   let rankChanged=false;
   const buffBefore=relSnapshotNum(); // 命途长赐：本轮结束后统一给上涨的关系补点
   const dgNow=disguiseActive(state); // 本旬易容：旁人认的是这张脸，主控自己的关系与帝前账本旬不动
@@ -262,6 +311,42 @@ function applyPatch(patch){
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[k];
     if(v===undefined||v===null)continue; // 空值不参与结算，避免整块字段被 null 冲掉
+    /* 好感只记在场的人：没有照面、没说上话的人，不上涨好感（下降照常，后果可以隔着宫墙传到）。
+       模型爱在旁白里提一句就顺手加好感，这里直接把没到场的那一笔拦掉，连变化条一起撤。 */
+    if(/^relationships\./.test(k)){
+      const mm=/^relationships\.(.+?)\.(value|type|note)$/.exec(k);
+      const who=mm?mm[1]:k.slice('relationships.'.length);
+      if(mm&&mm[2]==='value'&&!isEmperorRelKey(who)){
+        const cur=getPath(state,k),ov=Number(cur),nv=Number(v);
+        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!relInCast(who,castSet)){
+          _relBlockedGains.push(who);continue;
+        }
+      }
+      if(!mm&&v&&typeof v==='object'&&!Array.isArray(v)){ // relationships.某人 = {value:…}
+        const nv=Number(v.value);
+        const cur=(state.relationships||{})[who];
+        const ov=cur&&typeof cur==='object'?Number(cur.value):Number(cur);
+        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
+          _relBlockedGains.push(who);continue;
+        }
+      }
+    }
+    if(k==='relationships'&&(typeof v!=='object'||Array.isArray(v)))continue; // 整表只能是对象：字符串/数组不接
+    if(k==='relationships'&&v&&typeof v==='object'&&!Array.isArray(v)){ // 整表回写：逐人筛，只留下降、在场与帝
+      const keep={};
+      for(const who in v){
+        const rv=v[who];
+        const nv=rv&&typeof rv==='object'?Number(rv.value):Number(rv);
+        const cur=(state.relationships||{})[who];
+        const ov=cur&&typeof cur==='object'?Number(cur.value):Number(cur);
+        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
+          _relBlockedGains.push(who);continue;
+        }
+        keep[who]=rv;
+      }
+      v=keep;
+      if(!Object.keys(v).length)continue;
+    }
     if(k==='rankPush'){ // 本旬晋位确有进展或受阻：只记旬号，位份由前端核准
       const prog=rankProgOf(state);
       if(v===true||v==='true'||v===1)prog.lastPush=state.turn;
@@ -486,7 +571,12 @@ function finalize(payload,meta){
     const tiBefore=state&&state.protagonist&&state.protagonist.attributes?Number(state.protagonist.attributes['体质']):null;
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
-    const majors=applyPatch(payload.statePatch);
+    const majors=applyPatch(payload.statePatch,castSetOf(payload));
+    if(_relBlockedGains.length&&Array.isArray(payload.changes)){ // 没到场却涨好感的条目已丢：变化条也撤掉，不报假账
+      const blockedNames=new Set();
+      for(const w of _relBlockedGains){blockedNames.add(w);const n=(state.npcs||{})[w];if(n){if(n.name)blockedNames.add(n.name);if(n.realName)blockedNames.add(n.realName)}}
+      payload.changes=payload.changes.filter(c=>!(/好感/.test(String(c))&&[...blockedNames].some(w=>w&&String(c).includes(w))));
+    }
     if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
       payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
     }
@@ -2458,7 +2548,7 @@ const Game={
     const gname=(gift&&gift.item&&gift.item.name)||'礼物';
     const removed=accepted?consumeInventoryRef(gift.item):false;
     try{
-      applyPatch(p.statePatch||{});
+      applyPatch(p.statePatch||{},castSetOf(p));
       applyDossier(p.dossier);
     }catch(e){console.warn('[赠礼] 结算失败',e)}
     flushAcquired(); // 赠礼当场入囊的东西当场报，不攒到下一次结算
@@ -2715,7 +2805,7 @@ const Game={
       try{
         const sp=(p&&p.statePatch)||{},patch={};
         for(const k of ['pending','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
-        if(Object.keys(patch).length){applyPatch(patch);flushAcquired();persistCurrent();markSafe()}
+        if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired();persistCurrent();markSafe()}
       }catch(e){console.warn('[夜话] 留痕失败',e)}
       body.scrollTop=body.scrollHeight;
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
@@ -3662,7 +3752,7 @@ const Game={
     const parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
     try{
-      applyPatch(p.statePatch||{});
+      applyPatch(p.statePatch||{},castSetOf(p));
       applyDossier(p.dossier);
     }catch(e){console.warn('[互动] 结算失败',e)}
     flushAcquired(); // 献艺／问诊当场得的赏赐与回礼当场报

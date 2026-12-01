@@ -3210,8 +3210,6 @@ function resolveNight(prevTurn){
     const id=pick.id,n=state.npcs[id]||{};
     report.kind='npc';report.who=n.name||id;report.rank=n.rank||'';
     unlockNpc(id,'听说');
-    const rel=state.relationships[id];
-    if(rel&&typeof rel==='object'&&typeof rel.value==='number')rel.value=Math.min(100,rel.value+1);
     report.gossip=nightGossip(id,n);
     chamberRecord({turn:state.turn,time:fmtTime(),kind:'npc',who:id,rank:n.rank||'',note:`帝召${id}侍寝`,intent:intent.mode,paid:!!intent.paid});
   }else{
