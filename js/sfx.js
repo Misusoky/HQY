@@ -47,7 +47,7 @@ const Sfx=(function(){
     play();
   },true);
   // 首次交互前把音频读进来，减少第一声的延迟
-  ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{ensureCtx();load()},{once:true,capture:true,passive:true}));
+  ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{const c=ensureCtx();if(c&&c.state==='suspended')c.resume().catch(()=>{});load()},{once:true,capture:true,passive:true}));
   try{load()}catch(e){}
   return {play,setEnabled,isEnabled:()=>enabled,get volume(){return VOLUME},get lastPlayedAt(){return lastAt},get ready(){return !!buf}};
 })();
