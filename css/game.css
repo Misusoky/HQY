@@ -389,7 +389,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}
 
 /* ---------- 新手教学：透明聚光框只放行当前按钮 ---------- */
-.guide-spotlight{position:fixed;z-index:96;display:none;pointer-events:none;border:2px solid #d8b66c;border-radius:5px;box-shadow:0 0 0 9999px rgba(28,23,19,.63),0 0 0 4px rgba(255,246,210,.18),0 4px 18px rgba(0,0,0,.24);transition:left .22s,top .22s,width .22s,height .22s}
+.guide-spotlight{position:fixed;z-index:96;display:none;pointer-events:none;border:2px solid #d8b66c;border-radius:5px;box-shadow:0 0 0 9999px rgba(28,23,19,.63),0 0 0 4px rgba(255,246,210,.18),0 4px 18px rgba(0,0,0,.24)}
 .guide-spotlight.on{display:block}
 .guide-tip{position:fixed;z-index:98;display:none;width:min(328px,calc(100vw - 28px));background:var(--grain),color-mix(in srgb,var(--card) 93%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line-gold);border-left:3px solid var(--cinnabar);border-radius:3px;box-shadow:var(--shadow);padding:14px 15px 12px;pointer-events:none}
 .guide-tip.on{display:block}

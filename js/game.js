@@ -891,11 +891,11 @@ const Game={
       Game._guideTransitionEnd=e=>{
         if(e.propertyName!=='transform'||!e.target.closest||!e.target.closest('#sheet'))return;
         const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-        Game._tutorialPosition(!Game._tutorialTargetOf(now));
+        Game._tutorialPosition(!Game._tutorialTargetOf(now),true);
       };
       document.addEventListener('transitionend',Game._guideTransitionEnd,true);
     }
-    window.addEventListener('resize',Game._guideReposition||(Game._guideReposition=()=>Game._tutorialPosition()));
+    window.addEventListener('resize',Game._guideReposition||(Game._guideReposition=()=>Game._tutorialPosition(!Game._tutorialTarget,true)));
     this.renderTutorial();
   },
   _tutorialPlan(){
@@ -949,7 +949,7 @@ const Game={
     Game._guideSettleTimer=setTimeout(()=>{
       if(!document.body.classList.contains('guide-active'))return;
       const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-      Game._tutorialPosition(!Game._tutorialTargetOf(now));
+      Game._tutorialPosition(!Game._tutorialTargetOf(now),true);
     },340);
     UI.syncGlobalBar();
     markSafe();
@@ -975,18 +975,22 @@ const Game={
       setTimeout(()=>{Game._tutorialIndex++;Game._tutorialStage='open';Game.renderTutorial()},100);
     }
   },
-  _tutorialPosition(center){
+  _tutorialPosition(center,settled){ // settled：面板滑停后重量的那一次，才允许落框
     const tip=$('#guideTip'),spot=$('#guideSpot');if(!tip||!spot)return;
-    tip.classList.add('on');tip.classList.toggle('centered',!!center);
-    if(center){spot.classList.remove('on');tip.style.left='';tip.style.top='';return}
+    tip.classList.toggle('centered',!!center);
+    if(center){spot.classList.remove('on');tip.classList.add('on');tip.style.left='';tip.style.top='';return}
     const el=Game._tutorialTarget&&document.querySelector(Game._tutorialTarget);
-    if(!el){setTimeout(()=>Game._tutorialPosition(false),120);return}
-    const r=el.getBoundingClientRect(),pad=7;
+    if(!el){setTimeout(()=>Game._tutorialPosition(false,settled),120);return}
     const hint=Game._tutorialStage==='close';
-    if(hint&&!r.width&&!r.height){ // 目标此刻不可见（面板未开）：小笺居中，别粘在角落
-      tip.classList.add('centered');spot.classList.remove('on');tip.style.left='';tip.style.top='';return;
+    const inSheet=!!(el.closest&&el.closest('#sheet'));
+    if(hint&&inSheet&&!settled){ // 面板还在往上滑：按钮位置一直在动，等滑停再画框，免得框子先落到半途又飘回来
+      spot.classList.remove('on');tip.classList.remove('on');return;
     }
-    spot.classList.add('on');
+    const r=el.getBoundingClientRect(),pad=7;
+    if(!r.width&&!r.height){ // 目标此刻不可见：不画框（画了只能落在左上角），卡片居中
+      spot.classList.remove('on');tip.classList.add('on','centered');tip.style.left='';tip.style.top='';return;
+    }
+    spot.classList.add('on');tip.classList.add('on');
     spot.style.left=Math.max(4,r.left-pad)+'px';spot.style.top=Math.max(4,r.top-pad)+'px';
     spot.style.width=Math.min(innerWidth-8,r.width+pad*2)+'px';spot.style.height=Math.min(innerHeight-8,r.height+pad*2)+'px';
     tip.style.transform='none';
