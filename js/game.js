@@ -2508,7 +2508,11 @@ const Game={
   openScene(p){
     phase='EVENT_CHOICE';
     const sc=p.scene||{};
-    const who0=sceneSpeaker(p,sc);
+    const parts0=this.sceneParts(sc);
+    let who0=sceneSpeaker(p,sc);
+    // 通报人不是对手：主控自己的宫女只负责通报，来使接手本场（标题、头像、气泡一起换）
+    const outsider=sceneOutsiderOf(parts0,p.narrative,who0);
+    if(outsider&&applyOutsiderOpening(parts0,who0,outsider))who0=outsider;
     sceneCtx={who:canonicalSceneWho(who0)||(isPlaceholderWho(who0)?'':who0)||'宫中来人',round:1,lastOptions:Array.isArray(p.options)?p.options:(Array.isArray(sc.options)?sc.options:[]),offered:[],lines:[],ledger:[],meta:{when:'',where:''},resolveRetried:false,cast:[],
       scheme:Game._pendingScheme||null,schemeDone:false};
     Game._pendingScheme=null; // 只认本场：下一场不继承
@@ -2534,7 +2538,7 @@ const Game={
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
     }
     sceneWhoHint=null; // 说话人已定，兜底提示不再外溢到下一场
-    const parts=this.sceneParts(sc);
+    const parts=parts0;
     const ho=applySceneHandoff(parts,p.narrative,sceneCtx.who); // 开场就是引见/通传：正主已开口就当场交人
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
     this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(parts||[]).map(x=>x.who)].filter(Boolean),`${p.narrative||''} ${sc.where||''}`); // 开场开口的人与旁白里点到的人，算本场在场

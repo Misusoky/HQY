@@ -6457,6 +6457,44 @@ function applySceneHandoff(parts,narr,cur){ // 交人：未标 who 的台词归�
   }
   return to;
 }
+function sceneOutsiderOf(parts,narr,cur){ // 主控的宫女在门口通报、来使才是这一场的对手：从开场把来使认出来
+  const curRaw=String(cur||'').trim();
+  const curW=canonicalSceneWho(curRaw)||curRaw;
+  if(!curW)return '';
+  const mine=((state&&state.protagonist&&state.protagonist.maids)||[]).map(String);
+  if(!mine.includes(curW))return ''; // 只收拾主控自己的宫女：别人的宫人可能就是来使本人
+  const plan=(parts&&Array.isArray(parts.speakers))?parts.speakers:[];
+  for(const w of plan){ // 本轮开口的人里有非宫人：那人就是正主（来使本身也可能是太监，只要不是主控的配属宫人）
+    const c=canonicalSceneWho(String(w||'').trim())||String(w||'').trim();
+    if(c&&c!==curW&&!isPlaceholderWho(c)&&(!isServantWho(c)||!mine.includes(c)))return c;
+  }
+  const txt=[String(narr||''),...(Array.isArray(parts)?parts:[]).map(x=>String((x&&x.text)||''))].join(' ');
+  if(!/(来|到|进|入|求见|传话|传唤|找上门|派来|派了|候在|等在|站在|登门)/.test(txt))return '';
+  if(!/(门口|门前|阶下|廊下|廊那头|进来|进了|到了|站在|候在|等在|堵在|登门|求见|当面|跟前|面前)/.test(txt))return ''; // 只是提起某人，不等于人到场
+  const m=txt.match(/([\u4e00-\u9fa5]{1,4}(?:太监|公公|掌书|掌事|女官|内侍|宦官|嬷嬷|总管))/);
+  if(!m)return '';
+  const name=m[1].replace(/^(这|那|一|几|名|位|个|些|众|小|老|他|她|该)+/,'').replace(/的(?=(太监|公公|掌书|掌事|女官|内侍|宦官|嬷嬷|总管)$)/,'');
+  if(name.length<3||name===curW||/^(太监|公公|嬷嬷|女官)$/.test(name))return '';
+  return name;
+}
+function applyOutsiderOpening(parts,cur,outsider){ // 通报的那一两句仍归宫女，来使接手后面的话；接不下来就不交
+  const arr=Array.isArray(parts)?parts:[];
+  const curW=canonicalSceneWho(cur)||String(cur||'').trim();
+  const loose=arr.filter(x=>x&&(x.type==='say'||x.type==='act')&&(!x.who||isPlaceholderWho(x.who))); // 没标人的段
+  if(loose.filter(x=>x.type==='say').length<2)return false; // 只一句没标人：认不出谁说的，不交
+  let started=false,gaveOut=false;
+  for(const x of arr){
+    if(!x||(x.type!=='say'&&x.type!=='act'))continue;
+    if(x.who&&!isPlaceholderWho(x.who)){if((canonicalSceneWho(x.who)||x.who)===outsider)started=true;continue}
+    const t=String(x.text||'');
+    if(!started&&x.type==='say'&&t.length<=60&&/回禀|通禀|启禀|来禀|来报|报说|传话|传唤|求见|来了|到了|请进/.test(t)){
+      x.who=curW;continue; // 通报／回话那句留给她
+    }
+    if(!started&&x.type==='act'&&!gaveOut){x.who=curW;continue}
+    x.who=outsider;started=true;gaveOut=true;
+  }
+  return gaveOut;
+}
 function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册的人物并归一到称谓 id；认不出返回 ''
   const w=String(who||'').trim();
   if(isPlaceholderWho(w))return '';
