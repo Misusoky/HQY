@@ -499,7 +499,7 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,hit,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,target,hit,seed,mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布＋剧情骰被动触发，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),target,hit,seed,mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布＋剧情骰被动触发，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -2183,46 +2183,43 @@ function factionLandUnopposed(f){ // 到期无人应对：这一步就真落了�
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'无人理会，这一步落了地'}].slice(-4);
   return '忌惮-2';
 }
-function factionTick(){ // 旬首排期：一派一步，落成剧情账；一次只许一家走棋；软挡（节宴/到期/发酵）至多连挡一旬，两旬内必有一步走棋
+function factionTick(){ // 旬首排期：一派一步，本旬当场演，不另立剧情账；一次只许一家走棋
   if(!state||!Array.isArray(state.factions)||!state.factions.length)return null;
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   if((state.turn||0)<(meta.graceTurn||0))return null; // 初入宫缓冲：先让玩家认路
-  if((state.plots||[]).some(p=>p&&p.factionId&&p.stage==='进行中'))return null; // 硬挡：已有派系账在途，账期本身就是这一系的活动
+  for(const f of state.factions)if(f.stepNow!=null&&Number(f.stepNow)!==now){ // 上旬那一步已经演过：按结局升降升级计数，再清掉
+    const last=String(((f.notes||[]).slice(-1)[0]||{}).text||'');
+    if(/挫败|败露|化解|自证|洗清|拆穿|驳倒|夺回|翻回|现形|没成|落空/.test(last))f.esc=0;
+    else f.esc=Math.min(2,(Number(f.esc)||0)+1);
+    f.stepNow=null;f.step='';f.stepLine='';f.stepGoal='';f.stepNext='';
+  }
+  if((state.plots||[]).some(p=>p&&p.factionId&&p.stage==='进行中'))return null; // 旧档遗留的派系账仍在途：先让它走完
+  if(now-(Number(meta.lastFactionMove)||-99)<3)return null; // 派系出手之间留两三旬，别一旬一场
   meta.factionGap=meta.factionGap||0;
   const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
-  const softBlock=festivalOf(state.time)||eligible.some(p=>(p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN)); // 节宴之旬/到期发酵线旬首必弹： normally 不排派系棋
-  if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null} // 软挡连挡两旬后让路：节奏不拖过两旬
+  const softBlock=festivalOf(state.time)||eligible.some(p=>(p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN));
+  if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null}
   else meta.factionGap=0;
   for(const f of state.factions)recalcFactionAttitude(f);
   const ready=state.factions.filter(f=>!f.defunct&&!f.player&&f.leader&&(!f.lastMove||now-(Number(f.lastMove)||0)>=FACTION_MOVE_GAP)); // 自己这一系不另排棋
   if(!ready.length)return null;
   ready.sort((a,b)=>(Number(a.lastMove)||0)-(Number(b.lastMove)||0)); // 最久没动的一派先走
   const f=ready[0],mv=factionMovePick(f);
-  f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;
-  f.stepPlotId='p-faction-'+now;
+  f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;f.stepNext=mv.next||'';
+  f.stepNow=now; // 本旬当场演：事后只记反应，不立账、不进「要紧事」
   f.lastMove=now;f.lastMoveKind=mv.kind;
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:`${mv.title}：${mv.step}`}].slice(-4);
-  const dueText=mv.esc?'三旬内':((now%2)?'四旬内':'三旬内');
-  state.plots=mergePlots(state.plots,[{
-    id:'p-faction-'+now,
-    line:mv.line,
-    title:f.name+'·'+mv.title,
-    stage:'进行中',
-    goal:mv.goal,
-    note:mv.step,
-    next:mv.next||'',
-    dueText,
-    factionId:f.name
-  }],now);
-  try{checkPlotNotices()}catch(e){console.warn('[任务] 派系步提示失败',e)}
+  meta.lastFactionMove=now;
   return f;
 }
+
 function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一步、这一步要落到谁身上；本旬已有主戏时各派只留痕迹
   if(!state||!Array.isArray(state.factions)||!state.factions.length)return '';
   const live=state.factions.filter(f=>!f.defunct);
   const dead=state.factions.filter(f=>f.defunct);
   if(!live.length&&!dead.length)return '';
+  const now=xunSerial(state.time);
   const active=(state.plots||[]).filter(p=>p&&p.factionId&&p.stage==='进行中');
   const rows=live.map(f=>{
     const npc=factionNpc(f.leader);
@@ -2233,16 +2230,16 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
     const due=pl?(pl.latest!=null?serialTimeText(pl.latest):pl.dueText||'缓图'):'';
     return `${f.name}｜领袖 ${f.leader||'未明'}${npc&&npc.rank?`（${npc.rank}${tr?`，${tr}`:''}）`:''}｜${f.stance}·${f.goal||'目标未明'}｜实力 ${f.power}｜对你：${f.attitude}（${factionRelLine(f)}）`
       +`\n  成员：${mem.length?mem.join('、'):'尚无相识的成员'}`
-      +`\n  当前一步：${f.step||'按兵不动'}${pl?`（已立账「${pl.title}」，限期 ${due}前，id=${pl.id}）`:''}`;
+      +(Number(f.stepNow)===now?`\n  本旬出手：${f.step||''}`:(pl?`\n  旧账在途：${pl.title}（限期 ${due}）`:''));
   }).join('\n');
   const own=playerFactionOf();
   const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${own.power}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
-  const anyStep=live.some(f=>f.step);
+  const anyNow=live.some(f=>Number(f.stepNow)===now);
   const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.hit||adj.mainPub||(adj.fest&&!adj.festSoft));
   const rule2=busy
-    ? (anyStep?'本旬主戏已有着落：有“当前一步”的派系也必须在 haremNews 留一条这一步的可见痕迹（谁来了、动了什么、传了什么话）——一句话也算，但必须有：这是主控与玩家知道此事的唯一途径。正戏里不必展开、别逼主控当场表态，清算照旧留给该账到期那一旬。玩家若主动查问、当面应对，照常接戏并可达标兑现（statePatch.plots，stage 改“已兑现”）。':'本旬主戏已有着落，各派按兵不动：只允许在 haremNews 留一条可见痕迹，不得平地起派系冲突。')
-    : (anyStep?'本旬有“当前一步”的派系，必须先在正文或 haremNews 里演出它的可见痕迹（谁来了、动了什么、传了什么话）——一句话也算，但必须有：这是主控与玩家知道此事的唯一途径。不要当旬就逼她当场表态——清算留给该账到期那一旬。玩家若主动查问、当面应对，照常接戏并可达标兑现（statePatch.plots，stage 改“已兑现”）。':'本旬各派按兵不动：只允许在 haremNews 留一条可见痕迹（谁得了差事、谁被赏、谁宫里换了人），不得平地起派系冲突。');
+    ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
+    : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
   return `\n【派系动向·本旬】
 ${rows}${off}
 规矩：

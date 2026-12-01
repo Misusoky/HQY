@@ -1834,7 +1834,7 @@ const Game={
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
     // 本旬插曲：只在大戏之外抽；拜访、来客、节宴、求师、偶遇等自带说话人的场次不抽
-    const bigEvent=!!(adj.hit||adj.target||adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue);
+    const bigEvent=!!(adj.hit||adj.target||adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     const itl=(!bigEvent&&!sceneLike)?drawInterlude(state,{focus,bigEvent:false}):null;
     if(itl){ // 插曲紧跟主控的安排：它是本旬的正事，不是附在别的剧情后面的一句
@@ -2087,7 +2087,7 @@ const Game={
     return {zh,count,hits:hits.slice(0,6),over,tailSum};
   },
   /* 剧情触发判定辅助：裁决是否强制本旬出剧情（到期/超期/剧情骰命中/主线断档/御花园偶遇） */
-  _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||(adj.fest&&!adj.festSoft)||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.hit||adj.mainPub||adj.gardenMeet||adj.empDue))},
+  _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||(adj.fest&&!adj.festSoft)||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.hit||adj.mainPub||adj.gardenMeet||adj.empDue||adj.factionNow))},
   _mandateText(adj,opts){
     if(!adj)return '';
     const names=[];

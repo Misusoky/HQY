@@ -395,6 +395,10 @@ const UI={
         <div class="nd-nm">${esc(p.title)}</div>
         <div class="nd-rk">${esc(PLOT_BUCKETS[bucket]||'')} · ${esc(stageText)} · ${esc(when)}</div>
       </div>
+      <div class="sec"><div class="sec-cap">来龙去脉</div>
+        <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.goal||'尚无说明。')}</div>
+        ${(p.tie||p.earliest!=null)?`<div class="sheet-note">${p.tie?`所系 ${esc(p.tie)}`:''}${(p.tie&&p.earliest!=null)?' · ':''}${p.earliest!=null?`起于 ${esc(serialTimeText(p.earliest))}`:''}</div>`:''}
+      </div>
       <div class="sec"><div class="sec-cap">当前进展</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.note||'尚无进展。')}</div>
       </div>
@@ -516,14 +520,8 @@ const UI={
     UI.renderSheet('命途');
     toast('已定命途：'+d.name,3200);
   },
-  factionWindHtml(){ // 局面里的派系风向：只写主控可知的公开态势，暗中图谋仍归暗流账
-    const fs=state.factions||[];
-    if(!fs.length)return '';
-    const rows=fs.map(f=>`<div class="itemrow"><span>${esc(f.name)}${f.defunct?' · 名存实亡':''}</span><span class="cnt">${esc(f.defunct?'旧人已散':`${f.attitude}（${factionRelLine(f)}）· ${f.step||'按兵不动'}`)}</span></div>`).join('');
-    return `<div class="sec"><div class="sec-cap">派系风向</div>${rows}
-      <div class="setbtns"><button class="btn btn-line" onclick="UI.openFactions()">宫中派系详情</button></div></div>`;
-  },
-  sheetState(){ // 局面：当前局面 + 节令 + 要紧事（迫在眉睫／正在办理／长远目标／传闻）+ 待办 + 命途/大事记
+
+  sheetState(){ // 局面：要紧事（迫在眉睫／正在办理／长远目标／传闻）＋承宠
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
@@ -537,28 +535,15 @@ const UI={
     const pStale=(adj.pendStale||[]).map(x=>pendText(x));
     const pend=(state.pending||[]).map(x=>`<div class="itemrow"><span>${esc(pendText(x))}</span><span class="cnt">${pStale.includes(pendText(x))?'久未办':'缓办'}</span></div>`).join('')||'<div class="sheet-note">暂无待办。</div>';
     const office=state.palaceOffice;
-    const fest=festivalOf(state.time);
-    const soonFest=festivalSoon(state.time);
-    const festSoft=fest&&(ensurePlotMeta().graceTurn||0)>(state.turn||0);
-    const festSec=`<div class="sec"><div class="sec-cap">节令</div>
-        ${fest?`<div class="itemrow"><span>本旬 · ${esc(fest.name)}</span><span class="cnt">${esc(fest.scale)}${festSoft?'·初入宫仅作背景':''}</span></div><div class="sheet-note" style="margin-top:4px">${esc(fest.scene)}</div>`:'<div class="sheet-note">本旬无固定节宴。</div>'}
-        ${soonFest?`<div class="itemrow" style="margin-top:6px"><span>下一场 · ${esc(soonFest.fest.name)}</span><span class="cnt">${esc(festWhen(soonFest.fest))}</span></div>`:''}</div>`;
     const ledger=`${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
       <div class="sec"><div class="sec-cap">正在办理</div>${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||'<div class="sheet-note">暂无在办的事。</div>'}</div>
       <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
       ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
-      <div class="sec"><div class="sec-cap">待办</div>${pend}</div>`;
+      <div class="sec"><div class="sec-cap">待办</div>${pend}</div>
+      <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
     const chamber=this.chamberLedgerHtml();
     const favor=chamber||'<div class="sec"><div class="sheet-note">尚无承宠记档。</div></div>';
-    const now_=`<div class="sec"><div class="sec-cap">当前局面</div>
-        <div class="itemrow"><span>${esc(state.lastNode||'—')}</span></div>
-        ${state.time&&state.time.note?`<div class="itemrow"><span>${esc(state.time.note)}</span></div>`:''}
-        ${state.nextStep?`<div class="itemrow"><span>下一步：${esc(state.nextStep)}</span></div>`:''}</div>
-      ${festSec}
-      ${this.factionWindHtml()}
-      ${this.festPerfHtml()}
-      <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('命途')">${state.mainLine?'命途 · '+esc(MAIN_LINES[state.mainLine.id].name):'命途 · 未定'}</button><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
-    return this.splitPanes('局面',[{k:'时局',html:now_},{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length)||null},{k:'承宠',html:favor}]);
+    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length)||null},{k:'承宠',html:favor}]);
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -2049,6 +2034,7 @@ const UI={
         ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${own.power}</div>
            <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
         : `<button class="npcrow" style="width:100%"${canFound?'':' disabled style="opacity:.45"'} onclick="Game.foundFaction()"><span class="nr-name">自立一系</span><span class="nr-depth">${okRank?'':'须嫔及以上'}　相熟 ${followers.length}/2　银两 ${Math.round(Number(me.silver)||0)}/30　精力 ${Math.round(Number(state.energy)||0)}/10</span></button>`)+
+
       `</div>`;
     if(!fs.length)return seg+'<div class="gongpu-body">'+ownBlock+'<div class="sec"><div class="sheet-note">宫中尚无成形的派系。</div></div></div>';
     const order={敌对:0,压制:1,观望:2,拉拢:3,盟友:4};
@@ -2063,16 +2049,16 @@ const UI={
         if(/皇帝|皇上|太后|皇后/.test(m))return false;
         const sc=rankScoreOf(n.rank);return !(sc>0&&ls>0&&sc>ls);
       });
-      const notes=(f.notes||[]).slice(-1).map(n=>`${n.xun?esc(n.xun)+'　':''}${esc(n.text)}`).join('<br>'); // 最近动向只留一句
+
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
       return `<div class="faccard${f.defunct?' off':''}">
         <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'名存实亡':esc(f.attitude)}</span></div>
-        <div class="fac-meta">领袖 ${esc(f.leader||'未明')}${rk?`（${esc(rk)}${tr?`，${esc(tr)}`:''}）`:''}　·　${esc(f.stance)}${f.goal?`　·　${esc(f.goal)}`:''}</div>
+        <div class="fac-meta">领袖 ${esc(f.leader||'未明')}${rk?`（${esc(rk)}${tr?`，${esc(tr)}`:''}）`:''}　·　${esc(f.stance)}</div>
         ${this.meter('实力',f.power,f.defunct?'m-ink':'m-indigo')}
         ${f.defunct?'':`<div class="rowline"><span class="rk">对你</span><span class="rv num">${esc(f.attitude)}｜${esc(factionRelLine(f))}</span></div>`}
         <div class="rowline"><span class="rk">成员</span><span class="rv">${mem.length?mem.map(m=>esc(m)).join('、'):'尚无相识的成员'}</span></div>
-        ${f.defunct?'':(f.step?`<div class="fac-step"><b>当前一步</b>：${esc(f.step)}</div>`:`<div class="fac-step" style="color:var(--ink-soft)">按兵不动</div>`)}
-        ${notes?`<div class="sheet-note" style="margin-top:8px">最近动向<br>${notes}</div>`:''}
+
+
       </div>`;
     }).join('');
     return seg+'<div class="gongpu-body">'+ownBlock+`<div class="sec"><div class="sec-cap">宫中派系（${fs.filter(f=>!f.defunct).length} 系在世）</div>${cards}</div>
