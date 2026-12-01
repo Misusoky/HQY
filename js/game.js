@@ -649,18 +649,6 @@ function plotUrgency(){ // 只读视角：哪些到期、超期、搁置——�
     pendStale:((state&&state.pending)||[]).filter(x=>(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN)
   };
 }
-function questPointsText(){ // 一条任务兑现能拿多少分：翻手为云另有长赐
-  const bonus=state&&state.mainLine&&state.mainLine.id==='fan'?10:0;
-  const total=QUEST_POINTS+bonus;
-  return bonus?`积分 +${total}（含命途长赐 +${bonus}）`:`积分 +${total}`;
-}
-function questRewardLine(p){ // 剧情详情里写清这条兑现给多少分、有没有发过
-  if(!p)return '';
-  if(String(p.id)===DESTINY_PLOT_ID)return '命途不另计任务积分';
-  if(p.stage==='已兑现')return p.paid?`已发 ${questPointsText()}`:'已了结，未计任务积分';
-  if(p.stage==='已作废')return '未兑现，不发积分';
-  return questPointsText();
-}
 /* ============================================================ 游戏流程 */
 const Game={
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
@@ -1077,7 +1065,6 @@ const Game={
     this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
     return true;
   },
-  openFocus(){if(phase!=='FOCUS_SELECT'&&phase!=='FOCUS_PICK'){toast('请先结束当前旬务');return}gongPane='行事';UI.openSheet('宫务',document.querySelector('.tab[data-tab="宫务"]'))},
   setGongPane(p){if(!['行事','承宠','吩咐','邀请','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   pickDecor(id){ // 装潢：未解锁先花银，已解锁直接换
     if(!state)return;
@@ -3146,14 +3133,6 @@ const Game={
     UI.closeSheet();
     const msg=`第${xunNo()}旬：主控决定插手六宫里这场争执，站到${helpFac}（领袖${helpName}）一边，替她对付${oppFac}（领袖${oppName}）。这一场是玩家主动办事（不占本旬剧情额度）：用 scene 或 narrative 演清主控怎么帮——递话、作证、说项、压对面、拦下差事、在御前或席上表态，任选贴合身份与场面的做法；${helpName}要当场领情，${oppName}要当场记下这笔账。只演过程与结果，不写好感/派系数值（前端结算）。收场给两句旁白气泡即可（hasEvent=false），不另起对谈。`;
     this.round1(msg,`插手·帮${helpName}`,0,{skipDice:true,whoHint:helpName,mode:{kind:'intervene',rivalryId:p.id,side:sideKey,riv:rv}});
-  },
-  foundFaction(){ // 宫谱·派系页的自立入口
-    if(phase!=='FOCUS_SELECT'){toast('此时不便立系');return}
-    const r=foundPlayerFaction();
-    if(!r.ok){toast('尚不能立系：'+r.msg,3200);return}
-    persistCurrent();markSafe();saveToSlot(0,true);
-    UI.updateStatusbar();UI.renderSheet('宫谱');
-    toast('已自立一系：'+r.f.name,3600);
   },
   inviteNpc(who){ // 宫务·行事：递帖相邀，先按成算掷骰；应了才调模型，不应则出写好的回绝
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

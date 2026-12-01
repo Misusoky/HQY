@@ -166,5 +166,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {initialAvatar,slots,allItems,byId,STARTERS,ensureWardrobe,owned,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,rankBand,outfitMeta,tagsOk};
+  return {initialAvatar,slots,allItems,byId,owned,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
 })();

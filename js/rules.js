@@ -1900,23 +1900,6 @@ function factionPowerOf(f,s){
   const mem=((f||{}).members||[]).length;
   return clamp01_100(Math.round(12+Math.min(rk,18)*2+fav*0.2+mem*3));
 }
-function playerFactionOf(s){ // 主控自领的一系
-  const st=s||state,me=st&&st.protagonist;
-  return ((st&&st.factions)||[]).find(f=>f&&!f.defunct&&(f.player||(me&&f.leader===me.name)))||null;
-}
-function playerFactionFollowers(s){ // 能入主控这一系的人：位份不高于她、好感到相熟、仍在走动
-  const st=s||state,me=st&&st.protagonist;if(!me)return [];
-  const ls=rankScoreOf(me.rank),out=[];
-  for(const id in (st.npcs||{})){
-    const n=st.npcs[id];if(!n||!n.known)continue;
-    if(/皇帝|皇上|太后|皇后/.test(id))continue;
-    if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))continue;
-    if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
-    const rk=rankScoreOf(n.rank);if(!(rk>0)||rk>ls)continue;
-    if((relValueOf(id)||0)>=40)out.push(id);
-  }
-  return out;
-}
 function playerFactionName(){ // 系名不能与已有的撞：先取所居宫殿，再退到姓氏
   const me=(state&&state.protagonist)||{};
   const taken=new Set(((state&&state.factions)||[]).map(f=>f&&f.name));
@@ -1929,31 +1912,6 @@ function playerFactionName(){ // 系名不能与已有的撞：先取所居宫�
   let base=cands[0]||'本宫一系',i=2;
   while(taken.has(base+i))i++;
   return base+i;
-}
-function foundPlayerFaction(){ // 自立一系：位至嫔、两个相熟可入系的人、三十两与十点精力
-  if(!state)return {ok:false,msg:'无存档'};
-  const me=state.protagonist||{};
-  if(protagonistFactionOf())return {ok:false,msg:'已在派系之中'};
-  if(rankScoreOf(me.rank)<rankScoreOf('嫔'))return {ok:false,msg:'位份未至嫔'};
-  const followers=playerFactionFollowers();
-  if(followers.length<2)return {ok:false,msg:'相熟可入系者不足两人'};
-  if((Number(me.silver)||0)<30)return {ok:false,msg:'银两不足三十'};
-  if((Number(state.energy)||0)<10)return {ok:false,msg:'精力不足'};
-  me.silver=Number(me.silver)-30;
-  state.energy=Math.max(0,Math.round((Number(state.energy)||0)-10));
-  const ls=rankScoreOf(me.rank),at=me.attributes||{};
-  const ids=followers.slice(0,6);
-  const members=ids.map(id=>(state.npcs[id]||{}).name||id);
-  const f={name:playerFactionName(),leader:me.name,player:true,stance:'主和',goal:'把这一系人站稳，替自己看住六宫',
-    power:clamp01_100(Math.round(18+Math.min(ls,18)*2+(Number(at['忌惮'])||0)/5+members.length*3)),
-    attitude:'盟友',members,step:'',stepLine:'支线',stepGoal:'',lastMove:xunSerial(state.time),lastMoveKind:'',
-    notes:[{xun:fmtTime(),text:'自立一系'+(members.length?'：'+members.join('、')+'先后来投':'')}],defunct:false};
-  state.factions=state.factions||[];
-  state.factions.push(f);
-  for(const id of ids){const n=state.npcs[id];if(n)n.faction=f.name}
-  chronicleAdd('自立一系：'+f.name+(members.length?'，'+members.join('、')+'入系':''));
-  logXunAction('自立一系');
-  return {ok:true,f};
 }
 function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系的旧人，可能另立门户
   if(!state)return null;
@@ -2440,10 +2398,6 @@ function mlFanOwnSet(s){
   }
   return own;
 }
-function mlFanRankOf(s,who){
-  const n=((s||{}).npcs||{})[who]||Object.values((s||{}).npcs||{}).find(x=>x&&(x.name===who||x.realName===who));
-  return rankScoreOf((n&&n.rank)||rankTitleOf(who));
-}
 function mlFanActiveOf(s,who,n,names){
   if(n&&(n.alive===false||n.dead))return false;
   if(n&&/已死|身死|亡故/.test(String(n.life||'')))return false;
@@ -2633,7 +2587,6 @@ const MAIN_LINES={
 };
 const MAIN_LINE_IDS=['tong','an','fan'];
 
-function mainLineDef(){const ml=state&&state.mainLine;return ml?MAIN_LINES[ml.id]||null:null}
 function mlStageCheck(s,ml){
   if(!s||!ml)return null;
   const d=MAIN_LINES[ml.id];if(!d)return null;
@@ -4422,14 +4375,6 @@ function normalizePersona(list){ // 去重、归并近义、剔除相斥；保�
 function addPersonaTrait(list,t){ // 档案增补：只收相容的新词条
   const out=normalizePersona(list),c=personaCanon(t);
   if(c&&!out.includes(c)&&personaCompatible(out,c))out.push(c);
-  return out;
-}
-function rollPersona(n){ // 开局随机：从固定词表中抽 1—3 项相容词条
-  const out=[];
-  for(const t of wlShuffle(PERSONA_ALL)){
-    if(out.length>=(n||2))break;
-    if(personaCompatible(out,t))out.push(t);
-  }
   return out;
 }
 function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真实性情描述，保证两层同源

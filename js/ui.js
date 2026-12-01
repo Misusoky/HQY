@@ -2000,7 +2000,6 @@ const UI={
     return `<div style="display:flex;align-items:center;gap:8px"><div class="segline" style="flex:1">${b('人物','人物')}${b('派系','派系')}</div>${gongpuPane==='派系'?'<button type="button" class="minibtn" onclick="UI.goSheet(\'派系规则\')">规则</button>':''}</div>`;
   },
   setGongpuPane(p){gongpuPane=(p==='派系')?'派系':'人物';UI.renderSheet('宫谱')},
-  openFactions(){gongpuPane='派系';UI.goSheet('宫谱')},
   sheetNpcs(){
     const seg=this.gongpuSeg();
     const npcs=state.npcs||{};
@@ -2185,13 +2184,6 @@ const UI={
       <button onclick="location.reload()">回到主界面</button>
     </div>
     ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():this.paneApi()}`;
-  },
-  paneEscape(){
-    const hasState=!!state;
-    return `<div class="sec"><div class="sec-cap">脱离卡死</div>
-      <div class="sheet-note" style="margin-top:0">中止当前生成并回到住处；本次未落定的变化一并退还，已结算的旬不回退。</div>
-      <div class="setbtns"><button class="btn btn-primary" onclick="Game.escapeStuck()" ${hasState?'':'disabled'}>脱离卡死</button></div>
-      <div class="sheet-note">${hasState?(safePoint?'可退回本次操作前。':'进入对局后会记录落定点。'):'尚未开局。'}</div></div>`;
   },
   paneBgm(){
     const s=loadSettings();
