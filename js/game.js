@@ -909,7 +909,6 @@ const Game={
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
-      {selector:'#hsAllowance',title:'月份例',text:'每月可领一次月俸、手作材料与食材。按钮上有红点时，记得来领。',info:true,next:'继续'},
       {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
       {selector:'#hsDressing',title:'梳妆',text:'在这里更换发饰、上衣与裙装。位份不同，穿戴的分寸也不同。',close:'#dressing .dressing-back'},
       {selector:'#hsSkills',title:'才艺修习',text:'从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
