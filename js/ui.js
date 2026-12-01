@@ -183,7 +183,10 @@ const UI={
     }
     const fest=festivalOf(state.time);
     const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）——座次、仪注与席上机缘见「局面」。</div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+
+    const supply=(state.schemes||[]).find(sc=>sc&&sc.supply&&!sc.done&&sc.clueAt<=xunSerial(state.time));
+    const supplySec=supply?`<div class="sec"><div class="sec-cap">份例案</div>
+        <button class="npcrow" onclick="Game.openSupplyCase('${esc(supply.id)}')"><span class="nr-name">内务府领用簿</span><span class="nr-depth">${supply.supply.penalty?'份例暂扣 · 可申辩':'去应对'}</span></button></div>`:'';
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+supplySec+
       `<div class="sec"><div class="sec-cap">自己安排一件</div>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
@@ -369,7 +372,6 @@ const UI={
     repairPlotTimes(); // 旧档里模型瞎写的「起于/限期」按 dueText 纠正后再显示
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p)return back+'<div class="sec"><div class="sheet-note">这条已不在账上。</div></div>';
-    const supply=(state.schemes||[]).find(sc=>sc.id===p.id&&sc.supply&&!sc.done&&sc.clueAt<=xunSerial(state.time));
     const now=xunSerial(state.time);
     const left=p.latest!=null?p.latest-now:null;
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
@@ -395,18 +397,17 @@ const UI={
       ${nextSec}
       ${p.note?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note" style="margin:0;line-height:1.9">${esc(p.note)}</div></div>`:''}
       ${logSec}
-      ${supply?`<div class="setbtns"><button class="btn btn-primary" onclick="Game.openSupplyCase('${esc(supply.id)}')">查办份例案</button></div>`:''}
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
       ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" onclick="UI.dropPlot('${esc(p.id)}')">与实情不符，作废此条</button></div>`:''}`;
   },
   sheetSupplyCase(){
     const sc=(state.schemes||[]).find(x=>x.id===Game._supplyId&&x.supply);
-    if(!sc)return '<div class="sheet-note">尚无份例案。</div>';
+    if(!sc)return `<button class="backbtn" onclick="UI.openSheet('宫务')">◀ 返回宫务</button><div class="sheet-note">尚无份例案。</div>`;
     const c=sc.supply,now=xunSerial(state.time),hearing=now>=sc.fireAt;
     const button=(action,label,enabled)=>enabled?`<div class="setbtns"><button type="button" class="btn btn-line" onclick="Game.supplyCaseAction('${action}')">${label}</button></div>`:'';
     const has=name=>(state.inventory||[]).some(it=>it.name===name&&it.count>0);
     const context=sc.done?'已结案':c.penalty?'份例暂扣 · 可申辩':hearing?'内务府正在等你答话。':'领用簿多了一笔你没有领过的绸缎，押的是你宫里的印。';
-    return `<div class="sec"><div class="sec-cap">份例账上的栽赃</div>
+    return `<button class="backbtn" onclick="UI.openSheet('宫务')">◀ 返回宫务</button><div class="sec"><div class="sec-cap">份例账上的栽赃</div>
       <div class="sheet-note">${esc(context)}</div>
       ${c.resultText?`<div class="sheet-note">${esc(c.resultText)}</div>`:''}
       ${sc.done?'':`<div class="itemrow">结案限期<span class="cnt">${esc(serialTimeText(sc.fireAt+1))}</span></div>
