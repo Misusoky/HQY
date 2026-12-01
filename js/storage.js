@@ -162,8 +162,58 @@ function ensureNpcRealNames(s){ // 幂等：已有本名不动，缺的按名讳
     n.realName=npcRealName(n,used)||n.name||id;
   }
 }
+function sameNpcArchive(a,b){ // 只从同一局的自动/手动档回捞人物，不串到别的主控存档
+  const ap=a&&a.protagonist||{},bp=b&&b.protagonist||{},aw=a&&a.world||{},bw=b&&b.world||{};
+  if(!ap.name||ap.name!==bp.name)return false;
+  const ae=aw.emperor&&aw.emperor.name,be=bw.emperor&&bw.emperor.name;
+  return (!ae||!be||ae===be)&&(!aw.dynasty||!bw.dynasty||aw.dynasty===bw.dynasty);
+}
+function recoveredNpcShell(name,rank,known){
+  return {known:known!==false,metAt:'旧档恢复',name,realName:'',rank:rank||'',faction:'',age:null,
+    profile:{traits:[],biography:[],impressions:{},recent:[],depth:'听说'},hidden:{}};
+}
+function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回捞同局快照，再按世界账本补最小档案
+  let best=null,bestN=0;
+  try{
+    for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
+      const raw=JSON.parse(localStorage.getItem(key)||'null'),cs=raw&&raw.state,cn=cs&&cs.npcs;
+      if(!sameNpcArchive(s,cs)||!cn||typeof cn!=='object'||Array.isArray(cn))continue;
+      const n=Object.keys(cn).length;if(n>bestN){best=cn;bestN=n}
+    }
+  }catch(e){console.warn('[人物档案] 回捞快照失败',e)}
+  if(bestN){s.npcs=JSON.parse(JSON.stringify(best));return bestN}
+  const npcs=s.npcs||(s.npcs={}),world=s.world||{},rels=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
+  const add=(name,rank,known=true)=>{name=String(name||'').trim();if(name&&!npcs[name])npcs[name]=recoveredNpcShell(name,rank,known)};
+  const rankOf=name=>{name=String(name||'');if(/皇后/.test(name))return'皇后';return HAREM_TITLE_WORDS.find(t=>name.includes(t))||''};
+  add('皇帝','皇帝');
+  if(world.dowager)add('太后','太后');
+  const heirs=Array.isArray(s.heirs)?s.heirs:[];
+  for(const h of heirs)add(h&&h.name,(h&&h.gender)||'皇嗣',false);
+  for(const m of ((s.protagonist&&s.protagonist.maids)||[]))add(m,'宫女');
+  const servantRanks=['太监总管','侍卫总领','掌事姑姑','太医'];
+  (Array.isArray(world.keyServants)?world.keyServants:[]).forEach((n,i)=>add(n,servantRanks[i]||'宫人',false));
+  add(world.mainConsort,rankOf(world.mainConsort));
+  for(const f of (Array.isArray(world.factionLeaders)?world.factionLeaders:[])){add(f&&f.leader,rankOf(f&&f.leader));if(f&&f.leader&&npcs[f.leader])npcs[f.leader].faction=f.name||''}
+  for(const f of (Array.isArray(s.factions)?s.factions:[])){
+    add(f&&f.leader,rankOf(f&&f.leader));
+    for(const m of (Array.isArray(f&&f.members)?f.members:[]))add(m,rankOf(m));
+  }
+  for(const x of (Array.isArray(s.secrets)?s.secrets:[]))add(x&&x.who,rankOf(x&&x.who)); // 隐秘账保留了原人物名单，可多找回未入关系簿的姆嫔
+  for(const name in ((s.npcGoalCards&&typeof s.npcGoalCards==='object')?s.npcGoalCards:{}))add(name,rankOf(name));
+  for(const sc of (Array.isArray(s.schemes)?s.schemes:[]))add(sc&&sc.who,rankOf(sc&&sc.who));
+  for(const name in rels){
+    let rank='';
+    if(/^(\u7687\u5e1d|\u7687\u4e0a|\u965b\u4e0b|\u5723\u4e0a)$/.test(name))rank='皇帝';
+    else if(/\u592a\u540e/.test(name))rank='太后';
+    else rank=rankOf(name);
+    add(name,rank);
+  }
+  return Object.keys(npcs).length;
+}
 function normalizeState(s){
-  s.npcs=(s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs))?s.npcs:{};
+  const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
+  s.npcs=npcRegistryOk?s.npcs:{};
+  if(!npcRegistryOk)repairNpcRegistry(s);
   ensureDecor(s); // 装潢：旧档/新档补默认房间
   s.items=(s.items&&typeof s.items==='object')?s.items:{};
   s.relationships=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};

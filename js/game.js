@@ -148,6 +148,7 @@ function applyPatch(patch){
   if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
   for(const k in patch){
     if(k==='log')continue;
+    if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
     if(k==='mainBeat'){mainLineNoteBeat(patch[k]);continue} // 命途关目：模型演完后报 id，前端校验后落账
@@ -1656,7 +1657,23 @@ const Game={
         const fixMsg=msg+`\n【纠正】前端剧情裁决已裁定本旬必须触发剧情（${this._mandateText(adj,opts)}），你却输出 hasEvent=false。请重新输出完整 JSON：hasEvent=true，用剧情对话 scene 结构呈现本轮剧情（scene.state="ongoing"、scene.parts 按语义分段：act 写对方动作神态，say 写对方台词，quote 写转述他人原话，narr 只写其他人物与客观场面，台词都不带引号、不按标点硬切；顶层 options 给 2—4 个接话选项），停下等待玩家应对、不结算后果；本旬养成过程简要并入 narrative。`;
         lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
         UI.showBusy('铺排中','正在重新生成剧情……',true);
-        return callModel(fixMsg,{kind:'event'}).then(raw2=>settle(parsePayload(raw2)));
+        return callModel(fixMsg,{kind:'event'}).then(raw2=>{
+          const p2=parsePayload(raw2);
+          if(adj.gardenMeet&&this._gardenMeetMissed(p2,adj.gardenMeet))this._ensureGardenMeet(p2,adj.gardenMeet);
+          settle(p2);
+        });
+      }
+      const gardenMiss=adj.gardenMeet&&this._gardenMeetMissed(p0,adj.gardenMeet); // 标题是偶遇对象、却只写散步旁白：不算真遇见
+      if(gardenMiss){
+        const who=adj.gardenMeet;
+        const fixMsg=msg+`\n【纠正】上一版虽标了御花园偶遇「${who}」，但对方没有真正现身开口，只写了主控散步看景。请重写完整 JSON：hasEvent=true，scene.who 写「${who}」，scene.parts 至少包含一段 ${who} 的 act 和一段亲口对主控说的 say，顶层 options 给 2—4 个围绕这次照面的接话选项；不得再用看花、望楼、自言自语冒充偶遇，不结算后果。`;
+        lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
+        UI.showBusy('铺排中','正在重写这次偶遇……',true);
+        return callModel(fixMsg,{kind:'event'}).then(raw2=>{
+          const p2=parsePayload(raw2);
+          if(this._gardenMeetMissed(p2,who))this._ensureGardenMeet(p2,who); // 兼容不守约的模型：前端最终保证对方确实开口
+          settle(p2);
+        });
       }
       const stranger=this._strangerDemand(p0); // 生人一开口就派差事：与交情不符，纠正一次
       if(stranger){
@@ -1668,6 +1685,34 @@ const Game={
       }
       settle(p0);
     }).catch(e=>{UI.hideBusy();this.handleCallErr(e)});
+  },
+  /* 御花园强制偶遇不只看 scene.who：目标人物至少要有一句亲口台词 */
+  _gardenMeetMissed(p,who){
+    if(!p||!p.hasEvent||!p.scene)return true;
+    const sc=p.scene,parts=this.sceneParts(sc)||[];
+    const same=(a,b)=>{
+      if(typeof UI!=='undefined'&&UI.isEmperorId(a)&&UI.isEmperorId(b))return true;
+      const ca=canonicalSceneWho(a)||String(a||'').trim(),cb=canonicalSceneWho(b)||String(b||'').trim();
+      return !!ca&&ca===cb;
+    };
+    const main=sceneSpeaker(p,sc);
+    if(!same(main,who))return true;
+    if(parts.some(x=>x&&x.type==='say'&&same(isPlaceholderWho(x.who)?main:x.who,who)&&String(x.text||'').trim()))return false;
+    return !(!parts.length&&String(sc.line||sc.text||sc.dialogue||'').trim()); // 旧协议 line 也算对方开口
+  },
+  _ensureGardenMeet(p,who){
+    const emp=typeof UI!=='undefined'&&UI.isEmperorId(who);
+    p.hasEvent=true;
+    p.scene={state:'ongoing',who,where:'御花园',when:fmtTime(),parts:[
+      {type:'act',who,text:emp?'仪仗在花径尽头停下，他抬手免了你的礼，目光在你身上略停一瞬':'对方沿花径走来，在你面前停下脚步'},
+      {type:'say',who,text:emp?'抬起头来。你既到了御花园，方才在看什么？':'真巧，你也到园中来了。方才在看什么？'}
+    ]};
+    p.options=[
+      {text:'照实说起方才所见的花木'},
+      {text:'先请安行礼，谨慎听他接下来的话'},
+      {text:'说自己只是随意走走，顺势观察他的神色'}
+    ];
+    return p;
   },
   /* 交情不到的人不得先开口请主控做事：开场台词里出现派差、借物、代笔这类请求就重写一次 */
   _strangerDemand(p){
