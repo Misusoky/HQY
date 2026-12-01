@@ -383,6 +383,9 @@ const UI={
     const cost=focusEnergyCost('宫务');
     let actions='';
     if(destiny)actions='';
+    else if(p.rivalry)actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.intervene('${esc(p.id)}','a')">帮 ${esc(p.rivalry.sideA||p.rivalry.a||'')} · ${INTERVENE_ENERGY} 精力</button></div>
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.intervene('${esc(p.id)}','b')">帮 ${esc(p.rivalry.sideB||p.rivalry.b||'')}</button></div>
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">不插手，先观望</button></div>`;
     else if(bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotChase('${esc(p.id)}')">追查，立为在办</button></div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不追查</button></div>`;
     else if(supply)actions=`${this.supplyActionRows(supply)}
@@ -1150,6 +1153,7 @@ const UI={
     else if(name==='子女')B.innerHTML=this.sheetHeirs();
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
     else if(name==='宫谱'||name==='人物')B.innerHTML=(gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs());
+    else if(name==='派系规则')B.innerHTML=this.sheetFactionRules();
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
@@ -1993,7 +1997,7 @@ const UI={
   },
   gongpuSeg(){
     const b=(k,label)=>`<button class="seg ${gongpuPane===k?'on':''}" onclick="UI.setGongpuPane('${k}')">${label}</button>`;
-    return `<div class="segline">${b('人物','人物')}${b('派系','派系')}</div>`;
+    return `<div style="display:flex;align-items:center;gap:8px"><div class="segline" style="flex:1">${b('人物','人物')}${b('派系','派系')}</div>${gongpuPane==='派系'?'<button type="button" class="minibtn" onclick="UI.goSheet(\'派系规则\')">规则</button>':''}</div>`;
   },
   setGongpuPane(p){gongpuPane=(p==='派系')?'派系':'人物';UI.renderSheet('宫谱')},
   openFactions(){gongpuPane='派系';UI.goSheet('宫谱')},
@@ -2025,15 +2029,19 @@ const UI={
     const fs=(state.factions||[]).slice();
     const seg=this.gongpuSeg();
     const me=state.protagonist||{};
-    const own=playerFactionOf();
-    const followers=playerFactionFollowers();
-    const okRank=rankScoreOf(me.rank)>=rankScoreOf('嫔');
-    const canFound=!own&&okRank&&followers.length>=2&&(Number(me.silver)||0)>=30&&(Number(state.energy)||0)>=10;
+    const own=protagonistFactionOf();
+    const ledByMe=own&&(own.player||own.leader===me.name);
+
+
+
     const ownBlock=`<div class="sec"><div class="sec-cap">你自己</div>`+
       (own
-        ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${own.power}</div>
-           <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
-        : `<button class="npcrow" style="width:100%"${canFound?'':' disabled style="opacity:.45"'} onclick="Game.foundFaction()"><span class="nr-name">自立一系</span><span class="nr-depth">${okRank?'':'须嫔及以上'}　相熟 ${followers.length}/2　银两 ${Math.round(Number(me.silver)||0)}/30　精力 ${Math.round(Number(state.energy)||0)}/10</span></button>`)+
+        ? (ledByMe
+            ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${own.power}</div>
+               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
+            : `<div class="fac-meta">已入 ${esc(own.name)}　·　领袖 ${esc(own.leader)}　·　实力 ${own.power}</div>
+               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`)
+        : `<div class="sheet-note">尚未入派系：忌惮 >50 且与未入派的妃嫔好感 >50，会自动与她自立一系；与某派系关系值 ≥50，会自动加入该派系（位份高过其领袖则不入）。</div>`)+
 
       `</div>`;
     if(!fs.length)return seg+'<div class="gongpu-body">'+ownBlock+'<div class="sec"><div class="sheet-note">宫中尚无成形的派系。</div></div></div>';
@@ -2063,6 +2071,19 @@ const UI={
     }).join('');
     return seg+'<div class="gongpu-body">'+ownBlock+`<div class="sec"><div class="sec-cap">宫中派系（${fs.filter(f=>!f.defunct).length} 系在世）</div>${cards}</div>
       <div class="sheet-note">只列听说过的成员。</div>`+'</div>';
+  },
+  sheetFactionRules(){ // 派系数值判断规则：只讲门槛与算法
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回派系</button>
+    <div class="sec"><div class="sec-cap">对你的关系值</div>
+      <div class="sheet-note" style="line-height:1.9">以「首领好感 ×0.6 ＋ 相识成员平均好感 ×0.4」折算，再按这一系近期真对你动过手的次数往下压：近四旬每次 −18，更早每次 −4。</div></div>
+    <div class="sec"><div class="sec-cap">自动入系</div>
+      <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥50，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
+    <div class="sec"><div class="sec-cap">自动自立</div>
+      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥50，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
+    <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
+      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「局面 · 要紧事 · 传闻」里可见。插手助一方：帮的一边好感 +10~15、实力 +2~4；对立派好感 −6~10、实力 −2~4，两边大体相抵。</div></div>
+    <div class="sec"><div class="sec-cap">态度五档</div>
+      <div class="sheet-note" style="line-height:1.9">盟友／拉拢／观望／压制／敌对。近四旬动过手至少「压制」，近四旬两次或远八旬三次即「敌对」；只有关系转亲厚才从「敌对」松一档。</div></div>`;
   },
   mindSection(id){ // 对方对你：默认不可知；印象位即按钮，点击即耗读心笺一张即时生成，不落档
     const ta=npcSexOf(state,id)==='m'?'他':'她';

@@ -232,9 +232,12 @@ function applyPatch(patch,castSet){
         }
         if(FACTION_ATTITUDES.includes(v.attitude))f.attitude=v.attitude;
         if(Array.isArray(v.members)){
+          const meName=String((state.protagonist||{}).name||'').trim();
+          const wasMember=!!meName&&(f.members||[]).includes(meName); // 主控已入这一系：模型回写成员时不得把她挤掉
           const known=new Set([...Object.keys(state.npcs||{}).map(id=>((state.npcs[id]||{}).name||id)),...Object.keys(state.relationships||{})]);
           f.members=[...new Set(v.members.map(String).filter(m=>known.has(m)))].slice(0,12);
           pruneFactionMembers(f,state); // 位份高于领袖的、帝后太后，一律不进成员
+          if(wasMember&&meName&&!f.members.includes(meName)&&f.leader!==meName)f.members.push(meName);
         }
         if(v.step!=null)f.step=String(v.step).slice(0,90);
         if(v.note)f.notes=[...(f.notes||[]),{xun:fmtTime(),text:String(v.note).slice(0,90)}].slice(-4);
@@ -572,6 +575,11 @@ function xunSummaryHtml(){
 function finalize(payload,meta){
   let ok=true;
   try{
+    const intrv=meta&&meta.opts&&meta.opts.mode&&meta.opts.mode.kind==='intervene'?meta.opts.mode:null;
+    if(intrv&&payload&&payload.statePatch&&typeof payload.statePatch==='object'){ // 插手派系争斗：好感与派系数值由前端落账，模型只演过程，回写一律不认
+      delete payload.statePatch.relationships;
+      for(const k of Object.keys(payload.statePatch))if(k.indexOf('relationships.')===0||k.indexOf('factions')===0)delete payload.statePatch[k];
+    }
     const tiBefore=state&&state.protagonist&&state.protagonist.attributes?Number(state.protagonist.attributes['体质']):null;
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
@@ -583,6 +591,11 @@ function finalize(payload,meta){
     }
     if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
       payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
+    }
+    if(intrv){ // 插手派系争斗：前端落账（帮的一边大幅加、对面减，实力此消彼长）
+      let ivCh=[];
+      try{ivCh=withDeltas(()=>applyIntervention(intrv))||[]}catch(e){console.warn('[派系互斗] 插手结算失败',e)}
+      if(ivCh.length&&Array.isArray(payload.changes))payload.changes=payload.changes.concat(ivCh);
     }
     try{mainLineAfterSettle()}catch(e){console.warn('[命途] 过阶检查失败',e)} // 数值与关目都到了就进下一阶；剧情账主线条目在前端维护
     for(const p of (state.plots||[]).filter(x=>x.line==='主线')){
@@ -1580,6 +1593,8 @@ const Game={
     resetXunBook(); // 新的一旬从零开始记账
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     try{factionTick()}catch(e){console.warn('[派系] 排期失败',e)} // 派系：一派一步，落成剧情账；本旬不用则静默
+    try{factionRivalryTick()}catch(e){console.warn('[派系互斗] 排期失败',e)} // 两派之间自己起一场：写成传闻，主控可插手
+    try{autoFactionSync()}catch(e){console.warn('[派系] 自动入系/自立失败',e)} // 忌惮与好感到位：自动入系或自立
     persistCurrent();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
     UI.goHome();
@@ -1855,7 +1870,7 @@ const Game={
       UI.hideBusy();
       soldNotes=[];lastUseIdx=null;
       if(Game._festSerial!=null){state.lastFestSerial=Game._festSerial;Game._festSerial=null} // 节宴已演：记旬号，同旬后续行动不再重复摆宴
-      finalize(p,{focus,adj});
+      finalize(p,{focus,adj,opts});
       if(adj.seed&&adj.seed.plotId){ // 引子牌：模型漏立账时前端补一条，免得这张牌演完就散
         const wrote=!!(p.statePatch&&p.statePatch.plots&&(!Array.isArray(p.statePatch.plots)||p.statePatch.plots.length));
         const et=(adj.seed.entry&&adj.seed.entry.title)||adj.seed.title||'';
@@ -2531,7 +2546,7 @@ const Game={
     }
     { // 戏核：每轮都带上"要争什么、谁在阻止、失败失去什么"，模型才不会靠琐事续命
       const adj=Game._lastAdj||{};
-      const plot=adj.target||[...(adj.overdue||[]),...(adj.due||[]),...(adj.stale||[])][0]||null;
+      const plot=Game._lastPlot||adj.target||[...(adj.overdue||[]),...(adj.due||[]),...(adj.stale||[])][0]||null;
       const sch=sceneCtx.scheme, fest=adj.fest||null;
       const kind=sch?'scheme':plot?'plot':fest?'festival':adj.gardenMeet?'encounter':'social';
       const lowRel=!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))&&(function(){const t=relTier(sceneCtx.who);return t.key==='new'||t.key==='cold'||t.key==='feud'})(); // 交情不到：本场不得由对方开口求助
@@ -2543,6 +2558,7 @@ const Game={
       else if(kind==='encounter'){opponent=who0;question=`与${who0}的这次偶遇：主控想弄清什么、留下什么印象，对方的态度如何；说错话会失去什么？${lowRel?'（生人照面：只演彼此打量、试探与遮掩，她不向主控求助，搭不搭手由主控自己提。）':''}`}
       else{opponent=p.eventSource||sceneCtx.who;question=`与${opponent}的这次交涉：主控要问清什么、办成什么，对方要什么，谈崩会失去什么？${lowRel?'（交情不到：她没有理由请主控帮忙，别把寒暄编成求助。）':''}`}
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
+      sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
     }
     sceneWhoHint=null; // 说话人已定，兜底提示不再外溢到下一场
     const parts=parts0;
@@ -2966,7 +2982,8 @@ const Game={
       ?`本场已赠出并当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」`).join('、')}——这些赠礼的关系/恩宠与任务变化已在前端入账，收场时不得重复计算；若赠礼已使剧情账条目条件满足而尚未改 stage，收场时补写 plots 兑现。`
       :'';
     const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、忌惮、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一两句旁白即可，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${schemeAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
+    const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一两句旁白即可，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
     const promotion=sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -3010,7 +3027,7 @@ const Game={
     const wasChamber=!!(sceneCtx&&sceneCtx.chamber);
     this.backHome(); // 戏散了人就回殿：别让本场地名留在存档里
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
-    sceneCtx=null;currentEvent=null;Game._pendingScheme=null;
+    sceneCtx=null;currentEvent=null;Game._pendingScheme=null;Game._lastPlot=null;
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     UI.syncGlobalBar();
@@ -3071,13 +3088,13 @@ const Game={
     const cost=focusEnergyCost('宫务');
     const person=String(who||'')||this.plotNextWho(p)||'';
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
-    const msg=`第${xunNo()}旬第一轮：玩家主动去办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
-这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须真演出来：写清你去了哪里、见了谁、对方如何应对、最后成没成；不许只给一句结论，也不许直接改数值了事。
-若这一步要见人、问话、请托、对质、讨要或当众说破：hasEvent=true，用剧情对话 scene 开场（scene.who 填对方，parts 只写对方第一轮的动作与台词，给两项接话选项后停下，不结算）；若确实是独自查档、递物、跑腿，允许 hasEvent=false，但正文要演出过程与卡住／办成的地方。
-结算时回写 statePatch.plots：next 换成真正的新一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${person?`\n本场对手／说话人：${dispName(person)}。`:''}`;
+    const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
+这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步要对上的那个人${person?`（${dispName(person)}）`:'（下一步／目标里没点名，就按最合情理的在册之人填——经手人、管事、对方宫里的宫女、太医等，不得凭空造妃嫔）'}，scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 给两项接话选项，就此停下、不结算应对后果。
+收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`;
     const hits=[p.id];
+    Game._lastPlot=p; // 进对话框后，openScene 据此把本场标成「办这件事」，收场据此推进这一条
     UI.closeSheet();
-    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:!!person});
+    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:true});
   },
   plotChase(id){ // 传闻 → 正在办理：玩家主动追查，占一个办理位
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
@@ -3093,6 +3110,21 @@ const Game={
   plotDefer(id){ // 暂不处理：不假装办过、不改数值；期限到了自有分晓
     UI.closeSheet();
     toast('这一件先放着，到期自有分晓',2600);
+  },
+  intervene(id,side){ // 派系互斗：主控插手助一方；模型演过程，好感与派系数值由前端落账
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if((state.energy??0)<INTERVENE_ENERGY){toast(`精力不足：插手这场要耗 ${INTERVENE_ENERGY} 精力`);return}
+    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
+    if(!p||p.stage!=='进行中'||!p.rivalry){toast('这条已不在账上');return}
+    const rv=p.rivalry;const sideKey=side==='b'?'b':'a';
+    const helpName=sideKey==='a'?rv.sideA:rv.sideB,oppName=sideKey==='a'?rv.sideB:rv.sideA;
+    const helpFac=sideKey==='a'?rv.a:rv.b,oppFac=sideKey==='a'?rv.b:rv.a;
+    state.energy=Math.max(0,Math.round((state.energy??0)-INTERVENE_ENERGY));
+    logXunAction('插手派系之争');
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.closeSheet();
+    const msg=`第${xunNo()}旬：主控决定插手六宫里这场争执，站到${helpFac}（领袖${helpName}）一边，替她对付${oppFac}（领袖${oppName}）。这一场是玩家主动办事（不占本旬剧情额度）：用 scene 或 narrative 演清主控怎么帮——递话、作证、说项、压对面、拦下差事、在御前或席上表态，任选贴合身份与场面的做法；${helpName}要当场领情，${oppName}要当场记下这笔账。只演过程与结果，不写好感/派系数值（前端结算）。收场给两句旁白气泡即可（hasEvent=false），不另起对谈。`;
+    this.round1(msg,`插手·帮${helpName}`,0,{skipDice:true,whoHint:helpName,mode:{kind:'intervene',rivalryId:p.id,side:sideKey,riv:rv}});
   },
   foundFaction(){ // 宫谱·派系页的自立入口
     if(phase!=='FOCUS_SELECT'){toast('此时不便立系');return}
@@ -3214,7 +3246,7 @@ const Game={
     phase='FOCUS_SELECT';
     currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;lastUseIdx=null;
     impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
-    Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;
+    Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;
     if(state)persistCurrent();
     markSafe();
     cardCount=0;
