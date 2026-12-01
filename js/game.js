@@ -3424,12 +3424,18 @@ const Game={
     const skillName=CR_SKILLNAME[k]||k;
     const cost=focusEnergyCost('才艺修习');
     const book=(mode==='book')?libHeldBook(state,k):null; // 临帖读谱：手头须有该艺谱册
+    if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     let accepted=false,iouNew=false,gain=0,talentNote='';
     if(mode==='teacher'&&teacher){
       const chance=Math.min(0.92,0.35+teacher.bond/150); // 交情越厚，越肯带你
       accepted=Math.random()<chance;
     }
-    if(mode==='book'){const ex=talentBookExtra();gain+=ex;talentNote=ex?`（才华过人，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:''}
+    if(mode==='book'){
+      const ex=talentBookExtra();gain+=ex;
+      const tier=book?Math.max(1,Math.min(3,Number(book.tier)||1)):1;
+      gain+=skillGainAtBook(before,tier); // 按谱册档位得点：蒙学 3—4、进阶 4—6；过百后递减
+      talentNote=ex?`（才华过人，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:'';
+    }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
     p.skills[key]=Math.min(SKILL_MAX,before+gain);
