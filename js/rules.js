@@ -4,7 +4,7 @@
 const DECOR_COST=10;
 const DECOR_ROOMS=[
   {id:'suju',name:'素居',file:'assets/rooms/suju.jpg',thumb:'assets/rooms/thumbs/suju.jpg',cost:0},
-  {id:'qingling',name:'青绫',file:'assets/rooms/qingling.jpg',thumb:'assets/rooms/thumbs/qingling.jpg',cost:DECOR_COST},
+  {id:'qingling',name:'青绫',file:'assets/rooms/qingling.jpg',thumb:'assets/rooms/thumbs/qingling.jpg',cost:DECOR_COST,beta:true},
   {id:'zixiao',name:'紫绡',file:'assets/rooms/zixiao.jpg',thumb:'assets/rooms/thumbs/zixiao.jpg',cost:DECOR_COST},
   {id:'xuanlu',name:'玄炉',file:'assets/rooms/xuanlu.jpg',thumb:'assets/rooms/thumbs/xuanlu.jpg',cost:DECOR_COST},
   {id:'zhuwei',name:'朱帷',file:'assets/rooms/zhuwei.jpg',thumb:'assets/rooms/thumbs/zhuwei.jpg',cost:DECOR_COST},
@@ -16,6 +16,7 @@ function ensureDecor(s){
   if(!Array.isArray(d.unlocked))d.unlocked=[];
   d.unlocked=d.unlocked.filter(id=>DECOR_ROOMS.some(r=>r.id===id));
   if(!d.unlocked.includes('suju'))d.unlocked.unshift('suju');
+  for(const r of DECOR_ROOMS)if(r.beta&&!d.unlocked.includes(r.id))d.unlocked.push(r.id); // 内测限定款默认解锁
   if(!DECOR_ROOMS.some(r=>r.id===d.current))d.current='suju';
   return d;
 }

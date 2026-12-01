@@ -598,6 +598,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .decorcard .dc-thumb{display:block;width:100%;aspect-ratio:3/4;border-radius:2px;background:center 35%/cover no-repeat var(--paper-deep)}
 .decorcard .dc-name{display:block;margin-top:7px;font-size:15px;letter-spacing:.12em}
 .decorcard .dc-state{display:block;margin-top:1px;font-size:11px;color:var(--ink-soft);font-family:var(--sans);letter-spacing:.04em}
+.decorcard .dc-beta{display:block;margin-top:1px;font-size:10px;color:var(--emphasis);font-family:var(--sans);letter-spacing:.14em}
 .decorcard.on{border-color:var(--cinnabar);box-shadow:inset 0 0 0 1px var(--cinnabar),var(--shadow-flat)}
 .decorcard.on .dc-state{color:var(--cinnabar)}
 .decorcard.lock .dc-thumb{opacity:.72}

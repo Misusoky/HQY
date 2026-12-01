@@ -249,6 +249,7 @@ const UI={
           <span class="dc-thumb" style="background-image:url('${r.thumb}')"></span>
           <span class="dc-name">${esc(r.name)}</span>
           <span class="dc-state">${on?'使用中':owned?'已解锁':r.cost+' 银两解锁'}</span>
+          ${r.beta?'<span class="dc-beta">内测限定</span>':''}
         </button>`;
       }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>`;
   },
