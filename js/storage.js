@@ -219,6 +219,7 @@ function normalizeState(s){
   s.relationships=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
   if(!Number(s.lastConsortYear))s.lastConsortYear=Number((s.time&&s.time.year)||0); // 每年新人：旧档从当前年起算，不补发往年的秀女
   ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计
+  if(typeof pruneInventedConsorts==='function')pruneInventedConsorts(s); // 名册外的妃嫔（模型临时编的赵贵妃之类）读档即清；无品级但确有帝宠的补品级保留
   s.system=(s.system&&typeof s.system==='object')?s.system:{shop:[]};
   if(!Array.isArray(s.system.shop))s.system.shop=[];
   if(!Array.isArray(s.secrets)){ // 旧档补隐秘账：在册人物各发一两条，只发一次

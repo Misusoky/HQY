@@ -2021,6 +2021,10 @@ const UI={
       const g=(c==='emperor'||c==='dowager')?'top':((c==='consort'||c==='consortHi')?'consort':((c==='maid'||c==='matron')?'maid':(c==='eunuch'?'eunuch':'misc')));
       G[g].push(who);
     });
+    G.consort.sort((a,b)=>{ // 妃嫔按位份由高到低：名册顺序不随登场先后乱
+      const ra=rankScoreOf(((npcs[a]||{}).rank)||''),rb=rankScoreOf(((npcs[b]||{}).rank)||'');
+      return rb-ra||String(a).localeCompare(String(b),'zh');
+    });
     const block=(label,list,open)=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(row).join('')}</details>`:'';
     const topLabel=!G.top.length?'':(G.top.every(who=>cls(who)==='dowager')?'太后':(G.top.every(who=>cls(who)==='emperor')?'帝':'帝与太后'));
     return seg+'<div class="gongpu-body">'+(G.top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${G.top.map(row).join('')}</div>`:'')

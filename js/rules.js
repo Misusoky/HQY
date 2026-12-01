@@ -1325,6 +1325,33 @@ function sceneAddress(who){ // 本场对话双方的确切称呼
   else{callMe=high?'娘娘':(title||'主控');iCall=String(npc.name||who)}
   return {protagonistRank:rank,callMe:callMe,iCall:iCall,mySelf:(emp||isQueen||isDowager||npcHigh)?consortSelfUp(rank):consortSelfPeer(rank),peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title:title,note:'贵人及以下不得称娘娘，嫔及以上不得自称嫔妾；同一场不改口。'};
 }
+/* 名册纪律：妃嫔名册只由前端生成（开局、每年新人、册封），模型不得临时添人。
+   世界生成的妃嫔 rank 一律带品级（正二品 贵妃）；没有品级又查无帝宠/旧事/出身传记的，
+   判为模型在宴席上临时编的人，读档时清掉。 */
+function isConsortRankTitle(t){return RANK_ORDER.includes(String(t||''))}
+function normalizeNpcRank(rank){
+  const raw=String(rank||'').trim();
+  const t=rankTitleOf(raw);
+  if(t&&isConsortRankTitle(t)&&!/^(?:正|从)[一二三四五六七八九]品/.test(raw))return ((RANK_GRADE[t]||'')+' '+t).trim();
+  return raw;
+}
+function pruneInventedConsorts(s){
+  if(!s||!s.npcs)return;
+  const rel=s.relationships||{};
+  for(const id of Object.keys(s.npcs)){
+    const n=s.npcs[id];if(!n)continue;
+    const raw=String(n.rank||'').trim();
+    const t=rankTitleOf(raw)||rankTitleOf(id);
+    if(!t||!isConsortRankTitle(t))continue;
+    if(/^(?:正|从)[一二三四五六七八九]品/.test(raw))continue; // 有品级：世界生成或前端册封的正式名册
+    const legit=(n.arc&&String(n.arc).trim())||(n.emperorStory&&String(n.emperorStory).trim())||(n.profile&&Array.isArray(n.profile.biography)&&n.profile.biography.some(b=>/出身/.test(String((b&&b.text)||b||'')))); // 世界生成的妃嫔必有 arc／旧事／出身；单有 favor 不算（读档时会给妃嫔位份补 favor）
+    if(legit){n.rank=normalizeNpcRank(raw||t);continue} // 像是同一位妃嫔的旧写法：补品级，不误删
+    delete s.npcs[id];delete rel[id];
+    if(s.npcMeets)delete s.npcMeets[id];
+    if(Array.isArray(s.secrets))s.secrets=s.secrets.filter(x=>!x||x.who!==id);
+    for(const f of (s.factions||[]))if(Array.isArray(f.members))f.members=f.members.filter(m=>m!==id);
+  }
+}
 function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
   const me=rankScoreOf((s.protagonist||{}).rank);
   const npcs=s.npcs||{};

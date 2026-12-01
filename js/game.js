@@ -428,12 +428,14 @@ function applyDossier(list){
     if(!d||!d.npc)continue;
     const id=d.npc;
     if(!state.npcs[id]){
-      state.npcs[id]={known:true,metAt:fmtTime(),name:id,realName:d.realName||'',rank:d.rank||'',faction:d.faction||'',age:Number(d.age)||null,
+      const title=rankTitleOf(d.rank||id);
+      if(title&&RANK_ORDER.includes(title))continue; // 名册之外不得新造妃嫔：需要高位就用存档里已有的人
+      state.npcs[id]={known:true,metAt:fmtTime(),name:id,realName:d.realName||'',rank:normalizeNpcRank(d.rank||''),faction:d.faction||'',age:Number(d.age)||null,
         profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:d.hidden||{}};
       secretAssign(id,d.traits||[]);
     }
     const npc=state.npcs[id];
-    if(d.rank)npc.rank=String(d.rank); // 位份会升降：以最新档案为准
+    if(d.rank)npc.rank=normalizeNpcRank(d.rank); // 位份会升降：以最新档案为准；只写位号时补全品级
     if(d.faction)npc.faction=String(d.faction);
     if(d.realName)npc.realName=String(d.realName);
     if(d.age!=null)npc.age=Number(d.age)||npc.age;
