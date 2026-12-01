@@ -367,7 +367,7 @@ const UI={
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     return `<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(p.id)}')"><span>${esc(p.title)}　<span class="tag">${esc(p.line)}${p.tie?'·'+esc(String(p.tie).slice(0,10)):''}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
   },
-  sheetPlotDetail(id){ // 任务卡：要办成什么、怎样算成、逾期怎样、下一步与进展；办事走宫务·行事／吩咐
+  sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     repairPlotTimes(); // 旧档里模型瞎写的「起于/限期」按 dueText 纠正后再显示
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
@@ -375,51 +375,39 @@ const UI={
     const now=xunSerial(state.time);
     const left=p.latest!=null?p.latest-now:null;
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
-    const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬到期':`还有 ${left} 旬`)):(p.dueText||'不设期限');
-    const end=p.latest!=null?serialTimeText(p.latest):'';
-    const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
+    const endShort=p.latest!=null?serialTimeText(p.latest).replace(/^.*?年/,''):'';
+    const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬截止':`${endShort||'本旬'}截止`)):(p.dueText?`${p.dueText}截止`:'不设期限');
+    const supply=(state.schemes||[]).find(x=>x&&x.id===p.id&&x.supply&&!x.done&&x.clueAt<=now);
     const destiny=p.id===DESTINY_PLOT_ID;
-    const keys=[p.title,p.id].filter(Boolean).map(String);
-    const log=((state.chronicle||[]).filter(e=>keys.some(k=>k&&String(e.text||'').includes(k)))).slice(-4).reverse();
-    const logSec=log.length?`<details class="sec destiny-fold"><summary class="sec-cap">相关记事<span class="fold"></span></summary><div class="tl">${log.map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(e.text||'')}</div>`).join('')}</div></details>`:'';
-    const nextSec=p.next?`<div class="sec"><div class="sec-cap">下一步</div>
-        <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next)}</div>
-        ${destiny?'':`<div class="sheet-note">到宫务·行事或吩咐里自己安排；办完这一页会更新。</div>`}
-      </div>`:'';
     return back+`<div class="sec">
-        <div class="nd-head"><div><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">${esc(p.line)} · ${esc(stageText)}${when?` · ${esc(when)}`:''}</div></div></div>
-        ${row('要办成',p.goal)}
-        ${row('办成条件',p.win)}
-        ${row('逾期',p.fail)}
-        ${end?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(end)}</span></div>`:''}
-        <div class="itemrow"><span>兑现</span><span class="cnt num">${esc(questRewardLine(p))}</span></div>
+        <div class="nd-nm">${esc(p.title)}</div>
+        <div class="nd-rk">${esc(p.line)} · ${esc(stageText)} · ${esc(when)}</div>
       </div>
-      ${nextSec}
-      ${p.note?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note" style="margin:0;line-height:1.9">${esc(p.note)}</div></div>`:''}
-      ${logSec}
+      <div class="sec"><div class="sec-cap">当前进展</div>
+        <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.note||'尚无进展。')}</div>
+      </div>
+      <div class="sec"><div class="sec-cap">下一步建议</div>
+        <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
+        ${destiny?'':`<div class="sheet-note">到宫务·行事或吩咐里自己安排；办完这一页会更新。</div>`}
+        ${supply?this.supplyActionRows(supply):''}
+      </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
       ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" onclick="UI.dropPlot('${esc(p.id)}')">与实情不符，作废此条</button></div>`:''}`;
   },
-  sheetSupplyCase(){
-    const sc=(state.schemes||[]).find(x=>x.id===Game._supplyId&&x.supply);
-    if(!sc)return `<button class="backbtn" onclick="UI.openSheet('宫务')">◀ 返回宫务</button><div class="sheet-note">尚无份例案。</div>`;
+  supplyActionRows(sc){ // 份例案的本地动作：直接挂在任务卡的「下一步建议」下
     const c=sc.supply,now=xunSerial(state.time),hearing=now>=sc.fireAt;
-    const button=(action,label,enabled)=>enabled?`<div class="setbtns"><button type="button" class="btn btn-line" onclick="Game.supplyCaseAction('${action}')">${label}</button></div>`:'';
+    const button=(action,label,enabled)=>enabled?`<div class="setbtns" style="margin-top:6px"><button type="button" class="btn btn-line" onclick="Game.supplyCaseAction('${action}','${esc(sc.id)}')">${label}</button></div>`:'';
     const has=name=>(state.inventory||[]).some(it=>it.name===name&&it.count>0);
-    const context=sc.done?'已结案':c.penalty?'份例暂扣 · 可申辩':hearing?'内务府正在等你答话。':'领用簿多了一笔你没有领过的绸缎，押的是你宫里的印。';
-    return `<button class="backbtn" onclick="UI.openSheet('宫务')">◀ 返回宫务</button><div class="sec"><div class="sec-cap">份例账上的栽赃</div>
-      <div class="sheet-note">${esc(context)}</div>
+    return `<div class="itemrow" style="margin-top:8px"><span>证据</span><span class="cnt">${c.ledger?'库房副册':'暂无'}${c.witness?'、经手人证词':''}</span></div>
       ${c.resultText?`<div class="sheet-note">${esc(c.resultText)}</div>`:''}
-      ${sc.done?'':`<div class="itemrow">结案限期<span class="cnt">${esc(serialTimeText(sc.fireAt+1))}</span></div>
-        <div class="itemrow">证据<span class="cnt">${c.ledger?'库房副册':'暂无'}${c.witness?'、经手人证词':''}</span></div>
-        ${button('read','用读心笺 · 查经手人的疑点',!c.lead&&!c.ledger&&has('读心笺'))}
-        ${button('ledger',c.lead?'取库房副册':'查库房副册 · 10 精力',!c.ledger&&(c.lead||state.energy>=10))}
-        ${button('meet','用邂逅笺 · 约见经手人',c.ledger&&!c.witness&&has('邂逅笺'))}
-        ${button('witness','请经手人作证 · 10 精力',c.ledger&&!c.witness&&state.energy>=10)}
-        ${button('guard','用免罪金牌 · 延后处分',hearing&&!c.penalty&&!c.protected&&guardOn('免罪金牌（小）'))}
-        ${button('expose','当众对证 · 争取份例核查权',hearing&&c.ledger&&c.witness)}
-        ${button('peace','私下对质 · 换对方撤告',hearing&&c.ledger)}
-        ${button('plead','先答话 · 保留申辩机会',hearing&&!c.penalty&&!c.protected&&!c.ledger)}`}</div>`;
+      ${button('read','用读心笺 · 查经手人的疑点',!c.lead&&!c.ledger&&has('读心笺'))}
+      ${button('ledger',c.lead?'取库房副册':'查库房副册 · 10 精力',!c.ledger&&(c.lead||state.energy>=10))}
+      ${button('meet','用邂逅笺 · 约见经手人',c.ledger&&!c.witness&&has('邂逅笺'))}
+      ${button('witness','请经手人作证 · 10 精力',c.ledger&&!c.witness&&state.energy>=10)}
+      ${button('guard','用免罪金牌 · 延后处分',hearing&&!c.penalty&&!c.protected&&guardOn('免罪金牌（小）'))}
+      ${button('expose','当众对证 · 争取份例核查权',hearing&&c.ledger&&c.witness)}
+      ${button('peace','私下对质 · 换对方撤告',hearing&&c.ledger)}
+      ${button('plead','先答话 · 保留申辩机会',hearing&&!c.penalty&&!c.protected&&!c.ledger)}`;
   },
   dropPlot(id){ // 玩家自行作废一条剧情账：模型硬编出来的主线、与标题不符的旧条目，不必留着膈应自己
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
@@ -1118,7 +1106,6 @@ const UI={
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
-    else if(name==='份例案')B.innerHTML=this.sheetSupplyCase();
     else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();

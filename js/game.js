@@ -1604,12 +1604,15 @@ const Game={
     const sc=(state.schemes||[]).find(x=>x.id===id&&x.supply&&!x.done&&x.clueAt<=xunSerial(state.time));
     if(!sc)return;
     this._supplyId=id;
-    UI.openSheet('份例案');
+    // 与剧情账点进去的是同一张任务卡；面板已开时记一层返回，旬首自动弹案时直接开页
+    if(document.getElementById('sheet').classList.contains('on'))UI.goSheet('剧情详情',id);
+    else{UI.openSheet('剧情详情');UI.renderSheet('剧情详情',id)}
   },
-  supplyCaseAction(action){
+  supplyCaseAction(action,id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const now=xunSerial(state.time);
-    const sc=(state.schemes||[]).find(x=>x.id===this._supplyId&&x.supply&&!x.done&&x.clueAt<=now);
+    const sid=id||this._supplyId;
+    const sc=(state.schemes||[]).find(x=>x.id===sid&&x.supply&&!x.done&&x.clueAt<=now);
     if(!sc)return;
     const c=sc.supply;
     const clerk='内务府经手人';
@@ -1645,7 +1648,7 @@ const Game={
     if(!sc.done)updateSupplyPlot(state,sc);
     logXunAction('份例案');
     persistCurrent();markSafe();UI.updateStatusbar();
-    UI.renderSheet('份例案');
+    UI.renderSheet('剧情详情',sid);
   },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;
