@@ -189,15 +189,15 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
    event  —— 旬首／自拟行动里可能演到场景的一轮
    routine—— 前端已裁定无戏：只写养成与日常，连 scene 字段都不许写（减少自由度，也省掉最大的一块规则） */
 const PROMPT_MODULES={
-  full:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','CHAMBER_MODULE','SCENE_MODULE','SCENE_ONGOING_RULES','SKILL_MODULE','CRAFT_MODULE','COOKING_MODULE','STUDIO_MODULE','GIFT_MODULE','PERFORM_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE'],
-  event:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','SCENE_MODULE','SKILL_MODULE','COOKING_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE'], // 侍寝、手作、书画、赠礼、互动各有自己的请求：这些模块只在那边出现
-  routine:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','SKILL_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE']
+  full:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','CHAMBER_MODULE','SCENE_MODULE','SCENE_ONGOING_RULES','SKILL_MODULE','CRAFT_MODULE','COOKING_MODULE','STUDIO_MODULE','GIFT_MODULE','PERFORM_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'],
+  event:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','SCENE_MODULE','SKILL_MODULE','COOKING_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'], // 侍寝、手作、书画、赠礼、互动各有自己的请求：这些模块只在那边出现
+  routine:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','SKILL_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE']
 };
 const ROUTINE_LOCK='\n\n【本轮无戏】前端已裁定本旬没有剧情：只写养成与日常。hasEvent 恒为 false，options 为空数组，不写 scene 字段；不得引入任何要应对的冲突，也不得让谁忽然找上门——清静的旬就该是清静的。changes 照实写，statePatch 只放真变化。';
 let _staticCache={}; // 每套静态提示词各拼一次：同类回合逐字节一致，前缀缓存才命中
 let _modMap=null;
 function promptModules(){
-  if(!_modMap)_modMap={NPC_MODULE,SECRETS_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_ONGOING_RULES,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE};
+  if(!_modMap)_modMap={NPC_MODULE,SECRETS_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_ONGOING_RULES,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE,TERSE_MODULE};
   return _modMap;
 }
 function buildStaticSystem(kind){
@@ -267,7 +267,7 @@ function buildSettleSystem(){
       .replace('{{叙事文风全文：03-叙事文风.md}}',STYLE_GUIDE)
       .replace('{{当前存档 JSON：04-当前存档-v36.json 或玩家当前档}}','（见本提示词末尾「当前存档」段）')
       +'\n\n'+NPC_MODULE+'\n\n'+ENERGY_MODULE+'\n\n'+PLOTS_MODULE+'\n\n'+EMPEROR_MODULE+'\n\n'+FACTION_MODULE
-      +'\n\n'+SCENE_MODULE+'\n\n'+SCENE_SETTLE_RULES+'\n\n'+SCENE_PARTS_RULES+'\n\n'+SKILL_MODULE+'\n\n'+PRESENCE_MODULE+'\n\n'+LENGTH_MODULE+'\n\n'+SECRETS_MODULE;
+      +'\n\n'+SCENE_MODULE+'\n\n'+SCENE_SETTLE_RULES+'\n\n'+SCENE_PARTS_RULES+'\n\n'+SKILL_MODULE+'\n\n'+PRESENCE_MODULE+'\n\n'+LENGTH_MODULE+'\n\n'+SECRETS_MODULE+'\n\n'+TERSE_MODULE;
   }
   return _settleSystem+(sceneCtx&&sceneCtx.chamber?'\n\n'+CHAMBER_MODULE:''); // 侍寝夜话只收场：补一条夜话口径
 }
@@ -297,6 +297,7 @@ SCENE_PARTS_RULES,
 '【称谓】scene.parts 的 say/quote 中，人物提到天子一律称「陛下」，不得写「帝」；narr 与 narrative 等叙述仍称「帝」。',
 '【在场人】scene.who 写场上开口的那位在册人物的称谓（如「赵贵妃」「冯常在」；帝写「皇帝」，也可写「帝」），同一场沿用同一称呼，不得写「…」「⋯」「某人」「宫人」这类占位——写成占位，前端就查不到她的性情与交情，人物会当场走形。一轮里不止一人开口时，每一段 act/say 都要在 who 写明是谁（包括当前说话人的段），前端按 who 分气泡、换头像；没标 who 的台词按上一位说话人算。换个说话人先写一段 narr 交代过场，再让新人开口。玩家没有当面叫到别人时，scene.who 沿用当前对象：由本人回应（可为难、可推说不敢、可反问），旁人可以插一句并标 who，但不得替她作答，也不得顶掉 scene.who——玩家话里提到谁只是在说谁，不是要跟谁说。',
 '【推进】不得原地盘问：问过并得到回答的事不再问、不换说法重问；关键信息一轮给足，不拆成多轮挤牙膏。问完必须给出自己的立场、条件或处置，不能只问不答。每轮至少推进一项：新信息、决定、态度/关系变化、后果或新的具体行动。',
+'【少废话】台词与旁白都不许空转：不写「顿了顿／沉默片刻／意味深长／眼底闪过一丝／话里有话／弦外之音／空气安静了一瞬／气氛微妙」，不替人物解释她这句话的意思，不重复玩家刚说的话再加评价，不用反问代替回答。一段 say 只说一件事，超过两句就砍到两句；narr 一句够用。每轮必须落一件新事实——一句准信、一个数目、一个去处、一次当场决定；只有互相试探、寒暄或放狠话而没有新事实的轮次，删掉重写。',
 '【收束】核心问题落定后主动往收场走：给带去意的回应（改日再叙、起身相送、吩咐下人），不另起话头。玩家追问、续聊是她的权利：可简短作答，也可婉拒（不便深谈、时机不对、话到此处），婉拒也是有效回应；只有玩家明确转开一件新事，才重新展开。',
 '【选项】本轮 options 与上一轮不同，不重复原句或同义改写，玩家已选过的方向不再作为选项；每个选项是不同策略（答应、拒绝、拖延、反将、求助、交换条件），并写出当下可见的机会或代价，不得全是「答：……」。从第二轮起至少一个选项是把事推进的动作（递出去、去见某人、当场办、暂且搁下、起身告退）。选项一律写成现场言行：括号内是她此刻的动作/神情/环境，括号外是当场说出口的原话，不带引号；不用转述口吻，不把「回殿后连夜理清」「次日送来」这类后话写进选项。整轮只做动作、不开口时，整个选项放括号里。接话选项是主控当场说出口的话：口吻须贴合她此前已表现出的性情与身份（未表现过就写得中性，不替她凭空定性情）；选项不是主持人的旁观转述。',
 '【玩家】用户消息里「玩家应对」引号内的文字是主控这一轮的言行：括号内是动作/神情，括号外是当场说出口的话。NPC 只回应她实际做了与说了的，不得把她没开口的打算、离开之后的安排当成她当众说出的台词来复述或应答。',
@@ -375,7 +376,7 @@ function buildSceneSystem(who){
 
 /* ============================================================ API */
 function appendBudgetNote(msgs){ // 截断后原样重发必然再截断：附一段精简要求，把结算压回预算内
-  const note='【上一次输出超出长度上限被截断】请重新输出完整 JSON，并压缩篇幅：narrative 不超过 350 字；scene.parts 总长不超过 120 字；changes 不超过 5 条；statePatch 只写本旬确有变化的键；dossier 至多 1 人。务必保证 JSON 完整闭合。';
+  const note='【上一次输出超出长度上限被截断】请重新输出完整 JSON，并压缩篇幅：narrative 不超过 300 字；scene.parts 总长不超过 120 字；changes 不超过 5 条；statePatch 只写本旬确有变化的键；dossier 至多 1 人。务必保证 JSON 完整闭合。';
   const out=msgs.map(m=>Object.assign({},m));
   const last=out[out.length-1];
   if(last&&last.role==='user')last.content=String(last.content)+'\n'+note;
@@ -651,7 +652,7 @@ function parsePayload(raw){
     if(!p)fail(/end of (JSON )?input|unterminated|unexpected end/i.test(e.message)?'输出在 JSON 闭合前被截断（可重试）':'JSON 解析失败：'+e.message);
   }
   if(typeof p.narrative!=='string')fail('JSON 缺 narrative 字段');
-  if(p.narrative.length>700)console.info(`[文风] 正文 ${p.narrative.length} 字，超出 700 字上限`);
+  if(p.narrative.length>480)console.info(`[文风] 正文 ${p.narrative.length} 字，超出 480 字上限`);
   // 字段洗净：模型偶发把数组写成字符串、把 scene 写成字符串，后续 .map/.join 会直接抛错并让界面无响应
   const asList=v=>Array.isArray(v)?v:(v==null||v===''?[]:[v]);
   const asText=v=>typeof v==='string'?v:String(v==null?'':JSON.stringify(v));

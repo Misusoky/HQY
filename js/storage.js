@@ -2,7 +2,7 @@
 
 /* ============================================================ 设置 */
 const SET_KEY='sgd_settings';
-const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',settleModel:'',slimSettle:true,theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],fastRoutine:true};
+const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',settleModel:'',slimSettle:true,theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],fastRoutine:true,terseRewrite:true};
 function loadSettings(){
   try{return Object.assign({},DEFAULT_SETTINGS,JSON.parse(localStorage.getItem(SET_KEY)||'{}'))}
   catch(e){return Object.assign({},DEFAULT_SETTINGS)}
