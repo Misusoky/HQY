@@ -2273,28 +2273,39 @@ function mlFanActiveOf(s,who,n,names){
     ...(names||[]).map(noteOf)].filter(Boolean).join(' ');
   return !FAN_OUT_MARK.test(txt);
 }
+function palaceConsortIds(s){ // 六宫妃嫔名册的唯一来源：宫谱与翻手为云的清册都从这里取，保证名单一致
+  s=s||state;if(!s)return [];
+  const npcs=s.npcs||{},rels=s.relationships||{};
+  const out=[],seen=new Set();
+  const add=(id,n)=>{
+    if(!id)return;
+    const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
+    if(!names.length)return;
+    if(names.some(x=>/皇帝|皇上|太后/.test(x)))return;
+    if(names.some(x=>seen.has(x)))return;
+    if(rankScoreOf((n&&n.rank)||rankTitleOf(id))<=0)return; // 宫女、女官、太医等无妃嫔位号者不算
+    names.forEach(x=>seen.add(x));out.push(names[0]);
+  };
+  for(const id in npcs)add(id,npcs[id]);
+  for(const who in rels)if(!npcs[who])add(who,null);
+  out.sort((a,b)=>{
+    const na=npcs[a]||{},nb=npcs[b]||{};
+    return rankScoreOf(nb.rank||rankTitleOf(b))-rankScoreOf(na.rank||rankTitleOf(a))||String(a).localeCompare(String(b),'zh');
+  });
+  return out;
+}
 function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的妃嫔；只算有位份的女性
   s=s||state;if(!s)return [];
   const own=mlFanOwnSet(s);
-  const rels=(s||{}).relationships||{};
+  const npcs=s.npcs||{};
   const me=String((((s||{}).protagonist||{}).name)||'').trim();
-  const seen=new Set(),out=[];
-  const consider=(id,n)=>{
+  return palaceConsortIds(s).filter(id=>{
+    const n=npcs[id];
     const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
-    if(!names.length)return;
-    if(me&&names.indexOf(me)>=0)return;
-    if(names.some(x=>/皇帝|皇上|太后/.test(x)))return;
-    if(names.some(x=>own.has(x)))return; // 自己这一系的人不算
-    if(names.some(x=>seen.has(x)))return;
-    const rk=rankScoreOf((n&&n.rank)||rankTitleOf(id));
-    if(rk<=0)return; // 宫女、女官、太医等无妃嫔位号者不算
-    if(!mlFanActiveOf(s,id,n,names))return; // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
-    names.forEach(x=>seen.add(x));out.push(names[0]);
-  };
-  for(const id in (s.npcs||{}))consider(id,s.npcs[id]);
-  for(const who in rels)consider(who,(s.npcs||{})[who]||null);
-  out.sort((a,b)=>mlFanRankOf(s,b)-mlFanRankOf(s,a));
-  return out;
+    if(me&&names.indexOf(me)>=0)return false;
+    if(names.some(x=>own.has(x)))return false; // 自己这一系的人不算
+    return mlFanActiveOf(s,id,n,names); // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
+  });
 }
 
 const MAIN_LINES={
@@ -5968,7 +5979,7 @@ function buildOpeningWorld(proto){
     hobby:wlPick(WORLD_LIB.emperorHobbies)
   };
   if(proto.emperorPersona){emperor.persona=String(proto.emperorPersona).slice(0,1000);emperor.traits=''} // 玩家亲撰帝设：开局写入存档并清空随机性情——两者并存只会打架，帝设独大
-  const hasQueen=Math.random()<0.6;
+  const hasQueen=true; // 开局必有中宫：三系之一由皇后领衔
   const dowager=Math.random()<0.7?Object.assign({},wlPick(WORLD_LIB.dowagers)):null;
   if(dowager&&!hasQueen)dowager.stance=dowager.stance.replace(/皇后/g,'主位');
   const time={era,year:eraYear,month:3,xun:'上旬'};
@@ -5996,7 +6007,7 @@ function buildOpeningWorld(proto){
   const restPalaces=wlShuffle(allPalaces.filter(p=>p.name!=='椒房殿'));
 
   const consorts=[];
-  const highTitles=wlPickN(['贵妃','贤妃','良妃','淑妃','德妃','妃','贵嫔','嫔','嫔','贵嫔'],wlInt(4,6));
+  const highTitles=wlPickN(['贵妃','贤妃','良妃','淑妃','德妃','妃','贵嫔','嫔'],2); // 高位只设两位，连中宫共三系
   let palaceIdx=0;
   /* 性情发牌：整副词表洗一次、逐人发牌（用尽再重洗）——一局之内性情覆盖面广、不扎堆撞车 */
   let personaDeck=[];
@@ -6037,7 +6048,7 @@ function buildOpeningWorld(proto){
   }
 
   /* 低位妃嫔：分居各宫侧殿 */
-  const lowTitles=wlPickN(Object.keys(WL_LOW_RANKS),wlInt(6,8));
+  const lowTitles=wlPickN(Object.keys(WL_LOW_RANKS),5); // 低位固定五人：随机依附三系或不入
   const highForLow=consorts.filter(c=>!c.isQueen);
   for(const short of lowTitles){
     const rank=WL_LOW_RANKS[short];
@@ -6055,9 +6066,9 @@ function buildOpeningWorld(proto){
       }});
   }
 
-  /* 派系：由高位妃嫔领衔 */
+  /* 派系：固定三系，中宫与两位高位各领一系；五位低位随机分到不同派系，也可以不加入 */
   const leaders=wlShuffle(consorts.filter(c=>c.isQueen||WL_HIGH_RANKS[c.short]));
-  const factionCount=Math.min(3,Math.max(2,leaders.length));
+  const factionCount=Math.min(3,leaders.length);
   const factions=[];
   for(let i=0;i<factionCount;i++){
     const leader=leaders[i];if(!leader)break;
@@ -6066,15 +6077,15 @@ function buildOpeningWorld(proto){
       stance:leader.isQueen?'主和':wlPick(WORLD_LIB.factionStances),
       goal:leader.isQueen?'稳住中宫':wlPick(WORLD_LIB.factionGoals),members:[]};
     leader.faction=name;
-    const memberPool=consorts.filter(x=>x!==leader&&!x.isQueen&&!leaders.includes(x));
-    for(const c of wlPickN(memberPool,wlInt(2,3))){
-      if(!c.faction){c.faction=name;f.members.push(c.name)}
-    }
     factions.push(f);
   }
-  for(const c of consorts){
-    if(!c.faction&&factions.length&&Math.random()<0.35)c.faction=wlPick(factions).name;
-  }
+  const lowPool=wlShuffle(consorts.filter(c=>!c.isQueen&&!leaders.includes(c)));
+  lowPool.forEach((c,i)=>{
+    if(factions.length&&Math.random()<0.65){
+      const f=factions[i%factions.length];
+      c.faction=f.name;f.members.push(c.name);
+    }
+  });
 
   /* 主控居所：选一位非皇后的高位主位 */
   const mainCandidates=consorts.filter(c=>!c.isQueen&&WL_HIGH_RANKS[c.short]);

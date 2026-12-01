@@ -2009,21 +2009,21 @@ const UI={
   sheetNpcs(){
     const seg=this.gongpuSeg();
     const npcs=state.npcs||{};
+    const consorts=palaceConsortIds(state); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
+    const consortSet=new Set(consorts);
     const ids=Object.keys(npcs).filter(id=>npcs[id].known);
     const rels=Object.keys(state.relationships||{});
-    const all=[...ids,...rels.filter(who=>!ids.includes(who))];
-    if(!all.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
+    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who));
+    if(!all.length&&!consorts.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
     const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`);
     const cls=who=>avatarClassOf(this.isEmperorId(who)?'皇帝':who,(npcs[who]&&npcs[who].rank)||'');
-    const G={top:[],consort:[],maid:[],eunuch:[],misc:[]};
+    const G={top:[],consort:consorts.slice(),maid:[],eunuch:[],misc:[]};
     all.forEach(who=>{
       const c=cls(who);
-      const g=(c==='emperor'||c==='dowager')?'top':((c==='consort'||c==='consortHi')?'consort':((c==='maid'||c==='matron')?'maid':(c==='eunuch'?'eunuch':'misc')));
-      G[g].push(who);
-    });
-    G.consort.sort((a,b)=>{ // 妃嫔按位份由高到低：名册顺序不随登场先后乱
-      const ra=rankScoreOf(((npcs[a]||{}).rank)||''),rb=rankScoreOf(((npcs[b]||{}).rank)||'');
-      return rb-ra||String(a).localeCompare(String(b),'zh');
+      if(c==='emperor'||c==='dowager'){G.top.push(who);return}
+      if(c==='maid'||c==='matron'){G.maid.push(who);return}
+      if(c==='eunuch'){G.eunuch.push(who);return}
+      G.misc.push(who);
     });
     const block=(label,list,open)=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(row).join('')}</details>`:'';
     const topLabel=!G.top.length?'':(G.top.every(who=>cls(who)==='dowager')?'太后':(G.top.every(who=>cls(who)==='emperor')?'帝':'帝与太后'));
