@@ -256,6 +256,7 @@ function applyPatch(patch,castSet){
       for(const p of (state.plots||[]))if(p&&p.id)wasActive[p.id]=p.stage==='进行中';
       const edits=Array.isArray(patch[k])?patch[k]:[patch[k]];
       state.plots=mergePlots(state.plots,edits.filter(p=>!(state.schemes||[]).some(sc=>sc.supply&&sc.id===p?.id)),xunSerial(state.time));
+      try{checkPlotNotices()}catch(e){console.warn('[任务] 发布提示失败',e)} // 新立的任务：弹窗说明办成条件（排队，空闲才弹）
       const doneNow=[];
       for(const p of (state.plots||[]))if(p&&p.id&&wasActive[p.id]&&p.stage==='已兑现')doneNow.push({id:p.id,title:p.title||p.id});
       if(doneNow.length){ // 任务兑现：前端发积分，翻手为云另补长赐，提示里写明是哪几件
@@ -1154,9 +1155,10 @@ const Game={
     $('#questModal').classList.remove('on');
     if(q){
       markQuestNotice(q);
+      const kind=q.line==='主线'?'主线':'任务';
       chronicleAdd(q.kind==='new'
-        ?`主线发布：「${q.title}」——${q.note||''}${q.dueText?`（期限：${q.dueText}）`:''}`
-        :`主线${q.stage==='已作废'?'作废':'完成'}：「${q.title}」——${q.note||''}`);
+        ?`${kind}发布：「${q.title}」——${q.note||q.goal||''}${q.dueText?`（期限：${q.dueText}）`:''}`
+        :`${kind}${q.stage==='已作废'?'作废':'完成'}：「${q.title}」——${q.note||''}`);
     }
     persistCurrent();
     const opened=flushQuestQueue();
@@ -1856,6 +1858,7 @@ const Game={
         const et=(adj.seed.entry&&adj.seed.entry.title)||adj.seed.title||'';
         const has=(state.plots||[]).some(pl=>pl&&pl.stage==='进行中'&&(String(pl.id)===adj.seed.plotId||(et&&plotKeyOf(pl.title)===plotKeyOf(et))));
         if(!wrote&&!has)state.plots=mergePlots(state.plots,[seedPlotEntry(adj.seed)],xunSerial(state.time));
+        try{checkPlotNotices()}catch(e){console.warn("[任务] 引子提示失败",e)}
       }
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
         const hm=Game.homeLocation();if(hm)state.location=hm;
@@ -1868,7 +1871,8 @@ const Game={
           state.plots=mergePlots(state.plots,[{id:'p-frame-'+state.turn,title:`${tn}·被人冒名`,line:'支线',
             goal:`查清是谁顶着${tn}的脸在外行事，以及这件事会怎样落到${tn}头上`,
             note:`${opts.frameLabel||'宫外'}留下了${tn}的名号，尚未查证`,stage:'进行中',dueText:'四旬内'}],xunSerial(state.time));
-          ensurePlotMeta().lastEventTurn=state.turn; // 借脸行事本身算一条内容：本旬不再另起随机剧情
+          ensurePlotMeta().lastEventTurn=state.turn;
+          try{checkPlotNotices()}catch(e){console.warn("[任务] 借脸提示失败",e)}
           saveToSlot(0,true);
           toast('此事已记入剧情账',2400);
         }

@@ -364,42 +364,40 @@ const UI={
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     return `<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(p.id)}')"><span>${esc(p.title)}　<span class="tag">${esc(p.line)}${p.tie?'·'+esc(String(p.tie).slice(0,10)):''}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
   },
-  sheetPlotDetail(id){ // 剧情账详情：任务说明、期限、当前进展与相关记事
+  sheetPlotDetail(id){ // 任务卡：要办成什么、怎样算成、逾期怎样、下一步与进展；办事走宫务·行事／吩咐
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     repairPlotTimes(); // 旧档里模型瞎写的「起于/限期」按 dueText 纠正后再显示
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p)return back+'<div class="sec"><div class="sheet-note">这条已不在账上。</div></div>';
     const supply=(state.schemes||[]).find(sc=>sc.id===p.id&&sc.supply&&!sc.done&&sc.clueAt<=xunSerial(state.time));
-    const supplyEntry=supply?`<div class="setbtns"><button class="btn btn-primary" onclick="Game.openSupplyCase('${esc(supply.id)}')">查办份例案</button></div>`:'';
     const now=xunSerial(state.time);
     const left=p.latest!=null?p.latest-now:null;
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
-    let dueText=p.dueText||'';
-    if(left!=null)dueText=(dueText?dueText+'　':'')+(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬到期':`还有 ${left} 旬`));
-    const goal=p.goal?`<div class="sheet-note" style="margin:0;line-height:1.95;color:var(--ink)">${esc(p.goal)}</div>`:'';
-    const next=p.next?`<div class="sec"><div class="sec-cap">下一步</div><div class="sheet-note" style="margin:0;line-height:1.95;color:var(--ink)">${esc(p.next)}</div></div>`:'';
-    const note=p.note?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note" style="margin:0;line-height:1.95">${esc(p.note)}</div></div>`:'';
+    const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬到期':`还有 ${left} 旬`)):(p.dueText||'不设期限');
+    const end=p.latest!=null?serialTimeText(p.latest):'';
+    const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
+    const destiny=p.id===DESTINY_PLOT_ID;
     const keys=[p.title,p.id].filter(Boolean).map(String);
     const log=((state.chronicle||[]).filter(e=>keys.some(k=>k&&String(e.text||'').includes(k)))).slice(-4).reverse();
-    const logSec=log.length?`<div class="sec"><div class="sec-cap">相关记事</div><div class="tl">${log.map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(e.text||'')}</div>`).join('')}</div></div>`:'';
-    const hint=p.stage==='进行中'?(p.id===DESTINY_PLOT_ID?'这是你入梦选定的命途：五阶由前端判定，关目须真演出来。点下方「命途总览」看门槛与接口。':(p.line==='主线'
-      ?'主线不催期限：把门槛与关目走到才算数；有真实期限的支线到期才会催办。'
-      :(p.line==='敌对'?'敌意条目不靠等它消失：对方的动作会自己找上门。':'这条随剧情推进更新；条件满足时应当了结。'))):'';
+    const logSec=log.length?`<details class="sec destiny-fold"><summary class="sec-cap">相关记事<span class="fold"></span></summary><div class="tl">${log.map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(e.text||'')}</div>`).join('')}</div></details>`:'';
+    const nextSec=p.next?`<div class="sec"><div class="sec-cap">下一步</div>
+        <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next)}</div>
+        ${destiny?'':`<div class="sheet-note">到宫务·行事或吩咐里自己安排；办完这一页会更新。</div>`}
+      </div>`:'';
     return back+`<div class="sec">
-        <div class="nd-head"><div><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">${esc(p.line)} · ${esc(stageText)}</div></div></div>
-        <div class="itemrow"><span>类别</span><span class="cnt">${esc(p.line)}</span></div>
-        ${p.tie?`<div class="itemrow"><span>所系</span><span class="cnt">${esc(p.tie)}</span></div>`:''}
-        <div class="itemrow"><span>状态</span><span class="cnt">${esc(stageText)}</span></div>
-        ${dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(dueText)}</span></div>`:''}
+        <div class="nd-head"><div><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">${esc(p.line)} · ${esc(stageText)}${when?` · ${esc(when)}`:''}</div></div></div>
+        ${row('要办成',p.goal)}
+        ${row('办成条件',p.win)}
+        ${row('逾期',p.fail)}
+        ${end?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(end)}</span></div>`:''}
         <div class="itemrow"><span>兑现</span><span class="cnt num">${esc(questRewardLine(p))}</span></div>
-        ${p.earliest!=null?`<div class="itemrow"><span>起于</span><span class="cnt">${esc(serialTimeText(p.earliest))}</span></div>`:''}
-        ${p.latest!=null?`<div class="itemrow"><span>限期</span><span class="cnt">${esc(serialTimeText(p.latest))}</span></div>`:''}
       </div>
-      <div class="sec"><div class="sec-cap">任务说明</div>${goal||'<div class="sheet-note" style="margin:0">尚无说明。</div>'}</div>
-      ${supplyEntry}${next}${note}${logSec}
-      ${hint?`<div class="sheet-note">${esc(hint)}</div>`:''}
-      ${p.id===DESTINY_PLOT_ID?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
-      ${p.stage==='进行中'&&!p.schemeId&&p.id!==DESTINY_PLOT_ID?`<div class="setbtns"><button class="btn btn-line" onclick="UI.dropPlot('${esc(p.id)}')">与实情不符，作废此条</button></div>`:''}`;
+      ${nextSec}
+      ${p.note?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note" style="margin:0;line-height:1.9">${esc(p.note)}</div></div>`:''}
+      ${logSec}
+      ${supply?`<div class="setbtns"><button class="btn btn-primary" onclick="Game.openSupplyCase('${esc(supply.id)}')">查办份例案</button></div>`:''}
+      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
+      ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" onclick="UI.dropPlot('${esc(p.id)}')">与实情不符，作废此条</button></div>`:''}`;
   },
   sheetSupplyCase(){
     const sc=(state.schemes||[]).find(x=>x.id===Game._supplyId&&x.supply);
@@ -1071,20 +1069,22 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showQuestNotice(q){ // 主线发布/了结：弹窗说明目标（有真实期限时才写期限）
+  showQuestNotice(q){ // 任务发布/了结：弹窗只讲办成条件与期限，详情指向任务卡
     if(!q)return;
     Game._questNotice=q;Game._questOpen=true;
-    const isNew=q.kind==='new';
-    $('#questTitle').textContent=isNew?'宫斗系统 · 新主线':'宫斗系统 · 主线了结';
-    const status=isNew?'':`<div class="itemrow"><span>结果</span><span class="cnt">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
-    const goal=q.goal||q.note?`<div class="rowline" style="align-items:flex-start"><span class="rk">目标</span><span class="rv">${esc(q.goal||q.note)}</span></div>`:'';
-    const progress=q.goal&&q.note?`<div class="rowline" style="align-items:flex-start"><span class="rk">进展</span><span class="rv">${esc(q.note)}</span></div>`:'';
+    const isNew=q.kind==='new',main=q.line==='主线';
+    $('#questTitle').textContent=isNew?(main?'宫斗系统 · 新主线':'宫斗系统 · 新任务'):(main?'宫斗系统 · 主线了结':'宫斗系统 · 任务了结');
+    const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
+    const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
+    const cond=isNew?(q.win||(main?'':q.goal)):''; // 老档没有 win 时退一步用目标说事
+    const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'新主线任务':'主线了结'}</div>
+    const tip=isNew?(main?'详情在剧情账的任务卡里；到期会在旬首提醒。':'办成条件如上。详情在剧情账的任务卡里；到宫务·行事或吩咐里自己去办，办完这张卡会更新。'):'已记入大事记。';
+    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?(main?'新主线任务':'新任务'):(main?'主线了结':'任务了结')}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
-      ${status}${goal}${progress}${due}
-      <div class="sheet-note">已记入大事记。</div></div>`);
-    $('#questBtn').textContent=isNew?'领命':'知道了';
+      ${status}${goal}${row('办成条件',cond)}${due}
+      <div class="sheet-note">${tip}</div></div>`);
+    $('#questBtn').textContent=isNew?(main?'领命':'记下了'):'知道了';
     $('#questModal').classList.add('on');
   },
   actResult(title,flavor,deltas){

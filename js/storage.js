@@ -345,6 +345,12 @@ function normalizeState(s){
   }else if(s.mainLine)s.mainLine=null; // 认不出的线路（旧档/写坏）：当作没有，旬首按现状补记
   s.plotMeta=s.plotMeta&&typeof s.plotMeta==='object'?s.plotMeta:{lastEventTurn:-99,lastBigTurn:-99};
   if(!Array.isArray(s.plotMeta.seenMain))s.plotMeta.seenMain=s.plots.filter(p=>p.line==='主线'&&p.stage==='进行中').map(p=>p.id); // 首接：现有主线不补报；之后新发布的主线才弹窗
+  if(!s.plotMeta.plotNoticeV1){ // 首接：现有支线也不补报，此后新立／了结的任务才弹任务卡提示
+    s.plotMeta.plotNoticeV1=true;
+    const vis=s.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+    s.plotMeta.seenMain=vis.filter(p=>p.stage==='进行中').map(p=>p.id);
+    s.plotMeta.ackedMain=vis.filter(p=>p.stage!=='进行中').map(p=>p.id);
+  }
   if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   s.interludeMeta=(s.interludeMeta&&typeof s.interludeMeta==='object')?s.interludeMeta:{turn:-1,last:{},seen:{}}; // 本旬插曲：已出的牌与冷却

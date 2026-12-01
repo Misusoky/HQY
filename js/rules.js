@@ -222,6 +222,7 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
     stage:['进行中','已兑现','已作废'].includes(p.stage)?p.stage:'进行中',
     earliest:numOrNull(p.earliest),latest:numOrNull(p.latest),
     dueText:String(p.dueText||'').slice(0,40),goal:String(p.goal||'').slice(0,180),note:String(p.note||'').slice(0,300),
+    win:String(p.win||'').slice(0,120),fail:String(p.fail||'').slice(0,120), // win=办成条件（玩家照它认账）；fail=逾期后果（没有就不显示）
     next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24), // next=下一步（一次见面内能办完的动作）；tie=所系（挂在哪条长期线上）
     touch:numOrNull(p.touch),staleMiss:numOrNull(p.staleMiss)||0, // touch=最近推进旬号（xunSerial 单位，与裁决一致）；staleMiss=发酵后连续被无视次数
     echo:numOrNull(p.echo),echoMiss:numOrNull(p.echoMiss)||0, // echo=最近被呼应的旬号；echoMiss=连续被呼应却无台账回写的次数
@@ -247,7 +248,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       if(p&&p.title){
         const twin=list.find(x=>x&&x.stage==='进行中'&&!x.schemeId&&!p.schemeId&&!/^暗流/.test(p.title)&&plotKeyOf(x.title)===plotKeyOf(p.title));
         if(twin){ // 同一件事换个 id 又发一遍：并进原条目，不再另起一条
-          for(const k of ['line','stage','goal','note'])if(raw[k]!==undefined)twin[k]=sanitizePlot(Object.assign({},twin,{[k]:raw[k]}))[k];
+          for(const k of ['line','stage','goal','note','next','tie','win','fail'])if(raw[k]!==undefined)twin[k]=sanitizePlot(Object.assign({},twin,{[k]:raw[k]}))[k];
           twin.touch=nowTurn;twin.staleMiss=0;
           continue;
         }
@@ -262,7 +263,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       continue;
     }
     const merged=Object.assign({},old);
-    for(const k of ['title','line','stage','dueText','goal','note','next','tie'])if(raw[k]!==undefined)merged[k]=raw[k];
+    for(const k of ['title','line','stage','dueText','goal','note','next','tie','win','fail'])if(raw[k]!==undefined)merged[k]=raw[k];
     // 期限跟着 dueText 走：模型改期限话术才重算，没改就沿用旧旬号；它直接写的数字不作数
     if(!merged.schemeId&&raw.dueText!==undefined&&String(raw.dueText||'')!==String(old.dueText||'')){
       const r=dueRangeFromText(raw.dueText);
@@ -2180,6 +2181,7 @@ function factionTick(){ // 旬首排期：一派一步，落成剧情账；一�
     dueText,
     factionId:f.name
   }],now);
+  try{checkPlotNotices()}catch(e){console.warn('[任务] 派系步提示失败',e)}
   return f;
 }
 function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一步、这一步要落到谁身上；本旬已有主戏时各派只留痕迹
@@ -2860,22 +2862,28 @@ function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其�
   const q=Game._questQueue.shift();if(!q)return false;
   UI.showQuestNotice(q);return true;
 }
-function checkMainQuestNotices(){ // 主线发布/了结：弹窗 + 大事记；只报一次
+function checkPlotNotices(){ // 任务发布/了结：弹窗说明办成条件；只报一次（暗流镜像与命途不走这条）
   if(!state||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
-  const mains=state.plots.filter(p=>p.line==='主线');
-  if(!Array.isArray(meta.seenMain))meta.seenMain=mains.filter(p=>p.stage==='进行中').map(p=>p.id);
-  if(!Array.isArray(meta.ackedMain))meta.ackedMain=mains.filter(p=>p.stage!=='进行中').map(p=>p.id);
-  for(const p of mains){
-    if(p.id===DESTINY_PLOT_ID)continue; // 命途的发布/了结与阶进弹窗由命途自己发，不走这条通用通道
+  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
+    meta.plotNoticeV1=true;
+    meta.seenMain=list.map(p=>p.id);
+    meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
+    return;
+  }
+  if(!Array.isArray(meta.seenMain))meta.seenMain=list.filter(p=>p.stage==='进行中').map(p=>p.id);
+  if(!Array.isArray(meta.ackedMain))meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
+  for(const p of list){
     if(p.stage==='进行中'&&!meta.seenMain.includes(p.id)){
-      queueQuest({kind:'new',id:p.id,title:p.title,note:p.note,goal:p.goal,dueText:p.dueText});
+      queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
     }else if(p.stage!=='进行中'&&!meta.ackedMain.includes(p.id)){
-      queueQuest({kind:'done',id:p.id,title:p.title,note:p.note,goal:p.goal,dueText:p.dueText,stage:p.stage});
+      queueQuest({kind:'done',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,dueText:p.dueText,stage:p.stage});
     }
   }
   flushQuestQueue();
 }
+function checkMainQuestNotices(){return checkPlotNotices()}
 function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
   if(!state||!Array.isArray(state.plots))return;
   try{ensureMainLine()}catch(e){console.warn('[命途] 旧档补记失败',e)}
