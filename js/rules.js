@@ -3668,7 +3668,7 @@ const FOOD_ENERGY_GAIN=5;    // 行囊吃食：吃用不耗精力，演一场后
 /* 小厨房菜式的实际回补：基础 5 点，再加上按品质、投入精力与食材算出的份量（黑暗料理不再加，另掷奇效或生病） */
 function foodRestoreOf(it){return FOOD_ENERGY_GAIN+(it&&!it.dark?(Number(it.cookEnergy)||0):0)}
 const MEAL_LIMIT_PER_XUN=3; // 每旬最多传膳次数
-/* 传膳菜单：预制六单，每三旬轮换一单；回补精力与银两成正比（5 点/两），越贵的菜另有阶梯加成；每单最贵一味另加属性 1 点 */
+/* 传膳菜单：预制六单，每三旬轮换一单；回补精力与银两成正比（5 点/两），越贵的菜另有阶梯加成；每单最贵一味另加 1 点：滋补档加根基（气血同增 1），养颜档加外貌 */
 const MEAL_MENUS=[
   {theme:'温补清鲜',dishes:[
     {name:'粳米粥配酱菜',cost:2},

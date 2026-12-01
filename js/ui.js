@@ -890,7 +890,7 @@ const UI={
       const dis=full||left<=0||lack;
       const gain=mealGainOf(d,i);
       const after=Math.min(ENERGY_MAX,energy+gain);
-      const tag=d.attr?`<span class="m-tag">${esc(d.attr)} +1</span>`:'';
+      const tag=d.attr?`<span class="m-tag">${esc(d.attr==='体质'?'根基':d.attr)} +1</span>`:'';
       return `<button class="mealrow"${dis?' disabled':''} onclick="Game.eatDish(${i})">
         <span class="m-name">${esc(d.name)}</span>${tag}
         <span class="m-meta"><b>精力 +${after-energy}</b>${after-energy<gain?'（近满）':''}<br>${esc(String(d.cost))} 两${lack?' · 银两不足':''}</span></button>`;

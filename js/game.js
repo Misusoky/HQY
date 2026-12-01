@@ -1789,7 +1789,11 @@ const Game={
     const before=Math.round(state.energy??0);
     state.energy=Math.min(ENERGY_MAX,Math.round(before+mealGainOf(d,i)));
     state.mealCount=(Number(state.mealCount)||0)+1;
-    if(d.attr){p.attributes=p.attributes||{};const old=Number(p.attributes[d.attr])||0;let nv=clamp01_100(old+1);if(d.attr==='体质'){const tb=Number(p.constitutionBase)||0;if(tb>0)nv=Math.min(nv,tb)}p.attributes[d.attr]=nv} // 滋补也不越根基
+    if(d.attr==='体质'){ // 贵阶滋补加的是根基而非气血：气血照旧可被散步养回，根基才值钱
+      p.constitutionBase=(Number(p.constitutionBase)||Number(p.attributes&&p.attributes['体质'])||0)+1;
+      p.attributes=p.attributes||{};
+      p.attributes['体质']=Math.min(p.constitutionBase,(Number(p.attributes['体质'])||0)+1); // 气血随根基同增 1
+    }else if(d.attr){p.attributes=p.attributes||{};p.attributes[d.attr]=clamp01_100((Number(p.attributes[d.attr])||0)+1)}
     logXunAction(`传膳·${d.name}`);
     persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('传膳');
     toast(`传膳「${d.name}」，本旬余 ${mealLeft()} 次，变化记入旬末小结`);
