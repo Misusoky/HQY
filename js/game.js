@@ -977,7 +977,10 @@ const Game={
   _tutorialPosition(center,settled){ // settled：面板滑停后重量的那一次，才允许落框
     const tip=$('#guideTip'),spot=$('#guideSpot');if(!tip||!spot)return;
     tip.classList.toggle('centered',!!center);
-    if(center){spot.classList.remove('on');tip.classList.add('on');tip.style.left='';tip.style.top='';return}
+    if(center){ // 居中卡片：必须清掉上一步留下的 transform:none，否则 50% 定位没有 -50% 的回拉，会整块偏向右边
+      spot.classList.remove('on');tip.classList.add('on');
+      tip.style.left='';tip.style.top='';tip.style.transform='';return;
+    }
     const el=Game._tutorialTarget&&document.querySelector(Game._tutorialTarget);
     if(!el){setTimeout(()=>Game._tutorialPosition(false,settled),120);return}
     const hint=Game._tutorialStage==='close';
@@ -987,7 +990,8 @@ const Game={
     }
     const r=el.getBoundingClientRect(),pad=7;
     if(!r.width&&!r.height){ // 目标此刻不可见：不画框（画了只能落在左上角），卡片居中
-      spot.classList.remove('on');tip.classList.add('on','centered');tip.style.left='';tip.style.top='';return;
+      spot.classList.remove('on');tip.classList.add('on','centered');
+      tip.style.left='';tip.style.top='';tip.style.transform='';return;
     }
     spot.classList.add('on');tip.classList.add('on');
     spot.style.left=Math.max(4,r.left-pad)+'px';spot.style.top=Math.max(4,r.top-pad)+'px';
