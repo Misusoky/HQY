@@ -891,7 +891,7 @@ const Game={
       Game._guideTransitionEnd=e=>{
         if(e.propertyName!=='transform'||!e.target.closest||!e.target.closest('#sheet'))return;
         const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-        Game._tutorialPosition(!!now&&!!now.info&&Game._tutorialStage!=='close'&&!now.selector);
+        Game._tutorialPosition(!Game._tutorialTargetOf(now));
       };
       document.addEventListener('transitionend',Game._guideTransitionEnd,true);
     }
@@ -924,8 +924,14 @@ const Game={
       {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
     ];
   },
+  _tutorialTargetOf(st){ // 当前这一步只放行哪一个按钮：讲解步（info）不设按钮，交给「继续」
+    st=st||{};
+    if(Game._tutorialStage==='close')return st.close||null;
+    return st.info?null:(st.selector||null);
+  },
   renderTutorial(){
     const steps=Game._tutorialSteps||[],i=Game._tutorialIndex||0,st=steps[i];if(!st)return;
+    if(Game._tutorialStage==='close'&&!st.close)Game._tutorialStage='open'; // 没有返回目标，就别进「请返回」这一层
     const close=Game._tutorialStage==='close';
     const tip=$('#guideTip');
     tip.classList.toggle('hint',close);
@@ -935,15 +941,15 @@ const Game={
     $('#guideCount').textContent=close?'':`${i+1} / ${steps.length}`;
     const btn=$('#guideNext'),info=!!st.info&&!close;
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
-    Game._tutorialTarget=close?st.close:st.selector;
-    Game._tutorialPosition(info&&!st.selector);
+    Game._tutorialTarget=Game._tutorialTargetOf(st);
+    Game._tutorialPosition(!Game._tutorialTarget);
     // 面板有 0.28 秒的滑入动画；等它停稳后再量一次位置，
     // 否则手机上高亮框会记住动画途中的坐标，落在“收起”按钮下方。
     clearTimeout(Game._guideSettleTimer);
     Game._guideSettleTimer=setTimeout(()=>{
       if(!document.body.classList.contains('guide-active'))return;
       const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-      Game._tutorialPosition(!!now&&!!now.info&&Game._tutorialStage!=='close'&&!now.selector);
+      Game._tutorialPosition(!Game._tutorialTargetOf(now));
     },340);
     UI.syncGlobalBar();
     markSafe();
