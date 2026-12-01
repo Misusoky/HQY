@@ -927,10 +927,12 @@ const Game={
   renderTutorial(){
     const steps=Game._tutorialSteps||[],i=Game._tutorialIndex||0,st=steps[i];if(!st)return;
     const close=Game._tutorialStage==='close';
-    $('#guideKicker').textContent=close?'请返回':'宫斗系统';
-    $('#guideTitle').textContent=close?`已打开·${st.title}`:st.title;
-    $('#guideText').textContent=close?'先看一眼这里记了什么。\n看完后，请点高亮的返回或收起。':st.text;
-    $('#guideCount').textContent=`${i+1} / ${steps.length}`;
+    const tip=$('#guideTip');
+    tip.classList.toggle('hint',close);
+    $('#guideKicker').textContent=close?'':'宫斗系统';
+    $('#guideTitle').textContent=close?'':st.title;
+    $('#guideText').textContent=close?'请点击返回':st.text;
+    $('#guideCount').textContent=close?'':`${i+1} / ${steps.length}`;
     const btn=$('#guideNext'),info=!!st.info&&!close;
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
     Game._tutorialTarget=close?st.close:st.selector;
@@ -974,6 +976,10 @@ const Game={
     const el=Game._tutorialTarget&&document.querySelector(Game._tutorialTarget);
     if(!el){setTimeout(()=>Game._tutorialPosition(false),120);return}
     const r=el.getBoundingClientRect(),pad=7;
+    const hint=Game._tutorialStage==='close';
+    if(hint&&!r.width&&!r.height){ // 目标此刻不可见（面板未开）：小笺居中，别粘在角落
+      tip.classList.add('centered');spot.classList.remove('on');tip.style.left='';tip.style.top='';return;
+    }
     spot.classList.add('on');
     spot.style.left=Math.max(4,r.left-pad)+'px';spot.style.top=Math.max(4,r.top-pad)+'px';
     spot.style.width=Math.min(innerWidth-8,r.width+pad*2)+'px';spot.style.height=Math.min(innerHeight-8,r.height+pad*2)+'px';
@@ -982,13 +988,17 @@ const Game={
       const w=tip.offsetWidth,h=tip.offsetHeight;
       let left=Math.max(14,Math.min(innerWidth-w-14,r.left+r.width/2-w/2));
       let top=r.bottom+16;
-      if(top+h>innerHeight-12)top=Math.max(12,r.top-h-16);
+      if(hint){ // 返回提示贴在高亮按钮上方，尽量不压住面板内容
+        left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2));
+        top=r.top-h-10;
+        if(top<8)top=Math.min(innerHeight-h-8,r.bottom+10);
+      }else if(top+h>innerHeight-12)top=Math.max(12,r.top-h-16);
       tip.style.left=left+'px';tip.style.top=top+'px';
     });
   },
   _tutorialFinish(){
     document.body.classList.remove('guide-active');
-    $('#guideTip').classList.remove('on','centered','has-next');$('#guideSpot').classList.remove('on');
+    $('#guideTip').classList.remove('on','centered','has-next','hint');$('#guideSpot').classList.remove('on');
     if(Game._guideCapture){document.removeEventListener('click',Game._guideCapture,true);Game._guideCapture=null}
     if(Game._guideTransitionEnd){document.removeEventListener('transitionend',Game._guideTransitionEnd,true);Game._guideTransitionEnd=null}
     if(Game._guideReposition){window.removeEventListener('resize',Game._guideReposition);Game._guideReposition=null}
