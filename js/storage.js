@@ -351,6 +351,7 @@ function normalizeState(s){
     s.plotMeta.seenMain=vis.filter(p=>p.stage==='进行中').map(p=>p.id);
     s.plotMeta.ackedMain=vis.filter(p=>p.stage!=='进行中').map(p=>p.id);
   }
+  if(typeof capDoingPlots==='function')capDoingPlots(s.plots,xunSerial(s.time)); // 正在办理最多三件：旧档多出来的退回传闻
   if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   s.interludeMeta=(s.interludeMeta&&typeof s.interludeMeta==='object')?s.interludeMeta:{turn:-1,last:{},seen:{}}; // 本旬插曲：已出的牌与冷却

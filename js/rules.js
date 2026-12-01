@@ -229,6 +229,7 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
     echoTotal:numOrNull(p.echoTotal)||0,// echoTotal=被呼应的总次数（到 ECHO_LEAD_TOTAL 后不再主动提示）
     schemeId:p.schemeId?String(p.schemeId):undefined, // 暗流账的镜像条目：到期/发酵结账交给暗流账，不让台账代结
     factionId:p.factionId?String(p.factionId):undefined, // 派系排期的条目：到期无人应对时由派系账记一笔损失
+    rumor:p.rumor?true:undefined, // 传闻：线索先放着，玩家追查后才占「正在办理」的位置
     seed:p.seed?String(p.seed):undefined // 故事引子的条目：铺垫/回响的分段提示靠它认
   };
 }
@@ -258,6 +259,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
           p.earliest=nowTurn;
           p.latest=r?Math.max(r.latest,nowTurn):null; // 话术写成过去了就是本旬到期，别让新条目一落地就逾期
         }
+        if(plotBucketOf(p,nowTurn)==='doing')p.rumor=true; // 新线索先进「传闻」：玩家追查后才占「正在办理」的位置
         p.touch=nowTurn;list.push(p);byId.set(p.id,p)
       }
       continue;
@@ -278,6 +280,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       if(progressed){p.touch=nowTurn;p.staleMiss=0}else{p.touch=old.touch;p.staleMiss=old.staleMiss} // 敷衍回写：挂账时钟照走
       p.echoMiss=0;Object.assign(old,p)}
   }
+  capDoingPlots(list,nowTurn); // 正在办理最多三件，溢出的退回传闻
   return list;
 }
 function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一状态的，只留先立的那条
@@ -300,6 +303,28 @@ function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一�
   return dropped;
 }
 function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
+/* 玩家视角只在四类里看：迫在眉睫／正在办理／长远目标／传闻。line（主线/支线/引线/敌对/目标）留在后台，不再露给玩家 */
+const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'正在办理',long:'长远目标',rumor:'传闻'};
+function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类；派系与未追查的线索归传闻，不占办理位
+  if(!p)return 'doing';
+  if(String(p.id)===DESTINY_PLOT_ID||p.line==='主线')return 'long';
+  const n=(now==null&&typeof xunSerial==='function'&&state&&state.time)?xunSerial(state.time):Number(now)||0;
+  const dueSoon=p.latest!=null&&p.latest-n<=1;
+  if(dueSoon||(p.line==='敌对'&&!p.factionId))return 'urgent';
+  if(p.rumor||p.factionId)return 'rumor';
+  return 'doing';
+}
+function plotDoingCount(list,now){ // 占「正在办理」位置的任务数：暗流镜像与传闻不算
+  return (Array.isArray(list)?list:[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&plotBucketOf(p,now)==='doing').length;
+}
+function capDoingPlots(list,now){ // 正在办理最多三件：多出来的普通线索退回「传闻」，玩家追查再占位；危机不占位
+  const arr=Array.isArray(list)?list:[];
+  const doing=arr.filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&!p.factionId&&!p.rumor&&plotBucketOf(p,now)==='doing');
+  if(doing.length<=3)return arr;
+  const keep=new Set(doing.slice(0,3).map(p=>p.id));
+  for(const p of doing)if(!keep.has(p.id))p.rumor=true;
+  return arr;
+}
 function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明年月的期限以 dueText 为准（模型给的旬号常自相矛盾）
   if(!state||!Array.isArray(state.plots))return;
   const now=xunSerial(state.time);
@@ -364,7 +389,7 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'));
-  const staleAll=eligible.filter(p=>p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵
+  const staleAll=eligible.filter(p=>!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
   const pendStaleAll=(state.pending||[]).filter(x=>(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 待续琐事同款发酵
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
@@ -533,6 +558,15 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
 function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 staleMiss，满额自动作废/清除（机会流失）；本旬有回写则重置
   if(!adj||!state)return [];
   const now=xunSerial(state.time);const expired=[];
+  for(const p of (state.plots||[])){ // 传闻搁久了就自然错过：不催办，也不占办理位
+    if(!p||p.stage!=='进行中'||!p.rumor||String(p.id)===DESTINY_PLOT_ID)continue;
+    if(p.touch===now)continue;
+    if(now-(p.touch??now)<RUMOR_EXPIRE_XUN)continue;
+    p.stage='已作废';
+    p.note=(p.note?String(p.note)+'；':'')+'风声过了，无人再提（自然错过）';
+    expired.push(p.title||p.id);
+  }
+
   if(Array.isArray(adj.stale))for(const old of adj.stale){
     if(String(old.id)===DESTINY_PLOT_ID)continue;
     const p=(state.plots||[]).find(x=>x.id===old.id);
@@ -3587,6 +3621,7 @@ const INVESTIGATION_RE=/查账|查旧|旧案|旧档|旧账|旧事|脉案|底档|
 const STALE_PLOT_XUN=4;      // 无期限在途线悬置 N 旬未推进即"发酵"：旬首强制处理（兑现/改写/作废），不许干挂
 const QUEST_POINTS=10;       // 每兑现一件任务：前端发 10 积分（模型的 points 回写一律不认）
 const STALE_AUTO_EXPIRE=3;   // 发酵后连续 N 旬被裁决列出仍无回写：前端自动作废（机会流失）
+const RUMOR_EXPIRE_XUN=8;    // 传闻搁置 N 旬无人追查：自然错过，不催办、不占位置
 const ECHO_MISS_MAX=2;       // 同一引线连续被散步/拜访呼应 N 次却无台账回写：此后不再借行动硬凑交集，留待旬首发酵处置
 const ECHO_LEAD_TOTAL=3;     // 同一引线被呼应的总次数硬上限（无论有无回写）：到顶不再主动提示——防"每次改个说法"无限续命、散步永远撞同一件事
 const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池

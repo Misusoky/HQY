@@ -183,10 +183,7 @@ const UI={
     }
     const fest=festivalOf(state.time);
     const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）——座次、仪注与席上机缘见「局面」。</div>`:'';
-    const supply=(state.schemes||[]).find(sc=>sc&&sc.supply&&!sc.done&&sc.clueAt<=xunSerial(state.time));
-    const supplySec=supply?`<div class="sec"><div class="sec-cap">份例案</div>
-        <button class="npcrow" onclick="Game.openSupplyCase('${esc(supply.id)}')"><span class="nr-name">内务府领用簿</span><span class="nr-depth">${supply.supply.penalty?'份例暂扣 · 可申辩':'去应对'}</span></button></div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+supplySec+
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+
       `<div class="sec"><div class="sec-cap">自己安排一件</div>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
@@ -357,7 +354,7 @@ const UI={
       ${recent?`<div class="sheet-note" style="margin-top:8px">承宠录 · 近旬</div>${recent}`:'<div class="sheet-note">承宠录尚空。</div>'}
     </div>`;
   },
-  plotRow(p,adj){ // 剧情账一行：点开看任务说明与期限（active only 也用它）；adj 在时把「将到期／搁置」标在行上，几张面板不必再另列一节
+  plotRow(p,adj){ // 要紧事一行：只标玩家看得懂的类别与期限；内部 line 不外露
     if(!p)return '';
     const stale=!!(adj&&Array.isArray(adj.stale)&&adj.stale.some(s=>String(s.id)===String(p.id)));
     const soon=!!(adj&&Array.isArray(adj.due)&&adj.due.some(s=>String(s.id)===String(p.id)));
@@ -365,7 +362,8 @@ const UI={
     const overdue=p.latest!=null&&now>p.latest;
     const tail=String(p.id)===DESTINY_PLOT_ID?'不设期限':(p.dueText||(p.latest!=null?'有期限':'缓图'));
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
-    return `<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(p.id)}')"><span>${esc(p.title)}　<span class="tag">${esc(p.line)}${p.tie?'·'+esc(String(p.tie).slice(0,10)):''}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
+    const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
+    return `<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(p.id)}')"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
   },
   sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -379,17 +377,31 @@ const UI={
     const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬截止':`${endShort||'本旬'}截止`)):(p.dueText?`${p.dueText}截止`:'不设期限');
     const supply=(state.schemes||[]).find(x=>x&&x.id===p.id&&x.supply&&!x.done&&x.clueAt<=now);
     const destiny=p.id===DESTINY_PLOT_ID;
+    const bucket=plotBucketOf(p,now);
+    const person=destiny?'':Game.plotNextWho(p);
+    const item=destiny?'':(state.inventory||[]).find(it=>it&&Number(it.count)>0&&String(p.next||'').includes(String(it.name||'')));
+    const cost=focusEnergyCost('宫务');
+    let actions='';
+    if(destiny)actions='';
+    else if(bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotChase('${esc(p.id)}')">追查，立为在办</button></div>
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不追查</button></div>`;
+    else if(supply)actions=`${this.supplyActionRows(supply)}
+      <div class="setbtns" style="margin-top:8px"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不处理，承担后果</button></div>`;
+    else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotAct('${esc(p.id)}')">去办 · ${cost} 精力</button></div>
+      ${person?`<div class="setbtns"><button class="btn btn-line" onclick="Game.plotAct('${esc(p.id)}','${esc(person)}')">去见${esc(dispName(person))}</button></div>`:''}
+      ${item?`<div class="setbtns"><button class="btn btn-line" onclick="Game.plotAct('${esc(p.id)}')">交出${esc(item.name)}</button></div>`:''}
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不处理，承担后果</button></div>`;
     return back+`<div class="sec">
         <div class="nd-nm">${esc(p.title)}</div>
-        <div class="nd-rk">${esc(p.line)} · ${esc(stageText)} · ${esc(when)}</div>
+        <div class="nd-rk">${esc(PLOT_BUCKETS[bucket]||'')} · ${esc(stageText)} · ${esc(when)}</div>
       </div>
       <div class="sec"><div class="sec-cap">当前进展</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.note||'尚无进展。')}</div>
       </div>
       <div class="sec"><div class="sec-cap">下一步建议</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
-        ${destiny?'':`<div class="sheet-note">到宫务·行事或吩咐里自己安排；办完这一页会更新。</div>`}
-        ${supply?this.supplyActionRows(supply):''}
+        ${destiny?'':`<div class="sheet-note">也可以到宫务·行事或吩咐里自己安排。</div>`}
+        ${actions}
       </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
       ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" onclick="UI.dropPlot('${esc(p.id)}')">与实情不符，作废此条</button></div>`:''}`;
@@ -412,7 +424,7 @@ const UI={
   dropPlot(id){ // 玩家自行作废一条剧情账：模型硬编出来的主线、与标题不符的旧条目，不必留着膈应自己
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p||p.stage!=='进行中')return;
-    if(!confirm(`作废「${p.title}」？作废后不再出现在剧情账与到期裁决里。`))return;
+    if(!confirm(`作废「${p.title}」？作废后不再出现在「要紧事」与到期裁决里。`))return;
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」
     chronicleAdd(`${p.line}「${p.title}」：由主控自行作罢`);
@@ -511,16 +523,19 @@ const UI={
     return `<div class="sec"><div class="sec-cap">派系风向</div>${rows}
       <div class="setbtns"><button class="btn btn-line" onclick="UI.openFactions()">宫中派系详情</button></div></div>`;
   },
-  sheetState(){ // 局面：当前局面 + 节令 + 剧情账（急的排前，行上标到期）+ 待续 + 命途/大事记
+  sheetState(){ // 局面：当前局面 + 节令 + 要紧事（迫在眉睫／正在办理／长远目标／传闻）+ 待办 + 命途/大事记
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
-    const active=(state.plots||[]).filter(p=>p.stage==='进行中'&&
-      !(state.schemes||[]).some(sc=>sc.id===p.id&&sc.supply&&sc.clueAt>xunSerial(state.time))).sort((a,b)=>rank(a)-rank(b)); // 同一件事只列一次，紧急程度标在行上
-    const plots=active.map(p=>this.plotRow(p,adj)).join('')||'<div class="sheet-note">暂无在途剧情线。</div>';
+    const now=xunSerial(state.time);
+    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&
+      !(state.schemes||[]).some(sc=>sc.id===p.id&&sc.supply&&sc.clueAt>now)).sort((a,b)=>rank(a)-rank(b)); // 同一件事只列一次；暗流镜像不露
+    const groups={urgent:[],doing:[],long:[],rumor:[]};
+    for(const p of active)groups[plotBucketOf(p,now)].push(p);
+    const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
     const pStale=(adj.pendStale||[]).map(x=>pendText(x));
-    const pend=(state.pending||[]).map(x=>`<div class="itemrow"><span>${esc(pendText(x))}</span><span class="cnt">${pStale.includes(pendText(x))?'搁置发酵·须处理':'缓办'}</span></div>`).join('')||'<div class="sheet-note">暂无待续事项</div>';
+    const pend=(state.pending||[]).map(x=>`<div class="itemrow"><span>${esc(pendText(x))}</span><span class="cnt">${pStale.includes(pendText(x))?'久未办':'缓办'}</span></div>`).join('')||'<div class="sheet-note">暂无待办。</div>';
     const office=state.palaceOffice;
     const fest=festivalOf(state.time);
     const soonFest=festivalSoon(state.time);
@@ -528,11 +543,14 @@ const UI={
     const festSec=`<div class="sec"><div class="sec-cap">节令</div>
         ${fest?`<div class="itemrow"><span>本旬 · ${esc(fest.name)}</span><span class="cnt">${esc(fest.scale)}${festSoft?'·初入宫仅作背景':''}</span></div><div class="sheet-note" style="margin-top:4px">${esc(fest.scene)}</div>`:'<div class="sheet-note">本旬无固定节宴。</div>'}
         ${soonFest?`<div class="itemrow" style="margin-top:6px"><span>下一场 · ${esc(soonFest.fest.name)}</span><span class="cnt">${esc(festWhen(soonFest.fest))}</span></div>`:''}</div>`;
-    const ledger=`<div class="sec"><div class="sec-cap">剧情账</div>${office?`<div class="itemrow">宫务<span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${plots}</div>
-      <div class="sec"><div class="sec-cap">待续事项</div>${pend}</div>`;
+    const ledger=`${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
+      <div class="sec"><div class="sec-cap">正在办理</div>${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||'<div class="sheet-note">暂无在办的事。</div>'}</div>
+      <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
+      ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
+      <div class="sec"><div class="sec-cap">待办</div>${pend}</div>`;
     const chamber=this.chamberLedgerHtml();
     const favor=chamber||'<div class="sec"><div class="sheet-note">尚无承宠记档。</div></div>';
-    const now=`<div class="sec"><div class="sec-cap">当前局面</div>
+    const now_=`<div class="sec"><div class="sec-cap">当前局面</div>
         <div class="itemrow"><span>${esc(state.lastNode||'—')}</span></div>
         ${state.time&&state.time.note?`<div class="itemrow"><span>${esc(state.time.note)}</span></div>`:''}
         ${state.nextStep?`<div class="itemrow"><span>下一步：${esc(state.nextStep)}</span></div>`:''}</div>
@@ -540,7 +558,7 @@ const UI={
       ${this.factionWindHtml()}
       ${this.festPerfHtml()}
       <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('命途')">${state.mainLine?'命途 · '+esc(MAIN_LINES[state.mainLine.id].name):'命途 · 未定'}</button><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
-    return this.splitPanes('局面',[{k:'时局',html:now},{k:'账目',html:ledger,n:active.length||null},{k:'承宠',html:favor}]);
+    return this.splitPanes('局面',[{k:'时局',html:now_},{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length)||null},{k:'承宠',html:favor}]);
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -1058,22 +1076,22 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showQuestNotice(q){ // 任务发布/了结：弹窗只讲办成条件与期限，详情指向任务卡
+  showQuestNotice(q){ // 要紧事发布/了结：弹窗只讲办成条件与期限，详情指向「要紧事」
     if(!q)return;
     Game._questNotice=q;Game._questOpen=true;
     const isNew=q.kind==='new',main=q.line==='主线';
-    $('#questTitle').textContent=isNew?(main?'宫斗系统 · 新主线':'宫斗系统 · 新任务'):(main?'宫斗系统 · 主线了结':'宫斗系统 · 任务了结');
+    $('#questTitle').textContent=isNew?'宫斗系统 · 要紧事':'宫斗系统 · 要紧事了结';
     const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
     const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
     const cond=isNew?(q.win||(main?'':q.goal)):''; // 老档没有 win 时退一步用目标说事
     const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    const tip=isNew?(main?'详情在剧情账的任务卡里；到期会在旬首提醒。':'办成条件如上。详情在剧情账的任务卡里；到宫务·行事或吩咐里自己去办，办完这张卡会更新。'):'已记入大事记。';
-    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?(main?'新主线任务':'新任务'):(main?'主线了结':'任务了结')}</div>
+    const tip=isNew?'详情在「局面 · 要紧事」里：未追查的线索记在「传闻」，点开可追查，追查后才占办理位。':'已记入大事记。';
+    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'要紧事':(main?'长远目标了结':'了结')}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
       ${status}${goal}${row('办成条件',cond)}${due}
       <div class="sheet-note">${tip}</div></div>`);
-    $('#questBtn').textContent=isNew?(main?'领命':'记下了'):'知道了';
+    $('#questBtn').textContent=isNew?'记下了':'知道了';
     $('#questModal').classList.add('on');
   },
   actResult(title,flavor,deltas){
@@ -1204,7 +1222,7 @@ const UI={
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
-    return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">剧情账、待续与六宫动向在顶栏时间处。</div>';
+    return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">要紧事、待办与六宫动向在顶栏时间处。</div>';
   },
   /* 梳妆 */
   openDressing(){

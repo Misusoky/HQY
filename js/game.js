@@ -905,7 +905,7 @@ const Game={
     const sheetClose='#sheet .sheet-close';
     return [
       {title:'宫斗系统',text:'命途已定。\n\n从此这道声音只对你一人响起。命途分为五阶，每一阶都有要做到的事。完成命途的子任务，便能得到积分，在系统商城换取道具。',info:true,next:'认识界面'},
-      {selector:'#globalbar .gb-time',title:'时间与局面',text:'这里记着当前的年月与旬次。\n请点它，查看宫中局势、剧情账和命途进度。',close:sheetClose},
+      {selector:'#globalbar .gb-time',title:'时间与局面',text:'这里记着当前的年月与旬次。\n请点它，查看宫中局势、要紧事和命途进度。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
@@ -1877,7 +1877,7 @@ const Game={
           ensurePlotMeta().lastEventTurn=state.turn;
           try{checkPlotNotices()}catch(e){console.warn("[任务] 借脸提示失败",e)}
           saveToSlot(0,true);
-          toast('此事已记入剧情账',2400);
+          toast('此事已记入要紧事',2400);
         }
       }
       logXunAction(focus);
@@ -3049,6 +3049,49 @@ const Game={
 无论走哪一路，此事都必须真正影响剧情：普通交代在本次结算里、当面详演在收场那一轮里，statePatch 必须写 log 一句话，并至少落下一项实质结果（银两、关系或恩宠、才艺、行囊、待续 pending、剧情账 plots 的推进或新立、状态、情报、机会）。办不成、被推诿、扑空、逾矩受斥同样是结果：写明卡在哪一步，并留下代价或后患（欠人情、走漏风声、失掉时机、被人记恨、下人抱怨等）；不得只写一段没有下文的过程，也不得把没请示过的事写成既成事实。${leadHint}${pendHint}`;
     UI.closeSheet();
     this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:who||undefined,mode:{kind:'act',text:t,who,ctx,ids:hits.map(p=>p.id)}});
+  },
+  plotNextWho(p){ // 卡上「去见某人」：下一步里点到的在册之人
+    if(!p||!state)return '';
+    const txt=String((p.next||'')+' '+(p.goal||'')+' '+(p.note||''));
+    const cands=[];
+    for(const id in (state.npcs||{})){
+      const n=state.npcs[id]||{};
+      for(const nm of [id,n.name,n.realName]){const s=String(nm||'').trim();if(s.length>=2)cands.push({id,nm:s})}
+    }
+    for(const id in (state.relationships||{}))if(String(id).length>=2)cands.push({id,nm:String(id)});
+    const hit=cands.find(c=>txt.includes(c.nm));
+    return hit?hit.id:'';
+  },
+  plotAct(id,who){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
+    if(!p||p.stage!=='进行中')return;
+    if(p.rumor){toast('先把这条追查起来');return}
+    const cost=focusEnergyCost('宫务');
+    const person=String(who||'')||this.plotNextWho(p)||'';
+    const t=`${p.title}${p.next?`：${p.next}`:''}`;
+    const msg=`第${xunNo()}旬第一轮：玩家主动去办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
+这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须真演出来：写清你去了哪里、见了谁、对方如何应对、最后成没成；不许只给一句结论，也不许直接改数值了事。
+若这一步要见人、问话、请托、对质、讨要或当众说破：hasEvent=true，用剧情对话 scene 开场（scene.who 填对方，parts 只写对方第一轮的动作与台词，给两项接话选项后停下，不结算）；若确实是独自查档、递物、跑腿，允许 hasEvent=false，但正文要演出过程与卡住／办成的地方。
+结算时回写 statePatch.plots：next 换成真正的新一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${person?`\n本场对手／说话人：${dispName(person)}。`:''}`;
+    const hits=[p.id];
+    UI.closeSheet();
+    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:!!person});
+  },
+  plotChase(id){ // 传闻 → 正在办理：玩家主动追查，占一个办理位
+    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
+    if(!p||p.stage!=='进行中')return;
+    const now=xunSerial(state.time);
+    if(plotDoingCount(state.plots,now)>=3){toast('手上已满三件，先办掉一件再来追这条',3200);return}
+    p.rumor=false;
+    if(p.factionId)delete p.factionId; // 玩家主动追这条，就不再只是别人的酝酿
+    p.touch=now;
+    persistCurrent();markSafe();UI.renderSheet('剧情详情',id);
+    toast('已立为在办',2400);
+  },
+  plotDefer(id){ // 暂不处理：不假装办过、不改数值；期限到了自有分晓
+    UI.closeSheet();
+    toast('这一件先放着，到期自有分晓',2600);
   },
   foundFaction(){ // 宫谱·派系页的自立入口
     if(phase!=='FOCUS_SELECT'){toast('此时不便立系');return}
