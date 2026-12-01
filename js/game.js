@@ -781,6 +781,7 @@ const Game={
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     $('#mapview').classList.remove('on');
+    $('#cityview').classList.remove('on');
     $('#placeview').classList.remove('on');this._place=null;this._placeCloseAfterResult=false;
     $('#scrim').classList.remove('on');
     $('#sheet').classList.remove('on');
@@ -983,10 +984,31 @@ const Game={
     return deck[Math.floor(Math.random()*deck.length)];
   },
   mapGo(place){ // 宫城图目的地：先进该处场景，再在里面择行事
-    if(place==='出宫'){UI.openSheet('出宫');return} // 门禁与去处都在面板里：无腰牌时给出求牌／易容两条路
+    if(place==='出宫'){this.goCity();return} // 出宫先过门禁，通过才进京城图
     const key=PLACE_BY_NAME[place];
     if(key){this.enterPlace(key);return}
     toast(place+' · 暂未开放，敬请期待');
+  },
+  goCity(){ // 出宫门禁：御赐腰牌或本旬易容，缺一不可；没有凭据时先给求牌／易容两条路
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(!state||!state.protagonist){toast('尚未开局');return}
+    const d=disguiseActive(state);
+    if(!d&&!hasPalacePass()){UI.openSheet('出宫');return}
+    this.openCity();
+  },
+  openCity(){
+    $('#mapview').classList.remove('on');
+    $('#cityview').classList.add('on');
+    UI.syncGlobalBar();
+  },
+  cityBack(){ // 京城图回宫城图
+    $('#cityview').classList.remove('on');
+    $('#mapview').classList.add('on');
+    UI.syncGlobalBar();
+  },
+  cityGo(key){ // 京城六处：回宫回宫城图，其余进 PLACES 现有的场景页
+    if(key==='回宫'){this.cityBack();return}
+    this.enterPlace(key);
   },
   enterPlace(key){ // 进场景：换底图、顶栏时间与行动单；宫城图收起，改由场景页压着
     const p=PLACES[key];if(!p)return;
@@ -995,6 +1017,7 @@ const Game={
     UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
     this._place=key;
     $('#mapview').classList.remove('on');
+    $('#cityview').classList.remove('on');
     $('#placeBg').style.backgroundImage=this.bgLayers(key);
     this.renderPlaceActs();
     $('#placeview').classList.add('on');
@@ -1028,9 +1051,16 @@ const Game={
     if(a.go==='visitNpc'){this.visitNpc(a.arg);return}
     if(typeof this[a.go]==='function')this[a.go]();
   },
-  placeBack(){ // 退回上一层：庭院回住处，子女房／小厨房回庭院，其余回宫城图
+  placeBack(){ // 退回上一层：庭院回住处，子女房／小厨房回庭院，出宫去处回京城图，其余回宫城图
     const p=PLACES[this._place]||{};
     if(p.back==='home'){this.leavePlace();UI.goHome();return}
+    if(p.back==='city'){ // 出宫去处：回京城图，不回宫城图
+      $('#placeview').classList.remove('on');
+      this._place=null;
+      $('#cityview').classList.add('on');
+      UI.syncGlobalBar();
+      return;
+    }
     if(p.back&&PLACES[p.back]){this.enterPlace(p.back);return}
     $('#placeview').classList.remove('on');
     this._place=null;
@@ -1468,6 +1498,7 @@ const Game={
   collapse(){ // 精力归零：当场昏迷，扣体质，弹窗确认后强制进入下一旬
     this.leavePlace();
     $('#mapview').classList.remove('on'); // 从宫城图直接触发时也兜底收起
+    $('#cityview').classList.remove('on');
     const at=state.protagonist.attributes||(state.protagonist.attributes={});
     at.体质=clamp01_100((Number(at.体质)||50)-COLLAPSE_PENALTY);
     UI.pushCard(`<article class="turncard tc-collapse"><div class="card-head"><div><div class="card-focus"><b>精力耗尽 · 当场昏迷</b></div></div>${UI.seal()}</div>
@@ -1566,6 +1597,7 @@ const Game={
     const settle=p=>{
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
+      $('#cityview').classList.remove('on');
       UI.hideBusy();
       soldNotes=[];lastUseIdx=null;
       if(Game._festSerial!=null){state.lastFestSerial=Game._festSerial;Game._festSerial=null} // 节宴已演：记旬号，同旬后续行动不再重复摆宴
@@ -2827,7 +2859,7 @@ const Game={
     $('#errModal').classList.remove('on');
     Game._dawnPending=false;Game._chamberReport=null;
     phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;
-    $('#chatview').classList.remove('on');$('#mapview').classList.remove('on');$('#chatOpts').innerHTML='';
+    $('#chatview').classList.remove('on');$('#mapview').classList.remove('on');$('#cityview').classList.remove('on');$('#chatOpts').innerHTML='';
     UI.hideBusy();UI.goHome();
   },
   escapeStuck(){ // 脱离卡死：中止请求、清掉所有临时界面，退回本次操作前的落定点
@@ -2841,6 +2873,7 @@ const Game={
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     $('#mapview').classList.remove('on');
+    $('#cityview').classList.remove('on');
     $('#placeview').classList.remove('on');this._place=null;this._placeCloseAfterResult=false;
     $('#dim').classList.remove('on');
     $('#hotspots').classList.remove('sleeping');

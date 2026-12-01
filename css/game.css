@@ -692,6 +692,16 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .mapview.on{display:flex}
 .map-bg{flex:none;aspect-ratio:804 / 1280;position:relative;margin:0 auto;width:min(100%,calc((100dvh - var(--gbar-h)) * .628125));background:url(../assets/ui/map.jpg) center/contain no-repeat #b69b74}
 .map-back{position:absolute;z-index:3;top:5px;left:var(--gutter);min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--indigo);font-size:13px;white-space:nowrap;text-shadow:0 1px 1px rgba(255,250,235,.9)}
+/* 京城图：窄头行（返回＋京城）＋同款竖幅底图；热区沿用 .map-bg .hs 的绢签 */
+.city-head{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:38px;padding:0 var(--gutter);background:var(--card);border-bottom:1px solid var(--line-strong)}
+.city-head .city-back{justify-self:start;min-height:38px;padding:0 2px;border:0;background:transparent;color:var(--indigo);font-size:13px;white-space:nowrap}
+.city-head .city-title{font-size:14px;letter-spacing:.2em;text-indent:.2em;color:var(--ink)}
+.city-bg{width:min(100%,calc((100dvh - var(--gbar-h) - 38px) * .628125));background:url(../assets/ui/citymap.jpg) center/contain no-repeat #b69b74}
+/* 暗色下底图轻微压暗：宫城图与京城图同一层，不另调色 */
+.map-bg::after{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;background:transparent}
+.map-bg .hs{z-index:2}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .map-bg::after{background:rgba(24,19,14,.22)}}
+:root[data-theme="dark"] .map-bg::after{background:rgba(24,19,14,.22)}
 /* 场景页：进了门先看景，再择行事；底图按 PLACES 换，缺图时退到御花园 */
 .placeview{position:fixed;inset:0;width:var(--stage);margin-inline:auto;z-index:30;display:none;flex-direction:column;background:#221d16;padding-top:var(--gbar-h)}
 .placeview.on{display:flex}

@@ -1823,18 +1823,18 @@ const UI={
             <span class="nr-main"><span class="nr-name">囊中无易容膏</span><span class="nr-role">商城常备有售</span></span>
             <span class="nr-rel">去商城 ›</span></button>`}</div>`;
     }
-    const row=k=>{const o=OUTINGS[k];return `<button class="npcrow" onclick="Game.enterPlace('${k}')">
-      <span class="nr-main"><span class="nr-name">${esc(o.label)}</span><span class="nr-role">${esc(o.desc)}</span></span>
-      <span class="nr-rel num">精力 ${o.cost}</span></button>`};
     const frame=d?`<div class="sec"><div class="sec-cap">借脸行事</div>
       <button class="npcrow" onclick="UI.goSheet('借脸')">
         <span class="nr-main"><span class="nr-name">以「${esc(d.name)}」的名义做点什么</span><span class="nr-role">赊账、争执、递物、留名帖</span></span>
         <span class="nr-rel">栽赃 ›</span></button></div>`:'';
     return `<div class="sec"><div class="sec-cap">宫门</div>${status}
       <div class="sheet-note">${d?'凭这张脸出宫：门禁未必记得住你，也未必查不出。':'腰牌出入有记档，言行仍会传回宫里。'}</div></div>
-      <div class="sec"><div class="sec-cap">宫外去处</div>${['market','teahouse','temple','family'].map(row).join('')}</div>
+      <div class="sec"><div class="sec-cap">宫外</div>
+        <button class="npcrow" onclick="Game.openCity()">
+          <span class="nr-main"><span class="nr-name">进城</span><span class="nr-role">东市西市、茶楼、寺观、回府</span></span>
+          <span class="nr-rel">京城图 ›</span></button></div>
       ${frame}
-      <div class="sheet-note">事毕回宫；每处耗精力按行内所记。</div>`;
+      <div class="sheet-note">事毕回宫；每处耗精力按场景页所记。</div>`;
   },
   sheetDisguiseTargets(){ // 易容膏：择一个已相识之人（帝除外）
     const npcs=state.npcs||{},rels=state.relationships||{};

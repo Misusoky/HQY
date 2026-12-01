@@ -6741,16 +6741,16 @@ const PLACES={
     {label:'场边观赛',go:'horseWatch',cost:10},
     {label:'下场学骑射',go:'horseTrain',cost:20}
   ]},
-  market:{name:'东市西市',keys:['东市','西市','市集','街市','市井'],bg:'assets/scenes/market.jpg',acts:[
+  market:{name:'东市西市',keys:['东市','西市','市集','街市','市井'],bg:'assets/scenes/market.jpg',back:'city',acts:[
     {label:'逛市',go:'outing',arg:'market',cost:10}
   ]},
-  teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',acts:[
+  teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',back:'city',acts:[
     {label:'听书',go:'outing',arg:'teahouse',cost:10}
   ]},
-  temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',acts:[
+  temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',back:'city',acts:[
     {label:'上香',go:'outing',arg:'temple',cost:10}
   ]},
-  family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',acts:[
+  family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',back:'city',acts:[
     {label:'回府探亲',go:'outing',arg:'family',cost:20}
   ]},
   courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[

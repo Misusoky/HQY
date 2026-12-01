@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-31';
+const VERSION = 'hqy-32';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 const APPEARANCE_VERSION = '?v=17'; // 和 js/appearance.js 的梳妆图库版本一致
 
@@ -20,6 +20,7 @@ const ASSETS = [
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/ui/cover.jpg',
   './assets/ui/map.jpg',
+  './assets/ui/citymap.jpg',
   './assets/appearance/default-avatar.webp' + APPEARANCE_VERSION,
   './assets/appearance/body.webp' + APPEARANCE_VERSION,
   './assets/appearance/face-detail.webp' + APPEARANCE_VERSION,
