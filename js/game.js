@@ -2784,12 +2784,28 @@ const Game={
     }
     if(L.length>12)sceneCtx.ledger=L.slice(-12);
   },
+  skillTestRoll(st){ // 当众考较（绣几针、做首诗）：成败由前端按修为掷定，模型只演
+    if(!sceneCtx||!st||typeof st!=='object')return;
+    const skill=String(st.skill||'').trim().slice(0,8);
+    if(!skill)return;
+    const tests=sceneCtx.skillTests||(sceneCtx.skillTests=[]);
+    if(tests.some(t=>t.skill===skill))return; // 同一场同一艺只判一次
+    const dc=Math.max(10,Math.min(100,Math.round(Number(st.dc)||40)));
+    const val=Math.round(Number(((state.protagonist||{}).skills||{})[skill])||0);
+    const win=val+Math.round(Math.random()*10-5)>=dc; // 临场 ±5
+    tests.push({skill,dc,val,win});
+    const line=`【当众考较·${skill}】修为 ${val} 对 门槛 ${dc}：${win?'成功应对':'应对失利'}`;
+    this.bubble('sys','',line);
+    this.recordLine('sys',line);
+    sceneCtx.skillVerdict=`【判定】本场当众考较「${skill}」已由前端掷定：修为 ${val} 对门槛 ${dc}，${win?'成功':'失利'}（临场浮动已计入）。成败是定数：${win?'按从容应对、赢得体面演':'按应对失利、当场折了体面演'}，写出在场诸人的反应与后果；不得翻盘、不得轻描淡写成无事发生，也不得由你另定胜负。`;
+  },
   sceneContextBlock(){ // 本场已发生对话与已确认事项，供模型承接；只取最近 10 句且每句截断
     if(!sceneCtx)return '';
     const lines=sceneCtx.lines.length?sceneCtx.lines.slice(-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,80)}`).join('\n'):'';
     const led=(sceneCtx.ledger||[]).slice(-12);
     return (lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已确认】\n${led.map(x=>'·'+x).join('\n')}\n以上都已交代清楚或已有结论：不得再问、不得换个说法重提，也不要让玩家重复表态。\n`:'')
+      +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
       +'\n请承接以上对话，不要重复已说过的话。';
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
@@ -2821,6 +2837,7 @@ const Game={
       }
       phase='EVENT_CHOICE';
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
+      this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
       this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x.type||x.t||x.role)||''))).map(x=>x.who)].filter(Boolean)); // 这一轮真正开口的人：下一轮判断玩家叫的人在不在用
       let nw=canonicalSceneWho(sc.who); // 对话对象当场换手（被传入阁面圣、正主登场）：认下新说话人，改标题与头像
       if(sceneCtx&&(!nw||nw===sceneCtx.who)){ // 模型忘改 scene.who 时，看 parts 上有没有标出新说话人（转述里的 who 不算）
