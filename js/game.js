@@ -845,7 +845,7 @@ const Game={
       if(changed)persistCurrent();
     }
     $('#tutTitle').textContent=st.title;
-    $('#tutBody').innerHTML=esc(st.text).replace(/\n/g,'<br>');
+    $('#tutBody').innerHTML=UI.markHtml(esc(st.text).replace(/\n/g,'<br>'));
     $('#tutStep').textContent=`第 ${i+1} / ${steps.length} 步`;
     $('#tutBtn').textContent=(i>=steps.length-1)?'开始第一旬':'继续';
     UI.syncGlobalBar();
@@ -972,7 +972,7 @@ const Game={
     const envy=Array.isArray(c.envy)?c.envy:[];
     const names=envy.map(x=>esc(dispName(x.who||x))).join('、');
     const doc=esc(c.doctor||'太医');
-    $('#pregBody').innerHTML=
+    $('#pregBody').innerHTML=UI.markHtml(
       `<div style="font-size:14px;line-height:1.95;color:var(--ink)">这旬晨起总有些恶心，闻见油腻便反胃，人也懒懒的提不起精神。宫人不敢声张，悄悄请了${doc}来。</div>`+
       `<div style="margin-top:10px">`+
         `<div class="itemrow"><span>脉象</span><span class="cnt">滑而有力 · 是喜脉</span></div>`+
@@ -981,7 +981,7 @@ const Game={
         `<div class="itemrow"><span>请脉</span><span class="cnt">${doc} · 此后按旬请脉</span></div>`+
       `</div>`+
       `<div class="sheet-note">医嘱：忌骑射、忌远行、忌操劳，静养为宜。</div>`+
-      (names?`<div class="sheet-note">消息传出去，${names}的笑意淡了。</div>`:`<div class="sheet-note">消息传出去，六宫一时看不出动静。</div>`);
+      (names?`<div class="sheet-note">消息传出去，${names}的笑意淡了。</div>`:`<div class="sheet-note">消息传出去，六宫一时看不出动静。</div>`));
     $('#pregModal').classList.add('on');
     UI.flashDeltas(envy.map(x=>`${dispName(x.who||x)} 好感 -${x.drop||3}`));
     return true;
@@ -1037,7 +1037,7 @@ const Game={
       sceneCtx.brief={kind:'chamber',question:`与${dispName(sceneCtx.who)}的这一夜：主控想从他那里得到什么（一句话、一个态度、一个承诺），他愿意给多少，分寸与后果是什么？`,stake:'',opponent:sceneCtx.who,note:'',source:''};
       this.renderSceneOpts(sceneCtx.lastOptions);
     }
-    $('#chatTitle').textContent='承宠 · 帝';
+    $('#chatTitle').innerHTML=UI.markHtml(esc('承宠 · 帝'));
     Game._chamberReport=null;
   },
   hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}$('#mapview').classList.add('on');UI.syncGlobalBar()}, // 出门＝宫城图选目的地
@@ -1574,11 +1574,11 @@ const Game={
     const p=state&&state.protagonist||{};
     const name=esc(p.name||'');
     $('#promoteTitle').textContent='册命';
-    $('#promoteBody').innerHTML=`<div class="promote-edict">
+    $('#promoteBody').innerHTML=UI.markHtml(`<div class="promote-edict">
       <p>奉天承运，皇帝诏曰：</p>
       <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(after)}</em>。</p>
       <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
-    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em></div>`;
+    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em></div>`);
     $('#promoteModal').classList.add('on');
   },
   closePromotion(){
@@ -2013,12 +2013,13 @@ const Game={
     const blob=[sc.who,sc.where,sc.line,parts?parts.map(x=>x.text).join(''):'',p.narrative].filter(Boolean).join(' ');
     const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
     const title=scheme?scheme.who:((adj.fest&&!adj.festSoft)?adj.fest.name:(shownPlot?shownPlot.title:(adj.seed?adj.seed.title:(who==='宫中来人'?'事发':who))));
-    $('#incTitle').textContent=scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title);
+    $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title)));
     const itl=Game._lastInterlude;
-    $('#incBody').innerHTML=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')
+    const incHtml=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')
       +(itl?`<div style="margin-bottom:8px"><span class="itag on">本旬插曲·${esc(itl.card.title)}</span></div>`:'')
       +(setupTail&&setupTail!==lead?`<div style="line-height:1.9;margin-bottom:8px">${esc(setupTail)}</div>`:'')
       +`<div style="line-height:1.9">${esc(lead)}</div>`;
+    $('#incBody').innerHTML=UI.markHtml(incHtml);
     Game._pendingEvent=p;
     this.applySceneBg(sc.where||(state&&state.location));
     $('#incidentModal').classList.add('on');
@@ -2054,11 +2055,11 @@ const Game={
           const t=String(s.act).replace(/[。\s]+$/,'');
           const sp=document.createElement('span');sp.className='b-act';sp.textContent='（'+t+'）';b.appendChild(sp);
         }else if(s.text){
-          b.appendChild(document.createTextNode(s.text));
+          b.appendChild(UI.markNode(s.text));
         }
       }
     }else{
-      b.textContent=text;
+      b.appendChild(UI.markNode(text));
     }
     if(side==='npc'||side==='me'){
       const meName=(state&&state.protagonist&&state.protagonist.name)||'我';
@@ -2379,7 +2380,7 @@ const Game={
     const ho=applySceneHandoff(parts,p.narrative,sceneCtx.who); // 开场就是引见/通传：正主已开口就当场交人
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
     this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(parts||[]).map(x=>x.who)].filter(Boolean),`${p.narrative||''} ${sc.where||''}`); // 开场开口的人与旁白里点到的人，算本场在场
-    $('#chatTitle').textContent=sceneCtx.banquet?('宴席 · '+sceneCtx.banquet.name):('剧情对话 · '+dispName(sceneCtx.who));
+    $('#chatTitle').innerHTML=UI.markHtml(esc(sceneCtx.banquet?('宴席 · '+sceneCtx.banquet.name):('剧情对话 · '+dispName(sceneCtx.who))));
     this.setChatBg(sc.where||(state&&state.location)); // 场景淡底图：本场有去处就铺，自行行事的对话仍留白
     $('#chatAva').innerHTML=avatarHtml(sceneCtx.who);
     const body=$('#chatBody');body.innerHTML='';
@@ -2426,7 +2427,7 @@ const Game={
     const sch=sceneCtx?sceneCtx.scheme:null;
     const warn=sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
     box.innerHTML=`<div class="cap">— 接话或行动 —</div>`+warn+
-      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${esc(o.text||o)}</button>`).join('')+
+      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
       `<div class="chat-tools">${interBtn}<button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button></div>`+
       interMenu+
       `<div class="chat-act"><input id="chatInput" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter')Game.sceneCustom()"><button class="go" onclick="Game.sceneCustom()">发送</button></div>`;
@@ -2659,7 +2660,7 @@ const Game={
         }
         if(sceneCtx)sceneCtx.wantWho=null; // 点名只认这一轮：下一轮由玩家重新叫
       }
-      if(nw&&sceneCtx&&nw!==sceneCtx.who){sceneCtx.who=nw;if(!sceneCtx.banquet)$('#chatTitle').textContent='剧情对话 · '+dispName(nw);$('#chatAva').innerHTML=avatarHtml(nw)}
+      if(nw&&sceneCtx&&nw!==sceneCtx.who){sceneCtx.who=nw;if(!sceneCtx.banquet)$('#chatTitle').innerHTML=UI.markHtml(esc('剧情对话 · '+dispName(nw)));$('#chatAva').innerHTML=avatarHtml(nw)}
       this.sceneMeta(sc);
       if(parts){
         this.sayParts(parts);

@@ -69,12 +69,65 @@ const UI={
       if(!arch){arch=document.createElement('details');arch.className='archive';arch.innerHTML='<summary>回顾更早的旬</summary>';stream.prepend(arch)}
       const first=stream.querySelector(':scope>.turncard');if(first)arch.appendChild(first);
     }
-    const div=document.createElement('div');div.innerHTML=html;const card=div.firstElementChild;
+    const div=document.createElement('div');div.innerHTML=this.markHtml(html);const card=div.firstElementChild;
     stream.appendChild(card);cardCount++;
     setTimeout(()=>card.scrollIntoView({behavior:'smooth',block:'start'}),60);
     return card;
   },
   seal(){return `<div class="seal"><span>${esc(MONTHS[state.time.month]||'')}</span><span>${esc(state.time.xun||'')}</span></div>`},
+  /* 强调字色：把已知专名（人物称谓/姓名、道具名）包进 <em>，正文、对话、面板共用 */
+  nameTerms(){
+    if(!state)return [];
+    const sig=Object.keys(state.npcs||{}).length+','+((state.inventory||[]).length)+','+((state.heirs||[]).length)+','+((state.protagonist&&state.protagonist.name)||'');
+    if(this._termState===state&&this._termSig===sig)return this._terms||[];
+    const set=new Set();
+    const add=v=>{
+      const s=String(v==null?'':v).trim();
+      if(s.length>=2&&s.length<=12&&!/[，。、；：！？\s]/.test(s))set.add(s);
+    };
+    const npcs=state.npcs||{};
+    for(const k in npcs){const n=npcs[k]||{};add(k);add(n.name);add(n.realName)}
+    const emp=state.world&&state.world.emperor;if(emp)add(emp.name);
+    if(state.protagonist)add(state.protagonist.name);
+    for(const it of (state.inventory||[]))add(it&&it.name);
+    for(const h of (state.heirs||[]))add(h&&h.name);
+    this._termState=state;this._termSig=sig;this._terms=Array.from(set).sort((a,b)=>b.length-a.length);
+    return this._terms;
+  },
+  markNode(text){ // 纯文本 → 文字节点＋<em> 组成的小片段（气泡用）
+    const fr=document.createDocumentFragment();
+    const s=String(text==null?'':text);
+    const terms=this.nameTerms();
+    if(!terms.length||!s){if(s)fr.appendChild(document.createTextNode(s));return fr}
+    const re=new RegExp(terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'g');
+    let last=0,m;
+    while((m=re.exec(s))!==null){
+      if(!m[0]){re.lastIndex++;continue}
+      if(m.index>last)fr.appendChild(document.createTextNode(s.slice(last,m.index)));
+      const em=document.createElement('em');em.textContent=m[0];fr.appendChild(em);
+      last=re.lastIndex;
+    }
+    if(last<s.length)fr.appendChild(document.createTextNode(s.slice(last)));
+    return fr;
+  },
+  markHtml(html){ // 已转义的 HTML → 文本节点里的专名包 <em>，标签与属性不动
+    const s=String(html==null?'':html);
+    if(!s||!this.nameTerms().length)return s;
+    const tpl=document.createElement('template');
+    tpl.innerHTML=s;
+    const skip=/^(EM|TEXTAREA|INPUT|SELECT|OPTION|SCRIPT|STYLE)$/;
+    const walk=node=>{
+      for(const ch of Array.prototype.slice.call(node.childNodes)){
+        if(ch.nodeType===3){
+          if(/\S/.test(ch.nodeValue))node.replaceChild(this.markNode(ch.nodeValue),ch);
+        }else if(ch.nodeType===1&&!skip.test(ch.tagName)&&!ch.classList.contains('em')){
+          walk(ch);
+        }
+      }
+    };
+    walk(tpl.content);
+    return tpl.innerHTML;
+  },
   deltaHtml(changes){
     if(!changes||!changes.length)return'';
     return '<div class="deltas">'+changes.map(c=>{
@@ -996,14 +1049,14 @@ const UI={
   showRestTip(){
     const title=$('#restTitle');if(title)title.textContent='歇下一旬';
     const body=$('#restBody');
-    if(body)body.innerHTML=xunSummaryHtml();
+    if(body)body.innerHTML=this.markHtml(xunSummaryHtml());
     $('#restModal').classList.add('on');
   },
   hideRestTip(){$('#restModal').classList.remove('on')},
   dawnReport(r){
     Game._chamberReport=r&&r.kind==='me'?r:null;
     $('#dawnTitle').textContent=r&&r.kind==='me'?'夜召 · 本旬末':'敬事房 · 本旬末';
-    $('#dawnBody').innerHTML=dawnReportHtml(r);
+    $('#dawnBody').innerHTML=this.markHtml(dawnReportHtml(r));
     $('#dawnOps').innerHTML=r&&r.kind==='me'
       ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary" onclick="Game.openChamberScene()">入帐相见</button>`
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
@@ -1018,19 +1071,20 @@ const UI={
     const goal=q.goal||q.note?`<div class="rowline" style="align-items:flex-start"><span class="rk">目标</span><span class="rv">${esc(q.goal||q.note)}</span></div>`:'';
     const progress=q.goal&&q.note?`<div class="rowline" style="align-items:flex-start"><span class="rk">进展</span><span class="rv">${esc(q.note)}</span></div>`:'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    $('#questBody').innerHTML=`<div class="sec"><div class="sec-cap">${isNew?'新主线任务':'主线了结'}</div>
+    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'新主线任务':'主线了结'}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
       ${status}${goal}${progress}${due}
-      <div class="sheet-note">已记入大事记。</div></div>`;
+      <div class="sheet-note">已记入大事记。</div></div>`);
     $('#questBtn').textContent=isNew?'领命':'知道了';
     $('#questModal').classList.add('on');
   },
   actResult(title,flavor,deltas){
     const list=Array.isArray(deltas)?deltas.filter(Boolean):[];
-    $('#actTitle').textContent=title;
-    $('#actBody').innerHTML=esc(flavor).replace(/\n/g,'<br>')+
+    $('#actTitle').innerHTML=this.markHtml(esc(title));
+    const html=esc(flavor).replace(/\n/g,'<br>')+
       (list.length?'<div class="deltas" style="margin-top:12px">'+list.map(d=>`<div class="delta"><span>${esc(d)}</span></div>`).join('')+'</div>':'')+
       '<div class="act-note">数值变化记入旬末小结，歇下一旬时统一查看。</div>';
+    $('#actBody').innerHTML=this.markHtml(html);
     $('#actModal').classList.add('on');
   },
   /* 面板 */
@@ -1100,6 +1154,7 @@ const UI={
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     if(!keepScroll)B.scrollTop=0;
+    B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
   },
   goSheet(name,param){this.sheetStack.push($('#sheetTitle').textContent);this.renderSheet(name,param)},
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
@@ -1121,7 +1176,7 @@ const UI={
     if(!list||!list.length)return;
     const el=$('#deltas');if(!el)return;
     const rows=list.slice(0,6),more=list.length-rows.length;
-    el.innerHTML=rows.map(t=>`<div>${esc(t)}</div>`).join('')+(more>0?`<div class="dl-more">另 ${more} 项</div>`:'');
+    el.innerHTML=rows.map(t=>`<div>${this.markHtml(esc(t))}</div>`).join('')+(more>0?`<div class="dl-more">另 ${more} 项</div>`:'');
     el.classList.add('on');
     clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),4200);
   },
@@ -1333,7 +1388,7 @@ const UI={
   },
   dressVerdict(text,meta){ // 品衣评语弹窗：评语在上，身上部件小字在下
     const names=((meta&&meta.items)||[]).map(x=>x.name).join(' · ');
-    $('#dressBody').innerHTML=`<div class="dress-verdict">${esc(text)}</div>${names?`<div class="dress-verdict-items">${esc(names)}</div>`:''}`;
+    $('#dressBody').innerHTML=this.markHtml(`<div class="dress-verdict">${esc(text)}</div>${names?`<div class="dress-verdict-items">${esc(names)}</div>`:''}`);
     $('#dressModal').classList.add('on');
   },
   /* 尚衣局制衣 */
