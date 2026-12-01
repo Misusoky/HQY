@@ -3064,6 +3064,7 @@ const Game={
   },
   plotAct(id,who){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if((state.energy??0)<0){this.collapse();return}
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p||p.stage!=='进行中')return;
     if(p.rumor){toast('先把这条追查起来');return}
