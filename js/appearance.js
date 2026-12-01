@@ -1,7 +1,7 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=16'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=17'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
