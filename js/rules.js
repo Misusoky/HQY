@@ -142,7 +142,7 @@ function festivalBlock(f,soft){ // 注入提示词的固定底本：soft=初入�
     `谁都没有理由一开口就找主控的麻烦：真要出事，也只能由既有的恩怨与身份推出来，不得临时编一个由头。`,
     `主角可以自己上前献艺：玩家会在宴未散时从「互动·献艺」自行择艺，你只管写她献艺前后席上的反应（谁在看、谁应了一句），她不献就不写献艺。`,
     `帝若列席：他与主控之间至多一两句真实的往来（记挂着什么、多看一眼、隔席递一句话）；不临席也须一句交代缘由。`,
-    `给 2—4 个席间举动作选项（是行动，不是逼她应对某事）：如向上首谢恩、与邻座搭话、借故起身走动、先行告退；选项不给好处也不预示后果。`,
+    `给两项席间举动作选项（是行动，不是逼她应对某事）：如向上首谢恩、与邻座搭话、借故起身走动、先行告退；选项不给好处也不预示后果。`,
     `收场由玩家点「结束对话」时才散席结算；在此之前 scene.state 只写 "ongoing"。`,
     `席上机缘（只作背景与谈资，不强制兑现）：${f.chance.map((c,i)=>`${'①②③④'[i]}${c}`).join('；')}。`,
     `分寸：${f.rule}主控若位份低，多写位次、礼数与听来的话；被排到末座、被漏下赏赐也是有效结果。`
@@ -420,7 +420,7 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   const invInPlay=[...(target?[target]:[]),...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(target)lines.push(`【触发·剧情骰命中】${describePlot(target)}。本轮必须触发该线的后续剧情，用剧情对话 scene 结构呈现（对方说话、玩家接话），本轮 hasEvent=true。这场要把它的 next 办成、办砸或被拒——不是再听一遍风声；结果写回 statePatch.plots（next 换成新的一步，note 写这一步的结果）。`);
   else if(hit)lines.push(atCap?'【账满·本轮不开新线】剧情骰命中了新引子，但账上已满：把这次骰子用在你手上最贴近的一件事上——推进它的 next（办成、办砸或被拒），不另立条目；确无一件可推进的，就作废一条时机已过的。':(seed?storySeedPrompt(seed):`【触发·全新引子】剧情骰命中：本轮必须触发一条全新剧情引子，用 scene 对话结构呈现；引子须从主控本旬所选重心与当前处境自然长出（主控正在做的事、见过或将要见的人）。不得默认写「查旧案、查账、打听旧事」这三样懒素材——除非有人此刻正拿这件事换她什么、压她什么、抢她什么，旧事才成戏。立条时写 next（一次见面内能办完的下一步）与 tie（挂在哪条长期线上：命途本阶、位份、子嗣、母族、派系、与某人的旧怨、眼前实事；能挂命途接口就优先挂）；挂不上任何一条，就当成一场当场了结的日常，不立账。`));
-  else if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给 2—4 个接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
+  else if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；剧情骰若命中，只能从这件事里长出（查账查出亏空、求见时撞上旁人），不得把它换成另一件事，也不得顶替它。');
@@ -429,11 +429,11 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   else if(!due.length&&!overdue.length&&!schemeFire)lines.push(skipDice?'本轮为玩家主动触发，剧情骰不参与、不消耗；按上方指令照常演绎，相关剧情线变动仍须回写台账。':meta.graceOn?`新入宫·引导旬（第 ${(state.turn||0)+1}／${meta.graceTurn} 旬）：不触发需要应对的随机剧情，hasEvent 保持 false。请在演绎本旬重心的同时，自然带出一项入宫引导——${GRACE_GUIDE[Math.min(state.turn||0,GRACE_GUIDE.length-1)]}。`:`本旬剧情骰未命中（触发概率 ${Math.round(PLOT_TRIGGER_BASE*100)}%；冷却：距上次主要剧情 ${state.turn-(meta.lastEventTurn??-99)} 旬、距上次大事件 ${state.turn-(meta.lastBigTurn??-99)} 旬）。本旬不触发需要应对的剧情，只演绎养成过程；可酌情添加不占冷却的轻量日常碎事。`);
   if(due.length||overdue.length)lines.push('本旬至多突出一条主要剧情；到期剧情兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果。');
   else if(stale.length||pendStale.length)lines.push('发酵条目兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果；改写期限或作废（琐事办掉/升级/改写）则 hasEvent 可保持 false，但 statePatch.plots 与 statePatch.pending 必须回写。');
-  else if(hit)lines.push('剧情骰命中的触发同样每旬至多一条；进入 scene 对话后给 2—4 个接话选项，等待玩家应对。');
-  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给 2—4 个接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
+  else if(hit)lines.push('剧情骰命中的触发同样每旬至多一条；进入 scene 对话后给两项接话选项，等待玩家应对。');
+  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给两项接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
-  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给 2—4 个应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch。不要写成虚惊一场，也不要让出手的人无代价退走。');
+  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch。不要写成虚惊一场，也不要让出手的人无代价退走。');
   { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
     const activeNow=activePlots();
     if(activeNow.length){
@@ -692,7 +692,7 @@ function interludePromptOf(d){
   if(!d||!d.card)return '';
   const c=d.card;
   const mode=d.event
-    ? '这张插曲就是本旬唯一的一场戏：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 写在场的人），scene.parts 写对方第一轮的动作与台词，顶层 options 给 2—4 个方向不同的接话选项，就此停下等玩家应对；不结算后果。它不是暗流发难，不预设有人害你，也不要当场翻出大案。'
+    ? '这张插曲就是本旬唯一的一场戏：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 写在场的人），scene.parts 写对方第一轮的动作与台词，顶层 options 给两项方向与态度不同的接话选项，就此停下等玩家应对；不结算后果。它不是暗流发难，不预设有人害你，也不要当场翻出大案。'
     : '这张插曲要单独成段演出来：正文里给它整整一段（不少于 80 字），写具体的人、声、光、手上在做什么，不要只用一句话带过。hasEvent=false，不给选项。';
   const focus=d.focus?`\n主控本旬原定安排是「${d.focus}」；插曲发生在其中或旁边，一句交代原定的事，不要让她改掉。`:'';
   return `【本旬插曲·${c.title}】（前端抽定；本旬就这一段事，正文以它为主，不得另起别的剧情）\n${d.hook}\n${d.prompt}${focus}\n${mode}\n若与主控本旬所做的事不搭，写成“事发生在身边／路上／回屋时”，不要打断她正在做的事，也不要替她改变原定安排。`;
@@ -1064,7 +1064,7 @@ function storySeedPrompt(d){
 ${d.hook}
 ${d.opening}
 眼下要争的：${d.stake}
-正面这场的要求：开场三句内必须让人看清——谁来找、为了什么事、要主控当场交出什么（一句答复、一件东西、一个态度）。用 scene 结构当场演出来（hasEvent=true，scene.state="ongoing"），给 2—4 个方向不同的接话或处置选项后停下，不结算后果。不许把这场写成「又听到一桩风声就散了」：牌面已经把事推到眼前，必须有人当场站出来要个说法。
+正面这场的要求：开场三句内必须让人看清——谁来找、为了什么事、要主控当场交出什么（一句答复、一件东西、一个态度）。用 scene 结构当场演出来（hasEvent=true，scene.state="ongoing"），给两项态度与应对不同的接话或处置选项后停下，不结算后果。不许把这场写成「又听到一桩风声就散了」：牌面已经把事推到眼前，必须有人当场站出来要个说法。
 分寸：牌面只定“发生了什么、谁被牵连、你眼下被逼到哪一步”；谁做的、为什么、最后谁赢，由在场各人按自己的性情、立场与手里的把柄演出来，不得照牌面预设真凶，也不要让人一被问就认罪。它不是暗流账的发难：不写 schemeOutcome，不在本旬结出幕后大案；若当真牵出真凶，另立条目慢慢走。
 落账：同时在 statePatch.plots 立一条：id="${pid}"，title="${e.title||d.card.title}"，line="支线"，goal="${e.goal||''}"，next="${e.next||''}"，tie="${e.tie||''}"，dueText="四旬内"，note 一句话写本旬进展。此后这条线进入铺垫期：接下来的几旬里，它的痕迹要继续渗（相关人物的异样、六宫的议论、第二件事冒出来），别急着一两旬就结——到期那旬才把话说破、把账结清。了结时必须写清回响：谁因此记恨或欠情、六宫如何传这件事、留下什么实物或把柄（写进 statePatch.npcMemory、pending 或 inventory.add），别演完就散。牌面里的人若要留下后果（身孕、伤病、失窃、位份变动、把柄），一并写进 statePatch.npcArc、relationships.<称谓>.note 或 inventory.add。`;
 }
@@ -1488,7 +1488,7 @@ function schemeFireLine(sc){
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
   return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
-给 2—4 个应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
+给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
 }
 function schemeBellLine(sc){
   return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
@@ -5188,14 +5188,14 @@ const COOK_MAX_KINDS=6;
 const COOK_MAX_TOTAL=8;
 const COOK_INSPIRATION_MAX=120;
 const COOK_SYSTEM=[
-'你是文字游戏《带着系统去宫斗》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材、精力和一句“灵感”做一道吃食。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
+'你是文字游戏《带着系统去宫斗》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材与精力做一道吃食，也可以另写一句“灵感”指明想做什么。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
 '',
-'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感，protagonist.skills.烹饪 是她的烹饪修为。',
+'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空：空时按食材本身推断做法与菜式，不要因此降品或判黑暗料理），protagonist.skills.烹饪 是她的烹饪修为。',
 '【先判食材】先看这些食材放在一起是否合庖厨之理：荤素、主辅、调味是否相配，火候与做法能不能成立。',
 '- 合情理的，做正常菜式：dark=false。',
-'- 明显不合（生熟相冲、甜咸乱掺、把药材当菜、食材与灵感南辕北辙、该去腥的不去、该焯水的不焯），就做黑暗料理：dark=true。黑暗料理也要像一道真做出来的东西，不要写成“无法完成”。',
+'- 明显不合（生熟相冲、甜咸乱掺、把药材当菜、玩家写了灵感而食材与灵感南辕北辙、该去腥的不去、该焯水的不焯），就做黑暗料理：dark=true。黑暗料理也要像一道真做出来的东西，不要写成“无法完成”。',
 '- 不要因为玩家写得少就判黑暗；只有食材与做法真的立不住才判。',
-'【品质】只能是：粗陋、寻常、精巧、珍品、绝品。食材新鲜、搭配得当、精力足、灵感具体、烹饪修为高，则品质高；反之则低。',
+'【品质】只能是：粗陋、寻常、精巧、珍品、绝品。食材新鲜、搭配得当、精力足、灵感具体（没写灵感就不计这一项）、烹饪修为高，则品质高；反之则低。',
 '- 烹饪未习或很低时仍可做，但品质最多寻常；烹饪 20 以上才可能精巧，50 以上才可能珍品，80 以上才可能绝品。',
 '【成品】',
 '- name：2—8 个汉字，像宫里人会叫的菜名，不要引号；黑暗料理的名字也要像真菜名，可带一点不祥。',
@@ -5652,7 +5652,6 @@ function cookValidate(input){ // 只校验、不扣料
   if(!Number.isFinite(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
   if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
-  if(!inspiration)errs.push('先写一句灵感');
   if(inspiration.length>COOK_INSPIRATION_MAX)errs.push('灵感最多 '+COOK_INSPIRATION_MAX+' 字');
   return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
 }

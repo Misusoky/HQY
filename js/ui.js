@@ -946,9 +946,9 @@ const UI={
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
     const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
     const v=Cook.validate({materials:selList,energy:kitSel.energy,inspiration:kitSel.inspiration});
-    const errs=v.errors.filter(e=>e!=='先写一句灵感');
+    const errs=v.errors;
     const insp=String(kitSel.inspiration||'');
-    const canGo=selList.length>0&&!!insp.trim()&&energy>=COOK_ENERGY_MIN&&kitSel.energy<=energy;
+    const canGo=selList.length>0&&energy>=COOK_ENERGY_MIN&&kitSel.energy<=energy;
     const skill=cookSkillValue();
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
     return `<div class="sheet-note" style="margin-top:2px">开做即扣食材与精力，失败不扣。</div>
@@ -959,7 +959,7 @@ const UI={
       <div class="sec"><div class="sec-cap">二、投入精力</div>
         <div class="craftchips">${chips}</div>
         <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">三、写一句灵感</div>
+      <div class="sec"><div class="sec-cap">三、写一句灵感 · 可留空</div>
         <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本道用料</div>
@@ -1047,7 +1047,7 @@ const UI={
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     flushQuestQueue(); // 面板关掉后，排队的主线弹窗可以出来了
   },
-  renderSheet(name,param){
+  renderSheet(name,param,keepScroll){
     if(name==='吩咐'){gongPane='吩咐';name='宫务'}
     $('#sheetTitle').textContent=name;
     const B=$('#sheetBody');
@@ -1099,7 +1099,7 @@ const UI={
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
-    B.scrollTop=0;
+    if(!keepScroll)B.scrollTop=0;
   },
   goSheet(name,param){this.sheetStack.push($('#sheetTitle').textContent);this.renderSheet(name,param)},
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
