@@ -1800,7 +1800,7 @@ const Game={
     if((Number(p.silver)||0)<d.cost){toast(`银两不足（${d.name}需 ${d.cost} 两）`);return}
     p.silver=Number(p.silver)-d.cost;
     const before=Math.round(state.energy??0);
-    state.energy=Math.min(ENERGY_MAX,Math.round(before+d.gain));
+    state.energy=Math.min(ENERGY_MAX,Math.round(before+mealGainOf(d,i)));
     state.mealCount=(Number(state.mealCount)||0)+1;
     if(d.attr){p.attributes=p.attributes||{};const old=Number(p.attributes[d.attr])||0;let nv=clamp01_100(old+1);if(d.attr==='体质'){const tb=Number(p.constitutionBase)||0;if(tb>0)nv=Math.min(nv,tb)}p.attributes[d.attr]=nv} // 滋补也不越根基
     logXunAction(`传膳·${d.name}`);

@@ -3715,51 +3715,53 @@ const FOOD_ENERGY_GAIN=5;    // 行囊吃食：吃用不耗精力，演一场后
 /* 小厨房菜式的实际回补：基础 5 点，再加上按品质、投入精力与食材算出的份量（黑暗料理不再加，另掷奇效或生病） */
 function foodRestoreOf(it){return FOOD_ENERGY_GAIN+(it&&!it.dark?(Number(it.cookEnergy)||0):0)}
 const MEAL_LIMIT_PER_XUN=3; // 每旬最多传膳次数
-/* 传膳菜单：预制六单，每三旬轮换一单；银两不同、回精力不同；每单最贵一味另加属性 1 点 */
+/* 传膳菜单：预制六单，每三旬轮换一单；回补精力与银两成正比（5 点/两），越贵的菜另有阶梯加成；每单最贵一味另加属性 1 点 */
 const MEAL_MENUS=[
   {theme:'温补清鲜',dishes:[
-    {name:'粳米粥配酱菜',cost:1,gain:10},
-    {name:'鸡丝汤面',cost:3,gain:18},
-    {name:'三鲜羹',cost:6,gain:28},
-    {name:'山药炖乳鸽',cost:10,gain:38},
-    {name:'冰糖燕窝',cost:16,gain:52,attr:'体质'}
+    {name:'粳米粥配酱菜',cost:2},
+    {name:'鸡丝汤面',cost:4},
+    {name:'三鲜羹',cost:6},
+    {name:'山药炖乳鸽',cost:8},
+    {name:'冰糖燕窝',cost:10,attr:'体质'}
   ]},
   {theme:'家常暖胃',dishes:[
-    {name:'桂花藕粉',cost:1,gain:10},
-    {name:'虾仁馄饨',cost:3,gain:18},
-    {name:'蜜炙火腿',cost:6,gain:28},
-    {name:'栗子焖鸡',cost:10,gain:38},
-    {name:'人参乌鸡汤',cost:16,gain:52,attr:'体质'}
+    {name:'桂花藕粉',cost:2},
+    {name:'虾仁馄饨',cost:4},
+    {name:'蜜炙火腿',cost:6},
+    {name:'栗子焖鸡',cost:8},
+    {name:'人参乌鸡汤',cost:10,attr:'体质'}
   ]},
   {theme:'时令山珍',dishes:[
-    {name:'芝麻胡饼',cost:2,gain:10},
-    {name:'羊肉汤饼',cost:4,gain:18},
-    {name:'炙鹿肉',cost:7,gain:30},
-    {name:'笋尖炒虾',cost:11,gain:40},
-    {name:'花胶炖乳鸽',cost:18,gain:55,attr:'外貌'}
+    {name:'芝麻胡饼',cost:2},
+    {name:'羊肉汤饼',cost:4},
+    {name:'炙鹿肉',cost:7},
+    {name:'笋尖炒虾',cost:9},
+    {name:'花胶炖乳鸽',cost:11,attr:'外貌'}
   ]},
   {theme:'河鲜小宴',dishes:[
-    {name:'荷叶粥',cost:1,gain:10},
-    {name:'鱼片粥',cost:3,gain:18},
-    {name:'蟹粉豆腐',cost:6,gain:28},
-    {name:'清蒸鲈鱼',cost:10,gain:38},
-    {name:'阿胶红枣羹',cost:16,gain:52,attr:'外貌'}
+    {name:'荷叶粥',cost:2},
+    {name:'鱼片粥',cost:4},
+    {name:'蟹粉豆腐',cost:6},
+    {name:'清蒸鲈鱼',cost:8},
+    {name:'阿胶红枣羹',cost:10,attr:'外貌'}
   ]},
   {theme:'京中炙味',dishes:[
-    {name:'豆沙蒸饼',cost:1,gain:10},
-    {name:'羊肉胡辣汤',cost:3,gain:18},
-    {name:'炙羊肋',cost:6,gain:28},
-    {name:'酒糟鸭',cost:10,gain:38},
-    {name:'参茸养元汤',cost:17,gain:53,attr:'体质'}
+    {name:'豆沙蒸饼',cost:2},
+    {name:'羊肉胡辣汤',cost:4},
+    {name:'炙羊肋',cost:6},
+    {name:'酒糟鸭',cost:8},
+    {name:'参茸养元汤',cost:11,attr:'体质'}
   ]},
   {theme:'清淡素斋',dishes:[
-    {name:'青菜豆腐羹',cost:2,gain:12},
-    {name:'香菇素面',cost:4,gain:20},
-    {name:'笋干焖豆',cost:7,gain:30},
-    {name:'松茸炖盅',cost:11,gain:40},
-    {name:'官燕雪蛤',cost:18,gain:55,attr:'外貌'}
+    {name:'青菜豆腐羹',cost:2},
+    {name:'香菇素面',cost:4},
+    {name:'笋干焖豆',cost:6},
+    {name:'松茸炖盅',cost:8},
+    {name:'官燕雪蛤',cost:10,attr:'外貌'}
   ]}
 ];
+const MEAL_TIER_BONUS=[0,2,6,12,20]; // 每单第 1—5 味的阶梯加成：按比例回补之上，越往上加得越多
+function mealGainOf(d,i){return 5*(Number(d&&d.cost)||0)+(MEAL_TIER_BONUS[i]||0)}
 function mealMenuIndex(){return Math.floor((Number(state&&state.turn)||0)/3+600)%MEAL_MENUS.length} // 每 3 旬换一单
 function mealMenu(){return MEAL_MENUS[mealMenuIndex()]}
 function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.mealCount)||0))}

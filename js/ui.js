@@ -888,11 +888,12 @@ const UI={
     const rows=menu.dishes.map((d,i)=>{
       const lack=silver<d.cost;
       const dis=full||left<=0||lack;
-      const after=Math.min(ENERGY_MAX,energy+d.gain);
+      const gain=mealGainOf(d,i);
+      const after=Math.min(ENERGY_MAX,energy+gain);
       const tag=d.attr?`<span class="m-tag">${esc(d.attr)} +1</span>`:'';
       return `<button class="mealrow"${dis?' disabled':''} onclick="Game.eatDish(${i})">
         <span class="m-name">${esc(d.name)}</span>${tag}
-        <span class="m-meta"><b>精力 +${after-energy}</b>${after-energy<d.gain?'（近满）':''}<br>${esc(String(d.cost))} 两${lack?' · 银两不足':''}</span></button>`;
+        <span class="m-meta"><b>精力 +${after-energy}</b>${after-energy<gain?'（近满）':''}<br>${esc(String(d.cost))} 两${lack?' · 银两不足':''}</span></button>`;
     }).join('');
     const hint=full?'精力已满，先用过早膳了。':(left<=0?'本旬三次传膳已用尽，待下旬再传。':'点一味传上来，即刻用毕。');
     return `<div class="mealhead"><span>本旬膳单 · ${esc(menu.theme)}</span><span>本旬余 ${left}／${MEAL_LIMIT_PER_XUN} 次</span></div>
