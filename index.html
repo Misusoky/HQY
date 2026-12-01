@@ -61,14 +61,14 @@
 <section id="screen-main" class="screen">
   <div class="homebg"></div>
   <div class="hotspots" id="hotspots">
-    <button class="hs hs-up" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
+    <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
-    <button class="hs" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
-    <button class="hs" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出门</span></button>
+    <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
+    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出门</span></button>
     <button class="hs" id="hsDressing" data-x="0.16" data-y="0.54" onclick="UI.openDressing()"><i></i><span>梳妆</span></button>
-    <button class="hs" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
-    <button class="hs" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
-    <button class="hs" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
+    <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
+    <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
+    <button class="hs" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
   </div>
   <div id="dim"></div>
   <nav class="tabbar">
@@ -240,14 +240,14 @@
     <div class="rm-ops"><button class="btn btn-primary" onclick="Game.closePromotion()">谢恩</button></div>
   </div>
 </div>
-<!-- 强制引导：入宫 → 六宫格局 → 住处与身边人 → 宫斗系统 → 第一旬 -->
-<div class="restmodal" id="tutorialModal">
-  <div class="rm-card">
-    <div class="rm-title" id="tutTitle">入宫</div>
-    <div class="rm-body" id="tutBody" style="max-height:52vh;overflow:auto"></div>
-    <div class="rm-ops"><button class="btn btn-primary" id="tutBtn" onclick="Game.tutorialNext()">继续</button></div>
-    <div id="tutStep" style="text-align:center;font-size:12px;color:var(--ink-soft);font-family:var(--sans);margin-top:8px">第 1 / 5 步</div>
-  </div>
+<!-- 新手引导：只放行当前高亮按钮，像翻页一样依次认识界面 -->
+<div class="guide-spotlight" id="guideSpot" aria-hidden="true"></div>
+<div class="guide-tip" id="guideTip" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+  <div class="guide-kicker" id="guideKicker">宫斗系统</div>
+  <div class="guide-title" id="guideTitle">初入宫门</div>
+  <div class="guide-text" id="guideText"></div>
+  <button class="guide-next" id="guideNext" type="button" onclick="Game.tutorialNext()">继续</button>
+  <div class="guide-count num" id="guideCount"></div>
 </div>
 <!-- 事发弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
 <div class="restmodal" id="incidentModal">

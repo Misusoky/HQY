@@ -367,6 +367,30 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .dc-k{display:inline-block;margin-right:7px;font-size:11px;letter-spacing:.12em;color:var(--cinnabar)}
 .dream-lead{line-height:1.9;font-size:13px}
 .dream-lead+.dream-lead{margin-top:8px;color:var(--ink-soft)}
+
+/* ---------- 开局剧情：房间作底，文字从屏幕下方徐徐展开 ---------- */
+#dreamModal.opening-story{align-items:flex-end;background:linear-gradient(transparent 18%,rgba(35,28,23,.28) 58%,rgba(35,28,23,.62));padding:0}
+#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;max-height:min(64dvh,620px);border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
+#dreamModal.opening-story .rm-title{font-size:22px;letter-spacing:.18em;text-indent:.18em;text-align:center}
+#dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
+#dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
+#dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
+#screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}
+
+/* ---------- 新手教学：透明聚光框只放行当前按钮 ---------- */
+.guide-spotlight{position:fixed;z-index:96;display:none;pointer-events:none;border:2px solid #d8b66c;border-radius:5px;box-shadow:0 0 0 9999px rgba(28,23,19,.63),0 0 0 4px rgba(255,246,210,.18),0 4px 18px rgba(0,0,0,.24);transition:left .22s,top .22s,width .22s,height .22s}
+.guide-spotlight.on{display:block}
+.guide-tip{position:fixed;z-index:98;display:none;width:min(328px,calc(100vw - 28px));background:var(--grain),color-mix(in srgb,var(--card) 93%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line-gold);border-left:3px solid var(--cinnabar);border-radius:3px;box-shadow:var(--shadow);padding:14px 15px 12px;pointer-events:none}
+.guide-tip.on{display:block}
+.guide-tip.centered{left:50%!important;top:50%!important;transform:translate(-50%,-50%)}
+.guide-kicker{font-family:var(--sans);font-size:11px;color:var(--gold);letter-spacing:.22em;margin-bottom:2px}
+.guide-title{font-size:19px;letter-spacing:.1em;margin-bottom:6px}
+.guide-text{font-size:14px;line-height:1.85;color:var(--ink);white-space:pre-line}
+.guide-next{display:none;width:100%;min-height:42px;margin-top:11px;border:1px solid var(--cinnabar);border-radius:2px;background:var(--action);color:#fff8ed;font-size:14px;letter-spacing:.14em;text-indent:.14em;pointer-events:auto}
+.guide-tip.has-next .guide-next{display:block}
+.guide-count{margin-top:7px;text-align:right;font-size:11px;color:var(--ink-soft)}
+body.guide-active{overflow:hidden}
+body.guide-active #toast{z-index:99}
 .rowline{display:flex;align-items:center;gap:10px;min-height:42px;font-size:14px}
 .rowline .rk{flex:none;width:64px;color:var(--ink-soft);font-size:14px}
 .rowline .rv{flex:1}

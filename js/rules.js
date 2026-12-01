@@ -6271,6 +6271,11 @@ function buildOpeningWorld(proto){
     closing
   ];
   const text=paras.join('\n\n');
+  const storyPages=[
+    {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},
+    {title:'初入红墙',text:`${paras[1]}\n\n${paras[3]}\n\n家乡、父母与闺中旧日，都留在了那声铜环之外。往后一个「小主」，便是你在这宫里的姓名。`},
+    {title:'入梦',text:`夜深后，新换的帐子被风吹得微微一动。你明明合着眼，却听见一道从心底响起的声音。\n\n「宫斗系统已激活。」\n\n它无形无影，宫人们仍在帐外熟睡，世上只有你听得见。那声音不问你是否愿意，只在黑暗里替你点亮了三条路。`}
+  ];
   const tutorial=[
     {title:'入宫',depth:'',text:[paras[0],paras[1],paras[5]].join('\n\n'),unlock:[]},
     {title:'六宫格局',depth:'听说',
@@ -6302,7 +6307,7 @@ function buildOpeningWorld(proto){
   ];
 
   return {
-    state, text, tutorial,
+    state, text, tutorial, storyPages,
     news,
     changes:[`入宫衣料份例：${openingCloth.join("、")}各一匹`],
     todo:[`向主位${main.name}请安`],
