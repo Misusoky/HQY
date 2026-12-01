@@ -2550,6 +2550,7 @@ const Game={
       else{opponent=p.eventSource||sceneCtx.who;question=`与${opponent}的这次交涉：主控要问清什么、办成什么，对方要什么，谈崩会失去什么？${lowRel?'（交情不到：她没有理由请主控帮忙，别把寒暄编成求助。）':''}`}
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
       sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
+      sceneCtx.craft=Game._plotCraft||''; // 「去办」认出的技艺：本轮起每轮提醒考较，别只在开场提一次
     }
     sceneWhoHint=null; // 说话人已定，兜底提示不再外溢到下一场
     const parts=parts0;
@@ -2784,7 +2785,7 @@ const Game={
     const line=`【当众考较·${skill}】修为 ${val} 对 门槛 ${dc}：${win?'成功应对':'应对失利'}`;
     this.bubble('sys','',line);
     this.recordLine('sys',line);
-    sceneCtx.skillVerdict=`【判定】本场当众考较「${skill}」已由前端掷定：修为 ${val} 对门槛 ${dc}，${win?'成功':'失利'}（临场浮动已计入）。成败是定数：${win?'按从容应对、赢得体面演':'按应对失利、当场折了体面演'}，写出在场诸人的反应与后果；不得翻盘、不得轻描淡写成无事发生，也不得由你另定胜负。`;
+    sceneCtx.skillVerdict=`【判定】本场当众考较「${skill}」已由前端掷定：修为 ${val} 对门槛 ${dc}，${win?'成功':'失利'}（临场浮动已计入）。成败是定数：${win?'按从容应对、赢得体面演':'按应对失利、当场折了体面演'}，写出在场诸人的反应与后果；不得翻盘、不得轻描淡写成无事发生，也不得由你另定胜负。收场结算时：${win?`若本场凭这一手把事办成，在 statePatch 写 "protagonist.skills.${skill}" 加 1—2（实练长进）`:'失利不加才艺，只写失利的代价'}。`;
   },
   sceneContextBlock(){ // 本场已发生对话与已确认事项，供模型承接；只取最近 10 句且每句截断
     if(!sceneCtx)return '';
@@ -2955,8 +2956,9 @@ const Game={
       ?`这一轮玩家是当面叫「${addressee.id}」说话：由${addressee.id}本人回应（台词标 who，并把 scene.who 改为「${addressee.id}」），当前对话人${sceneCtx.who}只作陪衬，不得代他作答。`
       :`这一轮玩家当面叫「${addressee.id}」，但这一场她还没出过场：她若就在近处（廊下、外间、同院、随行），可写她应声进来，由本人回应并把 scene.who 改为她；她若不在这一处（别宫、宫外、已回去），由当前对话人${sceneCtx.who}如实回一句不在、已回去或改日再请，不得让「${addressee.id}」凭空开口，也不得改 scene.who。`);
     const personaCue=npcActCue(sceneCtx.who);
+    const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
     const relNote=relCue(sceneCtx.who);
-    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤120 字，另给 scene.ledger（逐条累积已确认的事）与 两项接话选项（按【选项写法】）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人必须回应玩家这一轮的言行，不能不作答就走；话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}`+this.sceneContextBlock();
+    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤120 字，另给 scene.ledger（逐条累积已确认的事）与 两项接话选项（按【选项写法】）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人必须回应玩家这一轮的言行，不能不作答就走；话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}`+this.sceneContextBlock();
     if(sceneCtx.chamber)msg=msg.replace(/她/g,'帝');
     if(sceneCtx)sceneCtx.wantWho=addressee?addressee.id:null; // 玩家当面叫到谁：这一轮若那人应了声，就把对话人换过去
     this.requestScene(msg,choice,MAX_OUTPUT_TOKENS,true,true); // 正常接话轮永不结算：聊多久由玩家决定，点「结束对话」才收场
@@ -3035,7 +3037,7 @@ const Game={
     const wasChamber=!!(sceneCtx&&sceneCtx.chamber);
     this.backHome(); // 戏散了人就回殿：别让本场地名留在存档里
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
-    sceneCtx=null;currentEvent=null;Game._pendingScheme=null;Game._lastPlot=null;
+    sceneCtx=null;currentEvent=null;Game._pendingScheme=null;Game._lastPlot=null;Game._plotCraft=null;
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     UI.syncGlobalBar();
@@ -3096,11 +3098,23 @@ const Game={
     const cost=focusEnergyCost('宫务');
     const person=String(who||'')||this.plotNextWho(p)||'';
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
+    const meta=ensurePlotMeta();meta.plotActs=meta.plotActs||{};
+    const acts=meta.plotActs[p.id]=(Number(meta.plotActs[p.id])||0)+1; // 这件要紧事第几回点「去办」：压住无限返工
+    const craft=(function(){ // 这一步要动用哪门技艺：交付绣样、字画、香方这类活计时须考较并长进
+      const txt=String(p.title||'')+' '+String(p.goal||'')+' '+String(p.next||'');
+      const MAP=[['女红',/绣|女红|针黹|缝|帕|衾|扇套|香囊/],['书',/书法|字迹|临帖|题字|抄写|抄经/],['画',/作画|画稿|丹青|图样/],['琴',/琴|抚一曲/],['棋',/对弈|棋/],['歌',/歌|唱/],['舞',/舞/],['医术',/医|诊|药方/],['莳花',/莳花|花艺|插瓶/],['香道',/香方|合香|香道/]];
+      for(const [k,re] of MAP)if(re.test(txt))return k;
+      return '';
+    })();
+    const actNote=acts>=3?`\n【事不过三】这件要紧事已办了 ${acts} 回，本回收场必须定论：statePatch.plots 把 stage 改「已兑现」，或写明受挫的实际后果（丢人、破财、结怨、误期）并把 next 收束成最后一步；不得再写「再改一版」「还需打磨」「过几日再来」这类空转，也不得只换个说法重复上一步。`
+      :acts===2?`\n【收口】这是本件第二回去办：本回收场必须给出接近定论的推进——next 至多再留一步，条件已齐就当场把 stage 改「已兑现」。`:'';
+    const craftNote=craft?`\n【考较】此事动用主控的「${craft}」：她当场动手做活、献艺或交活验看的那一轮，必须在 scene 里发 skillTest（skill:"${craft}"，dc 按活计难度与托付者的严苛取 30—70），成败由前端掷定、当场公示——判定失利就按失利演（活被退回、当众指点、限期重做），把失利写成这一步的实际后果；判定成功才往兑现推。若只是送物、传话、跑腿而主控没有亲自动手，则不发 skillTest。事成收场那一轮在 statePatch 写 "protagonist.skills.${craft}" 加 1—2（这一场动手的实练长进），失利不加。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步要对上的那个人${person?`（${dispName(person)}）`:'（下一步／目标里没点名，就按最合情理的在册之人填——经手人、管事、对方宫里的宫女、太医等，不得凭空造妃嫔）'}，scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 给两项接话选项，就此停下、不结算应对后果。
-收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`;
+收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${actNote}${craftNote}`;
     const hits=[p.id];
     Game._lastPlot=p; // 进对话框后，openScene 据此把本场标成「办这件事」，收场据此推进这一条
+    Game._plotCraft=craft||null;
     UI.closeSheet();
     this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:true});
   },
@@ -3246,7 +3260,7 @@ const Game={
     phase='FOCUS_SELECT';
     currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;lastUseIdx=null;
     impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
-    Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;
+    Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;Game._plotCraft=null;
     if(state)persistCurrent();
     markSafe();
     cardCount=0;
