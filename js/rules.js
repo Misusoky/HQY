@@ -282,7 +282,6 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       if(progressed){p.touch=nowTurn;p.staleMiss=0}else{p.touch=old.touch;p.staleMiss=old.staleMiss} // 敷衍回写：挂账时钟照走
       p.echoMiss=0;Object.assign(old,p)}
   }
-  capDoingPlots(list,nowTurn); // 正在办理最多三件，溢出的退回传闻
   return list;
 }
 function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一状态的，只留先立的那条
@@ -315,17 +314,6 @@ function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类
   if(dueSoon||(p.line==='敌对'&&!p.factionId))return 'urgent';
   if(p.rumor||p.factionId)return 'rumor';
   return 'doing';
-}
-function plotDoingCount(list,now){ // 占「正在办理」位置的任务数：暗流镜像与传闻不算
-  return (Array.isArray(list)?list:[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&plotBucketOf(p,now)==='doing').length;
-}
-function capDoingPlots(list,now){ // 正在办理最多三件：多出来的普通线索退回「传闻」，玩家追查再占位；危机不占位
-  const arr=Array.isArray(list)?list:[];
-  const doing=arr.filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&!p.factionId&&!p.rumor&&plotBucketOf(p,now)==='doing');
-  if(doing.length<=3)return arr;
-  const keep=new Set(doing.slice(0,3).map(p=>p.id));
-  for(const p of doing)if(!keep.has(p.id))p.rumor=true;
-  return arr;
 }
 function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明年月的期限以 dueText 为准（模型给的旬号常自相矛盾）
   if(!state||!Array.isArray(state.plots))return;

@@ -2543,6 +2543,7 @@ const Game={
       if(sv)p.who=sv;
     }
     let group=[],groupWho='';
+    const baseWho=who||(sceneCtx?sceneCtx.who:'')||fallback; // 没标 who 的段归此刻的对话人
     const speakerOf=p=>{ // parts 上标了 who 就以它为准：一轮里换人，不能全挂在上一位名下
       const raw=String((p&&p.who)||'').trim();
       if(isPlaceholderWho(raw)||raw==='你'||raw==='主控'||(proto&&raw===proto))return ''; // 「…」这类占位不算标了人，仍归当前说话人
@@ -2574,7 +2575,8 @@ const Game={
     for(const p of parts){
       if(p.type==='act'||p.type==='say'){
         const sp=speakerOf(p);
-        if(sp&&group.length&&sp!==groupWho)flush(); // 同一轮里换了说话人：先收上一人的气泡
+        // 未标 who 的段按当前对话人算：同一个人先无标、后有标，不能劈成两只气泡（看着像回了两次）
+        if(sp&&group.length&&sp!==(groupWho||baseWho))flush();
         if(sp)groupWho=sp;
         group.push(p);continue;
       }
@@ -3312,31 +3314,26 @@ const Game={
     const cost=focusEnergyCost('宫务');
     const person=String(who||'')||this.plotNextWho(p)||'';
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
-    const meta=ensurePlotMeta();meta.plotActs=meta.plotActs||{};
-    const acts=meta.plotActs[p.id]=(Number(meta.plotActs[p.id])||0)+1; // 这件要紧事第几回点「去办」：压住无限返工
     const craft=(function(){ // 这一步要动用哪门技艺：交付绣样、字画、香方这类活计时须考较并长进
       const txt=String(p.title||'')+' '+String(p.goal||'')+' '+String(p.next||'');
       const MAP=[['女红',/绣|女红|针黹|缝|帕|衾|扇套|香囊/],['书',/书法|字迹|临帖|题字|抄写|抄经/],['画',/作画|画稿|丹青|图样/],['琴',/琴|抚一曲/],['棋',/对弈|棋/],['歌',/歌|唱/],['舞',/舞/],['医术',/医|诊|药方/],['莳花',/莳花|花艺|插瓶/],['香道',/香方|合香|香道/]];
       for(const [k,re] of MAP)if(re.test(txt))return k;
       return '';
     })();
-    const actNote=acts>=3?`\n【事不过三】这件要紧事已办了 ${acts} 回，本回收场必须定论：statePatch.plots 把 stage 改「已兑现」，或写明受挫的实际后果（丢人、破财、结怨、误期）并把 next 收束成最后一步；不得再写「再改一版」「还需打磨」「过几日再来」这类空转，也不得只换个说法重复上一步。`
-      :acts===2?`\n【收口】这是本件第二回去办：本回收场必须给出接近定论的推进——next 至多再留一步，条件已齐就当场把 stage 改「已兑现」。`:'';
     const craftNote=craft?`\n【考较】此事动用主控的「${craft}」：她当场动手做活、献艺或交活验看的那一轮，必须在 scene 里发 skillTest（skill:"${craft}"，dc 按活计难度与托付者的严苛取 30—70），成败由前端掷定、当场公示——判定失利就按失利演（活被退回、当众指点、限期重做），把失利写成这一步的实际后果；判定成功才往兑现推。若只是送物、传话、跑腿而主控没有亲自动手，则不发 skillTest。事成收场那一轮在 statePatch 写 "protagonist.skills.${craft}" 加 1—2（这一场动手的实练长进），失利不加。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步要对上的那个人${person?`（${dispName(person)}）`:'（下一步／目标里没点名，就按最合情理的在册之人填——经手人、管事、对方宫里的宫女、太医等，不得凭空造妃嫔）'}，scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 给两项接话选项，就此停下、不结算应对后果。
-收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${actNote}${craftNote}`;
+收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${craftNote}`;
     const hits=[p.id];
     Game._lastPlot=p; // 进对话框后，openScene 据此把本场标成「办这件事」，收场据此推进这一条
     Game._plotCraft=craft||null;
     UI.closeSheet();
     this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:true});
   },
-  plotChase(id){ // 传闻 → 正在办理：玩家主动追查，占一个办理位
+  plotChase(id){ // 传闻 → 正在办理：玩家主动追查
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p||p.stage!=='进行中')return;
     const now=xunSerial(state.time);
-    if(plotDoingCount(state.plots,now)>=3){toast('手上已满三件，先办掉一件再来追这条',3200);return}
     p.rumor=false;
     if(p.factionId)delete p.factionId; // 玩家主动追这条，就不再只是别人的酝酿
     p.touch=now;
