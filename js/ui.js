@@ -2184,6 +2184,12 @@ const UI={
       <div class="sheet-note" style="margin-top:6px">点「切换」即刻换用，不必重填；只改本机配置，不影响存档。地址、模型与 Key 都相同的再存一次即覆盖，不另占一格。备注可随手改，离开输入框即保存。</div></div>
       <div class="sec"><div class="sec-cap">模型服务</div>
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${esc(s.apiKey)}"></div>
+      <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0">
+        <option value="">选择服务商</option>
+        <option value="https://api.deepseek.com/v1">DeepSeek</option>
+        <option value="https://api.siliconflow.cn/v1">硅基流动</option>
+        <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
+      </select></div>
       <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${esc(s.baseUrl)}"></div>
       <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${esc(s.model)}"></div>
       <div class="setrow"><span class="sk">流式输出</span><select id="setStream"><option value="1" ${s.stream!==false?'selected':''}>开启（边写边看，推荐）</option><option value="0" ${s.stream===false?'selected':''}>关闭（接口不支持流式时）</option></select></div>
