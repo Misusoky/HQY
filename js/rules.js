@@ -2673,7 +2673,7 @@ function markQuestNotice(q){
 function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
   if(!state||Game._questOpen||document.getElementById('dressing').open)return false;
   if(phase!=='FOCUS_SELECT')return false;
-  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
+  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','promoteModal','busyModal','errModal','dressModal','shiftModal','dreamModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
   if(blocked)return false;
   if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
   if(document.getElementById('sheet').classList.contains('on'))return false;

@@ -1125,6 +1125,7 @@ const Game={
   },
   /* 进入主界面 */
   enterMain(skipNotices=false){
+    this._clearPalaceNewsDisplay();
     UI.hideBusy();
     ['errModal','incidentModal','restModal','actModal','promoteModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');
@@ -1822,21 +1823,42 @@ const Game={
       UI.hideBusy();settle(null);
     });
   },
+  _clearPalaceNewsDisplay(){
+    this._palaceNewsWait?.disconnect();
+    this._palaceNewsWait=null;
+    this._shownPalaceNews=[];
+  },
   _endXunOpening(){
+    if(!state)return false;
+    if($('#palaceNewsModal').classList.contains('on'))return true;
     const book=npcLifeBook(),turn=state.turn||0;
-    if(phase!=='FOCUS_SELECT'||book.turn!==turn||(book.staged!==turn&&book.resolved!==turn)||Game._questOpen||this._xunSupply)return false;
+    if(phase!=='FOCUS_SELECT'||book.turn!==turn||(book.staged!==turn&&book.resolved!==turn)||Game._dawnPending||Game._pregPending||Game._pendingXunPop)return false;
+    if(book.finished===turn&&!npcLifeReadyNews().length)return false;
+    const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, #dressing');
+    if([...overlays].some(el=>el.classList.contains('on')||el.open)){
+      if(!this._palaceNewsWait){
+        // 等当前界面收起再试。若关窗时又开了下一场，仍会继续等。
+        this._palaceNewsWait=new MutationObserver(()=>this._endXunOpening());
+        for(const el of overlays)this._palaceNewsWait.observe(el,{attributes:true,attributeFilter:['class','open']});
+      }
+      return true;
+    }
+    if(Game._questOpen||this._xunSupply)return false;
+    this._palaceNewsWait?.disconnect();
+    this._palaceNewsWait=null;
     if(book.resolved!==turn){npcLifeResolve();recordNpcLifeSpies();}
     if(book.finished!==turn){book.finished=turn;persistCurrent();markSafe()}
     const news=npcLifeReadyNews();
-    if(news.length){UI.showPalaceNews(news);return true}
+    if(news.length){this._shownPalaceNews=news;UI.showPalaceNews(news);return true}
     return false;
   },
   closePalaceNews(){
     if(!$('#palaceNewsModal').classList.contains('on'))return;
-    npcLifeReadNews(npcLifeReadyNews());
+    npcLifeReadNews(this._shownPalaceNews||[]);
+    this._clearPalaceNewsDisplay();
     $('#palaceNewsModal').classList.remove('on');
     persistCurrent();markSafe();UI.updateStatusbar();
-    if(!flushQuestQueue())this.seekPromotion();
+    if(!flushQuestQueue()&&!this._endXunOpening())this.seekPromotion();
   },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -1908,10 +1930,11 @@ const Game={
     this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
   },
   seekPromotion(){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
-    if(!state||phase!=='FOCUS_SELECT'||this._questOpen)return;
+    if(!state||phase!=='FOCUS_SELECT'||this._questOpen||$('#palaceNewsModal').classList.contains('on'))return;
     const L=rankLadder(state);
     if(!L.canPush)return;
     UI.closeSheet();
+    if(this._questOpen||$('#palaceNewsModal').classList.contains('on'))return;
     const before=String(state.protagonist.rank||'');
     const target=promotionResult(L);
     if(!target)return;
@@ -3407,13 +3430,14 @@ const Game={
     phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;
     $('#chatview').classList.remove('on');$('#mapview').classList.remove('on');$('#cityview').classList.remove('on');$('#chatOpts').innerHTML='';
     UI.hideBusy();UI.goHome();
-    if(state.npcLife?.turn===state.turn&&state.npcLife.finished!==state.turn){
-      npcLifeStage(null);
+    if(state.npcLife?.turn===state.turn){
+      if(state.npcLife.finished!==state.turn)npcLifeStage(null);
       this._endXunOpening();
     }
   },
   escapeStuck(){ // 脱离卡死：中止请求、清掉所有临时界面，退回本次操作前的落定点
     const before=cloneGameData(state);
+    this._clearPalaceNewsDisplay();
     cancelInFlight(); // 晚到的模型回复一律作废
     Game._dawnPending=false;Game._chamberReport=null;Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._pendingXunPop=false;Game._pregPending=false;Game._pregReport=null;this._xunSupply=false;
     UI.hideBusy();
@@ -3458,7 +3482,10 @@ const Game={
     UI.updateStatusbar();
     UI.goHome();
     UI.syncGlobalBar();
-    if(state?.npcLife?.turn===state.turn&&state.npcLife.finished!==state.turn){npcLifeStage(null);this._endXunOpening();}
+    if(state?.npcLife?.turn===state.turn){
+      if(state.npcLife.finished!==state.turn)npcLifeStage(null);
+      this._endXunOpening();
+    }
     const diffs=restored?refundSummary(before,restored):[];
     const brief=diffs.slice(0,4).join('、');
     toast('已脱离卡死，回到住处'+(brief?`；数值已回退 ${brief}${diffs.length>4?' 等':''}`:''),4200);
