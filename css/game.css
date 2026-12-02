@@ -456,7 +456,8 @@ body.guide-active #toast{z-index:99}
 .rules-dialog .rm-body p{margin:0 0 10px}
 .rule-info{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--ink-soft)}
 .rule-info span{display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:italic 13px/1 var(--sans)}
-.status-portrait .rule-info{margin-left:auto}
+.constitution-reading{position:relative;padding-right:30px}
+.constitution-reading .rule-info{position:absolute;right:-8px;top:50%;transform:translateY(-72%)}
 .gongpu-seg{position:relative}
 .gongpu-seg .rule-info{position:absolute;top:0;right:0}
 .rm-body::-webkit-scrollbar{width:6px}
