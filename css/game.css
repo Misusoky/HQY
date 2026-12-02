@@ -113,6 +113,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .cr-k{width:60px;flex:none;font-size:14px;color:var(--ink-soft);padding-top:3px}
 .cr-v{flex:1;min-width:0}
 .cr-v input{width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:16px;padding:2px 0;outline:none;color:var(--ink)}
+.cr-v select{width:100%;min-width:0;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;padding:2px 0}
 .cr-txt{font-size:15px;line-height:1.8}
 .cr-note{font-size:12px;color:var(--ink-soft);margin-top:2px}
 .cr-dice{width:44px;height:44px;flex:none;border-radius:2px;border:1px solid var(--line-strong);color:var(--cinnabar);font-size:15px;background:var(--card)}

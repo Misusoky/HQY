@@ -387,6 +387,7 @@ function normalizeState(s){
   s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
   Appearance.sync(s.protagonist=s.protagonist||{});
+  initFamilyHouse(s);
   backfillAvatars(s);
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   return s;

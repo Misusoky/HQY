@@ -4612,7 +4612,135 @@ const CR_FAMILIES=[ // 家世六档：决定初始位份、体己银与开局忌
   {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:75,fear:10},
   {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:100,fear:15},
   {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:85,fear:15}];
-const CR_ORIGINS=['家道中落的嫡女','被继母迫害的嫡女','想为生母一搏的庶女','被嫡母迫害的庶女','家庭幸福、野心勃勃想上位的嫡女','父母双亡、寄居亲戚家被侵吞财产的孤女','被未婚夫退婚的女子'];
+const FAMILY_STORIES=[
+  {origin:'家道中落的嫡女',kin:['母亲','兄长'],title:'典契将满',
+    ties:['操持家中用度','想靠手艺养家'],
+    letter:'母亲来信，说家里典出去的旧织机快过了赎期。兄长想留住它，好在家里重新开工。',
+    choices:[
+      {label:'寄银赎回织机',silver:15,result:'母亲赎回了旧织机。兄长收整了东厢，重新接了两份活。',status:'在东厢重新开工'},
+      {label:'请兄长先随熟匠做工',result:'母亲忍痛让织机出手。兄长托旧识进了作坊，能按月带钱回家。',status:'在旧识的作坊做工'}]},
+  {origin:'被继母迫害的嫡女',kin:['舅母','继母','父亲'],title:'旧箱钥匙',
+    ties:['记得生母留过哪些旧物','掌管家中箱柜','家中遗物要由他作主'],
+    letter:'舅母来信，说继母要清点你出阁时留下的东西。旧箱里还有生母的信，舅母问要不要替你收走。',
+    choices:[
+      {label:'托舅母收存生母遗信',result:'舅母取出遗信，把箱里物件照旧封好。继母察觉后，暂且收回了托人带话的口信。',status:'未再托人进宫带话',delay:2},
+      {label:'请父亲当面分清遗物',result:'父亲亲手交出遗信，请继母和舅母各留一张清单，往后照单交割。',status:'与舅母各执一份清单'}]},
+  {origin:'想为生母一搏的庶女',kin:['姨母','生母','嫡母'],title:'生母的住处',
+    ties:['愿为生母在府外照应','不愿事事向嫡母开口','掌着府内的屋舍与用度'],
+    letter:'姨母替生母递信。后罩房雨天漏得厉害，生母舍不得离府，也怕再为住处求嫡母。',
+    choices:[
+      {label:'托姨母置办住处',silver:15,result:'姨母赁下附近的小院。生母答应搬过去，两家只隔一条巷，可以彼此照应。',status:'迁居姨母附近的小院'},
+      {label:'请姨母出面商量换房',result:'嫡母同意腾出一间向阳屋。姨母亲眼看着生母迁进去，才递话给你。',status:'迁到府内向阳房',delay:2}]},
+  {origin:'被嫡母迫害的庶女',kin:['姑母','生母','嫡母'],title:'一封截下的信',
+    ties:['肯替你留一条递信的路','盼着读到你的亲笔信','原先让下人代收家书'],
+    letter:'姑母送来一封你原以为已经寄到的信。她说嫡母仍叫人代收你的家书，问你今后想走哪条路。',
+    choices:[
+      {label:'改由姑母转交家书',result:'姑母另留了送信的地址。今后生母的信经她转手，府中不再代拆。',status:'家书经姑母转寄'},
+      {label:'请姑母当面立下规矩',result:'姑母把原信摊在桌上。嫡母答应家书原封转交，一月只许送一次。',status:'家书原封转交，按月收寄',delay:2}]},
+  {origin:'家庭幸福、野心勃勃想上位的嫡女',kin:['兄长','母亲','父亲'],subject:0,title:'借名作保',
+    ties:['常与同乡往来','遇到请托会先问你的意思','留在家里照料门户'],
+    letter:'兄长信中提起一桩同乡请托，想在对方的荐帖里提你的名字。母亲压着荐帖，等你说话。',
+    choices:[
+      {label:'准兄长递一封私荐',result:'兄长只在私信末尾提到了你，荐帖未递入宫。他答应此后再遇请托，先听你回话。',status:'已递私荐，往后先来信相商'},
+      {label:'回绝以宫中名头作保',result:'母亲退了荐帖。兄长去同乡家亲自作答，这一回往来少了，却也没有欠下人情。',status:'已退同乡荐帖',delay:2}]},
+  {origin:'父母双亡、寄居亲戚家被侵吞财产的孤女',kin:['族中长辈','寄居时的叔父','旧仆'],title:'旧产清单',
+    ties:['肯替家中小辈出面','曾收留你，也经手了你家的旧产','见过旧产交割，认得当年的清单'],
+    letter:'旧仆抄出当年寄居时交割的清单，托族中长辈送进宫。叔父愿还回旧物，却避谈账上的银钱。',
+    choices:[
+      {label:'请长辈照清单清点',result:'长辈与旧仆对清了箱柜。叔父交还还在的几件旧物，把少去的银钱留在字据上。',status:'交还旧物，短少之数留有字据',delay:2},
+      {label:'取回遗物，另留旧账',result:'旧仆取回一箱遗物，清单交给族中长辈收存。以后家书也由长辈转递。',status:'由族中长辈转送家书'}]},
+  {origin:'被未婚夫退婚的女子',kin:['母亲','舅父','旧日婚家的媒人'],subject:2,title:'未退的庚帖',
+    ties:['留着两家当年的文书','肯替你出面交割','经手过旧日婚约'],
+    letter:'母亲说旧日的媒人又登门，称退婚时少交还一份庚帖，想请你家先递一封说明。',
+    choices:[
+      {label:'请舅父与媒人当面交割',result:'舅父请媒人核对旧帖，两家各收回一份，媒人当面画押，此后没有再登门。',status:'已见证退还庚帖'},
+      {label:'请母亲封存往来文书',result:'母亲封存了退婚时的往来文书，叫媒人以后若有说法须落在纸上。',status:'往来须凭文书',delay:2}]}
+];
+const CR_ORIGINS=FAMILY_STORIES.map(story=>story.origin);
+const FAMILY_OLD_STORY={kin:['家中长辈','家中旧识'],title:'家里近况',
+  letter:'家中长辈托旧识捎来问候，问往后可否照旧给你递信。',
+  choices:[
+    {label:'请旧识往后带信',result:'长辈回了信，往后的家书仍由旧识转送。',status:'替家中递送书信'},
+    {label:'只在有事时来信',result:'长辈另留了口信，往后有正事才托旧识来宫门。',status:'只在有事时捎信',delay:2}]};
+const FAMILY_AID={
+  平民:{label:'请亲眷捎一匹细棉布',cloth:'素色细棉布'},
+  商贾:{label:'请家里筹银 · 30 两',silver:30},
+  小吏:{label:'请熟识的书吏指点份例簿',lead:true},
+  官员:{label:'请家里寄来旧藏字帖',book:'s3',repeat:{label:'请家里捎些用银 · 15 两',silver:15}},
+  勋贵:{label:'请家里捎一匹宝蓝缎',cloth:'宝蓝缎'},
+  宗室:{label:'请族亲送一件礼物 · 白玉如意',gift:'白玉如意'},
+  旧档:{label:'请家里捎些用银 · 10 两',silver:10}
+};
+const FAMILY_LETTER_COST=5;
+const FAMILY_AID_GAP=6;
+
+function initFamilyHouse(s){
+  if(s.familyHouse&&Array.isArray(s.familyHouse.people)&&s.familyHouse.people.length)return;
+  const p=s.protagonist||{};
+  const story=CR_ORIGINS.indexOf(p.origin);
+  const def=familyStory({story});
+  const house=CR_FAMILIES.find(f=>String(p.family||'').startsWith(f.k));
+  s.familyHouse={house:house?.k||'旧档',story,letterAt:(Number(s.turn)||0)+1,
+    people:def.kin.map(role=>({role,status:''}))};
+}
+function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
+function familyAid(h=state.familyHouse){
+  const aid=FAMILY_AID[h.house]||FAMILY_AID.旧档;
+  return aid.book&&state.library?.owned?.includes(aid.book)?aid.repeat:aid;
+}
+function replyFamilyLetter(index,visit=false){
+  const h=state.familyHouse,turn=state.turn||0,def=familyStory(h);
+  const choice=def.choices[index];
+  if(!h||h.reply||turn<h.letterAt||!choice)return false;
+  const energy=visit?OUTINGS.family.cost:FAMILY_LETTER_COST,silver=choice.silver||0;
+  if(state.energy<energy||Number(state.protagonist.silver||0)<silver)return false;
+  state.energy-=energy;
+  if(silver)state.protagonist.silver-=silver;
+  h.reply={index,via:visit?'回府':'回信',due:turn+(visit?0:1)};
+  if(visit)tickFamilyHouse();
+  return true;
+}
+function askFamilyAid(){
+  const h=state.familyHouse,turn=state.turn||0;
+  if(!h?.resolved||h.request||h.lead||turn<h.aidAt||state.energy<FAMILY_LETTER_COST)return false;
+  state.energy-=FAMILY_LETTER_COST;
+  h.request={due:turn+1,aid:familyAid(h)};
+  return true;
+}
+function tickFamilyHouse(){
+  const h=state.familyHouse,turn=state.turn||0;
+  if(!h)return '';
+  if(h.reply&&!h.resolved&&turn>=h.reply.due){
+    const choice=familyStory(h).choices[h.reply.index];
+    h.people[familyStory(h).subject??1].status=choice.status;
+    h.resolved={turn,text:choice.result};
+    h.aidAt=turn+(choice.delay||0);
+    chronicleAdd('家书·'+familyStory(h).title+'：'+choice.result);
+    return h.reply.via==='回信'?'家里回了信':'';
+  }
+  if(h.request&&turn>=h.request.due){
+    const aid=h.request.aid;
+    let text='';
+    if(aid.silver){state.protagonist.silver=(Number(state.protagonist.silver)||0)+aid.silver;text=aid.silver+' 两银'}
+    if(aid.cloth){
+      addToInventory([{name:aid.cloth,matKind:'衣料',unit:'匹',color:fabricColorOf(aid.cloth),texture:fabricTextureOf(aid.cloth),src:'家里捎来'}]);
+      text=aid.cloth+'一匹';
+    }
+    if(aid.book){
+      const owned=libState(state).owned;
+      if(!owned.includes(aid.book))owned.push(aid.book);
+      text=libBook(aid.book).name;
+    }
+    if(aid.gift){addToInventory([{name:aid.gift,src:'家里捎来',note:'亲眷相赠',usable:false,pawnable:true}]);text=aid.gift}
+    if(aid.lead){h.lead=true;text='份例簿的线索'}
+    h.lastAid=text;
+    h.aidAt=turn+FAMILY_AID_GAP;
+    delete h.request;
+    chronicleAdd('家里捎来'+text+'。');
+    return '家里捎来'+text;
+  }
+  return turn===h.letterAt?'新家书已送到宫谱 · 家族':'';
+}
 const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳
   {name:'菀菀类卿',desc:'旧影替身：寡言念旧，偏宠里掺着另一个人的影子',
    text:`【骨相】念旧成疾，寡言冷肃。他待人的方式像在还一笔旧债，越动情，越像在补偿另一个人。
@@ -4733,7 +4861,7 @@ function renderCreator(){
     row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
-    row('出身',`<span class="cr-txt">${esc(cr.origin)}</span>`,'origin')+
+    row('出身',`<select aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${Appearance.initialAvatar}" alt="主角头像"></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>

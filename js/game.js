@@ -9,7 +9,7 @@ let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；�
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
 let gongPane='行事';         // 宫务面板当前栏
-let gongpuPane='人物';       // 宫谱面板当前栏：人物|派系
+let gongpuPane='人物';       // 宫谱面板当前栏
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric
 let libOpen={};              // 藏书阁各才艺分类的展开状态
 let pieceOpen={};            // 才艺修习「手上的曲目」折叠状态（按才艺）
@@ -245,7 +245,7 @@ function applyPatch(patch,castSet){
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,appearance,avatar,wardrobeFabrics,...rest}=patch.protagonist;
+    const {rank,appearance,avatar,wardrobeFabrics,family,origin,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -270,7 +270,7 @@ function applyPatch(patch,castSet){
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
-    if(k==='log')continue;
+    if(k==='log'||/^familyHouse(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
@@ -822,6 +822,7 @@ const Game={
     }
   },
   pickFamily(i){crRollFamily(i);crSyncFamilyFear();renderCreator()},
+  pickOrigin(i){if(CR_ORIGINS[i]){cr.origin=CR_ORIGINS[i];renderCreator()}},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
   crSetEmpPersona(v){cr.emperorPersona=String(v||'').slice(0,1000);const c=$('#crEmpCount');if(c)c.textContent=cr.emperorPersona.length+'/1000';syncEmpPresets('crEmpPersona')},
   applyEmpPreset(i,taId){ // 套用预设帝设：已有自撰内容时先确认覆盖
@@ -1604,6 +1605,21 @@ const Game={
     if(idx<0){UI.goSheet('商城');return}
     this.openDisguisePick(idx,'出宫');
   },
+  openFamily(){
+    gongpuPane='家族';
+    UI.goSheet('宫谱');
+  },
+  familyAction(action,index){
+    if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(!['aid','reply','visit'].includes(action))return;
+    const visit=action==='visit';
+    if(visit&&(state.pregnancy||!hasPalacePass()||disguiseActive(state)))return;
+    const ok=withDeltas(()=>action==='aid'?askFamilyAid():replyFamilyLetter(index,visit));
+    if(!ok)return;
+    logXunAction(visit?'回府探亲':action==='aid'?'家族求援':'回复家书');
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet(visit?'回府家事':'宫谱');
+  },
   outing(kind){ // 出宫行程：东市西市、茶楼、寺观、回府；事毕回宫，不把 location 留在宫外
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(state.pregnancy){toast('有孕在身，太医与中宫都不许你出宫；静养为宜',3200);return}
@@ -1611,6 +1627,11 @@ const Game={
     const d=disguiseActive(state);
     if(!d&&!hasPalacePass()){toast('宫门不放行：须有御赐腰牌，或本旬易容',3200);return}
     if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
+    const house=state.familyHouse;
+    if(kind==='family'&&!d&&house&&!house.reply&&(state.turn||0)>=house.letterAt){
+      UI.openSheet('回府家事');
+      return;
+    }
     UI.closeSheet();
     const home=this.homeLocation()||'本宫住处';
     const gate=d
@@ -1620,7 +1641,9 @@ const Game={
       market:'到东市西市走一遭：看货、问价、还价、听摊贩与行人闲话。带了多少银两自己掂量；若要买什么，按实扣 protagonist.silver 并写 inventory.add，不得白拿。市井人物只作背景，不得凭空添一位与后宫有关的要紧人物；若遇见宫中旧识或某府下人，须合情理。',
       teahouse:'寻一处茶楼坐下，听说书、听邻桌闲话。可带回一两条市井传闻（写明从谁口中听来、可能失真），与宫中在途引线有关的须自然勾连，不得让主控得到上帝视角。',
       temple:'往寺观上香、求签、听梵音。签文与香火只作心境与伏笔，不得写成灵验超自然；可遇见香客、尼道、捐资的官眷，言行合身份。',
-      family:'回娘家（或族中在京的宅第）坐半日：见父母兄弟、看家中近况、听家族请托。家世不同，宅第排场与说话分寸不同；可带回银两、物件或一条家里托办的事，须符合家世与情理，不得凭空给大笔横财。'
+      family:d?'以借来的身份到族中当地宅第附近探访，只能看见来往情形，不与家人以自己的身份相认。':
+        '回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
+        +'。按主控的家世写往来，勿凭空指定其他亲属或改写家书的结果。家族援助由前端家书入口结算，本场不发家财或家族道具。'
     };
     const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:kind==='market'?['市集','东市','西市','采买']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
     const hits=matchLeads(ctx);
@@ -1719,6 +1742,8 @@ const Game={
     try{fearTick()}catch(e){console.warn('[威势] 每旬消长失败',e)} // 忌惮：位份地板托底、久不立威自散，跨档时提示
     try{rankProgOf(state)}catch(e){console.warn('[晋位] 进度归一失败',e)}
     resetXunBook(); // 新的一旬从零开始记账
+    const familyNews=withDeltas(tickFamilyHouse);
+    if(familyNews)toast(familyNews,3800);
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     try{factionTick()}catch(e){console.warn('[派系] 排期失败',e)} // 派系：一派一步，落成剧情账；本旬不用则静默
     try{factionRivalryTick()}catch(e){console.warn('[派系互斗] 排期失败',e)} // 两派之间自己起一场：写成传闻，主控可插手
@@ -1764,6 +1789,10 @@ const Game={
     if(action==='read'&&!c.lead&&!c.ledger&&guardSpend('读心笺')){
       c.lead=true;
       result='经手人心里只惦记西架上的库房副册。这是线索，还要核对押记。';
+    }else if(action==='family'&&!c.lead&&!c.ledger&&state.familyHouse?.lead){
+      delete state.familyHouse.lead;
+      c.lead=true;
+      result='家中熟识的书吏指出副册由谁收存。你仍须把它取来，核对押记。';
     }else if(action==='ledger'&&!c.ledger&&(c.lead||state.energy>=10)){
       if(!c.lead)state.energy-=10;
       c.ledger=true;
