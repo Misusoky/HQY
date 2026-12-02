@@ -298,6 +298,12 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}
+.spy-entry+.spy-entry{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.spy-identity{display:flex;align-items:baseline;gap:8px;color:var(--ink);font-weight:700;font-size:14px}
+.spy-identity strong{font-size:16px}
+.spy-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:3px}
+.spy-status{font-size:12px;color:var(--ink-soft);line-height:1.45}
+.spy-controls .btn{width:auto;min-height:44px;padding:0 8px;font-size:12px;letter-spacing:0;text-indent:0;white-space:nowrap}
 .sheet-pane{display:none}
 .sheet-pane.on{display:block}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}
@@ -511,13 +517,13 @@ body.guide-active #toast{z-index:99}
 .destiny-steps{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;line-height:1.6;color:var(--ink-soft)}
 .destiny-steps .dstep.done{color:var(--gold)}
 .destiny-steps .dstep.cur{color:var(--cinnabar);font-weight:700}
-.destiny-fold>summary{list-style:none;cursor:pointer;user-select:none}
-.destiny-fold>summary::-webkit-details-marker{display:none}
-.destiny-fold>summary.sec-cap{margin-bottom:0}
-.destiny-fold[open]>summary.sec-cap{margin-bottom:8px}
-.destiny-fold .fold{flex:none;order:1;font-size:12px;color:var(--ink-soft);margin-left:6px}
-.destiny-fold:not([open]) .fold::before{content:"▸"}
-.destiny-fold[open] .fold::before{content:"▾"}
+:is(.destiny-fold,.npc-section)>summary{list-style:none;cursor:pointer;user-select:none}
+:is(.destiny-fold,.npc-section)>summary::-webkit-details-marker{display:none}
+:is(.destiny-fold,.npc-section)>summary.sec-cap{margin-bottom:0}
+:is(.destiny-fold,.npc-section)[open]>summary.sec-cap{margin-bottom:8px}
+:is(.destiny-fold,.npc-section) .fold{flex:none;order:1;font-size:12px;color:var(--ink-soft);margin-left:6px}
+:is(.destiny-fold,.npc-section):not([open]) .fold::before{content:"▸"}
+:is(.destiny-fold,.npc-section)[open] .fold::before{content:"▾"}
 .tl{border-left:2px solid var(--line);margin-left:5px;padding-left:14px}
 .tl-item{position:relative;padding-bottom:12px;font-size:14px;line-height:1.7}
 .tl-item::before{content:"";position:absolute;left:-20px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--gold)}

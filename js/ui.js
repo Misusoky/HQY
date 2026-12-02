@@ -2,6 +2,7 @@
 
 /* ============================================================ UI */
 const UI={
+  npcDetailOpen:new Map(),
   show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.remove('active'));$(id).classList.add('active');window.scrollTo(0,0);this.syncGlobalBar()},
   syncGlobalBar(){ // 对局内共用顶栏，并同步高度
     const bar=$('#globalbar');
@@ -269,12 +270,13 @@ const UI={
     const rows=targets.map(id=>{
       const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
       const data=esc(id).replace(/"/g,'&quot;');
-      const status=spy?.active?`败露风险 ${spy.risk}% · ${spy.lastReport===(state.turn||0)?'本旬已回报':'候报'}`:(spy?.exposed?'眼线已败露':'未安插');
+      const status=spy?.active?`败露风险 ${spy.risk}% · ${spy.lastReport===(state.turn||0)?'本旬已回报':'候报'}`
+        :`${spy?.exposed?'已败露':'未安插'} · 成算 ${terms.chance}%`;
       const action=spy?.active
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
-        :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两 · 成算 ${terms.chance}%</button>`;
-      return `<div class="sec"><div class="rowline"><span class="rk">${esc(n.name||id)}</span><span class="rv">${esc(n.rank)}</span></div>
-        <div class="sheet-note">${status}</div><div class="setbtns">${action}</div></div>`;
+        :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
+      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(n.name||id)}</strong><span>${esc(n.rank)}</span></div>
+        <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div></div>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险每旬增加 5 个百分点。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
@@ -2106,15 +2108,22 @@ const UI={
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
     const rank=emperor?'皇帝':n?.rank;
+    const section=(key,title,body)=>{
+      const foldKey=id+'|'+key;
+      const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
+      return `<details class="sec npc-section" data-fold-key="${esc(foldKey).replace(/"/g,'&quot;')}" ${open?'open':''}
+        ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
+        <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
+    };
     const activity=npcActivityTimeline(id).map(row=>`<div class="tl-item">
       <div class="tl-time">${esc(row.time||'往旬')} <span class="tag${row.rumor||row.source==='传闻'?' t-rumor':''}">${esc(row.rumor?'传闻 · '+row.source:row.source)}</span></div>${esc(row.text)}</div>`).join('');
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
-      <div class="sec npc-overview"><div class="sec-cap">基本信息</div>
-        <div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
+    const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,n?.faction].filter(Boolean).join(' · '))}</div></div></div>
-        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div></div>
-      <div class="sec"><div class="sec-cap">${ta}近来</div>${activity?`<div class="tl">${activity}</div>`:'<div class="sheet-note">未知</div>'}</div>
-      <div class="sec"><div class="sec-cap">${ta}对你</div>${this.mindSection(id)}</div>
+        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>`;
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
+      ${section('overview','概况',overview)}
+      ${section('activity',ta+'近来',activity?`<div class="tl">${activity}</div>`:'<div class="sheet-note">未知</div>')}
+      ${section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
   },
   paneSaves(){
