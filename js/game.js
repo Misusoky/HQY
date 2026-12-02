@@ -664,6 +664,16 @@ function finalize(payload,meta){
     const tiBefore=state&&state.protagonist&&state.protagonist.attributes?Number(state.protagonist.attributes['体质']):null;
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
+    const draft=payload.statePatch?.plots;
+    if(draft){
+      const action=String(meta?.opts?.mode?.text||'');
+      const asked=[action,...(sceneCtx?.lines||[]).filter(line=>line.who==='me').map(line=>line.text)]
+        .some(line=>/(?:我|便|去|先|想|要|打算|请|命)[^。！？]{0,10}(?:查账|查账簿|查旧案|查底档|查簿册|翻账|核账|对账|查份例)/.test(line)||/^(?:查账|查旧案|查底档|核账|对账)/.test(line));
+      const existing=new Set((state.plots||[]).map(plot=>plot.id));
+      if(!asked)payload.statePatch.plots=(Array.isArray(draft)?draft:[draft]).filter(plot=>
+        !plot||existing.has(String(plot.id))||!BOOKKEEPING_RE.test([plot.title,plot.goal,plot.next].join(' '))
+      );
+    }
     const majors=applyPatch(payload.statePatch,castSetOf(payload));
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice(payload.statePatch?.npcLifeChoice);
@@ -1885,7 +1895,7 @@ const Game={
     if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），给两项应对选项；了结、改写期限或作废都须回写 statePatch.plots。`;
     if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
     if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；给两项应对选项，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${fest?'发难就摆在宴上，宴席同时是本场舞台。':''}`;
-    if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、旧案、母族、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
+    if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
     if(visitHit)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
     if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
     if(fest)msg+=`以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。${dueNow.length?'上面列的事不在宴上了结，留待旬首另行处置。':''}`;
