@@ -362,7 +362,10 @@ function addPending(text){ // 记一条待续琐事（去重；touch 以本旬�
   state.pending.push({t:String(text),touch:Number(state.turn)||0,staleMiss:0});
   return true;
 }
-function dispName(who){return (typeof UI!=='undefined'&&UI.isEmperorId(who))?'帝':who} // 展示名：天子第三人称一律称"帝"（存档键、匹配、头像仍用原称谓）
+function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
+  if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
+  return state?.npcs?.[who]?.lifeArc?.rankChanged?npcLifeName(who):who;
+}
 function normalizePending(arr,turn){ // 统一为 {t:文本, touch:最近推进旬号, staleMiss:连续未理次数}；旧档字符串视为已发酵（下轮裁决即强制处理）
   return (arr||[]).map(x=>typeof x==='string'?{t:x,touch:(turn??0)-STALE_PLOT_XUN,staleMiss:0}:(x&&x.t?{t:String(x.t),touch:typeof x.touch==='number'?x.touch:(turn??0),staleMiss:0}:null)).filter(Boolean);
 }
@@ -966,7 +969,7 @@ ${d.opening}
 眼下要争的：${d.stake}
 正面这场的要求：开场三句内必须让人看清——谁来找、为了什么事、要主控当场交出什么（一句答复、一件东西、一个态度）。用 scene 结构当场演出来（hasEvent=true，scene.state="ongoing"），给两项态度与应对不同的接话或处置选项后停下，不结算后果。不许把这场写成「又听到一桩风声就散了」：牌面已经把事推到眼前，必须有人当场站出来要个说法。
 分寸：牌面只定“发生了什么、谁被牵连、你眼下被逼到哪一步”；谁做的、为什么、最后谁赢，由在场各人按自己的性情、立场与手里的把柄演出来，不得照牌面预设真凶，也不要让人一被问就认罪。它不是暗流账的发难：不写 schemeOutcome，不在本旬结出幕后大案；若当真牵出真凶，另立条目慢慢走。
-落账：同时在 statePatch.plots 立一条：id="${pid}"，title="${e.title||d.card.title}"，line="支线"，goal="${e.goal||''}"，next="${e.next||''}"，tie="${e.tie||''}"，dueText="四旬内"，note 一句话写本旬进展。此后这条线进入铺垫期：接下来的几旬里，它的痕迹要继续渗（相关人物的异样、六宫的议论、第二件事冒出来），别急着一两旬就结——到期那旬才把话说破、把账结清。了结时必须写清回响：谁因此记恨或欠情、六宫如何传这件事、留下什么实物或把柄（写进 statePatch.npcMemory、pending 或 inventory.add），别演完就散。牌面里的人若要留下后果（身孕、伤病、失窃、位份变动、把柄），一并写进 statePatch.npcArc、relationships.<称谓>.note 或 inventory.add。`;
+落账：同时在 statePatch.plots 立一条：id="${pid}"，title="${e.title||d.card.title}"，line="支线"，goal="${e.goal||''}"，next="${e.next||''}"，tie="${e.tie||''}"，dueText="四旬内"，note 一句话写本旬进展。此后这条线进入铺垫期：接下来的几旬里，它的痕迹要继续渗（相关人物的异样、六宫的议论、第二件事冒出来），别急着一两旬就结——到期那旬才把话说破、把账结清。了结时必须写清回响：谁因此记恨或欠情、六宫如何传这件事、留下什么实物或把柄（写进 statePatch.npcMemory、pending 或 inventory.add），别演完就散。牌面里的人若要留下后果（伤病、失窃、把柄），可写入剧情账、relationships.<称谓>.note 或 inventory.add。妃嫔位份与孕事照前端已确认的结果写。`;
 }
 function seedPlotEntry(d){
   const e=(d&&d.entry)||{};
@@ -1227,8 +1230,8 @@ function sceneAddress(who){ // 本场对话双方的确切称呼
   else if(isDowager){callMe=title||'主控';iCall='太后娘娘'}
   else if(isQueen){callMe=title||'主控';iCall='皇后娘娘'}
   else if(servant){callMe=consortHonorific(rank);iCall='按宫女名字／公公／嬷嬷相称'}
-  else if(npcHigh){callMe=title||consortHonorific(rank);iCall=(rankTitleOf(npcRank)?(String(npc.name||who)+'娘娘'):consortHonorific(npcRank))}
-  else{callMe=high?'娘娘':(title||'主控');iCall=String(npc.name||who)}
+  else if(npcHigh){callMe=title||consortHonorific(rank);iCall=(rankTitleOf(npcRank)?(String(dispName(who)||npc.name)+consortHonorific(npcRank)):consortHonorific(npcRank))}
+  else{callMe=high?'娘娘':(title||'主控');iCall=String(dispName(who)||npc.name)}
   return {protagonistRank:rank,callMe:callMe,iCall:iCall,mySelf:(emp||isQueen||isDowager||npcHigh)?consortSelfUp(rank):consortSelfPeer(rank),peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title:title,note:'贵人及以下不得称娘娘，嫔及以上不得自称嫔妾；同一场不改口。'};
 }
 /* 名册纪律：妃嫔名册只由前端生成（开局、每年新人、册封），模型不得临时添人。
@@ -2780,33 +2783,243 @@ function personaActTable(){ // 本档在场人物的性情→言行对照（只�
   if(!set.size)return '';
   return [...set].slice(0,10).map(t=>{const a=PERSONA_ACT[t];return a?`${t}：说话${a.voice}；做法${a.act}；雷区${a.trigger}`:''}).filter(Boolean).join('\n');
 }
-function npcMoveBrief(adj){ // 人物动向：旁人不能只在旁白里点头，每旬至少一人的主动动作落到主控身上；本旬已有主戏时降格为背景
-  if(!state)return '';
-  const cards=state.npcGoalCards||{};
-  const names=Object.keys(cards).filter(n=>n&&n!=='皇帝'&&n!=='命途');
-  if(!names.length)return '';
-  const turn=Number(state.turn)||0;
-  const picks=[];
-  for(let i=0;i<Math.min(2,names.length);i++)picks.push(names[(turn+i)%names.length]);
-  const rows=picks.map(n=>{
-    const tr=npcTraitsOf(n);
-    const act=tr.length?PERSONA_ACT[tr[0]]:null;
-    const npc=(state.npcs||{})[n]||Object.values(state.npcs||{}).find(x=>x&&(x.name===n||x.realName===n))||{};
-    const arc=String(npc.arc||'').trim();
-    const tier=relTier(n);
-    return `${n}（${tr.join('、')||'档案未载性情，按其出身与位份演'}；与主控：${tier.label}）：${arc||cards[n]}${act?`；按她的性子，本旬多半会「${act.act}」，话也照「${act.voice}」的调子说`:''}。`;
-  }).join('\n');
-  const em=state.emperor||{};
-  const et=String(((state.world||{}).emperor||{}).traits||'');
-  const empLine=et?`\n帝（${et}）：${em.hisState?em.hisState+'；':''}他若本旬有动作，须由这条性情推出——同一句话换个性情的帝，结果应当不同。`:'';
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.hit||adj.mainPub||(adj.fest&&!adj.festSoft));
-  const demand=busy
-    ? '本旬主戏已有着落：人物动向只作背景——可在 haremNews 留一句她们的动静，至多让一人在正文里以一个眼神、一句试探掠过，别抢主戏，也不必强行让谁对主控出手。'
-    : '本旬至少让其中一人的主动动作落到主控身上：试她、压她、避她，或（相熟以上才可）有求于她、托她办事——写成一个具体动作，改变她一个选项、一笔人情、一处关系或一桩风险，并在 changes/statePatch 里落账。不得只在旁白里提一句“某某来过”。';
-  return `\n【人物动向·本旬】\n${rows}${empLine}\n动作须合亲疏：初识及以下只会试探、打听、挑刺、施压、避让或托人递话，不会开口托主控办事，也不会请她捎手帮个忙；要托事，先给上命、利益、把柄或人情作由头。
-${demand}
-这件事若要延续成一件要主控在几旬内应对的事（有得失、有后续），才以 statePatch.plots 立条：line 用“支线”或“敌对”，id 用“p-人物-事由”，goal 写清此人要什么、卡在哪、怎样算成，next 写一次见面内能办完的下一步，tie 写它挂在哪条长期线上，dueText 给 2—4 旬。一句话就能了结的试探、传话、避让，当场演完、只改关系或留一句传闻，不立账——别为每旬一动的规矩往账上堆空条目。账上已有 ${PLOT_ACTIVE_CAP} 条在途时不得再立新条，把这个动作演成一次当场的事。
-arc 里若写着期限或下一步，本旬须推进或改写它（statePatch.npcArc）；连续三旬不动，视为搁置——她自己的事会自己往前拱，不能让全宫停着等你。`;
+/* 妃嫔暗账：模型续写在途的事，前端排期、核实回写范围并结算后果。 */
+const NPC_LIFE_TOPICS=['亲族','宫人','教养','技艺','宫礼','信义','营生','恩情','心愿'];
+const NPC_LIFE_OFFICES=['宫人教习','宴仪协理','苑囿照料','宫册校勘','祝仪筹备','女学讲授'];
+const NPC_LIFE_EFFECTS=['交好','结怨','得差','失差','立功','呈报过失'];
+const NPC_LIFE_MAX_STEPS=4;
+const NPC_LIFE_OFFSTAGE=/晋封|降位|升位|进封|册封|褫夺封号|废后|有孕|遇喜|喜脉|小产|诞下|皇嗣出生|赐死|杖毙|薨逝|禁足|罚俸/;
+function npcLifeBook(s=state){
+  return s.npcLife??(s.npcLife={news:[]});
+}
+function npcLifeEligible(id,n=state.npcs?.[id]){
+  return isConsortNpc(id,n)&&mlFanActiveOf(state,id,n);
+}
+function npcLifeName(id,s=state){
+  const n=s.npcs?.[id];
+  if(!n)return id;
+  if(!n.lifeArc?.rankChanged)return n.name||id;
+  const title=consortTitleOf(n.realName||n.name||id,n.rank);
+  const clash=Object.entries(s.npcs).some(([other,x])=>x&&other!==id&&
+    (other===title||x.name===title||x.realName===title||(x.lifeArc?.rankChanged&&consortTitleOf(x.realName||x.name||other,x.rank)===title)));
+  return clash?n.realName||id:title;
+}
+function npcLifePrepare(){
+  const book=npcLifeBook(),turn=state.turn||0;
+  if(book.turn===turn)return book;
+  const ids=Object.keys(state.npcs||{}).filter(id=>npcLifeEligible(id));
+  // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
+  const ready=ids.filter(id=>(state.npcs[id].lifeArc?.due||0)<=turn)
+    .sort((a,b)=>(state.npcs[a].lifeArc?.touched??-1)-(state.npcs[b].lifeArc?.touched??-1));
+  const inProgress=ready.find(id=>state.npcs[id].lifeArc?.next);
+  book.slots=[...new Set([inProgress,...ready].filter(Boolean))].slice(0,2);
+  book.turn=turn;
+  book.slotRevisions=Object.fromEntries(book.slots.map(id=>[id,state.npcs[id].lifeArc?.rev||0]));
+  return book;
+}
+function npcLifeIssue(who,kind,text,related){
+  const book=npcLifeBook();
+  const id=[state.turn||0,who,kind].join('/');
+  if(book.news.some(item=>item.id===id))return;
+  book.news.push({id,who,kind,text,related,time:fmtTime(),release:(state.turn||0)+Number(book.finished===state.turn)});
+  chronicleAdd(text);
+}
+function npcLifeReadyNews(){return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0))}
+function npcLifeReadNews(entries){
+  for(const row of entries){
+    const n=state.npcs?.[row.who];
+    if(!n)continue;
+    if(n.known===false)unlockNpc(row.who,'听说');
+    if(row.related&&state.npcs[row.related]?.known===false)unlockNpc(row.related,'听说');
+    const biography=n.profile.biography??(n.profile.biography=[]);
+    addBiographyEntry(biography,{time:row.time,text:row.text,src:'宫中公报'});
+  }
+  const book=npcLifeBook(),ids=new Set(entries.map(row=>row.id));
+  book.news=book.news.filter(row=>!ids.has(row.id));
+}
+function npcLifePrompt(){
+  const book=npcLifeBook();
+  if(book.turn!==state.turn||book.resolved===book.turn||!book.slots.length)return '';
+  const rows=book.slots.filter(id=>npcLifeEligible(id)).map(id=>{
+    const n=state.npcs[id],a=n.lifeArc||{};
+    const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
+    const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
+    return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,
+      favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
+      topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
+      ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),legacy:a.rev?undefined:n.arc};
+  });
+  const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,n.rank,npcTraits(n)[0]]);
+  const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
+  return '\n【妃嫔暗账·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；不要总回到献礼、旧账或份例。\n'
+    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
+    +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
+    +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
+    +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情）：'+JSON.stringify(cast);
+}
+function npcLifeText(raw,max){
+  return typeof raw==='string'?filterText(raw).replace(/\s+/g,' ').trim().slice(0,max):'';
+}
+function npcLifeApplyStep(id,row){
+  const n=state.npcs[id],a=n.lifeArc||{},turn=state.turn||0;
+  const steps=a.next?(a.steps||1)+1:1;
+  const fact=npcLifeText(row.fact,72),next=steps<NPC_LIFE_MAX_STEPS?npcLifeText(row.next,56):'';
+  const basis=npcLifeText(row.basis,42),authorized=basis.length>=6&&!NPC_LIFE_OFFSTAGE.test(basis);
+  const observed=npcLifeText(row.observed,60);
+  const topic=a.next?a.topic:row.topic,goal=a.next?a.goal:npcLifeText(row.goal,54);
+  if(!goal||!NPC_LIFE_TOPICS.includes(topic)||fact.length<8||NPC_LIFE_OFFSTAGE.test([fact,next,goal,observed].join(' ')))return false;
+  if(!a.next&&a.recentTopics?.slice(-2).includes(topic))return false;
+  const key=timelineTextKey(fact);
+  if(!key||(a.facts||[]).some(old=>timelineTextKey(old)===key))return false;
+  const others=[...new Set((Array.isArray(row.others)?row.others:[])
+    .filter(who=>typeof who==='string'&&who!==id&&npcLifeEligible(who)))].slice(0,2);
+  const contact=others.includes(row.with)?row.with:'';
+  const meeting=observed&&next?npcLifeText(row.meeting,60):'';
+  const arc=a.next?a.arc:(a.rev||0)+1;
+  n.lifeArc=Object.assign(a,{rev:(a.rev||0)+1,arc,touched:turn,due:turn+Math.max(1,Math.min(3,Math.round(Number(row.wait))||1)),
+    topic,goal,steps,next,others,observed,observedTurn:observed?turn:null,meeting:NPC_LIFE_OFFSTAGE.test(meeting)?'':meeting,
+    facts:[...(a.facts||[]),fact].slice(-5)});
+  if(!a.recentTopics?.includes(topic))a.recentTopics=[...(a.recentTopics||[]),topic].slice(-3);
+  n.arc=fact;
+  if(contact&&['交好','结怨'].includes(row.effect)){
+    const other=state.npcs[contact].lifeArc??(state.npcs[contact].lifeArc={});
+    const change=row.effect==='交好'?8:-8;
+    for(const [record,target] of [[a,contact],[other,id]]){
+      const ties=record.ties??(record.ties={}),value=(Number(ties[target])||0)+change;
+      ties[target]=Math.max(-40,Math.min(40,value));
+    }
+  }
+  if(row.effect==='得差'&&authorized&&!a.office&&NPC_LIFE_OFFICES.includes(row.office)&&
+    !Object.entries(state.npcs).some(([who,other])=>npcLifeEligible(who,other)&&other.lifeArc?.office===row.office)){
+    a.office=row.office;
+    npcLifeIssue(id,'差事',npcLifeName(id)+'领了'+a.office+'的差事。');
+    npcLifeCredit(a,basis);
+  }else if(row.effect==='失差'&&a.office){
+    npcLifeIssue(id,'差事',npcLifeName(id)+'卸了'+a.office+'的差事。');
+    delete a.office;
+  }else if(row.effect==='立功'&&authorized){
+    npcLifeCredit(a,basis);
+  }else if(row.effect==='呈报过失'&&authorized&&a.lastCensure!==turn&&(a.lastCensure==null||turn-a.lastCensure>=3)){
+    a.lastCensure=turn;
+    a.penaltyUntil=turn+2;
+    a.censures=[...(a.censures||[]).filter(entry=>turn-entry.turn<=12),{arc:a.arc,turn}].slice(-4);
+    n.favor=clamp01_100((Number(n.favor)||0)-6);
+    npcLifeIssue(id,'处分',npcLifeName(id)+'因过失经查属实，奉旨罚俸一月、停牌两旬。');
+  }
+  return true;
+}
+function npcLifeCredit(a,reason,arc=a.arc){
+  if(a.credits?.some(entry=>entry.arc===arc))return;
+  a.credits=[...(a.credits||[]),{arc,turn:state.turn||0,reason}].slice(-5);
+}
+function npcLifeStage(rows){
+  const book=npcLifeBook(),turn=state.turn||0;
+  if(book.turn!==turn||book.resolved===turn||book.staged===turn)return;
+  book.staged=turn;
+  book.proposals=Array.isArray(rows)?rows.slice(0,8):[];
+}
+function npcLifeResolve(){
+  const book=npcLifeBook(),turn=state.turn||0;
+  if(book.turn!==turn||book.resolved===turn)return;
+  const slots=new Set(book.slots.filter(id=>npcLifeEligible(id)&&(state.npcs[id].lifeArc?.rev||0)===(book.slotRevisions?.[id]||0)));
+  for(const row of book.proposals||[]){
+    if(!row||!slots.has(row.npc))continue;
+    if(npcLifeApplyStep(row.npc,row))slots.delete(row.npc);
+  }
+  for(const id of slots){ // 漏写时保留前情，空出的名额下一旬给别人；过两个旬首可再续。
+    const n=state.npcs[id];
+    if(!n)continue;
+    const a=n.lifeArc??(n.lifeArc={});
+    a.due=turn+2;a.touched=turn;
+  }
+  book.resolved=turn;
+  delete book.proposals;
+  npcLifeRankReview();
+}
+function npcLifeRankReview(){
+  const book=npcLifeBook(),turn=state.turn||0;
+  const candidates=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)&&n.lifeArc&&rankTitleOf(n.rank)!=='皇后');
+  for(const [id,n] of candidates){
+    const a=n.lifeArc,i=rankScoreOf(n.rank);
+    const offenses=new Set((a.censures||[]).filter(entry=>turn-entry.turn<=12).map(entry=>entry.arc));
+    if(a.lastCensure!==turn||offenses.size<(i>=ADDRESS_HIGH_INDEX?3:2)||i===0)continue;
+    const lower=RANK_ORDER.slice(0,i).filter(title=>RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[i]]).at(-1);
+    if(lower){npcLifeSetRank(id,lower,'降');a.censures=[];a.credits=[]}
+  }
+  if(book.reviewed===turn||!rankWindowAt(xunSerial(state.time)).open)return;
+  book.reviewed=turn;
+  const qualified=[];
+  for(const [id,n] of candidates){
+    const a=n.lifeArc,i=rankScoreOf(n.rank);
+    const higher=RANK_ORDER.slice(i+1).find(title=>RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[i]]);
+    if(!higher||higher==='皇后'||turn-(a.lastCensure??-99)<6||turn-(a.rankTurn??-99)<6)continue;
+    if(['贵妃','皇贵妃'].includes(higher)&&(rankTitleOf(state.protagonist.rank)===higher||
+      Object.entries(state.npcs).some(([other,npc])=>npcLifeEligible(other,npc)&&rankTitleOf(npc.rank)===higher)))continue;
+    const credits=(a.credits||[]).filter(entry=>entry.turn<turn&&turn-entry.turn<=24);
+    const need=i<ADDRESS_HIGH_INDEX?2:i<rankScoreOf('妃')?3:4;
+    const favor=Number(n.favor)||0;
+    const score=credits.length+Number(favor>=([40,58,72][need-2]));
+    if(credits.length&&score>=need)qualified.push({id,higher,score,favor});
+  }
+  qualified.sort((a,b)=>b.score-a.score||b.favor-a.favor);
+  if(qualified.length){
+    const top=qualified[0];
+    npcLifeSetRank(top.id,top.higher,'晋');
+    state.npcs[top.id].lifeArc.credits=[];
+  }
+}
+function npcLifeSetRank(id,title,verb){
+  const n=state.npcs[id],a=n.lifeArc,oldName=npcLifeName(id);
+  n.rank=normalizeNpcRank(title);
+  UI._termState=null; // 新称谓须加入本页的专名标记缓存
+  a.rankChanged=true;a.rankTurn=state.turn||0;
+  for(const faction of state.factions||[])pruneFactionMembers(faction,state);
+  const newName=npcLifeName(id);
+  npcLifeIssue(id,'位份',oldName+'奉旨'+verb+'为'+n.rank+(newName!==n.realName?'，宫中今后称'+newName:'')+'。');
+}
+function npcLifeRestricted(n){
+  return (n.lifeArc?.penaltyUntil||0)>(state.turn||0);
+}
+function npcLifeConceive(id){
+  const n=state.npcs[id],turn=state.turn||0;
+  if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
+  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=0.08)return;
+  (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
+}
+function npcLifePregnancyTick(){
+  const turn=state.turn||0;
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    const a=n.lifeArc,p=a?.pregnancy;
+    if(!p||!npcLifeEligible(id,n))continue;
+    if(!p.confirmed&&turn>=p.confirm){
+      p.confirmed=true;
+      npcLifeIssue(id,'孕事',npcLifeName(id)+'经太医请脉，已确认有孕。');
+    }
+    if(turn<p.due)continue;
+    const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
+    const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
+    const heir={id:'h-npc-'+turn+'-'+name,name,gender,age:0,birthTurn:turn,mother,traits:[trait],
+      health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:70};
+    (state.heirs??(state.heirs=[])).push(heir);
+    n.child=true;
+    const baby={name,rank:'皇嗣',age:0,known:false,profile:{traits:[trait],biography:[],recent:[],impressions:{},depth:'听说'},hidden:{生母:mother}};
+    baby.avatarCat=gender==='皇子'?'prince':'princess';
+    baby.avatar=giveAvatar(state,name,'皇嗣',[trait],0,baby.avatarCat);
+    state.npcs[name]=baby;
+    state.world.heirs=heirSummary(state);
+    delete a.pregnancy;
+    a.postpartumUntil=turn+3;
+    npcLifeCredit(a,'诞育皇嗣','birth-'+turn);
+    npcLifeIssue(id,'皇嗣',npcLifeName(id)+'平安诞下'+gender+name+'。',name);
+  }
+}
+function npcLifeMeeting(id){
+  const a=state.npcs?.[id]?.lifeArc;
+  return a?.meeting&&a.due>state.turn&&!disguiseActive(state)?{npc:id,rev:a.rev,opening:a.meeting}:null;
+}
+function npcMoveBrief(){
+  const news=npcLifeReadyNews().map(row=>row.text);
+  return news.length?'\n【宫中已公开】这些是已定的消息，可供演绎参考，勿另造原因或把私事写作公开：'+news.join('；'):'';
 }
 function mainLineSwitch(id){
   const ml=state&&state.mainLine;if(!ml||!MAIN_LINES[id]||id===ml.id)return false;
@@ -2856,7 +3069,7 @@ function markQuestNotice(q){
 function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
   if(!state||Game._questOpen||document.getElementById('dressing').open)return false;
   if(phase!=='FOCUS_SELECT')return false;
-  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
+  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
   if(blocked)return false;
   if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
   if(document.getElementById('sheet').classList.contains('on'))return false;
@@ -2997,7 +3210,7 @@ function dueNpcSpyIds(){
   });
 }
 function npcSpyPrompt(){
-  const names=dueNpcSpyIds();
+  const names=dueNpcSpyIds().filter(id=>!state.npcs[id].lifeArc?.rev);
   if(!names.length)return '';
   const rows=names.map(id=>{
     const n=state.npcs[id];
@@ -3132,7 +3345,7 @@ function chamberRankTier(rank){
 }
 function nightNpcWeight(id,n){
   let w=chamberRankTier(n.rank);
-  const v=favorOf(id);if(v>0)w+=Math.min(2.2,v/45);
+  const v=Number(n.favor??favorOf(id))||0;if(v>0)w+=Math.min(2.2,v/45);
   if(v<0)w*=0.6;
   const tr=String((state.world&&state.world.emperor&&state.world.emperor.traits)||'');
   if(/勤政|励精|冷|寡情|端方|清冷/.test(tr))w*=0.9;
@@ -3176,7 +3389,7 @@ function pickNightPartner(intent){
   }
   for(const id in (state.npcs||{})){
     const n=state.npcs[id];
-    if(!isConsortNpc(id,n))continue;
+    if(!npcLifeEligible(id,n)||npcLifeRestricted(n)||n.lifeArc?.pregnancy?.confirmed||(n.lifeArc?.postpartumUntil||0)>(state.turn||0))continue;
     if(state.protagonist&&id===state.protagonist.name)continue;
     entries.push({kind:'npc',id,w:nightNpcWeight(id,n)});
   }
@@ -3445,10 +3658,11 @@ function resolveNight(prevTurn){
     if(!state.pregnancy&&Math.random()<conceptionChance()){startPregnancy();report.conceived=true}
   }else if(pick.kind==='npc'){
     const id=pick.id,n=state.npcs[id]||{};
-    report.kind='npc';report.who=n.name||id;report.rank=n.rank||'';
+    report.kind='npc';report.who=dispName(id);report.rank=n.rank||'';
+    npcLifeConceive(id);
     unlockNpc(id,'听说');
     report.gossip=nightGossip(id,n);
-    chamberRecord({turn:state.turn,time:fmtTime(),kind:'npc',who:id,rank:n.rank||'',note:`帝召${id}侍寝`,intent:intent.mode,paid:!!intent.paid});
+    chamberRecord({turn:state.turn,time:fmtTime(),kind:'npc',who:id,rank:n.rank||'',note:`帝召${dispName(id)}侍寝`,intent:intent.mode,paid:!!intent.paid});
   }else{
     report.kind='alone';
     chamberRecord({turn:state.turn,time:fmtTime(),kind:'alone',who:'',note:'帝未召人',intent:intent.mode,paid:!!intent.paid});
@@ -3771,7 +3985,7 @@ function consortVisitIds(){ // 可主动登门或受邀的妃嫔：已认识、�
     if(dg&&(id===dg.who||id===dg.name))return false;
     if(/皇后|中宫/.test(id))return false; // 中宫不轻易移驾/赴低位之约，另走请安与传召
     const n=npcs[id]||{};
-    if(n.alive===false||n.dead)return false;
+    if(npcLifeRestricted(n)||n.alive===false||n.dead)return false;
     const rel=(state.relationships||{})[id];const note=typeof rel==='object'?String(rel.note||''):'';
     if(/幽禁|冷宫|禁足|病重|卧床|薨|殁/.test(String(n.status||'')+String(n.rank||'')+String(n.note||'')+note))return false;
     return relTier(id).key!=='feud';
@@ -3779,20 +3993,25 @@ function consortVisitIds(){ // 可主动登门或受邀的妃嫔：已认识、�
 }
 function consortVisitReason(id){ // 来访由头：交情不到相熟的人，必须有一件共同的事、一个共同的敌人，或有求于你
   const n=(state.npcs||{})[id]||{};
-  const name=String(n.name||id);
+  const name=dispName(id);
   const tier=relTier(id);
   if(tier.key==='feud')return null;
-  const goal=String(((state.npcGoalCards||{})[id])||n.arc||'');
+  const a=n.lifeArc;
+  const goal=String(a?.rev?a.observed||'':(state.npcGoalCards||{})[id]||n.arc||'');
   const enemies=Object.keys((state&&state.relationships)||{}).filter(k=>{
     if(k===id)return false;
     const r=state.relationships[k];const v=(r&&typeof r==='object')?Number(r.value):Number(r);
     return (r&&typeof r==='object'&&r.type==='仇恨')||v<=-20;
   });
-  const shared=enemies.find(en=>goal&&goal.includes(en));
+  const shared=enemies.find(en=>(a?.ties?.[en]||0)<=-8||goal.includes(en));
   if(shared)return {kind:'enemy',text:`她与${shared}不睦——敌人的敌人，正可彼此借力`,weight:1.25};
   const leads=matchLeads([id,name]);
   const pends=matchPending([id,name]);
   if(leads.length||pends.length)return {kind:'stake',text:`与你同在一件事上：${leads.length?leads[0].title:pendText(pends[0])}`,weight:1.2};
+  if(tier.key==='familiar'){
+    const friend=Object.keys(a?.ties||{}).find(who=>a.ties[who]>=8&&(relValueOf(who)||0)>=45);
+    if(friend)return {kind:'friend',text:`她与${dispName(friend)}有来往，知道你也与那边相熟，特来坐坐`,weight:1.05};
+  }
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
   if(tier.key==='familiar')return {kind:'familiar',text:'相熟了，顺路来坐坐',weight:0.85};
   if(goal&&state.protagonist&&(String(state.protagonist.name||'')&&goal.includes(state.protagonist.name)))return {kind:'business',text:'她有事要与你商量',weight:0.9};
@@ -6522,7 +6741,7 @@ function sceneHandoffTarget(parts,narr,cur){ // 该不该把对话人交回正�
 }
 function whoNamesOf(id){ // 一个人物的三种叫法：存档键、官称、本名
   const n=((state&&state.npcs)||{})[id]||{};
-  return [id,n.name,n.realName].filter(Boolean).map(String).filter(s=>s.length>=2);
+  return [...new Set([id,n.name,n.realName,dispName(id)])].filter(Boolean).map(String).filter(s=>s.length>=2);
 }
 function servantOnStage(cur,narrAll){ // 场上那个宫人：旁白里正点到的人优先，其次本场唯一的宫人，再从旁白里认在册的人
   const cast=(typeof sceneCtx!=='undefined'&&sceneCtx&&Array.isArray(sceneCtx.cast))?sceneCtx.cast:[];
@@ -6634,7 +6853,7 @@ function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册�
   if(isPlaceholderWho(w))return '';
   const npcs=(state&&state.npcs)||{};
   if(npcs[w])return w;
-  for(const id in npcs){const x=npcs[id];if(x&&(x.name===w||x.realName===w))return id}
+  for(const id in npcs){const x=npcs[id];if(x&&(x.name===w||x.realName===w||(x.lifeArc?.rankChanged&&npcLifeName(id)===w)))return id}
   if(typeof UI!=='undefined'&&UI.isEmperorId(w)){ // 皇上/陛下/圣上等称谓：归一到帝的存档键，标题、头像、关系才找得到人
     return Object.keys(npcs).find(id=>UI.isEmperorId(id))||Object.keys((state&&state.relationships)||{}).find(id=>UI.isEmperorId(id))||'皇帝';
   }

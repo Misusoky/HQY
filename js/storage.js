@@ -218,6 +218,14 @@ function normalizeState(s){
   s.items=(s.items&&typeof s.items==='object')?s.items:{};
   s.relationships=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
   if(!Number(s.lastConsortYear))s.lastConsortYear=Number((s.time&&s.time.year)||0); // 每年新人：旧档从当前年起算，不补发往年的秀女
+  if(s.npcLife){
+    const book=s.npcLife;
+    if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
+    else{
+      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&s.npcs[row.who]&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
+    }
+  }
   ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计
   if(typeof pruneInventedConsorts==='function')pruneInventedConsorts(s); // 名册外的妃嫔（模型临时编的赵贵妃之类）读档即清；无品级但确有帝宠的补品级保留
   s.system=(s.system&&typeof s.system==='object')?s.system:{shop:[]};
@@ -253,6 +261,7 @@ function normalizeState(s){
   migratePieceItems(s); // 旧版功课成品若还在行囊，移入才艺面板
   for(const id in s.npcs){ // 人物档案补全：旧档或模型新建的人物缺字段时人物谱会直接报错
     const n=s.npcs[id];if(!n||typeof n!=='object')continue;
+    if(n.lifeArc&&(typeof n.lifeArc!=='object'||Array.isArray(n.lifeArc)))delete n.lifeArc;
     if(n.rumors!=null)n.rumors=normalizeNpcRumors(n.rumors);
     if(n.spy&&typeof n.spy==='object'&&!Array.isArray(n.spy)){
       n.spy.active=n.spy.active===true;

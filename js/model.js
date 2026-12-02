@@ -37,7 +37,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const out=Object.assign({},s);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
+  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -137,26 +137,30 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s);
-    const goalOf=(id,n)=>{const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
+    const goalOf=(id,n)=>{if(n.lifeArc?.rev)return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object')continue;
+      const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
+      const publicLife={name,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined};
       if(n.known===false){
         const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
-        npcs[id]={name:n.name,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
+        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
           traits:normalizePersona((n.profile&&n.profile.traits)||[]),
           trueNature:String(h.真实性情||'').slice(0,100),
-          goal:String(h.当前目标||'').slice(0,80)||goalOf(id,n)};
+          goal:goalOf(id,n)};
         continue;
       }
       if(!focus.has(id)){ // 花名册：身份、性情、目标与最近一句，足以不穿帮，又不必每旬背完整生平
         const pr=n.profile||{};
-        npcs[id]={name:n.name,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:true,
+        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:true,
           traits:normalizePersona(pr.traits),
           recent:Array.isArray(pr.recent)?pr.recent.slice(-1).map(x=>String(x).slice(0,60)):[],
           goal:goalOf(id,n)};
         continue;
       }
-      const c=Object.assign({},n);
+      const c=Object.assign({},n,publicLife);
+      delete c.lifeArc;
+      if(a?.rev)c.arc=a.observed||'';
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
@@ -178,6 +182,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
           const v=c.hidden[k];
           h[k]=typeof v==='string'?v.slice(0,180):v;
         }
+        if(a?.rev)delete h.当前目标;
         c.hidden=h;
       }
       npcs[id]=c;
@@ -263,11 +268,13 @@ function npcRumorTopics(choice){
   const topics=names.map(who=>{
     const n=npcs[who]||{};
     const isEmperor=UI.isEmperorId(who);
-    const aliases=[who,n.name,n.realName].filter(name=>typeof name==='string'&&name.length>=2);
+    const aliases=[who,n.name,n.realName,dispName(who)].filter(name=>typeof name==='string'&&name.length>=2);
     const named=aliases.some(name=>choice.includes(name))||(isEmperor&&/陛下|皇上|圣上|今上|天子/.test(choice));
+    const a=n.lifeArc;
+    const observed=a?.observed&&state.turn-a.observedTurn<=6?a.observed:'';
     const context=isEmperor
       ?[state.emperor?.hisState,emperorPortrait(state)?.public].filter(Boolean).join('；')
-      :[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；');
+      :(a?.rev?observed:[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；'));
     const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
     return {who,rank:n.rank||'',context:context.slice(0,150),named,priority};
   });
@@ -329,7 +336,9 @@ function buildSettleMessages(userMsg){
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
         '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
-    {role:'user',content:String(userMsg)+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
+    {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?
+      '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
+      +'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
 /* 剧情对话 ongoing 轮次专用精简提示词：只带本场对方、主控与相关引线，不带整本世界书与全部存档。
    这些轮次不结算、不推进时间，模型只需要写好对方这一句话与接话选项。 */
@@ -390,10 +399,10 @@ function buildSceneSystem(who){
     time:fmtTime(),location:isChamber?(sceneCtx.chamberWhere||'寝殿'):state.location,residence:Game.homeLocation(), // 夜话在帝的寝宫或主控住处：按本场实际地点，别拿主控住处糊弄模型
     protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
     disguise:dg?{name:dg.name,rank:dg.rank||'',desc:dg.desc||'',note:'本场所有人只认这张脸；主控的姓名、位份与旧情都不适用。'}:null,
-    npc:{name:who,realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
-      emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.arc||'') ,
+      emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
       biography:Array.isArray(prof.biography)?prof.biography.slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:String(w.emperor.persona||'').split('<player>').join(String(p.name||'主控'))}:null,factions:w.factions},

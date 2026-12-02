@@ -446,6 +446,10 @@ body.guide-active #toast{z-index:99}
 #busyModal .rm-title{font-size:16px;letter-spacing:.15em;padding-bottom:0;border-bottom:0}
 #busyModal .rm-title::before{content:"";display:inline-block;width:8px;height:8px;background:var(--cinnabar);margin-right:8px;vertical-align:1px}
 .rm-body{font-size:13px;line-height:1.8;color:var(--ink-soft);margin:12px 0 18px;min-height:0;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+#palaceNewsBody{font-size:14px;color:var(--ink)}
+#palaceNewsBody ul{margin:0;padding:0;list-style:none}
+#palaceNewsBody li{padding:9px 0}
+#palaceNewsBody li+li{border-top:1px solid var(--line)}
 .rm-body::-webkit-scrollbar{width:6px}
 .rm-body::-webkit-scrollbar-track{background:transparent}
 .rm-body::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:3px}

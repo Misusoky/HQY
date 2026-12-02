@@ -87,7 +87,7 @@ const UI={
       if(s.length>=2&&s.length<=12&&!/[，。、；：！？\s]/.test(s))set.add(s);
     };
     const npcs=state.npcs||{};
-    for(const k in npcs){const n=npcs[k]||{};add(k);add(n.name);add(n.realName)}
+    for(const k in npcs){const n=npcs[k]||{};add(k);add(n.name);add(n.realName);if(n.lifeArc?.rankChanged)add(dispName(k))}
     const emp=state.world&&state.world.emperor;if(emp)add(emp.name);
     if(state.protagonist)add(state.protagonist.name);
     for(const it of (state.inventory||[]))add(it&&it.name);
@@ -275,7 +275,7 @@ const UI={
       const action=spy?.active
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
         :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
-      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(n.name||id)}</strong><span>${esc(n.rank)}</span></div>
+      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(n.rank)}</span></div>
         <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div></div>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险每旬增加 5 个百分点。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
@@ -1089,6 +1089,11 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
+  showPalaceNews(entries){
+    $('#palaceNewsBody').innerHTML=this.markHtml('<ul>'+entries.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>');
+    $('#palaceNewsModal').classList.add('on');
+    $('#palaceNewsClose').focus();
+  },
   showQuestNotice(q){ // 要紧事发布/了结：弹窗只讲办成条件与期限，详情指向「要紧事」
     if(!q)return;
     Game._questNotice=q;Game._questOpen=true;
@@ -1128,7 +1133,9 @@ const UI={
     if(phase==='PROFILE'){toast('请先确认档案');return}
     if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
-    flushQuestQueue(); // 面板关掉后，排队的主线弹窗可以出来了
+    const fromSupply=Game._xunSupply;
+    Game._xunSupply=false;
+    if(!flushQuestQueue()&&fromSupply&&!Game._endXunOpening())Game.seekPromotion(); // 旬首份例案看完才报六宫消息
   },
   renderSheet(name,param,keepScroll){
     if(name==='吩咐'){gongPane='吩咐';name='宫务'}
@@ -2118,7 +2125,7 @@ const UI={
     const activity=npcActivityTimeline(id).map(row=>`<div class="tl-item">
       <div class="tl-time">${esc(row.time||'往旬')} <span class="tag${row.rumor||row.source==='传闻'?' t-rumor':''}">${esc(row.rumor?'传闻 · '+row.source:row.source)}</span></div>${esc(row.text)}</div>`).join('');
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-        <div class="nd-rk">${esc([rank,n?.faction].filter(Boolean).join(' · '))}</div></div></div>
+        <div class="nd-rk">${esc([rank,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
