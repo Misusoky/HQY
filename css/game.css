@@ -328,14 +328,6 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .segline .seg.on{border-color:var(--cinnabar);box-shadow:inset 0 -1px var(--cinnabar);color:var(--cinnabar)}
 /* 人物详情：各栏展开后仍在同一面板内。 */
 .npcbody{padding-right:8px}
-.npcbody details.sec{margin-top:14px}
-.npcbody details.sec>summary{list-style:none;cursor:pointer;user-select:none}
-.npcbody details.sec>summary::-webkit-details-marker{display:none}
-.npcbody details.sec>summary.sec-cap{margin-bottom:0}
-.npcbody details[open]>summary.sec-cap{margin-bottom:8px}
-.npcbody .fold{flex:none;order:1;font-size:13px;color:var(--ink-soft);line-height:1;margin-left:8px;opacity:.85}
-.npcbody details:not([open]) .fold::before{content:"▸"}
-.npcbody details[open] .fold::before{content:"▾"}
 /* 藏书阁：按才艺折叠，一本书一行 */
 .libgroup{border-bottom:1px solid var(--line)}
 .libgroup>summary{display:flex;align-items:center;gap:8px;min-height:44px;list-style:none;cursor:pointer;font-size:15px;letter-spacing:.04em}

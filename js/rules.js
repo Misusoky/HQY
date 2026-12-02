@@ -2958,6 +2958,53 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
+function npcActivityTimeline(id){
+  const n=state.npcs?.[id],archive=npcRumorArchive(id);
+  const rows=(n?.profile?.biography||[]).map(e=>({time:e.time,text:e.text,source:e.src||'亲见'}));
+  if(UI.isEmperorId(id))for(const m of archive?.memories||[]){
+    rows.push({time:m.xun,text:m.text,source:'共历'});
+  }
+  for(const r of archive?.rumors||[]){
+    rows.push({time:r.xun,text:r.text,source:[r.speaker,r.source].filter(Boolean).join(' · '),rumor:true});
+  }
+  const order=time=>{
+    const match=/([一二三四五六七八九十百\d]+)年\s*[·・]?\s*([^月]+月)(上旬|下旬)/.exec(time||'');
+    if(!match)return -1;
+    const [tens,ones]=match[1].split('十');
+    const y=ones===undefined?cnNum(tens):10*(tens?cnNum(tens):1)+(cnNum(ones)||0);
+    const m=MONTHS.indexOf(match[2])>0?MONTHS.indexOf(match[2]):cnNum(match[2].slice(0,-1));
+    return y&&m>0?xunSerial({year:y,month:m,xun:match[3]}):-1;
+  };
+  const seen=new Set();
+  return rows.reverse().sort((a,b)=>order(b.time)-order(a.time)).filter(row=>{
+    const key=timelineTextKey(row.text);
+    if(!key||seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
+function npcSpyTerms(id){
+  const n=state.npcs?.[id];
+  const dowager=/太后/.test(n?.rank||id);
+  if(!n||UI.isEmperorId(id)||n.known===false||(!dowager&&!rankTitleOf(n.rank))||!mlFanActiveOf(state,id,n))return null;
+  const rank=dowager?RANK_ORDER.length+1:rankScoreOf(n.rank);
+  return {cost:3+rank,chance:85-2*rank,maintenance:2+Math.floor(rank/3)};
+}
+function dueNpcSpyIds(){
+  const turn=state.turn||0;
+  return Object.keys(state.npcs||{}).filter(id=>{
+    const spy=state.npcs[id].spy;
+    return spy?.active&&spy.since<turn&&spy.lastReport!==turn&&npcSpyTerms(id);
+  });
+}
+function npcSpyPrompt(){
+  const names=dueNpcSpyIds();
+  if(!names.length)return '';
+  const rows=names.map(id=>{
+    const n=state.npcs[id];
+    return {npc:id,background:String(n.arc||'').slice(0,100),last:n.spy.lastText||''};
+  });
+  return '\n【眼线回报】在 statePatch.npcSpyReports 写至多每人一条 [{npc,text}]，限名单中人物。宫人只报本旬有新变化并且能亲见的行动、结果或往来，正文不提眼线。不得抄后台心思、秘密或未发生的计划，不重复 last。没有新见闻可省略该人，不为报信另开剧情。\n'+JSON.stringify(rows);
+}
 function sameEmperorMemory(a,b){
   if(a.xun!==b.xun)return false;
   const left=timelineTextKey(a.text),right=timelineTextKey(b.text);
@@ -4255,26 +4302,6 @@ function empTier(){ // 帝的两档：明面宠爱、内里知心
     :inti>=10?'只问起居与场面，不交底'
     :'公事公办，不谈私事';
   return {favor,inti,attitude:att,talk};
-}
-function emperorAttitudeOf(n){ // 帝待某位妃嫔：宠爱＋帝的性情＋旧事＋子嗣
-  const f=Number(n&&n.favor)||0;
-  let a=f>=75?'盛宠：破例、护短，六宫都看得见'
-    :f>=55?'偏宠：召见与赏赐不断'
-    :f>=35?'照例：有召见，赏赐不薄不厚'
-    :f>=15?'客套：逢节有赏，平日想不起'
-    :f>0?'冷淡：牌子常被压着'
-    :'尚未留意：他甚至想不起她';
-  const et=String((((state||{}).world||{}).emperor||{}).traits||'');
-  if(f>=55&&/多疑/.test(et))a+='；他会留意她与旁人来往';
-  if(f>=55&&/念旧/.test(et))a+='；旧日情分记得比别人清楚';
-  if(f>=55&&/寡情|冷淡/.test(et))a+='；再宠也不肯说软话';
-  if(f>=55&&/重规矩/.test(et))a+='；宠归宠，越制一样不饶';
-  const story=String((n&&n.emperorStory)||'');
-  if(/母家|势大|红妆/.test(story))a+='；她的母家是一层分量，也是一层顾忌';
-  else if(/病|侍疾/.test(story))a+='；那场病他记着';
-  else if(/失手|淡了|不如前/.test(story))a+='；旧事未消，他待她已不如前';
-  if(n&&n.child)a+='；有子女在，恩宠多一层';
-  return a;
 }
 function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是一见面就托账
   const w=String(who||'').trim();if(isPlaceholderWho(w))return '';

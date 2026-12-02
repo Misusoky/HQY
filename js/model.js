@@ -157,7 +157,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         continue;
       }
       const c=Object.assign({},n);
-      delete c.avatar;delete c.avatarCat;delete c.rumors;
+      delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
         if(Array.isArray(pr.biography))pr.biography=pr.biography.slice(-5);

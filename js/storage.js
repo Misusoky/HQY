@@ -254,6 +254,11 @@ function normalizeState(s){
   for(const id in s.npcs){ // 人物档案补全：旧档或模型新建的人物缺字段时人物谱会直接报错
     const n=s.npcs[id];if(!n||typeof n!=='object')continue;
     if(n.rumors!=null)n.rumors=normalizeNpcRumors(n.rumors);
+    if(n.spy&&typeof n.spy==='object'&&!Array.isArray(n.spy)){
+      n.spy.active=n.spy.active===true;
+      n.spy.risk=Math.max(1,Math.min(95,Number(n.spy.risk)||6));
+      n.spy.since=Math.max(0,Number(n.spy.since)||0);
+    }else delete n.spy;
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};

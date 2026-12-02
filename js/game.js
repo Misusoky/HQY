@@ -8,7 +8,7 @@ let lastRequest=null;        // {userMsg, round:1|2} 供重试
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
-let gongPane='行事';         // 宫务面板当前栏：行事|承宠|吩咐|邀请|装潢
+let gongPane='行事';         // 宫务面板当前栏
 let gongpuPane='人物';       // 宫谱面板当前栏：人物|派系
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric
 let libOpen={};              // 藏书阁各才艺分类的展开状态
@@ -68,13 +68,6 @@ function emperorInScene(){
   return !!(sceneCtx&&(sceneCtx.chamber||UI.isEmperorId(sceneCtx.who)||sceneCtx.cast?.some(who=>UI.isEmperorId(who))));
 }
 let sceneWhoHint=null;        // 本轮剧情的说话人兜底：模型漏写 scene.who 时用拜访对象补上
-let npcFold={};               // NPC 详情各栏的开合状态：面板重绘后仍按玩家上次动过的留着
-/* NPC 详情的一栏：可折叠（默认收起），页高由共用面板定住，开合只影响栏内滚动 */
-function npcFoldSec(id,key,cap,body){
-  const k=String(id)+'|'+key;
-  return `<details class="sec" ${npcFold[k]===true?'open':''} ontoggle="UI.npcFoldToggle(this,'${esc(k)}')">`
-    +`<summary class="sec-cap">${cap}<span class="fold"></span></summary>${body}</details>`;
-}
 const CARD_CAP=20;let cardCount=0;
 /* 脱困：每次操作落定后留一份完整回退点；卡死时退回到本次操作之前。
    runEpoch 用于作废脱困后仍晚到的模型回复，避免回退后又被写回。 */
@@ -149,6 +142,49 @@ function isEmperorRelKey(who){
   const r=state&&state.relationships&&state.relationships[who];
   return !!(r&&typeof r==='object'&&r.type==='宠爱'); // 帝的存档键可能是本名：type 认得就行
 }
+function recordNpcActivity(id,text,src){
+  const n=state.npcs?.[id];
+  if(!n?.profile||!text)return;
+  const entries=n.profile.biography??(n.profile.biography=[]);
+  addBiographyEntry(entries,{time:fmtTime(),text:String(text).slice(0,90),src});
+}
+function recordEncounterActivities(){
+  if(!sceneCtx)return;
+  const seen=new Set();
+  for(const line of sceneCtx.lines.slice().reverse()){
+    if(line.who!=='npc'||line.rumor)continue;
+    const id=canonicalSceneWho(line.name||sceneCtx.who);
+    if(!id||seen.has(id))continue;
+    seen.add(id);
+    recordNpcActivity(id,line.text,'亲见');
+  }
+}
+function recordNpcSpyReports(reports){
+  if(!Array.isArray(reports))return;
+  const due=new Set(dueNpcSpyIds());
+  for(const report of reports){
+    if(typeof report?.npc!=='string'||typeof report.text!=='string'||!due.has(report.npc))continue;
+    const text=filterText(report.text).trim().slice(0,80);
+    const spy=state.npcs[report.npc].spy;
+    if(!timelineTextKey(text)||timelineTextKey(spy.lastText)===timelineTextKey(text))continue;
+    due.delete(report.npc);
+    spy.lastReport=state.turn||0;spy.lastText=text;
+    recordNpcActivity(report.npc,text,'眼线');
+  }
+}
+function tickNpcSpies(){
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    const spy=n.spy;
+    if(!spy?.active)continue;
+    if(!npcSpyTerms(id)){spy.active=false;continue}
+    spy.risk=Math.min(95,spy.risk+5);
+    if(Math.random()*100>=spy.risk)continue;
+    spy.active=false;spy.exposed=true;
+    const rel=state.relationships?.[id];
+    if(rel?.type==='好感')rel.value=Math.max(0,(Number(rel.value)||0)-8);
+    toast(`安插在${id}宫里的眼线败露了`);
+  }
+}
 function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、对话对象、拜访／自拟行动点名的人
   const out=new Set();
   const add=w=>{
@@ -221,6 +257,7 @@ function applyPatch(patch,castSet){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=(state.npcs||{})[w]||Object.values(state.npcs||{}).find(x=>x&&(x.name===w||x.realName===w));if(n)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
+    if(k==='npcSpyReports'||k.startsWith('npcSpyReports.'))continue; // 只在正式结算时按仍在值的眼线入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -600,6 +637,7 @@ function finalize(payload,meta){
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
     const majors=applyPatch(payload.statePatch,castSetOf(payload));
+    recordNpcSpyReports(payload.statePatch?.npcSpyReports);
     if(_relBlockedGains.length&&Array.isArray(payload.changes)){ // 没到场却涨好感的条目已丢：变化条也撤掉，不报假账
       const blockedNames=new Set();
       for(const w of _relBlockedGains){blockedNames.add(w);const n=(state.npcs||{})[w];if(n){if(n.name)blockedNames.add(n.name);if(n.realName)blockedNames.add(n.realName)}}
@@ -1081,7 +1119,28 @@ const Game={
     this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
     return true;
   },
-  setGongPane(p){if(!['行事','承宠','吩咐','邀请','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','吩咐','邀请','眼线','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  hireNpcSpy(id){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const terms=npcSpyTerms(id);
+    if(!terms||state.npcs[id].spy?.active)return;
+    if((Number(state.protagonist.silver)||0)<terms.cost){toast('银两不足');return}
+    state.protagonist.silver-=terms.cost;
+    const active=Math.random()*100<terms.chance;
+    state.npcs[id].spy={active,since:state.turn||0,risk:6};
+    toast(active?'已买通对方宫人，下旬起候报':'对方宫人没肯应下');
+    persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('宫务');
+  },
+  payNpcSpy(id){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const terms=npcSpyTerms(id),spy=terms&&state.npcs[id].spy;
+    if(!spy?.active||spy.risk<=1)return;
+    if((Number(state.protagonist.silver)||0)<terms.maintenance){toast('银两不足');return}
+    state.protagonist.silver-=terms.maintenance;
+    spy.risk=Math.max(1,spy.risk-15);
+    toast('已打点宫人，败露风险下降');
+    persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('宫务');
+  },
   pickDecor(id){ // 装潢：未解锁先花银，已解锁直接换
     if(!state)return;
     const room=DECOR_ROOMS.find(r=>r.id===id);if(!room)return;
@@ -1583,6 +1642,7 @@ const Game={
       rankProgOf(state).deferredWindow=ladder.windowSerial;
     }
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;state.time=advanceTime(state.time);
+    tickNpcSpies();
     if(Number(state.time.year)>prevYear){
       const cloth=issueFabricAllowance(state);
       if(cloth.length){
@@ -1867,6 +1927,7 @@ const Game={
     const bigEvent=!!(adj.hit||adj.target||adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
+    msg+=npcSpyPrompt();
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
@@ -2887,7 +2948,7 @@ const Game={
     sceneCtx.heardRumor=true;
     const line=entry.source==='亲见'?entry.text:`${entry.source}说，${entry.text}`;
     this.bubble('npc',sceneCtx.who,line);
-    sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line});
+    sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line,rumor:true});
     if(sceneCtx.maid){persistCurrent();markSafe()} // 旬中问话可即时存；其余由场景收尾存档
     return true;
   },
@@ -3001,7 +3062,7 @@ const Game={
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
-    this.requestScene(msg+promotion+rank,'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';
@@ -3012,12 +3073,13 @@ const Game={
       if(parts)this.sayParts(parts); // 收尾前若有最后一句对白，先按语义段渲染
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
+    recordEncounterActivities();
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
         const sp=(p&&p.statePatch)||{},patch={};
         for(const k of ['pending','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
         if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired()}
-        if(Object.keys(patch).length||sceneCtx.heardRumor){persistCurrent();markSafe()}
+        persistCurrent();markSafe();
       }catch(e){console.warn('[夜话] 留痕失败',e)}
       body.scrollTop=body.scrollHeight;
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';

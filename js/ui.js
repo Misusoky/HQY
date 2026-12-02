@@ -257,8 +257,26 @@ const UI={
       :gongPane==='吩咐'?this.gongMaidHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
+      :gongPane==='眼线'?this.gongSpiesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav">${tab('行事','行事')}${tab('承宠','承宠')}${tab('吩咐','吩咐')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav">${tab('行事','行事')}${tab('承宠','承宠')}${tab('吩咐','吩咐')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+  },
+  gongSpiesHtml(){
+    const silver=Number(state.protagonist.silver)||0;
+    const targets=Object.keys(state.npcs||{}).filter(id=>npcSpyTerms(id));
+    targets.sort((a,b)=>Number(!!state.npcs[b].spy?.active)-Number(!!state.npcs[a].spy?.active)
+      ||rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
+    const rows=targets.map(id=>{
+      const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
+      const data=esc(id).replace(/"/g,'&quot;');
+      const status=spy?.active?`败露风险 ${spy.risk}% · ${spy.lastReport===(state.turn||0)?'本旬已回报':'候报'}`:(spy?.exposed?'眼线已败露':'未安插');
+      const action=spy?.active
+        ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
+        :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两 · 成算 ${terms.chance}%</button>`;
+      return `<div class="sec"><div class="rowline"><span class="rk">${esc(n.name||id)}</span><span class="rv">${esc(n.rank)}</span></div>
+        <div class="sheet-note">${status}</div><div class="setbtns">${action}</div></div>`;
+    }).join('');
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险每旬增加 5 个百分点。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -698,11 +716,17 @@ const UI={
         <div class="sec"><div class="sec-cap">${esc(skillName)}</div>
           <div class="sheet-note">已入门：${esc(skillName)} ${v}（${SKILL_LEVEL(v)}）。</div></div>`;
     }
-    const knownCount=Object.keys(state.npcs||{}).reduce((a,id)=>{
+    const knownTeachers=Object.keys(state.npcs||{}).filter(id=>{
       const n=state.npcs[id];
-      if(!n||!n.known||!n.skillIntel||!n.skillIntel[skillName])return a;
-      return a+((Number((n.skills||{})[skillName])||0)>SKILL_TEACH_MIN?1:0);
-    },0);
+      return n?.known&&n.skillIntel?.[skillName]&&Number(n.skills?.[skillName])>SKILL_TEACH_MIN;
+    });
+    const teachers=knownTeachers.map(id=>{
+      const bond=bondValue(state,id)||0;
+      const data=esc(id).replace(/"/g,'&quot;');
+      const skill=esc(skillName).replace(/"/g,'&quot;');
+      return `<div class="itemrow"><span>${esc(id)} · 好感 ${bond}/${SKILL_TEACH_BOND}</span>
+        <button class="minibtn" data-who="${data}" data-skill="${skill}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)" ${bond<SKILL_TEACH_BOND?'disabled':''}>求教 · ${focusEnergyCost('求师')} 精力</button></div>`;
+    }).join('');
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
       <div class="sec"><div class="sec-cap">未习之艺 · ${esc(k)}</div>
         <div class="sheet-note">尚未入门：先打听谁会。</div></div>
@@ -712,7 +736,7 @@ const UI={
       <div class="sec"><div class="sec-cap">二、问身边侍女</div>
         <div class="sheet-note">侍女知些旧话。</div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.askMaidSkill('${k}')">唤侍女打听「${esc(k)}」 · 精力 −5</button></div>
-        ${knownCount?`<div class="sheet-note">已知 ${knownCount} 人精于此道。</div>`:''}</div>
+        ${teachers}</div>
       <div class="sec"><div class="sec-cap">求师之礼</div>
         <div class="sheet-note">须好感 ${SKILL_TEACH_BOND}、此艺高于 ${SKILL_TEACH_MIN}。</div></div>
       <div class="sec"><div class="sec-cap">三、藏书阁寻书</div>
@@ -1482,36 +1506,6 @@ const UI={
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;
   },
-  rumorSection(id,cap='传闻'){
-    const rumors=[...(npcRumorArchive(id)?.rumors||[])].reverse().map(r=>{
-      const by=r.speaker&&r.speaker!==r.source?r.speaker+'转述 · ':'';
-      return `<div class="tl-item"><div class="tl-time">${esc(r.xun)} · ${esc(by+r.source)} <span class="tag t-rumor">传闻·存疑</span></div>${esc(r.text)}</div>`;
-    }).join('');
-    return rumors?npcFoldSec(id,cap,cap,`<div class="tl">${rumors}</div>`):'';
-  },
-  empSection(id){ // 知心专页：双轨概况＋共同经历账＋久未召见的原因（数字不外露）
-    id=id||'皇帝';
-    const e=state.emperor;if(!e)return '';
-    const stage=emperorStage(e.intimacy);
-    const favor=(state.relationships||{})['皇帝'];
-    const fv=typeof favor==='object'?favor.value:favor;
-    const mems=[...(e.memories||[])].reverse();
-    const gap=typeof e.lastContact==='number'?xunSerial(state.time)-e.lastContact:null;
-    const persona=(state.world&&state.world.emperor&&state.world.emperor.persona)||''; // 玩家亲撰帝设
-    const rows=[
-      `<div class="rowline"><span class="rk">知心</span><span class="rv">${esc(stage)}</span></div>`,
-      (typeof fv==='number')?`<div class="rowline"><span class="rk">宠爱</span><span class="rv num">${fv}</span></div>`:'',
-      (gap===0)?`<div class="rowline"><span class="rk">近来</span><span class="rv">本旬刚见过</span></div>`:(gap>0?`<div class="rowline"><span class="rk">近来</span><span class="rv">距上次有内容相处 ${gap} 旬</span></div>`:''),
-      e.hisState?`<div class="rowline"><span class="rk">他近来</span><span class="rv">${esc(e.hisState)}</span></div>`:'',
-      (e.absence&&e.absence.reason)?`<div class="sheet-note" style="color:var(--cinnabar)">久未召见：${esc(e.absence.reason)}。</div>`:''
-    ].join('');
-    const list=mems.slice(0,10).map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')} <span class="tag">${esc(m.type||'共历')}</span>${m.open?' <span class="tag t-rumor">未了</span>':''}</div>${esc(m.text)}</div>`).join('');
-    const more=mems.length>10?`<div class="sheet-note">更早还有 ${mems.length-10} 条。</div>`:'';
-    return npcFoldSec(id,'知心','知心',rows
-      +(list?`<div class="tl" style="margin-top:8px">${list}</div>${more}`:'<div class="sheet-note">尚无共同经历。</div>'))
-      +this.rumorSection(id,'御前见闻')
-      +(persona?npcFoldSec(id,'帝设','帝设（你所撰）',`<div class="sheet-note" style="white-space:pre-wrap;line-height:1.8">${esc(persona)}</div><div class="sheet-note">「移性符」每件可改一次。</div>`):'');
-  },
   npcRowHtml(who,onclick){
     const c=this.npcCard(who);
     const role=c.role?`<span class="nr-role">${esc(c.role)}</span>`:'';
@@ -2105,74 +2099,24 @@ const UI={
     if(v==='…')return `<div class="sheet-note">笺上火光一闪，${ta}的影子正在笺上聚拢……</div>`;
     const own=(state.inventory||[]).filter(x=>x.name==='读心笺').reduce((a,x)=>a+(Number(x.count)||0),0);
     if(own)return `<button class="npcrow" style="width:100%" onclick="Game.readMind('${esc(id)}')"><span class="nr-name">${ta}心底如何看待你——不可知</span><span class="nr-depth">读心笺 ×1 · 点击窥心</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
-    return `<div class="sheet-note">读心笺可在商城换购。</div>`;
+    return `<div class="sheet-note">未知 · 可用读心笺查看</div>`;
   },
   sheetNpcDetail(id){
-    const n=(state.npcs||{})[id];
-    if(!n){ // 只知名讳：暂无双层档案，先给关系概况
-      return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>
-      <div class="npcbody"><div class="sec npc-overview"><div class="sec-cap">概况</div>
-        <div class="rowline"><span class="rk">称谓</span><span class="rv">${esc(id)}</span></div>
-        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
-        <div class="rowline"><span class="rk">相识</span><span class="rv">—</span></div></div>
-      ${this.isEmperorId(id)?this.empSection(id):''}
-      <div class="sheet-note">尚无档案。</div></div>`;
-    }
-    const prof=n.profile||{};
-    const empPersonaOn=this.isEmperorId(id)&&!!(state.world&&state.world.emperor&&String(state.world.emperor.persona||'').trim()); // 帝设在档：感知性情栏退位
-    const imp=prof.impressions||{};
-    const me=state.protagonist.name||'主控';
-    const ta=npcSexOf(state,id)==='m'?'他':'她';
-    const impRow=([who,v])=>`<div class="rel"><span class="rel-nm">${esc(who)}</span><span class="rel-v" style="width:auto">${esc(v.note||v.tag||'')}</span></div>`;
-    const impOther=Object.entries(imp).filter(([w])=>w!==me).map(impRow).join('')||`<div class="sheet-note">未见${ta}对旁人的表态。</div>`;
-    const bio=[...(Array.isArray(prof.biography)?prof.biography:[])].reverse().map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time)} ${e.src==='传闻'?'<span class="tag t-rumor">传闻·存疑</span>':`<span class="tag">${esc(e.src||'亲见')}</span>`}</div>${esc(e.text)}</div>`).join('');
-    const recent=(Array.isArray(prof.recent)?prof.recent:[]).map(x=>`<div class="itemrow"><span>${esc(x)}</span></div>`).join('');
-    const realName=n.realName||n.name||id, addr=n.name||id;
-    const intel=n.skillIntel&&typeof n.skillIntel==='object'?n.skillIntel:{};
-    const bond=bondValue(state,id);
-    const intelSection=Object.keys(intel).map(name=>{
-      const v=Number((n.skills||{})[name])||0;
-      const selfHas=skillUnlocked(state.protagonist.skills||{},name);
-      const bondOk=bond!=null&&bond>=SKILL_TEACH_BOND;
-      const act=selfHas
-        ?'<div class="sheet-note">此艺你已入门，不必再学。</div>'
-        :(!(v>SKILL_TEACH_MIN)
-          ?`<div class="sheet-note">${ta}于此道未至精熟，教不了人。</div>`
-          :(bondOk?`<div class="setbtns"><button class="btn btn-line" onclick="Game.askTeach('${esc(id)}','${esc(name)}')">当面求教「${esc(name)}」 · 精力 ${focusEnergyCost('求师')}</button></div>`
-            :`<div class="sheet-note">好感 ${bond??'—'}／${SKILL_TEACH_BOND}，尚不够。</div>`));
-      return `<div class="rowline"><span class="rk">${esc(name)}</span><span class="rv num">${esc(v)} · ${SKILL_LEVEL(v)}</span></div>${act}`;
-    }).join('');
-    const sec=this.isEmperorId(id)?'':`<div class="rowline"><span class="rk">亲疏</span><span class="rv">${esc(relTier(id).label)}${relTier(id).value==null?'':'（'+relTier(id).value+'）'}${relTier(id).meets==null?'':' · 见过 '+relTier(id).meets+' 次'}</span></div>`;
+    const n=state.npcs?.[id];
+    const emperor=this.isEmperorId(id);
+    const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
+    const rank=emperor?'皇帝':n?.rank;
+    const activity=npcActivityTimeline(id).map(row=>`<div class="tl-item">
+      <div class="tl-time">${esc(row.time||'往旬')} <span class="tag${row.rumor||row.source==='传闻'?' t-rumor':''}">${esc(row.rumor?'传闻 · '+row.source:row.source)}</span></div>${esc(row.text)}</div>`).join('');
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
-      <div class="sec npc-overview"><div class="sec-cap">概况</div>
-        <div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(realName)}</div><div class="nd-rk">${esc([n.rank,n.faction].filter(Boolean).join(' · ')||'宫中之人')}</div></div></div>
-        <div class="rowline"><span class="rk">本名</span><span class="rv">${esc(realName)}</span></div>
-        ${addr!==realName?`<div class="rowline"><span class="rk">称谓</span><span class="rv">${esc(addr)}</span></div>`:''}
-        ${n.rank?`<div class="rowline"><span class="rk">位份</span><span class="rv">${esc(n.rank)}</span></div>`:''}
-        ${n.faction?`<div class="rowline"><span class="rk">派系</span><span class="rv">${esc(n.faction)}</span></div>`:''}
-        <div class="rowline"><span class="rk">相识</span><span class="rv">${esc(n.metAt||'—')}</span></div>${sec}
-        <div class="rowline"><span class="rk">解锁度</span><span class="rv">${esc(prof.depth||'初识')}</span></div></div>
-      ${this.isEmperorId(id)?this.empSection(id):''}
-      ${(n.favor!=null&&!this.isEmperorId(id))?npcFoldSec(id,'帝前','帝前',
-        `<div class="rowline"><span class="rk">帝宠</span><span class="rv num">${esc(n.favor)}</span></div>
-        <div class="itemrow"><span>帝待她</span><span class="cnt">${esc(emperorAttitudeOf(n))}</span></div>
-        ${n.emperorStory?`<div class="sheet-note" style="margin-top:6px">${esc(n.emperorStory)}</div>`:''}
-        ${n.arc?`<div class="itemrow" style="margin-top:6px"><span>她眼下的事</span><span class="cnt">${esc(n.arc)}</span></div>`:''}`):''}
-      ${(this.isEmperorId(id)&&empPersonaOn)?'':npcFoldSec(id,'性情','已感知的性情',
-        normalizePersona(prof.traits).map(t=>`<span class="tag">${esc(t)}</span>`).join('')||'<div class="sheet-note">所知尚浅。</div>')}
-      ${npcFoldSec(id,'才艺','才艺见闻',intelSection||`<div class="sheet-note">尚未听说${ta}精于何艺。</div>`)}
-      ${npcFoldSec(id,'对你',`${ta}对你`,this.mindSection(id))}
-      ${(secretsKnownOf(id).length)?npcFoldSec(id,'把柄','掌握的把柄',
-        secretsKnownOf(id).map(s=>`<div class="itemrow"><span>${s.used?'（已抖出，成公开旧事）':''}${esc(s.text)}</span></div>`).join('')):''}
-      ${(n.memories&&n.memories.length)?npcFoldSec(id,'旧账','旧账',
-        `<div class="tl">${[...n.memories].reverse().map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div>${esc(m.text)}</div>`).join('')}</div>`):''}
-      ${npcFoldSec(id,'他人',`${ta}对他人（据你所知）`,impOther)}
-      ${npcFoldSec(id,'生平','生平所知',bio?`<div class="tl">${bio}</div>`:'<div class="sheet-note">还没有可记的往来。</div>')}
-      ${this.isEmperorId(id)?'':this.rumorSection(id)}
-      ${recent?npcFoldSec(id,'动向','最近动向',recent):''}
+      <div class="sec npc-overview"><div class="sec-cap">基本信息</div>
+        <div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
+        <div class="nd-rk">${esc([rank,n?.faction].filter(Boolean).join(' · '))}</div></div></div>
+        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div></div>
+      <div class="sec"><div class="sec-cap">${ta}近来</div>${activity?`<div class="tl">${activity}</div>`:'<div class="sheet-note">未知</div>'}</div>
+      <div class="sec"><div class="sec-cap">${ta}对你</div>${this.mindSection(id)}</div>
     </div>`;
   },
-  npcFoldToggle(el,key){npcFold[key]=!!(el&&el.open)}, // 记住这一栏开着还是合上：重绘后照旧
   paneSaves(){
     const cur=state?`<div class="sheet-note">当前：第 ${xunNo()} 旬 · ${esc(fmtTime())}</div>`:'';
     const slotHtml=(key,label,auto)=>{
