@@ -118,13 +118,19 @@ const Appearance=(()=>{
     }
     ctx.putImageData(frame,0,0);
   }
+  let lastPreview;
   async function paintPreview(outfit,portrait,stillCurrent){
     const [layers,face]=await Promise.all([loadOutfit(outfit),load('face-detail').catch(()=>null)]);
     if(!stillCurrent())return false;
-    const original=canvas(width,height);
-    const ctx=original.getContext('2d',{willReadFrequently:true});
-    drawLayers(ctx,layers);
-    sharpenPreview(ctx);
+    const key=keyOf(outfit);
+    if(lastPreview?.key!==key){
+      const original=canvas(width,height);
+      const ctx=original.getContext('2d',{willReadFrequently:true});
+      drawLayers(ctx,layers);
+      sharpenPreview(ctx);
+      lastPreview={key,original};
+    }
+    const {original}=lastPreview;
     // 按画框内实际可见的立绘尺寸和屏幕像素密度输出，避免先放大再被浏览器缩一遍。
     const fit=Math.min(portrait.clientWidth/width,portrait.clientHeight/height);
     const units=Math.max(1,Math.min(360,Math.ceil(fit*120*(window.devicePixelRatio||1))));

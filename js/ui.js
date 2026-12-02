@@ -1268,12 +1268,17 @@ const UI={
     const player=state?.protagonist;
     const dialog=$('#dressing');
     if(!player||dialog.open)return;
-    this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
-    const portrait=$('#dressingPortrait');
-    portrait.getContext('2d').clearRect(0,0,portrait.width,portrait.height);
+    const draft=this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
+    $('#dressingPortrait').classList.remove('ready');
+    $('#dressingSave').disabled=true;
+    $('#dressing .dressing-error').hidden=true;
     this.showDressingMenu();
     dialog.showModal();
-    this.paintDressing();
+    // 先让梳妆页绘出第一帧，再合成立绘，避免图层已缓存时挤在同一帧。
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.paintDressing();
+    else requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(dialog.open&&this.dressingDraft===draft)this.paintDressing();
+    }));
   },
   toggleDressingFitting(){
     const draft=this.dressingDraft;
@@ -1427,7 +1432,11 @@ const UI={
     const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
     save.disabled=!draft.outfitBeforeFitting;error.hidden=true;
     try{
-      if(await Appearance.paintPreview(outfit,$('#dressingPortrait'),current))save.disabled=false;
+      const portrait=$('#dressingPortrait');
+      if(await Appearance.paintPreview(outfit,portrait,current)&&current()){
+        portrait.classList.add('ready');
+        save.disabled=false;
+      }
     }catch(e){if(current())error.hidden=false}
   },
   confirmDressing(){
