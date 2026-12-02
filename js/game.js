@@ -2292,7 +2292,7 @@ const Game={
     if(isPlaceholderWho(sc.who))sc.who=who; // 回写兜底说话人，进入对话时不再丢
     const meta=[sc.when,sc.where].filter(Boolean).join('｜');
     const parts=this.sceneParts(sc);
-    const lead=sc.line?filterText(sc.line):(parts?parts.map(x=>x.type==='say'?`“${x.text}”`:x.type==='quote'?`${x.who?x.who+'说：':''}「${x.text}」`:x.text).join(''):this.chatLead(p));
+    const lead=sc.line?trimNpcSpeech(filterText(sc.line)):(parts?parts.map(x=>x.type==='say'?`“${x.text}”`:x.type==='quote'?`${x.who?x.who+'说：':''}「${x.text}」`:x.text).join(''):this.chatLead(p));
     const setup=filterText(p.narrative||'');
     const setupTail=setup?setup.split(/(?<=[。！？])/).filter(Boolean).slice(-2).join('').slice(-180):''; // 先交代在何处遇上谁，避免剧情凭空开始
     // 派系账的 note 还是前端排的底本时，本场若根本不见这一系的人，就不拿它当标题
@@ -2428,14 +2428,15 @@ const Game={
           &&!/[「『“"]/.test(bare)&&bare.length>=12&&bare.length<=260; // 带自称、直呼你、又无叙事与转述口吻：是台词
         if(toYou||claim||selfSay){type='say';who=''}
       }
-      out.push({type,text,who});
+      if(type==='say')text=trimNpcSpeech(text);
+      if(text)out.push({type,text,who});
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
       const line=filterText(String((sc&&(sc.line||sc.text||sc.dialogue))||'')).trim().replace(/^[「『“"]\s*|\s*[」』”"]$/g,'');
       if(line){
         const i=out.findIndex(x=>x.type==='narr'); // 台词该在旁白之前，接在动作后面
-        out.splice(i<0?out.length:i,0,{type:'say',text:fixEmperorMention(line),who:''});
+        out.splice(i<0?out.length:i,0,{type:'say',text:trimNpcSpeech(fixEmperorMention(line)),who:''});
       }
     }
     let spk=sc&&sc.speakers; // 本轮开口的人（模型先定人、再写话）
@@ -2467,7 +2468,7 @@ const Game={
     }
     if(cast.length>24)sceneCtx.cast=cast.slice(-24);
   },
-  sayParts(parts,who){ // 按 API 给的语义段渲染：act 与 say 并入同一只对方气泡，quote 走转述，narr 走完全旁白
+  sayParts(parts,who,closing=false){ // 按 API 给的语义段渲染：act 与 say 并入同一只对方气泡，quote 走转述，narr 走完全旁白
     const fallback=who||(sceneCtx?sceneCtx.who:'');
     const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
     const plan=(parts&&Array.isArray(parts.speakers))?parts.speakers.map(w=>canonicalSceneWho(String(w||'').trim())||String(w||'').trim()).filter(Boolean):[];
@@ -2545,11 +2546,23 @@ const Game={
     // 换对话对象由 requestScene 统一判定（整场换手、玩家当面点名、引见交人）。
     const flush=()=>{
       if(!group.length)return;
-      const segs=group.map(p=>p.type==='act'?{act:p.text}:{text:p.text});
-      const plain=group.map(p=>p.type==='act'?'（'+p.text+'）':p.text).join('');
       const speaker=groupWho||who||(sceneCtx?sceneCtx.who:'')||fallback; // 未标人的段归“此刻的”说话人，上一段换过人也要跟上
-      this.bubble('npc',speaker,'',segs);
-      if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain});
+      const said=new Set();
+      if(closing){
+        const recent=(sceneCtx?.lines||[]).slice(-12);
+        for(const line of recent){
+          if(line.who==='npc'&&!line.rumor&&sameNpcName(line.name,speaker)){
+            trimNpcSpeech(line.text.replace(/（[^（）]*）/g,''),said);
+          }
+        }
+      }
+      const segs=group.map(p=>p.type==='act'?{act:p.text}:{text:trimNpcSpeech(p.text,said)})
+        .filter(seg=>seg.act||seg.text);
+      if(segs.length){
+        const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
+        this.bubble('npc',speaker,'',segs);
+        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain});
+      }
       group=[];groupWho='';
     };
     for(const p of parts){
@@ -2580,7 +2593,8 @@ const Game={
     for(const line of parts){
       for(const seg of this.splitSpeech(line)){
         if(seg.type==='dialog'){
-          const t=fixEmperorMention(seg.text);
+          const t=trimNpcSpeech(fixEmperorMention(seg.text));
+          if(!t)continue;
           this.bubble('npc',sceneCtx?sceneCtx.who:'',t);
           if(sceneCtx)sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:t});
         }else{
@@ -2593,8 +2607,10 @@ const Game={
   sayLine(text,who){ // 对方本轮话语：引号内为台词，引号外的动作/神态以（）并入同一只对方气泡
     const parts=filterText(text||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);
     const speaker=who||(sceneCtx?sceneCtx.who:'');
+    const said=new Set();
     for(const line of parts){
-      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:fixEmperorMention(seg.text)}:{act:seg.text});
+      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:trimNpcSpeech(fixEmperorMention(seg.text),said)}:{act:seg.text})
+        .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
       const hasDialog=segs.some(seg=>seg.text!=null);
       if(!hasDialog){ // 整行都是动作神态：仍挂在对方气泡里，不另起旁白框
@@ -3072,7 +3088,7 @@ const Game={
     const strongBrief=b&&!banquet&&(b.kind==='scheme'||b.kind==='plot'); // 宴席不是冲突场：不逼它每轮推进一个"核心问题"
     const briefNote=b&&b.question?(banquet
       ?`【本场】${b.question}${b.note?`（背景：${b.note}）`:''}`
-      :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'本轮必须让这个核心问题前进一步：给出新信息、条件、决定、代价或后果；不得转向簿册、花色、茶点等无关细节，也不得另起无关的小问题。':'本场不必强行制造冲突；每轮必须让关系、信息或态度有实际变化，没有新内容就一句交代，不要用追问硬撑。'}`):'';
+      :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'本场不必强行制造冲突；每轮必须让关系、信息或态度有实际变化，没有新内容就一句交代，不要用追问硬撑。'}`):'';
     const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控点到名的那位须回应，没人被点名就照常推进场面（上菜、赐物、乐起、竞渡、旁座低语），不必人人答话，也不得凭空再安排一个人来挑事。`:'';
     const prevOffered=(sceneCtx.offered||[]).slice(-8);
     const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。本轮必须换新的方向，不得重复这些原句或同义改写；玩家已选过、答过的方向不再作为选项。`:'';
@@ -3172,7 +3188,7 @@ const Game={
     if(sceneCtx&&sceneCtx.standalone)p=stripStandaloneGrowth(p); // 旬中问话不结算本旬养成，兜底剔除模型硬塞的才艺/属性成长
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
-      if(parts)this.sayParts(parts); // 收尾前若有最后一句对白，先按语义段渲染
+      if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
     recordEncounterActivities();

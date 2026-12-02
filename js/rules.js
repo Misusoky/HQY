@@ -5080,6 +5080,22 @@ function filterText(t){ // 正文过滤：去 emoji / markdown 残留
     .replace(/[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'')
     .trim();
 }
+function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话的引子和同一说话人逐字复述的长句
+  const original=String(text||'').trim();
+  if(/[「『“"]/.test(original))return original; // 内嵌引语保持原文
+  const trimmed=original
+    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?不问别的[，,。；;]\s*只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1')
+    .replace(/([，,])\s*只问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,(_match,left,right)=>/[：:]/.test(right)?'：':left)
+    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1');
+  const sentences=trimmed.split(/(?<=[。！？!?；;])(?=[^。！？!?；;])/u);
+  return sentences.filter(sentence=>{
+    const key=sentence.normalize('NFKC').replace(/\s+/g,'').replace(/[。!;]+$/,'');
+    if(key.length<8)return true; // 保留自然的催促、应声和有意反复的短语
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  }).join('').trim();
+}
 function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
   return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
 }
