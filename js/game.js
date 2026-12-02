@@ -425,6 +425,7 @@ function applyPatch(patch,castSet){
     if(/\.rank$/.test(k))rankChanged=true;
     if(/死亡|薨|病逝|暴毙/.test(k))majors.push('死亡');
   }
+  removeCompletedPlotItems(state); // 等这一批回写全部处理完，再清理任务道具
   if(rankChanged){try{syncAvatarsToRanks()}catch(e){console.warn('[头像] 位份变动后校正失败',e)}}
   try{clampStateAttrs()}catch(e){}
   longBuffAfterGains(buffBefore);

@@ -110,7 +110,7 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
-function persistCurrent(){if(!state)return;try{syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
+function persistCurrent(){if(!state)return;try{removeCompletedPlotItems(state);syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
 function loadCurrent(){try{const raw=localStorage.getItem(SV.cur);if(!raw)return null;const p=JSON.parse(raw);return{state:p.state,history:p.history||[]}}catch(e){return null}}
 function saveToSlot(i,auto){
   if(!state)return false;
@@ -331,6 +331,8 @@ function normalizeState(s){
   revivePregnancy(s); refreshHeirAges(s);
   if(!Array.isArray(s.plots))s.plots=[];
   dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条
+  if(!s.plotItemLinksV1){linkLegacyPlotItems(s);s.plotItemLinksV1=true}
+  removeCompletedPlotItems(s);
   if(s.mainLine&&typeof s.mainLine==='object'&&s.mainLine.id==='dan'){ // 丹墀已并入翻手为云：旧档顺着同一阶改走执柄
     s.mainLine.id='fan';
     if(!(Number(s.mainLine.fanBase)>0))s.mainLine.fanBase=mlFanRivals(s).length;
@@ -471,15 +473,45 @@ function flushAcquired(){ // 本地得到的画、手作、买的东西当场报
   toastHoldUntil=Date.now()+4300;
   acquiredThisTurn=[];
 }
-function addToInventory(list){ // 入库：按 名+备注 合并件数，件数归零即除名
+function plotItemEligible(it){
+  return it&&it.bag==='story'&&!it.durable&&!it.usable&&!SHOP_CATALOG[it.name];
+}
+function linkLegacyPlotItems(s){
+  const plots=s.plots||[];
+  for(const it of s.inventory||[]){
+    if(it.plotId||!plotItemEligible(it)||it.pawnable||String(it.name).length<4)continue;
+    if(/御赐|赏赐|所赐|太后|所赠|回礼|收藏|留念/.test([it.name,it.src,it.note].join(' ')))continue;
+    const quotes=[`「${it.name}」`,`『${it.name}』`,`《${it.name}》`,`“${it.name}”`];
+    const matches=plots.filter(p=>p&&p.id&&['进行中','已兑现'].includes(p.stage)
+      &&[p.goal,p.win,p.next].some(text=>quotes.some(name=>String(text||'').includes(name))));
+    if(matches.length===1)it.plotId=String(matches[0].id);
+  }
+}
+function removeCompletedPlotItems(s){
+  const done=new Set((s.plots||[]).filter(p=>p&&p.stage==='已兑现').map(p=>String(p.id)));
+  if(!done.size||!Array.isArray(s.inventory))return;
+  const removed=new Set(s.inventory.filter(it=>plotItemEligible(it)&&it.plotId&&done.has(it.plotId)));
+  if(!removed.size)return;
+  s.inventory=s.inventory.filter(it=>!removed.has(it));
+  if(s===state)acquiredThisTurn=acquiredThisTurn.filter(it=>!removed.has(it));
+}
+function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name)continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&!(it.crafted||o.crafted)&&sameFabricStack(o,it)); // 手作成品不并堆：每件都保留自己的描述与效果
-    if(key<0&&it.count<0)key=state.inventory.findIndex(o=>o.name===it.name); // 消耗/送出：备注可能不同，按名扣减
+    it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
+    if(!it.plotId)delete it.plotId;
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&o.plotId===it.plotId&&!(it.crafted||o.crafted)&&sameFabricStack(o,it)); // 手作成品不并堆：每件都保留自己的描述与效果
+    if(key<0&&it.count<0){
+      key=state.inventory.findIndex(o=>o.name===it.name&&o.plotId===it.plotId);
+      if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具
+        const matches=state.inventory.filter(o=>o.name===it.name);
+        if(matches.length===1)key=state.inventory.indexOf(matches[0]);
+      }
+    }
     if(key>=0){
       const ex=state.inventory[key];
       ex.count=(Number(ex.count)||0)+it.count;
@@ -490,7 +522,7 @@ function addToInventory(list){ // 入库：按 名+备注 合并件数，件数�
     }else if(it.count>0){
       state.inventory.push(it);
     }
-    if(it.count>0)acquiredThisTurn.push({name:it.name,usable:it.usable,pawnable:it.pawnable});
+    if(it.count>0)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);

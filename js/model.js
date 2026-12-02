@@ -37,7 +37,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const out=Object.assign({},s);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','interludeMeta','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
+  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','interludeMeta','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -66,6 +66,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // 手作材料标一句 mat；手作成品补品质、特质与效果，不把完整描述/配方塞进每旬上下文
   if(Array.isArray(s.inventory))out.inventory=s.inventory.map(it=>{
     const o={name:it.name,count:it.count,note:String(it.note||'').slice(0,40)};
+    if(it.plotId)o.plotId=it.plotId;
     if(it.mat)o.mat=it.matKind||true;
     if(it.matKind==='衣料')Object.assign(o,{unit:'匹',color:it.color,texture:it.texture});
     if(it.crafted){
