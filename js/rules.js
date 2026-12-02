@@ -2435,14 +2435,14 @@ function npcLifeAdvanceFixed(id,story,choice){
   const row={topic:story.topic,goal:story.goal,wait:1};
   if(step===1)Object.assign(row,{fact:story.opening,observed:story.opening,next:'等后续消息'});
   else if(step===2)Object.assign(row,{fact:story.middle,observed:story.observed||story.middle,next:'等当事人拿定主意',meeting:story.meeting,wait:2});
-  else Object.assign(row,{fact:story.endings[ending],observed:story.endings[ending]});
+  else Object.assign(row,{fact:story.endings[ending],observed:story.endingObservations?.[ending]||story.endings[ending]});
   if(!npcLifeApplyStep(id,row,story.id))return false;
   const book=npcLifeBook();
   if(step===1)(book.fixedHistory??=[]).push({npc:id,story:story.id});
   if(step>=3){
     (book.fixedResults??=[]).push({npc:id,story:story.id,ending,turn:state.turn});
     if(story.id==='crabapple'&&choice)book.emperorMemory={choice,text:story.endings[ending],suggestion:story.choices[choice]};
-    if(story.id==='polo'||(story.id==='release'&&ending!=='stay')){
+    if(story.publicEndings?.includes(ending)||story.id==='polo'||(story.id==='release'&&ending!=='stay')){
       npcLifeIssue(id,'暗流/'+story.id,'说起'+npcLifeName(id)+'宫里的事，'+row.observed);
     }
   }
@@ -2486,7 +2486,7 @@ function npcLifePrompt(){
   if(!rows.length)return '';
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,n.rank,npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
-  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开固定暗流的宫女出宫、老海棠和马球替补。\n'
+  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
