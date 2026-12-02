@@ -1782,10 +1782,8 @@ const Game={
     }else if(action==='plead'&&now>=sc.fireAt&&!c.penalty&&!c.protected){
       supplyCasePenalty(sc,now);
       result='当场证据不足，份例核查暂扣；下一旬仍可申辩。';
-    }else if(action==='peace'&&c.ledger&&now>=sc.fireAt){
-      result=finishSupplyCase(sc,action);
-    }else if(action==='expose'&&c.ledger&&c.witness&&now>=sc.fireAt){
-      result=finishSupplyCase(sc,action);
+    }else if(c.ledger&&now>=sc.fireAt&&(action==='peace'||(action==='expose'&&c.witness))){
+      result=withDeltas(()=>finishSupplyCase(sc,action));
     }
     if(!result)return;
     c.resultText=result;

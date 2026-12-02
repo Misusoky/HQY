@@ -913,7 +913,7 @@ function spawnScheme(s,who,method){
   const m=method||schemeMethodFor(s);
   const now=xunSerial(s.time);
   const clueAt=now+1; // 起念次旬即见征兆
-  const fireAt=clueAt+1+Math.floor(Math.random()*2); // 再过一至两旬发难：全程两三旬，逼出应对节奏
+  const fireAt=clueAt+(m.id==='accounts'?1:1+Math.floor(Math.random()*2));
   const sc={id:`sc-${now}-${(s.schemes||[]).length}`,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
     severity:schemeSeverity(s,who),stage:'布子',start:now,clueAt,fireAt,firedTurn:null,clueShown:false,
     exposed:false,done:false,result:'',clues:m.clues.slice(),note:'尚未显形'};
@@ -943,11 +943,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   const grace=(ensurePlotMeta().graceTurn||0)>turn;
   let active=(state.schemes||[]).filter(sc=>sc&&sc.stage!=='已了');
   const rival=fanSupplyHost(state);
-  // 命途仍能靠份例案拿回宫权，但案子之间要留出几旬给别的剧情。
-  const lastSupply=Math.max(-99,...(state.schemes||[]).filter(sc=>sc?.supply).map(sc=>Number(sc.clueAt)||0));
-  const retrySupply=!state.palaceOffice||state.palaceOffice.suspended;
-  if(!grace&&rival&&active.length<SCHEME_MAX_ACTIVE&&!active.some(sc=>sc.supply)&&
-    (lastSupply===-99||now-lastSupply>=8||(retrySupply&&now-lastSupply>=5))){
+  if(!grace&&rival&&!active.some(sc=>sc.supply)&&now>=fanSupplyAvailableAt(state)){
     if(spawnScheme(state,rival,SCHEME_METHOD_BY_ID.accounts))meta.lastSpawn=now;
     active=state.schemes.filter(sc=>sc&&!sc.done);
   }
@@ -971,13 +967,21 @@ function fanHostileFactions(s){
     (f.attitude==='敌对'||(f.attitude==='压制'&&factionHostileEvidence(f,s).near>0))&&
     f.leader&&mlFanActiveOf(s,f.leader,s.npcs?.[f.leader]));
 }
+function fanSupplyAvailableAt(s){
+  const last=(s.schemes||[]).filter(sc=>sc?.supply).at(-1);
+  if(!last)return 0;
+  return Number(last.clueAt)+(last.result==='lose'?3:4);
+}
 function fanSupplyHost(s){
   const ml=s.mainLine;
-  if(ml?.id!=='fan'||ml.finished||ml.stage<2||ml.stage===3)return '';
-  if(ml.stage===2&&mlStageCheck(s,ml)?.reqs[0]?.ok)return '';
+  if(ml?.id!=='fan'||ml.finished||ml.stage===3)return '';
+  const check=mlStageCheck(s,ml);
+  if(!check)return '';
+  if(ml.stage===1&&check.beatDone)return '';
+  if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
   const rival=fanHostileFactions(s)[0];
   if(rival)return rival.leader;
-  if(s.palaceOffice&&!s.palaceOffice.suspended&&ml.stage>=4)return '';
+  if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone)))return '';
   return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce)||
     Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管')||'内务府管事';
 }
@@ -987,7 +991,8 @@ function updateSupplyPlot(s,sc){
   const c=sc.supply;
   plot.title='份例账上的栽赃';
   plot.goal='核对领用簿与库房副册，查清谁冒用宫印领走了绸缎。';
-  plot.next=c.ledger?'请经手人作证，或拿着账册私下对质。':'往内务府查库房副册。';
+  plot.next=!c.ledger?'往内务府查库房副册。':!c.witness
+    ?'请经手人作证，或凭副册私下对质。':'带上副册和证词，当众对证。';
   plot.note=c.penalty?'份例暂扣；可在限期前申辩。':
     c.ledger?'已经拿到库房副册，上面的押记对不上。':'领用簿上多出一笔从未领过的绸缎。';
   plot.latest=sc.fireAt+1;
@@ -1020,17 +1025,23 @@ function finishSupplyCase(sc,action){
     if(secret)secret.learned=true;
     if(state.palaceOffice?.suspended)state.palaceOffice.suspended=false;
   }
-  if(f&&!mlFanOwnFactions(state).includes(f)){
+  const stoodDown=f&&!mlFanOwnFactions(state).includes(f);
+  if(stoodDown){
     f.supplyTruce=true;
     f.attitude='观望';
     const pending=(state.plots||[]).find(p=>p.id===f.stepPlotId&&p.stage==='进行中'&&p.line==='敌对');
-    if(pending){pending.stage='已作废';pending.note='该派已就份例账撤手。';factionClearStep(f)}
+    if(pending){pending.stage='已作废';pending.note='该派已就份例账撤手。'}
+    if(f.stepLine==='敌对'){
+      factionClearStep(f);
+      f.stepNow=null;f.stepLine='';f.stepGoal='';f.stepNext='';f.esc=0;
+    }
     f.notes=[...(f.notes||[]),{xun:fmtTime(),text:action==='expose'?'经手人被撤，退出内务府份例争斗。':'承诺撤告，此后停止对主控发难。'}].slice(-4);
     for(const other of state.schemes||[]){
       if(other!==sc&&!other.done&&other.stage==='布子'&&supplyFaction(state,other.who)===f)resolveSchemeByModel(other,'defuse');
     }
   }
-  const message=action==='expose'?'副册与证词对印，经手人撤差，你接管份例核查。':'对方交回冒领的凭据、撤告并退让。你留下了把柄。';
+  const outcome=action==='expose'?'副册与证词对印，经手人撤差，你接管份例核查。':'对方交回冒领的凭据、撤告并退让。你留下了把柄。';
+  const message=outcome+(stoodDown?f.name+'已撤手。':'');
   const plot=(state.plots||[]).find(p=>p.id===sc.id);
   if(plot){plot.note=message;plot.next=''}
   resolveSchemeByModel(sc,action==='expose'?'win':'defuse');
@@ -2007,7 +2018,7 @@ const MAIN_LINES={
       {title:'立威',
        goal:'先让人怕你。敬可以装，怕装不出来。',
        reqs:[{label:'位份',need:1,text:'晋一阶位份',get:(s,ml)=>mlRankNow(s)-ml.rankBase,unit:'阶'},
-             {label:'忌惮',need:44,get:s=>mlAttr(s,'忌惮')}],
+             {label:'忌惮',need:30,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'awe',text:'当众压住一个不肯低头的人，且她真的退了'},
        slots:{block:'不服你的旧人——位份比你高、资历比你老、背后有人',
               help:'肯替你传话的宫人；一个可以借来立威的由头',

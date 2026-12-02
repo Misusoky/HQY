@@ -435,7 +435,8 @@ const UI={
     const c=sc.supply,now=xunSerial(state.time),hearing=now>=sc.fireAt;
     const button=(action,label,enabled)=>enabled?`<div class="setbtns" style="margin-top:6px"><button type="button" class="btn btn-line" onclick="Game.supplyCaseAction('${action}','${esc(sc.id)}')">${label}</button></div>`:'';
     const has=name=>(state.inventory||[]).some(it=>it.name===name&&it.count>0);
-    return `<div class="itemrow" style="margin-top:8px"><span>证据</span><span class="cnt">${c.ledger?'库房副册':'暂无'}${c.witness?'、经手人证词':''}</span></div>
+    return `${hearing?'':`<div class="itemrow"><span>对证</span><span class="cnt">${esc(serialTimeText(sc.fireAt))}</span></div>`}
+      <div class="itemrow" style="margin-top:8px"><span>证据</span><span class="cnt">${c.ledger?'库房副册':'暂无'}${c.witness?'、经手人证词':''}</span></div>
       ${c.resultText?`<div class="sheet-note">${esc(c.resultText)}</div>`:''}
       ${button('read','用读心笺 · 查经手人的疑点',!c.lead&&!c.ledger&&has('读心笺'))}
       ${button('ledger',c.lead?'取库房副册':'查库房副册 · 10 精力',!c.ledger&&(c.lead||state.energy>=10))}
@@ -494,7 +495,9 @@ const UI={
       def.buff?`<div class="sheet-note">开局：${esc(def.buff)}</div>`:'',
       def.longBuff?`<div class="sheet-note">${esc(def.longBuff)}</div>`:''
     ].filter(Boolean).join('');
-    const fanSec=(ml.id==='fan'&&!ml.finished)?this.fanDestinySec():'';
+    const fanActive=ml.id==='fan'&&!ml.finished;
+    const fanSec=fanActive?this.fanDestinySec():'';
+    const fanProgress=fanActive?this.fanDestinyProgress():'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
@@ -507,7 +510,8 @@ const UI={
       <div class="sec"><div class="sec-cap">本阶 · ${esc(st.title)}</div>
         <div class="destiny-goal">${esc(st.goal)}</div>
         ${reqRows}
-        ${beatRow}</div>
+        ${beatRow}
+        ${fanProgress}</div>
       ${this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
         <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
         <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
@@ -515,6 +519,19 @@ const UI={
       ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
       ${switchBody?this.destinyFold('改道',switchBody):''}
       ${fanSec}`;
+  },
+  fanDestinyProgress(){
+    const now=xunSerial(state.time);
+    const hostile=fanHostileFactions(state);
+    const truces=(state.factions||[]).filter(f=>f.supplyTruce&&!f.defunct);
+    const sc=(state.schemes||[]).find(x=>x?.supply&&!x.done);
+    const ready=sc&&now>=sc.clueAt;
+    const grace=Math.max(0,(state.plotMeta?.graceTurn||0)-(state.turn||0));
+    const upcoming=sc?.clueAt??(fanSupplyHost(state)?Math.max(now+Math.max(1,grace),fanSupplyAvailableAt(state))+1:null);
+    return `<div class="itemrow"><span>仍在施压</span><span class="cnt">${esc(hostile.map(f=>f.name).join('、')||'无')}</span></div>
+      ${truces.length?`<div class="itemrow"><span>已撤手</span><span class="cnt">${esc(truces.map(f=>f.name).join('、'))}</span></div>`:''}
+      ${ready?`<button class="itemrow" onclick="Game.openSupplyCase('${esc(sc.id)}')"><span>份例案</span><span class="go">查办 ›</span></button>`:
+        upcoming!=null?`<div class="itemrow"><span>份例案</span><span class="cnt">${sc?'':'最早 '}${esc(serialTimeText(upcoming))}可查</span></div>`:''}`;
   },
   fanDestinySec(){
     const rivals=mlFanRivals(state);
