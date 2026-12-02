@@ -75,6 +75,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 #screen-start>*{position:relative;z-index:1}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border-radius:2px;font-size:15px;letter-spacing:.12em;text-indent:.12em;transition:border-color .2s,background .2s,box-shadow .2s,transform .1s}
 .btn-primary{background:var(--action);color:#fff8ed;border:1px solid var(--action)}
+.btn-primary :is(em,.em){color:inherit}
 .btn-primary:hover{background:var(--cinnabar-deep);border-color:var(--cinnabar-deep)}
 .btn-primary:active{background:var(--cinnabar-deep);transform:translateY(1px);box-shadow:none}
 .btn-ghost{border:1px solid var(--cinnabar);color:var(--cinnabar)}
