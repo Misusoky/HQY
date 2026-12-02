@@ -1272,6 +1272,10 @@ const UI={
       if(!fitting)menu.insertAdjacentHTML('beforeend','<button type="button" class="dressing-tab" onclick="UI.toggleDressingFitting()">全部试穿</button>');
     }
     menu.scrollTop=0;
+    if(previous!==draft.slot&&matchMedia('(prefers-reduced-motion: no-preference)').matches){
+      menu.getAnimations().forEach(animation=>animation.cancel());
+      menu.animate([{opacity:.65,transform:'translateX(5px)'},{opacity:1,transform:'none'}],{duration:160,easing:'ease-out'});
+    }
     if(previous||slot){
       const selected=slot?menu.querySelector('[aria-pressed="true"]')||menu.querySelector('.dressing-menu-title'):menu.querySelector(`[data-slot="${previous}"]`);
       selected?.focus({preventScroll:true});
