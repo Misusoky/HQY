@@ -1402,6 +1402,9 @@ const UI={
   },
   /* 尚衣局制衣 */
   sheetTailor(){
+    if(!Appearance.tailorCandidates(state.protagonist).length){
+      return '<div class="sec"><div class="sheet-note">库里暂时没有可裁的新样式，改日再来。</div></div>';
+    }
     const fabrics=tailorFabrics(),threads=tailorThreads(),sel=tailorSel;
     const chip=(kind,index,item,sub)=>`<button type="button" class="tailor-chip${sel[kind]===item?' on':''}" onclick="Game.tailorPick('${kind}',${index})">${esc(item.name)}${sub?`<span>${esc(sub)}</span>`:''}</button>`;
     const fabricSec=fabrics.length

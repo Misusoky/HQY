@@ -1,8 +1,8 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-33';
+const VERSION = 'hqy-34';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
-const APPEARANCE_VERSION = '?v=17'; // 和 js/appearance.js 的梳妆图库版本一致
+const APPEARANCE_VERSION = '?v=18'; // 和 js/appearance.js 的梳妆图库版本一致
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
@@ -33,40 +33,12 @@ const ASSETS = [
     'red-silk',
     'blue-butterfly',
     'pink-jacket',
-    'mauve-jacket',
-    'sage-jacket',
-    'red-jacket',
-    'blue-jacket',
-    'sage-skirt',
-    'teal-skirt',
     'apricot-skirt',
-    'taupe-skirt',
-    'wisteria-skirt',
     'moon-pearl',
     'madder-knot',
     'yellow-blossom',
     'bean-jade',
     'sandal-plum',
-    'ivory-cross',
-    'apricot-peony',
-    'vermilion-twill',
-    'sapphire-cloud',
-    'grass-reed',
-    'pink-peach',
-    'ink-geometric',
-    'jade-egret',
-    'apricot-silk',
-    'peach-chrysanthemum',
-    'gold-peony',
-    'silver-cloud',
-    'indigo-thunder',
-    'red-crabapple',
-    'ash-reed',
-    'purple-magnolia',
-    'blue-maple',
-    'scarlet-hibiscus',
-    'lotus-orchid',
-    'moon-wave',
   ].flatMap(id => [`./assets/appearance/${id}.webp`, `./assets/appearance/thumbs/${id}.webp`].map(url => url + APPEARANCE_VERSION)),
   './assets/rooms/suju.jpg',
   './assets/scenes/garden.jpg',

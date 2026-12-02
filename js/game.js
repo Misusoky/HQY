@@ -3373,6 +3373,8 @@ const Game={
     if(!state||phase!=='FOCUS_SELECT')return;
     if(abortCtrl){toast('已有请求正在进行，稍候再制');return}
     const s=state,p=s.protagonist,turn=s.turn,epoch=runEpoch;
+    const cands=Appearance.tailorCandidates(p);
+    if(!cands.length){UI.actResult('尚衣局 · 制衣','库里暂时没有可裁的新样式，改日再来。',[]);return}
     const fabric=tailorFabrics().find(f=>f===tailorSel.fabric);
     const thread=tailorThreads().find(f=>f===tailorSel.thread);
     if(!fabric){toast('先择一匹布料');return}
@@ -3385,8 +3387,6 @@ const Game={
       UI.actResult('尚衣局 · 制衣',`${consortHonorific(state.protagonist.rank)}已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
       return;
     }
-    const cands=Appearance.allItems().filter(it=>(it.slot==='top'||it.slot==='bottom')&&!Appearance.owned(p,it.id));
-    if(!cands.length){UI.actResult('尚衣局 · 制衣','库里的新样子都裁遍了，尚衣局一时拿不出新花样。',[]);return}
     UI.showBusy('裁衣中','尚衣局的女官捧着料子与绣线，正比着花样裁衣……',true);
     const best=Math.max(...cands.map(it=>tailorScore(it,fabric,tags)));
     const matches=cands.filter(it=>tailorScore(it,fabric,tags)===best);

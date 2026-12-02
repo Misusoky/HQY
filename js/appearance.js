@@ -1,7 +1,7 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=17'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=18'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
@@ -25,6 +25,7 @@ const Appearance=(()=>{
     return p.wardrobe;
   };
   const owned=(p,id)=>ensureWardrobe(p).includes(id);
+  const tailorCandidates=p=>allItems().filter(item=>(item.slot==='top'||item.slot==='bottom')&&!owned(p,item.id));
   const grant=(p,id)=>{if(p&&byId(id)&&!owned(p,id))p.wardrobe.push(id);return p?p.wardrobe:[]};
   const allowed=(item,p)=>!!item&&owned(p,item.id)&&(!item.minRank||rankScoreOf(p&&p.rank)>=rankScoreOf(item.minRank));
   const hairTier=item=>{
@@ -71,6 +72,9 @@ const Appearance=(()=>{
   const sync=p=>{
     ensureWardrobe(p);
     p.appearance=outfitFor(p);
+    if(p.wardrobeFabrics){
+      for(const id of Object.keys(p.wardrobeFabrics))if(!byId(id))delete p.wardrobeFabrics[id];
+    }
     delete p.avatar; // 旧档主控头像来自妃嫔池，迁移后只读自己的穿搭
   };
   const itemsByLayer=['bottom','top','head'];
@@ -166,5 +170,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {initialAvatar,slots,allItems,byId,owned,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
+  return {initialAvatar,slots,allItems,byId,owned,tailorCandidates,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
 })();
