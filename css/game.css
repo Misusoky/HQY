@@ -719,6 +719,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .msg .mwho{font-size:11px;color:var(--emphasis);letter-spacing:.1em;padding:0 3px;line-height:1}
 .msg.me .mwho{text-align:right}
 .av{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--line);box-shadow:var(--shadow-flat);background:var(--card)}
+.av[data-player-avatar]{background:var(--grain),linear-gradient(150deg,#f1e3cb,#e8d8bc)}
 .av.cr-player-avatar{display:block;width:64px;height:64px}
 .av.av-fb{display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--cinnabar);border-color:rgba(166,58,46,.45);letter-spacing:0}
 .av.sm{width:30px;height:30px;font-size:13px}
