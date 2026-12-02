@@ -1484,6 +1484,13 @@ const UI={
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;
   },
+  rumorSection(id,cap='传闻'){
+    const rumors=[...(npcRumorArchive(id)?.rumors||[])].reverse().map(r=>{
+      const by=r.speaker&&r.speaker!==r.source?r.speaker+'转述 · ':'';
+      return `<div class="tl-item"><div class="tl-time">${esc(r.xun)} · ${esc(by+r.source)} <span class="tag t-rumor">传闻·存疑</span></div>${esc(r.text)}</div>`;
+    }).join('');
+    return rumors?npcFoldSec(id,cap,cap,`<div class="tl">${rumors}</div>`):'';
+  },
   empSection(id){ // 知心专页：双轨概况＋共同经历账＋久未召见的原因（数字不外露）
     id=id||'皇帝';
     const e=state.emperor;if(!e)return '';
@@ -1502,10 +1509,9 @@ const UI={
     ].join('');
     const list=mems.slice(0,10).map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')} <span class="tag">${esc(m.type||'共历')}</span>${m.open?' <span class="tag t-rumor">未了</span>':''}</div>${esc(m.text)}</div>`).join('');
     const more=mems.length>10?`<div class="sheet-note">更早还有 ${mems.length-10} 条。</div>`:'';
-    const rumors=[...(e.rumors||[])].reverse().map(r=>`<div class="tl-item"><div class="tl-time">${esc(r.xun)} · ${esc(r.source)} <span class="tag t-rumor">传闻·存疑</span></div>${esc(r.text)}</div>`).join('');
     return npcFoldSec(id,'知心','知心',rows
       +(list?`<div class="tl" style="margin-top:8px">${list}</div>${more}`:'<div class="sheet-note">尚无共同经历。</div>'))
-      +(rumors?npcFoldSec(id,'御前见闻','御前见闻',`<div class="tl">${rumors}</div>`):'')
+      +this.rumorSection(id,'御前见闻')
       +(persona?npcFoldSec(id,'帝设','帝设（你所撰）',`<div class="sheet-note" style="white-space:pre-wrap;line-height:1.8">${esc(persona)}</div><div class="sheet-note">「移性符」每件可改一次。</div>`):'');
   },
   npcRowHtml(who,onclick){
@@ -2164,6 +2170,7 @@ const UI={
         `<div class="tl">${[...n.memories].reverse().map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div>${esc(m.text)}</div>`).join('')}</div>`):''}
       ${npcFoldSec(id,'他人',`${ta}对他人（据你所知）`,impOther)}
       ${npcFoldSec(id,'生平','生平所知',bio?`<div class="tl">${bio}</div>`:'<div class="sheet-note">还没有可记的往来。</div>')}
+      ${this.isEmperorId(id)?'':this.rumorSection(id)}
       ${recent?npcFoldSec(id,'动向','最近动向',recent):''}
     </div>`;
   },

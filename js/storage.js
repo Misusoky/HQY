@@ -253,6 +253,7 @@ function normalizeState(s){
   migratePieceItems(s); // 旧版功课成品若还在行囊，移入才艺面板
   for(const id in s.npcs){ // 人物档案补全：旧档或模型新建的人物缺字段时人物谱会直接报错
     const n=s.npcs[id];if(!n||typeof n!=='object')continue;
+    if(n.rumors!=null)n.rumors=normalizeNpcRumors(n.rumors);
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
@@ -328,12 +329,7 @@ function normalizeState(s){
   migrateEmperor(s); // 恩宠账：旧档补知心/上次接触/共同经历（内部一次性守卫）
   if(s.emperor){
     s.emperor.memories=dedupeEmperorMemories(s.emperor.memories);
-    const rumors=[];
-    for(const raw of Array.isArray(s.emperor.rumors)?s.emperor.rumors:[]){
-      const entry=emperorRumorEntry(raw);
-      if(entry)addEmperorRumor(rumors,entry);
-    }
-    s.emperor.rumors=rumors;
+    s.emperor.rumors=normalizeNpcRumors(s.emperor.rumors);
   }
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);

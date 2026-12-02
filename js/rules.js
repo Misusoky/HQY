@@ -3055,21 +3055,29 @@ function emperorPortrait(s){
   const e=s.world&&s.world.emperor;
   return e&&!e.persona&&Object.hasOwn(EMPEROR_PORTRAITS,e.hobby)?EMPEROR_PORTRAITS[e.hobby]:null;
 }
-const EMPEROR_RUMOR_ASK='（压低声音）近来可听过什么关于陛下的事？';
-function asksAboutEmperor(text){
-  return /陛下|皇帝|皇上|圣上|今上|天子/.test(String(text||''));
-}
-function emperorRumorEntry(raw){
+const NPC_RUMOR_ASK='（压低声音）近来宫里可有什么新鲜事？';
+function npcRumorEntry(raw){
   if(!raw||typeof raw.text!=='string'||typeof raw.source!=='string')return null;
   const text=raw.text.trim().slice(0,80),source=raw.source.trim().slice(0,30);
-  return text&&source?{text,source,xun:String(raw.xun||'').slice(0,24)}:null;
+  return text&&source?{text,source,xun:String(raw.xun||'').slice(0,24),speaker:String(raw.speaker||'').slice(0,30)}:null;
 }
-function addEmperorRumor(entries,entry){
+function addNpcRumor(entries,entry){
   const key=timelineTextKey(entry.text);
   if(!key||entries.some(old=>timelineTextKey(old.text)===key))return false;
   entries.push(entry);
   if(entries.length>12)entries.shift();
   return true;
+}
+function normalizeNpcRumors(entries){
+  const rumors=[];
+  for(const raw of Array.isArray(entries)?entries:[]){
+    const entry=npcRumorEntry(raw);
+    if(entry)addNpcRumor(rumors,entry);
+  }
+  return rumors;
+}
+function npcRumorArchive(who){
+  return UI.isEmperorId(who)?state.emperor:state.npcs?.[canonicalSceneWho(who)];
 }
 function emperorRecall(e,limit=14){
   const memories=Array.isArray(e.memories)?e.memories.filter(Boolean):[];

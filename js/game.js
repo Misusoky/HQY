@@ -1563,7 +1563,7 @@ const Game={
     if(state.location!==home){state.location=home;persistCurrent()} // 在住处吩咐宫人：先把上一场外出留下的地点归位
     this.openScene({eventSource:name,narrative:'',options:[
       {id:'a',text:'（招手让她近前）有件差事要你去办'},
-      {id:'b',text:EMPEROR_RUMOR_ASK},
+      {id:'b',text:NPC_RUMOR_ASK},
       {id:'c',text:'（看她一眼）上回交代的事，办得如何了'},
       {id:'d',text:'（让她坐下说话）闲话几句，看看她的心思'}
     ],scene:{state:'ongoing',line:greet,when:fmtTime(),where:home}});
@@ -2818,6 +2818,8 @@ const Game={
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     phase='RESOLVING';this.chatBusy(true);
+    const rumorTopics=compact?sceneCtx?.rumorTopics:null;
+    const rumorSpeaker=sceneCtx?.who;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     const req={};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?sceneCtx.who:'')},{role:'user',content:msg}]; // ongoing：精简提示词，不结算
@@ -2883,7 +2885,7 @@ const Game={
       }
       else if(sc.line)this.sayLine(sc.line);
       else if(narr)this.sayNarrative(p.narrative,true);
-      const rumor=sceneCtx?.maid&&sceneCtx.who===sceneCtx.brief.opponent&&this.recordEmperorRumor(sc,choice);
+      const rumor=sceneCtx?.who===rumorSpeaker&&this.recordNpcRumor(sc,rumorTopics);
       const hasText=!!(parts||sc.line||narr||rumor);
       let fresh=sopts;
       if(sceneCtx&&sopts.length){ // 重复选项不再端出来
@@ -2905,18 +2907,24 @@ const Game={
       this.handleCallErr(e);
     });
   },
-  recordEmperorRumor(sc,choice){
-    if(!asksAboutEmperor(choice)||disguiseActive(state)||!state.emperor)return false;
-    const entry=emperorRumorEntry(sc.emperorRumor);
-    if(!entry)return false;
+  recordNpcRumor(sc,topics){
+    if(!topics?.length||!sceneCtx||disguiseActive(state))return false;
+    const raw=sc.npcRumor;
+    if(!raw||typeof raw.who!=='string')return false;
+    const who=canonicalSceneWho(raw.who);
+    if(!topics.some(topic=>topic.who===who)||sceneCtx.cast.some(id=>canonicalSceneWho(id)===who))return false;
+    const entry=npcRumorEntry(raw);
+    const archive=npcRumorArchive(who);
+    if(!entry||!archive)return false;
     entry.xun=fmtTime();
-    const rumors=state.emperor.rumors||(state.emperor.rumors=[]);
-    if(!addEmperorRumor(rumors,entry))return false;
-    const line=`${entry.source}说，${entry.text}`;
+    entry.speaker=sceneCtx.who;
+    const rumors=archive.rumors||(archive.rumors=[]);
+    if(!addNpcRumor(rumors,entry))return false;
+    sceneCtx.heardRumor=true;
+    const line=entry.source==='亲见'?entry.text:`${entry.source}说，${entry.text}`;
     this.bubble('npc',sceneCtx.who,line);
     sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line});
-    persistCurrent();
-    markSafe();
+    if(sceneCtx.maid){persistCurrent();markSafe()} // 旬中问话可即时存；其余由场景收尾存档
     return true;
   },
   sceneRound(choice){
@@ -2929,7 +2937,8 @@ const Game={
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并从 statePatch.pending 移除；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
     const maidNote=sceneCtx.maid?'本场是主控在住处吩咐宫女：scene.state 只写 "ongoing"，不得自行 resolve 或 wrap 收场；只有玩家点「结束对话」时才结算。'+maidPendNote+'主控交代具体差事（采买、传话、留意动静等）时：她至多提一句现实顾虑，随即领命应下、复述要领，不得反复追问请示；主控已解答她的顾虑后，她应领命，不得再抛新问题。':'';
-    const rumorNote=sceneCtx.maid&&sceneCtx.who===sceneCtx.brief.opponent&&asksAboutEmperor(choice)&&!disguiseActive(state)?emperorRumorPrompt():'';
+    sceneCtx.rumorTopics=npcRumorTopics(choice);
+    const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
     const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
     const b=sceneCtx.brief;
     const banquet=!!sceneCtx.banquet;
@@ -3043,7 +3052,8 @@ const Game={
       try{
         const sp=(p&&p.statePatch)||{},patch={};
         for(const k of ['pending','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
-        if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired();persistCurrent();markSafe()}
+        if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired()}
+        if(Object.keys(patch).length||sceneCtx.heardRumor){persistCurrent();markSafe()}
       }catch(e){console.warn('[夜话] 留痕失败',e)}
       body.scrollTop=body.scrollHeight;
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';

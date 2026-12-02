@@ -157,7 +157,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         continue;
       }
       const c=Object.assign({},n);
-      delete c.avatar;delete c.avatarCat;
+      delete c.avatar;delete c.avatarCat;delete c.rumors;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
         if(Array.isArray(pr.biography))pr.biography=pr.biography.slice(-5);
@@ -250,12 +250,45 @@ function emperorPortraitBrief(){
   if(!portrait)return '';
   return `\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
 }
-function emperorRumorPrompt(){
-  const portrait=emperorPortrait(state);
-  const rumors=(state.emperor?.rumors||[]).map(r=>`${r.source}：${r.text}`);
-  return '\n【问御前见闻】只回答玩家确实问到的事。若宫人有一件新的、可转述的具体见闻，在 scene.emperorRumor 写 {"source":"这句话从谁那里听来","text":"宫人的转述，80字以内，不含来源引语"}，前端会把它接在宫人的话后面，scene.parts 只写她的即时反应或补足玩家另问的事，不重复传闻正文。没有合适的新消息就直说。不得虚构大案、替帝告白、揭出只有帝本人知道的事或把猜测写成确凿事实。'
-    +(portrait?` 可从这件御前见闻入手：${portrait.public}`:' 按帝设与存档找宫人可能知晓的日常细节。')
-    +(rumors.length?` 玩家已听过这些，不再转述：${rumors.join('；')}。`:'');
+function npcRumorTopics(choice){
+  if(!sceneCtx||disguiseActive(state))return [];
+  const self=canonicalSceneWho(sceneCtx.who);
+  if(!self)return [];
+  const npcs=state.npcs||{};
+  const speaker=npcs[self]||{};
+  const emperor=canonicalSceneWho('皇帝');
+  const present=new Set([self,...(sceneCtx.cast||[]).map(canonicalSceneWho)]);
+  const names=Object.keys(npcs);
+  if(state.world?.emperor&&emperor&&!names.includes(emperor))names.push(emperor);
+  const topics=names.map(who=>{
+    const n=npcs[who]||{};
+    const isEmperor=UI.isEmperorId(who);
+    const aliases=[who,n.name,n.realName].filter(name=>typeof name==='string'&&name.length>=2);
+    const named=aliases.some(name=>choice.includes(name))||(isEmperor&&/陛下|皇上|圣上|今上|天子/.test(choice));
+    const context=isEmperor
+      ?[state.emperor?.hisState,emperorPortrait(state)?.public].filter(Boolean).join('；')
+      :[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；');
+    const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
+    return {who,rank:n.rank||'',context:context.slice(0,150),named,priority};
+  });
+  const direct=/听说|听到|打听|近来|近况|近几日|最近|风声|传闻|新鲜事|有什么事|(?:可知|知道).*(?:[吗么]|如何)|怎么样|怎么了/.test(choice);
+  const named=topics.filter(topic=>topic.named);
+  if(!direct&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
+  const eligible=(direct&&named.length?named:topics).filter(topic=>!present.has(topic.who));
+  if(!eligible.length)return [];
+  const offset=(Number(state.turn)||0)%eligible.length;
+  return [...eligible.slice(offset),...eligible.slice(0,offset)]
+    .sort((a,b)=>Number(b.named)-Number(a.named)||b.priority-a.priority).slice(0,3);
+}
+function npcRumorPrompt(topics){
+  if(!topics.length)return '';
+  const context=topics.map(({who,rank,context})=>({
+    who,rank,background:context,
+    alreadyHeard:(npcRumorArchive(who)?.rumors||[]).slice(-4).map(r=>r.text)
+  }));
+  return '\n【旁人口中的近况】若玩家打听，正面回应；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
+    +'若说出一条新的见闻，在 scene.npcRumor 写 {"who":"下方名单中的被谈及者","source":"亲见，或消息从谁那里来","text":"见闻本身，80 字内，不重复来源"}；说话者仍是当前对话人，请维持 scene.who。前端会接在其气泡后，scene.parts 不复述；alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
+    +JSON.stringify(context);
 }
 function buildMessages(userMsg,opts){
   const noHistory=typeof opts==='boolean'?opts:!!(opts&&opts.noHistory); // 兼容旧的布尔调用（noHistory）
@@ -378,6 +411,7 @@ function buildSceneSystem(who){
       items:relItems,
       recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.slice(-5):[])
         .map(h=>`${h&&h.turn?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
+      rumorsAboutNpc:!dg&&!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
       emperor:(isEmp||isChamber)?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
         rumors:dg?[]:(em.rumors||[]).slice(-6),
@@ -390,6 +424,7 @@ function buildSceneSystem(who){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 保持整场不变，前缀缓存才命中
   };
   return STYLE_CORE+'\n\n'+SCENE_RULES+'\n\n【本场信息】\n'+JSON.stringify(payload)
+    +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 恒写该处，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
 }
