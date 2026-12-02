@@ -326,7 +326,15 @@ function normalizeState(s){
   ensureCraftState(s); // 手作：补 craft 状态；旧档首次接入补一份入门材料
   ensureKitchenState(s); // 小厨房与月份例账：旧档补空账，不追发往月
   migrateEmperor(s); // 恩宠账：旧档补知心/上次接触/共同经历（内部一次性守卫）
-  if(s.emperor)s.emperor.memories=dedupeEmperorMemories(s.emperor.memories);
+  if(s.emperor){
+    s.emperor.memories=dedupeEmperorMemories(s.emperor.memories);
+    const rumors=[];
+    for(const raw of Array.isArray(s.emperor.rumors)?s.emperor.rumors:[]){
+      const entry=emperorRumorEntry(raw);
+      if(entry)addEmperorRumor(rumors,entry);
+    }
+    s.emperor.rumors=rumors;
+  }
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);
   if(!Array.isArray(s.plots))s.plots=[];

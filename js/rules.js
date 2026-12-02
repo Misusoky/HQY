@@ -3041,6 +3041,46 @@ function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：�
    代码管节奏：相处逾期注入裁决；模型管演绎：写戏并经 statePatch["emperor.*"] 回写。 */
 function emperorStage(v){v=Number(v)||0;return v>=90?'牵挂':v>=70?'亲近':v>=50?'信任':v>=30?'熟悉':v>=10?'留意':'生疏'}
 const EMPEROR_MEM_TYPES=['共历','约定','信物','分歧','误会','和解'];
+const EMPEROR_PORTRAITS={
+  弈棋:{public:'御前弈棋，赢了也是赢了，最厌旁人故意让子。',private:'他把残局留到次日，想知道哪一步还可以回头。'},
+  书法:{public:'批罢奏章，仍亲手誊写几行字，不许内侍代笔。',private:'他留下写坏的那页，隔日再看自己是从哪一笔乱了心。'},
+  听琴:{public:'听琴时不许报曲名，座中人也得等曲罢才说话。',private:'他留心听同一段曲子在不同人手里如何收尾。'},
+  校猎:{public:'校猎归来，照例亲手给坐骑卸鞍。',private:'他宁愿认自己射偏，也不愿随从替他把箭挪到靶上。'},
+  香道:{public:'御前换香总先撤旧炉，同一室不熏两样。',private:'他常在散朝后亲自熄香，倒喜欢炉冷下去以后那一点余气。'},
+  读书:{public:'御案上常有两本同书，一本留白，一本容他勾画。',private:'旁人若读出不一样的意思，他有时会把空白的那本推过去。'},
+  观画:{public:'御前展画，帝照例先遮题跋，再看画面。',private:'他常问人先看见了哪一处，自己的答案却肯留到最后说。'},
+  赏花:{public:'御苑新花开了，御前照例问花期，少问能开几日宴。',private:'他偶尔去看已经谢了的枝条，想知道来年还会不会从旧节上发芽。'}
+};
+function emperorPortrait(s){
+  const e=s.world&&s.world.emperor;
+  return e&&!e.persona&&Object.hasOwn(EMPEROR_PORTRAITS,e.hobby)?EMPEROR_PORTRAITS[e.hobby]:null;
+}
+const EMPEROR_RUMOR_ASK='（压低声音）近来可听过什么关于陛下的事？';
+function asksAboutEmperor(text){
+  return /陛下|皇帝|皇上|圣上|今上|天子/.test(String(text||''));
+}
+function emperorRumorEntry(raw){
+  if(!raw||typeof raw.text!=='string'||typeof raw.source!=='string')return null;
+  const text=raw.text.trim().slice(0,80),source=raw.source.trim().slice(0,30);
+  return text&&source?{text,source,xun:String(raw.xun||'').slice(0,24)}:null;
+}
+function addEmperorRumor(entries,entry){
+  const key=timelineTextKey(entry.text);
+  if(!key||entries.some(old=>timelineTextKey(old.text)===key))return false;
+  entries.push(entry);
+  if(entries.length>12)entries.shift();
+  return true;
+}
+function emperorRecall(e,limit=14){
+  const memories=Array.isArray(e.memories)?e.memories.filter(Boolean):[];
+  const priority=memories.filter(m=>m.open||m.type==='信物'||m.type==='分歧'||m.type==='和解');
+  const selected=new Set();
+  for(const m of [...priority.filter(m=>m.open).slice(-6),...memories.slice(-7),...priority.slice().reverse(),...memories.slice().reverse()]){
+    if(selected.size>=limit)break;
+    selected.add(m);
+  }
+  return memories.filter(m=>selected.has(m));
+}
 function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由前端补当前旬）
   if(!m||typeof m!=='object')return null;
   const text=String(m.text||'').slice(0,90);if(!text)return null;
@@ -3080,7 +3120,13 @@ function addBiographyEntry(entries,entry){
   const key=timelineTextKey(entry.text);
   if(!key||!entries.some(old=>old&&old.time===entry.time&&old.src===entry.src&&!!old.doubt===!!entry.doubt&&timelineTextKey(old.text)===key))entries.push(entry);
 }
-function trimEmperorMemories(e){if(Array.isArray(e.memories)&&e.memories.length>30)e.memories=e.memories.slice(-30)}
+function trimEmperorMemories(e){
+  if(e.memories.length<=30)return;
+  const newest=e.memories.slice().reverse();
+  const keep=new Set([...newest.filter(m=>m.open),...newest]);
+  const recent=new Set([...keep].slice(0,30));
+  e.memories=e.memories.filter(m=>recent.has(m));
+}
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];

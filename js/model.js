@@ -111,10 +111,12 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.schemes=s.schemes.filter(sc=>sc&&sc.stage!=='已了').slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
       stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80)}));
   }
-  // 恩宠账：体量小全量带；共同经历只留最近 12 条
+  // 恩宠账：普通请求留近况，帝的对话收尾另保留较早的约定与信物。
   if(s.emperor&&typeof s.emperor==='object'){
     const e=Object.assign({},s.emperor);
-    if(Array.isArray(e.memories))e.memories=e.memories.slice(-12).map(m=>Object.assign({},m,{text:String(m.text||'').slice(0,80)}));
+    const withEmperor=emperorInScene()||UI.isEmperorId(sceneWhoHint);
+    e.memories=withEmperor?emperorRecall(e):(Array.isArray(e.memories)?e.memories.slice(-12):[]);
+    delete e.rumors; // 传闻只进相关对话，不能混进已发生的事实
     if(e.absence&&typeof e.absence==='object')e.absence={reason:String(e.absence.reason||'').slice(0,60),since:e.absence.since};
     e.hisState=String(e.hisState||'').slice(0,90);
     out.emperor=e;
@@ -233,6 +235,7 @@ function buildSystem(focusMsg,kind){
     +'\n\n'+disguiseBrief(state) // 本旬易容：旁人只认这张脸，后果记在被冒名者名下
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
+    +(kind==='routine'?'':emperorPortraitBrief())
     +secretsBrief(); // 主控掌握的把柄：信息差经济的硬通货
   return sys.split('<player>').join(String(state.protagonist.name||'主控')); // 帝设变量：player=主控名讳
 }
@@ -240,7 +243,19 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
   if(!state)return '';
   const ps=state.world&&state.world.emperor&&state.world.emperor.persona;
   if(!ps)return '';
-  return '\n\n【帝设·执行】本旬凡有帝出场（召见、偶遇、御前、haremNews 里的御前动静），至少写出一处只属于帝设的可见细节：口癖、惯用手势、固定赏赐或忌讳、对主控的固定称呼与破例边界；不得用“待你温柔/冷淡”代替。帝设与随机性情冲突时，以帝设为先。';
+  return '\n\n【帝设·执行】帝出场时照帝设写。选合时宜的口吻、动作或分寸自然显露，邻近轮次不反复用同一口癖或手势。帝设与随机性情冲突时，以帝设为先。';
+}
+function emperorPortraitBrief(){
+  const portrait=emperorPortrait(state);
+  if(!portrait)return '';
+  return `\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
+}
+function emperorRumorPrompt(){
+  const portrait=emperorPortrait(state);
+  const rumors=(state.emperor?.rumors||[]).map(r=>`${r.source}：${r.text}`);
+  return '\n【问御前见闻】只回答玩家确实问到的事。若宫人有一件新的、可转述的具体见闻，在 scene.emperorRumor 写 {"source":"这句话从谁那里听来","text":"宫人的转述，80字以内，不含来源引语"}，前端会把它接在宫人的话后面，scene.parts 只写她的即时反应或补足玩家另问的事，不重复传闻正文。没有合适的新消息就直说。不得虚构大案、替帝告白、揭出只有帝本人知道的事或把猜测写成确凿事实。'
+    +(portrait?` 可从这件御前见闻入手：${portrait.public}`:' 按帝设与存档找宫人可能知晓的日常细节。')
+    +(rumors.length?` 玩家已听过这些，不再转述：${rumors.join('；')}。`:'');
 }
 function buildMessages(userMsg,opts){
   const noHistory=typeof opts==='boolean'?opts:!!(opts&&opts.noHistory); // 兼容旧的布尔调用（noHistory）
@@ -274,10 +289,13 @@ function buildSettleSystem(){
   return _settleSystem+(sceneCtx&&sceneCtx.chamber?'\n\n'+CHAMBER_MODULE:''); // 侍寝夜话只收场：补一条夜话口径
 }
 function buildSettleMessages(userMsg){
+  const emperorScene=emperorInScene();
   return [{role:'system',content:buildSettleSystem()
-      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state))
+      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state)).split('<player>').join(String(state.protagonist.name||'主控'))
       +'\n\n'+addressBrief(state)
-      +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()},
+      +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()
+      +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
+        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
     {role:'user',content:String(userMsg)+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
 /* 剧情对话 ongoing 轮次专用精简提示词：只带本场对方、主控与相关引线，不带整本世界书与全部存档。
@@ -293,7 +311,7 @@ SCENE_PARTS_RULES,
 '【承接】严格承接用户消息里的本场对话记录，把话题往前推；对方只依据自己的性情、目标、与主控的关系及已知信息回应。',
 '【旧事】soFar 里的 pending（在办与约定）、npcMemories（眼前此人与主控的旧账：哪场当众得失、欠过什么人情的具体事）、leverage（主控握着她的把柄）、items（与他有关的旧物）、emperor.memories（共同经历）都是已经发生的事：给过的信物不再重给，定过的时辰不再重订，答应过的事照办、改口要说明缘由。再提旧事须写成“接着上次说”（如她当众发难过，这次见面她的态度要承那一笔），不得演成“头一回提起”，也不得让同一件事重新走一遍初次安排。npcMemories 与 leverage 是最该翻的料：对话写不出东西时，从旧账与把柄里找 tension，而不是另编新话题；用把柄须见《隐秘与把柄》条（暗示、交易、要挟皆可，用后写 statePatch.secrets={use:["secN"]}）。',
 '【信息】玩家直接问到对方知道的事，必须在本轮给出实质信息：具体名目、缘由、时间、经手人或明确去处。可以害怕、压低声音、提条件，但不能用“谁提谁落不是”“只当没听见”这类空话把话吊住；确实不能说时，须给出具体缘由与下一步可问的人或可查之处。不得凭空发明与存档无关的禁忌或旧案；若引入新的忌讳，必须同时讲清它是什么、为何犯忌、与谁相关。',
-'【戏核】brief 是这场戏的核心问题：玩家要得到/保住什么、谁在阻止、失败失去什么。每轮都让它前进一步，不另起无关小问题，也不能只有问答——每轮至少让事态变一点：有人来、物被拿走、传旨、搜检、证据出现、条件变化。本场若确实没有得失，一句交代即可，不要用追问硬撑。',
+'【戏核】brief 是这场戏的核心问题：玩家要得到/保住什么、谁在阻止、失败失去什么。每轮让它前进一步，不另起无关小问题。私下相处可以只推进关系或了解：一句答得比上回坦诚、把相同的旧事说出新一面、给一个允许靠近或就此打住的回应，都算变化。本场若确实没有得失，一句交代即可，不要用追问硬撑。',
 '【暗流】若本场有 scheme：结果不掷骰。根据玩家本轮的选择、当前局势、对方性格与手段、既有准备推断成败；最终收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch，不得只判输赢不写后果。',
 '【名册】本场开口、在场的妃嫔只能取【本场信息】或存档 npcs 里已有的人；不得临时新造妃嫔姓名与位份（尤其贵妃／妃／嫔），也不得凭剧情需要添一位高位。需要高位出面而名册中没有合适的人，就改成宫人传话或只写“席上几位妃嫔”，不给人名；详见 NPC 档案第 13 条。',
 '【台词】每轮 scene.parts 至少一段 say：对方的原话必须落在 say 的 text 里（动作神态放 act，场面旁白放 narr），不得只写 act 就把台词吞掉，也不得把台词挪去 scene.line。若对方确实一言不发，用一个能表达回应的 act 或 narr（如把单子收回），并照常给接话选项。',
@@ -311,7 +329,7 @@ SCENE_PROGRESS_RULES,
 '【同场】一场对话只在同一日、同一处发生：scene.when 只写当日时辰的推移（如午后→暮色），不得跳到次日、翌日、明日。上一轮已经定下的事（说或不说、去或不去、提或不提），本轮直接按此推进出结果，不得换个日子、换个地方再演一遍准备；要隔日再谈，由玩家结束这场、另外开下一场。',
 '【言行】protagonist.stance 是主控当下的外貌与忌惮档位：对方的措辞、眼神、称呼分寸须据此与位份、关系统一；外貌档位高可写多看一瞬、语气放软，忌惮档位高可写斟酌用词、不敢对视；忌惮低档（无威）则写被轻慢、被打断、被当面试探或敷衍，别替对方留体面。本场至少一处落在具体动作或措辞上（让路、压低声音、把半句话咽回去、当面顶撞），不只是「她有些忌惮」这类形容词；相熟信任者不受忌惮影响。不报数值与档位。',
 '【易容】若【本场信息】disguise 非空，本场所有人都把主控认作 disguise.name（位份、名声、与对方的交情都按她算），不得认出主控本人；台词里不得称主控本名；赏罚、好感与结怨记在被冒名者名下。npc.relationship 是对方与主控的交情，本场不适用。',
-'【帝设】若【本场信息】中 world.emperor.persona 非空，那是玩家亲撰的帝设：凡与帝相关的演绎（本场对话及一切正文），他的言行、口味与待主控的态度都须严格符合帝设，其优先级高于性情词表与既有印象；persona 中的 <player> 已替换为主控姓名，正文里主控仍称“你”。帝每开口一轮，至少落一处帝设的招牌细节（口癖、手势、旧物、称呼或雷区），不得只写“他神色稍缓”。'
+'【帝设】若【本场信息】中 world.emperor.persona 非空，那是玩家亲撰的帝设，优先级高于性情词表与既有印象；正文里主控仍称“你”。帝的措辞、回避和破例要有他的分寸；不必每轮拿出同一个口癖或手势。'
 ].join('\n');
 function buildSceneSystem(who){
   let n=(state.npcs||{})[who];
@@ -361,12 +379,8 @@ function buildSceneSystem(who){
       recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.slice(-5):[])
         .map(h=>`${h&&h.turn?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
       emperor:(isEmp||isChamber)?{
-        memories:(function(){ // 未了的约定优先留住，再补最近几条旧事
-          const all=(em.memories||[]).filter(Boolean);
-          const open=all.filter(m=>m.open).slice(-3),closed=all.filter(m=>!m.open).slice(-3);
-          const seen=new Set();
-          return [...closed,...open].filter(m=>{const k=String(m.xun||'')+String(m.text||'');if(seen.has(k))return false;seen.add(k);return true});
-        })().map(m=>`${m.xun||m.time||''}${m.type?`·${m.type}`:''}：${String(m.text||'').slice(0,40)}${m.open?'（未了）':''}`),
+        memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
+        rumors:dg?[]:(em.rumors||[]).slice(-6),
         hisState:String(em.hisState||'').slice(0,60)||null,
         absence:em.absence?String(em.absence.reason||'').slice(0,40):null
       }:null
@@ -376,7 +390,7 @@ function buildSceneSystem(who){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 保持整场不变，前缀缓存才命中
   };
   return STYLE_CORE+'\n\n'+SCENE_RULES+'\n\n【本场信息】\n'+JSON.stringify(payload)
-    +(isEmp?'　【相对帝】眼前是帝：一切情意走恩宠账第 8 条的相处质感——专属称呼、克制的身体语言、没说出口的话；按当前知心档位定分寸，不许跳档、不许用赏赐代替靠近。':'')
+    +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 恒写该处，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
 }
 

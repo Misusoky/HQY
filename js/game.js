@@ -64,6 +64,9 @@ function tailorScore(item,fabric,tags){
 }
 let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失败时恢复）
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
+function emperorInScene(){
+  return !!(sceneCtx&&(sceneCtx.chamber||UI.isEmperorId(sceneCtx.who)||sceneCtx.cast?.some(who=>UI.isEmperorId(who))));
+}
 let sceneWhoHint=null;        // 本轮剧情的说话人兜底：模型漏写 scene.who 时用拜访对象补上
 let npcFold={};               // NPC 详情各栏的开合状态：面板重绘后仍按玩家上次动过的留着
 /* NPC 详情的一栏：可折叠（默认收起），页高由共用面板定住，开合只影响栏内滚动 */
@@ -175,6 +178,13 @@ function applyPatch(patch,castSet){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
+  if(patch.emperor&&typeof patch.emperor==='object'){
+    for(const field of ['contact','intimacy','memories','absence','hisState']){
+      const key='emperor.'+field;
+      if(Object.hasOwn(patch.emperor,field)&&!Object.hasOwn(patch,key))patch[key]=patch.emperor[field];
+    }
+  }
+  delete patch.emperor; // 御前见闻只从宫人实际说出的传闻入账
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
@@ -1553,7 +1563,7 @@ const Game={
     if(state.location!==home){state.location=home;persistCurrent()} // 在住处吩咐宫人：先把上一场外出留下的地点归位
     this.openScene({eventSource:name,narrative:'',options:[
       {id:'a',text:'（招手让她近前）有件差事要你去办'},
-      {id:'b',text:'（放下手里的东西）近几日宫里有什么风声'},
+      {id:'b',text:EMPEROR_RUMOR_ASK},
       {id:'c',text:'（看她一眼）上回交代的事，办得如何了'},
       {id:'d',text:'（让她坐下说话）闲话几句，看看她的心思'}
     ],scene:{state:'ongoing',line:greet,when:fmtTime(),where:home}});
@@ -2796,9 +2806,10 @@ const Game={
     this.recordLine('sys',line);
     sceneCtx.skillVerdict=`【判定】本场当众考较「${skill}」已由前端掷定：修为 ${val} 对门槛 ${dc}，${win?'成功':'失利'}（临场浮动已计入）。成败是定数：${win?'按从容应对、赢得体面演':'按应对失利、当场折了体面演'}，写出在场诸人的反应与后果；不得翻盘、不得轻描淡写成无事发生，也不得由你另定胜负。收场结算时：${win?`若本场凭这一手把事办成，在 statePatch 写 "protagonist.skills.${skill}" 加 1—2（实练长进）`:'失利不加才艺，只写失利的代价'}。`;
   },
-  sceneContextBlock(){ // 本场已发生对话与已确认事项，供模型承接；只取最近 10 句且每句截断
+  sceneContextBlock(){ // 帝在场的长谈保留更长原话，其他场景继续用短窗口
     if(!sceneCtx)return '';
-    const lines=sceneCtx.lines.length?sceneCtx.lines.slice(-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,80)}`).join('\n'):'';
+    const withEmperor=emperorInScene();
+    const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     return (lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已确认】\n${led.map(x=>'·'+x).join('\n')}\n以上都已交代清楚或已有结论：不得再问、不得换个说法重提，也不要让玩家重复表态。\n`:'')
@@ -2872,7 +2883,8 @@ const Game={
       }
       else if(sc.line)this.sayLine(sc.line);
       else if(narr)this.sayNarrative(p.narrative,true);
-      const hasText=!!(parts||sc.line||narr);
+      const rumor=sceneCtx?.maid&&sceneCtx.who===sceneCtx.brief.opponent&&this.recordEmperorRumor(sc,choice);
+      const hasText=!!(parts||sc.line||narr||rumor);
       let fresh=sopts;
       if(sceneCtx&&sopts.length){ // 重复选项不再端出来
         const seen=sceneCtx.offered||[];
@@ -2893,6 +2905,20 @@ const Game={
       this.handleCallErr(e);
     });
   },
+  recordEmperorRumor(sc,choice){
+    if(!asksAboutEmperor(choice)||disguiseActive(state)||!state.emperor)return false;
+    const entry=emperorRumorEntry(sc.emperorRumor);
+    if(!entry)return false;
+    entry.xun=fmtTime();
+    const rumors=state.emperor.rumors||(state.emperor.rumors=[]);
+    if(!addEmperorRumor(rumors,entry))return false;
+    const line=`${entry.source}说，${entry.text}`;
+    this.bubble('npc',sceneCtx.who,line);
+    sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line});
+    persistCurrent();
+    markSafe();
+    return true;
+  },
   sceneRound(choice){
     if(!sceneCtx)return;
     sceneCtx.resolveRetried=false;
@@ -2903,6 +2929,7 @@ const Game={
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并从 statePatch.pending 移除；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
     const maidNote=sceneCtx.maid?'本场是主控在住处吩咐宫女：scene.state 只写 "ongoing"，不得自行 resolve 或 wrap 收场；只有玩家点「结束对话」时才结算。'+maidPendNote+'主控交代具体差事（采买、传话、留意动静等）时：她至多提一句现实顾虑，随即领命应下、复述要领，不得反复追问请示；主控已解答她的顾虑后，她应领命，不得再抛新问题。':'';
+    const rumorNote=sceneCtx.maid&&sceneCtx.who===sceneCtx.brief.opponent&&asksAboutEmperor(choice)&&!disguiseActive(state)?emperorRumorPrompt():'';
     const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
     const b=sceneCtx.brief;
     const banquet=!!sceneCtx.banquet;
@@ -2963,9 +2990,8 @@ const Game={
     const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
     const relNote=relCue(sceneCtx.who);
     let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（逐条累积已确认的事）与 两项接话选项（按【选项写法】）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人必须回应玩家这一轮的言行，不能不作答就走；话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}`+this.sceneContextBlock();
-    if(sceneCtx.chamber)msg=msg.replace(/她/g,'帝');
     if(sceneCtx)sceneCtx.wantWho=addressee?addressee.id:null; // 玩家当面叫到谁：这一轮若那人应了声，就把对话人换过去
-    this.requestScene(msg,choice,MAX_OUTPUT_TOKENS,true,true); // 正常接话轮永不结算：聊多久由玩家决定，点「结束对话」才收场
+    this.requestScene(msg+rumorNote,choice,MAX_OUTPUT_TOKENS,true,true); // 正常接话轮永不结算：聊多久由玩家决定，点「结束对话」才收场
   },
   sceneEnd(){ // 玩家主动结束：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;

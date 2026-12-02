@@ -1501,9 +1501,11 @@ const UI={
       (e.absence&&e.absence.reason)?`<div class="sheet-note" style="color:var(--cinnabar)">久未召见：${esc(e.absence.reason)}。</div>`:''
     ].join('');
     const list=mems.slice(0,10).map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')} <span class="tag">${esc(m.type||'共历')}</span>${m.open?' <span class="tag t-rumor">未了</span>':''}</div>${esc(m.text)}</div>`).join('');
-    const more=mems.length>10?`<div class="sheet-note">更早还有 ${mems.length-10} 条，往后正文里自会提起。</div>`:'';
+    const more=mems.length>10?`<div class="sheet-note">更早还有 ${mems.length-10} 条。</div>`:'';
+    const rumors=[...(e.rumors||[])].reverse().map(r=>`<div class="tl-item"><div class="tl-time">${esc(r.xun)} · ${esc(r.source)} <span class="tag t-rumor">传闻·存疑</span></div>${esc(r.text)}</div>`).join('');
     return npcFoldSec(id,'知心','知心',rows
       +(list?`<div class="tl" style="margin-top:8px">${list}</div>${more}`:'<div class="sheet-note">尚无共同经历。</div>'))
+      +(rumors?npcFoldSec(id,'御前见闻','御前见闻',`<div class="tl">${rumors}</div>`):'')
       +(persona?npcFoldSec(id,'帝设','帝设（你所撰）',`<div class="sheet-note" style="white-space:pre-wrap;line-height:1.8">${esc(persona)}</div><div class="sheet-note">「移性符」每件可改一次。</div>`):'');
   },
   npcRowHtml(who,onclick){
