@@ -260,7 +260,7 @@ const UI={
       :gongPane==='邀请'?this.inviteHtml()
       :gongPane==='眼线'?this.gongSpiesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav">${tab('行事','行事')}${tab('承宠','承宠')}${tab('吩咐','吩咐')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('吩咐','吩咐')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -1139,8 +1139,12 @@ const UI={
   },
   renderSheet(name,param,keepScroll){
     if(name==='吩咐'){gongPane='吩咐';name='宫务'}
-    $('#sheetTitle').textContent=name;
-    const B=$('#sheetBody');
+    const title=$('#sheetTitle'),B=$('#sheetBody');
+    const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
+    const oldMarker=oldNav?.querySelector('.sheet-tab-marker');
+    const previous=oldMarker?.getBoundingClientRect();
+    const keepFocus=oldNav?.contains(document.activeElement);
+    title.textContent=name;
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
@@ -1191,6 +1195,26 @@ const UI={
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     if(!keepScroll)B.scrollTop=0;
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
+    const nav=B.querySelector('[data-slide-tabs]');
+    const tab=nav?.querySelector('button.on');
+    if(tab)this.slideSheetTab(nav,tab,previous,oldNav?.scrollTop||0,keepFocus);
+  },
+  slideSheetTab(nav,tab,previous,scroll,keepFocus){
+    nav.scrollTop=scroll;
+    const box=nav.getBoundingClientRect(),target=tab.getBoundingClientRect();
+    const marker=document.createElement('span');
+    marker.className='sheet-tab-marker';
+    marker.setAttribute('aria-hidden','true');
+    marker.style.inset=`${target.top-box.top+nav.scrollTop}px auto auto ${target.left-box.left}px`;
+    marker.style.width=target.width+'px';
+    marker.style.height=target.height+'px';
+    nav.append(marker);
+    nav.classList.add('has-slide-marker');
+    if(keepFocus)tab.focus({preventScroll:true});
+    if(!previous||!target.width||!matchMedia('(prefers-reduced-motion:no-preference)').matches)return;
+    const x=previous.left-target.left,y=previous.top-target.top;
+    const scale=previous.width/target.width;
+    if(x||y||scale!==1)marker.animate([{transform:`translate(${x}px,${y}px) scaleX(${scale})`},{transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
   },
   goSheet(name,param){this.sheetStack.push($('#sheetTitle').textContent);this.renderSheet(name,param)},
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
@@ -1642,7 +1666,7 @@ const UI={
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?(bagPane==='fabric'?esc(it.count)+' 匹':'×'+esc(it.count)):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
-    return h+`<div class="sheet-split"><div class="sheet-snav bag-nav">${tabs}</div><div class="sheet-spane">
+    return h+`<div class="sheet-split"><div class="sheet-snav bag-nav" data-slide-tabs>${tabs}</div><div class="sheet-spane">
       ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
@@ -2043,7 +2067,7 @@ const UI={
   },
   gongpuSeg(){
     const b=(k,label)=>`<button class="seg ${gongpuPane===k?'on':''}" onclick="UI.setGongpuPane('${k}')">${label}</button>`;
-    return `<div class="segline gongpu-seg">${b('人物','人物')}${b('派系','派系')}${this.ruleInfoButton('faction','派系规则')}</div>`;
+    return `<div class="segline gongpu-seg" data-slide-tabs>${b('人物','人物')}${b('派系','派系')}${this.ruleInfoButton('faction','派系规则')}</div>`;
   },
   setGongpuPane(p){gongpuPane=(p==='派系')?'派系':'人物';UI.renderSheet('宫谱')},
   sheetNpcs(){
@@ -2192,7 +2216,7 @@ const UI={
       <div class="sheet-note">自动档在每次本旬结算后更新；导入会直接覆盖当前进度，操作前请确认。</div>`;
   },
   sheetSettings(){
-    return `<div class="setnav">
+    return `<div class="setnav" data-slide-tabs>
       <button class="${setPane==='存档'?'on':''}" onclick="Game.switchSetPane('存档')">存档</button>
       <button class="${setPane==='API'?'on':''}" onclick="Game.switchSetPane('API')">API 设置</button>
       <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
