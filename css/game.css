@@ -703,11 +703,10 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-opt.on{border-color:var(--cinnabar);box-shadow:inset 3px 0 0 var(--cinnabar);background:var(--card)}
 .chat-warn{font-family:var(--sans);font-size:11px;line-height:1.5;color:var(--cinnabar);background:rgba(166,58,46,.06);border:1px solid rgba(166,58,46,.25);border-radius:2px;padding:5px 10px}
 .chat-act{display:flex;gap:8px;align-items:flex-end}
-.act-chip{flex:none;min-height:44px;display:inline-flex;align-items:center;border:1px solid var(--cinnabar);border-radius:2px;background:var(--grain),color-mix(in srgb,var(--card) 88%,transparent);color:var(--cinnabar);font-size:13px;letter-spacing:.1em;padding:0 10px}
-.act-chip:active{transform:translateY(1px)}
-.chat-act input,.chat-act textarea{flex:1;min-width:0;min-height:44px;border:1px solid var(--line-strong);border-radius:2px;background:var(--paper);padding:0 16px;font-size:15px;outline:none}
-.chat-act textarea{min-height:calc(3em + 16px);padding:8px 16px;line-height:1.5;resize:none;font-family:var(--serif);-webkit-appearance:none}
-.chat-act input:focus,.chat-act textarea:focus{border-color:var(--gold)}
+.chat-compose{flex:1;min-width:0;display:flex;flex-direction:column;border:1px solid var(--line-strong);border-radius:2px;background:var(--paper)}
+.chat-compose:focus-within{border-color:var(--gold)}
+.act-chip{display:block;width:100%;border:0;background:none;color:var(--emphasis);font-size:15px;line-height:1.5;text-align:left;overflow-wrap:anywhere;padding:8px 16px 0}
+.chat-act textarea{width:100%;min-height:calc(3em + 16px);border:0;background:transparent;padding:8px 16px;font-size:15px;outline:none;line-height:1.5;resize:none;font-family:var(--serif);-webkit-appearance:none}
 .chat-act .go{flex:none;min-width:64px;min-height:44px;border-radius:2px;border:1px solid var(--action);background:var(--action);color:#fff8ed;font-size:14px;letter-spacing:.1em}
 .chat-act .go:active{transform:translateY(1px)}
 .chat-act .go:disabled{background:var(--paper-deep);color:var(--ink-soft);border-color:var(--line-strong)}

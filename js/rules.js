@@ -1197,14 +1197,20 @@ function rankLadder(s){
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
   ].map(x=>(x.ok=x.have>=x.need,x));
   const met=items.filter(x=>x.ok).length;
-  const win=rankWindowAt(now),nextWinIn=nextRankWindow(now);
+  const win=rankWindowAt(now);
+  const currentWindow=win.open&&prog.usedWindow!==now;
+  const savedWindow=prog.deferredWindow;
+  const deferredWindow=Number.isInteger(savedWindow)&&savedWindow<now&&rankWindowAt(savedWindow).open&&prog.usedWindow!==savedWindow;
+  const windowSerial=currentWindow?now:deferredWindow?savedWindow:null;
+  const windowOpen=windowSerial!==null;
+  const nextWinIn=currentWindow?0:1+nextRankWindow(now+1);
   const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
   const breakAge=turn-Number(prog.breakTurn);
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
   const ok=!!next&&met>=gate.need;
-  const canPush=ok&&(win.open||breakOpen)&&lastPush<turn&&!disguiseActive(st);
+  const canPush=ok&&(windowOpen||breakOpen)&&prog.rankChangedTurn!==turn&&!disguiseActive(st);
   return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
-    windowOpen:!!win.open,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
+    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};
@@ -1237,7 +1243,7 @@ function rankBrief(s){
     if(!canNow){
       lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
     }else if(turn-L.lastPush>=1){
-      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着':'，本旬正是季末晋位窗口'}：晋位由前端直接下册命（位份页「争取晋位」），本旬不必另开与帝的对话，也不要写 protagonist.rank。可写宫中听见风声、谁在拟名单、谁不情愿、谁在等消息，把册命的来由铺出来；册命本身由弹窗呈现。被压住时写清阻力（谁、为什么、下一步找谁），并写 rankPush=true 与 rankBlock。`);
+      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着':(L.windowSerial===xunSerial(st.time)?'，本旬正是季末晋位窗口':'，上次晋位窗口的机会仍在')}：晋位由前端直接下册命（位份页「争取晋位」），本旬不必另开与帝的对话，也不要写 protagonist.rank。可写宫中听见风声、谁在拟名单、谁不情愿、谁在等消息，把册命的来由铺出来；册命本身由弹窗呈现。被压住时写清阻力（谁、为什么、下一步找谁），并写 rankPush=true 与 rankBlock。`);
     }else{
       lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
     }
