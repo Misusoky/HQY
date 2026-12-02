@@ -363,7 +363,7 @@ function normalizeState(s){
   if(typeof capDoingPlots==='function')capDoingPlots(s.plots,xunSerial(s.time)); // 正在办理最多三件：旧档多出来的退回传闻
   if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
-  s.interludeMeta=(s.interludeMeta&&typeof s.interludeMeta==='object')?s.interludeMeta:{turn:-1,last:{},seen:{}}; // 本旬插曲：已出的牌与冷却
+  delete s.interludeMeta; // 清理旧档的插曲抽牌记录
   if(s.disguise&&typeof s.disguise==='object'){ // 易容：只在本旬有效；旧档或跨旬残留一律作废
     if(!s.disguise.name||Number(s.disguise.turn)!==Number(s.turn))delete s.disguise;
   }else if(s.disguise)delete s.disguise;

@@ -139,11 +139,9 @@ const UI={
     const news=filterText(payload.haremNews||'');
     const todo=(payload.todo&&payload.todo.length)?`<div class="todo"><b>待续</b>　${esc(payload.todo.join('；'))}</div>`:'';
     const title=meta.choice?`<div class="card-title">应对</div>`:'';
-    const itl=(typeof Game!=='undefined'&&Game._lastInterlude)||null;
-    const itlTag=itl?`<span class="itag on" style="margin-left:6px">插曲·${esc(itl.card.title)}</span>`:'';
     this.pushCard(`<article class="turncard">
       <div class="card-head"><div>
-        <div class="card-focus">${meta.choice?'当场应对 ·':'本旬安排 · '}<b>${esc(meta.focus)}</b>${itlTag}</div>${title}</div>
+        <div class="card-focus">${meta.choice?'当场应对 ·':'本旬安排 · '}<b>${esc(meta.focus)}</b></div>${title}</div>
         ${this.seal()}</div>
       <div class="card-body">${esc(filterText(payload.narrative))}</div>
       ${news?`<div class="news"><b>后宫动态</b>${esc(news)}</div>`:''}

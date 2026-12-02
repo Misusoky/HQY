@@ -1842,7 +1842,6 @@ const Game={
     this.maybeIncomingVisit(); // 精力落到阈值：可能有人登门
   },
   round1(msg,focus,cost,opts){
-    Game._lastInterlude=null; // 每次行动重置：本旬插曲只在抽中的那一轮挂出去
     ensureXunBook(); // 先记本旬起点，再发起行动
     const schemeNotes=schemeTick(); // 暗流账：每旬只跑一次；旬首已跑过则此处为空
     for(const n of schemeNotes){
@@ -1865,18 +1864,11 @@ const Game={
     Game._lastAdj=adj;Game._lastFocus=focus; // 供剧情场景收尾与纪事摘要
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
-    // 本旬插曲：只在大戏之外抽；拜访、来客、节宴、求师、偶遇等自带说话人的场次不抽
     const bigEvent=!!(adj.hit||adj.target||adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
-    const itl=(!bigEvent&&!sceneLike)?drawInterlude(state,{focus,bigEvent:false}):null;
-    if(itl){ // 插曲紧跟主控的安排：它是本旬的正事，不是附在别的剧情后面的一句
-      Game._lastInterlude=itl;
-      adj.text=String(adj.text||'').replace(/本旬剧情骰未命中[^\n]*/,'本旬剧情骰未命中：本旬只有下面这张插曲要演，不许另起别的剧情，也不许只顺带提一句。');
-      msg+='\n'+interludePromptOf(itl);
-    }
     if(adj.text)msg+='\n'+adj.text;
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
-    const noScene=!bigEvent&&!sceneLike&&!itl&&!(opts&&opts.forceScene);
+    const noScene=!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>{
@@ -1970,25 +1962,13 @@ const Game={
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         this.backHome(); // 散步、赴宴等一过性外出到此收束：地点归回本宫住处
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
-        const itl=Game._lastInterlude;
-        UI.actResult(focus+(itl?` · 插曲「${itl.card.title}」`:''),filterText(p.narrative),(opts&&opts.foodDeltas)||[]); // 结果弹窗只讲本旬做了什么：待续归局面页，不在弹窗末尾重复
+        UI.actResult(focus,filterText(p.narrative),(opts&&opts.foodDeltas)||[]); // 待续归局面页，不在结果弹窗重复
       }
     };
     callModel(msg,{kind:reqKind}).then(raw=>{
       const p0=parsePayload(raw);
-      const itlMiss=this._interludeMissed(p0); // 插曲被写成一句闲笔或干脆没演：先按插曲纠正，它同时要求 event 牌进对话
-      if(itlMiss){
-        const card=itlMiss.card;
-        const mode=itlMiss.event
-          ?'用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 写在场的人，scene.parts 写对方的动作与第一句话，顶层 options 给两项接话选项），hasEvent=true，停下等玩家应对、不结算后果'
-          :'给它单独一整段（不少于 80 字）写出来——具体的人、声响、光线、手上在做什么，不要用一句话带过；hasEvent=false，不给选项';
-        const fixMsg=msg+`\n【纠正】上一版没有演出本旬插曲「${card.title}」（${itlMiss.hook}）：本旬就这一段事，你却另写了别的，或只顺带提了一句。请重写完整 JSON：正文以这张插曲为主，${mode}；主控原定的「${focus}」一句交代即可，不得改掉，也不得另起别的剧情。`;
-        lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
-        UI.showBusy('铺排中','正在重写这段插曲……',true);
-        return callModel(fixMsg,{kind:'event'}).then(raw2=>settle(parsePayload(raw2)));
-      }
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
-      const noEvent=(((this._eventMandated(adj)||(this._lastInterlude&&this._lastInterlude.event))&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!p0.hasEvent; // 裁决或插曲要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
+      const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!p0.hasEvent; // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
       if(noEvent){
         const fixMsg=msg+`\n【纠正】前端剧情裁决已裁定本旬必须触发剧情（${this._mandateText(adj,opts)}），你却输出 hasEvent=false。请重新输出完整 JSON：hasEvent=true，用剧情对话 scene 结构呈现本轮剧情（scene.state="ongoing"、scene.parts 按语义分段：act 写对方动作神态，say 写对方台词，quote 写转述他人原话，narr 只写其他人物与客观场面，台词都不带引号、不按标点硬切；顶层 options 给两项接话选项），停下等待玩家应对、不结算后果；本旬养成过程简要并入 narrative。`;
         lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
@@ -2067,26 +2047,12 @@ const Game={
       ||/[？?]/.test(said)&&/会不会|可会|识不识字|认不认得|手巧不巧|你会[^。！？\n]{0,4}(写字|针线|绣|认路)/.test(said);
     return demand?who:'';
   },
-  /* 本旬插曲有没有真的演出来：牌面自带几个关键词，正文/气泡/选项里一个都没有，就是被略过了 */
-  _interludeMissed(p){
-    const itl=Game._lastInterlude;
-    if(!itl||!itl.card||!itl.card.keys||!p)return null;
-    if(Game._interludeRetried===state.turn)return null; // 一旬只重写一次，别和模型拉锯
-    const parts=(this.sceneParts(p.scene)||[]).map(x=>`${x.who||''}${x.text||''}`).join(' ');
-    const opts=Array.isArray(p.options)?p.options.map(o=>String((o&&o.text)||o||'')).join(' '):'';
-    const text=`${p.narrative||''} ${parts} ${opts}`;
-    if(itl.card.keys.test(text))return null;
-    Game._interludeRetried=state.turn;
-    return itl;
-  },
   /* 空话体检：超长、套话密度高或结尾总结，返回需要纠正的凭据；只在本旬第一次生成后查一次，重写不再查 */
   /* 剧情触发判定辅助：裁决是否强制本旬出剧情（到期/超期/剧情骰命中/主线断档/御花园偶遇） */
   _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||(adj.fest&&!adj.festSoft)||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.hit||adj.mainPub||adj.gardenMeet||adj.empDue||adj.factionNow))},
   _mandateText(adj,opts){
     if(!adj)return '';
     const names=[];
-    const itl=this._lastInterlude;
-    if(itl&&itl.event)names.push(`本旬插曲「${itl.card.title}」须当场应对`);
     names.push(...[...(adj.overdue||[]),...(adj.due||[])].map(p=>`「${p.title}」到期须兑现`));
     if(adj.schemeFire&&adj.schemeFire.length)names.push(adj.schemeFire.map(s=>`「${s.who}」发难须当旬应对`).join('；'));
     if(adj.fest&&!adj.festSoft)names.push(`固定节宴「${adj.fest.name}」须当旬演出`);
@@ -2173,9 +2139,7 @@ const Game={
     const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
     const title=scheme?scheme.who:((adj.fest&&!adj.festSoft)?adj.fest.name:(shownPlot?shownPlot.title:(adj.seed?adj.seed.title:(who==='宫中来人'?'事发':who))));
     $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title)));
-    const itl=Game._lastInterlude;
     const incHtml=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')
-      +(itl?`<div style="margin-bottom:8px"><span class="itag on">本旬插曲·${esc(itl.card.title)}</span></div>`:'')
       +(setupTail&&setupTail!==lead?`<div style="line-height:1.9;margin-bottom:8px">${esc(setupTail)}</div>`:'')
       +`<div style="line-height:1.9">${esc(lead)}</div>`;
     $('#incBody').innerHTML=UI.markHtml(incHtml);
