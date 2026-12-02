@@ -2403,11 +2403,54 @@ function npcLifePrepare(){
   // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
   const ready=ids.filter(id=>(state.npcs[id].lifeArc?.due||0)<=turn)
     .sort((a,b)=>(state.npcs[a].lifeArc?.touched??-1)-(state.npcs[b].lifeArc?.touched??-1));
-  const inProgress=ready.find(id=>state.npcs[id].lifeArc?.next);
-  book.slots=[...new Set([inProgress,...ready].filter(Boolean))].slice(0,2);
+  const continuing=ready.filter(id=>state.npcs[id].lifeArc?.next);
+  const newcomer=ready.find(id=>!state.npcs[id].lifeArc?.next);
+  book.slots=[...continuing.slice(0,2)];
+  if(newcomer&&book.slots.length<2)book.slots.push(newcomer);
+  book.fixedSlots={};
+  for(const id of book.slots){
+    const arc=state.npcs[id].lifeArc;
+    const fixed=arc?.next?npcLifeFixed(arc.fixed):npcLifePickFixed(id,book);
+    if(fixed)book.fixedSlots[id]=fixed.id;
+  }
   book.turn=turn;
   book.slotRevisions=Object.fromEntries(book.slots.map(id=>[id,state.npcs[id].lifeArc?.rev||0]));
   return book;
+}
+function npcLifeFixed(key){return FIXED_NPC_LIFE.find(story=>story.id===key)}
+function npcLifePickFixed(id,book){
+  if(loadSettings().apiKey&&(book.fixedStarts||0)>=7*(1+Math.floor((book.freeStarts||0)/3)))return null;
+  const history=book.fixedHistory||[];
+  return FIXED_NPC_LIFE.filter(story=>
+    !history.some(row=>row.npc===id&&row.story===story.id)&&
+    !Object.entries(state.npcs).some(([who,n])=>npcLifeEligible(who,n)&&n.lifeArc?.next&&n.lifeArc.fixed===story.id))
+    .sort((a,b)=>history.filter(row=>row.story===a.id).length-history.filter(row=>row.story===b.id).length)[0];
+}
+function npcLifeAdvanceFixed(id,story,choice){
+  const arc=state.npcs[id].lifeArc;
+  const continuing=arc?.next&&arc.fixed===story.id;
+  const step=continuing?arc.steps+1:1;
+  if(choice&&(step!==3||!Object.hasOwn(story.choices,choice)))return false;
+  const ending=choice||'default';
+  const row={topic:story.topic,goal:story.goal,wait:1};
+  if(step===1)Object.assign(row,{fact:story.opening,observed:story.opening,next:'等后续消息'});
+  else if(step===2)Object.assign(row,{fact:story.middle,observed:story.observed||story.middle,next:'等当事人拿定主意',meeting:story.meeting,wait:2});
+  else Object.assign(row,{fact:story.endings[ending],observed:story.endings[ending]});
+  if(!npcLifeApplyStep(id,row,story.id))return false;
+  const book=npcLifeBook();
+  if(step===1)(book.fixedHistory??=[]).push({npc:id,story:story.id});
+  if(step>=3){
+    (book.fixedResults??=[]).push({npc:id,story:story.id,ending,turn:state.turn});
+    if(story.id==='crabapple'&&choice)book.emperorMemory={choice,text:story.endings[ending],suggestion:story.choices[choice]};
+    if(story.id==='polo'||(story.id==='release'&&ending!=='stay')){
+      npcLifeIssue(id,'暗流/'+story.id,'说起'+npcLifeName(id)+'宫里的事，'+row.observed);
+    }
+  }
+  return true;
+}
+function npcLifeFixedResults(id){
+  return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
+    .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
@@ -2431,18 +2474,19 @@ function npcLifeReadNews(entries){
 function npcLifePrompt(){
   const book=npcLifeBook();
   if(book.turn!==state.turn||book.resolved===book.turn||!book.slots.length)return '';
-  const rows=book.slots.filter(id=>npcLifeEligible(id)).map(id=>{
+  const rows=book.slots.filter(id=>npcLifeEligible(id)&&!book.fixedSlots?.[id]&&!npcLifeFixed(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed)).map(id=>{
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
     const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
     return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,
       favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
-      ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),legacy:a.rev?undefined:n.arc};
+      ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
   });
+  if(!rows.length)return '';
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,n.rank,npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
-  return '\n【妃嫔暗账·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；不要总回到献礼、旧账或份例。\n'
+  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开固定暗流的宫女出宫、老海棠和马球替补。\n'
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
@@ -2451,7 +2495,7 @@ function npcLifePrompt(){
 function npcLifeText(raw,max){
   return typeof raw==='string'?filterText(raw).replace(/\s+/g,' ').trim().slice(0,max):'';
 }
-function npcLifeApplyStep(id,row){
+function npcLifeApplyStep(id,row,fixed){
   const n=state.npcs[id],a=n.lifeArc||{},turn=state.turn||0;
   const steps=a.next?(a.steps||1)+1:1;
   const fact=npcLifeText(row.fact,72),next=steps<NPC_LIFE_MAX_STEPS?npcLifeText(row.next,56):'';
@@ -2459,7 +2503,7 @@ function npcLifeApplyStep(id,row){
   const observed=npcLifeText(row.observed,60);
   const topic=a.next?a.topic:row.topic,goal=a.next?a.goal:npcLifeText(row.goal,54);
   if(!goal||!NPC_LIFE_TOPICS.includes(topic)||fact.length<8||NPC_LIFE_OFFSTAGE.test([fact,next,goal,observed].join(' ')))return false;
-  if(!a.next&&a.recentTopics?.slice(-2).includes(topic))return false;
+  if(!fixed&&!a.next&&(a.recentTopics?.slice(-2).includes(topic)||BOOKKEEPING_RE.test([goal,fact,next].join(' '))))return false;
   const key=timelineTextKey(fact);
   if(!key||(a.facts||[]).some(old=>timelineTextKey(old)===key))return false;
   const others=[...new Set((Array.isArray(row.others)?row.others:[])
@@ -2470,6 +2514,7 @@ function npcLifeApplyStep(id,row){
   n.lifeArc=Object.assign(a,{rev:(a.rev||0)+1,arc,touched:turn,due:turn+Math.max(1,Math.min(3,Math.round(Number(row.wait))||1)),
     topic,goal,steps,next,others,observed,observedTurn:observed?turn:null,meeting:NPC_LIFE_OFFSTAGE.test(meeting)?'':meeting,
     facts:[...(a.facts||[]),fact].slice(-5)});
+  if(steps===1)a.fixed=fixed||null;
   if(!a.recentTopics?.includes(topic))a.recentTopics=[...(a.recentTopics||[]),topic].slice(-3);
   n.arc=fact;
   if(contact&&['交好','结怨'].includes(row.effect)){
@@ -2513,9 +2558,20 @@ function npcLifeResolve(){
   const book=npcLifeBook(),turn=state.turn||0;
   if(book.turn!==turn||book.resolved===turn)return;
   const slots=new Set(book.slots.filter(id=>npcLifeEligible(id)&&(state.npcs[id].lifeArc?.rev||0)===(book.slotRevisions?.[id]||0)));
+  for(const id of slots){
+    const story=npcLifeFixed(book.fixedSlots?.[id]||(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed));
+    if(!story)continue;
+    const starting=!state.npcs[id].lifeArc?.next;
+    if(npcLifeAdvanceFixed(id,story)&&starting)book.fixedStarts=(book.fixedStarts||0)+1;
+    slots.delete(id);
+  }
   for(const row of book.proposals||[]){
     if(!row||!slots.has(row.npc))continue;
-    if(npcLifeApplyStep(row.npc,row))slots.delete(row.npc);
+    const starting=!state.npcs[row.npc].lifeArc?.next;
+    if(npcLifeApplyStep(row.npc,row)){
+      if(starting)book.freeStarts=(book.freeStarts||0)+1;
+      slots.delete(row.npc);
+    }
   }
   for(const id of slots){ // 漏写时保留前情，空出的名额下一旬给别人；过两个旬首可再续。
     const n=state.npcs[id];
@@ -2608,7 +2664,7 @@ function npcLifeMeeting(id){
   const a=state.npcs?.[id]?.lifeArc;
   if(!a?.meeting||a.due<=state.turn||disguiseActive(state))return null;
   const observed=npcLifeObservation(state.npcs[id]);
-  return observed?{npc:id,rev:a.rev,opening:a.meeting,observed}:null;
+  return observed?{npc:id,rev:a.rev,opening:a.meeting,observed,fixed:a.fixed}:null;
 }
 function npcLifeObservation(n){
   const a=n?.lifeArc,elapsed=state.turn-a?.observedTurn;

@@ -253,8 +253,10 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
 }
 function emperorPortraitBrief(){
   const portrait=emperorPortrait(state);
-  if(!portrait)return '';
-  return `\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
+  const memory=state.npcLife?.emperorMemory;
+  const tree=memory&&!disguiseActive(state)?'\n【海棠旧事·帝知道】主控曾托人转达这个主意：'+memory.suggestion+'。结果：'+memory.text+' 有合适时机可以提起，不写成主控当面说过的话。':'';
+  if(!portrait)return tree;
+  return tree+`\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
 }
 function npcRumorTopics(choice){
   if(!sceneCtx||disguiseActive(state))return [];
@@ -337,7 +339,8 @@ function buildSettleMessages(userMsg){
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
         '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
-    {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?
+    {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
+      '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
       +'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
@@ -412,6 +415,11 @@ function buildSceneSystem(who){
     address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
+    fixedPast:npcLifeFixedResults(who),
+    fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
+      opening:sceneCtx.lifeMeeting.opening,
+      note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
+    }:undefined,
     recentFacts:(state.recentConfirmedFacts||[]).slice(-3),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{

@@ -163,15 +163,32 @@ function recordNpcLifeSpies(){
     recordNpcActivity(id,a.observed,'眼线');
   }
 }
+function fixedLifeChoiceSent(story,lines){
+  const choices=Object.entries(story.choices);
+  for(const line of lines){
+    if(line.who!=='me')continue;
+    const picked=choices.find(([,text])=>line.text==='（'+text+'）');
+    if(picked)return picked[0];
+  }
+  return '';
+}
 function recordNpcLifeChoice(row){
   const meeting=sceneCtx?.lifeMeeting;
-  if(!meeting||!row||row.npc!==meeting.npc||
+  if(!meeting||
     !sceneCtx.lines.some(line=>line.who==='npc'&&canonicalSceneWho(line.name||sceneCtx.who)===meeting.npc)||
     !sceneCtx.lines.some(line=>line.who==='me'))return;
   const n=state.npcs[meeting.npc];
   if(n.lifeArc?.rev!==meeting.rev||!npcLifeEligible(meeting.npc))return;
-  if(npcLifeApplyStep(meeting.npc,row)){
-    recordNpcActivity(meeting.npc,n.lifeArc.observed||row.fact,'亲见');
+  const fixed=npcLifeFixed(meeting.fixed);
+  let applied=false;
+  if(fixed){
+    const choice=fixedLifeChoiceSent(fixed,sceneCtx.lines);
+    if(choice)applied=npcLifeAdvanceFixed(meeting.npc,fixed,choice);
+  }else if(row?.npc===meeting.npc){
+    applied=npcLifeApplyStep(meeting.npc,row);
+  }
+  if(applied){
+    recordNpcActivity(meeting.npc,n.lifeArc.observed||row?.fact,'亲见');
     npcLifeRankReview();
     recordNpcLifeSpies();
   }
@@ -2042,6 +2059,8 @@ const Game={
     const lifeMeeting=meetingWho&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length&&!adj.fest
       ?npcLifeMeeting(canonicalSceneWho(meetingWho)):null;
     if(lifeMeeting){
+      const fixed=npcLifeFixed(lifeMeeting.fixed);
+      if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
       msg+=`\n【相遇·对方的近况】如果当场见人且地点与时机合得上，围绕此人已在做的事展开：${lifeMeeting.opening}。来访者也可以顺势提一嘴，按亲疏决定透露多少。两项接话允许玩家问或自己提议帮忙，也允许只打个招呼；别因主控在场就预定结局。只有真演了这件事才在 scene.npcLifeMeeting 写 true。情况不合就照常照面，勿另编一桩案子。`;
     }
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
@@ -2715,7 +2734,10 @@ const Game={
   },
   renderSceneOpts(options){
     phase='EVENT_CHOICE';
-    const list=(options||[]).slice(0,2); // 接话选项只留两项：两项须态度与应对不同
+    const fixed=npcLifeFixed(sceneCtx?.lifeMeeting?.fixed);
+    const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
+      ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
+    const list=(fixedOptions||options||[]).slice(0,2);
     if(sceneCtx){
       sceneCtx.lastOptions=list;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
