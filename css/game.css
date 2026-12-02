@@ -299,6 +299,14 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-snav button{flex:none;min-height:44px;box-shadow:inset -1px 0 var(--line);background:transparent;color:var(--ink-soft);font-size:14px;letter-spacing:.06em}
 .sheet-snav button:hover{background:var(--paper-deep)}
 .sheet-snav button.on{background:var(--delta-up);box-shadow:inset -2px 0 var(--cinnabar);color:var(--cinnabar)}
+.sliding-snav{position:relative;isolation:isolate;--nav-row:44px;--nav-gap:3px;--nav-top:16px;gap:var(--nav-gap);padding-top:var(--nav-top)}
+.sliding-snav::before{content:"";position:absolute;top:var(--nav-top);inset-inline:0;height:var(--nav-row);background:var(--delta-up);box-shadow:inset -2px 0 var(--cinnabar);transform:translateY(calc(var(--selection) * (var(--nav-row) + var(--nav-gap))));pointer-events:none}
+.sliding-snav button{position:relative;height:var(--nav-row)}
+.sliding-snav button.on{background:transparent;box-shadow:none}
+@media (prefers-reduced-motion:no-preference){
+  .sliding-snav::before{transition:transform 220ms cubic-bezier(.22,1,.36,1)}
+  .sliding-snav button{transition:color 150ms ease}
+}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}

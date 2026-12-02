@@ -1198,12 +1198,14 @@ const UI={
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
     (this._paneSel=this._paneSel||{})[key]=act;
-    return `<div class="sheet-split" data-split="${esc(key)}"><div class="sheet-snav">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${esc(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${esc(p.k)}">${p.html}</div>`).join('')}</div></div>`;
+    return `<div class="sheet-split" data-split="${esc(key)}"><div class="sheet-snav sliding-snav" style="--selection:${panes.findIndex(p=>p.k===act)}">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${esc(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${esc(p.k)}">${p.html}</div>`).join('')}</div></div>`;
   },
   paneTo(btn){ // 点左栏子菜单：右侧切换对应内容（不整页重渲染）
     const wrap=btn.closest('.sheet-split');if(!wrap)return;
     const key=wrap.dataset.split;if(key)(this._paneSel=this._paneSel||{})[key]=btn.dataset.pane;
-    wrap.querySelectorAll('.sheet-snav button').forEach(b=>b.classList.toggle('on',b===btn));
+    const nav=btn.parentElement;
+    nav.style.setProperty('--selection',[...nav.children].indexOf(btn));
+    for(const tab of nav.children)tab.classList.toggle('on',tab===btn);
     wrap.querySelectorAll(':scope > .sheet-spane > .sheet-pane').forEach(p=>p.classList.toggle('on',p.dataset.pane===btn.dataset.pane));
     wrap.querySelector(':scope > .sheet-spane').scrollTop=0;
     $('#sheetBody').scrollTop=0; // 矮屏由外层滚动，换页也应回到顶部
@@ -1261,7 +1263,7 @@ const UI={
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
-    return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">要紧事、待办与六宫动向在顶栏时间处。</div>';
+    return portrait+this.splitPanes('状态',panes);
   },
   /* 梳妆 */
   openDressing(){
