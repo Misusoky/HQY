@@ -341,10 +341,6 @@ function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明�
     }
   }
 }
-const GRACE_GUIDE=[ // 新入宫引导旬：缓冲期内每旬一项指引，借剧情带玩家认识玩法（融在叙事里，不说破系统与界面）
-'认住处——借掌事宫女之口带主控走一遍寝殿：何处可静养、何处打开宫务安排本旬行事、召宫人问话、从哪儿出门往宫城去、何处可修习才艺；挑两处自然带入行文',
-'识宫人——把配属的掌事姑姑与宫女演活（姓名、性情、可靠与否的初印象），顺势演一场主仆对话，让主控试着吩咐一件小事，带出"吩咐下去、日后某旬兑现"的章法',
-'立章法——借日常带过精力与作息的讲究：乏了可传膳进补，撑不住就早些歇下、一旬便过去；若主控尚未出过门，可演一回往六宫或御花园方向的认路，提点请安与位份礼数'];
 function describePlot(p){
   const head=`「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''})`;
   const next=p.next?`下一步：${p.next}`:'';
@@ -381,7 +377,7 @@ function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 ma
     });
   });
 }
-function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 前端剧情骰被动触发（每旬一次，冷却 gated；skipDice=玩家主动触发，骰子让位；mode={kind:'act'|'fest'}：本场是玩家自己安排的事／固定节宴，到期引线不在这一场里算）
+function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗流发难。玩家自己安排的事和宴席不接管到期引线。
   repairPlotTimes();
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
@@ -389,7 +385,7 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   const festNew=!!fest&&state.lastFestSerial!==now; // 本旬节宴尚未演过
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
   const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
-  const dueAll=eligible.filter(p=>p.latest!=null&&now<=p.latest);
+  const dueAll=eligible.filter(p=>p.latest!=null&&now===p.latest);
   const overdueAll=eligible.filter(p=>p.latest!=null&&now>p.latest);
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
@@ -403,29 +399,11 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   const pendStale=parked?[]:pendStaleAll;
   const hasMain=(state.plots||[]).some(p=>p.stage==='进行中'&&p.line==='主线'); // 主线断档检测：进行中的主线清零即须发布新主线，主线没有"完结散场"
   const graceNow=(meta.graceTurn||0)>(state.turn||0); // 新入宫缓冲期不开新主线：引导内容已占剧情额度
-  const needMain=!graceNow&&!hasMain&&!state.mainLine; // 有命途时不再随机发主线：主线由三途接手
+  const needMain=!graceNow&&!hasMain&&!state.mainLine&&eligible.some(p=>!p.rumor&&p.line!=='目标'&&!BOOKKEEPING_RE.test([p.title,p.goal,p.next].join(' '))); // 有命途时不再随机发主线：主线由三途接手
   const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
   const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
-  // 剧情骰：触发权从模型收回，代码真随机；一旬只掷一次（同旬内所有行动共用结果与目标）
-  if(skipDice){meta.rollHit=false;meta.rollTargetId=null;meta.rollFresh=false;meta.graceOn=false} // 主动触发：骰子让位，不沿用旧掷留
-  else if(meta.rollTurn!==state.turn){
-    meta.rollTurn=state.turn;
-    const coolEvent=(state.turn-(meta.lastEventTurn??-99))>=1;
-    const coolBig=(state.turn-(meta.lastBigTurn??-99))>=3;
-    const grace=(meta.graceTurn||0)>(state.turn||0); // 新入宫缓冲期：头几旬只安顿，不掷剧情骰（到期剧情不受限）
-    meta.rollHit=!fest&&!grace&&coolEvent&&coolBig&&Math.random()<PLOT_TRIGGER_BASE; // 节宴之旬不掷骰：宴席即当旬剧情
-    const pool0=eligible.filter(p=>!due.includes(p)&&!overdue.includes(p)&&!isOldInvestigation(p)&&!(p.factionId&&isFactionPlanNote(p.note))); // 派系账还停在底本上（这一步没演过）：没有"后续"可接
-    const fresh=meta.rollHit&&(!pool0.length||Math.random()<PLOT_NEW_LEAD_CHANCE); // 新引子与在途后续混抽
-    meta.rollTargetId=(meta.rollHit&&!fresh&&pool0.length)?pool0[Math.floor(Math.random()*pool0.length)].id:null;
-    meta.rollFresh=!!(meta.rollHit&&fresh); // 命中且开新线：本旬从引子牌堆抽一张开头
-    meta.graceOn=grace;
-  }
-  const hit=!!meta.rollHit&&!(due.length||overdue.length||stale.length||pendStale.length||needMain); // 到期/超期/发酵/新主线优先，命中不与之叠加
-  const target=hit?(state.plots.find(p=>p.id===meta.rollTargetId&&p.stage==='进行中')||null):null; // 命中：掷骰时抽定的在途线做后续；否则开全新引子
-  const atCap=ledged.length>=PLOT_ACTIVE_CAP;
-  const seed=(hit&&meta.rollFresh&&!atCap)?storySeedPick():null; // 全新引子：优先用写死的开头牌；账满时不开新线
   const mainPub=needMain&&!skipDice&&!mode&&!(due.length||overdue.length)&&((meta.lastEventTurn??-99)<(state.turn||0)); // 主线断档：到期/超期主线优先（死线当场兑现）；与在途引线、发酵条目共存可同场处置；本旬剧情额度已用掉则顺延至本旬后续行动或下一旬
-  const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,hit,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
+  const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
   const lines=[];
@@ -443,24 +421,21 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   }
   if(ledged.length>=PLOT_ACTIVE_CAP)lines.push(`【账满·不再立新】在途 ${ledged.length} 条，已到上限 ${PLOT_ACTIVE_CAP} 条。本轮不得新增 line="支线/引线/敌对" 的条目：要用的新线头并进最贴近的一条（改它的 next 与 note），或只作一句传闻写进正文与 haremNews。先把旧的兑现或作废，再谈新的。`);
   else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
-  if(invLedged.some(p=>p===target||due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>p===target||due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
+  if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>!pendStale.includes(x));
   if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的从 statePatch.pending 移除；确需时日的改写一句现状（回写重置计旬，不得以同一措辞反复拖延）。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，从 statePatch.pending 移除；②升级为剧情——移入 statePatch.plots 立为引线（从 pending 移除，按引线规则走）；③仍需时日——改写文本说明现状（回写即重置计旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
-  const invInPlay=[...(target?[target]:[]),...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
-  if(target)lines.push(`【触发·剧情骰命中】${describePlot(target)}。本轮必须触发该线的后续剧情，用剧情对话 scene 结构呈现（对方说话、玩家接话），本轮 hasEvent=true。这场要把它的 next 办成、办砸或被拒——不是再听一遍风声；条件齐备时同一场可直接把下一步也办完（最多两步：两人在场就谈妥去留、席上有决定就当众落实），办成即 stage 改「已兑现」，别为「下个旬再来复命」硬留一步；结果写回 statePatch.plots（next 写到再下一步，note 写这两步的结果与代价）。`);
-  else if(hit)lines.push(atCap?'【账满·本轮不开新线】剧情骰命中了新引子，但账上已满：把这次骰子用在你手上最贴近的一件事上——推进它的 next（办成、办砸或被拒），不另立条目；确无一件可推进的，就作废一条时机已过的。':(seed?storySeedPrompt(seed):`【触发·全新引子】剧情骰命中：本轮必须触发一条全新剧情引子，用 scene 对话结构呈现；引子须从主控本旬所选重心与当前处境自然长出（主控正在做的事、见过或将要见的人）。新线不用查账、查旧档、核对经手人开场。让当事人到场，现在就决定要不要担保、赴约、换人、让位或公开表态。立条时写 next（一次见面内能办完的下一步）与 tie（挂在哪条长期线上：命途本阶、位份、子嗣、母族、派系、与某人的旧怨、眼前实事；能挂命途接口就优先挂）；挂不上任何一条，就当成一场当场了结的日常，不立账。`));
-  else if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
+  const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
+  if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
-  if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；剧情骰若命中，只能从这件事里长出（求见时遇见当事人，赴约时碰上两人争执），不得把它换成另一件事，也不得顶替它。');
+  if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
   if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
   else if(stale.length||pendStale.length)lines.push('【触发·发酵条目优先】本旬的主要剧情额度用于处理上述搁置发酵条目（含琐事），不再另开新剧情；处理完毕并回写台账后，本旬其余安排照常演绎养成。');
-  else if(!due.length&&!overdue.length&&!schemeFire)lines.push(skipDice?'本轮为玩家主动触发，剧情骰不参与、不消耗；按上方指令照常演绎，相关剧情线变动仍须回写台账。':meta.graceOn?`新入宫·引导旬（第 ${(state.turn||0)+1}／${meta.graceTurn} 旬）：不触发需要应对的随机剧情，hasEvent 保持 false。请在演绎本旬重心的同时，自然带出一项入宫引导——${GRACE_GUIDE[Math.min(state.turn||0,GRACE_GUIDE.length-1)]}。`:`本旬剧情骰未命中（触发概率 ${Math.round(PLOT_TRIGGER_BASE*100)}%；冷却：距上次主要剧情 ${state.turn-(meta.lastEventTurn??-99)} 旬、距上次大事件 ${state.turn-(meta.lastBigTurn??-99)} 旬）。本旬不触发需要应对的剧情，只演绎养成过程；可酌情添加不占冷却的轻量日常碎事。`);
+  else if(!due.length&&!overdue.length&&!schemeFire)lines.push('本轮只承接已给出的行事、来访、暗流或人物近况。寻常照面无需冲突，当前情无事可接时，照常办事或聊天。');
   if(due.length||overdue.length)lines.push('本旬至多突出一条主要剧情；到期剧情兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果。');
   else if(stale.length||pendStale.length)lines.push('发酵条目兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果；改写期限或作废（琐事办掉/升级/改写）则 hasEvent 可保持 false，但 statePatch.plots 与 statePatch.pending 必须回写。');
-  else if(hit)lines.push('剧情骰命中的触发同样每旬至多一条；进入 scene 对话后给两项接话选项，等待玩家应对。');
   else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给两项接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
@@ -503,8 +478,8 @@ function adjudicatePlots(skipDice,mode){ // 旬首裁决：到期强制兑现 + 
   lines.push('结算只经 statePatch.plots 回写【发生变化】的台账条目：兑现者 stage 改"已兑现"；改写期限者须在 note 说明理由并给出新 dueText；新埋引线新增条目（id 用 "p-" 加短标题，与现存 id 区分，goal 写一句目标和怎样算成）；作废者 stage 改"已作废"并注明缘由。只回写变化的条目，前端按 id 合并。注意：条件已足的条目必须兑现（stage 改"已兑现"，可附积分与任务进度），只改写 note 不算办结；手作成品相赠、请托办妥皆可兑现任务，规则见系统提示词手作模块与剧情台账条。pending 只留非剧情琐事。');
   if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
-  const self={due,overdue,stale,pendStale,hit,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),target,hit,seed,mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布＋剧情骰被动触发，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
+  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -600,415 +575,6 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   return expired;
 }
 function cur_note(p){return (p.note?p.note+'；':'')}
-
-/* ============================================================ 故事引子牌堆（写死的开头，活人往下演）
-   前端在剧情骰命中「全新引子」时抽一张，只交给模型事发那一刻与眼下要争的事。
-   牌面不写人名、不写真凶、不写结局；人名从当前存档填，谁做的与谁赢由在场诸人自己演。
-   与暗流账分工：引子只起事，不代替暗流的排期与胜负。 */
-const SEED_GAP=14; // 同一张牌至少隔多少旬再抽到
-function seedPick(a){return Array.isArray(a)&&a.length?a[Math.floor(Math.random()*a.length)]:null}
-function seedAlive(s,n){ // 已故、幽禁、冷宫、禁足、出家、逐出的人不进出事牌
-  const npc=((s&&s.npcs)||{})[n]||{},rel=((s&&s.relationships)||{})[n]||{};
-  const txt=String(npc.status||npc.state||'')+' '+String(rel.note||'');
-  return !/已故|薨|殁|幽禁|冷宫|禁足|出家|逐出/.test(txt);
-}
-function seedConsorts(s){
-  s=s||state||{};const out=[];
-  const add=n=>{
-    if(!n||out.includes(n))return;
-    if(/皇帝|陛下|皇上|太后|皇后/.test(n))return;
-    const npc=(s.npcs||{})[n]||{};
-    if(!(rankTitleOf(n)||rankTitleOf(npc.rank||'')))return;
-    if(!seedAlive(s,n))return;
-    out.push(n);
-  };
-  for(const n in (s.relationships||{}))add(n);
-  for(const n in (s.npcs||{})){const x=s.npcs[n];if(x&&(x.known||x.rank))add(n)}
-  return out;
-}
-function seedRankNum(s,n){const npc=(s&&s.npcs||{})[n]||{};return RANK_ORDER.indexOf(rankTitleOf(n)||rankTitleOf(npc.rank||''))}
-function seedHigh(s){return seedConsorts(s).filter(n=>seedRankNum(s,n)>=RANK_ORDER.indexOf('嫔'))}
-function seedLow(s){return seedConsorts(s).filter(n=>seedRankNum(s,n)<RANK_ORDER.indexOf('贵人'))}
-function seedHostile(s){const rel=(s&&s.relationships)||{};return seedConsorts(s).filter(n=>{const r=rel[n]||{};return r.type==='仇恨'||Number(r.value)<25})}
-function seedMaid(s){return seedPick(((s&&s.protagonist||{}).maids)||[])||'你宫里的掌事宫女'}
-function seedFertile(s){ // 有生育可能的妃嫔：不知年龄的照算，老妇与幼女不算
-  return seedConsorts(s).filter(n=>{const a=Number((((s&&s.npcs)||{})[n]||{}).age);return !Number.isFinite(a)||(a>=16&&a<=45)})
-}
-function seedHeirs(s){return (((s&&s.heirs)||[]).filter(h=>h&&(!Number.isFinite(Number(h.age))||Number(h.age)<=12)))}
-
-function seedMetaOf(s){
-  s=s||state||{};
-  const m=(s.seedMeta&&typeof s.seedMeta==='object')?s.seedMeta:{};
-  if(!m.last||typeof m.last!=='object')m.last={};
-  m.turn=Number.isFinite(Number(m.turn))?Number(m.turn):-1;
-  s.seedMeta=m;return m;
-}
-const STORY_SEEDS=[
-  {id:'accounts_forge',query:true,title:'账上多了一笔',cat:'宫务',weight:3,cooldown:18,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`内务府送来本旬的份例单子，末尾多出一笔你没有领过的绸缎，画押处却是你宫里的印。`,
-       opening:`管事的太监陪着笑，把单子往你面前推了推，说“娘娘宫里领的，账上都有数”。可你这个月没动过那笔料子；${who}那边恰好新裁了两身衣裳，料色与单子上写的一模一样。`,
-       stake:`这笔账若认下，是你冒领；若不认，就是你宫里的人偷印私领。`,
-       entry:{title:'份例单上的冒领',goal:`查清是谁用你宫里的印领走了那笔绸缎`,next:`调内务府本旬的领料簿，对经手人的字迹`,tie:'宫务·份例'}};
-   }},
-  {id:'seal_missing',query:true,title:'印信不见了',cat:'宫务',weight:2,cooldown:20,
-   build:s=>{
-     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的人';
-     return {hook:`你宫里的对牌印不见了。${maid}翻遍了妆奁与柜底，脸色发白。`,
-       opening:`印是昨夜还在的。今早${who}宫里的人拿着盖了你印的对牌，从内库领走了一匣东珠；对牌上的印色新得刺眼。`,
-       stake:`印在你手里是权，在别人手里就是你的罪证。`,
-       entry:{title:'对牌印失窃',goal:`找回印信，查清谁拿它去内库领了东西`,next:`问昨夜守门与值夜的人，排出印信离柜的时辰`,tie:'宫务·宫人'}};
-   }},
-  {id:'gift_resold',query:true,title:'御赐流到市上',cat:'名声',weight:2,cooldown:20,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`宫外传来一句话：市上有人卖一匹内造云锦，说是从宫里贵人手里流出来的。`,
-       opening:`那匹锦的纹样与你去年得的御赐一模一样。${maid}听见这话，手里的针线停在半空。御赐之物不得出宫，更不得买卖；这话若坐实，先丢的是你的体面，再往上是欺君。`,
-       stake:`御赐外流，轻则失宠，重则问罪；可东西若真不在你库里，就是有人栽赃。`,
-       entry:{title:'御赐云锦外流',goal:`查明流到市上的云锦是不是你那一匹，谁经的手`,next:`先清点自己库里的云锦，再问经手浆洗与收存的人`,tie:'名声·御赐'}};
-   }},
-  {id:'tea_sick',query:true,title:'一杯茶',cat:'子嗣',weight:3,cooldown:18,
-   build:s=>{
-     const who=seedPick(seedConsorts(s))||'一位来坐坐的妃嫔';
-     return {hook:`${who}在你这里坐了一盏茶的工夫，回去便腹痛不止，太医守了半宿。`,
-       opening:`茶是你宫里的茶，水是你宫里的水，端茶的是${seedMaid(s)}。太医说像是吃坏了东西，又问了一句“席上还用过什么”。${who}宫里的人连夜来问，话说得客气，眼睛却盯着你的脸。`,
-       stake:`她若在你这里出事，你脱不了干系；可若急着撇清，反倒像早知有鬼。`,
-       entry:{title:'茶后腹痛',goal:`查明${who}腹痛的由头，洗清或坐实你宫里的干系`,next:`封存剩下的茶叶与茶具，请可信的太医验看`,tie:'子嗣·宫务'}};
-   }},
-  {id:'feast_poison',title:'同席',cat:'位份',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedConsorts(s))||'同席的一位妃嫔';
-     return {hook:`宴到一半，${who}忽然捂住胸口，酒盏落地。满席都静了。`,
-       opening:`她方才敬过你一杯，你也回敬了一杯，用的是同一壶酒。太医赶来时，她的唇色已经发青。席上有人低声说：“方才只看见崔……看见她那一桌动过酒壶。”话说了一半，足够让所有人听清。`,
-       stake:`同一壶酒，她倒了，你站着——这本身就是一句话。`,
-       entry:{title:'同席中毒',goal:`查明酒里的东西从哪来，别让“同席”变成“同谋”`,next:`让人看住酒壶与酒具，问清斟酒、传酒的人`,tie:'位份·名声'}};
-   }},
-  {id:'miscarry_night',query:true,title:'夜半见红',cat:'子嗣',weight:2,cooldown:26,
-   build:s=>{
-     const who=seedPick(seedFertile(s))||'一位刚诊出喜脉的妃嫔';
-     return {hook:`天没亮，${who}宫里就传了太医。说是见了红。`,
-       opening:`前月太医才诊出她的喜脉，合宫都等着这一胎。偏生昨日她派人来你这里讨了一碟你亲手做的点心，说“馋这一口”。如今那碟子的碎片还在她廊下，你的名字已经传到了中宫。`,
-       stake:`这一胎若保不住，总得有人担这个名；你送过东西，就站在最前头。`,
-       entry:{title:`${who}小产风波`,goal:`查明她见红的缘由，把你送点心这件事说清楚`,next:`请太医当面说清脉案与吃食的关系，再查点心的经手人`,tie:'子嗣·中宫'}};
-   }},
-  {id:'fake_preg',title:'喜脉',cat:'子嗣',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedFertile(s))||'一位急着上位的妃嫔';
-     return {hook:`${who}当众扶了扶腰，说太医已诊出喜脉。满宫道贺，只有太医的脸色不太对。`,
-       opening:`你恰好在场。那太医退到廊下时，袖口抖了一下；他先前替人诊脉，从没有过这样的神色。${who}身边的人已经开始往各宫送红蛋，话说得很满。`,
-       stake:`假孕是欺君的大罪；可若没人点破，她就能拿这一胎换几个月的恩宠与照顾。`,
-       entry:{title:'喜脉可疑',goal:`查清${who}这一胎是真是假，要不要点破`,next:`私下问那位太医一句实话，或调她的请脉记录`,tie:'子嗣·位份'}};
-   }},
-  {id:'maid_night_talk',title:'宫女夜会',cat:'宫人',weight:3,cooldown:16,
-   build:s=>{
-     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的管事';
-     return {hook:`巡夜的人撞见${maid}在夹道里跟${who}宫里的管事说话，见了灯就散，手里像塞了什么。`,
-       opening:`巡夜的没敢当场拿人，只来回了我一句。${maid}回来时鞋底沾着夹道的湿泥，袖子里空空的；问她去哪儿了，她说“去替主子问炭火”。`,
-       stake:`你身边的人若被别宫买通，你屋里说的话就不再是你的。`,
-       entry:{title:`${maid}夜会别宫`,goal:`查清${maid}是否被人收买，她递出去的是什么`,next:`翻她的箱笼与近来的出入，再寻个由头试她一句`,tie:'宫人·身边'}};
-   }},
-  {id:'well_found',query:true,title:'井里捞起',cat:'宫人',weight:2,cooldown:24,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`西角门的井里捞起一个宫女，已经没气了。怀里揣着半封信，字被水泡得只剩几个。`,
-       opening:`人是别宫的，可那半封信上认得出“披香”“崔”几个字——也可能是别的宫名、别的人。管事太监把信收走了，说“内廷的事，主子不必沾”。`,
-       stake:`死了一个人，信上又有你的姓；沾不沾，都由不得你。`,
-       entry:{title:'井中宫女',goal:`弄清那半封信与你有没有干系，谁在借死人做文章`,next:`找到捞尸的宫人，问信上还认得出什么`,tie:'宫人·名声'}};
-   }},
-  {id:'eunuch_dead',query:true,title:'墙下',cat:'宫人',weight:2,cooldown:24,
-   build:s=>{
-     const who=seedPick(seedHostile(s))||'一位与你不大来往的妃嫔';
-     return {hook:`替你跑过几回腿的小太监死在宫墙下，手里还攥着一只空药包。`,
-       opening:`夜里没听见动静，天亮才有人发现。那药包是太医院包药的纸，印章模糊；他前日刚替你去${who}那边送过一回东西。`,
-       stake:`死的是你使过的人，攥着的是药——这两样摆在一起，够别人讲一个很长的故事。`,
-       entry:{title:'小太监之死',goal:`查明他为何死在墙下，那只药包是谁的`,next:`去太医院对药包上的印，再问他近日替谁跑过腿`,tie:'宫人·暗处'}};
-   }},
-  {id:'frame_item',query:true,title:'逾制之物',cat:'位份',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`内务府来点库，从你本旬的份例匣底翻出一支逾制的金凤簪，登记册上写着你的名字。`,
-       opening:`点库的人是${who}举荐的，来得很巧，翻得也很准。那支簪子你从没见过，可匣子是内务府封好送来的，封条没破。`,
-       stake:`逾制是现成的把柄：认了是僭越，不认是库里有人栽赃。`,
-       entry:{title:'份例匣里的金凤簪',goal:`查清这支逾制簪子怎么进了你的份例匣`,next:`对封条、问送匣的人，查内务府出库那一笔`,tie:'位份·宫务'}};
-   }},
-  {id:'scripture_lost',query:true,title:'经卷',cat:'名声',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedConsorts(s))||'别宫的一位妃嫔';
-     return {hook:`太后赏你的那卷经不见了。隔日，${who}宫里的人说在廊下捡到一卷，已经呈给了中宫。`,
-       opening:`经卷上有太后的私印，也有你每月初一读经时留下的指甲痕。捡到的地方在你每日必经的廊下；${who}那边说是“怕放在外头失敬”，先送去了中宫。`,
-       stake:`太后的东西丢在你手里，是中宫问你的由头；经卷落在别人手里，就是你说不清的短处。`,
-       entry:{title:'太后经卷遗落',goal:`把经卷怎么丢的、谁捡到的说清楚，别让中宫先定你的罪`,next:`去中宫请见，先自陈失物，再看那卷经上的痕迹`,tie:'太后·名声'}};
-   }},
-  {id:'anon_letter',query:true,title:'无名信',cat:'名声',weight:3,cooldown:18,
-   build:s=>{
-     const who=seedPick(seedConsorts(s))||'某位妃嫔';
-     return {hook:`门缝里塞进一封没有落款的信，只写了两行：某夜某时，某侍卫曾在你宫门外候过。`,
-       opening:`那夜你确实没见什么人，可宫门外当值的是谁、换班在什么时辰，你一时说不清。信纸是寻常的竹纸，字迹故意写歪；末尾添了一句“若不想闹大，初五前给个回话”。`,
-       stake:`这不像是要把你告倒，倒像是要你拿什么去换。`,
-       entry:{title:'无名信与侍卫',goal:`弄清写信的人要什么，那夜宫门外到底有谁`,next:`查当夜值守名册，把信原样收好`,tie:'名声·暗处'}};
-   }},
-  {id:'mother_claim',title:'认亲',cat:'母族',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'一位低位妃嫔';
-     const maid=seedMaid(s);
-     return {hook:`宫门外有个妇人跪了半日，说自己是${who}的生母，求人递一句话进去。`,
-       opening:`${who}不肯认，说母亲早已不在。那妇人却能说出她小时候的乳名与身上的胎记。宫门侍卫不敢做主，把话递到了你这里——因为那妇人先报的是你的名号，说“崔主子心善”。`,
-       stake:`认下是替人担一份亲缘，不认是断一个人的路；可这妇人来路不明，也可能是冲着你来的。`,
-       entry:{title:`宫门外的妇人`,goal:`弄清这妇人的来历，${who}到底认不认`,next:`先隔着门问清她的乡贯与凭据，再探${who}的口风`,tie:'母族·人情'}};
-   }},
-  {id:'promotion_list',title:'名单',cat:'位份',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`晋位的名单从内廷流出来，你的名字先被划掉，旁边又添了两个字：“再议”。`,
-       opening:`名单是抄本，已经传了三宫。${who}那边的人说“这不过是底稿”，可底稿上不该有朱笔。按你今年的宠爱与资历，本该轮得到；偏偏卡在这两个字上。`,
-       stake:`“再议”可以议上去，也可以议没了；总得有人去问一句为什么。`,
-       entry:{title:'晋位名单上的“再议”',goal:`弄清是谁在你的名字上动了朱笔，把这一阶争回来`,next:`寻一个能见着底稿的人，问清“再议”出自谁手`,tie:'位份·恩宠'}};
-   }},
-  {id:'seat_moved',title:'座次',cat:'位份',weight:3,cooldown:16,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'一位位份不如你的妃嫔';
-     return {hook:`开宴前，你的席牌被人挪到了末席；原本的位置坐着${who}。`,
-       opening:`引座的太监说“里头安排的”，拿不出凭据。满殿的人都看见了，有人低头笑，有人装没看见。你若不坐，是抗旨失仪；坐了，这一旬的体面就折在这里。`,
-       stake:`座次不是椅子，是所有人当场认不认你的位份。`,
-       entry:{title:'宴上挪席',goal:`当场决定坐下、离席，还是请主人重新让座`,next:`当着满席的人向主人表明自己的决定`,tie:'位份·面子'}};
-   }},
-  {id:'broken_gift',title:'御前失手',cat:'恩宠',weight:2,cooldown:20,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`御前传赏，${maid}捧着的那只玉盏在门槛上磕碎了。满屋的人都跪了下去。`,
-       opening:`玉盏是帝前日才赏的，碎在御前，比碎在别处重十倍。${maid}说是地上滑，可门槛前那块砖今早才擦过；她捧着盏时，旁边有人递了她一下。`,
-       stake:`碎的是御赐之物，问的是你调教下人的本事，也是帝还愿不愿意给你留脸。`,
-       entry:{title:'御前碎盏',goal:`把碎盏这件事在帝面前说圆，保住${maid}也保住自己的脸`,next:`先当众认下管教不严，再私下问${maid}谁碰了她`,tie:'恩宠·宫人'}};
-   }},
-  {id:'rumor_affair',query:true,title:'外臣',cat:'名声',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedHostile(s))||'一位与你不睦的妃嫔';
-     return {hook:`宫里忽然传开：你母家托人递了信进来，信里提到一位外臣的名字。`,
-       opening:`话是从${who}宫里起的，说得有鼻子有眼：哪一日、哪一道门、哪个太监接的手。你母家确实来过信，可信里只有家常与银钱。`,
-       stake:`后宫结交外臣，是能压死人的罪名；辟谣没人听，不辟又像默认。`,
-       entry:{title:'外臣传言',goal:`把母家来信与外臣传言分开，找出放话的人`,next:`把家书原样收好，先问递信的太监经了谁的手`,tie:'名声·母族'}};
-   }},
-  {id:'letter_opened',query:true,title:'家书被拆',cat:'母族',weight:3,cooldown:18,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`母家来信送到时，封口的火漆已经裂了，里头少了一页。`,
-       opening:`少的那一页，写的是家里想让你替弟弟谋个差事。信是${maid}从门房取回来的，她说“接过来就是这样”。门房的人却说，信交出去时是完好的。`,
-       stake:`家里要办的事见不得光，拆信的人若拿这一页去做文章，你连否认都不好否认。`,
-       entry:{title:'母家书信被拆',goal:`查清信在哪一环被拆，少的那页落到了谁手里`,next:`逐个问经手的人，再给家里回一封试探的信`,tie:'母族·宫人'}};
-   }},
-  {id:'well_water',query:true,title:'井水',cat:'宫务',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'两三宫里的人';
-     return {hook:`一夜之间，${who}那边病倒了几个宫人，症状都一样：上吐下泻。只有你宫里这口井，没人动过。`,
-       opening:`太医说是水不干净。可六宫同用一条水脉，偏偏病的是那几处；你宫里日日从这口井打水，反倒无事。有人已经开始说“怎么单单她那里干净”。`,
-       stake:`别人病你不病，比一起病更惹眼；这话往下传，就是“你知道内情”。`,
-       entry:{title:'井水之疑',goal:`查明水是从哪一段坏的，别让“唯独你无事”变成把柄`,next:`请人验自己这口井，再问送水的人这几日改没改道`,tie:'宫务·名声'}};
-   }},
-  {id:'ledger_fire',query:true,title:'账房走水',cat:'宫务',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'内务府的人';
-     return {hook:`内务府偏房半夜走水，烧掉的大半是账册。你宫里这个月的份例账，恰好也在里头。`,
-       opening:`火起得蹊跷：偏房夜里不上锁，水缸却是空的。${who}那边一早就来人问，说“听说崔主子的账也在里头，可还清得出来”。`,
-       stake:`账烧了，你报多少就是多少；可别人也能说你报多少就是多少。`,
-       entry:{title:'内务府偏房失火',goal:`在别人替你“算账”之前，把你这边的份例账补清`,next:`找经手你宫份例的书吏，抄一份底账出来`,tie:'宫务·位份'}};
-   }},
-  {id:'newcomer_past',title:'旧识',cat:'名声',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'新入宫的秀女';
-     return {hook:`新入宫的${who}在请安时多看了你两眼，忽然说：“主子不记得我了？入宫前，我们在同一处见过。”`,
-       opening:`她说的地方不算体面——是选秀前借住的一处宅子，那里发生过什么，你不愿再提。满屋的人都听见了，${who}却像只是认亲，笑得很真。`,
-       stake:`她若只是认旧，是个人情；她若拿旧事做引子，你就得先弄清她知道多少。`,
-       entry:{title:`新人${who}提起旧事`,goal:`弄清${who}知道多少，她要在宫里靠什么立身`,next:`寻个由头单独见她一面，问她进宫的打算`,tie:'位份·旧怨'}};
-   }},
-  {id:'emperor_ill',title:'帝病',cat:'恩宠',weight:2,cooldown:24,
-   check:s=>true,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`帝罢了两日朝。御前只说“偶感风寒”，可太医院的人进出得比往常勤。`,
-       opening:`六宫都在猜谁在侍疾。${who}已经递了三次汤药进去，你这边还没有动静。此时去，是关心；去得太急，是探病探到御前；不去，又像不把帝放在心上。`,
-       stake:`这种时候，去与不去都在表态，谁先谁后都有人记。`,
-       entry:{title:'帝病侍疾',goal:`在帝病中找到一个既不失礼、也不落人话柄的位置`,next:`先问御前准不准探，再备一样不张扬的东西`,tie:'恩宠·六宫'}};
-   }},
-  {id:'heir_fever',title:'皇嗣发热',cat:'皇嗣',weight:2,cooldown:20,
-   check:s=>seedHeirs(s).length>0,
-   build:s=>{
-     const h=seedPick(seedHeirs(s))||{},who=seedMaid(s);
-     const name=h.name||'孩子';
-     return {hook:`夜里${name}发起热来，太医说是吃了不干净的东西。`,
-       opening:`孩子白天只在你这里用过一碗甜羹，是${who}端来的。太医问“还吃过什么”，${who}跪在地上说不出话。孩子的乳母站在门边，眼睛一直往你脸上看。`,
-       stake:`孩子若有个好歹，先问的是你这碗羹；可若急着怪${who}，又像在找人顶罪。`,
-       entry:{title:`${name}发热`,goal:`查明孩子吃了什么，把乳母与身边人理清`,next:`封存剩下的甜羹，单独问乳母白日里谁近过孩子`,tie:'子嗣·身边'}};
-   }},
-  {id:'joint_plea',title:'联名',cat:'人情',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedConsorts(s))||'几位妃嫔';
-     return {hook:`几位妃嫔联名递了一张帖子来，要你出面，请中宫宽一宽今冬的炭例。`,
-       opening:`帖子上头一个名字是${who}，后面跟着四五个。她们说“如今只有你说话，中宫还肯听两句”。可这事若办成，是她们的体面；办不成，是你去顶中宫的不快。`,
-       stake:`接帖子是收一份人情，也是接一桩得罪人的差事。`,
-       entry:{title:'联名请宽炭例',goal:`决定接不接这张联名帖，接了要怎么向中宫开口`,next:`先见${who}，问清她们肯出多少力`,tie:'人情·派系'}};
-   }},
-  {id:'scapegoat',title:'顶罪',cat:'宫人',weight:3,cooldown:18,
-   build:s=>{
-     const maid=seedMaid(s),who=seedPick(seedConsorts(s))||'别宫的人';
-     return {hook:`${maid}忽然跪在你面前，说${who}宫里丢的那只镯子是她拿的，求你把她交出去。`,
-       opening:`她说得平静，连什么时候拿的、藏在哪儿都编好了。可你记得，那一日她一直在你跟前，没出过殿门。她抬头看你，只说了一句：“主子别问了。”`,
-       stake:`她认了，事情就了了；可一个替你顶罪的人，日后也能替别人咬你。`,
-       entry:{title:`${maid}认下偷镯`,goal:`弄清${maid}为什么替人顶罪，谁在背后逼她`,next:`先把她留下，单独问她家里与近日见过谁`,tie:'宫人·身边'}};
-   }},
-  {id:'cold_palace_note',query:true,title:'冷宫递话',cat:'旧怨',weight:2,cooldown:24,
-   build:s=>{
-     return {hook:`冷宫那边托一个送炭的老太监递出一句话：“我知道当年那件事是谁做的，只求见一面。”`,
-       opening:`递话的人指名要见你。那地方轻易不许人进，去了就是沾；可“当年那件事”几个字，又恰好踩在你心里那处没结的地方。`,
-       stake:`她要拿一桩旧事换一条路；你去不去，都可能被人拿去做话柄。`,
-       entry:{title:'冷宫递出的话',goal:`判断这句话值不值得接，接了要担什么`,next:`先问送炭太监，她在冷宫还能见谁、说什么`,tie:'旧怨·暗处'}};
-   }},
-  {id:'birthday_gift',title:'寿礼',cat:'位份',weight:2,cooldown:22,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`给太后备的寿礼抬到半路，匣盖松了——里头那尊玉佛换成了一只素面木匣。`,
-       opening:`东西是你亲自看着装匣的。抬匣的是${maid}与两个小太监，一路上没离人。寿宴就在明日，重新备来不及；空着手去，是失礼，抬着空匣去，是失敬。`,
-       stake:`寿礼出差错，丢的是你在太后跟前那份体面；换东西的人，也算准了明日之前你查不出来。`,
-       entry:{title:'太后寿礼被换',goal:`在寿宴前找回玉佛，或想出一个不失礼的补救`,next:`封住经手的人，查这一路谁碰过匣子`,tie:'太后·位份'}};
-   }},
-  {id:'poem_attributed',title:'盗诗',cat:'名声',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedHostile(s))||'一位与你不睦的妃嫔';
-     return {hook:`诗社集稿，${who}献的一首咏梅，连你自己都看得出是你上月丢的那首——只改动了三个字。`,
-       opening:`你那首原稿没给外人看过，只在宫里给两个宫女念过。如今它署着${who}的名，传到第三宫了。说破，是撕破脸；不说，这首就是你的上限、她的台阶。`,
-       stake:`一首诗是小，往后你写的每一首，都可能先署别人的名。`,
-       entry:{title:'诗稿被署他人之名',goal:`查明稿子怎么流出去的，把这首诗的名分拿回来`,next:`先查宫里谁抄过你的稿子，再找诗社集稿的人问来路`,tie:'名声·旧怨'}};
-   }},
-  {id:'heir_tutor',title:'夺师',cat:'子嗣',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`你费心为皇嗣请的老翰林，明日就要进${who}宫里当差了——是${who}宫里先递的话，许了双倍的束脩。`,
-       opening:`老先生本来已经应了你。今儿他遣书童来回话，说“另有了高就”。这事办得干净：话是宫里传的话，钱是内帑出的钱，你连争的由头都没有。`,
-       stake:`先生可以另请，可这宫里的人若看明白“抢你的东西最划算”，后头就轮着来了。`,
-       entry:{title:`为皇嗣请的先生被${who}截走`,goal:`决定与对方共请一位先生，还是各自另请`,next:`趁先生还在场，当面提议共课或放他走`,tie:'子嗣·位份'}};
-   }},
-  {id:'alliance_test',title:'结盟之试',cat:'派系',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`${who}请你过宫吃茶，屏退左右后推来一只小匣：里头是一份名单——六宫里谁收过谁的银子，记着七七八八。`,
-       opening:`她说“妹妹是个明白人”，名单却只许你看这一盏茶的工夫，看完她要烧。这不是送礼，是递投名状：接了这份人情，你就上了她的船；不接，今日你看见的东西，来日都是她嘴里的把柄。`,
-       stake:`收下是结盟，也是把柄易主；推了是结怨，也是自清。`,
-       entry:{title:`${who}递来的名单`,goal:`定夺接不接这份投名状；接了换什么，不接怎么全身而退`,next:`当面说出肯合作的条件，或把名单原样推回去`,tie:'派系·暗处'}};
-   }},
-  {id:'wrong_medicine',title:'错药',cat:'宫务',weight:2,cooldown:22,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`${maid}替你从小厨房取回来的安神汤，尝了一口是苦的——你这两年喝的安神汤，一直是甜的。`,
-       opening:`方子没变，煎药的人没变。苦的这一碗里多了一味你不认得的药渣，捞起来看，像是不慎混进去的，又像特意熬化了一半。喝是不喝、查是明查暗查，都在你一念。`,
-       stake:`一味药可能是失误，也可能是试探：试你的舌头灵不灵，试你身边的人严不严。`,
-       entry:{title:'安神汤里多了一味药',goal:`查明药渣是什么、从哪一环进的汤锅`,next:`留住药渣找懂行的人辨认，查今日煎药经手的人`,tie:'宫务·身边'}};
-   }},
-  {id:'banquet_dish',title:'献菜',cat:'恩宠',weight:2,cooldown:22,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'一位主位娘娘';
-     return {hook:`帝驾到${who}宫里用膳，席间一道“翡翠羹”得了圣赞——而那道菜，是你小厨房上月敬献过的方子。`,
-       opening:`宫里人都在学：今日${who}宫里赏了小厨房，明日御膳房也来讨方子。你的方子成了别人的功劳，你连吃醋都显得小气。可你若顺势说是家传，又坐实了“沽名邀宠”。`,
-       stake:`一道菜的方子是小事，帝记性里的“谁的巧思”是大事。`,
-       entry:{title:'你的羹方被别人献了功',goal:`在帝心里把这道羹的出处落回自己头上，又不显得争功`,next:`寻机再献一道更好的，席间提一句“上月那道羹原是我家的方子”`,tie:'恩宠·名声'}};
-   }},
-  {id:'maid_marriage',title:'宫人婚配',cat:'宫人',weight:2,cooldown:24,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`${maid}来跪你：尚宫局要把她指给内侍省的一个老太监“对食”，她求你留她。`,
-       opening:`按例宫女到了年纪可以放出宫去，也可以许配。可尚宫局这回指的人，明面上是“恩典”，暗地里是${maid}知道了些不该知道的事，有人要堵她的嘴。你若留她，就得给她一条活路与一个名目。`,
-       stake:`护一个宫女是小事，得罪要堵她嘴的人是大事；可不护，往后你宫里没人再敢替你办事。`,
-       entry:{title:`保住${maid}不被指对食`,goal:`决定把她留在自己宫里，还是另替她谋个去处`,next:`问${maid}自己愿去哪里，当面给尚宫局答复`,tie:'宫人·身边'}};
-   }},
-  {id:'dowager_query',title:'太后问对',cat:'太后',weight:2,cooldown:24,check:s=>!!s.world?.dowager,
-   build:s=>{
-     const who=seedPick(seedHigh(s))||'两派相争的高位妃嫔';
-     return {hook:`太后忽然传你，问了一句没头没尾的话：“近日${who}与那一位争得凶，你说是非在谁？”`,
-       opening:`太后宫里烧着檀香，问完就端茶，等你答。这话怎么答都是坑：说${who}不是，是结怨；说那一位不是，是站队；和稀泥，太后最恨和稀泥。你知道这是太后在称你的斤两——答好了，是中宫之外又一条路；答砸了，这宫里多一双不待见你的眼睛。`,
-       stake:`一句话定太后眼里你的分量：是可用之人，还是墙头之草。`,
-       entry:{title:'太后称你的斤两',goal:`答好这一问，让太后记住你是个有主见又不轻狂的`,next:`当面表态，提出太后现在能采纳的一种处置`,tie:'太后·派系'}};
-   }},
-  {id:'stolen_sketch',title:'绣样失窃',cat:'宫务',weight:2,cooldown:20,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'一位低位妃嫔';
-     return {hook:`你给帝绣到一半的那幅《春江图》，底样不见了——${who}宫里今日偏巧挂出了一幅起稿极像的绣屏。`,
-       opening:`底样锁在你妆奁下层，钥匙不离身。${who}那幅的起针、用色、连江水的走势都与你一般无二，只技艺生涩些。生涩说明是照着底样新学的——底样怎么出的你的殿门？`,
-       stake:`绣样本身不值什么，可今日能出去的若是绣样，明日就能出去别的。`,
-       entry:{title:'绣样外流',goal:`查清底样怎么流出去的，堵住这个口子`,next:`不动声色，查近两日进过你寝殿的所有人`,tie:'宫务·身边'}};
-  }},
-  {id:'maid_release',title:'出宫的名额',cat:'宫人',weight:3,cooldown:20,
-   build:s=>{
-     const maid=seedMaid(s);
-     return {hook:`宫门明早放一批宫女归家，只剩最后一个名额。${maid}带着包袱来见你，另一个候选人却是她教了两年的徒弟。`,
-       opening:'掌事当面问你愿意放谁。徒弟想出去照料寡母，师傅等了整整六年。',
-       stake:'让谁走，就得让另一人再等一年。',
-       entry:{title:'最后一个归家名额',goal:'在开宫门前作出安排，亲口跟留下的人说清',next:'在两人和掌事都在场时定下人选',tie:'宫人·去留'}};
-   }},
-  {id:'play_role',title:'压轴换人',cat:'才艺',weight:3,cooldown:18,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'一位妃嫔';
-     return {hook:`${who}已经在帘后候场，领唱却临时失了声。掌乐人提议把她也一并换下，台下正等着开锣。`,
-       opening:'她不肯下场，愿意独唱。掌乐人要你当面决定，是替她担保还是立刻换戏。',
-       stake:'她能不能登台，和你肯不肯用自己的名声替她担这一场。',
-       entry:{title:'开锣前的决定',goal:'决定照演还是换戏，并当场说清谁担责任',next:'请掌乐人落锣或报换戏，把决定告诉候场的人',tie:'才艺·名声'}};
-   }},
-  {id:'sickroom_seat',title:'屏风撤了',cat:'恩宠',weight:3,cooldown:20,check:s=>!!s.world?.emperor,
-   build:s=>({
-     hook:'帝叫众人退下，问你愿不愿留到天亮。门外恰有人来催，你答应过今晚替她陪一个病中的人。',
-     opening:'帝听见来人说话，让她把来意讲完，等你自己答。',
-     stake:'留在御前还是赴约，都有人等你亲口作答。',
-     entry:{title:'今夜赴谁的约',goal:'兑现一份约定或好好解释失约',next:'在两边的人都在时说明去留',tie:'恩宠·信义'}
-   })},
-  {id:'winter_shelter',title:'借住三夜',cat:'人情',weight:3,cooldown:18,
-   build:s=>{
-     const who=seedPick(seedLow(s))||'一位妃嫔';
-     return {hook:`暴雨漏进${who}的寝殿。她抱着一床未打湿的被子来投你，与你同住的那位主位却当面拒绝。`,
-       opening:'她说只借三夜。主位指着一间空房，说那里原本已经许给预备进宫探亲的老人。',
-       stake:'你愿意腾出自己的地方，还是让她冒雨另寻住处。',
-       entry:{title:'雨夜借住',goal:'今晚替来人定一个可住的去处',next:'与主位当面决定谁腾哪间屋',tie:'人情·六宫'}};
-   }}
-];
-const INVESTIGATION_SEEDS=new Set(['feast_poison','fake_preg','maid_night_talk','mother_claim','promotion_list','newcomer_past','heir_fever','scapegoat','birthday_gift','poem_attributed','wrong_medicine','stolen_sketch','joint_plea']);
-function isOldInvestigation(plot){
-  return INVESTIGATION_SEEDS.has(plot.seed)||STORY_SEEDS.some(card=>card.query&&card.id===plot.seed)
-    ||BOOKKEEPING_RE.test([plot.title,plot.goal,plot.next].join(' '));
-}
-function storySeedPick(s){
-  s=s||state;if(!s)return null;
-  const meta=seedMetaOf(s),turn=Number(s.turn)||0;
-  if(meta.turn===turn&&meta.pick&&!meta.pick.card?.query&&!INVESTIGATION_SEEDS.has(meta.pick.id))return meta.pick;
-  const pool=STORY_SEEDS.filter(c=>{
-    if(!c||c.query||INVESTIGATION_SEEDS.has(c.id))return false; // 查证类旧牌留给已有存档，不再从普通牌堆发出
-    const last=Number(meta.last[c.id]);
-    if(Number.isFinite(last)&&turn-last<(c.cooldown||SEED_GAP))return false;
-    try{return !c.check||!!c.check(s)}catch(e){return false}
-  });
-  if(!pool.length)return null;
-  let short=pool.filter(c=>c.cat!==meta.lastCat); // 尽量不连着抽同一类事
-  if(!short.length)short=pool;
-  let total=0;for(const c of short)total+=(Number(c.weight)||1);
-  let r=Math.random()*total,card=short[short.length-1];
-  for(const c of short){r-=(Number(c.weight)||1);if(r<=0){card=c;break}}
-  let built={};try{built=card.build?card.build(s):{}}catch(e){built={}}
-  const pick={id:card.id,card,title:card.title,hook:built.hook||'',opening:built.opening||'',stake:built.stake||'',entry:built.entry||{}};
-  pick.plotId='p-'+card.id+'-'+turn;
-  meta.turn=turn;meta.pick=pick;meta.last[card.id]=turn;meta.lastCat=card.cat;meta.seen=(Number(meta.seen)||0)+1;
-  return pick;
-}
-function storySeedPrompt(d){
-  if(!d||!d.card)return '';
-  const e=d.entry||{},pid=d.plotId||('p-'+d.id);
-  return `【本旬引子·${d.card.title}】（前端抽定的一张牌：只给开头，不给结局）
-${d.hook}
-${d.opening}
-眼下要争的：${d.stake}
-正面这场的要求：开场三句内必须让人看清——谁来找、为了什么事、要主控当场交出什么（一句答复、一件东西、一个态度）。用 scene 结构当场演出来（hasEvent=true，scene.state="ongoing"），给两项态度与应对不同的接话或处置选项后停下，不结算后果。不许把这场写成「又听到一桩风声就散了」：牌面已经把事推到眼前，必须有人当场站出来要个说法。沿着这件事的得失走，禁止把下一步改成翻账簿、查旧档、核对签押或盘问经手人。
-分寸：牌面只定“发生了什么、谁被牵连、你眼下被逼到哪一步”；谁做的、为什么、最后谁赢，由在场各人按自己的性情、立场与手里的把柄演出来，不得照牌面预设真凶，也不要让人一被问就认罪。它不是暗流账的发难：不写 schemeOutcome，不在本旬结出幕后大案；若当真牵出真凶，另立条目慢慢走。
-落账：同时在 statePatch.plots 立一条：id="${pid}"，title="${e.title||d.card.title}"，line="支线"，goal="${e.goal||''}"，next="${e.next||''}"，tie="${e.tie||''}"，dueText="四旬内"，note 一句话写本旬进展。此后这条线进入铺垫期：接下来的几旬里，它的痕迹要继续渗（相关人物的异样、六宫的议论、第二件事冒出来），别急着一两旬就结——到期那旬才把话说破、把账结清。了结时必须写清回响：谁因此记恨或欠情、六宫如何传这件事、留下什么实物或把柄（写进 statePatch.npcMemory、pending 或 inventory.add），别演完就散。牌面里的人若要留下后果（伤病、失窃、把柄），可写入剧情账、relationships.<称谓>.note 或 inventory.add。妃嫔位份与孕事照前端已确认的结果写。`;
-}
-function seedPlotEntry(d){
-  const e=(d&&d.entry)||{};
-  return {id:(d&&d.plotId)||('p-'+(d&&d.id)),title:e.title||(d&&d.title)||'未了之事',line:'支线',goal:e.goal||'',next:e.next||'',tie:e.tie||'',stage:'进行中',note:(d&&d.hook)||'',dueText:'三旬内',seed:d&&d.id};
-}
 
 /* ============================================================ 暗流账（Schemes）
    前端管"谁在何时动手"：每条图谋有布子、发难两个时刻；布子只给征兆，发难必演；不应对就真扣。
@@ -2107,7 +1673,7 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
   const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${own.power}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
   const anyNow=live.some(f=>Number(f.stepNow)===now);
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.hit||adj.mainPub||(adj.fest&&!adj.festSoft));
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||(adj.fest&&!adj.festSoft));
   const rule2=busy
     ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
     : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
@@ -3335,7 +2901,7 @@ function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注�
   const win=favor>=60?2:4; // 60—74与75以上：每1—2旬；40—59：每2—4旬
   const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
   const stage=emperorStage(e.intimacy);
-  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.hit||ctx.mainPub||ctx.skipDice||ctx.playerAct);
+  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.mainPub||ctx.skipDice||ctx.playerAct);
   const lines=[`【恩宠账】宠爱 ${favor}（每 ${win} 旬须至少一次有内容相处，现距上次 ${Math.max(0,gap)} 旬）；知心阶段「${stage}」${e.hisState?`；他近来：${e.hisState}`:''}。世界后台给帝安排一处注意力落点（这旬他看了谁、宿在何处、为何事烦），主控可感知的部分写入 haremNews；本旬与主控有相处则不必单写。`];
   let due=false;
   if(openVows.length){
@@ -3985,8 +3551,6 @@ function mealMenuIndex(){return Math.floor((Number(state&&state.turn)||0)/3+600)
 function mealMenu(){return MEAL_MENUS[mealMenuIndex()]}
 function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.mealCount)||0))}
 const COLLAPSE_PENALTY=5;    // 昏迷扣体质
-const PLOT_TRIGGER_BASE=0.55; // 剧情骰基础触发概率：一旬一次，冷却期自动不触发；到期/超期/发酵不受骰子限制
-const PLOT_NEW_LEAD_CHANCE=0.3; // 骰中后开全新引子的概率（其余为在途剧情线的后续）；无在途线时必为新引子
 const PLOT_ACTIVE_CAP=5;     // 在途支线/引线/敌对（不含命途、暗流、派系）上限：账满即不许再立新条，先了结旧的
 const BOOKKEEPING_RE=/(?:查|翻|核|对|调|补)(?:[清阅看对翻出抄找一遍]*)(?:旧账|账目|账册|账本|账簿|底档|副册|簿册|领用簿|份例单)|查账|对账|核账|查旧案|账房走水|份例单上的冒领/;
 const INVESTIGATION_RE=/查账|查旧|旧案|旧档|旧账|旧事|脉案|底档|密信|密函|证物|查证|追查|暗查|探听|经手人/; // 查证类：全档同时只许一条在途
