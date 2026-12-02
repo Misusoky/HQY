@@ -4735,6 +4735,16 @@ const FAMILY_AID={
   宗室:{label:'请族亲送一件礼物 · 白玉如意',gift:'白玉如意'},
   旧档:{label:'请家里捎些用银 · 10 两',silver:10}
 };
+// 同一出身的亲眷各有门路。空位表示该亲眷没有可托寻的谱册。
+const FAMILY_BOOK_CONTACTS=[
+  ['n1','s1'],
+  ['n3',null,'s1'],
+  ['y1','n1'],
+  ['s1','n1'],
+  ['q2','n1','s3'],
+  ['s1',null,'z1'],
+  ['n1','h1']
+];
 const FAMILY_PROMOTION_GIFTS={
   平民:{cloth:'豆绿细棉布'},
   商贾:{silver:25},
@@ -4791,14 +4801,14 @@ function familyPromotionLetter(h){
     {label:'收下贺礼 · '+item,result:sender+'托人把'+item+'送进宫，又问了一句近来起居可好。',gift},
     {label:'回信致谢，请家里自留',result:sender+'收了你的回信，把贺礼留作家用，并另托宫门熟人留意你的来信。',aidCredit:true}
   ]};
-  return {record:h.promotion,story,text:sender+'听说你晋封'+rank+'，备了'+item+'。宫门的熟人只带了信来，等你回话再送东西。'};
+  return {key:'promotion',record:h.promotion,story,text:sender+'听说你晋封'+rank+'，备了'+item+'。宫门的熟人只带了信来，等你回话再送东西。'};
 }
 function familyLetters(h=state.familyHouse){
   if(!h)return [];
   const story=familyStory(h);
-  const letters=[{record:h,story,text:story.letter}];
+  const letters=[{key:'opening',record:h,story,text:story.letter}];
   const sequel=FAMILY_FOLLOWUPS[h.story];
-  if(sequel&&h.followup)letters.push({record:h.followup,story:sequel,text:sequel.letters[h.reply?.index]||sequel.letters[0]});
+  if(sequel&&h.followup)letters.push({key:'followup',record:h.followup,story:sequel,text:sequel.letters[h.reply?.index]||sequel.letters[0]});
   if(h.promotion)letters.push(familyPromotionLetter(h));
   return letters.sort((a,b)=>a.record.letterAt-b.record.letterAt);
 }
@@ -4832,10 +4842,10 @@ function familyAid(h=state.familyHouse){
   return aid;
 }
 function familyAidCost(h=state.familyHouse){return h.aidCredit?0:FAMILY_LETTER_COST}
-function replyFamilyLetter(index,visit=false){
+function replyFamilyLetter(index,visit=false,key){
   const h=state.familyHouse,turn=state.turn||0;
   const letter=familyLetter(h,turn);
-  if(!letter)return false;
+  if(!letter||(key&&letter.key!==key))return false;
   const {record,story}=letter;
   const choice=story.choices[index];
   if(!record||record.reply||record.resolved||turn<record.letterAt||!choice)return false;
@@ -4847,15 +4857,25 @@ function replyFamilyLetter(index,visit=false){
   if(visit)tickFamilyHouse();
   return true;
 }
-function askFamilyAid(){
+function familyContactBook(index,h=state.familyHouse){
+  const id=FAMILY_BOOK_CONTACTS[h.story]?.[index];
+  return id&&!state.library?.owned?.includes(id)?libBook(id):null;
+}
+function askFamilyAid(contact=null){
   const h=state.familyHouse,turn=state.turn||0;
   if(!h?.resolved||h.request||turn<h.aidAt)return false;
   const cost=familyAidCost(h);
-  if(state.energy<cost)return false;
+  const book=contact===null?null:familyContactBook(contact,h);
+  const person=h.people[contact];
+  if(contact!==null&&(!person||!book))return false;
+  if(state.energy<cost||(book&&Number(state.protagonist.silver||0)<book.copy))return false;
   state.energy-=cost;
   if(Number(h.aidCredit)>1)h.aidCredit=Number(h.aidCredit)-1;
   else delete h.aidCredit;
-  h.request={due:turn+1,aid:familyAid(h)};
+  if(book){
+    state.protagonist.silver-=book.copy;
+    h.request={due:turn+1,contact,paid:book.copy,aid:{book:book.id}};
+  }else h.request={due:turn+1,aid:familyAid(h)};
   return true;
 }
 function tickFamilyHouse(){
@@ -4881,12 +4901,19 @@ function tickFamilyHouse(){
     }
   }
   if(h.request&&turn>=h.request.due){
-    const text=deliverFamilyAid(h.request.aid,h);
+    const {aid,contact,paid}=h.request;
+    const sender=h.people[contact];
+    const name=sender?.role||'家里';
+    const duplicate=sender&&aid.book&&state.library?.owned?.includes(aid.book);
+    const text=duplicate?paid+' 两书钱':deliverFamilyAid(aid,h);
+    const message=name+(duplicate?'退回':'捎来')+text;
+    if(duplicate)state.protagonist.silver=(Number(state.protagonist.silver)||0)+paid;
+    if(sender)sender.lastAid=message;
     h.lastAid=text;
     h.aidAt=turn+FAMILY_AID_GAP;
     delete h.request;
-    chronicleAdd('家里捎来'+text+'。');
-    news.push('家里捎来'+text);
+    chronicleAdd(message+'。');
+    news.push(message);
   }
   return news.join(' · ');
 }

@@ -1617,16 +1617,17 @@ const Game={
     gongpuPane='家族';
     UI.goSheet('宫谱');
   },
-  familyAction(action,index){
+  familyAction(action,index,key){
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(!['aid','reply','visit'].includes(action))return;
+    if(!['aid','book','reply','visit'].includes(action))return;
     const visit=action==='visit';
     if(visit&&(state.pregnancy||!hasPalacePass()||disguiseActive(state)))return;
-    const ok=withDeltas(()=>action==='aid'?askFamilyAid():replyFamilyLetter(index,visit));
+    const aid=action==='aid'||action==='book';
+    const ok=withDeltas(()=>aid?askFamilyAid(action==='book'?index:null):replyFamilyLetter(index,visit,key));
     if(!ok)return;
-    logXunAction(visit?'回府探亲':action==='aid'?'家族求援':'回复家书');
+    logXunAction(visit?'回府探亲':action==='book'?'托亲眷寻谱':aid?'家族求援':'回复家书');
     persistCurrent();markSafe();UI.updateStatusbar();
-    UI.renderSheet(visit?'回府家事':'宫谱');
+    UI.renderSheet(visit?'回府家事':'宫谱',visit?key:undefined);
   },
   outing(kind){ // 出宫行程：东市西市、茶楼、寺观、回府；事毕回宫，不把 location 留在宫外
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
