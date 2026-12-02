@@ -480,9 +480,11 @@ body.guide-active #toast{z-index:99}
 .slot .sl-head{display:flex;align-items:baseline;gap:8px;font-size:15px}
 .slot .sl-time{margin-left:auto;font-size:12px;color:var(--ink-soft)}
 .slot .sl-log{font-size:13px;color:var(--ink-soft);margin:4px 0 8px;line-height:1.6}
-.slot .sl-note{margin-bottom:8px}
-.slot .sl-note input{width:100%;min-height:34px;border:1px dashed var(--line);border-radius:2px;background:transparent;padding:0 9px;font-size:13px;outline:none;color:var(--ink)}
-.slot .sl-note input:focus{border-style:solid;border-color:var(--gold)}
+.slot.api-profile{padding:6px 9px;margin-bottom:8px}
+.api-profile-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:8px;margin-bottom:4px}
+.api-profile-head input{width:100%;min-width:0;min-height:32px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:2px;background:transparent;padding:0 4px;font-size:16px;color:var(--ink)}
+.api-profile-head input:focus{border-color:var(--gold);outline:none}
+.api-profile-url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:var(--ink-soft);font-size:12px}
 .slot .sl-ops{display:flex;gap:8px}
 .slot .sl-ops button{flex:1;min-height:38px;border-radius:2px;border:1px solid var(--line-strong);font-size:13px;color:var(--indigo)}
 .slot .sl-ops button:hover{border-color:var(--gold)}

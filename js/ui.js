@@ -2184,17 +2184,19 @@ const UI={
     const s=loadSettings();
     const profs=readApiProfiles();
     const profHtml=profs.length?profs.map((p,i)=>{
-      const host=apiHostOf(p.baseUrl),note=String(p.note||'').trim();
-      return `<div class="slot">
-        <div class="sl-head"><span id="apiProfHead${i}">${esc(note||host)}</span><span class="sl-time">${apiProfileActive(p,s)?'使用中':''}</span></div>
-        <div class="sl-log" id="apiProfLog${i}">${esc(p.model||'deepseek-chat')}${note?` · ${esc(host)}`:''} · ${esc(apiProfileTail(p.apiKey))}</div>
-        <div class="sl-note"><input id="apiProfNote${i}" maxlength="20" placeholder="备注（如：主号、备用、便宜档）" value="${esc(note)}" onchange="Game.setApiProfileNote(${i},this.value)"></div>
-        <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${apiProfileActive(p,s)?'disabled':''}>切换</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
+      const note=esc(String(p.note||'').trim()).replace(/"/g,'&quot;');
+      const url=esc(p.baseUrl),active=apiProfileActive(p,s);
+      return `<div class="slot api-profile">
+        <div class="api-profile-head">
+          <input id="apiProfNote${i}" aria-label="接口备注" maxlength="20" placeholder="添加备注" value="${note}" onchange="Game.setApiProfileNote(${i},this.value)" onkeydown="if(event.key==='Enter'&&!event.isComposing)this.blur()">
+          <span class="api-profile-url" title="${url.replace(/"/g,'&quot;')}">${url}</span>
+        </div>
+        <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${active?'disabled':''}>${active?'使用中':'使用'}</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
       </div>`;}).join(''):`<div class="slot empty"><div class="sl-head">还没有存过接口</div><div class="sl-log">填好下方配置后，点「存为常用」即可保存，最多三个。</div></div>`;
     return `<div class="sec"><div class="sec-cap">常用接口 <span style="font-size:12px;font-weight:400;color:var(--ink-soft)">最多三个</span></div>
       ${profHtml}
       <div class="setbtns"><button class="btn btn-line" onclick="Game.saveApiProfile()">把当前填写存为常用</button></div>
-      <div class="sheet-note" style="margin-top:6px">点「切换」即刻换用，不必重填；只改本机配置，不影响存档。地址、模型与 Key 都相同的再存一次即覆盖，不另占一格。备注可随手改，离开输入框即保存。</div></div>
+      </div>
       <div class="sec"><div class="sec-cap">模型服务</div>
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${esc(s.apiKey)}"></div>
       <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0">

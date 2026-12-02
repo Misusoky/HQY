@@ -4893,12 +4893,10 @@ const Game={
   setApiProfileNote(i,val){
     const list=readApiProfiles();if(i<0||i>=list.length)return;
     const note=String(val||'').replace(/\s+/g,' ').trim().slice(0,20);
+    const input=$('#apiProfNote'+i);
+    if(input)input.value=note;
     if((list[i].note||'')===note)return;
     list[i].note=note;writeApiProfiles(list);
-    const p=list[i],host=apiHostOf(p.baseUrl);
-    const head=$('#apiProfHead'+i);if(head)head.textContent=note||host;
-    const log=$('#apiProfLog'+i);
-    if(log)log.textContent=(p.model||'deepseek-chat')+(note?' · '+host:'')+' · '+apiProfileTail(p.apiKey);
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){

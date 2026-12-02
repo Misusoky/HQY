@@ -25,7 +25,6 @@ function readApiProfiles(){
 function writeApiProfiles(list){
   const s=loadSettings();s.apiProfiles=list.slice(0,API_PROFILES_MAX);saveSettings(s);
 }
-function apiProfileTail(key){const k=String(key||'');return k?('密钥 …'+k.slice(-4)):'未填密钥'}
 function apiProfileActive(p,s){
   return !!p&&p.baseUrl===s.baseUrl&&(p.model||'deepseek-chat')===(s.model||'deepseek-chat')
     &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false);
