@@ -13,6 +13,8 @@ const WARDROBE_ITEMS=[
   {id:'blue-butterfly',slot:'head',hairTier:1,name:'青蝶髻',tags:['灵秀','清新'],intro:'青蝶栖鬓，春风欲动',color:'青色',lo:'官女子',hi:'贵嫔'},
   {id:'pink-jacket',slot:'top',name:'藕粉绣衫',tags:['婉约','清新'],intro:'藕粉匀衫，绣痕浅映',color:'藕粉',lo:'官女子',hi:'妃'},
   {id:'apricot-skirt',slot:'bottom',name:'浅杏褶裙',tags:['清新','婉约'],intro:'杏色初匀，风过裙轻',color:'浅杏',lo:'官女子',hi:'妃'},
+  {id:'rose-magpie-bufu',slot:'top',name:'淡粉双鹊补服',tags:['华丽','典雅'],intro:'双鹊隔襟，牡丹映袖',color:'粉',lo:'贵人',hi:'皇后'},
+  {id:'rose-brocade-mamian',slot:'bottom',name:'淡粉织金马面裙',tags:['华丽','秾丽'],intro:'牡丹覆裙门，织金收裙脚',color:'粉',lo:'贵人',hi:'皇后'},
   {id:'moon-pearl',slot:'head',hairTier:2,name:'月白珠枝双环髻',tags:['清新','典雅'],intro:'珠枝半倚，月缎绕鬓',color:'月白',lo:'采女',hi:'妃'},
   {id:'madder-knot',slot:'head',hairTier:2,name:'茜罗铜梳侧髻',tags:['灵秀','英气'],intro:'茜罗绾侧髻，铜梳压鬓',color:'茜色',lo:'答应',hi:'贵妃'},
   {id:'yellow-blossom',slot:'head',hairTier:1,name:'鹅黄杏蕊髻',tags:['清新','婉约'],intro:'杏蕊零星，黄绢束发',color:'鹅黄',lo:'官女子',hi:'贵嫔'},
