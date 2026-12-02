@@ -3046,6 +3046,40 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   const text=String(m.text||'').slice(0,90);if(!text)return null;
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
 }
+function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
+function sameEmperorMemory(a,b){
+  if(a.xun!==b.xun)return false;
+  const left=timelineTextKey(a.text),right=timelineTextKey(b.text);
+  if(left===right)return a.type===b.type||a.type==='共历'||b.type==='共历';
+  // 同旬的共历须同时对上开头和后续细节。约定、信物等只按原文匹配。
+  if(!a.xun||a.type!=='共历'||b.type!=='共历'||Math.min(left.length,right.length)<18||left.slice(0,5)!==right.slice(0,5))return false;
+  const pairs=text=>new Set(Array.from({length:text.length-1},(_,i)=>text.slice(i,i+2)));
+  const l=pairs(left.slice(5)),r=pairs(right.slice(5));
+  const shared=[...l].filter(pair=>r.has(pair)).length;
+  return shared>=8&&2*shared/(l.size+r.size)>=0.43;
+}
+function addEmperorMemory(entries,m,updateOpen=false){
+  const exact=entry=>timelineTextKey(entry.text)===timelineTextKey(m.text);
+  const existing=entries.find(entry=>sameEmperorMemory(entry,m))
+    ||(updateOpen&&m.type==='约定'&&!m.open?entries.find(entry=>entry.type==='约定'&&entry.open&&exact(entry)):null);
+  if(!existing){entries.push(m);return}
+  const sameText=exact(existing);
+  if(existing.type==='共历')existing.type=m.type;
+  if(m.text.length>existing.text.length)existing.text=m.text;
+  existing.open=updateOpen&&sameText&&existing.type===m.type?m.open:(existing.open||m.open);
+}
+function dedupeEmperorMemories(memories){
+  const result=[];
+  for(const raw of Array.isArray(memories)?memories:[]){
+    const m=sanitizeEmperorMemory(raw);
+    if(m)addEmperorMemory(result,m);
+  }
+  return result;
+}
+function addBiographyEntry(entries,entry){
+  const key=timelineTextKey(entry.text);
+  if(!key||!entries.some(old=>old&&old.time===entry.time&&old.src===entry.src&&!!old.doubt===!!entry.doubt&&timelineTextKey(old.text)===key))entries.push(entry);
+}
 function trimEmperorMemories(e){if(Array.isArray(e.memories)&&e.memories.length>30)e.memories=e.memories.slice(-30)}
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
@@ -3053,10 +3087,19 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
   if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(v)));majors.push('知心变化')}
   else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
-    if(m&&!e.memories.some(x=>x.text===m.text)){e.memories.push(m);trimEmperorMemories(e)}
+    if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
     majors.push('帝相处');
     try{rankBreakRoll('御前那日他心情极好')}catch(err){console.warn('[晋位] 破格掷骰失败',err)}} // 相处得好也可能开一道破格口子
-  else if(field==='memories'){for(const raw of (Array.isArray(v)?v:[v])){const m=sanitizeEmperorMemory(raw);if(m){if(!m.xun)m.xun=fmtTime();const ex=e.memories.find(x=>x.text===m.text);if(ex)Object.assign(ex,m);else e.memories.push(m)}}trimEmperorMemories(e)} // 同文本视为更新（可关闭 open/改类型），不重复堆叠
+  else if(field==='memories'){
+    e.memories=Array.isArray(e.memories)?e.memories:[];
+    for(const raw of Array.isArray(v)?v:[v]){
+      const m=sanitizeEmperorMemory(raw);
+      if(!m)continue;
+      if(!m.xun)m.xun=fmtTime();
+      addEmperorMemory(e.memories,m,typeof raw.open==='boolean');
+    }
+    trimEmperorMemories(e);
+  }
   else if(field==='absence'){e.absence=(v&&typeof v==='object')?{reason:String(v.reason||v.note||'').slice(0,60),since:xunSerial(state.time)}:null;if(e.absence&&!e.absence.reason)e.absence=null}
   else if(field==='hisState'&&typeof v==='string'){e.hisState=v.slice(0,90)}
   return majors;

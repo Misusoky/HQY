@@ -257,7 +257,9 @@ function normalizeState(s){
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
     pr.traits=normalizePersona(Array.isArray(pr.traits)?pr.traits:[]);
-    pr.biography=Array.isArray(pr.biography)?pr.biography:[];
+    const biography=Array.isArray(pr.biography)?pr.biography:[];
+    pr.biography=[];
+    for(const entry of biography)if(entry)addBiographyEntry(pr.biography,entry);
     pr.impressions=pr.impressions&&typeof pr.impressions==='object'?pr.impressions:{};
     for(const who in pr.impressions)if(typeof pr.impressions[who]==='string')pr.impressions[who]={note:pr.impressions[who]};
     pr.recent=Array.isArray(pr.recent)?pr.recent:[];
@@ -324,6 +326,7 @@ function normalizeState(s){
   ensureCraftState(s); // 手作：补 craft 状态；旧档首次接入补一份入门材料
   ensureKitchenState(s); // 小厨房与月份例账：旧档补空账，不追发往月
   migrateEmperor(s); // 恩宠账：旧档补知心/上次接触/共同经历（内部一次性守卫）
+  if(s.emperor)s.emperor.memories=dedupeEmperorMemories(s.emperor.memories);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);
   if(!Array.isArray(s.plots))s.plots=[];

@@ -461,7 +461,7 @@ function applyDossier(list){
     const dt=Array.isArray(d.traits)?d.traits:(d.traits?[d.traits]:[]);
     for(const t of dt)prof.traits=addPersonaTrait(prof.traits,t);
     if(Array.isArray(d.learned))for(const text of d.learned){
-      prof.biography.push({time:fmtTime(),text:String(text),src:d.src||'亲见',doubt:d.src==='传闻'});
+      addBiographyEntry(prof.biography,{time:fmtTime(),text:String(text),src:d.src||'亲见',doubt:d.src==='传闻'});
     }
     if(d.impressions)for(const who in d.impressions){
       const prev=prof.impressions[who]||{};
