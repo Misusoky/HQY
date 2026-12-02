@@ -1185,7 +1185,6 @@ const UI={
     else if(name==='子女')B.innerHTML=this.sheetHeirs();
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
     else if(name==='宫谱'||name==='人物')B.innerHTML=(gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs());
-    else if(name==='派系规则')B.innerHTML=this.sheetFactionRules();
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
     else if(name==='完整记录')B.innerHTML=this.sheetNpcFullActivity(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
@@ -1218,16 +1217,34 @@ const UI={
     clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),4200);
   },
   meter(nm,v,cls,lv){return `<div class="meter ${cls}"><span class="meter-nm">${esc(nm)}</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(v)||0)}%"></span></span><span class="meter-v num">${esc(v)}</span>${lv?`<span class="meter-lv">${esc(lv)}</span>`:''}</div>`},
+  ruleInfoButton(kind,label){
+    return `<button type="button" class="rule-info" aria-label="${label}" aria-haspopup="dialog" onclick="UI.showRules('${kind}')"><span aria-hidden="true">i</span></button>`;
+  },
+  showRules(kind){
+    const dialog=$('#rulesDialog');
+    if(dialog.open)return;
+    const faction=kind==='faction';
+    $('#rulesDialogTitle').textContent=faction?'派系规则':'体质与根基';
+    const body=$('#rulesDialogBody');
+    body.innerHTML=faction?this.sheetFactionRules():this.constitutionRules();
+    body.scrollTop=0;
+    dialog.showModal();
+  },
+  constitutionRules(){
+    const p=state.protagonist,qi=Number(p.attributes?.体质)||0,base=Number(p.constitutionBase)||0;
+    const status=base>0&&qi>base?`气血高出根基 ${qi-base} 点，每旬回落 1 点。`
+      :base>0&&qi===base?'气血已达根基。':'';
+    return `<p>斜线前是你现在的气血，后面是气血根基。体虚时可散步或用药恢复，普通恢复到根基就停。</p>
+      <p>骑射每提高满 20 点，根基加 1 点；部分滋补也能提高根基。</p>
+      ${status?`<p>${esc(status)}</p>`:''}`;
+  },
   sheetStatus(){
     const p=state.protagonist,at=p.attributes||{},sk=p.skills||{};
     const base=Number(p.constitutionBase)||0;
     const salary=monthlySalaryFor(p.rank);
-    const tiMeter=(base>0)?`<div class="meter m-ink"><span class="meter-nm">体质</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
+    const tiMeter=(base>0)?`<div class="meter m-ink meter-constitution"><span class="meter-nm">体质</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
     const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
     const stance=presenceNote(p);
-    const tiNow=Number(at['体质'])||0;
-    const baseNote=(base>0&&tiNow>base)?`<div class="sheet-note">气血高出根基 ${tiNow-base} 点，每旬回落 1。</div>`
-      :(base>0&&tiNow===base)?'<div class="sheet-note">气血已达根基。</div>':'';
     const skills=Object.entries(sk).map(([name,v])=>{
       const kk=skillPoolKeyOf(name);
       return `<div class="sklink" role="button" tabindex="0" onclick="UI.goSheet('才艺详情','${esc(kk)}')">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo',SKILL_LEVEL(Number(v)||0))}<span class="sk-go">详情›</span></div>`;
@@ -1237,13 +1254,13 @@ const UI={
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
-      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${baseNote}${disguiseRow}
+      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
     if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
-    const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
+    const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span>${this.ruleInfoButton('constitution','体质与根基说明')}</div>`;
     return portrait+this.splitPanes('状态',panes)+'<div class="sheet-note">要紧事、待办与六宫动向在顶栏时间处。</div>';
   },
   /* 梳妆 */
@@ -2015,7 +2032,7 @@ const UI={
   },
   gongpuSeg(){
     const b=(k,label)=>`<button class="seg ${gongpuPane===k?'on':''}" onclick="UI.setGongpuPane('${k}')">${label}</button>`;
-    return `<div style="display:flex;align-items:center;gap:8px"><div class="segline" style="flex:1">${b('人物','人物')}${b('派系','派系')}</div>${gongpuPane==='派系'?'<button type="button" class="minibtn" onclick="UI.goSheet(\'派系规则\')">规则</button>':''}</div>`;
+    return `<div class="segline gongpu-seg">${b('人物','人物')}${b('派系','派系')}${this.ruleInfoButton('faction','派系规则')}</div>`;
   },
   setGongpuPane(p){gongpuPane=(p==='派系')?'派系':'人物';UI.renderSheet('宫谱')},
   sheetNpcs(){
@@ -2058,7 +2075,7 @@ const UI={
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
             : `<div class="fac-meta">已入 ${esc(own.name)}　·　领袖 ${esc(own.leader)}　·　实力 ${own.power}</div>
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`)
-        : `<div class="sheet-note">尚未入派系：忌惮 >50 且与未入派的妃嫔好感 >50，会自动与她自立一系；与某派系关系值 ≥50，会自动加入该派系（位份高过其领袖则不入）。</div>`)+
+        : `<div class="sheet-note">尚未入派系。</div>`)+
 
       `</div>`;
     if(!fs.length)return seg+'<div class="gongpu-body">'+ownBlock+'<div class="sec"><div class="sheet-note">宫中尚无成形的派系。</div></div></div>';
@@ -2090,8 +2107,7 @@ const UI={
       <div class="sheet-note">只列听说过的成员。</div>`+'</div>';
   },
   sheetFactionRules(){ // 派系数值判断规则：只讲门槛与算法
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回派系</button>
-    <div class="sec"><div class="sec-cap">对你的关系值</div>
+    return `<div class="sec"><div class="sec-cap">对你的关系值</div>
       <div class="sheet-note" style="line-height:1.9">以「首领好感 ×0.6 ＋ 相识成员平均好感 ×0.4」折算，再按这一系近期真对你动过手的次数往下压：近四旬每次 −18，更早每次 −4。</div></div>
     <div class="sec"><div class="sec-cap">自动入系</div>
       <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥50，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
