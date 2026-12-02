@@ -4735,6 +4735,15 @@ const FAMILY_AID={
   宗室:{label:'请族亲送一件礼物 · 白玉如意',gift:'白玉如意'},
   旧档:{label:'请家里捎些用银 · 10 两',silver:10}
 };
+const FAMILY_PROMOTION_GIFTS={
+  平民:{cloth:'豆绿细棉布'},
+  商贾:{silver:25},
+  小吏:{gift:'青竹笔筒'},
+  官员:{cloth:'黛青暗纹绫'},
+  勋贵:{gift:'雕花银香盒'},
+  宗室:{gift:'白玉双鱼佩'},
+  旧档:{silver:12}
+};
 const FAMILY_LETTER_COST=5;
 const FAMILY_AID_GAP=6;
 
@@ -4768,13 +4777,53 @@ function prepareFamilyFollowup(h,turn){
   const letterAt=Math.max((h.resolved.turn??turn)+FAMILY_FOLLOWUP_GAP,turn+1);
   h.followup={letterAt};
 }
-function familyLetter(h=state.familyHouse,turn=state.turn||0){
-  const sequel=FAMILY_FOLLOWUPS[h?.story];
-  if(sequel&&h.followup&&turn>=h.followup.letterAt){
-    return {record:h.followup,story:sequel,text:sequel.letters[h.reply?.index]||sequel.letters[0]};
-  }
+function noteFamilyPromotion(rank){
+  const h=state.familyHouse;
+  if(!h||h.promotion)return;
+  h.promotion={rank,letterAt:(state.turn||0)+1};
+}
+function familyPromotionLetter(h){
+  const gift=FAMILY_PROMOTION_GIFTS[h.house]||FAMILY_PROMOTION_GIFTS.旧档;
+  const item=familyAidText(gift);
+  const sender=h.people[0].role;
+  const rank=rankTitleOf(h.promotion.rank)||h.promotion.rank;
+  const story={title:'晋封贺信',choices:[
+    {label:'收下贺礼 · '+item,result:sender+'托人把'+item+'送进宫，又问了一句近来起居可好。',gift},
+    {label:'回信致谢，请家里自留',result:sender+'收了你的回信，把贺礼留作家用，并另托宫门熟人留意你的来信。',aidCredit:true}
+  ]};
+  return {record:h.promotion,story,text:sender+'听说你晋封'+rank+'，备了'+item+'。宫门的熟人只带了信来，等你回话再送东西。'};
+}
+function familyLetters(h=state.familyHouse){
+  if(!h)return [];
   const story=familyStory(h);
-  return {record:h,story,text:story.letter};
+  const letters=[{record:h,story,text:story.letter}];
+  const sequel=FAMILY_FOLLOWUPS[h.story];
+  if(sequel&&h.followup)letters.push({record:h.followup,story:sequel,text:sequel.letters[h.reply?.index]||sequel.letters[0]});
+  if(h.promotion)letters.push(familyPromotionLetter(h));
+  return letters.sort((a,b)=>a.record.letterAt-b.record.letterAt);
+}
+function familyLetter(h=state.familyHouse,turn=state.turn||0){
+  const letters=familyLetters(h);
+  const delivered=letters.filter(letter=>turn>=letter.record.letterAt);
+  return delivered.find(letter=>!letter.record.resolved)||delivered.at(-1)||letters[0];
+}
+function familyAidText(aid){
+  if(aid.silver)return aid.silver+' 两银';
+  if(aid.cloth)return aid.cloth+'一匹';
+  if(aid.book)return libBook(aid.book).name;
+  if(aid.gift)return aid.gift;
+  return '份例簿的线索';
+}
+function deliverFamilyAid(aid,house){
+  if(aid.silver)state.protagonist.silver=(Number(state.protagonist.silver)||0)+aid.silver;
+  if(aid.cloth)addToInventory([{name:aid.cloth,matKind:'衣料',unit:'匹',color:fabricColorOf(aid.cloth),texture:fabricTextureOf(aid.cloth),src:'家里捎来'}]);
+  if(aid.book){
+    const owned=libState(state).owned;
+    if(!owned.includes(aid.book))owned.push(aid.book);
+  }
+  if(aid.gift)addToInventory([{name:aid.gift,src:'家里捎来',note:'亲眷相赠',usable:false,pawnable:true}]);
+  if(aid.lead)house.lead=true;
+  return familyAidText(aid);
 }
 function familyAid(h=state.familyHouse){
   const aid=FAMILY_AID[h.house]||FAMILY_AID.旧档;
@@ -4785,14 +4834,16 @@ function familyAid(h=state.familyHouse){
 function familyAidCost(h=state.familyHouse){return h.aidCredit?0:FAMILY_LETTER_COST}
 function replyFamilyLetter(index,visit=false){
   const h=state.familyHouse,turn=state.turn||0;
-  const {record,story}=familyLetter(h,turn);
+  const letter=familyLetter(h,turn);
+  if(!letter)return false;
+  const {record,story}=letter;
   const choice=story.choices[index];
   if(!record||record.reply||record.resolved||turn<record.letterAt||!choice)return false;
   const energy=visit?OUTINGS.family.cost:FAMILY_LETTER_COST,silver=choice.silver||0;
   if(state.energy<energy||Number(state.protagonist.silver||0)<silver)return false;
   state.energy-=energy;
   if(silver)state.protagonist.silver-=silver;
-  record.reply={index,via:visit?'回府':'回信',due:turn+(visit?0:1)};
+  record.reply={index,turn,via:visit?'回府':'回信',due:turn+(visit?0:1)};
   if(visit)tickFamilyHouse();
   return true;
 }
@@ -4802,45 +4853,35 @@ function askFamilyAid(){
   const cost=familyAidCost(h);
   if(state.energy<cost)return false;
   state.energy-=cost;
-  delete h.aidCredit;
+  if(Number(h.aidCredit)>1)h.aidCredit=Number(h.aidCredit)-1;
+  else delete h.aidCredit;
   h.request={due:turn+1,aid:familyAid(h)};
   return true;
 }
 function tickFamilyHouse(){
   const h=state.familyHouse,turn=state.turn||0;
   if(!h)return '';
-  const {record,story}=familyLetter(h,turn);
   const news=[];
-  if(record.reply&&!record.resolved&&turn>=record.reply.due){
-    const choice=story.choices[record.reply.index];
-    const person=h.people[choice.subject??story.subject??1];
-    if(person)person.status=choice.status;
-    record.resolved={turn,text:choice.result};
-    if(record===h){
-      h.aidAt=turn+(choice.delay||0);
-      prepareFamilyFollowup(h,turn);
+  for(const {record,story} of familyLetters(h)){
+    if(record.reply&&!record.resolved&&turn>=record.reply.due){
+      const choice=story.choices[record.reply.index];
+      const person=h.people[choice.subject??story.subject??1];
+      if(person&&choice.status)person.status=choice.status;
+      record.resolved={turn,text:choice.result};
+      if(record===h){
+        h.aidAt=turn+(choice.delay||0);
+        prepareFamilyFollowup(h,turn);
+      }
+      if(choice.gift)deliverFamilyAid(choice.gift,h);
+      if(choice.aidCredit)h.aidCredit=(Number(h.aidCredit)||0)+1;
+      chronicleAdd('家书·'+story.title+'：'+choice.result);
+      if(record.reply.via==='回信')news.push('家里回了信');
+    }else if(!record.reply&&turn===record.letterAt){
+      news.push('新家书 · '+story.title);
     }
-    if(choice.aidCredit)h.aidCredit=true;
-    chronicleAdd('家书·'+story.title+'：'+choice.result);
-    if(record.reply.via==='回信')news.push('家里回了信');
-  }else if(!record.reply&&turn===record.letterAt){
-    news.push('新家书已送到宫谱 · 家族');
   }
   if(h.request&&turn>=h.request.due){
-    const aid=h.request.aid;
-    let text='';
-    if(aid.silver){state.protagonist.silver=(Number(state.protagonist.silver)||0)+aid.silver;text=aid.silver+' 两银'}
-    if(aid.cloth){
-      addToInventory([{name:aid.cloth,matKind:'衣料',unit:'匹',color:fabricColorOf(aid.cloth),texture:fabricTextureOf(aid.cloth),src:'家里捎来'}]);
-      text=aid.cloth+'一匹';
-    }
-    if(aid.book){
-      const owned=libState(state).owned;
-      if(!owned.includes(aid.book))owned.push(aid.book);
-      text=libBook(aid.book).name;
-    }
-    if(aid.gift){addToInventory([{name:aid.gift,src:'家里捎来',note:'亲眷相赠',usable:false,pawnable:true}]);text=aid.gift}
-    if(aid.lead){h.lead=true;text='份例簿的线索'}
+    const text=deliverFamilyAid(h.request.aid,h);
     h.lastAid=text;
     h.aidAt=turn+FAMILY_AID_GAP;
     delete h.request;

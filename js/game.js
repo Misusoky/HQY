@@ -489,6 +489,7 @@ function applyPatch(patch,castSet){
         const at=state.protagonist.attributes||(state.protagonist.attributes={});
         at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+(ni>=12?3:2));
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);
+        noteFamilyPromotion(v);
         chronicleAdd(`晋位：${rankBefore||'—'} → ${v}`);
         toast(`晋位：${v}`,3600);
       }
