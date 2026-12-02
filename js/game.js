@@ -142,23 +142,6 @@ function isEmperorRelKey(who){
   const r=state&&state.relationships&&state.relationships[who];
   return !!(r&&typeof r==='object'&&r.type==='宠爱'); // 帝的存档键可能是本名：type 认得就行
 }
-function recordNpcActivity(id,text,src){
-  const n=state.npcs?.[id];
-  if(!n?.profile||!text)return;
-  const entries=n.profile.biography??(n.profile.biography=[]);
-  addBiographyEntry(entries,{time:fmtTime(),text:String(text).slice(0,90),src});
-}
-function recordEncounterActivities(){
-  if(!sceneCtx)return;
-  const seen=new Set();
-  for(const line of sceneCtx.lines.slice().reverse()){
-    if(line.who!=='npc'||line.rumor)continue;
-    const id=canonicalSceneWho(line.name||sceneCtx.who);
-    if(!id||seen.has(id))continue;
-    seen.add(id);
-    recordNpcActivity(id,line.text,'亲见');
-  }
-}
 function recordNpcSpyReports(reports){
   if(!Array.isArray(reports))return;
   const due=new Set(dueNpcSpyIds());
@@ -188,7 +171,7 @@ function recordNpcLifeChoice(row){
   const n=state.npcs[meeting.npc];
   if(n.lifeArc?.rev!==meeting.rev||!npcLifeEligible(meeting.npc))return;
   if(npcLifeApplyStep(meeting.npc,row)){
-    recordNpcActivity(meeting.npc,n.lifeArc.observed||meeting.opening,'亲见');
+    recordNpcActivity(meeting.npc,n.lifeArc.observed||row.fact,'亲见');
     npcLifeRankReview();
     recordNpcLifeSpies();
   }
@@ -2719,6 +2702,11 @@ const Game={
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    const meeting=sceneCtx.lifeMeeting;
+    if(meeting?.observed&&sceneCtx.lines.some(line=>line.who==='npc'&&canonicalSceneWho(line.name)===meeting.npc)){
+      const {text,serial}=meeting.observed;
+      if(recordNpcActivity(meeting.npc,text,'亲见',serial)){persistCurrent();markSafe()}
+    }
     $('#chatview').classList.add('on');
     UI.syncGlobalBar();
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
@@ -3051,7 +3039,7 @@ const Game={
       }
       else if(sc.line)this.sayLine(sc.line);
       else if(narr)this.sayNarrative(p.narrative,true);
-      const rumor=sceneCtx?.who===rumorSpeaker&&this.recordNpcRumor(sc,rumorTopics);
+      const rumor=sceneCtx?.who===rumorSpeaker&&this.recordNpcRumor(sc,rumorTopics,p,parts);
       const hasText=!!(parts||sc.line||narr||rumor);
       let fresh=sopts;
       if(sceneCtx&&sopts.length){ // 重复选项不再端出来
@@ -3073,24 +3061,42 @@ const Game={
       this.handleCallErr(e);
     });
   },
-  recordNpcRumor(sc,topics){
+  recordNpcRumor(sc,topics,p,parts){
     if(!topics?.length||!sceneCtx||disguiseActive(state))return false;
-    const raw=sc.npcRumor;
-    if(!raw||typeof raw.who!=='string')return false;
-    const who=canonicalSceneWho(raw.who);
-    if(!topics.some(topic=>topic.who===who)||sceneCtx.cast.some(id=>canonicalSceneWho(id)===who))return false;
-    const entry=npcRumorEntry(raw);
-    const archive=npcRumorArchive(who);
+    const raw=sc.npcRumor||p?.npcRumor||p?.statePatch?.npcRumor;
+    const reported=topics.find(topic=>topic.who===canonicalSceneWho(raw?.who));
+    const asked=topics.filter(topic=>topic.requested);
+    // 宫女答话有时漏填消息字段。有明确对象且暗账有可转述的事实时，使用那条已知事实补记。
+    const topic=reported||(sceneCtx.maid&&asked.length===1?asked[0]:null);
+    if(!topic||(topic.tracked&&!topic.observed)||sceneCtx.lines.some(line=>line.who==='npc'&&!line.rumor&&canonicalSceneWho(line.name)===topic.who))return false;
+    const who=topic.who,archive=npcRumorArchive(who);
+    const observation=topic.observed;
+    // 旧人物可能没有结构化暗账。仅在宫女确实说出来、模型也给了短摘要时补记，避免整段抄入。
+    const ledger=!observation&&!reported&&(Array.isArray(sc.ledger)?sc.ledger:[]).find(note=>{
+      const key=timelineTextKey(note);
+      return typeof note==='string'&&key.length>=8&&note.length<=30&&
+        (parts||[]).some(part=>part.type==='say'&&timelineTextKey(part.text).includes(key));
+    });
+    const entry=npcRumorEntry({text:observation?.text||(reported?raw?.text:ledger),source:reported&&raw?.source||'宫中所闻'});
     if(!entry||!archive)return false;
     entry.xun=fmtTime();
     entry.speaker=sceneCtx.who;
+    const serial=observation?.serial??xunSerial(state.time);
+    const updated=recordNpcActivity(who,entry.text,'传闻',serial);
     const rumors=archive.rumors||(archive.rumors=[]);
-    if(!addNpcRumor(rumors,entry))return false;
+    const fresh=addNpcRumor(rumors,entry);
+    if(updated||fresh){
+      if(state.npcs?.[who]?.known===false)unlockNpc(who,'听说');
+      persistCurrent();markSafe();
+    }
+    if(!fresh)return updated;
     sceneCtx.heardRumor=true;
+    const summary=timelineTextKey(entry.text);
+    const lastLine=sceneCtx.lines.at(-1);
+    if(lastLine?.who==='npc'&&timelineTextKey(lastLine.text).includes(summary))return true;
     const line=entry.source==='亲见'?entry.text:`${entry.source}说，${entry.text}`;
     this.bubble('npc',sceneCtx.who,line);
     sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line,rumor:true});
-    if(sceneCtx.maid){persistCurrent();markSafe()} // 旬中问话可即时存；其余由场景收尾存档
     return true;
   },
   sceneRound(choice){
@@ -3214,7 +3220,6 @@ const Game={
       if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
-    recordEncounterActivities();
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
         const sp=(p&&p.statePatch)||{},patch={};
@@ -3232,6 +3237,8 @@ const Game={
       resolveSchemeByModel(sceneCtx.scheme,result);
       p.changes=(Array.isArray(p.changes)?p.changes:[]).concat([`暗流结果：${schemeOutcomeText(result)}`]);
       sceneCtx.schemeDone=true;
+      const actor=canonicalSceneWho(sceneCtx.scheme.who);
+      if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sceneCtx.scheme.methodName||'暗流'}），${schemeOutcomeText(result)}。`,'亲见');
       this.bubble('sys','',`【暗流结账】${schemeOutcomeText(result)}——后果已按你的应对与当场局势写实`);
     }
     if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};

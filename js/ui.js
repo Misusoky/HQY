@@ -1187,6 +1187,7 @@ const UI={
     else if(name==='宫谱'||name==='人物')B.innerHTML=(gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs());
     else if(name==='派系规则')B.innerHTML=this.sheetFactionRules();
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
+    else if(name==='完整记录')B.innerHTML=this.sheetNpcFullActivity(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     if(!keepScroll)B.scrollTop=0;
@@ -2122,16 +2123,28 @@ const UI={
         ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
-    const activity=npcActivityTimeline(id).map(row=>`<div class="tl-item">
-      <div class="tl-time">${esc(row.time||'往旬')} <span class="tag${row.rumor||row.source==='传闻'?' t-rumor':''}">${esc(row.rumor?'传闻 · '+row.source:row.source)}</span></div>${esc(row.text)}</div>`).join('');
+    const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${esc(id).replace(/"/g,'&quot;')}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
-      ${section('activity',ta+'近来',activity?`<div class="tl">${activity}</div>`:'<div class="sheet-note">未知</div>')}
+      ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
+  },
+  npcTimelineHtml(id,full=false){
+    const rows=npcActivityTimeline(id,full).map(row=>{
+      const entries=row.entries;
+      const sources=[...new Set(entries.map(entry=>entry.source))];
+      const tags=sources.length?sources.map(source=>`<span class="tag${source==='传闻'?' t-rumor':''}">${esc(source)}</span>`).join(' '):'<span class="tag t-rumor">未知</span>';
+      const summary=entries.map(entry=>entry.text).join(' ');
+      return `<div class="tl-item"><div class="tl-time">${esc(row.time)} ${tags}</div>${summary?`<div>${esc(summary)}</div>`:''}</div>`;
+    });
+    return '<div class="tl npc-timeline">'+rows.join('')+'</div>';
+  },
+  sheetNpcFullActivity(id){
+    return `<button type="button" class="backbtn" data-npc="${esc(id).replace(/"/g,'&quot;')}" onclick="UI.renderSheet('NPC详情',this.dataset.npc)">◀ 返回人物详情</button>${this.npcTimelineHtml(id,true)}`;
   },
   paneSaves(){
     const cur=state?`<div class="sheet-note">当前：第 ${xunNo()} 旬 · ${esc(fmtTime())}</div>`:'';

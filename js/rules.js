@@ -2425,7 +2425,7 @@ function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   const id=[state.turn||0,who,kind].join('/');
   if(book.news.some(item=>item.id===id))return;
-  book.news.push({id,who,kind,text,related,time:fmtTime(),release:(state.turn||0)+Number(book.finished===state.turn)});
+  book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.finished===state.turn)});
   chronicleAdd(text);
 }
 function npcLifeReadyNews(){return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0))}
@@ -2435,8 +2435,7 @@ function npcLifeReadNews(entries){
     if(!n)continue;
     if(n.known===false)unlockNpc(row.who,'听说');
     if(row.related&&state.npcs[row.related]?.known===false)unlockNpc(row.related,'听说');
-    const biography=n.profile.biography??(n.profile.biography=[]);
-    addBiographyEntry(biography,{time:row.time,text:row.text,src:'宫中公报'});
+    recordNpcActivity(row.who,row.text,'宫中公报',row.serial??npcActivitySerial(row.time)??xunSerial(state.time));
   }
   const book=npcLifeBook(),ids=new Set(entries.map(row=>row.id));
   book.news=book.news.filter(row=>!ids.has(row.id));
@@ -2619,7 +2618,14 @@ function npcLifePregnancyTick(){
 }
 function npcLifeMeeting(id){
   const a=state.npcs?.[id]?.lifeArc;
-  return a?.meeting&&a.due>state.turn&&!disguiseActive(state)?{npc:id,rev:a.rev,opening:a.meeting}:null;
+  if(!a?.meeting||a.due<=state.turn||disguiseActive(state))return null;
+  const observed=npcLifeObservation(state.npcs[id]);
+  return observed?{npc:id,rev:a.rev,opening:a.meeting,observed}:null;
+}
+function npcLifeObservation(n){
+  const a=n?.lifeArc,elapsed=state.turn-a?.observedTurn;
+  if(!a?.observed||!Number.isInteger(a.observedTurn)||elapsed<0||elapsed>6)return null;
+  return {text:a.observed,serial:xunSerial(state.time)-elapsed};
 }
 function npcMoveBrief(){
   const news=npcLifeReadyNews().map(row=>row.text);
@@ -2775,28 +2781,54 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
-function npcActivityTimeline(id){
-  const n=state.npcs?.[id],archive=npcRumorArchive(id);
-  const rows=(n?.profile?.biography||[]).map(e=>({time:e.time,text:e.text,source:e.src||'亲见'}));
-  if(UI.isEmperorId(id))for(const m of archive?.memories||[]){
-    rows.push({time:m.xun,text:m.text,source:'共历'});
+const NPC_ACTIVITY_SOURCES=['宫中公报','亲见','眼线','传闻'];
+function npcActivitySerial(date){
+  const match=/(元|[一二三四五六七八九十\d]+)年\s*[·・]?\s*([^月]+月)(上旬|中旬|下旬)/.exec(String(date||''));
+  if(!match)return null;
+  const [tens,ones]=match[1].split('十');
+  const year=match[1]==='元'?1:ones===undefined?cnNum(tens):10*(tens?cnNum(tens):1)+(cnNum(ones)||0);
+  const month=MONTHS.indexOf(match[2])>0?MONTHS.indexOf(match[2]):cnNum(match[2].slice(0,-1));
+  return year&&month>=1&&month<=12?xunSerial({year,month,xun:match[3]==='中旬'?'下旬':match[3]}):null;
+}
+function saveNpcActivity(archive,serial,text,source){
+  const summary=npcLifeText(text,80),key=timelineTextKey(summary);
+  if(!archive||!Number.isInteger(serial)||serial<0||!key||!NPC_ACTIVITY_SOURCES.includes(source))return false;
+  const log=archive.activityByXun??(archive.activityByXun={});
+  const row=Array.isArray(log[serial])?log[serial]:[];
+  const index=row.findIndex(entry=>timelineTextKey(entry.text)===key);
+  if(index>=0){
+    if(NPC_ACTIVITY_SOURCES.indexOf(row[index].source)<=NPC_ACTIVITY_SOURCES.indexOf(source))return false;
+    row.splice(index,1);
   }
-  for(const r of archive?.rumors||[]){
-    rows.push({time:r.xun,text:r.text,source:[r.speaker,r.source].filter(Boolean).join(' · '),rumor:true});
+  // 同一旬同一渠道的后续说明更新摘要；同日不同公报均可留存。
+  log[serial]=row.filter(entry=>entry.source!==source||source==='宫中公报');
+  log[serial].push({text:summary,source});
+  return true;
+}
+function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
+  const archive=npcRumorArchive(id);
+  migrateNpcActivity(archive);
+  return saveNpcActivity(archive,serial,text,source);
+}
+function migrateNpcActivity(archive){
+  if(!archive)return;
+  if(!archive.activityByXun||typeof archive.activityByXun!=='object'||Array.isArray(archive.activityByXun))archive.activityByXun={};
+  if(archive.activityV1)return;
+  // 旧亲见混入了台词与生平，只有原本就是消息摘要的内容可迁入。
+  for(const row of archive.profile?.biography||[]){
+    if(row?.src==='眼线'||row?.src==='宫中公报')saveNpcActivity(archive,npcActivitySerial(row.time),row.text,row.src);
   }
-  const order=time=>{
-    const match=/([一二三四五六七八九十百\d]+)年\s*[·・]?\s*([^月]+月)(上旬|下旬)/.exec(time||'');
-    if(!match)return -1;
-    const [tens,ones]=match[1].split('十');
-    const y=ones===undefined?cnNum(tens):10*(tens?cnNum(tens):1)+(cnNum(ones)||0);
-    const m=MONTHS.indexOf(match[2])>0?MONTHS.indexOf(match[2]):cnNum(match[2].slice(0,-1));
-    return y&&m>0?xunSerial({year:y,month:m,xun:match[3]}):-1;
-  };
-  const seen=new Set();
-  return rows.reverse().sort((a,b)=>order(b.time)-order(a.time)).filter(row=>{
-    const key=timelineTextKey(row.text);
-    if(!key||seen.has(key))return false;
-    seen.add(key);return true;
+  for(const row of archive.rumors||[])saveNpcActivity(archive,npcActivitySerial(row.xun),row.text,'传闻');
+  archive.activityV1=true;
+}
+function npcActivityTimeline(id,full=false){
+  const archive=npcRumorArchive(id);
+  const now=xunSerial(state.time),start=Math.max(0,now-Math.max(0,Math.floor(Number(state.turn)||0)));
+  const oldest=full?start:Math.max(start,now-11);
+  return Array.from({length:now-oldest+1},(_,offset)=>{
+    const serial=now-offset;
+    const entries=archive?.activityByXun?.[serial];
+    return {serial,time:serialTimeText(serial),entries:Array.isArray(entries)?entries:[]};
   });
 }
 function npcSpyTerms(id){

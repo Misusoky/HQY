@@ -116,6 +116,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     const e=Object.assign({},s.emperor);
     const withEmperor=emperorInScene()||UI.isEmperorId(sceneWhoHint);
     e.memories=withEmperor?emperorRecall(e):(Array.isArray(e.memories)?e.memories.slice(-12):[]);
+    delete e.activityByXun;delete e.activityV1;
     delete e.rumors; // 传闻只进相关对话，不能混进已发生的事实
     if(e.absence&&typeof e.absence==='object')e.absence={reason:String(e.absence.reason||'').slice(0,60),since:e.absence.since};
     e.hisState=String(e.hisState||'').slice(0,90);
@@ -159,7 +160,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         continue;
       }
       const c=Object.assign({},n,publicLife);
-      delete c.lifeArc;
+      delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       if(a?.rev)c.arc=a.observed||'';
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;
       if(c.profile&&typeof c.profile==='object'){
@@ -262,7 +263,8 @@ function npcRumorTopics(choice){
   const npcs=state.npcs||{};
   const speaker=npcs[self]||{};
   const emperor=canonicalSceneWho('皇帝');
-  const present=new Set([self,...(sceneCtx.cast||[]).map(canonicalSceneWho)]);
+  const present=new Set([self,...(sceneCtx.lines||[]).filter(line=>line.who==='npc'&&!line.rumor).map(line=>canonicalSceneWho(line.name))]);
+  const direct=/问|听说|听到|近来|近况|近几日|最近|风声|传闻|新鲜事|有什么事|(?:可知|知道).*(?:[吗么]|如何)|怎么样|怎么了|如何|做什么/.test(choice);
   const names=Object.keys(npcs);
   if(state.world?.emperor&&emperor&&!names.includes(emperor))names.push(emperor);
   const topics=names.map(who=>{
@@ -271,17 +273,16 @@ function npcRumorTopics(choice){
     const aliases=[who,n.name,n.realName,dispName(who)].filter(name=>typeof name==='string'&&name.length>=2);
     const named=aliases.some(name=>choice.includes(name))||(isEmperor&&/陛下|皇上|圣上|今上|天子/.test(choice));
     const a=n.lifeArc;
-    const observed=a?.observed&&state.turn-a.observedTurn<=6?a.observed:'';
+    const observed=npcLifeObservation(n);
     const context=isEmperor
       ?[state.emperor?.hisState,emperorPortrait(state)?.public].filter(Boolean).join('；')
-      :(a?.rev?observed:[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；'));
+      :(a?.rev?observed?.text||'':[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；'));
     const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
-    return {who,rank:n.rank||'',context:context.slice(0,150),named,priority};
+    return {who,rank:n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
   });
-  const direct=/听说|听到|打听|近来|近况|近几日|最近|风声|传闻|新鲜事|有什么事|(?:可知|知道).*(?:[吗么]|如何)|怎么样|怎么了/.test(choice);
-  const named=topics.filter(topic=>topic.named);
-  if(!direct&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
-  const eligible=(direct&&named.length?named:topics).filter(topic=>!present.has(topic.who));
+  const requested=topics.filter(topic=>topic.requested);
+  if(!direct&&!requested.length&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
+  const eligible=(requested.length?requested:topics).filter(topic=>!present.has(topic.who));
   if(!eligible.length)return [];
   const offset=(Number(state.turn)||0)%eligible.length;
   return [...eligible.slice(offset),...eligible.slice(0,offset)]
@@ -289,12 +290,12 @@ function npcRumorTopics(choice){
 }
 function npcRumorPrompt(topics){
   if(!topics.length)return '';
-  const context=topics.map(({who,rank,context})=>({
-    who,rank,background:context,
+  const context=topics.map(({who,rank,context,requested})=>({
+    who,rank,requested,background:context,
     alreadyHeard:(npcRumorArchive(who)?.rumors||[]).slice(-4).map(r=>r.text)
   }));
-  return '\n【旁人口中的近况】若玩家打听，正面回应；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
-    +'若说出一条新的见闻，在 scene.npcRumor 写 {"who":"下方名单中的被谈及者","source":"亲见，或消息从谁那里来","text":"见闻本身，80 字内，不重复来源"}；说话者仍是当前对话人，请维持 scene.who。前端会接在其气泡后，scene.parts 不复述；alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
+  return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
+    +'凡透露一件近况（包括宫女答话）都必须在 scene.npcRumor 写 {"who":"下方名单中的被谈及者","source":"亲见，或消息从谁那里来","text":"见闻本身，80 字内，不重复来源"}；说话者仍是当前对话人，请维持 scene.who。前端会接在其气泡后，scene.parts 不复述；alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
     +JSON.stringify(context);
 }
 function buildMessages(userMsg,opts){
