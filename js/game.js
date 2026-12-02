@@ -370,13 +370,9 @@ function applyPatch(patch,castSet){
         majors.push(...applySchemeOutcome(sc,'defuse'));
       }
       continue}
-    if(k==='pending'){ // 模型回写也过滤：典当类话口不入待续；原样照抄的旧条目不重置挂账计旬（重置只在文本变化/新立时，防"每旬换个说法"永不过期）
-      const prev=state.pending||[];
-      state.pending=normalizePending(Array.isArray(patch[k])?patch[k]:[patch[k]],state.turn).filter(x=>!/当票|赎当|已逾期/.test(x.t)).map(x=>{
-        const old2=prev.find(o=>pendText(o)===x.t);
-        if(old2){x.touch=old2.touch;x.staleMiss=old2.staleMiss||0}
-        return x;
-      });continue}
+    if(k==='pending'){applyPendingPatch(patch[k]);continue}
+    if(k==='pending.add'||k==='pending.remove'){applyPendingPatch({[k.slice(8)]:patch[k]});continue}
+    if(k.startsWith('pending.'))continue; // 待办只走增删结算
     if(k.indexOf('emperor.')===0){majors.push(...applyEmperorPatch(k.slice(8),patch[k]));continue} // 恩宠账：contact 记旬/memories 追加/absence/intimacy/hisState
     if(/^items\./.test(k)){ // 旧式分类写入：转行囊
       const cat=k.slice(5),arr=Array.isArray(patch[k])?patch[k]:[patch[k]];
@@ -653,6 +649,15 @@ function xunSummaryHtml(){
     (diffs.length?diffs.map(d=>`<div class="xs-row">· ${esc(d)}</div>`).join(''):'<div class="xs-none">本旬无数值变化。</div>')+
     '</div>';
 }
+function settlementPatch(payload){
+  const patch=payload.statePatch||{};
+  if(!Array.isArray(payload.todo)||!payload.todo.length)return patch;
+  const pending=patch.pending;
+  if((pending&&typeof pending==='object'&&!Array.isArray(pending)&&('add' in pending||'remove' in pending))||
+     Object.hasOwn(patch,'pending.add')||Object.hasOwn(patch,'pending.remove'))return patch;
+  const additions=Array.isArray(pending)?pending:[pending];
+  return {...patch,pending:[...additions,...payload.todo]};
+}
 function finalize(payload,meta){
   let ok=true;
   try{
@@ -674,7 +679,7 @@ function finalize(payload,meta){
         !plot||existing.has(String(plot.id))||!BOOKKEEPING_RE.test([plot.title,plot.goal,plot.next].join(' '))
       );
     }
-    const majors=applyPatch(payload.statePatch,castSetOf(payload));
+    const majors=applyPatch(settlementPatch(payload),castSetOf(payload));
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice(payload.statePatch?.npcLifeChoice);
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);
@@ -704,7 +709,9 @@ function finalize(payload,meta){
       if(!(tiAfter>tiBefore))payload.changes=payload.changes.filter(c=>!/^体质\s*[+＋]/.test(String(c)));
     }
     autoSettleDuePlots(meta&&meta.adj);
-    autoExpireStalePlots(meta&&meta.adj);
+    const adj=meta?.adj;
+    const awaitsChoice=payload.hasEvent&&(payload.scene||payload.options?.length);
+    autoExpireStalePlots(adj&&awaitsChoice?{...adj,pendStale:[]}:adj);
     try{applyDossier(payload.dossier)}catch(e){console.warn('[dossier] 人物档案回写失败',e)} // 单条人物档案出错不拖垮整旬结算
     const intelChanged=syncSkillIntel(state); // 交好到相熟：补记已知才艺
     const summary=String((payload.statePatch&&payload.statePatch.log)||'').trim();
@@ -1466,7 +1473,7 @@ const Game={
     const hits=matchLeads(['御花园','花园','散步']);
     const phits=matchPending(['御花园','花园','散步']);
     const leadHint=hits.length?`\n【呼应引线】园中散步与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑与本旬情境真相关的演（撞见、听闻、想起要办的事），能兑现的当旬兑现并回写台账；不必每条都塞进对话，无新进展的不提也罢。每条引线散步/拜访最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
-    const pendHint=phits.length?`\n【呼应待续】园中散步与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或想起此事，办妥的从 statePatch.pending 移除，未办妥的更新现状。`:'';
+    const pendHint=phits.length?`\n【呼应待续】园中散步与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或想起此事，办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const walkNo=(Number(state.walkCount)||0)+1;state.walkCount=walkNo; // 康健收益每旬至多结算一次
     const ti=Number(state.protagonist&&state.protagonist.attributes&&state.protagonist.attributes['体质'])||0;
     const tb=Number(state.protagonist&&state.protagonist.constitutionBase)||0;
@@ -1490,7 +1497,7 @@ const Game={
     const ctx=['马球场','马球','观赛'];
     const hits=matchLeads(ctx),phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】观赛与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可让场边的人与事自然带出，能兑现的当旬兑现并回写台账；不必每条都塞进正文。`:'';
-    const pendHint=phits.length?`\n【呼应待续】观赛与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的从 statePatch.pending 移除。`:'';
+    const pendHint=phits.length?`\n【呼应待续】观赛与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的将原文写入 statePatch.pending.remove。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家往马球场观赛（耗精力 ${HORSE_WATCH_COST}）。写场上谁在打球、谁在看台、场边人如何说话；马球是宫中少见的武戏，可带出前朝、武将家眷、帝或宗室的动向，也可只写一场热闹与几句闲话。若触发剧情，给两项选项并停下；若无事，完整结算本旬。事毕回宫，statePatch.location 仍写本宫住处。${leadHint}${pendHint}`;
     this.round1(msg,'马球场·观赛',HORSE_WATCH_COST,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'马球场观赛',returnHome:true,ctx}});
   },
@@ -1649,7 +1656,7 @@ const Game={
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】此行与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场自然带出，能兑现的当旬兑现并回写台账；不必每条都塞进正文。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此行与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的从 statePatch.pending 移除；未办妥的更新一句现状。`:'';
+    const pendHint=phits.length?`\n【呼应待续】此行与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家出宫，${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n这是一日往来，事毕回宫；statePatch.location 仍写本宫住处「${home}」，不要把 location 停在宫外。若本旬触发剧情，按常例给两项选项并停下；若无事，完整结算本旬。${leadHint}${pendHint}`;
     this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'出宫·'+o.label,returnHome:true,ctx}});
   },
@@ -1665,8 +1672,8 @@ const Game={
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】此事与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可借它推进或埋下新的查证方向。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。顺带处理，办妥的从 statePatch.pending 移除。`:'';
-    const msg=`第${xunNo()}旬第一轮：玩家顶着「${d.name}」的脸，在宫外借这张脸行事——${act.label}。${act.body(d)}\n本轮必须把这件事落成一条剧情账：在 statePatch.plots 新增或更新一条（id 用 "p-frame-${state.turn}-${kind}"，line 写"支线"或"敌对"，goal 写清日后这件事如何查到被冒名者头上，note 写当前进展，dueText 写两至四旬内的期限）；同时在 statePatch.pending 写更新后的完整待续（含原有条目，再添这一条）。不要把罪责写到主控名下，也不要写主控当场被认出；是否留下破绽、被谁看见，按情境写。事毕回宫，statePatch.location 仍写本宫住处「${home}」。${leadHint}${pendHint}`;
+    const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。顺带处理，办妥的将原文写入 statePatch.pending.remove。`:'';
+    const msg=`第${xunNo()}旬第一轮：玩家顶着「${d.name}」的脸，在宫外借这张脸行事——${act.label}。${act.body(d)}\n本轮必须把这件事落成一条剧情账：在 statePatch.plots 新增或更新一条（id 用 "p-frame-${state.turn}-${kind}"，line 写"支线"或"敌对"，goal 写清日后这件事如何查到被冒名者头上，note 写当前进展，dueText 写两至四旬内的期限）；同时在 statePatch.pending.add 只添这一条。不要把罪责写到主控名下，也不要写主控当场被认出；是否留下破绽、被谁看见，按情境写。事毕回宫，statePatch.location 仍写本宫住处「${home}」。${leadHint}${pendHint}`;
     this.round1(msg,'出宫·借脸·'+act.label,10,{skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),frameTarget:d.name,frameLabel:act.label,mode:{kind:'act',text:'借脸·'+act.label,who:d.name,returnHome:true,ctx}});
   },
   visitNpc(who){
@@ -1678,7 +1685,7 @@ const Game={
     const hits=matchLeads(whoNamesOf(who));
     const phits=matchPending([who,npc]);
     const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的从 statePatch.pending 移除；未办妥的更新一句现状（回写即重置挂账计旬）。`:'';
+    const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；若未见到，安静结算本旬。${leadHint}${pendHint}`;
     this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc],ids:hits.map(p=>p.id)}});
   },
@@ -1951,7 +1958,7 @@ const Game={
     msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、事发、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
     if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
     if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
-    else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办掉即从 pending 移除）；';
+    else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
     else msg+='玩家点「结束对话」后统一结算本旬；';
     const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
     this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
@@ -2131,7 +2138,7 @@ const Game={
           else pl.echoMiss=(pl.echoMiss||0)+1; // 无回写：落空一次；满 ECHO_MISS_MAX 后不再呼应，交由旬首发酵处置
         }
       }
-      // 相关的待续琐事：挂账计旬是否重置只看本轮 statePatch 是否真改/真删（见 applyPatch 的 pending 分支），不再"提过即刷新"，免得一条琐事被每旬顺口一提就永不过期
+      // 相关的待续琐事：挂账计旬只在旧待办被移除、另记下一步时重算，不再"提过即刷新"，免得一条琐事被每旬顺口一提就永不过期
       const meta=ensurePlotMeta();
       if(p.hasEvent||adj.due.length||adj.overdue.length||adj.mainPub||adj.gardenMeet||adj.fest||(adj.schemeFire&&adj.schemeFire.length))meta.lastEventTurn=state.turn;
       if(adj.gardenMeet&&UI.isEmperorId(adj.gardenMeet))(state.emperor=state.emperor||{}).lastGardenTurn=state.turn; // 记下园中撞见帝的旬号：同旬不再重复、下旬减半
@@ -3158,7 +3165,7 @@ const Game={
     sceneCtx.round++;
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
-    const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并从 statePatch.pending 移除；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
+    const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
     const maidNote=sceneCtx.maid?'本场是主控在住处吩咐宫女：scene.state 只写 "ongoing"，不得自行 resolve 或 wrap 收场；只有玩家点「结束对话」时才结算。'+maidPendNote+'主控交代具体差事（采买、传话、留意动静等）时：她至多提一句现实顾虑，随即领命应下、复述要领，不得反复追问请示；主控已解答她的顾虑后，她应领命，不得再抛新问题。':'';
     sceneCtx.rumorTopics=npcRumorTopics(choice);
     const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
@@ -3246,7 +3253,7 @@ const Game={
       return;
     }
     const settle=sceneCtx.chamber
-      ?'这是帝召主控侍寝的夜话，不是本旬养成重心：不结算本旬养成、不写 changes、不写数值。只写一两句收场旁白（帘帐落下、烛尽、天将明、你告退等），不写露骨过程。这一夜谈成的约定、给出的信物与值得记住的共同经历必须留痕：statePatch 只允许写 "pending"（约定与新待办）、"inventory.add"（他赏的东西）、"emperor.memories"（[{text,type,open}]，约定写 type="约定" 且 open=true）。'
+      ?'这是帝召主控侍寝的夜话，不是本旬养成重心：不结算本旬养成、不写 changes、不写数值。只写一两句收场旁白（帘帐落下、烛尽、天将明、你告退等），不写露骨过程。这一夜谈成的约定、给出的信物与值得记住的共同经历必须留痕：statePatch 只允许写 "pending"（add 列本场的新约定，remove 列已兑现的旧约原文）、"inventory.add"（他赏的东西）、"emperor.memories"（[{text,type,open}]，约定写 type="约定" 且 open=true）。'
       :(sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
       :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
@@ -3273,8 +3280,8 @@ const Game={
     }
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
-        const sp=(p&&p.statePatch)||{},patch={};
-        for(const k of ['pending','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
+        const sp=settlementPatch(p),patch={};
+        for(const k of ['pending','pending.add','pending.remove','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
         if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired()}
         persistCurrent();markSafe();
       }catch(e){console.warn('[夜话] 留痕失败',e)}
@@ -3334,7 +3341,7 @@ const Game={
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】此事与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。挑真相关的推进或了结：能兑现的当旬兑现并回写台账；暂不能的让此事与之产生实质关联（新信息、态度变化、埋下下一步）即可。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，勿为凑交集硬编。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。办妥的从 statePatch.pending 移除，未办妥的更新一句现状（回写即重置挂账计旬）。`:'';
+    const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。这是本旬的一件实际安排，按下列两种方式之一结算，由你依指令判断：
 【普通交代】若只是独自办事、派人去办、递话、查账、领料、写家书、抄经、整理妆奁等不必长时间当面周旋的事：hasEvent=false，完整结算；正文写清谁去办、怎么办、办到什么程度、最终成没成，办不成要写卡在哪一步。
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 给两项接话选项），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
@@ -4290,7 +4297,7 @@ const Game={
     return `第${xunNo()}旬剧情对话（问诊）：玩家要为「${who}」诊看${pc?`，手边有亲录的医案${pc.name}${bits?`（${bits}）`:''}`:'，没有医案可参，只凭所学搭脉'}。`+
       `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，changes 写"未诊出实证"即可。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。`+
-      `若对方确有病痛且这册医案对得上，可同轮以 statePatch.pending 清掉相应的病痛待续；误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
+      `若对方确有病痛且这册医案对得上，可同轮将相应病痛待续的原文写入 statePatch.pending.remove；误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
   _perfResolve(p,perf){
@@ -4545,7 +4552,7 @@ const Game={
     const hits=matchLeads([who,npc]);
     const phits=matchPending([who,npc]);
     const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。请借此次求师自然推进或了结它，能兑现的当旬兑现并回写台账。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此次求师与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的从 statePatch.pending 移除；未办妥的更新一句现状。`:'';
+    const pendHint=phits.length?`\n【呼应待续】此次求师与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家登门拜访「${npc}」，寒暄之后当面提起想学「${skillName}」。双方好感 ${relVal}（已过 ${SKILL_TEACH_BOND}），她于此艺精熟（${skillName} ${tv}，${SKILL_LEVEL(tv)}，高于 ${SKILL_TEACH_MIN}）。依她的性情，可以应允，也可先考较、提一个小条件或要一份人情。应允后本旬为拜师入门：在 statePatch 写入 protagonist.skills.${skillName} 为 5—10（刚入门的起点），changes 写明「习得${skillName}（入门）」，并把往后随她学艺的约定写入 pending。若她提出条件而玩家未应，可留作后续，待条件满足再判定学成。${leadHint}${pendHint}`;
     this.round1(msg,'求师·'+npc+'·'+skillName,focusEnergyCost('求师'),{skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'求师'+npc,who:npc,ctx:[who,npc],ids:hits.map(p=>p.id)}});
   },

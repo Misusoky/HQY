@@ -338,7 +338,7 @@ function describePlot(p){
   return `${head}${next}${note}${recap}`;
 }
 function ensurePlotMeta(){return state.plotMeta=state.plotMeta||{lastEventTurn:-99,lastBigTurn:-99}}
-function pendText(x){return typeof x==='string'?x:(x&&x.t)||''} // 待续条目取文本（兼容旧档纯字符串）
+function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
 function addPending(text){ // 记一条待续琐事（去重；touch 以本旬起算）
   if(!state||!text)return false;
   state.pending=state.pending||[];
@@ -350,8 +350,27 @@ function dispName(who){ // 人物索引不随册命改动，当前称谓用于�
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
   return state?.npcs?.[who]?.lifeArc?.rankChanged?npcLifeName(who):who;
 }
-function normalizePending(arr,turn){ // 统一为 {t:文本, touch:最近推进旬号, staleMiss:连续未理次数}；旧档字符串视为已发酵（下轮裁决即强制处理）
-  return (arr||[]).map(x=>typeof x==='string'?{t:x,touch:(turn??0)-STALE_PLOT_XUN,staleMiss:0}:(x&&x.t?{t:String(x.t),touch:typeof x.touch==='number'?x.touch:(turn??0),staleMiss:0}:null)).filter(Boolean);
+function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
+  const rows=new Map();
+  for(const x of Array.isArray(arr)?arr:[]){
+    const t=pendText(x).trim();
+    if(!t||rows.has(t))continue;
+    rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
+      t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
+      ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{})
+    });
+  }
+  return [...rows.values()];
+}
+function applyPendingPatch(patch){ // 兼容旧列表；只按明确列出的原文移除旧待办
+  const list=value=>Array.isArray(value)?value:[value];
+  const delta=patch&&typeof patch==='object'&&!Array.isArray(patch)&&('add' in patch||'remove' in patch);
+  const removed=new Set(delta?list(patch.remove).map(x=>pendText(x).trim()).filter(Boolean):[]);
+  for(const item of list(delta?patch.add:patch)){
+    const text=pendText(item).trim();
+    if(text&&!removed.has(text)&&!/当票|赎当|已逾期/.test(text))addPending(text);
+  }
+  if(removed.size)state.pending=(state.pending||[]).filter(x=>!removed.has(pendText(x)));
 }
 function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -412,8 +431,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>!pendStale.includes(x));
-  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的从 statePatch.pending 移除；确需时日的改写一句现状（回写重置计旬，不得以同一措辞反复拖延）。`);
-  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，从 statePatch.pending 移除；②升级为剧情——移入 statePatch.plots 立为引线（从 pending 移除，按引线规则走）；③仍需时日——改写文本说明现状（回写即重置计旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
+  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，移除原文，并在 statePatch.pending.add 写眼下的下一步。`);
+  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——移除原文，在 statePatch.pending.add 写下一步。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
@@ -552,7 +571,8 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   if(Array.isArray(adj.pendStale))for(const old of adj.pendStale){ // 待续琐事同款：连续不理自动清除
     const cur=(state.pending||[]).find(x=>pendText(x)===pendText(old));
     if(!cur)continue; // 已被模型处理（办掉/升级/改写）
-    if((cur.touch??null)===state.turn){cur.staleMiss=0;continue} // 本旬有回写：重置
+    if(cur.touch===state.turn||cur.staleCheckedTurn===state.turn)continue;
+    cur.staleCheckedTurn=state.turn;
     cur.staleMiss=(cur.staleMiss||0)+1;
     if(cur.staleMiss>=STALE_AUTO_EXPIRE){
       state.pending=(state.pending||[]).filter(x=>x!==cur);

@@ -566,8 +566,9 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const now=xunSerial(state.time);
-    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.schemeId&&!p.factionId&&
-      !(state.schemes||[]).some(sc=>sc.id===p.id&&sc.supply&&sc.clueAt>now)).sort((a,b)=>rank(a)-rank(b)); // 同一件事只列一次；暗流镜像与派系棋不露（后台演，不派给玩家）
+    const visibleCases=new Set((state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now).map(sc=>sc.id));
+    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.factionId&&
+      (!p.schemeId||visibleCases.has(p.schemeId))).sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
