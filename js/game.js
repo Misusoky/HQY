@@ -1635,8 +1635,10 @@ const Game={
     if(!d&&!hasPalacePass()){toast('宫门不放行：须有御赐腰牌，或本旬易容',3200);return}
     if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
     const house=state.familyHouse;
-    if(kind==='family'&&!d&&house&&!house.reply&&(state.turn||0)>=house.letterAt){
-      UI.openSheet('回府家事');
+    const letter=kind==='family'&&house?familyLetter(house).record:null;
+    if(!d&&letter&&!letter.reply&&!letter.resolved&&(state.turn||0)>=letter.letterAt){
+      if($('#sheet').classList.contains('on'))UI.goSheet('回府家事');
+      else UI.openSheet('回府家事');
       return;
     }
     UI.closeSheet();
