@@ -1242,7 +1242,7 @@ const UI={
     const p=state.protagonist,at=p.attributes||{},sk=p.skills||{};
     const base=Number(p.constitutionBase)||0;
     const salary=monthlySalaryFor(p.rank);
-    const tiMeter=(base>0)?`<div class="meter m-ink meter-constitution"><span class="meter-nm">体质</span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><div class="constitution-reading"><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span>${this.ruleInfoButton('constitution','体质与根基说明')}</div></div>`:'';
+    const tiMeter=(base>0)?`<div class="meter m-ink meter-constitution"><span class="meter-nm"><span class="constitution-label">体质${this.ruleInfoButton('constitution','体质与根基说明')}</span></span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
     const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
     const stance=presenceNote(p);
     const skills=Object.entries(sk).map(([name,v])=>{
