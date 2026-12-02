@@ -2285,3 +2285,25 @@ UI.profileCard=function(){
     <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(skRow).join('')}</div>
     <div class="setbtns"><button class="btn btn-primary" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;
 };
+
+// 按下时立即反馈，松开、移出按钮或取消操作时清除。
+const pressedButtons = new Map();
+document.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  const button = event.target.closest('button,[role="button"],summary');
+  if (!button || button.matches(':disabled,[aria-disabled="true"]')) return;
+  pressedButtons.set(event.pointerId, button);
+  button.classList.add('is-pressed');
+}, {capture:true, passive:true});
+function releaseButton(event) {
+  const button = pressedButtons.get(event.pointerId);
+  if (!button) return;
+  pressedButtons.delete(event.pointerId);
+  button.classList.remove('is-pressed');
+}
+document.addEventListener('pointerup', releaseButton, true);
+document.addEventListener('pointercancel', releaseButton, true);
+document.addEventListener('pointerout', event => {
+  const button = pressedButtons.get(event.pointerId);
+  if (button && !button.contains(event.relatedTarget)) releaseButton(event);
+}, true);

@@ -64,6 +64,7 @@ body{font-family:var(--serif);background:var(--grain),var(--paper);color:var(--i
 button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer}
 em,.em{font-style:normal;color:var(--emphasis)}
 button:disabled{cursor:default}
+:where(button,[role="button"],summary):not(:disabled,[aria-disabled="true"]):is(.is-pressed,:focus-visible:active){filter:brightness(.84)}
 input,textarea,select{font-family:inherit;color:var(--ink)}
 .num,.tabbar,.hint,.sheet-close,.meter-v,.tag{font-family:var(--sans)}
 .screen{display:none;min-height:100dvh;flex-direction:column}
@@ -179,7 +180,6 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
 .tab.active{color:var(--cinnabar);opacity:1}
 .tab.active::after{transform:rotate(45deg) scale(1)}
-.tab:active{opacity:.6}
 
 /* ---------- 查询面板（bottom sheet） ---------- */
 .scrim{position:fixed;inset:0;z-index:68;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -391,7 +391,6 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .rk-ok{color:var(--cinnabar)}
 button.itemrow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer}
 button.itemrow:last-child{border-bottom:0}
-button.itemrow:active{opacity:.6}
 button.itemrow .go{flex:none;margin-left:8px;font-size:11px;color:var(--gold);letter-spacing:.08em}
 button.itemrow>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
