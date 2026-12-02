@@ -1335,11 +1335,19 @@ const UI={
     const savedOutfit=draft.outfitBeforeFitting;
     this.dressingDraft={
       ...draft,
-      outfit:savedOutfit?Appearance.outfitFor(draft.player,savedOutfit):draft.outfit,
+      outfit:savedOutfit||draft.outfit,
       outfitBeforeFitting:savedOutfit?null:draft.outfit
     };
     this.showDressingMenu();
     $('#dressingMenu [data-slot]').focus({preventScroll:true});
+    this.paintDressing();
+  },
+  clearDressingOutfit(button){
+    const draft=this.dressingDraft;
+    if(!draft||draft.player!==state?.protagonist)return;
+    draft.outfit={};
+    this.showDressingMenu(draft.slot);
+    button.focus({preventScroll:true});
     this.paintDressing();
   },
   showDressingMenu(slotId){
@@ -1484,7 +1492,7 @@ const UI={
       const portrait=$('#dressingPortrait');
       if(await Appearance.paintPreview(outfit,portrait,current)&&current()){
         portrait.classList.add('ready');
-        save.disabled=false;
+        save.disabled=!draft.outfitBeforeFitting&&!Appearance.isCompleteOutfit(outfit);
       }
     }catch(e){if(current())error.hidden=false}
   },

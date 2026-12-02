@@ -1,11 +1,10 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=19'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=20'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
-  const faceDetail={x:100,y:75,width:160,height:205}; // 面部局部图对应原画布的坐标
   /* 属性标签：每件至多两个且互不矛盾，互斥对记在这里；新增标签先补互斥表。 */
   const TAGS=['简约','素净','典雅','端庄','华丽','秾丽','清新','灵秀','婉约','英气'];
   const TAG_CONFLICTS={简约:['华丽','秾丽'],素净:['华丽','秾丽'],华丽:['简约','素净'],秾丽:['简约','素净','清新'],清新:['秾丽'],婉约:['英气'],英气:['婉约']};
@@ -78,6 +77,7 @@ const Appearance=(()=>{
     delete p.avatar; // 旧档主控头像来自妃嫔池，迁移后只读自己的穿搭
   };
   const itemsByLayer=['bottom','top','head'];
+  const isCompleteOutfit=outfit=>itemsByLayer.every(slot=>outfit[slot]);
   const imageLoads=new Map();
   function load(id){
     if(!imageLoads.has(id)){
@@ -85,16 +85,26 @@ const Appearance=(()=>{
         const img=new Image();
         img.onload=()=>resolve(img);
         img.onerror=()=>reject(new Error(`未能载入外观：${id}`));
-        img.src=assetUrl(id);
+        img.src=id==='ivory-base'?dir+'ivory-base.png'+artVersion:assetUrl(id);
       }).catch(error=>{imageLoads.delete(id);throw error});
       imageLoads.set(id,task);
     }
     return imageLoads.get(id);
   }
   const thumbnail=id=>assetUrl(id,'thumbs/');
-  const loadOutfit=outfit=>Promise.all([outfit.bottom,'body',outfit.top,outfit.head].map(load));
-  function drawLayers(ctx,layers){
-    for(const img of layers)ctx.drawImage(img,0,0,width,height);
+  const loadOutfit=outfit=>Promise.all(['ivory-base',...itemsByLayer.map(slot=>outfit[slot])].map(id=>id?load(id):null));
+  function drawLayers(ctx,[body,bottom,top,head]){
+    ctx.drawImage(body,0,0,width,height);
+    if(bottom){
+      ctx.drawImage(bottom,0,0,width,height);
+      // 裙摆在双手后方。取底图两侧的手与前臂，再由上衣袖口盖住腕部。
+      const handY=390,handHeight=160;
+      for(const [x,w] of [[0,102],[259,101]]){
+        ctx.drawImage(body,x,handY,w,handHeight,x,handY,w,handHeight);
+      }
+    }
+    if(top)ctx.drawImage(top,0,0,width,height);
+    if(head)ctx.drawImage(head,0,0,width,height);
   }
   // 在部件原尺寸上增强线条与衣纹。透明轮廓和极轻的色差不作锐化。
   function sharpenPreview(ctx){
@@ -120,7 +130,7 @@ const Appearance=(()=>{
   }
   let lastPreview;
   async function paintPreview(outfit,portrait,stillCurrent){
-    const [layers,face]=await Promise.all([loadOutfit(outfit),load('face-detail').catch(()=>null)]);
+    const layers=await loadOutfit(outfit);
     if(!stillCurrent())return false;
     const key=keyOf(outfit);
     if(lastPreview?.key!==key){
@@ -139,13 +149,6 @@ const Appearance=(()=>{
     const preview=portrait.getContext('2d');
     preview.imageSmoothingQuality='high';
     preview.drawImage(original,0,0,portrait.width,portrait.height);
-    if(face){
-      // 直接画到屏幕像素，避免先缩回旧立绘尺寸；只保留原立绘轮廓以内的部分。
-      const scale=portrait.width/width;
-      preview.globalCompositeOperation='source-atop';
-      preview.drawImage(face,faceDetail.x*scale,faceDetail.y*scale,faceDetail.width*scale,faceDetail.height*scale);
-      preview.globalCompositeOperation='source-over';
-    }
     return true;
   }
   function canvas(w,h){const el=document.createElement('canvas');el.width=w;el.height=h;return el}
@@ -176,5 +179,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {initialAvatar,slots,allItems,byId,owned,tailorCandidates,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
+  return {initialAvatar,slots,allItems,byId,owned,tailorCandidates,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,isCompleteOutfit,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
 })();
