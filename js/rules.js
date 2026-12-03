@@ -3665,6 +3665,46 @@ function allowanceDue(){ // 本月还没领
   if(!state||!state.protagonist)return false;
   return !(state.allowance&&state.allowance.month===allowanceMonthKey());
 }
+function allowanceHeld(){
+  return (state.schemes||[]).some(sc=>!sc.done&&sc.supply?.penalty);
+}
+const ALLOWANCE_REVIEW_COST=5;
+function allowanceShortfallChance(fear){
+  return (14-0.12*clamp01_100(Number(fear)||0))/100;
+}
+function rollAllowanceShortfall(mats){
+  const previous=state.allowance?.shortfall;
+  const now=xunSerial(state.time),month=Math.floor(now/2);
+  if(!mats.length||previous?.status==='pending'||(previous&&month-previous.issuedMonth<3)||officeSupplyCases().length)return null;
+  if(Math.random()>=allowanceShortfallChance(mlAttr(state,'忌惮')))return null;
+  const line=mats.reduce((most,row)=>row.count>most.count?row:most);
+  const expected=line.count;
+  line.count--;
+  return {month:allowanceMonthKey(),issuedMonth:month,name:line.name,expected,due:now+2,status:'pending'};
+}
+function expireAllowanceShortfall(){
+  const short=state.allowance?.shortfall;
+  if(short?.status!=='pending'||xunSerial(state.time)<=short.due)return false;
+  short.status='expired';
+  chronicleAdd(`份例少发的${short.name}一份逾期未核对，已作废。`);
+  return true;
+}
+function officeSupplyCases(){
+  const now=xunSerial(state.time);
+  return (state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now);
+}
+const OFFICE_AUDIT_COST=10;
+const OFFICE_AUDIT_ASK_COST=5;
+const OFFICE_AUDITS={
+  silk:{title:'绢料发放',issue:'两匹绢的签收单写的是西库，发放簿却记在东库名下。',
+    corrected:'你按签收单改登西库，命两房重新对签。库房收回了发错的单子。',
+    pending:'你叫两房的经手人带原签来回话，约在下旬核对。',
+    verified:'两房的原签对得上。绢确实送到了西库，只是发放簿抄错了库名。你让经手人当面更正。'},
+  thread:{title:'针线拨用',issue:'尚衣局签收了两盒绣线，领用簿却誊了两遍。',
+    corrected:'你按原签划去重记的一笔，将余下的两盒绣线记回库里。',
+    pending:'你请经手人查交班簿，约在下旬带原单回来。',
+    verified:'经手人带回两份笔迹不同的交班抄本。两班照同一张领条各记了一回，余下两盒仍在库里。你当面划去重项。'}
+};
 // 小主按发放当时的位份领色与质地，入宫和岁首各是独立一笔。
 const FABRIC_ALLOWANCE=[
   {rank:'贵妃',cloth:[['藤紫','锦'],['墨蓝','锦']]},
@@ -3948,7 +3988,7 @@ function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物
   const t=String(text||'');const out=[];
   const who=customActionWho(t);
   if(who){const n=(state&&state.npcs&&state.npcs[who])||{};out.push(who);if(n.name&&n.name!==who)out.push(n.name)}
-  ['御花园','藏书阁','墨妙斋','太医院','养心殿','六宫','慈宁宫','冷宫','戏台','马球场','太液池','出宫','东市','西市','茶楼','寺观','回府'].forEach(p=>{if(t.includes(p))out.push(p)});
+  ['御花园','藏书阁','墨妙斋','太医院','内务府','养心殿','六宫','慈宁宫','冷宫','戏台','马球场','太液池','出宫','东市','西市','茶楼','寺观','回府'].forEach(p=>{if(t.includes(p))out.push(p)});
   return out;
 }
 /* 才艺池：十艺可日常修习；骑射只在马球场，烹饪只在小厨房。 */
@@ -7415,6 +7455,11 @@ const PLACES={
   ]},
   hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
     {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
+  ]},
+  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/hall.jpg',acts:[
+    {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
+    {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
+    {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'}
   ]},
   shangyi:{name:'尚衣局',keys:['尚衣局','制衣局','衣局','尚功局'],bg:'assets/scenes/shangyi.jpg',fallback:'assets/scenes/hall.jpg',acts:[
     {label:'制衣',go:'openTailor'}

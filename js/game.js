@@ -270,7 +270,7 @@ function applyPatch(patch,castSet){
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
-    if(k==='log'||/^(?:familyHouse|hospital|xunBook)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
@@ -1802,6 +1802,7 @@ const Game={
       rankProgOf(state).deferredWindow=ladder.windowSerial;
     }
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;state.time=advanceTime(state.time);
+    if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
     npcLifePregnancyTick();
     if(Number(state.time.year)>prevYear){
@@ -1858,6 +1859,80 @@ const Game={
     // 与剧情账点进去的是同一张任务卡；面板已开时记一层返回，旬首自动弹案时直接开页
     if(document.getElementById('sheet').classList.contains('on'))UI.goSheet('剧情详情',id);
     else{UI.openSheet('剧情详情');UI.renderSheet('剧情详情',id)}
+  },
+  goSupplyOffice(id){
+    if(phase!=='FOCUS_SELECT'||!officeSupplyCases().some(sc=>sc.id===id))return;
+    this.enterPlace('palaceOffice');
+    UI.openSheet('内务府案卷');
+    this.openSupplyCase(id);
+  },
+  goOfficeAudit(){
+    if(phase!=='FOCUS_SELECT')return;
+    this.enterPlace('palaceOffice');
+    UI.openSheet('核查宫务');
+  },
+  goAllowanceRegister(){
+    if(phase!=='FOCUS_SELECT')return;
+    this.enterPlace('palaceOffice');
+    UI.openSheet('份例簿');
+  },
+  checkAllowanceShortfall(){
+    if(phase!=='FOCUS_SELECT'||this._place!=='palaceOffice')return;
+    if(disguiseActive(state)){toast('须以本人的身份核对份例');return}
+    const ledger=state.allowance,short=ledger?.shortfall;
+    const meta=CRAFT_MATERIALS[short?.name];
+    if(short?.status!=='pending'||xunSerial(state.time)>short.due||!meta)return;
+    if((state.energy??0)<ALLOWANCE_REVIEW_COST){toast('精力不足');return}
+    ensureXunBook();
+    state.energy-=ALLOWANCE_REVIEW_COST;
+    craftPushItemTo(state,{name:short.name,count:1,note:'本月份例',usable:false,pawnable:true,src:'内务府',mat:true,matKind:meta.kind,matTier:meta.tier,matTags:meta.tags});
+    short.status='recovered';
+    if(ledger.month===short.month){
+      const row=(ledger.materials??=[]).find(item=>item.name===short.name);
+      if(row)row.count++;
+      else ledger.materials.push({name:short.name,count:1});
+    }
+    logXunAction('核对少发份例');
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet('份例簿',null,true);
+    UI.actResult('补领份例',`你带上领用簿和签收单核对。经手人重新点过，承认发放时少给了一份，把${short.name}补交给你。`,[`${short.name} +1 份`]);
+  },
+  auditAllowance(action,key){
+    if(phase!=='FOCUS_SELECT'||this._place!=='palaceOffice')return;
+    if(!state.palaceOffice||state.palaceOffice.suspended){toast('须有份例核查权才能办这项差事');return}
+    if(disguiseActive(state)){toast('须以本人的身份核查宫务');return}
+    const month=allowanceMonthKey(),now=xunSerial(state.time);
+    const previous=state.officeAudit;
+    let record,flavor;
+    if(action==='review'){
+      if(previous?.status!=='waiting'||now<previous.due||!Object.hasOwn(OFFICE_AUDITS,previous.key))return;
+      flavor=OFFICE_AUDITS[previous.key].verified;
+      record={...previous,status:'done',result:flavor};
+    }else{
+      if(previous?.status==='waiting'||previous?.month===month||!Object.hasOwn(OFFICE_AUDITS,key))return;
+      if(action!=='correct'&&action!=='ask')return;
+      const cost=action==='ask'?OFFICE_AUDIT_ASK_COST:OFFICE_AUDIT_COST;
+      if((state.energy??0)<cost){toast('精力不足');return}
+      ensureXunBook();
+      state.energy-=cost;
+      const issue=OFFICE_AUDITS[key],waiting=action==='ask';
+      flavor=waiting?issue.pending:issue.corrected;
+      record={key,month,status:waiting?'waiting':'done',due:waiting?now+1:null,result:flavor};
+    }
+    state.officeAudit=record;
+    const title=OFFICE_AUDITS[record.key].title;
+    const changes=[];
+    logXunAction('内务府核查·'+title);
+    if(record.status==='done'){
+      const prog=rankProgOf(state);
+      prog.merit=(Number(prog.merit)||0)+1;
+      prog.meritLog=[...(prog.meritLog||[]),{xun:now,d:1}].slice(-6);
+      changes.push('功绩 +1');
+      chronicleAdd(`内务府核查「${title}」办结。${flavor}`);
+    }else changes.push(`${serialTimeText(record.due)}可在内务府听回话`);
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet('核查宫务',null,true);
+    UI.actResult(title,flavor,changes);
   },
   finishFanMilestone(){
     const ml=state?.mainLine;
@@ -4197,7 +4272,7 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!allowanceDue()){toast('本月份例已领过了');return}
-    if((state.schemes||[]).some(sc=>!sc.done&&sc.supply?.penalty)){
+    if(allowanceHeld()){
       toast('份例暂扣，须等份例案了结');return;
     }
     ensureXunBook();
@@ -4206,8 +4281,11 @@ const Game={
     p.silver=(Number(p.silver)||0)+silver;
     const mats=rollAllowanceMaterials(silver*3);
     const foods=rollAllowanceFood();
+    expireAllowanceShortfall();
+    const short=rollAllowanceShortfall(mats);
+    const received=mats.filter(m=>m.count>0);
     const deltas=[`月俸 +${silver} 两`];
-    for(const m of mats){
+    for(const m of received){
       const meta=CRAFT_MATERIALS[m.name];if(!meta)continue;
       craftPushItemTo(state,{name:m.name,count:m.count,note:'本月份例',usable:false,pawnable:true,src:'内务府',mat:true,matKind:meta.kind,matTier:meta.tier,matTags:meta.tags});
       deltas.push(`${m.name}×${m.count}（手作料）`);
@@ -4217,13 +4295,16 @@ const Game={
       craftPushItemTo(state,{name:f.name,count:f.count,note:'厨下食料',usable:false,pawnable:true,src:'内务府',mat:true,matKind:'食',matTier:meta.tier,matTags:['食'].concat(meta.tags||[])});
       deltas.push(`${f.name}×${f.count}（食料）`);
     }
-    state.allowance={...state.allowance,month:allowanceMonthKey(),turn:state.turn,silver};
+    state.allowance={...state.allowance,month:allowanceMonthKey(),turn:state.turn,silver,
+      materials:received,food:foods,...(short?{shortfall:short}:{})};
     logXunAction('领取本月份例');
     persistCurrent();markSafe();UI.updateStatusbar();UI.updateHomebar();
-    this.claimResult(silver,deltas);
+    if($('#sheet').classList.contains('on')&&$('#sheetTitle').textContent==='份例簿')UI.renderSheet('份例簿',null,true);
+    this.claimResult(silver,deltas,short);
   },
-  claimResult(silver,deltas){
-    const flavor=`内务府的管事太监领人抬来两只食盒，一盒是本月的手作料，一盒是厨下食料；月俸 ${silver} 两另用青布小包封着，当着你的面点清。`;
+  claimResult(silver,deltas,short){
+    let flavor=`内务府的管事太监领人抬来两只食盒，一盒是本月的手作料，一盒是厨下食料；月俸 ${silver} 两另用青布小包封着，当着你的面点清。`;
+    if(short)flavor+=`开盒一数，${short.name}比领用簿少了一份。${serialTimeText(short.due)}前可往内务府核对补领。`;
     UI.actResult('月俸与份例',flavor,deltas);
   },
   /* 才艺修习面板 */

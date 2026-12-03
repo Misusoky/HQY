@@ -477,7 +477,8 @@ const UI={
       ['expose','当众对证 · 接管份例核查',c.order,'公开查实授意者，经手人撤差。你接管份例核查，涉案敌对派系退出份例争斗。','缺传令存根']
     ].map(([action,label,hasProof,outcome,missing])=>
       button(action,label,!!hasProof&&hearing)+`<div class="sheet-note">${hasProof?(hearing?'':esc(serialTimeText(sc.fireAt))+'起可办。'):missing+'。'}${outcome}</div>`).join('');
-    return `<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
+    const goOffice=Game._place==='palaceOffice'?'':`<div class="setbtns"><button class="btn btn-primary" onclick="Game.goSupplyOffice('${esc(sc.id)}')" ${phase==='FOCUS_SELECT'?'':'disabled'}>前往内务府</button></div>`;
+    return goOffice+`<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
       <div class="sheet-note">${esc(c.resultText||'领用簿上多出一笔你从未领过的绸缎。')}</div>
       <div class="sheet-note">${c.penalty?'份例核查暂扣。再逾期，此案按败诉归档。':'逾期会暂扣份例核查权，并留一旬申辩。'}</div>
       ${row('库房副册',c.ledger?'已核对押记':c.lead?'已有收存线索':'待查')}
@@ -658,6 +659,12 @@ const UI={
     const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
       x.work.due<=(state.turn||0)?'可听回话':`第 ${xunNoOf(x.work.due)} 旬回话`)).join('');
     const office=state.palaceOffice;
+    const audit=state.officeAudit?.status==='waiting'?state.officeAudit:null;
+    const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
+      <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
+    const short=state.allowance?.shortfall;
+    const shortRow=short?.status==='pending'&&now<=short.due?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
+      <span class="cnt">${esc(short.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
     const house=state.familyHouse;
     const letter=house?familyLetter(house):null;
     const familyRow=(title,tag)=>`<button class="itemrow" onclick="Game.openFamily()"><span>${esc(title)}</span><span class="cnt">${tag}</span><span class="go">详情 ›</span></button>`;
@@ -675,7 +682,7 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(sc.id)}')"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
     const ledger=`${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
       <div class="sec"><div class="sec-cap">正在办理</div>
-      ${doingPend}${familyRows}${hospitalRows}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!doingPend&&!familyRows&&!hospitalRows&&!office?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
+      ${doingPend}${familyRows}${hospitalRows}${auditRow}${shortRow}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!doingPend&&!familyRows&&!hospitalRows&&!office&&!audit&&!shortRow?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
       <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
       ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
       <div class="sec"><div class="sec-cap">待办</div>${pend}</div>
@@ -683,7 +690,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
     const chamber=this.chamberLedgerHtml();
     const favor=chamber||'<div class="sec"><div class="sheet-note">尚无承宠记档。</div></div>';
-    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length+activePending.length+Number(!!caseOpen)+Number(!!review&&!review.done))||null},{k:'承宠',html:favor}]);
+    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length+activePending.length+Number(!!caseOpen)+Number(!!review&&!review.done)+Number(!!audit)+Number(!!shortRow))||null},{k:'承宠',html:favor}]);
   },
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1321,6 +1328,9 @@ const UI={
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
+    else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
+    else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
+    else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
     else if(name==='拜访太医')B.innerHTML='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+this.sheetVisit('医');
     else if(name==='个人脉案')B.innerHTML=this.sheetHospitalRecords();
     else if(name===HOSPITAL_CASE.title)B.innerHTML=this.sheetHospitalCase();
@@ -1724,6 +1734,62 @@ const UI={
     const c=this.npcCard(who);
     const role=c.role?`<span class="nr-role">${esc(c.role)}</span>`:'';
     return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
+  },
+  sheetAllowanceRegister(){
+    const due=allowanceDue(),held=due&&allowanceHeld(),ledger=state.allowance||{};
+    const short=ledger.shortfall;
+    const canReview=short?.status==='pending'&&xunSerial(state.time)<=short.due;
+    const silver=due||ledger.silver==null?allowanceSilverFor(state.protagonist.rank):ledger.silver;
+    const status=due?(held?'暂扣':'可领取'):'已领取';
+    const row=(title,value)=>`<div class="itemrow"><span>${esc(title)}</span><span class="cnt">${esc(value)}</span></div>`;
+    const items=list=>Array.isArray(list)?(list.length?list.map(item=>`${item.name} × ${item.count}`).join('、'):'实领为零'):
+      due?(held?'随份例暂扣':'领取时点清'):'旧账未存明细';
+    const receivedAt=!due&&Number.isInteger(ledger.turn)?serialTimeText(xunSerial(state.time)-(state.turn-ledger.turn)):'';
+    const cases=officeSupplyCases();
+    return `<div class="sec"><div class="sec-cap">${esc(MONTHS[state.time.month])}份例</div>
+      ${row('发放状态',status)}${receivedAt?row('领取日期',receivedAt):''}
+      ${row(due?'本月应领例银':'本月已领例银',!due&&ledger.silver==null?'旧账未存金额':silver+' 两')}
+      ${row('手作料',items(due?null:ledger.materials))}
+      ${row('厨下食料',items(due?null:ledger.food))}
+      ${due&&!held?`<div class="setbtns"><button class="btn btn-primary" onclick="Game.claimAllowance()" ${phase==='FOCUS_SELECT'?'':'disabled'}>领取本月份例</button></div>`:''}</div>
+      ${short?`<div class="sec"><div class="sec-cap">份例差额</div>
+        ${row(short.name,canReview?'少发 1 份，待补领':short.status==='recovered'?'已补领 1 份':'逾期，作废 1 份')}
+        ${row('应发／实收',`${short.expected} 份／${short.expected-(short.status==='recovered'?0:1)} 份`)}
+        ${canReview?`<p class="sheet-note">${esc(serialTimeText(short.due))}截止。逾期失去这份材料。</p>
+          <div class="setbtns"><button class="btn btn-line" onclick="Game.checkAllowanceShortfall()" ${phase==='FOCUS_SELECT'&&(state.energy??0)>=ALLOWANCE_REVIEW_COST&&!disguiseActive(state)?'':'disabled'}>核对短发 · ${ALLOWANCE_REVIEW_COST} 精力</button></div>`:''}</div>`:''}
+      ${cases.length?`<button class="itemrow" onclick="UI.goSheet('内务府案卷')"><span>领用簿有疑点</span><span class="go">查看份例案 ›</span></button>`:''}`;
+  },
+  sheetOfficeDocket(){
+    const back=this.sheetStack.length?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
+    const cases=officeSupplyCases().map(sc=>`<button class="itemrow" onclick="Game.openSupplyCase('${esc(sc.id)}')">
+      <span>份例账上的栽赃</span><span class="cnt">${esc(supplyCaseProgress(sc,xunSerial(state.time)).stage)}</span><span class="go">详情 ›</span></button>`).join('');
+    return back+`<div class="sec"><div class="sec-cap">在办份例案</div>${cases||'<div class="sheet-note">眼下没有可查办的份例案。</div>'}</div>`;
+  },
+  sheetOfficeAudit(key){
+    const office=state.palaceOffice;
+    if(!office||office.suspended)return `<div class="sec"><div class="sec-cap">份例核查权</div>
+      <p class="sheet-note">${office?'核查权暂扣，须先处理份例案。':'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
+    const audit=state.officeAudit,now=xunSerial(state.time);
+    const open=phase==='FOCUS_SELECT'&&!disguiseActive(state);
+    if(audit?.status==='waiting'){
+      const ready=now>=audit.due;
+      return `<div class="sec"><div class="sec-cap">${esc(OFFICE_AUDITS[audit.key]?.title||'份例复核')}</div>
+        <p class="sheet-note">${esc(audit.result)}</p>
+        <div class="itemrow"><span>经手人回话</span><span class="cnt">${ready?'已可听取':esc(serialTimeText(audit.due))}</span></div>
+        <div class="setbtns"><button class="btn btn-primary" onclick="Game.auditAllowance('review')" ${ready&&open?'':'disabled'}>听经手人回话</button></div></div>`;
+    }
+    if(audit?.month===allowanceMonthKey())return `<div class="sec"><div class="sec-cap">本月已核查</div>
+      <p class="sheet-note">${esc(audit.result)}</p><div class="itemrow"><span>本次实绩</span><span class="cnt">功绩 +1</span></div></div>`;
+    if(!Object.hasOwn(OFFICE_AUDITS,key)){
+      return `<div class="sec"><div class="sec-cap">本月可复核一笔</div>${Object.entries(OFFICE_AUDITS).map(([id,issue])=>
+        `<button class="itemrow" onclick="UI.renderSheet('核查宫务','${id}')"><span>${issue.title}</span><span class="go">查阅 ›</span></button>`).join('')}</div>`;
+    }
+    const issue=OFFICE_AUDITS[key];
+    return `<button class="backbtn" onclick="UI.renderSheet('核查宫务')">◀ 返回可核查账目</button>
+      <div class="sec"><div class="sec-cap">${issue.title}</div><p class="sheet-note">${issue.issue}</p></div>
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.auditAllowance('correct','${key}')" ${!open||state.energy<OFFICE_AUDIT_COST?'disabled':''}>照册纠正 · ${OFFICE_AUDIT_COST} 精力</button>
+        <button class="btn btn-line" onclick="Game.auditAllowance('ask','${key}')" ${!open||state.energy<OFFICE_AUDIT_ASK_COST?'disabled':''}>先问经手人 · ${OFFICE_AUDIT_ASK_COST} 精力</button></div>
+      <div class="sheet-note">照册纠正可当场结清。问经手人，下旬听回话。</div>`;
   },
   sheetHospital(){
     const h=hospitalState(),care=hospitalCare(),turn=Number(state.turn)||0;
