@@ -943,6 +943,15 @@ function spawnScheme(s,who,method){
   const sc={id:`sc-${now}-${(s.schemes||[]).length}`,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
     severity:schemeSeverity(s,who),stage:'布子',start:now,clueAt,fireAt,firedTurn:null,clueShown:false,
     exposed:false,done:false,result:'',clues:m.clues.slice(),note:'尚未显形'};
+  { // 宫里有内应：这一桩更重，也更容易被别宫的手伸进来
+    const ins=s.servantMeta&&s.servantMeta.insider;
+    const sv=ins&&s.npcs&&s.npcs[ins]&&s.npcs[ins].servant;
+    if(sv&&sv.mole&&sv.mole.who&&!sv.mole.known&&!sv.mole.exposed){
+      sc.insider=ins;
+      sc.severity=Math.min(3,(Number(sc.severity)||1)+1);
+      s.servantMeta.insider='';
+    }
+  }
   if(!Array.isArray(s.schemes))s.schemes=[];
   s.schemes.push(sc);
   addSchemePlot(s,sc);
@@ -3987,10 +3996,11 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
   return null;
 }
 function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
-function inviteChance(who){ // 相邀成算：直接由好感（帝看恩宠）乘固定乘区
-  if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE));
+function inviteChance(who){ // 相邀成算：直接由好感（帝看恩宠）乘固定乘区；传话的宫人得力，再加一点
+  const msg=Math.min(0.06,servantJobPower('传话')*0.03);
+  if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE+msg));
   if(relTier(who).key==='feud')return 0;
-  return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE));
+  return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE+msg));
 }
 function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结怨者不列）
   const out=[{id:emperorKey(),kind:'emperor',name:'皇帝'}];
@@ -4738,6 +4748,10 @@ function avatarCatFor(s,who,rank){ // 位份/称谓之外，再看一眼存档�
     if(who&&hs.indexOf('皇子'+who+'（')>-1)return'prince';
     if(who&&hs.indexOf('皇女'+who+'（')>-1)return'princess';
   }
+  const sv=s&&s.npcs&&s.npcs[who]&&s.npcs[who].servant;
+  if(sv&&sv.role==='eunuch')return'eunuch';
+  if(sv&&sv.role==='matron')return'matron';
+  if(sv&&sv.role==='maid')return'maid';
   const maids=(s&&s.protagonist&&Array.isArray(s.protagonist.maids))?s.protagonist.maids:[];
   if(who&&maids.indexOf(who)>-1&&!/妃|嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女|官女子/.test(String(rank||'')))return'maid'; // 配属宫女：一律用宫人池，别落成妃嫔的脸
   return avatarClassOf(who,rank);
@@ -5691,6 +5705,339 @@ const WORLD_LIB = {
     {title:'不卑不亢', desc:'三月内应对一次来自高位妃嫔的刁难', months:2, hint:'退让与顶撞都要付代价'}
   ],
 };
+
+/* ============================================================ 宫人（自己宫里的当差人）
+   宫人账挂在 npcs.<id>.servant；state.servantIds 只排次序；protagonist.maids 是派生名单。
+   忠心、差事、内鬼都由前端结算，模型只演言行。 */
+const SERVANT_JOBS={
+  掌事:{cap:1,skill:'',label:'掌事'},
+  内库:{cap:2,skill:'账目',label:'内库'},
+  膳食:{cap:2,skill:'膳食',label:'膳食'},
+  守门:{cap:2,skill:'守门',label:'守门'},
+  传话:{cap:2,skill:'传话',label:'传话'},
+  针线:{cap:1,skill:'针线',label:'针线'},
+  闲差:{cap:99,skill:'',label:'闲差'}
+};
+const SERVANT_JOB_ORDER=['掌事','内库','膳食','守门','传话','针线','闲差'];
+function servantTier(v){
+  const n=Number(v)||0;
+  return n>=85?'死忠':n>=65?'尽心':n>=45?'安分':n>=30?'敷衍':n>=15?'离心':'背主';
+}
+function servantRows(s=state){
+  return (((s&&s.servantIds)||[]).map(id=>{
+    const n=s.npcs&&s.npcs[id],sv=n&&n.servant;
+    return sv&&sv.status!=='已遣出'?{id,n,sv}:null;
+  })).filter(Boolean);
+}
+function servantOf(id,s=state){
+  const n=id&&s&&s.npcs?s.npcs[id]:null;
+  return n&&n.servant?n.servant:null;
+}
+function servantQuota(rank){
+  const i=rankScoreOf(rank);
+  if(i<0)return 3;
+  if(i<=3)return 3;    // 官女子—选侍
+  if(i<=6)return 4;    // 答应—宝林
+  if(i<=9)return 5;    // 美人—贵人
+  if(i<=11)return 7;   // 嫔—贵嫔
+  if(i<=20)return 9;   // 九嫔
+  if(i<=25)return 12;  // 妃、四妃
+  if(i<=27)return 15;  // 贵妃、皇贵妃
+  return 18;           // 皇后
+}
+function servantJobFit(sv,job){
+  const def=SERVANT_JOBS[job];
+  if(!def||job==='闲差')return false;
+  if(job==='掌事')return true;
+  if(def.skill===sv.skill)return true;
+  if(job==='内库'&&/账目|文墨/.test(String(sv.skill||'')))return true;
+  if(job==='膳食'&&/膳食|药理/.test(String(sv.skill||'')))return true;
+  return false;
+}
+function servantJobCount(job,s=state){
+  return servantRows(s).filter(r=>r.sv.job===job).length;
+}
+function servantJobPower(job,minLoyalty=45,s=state){
+  return servantRows(s).filter(r=>r.sv.job===job&&Number(r.sv.loyalty)>=minLoyalty).length;
+}
+function servantPoolUsed(s=state){
+  const used=new Set();
+  for(const {sv} of servantRows(s))if(sv.poolId)used.add(sv.poolId);
+  return used;
+}
+function servantDrawEntry(role,usedNames,usedPools){
+  const pool=(typeof SERVANT_LIB!=='undefined'?SERVANT_LIB:[]).filter(e=>e.role===role);
+  if(!pool.length)return null;
+  const free=pool.filter(e=>!usedPools.has(e.id)&&!usedNames.has(e.name));
+  if(free.length)return wlPick(free);
+  const rest=pool.filter(e=>!usedPools.has(e.id));
+  return rest.length?wlPick(rest):wlPick(pool);
+}
+function servantRecord(entry,opt){
+  opt=opt||{};
+  return {poolId:entry.id,role:entry.role,job:opt.job||'闲差',loyalty:50,skill:entry.skill,
+    origin:entry.origin,lore:0,warn:'',mood:'',story:entry.story,want:entry.want,fear:entry.fear,
+    secret:entry.secret,voice:entry.voice,since:Number(opt.since)||0,lastTouch:null,
+    lastRewardTurn:null,lastProbeTurn:null,lastReprimandTurn:null,mole:null,status:'在册',legacy:!!opt.legacy};
+}
+function servantAutoJob(sv,taken,senior){
+  if(senior&&!taken['掌事']){taken['掌事']=1;return '掌事'}
+  const order=['内库','膳食','守门','传话','针线'];
+  for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap&&servantJobFit(sv,job)){taken[job]=(taken[job]||0)+1;return job}
+  for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap){taken[job]=(taken[job]||0)+1;return job}
+  return '闲差';
+}
+function servantOpeningSeeds(rank,usedNames){
+  const quota=servantQuota(rank),taken={},pools=new Set(),seeds=[];
+  const plan=['matron'];
+  if(quota>=5)plan.push('eunuch');
+  while(plan.length<quota)plan.push('maid');
+  for(const role of plan){
+    const entry=servantDrawEntry(role,usedNames,pools);
+    if(!entry)continue;
+    pools.add(entry.id);
+    let name=entry.name;
+    if(usedNames.has(name)){
+      const extra=['小','阿','儿','子'];
+      let i=0;
+      do{name=entry.name+extra[i++%extra.length]}while(usedNames.has(name)&&i<20);
+    }
+    usedNames.add(name);
+    const sv=servantRecord(entry,{since:0});
+    sv.job=servantAutoJob(sv,taken,role==='matron');
+    seeds.push({entry,sv,name,role});
+  }
+  return seeds;
+}
+function servantMatchEntry(name,role,usedPools){
+  const pool=(typeof SERVANT_LIB!=='undefined'?SERVANT_LIB:[]).filter(e=>e.role===role);
+  if(!pool.length)return null;
+  const exact=pool.find(e=>e.name===name&&!usedPools.has(e.id));
+  if(exact)return exact;
+  const free=pool.filter(e=>!usedPools.has(e.id));
+  return free.length?wlPick(free):wlPick(pool);
+}
+function syncServantMaids(s=state){
+  if(!s||!s.protagonist)return;
+  s.protagonist.maids=((s.servantIds||[]).map(id=>s.npcs&&s.npcs[id]).filter(n=>n&&n.servant&&n.servant.role==='maid'&&n.servant.status!=='已遣出')).map(n=>n.name||'').filter(Boolean);
+}
+function ensureServants(s){
+  if(!s||typeof s!=='object')return;
+  s.npcs=s.npcs||{};s.protagonist=s.protagonist||{};
+  s.servantIds=Array.isArray(s.servantIds)?s.servantIds.filter(id=>s.npcs[id]):[];
+  const usedPools=new Set();
+  for(const id of s.servantIds){const sv=servantOf(id,s);if(sv&&sv.poolId)usedPools.add(sv.poolId)}
+  const maids=Array.isArray(s.protagonist.maids)?s.protagonist.maids:[];
+  const names=new Set(s.servantIds);
+  const candidates=[];
+  for(const id in s.npcs){
+    if(names.has(id))continue;
+    const n=s.npcs[id]||{};
+    if(n.servant&&n.servant.status==='已遣出')continue; // 发落过的不再自动收回名册
+    const rank=String(n.rank||'');
+    if(maids.includes(id)||/^(宫女|掌事姑姑|嬷嬷|太监)$/.test(rank))candidates.push(id);
+  }
+  if(!s.servantIds.length&&!candidates.length){ // 极端旧档：连配属宫人都没有，按当前位份补一队
+    const seeds=servantOpeningSeeds(s.protagonist.rank||'',new Set(Object.keys(s.npcs)));
+    for(const seed of seeds){
+      s.npcs[seed.name]={known:false,metAt:fmtTime(s.time),name:seed.name,realName:'',
+        rank:seed.role==='eunuch'?'太监':seed.role==='matron'?'掌事姑姑':'宫女',faction:'',
+        age:wlInt(seed.entry.age[0],seed.entry.age[1]),
+        profile:{traits:seed.entry.traits,biography:[],impressions:{},recent:[],depth:'初识'},
+        hidden:{真实性情:seed.entry.traits.join('，'),对主控:'刚到本宫当差，且看主子待下人如何'}};
+      s.npcs[seed.name].servant=seed.sv;
+      s.servantIds.push(seed.name);
+      usedPools.add(seed.sv.poolId);
+    }
+  }
+  const taken={};
+  for(const id of s.servantIds){const sv=servantOf(id,s);if(sv&&sv.job)taken[sv.job]=(taken[sv.job]||0)+1}
+  for(const id of candidates){
+    const n=s.npcs[id];if(!n)continue;
+    const rank=String(n.rank||'');
+    const role=/太监/.test(rank)?'eunuch':(/嬷嬷|姑姑/.test(rank)?'matron':'maid');
+    const entry=servantMatchEntry(id,role,usedPools);
+    if(!entry)continue;
+    usedPools.add(entry.id);
+    const sv=servantRecord(entry,{since:0,legacy:true});
+    sv.job=servantAutoJob(sv,taken,role==='matron'&&!taken['掌事']);
+    n.servant=sv;
+    s.servantIds.push(id);
+  }
+  for(const id of s.servantIds){
+    const n=s.npcs[id];if(!n||!n.servant)continue;
+    const sv=n.servant;
+    sv.role=sv.role||(/太监/.test(n.rank||'')?'eunuch':(/嬷嬷|姑姑/.test(n.rank||'')?'matron':'maid'));
+    if(!SERVANT_JOBS[sv.job])sv.job='闲差';
+    sv.loyalty=clamp01_100(Number(sv.loyalty)||50);
+    sv.lore=Math.max(0,Math.min(3,Math.round(Number(sv.lore)||0)));
+    if(sv.mole&&typeof sv.mole!=='object')sv.mole=null;
+    if(sv.status!=='已遣出')sv.status='在册';
+  }
+  syncServantMaids(s);
+}
+function servantQuotaSync(){ // 晋位后补人：只补不裁，超编留给玩家自己发落
+  if(!state)return [];
+  state.npcs=state.npcs||{};
+  state.servantIds=Array.isArray(state.servantIds)?state.servantIds:[];
+  const quota=servantQuota(state.protagonist&&state.protagonist.rank);
+  const cur=servantRows().length;
+  if(cur>=quota)return [];
+  const usedNames=new Set(Object.keys(state.npcs||{}));
+  const usedPools=servantPoolUsed();
+  const taken={};
+  for(const {sv} of servantRows())taken[sv.job]=(taken[sv.job]||0)+1;
+  const hasEunuch=servantRows().some(r=>r.sv.role==='eunuch');
+  const hasMatron=servantRows().some(r=>r.sv.role==='matron');
+  const added=[];
+  for(let i=cur;i<quota;i++){
+    let role='maid';
+    if(!hasMatron&&i===cur)role='matron';
+    else if(!hasEunuch&&quota>=5&&i===cur+1)role='eunuch';
+    const entry=servantDrawEntry(role,usedNames,usedPools);
+    if(!entry)break;
+    usedPools.add(entry.id);
+    let name=entry.name;
+    if(usedNames.has(name)){
+      const extra=['小','阿','儿','子'];
+      let k=0;
+      do{name=entry.name+extra[k++%extra.length]}while(usedNames.has(name)&&k<20);
+    }
+    usedNames.add(name);
+    const n={known:false,metAt:fmtTime(state.time),name,realName:'',
+      rank:role==='eunuch'?'太监':role==='matron'?'掌事姑姑':'宫女',faction:'',
+      age:wlInt(entry.age[0],entry.age[1]),
+      profile:{traits:entry.traits,biography:[],impressions:{},recent:[],depth:'初识'},
+      hidden:{真实性情:entry.traits.join('，'),对主控:'新拨到本宫当差，先看主子待下人如何'}};
+    const sv=servantRecord(entry,{since:xunSerial(state.time)});
+    sv.job=servantAutoJob(sv,taken,role==='matron');
+    n.servant=sv;
+    state.npcs[name]=n;
+    state.servantIds.push(name);
+    added.push(`${name}（${SERVANT_ROLE_LABEL[role]||'宫人'}·${sv.job}）`);
+  }
+  if(added.length){
+    syncServantMaids(state);
+    chronicleAdd(`内务府新拨宫人：${added.join('、')}`);
+    toast(`新增宫人：${added.map(x=>x.split('（')[0]).join('、')}`,3600);
+  }
+  return added;
+}
+function servantWarnLine(id,sv){
+  const pool=[
+    `${id}近来回话短了，交办的事也拖着。`,
+    `${id}夜里不在房里，问起来只说去透口气。`,
+    `${id}与别宫的人走得近，说话时总背着你。`,
+    `${id}看你的眼神躲闪，手底下的东西也不如从前经心。`
+  ];
+  if(sv&&sv.job==='内库')pool.push(`库房这旬的账对不上，${id}说记不清了。`);
+  return wlPick(pool);
+}
+function servantHostilePressure(){
+  return ((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')).length;
+}
+function servantMoleOwner(){
+  const fs=((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')&&f.leader);
+  if(fs.length)return wlPick(fs).leader;
+  const me=state&&state.protagonist&&state.protagonist.name;
+  const cands=palaceConsortIds(state).filter(id=>id!==me&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
+  return cands.length?wlPick(cands):'';
+}
+function servantTick(){ // 每旬一次：忠心漂移、离心征兆、内库手脚、被别宫收买
+  if(!state||!Array.isArray(state.servantIds))return [];
+  state.servantMeta=state.servantMeta&&typeof state.servantMeta==='object'?state.servantMeta:{};
+  const rows=servantRows(),notes=[];
+  if(!rows.length)return notes;
+  const hasHead=rows.some(r=>r.sv.job==='掌事'&&Number(r.sv.loyalty)>=60);
+  const gate=servantJobPower('守门');
+  for(const {id,sv} of rows){
+    let d=0;
+    if(sv.job==='闲差')d-=1;
+    if(servantJobFit(sv,sv.job))d+=1;
+    if(hasHead&&Number(sv.loyalty)<45)d+=1;
+    if(sv.lastTouch==null||(state.turn||0)-Number(sv.lastTouch||0)>=6)d-=1;
+    if(Math.random()<0.35)d+=Math.random()<0.5?-1:1;
+    d=Math.max(-3,Math.min(3,d));
+    sv.loyalty=clamp01_100((Number(sv.loyalty)||50)+d);
+    sv.mood='';
+    if(sv.loyalty<30&&!sv.warn){
+      sv.warn=servantWarnLine(id,sv);
+      notes.push(sv.warn);
+    }
+    if(sv.loyalty>=45)sv.warn='';
+    if(sv.job==='内库'&&sv.loyalty<30&&Math.random()<0.18){ // 手脚不干净：库房短少
+      const p=state.protagonist||{},silver=Number(p.silver)||0;
+      const loss=Math.min(silver,wlInt(2,6));
+      if(loss>0){
+        p.silver=silver-loss;
+        sv.warn=`库房短了 ${loss} 两，${id}说记不清经手的人。`;
+        notes.push(sv.warn);
+        toast(`库房短少 ${loss} 两`,3000);
+      }
+    }
+    if(sv.loyalty<15&&!sv.mole){
+      const chance=Math.max(0,Math.min(60,10+(15-sv.loyalty)*2+servantHostilePressure()*5-gate*6));
+      if(Math.random()*100<chance){
+        const owner=servantMoleOwner();
+        if(owner){
+          sv.mole={who:owner,since:state.turn||0,known:false};
+          state.servantMeta.insider=id;
+          sv.warn=`${id}近来与别宫的人走得近，问起来只说不上来。`;
+          notes.push(sv.warn);
+        }
+      }
+    }
+  }
+  if(state.servantMeta.insider){
+    const lead=state.npcs&&state.npcs[state.servantMeta.insider];
+    const lsv=lead&&lead.servant;
+    if(!lsv||!lsv.mole||lsv.mole.known||lsv.mole.exposed)state.servantMeta.insider='';
+  }
+  if(!state.servantMeta.insider){
+    const mole=rows.find(r=>r.sv.mole&&!r.sv.mole.known&&!r.sv.mole.exposed);
+    if(mole)state.servantMeta.insider=mole.id;
+  }
+  return notes;
+}
+function servantSummary(id,n){
+  const sv=n&&n.servant;if(!sv||sv.status==='已遣出')return null;
+  return {name:n.name||id,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:sv.job,
+    loyalty:Number(sv.loyalty)||0,tier:servantTier(sv.loyalty),warn:sv.warn||''};
+}
+function servantFocusId(){
+  const raw=(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.who)||(typeof sceneWhoHint!=='undefined'&&sceneWhoHint)||'';
+  if(!raw||!state)return '';
+  const direct=state.npcs&&state.npcs[raw];
+  if(direct&&direct.servant)return direct.name||raw;
+  for(const id in (state.npcs||{})){
+    const n=state.npcs[id];
+    if(n&&n.servant&&(n.name===raw||n.realName===raw))return n.name||id;
+  }
+  return '';
+}
+function servantFocusBrief(){
+  const id=servantFocusId();if(!id||!state)return '';
+  const n=state.npcs[id],sv=n&&n.servant;if(!sv)return '';
+  const role=SERVANT_ROLE_LABEL[sv.role]||'宫人';
+  const known=[`身份：${role}`,`差事：${sv.job}`,`忠心：${sv.loyalty}（${servantTier(sv.loyalty)}）`];
+  if(sv.lore>=1)known.push(`来历：${sv.story}`);
+  if(sv.lore>=2)known.push(`所求：${sv.want}`);
+  if(sv.lore>=3)known.push(`底细：${sv.secret}`);
+  return `\n\n【本场宫人】${id}（${role}·${sv.job}，忠心 ${sv.loyalty}／${servantTier(sv.loyalty)}）`
+    +`\n已知：${known.join('；')}`
+    +`\n私下（只作扮演依据，主控没问出不得主动说）：所求：${sv.want}；忌讳：${sv.fear}；底细：${sv.secret}；说话：${sv.voice}`;
+}
+function servantSceneBrief(who){
+  if(!state)return null;
+  const direct=state.npcs&&state.npcs[who];
+  const n=direct&&direct.servant?direct:Object.values(state.npcs||{}).find(x=>x&&x.servant&&(x.name===who||x.realName===who));
+  const sv=n&&n.servant;if(!sv)return null;
+  return {name:n.name||who,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:sv.job,
+    loyalty:Number(sv.loyalty)||0,tier:servantTier(sv.loyalty),origin:sv.origin,
+    known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:sv.warn||''},
+    hidden:{want:sv.want,fear:sv.fear,secret:sv.secret,voice:sv.voice},
+    mole:sv.mole&&sv.mole.known?{who:sv.mole.who}:null};
+}
 
 /* 商城总商品库（写死 27 种）：类别 / 积分 / 详情 / 用法 / 效用 / 使用方式。
    mode：instant＝前端即结（不占本旬、不耗精力）；scene＝需演一场（占本旬一轮、耗 5 精力）；
@@ -6800,12 +7147,14 @@ function buildOpeningWorld(proto){
       学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:wlInt(40,80)});
   }
 
-  /* 关键下人 */
+  /* 关键下人：世界级的太监总管、侍卫、太医仍从旧库取；本宫宫人另按编制从人物库抽 */
   const eunuch=wlPick(WORLD_LIB.eunuchs);
   const guard=wlPick(WORLD_LIB.guards);
-  const headMaid=wlPick(WORLD_LIB.headMaids);
   const physician=wlPick(WORLD_LIB.physicians);
-  const maids=wlPickN(WORLD_LIB.maids.filter(m=>m.name!==headMaid.name),2);
+  const servantSeeds=servantOpeningSeeds(proto.rank,used);
+  const headSeat=servantSeeds.find(s=>s.sv.job==='掌事')||servantSeeds[0];
+  const headMaid=headSeat?{name:headSeat.name,personality:headSeat.entry.traits.join('，')}:wlPick(WORLD_LIB.headMaids);
+  const maids=servantSeeds.filter(s=>s.role==='maid').map(s=>({name:s.name,personality:s.entry.traits.join('，')}));
 
   const npcs={};
   const rels={};
@@ -6854,10 +7203,11 @@ function buildOpeningWorld(proto){
       真实性情:person.personality, 对主控:'新主子的分量还看不准，先守着本分'
     },'初识',false,'',role==='太医'?40:role==='掌事姑姑'?38:role==='侍卫总领'?25:35);
   }
-  for(const m of maids){
-    addNpc(m.name,'宫女','',[m.personality],'',{
-      真实性情:m.personality, 对主控:'刚分到新主子，且看主控待下人如何'
-    },'初识',false,'',18);
+  for(const s of servantSeeds){
+    addNpc(s.name,s.role==='eunuch'?'太监':(s.role==='matron'?'掌事姑姑':'宫女'),'',s.entry.traits,'',{
+      真实性情:s.entry.traits.join('，'), 对主控:'刚分到新主子，且看主控待下人如何'
+    },'初识',false,'',wlInt(s.entry.age[0],s.entry.age[1]));
+    if(npcs[s.name])npcs[s.name].servant=s.sv;
   }
 
   /* 主线：入梦定途，路线在此不生成；由入梦选择后 startMainLine 落账 */
@@ -6896,7 +7246,8 @@ function buildOpeningWorld(proto){
       heirs:heirs.length?heirs.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣',
       keyServants:[eunuch.name,guard.name,headMaid.name,physician.name]
     },
-    protagonist, npcs, relationships:rels, npcMeets:{}, npcMeetsV:1, // 新档尚无会面：显式落空账，免得旧档迁移按好感折回“见过两次”
+    protagonist, npcs, servantIds:servantSeeds.map(s=>s.name), servantMeta:{},
+    relationships:rels, npcMeets:{}, npcMeetsV:1, // 新档尚无会面：显式落空账，免得旧档迁移按好感折回“见过两次”
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:[{t:`向主位${main.name}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,

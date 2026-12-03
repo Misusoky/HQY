@@ -528,6 +528,8 @@ body.guide-active #toast{z-index:99}
 .setrow input:focus{border-color:var(--gold)}
 .setbtns{display:flex;gap:10px;margin-top:16px}
 .setbtns .btn{min-height:46px;font-size:15px;letter-spacing:.1em;text-indent:.1em}
+.servant-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.servant-acts .minibtn{flex:1 1 auto;min-width:88px}
 .slot{background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:10px 12px;margin-bottom:10px}
 .slot .sl-head{display:flex;align-items:baseline;gap:8px;font-size:15px}
 .slot .sl-time{margin-left:auto;font-size:12px;color:var(--ink-soft)}

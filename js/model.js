@@ -37,7 +37,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const out=Object.assign({},s);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档
+  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -109,7 +109,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // 暗流账：只送在途图谋，够模型写出征兆与发难
   if(Array.isArray(s.schemes)){
     out.schemes=s.schemes.filter(sc=>sc&&sc.stage!=='已了').slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
-      stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80)}));
+      stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80),
+      insider:sc.insider?String(((s.npcs||{})[sc.insider]||{}).name||sc.insider):undefined}));
   }
   // 恩宠账：普通请求留近况，帝的对话收尾另保留较早的约定与信物。
   if(s.emperor&&typeof s.emperor==='object'){
@@ -162,7 +163,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       const c=Object.assign({},n,publicLife);
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       if(a?.rev)c.arc=a.observed||'';
-      delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;
+      delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
         if(Array.isArray(pr.biography))pr.biography=pr.biography.slice(-5);
@@ -190,6 +191,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     }
     out.npcs=npcs;
   }
+  // 宫人：只送名册摘要；内鬼、来历层级与逐项旧账留在前端
+  if(Array.isArray(s.servantIds)&&s.servantIds.length){
+    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant?servantSummary(id,n):null}).filter(Boolean);
+  }
   if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=s.recentConfirmedFacts.slice(-12);
   return out;
 }
@@ -198,15 +203,15 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
    event  —— 旬首／自拟行动里可能演到场景的一轮
    routine—— 前端已裁定无戏：只写养成与日常，连 scene 字段都不许写（减少自由度，也省掉最大的一块规则） */
 const PROMPT_MODULES={
-  full:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','CHAMBER_MODULE','SCENE_MODULE','SCENE_ONGOING_RULES','SKILL_MODULE','CRAFT_MODULE','COOKING_MODULE','STUDIO_MODULE','GIFT_MODULE','PERFORM_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'],
-  event:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','SCENE_MODULE','SKILL_MODULE','COOKING_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'], // 侍寝、手作、书画、赠礼、互动各有自己的请求：这些模块只在那边出现
-  routine:['NPC_MODULE','SECRETS_MODULE','ENERGY_MODULE','PLOTS_MODULE','SKILL_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE']
+  full:['NPC_MODULE','SECRETS_MODULE','SERVANT_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','CHAMBER_MODULE','SCENE_MODULE','SCENE_ONGOING_RULES','SKILL_MODULE','CRAFT_MODULE','COOKING_MODULE','STUDIO_MODULE','GIFT_MODULE','PERFORM_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'],
+  event:['NPC_MODULE','SECRETS_MODULE','SERVANT_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','SCENE_MODULE','SKILL_MODULE','COOKING_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'], // 侍寝、手作、书画、赠礼、互动各有自己的请求：这些模块只在那边出现
+  routine:['NPC_MODULE','SECRETS_MODULE','SERVANT_MODULE','ENERGY_MODULE','PLOTS_MODULE','SKILL_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE']
 };
 const ROUTINE_LOCK='\n\n【本轮无戏】前端已裁定本旬没有剧情：只写养成与日常。hasEvent 恒为 false，options 为空数组，不写 scene 字段；不得引入任何要应对的冲突，也不得让谁忽然找上门——清静的旬就该是清静的。changes 照实写，statePatch 只放真变化。';
 let _staticCache={}; // 每套静态提示词各拼一次：同类回合逐字节一致，前缀缓存才命中
 let _modMap=null;
 function promptModules(){
-  if(!_modMap)_modMap={NPC_MODULE,SECRETS_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_ONGOING_RULES,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE,TERSE_MODULE};
+  if(!_modMap)_modMap={NPC_MODULE,SECRETS_MODULE,SERVANT_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_ONGOING_RULES,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE,TERSE_MODULE};
   return _modMap;
 }
 function buildStaticSystem(kind){
@@ -245,7 +250,8 @@ function buildSystem(focusMsg,kind){
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
     +(kind==='routine'?'':emperorPortraitBrief())
-    +secretsBrief(); // 主控掌握的把柄：信息差经济的硬通货
+    +secretsBrief() // 主控掌握的把柄：信息差经济的硬通货
+    +servantFocusBrief(); // 本场若在跟自己的宫人说话，才给她的完整档案
   return sys.split('<player>').join(String(state.protagonist.name||'主控')); // 帝设变量：player=主控名讳
 }
 function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻存档
@@ -341,7 +347,7 @@ function buildSettleMessages(userMsg){
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
       +'\n\n'+addressBrief(state)
-      +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()
+      +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
         '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
@@ -365,6 +371,7 @@ SCENE_PARTS_RULES,
 '【戏核】brief 是这场戏的核心问题：玩家要得到/保住什么、谁在阻止、失败失去什么。事情悬而未决时，让它前进一步。已经说定就接住玩家眼下的动作，不另起小问题。私下相处可以只推进关系或了解：一句答得比上回坦诚、把相同的旧事说出新一面、给一个允许靠近或就此打住的回应，都算变化。本场若确实没有得失，一句交代即可，不要用追问硬撑。',
 '【暗流】若本场有 scheme：结果不掷骰。根据玩家本轮的选择、当前局势、对方性格与手段、既有准备推断成败；最终收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch，不得只判输赢不写后果。',
 '【名册】本场开口、在场的妃嫔只能取【本场信息】或存档 npcs 里已有的人；不得临时新造妃嫔姓名与位份（尤其贵妃／妃／嫔），也不得凭剧情需要添一位高位。需要高位出面而名册中没有合适的人，就改成宫人传话或只写“席上几位妃嫔”，不给人名；详见 NPC 档案第 13 条。',
+SERVANT_SCENE_RULE,
 '【派系】派系名（如「流霞阁一系」「中宫」）只是称号，多取自领袖所居宫室，不是一处可去的地方：不得写谁“往流霞阁跑”，也不得让领袖派人去自己这一系名下的宫室打听；说去处时写具体宫室、殿阁、值房或某位小主的住处。',
 '【台词】每轮 scene.parts 至少一段 say：对方的原话必须落在 say 的 text 里（动作神态放 act，场面旁白放 narr），不得只写 act 就把台词吞掉，也不得把台词挪去 scene.line。若对方确实一言不发，用一个能表达回应的 act 或 narr（如把单子收回），并照常给接话选项。同一人这一轮只回应一次：动作与台词并在一处，不得把同一句回答拆成两段，再补一段转述或解释充作第二次回应。',
 '【琐事不成场】核对簿册、传话、礼数、花色、茶点等，除非直接牵连位份/恩宠/银钱/子嗣/性命/把柄/派系/任务，否则不得单独成场。她手上的小事（断线、找物、缺人、赶不上时辰）只作场景底色：可以让你看见她的窘迫，但不由她先开口请你搭手——帮不帮由玩家自己提。',
@@ -418,6 +425,7 @@ function buildSceneSystem(who){
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:String(w.emperor.persona||'').split('<player>').join(String(p.name||'主控'))}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
+    servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、忠心、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
     fixedPast:npcLifeFixedResults(who),
