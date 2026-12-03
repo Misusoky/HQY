@@ -251,7 +251,15 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}
 .sec-cap::before{content:"";width:3px;height:14px;background:var(--cinnabar);border-radius:1px}
 .sec-cap::after{content:"";flex:1;height:1px;background:var(--line)}
-.rank-cap .minibtn{order:1;min-height:44px;color:var(--cinnabar)}
+.rank-step{display:flex;align-items:center;gap:12px;min-height:58px}
+.rank-step .rs-col:first-child{flex:1;min-width:0}
+.rs-col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rs-col.rs-to{margin-left:auto;align-items:flex-end;text-align:right}
+.rs-cap{font-size:11px;letter-spacing:.12em;color:var(--ink-soft)}
+.rs-name{font-size:14px;color:var(--ink-soft);white-space:nowrap}
+.rs-to .rs-name{font-size:15px;color:var(--ink)}
+.rs-arrow{flex:none;font-size:14px;color:var(--ink-soft)}
+.rs-skip{margin-top:2px;font-size:11px;color:var(--ink-soft);letter-spacing:.04em;text-align:right}
 .rank-table .itemrow[aria-current="true"]{background:var(--delta-up);color:var(--cinnabar)}
 .meter{display:flex;align-items:center;gap:10px;min-height:38px;font-size:14px}
 .meter-nm{flex:none;width:64px}

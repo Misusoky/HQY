@@ -1506,19 +1506,28 @@ const UI={
   rankPaneHtml(){ // 晋位：四样之资任凑 N 项；窗口与破格写清楚
     const L=rankLadder(state);
     const p=state.protagonist||{};
-    const heading=`<div class="sec-cap rank-cap">${L.next?'下一阶':'位份'}
-      <button type="button" class="minibtn" onclick="UI.goSheet('位份表')">位份表</button></div>`;
-    if(!L.next)return `<div class="sec">${heading}
+    const rankBtn='<div class="setbtns"><button type="button" class="btn btn-line" onclick="UI.goSheet(\'位份表\')">位份表</button></div>';
+    if(!L.next)return `<div class="sec"><div class="sec-cap">位份</div>
       <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">已至顶阶</span></div>
-      <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div></div>`;
+      <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div>${rankBtn}</div>`;
     const now=xunSerial(state.time||{});
+    const ci=rankScoreOf(p.rank),ni=rankScoreOf(L.next); // 晋位只走 PROMOTION_RUNGS 那几级台阶：中间品级会被越过，写明免得看着像跳错
+    const skipped=RANK_ORDER.slice(ci+1,ni).filter(t=>!PROMOTION_RUNGS.includes(t));
+    const curTitle=RANK_ORDER[ci];
+    const curText=curTitle?`${RANK_GRADE[curTitle]} ${curTitle}`:(p.rank||'—');
+    const nextText=`${RANK_GRADE[L.next]||''} ${L.next}`;
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
-    return `<div class="sec">${heading}
-        <div class="itemrow"><span>${esc(p.rank||'—')}</span><span class="cnt">${esc(rankWithGrade(L.next))}</span></div></div>
+    return `<div class="sec"><div class="sec-cap">晋位目标</div>
+        <div class="rank-step">
+          <div class="rs-col"><span class="rs-cap">当前</span><span class="rs-name">${esc(curText)}</span></div>
+          <span class="rs-arrow">→</span>
+          <div class="rs-col rs-to"><span class="rs-cap">晋位</span><span class="rs-name">${esc(nextText)}</span></div>
+        </div>
+        ${skipped.length?`<div class="rs-skip">越过 ${skipped.map(t=>esc(`${RANK_GRADE[t]} ${t}`)).join('、')}</div>`:''}</div>
       <div class="sec"><div class="sec-cap">满足 ${L.need} 项即可晋位</div>${items}${logText}</div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
@@ -1526,7 +1535,7 @@ const UI={
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、才华看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、才华看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div>${rankBtn}</div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
