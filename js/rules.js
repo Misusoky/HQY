@@ -3844,6 +3844,17 @@ function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对�
                `让人捎了话，说这几日宫务缠身，过些时候一定来坐。`,
                `回帖写了两句客气话，人没到——显然被别的事绊住了。`]);
 }
+const MAID_TALK_COST=5;
+function npcVisitKey(who){
+  return UI.isEmperorId(who)?'皇帝':canonicalSceneWho(who)||String(who||'').trim();
+}
+function npcVisitedThisXun(who){
+  const book=state?.xunBook;
+  if(!book||book.turn!==state.turn)return false;
+  const id=npcVisitKey(who);
+  return book.visits?.includes(id)||(book.actions||[]).some(({focus})=>
+    focus?.startsWith('拜访·')&&npcVisitKey(focus.slice(3))===id);
+}
 function focusEnergyCost(focus){ // 各类行动精力消耗
   const f=String(focus||'');
   if(/使用道具|使用物品/.test(f))return 5; // 用物最轻

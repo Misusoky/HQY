@@ -270,7 +270,7 @@ function applyPatch(patch,castSet){
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
-    if(k==='log'||/^(?:familyHouse|hospital)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital|xunBook)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
@@ -1431,8 +1431,9 @@ const Game={
     const energy=Math.round(state&&state.energy!=null?state.energy:ENERGY_MAX);
     $('#placeActs').innerHTML=p.acts.map((a,i)=>{
       if(a.show&&!a.show())return '';
+      const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
-      return `<button class="place-act" ${short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
+      return `<button class="place-act" ${visited||short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
     }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>返回</span></button>`;
   },
   placeAct(i){
@@ -1739,23 +1740,28 @@ const Game={
   },
   visitNpc(who){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(npcVisitedThisXun(who)){toast('本旬已拜访此人');return}
     if((state.energy??0)<0){this.collapse();return}
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸去见她本人，只会当场穿帮',3000);return}}
     UI.closeSheet();
-    const npc=dispName(who);
+    const visitId=npcVisitKey(who);
+    const npc=dispName(visitId);
     const hits=matchLeads(whoNamesOf(who));
     const phits=matchPending([who,npc]);
     const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；若未见到，安静结算本旬。${leadHint}${pendHint}`;
-    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc],ids:hits.map(p=>p.id)}});
+    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc],ids:hits.map(p=>p.id)}});
   },
-  maidTalk(name){ // 日常宫务：不预调 API、不弹"事发"，本地开场白直入对话；问话不耗精力
+  maidTalk(name){ // 日常宫务：付精力后直接进入本地开场
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if((state.energy??0)<0){this.collapse();return}
+    if(!(state.protagonist?.maids||[]).includes(name))return;
+    if((state.energy??0)<MAID_TALK_COST){toast(`精力不足：吩咐宫女需 ${MAID_TALK_COST} 精力`);return}
     {const dg=disguiseActive(state);if(dg&&(name===dg.name||name===dg.who)){toast('顶着她的脸去问她话，只会当场穿帮',3000);return}}
     ensureXunBook();
     UI.closeSheet();
+    state.energy-=MAID_TALK_COST;
+    logXunAction('问话·'+name);
     Game._lastAdj=null; // 宫务对话不跑剧情裁决与剧情骰：到期/发酵引线留给本旬后续行动的 round1 照常强制
     const greetHonor=consortHonorific(state.protagonist&&state.protagonist.rank);
     const greet=[
@@ -1765,17 +1771,19 @@ const Game={
     ][Math.floor(Math.random()*3)];
     Game._lastFocus='吩咐·问话'+name;
     const home=this.homeLocation()||'本宫住处'; // 旧档实在认不出住处时，宁可写得笼统，也不沿用园中地点
-    if(state.location!==home){state.location=home;persistCurrent()} // 在住处吩咐宫人：先把上一场外出留下的地点归位
+    state.location=home;
     this.openScene({eventSource:name,narrative:'',options:[
       {id:'a',text:'（招手让她近前）有件差事要你去办'},
       {id:'b',text:NPC_RUMOR_ASK},
       {id:'c',text:'（看她一眼）上回交代的事，办得如何了'},
       {id:'d',text:'（让她坐下说话）闲话几句，看看她的心思'}
-    ],scene:{state:'ongoing',line:greet,when:fmtTime(),where:home}});
+    ],scene:{state:'ongoing',who:name,line:greet,when:fmtTime(),where:home}});
     if(sceneCtx){
       sceneCtx.local=true;sceneCtx.standalone=true;sceneCtx.maid=true; // 本地开场：一言未发即结束不结算；问话想聊多久聊多久，只有玩家点「结束对话」才收场
+      sceneCtx.logged=true;
       sceneCtx.brief={kind:'maid',question:`${name}来回话：主控要问清什么、要她办什么；她会不会推诿、提条件或带来新消息？`,stake:'',opponent:name,note:'',source:name};
     }
+    persistCurrent();markSafe();UI.updateStatusbar();
   },
   nextTurn(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
@@ -2123,6 +2131,7 @@ const Game={
     this.maybeIncomingVisit(); // 精力落到阈值：可能有人登门
   },
   round1(msg,focus,cost,opts){
+    if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
     const schemeNotes=schemeTick(); // 暗流账：每旬只跑一次；旬首已跑过则此处为空
     for(const n of schemeNotes){
@@ -2188,6 +2197,7 @@ const Game={
           toast('此事已记入要紧事',2400);
         }
       }
+      if(opts?.visitId)(ensureXunBook().visits??=[]).push(opts.visitId);
       logXunAction(focus);
       if(opts&&opts.leadIds&&opts.leadIds.length){ // 呼应过的引线：模型回写台账才算实质推进（touch 已由 mergePlots 刷新）；只演不写记一次落空
         const now=xunSerial(state.time);

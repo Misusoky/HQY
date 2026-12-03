@@ -236,8 +236,9 @@ const UI={
   },
   gongMaidHtml(){ // 宫务·吩咐：召配属宫女问话
     const maids=(state.protagonist&&state.protagonist.maids)||[];
-    const rows=maids.map(m=>`<button class="npcrow" onclick="Game.maidTalk('${esc(m)}')"><span class="nr-name">${esc(m)}</span><span class="nr-depth">配属宫女</span></button>`).join('');
-    return rows?`<div class="sec"><div class="sec-cap">召宫人问话</div>${rows}<div class="sheet-note" style="margin-top:6px">问话不耗精力。</div></div>`:'<div class="sheet-note">暂无配属宫人。</div>';
+    const low=(state.energy??0)<MAID_TALK_COST;
+    const rows=maids.map(m=>`<button class="npcrow" ${low?'disabled':''} onclick="Game.maidTalk('${esc(m)}')"><span class="nr-name">${esc(m)}</span><span class="nr-depth">精力 ${MAID_TALK_COST}</span></button>`).join('');
+    return rows?`<div class="sec"><div class="sec-cap">召宫人问话</div>${rows}</div>`:'<div class="sheet-note">暂无配属宫人。</div>';
   },
   gongDecorHtml(){ // 宫务·装潢：住处背景
     const d=ensureDecor(state),silver=Number(state.protagonist.silver)||0;
@@ -1611,10 +1612,10 @@ const UI={
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;
   },
-  npcRowHtml(who,onclick){
+  npcRowHtml(who,onclick,unavailable){
     const c=this.npcCard(who);
     const role=c.role?`<span class="nr-role">${esc(c.role)}</span>`:'';
-    return `<button class="npcrow" onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${this.relBadge(who)}${this.empPill(who)}</span></button>`;
+    return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
   },
   sheetHospital(){
     const h=hospitalState(),care=hospitalCare(),turn=Number(state.turn)||0;
@@ -1666,9 +1667,9 @@ const UI={
     const doctors=kind==='医'?new Set(hospitalPhysicians()):null;
     const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all).filter(who=>!(dg&&(who===dg.who||who===dg.name)));
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
-    const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`);
+    const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,npcVisitedThisXun(who)?'本旬已拜访':'');
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
-      `<div class="sheet-note">拜访耗精力 ${focusEnergyCost('社交拜访')}。</div>`;
+      `<div class="sheet-note">拜访耗精力 ${focusEnergyCost('社交拜访')}，每人每旬一次。</div>`;
   },
   sheetHorse(){ // 马球场：观赛与学骑射；骑射每满20点，根基+1
     const p=state.protagonist||{},at=p.attributes||{},sk=p.skills||{};
