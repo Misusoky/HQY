@@ -1005,23 +1005,38 @@ function fanSupplyHost(s){
   return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce)||
     Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管')||'内务府管事';
 }
+const SUPPLY_EVIDENCE_COST=10;
+function supplyCaseProgress(sc,now){
+  const c=sc.supply;
+  const hearing=now>=sc.fireAt;
+  const ready=c.orderDue!=null&&now>=c.orderDue;
+  const canRequestOrder=now<sc.fireAt+1;
+  let next='';
+  if(!c.ledger)next=c.lead?'取库房副册。已有线索，此步免精力。':'先查库房副册，核对押记。可直接查，也可先找线索省下精力。';
+  else if(!c.witness)next='副册能洗清你的嫌疑。请经手人签字作证，才有凭据让对方撤告。';
+  else if(c.order)next='三份证据齐备，可以申请当众对证。';
+  else if(c.orderDue!=null)next=ready?'调来的传令存根已到，可以查验。':`传令存根将在${serialTimeText(c.orderDue)}送到。可等存根，也可在对证时先让对方撤告。`;
+  else next=canRequestOrder?'证词能指认经手人。要查到谁授意，须调取传令存根。':'已到结案期限，来不及调取传令存根。本旬可凭副册自辩，或凭证词让对方撤告。';
+  if(!hearing&&!c.orderDue&&c.ledger)next+=` ${serialTimeText(sc.fireAt)}起可结案。`;
+  const stage=c.order?'可以公开呈证':c.witness?(c.orderDue==null?'待查授意者':ready?'待验传令存根':'等传令存根'):c.ledger?'已有自辩证据':c.lead?'已有副册线索':'待查副册';
+  return {hearing,ready,canRequestOrder,next,stage};
+}
 function updateSupplyPlot(s,sc){
   const plot=(s.plots||[]).find(p=>p.id===sc.id);
   if(!plot)return;
   const c=sc.supply;
   plot.title='份例账上的栽赃';
-  plot.goal='核对领用簿与库房副册，查清谁冒用宫印领走了绸缎。';
-  plot.next=!c.ledger?'往内务府查库房副册。':!c.witness
-    ?'请经手人作证，或凭副册私下对质。':'带上副册和证词，当众对证。';
-  plot.note=c.penalty?'份例暂扣；可在限期前申辩。':
-    c.ledger?'已经拿到库房副册，上面的押记对不上。':'领用簿上多出一笔从未领过的绸缎。';
+  plot.goal='领用簿上多出一笔你从未领过的绸缎。核清押记、证词和传令记录，决定查到哪一步。';
+  const progress=supplyCaseProgress(sc,xunSerial(s.time));
+  plot.next=progress.next;
+  plot.note=progress.stage+(c.penalty?'。份例核查暂扣，可在限期前申辩。':'。');
   plot.latest=sc.fireAt+1;
   plot.dueText=serialTimeText(plot.latest);
 }
 function advanceSupplyCase(sc,now){
   if(now>=sc.clueAt)sc.clueShown=true;
   if(now>=sc.fireAt)sc.stage='发难';
-  if(now<=sc.fireAt+1)return;
+  if(now<=sc.fireAt+1){updateSupplyPlot(state,sc);return}
   if(!sc.supply.penalty){supplyCasePenalty(sc,now);return}
   resolveSchemeByModel(sc,'lose');
 }
@@ -1034,18 +1049,18 @@ function supplyCasePenalty(sc,now){
 }
 function finishSupplyCase(sc,action){
   const c=sc.supply,f=supplyFaction(state,sc.who);
+  c.disposition=action;
   if(action==='expose'){
-    _schemeAttr('忌惮',3);
-    _schemeAttr('忌惮',4);
+    _schemeAttr('忌惮',7);
     state.palaceOffice={name:'份例核查',suspended:false};
     if(f)f.supplyChannelLost=true;
-  }else{
+  }else if(action==='peace'){
     _schemeAttr('忌惮',2);
-    const secret=secretAdd(sc.who,'曾用主控宫印在领用簿上冒领绸缎，库房副册可查。','把柄');
+    const secret=secretAdd(sc.who,'曾因冒领绸缎一案私下撤告，库房副册与经手人的签字可查。','把柄');
     if(secret)secret.learned=true;
-    if(state.palaceOffice?.suspended)state.palaceOffice.suspended=false;
   }
-  const stoodDown=f&&!mlFanOwnFactions(state).includes(f);
+  if(c.penalty&&state.palaceOffice)state.palaceOffice.suspended=false;
+  const stoodDown=action!=='clear'&&f&&!mlFanOwnFactions(state).includes(f);
   if(stoodDown){
     f.supplyTruce=true;
     f.attitude='观望';
@@ -1060,7 +1075,8 @@ function finishSupplyCase(sc,action){
       if(other!==sc&&!other.done&&other.stage==='布子'&&supplyFaction(state,other.who)===f)resolveSchemeByModel(other,'defuse');
     }
   }
-  const outcome=action==='expose'?'副册与证词对印，经手人撤差，你接管份例核查。':'对方交回冒领的凭据、撤告并退让。你留下了把柄。';
+  const outcome=action==='expose'?`传令存根坐实${dispName(sc.who)}授意冒领。经手人撤差，你接管份例核查。`:
+    action==='peace'?'对方交回冒领的凭据、撤告并退让。你留下了把柄。':'内务府核准副册，撤销对你的指控。此案就此归档。';
   const message=outcome+(stoodDown?f.name+'已撤手。':'');
   const plot=(state.plots||[]).find(p=>p.id===sc.id);
   if(plot){plot.note=message;plot.next=''}
@@ -1072,7 +1088,7 @@ function finishSupplyCase(sc,action){
   }
   const stage=state.mainLine?.id==='fan'?state.mainLine.stage:0;
   if(stage===1&&action==='expose')mainLineNoteBeat('awe');
-  if(stage===2)mainLineNoteBeat('purge');
+  if(stage===2&&action!=='clear')mainLineNoteBeat('purge');
   if(stage===4&&action==='expose')mainLineNoteBeat('cull');
   mainLineAfterSettle();
   chronicleAdd('份例账上的栽赃：'+message);
@@ -2045,7 +2061,7 @@ const MAIN_LINES={
               twist:'一场当众的争执、一次份例差错、一句传到御前的话'}},
       {title:'剪羽',
        goal:'拆掉对手的一道助力，让她知道这回伸手要付代价。',
-       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number((s.schemes||[]).some(sc=>sc.supply&&['win','defuse'].includes(sc.result))||
+       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number((s.schemes||[]).some(sc=>sc.supply&&sc.supply.disposition!=='clear'&&['win','defuse'].includes(sc.result))||
           mlFanRivals(s).length<Number(ml.fanBase??mlFanRivals(s).length))},
              {label:'忌惮',need:52,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'purge',text:'迫使对手撤下一名经手人、一次发难，或退出争斗'},

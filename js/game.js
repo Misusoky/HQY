@@ -1860,6 +1860,7 @@ const Game={
     const sc=(state.schemes||[]).find(x=>x.id===sid&&x.supply&&!x.done&&x.clueAt<=now);
     if(!sc)return;
     const c=sc.supply;
+    const progress=supplyCaseProgress(sc,now);
     const clerk='内务府经手人';
     let result='';
     if(action==='read'&&!c.lead&&!c.ledger&&guardSpend('读心笺')){
@@ -1869,25 +1870,39 @@ const Game={
       delete state.familyHouse.lead;
       c.lead=true;
       result='家中熟识的书吏指出副册由谁收存。你仍须把它取来，核对押记。';
-    }else if(action==='ledger'&&!c.ledger&&(c.lead||state.energy>=10)){
-      if(!c.lead)state.energy-=10;
+    }else if(action==='maid'&&!c.lead&&!c.ledger&&state.protagonist.maids?.length&&state.energy>=MAID_TALK_COST){
+      state.energy-=MAID_TALK_COST;
+      c.lead=true;
+      result='宫女问明白了，领用簿和库房副册分开存放，副册在经手人值房的西架上。';
+    }else if(action==='hospital'&&!c.lead&&!c.ledger&&state.hospital?.case?.stage==='closed'){
+      c.lead=true;
+      result='药房错旬簿结案时，你见过内务府各房交存原簿的清单，循清单找到了库房副册。';
+    }else if(action==='ledger'&&!c.ledger&&(c.lead||state.energy>=SUPPLY_EVIDENCE_COST)){
+      if(!c.lead)state.energy-=SUPPLY_EVIDENCE_COST;
       c.ledger=true;
       result='副册的押记与领用簿对不上。';
     }else if(action==='meet'&&c.ledger&&!c.witness&&!c.meeting&&guardSpend('邂逅笺')){
       c.meeting=true;
       c.witness=true;
       result=clerk+'按约来见你。看过副册，他答应在核对时说出实情，并肯在副册上画押。';
-    }else if(action==='witness'&&c.ledger&&!c.witness&&state.energy>=10){
-      state.energy-=10;
+    }else if(action==='witness'&&c.ledger&&!c.witness&&state.energy>=SUPPLY_EVIDENCE_COST){
+      state.energy-=SUPPLY_EVIDENCE_COST;
       c.witness=true;
       result=clerk+'核过副册，肯签字作证。';
+    }else if(action==='requestOrder'&&c.witness&&!c.order&&c.orderDue==null&&progress.canRequestOrder&&state.energy>=SUPPLY_EVIDENCE_COST){
+      state.energy-=SUPPLY_EVIDENCE_COST;
+      c.orderDue=now+1;
+      result=`已向内务府调取传令存根，${serialTimeText(c.orderDue)}可查验。`;
+    }else if(action==='readOrder'&&c.witness&&!c.order&&progress.ready){
+      c.order=true;
+      result=`存根签押与证词对得上，冒领一事出自${dispName(sc.who)}授意。`;
     }else if(action==='guard'&&now>=sc.fireAt&&!c.penalty&&!c.protected&&guardOn('免罪金牌（小）')&&guardSpend('免罪金牌（小）')){
       c.protected=true;sc.fireAt=now+1;
       result='金牌挡下了当场处分，留出一旬找证人。';
     }else if(action==='plead'&&now>=sc.fireAt&&!c.penalty&&!c.protected){
       supplyCasePenalty(sc,now);
       result='当场证据不足，份例核查暂扣；下一旬仍可申辩。';
-    }else if(c.ledger&&now>=sc.fireAt&&(action==='peace'||(action==='expose'&&c.witness))){
+    }else if(c.ledger&&progress.hearing&&(action==='clear'||(action==='peace'&&c.witness)||(action==='expose'&&c.witness&&c.order))){
       result=withDeltas(()=>finishSupplyCase(sc,action));
     }
     if(!result)return;
