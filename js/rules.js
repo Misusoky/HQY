@@ -606,16 +606,17 @@ function rankScoreOf(rank){
   return 0;
 }
 /* 晋位：门槛与进度全由前端算，模型不得擅自升位。
-   四样「晋位之资」——宠爱、忌惮、子嗣、功绩——凑够本阶所需项数才准升；
+   四样「晋位之资」——宠爱、忌惮、子嗣、功绩——满足一项即可呈报，每多满足一项多晋一阶
+   （PROMOTION_RUNGS 台阶，答应→美人→贵人→嫔…）；need 固定 1，留着只为沿用旧结构。
    资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
 const RANK_GATE=[
-  {max:3, need:1, favor:35, fear:15, merit:1},   // 官女子—选侍
-  {max:7, need:2, favor:45, fear:25, merit:1},   // 答应—美人
-  {max:9, need:2, favor:55, fear:35, merit:1},   // 才人、贵人
-  {max:11,need:3, favor:60, fear:45, merit:2},  // 嫔、贵嫔
-  {max:21,need:3, favor:66, fear:55, merit:2},  // 九嫔—妃
-  {max:27,need:3, favor:72, fear:65, merit:3},  // 四妃—皇贵妃
-  {max:99,need:3, favor:999,fear:999,merit:99}
+  {max:3, need:1, favor:35, fear:18, merit:1},   // 官女子—选侍
+  {max:7, need:1, favor:50, fear:30, merit:1},   // 答应—美人
+  {max:9, need:1, favor:58, fear:40, merit:1},   // 才人、贵人
+  {max:11,need:1, favor:64, fear:48, merit:2},   // 嫔、贵嫔
+  {max:21,need:1, favor:70, fear:56, merit:2},   // 九嫔—妃
+  {max:27,need:1, favor:76, fear:66, merit:3},   // 四妃—皇贵妃
+  {max:99,need:1, favor:999,fear:999,merit:99}
 ];
 const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
 /* 晋位窗口：一年四个，季末（三、六、九、腊月）下旬。资足不等于当旬就升，要等窗口；
@@ -698,12 +699,12 @@ function rankLadder(s){
 function promotionResult(ladder){
   if(!ladder.ok)return '';
   const first=PROMOTION_RUNGS.indexOf(ladder.next);
-  // 踩线晋一阶，每多满足一项多走一阶，最高止于皇后。
+  // 一项一阶：满足 1 项晋 1 阶，满足 2 项晋 2 阶……最高止于皇后（need 固定为 1）。
   return PROMOTION_RUNGS[Math.min(PROMOTION_RUNGS.length-1,first+ladder.met-ladder.need)];
 }
 function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
   if(!L||!L.next)return '';
-  if(!L.ok)return `晋位之资未足：实绩 ${L.met}／${L.need} 项（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
+  if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
   if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
   return '';
 }
@@ -715,8 +716,8 @@ function rankBrief(s){
   const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
   const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
-  const lines=[`\n【晋位·${L.cur}→${L.next}（${L.grade}）】
-已备 ${L.met}／${L.need} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}`];
+  const lines=[`\n【晋位·${L.cur}】
+已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
   if(L.ok){
     const canNow=L.windowOpen||L.breakOpen;
@@ -727,7 +728,7 @@ function rankBrief(s){
     }else{
       lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
     }
-  }else if(turn-L.lastPush>=4&&L.met>=Math.max(1,L.need-1)){
+  }else if(turn-L.lastPush>=4){
     lines.push(`距上次进展已久：本旬须给一件与晋位相关的实际进展或明确阻力（谁替你说项、谁压着、走哪道手续），落到人、物或文书上；确有进展或受阻写 statePatch.rankPush=true，受阻另写 rankBlock。`);
   }
   lines.push(`功绩另记：查清一桩旧案、救驾、家族立功、诞育皇嗣等，写 statePatch["rankProg.merit"]＝现有功绩（${Math.round(Number(rankProgOf(st).merit)||0)}）＋1。位份升降由前端核准，资未足时不认你的改写。`);
