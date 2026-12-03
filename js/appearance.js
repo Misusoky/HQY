@@ -54,6 +54,25 @@ const Appearance=(()=>{
     }
     return {rank:String(rank||''),items,over,under};
   };
+  const outfitDetails=(p,outfit)=>{
+    const pieces=['top','bottom'].map(slot=>byId(outfit?.[slot])).filter(Boolean).map(item=>({
+      ...item,
+      color:p.wardrobeFabrics?.[item.id]?.color||item.color,
+      texture:p.wardrobeFabrics?.[item.id]?.texture||''
+    }));
+    if(!pieces.length)return [];
+    const vivid=pieces.filter(it=>it.tags.some(tag=>tag==='华丽'||tag==='秾丽'));
+    const gentle=pieces.filter(it=>it.tags.some(tag=>['简约','素净','清新','婉约'].includes(tag)));
+    const colorPiece=(vivid.length?vivid:gentle.length?gentle:pieces)[0];
+    const colorLabel=vivid.length?'配色明丽':gentle.length?'配色素雅':'配色端雅';
+    const detail=[{kind:'color',label:colorLabel,name:colorPiece.name,color:colorPiece.color,bonus:vivid.length===2||gentle.length===2?2:1}];
+    const patterns=pieces.filter(it=>/绣|纹|织|双鹊|牡丹|锦/.test(it.name+' '+it.intro+' '+it.texture));
+    if(patterns.length){
+      const ornate=patterns.find(it=>/织金|补服|双鹊|牡丹|锦/.test(it.name+' '+it.intro+' '+it.texture));
+      detail.push({kind:'detail',label:ornate?'纹样考究':'绣纹细致',name:(ornate||patterns[0]).name,bonus:ornate||patterns.length===2?2:1});
+    }
+    return detail;
+  };
   allItems().forEach(it=>{ // 登记时自检，不合规当场亮出来
     if(!SLOT_DEFS.some(s=>s.id===it.slot))console.warn('外观部位未知：',it.id,it.slot);
     if(!tagsOk(it.tags))console.warn('外观标签不合规：',it.id,it.tags);
@@ -65,7 +84,7 @@ const Appearance=(()=>{
     const saved=selection?.[id];
     const migrated=id==='head'&&saved==='gilt-chrysanthemum'?'gold-leaf':saved;
     const chosen=items.find(item=>item.id===migrated&&allowed(item,p));
-    const fallback=items.find(item=>owned(p,item.id))||items[0]; // 未拥有的部件回落到衣柜里第一件
+    const fallback=items.find(item=>allowed(item,p))||items[0]; // 回落到衣柜里第一件符合位份的部件
     return [id,(chosen||fallback).id];
   }));
   const sync=p=>{
@@ -179,5 +198,5 @@ const Appearance=(()=>{
     refreshAvatars(p);
     return `<img class="av ${cls||''}" data-player-avatar src="${lastAvatar.src||initialAvatar}" alt="" decoding="async">`;
   }
-  return {initialAvatar,slots,allItems,byId,owned,tailorCandidates,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,isCompleteOutfit,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,tagsOk};
+  return {initialAvatar,slots,allItems,byId,owned,tailorCandidates,grant,TAGS,allowed,hairTier,hairTierReady,outfitFor,isCompleteOutfit,sync,paintPreview,thumbnail,refreshAvatars,avatarHtml,rangeText,outfitMeta,outfitDetails,tagsOk};
 })();

@@ -694,7 +694,7 @@ function finalize(payload,meta){
     if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
       payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
     }
-    if(meta?.choice==='剧情应对')Game.settleDisplayTalk(payload);
+    if(meta?.choice==='剧情应对')Game.settleLookTalk(payload);
     if(intrv){ // 插手派系争斗：前端落账（帮的一边大幅加、对面减，实力此消彼长）
       let ivCh=[];
       try{ivCh=withDeltas(()=>applyIntervention(intrv))||[]}catch(e){console.warn('[派系互斗] 插手结算失败',e)}
@@ -2205,6 +2205,7 @@ const Game={
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>{
       p._displayGuest=opts?.displayGuest||null;
+      p._outfitGuest=opts?.displayGuest||opts?.visitId||null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -2862,6 +2863,7 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     this.openDisplayTalk(p._displayGuest,sc.where);
+    this.openOutfitTalk(p._outfitGuest||p._displayGuest);
     const meeting=sceneCtx.lifeMeeting;
     if(meeting?.observed&&sceneCtx.lines.some(line=>line.who==='npc'&&canonicalSceneWho(line.name)===meeting.npc)){
       const {text,serial}=meeting.observed;
@@ -2886,23 +2888,40 @@ const Game={
     if(!talk)return;
     book.displayOffered=true;
     sceneCtx.displayTalk=talk;
-    const notice=`${dispName(who)}留意到你陈设的${talk.name}。`;
+    this.showLookTalk(talk,`${dispName(who)}留意到你陈设的${talk.name}。`);
+  },
+  openOutfitTalk(guest){
+    if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
+    const who=canonicalSceneWho(guest);
+    if(!who||who!==sceneCtx.who||!isConsortNpc(who,state.npcs?.[who]))return;
+    const book=ensureXunBook();
+    if(book.outfitOffered)return;
+    const talk=outfitVisitTalk(who);
+    if(!talk)return;
+    book.outfitOffered=true;
+    sceneCtx.outfitTalk=talk;
+    this.showLookTalk(talk,`${dispName(who)}留意到你穿的${talk.name}。`);
+  },
+  showLookTalk(talk,notice){
     this.bubble('sys','',notice);
     this.recordLine('sys',notice);
-    this.bubble('npc',who,talk.topic+'？');
-    sceneCtx.lines.push({who:'npc',name:who,text:talk.topic+'？'});
+    this.bubble('npc',talk.who,talk.topic+'？');
+    sceneCtx.lines.push({who:'npc',name:talk.who,text:talk.topic+'？'});
     persistCurrent();markSafe();
   },
-  settleDisplayTalk(payload){
-    const talk=sceneCtx?.displayTalk;
-    if(!talk?.answered||talk.paid||disguiseActive(state)||relIsHatred(talk.who))return;
-    talk.paid=true;
+  settleLookTalk(payload){
+    if(!sceneCtx||sceneCtx.lookPaid||disguiseActive(state))return;
+    const talks=[sceneCtx.displayTalk,sceneCtx.outfitTalk].filter(t=>t?.answered&&!relIsHatred(t.who));
+    const talk=talks.sort((a,b)=>b.bonus-a.bonus)[0];
+    if(!talk)return;
+    sceneCtx.lookPaid=true;
     const before=relValueOf(talk.who)||0;
     const gain=Math.min(talk.bonus,100-before);
     if(gain<=0)return;
     withDeltas(()=>relSetNum(talk.who,before+gain));
     syncSkillIntel(state);
-    const line=`陈设 · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
+    const source=talk===sceneCtx.outfitTalk?'穿戴':'陈设';
+    const line=`${source} · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
     this.bubble('sys','',line);
     payload.changes=(Array.isArray(payload.changes)?payload.changes:[]).concat(line);
   },
@@ -2911,9 +2930,9 @@ const Game={
     const fixed=npcLifeFixed(sceneCtx?.lifeMeeting?.fixed);
     const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
-    const talk=sceneCtx?.displayTalk;
-    const list=(fixedOptions||options||[]).slice(0,2).filter(o=>!talk||String(o.text||o).trim()!==talk.reply);
-    if(talk&&!talk.answered&&sceneCtx.who===talk.who)list.push({text:talk.reply});
+    const talks=[sceneCtx?.displayTalk,sceneCtx?.outfitTalk].filter(Boolean);
+    const list=(fixedOptions||options||[]).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
+    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)list.push({text:talk.reply});
     if(sceneCtx){
       sceneCtx.lastOptions=list;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
@@ -3195,8 +3214,8 @@ const Game={
         return;
       }
       phase='EVENT_CHOICE';
-      const displayTalk=sceneCtx?.displayTalk;
-      if(displayTalk&&choice===displayTalk.reply&&(parts?.length||narr||sc.line))displayTalk.answered=true;
+      const talk=[sceneCtx?.displayTalk,sceneCtx?.outfitTalk].find(t=>t?.reply===choice);
+      if(talk&&(parts?.length||narr||sc.line))talk.answered=true;
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
       this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x.type||x.t||x.role)||''))).map(x=>x.who)].filter(Boolean)); // 这一轮真正开口的人：下一轮判断玩家叫的人在不在用
@@ -3401,7 +3420,7 @@ const Game={
       :(sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
       :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
-    const displayNote=sceneCtx.displayTalk?.answered?'陈设话题的额外好感由前端另结，请勿为品评作品重复加好感。':'';
+    const lookNote=sceneCtx.displayTalk||sceneCtx.outfitTalk?'品评衣裳与陈设的额外好感由前端另结，请勿在回写中重复加好感。':'';
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场已赠出并当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」`).join('、')}——这些赠礼的关系/恩宠与任务变化已在前端入账，收场时不得重复计算；若赠礼已使剧情账条目条件满足而尚未改 stage，收场时补写 plots 兑现。`
       :'';
@@ -3412,7 +3431,7 @@ const Game={
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
-    this.requestScene(msg+displayNote+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+lookNote+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';

@@ -4100,6 +4100,20 @@ function displayVisitTalk(who){
   const reply={绣作:'（取下绣作）我给你瞧瞧这里的针脚。',书法:'（指着字幅）这一笔的收锋，我临了几遍才定下来。',画作:'（指着画）这里留些空，远处的景反倒更分明。'}[work.kind];
   return {who,name:work.it.name,topic,reply,bonus:work.quality>=3?2:1};
 }
+function outfitVisitTalk(who){
+  if(disguiseActive(state)||relIsHatred(who))return null;
+  const p=state.protagonist;
+  const skill={color:Math.max(npcSkillValue(who,'书'),npcSkillValue(who,'画')),detail:npcSkillValue(who,'女红')};
+  const choices=Appearance.outfitDetails(p,Appearance.outfitFor(p))
+    .filter(it=>skill[it.kind]>=30)
+    .sort((a,b)=>b.bonus-a.bonus||skill[b.kind]-skill[a.kind]);
+  const match=choices[0];
+  if(!match||Math.random()>=(match.bonus===2?0.65:0.40))return null;
+  return {...match,who,
+    topic:match.kind==='detail'?`${match.name}上的纹样真细，是怎么做出来的`:`${match.name}这${match.color}配得好，你是怎么挑的`,
+    reply:match.kind==='detail'?'（指给她看）我也喜欢这一处的纹样，你看这里收得最细。':'（理了理衣袖）我先挑了这一色，再慢慢配的裙衫。'
+  };
+}
 /* 琴、歌、舞、棋、医术的成品不占行囊：作为曲目／唱段／舞段／棋谱／医案收进才艺面板，供温习与对人施用 */
 const PIECE_SKILLS={琴:'曲',歌:'唱段',舞:'舞段',棋:'棋谱',医术:'医案'};
 const PIECE_LABELS={琴:'曲目',歌:'曲目',舞:'舞段',棋:'棋谱',医术:'医案'};

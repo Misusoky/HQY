@@ -1582,6 +1582,9 @@ const UI={
     if(!draft)return;
     const {outfit}=draft;
     const save=$('#dressingSave'),error=$('#dressing .dressing-error');
+    const character=$('#dressingTraits');
+    character.textContent=Appearance.outfitDetails(draft.player,outfit).map(it=>it.label).join(' · ');
+    character.hidden=!character.textContent;
     const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
     save.disabled=!draft.outfitBeforeFitting;error.hidden=true;
     try{

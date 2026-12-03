@@ -104,6 +104,7 @@
   <div class="dressing-body">
     <div class="dressing-stage">
       <canvas id="dressingPortrait" role="img" aria-label="全身立绘预览" onclick="UI.dressingStepBack()"></canvas>
+      <p class="dressing-traits" id="dressingTraits" hidden></p>
       <div class="dress-pop" id="dressPop" role="status" hidden></div>
       <button type="button" class="dressing-back dressing-clear" onclick="UI.clearDressingOutfit(this)">清空</button>
       <p class="dressing-error" role="status" hidden>立绘载入失败 <button type="button" onclick="UI.paintDressing()">重试</button></p>
