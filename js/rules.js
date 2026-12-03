@@ -4043,6 +4043,23 @@ function customActionWho(text){ // 自拟行动里点到的已知人物：取其
   }
   return best;
 }
+function errandTargetOf(text){ // 这件事要当面对上的人：名字前带「找／问／向／与」才算；「打听某采女殿中送药的人」里那名字是被查的人，不是要见的人
+  const t=String(text||'');if(!t)return '';
+  const names=[];
+  for(const id in ((state&&state.npcs)||{})){
+    const n=state.npcs[id]||{};
+    for(const nm of [id,n.name,n.realName]){const s=String(nm||'');if(s.length>=2)names.push([id,s])}
+  }
+  for(const id in ((state&&state.relationships)||{}))if(String(id).length>=2)names.push([String(id),String(id)]);
+  let best='',bestAt=Infinity;
+  for(const [id,s] of names){
+    const at=t.indexOf(s);if(at<0||at>=bestAt)continue;
+    const pre=t.slice(Math.max(0,at-8),at);
+    if(!/(找|见|问|请|求|托|召|唤|拜|拜访|探望|求见|面见|拜见|商量|商议|对质|递话|知会|告诉|禀|同|与|向|朝|去|往)$/.test(pre))continue;
+    best=id;bestAt=at;
+  }
+  return best;
+}
 function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物与宫中地点
   const t=String(text||'');const out=[];
   const who=customActionWho(t);
@@ -5723,6 +5740,16 @@ function servantJobCount(job,s=state){
 }
 function servantJobPower(job,minLoyalty=45,s=state){
   return servantRows(s).filter(r=>r.sv.job===job&&Number(r.sv.loyalty)>=minLoyalty).length;
+}
+function servantErrandTarget(s=state){ // 跑腿问话的当差人：掌事优先，其次传话、内库
+  const rows=servantRows(s);if(!rows.length)return '';
+  const pick=job=>rows.find(r=>r.sv.job===job);
+  const hit=pick('掌事')||pick('传话')||pick('内库')||rows[0];
+  return hit?String(hit.n.name||hit.id):'';
+}
+function servantSelfWord(id,s=state){ // 宫人自称：太监奴才、嬷嬷老奴、宫女奴婢
+  const sv=servantOf(id,s);
+  return sv&&sv.role==='eunuch'?'奴才':sv&&sv.role==='matron'?'老奴':'奴婢';
 }
 function servantPoolUsed(s=state){
   const used=new Set();
