@@ -1,7 +1,7 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=21'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=22'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
@@ -15,7 +15,7 @@ const Appearance=(()=>{
   const slots=SLOT_DEFS.map(({id,label})=>({id,label,items:allItems().filter(it=>it.slot===id)}));
   const byId=id=>allItems().find(it=>it.id===id)||null;
   /* 衣柜所有权：开局赠送的衣饰登记在 STARTERS；存档只存部件编号。 */
-  const STARTERS=[];
+  const STARTERS=['apricot-blossom-top','tea-pleated-skirt','mauve-plum-top','moonwhite-plum-skirt'];
   const ensureWardrobe=p=>{
     if(!p)return [];
     if(!Array.isArray(p.wardrobe))p.wardrobe=STARTERS.slice();
@@ -95,7 +95,7 @@ const Appearance=(()=>{
     delete p.avatar; // 旧档主控头像来自妃嫔池，迁移后只读自己的穿搭
   };
   const itemsByLayer=['bottom','top','head'];
-  const isCompleteOutfit=outfit=>itemsByLayer.every(slot=>outfit[slot]);
+  const isCompleteOutfit=outfit=>equippedSlots.length>0&&equippedSlots.every(({id})=>outfit[id]);
   const imageLoads=new Map();
   function load(id){
     if(!imageLoads.has(id)){

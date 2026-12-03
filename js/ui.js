@@ -1580,7 +1580,7 @@ const UI={
           <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span><span class="dressing-worn">试穿中</span>${locked?'<span class="dressing-lock">未解锁</span>':''}
         </button>`}).join('');
     }else{
-      menu.innerHTML=Appearance.slots.map(({id,label})=>`
+      menu.innerHTML=Appearance.slots.filter(({items})=>items.length).map(({id,label})=>`
         <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
       if(!fitting)menu.insertAdjacentHTML('beforeend','<button type="button" class="dressing-tab" onclick="UI.toggleDressingFitting()">全部试穿</button>');
     }
