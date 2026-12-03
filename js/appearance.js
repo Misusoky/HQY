@@ -1,7 +1,7 @@
 /* 主控梳妆：部件共用画布坐标，存档只保存已穿部件的编号。 */
 const Appearance=(()=>{
   const dir='assets/appearance/';
-  const artVersion='?v=20'; // 换图时和 sw.js 的梳妆图库版本一起更新
+  const artVersion='?v=21'; // 换图时和 sw.js 的梳妆图库版本一起更新
   const assetUrl=(id,folder='')=>dir+folder+id+'.webp'+artVersion;
   const width=360,height=960;
   const crop={x:73,y:5,size:214};
@@ -14,8 +14,8 @@ const Appearance=(()=>{
   const allItems=()=> (typeof WARDROBE_ITEMS!=='undefined'?WARDROBE_ITEMS:[]);
   const slots=SLOT_DEFS.map(({id,label})=>({id,label,items:allItems().filter(it=>it.slot===id)}));
   const byId=id=>allItems().find(it=>it.id===id)||null;
-  /* 衣柜所有权：开局自带三件，其余由尚衣局制衣获得；存档只存部件编号。 */
-  const STARTERS=['jade-pin','pink-jacket','apricot-skirt'];
+  /* 衣柜所有权：开局赠送的衣饰登记在 STARTERS；存档只存部件编号。 */
+  const STARTERS=[];
   const ensureWardrobe=p=>{
     if(!p)return [];
     if(!Array.isArray(p.wardrobe))p.wardrobe=STARTERS.slice();
@@ -82,8 +82,7 @@ const Appearance=(()=>{
   });
   const outfitFor=(p,selection=p.appearance)=>Object.fromEntries(equippedSlots.map(({id,items})=>{
     const saved=selection?.[id];
-    const migrated=id==='head'&&saved==='gilt-chrysanthemum'?'gold-leaf':saved;
-    const chosen=items.find(item=>item.id===migrated&&allowed(item,p));
+    const chosen=items.find(item=>item.id===saved&&allowed(item,p));
     const fallback=items.find(item=>allowed(item,p))||items[0]; // 回落到衣柜里第一件符合位份的部件
     return [id,(chosen||fallback).id];
   }));

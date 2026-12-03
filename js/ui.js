@@ -1517,9 +1517,13 @@ const UI={
     if(!player||dialog.open)return;
     const draft=this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
     $('#dressingPortrait').classList.remove('ready');
+    const empty=!Appearance.allItems().length;
     $('#dressingSave').disabled=true;
+    $('#dressingSave').hidden=empty;
+    $('#dressing .dressing-clear').hidden=empty;
     $('#dressing .dressing-error').hidden=true;
-    this.showDressingMenu();
+    $('#dressingMenu').hidden=empty;
+    if(!empty)this.showDressingMenu();
     dialog.showModal();
     // 先让梳妆页绘出第一帧，再合成立绘，避免图层已缓存时挤在同一帧。
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.paintDressing();
