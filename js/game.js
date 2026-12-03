@@ -520,7 +520,9 @@ function applyDossier(list){
     if(d.rank&&!isConsortNpc(id,npc)&&!rankTitleOf(d.rank))npc.rank=normalizeNpcRank(d.rank); // 妃嫔升降只收前端正式册命
     if(d.faction)npc.faction=String(d.faction);
     if(d.realName&&(!isConsortNpc(id,npc)||!npc.realName))npc.realName=String(d.realName);
-    if(d.age!=null)npc.age=Number(d.age)||npc.age;
+    const heir=state.heirs?.find(h=>h&&h.name===id);
+    if(heir)npc.age=heirAgeOf(heir,state.turn);
+    else if(d.age!=null)npc.age=Number(d.age)||npc.age;
     if(!npc.avatar&&state.avatarMap&&state.avatarMap[id]){npc.avatar=state.avatarMap[id];delete state.avatarMap[id]} // 同一人只留一张脸
     const acat=avatarCatLive(state,id,npc)||avatarCatFor(state,id,npc.rank||'');
     if(npc.avatarCat!==acat)npc.avatarCat=acat;
