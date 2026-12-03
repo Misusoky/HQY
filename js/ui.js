@@ -199,8 +199,9 @@ const UI={
         Game._openingOptions.map((t,i)=>`<button class="npcrow" onclick="Game.pickOpening(${i})"><span class="nr-name">${esc(t)}</span><span class="nr-depth">耗精力${focusEnergyCost(t)}</span></button>`).join('');
     }
     const fest=festivalOf(state.time);
-    const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）——座次、仪注与席上机缘见「局面」。</div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()+
+    const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）</div>`:'';
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()
+      +`<div class="focus-cap">— 要紧事 —</div>`+this.questLedgerHtml()+
       `<div class="sec"><div class="sec-cap">自己安排一件</div>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
@@ -390,7 +391,7 @@ const UI={
       <div class="sheet-note" style="margin-top:6px">「结束本旬」后结算。</div>
     </div>`;
   },
-  nightLedgerHtml(){ // 状态页：只放主控自己的孕事与皇嗣；帝的侍寝记档在局面页
+  nightLedgerHtml(){ // 状态页：只放主控自己的孕事与皇嗣（帝的侍寝只在旬末通报一句，不留记档）
     const p=state.pregnancy;
     let preg='';
     if(p){
@@ -451,15 +452,6 @@ const UI={
       <div class="sec"><div class="sec-cap">择师 · ${esc(h.gender)}${esc(h.name)}</div>
         ${rows}
         <div class="sheet-note">现有 ${silver} 两；已请的师傅随孩子升龄不必换。</div></div>`;
-  },
-  chamberLedgerHtml(){ // 局面页：帝的侍寝记档（谁是公开记档，主控可见）
-    const b=state.bedchamber||{log:[]};
-    const last=b.last?nightRecordText(b.last):'尚无记档';
-    const recent=(b.log||[]).slice(-6).reverse().map(x=>`<div class="itemrow"><span>第${xunNoOf(x.turn)}旬</span><span class="cnt">${esc(nightRecordText(x))}</span></div>`).join('');
-    return `<div class="sec"><div class="sec-cap">帝的侍寝</div>
-      <div class="itemrow"><span>昨夜</span><span class="cnt">${esc(last)}</span></div>
-      ${recent?`<div class="sheet-note" style="margin-top:8px">承宠录 · 近旬</div>${recent}`:'<div class="sheet-note">承宠录尚空。</div>'}
-    </div>`;
   },
   plotRow(p,adj){ // 要紧事一行：只标玩家看得懂的类别与期限；内部 line 不外露
     if(!p)return '';
@@ -702,7 +694,7 @@ const UI={
     toast('已定命途：'+d.name,3200);
   },
 
-  sheetState(){ // 局面：要紧事（迫在眉睫／正在办理／长远目标／传闻）＋承宠
+  questLedgerHtml(){ // 要紧事（原先的局面账）：迫在眉睫／正在办理／长远目标／传闻／待办，挪进宫务·行事
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
@@ -743,17 +735,13 @@ const UI={
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();
     const caseArchive=closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(sc.id)}')"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
-    const ledger=`${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
+    return `${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
       <div class="sec"><div class="sec-cap">正在办理</div>
       ${doingPend}${familyRows}${hospitalRows}${auditRow}${shortRow}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!doingPend&&!familyRows&&!hospitalRows&&!office&&!audit&&!shortRow?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
       <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
       ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
       <div class="sec"><div class="sec-cap">待办</div>${pend}</div>
-      ${caseArchive}
-      <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
-    const chamber=this.chamberLedgerHtml();
-    const favor=chamber||'<div class="sec"><div class="sheet-note">尚无承宠记档。</div></div>';
-    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length+activePending.length+Number(!!caseOpen)+Number(!!review&&!review.done)+Number(!!audit)+Number(!!shortRow))||null},{k:'承宠',html:favor}]);
+      ${caseArchive}`;
   },
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1311,7 +1299,7 @@ const UI={
     const cond=isNew?(q.win||(main?'':q.goal)):''; // 老档没有 win 时退一步用目标说事
     const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    const tip=isNew?'详情在「局面 · 要紧事」里，点开就能直接办理。':'已记入大事记。';
+    const tip=isNew?'详情在「宫务 · 行事」里，点开就能直接办理。':'已记入大事记。';
     $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'要紧事':(main?'长远目标了结':'了结')}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
       ${status}${goal}${row('办成条件',cond)}${due}
@@ -1332,6 +1320,7 @@ const UI={
   sheetStack:[],
   openSheet(name,tabEl){
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
+    if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this.renderSheet(name);
     $('#scrim').classList.add('on');$('#sheet').classList.add('on');
@@ -1346,6 +1335,7 @@ const UI={
   },
   renderSheet(name,param,keepScroll){
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
+    if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
     const oldMarker=oldNav?.querySelector('.sheet-tab-marker');
@@ -1355,7 +1345,6 @@ const UI={
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
-    else if(name==='局面')B.innerHTML=this.sheetState();
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -2341,7 +2330,7 @@ const UI={
     <div class="sec"><div class="sec-cap">自动自立</div>
       <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥50，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
-      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「局面 · 要紧事 · 传闻」里可见。插手助一方：帮的一边好感 +10~15、实力 +2~4；对立派好感 −6~10、实力 −2~4，两边大体相抵。</div></div>
+      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。插手助一方：帮的一边好感 +10~15、实力 +2~4；对立派好感 −6~10、实力 −2~4，两边大体相抵。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
       <div class="sheet-note" style="line-height:1.9">盟友／拉拢／观望／压制／敌对。近四旬动过手至少「压制」，近四旬两次或远八旬三次即「敌对」；只有关系转亲厚才从「敌对」松一档。</div></div>`;
   },

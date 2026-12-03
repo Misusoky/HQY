@@ -989,7 +989,7 @@ const Game={
     const sheetClose='#sheet .sheet-close';
     return [
       {title:'宫斗系统',text:'命途已定。\n\n从此这道声音只对你一人响起。命途分为五阶，每一阶都有要做到的事。完成命途的子任务，便能得到积分，在系统商城换取道具。',info:true,next:'认识界面'},
-      {selector:'#globalbar .gb-time',title:'时间与局面',text:'这里记着当前的年月与旬次。\n请点它，查看宫中局势、要紧事和命途进度。',close:sheetClose},
+      {selector:'#globalbar .gb-time',title:'时间与大事记',text:'这里记着当前的年月与旬次。\n请点它，查看剧情大事记。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
       {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
@@ -1004,7 +1004,7 @@ const Game={
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'人物谱只记你听说过或见过的人；此处还能查看宫中派系。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'在这里安排没有独立按钮的行动，处理承宠打算、住处装潢与其他宫务。',close:sheetClose},
+      {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、宫人、邀请、眼线与装潢也在各栏。',close:sheetClose},
       {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
     ];
   },

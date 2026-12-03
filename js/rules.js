@@ -1964,7 +1964,7 @@ function factionRivalryBrief(){ // 灌进剧情裁决：本旬刚起一场互斗
   const r=(state.plots||[]).find(p=>p&&p.stage==='进行中'&&p.rivalry&&Number(p.earliest)===now);
   if(!r)return '';
   const rv=r.rivalry||{};
-  return `【派系互斗·传闻】六宫在传：${rv.a||''}与${rv.b||''}${(rv.cause||'起了争执')}。只在 haremNews 写一句主控可感知的传闻（谁与谁争什么，可能失真），不展开、不逼主控当场表态，也不另立剧情账；主控若想去「局面·要紧事」里看这条传闻并决定帮谁，由她自己点，不必在正文里催。`;
+  return `【派系互斗·传闻】六宫在传：${rv.a||''}与${rv.b||''}${(rv.cause||'起了争执')}。只在 haremNews 写一句主控可感知的传闻（谁与谁争什么，可能失真），不展开、不逼主控当场表态，也不另立剧情账；主控若想去「宫务·行事」里看这条传闻并决定帮谁，由她自己点，不必在正文里催。`;
 }
 function applyIntervention(mode){ // 插手派系争斗的前端落账：帮的这边大幅加好感、对面减好感，实力此消彼长，数值大体守恒
   if(!state||!mode||!mode.rivalryId)return [];
@@ -3739,12 +3739,9 @@ function dawnReportHtml(r){
   if(r.loss)rows.push(`<b style="color:var(--cinnabar)">小月</b>　${esc(r.loss.text)}`);
   if(r.birth)rows.push(`<b style="color:var(--cinnabar)">生产</b>　你诞下${r.birth.gender}「${esc(r.birth.name)}」，${esc(r.birth.health)}${r.birth.weak?'，太医嘱咐仔细将养':''}。`);
   if(r.kind==='me'&&!r.pregnancy&&!r.birth&&!r.conceived)rows.push('敬事房问要不要留档；你让人记下了。');
-  const recent=(state.bedchamber&&state.bedchamber.log||[]).slice(-5,-1).reverse();
-  const recentHtml=recent.length?`<div class="sheet-note" style="margin-top:12px">承宠录 · 近旬</div>`+recent.map(x=>`<div class="itemrow"><span>第${xunNoOf(x.turn)}旬</span><span class="cnt">${esc(nightRecordText(x))}</span></div>`).join(''):'';
   return `<div style="font-size:14px;line-height:1.9;color:var(--ink)">${esc(head)}</div>`
     +(rows.length?`<div style="font-size:13px;line-height:1.85;color:var(--ink-soft);margin-top:8px">${rows.map(x=>`<div>${x}</div>`).join('')}</div>`:'')
-    +recentHtml
-    +`<div class="sheet-note" style="margin-top:12px">${r.kind==='me'?'要入帐，点下面「入帐相见」。':'帝召幸他人，记入承宠录。'}</div>`;
+    +(r.kind==='me'?`<div class="sheet-note" style="margin-top:12px">要入帐，点下面「入帐相见」。</div>`:'');
 }
 /* 外貌/忌惮分档：提示词、剧情对话与面板共用，数值以存档为准 */
 function presenceLook(v){
@@ -7360,7 +7357,7 @@ function buildOpeningWorld(proto){
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
     {title:'宫斗系统',depth:'',
-      text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点【局面】里的剧情账，或底下的「命途」，随时可看走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，得先打听谁会——与相识之人交好，或问身边侍女。知道之后，才好登门求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
