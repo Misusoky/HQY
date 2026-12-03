@@ -785,11 +785,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
 
-/* 按钮图保留四角与纹样，边和中段随按钮尺寸伸缩。 */
-button:is(.btn,.minibtn,.place-act,.chat-opt,.chat-tool,.go,.guide-next,
-  .backbtn,.cr-dice,.cr-step,.cr-chip,.cr-varbtn,.sheet-close,.tab,.city-back,
-  .chat-head button,.setnav button,.slot .sl-ops button,.craftmat .cm-ops button,
-  .home-display button,.gb-settings):is(:enabled,:disabled),
+/* 原有实底按钮和绢签使用图样，边和中段随尺寸伸缩。 */
+button:is(.btn-primary,.btn-line,.btn:disabled:not(.btn-ghost),.minibtn,.place-act,
+  .chat-opt,.chat-tool,.chat-act .go,.guide-next,.cr-dice,.cr-step,.cr-chip,.cr-varbtn,
+  .skillcell,.mealrow,.craftchip,.craftmat,.craftmat .cm-ops button,.destinycard):is(:enabled,:disabled),
+#screen-start .btn,
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge){
   background:none;
   border-color:transparent;
@@ -797,18 +797,18 @@ button:is(.btn,.minibtn,.place-act,.chat-opt,.chat-tool,.go,.guide-next,
   box-shadow:none;
   color:var(--button-ink,#342720);
 }
-button:is(.btn-primary,.chat-act .go,.guide-next,.cr-chip.on,.chat-opt.on,.minibtn.on,.tab.active,.setnav button.on){
+button:is(.btn-primary,.chat-act .go,.guide-next):enabled{
   --button-art:url("../assets/ui/button-red.png");
   --button-ink:#fff6e5;
 }
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge){backdrop-filter:none}
-button:is(.backbtn,.sheet-close,.chat-head button){padding-inline:12px}
-.city-head .city-back{padding-inline:12px}
-.tab.active::after{background:currentColor}
-.slot .sl-ops button.danger:enabled{color:#852e24}
-button:is(.btn,.minibtn,.place-act,.chat-opt,.chat-tool,.go,.guide-next,
-  .backbtn,.cr-dice,.cr-step,.cr-chip,.cr-varbtn,.sheet-close):is(:disabled,[aria-disabled="true"]){
+button:is(.cr-chip.on,.chat-opt.on,.minibtn.on,.craftchip.on,.craftmat.sel,.destinycard.sel){
+  --button-ink:var(--cinnabar);
+  outline:1px solid currentColor;
+  outline-offset:-3px;
+}
+button:is(.btn-primary,.btn-line,.btn:not(.btn-ghost),.minibtn,.place-act,
+  .chat-opt,.chat-tool,.chat-act .go,.guide-next):is(:disabled,[aria-disabled="true"]){
   opacity:.56;
 }
-button:is(.cr-dice,.cr-step,.cr-chip,.backbtn,.sheet-close,.tab,.city-back,
-  .chat-head button,.setnav button,.slot .sl-ops button,.gb-settings):enabled:active{filter:brightness(.84)}
+button:is(.cr-dice,.cr-step,.cr-chip):enabled:active{filter:brightness(.84)}
