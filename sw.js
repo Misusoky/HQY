@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-43';
+const VERSION = 'hqy-44';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -17,8 +17,6 @@ const ASSETS = [
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/ui/cover.jpg',
-  './assets/ui/button-red.png',
-  './assets/ui/button-ivory.png',
   './assets/ui/map.jpg',
   './assets/ui/citymap.jpg',
   './assets/audio/ui/click1.wav',
@@ -88,7 +86,7 @@ async function networkFirst(req, cacheKey) {
 }
 
 function artFetchOptions(url) {
-  if (/\/assets\/(?:avatars\/|appearance\/|ui\/(?:cover\.jpg|button-(?:red|ivory)\.png)$)/.test(url.pathname)) return { cache: 'reload' }; // 换版时跳过 HTTP 旧图
+  if (/\/assets\/(?:avatars\/|appearance\/|ui\/cover\.jpg$)/.test(url.pathname)) return { cache: 'reload' }; // 换版时跳过 HTTP 旧图
 }
 
 async function asset(req) {

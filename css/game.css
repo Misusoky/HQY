@@ -88,6 +88,15 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .btn-line:hover{border-color:var(--gold)}
 .btn-line:active{transform:translateY(1px);box-shadow:none}
 .btn[disabled]{background:var(--paper-deep);color:var(--ink-soft);border:1px solid var(--line-strong);box-shadow:none}
+/* 开局页绢签保留一道内线。 */
+#screen-start .btn{position:relative;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));color:#33302A;box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
+#screen-start .btn::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid currentColor;opacity:.28}
+#screen-start .btn:active{transform:translateY(1px);box-shadow:none}
+#screen-start .btn:active::before{border-color:rgba(166,58,46,.6)}
+#screen-start .btn-primary{background:var(--action);border-color:#6d2b24;color:#fff5e3}
+#screen-start .btn-ghost{border-color:var(--cinnabar);color:var(--cinnabar)}
+#screen-start .btn-line{color:#33302A}
+#screen-start .btn[disabled]{opacity:.5}
 #screen-start .btn + .btn{margin-top:8px}
 @media (min-aspect-ratio: 3/4){
   #screen-start{background-size:auto 100%}
@@ -563,6 +572,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 }
 /* 绢签标签（按钮本体）：绢底＋外墨线＋金细线内框＋金角线；住处与宫城图共用 */
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge){position:relative;display:inline-flex;align-items:center;min-height:36px;padding:8px 16px 9px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);font-size:14px;font-weight:600;letter-spacing:.18em;text-indent:.18em;line-height:1;color:#33302A;white-space:nowrap;text-shadow:0 1px 0 rgba(250,246,234,.6);box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24)}
+:is(#hotspots,.map-bg) .hs>span:not(.hs-badge)::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid rgba(176,141,74,.55);border-radius:1px;background:linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/1.5px 9px;background-repeat:no-repeat}
 :is(#hotspots,.map-bg) .hs:active>span:not(.hs-badge){transform:translateY(1px);background:var(--grain),linear-gradient(165deg,rgba(232,219,187,.96),rgba(221,206,172,.95));box-shadow:inset 0 1px 5px rgba(56,44,30,.32),0 1px 2px rgba(46,36,24,.18)}
 :is(#hotspots,.map-bg) .hs:active>span:not(.hs-badge)::before{border-color:rgba(166,58,46,.6)}
 /* 份例红点：朱砂小点，坐在绢签右上角 */
@@ -756,7 +766,9 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .place-panel{position:relative;z-index:2;margin-top:auto;min-height:0;overflow-y:auto;padding:0 16px calc(20px + var(--sab));display:flex;flex-direction:column;align-items:flex-start}
 .place-acts{display:flex;flex-direction:column;gap:8px;width:clamp(160px,52vw,210px)}
 .place-act{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:8px 15px 9px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);font-size:14px;font-weight:600;letter-spacing:.18em;text-indent:.18em;line-height:1;color:#33302A;text-align:left;text-shadow:0 1px 0 rgba(250,246,234,.6);box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24)}
-.place-act:active{transform:translateY(1px)}
+.place-act::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid rgba(176,141,74,.55);border-radius:1px;background:linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/1.5px 9px;background-repeat:no-repeat}
+.place-act:active{transform:translateY(1px);background:var(--grain),linear-gradient(165deg,rgba(232,219,187,.96),rgba(221,206,172,.95));box-shadow:inset 0 1px 5px rgba(56,44,30,.32),0 1px 2px rgba(46,36,24,.18)}
+.place-act:active::before{border-color:rgba(166,58,46,.6)}
 .place-act:disabled{opacity:.45}
 .place-act .pa-cost{position:relative;flex:none;font-family:var(--sans);font-size:11px;font-weight:400;letter-spacing:0;text-indent:0;color:rgba(51,48,42,.62)}
 
@@ -784,31 +796,3 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
-
-/* 原有实底按钮和绢签使用图样，边和中段随尺寸伸缩。 */
-button:is(.btn-primary,.btn-line,.btn:disabled:not(.btn-ghost),.minibtn,.place-act,
-  .chat-opt,.chat-tool,.chat-act .go,.guide-next,.cr-dice,.cr-step,.cr-chip,.cr-varbtn,
-  .skillcell,.mealrow,.craftchip,.craftmat,.craftmat .cm-ops button,.destinycard):is(:enabled,:disabled),
-#screen-start .btn,
-:is(#hotspots,.map-bg) .hs>span:not(.hs-badge){
-  background:none;
-  border-color:transparent;
-  border-image:var(--button-art,url("../assets/ui/button-ivory.png")) 24 120 fill / 9px min(34px,32%) stretch;
-  box-shadow:none;
-  color:var(--button-ink,#342720);
-}
-button:is(.btn-primary,.chat-act .go,.guide-next):enabled{
-  --button-art:url("../assets/ui/button-red.png");
-  --button-ink:#fff6e5;
-}
-:is(#hotspots,.map-bg) .hs>span:not(.hs-badge){backdrop-filter:none}
-button:is(.cr-chip.on,.chat-opt.on,.minibtn.on,.craftchip.on,.craftmat.sel,.destinycard.sel){
-  --button-ink:var(--cinnabar);
-  outline:1px solid currentColor;
-  outline-offset:-3px;
-}
-button:is(.btn-primary,.btn-line,.btn:not(.btn-ghost),.minibtn,.place-act,
-  .chat-opt,.chat-tool,.chat-act .go,.guide-next):is(:disabled,[aria-disabled="true"]){
-  opacity:.56;
-}
-button:is(.cr-dice,.cr-step,.cr-chip):enabled:active{filter:brightness(.84)}
