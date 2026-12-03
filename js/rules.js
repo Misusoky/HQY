@@ -3149,8 +3149,54 @@ function conceptionChance(){
   if(chamberFavor()>=70)c+=0.03;
   return Math.max(0.02,Math.min(0.75,c));
 }
+const HOSPITAL_TREATMENT={silver:4,gain:6};
+const HOSPITAL_CASE={title:'药房错旬簿',reward:6,routes:{
+  archive:{label:'查药房原簿',cost:8,proof:'原簿的领用日期无误，是脉案抄本误沿用了上一旬的日期。'},
+  witness:{label:'问当值医官',cost:5,proof:'医官核过交班簿，认出抄录时沿用了上一旬的日期，愿在更正条上署名。'}
+}};
+const HOSPITAL_PREG_PENDING='孕中保养：太医请脉、忌骑射出宫';
+function hospitalPhysicians(){
+  return Object.keys(state.npcs||{}).filter(id=>npcKind(id,state.npcs[id])==='医'&&
+    !/死|薨|殁|逐出|告老|离宫|病休|停职/.test(state.npcs[id]?.status||''));
+}
+function hospitalState(s=state){
+  if(!s.hospital||typeof s.hospital!=='object'||Array.isArray(s.hospital)){
+    s.hospital={records:[]};
+    if(Number(s.postpartumUntil)>Number(s.turn||0)){
+      s.hospital.review={title:'产后复诊',due:s.postpartumUntil-1};
+    }
+  }
+  return s.hospital;
+}
+function hospitalRecord(title,text,doctor){
+  const h=hospitalState();
+  h.records.unshift({title,text,doctor,time:fmtTime()});
+}
+function hospitalCare(){
+  const p=state.protagonist;
+  const qi=Number(p.attributes['体质'])||0;
+  const cap=Math.min(100,Number(p.constitutionBase)||qi);
+  const gain=Math.max(0,Math.min(HOSPITAL_TREATMENT.gain,cap-qi));
+  const advice=state.pregnancy?.confirmed?'忌骑射、习舞和远行，静养为宜。':
+    Number(state.postpartumUntil)>(state.turn||0)?'产后静养，调养期满前不宜承宠。':
+    qi<20?'气血太虚，本旬不宜骑射。':gain?'气血未复，可以领药调养。':'气血已足，无须进补。';
+  return {qi,cap,gain,advice};
+}
+function hospitalReview(title){
+  hospitalState().review={title,due:state.postpartumUntil-1};
+  state.pending=(state.pending||[]).filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
+}
+function hospitalCaseOptions(){
+  const sk=state.protagonist.skills||{};
+  const trained=Number(sk[skillKeyIn(sk,'医术')])>=20;
+  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=20);
+  return {
+    archive:{...HOSPITAL_CASE.routes.archive,wait:trained?0:1},
+    witness:{...HOSPITAL_CASE.routes.witness,wait:physician?0:1,physician}
+  };
+}
 function startPregnancy(){ // 有孕之初先不落孕月：须等下一旬太医请脉报喜（confirmPregnancy）
-  const doctor=((state.world&&state.world.keyServants)||[]).find(x=>/太医|林守拙|院判/.test(String(x)))||'太医';
+  const doctor=hospitalPhysicians()[0]||'当值太医';
   const turn=Number(state.turn)||0;
   state.pregnancy={startTurn:turn,confirmTurn:turn+1,dueTurn:turn+20,month:0,health:'未验',doctor,confirmed:false,envy:[]};
   state.postpartumUntil=0;
@@ -3190,7 +3236,8 @@ function confirmPregnancy(){ // 太医把脉报喜：落孕月与胎象、记档
   const envy=pregnancyEnvy();
   p.envy=envy.map(x=>x.who);
   chronicleAdd(`太医请脉，诊出喜脉：孕一月，胎象${p.health}${p.doctor?`（${p.doctor}请脉）`:''}。`);
-  addPending('孕中保养：太医请脉、忌骑射出宫');
+  addPending(HOSPITAL_PREG_PENDING);
+  hospitalRecord('喜脉',`孕一月，胎象${p.health}。忌骑射、习舞和远行。`,p.doctor||'当值太医');
   if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 有孕是六宫大事：态度按新局势校正
   return {month:1,health:p.health,doctor:p.doctor||'',envy};
 }
@@ -3201,6 +3248,7 @@ function losePregnancy(report){
   const month=Math.min(10,Number(p.month)||1);
   state.pregnancy=null;
   state.postpartumUntil=(state.turn||0)+3;
+  hospitalReview('小月复诊');
   const text=`${fmtTime()}，孕${month}月小产，太医令静养。`;
   state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
   state.chronicle.push({time:fmtTime(),text});
@@ -3316,6 +3364,7 @@ function birthChild(report){
   trimEmperorMemories(state.emperor);
   state.pregnancy=null;
   state.postpartumUntil=(state.turn||0)+3;
+  hospitalReview('产后复诊');
   { // 诞育皇嗣记一笔功绩：晋位之资里的「功绩」由前端落账
     const prog=rankProgOf(state);
     const before=Number(prog.merit)||0;
@@ -5093,8 +5142,8 @@ function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话�
 function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
   return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
 }
-function npcKind(who){ // 粗略分类：妃（六宫）/医（太医院）/其他
-  if(/太医|院判|医官|林守拙|秦狰/.test(who))return '医';
+function npcKind(who,npc){ // 粗略分类：妃（六宫）/医（太医院）/其他
+  if(/太医|院判|医官|御医|林守拙|秦狰/.test(`${who} ${npc?.rank||''}`))return '医';
   if(/皇帝|皇上|陛下|帝|皇后|太后|贵妃|贵嫔|妃$|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|嫔$|贵人|美人|才人|宝林|常在|选侍|答应|更衣|采女|官女子/.test(who))return '妃';
   return '其他';
 }

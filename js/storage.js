@@ -388,6 +388,8 @@ function normalizeState(s){
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
   Appearance.sync(s.protagonist=s.protagonist||{});
   initFamilyHouse(s);
+  hospitalState(s);
+  if(!s.pregnancy)s.pending=s.pending.filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
   backfillAvatars(s);
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   return s;

@@ -270,7 +270,7 @@ function applyPatch(patch,castSet){
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
-    if(k==='log'||/^familyHouse(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
@@ -1616,6 +1616,63 @@ const Game={
   openFamily(){
     gongpuPane='家族';
     UI.goSheet('宫谱');
+  },
+  hospitalAction(action){
+    if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(disguiseActive(state)){toast('请以本人的身份入诊');return}
+    const h=hospitalState();
+    const turn=Number(state.turn)||0;
+    const doctor=hospitalPhysicians()[0]||'当值太医';
+    const care=hospitalCare();
+    let label='';
+    let sheet='太医院';
+    if(action==='examine'){
+      if(h.examined===turn)return;
+      h.examined=turn;
+      if(state.npcs[doctor]&&!state.npcs[doctor].known){
+        state.npcs[doctor].known=true;
+        state.npcs[doctor].metAt=fmtTime();
+      }
+      hospitalRecord('请脉',`气血 ${care.qi}/${care.cap}。${care.advice}`,dispName(doctor));
+      if(!h.case)h.case={stage:'clue'};
+      label='太医院请脉';
+    }else if(action==='treat'){
+      if(h.examined!==turn||h.treated===turn||!care.gain)return;
+      if(Number(state.protagonist.silver||0)<HOSPITAL_TREATMENT.silver){toast('银两不足');return}
+      withDeltas(()=>{
+        state.protagonist.silver-=HOSPITAL_TREATMENT.silver;
+        state.protagonist.attributes['体质']=care.qi+care.gain;
+        h.treated=turn;
+        hospitalRecord('领药调养',`支银 ${HOSPITAL_TREATMENT.silver} 两，气血回升至 ${care.qi+care.gain}/${care.cap}。`,dispName(doctor));
+      });
+      label='太医院领药';
+    }else if(action==='review'){
+      if(!h.review||h.review.done||turn<h.review.due)return;
+      h.review.done=true;
+      hospitalRecord(h.review.title,`气血 ${care.qi}/${care.cap}。${care.advice}`,dispName(doctor));
+      label=h.review.title;
+    }else if(action==='archive'||action==='witness'){
+      if(h.case?.stage!=='clue')return;
+      const route=hospitalCaseOptions()[action];
+      if(Number(state.energy||0)<route.cost){toast('精力不足');return}
+      state.energy-=route.cost;
+      h.case={stage:'checking',route:action,due:turn+route.wait,physician:route.physician};
+      label=route.label;
+      sheet=HOSPITAL_CASE.title;
+    }else if(action==='closeCase'){
+      if(h.case?.stage!=='checking'||turn<h.case.due)return;
+      withDeltas(()=>{
+        h.case.stage='closed';
+        state.protagonist.silver=(Number(state.protagonist.silver)||0)+HOSPITAL_CASE.reward;
+        chronicleAdd('药房错旬簿结案：查明错在抄本，院判已更正存档，赏银六两。');
+      });
+      label='交回更正条';
+      sheet=HOSPITAL_CASE.title;
+    }
+    if(!label)return;
+    logXunAction(label);
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet(sheet,null,true);
   },
   familyAction(action,index,key){
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
