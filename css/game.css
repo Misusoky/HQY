@@ -173,6 +173,10 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 
 /* ---------- 旬首安排 ---------- */
 .focus-cap{font-size:13px;color:var(--gold);letter-spacing:.15em;margin:2px 0 8px}
+.focus-section-title{font-weight:normal;margin-top:0}
+.focus-group{padding-left:10px;border-left:1px solid var(--line)}
+.focus-group+.focus-group{margin-top:12px}
+.focus-group-title{margin:0 0 3px;font-size:13px;font-weight:normal;letter-spacing:.08em;color:var(--gold)}
 
 /* ---------- 底部操作栏（设计来源：shengongci-bottom-nav） ---------- */
 .tabbar{position:sticky;bottom:0;z-index:10;display:flex;background:var(--card);border-top:1px solid var(--line-strong);height:calc(62px + var(--sab));padding:0 0 var(--sab)}

@@ -201,12 +201,12 @@ const UI={
     const fest=festivalOf(state.time);
     const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）</div>`:'';
     return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()
-      +`<div class="focus-cap">— 要紧事 —</div>`+this.questLedgerHtml()+
-      `<div class="sec"><div class="sec-cap">自己安排一件</div>
+      +`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+      <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
         <div class="sheet-note">没有专门入口的事在这里安排，照常扣精力。</div>
-      </div>`;
+      </section>${this.questCaseArchiveHtml()}`;
   },
   festPerfHtml(){ // 宫务·行事：本旬节宴的献艺入口（宴已演过就不再补献）
     const fest=festivalOf(state.time);
@@ -694,7 +694,7 @@ const UI={
     toast('已定命途：'+d.name,3200);
   },
 
-  questLedgerHtml(){ // 要紧事（原先的局面账）：迫在眉睫／正在办理／长远目标／传闻／待办，挪进宫务·行事
+  questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
@@ -710,7 +710,7 @@ const UI={
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
-    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('')||'<div class="sheet-note">暂无待办。</div>';
+    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
       x.work.due<=(state.turn||0)?'可听回话':`第 ${xunNoOf(x.work.due)} 旬回话`)).join('');
     const office=state.palaceOffice;
@@ -732,16 +732,17 @@ const UI={
     const waiting=t=>(state.turn||0)>=t?'已到期':'第 '+xunNoOf(t)+' 旬';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
+    const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow
+      +(office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:'')+rowsOf('doing');
+    const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
+    return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
+      +group('待办',pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
+      +group('长远目标',rowsOf('long')||'<div class="sheet-note">暂无长远目标。</div>');
+  },
+  questCaseArchiveHtml(){
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();
-    const caseArchive=closedCases.length?`<details class="sec"><summary>已结份例案</summary>
+    return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(sc.id)}')"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
-    return `${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
-      <div class="sec"><div class="sec-cap">正在办理</div>
-      ${doingPend}${familyRows}${hospitalRows}${auditRow}${shortRow}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!doingPend&&!familyRows&&!hospitalRows&&!office&&!audit&&!shortRow?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
-      <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
-      ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
-      <div class="sec"><div class="sec-cap">待办</div>${pend}</div>
-      ${caseArchive}`;
   },
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
