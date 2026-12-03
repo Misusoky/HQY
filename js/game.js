@@ -1355,8 +1355,10 @@ const Game={
   mapBack(){$('#mapview').classList.remove('on');UI.syncGlobalBar()},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
     const dg=disguiseActive(state); // 易容中：撞见被冒名者本人会当场穿帮，先从名册里摘掉
+    const dowagerAbsent=dowagerUnavailable(state);
     if(state&&state.gardenMeetWhom){
-      if(dg&&(state.gardenMeetWhom===dg.who||state.gardenMeetWhom===dg.name))state.gardenMeetWhom=null; // 邂逅笺记的正是这张脸：作废，改按寻常偶遇
+      if((dowagerAbsent&&isDowagerOf(state,state.gardenMeetWhom))||
+        (dg&&(state.gardenMeetWhom===dg.who||state.gardenMeetWhom===dg.name)))state.gardenMeetWhom=null;
       else return state.gardenMeetWhom; // 邂逅笺：下一次必遇所选之人，不再掷骰
     }
     const npcs=(state&&state.npcs)||{};
@@ -1374,7 +1376,7 @@ const Game={
     if(empId&&empChance>0&&Math.random()<empChance)return empId;
     const pool=Object.keys(npcs).filter(id=>{const n=npcs[id];if(!n||UI.isEmperorId(id))return false;
       if(dg&&(id===dg.who||id===dg.name))return false;
-      if(/太后/.test(id+(n.rank||'')))return true;
+      if(isDowagerOf(state,id))return !dowagerAbsent;
       return !!n.known});
     if(!pool.length)return absence?null:(empId||null);
     const deck=[];
@@ -1746,6 +1748,7 @@ const Game={
   },
   visitNpc(who){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法求见');return}
     if(npcVisitedThisXun(who)){toast('本旬已拜访此人');return}
     if((state.energy??0)<0){this.collapse();return}
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸去见她本人，只会当场穿帮',3000);return}}
@@ -5121,6 +5124,7 @@ const Game={
     UI.goSheet('择人');
   },
   pickMeetTarget(who){
+    if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法相见');return}
     const idx=Game._meetItemIdx;
     const inv=state.inventory||[];
     const it=inv[idx];

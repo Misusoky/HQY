@@ -345,6 +345,7 @@ function normalizeState(s){
     s.emperor.rumors=normalizeNpcRumors(s.emperor.rumors);
   }
   for(const n of Object.values(s.npcs))migrateNpcActivity(n);
+  repairCrabappleStory(s);
   migrateNpcActivity(s.emperor);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);

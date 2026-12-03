@@ -2493,6 +2493,59 @@ function npcLifePrepare(){
   return book;
 }
 function npcLifeFixed(key){return FIXED_NPC_LIFE.find(story=>story.id===key)}
+function isDowagerOf(s,who){
+  return /^(?:皇)?太后(?:娘娘)?$/.test(who||'')||s.npcs?.[who]?.rank==='太后'||
+    (!!who&&who===s.world?.dowager?.title);
+}
+function dowagerUnavailable(s){
+  const world=s.world||{};
+  const entry=Object.entries(s.npcs||{}).find(([id])=>isDowagerOf(s,id));
+  const n=entry?.[1],r=s.relationships?.[entry?.[0]||'太后'];
+  const official=world.dowager;
+  const death=/薨|殁|崩逝|驾崩|病逝|去世|过世|已故|身故|亡故|已死|病故|仙逝/;
+  const announced=/(?:^|[。；，：\s])\s*(?:皇)?太后(?:娘娘)?(?:于[^。；，]{1,20})?(?:已经|已|因病)?(?:薨|崩逝|驾崩|病逝|去世|过世|身故|亡故|病故)/;
+  const reports=(Array.isArray(s.chronicle)?s.chronicle:[]).filter(row=>announced.test(String(row?.text||row||'')));
+  const since=reports.map(row=>npcActivitySerial(row?.time||row?.text||row)).filter(Number.isInteger).sort((a,b)=>a-b)[0];
+  if(reports.length||official===false||[n,official,r].some(record=>record?.dead||record?.alive===false||
+    death.test(typeof record==='string'?record:[record?.status,record?.state,record?.life,record?.health,record?.note,record?.hidden?.健康].filter(Boolean).join(' ')))){
+    return {since:since??null};
+  }
+  return official===null?{since:0}:null;
+}
+function dowagerContinuityBrief(s){
+  return dowagerUnavailable(s)?'\n【在世名册】本档太后已经不在世。她不能参与现在的事、开口、传旨或被求见。过去的旧事照原日期叙述。':'';
+}
+function repairCrabappleStory(s){
+  const absent=dowagerUnavailable(s);
+  if(!absent)return;
+  if(isDowagerOf(s,s.gardenMeetWhom))s.gardenMeetWhom=null;
+  const story=npcLifeFixed('crabapple');
+  const fixes=new Map(Object.entries(story.withoutDowager).map(([step,text])=>[timelineTextKey(story[step]),text]));
+  const fix=(text,serial)=>absent.since!=null&&serial!=null&&serial<absent.since?text:fixes.get(timelineTextKey(text))||text;
+  for(const n of Object.values(s.npcs||{})){
+    if(!n)continue;
+    const a=n.lifeArc;
+    if(a?.fixed==='crabapple'){
+      const serial=Number.isInteger(a.observedTurn)?xunSerial(s.time)-(s.turn-a.observedTurn):null;
+      a.observed=fix(a.observed,serial);
+      if(Array.isArray(a.facts))a.facts=a.facts.map(text=>fix(text,serial));
+      n.arc=fix(n.arc,serial);
+    }
+    for(const [serial,rows] of Object.entries(n.activityByXun||{})){
+      if(!Array.isArray(rows))continue;
+      for(const row of rows)if(row)row.text=fix(row.text,Number(serial));
+    }
+    for(const row of n.rumors||[])row.text=fix(row.text,npcActivitySerial(row.xun));
+    for(const row of n.profile?.biography||[]){
+      if(row?.src==='眼线'||row?.src==='宫中公报')row.text=fix(row.text,npcActivitySerial(row.time));
+    }
+    for(const row of [n.lastLifeDisclosure,n.lastActivityTell]){
+      if(!row)continue;
+      const repaired=fix(row.text,null);
+      if(repaired!==row.text){row.text=repaired;row.quote=''}
+    }
+  }
+}
 function npcLifePickFixed(id,book){
   if(loadSettings().apiKey&&(book.fixedStarts||0)>=7*(1+Math.floor((book.freeStarts||0)/3)))return null;
   const history=book.fixedHistory||[];
@@ -2502,6 +2555,7 @@ function npcLifePickFixed(id,book){
     .sort((a,b)=>history.filter(row=>row.story===a.id).length-history.filter(row=>row.story===b.id).length)[0];
 }
 function npcLifeAdvanceFixed(id,story,choice){
+  if(story.withoutDowager&&dowagerUnavailable(state))story={...story,...story.withoutDowager};
   const arc=state.npcs[id].lifeArc;
   const continuing=arc?.next&&arc.fixed===story.id;
   const step=continuing?arc.steps+1:1;
@@ -2565,7 +2619,7 @@ function npcLifePrompt(){
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
-    +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情）：'+JSON.stringify(cast);
+    +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情）：'+JSON.stringify(cast)+dowagerContinuityBrief(state);
 }
 function npcLifeText(raw,max){
   return typeof raw==='string'?filterText(raw).replace(/\s+/g,' ').trim().slice(0,max):'';

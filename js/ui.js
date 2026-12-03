@@ -1864,7 +1864,9 @@ const UI={
     const all=[...new Set([...Object.keys(npcs).filter(id=>npcs[id].known),...Object.keys(state.relationships||{})])];
     const dg=disguiseActive(state);
     const doctors=kind==='医'?new Set(hospitalPhysicians()):null;
-    const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all).filter(who=>!(dg&&(who===dg.who||who===dg.name)));
+    const dowagerAbsent=dowagerUnavailable(state);
+    const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all)
+      .filter(who=>!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
     const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,npcVisitedThisXun(who)?'本旬已拜访':'');
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
@@ -2148,12 +2150,14 @@ const UI={
     const rels=state.relationships||{};
     const empId=Object.keys(npcs).find(id=>this.isEmperorId(id))||Object.keys(rels).find(id=>this.isEmperorId(id))||'皇帝';
     const dg=disguiseActive(state);
+    const dowagerAbsent=dowagerUnavailable(state);
     const ids=[empId];
     for(const id of Object.keys(npcs)){
       if(id===empId)continue;
       if(dg&&(id===dg.who||id===dg.name))continue;
       const n=npcs[id];if(!n)continue;
-      if(!n.known&&!/太后/.test(id+(n.rank||'')))continue; // 未照面的人不在可选之列；太后是例外
+      const dowager=isDowagerOf(state,id);
+      if((dowager&&dowagerAbsent)||(!n.known&&!dowager))continue;
       ids.push(id);
     }
     const rows=ids.map(id=>{
