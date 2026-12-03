@@ -4924,10 +4924,11 @@ const Game={
     const skillName=CR_SKILLNAME[k]||k;
     if(skillUnlocked(state.protagonist.skills||{},k)){toast('此艺已入门');return}
     const ta=npcSexOf(state,who)==='m'?'他':'她';
-    if(!(n.skillIntel&&n.skillIntel[skillName])){toast(`你还不知道${ta}擅此艺`);return}
-    const tKey=skillKeyIn(n.skills,k),tv=tKey?Number(n.skills[tKey])||0:0;
-    if(!(tv>SKILL_TEACH_MIN)){toast(`${ta}于此道未至精熟，教不了人`);return}
     const relVal=bondValue(state,who);
+    const tKey=skillKeyIn(n.skills,k),tv=tKey?Number(n.skills[tKey])||0:0;
+    const knowsSkill=tKey&&(n.skillIntel?.[tKey]||(n.known&&relVal>=SKILL_INTEL_BOND));
+    if(!knowsSkill){toast(`你还不知道${ta}擅此艺`);return}
+    if(!(tv>SKILL_TEACH_MIN)){toast(`${ta}于此道未至精熟，教不了人`);return}
     if(!(relVal>=SKILL_TEACH_BOND)){toast(`交情尚浅（好感 ${relVal??0}／${SKILL_TEACH_BOND}）`);return}
     UI.closeSheet();
     const npc=n.realName||n.name||who;

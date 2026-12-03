@@ -913,32 +913,13 @@ const UI={
         <div class="sec"><div class="sec-cap">${esc(skillName)}</div>
           <div class="sheet-note">已入门：${esc(skillName)} ${v}（${SKILL_LEVEL(v)}）。</div></div>`;
     }
-    const knownTeachers=Object.keys(state.npcs||{}).filter(id=>{
-      const n=state.npcs[id];
-      return n?.known&&n.skillIntel?.[skillName]&&Number(n.skills?.[skillName])>SKILL_TEACH_MIN;
-    });
-    const teachers=knownTeachers.map(id=>{
-      const bond=bondValue(state,id)||0;
-      const data=esc(id).replace(/"/g,'&quot;');
-      const skill=esc(skillName).replace(/"/g,'&quot;');
-      return `<div class="itemrow"><span>${esc(id)} · 好感 ${bond}/${SKILL_TEACH_BOND}</span>
-        <button class="minibtn" data-who="${data}" data-skill="${skill}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)" ${bond<SKILL_TEACH_BOND?'disabled':''}>求教 · ${focusEnergyCost('求师')} 精力</button></div>`;
-    }).join('');
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回才艺</button>
-      <div class="sec"><div class="sec-cap">未习之艺 · ${esc(k)}</div>
-        <div class="sheet-note">尚未入门：先打听谁会。</div></div>
-      <div class="sec"><div class="sec-cap">一、与宫中人来往</div>
-        <div class="sheet-note">好感达 ${SKILL_INTEL_BOND} 可知其艺，再去当面求师。</div>
-        <div class="setbtns"><button class="btn btn-line" onclick="UI.renderSheet('六宫')">往六宫走动</button></div></div>
-      <div class="sec"><div class="sec-cap">二、问身边侍女</div>
-        <div class="sheet-note">侍女知些旧话。</div>
-        <div class="setbtns"><button class="btn btn-line" onclick="Game.askMaidSkill('${k}')">唤侍女打听「${esc(k)}」 · 精力 −5</button></div>
-        ${teachers}</div>
-      <div class="sec"><div class="sec-cap">求师之礼</div>
-        <div class="sheet-note">须好感 ${SKILL_TEACH_BOND}、此艺高于 ${SKILL_TEACH_MIN}。</div></div>
-      <div class="sec"><div class="sec-cap">三、藏书阁寻书</div>
+      <div class="sec"><div class="sec-cap">未习之艺 · ${esc(k)}</div></div>
+      <div class="sec"><div class="sec-cap">一、藏书阁寻书</div>
         <div class="sheet-note">借谱修习取高档；未习之艺可依书入门。</div>
-        <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('藏书阁')">往藏书阁寻书</button></div></div>`;
+        <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('藏书阁')">往藏书阁寻书</button></div></div>
+      <div class="sec"><div class="sec-cap">二、结交求师</div>
+        <div class="sheet-note">与人好感达 ${SKILL_INTEL_BOND}，便能在人物档案知晓其才艺；若其此艺高于 ${SKILL_TEACH_MIN}，便可向其求师。</div></div>`;
   },
   libToggle(skill,open){libOpen[skill]=!!open},
   pieceToggle(skill,open){pieceOpen[skill]=!!open},
@@ -1049,7 +1030,7 @@ const UI={
     const locked=!skill.key;
     const canGo=!locked&&!lackQuota&&!lackSilver&&!lackEnergy;
     let why='';
-    if(locked)why=`「${skillName}」尚未入门——先往才艺修习求师，或到藏书阁寻帖。`;
+    if(locked)why=`「${skillName}」尚未入门——先向熟识之人求师，或到藏书阁寻帖。`;
     else if(lackQuota)why='本旬份例纸墨已用尽，若要再写画，须自备佳纸好墨。';
     else if(lackSilver)why=`银两不足：${paper.name}需 ${paper.cost} 两。`;
     else if(lackEnergy)why=`精力不足：本幅须耗 ${sel.energy} 点。`;
@@ -2343,6 +2324,21 @@ const UI={
     if(own)return `<button class="npcrow" style="width:100%" onclick="Game.readMind('${esc(id)}')"><span class="nr-name">${ta}心底如何看待你——不可知</span><span class="nr-depth">读心笺 ×1 · 点击窥心</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
     return `<div class="sheet-note">未知 · 可用读心笺查看</div>`;
   },
+  npcSkillsSection(id,n){
+    const bond=bondValue(state,id)??0;
+    const knowsAll=!!n?.known&&bond>=SKILL_INTEL_BOND;
+    const known=Object.entries(n?.skills||{}).filter(([name,v])=>Number(v)>0&&(knowsAll||n.skillIntel?.[name]));
+    if(!known.length)return `<div class="sheet-note">${knowsAll?'暂无已知才艺。':`尚不知其才艺。好感达 ${SKILL_INTEL_BOND} 后可知晓。`}</div>`;
+    const playerSkills=state.protagonist?.skills||{};
+    const who=esc(id).replace(/"/g,'&quot;');
+    const cost=focusEnergyCost('求师');
+    return known.map(([name,value])=>{
+      const k=skillPoolKeyOf(name),v=Number(value);
+      const canTeach=ART_SKILLS.includes(k)&&v>SKILL_TEACH_MIN&&bond>=SKILL_TEACH_BOND&&!skillUnlocked(playerSkills,k);
+      return `<div class="itemrow"><span>${esc(name)} · ${v}（${SKILL_LEVEL(v)}）</span>
+        ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${esc(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
+    }).join('');
+  },
   sheetNpcDetail(id){
     const n=state.npcs?.[id];
     const emperor=this.isEmperorId(id);
@@ -2361,6 +2357,7 @@ const UI={
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
+      ${section('skills','才艺',this.npcSkillsSection(id,n))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
