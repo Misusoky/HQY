@@ -2934,6 +2934,26 @@ function addNpcRumor(entries,entry){
   if(entries.length>12)entries.shift();
   return true;
 }
+function spokenNpcRumors(text,speaker,requested){
+  const known=Object.entries(state.npcs||{}).map(([who,n])=>({who,names:[who,n?.name,n?.realName,dispName(who)]
+    .filter(name=>typeof name==='string'&&name.length>=2)}));
+  const rows=[];
+  const lead=/听说|据说|听闻|有人说|宫里(?:都)?在?传|宫中(?:都)?在?传|亲眼(?:看见|瞧见|见到)|听[^。！？；，]{1,10}(?:说起|说)/;
+  for(const sentence of String(text||'').replace(/（[^）]*）|\([^)]*\)/g,'').split(/(?<=[。！？；\n])/)){
+    if(/[？?]/.test(sentence))continue;
+    const cue=lead.exec(sentence);
+    if(cue&&/(?:没|未|不曾|没有|并未)\s*$/.test(sentence.slice(0,cue.index)))continue;
+    const fact=(cue?sentence.slice(cue.index+cue[0].length):sentence).replace(/^[：:，、\s“「]+|[”」\s]+$/g,'').trim();
+    if(timelineTextKey(fact).length<8||/^(?:只|还)?(?:是不知|没听|没见|不知|不敢说|不好说|谁知道|若|倘若|假如|或许|想来|恐怕|大约|过几日|明儿|明日)/.test(fact))continue;
+    if(/有什么(?:安排|动静|消息)|做了什么|究竟(?:怎样|如何)|不便细说/.test(fact))continue;
+    if(!cue&&!/(?:昨[日儿]|前[日儿]|这几日|这两日|近来|最近|本旬|上旬|刚刚|方才|已经|亲自|了[。！；]?\s*$)/.test(fact))continue;
+    const matches=known.flatMap(({who,names})=>names.filter(name=>fact.includes(name)).map(name=>({who,name})));
+    const targets=[...new Set(matches.filter(m=>!matches.some(other=>other.who!==m.who&&other.name!==m.name&&other.name.includes(m.name))).map(m=>m.who))];
+    if(!targets.length&&requested&&/^(?:她|他|那位)/.test(fact))targets.push(requested);
+    for(const who of targets)if(who!==speaker)rows.push({who,text:targets.length===1&&!matches.length?fact.replace(/^(?:她|他|那位)/,dispName(who)):fact});
+  }
+  return rows;
+}
 function normalizeNpcRumors(entries){
   const rumors=[];
   for(const raw of Array.isArray(entries)?entries:[]){
@@ -2980,9 +3000,8 @@ function saveNpcActivity(archive,serial,text,source){
     if(NPC_ACTIVITY_SOURCES.indexOf(row[index].source)<=NPC_ACTIVITY_SOURCES.indexOf(source))return false;
     row.splice(index,1);
   }
-  // 同一旬同一渠道的后续说明更新摘要；同日不同公报均可留存。
-  log[serial]=row.filter(entry=>entry.source!==source||source==='宫中公报');
-  log[serial].push({text:summary,source});
+  // 同旬同渠道也可能听到几件不同的事。
+  log[serial]=[...row,{text:summary,source}];
   return true;
 }
 function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
@@ -2993,13 +3012,14 @@ function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
 function migrateNpcActivity(archive){
   if(!archive)return;
   if(!archive.activityByXun||typeof archive.activityByXun!=='object'||Array.isArray(archive.activityByXun))archive.activityByXun={};
-  if(archive.activityV1)return;
-  // 旧亲见混入了台词与生平，只有原本就是消息摘要的内容可迁入。
-  for(const row of archive.profile?.biography||[]){
-    if(row?.src==='眼线'||row?.src==='宫中公报')saveNpcActivity(archive,npcActivitySerial(row.time),row.text,row.src);
+  if(!archive.activityV1){
+    // 旧亲见混入了台词与生平，只有消息摘要可迁入。
+    for(const row of archive.profile?.biography||[]){
+      if(row?.src==='眼线'||row?.src==='宫中公报')saveNpcActivity(archive,npcActivitySerial(row.time),row.text,row.src);
+    }
+    archive.activityV1=true;
   }
   for(const row of archive.rumors||[])saveNpcActivity(archive,npcActivitySerial(row.xun),row.text,'传闻');
-  archive.activityV1=true;
 }
 function npcActivityTimeline(id,full=false){
   const archive=npcRumorArchive(id);

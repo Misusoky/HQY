@@ -231,12 +231,14 @@ function secretsBrief(){ // 主控掌握的把柄：随每旬请求附上，是�
     +(rows.length?rows.map((r,i)=>`${i+1}. ${r}`).join('\n'):'（手头暂无未用的把柄）')
     +(used?`\n另有 ${used} 条已抖出成公开旧事。`:'');
 }
+const NPC_RUMOR_RECORD_RULES='\n【近况入册】开场、插话和收场中，若在场人确实向主控转述某位在册人物的近况，可用 scene.npcRumor 写 {who, speaker, source, text, quote}，多条用数组。who 是被谈到的人，speaker 是实际说话的人，source 是消息来处，text 是事实片段，quote 是已经写在本轮台词里的原话片段。只记主控听到的内容，没有具体见闻时留空。';
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
   const sys=buildStaticSystem(kind)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compactState(state,focusMsg))
     +dowagerContinuityBrief(state)
+    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
     +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
     +'\n\n'+disguiseBrief(state) // 本旬易容：旁人只认这张脸，后果记在被冒名者名下
@@ -298,7 +300,7 @@ function npcRumorPrompt(topics){
     alreadyHeard:(npcRumorArchive(who)?.rumors||[]).slice(-4).map(r=>r.text)
   }));
   return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
-    +'凡透露一件近况（包括宫女答话）都必须在 scene.npcRumor 写 {"who":"下方名单中的被谈及者","source":"亲见，或消息从谁那里来","text":"见闻本身，80 字内，不重复来源"}；说话者仍是当前对话人，请维持 scene.who。前端会接在其气泡后，scene.parts 不复述；alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
+    +'用近况入册规则记下本轮实际说到的见闻。下方人物供话题参考，谁开口仍按现场来。alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
     +JSON.stringify(context);
 }
 function buildMessages(userMsg,opts){
@@ -337,6 +339,7 @@ function buildSettleMessages(userMsg){
   return [{role:'system',content:buildSettleSystem()
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state)).split('<player>').join(String(state.protagonist.name||'主控'))
       +dowagerContinuityBrief(state)
+      +NPC_RUMOR_RECORD_RULES
       +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
@@ -444,7 +447,7 @@ function buildSceneSystem(who){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 保持整场不变，前缀缓存才命中
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)
+  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 恒写该处，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');

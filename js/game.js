@@ -729,7 +729,12 @@ function finalize(payload,meta){
     state.lastNode=summary||`${fmtTime()} · ${meta.focus||meta.choice||'本旬行事'}`; // 自动档摘要用这句，不沿用开局的旧节点
     history.push({turn:state.turn,focus:meta.focus||'',choice:meta.choice||'',narrative:filterText(payload.narrative),log:summary});
     if(history.length>HISTORY_CAP)history.splice(0,history.length-HISTORY_CAP);
-    try{UI.renderTurnCard(payload,meta)}catch(e){console.warn('[card] 纪事卡渲染失败',e)}
+    try{
+      UI.renderTurnCard(payload,meta);
+      if(!disguiseActive(state))for(const row of spokenNpcRumors(filterText(payload.haremNews||''),'宫中所闻')){
+        Game.archiveHeardRumor(row,'宫中所闻');
+      }
+    }catch(e){console.warn('[card] 纪事卡渲染失败',e)}
     UI.updateStatusbar();
     if(intelChanged)toast('来往渐深，你已知道某人的才艺（人物谱可查）',3200);
     const major=!!(majors.length||isMajorTurn(payload.statePatch,payload));
@@ -2949,6 +2954,7 @@ const Game={
     this.openDisplayTalk(p._displayGuest,sc.where);
     this.openOutfitTalk(p._outfitGuest||p._displayGuest);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
+    this.recordNpcRumor(sc,null,p,0);
     $('#chatview').classList.add('on');
     UI.syncGlobalBar();
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
@@ -3266,6 +3272,7 @@ const Game={
     }catch(e){console.warn('[赠礼] 结算失败',e)}
     flushAcquired(); // 赠礼当场入囊的东西当场报，不攒到下一次结算
     sceneCtx.giftBusy=false;
+    const firstNewLine=sceneCtx.lines.length;
     this.sceneMeta(sc);
     if(parts){
       this.sayParts(parts);
@@ -3273,6 +3280,7 @@ const Game={
     }
     else if(sc.line)this.sayLine(sc.line);
     else if(narr)this.sayNarrative(narr,true);
+    this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String);
     const head=accepted?(removed?`赠礼 · 收下「${gname}」`:`赠礼 · 收下「${gname}」（行囊中已无此物）`):`赠礼 · 未收「${gname}」`;
     this.bubble('sys','',head+(ch.length?'｜'+ch.join('；'):''));
@@ -3325,7 +3333,6 @@ const Game={
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     phase='RESOLVING';this.chatBusy(true);
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
-    const rumorSpeaker=sceneCtx?.who;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     const req={};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?sceneCtx.who:'')},{role:'user',content:msg}]; // ongoing：精简提示词，不结算
@@ -3395,7 +3402,7 @@ const Game={
       else if(sc.line)this.sayLine(sc.line);
       else if(narr)this.sayNarrative(p.narrative,true);
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
-      const rumor=sceneCtx?.who===rumorSpeaker&&this.recordNpcRumor(sc,rumorTopics,p,parts);
+      const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
       let fresh=sopts;
       if(sceneCtx&&sopts.length){ // 重复选项不再端出来
@@ -3417,43 +3424,56 @@ const Game={
       this.handleCallErr(e);
     });
   },
-  recordNpcRumor(sc,topics,p,parts){
-    if(!topics?.length||!sceneCtx||disguiseActive(state))return false;
-    const raw=sc.npcRumor||p?.npcRumor||p?.statePatch?.npcRumor;
-    const reported=topics.find(topic=>topic.who===canonicalSceneWho(raw?.who));
-    const asked=topics.filter(topic=>topic.requested);
-    // 宫女答话有时漏填消息字段。有明确对象且暗账有可转述的事实时，使用那条已知事实补记。
-    const topic=reported||(sceneCtx.maid&&asked.length===1?asked[0]:null);
-    if(!topic||(topic.tracked&&!topic.observed)||sceneCtx.lines.some(line=>line.who==='npc'&&!line.rumor&&canonicalSceneWho(line.name)===topic.who))return false;
-    const who=topic.who,archive=npcRumorArchive(who);
-    const observation=topic.observed;
-    // 旧人物可能没有结构化暗账。仅在宫女确实说出来、模型也给了短摘要时补记，避免整段抄入。
-    const ledger=!observation&&!reported&&(Array.isArray(sc.ledger)?sc.ledger:[]).find(note=>{
-      const key=timelineTextKey(note);
-      return typeof note==='string'&&key.length>=8&&note.length<=30&&
-        (parts||[]).some(part=>part.type==='say'&&timelineTextKey(part.text).includes(key));
-    });
-    const entry=npcRumorEntry({text:observation?.text||(reported?raw?.text:ledger),source:reported&&raw?.source||'宫中所闻'});
-    if(!entry||!archive)return false;
-    entry.xun=fmtTime();
-    entry.speaker=sceneCtx.who;
-    const serial=observation?.serial??xunSerial(state.time);
-    const updated=recordNpcActivity(who,entry.text,'传闻',serial);
-    const rumors=archive.rumors||(archive.rumors=[]);
-    const fresh=addNpcRumor(rumors,entry);
-    if(updated||fresh){
-      if(state.npcs?.[who]?.known===false)unlockNpc(who,'听说');
+  archiveHeardRumor(raw,speaker){
+    const who=canonicalSceneWho(raw?.who);
+    const archive=who&&npcRumorArchive(who);
+    if(!archive)return false;
+    const entry=npcRumorEntry({text:raw.text,source:raw.source||'宫中所闻',xun:fmtTime(),speaker});
+    if(!entry)return false;
+    const rumors=archive.rumors??=[];
+    if(!addNpcRumor(rumors,entry))return false;
+    recordNpcActivity(who,entry.text,'传闻');
+    if(state.npcs?.[who]?.known===false)unlockNpc(who,'听说');
+    return true;
+  },
+  recordNpcRumor(sc,topics,p,since){
+    if(!sceneCtx||disguiseActive(state))return false;
+    const spoken=sceneCtx.lines.slice(since).filter(line=>(line.who==='npc'||line.who==='quote')&&!line.rumor);
+    const raw=sc?.npcRumor??p?.npcRumor??p?.statePatch?.npcRumor;
+    const entries=Array.isArray(raw)?raw:raw?[raw]:[];
+    const reported=new Set();
+    let fresh=false;
+    for(const row of entries){
+      const who=canonicalSceneWho(row?.who);
+      const speaker=canonicalSceneWho(row?.speaker)||sceneCtx.who;
+      if(!who||who===speaker||typeof row.text!=='string'||!row.text.trim())continue;
+      if(speaker!==sceneCtx.who&&!spoken.some(line=>line.who==='npc'&&canonicalSceneWho(line.name)===speaker))continue;
+      reported.add(who);
+      if(!this.archiveHeardRumor({...row,who},speaker))continue;
+      fresh=true;
+      const fact=timelineTextKey(row.text);
+      const quote=timelineTextKey(row.quote);
+      if(spoken.some(line=>{
+        const text=timelineTextKey(line.text);
+        return text.includes(fact)||(quote.length>=6&&text.includes(quote));
+      }))continue;
+      const line=row.source&&!['亲见','宫中所闻'].includes(row.source)?`${row.source}说，${row.text}`:row.text;
+      this.bubble('npc',speaker,line);
+      sceneCtx.lines.push({who:'npc',name:speaker,text:line,rumor:true});
+    }
+    const asked=(topics||[]).filter(topic=>topic.requested);
+    const requested=asked.length===1?asked[0].who:null;
+    for(const line of spoken){
+      const speaker=canonicalSceneWho(line.name)||line.name;
+      for(const row of spokenNpcRumors(line.text,speaker,requested)){
+        if(!reported.has(row.who)&&this.archiveHeardRumor(row,speaker))fresh=true;
+      }
+    }
+    if(fresh){
+      sceneCtx.heardRumor=true;
       persistCurrent();markSafe();
     }
-    if(!fresh)return updated;
-    sceneCtx.heardRumor=true;
-    const summary=timelineTextKey(entry.text);
-    const lastLine=sceneCtx.lines.at(-1);
-    if(lastLine?.who==='npc'&&timelineTextKey(lastLine.text).includes(summary))return true;
-    const line=entry.source==='亲见'?entry.text:`${entry.source}说，${entry.text}`;
-    this.bubble('npc',sceneCtx.who,line);
-    sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:line,rumor:true});
-    return true;
+    return fresh;
   },
   sceneRound(choice){
     if(!sceneCtx)return;
@@ -3575,11 +3595,15 @@ const Game={
     phase='RESOLVING';
     const body=$('#chatBody');
     if(sceneCtx&&sceneCtx.standalone)p=stripStandaloneGrowth(p); // 旬中问话不结算本旬养成，兜底剔除模型硬塞的才艺/属性成长
+    const firstNewLine=sceneCtx?.lines.length||0;
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
       if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
+      else if(p.scene?.line)this.sayLine(p.scene.line);
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
+    this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeMeeting);
+    this.recordNpcRumor(p.scene,sceneCtx?.rumorTopics,p,firstNewLine);
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
         const sp=settlementPatch(p),patch={};
@@ -4696,6 +4720,7 @@ const Game={
     if(pc&&pc.id){pc.perfCount=(Number(pc.perfCount)||0)+1;pc.lastPerfSerial=xunSerial(state.time)}
     sceneCtx.perfBusy=false;
     sceneCtx.incenseBusy=false;
+    const firstNewLine=sceneCtx.lines.length;
     this.sceneMeta(sc);
     if(parts){
       this.sayParts(parts);
@@ -4703,6 +4728,7 @@ const Game={
     }
     else if(sc.line)this.sayLine(sc.line);
     else if(narr)this.sayNarrative(narr,true);
+    this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String);
     const result=kind==='chess'?chessResultText(perf.result):'';
     const perfName=pc&&kind!=='chess'&&!pc.improv?pc.name:'';
