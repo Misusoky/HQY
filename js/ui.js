@@ -32,6 +32,29 @@ const UI={
     const staleNow=(state.plots||[]).some(p=>p.stage==='进行中'&&p.latest==null&&(p.earliest==null||now>=p.earliest)&&now-(p.touch??now)>=STALE_PLOT_XUN);
     const badge=$('#hsBadge');if(badge){const knock=(state.pending||[]).some(x=>/求见|扣门|邀|来访|递信/.test(pendText(x)));const show=dueNow||staleNow||knock;badge.style.display=show?'block':'none';badge.textContent=dueNow?'有剧情到期':(staleNow?'引线搁置发酵':'有人扣门求见')}
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
+    this.updateRoomDisplay();
+  },
+  updateRoomDisplay(){
+    const box=$('#homeDisplay');
+    if(!box||!state)return;
+    const display=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it));
+    box.innerHTML=display.map(it=>`<button type="button" onclick="UI.openRoomDisplay('${displayKind(it)}')">${esc(it.name)}</button>`).join('')+
+      '<button type="button" onclick="UI.openRoomDisplay()">陈设住处</button>';
+  },
+  openRoomDisplay(kind){
+    this.openSheet('陈设住处');
+    if(kind)this.renderSheet('陈设住处',kind);
+  },
+  sheetRoomDisplay(kind){
+    const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it));
+    if(!Object.hasOwn(DISPLAY_SKILLS,kind))return Object.keys(DISPLAY_SKILLS).map(k=>{
+      const current=list.find(({it})=>it.displayed&&displayKind(it)===k)?.it;
+      return `<button class="itemrow" onclick="UI.renderSheet('陈设住处','${k}')"><span>${k}</span><span class="cnt">${esc(current?.name||'未陈设')}</span><span class="go">›</span></button>`;
+    }).join('')+'<div class="sheet-note">来客品评陈设时，接话可额外获得好感，每旬最多一次。</div>';
+    const rows=list.filter(({it})=>displayKind(it)===kind).map(({it,i})=>
+      `<button class="itemrow" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.displayed?' · 收起':' · 陈设'}</span></button>`).join('');
+    return `<button class="backbtn" onclick="UI.renderSheet('陈设住处')">◀ 返回陈设</button>
+      <div class="sec"><div class="sec-cap">${kind}</div>${rows||'<div class="sheet-note">尚无可陈设的作品。</div>'}</div>`;
   },
   layoutHotspots(){ // 与 .homebg（center bottom/cover）同一裁剪框换算热区像素坐标
     const box=$('#screen-main');if(!box)return;
@@ -1262,6 +1285,7 @@ const UI={
     else if(name==='尚衣局')B.innerHTML=this.sheetTailor();
     else if(name==='小厨房结果')B.innerHTML=this.sheetCookResult();
     else if(name==='物品详情')B.innerHTML=this.sheetItemDetail(param);
+    else if(name==='陈设住处')B.innerHTML=this.sheetRoomDisplay(param);
     else if(name==='择人')B.innerHTML=this.sheetMeetTargets();
     else if(name==='迷香')B.innerHTML=this.sheetIncenseTargets();
     else if(name==='赠结')B.innerHTML=this.sheetKnotTargets();
@@ -1378,7 +1402,8 @@ const UI={
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
-    if(displayed.length)panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<div class="itemrow"><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.category?' · '+esc(it.category):''}</span></div>`).join('')}</div>`});
+    panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<button class="itemrow" onclick="UI.goSheet('陈设住处','${displayKind(it)}')"><span>${esc(it.name)}</span><span class="cnt">${esc(displayKind(it))}</span></button>`).join('')}
+      <button class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button></div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
     return portrait+this.splitPanes('状态',panes);
@@ -1777,7 +1802,7 @@ const UI={
     }
     const tabs=ITEM_TABS.map(([k,label])=>`<button class="${bagPane===k?'on':''}" onclick="UI.setBagPane('${k}')">${label}<span class="snav-n num">${counts[k]}</span></button>`).join('');
     const notes={
-      work:'修习功课、手作与书画所得，可赠、可献、可陈设。',
+      work:'绣作、书法和画作可以陈设在住处。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
       food:'吃食点心，吃用不耗精力，演一场后精力略复。'
     };
@@ -1887,11 +1912,12 @@ const UI={
     const it=(state.inventory||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在囊中。</div>';
     itemFlags(it);
+    const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
-    const pawn=it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
+    const pawn=it.displayed&&it.pawnable?'<button class="btn" disabled>收起后可典卖</button>':it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
-    const displayBtn=it.src==='功课'?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})">${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
+    const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
     const useLabel=it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
       :it.name==='易容膏'?'使用 · 择人易容'
@@ -1899,7 +1925,7 @@ const UI={
       :SHOP_INSTANT.has(it.name)?'使用 · 即刻生效（不占本旬）'
       :isFood?(it.dark?'吃用 · 演一场（看运气）':`吃用 · 演一场（精力 +${foodRestoreOf(it)}）`)
       :'使用 · 演一场（耗精力 5）';
-    const act=it.durable
+    const act=it.displayed?'':it.durable
       ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
@@ -1938,13 +1964,12 @@ const UI={
       ${it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}
       ${it.durable?`<div class="itemrow"><span>状态</span><span class="cnt">${it.equipped!==false?'佩戴中 · 效用生效':'已收存 · 效用暂停'}</span></div>`:''}
       ${it.note?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">备注</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(it.note)}</span></div>`:''}
-      ${it.src==='功课'?`<div class="itemrow"><span>陈设</span><span class="cnt">${it.displayed?'已陈设在住处':'未陈设'}</span></div>`:''}
+      ${display?`<div class="itemrow"><span>陈设</span><span class="cnt">${it.displayed?'已陈设在住处':'未陈设'}</span></div>`:''}
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
       <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':(it.usable?'可':'不可')}</span></div>
-      <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?'可':'不可'}</span></div></div>
-      ${it.src==='功课'?'<div class="sheet-note">可赠人，也可陈设在住处。</div>':''}
+      <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${act}${displayBtn}${pawn}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },

@@ -692,6 +692,7 @@ function finalize(payload,meta){
     if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
       payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
     }
+    if(meta?.choice==='剧情应对')Game.settleDisplayTalk(payload);
     if(intrv){ // 插手派系争斗：前端落账（帮的一边大幅加、对面减，实力此消彼长）
       let ivCh=[];
       try{ivCh=withDeltas(()=>applyIntervention(intrv))||[]}catch(e){console.warn('[派系互斗] 插手结算失败',e)}
@@ -2059,7 +2060,7 @@ const Game={
     else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
     else msg+='玩家点「结束对话」后统一结算本旬；';
     const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
-    this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+    this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
   },
   seekPromotion(){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
     if(!state||phase!=='FOCUS_SELECT'||this._questOpen||$('#palaceNewsModal').classList.contains('on'))return;
@@ -2201,6 +2202,7 @@ const Game={
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>{
+      p._displayGuest=opts?.displayGuest||null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -2857,6 +2859,7 @@ const Game={
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    this.openDisplayTalk(p._displayGuest,sc.where);
     const meeting=sceneCtx.lifeMeeting;
     if(meeting?.observed&&sceneCtx.lines.some(line=>line.who==='npc'&&canonicalSceneWho(line.name)===meeting.npc)){
       const {text,serial}=meeting.observed;
@@ -2866,12 +2869,49 @@ const Game={
     UI.syncGlobalBar();
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
   },
+  openDisplayTalk(guest,where){
+    if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
+    const who=canonicalSceneWho(guest);
+    if(!who||who!==sceneCtx.who||!isConsortNpc(who,state.npcs?.[who]))return;
+    const place=String(where||'').trim();
+    const residence=state.world?.residence||this.homeLocation();
+    const inside=place===residence||/^(?:本宫|主控|你的)住处/.test(place)||
+      (residence&&place.startsWith(residence)&&/^[\s·、]*(?:内|暖阁|窗前)/.test(place.slice(residence.length)));
+    if(place&&!inside)return;
+    const book=ensureXunBook();
+    if(book.displayOffered)return;
+    const talk=displayVisitTalk(who);
+    if(!talk)return;
+    book.displayOffered=true;
+    sceneCtx.displayTalk=talk;
+    const notice=`${dispName(who)}留意到你陈设的${talk.name}。`;
+    this.bubble('sys','',notice);
+    this.recordLine('sys',notice);
+    this.bubble('npc',who,talk.topic+'？');
+    sceneCtx.lines.push({who:'npc',name:who,text:talk.topic+'？'});
+    persistCurrent();markSafe();
+  },
+  settleDisplayTalk(payload){
+    const talk=sceneCtx?.displayTalk;
+    if(!talk?.answered||talk.paid||disguiseActive(state)||relIsHatred(talk.who))return;
+    talk.paid=true;
+    const before=relValueOf(talk.who)||0;
+    const gain=Math.min(talk.bonus,100-before);
+    if(gain<=0)return;
+    withDeltas(()=>relSetNum(talk.who,before+gain));
+    syncSkillIntel(state);
+    const line=`陈设 · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
+    this.bubble('sys','',line);
+    payload.changes=(Array.isArray(payload.changes)?payload.changes:[]).concat(line);
+  },
   renderSceneOpts(options){
     phase='EVENT_CHOICE';
     const fixed=npcLifeFixed(sceneCtx?.lifeMeeting?.fixed);
     const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
-    const list=(fixedOptions||options||[]).slice(0,2);
+    const talk=sceneCtx?.displayTalk;
+    const list=(fixedOptions||options||[]).slice(0,2).filter(o=>!talk||String(o.text||o).trim()!==talk.reply);
+    if(talk&&!talk.answered&&sceneCtx.who===talk.who)list.push({text:talk.reply});
     if(sceneCtx){
       sceneCtx.lastOptions=list;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
@@ -3153,6 +3193,8 @@ const Game={
         return;
       }
       phase='EVENT_CHOICE';
+      const displayTalk=sceneCtx?.displayTalk;
+      if(displayTalk&&choice===displayTalk.reply&&(parts?.length||narr||sc.line))displayTalk.answered=true;
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
       this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x.type||x.t||x.role)||''))).map(x=>x.who)].filter(Boolean)); // 这一轮真正开口的人：下一轮判断玩家叫的人在不在用
@@ -3357,6 +3399,7 @@ const Game={
       :(sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
       :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
+    const displayNote=sceneCtx.displayTalk?.answered?'陈设话题的额外好感由前端另结，请勿为品评作品重复加好感。':'';
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场已赠出并当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」`).join('、')}——这些赠礼的关系/恩宠与任务变化已在前端入账，收场时不得重复计算；若赠礼已使剧情账条目条件满足而尚未改 stage，收场时补写 plots 兑现。`
       :'';
@@ -3367,7 +3410,7 @@ const Game={
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
-    this.requestScene(msg+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+displayNote+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';
@@ -3535,7 +3578,7 @@ const Game={
       const meta=ensurePlotMeta();meta.visitThisTurn=state.turn; // 本旬来客额度已用
       const where=this.homeLocation()||'本宫住处';
       const msg=`第${xunNo()}旬：玩家递帖相邀「${name}」，对方应了（成算 ${Math.round(chance*100)}%）。${isEmp?'帝':'她'}依约来到${where}。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':who}」，scene.where 写「${where}」，narrative 只交代你在何处迎候、此人如何进门，scene.parts 写对方第一句话与动作），给两项接话选项后停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝应你的帖子而来：须写他为何肯来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':'她既肯应帖，就不是空坐：须带实际来意或情绪，态度按其性情、位份与交情写，不得有求必应。'}精力已由前端扣定，不得重复加减。`;
-      this.round1(msg,`相邀·${name}`,0,{skipDice:true,_xunPop:true,whoHint:isEmp?'皇帝':who,mode:{kind:'act',text:'相邀'+name,who:isEmp?'皇帝':who,ctx:[who,name]}});
+      this.round1(msg,`相邀·${name}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&who,whoHint:isEmp?'皇帝':who,mode:{kind:'act',text:'相邀'+name,who:isEmp?'皇帝':who,ctx:[who,name]}});
     }else{
       UI.actResult(`相邀 · ${name}`,inviteRefusalText(who),[]); // 写好的回绝，不调模型
     }
@@ -3565,7 +3608,7 @@ const Game={
     const errand=v.reasonKind==='errand';
     const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），给两项接话选项后停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：须写出他为什么此刻来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':(errand?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细，也不必留出什么大用。':'她是主动登门，须有实际来意（消息、请托、试探、赔礼或结盟），不得写成恰好路过；肯不肯说、说到几分，按交情与性情来。')}来客不占精力，也不要写成主控另行出门。`;
     this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上
-    this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,whoHint:isEmp?'皇帝':v.id});
+    this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,whoHint:isEmp?'皇帝':v.id});
     return true;
   },
   handleCallErr(e){
@@ -3799,12 +3842,20 @@ const Game={
     toast(it.equipped?`「${it.name}」已随身启用`:`「${it.name}」已收存，效用暂停`);
     UI.renderSheet('物品详情',i);
   },
-  toggleDisplay(i){ // 功课成品：陈设在住处／收起；只改展示，不耗物、不占回合
-    const it=(state.inventory||[])[i];if(!it||it.src!=='功课')return;
-    it.displayed=!it.displayed;
+  toggleDisplay(i){
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const it=(state.inventory||[])[i],kind=displayKind(it);
+    if(!kind)return;
+    if(it.displayed)delete it.displayed;
+    else{
+      for(const other of state.inventory)if(other?.displayed&&displayKind(other)===kind)delete other.displayed;
+      it.displayed=true;
+    }
     persistCurrent();markSafe();
+    UI.updateRoomDisplay();
     toast(it.displayed?`「${it.name}」已陈设在住处`:`「${it.name}」已收起`);
-    UI.renderSheet('物品详情',i);
+    if($('#sheetTitle').textContent==='陈设住处')UI.renderSheet('陈设住处',kind,true);
+    else UI.renderSheet('物品详情',i,true);
   },
   /* 手作面板 */
   openCraft(reset){
@@ -4659,7 +4710,7 @@ const Game={
   /* 行囊 */
   useItem(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const it0=(state.inventory||[])[i];if(!it0||it0.count<=0)return;
+    const it0=(state.inventory||[])[i];if(!it0||it0.displayed||it0.count<=0)return;
     if(SHOP_INSTANT.has(it0.name)){this.useInstant(i);return} // 即时之物：前端即结，不占本旬、不耗精力
     if((state.energy??0)<0){this.collapse();return}
     const it=it0;
@@ -4931,7 +4982,7 @@ const Game={
     UI.closeSheet();
   },
   pawnItem(i){
-    const it=(state.inventory||[])[i];if(!it||!it.pawnable||it.count<=0)return;
+    const it=(state.inventory||[])[i];if(!it||it.displayed||!it.pawnable||it.count<=0)return;
     ensureXunBook();
     const price=pawnPrice(it);
     it.count-=1;if(it.count<=0)state.inventory.splice(i,1);

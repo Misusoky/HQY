@@ -388,6 +388,7 @@ function normalizeState(s){
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
   Appearance.sync(s.protagonist=s.protagonist||{});
   initFamilyHouse(s);
+  normalizeDisplays(s);
   hospitalState(s);
   if(!s.pregnancy)s.pending=s.pending.filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
   backfillAvatars(s);
@@ -522,6 +523,7 @@ function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name)continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
+    delete it.displayed;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
@@ -551,7 +553,7 @@ function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，
   }
 }
 function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/毒物，当票不算
-  if(!it||!it.name||(Number(it.count)||0)<=0)return false;
+  if(!it||!it.name||(Number(it.count)||0)<=0||it.displayed)return false;
   const blob=String(it.name)+' '+String(it.note||'')+' '+String(it.src||'')+' '+((Array.isArray(it.traits)?it.traits:[]).join(''));
   if(/御赐|禁物|剧毒|信物/.test(blob))return false;
   if(/^当票/.test(String(it.name)))return false;

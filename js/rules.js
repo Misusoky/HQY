@@ -4054,6 +4054,37 @@ const SKILL_WORK_TITLES={
 const SKILL_WORK_KIND={琴:'曲',棋:'棋谱',书:'字幅',画:'画稿',歌:'唱段',舞:'舞谱',女红:'绣样',医术:'医案',莳花:'花谱',香道:'香方'};
 const WORK_TRAITS=['清雅','端丽','古拙','温润','疏朗','绵密','灵动','沉静','妍秀','质朴','苍秀','妍雅'];
 const WORK_QUALITIES=['粗陋','寻常','精巧','珍品','绝品'];
+const DISPLAY_SKILLS={绣作:'女红',书法:'书',画作:'画'};
+function displayKind(it){
+  if(!it?.crafted||it.cook||it.mat||!(Number(it.count)>0))return '';
+  if(it.src==='墨妙斋')return it.workType==='字'?'书法':it.workType==='画'?'画作':'';
+  const kind={绣:'绣作',绣样:'绣作',绣作:'绣作',字幅:'书法',书法:'书法',画稿:'画作',画作:'画作'}[it.category];
+  return typeof kind==='string'?kind:'';
+}
+function normalizeDisplays(s){
+  const filled=new Set();
+  for(const it of s.inventory||[]){
+    if(!it?.displayed)continue;
+    const kind=displayKind(it);
+    if(!kind||filled.has(kind))delete it.displayed;
+    else filled.add(kind);
+  }
+}
+function displayVisitTalk(who){
+  if(disguiseActive(state)||relIsHatred(who))return null;
+  const displays=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it))
+    .map(it=>{
+      const kind=displayKind(it);
+      return {it,kind,quality:Math.max(0,WORK_QUALITIES.indexOf(it.quality)),skill:npcSkillValue(who,DISPLAY_SKILLS[kind])};
+    })
+    .filter(row=>row.skill>=30)
+    .sort((a,b)=>b.quality-a.quality||b.skill-a.skill);
+  const work=displays[0];
+  if(!work||Math.random()>=[0.15,0.30,0.50,0.70,0.85][work.quality])return null;
+  const topic={绣作:'这几处针脚是怎么收的',书法:'这一笔为何在此处收锋',画作:'这一处留白可有什么讲究'}[work.kind];
+  const reply={绣作:'（取下绣作）我给你瞧瞧这里的针脚。',书法:'（指着字幅）这一笔的收锋，我临了几遍才定下来。',画作:'（指着画）这里留些空，远处的景反倒更分明。'}[work.kind];
+  return {who,name:work.it.name,topic,reply,bonus:work.quality>=3?2:1};
+}
 /* 琴、歌、舞、棋、医术的成品不占行囊：作为曲目／唱段／舞段／棋谱／医案收进才艺面板，供温习与对人施用 */
 const PIECE_SKILLS={琴:'曲',歌:'唱段',舞:'舞段',棋:'棋谱',医术:'医案'};
 const PIECE_LABELS={琴:'曲目',歌:'曲目',舞:'舞段',棋:'棋谱',医术:'医案'};
