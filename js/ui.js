@@ -767,8 +767,11 @@ const UI={
     const disabled=phase!=='FOCUS_SELECT'||waiting||(work&&state.energy<cost);
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
-      <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:''}
-      <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>`;
+      <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
+      ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
+      ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
+      <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
+      <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){

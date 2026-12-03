@@ -132,8 +132,13 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:h.age,mother:h.mother,health:h.health,
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
-  // 待续与大事记：只留近期，文本截断
-  if(Array.isArray(s.pending))out.pending=s.pending.filter(x=>!x?.work).map(pendText).filter(Boolean);
+  // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
+  if(Array.isArray(s.pending))out.pending=s.pending.slice(-8).map(x=>{
+    const text=pendText(x);
+    if(!text)return null;
+    if(!x.work)return {text};
+    return {text,note:String(x.work.note||'').slice(0,60),next:String(x.work.next||'').slice(0,50),due:x.work.due??null,doing:true};
+  }).filter(Boolean);
   if(Array.isArray(s.chronicle))out.chronicle=s.chronicle.slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
@@ -436,7 +441,10 @@ function buildSceneSystem(who){
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
       disguise:dg?`以下 pending／items／emperor／recentTurns 都是主控自己的旧账，不是「${dg.name}」的；对方不认，也不得当成与这张脸的共同经历。`:null,
-      pending:(state.pending||[]).filter(x=>!x?.work).slice(-6).map(pendText).filter(Boolean),
+      pending:(state.pending||[]).slice(-6).map(x=>{
+        const t=pendText(x);if(!t)return '';
+        return x.work?`${t}（在办：${String(x.work.note||'尚无进展').slice(0,60)}；下一步：${String(x.work.next||'待定').slice(0,40)}）`:t;
+      }).filter(Boolean), // 在办的也带上进展：同一件事接着办，不另开一条
       npcMemories:(!isEmp&&!isChamber&&n.memories&&n.memories.length)?n.memories.slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&!isChamber&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       items:relItems,

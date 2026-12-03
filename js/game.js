@@ -3776,7 +3776,8 @@ const Game={
     if(!item)return;
     const text=pendText(item);
     if(!item.work){
-      item.work={note:'',next:'',due:null};
+      item.work={note:item.note||'',next:item.next||'',due:null};
+      delete item.note;delete item.next;
       persistCurrent();markSafe();
       UI.renderSheet('待办详情',key);
       return;
@@ -3798,6 +3799,13 @@ const Game={
     this.round1(msg,this._lastFocus,cost,{skipDice:true,allowScene:true,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
       _pendingWork:{key,text,note,next,cost}});
+  },
+  dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const item=pendingByKey(key);if(!item)return;
+    state.pending=(state.pending||[]).filter(x=>x!==item);
+    persistCurrent();markSafe();UI.closeSheet();
+    toast('已移出待办',2200);
   },
   settlePendingWork(payload){ // 收场结算：待办在对话里办完／听回话
     const act=sceneCtx?.pendingWork;

@@ -247,6 +247,7 @@ function normalizeState(s){
   s.time=s.time||{era:'元朔',year:1,month:3,xun:'上旬'};
   if(!s.plotLedgerV1){migratePlotLedger(s);s.plotLedgerV1=true} // 一次性迁移须先于 pending 归一：此时剧情类条目还是字符串，模式才匹配得上；归一后再迁永远命中不了
   s.pending=normalizePending(s.pending,s.turn);
+  try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
   if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
     s.energy=ENERGY_MAX;

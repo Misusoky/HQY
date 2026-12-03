@@ -339,11 +339,80 @@ function describePlot(p){
 }
 function ensurePlotMeta(){return state.plotMeta=state.plotMeta||{lastEventTurn:-99,lastBigTurn:-99}}
 function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
-function addPending(text){ // 记一条待续琐事（去重；touch 以本旬起算）
+/* 同一件事只留一条待办：先去掉地点与泛用动词，再看双字重合与共同子串。
+   「煎药婆子已时离灶解手」与「煎药婆子巳时必离灶」并成一条；「去内务府领月例」与「去内务府问夏衣料」不会并。 */
+const PENDING_STOP_RE=/内务府|御花园|太医院|尚衣局|藏书阁|墨妙斋|慈宁宫|养心殿|冷宫|戏台|马球场|太液池|六宫|宫务|亲自|差人|去|到|往|至|问|查|请|送|取|领|办|做|的|了|再|一|趟|回/g;
+function pendingNorm(t){
+  return String(t||'').replace(PENDING_STOP_RE,'').replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g,'');
+}
+function pendingBigrams(s){const out=new Set();for(let i=0;i<s.length-1;i++)out.add(s.slice(i,i+2));return out}
+function pendingLCS(a,b){
+  if(!a||!b)return 0;
+  let best=0,prev=new Array(b.length+1).fill(0);
+  for(let i=1;i<=a.length;i++){
+    const cur=new Array(b.length+1).fill(0);
+    for(let j=1;j<=b.length;j++){if(a[i-1]===b[j-1]){cur[j]=prev[j-1]+1;if(cur[j]>best)best=cur[j]}}
+    prev=cur;
+  }
+  return best;
+}
+function pendingSimilar(a,b){
+  const x=pendingNorm(a),y=pendingNorm(b);
+  if(!x||!y)return false;
+  if(x===y)return true;
+  const paren=t=>{const m=String(t||'').match(/[（(]([^）)]+)[）)]/);return m?m[1]:''}; // 括号里是不同的事由（陪练琴／陪练棋）就不并
+  const pa=paren(a),pb=paren(b);
+  if(pa&&pb&&pa!==pb)return false;
+  const A=pendingBigrams(x),B=pendingBigrams(y);
+  let hit=0;for(const g of A)if(B.has(g))hit++;
+  const short=Math.min(A.size,B.size);
+  if(short&&hit>=2&&hit/short>=0.5)return true;
+  return pendingLCS(x,y)>=4;
+}
+function mergePendingNote(item,text){ // 把同一件事的新进展并进原条目，不另立一条
+  const add=String(text||'').trim();if(!item||!add)return;
+  const key=pendingNorm(add);if(!key)return;
+  if(item.work){
+    const old=String(item.work.note||'');
+    if(!pendingNorm(old).includes(key))item.work.note=((old?old+'；':'')+add).slice(-120);
+  }else{
+    const old=String(item.note||'');
+    if(!pendingNorm(old).includes(key))item.note=((old?old+'；':'')+add).slice(-120);
+  }
+}
+function findPendingLike(text){
+  const t=String(text||'').trim();if(!t||!state)return null;
+  const arr=state.pending||[];
+  return arr.find(x=>pendText(x)===t)||arr.find(x=>pendingSimilar(pendText(x),t))||null;
+}
+function pendingHintsOf(item){ // 一条待办自带的下一次动作/进展：另一条线索若与它同指一件事，也并进来
+  const w=item&&item.work||{};
+  return [w.next,w.note,item&&item.next,item&&item.note].map(x=>String(x||'')).filter(Boolean);
+}
+function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读档时并成一条（保留在办的那条）
+  if(!s||!Array.isArray(s.pending))return;
+  const out=[];
+  for(const item of s.pending){
+    const t=pendText(item).trim();if(!t)continue;
+    let hit=out.find(x=>pendingSimilar(pendText(x),t));
+    if(!hit)hit=out.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
+    if(!hit){out.push(item);continue}
+    const keep=(hit.work||!item.work)?hit:item;
+    if(keep!==hit)out[out.indexOf(hit)]=keep;
+    const fold=keep===hit?item:hit;
+    for(const b of [pendText(fold),(fold.work&&fold.work.note)])mergePendingNote(keep,b);
+  }
+  s.pending=out;
+}
+function addPending(text){ // 记一条待续琐事（去重；同一件事换了说法就并进原条目）
   if(!state||!text)return false;
+  const t=String(text).trim();if(!t)return false;
   state.pending=state.pending||[];
-  if(state.pending.some(x=>pendText(x)===text))return false;
-  state.pending.push({t:String(text),touch:Number(state.turn)||0,staleMiss:0});
+  if(state.pending.some(x=>pendText(x)===t))return false;
+  const like=state.pending.find(x=>pendingSimilar(pendText(x),t))||
+    state.pending.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与某条的下一步/进展同指一件事
+  if(like){mergePendingNote(like,t);return false}
+  state.pending.push({t,touch:Number(state.turn)||0,staleMiss:0});
   return true;
 }
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
@@ -358,6 +427,8 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
+      ...(x.note?{note:String(x.note).slice(0,120)}:{}),
+      ...(x.next?{next:String(x.next).slice(0,90)}:{}),
       ...(x.work&&typeof x.work==='object'?{work:{
         note:String(x.work.note||'').slice(0,120),next:String(x.work.next||'').slice(0,90),
         due:Number.isInteger(x.work.due)?x.work.due:null
@@ -366,10 +437,22 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   }
   return [...rows.values()];
 }
-function applyPendingPatch(patch){ // 兼容旧列表；只按明确列出的原文移除旧待办
+function applyPendingPatch(patch){ // 兼容旧列表；add 同一件事并入原条目，update 原地改进展，remove 按原文移除
   const list=value=>Array.isArray(value)?value:[value];
-  const delta=patch&&typeof patch==='object'&&!Array.isArray(patch)&&('add' in patch||'remove' in patch);
+  const delta=patch&&typeof patch==='object'&&!Array.isArray(patch)&&('add' in patch||'remove' in patch||'update' in patch);
   const removed=new Set(delta?list(patch.remove).map(x=>pendText(x).trim()).filter(Boolean):[]);
+  if(delta&&patch.update!=null){
+    for(const u of list(patch.update)){
+      const text=pendText(u).trim();if(!text)continue;
+      const item=(state.pending||[]).find(x=>pendText(x)===text)||findPendingLike(text);
+      if(!item)continue;
+      const note=u&&typeof u==='object'?String(u.note||'').slice(0,120):'';
+      const next=u&&typeof u==='object'?String(u.next||'').slice(0,90):'';
+      if(note){if(item.work)item.work.note=note;else item.note=note}
+      if(next){if(item.work)item.work.next=next;else item.next=next}
+      if(u&&Number.isInteger(u.due)&&item.work)item.work.due=u.due;
+    }
+  }
   for(const item of list(delta?patch.add:patch)){
     const text=pendText(item).trim();
     if(text&&!removed.has(text)&&!/当票|赎当|已逾期/.test(text))addPending(text);
