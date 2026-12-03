@@ -987,6 +987,22 @@ function fanHostileFactions(s){
     (f.attitude==='敌对'||(f.attitude==='压制'&&factionHostileEvidence(f,s).near>0))&&
     f.leader&&mlFanActiveOf(s,f.leader,s.npcs?.[f.leader]));
 }
+function supplyDisposition(sc){
+  if(!sc?.supply||!sc.done)return '';
+  return sc.supply.disposition||(sc.result==='win'?'expose':sc.result==='defuse'&&sc.supply.ledger?'peace':'');
+}
+function supplyClosedAt(s,sc){
+  return sc.supply.closedAt??(sc.resolvedTurn==null?null:xunSerial(s.time)-(s.turn-sc.resolvedTurn));
+}
+function fanCaseProof(s,ml,publicOnly=false){
+  const began=ml.routeStartAt??(ml.stage===1?ml.startAt:0)??0;
+  return (s.schemes||[]).find(sc=>{
+    const result=supplyDisposition(sc);
+    if(result!=='expose'&&(publicOnly||result!=='peace'))return false;
+    const closed=supplyClosedAt(s,sc);
+    return closed==null||closed>=began;
+  });
+}
 function fanSupplyAvailableAt(s){
   const last=(s.schemes||[]).filter(sc=>sc?.supply).at(-1);
   if(!last)return 0;
@@ -1050,6 +1066,8 @@ function supplyCasePenalty(sc,now){
 function finishSupplyCase(sc,action){
   const c=sc.supply,f=supplyFaction(state,sc.who);
   c.disposition=action;
+  c.closedAt=xunSerial(state.time);
+  c.factionName=f?.name||'';
   if(action==='expose'){
     _schemeAttr('忌惮',7);
     state.palaceOffice={name:'份例核查',suspended:false};
@@ -2061,7 +2079,7 @@ const MAIN_LINES={
               twist:'一场当众的争执、一次份例差错、一句传到御前的话'}},
       {title:'剪羽',
        goal:'拆掉对手的一道助力，让她知道这回伸手要付代价。',
-       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number((s.schemes||[]).some(sc=>sc.supply&&sc.supply.disposition!=='clear'&&['win','defuse'].includes(sc.result))||
+       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number(!!fanCaseProof(s,ml)||
           mlFanRivals(s).length<Number(ml.fanBase??mlFanRivals(s).length))},
              {label:'忌惮',need:52,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'purge',text:'迫使对手撤下一名经手人、一次发难，或退出争斗'},
@@ -2110,8 +2128,9 @@ function mlStageCheck(s,ml){
     const body=r.disp?r.disp(have,need):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
     return {label:r.label,have,need,ok,dir:r.dir||'high',text:body+(ok?' ✓':'')};
   });
-  const beatDone=!!(ml.beats&&ml.beats[st.beat.id]);
-  return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,done:reqs.every(x=>x.ok)&&beatDone};
+  const caseProof=ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
+  const beatDone=!!ml.finished||ml.beats?.[st.beat.id]!=null||!!caseProof;
+  return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,caseProof,done:reqs.every(x=>x.ok)&&beatDone};
 }
 function mlPct(c){
   if(!c)return 0;
@@ -2143,8 +2162,8 @@ function mainLineSync(){
   if(ml.finished){p.note='此路已走到头：'+c.def.finale}
   else{
     const gaps=c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,''));
-    p.note='第'+ml.stage+'阶：'+(c.beatDone?'关目已演，':'关目待演，')+(gaps.length?'还差 '+gaps.join('、'):'门槛已足，只差关目')+(ml.fails?'；已记债 '+ml.fails+'/2':'');
-  if(ml.id==='fan')p.note+='；六宫尚有 '+mlFanRivals(state).length+' 人在走动';
+    p.note='第'+ml.stage+'阶：'+(c.beatDone?'关目已成，':'关目待办，')+(gaps.length?'还差 '+gaps.join('、'):c.beatDone?'本阶条件齐备':'门槛已足，只差关目')+(ml.fails?'；已记债 '+ml.fails+'/2':'');
+    if(ml.id==='fan')p.note+='；仍在施压 '+fanHostileFactions(state).length+' 系';
   }
   p.touch=xunSerial(state.time);
   return {p,c};
@@ -2156,7 +2175,10 @@ function startMainLine(id,silent){
   const rk=mlRankNow(state);
   state.mainLine={id,stage:1,rankBase:rk,maxRank:rk,startAt:now,beats:{},fails:0,debt:0,
     fireOpen:false,fireScheme:null,blocked:false,hard:false,switched:false,finished:false,beatWait:0};
-  if(id==='fan')state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
+  if(id==='fan'){
+    state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
+    state.mainLine.routeStartAt=now;
+  }
   state.system=state.system||{};
   for(const p of (state.plots||[])){ // 旧档遗留的“主线”条目并到命途之下，剧情账只留一条主线
     if(p&&p.id!==DESTINY_PLOT_ID&&p.line==='主线'&&p.stage==='进行中'){

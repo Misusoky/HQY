@@ -1853,6 +1853,20 @@ const Game={
     if(document.getElementById('sheet').classList.contains('on'))UI.goSheet('剧情详情',id);
     else{UI.openSheet('剧情详情');UI.renderSheet('剧情详情',id)}
   },
+  finishFanMilestone(){
+    const ml=state?.mainLine;
+    if(phase!=='FOCUS_SELECT'||ml?.id!=='fan'||ml.finished)return;
+    const check=mlStageCheck(state,ml);
+    if(!check?.all)return;
+    if(ml.stage===5&&!check.beatDone){
+      logXunAction('在六宫面前定下宫务');
+      chronicleAdd('六宫齐集，你定下份例核查的章程，当众分派差事。诸宫依新例领办。');
+      mainLineNoteBeat('cloud');
+    }else if(!check.beatDone)return;
+    mainLineAfterSettle();
+    persistCurrent();markSafe();UI.updateStatusbar();
+    UI.renderSheet('命途',null,true);
+  },
   supplyCaseAction(action,id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const now=xunSerial(state.time);

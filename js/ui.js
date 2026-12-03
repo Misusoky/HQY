@@ -434,7 +434,12 @@ const UI={
   },
   supplyActionRows(sc,plot){
     const c=sc.supply,now=xunSerial(state.time);
-    if(sc.done)return `<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">${esc(c.resultText||plot.note)}</div></div>`;
+    if(sc.done){
+      const result=supplyDisposition(sc);
+      const credit=result==='expose'?'当众对证可计入立威、剪羽和清宫。':result==='peace'?'私下撤告可计入剪羽。':'';
+      return `<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">${esc(c.resultText||plot.note)}</div>
+        ${credit&&state.mainLine?.id==='fan'?`<div class="sheet-note">${credit}</div><button class="itemrow" onclick="UI.goSheet('命途')"><span>翻手为云</span><span class="go">查看进度 ›</span></button>`:''}</div>`;
+    }
     const {hearing,ready,canRequestOrder,next,stage}=supplyCaseProgress(sc,now);
     const button=(action,label,enabled=true)=>`<div class="setbtns" style="margin-top:6px"><button type="button" class="btn btn-line" ${enabled&&phase==='FOCUS_SELECT'?'':'disabled'} onclick="Game.supplyCaseAction('${action}','${esc(sc.id)}')">${esc(label)}</button></div>`;
     const row=(name,status)=>`<div class="itemrow"><span>${esc(name)}</span><span class="cnt">${esc(status)}</span></div>`;
@@ -504,7 +509,7 @@ const UI={
       const val=plain===numeric?`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`:(plain||`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`);
       return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     }).join(''):'';
-    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.beatDone?'已演':'待演'}</span></div><div class="destiny-beat">${esc(st.beat.text)}</div>`:'';
+    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(st.beat.text)}</div>`:'';
     const steps=def.stages.map((s,i)=>{
       const done=ml.finished||i+1<ml.stage;
       const cur=!ml.finished&&i+1===ml.stage;
@@ -521,7 +526,7 @@ const UI={
     ].filter(Boolean).join('');
     const fanActive=ml.id==='fan'&&!ml.finished;
     const fanSec=fanActive?this.fanDestinySec():'';
-    const fanProgress=fanActive?this.fanDestinyProgress():'';
+    const fanProgress=fanActive?this.fanDestinyProgress(ml,c):'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
@@ -534,8 +539,8 @@ const UI={
       <div class="sec"><div class="sec-cap">本阶 · ${esc(st.title)}</div>
         <div class="destiny-goal">${esc(st.goal)}</div>
         ${reqRows}
-        ${beatRow}
-        ${fanProgress}</div>
+        ${beatRow}</div>
+      ${fanProgress}
       ${this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
         <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
         <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
@@ -544,18 +549,45 @@ const UI={
       ${switchBody?this.destinyFold('改道',switchBody):''}
       ${fanSec}`;
   },
-  fanDestinyProgress(){
+  fanDestinyProgress(ml,check){
     const now=xunSerial(state.time);
     const hostile=fanHostileFactions(state);
-    const truces=(state.factions||[]).filter(f=>f.supplyTruce&&!f.defunct);
+    const settled=(state.factions||[]).filter(f=>f.supplyTruce||f.supplyChannelLost);
     const sc=(state.schemes||[]).find(x=>x?.supply&&!x.done);
     const ready=sc&&now>=sc.clueAt;
     const grace=Math.max(0,(state.plotMeta?.graceTurn||0)-(state.turn||0));
-    const upcoming=sc?.clueAt??(fanSupplyHost(state)?Math.max(now+Math.max(1,grace),fanSupplyAvailableAt(state))+1:null);
-    return `<div class="itemrow"><span>仍在施压</span><span class="cnt">${esc(hostile.map(f=>f.name).join('、')||'无')}</span></div>
-      ${truces.length?`<div class="itemrow"><span>已撤手</span><span class="cnt">${esc(truces.map(f=>f.name).join('、'))}</span></div>`:''}
-      ${ready?`<button class="itemrow" onclick="Game.openSupplyCase('${esc(sc.id)}')"><span>份例案</span><span class="go">查办 ›</span></button>`:
-        upcoming!=null?`<div class="itemrow"><span>份例案</span><span class="cnt">${sc?'':'最早 '}${esc(serialTimeText(upcoming))}可查</span></div>`:''}`;
+    const firstTick=state.schemeMeta?.tickTurn===(state.turn||0)?1:0;
+    const upcoming=sc?.clueAt??(fanSupplyHost(state)?Math.max(now+Math.max(firstTick,grace),fanSupplyAvailableAt(state))+1:null);
+    const row=(title,value)=>`<div class="itemrow"><span>${esc(title)}</span><span class="cnt">${esc(value)}</span></div>`;
+    const rivals=hostile.map(f=>row(f.name,'仍在施压')).join('');
+    const outcomes=settled.filter(f=>!hostile.includes(f)).map(f=>row(f.name,f.defunct?'已瓦解':f.supplyChannelLost?'已撤手 · 失去份例门路':'已撤手')).join('');
+    const cases=(state.schemes||[]).filter(x=>x?.supply&&x.done&&x.clueShown&&
+      state.plots?.some(p=>p.id===x.id)).slice(-6).reverse();
+    const records=cases.map(x=>{
+      const result=supplyDisposition(x);
+      const title=x.supply.factionName||(result==='peace'||result==='expose'?supplyFaction(state,x.who)?.name:'')||'份例案';
+      const verdict=result==='expose'?'当众对证':result==='peace'?'私下撤告':result==='clear'?'洗清嫌疑':x.result==='lose'?'逾期结案':'已了结';
+      return `<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(x.id)}')"><span>${esc(title)}</span><span class="cnt">${verdict}</span><span class="go">详情 ›</span></button>`;
+    }).join('');
+    const hints={1:'凭三份证据完成当众对证，可以记下立威的关目。',
+      2:'拿到证词让对方撤告，或查实存根后当众对证，都可算剪羽实绩。',
+      3:'争取一个派系公开倒向你。撤告的派系仍需另行争取。',
+      4:'当众对证可以接掌份例核查。此前做成的公开结案也算。'};
+    const finalSteps=check?.reqs.filter(r=>!r.ok).map(r=>({
+      '仍在施压的派系':'让仍在施压的派系撤手',
+      '位份':'晋至从二品',
+      '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
+    })[r.label]).filter(Boolean);
+    const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
+    const canFinish=check?.all&&(check.beatDone||ml.stage===5);
+    return `<div class="sec"><div class="sec-cap">接下来怎么走</div>
+      ${canFinish?`<button class="itemrow" onclick="Game.finishFanMilestone()" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${ml.stage===5&&!check.beatDone?'当众定下宫务':'确认过阶'}</span><span class="go">›</span></button>`:
+        !check?.beatDone&&hint?`<div class="sheet-note">${hint}</div>`:''}
+      ${ready?`<button class="itemrow" onclick="Game.openSupplyCase('${esc(sc.id)}')"><span>份例案</span><span class="cnt">${esc(supplyCaseProgress(sc,now).stage)}</span><span class="go">查办 ›</span></button>`:
+        upcoming!=null?row('份例案',(sc?'':'最早 ')+serialTimeText(upcoming)+'可查'):''}
+      ${row('份例核查权',state.palaceOffice?.suspended?'暂扣':state.palaceOffice?'在手':'尚未接掌')}
+      ${row('仍在施压',hostile.length+' 系')}${rivals}${outcomes}
+      ${records?this.destinyFold('结案实绩',records):''}</div>`;
   },
   fanDestinySec(){
     const rivals=mlFanRivals(state);
