@@ -2286,13 +2286,18 @@ const Game={
       if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
       msg+=`\n【相遇·对方的近况】如果当场见人且地点与时机合得上，围绕此人已在做的事展开：${lifeMeeting.opening}。来访者也可以顺势提一嘴，按亲疏决定透露多少。两项接话允许玩家问或自己提议帮忙，也允许只打个招呼；别因主控在场就预定结局。只有真演了这件事才在 scene.npcLifeMeeting 写 true。情况不合就照常照面，勿另编一桩案子。`;
     }
+    const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
+    const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
+      !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
+    if(canLookTalk)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评衣裳或陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>{
-      p._displayGuest=opts?.displayGuest||null;
-      p._outfitGuest=opts?.displayGuest||opts?.visitId||null;
+      const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
+      p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
+      p._outfitGuest=lookSmallTalk?lookGuest:null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -2952,7 +2957,7 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     this.openDisplayTalk(p._displayGuest,sc.where);
-    this.openOutfitTalk(p._outfitGuest||p._displayGuest);
+    if(!sceneCtx.displayTalk)this.openOutfitTalk(p._outfitGuest);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
     this.recordNpcRumor(sc,null,p,0);
     $('#chatview').classList.add('on');
