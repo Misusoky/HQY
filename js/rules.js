@@ -7456,7 +7456,7 @@ const PLACES={
   hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
     {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
   ]},
-  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/hall.jpg',acts:[
+  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/palace-office.jpg',fallback:'assets/scenes/hall.jpg',acts:[
     {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
     {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
     {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'}

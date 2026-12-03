@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-37';
+const VERSION = 'hqy-38';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 const APPEARANCE_VERSION = '?v=20'; // 和 js/appearance.js 的梳妆图库版本一致
 
@@ -45,6 +45,7 @@ const ASSETS = [
   './assets/rooms/suju.jpg',
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
+  './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
   './assets/icons/icon-32.png',
   './assets/icons/icon-180.png',
