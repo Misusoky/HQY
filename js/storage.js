@@ -389,7 +389,8 @@ function normalizeState(s){
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
   s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
-  for(const key of ['appearance','wardrobe','wardrobeFabrics','avatar'])delete s.protagonist[key];
+  for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
+  if(!selectedPlayerAvatar(s.protagonist))delete s.protagonist.avatar;
   initFamilyHouse(s);
   normalizeDisplays(s);
   hospitalState(s);

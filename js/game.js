@@ -780,6 +780,11 @@ const Game={
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
   rollCreator(field){ // 单项重掷
+    if(field==='avatar'){
+      crRollAvatar();
+      $('.cr-player-avatar').src=cr.avatar;
+      return;
+    }
     ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,attrs:crRollAttrs,empPersona:crRollEmpPersona}[field]||(()=>{}))();
     renderCreator();
   },
@@ -836,7 +841,7 @@ const Game={
     const fam=CR_FAMILIES[cr.family];
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
-      family:`${fam.k}：${fam.d}`,origin:cr.origin,
+      family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
       attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),
       constitutionBase:cr.attrs['体质']||CR_ATTR_BASE,
       silver:fam.silver,points:100,health:'康健',maids:[],
