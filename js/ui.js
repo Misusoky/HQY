@@ -651,7 +651,12 @@ const UI={
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
     const pStale=(adj.pendStale||[]).map(x=>pendText(x));
-    const pend=(state.pending||[]).map(x=>`<div class="itemrow"><span>${esc(pendText(x))}</span><span class="cnt">${pStale.includes(pendText(x))?'久未办':'缓办'}</span></div>`).join('')||'<div class="sheet-note">暂无待办。</div>';
+    const pending=state.pending||[];
+    const activePending=pending.filter(x=>x.work);
+    const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
+    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('')||'<div class="sheet-note">暂无待办。</div>';
+    const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
+      x.work.due<=(state.turn||0)?'可听回话':`第 ${xunNoOf(x.work.due)} 旬回话`)).join('');
     const office=state.palaceOffice;
     const house=state.familyHouse;
     const letter=house?familyLetter(house):null;
@@ -670,7 +675,7 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" onclick="UI.goSheet('剧情详情','${esc(sc.id)}')"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
     const ledger=`${groups.urgent.length?`<div class="sec"><div class="sec-cap">迫在眉睫</div>${rowsOf('urgent')}</div>`:''}
       <div class="sec"><div class="sec-cap">正在办理</div>
-      ${familyRows}${hospitalRows}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!familyRows&&!hospitalRows&&!office?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
+      ${doingPend}${familyRows}${hospitalRows}${office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:''}${rowsOf('doing')||(!doingPend&&!familyRows&&!hospitalRows&&!office?'<div class="sheet-note">暂无在办的事。</div>':'')}</div>
       <div class="sec"><div class="sec-cap">长远目标</div>${rowsOf('long')||'<div class="sheet-note">暂无。</div>'}</div>
       ${groups.rumor.length?`<div class="sec"><div class="sec-cap">传闻</div>${rowsOf('rumor')}</div>`:''}
       <div class="sec"><div class="sec-cap">待办</div>${pend}</div>
@@ -678,7 +683,22 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('大事记')">剧情大事记</button></div>`;
     const chamber=this.chamberLedgerHtml();
     const favor=chamber||'<div class="sec"><div class="sheet-note">尚无承宠记档。</div></div>';
-    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length+Number(!!caseOpen)+Number(!!review&&!review.done))||null},{k:'承宠',html:favor}]);
+    return this.splitPanes('局面',[{k:'要紧事',html:ledger,n:(groups.urgent.length+groups.doing.length+activePending.length+Number(!!caseOpen)+Number(!!review&&!review.done))||null},{k:'承宠',html:favor}]);
+  },
+  sheetPendingDetail(key){
+    const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    const work=item.work;
+    const waiting=work?.due!=null&&work.due>(state.turn||0);
+    const cost=work?.due==null?focusEnergyCost('宫务'):0;
+    const status=!work?'待办':waiting?`第 ${xunNoOf(work.due)} 旬回话`:
+      work.due==null?'正在办理':'回话已到';
+    const label=!work?'立为正在办理':work.due!=null?'听回话':`前往办理 · ${cost} 精力`;
+    const disabled=phase!=='FOCUS_SELECT'||waiting||(work&&state.energy<cost);
+    return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
+      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
+      <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:''}
+      <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -1076,7 +1096,7 @@ const UI={
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors.filter(e=>e!=='先写一句灵感');
     const insp=String(craftSel.inspiration||'');
-    const canGo=selList.length>0&&!!insp.trim()&&energy>=CRAFT_ENERGY_MIN&&craftSel.energy<=energy;
+    const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
@@ -1263,6 +1283,7 @@ const UI={
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='局面')B.innerHTML=this.sheetState();
+    else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
     else if(name==='吩咐')B.innerHTML=this.sheetFocus();
@@ -2239,7 +2260,7 @@ const UI={
   },
   gongpuSeg(){
     const b=(k,label)=>`<button class="seg ${gongpuPane===k?'on':''}" onclick="UI.setGongpuPane('${k}')">${label}</button>`;
-    return `<div class="segline gongpu-seg" data-slide-tabs>${b('人物','人物')}${b('派系','派系')}${b('家族','家族')}${this.ruleInfoButton('faction','派系规则')}</div>`;
+    return `<div class="segline gongpu-seg" data-slide-tabs>${b('人物','人物')}<div class="gongpu-faction-tab">${b('派系','派系')}${this.ruleInfoButton('faction','派系规则')}</div>${b('家族','家族')}</div>`;
   },
   setGongpuPane(p){gongpuPane=['派系','家族'].includes(p)?p:'人物';UI.renderSheet('宫谱')},
   sheetFamily(visit=false,letterKey){

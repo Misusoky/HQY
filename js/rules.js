@@ -357,7 +357,11 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     if(!t||rows.has(t))continue;
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
-      ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{})
+      ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
+      ...(x.work&&typeof x.work==='object'?{work:{
+        note:String(x.work.note||'').slice(0,120),next:String(x.work.next||'').slice(0,90),
+        due:Number.isInteger(x.work.due)?x.work.due:null
+      }}:{})
     });
   }
   return [...rows.values()];
@@ -370,13 +374,15 @@ function applyPendingPatch(patch){ // 兼容旧列表；只按明确列出的原
     const text=pendText(item).trim();
     if(text&&!removed.has(text)&&!/当票|赎当|已逾期/.test(text))addPending(text);
   }
-  if(removed.size)state.pending=(state.pending||[]).filter(x=>!removed.has(pendText(x)));
+  if(removed.size)state.pending=(state.pending||[]).filter(x=>x.work||!removed.has(pendText(x)));
 }
+function pendingKey(item){return encodeURIComponent(pendText(item)).replaceAll("'",'%27')}
+function pendingByKey(key){return (state.pending||[]).find(item=>pendingKey(item)===key)}
 function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
   if(!cvs.length||!state)return[];
   return (state.pending||[]).filter(x=>{
-    const hay=pendText(x);if(!hay)return false;
+    const hay=pendText(x);if(x.work||!hay)return false;
     return cvs.some(cv=>{
       if(hay.includes(cv))return true;
       for(let i=0;i+2<=cv.length;i++)if(hay.includes(cv.slice(i,i+2)))return true;
@@ -398,7 +404,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
   const staleAll=eligible.filter(p=>!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
-  const pendStaleAll=(state.pending||[]).filter(x=>(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 待续琐事同款发酵
+  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
@@ -430,7 +436,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
-  const freshPend=(state.pending||[]).filter(x=>!pendStale.includes(x));
+  const freshPend=(state.pending||[]).filter(x=>!x.work&&!pendStale.includes(x));
   if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，移除原文，并在 statePatch.pending.add 写眼下的下一步。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——移除原文，在 statePatch.pending.add 写下一步。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
@@ -570,7 +576,7 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   }
   if(Array.isArray(adj.pendStale))for(const old of adj.pendStale){ // 待续琐事同款：连续不理自动清除
     const cur=(state.pending||[]).find(x=>pendText(x)===pendText(old));
-    if(!cur)continue; // 已被模型处理（办掉/升级/改写）
+    if(!cur||cur.work)continue; // 已结清或由玩家立为在办
     if(cur.touch===state.turn||cur.staleCheckedTurn===state.turn)continue;
     cur.staleCheckedTurn=state.turn;
     cur.staleMiss=(cur.staleMiss||0)+1;
@@ -2730,10 +2736,17 @@ function npcLifePregnancyTick(){
   }
 }
 function npcLifeMeeting(id){
-  const a=state.npcs?.[id]?.lifeArc;
-  if(!a?.meeting||a.due<=state.turn||disguiseActive(state))return null;
-  const observed=npcLifeObservation(state.npcs[id]);
+  const n=state.npcs?.[id],a=n?.lifeArc;
+  if(!a?.meeting||a.due<=state.turn||disguiseActive(state)||(n.lastLifeDisclosure&&n.lastLifeDisclosure.rev===a.rev))return null;
+  const observed=npcLifeObservation(n);
   return observed?{npc:id,rev:a.rev,opening:a.meeting,observed,fixed:a.fixed}:null;
+}
+function npcDisclosureBrief(id){
+  const ledger=state.npcs?.[id]?.activityByXun;
+  const known=Object.entries(ledger||{}).sort(([a],[b])=>Number(b)-Number(a)).slice(0,3)
+    .flatMap(([,rows])=>Array.isArray(rows)?rows.filter(x=>x?.source==='亲见').map(x=>x.text):[]).slice(0,3);
+  return (known.length?`\n【已听过的近况】${known.join('；')}。除非玩家追问，不要再当作新消息重讲。`:'')+
+    '\n人物若亲口说出自己最近办的一件具体事，可在 scene.npcActivity 写 {"who":"说话人","text":"一句事实摘要","quote":"本轮此人亲口说出的原句片段"}。寒暄、设想、传闻、旧闻不要填。';
 }
 function npcLifeObservation(n){
   const a=n?.lifeArc,elapsed=state.turn-a?.observedTurn;
@@ -6007,6 +6020,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   if(mats.length>CRAFT_MAX_KINDS)errs.push('材料至多 '+CRAFT_MAX_KINDS+' 种');
   const kinds=[];for(const m of mats)if(!kinds.includes(m.kind))kinds.push(m.kind);
   if(kinds.length>1)errs.push('做一类东西只能用同类材料（'+kinds.join('、')+' 不能混用）');
+  if(kinds.length===1&&!craftSkillValue(kinds[0]))errs.push('须先习得'+craftSkillsFor(kinds[0]).filter(k=>k!=='药理').join('或')+'才能开做');
   const total=mats.reduce((a,m)=>a+m.count,0);
   if(total>CRAFT_MAX_TOTAL)errs.push('材料总数至多 '+CRAFT_MAX_TOTAL+' 份');
   const energy=Math.round(Number(input&&input.energy));
@@ -6049,11 +6063,13 @@ function craftNormalizeQuality(q){
   for(const k in CRAFT_QUALITY_ALIAS)if(s.includes(k))return CRAFT_QUALITY_ALIAS[k];
   return '寻常';
 }
-function craftSkillValue(category){ // 手作对应的才艺：绣看女红、香看香道、药看医术/药理、花看莳花、杂取最高
+function craftSkillsFor(category){
+  return {绣:['女红'],香:['香道'],药:['医术','药理'],花:['莳花']}[category]||['女红','香道','医术','药理','莳花'];
+}
+function craftSkillValue(category){ // 杂件取已习手作才艺的最高值
   const sk=(state&&state.protagonist&&state.protagonist.skills)||{};
-  const keys=category==='绣'?['女红']:category==='香'?['香道']:category==='药'?['医术','药理']:category==='花'?['莳花']:['女红','香道','医术','药理','莳花'];
   let v=0;
-  for(const k of keys){const key=skillKeyIn(sk,k);if(key)v=Math.max(v,Number(sk[key])||0)}
+  for(const k of craftSkillsFor(category)){const key=skillKeyIn(sk,k);if(key)v=Math.max(v,Number(sk[key])||0)}
   return v;
 }
 function craftCapQuality(q,category){ // 前端硬封顶：技艺未习最多寻常，20—49最多精巧，50—79最多珍品，80以上才可能绝品
@@ -6073,6 +6089,8 @@ function craftNormalizeTraits(v){
   return out.length?out:['质朴'];
 }
 function craftNormalizeCategory(c,data){
+  const kind=data?.materials?.[0]?.kind;
+  if(['绣','香','药','花','杂'].includes(kind))return kind; // 材料决定手作门类
   const s=String(c||'').trim();
   if(['绣','香','药','花','杂'].includes(s))return s;
   if(/绣|织|帕|囊|屏|衣|线/.test(s))return '绣';
@@ -6201,6 +6219,7 @@ async function craftMake(input){ // 公开入口：失败不扣料、不扣精�
   });
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
+  if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
   return craftCommit(data,parsed,s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
