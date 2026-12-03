@@ -487,7 +487,6 @@ const UI={
     const bucket=plotBucketOf(p,now);
     if(supply)return back+`<div class="sec"><div class="nd-nm">${esc(p.title)}</div>
       <div class="nd-rk">${supply.done?'已结案':esc(when)}</div></div>`+this.supplyActionRows(supply,p);
-    const person=destiny?'':Game.plotNextWho(p);
     const item=destiny?'':(state.inventory||[]).find(it=>it&&Number(it.count)>0&&String(p.next||'').includes(String(it.name||'')));
     const cost=focusEnergyCost('宫务');
     let actions='';
@@ -497,7 +496,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">不插手，先观望</button></div>`;
     else if(bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotChase('${esc(p.id)}')">追查，立为在办</button></div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不追查</button></div>`;
-    else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotAct('${esc(p.id)}','${esc(person||'')}')">去办 · ${cost} 精力</button></div>
+    else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" onclick="Game.plotAct('${esc(p.id)}')">去办 · ${cost} 精力</button></div>
       ${item?`<div class="setbtns"><button class="btn btn-line" onclick="Game.plotAct('${esc(p.id)}')">交出${esc(item.name)}</button></div>`:''}
       <div class="setbtns"><button class="btn btn-line" onclick="Game.plotDefer('${esc(p.id)}')">暂不处理，承担后果</button></div>`;
     return back+`<div class="sec">

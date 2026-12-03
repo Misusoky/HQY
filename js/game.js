@@ -2338,7 +2338,7 @@ const Game={
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
     const bigEvent=!!(adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
-    const sceneLike=!!(opts&&(opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
+    const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
     msg+=npcSpyPrompt();
     if(opts?._lifeOpening)msg+=npcLifePrompt();
@@ -2372,6 +2372,8 @@ const Game={
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       finalize(p,{focus,adj,opts});
+      p._pendingWork=(opts&&opts._pendingWork)||null;
+      if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
         const hm=Game.homeLocation();if(hm)state.location=hm;
         saveToSlot(0,true); // 自动档同步改回住处，别把宫外地点带进下次读档
@@ -2636,6 +2638,7 @@ const Game={
       this.openScene(Object.assign({},p,{narrative:'',scene:{line:this.chatLead(p),who,state:'ongoing',when:fmtTime(),where:state&&state.location}}));
       return;
     }
+    if(p._pendingWork)this.settlePendingResult(p); // 标了有戏却没有可应对内容：待办仍按本轮结果落账
     phase='FOCUS_SELECT';this.leavePlace();UI.goHome();this._endXunOpening(); // 事发缺失可应对内容时收束旬首
   },
   chatLead(p){ // 截取 narrative 末段当开场白
@@ -3000,6 +3003,12 @@ const Game={
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
       sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
       sceneCtx.craft=Game._plotCraft||''; // 「去办」认出的技艺：本轮起每轮提醒考较，别只在开场提一次
+    }
+    sceneCtx.pendingWork=p._pendingWork||null; // 待办「前往办理」：收场按 pendingOutcome 落账
+    if(sceneCtx.pendingWork){
+      const w=sceneCtx.pendingWork;
+      sceneCtx.standalone=true;sceneCtx.logged=true;
+      sceneCtx.brief={kind:'pending',question:`这一场只办「${w.text}」，先回应玩家的要求，交代眼下的结果或回话时日。`,note:w.note||'',opponent:sceneCtx.who,source:sceneCtx.who};
     }
     sceneWhoHint=null; // 说话人已定，兜底提示不再外溢到下一场
     const parts=parts0;
@@ -3712,12 +3721,11 @@ const Game={
     if(!t){toast('先写一句要吩咐的事');return}
     if((state.energy??0)<0){this.collapse();return}
     const cost=focusEnergyCost(t);
-    const who=errandTargetOf(t); // 要当面见的人：话里点名“去问某某”才算；被查问的人不因此出场
-    const subject=customActionWho(t);
+    const subject=customActionWho(t); // 只是"话里提到的人"，不是预设的对话人
     const ctx=customActionCtx(t);
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
-    const subjNote=subject&&subject!==who?`\n【认人】话里提到「${dispName(subject)}」，但那是被查问／被提及的人，不是本场要对上的对象：别让她凭空出场发话，要见的是经手人、她宫里当差的人，或由你宫里的人去办。`:'';
+    const subjNote=subject?`\n【认人】话里提到「${dispName(subject)}」，但提到不等于要见她：本场对上的应是这件事真正要对上的那个人（经手人、当差的人、管事，或确实要当面见的那位）；她只是被查、被送、被议论的那一方时，不得让她凭空出场自己交代，要写主控去问经手人，或交代自己宫里的人去办。`:'';
     const leadHint=hits.length?`\n【呼应引线】此事与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。挑真相关的推进或了结：能兑现的当旬兑现并回写台账；暂不能的让此事与之产生实质关联（新信息、态度变化、埋下下一步）即可。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。办妥的将原文写入 statePatch.pending.remove；有进展则移除原文并在 statePatch.pending.add 写下一步。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。这是本旬的一件实际安排，按下列两种方式之一结算，由你依指令判断：
@@ -3725,23 +3733,15 @@ const Game={
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 给两项接话选项），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
 无论走哪一路，此事都必须真正影响剧情：普通交代在本次结算里、当面详演在收场那一轮里，statePatch 必须写 log 一句话，并至少落下一项实质结果（银两、关系或恩宠、才艺、行囊、待续 pending、剧情账 plots 的推进或新立、状态、情报、机会）。办不成、被推诿、扑空、逾矩受斥同样是结果：写明卡在哪一步，并留下代价或后患（欠人情、走漏风声、失掉时机、被人记恨、下人抱怨等）；不得只写一段没有下文的过程，也不得把没请示过的事写成既成事实。${subjNote}${leadHint}${pendHint}`;
     UI.closeSheet();
-    this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:who||undefined,mode:{kind:'act',text:t,who,ctx,ids:hits.map(p=>p.id)}});
+    this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),allowScene:true,mode:{kind:'act',text:t,who:'',ctx,ids:hits.map(p=>p.id)}});
   },
-  plotNextWho(p){ // 卡上「去见某人」：下一步里真正要当面对上的人；「打听某采女殿中送药的人」里的名字不算
-    if(!p||!state)return '';
-    return errandTargetOf(p.next||'')||errandTargetOf(p.goal||'')||'';
-  },
-  plotAct(id,who){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）
+  plotAct(id){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）；对上谁由模型按事理定，前端不预设
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.collapse();return}
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p||p.stage!=='进行中')return;
     if(p.rumor){toast('先把这条追查起来');return}
     const cost=focusEnergyCost('宫务');
-    const target=this.plotNextWho(p);
-    const subject=customActionWho(`${p.title} ${p.goal||''} ${p.next||''}`);
-    // 没点名要见谁、事情里却提到某个人：那是被查/被提及的人，交给自己宫里的当差人去跑，别把她叫来
-    const person=String(who||'')||target||(subject?servantErrandTarget():'')||'';
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
     const craft=(function(){ // 这一步要动用哪门技艺：交付绣样、字画、香方这类活计时须考较并长进
       const txt=String(p.title||'')+' '+String(p.goal||'')+' '+String(p.next||'');
@@ -3750,15 +3750,15 @@ const Game={
       return '';
     })();
     const craftNote=craft?`\n【考较】此事动用主控的「${craft}」：她当场动手做活、献艺或交活验看的那一轮，必须在 scene 里发 skillTest（skill:"${craft}"，dc 按活计难度与托付者的严苛取 30—70），成败由前端掷定、当场公示——判定失利就按失利演（活被退回、当众指点、限期重做），把失利写成这一步的实际后果；判定成功才往兑现推。若只是送物、传话、跑腿而主控没有亲自动手，则不发 skillTest。事成收场那一轮在 statePatch 写 "protagonist.skills.${craft}" 加 1—2（这一场动手的实练长进），失利不加。`:'';
-    const subjNote=subject&&subject!==person?`\n【认人】这件事是查问「${dispName(subject)}」相关的情形，不是去见她：别让她本人出场接话，要见的是经手人、她宫里当差的人，或由你宫里的人去办。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
-这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步要对上的那个人${person?`（${dispName(person)}）`:'（下一步／目标里没点名，就按最合情理的在册之人填——经手人、管事、对方宫里的宫女、太医等，不得凭空造妃嫔）'}，scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 给两项接话选项，就此停下、不结算应对后果。${subjNote}
+这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步真正要对上的那个人（经手人、管事、领差的自己人、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 给两项接话选项，就此停下、不结算应对后果。
+【认人】事项里被查、被送、被提及的人不是当然的对话人：这一步是查问旁人的情形，就写主控交代自己宫里的当差人去问、或去问经手人，不得让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
 收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。${craftNote}`;
     const hits=[p.id];
     Game._lastPlot=p; // 进对话框后，openScene 据此把本场标成「办这件事」，收场据此推进这一条
     Game._plotCraft=craft||null;
     UI.closeSheet();
-    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:person||null,ctx:[p.title,p.next||'',p.note||''],ids:hits},whoHint:person||undefined,forceScene:true});
+    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:null,ctx:[p.title,p.next||'',p.note||''],ids:hits},forceScene:true});
   },
   plotChase(id){ // 传闻 → 正在办理：玩家主动追查
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
@@ -3770,7 +3770,7 @@ const Game={
     persistCurrent();markSafe();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);
   },
-  pendingAction(key){
+  pendingAction(key){ // 待办办理：由模型按事由开场（差人去办或当面问话），前端不预设对话人
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
@@ -3785,42 +3785,42 @@ const Game={
     if(due!=null&&due>(state.turn||0))return;
     const cost=due==null?focusEnergyCost('宫务'):0;
     if((state.energy??0)<cost){toast('精力不足');return}
-    const target=errandTargetOf(text)||errandTargetOf(next||''); // 话里点名要当面见的人
-    const worker=target?'':(servantErrandTarget()||(state.protagonist.maids||[])[0]||'');
-    const who=target||worker||'内务府经手人';
-    const honor=consortHonorific(state.protagonist.rank);
-    const line=due!=null?(worker?`回${honor}的话，前头那件事有了回音。`:'这件事已经有了回音，且听细说。')
-      :worker?`${honor}唤${servantSelfWord(worker)}来，可是为着这件差事？`:'听说你有一件事要办，愿闻其详。';
+    const listening=due!=null;
+    const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
+这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
+【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
+【当面详演】要当面见人、问话、请托、对质、赏罚或安抚：hasEvent=true，用剧情对话 scene 结构开场——scene.who 填这件事真正要对上的那个人（经手人、当差的人、管事、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词，顶层 options 给两项接话选项，就此停下、不结算应对后果。
+【认人】事项里被查、被送、被提及的人不是当然的对话人：查问旁人的情形，就写主控交代自己人去问、或去问经手人，别让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
+两种路径都要真正落结果：statePatch 写 log 一句话，并留下至少一项实质变化（银两、关系、待续、剧情账、情报、机会）；空转不算办过。`;
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
-    this._lastFocus=(due!=null?'回话·':'办理·')+text.slice(0,16);
-    const narr=`你来${due!=null?'听一听':'商量'}「${text}」这件事。`;
-    this.openScene({eventSource:who,narrative:narr,options:[
-      {text:due!=null?'劳你说说，这件事最后办成了么？':`我想办的是这件事：${next||text}`},
-      {text:'这件事眼下还有什么难处？'}
-    ],scene:{state:'ongoing',who,line,when:fmtTime(),where:this.homeLocation(),
-      parts:[{type:'say',who,text:line}]}}); // 明写台词段：narrative 里的「」才不会被拆成对方的话
-    sceneCtx.pendingWork={key,text,note,next,cost};
-    sceneCtx.standalone=true;
-    sceneCtx.logged=true;
-    sceneCtx.brief={kind:'pending',question:`这一场只办「${text}」，先回应玩家的要求，交代眼下的结果或回话时日。`,note,opponent:who,source:who};
+    this._lastFocus=(listening?'回话·':'办理·')+text.slice(0,16);
+    this.round1(msg,this._lastFocus,cost,{skipDice:true,allowScene:true,
+      mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
+      _pendingWork:{key,text,note,next,cost}});
   },
-  settlePendingWork(payload){
+  settlePendingWork(payload){ // 收场结算：待办在对话里办完／听回话
     const act=sceneCtx?.pendingWork;
     if(!act||act.settled)return;
-    const item=pendingByKey(act.key);
-    if(!item?.work)return;
     act.settled=true;
-    const result=payload.pendingOutcome;
-    const note=npcLifeText(result?.note||payload.narrative,120);
+    this.applyPendingOutcome(act,payload);
+  },
+  settlePendingResult(p){ // 本轮没进对话，当场给出结果
+    const act=p&&p._pendingWork;
+    if(!act||act.settled)return;
+    act.settled=true;
+    this.applyPendingOutcome(act,p);
+  },
+  applyPendingOutcome(act,payload){
+    const item=pendingByKey(act.key);
+    if(!item||!item.work)return;
+    const result=payload&&payload.pendingOutcome;
+    const note=npcLifeText(result?.note||(payload&&payload.narrative)||'',120);
     const next=npcLifeText(result?.next,90);
     if(!note){
-      this.bubble('sys','','还没问到明确结果，此事仍在办理。');
+      if(sceneCtx)this.bubble('sys','','还没问到明确结果，此事仍在办理。');
       return;
     }
-    ensureXunBook();
-    state.energy=Math.max(0,(Number(state.energy)||0)-act.cost);
-    logXunAction(this._lastFocus);
     if(result?.status==='done'){
       state.pending=state.pending.filter(x=>x!==item);
       chronicleAdd(`「${act.text}」办结。${note}`);
@@ -3829,8 +3829,10 @@ const Game={
       item.work={note,next:next||(result?.status==='waiting'?'届时听取回话。':'继续追问结果。'),
         due:result?.status==='waiting'?(state.turn||0)+wait:null};
     }
-    if(timelineTextKey(payload.narrative)!==timelineTextKey(note))this.bubble('narr','',note);
-    if(item.work.due!=null&&result?.status==='waiting')this.bubble('sys','',`第 ${xunNoOf(item.work.due)} 旬可在「要紧事」听回话。`);
+    if(sceneCtx){
+      if(timelineTextKey(payload.narrative)!==timelineTextKey(note))this.bubble('narr','',note);
+      if(item.work.due!=null&&result?.status==='waiting')this.bubble('sys','',`第 ${xunNoOf(item.work.due)} 旬可在「要紧事」听回话。`);
+    }
   },
   plotDefer(id){ // 暂不处理：不假装办过、不改数值；期限到了自有分晓
     UI.closeSheet();
