@@ -1,8 +1,7 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-40';
+const VERSION = 'hqy-41';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
-const APPEARANCE_VERSION = '?v=22'; // 和 js/appearance.js 的梳妆图库版本一致
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
@@ -10,8 +9,6 @@ const ASSETS = [
   './css/game.css',
   './js/content.js',
   './js/rules.js',
-  './assets/appearance/wardrobe.js',
-  './js/appearance.js',
   './js/storage.js',
   './js/model.js',
   './js/sfx.js',
@@ -23,10 +20,7 @@ const ASSETS = [
   './assets/ui/map.jpg',
   './assets/ui/citymap.jpg',
   './assets/audio/ui/click1.wav',
-  './assets/appearance/default-avatar.webp' + APPEARANCE_VERSION,
-  './assets/appearance/ivory-base.png' + APPEARANCE_VERSION,
-  ...['apricot-blossom-top','tea-pleated-skirt','mauve-plum-top','moonwhite-plum-skirt']
-    .flatMap(id => [`./assets/appearance/${id}.webp`, `./assets/appearance/thumbs/${id}.webp`].map(url => url + APPEARANCE_VERSION)),
+  './assets/appearance/default-avatar.webp?v=22',
   ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
   './assets/rooms/suju.jpg',
   './assets/scenes/garden.jpg',

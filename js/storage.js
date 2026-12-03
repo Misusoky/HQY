@@ -331,7 +331,8 @@ function normalizeState(s){
     }
     if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
-  s.inventory=s.inventory.filter(it=>it&&it.name);
+  s.inventory=s.inventory.filter(it=>it&&it.name&&!isRemovedFabric(it));
+  if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
   if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
@@ -388,7 +389,7 @@ function normalizeState(s){
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
   s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
-  Appearance.sync(s.protagonist=s.protagonist||{});
+  for(const key of ['appearance','wardrobe','wardrobeFabrics','avatar'])delete s.protagonist[key];
   initFamilyHouse(s);
   normalizeDisplays(s);
   hospitalState(s);
@@ -429,12 +430,17 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材'],['fabric','衣料']]; // 行囊九栏：作品|剧情|食品 + 六类材料
-const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient','fabric']);
+const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 行囊九栏：作品|剧情|食品 + 六类材料
+const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
-function materialBagOf(it){ // 小块布与绣线归绣物，整匹布归衣料
+function isRemovedFabric(it){
+  if(it.matKind==='衣料'||it.bag==='fabric'||it.kind==='布料'||it.matTags?.includes('整匹'))return true;
+  if(it.crafted||it.plotId)return false;
+  return craftInferMat(it.name,it.note)?.kind==='衣料'||/衣料份例/.test(it.note||'')||
+    (it.unit==='匹'&&/布|绢|缎|绫|绸|帛|纱|罗|锦/.test(it.name||''));
+}
+function materialBagOf(it){ // 小块布与绣线归绣物
   const kind=normalizeMatKind(it&&it.matKind)||'杂';
-  if(kind==='衣料')return 'fabric';
   if(kind==='绣')return 'embroidery';
   if(kind==='香')return 'incense';
   if(kind==='药')return 'medicine';
@@ -462,7 +468,6 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
-    if(!it.crafted&&!it.mat&&(it.matKind==='衣料'||it.bag==='fabric'&&it.unit==='匹'))it.mat=true;
     if(!it.crafted&&!it.mat){ // 净材料：先认材料库，再按名字推断
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
@@ -523,13 +528,13 @@ function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
-    if(!raw||!raw.name)continue;
+    if(!raw||!raw.name||isRemovedFabric(raw))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     delete it.displayed;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&o.plotId===it.plotId&&!(it.crafted||o.crafted)&&sameFabricStack(o,it)); // 手作成品不并堆：每件都保留自己的描述与效果
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
     if(key<0&&it.count<0){
       key=state.inventory.findIndex(o=>o.name===it.name&&o.plotId===it.plotId);
       if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具

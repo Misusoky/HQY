@@ -53,9 +53,9 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.protagonist=Object.assign({},s.protagonist);
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
     delete out.protagonist.avatar;
-    delete out.protagonist.appearance; // 穿搭由前端按位份校验
+    delete out.protagonist.appearance;
     delete out.protagonist.wardrobeFabrics;
-    delete out.protagonist.wardrobe; // 衣柜归前端管，制衣另有专用请求
+    delete out.protagonist.wardrobe;
   }
   { // 易容：只送这张脸的名字、位份与形容；旬号与来源留在前端
     const dg=disguiseActive(s);
@@ -68,7 +68,6 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     const o={name:it.name,count:it.count,note:String(it.note||'').slice(0,40)};
     if(it.plotId)o.plotId=it.plotId;
     if(it.mat)o.mat=it.matKind||true;
-    if(it.matKind==='衣料')Object.assign(o,{unit:'匹',color:it.color,texture:it.texture});
     if(it.crafted){
       o.quality=it.quality;
       o.traits=Array.isArray(it.traits)?it.traits.slice(0,3):[];
@@ -498,14 +497,6 @@ async function callModel(userMsg,opts){
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='payload'){parsePayload(raw);return}
-    if(expect==='impression'){
-      let ok=false;
-      try{
-        const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
-        if(b>a)ok=typeof (JSON.parse(t.slice(a,b+1))||{}).impression==='string';
-      }catch(e){}
-      if(!ok){const err=new Error('返回不是 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}
-    }
     if(expect==='craft'){
       let ok=false;
       try{
@@ -527,14 +518,6 @@ async function callModel(userMsg,opts){
         }
       }catch(e){}
       if(!ok){const err=new Error('返回不是市集 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}
-    }
-    if(expect==='tailor'){
-      let ok=false;
-      try{
-        const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
-        if(b>a)ok=typeof (JSON.parse(t.slice(a,b+1))||{}).id==='string';
-      }catch(e){}
-      if(!ok){const err=new Error('返回不是制衣 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}
     }
   };
   const send=async(messages,useStream=true,sansFormat=false)=>{

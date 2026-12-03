@@ -2866,9 +2866,9 @@ function markQuestNotice(q){
   }
 }
 function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
-  if(!state||Game._questOpen||document.getElementById('dressing').open)return false;
+  if(!state||Game._questOpen)return false;
   if(phase!=='FOCUS_SELECT')return false;
-  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','promoteModal','busyModal','errModal','dressModal','shiftModal','dreamModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
+  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','promoteModal','busyModal','errModal','shiftModal','dreamModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
   if(blocked)return false;
   if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
   if(document.getElementById('sheet').classList.contains('on'))return false;
@@ -3783,36 +3783,11 @@ const OFFICE_AUDITS={
     corrected:'你按签收单改登西库，命两房重新对签。库房收回了发错的单子。',
     pending:'你叫两房的经手人带原签来回话，约在下旬核对。',
     verified:'两房的原签对得上。绢确实送到了西库，只是发放簿抄错了库名。你让经手人当面更正。'},
-  thread:{title:'针线拨用',issue:'尚衣局签收了两盒绣线，领用簿却誊了两遍。',
+  thread:{title:'针线拨用',issue:'内务府签收了两盒绣线，领用簿却誊了两遍。',
     corrected:'你按原签划去重记的一笔，将余下的两盒绣线记回库里。',
     pending:'你请经手人查交班簿，约在下旬带原单回来。',
     verified:'经手人带回两份笔迹不同的交班抄本。两班照同一张领条各记了一回，余下两盒仍在库里。你当面划去重项。'}
 };
-// 小主按发放当时的位份领色与质地，入宫和岁首各是独立一笔。
-const FABRIC_ALLOWANCE=[
-  {rank:'贵妃',cloth:[['藤紫','锦'],['墨蓝','锦']]},
-  {rank:'贵嫔',cloth:[['墨蓝','缎'],['绛红','锦']]},
-  {rank:'贵人',cloth:[['黛青','绫'],['藤紫','缎']]},
-  {rank:'常在',cloth:[['浅艾','绢'],['烟紫','罗']]},
-  {rank:'官女子',cloth:[['浅杏','棉布'],['藕粉','绢']]}
-];
-function issueFabricAllowance(s,opening=false){
-  const ledger=s.allowance??={month:''};
-  const year=Number(s.time?.year)||1;
-  if(opening?ledger.openingCloth:ledger.clothYear>=year)return [];
-  if(!opening&&(Number(s.time?.month)!==1||s.time?.xun!=='上旬'))return [];
-  const rank=rankScoreOf(s.protagonist.rank);
-  const {cloth}=FABRIC_ALLOWANCE.find(band=>rank>=rankScoreOf(band.rank));
-  const note=opening?'入宫衣料份例':'新年衣料份例';
-  const names=cloth.map(([color,texture])=>{
-    const name=color+texture;
-    craftPushItemTo(s,{name,note,count:1,src:'内务府',mat:true,matKind:'衣料',color,texture});
-    return name;
-  });
-  if(opening)ledger.openingCloth=true;
-  else ledger.clothYear=year;
-  return names;
-}
 function allowanceSilverFor(rank){ // 例银＝当月月俸：月俸已并入月份例，不另发
   return monthlySalaryFor(rank);
 }
@@ -4236,20 +4211,6 @@ function displayVisitTalk(who){
   const topic={绣作:'这几处针脚是怎么收的',书法:'这一笔为何在此处收锋',画作:'这一处留白可有什么讲究'}[work.kind];
   const reply={绣作:'（取下绣作）我给你瞧瞧这里的针脚。',书法:'（指着字幅）这一笔的收锋，我临了几遍才定下来。',画作:'（指着画）这里留些空，远处的景反倒更分明。'}[work.kind];
   return {who,name:work.it.name,topic,reply,bonus:work.quality>=3?2:1};
-}
-function outfitVisitTalk(who){
-  if(disguiseActive(state)||relIsHatred(who))return null;
-  const p=state.protagonist;
-  const skill={color:Math.max(npcSkillValue(who,'书'),npcSkillValue(who,'画')),detail:npcSkillValue(who,'女红')};
-  const choices=Appearance.outfitDetails(p,Appearance.outfitFor(p))
-    .filter(it=>skill[it.kind]>=30)
-    .sort((a,b)=>b.bonus-a.bonus||skill[b.kind]-skill[a.kind]);
-  const match=choices[0];
-  if(!match||Math.random()>=(match.bonus===2?0.65:0.40))return null;
-  return {...match,who,
-    topic:match.kind==='detail'?`${match.name}上的纹样真细，是怎么做出来的`:`${match.name}这${match.color}配得好，你是怎么挑的`,
-    reply:match.kind==='detail'?'（指给她看）我也喜欢这一处的纹样，你看这里收得最细。':'（理了理衣袖）我先挑了这一色，再慢慢配的裙衫。'
-  };
 }
 /* 琴、歌、舞、棋、医术的成品不占行囊：作为曲目／唱段／舞段／棋谱／医案收进才艺面板，供温习与对人施用 */
 const PIECE_SKILLS={琴:'曲',歌:'唱段',舞:'舞段',棋:'棋谱',医术:'医案'};
@@ -4916,11 +4877,6 @@ function backfillAvatars(s){ // 旧档/缺配人物补头像：NPC 档案 → �
 }
 function syncAvatarsToRanks(){ // 位份升降后就地校正头像：降位不退回高位妆，晋位换上对应档
   if(!state)return;
-  const p=state.protagonist;
-  if(p){
-    Appearance.sync(p);
-    Appearance.refreshAvatars(p);
-  }
   for(const id in state.npcs||{}){
     const n=state.npcs[id];if(!n||(!n.name&&!n.avatar))continue; // 只校正真有档案或已有脸的人，不给空壳补图
     const cat=avatarCatLive(state,id,n);
@@ -4948,9 +4904,10 @@ function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知
   if(m[who])return m[who];
   return '';
 }
+const PLAYER_AVATAR='assets/appearance/default-avatar.webp?v=22';
 function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
   const p=state?.protagonist;
-  if(p&&who&&who===p.name)return Appearance.avatarHtml(p,cls);
+  if(p&&who&&who===p.name)return `<img class="av ${cls||''}" src="${PLAYER_AVATAR}" alt="" decoding="async">`;
   const src=avatarOf(who);
   if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
@@ -5060,11 +5017,11 @@ const FAMILY_OLD_STORY={kin:['家中长辈','家中旧识'],title:'家里近况'
     {label:'请旧识往后带信',result:'长辈回了信，往后的家书仍由旧识转送。',status:'替家中递送书信'},
     {label:'只在有事时来信',result:'长辈另留了口信，往后有正事才托旧识来宫门。',status:'只在有事时捎信',delay:2}]};
 const FAMILY_AID={
-  平民:{label:'请亲眷捎一匹细棉布',cloth:'素色细棉布'},
+  平民:{label:'请亲眷捎些盘缠',silver:5},
   商贾:{label:'请家里筹银 · 30 两',silver:30},
   小吏:{label:'请熟识的书吏指点份例簿',lead:true,repeat:{label:'请家里捎些用银 · 8 两',silver:8}},
   官员:{label:'请家里寄来旧藏字帖',book:'s3',repeat:{label:'请家里捎些用银 · 15 两',silver:15}},
-  勋贵:{label:'请家里捎一匹宝蓝缎',cloth:'宝蓝缎'},
+  勋贵:{label:'请家里捎些银两',silver:12},
   宗室:{label:'请族亲送一件礼物 · 白玉如意',gift:'白玉如意'},
   旧档:{label:'请家里捎些用银 · 10 两',silver:10}
 };
@@ -5079,10 +5036,10 @@ const FAMILY_BOOK_CONTACTS=[
   ['n1','h1']
 ];
 const FAMILY_PROMOTION_GIFTS={
-  平民:{cloth:'豆绿细棉布'},
+  平民:{silver:5},
   商贾:{silver:25},
   小吏:{gift:'青竹笔筒'},
-  官员:{cloth:'黛青暗纹绫'},
+  官员:{silver:8},
   勋贵:{gift:'雕花银香盒'},
   宗室:{gift:'白玉双鱼佩'},
   旧档:{silver:12}
@@ -5152,14 +5109,12 @@ function familyLetter(h=state.familyHouse,turn=state.turn||0){
 }
 function familyAidText(aid){
   if(aid.silver)return aid.silver+' 两银';
-  if(aid.cloth)return aid.cloth+'一匹';
   if(aid.book)return libBook(aid.book).name;
   if(aid.gift)return aid.gift;
   return '份例簿的线索';
 }
 function deliverFamilyAid(aid,house){
   if(aid.silver)state.protagonist.silver=(Number(state.protagonist.silver)||0)+aid.silver;
-  if(aid.cloth)addToInventory([{name:aid.cloth,matKind:'衣料',unit:'匹',color:fabricColorOf(aid.cloth),texture:fabricTextureOf(aid.cloth),src:'家里捎来'}]);
   if(aid.book){
     const owned=libState(state).owned;
     if(!owned.includes(aid.book))owned.push(aid.book);
@@ -5371,7 +5326,7 @@ function renderCreator(){
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<select aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
-    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${Appearance.initialAvatar}" alt="主角头像"></div></div>`+
+    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v"><img class="av cr-player-avatar" src="${PLAYER_AVATAR}" alt="主角头像"></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
       <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）· 忌惮 ${cr.attrs['忌惮']}（家世所定）</div>
@@ -6335,7 +6290,7 @@ function craftPushItemTo(s,item){ // 不依赖全局 state 的入库：供旧档
   const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
   if(it.count<=0)return null;
   if(!it.crafted){
-    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted&&sameFabricStack(o,it));
+    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted);
     if(ex){ex.count=(Number(ex.count)||0)+it.count;return ex}
   }
   s.inventory.push(it);
@@ -6384,16 +6339,6 @@ function normalizeMaterialItem(it){ // 模型给的六类新写法与旧档的�
   if(!it||!it.mat)return it;
   const cat=CRAFT_MATERIALS[it.name]||{};
   let kind=normalizeMatKind(it.matKind)||normalizeMatKind(cat.kind)||'杂';
-  const tagsHint=Array.isArray(it.matTags)?it.matTags:[];
-  if(kind==='衣料'||tagsHint.includes('整匹')||it.unit==='匹'||
-      (kind==='绣'&&tagsHint.includes('布帛')&&(it.src==='市集'||it.note==='市中购得'||/匹/.test(it.name)))){
-    it.matKind='衣料';
-    it.color=fabricColorOf(it.color||it.name);
-    it.texture=fabricTextureOf(it.texture||it.name);
-    it.matTags=['整匹',it.color,it.texture];
-    if(it.matTier==null)it.matTier=['缎','锦'].includes(it.texture)?3:['棉布','麻布'].includes(it.texture)?1:2;
-    return it;
-  }
   it.matKind=kind;
   let tags=Array.isArray(it.matTags)?it.matTags.filter(Boolean):[];
   if(!tags.length)tags=Array.isArray(cat.tags)?cat.tags.slice():[];
@@ -7267,8 +7212,6 @@ function buildOpeningWorld(proto){
     nextStep:'从住处安排第一旬生活重心'
   };
 
-  const openingCloth=issueFabricAllowance(state,true);
-  Appearance.sync(protagonist);
   /* 开局按身份、年龄与性情为 NPC 分配头像 */
   {const heirCat={};heirs.forEach(h=>heirCat[h.name]=heirAvatarCat(h));
    const assign=[];
@@ -7348,7 +7291,6 @@ function buildOpeningWorld(proto){
   return {
     state, text, tutorial, storyPages,
     news,
-    changes:[`入宫衣料份例：${openingCloth.join("、")}各一匹`],
     todo:[`向主位${main.name}请安`],
     options
   };
@@ -7665,50 +7607,17 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
 let studioSel={type:'字',form:'kai',paper:'li',energy:20,title:''};
 let studioResult=null;
 
-/* ============================================================ 尚衣局制衣
-   玩家出布料（带颜色）与绣线、择风格标签，调 API 从未拥有里挑最相称的一件；
-   同色同风格皆已有则劝退（前端先拦，不耗料）。 */
-const TAILOR_ENERGY=15;
-let tailorSel={fabric:null,thread:null,tags:[]};
-
 /* ============================================================ 市集采买
    顶栏「银两」入口：宫人每月出宫采买一单货色。货单由模型按月生成（首次点开该月时），
    前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
-   请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（布料/香料/药品）收入手作料。 */
-const FABRIC_COLORS=[ // 布料颜色正字：按序先中先得，制衣配色与重复判定都以此为准
-  ['月白',['月白']],['银白',['银']],['玉白',['玉']],['素白',['素','白']],
-  ['藕粉',['藕']],['妃色',['妃']],['粉',['粉']],
-  ['茜色',['茜']],['绛红',['绛']],['绯红',['绯']],['朱红',['朱']],['杏红',['杏红']],['红',['红']],
-  ['浅杏',['杏']],
-  ['鹅黄',['鹅黄','鹅','黄']],['金色',['金']],
-  ['豆绿',['豆绿']],['草绿',['草绿','绿']],['碧色',['碧']],['浅艾',['艾']],
-  ['黛青',['黛']],['靛蓝',['靛']],['墨蓝',['墨蓝','墨']],['宝蓝',['宝蓝']],['蓝',['蓝']],['青色',['青']],
-  ['烟紫',['烟紫']],['藤紫',['藤']],['紫檀',['紫檀']],['紫',['紫']],
-  ['灰褐',['灰褐','褐']],['灰',['灰']],['玄色',['玄','皂','黑']]
-];
-function fabricColorOf(name){ // 从名字认颜色；认不出按素白
-  const s=String(name||'');
-  for(const [canon,words] of FABRIC_COLORS)if(words.some(w=>s.includes(w)))return canon;
-  return '素白';
-}
-const FABRIC_TEXTURES=['棉布','绢','罗','绫','缎','锦','麻布','绸','纱'];
-function fabricTextureOf(value){
-  const text=String(value||'');
-  return FABRIC_TEXTURES.find(texture=>text.includes(texture))||'棉布';
-}
-function sameFabricStack(a,b){
-  if(a.matKind!=='衣料'&&b.matKind!=='衣料')return true;
-  return a.matKind===b.matKind&&a.color===b.color&&a.texture===b.texture;
-}
-const MARKET_KINDS=['布料','香料','药品','食物','玩意儿','奇物'];
-const MARKET_MAT_KIND={'布料':'衣料','香料':'香','药品':'药'};
+   请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（香料/药品）收入手作料。 */
+const MARKET_KINDS=['香料','药品','食物','玩意儿','奇物'];
+const MARKET_MAT_KIND={'香料':'香','药品':'药'};
 const MARKET_SLOTS=8; // 每月货色件数
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]}; // 品相→银两带宽
 const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};               // 品相→存货
 const MARKET_TIER_MAT={'寻常':1,'精巧':2,'珍罕':3};
 const MARKET_FALLBACK=[ // 兜底货单：接口失败或货色不足时补齐，按月散列轮换
-  {name:'素色细棉布',kind:'布料',tier:'寻常',desc:'浆洗得发白的细棉布，裁中衣正好。'},
-  {name:'茜色暗花罗',kind:'布料',tier:'精巧',desc:'茜草染的暗花罗，日头下隐隐流转。'},
   {name:'檀香末',kind:'香料',tier:'寻常',desc:'捣得细细的檀香末，一捻清甜。'},
   {name:'安息香饼',kind:'香料',tier:'精巧',desc:'蜜合的安息香饼，炉上一枚满室生温。'},
   {name:'川贝母',kind:'药品',tier:'寻常',desc:'润肺止咳的川贝母，研末冲服。'},
@@ -7725,14 +7634,13 @@ const MARKET_SYSTEM=[
 '你是文字游戏《带着系统去宫斗》的市集开单人。架空盛唐后宫，主控遣心腹宫人出宫采买。你只负责开本月货单，不推进剧情、不结算、不输出解释。',
 '',
 '【输入】time 是本月（年号、月名、旬），season 是季节，silver 是主控现有银两，rank 是主控位份。',
-'【货单】共 8 件：寻常布料、香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
-'- kind：布料／香料／药品／食物／玩意儿／奇物。布料、香料、药品是净材料（裁衣的料、熏香的料、入药的料，不是成品）；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
-'- 布料限可裁衣的整匹布，另须给 color（颜色）和 texture（质地，如棉布、绢、罗、绫、缎、锦）；颜色和质地须与名字相称。',
-'- 五类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
+'【货单】共 8 件：香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
+'- kind：香料／药品／食物／玩意儿／奇物。香料、药品是净材料；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
+'- 四类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
 '- tier：寻常／精巧／珍罕。寻常是市井大路货；精巧是匠人手笔；珍罕是宫里也难见的（外邦来的、节令限有的、带点小传闻的）。',
 '- name：2—8 个汉字，像宫人会在市上随口叫的名字；不要引号，不要“款”“式”等标注。',
 '- desc：一句，40 字以内，写它看起来、闻起来或尝起来如何；不写数值、不写功效。',
-'- usable：食物、玩意儿按实际写（能入口、能把玩生趣的 true；只作摆设收藏的 false）；布料、香料、药品一律 false。',
+'- usable：食物、玩意儿按实际写（能入口、能把玩生趣的 true；只作摆设收藏的 false）；香料、药品一律 false。',
 '- effect：usable 为 true 时写一句具体效用与分寸（50 字以内：解馋、安神、驱寒、逗趣之类）；医药只写温和调理，不写疗效打包票；usable 为 false 时不写此字段。',
 '【时令】货色贴合 time 与 season：春日新茶夏冰碗，秋风蟹肥冬腊味；节令限有的货色最讨喜。',
 '【禁忌】不出现现代物件与词名；不出现御赐之物、兵刃、方术仙药等超现实或犯禁之物；货色是民间市上的东西，宫里稀见即可，不可僭越逾制。',
@@ -7764,7 +7672,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
   const seen=new Set(),out=[];
   let rare=0;
   for(const raw of (Array.isArray(list)?list:[])){
-    if(!raw||typeof raw!=='object')continue;
+    if(!raw||typeof raw!=='object'||raw.kind==='布料')continue;
     const name=String(raw.name||'').trim().replace(/["'「」『』]/g,'').slice(0,12);
     if(!name||seen.has(name))continue;
     const kind=MARKET_KINDS.includes(raw.kind)?raw.kind:'玩意儿';
@@ -7774,7 +7682,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
     out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect,color:raw.color,texture:raw.texture},ym));
     if(out.length>=MARKET_SLOTS)break;
   }
-  for(const k of ['布料','香料','药品','食物','玩意儿']){ // 常见五类每类至少一件
+  for(const k of ['香料','药品','食物','玩意儿']){ // 常见四类每类至少一件
     if(out.length>=MARKET_SLOTS)break;
     if(out.some(x=>x.kind===k))continue;
     const fb=MARKET_FALLBACK.find(f=>f.kind===k&&!seen.has(f.name));
@@ -7788,13 +7696,13 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
   }
   return out;
 }
-function marketFallback(ym){ // 接口失败时的兜底货单：按月散列洗牌，五类俱全
+function marketFallback(ym){ // 接口失败时的兜底货单：按月散列洗牌，四类俱全
   let seed=marketHash('fb@'+ym)||1;
   const rnd=()=>((seed=(seed*1103515245+12345)>>>0)/4294967296);
   const pool=MARKET_FALLBACK.slice();
   for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t}
   const out=[],seen=new Set();
-  for(const k of ['布料','香料','药品','食物','玩意儿']){
+  for(const k of ['香料','药品','食物','玩意儿']){
     const it=pool.find(x=>x.kind===k);
     if(it){seen.add(it.name);out.push(marketFinish(Object.assign({},it),ym))}
   }
@@ -7885,9 +7793,6 @@ const PLACES={
     {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
     {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
     {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'}
-  ]},
-  shangyi:{name:'尚衣局',keys:['尚衣局','制衣局','衣局','尚功局'],bg:'assets/scenes/shangyi.jpg',fallback:'assets/scenes/hall.jpg',acts:[
-    {label:'制衣',go:'openTailor'}
   ]},
   garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
     {label:'闲逛',go:'gardenWalk',cost:10}

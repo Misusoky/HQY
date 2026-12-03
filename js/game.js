@@ -10,7 +10,7 @@ let soldNotes=[];            // 典卖通报队列（并入下一次主持人请
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
 let gongPane='行事';         // 宫务面板当前栏
 let gongpuPane='人物';       // 宫谱面板当前栏
-let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient|fabric
+let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient
 let libOpen={};              // 藏书阁各才艺分类的展开状态
 let pieceOpen={};            // 才艺修习「手上的曲目」折叠状态（按才艺）
 let selSkill=null;          // 才艺修习面板当前选中项
@@ -34,34 +34,6 @@ function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收�
 }
 let craftResult=null;       // 最近一次手作成品（结果页展示）
 let abortCtrl=null;
-function tailorFabrics(){
-  return ((state&&state.inventory)||[]).filter(it=>it?.matKind==='衣料'&&it.color&&it.texture&&it.count>0);
-}
-function tailorThreads(){
-  return ((state&&state.inventory)||[]).filter(it=>it?.mat&&it.matKind==='绣'&&(it.matTags||[]).includes('线')&&it.count>0);
-}
-function tailorSameTags(a,b){a=a||[];b=b||[];return a.length===b.length&&a.every(t=>b.includes(t))}
-const TAILOR_TEXTURE_STYLES={
-  棉布:['素净','简约','清新'],麻布:['素净','简约','清新'],绢:['婉约','素净','清新'],
-  罗:['清新','灵秀','婉约'],纱:['清新','灵秀','婉约'],绫:['典雅','婉约','端庄'],
-  缎:['端庄','典雅','华丽'],绸:['典雅','端庄','婉约'],锦:['华丽','秾丽','端庄']
-};
-const TAILOR_COLOR_FAMILIES=[
-  ['素白','月白','银白','浅杏','杏红','鹅黄','金色'],
-  ['藕粉','妃色','粉','茜色','绛红','绯红','朱红','红'],
-  ['浅艾','豆绿','草绿','碧色','青色'],
-  ['黛青','靛蓝','墨蓝','宝蓝','蓝','玄色'],
-  ['烟紫','藤紫','紫檀','紫'],
-  ['灰褐','灰']
-];
-function tailorScore(item,fabric,tags){
-  const textureStyles=TAILOR_TEXTURE_STYLES[fabric.texture]||[];
-  const itemTags=item.tags||[];
-  const colorScore=item.color===fabric.color?24:
-    TAILOR_COLOR_FAMILIES.some(group=>group.includes(item.color)&&group.includes(fabric.color))?12:0;
-  return colorScore+itemTags.filter(t=>textureStyles.includes(t)).length*3+
-    itemTags.filter(t=>tags.includes(t)).length*2;
-}
 let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失败时恢复）
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
 function emperorInScene(){
@@ -245,7 +217,7 @@ function applyPatch(patch,castSet){
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,appearance,avatar,wardrobeFabrics,maids,family,origin,...rest}=patch.protagonist;
+    const {rank,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,origin,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -340,7 +312,7 @@ function applyPatch(patch,castSet){
     }
     if(k==='turn')continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
-    if(/^protagonist\.(appearance|avatar|wardrobeFabrics)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
+    if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(k==='palaceOffice'||k.startsWith('palaceOffice.'))continue; // 宫权只由份例案落账
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
@@ -832,35 +804,6 @@ const Game={
     if(nv>0)cr.skills[k]=nv; else delete cr.skills[k];
     renderCreator();
   },
-  wearAppearance(outfit){
-    const p=state?.protagonist;
-    if(!p||!outfit)return false;
-    const valid=Appearance.outfitFor(p,outfit);
-    if(Object.keys(valid).some(id=>valid[id]!==outfit[id]))return false;
-    p.appearance=valid;
-    const saved=safePoint?.state?.protagonist;
-    if(saved)saved.appearance=Appearance.outfitFor(saved,valid);
-    persistCurrent();
-    Appearance.refreshAvatars(p);
-    return true;
-  },
-  async dressReview(outfit){ // 整衣评语：只评这一身，不推进剧情；失败不碍保存
-    const p=state&&state.protagonist;
-    if(!p||!loadSettings().apiKey)return;
-    const meta=Appearance.outfitMeta(outfit,p.rank);
-    UI.showBusy('品衣中','尚宫局的女官搁下针线，正替你细细端详这一身……',true);
-    const msg='请为这一身穿搭写总评。输入：'+JSON.stringify(meta);
-    try{
-      const raw=await callModel(msg,{messages:[{role:'system',content:DRESS_SYSTEM},{role:'user',content:msg}],maxTokens:260,expect:'impression'});
-      let text='';
-      try{const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(b>a)text=String((JSON.parse(raw.slice(a,b+1))||{}).impression||'').trim()}catch(e){}
-      UI.hideBusy();
-      if(text)UI.dressVerdict(text,meta);
-    }catch(e){
-      UI.hideBusy();
-      if(!(e&&e.noKey))toast('评语未得：'+String(e&&e.message||e).slice(0,60));
-    }
-  },
   pickFamily(i){crRollFamily(i);crSyncFamilyFear();renderCreator()},
   pickOrigin(i){if(CR_ORIGINS[i]){cr.origin=CR_ORIGINS[i];renderCreator()}},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
@@ -1048,7 +991,6 @@ const Game={
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
       {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
-      {selector:'#hsDressing',title:'梳妆',text:Appearance.allItems().length?'在这里更换发饰、上衣与裙装。位份不同，穿戴的分寸也不同。':'在这里查看主角立绘。',close:'#dressing .dressing-back'},
       {selector:'#hsSkills',title:'才艺修习',text:'从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
       {selector:'#hsMeal',title:'传膳',text:'传膳不消耗精力，能补回气力。吃食也有每旬次数限制。',close:sheetClose},
       {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
@@ -1929,7 +1871,6 @@ const Game={
   nextTurn(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
     const prevTurn=state.turn||0;
-    const prevYear=Number(state.time.year);
     if(state.disguise){delete state.disguise;toast('易容药力已散，镜中人又是你自己',3000)} // 易容只保一旬
     const dawn=withDeltas(()=>resolveNight(prevTurn)); // 本旬末先结敬事房这一夜：时间还停在本旬，弹出的侍寝/夜账才合时序
     const ladder=rankLadder(state); // 跨旬前把尚未用掉的晋位机会记进存档
@@ -1941,13 +1882,6 @@ const Game={
     tickNpcSpies();
     try{servantTick()}catch(e){console.warn('[宫人] 每旬结算失败',e)} // 忠心漂移、离心征兆、内库手脚、被别宫收买
     npcLifePregnancyTick();
-    if(Number(state.time.year)>prevYear){
-      const cloth=issueFabricAllowance(state);
-      if(cloth.length){
-        chronicleAdd(`新年衣料份例：${cloth.join('、')}各一匹`);
-        UI.flashDeltas(cloth.map(name=>`新年衣料 · ${name} +1 匹`));
-      }
-    }
     if(state.protagonist&&state.protagonist.health==='肠胃不适')state.protagonist.health='康健'; // 黑暗料理的肠胃不适只拖一旬
     let newcomer=null;
     try{newcomer=annualConsortIntake()}catch(e){console.warn('[年例] 新人入宫失败',e)} // 每年正月一位新秀女：前端落档，入场戏交给模型
@@ -2183,7 +2117,7 @@ const Game={
     const book=npcLifeBook(),turn=state.turn||0;
     if(phase!=='FOCUS_SELECT'||book.turn!==turn||(book.staged!==turn&&book.resolved!==turn)||Game._dawnPending||Game._pregPending||Game._pendingXunPop)return false;
     if(book.finished===turn&&!npcLifeReadyNews().length)return false;
-    const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, #dressing');
+    const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
       if(!this._palaceNewsWait){
         // 等当前界面收起再试。若关窗时又开了下一场，仍会继续等。
@@ -2417,7 +2351,7 @@ const Game={
     const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
     const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
-    if(canLookTalk)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评衣裳或陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
+    if(canLookTalk)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
@@ -2425,7 +2359,6 @@ const Game={
     const settle=p=>{
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
       p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
-      p._outfitGuest=lookSmallTalk?lookGuest:null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -3085,7 +3018,6 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     this.openDisplayTalk(p._displayGuest,sc.where);
-    if(!sceneCtx.displayTalk)this.openOutfitTalk(p._outfitGuest);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
     this.recordNpcRumor(sc,null,p,0);
     $('#chatview').classList.add('on');
@@ -3162,18 +3094,6 @@ const Game={
     sceneCtx.displayTalk=talk;
     this.showLookTalk(talk,`${dispName(who)}留意到你陈设的${talk.name}。`);
   },
-  openOutfitTalk(guest){
-    if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
-    const who=canonicalSceneWho(guest);
-    if(!who||who!==sceneCtx.who||!isConsortNpc(who,state.npcs?.[who]))return;
-    const book=ensureXunBook();
-    if(book.outfitOffered)return;
-    const talk=outfitVisitTalk(who);
-    if(!talk)return;
-    book.outfitOffered=true;
-    sceneCtx.outfitTalk=talk;
-    this.showLookTalk(talk,`${dispName(who)}留意到你穿的${talk.name}。`);
-  },
   showLookTalk(talk,notice){
     this.bubble('sys','',notice);
     this.recordLine('sys',notice);
@@ -3183,7 +3103,7 @@ const Game={
   },
   settleLookTalk(payload){
     if(!sceneCtx||sceneCtx.lookPaid||disguiseActive(state))return;
-    const talks=[sceneCtx.displayTalk,sceneCtx.outfitTalk].filter(t=>t?.answered&&!relIsHatred(t.who));
+    const talks=[sceneCtx.displayTalk].filter(t=>t?.answered&&!relIsHatred(t.who));
     const talk=talks.sort((a,b)=>b.bonus-a.bonus)[0];
     if(!talk)return;
     sceneCtx.lookPaid=true;
@@ -3192,7 +3112,7 @@ const Game={
     if(gain<=0)return;
     withDeltas(()=>relSetNum(talk.who,before+gain));
     syncSkillIntel(state);
-    const source=talk===sceneCtx.outfitTalk?'穿戴':'陈设';
+    const source='陈设';
     const line=`${source} · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
     this.bubble('sys','',line);
     payload.changes=(Array.isArray(payload.changes)?payload.changes:[]).concat(line);
@@ -3202,7 +3122,7 @@ const Game={
     const fixed=npcLifeFixed(sceneCtx?.lifeMeeting?.fixed);
     const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
-    const talks=[sceneCtx?.displayTalk,sceneCtx?.outfitTalk].filter(Boolean);
+    const talks=[sceneCtx?.displayTalk].filter(Boolean);
     const list=(fixedOptions||options||[]).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
     for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)list.push({text:talk.reply});
     if(sceneCtx){
@@ -3487,7 +3407,7 @@ const Game={
         return;
       }
       phase='EVENT_CHOICE';
-      const talk=[sceneCtx?.displayTalk,sceneCtx?.outfitTalk].find(t=>t?.reply===choice);
+      const talk=[sceneCtx?.displayTalk].find(t=>t?.reply===choice);
       if(talk&&(parts?.length||narr||sc.line))talk.answered=true;
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
@@ -3708,7 +3628,7 @@ const Game={
       :(sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
       :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
-    const lookNote=sceneCtx.displayTalk||sceneCtx.outfitTalk?'品评衣裳与陈设的额外好感由前端另结，请勿在回写中重复加好感。':'';
+    const lookNote=sceneCtx.displayTalk?'品评陈设的额外好感由前端另结，请勿在回写中重复加好感。':'';
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场已赠出并当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」`).join('、')}——这些赠礼的关系/恩宠与任务变化已在前端入账，收场时不得重复计算；若赠礼已使剧情账条目条件满足而尚未改 stage，收场时补写 plots 兑现。`
       :'';
@@ -3961,7 +3881,7 @@ const Game={
   maybeIncomingVisit(){ // 旬中来客：每次行动收尾掷一回（本旬尚无戏、尚未来客），越到后半晌越容易有人找上门
     if(!state||phase!=='FOCUS_SELECT')return false;
     if(sceneCtx||currentEvent)return false;
-    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','promoteModal','errModal','dressModal','palaceNewsModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
+    if(['busyModal','actModal','incidentModal','questModal','dawnModal','collapseModal','restModal','tutorialModal','promoteModal','errModal','palaceNewsModal'].some(id=>{const el=document.getElementById(id);return el&&el.classList.contains('on')}))return false;
     if(rankLadder(state).windowOpen&&this.seekPromotion())return true;
     const meta=ensurePlotMeta();
     if(meta.visitThisTurn===state.turn||meta.midVisitDone===state.turn)return false;
@@ -4127,88 +4047,10 @@ const Game={
     const obj={name:it.name,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
     if(it.effect)obj.effect=it.effect;
     if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
-    if(it.kind==='布料')Object.assign(obj,{mat:true,matKind:'衣料',color:it.color,texture:it.texture});
     addToInventory([obj]);
     logXunAction(`采买·${it.name}`);
     persistCurrent();markSafe();UI.updateStatusbar();UI.renderSheet('采买详情',i);
     toast(`已购「${it.name}」，${it.price} 两，即刻入囊`);
-  },
-  /* 尚衣局制衣 */
-  openTailor(){
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(this._place!=='shangyi'){toast('制衣须往尚衣局');return}
-    tailorSel={fabric:null,thread:null,tags:[]};
-    UI.openSheet('尚衣局');
-  },
-  tailorPick(kind,index){
-    if(!state)return;
-    const items=kind==='fabric'?tailorFabrics():tailorThreads();
-    const item=items[index];
-    if(!item)return;
-    tailorSel[kind]=tailorSel[kind]===item?null:item;
-    UI.renderSheet('尚衣局');
-  },
-  tailorTag(t){
-    const tags=tailorSel.tags;
-    if(tags.includes(t))tailorSel.tags=tags.filter(x=>x!==t);
-    else{
-      if(tags.length>=2){toast('风格至多两项');return}
-      if(!Appearance.tagsOk([...tags,t])){toast('这两项风格相悖，另选一样');return}
-      tailorSel.tags=[...tags,t];
-    }
-    UI.renderSheet('尚衣局');
-  },
-  async tailorMake(){
-    if(!state||phase!=='FOCUS_SELECT')return;
-    if(abortCtrl){toast('已有请求正在进行，稍候再制');return}
-    const s=state,p=s.protagonist,turn=s.turn,epoch=runEpoch;
-    const cands=Appearance.tailorCandidates(p);
-    if(!cands.length){UI.actResult('尚衣局 · 制衣','库里暂时没有可裁的新样式，改日再来。',[]);return}
-    const fabric=tailorFabrics().find(f=>f===tailorSel.fabric);
-    const thread=tailorThreads().find(f=>f===tailorSel.thread);
-    if(!fabric){toast('先择一匹布料');return}
-    if(!thread){toast('先择一束绣线');return}
-    const tags=tailorSel.tags.slice();
-    if(!tags.length){toast('先择一两样风格');return}
-    if((Number(s.energy)||0)<TAILOR_ENERGY){toast(`精力不足：制衣要耗 ${TAILOR_ENERGY} 精力`);return}
-    const dup=Appearance.allItems().find(it=>(it.slot==='top'||it.slot==='bottom')&&Appearance.owned(p,it.id)&&it.color===fabric.color&&tailorSameTags(it.tags,tags));
-    if(dup){ // 同色同风格皆已有：女官劝退，不耗料不耗精力
-      UI.actResult('尚衣局 · 制衣',`${consortHonorific(state.protagonist.rank)}已经有这样的衣服了（${dup.name}）。宫中向来崇尚节俭，何必制两身一样的衣服——不若另选些颜色或花样。`,[]);
-      return;
-    }
-    UI.showBusy('裁衣中','尚衣局的女官捧着料子与绣线，正比着花样裁衣……',true);
-    const best=Math.max(...cands.map(it=>tailorScore(it,fabric,tags)));
-    const matches=cands.filter(it=>tailorScore(it,fabric,tags)===best);
-    const input={fabric:{name:fabric.name,color:fabric.color,texture:fabric.texture},thread:thread.name,tags,candidates:matches.map(it=>({id:it.id,name:it.name,slot:it.slot,color:it.color,tags:it.tags}))};
-    const msg='请按规则从候选里挑一件最相称的新衣。输入：'+JSON.stringify(input);
-    let picked=null;
-    try{
-      const raw=await callModel(msg,{messages:[{role:'system',content:TAILOR_SYSTEM},{role:'user',content:msg}],maxTokens:120,expect:'tailor'});
-      const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
-      const id=String((JSON.parse(raw.slice(a,b+1))||{}).id||'');
-      picked=matches.find(it=>it.id===id)||null;
-    }catch(e){picked=null}
-    if(state!==s||runEpoch!==epoch)return;
-    UI.hideBusy();
-    if(s.turn!==turn||!tailorFabrics().includes(fabric)||!tailorThreads().includes(thread)||(Number(s.energy)||0)<TAILOR_ENERGY){
-      toast('衣料、绣线或精力有变，请重新选料');return;
-    }
-    picked=picked||matches[0];
-    if(Appearance.owned(p,picked.id))return;
-    consumeInventoryRef(fabric);
-    consumeInventoryRef(thread);
-    s.energy=Math.max(0,Math.round((Number(s.energy)||0)-TAILOR_ENERGY));
-    Appearance.grant(p,picked.id);
-    (p.wardrobeFabrics??={})[picked.id]={color:fabric.color,texture:fabric.texture};
-    if(typeof logXunAction==='function')logXunAction('制衣·'+picked.name);
-    persistCurrent();markSafe();UI.updateStatusbar();
-    tailorSel.fabric=tailorSel.thread=null;
-    UI.actResult('尚衣局 · 制衣',`女官量了尺寸，比着料子裁出一件「${picked.name}」。${picked.intro?`\n${picked.intro}。`:''}`,[
-      `新衣入柜：${picked.name}（${(picked.tags||[]).join(' · ')}）`,
-      `衣料：${fabric.color} · ${fabric.texture}；耗 ${fabric.name}一匹、${thread.name}一束 · 精力 −${TAILOR_ENERGY}`
-    ]);
-    if($('#sheet').classList.contains('on'))UI.renderSheet('尚衣局');
   },
   toggleEquip(i){ // 长期之物：启用（随身佩戴）／收存（停用效用）；不耗件数、不占回合
     const it=(state.inventory||[])[i];if(!it||!it.durable)return;
@@ -5587,7 +5429,6 @@ if(window.visualViewport){
 }
 window.addEventListener('resize',()=>{
   UI.layoutHotspots();
-  if($('#dressing').open)UI.paintDressing();
 });
 /* 开屏主菜单：继续 / 开新档 / 设置（不再自动进入） */
 (function(){

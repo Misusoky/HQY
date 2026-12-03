@@ -74,11 +74,6 @@ const UI={
       el.style.left=px+'px';
       el.style.top=py+'px';
     });
-    const allowance=$('#hsAllowance'),dressing=$('#hsDressing');
-    const allowanceY=parseFloat(allowance.style.top);
-    if(Math.abs(parseFloat(dressing.style.top)-allowanceY)<64){
-      dressing.style.top=(allowanceY>=minY+64?allowanceY-64:allowanceY+64)+'px';
-    }
   },
   goHome(){ // 住处即全部主界面：无第二层视图可退
     const ae=document.activeElement;
@@ -1379,7 +1374,6 @@ const UI={
     else if(name==='手作')B.innerHTML=this.sheetCraft();
     else if(name==='手作结果')B.innerHTML=this.sheetCraftResult();
     else if(name==='小厨房')B.innerHTML=this.sheetKitchen();
-    else if(name==='尚衣局')B.innerHTML=this.sheetTailor();
     else if(name==='小厨房结果')B.innerHTML=this.sheetCookResult();
     else if(name==='物品详情')B.innerHTML=this.sheetItemDetail(param);
     else if(name==='陈设住处')B.innerHTML=this.sheetRoomDisplay(param);
@@ -1509,236 +1503,6 @@ const UI={
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
     return portrait+this.splitPanes('状态',panes);
-  },
-  /* 梳妆 */
-  openDressing(){
-    const player=state?.protagonist;
-    const dialog=$('#dressing');
-    if(!player||dialog.open)return;
-    const draft=this.dressingDraft={player,outfit:Appearance.outfitFor(player),slot:null};
-    $('#dressingPortrait').classList.remove('ready');
-    const empty=!Appearance.allItems().length;
-    $('#dressingSave').disabled=true;
-    $('#dressingSave').hidden=empty;
-    $('#dressing .dressing-clear').hidden=empty;
-    $('#dressing .dressing-error').hidden=true;
-    $('#dressingMenu').hidden=empty;
-    if(!empty)this.showDressingMenu();
-    dialog.showModal();
-    // 先让梳妆页绘出第一帧，再合成立绘，避免图层已缓存时挤在同一帧。
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.paintDressing();
-    else requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      if(dialog.open&&this.dressingDraft===draft)this.paintDressing();
-    }));
-  },
-  toggleDressingFitting(){
-    const draft=this.dressingDraft;
-    if(!draft||draft.player!==state?.protagonist)return;
-    const savedOutfit=draft.outfitBeforeFitting;
-    this.dressingDraft={
-      ...draft,
-      outfit:savedOutfit||draft.outfit,
-      outfitBeforeFitting:savedOutfit?null:draft.outfit
-    };
-    this.showDressingMenu();
-    $('#dressingMenu [data-slot]').focus({preventScroll:true});
-    this.paintDressing();
-  },
-  clearDressingOutfit(button){
-    const draft=this.dressingDraft;
-    if(!draft||draft.player!==state?.protagonist)return;
-    draft.outfit={};
-    this.showDressingMenu(draft.slot);
-    button.focus({preventScroll:true});
-    this.paintDressing();
-  },
-  showDressingMenu(slotId){
-    const draft=this.dressingDraft;
-    if(!draft)return;
-    const menu=$('#dressingMenu');
-    const slot=Appearance.slots.find(s=>s.id===slotId);
-    const previous=draft.slot;
-    draft.slot=slot?.id||null;
-    draft.preview=null; // 换菜单即收起详情卡
-    const pop=$('#dressPop');
-    if(pop)pop.hidden=true;
-    menu.classList.toggle('is-inventory',!!slot);
-    menu.dataset.slot=draft.slot||'';
-    menu.setAttribute('aria-label',slot?.label||'梳妆菜单');
-    const fitting=!!draft.outfitBeforeFitting;
-    $('#dressingTitle').textContent=fitting?'试穿':'梳妆';
-    $('#dressingSave').textContent=fitting?'退出试穿':'整衣';
-    if(slot){
-      const headSlot=slot.id==='head';
-      const choices=fitting?slot.items:(headSlot?slot.items:slot.items.filter(item=>Appearance.owned(draft.player,item.id)));
-      menu.innerHTML=`<button type="button" class="dressing-menu-title" aria-label="返回梳妆分类" onclick="UI.showDressingMenu()">‹ ${slot.label}</button>`+choices.map(item=>{
-        const locked=!fitting&&!Appearance.owned(draft.player,item.id);
-        const usable=fitting||Appearance.allowed(item,draft.player);
-        return `
-        <button type="button" class="dressing-item${locked?' locked':''}" data-item="${item.id}" aria-pressed="${draft.outfit[slot.id]===item.id}"
-          ${(!locked&&!usable)?'disabled':''} onclick="UI.pickDressing(this)">
-          <img src="${Appearance.thumbnail(item.id)}" alt="" decoding="async"><span>${item.name}</span><span class="dressing-worn">试穿中</span>${locked?'<span class="dressing-lock">未解锁</span>':''}
-        </button>`}).join('');
-    }else{
-      menu.innerHTML=Appearance.slots.filter(({items})=>items.length).map(({id,label})=>`
-        <button type="button" class="dressing-tab" data-slot="${id}" onclick="UI.showDressingMenu(this.dataset.slot)">${label}</button>`).join('');
-      if(!fitting)menu.insertAdjacentHTML('beforeend','<button type="button" class="dressing-tab" onclick="UI.toggleDressingFitting()">全部试穿</button>');
-    }
-    menu.scrollTop=0;
-    if(previous!==draft.slot&&matchMedia('(prefers-reduced-motion: no-preference)').matches){
-      menu.getAnimations().forEach(animation=>animation.cancel());
-      menu.animate([{opacity:.65,transform:'translateX(5px)'},{opacity:1,transform:'none'}],{duration:160,easing:'ease-out'});
-    }
-    if(previous||slot){
-      const selected=slot?menu.querySelector('[aria-pressed="true"]')||menu.querySelector('.dressing-menu-title'):menu.querySelector(`[data-slot="${previous}"]`);
-      selected?.focus({preventScroll:true});
-    }
-  },
-  backDressing(){ // 「‹ 返回」一次到位回住处；主菜单点空白回不去
-    $('#dressing').close();
-  },
-  dressingStepBack(){ // 空白处（含立绘与菜单空当）：先关详情卡，再回服饰主菜单；主菜单不再后退
-    const draft=this.dressingDraft;
-    if(!draft)return;
-    if(draft.preview){
-      draft.preview=null;
-      const pop=$('#dressPop');
-      if(pop)pop.hidden=true;
-      $('#dressingMenu').querySelectorAll('.previewing').forEach(b=>b.classList.remove('previewing'));
-      return;
-    }
-    if(draft.slot)this.showDressingMenu();
-  },
-  clearDressing(){
-    if($('#dressing').open)return;
-    this.dressingDraft=null;
-    flushQuestQueue();
-  },
-  dressPopHtml(item){ // 部件详情卡：标签、简介、品阶各占一行；未解锁发饰另示价银与解锁
-    const player=this.dressingDraft?.player;
-    const tier=Appearance.hairTier(item);
-    const owned=Appearance.owned(player,item.id);
-    const fabric=player?.wardrobeFabrics?.[item.id];
-    const rows=[['标签',(item.tags||[]).join(' · ')],['简介',item.intro],
-      ['品阶',tier?`${tier.label} · ${tier.rank}以上`:Appearance.rangeText(item)],
-      ['衣料',fabric?`${fabric.color} · ${fabric.texture}`:''],
-      ['价银',tier&&!owned?`${tier.price} 两`:'']].filter(r=>r[1]);
-    let action='';
-    if(tier&&!owned){
-      const ready=Appearance.hairTierReady(item,player);
-      action=`<button type="button" class="minibtn dress-unlock" onclick="UI.unlockDressing('${item.id}')" ${ready?'':'disabled'}>解锁 · ${tier.price} 两</button>`;
-    }
-    return `<div class="dress-pop-name">${esc(item.name)}</div>`+rows.map(r=>`<div class="dress-pop-row"><span class="dress-pop-label">${r[0]}</span><span>${esc(r[1])}</span></div>`).join('')+action;
-  },
-  pickDressing(btn){
-    const draft=this.dressingDraft;
-    if(!draft||draft.player!==state?.protagonist)return;
-    const slot=Appearance.slots.find(s=>s.id===draft.slot);
-    const item=slot?.items.find(i=>i.id===btn.dataset.item);
-    if(!item)return;
-    const fitting=!!draft.outfitBeforeFitting;
-    const locked=slot.id==='head'&&!Appearance.owned(draft.player,item.id);
-    if(!fitting&&!locked&&!Appearance.allowed(item,draft.player))return;
-    if(draft.preview!==item.id){ // 第一次点：对应小图左方亮出详情卡，再点一次才上身
-      draft.preview=item.id;
-      const pop=$('#dressPop');
-      if(pop){
-        pop.innerHTML=this.dressPopHtml(item);
-        pop.hidden=false;
-        const sr=pop.parentElement.getBoundingClientRect(),br=btn.getBoundingClientRect();
-        const half=pop.offsetHeight/2;
-        pop.style.setProperty('--detail-y',Math.max(half+6,Math.min(sr.height-half-6,br.top-sr.top+br.height/2))+'px'); // 与小图平齐，不出舞台
-      }
-      $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>b.classList.toggle('previewing',b===btn));
-      return;
-    }
-    if(!fitting&&locked)return; // 未解锁的发饰只看详情，不上身
-    if(draft.outfit[slot.id]===item.id)return; // 已穿在身上
-    draft.outfit={...draft.outfit,[slot.id]:item.id};
-    $('#dressingMenu').querySelectorAll('[data-item]').forEach(b=>{b.setAttribute('aria-pressed',String(b===btn));b.classList.remove('previewing')});
-    this.paintDressing();
-  },
-  unlockDressing(id){ // 发饰：位份够档、银两够价，即买即入柜，不耗精力不占回合
-    const draft=this.dressingDraft,p=state?.protagonist;
-    if(!draft||!p||draft.player!==p)return;
-    if(typeof phase!=='undefined'&&phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const item=Appearance.byId(id),tier=Appearance.hairTier(item);
-    if(!item||!tier||Appearance.owned(p,id))return;
-    if(!Appearance.hairTierReady(item,p)){toast(`位份未至：${item.name}需${tier.rank}以上`);return}
-    const silver=Number(p.silver)||0;
-    if(silver<tier.price){toast(`银两不足：${item.name}需 ${tier.price} 两`);return}
-    p.silver=silver-tier.price;
-    Appearance.grant(p,id);
-    if(typeof ensureXunBook==='function')ensureXunBook();
-    if(typeof logXunAction==='function')logXunAction(`置办头面·${item.name}`);
-    persistCurrent();markSafe();UI.updateStatusbar();
-    toast(`已解锁「${item.name}」，银两 −${tier.price}`);
-    draft.preview=null;
-    const pop=$('#dressPop');
-    if(pop)pop.hidden=true;
-    const menu=$('#dressingMenu'),scroll=menu?menu.scrollTop:0;
-    this.showDressingMenu('head');
-    if(menu)menu.scrollTop=scroll;
-    const btn=menu&&menu.querySelector(`[data-item="${id}"]`);
-    if(btn)this.pickDressing(btn);
-    this.paintDressing();
-  },
-  async paintDressing(){
-    const draft=this.dressingDraft;
-    if(!draft)return;
-    const {outfit}=draft;
-    const save=$('#dressingSave'),error=$('#dressing .dressing-error');
-    const character=$('#dressingTraits');
-    character.textContent=Appearance.outfitDetails(draft.player,outfit).map(it=>it.label).join(' · ');
-    character.hidden=!character.textContent;
-    const current=()=>$('#dressing').open&&this.dressingDraft===draft&&draft.outfit===outfit&&draft.player===state?.protagonist;
-    save.disabled=!draft.outfitBeforeFitting;error.hidden=true;
-    try{
-      const portrait=$('#dressingPortrait');
-      if(await Appearance.paintPreview(outfit,portrait,current)&&current()){
-        portrait.classList.add('ready');
-        save.disabled=!draft.outfitBeforeFitting&&!Appearance.isCompleteOutfit(outfit);
-      }
-    }catch(e){if(current())error.hidden=false}
-  },
-  confirmDressing(){
-    const draft=this.dressingDraft;
-    if(!draft||draft.player!==state?.protagonist||$('#dressingSave').disabled)return;
-    if(draft.outfitBeforeFitting){this.toggleDressingFitting();return}
-    const outfit=draft.outfit;
-    if(Game.wearAppearance(outfit)){
-      $('#dressing').close();
-      Game.dressReview(outfit); // 保存后请女官品评；评语失败不碍整衣
-    }else{
-      draft.outfit=Appearance.outfitFor(draft.player,draft.outfit);
-      this.showDressingMenu(draft.slot);
-      this.paintDressing();
-    }
-  },
-  dressVerdict(text,meta){ // 品衣评语弹窗：评语在上，身上部件小字在下
-    const names=((meta&&meta.items)||[]).map(x=>x.name).join(' · ');
-    $('#dressBody').innerHTML=this.markHtml(`<div class="dress-verdict">${esc(text)}</div>${names?`<div class="dress-verdict-items">${esc(names)}</div>`:''}`);
-    $('#dressModal').classList.add('on');
-  },
-  /* 尚衣局制衣 */
-  sheetTailor(){
-    if(!Appearance.tailorCandidates(state.protagonist).length){
-      return '<div class="sec"><div class="sheet-note">库里暂时没有可裁的新样式，改日再来。</div></div>';
-    }
-    const fabrics=tailorFabrics(),threads=tailorThreads(),sel=tailorSel;
-    const chip=(kind,index,item,sub)=>`<button type="button" class="tailor-chip${sel[kind]===item?' on':''}" onclick="Game.tailorPick('${kind}',${index})">${esc(item.name)}${sub?`<span>${esc(sub)}</span>`:''}</button>`;
-    const fabricSec=fabrics.length
-      ?`<div class="tailor-grid">${fabrics.map((f,i)=>chip('fabric',i,f,`${f.color} · ${f.texture} · ${f.count} 匹`)).join('')}</div>`
-      :'<div class="sheet-note">尚无衣料。</div>';
-    const threadSec=threads.length
-      ?`<div class="tailor-grid">${threads.map((t,i)=>chip('thread',i,t,`${t.count} 束`)).join('')}</div>`
-      :'<div class="sheet-note">囊中并无绣线；月份例的手作料里常有。</div>';
-    const tagSec=`<div class="tailor-grid">${Appearance.TAGS.map(t=>`<button type="button" class="tailor-chip${sel.tags.includes(t)?' on':''}" onclick="Game.tailorTag('${t}')">${t}</button>`).join('')}</div>`;
-    return `<div class="sec"><div class="sec-cap">衣料 · 择一匹</div>${fabricSec}</div>
-      <div class="sec"><div class="sec-cap">绣线 · 择一</div>${threadSec}</div>
-      <div class="sec"><div class="sec-cap">风格 · 至多两项，须不相悖</div>${tagSec}</div>
-      <div class="sec"><button class="btn btn-primary" style="width:100%" onclick="Game.tailorMake()">制衣 · 精力${TAILOR_ENERGY}</button>
-      <div class="sheet-note">已有同色同风格的衣服时，女官劝你另选，不耗料子。</div></div>`;
   },
   rankPaneHtml(){ // 晋位：四样之资任凑 N 项；窗口与破格写清楚
     const L=rankLadder(state);
@@ -2007,7 +1771,6 @@ const UI={
       medicine:'还没有药材。',
       flower:'还没有花料。',
       ingredient:'还没有食材。',
-      fabric:'还没有衣料。'
     };
     const matTab=MAT_TABS.has(bagPane);
     const list=rows.filter(x=>x.k===bagPane).map(({it,i})=>{
@@ -2021,10 +1784,9 @@ const UI={
       const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
-        :bagPane==='fabric'?`${it.color} · ${it.texture}`
         :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
         :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
-      const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?(bagPane==='fabric'?esc(it.count)+' 匹':'×'+esc(it.count)):'已典出');
+      const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
     return h+`<div class="sheet-split"><div class="sheet-snav bag-nav" data-slide-tabs>${tabs}</div><div class="sheet-spane">
@@ -2122,11 +1884,9 @@ const UI={
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
-    const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材',fabric:'衣料'}[it.bag||itemKindOf(it)]||'剧情';
+    const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材'}[it.bag||itemKindOf(it)]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
-    const matRow=it.matKind==='衣料'
-      ?wide('颜色',it.color)+wide('质地',it.texture)
-      :(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
@@ -2152,7 +1912,7 @@ const UI={
       ${cat.kind?`<div class="itemrow"><span>类别</span><span class="cnt">${cat.kind==='durable'?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>`:''}
       <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
       ${craftedBlock}
-      ${it.durable?'':`<div class="itemrow"><span>${it.matKind==='衣料'?'匹数':'件数'}</span><span class="cnt num">${it.matKind==='衣料'?esc(it.count)+' 匹':'×'+esc(it.count)}</span></div>`}
+      ${it.durable?'':`<div class="itemrow"><span>${'件数'}</span><span class="cnt num">${'×'+esc(it.count)}</span></div>`}
       ${it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}
       ${it.durable?`<div class="itemrow"><span>状态</span><span class="cnt">${it.equipped!==false?'佩戴中 · 效用生效':'已收存 · 效用暂停'}</span></div>`:''}
       ${it.note?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">备注</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(it.note)}</span></div>`:''}
@@ -2386,7 +2146,7 @@ const UI={
     return `<div class="sec"><div class="sec-cap">宫市 · 采买</div>
       <div class="sheet-note" style="margin:0">囊中银两 <b class="num">${esc(p.silver??0)}</b> 两 · 货色每月初入新，本月这单采买回来便不再变动</div></div>
       <div class="sec">${list||'<div class="sheet-note">本月货色未至，稍后再来。</div>'}</div>
-      <div class="sheet-note">整匹布归衣料，香料与药材可用于手作。</div>`;
+      <div class="sheet-note">香料与药材可用于手作。</div>`;
   },
   sheetMarketDetail(i){
     const m=state.market;
@@ -2405,7 +2165,6 @@ const UI={
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫市</button>
       <div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       <div class="itemrow"><span>品类</span><span class="cnt">${esc(it.kind)}${it.mat?' · 净材料':''}</span></div>
-      ${it.kind==='布料'?wide('颜色',fabricColorOf(it.color||it.name))+wide('质地',fabricTextureOf(it.texture||it.name)):''}
       <div class="itemrow"><span>品相</span><span class="cnt">${esc(it.tier)}</span></div>
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
