@@ -401,6 +401,21 @@ button.itemrow .go{flex:none;margin-left:8px;font-size:11px;color:var(--gold);le
 button.itemrow>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-note{margin-top:18px;font-size:12px;color:var(--ink-soft);line-height:1.7}
+.hospital-summary,.hospital-record{padding:12px 14px;border:1px solid var(--line);border-radius:2px;background:var(--card)}
+.hospital-heading,.hospital-action{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.hospital-summary .meter-track{height:5px;margin-top:9px}
+.hospital-summary .meter-fill{background:var(--cinnabar)}
+.hospital-heading strong{font-size:16px}
+.hospital-heading small,.hospital-record .hospital-heading>span{font-size:13px;color:var(--ink-soft);font-weight:normal}
+.hospital-note{font-size:14px;color:var(--ink-soft);line-height:1.7;margin:6px 0}
+.hospital-note strong{color:var(--ink)}
+.hospital-action{width:100%;min-height:44px;padding:8px 12px;margin-top:6px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);text-align:left;color:var(--ink)}
+.hospital-action small{font-size:13px;color:var(--ink-soft)}
+.hospital-action.is-primary{background:var(--action);border-color:var(--action);color:#fff8ed}
+.hospital-action.is-primary small{color:inherit}
+.hospital-action:disabled{background:var(--paper-deep);border-color:var(--line);color:var(--ink-soft)}
+.hospital-record{margin-top:8px}
+.hospital-record p{font-size:14px;line-height:1.7;margin:4px 0 0}
 .destinycard{display:block;width:100%;text-align:left;background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;padding:10px 12px;margin:6px 0;font:inherit;color:inherit;line-height:1.75;cursor:pointer}
 .destinycard:hover{border-color:var(--gold)}
 .destinycard.sel{border-color:var(--cinnabar);box-shadow:inset 0 0 0 1px rgba(166,58,46,.45)}

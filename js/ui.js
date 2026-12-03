@@ -668,7 +668,7 @@ const UI={
     const caseOpen=hospital?.case&&hospital.case.stage!=='closed';
     const review=hospital?.review;
     const waiting=t=>(state.turn||0)>=t?'已到期':'第 '+xunNoOf(t)+' 旬';
-    const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${hospital.case.stage==='clue'?'待核查':waiting(hospital.case.due)}</span><span class="go">详情 ›</span></button>`:'')
+    const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();
     const caseArchive=closedCases.length?`<details class="sec"><summary>已结份例案</summary>
@@ -1321,6 +1321,7 @@ const UI={
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
+    else if(name==='拜访太医')B.innerHTML='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+this.sheetVisit('医');
     else if(name==='个人脉案')B.innerHTML=this.sheetHospitalRecords();
     else if(name===HOSPITAL_CASE.title)B.innerHTML=this.sheetHospitalCase();
     else if(name==='马球场')B.innerHTML=this.sheetHorse();
@@ -1726,27 +1727,50 @@ const UI={
   },
   sheetHospital(){
     const h=hospitalState(),care=hospitalCare(),turn=Number(state.turn)||0;
-    const disabled=phase!=='FOCUS_SELECT'||!!disguiseActive(state);
+    const disguised=!!disguiseActive(state);
+    const disabled=phase!=='FOCUS_SELECT'||disguised;
     const examined=h.examined===turn,treated=h.treated===turn;
-    const doctor=hospitalPhysicians()[0]||'当值太医';
-    const button=(text,detail,action,off)=>`<button class="itemrow" onclick="Game.hospitalAction('${action}')" ${disabled||off?'disabled':''}><span>${text}</span><span class="cnt">${detail}</span></button>`;
-    const treatment=treated?'本旬已领':care.gain?`${HOSPITAL_TREATMENT.silver} 两 · 气血 +${care.gain}`:'气血已足';
-    const review=h.review&&!h.review.done?button(esc(h.review.title),turn<h.review.due?'第 '+xunNoOf(h.review.due)+' 旬':'可复诊','review',turn<h.review.due):'';
+    const doctor=dispName(hospitalPhysicians()[0]||'当值太医');
+    const lowSilver=Number(state.protagonist.silver||0)<HOSPITAL_TREATMENT.silver;
+    const treatment=treated?'本旬已领药':!care.gain?'气血已足，无须领药':!examined?'先请脉，再领药':
+      lowSilver?`需 ${HOSPITAL_TREATMENT.silver} 两，银两不足`:`${HOSPITAL_TREATMENT.silver} 两 · 气血 +${care.gain}`;
+    const review=h.review&&!h.review.done?h.review:null;
+    const reviewReady=!!review&&turn>=review.due;
     const back=this.sheetStack.length?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
-    return back+`<div class="sec"><div class="sec-cap">问医求药</div>
-      <div class="itemrow"><span>气血</span><span class="cnt">${care.qi}/${care.cap}</span></div>
-      ${button('请脉',examined?'本旬已诊':esc(dispName(doctor)),'examine',examined)}
-      ${examined?`<div class="sheet-note">${esc(care.advice)}</div>`:''}
-      ${button('领药调养',treatment,'treat',!examined||treated||!care.gain||Number(state.protagonist.silver||0)<HOSPITAL_TREATMENT.silver)}
-      ${review}
-      <button class="itemrow" onclick="UI.goSheet('个人脉案')"><span>个人脉案</span><span class="go">查看 ›</span></button>
-      ${h.case?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="go">${h.case.stage==='closed'?'已结案':'详情 ›'}</span></button>`:''}
-      </div>`+this.sheetVisit('医');
+    const pct=care.cap>0?clamp01_100(care.qi/care.cap*100):0;
+    return back+`<div class="hospital-summary">
+      <div class="hospital-heading"><span>你的气血</span><strong class="num">${care.qi} <small>／上限 ${care.cap}</small></strong></div>
+      <div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:${pct}%"></span></div>
+      </div>
+      <div class="sec"><div class="sec-cap">本旬诊疗</div>
+      ${disguised?'<div class="hospital-note">易容期间，须恢复本来身份才能看诊。</div>':''}
+      ${reviewReady?this.hospitalActionRow(review.title,'已到复诊日','review',disabled,true):''}
+      ${h.review?.done&&h.records.some(row=>row.title===h.review.title&&row.time===fmtTime())?'<div class="hospital-note">本旬已复诊，结果已记入脉案。</div>':''}
+      ${examined?`<div class="hospital-note"><strong>本旬已诊脉</strong><div>${esc(care.advice)}</div></div>`:
+        this.hospitalActionRow('请脉看诊',doctor+' · 免费','examine',disabled,!reviewReady)}
+      ${this.hospitalActionRow('领药调养',treatment,'treat',disabled||!examined||treated||!care.gain||lowSilver,examined&&!reviewReady)}
+      ${review&&!reviewReady?this.hospitalActionRow(review.title,serialTimeText(xunSerial(state.time)+review.due-turn)+'起可复诊','review',true):''}
+      </div>
+      <div class="sec"><div class="sec-cap">查阅与往来</div>
+        <button class="itemrow" onclick="UI.goSheet('个人脉案')"><span>个人脉案</span><span class="cnt">诊疗记录</span><span class="go">›</span></button>
+        <button class="itemrow" onclick="UI.goSheet('拜访太医')"><span>拜访太医</span><span class="cnt">${focusEnergyCost('社交拜访')} 精力</span><span class="go">›</span></button>
+      </div>
+      ${h.case?`<div class="sec"><div class="sec-cap">药房案件</div><button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(h.case)}</span><span class="go">›</span></button></div>`:''}`;
+  },
+  hospitalActionRow(title,detail,action,disabled=false,primary=false){
+    return `<button class="hospital-action${primary&&!disabled?' is-primary':''}" onclick="Game.hospitalAction('${action}')" ${disabled?'disabled':''}>
+      <span>${esc(title)}</span><small>${esc(detail)}</small></button>`;
+  },
+  hospitalCaseStatus(c){
+    if(c.stage==='clue')return '待核查';
+    if(c.stage==='closed')return '已结案';
+    return (state.turn||0)>=c.due?'可交更正条':'等回音';
   },
   sheetHospitalRecords(){
-    const rows=hospitalState().records.map(row=>`<div class="sec"><div class="sec-cap">${esc(row.title)}</div><div class="itemrow"><span>${esc(row.doctor)}</span><span class="cnt">${esc(row.time)}</span></div><div class="sheet-note">${esc(row.text)}</div></div>`).join('');
-    return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>'+
-      (rows||'<div class="sheet-note">尚无脉案。</div>');
+    const rows=hospitalState().records.map(row=>`<article class="hospital-record"><div class="hospital-heading"><strong>${esc(row.title)}</strong><span>${esc(row.time)}</span></div>
+      <div class="hospital-note">${esc(row.doctor)}</div><p>${esc(row.text)}</p></article>`).join('');
+    return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+
+      (rows||'<div class="sheet-note">尚无诊疗记录。</div>');
   },
   sheetHospitalCase(){
     const c=hospitalState().case;
@@ -1755,17 +1779,19 @@ const UI={
     const disabled=phase!=='FOCUS_SELECT'||!!disguiseActive(state);
     const turn=Number(state.turn)||0;
     const clue='你请脉时瞧见，药房领用簿与脉案抄本记的日期相差一旬。院判请你核实后交回更正条。';
+    const progress=`<div class="sec"><div class="sec-cap">当前进展 · ${this.hospitalCaseStatus(c)}</div>`;
     if(c.stage==='clue'){
-      const routes=Object.entries(hospitalCaseOptions()).map(([id,route])=>`<button class="itemrow" onclick="Game.hospitalAction('${id}')" ${disabled||state.energy<route.cost?'disabled':''}><span>${route.label}</span><span class="cnt">${route.cost} 精力 · ${route.wait?'下旬回音':'本旬得信'}</span></button>`).join('');
-      return back+`<div class="sec"><div class="sheet-note">${clue}</div>${routes}</div>`;
+      const routes=Object.entries(hospitalCaseOptions()).map(([id,route])=>
+        this.hospitalActionRow(route.label,`${route.cost} 精力 · ${route.wait?'下旬有回音':'本旬有回音'}`,id,disabled||state.energy<route.cost)).join('');
+      return back+progress+`<p class="hospital-note">${clue}</p></div><div class="sec"><div class="sec-cap">选一种办法核查</div>${routes}</div>`;
     }
     const route=HOSPITAL_CASE.routes[c.route];
     if(!route)return back;
     const proof=(c.physician?dispName(c.physician)+'来回话。':'')+route.proof;
-    const result=c.stage==='closed'?'<div class="sheet-note">院判收了更正条，命人重抄存档，赏银六两。</div>':
-      turn<c.due?`<div class="itemrow"><span>${route.label}</span><span class="cnt">第 ${xunNoOf(c.due)} 旬回音</span></div>`:
-      `<button class="itemrow" onclick="Game.hospitalAction('closeCase')" ${disabled?'disabled':''}><span>交回更正条</span><span class="cnt">赏银 ${HOSPITAL_CASE.reward} 两</span></button>`;
-    return back+`<div class="sec"><div class="sheet-note">${turn>=c.due?esc(proof):clue}</div>${result}</div>`;
+    const result=c.stage==='closed'?'<p class="hospital-note">院判收了更正条，命人重抄存档，赏银六两。</p>':
+      turn<c.due?`<div class="itemrow"><span>${route.label}</span><span class="cnt">${esc(serialTimeText(xunSerial(state.time)+c.due-turn))}有回音</span></div>`:
+      this.hospitalActionRow('交回更正条',`赏银 ${HOSPITAL_CASE.reward} 两`,'closeCase',disabled,true);
+    return back+progress+`<p class="hospital-note">${turn>=c.due?esc(proof):clue}</p>${result}</div>`;
   },
   sheetVisit(kind){ // 出门拜访：kind='妃'（六宫）/'医'（太医院）/缺省=全部相识
     const npcs=state.npcs||{};
