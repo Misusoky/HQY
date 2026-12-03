@@ -7770,8 +7770,7 @@ const FRAME_ACTS={
   incense:{label:'寺观留名帖',desc:'上香时把她的名帖留在香案',
     body:d=>`往寺观上香，在香案或功德簿上留「${d.name}」的名帖，或替她捐一笔香火。写清庙里谁看见、记在何处；日后可被查证。`}
 };
-/* 宫城图各处的场景页：进门先看景，再择行事。底图在 assets/scenes/，缺图时退到御花园 */
-const PLACE_BG_FALLBACK='assets/scenes/garden.jpg';
+/* 宫城图各处的场景页：进门先看景，再择行事。底图在 assets/scenes/ */
 const PLACES={
   yangxin:{name:'养心殿',keys:['养心殿','御案','御书房'],bg:'assets/scenes/yangxin.jpg',acts:[
     {label:'求见',go:'visitNpc',arg:'皇帝',cost:20},
@@ -7789,7 +7788,7 @@ const PLACES={
   hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
     {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
   ]},
-  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/palace-office.jpg',fallback:'assets/scenes/hall.jpg',acts:[
+  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/palace-office.jpg',acts:[
     {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
     {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
     {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'}
@@ -7817,10 +7816,10 @@ const PLACES={
     {label:'子女',go:'openPlaceSheet',arg:'子女'},
     {label:'小厨房',go:'enterPlace',arg:'kitchen'}
   ]},
-  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',fallback:'assets/scenes/courtyard.jpg',back:'courtyard',acts:[
+  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[
     {label:'教养子女',go:'openPlaceSheet',arg:'子女'}
   ]},
-  kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',fallback:'assets/scenes/courtyard.jpg',back:'courtyard',acts:[
+  kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',back:'courtyard',acts:[
     {label:'下厨',go:'openKitchen'}
   ]}
 };

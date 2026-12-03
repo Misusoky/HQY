@@ -1388,7 +1388,7 @@ const Game={
     this._place=key;
     $('#mapview').classList.remove('on');
     $('#cityview').classList.remove('on');
-    $('#placeBg').style.backgroundImage=this.bgLayers(key);
+    $('#placeBg').style.backgroundImage=this.placeBgImage(key);
     this.renderPlaceActs();
     $('#placeview').classList.add('on');
     UI.syncGlobalBar();
@@ -1396,11 +1396,9 @@ const Game={
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     return placeKeyOfWhere(where);
   },
-  bgLayers(key){ // 场景页底图：本处 → 该处兜底 → 御花园，缺图时逐层落下
-    const p=PLACES[key];
-    if(!p)return `url("${PLACE_BG_FALLBACK}")`;
-    const mid=p.fallback&&p.fallback!==p.bg?`,url("${p.fallback}")`:'';
-    return `url("${p.bg}")${mid},url("${PLACE_BG_FALLBACK}")`;
+  placeBgImage(key){
+    const file=PLACES[key]?.bg;
+    return file?`url("${file}")`:'';
   },
   renderPlaceActs(){
     const p=PLACES[this._place];if(!p)return;
@@ -2575,7 +2573,7 @@ const Game={
   applySceneBg(where){
     if(this._place){ // 人在场景里：简报就压在这张景上；剧情确已换到别处才跟着换
       const key=this.placeKeyOf(where);
-      if(key&&key!==this._place)$('#placeBg').style.backgroundImage=this.bgLayers(key);
+      if(key&&key!==this._place)$('#placeBg').style.backgroundImage=this.placeBgImage(key);
       return;
     }
     const el=document.querySelector('.homebg');if(!el)return;
@@ -2583,22 +2581,16 @@ const Game={
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;
-    let bg='';
-    const key=this.placeKeyOf(where);
-    if(key)bg=this.bgLayers(key);
-    if(!bg){
-      const file=sceneBgFileOf(where,this.homeLocation());
-      if(file)bg=`url("${file}")`;
-    }
-    if(!bg&&this._place&&this._place!=='liugong')bg=this.bgLayers(this._place); // 人在某处场景页：沿用该处（六宫是宫道，不算场地）
-    if(!bg){ // 没写去处：与妃嫔相见按她的宫室，与皇嗣相见按子女房
+    let file=this.placeBgOf(where);
+    if(!file&&this._place!=='liugong')file=PLACES[this._place]?.bg; // 人在某处场景页：沿用该处（六宫是宫道，不算场地）
+    if(!file){ // 没写去处：与妃嫔相见按她的宫室，与皇嗣相见按子女房
       const who=sceneCtx&&sceneCtx.who;
-      if(isChamberWho(who))bg=`url("${CHAMBER_BG}")`;
-      else if(isHeirWho(who))bg=`url("${NURSERY_BG}")`;
+      if(isChamberWho(who))file=CHAMBER_BG;
+      else if(isHeirWho(who))file=NURSERY_BG;
     }
-    if(!bg&&this._place)bg=this.bgLayers(this._place);
-    if(!bg){el.classList.remove('on');el.style.removeProperty('--bg');return}
-    el.style.setProperty('--bg',bg);
+    if(!file)file=PLACES[this._place]?.bg;
+    if(!file){el.classList.remove('on');el.style.removeProperty('--bg');return}
+    el.style.setProperty('--bg',`url("${new URL(file,document.baseURI).href}")`);
     el.classList.add('on');
   },
   showIncident(p){ // 事发简报：说明发生了什么事，确认后进全屏对话应对
