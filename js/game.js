@@ -3162,11 +3162,12 @@ const Game={
       </div>`;
     const sch=sceneCtx?sceneCtx.scheme:null;
     const warn=sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
-    box.innerHTML=`<div class="cap">— 接话或行动 —</div>`+warn+
+    box.innerHTML=`<details class="chat-replies" open><summary>接话或行动</summary>
+      <div class="chat-reply-controls">`+warn+
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button>${interBtn}</div>`+
       interMenu+
-      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div>`;
+      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></details>`;
     this.renderActChip(); // 面板重绘后互动命令签仍在
   },
   playerSegs(text){ // 玩家气泡按现场对话渲染：括号/【】内是动作，括号外是当场说出口的话
