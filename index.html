@@ -24,20 +24,22 @@
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
   <div style="width:min(300px,80vw)">
-    <div id="startMainActions">
-      <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
-      <button class="btn btn-line" onclick="Game.showStartPath('paths')">开新档</button>
-      <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
-    </div>
-    <div id="startPathActions" hidden>
-      <button type="button" class="btn btn-primary" onclick="Game.askNewGame()">正常选秀</button>
-      <button type="button" class="btn btn-line" onclick="Game.showStartPath('special')">特殊剧情</button>
-      <button type="button" class="btn btn-ghost" onclick="Game.showStartPath('main')">返回</button>
-    </div>
-    <div id="startSpecialActions" hidden>
-      <button type="button" class="btn btn-primary" onclick="Game.askNewGame('heqin')">战败国公主 · 宁妃</button>
-      <button type="button" class="btn btn-ghost" onclick="Game.showStartPath('paths')">返回</button>
-    </div>
+    <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
+    <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
+    <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
+  </div>
+</section>
+
+<section id="screen-path" class="screen" aria-label="开局身世">
+  <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')">‹ 返回</button>
+  <div class="path-options" id="startPathActions">
+    <button type="button" class="path-card" onclick="Game.askNewGame()">选秀<br>入宫</button>
+    <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
+  </div>
+  <div class="path-options path-special" id="startSpecialActions" hidden>
+    <button type="button" class="path-card" onclick="Game.askNewGame('heqin')"><span>战败国<br>和亲公主</span><span class="path-name">闻人令仪</span></button>
+    <button type="button" class="path-card" disabled><span>青楼花魁</span><small>暂未开放</small></button>
+    <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
   </div>
 </section>
 

@@ -795,10 +795,15 @@ const Game={
     }else if(opening&&opening.phase==='interface')this._afterOpening();
     else if(!opening)this.showFamilyArrivals();
   },
-  showStartPath(page){
-    for(const [id,key] of [['startMainActions','main'],['startPathActions','paths'],['startSpecialActions','special']]){
-      const el=document.getElementById(id);if(el)el.hidden=key!==page;
-    }
+  showStartPath(page='paths'){
+    if(page==='main'){UI.show('#screen-start');return}
+    const special=page==='special';
+    const paths=$('#startPathActions'),specials=$('#startSpecialActions');
+    paths.hidden=special;
+    specials.hidden=!special;
+    $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
+    UI.show('#screen-path');
+    (special?specials:paths).querySelector('button').focus({preventScroll:true});
   },
   askNewGame(path){ // 选定路线后才确认覆盖本机进度
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
@@ -806,7 +811,7 @@ const Game={
     this.openCreator();
   },
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
-  backToStart(){this.showStartPath('main');UI.show('#screen-start')},
+  backToStart(){this.showStartPath()},
   startHeqinGame(){
     cancelInFlight();
     const previous=state,previousHistory=history;
@@ -819,7 +824,7 @@ const Game={
       persistCurrent();
     }catch(err){
       state=previous;history=previousHistory;
-      UI.show('#screen-start');toast('特殊开局未能载入，请稍后再试。');
+      this.showStartPath('special');toast('特殊开局未能载入，请稍后再试。');
       console.warn('[和亲开局]',err);
     }
   },

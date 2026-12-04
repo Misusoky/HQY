@@ -77,6 +77,20 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 #screen-start{position:relative;align-items:center;justify-content:flex-end;text-align:center;padding:calc(var(--sat) + 24px) 20px calc(var(--sab) + clamp(24px,5dvh,48px));background:url(../assets/ui/cover.jpg) center/cover no-repeat #261e1a}
 #screen-start::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 57%,rgba(28,20,16,.68))}
 #screen-start>*{position:relative;z-index:1}
+
+#screen-path{position:relative;align-items:center;justify-content:center;padding:calc(var(--sat) + 64px) var(--gutter) calc(var(--sab) + 64px);background:var(--grain),var(--paper);color:var(--ink)}
+.path-back{position:absolute;inset-block-start:calc(var(--sat) + 10px);inset-inline-start:var(--gutter);min-height:44px;padding:0 8px;color:var(--ink-soft)}
+.path-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,7vw,40px);width:min(100%,320px)}
+.path-special{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,3vw,18px);width:min(100%,460px)}
+.path-options[hidden]{display:none}
+.path-card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-width:0;min-height:clamp(148px,32dvh,242px);padding:10px 6px;background:var(--grain),var(--card);border:1px solid var(--line-strong);box-shadow:0 3px 8px rgba(54,40,28,.12);font-size:clamp(22px,6vw,32px);line-height:1.4;overflow-wrap:anywhere}
+.path-card::before{content:"";position:absolute;inset:5px;border:1px solid var(--line-gold);pointer-events:none}
+.path-special .path-card{font-size:clamp(17px,4.6vw,24px)}
+.path-card :is(small,.path-name){font-size:clamp(12px,3.6vw,16px);color:var(--ink-soft)}
+.path-card:disabled{opacity:.65}
+.path-card:not(:disabled):active{border-color:var(--cinnabar)}
+:is(.path-card,.path-back):focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
+
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border-radius:2px;font-size:15px;letter-spacing:.12em;text-indent:.12em;transition:border-color .2s,background .2s,box-shadow .2s,transform .1s}
 .btn-primary{background:var(--action);color:#fff8ed;border:1px solid var(--action)}
 .btn-primary :is(em,.em){color:inherit}
