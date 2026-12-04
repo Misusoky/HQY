@@ -4993,11 +4993,15 @@ function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知
   return '';
 }
 const PLAYER_AVATAR='assets/appearance/default-avatar.webp?v=22';
+const HEQIN_AVATAR='assets/avatars/ningfei.jpg';
 const PLAYER_AVATAR_CHOICES=avatarPoolOf('consort',true).filter(id=>!AVATAR_META[id].retired).map(AV);
 function selectedPlayerAvatar(p){return PLAYER_AVATAR_CHOICES.includes(p?.avatar)?p.avatar:''}
 function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
   const p=state?.protagonist;
-  if(p&&who&&who===p.name)return `<img class="av ${cls||''}" src="${selectedPlayerAvatar(p)||PLAYER_AVATAR}" alt="" decoding="async">`;
+  if(p&&who&&who===p.name){
+    const src=state.openingRoute?.id==='heqin'?HEQIN_AVATAR:(selectedPlayerAvatar(p)||PLAYER_AVATAR);
+    return `<img class="av ${cls||''}" src="${src}" alt="" decoding="async">`;
+  }
   const src=avatarOf(who);
   if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
