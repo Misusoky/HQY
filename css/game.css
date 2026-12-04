@@ -701,10 +701,15 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .bubble.sys{align-self:center;background:transparent;box-shadow:none;color:var(--ink-soft);font-size:12px;padding:2px 8px;text-align:center}
 .msg.typing .bubble{color:var(--ink-soft);font-size:13px;min-width:64px;text-align:center}
 .chat-opts{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px var(--gutter) calc(10px + var(--sab));border-top:1px solid var(--line-strong);background:var(--card);max-height:45dvh;overflow-y:auto;overscroll-behavior:contain}
-.chat-replies>summary{min-height:44px;padding:12px 0;cursor:pointer;font-size:14px;color:var(--gold);letter-spacing:.15em}
-.chat-reply-controls{display:flex;flex-direction:column;gap:8px}
-.chat-replies:not([open])>.chat-reply-controls{display:none}
-.chatview .chat-opts:has(.chat-replies:not([open])){padding-block:0}
+.chatview .chat-opts:has(.chat-reply-toggle){gap:0;padding-block:0}
+.chat-reply-toggle{min-height:44px;padding:12px 0;text-align:left;cursor:pointer;font-size:14px;color:var(--gold);letter-spacing:.15em}
+.chat-reply-toggle::before{content:"";display:inline-block;width:.45em;height:.45em;margin-right:.65em;border-right:1px solid;border-bottom:1px solid;transform:translateY(-.15em) rotate(45deg);transition:transform .24s ease-in-out}
+.chat-reply-toggle[aria-expanded="false"]::before{transform:translateY(-.05em) rotate(-45deg)}
+.chat-replies{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .24s ease-in-out,opacity .24s ease-in-out}
+.chat-replies[inert]{grid-template-rows:0fr;opacity:0}
+.chat-reply-controls{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+.chat-reply-controls>*{flex-shrink:0}
+.chat-reply-controls>.chat-act{margin-bottom:10px}
 .chat-opt{text-align:left;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;min-height:44px;padding:8px 14px;font-size:15px;line-height:1.5;transition:border-color .15s,box-shadow .15s}
 .chat-opt:hover{border-color:var(--gold);box-shadow:inset 3px 0 0 var(--line-gold)}
 .chat-opt:active{border-color:var(--cinnabar);color:var(--cinnabar)}
@@ -725,7 +730,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-tool:active{border-color:var(--cinnabar);color:var(--cinnabar)}
 .chat-inter{display:none;grid-template-columns:1fr 1fr;gap:8px;align-content:start;height:min(136px,25dvh);overflow-y:auto;overscroll-behavior:contain}
 .chat-inter.on{display:grid;flex:none}
-.chat-opts:has(.chat-replies[open] .chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
+.chat-opts:has(.chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
 .chat-inter .chat-tool{min-height:40px;background:var(--card);letter-spacing:.1em;text-indent:.1em}
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}

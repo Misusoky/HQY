@@ -1517,7 +1517,7 @@ const UI={
   sheetChronicle(){
     const entries=state&&Array.isArray(state.chronicle)?state.chronicle:null;
     if(entries){
-      const html=entries.length?entries.map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(e.text||'')}</div>`).join(''):'<div class="sheet-note">新朝初立，尚无大事可记。</div>';
+      const html=entries.length?[...entries].reverse().map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(e.text||'')}</div>`).join(''):'<div class="sheet-note">新朝初立，尚无大事可记。</div>';
       const legacy=state.chronicleLegacy?`<details class="archive" style="margin-top:14px"><summary>旧档沿革</summary><div class="sheet-note" style="white-space:pre-wrap">${esc(String(CHRONICLE_MD||'').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/,''))}</div></details>`:'';
       return `<div class="sec"><div class="sec-cap">剧情大事记</div><div class="tl">${html}</div>${legacy}</div>`;
     }
