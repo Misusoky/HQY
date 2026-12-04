@@ -263,7 +263,7 @@ test('建议接话删去凑数的问句，已知收件人就做事，真有去�
   assert.deepEqual(options(),['这封信要递给谁？']);
 });
 
-test('补接话只在按钮点击时发一次请求，不扣精力、不送出玩家草稿',async()=>{
+test('补齐两项后不再请求，不扣精力、不送出玩家草稿',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));
   run(`UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;
@@ -272,7 +272,7 @@ test('补接话只在按钮点击时发一次请求，不扣精力、不送出�
     loadSettings=()=>({apiKey:'fixture',baseUrl:'https://example.invalid',stream:true});
     globalThis.fetch=async (_url,request)=>{
       calls.push(JSON.parse(request.body));
-      const content=JSON.stringify({options:[{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上'}],statePatch:{energy:0}});
+      const content=JSON.stringify({options:[{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上',stance:'催办'},{text:'先搁在那里吧。',evidence:'库房副册收在西架上',stance:'暂缓'}],statePatch:{energy:0}});
       return {ok:true,headers:{get:()=> 'application/json'},
         text:async()=>JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]})};
     };`);

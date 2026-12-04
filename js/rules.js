@@ -3492,7 +3492,7 @@ function sceneReplyTerms(a,b){
     .some(k=>!generic.test(k)&&left.includes(k));
 }
 const SCENE_INVITATION_QUESTION=/(?:愿(?:意)?|可否|要不要|能否|肯不肯|可愿).{0,8}(?:同去|同行|一道走|一同去|陪.{0,4}走)|(?:同去|同行|一同去|一道走)(?:吗|么|可好|如何|[？?])/;
-function groundedSceneReply(option,evidence){
+function groundedSceneReply(option,evidence,visibleOnly=false){
   if(!option||typeof option.text!=='string'||!option.text.trim())return false;
   const text=option.text.trim(),norm=timelineTextKey(text);
   const supplied=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
@@ -3505,7 +3505,7 @@ function groundedSceneReply(option,evidence){
     const line=timelineTextKey(x.text);
     return q.length>=4?line.includes(q):x.current&&line===q;
   })})).filter(({rows})=>rows.length);
-  if(!citations.length)return false;
+  if(!citations.some(c=>c.rows.some(row=>row.current)))return false;
   const quotes=citations.map(({q})=>q);
   // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
   const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
@@ -3514,7 +3514,8 @@ function groundedSceneReply(option,evidence){
   // 简短允应或推辞，可以直接答明确的邀约；无须把对方的话再说一遍。
   const answersInvitation=/^(?:(?:好|自然|当然)(?:啊|呀)?)?(?:(?:我|臣妾|嫔妾|本宫)?(?:愿意|不便同行|不能同去|陪(?:你|您|娘娘|陛下)去|与你同去|与娘娘同去|随陛下同去)|(?:好|行|可以|罢了))$/.test(norm)
     &&current.some(row=>SCENE_INVITATION_QUESTION.test(row.text));
-  if(!answersInvitation&&!quotes.some(q=>sceneReplyTerms(text,q)))return false;
+  const simpleAnswer=/^(?:臣妾|嫔妾|本宫|我)?(?:遵命|领命|这就去办|不敢应承|恕难从命|容我想想)$/.test(norm)&&current.length;
+  if(!visibleOnly&&!simpleAnswer&&!answersInvitation&&!citations.some(c=>c.rows.some(row=>row.current)&&sceneReplyTerms(text,c.q)))return false;
   // 复用同一个物件也不能凭空加上授意、归责、已收礼等前提。只认支撑该前提的引文。
   const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认|(?:皇后|太后|陛下|皇上|[\p{Script=Han}]{1,3}(?:贵妃|嬷嬷|公公|管事))(?:亲自)?(?:命|派|遣|吩咐|授意)(?:你|她|他|人|宫人)?[\p{Script=Han}]{0,4}/gu)||[];
   if(claims.some(claim=>!quotes.some(q=>q.includes(claim))))return false;
