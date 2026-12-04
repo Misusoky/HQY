@@ -904,6 +904,7 @@ function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0
 function consortTitleOf(name,rank){
   const t=rankTitleOf(rank)||String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'');
   if(t==='皇后'||t==='皇贵妃')return t; // 中宫与副后不冠姓
+  if(String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'')===HEQIN_TITLE)return HEQIN_TITLE; // 特赐封号不以姓代替
   return (consortSurname(name)||'')+t;
 }
 function addressBrief(s){
@@ -7385,6 +7386,34 @@ function buildOpeningWorld(proto){
     options
   };
 }
+const HEQIN_TITLE='宁妃';
+const HEQIN_OPENING_TEXT='合卺酒尚未动，皇帝先将一封盖着雁国旧印的信放在你面前。\n\n「这是从你母国送来的头一封家书。」他没有拆封，只把信往你手边推了推。「宁妃，请当着朕的面拆。」';
+const HEQIN_OPENING_CHOICES={
+  open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
+  ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
+  terms:{label:'先谈规矩：臣妾日后写回去的信，也要御览吗？',result:'他收回了推信的手。「国书依国礼，家书另议。你若有章程，写来给朕看。」酒仍未动；他把那封信留在了案上。',next:'拟一条雁国家书的递送章程，再择机呈给皇帝'}
+};
+function buildHeqinOpening(){
+  const rank=rankWithGrade('妃').replace(/妃$/,HEQIN_TITLE);
+  const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国王室：战后奉两国和约入宫',origin:'雁国都城',
+    attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills:{书法:25,琴艺:15},
+    silver:80,points:100,health:'康健',maids:[]}).state;
+  const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
+  const hall=WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
+  s.location=hall+'正殿';
+  Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
+  s.lastNode='雁国议和，册封'+HEQIN_TITLE+'，居'+s.location;
+  s.openingRoute={id:'heqin',title:HEQIN_TITLE,motherland:'雁国',reply:null};
+  s.tutorialDone=true;
+  s.tutorialOpening={phase:'heqin'};
+  s.pending=[];
+  s.chronicle=[{time:fmtTime(s.time),text:s.lastNode+'；大婚之夜，帝携雁国家书而来。'}];
+  s.recentConfirmedFacts=[s.lastNode,'雁国战败后仍存，两国订了和约；主控未曾参加选秀。','宁妃是和约所定名分，不代表私下恩宠。'];
+  s.npcGoalCards={'皇帝':'维持来之不易的和约；观宁妃行事，不预设情意。'};
+  s.nextStep='就雁国家书与帝开口';
+  return s;
+}
+
 function unlockNpc(name,depth='听说'){ // 渐进解锁：听说过/打过交道后才进人物谱
   if(!state||!state.npcs)return;
   const n=state.npcs[name];if(!n)return;

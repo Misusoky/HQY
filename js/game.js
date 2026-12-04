@@ -768,17 +768,91 @@ const Game={
     persistCurrent(); // 旧档迁移（补精力、行囊、台账等）立即落盘，避免每次读档重复迁移
     const opening=state.tutorialOpening;
     this.enterMain(!!opening);
-    if(opening&&opening.phase==='story'){
+    if(opening?.phase==='heqin')this._heqinRender();
+    else if(opening&&opening.phase==='story'){
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
   },
-  askNewGame(){ // 开新档入口（主界面）：有旧进度先确认覆盖
+  showStartPath(page){
+    for(const [id,key] of [['startMainActions','main'],['startPathActions','paths'],['startSpecialActions','special']]){
+      const el=document.getElementById(id);if(el)el.hidden=key!==page;
+    }
+  },
+  askNewGame(path){ // 选定路线后才确认覆盖本机进度
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
+    if(path==='heqin'){this.startHeqinGame();return}
     this.openCreator();
   },
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
-  backToStart(){UI.show('#screen-start')},
+  backToStart(){this.showStartPath('main');UI.show('#screen-start')},
+  startHeqinGame(){
+    cancelInFlight();
+    const previous=state,previousHistory=history;
+    try{
+      state=normalizeState(buildHeqinOpening());
+      history=[];
+      for(const who of state.servantIds||[])unlockNpc(who,'初识');
+      this.enterMain(true);
+      this._heqinRender();
+      persistCurrent();
+    }catch(err){
+      state=previous;history=previousHistory;
+      UI.show('#screen-start');toast('特殊开局未能载入，请稍后再试。');
+      console.warn('[和亲开局]',err);
+    }
+  },
+  _heqinRender(){
+    const route=state?.openingRoute;
+    if(route?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin')return;
+    phase='PROFILE';
+    $('#screen-main').classList.add('opening-story');
+    const modal=$('#dreamModal');
+    modal.classList.remove('dream-selecting');
+    modal.classList.add('opening-story','on');
+    $('#dreamStep').classList.remove('dream-choice-foot');
+    $('#dreamTitle').textContent='大婚夜 · '+route.title;
+    const choice=HEQIN_OPENING_CHOICES[route.reply];
+    $('#dreamBody').innerHTML='<div>'+esc(choice?.result||HEQIN_OPENING_TEXT).replace(/\n/g,'<br>')+'</div>';
+    const ops=$('#dreamOps');
+    ops.style.flex='';ops.style.minHeight='';ops.style.overflowY='';
+    ops.innerHTML=choice
+      ?'<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">回住处，开始第一旬</button>'
+      :Object.entries(HEQIN_OPENING_CHOICES).map(([key,v])=>`<button type="button" class="btn btn-line" onclick="Game._pickHeqin('${key}')">${esc(v.label)}</button>`).join('');
+    $('#dreamStep').textContent=choice?'2 / 2':'1 / 2';
+    UI.syncGlobalBar();
+  },
+  _pickHeqin(key){
+    const r=state?.openingRoute;
+    if(r?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin'||r.reply||!Object.hasOwn(HEQIN_OPENING_CHOICES,key))return;
+    const c=HEQIN_OPENING_CHOICES[key];
+    r.reply=key;
+    state.pending.push({t:c.next,touch:state.turn});
+    state.nextStep=c.next;
+    const fact='大婚夜·雁国家书：'+c.label+'。'+c.result;
+    state.recentConfirmedFacts.push(fact);
+    chronicleAdd(fact);
+    history.push({turn:state.turn,focus:'大婚夜',choice:c.label,narrative:HEQIN_OPENING_TEXT+'\n\n'+c.result,log:fact});
+    applyEmperorPatch('memories',{type:'共历',text:fact});
+    persistCurrent();
+    this._heqinRender();
+  },
+  _finishHeqin(){
+    if(state?.tutorialOpening?.phase!=='heqin'||!state.openingRoute?.reply)return;
+    $('#dreamModal').classList.remove('on','opening-story');
+    $('#screen-main').classList.remove('opening-story');
+    delete state.tutorialOpening;
+    // 沿用已有命途玩法，但不套用选秀线的入梦文本及开局赠送宠爱。
+    if(!state.mainLine){
+      const len=state.chronicle.length;
+      startMainLine('tong',true);
+      state.chronicle.splice(len);
+      if(state.mainLine)state.mainLine.openingBuff='和亲入宫：无额外开局宠爱';
+    }
+    persistCurrent();
+    this.enterMain(true);
+    toast('第一旬开始');
+  },
   rollCreator(field){ // 单项重掷
     if(field==='avatar'){
       crRollAvatar();

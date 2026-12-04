@@ -241,10 +241,22 @@ function secretsBrief(){ // 主控掌握的把柄：随每旬请求附上，是�
     +(used?`\n另有 ${used} 条已抖出成公开旧事。`:'');
 }
 const NPC_RUMOR_RECORD_RULES='\n【近况入册】开场、插话和收场中，若在场人确实向主控转述某位在册人物的近况，可用 scene.npcRumor 写 {who, speaker, source, text, quote}，多条用数组。who 是被谈到的人，speaker 是实际说话的人，source 是消息来处，text 是事实片段，quote 是已经写在本轮台词里的原话片段。只记主控听到的内容，没有具体见闻时留空。';
+const HEQIN_ROUTE_PROMPT=[
+  '【专属剧情·战败国公主】这份路线规则覆盖世界书与通用提示词里的选秀出身；其他世界与结算规则不变。',
+  '主控是雁国王室公主闻人令仪。雁国战败但并未亡国；两国议和后，她以和亲入宫，初封正三品宁妃，独居正殿，未参加选秀。封号宁寓两国暂宁；当前位份、封号和宫邸以存档为准。',
+  '妃位是和约与礼制，不等于恩宠、信任、亲密或臣服。皇帝在人前以礼相待，私下可欣赏、怀疑、试探或守约；只随见闻、行动、性情与已发生的相处逐步发展，不能替主控决定感情。',
+  '承接大婚夜怎样处理雁国家书及实际承诺，不得重演开场、替帝补出未许的诺。家书与国书的递送是持续线索，不必每场强牵；不得凭空改和约、灭雁国、改写位份或替主控表态。',
+].join('\n');
+function heqinRouteBrief(s){
+  const r=s?.openingRoute;
+  if(r?.id!=='heqin')return '';
+  const reply=Object.hasOwn(HEQIN_OPENING_CHOICES,r.reply)?HEQIN_OPENING_CHOICES[r.reply]:null;
+  return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');
+}
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
-  const sys=buildStaticSystem(kind)
+  const sys=buildStaticSystem(kind)+heqinRouteBrief(state)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compactState(state,focusMsg))
     +dowagerContinuityBrief(state)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
@@ -346,7 +358,7 @@ function buildSettleSystem(){
 }
 function buildSettleMessages(userMsg){
   const emperorScene=emperorInScene();
-  return [{role:'system',content:buildSettleSystem()
+  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state)).split('<player>').join(String(state.protagonist.name||'主控'))
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
@@ -462,7 +474,7 @@ function buildSceneSystem(who){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 保持整场不变，前缀缓存才命中
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
+  return STYLE_CORE+'\n\n'+SCENE_RULES+heqinRouteBrief(state)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 恒写该处，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
