@@ -3253,7 +3253,7 @@ const Game={
           }
         }
       }
-      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:trimNpcSpeech(sceneActPronoun(speaker,p),said)})
+      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneActPronoun(speaker,p),said))})
         .filter(seg=>seg.act||seg.text);
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
@@ -3291,7 +3291,7 @@ const Game={
     for(const line of parts){
       for(const seg of this.splitSpeech(line)){
         if(seg.type==='dialog'){
-          const t=trimNpcSpeech(fixEmperorMention(seg.text));
+          const t=completeNpcSpeech(trimNpcSpeech(fixEmperorMention(seg.text)));
           if(!t)continue;
           this.bubble('npc',sceneCtx?sceneCtx.who:'',t);
           if(sceneCtx)sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:t});
@@ -3307,7 +3307,7 @@ const Game={
     const speaker=who||(sceneCtx?sceneCtx.who:'');
     const said=new Set();
     for(const line of parts){
-      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:trimNpcSpeech(fixEmperorMention(seg.text),said)}:{act:seg.text})
+      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(fixEmperorMention(seg.text),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
       const hasDialog=segs.some(seg=>seg.text!=null);
@@ -3513,13 +3513,15 @@ const Game={
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
     const talks=[sceneCtx?.displayTalk].filter(Boolean);
     const evidence=sceneReplyEvidence(state,sceneCtx);
-    const recentOptions=new Set((sceneCtx?.offered||[]).slice(-6).map(timelineTextKey));
+    const frame=sceneReplyFrame(sceneCtx);
+    const kept=new Set((sceneCtx?.optionFrame===frame?sceneCtx.lastOptions||[]:[]).map(o=>timelineTextKey(o.text||o)));
+    const recentOptions=new Set((sceneCtx?.offered||[]).slice(-6).map(timelineTextKey).filter(key=>!kept.has(key)));
     const spoken=new Set((sceneCtx?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
     const list=fixedOptions?fixedOptions.slice(0,2):[];
     const intentUsed=new Set();
     const add=option=>{
       const text=typeof option==='string'?option:option?.text;
-      if(typeof text!=='string'||list.length>=2)return;
+      if(typeof text!=='string'||list.length>=2||!sceneReplyFitsAudience(text,state,sceneCtx?.who))return;
       const key=timelineTextKey(text),intent=sceneReplyIntent(option);
       if(!key||intent==='stall'||spoken.has(key)||list.some(o=>timelineTextKey(o.text||o)===key))return;
       if(intent&&intentUsed.has(intent))return;
@@ -3528,15 +3530,16 @@ const Game={
     };
     if(!fixedOptions){
       for(const o of options||[]){
-        if(!recentOptions.has(timelineTextKey(o?.text||o))&&(trusted||groundedSceneReply(o,evidence)))add(o);
+        if(!recentOptions.has(timelineTextKey(o?.text||o))&&(trusted||kept.has(timelineTextKey(o?.text||o))||groundedSceneReply(o,evidence)))add(o);
       }
       for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)add({text:talk.reply});
       const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
-      const backups=[...contextualSceneReplies(sceneCtx),...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx)];
+      const backups=[...contextualSceneReplies(sceneCtx),...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx,state)];
       for(const o of backups)if(!recentOptions.has(timelineTextKey(o.text)))add(o);
       // 没有贴合本轮的选项就留给玩家自己写，不插入套话。
     }
     if(sceneCtx){
+      sceneCtx.optionFrame=frame;
       sceneCtx.lastOptions=list;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
       for(const o of list){
@@ -3569,13 +3572,46 @@ const Game={
     const hearing=sceneCtx?.supplyHearing;
     const warn=hearing?'<div class="chat-warn">当面对证：用案卷证据回答对方，再结束对证。证据齐全也不等于结案。</div>':
       sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
+    const refill=sceneCtx&&!fixedOptions&&!list.length&&sceneCtx.refillFrame!==frame
+      ?'<button type="button" class="chat-tool" data-refill-replies onclick="Game.refillSceneReplies(this)">补接话（另请一次模型）</button>':'';
     box.innerHTML=`<button type="button" class="chat-reply-toggle" aria-expanded="true" aria-controls="chatReplies" onclick="Game.toggleChatReplies(this)">接话或行动</button>
       <div class="chat-replies" id="chatReplies"><div class="chat-reply-controls">`+warn+
-      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
+      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+refill+
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${hearing?'结束对证':banquet?'散席':'结束对话'}</button>${hearing?'':interBtn}</div>`+
       (hearing?'':interMenu)+
       `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
     this.renderActChip(); // 面板重绘后互动命令签仍在
+  },
+  async refillSceneReplies(button){ // 按钮只补选项，不送出玩家的台词、不结算；不自动调用。
+    const ctx=sceneCtx;
+    if(!ctx||phase!=='EVENT_CHOICE'||ctx.pendingAct||ctx.giftBusy||ctx.perfBusy||ctx.incenseBusy)return;
+    const frame=sceneReplyFrame(ctx);
+    if(ctx.refillFrame===frame||ctx.lastOptions?.length)return;
+    ctx.refillFrame=frame;
+    phase='RESOLVING';
+    if(button){button.disabled=true;button.textContent='正在补接话…'}
+    const {above,self,emperor}=sceneReplyAudience(state,ctx.who);
+    const visible=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-8)
+      .map(l=>({speaker:l.who==='me'?'主控':l.name||l.who,text:String(l.text||'').slice(0,220)}));
+    const msg=JSON.stringify({speaker:ctx.who, above, self:above?self:sceneAddress(ctx.who)?.peerSelf,
+      address:emperor?'陛下':sceneAddress(ctx.who)?.iCall,visible});
+    try{
+      const raw=await callModel(msg,{maxTokens:400,timeoutMs:18000,noStream:true,noRetry:true,messages:[
+        {role:'system',content:'只补两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；两种走向要不同。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'},
+        {role:'user',content:msg}
+      ]});
+      if(sceneCtx!==ctx||phase!=='RESOLVING')return;
+      if(sceneReplyFrame(ctx)!==frame){phase='EVENT_CHOICE';return;}
+      const draft=$('#chatInput')?.value||'';
+      this.renderSceneOpts(scenePayloadReplies(parsePayload(raw)));
+      if($('#chatInput'))$('#chatInput').value=draft;
+      if(!ctx.lastOptions?.length)toast('这轮没有补到合适的接话，可以直接自己写。');
+    }catch(e){
+      if(sceneCtx!==ctx||phase!=='RESOLVING')return;
+      phase='EVENT_CHOICE';
+      if(button)button.hidden=true;
+      if(e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key，可直接自己接话。':'这轮没补上接话，可以直接自己写。');
+    }
   },
   toggleChatReplies(button){
     const expanded=button.getAttribute('aria-expanded')==='true';
@@ -3764,7 +3800,7 @@ const Game={
       logXunAction(`赠礼·${gname}`);
     }
     const sopts=scenePayloadReplies(p);
-    this.renderSceneOpts(sopts.length?sopts:(sceneCtx.lastOptions||[]));
+    this.renderSceneOpts(sopts);
     $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     syncActionState();UI.updateStatusbar();
   },
@@ -5201,7 +5237,7 @@ const Game={
     state.lastNode=[label,result,perfName].filter(Boolean).join('·');
     logXunAction(state.lastNode);
     const sopts=scenePayloadReplies(p);
-    this.renderSceneOpts(sopts.length?sopts:(sceneCtx.lastOptions||[]));
+    this.renderSceneOpts(sopts);
     $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     syncActionState();UI.updateStatusbar();
   },

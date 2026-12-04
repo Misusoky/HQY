@@ -140,3 +140,45 @@ test('节宴对话把当前地点和玩家追问送给模型，不拿住处或�
   assert.match(run('SCENE_MODULE'),/冲突要说明具体指控、依据和眼前得失/);
   assert.match(run('buildSettleSystem()'),/不能宣布罪责成立、调查办成或无故授予权限/);
 });
+
+test('帝改期与遣退是两种不同走向；面圣预设不出现上对下招呼',()=>{
+  const {run}=fixture();
+  const rows=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
+  run("state.protagonist={rank:'正三品宁妃'};sceneCtx={who:'帝',round:1,lines:[{who:'npc',name:'帝',text:'朕前日应了你的事，今日总得有个说法。雁国那趟，眼下走不开。等明年开春，朕若腾出手，带你走一趟。'}]};Game.renderSceneOpts([])");
+  assert.equal(rows().length,2);
+  assert.match(rows()[0],/再议这一趟/);
+  assert.match(rows()[1],/若到时/);
+  run("Game.renderSceneOpts(sceneCtx.lastOptions)");
+  assert.equal(rows().length,2); // 同一轮重画，不能把刚显示的建议去重删掉。
+  run("sceneCtx.round++;sceneCtx.lines.push({who:'me',text:'雁国的莲要等入夏才开。'},{who:'npc',name:'帝',text:'入夏便入夏。章程到了，朕看过再议。你先回去。'});Game.renderSceneOpts([{text:'这章程等会儿再说，不必拘礼，且坐一坐。'},{text:'陛下，等章程看过了，臣妾再来听示下。'}])");
+  assert.equal(rows().length,2);
+  assert.ok(rows().some(t=>t.includes('臣妾告退')));
+  assert.ok(rows().every(t=>!/不必拘礼|且坐/.test(t)));
+  assert.equal(run("sceneReplyFitsAudience('不必拘礼，且坐一坐。',state,'冯宝林')"),true);
+});
+
+test('选项兼容嵌套的证据与 reply 字段；标点按台词分段补齐，动作及已有标点保持',()=>{
+  const {run}=fixture();
+  assert.equal(run("scenePayloadReplies({options:['这章程何时来'],scene:{options:[{reply:'这章程何时来',evidence:'章程到了再议'}]}})[0].evidence[0]"),'章程到了再议');
+  run("UI.isEmperorId=x=>x==='帝'||x==='皇帝';sceneCtx={who:'帝',lines:[]};Game.sayParts(Game.sceneParts({parts:[{type:'act',who:'帝',text:'他搁下朱笔'},{type:'say',who:'帝',text:'朕今日总得给你个说法'},{type:'say',who:'帝',text:'雁国那趟，眼下走不开。'},{type:'say',who:'帝',text:'到时候再议可好'}]}),'帝')");
+  assert.equal(run("sceneCtx.lines[0].text"),'（他搁下朱笔）朕今日总得给你个说法。雁国那趟，眼下走不开。到时候再议可好？');
+  assert.equal(run("completeNpcSpeech('原话是「明日再议。」')"),'原话是「明日再议。」');
+});
+
+test('补接话只在按钮点击时发一次请求，不扣精力、不送出玩家草稿',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run("UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;sceneCtx={who:'管事',round:1,lines:[{who:'npc',name:'管事',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([]);callModel=async (msg,opts)=>{calls.push(opts);return JSON.stringify({narrative:'',changes:['伪造结算'],options:[{text:'劳你把库房副册取来。'}],statePatch:{energy:0}})}");
+  assert.match(get('#chatOpts').innerHTML,/另请一次模型/);
+  assert.equal(run('calls.length'),0);
+  get('#chatInput').value='还没发出的草稿';
+  await run("Game.refillSceneReplies({})");
+  assert.equal(run('calls.length'),1);
+  assert.equal(run('calls[0].noRetry'),true);
+  assert.equal(run('state.energy'),35);
+  assert.equal(run('sceneCtx.lines.length'),1);
+  assert.equal(get('#chatInput').value,'还没发出的草稿');
+  assert.match(get('#chatOpts').innerHTML,/劳你把库房副册取来/);
+  await run("Game.refillSceneReplies({})");
+  assert.equal(run('calls.length'),1);
+});

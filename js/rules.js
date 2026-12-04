@@ -3361,7 +3361,17 @@ function sceneReplyArchive(s,who){
 }
 function sceneReplyEvidence(s,scene){
   const lines=(scene?.lines||[]).filter(l=>['npc','narr','quote','me'].includes(l.who)&&l.text).slice(-16)
-    .map(l=>({source:l.rumor||l.who==='quote'||/听说|据说|传闻|有人说/.test(l.text)?'传闻':l.who==='me'?'主控已说':'本场可见',text:l.text}));
+    .flatMap(l=>{
+      const raw=String(l.text);
+      // 不让同一气泡后半段的「听说……」污染此前已说清的亲见句；引号里的内容整体仍按原来源。
+      const parts=/[「『“]/.test(raw)?[raw]:raw.split(/(?<=[。！？；!?;])\s*/u).filter(Boolean);
+      let reported=false;
+      return parts.map(text=>{
+        if(/听说|听闻|据说|传闻|有人说/.test(text))reported=true;
+        // 有传闻的后半段宁可保守，不能把转述延续的下一句当亲见。
+        return {source:l.rumor||l.who==='quote'||reported?'传闻':l.who==='me'?'主控已说':'本场可见',text};
+      });
+    }).slice(-24);
   const known=(s?.recentConfirmedFacts||[]).slice(-8).map(text=>({source:'已确认',text}));
   return [...lines,...sceneReplyArchive(s,scene?.who||''),...known];
 }
@@ -3369,7 +3379,7 @@ function sceneReplyTerms(a,b){
   const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
     .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
   const left=clean(a),right=clean(b);
-  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','东塘','称病','留步','静养'];
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','东塘','称病','留步','静养','开春','回雁国','改期','归期','章程'];
   if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
   const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
   return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
@@ -3404,16 +3414,31 @@ function groundedSceneReply(option,evidence){
   return true;
 }
 function scenePayloadReplies(payload){
-  const seen=new Set();
-  return [payload?.options,payload?.scene?.options].flatMap(rows=>Array.isArray(rows)?rows:[])
-    .map(row=>typeof row==='string'?{text:row}:row)
-    .filter(row=>{
-      if(typeof row?.text!=='string')return false;
-      const key=timelineTextKey(row.text);
-      if(!key||seen.has(key))return false;
-      seen.add(key);
-      return true;
-    });
+  const toList=value=>{
+    if(typeof value==='string'&&/^\s*[\[{]/.test(value)){try{value=JSON.parse(value)}catch(e){return []}}
+    return Array.isArray(value)?value:(value==null?[]:[value]);
+  };
+  const found=new Map();
+  const visit=value=>toList(value).flatMap(row=>{
+    const raw=typeof row==='string'?row:row?.text;
+    if(typeof raw==='string'&&/^\s*\[\s*(?:[{"\]])/.test(raw))return toList(raw);
+    return [row];
+  });
+  for(const row of [...visit(payload?.options),...visit(payload?.scene?.options)]){
+    const text=(typeof row==='string'?row:row?.text||row?.reply||row?.content);
+    if(typeof text!=='string'||!text.trim()||text.length>180)continue;
+    const key=timelineTextKey(text);if(!key)continue;
+    const old=found.get(key);
+    const quotes=opt=>(Array.isArray(opt?.evidence)?opt.evidence:[opt?.evidence]).filter(s=>typeof s==='string');
+    found.set(key,{...(old||(typeof row==='object'?row:{text})),text:old?.text||text,
+      evidence:[...new Set([...quotes(old),...quotes(row)])].slice(0,3)});
+  }
+  return [...found.values()];
+}
+function sceneReplyFrame(scene){
+  const lines=scene?.lines||[];
+  const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
+  return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
 }
 function sceneReplyIntent(option){
   const t=timelineTextKey(typeof option==='string'?option:option?.text);
@@ -3427,7 +3452,26 @@ function sceneReplyIntent(option){
   if(/说到这里|改日再叙|送客|示意对方退下|起身告辞|先不往下议/.test(t))return 'close';
   return '';
 }
-function sceneBackupReplies(scene){
+function sceneReplyAudience(s,who){
+  const name=String(who||'');
+  const emperor=/^(皇帝|帝|陛下|天子|圣上)$/.test(name)
+    ||(typeof UI!=='undefined'&&typeof UI.isEmperorId==='function'&&UI.isEmperorId(name));
+  const rank=s?.protagonist?.rank||'';
+  const npcRank=s?.npcs?.[name]?.rank||rankTitleOf(name);
+  const above=emperor||/太后|皇后/.test(name)||!!(npcRank&&rank&&rankScoreOf(npcRank)>rankScoreOf(rank));
+  return {emperor,above,self:consortSelfUp(rank)};
+}
+function sceneReplyFitsAudience(option,s,who){
+  const {above,emperor}=sceneReplyAudience(s,who);
+  const text=String(typeof option==='string'?option:option?.text||'');
+  if(!above)return true;
+  // 判预设里的主动发话，不改玩家自行输入。把上位人遣退、免礼或命她就座的台词不得出现。
+  const speech=text.replace(/[（(][^）)]*[）)]|「[^」]*」|『[^』]*』/g,'');
+  if(/免礼|不必(?:多礼|拘礼|行礼)|平身|赐座|(?:且坐|你坐|坐吧|坐下|你先退下|你先回去|你退下|退下吧)|(?:^|[。！？；，])(?:本宫|朕|哀家)/.test(speech))return false;
+  if(emperor&&/(?:^|[。！？；，])(?:娘娘|小主|公公|嬷嬷)[，。！？]|(?:^|[。！？；，])你(?:先|且|可|去)/.test(speech))return false;
+  return true;
+}
+function sceneBackupReplies(scene,s){
   // 只从本轮公开对话里取现成话头；不把一条传闻写成事实，不把前几轮的客套再演一遍。
   const lines=(scene?.lines||[]).filter(x=>x&&['npc','me','quote'].includes(x.who));
   const cutoff=lines.findLastIndex(x=>x.who==='me');
@@ -3438,6 +3482,13 @@ function sceneBackupReplies(scene){
   const spoken=lines.filter(x=>x.who==='me').map(x=>String(x.text||'')).join(' ');
   const clauses=latest.split(/[。！？；\n]/);
   const topic=clauses.filter(x=>!/听说|听闻|据说|传闻|传言/.test(x)).join('。');
+  const audience=sceneReplyAudience(s,name||scene?.who);
+  const call=audience.emperor?'陛下':(/太后/.test(name||scene?.who||'')?'太后娘娘':'娘娘');
+  // 上位者让主控告退，不是客人自己告辞。此时不生成留坐的话。
+  if(audience.above&&/(?:你|宁妃|小主)?先(?:回去|退下)|退下吧|跪安吧|回去吧/.test(topic)){
+    const proof=/章程/.test(topic);
+    return [{text:'（起身行礼）'+audience.self+(proof?'告退。等章程送到了，再听'+call+'示下。':'告退。')}];
+  }
   const suspect=/(?:像|仿佛|莫非|是在|是想|以为|听着).{0,10}(?:问别的|另有所指|话里有话|另有意思|另有深意)|这话.{0,6}(?:还有别的意思|不是随口问)/.test(topic);
   if(suspect&&cutoff>=0&&/[？?]|问|是不是|可曾|哪里|何处|怎么|为何/.test(lines[cutoff].text||'')){
     const previous=String(lines[cutoff].text||'');
@@ -3449,6 +3500,10 @@ function sceneBackupReplies(scene){
     ];
   }
   const replies=[];
+  if(audience.emperor&&/(?:明年|来年|开春|入夏|改日)/.test(topic)
+      &&/(?:若|倘|如能|得空).{0,24}(?:带你.{0,5}(?:去|走|回)|与你同去|陪你.{0,5}(?:去|走|回)|走得成|能成行)/.test(topic)){
+    replies.push(audience.self+'明白，眼下不急。等陛下得空，再议这一趟。','若到时陛下还是走不开，可有别的安排？');
+  }
   const offer=/(?:头一回|认认门|来串门|来看看|送得不合心意)/.test(topic)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(topic);
   const food=topic.match(/小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕点/);
   const declined=/(?:不|没)(?:是|敢|曾|会|能)?(?:给|带|备|送)|收回|带回|拿走|送给旁人/.test(topic);
@@ -3459,7 +3514,7 @@ function sceneBackupReplies(scene){
   if(clauses.some(x=>/(?:听说|听闻|据说|传闻|传言).{2,}/.test(x))||rows.some(x=>x.rumor||x.who==='quote')){
     replies.push('这话你是从何处听来的？','既是听来的话，就先别往外传。');
   }
-  if(/(?:问安|请安|认认门|头一回|叨扰|串门|告退|不多留|先回去)/.test(topic)){
+  if(!audience.above&&/(?:问安|请安|认认门|头一回|叨扰|串门|告退|不多留|先回去)/.test(topic)){
     replies.push('不必拘礼，且坐一坐。','你有心了，今日便说到这里吧。');
   }
   if(/(?:请|劳烦|想求|想托).{0,6}(?:过目|验看|核对|看一眼)|(?:请|劳烦).{0,4}查/.test(topic)){
@@ -5948,6 +6003,18 @@ function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话�
     seen.add(key);
     return true;
   }).join('').trim();
+}
+function completeNpcSpeech(text){ // 只补已明确结束的台词段；不改字句、动作或已有标点。
+  return String(text||'').split(/\r?\n/).map(line=>{
+    const t=line.trim();
+    if(!t)return '';
+    const tail=t.match(/[」』”’）\]"']+$/)?.[0]||'';
+    const body=tail?t.slice(0,-tail.length):t;
+    if(/[。！？!?…—.!；;：:，,、]$/.test(body)||!/[\p{L}\p{N}]$/u.test(body))return t;
+    const mark=/(?:么|吗|可好|何妨|如何|可否|可有|为何|是不是|成不成|行不行|是不是这样)$/.test(body)?'？':'。';
+    // 引语/括号是原文，补在整个话句末尾，不改引语本身。
+    return t+mark;
+  }).join('');
 }
 function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
   return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
