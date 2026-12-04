@@ -3437,11 +3437,11 @@ const Game={
     const it=(state.inventory||[])[i];
     if(!it||!giftAllowed(it)){toast('此物不便相赠');return}
     const who=sceneCtx.who;
-    const act=`（取出「${it.name}」，递给${dispName(who)}）`;
+    const act=`（拿出「${it.name}」）`;
     if(note===undefined){this.stageSceneAct(act,n=>this.giftItem((state.inventory||[]).indexOf(it),n));return}
     sceneCtx.giftBusy=true;
     this.sendSceneAct(act,note);
-    this.requestScene(this.giftMsg(it,who,note),`赠礼·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who});
+    this.requestScene(this.giftMsg(it,who,act+note,true),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,canTransfer:true});
   },
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
@@ -3462,7 +3462,7 @@ const Game={
     this.recordLine('me',`（趁人不备，把一小块迷魂香投进炭盆）`);
     this.requestScene(this.incenseMsg(who,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',who,beforeEnergy,cost});
   },
-  giftMsg(it,who,note){    const ta=npcSexOf(state,who)==='m'?'他':'她';
+  giftMsg(it,who,note,canTransfer){
     const bits=[
       it.quality?`品质：${it.quality}`:'',
       it.category?`类别：${it.category}`:'',
@@ -3472,12 +3472,11 @@ const Game={
       it.effect?`效用：${String(it.effect).slice(0,80)}`:'',
       it.src?`来历：${it.src}`:''
     ].filter(Boolean).join('；');
-    const prevGifts=(sceneCtx&&Array.isArray(sceneCtx.gifts))?sceneCtx.gifts.length:0;
-    const prevNote=prevGifts?`本场此前已赠出 ${prevGifts} 次；连续受礼未必更亲近，礼物轻贱或过频可被视为刻意逢迎，好感也可能不增反减。`:'';
-    return `第${xunNo()}旬剧情对话（赠礼）：玩家从行囊中取出一件东西，亲手递给「${who}」——「${it.name}」${bits?`（${bits}）`:''}。请只演${ta}看见这件东西后的即时反应与场面（细看、问来历、推辞、收下、回礼、起疑、转赠皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），并给两项接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
-      `本轮只结算这次赠礼，且必须结算：用 giftAccepted 写${ta}是否收下（true/false）；statePatch 只写这次赠礼引起的关系/恩宠/任务/待续变化（如 relationships 中对${who}的那一条、emperor.contact、plots），不得写才艺、属性成长或与赠礼无关的数值；changes 只列这次赠礼的实际变化。narrative 可写空字符串。`+
-      `收不收、加不加好感，由物品品质与来历、双方关系、性情与场合决定；品质只提供更好的起点，不保证收下与好感；关系差、礼过重、犯忌或来路可疑时可以推辞、起疑甚至反感。`+
-      `若此物是主控亲手所做且正是剧情账所系之物，${ta}收下时须同轮以 statePatch.plots 把对应条目 stage 改为"已兑现"，并在"本旬变化"里写任务进度（积分由前端发放，不必写 protagonist.points）。${prevNote}${this.actNoteLine(note)}`+
+    const prevGifts=(sceneCtx?.gifts||[]).filter(g=>!g.kind||g.kind==='gift').length;
+    return `第${xunNo()}旬剧情对话（物品）：主控选中了「${it.name}」${bits?`（${bits}）`:''}，眼前是「${who}」。玩家实际发送的动作和台词是：「${note}」。只能演她真的说过或做过的事，不得替她加上递出、献礼或承诺。结合上下文、物品用途与完整言行理解用意。请人品评后带走是展示，托人转送、履约、归还、交差是交付，让对方留用或留作念想是赠与。不能仅凭“送”“看”“递”等单字决定；没有表明要转手时不要擅自送出。玩家改聊别事则照常接话。`+
+      (canTransfer?'对方可按性情接受、拒绝或退还。':'此物不可转手，只能观看。')+
+      `演完这次回应，再根据主控的用意和对方实际回应，在顶层 itemOutcome 填一个字符串：无关 none、展示 show、赠与且收下 gifted、赠与但未收 gift_retained、交付且接下 delivered、交付但未成 delivery_retained。若主控想让对方留用，对方看过后收下就是 gifted；对方只接到手里端详并不等于收下。判定与 scene.parts 必须是同一次动作的同一结果。赠与可另写 giftReception（warm/polite/unwelcome）。`+
+      `用 scene.parts 写即时反应和两项接话，scene.state 必须是 "ongoing"。不写扣物、精力、才艺；有实际影响才写 statePatch 的关系或事项进展。展示不等于送礼，也不自动加好感。只有现场确实办妥，才可将对应事项标为完成；物品还在手里时，不得声称已交付。此前已有 ${prevGifts} 次赠与，连续送礼不必然更亲近。`+
       this.sceneContextBlock();
   },
   _giftResolve(p,gift){
@@ -3486,12 +3485,26 @@ const Game={
     const sc=p.scene||{};
     const parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
-    const rawAcc=p.giftAccepted;
-    const accepted=!(rawAcc===false||rawAcc===0||/^(false|no|否|不收|拒|退回|婉拒|谢绝)/i.test(String(rawAcc)));
-    const gname=(gift&&gift.item&&gift.item.name)||'礼物';
-    const removed=accepted?consumeInventoryRef(gift.item):false;
+    const outcome=p.itemOutcome;
+    const kind=outcome==='gifted'||outcome==='gift_retained'?'gift':
+      outcome==='delivered'||outcome==='delivery_retained'?'hand':outcome;
+    const gname=gift.item?.name||'物品';
+    const accepted=outcome==='gifted'||outcome==='delivered';
+    const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
+    if(accepted&&!removed){
+      sceneCtx.giftBusy=false;
+      toast('物品已无法转手，本次交互未结算');
+      this.renderSceneOpts(sceneCtx.lastOptions||[]);
+      return;
+    }
     try{
-      applyPatch(p.statePatch||{},castSetOf(p));
+      const patch={...p.statePatch};
+      for(const key of Object.keys(patch)){
+        if(key==='inventory.add'){
+          patch[key]=(Array.isArray(patch[key])?patch[key]:[patch[key]]).filter(x=>x?.name&&x.name!==gname&&Number(x.count??1)>0);
+        }else if(/^inventory(?:\.|$)/.test(key))delete patch[key];
+      }
+      applyPatch(patch,castSetOf(p));
       applyDossier(p.dossier);
     }catch(e){console.warn('[赠礼] 结算失败',e)}
     flushAcquired(); // 赠礼当场入囊的东西当场报，不攒到下一次结算
@@ -3506,12 +3519,13 @@ const Game={
     else if(narr)this.sayNarrative(narr,true);
     this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String);
-    const head=accepted?(removed?`赠礼 · 收下「${gname}」`:`赠礼 · 收下「${gname}」（行囊中已无此物）`):`赠礼 · 未收「${gname}」`;
-    this.bubble('sys','',head+(ch.length?'｜'+ch.join('；'):''));
-    if(accepted){
+    const label=kind==='gift'?'赠礼':kind==='hand'?'交付':'展示';
+    const head=removed?`${label} · 收下「${gname}」`:kind==='none'?'':`${label} · 「${gname}」仍留在行囊`;
+    if(head||ch.length)this.bubble('sys','',head+(head&&ch.length?'｜':'')+ch.join('；'));
+    if(removed){
       sceneCtx.gifts=Array.isArray(sceneCtx.gifts)?sceneCtx.gifts:[];
-      sceneCtx.gifts.push({turn:state.turn,name:gname});
-      logXunAction(`赠礼·${gname}`);
+      sceneCtx.gifts.push({turn:state.turn,name:gname,kind});
+      logXunAction(`${label}·${gname}`);
     }
     const sopts=scenePayloadReplies(p);
     this.renderSceneOpts(sopts);
@@ -3558,7 +3572,7 @@ const Game={
     phase='RESOLVING';this.chatBusy(true);
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
-    const req={};if(maxTokens)req.maxTokens=maxTokens;
+    const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?sceneCtx.who:'')},{role:'user',content:msg}]; // ongoing：精简提示词，不结算
     else if(endReq)req.messages=buildSettleMessages(msg); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文

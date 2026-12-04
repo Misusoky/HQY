@@ -1786,7 +1786,7 @@ const UI={
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;
     }).join('');
     return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
-      <div class="sheet-note" style="margin-top:0">御赐、禁物、信物不可转赠。</div>
+      <div class="sheet-note" style="margin-top:0">选好物品后，在对话里说明要给对方看、交给对方办事，或留给对方。</div>
       ${list?`<div class="sec"><div class="sec-cap">可赠之物（${rows.length}）</div>${list}</div>`:'<div class="sec"><div class="sheet-note">囊中没有可赠之物。</div></div>'}`;
   },
   sheetInterPerform(){ // 互动·献艺：琴曲、唱段、舞段，或即席一段
