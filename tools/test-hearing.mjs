@@ -59,11 +59,11 @@ test('顶层空或无效时使用有效的嵌套选项，无可靠选项也能�
   assert.equal(run(`scenePayloadReplies({options:[{},null,{text:'问副册。'}],scene:{options:['问副册','请作证']}}).length`),2);
   run(`sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([{text:'昨夜来过的妃子早已答应了'}])`);
   const html=get('#chatOpts').innerHTML;
-  assert.match(html,/不妨直说/);
+  assert.match(html,/没有合适的预设，自己接一句吧/);
   assert.doesNotMatch(html,/早已答应/);
-  assert.equal((html.match(/class="chat-opt"/g)||[]).length,2);
+  assert.equal((html.match(/class="chat-opt"/g)||[]).length,0);
   run(`sceneCtx.lines=[];Game.renderSceneOpts([])`);
-  assert.equal((get('#chatOpts').innerHTML.match(/class="chat-opt"/g)||[]).length,2);
+  assert.equal((get('#chatOpts').innerHTML.match(/class="chat-opt"/g)||[]).length,0);
 });
 
 
@@ -112,4 +112,15 @@ test('冯宝林送菱角：零条有效建议时补两条；聊到称病传闻�
   assert.equal(third.length,2);
   assert.match(third[0],/留步/);
   assert.match(third[1],/今日便说到这里/);
+});
+
+
+test('冯宝林怀疑别有用心：解释菱角或问她听出了什么，不拿通用套话填空',()=>{
+  const {run,get}=fixture();
+  const options=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
+  run("sceneCtx={who:'冯宝林',offered:['有什么话不妨直说'],lines:[{who:'me',text:'（看一眼篮子）菱角是东边那片塘里摘的？本宫听说那里的水凉。'},{who:'npc',name:'冯宝林',text:'娘娘听得细。东塘水凉，菱角才脆，嫔妾挑过的。许是嫔妾多想，娘娘这话，像在问别的。'}]};Game.renderSceneOpts([{text:'你的话我听到了。此刻先不往下议。'},{text:'（转身与对方相对而坐）你我且把话说开。'}])");
+  assert.deepEqual(options(),['我说的就是菱角，你别多想。','那依你听来，我问的是哪件事？']);
+  run("sceneCtx.offered=[];Game.renderSceneOpts([{text:'你以为本宫在问什么？',evidence:'像在问别的'},{text:'她昨日已收下你的玉佩。',evidence:'像在问别的'}])");
+  assert.deepEqual(options(),['你以为本宫在问什么？','我说的就是菱角，你别多想。']);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/玉佩|把话说开|先不往下议/);
 });

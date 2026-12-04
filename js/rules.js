@@ -3322,7 +3322,7 @@ function sceneReplyTerms(a,b){
   const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
     .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
   const left=clean(a),right=clean(b);
-  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','称病','留步','静养'];
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','东塘','称病','留步','静养'];
   if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
   const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
   return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
@@ -3340,8 +3340,12 @@ function groundedSceneReply(option,evidence){
   const direct=evidence.filter(x=>!indirectSource(x));
   const usable=indirectFraming?evidence:direct;
   const anchors=usable.filter(x=>sceneReplyTerms(text,x.text));
-  if(!anchors.length)return false; // 格式不是门槛；确实接住已知内容才是
   const cited=usable.filter(x=>quotes.some(q=>timelineTextKey(x.text).includes(q)));
+  const latestDirect=direct.filter(x=>x.source==='本场可见').slice(-2);
+  const citedLatest=cited.some(x=>latestDirect.includes(x));
+  // 无逐字重合时，只让有本轮引文、且不主张新事实的应答通过。
+  const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
+  if(!anchors.length&&!(citedLatest&&safeParaphrase))return false;
   const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认/g)||[];
   if(claims.some(claim=>![...anchors,...cited].some(x=>timelineTextKey(x.text).includes(claim))))return false;
   const rumoredClaims=evidence.filter(indirectSource).filter(x=>sceneReplyTerms(text,x.text));
@@ -3366,7 +3370,9 @@ function scenePayloadReplies(payload){
 }
 function sceneReplyIntent(option){
   const t=timelineTextKey(typeof option==='string'?option:option?.text);
-  if(/^(?:略一颔首|先听完|先不作答|暂不作答|先听听|不急着表态|暂不表态|再想想|先不表态|且听对方往下说|听她把话说完)(?:先听完|暂不表态|先不表态|不急着表态|等对方继续|留心对方的动作)?$/.test(t))return 'stall';
+  if(/^(?:略一颔首|先听完|先不作答|暂不作答|先听听|不急着表态|暂不表态|再想想|先不表态|且听对方往下说|听她把话说完|你的话我听到了此刻先不往下议|转身与对方相对而坐你我且把话说开|抬手留住对方既都见着了有什么话不妨直说|这事我得自己斟酌有了主意再与你说|今日便说到这里吧)(?:先听完|暂不表态|先不表态|不急着表态|等对方继续|留心对方的动作)?$/.test(t))return 'stall';
+  if(/依你听来.{0,12}问的是哪件事|你(?:是)?觉得.{0,7}在问什么|你以为.{0,7}在问什么/.test(t))return 'clarify';
+  if(/(?:说的就是|不过顺口一问|只是问|随口问).{0,12}别多想/.test(t))return 'reassure';
   if(/且坐|请坐|坐下|留步|留她说|请对方坐|坐一坐|留住对方|相对而坐/.test(t))return 'welcome';
   if(/我收下|本宫收下|请人收好|让人收下|我领了|本宫领了/.test(t))return 'receive';
   if(/谁说|从哪儿听|从何处听|从谁那里听|是谁提起/.test(t))return 'source';
@@ -3385,6 +3391,16 @@ function sceneBackupReplies(scene){
   const spoken=lines.filter(x=>x.who==='me').map(x=>String(x.text||'')).join(' ');
   const clauses=latest.split(/[。！？；\n]/);
   const topic=clauses.filter(x=>!/听说|听闻|据说|传闻|传言/.test(x)).join('。');
+  const suspect=/(?:像|仿佛|莫非|是在|是想|以为|听着).{0,10}(?:问别的|另有所指|话里有话|另有意思|另有深意)|这话.{0,6}(?:还有别的意思|不是随口问)/.test(topic);
+  if(suspect&&cutoff>=0&&/[？?]|问|是不是|可曾|哪里|何处|怎么|为何/.test(lines[cutoff].text||'')){
+    const previous=String(lines[cutoff].text||'');
+    const subject=['菱角','小菜','酱菜','点心','茶饼','绣样','花样','曲子','棋局','灯样']
+      .find(x=>previous.includes(x)&&topic.includes(x));
+    return [
+      {text:subject?'我说的就是'+subject+'，你别多想。':'方才不过顺口一问，你别多想。'},
+      {text:'那依你听来，我问的是哪件事？'}
+    ];
+  }
   const replies=[];
   const offer=/(?:头一回|认认门|来串门|来看看|送得不合心意)/.test(topic)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(topic);
   const food=topic.match(/小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕点/);
@@ -3402,14 +3418,6 @@ function sceneBackupReplies(scene){
   if(/(?:请|劳烦|想求|想托).{0,6}(?:过目|验看|核对|看一眼)|(?:请|劳烦).{0,4}查/.test(topic)){
     replies.push('拿近些，我先亲眼看看。','先别急着定论，等有了实据再议。');
   }
-  replies.push(
-    '（抬手留住对方）既都见着了，有什么话不妨直说。',
-    '你的话我听到了。此刻先不往下议。',
-    '今日便说到这里吧。',
-    '（转身与对方相对而坐）你我且把话说开。',
-    '这事我得自己斟酌，有了主意再与你说。',
-    '（把声音放轻）你若还有不便明说的，等方便时再来。'
-  );
   return [...new Set(replies)].map(text=>({text}));
 }
 function contextualSceneReplies(scene){

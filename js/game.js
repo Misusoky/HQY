@@ -3530,8 +3530,7 @@ const Game={
       const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
       const backups=[...contextualSceneReplies(sceneCtx),...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx)];
       for(const o of backups)if(!recentOptions.has(timelineTextKey(o.text)))add(o);
-      // 极长对话可能已见过模板，宁可重给一个没选过的态度，也不只剩「不表态」。
-      for(const o of backups)add(o);
+      // 没有贴合本轮的选项就留给玩家自己写，不插入套话。
     }
     if(sceneCtx){
       sceneCtx.lastOptions=list;
@@ -3571,7 +3570,7 @@ const Game={
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${hearing?'结束对证':banquet?'散席':'结束对话'}</button>${hearing?'':interBtn}</div>`+
       (hearing?'':interMenu)+
-      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
+      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
     this.renderActChip(); // 面板重绘后互动命令签仍在
   },
   toggleChatReplies(button){
