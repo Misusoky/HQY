@@ -712,7 +712,7 @@ const UI={
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
-      x.work.due<=(state.turn||0)?'可听回话':`第 ${xunNoOf(x.work.due)} 旬回话`)).join('');
+      pendingWaitLabel(x.work.due))).join('');
     const office=state.palaceOffice;
     const audit=state.officeAudit?.status==='waiting'?state.officeAudit:null;
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
@@ -750,9 +750,9 @@ const UI={
     const work=item.work;
     const waiting=work?.due!=null&&work.due>(state.turn||0);
     const cost=work?.due==null?focusEnergyCost('宫务'):0;
-    const status=!work?'待办':waiting?`第 ${xunNoOf(work.due)} 旬回话`:
+    const status=!work?'待办':waiting?pendingWaitLabel(work.due):
       work.due==null?'正在办理':'回话已到';
-    const label=!work?'立为正在办理':work.due!=null?'听回话':`前往办理 · ${cost} 精力`;
+    const label=!work?'立为正在办理':waiting?'等回音':work.due!=null?'听回话':`前往办理 · ${cost} 精力`;
     const disabled=phase!=='FOCUS_SELECT'||waiting||(work&&state.energy<cost);
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>

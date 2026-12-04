@@ -338,7 +338,7 @@ function describePlot(p){
   return `${head}${next}${note}${recap}`;
 }
 function ensurePlotMeta(){return state.plotMeta=state.plotMeta||{lastEventTurn:-99,lastBigTurn:-99}}
-function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
+function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.title==='string'?x.title:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
 /* 同一件事只留一条待办：先去掉地点与泛用动词，再看双字重合与共同子串。
    「煎药婆子已时离灶解手」与「煎药婆子巳时必离灶」并成一条；「去内务府领月例」与「去内务府问夏衣料」不会并。 */
 const PENDING_STOP_RE=/内务府|御花园|太医院|尚衣局|藏书阁|墨妙斋|慈宁宫|养心殿|冷宫|戏台|马球场|太液池|六宫|宫务|亲自|差人|去|到|往|至|问|查|请|送|取|领|办|做|的|了|再|一|趟|回/g;
@@ -369,6 +369,75 @@ function pendingSimilar(a,b){
   if(short&&hit>=2&&hit/short>=0.5)return true;
   return pendingLCS(x,y)>=4;
 }
+const HEQIN_LETTER_ID='heqin-letter-rules', HEQIN_LETTER_TITLE='雁国家书递送章程';
+function heqinPendingMatches(text,s=state){
+  return s?.openingRoute?.id==='heqin'&&/(?:[雁燕]国.{0,8}家书.{0,16}(?:递送|章程)|家书.{0,5}章程|两国书信.{0,5}分开递送|打听[雁燕]国下一封家书会由谁送进宫)/.test(String(text||''));
+}
+function pendingWaitFromText(text){
+  const m=String(text||'').match(/([1-3一二两三])\s*旬后/);
+  if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
+  return /(?:等待|等候|等|候).{0,30}(?:回话|回音|回信|答复|批示)|(?:回话|回音|回信|答复|批示).{0,8}(?:未到|未至|未回)/.test(String(text||''))?1:0;
+}
+function pendingWaitLabel(due,turn=state?.turn||0){
+  const left=due-turn;
+  return left>0?( ['','一','两','三'][left]||left)+'旬后给回音':'可听回话';
+}
+function pendingExact(target,s=state){
+  const raw=typeof target==='object'&&target?String(target.id||''):'';
+  const t=pendText(target).trim();
+  const rows=s?.pending||[];
+  if(raw)return rows.find(x=>x.id===raw)||null;
+  if(!t)return null;
+  return rows.find(x=>x.id===t||pendText(x)===t)||
+    (heqinPendingMatches(t,s)?rows.find(x=>x.id===HEQIN_LETTER_ID):null)||null;
+}
+function pendingRecord(item,update,turn=state?.turn||0){
+  if(!item||!update)return;
+  const status=String(update.status||'');
+  const w=item.work;
+  const rawWait=Number(update.wait);
+  const wait=Number.isFinite(rawWait)&&rawWait>0?Math.max(1,Math.min(3,Math.round(rawWait))):0;
+  const due=(status==='waiting'||wait)?turn+(wait||1):Number.isInteger(update.due)?update.due:undefined;
+  const note=String(update.note||'').trim().slice(0,120);
+  const next=typeof update.next==='string'?update.next.trim().slice(0,90):undefined;
+  if(!note&&next===undefined&&due===undefined&&status!=='progress')return;
+  if(w||due!==undefined){
+    item.work=w||{note:item.note||'',next:item.next||'',due:null};
+    delete item.note;delete item.next;
+  }
+  const data=item.work||item;
+  if(note)mergePendingNote(item,note);
+  if(next!==undefined)data.next=next;
+  if(item.work&&(due!==undefined||status==='progress'||update.due===null))data.due=due??null;
+  item.touch=turn;item.staleMiss=0;
+}
+function repairHeqinPending(s){
+  if(s?.openingRoute?.id!=='heqin')return;
+  const rows=s.pending||[];
+  const originals=rows.filter(x=>x.id===HEQIN_LETTER_ID||heqinPendingMatches(pendText(x),s));
+  if(!originals.length)return;
+  const main=originals.find(x=>x.id===HEQIN_LETTER_ID)||originals.find(x=>x.work)||originals[0];
+  const oldTitle=pendText(main);
+  const hasCanonical=main.id===HEQIN_LETTER_ID||oldTitle===HEQIN_LETTER_TITLE;
+  main.id=HEQIN_LETTER_ID;main.t=HEQIN_LETTER_TITLE;
+  if(!hasCanonical){
+    const detail=main.work||main;
+    if(!detail.next)detail.next=oldTitle;
+  }
+  // 旧档里只有这条和亲待办已经着手，且另条明确是同一章程或单写「等待御前回话」时才折叠。
+  const follow=rows.filter(x=>x!==main&&(originals.includes(x)||(main.work&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(x)))));
+  for(const x of follow){
+    const d=x.work||x, text=pendText(x);
+    const wait=pendingWaitFromText(d.next||text);
+    const due=Number.isInteger(d.due)?d.due:wait?(Number.isInteger(x.touch)?x.touch:s.turn||0)+wait:undefined;
+    pendingRecord(main,{note:d.note||text,next:d.next||(wait?text:undefined),due},s.turn||0);
+  }
+  if(!hasCanonical&&!follow.length){
+    const wait=pendingWaitFromText(oldTitle);
+    if(wait&&main.work?.due==null)pendingRecord(main,{next:oldTitle,due:(Number.isInteger(main.touch)?main.touch:s.turn||0)+wait},s.turn||0);
+  }
+  s.pending=rows.filter(x=>!follow.includes(x));
+}
 function mergePendingNote(item,text){ // 把同一件事的新进展并进原条目，不另立一条
   const add=String(text||'').trim();if(!item||!add)return;
   const key=pendingNorm(add);if(!key)return;
@@ -391,28 +460,43 @@ function pendingHintsOf(item){ // 一条待办自带的下一次动作/进展：
 }
 function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读档时并成一条（保留在办的那条）
   if(!s||!Array.isArray(s.pending))return;
+  repairHeqinPending(s);
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>pendingSimilar(pendText(x),t));
-    if(!hit)hit=out.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
+    let hit=out.find(x=>x.id&&item.id?x.id===item.id:pendingSimilar(pendText(x),t));
+    if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
     if(keep!==hit)out[out.indexOf(hit)]=keep;
     const fold=keep===hit?item:hit;
-    for(const b of [pendText(fold),(fold.work&&fold.work.note)])mergePendingNote(keep,b);
+    for(const b of [pendText(fold),(fold.work||fold).note])mergePendingNote(keep,b);
+    if(!keep.work?.next&&fold.work?.next&&keep.work)keep.work.next=fold.work.next;
+    if(keep.work&&keep.work.due==null&&Number.isInteger(fold.work?.due))keep.work.due=fold.work.due;
   }
   s.pending=out;
 }
 function addPending(text){ // 记一条待续琐事（去重；同一件事换了说法就并进原条目）
   if(!state||!text)return false;
-  const t=String(text).trim();if(!t)return false;
+  const data=typeof text==='object'?text:null;
+  const t=pendText(text).trim();if(!t)return false;
   state.pending=state.pending||[];
-  if(state.pending.some(x=>pendText(x)===t))return false;
-  const like=state.pending.find(x=>pendingSimilar(pendText(x),t))||
-    state.pending.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与某条的下一步/进展同指一件事
+  const exact=pendingExact(text);
+  if(exact){
+    if(data)pendingRecord(exact,data);
+    else if(pendText(exact)!==t)mergePendingNote(exact,t);
+    return false;
+  }
+  const like=!data&&(state.pending.find(x=>!x.id&&pendingSimilar(pendText(x),t))||
+    state.pending.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))));
   if(like){mergePendingNote(like,t);return false}
-  state.pending.push({t,touch:Number(state.turn)||0,staleMiss:0});
+  const item={t:t.slice(0,80),touch:Number(state.turn)||0,staleMiss:0};
+  if(heqinPendingMatches(t)){
+    item.id=HEQIN_LETTER_ID;item.t=HEQIN_LETTER_TITLE;
+    if(!data&&t!==item.t)pendingRecord(item,{next:t,wait:pendingWaitFromText(t)});
+  }
+  if(data)pendingRecord(item,data);
+  state.pending.push(item);
   return true;
 }
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
@@ -426,6 +510,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     if(!t||rows.has(t))continue;
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
+      ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
@@ -437,29 +522,24 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   }
   return [...rows.values()];
 }
-function applyPendingPatch(patch){ // 兼容旧列表；add 同一件事并入原条目，update 原地改进展，remove 按原文移除
-  const list=value=>Array.isArray(value)?value:[value];
+function pendingDelta(patch){
+  const list=x=>x==null?[]:Array.isArray(x)?x.slice():[x];
   const delta=patch&&typeof patch==='object'&&!Array.isArray(patch)&&('add' in patch||'remove' in patch||'update' in patch);
-  const removed=new Set(delta?list(patch.remove).map(x=>pendText(x).trim()).filter(Boolean):[]);
-  if(delta&&patch.update!=null){
-    for(const u of list(patch.update)){
-      const text=pendText(u).trim();if(!text)continue;
-      const item=(state.pending||[]).find(x=>pendText(x)===text)||findPendingLike(text);
-      if(!item)continue;
-      const note=u&&typeof u==='object'?String(u.note||'').slice(0,120):'';
-      const next=u&&typeof u==='object'?String(u.next||'').slice(0,90):'';
-      if(note){if(item.work)item.work.note=note;else item.note=note}
-      if(next){if(item.work)item.work.next=next;else item.next=next}
-      if(u&&Number.isInteger(u.due)&&item.work)item.work.due=u.due;
-    }
-  }
-  for(const item of list(delta?patch.add:patch)){
-    const text=pendText(item).trim();
-    if(text&&!removed.has(text)&&!/当票|赎当|已逾期/.test(text))addPending(text);
-  }
-  if(removed.size)state.pending=(state.pending||[]).filter(x=>x.work||!removed.has(pendText(x)));
+  return {add:list(delta?patch.add:patch),update:list(delta?patch.update:null),remove:list(delta?patch.remove:null)};
 }
-function pendingKey(item){return encodeURIComponent(pendText(item)).replaceAll("'",'%27')}
+function applyPendingPatch(patch){
+  const {add,update,remove}=pendingDelta(patch);
+  const gone=new Set(remove.map(x=>pendingExact(x)).filter(Boolean));
+  for(const u of update){
+    const item=pendingExact(u);if(item&&!gone.has(item))pendingRecord(item,u);
+  }
+  for(const x of add){
+    const text=pendText(x).trim();
+    if(text&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
+  }
+  if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
+}
+function pendingKey(item){return encodeURIComponent(item?.id||pendText(item)).replaceAll("'",'%27')}
 function pendingByKey(key){return (state.pending||[]).find(item=>pendingKey(item)===key)}
 function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -520,8 +600,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>!x.work&&!pendStale.includes(x));
-  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，移除原文，并在 statePatch.pending.add 写眼下的下一步。`);
-  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——移除原文，在 statePatch.pending.add 写下一步。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
+  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
+  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
