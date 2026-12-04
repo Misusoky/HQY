@@ -8,7 +8,7 @@ function fixture() {
   const get=id=>{if(!boxes.has(id))boxes.set(id,{classList:{add(){},remove(){}},innerHTML:''});return boxes.get(id)};
   const cx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},navigator:{},
     location:{protocol:'file:',search:''},localStorage:{getItem(){}},setTimeout(){},setInterval(){},clearTimeout(){},
-    MAX_OUTPUT_TOKENS:400, $:get, UI:{markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[],
+    MAX_OUTPUT_TOKENS:400, $:get, UI:{markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[], AbortController,
   });
   for(const path of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
   const run=s=>vm.runInContext(s,cx);
@@ -105,7 +105,7 @@ test('日常开场可以没有输赢，普通接话与互动启用各自的结�
   }
 });
 
-test('接话核对每条引用，不能把共同物件当作新事实的依据',()=>{
+test('一条准确引文可支撑接话，不能把共同物件当作新事实的依据',()=>{
   const {run,get}=fixture();
   run(`sceneCtx={who:'韦选侍',lines:[{who:'npc',text:'我在梅林剪了几枝海棠。听说宋嬷嬷昨夜来过。'}]};
     Game.renderSceneOpts([
@@ -116,7 +116,8 @@ test('接话核对每条引用，不能把共同物件当作新事实的依据',
       {text:'这海棠剪得好，可否分我一枝？',evidence:'剪了几枝海棠'}
     ]);`);
   assert.match(get('#chatOpts').innerHTML,/可否分我一枝/);
-  assert.doesNotMatch(get('#chatOpts').innerHTML,/皇后命你|可愿教我|宋嬷嬷昨夜/);
+  assert.match(get('#chatOpts').innerHTML,/可愿教我/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/皇后命你|宋嬷嬷昨夜/);
   assert.ok(run(`groundedSceneReply({text:'听说宋嬷嬷昨夜来过，可是真的？',evidence:'宋嬷嬷昨夜来过'},sceneReplyEvidence(state,sceneCtx))`));
 });
 
@@ -265,19 +266,68 @@ test('建议接话删去凑数的问句，已知收件人就做事，真有去�
 test('补接话只在按钮点击时发一次请求，不扣精力、不送出玩家草稿',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  run("UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;sceneCtx={who:'管事',round:1,lines:[{who:'npc',name:'管事',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([]);callModel=async (msg,opts)=>{calls.push(opts);return JSON.stringify({narrative:'',changes:['伪造结算'],options:[{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上'}],statePatch:{energy:0}})}");
+  run(`UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;
+    sceneCtx={who:'管事',round:1,lines:[{who:'npc',name:'管事',text:'库房副册收在西架上。'}]};
+    Game.renderSceneOpts([]);
+    loadSettings=()=>({apiKey:'fixture',baseUrl:'https://example.invalid',stream:true});
+    globalThis.fetch=async (_url,request)=>{
+      calls.push(JSON.parse(request.body));
+      const content=JSON.stringify({options:[{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上'}],statePatch:{energy:0}});
+      return {ok:true,headers:{get:()=> 'application/json'},
+        text:async()=>JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]})};
+    };`);
   assert.match(get('#chatOpts').innerHTML,/另请一次模型/);
   assert.equal(run('calls.length'),0);
   get('#chatInput').value='还没发出的草稿';
   await run("Game.refillSceneReplies({})");
   assert.equal(run('calls.length'),1);
-  assert.equal(run('calls[0].noRetry'),true);
+  assert.doesNotMatch(run('calls[0].messages[0].content'),/narrative/);
   assert.equal(run('state.energy'),35);
   assert.equal(run('sceneCtx.lines.length'),1);
   assert.equal(get('#chatInput').value,'还没发出的草稿');
   assert.match(get('#chatOpts').innerHTML,/劳你把库房副册取来/);
   await run("Game.refillSceneReplies({})");
   assert.equal(run('calls.length'),1);
+});
+
+test('短邀约可以自然回答；候选缺失时也能从明确邀约补接话',()=>{
+  const {run}=fixture();
+  run(`sceneCtx={who:'韦选侍',lines:[{who:'npc',text:'同去？'}]};`);
+  assert.ok(run(`groundedSceneReply({text:'我愿意。',evidence:'同去？'},sceneReplyEvidence(state,sceneCtx))`));
+  assert.ok(!run(`groundedSceneReply({text:'今夜去祠堂查账。',evidence:'同去？'},sceneReplyEvidence(state,sceneCtx))`));
+  run('Game.renderSceneOpts([])');
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['好，我愿同去。','我这次不便同行。']);
+});
+
+test('只有当轮原话支持时才重提没选过的建议，玩家已经说过的不会重现',()=>{
+  const {run}=fixture();
+  run(`const invitation={text:'我愿意。',evidence:'可愿陪我走一趟'};
+    sceneCtx={who:'韦选侍',offered:['我愿意。'],lines:[
+      {who:'npc',text:'可愿陪我走一趟？'},
+      {who:'me',text:'（放下茶盏）'},
+      {who:'npc',text:'可愿陪我走一趟？今夜风和。'}
+    ]};Game.renderSceneOpts([invitation]);`);
+  assert.equal(run('sceneCtx.lastOptions[0]?.text'),'我愿意。');
+  run(`sceneCtx.lines.push({who:'me',text:'（起身）'},{who:'npc',text:'我改日再来。'});Game.renderSceneOpts([invitation]);`);
+  assert.equal(run('sceneCtx.lastOptions.length'),0);
+  run(`sceneCtx.lines.push({who:'me',text:'我愿意。'},{who:'npc',text:'可愿陪我走一趟？今夜风和。'});Game.renderSceneOpts([invitation]);`);
+  assert.equal(run('sceneCtx.lastOptions.length'),0);
+});
+
+test('补接话格式出错可重试，单对象及 JSON 字符串的选项也能读',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  assert.equal(run(`parseSceneReplies(JSON.stringify({options:JSON.stringify({text:'拿来吧。',evidence:'此物'})}))[0].text`),'拿来吧。');
+  run(`UI.isEmperorId=()=>false;sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};
+    Game.renderSceneOpts([]);const button={};let attempt=0;callModel=async()=>++attempt===1?'格式错了':
+      JSON.stringify({options:{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上'}});`);
+  get('#chatInput').value='保留草稿';
+  await run('Game.refillSceneReplies(button)');
+  assert.equal(run('button.disabled'),false);
+  assert.equal(run('sceneCtx.refillFrame'),undefined);
+  await run('Game.refillSceneReplies(button)');
+  assert.equal(run('sceneCtx.lastOptions[0].text'),'劳你把库房副册取来。');
+  assert.equal(get('#chatInput').value,'保留草稿');
 });
 
 test('眼线优先获得一个既有近况名额；没见闻或安插前的事不造回报',()=>{

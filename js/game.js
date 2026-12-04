@@ -3637,6 +3637,7 @@ const Game={
       list.push(typeof option==='string'?{text}:option);
     };
     if(!fixedOptions){
+      const repeated=[];
       if(readAloud&&!recentOptions.has(timelineTextKey(readAloud)))add(readAloud);
       for(const o of options||[]){
         if(trusted){
@@ -3647,12 +3648,16 @@ const Game={
         if(!text||sceneRecipientQuestionIsEmpty(text,evidence))continue;
         const option=typeof o==='string'?{text}:{...o,text};
         const key=timelineTextKey(text);
-        if(!recentOptions.has(key)&&(kept.has(key)||groundedSceneReply(option,evidence)))add(option);
+        if(recentOptions.has(key)){
+          if(groundedSceneReply(option,evidence.filter(row=>row.current)))repeated.push(option);
+        }else if(kept.has(key)||groundedSceneReply(option,evidence))add(option);
       }
       for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)add({text:talk.reply});
       const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
       const backups=[...contextualSceneReplies(sceneCtx),...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx,state)];
       for(const o of backups)if(!recentOptions.has(timelineTextKey(o.text)))add(o);
+      // 上轮展示但未被玩家采用，且本轮原话仍支持的选项，可以在没有新选项时保留。
+      if(!list.length)for(const option of repeated)add(option);
       // 没有贴合本轮的选项就留给玩家自己写，不插入套话。
     }
     if(sceneCtx){
@@ -3713,21 +3718,26 @@ const Game={
     const msg=JSON.stringify({speaker:ctx.who, above, self:above?self:sceneAddress(ctx.who)?.peerSelf,
       address:emperor?'陛下':sceneAddress(ctx.who)?.iCall,visible});
     try{
-      const raw=await callModel(msg,{maxTokens:400,timeoutMs:18000,noStream:true,noRetry:true,messages:[
-        {role:'system',content:'可补零至两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；每条 evidence 引用至少四字，必须能支持台词里的具体前提。两种走向要不同。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'+'\n'+SCENE_REPLY_ACTION_RULE},
+      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:400,timeoutMs:18000,noStream:true,noRetry:true,messages:[
+        {role:'system',content:'可补零至两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条 evidence 原样引用最能支持接话的一小句，通常至少四字，原话本身更短就引完整句。接住最新的具体请求、物件、时间或未决处。只在有实际不同的做法时写第二条。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。'+'\n'+SCENE_REPLY_ACTION_RULE},
         {role:'user',content:msg}
       ]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
-      if(sceneReplyFrame(ctx)!==frame){phase='EVENT_CHOICE';return;}
+      if(sceneReplyFrame(ctx)!==frame){
+        phase='EVENT_CHOICE';
+        if(button){button.disabled=false;button.textContent='补接话（另请一次模型）'}
+        return;
+      }
       const draft=$('#chatInput')?.value||'';
-      this.renderSceneOpts(scenePayloadReplies(parsePayload(raw)));
+      this.renderSceneOpts(parseSceneReplies(raw));
       if($('#chatInput'))$('#chatInput').value=draft;
       if(!ctx.lastOptions?.length)toast('这轮没有补到合适的接话，可以直接自己写。');
     }catch(e){
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
       phase='EVENT_CHOICE';
-      if(button)button.hidden=true;
-      if(e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key，可直接自己接话。':'这轮没补上接话，可以直接自己写。');
+      delete ctx.refillFrame;
+      if(button){button.disabled=false;button.textContent='补接话（另请一次模型）'}
+      if(e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key，可直接自己接话。':'这次没补上接话，可重试或直接自己写。');
     }
   },
   toggleChatReplies(button){
@@ -4094,13 +4104,8 @@ const Game={
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
-      let fresh=sopts;
-      if(sceneCtx&&sopts.length){ // 重复选项不再端出来
-        const seen=sceneCtx.offered||[];
-        fresh=sopts.filter(o=>{const t=String(o.text||o).trim();return t&&!seen.includes(t)});
-      }
       if(!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
-      this.renderSceneOpts(fresh); // 过滤后无可靠候选时，由本场内容生成预设接话
+      this.renderSceneOpts(sopts);
       $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     }).catch(e=>{
       this.chatBusy(false);

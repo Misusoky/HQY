@@ -527,6 +527,7 @@ async function callModel(userMsg,opts){
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='payload'){parsePayload(raw);return}
+    if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='craft'){
       let ok=false;
       try{
@@ -738,7 +739,7 @@ function repairJsonText(t){ // 模型常见的三种小毛病：对象被写成�
   out=out.replace(/,\s*([}\]])/g,'$1');
   return out;
 }
-function parsePayload(raw){
+function parseModelObject(raw){
   const src=raw==null?'':String(raw);
   let t=src.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
   const fail=m=>{const e=new Error(m);e.raw=src.trim();e.invalidJson=true;throw e};
@@ -752,6 +753,15 @@ function parsePayload(raw){
     if(fixed&&fixed!==body){try{p=JSON.parse(fixed)}catch(e2){}}
     if(!p)fail(/end of (JSON )?input|unterminated|unexpected end/i.test(e.message)?'输出在 JSON 闭合前被截断（可重试）':'JSON 解析失败：'+e.message);
   }
+  return {p,fail};
+}
+function parseSceneReplies(raw){
+  const {p,fail}=parseModelObject(raw);
+  if(!Object.hasOwn(p,'options')&&!Object.hasOwn(p.scene||{},'options'))fail('接话 JSON 缺 options 字段');
+  return scenePayloadReplies(p);
+}
+function parsePayload(raw){
+  const {p,fail}=parseModelObject(raw);
   if(typeof p.narrative!=='string')fail('JSON 缺 narrative 字段');
   if(p.narrative.length>NARRATIVE_LIMIT)console.info(`[文风] 正文 ${p.narrative.length} 字，超出 ${NARRATIVE_LIMIT} 字上限`);
   // 字段洗净：模型偶发把数组写成字符串、把 scene 写成字符串，后续 .map/.join 会直接抛错并让界面无响应
