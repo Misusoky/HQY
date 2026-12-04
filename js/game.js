@@ -5625,7 +5625,7 @@ const Game={
     const rel=(state.relationships||{})[id];
     const hist=history.slice(-14)
       .filter(h=>((h.narrative||'')+' '+(h.focus||'')+' '+(h.choice||'')).indexOf(name)>-1)
-      .map(h=>`第${h.turn}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
+      .map(h=>`第${xunNoOf(h.turn)}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
     const isEmp=typeof UI!=='undefined'&&UI.isEmperorId(id);
     const ta=isEmp?'他':'她';
     const sys='你是文字游戏《带着系统去宫斗》的主持人。这是一次【读心笺】系统道具查询，不是回合推进：不演绎剧情、不推进时间、不结算、不写 statePatch。依据所附该人物的完整真相（hidden）与其同主控的近期往来，写出此人此刻对主控的真实内心印象。只输出 JSON：{"impression":"…"}；impression 用第二人称称呼主控（行文中写“你”）、一两句、80字以内，可含此人未曾表露的算计、戒备、轻蔑或柔情，但只写对你（主控）的印象，不写他人，不用 emoji。';

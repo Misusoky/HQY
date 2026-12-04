@@ -354,7 +354,7 @@ function buildSettleSystem(){
       .replace('{{叙事文风全文：03-叙事文风.md}}',STYLE_GUIDE)
       .replace('{{当前存档 JSON：04-当前存档-v36.json 或玩家当前档}}','（见本提示词末尾「当前存档」段）')
       +'\n\n'+NPC_MODULE+'\n\n'+ENERGY_MODULE+'\n\n'+PLOTS_MODULE+'\n\n'+EMPEROR_MODULE+'\n\n'+FACTION_MODULE
-      +'\n\n'+SCENE_MODULE+'\n\n'+SCENE_SETTLE_RULES+'\n\n'+SCENE_PARTS_RULES+'\n\n'+SKILL_MODULE+'\n\n'+PRESENCE_MODULE+'\n\n'+LENGTH_MODULE+'\n\n'+SECRETS_MODULE+'\n\n'+TERSE_MODULE;
+      +'\n\n'+SCENE_SETTLE_RULES+'\n\n'+SCENE_PARTS_RULES+'\n\n'+SKILL_MODULE+'\n\n'+PRESENCE_MODULE+'\n\n'+LENGTH_MODULE+'\n\n'+SECRETS_MODULE+'\n\n'+TERSE_MODULE;
   }
   return _settleSystem+(sceneCtx&&sceneCtx.chamber?'\n\n'+CHAMBER_MODULE:''); // 侍寝夜话只收场：补一条夜话口径
 }
@@ -467,7 +467,7 @@ function buildSceneSystem(who){
       leverage:(!isEmp&&!isChamber&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       items:relItems,
       recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.slice(-5):[])
-        .map(h=>`${h&&h.turn?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
+        .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
       rumorsAboutNpc:!dg&&!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
       emperor:(isEmp||isChamber)?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
@@ -487,23 +487,20 @@ function buildSceneSystem(who){
 }
 
 /* ============================================================ API */
-function appendBudgetNote(msgs){ // 截断后原样重发必然再截断：附一段精简要求，把结算压回预算内
-  const note=`【上一次输出被截断】重新输出完整 JSON。遵守本轮原有篇幅上限，用更短的叙述，只留必要信息；scene.parts 总长最多 ${SCENE_TEXT_LIMIT} 字，changes 最多 5 条，statePatch 只写实际变化，dossier 至多 1 人。保证 JSON 完整闭合。`;
-  const out=msgs.map(m=>Object.assign({},m));
+function retryMessages(msgs,note){
+  const out=msgs.slice();
   const last=out[out.length-1];
-  if(last&&last.role==='user')last.content=String(last.content)+'\n'+note;
+  if(last?.role==='user')out[out.length-1]={...last,content:String(last.content)+'\n'+note};
   else out.push({role:'user',content:note});
   return out;
 }
-function appendJsonHint(msgs,empty,err){ // 空/坏 JSON 重发：连同原请求再要一次，不改变剧情内容
-  const note=empty
-    ?'【系统】上一次回复为空（接口 JSON 模式偶发，不是你的错）。请重新完整输出本旬 JSON：只输出一个 JSON 对象，不加解释或 markdown 代码块。'
-    :`【系统】上一次回复无法解析为 JSON（${(err&&err.message)||'格式错误'}）。请重新完整输出本旬 JSON：只输出一个 JSON 对象，不加解释或 markdown 代码块${err&&err.raw?`；上次回复开头是：${String(err.raw).slice(0,80)}`:''}。`;
-  const out=msgs.map(m=>Object.assign({},m));
-  const last=out[out.length-1];
-  if(last&&last.role==='user')last.content=String(last.content)+'\n'+note;
-  else out.push({role:'user',content:note});
-  return out;
+function appendBudgetNote(msgs,expect){
+  const fields=expect==='payload'?`scene.parts 总长最多 ${SCENE_TEXT_LIMIT} 字，changes 最多 5 条，statePatch 只写真变化，dossier 至多 1 人。`:'';
+  return retryMessages(msgs,'【上次输出被截断】按原请求的字段重新输出一个完整 JSON 对象。精简文字，保留必要信息。'+fields);
+}
+function appendJsonHint(msgs,empty,err){
+  const reason=empty?'上次回复为空':(err?.message||'上次格式错误');
+  return retryMessages(msgs,reason+'。请按原请求的字段重新输出一个完整 JSON 对象，不加解释或代码块。');
 }
 function modelText(message){ // content 可能是字符串、分段数组（部分网关）或对象，统一取出文本
   const c=message&&message.content;
@@ -585,7 +582,7 @@ async function callModel(userMsg,opts){
         const cand=obj.candidates&&obj.candidates[0];
         if(!cand)return;
         const parts=(cand.content&&Array.isArray(cand.content.parts))?cand.content.parts:[];
-        const piece=parts.map(x=>x&&typeof x.text==='string'?x.text:'').join('');
+        const piece=parts.map(x=>x&&!x.thought&&typeof x.text==='string'?x.text:'').join('');
         if(piece)content+=piece;
         if(cand.finishReason)finish=String(cand.finishReason);
       };
@@ -664,16 +661,17 @@ async function callModel(userMsg,opts){
       raw=await send(messages,allowStream);
       if(epoch!==runEpoch)throw abortedError();
     }catch(e){
+      if(epoch!==runEpoch)throw abortedError();
       if(e.truncated&&!truncatedTried&&!(opts&&opts.noRetry)){ // 截断：压缩篇幅后重试
         truncatedTried=true;
         console.info('[API] 输出被截断，追加精简要求后重试一次');
-        messages=appendBudgetNote(messages);
+        messages=appendBudgetNote(baseMsgs,expect);
         continue;
       }
       if(e.empty&&emptyTried<JSON_RETRY_EMPTY&&!(opts&&opts.noRetry)){ // 空内容：DeepSeek 等 JSON 模式偶发，重试通常即可
         emptyTried++;
         console.info(`[API] 返回空内容，自动重试（${emptyTried}/${JSON_RETRY_EMPTY}）`);
-        messages=appendJsonHint(messages,true);
+        messages=appendJsonHint(baseMsgs,true);
         continue;
       }
       throw e;
@@ -685,7 +683,7 @@ async function callModel(userMsg,opts){
       if(e.invalidJson&&parseTried<JSON_RETRY_PARSE&&!(opts&&opts.noRetry)){
         parseTried++;
         console.info('[API] 返回不是有效 JSON，追加纠正后重试：'+e.message);
-        messages=appendJsonHint(messages,false,e);
+        messages=appendJsonHint(baseMsgs,false,e);
         continue;
       }
       throw e;
