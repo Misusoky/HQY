@@ -3268,21 +3268,48 @@ function sceneReplyEvidence(s,scene){
   const known=(s?.recentConfirmedFacts||[]).slice(-8).map(text=>({source:'已确认',text}));
   return [...lines,...sceneReplyArchive(s,scene?.who||''),...known];
 }
+function sceneReplyTerms(a,b){
+  const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
+    .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
+  const left=clean(a),right=clean(b);
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴'];
+  if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
+  const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
+  return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
+    .some(k=>!generic.test(k)&&left.includes(k));
+}
 function groundedSceneReply(option,evidence){
-  if(!option||typeof option!=='object'||typeof option.text!=='string')return false;
-  const text=option.text.trim(), norm=timelineTextKey(text);
-  const quotes=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
+  const op=typeof option==='string'?{text:option}:option;
+  if(!op||typeof op.text!=='string')return false;
+  const text=op.text.trim(),norm=timelineTextKey(text);
+  if(!text)return false;
+  const quotes=(Array.isArray(op.evidence)?op.evidence:[op.evidence]).slice(0,3)
     .map(x=>typeof x==='string'?timelineTextKey(x):'').filter(x=>x.length>=4&&x.length<=90);
-  if(!text||!quotes.length)return false; // 旧格式或模型没有给依据时不冒险，留中性选项和自由输入
-  const cite=quotes.map(q=>evidence.filter(x=>timelineTextKey(x.text).includes(q)));
-  if(cite.some(rows=>!rows.length))return false;
-  if(cite.some(rows=>rows.every(x=>['传闻','眼线','主控已说'].includes(x.source)))&&
-    !/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text))return false;
-  const novel=['圈了记号','做了记号','标了记号','挪了地方','早已答应','早有约定','已收下','已经收下','已定下','已经定下','托人送来','昨夜来过'];
-  for(const clue of novel)if(norm.includes(clue)&&!quotes.some(q=>q.includes(clue)))return false;
-  const wordKey=t=>t.replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
-  const reply=wordKey(norm);
-  return quotes.some(q=>{q=wordKey(q);return Array.from({length:Math.max(0,q.length-2)},(_,i)=>q.slice(i,i+3)).some(k=>reply.includes(k));});
+  const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
+  const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
+  const direct=evidence.filter(x=>!indirectSource(x));
+  const usable=indirectFraming?evidence:direct;
+  const anchors=usable.filter(x=>sceneReplyTerms(text,x.text));
+  if(!anchors.length)return false; // 格式不是门槛；确实接住已知内容才是
+  const cited=usable.filter(x=>quotes.some(q=>timelineTextKey(x.text).includes(q)));
+  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认/g)||[];
+  if(claims.some(claim=>![...anchors,...cited].some(x=>timelineTextKey(x.text).includes(claim))))return false;
+  const rumoredClaims=evidence.filter(indirectSource).filter(x=>sceneReplyTerms(text,x.text));
+  if(!indirectFraming&&rumoredClaims.some(x=>!anchors.some(y=>sceneReplyTerms(x.text,y.text)))){
+    const terms=rumoredClaims.some(x=>Array.from(timelineTextKey(x.text).matchAll(/.{6}/g),m=>m[0])
+      .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
+    if(terms)return false;
+  }
+  return true;
+}
+function contextualSceneReplies(scene){
+  // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。
+  const latest=(scene?.lines||[]).filter(x=>x.who==='npc'&&!x.rumor).at(-1)?.text||'';
+  if(/送花|花.{0,12}送出|这枝.{0,10}送/.test(latest)&&/名目|替我想一句|用什么由头/.test(latest)){
+    return [{text:'便说是送一枝花向陛下问安，只署娘娘的名。'},
+      {text:'既要有个名目，不如先把花留下。待有应景的由头，娘娘再送。'}];
+  }
+  return [];
 }
 function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
   const archive=npcRumorArchive(id);
