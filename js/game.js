@@ -2800,6 +2800,12 @@ const Game={
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>settleAtXun(()=>{
+      if(opts?.incense){
+        this.spendIncense();
+        p._incense=opts.incense;
+        p.hasEvent=true;
+        p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
+      }
       if(adj.fest)guardBanquetCast(p);
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
       p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
@@ -2897,7 +2903,7 @@ const Game={
     callModel(msg,{kind:reqKind}).then(raw=>{
       const p0=parsePayload(raw);
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
-      const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!p0.hasEvent; // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
+      const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&!p0.hasEvent; // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
       if(noEvent){
         const fixMsg=msg+`\n【纠正】前端剧情裁决已裁定本旬必须触发剧情（${this._mandateText(adj,opts)}），你却输出 hasEvent=false。请重新输出完整 JSON：hasEvent=true，用剧情对话 scene 结构呈现本轮剧情（scene.state="ongoing"、scene.parts 按语义分段：act 写对方动作神态，say 写对方台词，quote 写转述他人原话，narr 只写其他人物与客观场面，台词都不带引号、不按标点硬切；顶层 options 给两项接话选项），停下等待玩家应对、不结算后果；本旬养成过程简要并入 narrative。`;
         lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
@@ -3479,6 +3485,7 @@ const Game={
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    if(p._incense)this.showIncenseOutcome(p._incense);
     this.openDisplayTalk(p._displayGuest,sc.where);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
     this.recordNpcRumor(sc,null,p,0);
@@ -3816,12 +3823,13 @@ const Game={
     const cost=focusEnergyCost('使用道具');
     const beforeEnergy=Math.round(Number(state.energy)||0);
     if(beforeEnergy<cost){toast(`精力不足（需 ${cost}）`);return}
+    const incense=this.rollIncense(who);
     sceneCtx.incenseBusy=true;
     UI.closeSheet();
     const name=dispName(who);
     this.bubble('me','',`（不动声色地取出一小块香，投进手边的炭盆）`);
     this.recordLine('me',`（趁人不备，把一小块迷魂香投进炭盆）`);
-    this.requestScene(this.incenseMsg(who,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',who,beforeEnergy,cost});
+    this.requestScene(this.incenseMsg(incense,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',incense,who,beforeEnergy,cost});
   },
   giftMsg(it,who,note){    const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=[
@@ -3943,6 +3951,7 @@ const Game={
     phase='RESOLVING';this.chatBusy(true);
     if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
+    const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     const req={};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
@@ -4016,6 +4025,12 @@ const Game={
       }
       else if(sc.line)this.sayLine(sc.line);
       else if(narr)this.sayNarrative(p.narrative,true);
+      if(incenseAnswer&&sceneCtx?.incense===incenseAnswer&&sceneCtx.lines.slice(firstNewLine).some(l=>l.who==='npc'&&sameNpcName(l.name||sceneCtx.who,incenseAnswer.who))){
+        if(--incenseAnswer.remaining<=0){
+          sceneCtx.incense=null;
+          this.bubble('sys','',`迷魂香 · 香效已散（${dispName(incenseAnswer.who)}）`);
+        }
+      }
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
@@ -4157,6 +4172,10 @@ const Game={
     const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
     const relNote=relCue(sceneCtx.who);
     let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（逐条累积已确认的事）与接话选项（按【接话写法】，最多两项）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人必须回应玩家这一轮的言行，不能不作答就走；话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}`+this.sceneContextBlock();
+    const incense=sceneCtx.incense;
+    if(incense?.remaining>0&&sameNpcName(addressee?.id||sceneCtx.who,incense.who)){
+      msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
+    }
     if(sceneCtx)sceneCtx.wantWho=addressee?addressee.id:null; // 玩家当面叫到谁：这一轮若那人应了声，就把对话人换过去
     const h=sceneCtx.supplyHearing;
     const caseNote=h?`
@@ -5323,15 +5342,12 @@ const Game={
     const kind=perf.kind||'perform';
     const label=kind==='incense'?'迷魂香':(kind==='chess'?'对弈':kind==='consult'?'问诊':(pc&&pc.skill==='医术'?'施治':(pc&&pc.improv?'即席献艺':'献艺')));
     state.energy=Math.max(0,Math.round((Number(perf.beforeEnergy)||0)-(Number(perf.cost)||0))); // 精力由前端照扣，覆盖模型回写
-    if(kind==='incense'){ // 香已烧尽才扣：请求失败时东西还在囊里
-      const inv=state.inventory||[];
-      const j=inv.findIndex(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
-      if(j>=0){inv[j].count=(Number(inv[j].count)||0)-1;if(inv[j].count<=0)inv.splice(j,1)}
-    }
+    if(kind==='incense')this.spendIncense(); // 成败都耗香；请求失败不扣
     if(pc&&pc.id){pc.perfCount=(Number(pc.perfCount)||0)+1;pc.lastPerfSerial=xunSerial(state.time)}
     sceneCtx.perfBusy=false;
     sceneCtx.incenseBusy=false;
     const firstNewLine=sceneCtx.lines.length;
+    if(kind==='incense')this.mergeLedger(sc);
     this.sceneMeta(sc,parts);
     if(parts){
       this.sayParts(parts);
@@ -5343,8 +5359,9 @@ const Game={
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String);
     const result=kind==='chess'?chessResultText(perf.result):'';
     const perfName=pc&&kind!=='chess'&&!pc.improv?pc.name:'';
-    const head=[label,result,perfName,ch.join('；')].filter(Boolean).join(' · ');
-    this.bubble('sys','',head);
+    if(kind==='incense')this.showIncenseOutcome(perf.incense);
+    const head=[kind==='incense'?'':label,result,perfName,ch.join('；')].filter(Boolean).join(' · ');
+    if(head)this.bubble('sys','',head);
     state.lastNode=[label,result,perfName].filter(Boolean).join('·');
     logXunAction(state.lastNode);
     const sopts=scenePayloadReplies(p);
@@ -5792,25 +5809,38 @@ const Game={
     if(!who){toast('未择人');return}
     const cost=focusEnergyCost('使用道具');
     if((state.energy??0)<cost){toast(`精力不足（需 ${cost}）`);return}
-    it.count=(Number(it.count)||0)-1;
-    if(it.count<=0)inv.splice(idx,1);
+    const incense=this.rollIncense(who);
     Game._incenseItemIdx=null;
     const name=dispName(who);
     UI.closeSheet();
-    logXunAction('用物·迷魂香（'+name+'）');
-    this.round1(this.incenseMsg(who,false),'迷魂香·'+name,cost,{mode:{kind:'act',text:'迷魂香·'+name},forceScene:true});
+    this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
   },
-  incenseMsg(who,inScene){
-    const ta=npcSexOf(state,who)==='m'?'他':'她';
+  spendIncense(){
+    const inv=state.inventory||[];
+    const j=inv.findIndex(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
+    if(j<0)return;
+    inv[j].count=Number(inv[j].count)-1;
+    if(inv[j].count<=0)inv.splice(j,1);
+  },
+  rollIncense(who,roll=Math.random()){
     const gap=rankGapToMe(who);
-    const risk=gap>=5?'位份高出太多、身边人多眼杂，极易被看出来':gap>=3?'位份高于你，成算不高':'位份相仿或更低，较易成事';
-    return `第${xunNo()}旬${inScene?'剧情对话中':'第一轮'}：玩家使用「迷魂香」（甜腻香饼一块，嗅之骨软神恍）， 대상是「${who}」。${risk}。`+
-      `须写清你怎么接近${ta}、香怎么递过去或点上（借奉茶、添炭、还书、请${ta}尝一碟点心、在帐中先焚一炉），${ta}何时察觉不对；`+
-      `香力只一盏茶工夫，所以这一场必须问出实质：${ta}私下在做什么、替谁办过事、手里攥着谁的把柄——落到人名、去处、文书或物件上，不能只写"${ta}说了些平日不肯说的话"。`+
-      `败露就当场翻脸：记仇、告状、反咬、装作不知再另寻机会皆可，须在 statePatch 里写关系与 pending，不许含糊过去；成事也要留下痕迹（味道、剩下一角香、她事后记起的一段空白），写进 pending 或 plots。`+
-      (inScene
-        ?`用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），给最多两项有依据的接话选项，scene.state 必须写 "ongoing"；本轮只结算这次用香，statePatch 只写关系、脉络、把柄与待续，不得写才艺或属性成长。`
-        :`用剧情对话 scene 结构开场（state="ongoing"，scene.who 写「${who}」，scene.parts 写对方的动作与第一句话），给最多两项有依据的接话选项后停下，不结算应对后果。`)+
+    return {who,ok:roll<(gap>=5?.25:gap>=3?.5:.8)};
+  },
+  showIncenseOutcome(incense){
+    if(!sceneCtx||!incense)return;
+    if(incense.ok)sceneCtx.incense={who:incense.who,remaining:2};
+    else if(sceneCtx.incense&&sameNpcName(sceneCtx.incense.who,incense.who))sceneCtx.incense=null;
+    this.bubble('sys','',incense.ok
+      ?`迷魂香 · 已生效（${dispName(incense.who)}，还可追问两轮）`
+      :`迷魂香 · 未生效（${dispName(incense.who)}仍清醒）`);
+  },
+  incenseMsg(incense,inScene){
+    const {who,ok}=incense;
+    return `第${xunNo()}旬${inScene?'剧情对话中':'第一轮'}：玩家对「${who}」使用迷魂香。只对这个目标有效。游戏已判定${ok?'生效':'未生效'}，不得另判、不得写出与结果相反的反应。`+
+      (ok
+        ?'目标这轮明确恍惚、失去戒心。若玩家已有未答的直接问题，立即按目标已知的实情回答；没有就留出开口追问的机会，别替玩家发问。目标不知道的就说不知道，不得顺着问题编造实情，也不得反问、起疑、搪塞或忽然清醒。其他人清醒，仍按正常性格行事。'
+        :'目标仍清醒，可以没留意到，也可以闻出异样、提防或翻脸，不能出现被迫吐真话的效果。若实际察觉并要追究，才写关系变化或待续。')+
+      `用 scene.parts 呈现，标明说话人，scene.state 只能写 "ongoing"，给最多两个贴合当下的追问或应对选项。不得改行囊、精力或才艺。若说出了影响后续的实情，记入 scene.ledger；没有自白就不要落成罪证。`+
       this.sceneContextBlock();
   },
   openShiftCharm(i){ // 移性符：本地改写帝设（每件限改一次；不占回合、不耗精力、不走模型）
