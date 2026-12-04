@@ -167,6 +167,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       }
       const c=Object.assign({},n,publicLife);
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
+      c.visibleActivity=sceneReplyArchive(s,id);
       if(a?.rev)c.arc=a.observed||'';
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;
       if(c.profile&&typeof c.profile==='object'){
@@ -396,6 +397,7 @@ SERVANT_SCENE_RULE,
 '【称呼】按【本场信息】address 执行，不得漂移：宫人、位份低于主控者当面称主控 address.callMe（贵人及以下为「小主」，嫔及以上为「娘娘」；禁称「姑娘」，贵人及以下禁称「娘娘」）；主控对帝、太后、皇后及位份高于己者自称 address.mySelf（嫔及以上「臣妾」、贵人及以下「嫔妾」），对平级、低于己者与宫人自称 address.peerSelf（嫔及以上「本宫」、贵人及以下「我」）；同一场不改口。主控称眼前这位按 address.iCall（帝为「陛下」，太后「太后娘娘」，皇后「皇后娘娘」，位份高于己者「位份＋娘娘」或「姓＋位份」）。其余人：帝自称朕、太后哀家、宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。位份低于嫔的妃嫔，任何人口中都不出现「娘娘」二字指她。',
 '【在场人】scene.who 写场上开口的那位在册人物的称谓（如「赵贵妃」「冯常在」；帝写「皇帝」，也可写「帝」），同一场沿用同一称呼，不得写「…」「⋯」「某人」「宫人」这类占位——写成占位，前端就查不到她的性情与交情，人物会当场走形。一轮里不止一人开口时，每一段 act/say 都要在 who 写明是谁（包括当前说话人的段），前端按 who 分气泡、换头像；没标 who 的台词按上一位说话人算。换个说话人先写一段 narr 交代过场，再让新人开口。玩家没有当面叫到别人时，scene.who 沿用当前对象：由本人回应（可为难、可直说不敢），旁人可以插一句并标 who，但不得替她作答，也不得顶掉 scene.who——玩家话里提到谁只是在说谁，不是要跟谁说。',
 SCENE_PROGRESS_RULES,
+SCENE_REPLY_EVIDENCE_RULE,
 '【收束】核心问题落定后主动往收场走：给带去意的回应（改日再叙、起身相送、吩咐下人），不另起话头。玩家追问、续聊是她的权利：可简短作答，也可婉拒（不便深谈、时机不对、话到此处），婉拒也是有效回应；只有玩家明确转开一件新事，才重新展开。',
 '【选项】每轮只给两项。两项必须是态度与应对都不同的两种走法（一软一硬、一进一退、一答应一反问、一认下一反将），不得把一个意思的两种说法凑成两项，也不得两项都只是「答：……」。选项与上一轮不同，不重复原句或同义改写，玩家已选过的方向不再作为选项，并写出当下可见的机会或代价。从第二轮起至少一项是把事推进的动作（递出去、去见某人、当场办、暂且搁下、起身告退）。选项一律写成现场言行：括号内是她此刻的动作/神情/环境，括号外是当场说出口的原话，不带引号；不用转述口吻，不把「回殿后连夜理清」「次日送来」这类后话写进选项。整轮只做动作、不开口时，整个选项放括号里。接话选项是主控当场说出口的话：口吻须贴合她此前已表现出的性情与身份（未表现过就写得中性，不替她凭空定性情）；选项不是主持人的旁观转述。',
 '【玩家】用户消息里「玩家应对」引号内的文字是主控这一轮的言行：括号内是动作/神情，括号外是当场说出口的话。NPC 只回应她实际做了与说了的，不得把她没开口的打算、离开之后的安排当成她当众说出的台词来复述或应答。',
@@ -450,7 +452,8 @@ function buildSceneSystem(who){
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
-    recentFacts:(state.recentConfirmedFacts||[]).slice(-3),
+    recentFacts:(state.recentConfirmedFacts||[]).slice(-8),
+    visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
       disguise:dg?`以下 pending／items／emperor／recentTurns 都是主控自己的旧账，不是「${dg.name}」的；对方不认，也不得当成与这张脸的共同经历。`:null,
