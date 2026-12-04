@@ -12,6 +12,7 @@ function fixture() {
   });
   for(const path of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
   const run=s=>vm.runInContext(s,cx);
+  const requestScene=run('Game.requestScene');
   run(`state={turn:5,time:{},inventory:[],npcs:{},schemes:[{id:'case1',who:'管事',clueAt:4,fireAt:5,supply:{ledger:true,witness:true,order:true}}]};
     xunSerial=()=>state.turn; syncActionState=()=>{}; logXunAction=()=>{};
     Game.renderActChip=()=>{}; Game.bubble=(kind,name,text)=>calls.push(text);
@@ -19,7 +20,7 @@ function fixture() {
     finishSupplyCase=(sc,action)=>{calls.push(action);sc.done=true; if(action==='expose')state.palaceOffice={name:'份例核查'};return '结案';};
     updateSupplyPlot=()=>{};withDeltas=fn=>fn();toast=text=>calls.push(text);loadSettings=()=>({apiKey:'fixture'});
     sceneCtx={who:'管事',round:1,lines:[],supplyHearing:{id:'case1',action:'expose',goal:'查实授意',proof:'副册、签证、传令存根',standard:'逐一核对'}};`);
-  return { run,get };
+  return { run,get,requestScene };
 }
 
 test('证据只开启对证，不能直接结案；办案入口检查证据、时机和重复尝试',()=>{
@@ -77,20 +78,46 @@ test('串门送小菜：缺建议时给招呼与客气收礼，不把凉快变�
   assert.match(html,/且坐一坐/);
   assert.match(html,/我收下了/);
   assert.doesNotMatch(html,/强多了|说清|还要做什么/);
-  assert.ok(run(`groundedSceneReply({text:'劳你走一趟。这小菜我收下了。'},sceneReplyEvidence(state,sceneCtx))`));
+  assert.ok(run(`groundedSceneReply({text:'劳你走一趟。这小菜我收下了。',evidence:'腌了些时令小菜'},sceneReplyEvidence(state,sceneCtx))`));
   run(`sceneCtx.lines.push({who:'me',text:'这小菜我收下了。'},{who:'npc',text:'娘娘客气了。'});Game.renderSceneOpts([])`);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/收下/);
   run(`sceneCtx.lines=[{who:'npc',text:'听说有人腌了些小菜。',rumor:true}];Game.renderSceneOpts([])`);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/收下/);
 });
 
-test('开场、互动和逐轮模型共用按来意写接话的指令',()=>{
-  const {run}=fixture();
+test('日常开场可以没有输赢，普通接话与互动启用各自的结算指令',()=>{
+  const {run,requestScene}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  for(const prompt of ['SCENE_MODULE','SCENE_ONGOING_RULES','SCENE_RULES']){
-    assert.match(run(prompt),/先判断对方此刻来做什么/);
-    assert.match(run(prompt),/不摘末句逼问/);
+  run(`UI.isEmperorId=()=>false;Game.chatBusy=()=>{};state.protagonist={name:'闻人令仪',rank:'妃'};
+    callModel=(msg,opts)=>{calls.push(opts.messages[0].content);return new Promise(()=>{});};`);
+  requestScene.call(run('Game'),'普通接话','接话',500,true,true);
+  requestScene.call(run('Game'),'赠礼','赠礼',500,true,true,false,{item:{name:'食盒'}});
+  requestScene.call(run('Game'),'问诊','问诊',500,true,true,false,null,{kind:'consult'});
+  const opening=run("buildStaticSystem('event')");
+  assert.match(opening,/送小礼可以没有输赢/);
+  assert.doesNotMatch(opening,/至少一项选择可能带来明确损失|【互动当场结算】/);
+  for(const prompt of [opening,...run('calls')])assert.match(prompt,/先判断对方此刻来做什么/);
+  assert.match(run('calls[0]'),/【普通接话】.*statePatch=\{\}/);
+  assert.doesNotMatch(run('calls[0]'),/【互动当场结算】/);
+  for(const prompt of run('calls.slice(1)')){
+    assert.match(prompt,/【互动当场结算】.*直接造成/);
+    assert.doesNotMatch(prompt,/statePatch=\{\}|【考较】/);
   }
+});
+
+test('接话核对每条引用，不能把共同物件当作新事实的依据',()=>{
+  const {run,get}=fixture();
+  run(`sceneCtx={who:'韦选侍',lines:[{who:'npc',text:'我在梅林剪了几枝海棠。听说宋嬷嬷昨夜来过。'}]};
+    Game.renderSceneOpts([
+      {text:'你剪的海棠，是皇后命你送给陛下的那几枝吗？',evidence:'梅林剪了几枝海棠'},
+      {text:'这枝海棠修得好，可愿教我？',evidence:['梅林剪了几枝海棠','不存在的引文']},
+      {text:'海棠可分我一枝？'},
+      {text:'宋嬷嬷昨夜来过，她来作甚？',evidence:'宋嬷嬷昨夜来过'},
+      {text:'这海棠剪得好，可否分我一枝？',evidence:'剪了几枝海棠'}
+    ]);`);
+  assert.match(get('#chatOpts').innerHTML,/可否分我一枝/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/皇后命你|可愿教我|宋嬷嬷昨夜/);
+  assert.ok(run(`groundedSceneReply({text:'听说宋嬷嬷昨夜来过，可是真的？',evidence:'宋嬷嬷昨夜来过'},sceneReplyEvidence(state,sceneCtx))`));
 });
 
 
@@ -107,7 +134,7 @@ test('冯宝林送菱角：零条有效建议时补两条；聊到称病传闻�
   assert.match(second[0],/从何处听来/);
   assert.match(second[1],/别往外传/);
   assert.ok(second.every(x=>!first.includes(x)&&!/表态/.test(x)));
-  run("sceneCtx.lines.push({who:'me',text:'既是听来的话，就先别往外传。'},{who:'npc',name:'冯宝林',text:'菱角留下，嫔妾先告退了。'});Game.renderSceneOpts([{text:'（叫住她）冯宝林留步。菱角我收下，你既来了，坐下说两句。'}])");
+  run("sceneCtx.lines.push({who:'me',text:'既是听来的话，就先别往外传。'},{who:'npc',name:'冯宝林',text:'菱角留下，嫔妾先告退了。'});Game.renderSceneOpts([{text:'（叫住她）冯宝林留步。菱角我收下，你既来了，坐下说两句。',evidence:'菱角留下'}])");
   const third=options();
   assert.equal(third.length,2);
   assert.match(third[0],/留步/);
@@ -141,6 +168,23 @@ test('节宴对话把当前地点和玩家追问送给模型，不拿住处或�
   assert.match(run('buildSettleSystem()'),/不能宣布罪责成立、调查办成或无故授予权限/);
 });
 
+test('跨日和擅自换地不会串进下一轮，同日同行可更新，夜话地点固定',()=>{
+  const {run}=fixture();
+  run(`UI.isEmperorId=()=>false;Game.setChatBg=where=>calls.push(where);
+    sceneCtx={who:'冯宝林',meta:{},lines:[]};
+    Game.sceneMeta({when:'腊月廿三 申时',where:'御花园梅林'},null,true);
+    Game.sceneMeta({when:'次日清晨',where:'本宫住处'});
+    Game.sceneMeta({when:'酉时',where:'本宫住处'},[{type:'narr',text:'你吩咐内侍去本宫住处取物。'}]);
+    Game.sceneMeta({when:'十二月二十四 戌时',where:'梅林外廊'},[{type:'narr',text:'你步入梅林外廊。'}]);`);
+  assert.match(run('Game.sceneContextBlock()'),/酉时｜御花园梅林/);
+  assert.doesNotMatch(run('JSON.stringify(calls)'),/次日清晨|本宫住处|梅林外廊/);
+  run(`Game.sceneMeta({when:'十二月二十三 戌时',where:'梅林外廊'},[{type:'narr',text:'你随她走到梅林外廊。'}]);`);
+  assert.match(run('Game.sceneContextBlock()'),/戌时｜梅林外廊/);
+  run(`sceneCtx.chamber=true;sceneCtx.chamberWhere='养心殿';sceneCtx.meta={when:'今夜',where:'养心殿'};
+    Game.sceneMeta({when:'三更',where:'本宫住处'},[{type:'narr',text:'你走到本宫住处。'}]);`);
+  assert.match(run('Game.sceneContextBlock()'),/三更｜养心殿/);
+});
+
 test('帝改期与遣退是两种不同走向；面圣预设不出现上对下招呼',()=>{
   const {run}=fixture();
   const rows=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
@@ -150,7 +194,7 @@ test('帝改期与遣退是两种不同走向；面圣预设不出现上对下�
   assert.match(rows()[1],/若到时/);
   run("Game.renderSceneOpts(sceneCtx.lastOptions)");
   assert.equal(rows().length,2); // 同一轮重画，不能把刚显示的建议去重删掉。
-  run("sceneCtx.round++;sceneCtx.lines.push({who:'me',text:'雁国的莲要等入夏才开。'},{who:'npc',name:'帝',text:'入夏便入夏。章程到了，朕看过再议。你先回去。'});Game.renderSceneOpts([{text:'这章程等会儿再说，不必拘礼，且坐一坐。'},{text:'陛下，等章程看过了，臣妾再来听示下。'}])");
+  run("sceneCtx.round++;sceneCtx.lines.push({who:'me',text:'雁国的莲要等入夏才开。'},{who:'npc',name:'帝',text:'入夏便入夏。章程到了，朕看过再议。你先回去。'});Game.renderSceneOpts([{text:'这章程等会儿再说，不必拘礼，且坐一坐。'},{text:'陛下，等章程看过了，臣妾再来听示下。',evidence:'章程到了'}])");
   assert.equal(rows().length,2);
   assert.ok(rows().some(t=>t.includes('臣妾告退')));
   assert.ok(rows().every(t=>!/不必拘礼|且坐/.test(t)));
@@ -168,7 +212,7 @@ test('选项兼容嵌套的证据与 reply 字段；标点按台词分段补齐�
 test('补接话只在按钮点击时发一次请求，不扣精力、不送出玩家草稿',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  run("UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;sceneCtx={who:'管事',round:1,lines:[{who:'npc',name:'管事',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([]);callModel=async (msg,opts)=>{calls.push(opts);return JSON.stringify({narrative:'',changes:['伪造结算'],options:[{text:'劳你把库房副册取来。'}],statePatch:{energy:0}})}");
+  run("UI.isEmperorId=()=>false;state.protagonist={rank:'妃'};state.energy=35;sceneCtx={who:'管事',round:1,lines:[{who:'npc',name:'管事',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([]);callModel=async (msg,opts)=>{calls.push(opts);return JSON.stringify({narrative:'',changes:['伪造结算'],options:[{text:'劳你把库房副册取来。',evidence:'库房副册收在西架上'}],statePatch:{energy:0}})}");
   assert.match(get('#chatOpts').innerHTML,/另请一次模型/);
   assert.equal(run('calls.length'),0);
   get('#chatInput').value='还没发出的草稿';

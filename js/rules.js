@@ -3334,6 +3334,21 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
+function sceneCalendarDate(text){
+  const parts=String(text||'').match(/(?:([元一二三四五六七八九十\d]+)年\s*)?([正冬腊一二三四五六七八九十\d]{1,2})月\s*(上旬|下旬|初[一二三四五六七八九十]|[一二三四五六七八九十廿卅]{1,3}|\d{1,2})?/);
+  if(!parts)return {};
+  const [,year,month,day]=parts;
+  const date={month:MONTHS.indexOf(month+'月')>0?MONTHS.indexOf(month+'月'):cnNum(month)};
+  if(year)date.year=year==='元'?1:cnNum(year)||year;
+  if(day?.endsWith('旬'))date.period=day;
+  else if(day){
+    const normalized=day.replace(/^初/,'').replace(/^廿/,'二十').replace(/^卅/,'三十');
+    const tens=normalized.match(/^([二三])十(.*)$/);
+    date.day=tens?cnNum(tens[1])*10+(cnNum(tens[2])||0):cnNum(normalized)||normalized;
+    date.period=Number(date.day)<=15?'上旬':'下旬';
+  }
+  return date;
+}
 const NPC_ACTIVITY_SOURCES=['宫中公报','亲见','眼线','传闻'];
 function npcActivitySerial(date){
   const match=/(元|[一二三四五六七八九十\d]+)年\s*[·・]?\s*([^月]+月)(上旬|中旬|下旬)/.exec(String(date||''));
@@ -3396,32 +3411,27 @@ function sceneReplyTerms(a,b){
     .some(k=>!generic.test(k)&&left.includes(k));
 }
 function groundedSceneReply(option,evidence){
-  const op=typeof option==='string'?{text:option}:option;
-  if(!op||typeof op.text!=='string')return false;
-  const text=op.text.trim(),norm=timelineTextKey(text);
-  if(!text)return false;
-  const quotes=(Array.isArray(op.evidence)?op.evidence:[op.evidence]).slice(0,3)
-    .map(x=>typeof x==='string'?timelineTextKey(x):'').filter(x=>x.length>=4&&x.length<=90);
+  if(!option||typeof option.text!=='string'||!option.text.trim())return false;
+  const text=option.text.trim(),norm=timelineTextKey(text);
+  const quotes=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
+    .map(x=>typeof x==='string'?timelineTextKey(x):'');
+  if(!quotes.length||quotes.some(q=>q.length<4||q.length>90))return false;
   const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
   const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
   const direct=evidence.filter(x=>!indirectSource(x));
   const usable=indirectFraming?evidence:direct;
-  const anchors=usable.filter(x=>sceneReplyTerms(text,x.text));
-  const cited=usable.filter(x=>quotes.some(q=>timelineTextKey(x.text).includes(q)));
-  const latestDirect=direct.filter(x=>x.source==='本场可见').slice(-2);
-  const citedLatest=cited.some(x=>latestDirect.includes(x));
-  // 无逐字重合时，只让有本轮引文、且不主张新事实的应答通过。
+  const citations=quotes.map(q=>usable.filter(x=>timelineTextKey(x.text).includes(q)));
+  if(citations.some(rows=>!rows.length))return false;
+  // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
   const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
-  if(!anchors.length&&!(citedLatest&&safeParaphrase))return false;
-  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认/g)||[];
-  if(claims.some(claim=>![...anchors,...cited].some(x=>timelineTextKey(x.text).includes(claim))))return false;
-  const rumoredClaims=evidence.filter(indirectSource).filter(x=>sceneReplyTerms(text,x.text));
-  if(!indirectFraming&&rumoredClaims.some(x=>!anchors.some(y=>sceneReplyTerms(x.text,y.text)))){
-    const terms=rumoredClaims.some(x=>Array.from(timelineTextKey(x.text).matchAll(/.{6}/g),m=>m[0])
-      .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
-    if(terms)return false;
-  }
-  return true;
+  if(safeParaphrase&&citations.flat().some(x=>direct.filter(r=>r.source==='本场可见').slice(-2).includes(x)))return true;
+  if(!quotes.some(q=>sceneReplyTerms(text,q)))return false;
+  // 复用同一个物件也不能凭空加上授意、归责、已收礼等前提。只认支撑该前提的引文。
+  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认|(?:皇后|太后|陛下|皇上|[\p{Script=Han}]{1,3}(?:贵妃|嬷嬷|公公|管事))(?:亲自)?(?:命|派|遣|吩咐|授意)(?:你|她|他|人|宫人)?[\p{Script=Han}]{0,4}/gu)||[];
+  if(claims.some(claim=>!quotes.some(q=>q.includes(claim))))return false;
+  if(indirectFraming)return true;
+  return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
+    .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
 }
 function scenePayloadReplies(payload){
   const toList=value=>{
