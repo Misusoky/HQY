@@ -8648,6 +8648,13 @@ function studioQualityOf(score,skill){ // 分数定档，造诣封顶：未至20
   const cap=skill>=80?'绝品':skill>=50?'珍品':skill>=20?'精巧':'寻常';
   return CRAFT_QUALITY[Math.min(CRAFT_QUALITY.indexOf(tier),CRAFT_QUALITY.indexOf(cap))];
 }
+function studioInscriptionOf(item){
+  if(!item||!(item.src==='墨妙斋'||item.workType==='字'||item.workType==='画'))return '';
+  if(typeof item.inscription==='string')return item.inscription.trim();
+  // 旧档没独立存题款；按当时写入描述的固定首尾找回原文，正文即使带引号也保留。
+  const desc=String(item.description||''),start=desc.indexOf('题款：「'),end=desc.lastIndexOf('」。用的是');
+  return start>=0&&end>start?desc.slice(start+'题款：「'.length,end).trim():'';
+}
 function studioDescribe(type,form,quality,paper,title){
   const qLine={
     字:{粗陋:'笔画尚有些浮，收锋处散了力气。',寻常:'通篇平正，只是还欠一点精神。',精巧:'行间疏密得宜，已见章法。',珍品:'墨色枯润相生，字里有了筋骨。',绝品:'一气呵成，笔断意连，几乎不似人手。'},
@@ -8701,7 +8708,7 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
   const item={
     name,count:1,crafted:true,usable:false,pawnable:true,src:'墨妙斋',
     category:'书画',workType:type,subject,form:form.name,paper:paper.name,
-    quality,traits,description:studioDescribe(type,form,quality,paper,title),
+    quality,traits,inscription:title,description:studioDescribe(type,form,quality,paper,title),
     effect:'可作赠礼、陈设或典卖；懂书画的人，看得出其中工夫。',
     maker:p.name||'主控',materials:[paper.name],energy,
     matValue:paper.cost,labor:CRAFT_QUALITY_VALUE[quality]||0,

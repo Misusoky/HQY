@@ -473,3 +473,36 @@ test('无新话头时不硬补，不把否认、猜测或转述改成实情',()=
     assert.equal(run('sceneConcreteReplyFallback('+JSON.stringify(line)+',{above:false},"娘娘").length'),0,line);
   }
 });
+
+test('墨妙斋题款独立保存；原文带引号和换行也不被截成通用形貌',()=>{
+  const {run}=fixture();
+  const title='折梅问春：「可归？」\n雪深，且待来日。';
+  run(`state.protagonist={name:'沈明月',skills:{书法:80},attributes:{才华:60}};
+    sceneCtx={who:'帝',lines:[]};UI.isEmperorId=()=>true;
+    var work=studioMake(state,{type:'字',form:'xiaokai',paper:'jia',energy:30,title:${JSON.stringify(title)}}).item;
+    var oldWork={...work};delete oldWork.inscription;`);
+  assert.equal(run('work.inscription'),title);
+  assert.equal(run('studioInscriptionOf(oldWork)'),title);
+  assert.equal(run("studioInscriptionOf({name:'食盒',description:'题款：「未授权」。用的是木。'})"),'');
+  for(const which of ['work','oldWork']){
+    const prompt=run(`Game.giftMsg(${which},'帝','方才写了小诗，是……送给陛下的。',true)`);
+    assert.ok(prompt.includes(`【作品题款·玩家亲笔原文】${JSON.stringify(title)}`));
+    assert.equal(prompt.split(JSON.stringify(title)).length,2);
+    assert.match(prompt,/纸墨：佳纸良墨/);
+    assert.match(prompt,/先辨主控意图，再演对方回应/);
+    assert.match(prompt,/不能因对方没收下就改判为展示/);
+    assert.match(prompt,/只端详或暂未答应都填 gift_retained/);
+    assert.match(prompt,/若对方读到它、且内容是玩家此举的重点/);
+    assert.match(prompt,/是……送给陛下的/);
+  }
+});
+
+test('普通物品不添题款，展示和托人转送明确不当赠礼，禁物不能收下',()=>{
+  const {run}=fixture();
+  const prompt=run(`UI.isEmperorId=()=>false;Game.giftMsg({name:'绣样'},'晚晴','拿来给你看看。',false)`);
+  assert.doesNotMatch(prompt,/作品题款/);
+  assert.match(prompt,/明言不送，只是展示/);
+  assert.match(prompt,/托人转送、归还、作为凭物或交差是交付/);
+  assert.match(prompt,/不得填 gifted \/ delivered/);
+  assert.match(prompt,/不因为碰过物品就加关系/);
+});
