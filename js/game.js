@@ -789,7 +789,7 @@ const Game={
     const opening=state.tutorialOpening;
     this.enterMain(!!opening);
     if(opening?.phase==='heqin')this._heqinRender();
-    else if(opening&&opening.phase==='story'){
+    else if(opening?.phase==='story'||opening?.phase==='heqin-destiny'){
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
@@ -843,7 +843,7 @@ const Game={
     const ops=$('#dreamOps');
     ops.style.flex='';ops.style.minHeight='';ops.style.overflowY='';
     ops.innerHTML=choice
-      ?'<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">回住处，开始第一旬</button>'
+      ?'<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">入梦选命途</button>'
       :Object.entries(HEQIN_OPENING_CHOICES).map(([key,v])=>`<button type="button" class="btn btn-line" onclick="Game._pickHeqin('${key}')">${esc(v.label)}</button>`).join('');
     $('#dreamStep').textContent=choice?'2 / 2':'1 / 2';
     UI.syncGlobalBar();
@@ -865,19 +865,10 @@ const Game={
   },
   _finishHeqin(){
     if(state?.tutorialOpening?.phase!=='heqin'||!state.openingRoute?.reply)return;
-    $('#dreamModal').classList.remove('on','opening-story');
-    $('#screen-main').classList.remove('opening-story');
-    delete state.tutorialOpening;
-    // 沿用已有命途玩法，但不套用选秀线的入梦文本及开局赠送宠爱。
-    if(!state.mainLine){
-      const len=state.chronicle.length;
-      startMainLine('tong',true);
-      state.chronicle.splice(len);
-      if(state.mainLine)state.mainLine.openingBuff='和亲入宫：无额外开局宠爱';
-    }
+    state.tutorialOpening={phase:'heqin-destiny'};
+    this._openingStoryPages=[];
     persistCurrent();
-    this.enterMain(true);
-    toast('第一旬开始');
+    this._dreamStart();
   },
   rollCreator(field){ // 单项重掷
     if(field==='avatar'){
@@ -977,7 +968,8 @@ const Game={
     title.textContent='梦中定途';
     const rows=MAIN_LINE_IDS.map(id=>{
       const d=MAIN_LINES[id];
-      const gain=[d.buff,String(d.longBuff||'').replace(/^长赐：/,'')].filter(Boolean).join('；');
+      const openingBuff=state.tutorialOpening?.phase==='heqin-destiny'?'':d.buff;
+      const gain=[openingBuff,String(d.longBuff||'').replace(/^长赐：/,'')].filter(Boolean).join('；');
       return `<button class="destinycard" type="button" data-destiny="${id}" aria-pressed="false" onclick="Game._dreamPick('${id}')">`+
         `<span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>`+
         `<span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>`+
@@ -1009,10 +1001,19 @@ const Game={
     this._dreamChoose(Game._dreamSelected);
   },
   _dreamChoose(id){
-    if(!MAIN_LINES[id])return;
+    const openingPhase=state?.tutorialOpening?.phase;
+    if(!Object.hasOwn(MAIN_LINES,id)||!['story','heqin-destiny'].includes(openingPhase))return;
     $('#dreamModal').classList.remove('on','opening-story');
     $('#screen-main').classList.remove('opening-story');
     startMainLine(id,true); // 命途卡已当面交付，不再另弹「新主线」打断引导
+    if(openingPhase==='heqin-destiny'){
+      state.mainLine.openingBuff='和亲入宫：无额外开局赏赐';
+      delete state.tutorialOpening;
+      persistCurrent();
+      this.enterMain(true);
+      toast('命途已定：'+MAIN_LINES[id].name+' · '+MAIN_LINES[id].sub);
+      return;
+    }
     const buff=applyOpeningBuff(id);
     if(buff)chronicleAdd(buff);
     state.tutorialDone=false;
