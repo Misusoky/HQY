@@ -76,6 +76,7 @@ test('密用选人、跨旬损伤、受孕减半及身故只结算一次',()=>{
     addToInventory([{name:'夜纹砂',mat:true,matKind:'香',count:2},{name:'墨萤珀',mat:true,matKind:'药'}],{blackMarket:true});
     Game.craftHiddenFormula('incenseWeak');
     Game.useItem(state.inventory.indexOf(craftResult));
+    state.npcs.queen.spy={active:true};state.npcs.consort.spy={active:true};
   `);
   assert.match(run('UI.sheetHiddenFormulaTargets()'),/皇后韩氏/);
   assert.doesNotMatch(run('UI.sheetHiddenFormulaTargets()'),/林太医/);
@@ -100,6 +101,32 @@ test('密用选人、跨旬损伤、受孕减半及身故只结算一次',()=>{
   assert.equal(run('hiddenFormulaVitality(state.npcs.queen)'),72);
   assert.equal(run("state.npcLife.news.filter(n=>n.kind==='身故').length"),1);
   assert.match(run('state.npcLife.news[0].text'),/王贵妃.*身故/);
+});
+
+test('密用毒物全品类只认目标的在岗眼线，拦截不消耗',()=>{
+  const run=fixture();
+  run(`state.inventory=[{name:'孤烬丸',hiddenFormula:'medicineDeath',count:1,usable:true},{name:'沉枝篆',hiddenFormula:'incenseFertility',count:1,usable:true}];
+    state.npcs.consort.spy={active:true};Game.useItem(0);`);
+  assert.match(run('UI.sheetHiddenFormulaTargets()'),/需在对方宫里有仍在运作的眼线/);
+  assert.match(run('UI.sheetHiddenFormulaTargets()'),/王贵妃/);
+  assert.doesNotMatch(run('UI.sheetHiddenFormulaTargets()'),/皇后韩氏/);
+  assert.equal(run("applyHiddenFormula(state.inventory[0],'queen')"),false);
+  run("state.npcs.queen.spy={active:true,exposed:true};Game.useHiddenFormula('queen')");
+  assert.equal(run('state.inventory[0].count'),1);
+  assert.equal(run('state.energy'),100);
+  assert.equal(run('state.npcs.queen.secretFormulaEffects'),undefined);
+  run("delete state.npcs.queen.spy; Game.useItem(1)");
+  assert.doesNotMatch(run('UI.sheetHiddenFormulaTargets()'),/皇后韩氏/);
+  assert.match(run('UI.sheetHiddenFormulaTargets()'),/需在对方宫里有仍在运作的眼线/);
+  assert.equal(run("applyHiddenFormula(state.inventory[1],'queen')"),false);
+  run("state.npcs.queen.spy={active:true};");
+  assert.equal(run("applyHiddenFormula(state.inventory[1],'queen')"),true);
+  assert.equal(run('npcSpyRiskGrowth(state.npcs.queen.spy)'),10);
+  run("Game.useItem(0);Game.useHiddenFormula('queen')");
+  assert.equal(run('state.inventory.length'),0);
+  assert.equal(run('state.energy'),90);
+  assert.equal(run('state.npcs.queen.secretFormulaEffects.death.due'),6);
+  assert.equal(run('npcSpyRiskGrowth(state.npcs.queen.spy)'),10);
 });
 
 test('出宫只收一次十五两，回宫再出重新收费，御赐腰牌不收费',()=>{
@@ -141,4 +168,30 @@ test('易容膏不再上架或入囊，旧易容记录不再生效',()=>{
   assert.equal(run("state.system.shop.some(x=>x.name==='易容膏')"),false);
   assert.equal(run("BLACK_MARKET_GOODS.some(x=>x.name==='易容膏')"),false);
   assert.equal(run("marketNormalize([{name:'易容膏',kind:'药品'}],1).some(x=>x.name==='易容膏')"),false);
+});
+
+test('毒物成功后只加快协助眼线今后的败露风险，持久、不叠加、不传给新眼线',()=>{
+  const run=fixture();
+  run(`Math.random=()=>0.99;
+    state.npcs.queen.spy={active:true,since:1,risk:6};
+    state.npcs.consort.spy={active:true,since:1,risk:6};
+    state.inventory=[{name:'薄霜篆',hiddenFormula:'incenseWeak',count:2,usable:true},
+      {name:'沉枝篆',hiddenFormula:'incenseFertility',count:1,usable:true}];`);
+  run('state.energy=4');
+  assert.equal(run("applyHiddenFormula(state.inventory[0],'queen')"),false);
+  assert.equal(run('npcSpyRiskGrowth(state.npcs.queen.spy)'),5);
+  run('state.energy=100');
+  assert.equal(run("applyHiddenFormula(state.inventory[0],'queen')"),true);
+  assert.equal(run('state.npcs.queen.spy.risk'),6);
+  assert.match(run('UI.gongSpiesHtml()'),/每旬 \+10 个百分点/);
+  run('state=JSON.parse(JSON.stringify(state));state.turn++;tickNpcSpies()');
+  assert.equal(run('state.npcs.queen.spy.risk'),16);
+  assert.equal(run('state.npcs.consort.spy.risk'),11);
+  run('delete state.npcs.queen.secretFormulaEffects.weak');
+  assert.equal(run("applyHiddenFormula(state.inventory[0],'queen')"),true);
+  run("Game.payNpcSpy('queen');state.turn++;tickNpcSpies()");
+  assert.equal(run('state.npcs.queen.spy.risk'),11);
+  assert.equal(run('state.npcs.consort.spy.risk'),16);
+  run("state.npcs.queen.spy.active=false;Math.random=()=>0;Game.hireNpcSpy('queen')");
+  assert.equal(run('npcSpyRiskGrowth(state.npcs.queen.spy)'),5);
 });

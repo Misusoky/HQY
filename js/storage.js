@@ -322,6 +322,7 @@ function normalizeState(s){
       n.spy.risk=Math.max(1,Math.min(95,Number(n.spy.risk)||6));
       n.spy.since=Math.max(0,Number(n.spy.since)||0);
     }else delete n.spy;
+    n.fear=npcFearOf(n,id); // 仅为未记载忌惮的旧人物建立稳定初值
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
@@ -342,7 +343,6 @@ function normalizeState(s){
     }
   }
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
-  ensureFactions(s); // 派系账：由 world.factionLeaders 与人物归属折回；新档补领袖与成员
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
   s.world=(s.world&&typeof s.world==='object')?s.world:{};
   if(s.world.emperor!=null&&typeof s.world.emperor!=='object')delete s.world.emperor; // 旧档脏数据兜底
@@ -373,6 +373,7 @@ function normalizeState(s){
   }
   delete at['心机'];delete at['野心'];
   sanitizeAttrs(at); // 交际／手段撤除，威望并入忌惮，孕率＝体质一半
+  ensureFactions(s); // 等主控忌惮归一后，再按成员数值重算派系实力
   // 行囊迁移：旧分类 items → 统一 inventory（名/件数/备注/可否典卖）
   if(!Array.isArray(s.inventory)){
     s.inventory=[];

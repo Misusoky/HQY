@@ -361,7 +361,7 @@ const UI={
     const rows=targets.map(id=>{
       const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
       const data=escAttr(id);
-      const status=spy?.active?`败露风险 ${spy.risk}% · ${npcSpyStatus(state,spy)}`
+      const status=spy?.active?`败露风险 ${spy.risk}% · 每旬 +${npcSpyRiskGrowth(spy)} 个百分点 · ${npcSpyStatus(state,spy)}`
         :`${spy?.exposed?'已败露':'未安插'} · 成算 ${terms.chance}%`;
       const action=spy?.active
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
@@ -370,7 +370,7 @@ const UI={
         <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险每旬增加 5 个百分点。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -762,6 +762,17 @@ const UI={
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    if(item.spyLeverage){
+      const {npc,fact,goal}=item.spyLeverage;
+      return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">眼线带回 · ${esc(dispName(npc))}</div></div>
+        <div class="sec"><div class="sec-cap">眼线所见</div><div class="sheet-note">${esc(fact)}<br>这是主控掌握的见闻，不等于已经当众查实。</div></div>
+        ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
+        <div class="sec"><div class="sec-cap">这场要办成什么</div>
+        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:'<input id="intrigueGoal" class="inp" maxlength="48" placeholder="例如：让她撤回对晚晴的指控">'}
+        <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
+        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',document.querySelector('#intrigueGoal')?.value)">布局</button></div>
+        <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不再用这个把柄</button></div>`;
+    }
     const work=item.work;
     const waiting=work?.due!=null&&work.due>(state.turn||0);
     const cost=work?.due==null?focusEnergyCost('宫务'):0;
@@ -2119,6 +2130,7 @@ const UI={
       `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.useHiddenFormula(this.dataset.id)">
         <span class="nr-name">${esc(npcLifeName(id))}</span></button>`).join('');
     return `<div class="sec"><div class="sec-cap">${esc(item.name)}</div><div class="sheet-note">${entry.product.effect}</div>
+      ${hiddenFormulaNeedsSpy(entry.product)?'<div class="sheet-note">密用此物需在对方宫里有仍在运作的眼线；成功后该眼线的败露风险此后每旬增加 10 个百分点，不叠加。</div>':''}
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
   sheetMarket(){ // 宫市：本月货单一览，品相与存货一目了然
@@ -2294,9 +2306,9 @@ const UI={
     const ownBlock=`<div class="sec"><div class="sec-cap">你自己</div>`+
       (own
         ? (ledByMe
-            ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${own.power}</div>
+            ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${factionPowerOf(own,state)}</div>
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
-            : `<div class="fac-meta">已入 ${esc(own.name)}　·　领袖 ${esc(own.leader)}　·　实力 ${own.power}</div>
+            : `<div class="fac-meta">已入 ${esc(own.name)}　·　领袖 ${esc(own.leader)}　·　实力 ${factionPowerOf(own,state)}</div>
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`)
         : `<div class="sheet-note">尚未入派系。</div>`)+
 
@@ -2317,9 +2329,9 @@ const UI={
 
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
       return `<div class="faccard${f.defunct?' off':''}">
-        <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'名存实亡':esc(f.attitude)}</span></div>
+        <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'已瓦解':esc(f.attitude)}</span></div>
         <div class="fac-meta">领袖 ${esc(f.leader||'未明')}${rk?`（${esc(rk)}${tr?`，${esc(tr)}`:''}）`:''}　·　${esc(f.stance)}</div>
-        ${this.meter('实力',f.power,f.defunct?'m-ink':'m-indigo')}
+        <div class="rowline"><span class="rk">实力</span><span class="rv num">${factionPowerOf(f,state)}</span></div>
         ${f.defunct?'':`<div class="rowline"><span class="rk">对你</span><span class="rv num">${esc(f.attitude)}｜${esc(factionRelLine(f))}</span></div>`}
         <div class="rowline"><span class="rk">成员</span><span class="rv">${mem.length?mem.map(m=>esc(m)).join('、'):'尚无相识的成员'}</span></div>
 
@@ -2337,7 +2349,7 @@ const UI={
     <div class="sec"><div class="sec-cap">自动自立</div>
       <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥50，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
-      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。插手助一方：帮的一边好感 +10~15、实力 +2~4；对立派好感 −6~10、实力 −2~4，两边大体相抵。</div></div>
+      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
       <div class="sheet-note" style="line-height:1.9">盟友／拉拢／观望／压制／敌对。近四旬动过手至少「压制」，近四旬两次或远八旬三次即「敌对」；只有关系转亲厚才从「敌对」松一档。</div></div>`;
   },
@@ -2381,7 +2393,8 @@ const UI={
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
-        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>`;
+        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
+        ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
       ${section('skills','才艺',this.npcSkillsSection(id,n))}

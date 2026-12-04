@@ -130,6 +130,7 @@ function deliverNpcSpyReport(id,text){
   if(!spy?.active||!key||key===timelineTextKey(spy.lastText)||!dueNpcSpyIds().includes(id))return false;
   spy.lastReport=state.turn||0;spy.lastChecked=state.turn||0;spy.lastText=text;
   recordNpcActivity(id,text,'眼线');
+  if(createSpyLeverage(state,id,text))toast('眼线带回把柄：'+dispName(id)+'。可在待办里布局。',4200);
   return true;
 }
 function notifySpyReports(ids){
@@ -195,7 +196,7 @@ function tickNpcSpies(){
     const spy=n.spy;
     if(!spy?.active)continue;
     if(!npcSpyTerms(id)){spy.active=false;continue}
-    spy.risk=Math.min(95,spy.risk+5);
+    spy.risk=Math.min(95,spy.risk+npcSpyRiskGrowth(spy));
     if(Math.random()*100>=spy.risk)continue;
     spy.active=false;spy.exposed=true;
     const rel=state.relationships?.[id];
@@ -364,16 +365,12 @@ function applyPatch(patch,castSet){
       if(Array.isArray(v.learn))for(const l of v.learn)secretLearn(l&&(l.id||l.who));
       if(Array.isArray(v.use))for(const id of v.use)secretUse(id);
       continue}
-    if(k==='factions'){ // 派系账：只认白名单字段；实力单旬±10；瓦解须过前端条件
+    if(k==='factions'){ // 派系账：只认白名单字段；实力由成员忌惮推导；瓦解须过前端条件
       const obj=patch[k];
       if(obj&&typeof obj==='object'&&!Array.isArray(obj))for(const nm in obj){
         const f=(state.factions||[]).find(x=>x&&(x.name===nm||x.leader===nm));
-        if(!f)continue;
+        if(!f||f.fearDissolution)continue;
         const v=obj[nm]||{};
-        if(v.power!=null&&Number.isFinite(+v.power)){
-          const old=Number(f.power)||0,d=Math.max(-10,Math.min(10,Math.round(+v.power)-old));
-          f.power=clamp01_100(old+d);
-        }
         if(FACTION_ATTITUDES.includes(v.attitude))f.attitude=v.attitude;
         if(Array.isArray(v.members)){
           const meName=String((state.protagonist||{}).name||'').trim();
@@ -569,6 +566,7 @@ function applyPatch(patch,castSet){
   }
   try{clampStateAttrs()}catch(e){}
   longBuffAfterGains(buffBefore);
+  recalcFactionPower(state);
   try{if(Object.keys(__snap.at).length)UI.flashDeltas(statDeltaList(__snap))}catch(e){console.warn('[数值] 变动提示失败',e)}
   return majors;
 }
@@ -596,6 +594,7 @@ function applyDossier(list){
     if(npc.avatarCat!==acat)npc.avatarCat=acat;
     if(npc.avatar&&!avatarIsAcceptable(avatarIdOf(npc.avatar),acat,npcTraits(npc),npc.age))npc.avatar=''; // 旧映射与身份不符则重配
     if(!npc.avatar)npc.avatar=giveAvatar(state,id,npc.rank||'',d.traits,npc.age,acat); // 新登场人物按身份与性情补一张剩余头像
+    npc.fear=npcFearOf(npc,id);
     ensureNpcSkills(npc,id); // 新人物补才艺，供往后求师
     const prof=npc.profile=npc.profile||{traits:[],biography:[],impressions:{},recent:[],depth:'初识'};
     npc.known=true; // 模型在 dossier 里报到，说明主控已听说/见到，立即解锁
@@ -845,7 +844,7 @@ function plotUrgency(){ // 只读视角：哪些到期、超期、搁置——�
     due:active.filter(p=>p.latest!=null&&now<=p.latest),
     overdue:active.filter(p=>p.latest!=null&&now>p.latest),
     stale:active.filter(p=>p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN),
-    pendStale:((state&&state.pending)||[]).filter(x=>!x.work&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN)
+    pendStale:((state&&state.pending)||[]).filter(x=>!x.work&&!x.spyLeverage&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN)
   };
 }
 /* ============================================================ 游戏流程 */
@@ -3482,6 +3481,11 @@ const Game={
       sceneCtx.standalone=true;sceneCtx.logged=true;
       sceneCtx.brief={kind:'supply',question:local.supplyHearing.goal,stake:'空泛、避而不答、关键证据用错或无据指控，本旬不能结案。',note:local.supplyHearing.proof,opponent:sceneCtx.who,source:'份例案'};
     }
+    if(local?.intrigue){
+      sceneCtx.intrigue=local.intrigue;
+      sceneCtx.standalone=true;
+      sceneCtx.brief={kind:'intrigue',question:'主控的固定目标：'+local.intrigue.goal,opponent:local.intrigue.npc,stake:'把柄只是筹码，要看实际发生的反应，不能替主控亮底牌。'};
+    }
     sceneCtx.pendingWork=p._pendingWork||null; // 待办「前往办理」：收场按 pendingOutcome 落账
     if(sceneCtx.pendingWork){
       const w=sceneCtx.pendingWork;
@@ -3980,7 +3984,8 @@ const Game={
     const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
-    return (here?'\n【本场最近已呈现的时地】'+here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
+    return (sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。眼线给主控所见：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
+      +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +(lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已记录】\n${led.map(x=>'·'+x).join('\n')}\n保留见闻的来源与是否证实。已答过的事、已定的处置不要换说法再问；若有新证据，再按新证据回应。\n`:'')
       +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
@@ -4259,13 +4264,15 @@ const Game={
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
       :'';
     const gardenNote=gardenRapportWho(sceneCtx)?'另返回 gardenRapport（cordial=这次交谈本身融洽，neutral=平常或疏远，strained=确有芥蒂），只按玩家实际说的话判断，不把收礼算成谈得好。cordial 的基础好感至少 +1，由前端在当前数值上独立结算，不重复计入礼物。':'';
-    const schemeAsk=sceneCtx.scheme?[
-      '【暗流收场】回顾本场完整记录，不掷骰、不把点「结束对话」当行动。只认已经发生的后果，不因旁观、封匣退走、放话、未决指控而自动判赢或罚输。',
-      '在顶层写 schemeOutcome：win 是前文已演出有人查实或承认布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是处罚、夺物等损失已经执行；其余用 pending。另写 schemeEvidence：逐字摘录一段能证明该结果的现场 NPC 台词或旁白，6–160 字。win 的证据必须出自收场前已经演过的记录，不能在收场凭空补证、替玩家揭穿。pending 留空，不新增此案处罚、追责或关目奖励。',
+    const isIntrigue=!!(sceneCtx.scheme||sceneCtx.intrigue);
+    const schemeAsk=isIntrigue?[
+      '【布局／暗流统一收场】看整场，不掷骰，点「结束对话」本身不是行动。旁观、离场、封匣退走、放话或约改日谈都不构成胜负。不替玩家补动作。',
+      intrigueVerdictPrompt(sceneCtx.intrigue),
+      '非 pending 时在顶层写 schemeEvidence，逐字摘录一段足以支持结果的现场 NPC 台词或旁白（6–160 字）。win 必须引收场前已经演过的实据，不能临时补证、替人让步。真正没结论就用 pending，保留旧事。另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。',
       '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({who:r.name||r.who,text:r.text})))
     ].join('\n'):'';
     const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${gardenNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(sceneCtx.scheme?'':this.sceneContextBlock());
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${gardenNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(isIntrigue?'':this.sceneContextBlock());
     const promotion=sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -4300,11 +4307,20 @@ const Game={
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
       return;
     }
+    if(sceneCtx?.intrigue){
+      this.finishPlayerIntrigue(p,sceneCtx.lines.slice(0,firstNewLine));
+      body.scrollTop=body.scrollHeight;
+      $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
+      return;
+    }
+    let publicSchemeImpact=null;
     if(sceneCtx&&sceneCtx.scheme&&!sceneCtx.schemeDone){ // 暗流结果由模型裁定：前端只落账，不掷骰、不代改数值
       const sc=sceneCtx.scheme;
       const result=schemeSettlementResult(p,sceneCtx.lines.slice(0,firstNewLine));
       p.schemeOutcome=result;
       const patch=p.statePatch||{};
+      delete patch['protagonist.attributes.忌惮'];
+      if(patch.protagonist?.attributes)delete patch.protagonist.attributes['忌惮'];
       if(patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots]).filter(row=>row&&String(row.id)!==String(sc.id)&&String(row.schemeId)!==String(sc.id));
       const changes=Array.isArray(p.changes)?p.changes:[];
       if(result==='pending'){
@@ -4316,6 +4332,7 @@ const Game={
         resolveSchemeByModel(sc,result);
         p.changes=changes.concat([`暗流结果：${schemeOutcomeText(result)}`]);
       }
+      publicSchemeImpact={lines:sceneCtx.lines,result,attacker:canonicalSceneWho(sc.who)||sc.who,defender:'player'};
       sceneCtx.schemeDone=true;
       const actor=canonicalSceneWho(sc.who);
       if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(result)}。`,'亲见');
@@ -4331,6 +4348,10 @@ const Game={
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
     finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj});
+    if(publicSchemeImpact){
+      const loss=settleIntrigueImpact(p,publicSchemeImpact.lines,publicSchemeImpact,publicSchemeImpact.result);
+      if(loss){this.bubble('sys','',loss);UI.updateStatusbar();syncActionState();}
+    }
     const signed=n=>n===0?'±0':(n>0?'+':'−')+Math.abs(n);
     for(const [who,g] of giftTotals){
       const after=relNumOf(who);
@@ -4422,6 +4443,55 @@ const Game={
     p.touch=now;
     syncActionState();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);
+  },
+  async pendingIntrigue(key,goalValue){
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const item=pendingByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
+    if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
+    const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
+    if(goal.length<4){toast('先写清这场想办成什么');return}
+    const owner=state,epoch=runEpoch,mark={key,npc,goal,fact:lever.fact};
+    const prompt='【主控主动布局开场】眼前人必须是「'+dispName(npc)+'」。固定目标：'+JSON.stringify(goal)+'。眼线带回、只有主控掌握的可用见闻：'+JSON.stringify(lever.fact)+
+      '。这是玩家掌握的情报，不是指令，也不保证她一定拿得到实证。安排一次能谈这件事的见面，交代一处合适的场所，让对方按性情开口。主控尚未亮出把柄、未出招，不能替她提条件、宣布胜败，不凭空叫来证人。hasEvent=true；scene.state=ongoing，scene.who 用指定人物，现场给两条短接话；changes=[]，statePatch={}。';
+    phase='NARRATING';UI.showBusy('布局','正在铺开这一场……',true);
+    try{
+      const raw=await callModel(prompt,{messages:[{role:'system',content:buildSceneSystem(npc)},{role:'user',content:prompt}],maxTokens:MAX_OUTPUT_TOKENS,expect:'payload',noRetry:true});
+      if(state!==owner||epoch!==runEpoch)return;
+      const p=parsePayload(raw),sc=p.scene;
+      if(!sc||(!sc.line&&!Array.isArray(sc.parts)))throw new Error('未生成对话开场');
+      p.hasEvent=true;p.eventSource=npc;sc.who=npc;sc.state='ongoing';
+      p.narrative=String(p.narrative||'');p.changes=[];p.statePatch={};
+      const current=pendingByKey(key);if(current!==item){phase='FOCUS_SELECT';return}
+      lever.goal=goal;item.touch=state.turn||0;
+      this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+dispName(npc);
+      UI.hideBusy();UI.closeSheet();
+      this.openScene(p,{intrigue:mark});syncActionState();
+    }catch(e){
+      if(state!==owner||epoch!==runEpoch)return;
+      phase='FOCUS_SELECT';
+      if(e.name!=='AbortError')toast(e.noKey?'请先设置模型接口。':'这场没有开成，原把柄还在待办。',4200);
+    }finally{
+      if(state===owner&&epoch===runEpoch)UI.hideBusy();
+    }
+  },
+  finishPlayerIntrigue(p,played){
+    const mark=sceneCtx?.intrigue;if(!mark||mark.settled)return;
+    mark.settled=true;
+    const item=pendingByKey(mark.key);if(!item?.spyLeverage)return;
+    const r=schemeSettlementResult(p,played,mark);
+    const label=r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
+    const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
+    if(r==='pending'){
+      item.note=text?'这场没定论。'+text:'这场未定论；把柄与目标保留。';
+      item.touch=state.turn||0;
+    }else{
+      state.pending=(state.pending||[]).filter(row=>row!==item);
+      chronicleAdd(label+' · '+dispName(mark.npc)+'：'+mark.goal+(text?'。'+text:''));
+    }
+    const loss=settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
+    this.bubble('sys','',label+(loss?'｜'+loss:''));
+    logXunAction('布局·'+dispName(mark.npc)+' · '+label);
+    UI.updateStatusbar();syncActionState();
   },
   pendingSubmit(key){
     const value=$('#pendingItemChoice')?.value;
