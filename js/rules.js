@@ -3155,6 +3155,37 @@ function saveNpcActivity(archive,serial,text,source){
   log[serial]=[...row,{text:summary,source}];
   return true;
 }
+function sceneReplyArchive(s,who){
+  const target=/^(?:皇帝|帝|陛下)$/.test(who)?s?.emperor:s?.npcs?.[who];
+  if(!target||target.known===false)return [];
+  const now=s.time?xunSerial(s.time):Infinity;
+  const rows=Object.entries(target.activityByXun||{}).filter(([n,row])=>Number(n)<=now&&Array.isArray(row))
+    .sort(([a],[b])=>Number(b)-Number(a)).flatMap(([,row])=>row.slice().reverse());
+  return rows.filter(x=>x&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
+    .map(x=>({source:x.source,text:String(x.text).slice(0,80)}));
+}
+function sceneReplyEvidence(s,scene){
+  const lines=(scene?.lines||[]).filter(l=>['npc','narr','quote','me'].includes(l.who)&&l.text).slice(-16)
+    .map(l=>({source:l.rumor||l.who==='quote'||/听说|据说|传闻|有人说/.test(l.text)?'传闻':l.who==='me'?'主控已说':'本场可见',text:l.text}));
+  const known=(s?.recentConfirmedFacts||[]).slice(-8).map(text=>({source:'已确认',text}));
+  return [...lines,...sceneReplyArchive(s,scene?.who||''),...known];
+}
+function groundedSceneReply(option,evidence){
+  if(!option||typeof option!=='object'||typeof option.text!=='string')return false;
+  const text=option.text.trim(), norm=timelineTextKey(text);
+  const quotes=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
+    .map(x=>typeof x==='string'?timelineTextKey(x):'').filter(x=>x.length>=4&&x.length<=90);
+  if(!text||!quotes.length)return false; // 旧格式或模型没有给依据时不冒险，留中性选项和自由输入
+  const cite=quotes.map(q=>evidence.filter(x=>timelineTextKey(x.text).includes(q)));
+  if(cite.some(rows=>!rows.length))return false;
+  if(cite.some(rows=>rows.every(x=>['传闻','眼线','主控已说'].includes(x.source)))&&
+    !/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text))return false;
+  const novel=['圈了记号','做了记号','标了记号','挪了地方','早已答应','早有约定','已收下','已经收下','已定下','已经定下','托人送来','昨夜来过'];
+  for(const clue of novel)if(norm.includes(clue)&&!quotes.some(q=>q.includes(clue)))return false;
+  const wordKey=t=>t.replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
+  const reply=wordKey(norm);
+  return quotes.some(q=>{q=wordKey(q);return Array.from({length:Math.max(0,q.length-2)},(_,i)=>q.slice(i,i+3)).some(k=>reply.includes(k));});
+}
 function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
   const archive=npcRumorArchive(id);
   migrateNpcActivity(archive);

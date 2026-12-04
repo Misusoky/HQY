@@ -3242,8 +3242,16 @@ const Game={
     const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
     const talks=[sceneCtx?.displayTalk].filter(Boolean);
-    const list=(fixedOptions||options||[]).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
-    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)list.push({text:talk.reply});
+    const evidence=sceneReplyEvidence(state,sceneCtx);
+    const suggestions=(options||[]).filter(o=>groundedSceneReply(o,evidence));
+    const list=(fixedOptions||suggestions).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
+    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who&&list.length<2)list.push({text:talk.reply});
+    const neutral=['（点一点头）方才这话，可否再说细些？','（略作停顿）今日便先谈到这里吧。','（神色平静）我想先听听你的意思。','（敛了敛袖）这件事，容我再想一想。'];
+    const used=new Set((sceneCtx?.offered||[]).slice(-4));
+    for(const text of [...neutral.filter(t=>!used.has(t)),...neutral]){
+      if(list.length>=2)break;
+      if(!list.some(o=>o.text===text))list.push({text});
+    }
     if(sceneCtx){
       sceneCtx.lastOptions=list;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
