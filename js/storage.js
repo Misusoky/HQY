@@ -113,6 +113,7 @@ function syncActionState(){
   if(!state)return;
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
+  if(typeof UI!=='undefined')UI.updatePalaceDot();
 }
 function persistCurrent(){
   try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}

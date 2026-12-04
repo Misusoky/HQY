@@ -27,10 +27,7 @@ const UI={
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
     const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
-    const now=xunSerial(state.time);
-    const dueNow=(state.plots||[]).some(p=>p.stage==='进行中'&&p.latest!=null&&now>=p.latest&&(p.earliest==null||now>=p.earliest));
-    const staleNow=(state.plots||[]).some(p=>p.stage==='进行中'&&p.latest==null&&(p.earliest==null||now>=p.earliest)&&now-(p.touch??now)>=STALE_PLOT_XUN);
-    const badge=$('#hsBadge');if(badge){const knock=(state.pending||[]).some(x=>/求见|扣门|邀|来访|递信/.test(pendText(x)));const show=dueNow||staleNow||knock;badge.style.display=show?'block':'none';badge.textContent=dueNow?'有剧情到期':(staleNow?'引线搁置发酵':'有人扣门求见')}
+    this.updatePalaceDot();
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
     this.updateRoomDisplay();
   },
@@ -694,15 +691,41 @@ const UI={
     toast('已定命途：'+d.name,3200);
   },
 
+  palaceWork(){
+    const now=xunSerial(state.time);
+    const visibleCases=new Set((state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now).map(sc=>sc.id));
+    const plots=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.factionId&&(!p.schemeId||visibleCases.has(p.schemeId)));
+    const house=state.familyHouse;
+    const letters=familyLetters(house).filter(({record})=>!record.resolved&&(state.turn||0)>=record.letterAt);
+    const mail=(house?.mail||[]).filter(m=>house.people[m.contact]&&!m.rejected&&!m.read);
+    const audit=state.officeAudit?.status==='waiting'?state.officeAudit:null;
+    const short=state.allowance?.shortfall;
+    const shortage=short?.status==='pending'&&now<=short.due?short:null;
+    const hospital=state.hospital;
+    const caseOpen=!!hospital?.case&&hospital.case.stage!=='closed';
+    const review=hospital?.review;
+    return {now,plots,house,letters,mail,audit,shortage,caseOpen,review};
+  },
+  updatePalaceDot(){
+    const work=state?this.palaceWork():null;
+    const show=!!work&&(
+      (state.pending||[]).some(item=>pendText(item))||
+      work.plots.some(p=>p.id!==DESTINY_PLOT_ID)||
+      work.letters.some(({record})=>!record.reply)||work.mail.some(m=>m.arrived)||
+      work.audit||work.shortage||work.caseOpen||(work.review&&!work.review.done)
+    );
+    document.querySelectorAll('.tab[data-tab="宫务"]').forEach(tab=>{
+      tab.querySelector('.tab-dot').hidden=!show;
+      tab.setAttribute('aria-label',show?'宫务，有待办':'宫务');
+    });
+  },
   questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
-    const now=xunSerial(state.time);
-    const visibleCases=new Set((state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now).map(sc=>sc.id));
-    const active=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.factionId&&
-      (!p.schemeId||visibleCases.has(p.schemeId))).sort((a,b)=>rank(a)-rank(b));
+    const {now,plots,house,letters,mail,audit,shortage,caseOpen,review}=this.palaceWork();
+    const active=plots.sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
@@ -714,27 +737,21 @@ const UI={
     const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
       pendingWaitLabel(x.work.due))).join('');
     const office=state.palaceOffice;
-    const audit=state.officeAudit?.status==='waiting'?state.officeAudit:null;
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
-    const short=state.allowance?.shortfall;
-    const shortRow=short?.status==='pending'&&now<=short.due?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
-      <span class="cnt">${esc(short.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
-    const house=state.familyHouse;
+    const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
+      <span class="cnt">${esc(shortage.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
     const letter=house?familyLetter(house):null;
     const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">详情 ›</span></button>`;
-    const familyRows=familyLetters(house).filter(({record})=>!record.resolved&&(state.turn||0)>=record.letterAt)
+    const familyRows=letters
       .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?familyReplyLabel(record.reply.due):record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
-      +(house?.mail||[]).map((m,i)=>{
+      +mail.map(m=>{
         const person=house.people[m.contact];
-        if(!person||m.rejected||m.read)return '';
+        const i=house.mail.indexOf(m);
         return m.arrived?familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`):
           familyRow('致'+person.name,familyReplyLabel(m.due),`UI.goSheet('亲眷详情',${m.contact})`);
       }).join('')
       +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
-    const hospital=state.hospital;
-    const caseOpen=hospital?.case&&hospital.case.stage!=='closed';
-    const review=hospital?.review;
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
