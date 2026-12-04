@@ -3577,6 +3577,77 @@ function sceneReplyFitsAudience(option,s,who){
   if(emperor&&/(?:^|[。！？；，])(?:娘娘|小主|公公|嬷嬷)[，。！？]|(?:^|[。！？；，])你(?:先|且|可|去)/.test(speech))return false;
   return true;
 }
+// 把最后一轮里明说的请求、选择、条件或线索变成接话。只重组原文，不补事实，也不替玩家提交。
+function sceneConcreteReplyFallback(topic,audience,call){
+  const text=String(topic||'').replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/g,'').trim();
+  if(!text||/只是举例|并非当真|这话只是假设|我(?:并)?没有问你/.test(text))return [];
+  const self=audience.above?audience.self:'我';
+  const other=audience.above?call:'你';
+  const pick=(...lines)=>lines.map(text=>({text}));
+  const compact=phrase=>String(phrase||'').trim().replace(/^[，、]\s*|\s*[，、。！？；]$/g,'');
+
+  // 对方直问「你要我做 A，还是做 B」；两个都是请对方做，不把人称换乱。
+  let m=text.match(/(?:^|[。！？；])\s*你(?:究竟|到底|是)?(?:要|想让|想请)(?:本宫|本官|朕|哀家|我|奴婢|臣)([^，。！？；]{2,24})，(?:还是|抑或)([^，。！？；]{2,24})[？?]/);
+  if(m){
+    const options=m.slice(1,3).map(x=>compact(x.replace(/^先|^(?:本宫|朕|我)/,''))
+      .replace(/(给|替|问)你(?=$|[，。])/g,'$1'+self));
+    if(options.every(x=>/^(?:问|查|取|把|让|将|还|请|交|接|看|验|送|留|听|说|核|等|传|叫)/.test(x))&&options[0]!==options[1])
+      return pick('劳'+other+'先'+options[0]+'。','劳'+other+'先'+options[1]+'。');
+  }
+  // 对方明示两种可选方式，且明确请玩家选；不把「不许」或两条同时要做的事当选项。
+  m=text.match(/(?:^|[。！？；])\s*([^，。！？；]{1,10})可(?:以)?([^，。！？；]{2,22})，(?:也可(?:以)?|或(?:者)?)([^，。！？；]{2,22})/);
+  if(m&&/两种都行|两样都行|请(?:您|娘娘|小主|你)?选|由(?:您|娘娘|小主|你)来选|看你选哪/.test(text)){
+    const first=compact(m[1]+m[2]),second=compact(m[3]);
+    if(!/不许|不可再|并非|不能/.test(first+second)&&first!==second)
+      return pick('那就'+first+'。','那就'+second+'。');
+  }
+
+  // 有交换条件，问清要付什么或拒绝承诺；不自动同意交易。
+  m=text.match(/(?:^|[。！？；])\s*你?(?:若|倘若|只要)(?:肯|愿|能|答应)?(?:替|帮)我([^，。！？；]{2,18})，我(?:便|就|才)([^，。！？；]{2,24})/);
+  if(m){
+    const ask=compact(m[1]);
+    return pick('要'+self+'替'+other+ask+'，具体得做什么？','替'+other+ask+'这件事，'+self+'不能先应。');
+  }
+
+  // 说好两个可执行的时点：现在自己取，或等对方原话中的时间再送。
+  m=text.match(/(?:原定|说好)(?:今日|今早|今晚|明日|明早|这两日)(?:送来|送到|递来)的([^，。！？；]{1,11})，[^。！？；]{0,18}?(明早|明日|后日|今晚|稍后|下旬|明晚)再(?:送|递)/);
+  if(m&&/(?:可(?:以|先)|不妨|也能)现在去取/.test(text)){
+    const item=compact(m[1]),when=m[2];
+    return pick(self+'不急，等'+item+when+'送到便是。',self+'想现在去取'+item+'，劳'+other+'说一声该往何处。');
+  }
+
+  // 一方亲口承认扣留某物；只问物件和缘由，不把承认扣留写成承认构陷。
+  m=text.match(/(?:^|[。！？；，])\s*((?:那|这)?(?:封|张|份|本|只|对|件|盒|叠|册)?[^，。！？；]{0,6}(?:信纸|信件|家书|文书|手书|折子|封套|单子|匣子|册子|凭证))是我(?:扣|留下|藏|收起|截下|拿走|押下)的(?=[。！？；，]|$)/);
+  if(m){
+    const item=compact(m[1]);
+    return pick('既是'+other+'留下的，'+item+'何时能还'+self+'？','留下'+item+'是为了什么？'+self+'想听清楚。');
+  }
+
+  // 实物在哪处是对方的说法。可去看，也可先问她是否亲见，不把线索当证实。
+  m=text.match(/(?:^|[。！？；，])\s*((?:那|这)?(?:封|张|份|本|只|件|盒|叠|册)?[^，。！？；]{0,6}(?:封套|文书|信件|凭证|手札|札子|册子|匣子|绣样|单子|药方))(?:还在|就在|放在|搁在|留在)([^，。！？；]{2,12})(?=[。！？；，]|$)/);
+  if(m&&!/听说|听闻|传言|据说/.test(text)){
+    const item=compact(m[1]),where=compact(m[2]);
+    return pick('劳'+other+'带'+self+'去'+where+'，'+self+'想亲眼看看'+item+'。',other+'是亲眼见到'+item+'在'+where+'的吗？');
+  }
+
+  // 已具体提出会面时地，给应约和换地点两个真实走向。
+  m=text.match(/(?:^|[。！？；])\s*(?:若你愿意，|你若肯来，|你要是得空，)?我(?:便|就)?(今夜|今晚|明早|明晚|明日|后日|下旬|午后|黄昏)在([^，。！？；]{1,12})(?:等你|候你|与你见面)(?=[。！？；，]|$)/);
+  if(m&&!/不能赴约|不许来|别来/.test(text)){
+    const when=m[1],where=compact(m[2]);
+    return pick('好，'+when+'在'+where+'见。','要在'+where+'见面，'+self+'还有顾虑。可否换个地方？');
+  }
+
+  // 当面提出明确、可执行的请托；用动作本身追问或给出拒绝，不说「再想想」。
+  m=text.match(/(?:想求(?!问)|只求(?!问)|想请(?!问)|劳烦|能否请|可否请)(?:您|娘娘|小主|你)?((?:替|帮|让|留|带|送|照看|查|取|借|问(?!你|您|娘娘|小主|一句)|转告|见|请)[^，。！？；]{2,20})/);
+  if(m){
+    const ask=compact(m[1].replace(/^(替|帮)我/,'$1'+other));
+    const stay=ask.match(/^让([^，。！？]{1,7})(今夜|今晚|明晚|明早|今日|明日)留下$/);
+    if(stay)return pick('好，'+stay[2]+'先让'+stay[1]+'留下。',stay[1]+'为何非得'+stay[2]+'留下？'+self+'想先听缘由。');
+    return pick('要'+self+ask+'，'+other+'希望怎么安排？',ask+'这件事，'+self+'不能答应，还是另作安排吧。');
+  }
+  return [];
+}
+
 function sceneBackupReplies(scene,s){
   // 只从本轮公开对话里取现成话头；不把一条传闻写成事实，不把前几轮的客套再演一遍。
   const lines=(scene?.lines||[]).filter(x=>x&&['npc','me','quote'].includes(x.who));
@@ -3637,7 +3708,8 @@ function sceneBackupReplies(scene,s){
   if(/(?:请|劳烦|想求|想托).{0,6}(?:过目|验看|核对|看一眼)|(?:请|劳烦).{0,4}查/.test(topic)){
     replies.push('拿近些，我先亲眼看看。','先别急着定论，等有了实据再议。');
   }
-  return [...new Set(replies)].map(text=>({text}));
+  if(replies.length)return [...new Set(replies)].map(text=>({text}));
+  return sceneConcreteReplyFallback(latest,audience,call);
 }
 function contextualSceneReplies(scene){
   // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。
@@ -4758,8 +4830,7 @@ const HIDDEN_FORMULAS=[
 const HIDDEN_FORMULA_ENERGY=20, HIDDEN_FORMULA_USE_COST=5;
 const BLACK_MARKET_GOODS=[
   ...HIDDEN_FORMULAS.map(f=>({id:f.id,name:f.material,price:f.price,material:true,kind:f.skill})),
-  {id:'mist',name:'迷魂香',price:65},
-  {id:'mask',name:'易容膏',price:55}
+  {id:'mist',name:'迷魂香',price:65}
 ];
 function hiddenFormulaKnown(formula){
   const ids=libState().hiddenFormulas;
@@ -6920,10 +6991,6 @@ const SHOP_CATALOG = {
     desc:'琥珀色小盒膏子，膏体细滑，带一缕冷香，据说是前朝方士所传。',
     usage:'在行囊详情页点「使用」，晨起妆前点敷，即刻生效；不占本旬、不耗精力。',
     fx:'养颜驻容：外貌 +2（每旬限用一件即效之物，属性至多 100）。'},
-  '易容膏': {kind:'consumable', mode:'system', cost:50,
-    desc:'灰白药膏，匀敷眉目，一旬之内形容移位，水洗不褪。',
-    usage:'在行囊详情页点「使用」，择一位已相识之人（帝除外），写一句易容的样子；即刻生效，不占本旬、不耗精力。',
-    fx:'一旬之内顶着所选之人的脸行事：旁人只认她，不认你；赏罚、好感与流言都记在她名下，可借这张脸栽赃。每次使用气血 -10。'},
   '《青囊残方》': {kind:'consumable', mode:'scene', cost:45,
     desc:'医书残卷一册，缺页少行，药性脉理却讲得透彻。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
@@ -6996,12 +7063,12 @@ const SHOP_BAG_KIND={
   壮骨膏:'medicine',小还丹:'medicine',坐胎药:'medicine',假孕散:'medicine',
   安神香:'incense',静心香篆:'incense',迷魂香:'incense',承恩香:'incense'
 };
-const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香','易容膏'];
+const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香'];
 const SHOP_GUARDS=['避毒珠','玉髓杯','敛息佩','免罪金牌（小）','藏锋匣','耳报铃','子嗣缘符'];
 const SHOP_ROTATE_POOL=['驻颜膏','静心香篆','传声鹤','邂逅笺','《青囊残方》','迷魂香','壮骨膏','替身纸人','坐胎药','假孕散','移性符'];
 const SHOP_STAPLE_SET=new Set(SHOP_STAPLES), SHOP_GUARD_SET=new Set(SHOP_GUARDS);
 const SHOP_INSTANT=new Set(['玉容散','驻颜膏','益气丸','小还丹','同心结','承恩香']);
-const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符','易容膏']);
+const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符']);
 const SHOP_VER=4; // 货架与价目改版：旧档读入时按新版本重排一次
 const SHOP_MODE_LABEL={instant:'即时',scene:'演一场',guard:'护身',system:'系统'};
 function shopModeOf(name){const c=SHOP_CATALOG[name];return (c&&c.mode)||(SHOP_INSTANT.has(name)?'instant':(SHOP_SYSTEM.has(name)?'system':'scene'))}
@@ -8652,7 +8719,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
   for(const raw of (Array.isArray(list)?list:[])){
     if(!raw||typeof raw!=='object'||raw.kind==='布料')continue;
     const name=String(raw.name||'').trim().replace(/["'「」『』]/g,'').slice(0,12);
-    if(!name||seen.has(name))continue;
+    if(!name||seen.has(name)||name==='易容膏'||name==='出宫腰牌')continue;
     const kind=MARKET_KINDS.includes(raw.kind)?raw.kind:'玩意儿';
     let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
     if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
@@ -8707,46 +8774,20 @@ async function marketGenerate(ym){ // 首次点开该月：请求模型开货单
   return marketNormalize(o.items,ym);
 }
 
-/* ============================================================ 出宫与易容 */
-/* 出宫门禁：御赐腰牌（宠爱 > 50 时向帝求得，入行囊）或本旬易容。 */
+/* ============================================================ 出宫门禁 */
+const CITY_GATE_COST=15;
+const PALACE_OUTSIDE='京城·宫外';
 function hasPalacePass(){
-  return (state.inventory||[]).some(it=>it&&String(it.name||'')==='出宫腰牌'&&(Number(it.count)||0)>0);
+  return (state?.inventory||[]).some(it=>it?.name==='出宫腰牌'&&
+    (it.src==='御赐'||/^御赐/.test(it.note||''))&&(Number(it.count)||0)>0);
 }
-function disguiseActive(s){
-  const d=s&&s.disguise;
-  if(!d||typeof d!=='object'||!d.name)return null;
-  if(Number(d.turn)!==Number(s.turn))return null; // 只在本旬有效：跨旬自动作废
-  return d;
-}
-function disguiseBrief(s){
-  const d=disguiseActive(s);
-  if(!d)return '';
-  return [
-    '【本旬易容·硬约束】',
-    `1. 主控此刻顶着「${d.name}」${d.rank?`（${d.rank}）`:''}的脸与身段，药力维持到本旬结束。${d.desc?`易容细节：${d.desc}。`:''}`,
-    '2. 凡与外人照面（宫人、妃嫔、帝、太后、侍卫、门禁、市井人等），对方都认这张脸：按被冒名者的位份、名声、与对方的交情相待；不得认出主控，不得称主控本名或本位份，不得写“她看出是你”。',
-    '3. 叙述仍用第二人称“你”，但“你”此刻是这张脸的主人：可用其名义说话、受礼、领份例、进出门禁、支使人。主控与对方的旧情不算在这张脸上；对方与主控的旧事不得当成与你的旧事。',
-    '4. 后果记在被冒名者名下：赏赐、好感、结怨、流言、罪责都落到她身上；主控自己的关系、宠爱、忌惮本旬不因这张脸增减。被冒名者若有孕、病、禁足等状态，不会因你的行动消失。',
-    '5. 可借这张脸栽赃：以她的名义留话柄、赊账、递物、传话、与人争执，旁人只记在她账上；事后查证也会先指向她。是否留下破绽由情境决定，不保证成功。',
-    '6. 帝前风险最高：若以这张脸面圣，帝认得她；除非剧情明确写出起疑，他仍当你是她。一旦被识破即欺君，后果照实写。',
-    '7. 收尾时把被冒名者的处境变化写进 plots / npcArc / pending（如“X被人看见在……”），不要改写主控的位份、宠爱与关系。'
-  ].join('\n');
-}
+function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}
+function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
 const OUTINGS={
   market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
   teahouse:{label:'茶楼听书',cost:10,desc:'一壶茶，听半日闲话与传闻'},
   temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
   family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
-};
-const FRAME_ACTS={
-  debt:{label:'赊账留名',desc:'在铺子里赊一笔，落她的名号',
-    body:d=>`找一家铺子赊一笔账，报「${d.name}」的名号，或留下她的住处、位份作凭。写清铺子、掌柜、赊了什么、旁人听见了什么；日后这张账会找上她。`},
-  quarrel:{label:'当街争执',desc:'与人争执，报她的名号让旁人记住',
-    body:d=>`在街市或茶楼与人口角，故意报出「${d.name}」的名号，或让她身边的人听见。写清因何起争执、谁看见、话传到哪一步；不得写成她本人也在场。`},
-  letter:{label:'递物署名',desc:'递一件东西或帖子，署她的名',
-    body:d=>`把一件东西或一封帖子递到某处（铺子、茶楼、寺观、某府门房），署「${d.name}」的名，或留下她的信物。写清递了什么、交给谁、对方如何记下；日后可被查证。`},
-  incense:{label:'寺观留名帖',desc:'上香时把她的名帖留在香案',
-    body:d=>`往寺观上香，在香案或功德簿上留「${d.name}」的名帖，或替她捐一笔香火。写清庙里谁看见、记在何处；日后可被查证。`}
 };
 /* 宫城图各处的场景页：进门先看景，再择行事。底图在 assets/scenes/ */
 const PLACES={

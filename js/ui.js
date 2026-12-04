@@ -1418,9 +1418,6 @@ const UI={
     else if(name==='采买详情')B.innerHTML=this.sheetMarketDetail(param);
     else if(name==='出宫')B.innerHTML=this.sheetOuting();
     else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
-    else if(name==='易容')B.innerHTML=this.sheetDisguiseTargets();
-    else if(name==='易容确认')B.innerHTML=this.sheetDisguiseConfirm();
-    else if(name==='借脸')B.innerHTML=this.sheetFrame();
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
@@ -1909,7 +1906,6 @@ const UI={
     const useLabel=it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
       :it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
-      :it.name==='易容膏'?'使用 · 择人易容'
       :it.name==='迷魂香'?'使用 · 择一人'
       :SHOP_INSTANT.has(it.name)?'使用 · 即刻生效（不占本旬）'
       :isFood?(it.dark?'吃用 · 演一场（看运气）':`吃用 · 演一场（精力 +${foodRestoreOf(it)}）`)
@@ -2086,43 +2082,27 @@ const UI={
       <div class="sec"><div class="sec-cap">可赠之人</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
-  sheetOuting(){ // 出宫：门禁（腰牌／易容）与宫外去处
+  sheetOuting(){ // 出宫：腰牌与银两打点是各自独立的门禁方式
     const p=state.protagonist||{};
-    const d=disguiseActive(state);
-    const pass=hasPalacePass();
-    const fav=chamberFavor();
-    const canAsk=fav>50;
-    const hasCream=(state.inventory||[]).some(it=>it&&it.name==='易容膏'&&(Number(it.count)||0)>0);
-    const status=`<div class="itemrow"><span>腰牌</span><span class="cnt">${pass?'御赐腰牌在身':'无'}</span></div>
-      <div class="itemrow"><span>易容</span><span class="cnt">${d?`${esc(d.name)}${d.rank?' · '+esc(d.rank):''}（本旬）`:'无'}</span></div>
+    const pass=hasPalacePass(),fav=chamberFavor();
+    const status=`<div class="itemrow"><span>御赐腰牌</span><span class="cnt">${pass?'在身':'无'}</span></div>
       <div class="itemrow"><span>银两</span><span class="cnt num">${esc(p.silver??0)} 两</span></div>`;
-    if(!pass&&!d){
-      return `<div class="sec"><div class="sec-cap">宫门</div>${status}
-        <div class="sheet-note">宫门不轻开：要么有御赐腰牌，要么本旬易容成别人。</div></div>
-        <div class="sec"><div class="sec-cap">求腰牌</div>
-          <button class="npcrow" ${canAsk?'':'disabled style="opacity:.45"'} onclick="Game.askPalacePass()">
-            <span class="nr-main"><span class="nr-name">往养心殿开口</span><span class="nr-role">帝宠 ${esc(fav)}／需 51</span></span>
-            <span class="nr-rel num">精力 ${focusEnergyCost('社交拜访')}</span></button></div>
-        <div class="sec"><div class="sec-cap">以易容混出去</div>
-          ${hasCream?`<button class="npcrow" onclick="Game.disguiseFromGate()">
-            <span class="nr-main"><span class="nr-name">用一盒易容膏</span><span class="nr-role">择人易容，本旬以她的脸出宫</span></span>
-            <span class="nr-rel num">气血 -10</span></button>`
-          :`<button class="npcrow" onclick="UI.goSheet('商城')">
-            <span class="nr-main"><span class="nr-name">囊中无易容膏</span><span class="nr-role">商城常备有售</span></span>
-            <span class="nr-rel">去商城 ›</span></button>`}</div>`;
-    }
-    const frame=d?`<div class="sec"><div class="sec-cap">借脸行事</div>
-      <button class="npcrow" onclick="UI.goSheet('借脸')">
-        <span class="nr-main"><span class="nr-name">以「${esc(d.name)}」的名义做点什么</span><span class="nr-role">赊账、争执、递物、留名帖</span></span>
-        <span class="nr-rel">栽赃 ›</span></button></div>`:'';
+    if(cityTripActive(state))return `<div class="sec"><div class="sec-cap">已在宫外</div>
+      <button class="npcrow" onclick="Game.openCity()">返回宫外地图 ›</button></div>`;
+    if(state.pregnancy)return `<div class="sec"><div class="sec-cap">宫门</div>${status}
+      <div class="sheet-note">有孕在身，暂不出宫。</div></div>`;
     return `<div class="sec"><div class="sec-cap">宫门</div>${status}
-      <div class="sheet-note">${d?'凭这张脸出宫：门禁未必记得住你，也未必查不出。':'腰牌出入有记档，言行仍会传回宫里。'}</div></div>
-      <div class="sec"><div class="sec-cap">宫外</div>
-        <button class="npcrow" onclick="Game.openCity()">
-          <span class="nr-main"><span class="nr-name">进城</span><span class="nr-role">东市西市、茶楼、寺观、回府、黑市</span></span>
-          <span class="nr-rel">京城图 ›</span></button></div>
-      ${frame}
-      <div class="sheet-note">事毕回宫；每处耗精力按场景页所记。</div>`;
+      <div class="sheet-note">这一趟只过一次门禁；逛完每一处可回宫外地图，点「回宫」结束行程。</div></div>
+      <div class="sec"><div class="sec-cap">出宫方式</div>
+        ${pass?`<button class="npcrow" onclick="Game.departCity()">
+          <span class="nr-main"><span class="nr-name">持腰牌出宫</span><span class="nr-role">验牌放行，不花银两</span></span><span class="nr-rel">京城图 ›</span></button>`:
+        `<button class="npcrow" ${Number(p.silver||0)<CITY_GATE_COST?'disabled':''} onclick="Game.departCity(true)">
+          <span class="nr-main"><span class="nr-name">打点出宫</span><span class="nr-role">本次离宫付一次，同一趟逛多处不重复付钱</span></span>
+          <span class="nr-rel num">${CITY_GATE_COST} 两</span></button>
+        <button class="npcrow" ${fav>50?'':'disabled'} onclick="Game.askPalacePass()">
+          <span class="nr-main"><span class="nr-name">向皇帝求腰牌</span><span class="nr-role">帝宠 ${esc(fav)}／需 51</span></span>
+          <span class="nr-rel num">精力 ${focusEnergyCost('社交拜访')}</span></button>`}
+      </div>`;
   },
   sheetBlackMarket(){
     const silver=Number(state.protagonist.silver)||0;
@@ -2140,49 +2120,6 @@ const UI={
         <span class="nr-name">${esc(npcLifeName(id))}</span></button>`).join('');
     return `<div class="sec"><div class="sec-cap">${esc(item.name)}</div><div class="sheet-note">${entry.product.effect}</div>
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
-  },
-  sheetDisguiseTargets(){ // 易容膏：择一个已相识之人（帝除外）
-    const npcs=state.npcs||{},rels=state.relationships||{};
-    const ids=[],seen=new Set();
-    for(const id of Object.keys(npcs)){
-      if(this.isEmperorId(id))continue;
-      const n=npcs[id];if(!n)continue;
-      if(!n.known&&!/太后/.test(id+(n.rank||'')))continue;
-      if(seen.has(id))continue;seen.add(id);ids.push(id);
-    }
-    for(const id of Object.keys(rels)){if(!this.isEmperorId(id)&&!seen.has(id)){seen.add(id);ids.push(id)}}
-    const rows=ids.map(id=>{
-      const c=this.npcCard(id);
-      const role=c.role==='只知名讳'?'':c.role;
-      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.pickDisguiseTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
-    }).join('');
-    return `<div class="sheet-note" style="margin-top:0">气血 -10，本旬以她的身份行事；帝不可易容。</div>
-      <div class="sec"><div class="sec-cap">易容成谁</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>
-      <button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>`;
-  },
-  sheetDisguiseConfirm(){ // 易容确认：写一句形貌，落定才扣气血
-    const who=Game._disguiseWho||'';
-    const c=this.npcCard(who);
-    const qi=Number(state.protagonist&&state.protagonist.attributes&&state.protagonist.attributes['体质'])||0;
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回择人</button>
-      <div class="sec"><div class="sec-cap">${esc(c.name)}${c.role&&c.role!=='只知名讳'?` · ${esc(c.role)}`:''}</div>
-        <div class="itemrow"><span>气血</span><span class="cnt num">${esc(qi)} → ${esc(Math.max(1,qi-10))}</span></div>
-        <div class="itemrow"><span>时限</span><span class="cnt">本旬</span></div>
-        <div class="sheet-note" style="margin:10px 0 6px">易容的样子（一句话）</div>
-        <textarea class="craftinsp" id="disguiseDesc" maxlength="120" placeholder="如：眉梢一颗小痣，说话带江南软音；走路时肩头微微一高一低。"></textarea>
-        <div style="margin-top:12px"><button class="btn btn-primary" style="width:100%;letter-spacing:.1em;text-indent:.1em" onclick="Game.applyDisguise()">易容 · 气血 -10</button></div>
-        <div class="sheet-note">旁人只认这张脸；赏罚、好感与流言记在她名下。</div></div>`;
-  },
-  sheetFrame(){ // 借脸行事：以被冒名者的名义留下话柄
-    const d=disguiseActive(state);
-    if(!d)return '<div class="sheet-note">须先易容，才能借这张脸行事。</div>';
-    const rows=Object.entries(FRAME_ACTS).map(([k,v])=>`<button class="npcrow" onclick="Game.frameAct('${k}')">
-      <span class="nr-main"><span class="nr-name">${esc(v.label)}</span><span class="nr-role">${esc(v.desc)}</span></span>
-      <span class="nr-rel num">精力 10</span></button>`).join('');
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回出宫</button>
-      <div class="sec"><div class="sec-cap">以「${esc(d.name)}」的名义</div>
-        <div class="sheet-note" style="margin:0 0 6px">旁人只看见这张脸。事情记在她的账上，日后查证也先指向她。</div>
-        ${rows}</div>`;
   },
   sheetMarket(){ // 宫市：本月货单一览，品相与存货一目了然
     const p=state.protagonist||{},m=state.market||{};
@@ -2255,15 +2192,15 @@ const UI={
     const action=(label,handler,disabled=false)=>`<button type="button" class="itemrow" onclick="${handler}" ${disabled?'disabled':''}><span>${esc(label)}</span></button>`;
     const due=t=>turnDateLabel(t);
     const cost=visit?OUTINGS.family.cost:FAMILY_LETTER_COST;
-    const canVisit=hasPalacePass()&&!state.pregnancy&&!disguiseActive(state);
+    const canVisit=cityTripActive(state)||!state.pregnancy;
     const open=turn>=record.letterAt&&!record.reply&&!record.resolved;
-    const buttons=open?story.choices.map((choice,i)=>action(
+    const buttons=open&&(!visit||cityTripActive(state))?story.choices.map((choice,i)=>action(
       choice.label+' · '+cost+' 精力'+(choice.silver?' · '+choice.silver+' 两':''),
       `Game.familyAction('${visit?'visit':'reply'}',${i},'${key}')`,
       phase!=='FOCUS_SELECT'||state.energy<cost||Number(state.protagonist.silver||0)<(choice.silver||0)
     )).join(''):'';
-    const visitButton=!visit&&open?action('回府当面办理'+(canVisit?'':' · '+(state.pregnancy?'孕期暂缓':disguiseActive(state)?'易容中':'须出宫腰牌')),
-      "Game.outing('family')",!canVisit||phase!=='FOCUS_SELECT'):'';
+    const visitButton=!visit&&open?action('回府当面办理'+(canVisit?'':' · 孕期暂缓'),
+      'Game.goFamilyOuting()',!canVisit||phase!=='FOCUS_SELECT'):'';
     const transcript=({record,story,text})=>{
       const choice=story.choices[record.reply?.index];
       const replyAt=record.reply?.turn??(record.reply?.via==='回府'?record.reply?.due:record.reply?.due-1);

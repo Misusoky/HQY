@@ -386,8 +386,8 @@ function normalizeState(s){
     }
     if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
-  s.inventory=s.inventory.filter(it=>it&&it.name&&!isRemovedFabric(it));
-  if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>!isRemovedFabric(it));
+  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&!isRemovedFabric(it));
+  if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
   if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
@@ -436,9 +436,8 @@ function normalizeState(s){
   if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
-  if(s.disguise&&typeof s.disguise==='object'){ // 易容：只在本旬有效；旧档或跨旬残留一律作废
-    if(!s.disguise.name||Number(s.disguise.turn)!==Number(s.turn))delete s.disguise;
-  }else if(s.disguise)delete s.disguise;
+  delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果
+  if(!cityTripActive(s))delete s.outsidePalace;
   if(!s.readMindV1)s.readMindV1=true; // 读心笺已入常备货架，由 refreshShop 统一上架
   refreshShop(s); // 商城货色按旬轮换：旧档读入即对齐到当前轮次与新版价目
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
@@ -582,11 +581,12 @@ function removeCompletedPlotItems(s){
   s.inventory=s.inventory.filter(it=>!removed.has(it));
   if(s===state)acquiredThisTurn=acquiredThisTurn.filter(it=>!removed.has(it));
 }
-function addToInventory(list,{blackMarket=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||isRemovedFabric(raw))continue;
+    if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     delete it.displayed;

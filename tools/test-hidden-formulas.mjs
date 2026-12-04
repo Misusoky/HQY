@@ -4,8 +4,13 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 function fixture(){
+  const elements=new Map();
+  const get=id=>{
+    if(!elements.has(id)){const classes=new Set();elements.set(id,{style:{},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}})}
+    return elements.get(id);
+  };
   const context=vm.createContext({
-    document:{addEventListener(){},documentElement:{dataset:{}}},
+    document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},
     window:{addEventListener(){}}, navigator:{}, location:{search:''},
     localStorage:{getItem(){return null}}, setTimeout(){}, clearTimeout(){},
     confirm:()=>true, console,
@@ -23,7 +28,7 @@ function fixture(){
     phase='FOCUS_SELECT';
     ensureXunBook=()=>{}; logXunAction=()=>{}; syncActionState=()=>{}; toast=()=>{};
     UI.updateStatusbar=()=>{}; UI.renderSheet=()=>{}; UI.goSheet=()=>{};
-    UI.closeSheet=()=>{}; UI.actResult=()=>{};
+    UI.closeSheet=()=>{}; UI.openSheet=()=>{}; UI.actResult=()=>{}; UI.syncGlobalBar=()=>{}; UI.goHome=()=>{};
   `);
   return run;
 }
@@ -46,7 +51,7 @@ test('进黑市遵循宫门，买料扣银，解锁后才能制作并扣料与�
   assert.match(run('UI.sheetBlackMarket()'),/夜纹砂/);
   run("Game._place='blackMarket'; Game.buyBlackMarket('incense')");
   assert.equal(run('state.protagonist.silver'),100);
-  run("addToInventory([{name:'出宫腰牌'},{name:'墨萤珀',mat:true,matKind:'药'}]); Game.buyBlackMarket('incense')");
+  run("addToInventory([{name:'出宫腰牌',src:'御赐'}],{palacePass:true}); addToInventory([{name:'墨萤珀',mat:true,matKind:'药'}]); Game.goCity(); Game.cityGo('blackMarket'); Game.buyBlackMarket('incense')");
   assert.equal(run('state.protagonist.silver'),76);
   assert.equal(run("craftInventoryCount('夜纹砂')"),1);
   assert.equal(run("craftInventoryCount('墨萤珀')"),0);
@@ -95,4 +100,45 @@ test('密用选人、跨旬损伤、受孕减半及身故只结算一次',()=>{
   assert.equal(run('hiddenFormulaVitality(state.npcs.queen)'),72);
   assert.equal(run("state.npcLife.news.filter(n=>n.kind==='身故').length"),1);
   assert.match(run('state.npcLife.news[0].text'),/王贵妃.*身故/);
+});
+
+test('出宫只收一次十五两，回宫再出重新收费，御赐腰牌不收费',()=>{
+  const run=fixture();
+  run("Game.openCity(); Game.cityGo('market'); Game.outing('market')");
+  assert.equal(run("$('#cityview').classList.contains('on')"),false);
+  run("state.protagonist.silver=14; Game.departCity(true)");
+  assert.equal(run('state.outsidePalace'),undefined);
+  assert.equal(run('state.protagonist.silver'),14);
+  run("state.protagonist.silver=40; Game.departCity(true); Game.departCity(true); Game.cityGo('market'); Game.placeBack(); Game.cityGo('teahouse'); Game.placeBack()");
+  assert.equal(run('state.protagonist.silver'),25);
+  assert.equal(run("$('#cityview').classList.contains('on')"),true);
+  run("Game.cityBack(); Game.departCity(true)");
+  assert.equal(run('state.protagonist.silver'),10);
+  run("Game.cityBack(); addToInventory([{name:'出宫腰牌',src:'御赐'}]); Game.goCity()");
+  assert.equal(run('state.outsidePalace'),undefined);
+  run("addToInventory([{name:'出宫腰牌',src:'御赐'}],{palacePass:true}); Game.goCity()");
+  assert.equal(run('state.protagonist.silver'),10);
+  assert.equal(run('state.outsidePalace'),'pass');
+});
+
+test('非剧情结果与对话收尾都回宫外地图，无须再次打点',()=>{
+  const run=fixture();
+  run("state.world={residence:'含凉殿正殿'}; Game.departCity(true); Game.cityGo('temple'); Game._placeCloseAfterResult=true; phase='NARRATING'; Game.closeActResult()");
+  assert.equal(run("[$('#cityview').classList.contains('on'),$('#placeview').classList.contains('on'),state.location,phase].join('|')"),'true|false|京城·宫外|FOCUS_SELECT');
+  run("Game.cityGo('teahouse'); $('#chatview').classList.add('on'); sceneCtx={who:'掌柜'}; phase='RESOLVING'; Game.sceneDone()");
+  assert.equal(run("[$('#cityview').classList.contains('on'),$('#chatview').classList.contains('on'),state.location,phase].join('|')"),'true|false|京城·宫外|FOCUS_SELECT');
+  assert.equal(run('state.protagonist.silver'),85);
+  run("Game.cityBack()");
+  assert.equal(run("state.location+'|'+$('#mapview').classList.contains('on')"),'含凉殿正殿|true');
+  assert.equal(run('state.outsidePalace'),undefined);
+});
+
+test('易容膏不再上架或入囊，旧易容记录不再生效',()=>{
+  const run=fixture();
+  run("state.disguise={name:'王贵妃',turn:state.turn}; addToInventory([{name:'易容膏'}]); refreshShop(state)");
+  assert.equal(run("disguiseActive(state)"),null);
+  assert.equal(run("state.inventory.some(x=>x.name==='易容膏')"),false);
+  assert.equal(run("state.system.shop.some(x=>x.name==='易容膏')"),false);
+  assert.equal(run("BLACK_MARKET_GOODS.some(x=>x.name==='易容膏')"),false);
+  assert.equal(run("marketNormalize([{name:'易容膏',kind:'药品'}],1).some(x=>x.name==='易容膏')"),false);
 });

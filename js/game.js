@@ -396,7 +396,7 @@ function applyPatch(patch,castSet){
     if(k==='palaceOffice'||k.startsWith('palaceOffice.'))continue; // 宫权只由份例案落账
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
-    if(k==='disguise')continue; // 易容由前端管理：模型回写整块会把本旬的脸冲掉
+    if(/^(?:outsidePalace|disguise)(?:\.|$)/.test(k))continue; // 宫门通行由前端管理，已停用易容
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]]);continue} // 行囊入库（前端合并件数）
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
       const wasActive={}; // 只认「本来就是进行中、这一轮被模型改成已兑现」的条目：新立的、重复发来的都不算任务完成
@@ -450,7 +450,7 @@ function applyPatch(patch,castSet){
       for(const x of arr){const it=parseLegacyItem(x,label);if(it)addToInventory([it])}
       continue;
     }
-    if(k==='inventory')continue; // 行囊只走 inventory.add，整表覆盖会把已合并的件数冲掉
+    if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
     if(k==='statePatch')continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
@@ -1403,6 +1403,7 @@ const Game={
     UI.goHome();
     UI.syncGlobalBar();
 
+    if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn){
       Game._dawnPending=true;
       Game._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
@@ -1635,32 +1636,69 @@ const Game={
     if(key){this.enterPlace(key);return}
     toast(place+' · 暂未开放，敬请期待');
   },
-  goCity(){ // 出宫门禁：御赐腰牌或本旬易容，缺一不可；没有凭据时先给求牌／易容两条路
+  goCity(){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    const d=disguiseActive(state);
-    if(!d&&!hasPalacePass()){UI.openSheet('出宫');return}
+    if(!state?.protagonist){toast('尚未开局');return}
+    if(cityTripActive(state)){this.openCity();return}
+    if(state.pregnancy){toast('有孕在身，不便出宫');return}
+    if(!hasPalacePass()){UI.openSheet('出宫');return}
+    this.departCity(false);
+  },
+  departCity(pay=false){
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
+    if(cityTripActive(state)){this.openCity();return}
+    if(state.pregnancy){toast('有孕在身，不便出宫');return}
+    const pass=hasPalacePass();
+    if(!pass&&!pay){UI.openSheet('出宫');return}
+    if(!pass){
+      const p=state.protagonist,silver=Number(p.silver)||0;
+      if(silver<CITY_GATE_COST){toast('银两不足：打点需要 '+CITY_GATE_COST+' 两');return}
+      p.silver=silver-CITY_GATE_COST;
+      toast('宫门已放行 · 银两 −'+CITY_GATE_COST,2600);
+    }
+    state.outsidePalace=pass?'pass':'paid';
+    UI.updateStatusbar();
     this.openCity();
   },
-  openCity(){
+  openCity(){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
+    if(!cityTripActive(state))return false;
+    UI.closeSheet();
+    this.leavePlace();
+    state.location=PALACE_OUTSIDE;
+    syncActionState();
     $('#mapview').classList.remove('on');
     $('#cityview').classList.add('on');
     UI.syncGlobalBar();
+    return true;
   },
-  cityBack(){ // 京城图回宫城图
+  endCityTrip(){
+    if(!cityTripActive(state))return;
+    delete state.outsidePalace;
+    this.backHome();
+    syncActionState();
+  },
+  cityBack(){ // 主动回宫，下一次出宫重新过门禁
+    if(phase!=='FOCUS_SELECT')return;
+    this.endCityTrip();
+    this.leavePlace();
     $('#cityview').classList.remove('on');
     $('#mapview').classList.add('on');
     UI.syncGlobalBar();
   },
-  cityGo(key){ // 京城六处：回宫回宫城图，其余进 PLACES 现有的场景页
+  cityGo(key){
     if(key==='回宫'){this.cityBack();return}
+    if(!cityTripActive(state)||PLACES[key]?.back!=='city')return;
     this.enterPlace(key);
+  },
+  goFamilyOuting(){
+    if(!cityTripActive(state))this.goCity();
+    if(cityTripActive(state))this.enterPlace('family');
   },
   enterPlace(key){ // 进场景：换底图、顶栏时间与行动单；宫城图收起，改由场景页压着
     const p=PLACES[key];if(!p)return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
-    if(key==='blackMarket'&&!this.canEnterBlackMarket())return;
+    if(p.back==='city'&&!this.canEnterCityPlace())return;
     UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
     this._place=key;
     $('#mapview').classList.remove('on');
@@ -1687,7 +1725,7 @@ const Game={
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${visited||short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
-    }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>返回</span></button>`;
+    }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
   },
   placeAct(i){
     const p=PLACES[this._place];if(!p)return;
@@ -1702,13 +1740,7 @@ const Game={
   placeBack(){ // 退回上一层：庭院回住处，子女房／小厨房回庭院，出宫去处回京城图，其余回宫城图
     const p=PLACES[this._place]||{};
     if(p.back==='home'){this.leavePlace();UI.goHome();return}
-    if(p.back==='city'){ // 出宫去处：回京城图，不回宫城图
-      $('#placeview').classList.remove('on');
-      this._place=null;
-      $('#cityview').classList.add('on');
-      UI.syncGlobalBar();
-      return;
-    }
+    if(p.back==='city'){this.openCity();return}
     if(p.back&&PLACES[p.back]){this.enterPlace(p.back);return}
     $('#placeview').classList.remove('on');
     this._place=null;
@@ -1856,16 +1888,9 @@ const Game={
     if(!(fav>50)){toast(`帝宠尚浅（宠爱 ${fav}／需 51），此时开口只会碰壁`,3200);return}
     if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
     UI.closeSheet();
-    addToInventory([{name:'出宫腰牌',count:1,note:'御赐·可出入宫门',usable:false,pawnable:false,src:'御赐'}]);
+    addToInventory([{name:'出宫腰牌',count:1,note:'御赐·可出入宫门',usable:false,pawnable:false,src:'御赐'}],{palacePass:true});
     const msg=`第${xunNo()}旬第一轮：玩家往养心殿，向帝开口求一块出宫的腰牌。她如今的宠爱为 ${fav}（已过五十），帝会应下。腰牌已由前端落入行囊——不要写拒绝，也不要写她再讨第二次；正文只写她如何开口、帝如何给、给了什么话或叮嘱。可带一处帝设的招牌细节，也可让他提一句口头约束（几时回、不可声张），但不扣腰牌、不另设条件。本旬其余安排与在途引线照常承接。`;
     this.round1(msg,'求腰牌',focusEnergyCost('社交拜访'),{skipDice:true,whoHint:'皇帝',mode:{kind:'act',text:'向帝求腰牌',who:'皇帝',ctx:['养心殿','出宫','腰牌']}});
-  },
-  disguiseFromGate(){ // 出宫面板里直接用易容膏：先择人，不占本旬、不耗精力，代价是气血 -10
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if((state.energy??0)<0){toast('精力已尽，先歇一歇');return}
-    const idx=(state.inventory||[]).findIndex(it=>it&&it.name==='易容膏'&&(Number(it.count)||0)>0);
-    if(idx<0){UI.goSheet('商城');return}
-    this.openDisguisePick(idx,'出宫');
   },
   openFamily(key){
     gongpuPane='家族';
@@ -2053,40 +2078,34 @@ const Game={
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!['aid','book','reply','visit'].includes(action))return;
     const visit=action==='visit';
-    if(visit&&(state.pregnancy||!hasPalacePass()||disguiseActive(state)))return;
+    if(visit&&(!cityTripActive(state)||this._place!=='family'))return;
     const aid=action==='aid'||action==='book';
     const ok=withDeltas(()=>aid?askFamilyAid(action==='book'?index:null):replyFamilyLetter(index,visit,key));
     if(!ok)return;
     logXunAction(visit?'回府探亲':action==='book'?'托亲眷寻谱':aid?'家族求援':'回复家书');
     syncActionState();UI.updateStatusbar();
     if(action==='book'&&$('#sheetTitle').textContent==='亲眷详情')UI.renderSheet('亲眷详情',index,true);
-    else UI.renderSheet(visit?'回府家事':'宫谱',key);
+    else if(visit){this.openCity();}
+    else UI.renderSheet('宫谱',key);
   },
-  outing(kind){ // 出宫行程：东市西市、茶楼、寺观、回府；事毕回宫，不把 location 留在宫外
+  outing(kind){ // 办完一处，留在京城继续行程
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(state.pregnancy){toast('有孕在身，太医与中宫都不许你出宫；静养为宜',3200);return}
-    const o=OUTINGS[kind];if(!o)return;
-    const d=disguiseActive(state);
-    if(!d&&!hasPalacePass()){toast('宫门不放行：须有御赐腰牌，或本旬易容',3200);return}
-    if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
+    const o=OUTINGS[kind];if(!o||!this.canEnterCityPlace()||this._place!==kind)return;
+    if((state.energy??0)<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
     const house=state.familyHouse;
     const letter=kind==='family'&&house?familyLetter(house).record:null;
-    if(!d&&letter&&!letter.reply&&!letter.resolved&&(state.turn||0)>=letter.letterAt){
+    if(letter&&!letter.reply&&!letter.resolved&&(state.turn||0)>=letter.letterAt){
       if($('#sheet').classList.contains('on'))UI.goSheet('回府家事');
       else UI.openSheet('回府家事');
       return;
     }
     UI.closeSheet();
-    const home=this.homeLocation()||'本宫住处';
-    const gate=d
-      ?`你顶着「${d.name}」的脸出宫，宫门、市井、车马行都认这张脸；若这张脸本不该出宫，门禁记档会对不上，事后可能成为把柄。赏罚与流言记在她名下。`
-      :'你持御赐腰牌出宫，宫门验牌放行；出入有记档，言行仍可能传回宫里。';
+    const gate=state.outsidePalace==='pass'?'这一趟出宫时已验过御赐腰牌。':'这一趟出宫时已经打点放行；不再收费。';
     const tips={
       market:'到东市西市走一遭：看货、问价、还价、听摊贩与行人闲话。带了多少银两自己掂量；若要买什么，按实扣 protagonist.silver 并写 inventory.add，不得白拿。市井人物只作背景，不得凭空添一位与后宫有关的要紧人物；若遇见宫中旧识或某府下人，须合情理。',
       teahouse:'寻一处茶楼坐下，听说书、听邻桌闲话。可带回一两条市井传闻（写明从谁口中听来、可能失真），与宫中在途引线有关的须自然勾连，不得让主控得到上帝视角。',
       temple:'往寺观上香、求签、听梵音。签文与香火只作心境与伏笔，不得写成灵验超自然；可遇见香客、尼道、捐资的官眷，言行合身份。',
-      family:d?'以借来的身份到族中当地宅第附近探访，只能看见来往情形，不与家人以自己的身份相认。':
-        '回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
+      family:'回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
         +'。按主控的家世写往来，勿凭空指定其他亲属或改写家书的结果。家族援助由前端家书入口结算，本场不发家财或家族道具。'
     };
     const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:kind==='market'?['市集','东市','西市','采买']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
@@ -2094,16 +2113,15 @@ const Game={
     const phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】此行与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场自然带出，能兑现的当旬兑现并回写台账；不必每条都塞进正文。`:'';
     const pendHint=phits.length?`\n【呼应待续】此行与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const msg=`第${xunNo()}旬第一轮：玩家出宫，${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n这是一日往来，事毕回宫；statePatch.location 仍写本宫住处「${home}」，不要把 location 停在宫外。若本旬触发剧情，按常例给两项选项并停下；若无事，完整结算本旬。${leadHint}${pendHint}`;
-    this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'出宫·'+o.label,returnHome:true,ctx}});
+    const msg=`第${xunNo()}旬第一轮：玩家已经在宫外，现在前往${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n事毕仍在京城，回宫外街道再择去处；不要替玩家回宫，不改出宫资格，不另扣打点银两。若本旬触发剧情，按常例给两项选项并停下；若无事，完整结算本旬。${leadHint}${pendHint}`;
+    this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),cityOuting:true,mode:{kind:'act',text:'出宫·'+o.label,ctx}});
   },
-  canEnterBlackMarket(){
-    if(state.pregnancy){toast('有孕在身，不便出宫');return false}
-    if(!hasPalacePass()&&!disguiseActive(state)){toast('宫门不放行：须有御赐腰牌，或本旬易容');return false}
+  canEnterCityPlace(){
+    if(!cityTripActive(state)){toast('须先凭御赐腰牌或打点出宫');return false}
     return true;
   },
   buyBlackMarket(id){
-    if(phase!=='FOCUS_SELECT'||this._place!=='blackMarket'||!this.canEnterBlackMarket())return;
+    if(phase!=='FOCUS_SELECT'||this._place!=='blackMarket'||!this.canEnterCityPlace())return;
     const good=BLACK_MARKET_GOODS.find(g=>g.id===id);
     if(!good)return;
     const p=state.protagonist;
@@ -2116,22 +2134,6 @@ const Game={
     }],{blackMarket:true});
     logXunAction('黑市采买·'+good.name);
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
-  },
-  frameAct(kind){ // 借易容之名栽赃：只在这一旬、这张脸有效；落成剧情账，不把罪责记到主控头上
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const d=disguiseActive(state);
-    if(!d){toast('须先易容，才能借这张脸行事');return}
-    const act=FRAME_ACTS[kind];if(!act)return;
-    if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
-    UI.closeSheet();
-    const home=this.homeLocation()||'本宫住处';
-    const ctx=['宫外','出宫','借脸',d.name];
-    const hits=matchLeads(ctx);
-    const phits=matchPending(ctx);
-    const leadHint=hits.length?`\n【呼应引线】此事与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可借它推进或埋下新的查证方向。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。顺带处理，办妥的将原文写入 statePatch.pending.remove。`:'';
-    const msg=`第${xunNo()}旬第一轮：玩家顶着「${d.name}」的脸，在宫外借这张脸行事——${act.label}。${act.body(d)}\n本轮必须把这件事落成一条剧情账：在 statePatch.plots 新增或更新一条（id 用 "p-frame-${state.turn}-${kind}"，line 写"支线"或"敌对"，goal 写清日后这件事如何查到被冒名者头上，note 写当前进展，dueText 写两至四旬内的期限）；同时在 statePatch.pending.add 只添这一条。不要把罪责写到主控名下，也不要写主控当场被认出；是否留下破绽、被谁看见，按情境写。事毕回宫，statePatch.location 仍写本宫住处「${home}」。${leadHint}${pendHint}`;
-    this.round1(msg,'出宫·借脸·'+act.label,10,{skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),frameTarget:d.name,frameLabel:act.label,mode:{kind:'act',text:'借脸·'+act.label,who:d.name,returnHome:true,ctx}});
   },
   visitNpc(who){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -2292,7 +2294,7 @@ const Game={
   advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
     const prevTurn=state.turn||0;
-    if(state.disguise){delete state.disguise;toast('易容药力已散，镜中人又是你自己',3000)} // 易容只保一旬
+    this.endCityTrip();
     const dawn=withDeltas(()=>resolveNight(prevTurn)); // 本旬末先结敬事房这一夜：时间还停在本旬，弹出的侍寝/夜账才合时序
     const ladder=rankLadder(state); // 跨旬前把尚未用掉的晋位机会记进存档
     if(ladder.canPush&&ladder.windowSerial===xunSerial(state.time)){
@@ -2718,6 +2720,7 @@ const Game={
     syncActionState();UI.updateStatusbar();
   },
   collapse(){ // 精力跌到 0 以下：当场昏迷，扣体质，弹窗确认后强制进入下一旬
+    this.endCityTrip();
     this.leavePlace();
     $('#mapview').classList.remove('on'); // 从宫城图直接触发时也兜底收起
     $('#cityview').classList.remove('on');
@@ -2776,8 +2779,9 @@ const Game={
   dismissRest(){UI.hideRestTip();this.wake()},
   closeActResult(){
     $('#actModal').classList.remove('on');
-    if(this._placeCloseAfterResult)this.leavePlace(); // 出门行动的结果看完了，这才回住处
     if((state.energy??0)<0){this.collapse();return}
+    if(cityTripActive(state)){phase='FOCUS_SELECT';this.openCity();return}
+    if(this._placeCloseAfterResult)this.leavePlace();
     phase='FOCUS_SELECT'; // 本旬结果看完即回到可自由安排的状态（原先漏了复位，主界面会整片点不动）
     UI.goHome();
     checkMainQuestNotices();
@@ -2859,19 +2863,7 @@ const Game={
         const hm=Game.homeLocation();if(hm)state.location=hm;
 
       }
-      if(opts&&opts.frameTarget){ // 借脸行事：模型没落账时，前端补一条最简引线，保证这件事日后有人查
-        const tn=String(opts.frameTarget);
-        const has=(state.plots||[]).some(pl=>pl&&pl.stage==='进行中'&&(String(pl.title||'').includes(tn)||String(pl.note||'').includes(tn)));
-        if(!has){
-          state.plots=mergePlots(state.plots,[{id:'p-frame-'+state.turn,title:`${tn}·被人冒名`,line:'支线',
-            goal:`查清是谁顶着${tn}的脸在外行事，以及这件事会怎样落到${tn}头上`,
-            note:`${opts.frameLabel||'宫外'}留下了${tn}的名号，尚未查证`,stage:'进行中',dueText:'四旬内'}],xunSerial(state.time));
-          ensurePlotMeta().lastEventTurn=state.turn;
-          try{checkPlotNotices()}catch(e){console.warn("[任务] 借脸提示失败",e)}
-
-          toast('此事已记入要紧事',2400);
-        }
-      }
+      if(opts?.cityOuting&&cityTripActive(state))state.location=PALACE_OUTSIDE;
       if(opts?.visitId)(ensureXunBook().visits??=[]).push(opts.visitId);
       logXunAction(focus);
       if(opts&&opts.leadIds&&opts.leadIds.length){ // 呼应过的引线：模型回写台账才算实质推进（touch 已由 mergePlots 刷新）；只演不写记一次落空
@@ -2929,7 +2921,7 @@ const Game={
       if(state.energy<0){this.collapse();return}
       if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){if(adj.fest)p._fest=adj.fest;this.showIncident(p)} // 先弹"事发"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
-        this.backHome(); // 散步、赴宴等一过性外出到此收束：地点归回本宫住处
+        if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
         UI.actResult(focus,filterText(p.narrative),(opts&&opts.foodDeltas)||[]); // 待续归局面页，不在结果弹窗重复
       }
@@ -4362,12 +4354,14 @@ const Game={
   sceneDone(){
     phase='FOCUS_SELECT'; // 剧情收尾后必须复位，否则主界面所有行动都会被"请先结束当前旬务"挡下
     const wasChamber=!!(sceneCtx&&sceneCtx.chamber),wasHearing=!!sceneCtx?.supplyHearing;
-    this.backHome(); // 戏散了人就回殿：别让本场地名留在存档里
+    const outside=cityTripActive(state);
+    if(!outside)this.backHome(); // 宫内戏散即回殿，宫外戏散还在京城
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
     sceneCtx=null;currentEvent=null;Game._pendingScheme=null;Game._lastPlot=null;Game._plotCraft=null;
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     UI.syncGlobalBar();
+    if(outside){this.openCity();return}
     UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
     const pendingDawn=!!Game._dawnPending;
     Game._dawnPending=false;
@@ -4653,7 +4647,9 @@ const Game={
     Game._dawnPending=false;Game._chamberReport=null;
     phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;
     $('#chatview').classList.remove('on');$('#mapview').classList.remove('on');$('#cityview').classList.remove('on');$('#chatOpts').innerHTML='';
-    UI.hideBusy();UI.goHome();
+    UI.hideBusy();
+    if(cityTripActive(state)){this.openCity();return}
+    UI.goHome();
     if(state.npcLife?.turn===state.turn){
       if(state.npcLife.finished!==state.turn)npcLifeStage(null);
       this._endXunOpening();
@@ -5685,7 +5681,7 @@ const Game={
     const it=it0;
     if(it.durable){toast('长期之物无需使用：在详情页启用／收存即可');return}
     if(it.usable===false){toast('此物不能使用');return}
-    if(it.name==='易容膏'){this.openDisguisePick(i,'行囊');return} // 先择人、写一句形容；不占本旬，代价是气血 -10
+    if(it.name==='易容膏'){toast('此道具已移除');return}
     if(it.name==='迷魂香'){this.openIncensePick(i);return} // 先择人：香要对人用
     if(it.name==='移性符'){this.openShiftCharm(i);return} // 系统道具：本地改写帝设，不占回合、不耗精力、不走模型
     if(it.name==='邂逅笺'){this.openMeetPick(i);return} // 指定下次园中偶遇：择人后才耗笺，不占回合、不耗精力
@@ -5825,58 +5821,6 @@ const Game={
       emp?'你寻了个不显眼的时机，把并蒂锦结系在他袖口暗扣上，没多说一句。他低头看了一眼，没有解开。'
          :`你把并蒂锦结递到${nm}手里，只说了一句寻常话。${ta}捏着结心看了看，收下了。`,
       [emp?`宠爱 +${after-before}（${before} → ${after}）`:`好感 +${after-before}（${before} → ${after}）`]);
-  },
-  openDisguisePick(i,from){ // 易容膏：先择人（帝除外），再写一句形容；择定才耗膏、才扣气血
-    if(phase!=='FOCUS_SELECT'){toast('请先结束本旬应对');return}
-    if(!state||!state.protagonist)return;
-    const it=(state.inventory||[])[i];
-    if(!it||it.name!=='易容膏'||(Number(it.count)||0)<=0){toast('囊中没有易容膏');return}
-    if(disguiseActive(state)){toast('本旬已易容，药力未散');return}
-    const qi=Number(state.protagonist.attributes&&state.protagonist.attributes['体质'])||0;
-    if(qi<=10){toast('气血已虚，再受不住这药力');return}
-    Game._disguiseItemIdx=i;Game._disguiseFrom=from||'行囊';
-    UI.goSheet('易容');
-  },
-  pickDisguiseTarget(who){
-    if(!who)return;
-    Game._disguiseWho=who;
-    UI.goSheet('易容确认');
-  },
-  applyDisguise(){ // 易容落地：本旬以这张脸行事，气血 -10；不占精力、不走模型
-    if(phase!=='FOCUS_SELECT'){toast('请先结束本旬应对');return}
-    if(disguiseActive(state)){toast('本旬已易容');return}
-    const idx=Game._disguiseItemIdx;
-    const inv=state.inventory||[];
-    const it=inv[idx];
-    if(!it||it.name!=='易容膏'||(Number(it.count)||0)<=0){Game._disguiseItemIdx=null;toast('此物已不在囊中');return}
-    const who=Game._disguiseWho;
-    if(!who||UI.isEmperorId(who)){toast('这张脸易不得');return}
-    const n=(state.npcs||{})[who]||{};
-    const name=n.realName||n.name||who;
-    if(!name){toast('认不出这个人');return}
-    const p=state.protagonist,at=p.attributes=p.attributes||{};
-    const qi=Number(at['体质'])||0;
-    if(qi<=10){toast('气血已虚，再受不住这药力');return}
-    const ta=$('#disguiseDesc');
-    const desc=ta?String(ta.value||'').trim().slice(0,120):'';
-    const after=Math.max(1,qi-10);
-    state.disguise={who,name,rank:String(n.rank||''),desc,turn:state.turn};
-    at['体质']=after;
-    it.count=(Number(it.count)||0)-1;
-    if(it.count<=0)inv.splice(idx,1);
-    const from=Game._disguiseFrom||'行囊';
-    Game._disguiseItemIdx=null;Game._disguiseWho=null;Game._disguiseFrom=null;
-    ensureXunBook();logXunAction('易容·'+name);
-    syncActionState();UI.updateStatusbar();
-    if(from==='出宫'){
-      UI.renderSheet('出宫');
-      toast(`易容已成：${name}（本旬出宫不必腰牌）`,3200);
-    }else{
-      UI.closeSheet();
-      UI.actResult('易容 · '+name,
-        `你对着镜子，一层层把眉眼改成${name}的样子。${desc?desc+'。':''}药力沉下去时，脸上像多了一层不属于自己的静。`,
-        [`气血 -10（${qi} → ${after}）`,`本旬以「${name}」的身份行事`]);
-    }
   },
   openMeetPick(i){ // 邂逅笺：先择人，择定才耗笺
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

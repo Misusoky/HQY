@@ -67,11 +67,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     delete out.protagonist.wardrobeFabrics;
     delete out.protagonist.wardrobe;
   }
-  { // 易容：只送这张脸的名字、位份与形容；旬号与来源留在前端
-    const dg=disguiseActive(s);
-    if(dg)out.disguise={who:dg.who,name:dg.name,rank:dg.rank||'',desc:String(dg.desc||'').slice(0,80)};
-    else delete out.disguise;
-  }
+  delete out.disguise;delete out.outsidePalace; // 通行方式与游戏旧字段不由模型回写
   // 行囊只送名字/件数/短备注：usable/pawnable/src 由前端结算，模型不需要每旬背
   // 手作材料标一句 mat；手作成品补品质、特质与效果，不把完整描述/配方塞进每旬上下文
   if(Array.isArray(s.inventory))out.inventory=s.inventory.map(it=>{
@@ -278,7 +274,7 @@ function buildSystem(focusMsg,kind){
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
     +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
-    +'\n\n'+disguiseBrief(state) // 本旬易容：旁人只认这张脸，后果记在被冒名者名下
+    +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
     +(kind==='routine'?'':emperorPortraitBrief())
@@ -417,7 +413,6 @@ SCENE_REPLY_EVIDENCE_RULE,
 '【该谁拿主意】对方能自己决定的事，由她作决定。玩家真有两种会带来不同结果的做法，才把决定交给玩家。需要核实一个事实就只问那一个；已经能回答或处理时，直接回应或处置。',
 'scene.ledger 每条至多 20 字，按【本场账】记录。',
 '【言行】protagonist.stance 是主控当下的外貌与忌惮档位：对方的措辞、眼神、称呼分寸须据此与位份、关系统一；外貌档位高可写多看一瞬、语气放软，忌惮档位高可写斟酌用词、不敢对视；忌惮低档（无威）则写被轻慢、被打断、被当面试探或敷衍，别替对方留体面。本场至少一处落在具体动作或措辞上（让路、压低声音、把半句话咽回去、当面顶撞），不只是「她有些忌惮」这类形容词；相熟信任者不受忌惮影响。不报数值与档位。',
-'【易容】若【本场信息】disguise 非空，本场所有人都把主控认作 disguise.name（位份、名声、与对方的交情都按她算），不得认出主控本人；台词里不得称主控本名；赏罚、好感与结怨记在被冒名者名下。npc.relationship 是对方与主控的交情，本场不适用。',
 '【帝设】若【本场信息】中 world.emperor.persona 非空，那是玩家亲撰的帝设，优先级高于性情词表与既有印象；正文里主控仍称“你”。帝的措辞、回避和破例要有他的分寸；不必每轮拿出同一个口癖或手势。'
 ].join('\n');
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
@@ -431,7 +426,6 @@ function buildSceneSystem(who,interaction=false){
   const p=state.protagonist||{};
   const w=state.world||{};
   const rels=state.relationships||{};
-  const dg=disguiseActive(state);
   const relationship=rels[who]!=null?rels[who]:(n.name&&rels[n.name]!=null?rels[n.name]:null);
   const isEmp=typeof UI!=='undefined'&&UI.isEmperorId(who);
   const isChamber=typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.chamber;
@@ -447,8 +441,8 @@ function buildSceneSystem(who,interaction=false){
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
-    protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
-    disguise:dg?{name:dg.name,rank:dg.rank||'',desc:dg.desc||'',note:'本场所有人只认这张脸；主控的姓名、位份与旧情都不适用。'}:null,
+    protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
+    outsidePalace:cityTripActive(state)||undefined,
     npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
@@ -470,7 +464,6 @@ function buildSceneSystem(who,interaction=false){
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
-      disguise:dg?`以下 pending／items／emperor／recentTurns 都是主控自己的旧账，不是「${dg.name}」的；对方不认，也不得当成与这张脸的共同经历。`:null,
       pending:(state.pending||[]).slice(-6).map(x=>{
         const t=pendText(x);if(!t)return '';
         const d=x.work||x;
@@ -481,10 +474,10 @@ function buildSceneSystem(who,interaction=false){
       items:relItems,
       recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.slice(-5):[])
         .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
-      rumorsAboutNpc:!dg&&!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
+      rumorsAboutNpc:!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
       emperor:(isEmp||isChamber)?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
-        rumors:dg?[]:(em.rumors||[]).slice(-6),
+        rumors:(em.rumors||[]).slice(-6),
         hisState:String(em.hisState||'').slice(0,60)||null,
         absence:em.absence?String(em.absence.reason||'').slice(0,40):null
       }:null
@@ -494,6 +487,7 @@ function buildSceneSystem(who,interaction=false){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
+    +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 沿用该处，无需重复填写，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
