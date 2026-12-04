@@ -809,6 +809,17 @@ const Game={
     await motion.finished;
     motion.cancel();
   },
+  async pathBlackout(switchScreen){
+    const overlay=$('#pathBlackout');
+    overlay.hidden=false;
+    try{
+      await this.pathFade(overlay,0,1,260);
+      switchScreen();
+      await this.pathFade(overlay,1,0,330);
+    }finally{
+      overlay.hidden=true;
+    }
+  },
   async showStartPath(page='paths'){
     if(this._pathMoving)return;
     if(page==='main'){UI.show('#screen-start');return}
@@ -831,7 +842,14 @@ const Game={
       paths.hidden=special;
       specials.hidden=!special;
       $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
-      if(!wasActive)UI.show('#screen-path');
+      if(!wasActive){
+        const cover=$('#screen-start');
+        if(cover.classList.contains('active')){
+          cover.inert=true;
+          try{await this.pathBlackout(()=>UI.show('#screen-path'))}
+          finally{cover.inert=false}
+        }else UI.show('#screen-path');
+      }
       if(returningFromStory){
         await Promise.all([...specials.querySelectorAll(':scope > button:disabled')].map(card=>this.pathFade(card,0,1,260)));
       }else if(wasActive&&previous!==next){
@@ -867,17 +885,13 @@ const Game={
     if(this._pathMoving)return;
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
     if(path==='heqin'){this.startHeqinGame();return}
-    const overlay=$('#pathBlackout'),screen=$('#screen-path'),creator=$('#screen-create');
+    const screen=$('#screen-path'),creator=$('#screen-create');
     this._pathMoving=true;
     screen.inert=true;
     creator.inert=true;
-    overlay.hidden=false;
     try{
-      await this.pathFade(overlay,0,1,260);
-      this.openCreator();
-      await this.pathFade(overlay,1,0,330);
+      await this.pathBlackout(()=>this.openCreator());
     }finally{
-      overlay.hidden=true;
       screen.inert=false;
       creator.inert=false;
       this._pathMoving=false;

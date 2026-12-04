@@ -79,8 +79,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 #screen-start>*{position:relative;z-index:1}
 
 #screen-path{position:relative;align-items:center;justify-content:center;padding:calc(var(--sat) + 58px) var(--gutter) calc(var(--sab) + 42px);background:#ecd3ab url(../assets/ui/start-path-background.png) center/cover no-repeat;color:#382b22}
-.path-back{position:absolute;inset-block-start:calc(var(--sat) + 10px);inset-inline-start:var(--gutter);min-height:44px;padding:0 8px;color:inherit}
-.path-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,5vw,28px);width:min(100%,322px)}
+.path-back{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:0 var(--gutter) calc(var(--sab) + 12px);color:#614936;font-size:14px}
+.path-options{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,5vw,28px);width:min(100%,322px);pointer-events:none}
+.path-options>:is(.path-card,.path-story){pointer-events:auto}
 .path-special{gap:clamp(4px,2vw,12px)}
 .path-options[hidden],.path-card[hidden]{display:none}
 .path-story{grid-area:1 / 2 / 3 / 3;align-self:center;min-width:0;padding:8px 4px;color:inherit;font-size:clamp(15px,4.2vw,20px);line-height:1.8}
@@ -92,7 +93,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .path-card :is(small,.path-name){font-size:clamp(12px,3.6vw,15px);color:#614936}
 .path-card:disabled{opacity:.64}
 .path-card:not(:disabled):active{filter:brightness(.92)}
-:is(.path-card,.path-back):focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+.path-back:focus-visible{outline:none}
+.path-card:focus-visible,.path-back:focus-visible span{outline:2px solid var(--cinnabar);outline-offset:2px}
 
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border-radius:2px;font-size:15px;letter-spacing:.12em;text-indent:.12em;transition:border-color .2s,background .2s,box-shadow .2s,transform .1s}
 .btn-primary{background:var(--action);color:#fff8ed;border:1px solid var(--action)}
