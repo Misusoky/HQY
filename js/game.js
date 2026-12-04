@@ -322,7 +322,7 @@ function applyPatch(patch,castSet){
       const {heirs,...world}=patch[key];
       patch[key]=world;
     }
-    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
@@ -1660,6 +1660,7 @@ const Game={
     const p=PLACES[key];if(!p)return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
+    if(key==='blackMarket'&&!this.canEnterBlackMarket())return;
     UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
     this._place=key;
     $('#mapview').classList.remove('on');
@@ -1668,12 +1669,14 @@ const Game={
     this.renderPlaceActs();
     $('#placeview').classList.add('on');
     UI.syncGlobalBar();
+    if(key==='library')this.findHiddenFormulas();
   },
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     return placeKeyOfWhere(where);
   },
   placeBgImage(key){
     const file=PLACES[key]?.bg;
+    if(key==='blackMarket')return `url("assets/scenes/black-market.jpg"), linear-gradient(rgba(20,24,28,.52),rgba(20,24,28,.52)), url("${file}")`;
     return file?`url("${file}")`:'';
   },
   renderPlaceActs(){
@@ -2094,6 +2097,26 @@ const Game={
     const msg=`第${xunNo()}旬第一轮：玩家出宫，${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n这是一日往来，事毕回宫；statePatch.location 仍写本宫住处「${home}」，不要把 location 停在宫外。若本旬触发剧情，按常例给两项选项并停下；若无事，完整结算本旬。${leadHint}${pendHint}`;
     this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'出宫·'+o.label,returnHome:true,ctx}});
   },
+  canEnterBlackMarket(){
+    if(state.pregnancy){toast('有孕在身，不便出宫');return false}
+    if(!hasPalacePass()&&!disguiseActive(state)){toast('宫门不放行：须有御赐腰牌，或本旬易容');return false}
+    return true;
+  },
+  buyBlackMarket(id){
+    if(phase!=='FOCUS_SELECT'||this._place!=='blackMarket'||!this.canEnterBlackMarket())return;
+    const good=BLACK_MARKET_GOODS.find(g=>g.id===id);
+    if(!good)return;
+    const p=state.protagonist;
+    if((Number(p.silver)||0)<good.price){toast('银两不足');return}
+    ensureXunBook();
+    p.silver=Number(p.silver)-good.price;
+    addToInventory([{
+      name:good.name,src:'黑市',note:'黑市禁物',count:1,pawnable:false,usable:!good.material,
+      ...(good.material?{mat:true,matKind:good.kind,matTier:4,matTags:['禁物']}:{}),
+    }],{blackMarket:true});
+    logXunAction('黑市采买·'+good.name);
+    syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
+  },
   frameAct(kind){ // 借易容之名栽赃：只在这一旬、这张脸有效；落成剧情账，不把罪责记到主控头上
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const d=disguiseActive(state);
@@ -2113,6 +2136,7 @@ const Game={
   visitNpc(who){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法求见');return}
+    if(state.npcs?.[npcVisitKey(who)]?.dead){toast('此人已故，无法拜访');return}
     if(npcVisitedThisXun(who)){toast('本旬已拜访此人');return}
     if((state.energy??0)<0){this.collapse();return}
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸去见她本人，只会当场穿帮',3000);return}}
@@ -2278,6 +2302,7 @@ const Game={
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
     servantTick(); // 忠心漂移、离心征兆、内库手脚、被别宫收买
+    tickHiddenFormulaEffects();
     npcLifePregnancyTick();
     if(state.protagonist&&state.protagonist.health==='肠胃不适')state.protagonist.health='康健'; // 黑暗料理的肠胃不适只拖一旬
     let newcomer=null;
@@ -4826,6 +4851,15 @@ const Game={
     if(!v.ok){toast(v.errors[0]||'手作条件不足',3200);return}
     this.craftRun(input);
   },
+  craftHiddenFormula(id){
+    if(phase!=='FOCUS_SELECT')return;
+    ensureXunBook();
+    const item=makeHiddenFormula(id);
+    if(!item){toast('缺材料、精力或所需修为');return}
+    craftResult=item;
+    craftSel={mats:{},energy:20,inspiration:'',kind:null};
+    UI.renderSheet('手作结果');
+  },
   async craftRun(input){
     if(!state||!state.protagonist)return;
     ensureXunBook(); // 先记本旬起点，旬末小结才看得到扣料
@@ -5443,6 +5477,15 @@ const Game={
     UI.actResult('侍女打听',flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
+  findHiddenFormulas(){
+    if(phase!=='FOCUS_SELECT')return;
+    const found=discoverHiddenFormulas();
+    if(!found.length)return;
+    const names=found.map(f=>f.title).join('、');
+    logXunAction('藏书阁寻得'+names);
+    syncActionState();
+    toast('在旧书夹页里翻出'+names,4200);
+  },
   libSearch(){ // 藏书阁寻书：耗5精力，每旬一次，从在架未见的谱册里翻出一部
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -5621,6 +5664,11 @@ const Game={
   useItem(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const it0=(state.inventory||[])[i];if(!it0||it0.displayed||it0.count<=0)return;
+    if(it0.hiddenFormula&&it0.usable!==false){
+      this._hiddenFormulaItem=it0;
+      UI.goSheet('密用');
+      return;
+    }
     if(SHOP_INSTANT.has(it0.name)){this.useInstant(i);return} // 即时之物：前端即结，不占本旬、不耗精力
     if((state.energy??0)<0){this.collapse();return}
     const it=it0;
@@ -5650,6 +5698,21 @@ const Game={
       ? `第${xunNo()}旬第一轮：玩家${label}，不耗精力${tail}${it.dark?'这道菜看相不对，吃下去是福是祸尚未可知，演绎时留出悬念，不要先行写定结果；':''}演绎吃用的具体过程——怎么取来、就着什么茶、与谁分食，吃罢神色如何；精力与身体的回补或损伤由前端结算，不必写数值。然后决定是否触发剧情（hasEvent）。`
       : `第${xunNo()}旬第一轮：玩家消耗精力 ${cost} ${label}${tail}演绎使用此物的具体过程与其效果，然后决定是否触发剧情（hasEvent）。`;
     this.round1(msg,label,cost,{mode:{kind:'act',text:label},foodFx});
+  },
+  useHiddenFormula(who){
+    if(phase!=='FOCUS_SELECT')return;
+    const item=this._hiddenFormulaItem;
+    const entry=hiddenFormulaProduct(item?.hiddenFormula);
+    if(!entry||!state.inventory.includes(item)||!hiddenFormulaTargetAllowed(who,entry.product))return;
+    if(Number(state.energy)<HIDDEN_FORMULA_USE_COST){toast('精力不足');return}
+    const target=npcLifeName(who);
+    if(!confirm(`将「${item.name}」用在${target}身上？${entry.product.effect}`))return;
+    ensureXunBook();
+    if(!applyHiddenFormula(item,who))return;
+    this._hiddenFormulaItem=null;
+    logXunAction('密用·'+item.name);
+    syncActionState();UI.updateStatusbar();UI.closeSheet();
+    UI.actResult('密用 · '+item.name,`这件东西已用在${target}身上。`,[entry.product.effect]);
   },
   useInstant(i){ // 即时之物：本地结算，不占本旬、不耗精力（每旬限一件，防刷属性）
     if(phase!=='FOCUS_SELECT'){toast('请先结束本旬应对');return}

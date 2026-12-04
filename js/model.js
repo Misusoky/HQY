@@ -41,6 +41,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
   for(const k of ['xunDawn','avatarMap','familyHouse','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
+  if(s.library?.hiddenFormulas){
+    out.library={...s.library};
+    delete out.library.hiddenFormulas;
+  }
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -154,7 +158,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object')continue;
       const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
-      const publicLife={name,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined};
+      const publicLife={name,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
+        dead:n.dead||undefined};
+      if(n.dead)publicLife.health='已故';
+      else if(n.formulaVitality<100)publicLife.health='气血亏虚';
       if(n.known===false){
         const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
         npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
@@ -173,6 +180,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       }
       const c=Object.assign({},n,publicLife);
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
+      delete c.secretFormulaEffects;delete c.formulaVitality;
       c.visibleActivity=sceneReplyArchive(s,id);
       if(a?.rev)c.arc=a.observed||'';
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;

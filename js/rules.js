@@ -1697,6 +1697,7 @@ function pruneFactionMembers(f,s){ // 尊卑不许倒置：帝、太后、皇后
   f.members=f.members.map(x=>String(x||'').trim()).filter(nm=>{
     if(!nm||nm===f.leader||seen.has(nm))return false;
     seen.add(nm);
+    if(npcOf(nm)?.dead){drop(nm);return false}
     if(/皇帝|皇上|太后|皇后/.test(nm)){drop(nm);return false}
     const sc=factionMemberRank(nm,s);
     if(sc>0&&ls>0&&sc>ls){drop(nm);return false}
@@ -3084,8 +3085,9 @@ function npcLifeRestricted(n){
 }
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
+  if(!npcLifeEligible(id,n))return;
   if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
-  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=0.08)return;
+  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
   (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
 }
 function npcLifePregnancyTick(){
@@ -3780,7 +3782,7 @@ function nightNpcWeight(id,n){
   if(/荒|昏|好色|多情|风流/.test(tr))w*=1.25;
   const last=(state.bedchamber&&state.bedchamber.log||[]).slice().reverse().find(x=>x&&x.who===id);
   if(last){const gap=(state.turn||0)-(Number(last.turn)||0);if(gap<=1)w*=0.35;else if(gap<=2)w*=0.6}
-  return Math.max(0.05,w);
+  return Math.max(0.05,w*hiddenFormulaVitality(n)/100);
 }
 function nightAloneWeight(){
   let w=2.4;
@@ -4684,6 +4686,109 @@ const LIB_BOOKS=[
   {id:'x5',name:'《北苑名芳香谱》',cat:'香谱',skill:'香道',tier:3,copy:0,desc:'宫中旧香方，大半已经失传。'}
 ];
 function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
+const HIDDEN_FORMULAS=[
+  {id:'incense',title:'《幽篆残页》',skill:'香',threshold:60,material:'夜纹砂',price:24,
+    products:[
+      {id:'incenseWeak',name:'薄霜篆',effect:'从下旬起，连三旬暗减气血，每旬减6点。',kind:'weak',loss:6},
+      {id:'incenseFertility',name:'沉枝篆',effect:'自下旬起六旬内，受孕机会减半。已怀上的胎不受影响。',kind:'fertility'}
+    ]},
+  {id:'medicine',title:'《隐脉遗抄》',skill:'药',threshold:80,material:'墨萤珀',price:36,
+    products:[
+      {id:'medicineWeak',name:'沉脉散',effect:'从下旬起，连三旬暗减气血，每旬减10点。',kind:'weak',loss:10},
+      {id:'medicineDeath',name:'孤烬丸',effect:'下旬发作，目标身亡。',kind:'death'}
+    ]}
+];
+const HIDDEN_FORMULA_ENERGY=20, HIDDEN_FORMULA_USE_COST=5;
+const BLACK_MARKET_GOODS=[
+  ...HIDDEN_FORMULAS.map(f=>({id:f.id,name:f.material,price:f.price,material:true,kind:f.skill})),
+  {id:'mist',name:'迷魂香',price:65},
+  {id:'mask',name:'易容膏',price:55}
+];
+function hiddenFormulaKnown(formula){
+  const ids=libState().hiddenFormulas;
+  return Array.isArray(ids)&&ids.includes(formula.id);
+}
+function discoverHiddenFormulas(){
+  const L=libState();
+  const known=Array.isArray(L.hiddenFormulas)?L.hiddenFormulas:[];
+  const found=HIDDEN_FORMULAS.filter(f=>!known.includes(f.id)&&craftSkillValue(f.skill)>f.threshold);
+  if(found.length)L.hiddenFormulas=[...known,...found.map(f=>f.id)];
+  return found;
+}
+function hiddenFormulaProduct(id){
+  for(const formula of HIDDEN_FORMULAS){
+    const product=formula.products.find(p=>p.id===id);
+    if(product)return {formula,product};
+  }
+  return null;
+}
+function makeHiddenFormula(id){
+  const entry=hiddenFormulaProduct(id);
+  if(!entry)return null;
+  const {formula,product}=entry;
+  if(!hiddenFormulaKnown(formula)||craftSkillValue(formula.skill)<=formula.threshold||
+    craftInventoryCount(formula.material)<1||(Number(state.energy)||0)<HIDDEN_FORMULA_ENERGY)return null;
+  const data={materials:[{name:formula.material,count:1,kind:formula.skill,tier:4}],energy:HIDDEN_FORMULA_ENERGY,inspiration:''};
+  return craftCommit(data,{name:product.name,category:formula.skill,quality:'珍品',
+    traits:['禁物'],description:'按藏书阁残方亲制，收在一只素匣里。',effect:product.effect,
+    usable:true,pawnable:false,hiddenFormula:id},state);
+}
+function hiddenFormulaTargetAllowed(id,product){
+  const n=state.npcs?.[id];
+  if(!n?.known||!npcLifeEligible(id,n)||n.secretFormulaEffects?.death)return false;
+  if(product.kind==='fertility'&&n.lifeArc?.pregnancy)return false;
+  return !n.secretFormulaEffects?.[product.kind];
+}
+function applyHiddenFormula(item,id){
+  const entry=hiddenFormulaProduct(item?.hiddenFormula);
+  if(!entry||item.usable===false||!hiddenFormulaTargetAllowed(id,entry.product)||
+    (Number(state.energy)||0)<HIDDEN_FORMULA_USE_COST||!consumeInventoryRef(item))return false;
+  const turn=Number(state.turn)||0, n=state.npcs[id], product=entry.product;
+  const effects=n.secretFormulaEffects??(n.secretFormulaEffects={});
+  if(product.kind==='weak')effects.weak={next:turn+1,left:3,loss:product.loss};
+  if(product.kind==='fertility')effects.fertility={start:turn+1,end:turn+7};
+  if(product.kind==='death')effects.death={due:turn+1};
+  state.energy-=HIDDEN_FORMULA_USE_COST;
+  return true;
+}
+function hiddenFormulaVitality(n){
+  return n.formulaVitality??100;
+}
+function npcConceptionChance(n,turn){
+  const effect=n.secretFormulaEffects?.fertility;
+  return effect&&turn>=effect.start&&turn<effect.end?0.04:0.08;
+}
+function tickHiddenFormulaEffects(){
+  const turn=Number(state.turn)||0;
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    const effects=n?.secretFormulaEffects;
+    if(!effects)continue;
+    if(n.dead||n.alive===false||/薨|病逝|殁|已故/.test(n.health||'')){
+      delete n.secretFormulaEffects;
+      continue;
+    }
+    if(effects.death&&turn>=effects.death.due){
+      n.dead=true;
+      n.health='已故';
+      if(n.lifeArc?.pregnancy)delete n.lifeArc.pregnancy;
+      delete n.secretFormulaEffects;
+      for(const f of state.factions||[]){
+        if((factionNpc(f.leader)||state.npcs[f.leader])===n)f.defunct=true;
+        pruneFactionMembers(f,state);
+      }
+      npcLifeIssue(id,'身故',npcLifeName(id)+'猝然身故，六宫闻讯。');
+      continue;
+    }
+    const weak=effects.weak;
+    if(weak&&turn>=weak.next){
+      n.formulaVitality=Math.max(20,hiddenFormulaVitality(n)-weak.loss);
+      weak.next=turn+1;
+      if(--weak.left===0)delete effects.weak;
+    }
+    if(effects.fertility&&turn>=effects.fertility.end)delete effects.fertility;
+    if(!Object.keys(effects).length)delete n.secretFormulaEffects;
+  }
+}
 function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时编目上架
   s=s||state;
   s.library=s.library&&typeof s.library==='object'&&!Array.isArray(s.library)?s.library:{};
@@ -7093,7 +7198,7 @@ function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的
   const byName={};
   for(const it of state.inventory){
     const n=Number(it&&it.count)||0;
-    if(n<=0||!craftIsMaterialItem(it))continue;
+    if(n<=0||!craftIsMaterialItem(it)||HIDDEN_FORMULAS.some(f=>f.material===it.name))continue;
     if(String(it.matKind||'')==='食')continue; // 厨下食材不进手作面板
     const cat=CRAFT_MATERIALS[it.name]||{};
     if(!byName[it.name]){
@@ -7124,6 +7229,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
     const count=Math.max(1,Math.round(Number(x&&x.count)||1));
     if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
     seen.add(name);
+    if(HIDDEN_FORMULAS.some(f=>f.material===name)){errs.push('「'+name+'」须按隐藏方制作');continue}
     const meta=craftMaterialMeta(name);
     if(!meta){errs.push('「'+name+'」不是可用的手作材料');continue}
     const have=craftInventoryCount(name);
@@ -7300,7 +7406,8 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
   };
-  craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
+  if(parsed.hiddenFormula)item.hiddenFormula=parsed.hiddenFormula;
+  const storedItem=craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
   if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
     acquiredThisTurn.push({name:item.name,usable:item.usable,pawnable:item.pawnable});
     if(typeof flushAcquired==='function')flushAcquired(); // 手作成品当场提示，不等下次结算
@@ -7313,7 +7420,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   if(typeof logXunAction==='function')logXunAction('手作·'+item.name);
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
-  return item;
+  return storedItem;
 }
 async function craftMake(input){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
@@ -8618,6 +8725,9 @@ const PLACES={
   ]},
   family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',back:'city',acts:[
     {label:'回府探亲',go:'outing',arg:'family',cost:20}
+  ]},
+  blackMarket:{name:'黑市',keys:['黑市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
+    {label:'看货',go:'openPlaceSheet',arg:'黑市'}
   ]},
   courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
     {label:'子女',go:'openPlaceSheet',arg:'子女'},

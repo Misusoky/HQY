@@ -582,11 +582,12 @@ function removeCompletedPlotItems(s){
   s.inventory=s.inventory.filter(it=>!removed.has(it));
   if(s===state)acquiredThisTurn=acquiredThisTurn.filter(it=>!removed.has(it));
 }
-function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||isRemovedFabric(raw))continue;
+    if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     delete it.displayed;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;

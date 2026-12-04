@@ -965,6 +965,7 @@ const UI={
   },
   sheetLibrary(){
     const L=libState();
+    const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     const energy=Math.round(state.energy??0);
     const silver=Number(state.protagonist&&state.protagonist.silver)||0;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
@@ -1023,6 +1024,10 @@ const UI={
         </div>
         <div class="sheet-note" style="margin:0">${unseen>0?`尚有 ${unseen} 部未翻见。`:'书目已翻遍。'}</div>
       </div>
+      ${formulas.length?`<div class="sec"><div class="sec-cap">藏书夹页</div>${formulas.map(f=>
+        `<div class="librow"><span class="lr-name">${f.title}</span>
+          <span class="lr-state">${f.products.map(p=>p.name).join('、')}</span>
+          <span class="lr-desc">用料：${f.material}（宫外黑市）</span></div>`).join('')}</div>`:''}
       ${heldHtml}
       ${groupHtml?`<div class="sec"><div class="sec-cap">已翻见的谱册（${L.revealed.length} 部）</div>${groupHtml}</div>`:'<div class="sec"><div class="sheet-note">尚未翻见谱册。先翻一翻书目。</div></div>'}`;
   },
@@ -1175,8 +1180,16 @@ const UI={
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
+    const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
+      ${formulas.length?`<div class="sec"><div class="sec-cap">隐藏方</div>${formulas.map(f=>{
+        const count=craftInventoryCount(f.material);
+        const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
+        return f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
+          <span class="nr-main"><span class="nr-name">${p.name}</span><span class="nr-role">${p.effect}</span>
+            <span class="nr-role">${f.material}×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
+      }).join('')}</div>`:''}
       <div class="sec"><div class="sec-cap">一、做什么</div>
         <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
         <div class="craftchips">${kindChips}</div></div>
@@ -1345,6 +1358,7 @@ const UI={
   openSheet(name,tabEl){
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
+    if(name==='藏书阁')Game.findHiddenFormulas();
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this.renderSheet(name);
     $('#scrim').classList.add('on');$('#sheet').classList.add('on');
@@ -1396,12 +1410,14 @@ const UI={
     else if(name==='陈设住处')B.innerHTML=this.sheetRoomDisplay(param);
     else if(name==='择人')B.innerHTML=this.sheetMeetTargets();
     else if(name==='迷香')B.innerHTML=this.sheetIncenseTargets();
+    else if(name==='密用')B.innerHTML=this.sheetHiddenFormulaTargets();
     else if(name==='赠结')B.innerHTML=this.sheetKnotTargets();
     else if(name==='商城')B.innerHTML=this.sheetShop();
     else if(name==='商品详情')B.innerHTML=this.sheetShopDetail(param);
     else if(name==='采买')B.innerHTML=this.sheetMarket();
     else if(name==='采买详情')B.innerHTML=this.sheetMarketDetail(param);
     else if(name==='出宫')B.innerHTML=this.sheetOuting();
+    else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
     else if(name==='易容')B.innerHTML=this.sheetDisguiseTargets();
     else if(name==='易容确认')B.innerHTML=this.sheetDisguiseConfirm();
     else if(name==='借脸')B.innerHTML=this.sheetFrame();
@@ -1448,7 +1464,11 @@ const UI={
     const scale=previous.width/target.width;
     if(x||y||scale!==1)marker.animate([{transform:`translate(${x}px,${y}px) scaleX(${scale})`},{transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
   },
-  goSheet(name,param){this.sheetStack.push($('#sheetTitle').textContent);this.renderSheet(name,param)},
+  goSheet(name,param){
+    if(name==='藏书阁')Game.findHiddenFormulas();
+    this.sheetStack.push($('#sheetTitle').textContent);
+    this.renderSheet(name,param);
+  },
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单
     const sel=(this._paneSel||{})[key];
@@ -1886,7 +1906,8 @@ const UI={
     const pawn=it.displayed&&it.pawnable?'<button class="btn" disabled>收起后可典卖</button>':it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
     const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
-    const useLabel=it.name==='移性符'?'使用 · 重撰帝设'
+    const useLabel=it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
+      :it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
       :it.name==='易容膏'?'使用 · 择人易容'
       :it.name==='迷魂香'?'使用 · 择一人'
@@ -1900,7 +1921,8 @@ const UI={
     const crafted=!!it.crafted;
     const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材'}[it.bag||itemKindOf(it)]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
@@ -2097,10 +2119,27 @@ const UI={
       <div class="sheet-note">${d?'凭这张脸出宫：门禁未必记得住你，也未必查不出。':'腰牌出入有记档，言行仍会传回宫里。'}</div></div>
       <div class="sec"><div class="sec-cap">宫外</div>
         <button class="npcrow" onclick="Game.openCity()">
-          <span class="nr-main"><span class="nr-name">进城</span><span class="nr-role">东市西市、茶楼、寺观、回府</span></span>
+          <span class="nr-main"><span class="nr-name">进城</span><span class="nr-role">东市西市、茶楼、寺观、回府、黑市</span></span>
           <span class="nr-rel">京城图 ›</span></button></div>
       ${frame}
       <div class="sheet-note">事毕回宫；每处耗精力按场景页所记。</div>`;
+  },
+  sheetBlackMarket(){
+    const silver=Number(state.protagonist.silver)||0;
+    return `<div class="sec"><div class="itemrow"><span>银两</span><span class="cnt">${silver} 两</span></div>
+      ${BLACK_MARKET_GOODS.map(g=>`<button class="npcrow" ${silver<g.price?'disabled':''} onclick="Game.buyBlackMarket('${g.id}')">
+        <span class="nr-main"><span class="nr-name">${g.name}</span><span class="nr-role">${g.material?'隐藏方用料':SHOP_CATALOG[g.name].fx}</span></span>
+        <span class="nr-rel">${g.price} 两</span></button>`).join('')}</div>`;
+  },
+  sheetHiddenFormulaTargets(){
+    const item=Game._hiddenFormulaItem;
+    const entry=hiddenFormulaProduct(item?.hiddenFormula);
+    if(!entry||!state.inventory.includes(item))return '<div class="sheet-note">此物已不在囊中。</div>';
+    const rows=Object.keys(state.npcs||{}).filter(id=>hiddenFormulaTargetAllowed(id,entry.product)).map(id=>
+      `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.useHiddenFormula(this.dataset.id)">
+        <span class="nr-name">${esc(npcLifeName(id))}</span></button>`).join('');
+    return `<div class="sec"><div class="sec-cap">${esc(item.name)}</div><div class="sheet-note">${entry.product.effect}</div>
+      ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
   sheetDisguiseTargets(){ // 易容膏：择一个已相识之人（帝除外）
     const npcs=state.npcs||{},rels=state.relationships||{};
