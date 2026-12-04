@@ -217,6 +217,25 @@
     <div class="rm-ops"><button class="btn btn-primary" id="palaceNewsClose" onclick="Game.closePalaceNews()">记下了</button></div>
   </div>
 </div>
+<dialog id="familyNotice" class="rules-dialog" aria-labelledby="familyNoticeTitle" onclose="Game.closeFamilyNotice()">
+  <div class="rm-card">
+    <div class="rm-title" id="familyNoticeTitle">家书送达</div>
+    <div class="rm-body" id="familyNoticeBody"></div>
+    <form method="dialog" class="rm-ops"><button class="btn btn-primary">记下了</button></form>
+  </div>
+</dialog>
+<dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
+  <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
+    <div class="rm-title" id="familyComposeTitle">写家书</div>
+    <div class="rm-body family-compose">
+      <textarea class="craftinsp" name="letter" rows="5" maxlength="800" required placeholder="写下想对家里说的话" aria-label="家书正文"></textarea>
+      <label>递信方式 <select name="route" onchange="Game.updateFamilyCompose()"><option value="official">按章递信 · 每月下旬</option><option value="secret">托人私递</option></select></label>
+      <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
+      <div role="status" id="familyComposeStatus"></div>
+    </div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="document.getElementById('familyCompose').close()">收起</button><button type="submit" class="btn btn-primary" id="familyComposeSend">递出</button></div>
+  </form>
+</dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->
 <div class="restmodal" id="questModal">
   <div class="rm-card">

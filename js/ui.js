@@ -722,9 +722,15 @@ const UI={
       <span class="cnt">${esc(short.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
     const house=state.familyHouse;
     const letter=house?familyLetter(house):null;
-    const familyRow=(title,tag)=>`<button class="itemrow" onclick="Game.openFamily()"><span>${esc(title)}</span><span class="cnt">${tag}</span><span class="go">详情 ›</span></button>`;
+    const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">详情 ›</span></button>`;
     const familyRows=familyLetters(house).filter(({record})=>!record.resolved&&(state.turn||0)>=record.letterAt)
-      .map(({record,story})=>familyRow('家书 · '+story.title,record.reply?'等回信':record===letter?.record?'待回复':'待前信办结')).join('')
+      .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?'等回信':record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
+      +(house?.mail||[]).map((m,i)=>{
+        const person=house.people[m.contact];
+        if(!person||m.rejected||m.read)return '';
+        return m.arrived?familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`):
+          familyRow('致'+person.name,'第 '+xunNoOf(m.due)+' 旬回信',`UI.goSheet('亲眷详情',${m.contact})`);
+      }).join('')
       +(house?.request?familyRow('家族求援','等送达'):'');
     const hospital=state.hospital;
     const caseOpen=hospital?.case&&hospital.case.stage!=='closed';
@@ -1373,7 +1379,8 @@ const UI={
     else if(name==='马球场')B.innerHTML=this.sheetHorse();
     else if(name==='子女')B.innerHTML=this.sheetHeirs();
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
-    else if(name==='宫谱'||name==='人物')B.innerHTML=gongpuPane==='家族'?this.sheetFamily():gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs();
+    else if(name==='宫谱'||name==='人物')B.innerHTML=gongpuPane==='家族'?this.sheetFamily(false,param):gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs();
+    else if(name==='亲眷详情')B.innerHTML=this.sheetFamilyPerson(param);
     else if(name==='回府家事')B.innerHTML=this.sheetFamily(true,param);
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
     else if(name==='宫人详情')B.innerHTML=this.sheetServantDetail(param);
@@ -2206,18 +2213,8 @@ const UI={
         <span class="cnt">${turn<entry.record.letterAt?due(entry.record.letterAt)+'送达':'待前信办结'}</span></div>`).join('');
     const aidCost=familyAidCost(h);
     const requestReady=h.resolved&&!h.request&&turn>=h.aidAt;
-    const ties=familyStory(h).ties;
-    const kin=h.people.map((p,i)=>{
-      const book=h.resolved&&!visit?familyContactBook(i,h):null;
-      const request=h.request?.contact===i?h.request:null;
-      const seek=book&&!request?action('托寻'+book.name+' · '+book.copy+' 两'+(aidCost?' · '+aidCost+' 精力':' · 免精力'),
-        `Game.familyAction('book',${i})`,!requestReady||phase!=='FOCUS_SELECT'||state.energy<aidCost||Number(state.protagonist.silver||0)<book.copy):'';
-      return `<details class="libgroup npcgroup"><summary><span class="em">${esc(p.role)}</span></summary>
-        <div class="itemrow"><span>往来</span><span class="cnt">${esc(ties?.[i]||'与家中有往来')}</span></div>
-        ${p.status?`<div class="itemrow"><span>近况</span><span class="cnt">${esc(p.status)}</span></div>`:''}
-        ${p.lastAid?`<div class="itemrow"><span>上次相托</span><span class="cnt">${esc(p.lastAid)}</span></div>`:''}
-        ${request?`<div class="itemrow"><span>寻谱 · ${esc(familyAidText(request.aid))}</span><span class="cnt">${due(request.due)}送达</span></div>`:seek}</details>`;
-    }).join('');
+    const kin=h.people.map((p,i)=>`<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
+      <span>${esc(p.role)} <em>${esc(p.name)}</em></span><span class="go">详情 ›</span></button>`).join('');
     const aidStatus=h.request?`<div class="itemrow"><span>${h.request.contact==null?'已寄信求援':'托亲眷寻谱'}</span><span class="cnt">${due(h.request.due)}送达</span></div>`:
       turn<h.aidAt?`<div class="itemrow"><span>下次可求援</span><span class="cnt">${due(h.aidAt)}</span></div>`:
       action(familyAid(h).label+(aidCost?' · '+aidCost+' 精力':' · 免精力'),"Game.familyAction('aid')",
@@ -2232,6 +2229,25 @@ const UI={
       ${archive}
       <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${kin}</div>
       ${assistance}</div>`;
+  },
+  sheetFamilyPerson(index){
+    const h=state.familyHouse,p=h?.people[index];
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    if(!p)return back;
+    const row=(label,value)=>`<div class="itemrow"><span>${label}</span><span class="cnt">${esc(String(value))}</span></div>`;
+    const request=h.request?.contact===index?h.request:null;
+    const book=h.resolved?familyContactBook(index,h):null;
+    const canSeek=book&&!h.request&&(state.turn||0)>=h.aidAt&&phase==='FOCUS_SELECT'&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
+    const mail=h.mail.filter(m=>m.contact===index).slice().reverse().map(m=>`<div class="sec">
+      <div class="sec-cap">${m.rejected?'退回':m.arrived?'家中回信':'等回信'}${m.via==='secret'?' · 私递':m.via==='official'?' · 按章':''}</div>
+      ${m.text?`<div class="sheet-note family-letter-text">${esc(m.text)}</div>`:''}
+      ${m.reply?`<div class="sheet-note family-letter-text">${esc(m.reply)}</div>`:''}</div>`).join('');
+    return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
+      ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
+      ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>
+      <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>
+      ${request?row('寻谱',familyAidText(request.aid)+' · 第 '+xunNoOf(request.due)+' 旬送达'):book?`<button type="button" class="itemrow" onclick="Game.familyAction('book',${index})" ${canSeek?'':'disabled'}><span>托寻${esc(book.name)}</span><span class="cnt">${book.copy} 两</span></button>`:''}
+      ${mail}`;
   },
   sheetNpcs(){
     const seg=this.gongpuSeg();

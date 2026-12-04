@@ -412,6 +412,11 @@ body.guide-active #toast{z-index:99}
 #palaceNewsBody li+li{border-top:1px solid var(--line)}
 .rules-dialog{margin:auto;padding:0;border:0;background:transparent;color:var(--ink);width:min(400px,calc(100% - 24px));max-width:none}
 .rules-dialog::backdrop{background:var(--scrim)}
+.family-compose{display:grid;gap:10px}
+.family-compose label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.family-compose select{min-width:0;font:inherit;color:var(--ink);background:var(--paper);padding:6px;border:1px solid var(--line)}
+.family-compose textarea{font-size:16px}
+.family-letter-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .rules-dialog .rm-body p{margin:0 0 10px}
 .rule-info{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--ink-soft)}
 .rule-info span{display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:italic 13px/1 var(--sans)}

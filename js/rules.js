@@ -1981,6 +1981,7 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
   state.factions=state.factions||[];state.factions.push(f);
   n.faction=f.name;
   chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与主控结伴）`);
+  syncFamilySisterFaction();
   logXunAction('自立一系');
   return {ok:true,f};
 }
@@ -1993,6 +1994,7 @@ function joinFaction(f){ // 自动加入：把主控记进该系成员（须位�
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'主控入系'}].slice(-4);
   chronicleAdd(`主控入了${f.name}（领袖${f.leader||'未明'}）`);
+  syncFamilySisterFaction();
   logXunAction('入系');
   return true;
 }
@@ -5236,6 +5238,7 @@ function initFamilyHouse(s){
       }
       prepareFamilyFollowup(h,s.turn||0);
     }
+    prepareFamilyPeople(s);
     return;
   }
   const p=s.protagonist||{};
@@ -5244,6 +5247,94 @@ function initFamilyHouse(s){
   const house=CR_FAMILIES.find(f=>String(p.family||'').startsWith(f.k));
   s.familyHouse={house:house?.k||'旧档',story,letterAt:(Number(s.turn)||0)+1,
     people:def.kin.map(role=>({role,status:''}))};
+  prepareFamilyPeople(s);
+}
+const FAMILY_MAIL_REQUESTS={letter:'只写家书',sister:'请族中姐妹入宫',silver:'请家中捎银',gift:'请家中捎违禁物'};
+function prepareFamilyPeople(s){
+  const h=s.familyHouse;
+  const surname=s.openingRoute?.id==='heqin'?'闻人':String(s.protagonist.name||'').slice(0,1);
+  if(s.openingRoute?.id==='heqin'){
+    for(const role of ['父亲','母亲','兄长'])if(!h.people.some(p=>p.role===role))h.people.push({role,status:''});
+  }
+  const names={父亲:surname+'怀远',母亲:'沈静宜',生母:'许静宜',嫡母:'陆静宜',继母:'顾静宜',兄长:surname+'承安',家中长辈:surname+'怀谦',家中旧识:'周有信',舅母:'周静淑',姨母:'许静和',姑母:surname+'静慈'};
+  const royal={父亲:'雁国国君',母亲:'雁国王后',兄长:'雁国王子'};
+  for(const [i,p] of h.people.entries()){
+    p.name=p.name||names[p.role]||(surname+(WORLD_LIB.givenNames[i]||'静安'));
+    p.identity=p.identity||(s.openingRoute?.id==='heqin'&&royal[p.role])||p.role;
+    if(!Number.isFinite(p.affection))p.affection=30;
+  }
+  if(!Array.isArray(h.mail))h.mail=[];
+}
+function familySecretRoute(){
+  if(state.familyHouse?.courier)return state.familyHouse.courier;
+  return servantRows().find(({sv})=>sv.job==='传话'&&sv.loyalty>=70)?.id||'';
+}
+function familyMailBlocked(via,request){
+  const h=state.familyHouse;
+  if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
+  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托忠心至少 70 的传话宫人，或从家书中约定转寄人。';
+  if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
+  if(request==='sister'&&(h.sister||h.mail.some(m=>m.request==='sister'&&!m.arrived&&!m.rejected)))return '家中已有姐妹入宫或正在候选。';
+  if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.arrived&&!m.rejected))return '已有一件家中请托在办。';
+  if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.rejected&&(state.turn||0)-m.sent<FAMILY_AID_GAP))return '家中每隔六旬可应一件请托。';
+  if(h.mail.some(m=>m.sent===(state.turn||0)&&!m.rejected))return '本旬已递过一封家书。';
+  return '';
+}
+function syncFamilySisterFaction(s=state){
+  const id=s.familyHouse?.sister;
+  const npc=s.npcs?.[id];
+  if(!npc||npc.dead)return;
+  const own=protagonistFactionOf(s);
+  for(const f of s.factions||[]){
+    if(f!==own&&f.members?.includes(id))f.members=f.members.filter(n=>n!==id);
+  }
+  npc.faction=own?.name||'';
+  if(own&&own.leader!==id&&!own.members?.includes(id))own.members=[id,...(own.members||[])].slice(0,12);
+}
+function admitFamilySister(h){
+  const short='采女',rank=rankWithGrade(short);
+  const surname=state.openingRoute?.id==='heqin'?'闻人':String(state.protagonist.name||'').slice(0,1);
+  const used=new Set([state.protagonist.name,...Object.values(state.npcs).map(n=>n.realName||n.name)]);
+  const given=wlShuffle(WORLD_LIB.givenNames).find(n=>!used.has(surname+n));
+  const realName=surname+(given||'清宁');
+  const name=state.npcs[surname+short]?realName:surname+short;
+  const traits=freshConsortPersona(),age=18;
+  const npc={name,realName,rank,age,known:true,metAt:fmtTime(),faction:'',avatarCat:'consort',
+    profile:{traits,biography:[{time:fmtTime(),text:'你的族妹，经家中举荐入宫。',src:'初识'}],impressions:{},recent:[],depth:'初识'},
+    hidden:{对主控:'与你同族，入宫后愿与你彼此照应。'}};
+  npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
+  state.npcs[name]=npc;
+  state.relationships[name]={type:'好感',value:30};
+  state.npcMeets=state.npcMeets||{};
+  state.npcMeets[name]=2;
+  ensureNpcSkills(npc,name);
+  h.sister=name;
+  syncFamilySisterFaction();
+  chronicleAdd('族妹'+realName+'入宫，封'+rank+'。');
+  return realName+'已经入宫，封'+rank+'。';
+}
+function receiveFamilyMail(h,turn){
+  for(const m of h.mail){
+    if(m.rejected||m.arrived||turn<m.due)continue;
+    const person=h.people[m.contact];
+    if(!person)continue;
+    let reply='信已收到。家中安好，望你在宫中也常保重。';
+    if(m.request==='sister')reply=admitFamilySister(h);
+    if(m.request==='silver')reply='托人捎来'+deliverFamilyAid({silver:30},h)+'，留着在宫中用。';
+    if(m.request==='gift'){
+      addToInventory([{name:'封缄毒药',count:1,src:'家里捎来',note:'家中夹带入宫的违禁物',usable:false,pawnable:false}]);
+      reply='已托人把封缄毒药藏进你的行囊。';
+    }
+    person.affection=Math.min(100,person.affection+2);
+    m.reply=reply;
+    m.arrived=true;
+  }
+}
+function familyArrivals(h=state.familyHouse){
+  if(!h)return [];
+  return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
+    .map(({record,story,text})=>({record,title:story.title,text}))
+    .concat(h.mail.filter(m=>m.arrived&&!m.notified).map(m=>({record:m,title:h.people[m.contact]?.name+'来信',text:m.reply})));
 }
 function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
 function prepareFamilyFollowup(h,turn){
@@ -5349,6 +5440,8 @@ function tickFamilyHouse(){
       const choice=story.choices[record.reply.index];
       const person=h.people[choice.subject??story.subject??1];
       if(person&&choice.status)person.status=choice.status;
+      if(person&&/转寄|转送|递送/.test(choice.status||''))h.courier=person.name;
+      if(record.reply.via==='回信')h.mail.push({contact:choice.subject??story.subject??1,arrived:true,reply:choice.result});
       record.resolved={turn,text:choice.result};
       if(record===h){
         h.aidAt=turn+(choice.delay||0);
@@ -5372,11 +5465,13 @@ function tickFamilyHouse(){
     if(duplicate)state.protagonist.silver=(Number(state.protagonist.silver)||0)+paid;
     if(sender)sender.lastAid=message;
     h.lastAid=text;
+    h.mail.push({contact:contact??0,arrived:true,reply:message+'。'});
     h.aidAt=turn+FAMILY_AID_GAP;
     delete h.request;
     chronicleAdd(message+'。');
     news.push(message);
   }
+  receiveFamilyMail(h,turn);
   return news.join(' · ');
 }
 const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳

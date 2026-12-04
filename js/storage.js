@@ -393,6 +393,7 @@ function normalizeState(s){
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
   if(!selectedPlayerAvatar(s.protagonist))delete s.protagonist.avatar;
   initFamilyHouse(s);
+  syncFamilySisterFaction(s);
   normalizeDisplays(s);
   hospitalState(s);
   if(!s.pregnancy)s.pending=s.pending.filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
