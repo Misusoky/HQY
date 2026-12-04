@@ -4235,7 +4235,7 @@ const Game={
     this.bubble('me','',byeAct);
     this.recordLine('me',byeAct);
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
-    if(sceneCtx.local&&!said){
+    if(sceneCtx.local&&!said&&!sceneCtx.scheme){
       const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
       const bye=[`“奴婢省得，${hon}早些安置。”她福身退下，帘子轻轻一落，屋里静下来。`,`“那奴婢不打扰${hon}了。”她敛衽一礼，悄声退出去。`,`“${hon}若有事，再唤奴婢。”她放下帘子，退了出去。`][Math.floor(Math.random()*3)];
       phase='RESOLVING';
@@ -4259,9 +4259,13 @@ const Game={
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
       :'';
     const gardenNote=gardenRapportWho(sceneCtx)?'另返回 gardenRapport（cordial=这次交谈本身融洽，neutral=平常或疏远，strained=确有芥蒂），只按玩家实际说的话判断，不把收礼算成谈得好。cordial 的基础好感至少 +1，由前端在当前数值上独立结算，不重复计入礼物。':'';
-    const schemeAsk=sceneCtx.scheme?`本场是暗流发难：请依据玩家整场的应对、当前局势、${sceneCtx.scheme.who}的性格与手段判定结果，并在 JSON 顶层写 "schemeOutcome":"win|draw|lose|defuse"；实际后果（好感、宠爱、忌惮、银钱、位份、孕况等）写进 changes 与 statePatch，前端不再掷骰或代改数值。`:'';
+    const schemeAsk=sceneCtx.scheme?[
+      '【暗流收场】回顾本场完整记录，不掷骰、不把点「结束对话」当行动。只认已经发生的后果，不因旁观、封匣退走、放话、未决指控而自动判赢或罚输。',
+      '在顶层写 schemeOutcome：win 是前文已演出有人查实或承认布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是处罚、夺物等损失已经执行；其余用 pending。另写 schemeEvidence：逐字摘录一段能证明该结果的现场 NPC 台词或旁白，6–160 字。win 的证据必须出自收场前已经演过的记录，不能在收场凭空补证、替玩家揭穿。pending 留空，不新增此案处罚、追责或关目奖励。',
+      '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({who:r.name||r.who,text:r.text})))
+    ].join('\n'):'';
     const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${gardenNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+this.sceneContextBlock();
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${gardenNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(sceneCtx.scheme?'':this.sceneContextBlock());
     const promotion=sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -4297,14 +4301,25 @@ const Game={
       return;
     }
     if(sceneCtx&&sceneCtx.scheme&&!sceneCtx.schemeDone){ // 暗流结果由模型裁定：前端只落账，不掷骰、不代改数值
-      const raw=String(p.schemeOutcome||'').toLowerCase();
-      const result=/^(win|draw|lose|defuse)$/.test(raw)?raw:inferSchemeOutcome(p);
-      resolveSchemeByModel(sceneCtx.scheme,result);
-      p.changes=(Array.isArray(p.changes)?p.changes:[]).concat([`暗流结果：${schemeOutcomeText(result)}`]);
+      const sc=sceneCtx.scheme;
+      const result=schemeSettlementResult(p,sceneCtx.lines.slice(0,firstNewLine));
+      p.schemeOutcome=result;
+      const patch=p.statePatch||{};
+      if(patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots]).filter(row=>row&&String(row.id)!==String(sc.id)&&String(row.schemeId)!==String(sc.id));
+      const changes=Array.isArray(p.changes)?p.changes:[];
+      if(result==='pending'){
+        deferSchemeAfterScene(sc);
+        // 未定胜负不误开命途关目，也不把模型自报的胜负摘要继续展示成事实。
+        delete p.mainBeat;delete patch.mainBeat;
+        p.changes=changes.filter(x=>!/布置败露|暗流[结果结算]*[：:]|挫败暗流|提前化解|对方得手/.test(String(x)));
+      }else{
+        resolveSchemeByModel(sc,result);
+        p.changes=changes.concat([`暗流结果：${schemeOutcomeText(result)}`]);
+      }
       sceneCtx.schemeDone=true;
-      const actor=canonicalSceneWho(sceneCtx.scheme.who);
-      if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sceneCtx.scheme.methodName||'暗流'}），${schemeOutcomeText(result)}。`,'亲见');
-      this.bubble('sys','',`【暗流结账】${schemeOutcomeText(result)}——后果已按你的应对与当场局势写实`);
+      const actor=canonicalSceneWho(sc.who);
+      if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(result)}。`,'亲见');
+      this.bubble('sys','',`【暗流结账】${schemeOutcomeText(result)}`);
     }
     if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};
     settleGardenRapport(p,sceneCtx);

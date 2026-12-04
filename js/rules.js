@@ -689,7 +689,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给两项接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
-  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch。不要写成虚惊一场，也不要让出手的人无代价退走。');
+  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch。不按按钮判输赢；没有演出胜负时可以暂时停住。');
   { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
     const activeNow=activePlots();
     if(activeNow.length){
@@ -1479,9 +1479,9 @@ function schemeClueLine(sc){
 function schemeFireLine(sc){
   const t=SCHEME_TARGET_TEXT[sc.target]||sc.target;
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
-  return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}
+  return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}${sc.pausedAt!=null?'此前这同一件事已经当面交锋过，但没有定论；续演这次的新动作，不把上一次的发难从头再演。':''}
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
-给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
+给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若确实败了才落损失：${schemeCostText(sc)}；若确实查实她的布置才算败露。未见后果就暂不定输赢。`;
 }
 function schemeBellLine(sc){
   return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
@@ -1490,7 +1490,7 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done||sc.supply)continue;
-    if(sc.firedTurn==null&&!sc.mainLine&&now>=sc.fireAt&&schemeHostReluctant(state,sc.who)){
+    if(sc.firedTurn==null&&sc.pausedAt==null&&!sc.mainLine&&now>=sc.fireAt&&schemeHostReluctant(state,sc.who)){
       sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
       const plot=(state.plots||[]).find(p=>p.id===sc.id);
       if(plot){plot.stage='已作废';plot.note='原先的风声没有闹到面前，此事已散。';}
@@ -1593,12 +1593,44 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
   }
   return ch.filter(Boolean);
 }
-function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':'勉强挡下'))}
-function inferSchemeOutcome(p){
-  const blob=((p&&Array.isArray(p.changes)?p.changes:[]).join(' '))+' '+String((p&&p.narrative)||'');
-  if(/败露|挫败|反将|拿住|拆穿|化解/.test(blob))return 'win';
-  if(/得手|受损|失手|丢了|被夺|罚俸|降位|蒙冤/.test(blob))return 'lose';
-  return 'draw';
+function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':(result==='pending'?'暂未了结':'勉强挡下')))}
+function schemeSettlementRows(lines){
+  return (lines||[]).filter(r=>r&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
+}
+function schemeSettlementResult(p,lines){
+  const result=String(p?.schemeOutcome||'').toLowerCase();
+  const quote=typeof p?.schemeEvidence==='string'?p.schemeEvidence.trim():'';
+  if(!/^(win|draw|lose|defuse)$/.test(result)||quote.length<6||quote.length>160)return 'pending';
+  const played=schemeSettlementRows(lines).filter(r=>['npc','narr'].includes(r.who)&&!r.rumor);
+  // 无人揭穿的收场不能凭一段新编的旁白反推大胜。撤回或实际受损可以在收场当场发生。
+  const rows=result==='win'?played:[...played,{text:String(p?.narrative||'')}];
+  const forms={
+    win:/(?:承认|招认|供出|认下|证实|查实|验出|查明)[^。！？；]{0,28}(?:栽赃|诬陷|做手脚|伪造|调包|动过手脚|刻意陷害|构陷|造假|冒记)|(?:栽赃|诬陷|调包|伪造|构陷|造假)[^。！？；]{0,18}(?:已查实|当场揭穿|被拆穿|被揭穿|有据可查)|(?:证据|原簿|证词|实据)[^。！？；]{0,18}(?:当场拆穿|当面对质证实|指实|证实)[^。！？；]{0,14}(?:栽赃|改簿|伪造|陷害|调包|做手脚)/,
+    defuse:/(?:收回|撤下|撤回|撤销|正式撤了|不再追究|已然作罢)[^。！？；]{0,16}(?:指控|罪名|控告|呈报|处罚|此案|此事|奏报)|(?:指控|控告|处分|案子)[^。！？；]{0,12}(?:正式撤下|已经撤回|已经撤销|就此作罢)/,
+    lose:/(?:当场|已经|即刻|按旨)[^。！？；]{0,16}(?:降位|贬位|禁足|罚俸|没收|夺去|革了|逐出)|(?:收走|没收|夺去|扣下)[^。！？；]{0,16}(?:信物|银两|主控的|你的|私印|册封文书|差事)|(?:旨意|裁定|处分)[^。！？；]{0,16}(?:罚俸|降位|禁足|没收)/,
+    draw:/(?:已拦住|当场拦下|确实挡住)[^。！？；]{0,18}(?:呈报|扣押|搜查|搜宫|处分|带走)|(?:证物|匣子|步摇)[^。！？；]{0,18}(?:证实并非|查明并非|原物归还|还给了你)/
+  };
+  if(/(?:并未|尚未|还没|没有|未能|不能|不曾|恐怕|难说|兴许|可能|差点|只怕|要是|倘若|假如|如果|若是|若真|等到|待到|等查|待查|还需|再议|今后|改日)/.test(quote))return 'pending';
+  if(!forms[result].test(quote))return 'pending';
+  const qualifying=rows.some(row=>{
+    const text=String(row.text||'');
+    const at=text.indexOf(quote);
+    if(at<0)return false;
+    const lead=text.slice(0,at).split(/[。！？；]/).at(-1)||'';
+    return !/(?:听说|听闻|传闻|并未|不曾|尚未|还没|不是|没有|不能|若|倘|如果|要是|等查|待查|须先)/.test(lead);
+  });
+  return qualifying?result:'pending';
+}
+function deferSchemeAfterScene(sc){
+  if(!sc||sc.done)return;
+  const now=xunSerial(state.time);
+  sc.stage='布子';sc.result='pending';sc.firedTurn=null;sc.clueShown=true;
+  sc.pausedAt=now;sc.fireAt=now+2; // 保留原暗流，下旬不兜底扣罚，不立刻重演原来的发难。
+  const plot=(state.plots||[]).find(p=>p.id===sc.id);
+  if(plot){
+    plot.stage='进行中';plot.latest=sc.fireAt;plot.dueText=serialTimeText(sc.fireAt);
+    plot.note='这次交锋没有定论，原事仍未了。';
+  }
 }
 function resolveSchemeByModel(sc,result){ // 暗流结果由模型按玩家选择、局势与人设裁定：前端只落账，不掷骰、不代改数值
   if(!sc||sc.done)return;
