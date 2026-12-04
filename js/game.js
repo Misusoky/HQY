@@ -289,8 +289,9 @@ function applyPatch(patch,castSet){
   delete patch.emperor; // 御前见闻只从宫人实际说出的传闻入账
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
+  delete patch['protagonist.rankEpithet']; // 普通剧情及晋位不能另赐或抹掉封号
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,origin,pregnancy,...rest}=patch.protagonist;
+    const {rank,rankEpithet,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,origin,pregnancy,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -502,6 +503,9 @@ function applyPatch(patch,castSet){
     let promotionWindow=null;
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
       const cur=String((state.protagonist||{}).rank||'');
+      const nextTitle=rankTitleOf(v);
+      if(!nextTitle)continue;
+      v=rankWithGrade(nextTitle); // 只落正式位份，模型写的合称也不混进位份字段
       const oi0=rankScoreOf(cur),ni0=rankScoreOf(v);
       if(ni0>oi0){
         const L=rankLadder(state);
@@ -2673,12 +2677,15 @@ const Game={
   showPromotion(after,before){ // 册命弹窗：只写诏书与位份，不再演对话
     const p=state&&state.protagonist||{};
     const name=esc(p.name||'');
+    const {epithet}=protagonistRankParts(state);
+    const title=epithet?consortTitleOf(p.name,after,epithet):'';
+    const retained=epithet?`，封号「${esc(epithet)}」仍旧`:'';
     $('#promoteTitle').textContent='册命';
     $('#promoteBody').innerHTML=UI.markHtml(`<div class="promote-edict">
       <p>奉天承运，皇帝诏曰：</p>
-      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(after)}</em>。</p>
+      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(after)}</em>${retained}。</p>
       <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
-    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em></div>`);
+    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em>${title?` · ${esc(title)}`:''}</div>`);
     $('#promoteModal').classList.add('on');
   },
   closePromotion(){

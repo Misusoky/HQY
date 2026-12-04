@@ -251,7 +251,7 @@ function secretsBrief(){ // 主控掌握的把柄：随每旬请求附上，是�
 const NPC_RUMOR_RECORD_RULES='\n【近况入册】开场、插话和收场中，若在场人确实向主控转述某位在册人物的近况，可用 scene.npcRumor 写 {who, speaker, source, text, quote}，多条用数组。who 是被谈到的人，speaker 是实际说话的人，source 是消息来处，text 是事实片段，quote 是已经写在本轮台词里的原话片段。只记主控听到的内容，没有具体见闻时留空。';
 const HEQIN_ROUTE_PROMPT=[
   '【专属剧情·战败国公主】这份路线规则覆盖世界书与通用提示词里的选秀出身；其他世界与结算规则不变。',
-  '主控是雁国王室公主闻人令仪。雁国战败但并未亡国；两国议和后，她以和亲入宫，初封正三品宁妃，独居正殿，未参加选秀。封号宁寓两国暂宁；当前位份、封号和宫邸以存档为准。',
+  '主控是雁国王室公主闻人令仪。雁国战败但并未亡国；两国议和后，她以和亲入宫，初为正三品妃，赐独立封号「宁」，独居正殿，未参加选秀。「宁」寓两国暂宁。旧称「宁妃」只指初封，当前称谓、位份和宫邸以存档为准；晋位不改封号。',
   '妃位是和约与礼制，不等于恩宠、信任、亲密或臣服。皇帝在人前以礼相待，私下可欣赏、怀疑、试探或守约；只随见闻、行动、性情与已发生的相处逐步发展，不能替主控决定感情。',
   '承接大婚夜怎样处理雁国家书及实际承诺，不得重演开场、替帝补出未许的诺。家书与国书的递送是持续线索，不必每场强牵；不得凭空改和约、灭雁国、改写位份或替主控表态。',
 ].join('\n');
@@ -439,7 +439,7 @@ function buildSceneSystem(who,interaction=false){
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
-    protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
+    protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:dg?`易容·${dg.name}${dg.rank?`（${dg.rank}）`:''}：${dg.desc||'形容如她'}`:presenceCue(state)},
     disguise:dg?{name:dg.name,rank:dg.rank||'',desc:dg.desc||'',note:'本场所有人只认这张脸；主控的姓名、位份与旧情都不适用。'}:null,
     npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,

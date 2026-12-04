@@ -1055,21 +1055,40 @@ function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'
 function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}   // 对帝、太后、皇后及位份高于己者
 function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}   // 对平级、低于己者与宫人
 function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0,1):''}
-function consortTitleOf(name,rank){
-  const t=rankTitleOf(rank)||String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'');
-  if(t==='皇后'||t==='皇贵妃')return t; // 中宫与副后不冠姓
-  if(String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'')===HEQIN_TITLE)return HEQIN_TITLE; // 特赐封号不以姓代替
+function rankWithoutGrade(rank){
+  return String(rank||'').trim().replace(/（.*?）$/,'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'').trim();
+}
+function protagonistRankParts(s){
+  const p=s?.protagonist||{},rank=String(p.rank||'').trim(),bare=rankWithoutGrade(rank);
+  const epithet=Object.hasOwn(p,'rankEpithet')?String(p.rankEpithet||'').trim()
+    :(s?.openingRoute?.id==='heqin'||bare===HEQIN_TITLE?HEQIN_EPITHET:'');
+  const title=epithet&&bare.startsWith(epithet)&&RANK_ORDER.includes(bare.slice(epithet.length))
+    ?bare.slice(epithet.length):bare;
+  return {epithet,title,rank:title!==bare?rankWithGrade(title):rank};
+}
+function normalizeProtagonistRank(s){
+  if(!s?.protagonist)return;
+  const {epithet,rank}=protagonistRankParts(s);
+  s.protagonist.rank=rank;
+  if(epithet||Object.hasOwn(s.protagonist,'rankEpithet'))s.protagonist.rankEpithet=epithet;
+}
+function consortTitleOf(name,rank,epithet=''){
+  const t=rankTitleOf(rank)||rankWithoutGrade(rank);
+  if(t==='皇后')return t; // 中宫的正式称谓固定
+  const prefix=String(epithet||'').trim()||(rankWithoutGrade(rank)===HEQIN_TITLE?HEQIN_EPITHET:'');
+  if(prefix)return prefix+t;
+  if(t==='皇贵妃')return t; // 无独立封号的副后不冠姓
   return (consortSurname(name)||'')+t;
 }
 function addressBrief(s){
   if(!s||!s.protagonist)return '';
-  const p=s.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
-  const title=consortTitleOf(p.name,rank)||String(p.name||'主控');
-  return '【称呼·硬规则】主控位份「'+(rank||'未定')+'」，正式称谓「'+title+'」，宫人当面称「'+consortHonorific(rank)+'」（贵人及以下称小主，嫔及以上称娘娘；禁称「姑娘」，贵人及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。'+(high?'':'本档位份在嫔以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
+  const p=s.protagonist,{rank,epithet}=protagonistRankParts(s),high=addressIsHighRank(rank);
+  const title=consortTitleOf(p.name,rank,epithet)||String(p.name||'主控');
+  return '【称呼·硬规则】主控位份「'+(rank||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（贵人及以下称小主，嫔及以上称娘娘；禁称「姑娘」，贵人及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。'+(high?'':'本档位份在嫔以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
 }
 function sceneAddress(who){ // 本场对话双方的确切称呼
   if(!state||!state.protagonist)return null;
-  const p=state.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
+  const p=state.protagonist,{rank,epithet}=protagonistRankParts(state),high=addressIsHighRank(rank);
   const npc=(state.npcs||{})[who]||{};
   const emp=(typeof UI!=='undefined'&&UI.isEmperorId)?UI.isEmperorId(who):false;
   const npcRank=String(npc.rank||'');
@@ -1077,7 +1096,7 @@ function sceneAddress(who){ // 本场对话双方的确切称呼
   const isDowager=/太后/.test(who);
   const servant=(typeof isServantWho==='function'&&isServantWho(who))||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
   const npcHigh=isQueen||isDowager||rankScoreOf(npcRank)>rankScoreOf(rank);
-  const title=consortTitleOf(p.name,rank);
+  const title=consortTitleOf(p.name,rank,epithet);
   let callMe,iCall;
   if(emp){callMe='人前称「'+title+'」，私下可称名或「你」';iCall='陛下'}
   else if(isDowager){callMe=title||'主控';iCall='太后娘娘'}
@@ -7980,7 +7999,8 @@ function buildOpeningWorld(proto){
     options
   };
 }
-const HEQIN_TITLE='宁妃';
+const HEQIN_EPITHET='宁';
+const HEQIN_TITLE=HEQIN_EPITHET+'妃';
 const HEQIN_OPENING_TEXT='合卺酒尚未动，皇帝先将一封盖着雁国旧印的信放在你面前。\n\n「这是从你母国送来的头一封家书。」他没有拆封，只把信往你手边推了推。「宁妃，请当着朕的面拆。」';
 const HEQIN_OPENING_CHOICES={
   open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
@@ -7988,7 +8008,7 @@ const HEQIN_OPENING_CHOICES={
   terms:{label:'先谈规矩：臣妾日后写回去的信，也要御览吗？',result:'他收回了推信的手。「国书依国礼，家书另议。你若有章程，写来给朕看。」酒仍未动；他把那封信留在了案上。',next:'拟一条雁国家书的递送章程，再择机呈给皇帝'}
 };
 function buildHeqinOpening(){
-  const rank=rankWithGrade('妃').replace(/妃$/,HEQIN_TITLE);
+  const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
   const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国王室：战后奉两国和约入宫',origin:'雁国都城',
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
@@ -7998,6 +8018,7 @@ function buildHeqinOpening(){
   s.location=hall+'正殿';
   Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
   s.lastNode='雁国议和，册封'+HEQIN_TITLE+'，居'+s.location;
+  s.protagonist.rankEpithet=HEQIN_EPITHET;
   s.openingRoute={id:'heqin',title:HEQIN_TITLE,motherland:'雁国',reply:null};
   s.tutorialDone=true;
   s.tutorialOpening={phase:'heqin'};

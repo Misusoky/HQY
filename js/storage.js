@@ -264,6 +264,7 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   return Object.keys(npcs).length;
 }
 function normalizeState(s){
+  normalizeProtagonistRank(s);
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
   if(!npcRegistryOk)repairNpcRegistry(s);

@@ -568,6 +568,8 @@ body.guide-active #toast{z-index:99}
 .gb-time span{white-space:nowrap}
 .gb-stats{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(44px,.85fr);align-items:stretch;min-width:0}
 .tstat{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25;min-width:0}
+.gb-stats.with-epithet{grid-template-columns:minmax(0,.8fr) repeat(4,minmax(0,1fr)) minmax(38px,.85fr)}
+#globalbar .rank-epithet[hidden]{display:none}
 button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:center;font-size:inherit;font-family:inherit;color:inherit;cursor:pointer;appearance:none;-webkit-appearance:none}
 #globalbar .tstat{min-height:52px}
 #globalbar .gb-settings{border-left:1px solid #5e5144;font-size:13px}

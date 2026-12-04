@@ -21,8 +21,14 @@ const UI={
     const t=state.time||{};
     $('#tbEra').textContent=(t.era||'')+(t.year?' '+t.year+' 年':'');
     $('#tbXun').textContent=fmtTime().replace(/^.*?年/,'');
-    const rankText=(p.rank||'—');
-    $('#tbRank').textContent=rankText.replace(/（.*?）$/,'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'')||rankText;
+    const {epithet,title:rankTitle,rank}=protagonistRankParts(state);
+    const epCell=$('#tbEpithetStat');
+    if(epCell){
+      epCell.hidden=!epithet;
+      epCell.parentElement.classList.toggle('with-epithet',!!epithet);
+      $('#tbEpithet').textContent=epithet||'—';
+    }
+    $('#tbRank').textContent=rankTitle||rank||'—';
     $('#tbSilver').textContent=p.silver??'—';
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
@@ -1519,10 +1525,12 @@ const UI={
   rankPaneHtml(){ // 晋位：四项实绩满足一项即可呈报，每多一项多晋一阶
     const L=rankLadder(state);
     const p=state.protagonist||{};
-    const ci=rankScoreOf(p.rank),curTitle=RANK_ORDER[ci];
-    const curText=curTitle?`${RANK_GRADE[curTitle]} ${curTitle}`:(p.rank||'—');
+    const {epithet,rank}=protagonistRankParts(state);
+    const ci=rankScoreOf(rank),curTitle=RANK_ORDER[ci];
+    const curText=curTitle?`${RANK_GRADE[curTitle]} ${curTitle}`:(rank||'—');
+    const epRow=epithet?`<div class="itemrow"><span>封号</span><span class="cnt">${esc(epithet)}</span></div>`:'';
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
-    if(!L.next)return `<div class="sec">
+    if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
       <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div></div>`;
     const now=xunSerial(state.time||{});
@@ -1531,7 +1539,7 @@ const UI={
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
-    return `<div class="sec">
+    return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
         <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。</div></div>
@@ -2493,12 +2501,14 @@ const UI={
 /* 主角档案卡（新开局确认） */
 UI.profileCard=function(){
   const p=state.protagonist;const at=p.attributes||{},sk=p.skills||{};
+  const {epithet,rank}=protagonistRankParts(state);
   const row=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)}</span></div>`;
   const skRow=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)} · ${SKILL_LEVEL(Number(v)||0)}</span></div>`;
   return `<div class="sec"><div class="sec-cap">主角档案</div>
-    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([p.rank,(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
+    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([rank,(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
     <div class="rowline"><span class="rk">姓名</span><span class="rv">${esc(p.name||'—')}</span></div>
-    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(p.rank||'—')}</span></div>
+    ${epithet?`<div class="rowline"><span class="rk">封号</span><span class="rv">${esc(epithet)}</span></div>`:''}
+    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(rank||'—')}</span></div>
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
