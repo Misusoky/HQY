@@ -42,7 +42,7 @@ self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => !k.startsWith(VERSION)).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => /^hqy-\d+·(?:assets|shell)$/.test(k) && k !== ASSET_CACHE).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });

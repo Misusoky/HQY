@@ -20,7 +20,8 @@ const Sfx=(function(){
       .then(r=>r.arrayBuffer())
       .then(ab=>new Promise((res,rej)=>c.decodeAudioData(ab,res,rej)))
       .then(b=>{buf=b;return b})
-      .catch(()=>null);
+      .catch(()=>null)
+      .finally(()=>{loading=null});
     return loading;
   }
   function fire(){
