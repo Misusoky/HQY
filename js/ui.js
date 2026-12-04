@@ -524,11 +524,12 @@ const UI={
     const leads=!c.lead&&!c.ledger;
     const witness=c.ledger&&!c.witness;
     const options=[
-      ['clear','提交副册 · 洗清嫌疑',c.ledger,'只结清你的嫌疑，对方仍可继续施压。','缺库房副册'],
-      ['peace','私下对质 · 换对方撤告',c.witness,'对方撤告，你留下把柄。若此案出自敌对派系，该派撤手。','缺经手人证词'],
-      ['expose','当众对证 · 接管份例核查',c.order,'公开查实授意者，经手人撤差。你接管份例核查，涉案敌对派系退出份例争斗。','缺传令存根']
+      ['clear','提交副册 · 当面自辩',c.ledger,'若说清两册的出入，可洗清嫌疑，不追究对方。','缺库房副册'],
+      ['peace','私下对质 · 谈撤告',c.ledger&&c.witness,'若能用证词谈成撤告，可留下把柄。','缺副册或经手人证词'],
+      ['expose','当众对证 · 追问授意者',c.ledger&&c.witness&&c.order,'若当面坐实授意者，可接管份例核查。','缺副册、证词或传令存根']
     ].map(([action,label,hasProof,outcome,missing])=>
-      button(action,label,!!hasProof&&hearing)+`<div class="sheet-note">${hasProof?(hearing?'':esc(serialTimeText(sc.fireAt))+'起可办。'):missing+'。'}${outcome}</div>`).join('');
+      button(action,label,!!hasProof&&hearing&&c.hearingAttemptTurn!==(state.turn||0))+
+      `<div class="sheet-note">${hasProof?(hearing?'':esc(serialTimeText(sc.fireAt))+'起可办。'):missing+'。'}${outcome}</div>`).join('');
     const goOffice=Game._place==='palaceOffice'?'':`<div class="setbtns"><button class="btn btn-primary" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${phase==='FOCUS_SELECT'?'':'disabled'}>前往内务府</button></div>`;
     return goOffice+`<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
       <div class="sheet-note">${esc(c.resultText||'领用簿上多出一笔你从未领过的绸缎。')}</div>
@@ -549,7 +550,7 @@ const UI={
       ${c.witness&&!c.order&&ready?button('readOrder','查验传令存根'):''}
       ${hearing&&!c.penalty&&!c.protected&&guardOn('免罪金牌（小）')?button('guard','用免罪金牌 · 延后处分'):''}
       ${hearing&&!c.penalty&&!c.protected&&!c.ledger?button('plead','先答话 · 保留申辩机会'):''}</div>
-      <div class="sec"><div class="sec-cap">结案选择</div>${options}</div>
+      <div class="sec"><div class="sec-cap">怎么对证</div><div class="sheet-note">${c.hearingAttemptTurn===(state.turn||0)?'本旬已对证，若尚未逾期，下旬可再议。':'选一条路进入当面对话。凭据让你开口，不替你把话说好。'}</div>${options}</div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(sc.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不处理</button></div>`;
   },
   dropPlot(id){ // 玩家自行作废一条剧情账：模型硬编出来的主线、与标题不符的旧条目，不必留着膈应自己

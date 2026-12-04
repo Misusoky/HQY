@@ -1316,6 +1316,42 @@ function supplyCasePenalty(sc,now){
   updateSupplyPlot(state,sc);
   chronicleAdd('份例账上的栽赃：内务府暂扣份例核查权，留待申辩。');
 }
+const SUPPLY_HEARING_ROUTES=Object.freeze({
+  clear:{
+    goal:'提交副册，洗清冒领嫌疑', standard:'指出两册的押记为何对不上，并明确请撤掉自己名下的冒领指控。无需指认幕后授意者。',
+    question:'副册已经在案上。请说清这两处押记有什么不同，你要内务府作何处置？',
+    options:['领用簿上的押记与库房副册不同。请先对验两册，查清实领人，再撤掉我名下这笔冒领。','先不指认任何人，请把库房副册当面翻到这一笔，我愿就着两册解释。']
+  },
+  peace:{
+    goal:'凭证词私下对质，换对方撤告', standard:'用副册和已签的证词指出经手环节，并提出对方能接受、可落实的撤告条件。不能把证人没说过的话当实据。',
+    question:'经手人肯画押，但还要回值房当差。你准备怎么用这份证词，又要对方答应什么？',
+    options:['请先保全经手人的签字，不必四处传他的名字。对方若肯交还凭据并当面撤告，我不把此事张扬出去。','我先问清对方肯让到哪一步。若只口头说不追究，领用簿上还是我的名字，这事就不能算了。']
+  },
+  expose:{
+    goal:'当众出示证据，查实授意者', standard:'用副册证明冒领不实，用经手人签证说明经手环节，用传令存根把授意者和冒领联系起来；请按可核实的证据处分。无证据的指控、空泛应付或离题不能成功。',
+    question:'两册和签证已经过手，传令存根也在案上。哪一件能证明冒领不是你做的，哪一件又能证明是谁授意？',
+    options:['请先对验领用簿与副册，证实绸缎不曾由我领走；再把经手人的签证与传令存根逐一对上签押，按案追究授意者。','不要让经手人先认错了事。请把签证和传令存根摆在一处，当众问清他奉谁的令、在哪一步改了领用簿。']
+  }
+});
+function supplyHearingRoute(sc,action,now,turn){
+  if(!Object.hasOwn(SUPPLY_HEARING_ROUTES,action)||!sc?.supply||sc.done||sc.clueAt>now)return null;
+  const c=sc.supply;
+  if(!c.ledger||!supplyCaseProgress(sc,now).hearing||c.hearingAttemptTurn===turn)return null;
+  if(action!=='clear'&&!c.witness)return null;
+  if(action==='expose'&&!c.order)return null;
+  return SUPPLY_HEARING_ROUTES[action];
+}
+function supplyHearingPlayerLines(lines){
+  return (lines||[]).filter(row=>row.who==='me'&&row.text&&!/^（(?:结束对证|结束对话)）$/.test(row.text))
+    .map(row=>String(row.text).slice(0,420)).slice(-15);
+}
+function supplyHearingVerdict(value,lines){
+  if(typeof value?.success!=='boolean'||typeof value.reason!=='string'||!value.reason.trim())return null;
+  const quote=typeof value.quote==='string'?timelineTextKey(value.quote):'';
+  const vague=/^(?:懂了|知道了|明白了|好的|好吧|就这样|无话可说|我没什么要说的|没什么好说的|请继续|我会仔细考虑|按规矩办|您看着办|我没意见|再想想|我不想说|你说了算|是呀|知道啦|没意见|我觉得没问题|就按你说的办|随便|告退|不想说|我没有意见)$/;
+  const exact=quote.length>=6&&quote.length<=90&&!vague.test(quote)&&lines.some(line=>timelineTextKey(line).includes(quote));
+  return {success:value.success&&exact,reason:filterText(value.reason).trim().slice(0,85)};
+}
 function finishSupplyCase(sc,action){
   const c=sc.supply,f=supplyFaction(state,sc.who);
   c.disposition=action;
@@ -3315,6 +3351,30 @@ function groundedSceneReply(option,evidence){
     if(terms)return false;
   }
   return true;
+}
+function scenePayloadReplies(payload){
+  const seen=new Set();
+  return [payload?.options,payload?.scene?.options].flatMap(rows=>Array.isArray(rows)?rows:[])
+    .map(row=>typeof row==='string'?{text:row}:row)
+    .filter(row=>{
+      if(typeof row?.text!=='string')return false;
+      const key=timelineTextKey(row.text);
+      if(!key||seen.has(key))return false;
+      seen.add(key);
+      return true;
+    });
+}
+function sceneBackupReplies(scene){
+  // 只引用这一场可见／亲耳听过的文字；没有消息也给行动按钮，不捏造旧事。
+  const line=(scene?.lines||[]).filter(x=>['npc','narr','quote'].includes(x.who)&&typeof x.text==='string').at(-1);
+  const quote=String(line?.text||'').split(/[。！？!?；;，,：：\n]/u).map(x=>x.replace(/[「」『』“”]/g,'').trim())
+    .filter(x=>x.length>=4).at(-1)?.slice(0,20)||'';
+  if(quote){
+    const label=line.who==='quote'||line.rumor?'方才那句传话':'方才提到的';
+    return [{text:`「${quote}」这句，能不能把最要紧的地方说清？`},
+      {text:`（先不作答）关于${label}「${quote}」，眼下还要做什么？`}];
+  }
+  return [{text:'（示意对方往下说）眼下最要紧的是哪一件？'},{text:'（暂不作答，留心对方的动作）'}];
 }
 function contextualSceneReplies(scene){
   // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。
