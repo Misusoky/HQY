@@ -59,9 +59,36 @@ test('顶层空或无效时使用有效的嵌套选项，无可靠选项也能�
   assert.equal(run(`scenePayloadReplies({options:[{},null,{text:'问副册。'}],scene:{options:['问副册','请作证']}}).length`),2);
   run(`sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([{text:'昨夜来过的妃子早已答应了'}])`);
   const html=get('#chatOpts').innerHTML;
-  assert.match(html,/库房副册收在西架上/);
+  assert.match(html,/略一颔首/);
   assert.doesNotMatch(html,/早已答应/);
-  assert.equal((html.match(/class="chat-opt"/g)||[]).length,2);
+  assert.equal((html.match(/class="chat-opt"/g)||[]).length,1);
   run(`sceneCtx.lines=[];Game.renderSceneOpts([])`);
-  assert.match(get('#chatOpts').innerHTML,/示意对方往下说/);
+  assert.match(get('#chatOpts').innerHTML,/暂不表态/);
+});
+
+
+test('串门送小菜：缺建议时给招呼与客气收礼，不把凉快变成审问',()=>{
+  const {run,get}=fixture();
+  run(`sceneCtx={who:'韦选侍',lines:[
+    {who:'npc',name:'韦选侍',text:'（她把食盒搁在案上，是几样新腌的酱菜。）'},
+    {who:'npc',name:'韦选侍',text:'宁妃娘娘安。腌了些时令小菜，头一回来，认认门。娘娘这殿里凉快，比嫔妾那边强多了。'}
+  ]};Game.renderSceneOpts([])`);
+  const html=get('#chatOpts').innerHTML;
+  assert.match(html,/且坐一坐/);
+  assert.match(html,/我收下了/);
+  assert.doesNotMatch(html,/强多了|说清|还要做什么/);
+  assert.ok(run(`groundedSceneReply({text:'劳你走一趟。这小菜我收下了。'},sceneReplyEvidence(state,sceneCtx))`));
+  run(`sceneCtx.lines.push({who:'me',text:'这小菜我收下了。'},{who:'npc',text:'娘娘客气了。'});Game.renderSceneOpts([])`);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/收下/);
+  run(`sceneCtx.lines=[{who:'npc',text:'听说有人腌了些小菜。',rumor:true}];Game.renderSceneOpts([])`);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/收下/);
+});
+
+test('开场、互动和逐轮模型共用按来意写接话的指令',()=>{
+  const {run}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  for(const prompt of ['SCENE_MODULE','SCENE_ONGOING_RULES','SCENE_RULES']){
+    assert.match(run(prompt),/先判断对方此刻来做什么/);
+    assert.match(run(prompt),/不摘末句逼问/);
+  }
 });

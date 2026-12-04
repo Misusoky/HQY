@@ -3322,7 +3322,7 @@ function sceneReplyTerms(a,b){
   const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
     .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
   const left=clean(a),right=clean(b);
-  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴'];
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜'];
   if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
   const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
   return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
@@ -3365,16 +3365,22 @@ function scenePayloadReplies(payload){
     });
 }
 function sceneBackupReplies(scene){
-  // 只引用这一场可见／亲耳听过的文字；没有消息也给行动按钮，不捏造旧事。
-  const line=(scene?.lines||[]).filter(x=>['npc','narr','quote'].includes(x.who)&&typeof x.text==='string').at(-1);
-  const quote=String(line?.text||'').split(/[。！？!?；;，,：：\n]/u).map(x=>x.replace(/[「」『』“”]/g,'').trim())
-    .filter(x=>x.length>=4).at(-1)?.slice(0,20)||'';
-  if(quote){
-    const label=line.who==='quote'||line.rumor?'方才那句传话':'方才提到的';
-    return [{text:`「${quote}」这句，能不能把最要紧的地方说清？`},
-      {text:`（先不作答）关于${label}「${quote}」，眼下还要做什么？`}];
+  // 无可用模型选项时，只取当前话头的明确内容，不截末句套追问模板。
+  const lines=(scene?.lines||[]).filter(x=>x&&['npc','me'].includes(x.who));
+  let latest='';
+  for(let i=lines.length-1;i>=0&&lines[i].who==='npc';i--){
+    if(!lines[i].rumor&&(!lines.at(-1).name||lines[i].name===lines.at(-1).name))latest=String(lines[i].text||'')+' '+latest;
   }
-  return [{text:'（示意对方往下说）眼下最要紧的是哪一件？'},{text:'（暂不作答，留心对方的动作）'}];
+  const spoken=lines.filter(x=>x.who==='me').map(x=>String(x.text||'')).join(' ');
+  const offer=/(?:头一回|认认门|来串门|来看看)/.test(latest)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(latest);
+  const food=latest.match(/小菜|酱菜|点心/);
+  const declined=/(?:不|没)(?:是|敢|曾|会|能)?(?:给|带|备|送)|收回|带回|拿走|送给旁人/.test(latest);
+  if(offer&&food&&!declined&&!/小菜|酱菜|点心/.test(spoken)){
+    const dish=food[0];
+    const tasting=/腌|做/.test(latest)?'这'+dish+'是你亲手做的？':'这'+dish+'是什么味儿？';
+    return [{text:'你有心了，且坐一坐。'+tasting},{text:'劳你走一趟。这'+dish+'我收下了。'}];
+  }
+  return [{text:'（略一颔首，暂不表态）'}];
 }
 function contextualSceneReplies(scene){
   // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。
