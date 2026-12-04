@@ -110,7 +110,25 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function persistCurrent(){if(!state)return;try{removeCompletedPlotItems(state);syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
-function loadCurrent(){try{const raw=localStorage.getItem(SV.cur);if(!raw)return null;const p=JSON.parse(raw);return{state:p.state,history:p.history||[]}}catch(e){return null}}
+function readSave(data,allowBare=false){
+  const s=data?.state??(allowBare?data:null);
+  if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
+  const records=data.history??[];
+  if(!Array.isArray(records)||records.some(h=>!h||typeof h!=='object'||Array.isArray(h)))throw new Error('存档历史格式异常');
+  return {state:s,history:records};
+}
+function loadCurrent(){
+  try{return readSave(JSON.parse(localStorage.getItem(SV.cur)))}catch(e){return null}
+}
+function restoreSave(p){
+  const next=normalizeState(p.state);
+  removeCompletedPlotItems(next);
+  syncPregRate(next.protagonist.attributes);
+  localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history}));
+  cancelInFlight();
+  state=next;
+  history=p.history;
+}
 function saveToSlot(i,auto){
   if(!state)return false;
   const log=(history.length&&history[history.length-1].log)||state.lastNode||'';
@@ -119,7 +137,7 @@ function saveToSlot(i,auto){
 }
 function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把本机当前进度复制进手动档
   try{
-    const p=JSON.parse(localStorage.getItem(SV.cur)||'null');
+    const p=loadCurrent();
     if(!p||!p.state)return false;
     const log=(p.history&&p.history.length&&p.history[p.history.length-1].log)||p.state.lastNode||'';
     localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,state:p.state,history:p.history||[]}));
@@ -127,9 +145,7 @@ function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把�
   }catch(e){return false}
 }
 function loadFromSlot(key){
-  try{const p=JSON.parse(localStorage.getItem(key));if(!p||!p.state)return false;
-    state=normalizeState(p.state);history=p.history||[];
-    persistCurrent();return true}catch(e){return false}
+  try{restoreSave(readSave(JSON.parse(localStorage.getItem(key))));return true}catch(e){return false}
 }
 const HAREM_TITLE_WORDS=['皇贵妃','贵妃','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','贤妃','良妃','淑妃','德妃','妃','嫔','贵人','美人','才人','宝林','常在','答应','选侍','更衣','采女','官女子'];
 function npcRealName(n,used){ // 旧档里「姓+位份」的称谓补一个稳定本名；已是本名的原样返回
@@ -173,13 +189,13 @@ function recoveredNpcShell(name,rank,known){
 }
 function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回捞同局快照，再按世界账本补最小档案
   let best=null,bestN=0;
-  try{
-    for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
+  for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
+    try{
       const raw=JSON.parse(localStorage.getItem(key)||'null'),cs=raw&&raw.state,cn=cs&&cs.npcs;
       if(!sameNpcArchive(s,cs)||!cn||typeof cn!=='object'||Array.isArray(cn))continue;
       const n=Object.keys(cn).length;if(n>bestN){best=cn;bestN=n}
-    }
-  }catch(e){console.warn('[人物档案] 回捞快照失败',e)}
+    }catch(e){console.warn('[人物档案] 回捞快照失败',key,e)}
+  }
   if(bestN){s.npcs=JSON.parse(JSON.stringify(best));return bestN}
   const npcs=s.npcs||(s.npcs={}),world=s.world||{},rels=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
   const add=(name,rank,known=true)=>{name=String(name||'').trim();if(name&&!npcs[name])npcs[name]=recoveredNpcShell(name,rank,known)};

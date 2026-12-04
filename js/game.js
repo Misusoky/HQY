@@ -5650,7 +5650,7 @@ const Game={
       });
   },
   /* 存档操作 */
-  loadSlot(key,auto){cancelInFlight();if(loadFromSlot(key)){UI.closeSheet();this.enterMain();toast('读档完成')}else toast('读取失败')},
+  loadSlot(key,auto){if(loadFromSlot(key)){UI.closeSheet();this.enterMain();toast('读档完成')}else toast('读取失败')},
   overwriteSlot(key){
     const i=key===SV.manual(1)?1:key===SV.manual(2)?2:3;
     const ok=state?saveToSlot(i,false):copyCurrentToSlot(key);
@@ -5659,8 +5659,10 @@ const Game={
   },
   deleteSlot(key){localStorage.removeItem(key);UI.renderSheet('设置');toast('已删除')},
   exportSave(){
-    const blob=new Blob([JSON.stringify({game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),state,history},null,2)],{type:'application/json'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`红墙引-第${xunNo()}旬.json`;a.click();
+    const save=state?{state,history}:loadCurrent();
+    if(!save){toast('当前没有可导出的进度');return}
+    const blob=new Blob([JSON.stringify({game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`红墙引-第${xunNoOf(save.state.turn)}旬.json`;a.click();
   },
   importSave(){const f=$('#importFile');if(f)f.click()},
   onImportFile(input){
@@ -5668,11 +5670,10 @@ const Game={
     const reader=new FileReader();
     reader.onload=()=>{try{
       const p=JSON.parse(reader.result);
-      const st=p.state||p;if(!st.protagonist)throw new Error('不是有效的存档');
+      const save=readSave(p,true);
       if(!confirm('导入将覆盖当前进度，确认？'))return;
-      cancelInFlight();
-      state=normalizeState(st);history=p.history||[];
-      persistCurrent();UI.closeSheet();this.enterMain();toast('导入完成');
+      restoreSave(save);
+      UI.closeSheet();this.enterMain();toast('导入完成');
     }catch(e){toast('导入失败：'+e.message)}};
     reader.readAsText(file);input.value='';
   },
@@ -5830,7 +5831,7 @@ window.addEventListener('resize',()=>{
     const cur=loadCurrent();
     if(cur&&cur.state){
       const t=cur.state.time||{};
-      btn.innerHTML=`继续 · 第${(cur.state.turn||0)+1}旬${t.era?` · ${esc(t.era)}${toCN(t.year||1)}年`:''}`;
+      btn.innerHTML=`继续 · 第${xunNoOf(cur.state.turn)}旬${t.era?` · ${esc(t.era)}${toCN(t.year||1)}年`:''}`;
     }else{btn.disabled=true;btn.textContent='暂无本机进度 · 请开新档'}
   },900);
 })();
