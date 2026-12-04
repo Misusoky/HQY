@@ -716,6 +716,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-reply-controls>*{flex-shrink:0}
 .chat-reply-controls>.chat-act{margin-bottom:10px}
 .chat-opt{text-align:left;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;min-height:44px;padding:8px 14px;font-size:15px;line-height:1.5;transition:border-color .15s,box-shadow .15s}
+.chat-opt-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;max-height:4.5em}
 .chat-opt:hover{border-color:var(--gold);box-shadow:inset 3px 0 0 var(--line-gold)}
 .chat-opt:active{border-color:var(--cinnabar);color:var(--cinnabar)}
 .chat-opt.on{border-color:var(--cinnabar);box-shadow:inset 3px 0 0 var(--cinnabar);background:var(--card)}
