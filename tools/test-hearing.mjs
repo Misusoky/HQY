@@ -124,3 +124,19 @@ test('冯宝林怀疑别有用心：解释菱角或问她听出了什么，不�
   assert.deepEqual(options(),['你以为本宫在问什么？','我说的就是菱角，你别多想。']);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/玉佩|把话说开|先不往下议/);
 });
+
+
+test('节宴对话把当前地点和玩家追问送给模型，不拿住处或轮数覆盖',()=>{
+  const {run}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run("UI.isEmperorId=()=>false;Game.homeLocation=()=> '含凉殿正殿';state.location='含凉殿正殿';state.protagonist={name:'闻人令仪',rank:'妃'};fmtTime=()=> '七月上旬';sceneCtx={who:'王贵妃',round:7,banquet:{name:'七夕乞巧宴'},meta:{when:'七月初七 酉时',where:'乞巧楼前庭'},lines:[{who:'npc',name:'席间内侍',text:'含凉殿那一笔没有签押。'},{who:'me',text:'把当值的人请来，当面对证。'}],ledger:['含凉殿领物簿签押空白']}");
+  const prompt=run("buildSceneSystem('王贵妃')");
+  assert.match(prompt,/"location":"乞巧楼前庭"/);
+  assert.match(prompt,/"residence":"含凉殿正殿"/);
+  assert.match(prompt,/空押记只能说明没有留下签押/);
+  assert.match(prompt,/能当场做到就把过程一句带过/);
+  assert.match(run('Game.sceneContextBlock()'),/七月初七 酉时｜乞巧楼前庭[\s\S]*把当值的人请来，当面对证/);
+  assert.doesNotMatch(run('Game.sceneRound.toString()'),/宴已过半|事已定局/);
+  assert.match(run('SCENE_MODULE'),/冲突要说明具体指控、依据和眼前得失/);
+  assert.match(run('buildSettleSystem()'),/不能宣布罪责成立、调查办成或无故授予权限/);
+});

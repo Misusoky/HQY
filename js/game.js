@@ -1358,7 +1358,7 @@ const Game={
     const f=festivalOf(state.time);if(!f)return false;
     if(state.lastFestSerial===xunSerial(state.time))return false;
     if((ensurePlotMeta().graceTurn||0)>(state.turn||0))return false; // 初入宫缓冲期：节宴只作背景，不旬首强弹
-    const msg=`第${xunNo()}旬：本旬逢固定节宴「${f.name}」（${f.scale}，${festWhen(f)}必至）。宴照常开、照常散：以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。请用剧情对话 scene 结构开场（state="ongoing"，按位份入席，一轮里可有二三人各自开口），给两项席间举动作选项后停止，不结算应对后果；对话由玩家点「结束对话」随时收起，收尾结算由前端另行请求。`;
+    const msg=`第${xunNo()}旬：本旬逢固定节宴「${f.name}」（${f.scale}，${festWhen(f)}必至）。宴照常开、照常散：以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。请用剧情对话 scene 结构开场（state="ongoing"，按位份入席，一轮里可有二三人各自开口），给两项接住眼前来意或交锋的选项后停止，不结算应对后果；对话由玩家点「结束对话」随时收起，收尾结算由前端另行请求。`;
     this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
     return true;
   },
@@ -3795,7 +3795,9 @@ const Game={
     const withEmperor=emperorInScene();
     const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
-    return (lines?`\n【本场对话记录】\n${lines}\n`:'')
+    const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
+    return (here?'\n【本场最近已呈现的时地】'+here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
+      +(lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已确认】\n${led.map(x=>'·'+x).join('\n')}\n以上都已交代清楚或已有结论：不得再问、不得换个说法重提，也不要让玩家重复表态。\n`:'')
       +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
       +'\n请承接以上对话，不要重复已说过的话。';
@@ -3969,16 +3971,12 @@ const Game={
     const briefNote=b&&b.question?(banquet
       ?`【本场】${b.question}${b.note?`（背景：${b.note}）`:''}`
       :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'本场不必强行制造冲突；每轮必须让关系、信息或态度有实际变化，没有新内容就一句交代，不要用追问硬撑。'}`):'';
-    const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控点到名的那位须回应，没人被点名就照常推进场面（上菜、赐物、乐起、竞渡、旁座低语），不必人人答话，也不得凭空再安排一个人来挑事。`:'';
+    const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控问到的人（含她看向的具名或在场经手人）先回应；已经在办一件事，就不要用乐起、席将散打断，更不能根据对话轮数说宴过半。没有实事时才让席间的关系或机会自然变化。`:'';
     const prevOffered=(sceneCtx.offered||[]).slice(-8);
     const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。本轮必须换新的方向，不得重复这些原句或同义改写；玩家已选过、答过的方向不再作为选项。`:'';
     const asked=(sceneCtx.lines||[]).filter(l=>l.who==='npc'&&/[？?]/.test(String(l.text||''))).slice(-5).map(l=>`「${String(l.text||'').slice(0,40)}」`).join('；');
     const askedNote=asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
-    const paceNote=banquet?(r<=2?'':`【节奏】第${r}轮：宴已过半，别让同一人反复搭话；多用场面推进（赐物、乐起、席将散），有人开口也只一两句，不再连问。`)
-      :r<=1?''
-      :r===2?'【节奏】第二轮：玩家已表态，对方须给出自己的判断、条件或处置，不得把同一个决定再抛回给玩家；戏核已明时顺势给结论，别留到下一轮。'
-      :r===3?'【节奏】本场第3轮：核心问题这一轮必须落定——给出结论、条件、处置或明确拒绝；落定之后，对方话术自然转向收束（去意、送客、结语），不得另起新话头，也不得再叠一层审查或试探。'
-      :`【节奏】本场第${r}轮：事已定局，对方只作收束性回应——简短作答、婉拒深谈（「改日再叙」「此处不便」）或起身相送，答与不答、答多答少由她的性情与场合定：玩家追问不保证有得答；不得重新展开新话题，也不得以新问句把局面再搅开。接话选项至多留一个追问的口子，其余是从这件事走开的行动（递出去、去问别处、当场办、暂且搁下、起身告退）。`;
+    const paceNote=r<=1?'':'【节奏】沿刚才已经决定的方向，这一轮先交付上一句要的实际结果。能连做的手续一句带过，不再索要同一道同意；只有确实需要主控选立场或承担代价才停。事已落定就自然收束，玩家若提出相关且未回答的具体问题，仍按现有证据回应。';
     let handoffNote='';
     if(!sceneCtx.maid&&isServantWho(sceneCtx.who)){ // 引见/通传的宫人占着对话人：正主真到场了才提示交人
       const heard=sceneCtx.lines.map(l=>String(l.text||'')).join(' ');
