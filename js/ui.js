@@ -724,18 +724,18 @@ const UI={
     const letter=house?familyLetter(house):null;
     const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">详情 ›</span></button>`;
     const familyRows=familyLetters(house).filter(({record})=>!record.resolved&&(state.turn||0)>=record.letterAt)
-      .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?'等回信':record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
+      .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?familyReplyLabel(record.reply.due):record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
       +(house?.mail||[]).map((m,i)=>{
         const person=house.people[m.contact];
         if(!person||m.rejected||m.read)return '';
         return m.arrived?familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`):
-          familyRow('致'+person.name,'第 '+xunNoOf(m.due)+' 旬回信',`UI.goSheet('亲眷详情',${m.contact})`);
+          familyRow('致'+person.name,familyReplyLabel(m.due),`UI.goSheet('亲眷详情',${m.contact})`);
       }).join('')
-      +(house?.request?familyRow('家族求援','等送达'):'');
+      +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
     const hospital=state.hospital;
     const caseOpen=hospital?.case&&hospital.case.stage!=='closed';
     const review=hospital?.review;
-    const waiting=t=>(state.turn||0)>=t?'已到期':'第 '+xunNoOf(t)+' 旬';
+    const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow
@@ -2182,7 +2182,7 @@ const UI={
     const letters=familyLetters(h);
     const {key,record,story,text}=letters.find(entry=>entry.key===letterKey)||familyLetter(h,turn);
     const action=(label,handler,disabled=false)=>`<button type="button" class="itemrow" onclick="${handler}" ${disabled?'disabled':''}><span>${esc(label)}</span></button>`;
-    const due=t=>'第 '+xunNoOf(t)+' 旬';
+    const due=t=>turnDateLabel(t);
     const cost=visit?OUTINGS.family.cost:FAMILY_LETTER_COST;
     const canVisit=hasPalacePass()&&!state.pregnancy&&!disguiseActive(state);
     const open=turn>=record.letterAt&&!record.reply&&!record.resolved;
@@ -2203,8 +2203,8 @@ const UI={
     const letter=record.resolved?transcript({record,story,text}):
       turn<record.letterAt?`<div class="itemrow"><span>家书</span><span class="cnt">${due(record.letterAt)}送达</span></div>`:
       `<div class="sheet-note">${esc(text)}</div>
-      ${record.reply?`<div class="itemrow"><span>${esc(story.choices[record.reply.index].label)}</span><span class="cnt">${due(record.reply.due)}回信</span></div>`:buttons+visitButton}
-      ${open&&!visit?'<div class="sheet-note">回信后下一旬有回音。</div>':''}`;
+      ${record.reply?`<div class="itemrow"><span>${esc(story.choices[record.reply.index].label)}</span><span class="cnt">${familyReplyLabel(record.reply.due)}</span></div>`:buttons+visitButton}
+      ${open&&!visit?`<div class="sheet-note">本旬回信，${due(turn+1)}有回音。</div>`:''}`;
     const otherLetters=visit?[]:letters.filter(entry=>entry.record!==record);
     const archive=otherLetters.filter(entry=>entry.record.resolved).reverse().map(entry=>
       this.destinyFold(esc(entry.story.title)+' · 已办结',transcript(entry))).join('');
@@ -2240,13 +2240,14 @@ const UI={
     const canSeek=book&&!h.request&&(state.turn||0)>=h.aidAt&&phase==='FOCUS_SELECT'&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
     const mail=h.mail.filter(m=>m.contact===index).slice().reverse().map(m=>`<div class="sec">
       <div class="sec-cap">${m.rejected?'退回':m.arrived?'家中回信':'等回信'}${m.via==='secret'?' · 私递':m.via==='official'?' · 按章':''}</div>
+      ${!m.rejected&&!m.arrived&&m.due!=null?row('预计回信',familyReplyLabel(m.due)):''}
       ${m.text?`<div class="sheet-note family-letter-text">${esc(m.text)}</div>`:''}
       ${m.reply?`<div class="sheet-note family-letter-text">${esc(m.reply)}</div>`:''}</div>`).join('');
     return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
       ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
       ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>
       <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>
-      ${request?row('寻谱',familyAidText(request.aid)+' · 第 '+xunNoOf(request.due)+' 旬送达'):book?`<button type="button" class="itemrow" onclick="Game.familyAction('book',${index})" ${canSeek?'':'disabled'}><span>托寻${esc(book.name)}</span><span class="cnt">${book.copy} 两</span></button>`:''}
+      ${request?row('寻谱',familyAidText(request.aid)+' · '+(turnDateLabel(request.due)?turnDateLabel(request.due)+'送达':'等送达')):book?`<button type="button" class="itemrow" onclick="Game.familyAction('book',${index})" ${canSeek?'':'disabled'}><span>托寻${esc(book.name)}</span><span class="cnt">${book.copy} 两</span></button>`:''}
       ${mail}`;
   },
   sheetNpcs(){

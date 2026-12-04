@@ -40,6 +40,14 @@ function shortSerial(n){ // 只留「三月下旬」：面板里追述时间用
   const t=serialTimeText(n);
   return t?t.replace(/^.*?年/,''):'';
 }
+function turnDateLabel(turn,s=state){ // 事项 due 用存档 turn，换算为当前游戏历法上的年月旬
+  if(turn==null||!Number.isFinite(Number(turn))||!s?.time)return '';
+  const now=xunSerial(s.time);
+  const due=Math.max(0,now+Math.trunc(Number(turn))-(Number(s.turn)||0));
+  const yearDelta=Math.floor(due/24)-Math.floor(now/24);
+  const label=MONTHS[Math.floor((due%24)/2)+1]+(due%2?'下旬':'上旬');
+  return (yearDelta===1?'明年':yearDelta===-1?'去年':yearDelta?`${toCN(Math.floor(due/24)+1)}年`:'')+label;
+}
 function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
   let y=Number(t.year)||1;
   if(m<Number(t.month)||(m===Number(t.month)&&t.xun==='下旬'))y+=1;
@@ -378,9 +386,14 @@ function pendingWaitFromText(text){
   if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
   return /(?:等待|等候|等|候).{0,30}(?:回话|回音|回信|答复|批示)|(?:回话|回音|回信|答复|批示).{0,8}(?:未到|未至|未回)/.test(String(text||''))?1:0;
 }
-function pendingWaitLabel(due,turn=state?.turn||0){
-  const left=due-turn;
-  return left>0?( ['','一','两','三'][left]||left)+'旬后给回音':'可听回话';
+function pendingWaitLabel(due,s=state){
+  if(due<=(s?.turn||0))return '可听回话';
+  const date=turnDateLabel(due,s);
+  return date?date+'有回音':'等回音';
+}
+function familyReplyLabel(due,s=state){
+  const date=turnDateLabel(due,s);
+  return date?date+'回信':'等回信';
 }
 function pendingExact(target,s=state){
   const raw=typeof target==='object'&&target?String(target.id||''):'';

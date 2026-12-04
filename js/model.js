@@ -138,7 +138,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     if(!text)return null;
     const d=x.work||x;
     return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
-      wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s.turn||0),doing:!!x.work};
+      wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
   }).filter(Boolean);
   if(Array.isArray(s.chronicle))out.chronicle=s.chronicle.slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
