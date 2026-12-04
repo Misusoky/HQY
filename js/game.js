@@ -824,11 +824,13 @@ const Game={
     if(this._pathMoving)return;
     if(page==='main'){UI.show('#screen-start');return}
     const screen=$('#screen-path'),paths=$('#startPathActions'),specials=$('#startSpecialActions');
-    const story=$('#heqinStory'),special=page==='special';
+    const special=page==='special';
     const previous=paths.hidden?specials:paths;
     const next=special?specials:paths;
+    const story=previous.querySelector('.path-story');
+    const otherCards=[...previous.querySelectorAll('.path-card')].slice(1);
     const wasActive=screen.classList.contains('active');
-    const returningFromStory=special&&previous===specials&&!story.hidden;
+    const returningFromStory=wasActive&&previous===next&&!story.hidden;
     this._pathMoving=true;
     screen.inert=true;
     try{
@@ -838,7 +840,7 @@ const Game={
         await this.pathFade(previous,1,0,200);
       }
       story.hidden=true;
-      specials.querySelectorAll(':scope > button:disabled').forEach(card=>{card.hidden=false});
+      otherCards.forEach(card=>{card.hidden=false});
       paths.hidden=special;
       specials.hidden=!special;
       $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
@@ -851,7 +853,7 @@ const Game={
         }else UI.show('#screen-path');
       }
       if(returningFromStory){
-        await Promise.all([...specials.querySelectorAll(':scope > button:disabled')].map(card=>this.pathFade(card,0,1,260)));
+        await Promise.all(otherCards.map(card=>this.pathFade(card,0,1,260)));
       }else if(wasActive&&previous!==next){
         await this.pathFade(next,0,1,300);
       }
@@ -861,25 +863,27 @@ const Game={
     }
     next.querySelector('button').focus({preventScroll:true});
   },
-  async pickHeqinPath(){
+  async pickStartPath(path){
     if(this._pathMoving)return;
-    const story=$('#heqinStory');
-    if(!story.hidden)return this.askNewGame('heqin');
+    const special=path==='heqin';
+    const pane=$(special?'#startSpecialActions':'#startPathActions');
+    const story=pane.querySelector('.path-story');
+    if(!story.hidden)return this.askNewGame(path);
     const screen=$('#screen-path');
-    const others=[...$('#startSpecialActions').querySelectorAll(':scope > button:disabled')];
+    const [selected,...others]=pane.querySelectorAll('.path-card');
     this._pathMoving=true;
     screen.inert=true;
     try{
       await Promise.all(others.map(card=>this.pathFade(card,1,0,220)));
       others.forEach(card=>{card.hidden=true});
       story.hidden=false;
-      $('#pathBack').onclick=()=>this.showStartPath('special');
+      $('#pathBack').onclick=()=>this.showStartPath(special?'special':'paths');
       await this.pathFade(story,0,1,300);
     }finally{
       screen.inert=false;
       this._pathMoving=false;
     }
-    $('#heqinPath').focus({preventScroll:true});
+    selected.focus({preventScroll:true});
   },
   async askNewGame(path){ // 选定路线后才确认覆盖本机进度
     if(this._pathMoving)return;

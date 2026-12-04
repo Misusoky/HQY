@@ -33,15 +33,19 @@
 <section id="screen-path" class="screen" aria-label="开局身世">
   <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')"><span>点击空白处返回</span></button>
   <div class="path-options" id="startPathActions">
-    <button type="button" class="path-card" onclick="Game.askNewGame()">选秀<br>入宫</button>
+    <button type="button" class="path-card" onclick="Game.pickStartPath()">选秀<br>入宫</button>
     <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
+    <div class="path-story" hidden>
+      <p>宫中开了选秀，你的名字也在名册上。先为自己定下姓名、家世与才艺，再以新入宫的秀女身份，走进这重宫门。</p>
+      <small>再点一次绢签，开始捏人。</small>
+    </div>
   </div>
   <div class="path-options path-special" id="startSpecialActions" hidden>
-    <button type="button" class="path-card" id="heqinPath" onclick="Game.pickHeqinPath()"><span>战败国<br>和亲公主</span><span class="path-name">闻人令仪</span></button>
+    <button type="button" class="path-card" onclick="Game.pickStartPath('heqin')"><span>战败国<br>和亲公主</span><span class="path-name">闻人令仪</span></button>
     <button type="button" class="path-card" disabled><span>青楼花魁</span><small>暂未开放</small></button>
     <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
     <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
-    <div class="path-story" id="heqinStory" hidden>
+    <div class="path-story" hidden>
       <p>雁国战败，闻人令仪奉两国和约入宫，册封宁妃。大婚之夜，合卺酒尚未动，皇帝先递来一封雁国家书，请她当面拆开。</p>
       <small>再点一次绢签，进入大婚夜。</small>
     </div>
