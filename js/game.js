@@ -3725,7 +3725,7 @@ const Game={
       const msg=JSON.stringify({speaker:ctx.who,address:sceneAddress(ctx.who),visible,
         dialogue:(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-12).map(({who,name,text})=>({who,name,text})),existing});
       const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:700,timeoutMs:30000,noStream:true,noRetry:true,messages:[
-        {role:'system',content:SCENE_REPLY_PAIR_RULE+' 只据提供的可见记录写回复。existing 是已经展示的建议，需要保留，补足与其态度不同的选择。仅输出 {"options":[{"text":"当场言行","stance":"态度","evidence":["本轮引文"]}]}。'},
+        {role:'system',content:SCENE_REPLY_PAIR_RULE+' 只据提供的可见记录写回复。existing 是已经展示的建议，需要保留，补足与其态度不同的选择。仅输出 {"options":[{"segments":[{"type":"say","text":"主控原话"}],"stance":"态度","evidence":["本轮引文"]}]}。'},
         {role:'user',content:msg}
       ]});
       if(sceneCtx!==ctx||phase!=='RESOLVING'||sceneReplyFrame(ctx)!==frame)return;

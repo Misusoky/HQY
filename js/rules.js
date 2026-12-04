@@ -3523,6 +3523,24 @@ function groundedSceneReply(option,evidence,visibleOnly=false){
   return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
     .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
 }
+// 模型分别给动作和台词，组装后的同一段正文用于选项、输入框及玩家气泡。
+function sceneOptionText(row){
+  const action=text=>{
+    const body=text.trim().replace(/^[（(]([\s\S]*)[）)]$/,'$1')
+      .replace(/^(?:臣妾|嫔妾|本宫|我)(?=垂目|垂眸|抬眼|抬手|起身|行礼|颔首|点头|退后|退开|躬身)/,'');
+    return body?'（'+body+'）':'';
+  };
+  if(Array.isArray(row?.segments)&&row.segments.length){
+    if(!row.segments.every(p=>['act','say'].includes(p?.type)&&typeof p.text==='string'&&p.text.trim()))return '';
+    return row.segments.map(p=>p.type==='act'?action(p.text):
+      p.text.trim().replace(/^(?:「([\s\S]*)」|“([\s\S]*)”)$/,(_,a,b)=>a??b)).join('');
+  }
+  const text=typeof row==='string'?row:row?.text||row?.reply||row?.content;
+  if(typeof text!=='string')return '';
+  // 兼容旧模型以主控动作引出整句引语的写法。正文中的转述保持原样。
+  const quoted=text.trim().match(/^((?:臣妾|嫔妾|本宫|我)?(?:垂目|垂眸|抬眼|起身|行礼|颔首|点头)[^「」“”]*?)[：:]\s*(?:「([^「」]*)」|“([^“”]*)”)(?:\s*(说罢[^「」“”]*))?$/);
+  return quoted?action(quoted[1])+(quoted[2]??quoted[3])+(quoted[4]?action(quoted[4]):''):text;
+}
 function scenePayloadReplies(payload){
   const toList=value=>{
     if(typeof value==='string'&&/^\s*[\[{]/.test(value)){try{value=JSON.parse(value)}catch(e){return []}}
@@ -3536,7 +3554,7 @@ function scenePayloadReplies(payload){
     return [row];
   });
   for(const row of [...visit(payload?.options),...visit(payload?.scene?.options)]){
-    const text=(typeof row==='string'?row:row?.text||row?.reply||row?.content);
+    const text=sceneOptionText(row);
     if(typeof text!=='string'||!text.trim()||text.length>180)continue;
     const key=timelineTextKey(text);if(!key)continue;
     const old=found.get(key);
