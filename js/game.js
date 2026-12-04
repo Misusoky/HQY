@@ -803,20 +803,86 @@ const Game={
     }else if(opening&&opening.phase==='interface')this._afterOpening();
     else if(!opening)this.showFamilyArrivals();
   },
-  showStartPath(page='paths'){
-    if(page==='main'){UI.show('#screen-start');return}
-    const special=page==='special';
-    const paths=$('#startPathActions'),specials=$('#startSpecialActions');
-    paths.hidden=special;
-    specials.hidden=!special;
-    $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
-    UI.show('#screen-path');
-    (special?specials:paths).querySelector('button').focus({preventScroll:true});
+  async pathFade(el,from,to,duration){
+    if(!el.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const motion=el.animate([{opacity:from},{opacity:to}],{duration,easing:'ease-in-out',fill:'both'});
+    await motion.finished;
+    motion.cancel();
   },
-  askNewGame(path){ // 选定路线后才确认覆盖本机进度
+  async showStartPath(page='paths'){
+    if(this._pathMoving)return;
+    if(page==='main'){UI.show('#screen-start');return}
+    const screen=$('#screen-path'),paths=$('#startPathActions'),specials=$('#startSpecialActions');
+    const story=$('#heqinStory'),special=page==='special';
+    const previous=paths.hidden?specials:paths;
+    const next=special?specials:paths;
+    const wasActive=screen.classList.contains('active');
+    const returningFromStory=special&&previous===specials&&!story.hidden;
+    this._pathMoving=true;
+    screen.inert=true;
+    try{
+      if(returningFromStory){
+        await this.pathFade(story,1,0,180);
+      }else if(wasActive&&previous!==next){
+        await this.pathFade(previous,1,0,200);
+      }
+      story.hidden=true;
+      specials.querySelectorAll(':scope > button:disabled').forEach(card=>{card.hidden=false});
+      paths.hidden=special;
+      specials.hidden=!special;
+      $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
+      if(!wasActive)UI.show('#screen-path');
+      if(returningFromStory){
+        await Promise.all([...specials.querySelectorAll(':scope > button:disabled')].map(card=>this.pathFade(card,0,1,260)));
+      }else if(wasActive&&previous!==next){
+        await this.pathFade(next,0,1,300);
+      }
+    }finally{
+      screen.inert=false;
+      this._pathMoving=false;
+    }
+    next.querySelector('button').focus({preventScroll:true});
+  },
+  async pickHeqinPath(){
+    if(this._pathMoving)return;
+    const story=$('#heqinStory');
+    if(!story.hidden)return this.askNewGame('heqin');
+    const screen=$('#screen-path');
+    const others=[...$('#startSpecialActions').querySelectorAll(':scope > button:disabled')];
+    this._pathMoving=true;
+    screen.inert=true;
+    try{
+      await Promise.all(others.map(card=>this.pathFade(card,1,0,220)));
+      others.forEach(card=>{card.hidden=true});
+      story.hidden=false;
+      $('#pathBack').onclick=()=>this.showStartPath('special');
+      await this.pathFade(story,0,1,300);
+    }finally{
+      screen.inert=false;
+      this._pathMoving=false;
+    }
+    $('#heqinPath').focus({preventScroll:true});
+  },
+  async askNewGame(path){ // 选定路线后才确认覆盖本机进度
+    if(this._pathMoving)return;
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
     if(path==='heqin'){this.startHeqinGame();return}
-    this.openCreator();
+    const overlay=$('#pathBlackout'),screen=$('#screen-path'),creator=$('#screen-create');
+    this._pathMoving=true;
+    screen.inert=true;
+    creator.inert=true;
+    overlay.hidden=false;
+    try{
+      await this.pathFade(overlay,0,1,260);
+      this.openCreator();
+      await this.pathFade(overlay,1,0,330);
+    }finally{
+      overlay.hidden=true;
+      screen.inert=false;
+      creator.inert=false;
+      this._pathMoving=false;
+    }
+    creator.querySelector('.create-back').focus({preventScroll:true});
   },
   openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
   backToStart(){this.showStartPath()},
