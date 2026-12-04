@@ -3475,7 +3475,7 @@ function sceneReplyEvidence(s,scene){
         if(/听说|听闻|据说|传闻|有人说/.test(text))reported=true;
         // 有传闻的后半段宁可保守，不能把转述延续的下一句当亲见。
         return {source:l.rumor||l.who==='quote'||reported?'传闻':l.who==='me'?'主控已说':'本场可见',
-          current:history.length-rows.length+index>latestPlayer,text};
+          current:history.length-rows.length+index>latestPlayer,asked:l.who==='npc'&&!l.rumor&&/[？?][」』”]*$/.test(text),text};
       });
     }).slice(-24);
   const known=(s?.recentConfirmedFacts||[]).slice(-8).map(text=>({source:'已确认',text}));
@@ -3500,13 +3500,14 @@ function groundedSceneReply(option,evidence,visibleOnly=false){
   const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
   const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
   const direct=evidence.filter(x=>!indirectSource(x));
-  const usable=indirectFraming?evidence:direct;
+  // 亲耳听见对方发问，可以回答这个问题；问题里的传闻仍非已证实的事件。
+  const usable=indirectFraming?evidence:evidence.filter(row=>!indirectSource(row)||(visibleOnly&&row.current&&row.asked));
   const citations=supplied.filter(q=>q.length>=2&&q.length<=90).map(q=>({q,rows:usable.filter(x=>{
     const line=timelineTextKey(x.text);
     return q.length>=4?line.includes(q):x.current&&line===q;
   })})).filter(({rows})=>rows.length);
   if(!citations.some(c=>c.rows.some(row=>row.current)))return false;
-  const quotes=citations.map(({q})=>q);
+  const quotes=citations.filter(({rows})=>indirectFraming||rows.some(row=>!indirectSource(row))).map(({q})=>q);
   // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
   const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
   const current=citations.flatMap(c=>c.rows).filter(row=>row.current&&row.source==='本场可见');

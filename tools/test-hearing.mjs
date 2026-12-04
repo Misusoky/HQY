@@ -68,15 +68,15 @@ test('顶层空或无效时使用有效的嵌套选项，无可靠选项也能�
 });
 
 
-test('串门送小菜：缺建议时给招呼与客气收礼，不把凉快变成审问',()=>{
+test('串门送小菜：缺建议时不把前端招呼当接话',()=>{
   const {run,get}=fixture();
   run(`sceneCtx={who:'韦选侍',lines:[
     {who:'npc',name:'韦选侍',text:'（她把食盒搁在案上，是几样新腌的酱菜。）'},
     {who:'npc',name:'韦选侍',text:'宁妃娘娘安。腌了些时令小菜，头一回来，认认门。娘娘这殿里凉快，比嫔妾那边强多了。'}
   ]};Game.renderSceneOpts([])`);
   const html=get('#chatOpts').innerHTML;
-  assert.match(html,/且坐一坐/);
-  assert.match(html,/我收下了/);
+  assert.doesNotMatch(html,/class="chat-opt"|且坐一坐|我收下了/);
+  assert.match(html,/data-refill-replies/);
   assert.doesNotMatch(html,/强多了|说清|还要做什么/);
   assert.ok(run(`groundedSceneReply({text:'劳你走一趟。这小菜我收下了。',evidence:'腌了些时令小菜'},sceneReplyEvidence(state,sceneCtx))`));
   run(`sceneCtx.lines.push({who:'me',text:'这小菜我收下了。'},{who:'npc',text:'娘娘客气了。'});Game.renderSceneOpts([])`);
@@ -121,7 +121,7 @@ test('一条准确引文可支撑接话，不能把共同物件当作新事实�
   assert.ok(run(`groundedSceneReply({text:'听说宋嬷嬷昨夜来过，可是真的？',evidence:'宋嬷嬷昨夜来过'},sceneReplyEvidence(state,sceneCtx))`));
 });
 
-test('王贵妃已经叫她拆封念信，建议直接动手，略过空转的反问',()=>{
+test('就算看见拆封念信的指令，也不由前端代写动作',()=>{
   const {run,get}=fixture();
   run(`sceneCtx={who:'王贵妃',lines:[
     {who:'npc',name:'王贵妃',text:'（她却不接，只把封套推到你手边）妹妹既信本宫立的规矩，就自己拆。拆完念给本宫听，一句一句来。'},
@@ -131,35 +131,30 @@ test('王贵妃已经叫她拆封念信，建议直接动手，略过空转的�
   const detour={text:'臣妾念便是。只是娘娘方才说一个字都不许含糊——臣妾若念到与娘娘心中所记不合处，娘娘是当场驳，还是容臣妾念完再驳？',evidence:'一个字都不许含糊'};
   Game.renderSceneOpts([detour,{text:'我洗耳恭听。'},{text:'臣妾现在念？'}]);`);
   assert.ok(run('groundedSceneReply(detour,sceneReplyEvidence(state,sceneCtx))'));
-  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['（拆开封套，照原文念出来）']);
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],[]);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/当场驳|洗耳恭听|现在念/);
   assert.equal(run('sceneCtx.lines.length'),3);
   run(`sceneCtx.lines[1].text='（拆开封套）';Game.renderSceneOpts([detour]);`);
-  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['（照原文念出来）']);
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],[]);
   run(`sceneCtx.lines.at(-1).text='先别念，两份封套还没分清。';
     Game.renderSceneOpts([{text:'这两份封套，哪一份是娘娘要看的？',evidence:'两份封套还没分清'}]);`);
   assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['这两份封套，哪一份是娘娘要看的？']);
 });
 
 
-test('冯宝林送菱角：零条有效建议时补两条；聊到称病传闻时可查来源或不外传',()=>{
+test('冯宝林送菱角和转述传闻：前端不生成替代台词',()=>{
   const {run}=fixture();
   const options=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
   run("sceneCtx={who:'冯宝林',offered:[],lines:[{who:'npc',name:'冯宝林',text:'（她揭开盖布，把菱角送到你面前）娘娘，嫔妾带了些菱角来。'}]};Game.renderSceneOpts([{text:'（略一颔首，暂不表态）'}])");
   const first=options();
-  assert.equal(first.length,2);
-  assert.ok(first.every(t=>t.includes('菱角')));
+  assert.deepEqual(first,[]);
   run("sceneCtx.lines.push({who:'me',text:'（略一颔首，暂不表态）'},{who:'npc',name:'冯宝林',text:'娘娘不尝，我便当是送得不合心意了。听说谢美人这几日称病不出，各宫都在猜。娘娘这边倒清静。'});Game.renderSceneOpts([{text:'（先听完，不急着表态）'}])");
   const second=options();
-  assert.equal(second.length,2);
-  assert.match(second[0],/从何处听来/);
-  assert.match(second[1],/别往外传/);
-  assert.ok(second.every(x=>!first.includes(x)&&!/表态/.test(x)));
+  assert.deepEqual(second,[]);
   run("sceneCtx.lines.push({who:'me',text:'既是听来的话，就先别往外传。'},{who:'npc',name:'冯宝林',text:'菱角留下，嫔妾先告退了。'});Game.renderSceneOpts([{text:'（叫住她）冯宝林留步。菱角我收下，你既来了，坐下说两句。',evidence:'菱角留下'}])");
   const third=options();
-  assert.equal(third.length,2);
+  assert.equal(third.length,1);
   assert.match(third[0],/留步/);
-  assert.match(third[1],/今日便说到这里/);
 });
 
 
@@ -167,9 +162,9 @@ test('冯宝林怀疑别有用心：解释菱角或问她听出了什么，不�
   const {run,get}=fixture();
   const options=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
   run("sceneCtx={who:'冯宝林',offered:['有什么话不妨直说'],lines:[{who:'me',text:'（看一眼篮子）菱角是东边那片塘里摘的？本宫听说那里的水凉。'},{who:'npc',name:'冯宝林',text:'娘娘听得细。东塘水凉，菱角才脆，嫔妾挑过的。许是嫔妾多想，娘娘这话，像在问别的。'}]};Game.renderSceneOpts([{text:'你的话我听到了。此刻先不往下议。'},{text:'（转身与对方相对而坐）你我且把话说开。'}])");
-  assert.deepEqual(options(),['我说的就是菱角，你别多想。','那依你听来，我问的是哪件事？']);
+  assert.deepEqual(options(),[]);
   run("sceneCtx.offered=[];Game.renderSceneOpts([{text:'你以为本宫在问什么？',evidence:'像在问别的'},{text:'她昨日已收下你的玉佩。',evidence:'像在问别的'}])");
-  assert.deepEqual(options(),['你以为本宫在问什么？','我说的就是菱角，你别多想。']);
+  assert.deepEqual(options(),['你以为本宫在问什么？']);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/玉佩|把话说开|先不往下议/);
 });
 
@@ -210,14 +205,12 @@ test('帝改期与遣退是两种不同走向；面圣预设不出现上对下�
   const {run}=fixture();
   const rows=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
   run("state.protagonist={rank:'正三品宁妃'};sceneCtx={who:'帝',round:1,lines:[{who:'npc',name:'帝',text:'朕前日应了你的事，今日总得有个说法。雁国那趟，眼下走不开。等明年开春，朕若腾出手，带你走一趟。'}]};Game.renderSceneOpts([])");
-  assert.equal(rows().length,2);
-  assert.match(rows()[0],/再议这一趟/);
-  assert.match(rows()[1],/若到时/);
+  assert.deepEqual(rows(),[]);
   run("Game.renderSceneOpts(sceneCtx.lastOptions)");
-  assert.equal(rows().length,2); // 同一轮重画，不能把刚显示的建议去重删掉。
+  assert.deepEqual(rows(),[]);
   run("sceneCtx.round++;sceneCtx.lines.push({who:'me',text:'雁国的莲要等入夏才开。'},{who:'npc',name:'帝',text:'入夏便入夏。章程到了，朕看过再议。你先回去。'});Game.renderSceneOpts([{text:'这章程等会儿再说，不必拘礼，且坐一坐。'},{text:'陛下，等章程看过了，臣妾再来听示下。',evidence:'章程到了'}])");
-  assert.equal(rows().length,2);
-  assert.ok(rows().some(t=>t.includes('臣妾告退')));
+  assert.equal(rows().length,1);
+  assert.match(rows()[0],/再来听示下/);
   assert.ok(rows().every(t=>!/不必拘礼|且坐/.test(t)));
   assert.equal(run("sceneReplyFitsAudience('不必拘礼，且坐一坐。',state,'冯宝林')"),true);
 });
@@ -260,7 +253,7 @@ test('建议接话删去凑数的问句，已知收件人就做事，真有去�
       {text:'我只问一句：这封信要递给谁？',evidence:'这封信明日要送出去'},
       {text:'这个，是递给谁？',evidence:'这封信明日要送出去'}
     ]);`);
-  assert.deepEqual(options(),['这封信要递给谁？']);
+  assert.deepEqual(options(),['我只问一句：这封信要递给谁？']);
 });
 
 test('补齐两项后不再请求，不扣精力、不送出玩家草稿',async()=>{
@@ -290,13 +283,13 @@ test('补齐两项后不再请求，不扣精力、不送出玩家草稿',async(
   assert.equal(run('calls.length'),1);
 });
 
-test('短邀约可以自然回答；候选缺失时也能从明确邀约补接话',()=>{
+test('短邀约可以自然回答，但模型缺项时前端也不补台词',()=>{
   const {run}=fixture();
   run(`sceneCtx={who:'韦选侍',lines:[{who:'npc',text:'同去？'}]};`);
   assert.ok(run(`groundedSceneReply({text:'我愿意。',evidence:'同去？'},sceneReplyEvidence(state,sceneCtx))`));
   assert.ok(!run(`groundedSceneReply({text:'今夜去祠堂查账。',evidence:'同去？'},sceneReplyEvidence(state,sceneCtx))`));
   run('Game.renderSceneOpts([])');
-  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['好，我愿同去。','我这次不便同行。']);
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],[]);
 });
 
 test('只有当轮原话支持时才重提没选过的建议，玩家已经说过的不会重现',()=>{
@@ -396,7 +389,7 @@ test('行囊按模型的最终判定扣一件，展示、拒收与未提交成�
     assert.ok(run("!calls.some(x=>x&&typeof x==='object'&&(Object.hasOwn(x,'inventory.0.count')||x['inventory.add']?.length))"));
   }
 });
-test('冯贤妃拿披香殿递话设条件，没有模型选项也给两条可执行的接话',()=>{
+test('冯贤妃拿披香殿递话设条件，不再从关键词生成接话',()=>{
   const {run,get}=fixture();
   run(`state.protagonist={name:'闻人令仪',rank:'从二品贤妃',attributes:{忌惮:65}};
     state.npcs={'冯贤妃':{name:'冯贤妃',rank:'从二品贤妃'}};
@@ -405,9 +398,8 @@ test('冯贤妃拿披香殿递话设条件，没有模型选项也给两条可�
       {who:'me',text:'娘娘如今位份不比我高，何谈替我截下。'},
       {who:'npc',name:'冯贤妃',text:'位份是不比你高。可披香殿那边肯听我一句话，不肯听你的。我拿这句话出去，是替你担着。你把门路说清，我今晚就去。说不清，这我就走，明日披香殿问到你头上，别怨没人替你递过话。'}]};
     Game.renderSceneOpts([]);`);
-  assert.match(run('sceneCtx.lastOptions[0].text'),/先说清打算传给谁、要传哪一句/);
-  assert.match(run('sceneCtx.lastOptions[1].text'),/^披香殿若有话.*不劳娘娘替我递/);
-  assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies/);
+  assert.equal(run('sceneCtx.lastOptions.length'),0);
+  assert.match(get('#chatOpts').innerHTML,/data-refill-replies/);
   assert.equal(run('calls.length'),0);
 });
 
