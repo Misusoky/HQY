@@ -3509,24 +3509,29 @@ const Game={
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
     const talks=[sceneCtx?.displayTalk].filter(Boolean);
     const evidence=sceneReplyEvidence(state,sceneCtx);
-    const suggestions=(options||[]).filter(o=>trusted||groundedSceneReply(o,evidence));
-    const list=(fixedOptions||suggestions).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
-    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who&&list.length<2)list.push({text:talk.reply});
+    const recentOptions=new Set((sceneCtx?.offered||[]).slice(-6).map(timelineTextKey));
+    const spoken=new Set((sceneCtx?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
+    const list=fixedOptions?fixedOptions.slice(0,2):[];
+    const intentUsed=new Set();
+    const add=option=>{
+      const text=typeof option==='string'?option:option?.text;
+      if(typeof text!=='string'||list.length>=2)return;
+      const key=timelineTextKey(text),intent=sceneReplyIntent(option);
+      if(!key||intent==='stall'||spoken.has(key)||list.some(o=>timelineTextKey(o.text||o)===key))return;
+      if(intent&&intentUsed.has(intent))return;
+      if(intent)intentUsed.add(intent);
+      list.push(typeof option==='string'?{text}:option);
+    };
     if(!fixedOptions){
-      const used=new Set((sceneCtx?.offered||[]).slice(-4));
-      for(const option of contextualSceneReplies(sceneCtx)){
-        if(list.length>=2)break;
-        if(!used.has(option.text)&&!list.some(o=>o.text===option.text))list.push(option);
+      for(const o of options||[]){
+        if(!recentOptions.has(timelineTextKey(o?.text||o))&&(trusted||groundedSceneReply(o,evidence)))add(o);
       }
-      if(list.length<2){
-        const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
-        const spoken=new Set(supplyHearingPlayerLines(sceneCtx?.lines).map(timelineTextKey));
-        for(const option of [...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx)]){
-          if(list.length>=2)break;
-          if(!spoken.has(timelineTextKey(option.text))&&!list.some(o=>timelineTextKey(o.text||o)===timelineTextKey(option.text)))list.push(option);
-        }
-        if(!list.length)list.push({text:'（先听完，不急着表态）'});
-      }
+      for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)add({text:talk.reply});
+      const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
+      const backups=[...contextualSceneReplies(sceneCtx),...(route?.options||[]).map(text=>({text})),...sceneBackupReplies(sceneCtx)];
+      for(const o of backups)if(!recentOptions.has(timelineTextKey(o.text)))add(o);
+      // 极长对话可能已见过模板，宁可重给一个没选过的态度，也不只剩「不表态」。
+      for(const o of backups)add(o);
     }
     if(sceneCtx){
       sceneCtx.lastOptions=list;

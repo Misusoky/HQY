@@ -3322,7 +3322,7 @@ function sceneReplyTerms(a,b){
   const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
     .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
   const left=clean(a),right=clean(b);
-  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜'];
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','称病','留步','静养'];
   if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
   const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
   return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
@@ -3364,23 +3364,53 @@ function scenePayloadReplies(payload){
       return true;
     });
 }
+function sceneReplyIntent(option){
+  const t=timelineTextKey(typeof option==='string'?option:option?.text);
+  if(/^(?:略一颔首|先听完|先不作答|暂不作答|先听听|不急着表态|暂不表态|再想想|先不表态|且听对方往下说|听她把话说完)(?:先听完|暂不表态|先不表态|不急着表态|等对方继续|留心对方的动作)?$/.test(t))return 'stall';
+  if(/且坐|请坐|坐下|留步|留她说|请对方坐|坐一坐|留住对方|相对而坐/.test(t))return 'welcome';
+  if(/我收下|本宫收下|请人收好|让人收下|我领了|本宫领了/.test(t))return 'receive';
+  if(/谁说|从哪儿听|从何处听|从谁那里听|是谁提起/.test(t))return 'source';
+  if(/不必外传|不往外说|别往外传|不往外传|不要往外说|先不议论/.test(t))return 'discreet';
+  if(/说到这里|改日再叙|送客|示意对方退下|起身告辞|先不往下议/.test(t))return 'close';
+  return '';
+}
 function sceneBackupReplies(scene){
-  // 无可用模型选项时，只取当前话头的明确内容，不截末句套追问模板。
-  const lines=(scene?.lines||[]).filter(x=>x&&['npc','me'].includes(x.who));
-  let latest='';
-  for(let i=lines.length-1;i>=0&&lines[i].who==='npc';i--){
-    if(!lines[i].rumor&&(!lines.at(-1).name||lines[i].name===lines.at(-1).name))latest=String(lines[i].text||'')+' '+latest;
-  }
+  // 只从本轮公开对话里取现成话头；不把一条传闻写成事实，不把前几轮的客套再演一遍。
+  const lines=(scene?.lines||[]).filter(x=>x&&['npc','me','quote'].includes(x.who));
+  const cutoff=lines.findLastIndex(x=>x.who==='me');
+  const rows=lines.slice(cutoff+1);
+  const speakers=rows.filter(x=>x.who==='npc');
+  const name=speakers.at(-1)?.name;
+  const latest=speakers.filter(x=>!x.rumor&&(!name||x.name===name)).map(x=>x.text||'').join('。');
   const spoken=lines.filter(x=>x.who==='me').map(x=>String(x.text||'')).join(' ');
-  const offer=/(?:头一回|认认门|来串门|来看看)/.test(latest)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(latest);
-  const food=latest.match(/小菜|酱菜|点心/);
-  const declined=/(?:不|没)(?:是|敢|曾|会|能)?(?:给|带|备|送)|收回|带回|拿走|送给旁人/.test(latest);
-  if(offer&&food&&!declined&&!/小菜|酱菜|点心/.test(spoken)){
+  const clauses=latest.split(/[。！？；\n]/);
+  const topic=clauses.filter(x=>!/听说|听闻|据说|传闻|传言/.test(x)).join('。');
+  const replies=[];
+  const offer=/(?:头一回|认认门|来串门|来看看|送得不合心意)/.test(topic)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(topic);
+  const food=topic.match(/小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕点/);
+  const declined=/(?:不|没)(?:是|敢|曾|会|能)?(?:给|带|备|送)|收回|带回|拿走|送给旁人/.test(topic);
+  if(offer&&food&&!declined&&!spoken.includes(food[0])){
     const dish=food[0];
-    const tasting=/腌|做/.test(latest)?'这'+dish+'是你亲手做的？':'这'+dish+'是什么味儿？';
-    return [{text:'你有心了，且坐一坐。'+tasting},{text:'劳你走一趟。这'+dish+'我收下了。'}];
+    replies.push('你有心了，且坐一坐。这'+dish+'送得正好。','劳你走一趟。这'+dish+'我收下了。');
   }
-  return [{text:'（略一颔首，暂不表态）'}];
+  if(clauses.some(x=>/(?:听说|听闻|据说|传闻|传言).{2,}/.test(x))||rows.some(x=>x.rumor||x.who==='quote')){
+    replies.push('这话你是从何处听来的？','既是听来的话，就先别往外传。');
+  }
+  if(/(?:问安|请安|认认门|头一回|叨扰|串门|告退|不多留|先回去)/.test(topic)){
+    replies.push('不必拘礼，且坐一坐。','你有心了，今日便说到这里吧。');
+  }
+  if(/(?:请|劳烦|想求|想托).{0,6}(?:过目|验看|核对|看一眼)|(?:请|劳烦).{0,4}查/.test(topic)){
+    replies.push('拿近些，我先亲眼看看。','先别急着定论，等有了实据再议。');
+  }
+  replies.push(
+    '（抬手留住对方）既都见着了，有什么话不妨直说。',
+    '你的话我听到了。此刻先不往下议。',
+    '今日便说到这里吧。',
+    '（转身与对方相对而坐）你我且把话说开。',
+    '这事我得自己斟酌，有了主意再与你说。',
+    '（把声音放轻）你若还有不便明说的，等方便时再来。'
+  );
+  return [...new Set(replies)].map(text=>({text}));
 }
 function contextualSceneReplies(scene){
   // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。

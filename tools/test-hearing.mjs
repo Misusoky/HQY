@@ -59,11 +59,11 @@ test('顶层空或无效时使用有效的嵌套选项，无可靠选项也能�
   assert.equal(run(`scenePayloadReplies({options:[{},null,{text:'问副册。'}],scene:{options:['问副册','请作证']}}).length`),2);
   run(`sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([{text:'昨夜来过的妃子早已答应了'}])`);
   const html=get('#chatOpts').innerHTML;
-  assert.match(html,/略一颔首/);
+  assert.match(html,/不妨直说/);
   assert.doesNotMatch(html,/早已答应/);
-  assert.equal((html.match(/class="chat-opt"/g)||[]).length,1);
+  assert.equal((html.match(/class="chat-opt"/g)||[]).length,2);
   run(`sceneCtx.lines=[];Game.renderSceneOpts([])`);
-  assert.match(get('#chatOpts').innerHTML,/暂不表态/);
+  assert.equal((get('#chatOpts').innerHTML.match(/class="chat-opt"/g)||[]).length,2);
 });
 
 
@@ -91,4 +91,25 @@ test('开场、互动和逐轮模型共用按来意写接话的指令',()=>{
     assert.match(run(prompt),/先判断对方此刻来做什么/);
     assert.match(run(prompt),/不摘末句逼问/);
   }
+});
+
+
+test('冯宝林送菱角：零条有效建议时补两条；聊到称病传闻时可查来源或不外传',()=>{
+  const {run}=fixture();
+  const options=()=>JSON.parse(run('JSON.stringify(sceneCtx.lastOptions.map(x=>x.text))'));
+  run("sceneCtx={who:'冯宝林',offered:[],lines:[{who:'npc',name:'冯宝林',text:'（她揭开盖布，把菱角送到你面前）娘娘，嫔妾带了些菱角来。'}]};Game.renderSceneOpts([{text:'（略一颔首，暂不表态）'}])");
+  const first=options();
+  assert.equal(first.length,2);
+  assert.ok(first.every(t=>t.includes('菱角')));
+  run("sceneCtx.lines.push({who:'me',text:'（略一颔首，暂不表态）'},{who:'npc',name:'冯宝林',text:'娘娘不尝，我便当是送得不合心意了。听说谢美人这几日称病不出，各宫都在猜。娘娘这边倒清静。'});Game.renderSceneOpts([{text:'（先听完，不急着表态）'}])");
+  const second=options();
+  assert.equal(second.length,2);
+  assert.match(second[0],/从何处听来/);
+  assert.match(second[1],/别往外传/);
+  assert.ok(second.every(x=>!first.includes(x)&&!/表态/.test(x)));
+  run("sceneCtx.lines.push({who:'me',text:'既是听来的话，就先别往外传。'},{who:'npc',name:'冯宝林',text:'菱角留下，嫔妾先告退了。'});Game.renderSceneOpts([{text:'（叫住她）冯宝林留步。菱角我收下，你既来了，坐下说两句。'}])");
+  const third=options();
+  assert.equal(third.length,2);
+  assert.match(third[0],/留步/);
+  assert.match(third[1],/今日便说到这里/);
 });
