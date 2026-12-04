@@ -562,7 +562,7 @@ const UI={
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」
     chronicleAdd(`${p.line}「${p.title}」：由主控自行作罢`);
-    persistCurrent();markSafe();UI.updateStatusbar();
+    syncActionState();UI.updateStatusbar();
     toast('已作废');
     this.sheetBack();
   },

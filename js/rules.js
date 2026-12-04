@@ -7010,8 +7010,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   if(c.history.length>30)c.history=c.history.slice(-30);
   c.lastItem={turn:s.turn,name:item.name,quality:item.quality,traits:item.traits,inspiration:item.inspiration}; // 供下一轮回合提醒主持人：成品可能对应任务，相赠时须落账兑现
   if(typeof logXunAction==='function')logXunAction('手作·'+item.name);
-  if(typeof persistCurrent==='function')persistCurrent();
-  if(typeof markSafe==='function')markSafe();
+  if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   return item;
 }
@@ -7206,8 +7205,7 @@ function cookCommit(data,parsed,s){
   if(k.history.length>30)k.history=k.history.slice(-30);
   k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
   if(typeof logXunAction==='function')logXunAction('下厨·'+item.name);
-  if(typeof persistCurrent==='function')persistCurrent();
-  if(typeof markSafe==='function')markSafe();
+  if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   item.skillGain=skillGain;
   return item;

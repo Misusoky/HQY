@@ -109,13 +109,22 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
-function persistCurrent(){if(!state)return;try{removeCompletedPlotItems(state);syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
+function syncActionState(){
+  if(!state)return;
+  removeCompletedPlotItems(state);
+  syncPregRate(state.protagonist?.attributes);
+}
+function persistCurrent(){
+  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}
+  catch(e){toast('当前进度写入失败，请手动备份')}
+}
 function readSave(data,allowBare=false){
   const s=data?.state??(allowBare?data:null);
   if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
   const records=data.history??[];
   if(!Array.isArray(records)||records.some(h=>!h||typeof h!=='object'||Array.isArray(h)))throw new Error('存档历史格式异常');
-  return {state:s,history:records};
+  const start=data.xunStart;
+  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
 }
 function loadCurrent(){
   try{return readSave(JSON.parse(localStorage.getItem(SV.cur)))}catch(e){return null}
@@ -124,15 +133,16 @@ function restoreSave(p){
   const next=normalizeState(p.state);
   removeCompletedPlotItems(next);
   syncPregRate(next.protagonist.attributes);
-  localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history}));
+  localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history,xunStart:p.xunStart}));
   cancelInFlight();
   state=next;
   history=p.history;
+  safePoint=p.xunStart||cloneGameData({state,history});
 }
 function saveToSlot(i,auto){
   if(!state)return false;
   const log=(history.length&&history[history.length-1].log)||state.lastNode||'';
-  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history}));return true}
+  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:auto?undefined:safePoint}));return true}
   catch(e){return false}
 }
 function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把本机当前进度复制进手动档
@@ -140,7 +150,7 @@ function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把�
     const p=loadCurrent();
     if(!p||!p.state)return false;
     const log=(p.history&&p.history.length&&p.history[p.history.length-1].log)||p.state.lastNode||'';
-    localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,state:p.state,history:p.history||[]}));
+    localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,...p}));
     return true;
   }catch(e){return false}
 }

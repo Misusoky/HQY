@@ -48,6 +48,7 @@ test('历史可缺省，损坏历史不能作为可用存档，裸旧档只走�
 
 test('专用任务重试保留原请求，收尾只带一份分段协议', () => {
   const context = load('js/content.js', { sceneCtx: null });
+  vm.runInContext(readFileSync('js/rules.js', 'utf8'), context);
   vm.runInContext(readFileSync('js/model.js', 'utf8'), context);
   const messages = [{ role: 'user', content: '生成本月货单' }];
   const retry = context.appendBudgetNote(messages, 'market');
