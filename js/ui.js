@@ -2344,10 +2344,11 @@ const UI={
   mindSection(id){ // 对方对你：默认不可知；印象位即按钮，点击即耗读心笺一张即时生成，不落档
     const ta=npcSexOf(state,id)==='m'?'他':'她';
     const v=impView[id];
-    if(v&&typeof v==='object')return `<div class="rel"><span class="rel-v" style="width:auto">${esc(v.text)}</span></div><div class="sheet-note">——读心所见，止于第 ${xunNoOf(v.turn)} 旬；要知如今，再点一次。</div>`;
     if(v==='…')return `<div class="sheet-note">笺上火光一闪，${ta}的影子正在笺上聚拢……</div>`;
     const own=(state.inventory||[]).filter(x=>x.name==='读心笺').reduce((a,x)=>a+(Number(x.count)||0),0);
-    if(own)return `<button class="npcrow" style="width:100%" data-id="${escAttr(id)}" onclick="Game.readMind(this.dataset.id)"><span class="nr-name">${ta}心底如何看待你——不可知</span><span class="nr-depth">读心笺 ×1 · 点击窥心</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
+    const read=label=>`<button class="npcrow" style="width:100%" data-id="${escAttr(id)}" onclick="Game.readMind(this.dataset.id)"><span class="nr-name">${label}</span><span class="nr-depth">读心笺 ×1</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
+    if(v&&typeof v==='object')return `<div class="rel"><span class="rel-v" style="width:auto">${esc(v.text)}</span></div><div class="sheet-note">——读心所见，止于第 ${xunNoOf(v.turn)} 旬。</div>`+(own?read('再窥一次'):'');
+    if(own)return read(ta+'心底如何看待你——不可知');
     return `<div class="sheet-note">未知 · 可用读心笺查看</div>`;
   },
   npcSkillsSection(id,n){

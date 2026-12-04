@@ -5951,16 +5951,17 @@ const Game={
     const hist=history.slice(-14)
       .filter(h=>((h.narrative||'')+' '+(h.focus||'')+' '+(h.choice||'')).indexOf(name)>-1)
       .map(h=>`第${xunNoOf(h.turn)}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
-    const isEmp=typeof UI!=='undefined'&&UI.isEmperorId(id);
-    const ta=isEmp?'他':'她';
-    const sys='你是文字游戏《带着系统去宫斗》的主持人。这是一次【读心笺】系统道具查询，不是回合推进：不演绎剧情、不推进时间、不结算、不写 statePatch。依据所附该人物的完整真相（hidden）与其同主控的近期往来，写出此人此刻对主控的真实内心印象。只输出 JSON：{"impression":"…"}；impression 用第二人称称呼主控（行文中写“你”）、一两句、80字以内，可含此人未曾表露的算计、戒备、轻蔑或柔情，但只写对你（主控）的印象，不写他人，不用 emoji。';
-    const payload={who:name,hidden:npc.hidden||{},known:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentWithMe:hist,me:state.protagonist&&state.protagonist.name};
+    const ta=npcSexOf(state,id)==='m'?'他':'她';
+    const court=mindReadCourt(state,id);
+    const sys='你是文字游戏《红墙引》的主持人。这是【读心笺】查询：不推进剧情或时间，不结算，不写 statePatch。只输出 JSON：{"impression":"…"}。用第二人称“你”称主控，一两句、80字以内，只写此人此刻对你的想法。currentCourt 是此刻已结算的身份、位份和高低，优先于 hidden、履历和旧对话；旧记录只用于理解恩怨，不能用来猜现在的位份。封号不是位份。不同品级不可说平级，不得把高位写成低位或倒置尊卑。身份不能比较时不要猜。优先写一项有依据的具体心思，不必复述位份、品级或介绍第三人。';
+    const payload={who:name,currentCourt:court,hidden:npc.hidden||{},known:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentWithMe:hist,me:state.protagonist&&state.protagonist.name};
     const msg=`请写出「${ta}此刻对主控（行文中称“你”）的印象」，人物资料如下：\n`+JSON.stringify(payload);
     callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression'})
       .then(raw=>{
         let text='';
         try{const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(b>a)text=String((JSON.parse(raw.slice(a,b+1))||{}).impression||'').trim()}catch(e){}
         if(!text)throw new Error('模型未返回有效印象');
+        if(!mindReadRankConsistent(text,court))throw new Error('所见与当前位份不符，读心笺已退回');
         impView[id]={text:text.slice(0,200),turn:state.turn};
         const sec=state.secrets&&state.secrets.find(x=>x.who===id&&!x.learned); // 窥心顺带察觉一桩隐秘：读心笺的真正价值
         if(sec){secretLearn(sec.id);impView[id].text+=`\n（窥心之际，你顺带察觉一桩${ta}的隐秘——${sec.text}）`}

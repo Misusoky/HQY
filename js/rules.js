@@ -1066,6 +1066,32 @@ function protagonistRankParts(s){
     ?bare.slice(epithet.length):bare;
   return {epithet,title,rank:title!==bare?rankWithGrade(title):rank};
 }
+function mindReadCourt(s,id){
+  const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
+  const myGrade=RANK_GRADE[me.title]||'',npcRank=String(npc.rank||'').trim();
+  const npcTitle=rankTitleOf(npcRank),npcGrade=RANK_GRADE[npcTitle]||'';
+  const comparable=!!(myGrade&&npcGrade&&!/太后/.test(npcRank));
+  const sameGrade=comparable&&myGrade===npcGrade;
+  return {
+    player:{name:p.name||'主控',rank:me.rank||'未定',epithet:me.epithet,title:me.rank?consortTitleOf(p.name,me.rank,me.epithet):'',isLow:myGrade?!addressIsHighRank(me.title):null},
+    npc:{name:npc.name||id,rank:npcRank||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcTitle):null},
+    npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':rankScoreOf(npcTitle)<rankScoreOf(me.title)?'低于主控':'高于主控'
+  };
+}
+function mindReadRankConsistent(text,court){
+  // 只拦截明确矛盾的断言，不凭“姐姐”等含糊称呼猜测，也不再请求模型。
+  const peer=/(?:你(?:与|和|同|跟)我|我(?:与|和|同|跟)你|你我|我俩|咱俩|我们(?:二人|俩)?)[，、 ]*(?:既|原|本|也|尚|如今|现在|今日|仍|俱|都|皆|同|是|为|居|属|身在|分属){0,8}(低位|高位|平级|同级|同阶|同品(?:级)?|位份相当|位分相当|品级相同|一样的位[份分])/;
+  const m=text.match(peer);
+  const historical=m&&/(?:从前|当年|昔日|那时|曾经|以前|旧日|入宫时|晋封前|未晋封时).{0,24}$/.test(text.slice(0,m.index));
+  if(m&&!historical){
+    if(m[1]==='低位'&&(court.player.isLow===false||court.npc.isLow===false))return false;
+    if(m[1]==='高位'&&(court.player.isLow===true||court.npc.isLow===true))return false;
+    if(!/^[低高]位$/.test(m[1])&&/^[低高]于主控$/.test(court.npcToPlayer))return false;
+  }
+  if(court.npcToPlayer==='低于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我低|低于我|不及我)|我的?(?:位[份分]|品级)(?:比你高|高于你)|你比我低一?阶|你在我之下/.test(text))return false;
+  if(court.npcToPlayer==='高于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我高|高于我)|我的?(?:位[份分]|品级)(?:比你低|低于你|不及你)/.test(text))return false;
+  return true;
+}
 function normalizeProtagonistRank(s){
   if(!s?.protagonist)return;
   const {epithet,rank}=protagonistRankParts(s);
