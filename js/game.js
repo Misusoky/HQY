@@ -191,7 +191,7 @@ function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、
   if(sc&&typeof sc==='object'){
     add(sc.who);
     if(Array.isArray(sc.speakers))sc.speakers.forEach(add);
-    if(Array.isArray(sc.parts))sc.parts.forEach(pt=>add(pt&&pt.who));
+    if(Array.isArray(sc.parts))sc.parts.forEach(pt=>{if(pt&&pt.type!=='quote')add(pt.who)});
   }
   if(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.who)add(sceneCtx.who);
   if(typeof sceneWhoHint!=='undefined'&&sceneWhoHint)add(sceneWhoHint);
@@ -217,7 +217,7 @@ function applyPatch(patch,castSet){
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {rank,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,origin,...rest}=patch.protagonist;
+    const {rank,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,origin,pregnancy,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -242,11 +242,17 @@ function applyPatch(patch,castSet){
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
+    if(['protagonist','world','protagonist.attributes','protagonist.skills'].includes(k)&&
+      (!patch[key]||typeof patch[key]!=='object'||Array.isArray(patch[key])))continue;
+    if(k==='world'&&Object.hasOwn(patch[key],'heirs')){
+      const {heirs,...world}=patch[key];
+      patch[key]=world;
+    }
     if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
-    if(dgNow&&(/^relationships\./.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
+    if(dgNow&&(/^relationships(?:\.|$)/.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
     if(k==='mainBeat'){mainLineNoteBeat(patch[k]);continue} // 命途关目：模型演完后报 id，前端校验后落账
     if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(obj[w]);if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
@@ -381,17 +387,9 @@ function applyPatch(patch,castSet){
     if(/^relationships\./.test(k)){
       const mm=/^relationships\.(.+?)\.(value|type|note)$/.exec(k);
       const who=mm?mm[1]:k.slice('relationships.'.length);
-      if(mm&&mm[2]==='value'&&!isEmperorRelKey(who)){
-        const cur=getPath(state,k),ov=Number(cur),nv=Number(v);
-        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!relInCast(who,castSet)){
-          _relBlockedGains.push(who);continue;
-        }
-      }
-      if(!mm&&v&&typeof v==='object'&&!Array.isArray(v)){ // relationships.某人 = {value:…}
-        const nv=Number(v.value);
-        const cur=(state.relationships||{})[who];
-        const ov=cur&&typeof cur==='object'?Number(cur.value):Number(cur);
-        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
+      if(!mm||mm[2]==='value'){
+        const nv=Number(v&&typeof v==='object'?v.value:v);
+        if(Number.isFinite(nv)&&nv>(relValueOf(who)??0)&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
           _relBlockedGains.push(who);continue;
         }
       }
