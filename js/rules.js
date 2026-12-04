@@ -3453,7 +3453,7 @@ function sceneReplyEvidence(s,scene){
   return [...lines,...sceneReplyArchive(s,scene?.who||''),...known];
 }
 function sceneReplyTerms(a,b){
-  const clean=s=>timelineTextKey(String(s||'').replace(/[（(][^）)]*[）)]/g,''))
+  const clean=s=>timelineTextKey(s)
     .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
   const left=clean(a),right=clean(b);
   const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','东塘','称病','留步','静养','开春','回雁国','改期','归期','章程'];
@@ -3529,6 +3529,21 @@ function sceneReplyIntent(option,reading=false){
   if(/不必外传|不往外说|别往外传|不往外传|不要往外说|先不议论/.test(t))return 'discreet';
   if(/说到这里|改日再叙|送客|示意对方退下|起身告辞|先不往下议/.test(t))return 'close';
   return '';
+}
+function sceneRecipientQuestionIsEmpty(text,evidence){
+  const question=text.replace(/[（(][^）)]*[）)]/g,'').split(/(?<=[。！？!?；;])/)
+    .find(s=>/(?:递|交|呈|送|转交)给(?:了)?谁(?:[呢么吗])?[？?]$/.test(s.trim()));
+  if(!question)return false;
+  const item=/家书|书信|信函|回信|[封]信|信封|封套|便笺|帖子|名帖|请帖|条子|折子|文书|册子|账簿|单子|绣样|礼盒|食盒|香囊|匣子/;
+  const objectOf=s=>s.match(item)?.[0]?.replace(/^(?:封信|书信|信函)$/,'信');
+  const object=objectOf(question);
+  if(!object)return /^(?:娘娘|陛下|嬷嬷|公公)?(?:那|这|它|这个|那个|这一件|那一件|这东西|这物件|方才那件|您方才说的)?(?:原是|是要|要|是|方才|原先)?(?:递|交|呈|送|转交)给(?:了)?谁(?:[呢么吗])?$/.test(timelineTextKey(question));
+  if(/另[一壹]|另一|哪(?:一)?[张件份封只本册]|其余/.test(question))return false;
+  // 只认最近当场说明的收件人；若后来改口说还未定，旧答复不能挡住追问。
+  const latest=evidence.filter(row=>row.source==='本场可见').slice(-6)
+    .findLast(({text:line})=>objectOf(line)===object&&/(?:递|送|呈|交|收件|收信)/.test(line))?.text||'';
+  return !/[？?]|谁|是否|还是|或是|未|没|不知|若|以为/.test(latest)
+    &&/(?:递|送|呈|交)给(?:了)?(?:陛下|太后|皇后|贵妃|[\p{Script=Han}]{1,4}(?:娘娘|嬷嬷|姑姑|掌事|公公|女官|妃|嫔|美人|管事)|我(?:了|手上)|本宫(?:了|手上))/u.test(latest);
 }
 function sceneReadAloudReply(scene){
   const lines=scene?.lines||[];
@@ -6200,13 +6215,20 @@ function filterText(t){ // 正文过滤：去 emoji / markdown 残留
     .replace(/[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'')
     .trim();
 }
-function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话的引子和同一说话人逐字复述的长句
+function trimDialogueFiller(text){
   const original=String(text||'').trim();
-  if(/[「『“"]/.test(original))return original; // 内嵌引语保持原文
-  const trimmed=original
-    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?不问别的[，,。；;]\s*只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1')
-    .replace(/([，,])\s*只问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,(_match,left,right)=>/[：:]/.test(right)?'：':left)
-    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1');
+  const lead=/^((?:[（(][^）)]*[）)]\s*)*)(?:(?:我|本宫|本官|朕|哀家|奴婢|奴才|臣妾|嫔妾|老奴)\s*)?(?:不问别的[，,。；;]\s*)?(?:(?:就|只|且|来|只想|想|只是来)问|请问)(?:你|您|娘娘|陛下)?(?:这|个)?一句\s*(?:[，,：:。！？!?；;…—]+\s*|$)/u;
+  const removeLead=s=>s.replace(lead,'$1');
+  if(/[「『“"]/.test(original))return removeLead(original).trim(); // 引语中的话不动
+  const delay=/^(?:这件事|这事|这话|此事|眼下)?[，,]?\s*(?:是)?\s*(?:先|暂且|暂时)?(?:不答|不作答|不表态|不回话|压下来|缓一缓|等等|等一等)[，,、\s]*(?:还是|抑或)\s*(?:先|暂且|暂时)?(?:不答|不作答|不表态|不回话|压下来|缓一缓|等等|等一等)[？?]?$/u;
+  return removeLead(original).split(/(?<=[。！？!?；;])\s*/u)
+    .map(s=>removeLead(s).replace(/([，,])\s*(?:只|就)问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,
+      (_match,left,right)=>/[：:]/.test(right)?'：':left))
+    .filter(s=>!delay.test(s)).join('').trim();
+}
+function trimNpcSpeech(text,seen=new Set()){ // 去掉套话和同一说话人逐字复述的长句
+  const trimmed=trimDialogueFiller(text);
+  if(/[「『“"]/.test(trimmed))return trimmed;
   const sentences=trimmed.split(/(?<=[。！？!?；;])(?=[^。！？!?；;])/u);
   return sentences.filter(sentence=>{
     const key=sentence.normalize('NFKC').replace(/\s+/g,'').replace(/[。!;]+$/,'');

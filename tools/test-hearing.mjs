@@ -229,6 +229,39 @@ test('选项兼容嵌套的证据与 reply 字段；标点按台词分段补齐�
   assert.equal(run("completeNpcSpeech('原话是「明日再议。」')"),'原话是「明日再议。」');
 });
 
+test('气泡删去空起手式与同义追问，保留实质内容和原文引语',()=>{
+  const {run}=fixture();
+  run(`sceneCtx={who:'王贵妃',lines:[]};Game.sayParts(Game.sceneParts({parts:[
+    {type:'say',text:'我只问一句。'},
+    {type:'say',text:'我来问一句：东边的钥匙还在你手里吗？'},
+    {type:'say',text:'是先不答，还是压下来？'},
+    {type:'say',text:'我只问一句：那张单子上写的「明早交割」是谁的笔迹？'}
+  ]}),'王贵妃');`);
+  assert.equal(run('sceneCtx.lines[0].text'),'东边的钥匙还在你手里吗？那张单子上写的「明早交割」是谁的笔迹？');
+  assert.equal(run(`trimNpcSpeech('信上写着「我来问一句」。')`),'信上写着「我来问一句」。');
+  assert.equal(run(`trimNpcSpeech('我只问一句便走。')`),'我只问一句便走。');
+});
+
+test('建议接话删去凑数的问句，已知收件人就做事，真有去向未定则保留问法',()=>{
+  const {run}=fixture();
+  const options=()=>[...run('sceneCtx.lastOptions.map(o=>o.text)')];
+  run(`sceneCtx={who:'王贵妃',round:1,lines:[{who:'npc',text:'这封信，交给宋嬷嬷了。信封须留在案上。'}]};
+    Game.renderSceneOpts([
+      {text:'这封信，是递给谁？',evidence:'这封信，交给宋嬷嬷了'},
+      {text:'是先不答，还是压下来？',evidence:'信封须留在案上'},
+      {text:'我来问一句。',evidence:'信封须留在案上'},
+      {text:'（把信封留在案上）',evidence:'信封须留在案上'}
+    ]);`);
+  assert.deepEqual(options(),['（把信封留在案上）']);
+  run(`sceneCtx.lines.push({who:'me',text:'（把信封留在案上）'},
+    {who:'npc',text:'这封信明日要送出去，收信的人还没定。'});
+    Game.renderSceneOpts([
+      {text:'我只问一句：这封信要递给谁？',evidence:'这封信明日要送出去'},
+      {text:'这个，是递给谁？',evidence:'这封信明日要送出去'}
+    ]);`);
+  assert.deepEqual(options(),['这封信要递给谁？']);
+});
+
 test('补接话只在按钮点击时发一次请求，不扣精力、不送出玩家草稿',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));

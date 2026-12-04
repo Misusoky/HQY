@@ -3233,10 +3233,11 @@ const Game={
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
-      const line=filterText(String((sc&&(sc.line||sc.text||sc.dialogue))||'')).trim().replace(/^[「『“"]\s*|\s*[」』”"]$/g,'');
+      const line=trimNpcSpeech(fixEmperorMention(filterText(String((sc&&(sc.line||sc.text||sc.dialogue))||''))
+        .replace(/^[「『“"]\s*|\s*[」』”"]$/g,'')));
       if(line){
         const i=out.findIndex(x=>x.type==='narr'); // 台词该在旁白之前，接在动作后面
-        out.splice(i<0?out.length:i,0,{type:'say',text:trimNpcSpeech(fixEmperorMention(line)),who:''});
+        out.splice(i<0?out.length:i,0,{type:'say',text:line,who:''});
       }
     }
     let spk=sc&&sc.speakers; // 本轮开口的人（模型先定人、再写话）
@@ -3489,8 +3490,8 @@ const Game={
       if(kind==='scheme'){opponent=sch.who;question=`面对${sch.who}的${sch.methodName||'发难'}，主控要保住${stake||'自身'}：她为什么现在出手，主控愿意或必须付出什么代价？`}
       else if(kind==='plot'){question=`「${plot.title}」：主控要推进或了结此事；谁在阻止，失败会失去什么？`}
       else if(kind==='festival'){opponent=fest.host||'';question=`「${fest.name}」：这场宴怎么过——主控在席上想留下什么、与谁说上话；若有人来搭话，她把话递到哪一步、主控怎么应。`}
-      else if(kind==='encounter'){opponent=who0;question=`与${who0}的这次偶遇：主控想弄清什么、留下什么印象，对方的态度如何；说错话会失去什么？${lowRel?'（生人照面：只演彼此打量、试探与遮掩，她不向主控求助，搭不搭手由主控自己提。）':''}`}
-      else{opponent=p.eventSource||sceneCtx.who;question=`与${opponent}的这次交涉：主控要问清什么、办成什么，对方要什么，谈崩会失去什么？${lowRel?'（交情不到：她没有理由请主控帮忙，别把寒暄编成求助。）':''}`}
+      else if(kind==='encounter'){opponent=who0;question=`与${who0}偶遇，依双方来意和交情回应眼下的话或举动。${lowRel?'生人照面可以只是打个招呼。':''}`}
+      else{opponent=p.eventSource||sceneCtx.who;question=`按${opponent}眼下的来意和双方交情回应。${lowRel?'普通来往可以就此收住。':''}`}
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
       sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
       sceneCtx.craft=Game._plotCraft||''; // 「去办」认出的技艺：本轮起每轮提醒考较，别只在开场提一次
@@ -3646,7 +3647,15 @@ const Game={
     if(!fixedOptions){
       if(readAloud&&!recentOptions.has(timelineTextKey(readAloud)))add(readAloud);
       for(const o of options||[]){
-        if(!recentOptions.has(timelineTextKey(o?.text||o))&&(trusted||kept.has(timelineTextKey(o?.text||o))||groundedSceneReply(o,evidence)))add(o);
+        if(trusted){
+          if(!recentOptions.has(timelineTextKey(o?.text||o)))add(o);
+          continue;
+        }
+        const text=trimDialogueFiller(o?.text||o);
+        if(!text||sceneRecipientQuestionIsEmpty(text,evidence))continue;
+        const option=typeof o==='string'?{text}:{...o,text};
+        const key=timelineTextKey(text);
+        if(!recentOptions.has(key)&&(kept.has(key)||groundedSceneReply(option,evidence)))add(option);
       }
       for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)add({text:talk.reply});
       const route=SUPPLY_HEARING_ROUTES[sceneCtx?.supplyHearing?.action];
@@ -3713,7 +3722,7 @@ const Game={
       address:emperor?'陛下':sceneAddress(ctx.who)?.iCall,visible});
     try{
       const raw=await callModel(msg,{maxTokens:400,timeoutMs:18000,noStream:true,noRetry:true,messages:[
-        {role:'system',content:'最多补两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；每条 evidence 引用至少四字，必须能支持台词里的具体前提。两种走向要不同，只有一条有依据就只给一条。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'+'\n'+SCENE_REPLY_ACTION_RULE},
+        {role:'system',content:'可补零至两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；每条 evidence 引用至少四字，必须能支持台词里的具体前提。两种走向要不同。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'+'\n'+SCENE_REPLY_ACTION_RULE},
         {role:'user',content:msg}
       ]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
@@ -4181,10 +4190,10 @@ const Game={
     const strongBrief=b&&!banquet&&(b.kind==='scheme'||b.kind==='plot'); // 宴席不是冲突场：不逼它每轮推进一个"核心问题"
     const briefNote=b&&b.question?(banquet
       ?`【本场】${b.question}${b.note?`（背景：${b.note}）`:''}`
-      :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'本场不必强行制造冲突；每轮必须让关系、信息或态度有实际变化，没有新内容就一句交代，不要用追问硬撑。'}`):'';
+      :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'一次自然的回应就够；话已说完，可让场面停在这里。'}`):'';
     const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控问到的人（含她看向的具名或在场经手人）先回应；已经在办一件事，就不要用乐起、席将散打断，更不能根据对话轮数说宴过半。没有实事时才让席间的关系或机会自然变化。`:'';
     const prevOffered=(sceneCtx.offered||[]).slice(-8);
-    const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。本轮必须换新的方向，不得重复这些原句或同义改写；玩家已选过、答过的方向不再作为选项。`:'';
+    const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。有新的实际做法才给选项；只有重复或换词可写时，给空数组。`:'';
     const asked=(sceneCtx.lines||[]).filter(l=>l.who==='npc'&&/[？?]/.test(String(l.text||''))).slice(-5).map(l=>`「${String(l.text||'').slice(0,40)}」`).join('；');
     const askedNote=asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
     const paceNote=r<=1?'':'【节奏】沿刚才已经决定的方向，这一轮先交付上一句要的实际结果。能连做的手续一句带过，不再索要同一道同意；只有确实需要主控选立场或承担代价才停。事已落定就自然收束，玩家若提出相关且未回答的具体问题，仍按现有证据回应。';
