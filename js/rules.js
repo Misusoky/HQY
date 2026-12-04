@@ -7395,8 +7395,9 @@ const HEQIN_OPENING_CHOICES={
 };
 function buildHeqinOpening(){
   const rank=rankWithGrade('妃').replace(/妃$/,HEQIN_TITLE);
+  const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
   const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国王室：战后奉两国和约入宫',origin:'雁国都城',
-    attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills:{书法:25,琴艺:15},
+    attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]}).state;
   const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
   const hall=WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
