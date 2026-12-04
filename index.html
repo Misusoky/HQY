@@ -25,10 +25,34 @@
 <section id="screen-start" class="screen active">
   <div style="width:min(300px,80vw)">
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
-    <button class="btn btn-line" onclick="Game.askNewGame()">开新档</button>
+    <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
   </div>
 </section>
+
+<section id="screen-path" class="screen" aria-label="开局身世">
+  <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')"><span>点击空白处返回</span></button>
+  <div class="path-options" id="startPathActions">
+    <button type="button" class="path-card" onclick="Game.pickStartPath()">选秀<br>入宫</button>
+    <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
+    <div class="path-story" hidden>
+      <p>宫中开了选秀，你的名字也在名册上。先为自己定下姓名、家世与才艺，再以新入宫的秀女身份，走进这重宫门。</p>
+      <small>再点一次绢签，开始捏人。</small>
+    </div>
+  </div>
+  <div class="path-options path-special" id="startSpecialActions" hidden>
+    <button type="button" class="path-card" onclick="Game.pickStartPath('heqin')"><span>战败国<br>和亲公主</span><span class="path-name">闻人令仪</span></button>
+    <button type="button" class="path-card" disabled><span>青楼花魁</span><small>暂未开放</small></button>
+    <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
+    <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
+    <div class="path-story" hidden>
+      <p>雁国战败，闻人令仪奉两国和约入宫，册封宁妃。大婚之夜，合卺酒尚未动，皇帝先递来一封雁国家书，请她当面拆开。</p>
+      <small>再点一次绢签，进入大婚夜。</small>
+    </div>
+  </div>
+</section>
+
+<div class="path-blackout" id="pathBlackout" hidden aria-hidden="true"></div>
 
 <!-- ①b 捏主控：本地随机生成主控档案（demo），确认后一键生成帝妃嫔等其余世界 -->
 <section id="screen-create" class="screen">
@@ -49,6 +73,7 @@
 <div class="gbar num" id="globalbar">
   <button class="gb-time" onclick="UI.openSheet('大事记')" title="剧情大事记"><span id="tbEra">—</span><span id="tbXun">—</span></button>
   <div class="gb-stats">
+    <div class="tstat rank-epithet" id="tbEpithetStat" hidden><label>封号</label><b id="tbEpithet">—</b></div>
     <button type="button" class="tstat rank" onclick="UI.openSheet('位份')" title="晋位条件与窗口"><label>位份</label><b id="tbRank">—</b></button>
     <div class="tstat"><label>精力</label><b id="tbEnergy">—</b></div>
     <button class="tstat" onclick="Game.openMarket()" title="宫中采买"><label>银两</label><b id="tbSilver">—</b></button>
@@ -87,7 +112,6 @@
     <button class="tab" data-tab="宫务" onclick="UI.openSheet('宫务',this)" aria-label="宫务">
       <svg viewBox="0 0 24 24"><path d="M4.5 10.5 12 5l7.5 5.5"/><path d="M6.5 10.5V18M17.5 10.5V18M4 19h16"/><path d="M10 19v-4.6h4V19"/></svg>
       <span class="tab-label">宫务</span>
-      <span class="tab-dot" id="hsBadge" style="display:none"></span>
     </button>
   </nav>
   <!-- 隐藏叙事流：结算卡片仍写入（历史/导出用），不再作为界面呈现 -->
@@ -150,7 +174,7 @@
 <!-- 京城图：出宫门禁通过后的去处选择；版式与宫城图同款 -->
 <div class="mapview cityview" id="cityview">
   <div class="city-head">
-    <button class="city-back" onclick="Game.cityBack()">◀ 返回</button>
+    <button class="city-back" onclick="Game.cityBack()">◀ 回宫</button>
     <span class="city-title">京城</span>
   </div>
   <div class="map-bg city-bg">
@@ -160,6 +184,7 @@
     <button class="hs" style="left:56%;top:71%" onclick="Game.cityGo('teahouse')"><i></i><span>茶楼</span></button>
     <button class="hs" style="left:91%;top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
     <button class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
+    <button class="hs" style="left:82%;top:85%" onclick="Game.cityGo('blackMarket')"><i></i><span>黑市</span></button>
   </div>
 </div>
 <!-- 场景页：点目的地先进景，再择行事 -->
@@ -218,6 +243,13 @@
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
       <textarea class="craftinsp" name="letter" rows="5" maxlength="800" required placeholder="写下想对家里说的话" aria-label="家书正文"></textarea>
+      <div class="family-compose-presets" role="group" aria-label="家书常用话">
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('health')">问近来身体可好</button>
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('safe')">报个平安</button>
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('favor')">有事相求</button>
+        <button type="button" class="btn btn-line" onclick="Game.clearFamilyLetter()">清空正文</button>
+      </div>
+      <div role="status" id="familyPresetStatus" hidden></div>
       <label>递信方式 <select name="route" onchange="Game.updateFamilyCompose()"><option value="official">按章递信 · 每月下旬</option><option value="secret">托人私递</option></select></label>
       <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
       <div role="status" id="familyComposeStatus"></div>

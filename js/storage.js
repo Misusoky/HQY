@@ -109,27 +109,81 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
-function persistCurrent(){if(!state)return;try{removeCompletedPlotItems(state);syncPregRate(state.protagonist&&state.protagonist.attributes);localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}catch(e){toast('存档写入失败：存储空间不足')}}
-function loadCurrent(){try{const raw=localStorage.getItem(SV.cur);if(!raw)return null;const p=JSON.parse(raw);return{state:p.state,history:p.history||[]}}catch(e){return null}}
+function syncActionState(){
+  if(!state)return;
+  removeCompletedPlotItems(state);
+  syncPregRate(state.protagonist?.attributes);
+  if(typeof Game!=='undefined')schedulePalaceNotices();
+}
+// 提醒已读单独保存在浏览器，不写入本旬游戏进度。
+function palaceNoticeStorageKey(s){
+  const legacy=JSON.stringify([s?.openingRoute?.id||'normal',s?.protagonist?.name||'',s?.world?.dynasty||'']);
+  return 'hqy_palace_notices_v2:'+(s?.noticeRunId||legacy);
+}
+function palaceNoticeReceipts(s){
+  if(!s)return [];
+  try{
+    const saved=JSON.parse(localStorage.getItem(palaceNoticeStorageKey(s))||'[]');
+    return Array.isArray(saved)?saved:[];
+  }catch(e){return []}
+}
+function palaceNoticeAcknowledge(s,id){
+  if(!s||!id)return;
+  try{
+    const ids=palaceNoticeReceipts(s).filter(k=>k!==id);
+    localStorage.setItem(palaceNoticeStorageKey(s),JSON.stringify([...ids,id].slice(-400)));
+  }catch(e){} // 禁用浏览器存储时仍可在当前档内记已读。
+}
+function initPalaceNotices(s){
+  const meta=s.plotMeta||(s.plotMeta={});
+  if(meta.palaceNoticeV2)return;
+  meta.palaceNoticeV2=true;
+  const prior=(s.plots||[]).filter(p=>p?.id).map(p=>p.id);
+  meta.seenMain=[...new Set([...(meta.seenMain||[]),...prior])];
+  meta.palaceNoticeSeen=palaceExtraNotices(s,{baseline:true}).map(q=>q.id);
+}
+function persistCurrent(){
+  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}
+  catch(e){toast('当前进度写入失败，请手动备份')}
+}
+function readSave(data,allowBare=false){
+  const s=data?.state??(allowBare?data:null);
+  if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
+  const records=data.history??[];
+  if(!Array.isArray(records)||records.some(h=>!h||typeof h!=='object'||Array.isArray(h)))throw new Error('存档历史格式异常');
+  const start=data.xunStart;
+  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
+}
+function loadCurrent(){
+  try{return readSave(JSON.parse(localStorage.getItem(SV.cur)))}catch(e){return null}
+}
+function restoreSave(p){
+  const next=normalizeState(p.state);
+  removeCompletedPlotItems(next);
+  syncPregRate(next.protagonist.attributes);
+  localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history,xunStart:p.xunStart}));
+  cancelInFlight();
+  state=next;
+  history=p.history;
+  safePoint=p.xunStart||cloneGameData({state,history});
+}
 function saveToSlot(i,auto){
   if(!state)return false;
   const log=(history.length&&history[history.length-1].log)||state.lastNode||'';
-  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history}));return true}
+  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:auto?undefined:safePoint}));return true}
   catch(e){return false}
 }
 function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把本机当前进度复制进手动档
   try{
-    const p=JSON.parse(localStorage.getItem(SV.cur)||'null');
+    const p=loadCurrent();
     if(!p||!p.state)return false;
     const log=(p.history&&p.history.length&&p.history[p.history.length-1].log)||p.state.lastNode||'';
-    localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,state:p.state,history:p.history||[]}));
+    localStorage.setItem(key,JSON.stringify({savedAt:Date.now(),turn:p.state.turn,log,...p}));
     return true;
   }catch(e){return false}
 }
 function loadFromSlot(key){
-  try{const p=JSON.parse(localStorage.getItem(key));if(!p||!p.state)return false;
-    state=normalizeState(p.state);history=p.history||[];
-    persistCurrent();return true}catch(e){return false}
+  try{restoreSave(readSave(JSON.parse(localStorage.getItem(key))));return true}catch(e){return false}
 }
 const HAREM_TITLE_WORDS=['皇贵妃','贵妃','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','贤妃','良妃','淑妃','德妃','妃','嫔','贵人','美人','才人','宝林','常在','答应','选侍','更衣','采女','官女子'];
 function npcRealName(n,used){ // 旧档里「姓+位份」的称谓补一个稳定本名；已是本名的原样返回
@@ -173,13 +227,13 @@ function recoveredNpcShell(name,rank,known){
 }
 function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回捞同局快照，再按世界账本补最小档案
   let best=null,bestN=0;
-  try{
-    for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
+  for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
+    try{
       const raw=JSON.parse(localStorage.getItem(key)||'null'),cs=raw&&raw.state,cn=cs&&cs.npcs;
       if(!sameNpcArchive(s,cs)||!cn||typeof cn!=='object'||Array.isArray(cn))continue;
       const n=Object.keys(cn).length;if(n>bestN){best=cn;bestN=n}
-    }
-  }catch(e){console.warn('[人物档案] 回捞快照失败',e)}
+    }catch(e){console.warn('[人物档案] 回捞快照失败',key,e)}
+  }
   if(bestN){s.npcs=JSON.parse(JSON.stringify(best));return bestN}
   const npcs=s.npcs||(s.npcs={}),world=s.world||{},rels=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
   const add=(name,rank,known=true)=>{name=String(name||'').trim();if(name&&!npcs[name])npcs[name]=recoveredNpcShell(name,rank,known)};
@@ -210,6 +264,7 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   return Object.keys(npcs).length;
 }
 function normalizeState(s){
+  normalizeProtagonistRank(s);
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
   if(!npcRegistryOk)repairNpcRegistry(s);
@@ -234,9 +289,8 @@ function normalizeState(s){
     for(const id in s.npcs){const n=s.npcs[id];if(n&&n.rank)secretAssignS(s,id,((n.profile||{}).traits)||[])}
   }
   { // 旧档把妃嫔池秘密错发给帝的，换发帝专用池：只换未掌握的（玩家已见过的留在账上，不改口）
-    const wEmp=String((((s||{}).world||{}).emperor)||{}).name||'';
     const empKeys=[...new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})])]
-      .filter(k=>EMPEROR_ID_RE.test(String(k).trim())||(wEmp&&String(k)===wEmp));
+      .filter(k=>isEmperorInSave(s,k));
     for(const k of empKeys){
       const foreign=(s.secrets||[]).filter(x=>x.who===k&&!x.learned&&!SECRET_POOL_EMPEROR.some(p=>p.text.split('{w}').join(k)===x.text));
       if(!foreign.length)continue;
@@ -268,6 +322,7 @@ function normalizeState(s){
       n.spy.risk=Math.max(1,Math.min(95,Number(n.spy.risk)||6));
       n.spy.since=Math.max(0,Number(n.spy.since)||0);
     }else delete n.spy;
+    n.fear=npcFearOf(n,id); // 仅为未记载忌惮的旧人物建立稳定初值
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
@@ -288,7 +343,6 @@ function normalizeState(s){
     }
   }
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
-  ensureFactions(s); // 派系账：由 world.factionLeaders 与人物归属折回；新档补领袖与成员
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
   s.world=(s.world&&typeof s.world==='object')?s.world:{};
   if(s.world.emperor!=null&&typeof s.world.emperor!=='object')delete s.world.emperor; // 旧档脏数据兜底
@@ -319,6 +373,7 @@ function normalizeState(s){
   }
   delete at['心机'];delete at['野心'];
   sanitizeAttrs(at); // 交际／手段撤除，威望并入忌惮，孕率＝体质一半
+  ensureFactions(s); // 等主控忌惮归一后，再按成员数值重算派系实力
   // 行囊迁移：旧分类 items → 统一 inventory（名/件数/备注/可否典卖）
   if(!Array.isArray(s.inventory)){
     s.inventory=[];
@@ -332,8 +387,8 @@ function normalizeState(s){
     }
     if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
-  s.inventory=s.inventory.filter(it=>it&&it.name&&!isRemovedFabric(it));
-  if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>!isRemovedFabric(it));
+  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&!isRemovedFabric(it));
+  if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
   if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
@@ -382,9 +437,8 @@ function normalizeState(s){
   if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
-  if(s.disguise&&typeof s.disguise==='object'){ // 易容：只在本旬有效；旧档或跨旬残留一律作废
-    if(!s.disguise.name||Number(s.disguise.turn)!==Number(s.turn))delete s.disguise;
-  }else if(s.disguise)delete s.disguise;
+  delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果
+  if(!cityTripActive(s))delete s.outsidePalace;
   if(!s.readMindV1)s.readMindV1=true; // 读心笺已入常备货架，由 refreshShop 统一上架
   refreshShop(s); // 商城货色按旬轮换：旧档读入即对齐到当前轮次与新版价目
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
@@ -393,6 +447,7 @@ function normalizeState(s){
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
   if(!selectedPlayerAvatar(s.protagonist))delete s.protagonist.avatar;
   initFamilyHouse(s);
+  initPalaceNotices(s);
   syncFamilySisterFaction(s);
   normalizeDisplays(s);
   hospitalState(s);
@@ -433,7 +488,7 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 行囊九栏：作品|剧情|食品 + 六类材料
+const ITEM_TABS=[['work','作品'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
 function isRemovedFabric(it){
@@ -451,27 +506,30 @@ function materialBagOf(it){ // 小块布与绣线归绣物
   if(kind==='食')return 'ingredient';
   const meta=craftInferMat(it&&it.name,it&&it.note);
   if(meta)return materialBagOf({name:it.name,matKind:meta.kind,matTags:meta.tags});
-  return 'embroidery'; // 认不出细类的杂料归绣物，九栏都落得下
+  return 'embroidery'; // 认不出细类的杂料归绣物，也有归处
 }
-function itemBagOf(it){ // 九栏归类：每件物品入库时都写 bag，界面直接按栏放
+function isPointShopProp(it){
+  return !!it&&(it.src==='商城购入'||(!it.crafted&&!it.mat&&!it.cook&&Object.hasOwn(SHOP_CATALOG,it.name)));
+}
+function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';
   if(!it)return bag;
-  if(it.crafted)bag='work';
+  if(isPointShopProp(it))bag='prop';
+  else if(it.crafted)bag='work';
   else if(it.mat)bag=materialBagOf(it);
   else if(it.cook||/食物|吃食/.test(String(it.kind||it.category||'')))bag='food';
-  else if(SHOP_BAG_KIND[it.name])bag=SHOP_BAG_KIND[it.name];
   else if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(String(it.name||''))&&ITEM_FOOD_RE.test(String(it.name||'')))bag='food';
   it.bag=bag;
   return bag;
 }
 function itemKindOf(it){return itemBagOf(it)}
-function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；分类落到九栏之一
+function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
   if(it.cook){ // 小厨房菜式：入食品栏，可吃可赠可典当；词条由下厨接口生成，不再按名字猜
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
-    if(!it.crafted&&!it.mat){ // 净材料：先认材料库，再按名字推断
+    if(!it.crafted&&!it.mat&&!isPointShopProp(it)){ // 净材料：先认材料库，再按名字推断
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
       else{
@@ -527,11 +585,13 @@ function removeCompletedPlotItems(s){
   s.inventory=s.inventory.filter(it=>!removed.has(it));
   if(s===state)acquiredThisTurn=acquiredThisTurn.filter(it=>!removed.has(it));
 }
-function addToInventory(list){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||isRemovedFabric(raw))continue;
+    if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
+    if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
     delete it.displayed;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;

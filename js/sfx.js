@@ -17,16 +17,16 @@ const Sfx=(function(){
     if(loading)return loading;
     const c=ensureCtx();if(!c)return Promise.resolve(null);
     loading=fetch(SRC)
-      .then(r=>r.arrayBuffer())
+      .then(r=>{if(!r.ok)throw new Error('音效未载入');return r.arrayBuffer()})
       .then(ab=>new Promise((res,rej)=>c.decodeAudioData(ab,res,rej)))
       .then(b=>{buf=b;return b})
-      .catch(()=>null);
+      .catch(()=>null)
+      .finally(()=>{loading=null});
     return loading;
   }
   function fire(){
-    const c=ensureCtx();if(!c||!buf)return;
+    const c=ctx;if(!c||!buf||c.state!=='running')return;
     try{
-      if(c.state==='suspended')c.resume().catch(()=>{});
       const src=c.createBufferSource();src.buffer=buf;
       const g=c.createGain();g.gain.value=VOLUME;
       src.connect(g);g.connect(c.destination);src.start(0);
@@ -37,7 +37,15 @@ const Sfx=(function(){
     const now=Date.now();
     if(now-lastAt<45)return; // 连点只留一声
     lastAt=now;
-    if(buf)fire();else load().then(()=>{if(enabled&&buf)fire()});
+    const c=ensureCtx();if(!c)return;
+    if(c.state==='running'&&buf){fire();return}
+    // iOS 需要在点按当下解锁音频，等下载或解码完成再解锁会错过这次手势。
+    let resumed;
+    try{resumed=c.state==='running'?Promise.resolve():c.resume()}
+    catch(e){return}
+    Promise.all([resumed,load()]).then(()=>{
+      if(enabled&&lastAt===now)fire();
+    }).catch(()=>{});
   }
   function setEnabled(on){enabled=!!on}
   document.addEventListener('click',function(e){
@@ -47,7 +55,6 @@ const Sfx=(function(){
     play();
   },true);
   // 首次交互前把音频读进来，减少第一声的延迟
-  ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{const c=ensureCtx();if(c&&c.state==='suspended')c.resume().catch(()=>{});load()},{once:true,capture:true,passive:true}));
   try{load()}catch(e){}
   return {play,setEnabled,isEnabled:()=>enabled,get volume(){return VOLUME},get lastPlayedAt(){return lastAt},get ready(){return !!buf}};
 })();

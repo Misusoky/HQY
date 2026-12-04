@@ -377,6 +377,10 @@ function pendingSimilar(a,b){
   if(short&&hit>=2&&hit/short>=0.5)return true;
   return pendingLCS(x,y)>=4;
 }
+const HEQIN_LETTER_ID='heqin-letter-rules', HEQIN_LETTER_TITLE='雁国家书递送章程';
+function heqinPendingMatches(text,s=state){
+  return s?.openingRoute?.id==='heqin'&&/(?:[雁燕]国.{0,8}家书.{0,16}(?:递送|章程)|家书.{0,5}章程|两国书信.{0,5}分开递送|打听[雁燕]国下一封家书会由谁送进宫)/.test(String(text||''));
+}
 function pendingWaitFromText(text){
   const m=String(text||'').match(/([1-3一二两三])\s*旬后/);
   if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
@@ -397,7 +401,64 @@ function pendingExact(target,s=state){
   const rows=s?.pending||[];
   if(raw)return rows.find(x=>x.id===raw)||null;
   if(!t)return null;
-  return rows.find(x=>x.id===t||pendText(x)===t)||null;
+  return rows.find(x=>x.id===t||pendText(x)===t)||
+    (heqinPendingMatches(t,s)?rows.find(x=>x.id===HEQIN_LETTER_ID):null)||null;
+}
+const PENDING_ITEM_KINDS={
+  '绣件':/绣样|绣件|绣品|绣物|绣作|缂丝|绣帕|绣香囊/,
+  '书画':/书画|字帖|字画|画作|画卷|墨宝|书法/,
+  '香品':/香品|成香|香丸|香方|线香|熏香/,
+  '药品':/药品|药丸|药剂|丸散|丹药|药膏|汤药/,
+  '花作':/花作|花艺|插花|花束|花篮/,
+  '吃食':/吃食|菜肴|饮食|食盒|糕点|点心|供品/,
+  '成品':/成品|手作|手工|制成之物/,
+  '物品':/物件|物品|献物|供物|贡物|礼品|礼物|信物|凭证|证物|贺礼/
+};
+function normalizePendingDelivery(raw){
+  if(raw===null||raw===false)return false;
+  if(!raw||typeof raw!=='object')return undefined;
+  const name=typeof raw.name==='string'?raw.name.trim().slice(0,60):'';
+  const kind=Object.hasOwn(PENDING_ITEM_KINDS,raw.kind)?raw.kind:'';
+  return name?{name}:kind?{kind}:undefined;
+}
+function pendingDeliveryOf(item){
+  if(!item)return null;
+  const data=item.work||item;
+  if(data.due!=null)return null; // 听回话不要求重交
+  const specified=normalizePendingDelivery(data.delivery);
+  if(specified!==undefined)return specified||null;
+  const step=String(data.next||pendText(item)).trim();
+  if(!data.next&&/可备|不妨备|有意可/.test(step))return null;
+  // 旧档只认下一步里明确的交付；「打听献物规矩」不应拦成必须交东西。
+  if(/^(?:先)?(?:打听|询问|问清|问问|商议|查看|查找|探听|拟|写)/.test(step)&&!/[，,；;。](?:再|后|并)?(?:呈|交|递|献|送)/.test(step))return null;
+  if(!/递进|递交|递给|呈交|呈给|呈上|上呈|上献|献上|进献|奉上|交(?:给|到|付|上|验|差)|送(?:给|去|到|上|交)|提交|献[物礼]|备[献贡供]物/.test(step))return null;
+  const named=step.match(/(?:递交|递给|呈交|呈上|上献|献上|进献|奉上|交付|交上|提交|送交)\s*[「《“]([^」》”]{1,36})[」》”]/)||
+    step.match(/[「《“]([^」》”]{1,36})[」》”]\s*(?:递进|递交|递给|呈交|呈给|呈上|上献|送给|送交|交给)/);
+  if(named)return {name:named[1]};
+  const kind=Object.keys(PENDING_ITEM_KINDS).find(k=>PENDING_ITEM_KINDS[k].test(step));
+  return kind?{kind}:null;
+}
+function pendingDeliveryLabel(d){return d?.name||d?.kind||'物品'}
+function pendingDeliveryChoices(delivery,s=state){
+  if(!delivery)return [];
+  const kind=delivery.kind, name=delivery.name;
+  return (s?.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>{
+    if(!it||!it.name||!(Number(it.count)>0)||it.durable||it.displayed||it.equipped)return false;
+    if(name)return it.name===name;
+    if(craftIsMaterialItem(it)||it.mat||it.pawned)return false;
+    const desc=[it.name,it.category,it.bagCat].filter(Boolean).join(' ');
+    const cat=String(it.category||'');
+    if(kind==='物品')return true;
+    if(kind==='成品')return !!(it.crafted||it.cooked||it.studio||PENDING_ITEM_KINDS.成品.test(desc));
+    const kindCat={'绣件':'绣','书画':'书画','香品':'香','药品':'药','花作':'花','吃食':'食'};
+    return (kindCat[kind]===cat)||(kind==='吃食'&&!!it.cooked)||!!PENDING_ITEM_KINDS[kind]?.test(desc);
+  });
+}
+function pendingDeliveryPrompt(delivery){
+  if(!delivery)return '';
+  const it=delivery.it, label=pendingDeliveryLabel(delivery.need);
+  const desc=[it.quality,it.category,it.description].filter(Boolean).join(' · ').slice(0,110);
+  return '\n【玩家已选交物】本场只可递出行囊里这 1 件「'+it.name+'」'+(desc?'（'+desc+'）':'')+'，对应「'+label+'」。不得另造同名物、替玩家选别物、凭空造荐帖或写成自动获接纳。按场面如实演是否收下：顶层 pendingOutcome.accepted 必须是布尔值；真正收下才写 true，拒收、材料不合、门帖不足或尚未交到经手人均写 false。前端只在收下时扣这一件。';
 }
 function pendingRecord(item,update,turn=state?.turn||0){
   if(!item||!update)return;
@@ -408,16 +469,45 @@ function pendingRecord(item,update,turn=state?.turn||0){
   const due=(status==='waiting'||wait)?turn+(wait||1):Number.isInteger(update.due)?update.due:undefined;
   const note=String(update.note||'').trim().slice(0,120);
   const next=typeof update.next==='string'?update.next.trim().slice(0,90):undefined;
-  if(!note&&next===undefined&&due===undefined&&status!=='progress')return;
+  const delivery=normalizePendingDelivery(update.delivery);
+  if(!note&&next===undefined&&due===undefined&&delivery===undefined&&status!=='progress')return;
   if(w||due!==undefined){
-    item.work=w||{note:item.note||'',next:item.next||'',due:null};
-    delete item.note;delete item.next;
+    item.work=w||{note:item.note||'',next:item.next||'',due:null,delivery:item.delivery};
+    delete item.note;delete item.next;delete item.delivery;
   }
   const data=item.work||item;
   if(note)mergePendingNote(item,note);
-  if(next!==undefined)data.next=next;
+  if(next!==undefined){data.next=next;if(delivery===undefined)delete data.delivery;}
+  if(delivery!==undefined)data.delivery=delivery;
   if(item.work&&(due!==undefined||status==='progress'||update.due===null))data.due=due??null;
   item.touch=turn;item.staleMiss=0;
+}
+function repairHeqinPending(s){
+  if(s?.openingRoute?.id!=='heqin')return;
+  const rows=s.pending||[];
+  const originals=rows.filter(x=>x.id===HEQIN_LETTER_ID||heqinPendingMatches(pendText(x),s));
+  if(!originals.length)return;
+  const main=originals.find(x=>x.id===HEQIN_LETTER_ID)||originals.find(x=>x.work)||originals[0];
+  const oldTitle=pendText(main);
+  const hasCanonical=main.id===HEQIN_LETTER_ID||oldTitle===HEQIN_LETTER_TITLE;
+  main.id=HEQIN_LETTER_ID;main.t=HEQIN_LETTER_TITLE;
+  if(!hasCanonical){
+    const detail=main.work||main;
+    if(!detail.next)detail.next=oldTitle;
+  }
+  // 旧档里只有这条和亲待办已经着手，且另条明确是同一章程或单写「等待御前回话」时才折叠。
+  const follow=rows.filter(x=>x!==main&&(originals.includes(x)||(main.work&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(x)))));
+  for(const x of follow){
+    const d=x.work||x, text=pendText(x);
+    const wait=pendingWaitFromText(d.next||text);
+    const due=Number.isInteger(d.due)?d.due:wait?(Number.isInteger(x.touch)?x.touch:s.turn||0)+wait:undefined;
+    pendingRecord(main,{note:d.note||text,next:d.next||(wait?text:undefined),due},s.turn||0);
+  }
+  if(!hasCanonical&&!follow.length){
+    const wait=pendingWaitFromText(oldTitle);
+    if(wait&&main.work?.due==null)pendingRecord(main,{next:oldTitle,due:(Number.isInteger(main.touch)?main.touch:s.turn||0)+wait},s.turn||0);
+  }
+  s.pending=rows.filter(x=>!follow.includes(x));
 }
 function mergePendingNote(item,text){ // 把同一件事的新进展并进原条目，不另立一条
   const add=String(text||'').trim();if(!item||!add)return;
@@ -441,10 +531,11 @@ function pendingHintsOf(item){ // 一条待办自带的下一次动作/进展：
 }
 function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读档时并成一条（保留在办的那条）
   if(!s||!Array.isArray(s.pending))return;
+  repairHeqinPending(s);
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>x.id&&item.id?x.id===item.id:pendingSimilar(pendText(x),t));
+    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.spyLeverage&&!item.spyLeverage&&pendingSimilar(pendText(x),t));
     if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
@@ -470,7 +561,11 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   const like=!data&&(state.pending.find(x=>!x.id&&pendingSimilar(pendText(x),t))||
     state.pending.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))));
   if(like){mergePendingNote(like,t);return false}
-  const item={t:t.slice(0,80),touch:Number(state.turn)||0,staleMiss:0};
+  const item={t:t.slice(0,80),touch:Number(state.turn)||0,createdTurn:Number(state.turn)||0,staleMiss:0};
+  if(heqinPendingMatches(t)){
+    item.id=HEQIN_LETTER_ID;item.t=HEQIN_LETTER_TITLE;
+    if(!data&&t!==item.t)pendingRecord(item,{next:t,wait:pendingWaitFromText(t)});
+  }
   if(data)pendingRecord(item,data);
   state.pending.push(item);
   return true;
@@ -478,6 +573,35 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
   return state?.npcs?.[who]?.lifeArc?.rankChanged?npcLifeName(who):who;
+}
+function normalizeSpyLeverage(raw){
+  if(!raw||typeof raw.npc!=='string'||typeof raw.fact!=='string'||!raw.npc.trim()||!raw.fact.trim())return null;
+  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,120),goal:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):''};
+}
+function spyLeverageDue(s,id){
+  const spy=s?.npcs?.[id]?.spy;
+  return !!(spy?.active&&Number(s.turn||0)-Math.max(Number(spy.since)||0,Number(spy.lastLeverage)||0)>=3);
+}
+function createSpyLeverage(s,id,text){
+  if(!spyLeverageDue(s,id)||typeof text!=='string')return null;
+  // Only use an observed report. Mere gossip, a prediction, or an ordinary daily action is not leverage.
+  const fact=text.split(/(?<=[。！？；])/).map(x=>x.trim()).find(x=>
+    x.length>=8&&!/听说|据说|传闻|传言|怀疑|也许|或许|恐怕/.test(x)&&
+    /(?:求.{0,9}(?:情|照应|留|准|庇护|宽限)|托.{0,12}(?:留任|说情|照应|求情|隐瞒)|(?:不愿|不肯|坚持|非要|务必).{0,20}(?:出宫|换人|撤|放|走|去|留下|分开)|(?:遮掩|瞒着|扣下|藏起|私下递|当面反对|改口拒绝|跪着求|不肯交|不肯走|不肯放|代为求情|做假|调包|栽赃|私自截|换了押记)|(?:妹妹|姊妹|亲眷|心腹).{0,16}(?:去留|出宫|被罚|留任|求情|受罚|限期))/u.test(x));
+  if(!fact)return null;
+  const spy=s.npcs[id].spy;
+  const clean=fact.slice(0,120),key=timelineTextKey(clean);
+  if(!key||key===timelineTextKey(spy.leverageFact))return null;
+  s.pending=s.pending||[];
+  if(s.pending.some(p=>p.spyLeverage?.npc===id&&timelineTextKey(p.spyLeverage.fact)===key))return null;
+  const turn=Number(s.turn)||0;
+  const base='把柄·'+dispName(id)+'：'+clean.replace(/[。！？；]$/,'').slice(0,26);
+  const title=s.pending.some(p=>pendText(p)===base)?base+'（'+xunNoOf(turn)+'旬）':base;
+  const item={id:'spy-leverage-'+id+'-'+turn,t:title,touch:turn,createdTurn:turn,staleMiss:0,
+    spyLeverage:{npc:id,fact:clean,goal:''}};
+  s.pending.push(item);
+  spy.lastLeverage=turn;spy.leverageFact=clean;
+  return item;
 }
 function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
@@ -487,12 +611,16 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
+      ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
+      ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
+      ...(normalizePendingDelivery(x.delivery)!==undefined?{delivery:normalizePendingDelivery(x.delivery)}:{}),
       ...(x.work&&typeof x.work==='object'?{work:{
         note:String(x.work.note||'').slice(0,120),next:String(x.work.next||'').slice(0,90),
-        due:Number.isInteger(x.work.due)?x.work.due:null
+        due:Number.isInteger(x.work.due)?x.work.due:null,
+        ...(normalizePendingDelivery(x.work.delivery)!==undefined?{delivery:normalizePendingDelivery(x.work.delivery)}:{})
       }}:{})
     });
   }
@@ -505,13 +633,13 @@ function pendingDelta(patch){
 }
 function applyPendingPatch(patch){
   const {add,update,remove}=pendingDelta(patch);
-  const gone=new Set(remove.map(x=>pendingExact(x)).filter(Boolean));
+  const gone=new Set(remove.map(x=>pendingExact(x)).filter(x=>x&&!x.spyLeverage));
   for(const u of update){
-    const item=pendingExact(u);if(item&&!gone.has(item))pendingRecord(item,u);
+    const item=pendingExact(u);if(item&&!item.spyLeverage&&!gone.has(item))pendingRecord(item,u);
   }
   for(const x of add){
     const text=pendText(x).trim();
-    if(text&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
+    if(text&&!pendingExact(x)?.spyLeverage&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
   }
   if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
 }
@@ -543,7 +671,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
   const staleAll=eligible.filter(p=>!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
-  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
+  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&!x.spyLeverage&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
@@ -591,7 +719,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给两项接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
-  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch。不要写成虚惊一场，也不要让出手的人无代价退走。');
+  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch。不按按钮判输赢；没有演出胜负时可以暂时停住。');
   { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
     const activeNow=activePlots();
     if(activeNow.length){
@@ -893,7 +1021,7 @@ function fearTick(){ // 每旬一次的威势消长：位份地板托底，久�
   let nv=before;
   if(before<floor)nv=Math.min(floor,before+(floor-before>=12?2:1));
   else if(before>floor+30)nv=before-1;
-  if(nv!==before)at['忌惮']=clamp01_100(nv);
+  if(nv!==before){at['忌惮']=clamp01_100(nv);recalcFactionPower(state)}
   const t0=presenceFear(before).label,t1=presenceFear(at['忌惮']).label;
   if(before!==nv&&t0!==t1){
     chronicleAdd(`宫中看你的眼光变了：忌惮 ${Math.round(at['忌惮'])}（${t1}）`);
@@ -957,20 +1085,66 @@ function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'
 function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}   // 对帝、太后、皇后及位份高于己者
 function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}   // 对平级、低于己者与宫人
 function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0,1):''}
-function consortTitleOf(name,rank){
-  const t=rankTitleOf(rank)||String(rank||'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'');
-  if(t==='皇后'||t==='皇贵妃')return t; // 中宫与副后不冠姓
+function rankWithoutGrade(rank){
+  return String(rank||'').trim().replace(/（.*?）$/,'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'').trim();
+}
+function protagonistRankParts(s){
+  const p=s?.protagonist||{},rank=String(p.rank||'').trim(),bare=rankWithoutGrade(rank);
+  const epithet=Object.hasOwn(p,'rankEpithet')?String(p.rankEpithet||'').trim()
+    :(s?.openingRoute?.id==='heqin'||bare===HEQIN_TITLE?HEQIN_EPITHET:'');
+  const title=epithet&&bare.startsWith(epithet)&&RANK_ORDER.includes(bare.slice(epithet.length))
+    ?bare.slice(epithet.length):bare;
+  return {epithet,title,rank:title!==bare?rankWithGrade(title):rank};
+}
+function mindReadCourt(s,id){
+  const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
+  const myGrade=RANK_GRADE[me.title]||'',npcRank=String(npc.rank||'').trim();
+  const npcTitle=rankTitleOf(npcRank),npcGrade=RANK_GRADE[npcTitle]||'';
+  const comparable=!!(myGrade&&npcGrade&&!/太后/.test(npcRank));
+  const sameGrade=comparable&&myGrade===npcGrade;
+  return {
+    player:{name:p.name||'主控',rank:me.rank||'未定',epithet:me.epithet,title:me.rank?consortTitleOf(p.name,me.rank,me.epithet):'',isLow:myGrade?!addressIsHighRank(me.title):null},
+    npc:{name:npc.name||id,rank:npcRank||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcTitle):null},
+    npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':rankScoreOf(npcTitle)<rankScoreOf(me.title)?'低于主控':'高于主控'
+  };
+}
+function mindReadRankConsistent(text,court){
+  // 只拦截明确矛盾的断言，不凭“姐姐”等含糊称呼猜测，也不再请求模型。
+  const peer=/(?:你(?:与|和|同|跟)我|我(?:与|和|同|跟)你|你我|我俩|咱俩|我们(?:二人|俩)?)[，、 ]*(?:既|原|本|也|尚|如今|现在|今日|仍|俱|都|皆|同|是|为|居|属|身在|分属){0,8}(低位|高位|平级|同级|同阶|同品(?:级)?|位份相当|位分相当|品级相同|一样的位[份分])/;
+  const m=text.match(peer);
+  const historical=m&&/(?:从前|当年|昔日|那时|曾经|以前|旧日|入宫时|晋封前|未晋封时).{0,24}$/.test(text.slice(0,m.index));
+  if(m&&!historical){
+    if(m[1]==='低位'&&(court.player.isLow===false||court.npc.isLow===false))return false;
+    if(m[1]==='高位'&&(court.player.isLow===true||court.npc.isLow===true))return false;
+    if(!/^[低高]位$/.test(m[1])&&/^[低高]于主控$/.test(court.npcToPlayer))return false;
+  }
+  if(court.npcToPlayer==='低于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我低|低于我|不及我)|我的?(?:位[份分]|品级)(?:比你高|高于你)|你比我低一?阶|你在我之下/.test(text))return false;
+  if(court.npcToPlayer==='高于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我高|高于我)|我的?(?:位[份分]|品级)(?:比你低|低于你|不及你)/.test(text))return false;
+  return true;
+}
+function normalizeProtagonistRank(s){
+  if(!s?.protagonist)return;
+  const {epithet,rank}=protagonistRankParts(s);
+  s.protagonist.rank=rank;
+  if(epithet||Object.hasOwn(s.protagonist,'rankEpithet'))s.protagonist.rankEpithet=epithet;
+}
+function consortTitleOf(name,rank,epithet=''){
+  const t=rankTitleOf(rank)||rankWithoutGrade(rank);
+  if(t==='皇后')return t; // 中宫的正式称谓固定
+  const prefix=String(epithet||'').trim()||(rankWithoutGrade(rank)===HEQIN_TITLE?HEQIN_EPITHET:'');
+  if(prefix)return prefix+t;
+  if(t==='皇贵妃')return t; // 无独立封号的副后不冠姓
   return (consortSurname(name)||'')+t;
 }
 function addressBrief(s){
   if(!s||!s.protagonist)return '';
-  const p=s.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
-  const title=consortTitleOf(p.name,rank)||String(p.name||'主控');
-  return '【称呼·硬规则】主控位份「'+(rank||'未定')+'」，正式称谓「'+title+'」，宫人当面称「'+consortHonorific(rank)+'」（贵人及以下称小主，嫔及以上称娘娘；禁称「姑娘」，贵人及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。'+(high?'':'本档位份在嫔以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
+  const p=s.protagonist,{rank,epithet}=protagonistRankParts(s),high=addressIsHighRank(rank);
+  const title=consortTitleOf(p.name,rank,epithet)||String(p.name||'主控');
+  return '【称呼·硬规则】主控位份「'+(rank||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（贵人及以下称小主，嫔及以上称娘娘；禁称「姑娘」，贵人及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。'+(high?'':'本档位份在嫔以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
 }
 function sceneAddress(who){ // 本场对话双方的确切称呼
   if(!state||!state.protagonist)return null;
-  const p=state.protagonist,rank=String(p.rank||''),high=addressIsHighRank(rank);
+  const p=state.protagonist,{rank,epithet}=protagonistRankParts(state),high=addressIsHighRank(rank);
   const npc=(state.npcs||{})[who]||{};
   const emp=(typeof UI!=='undefined'&&UI.isEmperorId)?UI.isEmperorId(who):false;
   const npcRank=String(npc.rank||'');
@@ -978,7 +1152,7 @@ function sceneAddress(who){ // 本场对话双方的确切称呼
   const isDowager=/太后/.test(who);
   const servant=(typeof isServantWho==='function'&&isServantWho(who))||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
   const npcHigh=isQueen||isDowager||rankScoreOf(npcRank)>rankScoreOf(rank);
-  const title=consortTitleOf(p.name,rank);
+  const title=consortTitleOf(p.name,rank,epithet);
   let callMe,iCall;
   if(emp){callMe='人前称「'+title+'」，私下可称名或「你」';iCall='陛下'}
   else if(isDowager){callMe=title||'主控';iCall='太后娘娘'}
@@ -1015,6 +1189,29 @@ function pruneInventedConsorts(s){
     for(const f of (s.factions||[]))if(Array.isArray(f.members))f.members=f.members.filter(m=>m!==id);
   }
 }
+// 关系已缓和、位份不占优、又惮于主控：非主线旧图谋不硬着头皮发动。
+function schemeHostReluctant(s,who){
+  const registry=s?.npcs||{},links=s?.relationships||{};
+  const n=registry[who]||Object.values(registry).find(x=>x&&(x.name===who||x.realName===who));
+  if(!n)return false;
+  const rel=links[who]??links[n.name]??links[n.realName];
+  const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
+  if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
+  return rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&
+    rankScoreOf(rank)<=rankScoreOf(me.rank);
+}
+function sceneConflictContinuity(s,who='',authorized=false){
+  const aid=who?schemeHostReluctant(s,who):false;
+  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现').slice(-5)
+    .map(p=>[p.title,p.note].filter(Boolean).join('：').slice(0,120));
+  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&sc.result!=='stood-down'&&sc.firedTurn!=null)
+    .slice(-4).map(sc=>[sc.who,sc.methodName||sc.aim,sc.method==='accounts'?'旧份例争端':''].filter(Boolean).join('·'));
+  return '\n【冲突连续性】旧案不换个人再演一遍。若提已发生的发难，须承认上次结果；只有现场已给出的新证据或具体新利害才可推进，不得捏造。'+
+    (authorized?'本场可演前端指定的那件冲突，但不能把已处理过的文书、扣信、对份例换个角色当新案。必要时用同一类手段的全新事件。':
+      '普通来访、闲聊、同路与调停不是发难入口；没有明确敌对事件时，不把来访者写成挟人递话、替别人审问、拿旧事逼主控。')+
+    (aid&&!authorized?'此人与主控已有至少30好感，位份不占优且主控有威势：若无已记录的新过节，把态度落实为尊重、给退路或平等商量，不得凭空加威胁。':'')+
+    ([...closed,...recent].length?'\n已处理的旧事（仅用于连续性，不等于眼前人物亲知）：'+[...closed,...recent].join('；'):'');
+}
 function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
   const me=rankScoreOf((s.protagonist||{}).rank);
   const npcs=s.npcs||{};
@@ -1024,7 +1221,7 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
     const r=s.relationships[who];
     if(!r||typeof r!=='object')continue;
     if(/皇帝|太后|皇后/.test(who))continue; // 帝后太后另有线，不入暗流
-    if(supplyFaction(s,who)?.supplyTruce)continue;
+    if(supplyFaction(s,who)?.supplyTruce||schemeHostReluctant(s,who))continue;
     const v=Number(r.value);
     const hate=r.type==='仇恨';
     const depth=String(((npcs[who]||{}).profile||{}).depth||'初识');
@@ -1046,16 +1243,17 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
 }
 function schemeMethodFor(s){
   const hasPearl=(s.inventory||[]).some(x=>x&&x.name==='避毒珠'&&x.durable!==false&&x.equipped!==false);
-  if(s.pregnancy&&!hasPearl)return SCHEME_METHOD_BY_ID.medicine; // 避毒珠在身：药食这条路先不走
+  const turn=Number(s.turn)||0;
+  const used=new Set((s.schemes||[]).filter(sc=>sc&&sc.result!=='stood-down'&&(!sc.done||(sc.resolvedTurn!=null&&turn-Number(sc.resolvedTurn)<4))).map(sc=>sc.method));
+  if(s.pregnancy&&!hasPearl&&!used.has('medicine'))return SCHEME_METHOD_BY_ID.medicine;
   const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
   const pool=favor>=65
     ?['steal','rumor','frame','medicine']
     :(rankScoreOf((s.protagonist||{}).rank)>=9?['frame','steal','rumor','divide']:['rumor','divide','frame','steal']);
-  let usable=hasPearl?pool.filter(id=>id!=='medicine'):pool;
+  let usable=pool.filter(id=>!used.has(id)&&(!hasPearl||id!=='medicine'));
   if(guardOn('藏锋匣',s))usable=usable.filter(id=>id!=='frame'); // 匣有暗层：栽赃的物证送不进来，换别的路
   if(guardOn('敛息佩',s))usable=usable.filter(id=>id!=='rumor'); // 人不起眼，放话也难钉死在你身上
-  if(!usable.length)usable=pool;
-  return SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]||SCHEME_METHODS[1];
+  return usable.length?SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]:null;
 }
 function schemeSeverity(s,who){
   let sev=1;
@@ -1072,11 +1270,12 @@ function addSchemePlot(s,sc){
 }
 function spawnScheme(s,who,method){
   if(!s||!who)return null;
+  const m=method||schemeMethodFor(s);
+  if(!m)return null; // 没有不重复的普通手段，就让本旬安静过去
   if(!s.npcs)s.npcs={};
   if(!s.npcs[who])s.npcs[who]={known:true,metAt:fmtTime(),name:who,realName:'',rank:rankTitleOf(who),faction:'',age:null,
     profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:{'当前目标':String((s.npcGoalCards||{})[who]||'')}}; // 旧档缺档：先立一份能演的最小档案
   secretAssignS(s,who,[]); // 补上隐秘账
-  const m=method||schemeMethodFor(s);
   const now=xunSerial(s.time);
   const clueAt=now+1; // 起念次旬即见征兆
   const fireAt=clueAt+(m.id==='accounts'?1:1+Math.floor(Math.random()*2));
@@ -1173,7 +1372,7 @@ function fanSupplyHost(s){
   const rival=fanHostileFactions(s)[0];
   if(rival)return rival.leader;
   if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone)))return '';
-  return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce)||
+  return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce&&!schemeHostReluctant(s,w))||
     Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管')||'内务府管事';
 }
 const SUPPLY_EVIDENCE_COST=10;
@@ -1217,6 +1416,42 @@ function supplyCasePenalty(sc,now){
   sc.fireAt=now; // 再给一旬翻案，逾期归档
   updateSupplyPlot(state,sc);
   chronicleAdd('份例账上的栽赃：内务府暂扣份例核查权，留待申辩。');
+}
+const SUPPLY_HEARING_ROUTES=Object.freeze({
+  clear:{
+    goal:'提交副册，洗清冒领嫌疑', standard:'指出两册的押记为何对不上，并明确请撤掉自己名下的冒领指控。无需指认幕后授意者。',
+    question:'副册已经在案上。请说清这两处押记有什么不同，你要内务府作何处置？',
+    options:['领用簿上的押记与库房副册不同。请先对验两册，查清实领人，再撤掉我名下这笔冒领。','先不指认任何人，请把库房副册当面翻到这一笔，我愿就着两册解释。']
+  },
+  peace:{
+    goal:'凭证词私下对质，换对方撤告', standard:'用副册和已签的证词指出经手环节，并提出对方能接受、可落实的撤告条件。不能把证人没说过的话当实据。',
+    question:'经手人肯画押，但还要回值房当差。你准备怎么用这份证词，又要对方答应什么？',
+    options:['请先保全经手人的签字，不必四处传他的名字。对方若肯交还凭据并当面撤告，我不把此事张扬出去。','我先问清对方肯让到哪一步。若只口头说不追究，领用簿上还是我的名字，这事就不能算了。']
+  },
+  expose:{
+    goal:'当众出示证据，查实授意者', standard:'用副册证明冒领不实，用经手人签证说明经手环节，用传令存根把授意者和冒领联系起来；请按可核实的证据处分。无证据的指控、空泛应付或离题不能成功。',
+    question:'两册和签证已经过手，传令存根也在案上。哪一件能证明冒领不是你做的，哪一件又能证明是谁授意？',
+    options:['请先对验领用簿与副册，证实绸缎不曾由我领走；再把经手人的签证与传令存根逐一对上签押，按案追究授意者。','不要让经手人先认错了事。请把签证和传令存根摆在一处，当众问清他奉谁的令、在哪一步改了领用簿。']
+  }
+});
+function supplyHearingRoute(sc,action,now,turn){
+  if(!Object.hasOwn(SUPPLY_HEARING_ROUTES,action)||!sc?.supply||sc.done||sc.clueAt>now)return null;
+  const c=sc.supply;
+  if(!c.ledger||!supplyCaseProgress(sc,now).hearing||c.hearingAttemptTurn===turn)return null;
+  if(action!=='clear'&&!c.witness)return null;
+  if(action==='expose'&&!c.order)return null;
+  return SUPPLY_HEARING_ROUTES[action];
+}
+function supplyHearingPlayerLines(lines){
+  return (lines||[]).filter(row=>row.who==='me'&&row.text&&!/^（(?:结束对证|结束对话)）$/.test(row.text))
+    .map(row=>String(row.text).slice(0,420)).slice(-15);
+}
+function supplyHearingVerdict(value,lines){
+  if(typeof value?.success!=='boolean'||typeof value.reason!=='string'||!value.reason.trim())return null;
+  const quote=typeof value.quote==='string'?timelineTextKey(value.quote):'';
+  const vague=/^(?:懂了|知道了|明白了|好的|好吧|就这样|无话可说|我没什么要说的|没什么好说的|请继续|我会仔细考虑|按规矩办|您看着办|我没意见|再想想|我不想说|你说了算|是呀|知道啦|没意见|我觉得没问题|就按你说的办|随便|告退|不想说|我没有意见)$/;
+  const exact=quote.length>=6&&quote.length<=90&&!vague.test(quote)&&lines.some(line=>timelineTextKey(line).includes(quote));
+  return {success:value.success&&exact,reason:filterText(value.reason).trim().slice(0,85)};
 }
 function finishSupplyCase(sc,action){
   const c=sc.supply,f=supplyFaction(state,sc.who);
@@ -1274,9 +1509,9 @@ function schemeClueLine(sc){
 function schemeFireLine(sc){
   const t=SCHEME_TARGET_TEXT[sc.target]||sc.target;
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
-  return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}
+  return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}${sc.pausedAt!=null?'此前这同一件事已经当面交锋过，但没有定论；续演这次的新动作，不把上一次的发难从头再演。':''}
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
-给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若败：${schemeCostText(sc)}；若胜：她的布置败露，须当众或暗中承担后果，不能全身而退。`;
+给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若确实败了才落损失：${schemeCostText(sc)}；若确实查实她的布置才算败露。未见后果就暂不定输赢。`;
 }
 function schemeBellLine(sc){
   return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
@@ -1285,6 +1520,12 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done||sc.supply)continue;
+    if(sc.firedTurn==null&&sc.pausedAt==null&&!sc.mainLine&&now>=sc.fireAt&&schemeHostReluctant(state,sc.who)){
+      sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
+      const plot=(state.plots||[]).find(p=>p.id===sc.id);
+      if(plot){plot.stage='已作废';plot.note='原先的风声没有闹到面前，此事已散。';}
+      continue;
+    }
     if(sc.stage==='布子'&&sc.method==='medicine'&&guardOn('玉髓杯')&&now<Number(sc.clueAt))sc.clueAt=now; // 玉杯验出毒：征兆当场显形，不再等下一旬
     if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
     if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
@@ -1382,12 +1623,69 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
   }
   return ch.filter(Boolean);
 }
-function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':'勉强挡下'))}
-function inferSchemeOutcome(p){
-  const blob=((p&&Array.isArray(p.changes)?p.changes:[]).join(' '))+' '+String((p&&p.narrative)||'');
-  if(/败露|挫败|反将|拿住|拆穿|化解/.test(blob))return 'win';
-  if(/得手|受损|失手|丢了|被夺|罚俸|降位|蒙冤/.test(blob))return 'lose';
-  return 'draw';
+function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':(result==='pending'?'暂未了结':'勉强挡下')))}
+function schemeSettlementRows(lines){
+  return (lines||[]).filter(r=>r&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
+}
+function schemeSettlementResult(p,lines,intrigue=null){
+  const result=String(p?.schemeOutcome||'').toLowerCase();
+  const quote=typeof p?.schemeEvidence==='string'?p.schemeEvidence.trim():'';
+  if(!/^(win|draw|lose|defuse)$/.test(result)||quote.length<6||quote.length>160)return 'pending';
+  const played=schemeSettlementRows(lines).filter(r=>['npc','narr'].includes(r.who)&&!r.rumor);
+  // 无人揭穿的收场不能凭一段新编的旁白反推大胜。撤回或实际受损可以在收场当场发生。
+  const rows=result==='win'?played:[...played,{text:String(p?.narrative||'')}];
+  const forms={
+    win:intrigue?/(?:撤回|收回|不再追究|不追究|撤掉|撤了|原物归还|还给了你|答应当场照办|当场交还|正式让出|正式辞去|断了往来|不再替.{1,16}(?:说话|作保|撑腰)|正式撤回支持|宣布退出|当场交付)|(?:答应|应下|同意).{0,22}(?:放人|留下|交还|归还|撤|作罢|另择|改为|退出|不再|任命|交给)|(?:免了|留下|交给|换掉|保全了)[^。！？；]{2,24}/:/(?:承认|招认|供出|认下|证实|查实|验出|查明)[^。！？；]{0,28}(?:栽赃|诬陷|做手脚|伪造|调包|动过手脚|刻意陷害|构陷|造假|冒记)|(?:栽赃|诬陷|调包|伪造|构陷|造假)[^。！？；]{0,18}(?:已查实|当场揭穿|被拆穿|被揭穿|有据可查)|(?:证据|原簿|证词|实据)[^。！？；]{0,18}(?:当场拆穿|当面对质证实|指实|证实)[^。！？；]{0,14}(?:栽赃|改簿|伪造|陷害|调包|做手脚)/,
+    defuse:/(?:收回|撤下|撤回|撤销|正式撤了|不再追究|已然作罢)[^。！？；]{0,16}(?:指控|罪名|控告|呈报|处罚|此案|此事|奏报)|(?:指控|控告|处分|案子)[^。！？；]{0,12}(?:正式撤下|已经撤回|已经撤销|就此作罢)/,
+    lose:/(?:当面|当场|已经)[^。！？；]{0,14}(?:查实是你|揭穿你在布局|证实是你布局)|(?:当场|已经|即刻|按旨)[^。！？；]{0,16}(?:降位|贬位|禁足|罚俸|没收|夺去|革了|逐出)|(?:收走|没收|夺去|扣下)[^。！？；]{0,16}(?:信物|银两|主控的|你的|私印|册封文书|差事)|(?:旨意|裁定|处分)[^。！？；]{0,16}(?:罚俸|降位|禁足|没收)/,
+    draw:/(?:已拦住|当场拦下|确实挡住)[^。！？；]{0,18}(?:呈报|扣押|搜查|搜宫|处分|带走)|(?:证物|匣子|步摇)[^。！？；]{0,18}(?:证实并非|查明并非|原物归还|还给了你)/
+  };
+  if(/(?:并未|尚未|还没|没有|未能|不能|不曾|恐怕|难说|兴许|可能|差点|只怕|要是|倘若|假如|如果|若是|若真|等到|待到|等查|待查|还需|再议|今后|改日)/.test(quote))return 'pending';
+  if(!forms[result].test(quote))return 'pending';
+  const qualifying=rows.some(row=>{
+    const text=String(row.text||'');
+    const at=text.indexOf(quote);
+    if(at<0)return false;
+    const lead=text.slice(0,at).split(/[。！？；]/).at(-1)||'';
+    return !/(?:听说|听闻|传闻|并未|不曾|尚未|还没|不是|没有|不能|若|倘|如果|要是|等查|待查|须先)/.test(lead);
+  });
+  return qualifying?result:'pending';
+}
+function intriguePublicLoss(p,lines,roles){
+  const side=p?.schemeImpactSide,quote=typeof p?.schemeImpactEvidence==='string'?p.schemeImpactEvidence.trim():'';
+  if(!['attacker','defender'].includes(side)||quote.length<8||quote.length>160)return '';
+  // Evidence is an observable loss, not merely a public allegation or an inferred emotion.
+  const impact=/(?:当众|在众人面前|众人|众妃|盟友|同席|皇后|太后|陛下|在场诸人)[^。！？；]{0,34}(?:不再附和|不再作保|不再替|当面划清|不肯作保|撤了差事|撤销差事|撤下职权|收回差事|不再支持|拒绝支持|撤回支持|退席不再作陪|改投|退出派系|断了往来|公开撤回|公开收回|当众改口|撤回了指控)/;
+  const id=roles?.[side];
+  const names=id==='player'?['主控','你',state?.protagonist?.name].filter(Boolean):
+    [id,state?.npcs?.[id]?.name,state?.npcs?.[id]?.realName].filter(Boolean);
+  if(!names.some(name=>quote.includes(name)))return '';
+  if(!impact.test(quote)||/听说|传闻|若|倘|可能|尚未|没有|还没|并未|不曾|假如/.test(quote))return '';
+  return schemeSettlementRows(lines).some(row=>!row.rumor&&['npc','narr'].includes(row.who)&&row.text.includes(quote))?side:'';
+}
+function settleIntrigueImpact(p,lines,{attacker,defender},result){
+  if(result==='pending')return '';
+  const side=intriguePublicLoss(p,lines,{attacker,defender});
+  const id=side==='attacker'?attacker:side==='defender'?defender:'';
+  if(!id||typeof applyIntrigueFearLoss!=='function')return '';
+  const lost=applyIntrigueFearLoss(state,id,8);
+  return lost?(id==='player'?'主控':dispName(id))+' 忌惮 −'+lost:'';
+}
+function intrigueVerdictPrompt(intrigue){
+  return intrigue
+    ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，私下让步也算，不能换目标。不认仅答应改日再议。draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
+    : '这是 NPC 对主控发难，攻方是对手，守方是主控。win 是前文已经查实或有人承认她的布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是对方得手，处罚或损失已经执行；其余用 pending。';
+}
+function deferSchemeAfterScene(sc){
+  if(!sc||sc.done)return;
+  const now=xunSerial(state.time);
+  sc.stage='布子';sc.result='pending';sc.firedTurn=null;sc.clueShown=true;
+  sc.pausedAt=now;sc.fireAt=now+2; // 保留原暗流，下旬不兜底扣罚，不立刻重演原来的发难。
+  const plot=(state.plots||[]).find(p=>p.id===sc.id);
+  if(plot){
+    plot.stage='进行中';plot.latest=sc.fireAt;plot.dueText=serialTimeText(sc.fireAt);
+    plot.note='这次交锋没有定论，原事仍未了。';
+  }
 }
 function resolveSchemeByModel(sc,result){ // 暗流结果由模型按玩家选择、局势与人设裁定：前端只落账，不掷骰、不代改数值
   if(!sc||sc.done)return;
@@ -1543,6 +1841,7 @@ function pruneFactionMembers(f,s){ // 尊卑不许倒置：帝、太后、皇后
   f.members=f.members.map(x=>String(x||'').trim()).filter(nm=>{
     if(!nm||nm===f.leader||seen.has(nm))return false;
     seen.add(nm);
+    if(npcOf(nm)?.dead){drop(nm);return false}
     if(/皇帝|皇上|太后|皇后/.test(nm)){drop(nm);return false}
     const sc=factionMemberRank(nm,s);
     if(sc>0&&ls>0&&sc>ls){drop(nm);return false}
@@ -1577,13 +1876,82 @@ function factionRelMix(f){ // 派系对主控的关系值：首领六成、相�
   const hit=ev.near*18+Math.max(0,ev.mid-ev.near)*4;
   return Math.max(-100,Math.min(100,Math.round(base-hit)));
 }
-function factionPowerOf(f,s){
-  const npcs=(s&&s.npcs)||{};
-  const lead=npcs[(f||{}).leader]||null;
-  const rk=lead?rankScoreOf(lead.rank):rankScoreOf((f||{}).leader);
-  const fav=lead?(Number(lead.favor)||0):0;
-  const mem=((f||{}).members||[]).length;
-  return clamp01_100(Math.round(12+Math.min(rk,18)*2+fav*0.2+mem*3));
+const FACTION_DISSOLVE_BELOW=50;
+function npcFearOf(n,id=''){
+  if(!n)return 0;
+  const stored=n.fear;
+  if(stored!==null&&stored!==undefined&&stored!==''&&Number.isFinite(Number(stored)))return clamp01_100(Number(stored));
+  const rank=rankScoreOf(n.rank||n.name||id);
+  // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
+  return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
+}
+function factionNpcKey(s,name){
+  if(!name)return '';
+  const npcs=s.npcs||{};
+  return Object.prototype.hasOwnProperty.call(npcs,name)?name:
+    Object.keys(npcs).find(id=>npcs[id]&&(npcs[id].name===name||npcs[id].realName===name))||'';
+}
+function factionPowerOf(f,s=state){
+  if(!f||!s)return 0;
+  if(f.fearDissolution)return f.fearDissolution.power;
+  const me=s.protagonist||{}, myName=String(me.name||'主控').trim();
+  const seen=new Set();
+  let total=0, player=false;
+  [f.leader,...(f.members||[])].forEach((name,i)=>{
+    if((i===0&&f.player)||name===myName||name==='player'){
+      if(!player)total+=clamp01_100(Number((me.attributes||{})['忌惮'])||0);
+      player=true;return;
+    }
+    const id=factionNpcKey(s,name), n=(s.npcs||{})[id];
+    if(!n||n.dead||/薨|病逝|殁/.test(String(n.health||n.state||''))||seen.has(id))return;
+    seen.add(id);total+=npcFearOf(n,id);
+  });
+  return total;
+}
+function recalcFactionPower(s=state){
+  if(!s||!Array.isArray(s.factions))return [];
+  const own=protagonistFactionOf(s);
+  const defeated=[];
+  for(const f of s.factions){
+    if(!f)continue;
+    f.power=factionPowerOf(f,s);
+    if(f.defunct||!f.leader||f.power>=FACTION_DISSOLVE_BELOW)continue;
+    f.defunct=true;
+    f.fearDissolution={power:f.power,at:xunSerial(s.time||{}),rival:!f.player&&f!==own};
+    factionClearStep(f);
+    f.stepNow=null;f.stepNext='';f.stepGoal='';
+    for(const p of s.plots||[])if(p?.stage==='进行中'&&p.factionId===f.name){
+      p.stage='已作废';p.note='该派系已瓦解，不再推进';p.touch=f.fearDissolution.at;
+    }
+    for(const n of Object.values(s.npcs||{}))if(n&&n.faction===f.name)n.faction='';
+    const note=`实力降至 ${f.power}，低于 50，已瓦解`;
+    f.notes=[...(f.notes||[]),{xun:s.time?fmtTime(s.time):'',text:note}].slice(-4);
+    if(s===state&&s.time)chronicleAdd(`${f.name}：${note}`);
+    defeated.push(f);
+  }
+  return defeated;
+}
+function applyIntrigueFearLoss(s,id,amount){
+  if(!s||!id)return 0;
+  const loss=Number(amount);
+  if(!Number.isFinite(loss)||loss<=0)return 0;
+  const n=id==='player'?null:(s.npcs||{})[factionNpcKey(s,id)];
+  if(id!=='player'&&(!n||n.dead))return 0;
+  const at=s.protagonist?.attributes;
+  if(id==='player'&&!at)return 0;
+  const before=n?npcFearOf(n,id):clamp01_100(Number(at['忌惮'])||0);
+  const after=clamp01_100(before-Math.round(loss));
+  if(n)n.fear=after;
+  else at['忌惮']=after;
+  recalcFactionPower(s);
+  return before-after;
+}
+function uniqueFactionName(base,s=state){
+  const names=new Set((s.factions||[]).map(f=>f.name));
+  if(!names.has(base))return base;
+  let i=2;
+  while(names.has(base+'·'+i))i++;
+  return base+'·'+i;
 }
 function playerFactionName(){ // 系名不能与已有的撞：先取所居宫殿，再退到姓氏
   const me=(state&&state.protagonist)||{};
@@ -1611,7 +1979,7 @@ function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系�
   for(const id in (state.npcs||{})){
     const n=state.npcs[id];if(!n||!n.known)continue;
     if(/皇帝|皇上|太后|皇后/.test(id))continue;
-    if(rankScoreOf(n.rank)<rankScoreOf('嫔'))continue;
+    if(rankScoreOf(n.rank)<rankScoreOf('嫔')||npcFearOf(n,id)<FACTION_DISSOLVE_BELOW)continue;
     if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))continue;
     if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
     const joined=(state.factions||[]).some(f=>f&&!f.defunct&&(f.leader===id||(f.members||[]).includes(id)||(f.members||[]).includes(n.name)));
@@ -1625,7 +1993,7 @@ function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系�
   const trait=normalizePersona((n.profile||{}).traits||[]).join('');
   const stance=/好胜|骄矜|果决|执拗|清傲/.test(trait)?'强硬':(/温厚|柔婉|淡泊/.test(trait)?'主和':'观望');
   const v=relValueOf(id);
-  const f={name:(String(n.realName||n.name||'某').charAt(0)||'某')+'氏一系',leader:id,stance,
+  const f={name:uniqueFactionName((String(n.realName||n.name||'某').charAt(0)||'某')+'氏一系',state),leader:id,stance,
     goal:wlPick(['自立门户，不再看人脸色','把人手拢住，好在六宫里说得上话','与中宫别一别苗头']),
     power:factionPowerOf({leader:id,members:[]},state),attitude:factionAttitudeFrom(v,stance),
     members:[],step:'',stepLine:'支线',stepGoal:'',lastMove:0,lastMoveKind:'',
@@ -1648,7 +2016,7 @@ function sanitizeFaction(raw,s){
     player:!!(raw.player||(me&&leader&&leader===me.name)), // 主控自领的一系：读档后仍要认得出来
     stance:FACTION_STANCES.includes(raw.stance)?raw.stance:'观望',
     goal:String(raw.goal||'').slice(0,40),
-    power:Number(raw.power)>0?clamp01_100(raw.power):0,
+    power:0,
     attitude:FACTION_ATTITUDES.includes(raw.attitude)?raw.attitude:'观望',
     members:Array.isArray(raw.members)?raw.members.map(x=>String(x)).filter(Boolean).slice(0,12):[],
     step:String(raw.step||'').slice(0,90),
@@ -1660,9 +2028,12 @@ function sanitizeFaction(raw,s){
     notes:Array.isArray(raw.notes)?raw.notes.slice(-4).map(n=>({xun:String((n&&n.xun)||'').slice(0,24),text:String((n&&n.text)||n||'').slice(0,90)})).filter(n=>n.text):[],
     supplyTruce:!!raw.supplyTruce,
     supplyChannelLost:!!raw.supplyChannelLost,
-    defunct:!!raw.defunct
+    defunct:!!(raw.defunct||raw.fearDissolution),
+    fearDissolution:raw.fearDissolution&&typeof raw.fearDissolution==='object'?{
+      power:Math.min(49,clamp01_100(Number(raw.fearDissolution.power)||0)),at:Number(raw.fearDissolution.at)||0,rival:raw.fearDissolution.rival===true
+    }:null
   };
-  if(!out.power)out.power=factionPowerOf(out,s);
+  out.power=factionPowerOf(out,s);
   if(!raw.attitude){
     const v=factionRelValue(out.leader,s);
     out.attitude=factionAttitudeFrom(v,out.stance);
@@ -1710,7 +2081,6 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
     }
     f.members=f.members.slice(0,12);
     pruneFactionMembers(f,s); // 皇后、太后、帝与位份高于领袖的人，不算成员
-    if(!f.power)f.power=factionPowerOf(f,s);
   }
   // 旧档兜底：仍无领袖的派系，从关系账里按位份高低认一位领头人（只改一次，之后以账上为准）
   const need=out.filter(f=>!f.leader);
@@ -1728,7 +2098,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
       f.power=factionPowerOf(f,s);
     }
   }
-  if(!s.factionFix1){ // 旧档一次性校正：按领袖位份与交情重算实力与立场，之后以账上为准（模型可再改）
+  if(!s.factionFix1){ // 旧档一次性校正：按领袖位份与交情重算立场
     for(const f of out){
       f.power=factionPowerOf(f,s);
       const v=factionRelValue(f.leader,s);
@@ -1738,6 +2108,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
     s.factionFix1=true;
   }
   s.factions=out;
+  recalcFactionPower(s);
   return out;
 }
 function factionAttitudeFrom(v,stance){ // 只按交情与立场排座次；真动作另由 factionHostileEvidence 校正
@@ -1763,7 +2134,7 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
   // 暗流：本系的人瞒着派系动手也算这一系的手脚——账上没有 factionId 时，只此一处能认出来
   const lead=String((f&&f.leader)||''),mem=((f&&f.members)||[]).map(String);
   for(const sc of ((s&&s.schemes)||[])){
-    if(!sc||sc.stage==='布子')continue; // 只放征兆、尚未出手的不算
+    if(!sc||sc.stage==='布子'||sc.result==='stood-down')continue; // 只放征兆、未出手或自行收手的不算
     const who=String(sc.who||'');
     if(!who||(who!==lead&&!mem.includes(who)))continue;
     const t=Number(sc.fireAt||0);
@@ -1819,16 +2190,15 @@ function factionCanCollapse(f){ // 世界书写死的瓦解条件：领袖死亡
 }
 function factionLandUnopposed(f){ // 到期无人应对：这一步就真落了地，前端记一笔可见损失
   if(!f||f.defunct)return '';
-  const at=state&&state.protagonist&&state.protagonist.attributes;
   if(f.attitude!=='压制'&&f.attitude!=='敌对')return '';
-  if(at&&at['忌惮']!=null)at['忌惮']=clamp01_100(Number(at['忌惮'])-2);
-  f.power=clamp01_100((Number(f.power)||0)+3);
+  const lost=applyIntrigueFearLoss(state,'player',2);
   f.esc=Math.min(2,(Number(f.esc)||0)+1); // 无人理会，她们尝到甜头：下一招升级
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'无人理会，这一步落了地'}].slice(-4);
-  return '忌惮-2';
+  return lost?'忌惮-'+lost:'';
 }
 function factionTick(){ // 旬首排期：一派一步，本旬当场演，不另立剧情账；一次只许一家走棋
   if(!state||!Array.isArray(state.factions)||!state.factions.length)return null;
+  recalcFactionPower(state);
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   if((state.turn||0)<(meta.graceTurn||0))return null; // 初入宫缓冲：先让玩家认路
@@ -1873,12 +2243,12 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
     const mem=(f.members||[]).filter(m=>{const n=factionNpc(m);if(!n||!n.known)return false;if(/皇帝|皇上|太后|皇后/.test(m))return false;const sc=rankScoreOf(n.rank);return !(sc>0&&ls>0&&sc>ls)}).slice(0,6);
     const pl=active.find(p=>p.factionId===f.name);
     const due=pl?(pl.latest!=null?serialTimeText(pl.latest):pl.dueText||'缓图'):'';
-    return `${f.name}｜领袖 ${f.leader||'未明'}${npc&&npc.rank?`（${npc.rank}${tr?`，${tr}`:''}）`:''}｜${f.stance}·${f.goal||'目标未明'}｜实力 ${f.power}｜对你：${f.attitude}（${factionRelLine(f)}）`
+    return `${f.name}｜领袖 ${f.leader||'未明'}${npc&&npc.rank?`（${npc.rank}${tr?`，${tr}`:''}）`:''}｜${f.stance}·${f.goal||'目标未明'}｜实力 ${factionPowerOf(f,state)}｜对你：${f.attitude}（${factionRelLine(f)}）`
       +`\n  成员：${mem.length?mem.join('、'):'尚无相识的成员'}`
       +(Number(f.stepNow)===now?`\n  本旬出手：${f.step||''}`:(pl?`\n  旧账在途：${pl.title}（限期 ${due}）`:''));
   }).join('\n');
   const own=protagonistFactionOf();
-  const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${own.power}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
+  const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${factionPowerOf(own,state)}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
   const anyNow=live.some(f=>Number(f.stepNow)===now);
   const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||(adj.fest&&!adj.festSoft));
@@ -1891,8 +2261,8 @@ ${rows}${off}
 1. 派系不是独立剧情通道：每一步都要落到具体的人、物、差事、座次、份例、传话上。禁止只写“宫里暗流涌动”“众人心思各异”这类空转；一场派系戏必须有人当场得失（位份、差事、份例、眼线、人情、把柄，至少一项）。
 2. ${rule2}
 3. 主控不入党派，除非玩家明确应下；不得替玩家表态、站队或收下人情。
-4. 派系实力、成员、态度与近况只经 statePatch.factions 回写：{"派系名":{"power":数字,"attitude":"盟友/拉拢/观望/压制/敌对","members":["…"],"step":"一句话","note":"本旬近况","defunct":false}}。power 单旬变动不超过 ±10；members 只写本档已有的人物；note 会进“最近动向”。
-5. 派系不得凭空出现或瓦解：领袖死亡或被降至从四品以下，前端才认瓦解；你只演事件，不自行宣布某系散了。
+4. 派系成员、态度与近况只经 statePatch.factions 回写：{"派系名":{"attitude":"盟友/拉拢/观望/压制/敌对","members":["…"],"step":"一句话","note":"本旬近况","defunct":false}}。实力是成员（包括领袖）的忌惮之和，由前端计算，不可回写；members 只写本档已有的人物；note 会进“最近动向”。
+5. 派系不得凭空出现或瓦解：实力低于 50、领袖死亡或被降至从四品以下，前端才认瓦解；你只演事件，不自行宣布某系散了。
 6. 与暗流账分工：暗流是个人手段针对主控，派系是立场与资源。同一件事只走一本账，不要重复扣减。`;
 }
 
@@ -1947,14 +2317,14 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
   if(rankScoreOf(leadRank)<rankScoreOf('嫔'))return {ok:false,msg:'位份最高者未至嫔，尚立不起一系'};
   const follower=leadIsMe?(n.name||friendId):String(me.name||'主控');
   const name=playerFactionName();
-  const at=me.attributes||{};
   const f={name,leader:leadName,player:leadIsMe,stance:leadIsMe?'主和':'观望',
     goal:leadIsMe?'把这一系站稳，替自己看住六宫':'与你结伴，在六宫里争一席之地',
-    power:clamp01_100(Math.round(18+Math.min(rankScoreOf(leadRank),18)*2+(Number(at['忌惮'])||0)/5+3)),
+    power:0,
     attitude:leadIsMe?'盟友':'拉拢',members:[follower],step:'',stepLine:'支线',stepGoal:'',stepNext:'',
     lastMove:xunSerial(state.time),lastMoveKind:'',notes:[{xun:fmtTime(),text:'与主控结伴自立一系'}],defunct:false};
   state.factions=state.factions||[];state.factions.push(f);
   n.faction=f.name;
+  recalcFactionPower(state);
   chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与主控结伴）`);
   syncFamilySisterFaction();
   logXunAction('自立一系');
@@ -1968,6 +2338,7 @@ function joinFaction(f){ // 自动加入：把主控记进该系成员（须位�
   if(leadRank>0&&rankScoreOf(me.rank)>leadRank)return false;
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'主控入系'}].slice(-4);
+  recalcFactionPower(state);
   chronicleAdd(`主控入了${f.name}（领袖${f.leader||'未明'}）`);
   syncFamilySisterFaction();
   logXunAction('入系');
@@ -2024,20 +2395,16 @@ function factionRivalryBrief(){ // 灌进剧情裁决：本旬刚起一场互斗
   const rv=r.rivalry||{};
   return `【派系互斗·传闻】六宫在传：${rv.a||''}与${rv.b||''}${(rv.cause||'起了争执')}。只在 haremNews 写一句主控可感知的传闻（谁与谁争什么，可能失真），不展开、不逼主控当场表态，也不另立剧情账；主控若想去「宫务·行事」里看这条传闻并决定帮谁，由她自己点，不必在正文里催。`;
 }
-function applyIntervention(mode){ // 插手派系争斗的前端落账：帮的这边大幅加好感、对面减好感，实力此消彼长，数值大体守恒
+function applyIntervention(mode){ // 插手派系争斗的前端落账：帮的这边大幅加好感、对面减好感；不另加扣派系实力
   if(!state||!mode||!mode.rivalryId)return [];
   const rv=mode.riv||{};
   const side=mode.side==='b'?'b':'a';
   const helpName=side==='a'?rv.sideA:rv.sideB;
   const oppName=side==='a'?rv.sideB:rv.sideA;
-  const fHelp=(state.factions||[]).find(f=>f&&f.name===(side==='a'?rv.a:rv.b));
-  const fOpp=(state.factions||[]).find(f=>f&&f.name===(side==='a'?rv.b:rv.a));
   const before=relSnapshotNum();
   const ch=[];
   if(helpName){const cur=relNumOf(helpName),d=10+Math.floor(Math.random()*6),nv=Math.max(-100,Math.min(100,Math.round((cur==null?0:cur)+d)));relSetNum(helpName,nv);ch.push(`${helpName} 好感 +${nv-(cur==null?0:cur)}`);}
   if(oppName){const cur=relNumOf(oppName);if(cur!=null){const d=6+Math.floor(Math.random()*5),nv=Math.max(-100,Math.min(100,Math.round(cur-d)));relSetNum(oppName,nv);ch.push(`${oppName} 好感 −${cur-nv}`);}}
-  if(fHelp){const d=2+Math.floor(Math.random()*3);fHelp.power=clamp01_100((Number(fHelp.power)||0)+d);ch.push(`${fHelp.name} 实力 +${d}`);}
-  if(fOpp){const d=2+Math.floor(Math.random()*3);fOpp.power=clamp01_100(Math.max(1,(Number(fOpp.power)||0)-d));ch.push(`${fOpp.name} 实力 −${d}`);}
   for(const f of (state.factions||[]))recalcFactionAttitude(f);
   const p=(state.plots||[]).find(x=>String(x.id)===String(mode.rivalryId));
   if(p&&p.stage==='进行中'){p.stage='已兑现';p.note=`你帮了${helpName||''}，与${oppName||''}结了怨。`;p.touch=xunSerial(state.time);}
@@ -2128,6 +2495,11 @@ function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的�
     if(names.some(x=>own.has(x)))return false; // 自己这一系的人不算
     return mlFanActiveOf(s,id,n,names); // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
   });
+}
+
+function fanFearDissolutionProof(s,ml){
+  const start=Number(ml?.routeStartAt??ml?.startAt);
+  return Number.isFinite(start)&&(s.factions||[]).some(f=>f?.fearDissolution?.rival&&f.fearDissolution.at>=start);
 }
 
 const MAIN_LINES={
@@ -2236,7 +2608,7 @@ const MAIN_LINES={
               twist:'一场当众的争执、一次份例差错、一句传到御前的话'}},
       {title:'剪羽',
        goal:'拆掉对手的一道助力，让她知道这回伸手要付代价。',
-       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number(!!fanCaseProof(s,ml)||
+       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number(!!fanCaseProof(s,ml)||fanFearDissolutionProof(s,ml)||
           mlFanRivals(s).length<Number(ml.fanBase??mlFanRivals(s).length))},
              {label:'忌惮',need:52,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'purge',text:'迫使对手撤下一名经手人、一次发难，或退出争斗'},
@@ -2286,7 +2658,8 @@ function mlStageCheck(s,ml){
     return {label:r.label,have,need,ok,dir:r.dir||'high',text:body+(ok?' ✓':'')};
   });
   const caseProof=ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
-  const beatDone=!!ml.finished||ml.beats?.[st.beat.id]!=null||!!caseProof;
+  const beatDone=!!ml.finished||ml.beats?.[st.beat.id]!=null||!!caseProof||
+    (ml.id==='fan'&&st.beat.id==='purge'&&fanFearDissolutionProof(s,ml));
   return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,caseProof,done:reqs.every(x=>x.ok)&&beatDone};
 }
 function mlPct(c){
@@ -2629,9 +3002,16 @@ function npcLifePrepare(){
   // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
   const ready=ids.filter(id=>(state.npcs[id].lifeArc?.due||0)<=turn)
     .sort((a,b)=>(state.npcs[a].lifeArc?.touched??-1)-(state.npcs[b].lifeArc?.touched??-1));
-  const continuing=ready.filter(id=>state.npcs[id].lifeArc?.next);
-  const newcomer=ready.find(id=>!state.npcs[id].lifeArc?.next);
-  book.slots=[...continuing.slice(0,2)];
+  // 两个暗流名额不增加；其中最多一个优先给到期、最久没得到有效回报的眼线对象。
+  const watching=new Set(dueNpcSpyIds());
+  const best=ready.filter(id=>watching.has(id)).sort((a,b)=>{
+    const x=state.npcs[a].spy,y=state.npcs[b].spy;
+    return (x.lastReport??x.since)-(y.lastReport??y.since);
+  })[0];
+  const continuing=ready.filter(id=>id!==best&&state.npcs[id].lifeArc?.next);
+  const newcomer=ready.find(id=>id!==best&&!state.npcs[id].lifeArc?.next);
+  book.slots=best?[best]:[];
+  book.slots.push(...continuing.slice(0,2-book.slots.length));
   if(newcomer&&book.slots.length<2)book.slots.push(newcomer);
   book.fixedSlots={};
   for(const id of book.slots){
@@ -2722,9 +3102,8 @@ function npcLifeAdvanceFixed(id,story,choice){
   if(step>=3){
     (book.fixedResults??=[]).push({npc:id,story:story.id,ending,turn:state.turn});
     if(story.id==='crabapple'&&choice)book.emperorMemory={choice,text:story.endings[ending],suggestion:story.choices[choice]};
-    if(story.publicEndings?.includes(ending)||story.id==='polo'||(story.id==='release'&&ending!=='stay')){
-      npcLifeIssue(id,'暗流/'+story.id,'说起'+npcLifeName(id)+'宫里的事，'+row.observed);
-    }
+    const bulletin=npcLifeBulletin(id,story,ending);
+    if(bulletin)npcLifeIssue(id,'暗流/'+story.id,bulletin);
   }
   return true;
 }
@@ -2739,7 +3118,21 @@ function npcLifeIssue(who,kind,text,related){
   book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.finished===state.turn)});
   chronicleAdd(text);
 }
-function npcLifeReadyNews(){return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0))}
+function npcLifeBulletin(who,story,ending){
+  const text=story?.bulletins?.[ending];
+  return text?text.replaceAll('{who}',npcLifeName(who)):'';
+}
+function npcLifeReadyNews(){
+  return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)).map(row=>{
+    // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
+    if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
+    const story=npcLifeFixed(row.kind.slice(3));
+    if(!story?.bulletins)return row;
+    const ending=Object.keys(story.bulletins).find(key=>row.text.endsWith(story.endingObservations?.[key]||story.endings[key]));
+    const text=npcLifeBulletin(row.who,story,ending);
+    return text?{...row,text}:row;
+  });
+}
 function npcLifeReadNews(entries){
   for(const row of entries){
     const n=state.npcs?.[row.who];
@@ -2758,7 +3151,7 @@ function npcLifePrompt(){
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
     const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
-    return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,
+    return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,watched:dueNpcSpyIds().includes(id)||undefined,
       favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
       ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
@@ -2767,8 +3160,9 @@ function npcLifePrompt(){
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,n.rank,npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
   return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
-    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
+    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
+    +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
     +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情）：'+JSON.stringify(cast)+dowagerContinuityBrief(state);
 }
@@ -2909,8 +3303,9 @@ function npcLifeRestricted(n){
 }
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
+  if(!npcLifeEligible(id,n))return;
   if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
-  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=0.08)return;
+  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
   (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
 }
 function npcLifePregnancyTick(){
@@ -2989,8 +3384,37 @@ function ensureMainLine(){ // 旧档补记：没有命途按现状推一条，�
   return state.mainLine;
 }
 
+function palaceExtraNotices(s,{baseline=false}={}){
+  const turn=Number(s?.turn)||0,now=xunSerial(s?.time);
+  const out=[];
+  for(const p of s?.pending||[]){
+    const title=pendText(p);if(!title)continue;
+    const key=(p.id||title)+':'+(p.createdTurn??'legacy');
+    out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
+    const due=p.work?.due;
+    if(Number.isInteger(due)&&due<=turn&&(!baseline||due<turn)){
+      out.push({kind:'reply',id:'todo-reply:'+key+':'+due,title,goal:'可以到「宫务 · 行事」听回话了。'});
+    }
+  }
+  const audit=s?.officeAudit;
+  if(audit?.status==='waiting'&&Number.isInteger(audit.due)&&audit.due<=now&&(!baseline||audit.due<now)){
+    out.push({kind:'reply',id:'audit-reply:'+audit.month+':'+audit.key+':'+audit.due,
+      title:'内务府核查',goal:'经手人已有回话，可以到内务府听取。'});
+  }
+  return out;
+}
+function palaceQuestReceipt(q){return q.kind==='todo'||q.kind==='reply'?q.id:'plot:'+q.kind+':'+q.id}
+function schedulePalaceNotices(){
+  if(!state||Game._palaceNoticeScheduled===state)return;
+  const owner=state;Game._palaceNoticeScheduled=owner;
+  queueMicrotask(()=>{
+    if(Game._palaceNoticeScheduled===owner)Game._palaceNoticeScheduled=null;
+    if(state!==owner||state.tutorialOpening)return;
+    checkPlotNotices();
+  });
+}
 function queueQuest(q){
-  if(!q)return false;
+  if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
   Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
   if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
   if(Game._questQueue.some(x=>x.kind===q.kind&&x.id===q.id))return false;
@@ -2999,6 +3423,12 @@ function queueQuest(q){
 function markQuestNotice(q){
   if(!q)return;
   const meta=ensurePlotMeta();
+  palaceNoticeAcknowledge(state,palaceQuestReceipt(q));
+  if(q.kind==='todo'||q.kind==='reply'){
+    meta.palaceNoticeSeen=Array.isArray(meta.palaceNoticeSeen)?meta.palaceNoticeSeen:[];
+    if(!meta.palaceNoticeSeen.includes(q.id))meta.palaceNoticeSeen.push(q.id);
+    return;
+  }
   if(q.kind==='new'){
     meta.seenMain=Array.isArray(meta.seenMain)?meta.seenMain:[];
     if(!meta.seenMain.includes(q.id))meta.seenMain.push(q.id);
@@ -3007,21 +3437,30 @@ function markQuestNotice(q){
     if(!meta.ackedMain.includes(q.id))meta.ackedMain.push(q.id);
   }
 }
-function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
+function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依次提醒。
   if(!state||Game._questOpen)return false;
-  if(phase!=='FOCUS_SELECT')return false;
-  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','promoteModal','busyModal','errModal','shiftModal','dreamModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
-  if(blocked)return false;
-  if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
-  if(document.getElementById('sheet').classList.contains('on'))return false;
-  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
-  const q=Game._questQueue.shift();if(!q)return false;
-  UI.showQuestNotice(q);return true;
+  const queue=Array.isArray(Game._questQueue)?Game._questQueue:[];
+  const receipts=new Set(palaceNoticeReceipts(state));
+  const current=new Set(palaceExtraNotices(state).map(q=>q.id));
+  Game._questQueue=queue.filter(q=>!receipts.has(palaceQuestReceipt(q))
+    &&(!['todo','reply'].includes(q.kind)||current.has(q.id)));
+  if(!Game._questQueue.length){Game._questWait?.disconnect();Game._questWait=null;return false;}
+  const blockers=[...document.querySelectorAll('.restmodal, dialog, #chatview, #mapview, #cityview, #sheet')];
+  if(phase!=='FOCUS_SELECT'||blockers.some(el=>el.open||el.classList.contains('on'))){
+    if(!Game._questWait&&typeof MutationObserver!=='undefined'){
+      Game._questWait=new MutationObserver(()=>flushQuestQueue());
+      for(const el of blockers)Game._questWait.observe(el,{attributes:true,attributeFilter:['open','class']});
+    }
+    return false;
+  }
+  Game._questWait?.disconnect();Game._questWait=null;
+  UI.showQuestNotice(Game._questQueue.shift());
+  return true;
 }
-function checkPlotNotices(){ // 只在「危机落到头上」与「主线了结」时弹窗；传闻、派系酝酿、支线线索只记账，不派任务
+function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公开的暗流不弹
   if(!state||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
-  const now=xunSerial(state.time);
+  initPalaceNotices(state);
   const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&p.stage!=='已作废'); // 暗流镜像、派系棋、已作废一律不弹
   if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
     meta.plotNoticeV1=true;
@@ -3033,13 +3472,15 @@ function checkPlotNotices(){ // 只在「危机落到头上」与「主线了结
   if(!Array.isArray(meta.ackedMain))meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
   for(const p of list){
     if(p.stage==='进行中'){
-      const b=plotBucketOf(p,now);
-      if(b!=='urgent'&&b!=='long')continue; // 正在办理与传闻：进「要紧事」就好，不弹窗派任务
+      if(p.rumor)continue; // 传闻不是派给玩家的任务
       if(!meta.seenMain.includes(p.id))queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
     }else if(!meta.ackedMain.includes(p.id)){
       if(p.line!=='主线')continue; // 支线了结只发一条积分提示，不再弹窗
       queueQuest({kind:'done',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,dueText:p.dueText,stage:p.stage});
     }
+  }
+  for(const q of palaceExtraNotices(state)){
+    if(!meta.palaceNoticeSeen?.includes(q.id))queueQuest(q);
   }
   flushQuestQueue();
 }
@@ -3132,6 +3573,21 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
+function sceneCalendarDate(text){
+  const parts=String(text||'').match(/(?:([元一二三四五六七八九十\d]+)年\s*)?([正冬腊一二三四五六七八九十\d]{1,2})月\s*(上旬|下旬|初[一二三四五六七八九十]|[一二三四五六七八九十廿卅]{1,3}|\d{1,2})?/);
+  if(!parts)return {};
+  const [,year,month,day]=parts;
+  const date={month:MONTHS.indexOf(month+'月')>0?MONTHS.indexOf(month+'月'):cnNum(month)};
+  if(year)date.year=year==='元'?1:cnNum(year)||year;
+  if(day?.endsWith('旬'))date.period=day;
+  else if(day){
+    const normalized=day.replace(/^初/,'').replace(/^廿/,'二十').replace(/^卅/,'三十');
+    const tens=normalized.match(/^([二三])十(.*)$/);
+    date.day=tens?cnNum(tens[1])*10+(cnNum(tens[2])||0):cnNum(normalized)||normalized;
+    date.period=Number(date.day)<=15?'上旬':'下旬';
+  }
+  return date;
+}
 const NPC_ACTIVITY_SOURCES=['宫中公报','亲见','眼线','传闻'];
 function npcActivitySerial(date){
   const match=/(元|[一二三四五六七八九十\d]+)年\s*[·・]?\s*([^月]+月)(上旬|中旬|下旬)/.exec(String(date||''));
@@ -3148,8 +3604,11 @@ function saveNpcActivity(archive,serial,text,source){
   const row=Array.isArray(log[serial])?log[serial]:[];
   const index=row.findIndex(entry=>timelineTextKey(entry.text)===key);
   if(index>=0){
-    if(NPC_ACTIVITY_SOURCES.indexOf(row[index].source)<=NPC_ACTIVITY_SOURCES.indexOf(source))return false;
-    row.splice(index,1);
+    const old=row[index];
+    const sources=[...new Set([old.source,...(Array.isArray(old.sources)?old.sources:[]),source])].filter(k=>NPC_ACTIVITY_SOURCES.includes(k)).sort((a,b)=>NPC_ACTIVITY_SOURCES.indexOf(a)-NPC_ACTIVITY_SOURCES.indexOf(b));
+    if(sources.length===(old.sources?.length||1))return false;
+    row[index]={text:old.text,source:sources[0],sources};
+    return true;
   }
   // 同旬同渠道也可能听到几件不同的事。
   log[serial]=[...row,{text:summary,source}];
@@ -3192,6 +3651,39 @@ function sceneReplyTerms(a,b){
   const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
   return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
     .some(k=>!generic.test(k)&&left.includes(k));
+}
+const SCENE_INVITATION_QUESTION=/(?:愿(?:意)?|可否|要不要|能否|肯不肯|可愿).{0,8}(?:同去|同行|一道走|一同去|陪.{0,4}走)|(?:同去|同行|一同去|一道走)(?:吗|么|可好|如何|[？?])/;
+function groundedSceneReply(option,evidence,visibleOnly=false){
+  if(!option||typeof option.text!=='string'||!option.text.trim())return false;
+  const text=option.text.trim(),norm=timelineTextKey(text);
+  const supplied=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
+    .map(x=>typeof x==='string'?timelineTextKey(trimDialogueFiller(x)):'');
+  const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
+  const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
+  const direct=evidence.filter(x=>!indirectSource(x));
+  // 亲耳听见对方发问，可以回答这个问题；问题里的传闻仍非已证实的事件。
+  const usable=indirectFraming?evidence:evidence.filter(row=>!indirectSource(row)||(visibleOnly&&row.current&&row.asked));
+  const citations=supplied.filter(q=>q.length>=2&&q.length<=90).map(q=>({q,rows:usable.filter(x=>{
+    const line=timelineTextKey(x.text);
+    return q.length>=4?line.includes(q):x.current&&line===q;
+  })})).filter(({rows})=>rows.length);
+  if(!citations.some(c=>c.rows.some(row=>row.current)))return false;
+  const quotes=citations.filter(({rows})=>indirectFraming||rows.some(row=>!indirectSource(row))).map(({q})=>q);
+  // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
+  const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
+  const current=citations.flatMap(c=>c.rows).filter(row=>row.current&&row.source==='本场可见');
+  if(safeParaphrase&&current.length)return true;
+  // 简短允应或推辞，可以直接答明确的邀约；无须把对方的话再说一遍。
+  const answersInvitation=/^(?:(?:好|自然|当然)(?:啊|呀)?)?(?:(?:我|臣妾|嫔妾|本宫)?(?:愿意|不便同行|不能同去|陪(?:你|您|娘娘|陛下)去|与你同去|与娘娘同去|随陛下同去)|(?:好|行|可以|罢了))$/.test(norm)
+    &&current.some(row=>SCENE_INVITATION_QUESTION.test(row.text));
+  const simpleAnswer=/^(?:臣妾|嫔妾|本宫|我)?(?:遵命|领命|这就去办|不敢应承|恕难从命|容我想想)$/.test(norm)&&current.length;
+  if(!visibleOnly&&!simpleAnswer&&!answersInvitation&&!citations.some(c=>c.rows.some(row=>row.current)&&sceneReplyTerms(text,c.q)))return false;
+  // 复用同一个物件也不能凭空加上授意、归责、已收礼等前提。只认支撑该前提的引文。
+  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认|(?:皇后|太后|陛下|皇上|[\p{Script=Han}]{1,3}(?:贵妃|嬷嬷|公公|管事))(?:亲自)?(?:命|派|遣|吩咐|授意)(?:你|她|他|人|宫人)?[\p{Script=Han}]{0,4}/gu)||[];
+  if(claims.some(claim=>!quotes.some(q=>q.includes(claim))))return false;
+  if(indirectFraming)return true;
+  return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
+    .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
 }
 // 模型分别给动作和台词，组装后的同一段正文用于选项、输入框及玩家气泡。
 function sceneOptionText(row){
@@ -3239,37 +3731,217 @@ function sceneReplyFrame(scene){
   const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
   return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
 }
-function groundedSceneReply(option,evidence,visibleOnly=false){
-  if(!option||typeof option.text!=='string'||!option.text.trim())return false;
-  const text=option.text.trim(),norm=timelineTextKey(text);
-  const supplied=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
-    .map(x=>typeof x==='string'?timelineTextKey(x):'');
-  const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
-  const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
-  const direct=evidence.filter(x=>!indirectSource(x));
-  // 亲耳听见对方发问，可以回答这个问题；问题里的传闻仍非已证实的事件。
-  const usable=indirectFraming?evidence:evidence.filter(row=>!indirectSource(row)||(visibleOnly&&row.current&&row.asked));
-  const citations=supplied.filter(q=>q.length>=2&&q.length<=90).map(q=>({q,rows:usable.filter(x=>{
-    const line=timelineTextKey(x.text);
-    return q.length>=4?line.includes(q):x.current&&line===q;
-  })})).filter(({rows})=>rows.length);
-  if(!citations.some(c=>c.rows.some(row=>row.current)))return false;
-  const quotes=citations.filter(({rows})=>indirectFraming||rows.some(row=>!indirectSource(row))).map(({q})=>q);
-  // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
-  const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
-  const current=citations.flatMap(c=>c.rows).filter(row=>row.current&&row.source==='本场可见');
-  if(safeParaphrase&&current.length)return true;
-  // 简短允应或推辞，可以直接答明确的邀约；无须把对方的话再说一遍。
-  const answersInvitation=/^(?:(?:好|自然|当然)(?:啊|呀)?)?(?:(?:我|臣妾|嫔妾|本宫)?(?:愿意|不便同行|不能同去|陪(?:你|您|娘娘|陛下)去|与你同去|与娘娘同去|随陛下同去)|(?:好|行|可以|罢了))$/.test(norm)
-    &&current.some(row=>/同去|同行|愿不愿|可愿/.test(row.text));
-  const simpleAnswer=/^(?:臣妾|嫔妾|本宫|我)?(?:遵命|领命|这就去办|不敢应承|恕难从命|容我想想)$/.test(norm)&&current.length;
-  if(!visibleOnly&&!simpleAnswer&&!answersInvitation&&!citations.some(c=>c.rows.some(row=>row.current)&&sceneReplyTerms(text,c.q)))return false;
-  // 复用同一个物件也不能凭空加上授意、归责、已收礼等前提。只认支撑该前提的引文。
-  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认|(?:皇后|太后|陛下|皇上|[\p{Script=Han}]{1,3}(?:贵妃|嬷嬷|公公|管事))(?:亲自)?(?:命|派|遣|吩咐|授意)(?:你|她|他|人|宫人)?[\p{Script=Han}]{0,4}/gu)||[];
-  if(claims.some(claim=>!quotes.some(q=>q.includes(claim))))return false;
-  if(indirectFraming)return true;
-  return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
-    .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
+function sceneReplyIntent(option,reading=false){
+  const text=typeof option==='string'?option:option?.text||'';
+  const t=timelineTextKey(text);
+  // 两种说法都把话题转到对方要何时打断或挑错，事情本身仍未动手。
+  if(/(?:当场|当面|现在|立刻|即刻)(?:就)?(?:反驳|驳斥|驳|打断|纠正|挑错|拦下)[^。！？!?]{0,10}(?:还是|抑或)[^。！？!?]{0,30}(?:再|才)(?:反驳|驳斥|驳|打断|纠正|挑错|拦下)/.test(text))return 'stall';
+  if(reading&&/^(?:臣妾|嫔妾|本宫|我)?(?:洗耳恭听|恭听娘娘吩咐)$/.test(t))return 'stall';
+  if(reading&&/(?:是要|可要|是否要|还要)(?:臣妾|嫔妾|本宫|我)(?:现在|先|当场)?(?:拆开|拆封|念|读)(?:吗|么)?[？?]|(?:臣妾|嫔妾|本宫|我)(?:是)?(?:现在|先|该如何|该怎么)(?:念|读)(?:吗|么)?[？?]|(?:念|读)(?:给您|给娘娘|给陛下)?听[， ]*是吗[？?]/.test(text))return 'stall';
+  if(reading&&/[（(【][^）)】]*(?:念出|念给|念起来|照.{0,8}念|朗读|读出|读给|读起来|照.{0,8}读)[^）)】]*[）)】]/.test(text))return 'readAloud';
+  if(/^(?:略一颔首|先听完|先不作答|暂不作答|先听听|不急着表态|暂不表态|再想想|先不表态|且听对方往下说|听她把话说完|你的话我听到了此刻先不往下议|转身与对方相对而坐你我且把话说开|抬手留住对方既都见着了有什么话不妨直说|这事我得自己斟酌有了主意再与你说|今日便说到这里吧)(?:先听完|暂不表态|先不表态|不急着表态|等对方继续|留心对方的动作)?$/.test(t))return 'stall';
+  if(/依你听来.{0,12}问的是哪件事|你(?:是)?觉得.{0,7}在问什么|你以为.{0,7}在问什么/.test(t))return 'clarify';
+  if(/(?:说的就是|不过顺口一问|只是问|随口问).{0,12}别多想/.test(t))return 'reassure';
+  if(/且坐|请坐|坐下|留步|留她说|请对方坐|坐一坐|留住对方|相对而坐/.test(t))return 'welcome';
+  if(/我收下|本宫收下|请人收好|让人收下|我领了|本宫领了/.test(t))return 'receive';
+  if(/谁说|从哪儿听|从何处听|从谁那里听|是谁提起/.test(t))return 'source';
+  if(/不必外传|不往外说|别往外传|不往外传|不要往外说|先不议论/.test(t))return 'discreet';
+  if(/说到这里|改日再叙|送客|示意对方退下|起身告辞|先不往下议/.test(t))return 'close';
+  return '';
+}
+function sceneRecipientQuestionIsEmpty(text,evidence){
+  const question=text.replace(/[（(][^）)]*[）)]/g,'').split(/(?<=[。！？!?；;])/)
+    .find(s=>/(?:递|交|呈|送|转交)给(?:了)?谁(?:[呢么吗])?[？?]$/.test(s.trim()));
+  if(!question)return false;
+  const item=/家书|书信|信函|回信|[封]信|信封|封套|便笺|帖子|名帖|请帖|条子|折子|文书|册子|账簿|单子|绣样|礼盒|食盒|香囊|匣子/;
+  const objectOf=s=>s.match(item)?.[0]?.replace(/^(?:封信|书信|信函)$/,'信');
+  const object=objectOf(question);
+  if(!object)return /^(?:娘娘|陛下|嬷嬷|公公)?(?:那|这|它|这个|那个|这一件|那一件|这东西|这物件|方才那件|您方才说的)?(?:原是|是要|要|是|方才|原先)?(?:递|交|呈|送|转交)给(?:了)?谁(?:[呢么吗])?$/.test(timelineTextKey(question));
+  if(/另[一壹]|另一|哪(?:一)?[张件份封只本册]|其余/.test(question))return false;
+  // 只认最近当场说明的收件人；若后来改口说还未定，旧答复不能挡住追问。
+  const latest=evidence.filter(row=>row.source==='本场可见').slice(-6)
+    .findLast(({text:line})=>objectOf(line)===object&&/(?:递|送|呈|交|收件|收信)/.test(line))?.text||'';
+  return !/[？?]|谁|是否|还是|或是|未|没|不知|若|以为/.test(latest)
+    &&/(?:递|送|呈|交)给(?:了)?(?:陛下|太后|皇后|贵妃|[\p{Script=Han}]{1,4}(?:娘娘|嬷嬷|姑姑|掌事|公公|女官|妃|嫔|美人|管事)|我(?:了|手上)|本宫(?:了|手上))/u.test(latest);
+}
+function sceneReadAloudReply(scene){
+  const lines=scene?.lines||[];
+  const lastPlayer=lines.findLastIndex(l=>l.who==='me');
+  const latest=lines.slice(lastPlayer+1).findLast(l=>l.who==='npc');
+  if(!latest||latest.rumor)return '';
+  const speech=String(latest.text||'').replace(/（[^）]*）|「[^」]*」|『[^』]*』/g,'');
+  const command=/(?:^|[。！？；，])\s*(?:你|妹妹|劳你|请你)?(?:就|先)?(?:念吧|读吧|(?:拆完|拆开后)?(?:照原文)?(?:逐字|逐句|一字一句)?(?:念|读)给(?:本宫|本官|朕|哀家|我)听)/;
+  if(!command.test(speech)||/(?:别|莫|不用|不必|不许|不要)(?:再|先)?(?:念|读)/.test(speech))return '';
+  const recent=lines.filter(l=>l.who==='npc'&&!l.rumor&&l.name===latest.name).slice(-2).map(l=>l.text).join(' ');
+  const opened=/[（(【][^）)】]*(?:拆开|打开)(?:了)?封套/.test(lines[lastPlayer]?.text||'');
+  const sealed=!opened&&/封套/.test(recent)&&/自己拆|拆完念|拆开念/.test(recent)&&!/(?:已|已经|早已)拆|别拆|不要拆|先莫拆|暂且不拆/.test(recent);
+  return sealed?'（拆开封套，照原文念出来）':'（照原文念出来）';
+}
+function sceneReplyAudience(s,who){
+  const name=String(who||'');
+  const emperor=/^(皇帝|帝|陛下|天子|圣上)$/.test(name)
+    ||(typeof UI!=='undefined'&&typeof UI.isEmperorId==='function'&&UI.isEmperorId(name));
+  const rank=s?.protagonist?.rank||'';
+  const npcRank=s?.npcs?.[name]?.rank||rankTitleOf(name);
+  const above=emperor||/太后|皇后/.test(name)||!!(npcRank&&rank&&rankScoreOf(npcRank)>rankScoreOf(rank));
+  return {emperor,above,self:consortSelfUp(rank)};
+}
+function sceneReplyFitsAudience(option,s,who){
+  const {above,emperor}=sceneReplyAudience(s,who);
+  const text=String(typeof option==='string'?option:option?.text||'');
+  if(!above)return true;
+  // 判预设里的主动发话，不改玩家自行输入。把上位人遣退、免礼或命她就座的台词不得出现。
+  const speech=text.replace(/[（(][^）)]*[）)]|「[^」]*」|『[^』]*』/g,'');
+  if(/免礼|不必(?:多礼|拘礼|行礼)|平身|赐座|(?:且坐|你坐|坐吧|坐下|你先退下|你先回去|你退下|退下吧)|(?:^|[。！？；，])(?:本宫|朕|哀家)/.test(speech))return false;
+  if(emperor&&/(?:^|[。！？；，])(?:娘娘|小主|公公|嬷嬷)[，。！？]|(?:^|[。！？；，])你(?:先|且|可|去)/.test(speech))return false;
+  return true;
+}
+// 把最后一轮里明说的请求、选择、条件或线索变成接话。只重组原文，不补事实，也不替玩家提交。
+function sceneConcreteReplyFallback(topic,audience,call){
+  const text=String(topic||'').replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/g,'').trim();
+  if(!text||/只是举例|并非当真|这话只是假设|我(?:并)?没有问你/.test(text))return [];
+  const self=audience.above?audience.self:'我';
+  const other=audience.above?call:'你';
+  const pick=(...lines)=>lines.map(text=>({text}));
+  const compact=phrase=>String(phrase||'').trim().replace(/^[，、]\s*|\s*[，、。！？；]$/g,'');
+
+  // 对方直问「你要我做 A，还是做 B」；两个都是请对方做，不把人称换乱。
+  let m=text.match(/(?:^|[。！？；])\s*你(?:究竟|到底|是)?(?:要|想让|想请)(?:本宫|本官|朕|哀家|我|奴婢|臣)([^，。！？；]{2,24})，(?:还是|抑或)([^，。！？；]{2,24})[？?]/);
+  if(m){
+    const options=m.slice(1,3).map(x=>compact(x.replace(/^先|^(?:本宫|朕|我)/,''))
+      .replace(/(给|替|问)你(?=$|[，。])/g,'$1'+self));
+    if(options.every(x=>/^(?:问|查|取|把|让|将|还|请|交|接|看|验|送|留|听|说|核|等|传|叫)/.test(x))&&options[0]!==options[1])
+      return pick('劳'+other+'先'+options[0]+'。','劳'+other+'先'+options[1]+'。');
+  }
+  // 对方明示两种可选方式，且明确请玩家选；不把「不许」或两条同时要做的事当选项。
+  m=text.match(/(?:^|[。！？；])\s*([^，。！？；]{1,10})可(?:以)?([^，。！？；]{2,22})，(?:也可(?:以)?|或(?:者)?)([^，。！？；]{2,22})/);
+  if(m&&/两种都行|两样都行|请(?:您|娘娘|小主|你)?选|由(?:您|娘娘|小主|你)来选|看你选哪/.test(text)){
+    const first=compact(m[1]+m[2]),second=compact(m[3]);
+    if(!/不许|不可再|并非|不能/.test(first+second)&&first!==second)
+      return pick('那就'+first+'。','那就'+second+'。');
+  }
+
+  // 有交换条件，问清要付什么或拒绝承诺；不自动同意交易。
+  m=text.match(/(?:^|[。！？；])\s*你?(?:若|倘若|只要)(?:肯|愿|能|答应)?(?:替|帮)我([^，。！？；]{2,18})，我(?:便|就|才)([^，。！？；]{2,24})/);
+  if(m){
+    const ask=compact(m[1]);
+    return pick('要'+self+'替'+other+ask+'，具体得做什么？','替'+other+ask+'这件事，'+self+'不能先应。');
+  }
+
+  // 说好两个可执行的时点：现在自己取，或等对方原话中的时间再送。
+  m=text.match(/(?:原定|说好)(?:今日|今早|今晚|明日|明早|这两日)(?:送来|送到|递来)的([^，。！？；]{1,11})，[^。！？；]{0,18}?(明早|明日|后日|今晚|稍后|下旬|明晚)再(?:送|递)/);
+  if(m&&/(?:可(?:以|先)|不妨|也能)现在去取/.test(text)){
+    const item=compact(m[1]),when=m[2];
+    return pick(self+'不急，等'+item+when+'送到便是。',self+'想现在去取'+item+'，劳'+other+'说一声该往何处。');
+  }
+
+  // 一方亲口承认扣留某物；只问物件和缘由，不把承认扣留写成承认构陷。
+  m=text.match(/(?:^|[。！？；，])\s*((?:那|这)?(?:封|张|份|本|只|对|件|盒|叠|册)?[^，。！？；]{0,6}(?:信纸|信件|家书|文书|手书|折子|封套|单子|匣子|册子|凭证))是我(?:扣|留下|藏|收起|截下|拿走|押下)的(?=[。！？；，]|$)/);
+  if(m){
+    const item=compact(m[1]);
+    return pick('既是'+other+'留下的，'+item+'何时能还'+self+'？','留下'+item+'是为了什么？'+self+'想听清楚。');
+  }
+
+  // 实物在哪处是对方的说法。可去看，也可先问她是否亲见，不把线索当证实。
+  m=text.match(/(?:^|[。！？；，])\s*((?:那|这)?(?:封|张|份|本|只|件|盒|叠|册)?[^，。！？；]{0,6}(?:封套|文书|信件|凭证|手札|札子|册子|匣子|绣样|单子|药方))(?:还在|就在|放在|搁在|留在)([^，。！？；]{2,12})(?=[。！？；，]|$)/);
+  if(m&&!/听说|听闻|传言|据说/.test(text)){
+    const item=compact(m[1]),where=compact(m[2]);
+    return pick('劳'+other+'带'+self+'去'+where+'，'+self+'想亲眼看看'+item+'。',other+'是亲眼见到'+item+'在'+where+'的吗？');
+  }
+
+  // 已具体提出会面时地，给应约和换地点两个真实走向。
+  m=text.match(/(?:^|[。！？；])\s*(?:若你愿意，|你若肯来，|你要是得空，)?我(?:便|就)?(今夜|今晚|明早|明晚|明日|后日|下旬|午后|黄昏)在([^，。！？；]{1,12})(?:等你|候你|与你见面)(?=[。！？；，]|$)/);
+  if(m&&!/不能赴约|不许来|别来/.test(text)){
+    const when=m[1],where=compact(m[2]);
+    return pick('好，'+when+'在'+where+'见。','要在'+where+'见面，'+self+'还有顾虑。可否换个地方？');
+  }
+
+  // 当面提出明确、可执行的请托；用动作本身追问或给出拒绝，不说「再想想」。
+  m=text.match(/(?:想求(?!问)|只求(?!问)|想请(?!问)|劳烦|能否请|可否请)(?:您|娘娘|小主|你)?((?:替|帮|让|留|带|送|照看|查|取|借|问(?!你|您|娘娘|小主|一句)|转告|见|请)[^，。！？；]{2,20})/);
+  if(m){
+    const ask=compact(m[1].replace(/^(替|帮)我/,'$1'+other));
+    const stay=ask.match(/^让([^，。！？]{1,7})(今夜|今晚|明晚|明早|今日|明日)留下$/);
+    if(stay)return pick('好，'+stay[2]+'先让'+stay[1]+'留下。',stay[1]+'为何非得'+stay[2]+'留下？'+self+'想先听缘由。');
+    return pick('要'+self+ask+'，'+other+'希望怎么安排？',ask+'这件事，'+self+'不能答应，还是另作安排吧。');
+  }
+  if(SCENE_INVITATION_QUESTION.test(text)&&
+    /^[^。！？；，]{0,24}[？?]$/.test(text)&&!/不必|不许|不宜|不肯|若|倘|除非|难道/.test(text)){
+    return pick('好，'+self+'愿同去。',self+'这次不便同行。');
+  }
+  return [];
+}
+
+function sceneBackupReplies(scene,s){
+  // 只从本轮公开对话里取现成话头；不把一条传闻写成事实，不把前几轮的客套再演一遍。
+  const lines=(scene?.lines||[]).filter(x=>x&&['npc','me','quote'].includes(x.who));
+  const cutoff=lines.findLastIndex(x=>x.who==='me');
+  const rows=lines.slice(cutoff+1);
+  const speakers=rows.filter(x=>x.who==='npc');
+  const name=speakers.at(-1)?.name;
+  const latest=speakers.filter(x=>!x.rumor&&(!name||x.name===name)).map(x=>x.text||'').join('。');
+  const spoken=lines.filter(x=>x.who==='me').map(x=>String(x.text||'')).join(' ');
+  const clauses=latest.split(/[。！？；\n]/);
+  const topic=clauses.filter(x=>!/听说|听闻|据说|传闻|传言/.test(x)).join('。');
+  const audience=sceneReplyAudience(s,name||scene?.who);
+  const call=audience.emperor?'陛下':(/太后/.test(name||scene?.who||'')?'太后娘娘':'娘娘');
+  // 上位者让主控告退，不是客人自己告辞。此时不生成留坐的话。
+  if(audience.above&&/(?:你|宁妃|小主)?先(?:回去|退下)|退下吧|跪安吧|回去吧/.test(topic)){
+    const proof=/章程/.test(topic);
+    return [{text:'（起身行礼）'+audience.self+(proof?'告退。等章程送到了，再听'+call+'示下。':'告退。')}];
+  }
+  const suspect=/(?:像|仿佛|莫非|是在|是想|以为|听着).{0,10}(?:问别的|另有所指|话里有话|另有意思|另有深意)|这话.{0,6}(?:还有别的意思|不是随口问)/.test(topic);
+  if(suspect&&cutoff>=0&&/[？?]|问|是不是|可曾|哪里|何处|怎么|为何/.test(lines[cutoff].text||'')){
+    const previous=String(lines[cutoff].text||'');
+    const subject=['菱角','小菜','酱菜','点心','茶饼','绣样','花样','曲子','棋局','灯样']
+      .find(x=>previous.includes(x)&&topic.includes(x));
+    return [
+      {text:subject?'我说的就是'+subject+'，你别多想。':'方才不过顺口一问，你别多想。'},
+      {text:'那依你听来，我问的是哪件事？'}
+    ];
+  }
+  const replies=[];
+  // 明说愿意替主控递话，但要主控先给一句能带走的话：可先问条件，或拒绝让人代答。
+  const via=topic.match(/(?:^|[。；，\s])(?:不过|可是|但是|若是|只是|可|但|若|向|往)?([\p{Script=Han}]{1,4}殿)(?:那边|问到|有话)/u)?.[1];
+  const broker=/替(?:你|娘娘|小主).{0,4}(?:递话|传话|担着|说项)|拿这句(?:话)?出去|帮(?:你|娘娘|小主).{0,5}(?:递话|传话|说项)/.test(topic);
+  const condition=/门路说清|能拿出去说|先把.{0,8}说清|先给.{0,8}一句|说不清/.test(topic);
+  if(!audience.emperor&&broker&&condition){
+    replies.push('娘娘既要替我递话，先说清打算传给谁、要传哪一句。');
+    const receiver=via||'那边';
+    replies.push(audience.above
+      ?'若'+receiver+'有话要问，'+audience.self+'愿当面答，不敢劳娘娘代答。'
+      :receiver+'若有话，就请他们当面来问；这句话不劳娘娘替我递。');
+  }
+  if(audience.emperor&&/(?:明年|来年|开春|入夏|改日)/.test(topic)
+      &&/(?:若|倘|如能|得空).{0,24}(?:带你.{0,5}(?:去|走|回)|与你同去|陪你.{0,5}(?:去|走|回)|走得成|能成行)/.test(topic)){
+    replies.push(audience.self+'明白，眼下不急。等陛下得空，再议这一趟。','若到时陛下还是走不开，可有别的安排？');
+  }
+  const offer=/(?:头一回|认认门|来串门|来看看|送得不合心意)/.test(topic)||/(?:递|送|带|端).{0,12}(?:小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕)|(?:给你|给小主|给娘娘|请).{0,6}尝/.test(topic);
+  const food=topic.match(/小菜|酱菜|点心|菱角|瓜果|茶饼|果子|糕点/);
+  const declined=/(?:不|没)(?:是|敢|曾|会|能)?(?:给|带|备|送)|收回|带回|拿走|送给旁人/.test(topic);
+  if(offer&&food&&!declined&&!spoken.includes(food[0])){
+    const dish=food[0];
+    replies.push('你有心了，且坐一坐。这'+dish+'送得正好。','劳你走一趟。这'+dish+'我收下了。');
+  }
+  if(clauses.some(x=>/(?:听说|听闻|据说|传闻|传言).{2,}/.test(x))||rows.some(x=>x.rumor||x.who==='quote')){
+    replies.push('这话你是从何处听来的？','既是听来的话，就先别往外传。');
+  }
+  if(!audience.above&&/(?:问安|请安|认认门|头一回|叨扰|串门|告退|不多留|先回去)/.test(topic)){
+    replies.push('不必拘礼，且坐一坐。','你有心了，今日便说到这里吧。');
+  }
+  if(/(?:请|劳烦|想求|想托).{0,6}(?:过目|验看|核对|看一眼)|(?:请|劳烦).{0,4}查/.test(topic)){
+    replies.push('拿近些，我先亲眼看看。','先别急着定论，等有了实据再议。');
+  }
+  if(replies.length)return [...new Set(replies)].map(text=>({text}));
+  return sceneConcreteReplyFallback(latest,audience,call);
+}
+function contextualSceneReplies(scene){
+  // 只对明确的上句请求提供可执行的写法；未知场景宁可少给按钮。
+  const latest=(scene?.lines||[]).filter(x=>x.who==='npc'&&!x.rumor).at(-1)?.text||'';
+  if(/送花|花.{0,12}送出|这枝.{0,10}送/.test(latest)&&/名目|替我想一句|用什么由头/.test(latest)){
+    return [{text:'便说是送一枝花向陛下问安，只署娘娘的名。'},
+      {text:'既要有个名目，不如先把花留下。待有应景的由头，娘娘再送。'}];
+  }
+  return [];
 }
 function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
   const archive=npcRumorArchive(id);
@@ -3312,14 +3984,22 @@ function dueNpcSpyIds(){
     return spy?.active&&spy.since<turn&&spy.lastReport!==turn&&npcSpyTerms(id);
   });
 }
+function npcSpyRiskGrowth(spy){return spy?.poisonAssisted===true?10:5}
+function npcSpyStatus(s,spy){
+  const turn=s?.turn||0;
+  if(!spy?.active)return '';
+  if(spy.lastReport===turn)return '本旬已回报'+(spy.lastLeverage===turn?' · 带回把柄':'');
+  if(!(spy.since<turn))return '下旬开始回报';
+  return spy.lastChecked===turn||s.npcLife?.resolved===turn?'本旬暂无新见闻':'待本旬回报';
+}
 function npcSpyPrompt(){
   const names=dueNpcSpyIds().filter(id=>!state.npcs[id].lifeArc?.rev);
   if(!names.length)return '';
   const rows=names.map(id=>{
     const n=state.npcs[id];
-    return {npc:id,background:String(n.arc||'').slice(0,100),last:n.spy.lastText||''};
+    return {npc:id,background:String(n.arc||'').slice(0,100),last:n.spy.lastText||'',leverageDue:spyLeverageDue(state,id)};
   });
-  return '\n【眼线回报】在 statePatch.npcSpyReports 写至多每人一条 [{npc,text}]，限名单中人物。宫人只报本旬有新变化并且能亲见的行动、结果或往来，正文不提眼线。不得抄后台心思、秘密或未发生的计划，不重复 last。没有新见闻可省略该人，不为报信另开剧情。\n'+JSON.stringify(rows);
+  return '\n【眼线回报】在 statePatch.npcSpyReports 写至多每人一条 [{npc,text}]，限名单中人物。宫人只报本旬有新变化并且能亲见的行动、结果或往来，正文不提眼线。不得抄后台心思、秘密或未发生的计划，不重复 last。没有新见闻可省略该人，不为报信另开剧情。leverageDue 为真时，如果已发生的见闻确实显示她求什么、护谁或扣了什么，可直写眼线亲见的具体动作，不猜心思、不给未来保证。\n'+JSON.stringify(rows);
 }
 function sameEmperorMemory(a,b){
   if(a.xun!==b.xun)return false;
@@ -3455,7 +4135,7 @@ function nightNpcWeight(id,n){
   if(/荒|昏|好色|多情|风流/.test(tr))w*=1.25;
   const last=(state.bedchamber&&state.bedchamber.log||[]).slice().reverse().find(x=>x&&x.who===id);
   if(last){const gap=(state.turn||0)-(Number(last.turn)||0);if(gap<=1)w*=0.35;else if(gap<=2)w*=0.6}
-  return Math.max(0.05,w);
+  return Math.max(0.05,w*hiddenFormulaVitality(n)/100);
 }
 function nightAloneWeight(){
   let w=2.4;
@@ -4359,6 +5039,112 @@ const LIB_BOOKS=[
   {id:'x5',name:'《北苑名芳香谱》',cat:'香谱',skill:'香道',tier:3,copy:0,desc:'宫中旧香方，大半已经失传。'}
 ];
 function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
+const HIDDEN_FORMULAS=[
+  {id:'incense',title:'《幽篆残页》',skill:'香',threshold:60,material:'夜纹砂',price:24,
+    products:[
+      {id:'incenseWeak',name:'薄霜篆',effect:'从下旬起，连三旬暗减气血，每旬减6点。',kind:'weak',loss:6},
+      {id:'incenseFertility',name:'沉枝篆',effect:'自下旬起六旬内，受孕机会减半。已怀上的胎不受影响。',kind:'fertility'}
+    ]},
+  {id:'medicine',title:'《隐脉遗抄》',skill:'药',threshold:80,material:'墨萤珀',price:36,
+    products:[
+      {id:'medicineWeak',name:'沉脉散',effect:'从下旬起，连三旬暗减气血，每旬减10点。',kind:'weak',loss:10},
+      {id:'medicineDeath',name:'孤烬丸',effect:'下旬发作，目标身亡。',kind:'death'}
+    ]}
+];
+const HIDDEN_FORMULA_ENERGY=20, HIDDEN_FORMULA_USE_COST=5;
+const BLACK_MARKET_GOODS=[
+  ...HIDDEN_FORMULAS.map(f=>({id:f.id,name:f.material,price:f.price,material:true,kind:f.skill})),
+  {id:'mist',name:'迷魂香',price:65}
+];
+function hiddenFormulaKnown(formula){
+  const ids=libState().hiddenFormulas;
+  return Array.isArray(ids)&&ids.includes(formula.id);
+}
+function discoverHiddenFormulas(){
+  const L=libState();
+  const known=Array.isArray(L.hiddenFormulas)?L.hiddenFormulas:[];
+  const found=HIDDEN_FORMULAS.filter(f=>!known.includes(f.id)&&craftSkillValue(f.skill)>f.threshold);
+  if(found.length)L.hiddenFormulas=[...known,...found.map(f=>f.id)];
+  return found;
+}
+function hiddenFormulaProduct(id){
+  for(const formula of HIDDEN_FORMULAS){
+    const product=formula.products.find(p=>p.id===id);
+    if(product)return {formula,product};
+  }
+  return null;
+}
+function makeHiddenFormula(id){
+  const entry=hiddenFormulaProduct(id);
+  if(!entry)return null;
+  const {formula,product}=entry;
+  if(!hiddenFormulaKnown(formula)||craftSkillValue(formula.skill)<=formula.threshold||
+    craftInventoryCount(formula.material)<1||(Number(state.energy)||0)<HIDDEN_FORMULA_ENERGY)return null;
+  const data={materials:[{name:formula.material,count:1,kind:formula.skill,tier:4}],energy:HIDDEN_FORMULA_ENERGY,inspiration:''};
+  return craftCommit(data,{name:product.name,category:formula.skill,quality:'珍品',
+    traits:['禁物'],description:'按藏书阁残方亲制，收在一只素匣里。',effect:product.effect,
+    usable:true,pawnable:false,hiddenFormula:id},state);
+}
+function hiddenFormulaNeedsSpy(product){return ['weak','death','fertility'].includes(product?.kind)}
+function hiddenFormulaTargetAllowed(id,product){
+  const n=state.npcs?.[id];
+  if(!product||!n?.known||!npcLifeEligible(id,n)||n.secretFormulaEffects?.death)return false;
+  // 密用毒物只认目标宫里仍在运作的眼线；其他妃嫔处的眼线不能借用。
+  if(hiddenFormulaNeedsSpy(product)&&(n.spy?.active!==true||n.spy.exposed))return false;
+  if(product.kind==='fertility'&&n.lifeArc?.pregnancy)return false;
+  return !n.secretFormulaEffects?.[product.kind];
+}
+function applyHiddenFormula(item,id){
+  const entry=hiddenFormulaProduct(item?.hiddenFormula);
+  if(!entry||item.usable===false||!hiddenFormulaTargetAllowed(id,entry.product)||
+    (Number(state.energy)||0)<HIDDEN_FORMULA_USE_COST||!consumeInventoryRef(item))return false;
+  const turn=Number(state.turn)||0, n=state.npcs[id], product=entry.product;
+  const effects=n.secretFormulaEffects??(n.secretFormulaEffects={});
+  if(product.kind==='weak')effects.weak={next:turn+1,left:3,loss:product.loss};
+  if(product.kind==='fertility')effects.fertility={start:turn+1,end:turn+7};
+  if(product.kind==='death')effects.death={due:turn+1};
+  if(hiddenFormulaNeedsSpy(product))n.spy.poisonAssisted=true;
+  state.energy-=HIDDEN_FORMULA_USE_COST;
+  return true;
+}
+function hiddenFormulaVitality(n){
+  return n.formulaVitality??100;
+}
+function npcConceptionChance(n,turn){
+  const effect=n.secretFormulaEffects?.fertility;
+  return effect&&turn>=effect.start&&turn<effect.end?0.04:0.08;
+}
+function tickHiddenFormulaEffects(){
+  const turn=Number(state.turn)||0;
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    const effects=n?.secretFormulaEffects;
+    if(!effects)continue;
+    if(n.dead||n.alive===false||/薨|病逝|殁|已故/.test(n.health||'')){
+      delete n.secretFormulaEffects;
+      continue;
+    }
+    if(effects.death&&turn>=effects.death.due){
+      n.dead=true;
+      n.health='已故';
+      if(n.lifeArc?.pregnancy)delete n.lifeArc.pregnancy;
+      delete n.secretFormulaEffects;
+      for(const f of state.factions||[]){
+        if((factionNpc(f.leader)||state.npcs[f.leader])===n)f.defunct=true;
+        pruneFactionMembers(f,state);
+      }
+      npcLifeIssue(id,'身故',npcLifeName(id)+'猝然身故，六宫闻讯。');
+      continue;
+    }
+    const weak=effects.weak;
+    if(weak&&turn>=weak.next){
+      n.formulaVitality=Math.max(20,hiddenFormulaVitality(n)-weak.loss);
+      weak.next=turn+1;
+      if(--weak.left===0)delete effects.weak;
+    }
+    if(effects.fertility&&turn>=effects.fertility.end)delete effects.fertility;
+    if(!Object.keys(effects).length)delete n.secretFormulaEffects;
+  }
+}
 function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时编目上架
   s=s||state;
   s.library=s.library&&typeof s.library==='object'&&!Array.isArray(s.library)?s.library:{};
@@ -4575,6 +5361,7 @@ function syncSkillIntel(s){ // 交好到相熟：自然知道对方擅长什么
   return changed;
 }
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escAttr=s=>esc(s).replace(/"/g,'&quot;');
 /* ============================================================ 性情系统
    固定词表 + 同义归并 + 相斥校验：同一人物的性情词条不得重复、近义叠用或互相矛盾。
    开局随机、档案增补、旧档迁移与界面展示都走这一套口径。 */
@@ -5166,13 +5953,17 @@ function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知
   return '';
 }
 const PLAYER_AVATAR='assets/appearance/default-avatar.webp?v=22';
+const HEQIN_AVATAR='assets/avatars/ningfei.jpg';
 const PLAYER_AVATAR_CHOICES=avatarPoolOf('consort',true).filter(id=>!AVATAR_META[id].retired).map(AV);
 function selectedPlayerAvatar(p){return PLAYER_AVATAR_CHOICES.includes(p?.avatar)?p.avatar:''}
 function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
   const p=state?.protagonist;
-  if(p&&who&&who===p.name)return `<img class="av ${cls||''}" src="${selectedPlayerAvatar(p)||PLAYER_AVATAR}" alt="" decoding="async">`;
+  if(p&&who&&who===p.name){
+    const src=state.openingRoute?.id==='heqin'?HEQIN_AVATAR:(selectedPlayerAvatar(p)||PLAYER_AVATAR);
+    return `<img class="av ${cls||''}" src="${src}" alt="" decoding="async">`;
+  }
   const src=avatarOf(who);
-  if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
+  if(src)return `<img class="av ${cls||''}" src="${escAttr(src)}" alt="" loading="lazy" decoding="async">`;
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
 }
 /* ============================================================ 捏主控（本地随机生成） */
@@ -5339,11 +6130,15 @@ function initFamilyHouse(s){
 const FAMILY_MAIL_REQUESTS={letter:'只写家书',sister:'请族中姐妹入宫',silver:'请家中捎银',gift:'请家中捎违禁物'};
 function prepareFamilyPeople(s){
   const h=s.familyHouse;
-  const surname=String(s.protagonist.name||'').slice(0,1);
+  const surname=s.openingRoute?.id==='heqin'?'闻人':String(s.protagonist.name||'').slice(0,1);
+  if(s.openingRoute?.id==='heqin'){
+    for(const role of ['父亲','母亲','兄长'])if(!h.people.some(p=>p.role===role))h.people.push({role,status:''});
+  }
   const names={父亲:surname+'怀远',母亲:'沈静宜',生母:'许静宜',嫡母:'陆静宜',继母:'顾静宜',兄长:surname+'承安',家中长辈:surname+'怀谦',家中旧识:'周有信',舅母:'周静淑',姨母:'许静和',姑母:surname+'静慈'};
+  const royal={父亲:'雁国国君',母亲:'雁国王后',兄长:'雁国王子'};
   for(const [i,p] of h.people.entries()){
     p.name=p.name||names[p.role]||(surname+(WORLD_LIB.givenNames[i]||'静安'));
-    p.identity=p.identity||p.role;
+    p.identity=p.identity||(s.openingRoute?.id==='heqin'&&royal[p.role])||p.role;
     if(!Number.isFinite(p.affection))p.affection=30;
   }
   if(!Array.isArray(h.mail))h.mail=[];
@@ -5376,7 +6171,7 @@ function syncFamilySisterFaction(s=state){
 }
 function admitFamilySister(h){
   const short='采女',rank=rankWithGrade(short);
-  const surname=String(state.protagonist.name||'').slice(0,1);
+  const surname=state.openingRoute?.id==='heqin'?'闻人':String(state.protagonist.name||'').slice(0,1);
   const used=new Set([state.protagonist.name,...Object.values(state.npcs).map(n=>n.realName||n.name)]);
   const given=wlShuffle(WORLD_LIB.givenNames).find(n=>!used.has(surname+n));
   const realName=surname+(given||'清宁');
@@ -5415,9 +6210,13 @@ function receiveFamilyMail(h,turn){
 }
 function familyArrivals(h=state.familyHouse){
   if(!h)return [];
+  const seen=new Set(palaceNoticeReceipts(state));
   return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
-    .map(({record,story,text})=>({record,title:story.title,text}))
-    .concat(h.mail.filter(m=>m.arrived&&!m.notified).map(m=>({record:m,title:h.people[m.contact]?.name+'来信',text:m.reply})));
+    .map(({key,record,story,text})=>({record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
+    .concat(h.mail.flatMap((m,i)=>m.arrived&&!m.rejected&&!m.read&&!m.notified
+      ?[{record:m,title:(h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
+          receipt:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
+    .filter(a=>!seen.has(a.receipt));
 }
 function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
 function prepareFamilyFollowup(h,turn){
@@ -5675,7 +6474,7 @@ function renderCreator(){
     return `<span class="cr-skill-item">${CR_SKILLNAME[k]||k}<button class="cr-step" onclick="Game.crSkillStep('${k}',-1)" ${v<=0?'disabled':''} aria-label="${CR_SKILLNAME[k]||k}减五点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crSkillStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${CR_SKILLNAME[k]||k}加五点">＋</button></span>`;
   };
   $('#createBody').innerHTML=
-    row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
+    row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<select aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
@@ -5698,7 +6497,7 @@ function renderCreator(){
 }
 function empPresetChips(taId){
   return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
-    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${esc(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
+    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${escAttr(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
   }</div><div class="cr-note" id="${taId}PresetNote">点选一段现成人设，套用后仍可自行删改</div></div>`;
 }
 function syncEmpPresets(taId){ // 预设按钮高亮：文本与某段预设完全一致时点亮
@@ -5715,13 +6514,20 @@ function filterText(t){ // 正文过滤：去 emoji / markdown 残留
     .replace(/[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'')
     .trim();
 }
-function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话的引子和同一说话人逐字复述的长句
+function trimDialogueFiller(text){
   const original=String(text||'').trim();
-  if(/[「『“"]/.test(original))return original; // 内嵌引语保持原文
-  const trimmed=original
-    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?不问别的[，,。；;]\s*只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1')
-    .replace(/([，,])\s*只问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,(_match,left,right)=>/[：:]/.test(right)?'：':left)
-    .replace(/(^|[。！？!?；;]\s*)(?:(?:我|本宫|朕|奴婢|臣妾)\s*)?只问(?:你)?(?:这)?一句[：:，,]\s*(?=[\p{L}\p{N}])/gu,'$1');
+  const lead=/^((?:[（(][^）)]*[）)]\s*)*)(?:(?:我|本宫|本官|朕|哀家|奴婢|奴才|臣妾|嫔妾|老奴)\s*)?(?:不问别的[，,。；;]\s*)?(?:(?:就|只|且|来|只想|想|只是来)问|请问)(?:你|您|娘娘|陛下)?(?:这|个)?一句\s*(?:[，,：:。！？!?；;…—]+\s*|$)/u;
+  const removeLead=s=>s.replace(lead,'$1');
+  if(/[「『“"]/.test(original))return removeLead(original).trim(); // 引语中的话不动
+  const delay=/^(?:这件事|这事|这话|此事|眼下)?[，,]?\s*(?:是)?\s*(?:先|暂且|暂时)?(?:不答|不作答|不表态|不回话|压下来|缓一缓|等等|等一等)[，,、\s]*(?:还是|抑或)\s*(?:先|暂且|暂时)?(?:不答|不作答|不表态|不回话|压下来|缓一缓|等等|等一等)[？?]?$/u;
+  return removeLead(original).split(/(?<=[。！？!?；;])\s*/u)
+    .map(s=>removeLead(s).replace(/([，,])\s*(?:只|就)问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,
+      (_match,left,right)=>/[：:]/.test(right)?'：':left))
+    .filter(s=>!delay.test(s)).join('').trim();
+}
+function trimNpcSpeech(text,seen=new Set()){ // 去掉套话和同一说话人逐字复述的长句
+  const trimmed=trimDialogueFiller(text);
+  if(/[「『“"]/.test(trimmed))return trimmed;
   const sentences=trimmed.split(/(?<=[。！？!?；;])(?=[^。！？!?；;])/u);
   return sentences.filter(sentence=>{
     const key=sentence.normalize('NFKC').replace(/\s+/g,'').replace(/[。!;]+$/,'');
@@ -5730,6 +6536,18 @@ function trimNpcSpeech(text,seen=new Set()){ // 只删能确认是起手套话�
     seen.add(key);
     return true;
   }).join('').trim();
+}
+function completeNpcSpeech(text){ // 只补已明确结束的台词段；不改字句、动作或已有标点。
+  return String(text||'').split(/\r?\n/).map(line=>{
+    const t=line.trim();
+    if(!t)return '';
+    const tail=t.match(/[」』”’）\]"']+$/)?.[0]||'';
+    const body=tail?t.slice(0,-tail.length):t;
+    if(/[。！？!?…—.!；;：:，,、]$/.test(body)||!/[\p{L}\p{N}]$/u.test(body))return t;
+    const mark=/(?:么|吗|可好|何妨|如何|可否|可有|为何|是不是|成不成|行不行|是不是这样)$/.test(body)?'？':'。';
+    // 引语/括号是原文，补在整个话句末尾，不改引语本身。
+    return t+mark;
+  }).join('');
 }
 function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
   return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
@@ -5854,7 +6672,11 @@ const SECRET_POOL=[
   {kind:'旧事',fit:['果决','爽直','坚忍'],text:'{w}的兄长在前朝站错过队，如今外放赎罪；她每月省下的份例银，一半都填了那个窟窿'},
   {kind:'旧事',fit:['温厚','淡泊','柔婉'],text:'{w}入宫前在闺中替人抄书养家，一手馆阁体是那时候练的——她从不提，一提就岔开话'}
 ];
-const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/; // 帝的称谓键：身份闸与归一都用
+const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家|帝)$/; // 帝的称谓键：身份闸与归一都用
+function isEmperorInSave(s,who){
+  const name=String(who||'').trim();
+  return !!name&&(EMPEROR_ID_RE.test(name)||s?.world?.emperor?.name===name||s?.relationships?.[name]?.type==='宠爱');
+}
 const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——妃嫔池的「入宫/份例/请脉」口吻不配帝王身份
   {kind:'旧事',text:'{w}登基前在东宫蛰伏了七年，最信不过的就是身边人递的好话——潜邸的旧仆如今只剩一个还在御前'},
   {kind:'旧事',text:'{w}继位那年冬天病过一场，太医院的脉案锁在御前，连太后都只许看摘要'},
@@ -5875,7 +6697,7 @@ function secretAssignS(s,who,traits,force){ // 给一个人物从牌库挑 1—2
   s.secrets=Array.isArray(s.secrets)?s.secrets:[];
   if(!force&&s.secrets.some(x=>x.who===who))return;
   const tr=Array.isArray(traits)?traits:[];
-  const isEmp=EMPEROR_ID_RE.test(String(who).trim())||(typeof UI!=='undefined'&&UI.isEmperorId(who));
+  const isEmp=isEmperorInSave(s,who);
   const src=isEmp?SECRET_POOL_EMPEROR:SECRET_POOL;
   const fit=src.filter(x=>!tr.length||!x.fit||x.fit.some(f=>tr.includes(f)));
   const pool=(fit.length>=2?fit:src).slice();
@@ -6397,10 +7219,6 @@ const SHOP_CATALOG = {
     desc:'琥珀色小盒膏子，膏体细滑，带一缕冷香，据说是前朝方士所传。',
     usage:'在行囊详情页点「使用」，晨起妆前点敷，即刻生效；不占本旬、不耗精力。',
     fx:'养颜驻容：外貌 +2（每旬限用一件即效之物，属性至多 100）。'},
-  '易容膏': {kind:'consumable', mode:'system', cost:50,
-    desc:'灰白药膏，匀敷眉目，一旬之内形容移位，水洗不褪。',
-    usage:'在行囊详情页点「使用」，择一位已相识之人（帝除外），写一句易容的样子；即刻生效，不占本旬、不耗精力。',
-    fx:'一旬之内顶着所选之人的脸行事：旁人只认她，不认你；赏罚、好感与流言都记在她名下，可借这张脸栽赃。每次使用气血 -10。'},
   '《青囊残方》': {kind:'consumable', mode:'scene', cost:45,
     desc:'医书残卷一册，缺页少行，药性脉理却讲得透彻。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
@@ -6467,18 +7285,12 @@ const SHOP_CATALOG = {
     fx:'改写皇帝人设：帝自此依新设性情行事、待你。每件限改一次，用毕即焚。'}
 };
 /* 货架分组：常备即用 10 件、护身常备 7 件常驻；其余消耗品三旬轮换 4 件 */
-/* 商城物品的行囊归属：药材／香料按实物归栏，其余符物、笺、系统奇物归剧情 */
-const SHOP_BAG_KIND={
-  明目露:'medicine',玉容散:'medicine',益气丸:'medicine',驻颜膏:'medicine',
-  壮骨膏:'medicine',小还丹:'medicine',坐胎药:'medicine',假孕散:'medicine',
-  安神香:'incense',静心香篆:'incense',迷魂香:'incense',承恩香:'incense'
-};
-const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香','易容膏'];
+const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香'];
 const SHOP_GUARDS=['避毒珠','玉髓杯','敛息佩','免罪金牌（小）','藏锋匣','耳报铃','子嗣缘符'];
 const SHOP_ROTATE_POOL=['驻颜膏','静心香篆','传声鹤','邂逅笺','《青囊残方》','迷魂香','壮骨膏','替身纸人','坐胎药','假孕散','移性符'];
 const SHOP_STAPLE_SET=new Set(SHOP_STAPLES), SHOP_GUARD_SET=new Set(SHOP_GUARDS);
 const SHOP_INSTANT=new Set(['玉容散','驻颜膏','益气丸','小还丹','同心结','承恩香']);
-const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符','易容膏']);
+const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符']);
 const SHOP_VER=4; // 货架与价目改版：旧档读入时按新版本重排一次
 const SHOP_MODE_LABEL={instant:'即时',scene:'演一场',guard:'护身',system:'系统'};
 function shopModeOf(name){const c=SHOP_CATALOG[name];return (c&&c.mode)||(SHOP_INSTANT.has(name)?'instant':(SHOP_SYSTEM.has(name)?'system':'scene'))}
@@ -6739,7 +7551,7 @@ function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的
   const byName={};
   for(const it of state.inventory){
     const n=Number(it&&it.count)||0;
-    if(n<=0||!craftIsMaterialItem(it))continue;
+    if(n<=0||!craftIsMaterialItem(it)||HIDDEN_FORMULAS.some(f=>f.material===it.name))continue;
     if(String(it.matKind||'')==='食')continue; // 厨下食材不进手作面板
     const cat=CRAFT_MATERIALS[it.name]||{};
     if(!byName[it.name]){
@@ -6770,6 +7582,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
     const count=Math.max(1,Math.round(Number(x&&x.count)||1));
     if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
     seen.add(name);
+    if(HIDDEN_FORMULAS.some(f=>f.material===name)){errs.push('「'+name+'」须按隐藏方制作');continue}
     const meta=craftMaterialMeta(name);
     if(!meta){errs.push('「'+name+'」不是可用的手作材料');continue}
     const have=craftInventoryCount(name);
@@ -6946,7 +7759,8 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
   };
-  craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
+  if(parsed.hiddenFormula)item.hiddenFormula=parsed.hiddenFormula;
+  const storedItem=craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
   if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
     acquiredThisTurn.push({name:item.name,usable:item.usable,pawnable:item.pawnable});
     if(typeof flushAcquired==='function')flushAcquired(); // 手作成品当场提示，不等下次结算
@@ -6957,10 +7771,9 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   if(c.history.length>30)c.history=c.history.slice(-30);
   c.lastItem={turn:s.turn,name:item.name,quality:item.quality,traits:item.traits,inspiration:item.inspiration}; // 供下一轮回合提醒主持人：成品可能对应任务，相赠时须落账兑现
   if(typeof logXunAction==='function')logXunAction('手作·'+item.name);
-  if(typeof persistCurrent==='function')persistCurrent();
-  if(typeof markSafe==='function')markSafe();
+  if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
-  return item;
+  return storedItem;
 }
 async function craftMake(input){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
@@ -7153,8 +7966,7 @@ function cookCommit(data,parsed,s){
   if(k.history.length>30)k.history=k.history.slice(-30);
   k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
   if(typeof logXunAction==='function')logXunAction('下厨·'+item.name);
-  if(typeof persistCurrent==='function')persistCurrent();
-  if(typeof markSafe==='function')markSafe();
+  if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   item.skillGain=skillGain;
   return item;
@@ -7647,6 +8459,37 @@ function buildOpeningWorld(proto){
     options
   };
 }
+const HEQIN_EPITHET='宁';
+const HEQIN_TITLE=HEQIN_EPITHET+'妃';
+const HEQIN_OPENING_TEXT='合卺酒尚未动，皇帝先将一封盖着雁国旧印的信放在你面前。\n\n「这是从你母国送来的头一封家书。」他没有拆封，只把信往你手边推了推。「宁妃，请当着朕的面拆。」';
+const HEQIN_OPENING_CHOICES={
+  open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
+  ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
+  terms:{label:'先谈规矩：臣妾日后写回去的信，也要御览吗？',result:'他收回了推信的手。「国书依国礼，家书另议。你若有章程，写来给朕看。」酒仍未动；他把那封信留在了案上。',next:'拟一条雁国家书的递送章程，再择机呈给皇帝'}
+};
+function buildHeqinOpening(){
+  const rank=rankWithGrade('妃');
+  const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
+  const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国王室：战后奉两国和约入宫',origin:'雁国都城',
+    attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
+    silver:80,points:100,health:'康健',maids:[]}).state;
+  const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
+  const hall=WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
+  s.location=hall+'正殿';
+  Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
+  s.lastNode='雁国议和，册封'+HEQIN_TITLE+'，居'+s.location;
+  s.protagonist.rankEpithet=HEQIN_EPITHET;
+  s.openingRoute={id:'heqin',title:HEQIN_TITLE,motherland:'雁国',reply:null};
+  s.tutorialDone=true;
+  s.tutorialOpening={phase:'heqin'};
+  s.pending=[];
+  s.chronicle=[{time:fmtTime(s.time),text:s.lastNode+'；大婚之夜，帝携雁国家书而来。'}];
+  s.recentConfirmedFacts=[s.lastNode,'雁国战败后仍存，两国订了和约；主控未曾参加选秀。','宁妃是和约所定名分，不代表私下恩宠。'];
+  s.npcGoalCards={'皇帝':'维持来之不易的和约；观宁妃行事，不预设情意。'};
+  s.nextStep='就雁国家书与帝开口';
+  return s;
+}
+
 function unlockNpc(name,depth='听说'){ // 渐进解锁：听说过/打过交道后才进人物谱
   if(!state||!state.npcs)return;
   const n=state.npcs[name];if(!n)return;
@@ -7665,6 +8508,78 @@ function isPlaceholderWho(who){ // 「…」「某人」这类占位不是人：
   if(!w)return true;
   if(/^[\s.。·…⋯、，,．\-—－_~～?？!！:：;；'"“”‘’*＊]+$/.test(w))return true;
   return WHO_PLACEHOLDER.test(w);
+}
+const ANON_BANQUET_CAST=['席间内侍','席间宫女','席间嬷嬷','席间侍卫','席间宫人','席间来客'];
+const SCENE_PUBLIC_CAST_RULE='宴席、庆典等公开场合禁止从随机候选库或凭空取姓名：有名字和正式台词的人必须已在本档名册中，身份不变；需要添茶、传话或领路，写无名的席间内侍、宫女或侍卫，不为其建档或结算私交。按名册身份用代词：内侍、侍卫用「他」，宫女、嬷嬷用「她」，身份不明直接称职司。不能把侍卫写成内侍。';
+function anonymousBanquetRole(name,words=''){
+  if(ANON_BANQUET_CAST.includes(name))return name;
+  if(/内侍|太监|宦官|公公/.test(name)||/奴才/.test(words))return '席间内侍';
+  if(/嬷嬷|姑姑/.test(name))return '席间嬷嬷';
+  if(/宫女|侍女/.test(name)||/奴婢/.test(words))return '席间宫女';
+  if(/侍卫|护卫/.test(name))return '席间侍卫';
+  if(/添茶|奉茶|引路|通传|端茶/.test(words))return '席间宫人';
+  return '席间来客';
+}
+function guardBanquetCast(p){
+  if(!p||typeof p!=='object')return p;
+  const sc=p.scene;
+  const known=x=>canonicalSceneWho(x);
+  const removed=new Map();
+  if(sc&&typeof sc==='object'){
+    const parts=Array.isArray(sc.parts)?sc.parts:[];
+    const speakerPart=x=>x&& !/^(?:quote|quoted|cite|citation|refer|references|引用|转述|引述|narr|旁白)$/i.test(String(x.type||x.t||x.role||''));
+    const raw=[sc.who,p.eventSource,...(Array.isArray(sc.speakers)?sc.speakers:[]),...parts.filter(speakerPart).map(x=>x.who)].map(x=>String(x||'').trim());
+    for(const name of new Set(raw)){
+      if(!name||isPlaceholderWho(name)||ANON_BANQUET_CAST.includes(name))continue;
+      const id=known(name);
+      const staffText=parts.filter(x=>speakerPart(x)&&(String(x.who||'').trim()===name||(!x.who&&name===sc.who)))
+        .map(x=>String(x.text||x.content||x.line||'')).join(' ')|| (name===sc.who?String(sc.line||''):'');
+      const n=(state?.npcs||{})[id]||{};
+      const cls=libAvatarCat(n.realName||n.name||name);
+      const guard=cls==='guard'||/侍卫|护卫/.test(n.rank||'');
+      if(!id||(guard&&/奴才/.test(staffText)&&/添茶|奉茶|茶盏|伺候|传话|回禀/.test(staffText))){
+        removed.set(name,anonymousBanquetRole(name,staffText));
+      }
+    }
+    const get=w=>removed.get(String(w||'').trim())||w;
+    if(sc.who)sc.who=get(sc.who);
+    if(p.eventSource)p.eventSource=get(p.eventSource);
+    if(Array.isArray(sc.speakers))sc.speakers=[...new Set(sc.speakers.map(get))];
+    for(const x of parts)if(x?.who)x.who=get(x.who);
+    const replace=t=>typeof t==='string'?[...removed].sort((a,b)=>b[0].length-a[0].length).reduce((v,[from,to])=>v.replaceAll(from,to),t):t;
+    p.narrative=replace(p.narrative);sc.line=replace(sc.line);
+    for(const x of parts)if(x&&typeof x==='object')for(const field of ['text','content','line','dialogue'])if(typeof x[field]==='string')x[field]=replace(x[field]);
+    if(Array.isArray(sc.ledger))sc.ledger=sc.ledger.map(replace);
+    for(const list of [p.options,sc.options])if(Array.isArray(list))for(let i=0;i<list.length;i++){
+      if(typeof list[i]==='string')list[i]=replace(list[i]);
+      else if(list[i]&&typeof list[i].text==='string')list[i].text=replace(list[i].text);
+    }
+    const patch=p.statePatch;
+    if(patch&&typeof patch==='object'){
+      const refs=[...removed.keys(),...ANON_BANQUET_CAST];
+      const blocked=w=>refs.some(n=>w===n||w.startsWith(n+'.'));
+      for(const k of Object.keys(patch)){
+        const relation=/^(?:relationships|npcMemories|npcGoals|npcActivities|emperorFavor|emperorStory)\.(.+)$/.exec(k);
+        if(relation&&blocked(relation[1]))delete patch[k];
+        else if(/^(?:relationships|npcMemories|npcGoals|npcActivities|emperorFavor|emperorStory)$/.test(k)&&patch[k]&&typeof patch[k]==='object')
+          patch[k]=Object.fromEntries(Object.entries(patch[k]).filter(([who])=>!blocked(who)));
+      }
+    }
+  }
+  // 宴席不能把随机姓名补录为正式人物，也不能借该回合改动在册者身份。
+  if(Array.isArray(p.dossier))p.dossier=p.dossier.filter(d=>d?.npc&&known(d.npc)&&!removed.has(d.npc)).map(({rank,realName,...d})=>d);
+  return p;
+}
+function sceneActPronoun(who,part){
+  const text=String(part?.text||'');
+  if(part?.type!=='act'&&!(part?.type==='say'&&/^[（(]/.test(text)))return text;
+  const id=canonicalSceneWho(who);
+  const npc=(state?.npcs||{})[id];
+  const cls=libAvatarCat(npc?.realName||npc?.name||who);
+  const labels=String(who||'')+' '+String(npc?.rank||'');
+  const male=/内侍|太监|宦官|公公|侍卫|侍卫长/.test(labels)||['eunuch','guard'].includes(cls)||npc?.servant?.role==='eunuch';
+  if(!male)return text;
+  return text.replace(/^([（(]?\s*)她(?!们)/,'$1他');
 }
 function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「…」时，先认 parts 里的 say.who／拜访对象，再从叙述里认人
   const raw=String((sc&&sc.who)||(p&&p.eventSource)||'').trim();
@@ -7894,6 +8809,13 @@ function studioQualityOf(score,skill){ // 分数定档，造诣封顶：未至20
   const cap=skill>=80?'绝品':skill>=50?'珍品':skill>=20?'精巧':'寻常';
   return CRAFT_QUALITY[Math.min(CRAFT_QUALITY.indexOf(tier),CRAFT_QUALITY.indexOf(cap))];
 }
+function studioInscriptionOf(item){
+  if(!item||!(item.src==='墨妙斋'||item.workType==='字'||item.workType==='画'))return '';
+  if(typeof item.inscription==='string')return item.inscription.trim();
+  // 旧档没独立存题款；按当时写入描述的固定首尾找回原文，正文即使带引号也保留。
+  const desc=String(item.description||''),start=desc.indexOf('题款：「'),end=desc.lastIndexOf('」。用的是');
+  return start>=0&&end>start?desc.slice(start+'题款：「'.length,end).trim():'';
+}
 function studioDescribe(type,form,quality,paper,title){
   const qLine={
     字:{粗陋:'笔画尚有些浮，收锋处散了力气。',寻常:'通篇平正，只是还欠一点精神。',精巧:'行间疏密得宜，已见章法。',珍品:'墨色枯润相生，字里有了筋骨。',绝品:'一气呵成，笔断意连，几乎不似人手。'},
@@ -7947,7 +8869,7 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
   const item={
     name,count:1,crafted:true,usable:false,pawnable:true,src:'墨妙斋',
     category:'书画',workType:type,subject,form:form.name,paper:paper.name,
-    quality,traits,description:studioDescribe(type,form,quality,paper,title),
+    quality,traits,inscription:title,description:studioDescribe(type,form,quality,paper,title),
     effect:'可作赠礼、陈设或典卖；懂书画的人，看得出其中工夫。',
     maker:p.name||'主控',materials:[paper.name],energy,
     matValue:paper.cost,labor:CRAFT_QUALITY_VALUE[quality]||0,
@@ -8026,7 +8948,7 @@ function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件
   for(const raw of (Array.isArray(list)?list:[])){
     if(!raw||typeof raw!=='object'||raw.kind==='布料')continue;
     const name=String(raw.name||'').trim().replace(/["'「」『』]/g,'').slice(0,12);
-    if(!name||seen.has(name))continue;
+    if(!name||seen.has(name)||name==='易容膏'||name==='出宫腰牌')continue;
     const kind=MARKET_KINDS.includes(raw.kind)?raw.kind:'玩意儿';
     let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
     if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
@@ -8081,46 +9003,20 @@ async function marketGenerate(ym){ // 首次点开该月：请求模型开货单
   return marketNormalize(o.items,ym);
 }
 
-/* ============================================================ 出宫与易容 */
-/* 出宫门禁：御赐腰牌（宠爱 > 50 时向帝求得，入行囊）或本旬易容。 */
+/* ============================================================ 出宫门禁 */
+const CITY_GATE_COST=15;
+const PALACE_OUTSIDE='京城·宫外';
 function hasPalacePass(){
-  return (state.inventory||[]).some(it=>it&&String(it.name||'')==='出宫腰牌'&&(Number(it.count)||0)>0);
+  return (state?.inventory||[]).some(it=>it?.name==='出宫腰牌'&&
+    (it.src==='御赐'||/^御赐/.test(it.note||''))&&(Number(it.count)||0)>0);
 }
-function disguiseActive(s){
-  const d=s&&s.disguise;
-  if(!d||typeof d!=='object'||!d.name)return null;
-  if(Number(d.turn)!==Number(s.turn))return null; // 只在本旬有效：跨旬自动作废
-  return d;
-}
-function disguiseBrief(s){
-  const d=disguiseActive(s);
-  if(!d)return '';
-  return [
-    '【本旬易容·硬约束】',
-    `1. 主控此刻顶着「${d.name}」${d.rank?`（${d.rank}）`:''}的脸与身段，药力维持到本旬结束。${d.desc?`易容细节：${d.desc}。`:''}`,
-    '2. 凡与外人照面（宫人、妃嫔、帝、太后、侍卫、门禁、市井人等），对方都认这张脸：按被冒名者的位份、名声、与对方的交情相待；不得认出主控，不得称主控本名或本位份，不得写“她看出是你”。',
-    '3. 叙述仍用第二人称“你”，但“你”此刻是这张脸的主人：可用其名义说话、受礼、领份例、进出门禁、支使人。主控与对方的旧情不算在这张脸上；对方与主控的旧事不得当成与你的旧事。',
-    '4. 后果记在被冒名者名下：赏赐、好感、结怨、流言、罪责都落到她身上；主控自己的关系、宠爱、忌惮本旬不因这张脸增减。被冒名者若有孕、病、禁足等状态，不会因你的行动消失。',
-    '5. 可借这张脸栽赃：以她的名义留话柄、赊账、递物、传话、与人争执，旁人只记在她账上；事后查证也会先指向她。是否留下破绽由情境决定，不保证成功。',
-    '6. 帝前风险最高：若以这张脸面圣，帝认得她；除非剧情明确写出起疑，他仍当你是她。一旦被识破即欺君，后果照实写。',
-    '7. 收尾时把被冒名者的处境变化写进 plots / npcArc / pending（如“X被人看见在……”），不要改写主控的位份、宠爱与关系。'
-  ].join('\n');
-}
+function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}
+function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
 const OUTINGS={
   market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
   teahouse:{label:'茶楼听书',cost:10,desc:'一壶茶，听半日闲话与传闻'},
   temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
   family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
-};
-const FRAME_ACTS={
-  debt:{label:'赊账留名',desc:'在铺子里赊一笔，落她的名号',
-    body:d=>`找一家铺子赊一笔账，报「${d.name}」的名号，或留下她的住处、位份作凭。写清铺子、掌柜、赊了什么、旁人听见了什么；日后这张账会找上她。`},
-  quarrel:{label:'当街争执',desc:'与人争执，报她的名号让旁人记住',
-    body:d=>`在街市或茶楼与人口角，故意报出「${d.name}」的名号，或让她身边的人听见。写清因何起争执、谁看见、话传到哪一步；不得写成她本人也在场。`},
-  letter:{label:'递物署名',desc:'递一件东西或帖子，署她的名',
-    body:d=>`把一件东西或一封帖子递到某处（铺子、茶楼、寺观、某府门房），署「${d.name}」的名，或留下她的信物。写清递了什么、交给谁、对方如何记下；日后可被查证。`},
-  incense:{label:'寺观留名帖',desc:'上香时把她的名帖留在香案',
-    body:d=>`往寺观上香，在香案或功德簿上留「${d.name}」的名帖，或替她捐一笔香火。写清庙里谁看见、记在何处；日后可被查证。`}
 };
 /* 宫城图各处的场景页：进门先看景，再择行事。底图在 assets/scenes/ */
 const PLACES={
@@ -8163,6 +9059,9 @@ const PLACES={
   ]},
   family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',back:'city',acts:[
     {label:'回府探亲',go:'outing',arg:'family',cost:20}
+  ]},
+  blackMarket:{name:'黑市',keys:['黑市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
+    {label:'看货',go:'openPlaceSheet',arg:'黑市'}
   ]},
   courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
     {label:'子女',go:'openPlaceSheet',arg:'子女'},
