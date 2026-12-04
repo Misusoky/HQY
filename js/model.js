@@ -526,6 +526,15 @@ async function callModel(userMsg,opts){
   const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
+    if(expect==='sceneItem'){
+      const outcome=parsePayload(raw).itemOutcome;
+      if(!['none','show','gifted','gift_retained','delivered','delivery_retained'].includes(outcome)||
+        (!opts.canTransfer&&['gifted','delivered'].includes(outcome))){
+        const err=new Error('请按本轮言行返回有效的 itemOutcome，不可转手的物品不能交出');
+        err.invalidJson=true;throw err;
+      }
+      return;
+    }
     if(expect==='payload'){parsePayload(raw);return}
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='craft'){

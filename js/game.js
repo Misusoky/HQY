@@ -3861,10 +3861,10 @@ const Game={
     if(note===undefined){this.stageSceneAct(preview,n=>this.giftItem((state.inventory||[]).indexOf(it),n),true);return}
     const intentText=String(note||'').trim();
     if(!intentText)return;
-    const canTransfer=giftAllowed(it),showOnly=intentText===preview;
+    const canTransfer=giftAllowed(it);
     sceneCtx.giftBusy=true;
     this.sendSceneAct('',intentText);
-    this.requestScene(this.giftMsg(it,who,intentText,canTransfer),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer,showOnly});
+    this.requestScene(this.giftMsg(it,who,intentText,canTransfer),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer});
   },
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
@@ -3887,7 +3887,6 @@ const Game={
     this.requestScene(this.incenseMsg(incense,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',incense,who,beforeEnergy,cost});
   },
   giftMsg(it,who,note,canTransfer){
-    const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=[
       it.quality?`品质：${it.quality}`:'',
       it.category?`类别：${it.category}`:'',
@@ -3897,10 +3896,10 @@ const Game={
       it.effect?`效用：${String(it.effect).slice(0,80)}`:'',
       it.src?`来历：${it.src}`:''
     ].filter(Boolean).join('；');
-    const prevGifts=(sceneCtx?.gifts||[]).filter(g=>g.kind==='gift').length;
-    return `第${xunNo()}旬剧情对话（物品）：主控选中了「${it.name}」${bits?`（${bits}）`:''}，眼前是「${who}」。玩家实际发送的动作和台词是：「${note}」。只能演她真的说过或做过的事，不得替她加上递出、献礼或承诺。只拿出来、请对方看看、临时递过去端详后归还，都是展示，不转移所有权；交付差事、呈交证物、归还物品是交付，不按礼物处理；明确表示赠送才是赠与。若她改写成无关话题，就照常接话，不演物品。`+
-      (canTransfer?'目标可以接下或拒绝；明确交付或赠予且没有归还时，才算真正转手。':'此物不可离手转交或赠人，即使玩家要求也只能看，不能演收下。')+
-      `顶层必须写 "itemUse":{"kind":"none|show|hand|gift","transferred":false,"quote":"玩家原文中表示交付或赠予的原句"}；真正转手才填 transferred=true，quote 必须从上面的玩家原文逐字摘录，不能只填物名或「拿出」。kind 是 gift 时可写 giftReception：warm（领情）、polite（礼节收下）、unwelcome（反感）。`+
+    const prevGifts=(sceneCtx?.gifts||[]).filter(g=>!g.kind||g.kind==='gift').length;
+    return `第${xunNo()}旬剧情对话（物品）：主控选中了「${it.name}」${bits?`（${bits}）`:''}，眼前是「${who}」。玩家实际发送的动作和台词是：「${note}」。只能演她真的说过或做过的事，不得替她加上递出、献礼或承诺。结合上下文、物品用途与完整言行理解用意。请人品评后带走是展示，托人转送、履约、归还、交差是交付，让对方留用或留作念想是赠与。不能仅凭“送”“看”“递”等单字决定；没有表明要转手时不要擅自送出。玩家改聊别事则照常接话。`+
+      (canTransfer?'对方可按性情接受、拒绝或退还。':'此物不可转手，只能观看。')+
+      `演完这次回应，再根据主控的用意和对方实际回应，在顶层 itemOutcome 填一个字符串：无关 none、展示 show、赠与且收下 gifted、赠与但未收 gift_retained、交付且接下 delivered、交付但未成 delivery_retained。若主控想让对方留用，对方看过后收下就是 gifted；对方只接到手里端详并不等于收下。判定与 scene.parts 必须是同一次动作的同一结果。赠与可另写 giftReception（warm/polite/unwelcome）。`+
       `用 scene.parts 写即时反应和两项接话，scene.state 必须是 "ongoing"。不写扣物、精力、才艺；有实际影响才写 statePatch 的关系或事项进展。展示不等于送礼，也不自动加好感。只有现场确实办妥，才可将对应事项标为完成；物品还在手里时，不得声称已交付。此前已有 ${prevGifts} 次赠与，连续送礼不必然更亲近。`+
       this.sceneContextBlock();
   },
@@ -3910,20 +3909,16 @@ const Game={
     const sc=p.scene||{};
     const parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
-    const use=p.itemUse&&typeof p.itemUse==='object'?p.itemUse:{};
-    const kind=['none','show','hand','gift'].includes(use.kind)?use.kind:(gift.showOnly?'show':'none');
+    const outcome=p.itemOutcome;
+    const kind=outcome==='gifted'||outcome==='gift_retained'?'gift':
+      outcome==='delivered'||outcome==='delivery_retained'?'hand':outcome;
     const gname=gift.item?.name||'物品';
-    const quote=typeof use.quote==='string'?use.quote.trim():'';
-    const actionText=quote.replace(/[「」『』“”《》（）\s。，、！]/g,'');
-    const mereTakeout=actionText===gname||actionText===('拿出'+gname)||actionText==='拿出';
-    const claimsTransfer=use.transferred===true;
-    const accepted=claimsTransfer&&gift.canTransfer&&!gift.showOnly&&
-      (kind==='hand'||kind==='gift')&&quote.length>=2&&!mereTakeout&&gift.intentText.includes(quote);
-    const removed=accepted&&Number(gift.item?.count)>0?consumeInventoryRef(gift.item):false;
-    if(claimsTransfer&&!removed){
+    const accepted=outcome==='gifted'||outcome==='delivered';
+    const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
+    if(accepted&&!removed){
       sceneCtx.giftBusy=false;
-      this.bubble('sys','',`物品 · 交付未确认，「${gname}」仍留在行囊`);
-      this.renderSceneOpts([]);
+      toast('物品已无法转手，本次交互未结算');
+      this.renderSceneOpts(sceneCtx.lastOptions||[]);
       return;
     }
     const giftWho=giftRelationKey(gift?.who||sceneCtx.who);
@@ -4024,7 +4019,7 @@ const Game={
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
-    const req={};if(maxTokens)req.maxTokens=maxTokens;
+    const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
       {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。不得输出状态变更或发奖励。'},
