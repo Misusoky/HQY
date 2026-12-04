@@ -23,7 +23,7 @@ function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收�
   const parts=[];
   const lc=state.craft&&state.craft.lastItem;
   if(lc&&typeof lc.turn==='number'&&now>=lc.turn&&now-lc.turn<=1){
-    parts.push(`主控${lc.turn===now?'本旬':'上一旬'}手作了「${lc.name}」（${lc.quality}·${(lc.traits||[]).join('、')}），灵感原话："${String(lc.inspiration||'').slice(0,80)}"。`);
+    parts.push(`主控${lc.turn===now?'本旬':'上一旬'}手作了「${lc.name}」（${lc.quality}·${(lc.traits||[]).join('、')}）${lc.inspiration?`，灵感原话："${String(lc.inspiration).slice(0,80)}"`:''}。`);
   }
   const sw=state.studio&&state.studio.lastItem;
   if(sw&&typeof sw.turn==='number'&&now>=sw.turn&&now-sw.turn<=1){

@@ -1102,7 +1102,7 @@ const UI={
       ${rows}
       <div class="sheet-note">${hint}　精力 ${energy}／${ENERGY_MAX}　银两 ${silver} 两。</div>`;
   },
-  /* 手作：选做什么、选料、投精力、写灵感 → 调 API 生成成品 */
+  /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
   sheetCraft(){
     const energy=Math.round(state.energy??0);
     const mats=Craft.materials();
@@ -1137,7 +1137,7 @@ const UI={
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
     const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
-    const errs=v.errors.filter(e=>e!=='先写一句灵感');
+    const errs=v.errors;
     const insp=String(craftSel.inspiration||'');
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
@@ -1153,8 +1153,8 @@ const UI={
       <div class="sec"><div class="sec-cap">三、投入精力</div>
         <div class="craftchips">${chips}</div>
         <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">四、写一句灵感</div>
-        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" placeholder="想做什么、给谁、要什么味道或样子？写得越具体，成品越容易合心意。" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
+      <div class="sec"><div class="sec-cap">四、写一句灵感 · 可留空</div>
+        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" placeholder="可以写想做什么或送给谁；留空则按用料制作。" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>

@@ -6239,7 +6239,7 @@ function refreshShop(s){ // 常备货固定，珍品按轮次洗牌：同轮货�
 }
 
 /* ============================================================ 手作系统
-   材料 + 精力 + 灵感 → 单独调用 API 生成成品。
+   材料 + 精力 + 可选灵感 → 单独调用 API 生成成品。
    公开入口：Craft.materials() / Craft.validate(input) / Craft.make(input) */
 const CRAFT_QUALITY=['粗陋','寻常','精巧','珍品','绝品'];
 const CRAFT_QUALITY_ALIAS={
@@ -6358,13 +6358,13 @@ const COOK_SYSTEM=[
 '{"name":"","quality":"精巧","traits":["鲜香","温补"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
 ].join('\n');
 const CRAFT_SYSTEM=[
-'你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料、精力和一句“灵感”亲手做一件东西。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
+'你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
 '',
-'【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感，protagonist.skills 是相关才艺。',
+'【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空；空时按实际材料、精力和才艺决定做什么，不因留空降品，也不要编造玩家的用意），protagonist.skills 是相关才艺。',
 '【用料】所有投入的材料必须是同一类（绣／香／药／花），不得跨类混用；category 取材料类。',
 '【品质】只能是：粗陋、寻常、精巧、珍品、绝品。',
-'- 材料品级高、份数足、精力多、灵感具体且与材料相合、相关才艺高，则品质高；反之则低。',
-'- 材料与灵感明显不合时降品，但仍须做出成品，不要拒绝。',
+'- 材料品级高、份数足、精力多、若写了灵感且具体合料、相关才艺高，则品质高；反之则低。',
+'- 有填写灵感且与材料明显不合时降品，但仍须做出成品，不要拒绝。',
 '- 技艺门槛：绣作看女红，合香看香道，丸散看医术/药理，花作看莳花。相关技艺未习或很低时，成品仍可做，但品质最多寻常，effect 要写出将就、生涩或火候不足；相关技艺达到 50 才可能出珍品，达到 80 才可能出绝品。',
 '- 绝品极罕见：至少需要高档材料、足量精力、具体灵感与高才艺之一加持；没有就不给。',
 '【成品】',
@@ -6528,7 +6528,6 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   if(!Number.isFinite(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
   if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
-  if(!inspiration)errs.push('先写一句灵感');
   if(inspiration.length>CRAFT_INSPIRATION_MAX)errs.push('灵感最多 '+CRAFT_INSPIRATION_MAX+' 字');
   return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
 }
