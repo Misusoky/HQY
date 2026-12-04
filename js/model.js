@@ -37,7 +37,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const out=Object.assign({},s);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['avatarMap','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
+  for(const k of ['avatarMap','familyHouse','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
     out.factions=s.factions.map(f=>({
@@ -136,8 +136,9 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(Array.isArray(s.pending))out.pending=s.pending.slice(-8).map(x=>{
     const text=pendText(x);
     if(!text)return null;
-    if(!x.work)return {text};
-    return {text,note:String(x.work.note||'').slice(0,60),next:String(x.work.next||'').slice(0,50),due:x.work.due??null,doing:true};
+    const d=x.work||x;
+    return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
+      wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
   }).filter(Boolean);
   if(Array.isArray(s.chronicle))out.chronicle=s.chronicle.slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
@@ -443,7 +444,8 @@ function buildSceneSystem(who){
       disguise:dg?`以下 pending／items／emperor／recentTurns 都是主控自己的旧账，不是「${dg.name}」的；对方不认，也不得当成与这张脸的共同经历。`:null,
       pending:(state.pending||[]).slice(-6).map(x=>{
         const t=pendText(x);if(!t)return '';
-        return x.work?`${t}（在办：${String(x.work.note||'尚无进展').slice(0,60)}；下一步：${String(x.work.next||'待定').slice(0,40)}）`:t;
+        const d=x.work||x;
+        return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWaitLabel(x.work.due)}）`:t;
       }).filter(Boolean), // 在办的也带上进展：同一件事接着办，不另开一条
       npcMemories:(!isEmp&&!isChamber&&n.memories&&n.memories.length)?n.memories.slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&!isChamber&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架

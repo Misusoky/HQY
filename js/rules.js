@@ -40,6 +40,14 @@ function shortSerial(n){ // 只留「三月下旬」：面板里追述时间用
   const t=serialTimeText(n);
   return t?t.replace(/^.*?年/,''):'';
 }
+function turnDateLabel(turn,s=state){ // 事项 due 用存档 turn，换算为当前游戏历法上的年月旬
+  if(turn==null||!Number.isFinite(Number(turn))||!s?.time)return '';
+  const now=xunSerial(s.time);
+  const due=Math.max(0,now+Math.trunc(Number(turn))-(Number(s.turn)||0));
+  const yearDelta=Math.floor(due/24)-Math.floor(now/24);
+  const label=MONTHS[Math.floor((due%24)/2)+1]+(due%2?'下旬':'上旬');
+  return (yearDelta===1?'明年':yearDelta===-1?'去年':yearDelta?`${toCN(Math.floor(due/24)+1)}年`:'')+label;
+}
 function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
   let y=Number(t.year)||1;
   if(m<Number(t.month)||(m===Number(t.month)&&t.xun==='下旬'))y+=1;
@@ -338,7 +346,7 @@ function describePlot(p){
   return `${head}${next}${note}${recap}`;
 }
 function ensurePlotMeta(){return state.plotMeta=state.plotMeta||{lastEventTurn:-99,lastBigTurn:-99}}
-function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
+function pendText(x){return typeof x==='string'?x:typeof x?.t==='string'?x.t:typeof x?.title==='string'?x.title:typeof x?.text==='string'?x.text:''} // 待续条目取文本（兼容旧档纯字符串）
 /* 同一件事只留一条待办：先去掉地点与泛用动词，再看双字重合与共同子串。
    「煎药婆子已时离灶解手」与「煎药婆子巳时必离灶」并成一条；「去内务府领月例」与「去内务府问夏衣料」不会并。 */
 const PENDING_STOP_RE=/内务府|御花园|太医院|尚衣局|藏书阁|墨妙斋|慈宁宫|养心殿|冷宫|戏台|马球场|太液池|六宫|宫务|亲自|差人|去|到|往|至|问|查|请|送|取|领|办|做|的|了|再|一|趟|回/g;
@@ -369,6 +377,48 @@ function pendingSimilar(a,b){
   if(short&&hit>=2&&hit/short>=0.5)return true;
   return pendingLCS(x,y)>=4;
 }
+function pendingWaitFromText(text){
+  const m=String(text||'').match(/([1-3一二两三])\s*旬后/);
+  if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
+  return /(?:等待|等候|等|候).{0,30}(?:回话|回音|回信|答复|批示)|(?:回话|回音|回信|答复|批示).{0,8}(?:未到|未至|未回)/.test(String(text||''))?1:0;
+}
+function pendingWaitLabel(due,s=state){
+  if(due<=(s?.turn||0))return '可听回话';
+  const date=turnDateLabel(due,s);
+  return date?date+'有回音':'等回音';
+}
+function familyReplyLabel(due,s=state){
+  const date=turnDateLabel(due,s);
+  return date?date+'回信':'等回信';
+}
+function pendingExact(target,s=state){
+  const raw=typeof target==='object'&&target?String(target.id||''):'';
+  const t=pendText(target).trim();
+  const rows=s?.pending||[];
+  if(raw)return rows.find(x=>x.id===raw)||null;
+  if(!t)return null;
+  return rows.find(x=>x.id===t||pendText(x)===t)||null;
+}
+function pendingRecord(item,update,turn=state?.turn||0){
+  if(!item||!update)return;
+  const status=String(update.status||'');
+  const w=item.work;
+  const rawWait=Number(update.wait);
+  const wait=Number.isFinite(rawWait)&&rawWait>0?Math.max(1,Math.min(3,Math.round(rawWait))):0;
+  const due=(status==='waiting'||wait)?turn+(wait||1):Number.isInteger(update.due)?update.due:undefined;
+  const note=String(update.note||'').trim().slice(0,120);
+  const next=typeof update.next==='string'?update.next.trim().slice(0,90):undefined;
+  if(!note&&next===undefined&&due===undefined&&status!=='progress')return;
+  if(w||due!==undefined){
+    item.work=w||{note:item.note||'',next:item.next||'',due:null};
+    delete item.note;delete item.next;
+  }
+  const data=item.work||item;
+  if(note)mergePendingNote(item,note);
+  if(next!==undefined)data.next=next;
+  if(item.work&&(due!==undefined||status==='progress'||update.due===null))data.due=due??null;
+  item.touch=turn;item.staleMiss=0;
+}
 function mergePendingNote(item,text){ // 把同一件事的新进展并进原条目，不另立一条
   const add=String(text||'').trim();if(!item||!add)return;
   const key=pendingNorm(add);if(!key)return;
@@ -394,25 +444,35 @@ function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读�
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>pendingSimilar(pendText(x),t));
-    if(!hit)hit=out.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
+    let hit=out.find(x=>x.id&&item.id?x.id===item.id:pendingSimilar(pendText(x),t));
+    if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
     if(keep!==hit)out[out.indexOf(hit)]=keep;
     const fold=keep===hit?item:hit;
-    for(const b of [pendText(fold),(fold.work&&fold.work.note)])mergePendingNote(keep,b);
+    for(const b of [pendText(fold),(fold.work||fold).note])mergePendingNote(keep,b);
+    if(!keep.work?.next&&fold.work?.next&&keep.work)keep.work.next=fold.work.next;
+    if(keep.work&&keep.work.due==null&&Number.isInteger(fold.work?.due))keep.work.due=fold.work.due;
   }
   s.pending=out;
 }
 function addPending(text){ // 记一条待续琐事（去重；同一件事换了说法就并进原条目）
   if(!state||!text)return false;
-  const t=String(text).trim();if(!t)return false;
+  const data=typeof text==='object'?text:null;
+  const t=pendText(text).trim();if(!t)return false;
   state.pending=state.pending||[];
-  if(state.pending.some(x=>pendText(x)===t))return false;
-  const like=state.pending.find(x=>pendingSimilar(pendText(x),t))||
-    state.pending.find(x=>pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与某条的下一步/进展同指一件事
+  const exact=pendingExact(text);
+  if(exact){
+    if(data)pendingRecord(exact,data);
+    else if(pendText(exact)!==t)mergePendingNote(exact,t);
+    return false;
+  }
+  const like=!data&&(state.pending.find(x=>!x.id&&pendingSimilar(pendText(x),t))||
+    state.pending.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))));
   if(like){mergePendingNote(like,t);return false}
-  state.pending.push({t,touch:Number(state.turn)||0,staleMiss:0});
+  const item={t:t.slice(0,80),touch:Number(state.turn)||0,staleMiss:0};
+  if(data)pendingRecord(item,data);
+  state.pending.push(item);
   return true;
 }
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
@@ -426,6 +486,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     if(!t||rows.has(t))continue;
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
+      ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
@@ -437,29 +498,24 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   }
   return [...rows.values()];
 }
-function applyPendingPatch(patch){ // 兼容旧列表；add 同一件事并入原条目，update 原地改进展，remove 按原文移除
-  const list=value=>Array.isArray(value)?value:[value];
+function pendingDelta(patch){
+  const list=x=>x==null?[]:Array.isArray(x)?x.slice():[x];
   const delta=patch&&typeof patch==='object'&&!Array.isArray(patch)&&('add' in patch||'remove' in patch||'update' in patch);
-  const removed=new Set(delta?list(patch.remove).map(x=>pendText(x).trim()).filter(Boolean):[]);
-  if(delta&&patch.update!=null){
-    for(const u of list(patch.update)){
-      const text=pendText(u).trim();if(!text)continue;
-      const item=(state.pending||[]).find(x=>pendText(x)===text)||findPendingLike(text);
-      if(!item)continue;
-      const note=u&&typeof u==='object'?String(u.note||'').slice(0,120):'';
-      const next=u&&typeof u==='object'?String(u.next||'').slice(0,90):'';
-      if(note){if(item.work)item.work.note=note;else item.note=note}
-      if(next){if(item.work)item.work.next=next;else item.next=next}
-      if(u&&Number.isInteger(u.due)&&item.work)item.work.due=u.due;
-    }
-  }
-  for(const item of list(delta?patch.add:patch)){
-    const text=pendText(item).trim();
-    if(text&&!removed.has(text)&&!/当票|赎当|已逾期/.test(text))addPending(text);
-  }
-  if(removed.size)state.pending=(state.pending||[]).filter(x=>x.work||!removed.has(pendText(x)));
+  return {add:list(delta?patch.add:patch),update:list(delta?patch.update:null),remove:list(delta?patch.remove:null)};
 }
-function pendingKey(item){return encodeURIComponent(pendText(item)).replaceAll("'",'%27')}
+function applyPendingPatch(patch){
+  const {add,update,remove}=pendingDelta(patch);
+  const gone=new Set(remove.map(x=>pendingExact(x)).filter(Boolean));
+  for(const u of update){
+    const item=pendingExact(u);if(item&&!gone.has(item))pendingRecord(item,u);
+  }
+  for(const x of add){
+    const text=pendText(x).trim();
+    if(text&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
+  }
+  if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
+}
+function pendingKey(item){return encodeURIComponent(item?.id||pendText(item)).replaceAll("'",'%27')}
 function pendingByKey(key){return (state.pending||[]).find(item=>pendingKey(item)===key)}
 function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -520,8 +576,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>!x.work&&!pendStale.includes(x));
-  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，移除原文，并在 statePatch.pending.add 写眼下的下一步。`);
-  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——移除原文，在 statePatch.pending.add 写下一步。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
+  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
+  if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
@@ -1900,6 +1956,7 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
   state.factions=state.factions||[];state.factions.push(f);
   n.faction=f.name;
   chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与主控结伴）`);
+  syncFamilySisterFaction();
   logXunAction('自立一系');
   return {ok:true,f};
 }
@@ -1912,6 +1969,7 @@ function joinFaction(f){ // 自动加入：把主控记进该系成员（须位�
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'主控入系'}].slice(-4);
   chronicleAdd(`主控入了${f.name}（领袖${f.leader||'未明'}）`);
+  syncFamilySisterFaction();
   logXunAction('入系');
   return true;
 }
@@ -5151,6 +5209,7 @@ function initFamilyHouse(s){
       }
       prepareFamilyFollowup(h,s.turn||0);
     }
+    prepareFamilyPeople(s);
     return;
   }
   const p=s.protagonist||{};
@@ -5159,6 +5218,90 @@ function initFamilyHouse(s){
   const house=CR_FAMILIES.find(f=>String(p.family||'').startsWith(f.k));
   s.familyHouse={house:house?.k||'旧档',story,letterAt:(Number(s.turn)||0)+1,
     people:def.kin.map(role=>({role,status:''}))};
+  prepareFamilyPeople(s);
+}
+const FAMILY_MAIL_REQUESTS={letter:'只写家书',sister:'请族中姐妹入宫',silver:'请家中捎银',gift:'请家中捎违禁物'};
+function prepareFamilyPeople(s){
+  const h=s.familyHouse;
+  const surname=String(s.protagonist.name||'').slice(0,1);
+  const names={父亲:surname+'怀远',母亲:'沈静宜',生母:'许静宜',嫡母:'陆静宜',继母:'顾静宜',兄长:surname+'承安',家中长辈:surname+'怀谦',家中旧识:'周有信',舅母:'周静淑',姨母:'许静和',姑母:surname+'静慈'};
+  for(const [i,p] of h.people.entries()){
+    p.name=p.name||names[p.role]||(surname+(WORLD_LIB.givenNames[i]||'静安'));
+    p.identity=p.identity||p.role;
+    if(!Number.isFinite(p.affection))p.affection=30;
+  }
+  if(!Array.isArray(h.mail))h.mail=[];
+}
+function familySecretRoute(){
+  if(state.familyHouse?.courier)return state.familyHouse.courier;
+  return servantRows().find(({sv})=>sv.job==='传话'&&sv.loyalty>=70)?.id||'';
+}
+function familyMailBlocked(via,request){
+  const h=state.familyHouse;
+  if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
+  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托忠心至少 70 的传话宫人，或从家书中约定转寄人。';
+  if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
+  if(request==='sister'&&(h.sister||h.mail.some(m=>m.request==='sister'&&!m.arrived&&!m.rejected)))return '家中已有姐妹入宫或正在候选。';
+  if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.arrived&&!m.rejected))return '已有一件家中请托在办。';
+  if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.rejected&&(state.turn||0)-m.sent<FAMILY_AID_GAP))return '家中每隔六旬可应一件请托。';
+  if(h.mail.some(m=>m.sent===(state.turn||0)&&!m.rejected))return '本旬已递过一封家书。';
+  return '';
+}
+function syncFamilySisterFaction(s=state){
+  const id=s.familyHouse?.sister;
+  const npc=s.npcs?.[id];
+  if(!npc||npc.dead)return;
+  const own=protagonistFactionOf(s);
+  for(const f of s.factions||[]){
+    if(f!==own&&f.members?.includes(id))f.members=f.members.filter(n=>n!==id);
+  }
+  npc.faction=own?.name||'';
+  if(own&&own.leader!==id&&!own.members?.includes(id))own.members=[id,...(own.members||[])].slice(0,12);
+}
+function admitFamilySister(h){
+  const short='采女',rank=rankWithGrade(short);
+  const surname=String(state.protagonist.name||'').slice(0,1);
+  const used=new Set([state.protagonist.name,...Object.values(state.npcs).map(n=>n.realName||n.name)]);
+  const given=wlShuffle(WORLD_LIB.givenNames).find(n=>!used.has(surname+n));
+  const realName=surname+(given||'清宁');
+  const name=state.npcs[surname+short]?realName:surname+short;
+  const traits=freshConsortPersona(),age=18;
+  const npc={name,realName,rank,age,known:true,metAt:fmtTime(),faction:'',avatarCat:'consort',
+    profile:{traits,biography:[{time:fmtTime(),text:'你的族妹，经家中举荐入宫。',src:'初识'}],impressions:{},recent:[],depth:'初识'},
+    hidden:{对主控:'与你同族，入宫后愿与你彼此照应。'}};
+  npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
+  state.npcs[name]=npc;
+  state.relationships[name]={type:'好感',value:30};
+  state.npcMeets=state.npcMeets||{};
+  state.npcMeets[name]=2;
+  ensureNpcSkills(npc,name);
+  h.sister=name;
+  syncFamilySisterFaction();
+  chronicleAdd('族妹'+realName+'入宫，封'+rank+'。');
+  return realName+'已经入宫，封'+rank+'。';
+}
+function receiveFamilyMail(h,turn){
+  for(const m of h.mail){
+    if(m.rejected||m.arrived||turn<m.due)continue;
+    const person=h.people[m.contact];
+    if(!person)continue;
+    let reply='信已收到。家中安好，望你在宫中也常保重。';
+    if(m.request==='sister')reply=admitFamilySister(h);
+    if(m.request==='silver')reply='托人捎来'+deliverFamilyAid({silver:30},h)+'，留着在宫中用。';
+    if(m.request==='gift'){
+      addToInventory([{name:'封缄毒药',count:1,src:'家里捎来',note:'家中夹带入宫的违禁物',usable:false,pawnable:false}]);
+      reply='已托人把封缄毒药藏进你的行囊。';
+    }
+    person.affection=Math.min(100,person.affection+2);
+    m.reply=reply;
+    m.arrived=true;
+  }
+}
+function familyArrivals(h=state.familyHouse){
+  if(!h)return [];
+  return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
+    .map(({record,story,text})=>({record,title:story.title,text}))
+    .concat(h.mail.filter(m=>m.arrived&&!m.notified).map(m=>({record:m,title:h.people[m.contact]?.name+'来信',text:m.reply})));
 }
 function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
 function prepareFamilyFollowup(h,turn){
@@ -5264,6 +5407,8 @@ function tickFamilyHouse(){
       const choice=story.choices[record.reply.index];
       const person=h.people[choice.subject??story.subject??1];
       if(person&&choice.status)person.status=choice.status;
+      if(person&&/转寄|转送|递送/.test(choice.status||''))h.courier=person.name;
+      if(record.reply.via==='回信')h.mail.push({contact:choice.subject??story.subject??1,arrived:true,reply:choice.result});
       record.resolved={turn,text:choice.result};
       if(record===h){
         h.aidAt=turn+(choice.delay||0);
@@ -5287,11 +5432,13 @@ function tickFamilyHouse(){
     if(duplicate)state.protagonist.silver=(Number(state.protagonist.silver)||0)+paid;
     if(sender)sender.lastAid=message;
     h.lastAid=text;
+    h.mail.push({contact:contact??0,arrived:true,reply:message+'。'});
     h.aidAt=turn+FAMILY_AID_GAP;
     delete h.request;
     chronicleAdd(message+'。');
     news.push(message);
   }
+  receiveFamilyMail(h,turn);
   return news.join(' · ');
 }
 const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳
@@ -6234,7 +6381,7 @@ function refreshShop(s){ // 常备货固定，珍品按轮次洗牌：同轮货�
 }
 
 /* ============================================================ 手作系统
-   材料 + 精力 + 灵感 → 单独调用 API 生成成品。
+   材料 + 精力 + 可选灵感 → 单独调用 API 生成成品。
    公开入口：Craft.materials() / Craft.validate(input) / Craft.make(input) */
 const CRAFT_QUALITY=['粗陋','寻常','精巧','珍品','绝品'];
 const CRAFT_QUALITY_ALIAS={
@@ -6353,13 +6500,13 @@ const COOK_SYSTEM=[
 '{"name":"","quality":"精巧","traits":["鲜香","温补"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
 ].join('\n');
 const CRAFT_SYSTEM=[
-'你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料、精力和一句“灵感”亲手做一件东西。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
+'你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
 '',
-'【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感，protagonist.skills 是相关才艺。',
+'【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空；空时按实际材料、精力和才艺决定做什么，不因留空降品，也不要编造玩家的用意），protagonist.skills 是相关才艺。',
 '【用料】所有投入的材料必须是同一类（绣／香／药／花），不得跨类混用；category 取材料类。',
 '【品质】只能是：粗陋、寻常、精巧、珍品、绝品。',
-'- 材料品级高、份数足、精力多、灵感具体且与材料相合、相关才艺高，则品质高；反之则低。',
-'- 材料与灵感明显不合时降品，但仍须做出成品，不要拒绝。',
+'- 材料品级高、份数足、精力多、若写了灵感且具体合料、相关才艺高，则品质高；反之则低。',
+'- 有填写灵感且与材料明显不合时降品，但仍须做出成品，不要拒绝。',
 '- 技艺门槛：绣作看女红，合香看香道，丸散看医术/药理，花作看莳花。相关技艺未习或很低时，成品仍可做，但品质最多寻常，effect 要写出将就、生涩或火候不足；相关技艺达到 50 才可能出珍品，达到 80 才可能出绝品。',
 '- 绝品极罕见：至少需要高档材料、足量精力、具体灵感与高才艺之一加持；没有就不给。',
 '【成品】',
@@ -6523,7 +6670,6 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   if(!Number.isFinite(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
   if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
-  if(!inspiration)errs.push('先写一句灵感');
   if(inspiration.length>CRAFT_INSPIRATION_MAX)errs.push('灵感最多 '+CRAFT_INSPIRATION_MAX+' 字');
   return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
 }
