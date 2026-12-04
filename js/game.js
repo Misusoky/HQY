@@ -5745,35 +5745,33 @@ const Game={
     if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在请求 '+s.baseUrl+' …';
     btn.disabled=true;
-    const t0=Date.now();
+    const t0=Date.now(),controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
     fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
-      method:'POST',
+      method:'POST',signal:controller.signal,
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
       body:JSON.stringify({model:s.model||'deepseek-chat',messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
       const ms=Date.now()-t0;
-      const txt=await r.text().catch(()=>'');
+      const txt=await r.text();
       let j=null;try{j=JSON.parse(txt)}catch(e){}
-      if(r.ok&&j){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
-        const model=j.model||'';
+      const packets=Array.isArray(j)?j:[j];
+      const reply=packets.find(x=>x?.choices?.[0]||x?.candidates?.[0]);
+      if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
+        const model=reply.model||'';
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
         res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）';
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
-        res.textContent='✕ HTTP 200，但返回的不是 JSON：'+String(txt).slice(0,120);
+        res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);
       }else{
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+' '+r.statusText+(txt?'：'+String(txt).slice(0,300):'');
       }
-    }).catch(async e=>{
-      // 探一次 no-cors：能通说明主机可达，fetch 失败是被跨域（CORS）挡下，而不是网络问题
-      let reach=false;
-      try{await fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:'{"probe":1}'});reach=true}catch(_){}
+    }).catch(e=>{
       res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
-      res.textContent=reach
-        ? '✕ 接口拒绝跨域：能连上 '+apiHostOf(s.baseUrl)+'，但它没允许本站来源 '+location.origin+'。让中转站把该来源加入允许列表（或设为 *）即可。'
-        : '✕ 请求失败：'+e.message+'（网络不可达或主机被拦截）';
-    }).finally(()=>{btn.disabled=false});
+      res.textContent=controller.signal.aborted?'✕ 接口请求超时':'✕ 请求失败：'+e.message+'（请检查网络和接口跨域设置）';
+    }).finally(()=>{clearTimeout(timer);btn.disabled=false});
   },
   clearAll(){
     if(!confirm('将清空所有存档与设置，且不可恢复。确认？'))return;

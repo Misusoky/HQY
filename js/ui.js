@@ -1435,7 +1435,7 @@ const UI={
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
     (this._paneSel=this._paneSel||{})[key]=act;
-    return `<div class="sheet-split" data-split="${esc(key)}"><div class="sheet-snav sliding-snav" style="--selection:${panes.findIndex(p=>p.k===act)}">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${esc(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${esc(p.k)}">${p.html}</div>`).join('')}</div></div>`;
+    return `<div class="sheet-split" data-split="${escAttr(key)}"><div class="sheet-snav sliding-snav" style="--selection:${panes.findIndex(p=>p.k===act)}">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${escAttr(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${escAttr(p.k)}">${p.html}</div>`).join('')}</div></div>`;
   },
   paneTo(btn){ // 点左栏子菜单：右侧切换对应内容（不整页重渲染）
     const wrap=btn.closest('.sheet-split');if(!wrap)return;
@@ -2367,7 +2367,7 @@ const UI={
       const k=skillPoolKeyOf(name),v=Number(value);
       const canTeach=ART_SKILLS.includes(k)&&v>SKILL_TEACH_MIN&&bond>=SKILL_TEACH_BOND&&!skillUnlocked(playerSkills,k);
       return `<div class="itemrow"><span>${esc(name)} · ${v}（${SKILL_LEVEL(v)}）</span>
-        ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${esc(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
+        ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${escAttr(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
     }).join('');
   },
   sheetNpcDetail(id){
@@ -2458,15 +2458,15 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" onclick="Game.saveApiProfile()">把当前填写存为常用</button></div>
       </div>
       <div class="sec"><div class="sec-cap">模型服务</div>
-      <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${esc(s.apiKey)}"></div>
+      <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${escAttr(s.apiKey)}"></div>
       <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0">
         <option value="">选择服务商</option>
         <option value="https://api.deepseek.com/v1">DeepSeek</option>
         <option value="https://api.siliconflow.cn/v1">硅基流动</option>
         <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
       </select></div>
-      <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${esc(s.baseUrl)}"></div>
-      <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${esc(s.model)}"></div>
+      <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}"></div>
+      <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
       <div class="setrow"><span class="sk">流式输出</span><select id="setStream"><option value="1" ${s.stream!==false?'selected':''}>开启（边写边看，推荐）</option><option value="0" ${s.stream===false?'selected':''}>关闭（接口不支持流式时）</option></select></div>
       <div class="setrow"><span class="sk">外观</span><select id="setTheme"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
       <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:'尚无请求记录'}</div>

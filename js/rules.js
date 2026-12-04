@@ -5217,7 +5217,7 @@ function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作�
     return `<img class="av ${cls||''}" src="${src}" alt="" decoding="async">`;
   }
   const src=avatarOf(who);
-  if(src)return `<img class="av ${cls||''}" src="${esc(src)}" alt="" loading="lazy" decoding="async">`;
+  if(src)return `<img class="av ${cls||''}" src="${escAttr(src)}" alt="" loading="lazy" decoding="async">`;
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
 }
 /* ============================================================ 捏主控（本地随机生成） */
@@ -5724,7 +5724,7 @@ function renderCreator(){
     return `<span class="cr-skill-item">${CR_SKILLNAME[k]||k}<button class="cr-step" onclick="Game.crSkillStep('${k}',-1)" ${v<=0?'disabled':''} aria-label="${CR_SKILLNAME[k]||k}减五点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crSkillStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${CR_SKILLNAME[k]||k}加五点">＋</button></span>`;
   };
   $('#createBody').innerHTML=
-    row('姓名',`<input value="${esc(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
+    row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<select aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
@@ -5747,7 +5747,7 @@ function renderCreator(){
 }
 function empPresetChips(taId){
   return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
-    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${esc(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
+    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${escAttr(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
   }</div><div class="cr-note" id="${taId}PresetNote">点选一段现成人设，套用后仍可自行删改</div></div>`;
 }
 function syncEmpPresets(taId){ // 预设按钮高亮：文本与某段预设完全一致时点亮
