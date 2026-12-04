@@ -1827,6 +1827,13 @@ const Game={
     this.updateFamilyCompose();
     $('#familyCompose').showModal();
   },
+  clearFamilyLetter(){
+    const form=$('#familyComposeForm'),field=form?.elements.letter;
+    if(!$('#familyCompose')?.open||!field||field.disabled||form.dataset.busy)return;
+    field.value='';
+    const status=$('#familyPresetStatus');status.hidden=true;status.textContent='';
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  },
   addFamilyLetterPreset(key){
     const form=$('#familyComposeForm'),field=form?.elements.letter;
     if(!$('#familyCompose')?.open||!field||field.disabled||form.dataset.busy)return;
@@ -2647,6 +2654,7 @@ const Game={
     const bigEvent=!!(adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
+    if(adj.fest)msg+='\n【公开场合人物】'+SCENE_PUBLIC_CAST_RULE;
     msg+=npcSpyPrompt();
     if(opts?._lifeOpening)msg+=npcLifePrompt();
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
@@ -2667,6 +2675,7 @@ const Game={
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const settle=p=>{
+      if(adj.fest)guardBanquetCast(p);
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
       p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
@@ -3183,7 +3192,7 @@ const Game={
           }
         }
       }
-      const segs=group.map(p=>p.type==='act'?{act:p.text}:{text:trimNpcSpeech(p.text,said)})
+      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:trimNpcSpeech(sceneActPronoun(speaker,p),said)})
         .filter(seg=>seg.act||seg.text);
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
@@ -3277,6 +3286,7 @@ const Game={
   },
   /* 剧情场景：开场 → 想聊多久聊多久（点选项或自由接话）→ 玩家点「结束对话」才收尾结算 */
   openScene(p){
+    if(p._fest)guardBanquetCast(p);
     phase='EVENT_CHOICE';
     const sc=p.scene||{};
     const parts0=this.sceneParts(sc);
@@ -3724,6 +3734,7 @@ const Game={
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
     callModel(msg,req).then(raw=>{
       const p=parsePayload(raw);
+      if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
       const sopts=(Array.isArray(p.options)&&p.options.length)?p.options:(Array.isArray(sc.options)?sc.options:[]);
       const parts=this.sceneParts(sc);

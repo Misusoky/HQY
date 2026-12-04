@@ -7743,6 +7743,78 @@ function isPlaceholderWho(who){ // 「…」「某人」这类占位不是人：
   if(/^[\s.。·…⋯、，,．\-—－_~～?？!！:：;；'"“”‘’*＊]+$/.test(w))return true;
   return WHO_PLACEHOLDER.test(w);
 }
+const ANON_BANQUET_CAST=['席间内侍','席间宫女','席间嬷嬷','席间侍卫','席间宫人','席间来客'];
+const SCENE_PUBLIC_CAST_RULE='宴席、庆典等公开场合禁止从随机候选库或凭空取姓名：有名字和正式台词的人必须已在本档名册中，身份不变；需要添茶、传话或领路，写无名的席间内侍、宫女或侍卫，不为其建档或结算私交。按名册身份用代词：内侍、侍卫用「他」，宫女、嬷嬷用「她」，身份不明直接称职司。不能把侍卫写成内侍。';
+function anonymousBanquetRole(name,words=''){
+  if(ANON_BANQUET_CAST.includes(name))return name;
+  if(/内侍|太监|宦官|公公/.test(name)||/奴才/.test(words))return '席间内侍';
+  if(/嬷嬷|姑姑/.test(name))return '席间嬷嬷';
+  if(/宫女|侍女/.test(name)||/奴婢/.test(words))return '席间宫女';
+  if(/侍卫|护卫/.test(name))return '席间侍卫';
+  if(/添茶|奉茶|引路|通传|端茶/.test(words))return '席间宫人';
+  return '席间来客';
+}
+function guardBanquetCast(p){
+  if(!p||typeof p!=='object')return p;
+  const sc=p.scene;
+  const known=x=>canonicalSceneWho(x);
+  const removed=new Map();
+  if(sc&&typeof sc==='object'){
+    const parts=Array.isArray(sc.parts)?sc.parts:[];
+    const speakerPart=x=>x&& !/^(?:quote|quoted|cite|citation|refer|references|引用|转述|引述|narr|旁白)$/i.test(String(x.type||x.t||x.role||''));
+    const raw=[sc.who,p.eventSource,...(Array.isArray(sc.speakers)?sc.speakers:[]),...parts.filter(speakerPart).map(x=>x.who)].map(x=>String(x||'').trim());
+    for(const name of new Set(raw)){
+      if(!name||isPlaceholderWho(name)||ANON_BANQUET_CAST.includes(name))continue;
+      const id=known(name);
+      const staffText=parts.filter(x=>speakerPart(x)&&(String(x.who||'').trim()===name||(!x.who&&name===sc.who)))
+        .map(x=>String(x.text||x.content||x.line||'')).join(' ')|| (name===sc.who?String(sc.line||''):'');
+      const n=(state?.npcs||{})[id]||{};
+      const cls=libAvatarCat(n.realName||n.name||name);
+      const guard=cls==='guard'||/侍卫|护卫/.test(n.rank||'');
+      if(!id||(guard&&/奴才/.test(staffText)&&/添茶|奉茶|茶盏|伺候|传话|回禀/.test(staffText))){
+        removed.set(name,anonymousBanquetRole(name,staffText));
+      }
+    }
+    const get=w=>removed.get(String(w||'').trim())||w;
+    if(sc.who)sc.who=get(sc.who);
+    if(p.eventSource)p.eventSource=get(p.eventSource);
+    if(Array.isArray(sc.speakers))sc.speakers=[...new Set(sc.speakers.map(get))];
+    for(const x of parts)if(x?.who)x.who=get(x.who);
+    const replace=t=>typeof t==='string'?[...removed].sort((a,b)=>b[0].length-a[0].length).reduce((v,[from,to])=>v.replaceAll(from,to),t):t;
+    p.narrative=replace(p.narrative);sc.line=replace(sc.line);
+    for(const x of parts)if(x&&typeof x==='object')for(const field of ['text','content','line','dialogue'])if(typeof x[field]==='string')x[field]=replace(x[field]);
+    if(Array.isArray(sc.ledger))sc.ledger=sc.ledger.map(replace);
+    for(const list of [p.options,sc.options])if(Array.isArray(list))for(let i=0;i<list.length;i++){
+      if(typeof list[i]==='string')list[i]=replace(list[i]);
+      else if(list[i]&&typeof list[i].text==='string')list[i].text=replace(list[i].text);
+    }
+    const patch=p.statePatch;
+    if(patch&&typeof patch==='object'){
+      const refs=[...removed.keys(),...ANON_BANQUET_CAST];
+      const blocked=w=>refs.some(n=>w===n||w.startsWith(n+'.'));
+      for(const k of Object.keys(patch)){
+        const relation=/^(?:relationships|npcMemories|npcGoals|npcActivities|emperorFavor|emperorStory)\.(.+)$/.exec(k);
+        if(relation&&blocked(relation[1]))delete patch[k];
+        else if(/^(?:relationships|npcMemories|npcGoals|npcActivities|emperorFavor|emperorStory)$/.test(k)&&patch[k]&&typeof patch[k]==='object')
+          patch[k]=Object.fromEntries(Object.entries(patch[k]).filter(([who])=>!blocked(who)));
+      }
+    }
+  }
+  // 宴席不能把随机姓名补录为正式人物，也不能借该回合改动在册者身份。
+  if(Array.isArray(p.dossier))p.dossier=p.dossier.filter(d=>d?.npc&&known(d.npc)&&!removed.has(d.npc)).map(({rank,realName,...d})=>d);
+  return p;
+}
+function sceneActPronoun(who,part){
+  const text=String(part?.text||'');
+  if(part?.type!=='act'&&!(part?.type==='say'&&/^[（(]/.test(text)))return text;
+  const id=canonicalSceneWho(who);
+  const npc=(state?.npcs||{})[id];
+  const cls=libAvatarCat(npc?.realName||npc?.name||who);
+  const labels=String(who||'')+' '+String(npc?.rank||'');
+  const male=/内侍|太监|宦官|公公|侍卫|侍卫长/.test(labels)||['eunuch','guard'].includes(cls)||npc?.servant?.role==='eunuch';
+  if(!male)return text;
+  return text.replace(/^([（(]?\s*)她(?!们)/,'$1他');
+}
 function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「…」时，先认 parts 里的 say.who／拜访对象，再从叙述里认人
   const raw=String((sc&&sc.who)||(p&&p.eventSource)||'').trim();
   if(!isPlaceholderWho(raw))return raw;
