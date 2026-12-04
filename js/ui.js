@@ -1197,9 +1197,9 @@ const UI={
       ${formulas.length?`<div class="sec"><div class="sec-cap">隐藏方</div>${formulas.map(f=>{
         const count=craftInventoryCount(f.material);
         const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
-        return f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
+        return `<div class="sheet-note" style="margin:0 0 4px"><strong style="color:var(--emphasis)">${esc(f.material)}</strong> · 宫外黑市有售，${f.price} 两／份。</div>`+f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
           <span class="nr-main"><span class="nr-name">${p.name}</span><span class="nr-role">${p.effect}</span>
-            <span class="nr-role">${f.material}×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
+            <span class="nr-role"><strong style="color:var(--emphasis)">${esc(f.material)}</strong>×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
       }).join('')}</div>`:''}
       <div class="sec"><div class="sec-cap">一、做什么</div>
         <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
@@ -2148,7 +2148,7 @@ const UI={
     return `<div class="sec"><div class="sec-cap">宫市 · 采买</div>
       <div class="sheet-note" style="margin:0">囊中银两 <b class="num">${esc(p.silver??0)}</b> 两 · 货色每月初入新，本月这单采买回来便不再变动</div></div>
       <div class="sec">${list||'<div class="sheet-note">本月货色未至，稍后再来。</div>'}</div>
-      <div class="sheet-note">香料与药材可用于手作。</div>`;
+      <div class="sheet-note">香料与药材可用于手作。隐藏方用料不在宫人的采买货单里，须到宫外黑市购买。</div>`;
   },
   sheetMarketDetail(i){
     const m=state.market;
