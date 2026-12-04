@@ -60,3 +60,50 @@ test('专用任务重试保留原请求，收尾只带一份分段协议', () =>
   assert.equal(settle.split(parts).length, 2);
   assert.ok(settle.includes(vm.runInContext('SCENE_SETTLE_RULES', context)));
 });
+
+function palaceFixture() {
+  const store=new Map();
+  const overlays=[{open:true,classList:{contains:()=>false}}];
+  const loaded=load('js/content.js',{
+    localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},
+    document:{addEventListener(){},querySelectorAll:()=>overlays,documentElement:{dataset:{}}},
+    console, queueMicrotask(){}, shown:[],
+    UI:{showQuestNotice(q){loaded.shown.push(q)}}
+  });
+  for(const p of ['js/rules.js','js/storage.js'])vm.runInContext(readFileSync(p,'utf8'),loaded);
+  const run=s=>vm.runInContext(s,loaded);
+  run("let state={turn:12,time:{year:1,month:7,xun:'上旬'},protagonist:{name:'闻人令仪'},plots:[{id:'old',title:'旧任务',stage:'进行中'}],pending:[{t:'旧事'}],noticeRunId:'fixture'};const Game={};let phase='FOCUS_SELECT';initPalaceNotices(state);state.plotMeta.plotNoticeV1=true;");
+  return {run,overlays,shown:loaded.shown};
+}
+
+test('宫务无红点；旧任务不补弹，新任务各弹一次且不压在其他弹窗上',()=>{
+  const {run,overlays,shown}=palaceFixture();
+  assert.doesNotMatch(readFileSync('index.html','utf8'),/class="tab-dot"/);
+  const ledger=readFileSync('js/ui.js','utf8').split('  questLedgerHtml()')[1].split('  questCaseArchiveHtml()')[0];
+  assert.doesNotMatch(ledger,/state\.palaceOffice/);
+  assert.match(ledger,/Game\.goOfficeAudit/);
+  run("state.pending.push({t:'新待办',createdTurn:12});state.plots.push({id:'new',title:'新支线',stage:'进行中'},{id:'rumor',title:'只是传闻',rumor:true,stage:'进行中'});checkPlotNotices();");
+  assert.equal(shown.length,0);
+  overlays[0].open=false;
+  run('flushQuestQueue()');
+  assert.equal(shown[0].title,'新支线');
+  run("markQuestNotice({kind:'new',id:'new'});checkPlotNotices()");
+  assert.deepEqual(shown.map(q=>q.title),['新支线','新待办']);
+  run("markQuestNotice({kind:'todo',id:'todo:新待办:12'});state.plotMeta.seenMain=['old'];state.plotMeta.palaceNoticeSeen=['todo:旧事:legacy'];checkPlotNotices()");
+  assert.equal(shown.length,2); // 模拟读回未记录已读的进度快照，浏览器已读记录仍生效。
+});
+
+test('待办等到日期才提醒；家族回信弹窗确认后不把信标读也不再弹',()=>{
+  const {run,overlays,shown}=palaceFixture();
+  overlays[0].open=false;
+  run("state.pending[0].work={due:13};checkPlotNotices()");
+  assert.equal(shown.length,0);
+  run("state.turn=13;checkPlotNotices()");
+  assert.equal(shown[0].kind,'reply');
+  assert.equal(shown[0].title,'旧事');
+  run("markQuestNotice({kind:'reply',id:'todo-reply:旧事:legacy:13'});checkPlotNotices()");
+  assert.equal(shown.length,1);
+  run("state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:12,arrived:true,reply:'安好。'}]};palaceNoticeAcknowledge(state,familyArrivals()[0].receipt)");
+  assert.equal(run('familyArrivals().length'),0);
+  assert.equal(run('state.familyHouse.mail[0].read'),undefined);
+});

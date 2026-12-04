@@ -561,7 +561,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   const like=!data&&(state.pending.find(x=>!x.id&&pendingSimilar(pendText(x),t))||
     state.pending.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))));
   if(like){mergePendingNote(like,t);return false}
-  const item={t:t.slice(0,80),touch:Number(state.turn)||0,staleMiss:0};
+  const item={t:t.slice(0,80),touch:Number(state.turn)||0,createdTurn:Number(state.turn)||0,staleMiss:0};
   if(heqinPendingMatches(t)){
     item.id=HEQIN_LETTER_ID;item.t=HEQIN_LETTER_TITLE;
     if(!data&&t!==item.t)pendingRecord(item,{next:t,wait:pendingWaitFromText(t)});
@@ -582,6 +582,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
+      ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
@@ -3137,8 +3138,37 @@ function ensureMainLine(){ // 旧档补记：没有命途按现状推一条，�
   return state.mainLine;
 }
 
+function palaceExtraNotices(s,{baseline=false}={}){
+  const turn=Number(s?.turn)||0,now=xunSerial(s?.time);
+  const out=[];
+  for(const p of s?.pending||[]){
+    const title=pendText(p);if(!title)continue;
+    const key=(p.id||title)+':'+(p.createdTurn??'legacy');
+    out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
+    const due=p.work?.due;
+    if(Number.isInteger(due)&&due<=turn&&(!baseline||due<turn)){
+      out.push({kind:'reply',id:'todo-reply:'+key+':'+due,title,goal:'可以到「宫务 · 行事」听回话了。'});
+    }
+  }
+  const audit=s?.officeAudit;
+  if(audit?.status==='waiting'&&Number.isInteger(audit.due)&&audit.due<=now&&(!baseline||audit.due<now)){
+    out.push({kind:'reply',id:'audit-reply:'+audit.month+':'+audit.key+':'+audit.due,
+      title:'内务府核查',goal:'经手人已有回话，可以到内务府听取。'});
+  }
+  return out;
+}
+function palaceQuestReceipt(q){return q.kind==='todo'||q.kind==='reply'?q.id:'plot:'+q.kind+':'+q.id}
+function schedulePalaceNotices(){
+  if(!state||Game._palaceNoticeScheduled===state)return;
+  const owner=state;Game._palaceNoticeScheduled=owner;
+  queueMicrotask(()=>{
+    if(Game._palaceNoticeScheduled===owner)Game._palaceNoticeScheduled=null;
+    if(state!==owner||state.tutorialOpening)return;
+    checkPlotNotices();
+  });
+}
 function queueQuest(q){
-  if(!q)return false;
+  if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
   Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
   if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
   if(Game._questQueue.some(x=>x.kind===q.kind&&x.id===q.id))return false;
@@ -3147,6 +3177,12 @@ function queueQuest(q){
 function markQuestNotice(q){
   if(!q)return;
   const meta=ensurePlotMeta();
+  palaceNoticeAcknowledge(state,palaceQuestReceipt(q));
+  if(q.kind==='todo'||q.kind==='reply'){
+    meta.palaceNoticeSeen=Array.isArray(meta.palaceNoticeSeen)?meta.palaceNoticeSeen:[];
+    if(!meta.palaceNoticeSeen.includes(q.id))meta.palaceNoticeSeen.push(q.id);
+    return;
+  }
   if(q.kind==='new'){
     meta.seenMain=Array.isArray(meta.seenMain)?meta.seenMain:[];
     if(!meta.seenMain.includes(q.id))meta.seenMain.push(q.id);
@@ -3155,21 +3191,30 @@ function markQuestNotice(q){
     if(!meta.ackedMain.includes(q.id))meta.ackedMain.push(q.id);
   }
 }
-function flushQuestQueue(){ // 只在住处空闲时弹；对话、面板、其他弹窗期间先排队
+function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依次提醒。
   if(!state||Game._questOpen)return false;
-  if(phase!=='FOCUS_SELECT')return false;
-  const blocked=['actModal','incidentModal','restModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','promoteModal','busyModal','errModal','shiftModal','dreamModal','palaceNewsModal'].some(id=>{const e=document.getElementById(id);return !!(e&&e.classList.contains('on'))});
-  if(blocked)return false;
-  if(document.getElementById('chatview').classList.contains('on')||document.getElementById('mapview').classList.contains('on'))return false;
-  if(document.getElementById('sheet').classList.contains('on'))return false;
-  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
-  const q=Game._questQueue.shift();if(!q)return false;
-  UI.showQuestNotice(q);return true;
+  const queue=Array.isArray(Game._questQueue)?Game._questQueue:[];
+  const receipts=new Set(palaceNoticeReceipts(state));
+  const current=new Set(palaceExtraNotices(state).map(q=>q.id));
+  Game._questQueue=queue.filter(q=>!receipts.has(palaceQuestReceipt(q))
+    &&(!['todo','reply'].includes(q.kind)||current.has(q.id)));
+  if(!Game._questQueue.length){Game._questWait?.disconnect();Game._questWait=null;return false;}
+  const blockers=[...document.querySelectorAll('.restmodal, dialog, #chatview, #mapview, #cityview, #sheet')];
+  if(phase!=='FOCUS_SELECT'||blockers.some(el=>el.open||el.classList.contains('on'))){
+    if(!Game._questWait&&typeof MutationObserver!=='undefined'){
+      Game._questWait=new MutationObserver(()=>flushQuestQueue());
+      for(const el of blockers)Game._questWait.observe(el,{attributes:true,attributeFilter:['open','class']});
+    }
+    return false;
+  }
+  Game._questWait?.disconnect();Game._questWait=null;
+  UI.showQuestNotice(Game._questQueue.shift());
+  return true;
 }
-function checkPlotNotices(){ // 只在「危机落到头上」与「主线了结」时弹窗；传闻、派系酝酿、支线线索只记账，不派任务
+function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公开的暗流不弹
   if(!state||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
-  const now=xunSerial(state.time);
+  initPalaceNotices(state);
   const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&p.stage!=='已作废'); // 暗流镜像、派系棋、已作废一律不弹
   if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
     meta.plotNoticeV1=true;
@@ -3181,13 +3226,15 @@ function checkPlotNotices(){ // 只在「危机落到头上」与「主线了结
   if(!Array.isArray(meta.ackedMain))meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
   for(const p of list){
     if(p.stage==='进行中'){
-      const b=plotBucketOf(p,now);
-      if(b!=='urgent'&&b!=='long')continue; // 正在办理与传闻：进「要紧事」就好，不弹窗派任务
+      if(p.rumor)continue; // 传闻不是派给玩家的任务
       if(!meta.seenMain.includes(p.id))queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
     }else if(!meta.ackedMain.includes(p.id)){
       if(p.line!=='主线')continue; // 支线了结只发一条积分提示，不再弹窗
       queueQuest({kind:'done',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,dueText:p.dueText,stage:p.stage});
     }
+  }
+  for(const q of palaceExtraNotices(state)){
+    if(!meta.palaceNoticeSeen?.includes(q.id))queueQuest(q);
   }
   flushQuestQueue();
 }
@@ -5582,9 +5629,13 @@ function receiveFamilyMail(h,turn){
 }
 function familyArrivals(h=state.familyHouse){
   if(!h)return [];
+  const seen=new Set(palaceNoticeReceipts(state));
   return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
-    .map(({record,story,text})=>({record,title:story.title,text}))
-    .concat(h.mail.filter(m=>m.arrived&&!m.notified).map(m=>({record:m,title:h.people[m.contact]?.name+'来信',text:m.reply})));
+    .map(({key,record,story,text})=>({record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
+    .concat(h.mail.flatMap((m,i)=>m.arrived&&!m.rejected&&!m.read&&!m.notified
+      ?[{record:m,title:(h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
+          receipt:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
+    .filter(a=>!seen.has(a.receipt));
 }
 function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
 function prepareFamilyFollowup(h,turn){

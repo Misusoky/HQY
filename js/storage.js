@@ -113,7 +113,34 @@ function syncActionState(){
   if(!state)return;
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
-  if(typeof UI!=='undefined')UI.updatePalaceDot();
+  if(typeof Game!=='undefined')schedulePalaceNotices();
+}
+// 提醒已读单独保存在浏览器，不写入本旬游戏进度。
+function palaceNoticeStorageKey(s){
+  const legacy=JSON.stringify([s?.openingRoute?.id||'normal',s?.protagonist?.name||'',s?.world?.dynasty||'']);
+  return 'hqy_palace_notices_v2:'+(s?.noticeRunId||legacy);
+}
+function palaceNoticeReceipts(s){
+  if(!s)return [];
+  try{
+    const saved=JSON.parse(localStorage.getItem(palaceNoticeStorageKey(s))||'[]');
+    return Array.isArray(saved)?saved:[];
+  }catch(e){return []}
+}
+function palaceNoticeAcknowledge(s,id){
+  if(!s||!id)return;
+  try{
+    const ids=palaceNoticeReceipts(s).filter(k=>k!==id);
+    localStorage.setItem(palaceNoticeStorageKey(s),JSON.stringify([...ids,id].slice(-400)));
+  }catch(e){} // 禁用浏览器存储时仍可在当前档内记已读。
+}
+function initPalaceNotices(s){
+  const meta=s.plotMeta||(s.plotMeta={});
+  if(meta.palaceNoticeV2)return;
+  meta.palaceNoticeV2=true;
+  const prior=(s.plots||[]).filter(p=>p?.id).map(p=>p.id);
+  meta.seenMain=[...new Set([...(meta.seenMain||[]),...prior])];
+  meta.palaceNoticeSeen=palaceExtraNotices(s,{baseline:true}).map(q=>q.id);
 }
 function persistCurrent(){
   try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}
@@ -419,6 +446,7 @@ function normalizeState(s){
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
   if(!selectedPlayerAvatar(s.protagonist))delete s.protagonist.avatar;
   initFamilyHouse(s);
+  initPalaceNotices(s);
   syncFamilySisterFaction(s);
   normalizeDisplays(s);
   hospitalState(s);

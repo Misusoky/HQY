@@ -27,7 +27,6 @@ const UI={
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
     const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
-    this.updatePalaceDot();
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
     this.updateRoomDisplay();
   },
@@ -707,19 +706,6 @@ const UI={
     const review=hospital?.review;
     return {now,plots,house,letters,mail,audit,shortage,caseOpen,review};
   },
-  updatePalaceDot(){
-    const work=state?this.palaceWork():null;
-    const show=!!work&&(
-      (state.pending||[]).some(item=>pendText(item))||
-      work.plots.some(p=>p.id!==DESTINY_PLOT_ID)||
-      work.letters.some(({record})=>!record.reply)||work.mail.some(m=>m.arrived)||
-      work.audit||work.shortage||work.caseOpen||(work.review&&!work.review.done)
-    );
-    document.querySelectorAll('.tab[data-tab="宫务"]').forEach(tab=>{
-      tab.querySelector('.tab-dot').hidden=!show;
-      tab.setAttribute('aria-label',show?'宫务，有待办':'宫务');
-    });
-  },
   questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
@@ -737,7 +723,6 @@ const UI={
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
       pendingWaitLabel(x.work.due))).join('');
-    const office=state.palaceOffice;
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -756,8 +741,7 @@ const UI={
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
-    const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow
-      +(office?`<div class="itemrow"><span>宫务</span><span class="cnt">份例核查${office.suspended?' · 暂扣':''}</span></div>`:'')+rowsOf('doing');
+    const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +group('待办',pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
@@ -1316,6 +1300,15 @@ const UI={
   showQuestNotice(q){ // 要紧事发布/了结：弹窗只讲办成条件与期限，详情指向「要紧事」
     if(!q)return;
     Game._questNotice=q;Game._questOpen=true;
+    if(q.kind==='todo'||q.kind==='reply'){
+      const title=q.kind==='reply'?'回音到了':'新增待办';
+      $('#questTitle').textContent=title;
+      $('#questBody').innerHTML=this.markHtml('<div class="sec"><div class="nd-nm">'+esc(q.title)
+        +'</div><div class="sheet-note">'+esc(q.goal||'到「宫务 · 行事」查看。')+'</div></div>');
+      $('#questBtn').textContent='记下了';
+      $('#questModal').classList.add('on');
+      return;
+    }
     const isNew=q.kind==='new',main=q.line==='主线';
     $('#questTitle').textContent=isNew?'宫斗系统 · 要紧事':'宫斗系统 · 要紧事了结';
     const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
@@ -1355,7 +1348,8 @@ const UI={
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     const fromSupply=Game._xunSupply;
     Game._xunSupply=false;
-    if(!flushQuestQueue()&&fromSupply&&!Game._endXunOpening())Game.seekPromotion(); // 旬首份例案看完才报六宫消息
+    if(fromSupply){if(!flushQuestQueue()&&!Game._endXunOpening())Game.seekPromotion();}
+    else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
     if(name==='吩咐'){gongPane='宫人';name='宫务'}

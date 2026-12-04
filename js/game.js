@@ -908,6 +908,7 @@ const Game={
     const previous=state,previousHistory=history;
     try{
       state=normalizeState(buildHeqinOpening());
+      state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
       history=[];
       for(const who of state.servantIds||[])unlockNpc(who,'初识');
       captureXunStart();
@@ -1139,6 +1140,7 @@ const Game={
       try{
         const built=buildOpeningWorld(this._createdProtagonist);
         state=normalizeState(built.state);
+        state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
         state.tutorialOpening={phase:'story',pages:built.storyPages||[]}; // 开场未读完便刷新时，仍回到剧情
         history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:'选秀入宫，系统激活'}];
         Game._openingOptions=null; // 教学结束后由玩家自由安排，不再弹首旬四选一
@@ -1325,7 +1327,7 @@ const Game={
     Game._pendingEvent=null;
     this._xunSupply=false;
     Game._dawnPending=false;Game._pendingXunPop=false;Game._pregPending=false;
-    Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];
+    Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._questWait?.disconnect();Game._questWait=null;
     UI.show('#screen-main');
     $('#stream').innerHTML='';cardCount=0;
     ensureXunBook(); // 本旬小结的起点快照
@@ -1479,14 +1481,14 @@ const Game={
     if(q){
       markQuestNotice(q);
       const kind=q.line==='主线'?'主线':'任务';
-      chronicleAdd(q.kind==='new'
+      if(q.kind==='new'||q.kind==='done')chronicleAdd(q.kind==='new'
         ?`${kind}发布：「${q.title}」——${q.note||q.goal||''}${q.dueText?`（期限：${q.dueText}）`:''}`
         :`${kind}${q.stage==='已作废'?'作废':'完成'}：「${q.title}」——${q.note||''}`);
     }
     syncActionState();
     const opened=flushQuestQueue();
     if(!opened&&(Game._pendingXunPop||Game._pregPending)){Game._pendingXunPop=false;Game._dawnPending=false;this._xunAfterDawn();}
-    else if(!opened&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
+    else if(!opened&&!this.showFamilyArrivals()&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
   },
   chamberOpening(where){
     const e=(state.world&&state.world.emperor)||{};
@@ -1808,7 +1810,8 @@ const Game={
   },
   showFamilyArrivals(resume=false){
     const modal=$('#familyNotice');
-    if(modal.open)return true;
+    if(modal.open){if(resume&&this._familyNotice)this._familyNotice.resume=true;return true;}
+    if(phase!=='FOCUS_SELECT'||this._questOpen||this._dawnPending||this._pregPending)return false;
     const arrivals=familyArrivals();
     if(!arrivals.length)return false;
     $('#familyNoticeTitle').textContent='家书送达';
@@ -1821,9 +1824,10 @@ const Game={
     const notice=this._familyNotice;
     this._familyNotice=null;
     if(notice?.owner!==state)return;
-    for(const a of notice.arrivals)a.record.notified=true;
+    for(const a of notice.arrivals){a.record.notified=true;palaceNoticeAcknowledge(state,a.receipt);}
     syncActionState();
     if(notice.resume)this._xunStartPop();
+    else flushQuestQueue();
   },
   openFamilyCompose(index){
     const person=state?.familyHouse?.people[index];
@@ -4424,7 +4428,7 @@ const Game={
     const before=state;
     this._clearPalaceNewsDisplay();
     cancelInFlight(); // 晚到的模型回复一律作废
-    Game._dawnPending=false;Game._chamberReport=null;Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._pendingXunPop=false;Game._pregPending=false;Game._pregReport=null;this._xunSupply=false;
+    Game._dawnPending=false;Game._chamberReport=null;Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._questWait?.disconnect();Game._questWait=null;Game._pendingXunPop=false;Game._pregPending=false;Game._pregReport=null;this._xunSupply=false;
     UI.hideBusy();
     ['errModal','incidentModal','restModal','actModal','promoteModal','tutorialModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');
