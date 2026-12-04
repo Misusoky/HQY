@@ -4615,6 +4615,7 @@ function syncSkillIntel(s){ // 交好到相熟：自然知道对方擅长什么
   return changed;
 }
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escAttr=s=>esc(s).replace(/"/g,'&quot;');
 /* ============================================================ 性情系统
    固定词表 + 同义归并 + 相斥校验：同一人物的性情词条不得重复、近义叠用或互相矛盾。
    开局随机、档案增补、旧档迁移与界面展示都走这一套口径。 */
