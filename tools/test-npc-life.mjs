@@ -8,7 +8,7 @@ function fixture() {
   const context = vm.createContext({
     state, loadSettings: () => ({ apiKey: '' }), fmtTime: () => '三月下旬', xunSerial: () => state.turn,
     chronicleAdd() {}, isConsortNpc: () => true, mlFanActiveOf: () => true,
-    filterText: s => s, timelineTextKey: s => s,
+    filterText: s => s, timelineTextKey: s => s, dueNpcSpyIds: () => [],
   });
   vm.runInContext(readFileSync('js/content.js', 'utf8'), context);
   const rules=readFileSync('js/rules.js','utf8');

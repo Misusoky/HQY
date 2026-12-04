@@ -182,3 +182,31 @@ test('补接话只在按钮点击时发一次请求，不扣精力、不送出�
   await run("Game.refillSceneReplies({})");
   assert.equal(run('calls.length'),1);
 });
+
+test('眼线优先获得一个既有近况名额；没见闻或安插前的事不造回报',()=>{
+  const {run}=fixture();
+  run("UI.isEmperorId=()=>false;state.turn=12;state.time={year:7,month:8,xun:'上旬'};state.protagonist={rank:'妃'};state.npcs={'冯贤妃':{rank:'贤妃'},'王贵妃':{rank:'贵妃',spy:{active:true,since:11,risk:6},lifeArc:{observed:'安插前发生的事。',observedTurn:11}},'陆嫔':{rank:'嫔',lifeArc:{next:'有话要说'}}};npcLifePrepare()");
+  assert.equal(run('state.npcLife.slots[0]'),'王贵妃');
+  assert.ok(run('state.npcLife.slots.length<=2'));
+  run("recordNpcLifeSpies(true)");
+  assert.equal(run("npcSpyStatus(state,state.npcs['王贵妃'].spy)"),'本旬暂无新见闻');
+  assert.equal(run("state.npcs['王贵妃'].spy.lastText"),undefined);
+  run("state.npcs['王贵妃'].lifeArc={observed:'王贵妃已着人把借来的绣样还了。',observedTurn:12};recordNpcActivity('王贵妃','王贵妃已着人把借来的绣样还了。','亲见');recordNpcLifeSpies();recordNpcLifeSpies();");
+  assert.equal(run("npcSpyStatus(state,state.npcs['王贵妃'].spy)"),'本旬已回报');
+  assert.equal(run("Object.values(state.npcs['王贵妃'].activityByXun)[0].length"),1);
+  assert.match(run("Object.values(state.npcs['王贵妃'].activityByXun)[0][0].sources.join()"),/亲见.*眼线/);
+  assert.equal(run("calls.filter(x=>typeof x==='string'&&x.includes('眼线有回报')).length"),1);
+});
+
+test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈旧绝对值不覆盖赠礼',()=>{
+  const {run}=fixture();
+  run("UI.isEmperorId=()=>false;UI.updateStatusbar=()=>{};state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};state.inventory=[{name:'薄荷凉糕',count:1}];consumeInventoryRef=it=>{state.inventory=[];return true};flushAcquired=()=>{};applyDossier=()=>{};applyPatch=patch=>{let v=patch['relationships.晚晴.value'];if(v!=null)relSetNum('晚晴',v)};const item=state.inventory[0];sceneCtx={who:'晚晴',round:2,brief:{kind:'encounter',opponent:'晚晴'},lines:[{who:'me',text:'辛苦了，吃点东西吧。'}]};Game._giftResolve({narrative:'',giftAccepted:true,scene:{parts:[{who:'晚晴',type:'say',text:'娘娘费心。这凉糕奴婢收着。'}]}},{item,who:'晚晴'});");
+  assert.equal(run("relNumOf('晚晴')"),11);
+  assert.equal(run('sceneCtx.gifts[0].delta'),1);
+  assert.equal(run("calls.find(x=>typeof x==='string'&&x.includes('赠礼'))"),'赠礼 · 收下「薄荷凉糕」｜晚晴 好感 +1');
+  run("const ending={gardenRapport:'cordial',statePatch:{'relationships.晚晴.value':11}};settleGardenRapport(ending,sceneCtx);applyPatch(ending.statePatch)");
+  assert.equal(run("relNumOf('晚晴')"),12);
+  run("const rude={gardenRapport:'strained',statePatch:{'relationships.晚晴.value':10}};settleGardenRapport(rude,sceneCtx);applyPatch(rude.statePatch)");
+  assert.equal(run("relNumOf('晚晴')"),10);
+  assert.equal(run("giftLooksFriendly({giftReception:'polite'},'多谢')"),false);
+});

@@ -355,13 +355,14 @@ const UI={
     const rows=targets.map(id=>{
       const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
       const data=escAttr(id);
-      const status=spy?.active?`败露风险 ${spy.risk}% · ${spy.lastReport===(state.turn||0)?'本旬已回报':'候报'}`
+      const status=spy?.active?`败露风险 ${spy.risk}% · ${npcSpyStatus(state,spy)}`
         :`${spy?.exposed?'已败露':'未安插'} · 成算 ${terms.chance}%`;
       const action=spy?.active
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
         :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
       return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(n.rank)}</span></div>
-        <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div></div>`;
+        <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
+        ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险每旬增加 5 个百分点。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
@@ -2408,7 +2409,7 @@ const UI={
   npcTimelineHtml(id,full=false){
     const rows=npcActivityTimeline(id,full).map(row=>{
       const entries=row.entries;
-      const sources=[...new Set(entries.map(entry=>entry.source))];
+      const sources=[...new Set(entries.flatMap(entry=>entry.sources||[entry.source]))];
       const tags=sources.length?sources.map(source=>`<span class="tag${source==='传闻'?' t-rumor':''}">${esc(source)}</span>`).join(' '):'<span class="tag t-rumor">未知</span>';
       const summary=entries.map(entry=>entry.text).join(' ');
       return `<div class="tl-item"><div class="tl-time">${esc(row.time)} ${tags}</div>${summary?`<div>${esc(summary)}</div>`:''}</div>`;

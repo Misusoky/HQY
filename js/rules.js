@@ -2764,9 +2764,16 @@ function npcLifePrepare(){
   // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
   const ready=ids.filter(id=>(state.npcs[id].lifeArc?.due||0)<=turn)
     .sort((a,b)=>(state.npcs[a].lifeArc?.touched??-1)-(state.npcs[b].lifeArc?.touched??-1));
-  const continuing=ready.filter(id=>state.npcs[id].lifeArc?.next);
-  const newcomer=ready.find(id=>!state.npcs[id].lifeArc?.next);
-  book.slots=[...continuing.slice(0,2)];
+  // 两个暗流名额不增加；其中最多一个优先给到期、最久没得到有效回报的眼线对象。
+  const watching=new Set(dueNpcSpyIds());
+  const best=ready.filter(id=>watching.has(id)).sort((a,b)=>{
+    const x=state.npcs[a].spy,y=state.npcs[b].spy;
+    return (x.lastReport??x.since)-(y.lastReport??y.since);
+  })[0];
+  const continuing=ready.filter(id=>id!==best&&state.npcs[id].lifeArc?.next);
+  const newcomer=ready.find(id=>id!==best&&!state.npcs[id].lifeArc?.next);
+  book.slots=best?[best]:[];
+  book.slots.push(...continuing.slice(0,2-book.slots.length));
   if(newcomer&&book.slots.length<2)book.slots.push(newcomer);
   book.fixedSlots={};
   for(const id of book.slots){
@@ -2906,7 +2913,7 @@ function npcLifePrompt(){
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
     const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
-    return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,
+    return {npc:id,name:n.realName,rank:n.rank,age:n.age,traits:npcTraits(n),family:openingFam?.text,watched:dueNpcSpyIds().includes(id)||undefined,
       favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
       ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
@@ -2915,7 +2922,7 @@ function npcLifePrompt(){
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,n.rank,npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
   return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
-    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 可省略，只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
+    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
@@ -3343,8 +3350,11 @@ function saveNpcActivity(archive,serial,text,source){
   const row=Array.isArray(log[serial])?log[serial]:[];
   const index=row.findIndex(entry=>timelineTextKey(entry.text)===key);
   if(index>=0){
-    if(NPC_ACTIVITY_SOURCES.indexOf(row[index].source)<=NPC_ACTIVITY_SOURCES.indexOf(source))return false;
-    row.splice(index,1);
+    const old=row[index];
+    const sources=[...new Set([old.source,...(Array.isArray(old.sources)?old.sources:[]),source])].filter(k=>NPC_ACTIVITY_SOURCES.includes(k)).sort((a,b)=>NPC_ACTIVITY_SOURCES.indexOf(a)-NPC_ACTIVITY_SOURCES.indexOf(b));
+    if(sources.length===(old.sources?.length||1))return false;
+    row[index]={text:old.text,source:sources[0],sources};
+    return true;
   }
   // 同旬同渠道也可能听到几件不同的事。
   log[serial]=[...row,{text:summary,source}];
@@ -3571,6 +3581,13 @@ function dueNpcSpyIds(){
     const spy=state.npcs[id].spy;
     return spy?.active&&spy.since<turn&&spy.lastReport!==turn&&npcSpyTerms(id);
   });
+}
+function npcSpyStatus(s,spy){
+  const turn=s?.turn||0;
+  if(!spy?.active)return '';
+  if(spy.lastReport===turn)return '本旬已回报';
+  if(!(spy.since<turn))return '下旬开始回报';
+  return spy.lastChecked===turn||s.npcLife?.resolved===turn?'本旬暂无新见闻':'待本旬回报';
 }
 function npcSpyPrompt(){
   const names=dueNpcSpyIds().filter(id=>!state.npcs[id].lifeArc?.rev);
