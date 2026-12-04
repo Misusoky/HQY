@@ -242,6 +242,12 @@
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
       <textarea class="craftinsp" name="letter" rows="5" maxlength="800" required placeholder="写下想对家里说的话" aria-label="家书正文"></textarea>
+      <div class="family-compose-presets" role="group" aria-label="家书常用话">
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('health')">问近来身体可好</button>
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('safe')">报个平安</button>
+        <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('favor')">有事相求</button>
+      </div>
+      <div role="status" id="familyPresetStatus" hidden></div>
       <label>递信方式 <select name="route" onchange="Game.updateFamilyCompose()"><option value="official">按章递信 · 每月下旬</option><option value="secret">托人私递</option></select></label>
       <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
       <div role="status" id="familyComposeStatus"></div>

@@ -1823,8 +1823,30 @@ const Game={
     form.reset();
     form.dataset.contact=index;
     $('#familyComposeTitle').textContent='致'+person.name;
+    const presetStatus=$('#familyPresetStatus');presetStatus.textContent='';presetStatus.hidden=true;
     this.updateFamilyCompose();
     $('#familyCompose').showModal();
+  },
+  addFamilyLetterPreset(key){
+    const form=$('#familyComposeForm'),field=form?.elements.letter;
+    if(!$('#familyCompose')?.open||!field||field.disabled||form.dataset.busy)return;
+    const presets={
+      health:'不知家中近来可好？天气渐变，望多保重身子。得空回我几行，我也好安心。',
+      safe:'我在宫中一切安好，衣食无缺，家里不必挂念。只是久未相见，常常想念你们。',
+      favor:'我有一事想同家里商量。若家中方便，盼能帮我这个忙：'
+    };
+    if(!Object.hasOwn(presets,key))return;
+    const text=presets[key],draft=field.value,status=$('#familyPresetStatus');
+    status.hidden=true;status.textContent='';
+    if(draft.split(/\n\s*\n/).some(paragraph=>paragraph.trim()===text))return;
+    const separator=!draft.trim()?'':draft.endsWith('\n\n')?'':draft.endsWith('\n')?'\n':'\n\n';
+    const combined=draft+separator+text;
+    if(combined.length>field.maxLength&&field.maxLength>=0){
+      status.textContent='家书快写满了，删减几字再加这段。原草稿没动。';status.hidden=false;return;
+    }
+    field.value=combined;
+    field.setSelectionRange?.(combined.length,combined.length);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
   },
   updateFamilyCompose(){
     const form=$('#familyComposeForm');

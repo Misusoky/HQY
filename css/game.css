@@ -436,6 +436,9 @@ body.guide-active #toast{z-index:99}
 .family-compose label{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .family-compose select{min-width:0;font:inherit;color:var(--ink);background:var(--paper);padding:6px;border:1px solid var(--line)}
 .family-compose textarea{font-size:16px}
+.family-compose-presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.family-compose-presets .btn{width:auto;min-height:44px;padding:5px 9px;margin:0;font-size:13px;letter-spacing:normal;text-indent:0}
+#familyPresetStatus{font-size:13px;color:var(--cinnabar)}
 .family-letter-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .rules-dialog .rm-body p{margin:0 0 10px}
 .rule-info{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--ink-soft)}
