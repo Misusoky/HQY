@@ -8,7 +8,7 @@ function fixture() {
   const get=id=>{if(!boxes.has(id))boxes.set(id,{classList:{add(){},remove(){}},innerHTML:''});return boxes.get(id)};
   const cx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},navigator:{},
     location:{protocol:'file:',search:''},localStorage:{getItem(){}},setTimeout(){},setInterval(){},clearTimeout(){},
-    $:get, UI:{markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[],
+    MAX_OUTPUT_TOKENS:400, $:get, UI:{markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[],
   });
   for(const path of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
   const run=s=>vm.runInContext(s,cx);
@@ -264,7 +264,7 @@ test('眼线优先获得一个既有近况名额；没见闻或安插前的事�
 
 test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈旧绝对值不覆盖赠礼',()=>{
   const {run}=fixture();
-  run("UI.isEmperorId=()=>false;UI.updateStatusbar=()=>{};state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};state.inventory=[{name:'薄荷凉糕',count:1}];consumeInventoryRef=it=>{state.inventory=[];return true};flushAcquired=()=>{};applyDossier=()=>{};applyPatch=patch=>{let v=patch['relationships.晚晴.value'];if(v!=null)relSetNum('晚晴',v)};const item=state.inventory[0];sceneCtx={who:'晚晴',round:2,brief:{kind:'encounter',opponent:'晚晴'},lines:[{who:'me',text:'辛苦了，吃点东西吧。'}]};Game._giftResolve({narrative:'',giftAccepted:true,scene:{parts:[{who:'晚晴',type:'say',text:'娘娘费心。这凉糕奴婢收着。'}]}},{item,who:'晚晴'});");
+  run("UI.isEmperorId=()=>false;UI.updateStatusbar=()=>{};state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};state.inventory=[{name:'薄荷凉糕',count:1}];consumeInventoryRef=it=>{state.inventory=[];return true};flushAcquired=()=>{};applyDossier=()=>{};applyPatch=patch=>{let v=patch['relationships.晚晴.value'];if(v!=null)relSetNum('晚晴',v)};const item=state.inventory[0];sceneCtx={who:'晚晴',round:2,brief:{kind:'encounter',opponent:'晚晴'},lines:[{who:'me',text:'辛苦了，吃点东西吧。'}]};Game._giftResolve({narrative:'',itemUse:{kind:'gift',transferred:true,quote:'吃点东西吧'},scene:{parts:[{who:'晚晴',type:'say',text:'娘娘费心。这凉糕奴婢收着。'}]}},{item,who:'晚晴',intentText:'辛苦了，吃点东西吧。',canTransfer:true});");
   assert.equal(run("relNumOf('晚晴')"),11);
   assert.equal(run('sceneCtx.gifts[0].delta'),1);
   assert.equal(run("calls.find(x=>typeof x==='string'&&x.includes('赠礼'))"),'赠礼 · 收下「薄荷凉糕」｜晚晴 好感 +1');
@@ -273,4 +273,44 @@ test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈�
   run("const rude={gardenRapport:'strained',statePatch:{'relationships.晚晴.value':10}};settleGardenRapport(rude,sceneCtx);applyPatch(rude.statePatch)");
   assert.equal(run("relNumOf('晚晴')"),10);
   assert.equal(run("giftLooksFriendly({giftReception:'polite'},'多谢')"),false);
+});
+
+test('物品只预填拿出，发送时用玩家编辑后的原文',()=>{
+  const {run,get}=fixture();
+  run(`phase='EVENT_CHOICE';sceneCtx={who:'晚晴',lines:[]};
+    state.inventory=[{name:'薄荷凉糕',count:1}];npcSexOf=()=> 'f';giftAllowed=()=>true;UI.isEmperorId=()=>false;
+    Game.giftItem(0);`);
+  assert.equal(get('#chatInput').value,'（拿出「薄荷凉糕」）');
+  assert.equal(run('calls.length'),0);
+  get('#chatInput').value='（拿出「薄荷凉糕」给她看看）这是新学的做法。';
+  run('Game.sceneCustom()');
+  assert.equal(run('state.inventory[0].count'),1);
+  assert.equal(run('calls[0]'),'（拿出「薄荷凉糕」给她看看）这是新学的做法。');
+  assert.equal(run('calls[1][6].intentText'),run('calls[0]'));
+  assert.match(run('calls[1][0]'),/不得替她加上递出、献礼/);
+});
+
+test('展示不扣物；只有原文支持且实际收下的交付或赠与才扣一件',()=>{
+  for(const [kind,transferred,quote,intentText,permitted,expected] of [
+    ['show',false,'','（拿出「薄荷凉糕」）给你看看。',true,2],
+    ['gift',true,'拿出「薄荷凉糕」','（拿出「薄荷凉糕」）',true,2],
+    ['hand',false,'','请把这件收去入库。',true,2],
+    ['hand',true,'请把这件收去入库','请把这件收去入库。',true,1],
+    ['gift',true,'送给你','这盒送给你。',true,1],
+    ['gift',true,'送给你','这盒送给你。',false,2],
+    ['hand',true,'这是交给你的','只给你看看。',true,2],
+  ]){
+    const {run}=fixture();
+    run(`state.inventory=[{name:'薄荷凉糕',count:2}];
+      state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};
+      sceneCtx={who:'晚晴',lines:[]};UI.isEmperorId=()=>false;flushAcquired=()=>{};applyDossier=()=>{};
+      consumeInventoryRef=it=>{it.count--;return true};applyPatch=patch=>{calls.push(patch)};
+      Game._giftResolve({giftReception:'warm',itemUse:${JSON.stringify({kind,transferred,quote})},
+        scene:{parts:[{type:'say',who:'晚晴',text:'奴婢知道了。'}]},
+        statePatch:{'inventory.add':[{name:'薄荷凉糕',count:-1}],'inventory.0.count':0}},
+        {item:state.inventory[0],who:'晚晴',intentText:${JSON.stringify(intentText)},canTransfer:${permitted},showOnly:${intentText==='（拿出「薄荷凉糕」）'}});`);
+    assert.equal(run('state.inventory[0].count'),expected);
+    assert.equal(run("relNumOf('晚晴')"),kind==='gift'&&expected===1?11:10);
+    assert.ok(run("!calls.some(x=>x&&typeof x==='object'&&(Object.hasOwn(x,'inventory.0.count')||x['inventory.add']?.length))"));
+  }
 });

@@ -1381,7 +1381,7 @@ const UI={
     else if(name==='修习练法')B.innerHTML=this.sheetSkillPractice();
     else if(name==='节宴献艺')B.innerHTML=this.sheetFestPerf();
     else if(name==='求艺')B.innerHTML=this.sheetUnlock(param);
-    else if(name==='赠礼')B.innerHTML=this.sheetGift();
+    else if(name==='物品')B.innerHTML=this.sheetGift();
     else if(name==='献艺')B.innerHTML=this.sheetInterPerform();
     else if(name==='对弈')B.innerHTML=this.sheetInterChess();
     else if(name==='问诊')B.innerHTML=this.sheetInterConsult();
@@ -1810,18 +1810,16 @@ const UI={
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
   sheetGift(){
-    const who=sceneCtx?sceneCtx.who:'';
-    const ta=npcSexOf(state,who)==='m'?'他':'她';
-    const rows=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>giftAllowed(it));
+    const rows=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
     const list=rows.map(({it,i})=>{
-      const sub=[it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
+      const sub=[giftAllowed(it)?'':'仅可展示',it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;
     }).join('');
     return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
-      <div class="sheet-note" style="margin-top:0">御赐、禁物、信物不可转赠。</div>
-      ${list?`<div class="sec"><div class="sec-cap">可赠之物（${rows.length}）</div>${list}</div>`:'<div class="sec"><div class="sheet-note">囊中没有可赠之物。</div></div>'}`;
+      <div class="sheet-note" style="margin-top:0">选一件拿出来。给人看、交过去还是送给对方，都可以自己写。</div>
+      ${list?`<div class="sec"><div class="sec-cap">随身物品（${rows.length}）</div>${list}</div>`:'<div class="sec"><div class="sheet-note">行囊中没有可拿出的物品。</div></div>'}`;
   },
   sheetInterPerform(){ // 互动·献艺：琴曲、唱段、舞段，或即席一段
     const who=sceneCtx?sceneCtx.who:'';
