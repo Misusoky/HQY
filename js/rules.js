@@ -1133,6 +1133,29 @@ function pruneInventedConsorts(s){
     for(const f of (s.factions||[]))if(Array.isArray(f.members))f.members=f.members.filter(m=>m!==id);
   }
 }
+// 关系已缓和、位份不占优、又惮于主控：非主线旧图谋不硬着头皮发动。
+function schemeHostReluctant(s,who){
+  const registry=s?.npcs||{},links=s?.relationships||{};
+  const n=registry[who]||Object.values(registry).find(x=>x&&(x.name===who||x.realName===who));
+  if(!n)return false;
+  const rel=links[who]??links[n.name]??links[n.realName];
+  const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
+  if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
+  return rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&
+    rankScoreOf(rank)<=rankScoreOf(me.rank);
+}
+function sceneConflictContinuity(s,who='',authorized=false){
+  const aid=who?schemeHostReluctant(s,who):false;
+  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现').slice(-5)
+    .map(p=>[p.title,p.note].filter(Boolean).join('：').slice(0,120));
+  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&sc.result!=='stood-down'&&sc.firedTurn!=null)
+    .slice(-4).map(sc=>[sc.who,sc.methodName||sc.aim,sc.method==='accounts'?'旧份例争端':''].filter(Boolean).join('·'));
+  return '\n【冲突连续性】旧案不换个人再演一遍。若提已发生的发难，须承认上次结果；只有现场已给出的新证据或具体新利害才可推进，不得捏造。'+
+    (authorized?'本场可演前端指定的那件冲突，但不能把已处理过的文书、扣信、对份例换个角色当新案。必要时用同一类手段的全新事件。':
+      '普通来访、闲聊、同路与调停不是发难入口；没有明确敌对事件时，不把来访者写成挟人递话、替别人审问、拿旧事逼主控。')+
+    (aid&&!authorized?'此人与主控已有至少30好感，位份不占优且主控有威势：若无已记录的新过节，把态度落实为尊重、给退路或平等商量，不得凭空加威胁。':'')+
+    ([...closed,...recent].length?'\n已处理的旧事（仅用于连续性，不等于眼前人物亲知）：'+[...closed,...recent].join('；'):'');
+}
 function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
   const me=rankScoreOf((s.protagonist||{}).rank);
   const npcs=s.npcs||{};
@@ -1142,7 +1165,7 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
     const r=s.relationships[who];
     if(!r||typeof r!=='object')continue;
     if(/皇帝|太后|皇后/.test(who))continue; // 帝后太后另有线，不入暗流
-    if(supplyFaction(s,who)?.supplyTruce)continue;
+    if(supplyFaction(s,who)?.supplyTruce||schemeHostReluctant(s,who))continue;
     const v=Number(r.value);
     const hate=r.type==='仇恨';
     const depth=String(((npcs[who]||{}).profile||{}).depth||'初识');
@@ -1164,16 +1187,17 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
 }
 function schemeMethodFor(s){
   const hasPearl=(s.inventory||[]).some(x=>x&&x.name==='避毒珠'&&x.durable!==false&&x.equipped!==false);
-  if(s.pregnancy&&!hasPearl)return SCHEME_METHOD_BY_ID.medicine; // 避毒珠在身：药食这条路先不走
+  const turn=Number(s.turn)||0;
+  const used=new Set((s.schemes||[]).filter(sc=>sc&&sc.result!=='stood-down'&&(!sc.done||(sc.resolvedTurn!=null&&turn-Number(sc.resolvedTurn)<4))).map(sc=>sc.method));
+  if(s.pregnancy&&!hasPearl&&!used.has('medicine'))return SCHEME_METHOD_BY_ID.medicine;
   const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
   const pool=favor>=65
     ?['steal','rumor','frame','medicine']
     :(rankScoreOf((s.protagonist||{}).rank)>=9?['frame','steal','rumor','divide']:['rumor','divide','frame','steal']);
-  let usable=hasPearl?pool.filter(id=>id!=='medicine'):pool;
+  let usable=pool.filter(id=>!used.has(id)&&(!hasPearl||id!=='medicine'));
   if(guardOn('藏锋匣',s))usable=usable.filter(id=>id!=='frame'); // 匣有暗层：栽赃的物证送不进来，换别的路
   if(guardOn('敛息佩',s))usable=usable.filter(id=>id!=='rumor'); // 人不起眼，放话也难钉死在你身上
-  if(!usable.length)usable=pool;
-  return SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]||SCHEME_METHODS[1];
+  return usable.length?SCHEME_METHOD_BY_ID[usable[Math.floor(Math.random()*usable.length)]]:null;
 }
 function schemeSeverity(s,who){
   let sev=1;
@@ -1190,11 +1214,12 @@ function addSchemePlot(s,sc){
 }
 function spawnScheme(s,who,method){
   if(!s||!who)return null;
+  const m=method||schemeMethodFor(s);
+  if(!m)return null; // 没有不重复的普通手段，就让本旬安静过去
   if(!s.npcs)s.npcs={};
   if(!s.npcs[who])s.npcs[who]={known:true,metAt:fmtTime(),name:who,realName:'',rank:rankTitleOf(who),faction:'',age:null,
     profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:{'当前目标':String((s.npcGoalCards||{})[who]||'')}}; // 旧档缺档：先立一份能演的最小档案
   secretAssignS(s,who,[]); // 补上隐秘账
-  const m=method||schemeMethodFor(s);
   const now=xunSerial(s.time);
   const clueAt=now+1; // 起念次旬即见征兆
   const fireAt=clueAt+(m.id==='accounts'?1:1+Math.floor(Math.random()*2));
@@ -1291,7 +1316,7 @@ function fanSupplyHost(s){
   const rival=fanHostileFactions(s)[0];
   if(rival)return rival.leader;
   if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone)))return '';
-  return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce)||
+  return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce&&!schemeHostReluctant(s,w))||
     Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管')||'内务府管事';
 }
 const SUPPLY_EVIDENCE_COST=10;
@@ -1439,6 +1464,12 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done||sc.supply)continue;
+    if(sc.firedTurn==null&&!sc.mainLine&&now>=sc.fireAt&&schemeHostReluctant(state,sc.who)){
+      sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
+      const plot=(state.plots||[]).find(p=>p.id===sc.id);
+      if(plot){plot.stage='已作废';plot.note='原先的风声没有闹到面前，此事已散。';}
+      continue;
+    }
     if(sc.stage==='布子'&&sc.method==='medicine'&&guardOn('玉髓杯')&&now<Number(sc.clueAt))sc.clueAt=now; // 玉杯验出毒：征兆当场显形，不再等下一旬
     if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
     if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
@@ -1918,7 +1949,7 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
   // 暗流：本系的人瞒着派系动手也算这一系的手脚——账上没有 factionId 时，只此一处能认出来
   const lead=String((f&&f.leader)||''),mem=((f&&f.members)||[]).map(String);
   for(const sc of ((s&&s.schemes)||[])){
-    if(!sc||sc.stage==='布子')continue; // 只放征兆、尚未出手的不算
+    if(!sc||sc.stage==='布子'||sc.result==='stood-down')continue; // 只放征兆、未出手或自行收手的不算
     const who=String(sc.who||'');
     if(!who||(who!==lead&&!mem.includes(who)))continue;
     const t=Number(sc.fireAt||0);
@@ -3560,6 +3591,17 @@ function sceneBackupReplies(scene,s){
     ];
   }
   const replies=[];
+  // 明说愿意替主控递话，但要主控先给一句能带走的话：可先问条件，或拒绝让人代答。
+  const via=topic.match(/(?:^|[。；，\s])(?:不过|可是|但是|若是|只是|可|但|若|向|往)?([\p{Script=Han}]{1,4}殿)(?:那边|问到|有话)/u)?.[1];
+  const broker=/替(?:你|娘娘|小主).{0,4}(?:递话|传话|担着|说项)|拿这句(?:话)?出去|帮(?:你|娘娘|小主).{0,5}(?:递话|传话|说项)/.test(topic);
+  const condition=/门路说清|能拿出去说|先把.{0,8}说清|先给.{0,8}一句|说不清/.test(topic);
+  if(!audience.emperor&&broker&&condition){
+    replies.push('娘娘既要替我递话，先说清打算传给谁、要传哪一句。');
+    const receiver=via||'那边';
+    replies.push(audience.above
+      ?'若'+receiver+'有话要问，'+audience.self+'愿当面答，不敢劳娘娘代答。'
+      :receiver+'若有话，就请他们当面来问；这句话不劳娘娘替我递。');
+  }
   if(audience.emperor&&/(?:明年|来年|开春|入夏|改日)/.test(topic)
       &&/(?:若|倘|如能|得空).{0,24}(?:带你.{0,5}(?:去|走|回)|与你同去|陪你.{0,5}(?:去|走|回)|走得成|能成行)/.test(topic)){
     replies.push(audience.self+'明白，眼下不急。等陛下得空，再议这一趟。','若到时陛下还是走不开，可有别的安排？');

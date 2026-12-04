@@ -314,3 +314,45 @@ test('展示不扣物；只有原文支持且实际收下的交付或赠与才�
     assert.ok(run("!calls.some(x=>x&&typeof x==='object'&&(Object.hasOwn(x,'inventory.0.count')||x['inventory.add']?.length))"));
   }
 });
+test('冯贤妃拿披香殿递话设条件，没有模型选项也给两条可执行的接话',()=>{
+  const {run,get}=fixture();
+  run(`state.protagonist={name:'闻人令仪',rank:'从二品贤妃',attributes:{忌惮:65}};
+    state.npcs={'冯贤妃':{name:'冯贤妃',rank:'从二品贤妃'}};
+    UI.isEmperorId=()=>false;
+    sceneCtx={who:'冯贤妃',lines:[
+      {who:'me',text:'娘娘如今位份不比我高，何谈替我截下。'},
+      {who:'npc',name:'冯贤妃',text:'位份是不比你高。可披香殿那边肯听我一句话，不肯听你的。我拿这句话出去，是替你担着。你把门路说清，我今晚就去。说不清，这我就走，明日披香殿问到你头上，别怨没人替你递过话。'}]};
+    Game.renderSceneOpts([]);`);
+  assert.match(run('sceneCtx.lastOptions[0].text'),/先说清打算传给谁、要传哪一句/);
+  assert.match(run('sceneCtx.lastOptions[1].text'),/^披香殿若有话.*不劳娘娘替我递/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies/);
+  assert.equal(run('calls.length'),0);
+});
+
+test('同阶熟人且畏惧主控时，已埋但未发动的普通暗流自行收手',()=>{
+  const {run}=fixture();
+  run(`state.turn=12;state.protagonist={rank:'从二品贤妃',attributes:{忌惮:58}};
+    state.npcs={'冯贤妃':{name:'冯贤妃',rank:'从二品贤妃'}};
+    state.relationships={'冯贤妃':{type:'好感',value:30}};
+    state.plots=[{id:'old',title:'旧信',note:'原指控已处理',stage:'已兑现'},{id:'hold',stage:'进行中'}];
+    state.schemes=[{id:'hold',who:'冯贤妃',stage:'布子',clueAt:10,fireAt:12,method:'rumor'}];
+    guardOn=()=>false;`);
+  assert.match(run("sceneConflictContinuity(state,'冯贤妃')"),/至少30好感.*旧信：原指控已处理/s);
+  assert.equal(run('adjudicateSchemes(12).fire.length'),0);
+  assert.equal(run('state.schemes[0].result'),'stood-down');
+  assert.equal(run('state.plots[1].stage'),'已作废');
+  assert.equal(run("state.relationships['冯贤妃'].value"),30);
+  run("state.schemes=[{id:'true',who:'冯贤妃',mainLine:true,stage:'布子',clueAt:10,fireAt:12,method:'rumor',clues:['已有实证']}];");
+  assert.equal(run('adjudicateSchemes(12).fire.length'),1);
+});
+
+test('普通暗流不会换人复用进行中或近四旬用过的同一手段',()=>{
+  const {run}=fixture();
+  run(`state.turn=12;state.protagonist={rank:'从二品贤妃'};guardOn=()=>false;
+    state.schemes=[{who:'王贵妃',method:'frame',stage:'布子'},
+      {who:'陆嫔',method:'rumor',done:true,resolvedTurn:9},
+      {who:'郑昭仪',method:'steal',done:true,resolvedTurn:11}];`);
+  assert.equal(run('schemeMethodFor(state).id'),'divide');
+  run("state.schemes.push({who:'另一人',method:'divide',stage:'发难'})");
+  assert.equal(run('schemeMethodFor(state)'),null);
+});
