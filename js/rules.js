@@ -3165,26 +3165,92 @@ function sceneReplyArchive(s,who){
     .map(x=>({source:x.source,text:String(x.text).slice(0,80)}));
 }
 function sceneReplyEvidence(s,scene){
-  const lines=(scene?.lines||[]).filter(l=>['npc','narr','quote','me'].includes(l.who)&&l.text).slice(-16)
-    .map(l=>({source:l.rumor||l.who==='quote'||/听说|据说|传闻|有人说/.test(l.text)?'传闻':l.who==='me'?'主控已说':'本场可见',text:l.text}));
+  const history=scene?.lines||[];
+  const latestPlayer=history.findLastIndex(l=>l.who==='me');
+  const lines=history.slice(-16).flatMap((l,index,rows)=>{
+      if(!['npc','narr','quote','me'].includes(l.who)||!l.text)return [];
+      const raw=String(l.text);
+      // 不让同一气泡后半段的「听说……」污染此前已说清的亲见句；引号里的内容整体仍按原来源。
+      const parts=/[「『“]/.test(raw)?[raw]:raw.split(/(?<=[。！？；!?;])\s*/u).filter(Boolean);
+      let reported=false;
+      return parts.map(text=>{
+        if(/听说|听闻|据说|传闻|有人说/.test(text))reported=true;
+        // 有传闻的后半段宁可保守，不能把转述延续的下一句当亲见。
+        return {source:l.rumor||l.who==='quote'||reported?'传闻':l.who==='me'?'主控已说':'本场可见',
+          current:history.length-rows.length+index>latestPlayer,text};
+      });
+    }).slice(-24);
   const known=(s?.recentConfirmedFacts||[]).slice(-8).map(text=>({source:'已确认',text}));
   return [...lines,...sceneReplyArchive(s,scene?.who||''),...known];
 }
-function groundedSceneReply(option,evidence){
-  if(!option||typeof option!=='object'||typeof option.text!=='string')return false;
-  const text=option.text.trim(), norm=timelineTextKey(text);
-  const quotes=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
-    .map(x=>typeof x==='string'?timelineTextKey(x):'').filter(x=>x.length>=4&&x.length<=90);
-  if(!text||!quotes.length)return false; // 旧格式或模型没有给依据时不冒险，留中性选项和自由输入
-  const cite=quotes.map(q=>evidence.filter(x=>timelineTextKey(x.text).includes(q)));
-  if(cite.some(rows=>!rows.length))return false;
-  if(cite.some(rows=>rows.every(x=>['传闻','眼线','主控已说'].includes(x.source)))&&
-    !/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text))return false;
-  const novel=['圈了记号','做了记号','标了记号','挪了地方','早已答应','早有约定','已收下','已经收下','已定下','已经定下','托人送来','昨夜来过'];
-  for(const clue of novel)if(norm.includes(clue)&&!quotes.some(q=>q.includes(clue)))return false;
-  const wordKey=t=>t.replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
-  const reply=wordKey(norm);
-  return quotes.some(q=>{q=wordKey(q);return Array.from({length:Math.max(0,q.length-2)},(_,i)=>q.slice(i,i+3)).some(k=>reply.includes(k));});
+function sceneReplyTerms(a,b){
+  const clean=s=>timelineTextKey(s)
+    .replace(/([邀送给递教问])(?:我|你|您|主控)/g,'$1');
+  const left=clean(a),right=clean(b);
+  const short=['海棠','送花','名目','问安','递帖','荐帖','回信','家书','份例','欠账','对账','查账','药方','请安','绣样','账簿','验看','赏赐','递呈','送礼','画卷','点心','宫宴','小菜','食盒','酱菜','菱角','东塘','称病','留步','静养','开春','回雁国','改期','归期','章程'];
+  if(short.some(k=>left.includes(k)&&right.includes(k)))return true;
+  const generic=/^(?:我想|方才|今日|不如|不必|娘娘|小主|本宫|臣妾|嫔妾|您的|你的|我的|这件事|先听听|我想先|再想一|这一回|这件|就这么|可否|如何|是吗|怎么|再说|无妨|不妨|这里|的意思|等一等)$/;
+  return Array.from({length:Math.max(0,right.length-2)},(_,i)=>right.slice(i,i+3))
+    .some(k=>!generic.test(k)&&left.includes(k));
+}
+function scenePayloadReplies(payload){
+  const toList=value=>{
+    if(typeof value==='string'&&/^\s*[\[{]/.test(value)){try{value=JSON.parse(value)}catch(e){return []}}
+    return Array.isArray(value)?value:(value==null?[]:[value]);
+  };
+  const found=new Map();
+  const visit=value=>toList(value).flatMap(row=>{
+    if(Array.isArray(row))return visit(row);
+    const raw=typeof row==='string'?row:row?.text;
+    if(typeof raw==='string'&&/^\s*(?:\[\s*[{"\]]|\{\s*")/.test(raw))return toList(raw);
+    return [row];
+  });
+  for(const row of [...visit(payload?.options),...visit(payload?.scene?.options)]){
+    const text=(typeof row==='string'?row:row?.text||row?.reply||row?.content);
+    if(typeof text!=='string'||!text.trim()||text.length>180)continue;
+    const key=timelineTextKey(text);if(!key)continue;
+    const old=found.get(key);
+    const quotes=opt=>(Array.isArray(opt?.evidence)?opt.evidence:[opt?.evidence]).filter(s=>typeof s==='string');
+    found.set(key,{...(old||(typeof row==='object'?row:{text})),text:old?.text||text,
+      evidence:[...new Set([...quotes(old),...quotes(row)])].slice(0,3)});
+  }
+  return [...found.values()];
+}
+function sceneReplyFrame(scene){
+  const lines=scene?.lines||[];
+  const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
+  return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
+}
+function groundedSceneReply(option,evidence,visibleOnly=false){
+  if(!option||typeof option.text!=='string'||!option.text.trim())return false;
+  const text=option.text.trim(),norm=timelineTextKey(text);
+  const supplied=(Array.isArray(option.evidence)?option.evidence:[option.evidence]).slice(0,3)
+    .map(x=>typeof x==='string'?timelineTextKey(x):'');
+  const indirectSource=x=>['传闻','眼线','主控已说'].includes(x.source);
+  const indirectFraming=/听闻|听说|据说|传言|宫中有说法|有人说|曾听|曾说|此前提过|是否属实|可有此事|可是真的/.test(text);
+  const direct=evidence.filter(x=>!indirectSource(x));
+  const usable=indirectFraming?evidence:direct;
+  const citations=supplied.filter(q=>q.length>=2&&q.length<=90).map(q=>({q,rows:usable.filter(x=>{
+    const line=timelineTextKey(x.text);
+    return q.length>=4?line.includes(q):x.current&&line===q;
+  })})).filter(({rows})=>rows.length);
+  if(!citations.some(c=>c.rows.some(row=>row.current)))return false;
+  const quotes=citations.map(({q})=>q);
+  // 澄清对方在问什么时，可以只接言外之意，但仍要引本轮可见的原话。
+  const safeParaphrase=/^(?:(?:那|你)?(?:是)?觉得(?:我|本宫|臣妾|嫔妾)在问什么|你(?:以为|当)(?:我|本宫|臣妾|嫔妾)(?:在问什么|问的是哪件事))$/.test(norm);
+  const current=citations.flatMap(c=>c.rows).filter(row=>row.current&&row.source==='本场可见');
+  if(safeParaphrase&&current.length)return true;
+  // 简短允应或推辞，可以直接答明确的邀约；无须把对方的话再说一遍。
+  const answersInvitation=/^(?:(?:好|自然|当然)(?:啊|呀)?)?(?:(?:我|臣妾|嫔妾|本宫)?(?:愿意|不便同行|不能同去|陪(?:你|您|娘娘|陛下)去|与你同去|与娘娘同去|随陛下同去)|(?:好|行|可以|罢了))$/.test(norm)
+    &&current.some(row=>/同去|同行|愿不愿|可愿/.test(row.text));
+  const simpleAnswer=/^(?:臣妾|嫔妾|本宫|我)?(?:遵命|领命|这就去办|不敢应承|恕难从命|容我想想)$/.test(norm)&&current.length;
+  if(!visibleOnly&&!simpleAnswer&&!answersInvitation&&!citations.some(c=>c.rows.some(row=>row.current)&&sceneReplyTerms(text,c.q)))return false;
+  // 复用同一个物件也不能凭空加上授意、归责、已收礼等前提。只认支撑该前提的引文。
+  const claims=norm.match(/(?:圈|做|标|画)(?:了|过|下|上)?(?:个|一处)?记号|挪了地方|早已答应|早有约定|(?:已经|已)收下|(?:已经|已)定下|托人送来|昨夜来过|曾当众认错|已经定罪|私下收了|亲口承认|(?:皇后|太后|陛下|皇上|[\p{Script=Han}]{1,3}(?:贵妃|嬷嬷|公公|管事))(?:亲自)?(?:命|派|遣|吩咐|授意)(?:你|她|他|人|宫人)?[\p{Script=Han}]{0,4}/gu)||[];
+  if(claims.some(claim=>!quotes.some(q=>q.includes(claim))))return false;
+  if(indirectFraming)return true;
+  return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
+    .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
 }
 function recordNpcActivity(id,text,source,serial=xunSerial(state.time)){
   const archive=npcRumorArchive(id);

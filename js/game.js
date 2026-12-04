@@ -3090,7 +3090,7 @@ const Game={
     // 通报人不是对手：主控自己的宫女只负责通报，来使接手本场（标题、头像、气泡一起换）
     const outsider=sceneOutsiderOf(parts0,p.narrative,who0);
     if(outsider&&applyOutsiderOpening(parts0,who0,outsider))who0=outsider;
-    sceneCtx={who:canonicalSceneWho(who0)||(isPlaceholderWho(who0)?'':who0)||'宫中来人',round:1,lastOptions:Array.isArray(p.options)?p.options:(Array.isArray(sc.options)?sc.options:[]),offered:[],lines:[],ledger:[],meta:{when:'',where:''},resolveRetried:false,cast:[],
+    sceneCtx={who:canonicalSceneWho(who0)||(isPlaceholderWho(who0)?'':who0)||'宫中来人',round:1,lastOptions:scenePayloadReplies(p),offered:[],lines:[],ledger:[],meta:{when:'',where:''},resolveRetried:false,cast:[],
       scheme:Game._pendingScheme||null,schemeDone:false};
     Game._pendingScheme=null; // 只认本场：下一场不继承
     const adj0=Game._lastAdj||{};
@@ -3236,24 +3236,26 @@ const Game={
     this.bubble('sys','',line);
     payload.changes=(Array.isArray(payload.changes)?payload.changes:[]).concat(line);
   },
-  renderSceneOpts(options){
+  renderSceneOpts(options,visibleOnly=false){
     phase='EVENT_CHOICE';
     const fixed=npcLifeFixed(sceneCtx?.lifeMeeting?.fixed);
     const fixedOptions=fixed&&!fixedLifeChoiceSent(fixed,sceneCtx.lines)
       ?Object.values(fixed.choices).map(text=>({text:'（'+text+'）'})):null;
     const talks=[sceneCtx?.displayTalk].filter(Boolean);
     const evidence=sceneReplyEvidence(state,sceneCtx);
-    const suggestions=(options||[]).filter(o=>groundedSceneReply(o,evidence));
-    const list=(fixedOptions||suggestions).slice(0,2).filter(o=>!talks.some(t=>String(o.text||o).trim()===t.reply));
-    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who&&list.length<2)list.push({text:talk.reply});
-    const neutral=['（点一点头）方才这话，可否再说细些？','（略作停顿）今日便先谈到这里吧。','（神色平静）我想先听听你的意思。','（敛了敛袖）这件事，容我再想一想。'];
-    const used=new Set((sceneCtx?.offered||[]).slice(-4));
-    for(const text of [...neutral.filter(t=>!used.has(t)),...neutral]){
-      if(list.length>=2)break;
-      if(!list.some(o=>o.text===text))list.push({text});
+    const list=[];
+    const frame=sceneReplyFrame(sceneCtx);
+    const add=o=>{
+      if(list.length<2&&!list.some(x=>timelineTextKey(x.text)===timelineTextKey(o.text)||(o.stance&&x.stance===o.stance)))list.push(o);
+    };
+    const kept=sceneCtx.optionFrame===frame?sceneCtx.lastOptions||[]:[];
+    for(const o of fixedOptions||options||[]){
+      if(fixedOptions||kept.includes(o)||groundedSceneReply(o,evidence,visibleOnly))add(o);
     }
+    for(const talk of talks)if(!talk.answered&&sceneCtx.who===talk.who)add({text:talk.reply});
     if(sceneCtx){
       sceneCtx.lastOptions=list;
+      sceneCtx.optionFrame=frame;
       sceneCtx.offered=Array.isArray(sceneCtx.offered)?sceneCtx.offered:[];
       for(const o of list){
         const t=String(o.text||o).trim();
@@ -3283,13 +3285,49 @@ const Game={
       </div>`;
     const sch=sceneCtx?sceneCtx.scheme:null;
     const warn=sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
+    const refill=!fixedOptions&&list.length<2?'<button type="button" class="chat-tool" data-refill-replies onclick="Game.refillSceneReplies(this)">补接话（另请一次模型）</button>':'';
     box.innerHTML=`<button type="button" class="chat-reply-toggle" aria-expanded="true" aria-controls="chatReplies" onclick="Game.toggleChatReplies(this)">接话或行动</button>
       <div class="chat-replies" id="chatReplies"><div class="chat-reply-controls">`+warn+
-      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+
+      list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})">${UI.markHtml(esc(o.text||o))}</button>`).join('')+refill+
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${banquet?'散席':'结束对话'}</button>${interBtn}</div>`+
       interMenu+
       `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="接句话、或描述你的动作" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
+    const refillButton=box.querySelector?.('[data-refill-replies]');
+    if(refillButton&&sceneCtx.autoReplyFrame!==frame&&loadSettings().apiKey){
+      sceneCtx.autoReplyFrame=frame;
+      queueMicrotask(()=>{if(refillButton.isConnected)this.refillSceneReplies(refillButton)});
+    }
     this.renderActChip(); // 面板重绘后互动命令签仍在
+  },
+  async refillSceneReplies(button){
+    const ctx=sceneCtx;
+    if(!ctx||phase!=='EVENT_CHOICE'||ctx.lastOptions?.length>=2||ctx.pendingAct)return;
+    const frame=sceneReplyFrame(ctx);
+    const existing=ctx.lastOptions||[];
+    const draft=()=>$('#chatInput')?.value||'';
+    phase='RESOLVING';
+    button.disabled=true;
+    button.textContent='正在补接话…';
+    try{
+      const visible=sceneReplyEvidence(state,ctx);
+      const msg=JSON.stringify({speaker:ctx.who,address:sceneAddress(ctx.who),visible,
+        dialogue:(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-12).map(({who,name,text})=>({who,name,text})),existing});
+      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:700,timeoutMs:30000,noStream:true,noRetry:true,messages:[
+        {role:'system',content:SCENE_REPLY_PAIR_RULE+' 只据提供的可见记录写回复。existing 是已经展示的建议，需要保留，补足与其态度不同的选择。仅输出 {"options":[{"text":"当场言行","stance":"态度","evidence":["本轮引文"]}]}。'},
+        {role:'user',content:msg}
+      ]});
+      if(sceneCtx!==ctx||phase!=='RESOLVING'||sceneReplyFrame(ctx)!==frame)return;
+      const input=draft();
+      this.renderSceneOpts([...existing,...scenePayloadReplies(JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)))],true);
+      if($('#chatInput'))$('#chatInput').value=input;
+      if(ctx.lastOptions.length<2)toast('这次没有补齐两条，可以重试。');
+    }catch(e){
+      if(sceneCtx===ctx&&e.name!=='AbortError')toast('这次没补上接话，可以重试。');
+    }finally{
+      if(sceneCtx===ctx&&phase==='RESOLVING'&&sceneReplyFrame(ctx)===frame)phase='EVENT_CHOICE';
+      button.disabled=false;
+      button.textContent='补接话（另请一次模型）';
+    }
   },
   toggleChatReplies(button){
     const expanded=button.getAttribute('aria-expanded')==='true';
@@ -3475,8 +3513,8 @@ const Game={
       sceneCtx.gifts.push({turn:state.turn,name:gname});
       logXunAction(`赠礼·${gname}`);
     }
-    const sopts=(Array.isArray(p.options)&&p.options.length)?p.options:(Array.isArray(sc.options)?sc.options:[]);
-    this.renderSceneOpts(sopts.length?sopts:(sceneCtx.lastOptions||[]));
+    const sopts=scenePayloadReplies(p);
+    this.renderSceneOpts(sopts);
     $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     persistCurrent();markSafe();UI.updateStatusbar();
   },
@@ -3527,7 +3565,7 @@ const Game={
     callModel(msg,req).then(raw=>{
       const p=parsePayload(raw);
       const sc=p.scene||{};
-      const sopts=(Array.isArray(p.options)&&p.options.length)?p.options:(Array.isArray(sc.options)?sc.options:[]);
+      const sopts=scenePayloadReplies(p);
       const parts=this.sceneParts(sc);
       const narr=filterText(p.narrative||'').trim();
       if(endReq){this._sceneResolve(p);return} // 只有玩家点「结束对话」才结算收场
@@ -4847,8 +4885,8 @@ const Game={
     this.bubble('sys','',head);
     state.lastNode=[label,result,perfName].filter(Boolean).join('·');
     logXunAction(state.lastNode);
-    const sopts=(Array.isArray(p.options)&&p.options.length)?p.options:(Array.isArray(sc.options)?sc.options:[]);
-    this.renderSceneOpts(sopts.length?sopts:(sceneCtx.lastOptions||[]));
+    const sopts=scenePayloadReplies(p);
+    this.renderSceneOpts(sopts);
     $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     persistCurrent();markSafe();UI.updateStatusbar();
   },
