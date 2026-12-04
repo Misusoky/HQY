@@ -648,6 +648,14 @@ function xunSummaryHtml(){
 function settlementPatch(payload,act=null){
   const patch={...(payload.statePatch||{})};
   if(!act)return patch; // 顶层 todo 只供展示，不能自动变成新待办。
+  for(const k of Object.keys(patch)){
+    if(/^(?:energy|protagonist\.energy)(?:\.|$)/.test(k)||
+      (act.delivery&&/^(?:inventory|items)(?:\.|$)/.test(k)))delete patch[k];
+  }
+  if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
+    const {energy,...rest}=patch.protagonist;patch.protagonist=rest;
+  }
+  if(Array.isArray(payload.changes))payload.changes=payload.changes.filter(x=>!/^精力\s*[+＋﹢−－-]/.test(String(x)));
   const delta=pendingDelta(patch.pending);
   for(const k of ['add','update','remove']){
     const dotted='pending.'+k;
@@ -3461,11 +3469,13 @@ const Game={
   interConsult(id){this.sceneConsult(id||'')},
   /* 赠礼：从行囊取一件递给眼前的人；前端扣物，模型演反应并结算关系 */
   openGift(){
+    if(sceneCtx?.pendingWork?.delivery){toast('先办完这场交物，再另行赠礼');return}
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便赠礼');return}
     if(sceneCtx.giftBusy)return;
     UI.openSheet('赠礼');
   },
   giftItem(i,note){
+    if(sceneCtx?.pendingWork?.delivery){toast('先办完这场交物，再另行赠礼');return}
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便赠礼');return}
     if(sceneCtx.giftBusy)return;
     const it=(state.inventory||[])[i];
@@ -3590,6 +3600,7 @@ const Game={
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     phase='RESOLVING';this.chatBusy(true);
+    if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     const req={};if(maxTokens)req.maxTokens=maxTokens;
@@ -3846,7 +3857,7 @@ const Game={
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
-【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。须演出交办或回话，写清实际结果，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，不要写入 todo、statePatch.pending 或另立剧情账。`:'';
+【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。须演出交办或回话，写清实际结果，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。`:'';
     this.requestScene(msg+lookNote+pendingNote+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
@@ -3969,14 +3980,19 @@ const Game={
     persistCurrent();markSafe();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);
   },
-  pendingAction(key){ // 待办办理：由模型按事由开场（差人去办或当面问话），前端不预设对话人
+  pendingSubmit(key){
+    const value=$('#pendingItemChoice')?.value;
+    if(value==null||value===''){toast('先从行囊选一件要交的物品');return}
+    this.pendingAction(key,Number(value));
+  },
+  pendingAction(key,itemIndex=null){ // 待办办理：由模型按事由开场（差人去办或当面问话），前端不预设对话人
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
     const text=pendText(item);
     if(!item.work){
-      item.work={note:item.note||'',next:item.next||'',due:null};
-      delete item.note;delete item.next;
+      item.work={note:item.note||'',next:item.next||'',due:null,delivery:item.delivery};
+      delete item.note;delete item.next;delete item.delivery;
       persistCurrent();markSafe();
       UI.renderSheet('待办详情',key);
       return;
@@ -3984,20 +4000,30 @@ const Game={
     const {note,next,due}=item.work;
     if(due!=null&&due>(state.turn||0))return;
     const cost=due==null?focusEnergyCost('宫务'):0;
-    if((state.energy??0)<cost){toast('精力不足');return}
+    const need=pendingDeliveryOf(item);
+    let delivery=null;
+    if(need){
+      const choices=pendingDeliveryChoices(need);
+      if(!choices.length){toast('行囊里没有可提交的'+pendingDeliveryLabel(need),3200);return}
+      if(itemIndex==null){UI.goSheet('提交待办物品',key);return}
+      const picked=choices.find(x=>x.i===itemIndex);
+      if(!picked){toast('这件物品不在行囊里，或不符合本次要求');return}
+      delivery={need,it:picked.it};
+    }else if(itemIndex!=null)return;
+    if((state.energy??0)<cost){toast(`精力不足，还差 ${cost-(state.energy??0)} 点；办成时需要 ${cost} 点`);return}
     const listening=due!=null;
-    const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
+    const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
 【当面详演】要当面见人、问话、请托、对质、赏罚或安抚：hasEvent=true，用剧情对话 scene 结构开场——scene.who 填这件事真正要对上的那个人（经手人、当差的人、管事、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词，顶层 options 给两项接话选项，就此停下、不结算应对后果。
 【认人】事项里被查、被送、被提及的人不是当然的对话人：查问旁人的情形，就写主控交代自己人去问、或去问经手人，别让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
-两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。不要写 todo、statePatch.pending 或另立剧情账来记录这件事的后续。等待答复不是新待办，也不是办结。`;
+两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。推进这一步确已办成才写 success:true，失败、被拒、扑空或没办成写 success:false；仅打算办不能算成功。下一步若必须交物，用 pendingOutcome.delivery={"name":"行囊里的确切物品名"} 或 {"kind":"绣件"}；下一步不交物则可写 false。不要写 todo、statePatch.pending 或另立剧情账。等待答复不是新待办，也不是办结。${pendingDeliveryPrompt(delivery)}`;
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
     this._lastFocus=(listening?'回话·':'办理·')+text.slice(0,16);
-    this.round1(msg,this._lastFocus,cost,{skipDice:true,allowScene:true,
+    this.round1(msg,this._lastFocus,0,{skipDice:true,allowScene:true,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
-      _pendingWork:{key,text,note,next,cost}});
+      _pendingWork:{key,text,note,next,cost,delivery}});
   },
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -4022,11 +4048,42 @@ const Game={
     const item=pendingByKey(act.key);
     if(!item||!item.work)return;
     const result=payload&&payload.pendingOutcome;
+    const outcomeKnown=['done','waiting','progress'].includes(result?.status);
     const note=npcLifeText(result?.note||(payload&&payload.narrative)||'',120);
     const next=npcLifeText(result?.next,90);
     if(!note){
       if(sceneCtx)this.bubble('sys','','还没问到明确结果，此事仍在办理。');
       return;
+    }
+    const delivery=act.delivery;
+    const it=delivery?.it;
+    const validItem=delivery&&pendingDeliveryChoices(delivery.need).some(x=>x.it===it);
+    const accepted=!!(outcomeKnown&&validItem&&result.accepted===true&&result.success!==false);
+    if(delivery&&!accepted){
+      pendingRecord(item,{note:result?.accepted===false?note:'本次没有确认物品已收下，待办保留，物品仍在行囊。'});
+      if(sceneCtx)this.bubble('sys','','这次未交成，物品和精力都未扣。');
+      else toast('这次未交成，物品和精力都未扣',3000);
+      return;
+    }
+    const success=outcomeKnown&&(delivery?accepted:result.success===true);
+    const cost=Math.max(0,Number(act.cost)||0);
+    if(success&&(Number(state.energy)||0)<cost){
+      if(sceneCtx)this.bubble('sys','','结算时精力不足，本次未提交或扣费。');
+      else toast('结算时精力不足，未扣物品或精力',3000);
+      return;
+    }
+    if(success){
+      if(delivery){
+        it.count=Number(it.count)-1;
+        if(it.count<=0)state.inventory.splice(state.inventory.indexOf(it),1);
+      }
+      state.energy=Math.max(0,(Number(state.energy)||0)-cost);
+      const summary=[delivery?'已交付「'+it.name+'」×1':'',cost?'精力 −'+cost:''].filter(Boolean).join(' · ');
+      if(summary){
+        if(!Array.isArray(payload.changes))payload.changes=[];
+        payload.changes.push(summary);
+        if(sceneCtx)this.bubble('sys','',summary);
+      }
     }
     if(result?.status==='done'){
       state.pending=state.pending.filter(x=>x!==item);
@@ -4035,7 +4092,8 @@ const Game={
       const waiting=result?.status==='waiting'||(!result?.status&&!!pendingWaitFromText(note));
       pendingRecord(item,{status:waiting?'waiting':'progress',note,
         next:next||(waiting?'届时听取回话。':'继续追问结果。'),
-        wait:waiting?(Number(result?.wait)||pendingWaitFromText(next||note)||1):undefined});
+        wait:waiting?(Number(result?.wait)||pendingWaitFromText(next||note)||1):undefined,
+        delivery:result?.delivery});
     }
     if(sceneCtx){
       if(timelineTextKey(payload.narrative)!==timelineTextKey(note))this.bubble('narr','',note);

@@ -758,15 +758,33 @@ const UI={
     const cost=work?.due==null?focusEnergyCost('宫务'):0;
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):
       work.due==null?'正在办理':'回话已到';
-    const label=!work?'立为正在办理':waiting?'等回音':work.due!=null?'听回话':`前往办理 · ${cost} 精力`;
-    const disabled=phase!=='FOCUS_SELECT'||waiting||(work&&state.energy<cost);
+    const need=pendingDeliveryOf(item);
+    const label=!work?'立为正在办理':waiting?'等回音':work.due!=null?'听回话':need?'选物提交':'前往办理';
+    const disabled=phase!=='FOCUS_SELECT'||waiting;
+    const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
+      ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
+      ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
       <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`;
+  },
+  sheetPendingDelivery(key){
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    const item=pendingByKey(key),need=pendingDeliveryOf(item);
+    if(!need)return back+'<div class="sheet-note">这一步不需要交物。</div>';
+    const rows=pendingDeliveryChoices(need);
+    const name=esc(pendingDeliveryLabel(need));
+    if(!rows.length)return back+`<div class="sheet-note">行囊里没有可提交的${name}。</div>`;
+    const cost=focusEnergyCost('宫务');
+    return back+`<div class="sec"><div class="sec-cap">从行囊选一件${name}</div>
+      <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。对方收下才扣物品和 ${cost} 点精力。</label>
+      <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp"><option value="">请选择</option>
+        ${rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
+      <div class="setbtns"><button class="btn btn-primary" onclick="Game.pendingSubmit('${key}')">提交这一件</button></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -1334,6 +1352,7 @@ const UI={
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
+    else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
     else if(name==='吩咐')B.innerHTML=this.sheetFocus();

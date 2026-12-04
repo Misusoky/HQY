@@ -404,6 +404,62 @@ function pendingExact(target,s=state){
   return rows.find(x=>x.id===t||pendText(x)===t)||
     (heqinPendingMatches(t,s)?rows.find(x=>x.id===HEQIN_LETTER_ID):null)||null;
 }
+const PENDING_ITEM_KINDS={
+  '绣件':/绣样|绣件|绣品|绣物|绣作|缂丝|绣帕|绣香囊/,
+  '书画':/书画|字帖|字画|画作|画卷|墨宝|书法/,
+  '香品':/香品|成香|香丸|香方|线香|熏香/,
+  '药品':/药品|药丸|药剂|丸散|丹药|药膏|汤药/,
+  '花作':/花作|花艺|插花|花束|花篮/,
+  '吃食':/吃食|菜肴|饮食|食盒|糕点|点心|供品/,
+  '成品':/成品|手作|手工|制成之物/,
+  '物品':/物件|物品|献物|供物|贡物|礼品|礼物|信物|凭证|证物|贺礼/
+};
+function normalizePendingDelivery(raw){
+  if(raw===null||raw===false)return false;
+  if(!raw||typeof raw!=='object')return undefined;
+  const name=typeof raw.name==='string'?raw.name.trim().slice(0,60):'';
+  const kind=Object.hasOwn(PENDING_ITEM_KINDS,raw.kind)?raw.kind:'';
+  return name?{name}:kind?{kind}:undefined;
+}
+function pendingDeliveryOf(item){
+  if(!item)return null;
+  const data=item.work||item;
+  if(data.due!=null)return null; // 听回话不要求重交
+  const specified=normalizePendingDelivery(data.delivery);
+  if(specified!==undefined)return specified||null;
+  const step=String(data.next||pendText(item)).trim();
+  if(!data.next&&/可备|不妨备|有意可/.test(step))return null;
+  // 旧档只认下一步里明确的交付；「打听献物规矩」不应拦成必须交东西。
+  if(/^(?:先)?(?:打听|询问|问清|问问|商议|查看|查找|探听|拟|写)/.test(step)&&!/[，,；;。](?:再|后|并)?(?:呈|交|递|献|送)/.test(step))return null;
+  if(!/递进|递交|递给|呈交|呈给|呈上|上呈|上献|献上|进献|奉上|交(?:给|到|付|上|验|差)|送(?:给|去|到|上|交)|提交|献[物礼]|备[献贡供]物/.test(step))return null;
+  const named=step.match(/(?:递交|递给|呈交|呈上|上献|献上|进献|奉上|交付|交上|提交|送交)\s*[「《“]([^」》”]{1,36})[」》”]/)||
+    step.match(/[「《“]([^」》”]{1,36})[」》”]\s*(?:递进|递交|递给|呈交|呈给|呈上|上献|送给|送交|交给)/);
+  if(named)return {name:named[1]};
+  const kind=Object.keys(PENDING_ITEM_KINDS).find(k=>PENDING_ITEM_KINDS[k].test(step));
+  return kind?{kind}:null;
+}
+function pendingDeliveryLabel(d){return d?.name||d?.kind||'物品'}
+function pendingDeliveryChoices(delivery,s=state){
+  if(!delivery)return [];
+  const kind=delivery.kind, name=delivery.name;
+  return (s?.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>{
+    if(!it||!it.name||!(Number(it.count)>0)||it.durable||it.displayed||it.equipped)return false;
+    if(name)return it.name===name;
+    if(craftIsMaterialItem(it)||it.mat||it.pawned)return false;
+    const desc=[it.name,it.category,it.bagCat].filter(Boolean).join(' ');
+    const cat=String(it.category||'');
+    if(kind==='物品')return true;
+    if(kind==='成品')return !!(it.crafted||it.cooked||it.studio||PENDING_ITEM_KINDS.成品.test(desc));
+    const kindCat={'绣件':'绣','书画':'书画','香品':'香','药品':'药','花作':'花','吃食':'食'};
+    return (kindCat[kind]===cat)||(kind==='吃食'&&!!it.cooked)||!!PENDING_ITEM_KINDS[kind]?.test(desc);
+  });
+}
+function pendingDeliveryPrompt(delivery){
+  if(!delivery)return '';
+  const it=delivery.it, label=pendingDeliveryLabel(delivery.need);
+  const desc=[it.quality,it.category,it.description].filter(Boolean).join(' · ').slice(0,110);
+  return '\n【玩家已选交物】本场只可递出行囊里这 1 件「'+it.name+'」'+(desc?'（'+desc+'）':'')+'，对应「'+label+'」。不得另造同名物、替玩家选别物、凭空造荐帖或写成自动获接纳。按场面如实演是否收下：顶层 pendingOutcome.accepted 必须是布尔值；真正收下才写 true，拒收、材料不合、门帖不足或尚未交到经手人均写 false。前端只在收下时扣这一件。';
+}
 function pendingRecord(item,update,turn=state?.turn||0){
   if(!item||!update)return;
   const status=String(update.status||'');
@@ -413,14 +469,16 @@ function pendingRecord(item,update,turn=state?.turn||0){
   const due=(status==='waiting'||wait)?turn+(wait||1):Number.isInteger(update.due)?update.due:undefined;
   const note=String(update.note||'').trim().slice(0,120);
   const next=typeof update.next==='string'?update.next.trim().slice(0,90):undefined;
-  if(!note&&next===undefined&&due===undefined&&status!=='progress')return;
+  const delivery=normalizePendingDelivery(update.delivery);
+  if(!note&&next===undefined&&due===undefined&&delivery===undefined&&status!=='progress')return;
   if(w||due!==undefined){
-    item.work=w||{note:item.note||'',next:item.next||'',due:null};
-    delete item.note;delete item.next;
+    item.work=w||{note:item.note||'',next:item.next||'',due:null,delivery:item.delivery};
+    delete item.note;delete item.next;delete item.delivery;
   }
   const data=item.work||item;
   if(note)mergePendingNote(item,note);
-  if(next!==undefined)data.next=next;
+  if(next!==undefined){data.next=next;if(delivery===undefined)delete data.delivery;}
+  if(delivery!==undefined)data.delivery=delivery;
   if(item.work&&(due!==undefined||status==='progress'||update.due===null))data.due=due??null;
   item.touch=turn;item.staleMiss=0;
 }
@@ -527,9 +585,11 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
+      ...(normalizePendingDelivery(x.delivery)!==undefined?{delivery:normalizePendingDelivery(x.delivery)}:{}),
       ...(x.work&&typeof x.work==='object'?{work:{
         note:String(x.work.note||'').slice(0,120),next:String(x.work.next||'').slice(0,90),
-        due:Number.isInteger(x.work.due)?x.work.due:null
+        due:Number.isInteger(x.work.due)?x.work.due:null,
+        ...(normalizePendingDelivery(x.work.delivery)!==undefined?{delivery:normalizePendingDelivery(x.work.delivery)}:{})
       }}:{})
     });
   }
