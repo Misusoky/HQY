@@ -3460,8 +3460,14 @@ function sceneReplyFrame(scene){
   const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
   return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
 }
-function sceneReplyIntent(option){
-  const t=timelineTextKey(typeof option==='string'?option:option?.text);
+function sceneReplyIntent(option,reading=false){
+  const text=typeof option==='string'?option:option?.text||'';
+  const t=timelineTextKey(text);
+  // 两种说法都把话题转到对方要何时打断或挑错，事情本身仍未动手。
+  if(/(?:当场|当面|现在|立刻|即刻)(?:就)?(?:反驳|驳斥|驳|打断|纠正|挑错|拦下)[^。！？!?]{0,10}(?:还是|抑或)[^。！？!?]{0,30}(?:再|才)(?:反驳|驳斥|驳|打断|纠正|挑错|拦下)/.test(text))return 'stall';
+  if(reading&&/^(?:臣妾|嫔妾|本宫|我)?(?:洗耳恭听|恭听娘娘吩咐)$/.test(t))return 'stall';
+  if(reading&&/(?:是要|可要|是否要|还要)(?:臣妾|嫔妾|本宫|我)(?:现在|先|当场)?(?:拆开|拆封|念|读)(?:吗|么)?[？?]|(?:臣妾|嫔妾|本宫|我)(?:是)?(?:现在|先|该如何|该怎么)(?:念|读)(?:吗|么)?[？?]|(?:念|读)(?:给您|给娘娘|给陛下)?听[， ]*是吗[？?]/.test(text))return 'stall';
+  if(reading&&/[（(【][^）)】]*(?:念出|念给|念起来|照.{0,8}念|朗读|读出|读给|读起来|照.{0,8}读)[^）)】]*[）)】]/.test(text))return 'readAloud';
   if(/^(?:略一颔首|先听完|先不作答|暂不作答|先听听|不急着表态|暂不表态|再想想|先不表态|且听对方往下说|听她把话说完|你的话我听到了此刻先不往下议|转身与对方相对而坐你我且把话说开|抬手留住对方既都见着了有什么话不妨直说|这事我得自己斟酌有了主意再与你说|今日便说到这里吧)(?:先听完|暂不表态|先不表态|不急着表态|等对方继续|留心对方的动作)?$/.test(t))return 'stall';
   if(/依你听来.{0,12}问的是哪件事|你(?:是)?觉得.{0,7}在问什么|你以为.{0,7}在问什么/.test(t))return 'clarify';
   if(/(?:说的就是|不过顺口一问|只是问|随口问).{0,12}别多想/.test(t))return 'reassure';
@@ -3471,6 +3477,19 @@ function sceneReplyIntent(option){
   if(/不必外传|不往外说|别往外传|不往外传|不要往外说|先不议论/.test(t))return 'discreet';
   if(/说到这里|改日再叙|送客|示意对方退下|起身告辞|先不往下议/.test(t))return 'close';
   return '';
+}
+function sceneReadAloudReply(scene){
+  const lines=scene?.lines||[];
+  const lastPlayer=lines.findLastIndex(l=>l.who==='me');
+  const latest=lines.slice(lastPlayer+1).findLast(l=>l.who==='npc');
+  if(!latest||latest.rumor)return '';
+  const speech=String(latest.text||'').replace(/（[^）]*）|「[^」]*」|『[^』]*』/g,'');
+  const command=/(?:^|[。！？；，])\s*(?:你|妹妹|劳你|请你)?(?:就|先)?(?:念吧|读吧|(?:拆完|拆开后)?(?:照原文)?(?:逐字|逐句|一字一句)?(?:念|读)给(?:本宫|本官|朕|哀家|我)听)/;
+  if(!command.test(speech)||/(?:别|莫|不用|不必|不许|不要)(?:再|先)?(?:念|读)/.test(speech))return '';
+  const recent=lines.filter(l=>l.who==='npc'&&!l.rumor&&l.name===latest.name).slice(-2).map(l=>l.text).join(' ');
+  const opened=/[（(【][^）)】]*(?:拆开|打开)(?:了)?封套/.test(lines[lastPlayer]?.text||'');
+  const sealed=!opened&&/封套/.test(recent)&&/自己拆|拆完念|拆开念/.test(recent)&&!/(?:已|已经|早已)拆|别拆|不要拆|先莫拆|暂且不拆/.test(recent);
+  return sealed?'（拆开封套，照原文念出来）':'（照原文念出来）';
 }
 function sceneReplyAudience(s,who){
   const name=String(who||'');

@@ -3591,17 +3591,19 @@ const Game={
     const recentOptions=new Set((sceneCtx?.offered||[]).slice(-6).map(timelineTextKey).filter(key=>!kept.has(key)));
     const spoken=new Set((sceneCtx?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
     const list=fixedOptions?fixedOptions.slice(0,2):[];
+    const readAloud=!fixedOptions&&!trusted?sceneReadAloudReply(sceneCtx):'';
     const intentUsed=new Set();
     const add=option=>{
       const text=typeof option==='string'?option:option?.text;
       if(typeof text!=='string'||list.length>=2||!sceneReplyFitsAudience(text,state,sceneCtx?.who))return;
-      const key=timelineTextKey(text),intent=sceneReplyIntent(option);
+      const key=timelineTextKey(text),intent=sceneReplyIntent(option,!!readAloud);
       if(!key||intent==='stall'||spoken.has(key)||list.some(o=>timelineTextKey(o.text||o)===key))return;
       if(intent&&intentUsed.has(intent))return;
       if(intent)intentUsed.add(intent);
       list.push(typeof option==='string'?{text}:option);
     };
     if(!fixedOptions){
+      if(readAloud&&!recentOptions.has(timelineTextKey(readAloud)))add(readAloud);
       for(const o of options||[]){
         if(!recentOptions.has(timelineTextKey(o?.text||o))&&(trusted||kept.has(timelineTextKey(o?.text||o))||groundedSceneReply(o,evidence)))add(o);
       }
@@ -3670,7 +3672,7 @@ const Game={
       address:emperor?'陛下':sceneAddress(ctx.who)?.iCall,visible});
     try{
       const raw=await callModel(msg,{maxTokens:400,timeoutMs:18000,noStream:true,noRetry:true,messages:[
-        {role:'system',content:'最多补两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；每条 evidence 引用至少四字，必须能支持台词里的具体前提。两种走向要不同，只有一条有依据就只给一条。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'},
+        {role:'system',content:'最多补两条主控此刻可选的接话，不演新剧情、不代为发送。只输出 {"narrative":"","options":[{"text":"现场言行，70字内","evidence":"本轮可见原文短句"}]}。每条接住最新台词里一个具体物件、时间、请求或未决处，在接话里用这个细节；每条 evidence 引用至少四字，必须能支持台词里的具体前提。两种走向要不同，只有一条有依据就只给一条。不要抄整段，也不补前情。若对方是上位者，按称谓和身份说，不赐座免礼；若已遣你告退，不假装对方是客人。「若」「再议」不是答应。话说完才用标点。'+'\n'+SCENE_REPLY_ACTION_RULE},
         {role:'user',content:msg}
       ]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;

@@ -120,6 +120,26 @@ test('接话核对每条引用，不能把共同物件当作新事实的依据',
   assert.ok(run(`groundedSceneReply({text:'听说宋嬷嬷昨夜来过，可是真的？',evidence:'宋嬷嬷昨夜来过'},sceneReplyEvidence(state,sceneCtx))`));
 });
 
+test('王贵妃已经叫她拆封念信，建议直接动手，略过空转的反问',()=>{
+  const {run,get}=fixture();
+  run(`sceneCtx={who:'王贵妃',lines:[
+    {who:'npc',name:'王贵妃',text:'（她却不接，只把封套推到你手边）妹妹既信本宫立的规矩，就自己拆。拆完念给本宫听，一句一句来。'},
+    {who:'me',text:'我洗耳恭听。'},
+    {who:'npc',name:'王贵妃',text:'（她往椅背上靠了靠，抬手示意阶下宫女退开两步）念吧。本宫听着，一个字都不许含糊。'}
+  ]};
+  const detour={text:'臣妾念便是。只是娘娘方才说一个字都不许含糊——臣妾若念到与娘娘心中所记不合处，娘娘是当场驳，还是容臣妾念完再驳？',evidence:'一个字都不许含糊'};
+  Game.renderSceneOpts([detour,{text:'我洗耳恭听。'},{text:'臣妾现在念？'}]);`);
+  assert.ok(run('groundedSceneReply(detour,sceneReplyEvidence(state,sceneCtx))'));
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['（拆开封套，照原文念出来）']);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/当场驳|洗耳恭听|现在念/);
+  assert.equal(run('sceneCtx.lines.length'),3);
+  run(`sceneCtx.lines[1].text='（拆开封套）';Game.renderSceneOpts([detour]);`);
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['（照原文念出来）']);
+  run(`sceneCtx.lines.at(-1).text='先别念，两份封套还没分清。';
+    Game.renderSceneOpts([{text:'这两份封套，哪一份是娘娘要看的？',evidence:'两份封套还没分清'}]);`);
+  assert.deepEqual([...run('sceneCtx.lastOptions.map(o=>o.text)')],['这两份封套，哪一份是娘娘要看的？']);
+});
+
 
 test('冯宝林送菱角：零条有效建议时补两条；聊到称病传闻时可查来源或不外传',()=>{
   const {run}=fixture();
