@@ -1804,11 +1804,13 @@ const UI={
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
+      prop:'积分商城道具集中在这里。点开详情可查看用法。',
       food:'吃食点心，吃用不耗精力，演一场后精力略复。'
     };
     const empties={
       work:'还没有修习、手作或书画的成品。',
       story:'还没有任务、信物或查案所得。',
+      prop:'还没有道具。可以点顶栏「积分」逛商城。',
       food:'还没有吃食。',
       embroidery:'还没有绣物。',
       incense:'还没有香料。',
@@ -1824,7 +1826,7 @@ const UI={
       const srcTag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
-      const useTag=matTab?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
+      const useTag=(matTab||bagPane==='prop')?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
       const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
@@ -1926,7 +1928,7 @@ const UI={
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
-    const bagLabel={work:'作品',story:'剧情',food:'食品',embroidery:'绣物',incense:'香料',medicine:'药材',flower:'花料',ingredient:'食材'}[it.bag||itemKindOf(it)]||'剧情';
+    const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
     const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';

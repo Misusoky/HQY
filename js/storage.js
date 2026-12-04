@@ -488,7 +488,7 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['story','剧情'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 行囊九栏：作品|剧情|食品 + 六类材料
+const ITEM_TABS=[['work','作品'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
 function isRemovedFabric(it){
@@ -506,27 +506,30 @@ function materialBagOf(it){ // 小块布与绣线归绣物
   if(kind==='食')return 'ingredient';
   const meta=craftInferMat(it&&it.name,it&&it.note);
   if(meta)return materialBagOf({name:it.name,matKind:meta.kind,matTags:meta.tags});
-  return 'embroidery'; // 认不出细类的杂料归绣物，九栏都落得下
+  return 'embroidery'; // 认不出细类的杂料归绣物，也有归处
 }
-function itemBagOf(it){ // 九栏归类：每件物品入库时都写 bag，界面直接按栏放
+function isPointShopProp(it){
+  return !!it&&(it.src==='商城购入'||(!it.crafted&&!it.mat&&!it.cook&&Object.hasOwn(SHOP_CATALOG,it.name)));
+}
+function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';
   if(!it)return bag;
-  if(it.crafted)bag='work';
+  if(isPointShopProp(it))bag='prop';
+  else if(it.crafted)bag='work';
   else if(it.mat)bag=materialBagOf(it);
   else if(it.cook||/食物|吃食/.test(String(it.kind||it.category||'')))bag='food';
-  else if(SHOP_BAG_KIND[it.name])bag=SHOP_BAG_KIND[it.name];
   else if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(String(it.name||''))&&ITEM_FOOD_RE.test(String(it.name||'')))bag='food';
   it.bag=bag;
   return bag;
 }
 function itemKindOf(it){return itemBagOf(it)}
-function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；分类落到九栏之一
+function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
   if(it.cook){ // 小厨房菜式：入食品栏，可吃可赠可典当；词条由下厨接口生成，不再按名字猜
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
-    if(!it.crafted&&!it.mat){ // 净材料：先认材料库，再按名字推断
+    if(!it.crafted&&!it.mat&&!isPointShopProp(it)){ // 净材料：先认材料库，再按名字推断
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
       else{
