@@ -250,9 +250,8 @@ function normalizeState(s){
     for(const id in s.npcs){const n=s.npcs[id];if(n&&n.rank)secretAssignS(s,id,((n.profile||{}).traits)||[])}
   }
   { // 旧档把妃嫔池秘密错发给帝的，换发帝专用池：只换未掌握的（玩家已见过的留在账上，不改口）
-    const wEmp=String((((s||{}).world||{}).emperor)||{}).name||'';
     const empKeys=[...new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})])]
-      .filter(k=>EMPEROR_ID_RE.test(String(k).trim())||(wEmp&&String(k)===wEmp));
+      .filter(k=>isEmperorInSave(s,k));
     for(const k of empKeys){
       const foreign=(s.secrets||[]).filter(x=>x.who===k&&!x.learned&&!SECRET_POOL_EMPEROR.some(p=>p.text.split('{w}').join(k)===x.text));
       if(!foreign.length)continue;

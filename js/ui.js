@@ -1558,13 +1558,7 @@ const UI={
     if(role===name)role='';
     return{name,role};
   },
-  isEmperorId(who){
-    const w=String(who||'').trim();
-    if(/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家|帝)$/.test(w))return true; // 古代称谓都归到帝：模型常把 who 写成单字「帝」
-    if(w==='皇帝')return true;
-    if(!state)return false; // 开局生成时全局 state 尚未落定：按称谓判完就收
-    return !!(state.world&&state.world.emperor&&state.world.emperor.name===w)||(((state.relationships||{})[w]||{}).type==='宠爱');
-  },
+  isEmperorId(who){return isEmperorInSave(state,who)},
   empPill(who){ // 列表行知心徽标：只显阶段不显数字
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;

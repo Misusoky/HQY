@@ -5903,7 +5903,11 @@ const SECRET_POOL=[
   {kind:'旧事',fit:['果决','爽直','坚忍'],text:'{w}的兄长在前朝站错过队，如今外放赎罪；她每月省下的份例银，一半都填了那个窟窿'},
   {kind:'旧事',fit:['温厚','淡泊','柔婉'],text:'{w}入宫前在闺中替人抄书养家，一手馆阁体是那时候练的——她从不提，一提就岔开话'}
 ];
-const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/; // 帝的称谓键：身份闸与归一都用
+const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家|帝)$/; // 帝的称谓键：身份闸与归一都用
+function isEmperorInSave(s,who){
+  const name=String(who||'').trim();
+  return !!name&&(EMPEROR_ID_RE.test(name)||s?.world?.emperor?.name===name||s?.relationships?.[name]?.type==='宠爱');
+}
 const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——妃嫔池的「入宫/份例/请脉」口吻不配帝王身份
   {kind:'旧事',text:'{w}登基前在东宫蛰伏了七年，最信不过的就是身边人递的好话——潜邸的旧仆如今只剩一个还在御前'},
   {kind:'旧事',text:'{w}继位那年冬天病过一场，太医院的脉案锁在御前，连太后都只许看摘要'},
@@ -5924,7 +5928,7 @@ function secretAssignS(s,who,traits,force){ // 给一个人物从牌库挑 1—2
   s.secrets=Array.isArray(s.secrets)?s.secrets:[];
   if(!force&&s.secrets.some(x=>x.who===who))return;
   const tr=Array.isArray(traits)?traits:[];
-  const isEmp=EMPEROR_ID_RE.test(String(who).trim())||(typeof UI!=='undefined'&&UI.isEmperorId(who));
+  const isEmp=isEmperorInSave(s,who);
   const src=isEmp?SECRET_POOL_EMPEROR:SECRET_POOL;
   const fit=src.filter(x=>!tr.length||!x.fit||x.fit.some(f=>tr.includes(f)));
   const pool=(fit.length>=2?fit:src).slice();

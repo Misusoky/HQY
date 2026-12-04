@@ -32,6 +32,9 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   }
   return focus;
 }
+function emperorPersonaText(s){
+  return String(s.world?.emperor?.persona||'').split('<player>').join(String(s.protagonist?.name||'主控'));
+}
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   const out=Object.assign({},s);
@@ -48,6 +51,9 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       defunct:!!f.defunct
     }));
     out.world=Object.assign({},s.world,{factions:out.factions.map(f=>f.name)}); // 旧字段与派系账同名同源，别让模型看到两套名字
+  }
+  if(s.world?.emperor?.persona){
+    out.world={...out.world,emperor:{...s.world.emperor,persona:emperorPersonaText(s)}};
   }
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist);
@@ -270,7 +276,7 @@ function buildSystem(focusMsg,kind){
     +(kind==='routine'?'':emperorPortraitBrief())
     +secretsBrief() // 主控掌握的把柄：信息差经济的硬通货
     +servantFocusBrief(); // 本场若在跟自己的宫人说话，才给她的完整档案
-  return sys.split('<player>').join(String(state.protagonist.name||'主控')); // 帝设变量：player=主控名讳
+  return sys;
 }
 function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻存档
   if(!state)return '';
@@ -361,7 +367,7 @@ function buildSettleSystem(){
 function buildSettleMessages(userMsg){
   const emperorScene=emperorInScene();
   return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)
-      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state)).split('<player>').join(String(state.protagonist.name||'主控'))
+      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state))
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
       +'\n\n'+addressBrief(state)
@@ -442,7 +448,7 @@ function buildSceneSystem(who){
       emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
       biography:Array.isArray(prof.biography)?prof.biography.slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
-    world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:String(w.emperor.persona||'').split('<player>').join(String(p.name||'主控'))}:null,factions:w.factions},
+    world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、忠心、已知道的来历
