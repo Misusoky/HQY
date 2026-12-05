@@ -822,6 +822,8 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
       ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
       ...(normalizeProxyGift(x.proxyGift)?{proxyGift:normalizeProxyGift(x.proxyGift)}:{}),
+      ...(x.id?.startsWith?.('faction-talk-')&&normalizeTalkFaction(x.factionTalk)?
+        {factionTalk:normalizeTalkFaction(x.factionTalk)}:{}),
       ...(typeof x.allyVisit==='string'&&x.id?.startsWith?.('ally-visit-')&&Number.isInteger(x.work?.due)?{allyVisit:x.allyVisit}:{}),
       ...(x.id?.startsWith?.('dialogue-gift-')&&['give','receive'].includes(x.dialogueGift?.direction)&&typeof x.dialogueGift.npc==='string'&&typeof x.dialogueGift.item==='string'?
         {dialogueGift:{npc:x.dialogueGift.npc,direction:x.dialogueGift.direction,item:x.dialogueGift.item.slice(0,46)}}:{}),
@@ -3445,7 +3447,7 @@ function dialogueGiftStock(text){
   return null;
 }
 // 对话只提交对待办的建议。每个请求拿自己的编号快照，只认本轮已呈现的证据。
-function dialogueTaskManaged(x){return !!(x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
+function dialogueTaskManaged(x){return !!(x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.who,...(ctx?.cast||[])].map(canonicalSceneWho).filter(Boolean));
   const turn=s.turn||0;
@@ -3462,10 +3464,10 @@ function dialogueTaskPrompt(entries,storyOnly=false){
   const rows=entries.map(({ref,row:x})=>({id:ref,topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
-    fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':undefined}));
+    fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':x.factionTalk?'退系／投靠':undefined}));
   return '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（最多两条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
     '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
-    '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐沿用已有专门字段，不另记通用待办。不要用这个字段修改任何数值。'+
+    '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、退系和投靠沿用专门结算，不另记通用待办。不要用这个字段修改任何数值。'+
     (storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
@@ -3503,6 +3505,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
     const actor=['player','npc'].includes(v.actor)?v.actor:'';
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||canonicalSceneWho(v.npc);
     if(v.op==='add'){
+      if(/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
       if(!topic||!next||!actor||!npc||!Object.hasOwn(s.npcs||{},npc)||!said.has(npc)||
         proof.who&&proof.who!==npc||proof.type==='narr'||
         /^(?:再议|等等|另议|回头再说|之后再看)$/.test(next))continue;
@@ -3527,7 +3530,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
         /送|赠|回礼/.test(topic+' '+next)))continue;
       if(/(?:答应|许诺|日后|改日|下旬|明日|回头).{0,14}(?:送你|送给|带来|给你|给您).{0,20}(?:布|绢|字|画|礼|绣|帕|糕|食)/.test(proof.quote))continue;
     }else{
-      if(existing.allyVisit)continue; // 引荐仍由游戏安排相见并结算。
+      if(existing.allyVisit||existing.factionTalk)continue; // 引荐仍由游戏安排相见并结算。
       if(existing.dialogueGift){
         if(v.op!=='done')continue;
         const g=existing.dialogueGift;
@@ -3580,6 +3583,157 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
   }
   return events;
 }
+
+const TALK_FACTION_LEAVE=/退系|(?:退出|退了|退掉|离开|脱离|抽身|脱身|划清界限|断了|辞去|不再跟|不再替|不再站).{0,16}(?:派系|那一系|那一边|一系|一派|那边|那头|名下|阵营|门下|的人|贵妃|昭仪|娘娘|来往|听命)|退出来|退出去|不再是.{0,12}(?:的人|一系)|从.{1,14}(?:抽身|退出|脱身|退出来)/;
+const TALK_FACTION_JOIN=/投靠|改投|转投|(?:加入|入了|入你|入娘娘|归入|归了|站到|归到|跟着|跟了|跟定|跟您|跟你).{0,14}(?:派系|这一系|这一边|这边|一系|一边|麾下|同进退|从此|便是|走|做事)|入系/;
+const TALK_FACTION_UNSURE=/若|倘|要是|只要|除非|得先|再决定|不敢|不能|不愿|不会|不想|未必|或许|也许|恐怕|听说|据说|尚未|没有|不等于|不算|再说|再议|将来|往后再|等我|等到|考虑|想想|想一想|琢磨|斟酌|思量|想清|商量|问问|权衡/;
+function normalizeTalkFaction(v){
+  return v&&typeof v.npc==='string'&&v.npc&&typeof v.from==='string'&&v.from&&typeof v.to==='string'?
+    {npc:v.npc,from:v.from,to:v.to,commit:['leave','join'].includes(v.commit)?v.commit:''}:null;
+}
+function talkFactionMember(s,f,id){
+  return (f?.members||[]).some(n=>factionNpcKey(s,n)===id);
+}
+function talkFactionSource(s,id){
+  const n=s?.npcs?.[id];
+  if(!n||!n.known||!isConsortNpc(id,n)||!mlFanActiveOf(s,id,n)||rankTitleOf(n.rank)==='皇后')return null;
+  const live=(s.factions||[]).filter(f=>!f.defunct);
+  if(live.some(f=>factionNpcKey(s,f.leader)===id))return null;
+  const found=live.filter(f=>talkFactionMember(s,f,id)||f.name===n.faction);
+  const own=protagonistFactionOf(s);
+  return found.length===1&&found[0]!==own?found[0]:null;
+}
+function talkFactionDestination(s,id){
+  const own=protagonistFactionOf(s);
+  if(!own||!(own.player||own.leader===s.protagonist?.name)||(own.members||[]).length>=12||
+     rankScoreOf(s.protagonist?.rank)<factionMemberRank(id,s))return null;
+  return own;
+}
+function talkFactionSpeech(text){
+  return String(text||'').replace(/（[^）]*）|\([^)]*\)/g,'');
+}
+function talkFactionIntent(s,text,from){
+  const t=talkFactionSpeech(text);
+  if(/不要你退|不必退|不用退|别退|收回方才|这件事作罢/.test(t))return '';
+  if(TALK_FACTION_JOIN.test(t)||/跟我走|跟着我|跟我同进退|你可愿.{0,8}站我这边/.test(t))return 'join';
+  if(TALK_FACTION_LEAVE.test(t)||t.includes(from.name)&&/撇开|离开|划清|不必再跟/.test(t))return 'leave';
+  return '';
+}
+function talkFactionOffer(s,ctx,choice=''){
+  const id=canonicalSceneWho(ctx?.who),from=talkFactionSource(s,id);
+  if(!from)return null;
+  const own=talkFactionDestination(s,id);
+  const row=(s.pending||[]).find(x=>x.factionTalk?.npc===id&&x.factionTalk.from===from.name);
+  const prior=(ctx?.lines||[]).slice(-8).reverse().find(x=>x.who==='me'&&talkFactionIntent(s,x.text,from));
+  const intent=talkFactionIntent(s,choice,from)||(row?(row.factionTalk.to?'join':'leave'):prior?talkFactionIntent(s,prior.text,from):'');
+  return intent?{id,from,own,row,intent}:null;
+}
+function talkFactionPrompt(s,ctx,choice=''){
+  const offer=talkFactionOffer(s,ctx,choice);
+  if(!offer)return '';
+  const {id,from,own,row,intent}=offer;
+  const rel=factionRelValue(id,s);
+  return '\n【退系／投靠】'+npcLifeName(id,s)+'本人是'+from.name+'的普通成员。主控在谈'+(intent==='join'?'改投':'退系')+'；'+
+    (own?'主控领着'+own.name+'，有空位。':'她可以退出，但主控没有能收她的一系；不要应允加入。')+
+    '她对主控的关系值为'+(rel==null?'未定':rel)+'，先按性情、原派系恩怨与当下局势给她自己的判断，不因玩家要求就答应。'+
+    (row?'旧约：'+row.work?.note+'，请只推进这件，不重建；若已到答复日，给出实际决定或具体尚未解决的难处，不反复空泛拖延。':'')+
+    '只有本人公开说给主控听的第一人称台词才算。同一轮顶层加 factionReply:{"decision":"wait|leave|join|commit-leave|commit-join|refuse","quote":"本人完整原话"}，不涉此事则省略。若确实接下考虑，用一句「容我想一想，下旬给你答复」；若已决定退系，以本人台词明说「我今日便退出'+from.name+'」；若已决定改投，在同一句同时明确退出旧系、加入主控这一系。未定、附条件、拒绝别写成已办。明确未来执行可说日期加动作；只答应考虑不改变名册。不要在 statePatch.factions 写这个人的归属，前端按台词结算。';
+}
+function talkFactionSentence(text){
+  return (String(text||'').match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[]).map(x=>x.trim()).filter(Boolean);
+}
+function talkFactionDate(s,text){
+  const now=s.turn||0;
+  return [1,2,3,4,5,6].find(k=>text.includes(turnDateLabel(now+k,s)))||
+    (/下旬|下一旬/.test(text)?1:Number(String(text.match(/([一二两三四五六1-6])旬后/)?.[1]||'').replace(/^[一二两三四五六]$/,x=>({'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6})[x]))||0);
+}
+function talkFactionDecision(s,line,from,own){
+  if(!line||/[？?]|[“”「」]|听说|据说|传闻|(?:你|娘娘).{0,8}(?:让我|叫我|要我|想让我)/.test(line))return '';
+  const self=/我|妾|本宫/.test(line), leave=TALK_FACTION_LEAVE.test(line)||line.includes(from.name)&&/退出|离开|脱离|不再跟/.test(line);
+  const join=TALK_FACTION_JOIN.test(line)||line.includes(own?.name||'\0')&&/加入|归到|归入|跟/.test(line);
+  const towards=!!own&&(line.includes(own.name)||/投靠(?:你|您|娘娘)|跟着(?:你|您|娘娘)|(?:你|您|娘娘)(?:的|这)(?:一系|一边|边)|入(?:您|你|娘娘)(?:这一系|的派系)|改投(?:你|您|娘娘)(?!那边的人)/.test(line));
+  if(!self)return '';
+  if(/不愿|不肯|不想|不能|不会|不打算|无意|恕我/.test(line)&&leave&&!/还没|眼下|暂时|等|只怕|只要|若|倘|要是/.test(line))return 'refuse';
+  if(/(?:容|给|让我|我得|我想|我须|我先|我再|本宫要|我还得|我要|我需要).{0,12}(?:想想|想一想|想[一两二三四五六]旬|考虑|斟酌|思量|琢磨|想清|权衡)/.test(line)||
+      /(?:我|臣妾|嫔妾|妾身|本宫).{0,18}(?:给(?:你|您|娘娘)(?:一个)?(?:准话|答复|回话)|回(?:你|您|娘娘)(?:的话)?)/.test(line))return 'wait';
+  if(!leave||TALK_FACTION_UNSURE.test(line)||/可否|不知|可以吗|何不|愿不愿|不打算|不肯|无意/.test(line))return '';
+  const dated=talkFactionDate(s,line);
+  const resolution=join&&towards?'join':'leave';
+  if(dated&&/便|就|会|定|答应|愿|已决定|要/.test(line))return 'commit-'+resolution;
+  return /已(?:经)?|今日|今天|从今|眼下|这就|现在|我(?:便|就|愿|答应|退出|离开|脱离|决定)|本宫(?:便|就|愿|答应|退出|离开|脱离|决定)|妾(?:身)?(?:愿|答应|这就|决定)/.test(line)&&
+    !/明日|明天|改日|日后|回头|择日|以后|来日|过几天/.test(line)?resolution:'';
+}
+function closeTalkFaction(s,row,outcome,quote=''){
+  const f=row.factionTalk,id=f.npc,from=talkFactionSource(s,id), own=talkFactionDestination(s,id);
+  let result='failed',note=quote;
+  if(outcome!=='refuse'&&from?.name===f.from&&(outcome!=='join'||own?.name===f.to)){
+    from.members=(from.members||[]).filter(n=>factionNpcKey(s,n)!==id);
+    if(outcome==='join')own.members=[...(own.members||[]),id];
+    const n=s.npcs[id];
+    n.faction=outcome==='join'?own.name:'';
+    n.factionTalkSettled=true;
+    result='success';
+    note=npcLifeName(id,s)+'已退出'+from.name+(outcome==='join'?'，加入'+own.name:'，没有加入其他派系')+'。';
+    recalcFactionPower(s);
+  }else if(outcome!=='refuse')note='原派系或可加入的派系已有变化，此前约定未能兑现。';
+  s.pending=(s.pending||[]).filter(x=>x!==row);
+  if(s===state){
+    chronicleAdd('「'+pendText(row)+'」'+(result==='failed'?'未成':'办结')+'。'+note);
+    if(!quote)npcLifeIssue(id,'派系/回音',note);
+  }
+  return {op:'done',row,topic:pendText(row),result,note};
+}
+function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
+  const offer=talkFactionOffer(s,ctx,choice);
+  if(!offer||existingOnly&&!offer.row||/收回方才|不必退系|不用退系|别退系|这件事作罢/.test(talkFactionSpeech(choice)))return [];
+  const {id,from,own,intent}=offer;
+  let {row}=offer;
+  if(row&&row.factionTalk.commit&&row.work?.due>(s.turn||0))return [];
+  const speech=rows.filter(x=>x.type==='say'&&canonicalSceneWho(x.who)===id).flatMap(x=>talkFactionSentence(x.text));
+  const answers=speech.map(quote=>({quote,decision:talkFactionDecision(s,quote,from,own)||
+    (report?.decision==='wait'&&report.quote===quote&&/答复|回话|回信|准话/.test(quote)&&
+      /(?:我|妾身|本宫).{0,18}(?:会|再|先|便|就)/.test(quote)&&!/[？?]|若|倘|要是|不愿|不会|听说|据说/.test(quote)?'wait':'')})).filter(x=>x.decision);
+  const reply=answers.at(-1); // 模型字段是语义提示，但不能越过现场本人台词、决议和名册校验。
+  if(reply&&report?.quote===reply.quote&&report.decision!==reply.decision&&report.decision==='wait'&&reply.decision!=='wait')return [];
+
+  if(!reply||(!row&&reply.decision==='refuse'))return [];
+  const {decision,quote}=reply,turn=s.turn||0;
+  // 不把「若…」「不过…」拆掉只取好听的半句。
+  if(speech.some(x=>x!==quote&&/(?:但|不过|只是|除非|等我|若|倘).{0,24}(?:答应|退|入|决定|不能|不愿|不肯|行不通)|刚才那句不算/.test(x)))return [];
+  if(decision==='refuse')return [closeTalkFaction(s,row,'refuse',quote)];
+  const op=row?'update':'add';
+  const to=intent==='join'&&own?own.name:'';
+  if(!row){
+    row={id:'faction-talk-'+turn+'-'+id,t:(to?'商议改投':'商议退系')+' · '+npcLifeName(id,s),createdTurn:turn,
+      dialogueTask:{actor:'npc',npc:id},factionTalk:{npc:id,from:from.name,to,commit:''},work:{}};
+    (s.pending??=[]).push(row);
+  }
+  if(decision==='leave'||decision==='join')
+    return [closeTalkFaction(s,row,decision==='join'&&row.factionTalk.to?'join':'leave',quote)];
+  const days=talkFactionDate(s,quote);
+  const commit=decision==='commit-join'&&row.factionTalk.to?'join':decision.startsWith('commit-')?'leave':'';
+  if(op==='update'&&decision==='wait'&&row.work?.note===quote)return [];
+  row.touch=turn;
+  row.factionTalk.commit=commit;
+  row.work={note:quote,next:commit?'等她依约行事。':'等她自己回话，可在下次见面时继续谈。',due:days?turn+days:null};
+  return [{op,row,topic:pendText(row)}];
+}
+function talkFactionTick(){
+  for(const row of [...(state.pending||[])]){
+    const f=row.factionTalk;
+    if(!f)continue;
+    if(talkFactionSource(state,f.npc)?.name!==f.from){
+      closeTalkFaction(state,row,'leave');continue;
+    }
+    if(row.work?.due==null||row.work.due>(state.turn||0))continue;
+    if(f.commit)closeTalkFaction(state,row,f.commit);
+    else {
+      npcLifeIssue(f.npc,'派系/回音',npcLifeName(f.npc,state)+'到了约定回话的日子。她还没有表态，见面时可以接着谈。');
+      row.work.due=null;
+    }
+  }
+}
+
 function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
   return !!(n&&n.known!==false&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
@@ -3852,6 +4006,7 @@ function npcLifePrepare(){
   if(book.turn===turn)return book;
   npcLifeAllyVisitTick();
   dialogueGiftArrivalTick();
+  talkFactionTick();
   const ids=Object.keys(state.npcs||{}).filter(id=>npcLifeEligible(id));
   // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
   const ready=ids.filter(id=>(state.npcs[id].lifeArc?.due||0)<=turn)

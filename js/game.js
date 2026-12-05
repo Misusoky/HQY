@@ -415,7 +415,11 @@ function applyPatch(patch,castSet){
           const meName=String((state.protagonist||{}).name||'').trim();
           const wasMember=!!meName&&(f.members||[]).includes(meName); // 主控已入这一系：模型回写成员时不得把她挤掉
           const known=new Set([...Object.keys(state.npcs||{}).map(id=>((state.npcs[id]||{}).name||id)),...Object.keys(state.relationships||{})]);
-          f.members=[...new Set(v.members.map(String).filter(m=>known.has(m)))].slice(0,12);
+          // 对话派系待办由本人台词结算；普通场景回写不能抢跑或把刚退系的人塞回去。
+          const protectedNpc=id=>id&&(state.npcs[id]?.factionTalkSettled||
+            state.pending?.some(row=>row.factionTalk?.npc===id));
+          const keep=(f.members||[]).filter(name=>protectedNpc(factionNpcKey(state,name)));
+          f.members=[...new Set([...keep,...v.members.map(String).filter(m=>known.has(m)&&!protectedNpc(factionNpcKey(state,m)))])].slice(0,12);
           pruneFactionMembers(f,state); // 位份高于领袖的、帝后太后，一律不进成员
           if(wasMember&&meName&&!f.members.includes(meName)&&f.leader!==meName)f.members.push(meName);
         }
@@ -2980,6 +2984,7 @@ const Game={
     lastRequest={type:'r1',msg,focus,cost,opts};
     const taskEntries=dialogueTaskEntries(state,{who:opts?.whoHint||opts?.mode?.who,pendingWork:opts?._pendingWork},opts?.mode?.text);
     msg+=dialogueTaskPrompt(taskEntries,noScene);
+    if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId});
     const settle=p=>settleAtXun(()=>{
       if(opts?.incense){
         this.spendIncense();
@@ -4369,12 +4374,15 @@ const Game={
     if(!fromParts.length&&scene.line){
       for(const part of this.splitSpeech(scene.line))if(part.type==='dialog')rows.push({type:'say',who:scene.who||ctx?.who,text:part.text});
     }
+    const factionContexts=ctx?[ctx]:[...new Set(rows.filter(r=>r.type==='say').map(r=>canonicalSceneWho(r.who)).filter(Boolean))].map(who=>({who}));
+    const factionEvents=factionContexts.flatMap(c=>settleTalkFaction(state,c,choice,rows,p.factionReply,{existingOnly:storyOnly||!ctx}));
     const gifts=!storyOnly&&ctx?dialogueGiftBackfill(state,ctx,rows):[];
     const events=gifts.map(row=>({op:'add',row,topic:pendText(row)}));
+    events.push(...factionEvents);
     events.push(...settleDialogueTasks(state,p,entries,rows,ctx,{storyOnly}));
     for(const e of events){
       if(ctx&&e.op==='add'&&e.row.dialogueGift)(ctx.recordedDialogueGifts??=[]).push(e.row.id);
-      const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic:
+      const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic+(e.note?'｜'+e.note:''):
         '待办'+(e.op==='add'?'已记下':'已更新')+' · '+e.topic+'｜'+
           (e.row.work?.due!=null?pendingWaitLabel(e.row.work.due):e.row.dialogueTask?.actor==='npc'||e.row.dialogueGift?.direction==='receive'?'等对方':'我来办');
       if(ctx)this.bubble('sys','',text);
@@ -4397,7 +4405,7 @@ const Game={
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
-    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,!!endReq);
+    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,!!endReq)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -5082,6 +5090,10 @@ const Game={
     const item=pendingByKey(key);
     if(!item)return;
     if(item.proxyGift){this.readProxyGift(key);return;}
+    if(item.factionTalk){
+      if(item.work?.due!=null&&item.work.due>(state.turn||0))return;
+      this.visitNpc(item.factionTalk.npc);return;
+    }
     if(item.allyVisit||item.dialogueGift?.direction==='receive'){toast('等对方来信或送达，不必再催办。');return;}
     if(item.dialogueGift?.direction==='give'&&!dialogueGiftAlive(state,item.dialogueGift.npc)){toast('对方眼下不便收礼。');return;}
     const text=pendText(item);
