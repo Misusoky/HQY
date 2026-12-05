@@ -282,7 +282,7 @@ function buildSystem(focusMsg,kind){
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
-    +(kind==='routine'?'':emperorPortraitBrief())
+    +(kind==='routine'?'':emperorPortraitBrief()+(/【恩宠账·到期】|帝主动与主控相见|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(focusMsg||''))?'\n'+EMPEROR_SCENE_ROMANCE:''))
     +secretsBrief() // 主控掌握的把柄：信息差经济的硬通货
     +servantFocusBrief(); // 本场若在跟自己的宫人说话，才给她的完整档案
   return sys;
@@ -293,6 +293,11 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
   if(!ps)return '';
   return '\n\n【帝设·执行】帝出场时照帝设写。选合时宜的口吻、动作或分寸自然显露，邻近轮次不反复用同一口癖或手势。帝设与随机性情冲突时，以帝设为先。';
 }
+const EMPEROR_SCENE_ROMANCE=[
+'【只对戏中的皇帝：两个人的感情线】玩家自订帝设优先。先回应主控当下真正递过来的意思，再决定接住、回试、避开还是拒绝。情意靠他自己的一句话或一个选择，不靠旁白宣告、赏赐、涨宠爱或每轮亲密动作。正事先给答复，不把公事硬写成调情；主控没有示好也不替她动心。',
+'诗句、题款、礼物或反话若带言外之意：他读到内容后，至少对其中一个具体意象或意思作出反应。认得出处可顺带一提，但不能用考据或「谁题的」代替回应；不确定出处不硬认。他可以听懂却故意只答一半，也可以误会，但要让读者从他答的那半句看出他究竟接住或避开了什么。不要代主控解释原意。',
+'让他也有主动的一步：时机合适时，他可以提一件确实共有的旧事、兑现一句小约定，或说出一点自己的顾虑；没有共同旧事就用此刻的细节，不编初识之外的回忆。人前顾及位份和旁听者，私下才可能留半句真话；没有确认独处就不擅自屏退旁人或泄露私话。亲疏按知心而非宠爱：生疏时认真听完已是分量，熟悉后才自然回试，信任后才偶尔交底。不要每次靠反问、贴近或相同的小动作收尾。'
+].join('\n');
 function emperorPortraitBrief(){
   const portrait=emperorPortrait(state);
   const memory=state.npcLife?.emperorMemory;
@@ -382,7 +387,7 @@ function buildSettleMessages(userMsg){
       +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
-        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
+        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由；若他回应过题款，就记他真正接住的那层意思，别只记「受赠」。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
       '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
@@ -495,7 +500,7 @@ function buildSceneSystem(who,interaction=false){
   return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
-    +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
+    +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 沿用该处，无需重复填写，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
 }
 
