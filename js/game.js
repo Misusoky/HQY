@@ -2665,8 +2665,10 @@ const Game={
     $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
   },
   _runNpcLife(supplyId){
-    const prompt=npcLifePrompt();
-    const settle=rows=>{
+    const letterRow=dueTalkFactionLetter(state);
+    const prompt=npcLifePrompt()+talkFactionLetterPrompt(state,letterRow);
+    const settle=(rows,letter,answered=false)=>{
+      if(letterRow&&answered)applyTalkFactionLetter(state,letterRow,letter);
       npcLifeStage(rows);
       phase='FOCUS_SELECT';
       if(supplyId){
@@ -2680,13 +2682,13 @@ const Game={
     UI.showBusy('铺排中','正在续写六宫近况……',true);
     const epoch=runEpoch;
     const messages=[
-      {role:'system',content:'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进，每人一句事实，每旬最多两人。不写主控戏、不写未确认的公开消息。'},
+      {role:'system',content:'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进，每人一句事实，每旬最多两人。不写主控戏、不写未确认的公开消息。'+(letterRow?'若有到期私信，顶层另外输出 factionLetter。':'')},
       {role:'user',content:fmtTime()+prompt}
     ];
     callModel('',{messages,maxTokens:1100,timeoutMs:20000,noRetry:true}).then(parsePayload).then(payload=>{
       if(epoch!==runEpoch)return;
       UI.hideBusy();
-      settle(payload.statePatch?.npcLife);
+      settle(payload.statePatch?.npcLife,payload.factionLetter,true);
     },err=>{
       if(epoch!==runEpoch)return;
       console.warn('[妃嫔暗账] 本旬暂缓续写',err);
@@ -2964,7 +2966,8 @@ const Game={
     const conflictAsked=!!(adj.schemeFire?.length||[...adj.due,...adj.overdue].some(p=>p.esc||p.line==='敌对'));
     msg+=sceneConflictContinuity(state,opts?.whoHint,conflictAsked);
     msg+=npcSpyPrompt();
-    if(opts?._lifeOpening)msg+=npcLifePrompt();
+    const letterRow=opts?._lifeOpening?dueTalkFactionLetter(state):null;
+    if(opts?._lifeOpening)msg+=npcLifePrompt()+talkFactionLetterPrompt(state,letterRow);
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
     if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho));
     const lifeMeeting=meetingWho&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length&&!adj.fest
@@ -3006,6 +3009,7 @@ const Game={
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
+      if(letterRow)applyTalkFactionLetter(state,letterRow,p.factionLetter);
       finalize(p,{focus,adj,opts});
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账

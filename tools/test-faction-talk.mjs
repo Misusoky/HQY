@@ -53,7 +53,7 @@ test('从实际接话记下一条等对方，下一次见面答应则只改一�
   run('state.pending=normalizePending(state.pending,state.turn);applyPendingPatch({remove:[{id:state.pending[0].id}]});next();');
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
-  assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/还没有表态/);
+  assert.equal(run('npcLifeReadyNews().some(x=>x.kind==="派系/回音")'),false);
   run('sceneCtx.lines=[];sceneCtx.round=0;');
   await turn('前日说的事，你想得怎样了？',payload('我今日便退出披香殿一系，改投娘娘这一系。'));
   assert.equal(run('state.pending.length'),0);
@@ -115,5 +115,29 @@ test('只问回话日期时接受省略句，把相对日期沿用到同一条�
   await turn('下旬初五，本宫记下了；到时回来回话就好。',payload('初五我自己去披香殿回话，不劳娘娘再走这趟。'));
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.pending[0].work.due'),5);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+});
+test('到期私信真实送达后自动结算；不需要再见一次或点办理',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  assert.equal(run('dueTalkFactionLetter()'),null);
+  run('state.pending=normalizePending(state.pending,state.turn);next();');
+  assert.match(run('talkFactionLetterPrompt(state,dueTalkFactionLetter())'),/沈美人.*回信.*factionLetter/);
+  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我已经退出披香殿一系，也已加入含凉殿一系。'}).result})()`),'success');
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
+  assert.equal(run('state.factions[1].power'),65);
+  assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/沈美人来信.*加入含凉殿一系/);
+});
+test('没收到有效答复不代她决定；下旬可重试，明确拒绝办结但不改归属',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('容我想一想，下旬给你答复。'));
+  run('next();');
+  assert.equal(run('applyTalkFactionLetter(state,dueTalkFactionLetter(),{id:"别人的卡",text:"我已经退出披香殿一系。"})'),null);
+  assert.equal(run('dueTalkFactionLetter()'),null);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+  run('state.turn++;state.pending=normalizePending(state.pending,state.turn);');
+  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我不愿退出披香殿一系。'}).result})()`),'failed');
+  assert.equal(run('state.pending.length'),0);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
 });

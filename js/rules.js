@@ -3589,7 +3589,8 @@ const TALK_FACTION_JOIN=/投靠|改投|转投|(?:加入|入了|入你|入娘娘|
 const TALK_FACTION_UNSURE=/若|倘|要是|只要|除非|得先|再决定|不敢|不能|不愿|不会|不想|未必|或许|也许|恐怕|听说|据说|尚未|没有|不等于|不算|再说|再议|将来|往后再|等我|等到|考虑|想想|想一想|琢磨|斟酌|思量|想清|商量|问问|权衡/;
 function normalizeTalkFaction(v){
   return v&&typeof v.npc==='string'&&v.npc&&typeof v.from==='string'&&v.from&&typeof v.to==='string'?
-    {npc:v.npc,from:v.from,to:v.to,commit:['leave','join'].includes(v.commit)?v.commit:''}:null;
+    {npc:v.npc,from:v.from,to:v.to,commit:['leave','join'].includes(v.commit)?v.commit:'',
+      ...(Number.isInteger(v.attemptTurn)?{attemptTurn:v.attemptTurn}:{})}:null;
 }
 function talkFactionMember(s,f,id){
   return (f?.members||[]).some(n=>factionNpcKey(s,n)===id);
@@ -3666,7 +3667,7 @@ function talkFactionDecision(s,line,from,own){
   return /已(?:经)?|今日|今天|从今|眼下|这就|现在|我(?:便|就|愿|答应|退出|离开|脱离|决定)|本宫(?:便|就|愿|答应|退出|离开|脱离|决定)|妾(?:身)?(?:愿|答应|这就|决定)/.test(line)&&
     !/明日|明天|改日|日后|回头|择日|以后|来日|过几天/.test(line)?resolution:'';
 }
-function closeTalkFaction(s,row,outcome,quote=''){
+function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
   const f=row.factionTalk,id=f.npc,from=talkFactionSource(s,id), own=talkFactionDestination(s,id);
   let result='failed',note=quote;
   if(outcome!=='refuse'&&from?.name===f.from&&(outcome!=='join'||own?.name===f.to)){
@@ -3682,7 +3683,7 @@ function closeTalkFaction(s,row,outcome,quote=''){
   s.pending=(s.pending||[]).filter(x=>x!==row);
   if(s===state){
     chronicleAdd('「'+pendText(row)+'」'+(result==='failed'?'未成':'办结')+'。'+note);
-    if(!quote)npcLifeIssue(id,'派系/回音',note);
+    if(letter||!quote)npcLifeIssue(id,'派系/回音',letter?npcLifeName(id,s)+'来信：“'+quote+'” '+note:note);
   }
   return {op:'done',row,topic:pendText(row),result,note};
 }
@@ -3728,6 +3729,7 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   row.work={note:quote,next:commit?'等她依约行事。':'等她自己回话，可在下次见面时继续谈。',due:days?turn+days:null};
   return [{op,row,topic:pendText(row)}];
 }
+
 function talkFactionTick(){
   for(const row of [...(state.pending||[])]){
     const f=row.factionTalk;
@@ -3735,15 +3737,44 @@ function talkFactionTick(){
     if(talkFactionSource(state,f.npc)?.name!==f.from){
       closeTalkFaction(state,row,'leave');continue;
     }
-    if(row.work?.due==null||row.work.due>(state.turn||0))continue;
-    if(f.commit)closeTalkFaction(state,row,f.commit);
-    else {
-      npcLifeIssue(f.npc,'派系/回音',npcLifeName(f.npc,state)+'到了约定回话的日子。她还没有表态，见面时可以接着谈。');
-      row.work.due=null;
-    }
+    if(f.commit&&row.work?.due!=null&&row.work.due<=(state.turn||0))closeTalkFaction(state,row,f.commit);
   }
 }
-
+function dueTalkFactionLetter(s=state){
+  const turn=s.turn||0;
+  return (s.pending||[]).filter(row=>{
+    const f=row.factionTalk;
+    return f&&!f.commit&&(row.work?.due??(row.touch??turn)+1)<=turn&&f.attemptTurn!==turn&&
+      talkFactionSource(s,f.npc)?.name===f.from;
+  }).sort((a,b)=>(a.work?.due??a.touch)-(b.work?.due??b.touch))[0]||null;
+}
+function talkFactionLetterPrompt(s,row){
+  if(!row)return '';
+  const f=row.factionTalk,n=s.npcs[f.npc],name=npcLifeName(f.npc,s);
+  const own=talkFactionDestination(s,f.npc);
+  const rel=factionRelValue(f.npc,s);
+  const from=talkFactionSource(s,f.npc);
+  return '\n【已到回信日，和主戏分开】'+name+'已答应给主控回话，旧话：'+JSON.stringify(row.work?.note||'')+
+    '。她是'+f.from+'的普通成员，旧系当前实力 '+(from?.power??'未明')+'；她对主控的关系值 '+(rel??'未建立')+'，性情 '+normalizePersona(n.profile?.traits).join('、')+'。'+
+    (f.to&&own?.name===f.to?'主控所领为'+f.to+'。':'未约加入或主控无可投派系，不能写加入。')+
+    '给一封她本人写给主控的私下回信，不插到场景里，不新增人物，不改数值。到日子就给实质决定：按局势可以拒绝、退出而不投靠、或退出且明确改投约定派系。结论必须说清；不为讨好主控默认应允，也不要只回「再考虑」。用顶层 factionLetter:{id:'+JSON.stringify(row.id)+',text:"一句完整第一人称原话"}。例如「我不愿退出'+f.from+'。」或「我已经退出'+f.from+'。」'+
+    (f.to&&own?.name===f.to?'改投例：「我已经退出'+f.from+'，也已加入'+f.to+'。」':'')+
+    '。这封信由游戏单独显示；不再把它重写到旁白、todo、haremNews 或 statePatch。';
+}
+function applyTalkFactionLetter(s,row,letter){
+  const f=row?.factionTalk,turn=s.turn||0;
+  if(!f||!(s.pending||[]).includes(row)||f.attemptTurn===turn||dueTalkFactionLetter(s)!==row)return null;
+  f.attemptTurn=turn;
+  const quote=typeof letter?.text==='string'?letter.text.trim():'';
+  const from=talkFactionSource(s,f.npc),own=talkFactionDestination(s,f.npc);
+  const parts=talkFactionSentence(quote);
+  const decision=letter?.id===row.id&&quote.length<=120&&parts.length===1&&
+    talkFactionDecision(s,quote,from,own);
+  // 信是已送达的本人答复。字段不能单独授权；落账仍检验原话、原派和当前名册。
+  if(!['refuse','leave','join'].includes(decision))return null;
+  if(decision==='join'&&(!f.to||own?.name!==f.to))return null;
+  return closeTalkFaction(s,row,decision,quote,{letter:true});
+}
 function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
   return !!(n&&n.known!==false&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
