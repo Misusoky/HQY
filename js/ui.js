@@ -836,13 +836,13 @@ const UI={
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     const work=item.work;
-    const waiting=work?.due!=null&&work.due>(state.turn||0);
+    const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
     const cost=work?.due==null?focusEnergyCost('宫务'):0;
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):
       work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
-    const label=!work?'立为正在办理':waiting?'等回音':work.due!=null?'听回话':need?'选物提交':'前往办理';
-    const disabled=phase!=='FOCUS_SELECT'||waiting;
+    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':need?'选物提交':'前往办理';
+    const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
@@ -852,7 +852,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
       ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
-      ${item.proxyGift?'<div class="sheet-note">原物由宫女带着，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
+       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">原物由宫女带着，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1388,6 +1388,8 @@ const UI={
   showPalaceNews(entries,letters=[]){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
     const palace=entries.filter(row=>!privateCourtNews(row.kind));
+    const introductions=entries.filter(row=>row.kind==='引荐/未见');
+    const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
     const approaches=entries.filter(row=>row.kind==='派系/来意');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
@@ -1395,7 +1397,7 @@ const UI={
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
-      +section('眼线密报',list(spies))+section('私下递话',list(approaches)));
+      +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list(promises)));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },

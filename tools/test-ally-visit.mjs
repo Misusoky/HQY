@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const els=new Map(),get=id=>{
+    if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',scrollTop:0,scrollHeight:0,focus(){},
+      classList:{add(){},remove(){},toggle(){},contains(){return false}}});
+    return els.get(id);
+  };
+  const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
+    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  const run=code=>vm.runInContext(code,ctx);
+  for(const name of ['content','rules','storage','model','ui','game']){
+    const file='js/'+name+'.js';
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  run(`
+    state={turn:4,time:{year:1,month:3,xun:'上旬',era:'景和'},world:{emperor:{name:'周景明'}},emperor:{},
+      protagonist:{name:'闻人令仪',rank:'妃',attributes:{},skills:{}},
+      npcs:{闻采女:{name:'闻采女',realName:'闻人若宁',rank:'采女',known:true,favor:32,fear:16,profile:{traits:['风趣']}},
+        沈美人:{name:'沈美人',rank:'美人',known:true},皇帝:{name:'皇帝',rank:'天子'}},
+      familyHouse:{sister:'闻采女'},relationships:{皇帝:{type:'宠爱',value:52}},
+      inventory:[],npcLife:{turn:4,news:[]},factions:[]};
+    sceneCtx={who:'皇帝',round:0,lines:[],lastOptions:[],cast:['皇帝'],standalone:true};
+    phase='EVENT_CHOICE';
+    const reqs=[],messages=[];
+    Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
+    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.sceneContextBlock=()=>'';
+    Game.bubble=(who,_,text)=>{if(who==='sys')messages.push(text)};
+    UI.markHtml=t=>t; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
+    settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
+    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    const request='求陛下多去看看我的族妹。';
+    const oath='朕答应你，三月下旬去看看她。';
+    const offer={id:'闻采女',round:1};
+    const payload=(quote=oath,target=offer.id)=>({quote,target});
+    const say=(text=oath,who='皇帝',type='say')=>({type,who,text});
+    const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
+  `);
+  return {run,async turn(text,reply){
+    ctx.player=text;ctx.reply={narrative:'',...reply};
+    run('Game.sceneRound(player)');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ctx.modelError,undefined);
+  }};
+}
+test('自由对话承诺写入游戏排期：跨旬才结算，消息进入合并弹窗且只发一次',async()=>{
+  const {run,turn}=fixture();
+  const quote='朕答应你，三月下旬去看看她。';
+  await turn('求陛下多去看看我的族妹。',{scene:{who:'皇帝',state:'ongoing',parts:[{type:'say',who:'皇帝',text:quote}]},
+    allyVisit:{target:'闻采女',quote}});
+  assert.match(run('reqs[0].msg'),/引荐.*闻采女.*三月下旬/);
+  assert.match(run('messages.at(-1)'),/引荐已记下.*三月下旬见闻采女/);
+  assert.equal(run('state.npcs.闻采女.favor'),32);
+  assert.equal(run('allyVisitPending()?.work.due'),5);
+  assert.equal(run('state.npcLife.news.length'),0);
+  assert.match(run("UI.sheetPendingDetail(pendingKey(allyVisitPending()))"),/三月下旬有回音.*等回音/s);
+  run('state.pending=normalizePending(state.pending,state.turn);applyPendingPatch({remove:[{id:allyVisitPending().id}]});');
+  assert.equal(run('allyVisitPending()?.allyVisit'),'闻采女');
+  run('state=JSON.parse(JSON.stringify(state));next();npcLifePrepare();npcLifeAllyVisitTick();');
+  assert.equal(run('allyVisitPending()'),undefined);
+  assert.equal(run('state.npcs.闻采女.favor'),36);
+  assert.equal(run('state.npcs.闻采女.fear'),18);
+  assert.equal(run('state.relationships.皇帝.value'),52);
+  assert.equal(run("npcLifeReadyNews().filter(r=>r.kind==='引荐/相见').length"),1);
+  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/皇帝依约见了闻采女.*宠爱 \+4.*忌惮 \+2/);
+  assert.equal(run('acceptAllyVisit(state,offer,payload(),[say()])'),null);
+});
+test('推托、假引用、重复、日期冲突、旁人代答都不会排探望',()=>{
+  const {run}=fixture();
+  assert.equal(run("allyVisitTarget(state,'她上旬去看看我族妹了。')"),'');
+  assert.equal(run("allyVisitTarget(state,'（想请陛下去看看族妹。）')"),'');
+  assert.equal(run("allyVisitTarget(state,'请陛下不要去看看我的族妹。')"),'');
+  assert.equal(run("allyVisitTarget(state,'请陛下去见一见沈美人。')"),'');
+  assert.equal(run("allyVisitOffer(state,{who:'沈美人',round:1},request)"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload('朕知道了。'),[say('朕知道了。')])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say('若是得空，'+oath)])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say(oath,'皇帝','quote')])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say(oath,'沈美人')])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload('朕四月上旬去看看她。'),[say('朕四月上旬去看看她。')])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(undefined,'沈美人'),[say()])"),null);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say()]).due"),5);
+  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say()])"),null);
+});
+test('皇帝失约会交代：无到访、无帝宠、无晋位资格',()=>{
+  const {run}=fixture();
+  run("acceptAllyVisit(state,offer,payload(),[say()]);state.emperor.absence={reason:'巡幸'};next();npcLifeRankReview();");
+  assert.equal(run('state.npcs.闻采女.favor'),32);
+  assert.equal(run('state.npcs.闻采女.fear'),16);
+  assert.equal(run('state.npcs.闻采女.lifeArc?.allyVisitTurn'),undefined);
+  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/私下递话.*未能成行.*未结算宠爱/);
+});
+test('清淡相见不加宠；同派盟友可推荐；达到玩家晋位门槛才在季末晋位',()=>{
+  const {run}=fixture();
+  assert.equal(run("state.factions=[{player:true,leader:'闻人令仪',members:['沈美人']}];allyVisitTarget(state,'求陛下召见沈美人。')"),'沈美人');
+  run("state.npcs.闻采女.profile.traits=['淡泊'];acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
+  assert.equal(run('state.npcs.闻采女.favor'),32);
+  assert.equal(run("state.npcs.闻采女.rank"),'采女');
+  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='引荐/相见').text"),/宠爱 未变/);
+  const second=fixture();
+  second.run("acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
+  assert.equal(second.run("rankTitleOf(state.npcs.闻采女.rank)"),'答应');
+  assert.equal(second.run("npcLifeReadyNews().filter(r=>r.kind==='位份').length"),1);
+});
+test('同一轮有明确日期和无条件应允时，模型漏字段也不丢约；同一轮的推托仍不安排',async()=>{
+  const {run,turn}=fixture();
+  const reply=text=>({scene:{who:'皇帝',state:'ongoing',parts:[{type:'say',who:'皇帝',text}]}});
+  await turn('求陛下多去看看我的族妹。',reply('若得空，朕三月下旬去看看她。'));
+  assert.equal(run('allyVisitPending()'),undefined);
+  await turn('求陛下多去看看我的族妹。',reply('朕三月下旬去看看她。'));
+  assert.equal(run('allyVisitPending()?.work.due'),5);
+});
+test('一诺一单：NPC答应送布先排回音，到期只入一件；玩家许诺留待自行交物',()=>{
+  const {run}=fixture();
+  run(`
+    sceneCtx.who='沈美人';
+    const give={direction:'give',npc:'沈美人',item:'《春山图》',quote:'这幅《春山图》，本宫改日送给你。'};
+    const receive={direction:'receive',npc:'沈美人',item:'好布',quote:'我明日遣人给您送一匹好布。'};
+    sceneCtx.lines=[{who:'me',text:give.quote},{who:'npc',name:'沈美人',text:receive.quote}];
+    const giftRows=dialogueGiftPromises(state,sceneCtx,[give,receive,receive]);
+  `);
+  assert.equal(run('giftRows.length'),2);
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[1]))"),/三月下旬有回音.*届时在「本旬新鲜事」/s);
+  assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[0]))"),/选物提交.*《春山图》/s);
+  run('state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();');
+  assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').reduce((a,x)=>a+x.count,0)"),1);
+  assert.equal(run('state.pending.length'),1);
+  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人依约.*上等素绢/);
+  run(`
+    state.energy=50;
+    state.inventory.push({name:'《春山图》',count:1,crafted:true});
+    const act={key:pendingKey(state.pending[0]),text:pendText(state.pending[0]),cost:10,
+      delivery:{need:{name:'《春山图》'},it:state.inventory.at(-1)}};
+    Game.applyPendingOutcome(act,{narrative:'沈美人没有收。',pendingOutcome:{status:'progress',success:false,accepted:false,note:'没有收。'}});
+  `);
+  assert.equal(run("state.inventory.at(-1).count===1&&state.energy===50&&state.pending.length===1"),true);
+  run("Game.applyPendingOutcome(act,{narrative:'沈美人把春山图收好了。',pendingOutcome:{status:'done',accepted:true,success:true,note:'亲手收下。'}})");
+  assert.equal(run("state.inventory.length===1&&state.energy===40&&state.pending.length===0"),true);
+});
+test('旁人代答、条件句和撤回的礼约不建待办；不从模型领取特殊道具',()=>{
+  const {run}=fixture();
+  run(`
+    sceneCtx.who='沈美人';
+    const incoming=(item,quote)=>({direction:'receive',npc:'沈美人',item,quote});
+    const yes='我改日给您送一匹好布。', no='若是得空，我改日给您送一匹好布。';
+    sceneCtx.lines=[{who:'npc',name:'皇帝',text:yes},{who:'npc',name:'沈美人',text:no}];
+  `);
+  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('好布',yes)]).length"),0);
+  run("sceneCtx.lines=[{who:'npc',name:'沈美人',text:yes},{who:'npc',name:'沈美人',text:'那匹布不送了。'}]");
+  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('好布',yes)]).length"),0);
+  run("sceneCtx.lines=[{who:'npc',name:'沈美人',text:'我改日给您送出宫腰牌。'}]");
+  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('出宫腰牌',sceneCtx.lines[0].text)]).length"),0);
+});
+test('无引荐、无私账剧情的非盟友也按忌惮和宠爱季末晋位',()=>{
+  const {run}=fixture();
+  run("state.npcs.沈美人.fear=32;state.npcs.沈美人.favor=10;npcLifeRankReview();");
+  assert.equal(run("rankTitleOf(state.npcs.沈美人.rank)"),'美人');
+  run("state.time.xun='下旬';npcLifeRankReview();");
+  assert.equal(run("rankTitleOf(state.npcs.沈美人.rank)"),'贵人');
+  const second=fixture();
+  second.run("state.npcs.沈美人.fear=0;state.npcs.沈美人.favor=60;state.time.xun='下旬';npcLifeRankReview();");
+  assert.equal(second.run("rankTitleOf(state.npcs.沈美人.rank)"),'贵人');
+});
