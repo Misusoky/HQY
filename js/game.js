@@ -2703,11 +2703,13 @@ const Game={
     UI.showBusy('铺排中','正在等这封私信……',true);
     const finish=letter=>{
       if(epoch!==runEpoch||owner!==state)return;
+      if(typeof letter==='string')letter={id:row.id,text:letter};
+      else if(letter&&typeof letter==='object'&&letter.id==null)letter={...letter,id:row.id};
       applyTalkFactionLetter(owner,row,letter);
       phase='FOCUS_SELECT';UI.hideBusy();syncActionState();
       if(!this._endXunOpening())this.seekPromotion();
     };
-    callModel('',{messages,maxTokens:280,timeoutMs:15000,noRetry:true}).then(parsePayload)
+    callModel('',{messages,maxTokens:1400,timeoutMs:22000,noRetry:true}).then(parsePayload)
       .then(p=>finish(p.factionLetter),()=>finish(null));
   },
   _clearPalaceNewsDisplay(){

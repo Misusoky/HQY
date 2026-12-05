@@ -3650,13 +3650,15 @@ function talkFactionDate(s,text){
 }
 function talkFactionDecision(s,line,from,own){
   if(!line||/[？?]|[“”「」]|听说|据说|传闻|(?:你|娘娘).{0,8}(?:让我|叫我|要我|想让我)/.test(line))return '';
-  const self=/我|妾|本宫/.test(line), leave=TALK_FACTION_LEAVE.test(line)||line.includes(from.name)&&/退出|离开|脱离|不再跟/.test(line);
+  const self=/我|妾|本宫|奴婢|奴家/.test(line), leave=TALK_FACTION_LEAVE.test(line)||line.includes(from.name)&&/退出|离开|脱离|不再跟/.test(line);
   const join=TALK_FACTION_JOIN.test(line)||line.includes(own?.name||'\0')&&/加入|归到|归入|跟/.test(line);
   const towards=!!own&&(line.includes(own.name)||/投靠(?:你|您|娘娘)|跟着(?:你|您|娘娘)|(?:你|您|娘娘)(?:的|这)(?:一系|一边|边)|入(?:您|你|娘娘)(?:这一系|的派系)|改投(?:你|您|娘娘)(?!那边的人)/.test(line));
   // 本人已经在直接回答，文言台词可省主语、倒装：「下旬给娘娘一句实话」「下旬这一句，嫔妾给娘娘」。
   if(talkFactionDate(s,line)&&!/[？?]|哪日|何日|不(?:给|回|会)|若|倘|要是|得空|敢问/.test(line)&&
     /(?:这?一?句(?:实话|准话)?[，, ]*(?:嫔妾|臣妾|我|本宫)?给(?:娘娘|你|您)|给(?:娘娘|你|您)(?:一?句(?:话|实话|准话)|一个答复)|(?:向|给)(?:娘娘|你|您)(?:回话|回信|答复))/.test(line))return 'wait';
   if(!self)return '';
+  if(line.includes(from.name)&&/仍(?:愿|想|决定|要)?留|愿留|留在|不改投|不退了|不会退|不退出/.test(line)&&
+    !/若|倘|要是|恐怕|未定|暂时|先留|等到/.test(line))return 'refuse';
   if(/不愿|不肯|不想|不能|不会|不打算|无意|恕我/.test(line)&&leave&&!/还没|眼下|暂时|等|只怕|只要|若|倘|要是/.test(line))return 'refuse';
   if(/(?:容|给|让我|我得|我想|我须|我先|我再|本宫要|我还得|我要|我需要).{0,12}(?:想想|想一想|想[一两二三四五六]旬|考虑|斟酌|思量|琢磨|想清|权衡)/.test(line)||
       /(?:我|臣妾|嫔妾|妾身|本宫).{0,18}(?:给(?:你|您|娘娘)(?:一个)?(?:准话|答复|回话)|回(?:你|您|娘娘)(?:的话)?)/.test(line))return 'wait';
@@ -3664,7 +3666,7 @@ function talkFactionDecision(s,line,from,own){
   const dated=talkFactionDate(s,line);
   const resolution=join&&towards?'join':'leave';
   if(dated&&/便|就|会|定|答应|愿|已决定|要/.test(line))return 'commit-'+resolution;
-  return /已(?:经)?|今日|今天|从今|眼下|这就|现在|我(?:便|就|愿|答应|退出|离开|脱离|决定)|本宫(?:便|就|愿|答应|退出|离开|脱离|决定)|妾(?:身)?(?:愿|答应|这就|决定)/.test(line)&&
+  return /已(?:经)?|今日|今天|从今|眼下|这就|现在|我(?:便|就|愿|答应|退出|离开|脱离|决定)|本宫(?:便|就|愿|答应|退出|离开|脱离|决定)|(?:妾(?:身)?|奴婢)(?:愿|答应|这就|决定)/.test(line)&&
     !/明日|明天|改日|日后|回头|择日|以后|来日|过几天/.test(line)?resolution:'';
 }
 function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
@@ -3769,11 +3771,12 @@ function applyTalkFactionLetter(s,row,letter){
   const f=row?.factionTalk,turn=s.turn||0;
   if(!f||!(s.pending||[]).includes(row)||f.attemptTurn===turn||dueTalkFactionLetter(s)!==row)return null;
   f.attemptTurn=turn;
-  const quote=typeof letter?.text==='string'?letter.text.trim():'';
+  const quote=typeof letter?.text==='string'?letter.text.trim().replace(/^[「“]|[」”]$/g,''):'';
   const from=talkFactionSource(s,f.npc),own=talkFactionDestination(s,f.npc);
   const parts=talkFactionSentence(quote);
-  const decision=letter?.id===row.id&&quote.length<=120&&parts.length===1&&
-    talkFactionDecision(s,quote,from,own);
+  const decisions=[...new Set(parts.map(q=>talkFactionDecision(s,q,from,own)).filter(Boolean))];
+  const decision=letter?.id===row.id&&quote.length<=120&&decisions.length===1&&
+    !parts.some(q=>/^(?:但|不过|只是|若|倘|要是|除非).{0,24}(?:不愿|不会|不能|退|改投|加入|才|再)/.test(q))&&decisions[0];
   // 信是已送达的本人答复。字段不能单独授权；落账仍检验原话、原派和当前名册。
   if(!['refuse','leave','join'].includes(decision))return null;
   if(decision==='join'&&(!f.to||own?.name!==f.to))return null;
