@@ -790,7 +790,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
       ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
-      <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`;
+      ${item.proxyGift?'<div class="sheet-note">原物由宫女带着，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';

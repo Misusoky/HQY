@@ -87,3 +87,67 @@ test('玩家明确撤回之后，不再承接待收赠礼',async()=>{
   assert.equal(run('state.inventory.length'),2);
   assert.doesNotMatch(run('requests.at(-1).msg'),/待收赠礼/);
 });
+
+function proxyFixture(){
+  const f=fixture();
+  f.run(`
+    state.pending=[]; state.protagonist.maids=['晚晴'];
+    state.npcs.晚晴={name:'晚晴'};
+    state.relationships.晚晴={type:'好感',value:17};
+    sceneCtx.who='晚晴';sceneCtx.maid=true;sceneCtx.cast=['晚晴'];
+    withDeltas=f=>f();longBuffAfterGains=()=>{};chronicleAdd=()=>{};
+    UI.actResult=(title,_,rows)=>messages.push([title,...rows].join('｜'));
+  `);
+  return f;
+}
+const proxyReply=(status,target,text,itemOutcome='delivery_retained')=>({
+  itemOutcome, proxyTransfer:{status,target,quote:text},
+  scene:{state:'ongoing',who:'晚晴',parts:[{type:'act',who:'晚晴',text}]}
+});
+test('代送后来接手：只扣一件，存档保留待复命；确认最终签收才结算收礼人',async()=>{
+  const {reply,run}=proxyFixture();
+  await reply(proxyReply('pending','谢美人','她把字拿在掌心，且等吩咐。'),"Game.giftItem(0,'帮我把这幅字送给谢美人。')");
+  assert.equal(run('state.inventory.length'),2);
+  assert.equal(run('sceneCtx.pendingGift.target'),'谢美人');
+  await reply(proxyReply('accepted','谢美人','她将这幅字收进袖中。'),"Game.sceneRound('只说本宫新写的，去吧。')");
+  assert.equal(run('state.inventory.length===1&&state.inventory[0]===sameTitle'),true);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('normalizePending(JSON.parse(JSON.stringify(state.pending)),5)[0].proxyGift.target'),'谢美人');
+  assert.equal(run('state.relationships.谢美人.value'),30);
+  assert.equal(run('state.relationships.晚晴.value'),17);
+  assert.match(run('messages.at(-1)'),/晚晴已接手.*待复命/);
+  run("const back=state.pending[0];state.turn=6;");
+  assert.equal(run(`Game.finishProxyGift(back,{status:'received',quote:'真的收下了',reception:'warm',narrative:'谢美人没见到，等下旬。'})`),false);
+  assert.equal(run('state.relationships.谢美人.value'),30);
+  assert.equal(run(`Game.finishProxyGift(back,{status:'received',quote:'谢美人收下了',reception:'warm',narrative:'《楷书·雪夜》谢美人收下了，还说很喜欢。'})`),true);
+  assert.equal(run('state.relationships.谢美人.value'),31);
+  assert.equal(run('state.relationships.晚晴.value'),17);
+  assert.equal(run(`Game.finishProxyGift(back,{status:'received',quote:'谢美人收下了',reception:'warm',narrative:'《楷书·雪夜》谢美人收下了，还说很喜欢。'})`),false);
+  assert.equal(run('state.relationships.谢美人.value'),31);
+});
+test('代送当场接手、拒收退还和目的地不清都不提前算好感',async()=>{
+  const {reply,run}=proxyFixture();
+  await reply(proxyReply('accepted','谢美人','她将这幅字收进袖中。','delivered'),"Game.giftItem(0,'劳你把这幅字转送给西偏院。')");
+  assert.equal(run('state.inventory.length'),2);
+  assert.equal(run('state.pending.length'),0);
+  await reply(proxyReply('accepted','谢美人','她将此卷放进匣中。','delivered'),"Game.sceneRound('拿给谢美人作礼。')");
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.inventory.length'),1);
+  run("const back=state.pending[0];state.turn=6;");
+  assert.equal(run(`Game.finishProxyGift(back,{status:'returned',quote:'没收，奴婢把原物带回',narrative:'谢美人见了《楷书·雪夜》没收，奴婢把原物带回。'})`),true);
+  assert.equal(run('state.inventory.length===2&&state.inventory.some(x=>x.src==="墨妙斋"&&x.crafted)'),true);
+  assert.equal(run('state.relationships.谢美人.value'),30);
+});
+
+test('宫女当场接手可登记，但本人接手的旧消息不能当作收礼人签收',async()=>{
+  const {reply,run}=proxyFixture();
+  await reply(proxyReply('accepted','谢美人','晚晴把这幅字收进袖中。','delivered'),"Game.giftItem(0,'帮我把这幅字送给谢美人。')");
+  assert.equal(run('state.inventory.length'),1);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.relationships.谢美人.value'),30);
+  run("const back=state.pending[0];state.turn=6;");
+  assert.doesNotMatch(run("UI.sheetPendingDetail('proxy-gift-5-1')"),/移出待办/);
+  assert.equal(run(`Game.finishProxyGift(back,{status:'received',quote:'奴婢收下了',reception:'warm',narrative:'谢美人只看了《楷书·雪夜》，奴婢收下了。'})`),false);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.relationships.谢美人.value'),30);
+});

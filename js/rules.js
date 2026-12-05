@@ -535,7 +535,7 @@ function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读�
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.spyLeverage&&!item.spyLeverage&&pendingSimilar(pendText(x),t));
+    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.spyLeverage&&!item.spyLeverage&&!x.proxyGift&&!item.proxyGift&&pendingSimilar(pendText(x),t));
     if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
@@ -603,16 +603,25 @@ function createSpyLeverage(s,id,text){
   spy.lastLeverage=turn;spy.leverageFact=clean;
   return item;
 }
+function normalizeProxyGift(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))return null;
+  const {carrier,target,item}=value;
+  if(typeof carrier!=='string'||!carrier.trim()||typeof target!=='string'||!target.trim()||
+     !item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim())return null;
+  return {carrier:carrier.slice(0,60),target:target.slice(0,60),item:{...item,count:1}};
+}
 function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
   for(const x of Array.isArray(arr)?arr:[]){
     const t=pendText(x).trim();
-    if(!t||rows.has(t))continue;
-    rows.set(t,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
+    const rowKey=x?.proxyGift&&x.id?x.id:t;
+    if(!t||rows.has(rowKey))continue;
+    rows.set(rowKey,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
       ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
+      ...(normalizeProxyGift(x.proxyGift)?{proxyGift:normalizeProxyGift(x.proxyGift)}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
@@ -633,13 +642,13 @@ function pendingDelta(patch){
 }
 function applyPendingPatch(patch){
   const {add,update,remove}=pendingDelta(patch);
-  const gone=new Set(remove.map(x=>pendingExact(x)).filter(x=>x&&!x.spyLeverage));
+  const gone=new Set(remove.map(x=>pendingExact(x)).filter(x=>x&&!x.spyLeverage&&!x.proxyGift));
   for(const u of update){
-    const item=pendingExact(u);if(item&&!item.spyLeverage&&!gone.has(item))pendingRecord(item,u);
+    const item=pendingExact(u);if(item&&!item.spyLeverage&&!item.proxyGift&&!gone.has(item))pendingRecord(item,u);
   }
   for(const x of add){
     const text=pendText(x).trim();
-    if(text&&!pendingExact(x)?.spyLeverage&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
+    if(text&&!pendingExact(x)?.spyLeverage&&!pendingExact(x)?.proxyGift&&!gone.has(pendingExact(x))&&!/当票|赎当|已逾期/.test(text))addPending(x);
   }
   if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
 }

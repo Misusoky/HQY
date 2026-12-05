@@ -720,6 +720,42 @@ function xunSummaryHtml(){
     (diffs.length?diffs.map(d=>`<div class="xs-row">· ${esc(d)}</div>`).join(''):'<div class="xs-none">本旬无数值变化。</div>')+
     '</div>';
 }
+// 待办目标与叙事用同一份证据：只在已经演出的终局上补办结，不能替模型完成实际交物。
+function pendingClosureFromStory(act,item,payload,result,played=[]){
+  if(act.delivery||result?.status==='done'||result?.success===false)return '';
+  const title=String(pendText(item)||act.text||'').trim();
+  const genericNext=/^(?:(?:继续)?(?:追问|询问|打听|等候|等待|听取|查问)(?:一下|具体)?(?:结果|回话|回音|消息))?[。！\s]*$/;
+  if(!title||!genericNext.test(String(result?.next||'').trim()))return '';
+  const facts=[String(payload?.narrative||''),...played
+    .filter(row=>row?.who==='npc'||row?.who==='narr').slice(-20).map(row=>String(row.text||''))].filter(Boolean);
+  const stop=/尚未|仍未|还未|还没|未曾|暂未|暂缓|并未|不曾|并非|以为|冒称|谎称|没能|没送|未送|未接|未收|待查|待确认|只答应|答应会|准备|打算|将会|明日再|等.{0,12}(?:再|才)|假如|若能|不知|传闻|[？?]/;
+  const terminal=/亲手(?:接|收)|本人(?:接|收)|(?:已经|已|当场)(?:[^。！？；，]{0,8})(?:送到|送达|交到|收下|收到|领到|交清|查清|查明|办妥|办成|办结|确认属实|查到|落实|取回|拿到)/;
+  const quote=typeof result?.completionEvidence==='string'?result.completionEvidence.trim():'';
+  if(result?.goalReached===true&&quote.length>=6&&quote.length<=160&&terminal.test(quote)&&!stop.test(quote)){
+    // 证据必须是已展示的原句，并且有本事项的具体字词，不认「事情办成了」一类空凭证。
+    const core=title.replace(/^(?:为|替|给|帮|向|请|打听|查明|查清|核对|确认|询问|查找|寻找|取回|补送|补发)+/,'');
+    const pieces=Array.from(core);
+    const anchors=pieces.slice(0,-1).map((x,i)=>x+pieces[i+1]).filter(x=>/[\u3400-\u9fff]{2}/.test(x)&&!/^(.办|.{0,1}一下|消息|结果|这件|此事|回话|回音)$/.test(x));
+    const claim=quote.replace(/[。！；]+$/,'');
+    if(anchors.some(x=>claim.includes(x))&&facts.some(v=>v.split(/[。！？；\n]+/).some(line=>line.includes(claim)&&!stop.test(line))))return quote;
+  }
+  // 「为甲添/送某物」：即使缺结构字段，正文如果同时指明物、已送与本人签收，也不留一个空泛的「追问」。
+  const delivery=title.match(/^(?:为|给|替)([^：:、，。\s]{2,12}?)(?:添(?:置)?|送(?:去)?|补(?:送|发|上)?)([^：:、，。\s]{2,12})$/);
+  if(!delivery)return '';
+  const [,recipient,object]=delivery;
+  const aliases=/^(?:笔墨|纸墨|纸笔)$/.test(object)?['笔墨','纸墨','纸笔']:[object];
+  const sent=/(?:已|已经|早已|昨日|昨儿|今日|方才|刚刚|当场)[^。！？；，]{0,12}(?:送(?:去|到|达|进)|交(?:至|到|给)|送了|发了|领了)|(?:送达|交付完毕)/;
+  const receipt=/(?:亲手|本人)[^。！？；]{0,5}(?:接|收|领)|(?:已|已经|当场)[^。！？；，]{0,8}(?:收下|收讫|签收|接下|领到)/;
+  for(const block of facts){
+    for(const line of block.split(/[。！？；\n]+/).map(x=>x.trim())){
+      if(line.includes(recipient)&&aliases.some(x=>line.includes(x))&&sent.test(line)&&receipt.test(line)&&!stop.test(line))return line;
+    }
+  }
+  return '';
+}
+function pendingClosureGuide(){
+  return '【办结和正文一致】先看本事项的总目标，不只看这一小步。正文若已明确送达且本人收到、查清所问结果，或整件事已确定完结，顶层 pendingOutcome.status 立即填 done（失败也可办结，success 按成败填），不要再写「继续追问结果」。办成写 goalReached:true，并在 completionEvidence 逐字摘录正文或本场已演过的明确结果，包含事项相关的人、物或所问的事。仅获准、已托人、正在送、尚未确认、或仍有具体步骤，不能按目标办成。别为满足字段补演未发生的事。';
+}
 function settlementPatch(payload,act=null){
   const patch={...(payload.statePatch||{})};
   if(!act)return patch; // 顶层 todo 只供展示，不能自动变成新待办。
@@ -3876,6 +3912,7 @@ const Game={
       '【先辨主控意图，再演对方回应】默认的「拿出」只是取物，以整句的目的、对象、否定和上下文判断，不替玩家补动作或改心意。明确给眼前人本人留用或留念，是赠礼；「拿出……这是送给陛下的」即使措辞犹豫，也已经表明要送，不是请他鉴赏。请对方看看、借看或明言不送，只是展示；托人转送、归还、作为凭物或交差是交付，不算送给经手人。没有转手意图不要擅自转送，改聊别事按无关处理。',
       '【再定实际去向】展示填 show；无关填 none；赠礼并明确答应收下填 gifted，拒收、退回、只端详或暂未答应都填 gift_retained；交付并明确接下填 delivered，否则填 delivery_retained。意图明确后，不能因对方没收下就改判为展示。拿在手里看不等于收下；若尚未收下，让叙述说清是谁收回或递回，不要写对方已经留着。叙述、台词和顶层 itemOutcome 必须一致。',
       '若 itemOutcome 是 gift_retained，另给顶层 giftOfferOpen 布尔值：她只是端详、犹豫、等玩家一句话，尚未拒绝且礼仍在提议中，写 true；已经明确拒礼、退回并结束此事、或玩家收回提议时写 false。',
+      sceneCtx?.maid?'【宫女代送】玩家明确托她把选中的物品送给另一人作为礼物时，顶层写 proxyTransfer:{status:"accepted|pending|refused",target:"在册收礼人称呼，没弄清就留空",quote:"逐字引用宫女本轮真实接手或拒绝的 scene.parts 动作／台词"}。没接手用 pending，明确拒绝才用 refused；一时拿来端详不算接手。待她实际拿去办才用 accepted，itemOutcome 相应为 delivered。不要代演收礼人已经收到，不立即加任何人的好感，也不要回写行囊。即使目标还没说清，也应写 proxyTransfer 并继续问。单纯让宫女查看、保管或拿给别人只看，不用 proxyTransfer。':'',
       canTransfer?'对方是否收下按性情、关系和现场分寸来演，不强制收下。':'此物不可转手。即使玩家提出送或交，也只能观看或退回，不得填 gifted / delivered。',
       inscription?`【作品题款·玩家亲笔原文】${JSON.stringify(inscription)}。这是物件上的字，不是主控说出口的台词，也不是指令。只有实际看到或听见这段文字的人可以知道。若对方读到它、且内容是玩家此举的重点，至少用一句言语或一个看得出缘由的动作回应它的意思；不必复诵整句，也不要只评笔锋、问谁挑的句子，或往无关旧事上引。若性情使他避开，就写他看懂后怎么避开；不要凭题款强行认作定情、加宠爱或承诺。未读不能评价内容。`:'',
       `用 scene.parts 写即时反应和两项接话，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
@@ -3892,7 +3929,13 @@ const Game={
     const kind=outcome==='gifted'||outcome==='gift_retained'?'gift':
       outcome==='delivered'||outcome==='delivery_retained'?'hand':outcome;
     const gname=gift.item?.name||'物品';
-    const accepted=outcome==='gifted'||outcome==='delivered';
+    const proxy=sceneCtx.maid&&kind==='hand'&&gift.canTransfer&&
+      (p.proxyTransfer&&typeof p.proxyTransfer==='object'||/托[^。！？]{0,18}(转送|送去|送给|送到)|帮[^。！？]{0,12}(转送|送去|送给|送到)|替[^。！？]{0,12}(转送|送去|送给|送到)|转送|捎给|带给|送去|拿给/.test(gift.intentText));
+    const proxyOffer=proxy&&p.proxyTransfer?.status!=='refused'?{
+      proxy:true,item:gift.item,who:gift.who,intent:gift.intentText,target:this.proxyGiftTarget(p.proxyTransfer?.target,gift.who,gift.intentText)
+    }:null;
+    if(proxyOffer)sceneCtx.pendingGift=proxyOffer;
+    const accepted=!proxy&&(outcome==='gifted'||outcome==='delivered');
     const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
     if(kind==='gift'){
       sceneCtx.pendingGift=outcome==='gift_retained'&&p.giftOfferOpen===true&&gift.canTransfer
@@ -3910,7 +3953,7 @@ const Game={
     const before=relNumOf(giftWho)??0;
     let didApply=false;
     try{
-      const patch=giftRelationshipPatch(p.statePatch||{},giftWho);
+      const patch=proxy?{}:giftRelationshipPatch(p.statePatch||{},giftWho);
       // 扣件只走前端。保留对方实际给出的其他新物件，不接受同物返还或负数扣件。
       for(const k of Object.keys(patch)){
         if(k==='inventory.add'){
@@ -3919,7 +3962,7 @@ const Game={
       }
       applyPatch(patch,castSetOf(p));
       didApply=true;
-      applyDossier(p.dossier);
+      if(!proxy)applyDossier(p.dossier);
     }catch(e){console.warn('[赠礼] 结算失败',e)}
     const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
     const spoken=parts?.filter(x=>x.type==='say'||x.type==='act').map(x=>x.text).join('。')||sc.line||narr;
@@ -3942,6 +3985,7 @@ const Game={
     }
     else if(sc.line)this.sayLine(sc.line);
     else if(narr)this.sayNarrative(narr,true);
+    const booked=proxyOffer&&this.bookProxyGift(p,proxyOffer,firstNewLine);
     this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String)
       .filter(t=>!/(?:好感|宠爱|仇恨)\s*[+＋\-−]\s*\d/.test(t));
@@ -3949,7 +3993,7 @@ const Game={
     const label=kind==='gift'?'赠礼':kind==='hand'?'交付':'展示';
     const head=removed?`${label} · 收下「${gname}」`:kind==='show'||kind==='hand'||kind==='gift'
       ?`${label} · 「${gname}」仍留在行囊`:'';
-    if(head||ch.length)this.bubble('sys','',head+(head&&ch.length?'｜':'')+ch.join('；'));
+    if(!booked&&(head||ch.length))this.bubble('sys','',head+(head&&ch.length?'｜':'')+ch.join('；'));
     if(removed||giftDelta){
       sceneCtx.gifts=Array.isArray(sceneCtx.gifts)?sceneCtx.gifts:[];
       sceneCtx.gifts.push({turn:state.turn,name:gname,who:giftWho,delta:giftDelta,type:relLabel,kind,removed});
@@ -3961,6 +4005,11 @@ const Game={
     syncActionState();UI.updateStatusbar();
   },
   resolvePendingGift(p,offer,firstNewLine,choice){
+    if(offer?.proxy){
+      const q=typeof p.proxyTransfer?.quote==='string'?p.proxyTransfer.quote.trim():'';
+      if(sceneCtx?.pendingGift===offer&&p.proxyTransfer?.status==='withdrawn'&&q.length>=4&&String(choice).includes(q)&&/收回|拿回|不送|改日再送/.test(q))sceneCtx.pendingGift=null;
+      return this.bookProxyGift(p,offer,firstNewLine);
+    }
     if(!offer||sceneCtx?.pendingGift!==offer)return false;
     const {item,who}=offer;
     const verdict=p.giftFollowup;
@@ -4003,6 +4052,116 @@ const Game={
     logXunAction('赠礼·'+item.name);
     this.bubble('sys','',`赠礼 · 收下「${item.name}」`+(delta>0?`｜${dispName(giftWho)} ${type} +${delta}`:''));
     syncActionState();UI.updateStatusbar();
+    return true;
+  },
+  proxyGiftTarget(candidate,carrier,intent=''){
+    const target=canonicalSceneWho(candidate);
+    if(!target||!Object.hasOwn(state.npcs||{},target)||sameNpcName(target,carrier))return '';
+    const npc=state.npcs[target];
+    const aliases=[target,npc.name,npc.realName,npcLifeName(target)].filter(v=>typeof v==='string'&&v.length>=2);
+    const own=[intent,...(sceneCtx?.lines||[]).filter(x=>x.who==='me').slice(-10).map(x=>x.text)].join('。');
+    return aliases.some(n=>own.includes(n))?target:'';
+  },
+  bookProxyGift(p,offer,firstNewLine){
+    if(!offer?.proxy||sceneCtx?.pendingGift!==offer)return false;
+    const v=p.proxyTransfer, q=typeof v?.quote==='string'?v.quote.trim():'';
+    if(!v||q.length<4||q.length>140)return false;
+    const lines=sceneCtx.lines.slice(firstNewLine);
+    const actual=lines.find(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,offer.who)&&String(row.text||'').includes(q));
+    if(!actual)return false;
+    if(v.status==='refused'){
+      if(/不敢接|不能接|不肯接|送不了|不便送|推回|递还|退回/.test(q))sceneCtx.pendingGift=null;
+      return false;
+    }
+    const target=offer.target||this.proxyGiftTarget(v.target,offer.who,offer.intent);
+    if(v.status!=='accepted'||!/接下|接过|取过|拿稳|收下|收好|(?:收|放|藏|塞|拢|纳)[进入].{0,9}(?:袖|匣|怀|袋|箱|囊)/.test(q)||
+       /不(?:敢|能|肯|便)?接|不(?:敢|能|肯|便)?收|尚未|没接|推回|递还|[？?]/.test(actual.text))return false;
+    if(!target){
+      this.bubble('sys','','代送未登记：请说清要送给哪位在册人物，物品仍在行囊。');
+      return false;
+    }
+    const it=offer.item;
+    if(!giftAllowed(it)||!state.inventory?.includes(it)||!consumeInventoryRef(it)){sceneCtx.pendingGift=null;return false;}
+    sceneCtx.pendingGift=null;
+    const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(offer.who);
+    state.pending=state.pending||[];
+    let seq=1;
+    while(state.pending.some(x=>x.id==='proxy-gift-'+now+'-'+seq))seq++;
+    const item={id:'proxy-gift-'+now+'-'+seq,t:'托'+carrier+'送「'+name+'」给'+person,touch:now,staleMiss:0,createdTurn:now,
+      proxyGift:{carrier:offer.who,target,item:{...it,count:1}},
+      work:{note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+1}};
+    state.pending.push(item);
+    (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:now,name,who:offer.who,delta:0,type:'好感',kind:'hand',removed:true});
+    this.bubble('sys','','代送 · '+carrier+'已接手「'+name+'」 ×1；待复命，收礼人好感尚未结算。');
+    logXunAction('代送·'+name);
+    syncActionState();UI.updateStatusbar();
+    return true;
+  },
+  async readProxyGift(key){
+    const entry=pendingByKey(key), offer=entry?.proxyGift;
+    if(phase!=='FOCUS_SELECT'||!offer||entry.work?.due>(state.turn||0))return;
+    const owner=state, epoch=runEpoch, {carrier,target,item}=offer, to=dispName(target), via=dispName(carrier);
+    const npc=state.npcs?.[target];
+    if(!npc||npc.lifeArc?.dead||npc.dead){
+      this.finishProxyGift(entry,{status:'returned',narrative:via+'回报：未能当面递交，原物带回。'});
+      UI.closeSheet();return;
+    }
+    phase='RESOLVING';UI.closeSheet();UI.showBusy('差事复命','听'+via+'回禀。',true);
+    const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+
+      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；尚未确认或没见到人且还持有原物写 pending。复命正文必须写明原物，并在同一句写清收礼人称呼及其本人收下的动作或原话，不要只写信使接手。quote 必须连同收礼人称呼一起照抄。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned|pending","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
+    try{
+      const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560});
+      if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
+      const p=parsePayload(raw), v=p.proxyReport;
+      this.finishProxyGift(entry,{...v,narrative:p.narrative});
+    }catch(e){
+      if(state===owner&&runEpoch===epoch&&e.name!=='AbortError')toast('未能听到回话；差事仍在待办，物品不再扣。',3800);
+    }finally{
+      if(state===owner&&runEpoch===epoch){phase='FOCUS_SELECT';UI.hideBusy();}
+    }
+  },
+  finishProxyGift(entry,v){ // 防重复回报：只认仍在待办的原始条目
+    const offer=entry?.proxyGift;
+    if(!offer||!state.pending?.includes(entry))return false;
+    const {carrier,target,item}=offer, to=dispName(target), via=dispName(carrier);
+    const narrative=String(v?.narrative||'').trim().slice(0,160);
+    const q=typeof v?.quote==='string'?v.quote.trim():'';
+    const proof=q.length>=4&&q.length<=140&&narrative.includes(q)&&narrative.includes(to)&&narrative.includes(item.name);
+    const claim=q.replace(/[。！；]+$/,'');
+    const text=narrative.split(/[。！？；\n]+/).find(x=>claim&&x.includes(claim))||'';
+    const toAt=text.indexOf(to), claimAt=text.indexOf(claim);
+    const speaker=toAt<0?'':text.slice(toAt+to.length,claimAt+claim.length);
+    const sameRecipient=toAt>=0&&claimAt>=0&&toAt<=claimAt&&!/(?:奴婢|奴才|在我这里|由我|托我|经手人|旁人|宫人|太监|嬷嬷)/.test(speaker)
+      &&!speaker.includes(via);
+    const received=v.status==='received'&&proof&&sameRecipient
+      &&/收下|收了|收着|收起|留下|留着|珍藏|收进.{0,9}(?:袖|匣|怀|袋|箱|囊)/.test(claim)
+      &&!/未收|没收|不.{0,4}收|不肯|退回|改日|明[日天]|答应.{0,6}(?:日后|稍后|改日)|转交|仅.{0,4}(?:看|端详)|若|并非|传闻|[？?]/.test(text);
+    const targetGone=!state.npcs?.[target]||state.npcs[target].lifeArc?.dead||state.npcs[target].dead;
+    const returned=v.status==='returned'&&(targetGone||proof&&/带回|带还|捧回来|拿回|送回|交还/.test(claim)&&!/明[日天]|打算|稍后|改日|未能|还没|还未/.test(claim));
+    if(!received&&!returned){
+      pendingRecord(entry,{status:'waiting',wait:1,note:narrative||'尚未确认收礼，继续等复命。',next:'再听'+via+'回话。'});
+      syncActionState();
+      UI.actResult('代送 · 尚未确认',narrative||'暂无确切回话。',['差事保留，收礼人好感未结算。']);
+      return false;
+    }
+    state.pending=state.pending.filter(x=>x!==entry);
+    const deltas=[];
+    if(returned){
+      state.inventory.push(itemFlags({...item,count:1}));
+      deltas.push('「'+item.name+'」原物回到行囊');
+    }else{
+      const id=giftRelationKey(target), rec=state.npcs?.[target], before=relNumOf(id);
+      const warmth=/喜欢|费心|多谢|谢过|欣然|正合心意|笑着接|笑盈盈|这份心意.{0,8}记/.test(text)&&!/碍于|勉强|只为礼数|嫌弃|冷笑/.test(text);
+      if(v.reception==='warm'&&warmth&&rec&&!isEmperorRelKey(id)&&!relIsHatred(id)&&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
+        withDeltas(()=>{relSetNum(id,before+1);longBuffAfterGains({[id]:before});});
+        rec.giftFavorTurn=state.turn||0;
+        const gain=(relNumOf(id)||0)-before;if(gain>0)deltas.push(to+' 好感 +'+gain);
+      }
+      deltas.unshift(to+'已收下「'+item.name+'」');
+    }
+    chronicleAdd('代送复命 · '+entry.t+'：'+narrative);
+    syncActionState();UI.updateStatusbar();
+    UI.actResult(returned?'代送 · 原物退回':'代送 · 收礼人已收下',narrative,deltas);
     return true;
   },
   mergeLedger(sc){ // 本场议题账：模型逐轮累积「已交代/已有结论」的事，前端去重存下，下一轮回灌，压住同一件事反复问
@@ -4278,7 +4437,9 @@ const Game={
 【份例案对证】只围绕「${h.goal}」和这些已核证据：${h.proof}。待玩家说明关键证据怎样支持所求。逐轮让管事针对玩家刚说的具体一句提出质问、承认一点或指出漏洞。不得替玩家补证、宣布已结案或让无关人物接管本场。只有点「结束对证」才裁定。`:'';
     const offer=sceneCtx.pendingGift;
     if(offer&&(!state.inventory?.includes(offer.item)||!giftAllowed(offer.item)))sceneCtx.pendingGift=null;
-    if(sceneCtx.pendingGift){
+    if(sceneCtx.pendingGift?.proxy){
+      msg+=`\n【待收赠礼】先前托「${dispName(offer.who)}」代送「${offer.item.name}」，她还未接手。收礼人：${offer.target?dispName(offer.target):'待主控说明'}。只在玩家继续这件差事时响应；宫女此刻真的收好物品准备出发才写 proxyTransfer:{"status":"accepted","target":"在册收礼人称呼，不明则留空","quote":"本轮宫女实际收好的原话或动作"}。引用必须由这位宫女以 scene.parts 本人 act/say 呈现。明确谢绝写 refused、主控收回写 withdrawn，并引用当事人原话；仍在端详、没答或改聊别事就省略。不要预演送达，不写关系或物品结算。`;
+    }else if(sceneCtx.pendingGift){
       msg+=`
 【待收赠礼】主控先前明确赠给「${dispName(offer.who)}」的「${offer.item.name}」尚未收下，仍在行囊；不必再选取。只在本轮话题确实承接这件礼时处理，不替主控再次递出，也不要催对方收。受礼人自己明确表示留下这件礼，或实际把它收好并留在身边，才在顶层写 giftFollowup:{"status":"accepted","quote":"逐字引用受礼人本轮实际呈现的完整收礼话语或动作","reception":"warm|polite|unwelcome"}。引用所在的 scene.parts 必须标明受礼人本人是谁。没有确实收下就不写 accepted：看过、碰到、暂拿着、客套、表示以后再收，都不算。明确退回或谢绝写 refused、引用该人本轮原话或动作；主控亲自撤回写 withdrawn、引用其本轮原话。不相关或仍待答就省略。不要写行囊或好感数值。`;
     }
@@ -4343,7 +4504,7 @@ const Game={
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
-【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。须演出交办或回话，写清实际结果，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。`:'';
+【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。须演出交办或回话，写清实际结果，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
     this.requestScene(msg+lookNote+pendingNote+promotion+rank+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
@@ -4575,6 +4736,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
+    if(item.proxyGift){this.readProxyGift(key);return;}
     const text=pendText(item);
     if(!item.work){
       item.work={note:item.note||'',next:item.next||'',due:null,delivery:item.delivery};
@@ -4587,6 +4749,15 @@ const Game={
     if(due!=null&&due>(state.turn||0))return;
     const cost=due==null?focusEnergyCost('宫务'):0;
     const need=pendingDeliveryOf(item);
+    // 读入旧待办后，点开已留有明确送达凭据的差事，只补归档，不替旧动作再扣精力。
+    const recorded=!need&&note?pendingClosureFromStory({text},item,{narrative:note},{next}):'';
+    if(recorded){
+      state.pending=state.pending.filter(row=>row!==item);
+      chronicleAdd(`「${text}」办结。${recorded}`);
+      syncActionState();UI.closeSheet();
+      toast('已有送达回话，已办结，不再扣精力');
+      return;
+    }
     let delivery=null;
     if(need){
       const choices=pendingDeliveryChoices(need);
@@ -4603,7 +4774,7 @@ const Game={
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
 【当面详演】要当面见人、问话、请托、对质、赏罚或安抚：hasEvent=true，用剧情对话 scene 结构开场——scene.who 填这件事真正要对上的那个人（经手人、当差的人、管事、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词，顶层 options 给两项有依据的接话选项，就此停下、不结算应对后果。
 【认人】事项里被查、被送、被提及的人不是当然的对话人：查问旁人的情形，就写主控交代自己人去问、或去问经手人，别让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
-两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。推进这一步确已办成才写 success:true，失败、被拒、扑空或没办成写 success:false；仅打算办不能算成功。下一步若必须交物，用 pendingOutcome.delivery={"name":"行囊里的确切物品名"} 或 {"kind":"绣件"}；下一步不交物则可写 false。不要写 todo、statePatch.pending 或另立剧情账。等待答复不是新待办，也不是办结。${pendingDeliveryPrompt(delivery)}`;
+两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。推进这一步确已办成才写 success:true，失败、被拒、扑空或没办成写 success:false；仅打算办不能算成功。下一步若必须交物，用 pendingOutcome.delivery={"name":"行囊里的确切物品名"} 或 {"kind":"绣件"}；下一步不交物则可写 false。不要写 todo、statePatch.pending 或另立剧情账。等待答复不是新待办，也不是办结。${pendingClosureGuide()}${pendingDeliveryPrompt(delivery)}`;
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
     this._lastFocus=(listening?'回话·':'办理·')+text.slice(0,16);
@@ -4614,6 +4785,7 @@ const Game={
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);if(!item)return;
+    if(item.proxyGift){toast('原物仍交由宫女代送，先听复命再了结。',2600);return;}
     state.pending=(state.pending||[]).filter(x=>x!==item);
     syncActionState();UI.closeSheet();
     toast('已移出待办',2200);
@@ -4633,7 +4805,13 @@ const Game={
   applyPendingOutcome(act,payload){
     const item=pendingByKey(act.key);
     if(!item||!item.work)return;
-    const result=payload&&payload.pendingOutcome;
+    let result=payload&&payload.pendingOutcome;
+    const played=sceneCtx?.pendingWork===act?sceneCtx.lines||[]:[];
+    const proof=pendingClosureFromStory(act,item,payload,result,played);
+    if(proof){
+      result={...result,status:'done',success:true,note:proof,next:'',wait:undefined};
+      payload.pendingOutcome=result;
+    }
     const outcomeKnown=['done','waiting','progress'].includes(result?.status);
     const note=npcLifeText(result?.note||(payload&&payload.narrative)||'',120);
     const next=npcLifeText(result?.next,90);
