@@ -352,11 +352,13 @@ const UI={
       :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
-      :gongPane==='眼线'?this.gongSpiesHtml()
-      :gongPane==='情报'?this.courtIntelHtml()
-      :gongPane==='把柄'?this.gongLeveragesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('情报','情报')}${tab('把柄','把柄')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+  },
+  sheetIntrigue(){
+    const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
+    const body=intriguePane==='情报'?this.courtIntelHtml():intriguePane==='把柄'?this.gongLeveragesHtml():this.gongSpiesHtml();
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('眼线')}${tab('情报')}${tab('把柄')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -1519,6 +1521,7 @@ const UI={
     else if(name==='宫人详情')B.innerHTML=this.sheetServantDetail(param);
     else if(name==='完整记录')B.innerHTML=this.sheetNpcFullActivity(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
+    else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     if(!keepScroll)B.scrollTop=0;
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色

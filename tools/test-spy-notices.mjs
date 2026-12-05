@@ -7,7 +7,7 @@ function fixture(){
   const nodes=new Map();
   const get=k=>{
     if(!nodes.has(k)){
-      const el={innerHTML:'',textContent:'',focus(){},classList:{on:false,contains(){return this.on},add(){this.on=true},remove(){this.on=false}}};
+      const el={innerHTML:'',textContent:'',querySelector(){return null},focus(){},classList:{on:false,contains(){return this.on},add(){this.on=true},remove(){this.on=false}}};
       nodes.set(k,el);
     }
     return nodes.get(k);
@@ -25,7 +25,7 @@ function fixture(){
   return {get,run};
 }
 
-test('眼线满三旬带来情报，不直接发把柄；简报与宫务入口一致',()=>{
+test('眼线满三旬带来情报，不直接发把柄；简报与布局入口一致',()=>{
   const {run,get}=fixture();
   run('ready(8);Game._endXunOpening()');
   assert.equal(run('courtIntelRows().length'),0);
@@ -95,7 +95,7 @@ test('公开近况、家书和私密眼线合并，查看对应家书后，同�
   assert.doesNotMatch(get('#palaceNewsBody').innerHTML,/母亲来信|宫中二三事/);
 });
 
-test('旧档把柄迁到宫务独立一栏，保留目标和进度，普通待办不动',()=>{
+test('旧档把柄迁到布局独立一栏，保留目标和进度，普通待办不动',()=>{
   const {run}=fixture();
   run(`ready(9);state.pending=[{t:'给母亲回信'},
     {id:'old-clue',t:'王贵妃线索',note:'她说要等一等。',touch:8,spyLeverage:{npc:'王贵妃',fact:'王贵妃托内侍替心腹求情。',goal:'给她点难堪'}}];
@@ -107,8 +107,27 @@ test('旧档把柄迁到宫务独立一栏，保留目标和进度，普通待�
   assert.equal(run("spyLeverageByKey('old-clue').spyLeverage.goal"),'给她点难堪');
   assert.match(run("UI.sheetLeverageDetail('old-clue')"),/她说要等一等.*布局/s);
   assert.doesNotMatch(run("UI.sheetPendingDetail('old-clue')"),/给她点难堪/);
-  assert.match(run("gongPane='把柄';UI.sheetGongwu()"),/把柄 · 1[\s\S]*王贵妃托内侍替心腹求情/);
+  assert.match(run("intriguePane='把柄';UI.sheetIntrigue()"),/把柄 · 1[\s\S]*王贵妃托内侍替心腹求情/);
   assert.doesNotMatch(run("UI.questLedgerHtml()"),/王贵妃托内侍替心腹求情/);
-  assert.match(run("npcLifeReadyNews().find(n=>n.kind==='眼线/把柄').text"),/宫务 · 把柄/);
+  assert.match(run("npcLifeReadyNews().find(n=>n.kind==='眼线/把柄').text"),/布局 · 把柄/);
   assert.equal(run("Object.hasOwn(compactState(state),'spyLeverages')"),false);
+});
+
+test('布局从住处独立打开，宫务不再显示眼线、情报、把柄标签',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);
+    UI.hookMarker=()=>{};
+    UI.openSheet('布局');`);
+  assert.match(readFileSync('index.html','utf8'),/<button class="hs" id="hsIntrigue"[^>]*onclick="UI.openSheet\('布局'\)"/);
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.match(get('#sheetBody').innerHTML,/>眼线<[^]*>情报<[^]*>把柄</);
+  assert.doesNotMatch(run('UI.sheetGongwu()'),/setGongPane\('(?:眼线|情报|把柄)'\)/);
+  run("Game.setIntriguePane('情报');UI.goSheet('情报详情','missing');UI.sheetBack();");
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.match(get('#sheetBody').innerHTML,/class="on" onclick="Game.setIntriguePane\('情报'\)"/);
+  run("Game.setIntriguePane('把柄');UI.goSheet('把柄详情','missing');UI.sheetBack();");
+  assert.match(get('#sheetBody').innerHTML,/class="on" onclick="Game.setIntriguePane\('把柄'\)"/);
+  run("Game.setIntriguePane('眼线');Game.payNpcSpy('王贵妃');");
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.equal(run("state.npcs.王贵妃.spy.risk"),1);
 });

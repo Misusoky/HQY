@@ -8,6 +8,7 @@ let lastRequest=null;        // {userMsg, round:1|2} 供重试
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
+let intriguePane='眼线';     // 布局面板当前栏
 let gongPane='行事';         // 宫务面板当前栏
 let gongpuPane='人物';       // 宫谱面板当前栏
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient
@@ -136,7 +137,7 @@ function deliverNpcSpyReport(id,text){
 function bookNpcSpyIntel(id,text,authored){
   const item=recordSpyIntel(id,text,authored);
   if(!item)return null;
-  npcLifeIssue(id,'眼线/情报','带回情报 · '+dispName(id)+'：'+item.report+' 可到「宫务 · 情报」追查。');
+  npcLifeIssue(id,'眼线/情报','带回情报 · '+dispName(id)+'：'+item.report+' 可到「布局 · 情报」追查。');
   return item;
 }
 function settleNpcSpyLeads(){
@@ -1564,7 +1565,8 @@ const Game={
     this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
     return true;
   },
-  setGongPane(p){if(!['行事','承宠','宫人','邀请','眼线','情报','把柄','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','宫人','邀请','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const terms=npcSpyTerms(id);
@@ -1574,7 +1576,7 @@ const Game={
     const active=Math.random()*100<terms.chance;
     state.npcs[id].spy={active,since:state.turn||0,risk:6};
     toast(active?'已买通对方宫人，下旬起候报':'对方宫人没肯应下');
-    syncActionState();UI.updateStatusbar();UI.renderSheet('宫务');
+    syncActionState();UI.updateStatusbar();UI.renderSheet('布局',null,true);
   },
   payNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -1584,7 +1586,7 @@ const Game={
     state.protagonist.silver-=terms.maintenance;
     spy.risk=Math.max(1,spy.risk-15);
     toast('已打点宫人，败露风险下降');
-    syncActionState();UI.updateStatusbar();UI.renderSheet('宫务');
+    syncActionState();UI.updateStatusbar();UI.renderSheet('布局',null,true);
   },
   pickDecor(id){ // 装潢：未解锁先花银，已解锁直接换
     if(!state)return;
@@ -4576,7 +4578,7 @@ const Game={
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     if(sceneCtx.investigation){
       phase='RESOLVING';lastRequest=null;
-      this.bubble('sys','','这一场问话结束。已拿到的证词留在「宫务 · 情报」。');
+      this.bubble('sys','','这一场问话结束。已拿到的证词留在「布局 · 情报」。');
       $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
       return;
     }
@@ -4599,7 +4601,7 @@ const Game={
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
     if(sceneCtx.intrigue&&!said){
       phase='RESOLVING';
-      this.bubble('sys','','尚未出招，把柄仍在「宫务 · 把柄」。');
+      this.bubble('sys','','尚未出招，把柄仍在「布局 · 把柄」。');
       $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
       return;
     }
@@ -4839,7 +4841,7 @@ const Game={
 
     verifyCourtTestimony(row,step,null,null,true);
     const reward=grantCourtLeverage(row);
-    const note=reward?'获得三级把柄 · '+row.title+'（宫务 → 把柄）':'证据已记 · 还可追查另一条线索';
+    const note=reward?'获得三级把柄 · '+row.title+'（布局 → 把柄）':'证据已记 · 还可追查另一条线索';
     if(inScene){this.bubble('sys','',note);this.renderSceneOpts([]);}
     else{UI.renderSheet('情报详情',id);toast(note);}
     syncActionState();
@@ -4883,7 +4885,7 @@ const Game={
 
       if(confirmed){
         const reward=grantCourtLeverage(row);
-        const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（宫务 → 把柄）':
+        const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（布局 → 把柄）':
           row.closed?'调查结束 · 没有可用把柄':'证据已记 · 还可追查另一条线索';
         this.bubble('sys','',note);syncActionState();
       }else if(progress==='received'){

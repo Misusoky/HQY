@@ -3514,7 +3514,8 @@ function npcLifeBulletin(who,story,ending){
 function npcLifeReadyNews(){
   return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)).map(row=>{
     // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
-    if(row.kind==='眼线/把柄')return {...row,text:row.text.replace('宫务 · 待办','宫务 · 把柄')};
+    if(row.kind==='眼线/把柄')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*(?:待办|把柄)/g,'布局 · 把柄')};
+    if(row.kind==='眼线/情报')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*情报/g,'布局 · 情报')};
     if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
     const story=npcLifeFixed(row.kind.slice(3));
     if(!story?.bulletins)return row;
