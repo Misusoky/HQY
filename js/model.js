@@ -12,9 +12,11 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   const focus=new Set();
   const npcs=(s&&s.npcs)||{};
   const alias={};
+  const exits=storyExitAliases(s);
   for(const id in npcs){
+    if(exits.has(id)||npcStoryExit(s,id,npcs[id]))continue;
     const n=npcs[id]||{};
-    for(const a of [id,n.name,n.realName]){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
+    for(const a of [id,n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
   }
   const add=v=>{const t=String(v||'').trim();if(t&&alias[t]!=null)focus.add(alias[t])};
   if(sceneCtx&&sceneCtx.who)add(sceneCtx.who); // 正在对话的对象
@@ -27,8 +29,9 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   const text=hay.join('\n');
   for(const id in npcs){ // 当前指令、上一段正文或摘要里点到的人
     if(focus.size>=8)break;
+    if(exits.has(id)||npcStoryExit(s,id,npcs[id]))continue;
     const n=npcs[id]||{};
-    for(const a of [n.name,n.realName]){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
+    for(const a of [n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
   }
   return focus;
 }
@@ -38,18 +41,20 @@ function emperorPersonaText(s){
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   const out=Object.assign({},s);
+  const exits=storyExitAliases(s);
+  const retired=text=>storyExitText(text,exits);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['xunDawn','avatarMap','familyHouse','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
+  for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta','dialogueTaskSeq','dialogueTaskClosed'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   if(s.library?.hiddenFormulas){
     out.library={...s.library};
     delete out.library.hiddenFormulas;
   }
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
-    out.factions=s.factions.map(f=>({
+    out.factions=s.factions.filter(f=>!exits.has(f.leader)&&!retired(f.name)).map(f=>({
       name:f.name,leader:f.leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,supplyTruce:f.supplyTruce||undefined,supplyChannelLost:f.supplyChannelLost||undefined,
-      members:(f.members||[]).slice(0,10),
+      members:(f.members||[]).filter(w=>!exits.has(w)).slice(0,10),
       step:String(f.step||'').slice(0,90),
       notes:(f.notes||[]).slice(-2).map(n=>({xun:n.xun,text:n.text})),
       defunct:!!f.defunct
@@ -97,6 +102,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(s.relationships&&typeof s.relationships==='object'){
     const rels={};
     for(const who in s.relationships){
+      if(exits.has(who)||npcStoryExit(s,who))continue;
       const r=s.relationships[who];
       rels[who]=(r&&typeof r==='object')?Object.assign({},r,{note:String(r.note||'').slice(0,60)}):r;
     }
@@ -104,8 +110,9 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   // 剧情台账：进行中的全留，已结的只留最近 5 条（内部旬号不送：模型只会照抄出错的数字）
   if(Array.isArray(s.plots)){
-    const done=s.plots.filter(p=>p.stage!=='进行中').slice(-5);
-    out.plots=[...done,...s.plots.filter(p=>p.stage==='进行中')].map(p=>{
+    const eligible=s.plots.filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
+    const done=eligible.filter(p=>p.stage!=='进行中').slice(-5);
+    out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const c=Object.assign({},p,{note:String(p.note||'').slice(0,100),next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24)});
       delete c.earliest;delete c.latest;delete c.touch;delete c.staleMiss;delete c.echo;delete c.echoMiss;delete c.echoTotal;
       return c;
@@ -113,7 +120,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   // 暗流账：只送在途图谋，够模型写出征兆与发难
   if(Array.isArray(s.schemes)){
-    out.schemes=s.schemes.filter(sc=>sc&&sc.stage!=='已了').slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
+    out.schemes=s.schemes.filter(sc=>sc&&sc.stage!=='已了'&&!exits.has(sc.who)).slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
       stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80),
       insider:sc.insider?String(((s.npcs||{})[sc.insider]||{}).name||sc.insider):undefined}));
   }
@@ -141,7 +148,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
   if(Array.isArray(s.pending))out.pending=s.pending.slice(-8).map(x=>{
     const text=pendText(x);
-    if(!text)return null;
+    if(!text||retired(text))return null;
     const d=x.work||x;
     return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
       wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
@@ -152,9 +159,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     const npcs={},focus=npcFocusIds(focusMsg,s);
     const goalOf=(id,n)=>{if(n.lifeArc?.rev)return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
     for(const id in s.npcs){
-      const n=s.npcs[id];if(!n||typeof n!=='object')continue;
+      const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
       const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
-      const publicLife={name,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
+      const kin=familySisterBrief(id,s);
+      const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
       if(n.dead)publicLife.health='已故';
       else if(n.formulaVitality<100)publicLife.health='气血亏虚';
@@ -175,6 +183,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         continue;
       }
       const c=Object.assign({},n,publicLife);
+      if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;
       c.visibleActivity=sceneReplyArchive(s,id);
@@ -209,7 +218,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   // 宫人：只送名册摘要；内鬼、来历层级与逐项旧账留在前端
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
-    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant?servantSummary(id,n):null}).filter(Boolean);
+    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant&&!npcStoryExit(s,id,n)?servantSummary(id,n,s):null}).filter(Boolean);
   }
   if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=s.recentConfirmedFacts.slice(-12);
   return out;
@@ -263,21 +272,26 @@ function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
   const reply=Object.hasOwn(HEQIN_OPENING_CHOICES,r.reply)?HEQIN_OPENING_CHOICES[r.reply]:null;
+  const charter=r.letterRulesSubmitted;
+  if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交，不再让皇帝或旁人要求重写、重呈、催交这份章程，不把它写成新剧情、待办、安排或选项。旧事可回忆；新家书的内容或传递照常，不等同于重新拟章程。';
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');
 }
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
+  const compact=compactState(state,focusMsg);
+  const sisterId=state.familyHouse?.sister;
   const sys=buildStaticSystem(kind)+heqinRouteBrief(state)
-    +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compactState(state,focusMsg))
-    +dowagerContinuityBrief(state)
+    +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
+    +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
+    +dowagerContinuityBrief(state)+courtAftermathBrief(state)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
     +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
-    +(kind==='routine'?'':emperorPortraitBrief())
+    +(kind==='routine'?'':emperorPortraitBrief()+(/【恩宠账·到期】|帝主动与主控相见|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(focusMsg||''))?'\n'+EMPEROR_SCENE_ROMANCE:''))
     +secretsBrief() // 主控掌握的把柄：信息差经济的硬通货
     +servantFocusBrief(); // 本场若在跟自己的宫人说话，才给她的完整档案
   return sys;
@@ -288,6 +302,11 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
   if(!ps)return '';
   return '\n\n【帝设·执行】帝出场时照帝设写。选合时宜的口吻、动作或分寸自然显露，邻近轮次不反复用同一口癖或手势。帝设与随机性情冲突时，以帝设为先。';
 }
+const EMPEROR_SCENE_ROMANCE=[
+'【只对戏中的皇帝：两个人的感情线】玩家自订帝设优先。先回应主控当下真正递过来的意思，再决定接住、回试、避开还是拒绝。情意靠他自己的一句话或一个选择，不靠旁白宣告、赏赐、涨宠爱或每轮亲密动作。正事先给答复，不把公事硬写成调情；主控没有示好也不替她动心。',
+'诗句、题款、礼物或反话若带言外之意：他读到内容后，至少对其中一个具体意象或意思作出反应。认得出处可顺带一提，但不能用考据或「谁题的」代替回应；不确定出处不硬认。他可以听懂却故意只答一半，也可以误会，但要让读者从他答的那半句看出他究竟接住或避开了什么。不要代主控解释原意。',
+'让他也有主动的一步：时机合适时，他可以提一件确实共有的旧事、兑现一句小约定，或说出一点自己的顾虑；没有共同旧事就用此刻的细节，不编初识之外的回忆。人前顾及位份和旁听者，私下才可能留半句真话；没有确认独处就不擅自屏退旁人或泄露私话。亲疏按知心而非宠爱：生疏时认真听完已是分量，熟悉后才自然回试，信任后才偶尔交底。不要每次靠反问、贴近或相同的小动作收尾。'
+].join('\n');
 function emperorPortraitBrief(){
   const portrait=emperorPortrait(state);
   const memory=state.npcLife?.emperorMemory;
@@ -304,7 +323,7 @@ function npcRumorTopics(choice){
   const emperor=canonicalSceneWho('皇帝');
   const present=new Set([self,...(sceneCtx.lines||[]).filter(line=>line.who==='npc'&&!line.rumor).map(line=>canonicalSceneWho(line.name))]);
   const direct=/问|听说|听到|近来|近况|近几日|最近|风声|传闻|新鲜事|有什么事|(?:可知|知道).*(?:[吗么]|如何)|怎么样|怎么了|如何|做什么/.test(choice);
-  const names=Object.keys(npcs);
+  const names=Object.keys(npcs).filter(id=>!npcStoryExit(state,id,npcs[id]));
   if(state.world?.emperor&&emperor&&!names.includes(emperor))names.push(emperor);
   const topics=names.map(who=>{
     const n=npcs[who]||{};
@@ -377,7 +396,7 @@ function buildSettleMessages(userMsg){
       +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
-        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
+        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由；若他回应过题款，就记他真正接住的那层意思，别只记「受赠」。普通问安仍不加宠爱；若本场实际出现帝主动袒护、明确破例、兑现约定或因主控的言行而明显改变态度，可按分量加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，也不重复计夜账或刚结算的礼物。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
       '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
@@ -418,7 +437,7 @@ SCENE_REPLY_EVIDENCE_RULE,
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
 function buildSceneSystem(who,interaction=false){
   let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who)){n=x;break}} // 真名/称谓两种写法都能对上
+  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||(x.lifeArc?.rankChanged&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
   const prof=n.profile||{};
   const hidden={};
@@ -437,6 +456,15 @@ function buildSceneSystem(who,interaction=false){
       :(!!nameOf&&s.includes(nameOf))||(!!realOf&&s.includes(realOf));
   }).slice(-8).map(x=>({name:x.name,count:Number(x.count)||1,note:String(x.note||'').slice(0,30),desc:String(x.description||'').slice(0,30)}));
   const em=state.emperor||{};
+  // Only relevant in an invitation discussion; carry known contacts, not the hidden roster.
+  const invitationTalk=(sceneCtx?.lines||[]).slice(-10).some(l=>/拟.{0,6}(名单|单子)|请帖|只请.{0,8}走动|邀客名单/.test(String(l.text||'')));
+  const draftContacts=invitationTalk?palaceConsortIds(state)
+    .filter(id=>id!==who&&state.npcs[id]?.known===true&&!npcStoryExit(state,id))
+    .map(id=>({id,affinity:relNumOf(id),memories:(state.npcs[id].memories||[]).slice(-1),
+      visits:sceneReplyArchive(state,id).filter(x=>x.source==='亲见'&&/登门|来访|拜访|来坐|同席|叙话|走动|吃茶/.test(x.text)).slice(0,2)}))
+    .filter(x=>x.visits.length||x.memories.length||Number(x.affinity)>0)
+    .sort((a,b)=>b.visits.length-a.visits.length||Number(b.affinity)-Number(a.affinity)).slice(0,8)
+    .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
   const payload={
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
@@ -444,6 +472,7 @@ function buildSceneSystem(who,interaction=false){
     protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
     npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
+      familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
       emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
@@ -455,6 +484,7 @@ function buildSceneSystem(who,interaction=false){
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、忠心、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
+    draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准
     fixedPast:npcLifeFixedResults(who),
     fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
       opening:sceneCtx.lifeMeeting.opening,
@@ -486,10 +516,10 @@ function buildSceneSystem(who,interaction=false){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
+  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
-    +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
+    +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
     +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 沿用该处，无需重复填写，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
 }
 
@@ -507,7 +537,7 @@ function appendBudgetNote(msgs,expect){
 }
 function appendJsonHint(msgs,empty,err){
   const reason=empty?'上次回复为空':(err?.message||'上次格式错误');
-  return retryMessages(msgs,reason+'。请按原请求的字段重新输出一个完整 JSON 对象，不加解释或代码块。');
+  return retryMessages(msgs,reason+'。只返回一个完整 JSON 对象。对白中嵌套引号用中文「」；不加代码块或解释，省略不必要字段。');
 }
 function modelText(message){ // content 可能是字符串、分段数组（部分网关）或对象，统一取出文本
   const c=message&&message.content;
@@ -520,7 +550,12 @@ async function callModel(userMsg,opts){
   const epoch=runEpoch;
   const s=loadSettings();
   if(!s.apiKey){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
-  const baseMsgs=(opts&&opts.messages)||buildMessages(userMsg,opts);
+  const initial=(opts&&opts.messages)||buildMessages(userMsg,opts);
+  const exits=storyExitAliases(typeof state==='undefined'?null:state);
+  const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
+  const baseMsgs=storyRequest&&exits.size?retryMessages(initial,
+    '【退场名单·以存档为准】以下是已经退出新剧情的人及其别称：'+[...exits].map(([name,status])=>name+'（'+status+'）').join('、')+
+    '。即使旧记录、待办或玩家仍提到，也不能再为其安排出场、说话、探望、遣人传话、施压、托事或派系动作；不续演旧事，不将其他人的言行挂到她们名下。避开退场人物，让仍在场的人谈自己的事。已发生的旧史不改写。'):initial;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
   const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
@@ -535,6 +570,7 @@ async function callModel(userMsg,opts){
       }
       return;
     }
+    if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='payload'){parsePayload(raw);return}
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='craft'){
@@ -561,7 +597,7 @@ async function callModel(userMsg,opts){
     }
   };
   const send=async(messages,useStream=true,sansFormat=false)=>{
-    const ctrl=new AbortController();abortCtrl=ctrl;
+    const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     const started=Date.now();
@@ -638,7 +674,7 @@ async function callModel(userMsg,opts){
           takeObj(data);
         }
       }
-      if(usage){ // 耗时与 token 用量：用于判断慢在输入还是输出
+      if(usage&&!opts?.background){ // 耗时与 token 用量：用于判断慢在输入还是输出
         const u=usage;
         const sec=(Date.now()-started)/1000;
         // 缓存命中与思考 token 一并记下：Gemini 的思考量不计入 completion_tokens，不单看它会把慢误判成输入过大
@@ -648,7 +684,7 @@ async function callModel(userMsg,opts){
         console.info(`[API] ${sec.toFixed(1)}s  prompt ${u.prompt_tokens??'?'} / completion ${u.completion_tokens??'?'} tokens`
           +(cacheTok!=null?` / cache hit ${cacheTok}`:'')+(thinkTok!=null?` / thinking ${thinkTok}`:''));
       }
-      if(finish==='length'||finish==='max_tokens'||finish==='MAX_TOKENS'){ // 截断的 JSON 必然解析失败，标记后由外层精简重试
+      if(/^(?:length|max_tokens)$/i.test(finish)){ // 网关明确报告截断，由外层精简重试
         const err=new Error('输出达到长度上限被截断，JSON 未闭合');err.raw=content;err.truncated=true;throw err;
       }
       if(!String(content).trim()){ // JSON 模式会把无法识别的输出替换成空格：这是接口已知问题，自动重试
@@ -673,10 +709,11 @@ async function callModel(userMsg,opts){
   let messages=baseMsgs,truncatedTried=false;
   for(let emptyTried=0,parseTried=0;;){
     if(epoch!==runEpoch)throw abortedError();
-    let raw;
     try{
-      raw=await send(messages,allowStream);
+      const raw=await send(messages,allowStream);
       if(epoch!==runEpoch)throw abortedError();
+      validate(raw);
+      return raw;
     }catch(e){
       if(epoch!==runEpoch)throw abortedError();
       if(e.truncated&&!truncatedTried&&!(opts&&opts.noRetry)){ // 截断：压缩篇幅后重试
@@ -691,13 +728,7 @@ async function callModel(userMsg,opts){
         messages=appendJsonHint(baseMsgs,true);
         continue;
       }
-      throw e;
-    }
-    try{
-      validate(raw);
-      return raw;
-    }catch(e){
-      if(e.invalidJson&&parseTried<JSON_RETRY_PARSE&&!(opts&&opts.noRetry)){
+      if(e.invalidJson&&!e.truncated&&parseTried<JSON_RETRY_PARSE&&!(opts&&opts.noRetry)){
         parseTried++;
         console.info('[API] 返回不是有效 JSON，追加纠正后重试：'+e.message);
         messages=appendJsonHint(baseMsgs,false,e);
@@ -729,45 +760,129 @@ function unquoteEmbeddedJson(s){ // 模型把对象/数组当字符串塞进值�
   }
   return out;
 }
-function repairJsonText(t){ // 模型常见的三种小毛病：对象被写成字符串、字符串里有裸换行、对象末尾多逗号。就地修好，省一次整轮重发
-  let s=unquoteEmbeddedJson(String(t||'')),out='',inStr=false,esc=false;
-  for(const ch of s){
+// 只修格式，不补模型没有实际写出的字段或结算。
+function scanModelJson(raw,repair=false){
+  const s=String(raw||'');
+  let out='',inStr=false,escaped=false,key=false,prev='';
+  const stack=[];
+  const white=c=>c!=null&&/[ \t\r\n]/.test(c);
+  const nextAt=i=>{while(white(s[i]))i++;return i;};
+  for(let i=0;i<s.length;i++){
+    const ch=s[i];
     if(inStr){
-      if(esc){out+=ch;esc=false;continue}
-      if(ch==='\\'){out+=ch;esc=true;continue}
-      if(ch==='"'){out+=ch;inStr=false;continue}
-      if(ch==='\n'){out+='\\n';continue}
-      if(ch==='\r')continue;
-      if(ch==='\t'){out+='\\t';continue}
-      out+=ch;continue;
+      if(escaped){out+=ch;escaped=false;continue}
+      if(ch==='\\'){out+=ch;escaped=true;continue}
+      if(ch==='"'){
+        const next=s[nextAt(i+1)];
+        // 只修值内对白的裸双引号。后面像下一个键或不明结构时不猜，不改键名或字段边界。
+        if(repair&&!key&&next!=null&&/[\u3400-\u9fff「『。（！，：；？、）]/.test(next)){
+          out+='\\"';continue;
+        }
+        inStr=false;out+=ch;prev='"';continue;
+      }
+      out+=repair&&ch.charCodeAt(0)<32?JSON.stringify(ch).slice(1,-1):ch;
+      continue;
     }
-    if(ch==='"'){inStr=true;out+=ch;continue}
+    if(ch==='"'){key=stack.at(-1)==='}'&&(prev==='{'||prev===',');inStr=true;}
+    else if(ch==='{'||ch==='[')stack.push(ch==='{'?'}':']');
+    else if(ch==='}'||ch===']'){if(stack.pop()!==ch)return {text:'',incomplete:false};}
+    else if(repair&&ch===','&&s[nextAt(i+1)]===stack.at(-1)&&stack.length)continue; // 字符串中的「,}」不会动
     out+=ch;
+    if(!white(ch))prev=ch;
   }
-  if(inStr)return ''; // 字符串都没闭合：多半是截断，交给重试，别把半截数据当结果
-  out=out.replace(/,\s*([}\]])/g,'$1');
-  return out;
+  return {text:out,incomplete:inStr||stack.length>0};
+}
+function repairJsonText(t){
+  const r=scanModelJson(unquoteEmbeddedJson(t),true);
+  return r.incomplete?'':r.text;
 }
 function parseModelObject(raw){
   const src=raw==null?'':String(raw);
-  let t=src.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
-  const fail=m=>{const e=new Error(m);e.raw=src.trim();e.invalidJson=true;throw e};
+  const t=src.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\x60\x60\x60\s*$/,'').trim();
+  const fail=(m,truncated=false)=>{const e=new Error(m);e.raw=src.trim();e.invalidJson=true;e.truncated=truncated;throw e};
   if(!t)fail('模型返回了空内容');
   const a=t.indexOf('{'),b=t.lastIndexOf('}');
   if(a<0)fail('返回不是 JSON');
-  if(b<=a)fail('输出在 JSON 闭合前被截断（可重试）');
+  if(b<=a)fail('模型回包不完整：JSON 未闭合',true);
   const body=t.slice(a,b+1);
-  let p;try{p=JSON.parse(body)}catch(e){
-    const fixed=repairJsonText(body);
-    if(fixed&&fixed!==body){try{p=JSON.parse(fixed)}catch(e2){}}
-    if(!p)fail(/end of (JSON )?input|unterminated|unexpected end/i.test(e.message)?'输出在 JSON 闭合前被截断（可重试）':'JSON 解析失败：'+e.message);
+  let p;
+  try{p=JSON.parse(body)}catch(e){
+    const cleaned=scanModelJson(body,true);
+    const candidates=[cleaned.incomplete?'':cleaned.text,repairJsonText(body)];
+    for(const fixed of candidates){
+      if(!fixed||fixed===body)continue;
+      try{p=JSON.parse(fixed);break}catch{}
+    }
+    if(!p){
+      // body 的最后一个 } 可能只是内层对象。看完整尾部，不采用各浏览器不同的报错文案来猜。
+      const shape=scanModelJson(t.slice(a),true);
+      if(shape.incomplete||cleaned.incomplete)fail('模型回包不完整：JSON 未闭合',true);
+      fail('模型回包格式错误：JSON 不能解析');
+    }
   }
   return {p,fail};
 }
 function parseSceneReplies(raw){
   const {p,fail}=parseModelObject(raw);
-  if(!Object.hasOwn(p,'options')&&!Object.hasOwn(p.scene||{},'options'))fail('接话 JSON 缺 options 字段');
+  if(![p,p.scene||{}].some(x=>Object.hasOwn(x,'options')||Object.hasOwn(x,'replies')))fail('接话 JSON 缺 options 字段');
   return scenePayloadReplies(p);
+}
+function parseCourtIntelPayload(raw){
+  try{return parsePayload(raw)}catch(e){
+    // One observed provider variant closes the envelope, then adds only the optional testimony.
+    // Keep the already valid scene/options; the testimony, if usable, still has to be visible and attributed.
+    const source=String(raw||'').trim();
+    const suffix=source.match(/,\s*"testimony"\s*:\s*(\{[^{}]*\})\s*\}\s*$/);
+    if(!suffix)throw e;
+    const tail=JSON.parse(suffix[1]);
+    const front=parsePayload(source.slice(0,suffix.index));
+    return {...front,testimony:front.testimony??tail};
+  }
+}
+// 新剧情输出是最后一道闸：拦截消失的说话人，也拦截“某某的人替她传话”这种间接复活。
+function guardExitedStory(p,s){
+  const exits=storyExitAliases(s);
+  if(!exits.size)return p;
+  const named=t=>storyExitText(t,exits);
+  const clean=t=>named(t)?(t.match(/[^。！？!?；;\n]+[。！？!?；;]*[」』”’]?\n*|\n+/g)||[])
+    .filter(chunk=>!named(chunk)).join('').trim():t;
+  const list=(v,fn)=>Array.isArray(v)?v.map(fn).filter(Boolean):v;
+  const eligibleRow=row=>!named(typeof row==='string'?row:JSON.stringify(row))?row:null;
+  const sc=p.scene;
+  if(sc&&typeof sc.parts==='string'){try{sc.parts=JSON.parse(sc.parts)}catch(e){if(named(sc.parts))delete sc.parts}}
+  const blocked=!!sc&&(named(sc.who)||
+    (Array.isArray(sc.parts)&&sc.parts.some(part=>named(part?.who))&&
+      !sc.parts.some(part=>part?.who&&!named(part.who)&&/^(say|dialog|dialogue|npc|speech|character|char|台词|对白)$/i.test(String(part.type||part.t||part.role||'')))&&
+      !sc.line));
+  const a=clean(p.narrative);
+  if(blocked){p.hasEvent=false;delete p.scene;p.options=[];p.changes=[];p.todo=[];p.statePatch={};p.dossier=[];p._exitBlocked=true;delete p.pendingOutcome;delete p.schemeOutcome;delete p.itemOutcome;delete p.giftFollowup;delete p.proxyTransfer;}
+  p.narrative=a;
+  p.options=list(p.options,eligibleRow);
+  for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts']){
+    if(p[k]!=null)p[k]=Array.isArray(p[k])?list(p[k],eligibleRow):eligibleRow(p[k]);
+  }
+  if(named(p.eventSource))delete p.eventSource;
+  if(p.scene){
+    for(const k of ['line','where','when','narrative'])if(named(sc[k]))sc[k]=clean(sc[k]);
+    for(const k of ['options','speakers','ledger','npcRumor','npcActivity']){
+      if(sc[k]!=null)sc[k]=Array.isArray(sc[k])?list(sc[k],eligibleRow):eligibleRow(sc[k]);
+    }
+    if(Array.isArray(sc.parts))sc.parts=sc.parts.map(part=>{
+      if(typeof part==='string')return clean(part)||null;
+      if(!part||named(part.who))return null;
+      const copy={...part};
+      for(const k of ['text','content','line','dialogue','dialog','speech','words','utterance'])
+        if(named(copy[k])){copy[k]=clean(copy[k]);if(!copy[k])return null}
+      return copy;
+    }).filter(Boolean);
+  }
+  if(p.statePatch)for(const [k,v] of Object.entries(p.statePatch)){
+    if(named(k)){delete p.statePatch[k];continue}
+    if(Array.isArray(v)){p.statePatch[k]=list(v,eligibleRow);continue}
+    if(v&&typeof v==='object')p.statePatch[k]=Object.fromEntries(Object.entries(v).filter(([key,val])=>!named(key)&&eligibleRow(val)!==null));
+    else if(named(v))delete p.statePatch[k];
+  }
+  return p;
 }
 function parsePayload(raw){
   const {p,fail}=parseModelObject(raw);
@@ -796,5 +911,5 @@ function parsePayload(raw){
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   if(p.mainBeat!=null)p.mainBeat=String(p.mainBeat).trim();
-  return p;
+  return guardExitedStory(p,typeof state==='undefined'?null:state);
 }

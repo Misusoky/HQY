@@ -426,6 +426,21 @@ body.guide-active #toast{z-index:99}
 #busyModal .rm-title{font-size:16px;letter-spacing:.15em;padding-bottom:0;border-bottom:0}
 #busyModal .rm-title::before{content:"";display:inline-block;width:8px;height:8px;background:var(--cinnabar);margin-right:8px;vertical-align:1px}
 .rm-body{font-size:13px;line-height:1.8;color:var(--ink-soft);margin:12px 0 18px;min-height:0;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+/* 只给旬报用纸笺。九宫切片让印章和边缘不随长短拉伸。 */
+#palaceNewsModal .rm-card{isolation:isolate;background:var(--card);max-width:420px}
+#palaceNewsModal .rm-card::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border:1px solid transparent;
+  border-image:url('../assets/ui/palace-news-paper.svg') 101 99 60 66 fill / 34px 33px 19px 21px / 0 stretch}
+#palaceNewsModal.on{animation:palace-news-veil .20s ease-out both}
+#palaceNewsModal.on .rm-card{transform-origin:50% 36%;animation:palace-news-open .36s cubic-bezier(.22,.72,.25,1) both}
+#palaceNewsModal.on #palaceNewsBody>.sec{animation:palace-news-section .27s ease-out both;animation-delay:.09s}
+#palaceNewsModal.on #palaceNewsBody>.sec:nth-child(2){animation-delay:.14s}
+#palaceNewsModal.on #palaceNewsBody>.sec:nth-child(3){animation-delay:.19s}
+@keyframes palace-news-veil{from{opacity:0}to{opacity:1}}
+@keyframes palace-news-open{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes palace-news-section{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+  #palaceNewsModal.on,#palaceNewsModal.on .rm-card,#palaceNewsModal.on #palaceNewsBody>.sec{animation:none}
+}
 #palaceNewsBody{font-size:14px;color:var(--ink)}
 #palaceNewsBody ul{margin:0;padding:0;list-style:none}
 #palaceNewsBody li{padding:9px 0}

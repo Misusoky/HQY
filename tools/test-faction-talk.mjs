@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const els=new Map(),get=id=>{
+    if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',scrollTop:0,scrollHeight:0,focus(){},
+      classList:{add(){},remove(){},toggle(){},contains(){return false}}});
+    return els.get(id);
+  };
+  const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
+    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  const run=code=>vm.runInContext(code,ctx);
+  for(const name of ['content','rules','storage','model','ui','game']){
+    const file='js/'+name+'.js';
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  run(`
+    state={turn:4,time:{year:1,month:3,xun:'上旬',era:'景和'},world:{emperor:{name:'周景明'}},emperor:{},
+      protagonist:{name:'闻人令仪',rank:'妃',attributes:{忌惮:65},skills:{}},
+      npcs:{闻采女:{name:'闻采女',realName:'闻人若宁',rank:'采女',known:true,favor:32,fear:16,profile:{traits:['风趣']}},
+        沈美人:{name:'沈美人',rank:'美人',known:true,fear:18,faction:'披香殿一系'}, 王贵妃:{name:'王贵妃',rank:'贵妃',known:true,fear:65,faction:'披香殿一系'},皇帝:{name:'皇帝',rank:'天子'}},
+      familyHouse:{sister:'闻采女'},relationships:{沈美人:{type:'好感',value:60}},
+      inventory:[],npcLife:{turn:4,news:[]},factions:[{name:'含凉殿一系',player:true,leader:'闻人令仪',members:[]},{name:'披香殿一系',leader:'王贵妃',members:['沈美人']}]};
+    sceneCtx={who:'沈美人',round:0,lines:[],lastOptions:[],cast:['沈美人'],standalone:true};
+    phase='EVENT_CHOICE';
+    const reqs=[],messages=[];
+    Game.quoteBubble=()=>{};Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
+    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.sceneContextBlock=()=>'';
+    Game.bubble=(who,_,text)=>{if(who==='sys')messages.push(text)};
+    UI.markHtml=t=>t; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
+    settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
+    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
+  `);
+  return {run,async turn(text,reply){
+    ctx.player=text;ctx.reply={narrative:'',...reply};
+    run('Game.sceneRound(player)');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ctx.modelError,undefined);
+  }};
+}
+const invite='你可愿退出披香殿一系，改投我这边？';
+const payload=(text,who='沈美人',type='say')=>({scene:{who:'沈美人',state:'ongoing',parts:[{type,who,text}]}});
+test('从实际接话记下一条等对方，下一次见面答应则只改一次名册和实力',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('容我想一想，下旬给娘娘答复。'));
+  assert.match(run('reqs[0].msg'),/退系／投靠.*当前|退系／投靠.*披香殿一系/s);
+  assert.equal(run('state.pending.length'),1);
+  assert.match(run('messages.at(-1)'),/待办已记下.*商议改投.*三月下旬/);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+  run('state.pending=normalizePending(state.pending,state.turn);applyPendingPatch({remove:[{id:state.pending[0].id}]});next();');
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+  assert.equal(run('npcLifeReadyNews().some(x=>x.kind==="派系/回音")'),false);
+  run('sceneCtx.lines=[];sceneCtx.round=0;');
+  await turn('前日说的事，你想得怎样了？',payload('我今日便退出披香殿一系，改投娘娘这一系。'));
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
+  assert.equal(run('state.factions[0].members.join()'),'沈美人');
+  assert.equal(run('state.factions[1].members.length'),0);
+  assert.equal(run('state.factions[1].power'),65);
+  assert.match(run('messages.at(-1)'),/待办办结.*已退出披香殿一系，加入含凉殿一系/);
+});
+test('明确未来执行到期自动退系但不自动入系，拒绝和条件不改名册',async()=>{
+  const a=fixture();
+  await a.turn(invite,payload('我下旬就退出披香殿一系。'));
+  assert.equal(a.run('state.pending[0].factionTalk.commit'),'leave');
+  a.run('state=JSON.parse(JSON.stringify(state));next();talkFactionTick();');
+  assert.equal(a.run('state.npcs.沈美人.faction'),'');
+  assert.equal(a.run('state.factions[0].members.length+state.factions[1].members.length'),0);
+  assert.equal(a.run('state.pending.length'),0);
+  const b=fixture();
+  await b.turn(invite,payload('若娘娘先替我说情，我便退出披香殿一系，改投娘娘这一系。'));
+  await b.turn(invite,payload('容我想一想，下旬给你答复。','沈美人','quote'));
+  assert.equal(b.run('state.pending?.length||0'),0);
+  await b.turn(invite,payload('容我想想。'));
+  assert.equal(b.run('state.pending.length'),1);
+  await b.turn(invite,payload('恕我不能退出披香殿一系。'));
+  assert.equal(b.run('state.pending.length'),0);
+  assert.equal(b.run('state.npcs.沈美人.faction'),'披香殿一系');
+});
+test('首领不进入普通挖角流程，第三者不能代替本人答应',async()=>{
+  const a=fixture();
+  await a.turn(invite,payload('我今日便退出披香殿一系。','王贵妃'));
+  assert.equal(a.run('state.pending?.length||0'),0);
+  assert.equal(a.run('state.npcs.沈美人.faction'),'披香殿一系');
+  assert.equal(a.run('talkFactionSource(state,"王贵妃")'),null);
+});
+test('只等回音的卡片可以从另一场本人台词办结，且不凭传闻兑现',async()=>{
+  const a=fixture();
+  await a.turn(invite,payload('容我想一想，下旬给娘娘答复。'));
+  a.run(`Game.dialogueTaskResult({scene:{who:'沈美人',parts:[{type:'narr',text:'听说沈美人已经退系'}]}},[],'',null,{storyOnly:true});`);
+  assert.equal(a.run('state.pending.length'),1);
+  a.run(`Game.dialogueTaskResult({scene:{who:'沈美人',parts:[{type:'say',who:'沈美人',text:'我已经退出披香殿一系。'}]}},[],'',null,{storyOnly:true});`);
+  assert.equal(a.run('state.pending.length'),0);
+  assert.equal(a.run('state.npcs.沈美人.faction'),'');
+});
+test('实机两句省略／倒装回话都能入账，只留一条',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  await turn('那便说定了。只求你下旬告诉我，你自己究竟想不想退出披香殿一系。',payload('娘娘放心。下旬这一句，嫔妾给娘娘。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+});
+test('只问回话日期时接受省略句，把相对日期沿用到同一条待办',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite+'若要考虑，下旬回我话。',payload('娘娘倒是替谁打算？'));
+  await turn('替你自己打算。给我个回话的日子便好。',payload('下旬初五。娘娘别嫌迟。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  await turn('下旬初五，本宫记下了；到时回来回话就好。',payload('初五我自己去披香殿回话，不劳娘娘再走这趟。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+});
+test('到期私信真实送达后自动结算；不需要再见一次或点办理',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  assert.equal(run('dueTalkFactionLetter()'),null);
+  run('state.pending=normalizePending(state.pending,state.turn);next();');
+  assert.match(run('talkFactionLetterPrompt(state,dueTalkFactionLetter())'),/沈美人.*回信.*factionLetter/);
+  run('npcLifeIssue("沈美人","派系/回音","沈美人到了约定回话的日子。她还没有表态。");');
+
+  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我已经退出披香殿一系，也已加入含凉殿一系。'}).result})()`),'success');
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
+  assert.equal(run('state.factions[1].power'),65);
+  assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/沈美人来信.*加入含凉殿一系/);
+  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人来信.*加入含凉殿一系/);
+
+});
+test('派系约定到期：再考虑或串了卡的回信按未成结案，不换派系、不顺延',async()=>{
+  for(const answer of [
+    {id:'别人的卡',text:'我已经退出披香殿一系。'},
+    {text:'容我再想一想，下旬给你答复。'},
+    {text:'我不愿退出披香殿一系。'}
+  ]){
+    const {run,turn}=fixture();
+    await turn(invite,payload('容我想一想，下旬给你答复。'));
+    run('next();');
+    const row=run('dueTalkFactionLetter()');
+    assert.equal(run(`applyTalkFactionLetter(state,dueTalkFactionLetter(),${JSON.stringify({id:row.id,...answer})}).result`),'failed');
+    assert.equal(run('state.pending.length'),0);
+    assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+    run('state.turn++;');
+    assert.equal(run('dueTalkFactionLetter()'),null);
+    assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/派系归属不变|不愿退出/);
+  }
+});

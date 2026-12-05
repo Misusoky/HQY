@@ -20,20 +20,21 @@ function fixture(){
   return {run};
 }
 
-test('封匣退走不是揭穿；投骰、假关目及伪兑现不入账，未定的仍是一条暗流',()=>{
+test('封匣退走不是揭穿；投骰、假关目及伪兑现不入账，未定的搁下而不是宣告输赢',()=>{
   const {run}=fixture();
   run(`sceneCtx.lines=[{who:'npc',text:'这支步摇是含凉殿领的，你可认得出？'},{who:'me',text:'（结束对话）'}];
     Game._sceneResolve({schemeOutcome:'win',schemeEvidence:'王贵妃命人把匣子照旧封好',narrative:'王贵妃命人把匣子照旧封好，带着管事退出了含凉殿。',mainBeat:'假关目',
       changes:['暗流结果：对方布置败露','书法 +1'],statePatch:{mainBeat:'假关目',plots:[{id:'s1',stage:'已兑现'}]}});
   `);
-  assert.equal(run('sc.result'),'pending');
-  assert.equal(run('sc.done'),undefined);
-  assert.equal(run('sc.firedTurn'),null);
-  assert.equal(run('sc.fireAt-xunSerial(state.time)'),2);
-  assert.equal(run('state.plots[0].stage'),'进行中');
+  assert.equal(run('sc.result'),'shelved');
+  assert.equal(run('sc.done'),true);
+  assert.equal(run('sc.resolvedTurn'),15);
+  assert.equal(run('state.plots[0].stage'),'已作废');
+  assert.equal(run('state.plots[0].latest'),null);
+  assert.equal(run('adjudicateSchemes(xunSerial(state.time)+3).fire.length'),0);
   assert.equal(run('notes.at(-1).statePatch.plots.length'),0);
   assert.equal(run('notes.at(-1).statePatch.mainBeat'),undefined);
-  assert.match(run("notes.filter(x=>typeof x==='string').join('|')"),/暗流结账.*暂未了结/);
+  assert.match(run("notes.filter(x=>typeof x==='string').join('|')"),/暗流结账.*未定胜负，暂且搁下/);
   assert.doesNotMatch(run('JSON.stringify(notes.at(-1).changes)'),/败露/);
 });
 
@@ -73,4 +74,63 @@ test('实际收场请求保留全场早先的证据，不把结束按钮当主�
   assert.match(msg,/承认，奉王贵妃之命调包了步摇/);
   assert.match(msg,/第43段/);
   assert.doesNotMatch(msg,/"text":"（结束对话）"/);
+});
+
+test('旧档已打过但没结论的普通暗流不在旬首重演，也不当漏办扣罚',()=>{
+  const {run}=fixture();
+  run(`sc.stage='布子';sc.result='pending';sc.pausedAt=xunSerial(state.time)-2;
+    sc.fireAt=xunSerial(state.time);sc.firedTurn=null;guardOn=()=>false;`);
+  assert.equal(run('adjudicateSchemes(xunSerial(state.time)).fire.length'),0);
+  assert.equal(run('sc.result'),'shelved');
+  assert.equal(run('sc.resolvedTurn'),13);
+  assert.equal(run('state.plots[0].stage'),'已作废');
+});
+
+test('同一人另用本名也必须等冷却；命途暗流暂未定论仍保留续演',()=>{
+  const {run}=fixture();
+  run(`state.protagonist={rank:'妃'};
+    state.npcs={王贵妃:{realName:'王玉',name:'王贵妃',rank:'贵妃'},周嫔:{rank:'嫔'}};
+    state.relationships={王玉:{type:'仇恨',value:-60},周嫔:{type:'仇恨',value:-40}};
+    schemeHostReluctant=()=>false;state.npcGoalCards={王玉:'求势'};
+    sc.done=true;sc.result='shelved';sc.stage='已了';
+    guardOn=()=>false;`);
+  assert.equal(run("schemeHosts(state).some(x=>x.who==='王玉')"),false);
+  assert.equal(run("schemeHosts(state).some(x=>x.who==='周嫔')"),true);
+  assert.equal(run("state.turn=19;schemeHosts(state).some(x=>x.who==='王玉')"),true);
+  run("sc.done=false;sc.mainLine=true;deferSchemeAfterScene(sc);");
+  assert.equal(run('sc.result'),'pending');
+  assert.equal(run('sc.fireAt-xunSerial(state.time)'),2);
+  assert.equal(run('adjudicateSchemes(xunSerial(state.time)+2).fire.length'),1);
+});
+
+test('同旬两条到了，只有实际交给本场的一条进入强制戏，不吞掉另一条',()=>{
+  const {run}=fixture();
+  run(`guardOn=()=>false;schemeHostReluctant=()=>false;sc.firedTurn=null;
+    const sc2={...sc,id:'s2',who:'周嫔'};
+    state.schemes.push(sc2);`);
+  assert.equal(run("adjudicateSchemes(xunSerial(state.time)).fire.map(s=>s.id).join(',')"),'s1');
+  assert.equal(run('sc2.firedTurn'),null);
+  assert.equal(run("sc.firedTurn=state.turn;adjudicateSchemes(xunSerial(state.time)).fire.map(s=>s.id).join(',')"),'s2');
+});
+test('现场回应「嫔妾收回」可承接前一句指控，旁人和将来式不可代撤',()=>{
+  const {run}=fixture();
+  const line={who:'npc',name:'朱选侍',text:'（她退开半步，声音低了些）娘娘既这么说，嫔妾收回。只是听雨轩送来的匣，娘娘不查，旁人未必不查。'};
+  const player={who:'me',text:'请管事当面把匣带走，朱选侍把对本宫的指控收回。'};
+  run(`const p=${JSON.stringify(player)},n=${JSON.stringify(line)},m={who:'朱选侍'};`);
+  assert.equal(run("schemeSettlementResult({schemeOutcome:'pending'},[p,n],null,m)"),'defuse');
+  assert.equal(run("schemeSettlementResult({},[p,{...n,name:'内侍'}],null,m)"),'pending');
+  assert.equal(run("schemeSettlementResult({},[p,{...n,text:'等我回去，嫔妾再收回。'}],null,m)"),'pending');
+  assert.equal(run("schemeSettlementResult({},[p,{...n,text:'嫔妾不肯收回。'}],null,m)"),'pending');
+  assert.equal(run("schemeSettlementResult({},[p,n,{...n,text:'嫔妾不会收回。'}],null,m)"),'pending');
+});
+test('拒绝替彩线案作证不挂账；无诏命且来人退下可移除相符旧任务',()=>{
+  const {run}=fixture();
+  run(`state.pending=[{id:'ribbon',t:'听雨轩彩线账亏空'},{id:'mail',t:'回家书'}];
+    const p={statePatch:{'pending.add':[{title:'听雨轩彩线账续查'},{title:'给母亲送信'}]}};
+    const lines=[{who:'me',text:'那两束彩线本宫没亲眼见过，不替听雨轩作证。今天不再查这一笔。'},
+      {who:'npc',text:'奴才没奉诏命，这就回去回明。'}];
+    limitUnacceptedCourtWork(p,lines);Object.assign(globalThis,{out:p.statePatch});`);
+  assert.equal(run("out['pending.add'][0].title"),'给母亲送信');
+  assert.equal(run("out.pending.remove[0].id"),'ribbon');
+  assert.equal(run("out.pending.remove.length"),1);
 });

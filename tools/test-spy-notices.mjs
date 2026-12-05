@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const nodes=new Map();
+  const get=k=>{
+    if(!nodes.has(k)){
+      const el={innerHTML:'',textContent:'',querySelector(){return null},focus(){},classList:{on:false,contains(){return this.on},add(){this.on=true},remove(){this.on=false}}};
+      nodes.set(k,el);
+    }
+    return nodes.get(k);
+  };
+  const ctx=vm.createContext({document:{addEventListener(){},querySelector:get,querySelectorAll(){return []},documentElement:{dataset:{}}},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),ctx);
+  const run=c=>vm.runInContext(c,ctx);
+  run(`state={turn:8,time:{era:'绍兴',year:1,month:5,xun:'上旬'},protagonist:{rank:'妃',silver:100},
+    pending:[],servantIds:['素心'],npcs:{素心:{name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}},王贵妃:{rank:'贵妃',name:'王贵妃',realName:'王玉',spy:{since:6,active:true,risk:6}}},
+    relationships:{王玉:{type:'好感',value:3}},npcLife:{news:[]}};
+    syncActionState=()=>{};UI.markHtml=s=>s;UI.updateStatusbar=()=>{};flushQuestQueue=()=>false;Game.seekPromotion=()=>{};
+    function ready(turn){state.turn=turn;state.npcLife={turn,staged:turn,resolved:turn,news:state.npcLife.news};phase='FOCUS_SELECT';}
+  `);
+  return {get,run};
+}
+
+test('眼线满三旬带来情报，不直接发把柄；简报与布局入口一致',()=>{
+  const {run,get}=fixture();
+  run('ready(8);Game._endXunOpening()');
+  assert.equal(run('courtIntelRows().length'),0);
+  run('ready(9);Game._endXunOpening()');
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报[\s\S]*带回情报.*王贵妃/);
+  const fact=run('courtIntelRows()[0].report');
+  assert.ok(fact.length>10);
+  assert.match(run('UI.sheetCourtIntel(courtIntelRows()[0].id)'),/去查/);
+  assert.doesNotMatch(run('UI.courtIntelHtml()+UI.sheetCourtIntel(courtIntelRows()[0].id)'),/一级|二级|三级/);
+  run('Game.closePalaceNews();Game._endXunOpening()');
+  assert.equal(get('#palaceNewsModal').classList.contains('on'),false);
+  assert.equal(run('state.npcLife.news.length'),0);
+  assert.doesNotMatch(run("JSON.stringify(state.npcs.王贵妃.activityByXun)"),/宫中公报/);
+  run('ready(12);Game._endXunOpening()');
+  assert.equal(run('courtIntelRows().length'),2);
+  assert.notEqual(run('courtIntelRows()[1].report'),fact);
+});
+
+test('同旬亲见用原始情报，不从一条见闻直接判定违规',()=>{
+  const {run}=fixture();
+  run(`ready(9);state.npcs.王贵妃.lifeArc={observedTurn:9,observed:'王贵妃托内侍替心腹求情。'};Game._endXunOpening();`);
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('courtIntelRows()[0].report'),'王贵妃托内侍替心腹求情。');
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.equal(run('state.npcs.王贵妃.spy.privateLeadCount'),undefined);
+});
+
+test('败露扣到被盯本人的现有关系键，跨零也扣一次；密报不会变成公报',()=>{
+  const {run,get}=fixture();
+  run('ready(9);Math.random=()=>0;tickNpcSpies();tickNpcSpies();Game._endXunOpening();');
+  assert.equal(run('state.npcs.王贵妃.spy.active'),false);
+  assert.equal(run('state.relationships.王玉.value'),-5);
+  assert.equal(run('Object.hasOwn(state.relationships,"王贵妃")'),false);
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线败露.*王贵妃.*好感 −8/);
+  run('Game.closePalaceNews();tickNpcSpies();Game._endXunOpening();');
+  assert.equal(run('state.relationships.王玉.value'),-5);
+  assert.equal(run('state.npcLife.news.length'),0);
+  assert.equal(run('state.npcs.王贵妃.activityByXun'),undefined);
+});
+
+test('公开近况、家书和私密眼线合并，查看对应家书后，同一旬不弹第二次',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.spy.active=false;
+    state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:8,arrived:true,reply:'家中安好。'}]};
+    npcLifeIssue('王贵妃','宫中近况','宴散后王贵妃留人说话。');
+    npcLifeIssue('王贵妃','眼线/败露','这是只有你知道的密报。');
+    Game.readFamilyMail=i=>{state.openedMail=i;state.familyHouse.mail[i].read=true;};`);
+  assert.match(run('npcMoveBrief()'),/宴散后/);
+  assert.doesNotMatch(run('npcMoveBrief()'),/密报/);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
+  assert.match(get('#palaceNewsBody').innerHTML,/宫中二三事[\s\S]*宴散后[\s\S]*家书[\s\S]*母亲来信[\s\S]*眼线密报[\s\S]*只有你知道/);
+  assert.equal(run('Game._endXunOpening()'),true);
+  run('Game.openPalaceNewsLetter(0)');
+  assert.equal(run('state.openedMail'),0);
+  assert.equal(run('state.familyHouse.mail[0].notified'),true);
+  assert.equal(get('#palaceNewsModal').classList.contains('on'),false);
+  run("npcLifeIssue('王贵妃','眼线/见闻','本旬稍晚才带回的密报。');");
+  assert.equal(run('Game._endXunOpening()'),false);
+  assert.equal(run('state.npcLife.news[0].release'),10);
+  run('state.turn=10;state.npcLife.turn=10;state.npcLife.staged=10;state.npcLife.resolved=10;Game._endXunOpening();');
+  assert.match(get('#palaceNewsBody').innerHTML,/稍晚才带回/);
+  assert.doesNotMatch(get('#palaceNewsBody').innerHTML,/母亲来信|宫中二三事/);
+});
+
+test('旧档把柄迁到布局独立一栏，保留目标和进度，普通待办不动',()=>{
+  const {run}=fixture();
+  run(`ready(9);state.pending=[{t:'给母亲回信'},
+    {id:'old-clue',t:'王贵妃线索',note:'她说要等一等。',touch:8,spyLeverage:{npc:'王贵妃',fact:'王贵妃托内侍替心腹求情。',goal:'给她点难堪'}}];
+    npcLifeIssue('王贵妃','眼线/把柄','可到「宫务 · 待办」布局。');
+    migrateSpyLeverages(state);migrateSpyLeverages(state);`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].t'),'给母亲回信');
+  assert.equal(run('spyLeverageRows().length'),1);
+  assert.equal(run("spyLeverageByKey('old-clue').spyLeverage.goal"),'给她点难堪');
+  assert.match(run("UI.sheetLeverageDetail('old-clue')"),/她说要等一等.*布局/s);
+  assert.doesNotMatch(run("UI.sheetPendingDetail('old-clue')"),/给她点难堪/);
+  assert.match(run("intriguePane='把柄';UI.sheetIntrigue()"),/把柄 · 1[\s\S]*王贵妃托内侍替心腹求情/);
+  assert.doesNotMatch(run("UI.questLedgerHtml()"),/王贵妃托内侍替心腹求情/);
+  assert.match(run("npcLifeReadyNews().find(n=>n.kind==='眼线/把柄').text"),/布局 · 把柄/);
+  assert.equal(run("Object.hasOwn(compactState(state),'spyLeverages')"),false);
+});
+
+test('布局从住处独立打开，宫务不再显示眼线、情报、把柄标签',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);
+    UI.hookMarker=()=>{};
+    UI.openSheet('布局');`);
+  assert.match(readFileSync('index.html','utf8'),/<button class="hs" id="hsIntrigue"[^>]*onclick="UI.openSheet\('布局'\)"/);
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.match(get('#sheetBody').innerHTML,/>眼线<[^]*>情报<[^]*>把柄</);
+  assert.doesNotMatch(run('UI.sheetGongwu()'),/setGongPane\('(?:眼线|情报|把柄)'\)/);
+  run("Game.setIntriguePane('情报');UI.goSheet('情报详情','missing');UI.sheetBack();");
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.match(get('#sheetBody').innerHTML,/class="on" onclick="Game.setIntriguePane\('情报'\)"/);
+  run("Game.setIntriguePane('把柄');UI.goSheet('把柄详情','missing');UI.sheetBack();");
+  assert.match(get('#sheetBody').innerHTML,/class="on" onclick="Game.setIntriguePane\('把柄'\)"/);
+  run("Game.setIntriguePane('眼线');Game.payNpcSpy('王贵妃');");
+  assert.equal(get('#sheetTitle').textContent,'布局');
+  assert.equal(run("state.npcs.王贵妃.spy.risk"),1);
+});

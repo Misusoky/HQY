@@ -262,9 +262,9 @@ const UI={
       ||String(a.n.name||a.id).localeCompare(String(b.n.name||b.id),'zh'));
     if(!rows.length)return '<div class="sheet-note">暂无配属宫人。</div>';
     const quota=servantQuota(state.protagonist&&state.protagonist.rank);
-    const warn=rows.filter(r=>r.sv.warn).length;
+    const warn=rows.filter(r=>r.sv.warn).length,personal=servantJobCount('贴身');
     const row=r=>{
-      const v=Number(r.sv.loyalty)||0,pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
+      const v=servantLoyalty(r.id),pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
@@ -274,12 +274,13 @@ const UI={
     };
     return `<div class="sec"><div class="sec-cap">宫人 · ${rows.length}／${quota}${warn?` · 离心 ${warn}`:''}</div>
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
+      <div class="sheet-note">贴身侍女 ${personal}／2</div>
       ${rows.map(row).join('')}</div>`;
   },
   sheetServantDetail(id){ // 单个宫人：差事、忠心、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
-    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人';
+    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantLoyalty(id);
     const tone=v=>v>=65?'m-indigo':(v>=30?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
@@ -289,11 +290,12 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
-        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}</div></div></div>
-        ${this.meter('忠心',sv.loyalty,tone(Number(sv.loyalty)||0),servantTier(sv.loyalty))}
+        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
+        ${this.meter('忠心',bond,tone(bond),servantTier(bond))}
+        ${this.meter('好感',relNumOf(id)??0,tone(relNumOf(id)??0))}
         ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
-    const jobBtns=SERVANT_JOB_ORDER.map(job=>{
+    const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
       if(job==='掌事')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">掌事</button>`;
       if(job==='闲差')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">闲差</button>`;
       const others=servantJobCount(job)-(sv.job===job?1:0);
@@ -301,7 +303,8 @@ const UI={
       return `<button class="minibtn ${sv.job===job?'on':''}" ${full?'disabled':''} data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
     }).join('');
     const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc(sv.skill||'—')}</span></div>
-      <div class="servant-acts">${jobBtns}</div>`;
+      <div class="servant-acts">${jobBtns}</div>
+      ${sv.role==='maid'?'<div class="sheet-note">贴身只留两名，照应起居、可托私事。调任不改变好感。</div>':''}`;
     const acts=`<div class="servant-acts">
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReward(this.dataset.id,5)">赏 5 两</button>
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReward(this.dataset.id,20)">赏 20 两</button>
@@ -324,7 +327,7 @@ const UI={
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫人</button><div class="npcbody">
       ${section('overview','概况',overview)}
       ${section('job','差事',job)}
-      ${section('loyalty','忠心',this.meter('忠心',sv.loyalty,tone(Number(sv.loyalty)||0),servantTier(sv.loyalty))+acts)}
+      ${section('loyalty','赏罚与查底',acts)}
       ${section('lore','来历',lore)}
       ${section('old','旧账',old)}
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.maidTalk(this.dataset.id)">问话</button><button class="btn btn-ghost" data-id="${escAttr(id)}" onclick="Game.servantDismiss(this.dataset.id)">发落出宫</button></div>
@@ -349,9 +352,13 @@ const UI={
       :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
-      :gongPane==='眼线'?this.gongSpiesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+  },
+  sheetIntrigue(){
+    const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
+    const body=intriguePane==='情报'?this.courtIntelHtml():intriguePane==='把柄'?this.gongLeveragesHtml():this.gongSpiesHtml();
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('眼线')}${tab('情报')}${tab('把柄')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -370,7 +377,7 @@ const UI={
         <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条情报；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -728,8 +735,9 @@ const UI={
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
-    const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
-      pendingWaitLabel(x.work.due))).join('');
+    const doingPend=activePending.map(x=>pendingRow(x,x.dialogueTask||x.dialogueGift?
+      (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
+      x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -748,10 +756,12 @@ const UI={
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
+    const approach=currentFactionApproach();
+    const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
     const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
-      +group('待办',pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
+      +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +group('长远目标',rowsOf('long')||'<div class="sheet-note">暂无长远目标。</div>');
   },
   questCaseArchiveHtml(){
@@ -759,28 +769,83 @@ const UI={
     return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
-  sheetPendingDetail(key){
-    const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
-    if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
-    if(item.spyLeverage){
-      const {npc,fact,goal}=item.spyLeverage;
-      return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">眼线带回 · ${esc(dispName(npc))}</div></div>
-        <div class="sec"><div class="sec-cap">眼线所见</div><div class="sheet-note">${esc(fact)}<br>这是主控掌握的见闻，不等于已经当众查实。</div></div>
+  courtIntelHtml(){
+    const rows=courtIntelRows().slice().reverse().sort((a,b)=>Number(!!a.closed)-Number(!!b.closed));
+    return '<div class="sec"><div class="sec-cap">情报 · '+rows.length+'</div>'+
+      (rows.map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
+        <span class="cnt">${r.closed?'已查结':r.found.length?'可续查':'未查'}</span></button>`).join('')||'<div class="sheet-note">暂无情报。</div>')+'</div>';
+  },
+  sheetCourtIntel(id){
+    const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
+    if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
+    const steps=r.steps.map(step=>{
+      const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
+      const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
+      if(r.found.includes(step.id))return `<div class="sheet-note">${privateSpy?'暗查所得':name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
+      if(r.closed)return '';
+      if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
+      const ok=!!inquiry;
+      return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
+    }).join('');
+    return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
+      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>`;
+  },
+  gongLeveragesHtml(){
+    const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
+    const list=items.map(item=>{
+      const {npc,fact,goal,level}=item.spyLeverage;
+      const title=dispName(npc);
+      return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}</span></button>`;
+    }).join('');
+    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">查证后取得的把柄收在这里。</div>
+      ${list||'<div class="sheet-note">暂未掌握把柄。</div>'}</div>`;
+  },
+  pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
+    const value=$('input[name="intrigueGoalChoice"]:checked')?.value;
+    return value==='custom'?$('#intrigueGoal')?.value||'':INTRIGUE_GOAL_CHOICES[Number(value)]?.title||'';
+  },
+  toggleIntrigueCustom(on){
+    const wrap=$('#intrigueCustom');
+    if(!wrap)return;
+    wrap.hidden=!on;
+    if(on)$('#intrigueGoal')?.focus();
+  },
+  sheetLeverageDetail(key){
+    const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
+    if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
+      const {npc,fact,goal,level}=item.spyLeverage;
+      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
+        <div class="sec"><div class="sec-cap">${level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
-        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:'<input id="intrigueGoal" class="inp" maxlength="48" placeholder="例如：让她撤回对晚晴的指控">'}
+        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
+          ${INTRIGUE_GOAL_CHOICES.map((choice,i)=>`<label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="${i}" onchange="UI.toggleIntrigueCustom(false)"><span>${esc(choice.title)}</span></label>`).join('')}
+          <label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="custom" onchange="UI.toggleIntrigueCustom(true)"><span>自己定</span></label>
+          <div id="intrigueCustom" hidden><input id="intrigueGoal" class="inp" aria-label="自定布局目标" maxlength="48" placeholder="例如：让她撤回对晚晴的指控"></div>`}
         <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
-        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',document.querySelector('#intrigueGoal')?.value)">布局</button></div>
-        <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不再用这个把柄</button></div>`;
+        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
+        <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
+  },
+  sheetPendingDetail(key){
+    const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    if(key==='faction-approach'){
+      const offer=currentFactionApproach();
+      if(!offer)return back+'<div class="sheet-note">此人已不再候你的答复。</div>';
+      return back+`<div class="sec"><div class="nd-nm">${esc(dispName(offer.npc))}愿来投靠</div><div class="sheet-note">${esc(offer.note)}${esc(turnDateLabel(offer.until)||'')||''}之前可答复。</div></div>
+        <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
+    if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     const work=item.work;
-    const waiting=work?.due!=null&&work.due>(state.turn||0);
-    const cost=work?.due==null?focusEnergyCost('宫务'):0;
+    const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
+    const otherHandles=item.dialogueTask?.actor==='npc'||item.dialogueGift?.direction==='receive';
+    const cost=work?.due==null&&!otherHandles?focusEnergyCost('宫务'):0;
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):
-      work.due==null?'正在办理':'回话已到';
+      (item.dialogueTask||item.dialogueGift)?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
-    const label=!work?'立为正在办理':waiting?'等回音':work.due!=null?'听回话':need?'选物提交':'前往办理';
-    const disabled=phase!=='FOCUS_SELECT'||waiting;
+    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':otherHandles?'主动问问':work.due!=null?'听回话':need?'选物提交':'前往办理';
+    const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
@@ -790,21 +855,21 @@ const UI={
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
       ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
-      <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`;
+       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">原物由宫女带着，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const item=pendingByKey(key),need=pendingDeliveryOf(item);
     if(!need)return back+'<div class="sheet-note">这一步不需要交物。</div>';
-    const rows=pendingDeliveryChoices(need);
-    const name=esc(pendingDeliveryLabel(need));
-    if(!rows.length)return back+`<div class="sheet-note">行囊里没有可提交的${name}。</div>`;
-    const cost=focusEnergyCost('宫务');
-    return back+`<div class="sec"><div class="sec-cap">从行囊选一件${name}</div>
-      <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。对方收下才扣物品和 ${cost} 点精力。</label>
-      <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp"><option value="">请选择</option>
-        ${rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
-      <div class="setbtns"><button class="btn btn-primary" onclick="Game.pendingSubmit('${key}')">提交这一件</button></div></div>`;
+    const eligible=pendingDeliveryChoices(need),picker=this.itemPickerCategory('提交待办物品',key,eligible);
+    const name=esc(pendingDeliveryLabel(need)),cost=focusEnergyCost('宫务');
+    return back+`<div class="sheet-note" style="margin-top:0">从行囊选一件${name}。对方收下才扣物品和 ${cost} 点精力。</div>
+      <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">${picker.rows.length?`
+      <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
+      <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
+        ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
+      <div class="setbtns"><button class="btn btn-primary" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">提交这一件</button></div>`
+        :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -1323,8 +1388,20 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showPalaceNews(entries){
-    $('#palaceNewsBody').innerHTML=this.markHtml('<ul>'+entries.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>');
+  showPalaceNews(entries,letters=[]){
+    const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
+    const palace=entries.filter(row=>!privateCourtNews(row.kind));
+    const introductions=entries.filter(row=>row.kind==='引荐/未见');
+    const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
+    const approaches=entries.filter(row=>row.kind==='派系/来意');
+    const factionReplies=entries.filter(row=>row.kind==='派系/回音');
+    const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
+    const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
+    $('#palaceNewsTitle').textContent='本旬新鲜事';
+    $('#palaceNewsBody').innerHTML=this.markHtml(
+      section('宫中二三事',list(palace))
+      +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
+      +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },
@@ -1371,7 +1448,7 @@ const UI={
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁')Game.findHiddenFormulas();
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
-    this.sheetStack=[];this.renderSheet(name);
+    this.sheetStack=[];this._itemPicker=null;this.renderSheet(name);
     $('#scrim').classList.add('on');$('#sheet').classList.add('on');
   },
   closeSheet(){
@@ -1396,6 +1473,8 @@ const UI={
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
+    else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
+    else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
@@ -1448,6 +1527,7 @@ const UI={
     else if(name==='宫人详情')B.innerHTML=this.sheetServantDetail(param);
     else if(name==='完整记录')B.innerHTML=this.sheetNpcFullActivity(param);
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
+    else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     if(!keepScroll)B.scrollTop=0;
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
@@ -1475,6 +1555,7 @@ const UI={
   goSheet(name,param){
     if(name==='藏书阁')Game.findHiddenFormulas();
     this.sheetStack.push($('#sheetTitle').textContent);
+    if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
   },
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
@@ -1560,7 +1641,7 @@ const UI={
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
-      <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div></div>`;
+      <div class="sheet-note">${rankBlockText(L)||'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。'}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
@@ -1570,7 +1651,7 @@ const UI={
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
-        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。</div></div>
+        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
@@ -1612,10 +1693,10 @@ const UI={
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;
   },
-  npcRowHtml(who,onclick,unavailable){
+  npcRowHtml(who,onclick,unavailable,badge=''){
     const c=this.npcCard(who);
     const role=c.role?`<span class="nr-role">${esc(c.role)}</span>`:'';
-    return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
+    return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${badge?'<span class="relpill p-mid">'+esc(badge)+'</span> ':''}${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
   },
   sheetAllowanceRegister(){
     const due=allowanceDue(),held=due&&allowanceHeld(),ledger=state.allowance||{};
@@ -1747,8 +1828,9 @@ const UI={
     const dg=disguiseActive(state);
     const doctors=kind==='医'?new Set(hospitalPhysicians()):null;
     const dowagerAbsent=dowagerUnavailable(state);
+    const exits=storyExitAliases(state);
     const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all)
-      .filter(who=>!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
+      .filter(who=>!exits.has(who)&&!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
     const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,npcVisitedThisXun(who)?'本旬已拜访':'');
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
@@ -1780,6 +1862,27 @@ const UI={
       </div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>`;
   },
+  itemCategoryNav(counts,selected,picker=false){
+    const action=picker?'setItemPickerPane':'setBagPane';
+    const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
+    return `<div class="sheet-snav bag-nav" data-slide-tabs aria-label="行囊分类">${tabs}</div>`;
+  },
+  itemPickerCategory(name,key,entries){
+    const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
+    const rows=entries.map(row=>{const k=itemKindOf(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
+    if(!this._itemPicker||this._itemPicker.name!==name||this._itemPicker.key!==key){
+      const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
+      this._itemPicker={name,key,tab};
+    }
+    const {tab}=this._itemPicker;
+    return {nav:this.itemCategoryNav(counts,tab,true),rows:rows.filter(x=>x.k===tab),label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+  },
+  setItemPickerPane(tab){
+    const x=this._itemPicker;
+    if(!x||!ITEM_TABS.some(([k])=>k===tab)||$('#sheetTitle').textContent!==x.name)return;
+    x.tab=tab;
+    this.renderSheet(x.name,x.key,true);
+  },
   setBagPane(p){bagPane=ITEM_TABS.some(([k])=>k===p)?p:'work';bagPaneTouched=true;UI.renderSheet('行囊')},
   sheetItems(){
     let h='';
@@ -1800,7 +1903,6 @@ const UI={
       const first=ITEM_TABS.find(([k])=>counts[k]);
       if(first)bagPane=first[0];
     }
-    const tabs=ITEM_TABS.map(([k,label])=>`<button class="${bagPane===k?'on':''}" onclick="UI.setBagPane('${k}')">${label}<span class="snav-n num">${counts[k]}</span></button>`).join('');
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
@@ -1835,13 +1937,14 @@ const UI={
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
-    return h+`<div class="sheet-split"><div class="sheet-snav bag-nav" data-slide-tabs>${tabs}</div><div class="sheet-spane">
+    return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
       ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
   sheetGift(){
-    const rows=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
-    const list=rows.map(({it,i})=>{
+    const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
+    const picker=this.itemPickerCategory('物品',null,entries);
+    const list=picker.rows.map(({it,i})=>{
       const sub=[giftAllowed(it)?'':'仅可展示',it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
@@ -1849,7 +1952,9 @@ const UI={
     }).join('');
     return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
       <div class="sheet-note" style="margin-top:0">选一件拿出来。给人看、交过去还是送给对方，都可以自己写。</div>
-      ${list?`<div class="sec"><div class="sec-cap">随身物品（${rows.length}）</div>${list}</div>`:'<div class="sec"><div class="sheet-note">行囊中没有可拿出的物品。</div></div>'}`;
+      <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">
+        ${list?`<div class="sec-cap">${esc(picker.label)}（${picker.rows.length}）</div>${list}`:`<div class="sheet-note">${entries.length?'这一类没有可拿出的物品。':'行囊中没有可拿出的物品。'}</div>`}
+      </div></div></div>`;
   },
   sheetInterPerform(){ // 互动·献艺：琴曲、唱段、舞段，或即席一段
     const who=sceneCtx?sceneCtx.who:'';
@@ -2275,13 +2380,16 @@ const UI={
   sheetNpcs(){
     const seg=this.gongpuSeg();
     const npcs=state.npcs||{};
-    const consorts=palaceConsortIds(state); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
+    const exits=storyExitAliases(state);
+    const consorts=palaceConsortIds(state).filter(who=>!(npcStoryExit(state,who)||exits.get(who))); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
     const consortSet=new Set(consorts);
     const ids=Object.keys(npcs).filter(id=>npcs[id].known);
     const rels=Object.keys(state.relationships||{});
-    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who));
-    if(!all.length&&!consorts.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
-    const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`);
+    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who)&&!exits.has(who)&&!npcStoryExit(state,who));
+    const cold=[...exits.entries()].filter(([who,status])=>status==='冷宫'&&(Object.hasOwn(npcs,who)||rels.includes(who)))
+      .map(([who])=>who).filter((who,i,list)=>!list.slice(0,i).some(id=>[npcs[id]?.name,npcs[id]?.realName].includes(who)));
+    if(!all.length&&!consorts.length&&!cold.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
+    const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',cold.includes(who)?'冷宫':'');
     const cls=who=>avatarClassOf(this.isEmperorId(who)?'皇帝':who,(npcs[who]&&npcs[who].rank)||'');
     const G={top:[],consort:consorts.slice(),maid:[],eunuch:[],misc:[]};
     all.forEach(who=>{
@@ -2294,7 +2402,7 @@ const UI={
     const block=(label,list,open)=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(row).join('')}</details>`:'';
     const topLabel=!G.top.length?'':(G.top.every(who=>cls(who)==='dowager')?'太后':(G.top.every(who=>cls(who)==='emperor')?'帝':'帝与太后'));
     return seg+'<div class="gongpu-body">'+(G.top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${G.top.map(row).join('')}</div>`:'')
-      +block('妃嫔',G.consort,true)+block('宫女',G.maid)+block('太监',G.eunuch)+block('其他',G.misc)+'</div>';
+      +block('妃嫔',G.consort,true)+block('宫女',G.maid)+block('太监',G.eunuch)+block('其他',G.misc)+block('冷宫',cold,true)+'</div>';
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
@@ -2382,6 +2490,8 @@ const UI={
   },
   sheetNpcDetail(id){
     const n=state.npcs?.[id];
+    const exit=npcStoryExit(state,id)||storyExitAliases(state).get(id);
+    if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
     const rank=emperor?'皇帝':n?.rank;
@@ -2394,14 +2504,14 @@ const UI={
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-        <div class="nd-rk">${esc([rank,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
+        <div class="nd-rk">${esc([rank,exit,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
         ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
-      ${section('skills','才艺',this.npcSkillsSection(id,n))}
+      ${exit?'':section('skills','才艺',this.npcSkillsSection(id,n))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
-      ${section('mind',ta+'对你',this.mindSection(id))}
+      ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
   },
   npcTimelineHtml(id,full=false){

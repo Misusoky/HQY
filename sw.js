@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-47';
+const VERSION = 'hqy-48';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -19,6 +19,7 @@ const ASSETS = [
   './assets/ui/cover.jpg',
   './assets/ui/start-path-background.png',
   './assets/ui/start-path-card.png',
+  './assets/ui/palace-news-paper.svg',
   './assets/ui/map.jpg',
   './assets/ui/citymap.jpg',
   './assets/audio/ui/click1.wav',
