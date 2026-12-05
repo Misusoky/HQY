@@ -36,7 +36,9 @@ function apiProfileActive(p,s){
 const BGM_TRACKS=[
   {id:1,name:'一',src:'assets/audio/bgm.m4a'},
   {id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'},
-  {id:3,name:'三',src:'assets/audio/bgm3.mp3'}
+  {id:3,name:'三',src:'assets/audio/bgm3.mp3'},
+  {id:4,name:'四',src:'assets/audio/bgm4.m4a'},
+  {id:5,name:'五',src:'assets/audio/bgm5.m4a'}
 ];
 const BGM=(()=>{
   const FADE_MS=800,VOL=0.6;
