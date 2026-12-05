@@ -335,7 +335,7 @@ test('眼线优先获得一个既有近况名额；没见闻或安插前的事�
   assert.equal(run("npcSpyStatus(state,state.npcs['王贵妃'].spy)"),'本旬已回报');
   assert.equal(run("Object.values(state.npcs['王贵妃'].activityByXun)[0].length"),1);
   assert.match(run("Object.values(state.npcs['王贵妃'].activityByXun)[0][0].sources.join()"),/亲见.*眼线/);
-  assert.equal(run("calls.filter(x=>typeof x==='string'&&x.includes('眼线有回报')).length"),1);
+  assert.equal(run("npcLifeReadyNews().filter(x=>x.kind==='眼线/见闻').length"),1);
 });
 
 test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈旧绝对值不覆盖赠礼',()=>{

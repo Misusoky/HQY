@@ -31,7 +31,8 @@ test('已有眼线每满三旬即使暗账或 API 缺回报也带回新把柄；
   assert.equal(run('state.pending.length'),0);
   run('ready(9);Game._endXunOpening()');
   assert.equal(run('state.pending.length'),1);
-  assert.equal(get('#palaceNewsTitle').textContent,'眼线密报');
+  assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报/);
   assert.match(get('#palaceNewsBody').innerHTML,/带回把柄.*王贵妃/);
   const fact=run('state.pending[0].spyLeverage.fact');
   assert.ok(fact.length>10);
@@ -65,4 +66,29 @@ test('败露扣到被盯本人的现有关系键，跨零也扣一次；密报�
   assert.equal(run('state.relationships.王玉.value'),-5);
   assert.equal(run('state.npcLife.news.length'),0);
   assert.equal(run('state.npcs.王贵妃.activityByXun'),undefined);
+});
+
+test('公开近况、家书和私密眼线合并，查看对应家书后，同一旬不弹第二次',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.spy.active=false;
+    state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:8,arrived:true,reply:'家中安好。'}]};
+    npcLifeIssue('王贵妃','宫中近况','宴散后王贵妃留人说话。');
+    npcLifeIssue('王贵妃','眼线/败露','这是只有你知道的密报。');
+    Game.readFamilyMail=i=>{state.openedMail=i;state.familyHouse.mail[i].read=true;};`);
+  assert.match(run('npcMoveBrief()'),/宴散后/);
+  assert.doesNotMatch(run('npcMoveBrief()'),/密报/);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
+  assert.match(get('#palaceNewsBody').innerHTML,/宫中二三事[\s\S]*宴散后[\s\S]*家书[\s\S]*母亲来信[\s\S]*眼线密报[\s\S]*只有你知道/);
+  assert.equal(run('Game._endXunOpening()'),true);
+  run('Game.openPalaceNewsLetter(0)');
+  assert.equal(run('state.openedMail'),0);
+  assert.equal(run('state.familyHouse.mail[0].notified'),true);
+  assert.equal(get('#palaceNewsModal').classList.contains('on'),false);
+  run("npcLifeIssue('王贵妃','眼线/见闻','本旬稍晚才带回的密报。');");
+  assert.equal(run('Game._endXunOpening()'),false);
+  assert.equal(run('state.npcLife.news[0].release'),10);
+  run('state.turn=10;state.npcLife.turn=10;state.npcLife.staged=10;state.npcLife.resolved=10;Game._endXunOpening();');
+  assert.match(get('#palaceNewsBody').innerHTML,/稍晚才带回/);
+  assert.doesNotMatch(get('#palaceNewsBody').innerHTML,/母亲来信|宫中二三事/);
 });

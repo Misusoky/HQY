@@ -1325,10 +1325,16 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showPalaceNews(entries){
-    const secret=entries.filter(row=>row.kind?.startsWith('眼线/')).length;
-    $('#palaceNewsTitle').textContent=secret===entries.length&&secret?'眼线密报':secret?'宫中二三事 · 眼线密报':'宫中二三事';
-    $('#palaceNewsBody').innerHTML=this.markHtml('<ul>'+entries.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>');
+  showPalaceNews(entries,letters=[]){
+    const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
+    const palace=entries.filter(row=>!row.kind?.startsWith('眼线/'));
+    const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
+    const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
+    $('#palaceNewsTitle').textContent='本旬新鲜事';
+    $('#palaceNewsBody').innerHTML=this.markHtml(
+      section('宫中二三事',list(palace))
+      +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
+      +section('眼线密报',list(spies)));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },

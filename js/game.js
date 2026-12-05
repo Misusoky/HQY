@@ -163,9 +163,10 @@ function settleNpcSpyLeads(){
   }
 }
 function notifySpyReports(ids){
-  if(!ids.length)return;
-  const names=ids.slice(0,2).map(dispName).join('、')+(ids.length>2?'等':'');
-  toast('眼线有回报：'+names+'。可在「宫务 · 眼线」查看。',4200);
+  for(const id of ids){
+    const spy=state.npcs?.[id]?.spy;
+    if(spy?.lastText&&spy.lastLeverage!==(state.turn||0))npcLifeIssue(id,'眼线/见闻',dispName(id)+'：'+spy.lastText);
+  }
 }
 function recordNpcSpyReports(reports){
   if(!Array.isArray(reports))return;
@@ -188,8 +189,8 @@ function recordNpcLifeSpies(checkDone=false){
     if(!Number.isInteger(a?.observedTurn)||a.observedTurn<=spy.since||a.observedTurn<(turn-1)||a.observedTurn>turn||!a.observed)continue;
     if(deliverNpcSpyReport(id,a.observed))reported.push(id);
   }
-  notifySpyReports(reported);
   if(checkDone)settleNpcSpyLeads();
+  notifySpyReports(reported);
 }
 function fixedLifeChoiceSent(story,lines){
   const choices=Object.entries(story.choices);
@@ -971,7 +972,6 @@ const Game={
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
-    else if(!opening)this.showFamilyArrivals();
   },
   async pathFade(el,from,to,duration){
     if(!el.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1525,7 +1525,7 @@ const Game={
       if(this._endXunOpening())return;
     }
     const festStarted=this._festivalPop(); // 读档/导入时正逢节宴且尚未演：直接开席，不因中途读档把固定节宴跳过
-    if(!festStarted&&!skipNotices)checkMainQuestNotices(); // 教学重进时不让主线弹窗压住引导；节宴先占场，弹窗等散席
+    if(!festStarted&&!skipNotices){checkMainQuestNotices();this._endXunOpening()} // 教学不弹；节宴先演，旬报随后成批呈现
   },
   _festivalPop(){ // 只处理固定节宴：本旬到旬且未演过，直接以宴席开场；不接管发酵/主线/帝至（那些仍归 _xunStartPop）
     if(!state||phase!=='FOCUS_SELECT')return false;
@@ -1660,7 +1660,7 @@ const Game={
     syncActionState();
     const opened=flushQuestQueue();
     if(!opened&&(Game._pendingXunPop||Game._pregPending)){Game._pendingXunPop=false;Game._dawnPending=false;this._xunAfterDawn();}
-    else if(!opened&&!this.showFamilyArrivals()&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
+    else if(!opened&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
   },
   chamberOpening(where){
     const e=(state.world&&state.world.emperor)||{};
@@ -2001,26 +2001,9 @@ const Game={
     syncActionState();
     UI.goSheet('亲眷详情',m.contact);
   },
-  showFamilyArrivals(resume=false){
-    const modal=$('#familyNotice');
-    if(modal.open){if(resume&&this._familyNotice)this._familyNotice.resume=true;return true;}
-    if(phase!=='FOCUS_SELECT'||this._questOpen||this._dawnPending||this._pregPending)return false;
-    const arrivals=familyArrivals();
-    if(!arrivals.length)return false;
-    $('#familyNoticeTitle').textContent='家书送达';
-    $('#familyNoticeBody').innerHTML=arrivals.map(a=>'<div class="sec"><div class="sec-cap">'+esc(a.title)+'</div>'+esc(a.text)+'</div>').join('');
-    this._familyNotice={owner:state,arrivals,resume};
-    modal.showModal();
-    return true;
-  },
-  closeFamilyNotice(){
-    const notice=this._familyNotice;
-    this._familyNotice=null;
-    if(notice?.owner!==state)return;
-    for(const a of notice.arrivals){a.record.notified=true;palaceNoticeAcknowledge(state,a.receipt);}
-    syncActionState();
-    if(notice.resume)this._xunStartPop();
-    else flushQuestQueue();
+  closeFamilyNotice(){ // 御前问罪等当场事件仍用旧对话框，不与旬报混在一起
+    if(!state||phase!=='FOCUS_SELECT')return;
+    if(!flushQuestQueue())this._endXunOpening();
   },
   openFamilyCompose(index){
     const person=state?.familyHouse?.people[index];
@@ -2415,8 +2398,7 @@ const Game={
     fearTick(); // 忌惮：位份地板托底、久不立威自散，跨档时提示
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
-    const familyNews=withDeltas(tickFamilyHouse);
-    if(familyNews)toast(familyNews,3800);
+    withDeltas(tickFamilyHouse); // 来信已进家书及本旬简报，不再重复提示
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
@@ -2676,45 +2658,68 @@ const Game={
   _clearPalaceNewsDisplay(){
     this._palaceNewsWait?.disconnect();
     this._palaceNewsWait=null;
-    this._shownPalaceNews=[];
+    this._shownPalaceNews=null;
   },
   _endXunOpening(){
     if(!state)return false;
     if($('#palaceNewsModal').classList.contains('on'))return true;
+    if(phase!=='FOCUS_SELECT'||Game._dawnPending||Game._pregPending||Game._pendingXunPop||Game._questOpen||this._xunSupply)return false;
     const book=npcLifeBook(),turn=state.turn||0;
-    if(phase!=='FOCUS_SELECT'||book.turn!==turn||(book.staged!==turn&&book.resolved!==turn)||Game._dawnPending||Game._pregPending||Game._pendingXunPop)return false;
-    if(book.finished===turn&&!npcLifeReadyNews().length&&!Object.keys(state.npcs||{}).some(id=>spyLeverageDue(state,id)&&npcSpyTerms(id)))return false;
-    const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet');
+    const current=book.turn===turn;
+    if(current&&book.staged!==turn&&book.resolved!==turn)return false; // 本旬还有戏，等回报凑齐
+    const arrivals=book.briefingReadTurn===turn?[]:familyArrivals();
+    const queued=book.briefingReadTurn===turn?[]:npcLifeReadyNews();
+    const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyLeverageDue(state,id)&&npcSpyTerms(id)));
+    if(!finish&&!queued.length&&!arrivals.length)return false;
+    const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, dialog');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
       if(!this._palaceNewsWait){
-        // 等当前界面收起再试。若关窗时又开了下一场，仍会继续等。
         this._palaceNewsWait=new MutationObserver(()=>this._endXunOpening());
         for(const el of overlays)this._palaceNewsWait.observe(el,{attributes:true,attributeFilter:['class','open']});
       }
       return true;
     }
-    if(Game._questOpen||this._xunSupply)return false;
     this._palaceNewsWait?.disconnect();
     this._palaceNewsWait=null;
-    if(book.resolved!==turn)npcLifeResolve();
-    recordNpcLifeSpies(true);
-    if(book.finished!==turn){book.finished=turn;syncActionState()}
-    const news=npcLifeReadyNews();
-    if(news.length){syncActionState();this._shownPalaceNews=news;UI.showPalaceNews(news);return true}
-    return false;
+    if(finish){
+      if(book.resolved!==turn)npcLifeResolve();
+      recordNpcLifeSpies(true);
+      book.finished=turn;
+      syncActionState();
+    }
+    // 同一旬只显示一次；后来才产生的琐事仍在各自入口，未读的可留到下旬简报。
+    if(book.briefingReadTurn===turn)return false;
+    const rows=npcLifeReadyNews(),letters=familyArrivals();
+    if(!rows.length&&!letters.length)return false;
+    this._shownPalaceNews={owner:state,turn,rows,letters};
+    UI.showPalaceNews(rows,letters);
+    return true;
   },
-  closePalaceNews(){
-    if(!$('#palaceNewsModal').classList.contains('on'))return;
-    npcLifeReadNews(this._shownPalaceNews||[]);
+  _dismissPalaceNews(){
+    if(!$('#palaceNewsModal').classList.contains('on'))return false;
+    const shown=this._shownPalaceNews;
     this._clearPalaceNewsDisplay();
     $('#palaceNewsModal').classList.remove('on');
+    if(shown?.owner!==state||shown.turn!==(state.turn||0))return false;
+    npcLifeReadNews(shown.rows);
+    for(const a of shown.letters){a.record.notified=true;palaceNoticeAcknowledge(state,a.receipt);}
+    npcLifeBook().briefingReadTurn=shown.turn;
     syncActionState();UI.updateStatusbar();
-    if(!flushQuestQueue()&&!this._endXunOpening())this.seekPromotion();
+    return true;
+  },
+  closePalaceNews(){
+    if(this._dismissPalaceNews()&&!flushQuestQueue())this.seekPromotion();
+  },
+  openPalaceNewsLetter(index){
+    if(this._shownPalaceNews?.owner!==state)return;
+    const row=this._shownPalaceNews.letters[Number(index)];
+    if(!row||!this._dismissPalaceNews())return;
+    if(Number.isInteger(row.index))this.readFamilyMail(row.index);
+    else this.openFamily(row.key);
   },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;
     if(Game._questOpen){Game._pendingXunPop=true;return;} // 主线弹窗未关：旬首处置等它关完再走
-    if(this.showFamilyArrivals(true))return;
     if(state.npcLife?.turn!==state.turn){npcLifePrepare();syncActionState()}
     if(state.openingWoo&&!state.openingWoo.done&&xunSerial(state.time)>Number(state.openingWoo.until))delete state.openingWoo; // 头一个月过去，没人来便不再补
     const schemeNotes=schemeTick(); // 暗流账：结上旬未应对的旧账、起新图谋（态度已在其中按真动作校正）

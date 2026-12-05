@@ -3189,7 +3189,7 @@ function npcLifeIssue(who,kind,text,related){
   const id=[state.turn||0,who,kind].join('/');
   if(book.news.some(item=>item.id===id))return;
   const privateSpy=kind.startsWith('眼线/');
-  book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(!privateSpy&&book.finished===state.turn)});
+  book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.briefingReadTurn===(state.turn||0)||(!privateSpy&&book.finished===state.turn))});
   if(!privateSpy)chronicleAdd(text); // 密报不进入公开纪事或宫中公报
 }
 function npcLifeBulletin(who,story,ending){
@@ -3429,7 +3429,7 @@ function npcLifeObservation(n){
   return {text:a.observed,serial:xunSerial(state.time)-elapsed};
 }
 function npcMoveBrief(){
-  const news=npcLifeReadyNews().map(row=>row.text);
+  const news=npcLifeReadyNews().filter(row=>!row.kind?.startsWith('眼线/')).map(row=>row.text);
   return news.length?'\n【宫中已公开】这些是已定的消息，可供演绎参考，勿另造原因或把私事写作公开：'+news.join('；'):'';
 }
 function mainLineSwitch(id){
@@ -6315,9 +6315,9 @@ function familyArrivals(h=state.familyHouse){
   if(!h)return [];
   const seen=new Set(palaceNoticeReceipts(state));
   return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
-    .map(({key,record,story,text})=>({record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
+    .map(({key,record,story,text})=>({key,record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
     .concat(h.mail.flatMap((m,i)=>m.arrived&&!m.rejected&&!m.read&&!m.notified
-      ?[{record:m,title:(h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
+      ?[{index:i,record:m,title:(h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
           receipt:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
     .filter(a=>!seen.has(a.receipt));
 }
