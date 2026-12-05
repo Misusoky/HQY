@@ -905,7 +905,10 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       ...(typeof x.allyVisit==='string'&&x.id?.startsWith?.('ally-visit-')&&Number.isInteger(x.work?.due)?{allyVisit:x.allyVisit}:{}),
       ...(x.id?.startsWith?.('dialogue-gift-')&&['give','receive'].includes(x.dialogueGift?.direction)&&typeof x.dialogueGift.npc==='string'&&typeof x.dialogueGift.item==='string'?
         {dialogueGift:{npc:x.dialogueGift.npc,direction:x.dialogueGift.direction,item:x.dialogueGift.item.slice(0,46)}}:{}),
-      ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{actor:x.dialogueTask.actor,npc:x.dialogueTask.npc}}:{}),
+      ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{
+        actor:x.dialogueTask.actor,npc:x.dialogueTask.npc,
+        ...(x.dialogueTask.kind===FACTION_INVITATION_REPLY?{kind:FACTION_INVITATION_REPLY}:{})
+      }}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
@@ -932,6 +935,7 @@ function applyPendingPatch(patch){
   }
   for(const x of add){
     const text=pendText(x).trim();
+    if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
     const item=pendingExact(x);
     const tracked=(state.pending||[]).some(row=>(row.dialogueTask||row.dialogueGift||row.allyVisit)&&pendingSimilar(pendText(row),text));
     if(text&&!tracked&&!dialogueTaskManaged(item)&&!item?.dialogueTask&&!gone.has(item)&&!/当票|赎当|已逾期/.test(text))addPending(x);
@@ -2783,7 +2787,7 @@ function joinFaction(f){ // 自动加入：把主控记进该系成员（须位�
   return true;
 }
 function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／自立
-  if(!state)return null;
+  if(!state||factionInvitationReplyPending(state))return null; // 已承诺亲自答复，等玩家表态。
   const me=state.protagonist;if(!me)return null;
   if(protagonistFactionOf(state))return null;
   for(const f of (state.factions||[])){ // 1. 自动加入：与某派系关系值≥50，且位份不高于其领袖
@@ -3526,6 +3530,14 @@ function dialogueGiftStock(text){
   return null;
 }
 // 对话只提交对待办的建议。每个请求拿自己的编号快照，只认本轮已呈现的证据。
+const FACTION_INVITATION_REPLY='faction-invitation-reply';
+const FACTION_REPLY_WORDS=/(?:答[复覆]|回[话信覆复音]|回.{1,7}(?:一句|一声)|给.{0,12}(?:准[话信]|一句话|一个答复)|回禀|禀明)/;
+function factionInvitationReplyTopic(text){
+  return FACTION_REPLY_WORDS.test(text)&&/入系|派系.{0,8}(?:邀|拉拢)|(?:邀|拉拢).{0,12}(?:派系|入系|一系|投靠)|(?:投靠|加入).{0,12}(?:一系|派系|邀)/.test(text);
+}
+function factionInvitationReplyPending(s){
+  return (s.pending||[]).some(row=>row.dialogueTask?.kind===FACTION_INVITATION_REPLY);
+}
 function dialogueTaskManaged(x){return !!(x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.who,...(ctx?.cast||[])].map(canonicalSceneWho).filter(Boolean));
@@ -3547,15 +3559,16 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null){
   return (review?'\n【收场必做：整场待办审查】逐条看下附的全部实况，再对照现有待办。必须返回顶层 taskUpdates 数组；没有变化明确填 []。比较起初的意向和最后的实际进度，已登记只更新或办结，最后撤回的承诺不要重新登记；只引用已发生的原文，不能引用你接下来写的收场辞。寒暄':
     '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄')+ '、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（普通轮最多两条；收场最多八条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
     '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
-    '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、退系和投靠沿用专门结算，不另记通用待办。不要用这个字段修改任何数值。'+
+    '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、实际商议让 NPC 退系或转投主控沿用专门结算。不要用这个字段修改任何数值。'+
+    (review?'\n【主控答复入系邀请】NPC 当面邀主控入系，主控亲口承诺稍后给答复，且直到散场仍未答复或撤回，必须在 taskUpdates 只记一条 {op:"add",kind:"faction-invitation-reply",topic:"答复某人入系邀请",npc:"邀请者的在册称谓",actor:"player",next:"亲自答复入系邀请",source:"player",quote:"主控承诺回话的完整原话"}。即使承诺在开头、末几轮在闲聊也要找出来。「容我考虑」只有犹豫；「过几天我自会给姐姐一个准信」是承诺回话。没承诺、当场已答复或最后作罢则不记。保留原话中的日数，省略 wait。不能把答复承诺当成接受邀请，不改派系成员，不另写 statePatch.pending、todo 或新剧情。':'')+
     (review?'整场实况（按时序）：'+JSON.stringify(review):storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
 const TASK_NO_PROOF=/听说|据说|传闻|听人说|听闻|也许|或许|大概|未必|恐怕|再说吧|再议吧|以后再议|有空再|得空再|回头再说|暂且不论|不知能否/;
 const TASK_STILL_WAITING=/尚未|还没|还未|未到|未办|未送|没送|没收到|等.{0,10}(?:回话|答复|来报)|将要|将会|明日.{0,10}(?:送|办|去|再|交)|[改择]日.{0,10}(?:送|办|去|再|交)|备好.{0,12}(?:再|才|待|让|叫|去)|(?:若是|倘若|倘使|如果|要是)|不知是否/;
-function dialogueTaskProof(v,rows){
+function dialogueTaskProof(v,rows,minLength=5){
   const q=typeof v.quote==='string'?v.quote.trim():'';
-  if(q.length<5||q.length>180||!['player','say','act','narr'].includes(v.source)||TASK_NO_PROOF.test(q))return null;
+  if(q.length<minLength||q.length>180||!['player','say','act','narr'].includes(v.source)||TASK_NO_PROOF.test(q))return null;
   const cuts=t=>t.match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[];
   const key=t=>String(t).trim().replace(/[。！!？?；;“”「」]+$/,'').replace(/^[“”「」]+/,'').trim();
   for(const row of rows){
@@ -3576,17 +3589,24 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
   const clean=(x,n)=>typeof x==='string'?npcLifeText(x,n):'';
   for(const v of p.taskUpdates.slice(0,fullReview?8:2)){
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly)continue;
-    const proof=dialogueTaskProof(v,rows);
-    if(!proof)continue;
     const existing=refs.get(v.id);
     if(v.op!=='add'&&!(s.pending||[]).includes(existing))continue;
     if(v.op==='add'&&v.id!=null&&v.id!=='')continue;
-    const topic=v.op==='add'?clean(v.topic,48):pendText(existing),next=clean(v.next,90);
-    const actor=['player','npc'].includes(v.actor)?v.actor:'';
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||canonicalSceneWho(v.npc);
+    const proposed=clean(v.topic,48),step=clean(v.next,90);
+    const invitation=existing?.dialogueTask?.kind===FACTION_INVITATION_REPLY||
+      v.op==='add'&&(v.kind===FACTION_INVITATION_REPLY||factionInvitationReplyTopic(proposed+' '+step));
+    const proof=dialogueTaskProof(v,rows,invitation&&v.op!=='done'?4:5);
+    if(!proof)continue;
+    if(invitation&&v.op!=='done'&&(proof.type!=='player'||!FACTION_REPLY_WORDS.test(proof.quote)||
+      /不(?:会|必|再|想|愿|肯).{0,6}(?:答[复覆]|回[话信覆复音])/.test(proof.quote)))continue;
+    const topic=v.op!=='add'?pendText(existing):invitation?'答复'+npcLifeName(npc,s)+'入系邀请':proposed;
+    const next=invitation?'亲自答复入系邀请':step;
+    const actor=invitation?'player':['player','npc'].includes(v.actor)?v.actor:'';
     if(v.op==='add'){
+      if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc)))continue;
       if(s.openingRoute?.letterRulesSubmitted&&heqinCharterTask({t:topic,next},s))continue;
-      if(/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
+      if(!invitation&&/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
       if(!topic||!next||!actor||!npc||!Object.hasOwn(s.npcs||{},npc)||!said.has(npc)||
         proof.who&&proof.who!==npc||proof.type==='narr'||
         /^(?:再议|等等|另议|回头再说|之后再看)$/.test(next))continue;
@@ -3667,7 +3687,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
       (s.pending??=[]).push(row);
     }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote)continue;
-    row.dialogueTask={actor,npc};row.touch=turn;
+    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc};row.touch=turn;
     row.work={...row.work,next,note:proof.quote,due};
     events.push({op:v.op,row,topic});
   }

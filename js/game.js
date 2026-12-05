@@ -415,6 +415,7 @@ function applyPatch(patch,castSet){
           const meName=String((state.protagonist||{}).name||'').trim();
           const wasMember=!!meName&&(f.members||[]).includes(meName); // 主控已入这一系：模型回写成员时不得把她挤掉
           const known=new Set([...Object.keys(state.npcs||{}).map(id=>((state.npcs[id]||{}).name||id)),...Object.keys(state.relationships||{})]);
+          if(factionInvitationReplyPending(state))known.delete(meName);
           // 对话派系待办由本人台词结算；普通场景回写不能抢跑或把刚退系的人塞回去。
           const protectedNpc=id=>id&&(state.npcs[id]?.factionTalkSettled||
             state.pending?.some(row=>row.factionTalk?.npc===id));
