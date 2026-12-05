@@ -761,6 +761,16 @@ const UI={
     return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
+  pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
+    const value=$('input[name="intrigueGoalChoice"]:checked')?.value;
+    return value==='custom'?$('#intrigueGoal')?.value||'':INTRIGUE_GOAL_CHOICES[Number(value)]?.title||'';
+  },
+  toggleIntrigueCustom(on){
+    const wrap=$('#intrigueCustom');
+    if(!wrap)return;
+    wrap.hidden=!on;
+    if(on)$('#intrigueGoal')?.focus();
+  },
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
@@ -770,9 +780,12 @@ const UI={
         <div class="sec"><div class="sec-cap">眼线所见</div><div class="sheet-note">${esc(fact)}<br>这是主控掌握的见闻，不等于已经当众查实。</div></div>
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
-        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:'<input id="intrigueGoal" class="inp" maxlength="48" placeholder="例如：让她撤回对晚晴的指控">'}
+        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
+          ${INTRIGUE_GOAL_CHOICES.map((choice,i)=>`<label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" value="${i}" onchange="UI.toggleIntrigueCustom(false)"><span>${esc(choice.title)}</span></label>`).join('')}
+          <label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" value="custom" onchange="UI.toggleIntrigueCustom(true)"><span>自己定</span></label>
+          <div id="intrigueCustom" hidden><input id="intrigueGoal" class="inp" aria-label="自定布局目标" maxlength="48" placeholder="例如：让她撤回对晚晴的指控"></div>`}
         <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
-        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',document.querySelector('#intrigueGoal')?.value)">布局</button></div>
+        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不再用这个把柄</button></div>`;
     }
     const work=item.work;

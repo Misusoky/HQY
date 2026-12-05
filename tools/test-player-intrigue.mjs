@@ -86,3 +86,32 @@ test('点布局只调用一次生成开场，锁定目标，忽略开场顺手�
   assert.equal(run('Object.keys(notes[1].p.statePatch).length'),0);
   assert.equal(run('notes[1].local.intrigue.npc'),'王贵妃');
 });
+
+test('给她点难堪只按实际当众落了面子结算，不把私下发火或空口描述算赢',()=>{
+  const {run}=fixture();putLead(run);
+  run(`sceneCtx.intrigue.goal='给她点难堪';
+    const awkward='王贵妃当着席上众人的面向你赔礼。';
+    const upset='王贵妃脸色骤变，起身便走。';
+    const judge=(text,lines)=>schemeSettlementResult({schemeOutcome:'win',schemeEvidence:text,narrative:text},lines,sceneCtx.intrigue);
+  `);
+  assert.equal(run("judge(awkward,[{who:'narr',text:awkward}])"),'win');
+  assert.equal(run("judge(upset,[{who:'narr',text:upset}])"),'pending');
+  assert.equal(run("judge(awkward,[{who:'me',text:awkward}])"),'pending');
+  assert.equal(run('judge(awkward,[])'),'pending');
+  assert.equal(run("judge(awkward,[{who:'narr',text:'听说'+awkward}])"),'pending');
+  assert.match(run('intrigueVerdictPrompt(sceneCtx.intrigue)'),/私下发火.*不算/);
+});
+
+test('旧布局固定目标照旧，新布局能选预设、也能选自己定',()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/ui.js','utf8'));
+  run(`state.turn=7;const lead=createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)});`);
+  assert.match(run("UI.sheetPendingDetail(pendingKey(lead))"),/给她点难堪[\s\S]*逼她当面让一步[\s\S]*自己定/);
+  get('input[name="intrigueGoalChoice"]:checked').value='0';
+  assert.equal(run('UI.pendingIntrigueGoal()'),'给她点难堪');
+  get('input[name="intrigueGoalChoice"]:checked').value='custom';
+  get('#intrigueGoal').value='让她把那封信还给我';
+  assert.equal(run('UI.pendingIntrigueGoal()'),'让她把那封信还给我');
+  run("lead.spyLeverage.goal='之前选的目标'");
+  assert.doesNotMatch(run("UI.sheetPendingDetail(pendingKey(lead))"),/type="radio"/);
+});

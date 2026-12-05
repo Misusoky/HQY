@@ -1689,6 +1689,12 @@ function schemeOutcomeText(result){return result==='win'?'对方布置败露':(r
 function schemeSettlementRows(lines){
   return (lines||[]).filter(r=>r&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
 }
+const INTRIGUE_GOAL_CHOICES=[
+  {title:'给她点难堪',rule:'目标是在有旁人在场时让她失了面子：她确实当众道歉、改口，或因被逼得无话可答而退席。私下发火、脸色难看、普通离开都不算。'},
+  {title:'逼她当面让一步',rule:'目标是让她就这件事实际让步：此刻撤回、交还、放人或叫停正在做的事。私下让步也算，只说改日商量不算。'}
+];
+function intrigueGoalRule(goal){return INTRIGUE_GOAL_CHOICES.find(choice=>choice.title===goal)?.rule||''}
+const INTRIGUE_PUBLIC_EMBARRASSMENT=/(?:当众|当着[^。！？；]{1,14}(?:的面|面前)|在[^。！？；]{1,12}面前)[^。！？；]{0,20}(?:认错|赔礼|道歉|改口|收回了方才[^。！？；]{0,8}话)|(?:被问得|被驳得|逼得)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,16}(?:众目睽睽下退席|当众退席|在众人面前退席)|(?:当众|在众人面前)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,15}(?:退席|拂袖而去|离席)/;
 function schemeSettlementResult(p,lines,intrigue=null){
   const result=String(p?.schemeOutcome||'').toLowerCase();
   const quote=typeof p?.schemeEvidence==='string'?p.schemeEvidence.trim():'';
@@ -1703,11 +1709,14 @@ function schemeSettlementResult(p,lines,intrigue=null){
     draw:/(?:已拦住|当场拦下|确实挡住)[^。！？；]{0,18}(?:呈报|扣押|搜查|搜宫|处分|带走)|(?:证物|匣子|步摇)[^。！？；]{0,18}(?:证实并非|查明并非|原物归还|还给了你)/
   };
   if(/(?:并未|尚未|还没|没有|未能|不能|不曾|恐怕|难说|兴许|可能|差点|只怕|要是|倘若|假如|如果|若是|若真|等到|待到|等查|待查|还需|再议|今后|改日)/.test(quote))return 'pending';
-  if(!forms[result].test(quote))return 'pending';
+  const form=result==='win'&&intrigue?.goal===INTRIGUE_GOAL_CHOICES[0].title?INTRIGUE_PUBLIC_EMBARRASSMENT:forms[result];
+  const calledOff=result==='win'&&intrigue?.goal===INTRIGUE_GOAL_CHOICES[1].title&&/(?:当面|当场|即刻|已经)[^。！？；]{0,16}(?:叫停|放了人|放人离开)|(?:吩咐|命|叫)[^。！？；]{0,16}(?:撤人|停手)[^。！？；]{0,14}(?:已经|这就|随即|当即)/.test(quote);
+  if(!form.test(quote)&&!calledOff)return 'pending';
   const qualifying=rows.some(row=>{
     const text=String(row.text||'');
     const at=text.indexOf(quote);
     if(at<0)return false;
+    if(result==='win'&&intrigue?.goal===INTRIGUE_GOAL_CHOICES[0].title&&row.who==='npc'&&row.name&&!sameNpcName(row.name,intrigue.npc))return false;
     const lead=text.slice(0,at).split(/[。！？；]/).at(-1)||'';
     return !/(?:听说|听闻|传闻|并未|不曾|尚未|还没|不是|没有|不能|若|倘|如果|要是|等查|待查|须先)/.test(lead);
   });
@@ -1735,7 +1744,7 @@ function settleIntrigueImpact(p,lines,{attacker,defender},result){
 }
 function intrigueVerdictPrompt(intrigue){
   return intrigue
-    ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，私下让步也算，不能换目标。不认仅答应改日再议。draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
+    ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
     : '这是 NPC 对主控发难，攻方是对手，守方是主控。win 是前文已经查实或有人承认她的布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是对方得手，处罚或损失已经执行；其余用 pending。';
 }
 function shelveOrdinaryScheme(sc,at=xunSerial(state.time)){

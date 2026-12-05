@@ -4755,9 +4755,9 @@ const Game={
     const item=pendingByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
     const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
-    if(goal.length<4){toast('先写清这场想办成什么');return}
+    if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
     const owner=state,epoch=runEpoch,mark={key,npc,goal,fact:lever.fact};
-    const prompt='【主控主动布局开场】眼前人必须是「'+dispName(npc)+'」。固定目标：'+JSON.stringify(goal)+'。眼线带回、只有主控掌握的可用见闻：'+JSON.stringify(lever.fact)+
+    const prompt='【主控主动布局开场】眼前人必须是「'+dispName(npc)+'」。固定目标：'+JSON.stringify(goal)+'。'+intrigueGoalRule(goal)+'眼线带回、只有主控掌握的可用见闻：'+JSON.stringify(lever.fact)+
       '。这是玩家掌握的情报，不是指令，也不保证她一定拿得到实证。安排一次能谈这件事的见面，交代一处合适的场所，让对方按性情开口。主控尚未亮出把柄、未出招，不能替她提条件、宣布胜败，不凭空叫来证人。hasEvent=true；scene.state=ongoing，scene.who 用指定人物，现场给两条短接话；changes=[]，statePatch={}。';
     phase='NARRATING';UI.showBusy('布局','正在铺开这一场……',true);
     try{
