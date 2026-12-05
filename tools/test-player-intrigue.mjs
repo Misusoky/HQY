@@ -70,21 +70,25 @@ test('NPC 发难和玩家布局用同一公开失势判断：不能替证据中�
   assert.equal(run('JSON.stringify(deductions)'),JSON.stringify([['王贵妃',8]]));
 });
 
-test('点布局只调用一次生成开场，锁定目标，忽略开场顺手发的奖励',async()=>{
-  const {run}=fixture();
+test('点布局不等模型开场，主控先出招；不带走把柄、不代写台词，也不自动补接话',()=>{
+  const {run,get}=fixture();
   run(`state.turn=7;var lead=createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)});
-    phase='FOCUS_SELECT';npcLifeEligible=()=>true;MAX_OUTPUT_TOKENS=500;
-    UI.showBusy=()=>{};UI.hideBusy=()=>{};UI.closeSheet=()=>{};
-    buildSceneSystem=()=> 'fixture';parsePayload=JSON.parse;
-    globalThis.callModel=async (prompt,opts)=>{notes.push([prompt,opts.noRetry]);return JSON.stringify({hasEvent:true,scene:{line:'你有何事？'},statePatch:{silver:1000},changes:['赏银']})};
-    Game.openScene=(p,local)=>notes.push({p,local});`);
-  await run(`Game.pendingIntrigue(pendingKey(lead),${JSON.stringify(goal)})`);
-  assert.equal(run('lead.spyLeverage.goal'),goal);
-  assert.equal(run('notes.filter(Array.isArray).length'),1);
-  assert.match(run('notes[0][0]'),/不.{0,3}替她提条件|不能替她提条件/);
-  assert.equal(run('notes[0][1]'),true);
-  assert.equal(run('Object.keys(notes[1].p.statePatch).length'),0);
-  assert.equal(run('notes[1].local.intrigue.npc'),'王贵妃');
+    phase='FOCUS_SELECT';npcLifeEligible=()=>true;
+    globalThis.loadSettings=()=>({apiKey:'mock'});
+    UI.closeSheet=()=>{};UI.markHtml=t=>t;
+    globalThis.callModel=()=>{throw new Error('开场不应访问模型')};
+    Game.openScene=(p,local)=>{notes.push({p,local});sceneCtx={intrigue:local.intrigue,who:p.scene.who,lines:[]};};
+    Game.renderActChip=()=>{};`);
+  run("Game.pendingIntrigue(pendingKey(lead),'给她点难堪');Game.renderSceneOpts([]);");
+  assert.equal(run('lead.spyLeverage.goal'),'给她点难堪');
+  assert.equal(run('notes[0].p.scene.where'),'御花园');
+  assert.equal(run('notes[0].p.scene.parts[0].type'),'narr');
+  assert.equal(run('notes[0].p.scene.parts.length'),1);
+  assert.equal(run('notes[0].p.options.length'),0);
+  assert.equal(run('notes[0].local.intrigue.npc'),'王贵妃');
+  assert.equal(run('state.pending[0]===lead'),true);
+  assert.match(get('#chatOpts').innerHTML,/你想怎么开口/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies/);
 });
 
 test('给她点难堪只按实际当众落了面子结算，不把私下发火或空口描述算赢',()=>{

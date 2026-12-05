@@ -750,10 +750,12 @@ const UI={
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
     const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
+    const approach=currentFactionApproach();
+    const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
     const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
-      +group('待办',pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
+      +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +group('长远目标',rowsOf('long')||'<div class="sheet-note">暂无长远目标。</div>');
   },
   questCaseArchiveHtml(){
@@ -773,6 +775,12 @@ const UI={
   },
   sheetPendingDetail(key){
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    if(key==='faction-approach'){
+      const offer=currentFactionApproach();
+      if(!offer)return back+'<div class="sheet-note">此人已不再候你的答复。</div>';
+      return back+`<div class="sec"><div class="nd-nm">${esc(dispName(offer.npc))}愿来投靠</div><div class="sheet-note">${esc(offer.note)}${esc(turnDateLabel(offer.until)||'')||''}之前可答复。</div></div>
+        <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
+    }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     if(item.spyLeverage){
       const {npc,fact,goal}=item.spyLeverage;
@@ -781,8 +789,8 @@ const UI={
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
         ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
-          ${INTRIGUE_GOAL_CHOICES.map((choice,i)=>`<label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" value="${i}" onchange="UI.toggleIntrigueCustom(false)"><span>${esc(choice.title)}</span></label>`).join('')}
-          <label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" value="custom" onchange="UI.toggleIntrigueCustom(true)"><span>自己定</span></label>
+          ${INTRIGUE_GOAL_CHOICES.map((choice,i)=>`<label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="${i}" onchange="UI.toggleIntrigueCustom(false)"><span>${esc(choice.title)}</span></label>`).join('')}
+          <label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="custom" onchange="UI.toggleIntrigueCustom(true)"><span>自己定</span></label>
           <div id="intrigueCustom" hidden><input id="intrigueGoal" class="inp" aria-label="自定布局目标" maxlength="48" placeholder="例如：让她撤回对晚晴的指控"></div>`}
         <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
         <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
@@ -1340,14 +1348,15 @@ const UI={
   },
   showPalaceNews(entries,letters=[]){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
-    const palace=entries.filter(row=>!row.kind?.startsWith('眼线/'));
+    const palace=entries.filter(row=>!privateCourtNews(row.kind));
+    const approaches=entries.filter(row=>row.kind==='派系/来意');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
-      +section('眼线密报',list(spies)));
+      +section('眼线密报',list(spies))+section('私下递话',list(approaches)));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },

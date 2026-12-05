@@ -1234,8 +1234,13 @@ function schemeHostReluctant(s,who){
   const rel=links[who]??links[n.name]??links[n.realName];
   const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
   if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
-  return rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&
-    rankScoreOf(rank)<=rankScoreOf(me.rank);
+  if(rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
+  const gap=rankScoreOf(me.rank)-rankScoreOf(rank),fear=Number(me.attributes?.['忌惮'])||0;
+  const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
+    (f.leader===who||(f.members||[]).some(v=>v===who||v===n.name||v===n.realName))&&Number(f.power)>=50);
+  const desperate=rel?.type==='仇恨'&&(Number(rel.value)||0)<=-65;
+  return gap>=4&&fear>=65&&!backing&&!desperate; // 有靠山或死仇可以冒险，但演绎仍须守当面的礼数
+
 }
 function sceneConflictContinuity(s,who='',authorized=false){
   const aid=who?schemeHostReluctant(s,who):false;
@@ -1246,7 +1251,7 @@ function sceneConflictContinuity(s,who='',authorized=false){
   return '\n【冲突连续性】旧案不换个人再演一遍。若提已发生的发难，须承认上次结果；只有现场已给出的新证据或具体新利害才可推进，不得捏造。'+
     (authorized?'本场可演前端指定的那件冲突，但不能把已处理过的文书、扣信、对份例换个角色当新案。必要时用同一类手段的全新事件。':
       '普通来访、闲聊、同路与调停不是发难入口；没有明确敌对事件时，不把来访者写成挟人递话、替别人审问、拿旧事逼主控。')+
-    (aid&&!authorized?'此人与主控已有至少30好感，位份不占优且主控有威势：若无已记录的新过节，把态度落实为尊重、给退路或平等商量，不得凭空加威胁。':'')+
+    (aid&&!authorized?'此人没有足够理由当面与主控为难：若无已记录的新过节，把态度落实为尊重、给退路或平等商量，不得凭空加威胁。':'')+
     ([...closed,...recent].length?'\n已处理的旧事（仅用于连续性，不等于眼前人物亲知）：'+[...closed,...recent].join('；'):'');
 }
 function sameSchemeActor(s,a,b){
@@ -1256,6 +1261,14 @@ function sameSchemeActor(s,a,b){
     Object.keys(s.npcs||{}).some(id=>aliases(id).includes(a)&&aliases(id).includes(b));
 }
 function ordinaryScheme(sc){return sc&&!sc.mainLine&&!sc.supply}
+function cancelDeadSchemeActor(sc){
+  const n=state.npcs?.[sc.who]||Object.values(state.npcs||{}).find(n=>n&&(n.name===sc.who||n.realName===sc.who));
+  if(!n||!(n.dead||n.alive===false||/已故|病逝|薨|殁/.test(n.health||'')))return false;
+  sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
+  const row=(state.plots||[]).find(p=>p.id===sc.id||p.schemeId===sc.id);
+  if(row){row.stage='已作废';row.note='发难人已故，原来这一手不再发生。';}
+  return true;
+}
 function schemeActorLastScene(s,who,except){
   let last=-Infinity;
   for(const other of s.schemes||[]){
@@ -1362,7 +1375,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   if(meta.tickTurn===turn)return notes;
   meta.tickTurn=turn;
   for(const sc of (state.schemes||[])){
-    if(!sc||sc.stage==='已了'||sc.done)continue;
+    if(!sc||sc.stage==='已了'||sc.done||cancelDeadSchemeActor(sc))continue;
     if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){shelveOrdinaryScheme(sc,sc.pausedAt);continue}
     if(sc.supply){advanceSupplyCase(sc,now);continue}
     if(sc.stage==='发难'&&sc.firedTurn!=null&&turn>sc.firedTurn){ // 发难当旬没应对：过了这旬就真扣
@@ -1566,7 +1579,7 @@ function schemeFireLine(sc){
   const t=SCHEME_TARGET_TEXT[sc.target]||sc.target;
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
   return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}${sc.pausedAt!=null?'此前这同一件事已经当面交锋过，但没有定论；续演这次的新动作，不把上一次的发难从头再演。':''}
-本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。若本旬逢节宴，就在宴上发作。
+本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。位份远低于主控的人若有靠山或死仇仍可出手，但当面依礼问安和称呼，须说明她此次倚仗何人、何权或何实据；没授权不得写她能审问、传令或处分上位者。若本旬逢节宴，就在宴上发作。
 给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若确实败了才落损失：${schemeCostText(sc)}；若确实查实她的布置才算败露。未见后果就暂不定输赢。`;
 }
 function schemeBellLine(sc){
@@ -1575,7 +1588,7 @@ function schemeBellLine(sc){
 function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前端交出本轮要发难的图谋
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
-    if(!sc||sc.stage==='已了'||sc.done||sc.supply)continue;
+    if(!sc||sc.stage==='已了'||sc.done||sc.supply||cancelDeadSchemeActor(sc))continue;
     if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){
       shelveOrdinaryScheme(sc,sc.pausedAt);
       continue;
@@ -2283,7 +2296,7 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   recalcFactionPower(state);
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
-  if((state.turn||0)<(meta.graceTurn||0))return null; // 初入宫缓冲：先让玩家认路
+  if((state.turn||0)<(meta.graceTurn||0)||courtAftermathActive(state)?.turn===state.turn)return null; // 初入宫或猝逝当旬先让过正事
   for(const f of state.factions)if(f.stepNow!=null&&Number(f.stepNow)!==now){ // 上旬那一步已经演过：按结局升降升级计数，再清掉
     const last=String(((f.notes||[]).slice(-1)[0]||{}).text||'');
     if(/挫败|败露|化解|自证|洗清|拆穿|驳倒|夺回|翻回|现形|没成|落空/.test(last))f.esc=0;
@@ -2444,8 +2457,48 @@ function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／�
   }
   return null;
 }
+function factionApproachCandidate(id,own,s=state){
+  const n=s.npcs?.[id];
+  if(!n?.known||!npcLifeEligible(id,n)||npcLifeRestricted(n)||rankTitleOf(n.rank)==='皇后')return false;
+  if(rankScoreOf(s.protagonist?.rank)-rankScoreOf(n.rank)<2)return false;
+  const names=[id,n.name,n.realName].filter(Boolean);
+  if((s.factions||[]).some(f=>!f.defunct&&(names.includes(f.leader)||(f.members||[]).some(m=>names.includes(m)))))return false;
+  if(n.faction&&(s.factions||[]).some(f=>!f.defunct&&f.name===n.faction))return false;
+  const rel=names.map(name=>s.relationships?.[name]).find(v=>v!=null);
+  return rel?.type!=='仇恨'&&(Number(rel?.value??rel)||0)>=0&&
+    (own.members||[]).length<12;
+}
+function currentFactionApproach(s=state){
+  const offer=s?.npcLife?.factionApproach,own=s&&protagonistFactionOf(s);
+  if(!offer||!own||!own.player||own.name!==offer.faction||(s.turn||0)>offer.until||!factionApproachCandidate(offer.npc,own,s))return null;
+  return offer;
+}
+function tickFactionApproach(){
+  const own=protagonistFactionOf(state),turn=state.turn||0,book=npcLifeBook();
+  if(currentFactionApproach())return;
+  if(book.factionApproach)delete book.factionApproach;
+  if(!own?.player||(Number(state.protagonist?.attributes?.['忌惮'])||0)<65||courtAftermathActive(state)||turn-(book.lastFactionApproach??-99)<4)return;
+  const ids=palaceConsortIds(state).filter(id=>factionApproachCandidate(id,own,state)&&turn-(state.npcs[id].lastFactionOffer??-99)>=12);
+  ids.sort((a,b)=>(factionRelValue(b,state)||0)-(factionRelValue(a,state)||0));
+  const id=ids[0];if(!id)return;
+  const note=normalizePersona(state.npcs[id].profile?.traits).some(t=>/胆怯|谨慎|怯懦/.test(t))
+    ?'她想求个照应，又不愿先在人前表态。':'她愿在人前与你同进退，换你在她遇事时照应一二。';
+  book.factionApproach={npc:id,faction:own.name,until:turn+3,note};
+  book.lastFactionApproach=turn;state.npcs[id].lastFactionOffer=turn;
+  npcLifeIssue(id,'派系/来意',dispName(id)+'私下递话，愿来投靠。可到「宫务 · 待办」答复。');
+}
+function resolveFactionApproach(accept){
+  const offer=currentFactionApproach();if(!offer)return '';
+  const own=protagonistFactionOf(state),n=state.npcs[offer.npc],name=dispName(offer.npc);
+  delete npcLifeBook().factionApproach;
+  if(!accept)return '已婉拒'+name+'。';
+  own.members=[...(own.members||[]),offer.npc];n.faction=own.name;
+  const text=name+'主动投靠，已加入'+own.name+'。';
+  own.notes=[...(own.notes||[]),{xun:fmtTime(),text}].slice(-4);
+  recalcFactionPower(state);chronicleAdd(text);return text;
+}
 function factionRivalryTick(){ // 派系互斗：两派之间自己起一场，写成一条传闻，主控可见、可插手
-  if(!state||!Array.isArray(state.factions))return null;
+  if(!state||!Array.isArray(state.factions)||courtAftermathActive(state)?.turn===state.turn)return null;
   const live=state.factions.filter(f=>f&&!f.defunct&&!f.player&&f.leader&&!(state.protagonist&&f.leader===state.protagonist.name));
   if(live.length<2)return null;
   const now=xunSerial(state.time);
@@ -3193,11 +3246,12 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
+function privateCourtNews(kind){return /^(?:眼线\/|派系\/)/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   const id=[state.turn||0,who,kind].join('/');
   if(book.news.some(item=>item.id===id))return;
-  const privateSpy=kind.startsWith('眼线/');
+  const privateSpy=privateCourtNews(kind);
   book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.briefingReadTurn===(state.turn||0)||(!privateSpy&&book.finished===state.turn))});
   if(!privateSpy)chronicleAdd(text); // 密报不进入公开纪事或宫中公报
 }
@@ -3218,7 +3272,7 @@ function npcLifeReadyNews(){
 }
 function npcLifeReadNews(entries){
   for(const row of entries){
-    if(row.kind?.startsWith('眼线/'))continue;
+    if(privateCourtNews(row.kind))continue;
     const n=state.npcs?.[row.who];
     if(!n)continue;
     if(n.known===false)unlockNpc(row.who,'听说');
@@ -3438,7 +3492,7 @@ function npcLifeObservation(n){
   return {text:a.observed,serial:xunSerial(state.time)-elapsed};
 }
 function npcMoveBrief(){
-  const news=npcLifeReadyNews().filter(row=>!row.kind?.startsWith('眼线/')).map(row=>row.text);
+  const news=npcLifeReadyNews().filter(row=>!privateCourtNews(row.kind)).map(row=>row.text);
   return news.length?'\n【宫中已公开】这些是已定的消息，可供演绎参考，勿另造原因或把私事写作公开：'+news.join('；'):'';
 }
 function mainLineSwitch(id){
@@ -4159,9 +4213,9 @@ function migrateEmperor(s){ // 旧档补恩宠账：知心按宠爱保守初值�
 function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注意力经济软约束；与剧情账并行，剧情额度紧张时降格"并账"
   const e=state.emperor;if(!e)return{lines:[],due:false};
   const openVows=(e.memories||[]).filter(m=>m.type==='约定'&&m.open&&m.xun&&m.xun!==fmtTime()); // 许在往旬、至今未了的约定（如"定戌时来"）：不许无声放过
-  const favor=Number((state.relationships&&state.relationships['皇帝']||{}).value)||0;
+  const favor=mlFavor(state);
   if(favor<40&&!openVows.length)return{lines:[],due:false}; // 恩宠未至：相处随缘，不查岗（但未了约定仍要交代）
-  const win=favor>=60?2:4; // 60—74与75以上：每1—2旬；40—59：每2—4旬
+  const win=emperorVisitInterval(state,favor);
   const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
   const stage=emperorStage(e.intimacy);
   const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.mainPub||ctx.skipDice||ctx.playerAct);
@@ -4174,9 +4228,9 @@ function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注�
   if(favor<40)return{lines,due}; // 恩宠未至：只催未了约定，不查相处节奏
   if(e.absence&&e.absence.reason){
     lines.push(`【恩宠账·搁置】不召见原因「${e.absence.reason}」已挂 ${Math.max(0,now-(typeof e.absence.since==='number'?e.absence.since:now))} 旬：本旬须推进——让主控可感知地接近缘由、化解误会，或任其发酵成剧情线；原因消除当旬恢复相处并写 statePatch["emperor.contact"]，不得无声揭过。`);
-  }else if(gap>win){
+  }else if(gap>=win){
     due=!busy;
-    lines.push(`${due?'【恩宠账·到期】':'【恩宠账·并账】'}已 ${gap} 旬未见有内容相处（上限 ${win} 旬）。${due?'本旬必须安排一场有内容的帝相处戏（召见、夜访、共膳、游园、书信往还皆可，须有具体内容，不得走赏赐过场），scene 或 narrative 呈现':'本旬剧情额度另有安排：相处戏并入本轮剧情（作该场戏的一部分或其后场），或至少在 narrative 写一段真实的相处或挂念'}，并经 statePatch["emperor.contact"] 记一句注记。若确不宜相见，给出主控可感知的世界内原因，写 statePatch["emperor.absence"]={reason,note}，并使之成为日后可追查消除的线头。`);
+    lines.push(`${due?'【恩宠账·到期】':'【恩宠账·并账】'}已 ${gap} 旬未见有内容相处（上限 ${win} 旬）。${due?'本旬必须安排一场有内容的帝相处戏（召见、夜访、共膳、游园、书信往还皆可，须有具体内容，不得走赏赐过场），scene 或 narrative 呈现':'本旬剧情额度另有安排：有自然时机才演真正相处；若只写挂念或传话，不能当已见面，不写相处注记，等有空再主动相见'}，${due?'确有相处才经 statePatch["emperor.contact"] 记一句注记。':''}若确不宜相见，给出主控可感知的世界内原因，写 statePatch["emperor.absence"]={reason,note}，并使之成为日后可追查消除的线头。`);
   }
   return{lines,due};
 }
@@ -4229,6 +4283,9 @@ function nightAloneWeight(){
   if((Number(state.world&&state.world.emperor&&state.world.emperor.age)||0)>=28)w+=0.2;
   return w;
 }
+function emperorVisitInterval(s,favor=mlFavor(s)){
+  return favor>=60?2:favor>=40&&(mlRankNow(s)>=rankScoreOf('妃')||mlIntimacy(s)>=35)?3:4;
+}
 function nightMeWeight(intent){
   const p=state.protagonist||{},at=p.attributes||{};
   const favor=Math.max(0,chamberFavor());
@@ -4239,6 +4296,15 @@ function nightMeWeight(intent){
   w*=0.9+charm/250;
   w*=chamberRankTier(p.rank);
   if(favor>=75)w*=1.15;
+  if(favor>=40){
+    const known=mlIntimacy(state);
+    w*=1+Math.min(0.35,known/200);
+    if(mlRankNow(state)>=rankScoreOf('妃')){
+      const last=(state.bedchamber?.log||[]).slice().reverse().find(row=>row.kind==='me');
+      const missed=Math.max(0,(state.turn||0)-(last?.turn??0)-3);
+      w*=1+Math.min(0.65,missed*0.13);
+    }
+  }
   if(intent&&intent.mode==='strive')w*=1.5;
   if(intent&&intent.mode==='strive'&&intent.paid)w*=1.12;
   return Math.max(0,w);
@@ -4574,9 +4640,9 @@ function resolveNight(prevTurn){
     report.kind='me';
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'){
-      const add=1+(Math.random()<0.35?1:0);
-      rel.value=Math.min(100,(Number(rel.value)||0)+add);
-      report.favor=add;
+      const before=Number(rel.value)||0,add=2+(Math.random()<0.35?1:0);
+      rel.value=Math.min(100,before+add);
+      report.favor=rel.value-before;
     }
     e.lastContact=xunSerial(state.time);
     e.absence=null;
@@ -5198,6 +5264,20 @@ function npcConceptionChance(n,turn){
   const effect=n.secretFormulaEffects?.fertility;
   return effect&&turn>=effect.start&&turn<effect.end?0.04:0.08;
 }
+function courtAftermathActive(s=state){
+  const m=s?.npcLife?.courtAftermath;
+  return m&&(s.turn||0)<=m.until?m:null;
+}
+function courtAftermathBrief(s=state){
+  const m=courtAftermathActive(s);if(!m)return '';
+  return '\n【六宫猝逝余波】'+m.names.join('、')+'猝然身故，宫中正在料理后事，太医奉命复核。此事已公开，死因没有定论。按亲疏和立场来写：旧交可以哀伤，旧部怕没有去处，旁人暂敛锋芒。只有与本轮相关时带出，不把每场都写成查案，更不能凭先前口角、传闻或后台数据就认定主控是凶手。';
+}
+function recordCourtDeath(id){
+  const turn=state.turn||0,book=npcLifeBook(),name=npcLifeName(id);
+  const prior=book.courtAftermath?.turn===turn?book.courtAftermath.names:[];
+  book.courtAftermath={turn,until:turn+1,names:[...new Set([...prior,name])]};
+  npcLifeIssue(id,'身故',name+'猝然身故。六宫暂收宴乐，宫里开始料理后事，太医奉命复核；死因未定，旧部暂观风向。');
+}
 function tickHiddenFormulaEffects(){
   const turn=Number(state.turn)||0;
   for(const [id,n] of Object.entries(state.npcs||{})){
@@ -5216,7 +5296,7 @@ function tickHiddenFormulaEffects(){
         if((factionNpc(f.leader)||state.npcs[f.leader])===n)f.defunct=true;
         pruneFactionMembers(f,state);
       }
-      npcLifeIssue(id,'身故',npcLifeName(id)+'猝然身故，六宫闻讯。');
+      recordCourtDeath(id);
       continue;
     }
     const weak=effects.weak;

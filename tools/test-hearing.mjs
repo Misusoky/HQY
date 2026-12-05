@@ -411,7 +411,7 @@ test('同阶熟人且畏惧主控时，已埋但未发动的普通暗流自行�
     state.plots=[{id:'old',title:'旧信',note:'原指控已处理',stage:'已兑现'},{id:'hold',stage:'进行中'}];
     state.schemes=[{id:'hold',who:'冯贤妃',stage:'布子',clueAt:10,fireAt:12,method:'rumor'}];
     guardOn=()=>false;`);
-  assert.match(run("sceneConflictContinuity(state,'冯贤妃')"),/至少30好感.*旧信：原指控已处理/s);
+  assert.match(run("sceneConflictContinuity(state,'冯贤妃')"),/没有足够理由当面.*旧信：原指控已处理/s);
   assert.equal(run('adjudicateSchemes(12).fire.length'),0);
   assert.equal(run('state.schemes[0].result'),'stood-down');
   assert.equal(run('state.plots[1].stage'),'已作废');

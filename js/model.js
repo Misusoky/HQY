@@ -275,7 +275,7 @@ function buildSystem(focusMsg,kind){
   const sys=buildStaticSystem(kind)+heqinRouteBrief(state)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
-    +dowagerContinuityBrief(state)
+    +dowagerContinuityBrief(state)+courtAftermathBrief(state)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
     +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
@@ -387,7 +387,7 @@ function buildSettleMessages(userMsg){
       +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
       +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
-        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由；若他回应过题款，就记他真正接住的那层意思，别只记「受赠」。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
+        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由；若他回应过题款，就记他真正接住的那层意思，别只记「受赠」。普通问安仍不加宠爱；若本场实际出现帝主动袒护、明确破例、兑现约定或因主控的言行而明显改变态度，可按分量加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，也不重复计夜账或刚结算的礼物。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
       '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
@@ -497,7 +497,7 @@ function buildSceneSystem(who,interaction=false){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
+  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')

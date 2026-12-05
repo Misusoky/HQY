@@ -2402,7 +2402,7 @@ const Game={
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
-    autoFactionSync();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
+    autoFactionSync();tickFactionApproach();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
     npcLifePrepare();
     syncActionState();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
@@ -2743,14 +2743,15 @@ const Game={
     const meta=ensurePlotMeta();
     const e=state.emperor;
     const favor=mlFavor(state); // 帝的存档键可能是「皇帝」，也可能是本名
-    const win=favor>=60?2:4;
+    const win=emperorVisitInterval(state,favor);
     const now=xunSerial(state.time);
     const gap=now-(typeof(e&&e.lastContact)==='number'?e.lastContact:now);
     const graceOk=(meta.graceTurn||0)<=(state.turn||0);
     const noOther=!adj.stale.length&&!adj.pendStale.length&&!fest&&!schemeHit&&!dueNow.length; // 发酵/节宴/暗流/到期引线在账：来客让路
-    const baseOk=graceOk&&favor>=40&&!!e&&!e.absence&&gap>=1;
+    const baseOk=graceOk&&favor>=40&&!!e&&!e.absence&&gap>=1&&meta.visitThisTurn!==state.turn;
     const clearOk=baseOk&&noOther;
-    if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<(gap>win?EMPEROR_VISIT_OVERDUE:emperorVisitChance(favor))} // 一旬一骰，同旬重复调用不重复掷；恩宠越高越常来
+    if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<emperorVisitChance(favor)}
+    if(baseOk&&gap>=win){if(clearOk)meta.visitHit=true;else meta.visitPending=true} // 一旬一骰，同旬重复调用不重复掷；恩宠越高越常来
     let visitHit=false;
     if(clearOk&&(meta.visitHit||meta.visitPending)){visitHit=true;meta.visitHit=false;meta.visitPending=false}
     else if(!clearOk&&meta.visitHit){meta.visitPending=true;meta.visitHit=false}
@@ -3753,6 +3754,7 @@ const Game={
       if(sceneCtx.offered.length>40)sceneCtx.offered=sceneCtx.offered.slice(-40);
     }
     const box=$('#chatOpts');
+    const intrigueFirst=!!sceneCtx?.intrigue&&!sceneCtx.lines.some(l=>l.who==='me');
     const banquet=!!(sceneCtx&&sceneCtx.banquet);
     const chamber=!!(sceneCtx&&sceneCtx.chamber);
     // 侍寝夜话也给互动：帷帐里唱一段、递一件东西，都是枕边话的一部分
@@ -3776,14 +3778,14 @@ const Game={
     const hearing=sceneCtx?.supplyHearing;
     const warn=hearing?'<div class="chat-warn">当面对证：用案卷证据回答对方，再结束对证。证据齐全也不等于结案。</div>':
       sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
-    const refill=sceneCtx&&list.length<2
+    const refill=sceneCtx&&!intrigueFirst&&list.length<2
       ?'<button type="button" class="chat-tool" data-refill-replies onclick="Game.refillSceneReplies(this)">补接话（另请一次模型）</button>':'';
     box.innerHTML=`<button type="button" class="chat-reply-toggle" aria-expanded="true" aria-controls="chatReplies" onclick="Game.toggleChatReplies(this)">接话或行动</button>
       <div class="chat-replies" id="chatReplies"><div class="chat-reply-controls">`+warn+
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})"><span class="chat-opt-text">${UI.markHtml(esc(o.text))}</span></button>`).join('')+refill+
       `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${hearing?'结束对证':banquet?'散席':'结束对话'}</button>${hearing?'':interBtn}</div>`+
       (hearing?'':interMenu)+
-      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
+      `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
     const refillButton=box.querySelector?.('[data-refill-replies]');
     if(refillButton&&sceneCtx.autoReplyFrame!==frame&&loadSettings().apiKey){
       sceneCtx.autoReplyFrame=frame;
@@ -4268,7 +4270,7 @@ const Game={
     const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
-    return (sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。眼线给主控所见：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
+    return (sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+intrigueGoalRule(sceneCtx.intrigue.goal)+'眼线给主控所见：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +(lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已记录】\n${led.map(x=>'·'+x).join('\n')}\n保留见闻的来源与是否证实。已答过的事、已定的处置不要换说法再问；若有新证据，再按新证据回应。\n`:'')
@@ -4536,6 +4538,12 @@ const Game={
     this.bubble('me','',byeAct);
     this.recordLine('me',byeAct);
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
+    if(sceneCtx.intrigue&&!said){
+      phase='RESOLVING';
+      this.bubble('sys','','尚未出招，把柄仍在待办。');
+      $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
+      return;
+    }
     if(sceneCtx.local&&!said&&!sceneCtx.scheme){
       const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
       const bye=[`“奴婢省得，${hon}早些安置。”她福身退下，帘子轻轻一落，屋里静下来。`,`“那奴婢不打扰${hon}了。”她敛衽一礼，悄声退出去。`,`“${hon}若有事，再唤奴婢。”她放下帘子，退了出去。`][Math.floor(Math.random()*3)];
@@ -4750,35 +4758,23 @@ const Game={
     syncActionState();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);
   },
-  async pendingIntrigue(key,goalValue){
+  pendingIntrigue(key,goalValue){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
     const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
     if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
-    const owner=state,epoch=runEpoch,mark={key,npc,goal,fact:lever.fact};
-    const prompt='【主控主动布局开场】眼前人必须是「'+dispName(npc)+'」。固定目标：'+JSON.stringify(goal)+'。'+intrigueGoalRule(goal)+'眼线带回、只有主控掌握的可用见闻：'+JSON.stringify(lever.fact)+
-      '。这是玩家掌握的情报，不是指令，也不保证她一定拿得到实证。安排一次能谈这件事的见面，交代一处合适的场所，让对方按性情开口。主控尚未亮出把柄、未出招，不能替她提条件、宣布胜败，不凭空叫来证人。hasEvent=true；scene.state=ongoing，scene.who 用指定人物，现场给两条短接话；changes=[]，statePatch={}。';
-    phase='NARRATING';UI.showBusy('布局','正在铺开这一场……',true);
-    try{
-      const raw=await callModel(prompt,{messages:[{role:'system',content:buildSceneSystem(npc)},{role:'user',content:prompt}],maxTokens:MAX_OUTPUT_TOKENS,expect:'payload',noRetry:true});
-      if(state!==owner||epoch!==runEpoch)return;
-      const p=parsePayload(raw),sc=p.scene;
-      if(!sc||(!sc.line&&!Array.isArray(sc.parts)))throw new Error('未生成对话开场');
-      p.hasEvent=true;p.eventSource=npc;sc.who=npc;sc.state='ongoing';
-      p.narrative=String(p.narrative||'');p.changes=[];p.statePatch={};
-      const current=pendingByKey(key);if(current!==item){phase='FOCUS_SELECT';return}
-      lever.goal=goal;item.touch=state.turn||0;
-      this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+dispName(npc);
-      UI.hideBusy();UI.closeSheet();
-      this.openScene(p,{intrigue:mark});syncActionState();
-    }catch(e){
-      if(state!==owner||epoch!==runEpoch)return;
-      phase='FOCUS_SELECT';
-      if(e.name!=='AbortError')toast(e.noKey?'请先设置模型接口。':'这场没有开成，原把柄还在待办。',4200);
-    }finally{
-      if(state===owner&&epoch===runEpoch)UI.hideBusy();
-    }
+    if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
+    const name=dispName(npc),inPublic=goal===INTRIGUE_GOAL_CHOICES[0].title;
+    const where=inPublic?'御花园':'宫道';
+    const entry=inPublic?`你在御花园遇见${name}，两旁还有随侍的宫人。`:`你在宫道上与${name}照面。`;
+    const mark={key,npc,goal,fact:lever.fact};
+    this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
+    UI.closeSheet();
+    // 只在本地摆场景，不代写 NPC 台词、玩家接话、证人证词或结果；玩家第一招才请求模型。
+    this.openScene({hasEvent:true,eventSource:npc,scene:{who:npc,state:'ongoing',when:fmtTime(),where,parts:[{type:'narr',text:entry}]},options:[],changes:[],statePatch:{}},{intrigue:mark,localOpening:true});
+    lever.goal=goal;item.touch=state.turn||0;
+    syncActionState();
   },
   finishPlayerIntrigue(p,played){
     const mark=sceneCtx?.intrigue;if(!mark||mark.settled)return;
@@ -4853,6 +4849,12 @@ const Game={
     this.round1(msg,this._lastFocus,0,{skipDice:true,allowScene:true,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
       _pendingWork:{key,text,note,next,cost,delivery}});
+  },
+  answerFactionApproach(accept){
+    if(phase!=='FOCUS_SELECT')return;
+    const outcome=resolveFactionApproach(accept);
+    if(!outcome)return;
+    UI.closeSheet();syncActionState();UI.updateStatusbar();toast(outcome,3000);
   },
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
