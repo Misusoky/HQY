@@ -337,3 +337,59 @@ test('布局热区锚在左侧桌边，在手机尺寸不盖住歇下一旬',()=
     assert.ok(placed(rest,h-110)-placed(l,h-158)>65);
   }
 });
+
+const incomingWithProp=(act,speech,actor='沈美人')=>({scene:{who:'沈美人',state:'ongoing',parts:[
+  {type:'act',who:actor,text:act},
+  {type:'say',who:'沈美人',text:speech}
+]}});
+test('实机回放：碎绢只在动作里，十一月上旬只在台词里，也能登记冬月并兑现一次',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.time.month=10;state.time.xun='下旬';");
+  const q='裁得不齐也无妨，那方碎绢我正用得着。今日先不取了，劳妹妹十一月上旬遣人送到含凉殿，我在宫里等便是。';
+  await turn(q,incomingWithProp('（她把袖中碎绢按了按）','是。娘娘既这样说，我十一月上旬便送去含凉殿。娘娘慢走。'));
+  assert.deepEqual(run("JSON.stringify(state.pending.map(x=>[x.dialogueGift.item,x.work.due]))"),'[["碎绢",5]]');
+  assert.match(run("messages.at(-1)"),/待办已记下.*碎绢.*冬月上旬有回音/);
+  assert.equal(run("state.inventory.length"),0);
+  run("state.pending=normalizePending(state.pending,state.turn);state.turn++;state.time.month=11;state.time.xun='上旬';npcLifePrepare();dialogueGiftArrivalTick()");
+  assert.equal(run("state.pending.length"),0);
+  assert.equal(run("state.inventory.find(x=>x.name==='碎绢').count"),1);
+  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='约定/送到').text"),/碎绢.*已入行囊/);
+});
+test('实机回放：同一句群里另有“不用着急给”，不影响前一件回礼；两个方向可同轮并存',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.inventory=[{name:'素缎帕子',count:2}];");
+  await turn('如此便说定了。礼尚往来，我这儿正有两方素缎帕子，过几日挑一方送到你宫里。你的碎绢也不用着急今儿就给，三月下旬送来就好。',
+    taskScene('娘娘这么一说，我倒不好白收。帕子我收下，只是别挑太好的料子。'));
+  assert.equal(run("state.pending.find(x=>x.dialogueGift.direction==='give')?.dialogueGift.item"),'素缎帕子');
+  assert.equal(run("state.pending.length"),1);
+  assert.equal(run("state.inventory[0].count"),2);
+  const second=fixture();second.run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.inventory=[{name:'素缎帕子',count:2}];");
+  await second.turn('我回头送你一方素缎帕子。碎绢下旬劳你送来。',incomingWithProp('她把袖中碎绢按了按。','我下旬便送去含凉殿。'));
+  assert.equal(second.run("JSON.stringify(state.pending.map(x=>x.dialogueGift.direction))"),'["give","receive"]');
+});
+test('借动作消解物件时，不借旁人的动作，不把歧义、条件、请求或转述挂成礼约',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人','闻采女'];");
+  const say='我下旬便送去含凉殿。';
+  for(const [act,speech,actor,player] of [
+    ['闻采女把袖中碎绢按了按。',say,'闻采女','那方碎绢下旬送来可好？'],
+    ['她把手中碎绢与素绢叠起来。',say,'沈美人','那方碎绢下旬送来可好？'],
+    ['她把手中碎绢攥了攥。','若有多的。'+say,'沈美人','那方碎绢下旬送来可好？'],
+    ['她把手中碎绢攥了攥。','听说下旬会送去含凉殿。','沈美人','那方碎绢下旬送来可好？'],
+    ['她把手中碎绢攥了攥。',say,'沈美人','我想要一匹素绢。'],
+    ['她把手中碎绢攥了攥。',say+'不送了。','沈美人','那方碎绢下旬送来可好？'],
+    ['她把手中碎绢攥了攥。','娘娘先回罢。','沈美人','那方碎绢下旬送来可好？']
+  ])await turn(player,incomingWithProp(act,speech,actor));
+  assert.equal(run('state.pending?.length||0'),0);
+});
+test('礼约日期支持十二月与腊月，并在腊月下旬正确排到明年正月',()=>{
+  for(const [month,raw,label] of [[11,'十二月上旬','腊月上旬'],[12,'明年正月上旬','明年正月上旬']]){
+    const {run}=fixture();
+    run(`sceneCtx.who='沈美人';state.time.month=${month};state.time.xun='下旬';
+      const text=${JSON.stringify('我'+raw+'送来碎绢。')};
+      sceneCtx.lines=[{who:'npc',name:'沈美人',text}];
+      dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'碎绢',quote:text}]);`);
+    assert.equal(run('turnDateLabel(state.pending[0].work.due)'),label);
+    assert.equal(run('state.pending[0].work.due'),5);
+  }
+});
