@@ -3689,7 +3689,7 @@ function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
       const book=npcLifeBook(s),key=[s.turn||0,id,'派系/回音'].join('/');
       book.news=(book.news||[]).filter(x=>x.id!==key||!/到了约定回话的日子/.test(x.text));
     }
-    if(letter||!quote)npcLifeIssue(id,'派系/回音',letter?npcLifeName(id,s)+'来信：“'+quote+'” '+note:note);
+    if(letter||!quote)npcLifeIssue(id,'派系/回音',letter?npcLifeName(id,s)+'来信：“'+quote+'”'+(note===quote?'':' '+note):note);
   }
   return {op:'done',row,topic:pendText(row),result,note};
 }
