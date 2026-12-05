@@ -861,15 +861,15 @@ const UI={
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const item=pendingByKey(key),need=pendingDeliveryOf(item);
     if(!need)return back+'<div class="sheet-note">这一步不需要交物。</div>';
-    const rows=pendingDeliveryChoices(need);
-    const name=esc(pendingDeliveryLabel(need));
-    if(!rows.length)return back+`<div class="sheet-note">行囊里没有可提交的${name}。</div>`;
-    const cost=focusEnergyCost('宫务');
-    return back+`<div class="sec"><div class="sec-cap">从行囊选一件${name}</div>
-      <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。对方收下才扣物品和 ${cost} 点精力。</label>
-      <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp"><option value="">请选择</option>
-        ${rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
-      <div class="setbtns"><button class="btn btn-primary" onclick="Game.pendingSubmit('${key}')">提交这一件</button></div></div>`;
+    const eligible=pendingDeliveryChoices(need),picker=this.itemPickerCategory('提交待办物品',key,eligible);
+    const name=esc(pendingDeliveryLabel(need)),cost=focusEnergyCost('宫务');
+    return back+`<div class="sheet-note" style="margin-top:0">从行囊选一件${name}。对方收下才扣物品和 ${cost} 点精力。</div>
+      <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">${picker.rows.length?`
+      <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
+      <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
+        ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
+      <div class="setbtns"><button class="btn btn-primary" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">提交这一件</button></div>`
+        :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
   sheetSkills(){
@@ -1448,7 +1448,7 @@ const UI={
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁')Game.findHiddenFormulas();
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
-    this.sheetStack=[];this.renderSheet(name);
+    this.sheetStack=[];this._itemPicker=null;this.renderSheet(name);
     $('#scrim').classList.add('on');$('#sheet').classList.add('on');
   },
   closeSheet(){
@@ -1555,6 +1555,7 @@ const UI={
   goSheet(name,param){
     if(name==='藏书阁')Game.findHiddenFormulas();
     this.sheetStack.push($('#sheetTitle').textContent);
+    if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
   },
   sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
@@ -1861,6 +1862,27 @@ const UI={
       </div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>`;
   },
+  itemCategoryNav(counts,selected,picker=false){
+    const action=picker?'setItemPickerPane':'setBagPane';
+    const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
+    return `<div class="sheet-snav bag-nav" data-slide-tabs aria-label="行囊分类">${tabs}</div>`;
+  },
+  itemPickerCategory(name,key,entries){
+    const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
+    const rows=entries.map(row=>{const k=itemKindOf(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
+    if(!this._itemPicker||this._itemPicker.name!==name||this._itemPicker.key!==key){
+      const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
+      this._itemPicker={name,key,tab};
+    }
+    const {tab}=this._itemPicker;
+    return {nav:this.itemCategoryNav(counts,tab,true),rows:rows.filter(x=>x.k===tab),label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+  },
+  setItemPickerPane(tab){
+    const x=this._itemPicker;
+    if(!x||!ITEM_TABS.some(([k])=>k===tab)||$('#sheetTitle').textContent!==x.name)return;
+    x.tab=tab;
+    this.renderSheet(x.name,x.key,true);
+  },
   setBagPane(p){bagPane=ITEM_TABS.some(([k])=>k===p)?p:'work';bagPaneTouched=true;UI.renderSheet('行囊')},
   sheetItems(){
     let h='';
@@ -1881,7 +1903,6 @@ const UI={
       const first=ITEM_TABS.find(([k])=>counts[k]);
       if(first)bagPane=first[0];
     }
-    const tabs=ITEM_TABS.map(([k,label])=>`<button class="${bagPane===k?'on':''}" onclick="UI.setBagPane('${k}')">${label}<span class="snav-n num">${counts[k]}</span></button>`).join('');
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
@@ -1916,13 +1937,14 @@ const UI={
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
     }).join('');
-    return h+`<div class="sheet-split"><div class="sheet-snav bag-nav" data-slide-tabs>${tabs}</div><div class="sheet-spane">
+    return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
       ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
   sheetGift(){
-    const rows=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
-    const list=rows.map(({it,i})=>{
+    const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
+    const picker=this.itemPickerCategory('物品',null,entries);
+    const list=picker.rows.map(({it,i})=>{
       const sub=[giftAllowed(it)?'':'仅可展示',it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
@@ -1930,7 +1952,9 @@ const UI={
     }).join('');
     return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
       <div class="sheet-note" style="margin-top:0">选一件拿出来。给人看、交过去还是送给对方，都可以自己写。</div>
-      ${list?`<div class="sec"><div class="sec-cap">随身物品（${rows.length}）</div>${list}</div>`:'<div class="sec"><div class="sheet-note">行囊中没有可拿出的物品。</div></div>'}`;
+      <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">
+        ${list?`<div class="sec-cap">${esc(picker.label)}（${picker.rows.length}）</div>${list}`:`<div class="sheet-note">${entries.length?'这一类没有可拿出的物品。':'行囊中没有可拿出的物品。'}</div>`}
+      </div></div></div>`;
   },
   sheetInterPerform(){ // 互动·献艺：琴曲、唱段、舞段，或即席一段
     const who=sceneCtx?sceneCtx.who:'';
