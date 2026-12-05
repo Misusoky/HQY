@@ -198,3 +198,31 @@ test('接话不剧透藏在原信里的名字，主控猜测不能当作证人�
   assert.equal(run("courtIntelPublicReply(row,[],[],safe)"),true);
   assert.equal(run("courtIntelPublicReply(row,[{text:s+'叫她赴约。'}],[],spoiler)"),true);
 });
+
+test('旧档眼线线索从知情人暗查，不能把被查人拉到现场或当成证人',async()=>{
+  const run=fixture();
+  run(`state.servantIds=['素心'];
+    state.npcs.素心={name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
+    var legacy=addCourtIntel({id:'legacy',title:'王贵妃 · 眼线情报',report:'散席后，她私下拦住一名宫女；第二日那人便换了差事。',
+      suspect:'王贵妃',source:'spy',level:0,steps:[{id:'answer',who:'王贵妃',quote:'是她自己央我换差，好近些照看病中的姊姊。'}]});
+    phase='FOCUS_SELECT';
+    Game.openCourtIntel('legacy','answer');
+    var whoAtStart=sceneCtx.who,requestData;
+    const payload=(who,text)=>JSON.stringify({narrative:'',scene:{parts:[{type:'say',who,text}]},options:[],
+      testimony:{id:'answer',quote:text}});
+    var quote=courtSpyIntelQuote(legacy.steps[0]);
+    callModel=async(msg)=>{requestData=JSON.parse(msg);return payload('王贵妃',quote)};
+  `);
+  assert.match(run("UI.sheetCourtIntel('legacy')"),/托亲信暗查.*私下打听那名宫女/);
+  assert.equal(run('whoAtStart'),'素心');
+  assert.match(run('notes[0].scene.parts[0].text'),/还未惊动被查的人/);
+  await run("Game.requestCourtIntel('去问问宫女是怎么换差的。')");
+  assert.equal(run('requestData.对话人'),'素心');
+  assert.equal(run('legacy.found.length'),0);
+  run("callModel=async()=>payload('素心',quote)");
+  await run("Game.requestCourtIntel('她怎么说？')");
+  assert.equal(run('legacy.closed'),true);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run("state.npcs.素心.servant.status='已遣出';phase='FOCUS_SELECT';");
+  assert.match(run("UI.sheetCourtIntel('legacy')"),/宫女说，是她自己求换差/);
+});

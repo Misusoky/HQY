@@ -780,12 +780,13 @@ const UI={
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
     if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
     const steps=r.steps.map(step=>{
-      const name=esc(dispName(step.who));
-      if(r.found.includes(step.id))return `<div class="sheet-note">${name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
+      const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
+      const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
+      if(r.found.includes(step.id))return `<div class="sheet-note">${privateSpy?'暗查所得':name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
       if(r.closed)return '';
       if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
-      const ok=npcLifeEligible(step.who,state.npcs?.[step.who]);
-      return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${step.lead?'<br>'+esc(step.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂不便见'}</span></button>`;
+      const ok=!!inquiry;
+      return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
     }).join('');
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
       <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>`;

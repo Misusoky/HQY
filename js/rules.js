@@ -576,9 +576,9 @@ function dispName(who){ // 人物索引不随册命改动，当前称谓用于�
 }
 // 情报不等于把柄。案卷与证词底本不走模型通用写档入口。
 const COURT_INTEL_TRIVIAL=[
-  {report:'散席后，她私下拦住一名宫女；第二日那人便换了差事。',quote:'是她自己央我换差，好近些照看病中的姊姊。',level:0},
-  {report:'她为一枝断掉的梅花当众斥责当值宫人，但那宫人进殿时花枝已经折了。',quote:'花枝原不是她折的，我明知如此，还当众责骂了她。',level:1},
-  {report:'她撤了原先管女学的宫人，换上了身边的亲信；被撤的人至今不知道缘由。',quote:'那人并未失职，是我捏造了过失，才把差事腾给自己的人。',level:2}
+  {report:'散席后，她私下拦住一名宫女；第二日那人便换了差事。',quote:'那宫女说，是她自己求换差，好就近照看病中的姊姊。',level:0},
+  {report:'她为一枝断掉的梅花当众斥责当值宫人，但那宫人进殿时花枝已经折了。',quote:'当值宫人拿来了折枝时的交接字条。她进殿前，花枝已折；那位娘娘看过字条，还是当众斥责了她。',level:1},
+  {report:'她撤了原先管女学的宫人，换上了身边的亲信；被撤的人至今不知道缘由。',quote:'被撤的人给我看了那天留下的两份差事单。同一件差事，交接时写的是办妥，撤她时却改成了失职。',level:2}
 ];
 const COURT_LEVERAGE_GOALS={
   1:'给她点难堪',
@@ -597,14 +597,33 @@ function recordSpyIntel(id,text,authored=null){
   const spy=state.npcs[id].spy,turn=state.turn||0;
   const report=text.trim().slice(0,120);
   if(timelineTextKey(report)===timelineTextKey(spy.intelFact||''))return null;
-  const corroborator=authored?.level===2&&Object.keys(state.npcs||{}).find(other=>
-    other!==id&&state.npcs[other].known!==false&&npcLifeEligible(other,state.npcs[other]));
-  const steps=[{id:'answer',who:id,quote:authored?.quote||'你问的这桩事，我没有别的话可证实。'}];
-  if(corroborator)steps.push({id:'corroborate',who:corroborator,quote:'那宫人被撤之前，是我亲手验过她的差事，并无过错。'});
+  const steps=[{id:'answer',quote:authored?.quote||'暂时没有找到能把这件事坐实的人证或凭据。'}];
+  if(authored?.level===2)steps.push({id:'corroborate',quote:'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。'});
   const row=addCourtIntel({id:'intel-'+id+'-'+turn,title:dispName(id)+' · 眼线情报',report,source:'spy',suspect:id,
-    level:corroborator?2:Math.min(1,authored?.level||0),steps});
+    level:Math.min(2,authored?.level||0),steps});
   if(row){spy.lastIntel=turn;spy.intelFact=report}
   return row;
+}
+// 暗查只接触自己的经办人或已定的第三方证人，绝不约见被查人。
+function courtIntelInquiry(row,step,s=state){
+  if(!row||!step)return null;
+  if(row.source!=='spy'){
+    return step.who!==row.suspect&&npcLifeEligible(step.who,s.npcs?.[step.who])?step:null;
+  }
+  const contact=servantRows(s).filter(({id,n})=>id!==row.suspect&&!npcStoryExit(s,id,n))
+    .sort((a,b)=>Number(b.sv.job==='贴身')-Number(a.sv.job==='贴身')||servantLoyalty(b.id,s)-servantLoyalty(a.id,s))[0];
+  if(!contact)return null;
+  const lead=step.id==='corroborate'?'从验收差事的人那里另寻佐证':
+    row.report.includes('换了差事')?'私下打听那名宫女为何换差':'从经手的宫人或凭据入手';
+  return {...step,who:contact.id,lead,quote:courtSpyIntelQuote(step)};
+}
+function courtSpyIntelQuote(step){
+  const legacy=step.quote==='是她自己央我换差，好近些照看病中的姊姊。'?0:
+    step.quote==='花枝原不是她折的，我明知如此，还当众责骂了她。'?1:
+    step.quote==='那人并未失职，是我捏造了过失，才把差事腾给自己的人。'?2:-1;
+  return legacy>=0?COURT_INTEL_TRIVIAL[legacy].quote:
+    step.id==='corroborate'?'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。':
+    step.quote==='你问的这桩事，我没有别的话可证实。'?'暂时没有找到能把这件事坐实的人证或凭据。':step.quote;
 }
 function courtCasePublicBrief(s=state){
   const arc=s.npcLife?.rivalCase;
@@ -763,11 +782,12 @@ function verifyCourtTestimony(row,step,report,spoken,contextual=false){
   return true;
 }
 function courtIntelEvidenceText(row,step){
+  if(row.source==='spy')return courtSpyIntelQuote(step);
   return row.id==='rival-court-case'&&step.id==='letter'?step.quote.replace('身边人的去留相逼','身边人相逼'):step.quote;
 }
 function grantCourtLeverage(row){
   if(!row?.closed||row.awarded||!row.level||!row.steps.every(step=>row.found.includes(step.id)))return null;
-  const id='verified-'+row.id,fact=row.steps.map(x=>dispName(x.who)+(x.type==='act'?'交证：':'作证：')+courtIntelEvidenceText(row,x)).join('');
+  const id='verified-'+row.id,fact=row.steps.map(x=>(row.source==='spy'?'暗查所得：':dispName(x.who)+(x.type==='act'?'交证：':'作证：'))+courtIntelEvidenceText(row,x)).join('');
   const turn=state.turn||0;
   const item={id,t:row.title,createdTurn:turn,touch:turn,spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
   (state.spyLeverages??=[]).push(item);

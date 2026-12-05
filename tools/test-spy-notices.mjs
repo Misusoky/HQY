@@ -17,7 +17,7 @@ function fixture(){
   for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),ctx);
   const run=c=>vm.runInContext(c,ctx);
   run(`state={turn:8,time:{era:'绍兴',year:1,month:5,xun:'上旬'},protagonist:{rank:'妃',silver:100},
-    pending:[],npcs:{王贵妃:{rank:'贵妃',name:'王贵妃',realName:'王玉',spy:{since:6,active:true,risk:6}}},
+    pending:[],servantIds:['素心'],npcs:{素心:{name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}},王贵妃:{rank:'贵妃',name:'王贵妃',realName:'王玉',spy:{since:6,active:true,risk:6}}},
     relationships:{王玉:{type:'好感',value:3}},npcLife:{news:[]}};
     syncActionState=()=>{};UI.markHtml=s=>s;UI.updateStatusbar=()=>{};flushQuestQueue=()=>false;Game.seekPromotion=()=>{};
     function ready(turn){state.turn=turn;state.npcLife={turn,staged:turn,resolved:turn,news:state.npcLife.news};phase='FOCUS_SELECT';}

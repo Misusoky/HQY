@@ -4974,14 +4974,14 @@ const Game={
   },
   openCourtIntel(id,stepId){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const row=courtIntelById(id),step=row?.steps.find(x=>x.id===stepId);
-    if(!row||!step||row.closed||row.found.includes(stepId)||!npcLifeEligible(step.who,state.npcs?.[step.who])){toast('这条线索暂时无法追查');return}
+    const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
+    if(!row||!step||row.closed||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
-    const who=step.who,where='御花园',name=dispName(who);
+    const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
     this.openScene({eventSource:who,scene:{who,state:'ongoing',when:fmtTime(),where,
-      parts:[{type:'narr',text:'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
+      parts:[{type:'narr',text:privateSpy?'你在内室单独唤来'+name+'。此事还未惊动被查的人。':'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
       {investigation:{id,stepId},localOpening:true});
   },
   readCourtLetter(id){
@@ -5001,16 +5001,17 @@ const Game={
   },
   async requestCourtIntel(choice){
     const ctx=sceneCtx,mark=ctx?.investigation;
-    const row=mark&&courtIntelById(mark.id),step=row?.steps.find(x=>x.id===mark.stepId);
-    if(!step)return;
+    const row=mark&&courtIntelById(mark.id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===mark.stepId));
+    if(!step||ctx.who!==step.who)return;
     const speaker=step.who,answerable=!row.closed&&!row.found.includes(step.id);
     const concern=courtConcernForTurn(row,step,choice);
     const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x));
     const msg=JSON.stringify({情报:row.report,对话人:speaker,称谓:sceneAddress(speaker),性情:npcActCue(speaker),交情:relCue(speaker),
-      主控已知:known,角色与此事的关系:step.lead||'本人是眼线情报里提到的当事人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
+      主控已知:known,角色与此事的关系:row.source==='spy'?'主控本宫承办暗查、私下回报的亲信，不是被查人。'+step.lead:step.lead||'与这条线索有关的知情人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
       本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
     const system=['写一场架空宫廷的私下问话。',COURT_QUESTION_TURN_RULES,
+      '被查人不在场，不许让她传话、自承、对峙或知道主控在查。眼线案只写本宫经办人私下领命或据事实底本回报。没有查实的事不补写成罪证。',
       '证物没交出就不要写成已经交付；交付写 act，真听过的口供写 say。空手可以退，不必每轮说一句。保留当下人、地，不写奖励。',
       row.source==='public'?'只输出 {"narrative":"","scene":{"parts":[{"type":"act","who":"对话人原称呼","text":"她把字条递给你"}]},"options":[]}。在还需要接话时按接话规则填两项。':
         '同一 JSON 顶层含 narrative 空串、scene.parts、options；普通情报确认时附 testimony:{"id":"证词编号","quote":"本轮已经演出的原句"}。',
