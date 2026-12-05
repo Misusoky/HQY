@@ -4573,8 +4573,8 @@ const Game={
       publicSchemeImpact={lines:sceneCtx.lines,result,attacker:canonicalSceneWho(sc.who)||sc.who,defender:'player'};
       sceneCtx.schemeDone=true;
       const actor=canonicalSceneWho(sc.who);
-      if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(result)}。`,'亲见');
-      this.bubble('sys','',`【暗流结账】${schemeOutcomeText(result)}`);
+      if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(sc.result||result)}。`,'亲见');
+      this.bubble('sys','',`【暗流结账】${schemeOutcomeText(sc.result||result)}`);
     }
     if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};
     settleGardenRapport(p,sceneCtx);

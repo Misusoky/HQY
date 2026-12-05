@@ -870,6 +870,7 @@ function cur_note(p){return (p.note?p.note+'；':'')}
    前端管"谁在何时动手"：每条图谋有布子、发难两个时刻；布子只给征兆，发难必演；不应对就真扣。
    模型只负责演，胜负由前端判定，不依赖模型自觉。 */
 const SCHEME_MAX_ACTIVE=2;    // 同时可存的图谋上限：再多会挤占养成与帝线
+const SCHEME_ACTOR_COOLDOWN=4; // 同一人两次普通发难至少隔四旬
 const SCHEME_SPAWN_GAP=3;     // 两起新图谋之间至少隔几旬：敌意来得快，但也要给一口喘息
 const RANK_ORDER=['官女子','采女','更衣','选侍','答应','常在','宝林','美人','才人','贵人','嫔','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','妃','贤妃','良妃','淑妃','德妃','贵妃','皇贵妃','皇后'];
 // 封号沿用原有品级；玩家晋位只走这些台阶。
@@ -1248,6 +1249,22 @@ function sceneConflictContinuity(s,who='',authorized=false){
     (aid&&!authorized?'此人与主控已有至少30好感，位份不占优且主控有威势：若无已记录的新过节，把态度落实为尊重、给退路或平等商量，不得凭空加威胁。':'')+
     ([...closed,...recent].length?'\n已处理的旧事（仅用于连续性，不等于眼前人物亲知）：'+[...closed,...recent].join('；'):'');
 }
+function sameSchemeActor(s,a,b){
+  if(a===b)return true;
+  const aliases=id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName].filter(Boolean);
+  return aliases(a).some(name=>aliases(b).includes(name))||
+    Object.keys(s.npcs||{}).some(id=>aliases(id).includes(a)&&aliases(id).includes(b));
+}
+function ordinaryScheme(sc){return sc&&!sc.mainLine&&!sc.supply}
+function schemeActorLastScene(s,who,except){
+  let last=-Infinity;
+  for(const other of s.schemes||[]){
+    if(other===except||!ordinaryScheme(other)||!sameSchemeActor(s,who,other.who))continue;
+    const t=other.firedTurn??other.resolvedTurn;
+    if(t!=null&&other.result!=='stood-down'&&Number.isFinite(Number(t)))last=Math.max(last,Number(t));
+  }
+  return last;
+}
 function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇恨者优先，其次是好感极低者
   const me=rankScoreOf((s.protagonist||{}).rank);
   const npcs=s.npcs||{};
@@ -1258,6 +1275,8 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
     if(!r||typeof r!=='object')continue;
     if(/皇帝|太后|皇后/.test(who))continue; // 帝后太后另有线，不入暗流
     if(supplyFaction(s,who)?.supplyTruce||schemeHostReluctant(s,who))continue;
+    if((s.schemes||[]).some(sc=>sc&&!sc.done&&sc.stage!=='已了'&&sameSchemeActor(s,who,sc.who)))continue;
+    if((Number(s.turn)||0)-schemeActorLastScene(s,who)<SCHEME_ACTOR_COOLDOWN)continue;
     const v=Number(r.value);
     const hate=r.type==='仇恨';
     const depth=String(((npcs[who]||{}).profile||{}).depth||'初识');
@@ -1344,6 +1363,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   meta.tickTurn=turn;
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done)continue;
+    if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){shelveOrdinaryScheme(sc,sc.pausedAt);continue}
     if(sc.supply){advanceSupplyCase(sc,now);continue}
     if(sc.stage==='发难'&&sc.firedTurn!=null&&turn>sc.firedTurn){ // 发难当旬没应对：过了这旬就真扣
       const ch=applySchemeOutcome(sc,'lose');
@@ -1556,6 +1576,11 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
     if(!sc||sc.stage==='已了'||sc.done||sc.supply)continue;
+    if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){
+      shelveOrdinaryScheme(sc,sc.pausedAt);
+      continue;
+    }
+    if(ordinaryScheme(sc)&&sc.firedTurn==null&&(Number(state.turn)||0)-schemeActorLastScene(state,sc.who,sc)<SCHEME_ACTOR_COOLDOWN)continue;
     if(sc.firedTurn==null&&sc.pausedAt==null&&!sc.mainLine&&now>=sc.fireAt&&schemeHostReluctant(state,sc.who)){
       sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
       const plot=(state.plots||[]).find(p=>p.id===sc.id);
@@ -1566,6 +1591,7 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
     if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
     if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
     if(sc.stage==='发难'){
+      if(fire.length)continue; // 一场只交给主持人一个发难，其他条目没有出场，不记成玩家漏办。
       if(sc.firedTurn==null&&guardOn('耳报铃')){sc.exposed=true;lines.push(schemeBellLine(sc))} // 铃先响：发难当旬给主控一层准备（同一轮内两处裁决都带上，交到本轮为止）
       if(sc.firedTurn==null){fire.push(sc);lines.push(schemeFireLine(sc))}
     }
@@ -1659,7 +1685,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
   }
   return ch.filter(Boolean);
 }
-function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':(result==='pending'?'暂未了结':'勉强挡下')))}
+function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':(result==='pending'?'暂未了结':result==='shelved'?'未定胜负，暂且搁下':'勉强挡下')))}
 function schemeSettlementRows(lines){
   return (lines||[]).filter(r=>r&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
 }
@@ -1712,8 +1738,19 @@ function intrigueVerdictPrompt(intrigue){
     ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，私下让步也算，不能换目标。不认仅答应改日再议。draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
     : '这是 NPC 对主控发难，攻方是对手，守方是主控。win 是前文已经查实或有人承认她的布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是对方得手，处罚或损失已经执行；其余用 pending。';
 }
+function shelveOrdinaryScheme(sc,at=xunSerial(state.time)){
+  const now=xunSerial(state.time);
+  sc.done=true;sc.stage='已了';sc.result='shelved';sc.clueShown=true;
+  sc.pausedAt=at;sc.resolvedTurn=Math.max(0,(Number(state.turn)||0)-Math.max(0,now-at));
+  const plot=(state.plots||[]).find(p=>p.id===sc.id||p.schemeId===sc.id);
+  if(plot){
+    plot.stage='已作废';plot.latest=null;plot.dueText='';
+    plot.note='当面交锋未定胜负，此事暂且搁下，不会再强制弹出。';
+  }
+}
 function deferSchemeAfterScene(sc){
   if(!sc||sc.done)return;
+  if(ordinaryScheme(sc)){shelveOrdinaryScheme(sc);return}
   const now=xunSerial(state.time);
   sc.stage='布子';sc.result='pending';sc.firedTurn=null;sc.clueShown=true;
   sc.pausedAt=now;sc.fireAt=now+2; // 保留原暗流，下旬不兜底扣罚，不立刻重演原来的发难。
@@ -2170,7 +2207,7 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
   // 暗流：本系的人瞒着派系动手也算这一系的手脚——账上没有 factionId 时，只此一处能认出来
   const lead=String((f&&f.leader)||''),mem=((f&&f.members)||[]).map(String);
   for(const sc of ((s&&s.schemes)||[])){
-    if(!sc||sc.stage==='布子'||sc.result==='stood-down')continue; // 只放征兆、未出手或自行收手的不算
+    if(!sc||sc.stage==='布子'||['stood-down','shelved'].includes(sc.result))continue; // 只放征兆、未出手或自行收手的不算
     const who=String(sc.who||'');
     if(!who||(who!==lead&&!mem.includes(who)))continue;
     const t=Number(sc.fireAt||0);
