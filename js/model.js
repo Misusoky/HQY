@@ -450,11 +450,12 @@ function buildSceneSystem(who,interaction=false){
   // Only relevant in an invitation discussion; carry known contacts, not the hidden roster.
   const invitationTalk=(sceneCtx?.lines||[]).slice(-10).some(l=>/拟.{0,6}(名单|单子)|请帖|只请.{0,8}走动|邀客名单/.test(String(l.text||'')));
   const draftContacts=invitationTalk?palaceConsortIds(state)
-    .filter(id=>id!==who&&state.npcs[id]?.known===true)
-    .map(id=>({id,affinity:relNumOf(id),memories:(state.npcs[id].memories||[]).slice(-1)}))
-    .filter(x=>x.memories.length||Number(x.affinity)>0)
-    .sort((a,b)=>Number(b.affinity)-Number(a.affinity)).slice(0,8)
-    .map(x=>({name:dispName(x.id),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
+    .filter(id=>id!==who&&state.npcs[id]?.known===true&&state.npcs[id].alive!==false&&!state.npcs[id].dead)
+    .map(id=>({id,affinity:relNumOf(id),memories:(state.npcs[id].memories||[]).slice(-1),
+      visits:sceneReplyArchive(state,id).filter(x=>x.source==='亲见'&&/登门|来访|拜访|来坐|同席|叙话|走动|吃茶/.test(x.text)).slice(0,2)}))
+    .filter(x=>x.visits.length||x.memories.length||Number(x.affinity)>0)
+    .sort((a,b)=>b.visits.length-a.visits.length||Number(b.affinity)-Number(a.affinity)).slice(0,8)
+    .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
   const payload={
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),

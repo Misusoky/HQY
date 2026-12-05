@@ -5069,18 +5069,25 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
 const BUILD='2026-11-30·统一菜单高度'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
-/* 月俸：按位份每月下旬末由前端自动入账（单位：两） */
-const SALARY_BY_GRADE={'正一品':220,'从一品':150,'正二品':110,'从二品':80,'正三品':60,'从三品':45,'正四品':36,'从四品':28,'正五品':20,'从五品':15,'正六品':12,'从六品':10,'正七品':8,'从七品':6,'正八品':5,'从八品':4,'正九品':3,'从九品':2};
-const SALARY_TITLES=[[/皇后/,220],[/皇贵妃/,150],[/贵妃/,110],[/贤妃|良妃|淑妃|德妃/,80],[/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,45],[/贵嫔/,36],[/嫔/,28],[/贵人/,20],[/才人/,15],[/美人/,12],[/宝林/,10],[/常在/,8],[/答应/,6],[/选侍/,5],[/更衣/,4],[/采女/,3],[/官女子/,2],[/妃/,60]];
-function monthlySalaryFor(rank){ // 位份 → 每月俸银；先认品级，缺品级时按位号兜底
-  const s=String(rank||'');
-  const m=s.match(/([正从])([一二三四五六七八九])品/);
-  if(m&&SALARY_BY_GRADE[m[1]+m[2]+'品']!=null)return SALARY_BY_GRADE[m[1]+m[2]+'品'];
-  for(const [re,pay] of SALARY_TITLES)if(re.test(s))return pay;
-  return 6;
+/* 月俸领在每月份例中；手作料保留原配额，不随本次银两调平变动。 */
+const MONTHLY_RANK_ALLOWANCE=[
+  ['正一品',/皇后/,125,220],['从一品',/皇贵妃/,105,150],['正二品',/贵妃/,90,110],
+  ['从二品',/贤妃|良妃|淑妃|德妃/,76,80],['正三品',/妃/,65,60],
+  ['从三品',/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,56,45],
+  ['正四品',/贵嫔/,48,36],['从四品',/嫔/,42,28],['正五品',/贵人/,36,20],['从五品',/才人/,32,15],
+  ['正六品',/美人/,28,12],['从六品',/宝林/,25,10],['正七品',/常在/,22,8],['从七品',/答应/,20,6],
+  ['正八品',/选侍/,18,5],['从八品',/更衣/,16,4],['正九品',/采女/,14,3],['从九品',/官女子/,12,2]
+];
+function monthlyRankAllowance(rank){
+  const text=String(rank||'');
+  const grade=text.match(/[正从][一二三四五六七八九]品/)?.[0];
+  const normalized=text.replace(/^(?:[正从][一二三四五六七八九]品)\s*/,'');
+  return MONTHLY_RANK_ALLOWANCE.find(row=>row[0]===grade)
+    ||MONTHLY_RANK_ALLOWANCE.find(row=>row[1].test(normalized))
+    ||MONTHLY_RANK_ALLOWANCE.find(row=>row[0]==='从七品');
 }
-/* 月份例：每月在住处领一次——例银＋手作料（总值约为例银三倍）＋厨下食料。
-   月俸仍按旬自动入账，份例另算；只在前端结算，不进剧情额度。 */
+function monthlySalaryFor(rank){return monthlyRankAllowance(rank)[2]}
+function allowanceMaterialBudgetFor(rank){return monthlyRankAllowance(rank)[3]*3}
 function allowanceMonthKey(){const t=(state&&state.time)||{};return `${Number(t.year)||0}-${Number(t.month)||0}`}
 function allowanceDue(){ // 本月还没领
   if(!state||!state.protagonist)return false;
@@ -5134,7 +5141,7 @@ function allowanceMatUnit(name){ // 一份料的折价：与手作面板同口�
   const tier=Math.max(1,Math.min(4,Math.round(Number(meta.tier)||1)));
   return CRAFT_MAT_VALUE[tier]||2;
 }
-function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近 budget（约三倍例银）
+function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近该位份的手作料配额
   const pool=wlShuffle(CRAFT_RESTOCK_POOL.slice()).slice(0,4+Math.floor(Math.random()*2));
   const picked=pool.map(name=>({name,count:0}));
   let left=Math.max(2,Math.round(Number(budget)||0));

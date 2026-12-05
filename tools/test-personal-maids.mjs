@@ -153,3 +153,19 @@ test('本宫嬷嬷能通过宫人问话入场，自称老奴',()=>{
   assert.match(run('opened.scene.line'),/老奴/);
   assert.equal(run('opened.scene.who'),'高德全');
 });
+
+test('月俸在品级和称号入口一致，领取首次按新数额，不重发已领月份',()=>{
+  const run=fixture();
+  assert.deepEqual(JSON.parse(run('JSON.stringify(MONTHLY_RANK_ALLOWANCE.map(x=>monthlySalaryFor(x[0])))')),
+    [125,105,90,76,65,56,48,42,36,32,28,25,22,20,18,16,14,12]);
+  assert.equal(run("allowanceSilverFor('宁贤妃')"),76);
+  assert.equal(run("allowanceSilverFor('官女子')"),12);
+  assert.equal(run("allowanceMaterialBudgetFor('官女子')"),6);
+  run(`state.protagonist.rank='官女子';state.schemes=[];state.energy=100;
+    ensureXunBook=()=>{};logXunAction=()=>{};UI.updateHomebar=()=>{};
+    document.querySelector=()=>({classList:{contains:()=>false}});
+    Game.claimResult=()=>{};rollAllowanceShortfall=()=>null;
+    Game.claimAllowance();Game.claimAllowance();`);
+  assert.equal(run('state.protagonist.silver'),112);
+  assert.equal(run('state.allowance.silver'),12);
+});

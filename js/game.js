@@ -4488,10 +4488,12 @@ const Game={
     // 当轮点名授权是已作出的决定，不让第二个问题淹没第一个。
     const delegated=/(?:你|你便|你就|她)(?:来|可)?自己(?:拿主意|决定|定)|由你(?:来)?定|任你拿主意/.test(choice);
     const delegationNote=delegated?'\n【本轮有明确放权】如同时谈了另一件事，也用一句交代被交付的决定：对方现在选做、不做、或自己等到哪个时机。不要省略决定，不必再问玩家。':'';
+    const draftNow=/(?:先拟|拟.{0,6}(?:名单|单子|草稿)|初稿|草稿|给(?:本宫|我)过目|拿不准.{0,4}留白)/.test(choice);
+    const draftNote=draftNow?'\n【本轮交付草稿】按玩家已给的范围，NPC 此轮就把纸递出来，并说出草稿内容，不止写「应下」「取笔」「这就去」。只写本场或存档已证实合乎条件的条目。没有可确认条目，就递一张标有已定范围、姓名栏留白的草稿。不要反问玩家要加谁；草稿不是定案，不替她发帖或执行。':'';
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
-    const maidNote=sceneCtx.maid?'本场是主控在住处吩咐宫女：scene.state 只写 "ongoing"，不得自行 resolve 或 wrap 收场；只有玩家点「结束对话」时才结算。'+maidPendNote+'主控交代具体差事（采买、传话、留意动静等）时：她至多提一句现实顾虑，随即领命应下、复述要领，不得反复追问请示；主控已解答她的顾虑后，她应领命，不得再抛新问题。':'';
+    const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。':''):'')+draftNote;
     sceneCtx.rumorTopics=npcRumorTopics(choice);
     const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
     const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
@@ -5531,7 +5533,7 @@ const Game={
     phase='FOCUS_SELECT';
     UI.goHome();
   },
-  /* 月份例：月首红点按钮，例银＋手作料（约三倍例银）＋厨下食料 */
+  /* 月份例：例银＋按位份配给的手作料和厨下食料 */
   claimAllowance(){
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -5543,7 +5545,7 @@ const Game={
     const p=state.protagonist;
     const silver=allowanceSilverFor(p.rank);
     p.silver=(Number(p.silver)||0)+silver;
-    const mats=rollAllowanceMaterials(silver*3);
+    const mats=rollAllowanceMaterials(allowanceMaterialBudgetFor(p.rank));
     const foods=rollAllowanceFood();
     expireAllowanceShortfall();
     const short=rollAllowanceShortfall(mats);
