@@ -779,6 +779,7 @@ const UI={
       const name=esc(dispName(step.who));
       if(r.found.includes(step.id))return `<div class="sheet-note">${name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
       if(r.closed)return '';
+      if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
       const ok=npcLifeEligible(step.who,state.npcs?.[step.who]);
       return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${step.lead?'<br>'+esc(step.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂不便见'}</span></button>`;
     }).join('');

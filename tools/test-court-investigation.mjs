@@ -139,3 +139,12 @@ test('实机第三次原话：递出与拿身边人相逼足以确认，附加�
   assert.equal(run('actual'),'confirmed');
   assert.equal(run('parsed.testimony.id'),'letter');
 });
+test('原信到手才可查看；可直接读实物，不用追着证人重复案情',()=>{
+  const run=fixture();
+  run("finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');var row=courtIntelRows()[0];Game.readCourtLetter();");
+  assert.equal(run('row.found.length'),0);
+  run("row.received={letter:true};Game.readCourtLetter();Game.readCourtLetter()");
+  assert.equal(run('row.found[0]'),'letter');
+  assert.equal(run('row.found.length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
+});

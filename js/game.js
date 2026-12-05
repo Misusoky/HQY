@@ -3820,12 +3820,15 @@ const Game={
     const warn=hearing?'<div class="chat-warn">当面对证：用案卷证据回答对方，再结束对证。证据齐全也不等于结案。</div>':
       sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
     const inquiry=sceneCtx?.investigation;
+    const caseWithLetter=inquiry?.stepId==='letter'?courtIntelById(inquiry.id):null;
+    const readOriginal=caseWithLetter?.received?.letter&&!caseWithLetter.found.includes('letter')
+      ?'<button class="chat-tool" onclick="Game.readCourtLetter()">查看原信</button>':'';
     const refill=sceneCtx&&!inquiry&&!intrigueFirst&&list.length<2
       ?'<button type="button" class="chat-tool" data-refill-replies onclick="Game.refillSceneReplies(this)">补接话（另请一次模型）</button>':'';
     box.innerHTML=`<button type="button" class="chat-reply-toggle" aria-expanded="true" aria-controls="chatReplies" onclick="Game.toggleChatReplies(this)">接话或行动</button>
       <div class="chat-replies" id="chatReplies"><div class="chat-reply-controls">`+warn+
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})"><span class="chat-opt-text">${UI.markHtml(esc(o.text))}</span></button>`).join('')+refill+
-      `<div class="chat-tools"><button class="chat-tool" onclick="Game.sceneEnd()">${hearing?'结束对证':banquet?'散席':'结束对话'}</button>${hearing||inquiry?'':interBtn}</div>`+
+      `<div class="chat-tools">${readOriginal}<button class="chat-tool" onclick="Game.sceneEnd()">${hearing?'结束对证':banquet?'散席':'结束对话'}</button>${hearing||inquiry?'':interBtn}</div>`+
       (hearing||inquiry?'':interMenu)+
       `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
     const refillButton=box.querySelector?.('[data-refill-replies]');
@@ -4828,6 +4831,21 @@ const Game={
     this.openScene({eventSource:who,scene:{who,state:'ongoing',when:fmtTime(),where,
       parts:[{type:'narr',text:'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
       {investigation:{id,stepId},localOpening:true});
+  },
+  readCourtLetter(id){
+    const inScene=id==null&&phase==='EVENT_CHOICE';
+    const mark=inScene?sceneCtx?.investigation:null;
+    const row=courtIntelById(inScene?mark?.id:id),step=row?.steps.find(x=>x.id==='letter');
+    if(!step||!row.received?.letter||row.found.includes(step.id)||(inScene?mark?.stepId!=='letter':phase!=='FOCUS_SELECT'))return;
+    const text=courtIntelEvidenceText(row,step).replace(/^她把原信交到你手上，信里写明/,'原信写明：');
+    if(inScene){this.bubble('narr','',text);this.recordLine('narr',text);}
+
+    verifyCourtTestimony(row,step,null,null,true);
+    const reward=grantCourtLeverage(row);
+    const note=reward?'获得三级把柄 · '+row.title+'（宫务 → 把柄）':'证据已记 · 还可追查另一条线索';
+    if(inScene){this.bubble('sys','',note);this.renderSceneOpts([]);}
+    else{UI.renderSheet('情报详情',id);toast(note);}
+    syncActionState();
   },
   async requestCourtIntel(choice){
     const ctx=sceneCtx,mark=ctx?.investigation;
