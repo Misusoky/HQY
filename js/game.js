@@ -4834,19 +4834,20 @@ const Game={
     const row=mark&&courtIntelById(mark.id),step=row?.steps.find(x=>x.id===mark.stepId);
     if(!step)return;
     const speaker=step.who,answerable=!row.closed&&!row.found.includes(step.id);
-    const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>x.quote);
+    const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x));
     const msg=JSON.stringify({情报:row.report,对话人:speaker,称谓:sceneAddress(speaker),性情:npcActCue(speaker),交情:relCue(speaker),
       主控已知:known,角色与此事的关系:step.lead||'本人是眼线情报里提到的当事人',不愿直接交证的原因:step.reserve||'',
       本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
     const system='你写一场架空古风宫廷的私下问话。'+SCENE_PROGRESS_RULES+'\n'+SCENE_REPLY_PAIR_RULE+
-      '\n只让指定角色作答。证人有顾虑就说一个能处理的条件；被回应后行动，不再问。原信有两步：交证写 act（实际送到玩家手里）；允许阅读时立刻把信的关键内容写进一段 say，交信和读信可同轮；若分轮，把与案情有关的人、威胁与赴约写全，别让主控猜信上究竟说了什么。自然改写底本，不用原样背诵。口供由本人说自己亲耳听过的话，保留有关人、行动和关键事实，不用传闻冒充。查不到就明确答复，不能补造；不得在建议里剧透。若有实际交证或证词，可填 testimony:{id,quote}，quote 原样摘当前段落，仅供核对，不是判词。无具体案情的普通眼线问话，用底本的一句明确答复，不添证。'+
+      '\n只让指定角色作答。证人有顾虑就说一个能处理的条件；被回应后行动，不再问。原信有两步：交证写 act（实际送到玩家手里）；允许阅读时立刻把信的关键内容写进一段 say，交信和读信可同轮；若分轮，把与案情有关的人、威胁与赴约写全，别让主控猜信上究竟说了什么。自然改写底本，不用原样背诵。口供由本人说自己亲耳听过的话，保留有关人、行动和关键事实，不用传闻冒充。查不到就明确答复，不能补造；不得在建议里剧透。没有案情就只回已知事实，不添证。'+
+      (row.source==='public'?'重案只输出对白、动作和接话，不写额外字段。':'普通情报照底本答；若已交证，在同一 JSON 的顶层附 testimony:{id,quote}，quote 逐字摘已演段落。')+''+
       '\n只输出 JSON：narrative 为空，scene.parts 写 type:act 或 say、who:指定角色、text:本轮演出的短句；options 各含 segments、stance、evidence。总对白和动作不超过80字。';
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
-      const raw=await callModel(msg,{maxTokens:1000,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
+      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1000,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
-      const p=parsePayload(raw);
+      const p=parseCourtIntelPayload(raw);
       const parts=(Array.isArray(p.scene?.parts)?p.scene.parts:[]).filter(x=>['act','say'].includes(x?.type)
         &&canonicalSceneWho(x.who)===speaker&&typeof x.text==='string'&&x.text.trim()).slice(0,4)
         .map(x=>({type:x.type,who:speaker,text:filterText(x.text).trim().replace(x.type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').slice(0,160)}));

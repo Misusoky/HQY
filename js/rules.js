@@ -675,14 +675,14 @@ function courtIntelProgress(row,step,parts){
   if(step.id==='letter'){
     const carry=lines.some(({type,text})=>type==='act'&&(
       /(?:递|交|塞|给)[^。！？]{0,12}(?:你(?:的)?(?:手|掌)|娘娘手)/.test(text)||
-      /(?:原信|私信|书信|信纸|一封信)[^。！？]{0,16}(?:递来|递过去|递给你|交给你)/.test(text)));
+      /(?:原信|私信|书信|信纸|一封信)[^。！？]{0,16}(?:递来|递出|递过去|递给你|交给你)/.test(text)));
     if(carry)(row.received??={})[step.id]=true;
     if(!row.received?.[step.id])return '';
     const facts=((row.evidenceBits??={})[step.id]??={});
     for(const {text} of lines){
       const pressure=/(?:逼|挟|胁|要挟|不然|否则)/.test(text);
       const visit=/(?:赴约|赴会|独去|独自.{0,8}(?:前去|赴|见)|单独.{0,8}(?:见|来|过去))/.test(text);
-      const livelihood=/(?:身边的人|身边人|亲信|宫人|身边伺候).{0,10}(?:去留|留任|差事|赶走|调走)/.test(text);
+      const livelihood=/(?:拿|以|用).{0,7}(?:身边的人|身边人|亲信|宫人)|(?:身边的人|身边人|亲信|宫人|身边伺候).{0,10}(?:去留|留任|差事|赶走|调走)/.test(text);
       // 同一个证人读同一封信时，名字、威胁与赴约可以自然分两句话说完。
       if(refers(text)&&(pressure||/(?:信里|信中|信上)/.test(text)))facts.actor=true;
       if(pressure&&visit)facts.meeting=true;
@@ -704,9 +704,12 @@ function verifyCourtTestimony(row,step,report,spoken,contextual=false){
   if(row.steps.every(x=>row.found.includes(x.id)))row.closed=true;
   return true;
 }
+function courtIntelEvidenceText(row,step){
+  return row.id==='rival-court-case'&&step.id==='letter'?step.quote.replace('身边人的去留相逼','身边人相逼'):step.quote;
+}
 function grantCourtLeverage(row){
   if(!row?.closed||row.awarded||!row.level||!row.steps.every(step=>row.found.includes(step.id)))return null;
-  const id='verified-'+row.id,fact=row.steps.map(x=>dispName(x.who)+(x.type==='act'?'交证：':'作证：')+x.quote).join('');
+  const id='verified-'+row.id,fact=row.steps.map(x=>dispName(x.who)+(x.type==='act'?'交证：':'作证：')+courtIntelEvidenceText(row,x)).join('');
   const turn=state.turn||0;
   const item={id,t:row.title,createdTurn:turn,touch:turn,spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
   (state.spyLeverages??=[]).push(item);

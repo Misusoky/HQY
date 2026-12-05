@@ -546,6 +546,7 @@ async function callModel(userMsg,opts){
       }
       return;
     }
+    if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='payload'){parsePayload(raw);return}
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='craft'){
@@ -801,6 +802,18 @@ function parseSceneReplies(raw){
   const {p,fail}=parseModelObject(raw);
   if(!Object.hasOwn(p,'options')&&!Object.hasOwn(p.scene||{},'options'))fail('接话 JSON 缺 options 字段');
   return scenePayloadReplies(p);
+}
+function parseCourtIntelPayload(raw){
+  try{return parsePayload(raw)}catch(e){
+    // One observed provider variant closes the envelope, then adds only the optional testimony.
+    // Keep the already valid scene/options; the testimony, if usable, still has to be visible and attributed.
+    const source=String(raw||'').trim();
+    const suffix=source.match(/,\s*"testimony"\s*:\s*(\{[^{}]*\})\s*\}\s*$/);
+    if(!suffix)throw e;
+    const tail=JSON.parse(suffix[1]);
+    const front=parsePayload(source.slice(0,suffix.index));
+    return {...front,testimony:front.testimony??tail};
+  }
 }
 function parsePayload(raw){
   const {p,fail}=parseModelObject(raw);

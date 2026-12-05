@@ -129,3 +129,13 @@ test('实机第二次原话回归：递来、逼她独去、另一轮补上威�
   assert.equal(run('progress1'),'received');
   assert.equal(run('progress2'),'confirmed');
 });
+test('实机第三次原话：递出与拿身边人相逼足以确认，附加字段错括号可恢复',()=>{
+  const run=fixture();
+  run(`finishCaseSetup();var row=courtIntelRows()[0],step=row.steps[0];
+    var response={narrative:'',scene:{parts:[{type:'act',who:step.who,text:'袖中取出一封信，捏在手里，迟疑片刻才递出'},
+       {type:'say',who:step.who,text:dispName(row.suspect)+'拿她身边人逼她单独赴约。'}]},options:[]};
+    var parsed=parseCourtIntelPayload(JSON.stringify(response)+',"testimony":{"id":"letter","quote":"原信"}}');
+    var actual=courtIntelProgress(row,step,parsed.scene.parts);`);
+  assert.equal(run('actual'),'confirmed');
+  assert.equal(run('parsed.testimony.id'),'letter');
+});
