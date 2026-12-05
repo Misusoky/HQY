@@ -4489,11 +4489,13 @@ const Game={
     const delegated=/(?:你|你便|你就|她)(?:来|可)?自己(?:拿主意|决定|定)|由你(?:来)?定|任你拿主意/.test(choice);
     const delegationNote=delegated?'\n【本轮有明确放权】如同时谈了另一件事，也用一句交代被交付的决定：对方现在选做、不做、或自己等到哪个时机。不要省略决定，不必再问玩家。':'';
     const draftNow=/(?:先拟|拟.{0,6}(?:名单|单子|草稿)|初稿|草稿|给(?:本宫|我)过目|拿不准.{0,4}留白)/.test(choice);
-    const draftNote=draftNow?'\n【本轮交付草稿】按玩家已给的范围，NPC 此轮就把纸递出来，并说出草稿内容，不止写「应下」「取笔」「这就去」。只写本场或存档已证实合乎条件的条目。没有可确认条目，就递一张标有已定范围、姓名栏留白的草稿。不要反问玩家要加谁；草稿不是定案，不替她发帖或执行。':'';
+    const holdingDraft=/(?:先)?(?:把)?(?:名单|单子|草稿).{0,8}(?:压|搁|留|放)|(?:先)?(?:别|不|不要)发请帖/.test(choice)&&/(?:不添|就这|先.{0,4}(?:压|搁|留|放)|暂时不办)/.test(choice);
+    const holdNote=holdingDraft?'\n【本轮止步】玩家已经叫停后续筹办。本轮只演当场收好草稿或确认暂缓，然后自然收口；不要再筹备茶点、另找由头、追加人选、求下一道指示或发送请帖。':'';
+    const draftNote=draftNow&&!holdingDraft?'\n【本轮交付草稿】按玩家已给的范围，NPC 此轮就把纸递出来，并说出草稿内容，不止写「应下」「取笔」「这就去」。只写本场或存档已证实合乎条件的条目。没有可确认条目，就递一张标有已定范围、姓名栏留白的草稿。不要反问玩家要加谁；草稿不是定案，不替她发帖或执行。':'';
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
-    const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。':''):'')+draftNote;
+    const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。':''):'')+draftNote+holdNote;
     sceneCtx.rumorTopics=npcRumorTopics(choice);
     const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
     const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
