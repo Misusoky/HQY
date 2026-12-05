@@ -1537,6 +1537,7 @@ const Game={
     ensureXunBook(); // 本旬小结的起点快照
     UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 住处即主界面：各热区与面板直接发起
+    this.repairSentProxyGifts();
     UI.goHome();
     UI.syncGlobalBar();
 
@@ -4350,6 +4351,43 @@ const Game={
     const names=[dispName(target),n.name,n.realName,target,...(isEmperorRelKey(target)?['陛下','皇上','圣上']:[])];
     return names.filter(nm=>nm&&String(text).includes(nm)).sort((a,b)=>b.length-a.length)[0]||'';
   },
+  proxyNarrativeReceipt(offer,narrative){ // 复命正文自证：收件人的动作或明示原话，不猜引文格式。
+    const {carrier,target,item}=offer,via=dispName(carrier),n=state.npcs?.[target]||{};
+    const aliases=[...new Set([n.name,n.realName,target,dispName(target),...(isEmperorRelKey(target)?['陛下','皇上','圣上','天子']:[])].filter(x=>x&&x.length>=2))];
+    const units=String(narrative||'').split(/[；;\n]+/u);
+    const valid=x=>!/未收|没收|不.{0,4}收|不肯|退回|改日|明[日天]|若|如果|倘|假使|传闻|听说|仅.{0,4}(?:看|端详)|[？?]/.test(x);
+    const close=/收下|收了|收着|收起|留下|留着|珍藏|收[进入].{0,9}(?:袖|匣|怀|袋|箱|囊|画库)/;
+    for(const unit of units.slice().reverse()){
+      if(!unit.includes(item.name))continue;
+      for(const chunk of unit.split(/[。！？]+/u)){
+        for(const name of aliases){
+          const at=chunk.indexOf(name);
+          if(at<0||/(?:若|如果|倘|假使|听说|传闻|据说)[^，]{0,14}$/.test(chunk.slice(0,at)))continue;
+          const tail=chunk.slice(at+name.length).trim();
+          const said=tail.match(/^[^“「『"]{0,32}?(?:开口|言道|笑道|说道|亲口道|吩咐|说|道)[：:，,\s]*[“「『"]([^”」』"]+)/u);
+          if(said&&valid(tail.slice(0,said.index+said[0].indexOf(said[1])))&&
+             said[1].split(/[，,；]/u).some(t=>valid(t)&&
+               /^(?:这|此|那)?(?:幅(?:画|字)|画|图|份礼|卷|物)?(?:朕|本宫|我|孤)?(?:便|就|先|已|已然)?(?:把[^，,]{1,12})?(?:收下|收了|留着|留下)/.test(t.trim()))&&
+             !/(?:让|命|请|要).{0,9}(?:替|代|转交)/.test(said[1])){
+            return {kind:'received',text:name+tail};
+          }
+          const action=tail.match(/^(?:(?:亲自|亲手|当面|欣然|笑着|已然|已|便|就|随即|当即|也)[，,\s]*)*(?:(?:看了|看过|见了)[^，,]{1,29}[，,]\s*)?(?:(?:把|将)(?:(?!收下|收了|收着|收起|留下|留着|珍藏|收入|收进)[^，,]){1,24})?(收下|收了|收着|收起|留下|留着|珍藏|收[进入].{0,9}(?:袖|匣|怀|袋|箱|囊|画库))/u);
+          if(action&&close.test(action[0])&&valid(action[0])&&!/(?:奴婢|奴才|旁人|宫人|经手人|托我)/.test(action[0])&&!action[0].includes(via)&&
+             !/^\s*(?:话|一句话|口信|字条|回话)/.test(tail.slice(action[0].length))){
+            return {kind:'received',text:name+tail};
+          }
+        }
+      }
+    }
+    return null;
+  },
+  repairSentProxyGifts(){
+    for(const entry of [...(state.pending||[])]){
+      if(!entry.proxyGift||!entry.work?.note)continue;
+      const proof=this.proxyNarrativeReceipt(entry.proxyGift,entry.work.note);
+      if(proof)this.finishProxyGift(entry,{narrative:entry.work.note},{quiet:true});
+    }
+  },
   proxyGiftReviewReports(p,ctx,entries){
     for(const v of Array.isArray(p.proxyReports)?p.proxyReports.slice(0,6):[]){
       const row=entries.find(e=>e.ref===v?.id)?.row,offer=row?.proxyGift;
@@ -4363,7 +4401,9 @@ const Game={
   },
   async readProxyGift(key){
     const entry=pendingByKey(key), offer=entry?.proxyGift;
-    if(phase!=='FOCUS_SELECT'||!offer||entry.work?.due>(state.turn||0))return;
+    if(phase!=='FOCUS_SELECT'||!offer)return;
+    if(this.proxyNarrativeReceipt(offer,entry.work?.note)&&this.finishProxyGift(entry,{narrative:entry.work.note})){UI.closeSheet();return;}
+    if(entry.work?.due>(state.turn||0))return;
     const owner=state, epoch=runEpoch, {carrier,target,item}=offer, to=dispName(target), via=dispName(carrier);
     const npc=state.npcs?.[target];
     if(!npc||npc.lifeArc?.dead||npc.dead){
@@ -4372,7 +4412,7 @@ const Game={
     }
     phase='RESOLVING';UI.closeSheet();UI.showBusy('差事复命','听'+via+'回禀。',true);
     const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+
-      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；尚未确认或没见到人且还持有原物写 pending。复命正文必须写明原物，并在同一句写清收礼人称呼及其本人收下的动作或原话，不要只写信使接手。quote 必须连同收礼人称呼一起照抄。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned|pending","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
+      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；尚未确认或没见到人且还持有原物写 pending。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned|pending","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560});
       if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
@@ -4384,11 +4424,11 @@ const Game={
       if(state===owner&&runEpoch===epoch){phase='FOCUS_SELECT';UI.hideBusy();}
     }
   },
-  finishProxyGift(entry,v,{inScene=false}={}){ // 防重复回报：只认仍在待办的原始条目
+  finishProxyGift(entry,v,{inScene=false,quiet=false}={}){ // 防重复回报：只认仍在待办的原始条目
     const offer=entry?.proxyGift;
     if(!offer||!state.pending?.includes(entry))return false;
     const {carrier,target,item}=offer, via=dispName(carrier);
-    const narrative=String(v?.narrative||'').trim().slice(0,160);
+    const narrative=String(v?.narrative||'').trim().slice(0,360);
     const q=typeof v?.quote==='string'?v.quote.trim():'';
     const to=this.proxyReceiptName(target,q)||this.proxyReceiptName(target,narrative);
     const proof=q.length>=4&&q.length<=140&&narrative.includes(q)&&!!to&&narrative.includes(item.name);
@@ -4398,11 +4438,17 @@ const Game={
     const speaker=toAt<0?'':text.slice(toAt+to.length,claimAt+claim.length);
     const sameRecipient=toAt>=0&&claimAt>=0&&toAt<=claimAt&&!/(?:奴婢|奴才|在我这里|由我|托我|经手人|旁人|宫人|太监|嬷嬷)/.test(speaker)
       &&!speaker.includes(via);
-    const received=v.status==='received'&&proof&&sameRecipient
+    const sceneProof=this.proxyNarrativeReceipt(offer,narrative);
+    const received=!!sceneProof||v.status==='received'&&proof&&sameRecipient
       &&/收下|收了|收着|收起|留下|留着|珍藏|收进.{0,9}(?:袖|匣|怀|袋|箱|囊)/.test(claim)
       &&!/未收|没收|不.{0,4}收|不肯|退回|改日|明[日天]|答应.{0,6}(?:日后|稍后|改日)|转交|仅.{0,4}(?:看|端详)|若|并非|传闻|[？?]/.test(text);
     const targetGone=!state.npcs?.[target]||state.npcs[target].lifeArc?.dead||state.npcs[target].dead;
-    const returned=v.status==='returned'&&(targetGone||proof&&/带回|带还|捧回来|拿回|送回|交还/.test(claim)&&!/明[日天]|打算|稍后|改日|未能|还没|还未/.test(claim));
+    const originalBody=t=>!/(?:口信|回话|旨意|消息|字条|纸条).{0,7}(?:带回|带还|捎回)/.test(t)&&
+      (t.includes(item.name)||/原物|原件|那(?:幅|份|卷|件)(?:画|字|礼|物)|(?:此|这幅|那幅)画卷/.test(t));
+    const physicallyReturned=t=>originalBody(t)&&/带回|带还|捧回来|拿回|送回|交还/.test(t)&&
+      !/(?:日后|待会|明[日天]|打算|稍后|改日|还没|还未|若|如果|倘|没能).{0,15}(?:带回|带还|捧回来|拿回|送回|交还)/.test(t);
+    const returnProof=narrative.includes(item.name)&&narrative.split(/[。！？；\n]/u).some(physicallyReturned);
+    const returned=v.status==='returned'&&(targetGone||returnProof||proof&&physicallyReturned(claim));
     if(!received&&!returned){
       pendingRecord(entry,{status:'waiting',wait:1,note:narrative||'尚未确认收礼，继续等复命。',next:'再听'+via+'回话。'});
       syncActionState();
@@ -4417,16 +4463,18 @@ const Game={
       deltas.push('「'+item.name+'」原物回到行囊');
     }else{
       const id=giftRelationKey(target), rec=state.npcs?.[target], before=relNumOf(id);
-      const warmth=/喜欢|费心|多谢|谢过|欣然|正合心意|笑着接|笑盈盈|这份心意.{0,8}记/.test(text)&&!/碍于|勉强|只为礼数|嫌弃|冷笑/.test(text);
+      const receiptText=sceneProof?.text||text;
+      const warmth=/喜欢|费心|多谢|谢过|欣然|正合心意|笑着接|笑盈盈|这份心意.{0,8}记/.test(receiptText)&&!/碍于|勉强|只为礼数|嫌弃|冷笑/.test(receiptText);
       if(v.reception==='warm'&&warmth&&rec&&!isEmperorRelKey(id)&&!relIsHatred(id)&&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
         withDeltas(()=>{relSetNum(id,before+1);longBuffAfterGains({[id]:before});});
         rec.giftFavorTurn=state.turn||0;
         const gain=(relNumOf(id)||0)-before;if(gain>0)deltas.push(to+' 好感 +'+gain);
       }
-      deltas.unshift(to+'已收下「'+item.name+'」');
+      deltas.unshift((to||dispName(target))+'已收下「'+item.name+'」');
     }
     chronicleAdd('代送复命 · '+entry.t+'：'+narrative);
     syncActionState();UI.updateStatusbar();
+    if(quiet)return true;
     if(inScene)this.bubble('sys','','代送 · '+deltas.join('｜'));
     else UI.actResult(returned?'代送 · 原物退回':'代送 · 收礼人已收下',narrative,deltas);
     return true;

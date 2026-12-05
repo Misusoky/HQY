@@ -277,3 +277,50 @@ test('转呈给皇帝时复命可以用陛下，而不是非要说帝',async()=>
   assert.equal(run("Game.finishProxyGift(state.pending[0],{status:'received',quote:'陛下收下了',narrative:'《楷书·雪夜》陛下收下了，说留在案头。'})"),true);
   assert.equal(run('state.pending.length'),0);
 });
+
+const qingheReceived='青禾回禀：奴婢携《溪岸图》至御前，陛下亲手接过画卷，言道：“此图甚佳，朕便收下了。”奴婢见陛下神色和悦，方敢退下复命。';
+
+async function riverGift(){
+  const f=proxyFixture();
+  f.run("state.npcs.皇帝={name:'皇帝'};state.relationships.皇帝={type:'宠爱',value:55};original.name='《溪岸图》';state.npcs.晚晴.name='青禾';");
+  await f.reply(proxyReply('accepted','陛下','把画卷收进袖中。','delivered'),"Game.giftItem(0,'替本宫把《溪岸图》转呈陛下。')");
+  f.run('var river=state.pending[0];state.turn=6;');
+  return f;
+}
+
+test('截图回归：皇帝接卷并说朕便收下了，引用缺称呼也正常办结',async()=>{
+  const {ctx,run}=await riverGift();
+  ctx.riverReport=qingheReceived;
+  assert.equal(run("Game.finishProxyGift(river,{status:'pending',quote:'朕便收下了',narrative:riverReport})"),true);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("state.inventory.some(x=>x.name==='《溪岸图》')"),false);
+  assert.equal(run("Game.finishProxyGift(river,{status:'received',narrative:riverReport})"),false);
+});
+
+test('旧档中积存的已签收复命在重进住处时可补办结，不重扣也不添好感',async()=>{
+  const {ctx,run}=await riverGift();
+  ctx.riverReport='，皇上亲展画卷，道：“此画朕收下了，青禾回话，心意朕知。”遂命内侍将《溪岸图》收入画库，奴婢亲见画入匣中，方敢回来复命。；'+qingheReceived;
+  run("river.work.note=riverReport;river.work.due=8;Game.repairSentProxyGifts();Game.repairSentProxyGifts();");
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.relationships.皇帝.value'),55);
+  assert.equal(run('state.inventory.length'),1);
+});
+
+test('仍在等、假设收下、经手人收下或只带回口信，不误办结；原物退回才恢复',async()=>{
+  const {ctx,run}=await riverGift();
+  for(const note of [
+    '奴婢携《溪岸图》到御前，尚未见到陛下。陛下若说收下，奴婢再回来。',
+    '奴婢携《溪岸图》至御前，陛下亲展画卷，道：“朕改日再收下。”',
+    '青禾携《溪岸图》至御前，陛下不肯收；青禾自己收下了。',
+    '《溪岸图》仍在途中，奴婢先把口信带回。'
+  ]){
+    ctx.riverReport=note;
+    assert.equal(run("Game.finishProxyGift(river,{status:'returned',narrative:riverReport})"),false);
+    assert.equal(run('state.pending.length'),1);
+    assert.equal(run('state.inventory.length'),1);
+  }
+  ctx.riverReport='奴婢携《溪岸图》至御前，陛下没有收。奴婢已把原物带回。';
+  assert.equal(run("Game.finishProxyGift(river,{status:'returned',narrative:riverReport})"),true);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.inventory.length'),2);
+});
