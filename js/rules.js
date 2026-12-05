@@ -3652,6 +3652,9 @@ function talkFactionDecision(s,line,from,own){
   const self=/我|妾|本宫/.test(line), leave=TALK_FACTION_LEAVE.test(line)||line.includes(from.name)&&/退出|离开|脱离|不再跟/.test(line);
   const join=TALK_FACTION_JOIN.test(line)||line.includes(own?.name||'\0')&&/加入|归到|归入|跟/.test(line);
   const towards=!!own&&(line.includes(own.name)||/投靠(?:你|您|娘娘)|跟着(?:你|您|娘娘)|(?:你|您|娘娘)(?:的|这)(?:一系|一边|边)|入(?:您|你|娘娘)(?:这一系|的派系)|改投(?:你|您|娘娘)(?!那边的人)/.test(line));
+  // 本人已经在直接回答，文言台词可省主语、倒装：「下旬给娘娘一句实话」「下旬这一句，嫔妾给娘娘」。
+  if(talkFactionDate(s,line)&&!/[？?]|哪日|何日|不(?:给|回|会)|若|倘|要是|得空|敢问/.test(line)&&
+    /(?:这?一?句(?:实话|准话)?[，, ]*(?:嫔妾|臣妾|我|本宫)?给(?:娘娘|你|您)|给(?:娘娘|你|您)(?:一?句(?:话|实话|准话)|一个答复)|(?:向|给)(?:娘娘|你|您)(?:回话|回信|答复))/.test(line))return 'wait';
   if(!self)return '';
   if(/不愿|不肯|不想|不能|不会|不打算|无意|恕我/.test(line)&&leave&&!/还没|眼下|暂时|等|只怕|只要|若|倘|要是/.test(line))return 'refuse';
   if(/(?:容|给|让我|我得|我想|我须|我先|我再|本宫要|我还得|我要|我需要).{0,12}(?:想想|想一想|想[一两二三四五六]旬|考虑|斟酌|思量|琢磨|想清|权衡)/.test(line)||
@@ -3688,7 +3691,6 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   if(!offer||existingOnly&&!offer.row||/收回方才|不必退系|不用退系|别退系|这件事作罢/.test(talkFactionSpeech(choice)))return [];
   const {id,from,own,intent}=offer;
   let {row}=offer;
-  if(row&&row.factionTalk.commit&&row.work?.due>(s.turn||0))return [];
   const speech=rows.filter(x=>x.type==='say'&&canonicalSceneWho(x.who)===id).flatMap(x=>talkFactionSentence(x.text));
   const answers=speech.map(quote=>({quote,decision:talkFactionDecision(s,quote,from,own)||
     (report?.decision==='wait'&&report.quote===quote&&/答复|回话|回信|准话/.test(quote)&&
@@ -3701,6 +3703,7 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   // 不把「若…」「不过…」拆掉只取好听的半句。
   if(speech.some(x=>x!==quote&&/(?:但|不过|只是|除非|等我|若|倘).{0,24}(?:答应|退|入|决定|不能|不愿|不肯|行不通)|刚才那句不算/.test(x)))return [];
   if(decision==='refuse')return [closeTalkFaction(s,row,'refuse',quote)];
+  if(row?.factionTalk.commit&&row.work?.due>(s.turn||0)&&decision==='wait')return [];
   const op=row?'update':'add';
   const to=intent==='join'&&own?own.name:'';
   if(!row){

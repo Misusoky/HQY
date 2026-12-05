@@ -97,3 +97,12 @@ test('只等回音的卡片可以从另一场本人台词办结，且不凭传�
   assert.equal(a.run('state.pending.length'),0);
   assert.equal(a.run('state.npcs.沈美人.faction'),'');
 });
+test('实机两句省略／倒装回话都能入账，只留一条',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  await turn('那便说定了。只求你下旬告诉我，你自己究竟想不想退出披香殿一系。',payload('娘娘放心。下旬这一句，嫔妾给娘娘。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+});
