@@ -507,7 +507,7 @@ function appendBudgetNote(msgs,expect){
 }
 function appendJsonHint(msgs,empty,err){
   const reason=empty?'上次回复为空':(err?.message||'上次格式错误');
-  return retryMessages(msgs,reason+'。请按原请求的字段重新输出一个完整 JSON 对象，不加解释或代码块。');
+  return retryMessages(msgs,reason+'。只返回一个完整 JSON 对象。对白中嵌套引号用中文「」；不加代码块或解释，省略不必要字段。');
 }
 function modelText(message){ // content 可能是字符串、分段数组（部分网关）或对象，统一取出文本
   const c=message&&message.content;
@@ -648,7 +648,7 @@ async function callModel(userMsg,opts){
         console.info(`[API] ${sec.toFixed(1)}s  prompt ${u.prompt_tokens??'?'} / completion ${u.completion_tokens??'?'} tokens`
           +(cacheTok!=null?` / cache hit ${cacheTok}`:'')+(thinkTok!=null?` / thinking ${thinkTok}`:''));
       }
-      if(finish==='length'||finish==='max_tokens'||finish==='MAX_TOKENS'){ // 截断的 JSON 必然解析失败，标记后由外层精简重试
+      if(/^(?:length|max_tokens)$/i.test(finish)){ // 网关明确报告截断，由外层精简重试
         const err=new Error('输出达到长度上限被截断，JSON 未闭合');err.raw=content;err.truncated=true;throw err;
       }
       if(!String(content).trim()){ // JSON 模式会把无法识别的输出替换成空格：这是接口已知问题，自动重试
@@ -673,10 +673,11 @@ async function callModel(userMsg,opts){
   let messages=baseMsgs,truncatedTried=false;
   for(let emptyTried=0,parseTried=0;;){
     if(epoch!==runEpoch)throw abortedError();
-    let raw;
     try{
-      raw=await send(messages,allowStream);
+      const raw=await send(messages,allowStream);
       if(epoch!==runEpoch)throw abortedError();
+      validate(raw);
+      return raw;
     }catch(e){
       if(epoch!==runEpoch)throw abortedError();
       if(e.truncated&&!truncatedTried&&!(opts&&opts.noRetry)){ // 截断：压缩篇幅后重试
@@ -691,13 +692,7 @@ async function callModel(userMsg,opts){
         messages=appendJsonHint(baseMsgs,true);
         continue;
       }
-      throw e;
-    }
-    try{
-      validate(raw);
-      return raw;
-    }catch(e){
-      if(e.invalidJson&&parseTried<JSON_RETRY_PARSE&&!(opts&&opts.noRetry)){
+      if(e.invalidJson&&!e.truncated&&parseTried<JSON_RETRY_PARSE&&!(opts&&opts.noRetry)){
         parseTried++;
         console.info('[API] 返回不是有效 JSON，追加纠正后重试：'+e.message);
         messages=appendJsonHint(baseMsgs,false,e);
@@ -729,38 +724,65 @@ function unquoteEmbeddedJson(s){ // 模型把对象/数组当字符串塞进值�
   }
   return out;
 }
-function repairJsonText(t){ // 模型常见的三种小毛病：对象被写成字符串、字符串里有裸换行、对象末尾多逗号。就地修好，省一次整轮重发
-  let s=unquoteEmbeddedJson(String(t||'')),out='',inStr=false,esc=false;
-  for(const ch of s){
+// 只修格式，不补模型没有实际写出的字段或结算。
+function scanModelJson(raw,repair=false){
+  const s=String(raw||'');
+  let out='',inStr=false,escaped=false,key=false,prev='';
+  const stack=[];
+  const white=c=>c!=null&&/[ \t\r\n]/.test(c);
+  const nextAt=i=>{while(white(s[i]))i++;return i;};
+  for(let i=0;i<s.length;i++){
+    const ch=s[i];
     if(inStr){
-      if(esc){out+=ch;esc=false;continue}
-      if(ch==='\\'){out+=ch;esc=true;continue}
-      if(ch==='"'){out+=ch;inStr=false;continue}
-      if(ch==='\n'){out+='\\n';continue}
-      if(ch==='\r')continue;
-      if(ch==='\t'){out+='\\t';continue}
-      out+=ch;continue;
+      if(escaped){out+=ch;escaped=false;continue}
+      if(ch==='\\'){out+=ch;escaped=true;continue}
+      if(ch==='"'){
+        const next=s[nextAt(i+1)];
+        // 只修值内对白的裸双引号。后面像下一个键或不明结构时不猜，不改键名或字段边界。
+        if(repair&&!key&&next!=null&&/[\u3400-\u9fff「『。（！，：；？、）]/.test(next)){
+          out+='\\"';continue;
+        }
+        inStr=false;out+=ch;prev='"';continue;
+      }
+      out+=repair&&ch.charCodeAt(0)<32?JSON.stringify(ch).slice(1,-1):ch;
+      continue;
     }
-    if(ch==='"'){inStr=true;out+=ch;continue}
+    if(ch==='"'){key=stack.at(-1)==='}'&&(prev==='{'||prev===',');inStr=true;}
+    else if(ch==='{'||ch==='[')stack.push(ch==='{'?'}':']');
+    else if(ch==='}'||ch===']'){if(stack.pop()!==ch)return {text:'',incomplete:false};}
+    else if(repair&&ch===','&&s[nextAt(i+1)]===stack.at(-1)&&stack.length)continue; // 字符串中的「,}」不会动
     out+=ch;
+    if(!white(ch))prev=ch;
   }
-  if(inStr)return ''; // 字符串都没闭合：多半是截断，交给重试，别把半截数据当结果
-  out=out.replace(/,\s*([}\]])/g,'$1');
-  return out;
+  return {text:out,incomplete:inStr||stack.length>0};
+}
+function repairJsonText(t){
+  const r=scanModelJson(unquoteEmbeddedJson(t),true);
+  return r.incomplete?'':r.text;
 }
 function parseModelObject(raw){
   const src=raw==null?'':String(raw);
-  let t=src.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
-  const fail=m=>{const e=new Error(m);e.raw=src.trim();e.invalidJson=true;throw e};
+  const t=src.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\x60\x60\x60\s*$/,'').trim();
+  const fail=(m,truncated=false)=>{const e=new Error(m);e.raw=src.trim();e.invalidJson=true;e.truncated=truncated;throw e};
   if(!t)fail('模型返回了空内容');
   const a=t.indexOf('{'),b=t.lastIndexOf('}');
   if(a<0)fail('返回不是 JSON');
-  if(b<=a)fail('输出在 JSON 闭合前被截断（可重试）');
+  if(b<=a)fail('模型回包不完整：JSON 未闭合',true);
   const body=t.slice(a,b+1);
-  let p;try{p=JSON.parse(body)}catch(e){
-    const fixed=repairJsonText(body);
-    if(fixed&&fixed!==body){try{p=JSON.parse(fixed)}catch(e2){}}
-    if(!p)fail(/end of (JSON )?input|unterminated|unexpected end/i.test(e.message)?'输出在 JSON 闭合前被截断（可重试）':'JSON 解析失败：'+e.message);
+  let p;
+  try{p=JSON.parse(body)}catch(e){
+    const cleaned=scanModelJson(body,true);
+    const candidates=[cleaned.incomplete?'':cleaned.text,repairJsonText(body)];
+    for(const fixed of candidates){
+      if(!fixed||fixed===body)continue;
+      try{p=JSON.parse(fixed);break}catch{}
+    }
+    if(!p){
+      // body 的最后一个 } 可能只是内层对象。看完整尾部，不采用各浏览器不同的报错文案来猜。
+      const shape=scanModelJson(t.slice(a),true);
+      if(shape.incomplete||cleaned.incomplete)fail('模型回包不完整：JSON 未闭合',true);
+      fail('模型回包格式错误：JSON 不能解析');
+    }
   }
   return {p,fail};
 }
