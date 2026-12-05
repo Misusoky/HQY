@@ -686,7 +686,7 @@ function courtConcernForTurn(row,step,choice){
 function courtConcernInLine(step,text){
   const s=String(text||'');
   const pattern=step.id==='letter'
-    ?/(?:递信|送信|传信|称呼|名姓|姓名).{0,18}(?:查到|查出来|追查|被牵连|暴露|跑不掉|供出)|(?:查到|追查|牵连|暴露|供出).{0,10}(?:递信|送信|传信|名字)|(?:信里的称呼|一查就查到递信|递信那一位.{0,6}(?:查|问))/
+    ?/(?:递信|送信|传信|称呼|名姓|姓名).{0,18}(?:查到|查出来|追查|被牵连|暴露|跑不掉|供出)|(?:查到|追查|牵连|暴露|供出).{0,10}(?:递信|送信|传信|名字)|(?:信里的称呼|信(?:里|中)[^。！？]{0,14}称呼[^。！？]{0,18}查人|一查就查到递信|递信那一位.{0,6}(?:查|问))/
     :/(?:串供|同谋|口供对过|被当成一伙|证词.{0,14}(?:供出去|遭报复))/;
   return pattern.test(s);
 }
@@ -694,6 +694,14 @@ function courtConcernShown(step,parts,before){
   if(!before||before.stage!=='unspoken')return before;
   const proposed=parts.some(x=>x.type==='say'&&courtConcernInLine(step,x.text));
   return proposed?{stage:'raised'}:before;
+}
+function courtIntelPublicReply(row,shown,lines,option){
+  if(row.id!=='rival-court-case'||row.found.length)return true;
+  const n=state.npcs?.[row.suspect]||{};
+  const hidden=[row.suspect,n.name,n.realName,dispName(row.suspect)].filter(name=>typeof name==='string'&&name.length>=2);
+  const said=[...(lines||[]).filter(l=>l.who==='npc'||l.who==='narr'||l.who==='quote'),...(shown||[])];
+  const optionText=String(option?.text||'');
+  return !hidden.some(name=>optionText.includes(name)&&!said.some(l=>String(l.text||'').includes(name)));
 }
 function stripRevisitedCourtConcern(step,stage,parts){
   if(!step?.reserve||!stage||stage==='unspoken')return parts;

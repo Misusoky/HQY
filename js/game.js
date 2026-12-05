@@ -4893,7 +4893,8 @@ const Game={
         this.bubble('sys','','原信已到手 · 看过与案情有关的内容才记为有效证据。');syncActionState();
       }
       phase='EVENT_CHOICE';lastRequest=null;
-      const options=(shown.length?scenePayloadReplies(p):[]).filter(text=>!answerable||confirmed||!String(text.text||'').includes(step.quote));
+      const options=(shown.length?scenePayloadReplies(p):[]).filter(option=>
+        courtIntelPublicReply(row,shown,ctx.lines,option)&&(!answerable||confirmed||!String(option.text||'').includes(step.quote)));
       this.renderSceneOpts(options);
       $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     }catch(e){

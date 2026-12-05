@@ -188,3 +188,13 @@ test('第二名证人的顾虑不串到第一人，明确婉拒和具体处置�
   assert.equal(run("stripRevisitedCourtConcern(step,'declined',parts)[0].text"),'既不能替我保密，我不交。');
   assert.match(run("stripRevisitedCourtConcern(letter,'addressed',[{type:'act',who:letter.who,text:'她把信递到你手里'}])[0].text"),/递到你手里/);
 });
+test('接话不剧透藏在原信里的名字，主控猜测不能当作证人已说',()=>{
+  const run=fixture();
+  run(`finishCaseSetup();var row=courtIntelRows()[0],s=row.suspect;
+    var spoiler={text:'本宫只查'+s+'，不查递信人。'};
+    var safe={text:'我只查这封信，不查递信人。'};`);
+  assert.equal(run("courtIntelPublicReply(row,[{text:'信里怎么称呼，娘娘要拿它查人么？'}],[],spoiler)"),false);
+  assert.equal(run("courtIntelPublicReply(row,[],[{who:'me',text:s}],spoiler)"),false);
+  assert.equal(run("courtIntelPublicReply(row,[],[],safe)"),true);
+  assert.equal(run("courtIntelPublicReply(row,[{text:s+'叫她赴约。'}],[],spoiler)"),true);
+});
