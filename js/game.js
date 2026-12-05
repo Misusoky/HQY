@@ -227,10 +227,16 @@ function giftRelationshipPatch(patch,who){
   return out;
 }
 function giftLooksFriendly(payload,text){
-  if(payload.giftReception==='polite'||payload.giftReception==='unwelcome')return false;
-  if(payload.giftReception==='warm')return true;
-  return /费心|多谢|谢过|喜欢|欣然|正合心意|笑着接|笑盈盈|这份心意.*记/.test(text)
-    &&!/勉强|碍于|只为礼数|嫌弃|推托|谢绝|冷笑/.test(text);
+  if(payload.giftReception==='unwelcome'||/勉强|碍于|只为礼数|嫌弃|推托|谢绝|冷笑|不(?:怎么|大|太)?喜欢/.test(text))return false;
+  // 有具体示好时不被模型笼统的 polite 标签覆盖；只有例行拜谢则不算。
+  if(/喜欢|欣然|正合心意|笑着接|笑盈盈|这份心意[^。！？]{0,12}记|(?:沾|讨)[^。！？]{0,8}的光(?:也好|便好|都好)/.test(text))return true;
+  return payload.giftReception==='warm'||(!payload.giftReception&&/费心|谢过/.test(text));
+}
+function grantGiftGoodwill(who,before,payload,spoken){
+  const rec=state.npcs?.[canonicalSceneWho(who)||who];
+  if(!rec||isEmperorRelKey(who)||relIsHatred(who)||before==null||before>=100
+      ||rec.giftFavorTurn===(state.turn||0)||!giftLooksFriendly(payload,spoken))return;
+  withDeltas(()=>{relSetNum(who,before+1);longBuffAfterGains({[who]:before});});
 }
 function gardenRapportWho(scene){
   if(scene?.brief?.kind!=='encounter')return '';
@@ -515,10 +521,12 @@ function applyPatch(patch,castSet){
         }
         promotionWindow=L.windowSerial;
         const target=promotionResult(L);
+        if(!target)continue;
         const requested=RANK_ORDER[ni0];
         v=rankWithGrade(RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
       }
     }
+    if(k==='protagonist.rank'&&rankTitleOf(v)==='皇后'&&occupyingQueen(state))continue;
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
     if(/^rankProg(?:\.|$)/.test(k)&&k!=='rankProg.merit')continue; // 晋位排期字段由前端管，模型只能写功绩
     if(k==='rankProg.merit'&&typeof v==='number'){
@@ -3967,10 +3975,7 @@ const Game={
     const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
     const spoken=parts?.filter(x=>x.type==='say'||x.type==='act').map(x=>x.text).join('。')||sc.line||narr;
     // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
-    if(didApply&&kind==='gift'&&removed&&rec&&!isEmperorRelKey(giftWho)&&!relIsHatred(giftWho)&&before<100
-        &&(relNumOf(giftWho)??0)===before&&rec.giftFavorTurn!==(state.turn||0)&&giftLooksFriendly(p,spoken)){
-      withDeltas(()=>{relSetNum(giftWho,before+1);longBuffAfterGains({[giftWho]:before});});
-    }
+    if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
     const giftDelta=(relNumOf(giftWho)??before)-before;
     if(kind==='gift'&&removed&&rec&&giftDelta>0)rec.giftFavorTurn=state.turn||0;
     const relLabel=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
@@ -4041,10 +4046,9 @@ const Game={
     const giftWho=giftRelationKey(who);
     const before=relNumOf(giftWho);
     const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
-    if(verdict.reception==='warm'&&rec&&!isEmperorRelKey(giftWho)&&!relIsHatred(giftWho)
-        &&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
-      withDeltas(()=>{relSetNum(giftWho,before+1);longBuffAfterGains({[giftWho]:before});});
-    }
+    const response=sceneCtx.lines.slice(firstNewLine)
+      .filter(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,who)).map(row=>row.text).join('。');
+    grantGiftGoodwill(giftWho,before,{giftReception:verdict.reception},response);
     const delta=before==null?0:(relNumOf(giftWho)??before)-before;
     if(rec&&delta>0)rec.giftFavorTurn=state.turn||0;
     const type=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
@@ -4441,7 +4445,7 @@ const Game={
       msg+=`\n【待收赠礼】先前托「${dispName(offer.who)}」代送「${offer.item.name}」，她还未接手。收礼人：${offer.target?dispName(offer.target):'待主控说明'}。只在玩家继续这件差事时响应；宫女此刻真的收好物品准备出发才写 proxyTransfer:{"status":"accepted","target":"在册收礼人称呼，不明则留空","quote":"本轮宫女实际收好的原话或动作"}。引用必须由这位宫女以 scene.parts 本人 act/say 呈现。明确谢绝写 refused、主控收回写 withdrawn，并引用当事人原话；仍在端详、没答或改聊别事就省略。不要预演送达，不写关系或物品结算。`;
     }else if(sceneCtx.pendingGift){
       msg+=`
-【待收赠礼】主控先前明确赠给「${dispName(offer.who)}」的「${offer.item.name}」尚未收下，仍在行囊；不必再选取。只在本轮话题确实承接这件礼时处理，不替主控再次递出，也不要催对方收。受礼人自己明确表示留下这件礼，或实际把它收好并留在身边，才在顶层写 giftFollowup:{"status":"accepted","quote":"逐字引用受礼人本轮实际呈现的完整收礼话语或动作","reception":"warm|polite|unwelcome"}。引用所在的 scene.parts 必须标明受礼人本人是谁。没有确实收下就不写 accepted：看过、碰到、暂拿着、客套、表示以后再收，都不算。明确退回或谢绝写 refused、引用该人本轮原话或动作；主控亲自撤回写 withdrawn、引用其本轮原话。不相关或仍待答就省略。不要写行囊或好感数值。`;
+【待收赠礼】主控先前明确赠给「${dispName(offer.who)}」的「${offer.item.name}」尚未收下，仍在行囊；不必再选取。只在本轮话题确实承接这件礼时处理，不替主控再次递出，也不要催对方收。受礼人自己明确表示留下这件礼，或实际把它收好并留在身边，才在顶层写 giftFollowup:{"status":"accepted","quote":"逐字引用受礼人本轮实际呈现的完整收礼话语或动作","reception":"warm|polite|unwelcome"}。引用所在的 scene.parts 必须标明受礼人本人是谁。没有确实收下就不写 accepted：看过、碰到、暂拿着、客套、表示以后再收，都不算。明确退回或谢绝写 refused、引用该人本轮原话或动作；主控亲自撤回写 withdrawn、引用其本轮原话。不相关或仍待答就省略。reception 按本人当场反应判：明确喜欢、主动示好、愿留作纪念属 warm；仅依礼说谢属 polite；明显勉强或嫌弃属 unwelcome。不要写行囊或好感数值。`;
     }
     this.requestScene(msg+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },

@@ -1560,7 +1560,7 @@ const UI={
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
-      <div class="sheet-note">位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。</div></div>`;
+      <div class="sheet-note">${rankBlockText(L)||'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。'}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
@@ -1570,7 +1570,7 @@ const UI={
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
-        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。</div></div>
+        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}

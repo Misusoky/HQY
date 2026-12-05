@@ -940,11 +940,34 @@ function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认�
   const p=s&&s.pregnancy;
   return n+(p&&p.confirmed!==false?1:0);
 }
+function occupyingQueen(s){
+  return Object.entries(s?.npcs||{}).find(([id,n])=>{
+    if(!n||n.dead||n.alive===false||n.lifeArc?.dead)return false;
+    if(/薨|病逝|殁|已故|亡故|废后|废黜|废为庶人/.test([n.status,n.state,n.health,n.rank].join(' ')))return false;
+    const title=rankTitleOf(n.rank);
+    return title==='皇后'||(!title&&/^(?:皇后|中宫)(?:$|[^妃嫔]*氏$)/.test(id));
+  })?.[0]||'';
+}
+function repairOccupiedQueenRank(s){
+  if(rankTitleOf(s?.protagonist?.rank)!=='皇后'||!occupyingQueen(s))return;
+  const log=Array.isArray(s.chronicle)?s.chronicle:[];
+  let previous='';
+  for(let i=log.length-1;i>=0;i--){
+    const m=/^晋位：(.+?)\s*→\s*(.+)$/.exec(String(log[i]?.text||''));
+    if(!m||rankTitleOf(m[2])!=='皇后')continue;
+    previous=rankTitleOf(m[1]);break;
+  }
+  const restored=rankWithGrade(previous&&previous!=='皇后'?previous:'皇贵妃');
+  s.protagonist.rank=restored;
+  s.protagonist.salary=`每月${monthlySalaryFor(restored)}两，月初份例领取`;
+  if(s.rankProg)s.rankProg.lastRank=restored;
+}
 function rankLadder(s){
   const st=s||state;
   const p=(st&&st.protagonist)||{};
   const cur=String(p.rank||'官女子'),idx=rankScoreOf(cur);
-  const next=PROMOTION_RUNGS.find(title=>rankScoreOf(title)>idx&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[idx]])||'';
+  const queenOccupied=!!occupyingQueen(st);
+  const next=PROMOTION_RUNGS.find(title=>(title!=='皇后'||!queenOccupied)&&rankScoreOf(title)>idx&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[idx]])||'';
   const gate=RANK_GATE.find(g=>idx<=g.max)||RANK_GATE[RANK_GATE.length-1];
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
   const items=[
@@ -966,7 +989,7 @@ function rankLadder(s){
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
   const ok=!!next&&met>=gate.need;
   const canPush=ok&&(windowOpen||breakOpen)&&prog.rankChangedTurn!==turn&&!disguiseActive(st);
-  return {cur,idx,next,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
+  return {cur,idx,next,queenOccupied,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
     windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
@@ -975,11 +998,13 @@ function rankLadder(s){
 function promotionResult(ladder){
   if(!ladder.ok)return '';
   const first=PROMOTION_RUNGS.indexOf(ladder.next);
-  // 一项一阶：满足 1 项晋 1 阶，满足 2 项晋 2 阶……最高止于皇后（need 固定为 1）。
-  return PROMOTION_RUNGS[Math.min(PROMOTION_RUNGS.length-1,first+ladder.met-ladder.need)];
+  // 一项一阶：满足 1 项晋 1 阶，满足 2 项晋 2 阶……中宫在位时最高止于皇贵妃。
+  if(first<0)return '';
+  return PROMOTION_RUNGS[Math.min(PROMOTION_RUNGS.length-(ladder.queenOccupied?2:1),first+ladder.met-ladder.need)];
 }
 function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
-  if(!L||!L.next)return '';
+  if(!L)return '';
+  if(!L.next)return L.queenOccupied&&rankTitleOf(L.cur)==='皇贵妃'?'中宫仍在位，不可册后。':'';
   if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
   if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
   return '';
@@ -988,12 +1013,14 @@ function rankBrief(s){
   const st=s||state;
   if(!st||!st.protagonist)return '';
   const L=rankLadder(st);
+  if(!L.next&&L.queenOccupied&&rankTitleOf(L.cur)==='皇贵妃')return '\n【晋位】主控已至皇贵妃，现任皇后仍在位，不得册立第二位皇后，也不得擅改现任皇后的生死或位份。';
   if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
   const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
   const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
   const lines=[`\n【晋位·${L.cur}】
 已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
+  if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
   if(L.ok){
     const canNow=L.windowOpen||L.breakOpen;

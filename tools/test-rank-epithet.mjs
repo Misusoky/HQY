@@ -63,3 +63,31 @@ test('顶栏拆开封号与位份，无封号时不占位置',()=>{
   assert.ok(html.indexOf('id="tbEpithetStat"')<html.indexOf('id="tbRank"'));
 });
 
+
+test('中宫在位：满条件仍只到皇贵妃，皇贵妃不显示争取晋位，模型也不能越过',()=>{
+  const {run}=fixture();
+  run(`state={turn:15,time:{year:1,month:6,xun:'下旬'},protagonist:{name:'闻人令仪',rank:'正三品妃',attributes:{忌惮:99}},
+    npcs:{皇后赵氏:{name:'皇后赵氏',rank:'正一品 皇后',health:'病重'}},relationships:{},rankProg:{merit:9}};
+    mlFavor=()=>100;heirSeatCount=()=>2;disguiseActive=()=>null;
+    noteFamilyPromotion=()=>{};chronicleAdd=()=>{};toast=()=>{};removeCompletedPlotItems=()=>{};
+    servantQuotaSync=()=>{};syncAvatarsToRanks=()=>{};longBuffAfterGains=()=>{};phase='FOCUS_SELECT';`);
+  assert.equal(run('promotionResult(rankLadder(state))'),'皇贵妃');
+  assert.equal(run(`applyPatch({protagonist:{rank:'皇后'}});rankTitleOf(state.protagonist.rank)`),'皇贵妃');
+  run(`state.turn++;state.rankProg={merit:9};`);
+  assert.doesNotMatch(run('UI.rankPaneHtml()'),/争取晋位/);
+  assert.match(run('UI.rankPaneHtml()'),/中宫仍在位/);
+  assert.equal(run(`applyPatch({'protagonist.rank':'皇后'});rankTitleOf(state.protagonist.rank)`),'皇贵妃');
+  assert.equal(run(`state.npcs.皇后赵氏.dead=true;promotionResult(rankLadder(state))`),'皇后');
+});
+
+test('已误封的旧档按大事记恢复原位份，保留封号与其他进度；正常继后不回退',()=>{
+  const {run}=fixture();
+  run(`state={protagonist:{name:'闻人令仪',rank:'正一品皇后',rankEpithet:'宁',silver:802},npcs:{皇后赵氏:{rank:'正一品 皇后'}},
+    chronicle:[{text:'晋位：正二品贵妃 → 正一品皇后'}]};
+    repairOccupiedQueenRank(state);repairOccupiedQueenRank(state);`);
+  assert.equal(run('rankTitleOf(state.protagonist.rank)'), '贵妃');
+  assert.equal(run('state.protagonist.rankEpithet'), '宁');
+  assert.equal(run('state.protagonist.silver'),802);
+  assert.equal(run(`state.protagonist.rank='正一品皇后';state.npcs.皇后赵氏.status='废黜';
+    repairOccupiedQueenRank(state);rankTitleOf(state.protagonist.rank)`),'皇后');
+});

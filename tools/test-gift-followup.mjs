@@ -151,3 +151,18 @@ test('宫女当场接手可登记，但本人接手的旧消息不能当作收�
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.relationships.谢美人.value'),30);
 });
+
+test('再次劝礼后亲口收珠且示好：赠礼当场单独加分，不占交谈好感',async()=>{
+  const {reply,run}=fixture();
+  run("original.name='南海碎珠'");
+  await reply(open,"Game.giftItem(0,'南海碎珠送给你。')");
+  await reply(accept('say','谢美人','娘娘这样说，我再推，倒显得拿乔了。我收着，只当沾娘娘的光也好。','我收着，只当沾娘娘的光也好。'),
+    "Game.sceneRound('市集上淘的，不值什么，你收着玩。')");
+  assert.equal(run('state.relationships.谢美人.value'),31);
+  assert.match(run('messages.at(-1)'),/赠礼 · 收下「南海碎珠」｜谢美人 好感 \+1/);
+  assert.equal(run('state.inventory.length'),1);
+  run(`const end={gardenRapport:'cordial',statePatch:{}};
+    settleGardenRapport(end,{who:'谢美人',brief:{kind:'encounter'},lines:[{who:'me',text:'今日天色正好。'}]});
+    applyPatch(end.statePatch,new Set(['谢美人']));`);
+  assert.equal(run('state.relationships.谢美人.value'),32);
+});

@@ -268,6 +268,7 @@ function normalizeState(s){
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
   if(!npcRegistryOk)repairNpcRegistry(s);
+  repairOccupiedQueenRank(s);
   ensureDecor(s); // 装潢：旧档/新档补默认房间
   s.items=(s.items&&typeof s.items==='object')?s.items:{};
   s.relationships=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
