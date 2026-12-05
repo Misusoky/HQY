@@ -660,9 +660,33 @@ function tickCourtRivalCase(){
   }
   npcLifeIssue(victim,'宫中近况',dispName(victim)+'原与'+dispName(suspect)+'同管女学，这旬却各自带人离席；原先轮流赴两宫的几位，如今只敢应一边的邀约。');
 }
-function verifyCourtTestimony(row,step,report,spoken){
-  if(!row||!step||row.closed||row.found.includes(step.id)||report?.id!==step.id||report.quote!==step.quote||
-     typeof spoken!=='string'||!spoken.split(/(?<=[。！？])/).some(sentence=>sentence.trim()===step.quote))return false;
+function testimonyCommitted(text){
+  return !/(?:听说|据说|传闻|若是|如果|倘若|等我|改日|回头再|兴许|也许|并未交|没有交|不是.{0,10}授意|没有.{0,10}(?:授意|下令|赴约)|不肯(?:交|递))/.test(text);
+}
+function courtIntelProgress(row,step,parts){
+  if(!row||row.closed||row.found.includes(step.id))return '';
+  const lines=parts.filter(x=>x.who===step.who&&['act','say'].includes(x.type))
+    .flatMap(x=>x.text.split(/(?<=[。！？；])/).flatMap(t=>[{type:x.type,text:t},
+      ...(x.type==='say'?[...t.matchAll(/（([^）]+)）/g)].map(m=>({type:'act',text:m[1]})):[])]))
+    .filter(x=>testimonyCommitted(x.text));
+  const name=state.npcs?.[row.suspect]?.name||row.suspect;
+  const refers=t=>[row.suspect,name,dispName(row.suspect)].some(n=>n&&t.includes(n));
+  if(row.id!=='rival-court-case')return '';
+  if(step.id==='letter'){
+    const carry=lines.some(({type,text})=>type==='act'&&/(?:递|交|塞|给)[^。！？]{0,12}(?:你(?:的)?(?:手|掌)|娘娘手)|(?:接过|接下)[^。！？]{0,10}(?:原信|私信|书信)/.test(text));
+    if(carry)(row.received??={})[step.id]=true;
+    const contents=lines.some(({text})=>refers(text)&&/(?:逼|挟|胁|要挟|不然|否则)/.test(text)&&/(?:赴约|赴会|单独.{0,8}(?:见|来|过去))/.test(text));
+    if(row.received?.[step.id]&&contents)return 'confirmed';
+    return carry?'received':'';
+  }
+  if(step.id==='order'&&lines.some(({type,text})=>type==='say'&&refers(text)&&
+     /亲口|当面|对我|向我/.test(text)&&/(?:下令|授意|命.{0,6}(?:做|办)|是她.{0,7}(?:安排|吩咐|让))/.test(text)&&
+     /急病|称病|病故|病死|因病|病逝/.test(text)))return 'confirmed';
+  return '';
+}
+function verifyCourtTestimony(row,step,report,spoken,contextual=false){
+  if(!row||!step||row.closed||row.found.includes(step.id))return false;
+  if(!contextual&&(report?.id!==step.id||typeof spoken!=='string'||report.quote!==step.quote||spoken!==step.quote))return false;
   row.found.push(step.id);
   if(row.steps.every(x=>row.found.includes(x.id)))row.closed=true;
   return true;
@@ -1199,7 +1223,7 @@ const SCHEME_METHODS=[
    clues:['药渣里多了一味不该有的收涩药，煎药的人换了生面孔。','送来的补汤比往日稠，闻着多一股甜苦交杂的气味。','太医开的方子被人动过两味，抄本与脉案对不上。']},
   {id:'rumor',name:'放话毁名',target:'名声',fire:'在六宫放话，说你结交外臣、私递书信，要把你钉在“不安分”三个字上',
    clues:['宫中忽然有人传说你与外臣有书信往来，话头起得蹊跷。','两个宫女在廊下咬耳朵，见你过来立刻散了。','皇后宫里来人问了一句你近来的“往来”，问得没头没尾。']},
-  {id:'frame',name:'栽赃构陷',target:'位份',fire:'把一件逾制之物塞进你的份例里，再让人“恰好”查出来',
+  {id:'frame',name:'栽赃构陷',target:'位份',fire:'借一件来历可疑的物证把责任推给你宫里的人，想让有权者立即换掉一名实际当差的经手人，或让主控当场担保。若无合适在册人选，只演对方这一步落空。重心是经手人的去留，不翻册、不另加逾制首饰',
    clues:['内务府送来的匣子里多出一件逾制的首饰，登记册上却写着你的名字。','管事太监来点库，点的尽是些不该由你过目的东西。','有人借问安之名，在你的妆奁前多站了片刻。']},
   {id:'steal',name:'截宠夺机',target:'恩宠',fire:'抢在你前头把御前的事截了，让你连面都见不上',
    clues:['你递上去的牌子被压在后面，同一日她的名字却排到了前面。','御前传话的人绕开了你的殿门，去了另一处。','你备好的东西被人先一步送了上去，连说辞都像。']},
@@ -1414,11 +1438,12 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
 function schemeMethodFor(s){
   const hasPearl=(s.inventory||[]).some(x=>x&&x.name==='避毒珠'&&x.durable!==false&&x.equipped!==false);
   const turn=Number(s.turn)||0;
-  const used=new Set((s.schemes||[]).filter(sc=>sc&&sc.result!=='stood-down'&&(!sc.done||(sc.resolvedTurn!=null&&turn-Number(sc.resolvedTurn)<4))).map(sc=>sc.method));
+  const used=new Set((s.schemes||[]).filter(sc=>sc&&sc.result!=='stood-down'&&(!sc.done||(sc.resolvedTurn!=null&&turn-Number(sc.resolvedTurn)<(['frame','accounts'].includes(sc.method)?12:6)))).map(sc=>sc.method));
+  if(used.has('accounts'))used.add('frame');
   if(s.pregnancy&&!hasPearl&&!used.has('medicine'))return SCHEME_METHOD_BY_ID.medicine;
   const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
   const pool=favor>=65
-    ?['steal','rumor','frame','medicine']
+    ?['steal','rumor','divide','frame','medicine']
     :(rankScoreOf((s.protagonist||{}).rank)>=9?['frame','steal','rumor','divide']:['rumor','divide','frame','steal']);
   let usable=pool.filter(id=>!used.has(id)&&(!hasPearl||id!=='medicine'));
   if(guardOn('藏锋匣',s))usable=usable.filter(id=>id!=='frame'); // 匣有暗层：栽赃的物证送不进来，换别的路
@@ -1810,10 +1835,27 @@ const INTRIGUE_GOAL_CHOICES=[
 ];
 function intrigueGoalRule(goal){return INTRIGUE_GOAL_CHOICES.find(choice=>choice.title===goal)?.rule||''}
 const INTRIGUE_PUBLIC_EMBARRASSMENT=/(?:当众|当着[^。！？；]{1,14}(?:的面|面前)|在[^。！？；]{1,12}面前)[^。！？；]{0,20}(?:认错|赔礼|道歉|改口|收回了方才[^。！？；]{0,8}话)|(?:被问得|被驳得|逼得)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,16}(?:众目睽睽下退席|当众退席|在众人面前退席)|(?:当众|在众人面前)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,15}(?:退席|拂袖而去|离席)/;
-function schemeSettlementResult(p,lines,intrigue=null){
+function contextualSchemeDefuse(lines,scheme){
+  if(!scheme?.who)return false;
+  let lastPlayer='',dropped=false;
+  for(const row of schemeSettlementRows(lines)){
+    const t=String(row.text||'');
+    if(row.who==='me'){lastPlayer=t;continue}
+    if(row.who!=='npc'||row.rumor||!row.name||!sameNpcName(row.name,scheme.who))continue;
+    for(const sentence of t.split(/[。！？；]/)){
+      if(/不(?:肯|愿|会|能)?(?:收回|撤回|撤告)|绝不|收回不了/.test(sentence)){dropped=false;continue}
+      if(!testimonyCommitted(sentence)||/想|能否|答应.{0,6}再|只能.{0,5}等|愿意.{0,6}(?:改日|以后)|[？?]/.test(sentence))continue;
+      if(/^(?:（[^）]*）)?(?:[^，。！？]{0,11}，)?(?:嫔妾|臣妾|本宫|我)(?:这就|当场|即刻|便|就)?(?:收回|撤回|撤了|不再追究)(?:了)?[，。\s]*$/.test(sentence.trim())
+          &&/(?:指控|控告|告发|罪名|奏报|呈报).{0,8}(?:收回|撤回|撤掉|作罢)|(?:撤回|收回|撤销).{0,10}(?:指控|控告|罪名|奏报|呈报)/.test(lastPlayer))dropped=true;
+    }
+  }
+  return dropped;
+}
+function schemeSettlementResult(p,lines,intrigue=null,scheme=null){
+  const contextual=!intrigue&&contextualSchemeDefuse(lines,scheme)?'defuse':'pending';
   const result=String(p?.schemeOutcome||'').toLowerCase();
   const quote=typeof p?.schemeEvidence==='string'?p.schemeEvidence.trim():'';
-  if(!/^(win|draw|lose|defuse)$/.test(result)||quote.length<6||quote.length>160)return 'pending';
+  if(!/^(win|draw|lose|defuse)$/.test(result)||quote.length<6||quote.length>160)return contextual;
   const played=schemeSettlementRows(lines).filter(r=>['npc','narr'].includes(r.who)&&!r.rumor);
   // 无人揭穿的收场不能凭一段新编的旁白反推大胜。撤回或实际受损可以在收场当场发生。
   const rows=result==='win'?played:[...played,{text:String(p?.narrative||'')}];
@@ -1823,10 +1865,10 @@ function schemeSettlementResult(p,lines,intrigue=null){
     lose:/(?:当面|当场|已经)[^。！？；]{0,14}(?:查实是你|揭穿你在布局|证实是你布局)|(?:当场|已经|即刻|按旨)[^。！？；]{0,16}(?:降位|贬位|禁足|罚俸|没收|夺去|革了|逐出)|(?:收走|没收|夺去|扣下)[^。！？；]{0,16}(?:信物|银两|主控的|你的|私印|册封文书|差事)|(?:旨意|裁定|处分)[^。！？；]{0,16}(?:罚俸|降位|禁足|没收)/,
     draw:/(?:已拦住|当场拦下|确实挡住)[^。！？；]{0,18}(?:呈报|扣押|搜查|搜宫|处分|带走)|(?:证物|匣子|步摇)[^。！？；]{0,18}(?:证实并非|查明并非|原物归还|还给了你)/
   };
-  if(/(?:并未|尚未|还没|没有|未能|不能|不曾|恐怕|难说|兴许|可能|差点|只怕|要是|倘若|假如|如果|若是|若真|等到|待到|等查|待查|还需|再议|今后|改日)/.test(quote))return 'pending';
+  if(/(?:并未|尚未|还没|没有|未能|不能|不曾|恐怕|难说|兴许|可能|差点|只怕|要是|倘若|假如|如果|若是|若真|等到|待到|等查|待查|还需|再议|今后|改日)/.test(quote))return contextual;
   const form=result==='win'&&intrigue?.goal===INTRIGUE_GOAL_CHOICES[0].title?INTRIGUE_PUBLIC_EMBARRASSMENT:forms[result];
   const calledOff=result==='win'&&intrigue?.goal===INTRIGUE_GOAL_CHOICES[1].title&&/(?:当面|当场|即刻|已经)[^。！？；]{0,16}(?:叫停|放了人|放人离开)|(?:吩咐|命|叫)[^。！？；]{0,16}(?:撤人|停手)[^。！？；]{0,14}(?:已经|这就|随即|当即)/.test(quote);
-  if(!form.test(quote)&&!calledOff)return 'pending';
+  if(!form.test(quote)&&!calledOff)return contextual;
   const qualifying=rows.some(row=>{
     const text=String(row.text||'');
     const at=text.indexOf(quote);
@@ -1835,7 +1877,7 @@ function schemeSettlementResult(p,lines,intrigue=null){
     const lead=text.slice(0,at).split(/[。！？；]/).at(-1)||'';
     return !/(?:听说|听闻|传闻|并未|不曾|尚未|还没|不是|没有|不能|若|倘|如果|要是|等查|待查|须先)/.test(lead);
   });
-  return qualifying?result:'pending';
+  return qualifying?result:contextual;
 }
 function intriguePublicLoss(p,lines,roles){
   const side=p?.schemeImpactSide,quote=typeof p?.schemeImpactEvidence==='string'?p.schemeImpactEvidence.trim():'';
@@ -1861,6 +1903,15 @@ function courtRulingQuote(npc,level){
   return level===3?dispName(npc)+'涉案已核实，即日起发落冷宫。':
     dispName(npc)+'失职已核实，即日起不得再领宫中差事。';
 }
+function verifiedCourtRuling(mark,played){
+  const name=dispName(mark.npc);
+  return played.some(r=>r.who==='npc'&&r.name&&sameNpcName(r.name,mark.judge)&&
+    r.text.split(/(?<=[。！？；])/).some(t=>{
+      if(!t.includes(name)||!testimonyCommitted(t)||/(?:暂且|再议|再问|再查|我会考虑|待查|暂不|不得.{0,3}发落|不予)/.test(t))return false;
+      return mark.level===3?/(?:即日起|即刻|今起|朕命|着|押|送|迁|打入|发落).{0,16}冷宫/.test(t):
+        /(?:不再|不得|不准|免去|撤去|撤了|收回|褫夺).{0,18}(?:领差|差事|掌事|职权)/.test(t);
+    }));
+}
 function applyVerifiedCourtImpact(mark){
   const n=state.npcs?.[mark.npc];
   if(!n||!npcLifeEligible(mark.npc,n))return '';
@@ -1882,7 +1933,7 @@ function applyVerifiedCourtImpact(mark){
   return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':mark.level===2?' · 不再领差':' · 失了体面')+(loss?'｜忌惮 −'+loss:'');
 }
 function intrigueVerdictPrompt(intrigue){
-  if(intrigue?.courtRuling)return '本场' + intrigue.judge + '听取主控呈证。只有这位有权者在收场前亲口、正式给出「'+intrigue.courtRuling+'」，才可写 win 并逐字引用这句。称会再查或私下同情都未结案。';
+  if(intrigue?.courtRuling)return '只有'+intrigue.judge+'当场指名、正式下令，且处置达成本场目标，才可写 win 并引用实际台词。允诺再查或私下同情不算。';
   return intrigue
     ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
     : '这是 NPC 对主控发难，攻方是对手，守方是主控。win 是前文已经查实或有人承认她的布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是对方得手，处罚或损失已经执行；其余用 pending。';

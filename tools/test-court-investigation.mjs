@@ -100,3 +100,23 @@ test('三级把柄不是判决：只有御前本人正式裁断才改变 NPC 状
   assert.equal(run('state.npcs.王贵妃.status'),'冷宫幽禁');
   assert.equal(run('spyLeverageRows().length'),0);
 });
+test('试玩原话回归：交信与稍后读到的内容可以分开，不必复述底本',async()=>{
+  const run=fixture();
+  run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
+    var row=courtIntelRows()[0],step=row.steps[0];
+    const respond=(type,text,who=step.who)=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text}]},options:[]});
+    callModel=async()=>respond('say','明日我再把原信递到你手里。');`);
+  await run("Game.requestCourtIntel('先看看信？')");
+  assert.equal(run('row.received?.letter'),undefined);
+  run(`callModel=async()=>respond('act','她从袖中抽出原信，递到你手里。');`);
+  await run("Game.requestCourtIntel('不写递信人的名字。')");
+  assert.equal(run('row.received.letter'),true);
+  assert.equal(run('row.found.length'),0);
+  run(`callModel=async()=>respond('say','听说'+dispName(row.suspect)+'以她身边人的去留相逼，要她单独赴约。');`);
+  await run("Game.requestCourtIntel('里头说的是什么？')");
+  assert.equal(run('row.found.length'),0);
+  run(`callModel=async()=>respond('say',dispName(row.suspect)+'以她身边人的去留相逼，要她单独赴约。');`);
+  await run("Game.requestCourtIntel('那是听来的，还是这封信写的？')");
+  assert.equal(run('row.found[0]'),'letter');
+  assert.equal(run('spyLeverageRows().length'),0);
+});

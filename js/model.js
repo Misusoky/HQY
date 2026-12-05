@@ -572,7 +572,7 @@ async function callModel(userMsg,opts){
     }
   };
   const send=async(messages,useStream=true,sansFormat=false)=>{
-    const ctrl=new AbortController();abortCtrl=ctrl;
+    const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     const started=Date.now();
@@ -649,7 +649,7 @@ async function callModel(userMsg,opts){
           takeObj(data);
         }
       }
-      if(usage){ // 耗时与 token 用量：用于判断慢在输入还是输出
+      if(usage&&!opts?.background){ // 耗时与 token 用量：用于判断慢在输入还是输出
         const u=usage;
         const sec=(Date.now()-started)/1000;
         // 缓存命中与思考 token 一并记下：Gemini 的思考量不计入 completion_tokens，不单看它会把慢误判成输入过大

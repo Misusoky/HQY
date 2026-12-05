@@ -498,3 +498,17 @@ test('普通物品不添题款，展示和托人转送明确不当赠礼，禁�
   assert.match(prompt,/不得填 gifted \/ delivered/);
   assert.match(prompt,/不因为碰过物品就加关系/);
 });
+test('补建议在后台运行，已经发送的下一轮不会被旧建议覆盖',async()=>{
+  const {run,get}=fixture();
+  run(`UI.isEmperorId=()=>false;sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};
+    Game.renderSceneOpts([]);let finishRefill;const button={};
+    callModel=(_msg,opts)=>{if(!opts.background)throw Error('refill is not detached');return new Promise(r=>finishRefill=r);};
+  `);
+  const pending=run('Game.refillSceneReplies(button)');
+  assert.equal(run('phase'),'EVENT_CHOICE');
+  run(`sceneCtx.lines.push({who:'me',text:'不用案上的册子了。'});phase='RESOLVING';
+    finishRefill(JSON.stringify({options:[{text:'请把册子取来。',evidence:['库房副册收在西架上']}]}));`);
+  await pending;
+  assert.equal(run('phase'),'RESOLVING');
+  assert.equal(run('sceneCtx.lastOptions.length'),0);
+});

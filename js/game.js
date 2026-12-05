@@ -851,6 +851,49 @@ function settlementPatch(payload,act=null){
   }
   return patch;
 }
+function limitUnacceptedCourtWork(payload,lines=[]){
+  const patch=payload.statePatch;
+  if(!patch)return;
+  const players=lines.filter(row=>row.who==='me').map(row=>String(row.text||''));
+  const isLedger=t=>BOOKKEEPING_RE.test(t)||/(?:彩线|份例|领用|库房|账房).{0,12}(?:账|亏空|短缺|核查)/.test(t);
+  const wantsLedger=t=>/(?:我|本宫|臣妾)(?:愿|要|来|替你|这就|会|亲自).{0,12}(?:查账|查明|核账|对账|作证|做个见证)|^(?:去|先|请|命).{0,8}(?:查账|对账|核账|查份例)/.test(t);
+  const declines=t=>/(?:不替|不能替|不肯替|不愿替|不会替).{0,14}(?:作证|见证|查账|查这|背书)|(?:不必|不再|不查|不办|不要).{0,8}(?:查这一笔|查这笔|查账|对账|替.{0,5}作证)/.test(t);
+  let last='';
+  for(const t of players){
+    if(declines(t))last='refused';
+    else if(wantsLedger(t))last='accepted';
+  }
+  const recognized=x=>isLedger(pendText(x)+' '+String(x?.next||''));
+  const dismiss=x=>recognized(x)&&players.some(t=>{
+    if(!declines(t))return false;
+    const title=pendText(x);
+    return Array.from(title.matchAll(/(?=([\p{Script=Han}]{2}))/gu),m=>m[1]).some(term=>
+      !/^(?:查账|账上|亏空|对账|作证|此案|核查|这笔)$/.test(term)&&t.includes(term));
+  });
+  if(patch.pending!=null){
+    const delta=pendingDelta(patch.pending);
+    if(last!=='accepted')delta.add=delta.add.filter(x=>pendingExact(x)||!recognized(x));
+    patch.pending=delta;
+  }
+  if(patch['pending.add']!=null&&last!=='accepted'){
+    const adds=Array.isArray(patch['pending.add'])?patch['pending.add']:[patch['pending.add']];
+    patch['pending.add']=adds.filter(x=>pendingExact(x)||!recognized(x));
+  }
+  if(last!=='refused')return;
+  const ended=lines.some(r=>r.who==='npc'&&/(?:没奉|无诏命|这就回去|退下|不再来问|我自己去办|此事作罢)/.test(r.text||'')&&
+    !/如果|若是|不肯/.test(r.text||''));
+  if(!ended)return;
+  const old=(state.pending||[]).filter(x=>!x.work&&!x.proxyGift&&!x.spyLeverage&&dismiss(x));
+  if(!old.length)return;
+  const delta=pendingDelta(patch.pending);
+  delta.add=delta.add.filter(x=>!dismiss(x));
+  delta.update=delta.update.filter(x=>!dismiss(pendingExact(x)||x));
+  delta.remove.push(...old.map(x=>({id:x.id,text:pendText(x)})));
+  patch.pending=delta;
+  for(const k of ['pending.add','pending.update']){
+    if(patch[k]!=null)patch[k]=(Array.isArray(patch[k])?patch[k]:[patch[k]]).filter(x=>!dismiss(pendingExact(x)||x));
+  }
+}
 function finalize(payload,meta){
   {
     const intrv=meta&&meta.opts&&meta.opts.mode&&meta.opts.mode.kind==='intervene'?meta.opts.mode:null;
@@ -873,6 +916,7 @@ function finalize(payload,meta){
     }
     const pendingAct=meta?.opts?._pendingWork||
       (meta?.choice==='剧情应对'?sceneCtx?.pendingWork:null);
+    if(!pendingAct&&meta?.choice==='剧情应对')limitUnacceptedCourtWork(payload,sceneCtx?.lines);
     const majors=applyPatch(settlementPatch(payload,pendingAct),castSetOf(payload));
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice(payload.statePatch?.npcLifeChoice);
@@ -3794,32 +3838,37 @@ const Game={
 
   async refillSceneReplies(button){
     const ctx=sceneCtx;
-    if(!ctx||phase!=='EVENT_CHOICE'||ctx.lastOptions?.length>=2||ctx.pendingAct)return;
+    if(!ctx||phase!=='EVENT_CHOICE'||ctx.lastOptions?.length>=2||ctx.pendingAct||ctx.refillFrame===sceneReplyFrame(ctx))return;
     const frame=sceneReplyFrame(ctx);
     const existing=ctx.lastOptions||[];
     const fixed=npcLifeFixed(ctx.lifeMeeting?.fixed);
     const fixedActions=fixed&&!fixedLifeChoiceSent(fixed,ctx.lines)?Object.values(fixed.choices):undefined;
     const draft=()=>$('#chatInput')?.value||'';
-    phase='RESOLVING';
+    ctx.refillFrame=frame;
     button.disabled=true;
     button.textContent='正在补接话…';
     try{
       const visible=sceneReplyEvidence(state,ctx);
       const msg=JSON.stringify({speaker:ctx.who,address:sceneAddress(ctx.who),visible,fixedActions,
         dialogue:(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-12).map(({who,name,text})=>({who,name,text})),existing});
-      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:700,timeoutMs:30000,noStream:true,noRetry:true,messages:[
+      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:700,timeoutMs:15000,noStream:true,noRetry:true,background:true,messages:[
         {role:'system',content:SCENE_REPLY_PAIR_RULE+' 只据提供的可见记录写回复。若带 fixedActions，那是当前剧情可执行的动作，可用与眼前情形相符的一项原文作 act，不编造成效。existing 是已经展示的建议，需要保留，补足与其态度不同的选择。仅输出 {"options":[{"segments":[{"type":"say","text":"主控原话"}],"stance":"态度","evidence":["本轮引文"]}]}。'},
         {role:'user',content:msg}
       ]});
-      if(sceneCtx!==ctx||phase!=='RESOLVING'||sceneReplyFrame(ctx)!==frame)return;
-      const input=draft();
+      if(sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sceneReplyFrame(ctx)!==frame||ctx.pendingAct)return;
+      const input=draft(),editor=$('#chatInput'),focused=document.activeElement===editor;
+      const start=editor?.selectionStart,end=editor?.selectionEnd;
       this.renderSceneOpts([...existing,...parseSceneReplies(raw)]);
-      if($('#chatInput'))$('#chatInput').value=input;
+      const restored=$('#chatInput');
+      if(restored){
+        restored.value=input;
+        if(focused){restored.focus?.();if(Number.isInteger(start))restored.setSelectionRange?.(start,end);}
+      }
       if(ctx.lastOptions.length<2)toast('这次没有补齐两条，可以重试。');
     }catch(e){
-      if(sceneCtx===ctx&&e.name!=='AbortError')toast('这次没补上接话，可以重试。');
+      if(sceneCtx===ctx&&phase==='EVENT_CHOICE'&&sceneReplyFrame(ctx)===frame&&e.name!=='AbortError')toast('这次没补上接话，可以重试。');
     }finally{
-      if(sceneCtx===ctx&&phase==='RESOLVING'&&sceneReplyFrame(ctx)===frame)phase='EVENT_CHOICE';
+      if(ctx.refillFrame===frame)delete ctx.refillFrame;
       button.disabled=false;
       button.textContent='补接话（另请一次模型）';
     }
@@ -4269,7 +4318,7 @@ const Game={
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     return (sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
-          ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人以单独 say 原样说：「'+sceneCtx.intrigue.courtRuling+'」。否则不出现这句裁断。'
+          ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +(lines?`\n【本场对话记录】\n${lines}\n`:'')
@@ -4458,7 +4507,7 @@ const Game={
     const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。接住这轮的新回应，用两种不同态度应对。`:'';
     const asked=(sceneCtx.lines||[]).filter(l=>l.who==='npc'&&/[？?]/.test(String(l.text||''))).slice(-5).map(l=>`「${String(l.text||'').slice(0,40)}」`).join('；');
     const askedNote=asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
-    const paceNote=r<=1?'':'【节奏】沿刚才已经决定的方向，这一轮先交付上一句要的实际结果。能连做的手续一句带过，不再索要同一道同意；只有确实需要主控选立场或承担代价才停。事已落定就自然收束，玩家若提出相关且未回答的具体问题，仍按现有证据回应。';
+    const paceNote=''; // 共用逐轮提示词已经规定当轮推进，不再喂第二套重复规则。
     let handoffNote='';
     if(!sceneCtx.maid&&isServantWho(sceneCtx.who)){ // 引见/通传的宫人占着对话人：正主真到场了才提示交人
       const heard=sceneCtx.lines.map(l=>String(l.text||'')).join(' ');
@@ -4580,7 +4629,7 @@ const Game={
     const schemeAsk=isIntrigue?[
       '【布局／暗流统一收场】看整场，不掷骰，点「结束对话」本身不是行动。旁观、离场、封匣退走、放话或约改日谈都不构成胜负。不替玩家补动作。',
       intrigueVerdictPrompt(sceneCtx.intrigue),
-      '非 pending 时在顶层写 schemeEvidence，逐字摘录一段足以支持结果的现场 NPC 台词或旁白（6–160 字）。win 必须引收场前已经演过的实据，不能临时补证、替人让步。真正没结论就用 pending，保留旧事。另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。',
+      '非 pending 时在顶层写 schemeEvidence，逐字摘录一段足以支持结果的现场 NPC 台词或旁白（6–160 字）。必须引收场前已经演过的实据，可补 schemeContext 引用上一句的对象，让「我收回」承接已经说清的指控；不能临时补证、替人让步。真正没结论就用 pending，保留旧事。另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。',
       '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({who:r.name||r.who,text:r.text})))
     ].join('\n'):'';
     const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
@@ -4637,7 +4686,7 @@ const Game={
     let publicSchemeImpact=null;
     if(sceneCtx&&sceneCtx.scheme&&!sceneCtx.schemeDone){ // 暗流结果由模型裁定：前端只落账，不掷骰、不代改数值
       const sc=sceneCtx.scheme;
-      const result=schemeSettlementResult(p,sceneCtx.lines.slice(0,firstNewLine));
+      const result=schemeSettlementResult(p,sceneCtx.lines.slice(0,firstNewLine),null,sc);
       p.schemeOutcome=result;
       const patch=p.statePatch||{};
       delete patch['protagonist.attributes.忌惮'];
@@ -4785,10 +4834,11 @@ const Game={
     const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>x.quote);
     const msg=JSON.stringify({情报:row.report,对话人:speaker,称谓:sceneAddress(speaker),性情:npcActCue(speaker),交情:relCue(speaker),
       主控已知:known,角色与此事的关系:step.lead||'本人是眼线情报里提到的当事人',不愿直接交证的原因:step.reserve||'',
-      本人可交证的方式:step.type||'say',本人可交证的固定原文:answerable?step.quote:null,证词编号:step.id,
+      本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
-    const system='你演绎架空古风宫廷调查中的一场私下问话。'+SCENE_PROGRESS_RULES+'\n'+SCENE_REPLY_PAIR_RULE+
-      '\n只允许指定对话人说话，不可换场、加人或发奖励。收到贴合情报的具体问话，只要玩家没有威胁证人或答非所问，就给实质答复；如果确有风险，明确提出一个合理条件，条件被回应后不要再拖延。可拒绝，也可说明毫无证据。只在对方确实交出事实时，将固定原文单独放在指定的 say 或 act 段：say 须本人亲口证实，act 须实际交到玩家手里，而非给人看一眼或许诺回头再给。同时在顶层写 testimony:{"id":"证词编号","quote":"证词逐字原文"}。不改证词、不用假设或转述冒充证实。非证实轮省略 testimony，不在正文或接话选项抢先泄露证词。别猜动机、凶手、奖励或额外证据。\n输出 JSON {"narrative":"","scene":{"parts":[{"type":"say","who":"指定对话人原名","text":"回应"}]},"options":[{"segments":[{"type":"say","text":"主控原话"}],"stance":"有别于另一项的态度","evidence":["本轮可见原文"]}]}，每轮台词和动作合计80字以内，不替玩家说话。';
+    const system='你写一场架空古风宫廷的私下问话。'+SCENE_PROGRESS_RULES+'\n'+SCENE_REPLY_PAIR_RULE+
+      '\n只让指定角色作答。证人有顾虑就说一个能处理的条件；被回应后行动，不再问。原信有两步：交证写 act（实际送到玩家手里）；允许阅读时立刻把信的关键内容写进一段 say，交信和读信可同轮，也可各一轮。自然改写底本，不用原样背诵。口供由本人说自己亲耳听过的话，保留有关人、行动和关键事实，不用传闻冒充。查不到就明确答复，不能补造；不得在建议里剧透。若有实际交证或证词，可填 testimony:{id,quote}，quote 原样摘当前段落，仅供核对，不是判词。无具体案情的普通眼线问话，用底本的一句明确答复，不添证。'+
+      '\n只输出 JSON：narrative 为空，scene.parts 写 type:act 或 say、who:指定角色、text:本轮演出的短句；options 各含 segments、stance、evidence。总对白和动作不超过80字。';
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
       const raw=await callModel(msg,{maxTokens:1000,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
@@ -4799,15 +4849,17 @@ const Game={
         .map(x=>({type:x.type,who:speaker,text:filterText(x.text).trim().slice(0,160)}));
       if(!parts.length)throw new Error('没有收到问话对象本人的回应');
       const hit=parts.find(x=>x.type===(step.type||'say')&&x.text===step.quote);
-      const confirmed=answerable&&hit&&verifyCourtTestimony(row,step,p.testimony,hit.text);
-      const shown=answerable&&!confirmed?parts.filter(x=>!x.text.includes(step.quote)):parts;
-      if(!shown.length)throw new Error('证词没有标明是否交付，本轮未入账');
+      const progress=answerable?courtIntelProgress(row,step,parts):'';
+      const confirmed=answerable&&verifyCourtTestimony(row,step,p.testimony,hit?.text,progress==='confirmed');
+      const shown=parts;
       this.sayParts(shown);
       if(confirmed){
         const reward=grantCourtLeverage(row);
         const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（宫务 → 把柄）':
-          row.closed?'调查结束 · 没有可用把柄':'证词已记 · 还可追查另一条线索';
+          row.closed?'调查结束 · 没有可用把柄':'证据已记 · 还可追查另一条线索';
         this.bubble('sys','',note);syncActionState();
+      }else if(progress==='received'){
+        this.bubble('sys','','原信已到手 · 看过与案情有关的内容才记为有效证据。');syncActionState();
       }
       phase='EVENT_CHOICE';lastRequest=null;
       const options=scenePayloadReplies(p).filter(text=>!answerable||confirmed||!String(text.text||'').includes(step.quote));
@@ -4843,8 +4895,7 @@ const Game={
     mark.settled=true;
     const item=spyLeverageByKey(mark.key);if(!item)return;
     const r=mark.courtRuling
-      ?(p?.schemeOutcome==='win'&&p.schemeEvidence===mark.courtRuling&&played.some(line=>line.who==='npc'
-        &&sameNpcName(line.name||'',mark.judge)&&line.text===mark.courtRuling)?'win':'pending')
+      ?(verifiedCourtRuling(mark,played)?'win':'pending')
       :schemeSettlementResult(p,played,mark);
     const label=r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
     const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
