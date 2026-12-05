@@ -1393,13 +1393,14 @@ const UI={
     const introductions=entries.filter(row=>row.kind==='引荐/未见');
     const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
     const approaches=entries.filter(row=>row.kind==='派系/来意');
+    const factionReplies=entries.filter(row=>row.kind==='派系/回音');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
-      +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list(promises)));
+      +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },

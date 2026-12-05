@@ -128,6 +128,8 @@ test('到期私信真实送达后自动结算；不需要再见一次或点办�
   assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
   assert.equal(run('state.factions[1].power'),65);
   assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/沈美人来信.*加入含凉殿一系/);
+  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人来信.*加入含凉殿一系/);
+
 });
 test('没收到有效答复不代她决定；下旬可重试，明确拒绝办结但不改归属',async()=>{
   const {run,turn}=fixture();
