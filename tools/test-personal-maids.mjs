@@ -125,3 +125,31 @@ test('普通宫人对话收到草稿授权范围和反例，不把草稿当执�
   assert.match(prompt,/"draftContacts":/);
   assert.doesNotMatch(prompt,/忠心即好感/);
 });
+
+test('只清旧合并版的成批未证实收买，已查实内鬼和孤立个案保留',()=>{
+  const run=fixture();
+  run(`for(const [id,n] of Object.entries(state.npcs)){
+    if(!n.servant)continue;
+    n.servant.loyalty=50;
+    n.servant.warn=id+'近来与别宫的人走得近，问起来只说不上来。';
+    n.servant.mole={who:'王贵妃',known:id==='素心'};
+    state.relationships[id]={value:5};
+  }
+  state.servantMeta={insider:'晚晴'};ensureServants(state);`);
+  assert.equal(run("servantOf('晚晴').mole"),null);
+  assert.equal(run("servantOf('晚晴').warn"),'');
+  assert.equal(run("state.servantMeta.insider"),'');
+  assert.equal(run("servantOf('素心').mole.known"),true);
+  run(`state.npcs.小满.servant.mole={who:'李妃',known:false};ensureServants(state)`);
+  assert.equal(run("servantOf('小满').mole.who"),'李妃');
+});
+
+test('本宫嬷嬷能通过宫人问话入场，自称老奴',()=>{
+  const run=fixture();
+  run(`state.energy=100;ensureServants(state);
+    state.npcs.高德全.servant.role='matron';
+    ensureXunBook=()=>{};logXunAction=()=>{};UI.closeSheet=()=>{};
+    var opened;Game.openScene=(p)=>{opened=p};Game.maidTalk('高德全');`);
+  assert.match(run('opened.scene.line'),/老奴/);
+  assert.equal(run('opened.scene.who'),'高德全');
+});

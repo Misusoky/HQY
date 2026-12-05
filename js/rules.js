@@ -7333,6 +7333,23 @@ function migrateServantLoyalty(s,id){
   const loyalty=setServantLoyalty(id,servantLoyalty(id,s),s);
   if(missing&&loyalty>=45&&!sv.mole)sv.warn='';
 }
+function repairCombinedServantFallout(s){
+  const rows=servantRows(s);
+  const affected=rows.filter(({id,n,sv})=>{
+    if(!sv.mole||sv.mole.known||sv.mole.exposed||sv.loyaltyFalloutChecked)return false;
+    const baseline=servantIsDowry(sv)?70:50;
+    if(servantLoyalty(id,s)!==baseline)return false;
+    const rs=s.relationships||{}, raw=rs[id]??rs[n.name]??rs[n.realName];
+    const value=Number((raw&&typeof raw==='object'?raw.value:raw)??0);
+    // Only match the old automatic mole warning alongside a low merged affinity.
+    return value<15&&/近来与别宫的人走得近，问起来只说不上来。$/.test(sv.warn||'');
+  });
+  if(affected.length<3||affected.length*2<rows.length)return;
+  for(const {id,sv} of affected){
+    sv.mole=null;sv.warn='';sv.loyaltyFalloutChecked=true;
+    if(s.servantMeta?.insider===id)s.servantMeta.insider='';
+  }
+}
 function servantQuota(rank){
   const i=rankScoreOf(rank);
   if(i<0)return 3;
@@ -7486,6 +7503,7 @@ function ensureServants(s){
   for(const {sv} of servantRows(s)){
     if(sv.job==='贴身'&&(sv.role!=='maid'||++personal>SERVANT_JOBS['贴身'].cap))sv.job='闲差';
   }
+  repairCombinedServantFallout(s);
   syncServantMaids(s);
 }
 function servantQuotaSync(){ // 晋位后补人：只补不裁，超编留给玩家自己发落

@@ -2263,8 +2263,9 @@ const Game={
   },
   maidTalk(name){ // 日常宫务：付精力后直接进入本地开场
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(!(state.protagonist?.maids||[]).includes(name))return;
-    if((state.energy??0)<MAID_TALK_COST){toast(`精力不足：吩咐宫女需 ${MAID_TALK_COST} 精力`);return}
+    const servant=servantOf(name);
+    if(!servant||servant.status==='已遣出'||!state.servantIds?.includes(name))return;
+    if((state.energy??0)<MAID_TALK_COST){toast(`精力不足：问话需 ${MAID_TALK_COST} 精力`);return}
     {const dg=disguiseActive(state);if(dg&&(name===dg.name||name===dg.who)){toast('顶着她的脸去问她话，只会当场穿帮',3000);return}}
     ensureXunBook();
     UI.closeSheet();
@@ -2272,10 +2273,11 @@ const Game={
     logXunAction('问话·'+name);
     Game._lastAdj=null; // 宫务对话不跑剧情裁决与剧情骰：到期/发酵引线留给本旬后续行动的 round1 照常强制
     const greetHonor=consortHonorific(state.protagonist&&state.protagonist.rank);
+    const servantSelf=servant.role==='eunuch'?'奴才':servant.role==='matron'?'老奴':'奴婢';
     const greet=[
-      `${name}掀帘进来，垂手侍立：“${greetHonor}唤奴婢，有什么吩咐？”`,
-      `“${greetHonor}，奴婢在。”${name}敛衽一礼，“今儿要吩咐点什么？”`,
-      `${name}近前来，压着声儿：“奴婢听着呢，${greetHonor}只管说。”`
+      `${name}掀帘进来，垂手侍立：“${greetHonor}唤${servantSelf}，有什么吩咐？”`,
+      `“${greetHonor}，${servantSelf}在。”${name}敛衽一礼，“今儿要吩咐点什么？”`,
+      `${name}近前来，压着声儿：“${servantSelf}听着呢，${greetHonor}只管说。”`
     ][Math.floor(Math.random()*3)];
     Game._lastFocus='宫人·问话'+name;
     {const sv=servantOf(name);if(sv)sv.lastTouch=state.turn;}
