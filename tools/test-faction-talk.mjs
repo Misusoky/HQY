@@ -123,6 +123,8 @@ test('到期私信真实送达后自动结算；不需要再见一次或点办�
   assert.equal(run('dueTalkFactionLetter()'),null);
   run('state.pending=normalizePending(state.pending,state.turn);next();');
   assert.match(run('talkFactionLetterPrompt(state,dueTalkFactionLetter())'),/沈美人.*回信.*factionLetter/);
+  run('npcLifeIssue("沈美人","派系/回音","沈美人到了约定回话的日子。她还没有表态。");');
+
   assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我已经退出披香殿一系，也已加入含凉殿一系。'}).result})()`),'success');
   assert.equal(run('state.pending.length'),0);
   assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');

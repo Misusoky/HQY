@@ -3683,6 +3683,10 @@ function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
   s.pending=(s.pending||[]).filter(x=>x!==row);
   if(s===state){
     chronicleAdd('「'+pendText(row)+'」'+(result==='failed'?'未成':'办结')+'。'+note);
+    if(letter){ // 试玩旧档可能已有同旬的「到日未表态」提醒；真正的来信覆盖它。
+      const book=npcLifeBook(s),key=[s.turn||0,id,'派系/回音'].join('/');
+      book.news=(book.news||[]).filter(x=>x.id!==key||!/到了约定回话的日子/.test(x.text));
+    }
     if(letter||!quote)npcLifeIssue(id,'派系/回音',letter?npcLifeName(id,s)+'来信：“'+quote+'” '+note:note);
   }
   return {op:'done',row,topic:pendText(row),result,note};
