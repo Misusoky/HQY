@@ -154,3 +154,37 @@ test('实机原话「把信笺放到你掌心」算交付，只抽出信不算',
   assert.equal(run("courtIntelProgress(row,step,[{type:'act',who:step.who,text:'袖中抽出一封信笺，放在自己膝上'}])"),'');
   assert.equal(run("courtIntelProgress(row,step,[{type:'act',who:step.who,text:'把信笺放到你掌心，退开半步，低头不语'}])"),'received');
 });
+test('调查顾虑：只说一次，明确回应或拒绝会成为后续轮次的事实',async()=>{
+  const run=fixture();
+  run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
+    var row=courtIntelRows()[0],step=row.steps[0],inputs=[];
+    const say=text=>JSON.stringify({narrative:'',scene:{parts:[{type:'say',who:step.who,text}]},options:[]});
+    const worry='信里的称呼一查就会查到递信的人。';
+    callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say(worry)};
+  `);
+  await run("Game.requestCourtIntel('你肯把原信借我吗？')");
+  assert.equal(run('row.concerns.letter.stage'),'raised');
+  await run("Game.requestCourtIntel('递信的人我不会追究。')");
+  assert.equal(run('row.concerns.letter.stage'),'addressed');
+  assert.match(run('inputs.at(-1).顾虑.玩家原话'),/不.*追究/);
+  assert.equal(run('notes.flat().filter(x=>x?.text===worry).length'),1);
+  run("callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say('我今日住在西院。')};");
+  await run("Game.requestCourtIntel('你现在住哪？')");
+  assert.equal(run('inputs.at(-1).顾虑.状态'),'玩家已经给出处理方式');
+  assert.ok(run("notes.flat().some(x=>x?.text==='我今日住在西院。')"));
+  await run("Game.requestCourtIntel('我改主意了，不能答应隐去递信人的姓名。')");
+  assert.equal(run('row.concerns.letter.stage'),'declined');
+  assert.equal(run("courtConcernChoice(step,'我不一定问递信的人。')"),'');
+  assert.equal(run("courtConcernChoice(step,'你当真不问递信人？')"),'');
+  assert.equal(run("courtConcernChoice(step,'称呼我替你隐去。',true)"),'addressed');
+});
+test('第二名证人的顾虑不串到第一人，明确婉拒和具体处置不被吞',()=>{
+  const run=fixture();
+  run(`finishCaseSetup();var row=courtIntelRows()[0],step=row.steps[1],letter=row.steps[0];
+    row.concerns={letter:{stage:'addressed',answer:'不查递信人'}};
+    var parts=[{type:'say',who:step.who,text:'要是传出去，旁人该说我串供。既不能替我保密，我不交。'}];`);
+  assert.equal(run("courtConcernForTurn(row,step,'我来问你一件事').stage"),'unspoken');
+  assert.equal(run("courtConcernChoice(step,'我会把你的证人身份遮住。')"),'addressed');
+  assert.equal(run("stripRevisitedCourtConcern(step,'declined',parts)[0].text"),'既不能替我保密，我不交。');
+  assert.match(run("stripRevisitedCourtConcern(letter,'addressed',[{type:'act',who:letter.who,text:'她把信递到你手里'}])[0].text"),/递到你手里/);
+});

@@ -660,6 +660,56 @@ function tickCourtRivalCase(){
   }
   npcLifeIssue(victim,'宫中近况',dispName(victim)+'原与'+dispName(suspect)+'同管女学，这旬却各自带人离席；原先轮流赴两宫的几位，如今只敢应一边的邀约。');
 }
+// Only a witness's configured concern is tracked. A vague assurance never becomes a promise.
+function courtConcernChoice(step,choice,alreadyRaised=false){
+  const topic=step?.id==='letter'?/(?:递信|送信|传信|递这封信|递信人|她的名字|递信者|那人的姓名|送信人的称呼)/:step?.id==='order'?/(?:串供|证人|证词|站队|你的身份|你的名字|证言)/:null;
+  if(!step?.reserve||!topic)return '';
+  let result='';
+  for(const sentence of String(choice||'').split(/(?<=[。！？!?；，\n])/u)){
+    if(/[？?]|(?:如果|若是|倘若|能不能|可否|不一定|未必|不见得)/.test(sentence))continue;
+    const anchored=topic.test(sentence)||(alreadyRaised&&step.id==='letter'&&/(?:称呼|姓名|名姓|相关名字)/.test(sentence));
+    if(/(?:不肯|不能|不愿|不会)答应.{0,18}(?:不问|不追|不公开|隐去|保密)|不(?:肯|能|愿|会|替你|答应替你).{0,8}(?:隐去|隐瞒|瞒着|保密|护住|遮掩)|(?:要|会|必须).{0,6}(?:供出|写明|公开|呈报).{0,9}(?:名字|姓名|名姓|身份|递信人|证人)|不(?:答应|作)这(?:个)?保证/.test(sentence)){
+      if(anchored||/不.{0,4}(?:这|这个)保证|(?:不肯|不能|不愿|不会)答应|替你/.test(sentence))result='declined';
+    }else if(anchored&&/(?:不(?:再|会|必)?(?:问|提|抄|写|追究|查|供出|呈报|点名|公开)|(?:隐去|遮住|略去|保密|不许外传)|不(?:把|将).{0,16}(?:传出去|交出去|写进去|说出去|写进去|供出去))/.test(sentence)){
+      result='addressed';
+    }
+  }
+  return result;
+}
+function courtConcernForTurn(row,step,choice){
+  if(!step?.reserve)return null;
+  const saved=row.concerns?.[step.id];
+  const answer=courtConcernChoice(step,choice,!!saved);
+  if(answer)return {stage:answer,answer:String(choice||'').slice(0,160)};
+  return saved||{stage:'unspoken'};
+}
+function courtConcernInLine(step,text){
+  const s=String(text||'');
+  const pattern=step.id==='letter'
+    ?/(?:递信|送信|传信|称呼|名姓|姓名).{0,18}(?:查到|查出来|追查|被牵连|暴露|跑不掉|供出)|(?:查到|追查|牵连|暴露|供出).{0,10}(?:递信|送信|传信|名字)|(?:信里的称呼|一查就查到递信|递信那一位.{0,6}(?:查|问))/
+    :/(?:串供|同谋|口供对过|被当成一伙|证词.{0,14}(?:供出去|遭报复))/;
+  return pattern.test(s);
+}
+function courtConcernShown(step,parts,before){
+  if(!before||before.stage!=='unspoken')return before;
+  const proposed=parts.some(x=>x.type==='say'&&courtConcernInLine(step,x.text));
+  return proposed?{stage:'raised'}:before;
+}
+function stripRevisitedCourtConcern(step,stage,parts){
+  if(!step?.reserve||!stage||stage==='unspoken')return parts;
+  return parts.map(p=>{
+    if(p.type!=='say')return p;
+    const text=p.text.split(/(?<=[。！？；])/).filter(sentence=>{
+      const t=sentence.trim();
+      if(/^(?:许是|兴许是|也许是)?我想多了[。！？；]?$/.test(t))return false;
+      if(!courtConcernInLine(step,t))return true;
+      // A real decision, new fact or the actor's implemented safeguard is not the old question.
+      if(/(?:不交|不能交|不肯交|不说|我收回|我收好|留在我|给你|交给|已经隐去|已经遮住|我把.{0,9}遮|亲口.{0,12}(?:告诉|对我说)|(?:逼|挟).{0,15}(?:赴约|独自|去留))/.test(t))return true;
+      return !/(?:[？?]|怕|要是|若|倘|一查|岂不|不能让|我不敢|查出来|就会|会把|追查|查到)/.test(t);
+    }).join('').trim();
+    return {...p,text};
+  }).filter(p=>p.text);
+}
 function testimonyCommitted(text){
   return !/(?:听说|据说|传闻|若是|如果|倘若|等我|改日|回头再|兴许|也许|并未交|没有交|不是.{0,10}授意|没有.{0,10}(?:授意|下令|赴约)|不肯(?:交|递))/.test(text);
 }
