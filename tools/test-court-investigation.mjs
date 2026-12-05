@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+function fixture(){
+  const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',style:{},classList:{add(){},remove(){}}});return nodes.get(k)};
+  const ctx=vm.createContext({console,navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},
+    document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,notes:[]});
+  const run=s=>vm.runInContext(s,ctx);
+  for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx,{filename:f});
+  run(`state={turn:12,time:{year:1,month:7,xun:'上旬'},protagonist:{rank:'妃',name:'主控'},
+    npcs:Object.fromEntries([['王贵妃','贵妃'],['赵妃','妃'],['李贵人','贵人'],['周答应','答应']]
+      .map(([name,rank])=>[name,{name,rank,known:true}])),relationships:{},npcLife:{news:[]},schemes:[],plots:[],pending:[],factions:[]};
+    state.npcs.周答应.lifeArc={office:'女学讲授'};
+    UI.closeSheet=()=>{};Game.bubble=(_k,_n,t)=>notes.push(t);Game.sayParts=p=>notes.push(p);
+    Game.renderSceneOpts=opts=>notes.push(opts);Game.chatBusy=()=>{};Game.handleCallErr=e=>notes.push(e.message);
+    syncActionState=()=>{};loadSettings=()=>({apiKey:'stub'});
+    Game.openScene=(p,local)=>{sceneCtx={who:p.scene.who,round:1,lines:[],...local};phase='EVENT_CHOICE';notes.push(p)};
+    function finishCaseSetup(){tickCourtRivalCase();state.turn+=2;tickCourtRivalCase();}
+  `);
+  return run;
+}
+test('不问话也有宫廷冲突、身故与差事交接；普通剧情看不见私案真相',()=>{
+  const run=fixture();
+  run('tickCourtRivalCase()');
+  assert.equal(run('state.npcLife.rivalCase.stage'),'rivalry');
+  assert.match(run("state.npcLife.news.map(r=>r.text).join()"),/各自带人离席/);
+  assert.equal(run('courtIntelRows().length'),0);
+  run('state.turn=14;tickCourtRivalCase();tickCourtRivalCase()');
+  assert.equal(run('state.npcs.周答应.dead'),true);
+  assert.equal(run('state.npcs.赵妃.lifeArc.office'),'女学讲授');
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.equal(run("Object.hasOwn(compactState(state),'courtIntel')"),false);
+  assert.doesNotMatch(run('courtAftermathBrief()'),/王贵妃|相逼|亲口向我承认/);
+});
+test('既有死亡不被认作新案凶手的受害者',()=>{
+  const run=fixture();
+  run('tickCourtRivalCase();state.npcs.周答应.dead=true;state.turn=14;recordCourtDeath("周答应");tickCourtRivalCase()');
+  assert.equal(run('state.npcLife.rivalCase.stage'),'cancelled');
+  assert.equal(run('courtIntelRows().length'),0);
+});
+test('从情报去查：只认本人当场交付，两证印证发一次三级，跨场保留',async()=>{
+  const run=fixture();
+  run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
+    var data=courtIntelById('rival-court-case'),step=data.steps[0],requests=[];
+    const payload=(who,statement,verdict,type='say')=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text:statement}]},testimony:verdict,
+      options:[{text:'这封信能否让我带走？'},{text:'我不会当众供出你。'}]});
+    callModel=async(msg)=>{requests.push(JSON.parse(msg));return payload(step.who,'我须先问问主意。',{id:step.id,quote:step.quote})};
+  `);
+  await run("Game.requestCourtIntel('你见过那封信吗？')");
+  assert.equal(run('data.found.length'),0);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run('callModel=async()=>payload(data.steps[1].who,step.quote,{id:step.id,quote:step.quote},step.type)');
+  await run("Game.requestCourtIntel('愿闻其详。')");
+  assert.equal(run('data.found.length'),0);
+  run('callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote},step.type)');
+  await run("Game.requestCourtIntel('愿闻其详。')");
+  assert.equal(run('data.found.length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run(`state=JSON.parse(JSON.stringify(state));phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','order');
+    data=courtIntelById('rival-court-case');step=data.steps[1];
+    callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote});`);
+  await run("Game.requestCourtIntel('她亲口同你说了什么？')");
+  assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),3);
+  assert.match(run('UI.sheetLeverageDetail(spyLeverageRows()[0].id)'),/三级把柄/);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('rival-court-case')"),/三级/);
+  assert.equal(run('grantCourtLeverage(data)'),null);
+  run('migrateSpyLeverages(state)');
+  assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),3);
+  assert.match(run('spyLeverageRows()[0].spyLeverage.fact'),/亲口向我承认/);
+});
+test('普通情报可以查无实据；二级须另一人佐证；等级与问话轮数无关',()=>{
+  const run=fixture();
+  run(`state.npcs.王贵妃.spy={active:true,since:9};
+    var minor=recordSpyIntel('王贵妃','换差的消息',COURT_INTEL_TRIVIAL[0]);
+    var s=minor.steps[0];verifyCourtTestimony(minor,s,{id:s.id,quote:s.quote},s.quote);
+    grantCourtLeverage(minor);
+  `);
+  assert.equal(run('minor.closed'),true);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run(`state.turn=15;var major=recordSpyIntel('王贵妃','撤人差事的线索',COURT_INTEL_TRIVIAL[2]);
+    s=major.steps[0];verifyCourtTestimony(major,s,{id:s.id,quote:s.quote},s.quote);`);
+  assert.equal(run('grantCourtLeverage(major)'),null);
+  run('s=major.steps[1];verifyCourtTestimony(major,s,{id:s.id,quote:s.quote},s.quote);grantCourtLeverage(major)');
+  assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),2);
+});
+test('三级把柄不是判决：只有御前本人正式裁断才改变 NPC 状态',()=>{
+  const run=fixture();
+  run(`finishCaseSetup();var row=courtIntelRows()[0];row.found=row.steps.map(s=>s.id);row.closed=true;
+    var card=grantCourtLeverage(row);var judge=emperorSceneId(),quote=courtRulingQuote('王贵妃',3);
+    var mark={key:card.id,npc:'王贵妃',level:3,judge,courtRuling:quote,goal:card.spyLeverage.goal};
+    chronicleAdd=()=>{};logXunAction=()=>{};UI.updateStatusbar=()=>{};
+    sceneCtx={intrigue:mark,lines:[]};
+    var verdict={schemeOutcome:'win',schemeEvidence:quote};
+    Game.finishPlayerIntrigue(verdict,[{who:'npc',name:'赵妃',text:quote}]);`);
+  assert.equal(run('state.npcs.王贵妃.status'),undefined);
+  assert.equal(run('spyLeverageRows().length'),1);
+  run("mark.settled=false;Game.finishPlayerIntrigue(verdict,[{who:'npc',name:judge,text:quote}]);");
+  assert.equal(run('state.npcs.王贵妃.status'),'冷宫幽禁');
+  assert.equal(run('spyLeverageRows().length'),0);
+});

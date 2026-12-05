@@ -16,26 +16,14 @@ function fixture(){
 }
 const fact='眼线亲见王贵妃私下递话，托宋嬷嬷替她妹妹留任。';
 const goal='让王贵妃撤回对晚晴的指控';
-test('每个活跃眼线满三旬才可把真实回报变成持久把柄，重复和传闻不计',()=>{
-  const {run}=fixture();
-  assert.equal(run(`createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)})`),null);
-  run('state.turn=7');
-  assert.equal(run("createSpyLeverage(state,'王贵妃','听说她托嬷嬷给亲眷求情。')"),null);
-  assert.match(run(`createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)}).t`),/^把柄·王贵妃/);
-  run("migrateSpyLeverages(state)");
-  assert.equal(run('spyLeverageRows()[0].spyLeverage.fact'),fact);
-  run("applyPendingPatch({remove:[{id:spyLeverageRows()[0].id}]})");
-  assert.equal(run('spyLeverageRows().length'),1);
-  run('state.turn=9');
-  assert.equal(run("createSpyLeverage(state,'王贵妃','她私下扣下了亲眷的出宫回文。')"),null);
-  run('state.turn=10');
-  assert.equal(run(`createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)})`),null);
-  assert.ok(run("createSpyLeverage(state,'王贵妃','她私下扣下了亲眷的出宫回文。')"));
-  assert.equal(run('spyLeverageRows().length'),2);
-});
-
+// Fixtures here exercise old saves that already held a leverage card.
+function seedOldLeverage(run){
+  run(`state.turn=7;state.spyLeverages=[{id:'old-lead',t:'王贵妃旧事',createdTurn:7,
+    spyLeverage:{npc:'王贵妃',fact:${JSON.stringify(fact)},goal:''}}];`);
+}
 function putLead(run){
-  run(`state.turn=7;var lead=createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)});
+  seedOldLeverage(run);
+  run(`var lead=spyLeverageRows()[0];
     lead.spyLeverage.goal=${JSON.stringify(goal)};
     sceneCtx={who:'王贵妃',intrigue:{key:pendingKey(lead),npc:'王贵妃',goal:lead.spyLeverage.goal,fact:lead.spyLeverage.fact},lines:[]};`);
 }
@@ -72,7 +60,8 @@ test('NPC 发难和玩家布局用同一公开失势判断：不能替证据中�
 
 test('点布局不等模型开场，主控先出招；不带走把柄、不代写台词，也不自动补接话',()=>{
   const {run,get}=fixture();
-  run(`state.turn=7;var lead=createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)});
+  seedOldLeverage(run);
+  run(`var lead=spyLeverageRows()[0];
     phase='FOCUS_SELECT';npcLifeEligible=()=>true;
     globalThis.loadSettings=()=>({apiKey:'mock'});
     UI.closeSheet=()=>{};UI.markHtml=t=>t;
@@ -109,7 +98,8 @@ test('给她点难堪只按实际当众落了面子结算，不把私下发火�
 test('旧布局固定目标照旧，新布局能选预设、也能选自己定',()=>{
   const {run,get}=fixture();
   run(readFileSync('js/ui.js','utf8'));
-  run(`state.turn=7;const lead=createSpyLeverage(state,'王贵妃',${JSON.stringify(fact)});`);
+  seedOldLeverage(run);
+  run('var lead=spyLeverageRows()[0]');
   assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/给她点难堪[\s\S]*逼她当面让一步[\s\S]*自己定/);
   get('input[name="intrigueGoalChoice"]:checked').value='0';
   assert.equal(run('UI.pendingIntrigueGoal()'),'给她点难堪');

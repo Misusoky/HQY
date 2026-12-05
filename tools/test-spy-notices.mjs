@@ -25,32 +25,34 @@ function fixture(){
   return {get,run};
 }
 
-test('已有眼线每满三旬即使暗账或 API 缺回报也带回新把柄；弹窗只读一次，把柄栏可布局',()=>{
+test('眼线满三旬带来情报，不直接发把柄；简报与宫务入口一致',()=>{
   const {run,get}=fixture();
   run('ready(8);Game._endXunOpening()');
-  assert.equal(run('spyLeverageRows().length'),0);
+  assert.equal(run('courtIntelRows().length'),0);
   run('ready(9);Game._endXunOpening()');
-  assert.equal(run('spyLeverageRows().length'),1);
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
   assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
-  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报/);
-  assert.match(get('#palaceNewsBody').innerHTML,/带回把柄.*王贵妃/);
-  const fact=run('spyLeverageRows()[0].spyLeverage.fact');
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报[\s\S]*带回情报.*王贵妃/);
+  const fact=run('courtIntelRows()[0].report');
   assert.ok(fact.length>10);
-  assert.match(run('UI.sheetLeverageDetail(pendingKey(spyLeverageRows()[0]))'),/布局/);
+  assert.match(run('UI.sheetCourtIntel(courtIntelRows()[0].id)'),/去查/);
+  assert.doesNotMatch(run('UI.courtIntelHtml()+UI.sheetCourtIntel(courtIntelRows()[0].id)'),/一级|二级|三级/);
   run('Game.closePalaceNews();Game._endXunOpening()');
   assert.equal(get('#palaceNewsModal').classList.contains('on'),false);
   assert.equal(run('state.npcLife.news.length'),0);
   assert.doesNotMatch(run("JSON.stringify(state.npcs.王贵妃.activityByXun)"),/宫中公报/);
   run('ready(12);Game._endXunOpening()');
-  assert.equal(run('spyLeverageRows().length'),2);
-  assert.notEqual(run('spyLeverageRows()[1].spyLeverage.fact'),fact);
+  assert.equal(run('courtIntelRows().length'),2);
+  assert.notEqual(run('courtIntelRows()[1].report'),fact);
 });
 
-test('有同旬亲见的原始把柄就直接用，不再另外编一条',()=>{
+test('同旬亲见用原始情报，不从一条见闻直接判定违规',()=>{
   const {run}=fixture();
   run(`ready(9);state.npcs.王贵妃.lifeArc={observedTurn:9,observed:'王贵妃托内侍替心腹求情。'};Game._endXunOpening();`);
-  assert.equal(run('spyLeverageRows().length'),1);
-  assert.equal(run('spyLeverageRows()[0].spyLeverage.fact'),'王贵妃托内侍替心腹求情。');
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('courtIntelRows()[0].report'),'王贵妃托内侍替心腹求情。');
+  assert.equal(run('spyLeverageRows().length'),0);
   assert.equal(run('state.npcs.王贵妃.spy.privateLeadCount'),undefined);
 });
 

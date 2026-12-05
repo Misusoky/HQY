@@ -352,9 +352,10 @@ const UI={
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
       :gongPane==='眼线'?this.gongSpiesHtml()
+      :gongPane==='情报'?this.courtIntelHtml()
       :gongPane==='把柄'?this.gongLeveragesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('把柄','把柄')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('情报','情报')}${tab('把柄','把柄')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -373,7 +374,7 @@ const UI={
         <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条把柄；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条情报；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -764,15 +765,35 @@ const UI={
     return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
+  courtIntelHtml(){
+    const rows=courtIntelRows().slice().reverse().sort((a,b)=>Number(!!a.closed)-Number(!!b.closed));
+    return '<div class="sec"><div class="sec-cap">情报 · '+rows.length+'</div>'+
+      (rows.map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
+        <span class="cnt">${r.closed?'已查结':r.found.length?'可续查':'未查'}</span></button>`).join('')||'<div class="sheet-note">暂无情报。</div>')+'</div>';
+  },
+  sheetCourtIntel(id){
+    const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
+    if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
+    const steps=r.steps.map(step=>{
+      const name=esc(dispName(step.who));
+      if(r.found.includes(step.id))return `<div class="sheet-note">${name}：${esc(step.quote)}</div>`;
+      if(r.closed)return '';
+      const ok=npcLifeEligible(step.who,state.npcs?.[step.who]);
+      return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${step.lead?'<br>'+esc(step.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂不便见'}</span></button>`;
+    }).join('');
+    return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
+      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>`;
+  },
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
-      const {npc,fact,goal}=item.spyLeverage;
+      const {npc,fact,goal,level}=item.spyLeverage;
       const title=dispName(npc);
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
-        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${goal?'可续演':'查看'}</span></button>`;
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}</span></button>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">眼线带回的把柄收在这里，点开可以布局。</div>
+    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">查证后取得的把柄收在这里。</div>
       ${list||'<div class="sheet-note">暂未掌握把柄。</div>'}</div>`;
   },
   pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
@@ -788,9 +809,9 @@ const UI={
   sheetLeverageDetail(key){
     const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
-      const {npc,fact,goal}=item.spyLeverage;
-      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">眼线带回 · ${esc(dispName(npc))}</div></div>
-        <div class="sec"><div class="sec-cap">眼线所见</div><div class="sheet-note">${esc(fact)}<br>这是主控掌握的见闻，不等于已经当众查实。</div></div>
+      const {npc,fact,goal,level}=item.spyLeverage;
+      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
+        <div class="sec"><div class="sec-cap">${level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
         ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
@@ -1442,6 +1463,7 @@ const UI={
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
+    else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
