@@ -735,8 +735,9 @@ const UI={
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
-    const doingPend=activePending.map(x=>pendingRow(x,x.work.due==null?'可办理':
-      pendingWaitLabel(x.work.due))).join('');
+    const doingPend=activePending.map(x=>pendingRow(x,x.dialogueTask?
+      (x.dialogueTask.actor==='player'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
+      x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -837,11 +838,12 @@ const UI={
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     const work=item.work;
     const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
-    const cost=work?.due==null?focusEnergyCost('宫务'):0;
+    const otherHandles=item.dialogueTask?.actor==='npc';
+    const cost=work?.due==null&&!otherHandles?focusEnergyCost('宫务'):0;
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):
-      work.due==null?'正在办理':'回话已到';
+      item.dialogueTask?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
-    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':need?'选物提交':'前往办理';
+    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':otherHandles?'主动问问':work.due!=null?'听回话':need?'选物提交':'前往办理';
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>

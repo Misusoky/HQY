@@ -2972,6 +2972,8 @@ const Game={
     const noScene=!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
+    const taskEntries=dialogueTaskEntries(state,{who:opts?.whoHint||opts?.mode?.who,pendingWork:opts?._pendingWork},opts?.mode?.text);
+    msg+=dialogueTaskPrompt(taskEntries,noScene);
     const settle=p=>settleAtXun(()=>{
       if(opts?.incense){
         this.spendIncense();
@@ -2991,6 +2993,7 @@ const Game={
       p._npcLifeCandidate=lifeMeeting;
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
+      this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
       finalize(p,{focus,adj,opts});
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
@@ -4324,15 +4327,39 @@ const Game={
       +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
       +'\n请承接以上对话，不要重复已说过的话。';
   },
+  dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false}={}){
+    const scene=p.scene||{};
+    const fromParts=this.sceneParts(scene)||[];
+    const rows=fromParts.filter(x=>['say','act','narr'].includes(x.type));
+    if(choice&&!/^（(?:结束|告辞|散席)/.test(choice))rows.unshift({type:'player',text:choice});
+    if(!choice&&p.narrative)rows.push({type:'narr',text:filterText(p.narrative)});
+    // 旧协议的对白必须按可见引号拆开，转述不能当本人承诺。
+    if(!fromParts.length&&scene.line){
+      for(const part of this.splitSpeech(scene.line))if(part.type==='dialog')rows.push({type:'say',who:scene.who||ctx?.who,text:part.text});
+    }
+    const events=settleDialogueTasks(state,p,entries,rows,ctx,{storyOnly});
+    for(const e of events){
+      const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic:
+        '待办'+(e.op==='add'?'已记下':'已更新')+' · '+e.topic+'｜'+
+          (e.row.work?.due!=null?pendingWaitLabel(e.row.work.due):e.row.dialogueTask?.actor==='npc'?'等对方':'我来办');
+      if(ctx)this.bubble('sys','',text);
+      else (p.changes??=[]).push(text);
+    }
+    if(events.length)syncActionState();
+    return events;
+  },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     phase='RESOLVING';this.chatBusy(true);
     if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
     const offerScene=sceneCtx;
+    const taskEnabled=!!sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.investigation;
+    const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,choice):[];
     const pendingGift=!endReq&&!gift&&!perf&&msg.includes('【待收赠礼】')?sceneCtx?.pendingGift:null;
     const visitOffer=!endReq&&!gift&&!perf&&msg.includes('【引荐】')?sceneCtx?.allyVisitOffer:null;
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
+    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,!!endReq);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -4342,16 +4369,25 @@ const Game={
     else if(endReq)req.messages=buildSettleMessages(msg); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
     callModel(msg,req).then(raw=>{
-      if((pendingGift||visitOffer)&&sceneCtx!==offerScene)return;
+      if(sceneCtx!==offerScene)return;
       const p=parsePayload(raw);
       if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
       const sopts=scenePayloadReplies(p);
       const parts=this.sceneParts(sc);
       const narr=filterText(p.narrative||'').trim();
-      if(endReq){settleAtXun(()=>this._sceneResolve(p));return} // 只有玩家点「结束对话」才结算收场
-      if(gift){settleAtXun(()=>this._giftResolve(p,gift));return} // 赠礼轮：当场结算关系与任务，对话继续
-      if(perf){settleAtXun(()=>this._perfResolve(p,perf));return} // 献艺轮：当场结算关系与任务，对话继续
+      if(endReq){settleAtXun(()=>{
+        if(taskEnabled)this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{storyOnly:true});
+        this._sceneResolve(p);
+      });return} // 只有玩家点「结束对话」才结算收场
+      if(gift){settleAtXun(()=>{
+        this._giftResolve(p,gift);
+        if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
+      });return}
+      if(perf){settleAtXun(()=>{
+        this._perfResolve(p,perf);
+        if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
+      });return}
       if(sc.state==='resolve'&&sceneCtx&&!sceneCtx.resolveRetried){ // 模型擅自收场：先纠正一次，要求先回应玩家这句话
         sceneCtx.resolveRetried=true;
         const fix=msg+'\n【纠正】你刚才把 scene.state 写成了 resolve，但玩家这句话还没有得到回应，玩家也没有点「结束对话」。请重新输出本轮：scene.state 只写 "ongoing"；scene.parts 必须先回应玩家这句话（可简短拒绝或用明确动作回应），不得直接收场结算。';
@@ -4430,6 +4466,8 @@ const Game={
           this.bubble('sys','','引荐已记下 · '+turnDateLabel(visit.due,state)+'见'+npcLifeName(visit.id));
         }
       }
+      if(taskEnabled)settleAtXun(()=>this.dialogueTaskResult(p,taskEntries,choice,sceneCtx));
+      if(sceneCtx!==offerScene)return;
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
       if(!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
@@ -5016,7 +5054,8 @@ const Game={
     }
     const {note,next,due}=item.work;
     if(due!=null&&due>(state.turn||0))return;
-    const cost=due==null?focusEnergyCost('宫务'):0;
+    const otherHandles=item.dialogueTask?.actor==='npc';
+    const cost=due==null&&!otherHandles?focusEnergyCost('宫务'):0;
     const need=pendingDeliveryOf(item);
     // 读入旧待办后，点开已留有明确送达凭据的差事，只补归档，不替旧动作再扣精力。
     const recorded=!need&&note?pendingClosureFromStory({text},item,{narrative:note},{next}):'';
@@ -5037,7 +5076,7 @@ const Game={
       delivery={need,it:picked.it};
     }else if(itemIndex!=null)return;
     if((state.energy??0)<cost){toast(`精力不足，还差 ${cost-(state.energy??0)} 点；办成时需要 ${cost} 点`);return}
-    const listening=due!=null;
+    const listening=due!=null||otherHandles;
     const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
@@ -5131,6 +5170,7 @@ const Game={
       chronicleAdd(`「${act.text}」办结。${note}`);
     }else{
       const waiting=result?.status==='waiting'||(!result?.status&&!!pendingWaitFromText(note));
+      if(item.dialogueTask)item.dialogueTask={...item.dialogueTask,actor:waiting?'npc':'player'};
       pendingRecord(item,{status:waiting?'waiting':'progress',note,
         next:next||(waiting?'届时听取回话。':'继续追问结果。'),
         wait:waiting?(Number(result?.wait)||pendingWaitFromText(next||note)||1):undefined,

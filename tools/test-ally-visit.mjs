@@ -182,3 +182,90 @@ test('命途立系从才人开始，好感、派系与忌惮门槛不变',()=>{
   assert.equal(run("state.relationships.沈美人.value=60;state.protagonist.attributes['忌惮']=55;status().done"),false);
   assert.equal(run("state.protagonist.attributes['忌惮']=56;state.factions=[];status().done"),false);
 });
+
+const taskScene=(text,updates,who='沈美人')=>({
+  scene:{who,state:'ongoing',parts:[{type:'say',who,text}]},
+  taskUpdates:updates
+});
+test('同一次模型回复决定待办：委婉、直说以及分几轮的承诺不靠玩家关键词',async()=>{
+  const cases=[
+    ['我这几天顾不上西园，烦你替我留意。','留在我案上，下旬我给你个准信。'],
+    ['那扇门后谁在值夜？','等我问过守门的，下旬答你。'],
+    ['你可愿意？','方才的事容我想一旬，下旬给你一句准话。']
+  ];
+  for(const [player,quote] of cases){
+    const {run,turn}=fixture();
+    run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
+    await turn(player,taskScene(quote,[{op:'add',topic:'西园值夜',npc:'沈美人',actor:'npc',next:'等她回话',wait:1,source:'say',speaker:'沈美人',quote}]));
+    assert.equal(run('reqs.length'),1);
+    assert.match(run('reqs[0].msg'),/本轮待办.*taskUpdates/);
+    assert.match(run('messages.at(-1)'),/待办已记下.*三月下旬有回音/);
+    assert.equal(run('state.pending[0].dialogueTask.actor'), 'npc');
+    assert.match(run("UI.sheetPendingDetail(pendingKey(state.pending[0]))"),/三月下旬有回音/);
+  }
+});
+test('同一主题换负责人、跨场遇到结果原地结清，未经过“去办”',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
+  const participant={npc:'沈美人',speaker:'沈美人',source:'say'};
+  const a='若你替我在请安上说句话，我便认真考虑你的提议。';
+  await turn('我想同你商量。',taskScene(a,[{...participant,op:'add',topic:'请安说情',actor:'player',next:'在请安时开口',quote:a}]));
+  run('const oldId=state.pending[0].id;state.pending=normalizePending(state.pending,state.turn);');
+  assert.match(run("UI.sheetPendingDetail(pendingKey(state.pending[0]))"),/我来办/);
+  const b='你方才已经替我开口，下旬我给你答复。';
+  await turn('我刚在众人面前说过了，你怎么看？',taskScene(b,[{...participant,op:'update',id:'T1',actor:'npc',next:'等她答复',wait:1,quote:b}]));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run("state.pending[0].id===oldId&&state.pending[0].dialogueTask.actor==='npc'"),true);
+  assert.match(run('reqs[1].msg'),/"id":"T1".*"topic":"请安说情"/);
+  run("sceneCtx={who:'沈美人',round:0,lines:[],cast:['沈美人'],standalone:true};");
+  const end='你相托请安的那件事，我已经回绝了。';
+  await turn('（在御花园偶遇）你怎么在这里？',taskScene(end,[{...participant,op:'done',id:'T1',result:'failed',quote:end}]));
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('reqs.length'),3);
+  assert.match(run('messages.at(-1)'),/待办未成.*请安说情/);
+});
+test('不把寒暄、传闻、假引文、自述或将来式当实据',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
+  const make=quote=>({op:'add',topic:'荐人',npc:'沈美人',actor:'npc',next:'等她荐人',source:'say',speaker:'沈美人',quote});
+  await turn('你考虑一下？',taskScene('这件事再说吧。',[make('这件事再说吧。')]));
+  assert.equal(run('state.pending'),undefined);
+  await turn('那之后呢？',taskScene('等我过了这关再找你。',[make('我已经办好了。')]));
+  assert.equal(run('state.pending'),undefined);
+  const q='我替你写一封荐书，下旬交给你。';
+  await turn('劳烦你了。',taskScene(q,[make(q)]));
+  const done=(quote,source='say')=>({op:'done',id:'T1',result:'success',source,speaker:'沈美人',quote});
+  for(const line of ['听说荐书已经交到了。','荐书备好，明日便交给你。','荐书还没送到，我再问一问。']){
+    await turn('可有回话？',taskScene(line,[done(line)]));
+    assert.equal(run('state.pending.length'),1);
+  }
+  await turn('我已经拿到荐书了。',taskScene('你等我的准信。',[done('我已经拿到荐书了。','player')]));
+  assert.equal(run('state.pending.length'),1);
+});
+test('非对话剧情真的发生结果，已有待办可就地结清；不从背景平添待办',()=>{
+  const {run}=fixture();
+  run(`
+    state.pending=[{id:'dialogue-task-4-1',t:'荐书回话',work:{next:'等沈美人递信',due:5},dialogueTask:{actor:'npc',npc:'沈美人'}}];
+    const p={narrative:'沈美人把你等的荐书交到你手里。',changes:[],taskUpdates:[
+      {op:'done',id:'T1',result:'success',source:'narr',quote:'沈美人把你等的荐书交到你手里。'}]};
+    Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});
+  `);
+  assert.equal(run('state.pending.length'),0);
+  assert.match(run('p.changes.at(-1)'),/待办办结.*荐书回话/);
+});
+test('收到现有的约赠物，跨场从原条办结，只发一份并过滤重复物品回写',()=>{
+  const {run}=fixture();
+  run(`
+    sceneCtx.who='沈美人';
+    const q='我改日给您送好布。';
+    sceneCtx.lines=[{who:'npc',name:'沈美人',text:q}];
+    dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'好布',quote:q}]);
+    const line='沈美人差人把好布送到你手上了。';
+    const p={narrative:line,changes:[],statePatch:{'inventory.add':[{name:'上等素绢',count:1}]},
+      taskUpdates:[{op:'done',id:'T1',result:'success',source:'narr',quote:line}]};
+    Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});next();
+  `);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').length"),1);
+  assert.equal(run("p.statePatch['inventory.add'].length"),0);
+});
