@@ -233,3 +233,47 @@ test('收场核对宫女在普通对话里已复命：原待办办结、有实�
   assert.equal(run('state.inventory.length'),1);
   assert.equal(run('state.relationships.谢美人.value'),31);
 });
+
+test('实机回归：晚晴转呈《小楷·雪夜》，收进袖后不再问署名，也不因同轮有问号漏扣',async()=>{
+  const {reply,run}=proxyFixture();
+  run(`original.name='《小楷·雪夜》';
+    state.npcs.皇帝={name:'皇帝'};
+    state.npcs.高公公={name:'高公公'};
+    state.relationships.皇帝={type:'宠爱',value:55};
+    Game.sendSceneAct=(act,note)=>Game.recordLine('me',act+note);
+  `);
+  await reply({itemOutcome:'delivery_retained',scene:{state:'ongoing',who:'晚晴',parts:[
+    {type:'say',who:'晚晴',text:'娘娘这字，奴婢看着不像随手写的。那句「岁岁长相见」，是要陛下瞧见字，还是瞧见这句话？高公公那头，奴婢可以寻时机去。只是这话怎么递，娘娘得先给奴婢一个准。'}]}},
+    "Game.giftItem(0,'劳你去找高公公，便说是本宫近日写了幅字想也给陛下看看。')");
+  assert.equal(run('sceneCtx.pendingGift.target'),'皇帝');
+  assert.equal(run('state.inventory.includes(original)'),true);
+  assert.doesNotMatch(run('sceneCtx.lines.at(-1).text'),/还是瞧见|先给奴婢一个准/);
+  await reply({scene:{state:'ongoing',who:'晚晴',parts:[
+    {type:'act',who:'晚晴',text:'把卷子收入袖中，垂手站定。'},
+    {type:'say',who:'晚晴',text:'奴婢记下了。只一样：高公公若问是谁写的，奴婢照实说娘娘，还是含糊些？'}]}},
+    "Game.sceneRound('（指尖轻点卷轴）本宫要陛下瞧见的，自然是字里的意思。你只把话递到便好。')");
+  assert.match(run('requests.at(-1).msg'),/只有缺了会改变结果的关键信息/);
+  assert.equal(run('state.inventory.includes(original)'),false);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].proxyGift.target'),'皇帝');
+  assert.equal(run('state.relationships.皇帝.value'),55);
+  assert.doesNotMatch(run("JSON.stringify(sceneCtx.lines.filter(x=>x.who==='npc'))"),/含糊些|是谁写的/);
+  assert.match(run('messages.at(-1)'),/晚晴已接手.*待复命/);
+});
+
+test('真实阻碍和纯递口信仍区别于重复追问及代递物件',()=>{
+  const {run}=proxyFixture();
+  assert.equal(run(`Game.proxyGiftIntent('只传口信，说本宫想给陛下看看，卷子留下。',true)`),false);
+  assert.equal(run(`Game.proxyGiftAcceptance('（她把卷子收入袖中。）娘娘可要等陛下病愈再递？')`),true);
+  assert.equal(run(`Game.proxyGiftAcceptance('（她把卷子收入袖中。）过了一会儿，她又把卷子退回。')`),false);
+  assert.match(run(`Game.maidSettledQuestions([{type:'say',who:'晚晴',text:'陛下这两日不见外人，送到御书房还是等陛下病愈？'}],
+    {who:'晚晴',intent:'本宫近日写了幅字给陛下看看'})[0].text`),/不见外人/);
+});
+
+test('转呈给皇帝时复命可以用陛下，而不是非要说帝',async()=>{
+  const {reply,run}=proxyFixture();
+  run("state.npcs.皇帝={name:'皇帝'};state.relationships.皇帝={type:'宠爱',value:55};");
+  await reply(proxyReply('accepted','陛下','晚晴把这幅字收入袖中。','delivered'),"Game.giftItem(0,'替本宫把字递给陛下。')");
+  assert.equal(run("Game.finishProxyGift(state.pending[0],{status:'received',quote:'陛下收下了',narrative:'《楷书·雪夜》陛下收下了，说留在案头。'})"),true);
+  assert.equal(run('state.pending.length'),0);
+});

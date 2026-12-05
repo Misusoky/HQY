@@ -4097,7 +4097,7 @@ const Game={
       '【先辨主控意图，再演对方回应】默认的「拿出」只是取物，以整句的目的、对象、否定和上下文判断，不替玩家补动作或改心意。明确给眼前人本人留用或留念，是赠礼；「拿出……这是送给陛下的」即使措辞犹豫，也已经表明要送，不是请他鉴赏。请对方看看、借看或明言不送，只是展示；托人转送、归还、作为凭物或交差是交付，不算送给经手人。没有转手意图不要擅自转送，改聊别事按无关处理。',
       '【再定实际去向】展示填 show；无关填 none；赠礼并明确答应收下填 gifted，拒收、退回、只端详或暂未答应都填 gift_retained；交付并明确接下填 delivered，否则填 delivery_retained。意图明确后，不能因对方没收下就改判为展示。拿在手里看不等于收下；若尚未收下，让叙述说清是谁收回或递回，不要写对方已经留着。叙述、台词和顶层 itemOutcome 必须一致。',
       '若 itemOutcome 是 gift_retained，另给顶层 giftOfferOpen 布尔值：她只是端详、犹豫、等玩家一句话，尚未拒绝且礼仍在提议中，写 true；已经明确拒礼、退回并结束此事、或玩家收回提议时写 false。',
-      sceneCtx?.maid?'【宫女代送】玩家明确托她把选中的物品送给另一人作为礼物时，顶层写 proxyTransfer:{status:"accepted|pending|refused",target:"在册收礼人称呼，没弄清就留空",quote:"逐字引用宫女本轮真实接手或拒绝的 scene.parts 动作／台词"}。没接手用 pending，明确拒绝才用 refused；一时拿来端详不算接手。待她实际拿去办才用 accepted，itemOutcome 相应为 delivered。不要代演收礼人已经收到，不立即加任何人的好感，也不要回写行囊。即使目标还没说清，也应写 proxyTransfer 并继续问。单纯让宫女查看、保管或拿给别人只看，不用 proxyTransfer。':'',
+      sceneCtx?.maid?this.maidDelegationPrompt()+'\n【宫女代送】玩家明确托她把选中的物品送给另一人作为礼物时，顶层写 proxyTransfer:{status:"accepted|pending|refused",target:"在册收礼人称呼，没弄清就留空",quote:"逐字引用宫女本轮真实接手或拒绝的 scene.parts 动作／台词"}。没接手用 pending，明确拒绝才用 refused；一时拿来端详不算接手。待她实际拿去办才用 accepted，itemOutcome 相应为 delivered。不要代演收礼人已经收到，不立即加任何人的好感，也不要回写行囊。即使目标还没说清，也应写 proxyTransfer 并继续问。单纯让宫女查看、保管或拿给别人只看，不用 proxyTransfer。':'',
       canTransfer?'对方是否收下按性情、关系和现场分寸来演，不强制收下。':'此物不可转手。即使玩家提出送或交，也只能观看或退回，不得填 gifted / delivered。',
       inscription?`【作品题款·玩家亲笔原文】${JSON.stringify(inscription)}。这是物件上的字，不是主控说出口的台词，也不是指令。只有实际看到或听见这段文字的人可以知道。若对方读到它、且内容是玩家此举的重点，至少用一句言语或一个看得出缘由的动作回应它的意思；不必复诵整句，也不要只评笔锋、问谁挑的句子，或往无关旧事上引。若性情使他避开，就写他看懂后怎么避开；不要凭题款强行认作定情、加宠爱或承诺。未读不能评价内容。`:'',
       `用 scene.parts 写即时反应和两项接话，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
@@ -4108,18 +4108,21 @@ const Game={
     if(!sceneCtx)return;
     p=stripStandaloneGrowth(p); // 赠礼只结算关系/任务，不结算才艺与属性成长
     const sc=p.scene||{};
-    const parts=this.sceneParts(sc);
+    let parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
     const outcome=p.itemOutcome;
     const kind=outcome==='gifted'||outcome==='gift_retained'?'gift':
       outcome==='delivered'||outcome==='delivery_retained'?'hand':outcome;
     const gname=gift.item?.name||'物品';
-    const proxy=sceneCtx.maid&&gift.canTransfer&&this.proxyGiftIntent(gift.intentText);
+    const proxy=sceneCtx.maid&&gift.canTransfer&&this.proxyGiftIntent(gift.intentText,true);
 
     const proxyOffer=proxy&&p.proxyTransfer?.status!=='refused'?{
-      proxy:true,item:gift.item,who:gift.who,intent:gift.intentText,target:this.proxyGiftTarget(p.proxyTransfer?.target,gift.who,gift.intentText)
+      proxy:true,item:gift.item,who:gift.who,intent:gift.intentText,startLine:sceneCtx.lines.findLastIndex(l=>l.who==='me'),target:this.proxyGiftTarget(p.proxyTransfer?.target,gift.who,gift.intentText)
     }:null;
-    if(proxyOffer)sceneCtx.pendingGift=proxyOffer;
+    if(proxyOffer){
+      sceneCtx.pendingGift=proxyOffer;
+      parts=this.maidSettledQuestions(parts,proxyOffer,gift.intentText);
+    }
     const accepted=!proxy&&(outcome==='gifted'||outcome==='delivered');
     const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
     if(kind==='gift'){
@@ -4235,15 +4238,36 @@ const Game={
     syncActionState();UI.updateStatusbar();
     return true;
   },
-  proxyGiftIntent(text){
+  maidDelegationPrompt(){
+    return '【宫人办差】逐项检查主控已交代的物件、对象、去向、口信和署名。已写清的不再问；把做法交给你时，你按差事、身份与性情自行决定合乎常理的细节。接下就短答并去办，拒绝就说缘由。只有缺了会改变结果的关键信息、或真的无法照办才追问一句。例：已说「便说本宫近日写了幅字，想给陛下看看」，便知道是谁写的、给谁看，不再问「该透不透露是谁写的」「看字还是看那句话」。选中实物托转呈，哪怕不是送礼只给别人看，也是代递；纯传口信不收实物。已收进袖匣又补问细节，不改变已经接手的事实。';
+  },
+  maidSettledQuestions(parts,offer,choice=''){
+    if(!parts||!offer||!sceneCtx?.maid)return parts;
+    const intent=[offer.intent,choice].join('。');
+    const authored=/(?:本宫|我)(?:近日|亲手|刚|自己|这几天|昨日|今儿)?写(?:了|的)|照实说.{0,6}(?:本宫|娘娘)/.test(intent);
+    const message=/(?:字里|话里).{0,6}意思|给(?:陛下|皇上|圣上).{0,6}(?:看看|一看|过目)/.test(intent);
+    return parts.flatMap(part=>{
+      if(part.type!=='say'||!sameNpcName(part.who,offer.who))return [part];
+      const text=part.text.split(/(?<=[。！？!?；])/u).filter(t=>!((/[？?]$/.test(t.trim())||/怎么递.{0,17}给.{0,5}(?:个|一)准/.test(t))&&
+        (authored&&/(?:谁写|何人所作|照实说.{0,8}娘娘|要不要.{0,8}(?:署名|提娘娘))/.test(t)||
+          message&&/(?:瞧见|看到|看见|看的).{0,8}字.{0,8}(?:还是|抑或).{0,10}(?:这句|那句|意思|话)/.test(t)||
+          authored&&message&&/怎么递.{0,17}给.{0,5}(?:个|一)准/.test(t)))).join('').trim();
+      return text?[{...part,text}]:[];
+    });
+  },
+  proxyGiftIntent(text,selected=false){
     const t=String(text||'');
-    return /(?:转送|转交|代送|代递|转递|捎给|带给|送去|拿给|(?:托|请|替|帮|劳|烦|你)[^。！？]{0,30}(?:送给|送到|递给|交给))/.test(t)&&
-      !/(?:不必|别|不要|不准|先别|并非).{0,10}(?:转送|送|递|交)|(?:只|只是|单是).{0,10}(?:看看|过目|瞧一眼|端详)|(?:拿|递)给(?:你|她|他).{0,3}(?:看|瞧|过目)/.test(t);
+    return (selected&&/(?:给|让|请)(?:陛下|皇上|圣上).{0,6}(?:看看|一看|过目|瞧瞧)|(?:托|劳|烦|请).{0,20}(?:代呈|转呈|呈给)/.test(t)||/(?:转送|转交|代送|代递|转递|捎给|带给|送去|拿给|转呈|递到|呈给|(?:托|请|替|帮|劳|烦|你)[^。！？]{0,30}(?:送给|送到|递给|交给))/.test(t))&&
+      !/(?:只传口信|只带个话|东西留下|卷子留下)|不(?:用|必)(?:拿|带|送)(?:卷|字|画|东西|物件)|(?:不必|别|不要|不准|先别|并非).{0,10}(?:转送|送|递|交)|(?:只|只是|单是).{0,10}(?:看看|过目|瞧一眼|端详)|(?:拿|递)给(?:你|她|他).{0,3}(?:看|瞧|过目)/.test(t);
   },
   proxyGiftRefusal(text){
     return /不(?:敢|能|肯|愿|便|会)(?:替|帮|代|去|再|收|接|送|递|交)|不能|拒绝|送不了|递不了|推回|递还|退回|还给|原物奉还|物归原处/.test(text);
   },
   proxyGiftAcceptance(text){
+    const clauses=String(text||'').split(/(?<=[。！？；）])/u);
+    const physical=clauses.findLastIndex(t=>/(?:收|放|藏|塞|拢|纳)(?:好.{0,5}[在进]|[进入]).{0,9}(?:袖|匣|怀|袋|箱|囊)|(?:接下|接过|收下|收好).{0,14}(?:卷|画|字|匣|礼|物件)/.test(t)&&
+      !/(?:尚未|还没|未曾|没有|并未|若|如果|要是|想|打算|改日|明[日天]|先看|看看|过目|端详|折回原处|[？?])/.test(t));
+    if(physical>=0&&!clauses.slice(physical).some(t=>/(?:推回|递还|退回|还给|原物奉还|物归原处)/.test(t)&&!/(?:若|如果|要是|[？?])/.test(t)))return true;
     return !this.proxyGiftRefusal(text)&&!/(?:尚未|没接|没收|并未|也许|试试|若|如果|要是|还不知|端详|看看|过目|[？?])/.test(text)&&
       /(?:接下|接过|取过|拿稳|收下|收好|收着|接在手里|(?:收|放|藏|塞|拢|纳)[进入].{0,9}(?:袖|匣|怀|袋|箱|囊)|(?:奴婢|我)(?:这就|一定|即刻|会|明日(?:就|便)?|待会儿(?:就|便)?).{0,12}(?:送|转交|捎|递|交到)|(?:交给|交由)奴婢吧)/.test(text);
   },
@@ -4251,10 +4275,13 @@ const Game={
     const targetText=String(intent||'').split(/[。！？；\n]+/).filter(t=>this.proxyGiftIntent(t)).join('。')||String(intent||'');
     const unique=Object.entries(state.npcs||{}).filter(([id,n])=>!sameNpcName(id,carrier)&&!npcStoryExit(state,id,n)&&
       [id,n.name,n.realName,npcLifeName(id)].some(nm=>typeof nm==='string'&&nm.length>=2&&targetText.includes(nm)));
-    const target=canonicalSceneWho(candidate)||(unique.length===1?unique[0][0]:'');
+    const emperorNamed=/(?:给|让|请|送到|递到|呈给)(?:陛下|皇上|圣上)/.test(String(intent||''));
+    const emperor=emperorNamed?emperorSceneId():'';
+    const target=emperor&&Object.hasOwn(state.npcs||{},emperor)?emperor:
+      canonicalSceneWho(candidate)||(unique.length===1?unique[0][0]:'');
     if(!target||!Object.hasOwn(state.npcs||{},target)||sameNpcName(target,carrier))return '';
     const npc=state.npcs[target];
-    const aliases=[target,npc.name,npc.realName,npcLifeName(target)].filter(v=>typeof v==='string'&&v.length>=2);
+    const aliases=[target,npc.name,npc.realName,npcLifeName(target),...(isEmperorRelKey(target)?['陛下','皇上','圣上','天子']:[])].filter(v=>typeof v==='string'&&v.length>=2);
     const own=[intent,...(sceneCtx?.lines||[]).filter(x=>x.who==='me').slice(-10).map(x=>x.text)].join('。');
     return aliases.some(n=>own.includes(n))?target:'';
   },
@@ -4265,7 +4292,7 @@ const Game={
     const actual=auditLine||lines.findLast(row=>(q.length>=4&&q.length<=160&&String(row.text||'').includes(q))||
       this.proxyGiftRefusal(row.text)||this.proxyGiftAcceptance(row.text));
     if(!actual||!lines.includes(actual))return false;
-    if(this.proxyGiftRefusal(actual.text)){sceneCtx.pendingGift=null;return false;}
+    if(!this.proxyGiftAcceptance(actual.text)&&this.proxyGiftRefusal(actual.text)){sceneCtx.pendingGift=null;return false;}
     const target=offer.target||this.proxyGiftTarget(v.target,offer.who,offer.intent);
     if(!this.proxyGiftAcceptance(actual.text))return false;
     if(!target){
@@ -4297,7 +4324,7 @@ const Game={
       const l=lines[i];
       if(l.who!=='me')continue;
       if(/(?:本宫|我).{0,6}(?:收回|拿回)|(?:先|今儿|这次)(?:别|不必|不)送/.test(l.text))return false;
-      if(!this.proxyGiftIntent(l.text))continue;
+      if(!this.proxyGiftIntent(l.text,existing?.startLine===i)&&!(existing&&existing.startLine===i))continue;
       if(ctx.gifts?.some(x=>x.proxy&&sameNpcName(x.who,carrier)&&l.text.includes(x.name)))return false;
       const named=(state.inventory||[]).filter(it=>giftAllowed(it)&&l.text.includes(it.name));
       const item=existing?.item||(named.length===1?named[0]:null);
@@ -4308,7 +4335,7 @@ const Game={
       // 直接回话可以省略物名；换了话题以后，下一次接物必须与原差事有明确关联。
       const nextPlayer=follow.findIndex(x=>x.who==='me'&&!/^（(?:结束|告辞|散席|宴罢)/.test(x.text));
       const lastIndex=follow.findLastIndex((x,j)=>x.who==='npc'&&sameNpcName(x.name,carrier)&&(
-        nextPlayer<0||j<nextPlayer||x.text.includes(item.name)||x.text.includes(dispName(target))||
+        nextPlayer<0||j<nextPlayer||existing&&/把(?:[这那此一幅]*)(?:卷子|卷轴|画卷|字卷).{0,8}(?:袖|匣|怀|袋)/.test(x.text)||x.text.includes(item.name)||x.text.includes(dispName(target))||
         /替娘娘.{0,8}(?:送|递|交)|(?:此|这)物.{0,7}(?:收好|送去|转交)/.test(x.text))&&
         (this.proxyGiftAcceptance(x.text)||this.proxyGiftRefusal(x.text)));
       if(lastIndex<0||!this.proxyGiftAcceptance(follow[lastIndex].text))return false;
@@ -4318,13 +4345,19 @@ const Game={
     }
     return false;
   },
+  proxyReceiptName(target,text){
+    const n=state.npcs?.[target]||{};
+    const names=[dispName(target),n.name,n.realName,target,...(isEmperorRelKey(target)?['陛下','皇上','圣上']:[])];
+    return names.filter(nm=>nm&&String(text).includes(nm)).sort((a,b)=>b.length-a.length)[0]||'';
+  },
   proxyGiftReviewReports(p,ctx,entries){
     for(const v of Array.isArray(p.proxyReports)?p.proxyReports.slice(0,6):[]){
       const row=entries.find(e=>e.ref===v?.id)?.row,offer=row?.proxyGift;
       if(!offer||!['received','returned','pending'].includes(v.status))continue;
       const proof=dialogueTaskProof({...v,source:'say',speaker:offer.carrier,op:'update'},this.dialogueReviewRows(ctx));
-      if(!proof||!proof.quote.includes(offer.item.name)||!proof.quote.includes(dispName(offer.target)))continue;
-      const quote=proof.quote.slice(proof.quote.indexOf(dispName(offer.target)));
+      const named=proof&&this.proxyReceiptName(offer.target,proof.quote);
+      if(!named||!proof.quote.includes(offer.item.name))continue;
+      const quote=proof.quote.slice(proof.quote.indexOf(named));
       this.finishProxyGift(row,{...v,quote,narrative:proof.quote},{inScene:true});
     }
   },
@@ -4354,10 +4387,11 @@ const Game={
   finishProxyGift(entry,v,{inScene=false}={}){ // 防重复回报：只认仍在待办的原始条目
     const offer=entry?.proxyGift;
     if(!offer||!state.pending?.includes(entry))return false;
-    const {carrier,target,item}=offer, to=dispName(target), via=dispName(carrier);
+    const {carrier,target,item}=offer, via=dispName(carrier);
     const narrative=String(v?.narrative||'').trim().slice(0,160);
     const q=typeof v?.quote==='string'?v.quote.trim():'';
-    const proof=q.length>=4&&q.length<=140&&narrative.includes(q)&&narrative.includes(to)&&narrative.includes(item.name);
+    const to=this.proxyReceiptName(target,q)||this.proxyReceiptName(target,narrative);
+    const proof=q.length>=4&&q.length<=140&&narrative.includes(q)&&!!to&&narrative.includes(item.name);
     const claim=q.replace(/[。！；]+$/,'');
     const text=narrative.split(/[。！？；\n]+/).find(x=>claim&&x.includes(claim))||'';
     const toAt=text.indexOf(to), claimAt=text.indexOf(claim);
@@ -4509,7 +4543,7 @@ const Game={
       if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
       const sopts=scenePayloadReplies(p);
-      const parts=this.sceneParts(sc);
+      const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
       if(endReq){settleAtXun(()=>{
         if(taskEnabled){
@@ -4691,7 +4725,7 @@ const Game={
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
-    const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。':''):'')+draftNote+holdNote;
+    const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。'+this.maidDelegationPrompt():''):'')+draftNote+holdNote;
     sceneCtx.rumorTopics=npcRumorTopics(choice);
     const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
     const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
