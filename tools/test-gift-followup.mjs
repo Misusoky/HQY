@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const boxes=new Map(),get=id=>{
+    if(!boxes.has(id))boxes.set(id,{value:'',scrollTop:0,scrollHeight:0,classList:{add(){},remove(){},toggle(){}}});
+    return boxes.get(id);
+  };
+  const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const name of ['content','rules','storage','model','ui','game']){
+    const file='js/'+name+'.js';
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  const run=code=>vm.runInContext(code,ctx);
+  run(`
+    state={turn:5,energy:90,time:{year:1,month:2,xun:0},inventory:[],
+      protagonist:{name:'闻人令仪',skills:{},attributes:{}},
+      npcs:{谢美人:{name:'谢美人',realName:'谢澧兰'},王贵妃:{name:'王贵妃'}},
+      relationships:{谢美人:{type:'好感',value:30},王贵妃:{type:'好感',value:10}}};
+    const original={name:'《楷书·雪夜》',count:1,src:'墨妙斋',crafted:true};
+    const sameTitle={name:original.name,count:1,src:'旧藏',crafted:true};
+    state.inventory=[original,sameTitle];
+    sceneCtx={who:'谢美人',round:1,lines:[],lastOptions:[],cast:['谢美人','王贵妃']};
+    phase='EVENT_CHOICE';
+    const messages=[],requests=[],actions=[];
+    Game.chatBusy=()=>{}; Game.renderSceneOpts=()=>{}; Game.recordSceneActivity=()=>{};
+    Game.recordNpcRumor=()=>false; Game.sceneMeta=()=>{}; Game.sendSceneAct=()=>{};
+    Game.bubble=(who,_,msg)=>{if(who==='sys')messages.push(msg)};
+    Game.sayParts=(parts)=>{for(const q of parts)sceneCtx.lines.push({who:q.type==='say'||q.type==='act'?'npc':q.type,name:q.who||sceneCtx.who,text:q.text})};
+    UI.markHtml=t=>t; avatarHtml=()=>''; Game.handleCallErr=e=>{globalThis.callError=e.stack};
+    syncActionState=()=>{}; UI.updateStatusbar=()=>{};logXunAction=v=>actions.push(v);
+    settleAtXun=f=>f(); npcRumorTopics=()=>[];npcRumorPrompt=()=>'';npcDisclosureBrief=()=>''; npcActCue=()=>'';relCue=()=>'';
+    callModel=(msg,opts)=>{requests.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.response));};
+  `);
+  return {ctx,run,async reply(response,code){
+    ctx.response={narrative:'',scene:{state:'ongoing',who:'谢美人',parts:[]},...response};
+    run(code);await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ctx.callError,undefined);
+  }};
+}
+const open={itemOutcome:'gift_retained',giftOfferOpen:true,scene:{state:'ongoing',who:'谢美人',parts:[{type:'say',who:'谢美人',text:'娘娘还未给我一句准信。'}]}};
+const accept=(type,who,text,quote=text)=>({
+  scene:{state:'ongoing',who:'谢美人',parts:[{type,who,text}]},
+  giftFollowup:{status:'accepted',quote,reception:'polite'}
+});
+test('从物品选中只需一次；真正收进袖中时只结算原件一次、同名另一份保留',async()=>{
+  const {reply,run}=fixture();
+  await reply(open,"Game.giftItem(0,'拿出这幅字，是送给你的。')");
+  assert.equal(run('sceneCtx.pendingGift.item===original'),true);
+  assert.equal(run('state.inventory.length'),2);
+  await reply(accept('act','谢美人','接了纸，折好收进袖中'),"Game.sceneRound('字你收好，本宫的话就是准信。')");
+  assert.match(run('requests[1].msg'),/待收赠礼.*楷书·雪夜/);
+  assert.equal(run('requests.length'),2);
+  assert.equal(run('state.inventory.length===1 && state.inventory[0]===sameTitle'),true);
+  assert.match(run('messages.at(-1)'),/赠礼 · 收下/);
+  await reply(accept('say','谢美人','这幅字我收下了。'),"Game.sceneRound('去吧。')");
+  assert.equal(run('state.inventory.length'),1);
+  assert.equal(run('actions.filter(x=>x.startsWith(\'赠礼\')).length'),1);
+  assert.equal(run('state.relationships.谢美人.value'),30);
+});
+test('赞字、否定和旁人代答不扣；受礼人明确拒收后也不凭后话扣件',async()=>{
+  const {reply,run}=fixture();
+  await reply(open,"Game.giftItem(0,'这幅字给你。')");
+  for(const p of [
+    accept('say','谢美人','娘娘的字真好。'),
+    accept('say','谢美人','等明日我再收下。','等明日我再收下'),
+    accept('say','谢美人','这幅字我还没有收下。','这幅字我还没有收下'),
+    accept('quote','谢美人','这幅字我收下了。'),
+    accept('say','王贵妃','这幅字我收下了。')
+  ])await reply(p,"Game.sceneRound('你仔细看看。')");
+  assert.equal(run('state.inventory.length===2&&!!sceneCtx.pendingGift'),true);
+  await reply({scene:{state:'ongoing',who:'谢美人',parts:[{type:'say',who:'谢美人',text:'这份礼我不能收。'}]},giftFollowup:{status:'refused',quote:'这份礼我不能收'}},
+    "Game.sceneRound('你收着吧。')");
+  assert.equal(run('sceneCtx.pendingGift===null'),true);
+  assert.equal(run('state.inventory.length'),2);
+});
+
+test('玩家明确撤回之后，不再承接待收赠礼',async()=>{
+  const {reply,run}=fixture();
+  await reply(open,"Game.giftItem(0,'这幅字给你。')");
+  await reply({giftFollowup:{status:'withdrawn',quote:'本宫把这幅字收回。'}},"Game.sceneRound('本宫把这幅字收回。')");
+  assert.equal(run('sceneCtx.pendingGift===null'),true);
+  await reply(accept('say','谢美人','娘娘的字，我收下了。'),"Game.sceneRound('你下去吧。')");
+  assert.equal(run('state.inventory.length'),2);
+  assert.doesNotMatch(run('requests.at(-1).msg'),/待收赠礼/);
+});

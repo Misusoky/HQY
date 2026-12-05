@@ -392,6 +392,7 @@ function normalizeState(s){
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
   if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
+  s.inventory=s.inventory.filter(it=>!isStudioInventoryEcho(it,s)); // 只清带旧版复发标记的模型副本，不按名字删物
   for(const it of s.inventory)itemFlags(it); // 补齐缺失词条
   for(const it of s.inventory)if(it.crafted&&it.matValue==null)revalueCraftItem(it); // 旧档手作按「料钱＋工钱」重估
   for(const it of s.inventory)if(it.cook&&it.matValue==null)revalueCookItem(it); // 旧档菜式同款重估：价钱与回补都按品质、精力、食材算
@@ -585,11 +586,28 @@ function removeCompletedPlotItems(s){
   s.inventory=s.inventory.filter(it=>!removed.has(it));
   if(s===state)acquiredThisTurn=acquiredThisTurn.filter(it=>!removed.has(it));
 }
-function addToInventory(list,{blackMarket=false,palacePass=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function isStudioInventoryEcho(it,s,fromModel=false){
+  if(!it?.name||!s||!(Number(it.count??1)>0)||it.plotId||it.crafted||it.mat||it.cook||
+      it.workType||it.inscription||it.description||it.effect||it.maker||it.materials?.length||
+      it.traits?.length||it.displayed)return false;
+  // 剧情里另获的同名实物保留。这里只认无独立来源的复发条目。
+  if(it.src&&!['剧情','行囊','墨妙斋','其他','杂物'].includes(it.src))return false;
+  const note=String(it.note||'').trim().replace(/[。！!]+$/,'');
+  const old=note.match(/^墨妙斋新成(?:[，, ·：:（(]*(粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u);
+  const rows=[...(Array.isArray(s.studio?.works)?s.studio.works:[]),s.studio?.lastItem,
+    ...(s.inventory||[]).filter(x=>x?.crafted&&x.src==='墨妙斋'&&['字','画'].includes(x.workType))];
+  const matches=rows.filter(x=>x?.name===it.name);
+  if(!matches.length)return false;
+  if(old)return !(old[1]||it.quality)||matches.some(x=>x.quality===(old[1]||it.quality));
+  if(!fromModel)return false;
+  // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
+  return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
+}
+function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
-    if(!raw||!raw.name||isRemovedFabric(raw))continue;
+    if(!raw||!raw.name||isRemovedFabric(raw)||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));
