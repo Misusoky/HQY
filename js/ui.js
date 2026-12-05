@@ -264,7 +264,7 @@ const UI={
     const quota=servantQuota(state.protagonist&&state.protagonist.rank);
     const warn=rows.filter(r=>r.sv.warn).length,personal=servantJobCount('贴身');
     const row=r=>{
-      const v=servantBond(r.id),pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
+      const v=servantLoyalty(r.id),pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
@@ -274,13 +274,13 @@ const UI={
     };
     return `<div class="sec"><div class="sec-cap">宫人 · ${rows.length}／${quota}${warn?` · 离心 ${warn}`:''}</div>
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
-      <div class="sheet-note">贴身侍女 ${personal}／2，本宫宫人的好感就是忠心。</div>
+      <div class="sheet-note">贴身侍女 ${personal}／2</div>
       ${rows.map(row).join('')}</div>`;
   },
   sheetServantDetail(id){ // 单个宫人：差事、忠心、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
-    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantBond(id);
+    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantLoyalty(id);
     const tone=v=>v>=65?'m-indigo':(v>=30?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
@@ -291,7 +291,8 @@ const UI={
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
         <div class="nd-rk">${esc(role)} · ${esc(sv.job)}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
-        ${this.meter('好感（忠心）',bond,tone(bond),servantTier(bond))}
+        ${this.meter('忠心',bond,tone(bond),servantTier(bond))}
+        ${this.meter('好感',relNumOf(id)??0,tone(relNumOf(id)??0))}
         ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{

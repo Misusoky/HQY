@@ -447,6 +447,14 @@ function buildSceneSystem(who,interaction=false){
       :(!!nameOf&&s.includes(nameOf))||(!!realOf&&s.includes(realOf));
   }).slice(-8).map(x=>({name:x.name,count:Number(x.count)||1,note:String(x.note||'').slice(0,30),desc:String(x.description||'').slice(0,30)}));
   const em=state.emperor||{};
+  // Only relevant in an invitation discussion; carry known contacts, not the hidden roster.
+  const invitationTalk=(sceneCtx?.lines||[]).slice(-10).some(l=>/拟.{0,6}(名单|单子)|请帖|只请.{0,8}走动|邀客名单/.test(String(l.text||'')));
+  const draftContacts=invitationTalk?palaceConsortIds(state)
+    .filter(id=>id!==who&&state.npcs[id]?.known===true)
+    .map(id=>({id,affinity:relNumOf(id),memories:(state.npcs[id].memories||[]).slice(-1)}))
+    .filter(x=>x.memories.length||Number(x.affinity)>0)
+    .sort((a,b)=>Number(b.affinity)-Number(a.affinity)).slice(0,8)
+    .map(x=>({name:dispName(x.id),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
   const payload={
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
@@ -466,6 +474,7 @@ function buildSceneSystem(who,interaction=false){
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、忠心、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
+    draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准
     fixedPast:npcLifeFixedResults(who),
     fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
       opening:sceneCtx.lifeMeeting.opening,

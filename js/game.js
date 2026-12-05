@@ -345,16 +345,6 @@ function applyPatch(patch,castSet){
   const dgNow=disguiseActive(state); // 本旬易容：旁人认的是这张脸，主控自己的关系与帝前账本旬不动
   let baseCap=Number(state&&state.protagonist&&state.protagonist.constitutionBase)||0; // 体质根基：气血上限
   const ownServants=new Set(servantRows().map(({id})=>id));
-  const servantRelWritten=new Set();
-  const noteServantValue=(name,value)=>{
-    const id=canonicalSceneWho(name)||name;
-    if(ownServants.has(id)&&typeof value==='number'&&Number.isFinite(value))servantRelWritten.add(id);
-  };
-  for(const [name,rel] of Object.entries(patch.relationships||{}))noteServantValue(name,typeof rel==='object'?rel?.value:rel);
-  for(const [key,val] of Object.entries(patch)){
-    const m=/^relationships\.([^.]+)(\.value)?$/.exec(key);
-    if(m)noteServantValue(m[1],typeof val==='object'?val?.value:val);
-  }
   const pb=patch['protagonist.constitutionBase'];
   if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
   for(const key in patch){
@@ -390,14 +380,15 @@ function applyPatch(patch,castSet){
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
     if(k==='servantMood'){ // 宫人当场的心气：只认感激/不安/心虚/寒心，折算成小幅忠心，不收模型给的数字
-      const obj=patch[k]||{};
+      const obj=patch[k]||{},applied=new Set();
       for(const w in obj){
         const id=canonicalSceneWho(w)||w;
-        const n=state.npcs?.[id],sv=n?.servant;if(!ownServants.has(id)||!sv)continue;
+        const n=state.npcs?.[id],sv=n?.servant;if(!ownServants.has(id)||!sv||applied.has(id)||dgNow||!relInCast(id,castSet))continue;
         const mood=String(obj[w]||'');
         const d=mood==='感激'?3:(mood==='心虚'?-2:(mood==='不安'?-1:(mood==='寒心'?-3:0)));
         if(!d)continue;
-        if(!servantRelWritten.has(id)&&!dgNow&&(d<=0||relInCast(id,castSet)))setServantBond(id,servantBond(id)+d);
+        applied.add(id);
+        setServantLoyalty(id,servantLoyalty(id)+d);
         sv.lastTouch=state.turn;sv.mood=mood;
       }
       continue;
@@ -2318,7 +2309,7 @@ const Game={
     }
     const personalChange=job==='贴身'||sv.job==='贴身';
     sv.job=job;
-    if(!personalChange)setServantBond(id,servantBond(id)+(servantJobFit(sv,job)?2:-1));
+    if(!personalChange)setServantLoyalty(id,servantLoyalty(id)+(servantJobFit(sv,job)?2:-1));
     sv.lastTouch=state.turn;syncServantMaids();
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(`${n.name||id}改当${job}`,2400);
@@ -2330,30 +2321,30 @@ const Game={
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastRewardTurn===state.turn){toast('本旬已经赏过了');return}
-    const before=servantBond(id);
-    if(before>=100){toast('好感已满');return}
+    const before=servantLoyalty(id);
+    if(before>=100){toast('忠心已满');return}
     const p=state.protagonist||{};
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
     const gain=cost>=50?8:(cost>=20?5:2);
     p.silver=(Number(p.silver)||0)-cost;
-    const bond=setServantBond(id,before+gain);
+    const bond=setServantLoyalty(id,before+gain);
     sv.lastRewardTurn=state.turn;sv.lastTouch=state.turn;
     if(bond>=45)sv.warn='';
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`赏${n.name||id} ${cost} 两，好感 +${bond-before}`,2800);
+    toast(`赏${n.name||id} ${cost} 两，忠心 +${bond-before}`,2800);
   },
   servantReprimand(id){ // 训诫：忠心降，忌惮略涨；一旬一回
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastReprimandTurn===state.turn){toast('本旬已经训过了');return}
-    const before=servantBond(id),bond=setServantBond(id,before-4);
+    const before=servantLoyalty(id),bond=setServantLoyalty(id,before-4);
     sv.lastReprimandTurn=state.turn;sv.lastTouch=state.turn;
     npcMemoryAdd(id,`被主控当面训诫：${sv.warn||'当差不用心'}`);
     const at=state.protagonist&&state.protagonist.attributes;
     if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`训诫${n.name||id}，好感 −${before-bond}`,2800);
+    toast(`训诫${n.name||id}，忠心 −${before-bond}`,2800);
   },
   servantInvestigate(id){ // 查底：耗 10 精力 + 10 两；先查内鬼，再一层层揭来历
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

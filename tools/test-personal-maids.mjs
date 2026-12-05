@@ -23,36 +23,37 @@ function fixture(){
   return run;
 }
 
-test('普通与和亲新开局：两位陪嫁贴身从好感 70 开始，其余从 50 开始',()=>{
+test('普通与和亲新开局：陪嫁忠心 70，其余 50，另存好感',()=>{
   const run=fixture();
   for(const code of [
     "buildOpeningWorld({name:'沈明月',age:19,rank:'正五品贵人',family:'官家',attributes:{},skills:{}}).state",
     'buildHeqinOpening()'
   ]){
     run(`state=${code};ensureServants(state)`);
-    const rows=JSON.parse(run('JSON.stringify(servantRows().map(({id,sv})=>({job:sv.job,role:sv.role,bond:servantBond(id),dowry:servantIsDowry(sv),extra:Object.hasOwn(sv,"loyalty")})))'));
+    const rows=JSON.parse(run('JSON.stringify(servantRows().map(({id,sv})=>({job:sv.job,role:sv.role,bond:servantLoyalty(id),dowry:servantIsDowry(sv),extra:Object.hasOwn(sv,"loyalty")})))'));
     const personal=rows.filter(x=>x.job==='贴身');
     assert.equal(personal.length,2);
-    assert.ok(personal.every(x=>x.role==='maid'&&x.bond===70&&x.dowry&&!x.extra));
-    assert.ok(rows.filter(x=>x.job!=='贴身').every(x=>x.bond===50&&!x.dowry&&!x.extra));
+    assert.ok(personal.every(x=>x.role==='maid'&&x.bond===70&&x.dowry&&x.extra));
+    assert.ok(rows.filter(x=>x.job!=='贴身').every(x=>x.bond===50&&!x.dowry&&x.extra));
     assert.ok(run('!!familySecretRoute()'));
   }
 });
 
-test('老档以已有好感优先，无好感则沿用旧忠心（包括 0），不会把别宫嬷嬷拉进来',()=>{
+test('老档分别保留好感与实有忠心，包括零值，不误纳别宫嬷嬷',()=>{
   const run=fixture();
   run('ensureServants(state);ensureServants(state)');
   assert.equal(run("relNumOf('晚晴')"),68);
   assert.equal(run("state.relationships.晚晴.note"),'旧交情');
   assert.equal(run("Object.hasOwn(state.relationships,'赵晚晴')"),false);
-  assert.equal(run("relNumOf('素心')"),0);
-  assert.equal(run("relNumOf('小满')"),53);
-  assert.equal(run("relNumOf('高德全')"),50);
+  assert.equal(run("relNumOf('素心')"),null);
+  assert.equal(run("servantLoyalty('素心')"),0);
+  assert.equal(run("servantLoyalty('小满')"),53);
+  assert.equal(run("servantLoyalty('高德全')"),50);
   assert.equal(run("state.servantIds.includes('宋嬷嬷')"),false);
-  assert.equal(run('servantRows().some(({sv})=>Object.hasOwn(sv,"loyalty"))'),false);
+  assert.equal(run("servantLoyalty('晚晴')"),92);
 });
 
-test('贴身名额只有两席、只能侍女；交接不重置好感，详情只显示一项数字',()=>{
+test('贴身名额只有两席、只能侍女；交接不重置好感，详情分列好感和忠心',()=>{
   const run=fixture();
   run("ensureServants(state);Game.servantAssignJob('小满','贴身');Game.servantAssignJob('高德全','贴身');");
   assert.equal(run("servantJobCount('贴身')"),2);
@@ -60,24 +61,67 @@ test('贴身名额只有两席、只能侍女；交接不重置好感，详情�
   assert.equal(run("servantOf('高德全').job"),'传话');
   run("Game.servantAssignJob('晚晴','闲差');Game.servantAssignJob('小满','贴身');");
   assert.equal(run("relNumOf('晚晴')"),68);
-  assert.equal(run("relNumOf('小满')"),53);
+  assert.equal(run("servantLoyalty('小满')"),53);
   assert.equal(run("state.protagonist.maids[0]"),'素心');
-  assert.equal(run("UI.sheetServantDetail('小满').match(/好感（忠心）/g).length"),1);
+  assert.match(run("UI.sheetServantDetail('小满')"),/>忠心<[^]*>好感</);
 });
 
-test('赏罚和对话只用同一好感；已有关系回写不叠加心气，同值驱动差事判定',()=>{
+test('赏罚与好感分别入账；在场心气更新忠心，不在场不改',()=>{
   const run=fixture();
-  run("ensureServants(state);Game.servantReward('晚晴',5);");
-  assert.equal(run("relNumOf('晚晴')"),70);
+  run("ensureServants(state);Game.servantReward('晚晴',5)");
+  assert.equal(run("relNumOf('晚晴')"),68);
+  assert.equal(run("servantLoyalty('晚晴')"),94);
   assert.equal(run("familySecretRoute()"),'晚晴');
-  run("applyPatch({relationships:{晚晴:{value:72}},servantMood:{赵晚晴:'感激'}},new Set(['晚晴']));");
+  run("applyPatch({relationships:{晚晴:{value:72}},servantMood:{赵晚晴:'感激',晚晴:'感激',小满:'寒心'}},new Set(['晚晴']));");
   assert.equal(run("relNumOf('晚晴')"),72);
-  run("applyPatch({servantMood:{晚晴:'感激'}},new Set(['晚晴']));");
-  assert.equal(run("relNumOf('晚晴')"),75);
-  run("Game.servantReprimand('晚晴');");
-  assert.equal(run("relNumOf('晚晴')"),71);
-  assert.equal(run("servantSceneBrief('赵晚晴').loyalty"),71);
-  run("applyPatch({'relationships.晚晴.value':-4},new Set(['晚晴']));");
-  assert.equal(run("relNumOf('晚晴')"),0);
-  assert.equal(run("servantJobPower('贴身')"),0);
+  assert.equal(run("servantLoyalty('晚晴')"),97);
+  assert.equal(run("servantLoyalty('小满')"),53);
+  run("Game.servantReprimand('晚晴');applyPatch({'relationships.晚晴.value':-4},new Set(['晚晴']));");
+  assert.equal(run("servantSceneBrief('赵晚晴').loyalty"),93);
+  assert.equal(run("servantSceneBrief('赵晚晴').affinity"),0);
+  assert.equal(run("servantJobPower('贴身')"),1);
+});
+
+test('合并版旧档：低好感不再判背主；默认忠心补一次且保留已有内鬼事件',()=>{
+  const run=fixture();
+  run(`delete state.npcs.晚晴.servant.loyalty;
+    state.npcs.晚晴.servant.dowry=true;
+    state.relationships.赵晚晴.value=1;
+    delete state.npcs.小满.servant.loyalty;
+    state.npcs.小满.servant.warn='回话短了';
+    state.relationships.小满={type:'好感',value:2};
+    state.npcs.素心.servant.mole={who:'王贵妃',known:true};
+    ensureServants(state);`);
+  assert.equal(run("relNumOf('晚晴')"),1);
+  assert.equal(run("servantLoyalty('晚晴')"),70);
+  assert.equal(run("relNumOf('小满')"),2);
+  assert.equal(run("servantLoyalty('小满')"),50);
+  assert.equal(run("servantOf('小满').warn"),'');
+  assert.equal(run("servantOf('素心').mole.known"),true);
+  run("setServantLoyalty('小满',39);ensureServants(state);");
+  assert.equal(run("servantLoyalty('小满')"),39);
+});
+
+test('没有受罚的宫人不会因长期闲置跌进离心；好感原样不动',()=>{
+  const run=fixture();
+  run(`ensureServants(state);
+     state.npcs.高德全.servant.job='闲差';
+     state.relationships.高德全={type:'好感',value:5};
+     Math.random=()=>0.8;
+     for(let i=0;i<60;i++){state.turn++;servantTick()}`);
+  assert.equal(run("servantLoyalty('高德全')"),45);
+  assert.equal(run("relNumOf('高德全')"),5);
+  assert.equal(run("servantTier(servantLoyalty('高德全'))"),'安分');
+});
+
+test('普通宫人对话收到草稿授权范围和反例，不把草稿当执行',()=>{
+  const run=fixture();
+  run(`sceneCtx={who:'晚晴',lines:[{who:'me',text:'先拟个单子给我过目'}]};`);
+  const prompt=run("buildSceneSystem('晚晴')");
+  assert.match(prompt,/已答就用，能做先做/);
+  assert.match(prompt,/只请素日走动过的，冷清也无妨/);
+  assert.match(prompt,/不再问请到哪一品，更不先发请帖/);
+  assert.match(prompt,/先送哪封/);
+  assert.match(prompt,/"draftContacts":/);
+  assert.doesNotMatch(prompt,/忠心即好感/);
 });
