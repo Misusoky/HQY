@@ -3774,19 +3774,23 @@ const Game={
     const spoken=new Set((sceneCtx?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
     const list=[],intents=new Set();
     // 只筛模型返回的本轮接话；无有效项时留输入框和模型补写，不合成玩家台词。
-    for(const row of options||[]){
+    for(const infer of [false,true])for(const row of options||[]){
       if(list.length===2)break;
       const raw=typeof row==='string'?row:row?.text;
       if(typeof raw!=='string')continue;
       const text=raw.trim().replace(/\s+/g,' ');
       if(!text||Array.from(text).length>SCENE_REPLY_MAX_CHARS)continue;
-      const o=typeof row==='string'?{text}:{...row,text};
+      let o=typeof row==='string'?{text}:{...row,text};
       const key=timelineTextKey(text);
       const intent=sceneReplyIntent(o,false);
       if(!trimDialogueFiller(text)||!sceneReplyFitsAudience(text,state,sceneCtx?.who)||sceneRecipientQuestionIsEmpty(text,evidence)||intent==='stall'||(intent&&intents.has(intent)))continue;
-      if(!key||spoken.has(key)||list.some(x=>timelineTextKey(x.text)===key||(o.stance&&x.stance===o.stance)))continue;
-      // 允许从本轮真实引文自然接话，不要求选项再复述引文里的字眼；隐藏事实检查不变。
-      if(!kept.has(key)&&!groundedSceneReply(o,evidence,true))continue;
+      if(!key||spoken.has(key)||list.some(x=>timelineTextKey(x.text)===key||(o.stance&&x.stance===o.stance&&!intent&&!sceneReplyIntent(x,false))))continue;
+      // 真正共用的话头可以补证，但不修改模型原句、不降级为放行传闻。
+      if(!kept.has(key)&&!groundedSceneReply(o,evidence,true)){
+        if(!infer)continue;
+        o=inferSceneReplyEvidence(o,evidence,state,sceneCtx?.who);
+        if(!o)continue;
+      }
       list.push(o);if(intent)intents.add(intent);
     }
     if(sceneCtx){
@@ -3828,8 +3832,9 @@ const Game={
     const caseWithLetter=inquiry?.stepId==='letter'?courtIntelById(inquiry.id):null;
     const readOriginal=caseWithLetter?.received?.letter&&!caseWithLetter.found.includes('letter')
       ?'<button class="chat-tool" onclick="Game.readCourtLetter()">查看原信</button>':'';
+    const filling=sceneCtx?.refillFrame===frame;
     const refill=sceneCtx&&!inquiry&&!intrigueFirst&&list.length<2
-      ?'<button type="button" class="chat-tool" data-refill-replies onclick="Game.refillSceneReplies(this)">补接话（另请一次模型）</button>':'';
+      ?`<button type="button" class="chat-tool" data-refill-replies ${filling?'disabled':''} onclick="Game.refillSceneReplies(this)">${filling?'正在补接话…':'补接话（另请一次模型）'}</button>`:'';
     box.innerHTML=`<button type="button" class="chat-reply-toggle" aria-expanded="true" aria-controls="chatReplies" onclick="Game.toggleChatReplies(this)">接话或行动</button>
       <div class="chat-replies" id="chatReplies"><div class="chat-reply-controls">`+warn+
       list.map((o,i)=>`<button class="chat-opt" onclick="Game.scenePick(${i})"><span class="chat-opt-text">${UI.markHtml(esc(o.text))}</span></button>`).join('')+refill+
@@ -3837,9 +3842,16 @@ const Game={
       (hearing||inquiry?'':interMenu)+
       `<div class="chat-act"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':list.length?'接句话、或描述你的动作':'没有合适的预设，自己接一句吧'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button class="go" onclick="Game.sceneCustom()">发送</button></div></div></div>`;
     const refillButton=box.querySelector?.('[data-refill-replies]');
-    if(refillButton&&sceneCtx.autoReplyFrame!==frame&&loadSettings().apiKey){
-      sceneCtx.autoReplyFrame=frame;
-      queueMicrotask(()=>{if(refillButton.isConnected)this.refillSceneReplies(refillButton)});
+    if(refillButton&&sceneCtx.autoReplyFrame!==frame&&!filling&&loadSettings().apiKey){
+      const ctx=sceneCtx;
+      queueMicrotask(()=>{
+        const current=box.querySelector?.('[data-refill-replies]');
+        if(sceneCtx===ctx&&phase==='EVENT_CHOICE'&&sceneReplyFrame(ctx)===frame&&
+          ctx.autoReplyFrame!==frame&&ctx.refillFrame!==frame&&!ctx.pendingAct&&current?.isConnected){
+          ctx.autoReplyFrame=frame;
+          this.refillSceneReplies(current);
+        }
+      });
     }
     this.renderActChip(); // 面板重绘后互动命令签仍在
   },
@@ -3857,16 +3869,26 @@ const Game={
     button.textContent='正在补接话…';
     try{
       const visible=sceneReplyEvidence(state,ctx);
-      const msg=JSON.stringify({speaker:ctx.who,address:sceneAddress(ctx.who),visible,fixedActions,
+      const anchors=visible.filter(r=>r.current&&r.source!=='主控已说').slice(-12).map((r,i)=>({...r,ref:'R'+(i+1)}));
+      const msg=JSON.stringify({speaker:ctx.who,address:sceneAddress(ctx.who),anchors,fixedActions,
         dialogue:(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-12).map(({who,name,text})=>({who,name,text})),existing});
-      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:700,timeoutMs:15000,noStream:true,noRetry:true,background:true,messages:[
-        {role:'system',content:SCENE_REPLY_PAIR_RULE+' 只据提供的可见记录写回复。若带 fixedActions，那是当前剧情可执行的动作，可用与眼前情形相符的一项原文作 act，不编造成效。existing 是已经展示的建议，需要保留，补足与其态度不同的选择。仅输出 {"options":[{"segments":[{"type":"say","text":"主控原话"}],"stance":"态度","evidence":["本轮引文"]}]}。'},
+      const raw=await callModel(msg,{expect:'sceneReplies',maxTokens:1500,timeoutMs:25000,noStream:true,noRetry:true,background:true,messages:[
+        {role:'system',content:'只补当前古风游戏的接话，不续写剧情，不替玩家作决定。只据 anchors 和 dialogue 接住此人刚说或做的事，照 address 守称谓。每项最多 36 字，至多一个括号内的动作与一句原话。existing 是已展示的接法，不要重复。回 2 到 3 个简短但走向不同的候选，从中选两条；礼貌收尾也可，不用硬添矛盾、事实或追问。传闻不当实据。可用真实在场的 fixedActions，不抢写成效。只返回 {"options":[{"text":"主控当下可说的话","stance":"简短态度","ref":"anchors 中的 R 编号"}]}。'},
         {role:'user',content:msg}
       ]});
       if(sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sceneReplyFrame(ctx)!==frame||ctx.pendingAct)return;
       const input=draft(),editor=$('#chatInput'),focused=document.activeElement===editor;
       const start=editor?.selectionStart,end=editor?.selectionEnd;
-      this.renderSceneOpts([...existing,...parseSceneReplies(raw)]);
+      const collapsed=$('#chatOpts')?.querySelector?.('.chat-reply-toggle')?.getAttribute?.('aria-expanded')==='false';
+      const replies=parseSceneReplies(raw).map(o=>{
+        const anchor=anchors.find(r=>r.ref===o.ref);
+        return anchor?{...o,evidence:[anchor.text,...(o.evidence||[])]}:o;
+      });
+      this.renderSceneOpts([...existing,...replies]);
+      if(collapsed){
+        const toggle=$('#chatOpts')?.querySelector?.('.chat-reply-toggle');
+        if(toggle)this.toggleChatReplies(toggle);
+      }
       const restored=$('#chatInput');
       if(restored){
         restored.value=input;
@@ -3877,8 +3899,11 @@ const Game={
       if(sceneCtx===ctx&&phase==='EVENT_CHOICE'&&sceneReplyFrame(ctx)===frame&&e.name!=='AbortError')toast('这次没补上接话，可以重试。');
     }finally{
       if(ctx.refillFrame===frame)delete ctx.refillFrame;
-      button.disabled=false;
-      button.textContent='补接话（另请一次模型）';
+      const current=sceneCtx===ctx&&sceneReplyFrame(ctx)===frame?$('#chatOpts')?.querySelector?.('[data-refill-replies]'):null;
+      for(const target of new Set([button,current].filter(Boolean))){
+        target.disabled=false;
+        target.textContent='补接话（另请一次模型）';
+      }
     }
   },
   toggleChatReplies(button){

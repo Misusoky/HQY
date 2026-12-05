@@ -58,3 +58,61 @@ test('当面问及传闻允许自然接话，但问句不是事情已证实的�
   assert.equal(run('sceneCtx.lastOptions.length'),1);
   assert.equal(run('sceneCtx.lastOptions[0].text'),'娘娘为何问起这份章程？');
 });
+
+test('合格台词漏标或错引，只补当轮引文；不造台词、不放行编造的旧事',()=>{
+  const {run}=fixture();
+  run(`sceneCtx.lines=[{who:'npc',text:'西殿送了两盒桂花糕，我留了一盒给你。'}];
+    Game.renderSceneOpts([
+      {text:'桂花糕留一块就好，另一盒不劳你送。',evidence:'我明日做桂花糕给你'},
+      {text:'劳你留些桂花糕，我也想学这个方子。'},
+      {text:'陛下授意你送桂花糕，倒叫我意外。'},
+    ]);`);
+  assert.equal(run('sceneCtx.lastOptions.length'),2);
+  assert.equal(run('sceneCtx.lastOptions[0].text'),'桂花糕留一块就好，另一盒不劳你送。');
+  assert.equal(run('sceneCtx.lastOptions[1].evidence[0]'),'西殿送了两盒桂花糕，我留了一盒给你。');
+  run(`Game.renderSceneOpts([{text:'陛下授意你送桂花糕，倒叫我意外。'}]);`);
+  assert.equal(run('sceneCtx.lastOptions.length'),0);
+});
+
+test('补接话只问模型一次，用其给的锚编号，保留原有建议、输入草稿和关闭状态的控制',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run(`sceneCtx.lines=[{who:'npc',text:'西殿送了两盒桂花糕，我留了一盒给你。'}];
+    let calls=0, params;
+    callModel=async(msg,opts)=>{calls++;params={msg,timeout:opts.timeoutMs,retry:opts.noRetry};return JSON.stringify({replies:[
+      {text:'桂花糕先收着，不劳你再跑一趟。',stance:'收下',ref:'R1'},
+      {text:'桂花糕还是留给你自己吧。',stance:'推辞',ref:'R1'}
+    ]})};
+    Game.renderSceneOpts([]);
+    const button={};
+    const live={disabled:true,textContent:'正在补接话…'};
+    let preservedCollapse=false;
+    const toggle={getAttribute:()=> 'false'};
+    $('#chatOpts').querySelector=selector=>selector==='.chat-reply-toggle'?toggle:live;
+    Game.toggleChatReplies=x=>{preservedCollapse=x===toggle;};
+  `);
+  get('#chatInput').value='我的草稿';
+  await run('Game.refillSceneReplies(button)');
+  assert.equal(run('calls'),1);
+  assert.equal(run('sceneCtx.lastOptions.length'),2);
+  assert.equal(run("params.timeout"),25000);
+  assert.ok(run("params.retry"));
+  assert.match(run("params.msg"),/"ref":"R1"/);
+  assert.equal(get('#chatInput').value,'我的草稿');
+  assert.equal(run('live.disabled'),false);
+  assert.equal(run('preservedCollapse'),true);
+});
+
+test('预设区同帧重绘，已排自动补写仍会发且只发一次',async()=>{
+  const {run}=fixture();
+  run(`const tasks=[];const requests=[];
+    this.queueMicrotask=f=>tasks.push(f);this.loadSettings=()=>({apiKey:'test'});
+    this.liveBtn={isConnected:true};
+    $('#chatOpts').querySelector=()=>this.liveBtn;
+    Game.refillSceneReplies=b=>requests.push(b);
+    Game.renderSceneOpts([]);const stale=this.liveBtn;stale.isConnected=false;
+    this.liveBtn={isConnected:true};Game.renderSceneOpts([]);
+    for(const t of tasks)t();`);
+  assert.equal(run('requests.length'),1);
+  assert.equal(run('requests[0]===liveBtn'),true);
+});

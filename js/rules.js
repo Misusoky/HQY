@@ -4548,6 +4548,26 @@ function groundedSceneReply(option,evidence,visibleOnly=false){
   return !evidence.filter(indirectSource).some(x=>Array.from(timelineTextKey(x.text).matchAll(/(?=(.{6}))/g),m=>m[1])
     .some(k=>norm.includes(k)&&!direct.some(y=>timelineTextKey(y.text).includes(k))));
 }
+// 缺的是模型的引文标注，不是玩家台词：只用明显连得上的本轮可见原话补证。
+function inferSceneReplyEvidence(option,evidence,s,who){
+  const text=option?.text||'';
+  const visible=evidence.filter(r=>r.current&&r.source==='本场可见');
+  const known=evidence.filter(r=>r.source==='本场可见'||r.source==='已确认');
+  const all=known.map(r=>r.text).join(' ');
+  const lead=Object.keys(s?.npcs||{}).find(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName].includes(who))||who;
+  const mentionsUnseen=Object.entries(s?.npcs||{}).some(([id,n])=>id!==lead&&
+    [id,n?.name,n?.realName].filter(x=>typeof x==='string'&&x.length>=2)
+      .some(x=>text.includes(x)&&!all.includes(x)));
+  if(mentionsUnseen)return null;
+  for(const row of visible.slice().reverse()){
+    const exact=String(row.text||'').trim();
+    if(!exact||timelineTextKey(exact).length>90)continue;
+    // visibleOnly=false 要求有具体共同话头或明确问答，不准用任意本轮句子替旧事背书。
+    const corrected={...option,evidence:[exact]};
+    if(groundedSceneReply(corrected,evidence,false))return corrected;
+  }
+  return null;
+}
 // 模型分别给动作和台词，组装后的同一段正文用于选项、输入框及玩家气泡。
 function sceneOptionText(row){
   const action=text=>{
@@ -4579,7 +4599,7 @@ function scenePayloadReplies(payload){
     return [row];
   });
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
-  for(const row of [...visit(payload?.options),...visit(payload?.scene?.options)]){
+  for(const row of [...visit(payload?.options),...visit(payload?.scene?.options),...visit(payload?.replies),...visit(payload?.scene?.replies)]){
     const text=sceneOptionText(row);
     if(storyExitText(text,exits))continue;
     if(typeof text!=='string'||!text.trim()||text.length>180)continue;

@@ -822,7 +822,7 @@ function parseModelObject(raw){
 }
 function parseSceneReplies(raw){
   const {p,fail}=parseModelObject(raw);
-  if(!Object.hasOwn(p,'options')&&!Object.hasOwn(p.scene||{},'options'))fail('接话 JSON 缺 options 字段');
+  if(![p,p.scene||{}].some(x=>Object.hasOwn(x,'options')||Object.hasOwn(x,'replies')))fail('接话 JSON 缺 options 字段');
   return scenePayloadReplies(p);
 }
 function parseCourtIntelPayload(raw){
