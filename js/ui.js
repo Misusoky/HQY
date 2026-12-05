@@ -370,7 +370,7 @@ const UI={
         <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条把柄；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
@@ -1324,6 +1324,8 @@ const UI={
     $('#dawnModal').classList.add('on');
   },
   showPalaceNews(entries){
+    const secret=entries.filter(row=>row.kind?.startsWith('眼线/')).length;
+    $('#palaceNewsTitle').textContent=secret===entries.length&&secret?'眼线密报':secret?'宫中二三事 · 眼线密报':'宫中二三事';
     $('#palaceNewsBody').innerHTML=this.markHtml('<ul>'+entries.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>');
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();

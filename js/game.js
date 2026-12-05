@@ -130,8 +130,37 @@ function deliverNpcSpyReport(id,text){
   if(!spy?.active||!key||key===timelineTextKey(spy.lastText)||!dueNpcSpyIds().includes(id))return false;
   spy.lastReport=state.turn||0;spy.lastChecked=state.turn||0;spy.lastText=text;
   recordNpcActivity(id,text,'眼线');
-  if(createSpyLeverage(state,id,text))toast('眼线带回把柄：'+dispName(id)+'。可在待办里布局。',4200);
+  bookNpcSpyLeverage(id,text);
   return true;
+}
+function bookNpcSpyLeverage(id,text){
+  const item=createSpyLeverage(state,id,text);
+  if(!item)return null;
+  npcLifeIssue(id,'眼线/把柄','带回把柄 · '+dispName(id)+'：'+item.spyLeverage.fact+' 可到「宫务 · 待办」布局。');
+  return item;
+}
+const SPY_PRIVATE_INCIDENTS=[
+  '私下托掌事给即将调走的旧宫女说情，想把人留在自己宫里。',
+  '瞒着同管花宴的人，先请熟识的宫人把自己举荐的人排进花宴当值名册。',
+  '扣下了院中一名旧宫人请求回乡的回文，另托嬷嬷替她拖过放行的日子。',
+  '私下托织作掌事替亲眷求情，求将原先不准入内探亲的帖子再呈一次。',
+  '当面反对撤掉心腹的差事，散场后又私下递话，请相熟的人先莫换人。',
+  '瞒着原本说好合办诗会的人，另托宫人替自己抢先请来了授诗的女官。'
+];
+function settleNpcSpyLeads(){
+  const turn=state.turn||0;
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    if(!spyLeverageDue(state,id)||!npcSpyTerms(id))continue;
+    const spy=n.spy;
+    // 先试本旬已交过的真实见闻。无可用线索时，落一件独立的、眼线亲见的宫中小事，不碰人物主线或数值。
+    if(spy.lastReport===turn&&bookNpcSpyLeverage(id,spy.lastText))continue;
+    const i=(Number(spy.privateLeadCount)||0)%SPY_PRIVATE_INCIDENTS.length;
+    const text=dispName(id)+SPY_PRIVATE_INCIDENTS[i].replace(/。$/,'')+'（'+fmtTime()+'）。';
+    if(!bookNpcSpyLeverage(id,text))continue;
+    spy.privateLeadCount=(Number(spy.privateLeadCount)||0)+1;
+    spy.lastReport=turn;spy.lastChecked=turn;spy.lastText=text;
+    recordNpcActivity(id,text,'眼线');
+  }
 }
 function notifySpyReports(ids){
   if(!ids.length)return;
@@ -160,6 +189,7 @@ function recordNpcLifeSpies(checkDone=false){
     if(deliverNpcSpyReport(id,a.observed))reported.push(id);
   }
   notifySpyReports(reported);
+  if(checkDone)settleNpcSpyLeads();
 }
 function fixedLifeChoiceSent(story,lines){
   const choices=Object.entries(story.choices);
@@ -196,12 +226,18 @@ function tickNpcSpies(){
     const spy=n.spy;
     if(!spy?.active)continue;
     if(!npcSpyTerms(id)){spy.active=false;continue}
-    spy.risk=Math.min(95,spy.risk+npcSpyRiskGrowth(spy));
+    const turn=state.turn||0;
+    if(spy.riskTurn===turn)continue;
+    spy.riskTurn=turn;
+    spy.risk=Math.min(95,(Number(spy.risk)||6)+npcSpyRiskGrowth(spy));
     if(Math.random()*100>=spy.risk)continue;
     spy.active=false;spy.exposed=true;
-    const rel=state.relationships?.[id];
-    if(rel?.type==='好感')rel.value=Math.max(0,(Number(rel.value)||0)-8);
-    toast(`安插在${dispName(id)}宫里的眼线败露了`);
+    const who=giftRelationKey(id),before=relNumOf(who)??0;
+    const after=Math.max(-100,before-8);
+    relSetNum(who,after);
+    const label=relIsHatred(who)?'关系':'好感';
+    const impact=before>after?'，'+label+' −'+(before-after):'，关系已到下限';
+    npcLifeIssue(id,'眼线/败露','眼线败露 · '+dispName(id)+'已发现眼线，此人不再回报'+impact+'。');
   }
 }
 function giftRelationKey(who){
@@ -2620,7 +2656,7 @@ const Game={
     if($('#palaceNewsModal').classList.contains('on'))return true;
     const book=npcLifeBook(),turn=state.turn||0;
     if(phase!=='FOCUS_SELECT'||book.turn!==turn||(book.staged!==turn&&book.resolved!==turn)||Game._dawnPending||Game._pregPending||Game._pendingXunPop)return false;
-    if(book.finished===turn&&!npcLifeReadyNews().length)return false;
+    if(book.finished===turn&&!npcLifeReadyNews().length&&!Object.keys(state.npcs||{}).some(id=>spyLeverageDue(state,id)&&npcSpyTerms(id)))return false;
     const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
       if(!this._palaceNewsWait){
@@ -2637,7 +2673,7 @@ const Game={
     recordNpcLifeSpies(true);
     if(book.finished!==turn){book.finished=turn;syncActionState()}
     const news=npcLifeReadyNews();
-    if(news.length){this._shownPalaceNews=news;UI.showPalaceNews(news);return true}
+    if(news.length){syncActionState();this._shownPalaceNews=news;UI.showPalaceNews(news);return true}
     return false;
   },
   closePalaceNews(){

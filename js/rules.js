@@ -3188,8 +3188,9 @@ function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   const id=[state.turn||0,who,kind].join('/');
   if(book.news.some(item=>item.id===id))return;
-  book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.finished===state.turn)});
-  chronicleAdd(text);
+  const privateSpy=kind.startsWith('眼线/');
+  book.news.push({id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(!privateSpy&&book.finished===state.turn)});
+  if(!privateSpy)chronicleAdd(text); // 密报不进入公开纪事或宫中公报
 }
 function npcLifeBulletin(who,story,ending){
   const text=story?.bulletins?.[ending];
@@ -3208,6 +3209,7 @@ function npcLifeReadyNews(){
 }
 function npcLifeReadNews(entries){
   for(const row of entries){
+    if(row.kind?.startsWith('眼线/'))continue;
     const n=state.npcs?.[row.who];
     if(!n)continue;
     if(n.known===false)unlockNpc(row.who,'听说');
