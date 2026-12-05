@@ -148,3 +148,9 @@ test('原信到手才可查看；可直接读实物，不用追着证人重复�
   assert.equal(run('row.found.length'),1);
   assert.equal(run('spyLeverageRows().length'),0);
 });
+test('实机原话「把信笺放到你掌心」算交付，只抽出信不算',()=>{
+  const run=fixture();
+  run("finishCaseSetup();var row=courtIntelRows()[0],step=row.steps[0]");
+  assert.equal(run("courtIntelProgress(row,step,[{type:'act',who:step.who,text:'袖中抽出一封信笺，放在自己膝上'}])"),'');
+  assert.equal(run("courtIntelProgress(row,step,[{type:'act',who:step.who,text:'把信笺放到你掌心，退开半步，低头不语'}])"),'received');
+});
