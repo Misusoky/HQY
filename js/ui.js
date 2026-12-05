@@ -352,8 +352,9 @@ const UI={
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
       :gongPane==='眼线'?this.gongSpiesHtml()
+      :gongPane==='把柄'?this.gongLeveragesHtml()
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('眼线','眼线')}${tab('把柄','把柄')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -763,6 +764,17 @@ const UI={
     return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
+  gongLeveragesHtml(){
+    const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
+    const list=items.map(item=>{
+      const {npc,fact,goal}=item.spyLeverage;
+      const title=dispName(npc);
+      return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${goal?'可续演':'查看'}</span></button>`;
+    }).join('');
+    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">眼线带回的把柄收在这里，点开可以布局。</div>
+      ${list||'<div class="sheet-note">暂未掌握把柄。</div>'}</div>`;
+  },
   pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
     const value=$('input[name="intrigueGoalChoice"]:checked')?.value;
     return value==='custom'?$('#intrigueGoal')?.value||'':INTRIGUE_GOAL_CHOICES[Number(value)]?.title||'';
@@ -773,18 +785,11 @@ const UI={
     wrap.hidden=!on;
     if(on)$('#intrigueGoal')?.focus();
   },
-  sheetPendingDetail(key){
-    const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
-    if(key==='faction-approach'){
-      const offer=currentFactionApproach();
-      if(!offer)return back+'<div class="sheet-note">此人已不再候你的答复。</div>';
-      return back+`<div class="sec"><div class="nd-nm">${esc(dispName(offer.npc))}愿来投靠</div><div class="sheet-note">${esc(offer.note)}${esc(turnDateLabel(offer.until)||'')||''}之前可答复。</div></div>
-        <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
-    }
-    if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
-    if(item.spyLeverage){
+  sheetLeverageDetail(key){
+    const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
+    if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
       const {npc,fact,goal}=item.spyLeverage;
-      return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">眼线带回 · ${esc(dispName(npc))}</div></div>
+      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">眼线带回 · ${esc(dispName(npc))}</div></div>
         <div class="sec"><div class="sec-cap">眼线所见</div><div class="sheet-note">${esc(fact)}<br>这是主控掌握的见闻，不等于已经当众查实。</div></div>
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
@@ -794,8 +799,17 @@ const UI={
           <div id="intrigueCustom" hidden><input id="intrigueGoal" class="inp" aria-label="自定布局目标" maxlength="48" placeholder="例如：让她撤回对晚晴的指控"></div>`}
         <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
         <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
-        <div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不再用这个把柄</button></div>`;
+        <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
+  },
+  sheetPendingDetail(key){
+    const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    if(key==='faction-approach'){
+      const offer=currentFactionApproach();
+      if(!offer)return back+'<div class="sheet-note">此人已不再候你的答复。</div>';
+      return back+`<div class="sec"><div class="nd-nm">${esc(dispName(offer.npc))}愿来投靠</div><div class="sheet-note">${esc(offer.note)}${esc(turnDateLabel(offer.until)||'')||''}之前可答复。</div></div>
+        <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
+    if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     const work=item.work;
     const waiting=work?.due!=null&&work.due>(state.turn||0);
     const cost=work?.due==null?focusEnergyCost('宫务'):0;
@@ -1428,6 +1442,7 @@ const UI={
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
+    else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();

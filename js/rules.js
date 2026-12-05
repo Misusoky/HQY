@@ -578,6 +578,27 @@ function normalizeSpyLeverage(raw){
   if(!raw||typeof raw.npc!=='string'||typeof raw.fact!=='string'||!raw.npc.trim()||!raw.fact.trim())return null;
   return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,120),goal:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):''};
 }
+function spyLeverageRows(s=state){
+  return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
+}
+function spyLeverageByKey(key,s=state){
+  return spyLeverageRows(s).find(item=>pendingKey(item)===key);
+}
+function migrateSpyLeverages(s){
+  const old=Array.isArray(s.pending)?s.pending:[];
+  const rows=[],seen=new Set();
+  for(const raw of [...spyLeverageRows(s),...old]){
+    const lead=normalizeSpyLeverage(raw?.spyLeverage);
+    if(!lead)continue;
+    const turn=Number.isInteger(raw.createdTurn)?raw.createdTurn:Number(raw.touch)||0;
+    const id=typeof raw.id==='string'&&raw.id?raw.id:'spy-leverage-'+lead.npc+'-'+turn;
+    if(seen.has(id))continue;
+    seen.add(id);
+    rows.push({...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead});
+  }
+  s.spyLeverages=rows;
+  s.pending=old.filter(raw=>!normalizeSpyLeverage(raw?.spyLeverage));
+}
 function spyLeverageDue(s,id){
   const spy=s?.npcs?.[id]?.spy;
   return !!(spy?.active&&Number(s.turn||0)-Math.max(Number(spy.since)||0,Number(spy.lastLeverage)||0)>=3);
@@ -592,14 +613,14 @@ function createSpyLeverage(s,id,text){
   const spy=s.npcs[id].spy;
   const clean=fact.slice(0,120),key=timelineTextKey(clean);
   if(!key||key===timelineTextKey(spy.leverageFact))return null;
-  s.pending=s.pending||[];
-  if(s.pending.some(p=>p.spyLeverage?.npc===id&&timelineTextKey(p.spyLeverage.fact)===key))return null;
+  const leads=Array.isArray(s.spyLeverages)?s.spyLeverages:(s.spyLeverages=[]);
+  if(leads.some(p=>p.spyLeverage?.npc===id&&timelineTextKey(p.spyLeverage.fact)===key))return null;
   const turn=Number(s.turn)||0;
   const base='把柄·'+dispName(id)+'：'+clean.replace(/[。！？；]$/,'').slice(0,26);
-  const title=s.pending.some(p=>pendText(p)===base)?base+'（'+xunNoOf(turn)+'旬）':base;
+  const title=leads.some(p=>pendText(p)===base)?base+'（'+xunNoOf(turn)+'旬）':base;
   const item={id:'spy-leverage-'+id+'-'+turn,t:title,touch:turn,createdTurn:turn,staleMiss:0,
     spyLeverage:{npc:id,fact:clean,goal:''}};
-  s.pending.push(item);
+  leads.push(item);
   spy.lastLeverage=turn;spy.leverageFact=clean;
   return item;
 }
@@ -3262,6 +3283,7 @@ function npcLifeBulletin(who,story,ending){
 function npcLifeReadyNews(){
   return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)).map(row=>{
     // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
+    if(row.kind==='眼线/把柄')return {...row,text:row.text.replace('宫务 · 待办','宫务 · 把柄')};
     if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
     const story=npcLifeFixed(row.kind.slice(3));
     if(!story?.bulletins)return row;

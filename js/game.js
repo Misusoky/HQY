@@ -136,7 +136,7 @@ function deliverNpcSpyReport(id,text){
 function bookNpcSpyLeverage(id,text){
   const item=createSpyLeverage(state,id,text);
   if(!item)return null;
-  npcLifeIssue(id,'眼线/把柄','带回把柄 · '+dispName(id)+'：'+item.spyLeverage.fact+' 可到「宫务 · 待办」布局。');
+  npcLifeIssue(id,'眼线/把柄','带回把柄 · '+dispName(id)+'：'+item.spyLeverage.fact+' 可到「宫务 · 把柄」布局。');
   return item;
 }
 const SPY_PRIVATE_INCIDENTS=[
@@ -392,7 +392,7 @@ function applyPatch(patch,castSet){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:npcLife|npcLifeChoice|npcSpyReports)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -1536,7 +1536,7 @@ const Game={
     this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
     return true;
   },
-  setGongPane(p){if(!['行事','承宠','宫人','邀请','眼线','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','宫人','邀请','眼线','把柄','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const terms=npcSpyTerms(id);
@@ -4540,7 +4540,7 @@ const Game={
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
     if(sceneCtx.intrigue&&!said){
       phase='RESOLVING';
-      this.bubble('sys','','尚未出招，把柄仍在待办。');
+      this.bubble('sys','','尚未出招，把柄仍在「宫务 · 把柄」。');
       $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
       return;
     }
@@ -4760,7 +4760,7 @@ const Game={
   },
   pendingIntrigue(key,goalValue){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const item=pendingByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
+    const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
     const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
     if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
@@ -4779,7 +4779,7 @@ const Game={
   finishPlayerIntrigue(p,played){
     const mark=sceneCtx?.intrigue;if(!mark||mark.settled)return;
     mark.settled=true;
-    const item=pendingByKey(mark.key);if(!item?.spyLeverage)return;
+    const item=spyLeverageByKey(mark.key);if(!item)return;
     const r=schemeSettlementResult(p,played,mark);
     const label=r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
     const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
@@ -4787,13 +4787,19 @@ const Game={
       item.note=text?'这场没定论。'+text:'这场未定论；把柄与目标保留。';
       item.touch=state.turn||0;
     }else{
-      state.pending=(state.pending||[]).filter(row=>row!==item);
+      state.spyLeverages=spyLeverageRows().filter(row=>row!==item);
       chronicleAdd(label+' · '+dispName(mark.npc)+'：'+mark.goal+(text?'。'+text:''));
     }
     const loss=settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
     this.bubble('sys','',label+(loss?'｜'+loss:''));
     logXunAction('布局·'+dispName(mark.npc)+' · '+label);
     UI.updateStatusbar();syncActionState();
+  },
+  dropSpyLeverage(key){
+    if(phase!=='FOCUS_SELECT')return;
+    const item=spyLeverageByKey(key);if(!item)return;
+    state.spyLeverages=spyLeverageRows().filter(row=>row!==item);
+    syncActionState();UI.sheetBack();toast('已舍弃这条把柄',2200);
   },
   pendingSubmit(key){
     const value=$('#pendingItemChoice')?.value;
