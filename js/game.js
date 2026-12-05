@@ -350,6 +350,17 @@ function applyPatch(patch,castSet){
   const buffBefore=relSnapshotNum(); // 命途长赐：本轮结束后统一给上涨的关系补点
   const dgNow=disguiseActive(state); // 本旬易容：旁人认的是这张脸，主控自己的关系与帝前账本旬不动
   let baseCap=Number(state&&state.protagonist&&state.protagonist.constitutionBase)||0; // 体质根基：气血上限
+  const ownServants=new Set(servantRows().map(({id})=>id));
+  const servantRelWritten=new Set();
+  const noteServantValue=(name,value)=>{
+    const id=canonicalSceneWho(name)||name;
+    if(ownServants.has(id)&&typeof value==='number'&&Number.isFinite(value))servantRelWritten.add(id);
+  };
+  for(const [name,rel] of Object.entries(patch.relationships||{}))noteServantValue(name,typeof rel==='object'?rel?.value:rel);
+  for(const [key,val] of Object.entries(patch)){
+    const m=/^relationships\.([^.]+)(\.value)?$/.exec(key);
+    if(m)noteServantValue(m[1],typeof val==='object'?val?.value:val);
+  }
   const pb=patch['protagonist.constitutionBase'];
   if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
   for(const key in patch){
@@ -387,12 +398,12 @@ function applyPatch(patch,castSet){
     if(k==='servantMood'){ // 宫人当场的心气：只认感激/不安/心虚/寒心，折算成小幅忠心，不收模型给的数字
       const obj=patch[k]||{};
       for(const w in obj){
-        const n=state.npcs&&state.npcs[canonicalSceneWho(w)||w];
-        const sv=n&&n.servant;if(!sv)continue;
+        const id=canonicalSceneWho(w)||w;
+        const n=state.npcs?.[id],sv=n?.servant;if(!ownServants.has(id)||!sv)continue;
         const mood=String(obj[w]||'');
         const d=mood==='感激'?3:(mood==='心虚'?-2:(mood==='不安'?-1:(mood==='寒心'?-3:0)));
         if(!d)continue;
-        sv.loyalty=clamp01_100((Number(sv.loyalty)||50)+d);
+        if(!servantRelWritten.has(id)&&!dgNow&&(d<=0||relInCast(id,castSet)))setServantBond(id,servantBond(id)+d);
         sv.lastTouch=state.turn;sv.mood=mood;
       }
       continue;
@@ -501,6 +512,15 @@ function applyPatch(patch,castSet){
     if(/^relationships\./.test(k)){
       const mm=/^relationships\.(.+?)\.(value|type|note)$/.exec(k);
       const who=mm?mm[1]:k.slice('relationships.'.length);
+      if(ownServants.has(who)){
+        if(mm?.[2]==='type')continue;
+        if(!mm||mm[2]==='value'){
+          const value=typeof v==='object'?v.value:v;
+          if(value==null||value===''||!Number.isFinite(Number(value)))continue;
+          const bond=clamp01_100(Number(value));
+          v=mm?bond:{...(typeof v==='object'?v:{}),type:'好感',value:bond};
+        }
+      }
       if(!mm||mm[2]==='value'){
         const nv=Number(v&&typeof v==='object'?v.value:v);
         if(Number.isFinite(nv)&&nv>(relValueOf(who)??0)&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
@@ -520,7 +540,11 @@ function applyPatch(patch,castSet){
         if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
           _relBlockedGains.push(who);continue;
         }
-        keep[who]=rv;
+        if(ownServants.has(who)){
+          const raw=rv&&typeof rv==='object'?rv.value:rv;
+          if(raw==null||raw===''||!Number.isFinite(Number(raw)))continue;
+          keep[who]={...(typeof rv==='object'?rv:{}),type:'好感',value:clamp01_100(Number(raw))};
+        }else keep[who]=rv;
       }
       v=keep;
       if(!Object.keys(v).length)continue;
@@ -2265,15 +2289,17 @@ const Game={
   servantAssignJob(id,job){ // 调职：不耗精力，当旬可改；掌事只留一个
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出'||!SERVANT_JOBS[job]||sv.job===job)return;
+    if(!sv||!state.servantIds?.includes(id)||sv.status==='已遣出'||!Object.hasOwn(SERVANT_JOBS,job)||sv.job===job)return;
+    if(job==='贴身'&&sv.role!=='maid'){toast('贴身差事只可交给侍女');return}
     if(job==='掌事'){
       for(const r of servantRows())if(r.sv.job==='掌事'&&r.id!==id)r.sv.job='闲差';
     }else if(job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap){
-      toast('这个差事已经有人了');return;
+      toast(job==='贴身'?'贴身侍女最多两名':'这个差事已经有人了');return;
     }
+    const personalChange=job==='贴身'||sv.job==='贴身';
     sv.job=job;
-    sv.loyalty=clamp01_100((Number(sv.loyalty)||50)+(servantJobFit(sv,job)?2:-1));
-    sv.lastTouch=state.turn;
+    if(!personalChange)setServantBond(id,servantBond(id)+(servantJobFit(sv,job)?2:-1));
+    sv.lastTouch=state.turn;syncServantMaids();
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(`${n.name||id}改当${job}`,2400);
   },
@@ -2284,29 +2310,30 @@ const Game={
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastRewardTurn===state.turn){toast('本旬已经赏过了');return}
-    if((Number(sv.loyalty)||0)>=100){toast('忠心已满');return}
+    const before=servantBond(id);
+    if(before>=100){toast('好感已满');return}
     const p=state.protagonist||{};
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
     const gain=cost>=50?8:(cost>=20?5:2);
     p.silver=(Number(p.silver)||0)-cost;
-    sv.loyalty=clamp01_100((Number(sv.loyalty)||50)+gain);
+    const bond=setServantBond(id,before+gain);
     sv.lastRewardTurn=state.turn;sv.lastTouch=state.turn;
-    if(sv.loyalty>=45)sv.warn='';
+    if(bond>=45)sv.warn='';
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`赏${n.name||id} ${cost} 两，忠心 +${gain}`,2800);
+    toast(`赏${n.name||id} ${cost} 两，好感 +${bond-before}`,2800);
   },
   servantReprimand(id){ // 训诫：忠心降，忌惮略涨；一旬一回
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastReprimandTurn===state.turn){toast('本旬已经训过了');return}
-    sv.loyalty=clamp01_100((Number(sv.loyalty)||50)-4);
+    const before=servantBond(id),bond=setServantBond(id,before-4);
     sv.lastReprimandTurn=state.turn;sv.lastTouch=state.turn;
     npcMemoryAdd(id,`被主控当面训诫：${sv.warn||'当差不用心'}`);
     const at=state.protagonist&&state.protagonist.attributes;
     if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`训诫${n.name||id}，忠心 -4`,2800);
+    toast(`训诫${n.name||id}，好感 −${before-bond}`,2800);
   },
   servantInvestigate(id){ // 查底：耗 10 精力 + 10 两；先查内鬼，再一层层揭来历
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

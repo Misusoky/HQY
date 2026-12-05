@@ -262,9 +262,9 @@ const UI={
       ||String(a.n.name||a.id).localeCompare(String(b.n.name||b.id),'zh'));
     if(!rows.length)return '<div class="sheet-note">暂无配属宫人。</div>';
     const quota=servantQuota(state.protagonist&&state.protagonist.rank);
-    const warn=rows.filter(r=>r.sv.warn).length;
+    const warn=rows.filter(r=>r.sv.warn).length,personal=servantJobCount('贴身');
     const row=r=>{
-      const v=Number(r.sv.loyalty)||0,pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
+      const v=servantBond(r.id),pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
@@ -274,12 +274,13 @@ const UI={
     };
     return `<div class="sec"><div class="sec-cap">宫人 · ${rows.length}／${quota}${warn?` · 离心 ${warn}`:''}</div>
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
+      <div class="sheet-note">贴身侍女 ${personal}／2，本宫宫人的好感就是忠心。</div>
       ${rows.map(row).join('')}</div>`;
   },
   sheetServantDetail(id){ // 单个宫人：差事、忠心、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
-    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人';
+    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantBond(id);
     const tone=v=>v>=65?'m-indigo':(v>=30?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
@@ -289,11 +290,11 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
-        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}</div></div></div>
-        ${this.meter('忠心',sv.loyalty,tone(Number(sv.loyalty)||0),servantTier(sv.loyalty))}
+        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
+        ${this.meter('好感（忠心）',bond,tone(bond),servantTier(bond))}
         ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
-    const jobBtns=SERVANT_JOB_ORDER.map(job=>{
+    const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
       if(job==='掌事')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">掌事</button>`;
       if(job==='闲差')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">闲差</button>`;
       const others=servantJobCount(job)-(sv.job===job?1:0);
@@ -301,7 +302,8 @@ const UI={
       return `<button class="minibtn ${sv.job===job?'on':''}" ${full?'disabled':''} data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
     }).join('');
     const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc(sv.skill||'—')}</span></div>
-      <div class="servant-acts">${jobBtns}</div>`;
+      <div class="servant-acts">${jobBtns}</div>
+      ${sv.role==='maid'?'<div class="sheet-note">贴身只留两名，照应起居、可托私事。调任不改变好感。</div>':''}`;
     const acts=`<div class="servant-acts">
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReward(this.dataset.id,5)">赏 5 两</button>
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReward(this.dataset.id,20)">赏 20 两</button>
@@ -324,7 +326,7 @@ const UI={
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫人</button><div class="npcbody">
       ${section('overview','概况',overview)}
       ${section('job','差事',job)}
-      ${section('loyalty','忠心',this.meter('忠心',sv.loyalty,tone(Number(sv.loyalty)||0),servantTier(sv.loyalty))+acts)}
+      ${section('loyalty','赏罚与查底',acts)}
       ${section('lore','来历',lore)}
       ${section('old','旧账',old)}
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.maidTalk(this.dataset.id)">问话</button><button class="btn btn-ghost" data-id="${escAttr(id)}" onclick="Game.servantDismiss(this.dataset.id)">发落出宫</button></div>

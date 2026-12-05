@@ -211,7 +211,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   // 宫人：只送名册摘要；内鬼、来历层级与逐项旧账留在前端
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
-    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant?servantSummary(id,n):null}).filter(Boolean);
+    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant?servantSummary(id,n,s):null}).filter(Boolean);
   }
   if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=s.recentConfirmedFacts.slice(-12);
   return out;
