@@ -4489,6 +4489,9 @@ const Game={
     this.recordLine('me',choice);
     sceneCtx.round++;
     if(sceneCtx.investigation){this.requestCourtIntel(choice);return}
+    // 当轮点名授权是已作出的决定，不让第二个问题淹没第一个。
+    const delegated=/(?:你|你便|你就|她)(?:来|可)?自己(?:拿主意|决定|定)|由你(?:来)?定|任你拿主意/.test(choice);
+    const delegationNote=delegated?'\n【本轮有明确放权】如同时谈了另一件事，也用一句交代被交付的决定：对方现在选做、不做、或自己等到哪个时机。不要省略决定，不必再问玩家。':'';
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
     const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
@@ -4567,7 +4570,7 @@ const Game={
       msg+=`
 【待收赠礼】主控先前明确赠给「${dispName(offer.who)}」的「${offer.item.name}」尚未收下，仍在行囊；不必再选取。只在本轮话题确实承接这件礼时处理，不替主控再次递出，也不要催对方收。受礼人自己明确表示留下这件礼，或实际把它收好并留在身边，才在顶层写 giftFollowup:{"status":"accepted","quote":"逐字引用受礼人本轮实际呈现的完整收礼话语或动作","reception":"warm|polite|unwelcome"}。引用所在的 scene.parts 必须标明受礼人本人是谁。没有确实收下就不写 accepted：看过、碰到、暂拿着、客套、表示以后再收，都不算。明确退回或谢绝写 refused、引用该人本轮原话或动作；主控亲自撤回写 withdrawn、引用其本轮原话。不相关或仍待答就省略。reception 按本人当场反应判：明确喜欢、主动示好、愿留作纪念属 warm；仅依礼说谢属 polite；明显勉强或嫌弃属 unwelcome。不要写行囊或好感数值。`;
     }
-    this.requestScene(msg+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
+    this.requestScene(msg+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
   sceneEnd(){ // 玩家主动结束：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
@@ -4837,7 +4840,7 @@ const Game={
       本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
     const system='你写一场架空古风宫廷的私下问话。'+SCENE_PROGRESS_RULES+'\n'+SCENE_REPLY_PAIR_RULE+
-      '\n只让指定角色作答。证人有顾虑就说一个能处理的条件；被回应后行动，不再问。原信有两步：交证写 act（实际送到玩家手里）；允许阅读时立刻把信的关键内容写进一段 say，交信和读信可同轮，也可各一轮。自然改写底本，不用原样背诵。口供由本人说自己亲耳听过的话，保留有关人、行动和关键事实，不用传闻冒充。查不到就明确答复，不能补造；不得在建议里剧透。若有实际交证或证词，可填 testimony:{id,quote}，quote 原样摘当前段落，仅供核对，不是判词。无具体案情的普通眼线问话，用底本的一句明确答复，不添证。'+
+      '\n只让指定角色作答。证人有顾虑就说一个能处理的条件；被回应后行动，不再问。原信有两步：交证写 act（实际送到玩家手里）；允许阅读时立刻把信的关键内容写进一段 say，交信和读信可同轮；若分轮，把与案情有关的人、威胁与赴约写全，别让主控猜信上究竟说了什么。自然改写底本，不用原样背诵。口供由本人说自己亲耳听过的话，保留有关人、行动和关键事实，不用传闻冒充。查不到就明确答复，不能补造；不得在建议里剧透。若有实际交证或证词，可填 testimony:{id,quote}，quote 原样摘当前段落，仅供核对，不是判词。无具体案情的普通眼线问话，用底本的一句明确答复，不添证。'+
       '\n只输出 JSON：narrative 为空，scene.parts 写 type:act 或 say、who:指定角色、text:本轮演出的短句；options 各含 segments、stance、evidence。总对白和动作不超过80字。';
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
@@ -4846,7 +4849,7 @@ const Game={
       const p=parsePayload(raw);
       const parts=(Array.isArray(p.scene?.parts)?p.scene.parts:[]).filter(x=>['act','say'].includes(x?.type)
         &&canonicalSceneWho(x.who)===speaker&&typeof x.text==='string'&&x.text.trim()).slice(0,4)
-        .map(x=>({type:x.type,who:speaker,text:filterText(x.text).trim().slice(0,160)}));
+        .map(x=>({type:x.type,who:speaker,text:filterText(x.text).trim().replace(x.type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').slice(0,160)}));
       if(!parts.length)throw new Error('没有收到问话对象本人的回应');
       const hit=parts.find(x=>x.type===(step.type||'say')&&x.text===step.quote);
       const progress=answerable?courtIntelProgress(row,step,parts):'';

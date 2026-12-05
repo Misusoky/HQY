@@ -120,3 +120,12 @@ test('试玩原话回归：交信与稍后读到的内容可以分开，不必�
   assert.equal(run('row.found[0]'),'letter');
   assert.equal(run('spyLeverageRows().length'),0);
 });
+test('实机第二次原话回归：递来、逼她独去、另一轮补上威胁都能确认',()=>{
+  const run=fixture();
+  run(`finishCaseSetup();var row=courtIntelRows()[0],step=row.steps[0];
+    var progress1=courtIntelProgress(row,step,[{who:step.who,type:'act',text:'指尖压着袖口，半晌才抽出一封信，递来'},
+      {who:step.who,type:'say',text:'信里逼她独去的，是'+dispName(row.suspect)+'。许是我想多了。'}]);
+    var progress2=courtIntelProgress(row,step,[{who:step.who,type:'say',text:'信里写着，拿她身边人的去留相逼。许是我想多了。'}]);`);
+  assert.equal(run('progress1'),'received');
+  assert.equal(run('progress2'),'confirmed');
+});

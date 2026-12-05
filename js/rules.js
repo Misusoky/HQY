@@ -673,11 +673,24 @@ function courtIntelProgress(row,step,parts){
   const refers=t=>[row.suspect,name,dispName(row.suspect)].some(n=>n&&t.includes(n));
   if(row.id!=='rival-court-case')return '';
   if(step.id==='letter'){
-    const carry=lines.some(({type,text})=>type==='act'&&/(?:递|交|塞|给)[^。！？]{0,12}(?:你(?:的)?(?:手|掌)|娘娘手)|(?:接过|接下)[^。！？]{0,10}(?:原信|私信|书信)/.test(text));
+    const carry=lines.some(({type,text})=>type==='act'&&(
+      /(?:递|交|塞|给)[^。！？]{0,12}(?:你(?:的)?(?:手|掌)|娘娘手)/.test(text)||
+      /(?:原信|私信|书信|信纸|一封信)[^。！？]{0,16}(?:递来|递过去|递给你|交给你)/.test(text)));
     if(carry)(row.received??={})[step.id]=true;
-    const contents=lines.some(({text})=>refers(text)&&/(?:逼|挟|胁|要挟|不然|否则)/.test(text)&&/(?:赴约|赴会|单独.{0,8}(?:见|来|过去))/.test(text));
-    if(row.received?.[step.id]&&contents)return 'confirmed';
+    if(!row.received?.[step.id])return '';
+    const facts=((row.evidenceBits??={})[step.id]??={});
+    for(const {text} of lines){
+      const pressure=/(?:逼|挟|胁|要挟|不然|否则)/.test(text);
+      const visit=/(?:赴约|赴会|独去|独自.{0,8}(?:前去|赴|见)|单独.{0,8}(?:见|来|过去))/.test(text);
+      const livelihood=/(?:身边的人|身边人|亲信|宫人|身边伺候).{0,10}(?:去留|留任|差事|赶走|调走)/.test(text);
+      // 同一个证人读同一封信时，名字、威胁与赴约可以自然分两句话说完。
+      if(refers(text)&&(pressure||/(?:信里|信中|信上)/.test(text)))facts.actor=true;
+      if(pressure&&visit)facts.meeting=true;
+      if(pressure&&livelihood)facts.pressure=true;
+    }
+    if(facts.actor&&facts.meeting&&facts.pressure)return 'confirmed';
     return carry?'received':'';
+
   }
   if(step.id==='order'&&lines.some(({type,text})=>type==='say'&&refers(text)&&
      /亲口|当面|对我|向我/.test(text)&&/(?:下令|授意|命.{0,6}(?:做|办)|是她.{0,7}(?:安排|吩咐|让))/.test(text)&&
