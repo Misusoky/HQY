@@ -269,3 +269,71 @@ test('收到现有的约赠物，跨场从原条办结，只发一份并过滤�
   assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').length"),1);
   assert.equal(run("p.statePatch['inventory.add'].length"),0);
 });
+
+test('实机复现：先推辞素绢、改送碎绢；玩家接受后本轮立待办，换旬真的送到',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
+  await turn('手边若有素绢，能下旬差人送来么？',taskScene('素绢没有。剩的碎绢倒有几块，娘娘若不嫌，下旬我理出来送去。'));
+  assert.equal(run('state.pending?.length||0'),0);
+  const repeat='娘娘言重了，几块碎绢罢了。下旬我理清爽，就送去。';
+  await turn('（颔首）碎绢也好，劳你费心。',taskScene(repeat));
+  assert.equal(run('reqs.length'),2);
+  assert.equal(run("state.pending[0]?.dialogueGift?.item"),'碎绢');
+  assert.equal(run('state.pending[0]?.work.due'),5);
+  assert.match(run('messages.at(-1)'),/待办已记下.*碎绢.*三月下旬/);
+  assert.equal(run('state.inventory.length'),0);
+  await turn('多谢。',taskScene(repeat));
+  assert.equal(run('state.pending.length'),1);
+  run('state=JSON.parse(JSON.stringify(state));next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("state.inventory.find(x=>x.name==='碎绢').count"),1);
+  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='约定/送到').text"),/碎绢.*已入行囊/);
+});
+
+test('实机复现：玩家说以后送已有帕子，不等收场、不提前扣；真正交付才关单',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.energy=50;state.inventory=[{name:'素缎帕子',count:2}];");
+  await turn('柿饼我收下了，多谢妹妹。我这儿正有两方素缎帕子，回头挑一方送到你宫里，权作回礼。',taskScene('帕子嫔妾收着，下回还来讨娘娘一杯茶也好。'));
+  assert.equal(run("state.pending[0]?.dialogueGift.direction"),'give');
+  assert.equal(run("pendingDeliveryOf(state.pending[0]).name"),'素缎帕子');
+  assert.equal(run("state.inventory[0].count"),2);
+  assert.match(run('messages.at(-1)'),/待办已记下.*素缎帕子.*我来办/);
+  run(`const deliver={key:pendingKey(state.pending[0]),text:pendText(state.pending[0]),cost:10,
+    delivery:{need:{name:'素缎帕子'},it:state.inventory[0]}};
+    Game.applyPendingOutcome(deliver,{narrative:'沈美人收下帕子。',pendingOutcome:{status:'done',accepted:true,success:true,note:'已收。'}})`);
+  assert.equal(run("state.inventory[0].count"),1);
+  assert.equal(run("state.pending.length"),0);
+});
+
+test('礼约漏字段兜底不把请求、转述、换成第三人、拒绝或未来假设当成应允',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.energy=50;state.inventory=[{name:'素缎帕子',count:2}];");
+  for(const [player,line] of [
+    ['你能送我一点碎绢吗？','娘娘这话，嫔妾不敢应。'],
+    ['能不能送素绢给我？','听说御前下旬送来素绢。'],
+    ['你且忙。','素绢我下旬送给闻采女。'],
+    ['你可愿给我一匹好布？','若是得空，下旬我送来好布。'],
+    ['想送一方素缎帕子，不过回头再说。','好。'],
+    ['娘娘很爱你的做工。','要不要下旬送我一方素绢？'],
+    ['替我把素缎帕子明日送过来。','我不敢。'],
+    ['碎绢也好，劳你费心。','下旬我理清爽，就送去。']
+  ])await turn(player,taskScene(line));
+  assert.equal(run("state.pending?.length||0"),0);
+  assert.equal(run("state.inventory[0].count"),2);
+});
+
+test('布局热区锚在左侧桌边，在手机尺寸不盖住歇下一旬',()=>{
+  const html=readFileSync('index.html','utf8');
+  const at=id=>{
+    const m=html.match(new RegExp('id="'+id+'" data-x="([.0-9]+)" data-y="([.0-9]+)"'));
+    assert.ok(m,id);
+    return [Number(m[1]),Number(m[2])];
+  };
+  const l=at('hsIntrigue'), rest=at('hsRest');
+  assert.ok(l[0]<=.15&&l[1]>=.50&&l[1]<=.56);
+  for(const [w,h] of [[320,568],[375,667],[390,844],[430,932]]){
+    const scale=Math.max(w/804,h/1748),oy=h-1748*scale;
+    const placed=(a,floor)=>Math.min(Math.max(oy+a[1]*1748*scale,70),floor);
+    assert.ok(placed(rest,h-110)-placed(l,h-158)>65);
+  }
+});

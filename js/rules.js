@@ -3390,7 +3390,8 @@ function npcLifeName(id,s=state){
 }
 // 引荐是日间相见，不占翻牌；模型只演是否应允，不能直接改宠爱、忌惮或位份。
 const DIALOGUE_GIFT_VERB=/送|赠|给[你您她他]|备.{0,8}(?:给|送)|(?:捎|遣|差|命).{0,8}(?:送|带)/;
-const DIALOGUE_GIFT_FUTURE=/明日|改日|过几日|隔日|回头|过些日|来日|下[一]?旬|[上下]旬|过后|稍后|等.{1,16}(?:就|便|后)|会.{0,8}(?:送|赠|给)|(?:答应|说定|定会|一定|必).{0,8}(?:送|赠|给)/;
+const DIALOGUE_GIFT_FUTURE=/明日|改日|过几日|隔日|回头|过些日|来日|[一二两三四五六1-6]旬后|下[一]?旬|[上下]旬|过后|稍后|等.{1,16}(?:就|便|后)|会.{0,8}(?:送|赠|给)|(?:答应|说定|定会|一定|必).{0,8}(?:送|赠|给)/;
+const DIALOGUE_GIFT_RENDITION=/(?:转述|听说|听闻|据说|提起|学着说|替.{0,4}传话|不敢应|不能答应|还没答应|没说要|不是要|不(?:用|必|想|肯|会|再)[^。！？]{0,8}(?:送|给)|不送|不给|作罢|算了|撤回|能否|可否|要不要|有空|得空|尽量|看情况|兴许|或许|也许|打算|想要|想送|想给|准备送|托你|替我|帮我|劳你|请你|可好|行不行)/;
 const DIALOGUE_GIFT_NO=/[？?]|^若|若是|若有|倘|要是|如有|得空|有空|未必|恐怕|再说|试试|看能否|可否|愿不愿|能否|想要|想送|不(?:送|赠|给|必|敢|能)|请.{0,3}(?:送|给)/;
 function dialogueGiftStock(text){
   const name=String(text||'').trim();
@@ -3398,6 +3399,7 @@ function dialogueGiftStock(text){
     const cloth=/素缎/.test(name)?'素缎':/罗缎/.test(name)?'罗缎':'素绢';
     return {name:'上等'+cloth,mat:true,matKind:'绣',matTier:2,matTags:['布帛'],usable:false};
   }
+  if(/^(?:碎绢|碎绢头|碎绢片|碎绢料)$/.test(name))return {name:'碎绢',mat:true,matKind:'绣',matTier:1,matTags:['布帛'],usable:false};
   // 普通可采买之物；不凭对话复制作品、剧情钥匙、数值道具或稀有材料。
   if(CRAFT_RESTOCK_POOL.includes(name))return {name,mat:true,usable:false};
   return null;
@@ -3423,7 +3425,7 @@ function dialogueTaskPrompt(entries,storyOnly=false){
     fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':undefined}));
   return '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（最多两条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
     '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
-    '礼约新增另填 gift:"give|receive" 与 item:"原话中的确切物品"；御前引荐沿用已有专门字段，不另记通用待办。不要用这个字段修改任何数值。'+
+    '礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐沿用已有专门字段，不另记通用待办。不要用这个字段修改任何数值。'+
     (storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
@@ -3480,6 +3482,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
         for(const row of giftRows)events.push({op:'add',row,topic:pendText(row)});
         continue;
       }
+      if((s.pending||[]).some(x=>x.dialogueGift?.npc===npc&&
+        (topic.includes(x.dialogueGift.item)||next.includes(x.dialogueGift.item))&&
+        /送|赠|回礼/.test(topic+' '+next)))continue;
       if(/(?:答应|许诺|日后|改日|下旬|明日|回头).{0,14}(?:送你|送给|带来|给你|给您).{0,20}(?:布|绢|字|画|礼|绣|帕|糕|食)/.test(proof.quote))continue;
     }else{
       if(existing.allyVisit)continue; // 引荐仍由游戏安排相见并结算。
@@ -3539,7 +3544,65 @@ function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
   return !!(n&&n.known!==false&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
 }
-function dialogueGiftPromises(s,scene,raw){
+// 模型漏报礼约时，只从本轮真的说出口的送礼承诺补记；不生成台词，也不把点选的接话或请求当作承诺。
+function dialogueGiftBackfill(s,ctx,rows){
+  const npc=canonicalSceneWho(ctx?.who);
+  if(!npc||!dialogueGiftAlive(s,npc)||ctx.pendingWork||ctx.intrigue||ctx.scheme||ctx.promotion)return [];
+  const history=(ctx.lines||[]).filter(l=>!l.rumor&&(l.who==='me'||l.who==='npc'&&canonicalSceneWho(l.name)===npc)).slice(-8);
+  const namedOthers=Object.keys(s.npcs||{}).filter(id=>id!==npc).flatMap(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName])
+    .filter(n=>typeof n==='string'&&n.length>=2);
+  const choices=giving=>[...new Set(giving?(s.inventory||[]).filter(giftAllowed).map(it=>it.name):
+    [...CRAFT_RESTOCK_POOL,'碎绢','素绢','素缎','罗缎','好布','好绢','好料子','上等布料'])]
+    .filter(n=>n.length>=2&&n.length<=46).sort((a,b)=>b.length-a.length);
+  const plain=t=>String(t||'').replace(/（[^）]*）|\([^)]*\)/g,'').trim();
+  const sentences=t=>plain(t).match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[];
+  const concrete=(ns,t)=>ns.find(n=>t.includes(n));
+  const accept=/也好|甚好|就(?:要|用|收)这|(?:就|便)收下|(?:愿|乐意)收|有劳|劳你|费心|不嫌|我收|收下/;
+  const conditional=/若|倘|要是|如果|只要|如有|须待|除非/;
+  const send=/送(?:到|来|去|给|上)?|赠(?:给|予)?|(?:递|捎|带)(?:到|来|去|给)|给(?:你|您|娘娘|妹妹)/;
+  const direct=(q,giving)=>!DIALOGUE_GIFT_NO.test(q)&&!DIALOGUE_GIFT_RENDITION.test(q)&&!conditional.test(q)&&
+    !/转送|转交|送人|送她|送他|给她送|给他送/.test(q)&&!namedOthers.some(n=>q.includes(n))&&
+    DIALOGUE_GIFT_FUTURE.test(q)&&send.test(q)&&
+    (giving||!/(?:请|让|叫|命|劳烦)(?:娘娘|您|你)/.test(q));
+  const result=[];
+  for(const row of rows){
+    const giving=row.type==='player';
+    if(!giving&&(row.type!=='say'||canonicalSceneWho(row.who)!==npc))continue;
+    const ns=choices(giving);
+    const speech=plain(row.text);
+    if(DIALOGUE_GIFT_RENDITION.test(speech))continue;
+    const qs=sentences(speech);
+    for(let i=0;i<qs.length;i++){
+      const q=qs[i].trim();
+      if(!direct(q,giving))continue;
+      let item=concrete(ns,q),anchor=false;
+      if(!item&&i>0&&!DIALOGUE_GIFT_RENDITION.test(qs[i-1])&&!conditional.test(qs[i-1])&&
+          !qs[i-1].includes('没有')){
+        const prev=concrete(ns,qs[i-1]);
+        if(prev&&/有|留|手边|现成|备好|罢了|而已/.test(qs[i-1]))item=prev,anchor=true;
+      }
+      if(!item&&!giving&&/我|奴婢|嫔妾|臣妾|本宫|朕/.test(q)){
+        // 「碎绢也好」必须对上该 NPC 先提出的那一件，不能拿请求中的物品猜。
+        const yes=plain(rows.find(r=>r.type==='player')?.text);
+        const picked=concrete(ns,yes);
+        const offered=history.slice(0,-1).findLast(l=>l.who==='npc')?.text;
+        if(picked&&accept.test(yes)&&!DIALOGUE_GIFT_RENDITION.test(yes)&&!conditional.test(yes)&&
+            offered?.includes(picked)&&send.test(offered)&&!/[不没](?:送|收)|不必|罢了不/.test(yes)){
+          item=picked;anchor=true;
+        }
+      }
+      if(!item)continue;
+      const full=anchor&&i>0&&qs[i-1].includes(item)?qs[i-1].trim()+q:q;
+      const proof=full.length<=140&&DIALOGUE_GIFT_VERB.test(full)?full:q;
+      const events=dialogueGiftPromises(s,{...ctx,lines:[{who:giving?'me':'npc',name:npc,text:speech}]},
+        [{direction:giving?'give':'receive',npc,item,quote:proof}],{linkedItem:anchor?item:''});
+      result.push(...events);
+      if(events.length)break;
+    }
+  }
+  return result;
+}
+function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
   if(!Array.isArray(raw)||!scene?.lines?.length)return [];
   const out=[],turn=s.turn||0;
   for(const v of raw.slice(0,4)){
@@ -3548,7 +3611,7 @@ function dialogueGiftPromises(s,scene,raw){
     const item=typeof v.item==='string'?v.item.trim():'';
     const q=typeof v.quote==='string'?v.quote.trim():'';
     if(!id||!dialogueGiftAlive(s,id)||item.length<2||item.length>46||q.length<7||q.length>140||
-      !q.includes(item)||!DIALOGUE_GIFT_VERB.test(q)||!DIALOGUE_GIFT_FUTURE.test(q)||DIALOGUE_GIFT_NO.test(q))continue;
+      (item!==linkedItem&&!q.includes(item))||!DIALOGUE_GIFT_VERB.test(q)||!DIALOGUE_GIFT_FUTURE.test(q)||DIALOGUE_GIFT_NO.test(q)||DIALOGUE_GIFT_RENDITION.test(q))continue;
     const lines=scene.lines;
     const names=[id,s.npcs[id].realName,s.npcs[id].name,npcLifeName(id,s)].filter(Boolean);
     const from=i=>giving?lines[i].who==='me':lines[i].who==='npc'&&canonicalSceneWho(lines[i].name)===id;
@@ -3566,15 +3629,16 @@ function dialogueGiftPromises(s,scene,raw){
       /不用送|不必送|不必给|不送了|不给了|作罢|算了|改送|收回|不作数|已收下|已送你/.test(l.text)))continue;
     if((scene.gifts||[]).some(g=>g.removed&&g.who===id&&g.name===item))continue;
     if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&x.dialogueGift.item===item))continue;
-    if(!giving&&(s.npcs[id].lastDialogueGift??-99)>turn-4)continue;
     const stock=giving?null:dialogueGiftStock(item);
     if(!giving&&!stock)continue;
+    if((s.dialogueTaskClosed||[]).some(x=>x.turn===turn&&x.npc===id&&x.topic==='等'+npcLifeName(id,s)+'送来 · '+item))continue;
     if(giving&&/剧毒|信物|御赐|禁物|当票/.test(item))continue;
     const name=npcLifeName(id,s);
     const note=giving?'答应'+name+'日后送去「'+item+'」。':name+'答应差人送来「'+item+'」。';
     const next=giving?'备好后，选择行囊中的「'+item+'」送给'+name+'。':'等'+name+'遣人送来。';
     const promisedDate=q.match(/(?:明年|今年)?(?:正月|冬月|腊月|[一二三四五六七八九十]+月)[上下]旬/)?.[0];
-    let due=turn+1;
+    const later=q.match(/(?:等|再过|过)?([一二两三四五六1-6])旬(?:后|以后)/)?.[1];
+    let due=turn+(later?({一:1,二:2,两:2,三:3,四:4,五:5,六:6}[later]||Number(later)):1);
     if(!giving&&promisedDate){
       due=[1,2,3,4,5,6].map(d=>turn+d).find(d=>turnDateLabel(d,s)===promisedDate.replace(/^今年/,''))||0;
       if(!due)continue;
@@ -3604,6 +3668,7 @@ function dialogueGiftArrivalTick(){
     const n=state.npcs[g.npc];
     n.lastDialogueGift=turn;
     craftPushItemTo(state,{...stock,count:1,src:name+'赠',note:'应先前约定送来。'});
+    state.dialogueTaskClosed=[...(state.dialogueTaskClosed||[]),{topic:pendText(row),npc:g.npc,turn}].slice(-20);
     npcLifeIssue(g.npc,'约定/送到',name+'依约差人送来「'+stock.name+'」×1，已入行囊。');
   }
 }

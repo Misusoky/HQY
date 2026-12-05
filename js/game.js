@@ -4337,11 +4337,14 @@ const Game={
     if(!fromParts.length&&scene.line){
       for(const part of this.splitSpeech(scene.line))if(part.type==='dialog')rows.push({type:'say',who:scene.who||ctx?.who,text:part.text});
     }
-    const events=settleDialogueTasks(state,p,entries,rows,ctx,{storyOnly});
+    const gifts=!storyOnly&&ctx?dialogueGiftBackfill(state,ctx,rows):[];
+    const events=gifts.map(row=>({op:'add',row,topic:pendText(row)}));
+    events.push(...settleDialogueTasks(state,p,entries,rows,ctx,{storyOnly}));
     for(const e of events){
+      if(ctx&&e.op==='add'&&e.row.dialogueGift)(ctx.recordedDialogueGifts??=[]).push(e.row.id);
       const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic:
         '待办'+(e.op==='add'?'已记下':'已更新')+' · '+e.topic+'｜'+
-          (e.row.work?.due!=null?pendingWaitLabel(e.row.work.due):e.row.dialogueTask?.actor==='npc'?'等对方':'我来办');
+          (e.row.work?.due!=null?pendingWaitLabel(e.row.work.due):e.row.dialogueTask?.actor==='npc'||e.row.dialogueGift?.direction==='receive'?'等对方':'我来办');
       if(ctx)this.bubble('sys','',text);
       else (p.changes??=[]).push(text);
     }
@@ -4715,13 +4718,15 @@ const Game={
     const body=$('#chatBody');
     const newPromises=sceneCtx&&!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion
       ?dialogueGiftPromises(state,sceneCtx,p.dialogueGifts):[];
-    if(newPromises.length){
+    const trackedPromises=(state.pending||[]).filter(row=>row.dialogueGift&&
+      (newPromises.includes(row)||sceneCtx?.recordedDialogueGifts?.includes(row.id)));
+    if(trackedPromises.length){
       for(const row of newPromises)this.bubble('sys','',row.t+' · '+(row.work.due==null?'已列为待办，可自行去办':pendingWaitLabel(row.work.due)));
       const patch=p.statePatch||{};
-      const giftsIn=newPromises.filter(row=>row.dialogueGift.direction==='receive').flatMap(row=>[row.dialogueGift.item,dialogueGiftStock(row.dialogueGift.item)?.name]);
+      const giftsIn=trackedPromises.filter(row=>row.dialogueGift.direction==='receive').flatMap(row=>[row.dialogueGift.item,dialogueGiftStock(row.dialogueGift.item)?.name]);
       if(patch['inventory.add']!=null)patch['inventory.add']=(Array.isArray(patch['inventory.add'])?patch['inventory.add']:[patch['inventory.add']])
         .filter(it=>!giftsIn.includes(typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name));
-      const duplicate=row=>newPromises.some(p=>pendText(row).includes(p.dialogueGift.item)&&
+      const duplicate=row=>trackedPromises.some(p=>pendText(row).includes(p.dialogueGift.item)&&
         (pendText(row).includes(npcLifeName(p.dialogueGift.npc))||/等回音|许诺|待送/.test(pendText(row))));
       if(patch.pending!=null){
         const d=pendingDelta(patch.pending);d.add=d.add.filter(x=>!duplicate(x));patch.pending=d;
