@@ -2394,7 +2394,7 @@ const UI={
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-        <div class="nd-rk">${esc([rank,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
+        <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
         ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">

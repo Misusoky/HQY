@@ -14,7 +14,7 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   const alias={};
   for(const id in npcs){
     const n=npcs[id]||{};
-    for(const a of [id,n.name,n.realName]){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
+    for(const a of [id,n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
   }
   const add=v=>{const t=String(v||'').trim();if(t&&alias[t]!=null)focus.add(alias[t])};
   if(sceneCtx&&sceneCtx.who)add(sceneCtx.who); // 正在对话的对象
@@ -28,7 +28,7 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   for(const id in npcs){ // 当前指令、上一段正文或摘要里点到的人
     if(focus.size>=8)break;
     const n=npcs[id]||{};
-    for(const a of [n.name,n.realName]){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
+    for(const a of [n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
   }
   return focus;
 }
@@ -154,7 +154,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object')continue;
       const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
-      const publicLife={name,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
+      const kin=familySisterBrief(id,s);
+      const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
       if(n.dead)publicLife.health='已故';
       else if(n.formulaVitality<100)publicLife.health='气血亏虚';
@@ -175,6 +176,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         continue;
       }
       const c=Object.assign({},n,publicLife);
+      if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;
       c.visibleActivity=sceneReplyArchive(s,id);
@@ -268,8 +270,11 @@ function heqinRouteBrief(s){
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
+  const compact=compactState(state,focusMsg);
+  const sisterId=state.familyHouse?.sister;
   const sys=buildStaticSystem(kind)+heqinRouteBrief(state)
-    +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compactState(state,focusMsg))
+    +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
+    +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
@@ -418,7 +423,7 @@ SCENE_REPLY_EVIDENCE_RULE,
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
 function buildSceneSystem(who,interaction=false){
   let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who)){n=x;break}} // 真名/称谓两种写法都能对上
+  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||(x.lifeArc?.rankChanged&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
   const prof=n.profile||{};
   const hidden={};
@@ -444,6 +449,7 @@ function buildSceneSystem(who,interaction=false){
     protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
     npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
+      familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
       emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
@@ -486,7 +492,7 @@ function buildSceneSystem(who,interaction=false){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
+  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')

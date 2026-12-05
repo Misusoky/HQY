@@ -6126,6 +6126,7 @@ function initFamilyHouse(s){
       prepareFamilyFollowup(h,s.turn||0);
     }
     prepareFamilyPeople(s);
+    if(s.npcs?.[h.sister]&&!Object.hasOwn(FAMILY_SISTER_DRIVES,h.sisterDrive||''))h.sisterDrive=familySisterDriveOf(s.npcs[h.sister]);
     return;
   }
   const p=s.protagonist||{};
@@ -6167,6 +6168,31 @@ function familyMailBlocked(via,request){
   if(h.mail.some(m=>m.sent===(state.turn||0)&&!m.rejected))return '本旬已递过一封家书。';
   return '';
 }
+const FAMILY_SISTER_DRIVES={
+  footing:'想凭自己的本事在宫里站稳，不愿每回遇事都借族姐的身份。',
+  caution:'想先弄清宫里的分寸，保住自己和家里的退路，不轻易答应卷进争端。',
+  ties:'愿与族姐照应，也想自己决定在宫里和谁来往，不把亲缘当人情债。'
+};
+function familySisterDriveOf(n){
+  const traits=normalizePersona(n?.profile?.traits);
+  for(const t of traits){
+    if(/好胜|果决|清傲|孤傲|爽直|执拗/.test(t))return 'footing';
+    if(/谨慎|隐忍|多疑|怯懦|机敏|坚忍/.test(t))return 'caution';
+    if(/温厚|柔婉|细腻|风趣|圆滑|淡泊|大气/.test(t))return 'ties';
+  }
+  return 'ties';
+}
+function familySisterBrief(who,s=state){
+  const h=s?.familyHouse,id=h?.sister,n=id&&s.npcs?.[id];
+  if(!n||!who||![id,n.name,n.realName,npcLifeName(id,s)].includes(who))return null;
+  const drive=FAMILY_SISTER_DRIVES[Object.hasOwn(FAMILY_SISTER_DRIVES,h.sisterDrive||'')?h.sisterDrive:familySisterDriveOf(n)];
+  return {role:'主控的族妹',origin:'由家中举荐入宫，并非亲姐妹',drive};
+}
+function familySisterCue(who,s=state){
+  const kin=familySisterBrief(who,s);if(!kin)return '';
+  return '\n【族妹人设】这位是主控的族妹，由家中举荐入宫。她自己的打算：'+kin.drive+
+    ' 若她当场开口，按她原有的性情、已有的共同经历和当下亲疏写出一个具体反应；不把她当普通初识妃嫔、传声筒或无条件盟友。亲缘只说明同族，不补儿时交情、家书或未见过的事。人前称呼按当下位份，私下可顾及亲缘，不必逢场就喊姐姐或聊家事。';
+}
 function syncFamilySisterFaction(s=state){
   const id=s.familyHouse?.sister;
   const npc=s.npcs?.[id];
@@ -6196,6 +6222,7 @@ function admitFamilySister(h){
   state.npcMeets[name]=2;
   ensureNpcSkills(npc,name);
   h.sister=name;
+  h.sisterDrive=familySisterDriveOf(npc);
   syncFamilySisterFaction();
   chronicleAdd('族妹'+realName+'入宫，封'+rank+'。');
   return realName+'已经入宫，封'+rank+'。';
