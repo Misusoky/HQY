@@ -176,7 +176,7 @@ function festApproachBlock(fest,meta,now){ // 宴席上有人来搭话：一旬�
       const dg=disguiseActive(state); // 易容中：被冒名者本人来搭话会当场穿帮
       for(const id in (state.npcs||{})){
         const n=state.npcs[id];if(!n)continue;
-        if(id===emperorKey()||/太后|皇后/.test(id))continue;
+        if(id===emperorKey()||/太后|皇后/.test(id)||npcStoryExit(state,id,n))continue;
         if(dg&&(id===dg.who||id===dg.name))continue;
         if(/死|废|幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
         if(rankScoreOf(n.rank||id)>=rankScoreOf('皇后'))continue;
@@ -192,7 +192,7 @@ function festApproachBlock(fest,meta,now){ // 宴席上有人来搭话：一旬�
     meta.festApproach={fest:key,xun:now,who,reason:who?pick(Math.random()<0.3?FEST_SHORT_REASONS:FEST_TALK_REASONS):''};
   }
   const a=meta.festApproach;
-  if(!a.who)return '【宴席·无人特意来】本场没有谁特意来找主控说话：只演席上的场面与旁人的往来（行礼、让座、敬酒、乐舞，或远处一句闲话），不硬派一个人凑上来搭话。';
+  if(!a.who||storyExitAliases(state).has(a.who))return '【宴席·无人特意来】本场没有谁特意来找主控说话：只演席上的场面与旁人的往来（行礼、让座、敬酒、乐舞，或远处一句闲话），不硬派一个人凑上来搭话。';
   const n=(state.npcs||{})[a.who]||{};
   const tr=npcTraitsOf(a.who).join('、')||'档案未载性情';
   const t=relTier(a.who);
@@ -879,14 +879,15 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const fest=festivalOf(state.time); // 本旬固定节宴（月旬写死，不参与掷骰）
   const festNew=!!fest&&state.lastFestSerial!==now; // 本旬节宴尚未演过
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
-  const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
+  const exits=storyExitAliases(state);
+  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
   const dueAll=eligible.filter(p=>p.latest!=null&&now===p.latest);
   const overdueAll=eligible.filter(p=>p.latest!=null&&now>p.latest);
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
   const staleAll=eligible.filter(p=>!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
-  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&!x.spyLeverage&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
+  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
@@ -981,7 +982,9 @@ function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关
   if(!cvs.length||!state)return[];
   const now=xunSerial(state.time);
   const rank={主线:0,敌对:1,支线:2,引线:3,目标:4};
+  const exits=storyExitAliases(state);
   return activePlots().filter(p=>{
+    if([p.who,p.actor,p.title,p.next].some(t=>storyExitText(t,exits)))return false;
     if(p.schemeId){const sc=(state.schemes||[]).find(x=>x&&x.id===p.schemeId);if(!sc||!sc.clueShown)return false} // 暗流未露征兆前，不借散步/拜访提前撞破
     if((p.echoMiss||0)>=ECHO_MISS_MAX)return false; // 连续呼应无回写：不再借散步拜访硬凑交集，留待旬首发酵强制处置
     if((p.echoTotal||0)>=ECHO_LEAD_TOTAL)return false; // 总呼应次数到顶：交回旬首发酵/到期裁决，散步不再永远撞同一件事
@@ -1467,12 +1470,12 @@ function sameSchemeActor(s,a,b){
     Object.keys(s.npcs||{}).some(id=>aliases(id).includes(a)&&aliases(id).includes(b));
 }
 function ordinaryScheme(sc){return sc&&!sc.mainLine&&!sc.supply}
-function cancelDeadSchemeActor(sc){
-  const n=state.npcs?.[sc.who]||Object.values(state.npcs||{}).find(n=>n&&(n.name===sc.who||n.realName===sc.who));
-  if(!n||!(n.dead||n.alive===false||/已故|病逝|薨|殁/.test(n.health||'')))return false;
+function cancelExitedSchemeActor(sc){
+  const status=storyExitAliases(state).get(sc.who);
+  if(!status)return false;
   sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
   const row=(state.plots||[]).find(p=>p.id===sc.id||p.schemeId===sc.id);
-  if(row){row.stage='已作废';row.note='发难人已故，原来这一手不再发生。';}
+  if(row){row.stage='已作废';row.note=status==='冷宫'?'发难人已入冷宫，原来这一手不再发生。':'发难人已故，原来这一手不再发生。';}
   return true;
 }
 function schemeActorLastScene(s,who,except){
@@ -1544,7 +1547,7 @@ function addSchemePlot(s,sc){
     dueText:serialTimeText(sc.fireAt),note:'宫里有些不对，尚未看破。',touch:xunSerial(s.time),staleMiss:0,schemeId:sc.id});
 }
 function spawnScheme(s,who,method){
-  if(!s||!who)return null;
+  if(!s||!who||storyExitAliases(s).has(who))return null;
   const m=method||schemeMethodFor(s);
   if(!m)return null; // 没有不重复的普通手段，就让本旬安静过去
   if(!s.npcs)s.npcs={};
@@ -1582,7 +1585,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   if(meta.tickTurn===turn)return notes;
   meta.tickTurn=turn;
   for(const sc of (state.schemes||[])){
-    if(!sc||sc.stage==='已了'||sc.done||cancelDeadSchemeActor(sc))continue;
+    if(!sc||sc.stage==='已了'||sc.done||cancelExitedSchemeActor(sc))continue;
     if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){shelveOrdinaryScheme(sc,sc.pausedAt);continue}
     if(sc.supply){advanceSupplyCase(sc,now);continue}
     if(sc.stage==='发难'&&sc.firedTurn!=null&&turn>sc.firedTurn){ // 发难当旬没应对：过了这旬就真扣
@@ -1795,7 +1798,7 @@ function schemeBellLine(sc){
 function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前端交出本轮要发难的图谋
   const lines=[],fire=[],clues=[];
   for(const sc of (state.schemes||[])){
-    if(!sc||sc.stage==='已了'||sc.done||sc.supply||cancelDeadSchemeActor(sc))continue;
+    if(!sc||sc.stage==='已了'||sc.done||sc.supply||cancelExitedSchemeActor(sc))continue;
     if(ordinaryScheme(sc)&&sc.result==='pending'&&sc.pausedAt!=null){
       shelveOrdinaryScheme(sc,sc.pausedAt);
       continue;
@@ -2564,7 +2567,8 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   if((state.plots||[]).some(p=>p&&p.factionId&&p.stage==='进行中'))return null; // 旧档遗留的派系账仍在途：先让它走完
   if(now-(Number(meta.lastFactionMove)||-99)<3)return null; // 派系出手之间留两三旬，别一旬一场
   meta.factionGap=meta.factionGap||0;
-  const eligible=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  const exits=storyExitAliases(state);
+  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
   const softBlock=festivalOf(state.time)||eligible.some(p=>(p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN));
   if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null}
   else meta.factionGap=0;
@@ -2830,6 +2834,41 @@ function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npc
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
    “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
 const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
+// 離場不是刪檔：宮譜、選角與新戲共用，舊對話／大事記仍保留。
+function npcStoryExit(s,who,n=s?.npcs?.[who]){
+  if(!s||!who)return '';
+  const kin=[who,n?.name,n?.realName].filter(Boolean);
+  const marks=[n?.status,n?.state,n?.life,n?.health,n?.rank,n?.note,...kin.flatMap(name=>{
+    const r=s.relationships?.[name];return [r?.status,r?.state,r?.note];
+  })].filter(t=>typeof t==='string').flatMap(t=>t.split(/[。！？；，\n]/)).map(t=>t.trim());
+  if(n?.dead||n?.alive===false||marks.some(t=>/^(?:(?:已|因病|因伤|于[^。]{1,15})?(?:薨逝|薨|驾崩|病逝|病故|去世|过世|身故|亡故|已故|已死|死亡|殁|暴毙|遇害|身亡|仙逝|死了|死))(?:$|[（(]|于|，)/.test(t))||
+    (isDowagerOf(s,who)&&dowagerUnavailable(s)))return '已故';
+  if(marks.some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:$|幽禁|禁足|囚禁|中|[（(]|已)|(?:幽禁|废黜)[（(]冷宫)/.test(t)))return '冷宫';
+  return '';
+}
+function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧称；已换人的同姓位号不能误杀新人。
+  const result=new Map(),live=new Set();
+  if(!s)return result;
+  const keys=new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})]);
+  if(s.world?.dowager===null||s.world?.dowager===false)keys.add('太后');
+  const protagonistTitle=rankTitleOf(s.protagonist?.rank);
+  if(protagonistTitle)live.add(protagonistTitle);
+  const archived=[];
+  for(const id of keys){
+    const n=s.npcs?.[id];
+    const status=npcStoryExit(s,id,n);
+    const names=new Set([id,n?.name,n?.realName,n?.lifeArc?.rankChanged?npcLifeName(id,s):'']
+      .map(x=>String(x||'').trim()).filter(x=>x.length>=2));
+    if(isDowagerOf(s,id)&&status)for(const a of ['皇太后','太后娘娘'])names.add(a);
+    if(status)archived.push({id,status,names});
+    else if(n)for(const a of names)live.add(a);
+  }
+  for(const {id,status,names} of archived)for(const a of names)if(!live.has(a))result.set(a,status);
+  return result;
+}
+function storyExitText(text,aliases){ // 不改已显示的旧账，只拦模型本轮把退场的人重新写进故事。
+  return typeof text==='string'&&[...aliases.keys()].some(name=>text.includes(name));
+}
 function mlFanOwnFactions(s){
   const me=String((((s||{}).protagonist||{}).name)||'').trim();
   return (((s||{}).factions)||[]).filter(f=>{
@@ -2850,6 +2889,7 @@ function mlFanActiveOf(s,who,n,names){
   if(n&&/已死|身死|亡故/.test(String(n.life||'')))return false;
   const rels=(s||{}).relationships||{};
   const noteOf=nm=>{const r=rels[nm];return r&&(r.note||r.state)||''};
+  if(npcStoryExit(s,who,n))return false;
   const txt=[n&&n.status,n&&n.state,n&&n.health,n&&n.note,
     n&&n.profile&&n.profile.note,noteOf(who),
     ...(names||[]).map(noteOf)].filter(Boolean).join(' ');
@@ -4538,8 +4578,10 @@ function scenePayloadReplies(payload){
     if(typeof raw==='string'&&/^\s*(?:\[\s*[{"\]]|\{\s*")/.test(raw))return toList(raw);
     return [row];
   });
+  const exits=storyExitAliases(typeof state==='undefined'?null:state);
   for(const row of [...visit(payload?.options),...visit(payload?.scene?.options)]){
     const text=sceneOptionText(row);
+    if(storyExitText(text,exits))continue;
     if(typeof text!=='string'||!text.trim()||text.length>180)continue;
     const key=timelineTextKey(text);if(!key)continue;
     const old=found.get(key);
@@ -9537,19 +9579,20 @@ function sceneActPronoun(who,part){
   return text.replace(/^([（(]?\s*)她(?!们)/,'$1他');
 }
 function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「…」时，先认 parts 里的 say.who／拜访对象，再从叙述里认人
+  const retired=storyExitAliases(state);
   const raw=String((sc&&sc.who)||(p&&p.eventSource)||'').trim();
-  if(!isPlaceholderWho(raw))return raw;
+  if(!isPlaceholderWho(raw)&&!retired.has(raw))return raw;
   const parts=Array.isArray(sc&&sc.parts)?sc.parts:[];
   const isQuote=x=>/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x&&(x.type||x.t||x.role))||'').trim());
-  const partWho=[...new Set(parts.filter(x=>!isQuote(x)).map(x=>String((x&&x.who)||'').trim()).filter(w=>!isPlaceholderWho(w)))]; // quote 的 who 是原话者，不是对话对方
+  const partWho=[...new Set(parts.filter(x=>!isQuote(x)).map(x=>String((x&&x.who)||'').trim()).filter(w=>!isPlaceholderWho(w)&&!retired.has(w)))]; // quote 的 who 是原话者，不是对话对方
   if(partWho.length===1)return partWho[0];
-  if(!isPlaceholderWho(sceneWhoHint))return sceneWhoHint; // 主动拜访：拜访对象比叙述里被提及的人更可靠
+  if(!isPlaceholderWho(sceneWhoHint)&&!retired.has(sceneWhoHint))return sceneWhoHint; // 主动拜访：拜访对象比叙述里被提及的人更可靠
   if(partWho.length>1)return partWho[0]; // 一轮里几个人都开了口：认最先开口的那个
   const line=[String((sc&&sc.line)||''),...parts.map(x=>String((x&&x.text)||x||'')),String((p&&p.narrative)||'')].join(' ');
   const npcs=(state&&state.npcs)||{},proto=String((state&&state.protagonist&&state.protagonist.name)||'');
   let best='',bestHits=0,tie=false;
   for(const id in npcs){
-    if(!id||id===proto)continue;
+    if(!id||id===proto||npcStoryExit(state,id,npcs[id]))continue;
     const n=npcs[id]||{};let hits=0;
     for(const nm of [id,n.name,n.realName]){const s=String(nm||'').trim();if(s.length<2||s===proto)continue;const c=line.split(s).length-1;if(c>hits)hits=c}
     if(!hits)continue;

@@ -2249,7 +2249,8 @@ const Game={
   visitNpc(who){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法求见');return}
-    if(state.npcs?.[npcVisitKey(who)]?.dead){toast('此人已故，无法拜访');return}
+    const exit=npcStoryExit(state,npcVisitKey(who))||storyExitAliases(state).get(who);
+    if(exit){toast(exit==='冷宫'?'此人已入冷宫，无法拜访':'此人已故，无法拜访');return}
     if(npcVisitedThisXun(who)){toast('本旬已拜访此人');return}
     if((state.energy??0)<0){this.collapse();return}
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸去见她本人，只会当场穿帮',3000);return}}
@@ -2795,6 +2796,7 @@ const Game={
     else if(!visitHit&&!mainMiss&&graceOk&&noOther){
       if(meta.npcVisitRollTurn!==state.turn){meta.npcVisitRollTurn=state.turn;meta.npcVisitHit=Math.random()<0.34?pickConsortVisitor():null} // 一旬一骰；与新主线发布不抢场
       npcVisit=meta.npcVisitHit||null;
+      if(npcVisit&&(npcStoryExit(state,npcVisit.id)||storyExitAliases(state).has(npcVisit.id)))npcVisit=null;
     }
     if(woo&&state.openingWoo)state.openingWoo.done=true;
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
@@ -2924,6 +2926,10 @@ const Game={
     this.maybeIncomingVisit(); // 精力落到阈值：可能有人登门
   },
   round1(msg,focus,cost,opts){
+    const retired=storyExitAliases(state);
+    if([opts?.whoHint,opts?.visitId,opts?.meetWho,opts?.mode?.who,opts?.incense?.who].some(who=>retired.has(who)||npcStoryExit(state,who))){
+      toast('此人已退出宫中往来');return;
+    }
     if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
     const schemeNotes=schemeTick(); // 暗流账：每旬只跑一次；旬首已跑过则此处为空
@@ -2981,6 +2987,7 @@ const Game={
         p.hasEvent=true;
         p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
       }
+      guardExitedStory(p,state);
       if(adj.fest)guardBanquetCast(p);
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
       p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
@@ -3068,7 +3075,7 @@ const Game={
       const p0=parsePayload(raw);
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
       const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&!p0.hasEvent; // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
-      if(noEvent){
+      if(noEvent&&!p0._exitBlocked){
         const fixMsg=msg+`\n【纠正】前端剧情裁决已裁定本旬必须触发剧情（${this._mandateText(adj,opts)}），你却输出 hasEvent=false。请重新输出完整 JSON：hasEvent=true，用剧情对话 scene 结构呈现本轮剧情（scene.state="ongoing"、scene.parts 按语义分段：act 写对方动作神态，say 写对方台词，quote 写转述他人原话，narr 只写其他人物与客观场面，台词都不带引号、不按标点硬切；顶层 options 给两项接话选项），停下等待玩家应对、不结算后果；本旬养成过程简要并入 narrative。`;
         lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
         UI.showBusy('铺排中','正在重新生成剧情……',true);
@@ -4355,6 +4362,9 @@ const Game={
     phase='RESOLVING';this.chatBusy(true);
     if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
     const offerScene=sceneCtx;
+    if(sceneCtx?.who&&storyExitAliases(state).has(sceneCtx.who)){
+      this.chatBusy(false);this.sceneDone();return;
+    }
     const taskEnabled=!!sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.investigation;
     const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,choice):[];
     const pendingGift=!endReq&&!gift&&!perf&&msg.includes('【待收赠礼】')?sceneCtx?.pendingGift:null;

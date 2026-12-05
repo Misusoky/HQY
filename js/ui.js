@@ -1690,10 +1690,10 @@ const UI={
     if(!this.isEmperorId(who)||!state.emperor)return '';
     return `<span class="relpill p-good">${esc(emperorStage(state.emperor.intimacy))}</span>`;
   },
-  npcRowHtml(who,onclick,unavailable){
+  npcRowHtml(who,onclick,unavailable,badge=''){
     const c=this.npcCard(who);
     const role=c.role?`<span class="nr-role">${esc(c.role)}</span>`:'';
-    return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
+    return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${badge?'<span class="relpill p-mid">'+esc(badge)+'</span> ':''}${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
   },
   sheetAllowanceRegister(){
     const due=allowanceDue(),held=due&&allowanceHeld(),ledger=state.allowance||{};
@@ -1825,8 +1825,9 @@ const UI={
     const dg=disguiseActive(state);
     const doctors=kind==='医'?new Set(hospitalPhysicians()):null;
     const dowagerAbsent=dowagerUnavailable(state);
+    const exits=storyExitAliases(state);
     const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all)
-      .filter(who=>!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
+      .filter(who=>!exits.has(who)&&!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
     const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,npcVisitedThisXun(who)?'本旬已拜访':'');
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
@@ -2353,13 +2354,16 @@ const UI={
   sheetNpcs(){
     const seg=this.gongpuSeg();
     const npcs=state.npcs||{};
-    const consorts=palaceConsortIds(state); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
+    const exits=storyExitAliases(state);
+    const consorts=palaceConsortIds(state).filter(who=>!(npcStoryExit(state,who)||exits.get(who))); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
     const consortSet=new Set(consorts);
     const ids=Object.keys(npcs).filter(id=>npcs[id].known);
     const rels=Object.keys(state.relationships||{});
-    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who));
-    if(!all.length&&!consorts.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
-    const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`);
+    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who)&&!exits.has(who)&&!npcStoryExit(state,who));
+    const cold=[...exits.entries()].filter(([who,status])=>status==='冷宫'&&(Object.hasOwn(npcs,who)||rels.includes(who)))
+      .map(([who])=>who).filter((who,i,list)=>!list.slice(0,i).some(id=>[npcs[id]?.name,npcs[id]?.realName].includes(who)));
+    if(!all.length&&!consorts.length&&!cold.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
+    const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',cold.includes(who)?'冷宫':'');
     const cls=who=>avatarClassOf(this.isEmperorId(who)?'皇帝':who,(npcs[who]&&npcs[who].rank)||'');
     const G={top:[],consort:consorts.slice(),maid:[],eunuch:[],misc:[]};
     all.forEach(who=>{
@@ -2372,7 +2376,7 @@ const UI={
     const block=(label,list,open)=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(row).join('')}</details>`:'';
     const topLabel=!G.top.length?'':(G.top.every(who=>cls(who)==='dowager')?'太后':(G.top.every(who=>cls(who)==='emperor')?'帝':'帝与太后'));
     return seg+'<div class="gongpu-body">'+(G.top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${G.top.map(row).join('')}</div>`:'')
-      +block('妃嫔',G.consort,true)+block('宫女',G.maid)+block('太监',G.eunuch)+block('其他',G.misc)+'</div>';
+      +block('妃嫔',G.consort,true)+block('宫女',G.maid)+block('太监',G.eunuch)+block('其他',G.misc)+block('冷宫',cold,true)+'</div>';
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
@@ -2460,6 +2464,8 @@ const UI={
   },
   sheetNpcDetail(id){
     const n=state.npcs?.[id];
+    const exit=npcStoryExit(state,id)||storyExitAliases(state).get(id);
+    if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
     const rank=emperor?'皇帝':n?.rank;
@@ -2472,14 +2478,14 @@ const UI={
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-        <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
+        <div class="nd-rk">${esc([rank,exit,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
         ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
-      ${section('skills','才艺',this.npcSkillsSection(id,n))}
+      ${exit?'':section('skills','才艺',this.npcSkillsSection(id,n))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
-      ${section('mind',ta+'对你',this.mindSection(id))}
+      ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
   },
   npcTimelineHtml(id,full=false){
