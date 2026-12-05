@@ -164,3 +164,21 @@ test('无引荐、无私账剧情的非盟友也按忌惮和宠爱季末晋位',
   second.run("state.npcs.沈美人.fear=0;state.npcs.沈美人.favor=60;state.time.xun='下旬';npcLifeRankReview();");
   assert.equal(second.run("rankTitleOf(state.npcs.沈美人.rank)"),'贵人');
 });
+test('命途立系从才人开始，好感、派系与忌惮门槛不变',()=>{
+  const {run}=fixture();
+  run(`
+    const ml={id:'fan',stage:3,beats:{banner:4}};
+    state.protagonist.attributes['忌惮']=56;
+    state.factions=[{player:true,leader:'闻人令仪',attitude:'盟友',members:[]}];
+    state.relationships.沈美人={type:'好感',value:60};
+    const status=()=>mlStageCheck(state,ml);
+    const rankReq=()=>status().reqs[1];
+  `);
+  assert.equal(run("rankReq().label"),'从五品及以上盟友');
+  assert.equal(run("rankReq().have"),0);
+  assert.equal(run("state.npcs.沈美人.rank='从五品 才人';status().done"),true);
+  assert.equal(run("state.npcs.沈美人.rank='正五品 贵人';status().done"),true);
+  assert.equal(run("state.relationships.沈美人.value=59;rankReq().ok"),false);
+  assert.equal(run("state.relationships.沈美人.value=60;state.protagonist.attributes['忌惮']=55;status().done"),false);
+  assert.equal(run("state.protagonist.attributes['忌惮']=56;state.factions=[];status().done"),false);
+});

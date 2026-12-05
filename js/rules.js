@@ -3009,7 +3009,7 @@ const MAIN_LINES={
        goal:'一个人杀不完六宫。得有一系人替你看着、替你办、替你顶。',
        reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
               disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
-             {label:'从四品以上盟友',need:1,get:s=>mlAllyCount(s,10),unit:'人'},
+             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人'},
              {label:'忌惮',need:56,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
        slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
