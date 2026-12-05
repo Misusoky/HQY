@@ -3624,7 +3624,7 @@ function talkFactionOffer(s,ctx,choice=''){
   if(!from)return null;
   const own=talkFactionDestination(s,id);
   const row=(s.pending||[]).find(x=>x.factionTalk?.npc===id&&x.factionTalk.from===from.name);
-  const prior=(ctx?.lines||[]).slice(-8).reverse().find(x=>x.who==='me'&&talkFactionIntent(s,x.text,from));
+  const prior=(ctx?.lines||[]).slice(-12).reverse().find(x=>x.who==='me'&&talkFactionIntent(s,x.text,from));
   const intent=talkFactionIntent(s,choice,from)||(row?(row.factionTalk.to?'join':'leave'):prior?talkFactionIntent(s,prior.text,from):'');
   return intent?{id,from,own,row,intent}:null;
 }
@@ -3692,7 +3692,14 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   const {id,from,own,intent}=offer;
   let {row}=offer;
   const speech=rows.filter(x=>x.type==='say'&&canonicalSceneWho(x.who)===id).flatMap(x=>talkFactionSentence(x.text));
+  const conversations=[...(ctx?.lines||[]).slice(-10).map(x=>x.text),choice];
+  const explicitDateQuestion=/(?:回话|答复|准话|一句实话).{0,14}(?:日子|何时|几时|哪日)|(?:日子|何时|几时|哪日|下旬|初[一二三四五六七八九十]).{0,26}(?:回话|答复|准话)|到时.{0,20}(?:回|答复)/.test(talkFactionSpeech(choice));
+  const datedContext=conversations.slice().reverse().find(t=>/下旬|下一旬|[月][上下]旬|[一二两三四五六1-6]旬后/.test(t||''));
+  const shorthand=q=>explicitDateQuestion&&(/^(?:就|那就)?(?:下一?旬|(?:正月|冬月|腊月|[一二三四五六七八九十]+月)[上下]旬)(?:初[一二三四五六七八九十])?[。！!；;]?$/.test(q)||
+    !!datedContext&&/^初[一二三四五六七八九十](?:就初[一二三四五六七八九十])?[。！!；;]?$/.test(q));
   const answers=speech.map(quote=>({quote,decision:talkFactionDecision(s,quote,from,own)||
+    (explicitDateQuestion&&/(?:我|嫔妾|臣妾|妾身|本宫).{0,20}(?:给.{0,8}回话|去.{0,12}回话|回(?:你|您|娘娘|本宫)(?:一句|一声|话)|给.{0,8}(?:答复|一句实话|一个准话))/.test(quote)&&
+      !/[？?]|若|倘|要是|不去|不会|听说|据说/.test(quote)?'wait':'')||(shorthand(quote)?'wait':'')||
     (report?.decision==='wait'&&report.quote===quote&&/答复|回话|回信|准话/.test(quote)&&
       /(?:我|妾身|本宫).{0,18}(?:会|再|先|便|就)/.test(quote)&&!/[？?]|若|倘|要是|不愿|不会|听说|据说/.test(quote)?'wait':'')})).filter(x=>x.decision);
   const reply=answers.at(-1); // 模型字段是语义提示，但不能越过现场本人台词、决议和名册校验。
@@ -3713,7 +3720,7 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   }
   if(decision==='leave'||decision==='join')
     return [closeTalkFaction(s,row,decision==='join'&&row.factionTalk.to?'join':'leave',quote)];
-  const days=talkFactionDate(s,quote);
+  const days=talkFactionDate(s,quote)||(decision==='wait'&&explicitDateQuestion&&/初[一二三四五六七八九十]/.test(quote)&&datedContext?talkFactionDate(s,datedContext):0);
   const commit=decision==='commit-join'&&row.factionTalk.to?'join':decision.startsWith('commit-')?'leave':'';
   if(op==='update'&&decision==='wait'&&row.work?.note===quote)return [];
   row.touch=turn;

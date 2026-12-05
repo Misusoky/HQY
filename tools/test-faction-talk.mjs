@@ -106,3 +106,14 @@ test('实机两句省略／倒装回话都能入账，只留一条',async()=>{
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
 });
+test('只问回话日期时接受省略句，把相对日期沿用到同一条待办',async()=>{
+  const {run,turn}=fixture();
+  await turn(invite+'若要考虑，下旬回我话。',payload('娘娘倒是替谁打算？'));
+  await turn('替你自己打算。给我个回话的日子便好。',payload('下旬初五。娘娘别嫌迟。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  await turn('下旬初五，本宫记下了；到时回来回话就好。',payload('初五我自己去披香殿回话，不劳娘娘再走这趟。'));
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+});
