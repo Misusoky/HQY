@@ -34,11 +34,18 @@ function fixture(){
     callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
     const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
   `);
+  async function waitForReply(){
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ctx.modelError,undefined);
+  }
   return {run,async turn(text,reply){
     ctx.player=text;ctx.reply={narrative:'',...reply};
     run('Game.sceneRound(player)');
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(ctx.modelError,undefined);
+    await waitForReply();
+  },async end(reply){
+    ctx.reply={narrative:'',scene:{state:'resolve'},...reply};
+    run('Game.sceneEnd()');
+    await waitForReply();
   }};
 }
 const invite='你可愿退出披香殿一系，改投我这边？';
@@ -150,4 +157,48 @@ test('派系约定到期：再考虑或串了卡的回信按未成结案，不�
     assert.equal(run('dueTalkFactionLetter()'),null);
     assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/派系归属不变|不愿退出/);
   }
+});
+
+function invitationFixture(){
+  const f=fixture();
+  f.run(`state.turn=0;state.factions.shift();state.protagonist.rank='美人';
+    state.relationships.闻人令仪={value:0};
+    sceneCtx.lines=[{who:'npc',name:'沈美人',text:'小主若愿意，便来我们披香殿一系。'}];
+    Game._sceneResolve=p=>applyPatch(settlementPatch(p));`);
+  return f;
+}
+const replyTask=quote=>({op:'add',topic:'答复沈美人的投靠邀请',npc:'沈美人',actor:'player',
+  next:'亲自回话',wait:1,source:'player',quote});
+test('开局早早答应回话，聊了多轮再收场，只留一条主控亲办的入系答复',async()=>{
+  for(const quote of ['等两日回话','此事容我思量，过几天我会给姐姐一个准信。','我会回话']){
+    const {run,turn,end}=invitationFixture();
+    const task={...replyTask(quote),actor:quote==='我会回话'?'npc':'player'};
+    await turn(quote,{...payload('好，我候着。'),taskUpdates:[task]});
+    for(let i=0;i<6;i++)await turn('这盏茶倒好。',payload('是春茶。'));
+    assert.equal(run('state.pending?.length||0'),0);
+    await end({taskUpdates:[task,{...task,kind:'faction-invitation-reply',topic:'回覆加入披香殿的邀请'}],
+      statePatch:{pending:{add:['等沈美人回话：加入披香殿一系的邀请']},
+        factions:{披香殿一系:{members:['沈美人','闻人令仪']}}}});
+    assert.match(run('reqs.at(-1).opts.messages.at(-1).content'),new RegExp('整场实况.*'+quote+'.*春茶'));
+    assert.equal(run('state.pending.length'),1);
+    assert.equal(run('state.pending[0].t'),'答复沈美人入系邀请');
+    assert.equal(run('state.pending[0].work.note'),quote);
+    assert.equal(run('state.pending[0].work.due'),null);
+    assert.match(run('UI.sheetPendingDetail(pendingKey(state.pending[0]))'),/我来办.*前往办理/s);
+    assert.equal(run('protagonistFactionOf(state)'),null);
+    run('state.pending=normalizePending(state.pending,state.turn);state.turn++;');
+    assert.equal(run('state.pending[0].dialogueTask.actor'),'player');
+    assert.equal(run('autoFactionSync()'),null);
+    assert.equal(run('protagonistFactionOf(state)'),null);
+  }
+});
+test('只有邀请和考虑，没有承诺回话时不立待办',async()=>{
+  const {run,turn,end}=invitationFixture();
+  const quote='我得再想想。';
+  await turn(quote,payload('茶要凉了。'));
+  await turn('春茶的确好。',payload('小主慢用。'));
+  await end({taskUpdates:[{...replyTask(quote),kind:'faction-invitation-reply'}],
+    statePatch:{pending:{add:['答复沈美人入系邀请']}}});
+  assert.equal(run('state.pending?.length||0'),0);
+  assert.equal(run('protagonistFactionOf(state)'),null);
 });
