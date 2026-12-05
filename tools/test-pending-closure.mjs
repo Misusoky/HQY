@@ -76,3 +76,40 @@ test('旧档已有明确回话，点办理只补归档，不重跑差事或扣�
   assert.equal(run('state.energy'),100);
   assert.match(run('logs[0]'),/闻人采女亲手接的/);
 });
+
+test('初次交办允许约回音；到期听回话一次定案，不被模型顺延或另开一场',()=>{
+  const {run,apply}=fixture('问娘娘能否借藏书阁的书');
+  apply({narrative:'素心去传了话，娘娘答应下旬回话。',pendingOutcome:{status:'waiting',wait:1,success:false}});
+  assert.equal(run('item.work.due'),6);
+  run(`state.turn=6;phase='FOCUS_SELECT';UI.closeSheet=()=>{};
+    var req;Game.round1=(msg,focus,cost,opts)=>{req={msg,opts}};Game.pendingAction('existing');`);
+  assert.equal(run('req.opts.allowScene'),false);
+  assert.equal(run('req.opts._pendingWork.finalReply'),true);
+  assert.match(run('req.msg'),/一次给出能兑现的结论.*不能下旬再报/);
+  apply({narrative:'这件事还没决定，下旬再回话。',pendingOutcome:{status:'waiting',wait:1}},'act.finalReply=true;act.cost=0');
+  assert.equal(run('state.pending.length'),0);
+  assert.match(run('logs.at(-1)'),/未成.*结案/);
+  assert.equal(run('state.energy'),100);
+});
+
+test('明确拒绝和实际收到都在约期办结，不误扣物品或精力',()=>{
+  for(const success of [true,false]){
+    const {run,apply}=fixture();
+    apply({narrative:success?supplied:'内务府拒绝补发，本次未成。',pendingOutcome:{status:'done',success}},
+      'act.finalReply=true;act.cost=0');
+    assert.equal(run('state.pending.length'),0);
+    assert.equal(run('state.energy'),100);
+    assert.match(run('logs.at(-1)'),success?/办结/:/未成/);
+  }
+});
+
+test('别的剧情遇到已到期的对方回话，明确推迟不再改约下一旬',()=>{
+  const {run}=fixture('问沈选侍是否借伞');
+  run(`state.npcs.沈选侍={name:'沈选侍',rank:'选侍'};item.dialogueTask={actor:'npc',npc:'沈选侍'};
+    item.work.due=5;
+    var delayed='我还没问清楚，下旬给你回话。';
+    var ev=settleDialogueTasks(state,{taskUpdates:[{op:'update',id:'T1',actor:'npc',next:'下旬给回话',wait:1,
+      source:'say',speaker:'沈选侍',quote:delayed}]},[{ref:'T1',row:item}],[{type:'say',who:'沈选侍',text:delayed}],{who:'沈选侍'});`);
+  assert.equal(run('ev[0].result'),'failed');
+  assert.equal(run('state.pending.length'),0);
+});

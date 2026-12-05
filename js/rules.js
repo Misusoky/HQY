@@ -381,6 +381,51 @@ const HEQIN_LETTER_ID='heqin-letter-rules', HEQIN_LETTER_TITLE='雁国家书递�
 function heqinPendingMatches(text,s=state){
   return s?.openingRoute?.id==='heqin'&&/(?:[雁燕]国.{0,8}家书.{0,16}(?:递送|章程)|家书.{0,5}章程|两国书信.{0,5}分开递送|打听[雁燕]国下一封家书会由谁送进宫)/.test(String(text||''));
 }
+// 初次拟呈的是同一份文书，递信/等回信本身不是这件差事。
+function heqinCharterTask(row,s=state){
+  if(s?.openingRoute?.id!=='heqin')return false;
+  if(row?.id===HEQIN_LETTER_ID)return true;
+  const t=[pendText(row),row?.work?.next||row?.next].filter(Boolean).join(' ');
+  return /(?:[雁燕]国.{0,8}家书.{0,18}(?:章程|规程)|(?:家书|两国书信).{0,9}(?:章程|规程)|(?:章程|规程).{0,9}[雁燕]国家书)/.test(t)&&
+    !/(?:新拟|修订|重订|改订|修正|另拟)(?:一份|一条|旧例|新条|新的)?(?:的)?(?:家书|递送|送信|章程)/.test(t);
+}
+function heqinCharterSubmission(text,{bound=false,emperor=false}={}){
+  const t=String(text||'').trim(),subject=heqinCharterTask(t,{openingRoute:{id:'heqin'}});
+  if(!t||!subject&&(!bound||!/(?:章程|规程|折子|呈文)/.test(t)))return '';
+  if(/(?:尚未|还未|未曾|不曾|并未|没有|没能).{0,12}(?:上呈|呈递|呈交|呈送|送到|递到|送入|递入|收到|收下|递交)|听说|据说|传闻|(?:拟|写|备|打算|择机|明日|改日|下旬).{0,5}(?:上呈|呈递|呈交|呈送|递交)|(?:若|倘|假如|如果).{0,16}(?:呈|送|收到|收下)|[？?]/.test(t))return '';
+  const proof=/已(?:经|然|于今日|亲手|正式|当面|着人|由.{1,8})?.{0,17}(?:呈(?:上|交|送|至|到|入|递|过)|递(?:至|到|交|入)|交到|送(?:到|达|进|至|入)|收(?:下|讫|到)|御览|批示)|当场.{0,14}(?:呈上|呈交|收下|递交)|(?:呈到|递到|送到|交到|呈交)(?:了)?(?:御前|御案|御书房|给(?:了)?(?:陛下|皇上|皇帝))|(?:陛下|皇帝|皇上|御前|高公公).{0,20}(?:收下了|收讫|亲手接过|亲自看过|批了|准行)|(?:已经|已|既)交了/.test(t);
+  const own=emperor&&/(?:朕).{0,20}(?:收下了?|收到(?:了)?|看过了?|准(?:了|行)|让人照办)|(?:章程|规程).{0,12}(?:朕看过了?|朕已经收下|朕收下了?|照此办理)/.test(t);
+  // 有交付动词还要说明已送去御前；交给宫女、写完或候呈都还不算呈上。
+  return (own||proof&&/(?:御前|御案|御书房|陛下|皇上|皇帝|鸿胪寺收讫|高公公签收)/.test(t))?t.slice(0,120):'';
+}
+function heqinRecordCharter(s,proof){
+  const route=s?.openingRoute;
+  if(route?.id!=='heqin'||!proof||route.letterRulesSubmitted)return false;
+  route.letterRulesSubmitted={turn:Number(s.turn)||0,proof:String(proof).slice(0,120)};
+  return true;
+}
+function heqinObserveCharter(s,report,lines=[],act=null){
+  if(s?.openingRoute?.id!=='heqin'||s.openingRoute.letterRulesSubmitted)return '';
+  const bound=heqinCharterTask(act,s)||false;
+  const entries=[...lines.filter(l=>l?.who==='npc'||l?.who==='narr').map(l=>({
+    text:l.text,emp:l.who==='npc'&&isEmperorInSave(s,canonicalSceneWho(l.name)||l.name)
+  })),{text:report,emp:false}];
+  for(const row of entries){
+    for(const line of String(row.text||'').split(/(?<=[。！？；\n])/u)){
+      const proof=heqinCharterSubmission(line,{bound,emperor:row.emp});
+      if(proof&&heqinRecordCharter(s,proof))return proof;
+    }
+  }
+  return '';
+}
+function heqinClearSubmittedCharter(s){
+  if(!s?.openingRoute?.letterRulesSubmitted)return;
+  const removed=(s.pending||[]).filter(row=>heqinCharterTask(row,s));
+  const hadActive=removed.some(row=>row.id===HEQIN_LETTER_ID&&row.work);
+  s.pending=(s.pending||[]).filter(row=>!removed.includes(row)&&
+    !(hadActive&&!row.proxyGift&&!row.factionTalk&&!row.allyVisit&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(row))));
+  if(heqinCharterTask(s.nextStep,s))delete s.nextStep;
+}
 function pendingWaitFromText(text){
   const m=String(text||'').match(/([1-3一二两三])\s*旬后/);
   if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
@@ -485,6 +530,18 @@ function pendingRecord(item,update,turn=state?.turn||0){
 function repairHeqinPending(s){
   if(s?.openingRoute?.id!=='heqin')return;
   const rows=s.pending||[];
+  if(!s.openingRoute.letterRulesSubmitted){
+    // 旧档只认确实呈往御前的记录，不凭待办消失或开局选择推断已呈。
+    const notes=[...(s.chronicle||[]).map(x=>x?.text||x),...(s.recentConfirmedFacts||[]),
+      ...rows.filter(x=>heqinCharterTask(x,s)).map(x=>({bound:true,text:x.work?.note||x.note})),s.lastNode];
+    for(const raw of notes){
+      const fact=String(raw?.text||raw||'');
+      const done=/^「(?:[雁燕]国家书递送章程|家书章程)」办结[。！]/.test(fact)&&
+        !/未成|未曾|没能|未收|尚未|拒收|退回|作罢|尚待|待呈|不肯|未呈/.test(fact);
+      if(heqinRecordCharter(s,heqinCharterSubmission(fact,{bound:raw?.bound===true})||(done&&fact)))break;
+    }
+  }
+  if(s.openingRoute.letterRulesSubmitted){heqinClearSubmittedCharter(s);return;}
   const originals=rows.filter(x=>x.id===HEQIN_LETTER_ID||heqinPendingMatches(pendText(x),s));
   if(!originals.length)return;
   const main=originals.find(x=>x.id===HEQIN_LETTER_ID)||originals.find(x=>x.work)||originals[0];
@@ -551,6 +608,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   if(!state||!text)return false;
   const data=typeof text==='object'?text:null;
   const t=pendText(text).trim();if(!t)return false;
+  if(state.openingRoute?.letterRulesSubmitted&&heqinCharterTask(text,state))return false;
   state.pending=state.pending||[];
   const exact=pendingExact(text);
   if(exact){
@@ -3526,6 +3584,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const actor=['player','npc'].includes(v.actor)?v.actor:'';
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||canonicalSceneWho(v.npc);
     if(v.op==='add'){
+      if(s.openingRoute?.letterRulesSubmitted&&heqinCharterTask({t:topic,next},s))continue;
       if(/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
       if(!topic||!next||!actor||!npc||!Object.hasOwn(s.npcs||{},npc)||!said.has(npc)||
         proof.who&&proof.who!==npc||proof.type==='narr'||
@@ -3594,6 +3653,14 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       actor==='npc'&&span===v.wait?span:null);
     const due=wait!=null?turn+wait:actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work.due:null;
     let row=existing;
+    if(row?.work?.due!=null&&row.work.due<=turn&&actor==='npc'&&wait!=null){
+      s.pending=s.pending.filter(x=>x!==row);
+      s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
+      const note='到期未得到明确结果，本次未成。';
+      chronicleAdd('「'+topic+'」未成。'+note);
+      events.push({op:'done',row,topic,result:'failed',note});
+      continue;
+    }
     if(!row){
       const seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
@@ -3659,7 +3726,7 @@ function talkFactionPrompt(s,ctx,choice=''){
   return '\n【退系／投靠】'+npcLifeName(id,s)+'本人是'+from.name+'的普通成员。主控在谈'+(intent==='join'?'改投':'退系')+'；'+
     (own?'主控领着'+own.name+'，有空位。':'她可以退出，但主控没有能收她的一系；不要应允加入。')+
     '她对主控的关系值为'+(rel==null?'未定':rel)+'，先按性情、原派系恩怨与当下局势给她自己的判断，不因玩家要求就答应。'+
-    (row?'旧约：'+row.work?.note+'，请只推进这件，不重建；若已到答复日，给出实际决定或具体尚未解决的难处，不反复空泛拖延。':'')+
+    (row?'旧约：'+row.work?.note+'，请只推进这件，不重建；若已到答复日，给出实际决定；确实不能应允就明确拒绝并讲缘由。这次结案，不续等或改约。':'')+
     '只有本人公开说给主控听的第一人称台词才算。同一轮顶层加 factionReply:{"decision":"wait|leave|join|commit-leave|commit-join|refuse","quote":"本人完整原话"}，不涉此事则省略。若确实接下考虑，用一句「容我想一想，下旬给你答复」；若已决定退系，以本人台词明说「我今日便退出'+from.name+'」；若已决定改投，在同一句同时明确退出旧系、加入主控这一系。未定、附条件、拒绝别写成已办。明确未来执行可说日期加动作；只答应考虑不改变名册。不要在 statePatch.factions 写这个人的归属，前端按台词结算。';
 }
 function talkFactionSentence(text){
@@ -3739,6 +3806,8 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   // 不把「若…」「不过…」拆掉只取好听的半句。
   if(speech.some(x=>x!==quote&&/(?:但|不过|只是|除非|等我|若|倘).{0,24}(?:答应|退|入|决定|不能|不愿|不肯|行不通)|刚才那句不算/.test(x)))return [];
   if(decision==='refuse')return [closeTalkFaction(s,row,'refuse',quote)];
+  if(row&&row.work?.due!=null&&row.work.due<=turn&&(decision==='wait'||decision.startsWith('commit-')))
+    return [failDueFactionReply(s,row,'到了约定回话的日子，这次没有谈成。派系归属不变。')].filter(Boolean);
   if(row?.factionTalk.commit&&row.work?.due>(s.turn||0)&&decision==='wait')return [];
   const op=row?'update':'add';
   const to=intent==='join'&&own?own.name:'';
@@ -3754,7 +3823,7 @@ function settleTalkFaction(s,ctx,choice,rows,report,{existingOnly=false}={}){
   if(op==='update'&&decision==='wait'&&row.work?.note===quote)return [];
   row.touch=turn;
   row.factionTalk.commit=commit;
-  row.work={note:quote,next:commit?'等她依约行事。':'等她自己回话，可在下次见面时继续谈。',due:days?turn+days:null};
+  row.work={note:quote,next:commit?'等她依约行事。':days?'到约定日听最后答复。':'等她自己回话，可在下次见面时继续谈。',due:days?turn+days:null};
   return [{op,row,topic:pendText(row)}];
 }
 
@@ -3789,6 +3858,17 @@ function talkFactionLetterPrompt(s,row){
     (f.to&&own?.name===f.to?'改投例：「我已经退出'+f.from+'，也已加入'+f.to+'。」':'')+
     '。这封信由游戏单独显示；不再把它重写到旁白、todo、haremNews 或 statePatch。';
 }
+function failDueFactionReply(s,row,note){
+  const f=row?.factionTalk,turn=s.turn||0;
+  if(!f||!(s.pending||[]).includes(row)||(row.work?.due??Infinity)>turn)return null;
+  const event=closeTalkFaction(s,row,'refuse',note);
+  if(s===state){
+    const book=npcLifeBook(s),key=[turn,f.npc,'派系/回音'].join('/');
+    book.news=(book.news||[]).filter(x=>x.id!==key||!/到了约定回话的日子/.test(x.text));
+    npcLifeIssue(f.npc,'派系/回音',note);
+  }
+  return event;
+}
 function applyTalkFactionLetter(s,row,letter){
   const f=row?.factionTalk,turn=s.turn||0;
   if(!f||!(s.pending||[]).includes(row)||f.attemptTurn===turn||dueTalkFactionLetter(s)!==row)return null;
@@ -3800,8 +3880,8 @@ function applyTalkFactionLetter(s,row,letter){
   const decision=letter?.id===row.id&&quote.length<=120&&decisions.length===1&&
     !parts.some(q=>/^(?:但|不过|只是|若|倘|要是|除非).{0,24}(?:不愿|不会|不能|退|改投|加入|才|再)/.test(q))&&decisions[0];
   // 信是已送达的本人答复。字段不能单独授权；落账仍检验原话、原派和当前名册。
-  if(!['refuse','leave','join'].includes(decision))return null;
-  if(decision==='join'&&(!f.to||own?.name!==f.to))return null;
+  if(!['refuse','leave','join'].includes(decision)||decision==='join'&&(!f.to||own?.name!==f.to))
+    return failDueFactionReply(s,row,'这次未收到能定下去留的答复，商议到此为止。派系归属不变。');
   return closeTalkFaction(s,row,decision,quote,{letter:true});
 }
 function dialogueGiftAlive(s,id){

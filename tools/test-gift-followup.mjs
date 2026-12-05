@@ -324,3 +324,16 @@ test('仍在等、假设收下、经手人收下或只带回口信，不误办�
   assert.equal(run('state.pending.length'),0);
   assert.equal(run('state.inventory.length'),2);
 });
+
+test('代送到期只复命一次：真没送到则退原物并关待办，不顺延',async()=>{
+  const {ctx,run,reply}=await riverGift();
+  run("phase='FOCUS_SELECT';UI.closeSheet=()=>{};UI.showBusy=()=>{};UI.hideBusy=()=>{};");
+  await reply({narrative:'奴婢携《溪岸图》到御前，尚未见到陛下，下旬再试。',proxyReport:{status:'pending'}},
+    "Game.readProxyGift(state.pending[0].id)");
+  assert.match(run('requests.at(-1).msg'),/这个到期回音只写一次/);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.inventory.filter(x=>x.name==="《溪岸图》").length'),1);
+  assert.equal(run('state.relationships.皇帝.value'),55);
+  assert.equal(run('Game.finishProxyGift(river,{status:"returned"},{finalReply:true})'),false);
+  assert.match(run('messages.at(-1)'),/未成，原物退回/);
+});

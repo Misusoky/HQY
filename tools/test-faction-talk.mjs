@@ -133,15 +133,21 @@ test('到期私信真实送达后自动结算；不需要再见一次或点办�
   assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人来信.*加入含凉殿一系/);
 
 });
-test('没收到有效答复不代她决定；下旬可重试，明确拒绝办结但不改归属',async()=>{
-  const {run,turn}=fixture();
-  await turn(invite,payload('容我想一想，下旬给你答复。'));
-  run('next();');
-  assert.equal(run('applyTalkFactionLetter(state,dueTalkFactionLetter(),{id:"别人的卡",text:"我已经退出披香殿一系。"})'),null);
-  assert.equal(run('dueTalkFactionLetter()'),null);
-  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
-  run('state.turn++;state.pending=normalizePending(state.pending,state.turn);');
-  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我不愿退出披香殿一系。'}).result})()`),'failed');
-  assert.equal(run('state.pending.length'),0);
-  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+test('派系约定到期：再考虑或串了卡的回信按未成结案，不换派系、不顺延',async()=>{
+  for(const answer of [
+    {id:'别人的卡',text:'我已经退出披香殿一系。'},
+    {text:'容我再想一想，下旬给你答复。'},
+    {text:'我不愿退出披香殿一系。'}
+  ]){
+    const {run,turn}=fixture();
+    await turn(invite,payload('容我想一想，下旬给你答复。'));
+    run('next();');
+    const row=run('dueTalkFactionLetter()');
+    assert.equal(run(`applyTalkFactionLetter(state,dueTalkFactionLetter(),${JSON.stringify({id:row.id,...answer})}).result`),'failed');
+    assert.equal(run('state.pending.length'),0);
+    assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+    run('state.turn++;');
+    assert.equal(run('dueTalkFactionLetter()'),null);
+    assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/派系归属不变|不愿退出/);
+  }
 });
