@@ -1235,7 +1235,8 @@ function occupyingQueen(s){
     if(!n||n.dead||n.alive===false||n.lifeArc?.dead)return false;
     if(/薨|病逝|殁|已故|亡故|废后|废黜|废为庶人/.test([n.status,n.state,n.health,n.rank].join(' ')))return false;
     const title=rankTitleOf(n.rank);
-    return title==='皇后'||(!title&&/^(?:皇后|中宫)(?:$|[^妃嫔]*氏$)/.test(id));
+    const hasQueenTitle=title==='皇后'||(!title&&/^(?:皇后|中宫)(?:$|[^妃嫔]*氏$)/.test(id));
+    return hasQueenTitle&&npcStoryExit(s,id,n)!=='已故';
   })?.[0]||'';
 }
 function repairOccupiedQueenRank(s){

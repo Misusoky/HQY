@@ -10,8 +10,8 @@ function fixture(){
     return els.get(id);
   };
   get('#tbEpithetStat').parentElement=get('.gb-stats');
-  const ctx=vm.createContext({$:get,window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem(){return null}},setTimeout(){},document:{querySelector:get,addEventListener(){}},console});
-  for(const p of ['js/content.js','js/rules.js','js/ui.js','js/game.js'])
+  const ctx=vm.createContext({$:get,window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem(){return null}},setTimeout(){},document:{documentElement:{dataset:{}},querySelector:get,addEventListener(){}},console});
+  for(const p of ['js/content.js','js/rules.js','js/storage.js','js/ui.js','js/game.js'])
     vm.runInContext(readFileSync(p,'utf8'),ctx,{filename:p});
   return {ctx,get,run:code=>vm.runInContext(code,ctx)};
 }
@@ -69,6 +69,7 @@ test('中宫在位：满条件仍只到皇贵妃，皇贵妃不显示争取晋�
   run(`state={turn:15,time:{year:1,month:6,xun:'下旬'},protagonist:{name:'闻人令仪',rank:'正三品妃',attributes:{忌惮:99}},
     npcs:{皇后赵氏:{name:'皇后赵氏',rank:'正一品 皇后',health:'病重'}},relationships:{},rankProg:{merit:9}};
     mlFavor=()=>100;heirSeatCount=()=>2;disguiseActive=()=>null;
+    UI.flashDeltas=()=>{};
     noteFamilyPromotion=()=>{};chronicleAdd=()=>{};toast=()=>{};removeCompletedPlotItems=()=>{};
     servantQuotaSync=()=>{};syncAvatarsToRanks=()=>{};longBuffAfterGains=()=>{};phase='FOCUS_SELECT';`);
   assert.equal(run('promotionResult(rankLadder(state))'),'皇贵妃');
@@ -90,4 +91,20 @@ test('已误封的旧档按大事记恢复原位份，保留封号与其他进�
   assert.equal(run('state.protagonist.silver'),802);
   assert.equal(run(`state.protagonist.rank='正一品皇后';state.npcs.皇后赵氏.status='废黜';
     repairOccupiedQueenRank(state);rankTitleOf(state.protagonist.rank)`),'皇后');
+});
+
+test('旧档用人物状态或关系备注记载先皇后已故时，读档保留继后及月俸',()=>{
+  const {run}=fixture();
+  for(const death of ["state.npcs.皇后赵氏.status='已死'", "state.relationships.赵玉={note:'已故'}"]){
+    run(`state=JSON.parse(JSON.stringify(DEFAULT_SAVE));
+      state.protagonist.rank='正一品皇后';
+      state.npcs={皇后赵氏:{name:'皇后赵氏',realName:'赵玉',rank:'正一品 皇后',known:true}};
+      state.relationships={};
+      state.chronicle=[{text:'晋位：皇贵妃 → 皇后'}];
+      ${death};
+      normalizeState(state);`);
+    assert.equal(run('rankTitleOf(state.protagonist.rank)'),'皇后',death);
+    assert.equal(run('state.protagonist.salary'),`每月${run("monthlySalaryFor('皇后')")}两，月初份例领取`,death);
+    assert.equal(run("state.protagonist.rank='从一品皇贵妃';rankLadder(state).next"),'皇后',death);
+  }
 });
