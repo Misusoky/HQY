@@ -4114,8 +4114,8 @@ const Game={
     const kind=outcome==='gifted'||outcome==='gift_retained'?'gift':
       outcome==='delivered'||outcome==='delivery_retained'?'hand':outcome;
     const gname=gift.item?.name||'物品';
-    const proxy=sceneCtx.maid&&kind==='hand'&&gift.canTransfer&&
-      (p.proxyTransfer&&typeof p.proxyTransfer==='object'||/托[^。！？]{0,18}(转送|送去|送给|送到)|帮[^。！？]{0,12}(转送|送去|送给|送到)|替[^。！？]{0,12}(转送|送去|送给|送到)|转送|捎给|带给|送去|拿给/.test(gift.intentText));
+    const proxy=sceneCtx.maid&&gift.canTransfer&&this.proxyGiftIntent(gift.intentText);
+
     const proxyOffer=proxy&&p.proxyTransfer?.status!=='refused'?{
       proxy:true,item:gift.item,who:gift.who,intent:gift.intentText,target:this.proxyGiftTarget(p.proxyTransfer?.target,gift.who,gift.intentText)
     }:null;
@@ -4235,33 +4235,45 @@ const Game={
     syncActionState();UI.updateStatusbar();
     return true;
   },
+  proxyGiftIntent(text){
+    const t=String(text||'');
+    return /(?:转送|转交|代送|代递|转递|捎给|带给|送去|拿给|(?:托|请|替|帮|劳|烦|你)[^。！？]{0,30}(?:送给|送到|递给|交给))/.test(t)&&
+      !/(?:不必|别|不要|不准|先别|并非).{0,10}(?:转送|送|递|交)|(?:只|只是|单是).{0,10}(?:看看|过目|瞧一眼|端详)|(?:拿|递)给(?:你|她|他).{0,3}(?:看|瞧|过目)/.test(t);
+  },
+  proxyGiftRefusal(text){
+    return /不(?:敢|能|肯|愿|便|会)(?:替|帮|代|去|再|收|接|送|递|交)|不能|拒绝|送不了|递不了|推回|递还|退回|还给|原物奉还|物归原处/.test(text);
+  },
+  proxyGiftAcceptance(text){
+    return !this.proxyGiftRefusal(text)&&!/(?:尚未|没接|没收|并未|也许|试试|若|如果|要是|还不知|端详|看看|过目|[？?])/.test(text)&&
+      /(?:接下|接过|取过|拿稳|收下|收好|收着|接在手里|(?:收|放|藏|塞|拢|纳)[进入].{0,9}(?:袖|匣|怀|袋|箱|囊)|(?:奴婢|我)(?:这就|一定|即刻|会|明日(?:就|便)?|待会儿(?:就|便)?).{0,12}(?:送|转交|捎|递|交到)|(?:交给|交由)奴婢吧)/.test(text);
+  },
   proxyGiftTarget(candidate,carrier,intent=''){
-    const target=canonicalSceneWho(candidate);
+    const targetText=String(intent||'').split(/[。！？；\n]+/).filter(t=>this.proxyGiftIntent(t)).join('。')||String(intent||'');
+    const unique=Object.entries(state.npcs||{}).filter(([id,n])=>!sameNpcName(id,carrier)&&!npcStoryExit(state,id,n)&&
+      [id,n.name,n.realName,npcLifeName(id)].some(nm=>typeof nm==='string'&&nm.length>=2&&targetText.includes(nm)));
+    const target=canonicalSceneWho(candidate)||(unique.length===1?unique[0][0]:'');
     if(!target||!Object.hasOwn(state.npcs||{},target)||sameNpcName(target,carrier))return '';
     const npc=state.npcs[target];
     const aliases=[target,npc.name,npc.realName,npcLifeName(target)].filter(v=>typeof v==='string'&&v.length>=2);
     const own=[intent,...(sceneCtx?.lines||[]).filter(x=>x.who==='me').slice(-10).map(x=>x.text)].join('。');
     return aliases.some(n=>own.includes(n))?target:'';
   },
-  bookProxyGift(p,offer,firstNewLine){
+  bookProxyGift(p,offer,firstNewLine,auditLine=null){
     if(!offer?.proxy||sceneCtx?.pendingGift!==offer)return false;
-    const v=p.proxyTransfer, q=typeof v?.quote==='string'?v.quote.trim():'';
-    if(!v||q.length<4||q.length>140)return false;
-    const lines=sceneCtx.lines.slice(firstNewLine);
-    const actual=lines.find(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,offer.who)&&String(row.text||'').includes(q));
-    if(!actual)return false;
-    if(v.status==='refused'){
-      if(/不敢接|不能接|不肯接|送不了|不便送|推回|递还|退回/.test(q))sceneCtx.pendingGift=null;
-      return false;
-    }
+    const v=p.proxyTransfer||{}, q=typeof v.quote==='string'?v.quote.trim():'';
+    const lines=sceneCtx.lines.slice(firstNewLine).filter(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,offer.who));
+    const actual=auditLine||lines.findLast(row=>(q.length>=4&&q.length<=160&&String(row.text||'').includes(q))||
+      this.proxyGiftRefusal(row.text)||this.proxyGiftAcceptance(row.text));
+    if(!actual||!lines.includes(actual))return false;
+    if(this.proxyGiftRefusal(actual.text)){sceneCtx.pendingGift=null;return false;}
     const target=offer.target||this.proxyGiftTarget(v.target,offer.who,offer.intent);
-    if(v.status!=='accepted'||!/接下|接过|取过|拿稳|收下|收好|(?:收|放|藏|塞|拢|纳)[进入].{0,9}(?:袖|匣|怀|袋|箱|囊)/.test(q)||
-       /不(?:敢|能|肯|便)?接|不(?:敢|能|肯|便)?收|尚未|没接|推回|递还|[？?]/.test(actual.text))return false;
+    if(!this.proxyGiftAcceptance(actual.text))return false;
     if(!target){
       this.bubble('sys','','代送未登记：请说清要送给哪位在册人物，物品仍在行囊。');
       return false;
     }
     const it=offer.item;
+    if(sceneCtx.gifts?.some(g=>g.proxy&&g.item===it&&g.target===target))return false;
     if(!giftAllowed(it)||!state.inventory?.includes(it)||!consumeInventoryRef(it)){sceneCtx.pendingGift=null;return false;}
     sceneCtx.pendingGift=null;
     const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(offer.who);
@@ -4270,13 +4282,51 @@ const Game={
     while(state.pending.some(x=>x.id==='proxy-gift-'+now+'-'+seq))seq++;
     const item={id:'proxy-gift-'+now+'-'+seq,t:'托'+carrier+'送「'+name+'」给'+person,touch:now,staleMiss:0,createdTurn:now,
       proxyGift:{carrier:offer.who,target,item:{...it,count:1}},
-      work:{note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+1}};
+      work:{status:'waiting',note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+1}};
     state.pending.push(item);
-    (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:now,name,who:offer.who,delta:0,type:'好感',kind:'hand',removed:true});
+    (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:now,name,who:offer.who,delta:0,type:'好感',kind:'hand',removed:true,proxy:true,item:it,target});
     this.bubble('sys','','代送 · '+carrier+'已接手「'+name+'」 ×1；待复命，收礼人好感尚未结算。');
     logXunAction('代送·'+name);
     syncActionState();UI.updateStatusbar();
     return true;
+  },
+  proxyGiftAudit(p,ctx){
+    if(!ctx?.maid)return false;
+    const carrier=ctx.who,lines=ctx.lines||[],existing=ctx.pendingGift?.proxy?ctx.pendingGift:null;
+    for(let i=lines.length-1;i>=0;i--){
+      const l=lines[i];
+      if(l.who!=='me')continue;
+      if(/(?:本宫|我).{0,6}(?:收回|拿回)|(?:先|今儿|这次)(?:别|不必|不)送/.test(l.text))return false;
+      if(!this.proxyGiftIntent(l.text))continue;
+      if(ctx.gifts?.some(x=>x.proxy&&sameNpcName(x.who,carrier)&&l.text.includes(x.name)))return false;
+      const named=(state.inventory||[]).filter(it=>giftAllowed(it)&&l.text.includes(it.name));
+      const item=existing?.item||(named.length===1?named[0]:null);
+      if(!item||ctx.gifts?.some(x=>x.proxy&&x.name===item.name&&sameNpcName(x.who,carrier)))return false;
+      const target=existing?.target||this.proxyGiftTarget(p.proxyTransfer?.target,carrier,l.text);
+      if(!target)return false;
+      const follow=lines.slice(i+1);
+      // 直接回话可以省略物名；换了话题以后，下一次接物必须与原差事有明确关联。
+      const nextPlayer=follow.findIndex(x=>x.who==='me'&&!/^（(?:结束|告辞|散席|宴罢)/.test(x.text));
+      const lastIndex=follow.findLastIndex((x,j)=>x.who==='npc'&&sameNpcName(x.name,carrier)&&(
+        nextPlayer<0||j<nextPlayer||x.text.includes(item.name)||x.text.includes(dispName(target))||
+        /替娘娘.{0,8}(?:送|递|交)|(?:此|这)物.{0,7}(?:收好|送去|转交)/.test(x.text))&&
+        (this.proxyGiftAcceptance(x.text)||this.proxyGiftRefusal(x.text)));
+      if(lastIndex<0||!this.proxyGiftAcceptance(follow[lastIndex].text))return false;
+      const offer=existing||{proxy:true,item,who:carrier,intent:l.text,target};
+      ctx.pendingGift=offer;
+      return this.bookProxyGift(p,offer,i+1,follow[lastIndex]);
+    }
+    return false;
+  },
+  proxyGiftReviewReports(p,ctx,entries){
+    for(const v of Array.isArray(p.proxyReports)?p.proxyReports.slice(0,6):[]){
+      const row=entries.find(e=>e.ref===v?.id)?.row,offer=row?.proxyGift;
+      if(!offer||!['received','returned','pending'].includes(v.status))continue;
+      const proof=dialogueTaskProof({...v,source:'say',speaker:offer.carrier,op:'update'},this.dialogueReviewRows(ctx));
+      if(!proof||!proof.quote.includes(offer.item.name)||!proof.quote.includes(dispName(offer.target)))continue;
+      const quote=proof.quote.slice(proof.quote.indexOf(dispName(offer.target)));
+      this.finishProxyGift(row,{...v,quote,narrative:proof.quote},{inScene:true});
+    }
   },
   async readProxyGift(key){
     const entry=pendingByKey(key), offer=entry?.proxyGift;
@@ -4301,7 +4351,7 @@ const Game={
       if(state===owner&&runEpoch===epoch){phase='FOCUS_SELECT';UI.hideBusy();}
     }
   },
-  finishProxyGift(entry,v){ // 防重复回报：只认仍在待办的原始条目
+  finishProxyGift(entry,v,{inScene=false}={}){ // 防重复回报：只认仍在待办的原始条目
     const offer=entry?.proxyGift;
     if(!offer||!state.pending?.includes(entry))return false;
     const {carrier,target,item}=offer, to=dispName(target), via=dispName(carrier);
@@ -4322,7 +4372,8 @@ const Game={
     if(!received&&!returned){
       pendingRecord(entry,{status:'waiting',wait:1,note:narrative||'尚未确认收礼，继续等复命。',next:'再听'+via+'回话。'});
       syncActionState();
-      UI.actResult('代送 · 尚未确认',narrative||'暂无确切回话。',['差事保留，收礼人好感未结算。']);
+      if(inScene)this.bubble('sys','','代送仍在等回音 · '+entry.t);
+      else UI.actResult('代送 · 尚未确认',narrative||'暂无确切回话。',['差事保留，收礼人好感未结算。']);
       return false;
     }
     state.pending=state.pending.filter(x=>x!==entry);
@@ -4342,7 +4393,8 @@ const Game={
     }
     chronicleAdd('代送复命 · '+entry.t+'：'+narrative);
     syncActionState();UI.updateStatusbar();
-    UI.actResult(returned?'代送 · 原物退回':'代送 · 收礼人已收下',narrative,deltas);
+    if(inScene)this.bubble('sys','','代送 · '+deltas.join('｜'));
+    else UI.actResult(returned?'代送 · 原物退回':'代送 · 收礼人已收下',narrative,deltas);
     return true;
   },
   mergeLedger(sc){ // 本场议题账：模型逐轮累积「已交代/已有结论」的事，前端去重存下，下一轮回灌，压住同一件事反复问
@@ -4386,7 +4438,16 @@ const Game={
       +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
       +'\n请承接以上对话，不要重复已说过的话。';
   },
-  dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false}={}){
+  dialogueReviewRows(ctx){
+    return (ctx?.lines||[]).flatMap(l=>{
+      if(l.who==='me')return /^（(?:结束|告辞|散席|宴罢)/.test(l.text)?[]:[{type:'player',text:l.text}];
+      if(l.who==='narr')return [{type:'narr',text:l.text}];
+      if(l.who!=='npc'||!l.name)return [];
+      return String(l.text).split(/(（[^）]*）)/).filter(t=>t.trim()).map(t=>
+        t.startsWith('（')?{type:'act',who:l.name,text:t.slice(1,-1)}:{type:'say',who:l.name,text:t});
+    });
+  },
+  dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null}={}){
     const scene=p.scene||{};
     const fromParts=this.sceneParts(scene)||[];
     const rows=fromParts.filter(x=>['say','act','narr'].includes(x.type));
@@ -4397,11 +4458,11 @@ const Game={
       for(const part of this.splitSpeech(scene.line))if(part.type==='dialog')rows.push({type:'say',who:scene.who||ctx?.who,text:part.text});
     }
     const factionContexts=ctx?[ctx]:[...new Set(rows.filter(r=>r.type==='say').map(r=>canonicalSceneWho(r.who)).filter(Boolean))].map(who=>({who}));
-    const factionEvents=factionContexts.flatMap(c=>settleTalkFaction(state,c,choice,rows,p.factionReply,{existingOnly:storyOnly||!ctx}));
-    const gifts=!storyOnly&&ctx?dialogueGiftBackfill(state,ctx,rows):[];
+    const factionEvents=factionContexts.flatMap(c=>settleTalkFaction(state,c,choice,rows,p.factionReply,{existingOnly:storyOnly||!!review||!ctx}));
+    const gifts=!storyOnly&&!review&&ctx?dialogueGiftBackfill(state,ctx,rows):[];
     const events=gifts.map(row=>({op:'add',row,topic:pendText(row)}));
     events.push(...factionEvents);
-    events.push(...settleDialogueTasks(state,p,entries,rows,ctx,{storyOnly}));
+    events.push(...settleDialogueTasks(state,p,entries,review||rows,ctx,{storyOnly,fullReview:!!review}));
     for(const e of events){
       if(ctx&&e.op==='add'&&e.row.dialogueGift)(ctx.recordedDialogueGifts??=[]).push(e.row.id);
       const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic+(e.note?'｜'+e.note:''):
@@ -4421,13 +4482,19 @@ const Game={
       this.chatBusy(false);this.sceneDone();return;
     }
     const taskEnabled=!!sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.investigation;
-    const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,choice):[];
+    const taskReview=taskEnabled&&endReq?this.dialogueReviewRows(sceneCtx):null;
+    const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,taskReview?taskReview.map(x=>x.text).join('。'):choice):[];
     const pendingGift=!endReq&&!gift&&!perf&&msg.includes('【待收赠礼】')?sceneCtx?.pendingGift:null;
     const visitOffer=!endReq&&!gift&&!perf&&msg.includes('【引荐】')?sceneCtx?.allyVisitOffer:null;
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
-    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,!!endReq)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
+    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
+    const proxyEntries=taskReview?(state.pending||[]).filter(x=>x.proxyGift&&taskReview.some(l=>l.type==='say'&&
+      sameNpcName(l.who,x.proxyGift.carrier)&&l.text.includes(x.proxyGift.item.name))).map((row,i)=>({row,ref:'P'+(i+1)})):[];
+    if(proxyEntries.length)msg+='\n【代送复命审查】只有经办人已亲口报告收件人实际收到、原物已退回或明确尚未交付才填 proxyReports:[{id:"P编号",status:"received|returned|pending",quote:"逐字引用经办人已说过的完整一句，包含收件人和物件",reception:"warm|polite|unwelcome"}]。经办人自己接下不算送到。当前代送：'+JSON.stringify(proxyEntries.map(({row:{proxyGift:g},ref:id})=>({id,经办:dispName(g.carrier),收件人:dispName(g.target),物件:g.item.name})));
+    if(endReq&&sceneCtx?.maid)msg+='\n【代送独立落账】对照整场原话：明确托本宫宫人转交行囊中的具体物件、且宫人本人已明确接手，返回 proxyTransfer:{status:"accepted",target:"确切收件人",quote:"宫人已经说出或做出的原话"}。只笼统答应、仅看看、拒绝或撤回不算；已经当场登记的不要另建通用待办。';
+
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -4445,7 +4512,11 @@ const Game={
       const parts=this.sceneParts(sc);
       const narr=filterText(p.narrative||'').trim();
       if(endReq){settleAtXun(()=>{
-        if(taskEnabled)this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{storyOnly:true});
+        if(taskEnabled){
+          this.proxyGiftReviewReports(p,sceneCtx,proxyEntries);
+          this.proxyGiftAudit(p,sceneCtx);
+          this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{review:taskReview});
+        }
         this._sceneResolve(p);
       });return} // 只有玩家点「结束对话」才结算收场
       if(gift){settleAtXun(()=>{
@@ -4753,7 +4824,7 @@ const Game={
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
       :'';
-    const pendingGiftNote=sceneCtx.pendingGift?'还有一份礼未收下，仍留在玩家行囊；收场不补演收礼、不扣件。':'';
+    const pendingGiftNote=sceneCtx.pendingGift?'有一件尚未落账的物品互动。收场不补演接手，只核对已经呈现的原话和动作。':'';
     const gardenNote=gardenRapportWho(sceneCtx)?'另返回 gardenRapport（cordial=这次交谈本身融洽，neutral=平常或疏远，strained=确有芥蒂），只按玩家实际说的话判断，不把收礼算成谈得好。cordial 的基础好感至少 +1，由前端在当前数值上独立结算，不重复计入礼物。':'';
     const isIntrigue=!!(sceneCtx.scheme||sceneCtx.intrigue);
     const schemeAsk=isIntrigue?[

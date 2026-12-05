@@ -166,3 +166,70 @@ test('再次劝礼后亲口收珠且示好：赠礼当场单独加分，不占�
     applyPatch(end.statePatch,new Set(['谢美人']));`);
   assert.equal(run('state.relationships.谢美人.value'),32);
 });
+
+test('收场整场审查：无模型字段也从早段交办和明确接手扣原物、建等回音且不重复',async()=>{
+  const {reply,run}=proxyFixture();
+  run(`state.inventory=[original];
+    Game._sceneResolve=()=>{};
+    sceneCtx.lines=[{who:'me',text:'请把《楷书·雪夜》递给谢美人。'},{who:'npc',name:'晚晴',text:'好，奴婢这就替娘娘送过去。'},
+      ...Array.from({length:15},()=>({who:'npc',name:'晚晴',text:'今儿天气倒好。'}))];`);
+  await reply({scene:{state:'resolve',who:'晚晴'},taskUpdates:[]}, "Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
+  assert.match(run('requests.at(-1).msg'),/整场待办审查.*必须返回顶层 taskUpdates/);
+  assert.match(run('requests.at(-1).msg'),/请把《楷书·雪夜》递给谢美人/);
+  assert.equal(run('state.inventory.length'),0);
+  assert.equal(run('state.pending[0].proxyGift.target'),'谢美人');
+  assert.equal(run('state.pending[0].work.status'),'waiting');
+  assert.equal(run('state.relationships.谢美人.value'),30);
+  assert.equal(run("Game.proxyGiftAudit({},sceneCtx)"),false);
+});
+
+test('收场不能把拒绝、旁人代答、换题后接别的东西当成代送接手',()=>{
+  for(const tail of [
+    [{who:'npc',name:'晚晴',text:'奴婢不便替您递给谢美人。'}],
+    [{who:'npc',name:'王贵妃',text:'我收下了。'}],
+    [{who:'npc',name:'晚晴',text:'奴婢再想想。'},{who:'me',text:'这盏茶你拿稳。'},{who:'npc',name:'晚晴',text:'（她接过茶盏。）'}],
+  ]){
+    const {ctx,run}=proxyFixture();ctx.auditTail=tail;
+    run(`state.inventory=[original];sceneCtx.lines=[{who:'me',text:'帮我把《楷书·雪夜》递给谢美人。'},...auditTail];`);
+    assert.equal(run("Game.proxyGiftAudit({},sceneCtx)"),false);
+    assert.equal(run('state.inventory.length'),1);
+    assert.equal(run('state.pending.length'),0);
+  }
+});
+
+test('收场可引用早段已说的话新建、更新、办结，不接受收场新编的证明',async()=>{
+  const {reply,run}=proxyFixture();
+  run(`Game._sceneResolve=()=>{};
+    state.pending=[
+      {id:'done1',t:'归还茶盏',work:{next:'取回茶盏'},dialogueTask:{npc:'晚晴',actor:'npc'}},
+      {id:'update1',t:'寻找团扇',work:{next:'找回团扇'},dialogueTask:{npc:'晚晴',actor:'npc'}}];
+    sceneCtx.lines=[
+      {who:'npc',name:'晚晴',text:'奴婢已经把茶盏送回内室了。'},
+      {who:'npc',name:'晚晴',text:'团扇找到一半，奴婢明日去库里再找。'},
+      {who:'npc',name:'晚晴',text:'奴婢明日去找管事重配钥匙。'}];`);
+  await reply({scene:{state:'resolve',who:'晚晴',parts:[{type:'say',who:'晚晴',text:'奴婢明日替您去换马车。'}]},taskUpdates:[
+    {op:'done',id:'T2',result:'success',source:'say',speaker:'晚晴',quote:'奴婢已经把茶盏送回内室了。'},
+    {op:'update',id:'T1',next:'去库里继续找团扇',actor:'npc',wait:1,source:'say',speaker:'晚晴',quote:'团扇找到一半，奴婢明日去库里再找。'},
+    {op:'add',topic:'重配钥匙',next:'找管事重配钥匙',actor:'npc',npc:'晚晴',wait:1,source:'say',speaker:'晚晴',quote:'奴婢明日去找管事重配钥匙。'},
+    {op:'add',topic:'换马车',next:'去换马车',actor:'npc',npc:'晚晴',wait:1,source:'say',speaker:'晚晴',quote:'奴婢明日替您去换马车。'},
+  ]}, "Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
+  assert.equal(run("state.pending.some(x=>x.id==='done1')"),false);
+  assert.equal(run("state.pending.find(x=>x.id==='update1').work.next"),'去库里继续找团扇');
+  assert.equal(run("state.pending.some(x=>x.t==='重配钥匙')"),true);
+  assert.equal(run("state.pending.some(x=>x.t==='换马车')"),false);
+});
+
+test('收场核对宫女在普通对话里已复命：原待办办结、有实据再加收礼人好感',async()=>{
+  const {reply,run}=proxyFixture();
+  await reply(proxyReply('accepted','谢美人','晚晴把这幅字收进袖中。','delivered'),"Game.giftItem(0,'帮我把这幅字送给谢美人。')");
+  run(`Game._sceneResolve=()=>{};state.turn=6;sceneCtx.lines=[
+    {who:'me',text:'上回那幅字送到了吗？'},
+    {who:'npc',name:'晚晴',text:'《楷书·雪夜》谢美人收下了，还说很喜欢。'}];`);
+  const result={scene:{state:'resolve',who:'晚晴'},taskUpdates:[],proxyReports:[
+    {id:'P1',status:'received',quote:'《楷书·雪夜》谢美人收下了，还说很喜欢。',reception:'warm'}]};
+  await reply(result,"Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
+  assert.match(run('requests.at(-1).msg'),/代送复命审查/);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.inventory.length'),1);
+  assert.equal(run('state.relationships.谢美人.value'),31);
+});

@@ -3479,16 +3479,17 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
     .sort((a,b)=>Number(b.relevant)-Number(a.relevant)||Number(b.due)-Number(a.due)||b.i-a.i)
     .slice(0,10).map(({x},i)=>({ref:'T'+(i+1),row:x}));
 }
-function dialogueTaskPrompt(entries,storyOnly=false){
-  if(storyOnly&&!entries.length)return '';
+function dialogueTaskPrompt(entries,storyOnly=false,review=null){
+  if(storyOnly&&!entries.length&&!review)return '';
   const rows=entries.map(({ref,row:x})=>({id:ref,topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
     fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':x.factionTalk?'退系／投靠':undefined}));
-  return '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（最多两条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
+  return (review?'\n【收场必做：整场待办审查】逐条看下附的全部实况，再对照现有待办。必须返回顶层 taskUpdates 数组；没有变化明确填 []。比较起初的意向和最后的实际进度，已登记只更新或办结，最后撤回的承诺不要重新登记；只引用已发生的原文，不能引用你接下来写的收场辞。寒暄':
+    '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄')+ '、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（普通轮最多两条；收场最多八条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
     '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
     '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、退系和投靠沿用专门结算，不另记通用待办。不要用这个字段修改任何数值。'+
-    (storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
+    (review?'整场实况（按时序）：'+JSON.stringify(review):storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
 const TASK_NO_PROOF=/听说|据说|传闻|听人说|听闻|也许|或许|大概|未必|恐怕|再说吧|再议吧|以后再议|有空再|得空再|回头再说|暂且不论|不知能否/;
@@ -3509,12 +3510,12 @@ function dialogueTaskProof(v,rows){
   }
   return null;
 }
-function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
+function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullReview=false}={}){
   if(!Array.isArray(p?.taskUpdates)||!s)return [];
   const events=[],refs=new Map(entries.map(x=>[x.ref,x.row])),turn=s.turn||0;
   const said=new Set([ctx?.who,...rows.filter(x=>x.type==='say'||x.type==='act').map(x=>x.who)].map(canonicalSceneWho).filter(Boolean));
   const clean=(x,n)=>typeof x==='string'?npcLifeText(x,n):'';
-  for(const v of p.taskUpdates.slice(0,2)){
+  for(const v of p.taskUpdates.slice(0,fullReview?8:2)){
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly)continue;
     const proof=dialogueTaskProof(v,rows);
     if(!proof)continue;
@@ -3532,6 +3533,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false}={}){
       // 对方尚未接话的请求、主控替对方承诺、未说出口的打算，不生成事项。
       if(actor==='npc'&&proof.type==='player'||actor==='player'&&proof.type==='act')continue;
       if(/(?:立刻加|扣除|自动加).{0,8}(?:好感|积分|银两|忌惮)|直接晋位/.test(topic+' '+next))continue;
+      if(/代(?:送|递|转交)|(?:托|让|请|替).{0,16}(?:转交|捎给|带给|送给|转送|送到)/.test(topic+' '+next)||ctx?.maid&&/复命|(?:送|递|交|捎)(?:物|礼|给|到|去)|收礼人/.test(topic+' '+next))continue;
       if(/御前引荐|皇帝.{0,8}(?:召见|探望)|邀帝.{0,4}探望/.test(topic+' '+next))continue;
       const duplicate=(s.pending||[]).find(x=>pendingNorm(pendText(x))===pendingNorm(topic)||
         (x.dialogueTask?.npc===npc&&pendingSimilar(pendText(x),topic)));
