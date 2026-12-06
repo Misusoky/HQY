@@ -88,3 +88,28 @@ test('点整张材料卡选一份，变深显示预计余量；点回取消，�
   assert.match(run("Craft.validate({materials:[{name:'素绢',count:2}],energy:20}).errors.join(' ')"),/每种材料只能放 1 份/);
   assert.equal(run("Craft.validate({materials:[{name:'素绢',count:1}],energy:20}).ok"),true);
 });
+
+test('厨房共用手作点选卡，食材最多一份，选择和取消都不先扣行囊',()=>{
+  const run=fixture();
+  run("state.inventory=[{name:'粳米',count:4,mat:true,matKind:'食'}];kitSel={mats:{},energy:20,inspiration:''};const renders=[];UI.renderSheet=(...x)=>renders.push(x)");
+  assert.match(run('UI.sheetKitchen()'),/aria-pressed="false"[^>]*data-craft-material="粳米"[^>]*Game.kitMat/);
+  run("Game.kitMat('粳米')");
+  assert.equal(run('kitSel.mats.粳米'),1);
+  assert.equal(run('state.inventory[0].count'),4);
+  assert.match(run("UI.sheetKitchen()"),/class="craftmat craft-pick sel" aria-pressed="true"[^>]*><span class="cm-name">粳米<\/span><span class="cm-meta">余 3 份/);
+  assert.equal(run('renders[0][2]'),true);
+  assert.match(run("Cook.validate({materials:[{name:'粳米',count:2}],energy:20}).errors.join(' ')"),/每种食材只能放 1 份/);
+  run("Game.kitMat('粳米')");
+  assert.equal(run('Object.keys(kitSel.mats).length'),0);
+});
+
+test('自动标注的材料名在选中卡上继承浅色字，不带默认强调色',()=>{
+  const run=fixture();
+  run("state.inventory=[{name:'雪茶香芯',count:4,mat:true,matKind:'香'}]; craftSel={mats:{雪茶香芯:1},energy:20,inspiration:'',kind:'香'};");
+  run("document.createDocumentFragment=()=>({parts:[],appendChild(n){this.parts.push(n)}});document.createElement=tag=>({tag});document.createTextNode=text=>({text})");
+  assert.equal(run("UI.markNode('雪茶香芯').parts[0].tag"),'em');
+  assert.match(run('UI.sheetCraft()'),/class="cm-name">雪茶香芯<\/span>/);
+  const css=readFileSync('css/game.css','utf8');
+  assert.match(css,/\.craft-pick\[aria-pressed=true\] \.cm-name\{color:#fff5e6\}/);
+  assert.match(css,/\.craft-pick\[aria-pressed=true\] :is\(\.cm-name,\.cm-meta\) :is\(em,\.em\)\{color:inherit\}/);
+});

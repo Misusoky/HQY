@@ -950,5 +950,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .craft-pick:is(:disabled){opacity:.5}
 .craft-pick:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 .craft-pick[aria-pressed=true]{border-color:var(--cinnabar);background:#814637;color:#fff5e6;box-shadow:none}
+.craft-pick[aria-pressed=true] .cm-name{color:#fff5e6}
 .craft-pick[aria-pressed=true] .cm-meta{color:#f5dfcf}
+.craft-pick[aria-pressed=true] :is(.cm-name,.cm-meta) :is(em,.em){color:inherit}
 .craft-pick .cm-check{position:absolute;inset-inline-end:9px;top:9px;font-size:13px}

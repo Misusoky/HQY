@@ -6015,21 +6015,20 @@ const Game={
     cookResult=null;
     UI.openSheet('小厨房');
   },
-  kitMat(name,delta){
-    if(!state)return;
-    const meta=Cook.meta(name);
-    if(!meta)return;
-    const have=craftInventoryCount(name);
-    const cur=Number(kitSel.mats[name])||0;
-    const next=Math.max(0,Math.min(have,cur+(Number(delta)||0)));
-    if(delta>0&&next>cur){
-      const kinds=Object.keys(kitSel.mats).length;
-      const total=Object.values(kitSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      if(cur===0&&kinds>=COOK_MAX_KINDS){toast('食材至多 '+COOK_MAX_KINDS+' 种');return}
-      if(total>=COOK_MAX_TOTAL){toast('食材总数至多 '+COOK_MAX_TOTAL+' 份');return}
+  kitMat(name){
+    if(!state||!kitSel||phase!=='FOCUS_SELECT')return;
+    const selected=kitSel.mats,keepFocus=typeof document!=='undefined'&&document.activeElement?.dataset?.craftMaterial===name;
+    if(Object.hasOwn(selected,name))delete selected[name];
+    else{
+      if(!Cook.materials().some(row=>row.name===name&&row.count>0))return;
+      if(Object.keys(selected).length>=COOK_MAX_KINDS){toast('食材至多 '+COOK_MAX_KINDS+' 种');return;}
+      selected[name]=1;
     }
-    if(next<=0)delete kitSel.mats[name];else kitSel.mats[name]=next;
-    UI.renderSheet('小厨房',null,true); // 加料后停在原处，不跳回顶端
+    UI.renderSheet('小厨房',null,true);
+    if(keepFocus){
+      const buttons=$('#sheetBody')?.querySelectorAll?.('[data-craft-material]')||[];
+      Array.from(buttons).find(btn=>btn.dataset.craftMaterial===name)?.focus({preventScroll:true});
+    }
   },
   kitEnergy(v){
     kitSel.energy=Math.max(COOK_ENERGY_MIN,Math.min(COOK_ENERGY_MAX,Math.round(Number(v)||COOK_ENERGY_MIN)));

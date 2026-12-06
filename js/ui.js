@@ -1327,6 +1327,16 @@ const UI={
       <div class="sheet-note">${hint}　精力 ${energy}／${ENERGY_MAX}　银两 ${silver} 两。</div>`;
   },
   /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
+  materialPickCard(m,selected,limit,kitchen=false){
+      const sel=Object.hasOwn(selected,m.name);
+      const left=Math.max(0,m.count-(sel?1:0));
+      const bias=kitchen?'':craftMaterialHint(m.name);
+      const disabled=!sel&&Object.keys(selected).length>=limit;
+      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
+        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.'+(kitchen?'kitMat':'craftMat')+'(this.dataset.craftMaterial)">'+
+        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
+        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
+  },
   sheetCraft(){
     const energy=Math.round(state.energy??0);
     const mats=Craft.materials();
@@ -1338,17 +1348,7 @@ const UI={
       return `<button class="craftchip${craftSel.kind===k?' on':''}" onclick="Game.craftKind('${k}')">${kindLabel[k]||k} ${n}</button>`;
     }).join('');
     const list=craftSel.kind?mats.filter(m=>m.kind===craftSel.kind):[];
-    const count=Object.keys(craftSel.mats).length;
-    const cells=list.map(m=>{
-      const sel=Object.hasOwn(craftSel.mats,m.name);
-      const left=Math.max(0,m.count-(sel?1:0));
-      const bias=craftMaterialHint(m.name);
-      const disabled=!sel&&count>=CRAFT_MAX_KINDS;
-      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
-        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.craftMat(this.dataset.craftMaterial)">'+
-        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
-        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
-    }).join('');
+    const cells=list.map(m=>this.materialPickCard(m,craftSel.mats,CRAFT_MAX_KINDS)).join('');
     const matHtml=cells?`<div class="craftgrid">${cells}</div>`
       :(kindsAvail.length?'<div class="sheet-note">此类暂无材料。</div>'
       :'<div class="sheet-note">暂无材料；可领料或采买。</div>');
@@ -1418,19 +1418,7 @@ const UI={
   sheetKitchen(){
     const energy=Math.round(state.energy??0);
     const mats=Cook.materials();
-    const cells=mats.map(m=>{
-      const sel=Number(kitSel.mats[m.name])||0;
-      const total=Object.values(kitSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      const canAdd=sel<m.count&&total<COOK_MAX_TOTAL;
-      return `<div class="craftmat${sel?' sel':''}">
-        <div class="cm-name">${esc(m.name)}<span class="cm-kind">食</span></div>
-        <div class="cm-meta">存 ${m.count} 份 · ${['','一等','二等','三等','四等'][m.tier]||'一等'}料</div>
-        <div class="cm-ops">
-          <button ${sel?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.kitMat(this.dataset.name,-1)" aria-label="减少">−</button>
-          <b>${sel}</b>
-          <button ${canAdd?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.kitMat(this.dataset.name,1)" aria-label="增加">＋</button>
-        </div></div>`;
-    }).join('');
+    const cells=mats.map(m=>this.materialPickCard(m,kitSel.mats,COOK_MAX_KINDS,true)).join('');
     const matHtml=cells?`<div class="craftgrid">${cells}</div>`
       :'<div class="sheet-note">厨下没有食材；本月份例里有厨下食料，也可往市集采买。</div>';
     const selList=Object.keys(kitSel.mats).map(name=>({name,count:kitSel.mats[name]}));
@@ -1441,14 +1429,14 @@ const UI={
     const v=Cook.validate({materials:selList,energy:kitSel.energy,inspiration:kitSel.inspiration});
     const errs=v.errors;
     const insp=String(kitSel.inspiration||'');
-    const canGo=selList.length>0&&energy>=COOK_ENERGY_MIN&&kitSel.energy<=energy;
+    const canGo=v.ok;
     const skill=cookSkillValue();
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
     return `<div class="sheet-note" style="margin-top:2px">开做即扣食材与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">厨下</div>
         <div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
         <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div></div>
-      <div class="sec"><div class="sec-cap">一、放食材</div>${matHtml}</div>
+      <div class="sec"><div class="sec-cap">一、放食材</div><div class="sheet-note">点食材选一份，再点取消。余量已预留，做成才扣行囊。</div>${matHtml}</div>
       <div class="sec"><div class="sec-cap">二、投入精力</div>
         <div class="craftchips">${chips}</div>
         <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
@@ -1458,7 +1446,7 @@ const UI={
       <div class="sec"><div class="sec-cap">本道用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${kitSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
       <button class="btn btn-primary" id="kitGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.kitSubmit()">下厨 · 精力 −${kitSel.energy}</button>
-      <div class="sheet-note">至多 ${COOK_MAX_KINDS} 种、${COOK_MAX_TOTAL} 份；食材配得离谱，会做成黑暗料理。</div>`;
+      <div class="sheet-note">至多 ${COOK_MAX_KINDS} 种，每种一份；食材配得离谱，会做成黑暗料理。</div>`;
   },
   sheetCookResult(){
     const it=cookResult;

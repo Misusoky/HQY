@@ -8936,7 +8936,7 @@ const COOK_RESTORE={'粗陋':1,'寻常':3,'精巧':5,'珍品':8,'绝品':12}; //
 const COOK_ENERGY_MIN=10;
 const COOK_ENERGY_MAX=50;
 const COOK_MAX_KINDS=6;
-const COOK_MAX_TOTAL=8;
+const COOK_MAX_TOTAL=COOK_MAX_KINDS; // 每种食材一份
 const COOK_INSPIRATION_MAX=120;
 const COOK_SYSTEM=[
 '你是文字游戏《带着系统去宫斗》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材与精力做一道吃食，也可以另写一句“灵感”指明想做什么。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
@@ -9493,7 +9493,8 @@ function cookValidate(input){ // 只校验、不扣料
   for(const x of rawMats){
     const name=String((x&&x.name)||x||'').trim();
     if(!name)continue;
-    const count=Math.max(1,Math.round(Number(x&&x.count)||1));
+    const count=Number(x?.count??1);
+    if(count!==1){errs.push('「'+name+'」每种食材只能放 1 份');continue;}
     if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
     seen.add(name);
     const meta=kitchenMetaOf(name);
