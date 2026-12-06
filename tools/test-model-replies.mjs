@@ -5,7 +5,7 @@ import test from 'node:test';
 
 function fixture(){
   const nodes=new Map(),get=id=>{
-    if(!nodes.has(id))nodes.set(id,{innerHTML:'',classList:{add(){},remove(){}}});
+    if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:id==='#chatMiaoMenu',classList:{add(){},remove(){}}});
     return nodes.get(id);
   };
   const ctx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},
@@ -75,6 +75,22 @@ test('合格台词漏标或错引，只补当轮引文；不造台词、不放�
   assert.equal(run('sceneCtx.lastOptions.length'),0);
 });
 
+
+test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=>{
+  const {run,get}=fixture();
+  run('Game.renderSceneOpts([])');
+  const markup=get('#chatOpts').innerHTML;
+  assert.match(markup,/id="chatMiaoTrigger"[^>]*aria-expanded="false"[^]*?<div class="miao-panel"[^>]*role="group"[^>]*hidden/);
+  assert.doesNotMatch(markup,/aria-modal|miao-overlay/);
+  assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button class="go"/);
+  const css=readFileSync('css/game.css','utf8');
+  assert.match(css,/\.miao-panel\{position:absolute;[^}]*bottom:calc\(100%/);
+  assert.match(css,/\.miao-retry\{position:absolute;[^}]*background:transparent/);
+  run('Game.openMiaoyan()');
+  assert.equal(get('#chatMiaoMenu').hidden,false);
+  run('Game.openMiaoyan()');
+  assert.equal(get('#chatMiaoMenu').hidden,true);
+});
 
 test('妙言手动生成单条草稿，循环复用同一个态度与上下文',async()=>{
   const {run,get}=fixture();

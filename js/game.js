@@ -3933,24 +3933,34 @@ const Game={
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
     const interaction=hearing||inquiry?`<div class="chat-inter" id="chatInter">${readOriginal||'<span class="chat-warn">这场暂没有其他互动。</span>'}</div>`:interMenu;
     box.innerHTML=warn+
-      `<div class="chat-tools"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-haspopup="dialog" onclick="Game.openMiaoyan()">妙言</button>${interBtn}<button type="button" class="chat-tool" onclick="Game.sceneEnd()">结束对话</button></div>`+interaction+
-      `<div class="miao-overlay" id="chatMiaoMenu" hidden onclick="if(event.target===this)Game.closeMiaoyan()" onkeydown="if(event.key==='Escape'){event.preventDefault();Game.closeMiaoyan()}"><section class="miao-panel" role="dialog" aria-modal="true" aria-labelledby="chatMiaoTitle"><div class="miao-head"><span id="chatMiaoTitle">妙言</span><button type="button" class="chat-tool" onclick="Game.closeMiaoyan()">收起</button></div><div class="miao-grid">${menu}</div></section></div>`+
-      `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button id="chatMiaoRetry" type="button" class="chat-tool miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button><button class="go" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
+      `<div class="chat-tools" onkeydown="if(event.key==='Escape'&&!document.getElementById('chatMiaoMenu').hidden){event.preventDefault();event.stopPropagation();Game.closeMiaoyan()}"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}<button type="button" class="chat-tool" onclick="Game.sceneEnd()">结束对话</button></div>`+interaction+
+      `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button class="go" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
     this.renderActChip();
   },
 
   openMiaoyan(){
     if(!sceneCtx||phase!=='EVENT_CHOICE')return;
     if(sceneCtx.miaoyan?.busy&&sceneCtx.miaoyan.frame===sceneReplyFrame(sceneCtx)){toast('正在斟酌妙言');return}
-    const menu=$('#chatMiaoMenu');
+    const menu=$('#chatMiaoMenu'),trigger=$('#chatMiaoTrigger');
     if(!menu)return;
+    if(!menu.hidden){this.closeMiaoyan();return}
+    $('#chatInter')?.classList.remove('on');
     menu.hidden=false;
-    menu.querySelector?.('.miao-grid button')?.focus?.({preventScroll:true});
+    trigger?.setAttribute?.('aria-expanded','true');
+    if(!this._miaoClickAway){
+      this._miaoClickAway=e=>{
+        const current=$('#chatMiaoMenu'),opener=$('#chatMiaoTrigger');
+        if(current&&!current.hidden&&!current.contains(e.target)&&!opener?.contains(e.target))Game.closeMiaoyan(false);
+      };
+      document.addEventListener('click',this._miaoClickAway,true);
+    }
+    menu.querySelector?.('button')?.focus?.({preventScroll:true});
   },
   closeMiaoyan(restoreFocus=true){
-    const menu=$('#chatMiaoMenu');
+    const menu=$('#chatMiaoMenu'),trigger=$('#chatMiaoTrigger');
     if(menu)menu.hidden=true;
-    if(restoreFocus)$('#chatMiaoTrigger')?.focus?.({preventScroll:true});
+    trigger?.setAttribute?.('aria-expanded','false');
+    if(restoreFocus)trigger?.focus?.({preventScroll:true});
   },
   async makeMiaoyan(style){
     const ctx=sceneCtx,editor=$('#chatInput');
