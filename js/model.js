@@ -573,6 +573,7 @@ async function callModel(userMsg,opts){
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='payload'){parsePayload(raw);return}
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
+    if(expect==='miaoyan'){parseMiaoyanReply(raw);return}
     if(expect==='craft'){
       let ok=false;
       try{
@@ -821,6 +822,11 @@ function parseModelObject(raw){
     }
   }
   return {p,fail};
+}
+function parseMiaoyanReply(raw){
+  const {p,fail}=parseModelObject(raw);
+  if(typeof p.reply!=='string'||!p.reply.trim()||/[\r\n]/.test(p.reply.trim()))fail('妙言 JSON 须返回一条回复');
+  return p.reply.trim().replace(/^(?:「([^」]+)」|“([^”]+)”)$/u,(_,a,b)=>a||b);
 }
 function parseSceneReplies(raw){
   const {p,fail}=parseModelObject(raw);

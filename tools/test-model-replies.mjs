@@ -20,7 +20,7 @@ function fixture(){
   return {run,get};
 }
 
-test('两条合格模型建议随 NPC 回话立即可用，不经过模型补写',()=>{
+test('旧格式接话只在内部解析，对话底部不显示预设',()=>{
   const {run,get}=fixture();
   run(`Game.renderSceneOpts([
     {text:'是臣妾拟的。娘娘觉得哪一处不妥？',stance:'坦承',evidence:'章程，是你拟的'},
@@ -29,7 +29,8 @@ test('两条合格模型建议随 NPC 回话立即可用，不经过模型补写
   assert.equal(run('sceneCtx.lastOptions.length'),2);
   assert.equal(run('sceneCtx.lastOptions[1].text'),'娘娘为何此时问起此事？');
   assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies|由前端编造/);
-  assert.match(get('#chatOpts').innerHTML,/chat-opt-text/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chat-opt-text/);
+  assert.match(get('#chatOpts').innerHTML,/>妙言<[^]*>互动<[^]*>结束对话</);
 });
 
 test('无模型选项不造句，超限整条不取，自己输入仍可用',()=>{
@@ -37,7 +38,7 @@ test('无模型选项不造句，超限整条不取，自己输入仍可用',()=
   run('Game.renderSceneOpts([])');
   assert.doesNotMatch(get('#chatOpts').innerHTML,/class="chat-opt"|何处听来|别往外传|由前端编造/);
   assert.match(get('#chatOpts').innerHTML,/id="chatInput".*Game\.sceneCustom/);
-  assert.match(get('#chatOpts').innerHTML,/data-refill-replies/);
+  assert.match(get('#chatOpts').innerHTML,/id="chatMiaoTrigger"/);
   run(`Game.renderSceneOpts([
     {text:'章'.repeat(37),evidence:'章程，是你拟的'},
     {text:'章'.repeat(36),evidence:'章程，是你拟的'}
@@ -74,45 +75,59 @@ test('合格台词漏标或错引，只补当轮引文；不造台词、不放�
   assert.equal(run('sceneCtx.lastOptions.length'),0);
 });
 
-test('补接话只问模型一次，用其给的锚编号，保留原有建议、输入草稿和关闭状态的控制',async()=>{
+
+test('妙言手动生成单条草稿，循环复用同一个态度与上下文',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  run(`sceneCtx.lines=[{who:'npc',text:'西殿送了两盒桂花糕，我留了一盒给你。'}];
-    let calls=0, params;
-    callModel=async(msg,opts)=>{calls++;params={msg,timeout:opts.timeoutMs,retry:opts.noRetry};return JSON.stringify({replies:[
-      {text:'桂花糕先收着，不劳你再跑一趟。',stance:'收下',ref:'R1'},
-      {text:'桂花糕还是留给你自己吧。',stance:'推辞',ref:'R1'}
-    ]})};
-    Game.renderSceneOpts([]);
-    const button={};
-    const live={disabled:true,textContent:'正在补接话…'};
-    let preservedCollapse=false;
-    const toggle={getAttribute:()=> 'false'};
-    $('#chatOpts').querySelector=selector=>selector==='.chat-reply-toggle'?toggle:live;
-    Game.toggleChatReplies=x=>{preservedCollapse=x===toggle;};
-  `);
-  get('#chatInput').value='我的草稿';
-  await run('Game.refillSceneReplies(button)');
-  assert.equal(run('calls'),1);
-  assert.equal(run('sceneCtx.lastOptions.length'),2);
-  assert.equal(run("params.timeout"),25000);
-  assert.ok(run("params.retry"));
-  assert.match(run("params.msg"),/"ref":"R1"/);
-  assert.equal(get('#chatInput').value,'我的草稿');
-  assert.equal(run('live.disabled'),false);
-  assert.equal(run('preservedCollapse'),true);
+  run(`sceneCtx.lines=[{who:'npc',name:'皇后',text:'西殿送了两盒桂花糕，我留了一盒给你。'}];
+    let calls=[];
+    callModel=async(msg,opts)=>{calls.push({msg,opts});return JSON.stringify({reply:calls.length===1?'有劳娘娘记挂。':'这桂花糕来得正巧，多谢娘娘。'});};
+    Game.renderSceneOpts([]);`);
+  assert.equal(run('calls.length'),0);
+  run('Game.openMiaoyan()');
+  assert.equal(get('#chatMiaoMenu').hidden,false);
+  await run("Game.makeMiaoyan('寒暄')");
+  assert.equal(get('#chatInput').value,'有劳娘娘记挂。');
+  assert.equal(get('#chatMiaoRetry').hidden,false);
+  await run('Game.makeMiaoyan()');
+  assert.match(get('#chatInput').value,/桂花糕/);
+  assert.equal(run('calls.length'),2);
+  assert.equal(run('calls[0].msg===calls[1].msg'),true);
+  assert.match(run('calls[0].msg'),/桂花糕/);
+  assert.ok(run('calls[0].opts.noRetry && calls[0].opts.background'));
+  assert.equal(run('sceneCtx.lines.length'),1);
 });
-
-test('预设区同帧重绘，已排自动补写仍会发且只发一次',async()=>{
-  const {run}=fixture();
-  run(`const tasks=[];const requests=[];
-    this.queueMicrotask=f=>tasks.push(f);this.loadSettings=()=>({apiKey:'test'});
-    this.liveBtn={isConnected:true};
-    $('#chatOpts').querySelector=()=>this.liveBtn;
-    Game.refillSceneReplies=b=>requests.push(b);
-    Game.renderSceneOpts([]);const stale=this.liveBtn;stale.isConnected=false;
-    this.liveBtn={isConnected:true};Game.renderSceneOpts([]);
-    for(const t of tasks)t();`);
-  assert.equal(run('requests.length'),1);
-  assert.equal(run('requests[0]===liveBtn'),true);
+test('润色重生成仍用原稿；空稿不发请求，也不消费存档状态',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run(`let got=[];toast=()=>{};
+    callModel=async(msg)=>{got.push(JSON.parse(msg));return '{"reply":"娘娘费心了。"}';};
+    Game.renderSceneOpts([]);`);
+  await run("Game.makeMiaoyan('润色')");
+  assert.equal(run('got.length'),0);
+  get('#chatInput').value='多谢，劳烦您费心啦。';
+  await run("Game.makeMiaoyan('润色')");
+  assert.equal(get('#chatInput').value,'娘娘费心了。');
+  await run('Game.makeMiaoyan()');
+  assert.equal(run('got[1].原草稿'),'多谢，劳烦您费心啦。');
+  assert.equal(run('sceneCtx.lines.length'),1);
+});
+test('妙言慢回包不盖住手写内容，切轮后不落进下一轮，格式错仍可重试',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run(`let release;toast=()=>{};Game.renderSceneOpts([]);callModel=()=>new Promise(r=>release=r);`);
+  get('#chatInput').value='我的草稿';
+  let p=run("Game.makeMiaoyan('随机')");
+  get('#chatInput').value='我正在写的新内容';
+  run("release('{\"reply\":\"多谢娘娘。\"}')");
+  await p;
+  assert.equal(get('#chatInput').value,'我正在写的新内容');
+  p=run("Game.makeMiaoyan()");
+  run("sceneCtx.round++;sceneCtx.lines.push({who:'npc',text:'晚些再说。'});release('{\"reply\":\"多谢娘娘。\"}')");
+  await p;
+  assert.equal(get('#chatInput').value,'我正在写的新内容');
+  run("callModel=async()=>'{\"options\":[]}'");
+  await run("Game.makeMiaoyan('告退')");
+  assert.equal(get('#chatInput').value,'我正在写的新内容');
+  assert.equal(get('#chatMiaoRetry').disabled,false);
 });

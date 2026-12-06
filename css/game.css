@@ -785,6 +785,19 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-inter.on{display:grid;flex:none}
 .chat-opts:has(.chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
 .chat-inter .chat-tool{min-height:40px;background:var(--card);letter-spacing:.1em;text-indent:.1em}
+.miao-overlay{position:fixed;inset:0;z-index:6;display:grid;place-items:center;padding:20px;background:rgba(22,18,15,.37)}
+.miao-overlay[hidden],.miao-retry[hidden],.miao-status[hidden]{display:none}
+.miao-panel{width:min(100%,340px);padding:16px;border:1px solid var(--line-gold);background:var(--card);background:color-mix(in srgb,var(--card) 91%,transparent);backdrop-filter:blur(9px);box-shadow:var(--shadow-flat)}
+.miao-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;color:var(--gold);font-size:18px}
+.miao-head .chat-tool{flex:none;min-height:34px;padding:0 9px;font-size:13px}
+.miao-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.chat-tool.miao-retry{flex:none;width:44px;min-height:44px;font:21px/1 system-ui;letter-spacing:0;text-indent:0;color:var(--gold)}
+.miao-retry:disabled{opacity:.6}
+.miao-status{font-size:12px;color:var(--ink-soft)}
+@media(prefers-reduced-motion:no-preference){
+  .miao-overlay:not([hidden]){animation:palace-news-veil .19s ease-out both}
+  .miao-overlay:not([hidden]) .miao-panel{animation:palace-news-open .28s ease-out both}
+}
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}
 .chat-tabbar{position:relative;flex:none;z-index:2;height:calc(58px + var(--sab))}
