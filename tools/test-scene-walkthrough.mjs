@@ -99,3 +99,17 @@ test('接话提示要求动作给结果、两个选择有不同走向',()=>{
   assert.match(b.run("buildSceneSystem('赵更衣',false)"),/一步只发生一次/);
   assert.match(b.run("buildSceneSystem('赵更衣',false)"),/已经跨进门，就接新处看见的事实/);
 });
+
+test('正式站实录：这儿等承接玩家刚说的门外分工，不要求 NPC 复读地名',async()=>{
+  for(const [previous,expected] of [
+    ['我只取自己的旧绣样，不碰清点的东西。若现在能进去，姐姐就在门外等我一会儿，可好？',true],
+    ['姐姐喝口茶，过会儿我们再说。',false]
+  ]){
+    const b=fixture();
+    b.run(`sceneCtx.lines.push({who:'me',text:${JSON.stringify(previous)}});
+      say('（她侧身让开半步，下巴朝门内一抬）进吧。我就在这儿等，可别让我等久了。');`);
+    await b.turn('（跨进门里）',expected?{scene:{state:'resolve'}}:onward);
+    assert.equal(b.run("reqs[0].msg.includes('【主控已进门')"),expected);
+    assert.equal(b.run('phase'),expected?'RESOLVING':'EVENT_CHOICE');
+  }
+});

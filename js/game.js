@@ -4800,11 +4800,17 @@ const Game={
     });
     const said=/^(?:那(?:我|本宫|妾身)|我|本宫|妾身)(?:这就|便|就|先|自己)?进(?:里头|里面|内堂|门|去)了(?:[，。！!，\s]|$)/.test(speech);
     if(!action&&!said)return false;
-    const rows=(ctx.lines||[]).slice(0,-1).filter(l=>l.who==='npc'&&sameNpcName(l.name||ctx.who,ctx.who)).slice(-6);
-    for(const row of rows.reverse()){
+    const recent=(ctx.lines||[]).slice(0,-1).filter(l=>l.who==='me'||l.who==='npc').slice(-12);
+    for(let i=recent.length-1;i>=0;i--){
+      const row=recent[i];
+      if(row.who!=='npc'||!sameNpcName(row.name||ctx.who,ctx.who))continue;
       const t=String(row.text||'');
       if(/(?:我|奴婢|奴才)(?:也|便|就|随你|跟你)?(?:跟你|随你|陪你|与你一道|咱们一道|一同|一起)(?:进去|进门|进殿|入内)|(?:我|咱们)(?:同你|与你|俩)?(?:一道|一同|一起)进去/.test(t))return false;
-      if(/(?:旧例不许进|不许你进|不得入内|门还锁着|关了门|尚未到|还没到)/.test(t))return false;
+      if(/(?:旧例不许进|不许你进|不得入内|门还锁着|关了门|尚未到|还没到|我.{0,8}等你.{0,6}(?:一起|一同|一道|再)进)/.test(t))return false;
+      const previous=recent[i-1];
+      const asked=previous?.who==='me'&&/(?:你|姐姐|妹妹|娘娘|主子|小主|嬷嬷)(?:便|就|先|且|只须|不妨|留|站|守|候|在){0,8}(?:门外|阶下|阶侧|门边|阶柱旁|廊下|外头)(?:替我|帮我|稍微|略|先|等|稍候|等候|等着|待|候|看|听|歇)/.test(previous.text||'');
+      // 「我就在这儿等」承接玩家当面提出的门外分工；没有那个提议时，「这儿」不等于门外。
+      if(asked&&/(?:我|奴婢|奴才|本宫)(?:便|就|先|只|仍|还|留|在|候){0,8}(?:这儿|这里|此处|这边)(?:替你|替您|为你|为您|先|且|略|候|等|守|稍候|看|听)/.test(t)&&!/(?:我偏不|我不等|不陪你等|不进去便|等门开)/.test(t))return true;
       if(/(?:我|奴婢|奴才)(?:便|就|只|会|仍|还)?在(?:这儿)?(?:门外|阶下|阶侧|门边|阶柱旁|廊下)[^。！？]{0,22}(?:等|守|站|听|看|你出来)|(?:退|留|立|站|倚)(?:回|在|到|着)?(?:门外|阶下|阶侧|阶柱旁|阶柱边)|(?:我|奴婢|奴才)不进去[^。！？]{0,14}(?:门外|阶下|外头)/.test(t))return true;
     }
     return false;
