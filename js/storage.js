@@ -412,6 +412,7 @@ function normalizeState(s){
   migrateNpcActivity(s.emperor);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);
+  healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];
   dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条
   if(!s.plotItemLinksV1){linkLegacyPlotItems(s);s.plotItemLinksV1=true}

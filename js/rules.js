@@ -608,6 +608,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   if(!state||!text)return false;
   const data=typeof text==='object'?text:null;
   const t=pendText(text).trim();if(!t)return false;
+  if(heirRiteTitleMatches(state,t))return false;
   if(state.openingRoute?.letterRulesSubmitted&&heqinCharterTask(text,state))return false;
   state.pending=state.pending||[];
   const exact=pendingExact(text);
@@ -892,7 +893,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
   for(const x of Array.isArray(arr)?arr:[]){
     const t=pendText(x).trim();
-    const rowKey=(x?.proxyGift||x?.allyVisit||x?.dialogueGift)&&x.id?x.id:t;
+    const rowKey=(x?.proxyGift||x?.allyVisit||x?.dialogueGift||isHeirRiteRow(x))&&x.id?x.id:t;
     if(!t||rows.has(rowKey))continue;
     rows.set(rowKey,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
@@ -935,6 +936,7 @@ function applyPendingPatch(patch){
   }
   for(const x of add){
     const text=pendText(x).trim();
+    if(heirRiteTitleMatches(state,text))continue; // 皇嗣礼仪由日程维护，模型不得补回旧待办。
     if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
     const item=pendingExact(x);
     const tracked=(state.pending||[]).some(row=>(row.dialogueTask||row.dialogueGift||row.allyVisit)&&pendingSimilar(pendText(row),text));
@@ -3538,7 +3540,7 @@ function factionInvitationReplyTopic(text){
 function factionInvitationReplyPending(s){
   return (s.pending||[]).some(row=>row.dialogueTask?.kind===FACTION_INVITATION_REPLY);
 }
-function dialogueTaskManaged(x){return !!(x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
+function dialogueTaskManaged(x){return !!(isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.who,...(ctx?.cast||[])].map(canonicalSceneWho).filter(Boolean));
   const turn=s.turn||0;
@@ -5641,6 +5643,76 @@ function heirGain(h,kind){
   if(Number(h.age)<3&&kind!=='bond')g=Math.min(g,1); // 太小的孩子只认习惯与陪伴
   return Math.max(1,Math.min(4,g));
 }
+const HEIR_RITE_CLOSE_FALLBACK='本次没有得到明确结果，差事未成，就此结案。';
+const heirRiteTitle=h=>`皇嗣${h.name}洗三与满月礼`;
+function isHeirRiteRow(item){return String(item?.id||'').startsWith('heir-rites:')}
+function heirRiteTitleMatches(s,text){
+  return /洗三|满月/.test(text)&&(s?.heirs||[]).some(h=>h?.rites&&heirRiteTitle(h)===text);
+}
+function syncHeirRitesRow(s,h){
+  const a=h.rites,id='heir-rites:'+h.id;
+  s.pending=s.pending||[];
+  const row=s.pending.find(x=>x.id===id);
+  if(a.cancelled||(a.washDone&&a.monthDone)){if(row)s.pending=s.pending.filter(x=>x!==row);return;}
+  const wash=!a.washDone, next=wash?'洗三礼':'满月礼', due=wash?a.washDue:a.monthDue;
+  const work={
+    note:(a.washDone?'洗三礼已行。':'洗三礼：'+turnDateLabel(a.washDue,s)+'。')+
+      (a.monthDone?'满月礼已行。':'满月礼：'+turnDateLabel(a.monthDue,s)+'。'),
+    next:(turnDateLabel(due,s)||'到时')+'由宫中按例行'+next+'，无需另行催办。',
+    due
+  };
+  if(row){row.t=heirRiteTitle(h);row.work=work;}
+  else s.pending.push({id,t:heirRiteTitle(h),createdTurn:h.birthTurn,touch:s.turn||0,work});
+}
+function planHeirRites(s,h,existing={}){
+  if(!h?.id||!Number.isInteger(h.birthTurn)||h.rites)return;
+  // 两旬制：出生后的首个游戏节点记洗三，隔一个月（两旬）记满月。
+  const now=Number(s.turn)||0;
+  const washDue=existing.wash&&!existing.washDone?Math.max(h.birthTurn+1,now+1):h.birthTurn+1;
+  const monthDue=existing.month&&!existing.monthDone?Math.max(h.birthTurn+2,(existing.washDone?now: Math.max(now,washDue))+1):h.birthTurn+2;
+  h.rites={washDue,monthDue,washDone:!!existing.washDone,monthDone:!!existing.monthDone};
+  syncHeirRitesRow(s,h);
+}
+function healHeirRites(s){
+  if(!Array.isArray(s.heirs)||!Array.isArray(s.pending))return;
+  const now=Number(s.turn)||0;
+  for(const h of s.heirs){
+    if(!h?.name||!h.id||h.legacy||!Number.isInteger(h.birthTurn)||h.birthTurn<0||h.birthTurn>now)continue;
+    const title=heirRiteTitle(h);
+    if(s.heirs.filter(x=>x?.name===h.name).length!==1)continue;
+    const legacy=s.pending.filter(x=>!isHeirRiteRow(x)&&pendText(x)===title);
+    const logs=(s.chronicle||[]).map(x=>String(x?.text||x||'')).filter(t=>t.startsWith('「'+title+'」'));
+    if(h.rites||legacy.length||(now-h.birthTurn<=6&&logs.some(t=>t==='「'+title+'」未成。'+HEIR_RITE_CLOSE_FALLBACK))){
+      s.pending=s.pending.filter(x=>!legacy.includes(x));
+      if(!h.rites){
+        const usable=[...legacy.map(row=>row.work?.note||row.note||''),...logs.map(t=>t.slice(title.length+2))].join('。');
+        const did=rite=>usable.split(/[。！？；，]/).some(t=>!/没|未|不曾|改日|打算|将|待|拟/.test(t)&&
+          (new RegExp('(?:已行|已办|办过|行过|举行了|办妥了)'+rite).test(t)||
+           new RegExp(rite+'(?:已行|已办|已成|已毕|礼成|如期举行)').test(t)));
+        planHeirRites(s,h,{wash:true,month:true,washDone:did('洗三礼?'),monthDone:did('满月礼?')});
+      }else syncHeirRitesRow(s,h);
+    }
+  }
+}
+function tickHeirRites(){
+  const now=state.turn||0;
+  for(const h of state.heirs||[]){
+    const a=h?.rites;if(!a||a.cancelled||(a.washDone&&a.monthDone))continue;
+    const publish=(kind,note)=>{
+      const line='皇嗣'+h.name+'：'+note;
+      if(state.npcs?.[h.name])npcLifeIssue(h.name,'皇嗣礼仪/'+kind,line);
+      else chronicleAdd(line);
+    };
+    if(h.dead||h.alive===false||npcStoryExit(state,h.name,state.npcs?.[h.name]||h)==='已故'){
+      a.cancelled=true;
+      publish('止',a.washDone?'尚未举行的满月礼停办。':a.monthDone?'尚未举行的洗三礼停办。':'尚未举行的洗三与满月礼停办。');
+    }else{
+      if(!a.washDone&&now>=a.washDue){a.washDone=true;publish('洗三','宫中依例行了洗三礼。')}
+      if(!a.monthDone&&now>=a.monthDue){a.monthDone=true;publish('满月','宫中依例行了满月礼。')}
+    }
+    syncHeirRitesRow(state,h);
+  }
+}
 function birthChild(report){
   const p=state.protagonist||{};
   const gender=Math.random()<0.5?'皇子':'皇女';
@@ -5685,7 +5757,7 @@ function birthChild(report){
   }
   state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
   state.chronicle.push({time:fmtTime(),text:`诞下${gender}${name}，生母${p.name}。`});
-  (state.pending=state.pending||[]).push({t:`皇嗣${name}洗三与满月礼`,touch:state.turn});
+  planHeirRites(state,heir);
   report.birth={name,gender,health:heir.health,weak,trait};
 }
 function resolveNight(prevTurn){
