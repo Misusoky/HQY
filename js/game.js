@@ -1426,6 +1426,7 @@ const Game={
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
       {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
+      {selector:'#hsIntrigue',title:'布局',text:'住处左边书桌旁就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
       {selector:'#hsSkills',title:'才艺修习',text:'从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
       {selector:'#hsMeal',title:'传膳',text:'传膳不消耗精力，能补回气力。吃食也有每旬次数限制。',close:sheetClose},
       {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
@@ -1434,7 +1435,7 @@ const Game={
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'人物谱只记你听说过或见过的人；此处还能查看宫中派系。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、宫人、邀请、眼线与装潢也在各栏。',close:sheetClose},
+      {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、宫人、邀请和装潢也在各栏。眼线、情报和把柄请到住处的「布局」查看。',close:sheetClose},
       {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
     ];
   },
