@@ -49,6 +49,47 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
   assert.equal(run("servantAffinity('晚晴')"),70);
 });
 
+test('差事名册显示可辨认的身份、兼差与当值；满员仍可查看人选',()=>{
+  const {run}=fixture();
+  run(`state.npcs.晚晴.servant.dowry=true;
+    state.npcs.晚晴.servant.skill='传话';
+    Game.servantAssignJob('晚晴','传话',true);
+    state.npcs.素心.servant.role='matron';state.npcs.素心.rank='掌事姑姑';
+    state.npcs.素心.servant.job='掌事';
+    state.npcs.素心.servant.skill='照管门户';`);
+  const html=run("UI.sheetDutyCouncil('传话')");
+  const open=html.slice(html.indexOf('传话 · 1/2'),html.indexOf('针线 · 0/1'));
+  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*当值[^]*擅长[^]*陪嫁[^]*传话[^]*另任 贴身[^]*>卸任</);
+  assert.match(open,/素心[^]*嬷嬷[^]*照管门户/);
+  const head=html.slice(html.indexOf('掌事 · 1/1'),html.indexOf('内库 · '));
+  assert.match(head,/data-id="晚晴"[^>]*data-duty-action="已满"/);
+  assert.match(head,/data-id="素心"[^>]*data-duty-action="卸任"/);
+});
+
+test('一次选中可查看宫谱档案，再点同一个人才能真正安排；换人不误派',()=>{
+  const {run,element}=fixture();
+  element('#sheetTitle').textContent='差事安排';
+  const selectedText={};
+  element('#dutySelected').querySelector=()=>selectedText;
+  element('#sheetBody').querySelectorAll=()=>[];
+  run(`const dutyBtn=(id,job='守门',action='领差')=>({dataset:{id,job,name:id,dutyAction:action}});
+    UI.chooseDutyPerson(dutyBtn('晚晴'));`);
+  assert.equal(run("servantHasJob(servantOf('晚晴'),'守门')"),false);
+  assert.equal(element('#dutySelected').hidden,false);
+  assert.equal(selectedText.textContent,'晚晴 · 守门');
+  run(`let details;UI.goSheet=(...args)=>{details=args}; UI.openDutyPerson()`);
+  assert.equal(run('details.join("/")'),'宫人详情/晚晴');
+  assert.match(run("UI.sheetStack=['差事安排'];UI.sheetServantDetail('晚晴')"),/返回差事安排/);
+  assert.match(run('UI.sheetDutyCouncil()'),/确认领差/);
+  run(`UI.chooseDutyPerson(dutyBtn('素心'));`);
+  assert.equal(run("servantJobCount('守门')"),0);
+  run(`UI.chooseDutyPerson(dutyBtn('素心'));`);
+  assert.equal(run("servantHasJob(servantOf('素心'),'守门')"),true);
+  assert.equal(run('UI._dutySelection'),null);
+  run(`UI.chooseDutyPerson(dutyBtn('素心','守门','卸任'));UI.chooseDutyPerson(dutyBtn('素心','守门','卸任'))`);
+  assert.equal(run("servantHasJob(servantOf('素心'),'守门')"),false);
+});
+
 test('旬中守门通报只读姓名，点见才进入原铺排且只开一次',()=>{
   const {run,element}=fixture();
   run("Game.servantAssignJob('晚晴','守门',true);Game.maybeIncomingVisit()");

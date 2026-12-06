@@ -277,19 +277,63 @@ const UI={
       <div class="sheet-note">贴身侍女 ${personal}／2 · 名册数值为好感，低于 ${SERVANT_BOND.disaffected} 才会离心。</div>
       ${rows.map(row).join('')}</div>`;
   },
+  dutyChoiceLabel(action,selected){
+    return selected&&action!=='已满'?'确认'+action:action;
+  },
+  chooseDutyPerson(btn){
+    if($('#sheetTitle').textContent!=='差事安排'||!btn?.dataset)return;
+    const {id,job,dutyAction,name}=btn.dataset;
+    if(!Object.hasOwn(SERVANT_JOBS,job)||job==='闲差'||!state.servantIds?.includes(id))return;
+    const sel=this._dutySelection;
+    if(sel?.id===id&&sel.job===job){
+      if(dutyAction==='已满'){toast('这个差事的名额已满');return}
+      if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+      this._dutySelection=null;
+      Game.servantAssignJob(id,job,true);
+      return;
+    }
+    this._dutySelection={id,job,name,action:dutyAction};
+    const body=$('#sheetBody');
+    for(const row of body.querySelectorAll('.duty-person')){
+      const chosen=row===btn;
+      row.classList.toggle('picked',chosen);
+      row.setAttribute('aria-pressed',String(chosen));
+      row.querySelector('.duty-person-action').textContent=this.dutyChoiceLabel(row.dataset.dutyAction,chosen);
+    }
+    const bar=$('#dutySelected');
+    bar.querySelector('.duty-selected-text').textContent=name+' · '+job;
+    bar.hidden=false;
+  },
+  openDutyPerson(){
+    const sel=this._dutySelection;
+    if(!sel||$('#sheetTitle').textContent!=='差事安排')return;
+    this.goSheet('宫人详情',sel.id);
+  },
   sheetDutyCouncil(openJob){
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n));
-    const head='<div class="sheet-note">一人可兼多项。点人名领差，再点一次卸任。</div>';
+    const sel=this._dutySelection;
+    const head='<div class="sheet-note">一人可兼多项。点一次选中，再点同一人确认安排或卸任。</div>';
     if(!rows.length)return head+'<div class="sheet-note">本宫尚无可调派的宫人。</div>';
-    return head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
+    const bar=`<div class="duty-selected" id="dutySelected" ${sel?'':'hidden'}><span class="duty-selected-text" aria-live="polite">${sel?esc(sel.name+' · '+sel.job):''}</span><button type="button" onclick="UI.openDutyPerson()">查看详情</button></div>`;
+    return bar+head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
       const people=rows.filter(({sv})=>job!=='贴身'||sv.role==='maid');
       const assigned=people.filter(({sv})=>servantHasJob(sv,job));
       const cap=SERVANT_JOBS[job].cap;
       const roster=people.map(({id,n,sv})=>{
         const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
-        return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}',true)">${esc(n.name||id)}${on?' · 当值':servantJobFit(sv,job)&&SERVANT_JOBS[job].skill?' · 擅长':''}</button>`;
+        const fit=!!SERVANT_JOBS[job].skill&&servantJobFit(sv,job);
+        const name=n.name||id,role=(SERVANT_ROLE_LABEL[sv.role]||'宫人')+(servantIsDowry(sv)?' · 陪嫁':'');
+        const otherJobs=servantJobs(sv).filter(j=>j!==job).join('、');
+        const detail=[role,sv.skill,otherJobs?'另任 '+otherJobs:''].filter(Boolean).join(' · ');
+        const action=on?'卸任':full?'已满':'领差';
+        const chosen=sel?.id===id&&sel.job===job;
+        return `<li><button type="button" class="duty-person${on?' on':''}${chosen?' picked':''}" aria-pressed="${chosen}" data-id="${escAttr(id)}" data-job="${job}" data-name="${escAttr(name)}" data-duty-action="${action}" onclick="UI.chooseDutyPerson(this)" onkeydown="if(event.repeat&&event.key==='Enter')event.preventDefault()">
+          ${avatarHtml(id,'duty-avatar')}
+          <span class="duty-person-main"><span class="duty-person-name">${esc(name)}${on?'<small>当值</small>':''}${fit?'<small>擅长</small>':''}</span>
+          <span class="duty-person-detail">${esc(detail)}</span></span>
+          <span class="duty-person-action${full?' full':''}">${this.dutyChoiceLabel(action,chosen)}</span></button></li>`;
       }).join('');
-      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details ${openJob===job?'open':''}><summary class="itemrow"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary><div class="servant-acts">${roster||'暂无合适人手'}</div></details></section>`;
+      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
     }).join('');
   },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
@@ -336,7 +380,8 @@ const UI={
     ].join('');
     const mem=(Array.isArray(n.memories)?n.memories:[]).slice(-6).reverse();
     const old=mem.length?`<div class="tl npc-timeline">${mem.map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div><div>${esc(m.text||'')}</div></div>`).join('')}</div>`:'<div class="sheet-note">尚无旧账。</div>';
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫人</button><div class="npcbody">
+    const backLabel=this.sheetStack.at(-1)==='差事安排'?'返回差事安排':'返回宫人';
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ ${backLabel}</button><div class="npcbody">
       ${section('overview','概况',overview)}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
@@ -1460,6 +1505,7 @@ const UI={
   /* 面板 */
   sheetStack:[],
   openSheet(name,tabEl){
+    if(name==='差事安排')this._dutySelection=null;
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁')Game.findHiddenFormulas();
