@@ -3022,21 +3022,34 @@ function fanFearDissolutionProof(s,ml){
   return Number.isFinite(start)&&(s.factions||[]).some(f=>f?.fearDissolution?.rival&&f.fearDissolution.at>=start);
 }
 
+function mlAttrFloor(label,need){
+  return {label,need,get:s=>mlAttr(s,label),disp:(have,min)=>label+' '+have+'／要求至少 '+min};
+}
+function mlHealthReq(){
+  const base=s=>Number(s.protagonist?.constitutionBase)||mlAttr(s,'体质');
+  return {label:'气血',need:5,dir:'low',get:s=>Math.max(0,base(s)-mlAttr(s,'体质')),
+    disp:(_,max,s)=>'气血 '+mlAttr(s,'体质')+'／根基 '+base(s)+'（最多差 '+max+'）'};
+}
+function mlArtReq(count,min){
+  return {label:'才艺',need:count,get:s=>mlSkillCount(s,min),
+    disp:(have,need)=>'至少 '+need+' 门才艺各达 '+min+'（现有 '+have+' 门）'};
+}
+
 const MAIN_LINES={
-  tong:{name:'白首同心',sub:'一心之途',call:'痴心人',finale:'愿得一心人，白首不相离',win:'帝宠 76、知心 72，并演完第五阶关目「一心」',cost:'他先是皇帝，才是你的；每一分偏宠，都要有人来讨。',buff:'帝心先偏你三分：初始宠爱 +20，知心 +10',longBuff:'长赐：帝宠每涨一次，额外 +1（每旬至多 +5）',
+  tong:{name:'白首同心',sub:'一心之途',call:'痴心人',finale:'愿得一心人，白首不相离',win:'宠爱至少 64、知心至少 60，并演完第五阶关目「一心」',cost:'他先是皇帝，才是你的；每一分偏宠，都要有人来讨。',buff:'帝心先偏你三分：初始宠爱 +20，知心 +10',longBuff:'长赐：帝宠每涨一次，额外 +1（每旬至多 +5）',
     stages:[
       {title:'入眼',
        goal:'他先得看见你，且看见的不是你的位份。',
-       reqs:[{label:'宠爱',need:32,get:s=>mlFavor(s)},
-             {label:'知心',need:8,get:s=>mlIntimacy(s)}],
+       reqs:[{label:'宠爱',need:30,get:s=>mlFavor(s)},
+             {label:'知心',need:12,get:s=>mlIntimacy(s)}],
        beat:{id:'remembered',text:'他主动记住你的一件小事，并在下一回提起'},
        slots:{block:'挡在他与后宫之间的人——例行的规矩、别人的牌子、他自己不肯多看一眼的性子',
               help:'肯替你递话的御前太监、看得见你的主位、一句恰到好处的引荐',
               twist:'一场雨、一件旧物、一次并不刻意的偶遇'}},
       {title:'知意',
        goal:'召见谢恩不算。得有一次像样的私下相处。',
-       reqs:[{label:'宠爱',need:44,get:s=>mlFavor(s)},
-             {label:'知心',need:24,get:s=>mlIntimacy(s)}],
+       reqs:[{label:'宠爱',need:40,get:s=>mlFavor(s)},
+             {label:'知心',need:22,get:s=>mlIntimacy(s)}],
        beat:{id:'private',text:'一次有内容的私下相处：谈的不是赏赐，也不是请安'},
        slots:{block:'宫里不许人有私情的那套规矩——言官、太后、中宫的耳报神',
               help:'肯替你们遮掩的人；一间能说话的偏阁；一个不必惊动六宫的由头',
@@ -3044,79 +3057,70 @@ const MAIN_LINES={
       {title:'交心',
        goal:'他要能听你说一句不顺从的话，而这句话没有把你推远。',
        reqs:[{label:'宠爱',need:48,get:s=>mlFavor(s)},
-             {label:'知心',need:40,get:s=>mlIntimacy(s)}],
+             {label:'知心',need:34,get:s=>mlIntimacy(s)}],
        beat:{id:'dissent',text:'你敢对他说一句逆着他意思的话，他没有走'},
        slots:{block:'你们之间真正的那道坎——他的身份、你的处境、一个不能提的名字',
               help:'一次只有两个人在场的时机；一件你们都放在心上过的事',
               twist:'前朝出事、故人旧事、一场病、一封不该到的信'}},
       {title:'独钟',
        goal:'他得为你破一次例，并且自己担下代价。',
-       reqs:[{label:'宠爱',need:60,get:s=>mlFavor(s)},
-             {label:'知心',need:56,get:s=>mlIntimacy(s)}],
+       reqs:[{label:'宠爱',need:56,get:s=>mlFavor(s)},
+             {label:'知心',need:46,get:s=>mlIntimacy(s)}],
        beat:{id:'exception',text:'他为你破例一次，并为此受了阻力或代价'},
        slots:{block:'不许他偏心的所有东西——祖制、言官、太后、其余妃嫔的眼睛',
               help:'一个非他不可的时刻；他自己愿意认下的那份私心',
               twist:'一次该按规矩办却办不下去的事；一场你被推到风口上的危机'}},
       {title:'一心',
        goal:'把最后一句话说出口。要的不是名分，是一个回答。',
-       reqs:[{label:'宠爱',need:76,get:s=>mlFavor(s)},
-             {label:'知心',need:72,get:s=>mlIntimacy(s)}],
+       reqs:[{label:'宠爱',need:64,get:s=>mlFavor(s)},
+             {label:'知心',need:60,get:s=>mlIntimacy(s)}],
        beat:{id:'vow',text:'把那句“愿得一心人”说出口，并得到他的回答'},
        slots:{block:'最后横在中间的东西——他的身份、你的位份、一个更大的局',
               help:'这些年你们一起攒下的每一件小事；他自己心里那点不肯认的软',
               twist:'一个只有你们两个人在场的夜晚；一件旧物；一次几乎失去'}}
     ]},
-  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'三才均不低于 52、极差不超过 24、三门才艺达 60、无仇恨≥50 者，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
+  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、才华各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
     stages:[
       {title:'立身',
        goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
-       reqs:[{label:'三才底线',need:44,dir:'low',unit:'',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
-              disp:(have,need)=>`三才最低 ${have}（不低于 ${need}）`},
-             {label:'气血',need:5,dir:'low',text:'气血距根基不超过 5，或已达根基',get:s=>Math.max(0,(Number((s.protagonist||{}).constitutionBase)||mlAttr(s,'体质'))-mlAttr(s,'体质'))}],
+       reqs:[mlHealthReq()],
        beat:{id:'home',text:'把住处与身边人理顺：谁管什么、哪里能藏东西、门口几道手'},
        slots:{block:'宫里对新人的轻慢与盘剥——份例短、人手懒、住得偏',
               help:'掌事姑姑、两个宫女、一个肯多说一句的旧仆',
               twist:'一场雨、一次份例差错、一个偷懒的下人'}},
       {title:'结善',
        goal:'不求人人喜欢你，只求没有人非踩你一脚不可。',
-       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,50),unit:'人'},
+       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,50),disp:(have,need)=>'好感至少 50 的妃嫔：现有 '+have+' 人／要求 '+need+' 人'},
              {label:'结怨',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,40),
               disp:(have)=>`仇恨≥40 的人 ${have}（须为 0）`}],
        beat:{id:'grudge',text:'主动化解一次小怨：赔礼、递梯子、或把话说开'},
        slots:{block:'记着你小错的人；看你不顺眼却还不至于下手的同侪',
               help:'一场可以递梯子的宴；一个能替你说话的人',
               twist:'一件被误传的小事；一份送错的东西'}},
-      {title:'四艺',
-       goal:'要有一样能拿得出手的东西，让人挑不出错处。',
-       reqs:[{label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,50),disp:(have)=>`三门才艺达 50（现有 ${have} 门）`},
-             {label:'忌惮',need:48,get:s=>mlAttr(s,'忌惮')}],
+      {title:'修艺',
+       goal:'练出几样真能拿得出手的本领。',
+       reqs:[mlArtReq(4,50)],
        beat:{id:'grace',text:'一次不争输赢、却得了体面的露脸：献艺、抄经、侍疾、替人补台皆可'},
        slots:{block:'抢你风头的人；一场非要分出高下的比较',
               help:'良师、一间安静的屋子、一件拿得出手的旧物',
               twist:'节宴、太后点人、一幅字一件事被人记住'}},
       {title:'持盈',
        goal:'最难的不是往上走，是有人出手时全身而退。',
-       reqs:[{label:'均衡',need:48,dir:'low',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
-              disp:(have)=>`三才最低 ${have}（须不低于 48）`},
-             {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
-             {label:'宠爱',need:36,get:s=>mlFavor(s)}],
+       reqs:[mlAttrFloor('外貌',66),mlAttrFloor('才华',66)],
        beat:{id:'storm',text:'有人明着对你出手，你全身而退，且没把谁逼到绝路'},
        slots:{block:'这一次真的冲你来的那双手——暗流、构陷、当众难堪',
               help:'你自己攒下的眼线、人证、退路',
               twist:'一件恰好留在你手里的东西；一个不肯作证的人'}},
       {title:'岁安',
        goal:'走到这里，你想要的不是赢，是没有人再敢动你。',
-       reqs:[{label:'三才',need:52,dir:'low',get:s=>Math.min.apply(null,ATTR3.map(k=>mlAttr(s,k))),
-              disp:(have)=>`三才最低 ${have}（须不低于 52）`},
-             {label:'极差',need:24,dir:'low',get:s=>mlSpread(s),disp:(have,need)=>`最高最低差 ${have}（须不超过 ${need}）`},
-             {label:'才艺',need:3,unit:'门',get:s=>mlSkillCount(s,60),disp:(have)=>`三门才艺达 60（现有 ${have} 门）`},
-             {label:'死敌',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,50),disp:(have)=>`仇恨≥50 的人 ${have}（须为 0）`}],
+       reqs:[mlAttrFloor('外貌',72),mlAttrFloor('才华',72),mlHealthReq(),mlArtReq(6,60),
+             {label:'死敌',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,50),disp:(have)=>'仇恨达到 50 的人：现有 '+have+' 人／要求 0 人'}],
        beat:{id:'safe',text:'一场几乎让你失去一切、最终站住的劫'},
        slots:{block:'最后一波要把你按下去的人——旧怨、派系、前朝的风向',
               help:'这些年你留过的每一条退路、每一个人情',
               twist:'一场大病、一次宫变风声、一件旧案翻出来'}}
     ]},
-  fan:{name:'翻手为云',sub:'执柄之途',call:'执柄人',finale:'宫务在手，六宫再无一系与你相抗',win:'位至从二品、掌份例核查权、无仍在施压的派系，并在六宫面前定下宫务',cost:'你每接过一项差事，就有人想把它夺回去。',buff:'积分 +100，忌惮 +5',longBuff:'长赐：每完成一件任务，额外 +10 积分',
+  fan:{name:'翻手为云',sub:'执柄之途',call:'执柄人',finale:'宫务在手，六宫再无一系与你相抗',win:'位至正三品（妃）或以上、掌份例核查权、无仍在施压的派系，并在六宫面前定下宫务',cost:'你每接过一项差事，就有人想把它夺回去。',buff:'积分 +100，忌惮 +5',longBuff:'长赐：每完成一件任务，额外 +10 积分',
     stages:[
       {title:'立威',
        goal:'先让人怕你。敬可以装，怕装不出来。',
@@ -3130,7 +3134,7 @@ const MAIN_LINES={
        goal:'拆掉对手的一道助力，让她知道这回伸手要付代价。',
        reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number(!!fanCaseProof(s,ml)||fanFearDissolutionProof(s,ml)||
           mlFanRivals(s).length<Number(ml.fanBase??mlFanRivals(s).length))},
-             {label:'忌惮',need:52,get:s=>mlAttr(s,'忌惮')}],
+             {label:'忌惮',need:42,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'purge',text:'迫使对手撤下一名经手人、一次发难，或退出争斗'},
        slots:{block:'你要动的那个人，与她身后的派系、娘家、旧恩',
               help:'把柄、眼线、一个愿意替你办脏事的人',
@@ -3140,7 +3144,7 @@ const MAIN_LINES={
        reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
               disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
              {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人'},
-             {label:'忌惮',need:56,get:s=>mlAttr(s,'忌惮')}],
+             {label:'忌惮',need:50,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
        slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
               help:'一个够得着的位子、一次派系内部的裂缝、一份足够重的人情',
@@ -3148,7 +3152,7 @@ const MAIN_LINES={
       {title:'清宫',
        goal:'把内务府的一桩差事握在自己手里。',
        reqs:[{label:'份例核查权',need:1,text:'掌握份例核查权',get:s=>Number(!!s.palaceOffice&&!s.palaceOffice.suspended)},
-             {label:'忌惮',need:60,get:s=>mlAttr(s,'忌惮')}],
+             {label:'忌惮',need:58,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'cull',text:'当众对清一桩份例旧账，接手或保住份例核查'},
        slots:{block:'想夺回核查差事的经手人与背后的派系',
               help:'你这一系的刀、御前的默许、一桩足够大的罪证',
@@ -3156,7 +3160,7 @@ const MAIN_LINES={
       {title:'独掌',
        goal:'让最后一个还在发难的派系退让，在六宫站稳。',
        reqs:[{label:'仍在施压的派系',need:0,dir:'low',unit:'系',get:s=>fanHostileFactions(s).length},
-             {label:'位份',need:22,text:'至从二品（四妃）',get:s=>mlRankNow(s)},
+             {label:'位份',need:rankScoreOf('妃'),text:'位份达到正三品（妃）或以上',get:s=>mlRankNow(s)},
              {label:'份例核查权',need:1,text:'掌握份例核查权',get:s=>Number(!!s.palaceOffice&&!s.palaceOffice.suspended)}],
        beat:{id:'cloud',text:'在六宫面前定下宫务安排，最后一个敌对派系退让或承认安排'},
        slots:{block:'最后一个不肯让出宫务的派系；帝与太后要听明白你的安排',
@@ -3174,7 +3178,7 @@ function mlStageCheck(s,ml){
     let have=0;try{have=Number(r.get(s,ml))||0}catch(e){have=0}
     const need=(typeof r.need==='function')?(Number(r.need(s,ml))||0):r.need; // 门槛可随开局人数浮动（翻手为云·剪羽）
     const ok=(r.dir==='low')?(have<=need):(have>=need);
-    const body=r.disp?r.disp(have,need):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
+    const body=r.disp?r.disp(have,need,s):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
     return {label:r.label,have,need,ok,dir:r.dir||'high',text:body+(ok?' ✓':'')};
   });
   const caseProof=ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
@@ -3430,9 +3434,9 @@ function mainLineAfterSettle(){
   if(!c)return;
   if(ml.forcePass){
     ml.forcePass=false;
-    // 翻手为云的终局不接受“考场代过”：位份、宫权或派系条件不足，这一阶就不算完
-    if(ml.id==='fan'&&ml.stage===c.def.stages.length&&!c.all){
-      chronicleAdd('命途「翻手为云」：这一关赢了，终局的位份、宫权或派系条件仍未齐。');
+    // 旧档的命途考仍可作关目凭据，但不替代终局的数值与状态条件。
+    if(ml.stage===c.def.stages.length&&!c.all){
+      chronicleAdd('命途「'+c.def.name+'」：这一关赢了，终局条件仍未齐。');
       mainLineSync();return;
     }
     mainLineAdvance();return;

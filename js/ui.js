@@ -665,7 +665,7 @@ const UI={
       4:'当众对证可以接掌份例核查。此前做成的公开结案也算。'};
     const finalSteps=check?.reqs.filter(r=>!r.ok).map(r=>({
       '仍在施压的派系':'让仍在施压的派系撤手',
-      '位份':'晋至从二品',
+      '位份':'晋至正三品（妃）',
       '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
     })[r.label]).filter(Boolean);
     const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
