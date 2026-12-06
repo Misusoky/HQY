@@ -417,6 +417,12 @@ body.guide-active #toast{z-index:99}
 /* 设置/存档 */
 .restmodal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:var(--scrim);padding:clamp(12px,4vw,32px)}
 .restmodal.on{display:flex}
+@media(prefers-reduced-motion:no-preference){
+  .duty-intro.on{animation:palace-news-veil .22s ease-out both}
+  .duty-intro.on .rm-card{animation:palace-news-open .34s ease-out both}
+  #dutyIntro.on .rm-card{animation:duty-council-intro .72s ease-in-out both}
+}
+@keyframes duty-council-intro{0%{opacity:0;transform:translateY(5px)}40%,78%{opacity:1;transform:none}100%{opacity:.55;transform:none}}
 .rm-card{position:relative;background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:clamp(16px,4vw,24px);max-width:400px;width:100%;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);display:flex;flex-direction:column}
 /* 签条式标题：名前一枚小朱砂方块 */
 .rm-title{font-size:20px;letter-spacing:.08em;text-align:center;flex:none;padding-bottom:10px;border-bottom:1px solid var(--line)}

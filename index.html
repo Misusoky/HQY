@@ -302,6 +302,19 @@
   <div class="guide-count num" id="guideCount"></div>
 </div>
 <!-- 事发弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
+<div class="restmodal duty-intro" id="dutyIntro" aria-hidden="true">
+  <div class="rm-card"><div class="rm-body">你把殿中众人叫至身前，众人依次站定，等你吩咐。</div></div>
+</div>
+<div class="restmodal duty-intro" id="visitGateModal" role="dialog" aria-modal="true" aria-labelledby="visitGateTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="visitGateTitle">有客来访</div>
+    <div class="rm-body" id="visitGateBody"></div>
+    <div class="rm-ops">
+      <button class="btn btn-line" onclick="Game.answerGateVisit(false)">不见</button>
+      <button class="btn btn-primary" onclick="Game.answerGateVisit(true)">见</button>
+    </div>
+  </div>
+</div>
 <div class="restmodal" id="incidentModal">
   <div class="rm-card">
     <div class="rm-title" id="incTitle">事发</div>

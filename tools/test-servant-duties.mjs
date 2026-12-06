@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const timers=[];
+  const nodes={};
+  const element=id=>nodes[id]??=(function(){
+    const names=new Set();
+    return {textContent:'',innerHTML:'',style:{},querySelector(){return null},classList:{
+      add:k=>names.add(k),remove:k=>names.delete(k),contains:k=>names.has(k)
+    }};
+  })();
+  const env=vm.createContext({console,document:{addEventListener(){},documentElement:{dataset:{}},querySelector:element,getElementById:id=>element('#'+id),querySelectorAll:()=>[]},
+    window:{addEventListener(){}},localStorage:{getItem(){return null}},location:{search:''},navigator:{},setTimeout:fn=>{timers.push(fn)},clearTimeout(){}});
+  for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),env);
+  const run=code=>vm.runInContext(code,env);
+  run(`state={turn:8,energy:70,time:{era:'绍兴',year:1,month:5,xun:'上旬'},world:{},protagonist:{name:'闻人令仪',rank:'答应',attributes:{}},
+    npcs:{晚晴:{name:'晚晴',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:70}},素心:{name:'素心',rank:'宫女',servant:{role:'maid',job:'闲差',loyalty:50}},
+      周才人:{name:'周才人',rank:'才人',known:true}},servantIds:['晚晴','素心'],relationships:{周才人:{type:'好感',value:34}}};
+    phase='FOCUS_SELECT'; var notices=[],calls=[],opened=[];
+    UI.updateStatusbar=()=>{}; UI.renderSheet=()=>{}; UI.openSheet=n=>opened.push(n);
+    syncActionState=()=>{}; toast=t=>notices.push(t);
+    Game.round1=(...a)=>calls.push(a); Game.leavePlace=()=>{};
+    rankLadder=()=>({windowOpen:false}); Math.random=()=>0;
+    pickIncomingVisitor=()=>({id:'周才人',kind:'consort',reason:'来还书'});`);
+  return {run,timers,element};
+}
+
+test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤任不动其他岗位',()=>{
+  const {run,timers,element}=fixture();
+  run("Game._place='courtyard'; Game.renderPlaceActs()");
+  assert.match(element('#placeActs').innerHTML,/>差事</);
+  run("Game.placeAct(PLACES.courtyard.acts.findIndex(a=>a.label==='差事'))");
+  assert.equal(element('#dutyIntro').classList.contains('on'),true);
+  assert.equal(run('opened.length'),0);
+  timers.pop()();
+  assert.equal(run('opened[0]'),'差事安排');
+  run("Game.servantAssignJob('晚晴','守门',true);Game.servantAssignJob('晚晴','传话',true)");
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、传话');
+  assert.equal(run("servantJobPower('守门')"),1);
+  assert.match(run("UI.sheetDutyCouncil('守门')"),/守门 · 1\/2/);
+  run("state=normalizeState(JSON.parse(JSON.stringify(state)))");
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、传话');
+  run("Game.servantAssignJob('晚晴','守门',true)");
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、传话');
+  assert.equal(run("servantJobCount('守门')"),0);
+  assert.equal(run("servantLoyalty('晚晴')"),70);
+});
+
+test('旬中守门通报只读姓名，点见才进入原铺排且只开一次',()=>{
+  const {run,element}=fixture();
+  run("Game.servantAssignJob('晚晴','守门',true);Game.maybeIncomingVisit()");
+  assert.equal(element('#visitGateBody').textContent,'晚晴来报：周才人在门外求见。');
+  assert.equal(run('calls.length'),0);
+  run('Game.answerGateVisit(true);Game.answerGateVisit(true)');
+  assert.equal(run('calls.length'),1);
+  assert.equal(run('calls[0][3].whoHint'),'周才人');
+  assert.equal(run("relNumOf('周才人')"),34);
+});
+
+test('不见使好感掉一点，不生成剧情、不扣精力，同旬不二次扣；空岗维持旧流程',()=>{
+  const {run}=fixture();
+  run("Game.servantAssignJob('晚晴','守门',true);Game.maybeIncomingVisit();Game.answerGateVisit(false);Game.answerGateVisit(false);");
+  assert.equal(run("relNumOf('周才人')"),33);
+  assert.equal(run('state.energy'),70);
+  assert.equal(run('calls.length'),0);
+  assert.equal(run('Game.maybeIncomingVisit()'),false);
+  run("state.turn++;Game.servantAssignJob('晚晴','守门',true);Game.maybeIncomingVisit()");
+  assert.equal(run('calls.length'),1);
+});
+
+function dawn(run){
+  run(`state.npcLife={turn:state.turn};Game._runNpcLife=()=>opened.push('暗账续办');
+    schemeTick=()=>[];adjudicatePlots=()=>({stale:[],pendStale:[],schemeFire:[]});openingWooActive=()=>false;
+    pickConsortVisitor=()=>({id:'周才人',reason:'来还书'});Game.servantAssignJob('晚晴','守门',true);Game._xunStartPop();`);
+}
+test('旬首访客也先通报，不见后仍继续旬首其他处理',()=>{
+  const {run,element}=fixture();
+  dawn(run);
+  assert.equal(element('#visitGateModal').classList.contains('on'),true);
+  assert.equal(run('calls.length'),0);
+  run('Game.answerGateVisit(false)');
+  assert.equal(run("relNumOf('周才人')"),33);
+  assert.equal(run('calls.length'),0);
+  assert.equal(run('opened.at(-1)'),'暗账续办');
+});
+test('旬首准见才把来客交给原铺排',()=>{
+  const {run}=fixture();
+  dawn(run);
+  run('Game.answerGateVisit(true)');
+  assert.equal(run('calls.length'),1);
+  assert.match(run('calls[0][0]'),/周才人主动登门/);
+});

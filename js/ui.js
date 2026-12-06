@@ -268,7 +268,7 @@ const UI={
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
-        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(r.sv.job)}</span></span>
+        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(servantJobLabel(r.sv))}</span></span>
         <span class="nr-rel"><span class="relpill ${pill}">${esc(servantTier(v))}</span><span class="rel-v num">${v}</span></span>
       </button>`;
     };
@@ -276,6 +276,21 @@ const UI={
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
       <div class="sheet-note">贴身侍女 ${personal}／2</div>
       ${rows.map(row).join('')}</div>`;
+  },
+  sheetDutyCouncil(openJob){
+    const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n));
+    const head='<div class="sheet-note">一人可兼多项。点人名领差，再点一次卸任。</div>';
+    if(!rows.length)return head+'<div class="sheet-note">本宫尚无可调派的宫人。</div>';
+    return head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
+      const people=rows.filter(({sv})=>job!=='贴身'||sv.role==='maid');
+      const assigned=people.filter(({sv})=>servantHasJob(sv,job));
+      const cap=SERVANT_JOBS[job].cap;
+      const roster=people.map(({id,n,sv})=>{
+        const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
+        return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}',true)">${esc(n.name||id)}${on?' · 当值':servantJobFit(sv,job)&&SERVANT_JOBS[job].skill?' · 擅长':''}</button>`;
+      }).join('');
+      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details ${openJob===job?'open':''}><summary class="itemrow"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary><div class="servant-acts">${roster||'暂无合适人手'}</div></details></section>`;
+    }).join('');
   },
   sheetServantDetail(id){ // 单个宫人：差事、忠心、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
@@ -290,17 +305,15 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
-        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
+        <div class="nd-rk">${esc(role)} · ${esc(servantJobLabel(sv))}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
         ${this.meter('忠心',bond,tone(bond),servantTier(bond))}
         ${this.meter('好感',relNumOf(id)??0,tone(relNumOf(id)??0))}
         ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
-      if(job==='掌事')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">掌事</button>`;
-      if(job==='闲差')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">闲差</button>`;
-      const others=servantJobCount(job)-(sv.job===job?1:0);
-      const full=others>=SERVANT_JOBS[job].cap;
-      return `<button class="minibtn ${sv.job===job?'on':''}" ${full?'disabled':''} data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
+      const on=servantHasJob(sv,job);
+      const full=!on&&job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap;
+      return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
     }).join('');
     const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc(sv.skill||'—')}</span></div>
       <div class="servant-acts">${jobBtns}</div>
@@ -1476,6 +1489,7 @@ const UI={
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
+    else if(name==='差事安排')B.innerHTML=this.sheetDutyCouncil(param);
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);

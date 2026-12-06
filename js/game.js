@@ -1882,6 +1882,17 @@ const Game={
     if(key==='blackMarket')return `url("assets/scenes/black-market.jpg"), linear-gradient(rgba(20,24,28,.52),rgba(20,24,28,.52)), url("${file}")`;
     return file?`url("${file}")`:'';
   },
+  openDutyCouncil(){
+    if(phase!=='FOCUS_SELECT'||this._place!=='courtyard'||this._dutyCouncil)return;
+    const el=$('#dutyIntro'),start=state;
+    if(!el)return;
+    this._dutyCouncil=true;
+    el.classList.add('on');
+    setTimeout(()=>{
+      this._dutyCouncil=false;el.classList.remove('on');
+      if(state===start&&phase==='FOCUS_SELECT'&&this._place==='courtyard')UI.openSheet('差事安排');
+    },720);
+  },
   renderPlaceActs(){
     const p=PLACES[this._place];if(!p)return;
     const energy=Math.round(state&&state.energy!=null?state.energy:ENERGY_MAX);
@@ -2339,22 +2350,22 @@ const Game={
     if(!added.length){toast('内务府一时拨不出人来');return}
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫务');
   },
-  servantAssignJob(id,job){ // 调职：不耗精力，当旬可改；掌事只留一个
+  servantAssignJob(id,job,fromCouncil=false){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||!state.servantIds?.includes(id)||sv.status==='已遣出'||!Object.hasOwn(SERVANT_JOBS,job)||sv.job===job)return;
+    const n=state.npcs?.[id],sv=n?.servant;
+    if(!sv||!state.servantIds?.includes(id)||sv.status==='已遣出'||npcStoryExit(state,id,n)||!Object.hasOwn(SERVANT_JOBS,job))return;
     if(job==='贴身'&&sv.role!=='maid'){toast('贴身差事只可交给侍女');return}
-    if(job==='掌事'){
-      for(const r of servantRows())if(r.sv.job==='掌事'&&r.id!==id)r.sv.job='闲差';
-    }else if(job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap){
-      toast(job==='贴身'?'贴身侍女最多两名':'这个差事已经有人了');return;
+    const before=servantJobs(sv),unassign=before.includes(job);
+    if(job!=='闲差'&&!unassign&&servantJobCount(job)>=SERVANT_JOBS[job].cap){
+      toast(job==='贴身'?'贴身侍女最多两名':'这个差事的名额已满');return;
     }
-    const personalChange=job==='贴身'||sv.job==='贴身';
-    sv.job=job;
-    if(!personalChange)setServantLoyalty(id,servantLoyalty(id)+(servantJobFit(sv,job)?2:-1));
+    const jobs=job==='闲差'?[]:unassign?before.filter(j=>j!==job):[...before,job];
+    servantWriteJobs(sv,jobs);
     sv.lastTouch=state.turn;syncServantMaids();
-    syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`${n.name||id}改当${job}`,2400);
+    syncActionState();UI.updateStatusbar();
+    if(fromCouncil)UI.renderSheet('差事安排',job,true);
+    else UI.renderSheet('宫人详情',id);
+    toast((n.name||id)+(job==='闲差'?'暂列闲差':unassign?'卸下'+job:'领下'+job),1800);
   },
   servantReward(id,amount){ // 赏银：一旬一回，忠心按档加
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -2429,7 +2440,7 @@ const Game={
     const name=n.name||id;
     const msg=sv.mole&&sv.mole.known?`${name}已被别宫收买，仍要发落出宫？`:`将${name}发落出宫？本宫会少一个当差的人。`;
     if(!confirm(msg))return;
-    sv.status='已遣出';sv.job='';
+    sv.status='已遣出';sv.job='';delete sv.extraJobs;
     state.servantIds=(state.servantIds||[]).filter(x=>x!==id);
     syncServantMaids(state);
     n.known=true;
@@ -2861,27 +2872,45 @@ const Game={
     }
     if(woo&&state.openingWoo)state.openingWoo.done=true;
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
-    if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!fest&&!dueNow.length){
-      this._runNpcLife();
-      return;
-    }
-    const items=fest?'':[...adj.stale.map(p=>`「${p.title}」`),...adj.pendStale.map(x=>pendText(x))].join('；');
-    let msg=`第${xunNo()}旬旬首：`;
-    if(fest)msg+=`本旬逢固定节宴「${fest.name}」（${fest.scale}，${festWhen(fest)}必至），宴照常开、照常散。`;
-    if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），给两项应对选项；了结、改写期限或作废都须回写 statePatch.plots。`;
-    if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
-    if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；给两项应对选项，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${fest?'发难就摆在宴上，宴席同时是本场舞台。':''}`;
-    if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
-    if(visitHit)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
-    if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
-    if(fest)msg+=`以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。${dueNow.length?'上面列的事不在宴上了结，留待旬首另行处置。':''}`;
-    msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、事发、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
-    if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
-    if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
-    else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
-    else msg+='玩家点「结束对话」后统一结算本旬；';
-    const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
-    this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+    let emperorAtGate=false;
+    const proceed=()=>{
+      if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!fest&&!dueNow.length){
+        this._runNpcLife();
+        return;
+      }
+      const items=fest?'':[...adj.stale.map(p=>`「${p.title}」`),...adj.pendStale.map(x=>pendText(x))].join('；');
+      let msg=`第${xunNo()}旬旬首：`;
+      if(fest)msg+=`本旬逢固定节宴「${fest.name}」（${fest.scale}，${festWhen(fest)}必至），宴照常开、照常散。`;
+      if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），给两项应对选项；了结、改写期限或作废都须回写 statePatch.plots。`;
+      if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
+      if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；给两项应对选项，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${fest?'发难就摆在宴上，宴席同时是本场舞台。':''}`;
+      if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
+      if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
+      if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
+      if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
+      if(fest)msg+=`以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。${dueNow.length?'上面列的事不在宴上了结，留待旬首另行处置。':''}`;
+      msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、事发、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
+      if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
+      if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
+      else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
+      else msg+='玩家点「结束对话」后统一结算本旬；';
+      const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
+      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+    };
+    const consortGate=()=>{
+      if(npcVisit&&this.offerGateVisit(npcVisit.id,yes=>{
+        if(!yes)npcVisit=null;
+        proceed();
+      }))return;
+      proceed();
+    };
+    // 真实登门才过门房；帝低恩宠时的旬首召见/偶逢不改成自家来客。
+    if(visitHit&&favor>=60&&this.offerGateVisit(emperorKey(),yes=>{
+      emperorAtGate=yes;
+      if(!yes)visitHit=false;
+      consortGate();
+    }))return;
+    consortGate();
   },
   seekPromotion(){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
     if(!state||phase!=='FOCUS_SELECT'||this._questOpen||$('#palaceNewsModal').classList.contains('on'))return;
@@ -5498,6 +5527,37 @@ const Game={
       UI.actResult(`相邀 · ${name}`,inviteRefusalText(who),[]); // 写好的回绝，不调模型
     }
   },
+  offerGateVisit(who,next){
+    const guard=servantGateReporter(state);
+    if(!guard||!who||phase!=='FOCUS_SELECT'||this._visitGate)return false;
+    const el=$('#visitGateModal'),body=$('#visitGateBody');
+    if(!el||!body)return false;
+    const name=UI.isEmperorId(who)?'皇上':dispName(who);
+    this._visitGate={who,name,next,save:state,turn:state.turn};
+    phase='VISIT_GATE';
+    body.textContent=guard+'来报：'+name+'在门外求见。';
+    el.classList.add('on');
+    el.querySelector?.('button')?.focus();
+    return true;
+  },
+  answerGateVisit(accept){
+    const visit=this._visitGate;
+    if(!visit||phase!=='VISIT_GATE')return;
+    this._visitGate=null;
+    $('#visitGateModal').classList.remove('on');
+    phase='FOCUS_SELECT';
+    if(state!==visit.save||state.turn!==visit.turn)return;
+    if(accept){visit.next(true);return}
+    const who=UI.isEmperorId(visit.who)?emperorKey():giftRelationKey(visit.who);
+    const hate=relIsHatred(who),before=relNumOf(who)??0;
+    const after=hate?Math.min(100,before+1):Math.max(UI.isEmperorId(who)?0:-100,before-1);
+    relSetNum(who,after);
+    const change=after===before?'关系已到界限':hate?'仇恨 +1':UI.isEmperorId(who)?'宠爱 −1':'好感 −1';
+    chronicleAdd('婉拒'+visit.name+'来访：'+change+'。');
+    syncActionState();UI.updateStatusbar();
+    toast(visit.name+' · '+change,2400);
+    visit.next(false);
+  },
   maybeIncomingVisit(){ // 旬中来客：每次行动收尾掷一回（本旬尚无戏、尚未来客），越到后半晌越容易有人找上门
     if(!state||phase!=='FOCUS_SELECT')return false;
     if(sceneCtx||currentEvent)return false;
@@ -5522,8 +5582,12 @@ const Game={
     const where=this.homeLocation()||'本宫住处';
     const errand=v.reasonKind==='errand';
     const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），给两项有依据的接话选项后停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：须写出他为什么此刻来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':(errand?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细，也不必留出什么大用。':'她是主动登门，须有实际来意（消息、请托、试探、赔礼或结盟），不得写成恰好路过；肯不肯说、说到几分，按交情与性情来。')}来客不占精力，也不要写成主控另行出门。`;
-    this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上
-    this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,whoHint:isEmp?'皇帝':v.id});
+    const play=yes=>{
+      if(!yes)return;
+      this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上
+      this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,whoHint:isEmp?'皇帝':v.id});
+    };
+    if(!this.offerGateVisit(v.id,play))play(true);
     return true;
   },
   handleCallErr(e){
@@ -5559,6 +5623,7 @@ const Game={
   escapeStuck(){ // 脱离卡死：中止请求、清掉所有临时界面，退回本旬起点
     const before=state;
     this._clearPalaceNewsDisplay();
+    this._visitGate=null;$('#visitGateModal')?.classList.remove('on');$('#dutyIntro')?.classList.remove('on');
     cancelInFlight(); // 晚到的模型回复一律作废
     Game._dawnPending=false;Game._chamberReport=null;Game._questOpen=false;Game._questNotice=null;Game._questQueue=[];Game._questWait?.disconnect();Game._questWait=null;Game._pendingXunPop=false;Game._pregPending=false;Game._pregReport=null;this._xunSupply=false;
     UI.hideBusy();
