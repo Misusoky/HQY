@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const els=new Map(),get=id=>{
+    if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',scrollTop:0,scrollHeight:0,focus(){},
+      classList:{add(){},remove(){},toggle(){},contains(){return false}}});
+    return els.get(id);
+  };
+  const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
+    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  const run=code=>vm.runInContext(code,ctx);
+  for(const name of ['content','rules','storage','model','ui','game']){
+    const file='js/'+name+'.js';
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  run(`
+    state={turn:4,time:{year:1,month:3,xun:'上旬',era:'景和'},world:{emperor:{name:'周景明'}},emperor:{},
+      protagonist:{name:'闻人令仪',rank:'妃',attributes:{忌惮:65},skills:{}},
+      npcs:{闻采女:{name:'闻采女',realName:'闻人若宁',rank:'采女',known:true,favor:32,fear:16,profile:{traits:['风趣']}},
+        赵更衣:{name:'赵更衣',rank:'更衣',known:true},沈美人:{name:'沈美人',rank:'美人',known:true,fear:18,faction:'披香殿一系'}, 王贵妃:{name:'王贵妃',rank:'贵妃',known:true,fear:65,faction:'披香殿一系'},皇帝:{name:'皇帝',rank:'天子'}},
+      familyHouse:{sister:'闻采女'},relationships:{沈美人:{type:'好感',value:60}},
+      inventory:[],npcLife:{turn:4,news:[]},factions:[{name:'含凉殿一系',player:true,leader:'闻人令仪',members:[]},{name:'披香殿一系',leader:'王贵妃',members:['沈美人']}]};
+    sceneCtx={who:'赵更衣',round:1,lines:[],lastOptions:[],cast:['赵更衣'],standalone:true};
+    phase='EVENT_CHOICE';
+    const reqs=[],messages=[];
+    Game.quoteBubble=()=>{};Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
+    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.sceneContextBlock=()=>'';
+    Game.bubble=(who,_,text)=>{messages.push({who,text})};
+    UI.markHtml=t=>t; UI.renderTurnCard=()=>{}; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
+    settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
+    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    const say=(text,name='赵更衣')=>sceneCtx.lines.push({who:'npc',name,text});
+  `);
+  async function waitForReply(){
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ctx.modelError,undefined);
+  }
+  return {run,async turn(text,reply){
+    ctx.player=text;ctx.reply={narrative:'',...reply};
+    run("document.querySelector('#chatInput').value=player; Game.sceneCustom()");
+    await waitForReply();
+  },async end(reply){
+    ctx.reply={narrative:'',scene:{state:'resolve'},...reply};
+    run('Game.sceneEnd()');
+    await waitForReply();
+  }};
+}
+
+const onward={scene:{who:'赵更衣',state:'ongoing',parts:[{type:'say',who:'赵更衣',text:'好。'}]}};
+const waiting='（她抬手替你整了整领口，退到阶侧）去吧。我在阶下，瞧得见你的门。';
+const prepare=b=>b.run(`
+  say('去自然去得。妹妹进去问，我替你在外头听着。');
+  sceneCtx.lines.push({who:'me',text:'就依姐姐，我进去问，姐姐在外头替我听着。'});
+  say(${JSON.stringify(waiting)});
+`);
+test('原实录：玩家跨过门槛，走一次完整收尾，不再请求赵更衣续话',async()=>{
+  const b=fixture();prepare(b);
+  await b.turn('（笑了一声，跨过门槛）那姐姐可数准了，别嫌我搅得久。',{scene:{state:'resolve'},narrative:'你跨进门去，赵更衣留在阶下。'});
+  assert.equal(b.run('reqs.length'),1);
+  assert.equal(b.run('phase'),'RESOLVING');
+  assert.match(b.run('reqs[0].msg'),/【主控已进门，同行者留在门外】/);
+  assert.match(b.run('reqs[0].msg'),/整场实况（按时序）/);
+  assert.match(b.run('reqs[0].msg'),/就依姐姐，我进去问/);
+  assert.match(b.run('reqs[0].msg'),/跨过门槛/);
+  assert.equal(b.run("messages.filter(m=>m.who==='me').length"),1);
+  assert.equal(b.run("messages.filter(m=>m.who==='npc').length"),0);
+  assert.match(b.run("document.querySelector('#chatOpts').innerHTML"),/继续/);
+  assert.equal(b.run('state.pending?.length||0'),0);
+});
+test('明确说我进去了，也能走过已经说定的门口',async()=>{
+  const b=fixture();prepare(b);
+  await b.turn('（重重点头）那我进去了，姐姐瞧着时辰。',{scene:{state:'resolve'}});
+  assert.match(b.run('reqs[0].msg'),/主控已进门/);
+});
+test('计划、否定、实问、有人阻拦或仍一起走，不能被词面误收尾',async()=>{
+  for(const line of ['（扶着门框回头）姐姐等我，问完就出来。','（正要迈进门内）我先不进去了。','（我示意她走进门里）','等会儿我进去问。','（走进门里）姐姐，那两匹是谁领走的？']){
+    const b=fixture();prepare(b);await b.turn(line,onward);
+    assert.doesNotMatch(b.run('reqs[0].msg'),/【主控已进门/);
+    assert.equal(b.run('phase'),'EVENT_CHOICE');
+  }
+  for(const last of ['门还锁着，先等一等。','我陪你进去。']){
+    const b=fixture();prepare(b);b.run('say('+JSON.stringify(last)+')');await b.turn('（跨进门里）',onward);
+    assert.equal(b.run('phase'),'EVENT_CHOICE');
+  }
+});
+test('没有外头见证、另有在场人或处在专门玩法时不抢占转场',async()=>{
+  for(const flags of ['', "sceneCtx.cast.push('沈美人')", 'sceneCtx.pendingWork={text:"已有事项"}','sceneCtx.banquet={name:"七夕"}']){
+    const b=fixture();if(flags){prepare(b);b.run(flags);}
+    await b.turn('（跨进门里）',onward);
+    assert.equal(b.run('phase'),'EVENT_CHOICE');
+    assert.doesNotMatch(b.run('reqs[0].msg'),/【主控已进门/);
+  }
+});
+test('接话提示要求动作给结果、两个选择有不同走向',()=>{
+  const b=fixture();
+  assert.match(b.run("buildSceneSystem('赵更衣',false)"),/一步只发生一次/);
+  assert.match(b.run("buildSceneSystem('赵更衣',false)"),/已经跨进门，就接新处看见的事实/);
+});

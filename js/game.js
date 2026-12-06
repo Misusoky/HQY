@@ -4784,6 +4784,31 @@ const Game={
     }
     return fresh;
   },
+  sceneWalkthrough(choice,ctx){ // 明确跨过门槛，同行者留在外面：只结束对话，不替下一场造人或办事。
+    if(!ctx||ctx.investigation||ctx.supplyHearing||ctx.banquet||ctx.chamber||ctx.maid||
+       ctx.intrigue||ctx.scheme||ctx.promotion||ctx.plotId||ctx.pendingWork||ctx.pendingGift||ctx.incense)return false;
+    if((ctx.cast||[]).some(w=>w&&!sameNpcName(w,ctx.who)))return false; // 已有其他在场人物，让普通转场处理。
+    const seg=this.playerSegs(choice)||[];
+    const acts=seg.filter(x=>x.act).map(x=>x.act).join('，');
+    const speech=seg.filter(x=>x.text).map(x=>x.text).join('，');
+    if(/[？?]/.test(speech)||/(?:先不进去|不进了|没进去|又退回|折返回|走不进去|被拦住)/.test(String(choice)))return false;
+    const action=acts.split(/[，、。；;]/).some(line=>{
+      const t=line.trim();
+      if(/(?:正要|想要|要是|如果|若是|打算|准备|还没|不敢|未曾|示意|请她|让她|看她|门外的人)/.test(t))return false;
+      return /^(?:我|主控)?(?:抬脚|抬步|两步|径直|随即|说罢|笑着|便|先|独自|自行|转身|提裙|掀帘|推门|往里|朝里|跨步|迈步|走了){0,6}(?:跨(?:进|入|过)|迈(?:进|入|过)|走(?:进|入|过)|踏(?:进|入|过)|进(?:了|入|去)|迈步|跨步)(?:了)?(?:内务府|门槛|门内|门里|门中|里面|里屋|内堂|内室|堂里|屋里|殿里|殿内|门去了|门去|去)(?:[，。\s]|$)/.test(t)
+        || /^(?:我)?(?:推门|掀帘)(?:便|就|独自|自行)?进去(?:了)?$/.test(t);
+    });
+    const said=/^(?:那(?:我|本宫|妾身)|我|本宫|妾身)(?:这就|便|就|先|自己)?进(?:里头|里面|内堂|门|去)了(?:[，。！!，\s]|$)/.test(speech);
+    if(!action&&!said)return false;
+    const rows=(ctx.lines||[]).slice(0,-1).filter(l=>l.who==='npc'&&sameNpcName(l.name||ctx.who,ctx.who)).slice(-6);
+    for(const row of rows.reverse()){
+      const t=String(row.text||'');
+      if(/(?:我|奴婢|奴才)(?:也|便|就|随你|跟你)?(?:跟你|随你|陪你|与你一道|咱们一道|一同|一起)(?:进去|进门|进殿|入内)|(?:我|咱们)(?:同你|与你|俩)?(?:一道|一同|一起)进去/.test(t))return false;
+      if(/(?:旧例不许进|不许你进|不得入内|门还锁着|关了门|尚未到|还没到)/.test(t))return false;
+      if(/(?:我|奴婢|奴才)(?:便|就|只|会|仍|还)?在(?:这儿)?(?:门外|阶下|阶侧|门边|阶柱旁|廊下)[^。！？]{0,22}(?:等|守|站|听|看|你出来)|(?:退|留|立|站|倚)(?:回|在|到|着)?(?:门外|阶下|阶侧|阶柱旁|阶柱边)|(?:我|奴婢|奴才)不进去[^。！？]{0,14}(?:门外|阶下|外头)/.test(t))return true;
+    }
+    return false;
+  },
   sceneRound(choice){
     if(!sceneCtx)return;
     sceneCtx.resolveRetried=false;
@@ -4791,6 +4816,7 @@ const Game={
     this.recordLine('me',choice);
     sceneCtx.round++;
     if(sceneCtx.investigation){this.requestCourtIntel(choice);return}
+    if(this.sceneWalkthrough(choice,sceneCtx)){this.sceneEnd({walkthrough:true});return}
     // 当轮点名授权是已作出的决定，不让第二个问题淹没第一个。
     const delegated=/(?:你|你便|你就|她)(?:来|可)?自己(?:拿主意|决定|定)|由你(?:来)?定|任你拿主意/.test(choice);
     const delegationNote=delegated?'\n【本轮有明确放权】如同时谈了另一件事，也用一句交代被交付的决定：对方现在选做、不做、或自己等到哪个时机。不要省略决定，不必再问玩家。':'';
@@ -4859,7 +4885,8 @@ const Game={
     const personaCue=npcActCue(sceneCtx.who);
     const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
     const relNote=relCue(sceneCtx.who);
-    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（逐条累积已确认的事）与接话选项（按【接话写法】，两项）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人必须回应玩家这一轮的言行，不能不作答就走；话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}`+this.sceneContextBlock();
+    const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
+    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（逐条累积已确认的事）与接话选项（按【接话写法】，两项）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}`+this.sceneContextBlock();
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(addressee?.id||sceneCtx.who,incense.who)){
       msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
@@ -4880,7 +4907,7 @@ const Game={
     msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
     this.requestScene(msg+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
-  sceneEnd(){ // 玩家主动结束：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
+  sceneEnd({walkthrough=false}={}){ // 玩家主动结束或已明确走入下一处：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     if(sceneCtx.investigation){
       phase='RESOLVING';lastRequest=null;
@@ -4902,8 +4929,7 @@ const Game={
       return;
     }
     const byeAct=sceneCtx.banquet?'（宴罢，起身告退）':'（结束对话）';
-    this.bubble('me','',byeAct);
-    this.recordLine('me',byeAct);
+    if(!walkthrough){this.bubble('me','',byeAct);this.recordLine('me',byeAct)}
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
     if(sceneCtx.intrigue&&!said){
       phase='RESOLVING';
@@ -4948,7 +4974,8 @@ const Game={
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseLines.some(l=>DIALOGUE_GIFT_VERB.test(l.text)&&DIALOGUE_GIFT_FUTURE.test(l.text))
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。例：「这幅《春山图》，本宫改日送给你。」才记 give；「奴婢明日遣人给您送一匹好布。」才记 receive。「能给我一匹布么」「我得空再看看」「打算送」不算。若已当场收到或许诺被撤回便不写。实际对话原文：'+JSON.stringify(promiseLines)+'。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const allyVisitClose=sceneCtx.bookedAllyVisit?'本场只约定日后见'+npcLifeName(sceneCtx.bookedAllyVisit)+'；尚未相见，不写成新待办、帝宠变化或已经赴约。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(isIntrigue?'':this.sceneContextBlock());
+    const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock());
     const promotion=sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
