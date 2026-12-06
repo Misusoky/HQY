@@ -837,6 +837,8 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-opts:has(.miao-panel:not([hidden])){overflow:visible}
 .miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:min(100%,244px);padding:7px;border:1px solid var(--line-gold);border-radius:2px;background:var(--card);background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:var(--shadow-flat)}
 .miao-panel .chat-tool{min-height:40px;padding:0;letter-spacing:.04em;text-indent:0}
+.miao-panel .miao-highlight{color:#fff5e6;background:#89473b;border-color:#71372d}
+.miao-panel .miao-highlight:hover,.miao-panel .miao-highlight:active{background:#71372d}
 .chat-opts .miao-panel[hidden],.chat-opts .miao-retry[hidden],.chat-opts .miao-status[hidden]{display:none}
 .chat-compose:has(.miao-retry:not([hidden])) textarea{padding-inline-end:44px}
 .miao-retry{position:absolute;inset-inline-end:0;bottom:0;width:42px;height:44px;padding:0;border:0;background:transparent;font:21px/1 system-ui;color:var(--gold)}

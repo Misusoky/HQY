@@ -103,6 +103,9 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   const markup=get('#chatOpts').innerHTML;
   assert.match(markup,/id="chatMiaoTrigger"[^>]*aria-expanded="false"[^]*?<div class="miao-panel"[^>]*role="group"[^>]*hidden/);
   assert.doesNotMatch(markup,/aria-modal|miao-overlay/);
+  const options=[...markup.matchAll(/<button type="button" class="chat-tool([^"]*)" onclick="Game.makeMiaoyan\('([^']+)'\)">/g)];
+  assert.deepEqual(options.map(m=>m[2]),['随机','润色','寒暄','附和','阴阳','告退']);
+  assert.deepEqual(options.filter(m=>m[1].includes('miao-highlight')).map(m=>m[2]),['随机','润色']);
   assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button class="go"/);
   const css=readFileSync('css/game.css','utf8');
   assert.match(css,/\.miao-panel\{position:absolute;[^}]*bottom:calc\(100%/);
