@@ -77,6 +77,53 @@ const UI={
       el.style.top=py+'px';
     });
   },
+  sceneBackdrop(){
+    if(typeof getComputedStyle!=='function'||typeof matchMedia!=='function'||
+      matchMedia('(prefers-reduced-motion: reduce)').matches)return null;
+    const view=document.querySelector('#chatview.on .chat-bg')||
+      document.querySelector('#placeview.on #placeBg')||
+      document.querySelector('#cityview.on .map-bg')||
+      document.querySelector('#mapview.on .map-bg')||
+      document.querySelector('#screen-main.active .homebg');
+    if(!view?.getBoundingClientRect)return null;
+    const frame=view.parentElement, rect=view.getBoundingClientRect(), outer=frame?.getBoundingClientRect();
+    if(!outer?.width||!rect?.width)return null;
+    const style=getComputedStyle(view), frameStyle=getComputedStyle(frame);
+    return {view,img:style.backgroundImage,position:style.backgroundPosition,size:style.backgroundSize,
+      repeat:style.backgroundRepeat,color:style.backgroundColor,frameColor:frameStyle.backgroundColor,
+      bounds:[outer.left,outer.top,outer.width,outer.height],
+      crop:[rect.left-outer.left,rect.top-outer.top,rect.width,rect.height]};
+  },
+  withSceneMotion(kind,action){
+    const old=this.sceneBackdrop();
+    const result=action(); // Never defer navigation, saving, or time advancement for an animation.
+    if(!old)return result;
+    const now=this.sceneBackdrop();
+    if(kind==='fade'&&now?.view===old.view&&now.img===old.img)return result;
+    this.sceneMotionOverlay(old,kind);
+    return result;
+  },
+  sceneMotionOverlay(old,kind){
+    this._sceneOverlay?.remove();
+    const shell=document.createElement('div'),art=document.createElement('div');
+    const setBox=(el,b)=>Object.assign(el.style,{left:b[0]+'px',top:b[1]+'px',width:b[2]+'px',height:b[3]+'px'});
+    shell.className='scene-motion '+(kind==='ink'?'scene-motion-ink':'scene-motion-fade');
+    shell.setAttribute('aria-hidden','true');setBox(shell,old.bounds);
+    shell.style.backgroundColor=old.frameColor;
+    art.className='scene-motion-art';setBox(art,old.crop);
+    Object.assign(art.style,{backgroundImage:old.img,backgroundPosition:old.position,backgroundSize:old.size,
+      backgroundRepeat:old.repeat,backgroundColor:old.color});
+    shell.append(art);
+    if(kind==='ink'){
+      const veil=document.createElement('div');veil.className='scene-motion-veil';shell.append(veil);
+    }
+    this._sceneOverlay=shell;
+    const retire=()=>{shell.remove();if(this._sceneOverlay===shell)this._sceneOverlay=null;};
+    // Animation end and fallback both remove only this overlay even if navigation happens again.
+    shell.addEventListener('animationend',event=>{if(event.target===shell)retire();});
+    document.body.append(shell);setTimeout(retire,kind==='ink'?540:330);
+  },
+
   goHome(){ // 住处即全部主界面：无第二层视图可退
     const ae=document.activeElement;
     if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))ae.blur(); // 收起手机键盘，避免键盘把视口顶偏后只看到空白
@@ -1298,7 +1345,7 @@ const UI={
       const tier=['','一等','二等','三等','四等'][m.tier]||'一等';
       return `<div class="craftmat${sel?' sel':''}">
         <div class="cm-name">${esc(m.name)}<span class="cm-kind">${esc(m.kind)}</span></div>
-        <div class="cm-meta">存 ${m.count} 份 · ${tier}料</div>
+        <div class="cm-meta">存 ${m.count} 份 · ${tier}料${craftMaterialHint(m.name)?' · '+esc(craftMaterialHint(m.name)):''}</div>
         <div class="cm-ops">
           <button ${sel?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.craftMat(this.dataset.name,-1)" aria-label="减少">−</button>
           <b>${sel}</b>
@@ -1625,11 +1672,12 @@ const UI={
   },
   goSheet(name,param){
     if(name==='藏书阁')Game.findHiddenFormulas();
+    if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
     this.sheetStack.push($('#sheetTitle').textContent);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
   },
-  sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
+  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
@@ -2116,6 +2164,7 @@ const UI={
     const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
+    const biasHint=it.mat?craftMaterialHint(it.name):'';
     const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'庭院种植尚未开放':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
@@ -2136,6 +2185,7 @@ const UI={
       ${it.inspiration?wide('灵感',it.inspiration):''}`:'';
     return `<div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       ${matRow}
+      ${biasHint?wide('成品倾向',biasHint+'，并非固定效用'):''}
       ${kitchenRow}
       ${cookBlock}
       ${isFood?`<div class="itemrow"><span>吃用</span><span class="cnt num">不耗精力 · ${it.dark?'看相不对，福祸未定':'精力 +'+foodRestoreOf(it)}</span></div>`:''}
@@ -2320,22 +2370,40 @@ const UI={
       ${hiddenFormulaNeedsSpy(entry.product)?'<div class="sheet-note">密用此物需在对方宫里有仍在运作的眼线；成功后该眼线的败露风险此后每旬增加 10 个百分点，不叠加。</div>':''}
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
-  sheetMarket(){ // 宫市：本月货单一览，品相与存货一目了然
+  sheetMarket(){
     const p=state.protagonist||{},m=state.market||{};
-    const row=(it,i)=>{
-      const tag=`<span class="itag">${esc(it.kind)}</span>`;
-      const rare=it.tier==='珍罕'?`<span class="itag on">${esc(it.tier)}</span>`:'';
-      const stock=Number(it.stock)||0;
-      const right=stock<=0
-        ?'<span class="nr-rel" style="color:var(--ink-soft)">售罄</span>'
-        :`<span class="nr-rel num">${esc(it.price)} 两${stock>1?` · 存 ${stock}`:''}</span>`;
-      return `<button class="npcrow" onclick="UI.goSheet('采买详情',${i})"><span class="nr-name">${esc(it.name)}</span>${tag}${rare}${right}</button>`;
+    const rows=(m.items||[]).map((it,i)=>({it,i}));
+    const row=({it,i})=>{
+      const stock=Number(it.stock)||0,bias=it.mat?craftMaterialHint(it.name):'';
+      const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
+      return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+        '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
+        '<span class="nr-role">'+esc([it.kind,it.tier,bias].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
-    const list=(Array.isArray(m.items)?m.items:[]).map(row).join('');
-    return `<div class="sec"><div class="sec-cap">宫市 · 采买</div>
-      <div class="sheet-note" style="margin:0">囊中银两 <b class="num">${esc(p.silver??0)}</b> 两 · 货色每月初入新，本月这单采买回来便不再变动</div></div>
-      <div class="sec">${list||'<div class="sheet-note">本月货色未至，稍后再来。</div>'}</div>
-      <div class="sheet-note">香料与药材可用于手作。隐藏方用料不在宫人的采买货单里，须到宫外黑市购买。</div>`;
+    const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
+      title+' · '+list.length+' 样</div>'+list.map(row).join('')+'</section>';
+    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat);
+    const groups=[['绣','绣料'],['香','香料'],['药','药材']].map(([key,label])=>{
+      const group=materials.filter(({it})=>it.matKind===key);
+      return group.length?'<div class="market-kindcap">'+label+'</div>'+group.map(row).join(''):'';
+    }).join('');
+    return '<div class="market-inventory"><div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
+      '<div class="sheet-note">囊中银两 <b class="num">'+esc(p.silver??0)+'</b> 两 · 每月换货，本月库存不会刷新。</div></div>'+
+      '<nav class="market-nav" aria-label="采买分类"><button type="button" class="craftchip" onclick="UI.marketJump(\'marketMaterial\')">手作原料</button>'+
+      '<button type="button" class="craftchip" onclick="UI.marketJump(\'marketFresh\')">吃食与小玩意</button></nav>'+
+      '<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
+      (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'+
+      section('marketFresh','吃食与小玩意',fresh)+
+      (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')+'</div>';
+  },
+  marketJump(id){
+    if(!['marketMaterial','marketFresh'].includes(id))return;
+    const target=document.getElementById(id),body=$('#sheetBody');
+    if(!target||!body)return;
+    const top=body.scrollTop+target.getBoundingClientRect().top-body.getBoundingClientRect().top-50;
+    if(typeof body.scrollTo==='function')body.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    else body.scrollTop=top;
   },
   sheetMarketDetail(i){
     const m=state.market;
@@ -2358,6 +2426,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
+      ${it.mat&&craftMaterialHint(it.name)?wide('成品倾向',craftMaterialHint(it.name)+'，只影响概率'):' '}
       ${it.effect?wide('效用',it.effect):''}
       <div class="itemrow"><span>可否典卖</span><span class="cnt">可</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>

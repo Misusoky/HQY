@@ -923,3 +923,25 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+/* The shared sheet body provides one touch scroll area for the full monthly list. */
+.market-intro .sheet-note{margin:0}
+.market-nav{position:sticky;top:-12px;z-index:2;display:flex;gap:8px;padding:9px 0;background:var(--paper);border-bottom:1px solid var(--line-gold)}
+.market-nav .craftchip{min-height:36px}
+.market-section .market-kindcap{padding:8px 1px 4px;color:var(--ink-soft);font-size:12px;letter-spacing:.08em}
+.market-row .nr-main{flex:1;min-width:0}
+.market-row .nr-rel{flex:none;white-space:nowrap}
+
+/* Fade only the departing scenery; the incoming scene and its controls are already active. */
+.scene-motion{position:fixed;z-index:59;pointer-events:none;overflow:hidden;isolation:isolate}
+.scene-motion-art,.scene-motion-veil{position:absolute;pointer-events:none}
+.scene-motion-fade{animation:scene-old-away .24s ease-out both}
+@keyframes scene-old-away{from{opacity:1}to{opacity:0}}
+.scene-motion-ink{animation:scene-ink-away .42s cubic-bezier(.25,.63,.42,1) both}
+.scene-motion-veil{inset:-20%;background:
+ radial-gradient(ellipse at 38% 44%,rgba(41,34,29,.82),rgba(58,49,40,.45) 46%,transparent 72%),
+ radial-gradient(ellipse at 59% 66%,rgba(99,79,61,.51),transparent 63%);
+ animation:scene-ink-spread .42s ease-out both}
+@keyframes scene-ink-away{0%,22%{opacity:1}100%{opacity:0}}
+@keyframes scene-ink-spread{from{opacity:.15;transform:translate(-10%,1%) scale(.94)}45%{opacity:.9}to{opacity:0;transform:translate(10%,-1%) scale(1.14)}}
+@media(prefers-reduced-motion:reduce){.scene-motion{display:none!important;animation:none!important}}

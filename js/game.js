@@ -1399,7 +1399,7 @@ const Game={
     document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
     const old=Game._tutorialSteps||[];
     for(const st of old)for(const name of (st.unlock||[]))unlockNpc(name,st.depth||'初识');
-    if(!state.market||state.market.ym!==marketKey())state.market={ym:marketKey(),items:marketFallback(marketKey())}; // 教学点银两时立即展示采买页，不在此处等接口
+    if(!state.market||state.market.ym!==marketKey())state.market={ym:marketKey(),items:marketFallback(marketKey(),state.protagonist?.name),demo:true}; // 教学点银两时立即展示采买页，不在此处等接口
     persistCurrent();
     this.showTutorial();
   },
@@ -1800,9 +1800,9 @@ const Game={
     $('#chatTitle').innerHTML=UI.markHtml(esc('承宠 · 帝'));
     Game._chamberReport=null;
   },
-  hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}$('#mapview').classList.add('on');UI.syncGlobalBar()}, // 出门＝宫城图选目的地
+  hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
-  mapBack(){$('#mapview').classList.remove('on');UI.syncGlobalBar()},
+  mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.syncGlobalBar()})},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
     const dg=disguiseActive(state); // 易容中：撞见被冒名者本人会当场穿帮，先从名册里摘掉
     const dowagerAbsent=dowagerUnavailable(state);
@@ -1863,17 +1863,19 @@ const Game={
     }
     state.outsidePalace=pass?'pass':'paid';
     UI.updateStatusbar();
-    this.openCity();
+    this.openCity(true);
   },
-  openCity(){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
+  openCity(crossing=false){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
     if(!cityTripActive(state))return false;
-    UI.closeSheet();
-    this.leavePlace();
-    state.location=PALACE_OUTSIDE;
-    syncActionState();
-    $('#mapview').classList.remove('on');
-    $('#cityview').classList.add('on');
-    UI.syncGlobalBar();
+    UI.withSceneMotion(crossing?'ink':'fade',()=>{
+      UI.closeSheet();
+      this.leavePlace();
+      state.location=PALACE_OUTSIDE;
+      syncActionState();
+      $('#mapview').classList.remove('on');
+      $('#cityview').classList.add('on');
+      UI.syncGlobalBar();
+    });
     return true;
   },
   endCityTrip(){
@@ -1884,11 +1886,13 @@ const Game={
   },
   cityBack(){ // 主动回宫，下一次出宫重新过门禁
     if(phase!=='FOCUS_SELECT')return;
-    this.endCityTrip();
-    this.leavePlace();
-    $('#cityview').classList.remove('on');
-    $('#mapview').classList.add('on');
-    UI.syncGlobalBar();
+    UI.withSceneMotion('ink',()=>{
+      this.endCityTrip();
+      this.leavePlace();
+      $('#cityview').classList.remove('on');
+      $('#mapview').classList.add('on');
+      UI.syncGlobalBar();
+    });
   },
   cityGo(key){
     if(key==='回宫'){this.cityBack();return}
@@ -1904,14 +1908,16 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(p.back==='city'&&!this.canEnterCityPlace())return;
-    UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
-    this._place=key;
-    $('#mapview').classList.remove('on');
-    $('#cityview').classList.remove('on');
-    $('#placeBg').style.backgroundImage=this.placeBgImage(key);
-    this.renderPlaceActs();
-    $('#placeview').classList.add('on');
-    UI.syncGlobalBar();
+    UI.withSceneMotion('fade',()=>{
+      UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
+      this._place=key;
+      $('#mapview').classList.remove('on');
+      $('#cityview').classList.remove('on');
+      $('#placeBg').style.backgroundImage=this.placeBgImage(key);
+      this.renderPlaceActs();
+      $('#placeview').classList.add('on');
+      UI.syncGlobalBar();
+    });
     if(key==='library')this.findHiddenFormulas();
   },
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
@@ -1964,13 +1970,15 @@ const Game={
   },
   placeBack(){ // 退回上一层：庭院回住处，子女房／小厨房回庭院，出宫去处回京城图，其余回宫城图
     const p=PLACES[this._place]||{};
-    if(p.back==='home'){this.leavePlace();UI.goHome();return}
+    if(p.back==='home'){UI.withSceneMotion('fade',()=>{this.leavePlace();UI.goHome()});return}
     if(p.back==='city'){this.openCity();return}
     if(p.back&&PLACES[p.back]){this.enterPlace(p.back);return}
-    $('#placeview').classList.remove('on');
-    this._place=null;
-    $('#mapview').classList.add('on');
-    UI.syncGlobalBar();
+    UI.withSceneMotion('fade',()=>{
+      $('#placeview').classList.remove('on');
+      this._place=null;
+      $('#mapview').classList.add('on');
+      UI.syncGlobalBar();
+    });
   },
   leavePlace(){ // 事毕回住处：收起场景页；场景中触发的剧情、结果弹窗不再压在这张景上
     this._placeCloseAfterResult=false;
@@ -2509,7 +2517,7 @@ const Game={
     if(UI.sheetStack.at(-1)==='宫谱')UI.sheetBack();else UI.renderSheet('宫务');
     toast(`${name}已发落出宫`,3000);
   },
-  nextTurn(){settleAtXun(()=>this.advanceXun())},
+  nextTurn(){settleAtXun(()=>UI.withSceneMotion('ink',()=>this.advanceXun()))},
   advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
     const prevTurn=state.turn||0;
@@ -5819,31 +5827,33 @@ const Game={
     syncActionState();UI.renderSheet('商品详情',i);UI.updateStatusbar();
   },
   /* 市集采买 */
-  openMarket(){ // 顶栏银两按钮：每月首次点开现采买单（宫人采买中），之后直接用本月货单
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+  async openMarket(){
+    if(!state||!state.protagonist){toast('尚未开局');return;}
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return;}
     const ym=marketKey();
-    if(state.market&&state.market.ym===ym&&Array.isArray(state.market.items)&&state.market.items.length){UI.openSheet('采买');return}
-    const s=state;
-    UI.showBusy('宫人采买中','宫人提着钱袋与食盒出宫去了，正沿街问价采买本月货色……',true);
-    marketGenerate(ym).then(items=>{
-      if(state!==s){UI.hideBusy();return}
-      state.market={ym,items};
-      UI.hideBusy();syncActionState();
-      UI.openSheet('采买');
-    }).catch(e=>{
-      if(state!==s){UI.hideBusy();return}
-      UI.hideBusy();
+    if(state.market?.ym===ym&&state.market.version===MARKET_VERSION&&Array.isArray(state.market.items)){
+      UI.openSheet('采买');return;
+    }
+    if(this._marketRequest)return;
+    const s=state, epoch=runEpoch, old=s.market?.ym===ym?s.market.items:null, draw={};
+    this._marketRequest=draw;
+    UI.showBusy('宫人采买中','正去取本月手作料，并打听有哪些新鲜吃食和玩意儿……',true);
+    let rows=null,fallback=false;
+    try{rows=await marketGenerate(ym);}
+    catch(e){
       if(e.name==='AbortError')return;
-      if(e.noKey){this.handleCallErr(e);return}
-      state.market={ym,items:marketFallback(ym)}; // 采买不凑巧：兜底货单顶上，保证有市可逛
-      syncActionState();
-      toast('出宫采买不凑巧，宫人只在市上置办了些寻常货色',3600);
-      UI.openSheet('采买');
-    });
+      fallback=true;rows=marketFallback(ym,s.protagonist?.name);
+    }finally{
+      if(this._marketRequest===draw){this._marketRequest=null;if(state===s&&runEpoch===epoch)UI.hideBusy();}
+    }
+    if(state!==s||runEpoch!==epoch||marketKey()!==ym||!rows)return;
+    state.market={ym,version:MARKET_VERSION,items:marketCarryStock(rows,old)};
+    syncActionState();
+    if(fallback)toast('手作料已到。新鲜货暂没回音，这月先摆常备货。',3400);
+    UI.openSheet('采买');
   },
   buyMarketItem(i){ // 购入即刻入囊：扣银记入账本差额；净材料顺手归入手作料
-    const m=state.market,it=m&&m.items[i];
+    const m=state.market,it=m?.ym===marketKey()?m.items?.[i]:null;
     if(!it)return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((Number(it.stock)||0)<=0){toast('此物已售罄，待下月初换新');return}
@@ -5852,7 +5862,7 @@ const Game={
     ensureXunBook();
     p.silver=Number(p.silver)-it.price;
     it.stock-=1;
-    const obj={name:it.name,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
+    const obj={name:it.name,kind:it.kind,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
     if(it.effect)obj.effect=it.effect;
     if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
     addToInventory([obj]);

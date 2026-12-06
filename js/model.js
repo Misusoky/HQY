@@ -592,7 +592,7 @@ async function callModel(userMsg,opts){
         const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
         if(b>a){
           const o=JSON.parse(t.slice(a,b+1))||{};
-          ok=Array.isArray(o.items)&&o.items.length>0&&o.items.every(it=>it&&typeof it.name==='string'&&!!it.name.trim()&&MARKET_KINDS.includes(it.kind)&&['寻常','精巧','珍罕'].includes(it.tier));
+          ok=Array.isArray(o.items)&&o.items.some(it=>it&&typeof it.name==='string'&&!!it.name.trim()&&MARKET_NOVEL_KINDS.includes(it.kind));
         }
       }catch(e){}
       if(!ok){const err=new Error('返回不是市集 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}

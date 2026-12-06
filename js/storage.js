@@ -535,7 +535,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
-    if(!it.crafted&&!it.mat&&!isPointShopProp(it)){ // 净材料：先认材料库，再按名字推断
+    if(!it.crafted&&!it.mat&&!isPointShopProp(it)&&!(it.src==='市集'&&['食物','玩意儿'].includes(it.kind))){ // 已验证的市货成品不再按名字误判原材料
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
       else{

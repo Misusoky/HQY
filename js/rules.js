@@ -6040,9 +6040,16 @@ function allowanceMatUnit(name){ // 一份料的折价：与手作面板同口�
 function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近该位份的手作料配额
   const mixed=wlShuffle(CRAFT_RESTOCK_POOL.slice());
   const reserve=['绣','香','药'].map(kind=>mixed.find(name=>CRAFT_MATERIALS[name]?.kind===kind&&CRAFT_MATERIALS[name].tier===1)).filter(Boolean);
-  const pool=[...reserve,...mixed.filter(name=>!reserve.includes(name))].slice(0,7);
+  let left=Math.max(10,Math.round(Number(budget)||0));
+  // Put at least one of each usable craft in the bundle; richer ranks draw a few extra kinds.
+  const limit=left>=45?9:left>=20?8:6;
+  const pool=[...reserve,...mixed.filter(name=>!reserve.includes(name)&&CRAFT_MATERIALS[name]?.tier===1),
+    ...mixed.filter(name=>CRAFT_MATERIALS[name]?.tier>1)].slice(0,limit);
+  if(left>=45){
+    const finer=mixed.find(name=>CRAFT_MATERIALS[name]?.tier===2);
+    if(finer)pool.splice(limit-1,1,finer);
+  }
   const picked=pool.map(name=>({name,count:0}));
-  let left=Math.max(2,Math.round(Number(budget)||0));
   for(const it of picked){const v=allowanceMatUnit(it.name);if(left>=v){it.count=1;left-=v}}
   for(let guard=0;left>=2&&guard<300;guard++){
     const cands=picked.filter(it=>it.count>0&&it.count<99&&allowanceMatUnit(it.name)<=left);
@@ -8786,9 +8793,17 @@ const CRAFT_STARTER_ON=true;   // 首次接入是否送入门材料；不想白�
 const CRAFT_STARTER=[          // 旧档/新档首次接入时的一次性入门材料：只够试做一两件
   ['素绢',2],['绣线',2],['檀香末',1],['黄芪',1],['当归',1],['蜂蜜',1]
 ];
-const CRAFT_RESTOCK_POOL=['素绢','绣线','檀香末','蜂蜜','黄芪','当归','榆皮粉','细绫','绢纱','绒线','杏白丝线','青柑香末','晒橘衣','雪茶香芯','素香泥','青竹香末','月白药衣','照霜籽','栖霞叶','素云根','玉藤须','暖岫芽','云弦仁','软罗','藕色缎','雨丝绫','银丝线','青黛丝线','织花罗','白梅香屑','松脂香饼','云杉香粉','玉露香片','绛檀香屑','青玉药砂','雾苓片','雁纹果']; // 月例常用料，独立花材不再发放
+const CRAFT_RESTOCK_POOL=['素绢','绣线','檀香末','蜂蜜','黄芪','当归','榆皮粉','细绫','绢纱','绒线','杏白丝线','青柑香末','晒橘衣','雪茶香芯','素香泥','青竹香末','月白药衣','照霜籽','栖霞叶','素云根','玉藤须','暖岫芽','云弦仁','软罗','藕色缎','雨丝绫','银丝线','青黛丝线','织花罗','白梅香屑','松脂香饼','云杉香粉','玉露香片','绛檀香屑','青玉药砂','雾苓片','雁纹果','松烟素绢','霁蓝绒线','竹雪香屑','暖木香屑','雨山籽','翠络叶']; // 月例常用料，独立花材不再发放
 const CRAFT_MATERIALS={
   /* 绣作 */
+  '秋水绫':{kind:'绣',tier:2,tags:[]},
+  '雨纹纱':{kind:'绣',tier:2,tags:[]},
+  '松烟素绢':{kind:'绣',tier:1,tags:[]},
+  '青灰斜纹布':{kind:'绣',tier:1,tags:[]},
+  '绛色棉线':{kind:'绣',tier:1,tags:[]},
+  '花经罗':{kind:'绣',tier:2,tags:[]},
+  '翠羽绦':{kind:'绣',tier:2,tags:[]},
+  '霁蓝绒线':{kind:'绣',tier:1,tags:[]},
   '细绫':{kind:'绣',tier:1,tags:[]},
   '软罗':{kind:'绣',tier:2,tags:[]},
   '绢纱':{kind:'绣',tier:1,tags:[]},
@@ -8808,6 +8823,14 @@ const CRAFT_MATERIALS={
   '云锦':{kind:'绣',tier:4,tags:['布帛','华贵','御赐','不可轻动']},
   '旧衣料':{kind:'绣',tier:1,tags:['布帛','旧物','可拆改']},
   /* 合香 */
+  '竹雪香屑':{kind:'香',tier:1,tags:[]},
+  '清汀香末':{kind:'香',tier:1,tags:[]},
+  '松窗香屑':{kind:'香',tier:2,tags:[]},
+  '霁雪香片':{kind:'香',tier:2,tags:[]},
+  '蜜梨香粒':{kind:'香',tier:1,tags:[]},
+  '暖木香屑':{kind:'香',tier:2,tags:[]},
+  '兰露香绒':{kind:'香',tier:2,tags:[]},
+  '琥珀松香':{kind:'香',tier:2,tags:[]},
   '青柑香末':{kind:'香',tier:1,tags:[]},
   '白梅香屑':{kind:'香',tier:2,tags:[]},
   '晒橘衣':{kind:'香',tier:1,tags:[]},
@@ -8839,6 +8862,14 @@ const CRAFT_MATERIALS={
   '荷花瓣':{kind:'花',tier:1,tags:['花','清润','夏']},
   '忍冬':{kind:'花',tier:1,tags:['花','清热解毒','夏']},
   /* 丸散 */
+  '扶霜芽':{kind:'药',tier:1,tags:[]},
+  '映霞皮':{kind:'药',tier:1,tags:[]},
+  '雨山籽':{kind:'药',tier:1,tags:[]},
+  '翠络叶':{kind:'药',tier:1,tags:[]},
+  '暖云根':{kind:'药',tier:2,tags:[]},
+  '月照藤':{kind:'药',tier:2,tags:[]},
+  '栖雁籽':{kind:'药',tier:2,tags:[]},
+  '松岚果':{kind:'药',tier:2,tags:[]},
   '月白药衣':{kind:'药',tier:1,tags:[]},
   '青玉药砂':{kind:'药',tier:2,tags:[]},
   '照霜籽':{kind:'药',tier:1,tags:[]},
@@ -9290,7 +9321,27 @@ function craftRandomName(category,rng=Math.random,appearance=''){
   const pick=a=>a[Math.min(a.length-1,Math.floor(rng()*a.length))];
   return pick(stems)+pick(middle)+pick(ends);
 }
-function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random){
+const CRAFT_BIAS={
+  quiet:['雪茶香芯','白梅香屑','青竹香末','竹雪香屑','清汀香末','霁雪香片','松窗香屑'],
+  guest:['松脂香饼','绛檀香屑','青柑香末','蜜梨香粒','暖木香屑','兰露香绒','琥珀松香'],
+  recovery:['素云根','暖岫芽','云弦仁','扶霜芽','映霞皮','暖云根','月照藤','松岚果']
+};
+const CRAFT_BIAS_LABEL={quiet:'偏静读',guest:'偏待客',recovery:'偏调养'};
+function craftMaterialBias(name){
+  return Object.keys(CRAFT_BIAS).find(fx=>CRAFT_BIAS[fx].includes(name))||'';
+}
+function craftMaterialHint(name){return CRAFT_BIAS_LABEL[craftMaterialBias(name)]||'';}
+function rollCraftEffect(category,mats=[],rng=Math.random){
+  const unique=new Set(mats.map(m=>typeof m==='string'?m:m?.name).filter(Boolean));
+  const extra=fx=>Math.min(2,[...unique].filter(n=>craftMaterialBias(n)===fx).length);
+  const weights=category==='香'?[['quiet',1+extra('quiet')],['guest',1+extra('guest')],['',1]]:
+    category==='药'?[['recovery',1+extra('recovery')],['',1]]:[['',1]];
+  let roll=rng()*weights.reduce((n,[,w])=>n+w,0);
+  for(const [kind,weight] of weights){roll-=weight;if(roll<0)return kind;}
+  return '';
+}
+
+function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mats=[]){
   const category=parsed.category;
   const names=new Set((s.inventory||[]).map(it=>it.name));
   let name=craftRandomName(category,nameRoll,parsed.description||'');
@@ -9299,9 +9350,7 @@ function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random){
     const base=name,ord='甲乙丙丁戊己庚辛壬癸';
     for(let i=0;names.has(name);i++)name=base+ord[i%10]+(i>=10?Math.floor(i/10)+1:'');
   }
-  // Trial rolls are independent of ingredients and names; fixed material recipes are a later design decision.
-  const roll=fxRoll();
-  const craftFx=category==='香'?(roll<1/3?'quiet':roll<2/3?'guest':''):(category==='药'&&roll<.5?'recovery':'');
+  const craftFx=rollCraftEffect(category,mats,fxRoll);
   const traits=(parsed.traits||[]).filter(t=>!/药效|催情|安神|止血|活血|解毒|有毒|剧毒|致幻|迷魂|提神/.test(t));
   return {...parsed,name,traits,craftFx,scentTone:craftFx==='guest'?Math.floor(nameRoll()*3):undefined,
     usable:craftFx==='quiet'||craftFx==='guest',
@@ -9382,7 +9431,7 @@ async function craftMake(input){ // 公开入口：失败不扣料、不扣精�
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
-  return craftCommit(data,craftAssignOutcome(parsed,s),s);
+  return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials),s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
   quality:CRAFT_QUALITY,
@@ -10505,122 +10554,114 @@ let studioResult=null;
    顶栏「银两」入口：宫人每月出宫采买一单货色。货单由模型按月生成（首次点开该月时），
    前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
    请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（香料/药品）收入手作料。 */
-const MARKET_KINDS=['香料','药品','食物','玩意儿','奇物'];
-const MARKET_MAT_KIND={'香料':'香','药品':'药'};
-const MARKET_SLOTS=8; // 每月货色件数
-const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]}; // 品相→银两带宽
-const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};               // 品相→存货
-const MARKET_TIER_MAT={'寻常':1,'精巧':2,'珍罕':3};
-const MARKET_FALLBACK=[ // 兜底货单：接口失败或货色不足时补齐，按月散列轮换
-  {name:'檀香末',kind:'香料',tier:'寻常',desc:'捣得细细的檀香末，一捻清甜。'},
-  {name:'安息香饼',kind:'香料',tier:'精巧',desc:'蜜合的安息香饼，炉上一枚满室生温。'},
-  {name:'川贝母',kind:'药品',tier:'寻常',desc:'润肺止咳的川贝母，研末冲服。'},
-  {name:'阿胶糕',kind:'药品',tier:'精巧',desc:'阿胶合核桃仁蒸的糕，养血润燥。'},
-  {name:'玫瑰酥',kind:'食物',tier:'寻常',desc:'层层起酥的玫瑰馅点心，甜香不腻。',usable:true,effect:'佐茶吃两块，唇齿留香，心绪稍展。'},
-  {name:'桂花糖藕',kind:'食物',tier:'寻常',desc:'糯米灌藕沁足桂花糖，软糯清甜。',usable:true,effect:'吃一盏解馋，甜意漫上眉梢。'},
-  {name:'雪浪纸',kind:'玩意儿',tier:'精巧',desc:'帘纹细密的雪浪纸，写字不洇墨。'},
-  {name:'九连环',kind:'玩意儿',tier:'精巧',desc:'铜打的九连环，解得开的人不多。',usable:true,effect:'把玩半晌，指上活络，心思也静下来。'},
-  {name:'走马灯',kind:'玩意儿',tier:'精巧',desc:'纸扎走马灯，点上蜡烛人马追逐。',usable:true,effect:'夜点一盏，满室活气，孩子看了欢喜。'},
-  {name:'波斯绿葡萄干',kind:'食物',tier:'珍罕',desc:'西域来的绿葡萄干，蜜也似的，宫里难得一见。',usable:true,effect:'含一枚，甜津生津，是外邦的滋味。'},
-  {name:'錾花小铜手炉',kind:'玩意儿',tier:'珍罕',desc:'錾花小铜手炉，炭灰一捧暖到指尖。',usable:true,effect:'寒夜捧在袖中，十指回温，睡得也安稳。'}
+const MARKET_VERSION=2;
+const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
+const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};
+const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};
+const MARKET_MAT_DISPLAY={绣:'绣料',香:'香料',药:'药材'};
+const MARKET_NOVEL_KINDS=['食物','玩意儿'];
+const MARKET_FALLBACK=[
+  {name:'玫瑰酥',kind:'食物',tier:'寻常',desc:'层层起酥，掰开时有淡淡花香。'},
+  {name:'桂花糖藕',kind:'食物',tier:'寻常',desc:'切成厚薄均匀的小片，甜香软糯。'},
+  {name:'枣泥糕',kind:'食物',tier:'寻常',desc:'切得四四方方，枣泥细软。'},
+  {name:'莲叶饭团',kind:'食物',tier:'寻常',desc:'荷叶包得严实，一掀开尽是米香。'},
+  {name:'九连环',kind:'玩意儿',tier:'精巧',desc:'铜环扣在木柄上，晃起来微微作响。',usable:true},
+  {name:'纸走马灯',kind:'玩意儿',tier:'精巧',desc:'纸上画小马和花灯，墨色干净。',usable:true},
+  {name:'彩漆小陀螺',kind:'玩意儿',tier:'寻常',desc:'木尖磨得光亮，旋起来只剩一圈红。',usable:true},
+  {name:'竹雕小猫',kind:'玩意儿',tier:'寻常',desc:'小猫团成一球，尾巴卷在足边。'}
 ];
 const MARKET_SYSTEM=[
-'你是文字游戏《带着系统去宫斗》的市集开单人。架空盛唐后宫，主控遣心腹宫人出宫采买。你只负责开本月货单，不推进剧情、不结算、不输出解释。',
-'',
-'【输入】time 是本月（年号、月名、旬），season 是季节，silver 是主控现有银两，rank 是主控位份。',
-'【货单】共 8 件：香料、药品、食物与精巧的小玩意儿为主，至多夹一样比较特别的珍罕货色。',
-'- kind：香料／药品／食物／玩意儿／奇物。香料、药品是净材料；食物与玩意儿是成品；珍罕之物的 kind 写奇物。',
-'- 四类常见货色每类至少一件、至多三件；珍罕至多一件，没有合适的珍罕货色就不写，宁缺毋滥。',
-'- tier：寻常／精巧／珍罕。寻常是市井大路货；精巧是匠人手笔；珍罕是宫里也难见的（外邦来的、节令限有的、带点小传闻的）。',
-'- name：2—8 个汉字，像宫人会在市上随口叫的名字；不要引号，不要“款”“式”等标注。',
-'- desc：一句，40 字以内，写它看起来、闻起来或尝起来如何；不写数值、不写功效。',
-'- usable：食物、玩意儿按实际写（能入口、能把玩生趣的 true；只作摆设收藏的 false）；香料、药品一律 false。',
-'- effect：usable 为 true 时写一句具体效用与分寸（50 字以内：解馋、安神、驱寒、逗趣之类）；医药只写温和调理，不写疗效打包票；usable 为 false 时不写此字段。',
-'【时令】货色贴合 time 与 season：春日新茶夏冰碗，秋风蟹肥冬腊味；节令限有的货色最讨喜。',
-'【禁忌】不出现现代物件与词名；不出现御赐之物、兵刃、方术仙药等超现实或犯禁之物；货色是民间市上的东西，宫里稀见即可，不可僭越逾制。',
-'【输出】只输出一个 JSON 对象，不要 markdown、不要解释：',
-'{"items":[{"name":"","kind":"食物","tier":"寻常","desc":"","usable":true,"effect":""}]}'
+'你是架空盛唐宫廷游戏的市集开单人。只为本月生成五样新鲜市货，不叙述剧情，不结算数值。',
+'恰好五样：两到三样可直接吃的时令吃食，其余是可把玩或摆设的小物。不要给生食材、药、香、绣料或任何具有特殊效用的系统道具；材料由游戏另列。',
+'kind 只能是「食物」或「玩意儿」；tier 为「寻常」「精巧」「珍罕」，珍罕至多一件。',
+'name 为 2 至 8 个汉字，五件各有不同名字；desc 一句写色泽、口感或小物做工，不写数字或效果；usable 只表示可否直接吃或把玩。',
+'场景为古风市井。只回 JSON：{"items":[{"name":"名称","kind":"食物","tier":"寻常","desc":"一句形貌","usable":true}]}'
 ].join('\n');
-function marketKey(){const t=state.time||{};return `${Number(t.year)||1}-${Number(t.month)||1}`} // 货单按月对键：换月初次点开即重采买
+function marketKey(){const t=state.time||{};return (Number(t.year)||1)+'-'+(Number(t.month)||1)}
 function marketSeason(m){m=Number(m)||1;return m>=3&&m<=5?'春':(m>=6&&m<=8?'夏':(m>=9&&m<=11?'秋':'冬'))}
 function marketHash(str){let h=0;const s=String(str);for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
-function marketFinish(it,ym){ // 落价与存货：品相定带宽，名字散列取稳定扰动，本月内价码不变
+function marketShuffle(rows,seed){
+  const out=rows.slice(),rng=mulberry32(marketHash(seed)||1);
+  for(let i=out.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[out[i],out[j]]=[out[j],out[i]];}
+  return out;
+}
+function marketFinish(it,ym){
   const band=MARKET_TIER_PRICE[it.tier]||MARKET_TIER_PRICE['寻常'];
   const h=marketHash(it.name+'@'+ym);
   it.price=band[0]+h%(band[1]-band[0]+1);
   it.stock=MARKET_TIER_STOCK[it.tier]||3;
   it.desc=String(it.desc||'').trim().slice(0,60);
-  if(MARKET_MAT_KIND[it.kind]){ // 净材料：入库即作手作之料
-    it.mat=true;it.matKind=MARKET_MAT_KIND[it.kind];
-    it.matTier=MARKET_TIER_MAT[it.tier]||1;
-    normalizeMaterialItem(it);
-    it.usable=false;delete it.effect;
-  }else{
-    it.usable=!!it.usable;
-    if(it.usable)it.effect=String(it.effect||'').trim().slice(0,60);
-    else delete it.effect;
-  }
+  if(it.mat){
+    normalizeMaterialItem(it);it.usable=false;delete it.effect;
+    it.price=Math.max(it.price,(CRAFT_MAT_VALUE[it.matTier]||2)+1);
+  }else it.usable=it.kind==='食物'||it.usable===true;
   return it;
 }
-function marketNormalize(list,ym){ // 洗净模型货单：按名去重、限件数、珍罕至多一件，缺品类/缺件数从兜底补
-  const seen=new Set(),out=[];
-  let rare=0;
-  for(const raw of (Array.isArray(list)?list:[])){
-    if(!raw||typeof raw!=='object'||raw.kind==='布料')continue;
-    const name=String(raw.name||'').trim().replace(/["'「」『』]/g,'').slice(0,12);
-    if(!name||seen.has(name)||name==='易容膏'||name==='出宫腰牌')continue;
-    const kind=MARKET_KINDS.includes(raw.kind)?raw.kind:'玩意儿';
-    let tier=['寻常','精巧','珍罕'].includes(raw.tier)?raw.tier:'寻常';
-    if(tier==='珍罕'){if(rare>=1)tier='精巧';else rare++}
-    seen.add(name);
-    out.push(marketFinish({name,kind,tier,desc:raw.desc,usable:raw.usable,effect:raw.effect,color:raw.color,texture:raw.texture},ym));
-    if(out.length>=MARKET_SLOTS)break;
-  }
-  for(const k of ['香料','药品','食物','玩意儿']){ // 常见四类每类至少一件
-    if(out.length>=MARKET_SLOTS)break;
-    if(out.some(x=>x.kind===k))continue;
-    const fb=MARKET_FALLBACK.find(f=>f.kind===k&&!seen.has(f.name));
-    if(fb){seen.add(fb.name);out.push(marketFinish(Object.assign({},fb),ym))}
-  }
-  for(const fb of MARKET_FALLBACK){ // 补足额定件数；已有一件珍罕则不再添珍罕
-    if(out.length>=MARKET_SLOTS)break;
-    if(seen.has(fb.name))continue;
-    if(fb.tier==='珍罕'&&out.some(x=>x.tier==='珍罕'))continue;
-    seen.add(fb.name);out.push(marketFinish(Object.assign({},fb),ym));
-  }
-  return out;
+function marketMaterials(ym,scope=''){
+  const restricted=new Set(HIDDEN_FORMULAS.map(f=>f.material));
+  const eligible=Object.entries(CRAFT_MATERIALS).filter(([name,m])=>Object.hasOwn(MARKET_MAT_DISPLAY,m.kind)&&
+    !restricted.has(name)&&m.tier<4&&!/(?:毒|禁物|御赐|不可轻动)/.test((m.tags||[]).join(' ')));
+  return Object.keys(MARKET_MAT_DISPLAY).flatMap(kind=>{
+    const stock=marketShuffle(eligible.filter(([,m])=>m.kind===kind),ym+'@'+scope+'@'+kind).slice(0,5);
+    return stock.map(([name,m])=>marketFinish({name,kind:MARKET_MAT_DISPLAY[kind],mat:true,matKind:kind,matTier:m.tier,
+      matTags:(m.tags||[]).slice(),tier:['','寻常','精巧','珍罕'][m.tier],origin:'material'},ym));
+  }).slice(0,MARKET_MAT_COUNT);
 }
-function marketFallback(ym){ // 接口失败时的兜底货单：按月散列洗牌，四类俱全
-  let seed=marketHash('fb@'+ym)||1;
-  const rnd=()=>((seed=(seed*1103515245+12345)>>>0)/4294967296);
-  const pool=MARKET_FALLBACK.slice();
-  for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t}
-  const out=[],seen=new Set();
-  for(const k of ['香料','药品','食物','玩意儿']){
-    const it=pool.find(x=>x.kind===k);
-    if(it){seen.add(it.name);out.push(marketFinish(Object.assign({},it),ym))}
+function marketNovelties(raw,ym){
+  const generated=[],seen=new Set(),counts={食物:0,玩意儿:0};let rare=false;
+  const blocked=new Set(['易容膏','出宫腰牌','迷魂香',...HIDDEN_FORMULAS.flatMap(f=>[f.material,...f.products.map(p=>p.name)])]);
+  const sortList=Array.isArray(raw)?raw:[];
+  for(const row of sortList){
+    if(!row||!MARKET_NOVEL_KINDS.includes(row.kind)||counts[row.kind]>=3)continue;
+    const name=typeof row.name==='string'?row.name.trim().replace(/["'「」『』]/g,''):'';
+    if(!/^[\u3400-\u9fff]{2,8}$/u.test(name)||seen.has(name)||blocked.has(name)||
+      Object.hasOwn(CRAFT_MATERIALS,name)||Object.hasOwn(KITCHEN_MATERIALS,name)||Object.hasOwn(SHOP_CATALOG,name))continue;
+    let tier=Object.hasOwn(MARKET_TIER_PRICE,row.tier)?row.tier:'寻常';
+    if(tier==='珍罕'){if(rare)tier='精巧';else rare=true;}
+    generated.push(marketFinish({name,kind:row.kind,tier,desc:row.desc,usable:row.usable===true,origin:'generated'},ym));
+    seen.add(name);counts[row.kind]++;
+    if(generated.length>=MARKET_NOVEL_COUNT)break;
   }
-  for(const it of pool){
-    if(out.length>=MARKET_SLOTS)break;
-    if(seen.has(it.name))continue;
-    seen.add(it.name);out.push(marketFinish(Object.assign({},it),ym));
+  const fill=marketShuffle(MARKET_FALLBACK,ym+'@novelties');
+  for(const kind of MARKET_NOVEL_KINDS){
+    while(counts[kind]<2){
+      const row=fill.find(f=>f.kind===kind&&!seen.has(f.name));if(!row)break;
+      seen.add(row.name);counts[kind]++;
+      generated.push(marketFinish({...row,origin:'standby'},ym));
+    }
   }
-  return out;
+  for(const row of fill){
+    if(generated.length>=MARKET_NOVEL_COUNT)break;
+    if(seen.has(row.name)||counts[row.kind]>=3)continue;
+    seen.add(row.name);counts[row.kind]++;
+    generated.push(marketFinish({...row,origin:'standby'},ym));
+  }
+  return generated;
 }
-async function marketGenerate(ym){ // 首次点开该月：请求模型开货单；失败与空货单由调用方兜底
+function marketNormalize(list,ym,scope=''){
+  return [...marketMaterials(ym,scope),...marketNovelties(list,ym)];
+}
+function marketFallback(ym,scope=''){return marketNormalize([],ym,scope)}
+function marketCarryStock(rows,previous){
+  if(!Array.isArray(previous))return rows;
+  const byName=new Map(previous.map(row=>[row?.name,row]));
+  return rows.map(row=>{
+    const old=byName.get(row.name);
+    if(!old||!Number.isFinite(old.stock))return row;
+    return {...row,stock:Math.min(row.stock,Math.max(0,old.stock)),
+      price:Number.isFinite(old.price)?old.price:row.price};
+  });
+}
+async function marketGenerate(ym){
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再采买');
   const s=state,t=s.time||{};
-  const input={time:fmtTime(t),season:marketSeason(t.month),silver:Number(s.protagonist.silver)||0,rank:s.protagonist.rank||''};
-  const msg='请按规则开本月货单。输入：'+JSON.stringify(input);
-  const raw=await callModel(msg,{
-    messages:[{role:'system',content:MARKET_SYSTEM},{role:'user',content:msg}],
-    maxTokens:1200,
-    expect:'market'
-  });
-  if(state!==s)throw new Error('采买期间存档已切换，货单未落地');
-  const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
-  const o=JSON.parse(raw.slice(a,b+1));
-  return marketNormalize(o.items,ym);
+  const input={time:fmtTime(t),season:marketSeason(t.month)};
+  const msg='请只生成本月五件吃食与小玩意。输入：'+JSON.stringify(input);
+  const raw=await callModel(msg,{messages:[{role:'system',content:MARKET_SYSTEM},{role:'user',content:msg}],
+    maxTokens:800,noRetry:true,expect:'market'});
+  if(state!==s||marketKey()!==ym)throw new Error('采买期间存档或月份改变，货单未落地');
+  const {p}=parseModelObject(raw);
+  return marketNormalize(p.items,ym,s.protagonist?.name||'');
 }
 
 /* ============================================================ 出宫门禁 */
