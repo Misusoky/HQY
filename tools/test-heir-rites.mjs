@@ -103,3 +103,33 @@ test('皇嗣去世后不再行尚未到期的礼，也不反复报道',()=>{
   assert.equal(run('state.pending.length'),0);
   assert.equal(run("state.chronicle.filter(x=>x.text.includes('满月礼停办')).length"),1);
 });
+
+test('庭院子女进入原子女房；空房只显示返回，按姓名只打开对应孩子',()=>{
+  const {run}=fixture();
+  run(`Game.placeBgImage=Game.placeBgImage.bind(Game);
+    let entered,child;
+    Game.enterPlace=key=>entered=key;
+    Game._place='courtyard';
+    Game.placeAct(PLACES.courtyard.acts.findIndex(a=>a.label==='子女'));`);
+  assert.equal(run('entered'),'nursery');
+  assert.match(run("Game.placeBgImage('nursery')"),/assets\/scenes\/nursery\.jpg/);
+  run("Game._place='nursery';Game.renderPlaceActs()");
+  assert.equal(run("($('#placeActs').innerHTML.match(/<button/g)||[]).length"),1);
+  assert.match(run("$('#placeActs').innerHTML"),/>返回</);
+  run(`state.protagonist.name='闻人令仪';state.heirs=[
+      {name:'不在本宫',mother:'周才人',age:7},
+      {name:'明珠',mother:'闻人令仪',age:6},
+      {name:'长安',raisedBy:'闻人令仪',age:3}];
+    Game.renderPlaceActs();
+    UI.openNurseryHeir=i=>child=i;
+    Game.openNurseryHeir(0);
+    Game.openNurseryHeir(2);`);
+  const html=run("$('#placeActs').innerHTML");
+  assert.match(html,/明珠[^]*长安[^]*返回/);
+  assert.doesNotMatch(html,/不在本宫/);
+  assert.equal(run('child'),2);
+  assert.match(run('UI.sheetHeirs(2)'),/长安[^]*择师/);
+  assert.doesNotMatch(run('UI.sheetHeirs(2)'),/明珠|不在本宫/);
+  run('Game.placeBack()');
+  assert.equal(run('entered'),'courtyard');
+});

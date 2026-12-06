@@ -59,7 +59,7 @@ test('差事名册显示可辨认的身份、兼差与当值；满员仍可查�
     state.npcs.素心.servant.skill='照管门户';`);
   const html=run("UI.sheetDutyCouncil('传话')");
   const open=html.slice(html.indexOf('传话 · 1/2'),html.indexOf('针线 · 0/1'));
-  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*当值[^]*擅长[^]*陪嫁[^]*传话[^]*另任 贴身[^]*>卸任</);
+  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*陪嫁[^]*传话[^]*另任 贴身[^]*当值[^]*擅长[^]*>卸任</);
   assert.match(open,/素心[^]*嬷嬷[^]*照管门户/);
   const head=html.slice(html.indexOf('掌事 · 1/1'),html.indexOf('内库 · '));
   assert.match(head,/data-id="晚晴"[^>]*data-duty-action="已满"/);
@@ -69,16 +69,29 @@ test('差事名册显示可辨认的身份、兼差与当值；满员仍可查�
 test('一次选中可查看宫谱档案，再点同一个人才能真正安排；换人不误派',()=>{
   const {run,element}=fixture();
   element('#sheetTitle').textContent='差事安排';
-  const selectedText={};
-  element('#dutySelected').querySelector=()=>selectedText;
-  element('#sheetBody').querySelectorAll=()=>[];
-  run(`const dutyBtn=(id,job='守门',action='领差')=>({dataset:{id,job,name:id,dutyAction:action}});
-    UI.chooseDutyPerson(dutyBtn('晚晴'));`);
+  const buttons=['晚晴','素心'].map(id=>{
+    const view={hidden:true},action={};
+    const card={classList:{toggle(){}},querySelector:sel=>sel==='.duty-person-view'?view:btn};
+    view.closest=()=>card;
+    const btn={dataset:{id,job:'守门',dutyAction:'领差'},closest:()=>card,setAttribute(){},querySelector:()=>action};
+    return {btn,view,action};
+  });
+  element('#sheetBody').querySelectorAll=()=>buttons.map(row=>row.btn);
+  run(`const dutyBtn=(id,job='守门',action='领差')=>({dataset:{id,job,dutyAction:action}});`);
+  const env=run('globalThis');
+  env.picked=buttons[0];
+  run('UI.chooseDutyPerson(picked.btn)');
   assert.equal(run("servantHasJob(servantOf('晚晴'),'守门')"),false);
-  assert.equal(element('#dutySelected').hidden,false);
-  assert.equal(selectedText.textContent,'晚晴 · 守门');
-  run(`let details;UI.goSheet=(...args)=>{details=args}; UI.openDutyPerson()`);
+  assert.equal(buttons[0].view.hidden,false);
+  assert.equal(buttons[1].view.hidden,true);
+  assert.equal(buttons[0].action.textContent,'确认领差');
+  const html=run('UI.sheetDutyCouncil()');
+  assert.doesNotMatch(html,/dutySelected/);
+  assert.match(html,/<ul class="duty-roster"><li class="duty-card[^]*data-id="晚晴"[^]*查看详情<\/button><\/li>/);
+  assert.match(readFileSync('css/game.css','utf8'),/\.duty-roster\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  run(`let details;UI.goSheet=(...args)=>{details=args}; UI.openDutyPerson(picked.view)`);
   assert.equal(run('details.join("/")'),'宫人详情/晚晴');
+  assert.equal(run("servantJobCount('守门')"),0);
   assert.match(run("UI.sheetStack=['差事安排'];UI.sheetServantDetail('晚晴')"),/返回差事安排/);
   assert.match(run('UI.sheetDutyCouncil()'),/确认领差/);
   run(`UI.chooseDutyPerson(dutyBtn('素心'));`);
