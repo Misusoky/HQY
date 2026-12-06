@@ -6038,7 +6038,9 @@ function allowanceMatUnit(name){ // 一份料的折价：与手作面板同口�
   return CRAFT_MAT_VALUE[tier]||2;
 }
 function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近该位份的手作料配额
-  const pool=wlShuffle(CRAFT_RESTOCK_POOL.slice()).slice(0,4+Math.floor(Math.random()*2));
+  const mixed=wlShuffle(CRAFT_RESTOCK_POOL.slice());
+  const reserve=['绣','香','药'].map(kind=>mixed.find(name=>CRAFT_MATERIALS[name]?.kind===kind&&CRAFT_MATERIALS[name].tier===1)).filter(Boolean);
+  const pool=[...reserve,...mixed.filter(name=>!reserve.includes(name))].slice(0,7);
   const picked=pool.map(name=>({name,count:0}));
   let left=Math.max(2,Math.round(Number(budget)||0));
   for(const it of picked){const v=allowanceMatUnit(it.name);if(left>=v){it.count=1;left-=v}}
@@ -6052,7 +6054,7 @@ function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近该位
 }
 function rollAllowanceFood(){ // 厨下食料：按位份 3—5 种，每种 1—2 份
   const names=Object.keys(KITCHEN_MATERIALS);
-  const n=3+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=20?1:0)+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=60?1:0);
+  const n=4+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=20?1:0)+(monthlySalaryFor(state&&state.protagonist&&state.protagonist.rank)>=60?1:0);
   return wlShuffle(names).slice(0,n).map(name=>({name,count:1+(Math.random()<0.4?1:0)}));
 }
 /* 精力系统 */
@@ -6414,7 +6416,7 @@ function applyHiddenFormula(item,id){
   return true;
 }
 function hiddenFormulaVitality(n){
-  return n.formulaVitality??100;
+  const qi=Number(n?.formulaVitality??100);return Number.isFinite(qi)?qi:100;
 }
 function npcConceptionChance(n,turn){
   const effect=n.secretFormulaEffects?.fertility;
@@ -6434,30 +6436,31 @@ function recordCourtDeath(id){
   book.courtAftermath={turn,until:turn+1,names:[...new Set([...prior,name])]};
   npcLifeIssue(id,'身故',name+'猝然身故。六宫暂收宴乐，宫里开始料理后事，太医奉命复核；死因未定，旧部暂观风向。');
 }
+function markNpcVitalityDeath(id,n){
+  if(npcStoryExit(state,id,n)==='已故')return false;
+  n.dead=true;n.health='已故';
+  if(n.lifeArc?.pregnancy)delete n.lifeArc.pregnancy;
+  delete n.secretFormulaEffects;
+  for(const f of state.factions||[]){
+    if((factionNpc(f.leader)||state.npcs[f.leader])===n)f.defunct=true;
+    pruneFactionMembers(f,state);
+  }
+  recordCourtDeath(id);return true;
+}
 function tickHiddenFormulaEffects(){
   const turn=Number(state.turn)||0;
   for(const [id,n] of Object.entries(state.npcs||{})){
-    const effects=n?.secretFormulaEffects;
+    if(!n)continue;
+    const effects=n.secretFormulaEffects;
+    if(npcStoryExit(state,id,n)==='已故'){delete n.secretFormulaEffects;continue;}
+    if((isConsortNpc(id,n)&&hiddenFormulaVitality(n)<0)||(effects?.death&&turn>=effects.death.due)){
+      markNpcVitalityDeath(id,n);continue;
+    }
     if(!effects)continue;
-    if(n.dead||n.alive===false||/薨|病逝|殁|已故/.test(n.health||'')){
-      delete n.secretFormulaEffects;
-      continue;
-    }
-    if(effects.death&&turn>=effects.death.due){
-      n.dead=true;
-      n.health='已故';
-      if(n.lifeArc?.pregnancy)delete n.lifeArc.pregnancy;
-      delete n.secretFormulaEffects;
-      for(const f of state.factions||[]){
-        if((factionNpc(f.leader)||state.npcs[f.leader])===n)f.defunct=true;
-        pruneFactionMembers(f,state);
-      }
-      recordCourtDeath(id);
-      continue;
-    }
     const weak=effects.weak;
     if(weak&&turn>=weak.next){
-      n.formulaVitality=Math.max(20,hiddenFormulaVitality(n)-weak.loss);
+      n.formulaVitality=hiddenFormulaVitality(n)-weak.loss;
+      if(isConsortNpc(id,n)&&n.formulaVitality<0){markNpcVitalityDeath(id,n);continue;}
       weak.next=turn+1;
       if(--weak.left===0)delete effects.weak;
     }
@@ -8783,9 +8786,19 @@ const CRAFT_STARTER_ON=true;   // 首次接入是否送入门材料；不想白�
 const CRAFT_STARTER=[          // 旧档/新档首次接入时的一次性入门材料：只够试做一两件
   ['素绢',2],['绣线',2],['檀香末',1],['黄芪',1],['当归',1],['蜂蜜',1]
 ];
-const CRAFT_RESTOCK_POOL=['素绢','绣线','檀香末','蜂蜜','黄芪','当归','白菊','艾草','榆皮粉']; // 每旬内务府可领的常用料
+const CRAFT_RESTOCK_POOL=['素绢','绣线','檀香末','蜂蜜','黄芪','当归','榆皮粉','细绫','绢纱','绒线','杏白丝线','青柑香末','晒橘衣','雪茶香芯','素香泥','青竹香末','月白药衣','照霜籽','栖霞叶','素云根','玉藤须','暖岫芽','云弦仁','软罗','藕色缎','雨丝绫','银丝线','青黛丝线','织花罗','白梅香屑','松脂香饼','云杉香粉','玉露香片','绛檀香屑','青玉药砂','雾苓片','雁纹果']; // 月例常用料，独立花材不再发放
 const CRAFT_MATERIALS={
   /* 绣作 */
+  '细绫':{kind:'绣',tier:1,tags:[]},
+  '软罗':{kind:'绣',tier:2,tags:[]},
+  '绢纱':{kind:'绣',tier:1,tags:[]},
+  '藕色缎':{kind:'绣',tier:1,tags:[]},
+  '雨丝绫':{kind:'绣',tier:2,tags:[]},
+  '银丝线':{kind:'绣',tier:1,tags:[]},
+  '绒线':{kind:'绣',tier:1,tags:[]},
+  '青黛丝线':{kind:'绣',tier:2,tags:[]},
+  '杏白丝线':{kind:'绣',tier:1,tags:[]},
+  '织花罗':{kind:'绣',tier:1,tags:[]},
   '素绢':{kind:'绣',tier:1,tags:['布帛','素净']},
   '素缎':{kind:'绣',tier:2,tags:['布帛','光润']},
   '细麻布':{kind:'绣',tier:1,tags:['布帛','粗朴']},
@@ -8795,6 +8808,16 @@ const CRAFT_MATERIALS={
   '云锦':{kind:'绣',tier:4,tags:['布帛','华贵','御赐','不可轻动']},
   '旧衣料':{kind:'绣',tier:1,tags:['布帛','旧物','可拆改']},
   /* 合香 */
+  '青柑香末':{kind:'香',tier:1,tags:[]},
+  '白梅香屑':{kind:'香',tier:2,tags:[]},
+  '晒橘衣':{kind:'香',tier:1,tags:[]},
+  '松脂香饼':{kind:'香',tier:1,tags:[]},
+  '雪茶香芯':{kind:'香',tier:2,tags:[]},
+  '云杉香粉':{kind:'香',tier:1,tags:[]},
+  '素香泥':{kind:'香',tier:1,tags:[]},
+  '玉露香片':{kind:'香',tier:2,tags:[]},
+  '绛檀香屑':{kind:'香',tier:1,tags:[]},
+  '青竹香末':{kind:'香',tier:1,tags:[]},
   '檀香末':{kind:'香',tier:1,tags:['香','温沉']},
   '沉香屑':{kind:'香',tier:4,tags:['香','贵重','清远']},
   '榆皮粉':{kind:'香',tier:1,tags:['黏合','无味']},
@@ -8803,6 +8826,12 @@ const CRAFT_MATERIALS={
   '麝香':{kind:'香',tier:4,tags:['香','浓烈','贵重','孕者忌']},
   '艾草':{kind:'花',tier:1,tags:['草','辛香','端午','驱虫']},
   /* 花材 */
+  '玉簪花':{kind:'花',tier:1,tags:[]},
+  '海棠枝':{kind:'花',tier:2,tags:[]},
+  '紫藤穗':{kind:'花',tier:1,tags:[]},
+  '重瓣芍药':{kind:'花',tier:1,tags:[]},
+  '雪兰苗':{kind:'花',tier:2,tags:[]},
+  '木芙蓉枝':{kind:'花',tier:1,tags:[]},
   '干桂花':{kind:'花',tier:2,tags:['花','甜香','秋']},
   '干茉莉':{kind:'花',tier:2,tags:['花','清甜','夏']},
   '白菊':{kind:'花',tier:1,tags:['花','清苦','秋']},
@@ -8810,6 +8839,16 @@ const CRAFT_MATERIALS={
   '荷花瓣':{kind:'花',tier:1,tags:['花','清润','夏']},
   '忍冬':{kind:'花',tier:1,tags:['花','清热解毒','夏']},
   /* 丸散 */
+  '月白药衣':{kind:'药',tier:1,tags:[]},
+  '青玉药砂':{kind:'药',tier:2,tags:[]},
+  '照霜籽':{kind:'药',tier:1,tags:[]},
+  '栖霞叶':{kind:'药',tier:1,tags:[]},
+  '雾苓片':{kind:'药',tier:2,tags:[]},
+  '素云根':{kind:'药',tier:1,tags:[]},
+  '玉藤须':{kind:'药',tier:1,tags:[]},
+  '雁纹果':{kind:'药',tier:2,tags:[]},
+  '暖岫芽':{kind:'药',tier:1,tags:[]},
+  '云弦仁':{kind:'药',tier:1,tags:[]},
   '黄芪':{kind:'药',tier:1,tags:['药','补气']},
   '当归':{kind:'药',tier:1,tags:['药','养血']},
   '茯苓':{kind:'药',tier:1,tags:['药','安神','健脾']},
@@ -8828,6 +8867,14 @@ const CRAFT_MATERIALS={
    食材照手作材料的样子入行囊（mat:true, matKind:'食'），只能下厨用，不能生吃。
    烹饪不走手作面板：选食材、写灵感、投精力，单独调一次模型；食材离谱会做坏。 */
 const KITCHEN_MATERIALS={
+  '燕麦':{tier:1,tags:[]},
+  '红豆':{tier:1,tags:[]},
+  '荸荠':{tier:1,tags:[]},
+  '丝瓜':{tier:1,tags:[]},
+  '芋头':{tier:1,tags:[]},
+  '石榴':{tier:1,tags:[]},
+  '柿子':{tier:1,tags:[]},
+  '新豆苗':{tier:1,tags:[]},
   '粳米':{tier:1,tags:['主食','甘平']},
   '糯米':{tier:1,tags:['主食','软糯']},
   '白面':{tier:1,tags:['主食','麦香']},
@@ -8884,7 +8931,7 @@ const CRAFT_SYSTEM=[
 '你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
 '',
 '【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空；空时按实际材料、精力和才艺决定做什么，不因留空降品，也不要编造玩家的用意），protagonist.skills 是相关才艺。',
-'【用料】所有投入的材料必须是同一类（绣／香／药／花），不得跨类混用；category 取材料类。',
+'【用料】所有投入的材料必须是同一类（绣／香／药），不得跨类混用；category 取材料类。材料只影响形貌与品质。',
 '【品质】只能是：粗陋、寻常、精巧、珍品、绝品。',
 '- 材料品级高、份数足、精力多、若写了灵感且具体合料、相关才艺高，则品质高；反之则低。',
 '- 有填写灵感且与材料明显不合时降品，但仍须做出成品，不要拒绝。',
@@ -8893,10 +8940,9 @@ const CRAFT_SYSTEM=[
 '【成品】',
 '- name：2—8 个汉字，古风，像宫里人会叫的名字，不要引号。',
 '- category：绣、香、药、花、杂 之一。',
-'- traits：1—3 项，每项 2—6 个汉字。可写风格（典雅、华丽、质朴、清冷、端方、俏皮、古拙）或性质（安神、提神、驱虫、活血、止血、润燥、解酒、致幻、剧毒、易燃、易碎、御赐、僭越）。traits 必须与 effect 一致。',
-'- description：一句，不超过 50 字，写它看起来、闻起来或摸起来如何，不要写数值。',
-'- effect：一句，不超过 80 字，写使用后的具体效果与代价。医药只写温和调理、缓解、救急；不得起死回生、不得保证怀孕、不得出现现代医学。剧毒、致幻、迷香只有在材料带毒性且灵感明确要求时才可出现，并写明败露、追查或反噬风险。',
-'- usable：能否实际使用、服用或生效；赠人不受此限。',
+'- traits：1—3 项，每项 2—6 个汉字，只写纹样、色泽、质地或香调。',
+'- description：一句，不超过 50 字，只写形貌。',
+'- effect：空字符串。不要编造功效、使用结果、药方或数值，效用由游戏另行决定。',
 '- pawnable：能否典卖；御赐、禁物、信物、剧毒之物为 false，寻常手作为 true。',
 '【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
 '{"name":"","category":"绣","quality":"精巧","traits":["典雅","安神"],"description":"","effect":"","usable":true,"pawnable":true}'
@@ -9005,7 +9051,7 @@ function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的
   for(const it of state.inventory){
     const n=Number(it&&it.count)||0;
     if(n<=0||!craftIsMaterialItem(it)||HIDDEN_FORMULAS.some(f=>f.material===it.name))continue;
-    if(String(it.matKind||'')==='食')continue; // 厨下食材不进手作面板
+    if(['食','花'].includes(it.matKind||CRAFT_MATERIALS[it.name]?.kind))continue; // 花材留档，食料归小厨房
     const cat=CRAFT_MATERIALS[it.name]||{};
     if(!byName[it.name]){
       byName[it.name]={
@@ -9044,6 +9090,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   }
   if(mats.length>CRAFT_MAX_KINDS)errs.push('材料至多 '+CRAFT_MAX_KINDS+' 种');
   const kinds=[];for(const m of mats)if(!kinds.includes(m.kind))kinds.push(m.kind);
+  if(kinds.includes('花'))errs.push('花材不再用于手作；庭院种植尚未开放。');
   if(kinds.length>1)errs.push('做一类东西只能用同类材料（'+kinds.join('、')+' 不能混用）');
   if(kinds.length===1&&!craftSkillValue(kinds[0]))errs.push('须先习得'+craftSkillsFor(kinds[0]).filter(k=>k!=='药理').join('或')+'才能开做');
   const total=mats.reduce((a,m)=>a+m.count,0);
@@ -9213,6 +9260,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
   };
   if(parsed.hiddenFormula)item.hiddenFormula=parsed.hiddenFormula;
+  else if(parsed.craftFx){item.craftFx=parsed.craftFx;item.scentTone=parsed.scentTone;}
   const storedItem=craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
   if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
     acquiredThisTurn.push({name:item.name,usable:item.usable,pawnable:item.pawnable});
@@ -9228,6 +9276,96 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   return storedItem;
 }
+const CRAFT_FX={
+  quiet:'本旬每次「临帖／读谱」少耗 2 点精力。行囊点使用，不耗精力，同旬不叠加。',
+  guest:'点在本宫，留给下次实际接见的来客。喜恶各异，不自动加好感，不耗精力。',
+  recovery:'托宫人送给正在养病的妃嫔。本人接受并用过，气血 +10。'
+};
+function craftRandomName(category,rng=Math.random,appearance=''){
+  const stems=['疏月','折枝','微雨','归雁','晴岚','流霞','远岫','栖鹤','暮云','溪月','白露','晚雪','兰舟','墨痕','拂柳','青筠'];
+  const middle=['浅','叠','细','新','疏','晚','初','明','轻','闲','寒','小'];
+  const forms={绣:[['荷包',['绣荷包','绢荷包']],['扇套',['绣扇套','绢扇套']],['帕',['绣帕','锦帕']]],
+    香:[['香饼',['香饼']],['香丸',['香丸']],['香片',['香片']]],药:[['丸',['丸']],['散',['散']]]};
+  const ends=(forms[category]||[]).find(([form])=>appearance.includes(form))?.[1]||{绣:['绣作','绣件'],香:['香篆','香品'],药:['小方','药剂']}[category]||['小样'];
+  const pick=a=>a[Math.min(a.length-1,Math.floor(rng()*a.length))];
+  return pick(stems)+pick(middle)+pick(ends);
+}
+function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random){
+  const category=parsed.category;
+  const names=new Set((s.inventory||[]).map(it=>it.name));
+  let name=craftRandomName(category,nameRoll,parsed.description||'');
+  for(let i=0;i<8&&names.has(name);i++)name=craftRandomName(category,nameRoll,parsed.description||'');
+  if(names.has(name)){
+    const base=name,ord='甲乙丙丁戊己庚辛壬癸';
+    for(let i=0;names.has(name);i++)name=base+ord[i%10]+(i>=10?Math.floor(i/10)+1:'');
+  }
+  // Trial rolls are independent of ingredients and names; fixed material recipes are a later design decision.
+  const roll=fxRoll();
+  const craftFx=category==='香'?(roll<1/3?'quiet':roll<2/3?'guest':''):(category==='药'&&roll<.5?'recovery':'');
+  const traits=(parsed.traits||[]).filter(t=>!/药效|催情|安神|止血|活血|解毒|有毒|剧毒|致幻|迷魂|提神/.test(t));
+  return {...parsed,name,traits,craftFx,scentTone:craftFx==='guest'?Math.floor(nameRoll()*3):undefined,
+    usable:craftFx==='quiet'||craftFx==='guest',
+    effect:CRAFT_FX[craftFx]||(category==='绣'?'只作赏玩或相赠，无额外加成。':'没有额外效用。')};
+}
+function lightCraftScent(it,s=state){
+  const fx=it?.craftFx;
+  if(!it?.crafted||it.category!=='香'||it.usable===false||!['quiet','guest'].includes(fx))return null;
+  const c=s.craft||(s.craft={v:1,history:[]});
+  const turn=s.turn||0;
+  if(fx==='quiet'&&c.quietTurn===turn)return {note:'本旬静读香已生效，不叠加。'};
+  if(fx==='guest'&&c.guestScent)return {note:'殿中已有待客香，留到接见来客后再点。'};
+  if(state!==s||!consumeInventoryRef(it))return null;
+  if(fx==='quiet'){c.quietTurn=turn;return {used:true,note:'静读香已点好：本旬每次临帖／读谱少耗 2 点精力。'};}
+  c.guestScent={name:it.name,id:turn+':'+it.name,tone:Number(it.scentTone)||0};
+  return {used:true,note:'待客香已点好：下一次实际接见来客时生效。'};
+}
+function practiceScentDiscount(mode,s=state){
+  return mode==='book'&&s?.craft?.quietTurn===(s.turn||0)?2:0;
+}
+function craftGuestScent(guest,s=state){
+  const scent=s?.craft?.guestScent,n=s?.npcs?.[guest];
+  if(!scent||!guest||!n||npcStoryExit(s,guest,n))return null;
+  const TONES=['清淡','温甜','沉木'];
+  const tone=Number(scent.tone)%TONES.length||0, preferred=marketHash('喜'+guest)%TONES.length;
+  return {...scent,guest,toneName:TONES[tone],likes:tone===preferred};
+}
+function consumeCraftGuestScent(scent,who,s=state){
+  if(!scent||!sameNpcName(who,scent.guest)||s?.craft?.guestScent?.id!==scent.id||npcStoryExit(s,scent.guest))return false;
+  delete s.craft.guestScent;return true;
+}
+const HOSPITAL_PULSE_FEE=5;
+function consortPulseChoices(s=state){
+  return Object.keys(s?.npcs||{}).filter(id=>{
+    const n=s.npcs[id];return n.known===true&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n);
+  });
+}
+function craftRecoveryEligible(id,s=state){
+  const n=s?.npcs?.[id];
+  return !!(n&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n)&&hiddenFormulaVitality(n)>=0&&
+    (hiddenFormulaVitality(n)<100||/养病|抱恙|染疾|病中|病卧|病弱|病重|风寒|病倒/.test(String(n.health||''))));
+}
+function craftRecoveryUsed(offer,text,parseName){
+  if(offer?.item?.craftFx!=='recovery'||!offer.item.crafted||offer.item.category!=='药'||!craftRecoveryEligible(offer.target))return false;
+  const name=offer.item.name;
+  return String(text||'').split(/[。！？；\n]/u).some(bit=>{
+    const to=parseName(offer.target,bit), pos=to?bit.indexOf(to):-1;
+    if(pos<0||!bit.includes(name))return false;
+    const clause=bit.slice(pos+to.length).replace(/[「」《》“”]/gu,'');
+    if(/未|没|不肯|拒|吐|转给|替|若|如果|打算|稍后|稍待|明日|听闻|据说|歇下再|宫女|太医|嬷嬷|内侍|旁人|奴婢|奴才/.test(clause))return false;
+    if(/听说|据说|传闻|旁人说|[？?]/.test(bit))return false;
+    const x=clause.indexOf(name);if(x<0)return false;
+    return /^(?:亲手|亲自|当面|当场|已|也|便|就|随后|随即|自己|把|将|收下|接过|了|[，、\s])*$/u.test(clause.slice(0,x))&&
+      /^(?:后|便|就|已|也|随即|当场|亲自|自行|[，、\s])*(?:服下|服用了|用下|服了|吞下|吃下)/u.test(clause.slice(x+name.length))||
+      /^(?:亲自|当场|随后|随即|就|便|已|自行|[，、\s])*(?:服下|服用|服了|用下|吞下|吃下)(?:了|[，、\s])*$/u.test(clause.slice(0,x));
+  });
+}
+function applyCraftRecovery(id,s=state){
+  if(!craftRecoveryEligible(id,s))return 0;
+  const n=s.npcs[id],before=hiddenFormulaVitality(n),after=before+10;
+  n.formulaVitality=after;
+  return after-before;
+}
+
 async function craftMake(input){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
   const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
@@ -9244,7 +9382,7 @@ async function craftMake(input){ // 公开入口：失败不扣料、不扣精�
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
-  return craftCommit(data,parsed,s);
+  return craftCommit(data,craftAssignOutcome(parsed,s),s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
   quality:CRAFT_QUALITY,
@@ -10548,7 +10686,8 @@ const PLACES={
   courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
     {label:'子女',go:'enterPlace',arg:'nursery'},
     {label:'小厨房',go:'enterPlace',arg:'kitchen'},
-    {label:'差事',go:'openDutyCouncil'}
+    {label:'差事',go:'openDutyCouncil'},
+    {label:'种植',disabled:true,note:'暂未开放'}
   ]},
   nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[]},
   kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',back:'courtyard',acts:[

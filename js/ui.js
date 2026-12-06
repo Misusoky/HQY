@@ -963,6 +963,8 @@ const UI={
     const cost=focusEnergyCost('才艺修习');
     const canPractice=canAct&&(Number(state.energy)||0)>=cost;
     const hasBook=!!libHeldBook(state,k);
+    const bookDiscount=practiceScentDiscount('book');
+    const canRead=canAct&&(Number(state.energy)||0)>=Math.max(0,cost-bookDiscount);
     const hasTeacher=!!practiceTeacherFor(k);
     const label=PIECE_LABELS[k];
     const pieces=label?piecesOfSkill(k):[];
@@ -974,7 +976,7 @@ const UI={
         <div class="itemrow"><span>练法</span><span class="num">精力 −${cost}</span></div>
         <div class="skillgrid practice-methods">
           <button class="skillcell" ${canPractice?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
-          <button class="skillcell" ${canPractice&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱</button>
+          <button class="skillcell" ${canRead&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
           <button class="skillcell" ${canPractice&&hasTeacher?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练</button>
           <button class="skillcell" ${canPractice&&pieces.length?'':'disabled'}
             onclick="UI.focusPieces()">修习${label||'曲目'}</button>
@@ -1282,7 +1284,7 @@ const UI={
     const energy=Math.round(state.energy??0);
     const mats=Craft.materials();
     const kindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',杂:'杂件'};
-    const kindsAvail=['绣','香','药','花','杂'].filter(k=>mats.some(m=>m.kind===k));
+    const kindsAvail=['绣','香','药','杂'].filter(k=>mats.some(m=>m.kind===k));
     if(!kindsAvail.includes(craftSel.kind))craftSel.kind=kindsAvail[0]||null;
     const kindChips=kindsAvail.map(k=>{
       const n=mats.filter(m=>m.kind===k).reduce((a,m)=>a+m.count,0);
@@ -1316,7 +1318,7 @@ const UI={
     const insp=String(craftSel.inspiration||'');
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
-    const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
+    const skillLine=['女红','香道','医术'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
@@ -1578,6 +1580,7 @@ const UI={
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
+    else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse();
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
     else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
     else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
@@ -1849,6 +1852,7 @@ const UI={
       ${review&&!reviewReady?this.hospitalActionRow(review.title,serialTimeText(xunSerial(state.time)+review.due-turn)+'起可复诊','review',true):''}
       </div>
       <div class="sec"><div class="sec-cap">查阅与往来</div>
+        <button class="itemrow" ${disabled?'disabled':''} onclick="UI.goSheet('翻阅妃嫔脉案')"><span>打点翻脉案</span><span class="cnt">${HOSPITAL_PULSE_FEE} 两／次</span><span class="go">›</span></button>
         <button class="itemrow" onclick="UI.goSheet('个人脉案')"><span>个人脉案</span><span class="cnt">诊疗记录</span><span class="go">›</span></button>
         <button class="itemrow" onclick="UI.goSheet('拜访太医')"><span>拜访太医</span><span class="cnt">${focusEnergyCost('社交拜访')} 精力</span><span class="go">›</span></button>
       </div>
@@ -1862,6 +1866,13 @@ const UI={
     if(c.stage==='clue')return '待核查';
     if(c.stage==='closed')return '已结案';
     return (state.turn||0)>=c.due?'可交更正条':'等回音';
+  },
+  sheetConsortPulse(){
+    const ids=consortPulseChoices(), can=phase==='FOCUS_SELECT'&&!disguiseActive(state)&&Number(state.protagonist?.silver||0)>=HOSPITAL_PULSE_FEE;
+    return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+
+      '<div class="sheet-note">花 '+HOSPITAL_PULSE_FEE+' 两打点，只看一位妃嫔此刻的气血。</div>'+
+      (ids.length?ids.map(id=>'<button class="npcrow" '+(can?'':'disabled')+' data-who="'+escAttr(id)+'" onclick="Game.readConsortPulse(this.dataset.who)"><span class="nr-name">'+esc(dispName(id))+'</span><span class="nr-depth">'+HOSPITAL_PULSE_FEE+' 两</span></button>').join(''):
+       '<div class="sheet-note">暂无相识的妃嫔可查。</div>');
   },
   sheetHospitalRecords(){
     const rows=hospitalState().records.map(row=>`<article class="hospital-record"><div class="hospital-heading"><strong>${esc(row.title)}</strong><span>${esc(row.time)}</span></div>
@@ -2089,7 +2100,7 @@ const UI={
     const pawn=it.displayed&&it.pawnable?'<button class="btn" disabled>收起后可典卖</button>':it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
     const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
-    const useLabel=it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
+    const useLabel=(it.craftFx==='quiet'||it.craftFx==='guest')?'使用 · 点在本宫（不耗精力）':it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
       :it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
       :it.name==='迷魂香'?'使用 · 择一人'
@@ -2098,13 +2109,14 @@ const UI={
       :'使用 · 演一场（耗精力 5）';
     const act=it.displayed?'':it.durable
       ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
+      :it.craftFx==='recovery'?'<button class="btn" disabled>请托宫人代送</button>'
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
     const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'庭院种植尚未开放':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}

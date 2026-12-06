@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+function fixture(){
+  const boxes=new Map(), get=id=>{
+    if(!boxes.has(id))boxes.set(id,{innerHTML:'',classList:{add(){},remove(){},toggle(){}}});
+    return boxes.get(id);
+  };
+  const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),c);
+  const run=code=>vm.runInContext(code,c);
+  run("state={turn:4,energy:90,time:{era:'元朔',year:1,month:3,xun:'上旬'},inventory:[],pending:[],factions:[],relationships:{},protagonist:{name:'闻人令仪',rank:'妃',silver:12,skills:{书:30,女红:30,医术:30,香道:30},attributes:{}},npcs:{王贵妃:{name:'王贵妃',rank:'贵妃',known:true,formulaVitality:45,health:'养病'},赵美人:{name:'赵美人',rank:'美人',known:true},青禾:{name:'青禾',rank:'宫女',known:true}}};phase='FOCUS_SELECT'; const notices=[]; toast=x=>notices.push(x); syncActionState=()=>{};logXunAction=()=>{};chronicleAdd=()=>{}; UI.closeSheet=()=>{};UI.updateStatusbar=()=>{};UI.actResult=(a,b,changes)=>notices.push(...changes)");
+  return run;
+}
+test('同一手作品名与效用独立，绣作不加效用；新色料进份例，独立花材不进手作',()=>{
+  const run=fixture();
+  const get=fx=>run("craftAssignOutcome({category:'香'},state,()=>.2,()=>"+fx+")");
+  assert.equal(get(.1).name,get(.5).name);
+  assert.equal(get(.1).craftFx,'quiet');assert.equal(get(.5).craftFx,'guest');assert.equal(get(.9).craftFx,'');
+  assert.equal(run("craftAssignOutcome({category:'绣',effect:' +100'},state,()=>.1,()=>0).effect"),'只作赏玩或相赠，无额外加成。');
+  assert.equal(run("craftAssignOutcome({category:'药'},state,()=>.1,()=>0).craftFx"),'recovery');
+  run("state.inventory=[{name:'海棠枝',mat:true,matKind:'花',count:1}];");
+  assert.equal(run("Craft.materials().length"),0);
+  assert.match(run("Craft.validate({materials:[{name:'海棠枝',count:1}],energy:20}).errors.join(' ')"),/花材不再用于手作/);
+  assert.ok(run('CRAFT_RESTOCK_POOL.length>25 && Object.keys(CRAFT_MATERIALS).length>65'));
+  assert.ok(run("rollAllowanceMaterials(35).every(m=>CRAFT_MATERIALS[m.name].kind!=='花')"));
+});
+test('行囊点香不耗精力，临帖每次少耗两点，叠加失败不扣香，换旬失效',()=>{
+  const run=fixture();
+  run("state.inventory=[{name:'疏月香篆',crafted:true,category:'香',craftFx:'quiet',usable:true,count:2}];Game.useItem(0)");
+  assert.equal(run('state.energy'),90);
+  assert.equal(run('state.inventory[0].count'),1);
+  run('Game.useItem(0)');
+  assert.equal(run('state.inventory[0].count'),1);
+  assert.equal(run("practiceScentDiscount('book')"),2);
+  assert.equal(run("practiceScentDiscount('solo')"),0);
+  run("ensureXunBook=()=>{};libHeldBook=()=>({name:'书册',tier:1});advanceSkillWork=()=>({completed:false,work:{title:'临帖',progress:1,need:3}});Game.localPractice('书','book');Game.localPractice('书','book')");
+  assert.equal(run('state.energy'),90-2*(run("focusEnergyCost('才艺修习')")-2));
+  run('state.turn++');assert.equal(run("practiceScentDiscount('book')"),0);
+});
+test('待客香在实际会见才核销，仅一场；留到下一旬，换人和拒见都保留',()=>{
+  const run=fixture();
+  run("state.inventory=[{name:'疏月香篆',crafted:true,category:'香',craftFx:'guest',usable:true,count:1}]; Game.useItem(0); state.turn++");
+  assert.equal(run('state.energy'),90);
+  assert.equal(run("consumeCraftGuestScent(craftGuestScent('王贵妃'),'青禾')"),false);
+  assert.equal(run("consumeCraftGuestScent(craftGuestScent('王贵妃'),'王贵妃')"),true);
+  assert.equal(run("craftGuestScent('王贵妃')"),null);
+  assert.equal(run('Object.keys(state.relationships).length'),0);
+});
+test('代送须本人真实接受且用过，才加气血一次；未服、旁人用、将来服均不加',()=>{
+  const run=fixture();
+  for(const use of ['', '王贵妃说打算明日服下「疏月丸」。','王贵妃的宫女亲自服下「疏月丸」。','王贵妃亲自服下「疏月丸」。']){
+    run("state.npcs.王贵妃.formulaVitality=45; var parcel={t:'托药',proxyGift:{carrier:'青禾',target:'王贵妃',item:{name:'疏月丸',count:1,category:'药',crafted:true,craftFx:'recovery'}}}; state.pending=[parcel];");
+    const narr='王贵妃当场收下「疏月丸」。'+use;
+    assert.equal(run("Game.finishProxyGift(parcel,{status:'received',quote:'王贵妃当场收下「疏月丸」',narrative:"+JSON.stringify(narr)+"},{quiet:true})"),true);
+    assert.equal(run('state.npcs.王贵妃.formulaVitality'),use==='王贵妃亲自服下「疏月丸」。'?55:45);
+    assert.equal(run("Game.finishProxyGift(parcel,{narrative:"+JSON.stringify(narr)+"},{quiet:true})"),false);
+  }
+  assert.equal(run("craftRecoveryEligible('赵美人')"),false);
+});
+test('太医院一次只翻一人的即时值；低于零才身故，零不退场；种植按钮不可触发',()=>{
+  const run=fixture();
+  run("Game.readConsortPulse('王贵妃')");
+  assert.equal(run('state.protagonist.silver'),7);
+  assert.match(run('notices.join(" ")'),/王贵妃 · 气血 45/);
+  run("Game.readConsortPulse('青禾'); state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
+  assert.equal(run('state.protagonist.silver'),7);
+  assert.equal(run("npcStoryExit(state,'王贵妃')"),'已故');
+  assert.equal(run("npcStoryExit(state,'赵美人')"),'');
+  assert.equal(run("state.npcLife.courtAftermath.names.length"),1);
+  run("Game._place='courtyard';Game.renderPlaceActs()");
+  assert.match(run("$('#placeActs').innerHTML"),/disabled[^>]*><span>种植<\/span>[^]*暂未开放/);
+});

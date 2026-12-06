@@ -1944,7 +1944,7 @@ const Game={
       if(a.show&&!a.show())return '';
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
-      return `<button class="place-act" ${visited||short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
+      return `<button class="place-act" ${visited||short||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
     }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
   },
   openNurseryHeir(i){
@@ -1954,7 +1954,7 @@ const Game={
   },
   placeAct(i){
     const p=PLACES[this._place];if(!p)return;
-    const a=p.acts[i];if(!a||(a.show&&!a.show()))return;
+    const a=p.acts[i];if(!a||a.disabled||(a.show&&!a.show()))return;
     if(a.cost!=null&&(state.energy??0)<a.cost){toast(`精力不足：${a.label}要耗 ${a.cost} 精力`);return}
     if(a.go==='enterPlace'){this.enterPlace(a.arg);return}
     if(a.go==='openPlaceSheet'){UI.openSheet(a.arg);return}
@@ -2225,6 +2225,15 @@ const Game={
       $('#familyNotice').showModal();
       UI.updateStatusbar();
     }else toast(via==='secret'?'家书已托人私递':'家书已按章递出');
+  },
+  readConsortPulse(id){
+    if(phase!=='FOCUS_SELECT'||disguiseActive(state)||!consortPulseChoices().includes(id))return;
+    const silver=Number(state.protagonist?.silver)||0;
+    if(silver<HOSPITAL_PULSE_FEE){toast('银两不足');return;}
+    state.protagonist.silver=silver-HOSPITAL_PULSE_FEE;
+    const name=dispName(id),qi=hiddenFormulaVitality(state.npcs[id]);
+    syncActionState();UI.updateStatusbar();UI.closeSheet();
+    UI.actResult('太医院 · 翻脉案','当值太医翻开脉案给你看了一眼。',[name+' · 气血 '+qi,'银两 −'+HOSPITAL_PULSE_FEE]);
   },
   hospitalAction(action){
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -2945,7 +2954,7 @@ const Game={
       else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
       else msg+='玩家点「结束对话」后统一结算本旬；';
       const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
-      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
     };
     const consortGate=()=>{
       if(npcVisit&&this.offerGateVisit(npcVisit.id,yes=>{
@@ -3110,6 +3119,11 @@ const Game={
       if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
       msg+=`\n【相遇·对方的近况】如果当场见人且地点与时机合得上，围绕此人已在做的事展开：${lifeMeeting.opening}。来访者也可以顺势提一嘴，按亲疏决定透露多少。两项接话允许玩家问或自己提议帮忙，也允许只打个招呼；别因主控在场就预定结局。只有真演了这件事才在 scene.npcLifeMeeting 写 true。情况不合就照常照面，勿另编一桩案子。`;
     }
+    const guestScent=!adj.fest?craftGuestScent(opts?.hostGuest):null;
+    if(guestScent)msg+='\n【待客香】只有'+dispName(guestScent.guest)+'确已进了主控住处、当面相见，才在本轮由本人开口提及'+guestScent.toneName+'的香气。'+
+      (guestScent.likes?'这恰是此人合意的香调，可以顺口相邀改日合香，或问肯否与自己交换香料。只提出，不替主控答应，不凭空给物或加好感。':
+      '这不是此人爱闻的香调；按身份礼数，可请主控开窗或换香，说一句即可。不得自行减好感。')+
+      '不夺来访正事，不把香写成发难，不由旁人代答。';
     const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
     const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
@@ -3131,7 +3145,8 @@ const Game={
       guardExitedStory(p,state);
       if(adj.fest)guardBanquetCast(p);
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
-      p._displayGuest=lookSmallTalk?(opts?.displayGuest||null):null;
+      p._displayGuest=lookSmallTalk&&!guestScent?(opts?.displayGuest||null):null;
+      p._craftGuestScent=p.hasEvent&&p.scene?guestScent:null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -3807,6 +3822,13 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     if(p._incense)this.showIncenseOutcome(p._incense);
+    const scentWhere=String(sc.where||'').trim(),homeScent=this.homeLocation();
+    const homeVisit=!!scentWhere&&(scentWhere===homeScent||!!homeScent&&scentWhere.includes(homeScent)||
+      /^(?:本宫|主控|你的)(?:住处|殿|内室|宫)/.test(scentWhere));
+    if(homeVisit&&consumeCraftGuestScent(p._craftGuestScent,sceneCtx.who)){
+      this.bubble('sys','','待客香 · 已用于这次接见');
+      syncActionState();
+    }
     this.openDisplayTalk(p._displayGuest,sc.where);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
     this.recordNpcRumor(sc,null,p,0);
@@ -4415,6 +4437,11 @@ const Game={
     }
     const it=offer.item;
     if(sceneCtx.gifts?.some(g=>g.proxy&&g.item===it&&g.target===target))return false;
+    if(it.craftFx==='recovery'&&!craftRecoveryEligible(target)){
+      sceneCtx.pendingGift=null;
+      this.bubble('sys','','代送未登记：这件药只托送给正在养病的妃嫔，物品仍在行囊。');
+      return false;
+    }
     if(!giftAllowed(it)||!state.inventory?.includes(it)||!consumeInventoryRef(it)){sceneCtx.pendingGift=null;return false;}
     sceneCtx.pendingGift=null;
     const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(offer.who);
@@ -4524,7 +4551,10 @@ const Game={
       UI.closeSheet();return;
     }
     phase='RESOLVING';UI.closeSheet();UI.showBusy('差事复命','听'+via+'回禀。',true);
-    const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+
+    const prescription=item.craftFx==='recovery'?
+      (craftRecoveryEligible(target)?'【这是给正在养病的妃嫔的药】送到后可写她本人收下并当场服用，也可以拒收，或只收下未用，按人物决定。若她确实用了，另用一句写清「收礼人姓名＋亲自服下＋原物全名」，不是仆从试药，不是打算日后服；不写气血或数值。':
+      '【这是给正在养病的妃嫔的药】她如今不宜再用；不要演她服下。'):'';
+    const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
       '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560});
@@ -4579,6 +4609,10 @@ const Game={
         const gain=(relNumOf(id)||0)-before;if(gain>0)deltas.push(to+' 好感 +'+gain);
       }
       deltas.unshift((to||dispName(target))+'已收下「'+item.name+'」');
+      if(craftRecoveryUsed(offer,narrative,(id,line)=>this.proxyReceiptName(id,line))){
+        const gain=applyCraftRecovery(target);
+        deltas.push((to||dispName(target))+'已服用'+(gain?' · 气血 +'+gain:''));
+      }
     }
     const endText=sendFailed?'本趟未能确认送达，代送未成，不再顺延。':narrative;
     chronicleAdd('代送复命 · '+entry.t+'：'+endText);
@@ -5610,7 +5644,7 @@ const Game={
       const meta=ensurePlotMeta();meta.visitThisTurn=state.turn; // 本旬来客额度已用
       const where=this.homeLocation()||'本宫住处';
       const msg=`第${xunNo()}旬：玩家递帖相邀「${name}」，对方应了（成算 ${Math.round(chance*100)}%）。${isEmp?'帝':'她'}依约来到${where}。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':who}」，scene.where 写「${where}」，narrative 只交代你在何处迎候、此人如何进门，scene.parts 写对方第一句话与动作），给两项有依据的接话选项后停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝应你的帖子而来：须写他为何肯来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':'她既肯应帖，就不是空坐：须带实际来意或情绪，态度按其性情、位份与交情写，不得有求必应。'}精力已由前端扣定，不得重复加减。`;
-      this.round1(msg,`相邀·${name}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&who,whoHint:isEmp?'皇帝':who,mode:{kind:'act',text:'相邀'+name,who:isEmp?'皇帝':who,ctx:[who,name]}});
+      this.round1(msg,`相邀·${name}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&who,hostGuest:who,whoHint:isEmp?'皇帝':who,mode:{kind:'act',text:'相邀'+name,who:isEmp?'皇帝':who,ctx:[who,name]}});
     }else{
       UI.actResult(`相邀 · ${name}`,inviteRefusalText(who),[]); // 写好的回绝，不调模型
     }
@@ -5673,7 +5707,7 @@ const Game={
     const play=yes=>{
       if(!yes)return;
       this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上
-      this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,whoHint:isEmp?'皇帝':v.id});
+      this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,hostGuest:v.id,whoHint:isEmp?'皇帝':v.id});
     };
     if(!this.offerGateVisit(v.id,play))play(true);
     return true;
@@ -6123,7 +6157,9 @@ const Game={
     const key=Object.keys(p.skills).find(x=>x.indexOf(k)>-1)||k;
     const before=Number(p.skills[key])||0;
     const skillName=CR_SKILLNAME[k]||k;
-    const cost=focusEnergyCost('才艺修习');
+    const discount=practiceScentDiscount(mode);
+    const cost=Math.max(0,focusEnergyCost('才艺修习')-discount);
+    if((Number(state.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return;}
     const book=(mode==='book')?libHeldBook(state,k):null; // 临帖读谱：手头须有该艺谱册
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     let accepted=false,iouNew=false,gain=0,talentNote='';
@@ -6184,6 +6220,7 @@ const Game={
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
     if(talentNote)deltas.push(`才华加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);
     if(mode==='teacher'&&teacher){
       deltas.push(accepted?`${teacher.name}应了这次陪练`:`未能讨到${teacher.name}的指教`);
@@ -6725,6 +6762,13 @@ const Game={
   useItem(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const it0=(state.inventory||[])[i];if(!it0||it0.displayed||it0.count<=0)return;
+    if(it0.craftFx==='quiet'||it0.craftFx==='guest'){
+      const result=lightCraftScent(it0);
+      if(!result)return;
+      if(result.used){UI.closeSheet();logXunAction('点香·'+it0.name);syncActionState();UI.updateStatusbar();}
+      toast(result.note,3200);
+      return;
+    }
     if(it0.hiddenFormula&&it0.usable!==false){
       this._hiddenFormulaItem=it0;
       UI.goSheet('密用');
