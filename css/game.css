@@ -945,3 +945,10 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @keyframes scene-ink-away{0%,22%{opacity:1}100%{opacity:0}}
 @keyframes scene-ink-spread{from{opacity:.15;transform:translate(-10%,1%) scale(.94)}45%{opacity:.9}to{opacity:0;transform:translate(10%,-1%) scale(1.14)}}
 @media(prefers-reduced-motion:reduce){.scene-motion{display:none!important;animation:none!important}}
+
+.craft-pick{display:grid;align-content:center;min-height:58px;padding-inline-end:29px;color:var(--ink)}
+.craft-pick:is(:disabled){opacity:.5}
+.craft-pick:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+.craft-pick[aria-pressed=true]{border-color:var(--cinnabar);background:#814637;color:#fff5e6;box-shadow:none}
+.craft-pick[aria-pressed=true] .cm-meta{color:#f5dfcf}
+.craft-pick .cm-check{position:absolute;inset-inline-end:9px;top:9px;font-size:13px}

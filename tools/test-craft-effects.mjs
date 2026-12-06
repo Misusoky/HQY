@@ -73,3 +73,18 @@ test('太医院一次只翻一人的即时值；低于零才身故，零不退�
   run("Game._place='courtyard';Game.renderPlaceActs()");
   assert.match(run("$('#placeActs').innerHTML"),/disabled[^>]*><span>种植<\/span>[^]*暂未开放/);
 });
+
+test('点整张材料卡选一份，变深显示预计余量；点回取消，不先扣行囊',()=>{
+  const run=fixture();
+  run("state.npcs={};state.protagonist.skills.女红=30;state.inventory=[{name:'素绢',count:3,mat:true,matKind:'绣'},{name:'檀香末',count:2,mat:true,matKind:'香'}]; craftSel={mats:{},energy:20,inspiration:'',kind:'绣'}; const renders=[]; UI.renderSheet=(...args)=>renders.push(args)");
+  assert.match(run("UI.sheetCraft()"),/aria-pressed="false"[^>]+data-craft-material="素绢"[^>]+><span class="cm-name">素绢<\/span><span class="cm-meta">余 3 份/);
+  run("Game.craftMat('素绢');Game.craftMat('檀香末')");
+  assert.equal(run("JSON.stringify(craftSel.mats)"),'{"素绢":1}');
+  assert.match(run('UI.sheetCraft()'),/class="craftmat craft-pick sel" aria-pressed="true"[^>]+data-craft-material="素绢"[^>]+><span class="cm-name">素绢<\/span><span class="cm-meta">余 2 份/);
+  assert.equal(run('state.inventory[0].count'),3);
+  assert.equal(run('renders[0][2]'),true);
+  run("Game.craftMat('素绢')");
+  assert.equal(run('Object.keys(craftSel.mats).length'),0);
+  assert.match(run("Craft.validate({materials:[{name:'素绢',count:2}],energy:20}).errors.join(' ')"),/每种材料只能放 1 份/);
+  assert.equal(run("Craft.validate({materials:[{name:'素绢',count:1}],energy:20}).ok"),true);
+});

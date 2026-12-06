@@ -8787,7 +8787,7 @@ const CRAFT_MAT_VALUE={1:2,2:6,3:15,4:35};                              // 材�
 const CRAFT_ENERGY_MIN=10;
 const CRAFT_ENERGY_MAX=50;
 const CRAFT_MAX_KINDS=4;       // 一次最多放几种材料
-const CRAFT_MAX_TOTAL=8;       // 一次最多放几份材料
+const CRAFT_MAX_TOTAL=CRAFT_MAX_KINDS; // 同种只放一份
 const CRAFT_INSPIRATION_MAX=120;
 const CRAFT_STARTER_ON=true;   // 首次接入是否送入门材料；不想白送就改成 false
 const CRAFT_STARTER=[          // 旧档/新档首次接入时的一次性入门材料：只够试做一两件
@@ -9109,7 +9109,8 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   for(const x of rawMats){
     const name=String((x&&x.name)||x||'').trim();
     if(!name)continue;
-    const count=Math.max(1,Math.round(Number(x&&x.count)||1));
+    const count=Number(x?.count??1);
+    if(count!==1){errs.push('「'+name+'」每种材料只能放 1 份');continue;}
     if(seen.has(name)){errs.push('「'+name+'」放了不止一次');continue}
     seen.add(name);
     if(HIDDEN_FORMULAS.some(f=>f.material===name)){errs.push('「'+name+'」须按隐藏方制作');continue}

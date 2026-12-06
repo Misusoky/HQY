@@ -1338,19 +1338,16 @@ const UI={
       return `<button class="craftchip${craftSel.kind===k?' on':''}" onclick="Game.craftKind('${k}')">${kindLabel[k]||k} ${n}</button>`;
     }).join('');
     const list=craftSel.kind?mats.filter(m=>m.kind===craftSel.kind):[];
+    const count=Object.keys(craftSel.mats).length;
     const cells=list.map(m=>{
-      const sel=Number(craftSel.mats[m.name])||0;
-      const total=Object.values(craftSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      const canAdd=sel<m.count&&total<CRAFT_MAX_TOTAL&&(sel>0||Object.keys(craftSel.mats).length<CRAFT_MAX_KINDS);
-      const tier=['','一等','二等','三等','四等'][m.tier]||'一等';
-      return `<div class="craftmat${sel?' sel':''}">
-        <div class="cm-name">${esc(m.name)}<span class="cm-kind">${esc(m.kind)}</span></div>
-        <div class="cm-meta">存 ${m.count} 份 · ${tier}料${craftMaterialHint(m.name)?' · '+esc(craftMaterialHint(m.name)):''}</div>
-        <div class="cm-ops">
-          <button ${sel?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.craftMat(this.dataset.name,-1)" aria-label="减少">−</button>
-          <b>${sel}</b>
-          <button ${canAdd?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.craftMat(this.dataset.name,1)" aria-label="增加">＋</button>
-        </div></div>`;
+      const sel=Object.hasOwn(craftSel.mats,m.name);
+      const left=Math.max(0,m.count-(sel?1:0));
+      const bias=craftMaterialHint(m.name);
+      const disabled=!sel&&count>=CRAFT_MAX_KINDS;
+      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
+        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.craftMat(this.dataset.craftMaterial)">'+
+        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
+        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
     }).join('');
     const matHtml=cells?`<div class="craftgrid">${cells}</div>`
       :(kindsAvail.length?'<div class="sheet-note">此类暂无材料。</div>'
@@ -1380,7 +1377,7 @@ const UI={
         <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
         <div class="craftchips">${kindChips}</div></div>
       <div class="sec"><div class="sec-cap">二、放料</div>
-        <div class="sheet-note" style="margin:0 0 8px">本月份例在住处领取，含手作料与厨下食料。</div>
+        <div class="sheet-note" style="margin:0 0 8px">点材料选一份，再点取消。余量会先扣除选中的一份，做成后才扣行囊。</div>
         ${matHtml}</div>
       <div class="sec"><div class="sec-cap">三、投入精力</div>
         <div class="craftchips">${chips}</div>
@@ -1391,7 +1388,7 @@ const UI={
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
       <button class="btn btn-primary" id="craftGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.craftSubmit()">开做 · 精力 −${craftSel.energy}</button>
-      <div class="sheet-note">至多 ${CRAFT_MAX_KINDS} 种、${CRAFT_MAX_TOTAL} 份，同类。</div>`;
+      <div class="sheet-note">同类至多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>`;
   },
   qualityClass(q){return {'粗陋':'q-rough','寻常':'q-normal','精巧':'q-fine','珍品':'q-rare','绝品':'q-epic'}[q]||'q-normal'},
   masteryText(v){v=Math.max(0,Math.min(100,Number(v)||0));return v>=100?'炉火纯青':v>=85?'烂熟':v>=60?'娴熟':v>=30?'渐熟':'生疏'},

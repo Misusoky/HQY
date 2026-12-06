@@ -5909,27 +5909,24 @@ const Game={
     }
     UI.renderSheet('手作');
   },
-  craftMat(name,delta){
-    if(!state||!craftSel)return;
-    const meta=Craft.materials().find(m=>m.name===name);
-    if(!meta)return;
-    const cur=Number(craftSel.mats[name])||0;
-    if(delta>0&&cur===0){ // 同类不混用：袋里已有别类材料时，不能再添新类
-      const clash=Object.keys(craftSel.mats).some(n=>{
-        const o=Craft.materials().find(m=>m.name===n);
-        return o&&o.kind!==meta.kind;
-      });
-      if(clash){toast('做一类东西只能用同类材料，绣、香、药、花不混用');return}
+  craftMat(name){
+    if(!state||!craftSel||phase!=='FOCUS_SELECT')return;
+    const materials=Craft.materials(),meta=materials.find(m=>m.name===name);
+    const selections=craftSel.mats;
+    const keepFocus=typeof document!=='undefined'&&document.activeElement?.dataset?.craftMaterial===name;
+    if(Object.hasOwn(selections,name))delete selections[name];
+    else{
+      if(!meta||meta.count<1||meta.kind!==craftSel.kind)return;
+      if(Object.keys(selections).some(n=>materials.find(m=>m.name===n)?.kind!==meta.kind))return;
+      if(Object.keys(selections).length>=CRAFT_MAX_KINDS){toast('材料至多 '+CRAFT_MAX_KINDS+' 种');return;}
+      // Preview a single unit without touching inventory; deduction happens when work succeeds.
+      selections[name]=1;
     }
-    const next=Math.max(0,Math.min(meta.count,cur+(Number(delta)||0)));
-    if(delta>0&&next>cur){
-      const kinds=Object.keys(craftSel.mats).length;
-      const total=Object.values(craftSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      if(cur===0&&kinds>=CRAFT_MAX_KINDS){toast('材料至多 '+CRAFT_MAX_KINDS+' 种');return}
-      if(total>=CRAFT_MAX_TOTAL){toast('材料总数至多 '+CRAFT_MAX_TOTAL+' 份');return}
+    UI.renderSheet('手作',null,true);
+    if(keepFocus){
+      const buttons=$('#sheetBody')?.querySelectorAll?.('[data-craft-material]')||[];
+      Array.from(buttons).find(btn=>btn.dataset.craftMaterial===name)?.focus({preventScroll:true});
     }
-    if(next<=0)delete craftSel.mats[name];else craftSel.mats[name]=next;
-    UI.renderSheet('手作');
   },
   craftEnergy(v){
     if(!craftSel)return;
