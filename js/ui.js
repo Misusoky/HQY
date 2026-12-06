@@ -2562,14 +2562,14 @@ const UI={
     const bond=bondValue(state,id)??0;
     const knowsAll=!!n?.known&&bond>=SKILL_INTEL_BOND;
     const known=Object.entries(n?.skills||{}).filter(([name,v])=>Number(v)>0&&(knowsAll||n.skillIntel?.[name]));
-    if(!known.length)return `<div class="sheet-note">${knowsAll?'暂无已知才艺。':`尚不知其才艺。好感达 ${SKILL_INTEL_BOND} 后可知晓。`}</div>`;
+    if(!known.length)return `<div class="rowline"><span class="rk">才艺</span><span class="rv">${knowsAll?'暂无已知才艺。':`尚不知其才艺。好感达 ${SKILL_INTEL_BOND} 后可知晓。`}</span></div>`;
     const playerSkills=state.protagonist?.skills||{};
     const who=escAttr(id);
     const cost=focusEnergyCost('求师');
-    return known.map(([name,value])=>{
+    return known.map(([name,value],i)=>{
       const k=skillPoolKeyOf(name),v=Number(value);
       const canTeach=ART_SKILLS.includes(k)&&v>SKILL_TEACH_MIN&&bond>=SKILL_TEACH_BOND&&!skillUnlocked(playerSkills,k);
-      return `<div class="itemrow"><span>${esc(name)} · ${v}（${SKILL_LEVEL(v)}）</span>
+      return `<div class="rowline"><span class="rk">${i?'':'才艺'}</span><span class="rv">${esc(name)} · ${v}（${SKILL_LEVEL(v)}）</span>
         ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${escAttr(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
     }).join('');
   },
@@ -2591,10 +2591,11 @@ const UI={
     const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,exit,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
-        <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
-        ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}
+        <div class="rowline"><span class="rk">关系</span><span class="rv npc-detail-bond">${this.relBadge(id)}</span></div>
+        ${n?`<div class="npc-detail-stats"><div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>
+        ${isConsortNpc(id,n)?`<div class="rowline"><span class="rk">宠爱</span><span class="rv num">${clamp01_100(Number(n.favor)||0)}</span></div>`:''}</div>`:''}
         <div class="rowline"><span class="rk">性情</span><span class="rv">${esc(traits.join('、')||'尚不清楚')}</span></div>
-        ${exit?'':`<div class="rowline"><span class="rk">才艺</span></div>${this.npcSkillsSection(id,n)}`}`;
+        ${exit?'':this.npcSkillsSection(id,n)}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}

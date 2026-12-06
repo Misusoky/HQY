@@ -845,6 +845,38 @@ function parseCourtIntelPayload(raw){
     return {...front,testimony:front.testimony??tail};
   }
 }
+// 单人问话允许结构别名；明确的其他说话人、匿名证词和旁白仍不计作证人本人。
+function courtIntelWitnessParts(sc,speaker){
+  if(!sc||!speaker)return [];
+  const matches=who=>canonicalSceneWho(who)===speaker;
+  const sceneMatches=matches(sc.who);
+  let rows=sc.parts;
+  if(typeof rows==='string'){try{rows=JSON.parse(rows)}catch{rows=[]}}
+  if(!Array.isArray(rows))rows=rows&&typeof rows==='object'?[rows]:[];
+  const author=x=>[x?.who,x?.speaker,x?.name].map(v=>typeof v==='string'?v.trim():'').filter(Boolean);
+  const hasOther=rows.some(x=>author(x).some(w=>!matches(w)));
+  const normalize=(type,text)=>{
+    if(typeof text!=='string')return null;
+    const value=filterText(text).trim().replace(type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').slice(0,160).trim();
+    return value?{type,who:speaker,text:value}:null;
+  };
+  const parts=[];
+  for(const x of rows){
+    const type=String(x?.type||x?.t||x?.role||'').trim().toLowerCase();
+    const kind=/^(say|dialog|dialogue|npc|speech|character|char|台词|对白)$/.test(type)?'say':
+      /^(act|action|gesture|manner|动作|神态|举止)$/.test(type)?'act':'';
+    const names=author(x);
+    if(!kind||(names.length?!names.every(matches):!sceneMatches||hasOther))continue;
+    const part=normalize(kind,[x.text,x.line,x.content,x.dialogue].find(t=>typeof t==='string'&&t.trim()));
+    if(part)parts.push(part);
+    if(parts.length===4)break;
+  }
+  if(parts.length<4&&!parts.some(x=>x.type==='say')&&sceneMatches&&!hasOther){
+    const line=normalize('say',sc.line);
+    if(line)parts.push(line);
+  }
+  return parts;
+}
 // 新剧情输出是最后一道闸：拦截消失的说话人，也拦截“某某的人替她传话”这种间接复活。
 function guardExitedStory(p,s){
   const exits=storyExitAliases(s);

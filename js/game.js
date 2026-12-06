@@ -5280,21 +5280,25 @@ const Game={
       主控已知:known,角色与此事的关系:row.source==='spy'?'主控本宫承办暗查、私下回报的亲信，不是被查人。'+step.lead:step.lead||'与这条线索有关的知情人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
       本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
+    const replyFormat={narrative:'',scene:{who:speaker,parts:[{type:'say',who:speaker,text:'（本轮本人实际说的话）'}]},options:[]};
     const system=['写一场架空宫廷的私下问话。',COURT_QUESTION_TURN_RULES,
       '被查人不在场，不许让她传话、自承、对峙或知道主控在查。眼线案只写本宫经办人私下领命或据事实底本回报。没有查实的事不补写成罪证。',
-      '证物没交出就不要写成已经交付；交付写 act，真听过的口供写 say。空手可以退，不必每轮说一句。保留当下人、地，不写奖励。',
-      row.source==='public'?'只输出 {"narrative":"","scene":{"parts":[{"type":"act","who":"对话人原称呼","text":"她把字条递给你"}]},"options":[]}。在还需要接话时按接话规则填两项。':
-        '同一 JSON 顶层含 narrative 空串、scene.parts、options；普通情报确认时附 testimony:{"id":"证词编号","quote":"本轮已经演出的原句"}。',
+      '证物没交出就不要写成已经交付；实际交付写 act，亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
+      '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
+      '顶层 testimony 可省略；只有本轮实际呈现可确认的证词时才附 {"id":"证词编号","quote":"本轮本人实际呈现的原句"}。没有证据照实回应。',
       SCENE_REPLY_PAIR_RULE].join('\n');
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
       const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1000,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
       const p=parseCourtIntelPayload(raw);
-      const parts=(Array.isArray(p.scene?.parts)?p.scene.parts:[]).filter(x=>['act','say'].includes(x?.type)
-        &&canonicalSceneWho(x.who)===speaker&&typeof x.text==='string'&&x.text.trim()).slice(0,4)
-        .map(x=>({type:x.type,who:speaker,text:filterText(x.text).trim().replace(x.type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').slice(0,160)}));
-      if(!parts.length)throw new Error('没有收到问话对象本人的回应');
+      const parts=courtIntelWitnessParts(p.scene,speaker);
+      if(!parts.length){
+        phase='EVENT_CHOICE';
+        this.renderSceneOpts([]);
+        $('#chatOpts').insertAdjacentHTML('beforeend','<div class="chat-warn" role="status">这句没收到有效回话，未记入证词。<button type="button" class="chat-tool" onclick="Game.retry()">重试这句</button></div>');
+        return;
+      }
       const hit=parts.find(x=>x.type===(step.type||'say')&&x.text===step.quote);
       const progress=answerable?courtIntelProgress(row,step,parts):'';
       const confirmed=answerable&&verifyCourtTestimony(row,step,p.testimony,hit?.text,progress==='confirmed');
