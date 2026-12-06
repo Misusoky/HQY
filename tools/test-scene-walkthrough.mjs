@@ -113,3 +113,11 @@ test('正式站实录：这儿等承接玩家刚说的门外分工，不要求 N
     assert.equal(b.run('phase'),expected?'RESOLVING':'EVENT_CHOICE');
   }
 });
+
+test('正式站实录：廊下候着是明确留在外头，不要求用等字',async()=>{
+  const b=fixture();
+  b.run("say('（她退开半步让出门）沈采女既这么说，我便在廊下候着。只是管事的方才还叮嘱，清点未完，别叫人夹带。');");
+  await b.turn('（向她点了下头，跨进门去）多谢姐姐通融，我取了便出来。',{scene:{state:'resolve'}});
+  assert.match(b.run('reqs[0].msg'),/主控已进门/);
+  assert.equal(b.run('phase'),'RESOLVING');
+});
