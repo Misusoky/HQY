@@ -422,7 +422,7 @@ SCENE_PUBLIC_CAST_RULE,
 '【台词】有原话就写在 say 的 text 里（动作神态放 act，场面旁白放 narr）。确实一言不发时，用一个能表达回应的动作（如把单子收回）。同一人的答复与动作并在一处，同一个意思只说一次。',
 '【日常闲谈】问安、茶点、花色等按来意应答，一句有分寸的反应就够。顺手小事可以做场景底色，玩家若要帮忙再接着演。',
 '【称谓】scene.parts 的 say/quote 中，人物提到天子一律称「陛下」，不得写「帝」；narr 与 narrative 等叙述仍称「帝」。',
-'【称呼】按【本场信息】address 执行，不得漂移：宫人、位份低于主控者当面称主控 address.callMe（贵人及以下为「小主」，嫔及以上为「娘娘」；禁称「姑娘」，贵人及以下禁称「娘娘」）；主控对帝、太后、皇后及位份高于己者自称 address.mySelf（嫔及以上「臣妾」、贵人及以下「嫔妾」），对平级、低于己者与宫人自称 address.peerSelf（嫔及以上「本宫」、贵人及以下「我」）；同一场不改口。主控称眼前这位按 address.iCall（帝为「陛下」，太后「太后娘娘」，皇后「皇后娘娘」，位份高于己者「位份＋娘娘」或「姓＋位份」）。其余人：帝自称朕、太后哀家、宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。位份低于嫔的妃嫔，任何人口中都不出现「娘娘」二字指她。',
+'【称呼】先按每段 who 确定是谁说话。npcSelf 只给本场宫人使用；address.mySelf 与 address.peerSelf 只属于主控，宫人不得借用「本宫」。例如主控说「明日你替本宫送药去」，宫女答「奴婢明日就送去」，若转述主控原话则另用 quote。按【本场信息】address 执行，不得漂移：宫人、位份低于主控者当面称主控 address.callMe（贵人及以下为「小主」，嫔及以上为「娘娘」；禁称「姑娘」，贵人及以下禁称「娘娘」）；主控对帝、太后、皇后及位份高于己者自称 address.mySelf（嫔及以上「臣妾」、贵人及以下「嫔妾」），对平级、低于己者与宫人自称 address.peerSelf（嫔及以上「本宫」、贵人及以下「我」）；同一场不改口。主控称眼前这位按 address.iCall（帝为「陛下」，太后「太后娘娘」，皇后「皇后娘娘」，位份高于己者「位份＋娘娘」或「姓＋位份」）。其余人：帝自称朕、太后哀家、宫女奴婢、太监奴才、嬷嬷老奴、太医臣；嫔及以上对下本宫、对上臣妾，贵人及以下对上嫔妾、对下我。位份低于嫔的妃嫔，任何人口中都不出现「娘娘」二字指她。',
 '【在场人】scene.who 写场上开口的那位在册人物的称谓（如「赵贵妃」「冯常在」；帝写「皇帝」，也可写「帝」），同一场沿用同一称呼，不得写「…」「⋯」「某人」「宫人」这类占位——写成占位，前端就查不到她的性情与交情，人物会当场走形。一轮里不止一人开口时，每一段 act/say 都要在 who 写明是谁（包括当前说话人的段），前端按 who 分气泡、换头像；没标 who 的台词按上一位说话人算。换个说话人先写一段 narr 交代过场，再让新人开口。玩家没有当面叫到别人时，scene.who 沿用当前对象：由本人回应（可为难、可直说不敢），旁人可以插一句并标 who，但不得替她作答，也不得顶掉 scene.who——玩家话里提到谁只是在说谁，不是要跟谁说。',
 SCENE_PROGRESS_RULES,
 SCENE_REPLY_EVIDENCE_RULE,
@@ -480,7 +480,8 @@ function buildSceneSystem(who,interaction=false){
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
-    address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
+    address:(typeof sceneAddress==='function')?sceneAddress(who):null,
+    npcSelf:(typeof sceneServantSelf==='function')?sceneServantSelf(who)||undefined:undefined, // 本场双方的确切称呼（callMe/iCall/mySelf）
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
