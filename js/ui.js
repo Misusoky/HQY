@@ -2507,13 +2507,15 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
+    const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,exit,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>
         <div class="rowline"><span class="rk">关系</span><span class="rv">${this.relBadge(id)}</span></div>
-        ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}`;
+        ${n?`<div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>`:''}
+        <div class="rowline"><span class="rk">性情</span><span class="rv">${esc(traits.join('、')||'尚不清楚')}</span></div>
+        ${exit?'':`<div class="rowline"><span class="rk">才艺</span></div>${this.npcSkillsSection(id,n)}`}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
-      ${exit?'':section('skills','才艺',this.npcSkillsSection(id,n))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
