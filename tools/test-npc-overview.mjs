@@ -30,7 +30,7 @@ test('才艺与性情同在默认展开的概况，才艺的好感限制和求�
   assert.match(h,/好感达 30 后可知晓/);assert.doesNotMatch(h,/女红 · 70|求师 ·/);
   x.run("state.relationships['赵更衣'].value=30");
   h=x.overview();
-  assert.match(h,/女红 · 70/);assert.match(h,/求师 ·/);
+  assert.match(h, /<span class="rk">才艺<\/span><span class="rv">女红 · 70/);assert.match(h,/求师 ·/);
   assert.doesNotMatch(x.view(),/data-fold-key="赵更衣\|skills"/);
   assert.match(x.view(),/data-fold-key="赵更衣\|activity"/);
   assert.match(x.view(),/data-fold-key="赵更衣\|mind"/);
@@ -41,4 +41,15 @@ test('冷宫仍不显示求师，未相识、性情无资料则不揭露内情',
   assert.match(x.overview(),/尚不清楚/);assert.doesNotMatch(x.overview(),/清傲/);
   x.run("state.npcs['赵更衣'].status='冷宫';state.relationships['赵更衣'].value=70");
   assert.match(x.overview(),/冷宫/);assert.doesNotMatch(x.overview(),/求师|女红 · 70/);
+});
+
+test('NPC 概况紧凑排列关系标签与数值，妃嫔忌惮与宠爱同行且各读自己的值',()=>{
+  const x=fixture();
+  x.run("state.relationships['赵更衣'].value=64;state.npcs['赵更衣'].fear=13;state.npcs['赵更衣'].favor=41");
+  assert.match(x.overview(),/npc-detail-bond"><span class="relpill p-good">往来密切<\/span><span class="rel-v num">64/);
+  assert.match(x.overview(),/npc-detail-stats[^]*忌惮[^]*>13<\/span><\/div>\s*<div class="rowline"><span class="rk">宠爱<\/span><span class="rv num">41/);
+  x.run("state.npcs['赵更衣'].favor=0");
+  assert.match(x.overview(),/宠爱<\/span><span class="rv num">0/);
+  x.run("state.npcs['赵更衣'].rank='宫女'");
+  assert.doesNotMatch(x.overview(),/宠爱/);
 });

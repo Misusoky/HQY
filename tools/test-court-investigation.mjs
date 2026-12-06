@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 function fixture(){
-  const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',style:{},classList:{add(){},remove(){}}});return nodes.get(k)};
+  const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',insertAdjacentHTML(_pos,t){this.innerHTML+=t},style:{},classList:{add(){},remove(){}}});return nodes.get(k)};
   const ctx=vm.createContext({console,navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},
     document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,notes:[]});
   const run=s=>vm.runInContext(s,ctx);
@@ -225,4 +225,35 @@ test('旧档眼线线索从知情人暗查，不能把被查人拉到现场或�
   assert.equal(run('spyLeverageRows().length'),0);
   run("state.npcs.素心.servant.status='已遣出';phase='FOCUS_SELECT';");
   assert.match(run("UI.sheetCourtIntel('legacy')"),/宫女说，是她自己求换差/);
+});
+
+test('贴身宫女能用旧回包字段说话；错人或匿名仍不记证，也不弹阻塞框',async()=>{
+  const run=fixture();
+  run(`state.servantIds=['maid-q'];
+    state.npcs['maid-q']={name:'青禾',realName:'林青禾',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
+    var row=addCourtIntel({id:'spy-maid',title:'眼线情报',report:'有人换了差事。',suspect:'王贵妃',source:'spy',level:0,
+      steps:[{id:'answer',who:'王贵妃',quote:'是她自己央我换差，好近些照看病中的姊姊。'}]});
+    phase='FOCUS_SELECT';Game.openCourtIntel('spy-maid','answer');
+    var request,reply,asked=0,activeStep;const modelPayload=(scene,testimony)=>JSON.stringify({narrative:'',scene,options:[],testimony});
+    callModel=async(msg,opt)=>{asked++;request=opt.messages;return reply};`);
+  const line='奴婢听见她自个儿要换差，可再去问清。';
+  run(`reply=modelPayload({who:'青禾',line:${JSON.stringify(line)}})`);
+  await run("Game.requestCourtIntel('吩咐你去查这件事。')");
+  assert.equal(run('notes.at(-2)[0].text'),line);
+  assert.equal(run('notes.at(-2)[0].who'),'maid-q');
+  assert.match(run("request[0].content"),/"parts":\[\{"type":"say","who":"maid-q"/);
+  assert.equal(run('row.found.length'),0);
+  run(`activeStep=courtIntelInquiry(row,row.steps[0]);
+    reply=modelPayload({who:'青禾',parts:[{type:'对白',speaker:'王贵妃',line:activeStep.quote},
+      {type:'say',text:activeStep.quote}]},{id:activeStep.id,quote:activeStep.quote});`);
+  await run("Game.requestCourtIntel('查得如何了？')");
+  assert.equal(run('row.found.length'),0);
+  assert.equal(run('phase'),'EVENT_CHOICE');
+  assert.match(run("$('#chatOpts').innerHTML"),/重试这句/);
+  assert.equal(run("notes.includes('没有收到问话对象本人的回应')"),false);
+  run(`reply=modelPayload({parts:{role:'对白',speaker:'林青禾',line:activeStep.quote}},{id:activeStep.id,quote:activeStep.quote});`);
+  await run("Game.requestCourtIntel(lastRequest.choice)");
+  assert.equal(run('row.found.length'),1);
+  assert.equal(run('asked'),3);
+  assert.equal(run('lastRequest'),null);
 });
