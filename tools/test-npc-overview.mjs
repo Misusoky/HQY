@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const n of ['content','rules','storage','model','ui','game']){
+    const f='js/'+n+'.js';vm.runInContext(readFileSync(f,'utf8'),c,{filename:f});
+  }
+  const run=s=>vm.runInContext(s,c);
+  run(`
+    state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));
+    state.protagonist.skills={};state.heirs=[];
+    state.npcs['赵更衣']={name:'赵更衣',realName:'赵雨师',rank:'更衣',known:true,
+      skills:{女红:70},profile:{traits:['清傲','热络']}};
+    state.relationships['赵更衣']={type:'好感',value:29};
+    avatarHtml=()=>'';UI.npcTimelineHtml=()=>'她近来有话';UI.mindSection=()=>'她对你照旧';
+  `);
+  const view=()=>run("UI.sheetNpcDetail('赵更衣')");
+  const overview=()=>view().match(/data-fold-key="赵更衣\|overview"[\s\S]*?<\/details>/)?.[0]||'';
+  return {run,view,overview};
+}
+test('才艺与性情同在默认展开的概况，才艺的好感限制和求师按钮照旧',()=>{
+  const x=fixture();
+  let h=x.overview();
+  assert.match(h,/open/);assert.match(h,/概况/);assert.match(h,/性情/);
+  assert.match(h,/清傲/);assert.match(h,/才艺/);
+  assert.match(h,/好感达 30 后可知晓/);assert.doesNotMatch(h,/女红 · 70|求师 ·/);
+  x.run("state.relationships['赵更衣'].value=30");
+  h=x.overview();
+  assert.match(h,/女红 · 70/);assert.match(h,/求师 ·/);
+  assert.doesNotMatch(x.view(),/data-fold-key="赵更衣\|skills"/);
+  assert.match(x.view(),/data-fold-key="赵更衣\|activity"/);
+  assert.match(x.view(),/data-fold-key="赵更衣\|mind"/);
+});
+test('冷宫仍不显示求师，未相识、性情无资料则不揭露内情',()=>{
+  const x=fixture();
+  x.run("state.npcs['赵更衣'].known=false");
+  assert.match(x.overview(),/尚不清楚/);assert.doesNotMatch(x.overview(),/清傲/);
+  x.run("state.npcs['赵更衣'].status='冷宫';state.relationships['赵更衣'].value=70");
+  assert.match(x.overview(),/冷宫/);assert.doesNotMatch(x.overview(),/求师|女红 · 70/);
+});
