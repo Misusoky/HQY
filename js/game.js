@@ -1756,7 +1756,6 @@ const Game={
       sceneCtx.brief={kind:'chamber',question:`与${dispName(sceneCtx.who)}的这一夜：主控想从他那里得到什么（一句话、一个态度、一个承诺），他愿意给多少，分寸与后果是什么？`,stake:'',opponent:sceneCtx.who,note:'',source:''};
       this.renderSceneOpts(sceneCtx.lastOptions);
     }
-    $('#chatTitle').innerHTML=UI.markHtml(esc('承宠 · 帝'));
     Game._chamberReport=null;
   },
   hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}$('#mapview').classList.add('on');UI.syncGlobalBar()}, // 出门＝宫城图选目的地
@@ -3717,7 +3716,6 @@ const Game={
     const ho=applySceneHandoff(parts,p.narrative,sceneCtx.who); // 开场就是引见/通传：正主已开口就当场交人
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
     this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(parts||[]).map(x=>x.who)].filter(Boolean),`${p.narrative||''} ${sc.where||''}`); // 开场开口的人与旁白里点到的人，算本场在场
-    $('#chatTitle').innerHTML=UI.markHtml(esc(sceneCtx.banquet?('宴席 · '+sceneCtx.banquet.name):('剧情对话 · '+dispName(sceneCtx.who))));
     this.setChatBg(sc.where||(state&&state.location)); // 场景淡底图：本场有去处就铺，自行行事的对话仍留白
     $('#chatAva').innerHTML=avatarHtml(sceneCtx.who);
     const body=$('#chatBody');body.innerHTML='';
@@ -4691,7 +4689,7 @@ const Game={
         }
         if(sceneCtx)sceneCtx.wantWho=null; // 点名只认这一轮：下一轮由玩家重新叫
       }
-      if(nw&&sceneCtx&&nw!==sceneCtx.who){sceneCtx.who=nw;if(!sceneCtx.banquet)$('#chatTitle').innerHTML=UI.markHtml(esc('剧情对话 · '+dispName(nw)));$('#chatAva').innerHTML=avatarHtml(nw)}
+      if(nw&&sceneCtx&&nw!==sceneCtx.who){sceneCtx.who=nw;$('#chatAva').innerHTML=avatarHtml(nw)}
       const firstNewLine=sceneCtx?.lines.length||0;
       this.sceneMeta(sc,parts);
       if(parts){
