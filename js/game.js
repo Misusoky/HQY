@@ -1903,12 +1903,21 @@ const Game={
   renderPlaceActs(){
     const p=PLACES[this._place];if(!p)return;
     const energy=Math.round(state&&state.energy!=null?state.energy:ENERGY_MAX);
-    $('#placeActs').innerHTML=p.acts.map((a,i)=>{
+    const childButtons=this._place==='nursery'?heirMine(state).map(h=>{
+      const i=state.heirs.indexOf(h);
+      return `<button type="button" class="place-act" onclick="Game.openNurseryHeir(${i})"><span>${esc(h.name)}</span></button>`;
+    }).join(''):'';
+    $('#placeActs').innerHTML=childButtons+p.acts.map((a,i)=>{
       if(a.show&&!a.show())return '';
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${visited||short?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
     }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
+  },
+  openNurseryHeir(i){
+    const h=state?.heirs?.[i];
+    if(this._place!=='nursery'||phase!=='FOCUS_SELECT'||!h||!heirMine(state).includes(h))return;
+    UI.openNurseryHeir(i);
   },
   placeAct(i){
     const p=PLACES[this._place];if(!p)return;
@@ -2047,7 +2056,7 @@ const Game={
     if(kind==='body'&&/体弱/.test(tr))deltas.push('底子弱，只能一点点来');
     history.push({turn:state.turn,focus:'子女·'+act.label,choice:'',narrative:flavor,log:`${h.name} ${act.cap} +${after-before}`});
     syncActionState();UI.updateStatusbar();
-    if($('#sheet')&&$('#sheet').classList.contains('on'))UI.renderSheet('子女');
+    if($('#sheet')?.classList.contains('on'))UI.renderSheet($('#sheetTitle').textContent==='子女详情'?'子女详情':'子女');
     UI.actResult('庭院 · '+act.label,flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
@@ -2061,7 +2070,8 @@ const Game={
     p.silver=silver-t.silver;
     h.teacher={kind,name:t.name,subject:t.subject,label:t.label,since:state.turn};
     syncActionState();UI.updateStatusbar();
-    UI.renderSheet('子女');
+    if(UI.sheetStack.at(-1)==='子女详情')UI.sheetBack();
+    else UI.renderSheet('子女');
     toast(`已为${h.name}请了${t.name}，银两 -${t.silver}`,3000);
   },
   askPalacePass(){ // 出宫腰牌：宠爱 > 50 时向帝开口，得一块御赐腰牌（入行囊，可反复出入）

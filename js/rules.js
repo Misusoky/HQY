@@ -10498,12 +10498,10 @@ const PLACES={
     {label:'看货',go:'openPlaceSheet',arg:'黑市'}
   ]},
   courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
-    {label:'子女',go:'openPlaceSheet',arg:'子女'},
+    {label:'子女',go:'enterPlace',arg:'nursery'},
     {label:'小厨房',go:'enterPlace',arg:'kitchen'}
   ]},
-  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[
-    {label:'教养子女',go:'openPlaceSheet',arg:'子女'}
-  ]},
+  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[]},
   kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',back:'courtyard',acts:[
     {label:'下厨',go:'openKitchen'}
   ]}

@@ -419,8 +419,8 @@ const UI={
       ${mine.length?`<div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('子女')">庭院 · 子女</button></div>`:''}
     </div>`;
   },
-  sheetHeirs(){ // 庭院·子女：培养由前端结算（按年龄开项、按才艺与师傅定进益）
-    const mine=heirMine(state);
+  sheetHeirs(index){ // 子女教养：旧入口可看全部，子女房只展开所选的孩子
+    const mine=heirMine(state).filter(h=>index===undefined||state.heirs[index]===h);
     if(!mine.length)return `<div class="sec"><div class="sec-cap">子女</div><div class="sheet-note">尚无子女。</div></div>`;
     const energy=Math.round(state.energy??0);
     const blocks=mine.map(h=>{
@@ -457,7 +457,7 @@ const UI={
         <span class="nr-name">${esc(t.name)}</span><span class="nr-depth">${esc(t.label)} 进益 +1</span>
         <span class="nr-rel num">${on?'在任':t.silver+' 两'}</span></button>`;
     }).join('');
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回子女</button>
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回${this.sheetStack.at(-1)==='子女详情'?'子女详情':'子女'}</button>
       <div class="sec"><div class="sec-cap">择师 · ${esc(h.gender)}${esc(h.name)}</div>
         ${rows}
         <div class="sheet-note">现有 ${silver} 两；已请的师傅随孩子升龄不必换。</div></div>`;
@@ -1446,6 +1446,10 @@ const UI={
   },
   /* 面板 */
   sheetStack:[],
+  openNurseryHeir(i){
+    this._nurseryHeir=i;
+    this.openSheet('子女详情');
+  },
   openSheet(name,tabEl,param){
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
@@ -1522,6 +1526,7 @@ const UI={
     else if(name===HOSPITAL_CASE.title)B.innerHTML=this.sheetHospitalCase();
     else if(name==='马球场')B.innerHTML=this.sheetHorse();
     else if(name==='子女')B.innerHTML=this.sheetHeirs();
+    else if(name==='子女详情')B.innerHTML=this.sheetHeirs(this._nurseryHeir);
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
     else if(name==='宫谱'||name==='人物')B.innerHTML=this.sheetRegistry(param);
     else if(name==='亲眷详情')B.innerHTML=this.sheetFamilyPerson(param);
