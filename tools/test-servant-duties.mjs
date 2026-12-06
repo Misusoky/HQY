@@ -49,7 +49,7 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
   assert.equal(run("servantAffinity('晚晴')"),70);
 });
 
-test('差事名册显示可辨认的身份、兼差与当值；满员仍可查看人选',()=>{
+test('差事名册只显示擅长和全部现任差事，空岗不虚填；满员仍可查看人选',()=>{
   const {run}=fixture();
   run(`state.npcs.晚晴.servant.dowry=true;
     state.npcs.晚晴.servant.skill='传话';
@@ -59,8 +59,13 @@ test('差事名册显示可辨认的身份、兼差与当值；满员仍可查�
     state.npcs.素心.servant.skill='照管门户';`);
   const html=run("UI.sheetDutyCouncil('传话')");
   const open=html.slice(html.indexOf('传话 · 1/2'),html.indexOf('针线 · 0/1'));
-  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*陪嫁[^]*传话[^]*另任 贴身[^]*当值[^]*擅长[^]*>卸任</);
-  assert.match(open,/素心[^]*嬷嬷[^]*照管门户/);
+  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*擅传话 · 现任贴身、传话[^]*当值[^]*擅长[^]*>卸任</);
+  assert.match(open,/素心[^]*擅照管门户 · 现任掌事/);
+  const info=[...open.matchAll(/class="duty-person-detail">([^<]*)/g)].map(m=>m[1]);
+  assert.equal(info.length,2);
+  assert.ok(info.every(s=>!/宫女|太监|嬷嬷|陪嫁|另任/.test(s)));
+  run("state.npcs.素心.servant.job='闲差';delete state.npcs.素心.servant.skill");
+  assert.match(run("UI.sheetDutyCouncil('守门')"),/素心[^]*class="duty-person-detail">暂无差事</);
   const head=html.slice(html.indexOf('掌事 · 1/1'),html.indexOf('内库 · '));
   assert.match(head,/data-id="晚晴"[^>]*data-duty-action="已满"/);
   assert.match(head,/data-id="素心"[^>]*data-duty-action="卸任"/);

@@ -320,9 +320,9 @@ const UI={
       const roster=people.map(({id,n,sv})=>{
         const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
         const fit=!!SERVANT_JOBS[job].skill&&servantJobFit(sv,job);
-        const name=n.name||id,role=(SERVANT_ROLE_LABEL[sv.role]||'宫人')+(servantIsDowry(sv)?' · 陪嫁':'');
-        const otherJobs=servantJobs(sv).filter(j=>j!==job).join('、');
-        const detail=[role,sv.skill,otherJobs?'另任 '+otherJobs:''].filter(Boolean).join(' · ');
+        const name=n.name||id,skill=String(sv.skill||'').trim();
+        const jobs=servantJobs(sv).join('、');
+        const detail=[skill?'擅'+skill:'',jobs?'现任'+jobs:'暂无差事'].filter(Boolean).join(' · ');
         const action=on?'卸任':full?'已满':'领差';
         const chosen=sel?.id===id&&sel.job===job;
         return `<li class="duty-card${on?' on':''}${chosen?' picked':''}">
