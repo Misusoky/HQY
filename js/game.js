@@ -2474,6 +2474,7 @@ const Game={
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
     autoFactionSync();tickFactionApproach();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
     npcLifePrepare();
+    tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。
     syncActionState();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
     UI.goHome();
@@ -5302,6 +5303,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
+    if(isHeirRiteRow(item)){toast('皇嗣礼仪按日程办理，无须听回话。');return;}
     if(item.proxyGift){this.readProxyGift(key);return;}
     if(item.factionTalk){
       if(item.work?.due!=null&&item.work.due>(state.turn||0))return;
@@ -5364,7 +5366,7 @@ const Game={
   },
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const item=pendingByKey(key);if(!item)return;
+    const item=pendingByKey(key);if(!item||isHeirRiteRow(item))return;
     if(item.proxyGift){toast('原物仍交由宫女代送，先听复命再了结。',2600);return;}
     if(item.allyVisit||item.dialogueGift?.direction==='receive'){toast('对方已应允，等回音即可。');return;}
     state.pending=(state.pending||[]).filter(x=>x!==item);

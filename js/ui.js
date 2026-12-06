@@ -735,7 +735,7 @@ const UI={
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
-    const doingPend=activePending.map(x=>pendingRow(x,x.dialogueTask||x.dialogueGift?
+    const doingPend=activePending.map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
       (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
       x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
@@ -837,6 +837,10 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">按日程行礼</div></div>
+      <div class="sec"><div class="sec-cap">礼仪日程</div><div class="sheet-note">${esc(item.work?.note||'')}</div>
+      <div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.work?.next||'')}</div></div>
+      <div class="sheet-note">礼成后见于「本旬新鲜事」和大事记，不用催办。</div>`;
     const work=item.work;
     const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
     const otherHandles=item.dialogueTask?.actor==='npc'||item.dialogueGift?.direction==='receive';
