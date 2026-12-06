@@ -121,3 +121,17 @@ test('正式站实录：廊下候着是明确留在外头，不要求用等字',
   assert.match(b.run('reqs[0].msg'),/主控已进门/);
   assert.equal(b.run('phase'),'RESOLVING');
 });
+
+test('门槛收尾不能把尚未演出的取物变成实收，不能让门外角色继续开口',async()=>{
+  const b=fixture();prepare(b);
+  await b.turn('（跨进门里）',{
+    narrative:'你取了绣样出来给她过目。',
+    changes:['得到旧绣样'],
+    scene:{state:'resolve',parts:[{type:'say',who:'赵更衣',text:'给我过目。'}]},
+    statePatch:{'inventory.add':[{name:'旧绣样',qty:1}]}
+  });
+  assert.equal(b.run('phase'),'RESOLVING');
+  assert.equal(b.run('state.inventory.length'),0);
+  assert.equal(b.run("messages.some(m=>/取了绣样|给我过目|得到旧绣样/.test(m.text))"),false);
+  assert.match(b.run("document.querySelector('#chatOpts').innerHTML"),/继续/);
+});

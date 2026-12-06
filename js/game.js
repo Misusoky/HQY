@@ -4622,6 +4622,16 @@ const Game={
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
       if(endReq){settleAtXun(()=>{
+        if(sceneCtx?.endingAtThreshold){
+          // 这回请求只结旧场。忽略模型编出的新场台词、旁白、展示用变化和未见证的交物。
+          p.narrative='';
+          p.changes=[];
+          p.scene={state:'resolve',who:sceneCtx.who};
+          if(p.statePatch){
+            delete p.statePatch.inventory;
+            for(const key of Object.keys(p.statePatch))if(key.startsWith('inventory.'))delete p.statePatch[key];
+          }
+        }
         if(taskEnabled){
           this.proxyGiftReviewReports(p,sceneCtx,proxyEntries);
           this.proxyGiftAudit(p,sceneCtx);
@@ -4935,7 +4945,8 @@ const Game={
       return;
     }
     const byeAct=sceneCtx.banquet?'（宴罢，起身告退）':'（结束对话）';
-    if(!walkthrough){this.bubble('me','',byeAct);this.recordLine('me',byeAct)}
+    if(walkthrough)sceneCtx.endingAtThreshold=true;
+    else{this.bubble('me','',byeAct);this.recordLine('me',byeAct)}
     const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
     if(sceneCtx.intrigue&&!said){
       phase='RESOLVING';
