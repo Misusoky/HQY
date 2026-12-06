@@ -4,11 +4,11 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 function fixture(){
-  const nodes=new Map(),get=id=>{
+  const events={},nodes=new Map(),get=id=>{
     if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:id==='#chatMiaoMenu',classList:{add(){},remove(){}}});
     return nodes.get(id);
   };
-  const ctx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},
+  const ctx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(type,fn){events[type]=fn},querySelector:get},
     navigator:{},location:{search:'',protocol:'file:'},localStorage:{getItem(){return null}},
     UI:{markHtml:s=>s,isEmperorId:()=>false},setTimeout(){},$:get,console});
   const run=s=>vm.runInContext(s,ctx);
@@ -17,7 +17,7 @@ function fixture(){
     Game.renderActChip=()=>{};
     sceneCtx={who:'皇后',round:1,lines:[{who:'npc',text:'本宫听说，御前那封家书的章程，是你拟的？'}],
       displayTalk:{who:'皇后',reply:'由前端编造的话，不应出现。'}};`);
-  return {run,get};
+  return {run,get,events};
 }
 
 test('旧格式接话只在内部解析，对话底部不显示预设',()=>{
@@ -75,6 +75,27 @@ test('合格台词漏标或错引，只补当轮引文；不造台词、不放�
   assert.equal(run('sceneCtx.lastOptions.length'),0);
 });
 
+
+test('结束对话须同一按钮二次确认；点别处取消',()=>{
+  const {run,get,events}=fixture();
+  const end=get('#chatEnd'), classes=new Set();
+  end.classList={add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)};
+  end.contains=target=>target===end;
+  run(`let endings=0; Game.sceneEnd=()=>endings++; Game.renderSceneOpts([]);`);
+  assert.match(get('#chatOpts').innerHTML,/id="chatEnd"[^>]*confirmSceneEnd\(this\)[^>]*>结束对话/);
+  run("Game.confirmSceneEnd($('#chatEnd'))");
+  assert.equal(end.textContent,'确定结束');
+  assert.ok(classes.has('confirming'));
+  assert.equal(run('endings'),0);
+  events.click({target:get('#chatInput')});
+  assert.equal(end.textContent,'结束对话');
+  assert.equal(run('endings'),0);
+  run("Game.confirmSceneEnd($('#chatEnd'))");
+  events.click({target:end});
+  run("Game.confirmSceneEnd($('#chatEnd'))");
+  assert.equal(run('endings'),1);
+  assert.equal(end.textContent,'结束对话');
+});
 
 test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=>{
   const {run,get}=fixture();

@@ -3933,7 +3933,7 @@ const Game={
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
     const interaction=hearing||inquiry?`<div class="chat-inter" id="chatInter">${readOriginal||'<span class="chat-warn">这场暂没有其他互动。</span>'}</div>`:interMenu;
     box.innerHTML=warn+
-      `<div class="chat-tools" onkeydown="if(event.key==='Escape'&&!document.getElementById('chatMiaoMenu').hidden){event.preventDefault();event.stopPropagation();Game.closeMiaoyan()}"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}<button type="button" class="chat-tool" onclick="Game.sceneEnd()">结束对话</button></div>`+interaction+
+      `<div class="chat-tools" onkeydown="if(event.key==='Escape'&&!document.getElementById('chatMiaoMenu').hidden){event.preventDefault();event.stopPropagation();Game.closeMiaoyan()}"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+interaction+
       `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button class="go" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
     this.renderActChip();
   },
@@ -4921,6 +4921,25 @@ const Game={
     sceneCtx.allyVisitOffer=allyVisitOffer(state,sceneCtx,choice);
     msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
     this.requestScene(msg+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
+  },
+  confirmSceneEnd(button){
+    if(phase!=='EVENT_CHOICE'||!sceneCtx||button!==$('#chatEnd'))return;
+    if(this.resetSceneEnd(button)){this.sceneEnd();return}
+    button.classList.add('confirming');
+    button.textContent='确定结束';
+    if(!this._chatEndClickAway){
+      this._chatEndClickAway=e=>{
+        const end=$('#chatEnd');
+        if(end&&!end.contains(e.target))Game.resetSceneEnd(end);
+      };
+      document.addEventListener('click',this._chatEndClickAway,true);
+    }
+  },
+  resetSceneEnd(button){
+    if(!button?.classList.contains('confirming'))return false;
+    button.classList.remove('confirming');
+    button.textContent='结束对话';
+    return true;
   },
   sceneEnd(){ // 玩家主动结束：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;

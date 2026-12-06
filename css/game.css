@@ -781,6 +781,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-tool:hover{border-color:var(--gold)}
 .chat-tool.gift{border-color:var(--line-gold);color:var(--gold)}
 .chat-tool:active{border-color:var(--cinnabar);color:var(--cinnabar)}
+#chatEnd.confirming{border-color:var(--action);background:var(--action);color:#fff8ed}
 .chat-inter{display:none;grid-template-columns:1fr 1fr;gap:8px;align-content:start;height:min(136px,25dvh);overflow-y:auto;overscroll-behavior:contain}
 .chat-inter.on{display:grid;flex:none}
 .chat-opts:has(.chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
