@@ -1447,12 +1447,12 @@ const UI={
   },
   /* 面板 */
   sheetStack:[],
-  openSheet(name,tabEl){
+  openSheet(name,tabEl,param){
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁')Game.findHiddenFormulas();
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
-    this.sheetStack=[];this._itemPicker=null;this.renderSheet(name);
+    this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     $('#scrim').classList.add('on');$('#sheet').classList.add('on');
   },
   closeSheet(){
@@ -1526,6 +1526,7 @@ const UI={
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
     else if(name==='宫谱'||name==='人物')B.innerHTML=gongpuPane==='家族'?this.sheetFamily(false,param):gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs();
     else if(name==='亲眷详情')B.innerHTML=this.sheetFamilyPerson(param);
+    else if(name==='家中来信')B.innerHTML=this.familyIncomingHtml(param);
     else if(name==='回府家事')B.innerHTML=this.sheetFamily(true,param);
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
     else if(name==='宫人详情')B.innerHTML=this.sheetServantDetail(param);
@@ -2360,6 +2361,14 @@ const UI={
       ${archive}
       <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${kin}</div>
       ${assistance}</div>`;
+  },
+  familyIncomingHtml(index){
+    const house=state?.familyHouse,mail=house?.mail?.[index];
+    if(!mail?.arrived)return '<div class="sheet-note">尚未收到这封来信。</div>';
+    const from=house.people?.[mail.contact];
+    const sender=[from?.role,from?.name].filter(Boolean).join(' · ')||'家中亲眷';
+    return `<div class="sec"><div class="sheet-note family-letter-text">${esc(mail.reply||'此信暂无正文。')}</div></div>
+      <div class="sec"><div class="itemrow"><span>来信人</span><span class="cnt">${esc(sender)}</span></div></div>`;
   },
   sheetFamilyPerson(index){
     const h=state.familyHouse,p=h?.people[index];

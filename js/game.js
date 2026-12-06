@@ -2060,11 +2060,11 @@ const Game={
     UI.goSheet('宫谱',key);
   },
   readFamilyMail(index){
-    const h=state?.familyHouse,m=h?.mail[index];
-    if(!m?.arrived)return;
-    m.read=true;
+    const mail=state?.familyHouse?.mail?.[index];
+    if(!mail?.arrived)return;
+    mail.read=true;
     syncActionState();
-    UI.goSheet('亲眷详情',m.contact);
+    UI.openSheet('家中来信',null,index);
   },
   closeFamilyNotice(){ // 御前问罪等当场事件仍用旧对话框，不与旬报混在一起
     if(!state||phase!=='FOCUS_SELECT')return;
