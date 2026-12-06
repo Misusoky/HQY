@@ -255,8 +255,8 @@ const UI={
       <div class="sheet-note" style="margin:0 0 6px">耗 ${INVITE_ENERGY} 精力 · 一旬一回。${used?'<br>本旬已递过。':(low?'<br>精力不足。':'')}</div>
       ${rows||'<div class="sheet-note">眼下没有可递帖的人。</div>'}</div>`;
   },
-  gongServantHtml(){ // 宫务·宫人：本宫名册、编制与离心提示
-    const rows=servantRows().slice().sort((a,b)=>
+  gongServantHtml(){ // 宫务与宫谱共用本宫名册
+    const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)).sort((a,b)=>
       Number(!!b.sv.warn)-Number(!!a.sv.warn)
       ||SERVANT_JOB_ORDER.indexOf(a.sv.job)-SERVANT_JOB_ORDER.indexOf(b.sv.job)
       ||String(a.n.name||a.id).localeCompare(String(b.n.name||b.id),'zh'));
@@ -1538,7 +1538,7 @@ const UI={
     else if(name==='马球场')B.innerHTML=this.sheetHorse();
     else if(name==='子女')B.innerHTML=this.sheetHeirs();
     else if(name==='择师')B.innerHTML=this.sheetHeirTeacher(param);
-    else if(name==='宫谱'||name==='人物')B.innerHTML=gongpuPane==='家族'?this.sheetFamily(false,param):gongpuPane==='派系'?this.sheetFactions():this.sheetNpcs();
+    else if(name==='宫谱'||name==='人物')B.innerHTML=this.sheetRegistry(param);
     else if(name==='亲眷详情')B.innerHTML=this.sheetFamilyPerson(param);
     else if(name==='回府家事')B.innerHTML=this.sheetFamily(true,param);
     else if(name==='NPC详情')B.innerHTML=this.sheetNpcDetail(param);
@@ -2314,14 +2314,17 @@ const UI={
     const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
-  gongpuSeg(){
-    const b=(k,label)=>`<button class="seg ${gongpuPane===k?'on':''}" onclick="UI.setGongpuPane('${k}')">${label}</button>`;
-    return `<div class="segline gongpu-seg" data-slide-tabs>${b('人物','人物')}<div class="gongpu-faction-tab">${b('派系','派系')}${this.ruleInfoButton('faction','派系规则')}</div>${b('家族','家族')}</div>`;
+  sheetRegistry(letterKey){
+    const panes=['诸人','宫人','派系','家族'];
+    const tabs=panes.map(k=>`<button type="button" class="${gongpuPane===k?'on':''}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k}</button>`).join('');
+    const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
+      gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
+    return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['派系','家族'].includes(p)?p:'人物';UI.renderSheet('宫谱')},
+  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'诸人';UI.renderSheet('宫谱')},
   sheetFamily(visit=false,letterKey){
     const h=state.familyHouse;
-    const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':this.gongpuSeg();
+    const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
     const turn=state.turn||0;
     const letters=familyLetters(h);
@@ -2369,11 +2372,11 @@ const UI={
       ${h.lead?'<div class="sheet-note">份例簿线索在手，可在份例案中使用。</div>':''}
       ${h.aidCredit?`<div class="itemrow"><span>家中代为送信</span><span class="cnt">免精力 ${Number(h.aidCredit)} 次</span></div>`:''}
       ${aidStatus}</div>`:'';
-    return nav+`<div class="gongpu-body">
+    return nav+`${visit?'<div class="gongpu-body">':''}
       <div class="sec"><div class="sec-cap">${esc(story.title)}</div>${letter}${upcoming}</div>
       ${archive}
       <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${kin}</div>
-      ${assistance}</div>`;
+      ${assistance}${visit?'</div>':''}`;
   },
   sheetFamilyPerson(index){
     const h=state.familyHouse,p=h?.people[index];
@@ -2396,35 +2399,43 @@ const UI={
       ${mail}`;
   },
   sheetNpcs(){
-    const seg=this.gongpuSeg();
-    const npcs=state.npcs||{};
+    const npcs=state.npcs||{},rels=Object.keys(state.relationships||{});
     const exits=storyExitAliases(state);
-    const consorts=palaceConsortIds(state).filter(who=>!(npcStoryExit(state,who)||exits.get(who))); // 妃嫔名册：与翻手为云清册同源，含尚未谋面的人
-    const consortSet=new Set(consorts);
-    const ids=Object.keys(npcs).filter(id=>npcs[id].known);
-    const rels=Object.keys(state.relationships||{});
-    const all=[...ids,...rels.filter(who=>!ids.includes(who))].filter(who=>!consortSet.has(who)&&!exits.has(who)&&!npcStoryExit(state,who));
-    const cold=[...exits.entries()].filter(([who,status])=>status==='冷宫'&&(Object.hasOwn(npcs,who)||rels.includes(who)))
-      .map(([who])=>who).filter((who,i,list)=>!list.slice(0,i).some(id=>[npcs[id]?.name,npcs[id]?.realName].includes(who)));
-    if(!all.length&&!consorts.length&&!cold.length)return seg+'<div class="gongpu-body"><div class="sec"><div class="sheet-note">尚无相识之人。</div></div></div>';
-    const row=who=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',cold.includes(who)?'冷宫':'');
-    const cls=who=>avatarClassOf(this.isEmperorId(who)?'皇帝':who,(npcs[who]&&npcs[who].rank)||'');
-    const G={top:[],consort:consorts.slice(),maid:[],eunuch:[],misc:[]};
-    all.forEach(who=>{
-      const c=cls(who);
-      if(c==='emperor'||c==='dowager'){G.top.push(who);return}
-      if(c==='maid'||c==='matron'){G.maid.push(who);return}
-      if(c==='eunuch'){G.eunuch.push(who);return}
-      G.misc.push(who);
+    const household=new Set([...(state.servantIds||[]),...(state.protagonist?.maids||[])]);
+    Object.entries(npcs).forEach(([id,n])=>{
+      if(n?.servant||household.has(id))for(const key of [id,n?.name,n?.realName])if(key)household.add(key);
     });
-    const block=(label,list,open)=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(row).join('')}</details>`:'';
-    const topLabel=!G.top.length?'':(G.top.every(who=>cls(who)==='dowager')?'太后':(G.top.every(who=>cls(who)==='emperor')?'帝':'帝与太后'));
-    return seg+'<div class="gongpu-body">'+(G.top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${G.top.map(row).join('')}</div>`:'')
-      +block('妃嫔',G.consort,true)+block('宫女',G.maid)+block('太监',G.eunuch)+block('其他',G.misc)+block('冷宫',cold,true)+'</div>';
+    const consortIds=palaceConsortIds(state).filter(id=>!household.has(id));
+    const consortSet=new Set(consortIds);
+    const consorts=consortIds.filter(id=>!(npcStoryExit(state,id)||exits.has(id)));
+    const cold=consortIds.filter(id=>(npcStoryExit(state,id)||exits.get(id))==='冷宫');
+    const aliases=new Map();
+    Object.entries(npcs).forEach(([id,n])=>{
+      for(const key of [n?.name,n?.realName])if(key&&key!==id&&!Object.hasOwn(npcs,key))aliases.set(key,id);
+    });
+    const ids=[...new Set([...Object.keys(npcs).filter(id=>npcs[id]?.known),...rels].map(id=>aliases.get(id)||id))];
+    const top=[],others=[],seenTop=new Set();
+    for(const id of ids){
+      if(household.has(id)||consortSet.has(id)||exits.has(id)||npcStoryExit(state,id))continue;
+      const n=npcs[id];
+      const kind=this.isEmperorId(id)||n?.rank==='皇帝'?'皇帝':isDowagerOf(state,id)?'太后':'';
+      if(kind){
+        if(!seenTop.has(kind)){top.push(id);seenTop.add(kind)}
+        continue;
+      }
+      const staff=/宫女|宫婢|宫人|侍女|太监|内侍|宦官|掌事姑姑|嬷嬷|女官|女史/;
+      if(staff.test(n?.rank||'')||staff.test(id)||staff.test(n?.name||''))others.push(id);
+    }
+    const row=(who,badge='')=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',badge);
+    const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
+    if(!top.length&&!consorts.length&&!others.length&&!cold.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>';
+    const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
+    return (top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
+      +block('妃嫔',consorts,true)+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
-    const seg=this.gongpuSeg();
+    const rules=`<div class="gongpu-rule-link">派系规则${this.ruleInfoButton('faction','派系规则')}</div>`;
     const me=state.protagonist||{};
     const own=protagonistFactionOf();
     const ledByMe=own&&(own.player||own.leader===me.name);
@@ -2441,7 +2452,7 @@ const UI={
         : `<div class="sheet-note">尚未入派系。</div>`)+
 
       `</div>`;
-    if(!fs.length)return seg+'<div class="gongpu-body">'+ownBlock+'<div class="sec"><div class="sheet-note">宫中尚无成形的派系。</div></div></div>';
+    if(!fs.length)return rules+ownBlock+'<div class="sec"><div class="sheet-note">宫中尚无成形的派系。</div></div>';
     const order={敌对:0,压制:1,观望:2,拉拢:3,盟友:4};
     fs.sort((a,b)=>(a.defunct?9:(order[a.attitude]??8))-(b.defunct?9:(order[b.attitude]??8)));
     const cards=fs.map(f=>{
@@ -2466,8 +2477,8 @@ const UI={
 
       </div>`;
     }).join('');
-    return seg+'<div class="gongpu-body">'+ownBlock+`<div class="sec"><div class="sec-cap">宫中派系（${fs.filter(f=>!f.defunct).length} 系在世）</div>${cards}</div>
-      <div class="sheet-note">只列听说过的成员。</div>`+'</div>';
+    return rules+ownBlock+`<div class="sec"><div class="sec-cap">宫中派系（${fs.filter(f=>!f.defunct).length} 系在世）</div>${cards}</div>
+      <div class="sheet-note">只列听说过的成员。</div>`;
   },
   sheetFactionRules(){ // 派系数值判断规则：只讲门槛与算法
     return `<div class="sec"><div class="sec-cap">对你的关系值</div>

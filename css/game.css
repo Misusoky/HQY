@@ -238,7 +238,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 
 .tailor-chip.on span{color:var(--cinnabar);opacity:.75}
 .sec{margin-top:16px}
-/* 左栏子菜单＋右侧内容分栏（状态/行囊/宫务） */
+/* 左栏子菜单＋右侧内容分栏（状态/行囊/宫务/宫谱） */
 .sheet-split{display:flex;gap:14px}
 .sheet-snav{flex:none;width:clamp(66px,18vw,106px);display:flex;flex-direction:column;gap:3px;padding:16px 0 8px;overflow-y:auto;overscroll-behavior:contain}
 .sheet-snav.bag-nav{padding:10px 0 4px;gap:2px}
@@ -293,7 +293,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .rel-nm{flex:1}
 .relpill{flex:none;font-size:11px;padding:2px 8px;border-radius:2px;border:1px solid currentColor;letter-spacing:.12em}
 .relpill.p-good{color:var(--gold)}.relpill.p-mid{color:var(--ink-soft)}.relpill.p-bad{color:var(--cinnabar)}
-/* 宫谱分段：人物／派系 */
+/* 横排分段 */
 .segline{display:flex;gap:8px;margin:0 0 14px}
 .segline .seg{flex:1;min-height:44px;border-bottom:1px solid var(--line-strong);font-size:14px;letter-spacing:.08em;text-indent:.14em;color:var(--ink-soft)}
 .segline .seg:hover{border-color:var(--gold)}
@@ -467,9 +467,16 @@ body.guide-active #toast{z-index:99}
 .constitution-label{position:relative;white-space:nowrap}
 .constitution-label .rule-info{position:absolute;left:100%;top:-10px;min-width:30px;min-height:32px}
 .constitution-label .rule-info span{width:12px;height:12px;font-size:9px}
-.gongpu-seg{position:relative}
-.gongpu-faction-tab{position:relative;display:flex;flex:1;min-width:0}
-.gongpu-faction-tab .rule-info{position:absolute;top:0;right:0;min-width:32px}
+.gongpu-rule-link{display:flex;align-items:center;justify-content:flex-end;font-size:13px;color:var(--ink-soft)}
+.gongpu-rule-link .rule-info{min-width:34px}
+@media(max-width:520px){
+  .gongpu-split .npcrow{gap:6px}
+  .gongpu-split .nr-main{flex-direction:column;align-items:flex-start;gap:2px}
+  .gongpu-split .nr-main .nr-name{max-width:100%;overflow-wrap:anywhere}
+  .gongpu-split .nr-role{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .gongpu-split .nr-rel{max-width:43%;justify-content:flex-end;flex-wrap:wrap;gap:3px}
+  .gongpu-split .relpill{padding-inline:4px;letter-spacing:0}
+}
 .rm-body::-webkit-scrollbar{width:6px}
 .rm-body::-webkit-scrollbar-track{background:transparent}
 .rm-body::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:3px}
