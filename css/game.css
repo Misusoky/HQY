@@ -469,13 +469,30 @@ body.guide-active #toast{z-index:99}
 .constitution-label .rule-info span{width:12px;height:12px;font-size:9px}
 .gongpu-rule-link{display:flex;align-items:center;justify-content:flex-end;font-size:13px;color:var(--ink-soft)}
 .gongpu-rule-link .rule-info{min-width:34px}
+.gongpu-home{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;letter-spacing:0;min-width:0;padding:4px 2px}
+.gongpu-home-name{max-width:100%;overflow-wrap:anywhere}
+.gongpu-home-wing{font-size:11px;opacity:.8;white-space:nowrap}
+.gongpu-split .nr-rel{flex:none;max-width:none;flex-wrap:nowrap;justify-content:flex-end;gap:4px;padding-right:0;white-space:nowrap}
+.gongpu-split .nr-rel .rel-v{width:3ch;font-variant-numeric:tabular-nums}
+.gongpu-split .relpill{padding:2px 4px;letter-spacing:.01em;white-space:nowrap}
+.gongpu-fac-line{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.gongpu-fac-line>span:not(.gongpu-fac-lead){flex:none}
+.gongpu-fac-lead{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gongpu-fac-stat .num{font-variant-numeric:tabular-nums}
+.gongpu-fac-traits{color:var(--ink-soft);letter-spacing:.02em}
 @media(max-width:520px){
+  .gongpu-split{gap:10px}
+  .gongpu-split .sheet-snav{width:clamp(58px,16vw,82px)}
+  .gongpu-split .sheet-spane{padding-right:3px}
   .gongpu-split .npcrow{gap:6px}
+  .gongpu-split .nr-av{width:30px;height:30px}
   .gongpu-split .nr-main{flex-direction:column;align-items:flex-start;gap:2px}
-  .gongpu-split .nr-main .nr-name{max-width:100%;overflow-wrap:anywhere}
+  .gongpu-split .nr-main .nr-name{max-width:100%;font-size:14px;letter-spacing:0;overflow-wrap:anywhere}
   .gongpu-split .nr-role{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-  .gongpu-split .nr-rel{max-width:43%;justify-content:flex-end;flex-wrap:wrap;gap:3px}
-  .gongpu-split .relpill{padding-inline:4px;letter-spacing:0}
+  .gongpu-split .faccard{padding:9px 10px}
+  .gongpu-split .rowline{min-height:34px;gap:7px}
+  .gongpu-split .rowline .rk{width:3em}
+  .gongpu-fac-line{gap:5px}
 }
 .rm-body::-webkit-scrollbar{width:6px}
 .rm-body::-webkit-scrollbar-track{background:transparent}

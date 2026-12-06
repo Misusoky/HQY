@@ -10,7 +10,7 @@ let soldNotes=[];            // 典卖通报队列（并入下一次主持人请
 let setPane='存档';          // 设置面板当前栏：存档|API|音乐
 let intriguePane='眼线';     // 布局面板当前栏
 let gongPane='行事';         // 宫务面板当前栏
-let gongpuPane='诸人';       // 宫谱面板当前栏
+let gongpuPane='后宫';       // 宫谱面板当前栏
 let bagPane='work',bagPaneTouched=false; // 行囊分类：work|story|food|embroidery|incense|medicine|flower|ingredient
 let libOpen={};              // 藏书阁各才艺分类的展开状态
 let pieceOpen={};            // 才艺修习「手上的曲目」折叠状态（按才艺）
@@ -1444,7 +1444,7 @@ const Game={
       {selector:'#hsRest',title:'歇下一旬',text:'没有精力时不必硬撑。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换诸人、宫人、派系与家族；本宫宫人的差事与忠心也可在此查看。',close:sheetClose},
+      {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与忠心也可在此查看。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、宫人、邀请和装潢也在各栏。眼线、情报和把柄请到住处的「布局」查看。',close:sheetClose},
       {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
     ];

@@ -2315,13 +2315,16 @@ const UI={
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
   sheetRegistry(letterKey){
-    const panes=['诸人','宫人','派系','家族'];
-    const tabs=panes.map(k=>`<button type="button" class="${gongpuPane===k?'on':''}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k}</button>`).join('');
+    const panes=['后宫','宫人','派系','家族'];
+    const home=String(state.world?.residence||Game.homeLocation()||'本宫').trim()||'本宫';
+    const parts=home.match(/^(.+?)[ ·　]*(正殿|侧殿|配殿)$/u);
+    const residence=`<span class="gongpu-home-name">${esc(parts?.[1]||home)}</span>${parts?`<span class="gongpu-home-wing">${esc(parts[2])}</span>`:''}`;
+    const tabs=panes.map(k=>`<button type="button" class="${[gongpuPane===k?'on':'',k==='宫人'?'gongpu-home':''].filter(Boolean).join(' ')}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k==='宫人'?residence:k}</button>`).join('');
     const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
       gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
     return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'诸人';UI.renderSheet('宫谱')},
+  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
   sheetFamily(visit=false,letterKey){
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
@@ -2439,15 +2442,17 @@ const UI={
     const me=state.protagonist||{};
     const own=protagonistFactionOf();
     const ledByMe=own&&(own.player||own.leader===me.name);
+    const lead=(text,aside)=>`<div class="fac-meta gongpu-fac-line"><span class="gongpu-fac-lead" title="${escAttr(text)}">${esc(text)}</span>${aside||''}</div>`;
+    const power=f=>`<span class="gongpu-fac-stat">实力 <span class="num">${factionPowerOf(f,state)}</span></span>`;
 
 
 
     const ownBlock=`<div class="sec"><div class="sec-cap">你自己</div>`+
       (own
         ? (ledByMe
-            ? `<div class="fac-meta">领袖 ${esc(own.leader)}（${esc(me.rank)}）　·　盟友　·　实力 ${factionPowerOf(own,state)}</div>
+            ? `${lead('领袖 '+own.leader+(me.rank?' '+me.rank.replace(/\s+/g,''):''),'<span>盟友</span>'+power(own))}
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
-            : `<div class="fac-meta">已入 ${esc(own.name)}　·　领袖 ${esc(own.leader)}　·　实力 ${factionPowerOf(own,state)}</div>
+            : `${lead('已入 '+own.name,'<span>领袖 '+esc(own.leader||'未明')+'</span>'+power(own))}
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`)
         : `<div class="sheet-note">尚未入派系。</div>`)+
 
@@ -2469,7 +2474,8 @@ const UI={
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
       return `<div class="faccard${f.defunct?' off':''}">
         <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'已瓦解':esc(f.attitude)}</span></div>
-        <div class="fac-meta">领袖 ${esc(f.leader||'未明')}${rk?`（${esc(rk)}${tr?`，${esc(tr)}`:''}）`:''}　·　${esc(f.stance)}</div>
+        ${lead('领袖 '+(f.leader||'未明')+(rk?' '+rk.replace(/\s+/g,''):''),f.stance?`<span>${esc(f.stance)}</span>`:'')}
+        ${tr?`<div class="fac-meta gongpu-fac-traits">性情 <span>${esc(tr)}</span></div>`:''}
         <div class="rowline"><span class="rk">实力</span><span class="rv num">${factionPowerOf(f,state)}</span></div>
         ${f.defunct?'':`<div class="rowline"><span class="rk">对你</span><span class="rv num">${esc(f.attitude)}｜${esc(factionRelLine(f))}</span></div>`}
         <div class="rowline"><span class="rk">成员</span><span class="rv">${mem.length?mem.map(m=>esc(m)).join('、'):'尚无相识的成员'}</span></div>
