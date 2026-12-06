@@ -346,6 +346,7 @@ function applyPatch(patch,castSet){
   const dgNow=disguiseActive(state); // 本旬易容：旁人认的是这张脸，主控自己的关系与帝前账本旬不动
   let baseCap=Number(state&&state.protagonist&&state.protagonist.constitutionBase)||0; // 体质根基：气血上限
   const ownServants=new Set(servantRows().map(({id})=>id));
+  const servantBefore=new Map([...ownServants].map(id=>[id,servantAffinity(id)])),servantMoods=new Map();
   const pb=patch['protagonist.constitutionBase'];
   if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
   for(const key in patch){
@@ -380,7 +381,7 @@ function applyPatch(patch,castSet){
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
-    if(k==='servantMood'){ // 宫人当场的心气：只认感激/不安/心虚/寒心，折算成小幅忠心，不收模型给的数字
+    if(k==='servantMood'){ // 兼容旧回包，当面有实质反应但未回写好感时才折算
       const obj=patch[k]||{},applied=new Set();
       for(const w in obj){
         const id=canonicalSceneWho(w)||w;
@@ -389,8 +390,7 @@ function applyPatch(patch,castSet){
         const d=mood==='感激'?3:(mood==='心虚'?-2:(mood==='不安'?-1:(mood==='寒心'?-3:0)));
         if(!d)continue;
         applied.add(id);
-        setServantLoyalty(id,servantLoyalty(id)+d);
-        sv.lastTouch=state.turn;sv.mood=mood;
+        servantMoods.set(id,{d,mood});
       }
       continue;
     }
@@ -504,6 +504,7 @@ function applyPatch(patch,castSet){
       const mm=/^relationships\.(.+?)\.(value|type|note)$/.exec(k);
       const who=mm?mm[1]:k.slice('relationships.'.length);
       if(ownServants.has(who)){
+        if(dgNow||!relInCast(who,castSet))continue;
         if(mm?.[2]==='type')continue;
         if(!mm||mm[2]==='value'){
           const value=typeof v==='object'?v.value:v;
@@ -532,6 +533,7 @@ function applyPatch(patch,castSet){
           _relBlockedGains.push(who);continue;
         }
         if(ownServants.has(who)){
+          if(dgNow||!relInCast(who,castSet))continue;
           const raw=rv&&typeof rv==='object'?rv.value:rv;
           if(raw==null||raw===''||!Number.isFinite(Number(raw)))continue;
           keep[who]={...(typeof rv==='object'?rv:{}),type:'好感',value:clamp01_100(Number(raw))};
@@ -618,6 +620,13 @@ function applyPatch(patch,castSet){
     }
     if(/\.rank$/.test(k))rankChanged=true;
     if(/死亡|薨|病逝|暴毙/.test(k))majors.push('死亡');
+  }
+  for(const id of ownServants){
+    const sv=servantOf(id),prev=servantBefore.get(id),current=servantAffinity(id),reaction=servantMoods.get(id);
+    if(!sv||sv.status==='已遣出'||(prev===current&&!reaction))continue;
+    setServantAffinity(id,current+(prev===current?(reaction?.d??0):0));
+    sv.lastTouch=state.turn;
+    if(reaction)sv.mood=reaction.mood;
   }
   removeCompletedPlotItems(state); // 等这一批回写全部处理完，再清理任务道具
   if(rankChanged){
@@ -1444,7 +1453,7 @@ const Game={
       {selector:'#hsRest',title:'歇下一旬',text:'没有精力时不必硬撑。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与忠心也可在此查看。',close:sheetClose},
+      {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与好感也可在此查看。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、宫人、邀请和装潢也在各栏。眼线、情报和把柄请到住处的「布局」查看。',close:sheetClose},
       {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
     ];
@@ -2377,37 +2386,36 @@ const Game={
     else UI.renderSheet('宫人详情',id);
     toast((n.name||id)+(job==='闲差'?'暂列闲差':unassign?'卸下'+job:'领下'+job),1800);
   },
-  servantReward(id,amount){ // 赏银：一旬一回，忠心按档加
+  servantReward(id,amount){ // 赏银：一旬一回，好感按档加
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const cost=Number(amount)||0;
     if(![5,20,50].includes(cost))return;
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastRewardTurn===state.turn){toast('本旬已经赏过了');return}
-    const before=servantLoyalty(id);
-    if(before>=100){toast('忠心已满');return}
+    const before=servantAffinity(id);
+    if(before>=100){toast('好感已满');return}
     const p=state.protagonist||{};
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
     const gain=cost>=50?8:(cost>=20?5:2);
     p.silver=(Number(p.silver)||0)-cost;
-    const bond=setServantLoyalty(id,before+gain);
+    const bond=setServantAffinity(id,before+gain);
     sv.lastRewardTurn=state.turn;sv.lastTouch=state.turn;
-    if(bond>=45)sv.warn='';
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`赏${n.name||id} ${cost} 两，忠心 +${bond-before}`,2800);
+    toast(`赏${n.name||id} ${cost} 两，好感 +${bond-before}`,2800);
   },
-  servantReprimand(id){ // 训诫：忠心降，忌惮略涨；一旬一回
+  servantReprimand(id){ // 训诫：好感降，忌惮略涨；一旬一回
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastReprimandTurn===state.turn){toast('本旬已经训过了');return}
-    const before=servantLoyalty(id),bond=setServantLoyalty(id,before-4);
+    const before=servantAffinity(id),bond=setServantAffinity(id,before-4);
     sv.lastReprimandTurn=state.turn;sv.lastTouch=state.turn;
     npcMemoryAdd(id,`被主控当面训诫：${sv.warn||'当差不用心'}`);
     const at=state.protagonist&&state.protagonist.attributes;
     if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
-    toast(`训诫${n.name||id}，忠心 −${before-bond}`,2800);
+    toast(`训诫${n.name||id}，好感 −${before-bond}`,2800);
   },
   servantInvestigate(id){ // 查底：耗 10 精力 + 10 两；先查内鬼，再一层层揭来历
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -2474,7 +2482,7 @@ const Game={
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;state.time=advanceTime(state.time);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
-    servantTick(); // 忠心漂移、离心征兆、内库手脚、被别宫收买
+    servantTick(); // 好感漂移、离心征兆、内库手脚、被别宫收买
     tickHiddenFormulaEffects();
     tickCourtRivalCase();
     npcLifePregnancyTick();

@@ -481,7 +481,7 @@ function buildSceneSystem(who,interaction=false){
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null, // 本场双方的确切称呼（callMe/iCall/mySelf）
-    servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、忠心、已知道的来历
+    servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
     draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准

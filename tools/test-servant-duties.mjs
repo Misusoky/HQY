@@ -46,7 +46,7 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
   run("Game.servantAssignJob('晚晴','守门',true)");
   assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、传话');
   assert.equal(run("servantJobCount('守门')"),0);
-  assert.equal(run("servantLoyalty('晚晴')"),70);
+  assert.equal(run("servantAffinity('晚晴')"),70);
 });
 
 test('旬中守门通报只读姓名，点见才进入原铺排且只开一次',()=>{

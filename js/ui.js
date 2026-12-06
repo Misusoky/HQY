@@ -257,14 +257,14 @@ const UI={
   },
   gongServantHtml(){ // 宫务与宫谱共用本宫名册
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)).sort((a,b)=>
-      Number(!!b.sv.warn)-Number(!!a.sv.warn)
+      Number(servantAffinity(b.id)<SERVANT_BOND.disaffected)-Number(servantAffinity(a.id)<SERVANT_BOND.disaffected)
       ||SERVANT_JOB_ORDER.indexOf(a.sv.job)-SERVANT_JOB_ORDER.indexOf(b.sv.job)
       ||String(a.n.name||a.id).localeCompare(String(b.n.name||b.id),'zh'));
     if(!rows.length)return '<div class="sheet-note">暂无配属宫人。</div>';
     const quota=servantQuota(state.protagonist&&state.protagonist.rank);
-    const warn=rows.filter(r=>r.sv.warn).length,personal=servantJobCount('贴身');
+    const warn=rows.filter(r=>servantAffinity(r.id)<SERVANT_BOND.disaffected).length,personal=servantJobCount('贴身');
     const row=r=>{
-      const v=servantLoyalty(r.id),pill=v>=65?'p-good':(v>=45?'p-mid':'p-bad');
+      const v=servantAffinity(r.id),pill=v>=35?'p-good':(v>=SERVANT_BOND.disaffected?'p-mid':'p-bad');
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
@@ -274,7 +274,7 @@ const UI={
     };
     return `<div class="sec"><div class="sec-cap">宫人 · ${rows.length}／${quota}${warn?` · 离心 ${warn}`:''}</div>
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
-      <div class="sheet-note">贴身侍女 ${personal}／2</div>
+      <div class="sheet-note">贴身侍女 ${personal}／2 · 名册数值为好感，低于 ${SERVANT_BOND.disaffected} 才会离心。</div>
       ${rows.map(row).join('')}</div>`;
   },
   sheetDutyCouncil(openJob){
@@ -292,11 +292,11 @@ const UI={
       return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details ${openJob===job?'open':''}><summary class="itemrow"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary><div class="servant-acts">${roster||'暂无合适人手'}</div></details></section>`;
     }).join('');
   },
-  sheetServantDetail(id){ // 单个宫人：差事、忠心、来历与旧账
+  sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
-    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantLoyalty(id);
-    const tone=v=>v>=65?'m-indigo':(v>=30?'m-gold':'m-cinnabar');
+    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantAffinity(id);
+    const tone=v=>v>=35?'m-indigo':(v>=SERVANT_BOND.disaffected?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
       const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
@@ -306,8 +306,7 @@ const UI={
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
         <div class="nd-rk">${esc(role)} · ${esc(servantJobLabel(sv))}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
-        ${this.meter('忠心',bond,tone(bond),servantTier(bond))}
-        ${this.meter('好感',relNumOf(id)??0,tone(relNumOf(id)??0))}
+        ${this.meter('好感',bond,tone(bond),servantTier(bond))}
         ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
