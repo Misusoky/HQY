@@ -10032,6 +10032,25 @@ function guardBanquetCast(p){
   if(Array.isArray(p.dossier))p.dossier=p.dossier.filter(d=>d?.npc&&known(d.npc)&&!removed.has(d.npc)).map(({rank,realName,...d})=>d);
   return p;
 }
+function sceneServantSelf(who){
+  const id=canonicalSceneWho(who);
+  if(!id||id===state?.protagonist?.name)return '';
+  const npc=state?.npcs?.[id];
+  const role=npc?.servant?.role||avatarClassOf(npc?.realName||npc?.name||id,npc?.rank||'');
+  return {maid:'奴婢',eunuch:'奴才',matron:'老奴'}[role]||'';
+}
+function sceneServantSpeech(who,text){
+  if(!text.includes('本宫'))return text;
+  const proper=sceneServantSelf(who);
+  if(!proper)return text;
+  // Only a servant's direct speech, and only a clearly borrowed first-person subject.
+  // Keep quotes, actions, reported words and references to the residence intact.
+  const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
+  return text.split(protectedSpan).map((piece,i)=>i%2?piece:piece.replace(/[^。！？；;\n]+/gu,clause=>{
+    if(/(?:娘娘|小主|主子|主控).{0,9}(?:说|道|称|问|写|嘱咐|吩咐|交代)|(?:原话|原句|转述|复述|信上|信里)(?:是|写|说)?/.test(clause))return clause;
+    return clause.replace(/(^|[，、：:\s]|(?:药|东西|这事|此事|礼|信))本宫(?=[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先]|这就|一定|当即)/gu,(_,before)=>before+proper);
+  })).join('');
+}
 function sceneActPronoun(who,part){
   const text=String(part?.text||'');
   if(part?.type!=='act'&&!(part?.type==='say'&&/^[（(]/.test(text)))return text;

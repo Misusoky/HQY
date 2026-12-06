@@ -905,7 +905,7 @@ const UI={
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):
       (item.dialogueTask||item.dialogueGift)?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
-    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':otherHandles?'主动问问':work.due!=null?'听回话':need?'选物提交':'前往办理';
+    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>

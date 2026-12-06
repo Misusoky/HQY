@@ -77,7 +77,7 @@ test('旧档已有明确回话，点办理只补归档，不重跑差事或扣�
   assert.match(run('logs[0]'),/闻人采女亲手接的/);
 });
 
-test('初次交办允许约回音；到期听回话一次定案，不被模型顺延或另开一场',()=>{
+test('初次交办允许约回音；到期回话无结果时保留日期，可再试且不另开一场',()=>{
   const {run,apply}=fixture('问娘娘能否借藏书阁的书');
   apply({narrative:'素心去传了话，娘娘答应下旬回话。',pendingOutcome:{status:'waiting',wait:1,success:false}});
   assert.equal(run('item.work.due'),6);
@@ -87,8 +87,10 @@ test('初次交办允许约回音；到期听回话一次定案，不被模型�
   assert.equal(run('req.opts._pendingWork.finalReply'),true);
   assert.match(run('req.msg'),/一次给出能兑现的结论.*不能下旬再报/);
   apply({narrative:'这件事还没决定，下旬再回话。',pendingOutcome:{status:'waiting',wait:1}},'act.finalReply=true;act.cost=0');
-  assert.equal(run('state.pending.length'),0);
-  assert.match(run('logs.at(-1)'),/未成.*结案/);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('item.work.due'),6);
+  assert.equal(run('logs.length'),0);
+  assert.match(run('payload.pendingOutcome.note'),/听回话.*重试/);
   assert.equal(run('state.energy'),100);
 });
 
@@ -112,4 +114,58 @@ test('别的剧情遇到已到期的对方回话，明确推迟不再改约下�
       source:'say',speaker:'沈选侍',quote:delayed}]},[{ref:'T1',row:item}],[{type:'say',who:'沈选侍',text:delayed}],{who:'沈选侍'});`);
   assert.equal(run('ev[0].result'),'failed');
   assert.equal(run('state.pending.length'),0);
+});
+
+test('主动问问不是到期听回话：保留原待办，实质进展只改原条目',()=>{
+  const {run,apply}=fixture('追问嬷嬷能否收徒');
+  run(`item.dialogueTask={actor:'npc',npc:'宋嬷嬷'};item.work.note='已托人去问。';item.work.next='等宋嬷嬷回话。';
+    phase='FOCUS_SELECT';UI.closeSheet=()=>{};
+    var req;Game.round1=(msg,focus,cost,opts)=>{req={msg,opts}};Game.pendingAction('existing');`);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/主动问问/);
+  assert.equal(run('req.opts._pendingWork.finalReply'),false);
+  assert.equal(run('req.opts._pendingWork.activeCheck'),true);
+  assert.match(run('req.msg'),/主动问进度.*不是最终回话/);
+  const mode='act.activeCheck=true;act.cost=0';
+  const narrative='本轮没有得到明确结果，就此结案。';
+  apply({narrative,pendingOutcome:{status:'done',success:false,note:narrative}},mode);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('item.work.note'),'已托人去问。');
+  const progress='宋嬷嬷已经看过针线样子，还在考虑。';
+  apply({narrative:progress,pendingOutcome:{status:'waiting',note:progress,wait:2,next:'改日去找她。'}},mode);
+  assert.equal(run('state.pending.length'),1);
+  assert.match(run('item.work.note'),/已经看过针线样子/);
+  assert.equal(run('item.work.next'),'等宋嬷嬷回话。');
+  assert.equal(run('item.work.due'),null);
+  assert.equal(run('item.dialogueTask.actor'),'npc');
+  const refused='宋嬷嬷明确拒绝收徒，因旧伤不能再教女红。';
+  apply({narrative:refused,pendingOutcome:{status:'done',success:false,note:refused}},mode);
+  assert.equal(run('state.pending.length'),0);
+  assert.match(run('logs.at(-1)'),/未成.*旧伤/);
+  assert.equal(run('state.energy'),100);
+});
+
+test('约期已到，即使由 NPC 负责也走听回话，不能误当主动问进度',()=>{
+  const {run}=fixture();
+  run(`item.dialogueTask={actor:'npc',npc:'素心'};item.work.due=5;phase='FOCUS_SELECT';
+    UI.closeSheet=()=>{};var req;Game.round1=(msg,focus,cost,opts)=>{req={msg,opts}};Game.pendingAction('existing');`);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/听回话/);
+  assert.equal(run('req.opts._pendingWork.finalReply'),true);
+  assert.equal(run('req.opts._pendingWork.activeCheck'),false);
+});
+
+test('按实际台词说话人纠正宫人自称，不动妃嫔、转述、动作和宫室',()=>{
+  const {run}=fixture();
+  run(`state.protagonist.name='闻人令仪';
+    state.npcs={青禾:{name:'青禾',servant:{role:'maid'}},小周:{name:'小周',servant:{role:'eunuch'}},
+      宋嬷嬷:{name:'宋嬷嬷',servant:{role:'matron'}},王贵妃:{name:'王贵妃',rank:'正二品 贵妃'}};
+    sceneCtx={who:'青禾',lines:[]};Game.bubble=()=>{};Game.quoteBubble=()=>{};
+    Game.sayParts([{type:'say',who:'青禾',text:'药本宫去送，只说是娘娘的恩典。（抬眼）不打紧，本宫不多问一句旁的。'},
+      {type:'quote',who:'闻人令仪',text:'明日替本宫送药。'},{type:'say',who:'王贵妃',text:'本宫去一趟。'}],'青禾');`);
+  assert.match(run('sceneCtx.lines[0].text'),/药奴婢去送.*不打紧，奴婢不多问/);
+  assert.equal(run('sceneCtx.lines[1].text'),'明日替本宫送药。');
+  assert.equal(run('sceneCtx.lines[2].text'),'本宫去一趟。');
+  assert.equal(run("sceneServantSpeech('小周','本宫这就去。')"),'奴才这就去。');
+  assert.equal(run("sceneServantSpeech('宋嬷嬷','本宫已把话传下。')"),'老奴已把话传下。');
+  assert.equal(run(`sceneServantSpeech('青禾','娘娘说：「本宫明日去。」奴婢已在本宫的值房候着。')`),'娘娘说：「本宫明日去。」奴婢已在本宫的值房候着。');
+  assert.equal(run("sceneServantSpeech('闻人令仪','本宫要去送药。')"),'本宫要去送药。');
 });

@@ -825,13 +825,33 @@ function pendingClosureGuide(){
   return '【办结和正文一致】先看本事项的总目标，不只看这一小步。正文若已明确送达且本人收到、查清所问结果，或整件事已确定完结，顶层 pendingOutcome.status 立即填 done（失败也可办结，success 按成败填），不要再写「继续追问结果」。办成写 goalReached:true，并在 completionEvidence 逐字摘录正文或本场已演过的明确结果，包含事项相关的人、物或所问的事。仅获准、已托人、正在送、尚未确认、或仍有具体步骤，不能按目标办成。别为满足字段补演未发生的事。';
 }
 const FINAL_REPLY_UNRESOLVED=/尚无(?:定论|回话|答复)|尚未(?:决定|收到|答复|送达|办妥)|还(?:没|未)(?:决定|收到|答复|送达|办妥)|(?:再|仍|且|只得|须|需|还要)(?:等|候|想想|考虑)|(?:下旬|下一旬|改日|过几日|稍后|明日).{0,12}(?:再|回话|答复|复命)|继续追问/;
+function pendingReplyInconclusive(text){
+  return FINAL_REPLY_UNRESOLVED.test(text||'')||/没(?:有)?(?:问到|得到|收到)明确|没有(?:新|确切)(?:消息|进展|结果)|(?:暂无|仍无|没有|未能确认)(?:明确)?(?:结果|定论|进展|回音|回话|答复)|无(?:明确|确切)(?:结果|进展|消息|答复)|还(?:在办|在查|得等)|没(?:有)?办成[，。；！\s]*就此结案|(?:^|[，。])(?:差事|此事|这事)(?:未成|办结)[。！\s]*$/.test(text||'');
+}
+function activePendingReply(act,item,payload){
+  const out=payload.pendingOutcome||{};
+  const proof=pendingClosureFromStory(act,item,payload,out);
+  if(proof)return {status:'done',success:true,note:proof};
+  const story=String(payload.narrative||'');
+  const note=npcLifeText(out.note||story,120);
+  const statement=note.replace(/[。！；]+$/,'');
+  if(out.status==='done'&&typeof out.success==='boolean'&&statement.length>=5&&story.includes(statement)&&
+    !pendingReplyInconclusive(story)&&!pendingReplyInconclusive(note)&&
+    (out.success?/(?:已|当场|确已|亲口|本人).{0,18}(?:收到|收下|送达|交付|查清|答应|应允|办妥|办成|到手|领到|交给|交到)|(?:送达|签收|查实|查清|办妥|办成)了/.test(note):
+      /拒绝|婉拒|明确不(?:肯|会|再)|不办了|退回|作罢|取消|没送成|明确不能/.test(note))){
+    return {status:'done',success:out.success,note};
+  }
+  if(['waiting','progress'].includes(out.status)&&note&&statement.length>=5&&story.includes(statement)&&
+    !/^(?:依旧|仍然|眼下|暂时|还是)?(?:还在办|仍在办理|尚无进展|没有新消息|暂时没有结果|还没办好|仍需等候|仍在等回音)[。！\s]*$/.test(note))return {status:'progress',note};
+  return {unresolved:true,note:'这次没问到新的进展，待办保留。'};
+}
 function finalPendingReply(act,item,payload,played=[]){
   const out=payload.pendingOutcome||{};
   const proof=pendingClosureFromStory(act,item,payload,out,played);
   if(proof)return {status:'done',success:true,note:proof};
   const note=npcLifeText(out.note||payload.narrative||'',120);
-  if(out.status==='done'&&typeof out.success==='boolean'&&note&&!FINAL_REPLY_UNRESOLVED.test(note))return {status:'done',success:out.success,note};
-  return {status:'done',success:false,note:'本次没有得到明确结果，差事未成，就此结案。',unresolved:true};
+  if(out.status==='done'&&typeof out.success==='boolean'&&note&&!pendingReplyInconclusive(note)&&!pendingReplyInconclusive(payload.narrative))return {status:'done',success:out.success,note};
+  return {unresolved:true,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
 }
 function settlementPatch(payload,act=null){
   const patch={...(payload.statePatch||{})};
@@ -937,15 +957,16 @@ function finalize(payload,meta){
     const pendingAct=meta?.opts?._pendingWork||
       (meta?.choice==='剧情应对'?sceneCtx?.pendingWork:null);
     if(!pendingAct&&meta?.choice==='剧情应对')limitUnacceptedCourtWork(payload,sceneCtx?.lines);
-    if(pendingAct?.finalReply){
-      const item=pendingByKey(pendingAct.key),result=item&&finalPendingReply(pendingAct,item,payload);
+    if(pendingAct?.finalReply||pendingAct?.activeCheck){
+      const item=pendingByKey(pendingAct.key),result=item&&(pendingAct.finalReply?finalPendingReply(pendingAct,item,payload):activePendingReply(pendingAct,item,payload));
       if(result){
+        pendingAct.checkedReply=result;
         payload.pendingOutcome=result;
-        if(result.unresolved)payload.narrative=result.note;
+        if(result.unresolved&&(!pendingAct.activeCheck||/结案|办结/.test(payload.narrative||'')))payload.narrative=result.note;
         if(!result.success)payload.changes=[];
       }
-      const log=result?'「'+pendingAct.text+'」'+(result.success?'办结':'未成')+'。'+result.note:'';
-      payload.statePatch=result?.success?{...payload.statePatch,log}:result?{log}:{};
+      const log=result&&!result.unresolved?'「'+pendingAct.text+'」'+(result.status==='progress'?'进展':result.success?'办结':'未成')+'。'+result.note:'';
+      payload.statePatch=result?.success?{...payload.statePatch,log}:log?{log}:{};
       payload.todo=[];payload.taskUpdates=[];
     }
     const majors=applyPatch(settlementPatch(payload,pendingAct),castSetOf(payload));
@@ -3094,11 +3115,11 @@ const Game={
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
     if(canLookTalk)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
-    const noScene=!!opts?._pendingWork?.finalReply||!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
+    const noScene=!!(opts?._pendingWork?.finalReply||opts?._pendingWork?.activeCheck)||!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
     lastRequest={type:'r1',msg,focus,cost,opts};
     const taskEntries=dialogueTaskEntries(state,{who:opts?.whoHint||opts?.mode?.who,pendingWork:opts?._pendingWork},opts?.mode?.text);
-    if(!opts?._pendingWork?.finalReply)msg+=dialogueTaskPrompt(taskEntries,noScene);
+    if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)msg+=dialogueTaskPrompt(taskEntries,noScene);
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId});
     const settle=p=>settleAtXun(()=>{
       if(opts?.incense){
@@ -3120,7 +3141,7 @@ const Game={
       p._npcLifeCandidate=lifeMeeting;
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
-      if(!opts?._pendingWork?.finalReply)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
+      if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
       finalize(p,{focus,adj,opts});
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
@@ -3615,7 +3636,7 @@ const Game={
           }
         }
       }
-      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneActPronoun(speaker,p),said))})
+      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said))})
         .filter(seg=>seg.act||seg.text);
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
@@ -3653,7 +3674,7 @@ const Game={
     for(const line of parts){
       for(const seg of this.splitSpeech(line)){
         if(seg.type==='dialog'){
-          const t=completeNpcSpeech(trimNpcSpeech(fixEmperorMention(seg.text)));
+          const t=completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(sceneCtx?.who,fixEmperorMention(seg.text))));
           if(!t)continue;
           this.bubble('npc',sceneCtx?sceneCtx.who:'',t);
           if(sceneCtx)sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:t});
@@ -3669,7 +3690,7 @@ const Game={
     const speaker=who||(sceneCtx?sceneCtx.who:'');
     const said=new Set();
     for(const line of parts){
-      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(fixEmperorMention(seg.text),said))}:{act:seg.text})
+      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
       const hasDialog=segs.some(seg=>seg.text!=null);
@@ -5426,7 +5447,8 @@ const Game={
       delivery={need,it:picked.it};
     }else if(itemIndex!=null)return;
     if((state.energy??0)<cost){toast(`精力不足，还差 ${cost-(state.energy??0)} 点；办成时需要 ${cost} 点`);return}
-    const listening=due!=null||otherHandles;
+    const listening=due!=null;
+    const activeCheck=otherHandles&&!listening;
     const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
@@ -5435,11 +5457,11 @@ const Game={
 两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。推进这一步确已办成才写 success:true，失败、被拒、扑空或没办成写 success:false；仅打算办不能算成功。下一步若必须交物，用 pendingOutcome.delivery={"name":"行囊里的确切物品名"} 或 {"kind":"绣件"}；下一步不交物则可写 false。不要写 todo、statePatch.pending 或另立剧情账。等待答复不是新待办，也不是办结。${pendingClosureGuide()}${pendingDeliveryPrompt(delivery)}`;
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
-    this._lastFocus=(listening?'回话·':'办理·')+text.slice(0,16);
-    const ask=listening?`【到期最终回话】事项「${text}」。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论：成就写清实际结果；没办成就写清原因，以未成结案，不能下旬再报。hasEvent=false，不另开对话、待办或新一步，不续约不顺延。只在 narrative 写最终回话，同时写 pendingOutcome:{"status":"done","success":true或false,"note":"正文里真实的最终结果"}；成功应给 completionEvidence 原文。不得凭空改数值或领取尚未收到的物品。`:msg;
-    this.round1(ask,this._lastFocus,0,{skipDice:true,allowScene:!listening,
+    this._lastFocus=(listening?'回话·':activeCheck?'问进度·':'办理·')+text.slice(0,16);
+    const ask=listening?`【到期最终回话】事项「${text}」。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论：成就写清实际结果；没办成就写清原因，以未成结案，不能下旬再报。hasEvent=false，不另开对话、待办或新一步，不续约不顺延。只在 narrative 写最终回话，同时写 pendingOutcome:{"status":"done","success":true或false,"note":"正文里真实的最终结果"}；成功应给 completionEvidence 原文。不得凭空改数值或领取尚未收到的物品。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
+    this.round1(ask,this._lastFocus,0,{skipDice:true,allowScene:!listening&&!activeCheck,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
-      _pendingWork:{key,text,note,next,cost,delivery,finalReply:listening}});
+      _pendingWork:{key,text,note,next,cost,delivery,finalReply:listening,activeCheck}});
   },
   answerFactionApproach(accept){
     if(phase!=='FOCUS_SELECT')return;
@@ -5474,8 +5496,21 @@ const Game={
     let result=payload&&payload.pendingOutcome;
     const played=sceneCtx?.pendingWork===act?sceneCtx.lines||[]:[];
     if(act.finalReply){
-      result=result?.unresolved?result:finalPendingReply(act,item,payload,played);
+      result=act.checkedReply||finalPendingReply(act,item,payload,played);
       payload.pendingOutcome=result;
+    }
+    if(act.activeCheck){
+      result=act.checkedReply||activePendingReply(act,item,payload);
+      payload.pendingOutcome=result;
+    }
+    if(result?.unresolved){
+      if(sceneCtx)this.bubble('sys','',result.note);
+      else toast(result.note,3500);
+      return;
+    }
+    if(act.activeCheck&&result.status==='progress'){
+      pendingRecord(item,{note:result.note}); // Keep the actor, next step and any existing date.
+      return;
     }
     const proof=pendingClosureFromStory(act,item,payload,result,played);
     if(proof){
@@ -5522,7 +5557,7 @@ const Game={
     }
     if(result?.status==='done'){
       state.pending=state.pending.filter(x=>x!==item);
-      chronicleAdd(`「${act.text}」${act.finalReply&&!success?'未成':'办结'}。${note}`);
+      chronicleAdd(`「${act.text}」${(act.finalReply||act.activeCheck)&&!success?'未成':'办结'}。${note}`);
     }else{
       const waiting=result?.status==='waiting'||(!result?.status&&!!pendingWaitFromText(note));
       if(item.dialogueTask)item.dialogueTask={...item.dialogueTask,actor:waiting?'npc':'player'};
