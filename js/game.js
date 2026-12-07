@@ -1206,7 +1206,7 @@ const Game={
     modal.classList.add('opening-story','heqin-illustrated','on');
     $('#dreamStep').classList.remove('dream-choice-foot');
     $('#dreamTitle').textContent='大婚夜 · '+route.title;
-    const choice=HEQIN_OPENING_CHOICES[route.reply];
+    const choice=heqinOpeningReply(route);
     $('#dreamBody').innerHTML='<div>'+esc(choice?.result||HEQIN_OPENING_TEXT).replace(/\n/g,'<br>')+'</div>';
     $('#dreamBody').scrollTop=0;
     const ops=$('#dreamOps');
@@ -1222,7 +1222,8 @@ const Game={
     if(r?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin'||r.reply||!Object.hasOwn(HEQIN_OPENING_CHOICES,key))return;
     const c=HEQIN_OPENING_CHOICES[key];
     r.reply=key;
-    addPending({title:HEQIN_LETTER_TITLE,note:c.result,next:c.next});
+    r.replyVersion=2;
+    addPending({title:c.title,note:c.result,next:c.next});
     state.nextStep=c.next;
     const fact='大婚夜·雁国家书：'+c.label+'。'+c.result;
     state.recentConfirmedFacts.push(fact);

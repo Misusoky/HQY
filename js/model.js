@@ -271,7 +271,7 @@ const HEQIN_ROUTE_PROMPT=[
 function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
-  const reply=Object.hasOwn(HEQIN_OPENING_CHOICES,r.reply)?HEQIN_OPENING_CHOICES[r.reply]:null;
+  const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交，不再让皇帝或旁人要求重写、重呈、催交这份章程，不把它写成新剧情、待办、安排或选项。旧事可回忆；新家书的内容或传递照常，不等同于重新拟章程。';
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');

@@ -379,13 +379,19 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops .btn{flex:0 0 auto;min-height:34px;padding:4px 8px;line-height:1.35;font-size:13px}
 #dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
-#dreamModal.heqin-illustrated{background:linear-gradient(to bottom,transparent 52%,#301b16 98%),url('../assets/scenes/heqin-first-meeting.webp') center top / min(100%, 73dvh) auto no-repeat,#301b16}
+#dreamModal.heqin-illustrated{background:linear-gradient(to bottom,transparent 46%,rgba(48,27,22,.2) 64%,#301b16 92%),url('../assets/scenes/heqin-first-meeting.webp') center top / min(100%, 73dvh) auto no-repeat,#301b16;overflow-y:auto}
+#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:auto;max-height:none;border:0;border-radius:0;box-shadow:none;background:linear-gradient(to bottom,transparent,#301b16 36%);-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:18px clamp(15px,5vw,32px) calc(8px + var(--sab))}
+#dreamModal.heqin-illustrated.opening-story .rm-title{border:0;color:#dfbc94;font-size:16px}
+#dreamModal.heqin-illustrated.opening-story #dreamBody{flex:none;max-height:none!important;overflow:visible!important;color:#f6e6d0;margin:5px 0 10px;text-align:left;line-height:1.65}
+#dreamModal.heqin-illustrated.opening-story .rm-ops{overflow:visible;gap:3px}
+#dreamModal.heqin-illustrated.opening-story .rm-ops .btn{min-height:36px;color:#ffe9cf;background:rgba(125,68,46,.18);border:1px solid rgba(228,175,122,.34);border-radius:3px;letter-spacing:.02em;box-shadow:none}
+#dreamModal.heqin-illustrated.opening-story .rm-ops .btn:is(:hover,:focus-visible){background:#75442e;color:#fff4e5}
+#dreamModal.heqin-illustrated #dreamStep{color:#d3ae8c!important}
 @media(max-height:660px){
-  #dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:49dvh}
+  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:49dvh}
 }
 @media(max-height:440px){
-  #dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:64dvh}
-  #dreamModal.heqin-illustrated .rm-ops{max-height:26dvh}
+  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:64dvh}
 }
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
 #dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}

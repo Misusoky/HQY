@@ -25,6 +25,11 @@ test('和亲首幕和回看结果显示初见插画，切入命途或普通开�
   assert.ok(art());
   assert.equal(querySelector('#dreamBody').scrollTop,0);
   assert.equal((querySelector('#dreamOps').innerHTML.match(/_pickHeqin/g)||[]).length,3);
+  assert.match(querySelector('#dreamOps').innerHTML,/臣妾想一个人看/);
+  assert.match(querySelector('#dreamBody').innerHTML,/当着朕的面看/);
+  assert.equal(run("new Set(Object.values(HEQIN_OPENING_CHOICES).map(c=>c.title)).size"),3);
+  assert.match(run("heqinOpeningReply({reply:'ask'}).result"),/鸿胪寺/);
+  assert.match(run("heqinOpeningReply({reply:'ask',replyVersion:2}).result"),/朕出去等/);
   run("state.openingRoute.reply='ask'; Game._heqinRender()");
   assert.ok(art());
   assert.match(querySelector('#dreamOps').innerHTML,/入梦选命途/);
@@ -42,5 +47,6 @@ test('插画是存在的 WebP 场景资源，离线也能展示，正文限高�
   assert.equal(readFileSync(path).toString('ascii',8,12),'WEBP');
   assert.ok(css.includes("url('../"+path+"')"));
   assert.ok(readFileSync('sw.js','utf8').includes("'./"+path+"'"));
+  assert.match(css,/#dreamModal\.heqin-illustrated\.opening-story #dreamBody\{[^}]*max-height:none!important;overflow:visible!important/);
   assert.match(css,/#dreamModal\.opening-story:not\(\.dream-selecting\) \.rm-card\{max-height:/);
 });

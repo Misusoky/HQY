@@ -10149,12 +10149,21 @@ function buildOpeningWorld(proto){
 }
 const HEQIN_EPITHET='宁';
 const HEQIN_TITLE=HEQIN_EPITHET+'妃';
-const HEQIN_OPENING_TEXT='合卺酒尚未动，皇帝先将一封盖着雁国旧印的信放在你面前。\n\n「这是从你母国送来的头一封家书。」他没有拆封，只把信往你手边推了推。「宁妃，请当着朕的面拆。」';
-const HEQIN_OPENING_CHOICES={
+const HEQIN_OPENING_TEXT='合卺酒还没动。他把一封带着雁国旧印的信推过来。<BR>「你母亲写的。」他没拆封，只看着你，「当着朕的面看。」';
+const HEQIN_OPENING_LEGACY_CHOICES={
   open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
   ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
   terms:{label:'先谈规矩：臣妾日后写回去的信，也要御览吗？',result:'他收回了推信的手。「国书依国礼，家书另议。你若有章程，写来给朕看。」酒仍未动；他把那封信留在了案上。',next:'拟一条雁国家书的递送章程，再择机呈给皇帝'}
 };
+const HEQIN_OPENING_CHOICES={
+  open:{label:'拆信，只念母亲报平安的那句',title:'母亲的近况',result:'「母亲说，她一切都好。」你折起信纸。他看见了，也没再问，只把你的酒盏往前挪了挪。',next:'托青禾打听母亲近况'},
+  ask:{label:'把信按住：「臣妾想一个人看。」',title:'给母亲回信',result:'他看了看你按在信封上的手，把手边的灯推近了些。「好。朕出去等。」珠帘落下，你这才拆开母亲的信。',next:'给母亲回一封家书'},
+  terms:{label:'「这封我拆。下一封，能直接送给我吗？」',title:'下封家书怎么送',result:'「你拆吧。」他把手从案上收回去。「至于下一封，明日我让送信的人来。你想怎么收，当面告诉他。」',next:'问送信的人，往后能否将家书直接送到殿里'}
+};
+function heqinOpeningReply(route){
+  const choices=route?.replyVersion===2?HEQIN_OPENING_CHOICES:HEQIN_OPENING_LEGACY_CHOICES;
+  return Object.hasOwn(choices,route?.reply)?choices[route.reply]:null;
+}
 function buildHeqinOpening(){
   const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
