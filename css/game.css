@@ -372,6 +372,21 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story .rm-title{font-size:22px;letter-spacing:.18em;text-indent:.18em;text-align:center}
 #dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
 #dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
+/* 正文与命途选卡分开：正文只在下方占一小段，长文仍能在框内读完。 */
+#dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:min(43dvh,335px);padding:11px var(--gutter) calc(8px + var(--sab))}
+#dreamModal.opening-story:not(.dream-selecting) .rm-title{font-size:18px;padding-bottom:5px}
+#dreamModal.opening-story:not(.dream-selecting) .rm-body{font-size:15px;line-height:1.65;margin:6px 0 8px}
+#dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
+#dreamModal.opening-story:not(.dream-selecting) .rm-ops .btn{flex:0 0 auto;min-height:34px;padding:4px 8px;line-height:1.35;font-size:13px}
+#dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
+#dreamModal.heqin-illustrated{background:linear-gradient(to bottom,transparent 52%,#301b16 98%),url('../assets/scenes/heqin-first-meeting.webp') center top / min(100%, 73dvh) auto no-repeat,#301b16}
+@media(max-height:660px){
+  #dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:49dvh}
+}
+@media(max-height:440px){
+  #dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:64dvh}
+  #dreamModal.heqin-illustrated .rm-ops{max-height:26dvh}
+}
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
 #dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}
 #dreamModal.dream-selecting .rm-title{font-size:20px;margin-bottom:4px}

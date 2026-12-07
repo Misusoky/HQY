@@ -1203,11 +1203,12 @@ const Game={
     $('#screen-main').classList.add('opening-story');
     const modal=$('#dreamModal');
     modal.classList.remove('dream-selecting');
-    modal.classList.add('opening-story','on');
+    modal.classList.add('opening-story','heqin-illustrated','on');
     $('#dreamStep').classList.remove('dream-choice-foot');
     $('#dreamTitle').textContent='大婚夜 · '+route.title;
     const choice=HEQIN_OPENING_CHOICES[route.reply];
     $('#dreamBody').innerHTML='<div>'+esc(choice?.result||HEQIN_OPENING_TEXT).replace(/\n/g,'<br>')+'</div>';
+    $('#dreamBody').scrollTop=0;
     const ops=$('#dreamOps');
     ops.style.flex='';ops.style.minHeight='';ops.style.overflowY='';
     ops.innerHTML=choice
@@ -1313,7 +1314,9 @@ const Game={
     this._dreamIndex=0;
     this._dreamSelected=null;
     $('#screen-main').classList.add('opening-story');
-    $('#dreamModal').classList.add('opening-story','on');
+    const modal=$('#dreamModal');
+    modal.classList.remove('heqin-illustrated');
+    modal.classList.add('opening-story','on');
     this._dreamRender();
     UI.syncGlobalBar();
   },
@@ -1321,6 +1324,7 @@ const Game={
     const title=$('#dreamTitle'),body=$('#dreamBody'),ops=$('#dreamOps'),step=$('#dreamStep');
     const pages=Game._openingStoryPages||[];
     const i=Math.min(Game._dreamIndex||0,pages.length);
+    body.scrollTop=0;
     if(i<pages.length){
       const p=pages[i];
       $('#dreamModal').classList.remove('dream-selecting');
@@ -1371,7 +1375,7 @@ const Game={
   _dreamChoose(id){
     const openingPhase=state?.tutorialOpening?.phase;
     if(!Object.hasOwn(MAIN_LINES,id)||!['story','heqin-destiny'].includes(openingPhase))return;
-    $('#dreamModal').classList.remove('on','opening-story');
+    $('#dreamModal').classList.remove('on','opening-story','heqin-illustrated');
     $('#screen-main').classList.remove('opening-story');
     startMainLine(id,true); // 命途卡已当面交付，不再另弹「新主线」打断引导
     if(openingPhase==='heqin-destiny'){
