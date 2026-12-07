@@ -389,7 +389,7 @@ function applyPatch(patch,castSet){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -2345,7 +2345,9 @@ const Game={
       family:'回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
         +'。按主控的家世写往来，勿凭空指定其他亲属或改写家书的结果。家族援助由前端家书入口结算，本场不发家财或家族道具。'
     };
-    const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:kind==='market'?['市集','东市','西市','采买']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
+    const cityMarket=Object.hasOwn(CITY_MARKET_GOODS,kind);
+    if(cityMarket)tips[kind]='在'+o.label+'闲逛，写沿街见闻与自然听到的闲话。只叙事，不成交、不扣银、不改库存；买货由逛铺子入口处理。不要凭空添重要宫廷人物。';
+    const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:cityMarket?['市集','市井']:kind==='market'?['市集','东市','西市','采买']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
     const leadHint=hits.length?`\n【呼应引线】此行与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场自然带出，能兑现的当旬兑现并回写台账；不必每条都塞进正文。`:'';
@@ -2356,6 +2358,34 @@ const Game={
   canEnterCityPlace(){
     if(!cityTripActive(state)){toast('须先凭御赐腰牌或打点出宫');return false}
     return true;
+  },
+  openCityMarket(){
+    const key=this._place;
+    if(phase!=='FOCUS_SELECT'||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
+    UI.openSheet(CITY_MARKET_GOODS[key].label);
+  },
+  buyCityMarket(key,name){
+    if(phase!=='FOCUS_SELECT'||key!==this._place||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
+    const shop=CITY_MARKET_GOODS[key],good=shop.stalls.flatMap(s=>s.goods).find(g=>g[0]===name);
+    if(!good)return;
+    const [item,price,,type]=good,p=state.protagonist;
+    if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
+    if((Number(p.silver)||0)<price){toast('银两不足');return}
+    const ym=marketKey();
+    ensureXunBook();
+    if(state.cityMarket?.ym!==ym||!state.cityMarket.sold)state.cityMarket={ym,sold:{}};
+    const stock=state.cityMarket.sold[key]||=(Object.create(null));
+    stock[item]=(Number(stock[item])||0)+1;
+    p.silver=Number(p.silver)-price;
+    const material=type==='mat'?CRAFT_MATERIALS[item]:null,food=!material&&type!=='curio';
+    addToInventory([{name:item,src:'市集',note:shop.label+'购得'+(type==='fine'?' · 精巧':''),
+      count:1,kind:material?MARKET_MAT_DISPLAY[material.kind]:food?'食物':'玩意儿',
+      usable:food,pawnable:true,quality:type==='fine'?'精巧':'寻常',
+      ...(food?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[item])}:{}),
+      ...(material?{mat:true,matKind:material.kind,matTier:material.tier,matTags:material.tags.slice()}:{})}]);
+    logXunAction(shop.label+'采买·'+item);
+    syncActionState();UI.updateStatusbar();UI.renderSheet(shop.label,null,true);
+    toast('已购「'+item+'」，支银 '+price+' 两');
   },
   buyBlackMarket(id){
     if(phase!=='FOCUS_SELECT'||this._place!=='blackMarket'||!this.canEnterCityPlace())return;
@@ -5916,6 +5946,11 @@ const Game={
     p.silver=Number(p.silver)-it.price;
     it.stock-=1;
     const obj={name:it.name,kind:it.kind,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
+    if(it.kind==='食物'){
+      obj.tasteTags=foodTasteTags({...it,src:'市集'});
+      obj.quality=it.tier==='珍罕'?'珍品':it.tier;
+      obj.note+=' · '+obj.quality+(obj.tasteTags.length?' · '+obj.tasteTags.join('、'):'');
+    }
     if(it.effect)obj.effect=it.effect;
     if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
     addToInventory([obj]);

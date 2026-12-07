@@ -1623,6 +1623,7 @@ const UI={
     else if(name==='采买')B.innerHTML=this.sheetMarket();
     else if(name==='采买详情')B.innerHTML=this.sheetMarketDetail(param);
     else if(name==='出宫')B.innerHTML=this.sheetOuting();
+    else if(name==='东市'||name==='西市')B.innerHTML=this.sheetCityMarket(name==='东市'?'eastMarket':'westMarket');
     else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
@@ -2188,6 +2189,7 @@ const UI={
       ${biasHint?wide('成品倾向',biasHint+'，并非固定效用'):''}
       ${kitchenRow}
       ${cookBlock}
+      ${foodTasteTags(it).length?wide('口味',foodTasteTags(it).join(' · ')):''}
       ${isFood?`<div class="itemrow"><span>吃用</span><span class="cnt num">不耗精力 · ${it.dark?'看相不对，福祸未定':'精力 +'+foodRestoreOf(it)}</span></div>`:''}
       ${cat.kind?`<div class="itemrow"><span>类别</span><span class="cnt">${cat.kind==='durable'?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>`:''}
       <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
@@ -2370,6 +2372,18 @@ const UI={
       ${hiddenFormulaNeedsSpy(entry.product)?'<div class="sheet-note">密用此物需在对方宫里有仍在运作的眼线；成功后该眼线的败露风险此后每旬增加 10 个百分点，不叠加。</div>':''}
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
+  sheetCityMarket(key){
+    const shop=CITY_MARKET_GOODS[key],silver=Number(state.protagonist?.silver)||0;
+    return '<div class="market-inventory"><div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">'+esc(silver)+'</b> 两 · 买货不耗精力，每月初补货。</div></div>'+
+      shop.stalls.map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
+        stall.goods.map(g=>{
+          const [name,price,,type]=g,left=cityMarketStock(state,key,g);
+          const short=silver<price;
+          return `<button type="button" class="npcrow market-row" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
+            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
+            <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
+        }).join('')+'</section>').join('')+'</div>';
+  },
   sheetMarket(){
     const p=state.protagonist||{},m=state.market||{};
     const rows=(m.items||[]).map((it,i)=>({it,i}));
@@ -2378,7 +2392,7 @@ const UI={
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
       return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
-        '<span class="nr-role">'+esc([it.kind,it.tier,bias].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-role">'+esc([it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
         '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
     const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
@@ -2426,6 +2440,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
+      ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&craftMaterialHint(it.name)?wide('成品倾向',craftMaterialHint(it.name)+'，只影响概率'):' '}
       ${it.effect?wide('效用',it.effect):''}
       <div class="itemrow"><span>可否典卖</span><span class="cnt">可</span></div></div>

@@ -76,3 +76,43 @@ test('淡入和墨色不延迟游戏状态；减少动态效果时立即切换�
   assert.match(css,/prefers-reduced-motion:reduce[^}]*\.scene-motion/);
   assert.match(css,/\.sheet-body\{[^}]*overflow-y:auto/);
 });
+
+test('东市西市真正独立，成交不耗精力，不能跨摊买、透支或重开刷库存',()=>{
+  const {run}=fixture();
+  run("state.energy=18; state.outsidePalace='pass'; Game._place='eastMarket';");
+  assert.match(readFileSync('index.html','utf8'),/cityGo\('eastMarket'\)[^]*cityGo\('westMarket'\)/);
+  assert.match(run("UI.sheetCityMarket('eastMarket')"),/桂花糕[^]*甜口/);
+  assert.doesNotMatch(run("UI.sheetCityMarket('eastMarket')"),/梅子汤/);
+  run("Game.buyCityMarket('westMarket','梅子汤'); Game.buyCityMarket('eastMarket','梅子汤');");
+  assert.equal(run('state.protagonist.silver'),999);
+  run("for(let i=0;i<4;i++)Game.buyCityMarket('eastMarket','桂花糕');");
+  assert.equal(run('state.inventory[0].count'),3);
+  assert.equal(run('state.inventory[0].bag'),'food');
+  assert.equal(run("npcTasteFoodMatches(state.inventory[0],'甜口')"),true);
+  assert.equal(run('state.protagonist.silver'),981);
+  assert.equal(run('state.energy'),18);
+  assert.match(run("UI.sheetCityMarket('eastMarket')"),/桂花糕[^]*售罄/);
+  run("state=JSON.parse(JSON.stringify(state)); Game.buyCityMarket('eastMarket','桂花糕');");
+  assert.equal(run('state.inventory[0].count'),3);
+  run("state.time.month++; Game.buyCityMarket('eastMarket','桂花糕'); Game.buyCityMarket('eastMarket','秋水绫');");
+  assert.equal(run('state.inventory[0].count'),4);
+  assert.equal(run("state.inventory.find(x=>x.name==='秋水绫').matKind"),'绣');
+  run("Game._place='westMarket'; state.protagonist.silver=1; Game.buyCityMarket('westMarket','杏仁酪');");
+  assert.equal(run('state.protagonist.silver'),1);
+  run("state.protagonist.silver=80; Game.buyCityMarket('westMarket','杏仁酪'); delete state.outsidePalace; Game.buyCityMarket('westMarket','梅子汤');");
+  assert.equal(run('state.protagonist.silver'),70);
+  assert.equal(run("state.inventory.find(x=>x.name==='杏仁酪').quality"),'精巧');
+  assert.equal(run("Object.hasOwn(compactState(state),'cityMarket')"),false);
+});
+test('厨房与宫市都能给成品加统一口味标签；黑暗料理、材料和无标签同名物不匹配',()=>{
+  const {run,c}=fixture();
+  c.raw='{"name":"玉露小盏","quality":"寻常","tasteTags":["清甜","任意","茶香","清甜"],"traits":["清润"]}';
+  assert.equal(run("cookParse(raw,{materials:[]}).tasteTags.join('/')"),'甜口/茶香');
+  assert.equal(run("cookParse(raw.replace('清润','焦糊'),{materials:[]}).tasteTags.length"),0);
+  assert.equal(run("npcTasteFoodMatches({name:'甜口糕',cook:true},'甜口')"),false);
+  assert.equal(run("npcTasteFoodMatches({name:'无关',cook:true,traits:['咸香']},'咸鲜')"),true);
+  assert.equal(run("npcTasteFoodMatches({kind:'食物',mat:true,tasteTags:['甜口']},'甜口')"),false);
+  run("state.market={ym:marketKey(),items:marketNovelties([{name:'葱花小饼',kind:'食物',tier:'精巧',tasteTags:['咸鲜']}],marketKey())}; Game.buyMarketItem(0);");
+  assert.equal(run("state.inventory[0].quality"),'精巧');
+  assert.equal(run("npcTasteFoodMatches(state.inventory[0],'咸鲜')"),true);
+});

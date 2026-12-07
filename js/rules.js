@@ -9011,12 +9011,13 @@ const COOK_SYSTEM=[
 '【成品】',
 '- name：2—8 个汉字，像宫里人会叫的菜名，不要引号；黑暗料理的名字也要像真菜名，可带一点不祥。',
 '- traits：1—3 项，每项 2—6 个汉字。正常菜写风味与性味（鲜香、清润、温补、酥烂、酸甜、解腻等）；黑暗料理写焦糊、腥气、苦涩、怪味、半生不熟之类。',
+'- tasteTags：从「甜口、咸鲜、清淡、酸甜、茶香、酥脆」按成菜实际口感选一至两项；都不合就留空，黑暗料理必须空。不要从菜名猜；茶香须真有茶的风味，酥脆须真有脆口。',
 '- description：一句，不超过 50 字，写色香味形，不写数值。',
 '- effect：一句，不超过 80 字，只写吃下去的口感与身体反应，不写具体数值（数值由前端结算）。正常菜可写“暖胃”“唇齿留香”；黑暗料理可写“腹中翻搅”“一时竟觉神清气爽”这类两可的话。',
 '- usable：true；pawnable：true（寻常吃食可典卖）。',
 '- dark：true 或 false。',
 '【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
-'{"name":"","quality":"精巧","traits":["鲜香","温补"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
+'{"name":"","quality":"精巧","traits":["鲜香","温补"],"tasteTags":["咸鲜"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
 ].join('\n');
 const CRAFT_SYSTEM=[
 '你是文字游戏《带着系统去宫斗》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
@@ -9031,7 +9032,7 @@ const CRAFT_SYSTEM=[
 '【成品】',
 '- name：2—8 个汉字，古风，像宫里人会叫的名字，不要引号。',
 '- category：绣、香、药、花、杂 之一。',
-'- traits：1—3 项，每项 2—6 个汉字，只写纹样、色泽、质地或香调。',
+'- traits：1—3 项，每项 2—6 个汉字，只写风格、纹样、色泽、质地或香调。成品确实有相应风格时，风格词优先用「素净、疏朗、华贵、端正、古朴、灵动、温润、明快、典雅」中的一项，不合适就不加。',
 '- description：一句，不超过 50 字，只写形貌。',
 '- effect：空字符串。不要编造功效、使用结果、药方或数值，效用由游戏另行决定。',
 '- pawnable：能否典卖；御赐、禁物、信物、剧毒之物为 false，寻常手作为 true。',
@@ -9608,7 +9609,7 @@ function cookParse(raw,data){
   const quality=cookCapQuality(craftNormalizeQuality(obj.quality),data.cook?.skill,data.cook?.specialist&&!dark?1:0);
   const usable=obj.usable!==false;
   const pawnable=obj.pawnable!==false;
-  return {name,quality,traits,description,effect,dark,usable,pawnable};
+  return {name,quality,traits,tasteTags:dark?[]:normalizeFoodTasteTags(obj.tasteTags??traits),description,effect,dark,usable,pawnable};
 }
 function cookValueParts(parsed,data){ // 菜的估价与精力回补：品质、投入精力、食材三者一起算
   const matValue=craftMaterialValue(data.materials);
@@ -9664,7 +9665,7 @@ function cookCommit(data,parsed,s){
     name:parsed.name,count:1,kind:'食物',
     note:'小厨房·'+parsed.quality+(parsed.dark?'·黑暗料理':'')+'·'+parsed.traits.join('・'),
     usable:true,pawnable:true,src:'小厨房',
-    cook:true,dark:!!parsed.dark,quality:parsed.quality,traits:parsed.traits,
+    cook:true,dark:!!parsed.dark,quality:parsed.quality,traits:parsed.traits,tasteTags:foodTasteTags({...parsed,cook:true}),
     description:parsed.description,effect:parsed.effect,
     inspiration:data.inspiration,
     materials:data.materials.map(m=>m.name+'×'+m.count),
@@ -10510,15 +10511,41 @@ function applyOutsiderOpening(parts,cur,outsider){ // 通报的那一两句仍�
 }
 // 喜好由前端生成；discovered 只记主控亲耳听到的类别，不由模型写档。
 const NPC_TASTE_POOLS={
-  food:['桂花糕','松子酥','莲子羹','山药糕','蜂蜜饮','杏仁酪','梅子汤','栗子糕','芝麻糊','豆沙酥','桂圆羹','茶汤'],
+  food:['甜口','咸鲜','清淡','酸甜','茶香','酥脆'],
   color:['胭脂红','月白','黛青','浅紫','竹青','杏黄','赭红','烟灰','藕粉','靛蓝','石榴红','松花绿'],
-  style:['清雅简素','疏朗留白','浓丽繁密','端正对称','朴拙古意','轻巧灵动','温润柔和','明快利落']
+  style:['素净','疏朗','华贵','端正','古朴','灵动','温润','明快','典雅']
 };
-const NPC_TASTE_LABEL={food:'食物',color:'颜色',style:'风格'};
+const FOOD_TASTE_ALIASES={
+  甜口:['甜口','甜味','甘甜','香甜','清甜','蜜甜','绵甜','甜糯','微甜','甜润'],
+  咸鲜:['咸鲜','鲜咸','鲜香','咸香','鲜美','鲜浓'],
+  清淡:['清淡','清口','清润','清爽','清鲜','淡雅','清甜'],
+  酸甜:['酸甜','甜酸','酸酸甜甜','酸甘'],
+  茶香:['茶香','茶味','茶韵','茶气','茶香清冽'],
+  酥脆:['酥脆','香脆','酥松','松脆','酥香','松酥','松酥可口']
+};
+const FOOD_TASTE_PRESET={
+  桂花糕:['甜口'],松子酥:['酥脆'],莲子羹:['清淡'],山药糕:['清淡'],蜂蜜饮:['甜口'],杏仁酪:['清淡'],
+  梅子汤:['酸甜'],栗子糕:['甜口'],芝麻糊:['甜口'],豆沙酥:['酥脆','甜口'],桂圆羹:['甜口'],茶汤:['茶香'],
+  豆豉蒸豆腐:['咸鲜'],玫瑰酥:['酥脆','甜口'],桂花糖藕:['甜口'],枣泥糕:['甜口'],莲叶饭团:['咸鲜','清淡']
+};
+const OLD_NPC_STYLE={清雅简素:'素净',疏朗留白:'疏朗',浓丽繁密:'华贵',端正对称:'端正',朴拙古意:'古朴',轻巧灵动:'灵动',温润柔和:'温润',明快利落:'明快'};
+const NPC_TASTE_LABEL={food:'口味',color:'颜色',style:'风格'};
+function normalizeFoodTasteTags(raw){
+  if(!Array.isArray(raw))return [];
+  const choices=Object.entries(FOOD_TASTE_ALIASES);
+  const tags=raw.map(t=>String(t).trim()).map(t=>Object.hasOwn(FOOD_TASTE_ALIASES,t)?t:choices.find(([,words])=>words.includes(t))?.[0]);
+  return [...new Set(tags.filter(Boolean))].slice(0,2);
+}
+function foodTasteTags(item){
+  if(!item||item.dark||item.mat||item.craftFx==='recovery'||item.crafted&&!item.cook||
+    !(item.cook||item.kind==='食物'||item.kind==='吃食'))return [];
+  if(item.cook)return normalizeFoodTasteTags(item.tasteTags??item.traits);
+  return normalizeFoodTasteTags(item.tasteTags??(item.src==='市集'?FOOD_TASTE_PRESET[item.name]:[]));
+}
 const NPC_TASTE_TOPICS={
-  food:/吃食|点心|口味|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|桂花糕|松子酥|莲子羹|山药糕|蜂蜜饮|杏仁酪|梅子汤|栗子糕|芝麻糊|豆沙酥|桂圆羹|茶汤/u,
+  food:/吃食|点心|口味|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|甜口|咸鲜|清淡|酸甜|茶香|酥脆/u,
   color:/颜色|色调|配色|什么色|偏(?:红|青|紫|白|绿)|染色|胭脂红|月白|黛青|浅紫|竹青|杏黄|赭红|烟灰|藕粉|靛蓝|石榴红|松花绿/u,
-  style:/风格|式样|样式|花样|纹样|审美|摆设|陈设|画风|素净|繁复|清雅|留白|端正|古意|灵动|明快/u
+  style:/风格|式样|样式|花样|纹样|审美|摆设|陈设|画风|素净|疏朗|华贵|典雅|繁复|清雅|留白|端正|古朴|古意|灵动|温润|明快/u
 };
 function npcTasteKey(s,who){
   const w=String(who||'').trim();
@@ -10542,8 +10569,11 @@ function npcTasteOf(s,who){
   const prev=Object.hasOwn(s.npcTastes,key)?s.npcTastes[key]:null;
   const seed=[s.protagonist?.name,s.world?.emperor?.name,key,s.npcs?.[key]?.realName].join('|');
   if(prev&&Array.isArray(prev.discovered)&&Object.keys(NPC_TASTE_POOLS).every(k=>NPC_TASTE_POOLS[k].includes(prev.values?.[k])))return prev;
-  const values=Object.fromEntries(Object.entries(NPC_TASTE_POOLS).map(([k,pool])=>[k,pool.includes(prev?.values?.[k])?prev.values[k]:pool[npcTasteIndex(seed+'|'+k,pool.length)]]));
-  const discovered=Array.isArray(prev?.discovered)?Object.keys(values).filter(k=>values[k]===prev?.values?.[k]&&prev.discovered.includes(k)):[];
+  const migrated={...prev?.values};
+  if(Object.hasOwn(FOOD_TASTE_PRESET,migrated.food))migrated.food=FOOD_TASTE_PRESET[migrated.food][0];
+  if(Object.hasOwn(OLD_NPC_STYLE,migrated.style))migrated.style=OLD_NPC_STYLE[migrated.style];
+  const values=Object.fromEntries(Object.entries(NPC_TASTE_POOLS).map(([k,pool])=>[k,pool.includes(migrated[k])?migrated[k]:pool[npcTasteIndex(seed+'|'+k,pool.length)]]));
+  const discovered=Array.isArray(prev?.discovered)?Object.keys(values).filter(k=>values[k]===migrated[k]&&prev.discovered.includes(k)):[];
   return s.npcTastes[key]={values,discovered};
 }
 function initNpcTastes(s){
@@ -10579,9 +10609,7 @@ function learnNpcTastes(s,who,speech){
   return out;
 }
 function npcTasteFoodMatches(item,value){
-  if(!item||!value||item.craftFx==='recovery'||item.mat||item.crafted&&!item.cook||
-    /玩意儿|饰品|画作/.test(String(item.kind||'')))return false;
-  return String(item.name||'').includes(value)&&!!(item.cook||/食物|吃食/.test(String(item.kind||''))||(typeof itemKindOf==='function'&&itemKindOf(item)==='food'));
+  return !!value&&foodTasteTags(item).includes(value);
 }
 function npcTasteSceneCue(s,who,line,item=null){
   const t=String(line||'').trim(),key=npcTasteKey(s,who);
@@ -10764,7 +10792,8 @@ const MARKET_SYSTEM=[
 '恰好五样：两到三样可直接吃的时令吃食，其余是可把玩或摆设的小物。不要给生食材、药、香、绣料或任何具有特殊效用的系统道具；材料由游戏另列。',
 'kind 只能是「食物」或「玩意儿」；tier 为「寻常」「精巧」「珍罕」，珍罕至多一件。',
 'name 为 2 至 8 个汉字，五件各有不同名字；desc 一句写色泽、口感或小物做工，不写数字或效果；usable 只表示可否直接吃或把玩。',
-'场景为古风市井。只回 JSON：{"items":[{"name":"名称","kind":"食物","tier":"寻常","desc":"一句形貌","usable":true}]}'
+'若是食物，tasteTags 从「甜口、咸鲜、清淡、酸甜、茶香、酥脆」选与实际食物相符的一至两项，无合适项或小玩意儿用空数组。',
+'场景为古风市井。只回 JSON：{"items":[{"name":"名称","kind":"食物","tier":"寻常","desc":"一句形貌","usable":true,"tasteTags":["甜口"]}]}'
 ].join('\n');
 function marketKey(){const t=state.time||{};return (Number(t.year)||1)+'-'+(Number(t.month)||1)}
 function marketSeason(m){m=Number(m)||1;return m>=3&&m<=5?'春':(m>=6&&m<=8?'夏':(m>=9&&m<=11?'秋':'冬'))}
@@ -10783,7 +10812,10 @@ function marketFinish(it,ym){
   if(it.mat){
     normalizeMaterialItem(it);it.usable=false;delete it.effect;
     it.price=Math.max(it.price,(CRAFT_MAT_VALUE[it.matTier]||2)+1);
-  }else it.usable=it.kind==='食物'||it.usable===true;
+  }else {
+    it.usable=it.kind==='食物'||it.usable===true;
+    if(it.kind==='食物')it.tasteTags=normalizeFoodTasteTags(it.tasteTags??FOOD_TASTE_PRESET[it.name]);
+  }
   return it;
 }
 function marketMaterials(ym,scope=''){
@@ -10807,7 +10839,7 @@ function marketNovelties(raw,ym){
       Object.hasOwn(CRAFT_MATERIALS,name)||Object.hasOwn(KITCHEN_MATERIALS,name)||Object.hasOwn(SHOP_CATALOG,name))continue;
     let tier=Object.hasOwn(MARKET_TIER_PRICE,row.tier)?row.tier:'寻常';
     if(tier==='珍罕'){if(rare)tier='精巧';else rare=true;}
-    generated.push(marketFinish({name,kind:row.kind,tier,desc:row.desc,usable:row.usable===true,origin:'generated'},ym));
+    generated.push(marketFinish({name,kind:row.kind,tier,desc:row.desc,usable:row.usable===true,origin:'generated',tasteTags:row.kind==='食物'?normalizeFoodTasteTags(row.tasteTags):[]},ym));
     seen.add(name);counts[row.kind]++;
     if(generated.length>=MARKET_NOVEL_COUNT)break;
   }
@@ -10854,6 +10886,21 @@ async function marketGenerate(ym){
 }
 
 /* ============================================================ 出宫门禁 */
+const CITY_MARKET_GOODS={
+  eastMarket:{label:'东市',stalls:[
+    {label:'糕饼铺',goods:[['桂花糕',6,3],['莲子羹',7,3],['山药糕',5,3],['栗子糕',6,3],['芝麻糊',4,3],['豆沙酥',6,3]]},
+    {label:'布庄与杂货铺',goods:[['秋水绫',10,2,'mat'],['杏白丝线',5,3,'mat'],['竹雕小猫',8,2,'curio'],['彩漆小陀螺',6,2,'curio']]}
+  ]},
+  westMarket:{label:'西市',stalls:[
+    {label:'茶饮与酥点铺',goods:[['松子酥',10,2,'fine'],['蜂蜜饮',4,3],['杏仁酪',10,2,'fine'],['梅子汤',4,3],['桂圆羹',6,3],['茶汤',4,3],['豆豉蒸豆腐',6,3]]},
+    {label:'香铺与小玩意',goods:[['雪茶香芯',10,2,'mat'],['松脂香饼',5,3,'mat'],['九连环',9,2,'curio'],['纸走马灯',9,2,'curio']]}
+  ]}
+};
+function cityMarketStock(s,key,good){
+  const month=s?.cityMarket?.ym===marketKey()?s.cityMarket.sold:null;
+  const n=Number(month?.[key]?.[good[0]])||0;
+  return Math.max(0,good[2]-Math.max(0,Math.trunc(n)));
+}
 const CITY_GATE_COST=15;
 const PALACE_OUTSIDE='京城·宫外';
 function hasPalacePass(){
@@ -10864,6 +10911,8 @@ function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace===
 function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
 const OUTINGS={
   market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
+  eastMarket:{label:'东市',cost:10},
+  westMarket:{label:'西市',cost:10},
   teahouse:{label:'茶楼听书',cost:10,desc:'一壶茶，听半日闲话与传闻'},
   temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
   family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
@@ -10898,7 +10947,13 @@ const PLACES={
     {label:'场边观赛',go:'horseWatch',cost:10},
     {label:'下场学骑射',go:'horseTrain',cost:20}
   ]},
-  market:{name:'东市西市',keys:['东市','西市','市集','街市','市井'],bg:'assets/scenes/market.jpg',back:'city',acts:[
+  eastMarket:{name:'东市',keys:['东市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
+    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'eastMarket',cost:10}
+  ]},
+  westMarket:{name:'西市',keys:['西市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
+    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'westMarket',cost:10}
+  ]},
+  market:{name:'东市西市',keys:['市集','街市','市井'],bg:'assets/scenes/market.jpg',back:'city',acts:[
     {label:'逛市',go:'outing',arg:'market',cost:10}
   ]},
   teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',back:'city',acts:[

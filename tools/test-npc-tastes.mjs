@@ -63,9 +63,17 @@ test('主动打听只给本人相关项，礼物相合时区别已知与碰巧�
   assert.match(run("npcTasteSceneCue(state,npcId,'姐姐平日喜欢什么颜色？')"),/颜色：.+主控尚未得知/);
   assert.doesNotMatch(run("npcTasteSceneCue(state,npcId,'姐姐平日喜欢什么颜色？')"),/食物：|风格：/);
   assert.match(run("npcTasteSceneCue(state,npcId,'您喜欢什么样的画风？')"),/风格：/);
-  run("const dish={name:npcPref.values.food,cook:true};");
+  run("const dish={name:'梨花小点',cook:true,tasteTags:[npcPref.values.food]};");
   assert.match(run("npcTasteSceneCue(state,npcId,'（递出点心）',dish)"),/正合口味.+不得说主控早知道/);
   assert.equal(run('knownNpcTastes(state,npcId).length'),0);
-  run("learnNpcTastes(state,npcId,['本宫喜欢'+dish.name+'。'])");
+  run("learnNpcTastes(state,npcId,['本宫喜欢'+npcPref.values.food+'。'])");
   assert.match(run("npcTasteSceneCue(state,npcId,'（将点心赠她）',dish)"),/主控已得知.+认出主控记得这口/);
+});
+
+test('旧存档保留已解锁喜好，新风格和手作标签共用二字词',()=>{
+  const run=fixture();
+  run(`state.npcTastes[npcId]={values:{food:'桂花糕',color:'月白',style:'清雅简素'},discovered:['food','style']};
+    npcTasteOf(state,npcId)`);
+  assert.equal(run("knownNpcTastes(state,npcId).map(x=>x.value).join('/')"),'甜口/素净');
+  assert.equal(run("NPC_TASTE_POOLS.style.every(s=>s.length===2&&CRAFT_SYSTEM.includes(s))"),true);
 });
