@@ -332,6 +332,25 @@ test('搁置可恢复，不冒充查结或奖励；新增可调查情报不都�
   assert.equal(run('spyLeverageRows().length'),0);
   run("Game.shelveCourtIntel('shelve')");
   assert.match(run('UI.courtIntelHtml()'),/待查情报 · 1/);
-  assert.equal(run('new Set(COURT_INTEL_TRIVIAL.filter(x=>x.kind).map(x=>x.kind)).size'),6);
-  assert.ok(run('COURT_INTEL_TRIVIAL.filter(x=>x.kind).every(x=>x.report&&x.quote&&x.level<=1)'));
+  assert.equal(run('COURT_INTEL_TRIVIAL.length'),30);
+  assert.equal(run('new Set(COURT_INTEL_TRIVIAL.map(x=>x.kind)).size'),30);
+  assert.ok(run('COURT_INTEL_TRIVIAL.every(x=>x.report&&x.lead&&x.quote)&&COURT_INTEL_TRIVIAL.slice(9).every(x=>x.level<=1)'));
+});
+
+
+test('同一眼线轮换完三十类才重头；查问提示不提前泄露取证结果',()=>{
+  const run=fixture();
+  run(`state.servantIds=['青禾'];
+    state.npcs.青禾={name:'青禾',rank:'宫女',servant:{role:'maid',job:'贴身'}};
+    state.npcs.王贵妃.spy={since:9,active:true,risk:0};
+    for(let i=0;i<30;i++){state.turn=12+3*i;settleNpcSpyLeads();}`);
+  assert.equal(run('courtIntelRows().length'),30);
+  assert.equal(run('new Set(courtIntelRows().map(r=>r.title)).size'),30);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run("var letter=courtIntelRows().find(r=>r.title.endsWith('家书'));var clue=courtIntelInquiry(letter,letter.steps[0]);");
+  assert.equal(run('clue.who'),'青禾');
+  assert.match(run('courtIntelQuestion(letter,letter.steps[0])'),/递信的黄门/);
+  assert.doesNotMatch(run("UI.sheetCourtIntel(letter.id)"),/被那位娘娘拦下/);
+  run('state.turn+=3;settleNpcSpyLeads()');
+  assert.equal(run('courtIntelRows()[30].title'),run('courtIntelRows()[0].title'));
 });
