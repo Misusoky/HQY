@@ -5871,7 +5871,7 @@ const Game={
   craftEnergy(v){
     if(!craftSel)return;
     craftSel.energy=Math.max(CRAFT_ENERGY_MIN,Math.min(CRAFT_ENERGY_MAX,Math.round(Number(v)||CRAFT_ENERGY_MIN)));
-    UI.renderSheet('手作');
+    UI.renderSheet('手作',null,true);
   },
   craftInsp(v){
     if(!craftSel)return;

@@ -275,6 +275,10 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}
 .sec-cap::before{content:"";width:3px;height:14px;background:var(--cinnabar);border-radius:1px}
 .sec-cap::after{content:"";flex:1;height:1px;background:var(--line)}
+.craft-formulas>summary{cursor:pointer}
+.craft-formulas>summary::-webkit-details-marker{display:none}
+.craft-formulas>summary .craft-chevron{order:1;letter-spacing:0}
+.craft-formulas[open]>summary .craft-chevron{transform:rotate(90deg)}
 .rank-table .itemrow[aria-current="true"]{background:var(--delta-up);color:var(--cinnabar)}
 .meter{display:flex;align-items:center;gap:10px;min-height:38px;font-size:14px}
 .meter-nm{flex:none;width:64px}
