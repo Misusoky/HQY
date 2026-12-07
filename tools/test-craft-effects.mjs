@@ -113,3 +113,64 @@ test('自动标注的材料名在选中卡上继承浅色字，不带默认强�
   assert.match(css,/\.craft-pick\[aria-pressed=true\] \.cm-name\{color:#fff5e6\}/);
   assert.match(css,/\.craft-pick\[aria-pressed=true\] :is\(\.cm-name,\.cm-meta\) :is\(em,\.em\)\{color:inherit\}/);
 });
+
+test('小厨房代做只列本宫当膳食差的宫女，保留选料与灵感，出菜不练主控烹饪',async()=>{
+  const run=fixture();
+  run(`state.energy=3; state.protagonist.skills.烹饪=80; state.inventory=[{name:'粳米',count:4,mat:true,matKind:'食'}];
+    Object.assign(state.npcs,{
+      春杏:{name:'春杏',servant:{role:'maid',job:'贴身',extraJobs:['膳食'],skill:'膳食'}},
+      秋月:{name:'秋月',servant:{role:'maid',job:'膳食',skill:'针线'}},
+      夏荷:{name:'夏荷',servant:{role:'maid',job:'针线',skill:'膳食'}},
+      明安:{name:'明安',servant:{role:'eunuch',job:'膳食',skill:'膳食'}},
+      旧人:{name:'旧人',servant:{role:'maid',job:'膳食',status:'已遣出',skill:'膳食'}}});
+    state.servantIds=['秋月','春杏','夏荷','明安','旧人'];
+    Game._place='kitchen'; UI.renderSheet=()=>{};`);
+  assert.equal(run("Cook.maidCooks().map(x=>x.id).join()"),'春杏,秋月');
+  assert.match(run('UI.sheetKitchen()'),/亲自下厨.*宫女代做/);
+  assert.throws(()=>run("Cook.parse('{}',{materials:[]})"),/缺少名字/);
+  run("Game.kitMat('粳米');Game.kitInsp('做碗粥');Game.kitMode('maid');Game.kitMaid('春杏')");
+  assert.match(run('UI.sheetKitchen()'),/春杏 · 擅膳食/);
+  assert.doesNotMatch(run('UI.sheetKitchen()'),/二、投入精力|夏荷|明安|旧人/);
+  assert.equal(run('Cook.validate(Game.kitInput()).ok'),true);
+  assert.equal(run('Game.kitInput().inspiration'),'做碗粥');
+  assert.equal(run("Cook.validate({...Game.kitInput(),maidId:'夏荷'}).ok"),false);
+  run(`let cookReq; let cookRaw=JSON.stringify({name:'粳米粥',quality:'精巧',traits:['清甜']});
+    callModel=async(msg)=>{cookReq=JSON.parse(msg.slice(msg.indexOf('{')));return cookRaw}`);
+  const item=await run('Cook.make(Game.kitInput())');
+  assert.equal(item.quality,'珍品');
+  assert.equal(item.maker,'春杏');
+  assert.equal(item.skillGain,0);
+  assert.equal(run('cookReq.cook.skill'),55);
+  assert.equal(run('cookReq.cook.delegated'),true);
+  assert.equal(run('state.energy'),3);
+  assert.equal(run('state.protagonist.skills.烹饪'),80);
+  assert.equal(run("craftInventoryCount('粳米')"),3);
+  assert.equal(run('state.kitchen.history[0].maker'),'春杏');
+  assert.match(run("cookResult=state.inventory.find(x=>x.cook);UI.sheetCookResult()"),/下厨人<\/span><span class="cnt">春杏/);
+  assert.doesNotMatch(run('UI.sheetCookResult()'),/烹饪<\/span>/);
+  await assert.rejects(run('Cook.make(Game.kitInput())'),/本旬已请宫女代做/);
+  run("state.turn++;Game.kitMaid('秋月')");
+  assert.equal((await run('Cook.make(Game.kitInput())')).quality,'寻常');
+  run("state.turn++;Game.kitMaid('春杏');cookRaw=JSON.stringify({name:'焦米粥',quality:'粗陋',traits:['焦糊'],dark:true})");
+  assert.equal((await run('Cook.make(Game.kitInput())')).quality,'粗陋');
+});
+
+test('代做失败或宫女调岗不扣料、不占次数，自己下厨仍按主控技能结算',async()=>{
+  const run=fixture();
+  run(`state.inventory=[{name:'粳米',count:2,mat:true,matKind:'食'}];
+    state.npcs.青禾.servant={role:'maid',job:'膳食',skill:'膳食'};state.servantIds=['青禾'];
+    let input={materials:[{name:'粳米',count:1}],mode:'maid',maidId:'青禾',energy:20};
+    callModel=async()=>{throw Error('模型无响应')}`);
+  await assert.rejects(run('Cook.make(input)'),/模型无响应/);
+  run(`let raw=JSON.stringify({name:'粳米羹',quality:'精巧',traits:['清甜']});
+    callModel=async()=>{state.npcs.青禾.servant.job='守门';return raw}`);
+  await assert.rejects(run('Cook.make(input)'),/代做条件已变/);
+  assert.equal(run('Cook.delegatedThisTurn()'),false);
+  assert.equal(run("craftInventoryCount('粳米')"),2);
+  run('callModel=async()=>raw');
+  const item=await run("Cook.make({...input,mode:'self'})");
+  assert.equal(item.maker,'闻人令仪');
+  assert.equal(item.quality,'寻常');
+  assert.equal(run('state.protagonist.skills.烹饪'),1);
+  assert.equal(run('state.energy'),70);
+});

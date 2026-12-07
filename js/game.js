@@ -16,7 +16,7 @@ let libOpen={};              // 藏书阁各才艺分类的展开状态
 let pieceOpen={};            // 才艺修习「手上的曲目」折叠状态（按才艺）
 let selSkill=null;          // 才艺修习面板当前选中项
 let craftSel={mats:{},energy:20,inspiration:'',kind:null}; // 手作面板当前选料/精力/灵感/所做类别
-let kitSel={mats:{},energy:20,inspiration:''}; // 小厨房当前选食材/精力/灵感
+let kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''}; // 小厨房当前选食材/精力/灵感
 let cookResult=null;       // 最近一次下厨成品（结果页展示）
 function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收场时提醒主持人把 plots 条目兑现落账
   const now=state&&state.turn;
@@ -6011,7 +6011,7 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(this._place!=='kitchen'){toast('下厨须往庭院小厨房');return}
-    if(reset!==false)kitSel={mats:{},energy:20,inspiration:''};
+    if(reset!==false)kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
     cookResult=null;
     UI.openSheet('小厨房');
   },
@@ -6030,6 +6030,20 @@ const Game={
       Array.from(buttons).find(btn=>btn.dataset.craftMaterial===name)?.focus({preventScroll:true});
     }
   },
+  kitMode(mode){
+    if(!state||phase!=='FOCUS_SELECT'||this._place!=='kitchen'||!['self','maid'].includes(mode))return;
+    kitSel.mode=mode;
+    UI.renderSheet('小厨房',null,true);
+  },
+  kitMaid(id){
+    if(!state||phase!=='FOCUS_SELECT'||this._place!=='kitchen'||kitSel.mode!=='maid'||!Cook.maidCooks().some(x=>x.id===id))return;
+    kitSel.maidId=id;
+    UI.renderSheet('小厨房',null,true);
+  },
+  kitInput(){
+    return {materials:Object.entries(kitSel.mats).map(([name,count])=>({name,count})),energy:kitSel.energy,
+      inspiration:kitSel.inspiration,mode:kitSel.mode,maidId:kitSel.maidId};
+  },
   kitEnergy(v){
     kitSel.energy=Math.max(COOK_ENERGY_MIN,Math.min(COOK_ENERGY_MAX,Math.round(Number(v)||COOK_ENERGY_MIN)));
     UI.renderSheet('小厨房',null,true);
@@ -6041,16 +6055,14 @@ const Game={
   },
   kitRefreshBtn(){
     const btn=$('#kitGo');if(!btn||!state)return;
-    const hasMats=Object.keys(kitSel.mats||{}).length>0;
-    const ok=hasMats&&(state.energy??0)>=COOK_ENERGY_MIN&&kitSel.energy<=(state.energy??0);
-    btn.disabled=!ok;
+    btn.disabled=!Cook.validate(this.kitInput()).ok;
   },
   kitSubmit(){
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.collapse();return}
-    const materials=Object.keys(kitSel.mats).map(name=>({name,count:kitSel.mats[name]}));
-    const input={materials,energy:kitSel.energy,inspiration:kitSel.inspiration};
+    if(this._place!=='kitchen')return;
+    const input=this.kitInput();
     const v=Cook.validate(input);
     if(!v.ok){toast(v.errors[0]||'下厨条件不足',3200);return}
     this.kitRun(input);
@@ -6066,7 +6078,7 @@ const Game={
       const item=await Cook.make(input);
       UI.hideBusy();
       cookResult=item;
-      kitSel={mats:{},energy:20,inspiration:''};
+      kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
       UI.openSheet('小厨房结果');
@@ -6081,7 +6093,7 @@ const Game={
   kitAgain(){
     if(!state)return;
     if((state.energy??0)<0){this.closeCookResult();return}
-    if((state.energy??0)<COOK_ENERGY_MIN){toast('精力不足以再下一厨，先歇一歇');return}
+    if((state.energy??0)<COOK_ENERGY_MIN&&(!Cook.maidCooks().length||Cook.delegatedThisTurn())){toast('精力不足以再下一厨，先歇一歇');return}
     UI.closeSheet();
     this.openKitchen(true);
   },

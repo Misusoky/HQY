@@ -1426,26 +1426,30 @@ const UI={
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
     const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
-    const v=Cook.validate({materials:selList,energy:kitSel.energy,inspiration:kitSel.inspiration});
+    const delegated=kitSel.mode==='maid';
+    const cooks=Cook.maidCooks(),done=Cook.delegatedThisTurn();
+    const tabs=[['self','亲自下厨'],['maid','宫女代做']].map(([id,label])=>`<button class="craftchip${(delegated?id==='maid':id==='self')?' on':''}" aria-pressed="${delegated?id==='maid':id==='self'}" onclick="Game.kitMode('${id}')">${label}</button>`).join('');
+    const maidChoices=cooks.map(c=>`<button class="craftchip${kitSel.maidId===c.id?' on':''}" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)">${esc(c.name)}${c.specialist?' · 擅膳食':''}</button>`).join('');
+    const v=Cook.validate(Game.kitInput());
     const errs=v.errors;
     const insp=String(kitSel.inspiration||'');
     const canGo=v.ok;
     const skill=cookSkillValue();
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
-    return `<div class="sheet-note" style="margin-top:2px">开做即扣食材与精力，失败不扣。</div>
-      <div class="sec"><div class="sec-cap">厨下</div>
-        <div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
-        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div></div>
+    return `<div class="sheet-note" style="margin-top:2px">菜成后才扣食材；亲自下厨另扣精力。</div>
+      <div class="sec"><div class="sec-cap">厨下</div><div class="craftchips">${tabs}</div>
+        ${delegated?`<div class="craftchips">${done?'本旬已代做':maidChoices||'暂无负责膳食的宫女'}</div>`:`<div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
+        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div>`}</div>
       <div class="sec"><div class="sec-cap">一、放食材</div><div class="sheet-note">点食材选一份，再点取消。余量已预留，做成才扣行囊。</div>${matHtml}</div>
-      <div class="sec"><div class="sec-cap">二、投入精力</div>
+      ${delegated?'':`<div class="sec"><div class="sec-cap">二、投入精力</div>
         <div class="craftchips">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">三、写一句灵感 · 可留空</div>
+        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>`}
+      <div class="sec"><div class="sec-cap">${delegated?'二':'三'}、写一句灵感 · 可留空</div>
         <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本道用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${kitSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary" id="kitGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.kitSubmit()">下厨 · 精力 −${kitSel.energy}</button>
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
+      <button class="btn btn-primary" id="kitGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.kitSubmit()">${delegated?'请宫女代做':`下厨 · 精力 −${kitSel.energy}`}</button>
       <div class="sheet-note">至多 ${COOK_MAX_KINDS} 种，每种一份；食材配得离谱，会做成黑暗料理。</div>`;
   },
   sheetCookResult(){
@@ -1453,7 +1457,7 @@ const UI={
     if(!it)return '<div class="sheet-note">暂无菜式。</div>';
     const q=this.qualityClass(it.quality);
     const traits=(Array.isArray(it.traits)?it.traits:[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
-    const canAgain=(state.energy??0)>=COOK_ENERGY_MIN;
+    const canAgain=(state.energy??0)>=COOK_ENERGY_MIN||((state.energy??0)>=0&&Cook.maidCooks().length&&!Cook.delegatedThisTurn());
     return `<div class="sec"><div class="sec-cap">${it.dark?'黑暗料理':'菜成'}</div>
       <div class="craftresult">
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span>${it.dark?'<span class="qbadge q-rough">黑暗</span>':''}</div>
@@ -1464,7 +1468,7 @@ const UI={
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}</span></div>
         ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
         <div class="itemrow"><span>吃用回补</span><span class="cnt num">${it.dark?'看运气':'精力 +'+foodRestoreOf(it)}</span></div>
-        <div class="itemrow"><span>烹饪</span><span class="cnt num">+${esc(it.skillGain||1)}</span></div>
+        ${it.skillGain===0?'':`<div class="itemrow"><span>烹饪</span><span class="cnt num">+${esc(it.skillGain||1)}</span></div>`}
         <div class="itemrow"><span>下厨人</span><span class="cnt">${esc(it.maker||'')}</span></div>
       </div></div>
       <div class="setbtns">

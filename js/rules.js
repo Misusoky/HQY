@@ -8303,7 +8303,7 @@ const SERVANT_DUTY_INFO={
   贴身:'照应起居；本宫暗查时，优先找贴身侍女打听。',
   掌事:'管束人手；好感够高时，能稳住已经离心的人。',
   内库:'经手库藏；若用人不当，库房可能短少银两。',
-  膳食:'经手茶饭。当前影响是否合差，暂不另加膳食加成。',
+  膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
   守门:'有来客，先通报再决定见不见；得力的人也能防别宫收买。',
   传话:'递帖通传；得力的传话宫人会提高相邀成算，也能为私信走门路。',
   针线:'经手缝补。当前影响是否合差，暂不另加手作加成。'
@@ -8941,7 +8941,7 @@ const COOK_INSPIRATION_MAX=120;
 const COOK_SYSTEM=[
 '你是文字游戏《带着系统去宫斗》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材与精力做一道吃食，也可以另写一句“灵感”指明想做什么。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
 '',
-'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空：空时按食材本身推断做法与菜式，不要因此降品或判黑暗料理），protagonist.skills.烹饪 是她的烹饪修为。',
+'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是下厨投入（10—50）；cook 是实际下厨者，skill 是其烹饪修为；代做时不要用玩家的烹饪修为或把玩家写成下厨者，inspiration 是玩家写的灵感（可以为空：空时按食材本身推断做法与菜式，不要因此降品或判黑暗料理），protagonist 是点菜者。',
 '【先判食材】先看这些食材放在一起是否合庖厨之理：荤素、主辅、调味是否相配，火候与做法能不能成立。',
 '- 合情理的，做正常菜式：dark=false。',
 '- 明显不合（生熟相冲、甜咸乱掺、把药材当菜、玩家写了灵感而食材与灵感南辕北辙、该去腥的不去、该焯水的不焯），就做黑暗料理：dark=true。黑暗料理也要像一道真做出来的东西，不要写成“无法完成”。',
@@ -9474,11 +9474,16 @@ function cookSkillValue(){
   const key=skillKeyIn(sk,'烹饪');
   return key?Number(sk[key])||0:0;
 }
-function cookCapQuality(q){ // 前端硬封顶：烹饪 20 精巧、50 珍品、80 绝品
-  const v=cookSkillValue();
+function kitchenMaidCooks(s=state){
+  return servantRows(s).filter(({id,n,sv})=>sv.role==='maid'&&servantHasJob(sv,'膳食')&&!npcStoryExit(s,id,n))
+    .map(({id,n,sv})=>({id,name:n.realName||n.name||id,specialist:sv.skill==='膳食',skill:sv.skill==='膳食'?55:15}))
+    .sort((a,b)=>b.skill-a.skill);
+}
+function kitchenDelegatedThisTurn(s=state){return !!s?.kitchen&&s.kitchen.delegatedTurn===s.turn}
+function cookCapQuality(q,v=cookSkillValue(),bonus=0){ // 烹饪 20 精巧、50 珍品、80 绝品
   const cap=v>=80?4:v>=50?3:v>=20?2:1;
   const idx=Math.max(0,COOK_QUALITY.indexOf(q));
-  return COOK_QUALITY[Math.min(idx,cap)];
+  return COOK_QUALITY[Math.min(idx+bonus,cap)];
 }
 function cookValidate(input){ // 只校验、不扣料
   const errs=[];
@@ -9506,12 +9511,19 @@ function cookValidate(input){ // 只校验、不扣料
   if(mats.length>COOK_MAX_KINDS)errs.push('食材至多 '+COOK_MAX_KINDS+' 种');
   const total=mats.reduce((a,m)=>a+m.count,0);
   if(total>COOK_MAX_TOTAL)errs.push('食材总数至多 '+COOK_MAX_TOTAL+' 份');
-  const energy=Math.round(Number(input&&input.energy));
-  if(!Number.isFinite(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
-  if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
+  const delegated=input?.mode==='maid';
+  const cook=delegated?kitchenMaidCooks().find(x=>x.id===input?.maidId):null;
+  const energy=delegated?0:Math.round(Number(input&&input.energy));
+  if(delegated){
+    if(!cook)errs.push('请选择一位负责膳食的本宫宫女');
+    if(kitchenDelegatedThisTurn())errs.push('本旬已请宫女代做');
+  }else{
+    if(!Number.isFinite(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
+    if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
+  }
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
   if(inspiration.length>COOK_INSPIRATION_MAX)errs.push('灵感最多 '+COOK_INSPIRATION_MAX+' 字');
-  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
+  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration,cook}};
 }
 function cookBuildPayload(data){
   const p=(state&&state.protagonist)||{};
@@ -9521,18 +9533,19 @@ function cookBuildPayload(data){
     time:fmtTime(),place:'小厨房',
     protagonist:{name:p.name,rank:p.rank,age:p.age,personality:normalizePersona(p.personality),skills:relevant},
     materials:data.materials.map(m=>({name:m.name,count:m.count,tier:m.tier,tags:m.tags})),
-    energy:data.energy,inspiration:data.inspiration
+    cook:data.cook?{name:data.cook.name,skill:data.cook.skill,delegated:true}:{name:p.name,skill:cookSkillValue(),delegated:false},
+    energy:data.cook?20:data.energy,inspiration:data.inspiration
   };
 }
 function cookParse(raw,data){
   const obj=craftParseJson(raw);
   const name=craftCleanText(obj.name,12);
   if(!name)throw new Error('菜式缺少名字');
-  const quality=cookCapQuality(craftNormalizeQuality(obj.quality));
   const traits=craftNormalizeTraits(obj.traits);
   const description=craftCleanText(obj.description,60)||`一道${traits[0]||'寻常'}的${data.materials[0]?data.materials[0].name:'家常'}菜。`;
   const effect=craftCleanText(obj.effect||obj.taste,100)||'入口之后，滋味一时说不清。';
   const dark=obj.dark===true||traits.some(t=>/焦糊|腥|馊|苦涩|怪味|夹生/.test(t));
+  const quality=cookCapQuality(craftNormalizeQuality(obj.quality),data.cook?.skill,data.cook?.specialist&&!dark?1:0);
   const usable=obj.usable!==false;
   const pawnable=obj.pawnable!==false;
   return {name,quality,traits,description,effect,dark,usable,pawnable};
@@ -9573,15 +9586,18 @@ function cookCommit(data,parsed,s){
   for(const m of data.materials){
     if(craftInventoryCount(m.name,s)<m.count)throw new Error('食材「'+m.name+'」不足');
   }
-  if((Number(s.energy)||0)<data.energy)throw new Error('精力不足，菜未做成');
+  if(data.cook){
+    const cook=kitchenMaidCooks(s).find(x=>x.id===data.cook.id);
+    if(!cook||cook.skill!==data.cook.skill||kitchenDelegatedThisTurn(s))throw new Error('代做条件已变，菜未入行囊');
+  }else if((Number(s.energy)||0)<data.energy)throw new Error('精力不足，菜未做成');
   craftConsumeMaterials(s,data.materials);
-  s.energy=Math.max(0,Math.round((Number(s.energy)||0)-data.energy));
+  if(!data.cook)s.energy=Math.max(0,Math.round((Number(s.energy)||0)-data.energy));
   const p=s.protagonist=s.protagonist||{};
   p.skills=p.skills||{};
   const oldSkill=Number(p.skills['烹饪'])||0;
   const qIdx=Math.max(0,COOK_QUALITY.indexOf(parsed.quality));
-  const skillGain=1+(qIdx>=2?1:0);
-  p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
+  const skillGain=data.cook?0:1+(qIdx>=2?1:0);
+  if(!data.cook)p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
   const worth=cookValueParts(parsed,data);
   const cookEnergy=worth.cookEnergy;
   const item={
@@ -9592,7 +9608,7 @@ function cookCommit(data,parsed,s){
     description:parsed.description,effect:parsed.effect,
     inspiration:data.inspiration,
     materials:data.materials.map(m=>m.name+'×'+m.count),
-    energy:data.energy,maker:p.name||'',madeAt:fmtTime(),
+    energy:data.energy,maker:data.cook?.name||p.name||'',madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value,
     cookEnergy,cookQi:!parsed.dark&&qIdx>=2,cookGlow:!parsed.dark&&qIdx>=4,
     skillGain
@@ -9604,10 +9620,11 @@ function cookCommit(data,parsed,s){
   }
   const k=s.kitchen=s.kitchen&&typeof s.kitchen==='object'?s.kitchen:{v:1,history:[]};
   if(!Array.isArray(k.history))k.history=[];
-  k.history.push({turn:s.turn,time:fmtTime(),name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration,skillGain});
+  if(data.cook)k.delegatedTurn=s.turn;
+  k.history.push({turn:s.turn,time:fmtTime(),maker:item.maker,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration,skillGain});
   if(k.history.length>30)k.history=k.history.slice(-30);
   k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
-  if(typeof logXunAction==='function')logXunAction('下厨·'+item.name);
+  if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name);
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   item.skillGain=skillGain;
@@ -9634,6 +9651,8 @@ const Cook={
   quality:COOK_QUALITY,
   energy:{min:COOK_ENERGY_MIN,max:COOK_ENERGY_MAX},
   materials:kitchenMaterialsInBag,
+  maidCooks:kitchenMaidCooks,
+  delegatedThisTurn:kitchenDelegatedThisTurn,
   meta:kitchenMetaOf,
   validate:cookValidate,
   make:cookMake,
