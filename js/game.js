@@ -270,6 +270,17 @@ function grantGiftGoodwill(who,before,payload,spoken){
       ||rec.giftFavorTurn===(state.turn||0)||!giftLooksFriendly(payload,spoken))return;
   withDeltas(()=>{relSetNum(who,before+1);longBuffAfterGains({[who]:before});});
 }
+function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，偏好本身不在这里解锁
+  const key=npcTasteKey(state,who),before=relNumOf(who)??0;
+  if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=100)return 0;
+  const taste=npcTasteOf(state,who);
+  if(!npcTasteFoodMatches(item,taste?.values.food))return 0;
+  const bonus=['精巧','珍品','绝品'].includes(item.quality)?2:1;
+  const delta=Math.min(100,before+bonus)-before;
+  if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
+  relSetNum(who,before+delta);
+  return delta;
+}
 function gardenRapportWho(scene){
   if(scene?.brief?.kind!=='encounter')return '';
   const who=giftRelationKey(scene.brief.opponent||scene.who);
@@ -4309,6 +4320,7 @@ const Game={
     const spoken=parts?.filter(x=>x.type==='say'||x.type==='act').map(x=>x.text).join('。')||sc.line||narr;
     // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
     if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
+    if(didApply&&kind==='gift'&&removed)grantNpcTasteGift(giftWho,gift.item);
     const giftDelta=(relNumOf(giftWho)??before)-before;
     if(kind==='gift'&&removed&&rec&&giftDelta>0)rec.giftFavorTurn=state.turn||0;
     const relLabel=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
@@ -4377,12 +4389,13 @@ const Game={
     }
     sceneCtx.pendingGift=null;
     const giftWho=giftRelationKey(who);
-    const before=relNumOf(giftWho);
+    const before=relNumOf(giftWho)??0;
     const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
     const response=sceneCtx.lines.slice(firstNewLine)
       .filter(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,who)).map(row=>row.text).join('。');
     grantGiftGoodwill(giftWho,before,{giftReception:verdict.reception},response);
-    const delta=before==null?0:(relNumOf(giftWho)??before)-before;
+    grantNpcTasteGift(giftWho,item);
+    const delta=(relNumOf(giftWho)??before)-before;
     if(rec&&delta>0)rec.giftFavorTurn=state.turn||0;
     const type=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:state.turn,name:item.name,who:giftWho,delta,type,kind:'gift',removed:true});
@@ -4623,8 +4636,11 @@ const Game={
       if(v.reception==='warm'&&warmth&&rec&&!isEmperorRelKey(id)&&!relIsHatred(id)&&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
         withDeltas(()=>{relSetNum(id,before+1);longBuffAfterGains({[id]:before});});
         rec.giftFavorTurn=state.turn||0;
-        const gain=(relNumOf(id)||0)-before;if(gain>0)deltas.push(to+' 好感 +'+gain);
       }
+      grantNpcTasteGift(id,item);
+      const gain=(relNumOf(id)??0)-(before??0);
+      const relLabel=state.relationships?.[id]?.type||(isEmperorRelKey(id)?'宠爱':'好感');
+      if(gain>0)deltas.push((to||dispName(target))+' '+relLabel+' +'+gain);
       deltas.unshift((to||dispName(target))+'已收下「'+item.name+'」');
       if(craftRecoveryUsed(offer,narrative,(id,line)=>this.proxyReceiptName(id,line))){
         const gain=applyCraftRecovery(target);
@@ -5624,7 +5640,10 @@ const Game={
         if(it.count<=0)state.inventory.splice(state.inventory.indexOf(it),1);
       }
       state.energy=Math.max(0,(Number(state.energy)||0)-cost);
-      const summary=[delivery?'已交付「'+it.name+'」×1':'',cost?'精力 −'+cost:''].filter(Boolean).join(' · ');
+      const giftRecipient=delivery&&item.dialogueGift?.direction==='give'?giftRelationKey(item.dialogueGift.npc):'';
+      const tasteBonus=giftRecipient?grantNpcTasteGift(giftRecipient,it):0;
+      const giftLabel=giftRecipient&&(state.relationships?.[giftRecipient]?.type||(isEmperorRelKey(giftRecipient)?'宠爱':'好感'));
+      const summary=[delivery?'已交付「'+it.name+'」×1':'',cost?'精力 −'+cost:'',tasteBonus?dispName(giftRecipient)+' '+giftLabel+' +'+tasteBonus:''].filter(Boolean).join(' · ');
       if(summary){
         if(!Array.isArray(payload.changes))payload.changes=[];
         payload.changes.push(summary);

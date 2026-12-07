@@ -10578,6 +10578,11 @@ function learnNpcTastes(s,who,speech){
   }
   return out;
 }
+function npcTasteFoodMatches(item,value){
+  if(!item||!value||item.craftFx==='recovery'||item.mat||item.crafted&&!item.cook||
+    /玩意儿|饰品|画作/.test(String(item.kind||'')))return false;
+  return String(item.name||'').includes(value)&&!!(item.cook||/食物|吃食/.test(String(item.kind||''))||(typeof itemKindOf==='function'&&itemKindOf(item)==='food'));
+}
 function npcTasteSceneCue(s,who,line,item=null){
   const t=String(line||'').trim(),key=npcTasteKey(s,who);
   if(!key||!t||npcStoryExit(s,who))return '';
@@ -10588,7 +10593,7 @@ function npcTasteSceneCue(s,who,line,item=null){
   const id=relevant.find(k=>!row.discovered.includes(k))||relevant[0]||(asks?Object.keys(row.values).find(k=>!row.discovered.includes(k))||'food':'');
   if(!id)return '';
   const value=row.values[id],known=row.discovered.includes(id);
-  const sameFood=foodItem&&String(item.name||'').includes(value);
+  const sameFood=id==='food'&&npcTasteFoodMatches(item,value);
   return '\n【本人喜好｜仅'+(key==='@emperor'?'皇帝':key)+'知道】'+NPC_TASTE_LABEL[id]+'：'+value+'。主控'+(known?'已得知':'尚未得知')+'。'+
     (asks?'玩家若在打听此项，这是普通喜好，日常交谈可直接答；若当下敌对或不便才明说不答。愿透露就用本人 say 自然说一句肯定句，自称后用「喜欢／偏爱」接准确喜好，不以反问代答。':
       '只有当前实物或闲聊确实接得上才偶尔顺势透露；不打断别的事、不罗列属性。透露时由本人以 say 说一句自称加「喜欢／偏爱」与准确名目。')+

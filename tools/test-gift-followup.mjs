@@ -337,3 +337,42 @@ test('代送到期只复命一次：真没送到则退原物并关待办，不�
   assert.equal(run('Game.finishProxyGift(river,{status:"returned"},{finalReply:true})'),false);
   assert.match(run('messages.at(-1)'),/未成，原物退回/);
 });
+
+test('合口味的食品实际受赠后另加 1～2，展示、非食品、未收与单纯交付不触发',()=>{
+  const {run}=fixture();
+  run(`const choice=npcTasteOf(state,'谢美人').values.food;
+    const hand=(outcome,{name=choice,cook=true,quality='寻常',...rest}={})=>{
+      const it={name,cook,quality,count:1,...rest};state.inventory.push(it);
+      Game._giftResolve({itemOutcome:outcome,giftReception:'polite',scene:{who:'谢美人',parts:[{who:'谢美人',type:'say',text:'这份我收下了。'}]}},{item:it,who:'谢美人',canTransfer:true,intentText:'送给你'});};`);
+  for(const k of ['show','gift_retained','delivered'])run('hand('+JSON.stringify(k)+')');
+  assert.equal(run("relNumOf('谢美人')"),30);
+  run("hand('gifted',{name:'不相干的酥饼',quality:'珍品'});hand('gifted',{cook:false,crafted:true,name:'桂花图·'+choice});");
+  assert.equal(run("relNumOf('谢美人')"),30);
+  run("hand('gifted')");
+  assert.equal(run("relNumOf('谢美人')"),31);
+  run("hand('gifted',{quality:'精巧'})");
+  assert.equal(run("relNumOf('谢美人')"),33);
+  assert.match(run('messages.at(-1)'),/好感 \+2/);
+  assert.equal(run("knownNpcTastes(state,'谢美人').length"),0);
+  run("relSetNum('谢美人',99);hand('gifted',{quality:'珍品'})");
+  assert.equal(run("relNumOf('谢美人')"),100);
+});
+
+test('几轮后收礼与代送确认均只在真实收下时给原收礼人偏好加成',async()=>{
+  const {reply,run}=fixture();
+  run("const food=npcTasteOf(state,'谢美人').values.food;original.name=food;original.crafted=false;original.cook=true;");
+  await reply(open,"Game.giftItem(0,'这份点心送给你。')");
+  assert.equal(run("relNumOf('谢美人')"),30);
+  await reply(accept('say','谢美人','这份点心我收下了。'),"Game.sceneRound('你收着便好。')");
+  assert.equal(run("relNumOf('谢美人')"),31);
+  run(`UI.actResult=()=>{};state.pending=[];
+    const delivery={t:'送点心',proxyGift:{carrier:'王贵妃',target:'谢美人',item:{name:food,cook:true,quality:'精巧',count:1}}};
+    state.pending.push(delivery);`);
+  assert.equal(run("Game.finishProxyGift(delivery,{status:'pending',narrative:'只是经手，尚未送达。'})"),false);
+  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.equal(run("Game.finishProxyGift(delivery,{status:'received',quote:'谢美人收下了',narrative:food+'谢美人收下了。'})"),true);
+  assert.equal(run("relNumOf('谢美人')"),33);
+  assert.equal(run("relNumOf('王贵妃')"),10);
+  assert.equal(run("Game.finishProxyGift(delivery,{status:'received',quote:'谢美人收下了',narrative:food+'谢美人收下了。'})"),false);
+  assert.equal(run("relNumOf('谢美人')"),33);
+});
