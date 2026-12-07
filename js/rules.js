@@ -8406,7 +8406,7 @@ const SERVANT_DUTY_INFO={
   膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
   守门:'有来客，先通报再决定见不见；得力的人也能防别宫收买。',
   传话:'递帖通传；得力的传话宫人会提高相邀成算，也能为私信走门路。',
-  针线:'经手缝补。当前影响是否合差，暂不另加手作加成。'
+  针线:'由擅长针线的宫女当值时，每次手作绣品少耗 3 点精力。'
 };
 function servantJobs(sv){
   return [...new Set([sv?.job,...(Array.isArray(sv?.extraJobs)?sv.extraJobs:[])])]
@@ -9197,6 +9197,13 @@ function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的
   }
   return Object.keys(byName).map(k=>byName[k]);
 }
+function needleworkDutyDiscount(kind,s=state){
+  return kind==='绣'&&servantRows(s).some(({id,n,sv})=>sv.role==='maid'&&servantHasJob(sv,'针线')&&
+    servantJobFit(sv,'针线')&&!npcStoryExit(s,id,n))?3:0;
+}
+function minCraftEnergy(){
+  return CRAFT_ENERGY_MIN-(craftSkillValue('绣')&&craftMaterialsInBag().some(m=>m.kind==='绣')?needleworkDutyDiscount('绣'):0);
+}
 function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data}
   const errs=[];
   if(!state||!state.protagonist)errs.push('尚未开局');
@@ -9230,10 +9237,12 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   if(total>CRAFT_MAX_TOTAL)errs.push('材料总数至多 '+CRAFT_MAX_TOTAL+' 份');
   const energy=Math.round(Number(input&&input.energy));
   if(!Number.isFinite(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
-  if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
+  const discount=kinds.length===1?needleworkDutyDiscount(kinds[0]):0;
+  const energyCost=energy-discount;
+  if((Number(state&&state.energy)||0)<energyCost)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'，需 '+energyCost+'）');
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
   if(inspiration.length>CRAFT_INSPIRATION_MAX)errs.push('灵感最多 '+CRAFT_INSPIRATION_MAX+' 字');
-  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,inspiration}};
+  return {ok:errs.length===0,errors:errs,data:{materials:mats,energy,energyCost,discount,inspiration}};
 }
 function craftBuildPayload(data){
   const p=(state&&state.protagonist)||{};
@@ -9375,9 +9384,12 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   for(const m of data.materials){
     if(craftInventoryCount(m.name,s)<m.count)throw new Error('材料「'+m.name+'」不足');
   }
-  if((Number(s.energy)||0)<data.energy)throw new Error('精力不足，手作未成');
+  const embroider=!parsed.hiddenFormula&&parsed.category==='绣'&&data.materials.length&&data.materials.every(m=>m.kind==='绣');
+  const discount=embroider?needleworkDutyDiscount('绣',s):0;
+  const energyCost=data.energy-discount;
+  if((Number(s.energy)||0)<energyCost)throw new Error('精力不足，手作未成');
   craftConsumeMaterials(s,data.materials);
-  s.energy=Math.max(0,Math.round((Number(s.energy)||0)-data.energy));
+  s.energy=Math.max(0,Math.round((Number(s.energy)||0)-energyCost));
   const worth=craftValueParts(parsed,data);
   const item={
     name:parsed.name,count:1,
@@ -9387,7 +9399,8 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     description:parsed.description,effect:parsed.effect,
     inspiration:data.inspiration,
     materials:data.materials.map(m=>m.name+'×'+m.count),
-    energy:data.energy,
+    energy:energyCost,
+    ...(discount?{needleworkSaved:discount}:{}),
     maker:(s.protagonist&&s.protagonist.name)||'',
     madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value

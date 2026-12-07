@@ -160,3 +160,32 @@ test('旬首准见才把来客交给原铺排',()=>{
   assert.equal(run('calls.length'),1);
   assert.match(run('calls[0][0]'),/周才人主动登门/);
 });
+
+test('针线差事减实扣精力，不降投入档、不影响合香，卸任或不擅长无加成',async()=>{
+  const {run}=fixture();
+  run(`state.inventory=[{name:'素绢',count:3},{name:'檀香末',count:2}];
+    state.protagonist.skills={女红:30,香道:30};
+    state.energy=7; state.npcs.晚晴.servant.skill='针线';
+    const sew={materials:[{name:'素绢',count:1}],energy:10};
+    const incense={materials:[{name:'檀香末',count:1}],energy:10};
+    craftSel={kind:'绣',mats:{素绢:1},energy:10,inspiration:''};
+    let intended;
+    callModel=async (text)=>{intended=JSON.parse(text.split('输入：')[1]);return '{"name":"秋色绣帕","category":"绣","quality":"精巧","traits":["素净"]}'};`);
+  assert.equal(run('Craft.validate(sew).ok'),false);
+  run("Game.servantAssignJob('晚晴','针线',true)");
+  assert.equal(run('Craft.validate(sew).data.energyCost'),7);
+  assert.equal(run('Craft.validate(sew).ok'),true);
+  assert.equal(run('Craft.validate(incense).ok'),false);
+  assert.match(run('UI.sheetCraft()'),/开做 · 精力 −7/);
+  assert.equal(run('minCraftEnergy()'),7);
+  const made=await run('Craft.make(sew)');
+  assert.equal(made.energy,7);
+  assert.equal(made.needleworkSaved,3);
+  assert.equal(run('intended.energy'),10);
+  assert.equal(run('state.energy'),0);
+  assert.equal(run("craftInventoryCount('素绢')"),2);
+  run("state.energy=7;Game.servantAssignJob('晚晴','针线',true);Game.servantAssignJob('素心','针线',true)");
+  assert.equal(run('Craft.validate(sew).ok'),false);
+  run("state.npcs.素心.servant.skill='针线';state.npcs.素心.servant.role='matron'");
+  assert.equal(run('Craft.validate(sew).ok'),false);
+});

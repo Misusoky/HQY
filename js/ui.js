@@ -1365,7 +1365,8 @@ const UI={
     const selText=selList.length?selList.map(x=>`${x.name}×${x.count}`).join('、'):'尚未放料';
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
+    const needleDiscount=needleworkDutyDiscount(craftSel.kind);
+    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" ${energy<v-needleDiscount?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors;
     const insp=String(craftSel.inspiration||'');
@@ -1373,7 +1374,7 @@ const UI={
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const skillLine=['女红','香道','医术'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
-    return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
+    return `<div class="sheet-note" style="margin-top:2px">做成后扣除材料与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
       <div class="sec"><div class="sec-cap">一、做什么</div>
         <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
@@ -1383,13 +1384,13 @@ const UI={
         ${matHtml}</div>
       <div class="sec"><div class="sec-cap">三、投入精力</div>
         <div class="craftchips">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
+        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。${needleDiscount?' 针线宫女帮忙，本次实际少耗 3 点。':''}</div></div>
       <div class="sec"><div class="sec-cap">四、写一句灵感 · 可留空</div>
         <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" placeholder="可以写想做什么或送给谁；留空则按用料制作。" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary" id="craftGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.craftSubmit()">开做 · 精力 −${craftSel.energy}</button>
+      <button class="btn btn-primary" id="craftGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.craftSubmit()">开做 · 精力 −${craftSel.energy-needleDiscount}</button>
       <div class="sheet-note">同类至多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>
       ${formulas.length?`<details class="sec craft-formulas"${formulaOpen?' open':''}><summary class="sec-cap">隐藏方<span class="craft-chevron" aria-hidden="true">›</span></summary>${formulas.map(f=>{
         const count=craftInventoryCount(f.material);
@@ -1406,7 +1407,7 @@ const UI={
     if(!it)return '<div class="sheet-note">暂无成品。</div>';
     const q=this.qualityClass(it.quality);
     const traits=(Array.isArray(it.traits)?it.traits:[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
-    const canAgain=(state.energy??0)>=CRAFT_ENERGY_MIN;
+    const canAgain=(state.energy??0)>=minCraftEnergy();
     return `<div class="sec"><div class="sec-cap">成品</div>
       <div class="craftresult">
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span></div>
@@ -1414,7 +1415,7 @@ const UI={
         <div class="cr-desc">${esc(it.description||'')}</div>
         <div class="cr-effect"><b>效用</b>　${esc(it.effect||'')}</div>
         <div class="itemrow"><span>耗料</span><span class="cnt">${esc((it.materials||[]).join('、'))}</span></div>
-        <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}</span></div>
+        <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}${it.needleworkSaved?' · 针线相助省 '+esc(it.needleworkSaved)+' 点':''}</span></div>
         <div class="itemrow"><span>手作人</span><span class="cnt">${esc(it.maker||'')}</span></div>
       </div></div>
       <div class="setbtns">

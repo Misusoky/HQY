@@ -6075,7 +6075,7 @@ const Game={
   craftAgain(){
     if(!state)return;
     if((state.energy??0)<0){this.closeCraftResult();return}
-    if((state.energy??0)<CRAFT_ENERGY_MIN){toast('精力不足以再开一炉，先歇一歇');return}
+    if((state.energy??0)<minCraftEnergy()){toast('精力不足以再开一炉，先歇一歇');return}
     UI.closeSheet();
     this.openCraft(true);
   },
