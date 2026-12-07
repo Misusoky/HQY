@@ -111,7 +111,7 @@ test('一次选中可查看宫谱档案，再点同一个人才能真正安排�
 test('旬中守门通报只读姓名，点见才进入原铺排且只开一次',()=>{
   const {run,element}=fixture();
   run("Game.servantAssignJob('晚晴','守门',true);Game.maybeIncomingVisit()");
-  assert.equal(element('#visitGateBody').textContent,'晚晴来报：周才人在门外求见。');
+  assert.equal(element('#visitGateBody').textContent,'晚晴来报：周才人来访。');
   assert.equal(run('calls.length'),0);
   run('Game.answerGateVisit(true);Game.answerGateVisit(true)');
   assert.equal(run('calls.length'),1);
@@ -144,6 +144,14 @@ test('旬首访客也先通报，不见后仍继续旬首其他处理',()=>{
   assert.equal(run("relNumOf('周才人')"),33);
   assert.equal(run('calls.length'),0);
   assert.equal(run('opened.at(-1)'),'暗账续办');
+});
+test('皇帝登门只通报皇上来访，不用求见称谓',()=>{
+  const {run,element}=fixture();
+  run("Game.servantAssignJob('晚晴','守门',true);Game.offerGateVisit(emperorKey(),yes=>calls.push(yes))");
+  assert.equal(element('#visitGateBody').textContent,'晚晴来报：皇上来访。');
+  assert.equal(run('calls.length'),0);
+  run('Game.answerGateVisit(true)');
+  assert.equal(run('calls[0]'),true);
 });
 test('旬首准见才把来客交给原铺排',()=>{
   const {run}=fixture();

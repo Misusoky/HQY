@@ -5674,7 +5674,7 @@ const Game={
     const name=UI.isEmperorId(who)?'皇上':dispName(who);
     this._visitGate={who,name,next,save:state,turn:state.turn};
     phase='VISIT_GATE';
-    body.textContent=guard+'来报：'+name+'在门外求见。';
+    body.textContent=guard+'来报：'+name+'来访。';
     el.classList.add('on');
     el.querySelector?.('button')?.focus();
     return true;
