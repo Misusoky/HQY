@@ -10149,7 +10149,13 @@ function buildOpeningWorld(proto){
 }
 const HEQIN_EPITHET='宁';
 const HEQIN_TITLE=HEQIN_EPITHET+'妃';
-const HEQIN_OPENING_TEXT='合卺酒还没动。他把一封带着雁国旧印的信推过来。<BR>「你母亲写的。」他没拆封，只看着你，「当着朕的面看。」';
+const HEQIN_OPENING_TEXT=[
+  '合卺酒还没动。皇帝推来一封信，封口压着雁国的旧印。你认得印角那道缺口：小时候母亲嫌印石太沉，失手在窗台上磕过一回。',
+  '「鸿胪寺把它夹在降表后头送进来的。」他收回手，「朕没拆。」',
+  '信上只写了几句家常。母亲说今年杏花开得早，叫你往后写信，别光报平安，也写写早饭吃了什么。你看完叠好，收进袖中。皇帝等你收妥，才叫门外传话：「往后她母亲的信，径送这里。」',
+  '他举起酒盏。你问：「陛下也等过家里的信？」他停了一下。「等过。等了三个月，到手时，那上头写的还是一路平安。」这回是你先举的杯。'
+].join('\n\n');
+const HEQIN_OPENING_FACT='大婚夜，帝将未拆封的雁国家书交还宁妃，吩咐日后母亲来信径送她殿中；也说起自己曾等家书三个月。';
 const HEQIN_OPENING_LEGACY_CHOICES={
   open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
   ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
@@ -10183,7 +10189,7 @@ function buildHeqinOpening(){
   s.chronicle=[{time:fmtTime(s.time),text:s.lastNode+'；大婚之夜，帝携雁国家书而来。'}];
   s.recentConfirmedFacts=[s.lastNode,'雁国战败后仍存，两国订了和约；主控未曾参加选秀。','宁妃是和约所定名分，不代表私下恩宠。'];
   s.npcGoalCards={'皇帝':'维持来之不易的和约；观宁妃行事，不预设情意。'};
-  s.nextStep='就雁国家书与帝开口';
+  s.nextStep='';
   return s;
 }
 

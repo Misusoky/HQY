@@ -1337,7 +1337,7 @@ const UI={
         '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
         ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
   },
-  sheetCraft(){
+  sheetCraft(formulaOpen=false){
     const energy=Math.round(state.energy??0);
     const mats=Craft.materials();
     const kindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',杂:'杂件'};
@@ -1366,13 +1366,6 @@ const UI={
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
-      ${formulas.length?`<div class="sec"><div class="sec-cap">隐藏方</div>${formulas.map(f=>{
-        const count=craftInventoryCount(f.material);
-        const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
-        return `<div class="sheet-note" style="margin:0 0 4px"><strong style="color:var(--emphasis)">${esc(f.material)}</strong> · 宫外黑市有售，${f.price} 两／份。</div>`+f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
-          <span class="nr-main"><span class="nr-name">${p.name}</span><span class="nr-role">${p.effect}</span>
-            <span class="nr-role"><strong style="color:var(--emphasis)">${esc(f.material)}</strong>×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
-      }).join('')}</div>`:''}
       <div class="sec"><div class="sec-cap">一、做什么</div>
         <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
         <div class="craftchips">${kindChips}</div></div>
@@ -1388,7 +1381,14 @@ const UI={
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
       <button class="btn btn-primary" id="craftGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.craftSubmit()">开做 · 精力 −${craftSel.energy}</button>
-      <div class="sheet-note">同类至多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>`;
+      <div class="sheet-note">同类至多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>
+      ${formulas.length?`<details class="sec craft-formulas"${formulaOpen?' open':''}><summary class="sec-cap">隐藏方<span class="craft-chevron" aria-hidden="true">›</span></summary>${formulas.map(f=>{
+        const count=craftInventoryCount(f.material);
+        const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
+        return `<div class="sheet-note" style="margin:0 0 4px"><strong style="color:var(--emphasis)">${esc(f.material)}</strong> · 宫外黑市有售，${f.price} 两／份。</div>`+f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
+          <span class="nr-main"><span class="nr-name">${p.name}</span><span class="nr-role">${p.effect}</span>
+            <span class="nr-role"><strong style="color:var(--emphasis)">${esc(f.material)}</strong>×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
+      }).join('')}</details>`:''}`;
   },
   qualityClass(q){return {'粗陋':'q-rough','寻常':'q-normal','精巧':'q-fine','珍品':'q-rare','绝品':'q-epic'}[q]||'q-normal'},
   masteryText(v){v=Math.max(0,Math.min(100,Number(v)||0));return v>=100?'炉火纯青':v>=85?'烂熟':v>=60?'娴熟':v>=30?'渐熟':'生疏'},
@@ -1568,6 +1568,8 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
+    const scrollTop=keepScroll?B.scrollTop:0;
+    const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
     const oldMarker=oldNav?.querySelector('.sheet-tab-marker');
     const previous=oldMarker?.getBoundingClientRect();
@@ -1597,7 +1599,7 @@ const UI={
     else if(name==='藏书阁')B.innerHTML=this.sheetLibrary();
     else if(name==='墨妙斋')B.innerHTML=this.sheetStudio();
     else if(name==='传膳')B.innerHTML=this.sheetMeal();
-    else if(name==='手作')B.innerHTML=this.sheetCraft();
+    else if(name==='手作')B.innerHTML=this.sheetCraft(formulaOpen);
     else if(name==='手作结果')B.innerHTML=this.sheetCraftResult();
     else if(name==='小厨房')B.innerHTML=this.sheetKitchen();
     else if(name==='小厨房结果')B.innerHTML=this.sheetCookResult();
@@ -1636,8 +1638,8 @@ const UI={
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
-    if(!keepScroll)B.scrollTop=0;
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
+    B.scrollTop=scrollTop;
     const nav=B.querySelector('[data-slide-tabs]');
     const tab=nav?.querySelector('button.on');
     if(tab)this.slideSheetTab(nav,tab,previous,oldNav?.scrollTop||0,keepFocus);

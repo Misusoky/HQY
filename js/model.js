@@ -274,7 +274,7 @@ function heqinRouteBrief(s){
   const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交，不再让皇帝或旁人要求重写、重呈、催交这份章程，不把它写成新剧情、待办、安排或选项。旧事可回忆；新家书的内容或传递照常，不等同于重新拟章程。';
-  return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');
+  return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:r.prologueSeen?'\n已发生的大婚夜：'+HEQIN_OPENING_FACT:'\n大婚夜尚未落幕，不提前补写。');
 }
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：

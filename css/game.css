@@ -275,6 +275,10 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}
 .sec-cap::before{content:"";width:3px;height:14px;background:var(--cinnabar);border-radius:1px}
 .sec-cap::after{content:"";flex:1;height:1px;background:var(--line)}
+.craft-formulas>summary{cursor:pointer}
+.craft-formulas>summary::-webkit-details-marker{display:none}
+.craft-formulas>summary .craft-chevron{order:1;letter-spacing:0}
+.craft-formulas[open]>summary .craft-chevron{transform:rotate(90deg)}
 .rank-table .itemrow[aria-current="true"]{background:var(--delta-up);color:var(--cinnabar)}
 .meter{display:flex;align-items:center;gap:10px;min-height:38px;font-size:14px}
 .meter-nm{flex:none;width:64px}
@@ -379,10 +383,13 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops .btn{flex:0 0 auto;min-height:34px;padding:4px 8px;line-height:1.35;font-size:13px}
 #dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
-#dreamModal.heqin-illustrated{background:linear-gradient(to bottom,transparent 46%,rgba(48,27,22,.2) 64%,#301b16 92%),url('../assets/scenes/heqin-first-meeting.webp') center top / min(100%, 73dvh) auto no-repeat,#301b16;overflow-y:auto}
-#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:auto;max-height:none;border:0;border-radius:0;box-shadow:none;background:linear-gradient(to bottom,transparent,#301b16 36%);-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:18px clamp(15px,5vw,32px) calc(8px + var(--sab))}
+#dreamModal.heqin-illustrated.opening-story{flex-direction:column;align-items:center;justify-content:flex-start;background:#301b16;overflow-y:auto}
+#dreamModal.heqin-illustrated::before{content:"";flex:none;width:min(100%,73dvh,560px);aspect-ratio:3/4;background:linear-gradient(to bottom,transparent 68%,rgba(48,27,22,.16) 77%,rgba(48,27,22,.55) 88%,#301b16 100%),url('../assets/scenes/heqin-first-meeting.webp') center / cover no-repeat}
+#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
 #dreamModal.heqin-illustrated.opening-story .rm-title{border:0;color:#dfbc94;font-size:16px}
 #dreamModal.heqin-illustrated.opening-story #dreamBody{flex:none;max-height:none!important;overflow:visible!important;color:#f6e6d0;margin:5px 0 10px;text-align:left;line-height:1.65}
+#dreamModal.heqin-illustrated.opening-story #dreamBody p{margin:0 0 .72em}
+#dreamModal.heqin-illustrated.opening-story #dreamStep:empty{display:none}
 #dreamModal.heqin-illustrated.opening-story .rm-ops{overflow:visible;gap:3px}
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn{min-height:36px;color:#ffe9cf;background:rgba(125,68,46,.18);border:1px solid rgba(228,175,122,.34);border-radius:3px;letter-spacing:.02em;box-shadow:none}
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn:is(:hover,:focus-visible){background:#75442e;color:#fff4e5}

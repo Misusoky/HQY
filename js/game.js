@@ -1206,35 +1206,29 @@ const Game={
     modal.classList.add('opening-story','heqin-illustrated','on');
     $('#dreamStep').classList.remove('dream-choice-foot');
     $('#dreamTitle').textContent='大婚夜 · '+route.title;
-    const choice=heqinOpeningReply(route);
-    $('#dreamBody').innerHTML='<div>'+esc(choice?.result||HEQIN_OPENING_TEXT).replace(/\n/g,'<br>')+'</div>';
-    $('#dreamBody').scrollTop=0;
+    const legacy=heqinOpeningReply(route);
+    const story=legacy?.result||HEQIN_OPENING_TEXT;
+    const body=$('#dreamBody');
+    body.innerHTML=story.split('\n\n').map(p=>'<p>'+esc(p)+'</p>').join('');
+    body.scrollTop=0;
+    modal.scrollTop=0;
     const ops=$('#dreamOps');
     ops.style.flex='';ops.style.minHeight='';ops.style.overflowY='';
-    ops.innerHTML=choice
-      ?'<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">入梦选命途</button>'
-      :Object.entries(HEQIN_OPENING_CHOICES).map(([key,v])=>`<button type="button" class="btn btn-line" onclick="Game._pickHeqin('${key}')">${esc(v.label)}</button>`).join('');
-    $('#dreamStep').textContent=choice?'2 / 2':'1 / 2';
+    ops.innerHTML='<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">入梦选命途</button>';
+    $('#dreamStep').textContent='';
     UI.syncGlobalBar();
   },
-  _pickHeqin(key){
-    const r=state?.openingRoute;
-    if(r?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin'||r.reply||!Object.hasOwn(HEQIN_OPENING_CHOICES,key))return;
-    const c=HEQIN_OPENING_CHOICES[key];
-    r.reply=key;
-    r.replyVersion=2;
-    addPending({title:c.title,note:c.result,next:c.next});
-    state.nextStep=c.next;
-    const fact='大婚夜·雁国家书：'+c.label+'。'+c.result;
-    state.recentConfirmedFacts.push(fact);
-    chronicleAdd(fact);
-    history.push({turn:state.turn,focus:'大婚夜',choice:c.label,narrative:HEQIN_OPENING_TEXT+'\n\n'+c.result,log:fact});
-    applyEmperorPatch('memories',{type:'共历',text:fact});
-    persistCurrent();
-    this._heqinRender();
-  },
   _finishHeqin(){
-    if(state?.tutorialOpening?.phase!=='heqin'||!state.openingRoute?.reply)return;
+    const route=state?.openingRoute;
+    if(route?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin')return;
+    if(!heqinOpeningReply(route)&&!route.prologueSeen){
+      route.prologueSeen=true;
+      if(state.nextStep==='就雁国家书与帝开口')state.nextStep='';
+      (state.recentConfirmedFacts??=[]).push(HEQIN_OPENING_FACT);
+      chronicleAdd(HEQIN_OPENING_FACT);
+      history.push({turn:state.turn,focus:'大婚夜',narrative:HEQIN_OPENING_TEXT,log:HEQIN_OPENING_FACT});
+      applyEmperorPatch('memories',{type:'共历',text:HEQIN_OPENING_FACT});
+    }
     state.tutorialOpening={phase:'heqin-destiny'};
     this._openingStoryPages=[];
     persistCurrent();
@@ -5940,7 +5934,7 @@ const Game={
   craftEnergy(v){
     if(!craftSel)return;
     craftSel.energy=Math.max(CRAFT_ENERGY_MIN,Math.min(CRAFT_ENERGY_MAX,Math.round(Number(v)||CRAFT_ENERGY_MIN)));
-    UI.renderSheet('手作');
+    UI.renderSheet('手作',null,true);
   },
   craftInsp(v){
     if(!craftSel)return;
