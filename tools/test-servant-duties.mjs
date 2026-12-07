@@ -240,9 +240,11 @@ test('掌事全宫忠诚加 5 或 10 不叠加，不改好感；卸任后立即�
   assert.equal(run("stewardLoyaltyBonus()"),5);
   assert.equal(run("servantEffectiveLoyalty('素心')"),9);
   assert.match(run("UI.sheetDutyCouncil()"),/掌事 · 1\/1[^]*?有人当值/);
-  run("setServantAffinity('晚晴',30)");
+  run("setServantAffinity('晚晴',90)");
+  assert.equal(run("stewardLoyaltyBonus()"),5);
+  run("setServantAffinity('晚晴',20);servantOf('晚晴').skill='掌事';");
   assert.equal(run("stewardLoyaltyBonus()"),10);
-  assert.equal(run("servantEffectiveLoyalty('晚晴')"),40);
+  assert.equal(run("servantEffectiveLoyalty('晚晴')"),30);
   assert.equal(run("servantEffectiveLoyalty('素心')"),14);
   assert.match(run("UI.sheetServantDetail('素心')"),/实际忠诚 14（\+10）/);
   assert.equal(run("servantAffinity('素心')"),4);
@@ -251,6 +253,14 @@ test('掌事全宫忠诚加 5 或 10 不叠加，不改好感；卸任后立即�
   assert.equal(run("servantEffectiveLoyalty('素心')"),14);
   run("Game.servantAssignJob('晚晴','掌事',true)");
   assert.equal(run("servantEffectiveLoyalty('素心')"),4);
+});
+test('有掌事经历的旧档宫人恢复专长，不把账目或好感当掌事专长',()=>{
+  const {run}=fixture();
+  run("Object.assign(servantOf('晚晴'),{poolId:'sv-26',skill:'账目'});Object.assign(servantOf('素心'),{poolId:'sv-27',skill:'针线'});state=normalizeState(JSON.parse(JSON.stringify(state)));");
+  assert.equal(run("servantOf('晚晴').skill"),'掌事');
+  assert.equal(run("servantOf('素心').skill"),'针线');
+  assert.equal(run("servantJobFit(servantOf('素心'),'掌事')"),true);
+  assert.equal(run("servantJobFit({skill:'账目'},'掌事')"),false);
 });
 test('守门没有专长档，旧守门本事替换但当差不变',()=>{
   const {run}=fixture();

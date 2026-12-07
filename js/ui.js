@@ -367,7 +367,7 @@ const UI={
       const roster=people.map(({id,n,sv})=>{
         const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
         const fit=servantDutyQualified({id,n,sv},job);
-        const name=n.name||id,skill=String(sv.skill||'').trim();
+        const name=n.name||id,skill=[String(sv.skill||'').trim(),sv.stewardSkill&&sv.skill!=='掌事'?'掌事':''].filter(Boolean).join('、');
         const jobs=servantJobs(sv).join('、');
         const detail=[skill?'擅'+skill:'',jobs?'现任'+jobs:'暂无差事'].filter(Boolean).join(' · ');
         const action=on?'卸任':full?'已满':'领差';
@@ -411,7 +411,7 @@ const UI={
       const full=!on&&job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap;
       return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
     }).join('');
-    const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc(sv.skill||'—')}</span></div>
+    const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc([sv.skill,sv.stewardSkill&&sv.skill!=='掌事'?'掌事':''].filter(Boolean).join('、')||'—')}</span></div>
       <div class="servant-acts">${jobBtns}</div>
       ${sv.role==='maid'?'<div class="sheet-note">贴身只留两名，照应起居、可托私事。调任不改变好感。</div>':''}`;
     const acts=`<div class="servant-acts">

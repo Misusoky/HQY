@@ -8298,14 +8298,14 @@ const WORLD_LIB = {
    好感、差事、内鬼都由前端结算，模型只演言行。 */
 const SERVANT_JOBS={
   贴身:{cap:2,skill:'',label:'贴身'},
-  掌事:{cap:1,skill:'',label:'掌事'},
+  掌事:{cap:1,skill:'掌事',label:'掌事'},
   膳食:{cap:2,skill:'膳食',label:'膳食'},
   守门:{cap:2,skill:'',label:'守门'},
   针线:{cap:1,skill:'针线',label:'针线'},
   闲差:{cap:99,skill:'',label:'闲差'}
 };
 const SERVANT_JOB_ORDER=['贴身','掌事','膳食','守门','针线','闲差'];
-const SERVANT_BOND={ordinary:20,dowry:40,disaffected:10,safeFloor:15,capable:15,head:30,privateMail:40};
+const SERVANT_BOND={ordinary:20,dowry:40,disaffected:10,safeFloor:15,capable:15,privateMail:40};
 function servantTier(v){
   const n=Number(v)||0;
   return n>=55?'死忠':n>=35?'尽心':n>=SERVANT_BOND.safeFloor?'安分':n>=SERVANT_BOND.disaffected?'敷衍':'离心';
@@ -8389,7 +8389,7 @@ function servantQuota(rank){
 function servantJobFit(sv,job){
   const def=SERVANT_JOBS[job];
   if(!def||job==='闲差')return false;
-  if(job==='掌事')return true;
+  if(job==='掌事')return sv.skill==='掌事'||sv.stewardSkill===true;
   if(job==='贴身')return sv.role==='maid';
   if(def.skill&&def.skill===sv.skill)return true;
   if(job==='膳食'&&/膳食|药理/.test(String(sv.skill||'')))return true;
@@ -8397,7 +8397,7 @@ function servantJobFit(sv,job){
 }
 const SERVANT_DUTY_INFO={
   贴身:'照应起居、帮忙递话；本宫暗查优先问贴身侍女，信得过的也可托递私信。',
-  掌事:'顺带照看本宫库房。有人在职，全宫忠诚 +5；得力掌事（好感至少 30）在职时改为 +10。卸任即失效，不改好感。',
+  掌事:'顺带照看本宫库房。有人在职，全宫忠诚 +5；擅长掌事的人在职时改为 +10。卸任即失效，不改好感。',
   膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
   守门:'无人当值时，访客照常进入剧情；有人当值就先通报，由你决定见不见。',
   针线:'由擅长针线的宫女当值时，每次手作绣品少耗 3 点精力。'
@@ -8426,7 +8426,7 @@ function servantDutyQualified(row,job,s=state){
   const {id,sv,n}=row;
   if(npcStoryExit(s,id,n)||sv.status==='已遣出')return false;
   if(job==='贴身')return sv.role==='maid'&&servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail;
-  if(job==='掌事')return servantAffinity(id,s)>=SERVANT_BOND.head;
+  if(job==='掌事')return servantJobFit(sv,job);
   if(job==='膳食')return sv.role==='maid'&&sv.skill==='膳食';
   if(job==='针线')return sv.role==='maid'&&servantJobFit(sv,job);
   return servantJobFit(sv,job);
@@ -8436,7 +8436,7 @@ function servantJobCount(job,s=state){
 }
 function stewardLoyaltyBonus(s=state){
   const active=servantRows(s).filter(({id,n,sv})=>servantHasJob(sv,'掌事')&&!npcStoryExit(s,id,n));
-  return active.some(({id})=>servantAffinity(id,s)>=SERVANT_BOND.head)?10:active.length?5:0;
+  return active.some(r=>servantDutyQualified(r,'掌事',s))?10:active.length?5:0;
 }
 function servantEffectiveLoyalty(id,s=state,bonus=stewardLoyaltyBonus(s)){
   const sv=servantOf(id,s),base=servantAffinity(id,s);
@@ -8463,6 +8463,7 @@ function servantRecord(entry,opt){
   opt=opt||{};
   const dowry=entry.role==='maid'&&opt.dowry===true;
   return {poolId:entry.id,role:entry.role,job:opt.job||'闲差',skill:entry.skill==='守门'?'照应':entry.skill,
+    ...(entry.stewardSkill?{stewardSkill:true}:{}),
     ...(dowry?{dowry:true}:{}),origin:dowry?'从府中随你入宫的陪嫁侍女':entry.origin,lore:0,warn:'',mood:'',
     story:dowry?`入宫前已在你身边侍奉，最熟的是${entry.skill||'照应起居'}。她也有自己在意的人和事。`:entry.story,
     want:entry.want,fear:entry.fear,secret:dowry?'入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。':entry.secret,
@@ -8565,6 +8566,8 @@ function ensureServants(s){
     sv.role=sv.role||(/太监/.test(n.rank||'')?'eunuch':(/嬷嬷|姑姑/.test(n.rank||'')?'matron':'maid'));
     servantWriteJobs(sv,servantJobs(sv));
     if(sv.skill==='守门')sv.skill='照应';
+    if(sv.poolId==='sv-26'&&sv.skill==='账目')sv.skill='掌事';
+    if(sv.poolId==='sv-27'&&sv.skill==='针线')sv.stewardSkill=true;
     sv.lore=Math.max(0,Math.min(3,Math.round(Number(sv.lore)||0)));
     if(sv.mole&&typeof sv.mole!=='object')sv.mole=null;
     if(sv.status!=='已遣出')sv.status='在册';

@@ -4617,7 +4617,7 @@ const Game={
     const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
       '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
     try{
-      const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560});
+      const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560,storyCheck:'proxy'});
       if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
       const p=parsePayload(raw), v=p.proxyReport;
       this.finishProxyGift(entry,{...v,narrative:p.narrative},{finalReply:true});
@@ -4789,6 +4789,7 @@ const Game={
     if(endReq&&sceneCtx?.maid)msg+='\n【代送独立落账】对照整场原话：明确托本宫宫人转交行囊中的具体物件、且宫人本人已明确接手，返回 proxyTransfer:{status:"accepted",target:"确切收件人",quote:"宫人已经说出或做出的原话"}。只笼统答应、仅看看、拒绝或撤回不算；已经当场登记的不要另建通用待办。';
 
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
+    if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
       {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。不得输出状态变更或发奖励。'},
@@ -5429,7 +5430,7 @@ const Game={
       SCENE_REPLY_PAIR_RULE].join('\n');
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
-      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1000,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
+      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1000,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:msg}]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
       const p=parseCourtIntelPayload(raw);
       const parts=courtIntelWitnessParts(p.scene,speaker);
