@@ -402,21 +402,54 @@ function heqinRecordCharter(s,proof){
   const route=s?.openingRoute;
   if(route?.id!=='heqin'||!proof||route.letterRulesSubmitted)return false;
   route.letterRulesSubmitted={turn:Number(s.turn)||0,proof:String(proof).slice(0,120)};
+  heqinLogCharter(s,'submitted');
+  return true;
+}
+function heqinLogCharter(s,step){
+  const record=step==='approved'?s.openingRoute?.letterRulesApproved:s.openingRoute?.letterRulesSubmitted;
+  if(!record)return;
+  const id=HEQIN_LETTER_ID+'-'+step;
+  const prefix=HEQIN_LETTER_TITLE+(step==='approved'?'已获准施行。':'已呈交御前。');
+  if(!Array.isArray(s.chronicle))s.chronicle=[];
+  const old=s.chronicle.find(e=>e?.id===id||
+    (step==='submitted'?/^雁国家书递送章程已呈交/:/^雁国家书递送章程已获准施行/).test(typeof e==='string'?e:e?.text));
+  if(old){if(typeof old==='object')old.id=id;return;}
+  const time=s.time&&record.turn===s.turn?fmtTime(s.time):'第'+xunNoOf(record.turn)+'旬';
+  s.chronicle.push({id,time,text:prefix+String(record.proof||'').slice(0,120)});
+  if(s.chronicle.length>160)s.chronicle=s.chronicle.slice(-160);
+}
+function heqinCharterApproval(text,{bound=false,emperor=false}={}){
+  const t=String(text||'').trim();
+  if(!t||!heqinCharterTask(t,{openingRoute:{id:'heqin'}})&&!bound)return '';
+  if(/[？?]|听说|据说|传闻|不准|未准|没准|未批|没批|尚待|再议|若|如果|倘/.test(t))return '';
+  if(emperor&&/(?:朕)(?:已|已经|便|就)?(?:准了|准行|准你照此办理|批了)|(?:照此|照这份章程|按此|就照原章程)(?:办理|办|施行)/u.test(t))return t.slice(0,120);
+  if(!emperor&&/(?:陛下|皇上|皇帝|御前).{0,14}(?:准行|已准|亲批照准|批了照办)|(?:章程|规程).{0,10}(?:已获准施行|已奉旨施行)/.test(t))return t.slice(0,120);
+  return '';
+}
+function heqinRecordCharterApproval(s,proof){
+  if(s?.openingRoute?.id!=='heqin'||!proof||s.openingRoute.letterRulesApproved)return false;
+  heqinRecordCharter(s,proof);
+  s.openingRoute.letterRulesApproved={turn:Number(s.turn)||0,proof:String(proof).slice(0,120)};
+  heqinLogCharter(s,'approved');
   return true;
 }
 function heqinObserveCharter(s,report,lines=[],act=null){
-  if(s?.openingRoute?.id!=='heqin'||s.openingRoute.letterRulesSubmitted)return '';
+  if(s?.openingRoute?.id!=='heqin'||s.openingRoute.letterRulesApproved)return '';
   const bound=heqinCharterTask(act,s)||false;
   const entries=[...lines.filter(l=>l?.who==='npc'||l?.who==='narr').map(l=>({
     text:l.text,emp:l.who==='npc'&&isEmperorInSave(s,canonicalSceneWho(l.name)||l.name)
   })),{text:report,emp:false}];
+  let result='';
   for(const row of entries){
+    const sameUtterance=bound||heqinCharterTask(row.text,s);
     for(const line of String(row.text||'').split(/(?<=[。！？；\n])/u)){
       const proof=heqinCharterSubmission(line,{bound,emperor:row.emp});
-      if(proof&&heqinRecordCharter(s,proof))return proof;
+      if(proof&&heqinRecordCharter(s,proof))result=proof;
+      const approval=heqinCharterApproval(line,{bound:sameUtterance,emperor:row.emp});
+      if(approval&&heqinRecordCharterApproval(s,approval))result=approval;
     }
   }
-  return '';
+  return result;
 }
 function heqinClearSubmittedCharter(s){
   if(!s?.openingRoute?.letterRulesSubmitted)return;
@@ -541,7 +574,14 @@ function repairHeqinPending(s){
       if(heqinRecordCharter(s,heqinCharterSubmission(fact,{bound:raw?.bound===true})||(done&&fact)))break;
     }
   }
-  if(s.openingRoute.letterRulesSubmitted){heqinClearSubmittedCharter(s);return;}
+  if(!s.openingRoute.letterRulesApproved){
+    const old=(s.chronicle||[]).map(x=>x?.text||x).find(t=>heqinCharterApproval(t));
+    if(old)heqinRecordCharterApproval(s,old);
+  }
+  if(s.openingRoute.letterRulesSubmitted){
+    heqinLogCharter(s,'submitted');heqinLogCharter(s,'approved');
+    heqinClearSubmittedCharter(s);return;
+  }
   const originals=rows.filter(x=>x.id===HEQIN_LETTER_ID||heqinPendingMatches(pendText(x),s));
   if(!originals.length)return;
   const main=originals.find(x=>x.id===HEQIN_LETTER_ID)||originals.find(x=>x.work)||originals[0];

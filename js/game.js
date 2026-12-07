@@ -374,7 +374,7 @@ function applyPatch(patch,castSet){
       const {heirs,...world}=patch[key];
       patch[key]=world;
     }
-    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute|chronicle)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
@@ -1002,7 +1002,7 @@ function finalize(payload,meta){
     }
     if(!payload.hasEvent&&!sceneCtx&&state?.openingRoute?.id==='heqin'){
       const submitted=heqinObserveCharter(state,payload.narrative,[],pendingAct);
-      if(submitted){heqinClearSubmittedCharter(state);chronicleAdd('雁国家书递送章程已呈交。'+submitted);}
+      if(submitted)heqinClearSubmittedCharter(state);
     }
     if(intrv){ // 插手派系争斗：前端落账（帮的一边大幅加、对面减，实力此消彼长）
       let ivCh=[];
@@ -5208,10 +5208,9 @@ const Game={
     if(state?.openingRoute?.id==='heqin'){
       const submitted=heqinObserveCharter(state,p.narrative,sceneCtx?.lines,sceneCtx?.pendingWork);
       if(submitted){
-        chronicleAdd('雁国家书递送章程已呈交。'+submitted);
         // 若正从待办办理，让该轮的结算先消费真实交物和精力，再清同名旧待办。
         if(!sceneCtx?.pendingWork||!heqinCharterTask(sceneCtx.pendingWork,state))heqinClearSubmittedCharter(state);
-        this.bubble('sys','','雁国家书递送章程已呈交，不必再拟。');
+        this.bubble('sys','',state.openingRoute.letterRulesApproved?'大事记：雁国家书递送章程已获准施行。':'大事记：雁国家书递送章程已呈交，不必再拟。');
       }
     }
     this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeMeeting);

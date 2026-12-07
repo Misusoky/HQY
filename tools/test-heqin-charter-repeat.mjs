@@ -79,3 +79,24 @@ test('不凭写完、答应、猜测或转述冒认呈交',()=>{
   }
   assert.equal(run(`heqinObserveCharter(state,'',[{who:'quote',name:'皇帝',text:'这份家书章程朕已经收下了。'}])`),'');
 });
+
+test('呈交和准行各记一条；隔年仍了解，不再凭空说没点头',()=>{
+  const {run}=fixture();
+  run(`heqinObserveCharter(state,'',[{who:'npc',name:'皇帝',text:'雁国家书递送章程，朕已经收下了。'}]);
+    heqinObserveCharter(state,'',[{who:'npc',name:'皇帝',text:'朕还在看，改日再议。'}]);`);
+  assert.equal(run('state.openingRoute.letterRulesApproved'),undefined);
+  run(`heqinObserveCharter(state,'',[{who:'npc',name:'皇帝',text:'雁国家书递送章程，朕准了。照此办理。'}]);
+    repairHeqinPending(state);repairHeqinPending(state);state.turn=81;`);
+  assert.equal(run("state.chronicle.filter(e=>e.id?.startsWith('heqin-letter-rules')).length"),2);
+  assert.match(run('heqinRouteBrief(state)'),/皇帝已准行/);
+  assert.match(run("chronicleContinuity(state,'雁国家书')"),/获准施行/);
+});
+
+test('大事记提取更早的相关结果，不翻近期杂事；新话题没有必要提旧章程',()=>{
+  const {run}=fixture();
+  run(`state.chronicle=[{time:'早前',text:'「入系邀请」办结。沈贵人已入系。'},...Array.from({length:25},(_,i)=>({text:'小厨房做了一份点心'+i}))];`);
+  assert.match(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/早前：.*已入系/);
+  assert.doesNotMatch(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/小厨房/);
+  assert.equal(run("chronicleContinuity(state,'赏花')"),'');
+  assert.match(run("SCENE_RULES"),/只一句.*是……，还是…….*不是……，而是……/);
+});
