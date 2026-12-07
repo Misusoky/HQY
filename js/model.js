@@ -266,22 +266,40 @@ const HEQIN_ROUTE_PROMPT=[
   '【专属剧情·战败国公主】这份路线规则覆盖世界书与通用提示词里的选秀出身；其他世界与结算规则不变。',
   '主控是雁国王室公主闻人令仪。雁国战败但并未亡国；两国议和后，她以和亲入宫，初为正三品妃，赐独立封号「宁」，独居正殿，未参加选秀。「宁」寓两国暂宁。旧称「宁妃」只指初封，当前称谓、位份和宫邸以存档为准；晋位不改封号。',
   '妃位是和约与礼制，不等于恩宠、信任、亲密或臣服。皇帝在人前以礼相待，私下可欣赏、怀疑、试探或守约；只随见闻、行动、性情与已发生的相处逐步发展，不能替主控决定感情。',
-  '承接大婚夜怎样处理雁国家书及实际承诺，不得重演开场、替帝补出未许的诺。家书与国书的递送是持续线索，不必每场强牵；不得凭空改和约、灭雁国、改写位份或替主控表态。',
+  '承接大婚夜怎样处理雁国家书及实际承诺，不得重演开场、替帝补出未许的诺。家书与国书只是这条路线的背景；只有玩家主动提到、眼前确有新来信或本场正在处理它时才接；不得凭空改和约、灭雁国、改写位份或替主控表态。',
 ].join('\n');
 function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
   const reply=Object.hasOwn(HEQIN_OPENING_CHOICES,r.reply)?HEQIN_OPENING_CHOICES[r.reply]:null;
   const charter=r.letterRulesSubmitted;
-  if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交，不再让皇帝或旁人要求重写、重呈、催交这份章程，不把它写成新剧情、待办、安排或选项。旧事可回忆；新家书的内容或传递照常，不等同于重新拟章程。';
+  if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交'+
+    (r.letterRulesApproved?'，皇帝已准行。已有明文记载才沿用细则；不能改口说未曾点头。':'。呈交不等于御批；不主动拿「朕还没点头」另起一轮催办。玩家主动询问时可明确回一次结果。')+
+    '任何场合都不重演初拟、重呈或逼问「照办还是改」，不再发同名新任务。新来信仍照常处理；没有新来信、实际变故或玩家询问，不主动拿家书开话头。';
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');
 }
+function chronicleContinuity(s,focus='',who=''){
+  const log=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
+  const seen=new Set(),related=[],major=[];
+  for(const e of log.slice().reverse()){
+    const text=String(e?.text||(typeof e==='string'?e:'')).trim().slice(0,150);
+    if(seen.has(text)||!/(?:已呈交|获准施行|办结|结案|和约|盟约|晋位|诞下|入了.{1,20}系|自立一系|被废|薨逝|冷宫|暴毙)/.test(text))continue;
+    seen.add(text);
+    const line=(e?.time?String(e.time).slice(0,32)+'：':'')+text;
+    if(tokens.some(w=>text.includes(w)))related.push(line);
+    else if(/和约|盟约|晋位|诞下|入了.{1,20}系|自立一系|被废|薨逝|冷宫|暴毙/.test(text))major.push(line);
+  }
+  const rows=[...related.slice(0,4),...major.slice(0,2)].slice(0,5);
+  return rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'';
+}
+const NO_DIALOGUE_TICS='【台词反例】避开「只一句／朕只问一句」「是……，还是……」「不是……，而是……」这类模板，尤其别用它们开场、强行二选一或把说过的事换种句式再问。说清决定、顾虑或下一步。反例：「朕只问一句，是照办，还是改？」若确已准行，改写成「照原章程发。信到了，别误了给你母亲回信。」仅示范说法，不能照抄或杜撰事实。';
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
   const compact=compactState(state,focusMsg);
   const sisterId=state.familyHouse?.sister;
-  const sys=buildStaticSystem(kind)+heqinRouteBrief(state)
+  const sys=buildStaticSystem(kind)+'\n'+NO_DIALOGUE_TICS+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)+courtAftermathBrief(state)
@@ -389,7 +407,7 @@ function buildSettleSystem(){
 }
 function buildSettleMessages(userMsg){
   const emperorScene=emperorInScene();
-  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)
+  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)+chronicleContinuity(state,userMsg,sceneCtx?.who)
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state))
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
@@ -404,6 +422,7 @@ function buildSettleMessages(userMsg){
 }
 /* 对话和互动共用本场信息、气泡格式与接话规则，各自说明哪些结果要当场记账。 */
 const SCENE_RULES=[
+NO_DIALOGUE_TICS,
 '你是文字游戏《带着系统去宫斗》的主持人，现在只演场上人物对玩家这一步的反应。只输出 JSON。',
 '【文风】严格按上文《叙事文风》写，尤其「去 AI 味」与「对话气泡」两节；只写场上人物的话与关键动作，谁开口就写谁。',
 '【性情】本场信息里 npc.act 是此人的说话方式、惯用手段与雷区，照它写：人物的性情从她怎么称呼对方、答得多直、愿意说哪一部分、有什么取舍里体现。同一句话落在不同性情的人身上，反应应当不同。性情还须与交情合力：骄矜、孤傲、清傲、好胜的人对生人与低位者是打量、居高临下、不给台阶，对知己才卸三分锋芒；温厚、柔婉者拒绝人也留余地；结怨者连客气都省。好感越低，同一句话越冷、越硬、越短；傲不是失礼的借口，位份礼数在，但分寸之内句句带刺。',
@@ -517,7 +536,7 @@ function buildSceneSystem(who,interaction=false){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
-  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
+  return STYLE_CORE+'\n\n'+SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
