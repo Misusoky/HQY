@@ -383,6 +383,11 @@ const UI={
       return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
     }).join('');
   },
+  npcTastesHtml(id){
+    const known=knownNpcTastes(state,id);
+    return known.length?known.map(({label,value})=>`<div class="rowline"><span class="rk">${esc(label)}</span><span class="rv">${esc(value)}</span></div>`).join('')
+      :'<div class="sheet-note">尚未得知。</div>';
+  },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
@@ -430,6 +435,7 @@ const UI={
     const backLabel=this.sheetStack.at(-1)==='差事安排'?'返回差事安排':'返回宫人';
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ ${backLabel}</button><div class="npcbody">
       ${section('overview','概况',overview)}
+      ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
       ${section('lore','来历',lore)}
@@ -2673,6 +2679,7 @@ const UI={
         ${exit?'':this.npcSkillsSection(id,n)}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
+      ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;

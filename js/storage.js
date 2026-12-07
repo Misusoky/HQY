@@ -459,6 +459,7 @@ function normalizeState(s){
   hospitalState(s);
   if(!s.pregnancy)s.pending=s.pending.filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
   backfillAvatars(s);
+  initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   return s;
 }

@@ -10508,6 +10508,94 @@ function applyOutsiderOpening(parts,cur,outsider){ // 通报的那一两句仍�
   }
   return gaveOut;
 }
+// 喜好由前端生成；discovered 只记主控亲耳听到的类别，不由模型写档。
+const NPC_TASTE_POOLS={
+  food:['桂花糕','松子酥','莲子羹','山药糕','蜂蜜饮','杏仁酪','梅子汤','栗子糕','芝麻糊','豆沙酥','桂圆羹','茶汤'],
+  color:['胭脂红','月白','黛青','浅紫','竹青','杏黄','赭红','烟灰','藕粉','靛蓝','石榴红','松花绿'],
+  style:['清雅简素','疏朗留白','浓丽繁密','端正对称','朴拙古意','轻巧灵动','温润柔和','明快利落']
+};
+const NPC_TASTE_LABEL={food:'食物',color:'颜色',style:'风格'};
+const NPC_TASTE_TOPICS={
+  food:/吃食|点心|口味|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|桂花糕|松子酥|莲子羹|山药糕|蜂蜜饮|杏仁酪|梅子汤|栗子糕|芝麻糊|豆沙酥|桂圆羹|茶汤/u,
+  color:/颜色|色调|配色|什么色|偏(?:红|青|紫|白|绿)|染色|胭脂红|月白|黛青|浅紫|竹青|杏黄|赭红|烟灰|藕粉|靛蓝|石榴红|松花绿/u,
+  style:/风格|式样|样式|花样|纹样|审美|摆设|陈设|画风|素净|繁复|清雅|留白|端正|古意|灵动|明快/u
+};
+function npcTasteKey(s,who){
+  const w=String(who||'').trim();
+  if(!w||w===s?.protagonist?.name||Object.hasOwn(Object.prototype,w)||w==='@emperor')return '';
+  if(isEmperorInSave(s,w))return '@emperor';
+  if(Object.hasOwn(s?.npcs||{},w))return w;
+  return Object.keys(s?.npcs||{}).find(id=>{
+    const n=s.npcs[id];
+    return n&&(n.name===w||n.realName===w||(n.lifeArc?.rankChanged&&npcLifeName(id,s)===w));
+  })||'';
+}
+function npcTasteIndex(seed,size){
+  let h=2166136261;
+  for(const ch of seed)h=Math.imul(h^ch.codePointAt(0),16777619);
+  return (h>>>0)%size;
+}
+function npcTasteOf(s,who){
+  const key=npcTasteKey(s,who);
+  if(!key)return null;
+  if(!s.npcTastes||typeof s.npcTastes!=='object'||Array.isArray(s.npcTastes))s.npcTastes={};
+  const prev=Object.hasOwn(s.npcTastes,key)?s.npcTastes[key]:null;
+  const seed=[s.protagonist?.name,s.world?.emperor?.name,key,s.npcs?.[key]?.realName].join('|');
+  if(prev&&Array.isArray(prev.discovered)&&Object.keys(NPC_TASTE_POOLS).every(k=>NPC_TASTE_POOLS[k].includes(prev.values?.[k])))return prev;
+  const values=Object.fromEntries(Object.entries(NPC_TASTE_POOLS).map(([k,pool])=>[k,pool.includes(prev?.values?.[k])?prev.values[k]:pool[npcTasteIndex(seed+'|'+k,pool.length)]]));
+  const discovered=Array.isArray(prev?.discovered)?Object.keys(values).filter(k=>values[k]===prev?.values?.[k]&&prev.discovered.includes(k)):[];
+  return s.npcTastes[key]={values,discovered};
+}
+function initNpcTastes(s){
+  if(!s)return;
+  for(const id of Object.keys(s.npcs||{}))npcTasteOf(s,id);
+  if(s.world?.emperor||Object.keys(s.relationships||{}).some(id=>isEmperorInSave(s,id)))npcTasteOf(s,'皇帝');
+}
+function knownNpcTastes(s,who){
+  const key=npcTasteKey(s,who);
+  const row=key&&s?.npcTastes?.[key];
+  return Object.entries(NPC_TASTE_LABEL).flatMap(([id,label])=>row?.discovered?.includes?.(id)&&NPC_TASTE_POOLS[id].includes(row?.values?.[id])
+    ?[{id,label,value:row.values[id]}]:[]);
+}
+function learnNpcTastes(s,who,speech){
+  const key=npcTasteKey(s,who);
+  if(!key||!Array.isArray(speech)||!speech.length||npcStoryExit(s,who))return [];
+  const row=npcTasteOf(s,who);
+  if(!row)return [];
+  const out=[];
+  for(const [id,value] of Object.entries(row.values)){
+    if(!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id))continue;
+    // 只读本人的直接对白。去掉括号动作及二层引语，防止旁白、转述或问句把喜好坐实。
+    const told=speech.some(raw=>String(raw||'').trim().replace(/^[「『“"]([\s\S]*)[」』”"]$/u,'$1')
+      .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/gu,q=>q.slice(1,-1)===value?value:'')
+      .split(/(?<=[。！？；!?;])/u).some(sentence=>{
+        if(!sentence.includes(value)||/[？?]|(?:听说|据说|你说过|人说|曾说|她说|他说|我说过|替人|并不|不太|不怎么|不是|不爱|不喜|不喜欢|不偏好|不钟意|不惯|不大|未必|如果|倘若|假若|若是)/u.test(sentence))return false;
+        const first='(?:^|[，、：:；\\s])(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|臣|卑职|小的)(?:自个儿|自己|平日|一向|素来|从小|向来|平素|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|这些年|打小|对|、|，|\\s){0,8}';
+        const taste='(?:爱|喜欢|喜爱|喜|偏爱|偏好|钟爱|钟意|合心意|合胃口|中意)';
+        return new RegExp(first+taste+'(?:吃|喝|用|穿|看|的是|着|那种|这种|一点|、|，|\\s){0,5}'+value,'u').test(sentence.trim());
+      }));
+    if(told){row.discovered.push(id);out.push({id,label:NPC_TASTE_LABEL[id],value});}
+  }
+  return out;
+}
+function npcTasteSceneCue(s,who,line,item=null){
+  const t=String(line||'').trim(),key=npcTasteKey(s,who);
+  if(!key||!t||npcStoryExit(s,who))return '';
+  const asks=/偏好|喜好|(?:喜欢|爱|偏爱|中意|钟意).{0,4}(?:什么|哪|哪样|哪些)|(?:平日|素日|平素|往常|你).{0,6}(?:爱吃|爱喝)|(?:你|姐姐|妹妹|陛下).{0,8}(?:可|是否|会|也)?喜欢/u.test(t);
+  const foodItem=item&&(item.cook||itemKindOf(item)==='food');
+  const row=npcTasteOf(s,who);
+  const relevant=Object.keys(NPC_TASTE_POOLS).filter(k=>NPC_TASTE_TOPICS[k].test(t)||(k==='food'&&foodItem));
+  const id=relevant.find(k=>!row.discovered.includes(k))||relevant[0]||(asks?Object.keys(row.values).find(k=>!row.discovered.includes(k))||'food':'');
+  if(!id)return '';
+  const value=row.values[id],known=row.discovered.includes(id);
+  const sameFood=foodItem&&String(item.name||'').includes(value);
+  return '\n【本人喜好｜仅'+(key==='@emperor'?'皇帝':key)+'知道】'+NPC_TASTE_LABEL[id]+'：'+value+'。主控'+(known?'已得知':'尚未得知')+'。'+
+    (asks?'玩家若在打听此项，这是普通喜好，日常交谈可直接答；若当下敌对或不便才明说不答。愿透露就用本人 say 自然说一句肯定句，自称后用「喜欢／偏爱」接准确喜好，不以反问代答。':
+      '只有当前实物或闲聊确实接得上才偶尔顺势透露；不打断别的事、不罗列属性。透露时由本人以 say 说一句自称加「喜欢／偏爱」与准确名目。')+
+    (sameFood?(known?'这次拿出的吃食正合口味；若实际请尝或赠予，可让本人自然认出主控记得这口，不把展示当收下。':'这次拿出的吃食正合口味；若实际尝到可自然回应，不得说主控早知道。'):'')+
+    '不改写这项喜好，不代替该人发言，不凭喜好自动决定收礼或加数值。';
+}
+
 function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册的人物并归一到称谓 id；认不出返回 ''
   const w=String(who||'').trim();
   if(isPlaceholderWho(w))return '';

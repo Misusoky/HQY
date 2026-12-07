@@ -378,7 +378,7 @@ function applyPatch(patch,castSet){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -3459,6 +3459,12 @@ const Game={
       wrap.className='msg '+side;wrap.appendChild(b);
     }
     body.appendChild(wrap);
+    if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation){
+      const speech=Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text];
+      for(const pref of learnNpcTastes(state,name,speech)){
+        this.bubble('sys','','已得知'+(isEmperorInSave(state,name)?'皇帝':dispName(npcTasteKey(state,name)))+'的喜好：'+pref.value);
+      }
+    }
     body.scrollTop=body.scrollHeight;
     return wrap;
   },
@@ -4725,6 +4731,10 @@ const Game={
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const incenseAnswer=!endReq&&!gift&&!perf&&msg.includes('【迷魂香·追问】')?sceneCtx?.incense:null;
     lastRequest={type:'sc',msg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
+    if(!endReq&&sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.intrigue&&!perf){
+      const target=gift?.who||sceneCtx.wantWho||sceneCtx.who;
+      msg+=npcTasteSceneCue(state,target,gift?.intentText||choice,gift?.item||pendingGift?.item);
+    }
     if(!endReq)msg+='\n【接话由玩家自选】本轮只演 NPC 与客观场面；不要替玩家写台词。options 返回空数组，不为主控生成预设接话。';
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
     const proxyEntries=taskReview?(state.pending||[]).filter(x=>x.proxyGift&&taskReview.some(l=>l.type==='say'&&
