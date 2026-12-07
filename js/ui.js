@@ -874,11 +874,13 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
   courtIntelHtml(){
-    const rows=courtIntelRows().slice().reverse().sort((a,b)=>Number(!!a.closed)-Number(!!b.closed));
-    return '<div class="sec"><div class="sec-cap">情报 · '+rows.length+'</div>'+
-      (rows.map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
+    const rows=courtIntelRows().slice().reverse(),active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
+    const render=r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
-        <span class="cnt">${r.closed?'已查结':r.found.length?'可续查':'未查'}</span></button>`).join('')||'<div class="sheet-note">暂无情报。</div>')+'</div>';
+        <span class="cnt">${r.closed?'已查结':r.archived?'已搁置':r.found.length?'可续查':'未查'}</span></button>`;
+    return '<div class="sec"><div class="sec-cap">待查情报 · '+active.length+'</div>'+
+      (active.map(render).join('')||'<div class="sheet-note">暂无待查情报。</div>')+'</div>'+
+      (archived.length?`<details class="sec"><summary class="sec-cap">已归档 · ${archived.length}</summary>${archived.map(render).join('')}</details>`:'');
   },
   sheetCourtIntel(id){
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
@@ -887,13 +889,14 @@ const UI={
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
       if(r.found.includes(step.id))return `<div class="sheet-note">${privateSpy?'暗查所得':name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
-      if(r.closed)return '';
+      if(r.closed||r.archived)return '';
       if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
       const ok=!!inquiry;
       return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
     }).join('');
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
-      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>`;
+      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>
+      ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
   },
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));

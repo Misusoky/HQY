@@ -637,7 +637,13 @@ function dispName(who){ // 人物索引不随册命改动，当前称谓用于�
 const COURT_INTEL_TRIVIAL=[
   {report:'散席后，她私下拦住一名宫女；第二日那人便换了差事。',quote:'那宫女说，是她自己求换差，好就近照看病中的姊姊。',level:0},
   {report:'她为一枝断掉的梅花当众斥责当值宫人，但那宫人进殿时花枝已经折了。',quote:'当值宫人拿来了折枝时的交接字条。她进殿前，花枝已折；那位娘娘看过字条，还是当众斥责了她。',level:1},
-  {report:'她撤了原先管女学的宫人，换上了身边的亲信；被撤的人至今不知道缘由。',quote:'被撤的人给我看了那天留下的两份差事单。同一件差事，交接时写的是办妥，撤她时却改成了失职。',level:2}
+  {report:'她撤了原先管女学的宫人，换上了身边的亲信；被撤的人至今不知道缘由。',quote:'被撤的人给我看了那天留下的两份差事单。同一件差事，交接时写的是办妥，撤她时却改成了失职。',level:2},
+  {kind:'邀约',report:'递往画室的帖子退回了，来人说是那位娘娘替收帖的人回绝的。',quote:'递帖的宫人问过收帖人，她根本没见到帖子。那位娘娘在回话上署的是收帖人的名字。',level:1},
+  {kind:'赏赐',report:'宴上赏下的绢花次日出现在一个宫人手里，原得赏的人却说丢了。',quote:'领赏的人亲口告诉我，绢花是她自个儿给小宫女的，怕人笑她不珍重御赐才说丢了。',level:0},
+  {kind:'宴席',report:'有位妃嫔赴宴时找不到座位。领座的宫人说名单昨夜被人换过。',quote:'领座的人拿了原册来。添改座次的字是那位娘娘写的，她还亲口吩咐说是对方告了病。',level:1},
+  {kind:'衣饰',report:'两宫用了相同的披帛花样。一边闹着要去问尚衣局。',quote:'尚衣局把两家的样子都拿出来了，两幅画稿描的是当旬同一张公用底样，交稿也只差半日。',level:0},
+  {kind:'人情',report:'替人递药钱的宫人被拦在廊下，后来托她递银子的人却收到了谢信。',quote:'收银子的人说，银子是那位娘娘截走再亲自送的，谢信也是她让人代写的。',level:1},
+  {kind:'口风',report:'一场私下的谈话，第二天成了宫道上的笑话，连原话的停顿都有人学。',quote:'值夜人亲耳听见那位娘娘在小宴上逐句学话；传出来的那句刻薄话，原先那人没有说过。',level:1}
 ];
 const COURT_LEVERAGE_GOALS={
   1:'给她点难堪',
@@ -658,7 +664,7 @@ function recordSpyIntel(id,text,authored=null){
   if(timelineTextKey(report)===timelineTextKey(spy.intelFact||''))return null;
   const steps=[{id:'answer',quote:authored?.quote||'暂时没有找到能把这件事坐实的人证或凭据。'}];
   if(authored?.level===2)steps.push({id:'corroborate',quote:'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。'});
-  const row=addCourtIntel({id:'intel-'+id+'-'+turn,title:dispName(id)+' · 眼线情报',report,source:'spy',suspect:id,
+  const row=addCourtIntel({id:'intel-'+id+'-'+turn,title:dispName(id)+' · '+(authored?.kind||'眼线情报'),report,source:'spy',suspect:id,
     level:Math.min(2,authored?.level||0),steps});
   if(row){spy.lastIntel=turn;spy.intelFact=report}
   return row;
@@ -683,6 +689,20 @@ function courtSpyIntelQuote(step){
   return legacy>=0?COURT_INTEL_TRIVIAL[legacy].quote:
     step.id==='corroborate'?'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。':
     step.quote==='你问的这桩事，我没有别的话可证实。'?'暂时没有找到能把这件事坐实的人证或凭据。':step.quote;
+}
+function courtIntelQuestion(row,step){
+  if(!row||!step)return '';
+  if(row.source==='spy')return step.id==='corroborate'?'另找经手的人核过没有？两边的说法哪里对得上，哪里对不上？':
+    '你亲自问过谁？把这件事查到的结果告诉我。若已查过、仍没有凭据，也直说。';
+  return step.id==='letter'?'听说她曾托你收着一封信。若有什么难处，你只管先说。':
+    '她出事以后，你曾被单独叫去回话。当时你亲耳听见了什么？';
+}
+function courtIntelNoEvidence(row,step,parts){
+  if(row?.source!=='spy'||row.level||step?.id!=='answer')return false;
+  return parts.some(p=>p.type==='say'&&p.who===step.who&&String(p.text||'').split(/(?<=[。！；？])/u).some(t=>
+    !/[？?]|(?:如果|若是|倘若|等我|打算|回头|改日|还没查|尚未查|没来得及)/.test(t)&&
+    /(?:问|查|核对|走访|打听)(?:了|过|遍|清了|清楚了)/.test(t)&&
+    /(?:没有|没找到|没查到|未找到|未见|没发现|未查出|找不到).{0,22}(?:证据|凭据|人证|旁证|异常|不妥|破绽|出入|能证实)/.test(t)));
 }
 function courtCasePublicBrief(s=state){
   const arc=s.npcLife?.rivalCase;
@@ -859,7 +879,7 @@ function verifyCourtTestimony(row,step,report,spoken,contextual=false){
   return true;
 }
 function courtIntelEvidenceText(row,step){
-  if(row.source==='spy')return courtSpyIntelQuote(step);
+  if(row.source==='spy')return row.findings?.[step.id]||courtSpyIntelQuote(step);
   return row.id==='rival-court-case'&&step.id==='letter'?step.quote.replace('身边人的去留相逼','身边人相逼'):step.quote;
 }
 function grantCourtLeverage(row){

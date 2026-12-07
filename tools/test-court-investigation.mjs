@@ -299,3 +299,39 @@ test('有把柄的暗查不能靠模糊回报跳过取证，已说出确切底�
   assert.equal(run("verdict('娘娘，奴婢问过了。她说这事可疑。')"),'');
   assert.equal(run("verdict('（低声）娘娘，问清了。'+step.quote)"),'confirmed');
 });
+
+test('情报问法只填草稿，查无实据自动归档；拒绝或没去查不能领证',async()=>{
+  const run=fixture();
+  run(`state.servantIds=['青禾'];state.npcs.青禾={name:'青禾',rank:'宫女',servant:{role:'maid',job:'贴身'}};
+    var row=addCourtIntel({id:'unproven',title:'待核对',report:'帖子没有送到',suspect:'王贵妃',source:'spy',level:0,steps:[{id:'answer',quote:'暂时没有找到能把这件事坐实的人证或凭据。'}]});
+    phase='FOCUS_SELECT';Game.openCourtIntel('unproven','answer');
+    var input=document.querySelector('#chatInput');input.value='自己写的话';Game.draftCourtQuestion();`);
+  assert.equal(run('input.value'),'自己写的话');
+  run("input.value='';Game.draftCourtQuestion()");
+  assert.match(run('input.value'),/你亲自问过谁/);
+  assert.equal(run('row.found.length'),0);
+  run(`var spoken='还没查，娘娘。';callModel=async()=>JSON.stringify({narrative:'',scene:{who:'青禾',parts:[{type:'say',who:'青禾',text:spoken}]}})`);
+  await run("Game.requestCourtIntel(input.value)");
+  assert.equal(run('Boolean(row.closed)'),false);
+  run("spoken='奴婢问过值夜的两人，没找到凭据。'");
+  await run("Game.requestCourtIntel(input.value)");
+  assert.equal(run('row.closed'),true);
+  assert.match(run("UI.sheetCourtIntel('unproven')"),/问过值夜的两人/);
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.match(run("UI.courtIntelHtml()"),/待查情报 · 0[\s\S]*<details class="sec"><summary class="sec-cap">已归档 · 1/);
+});
+
+test('搁置可恢复，不冒充查结或奖励；新增可调查情报不都围着差事转',()=>{
+  const run=fixture();
+  run(`UI.sheetBack=()=>{};
+    addCourtIntel({id:'shelve',title:'搁置这条',source:'spy',report:'线索',steps:[]});phase='FOCUS_SELECT';
+    Game.shelveCourtIntel('shelve');`);
+  assert.match(run('UI.courtIntelHtml()'),/待查情报 · 0[\s\S]*已搁置/);
+  assert.match(run("UI.sheetCourtIntel('shelve')"),/恢复追查/);
+  assert.equal(run("Boolean(courtIntelById('shelve').closed)"),false);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run("Game.shelveCourtIntel('shelve')");
+  assert.match(run('UI.courtIntelHtml()'),/待查情报 · 1/);
+  assert.equal(run('new Set(COURT_INTEL_TRIVIAL.filter(x=>x.kind).map(x=>x.kind)).size'),6);
+  assert.ok(run('COURT_INTEL_TRIVIAL.filter(x=>x.kind).every(x=>x.report&&x.quote&&x.level<=1)'));
+});

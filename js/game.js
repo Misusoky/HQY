@@ -148,7 +148,8 @@ function settleNpcSpyLeads(){
     // 先试本旬已交过的真实见闻。无可用线索时，落一件独立的、眼线亲见的宫中小事，不碰人物主线或数值。
     if(spy.lastReport===turn&&bookNpcSpyIntel(id,spy.lastText))continue;
     const series=Number(spy.privateLeadCount)||0;
-    const incident=COURT_INTEL_TRIVIAL[series%COURT_INTEL_TRIVIAL.length];
+    const seed=Array.from(id).reduce((n,ch)=>(n*31+ch.codePointAt(0))%COURT_INTEL_TRIVIAL.length,0);
+    const incident=COURT_INTEL_TRIVIAL[(series+seed)%COURT_INTEL_TRIVIAL.length];
     const text=incident.report+'（'+fmtTime()+'）。';
     if(!bookNpcSpyIntel(id,text,incident))continue;
     spy.privateLeadCount=(Number(spy.privateLeadCount)||0)+1;
@@ -3997,11 +3998,14 @@ const Game={
     const caseWithLetter=inquiry?.stepId==='letter'?courtIntelById(inquiry.id):null;
     const readOriginal=caseWithLetter?.received?.letter&&!caseWithLetter.found.includes('letter')
       ?'<button class="chat-tool" onclick="Game.readCourtLetter()">查看原信</button>':'';
+    const intel=inquiry&&courtIntelById(inquiry.id),intelStep=intel?.steps.find(s=>s.id===inquiry.stepId);
+    const intelPrompt=intelStep&&!intel.closed&&!intel.archived&&!intel.found.includes(intelStep.id)&&!readOriginal
+      ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftCourtQuestion()">填入问法</button></div>':'';
     const req=sceneCtx?.miaoyan;
     const canRetry=req&&req.frame===frame;
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
     const interaction=hearing||inquiry?`<div class="chat-inter" id="chatInter">${readOriginal||'<span class="chat-warn">这场暂没有其他互动。</span>'}</div>`:interMenu;
-    box.innerHTML=warn+
+    box.innerHTML=warn+intelPrompt+
       `<div class="chat-tools" onkeydown="if(event.key==='Escape'&&!document.getElementById('chatMiaoMenu').hidden){event.preventDefault();event.stopPropagation();Game.closeMiaoyan()}"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+interaction+
       `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button class="go" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
     this.renderActChip();
@@ -5304,10 +5308,24 @@ const Game={
     syncActionState();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);
   },
+  shelveCourtIntel(id){
+    const row=courtIntelById(id);
+    if(!row||row.closed||phase!=='FOCUS_SELECT')return;
+    row.archived=!row.archived;
+    syncActionState();
+    UI.sheetBack();
+  },
+  draftCourtQuestion(){
+    if(!sceneCtx?.investigation||phase!=='EVENT_CHOICE')return;
+    const {id,stepId}=sceneCtx.investigation,row=courtIntelById(id),step=row?.steps.find(s=>s.id===stepId);
+    const input=$('#chatInput'),question=courtIntelQuestion(row,step);
+    if(!input||!question||input.value.trim())return;
+    input.value=question;
+  },
   openCourtIntel(id,stepId){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
-    if(!row||!step||row.closed||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
+    if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
     const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
@@ -5348,7 +5366,8 @@ const Game={
     const system=['写一场架空宫廷的私下问话。',COURT_QUESTION_TURN_RULES,
       '被查人不在场，不许让她传话、自承、对峙或知道主控在查。眼线案只写本宫经办人私下领命或据事实底本回报。没有查实的事不补写成罪证。',
       ...(npcSelf?['说话人是宫人，自称只用「'+npcSelf+'」；「本宫」只属于相应位份的主控，不得当作宫人自称。']:[]),
-      '事实底本给的是查实之后能报告的内容。事情若已问清，就把结果说完整；眼线案已排除异常也要明确回报，不再反复请示。未查清、推测、将来要做的不得冒充查实。',
+      ...(row.source==='spy'?['已经核实的眼线案，回报时在本人的一句话中保留事实底本的完整原句，前后可依性情称呼或补一句，但不要把确证改成猜测。']:[]),
+      '事实底本是这次来回报已经核实的结果。玩家问查得如何，就本轮说清查了谁或看了什么、查到什么；不要请她重复下令或再等一旬。若已查过仍无凭据，就明确说「查过……，没有找到凭据」，不编造证据。若只是问候或尚未涉及此事，不要生硬抢答。',
       '证物没交出就不要写成已经交付；实际交付写 act，亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
       '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
       '顶层 testimony 可省略；只有本轮实际呈现可确认的证词时才附 {"id":"证词编号","quote":"本轮本人实际呈现的原句"}。没有证据照实回应。',
@@ -5367,7 +5386,9 @@ const Game={
       }
       const hit=parts.find(x=>x.type===(step.type||'say')&&x.text===step.quote);
       const progress=answerable?courtIntelProgress(row,step,parts):'';
-      const confirmed=answerable&&verifyCourtTestimony(row,step,p.testimony,hit?.text,progress==='confirmed');
+      const clear=answerable&&courtIntelNoEvidence(row,step,parts);
+      const confirmed=answerable&&verifyCourtTestimony(row,step,p.testimony,hit?.text,clear||progress==='confirmed');
+      if(clear&&confirmed)(row.findings??={})[step.id]=parts.find(p=>courtIntelNoEvidence(row,step,[p]))?.text;
       const actual=courtConcernShown(step,parts,concern);
       if(actual&&actual.stage!=='unspoken'&&row.concerns?.[step.id]!==actual){
         (row.concerns??={})[step.id]=actual;syncActionState();
