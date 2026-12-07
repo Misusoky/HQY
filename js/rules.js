@@ -8299,13 +8299,12 @@ const WORLD_LIB = {
 const SERVANT_JOBS={
   贴身:{cap:2,skill:'',label:'贴身'},
   掌事:{cap:1,skill:'',label:'掌事'},
-  内库:{cap:2,skill:'账目',label:'内库'},
   膳食:{cap:2,skill:'膳食',label:'膳食'},
   守门:{cap:2,skill:'守门',label:'守门'},
   针线:{cap:1,skill:'针线',label:'针线'},
   闲差:{cap:99,skill:'',label:'闲差'}
 };
-const SERVANT_JOB_ORDER=['贴身','掌事','内库','膳食','守门','针线','闲差'];
+const SERVANT_JOB_ORDER=['贴身','掌事','膳食','守门','针线','闲差'];
 const SERVANT_BOND={ordinary:20,dowry:40,disaffected:10,safeFloor:15,capable:15,head:30,privateMail:40};
 function servantTier(v){
   const n=Number(v)||0;
@@ -8393,14 +8392,12 @@ function servantJobFit(sv,job){
   if(job==='掌事')return true;
   if(job==='贴身')return sv.role==='maid';
   if(def.skill===sv.skill)return true;
-  if(job==='内库'&&/账目|文墨/.test(String(sv.skill||'')))return true;
   if(job==='膳食'&&/膳食|药理/.test(String(sv.skill||'')))return true;
   return false;
 }
 const SERVANT_DUTY_INFO={
   贴身:'照应起居、帮忙递话；本宫暗查优先问贴身侍女，信得过的也可托递私信。',
-  掌事:'管束人手；好感够高时，能稳住已经离心的人。',
-  内库:'经手库藏；若用人不当，库房可能短少银两。',
+  掌事:'管束人手，顺带照看本宫库房；好感够高时，能稳住人心。',
   膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
   守门:'有来客，先通报再决定见不见；得力的人也能防别宫收买。',
   针线:'由擅长针线的宫女当值时，每次手作绣品少耗 3 点精力。'
@@ -8465,7 +8462,7 @@ function servantRecord(entry,opt){
 }
 function servantAutoJob(sv,taken,senior){
   if(senior&&!taken['掌事']){taken['掌事']=1;return '掌事'}
-  const order=['内库','膳食','守门','针线'];
+  const order=['膳食','守门','针线'];
   for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap&&servantJobFit(sv,job)){taken[job]=(taken[job]||0)+1;return job}
   for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap){taken[job]=(taken[job]||0)+1;return job}
   return '闲差';
@@ -8629,7 +8626,6 @@ function servantWarnLine(id,sv){
     `${id}与别宫的人走得近，说话时总背着你。`,
     `${id}看你的眼神躲闪，手底下的东西也不如从前经心。`
   ];
-  if(servantHasJob(sv,'内库'))pool.push(`库房这旬的账对不上，${id}说记不清了。`);
   return wlPick(pool);
 }
 function servantHostilePressure(){
@@ -8642,7 +8638,7 @@ function servantMoleOwner(){
   const cands=palaceConsortIds(state).filter(id=>id!==me&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
   return cands.length?wlPick(cands):'';
 }
-function servantTick(){ // 每旬一次：好感漂移、离心征兆、内库手脚、被别宫收买
+function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
   if(!state||!Array.isArray(state.servantIds))return [];
   state.servantMeta=state.servantMeta&&typeof state.servantMeta==='object'?state.servantMeta:{};
   const rows=servantRows(),notes=[];
@@ -8664,16 +8660,6 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、内库�
     if(bond<SERVANT_BOND.disaffected&&!sv.warn){
       sv.warn=servantWarnLine(id,sv);
       notes.push(sv.warn);
-    }
-    if(servantHasJob(sv,'内库')&&bond<SERVANT_BOND.disaffected&&Math.random()<0.18){ // 手脚不干净：库房短少
-      const p=state.protagonist||{},silver=Number(p.silver)||0;
-      const loss=Math.min(silver,wlInt(2,6));
-      if(loss>0){
-        p.silver=silver-loss;
-        sv.warn=`库房短了 ${loss} 两，${id}说记不清经手的人。`;
-        notes.push(sv.warn);
-        toast(`库房短少 ${loss} 两`,3000);
-      }
     }
     if(bond<SERVANT_BOND.disaffected&&!sv.mole){
       const chance=Math.max(0,Math.min(60,10+(SERVANT_BOND.disaffected-bond)*2+servantHostilePressure()*5-gate*6));

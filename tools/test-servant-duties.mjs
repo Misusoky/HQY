@@ -37,14 +37,14 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
   assert.equal(run('opened.length'),0);
   timers.pop()();
   assert.equal(run('opened[0]'),'差事安排');
-  run("Game.servantAssignJob('晚晴','守门',true);Game.servantAssignJob('晚晴','内库',true)");
-  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、内库');
+  run("Game.servantAssignJob('晚晴','守门',true);Game.servantAssignJob('晚晴','膳食',true)");
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、膳食');
   assert.equal(run("servantJobPower('守门')"),1);
   assert.match(run("UI.sheetDutyCouncil('守门')"),/守门 · 1\/2/);
   run("state=normalizeState(JSON.parse(JSON.stringify(state)))");
-  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、内库');
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、膳食');
   run("Game.servantAssignJob('晚晴','守门',true)");
-  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、内库');
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、膳食');
   assert.equal(run("servantJobCount('守门')"),0);
   assert.equal(run("servantAffinity('晚晴')"),70);
 });
@@ -52,21 +52,21 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
 test('差事名册只显示擅长和全部现任差事，空岗不虚填；满员仍可查看人选',()=>{
   const {run}=fixture();
   run(`state.npcs.晚晴.servant.dowry=true;
-    state.npcs.晚晴.servant.skill='账目';
-    Game.servantAssignJob('晚晴','内库',true);
+    state.npcs.晚晴.servant.skill='膳食';
+    Game.servantAssignJob('晚晴','膳食',true);
     state.npcs.素心.servant.role='matron';state.npcs.素心.rank='掌事姑姑';
     state.npcs.素心.servant.job='掌事';
     state.npcs.素心.servant.skill='照管门户';`);
-  const html=run("UI.sheetDutyCouncil('内库')");
-  const open=html.slice(html.indexOf('内库 · 1/2'),html.indexOf('膳食 · 0/2'));
-  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*擅账目 · 现任贴身、内库[^]*当值[^]*擅长[^]*>卸任</);
+  const html=run("UI.sheetDutyCouncil('膳食')");
+  const open=html.slice(html.indexOf('膳食 · 1/2'),html.indexOf('守门 · 0/2'));
+  assert.match(open,/duty-roster[^]*av (?:av-fb )?duty-avatar[^]*晚晴[^]*擅膳食 · 现任贴身、膳食[^]*当值[^]*擅长[^]*>卸任</);
   assert.match(open,/素心[^]*擅照管门户 · 现任掌事/);
   const info=[...open.matchAll(/class="duty-person-detail">([^<]*)/g)].map(m=>m[1]);
   assert.equal(info.length,2);
   assert.ok(info.every(s=>!/宫女|太监|嬷嬷|陪嫁|另任/.test(s)));
   run("state.npcs.素心.servant.job='闲差';delete state.npcs.素心.servant.skill");
   assert.match(run("UI.sheetDutyCouncil('守门')"),/素心[^]*class="duty-person-detail">暂无差事</);
-  const head=html.slice(html.indexOf('掌事 · 1/1'),html.indexOf('内库 · '));
+  const head=html.slice(html.indexOf('掌事 · 1/1'),html.indexOf('>膳食 · 1/2'));
   assert.match(head,/data-id="晚晴"[^>]*data-duty-action="已满"/);
   assert.match(head,/data-id="素心"[^>]*data-duty-action="卸任"/);
 });
@@ -213,4 +213,20 @@ test('差事卡展示无人、有人、有合适人三种状态，不更改差�
   run("state.npcs.素心.servant.skill='针线'");
   assert.match(run('UI.sheetDutyCouncil()'),/针线 · 1\/1[^]*?合适的人当值/);
   assert.equal(run("needleworkDutyDiscount('绣')"),3);
+});
+
+test('内库随掌事，不再单独派岗；老档只去掉旧岗，不动宫人、库存、银两和兼差',()=>{
+  const {run}=fixture();
+  run(`state.npcs.晚晴.servant.extraJobs=['内库','守门'];
+    state.npcs.素心.servant.job='内库';state.npcs.素心.servant.skill='账目';
+    state.protagonist.silver=57;state.inventory=[{name:'素绢',count:4}];
+    state=normalizeState(JSON.parse(JSON.stringify(state)));`);
+  assert.equal(run("Object.hasOwn(SERVANT_JOBS,'内库')"),false);
+  assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门');
+  assert.equal(run("servantJobLabel(servantOf('素心'))"),'闲差');
+  assert.equal(run("servantOf('素心').skill"),'账目');
+  assert.equal(run("craftInventoryCount('素绢')"),4);
+  assert.equal(run('state.protagonist.silver'),57);
+  assert.doesNotMatch(run('UI.sheetDutyCouncil()'),/分配内库/);
+  assert.match(run('UI.sheetDutyCouncil()'),/照看本宫库房/);
 });
