@@ -6322,7 +6322,7 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
 }
 function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
 function inviteChance(who){ // 相邀成算由好感及贴身侍女递帖的可靠程度决定
-  const msg=Math.min(0.06,activePersonalMaids().filter(({id})=>servantAffinity(id)>=SERVANT_BOND.capable).length*0.03);
+  const msg=Math.min(0.06,activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length*0.03);
   if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE+msg));
   if(relTier(who).key==='feud')return 0;
   return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE+msg));
@@ -7576,12 +7576,12 @@ function prepareFamilyPeople(s){
 }
 function familySecretRoute(){
   if(state.familyHouse?.courier)return state.familyHouse.courier;
-  return activePersonalMaids().find(({id})=>servantAffinity(id)>=SERVANT_BOND.privateMail)?.id||'';
+  return activePersonalMaids().find(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.privateMail)?.id||'';
 }
 function familyMailBlocked(via,request){
   const h=state.familyHouse;
   if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
-  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托好感至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，也可从家书中约定转寄人。';
+  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托忠诚至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，也可从家书中约定转寄人。';
   if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
   if(request==='sister'&&(h.sister||h.mail.some(m=>m.request==='sister'&&!m.arrived&&!m.rejected)))return '家中已有姐妹入宫或正在候选。';
   if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.arrived&&!m.rejected))return '已有一件家中请托在办。';
@@ -8300,7 +8300,7 @@ const SERVANT_JOBS={
   贴身:{cap:2,skill:'',label:'贴身'},
   掌事:{cap:1,skill:'',label:'掌事'},
   膳食:{cap:2,skill:'膳食',label:'膳食'},
-  守门:{cap:2,skill:'守门',label:'守门'},
+  守门:{cap:2,skill:'',label:'守门'},
   针线:{cap:1,skill:'针线',label:'针线'},
   闲差:{cap:99,skill:'',label:'闲差'}
 };
@@ -8391,15 +8391,15 @@ function servantJobFit(sv,job){
   if(!def||job==='闲差')return false;
   if(job==='掌事')return true;
   if(job==='贴身')return sv.role==='maid';
-  if(def.skill===sv.skill)return true;
+  if(def.skill&&def.skill===sv.skill)return true;
   if(job==='膳食'&&/膳食|药理/.test(String(sv.skill||'')))return true;
   return false;
 }
 const SERVANT_DUTY_INFO={
   贴身:'照应起居、帮忙递话；本宫暗查优先问贴身侍女，信得过的也可托递私信。',
-  掌事:'管束人手，顺带照看本宫库房；好感够高时，能稳住人心。',
+  掌事:'顺带照看本宫库房。有人在职，全宫忠诚 +5；得力掌事（好感至少 30）在职时改为 +10。卸任即失效，不改好感。',
   膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
-  守门:'有来客，先通报再决定见不见；得力的人也能防别宫收买。',
+  守门:'无人当值时，访客照常进入剧情；有人当值就先通报，由你决定见不见。',
   针线:'由擅长针线的宫女当值时，每次手作绣品少耗 3 点精力。'
 };
 function servantJobs(sv){
@@ -8425,7 +8425,7 @@ function activePersonalMaids(s=state){
 function servantDutyQualified(row,job,s=state){
   const {id,sv,n}=row;
   if(npcStoryExit(s,id,n)||sv.status==='已遣出')return false;
-  if(job==='贴身')return sv.role==='maid'&&servantAffinity(id,s)>=SERVANT_BOND.privateMail;
+  if(job==='贴身')return sv.role==='maid'&&servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail;
   if(job==='掌事')return servantAffinity(id,s)>=SERVANT_BOND.head;
   if(job==='膳食')return sv.role==='maid'&&sv.skill==='膳食';
   if(job==='针线')return sv.role==='maid'&&servantJobFit(sv,job);
@@ -8434,8 +8434,17 @@ function servantDutyQualified(row,job,s=state){
 function servantJobCount(job,s=state){
   return servantRows(s).filter(r=>servantHasJob(r.sv,job)).length;
 }
-function servantJobPower(job,minAffinity=SERVANT_BOND.capable,s=state){
-  return servantRows(s).filter(r=>servantHasJob(r.sv,job)&&servantAffinity(r.id,s)>=minAffinity).length;
+function stewardLoyaltyBonus(s=state){
+  const active=servantRows(s).filter(({id,n,sv})=>servantHasJob(sv,'掌事')&&!npcStoryExit(s,id,n));
+  return active.some(({id})=>servantAffinity(id,s)>=SERVANT_BOND.head)?10:active.length?5:0;
+}
+function servantEffectiveLoyalty(id,s=state,bonus=stewardLoyaltyBonus(s)){
+  const sv=servantOf(id,s),base=servantAffinity(id,s);
+  return clamp01_100(base+(sv&&s?.servantIds?.includes(id)&&sv.status!=='已遣出'&&!npcStoryExit(s,id,s.npcs?.[id])?bonus:0));
+}
+function servantVisibleWarning(id,s=state){
+  const sv=servantOf(id,s);
+  return sv&&(sv.mole||servantEffectiveLoyalty(id,s)<SERVANT_BOND.disaffected)?sv.warn||'':'';
 }
 function servantPoolUsed(s=state){
   const used=new Set();
@@ -8453,7 +8462,7 @@ function servantDrawEntry(role,usedNames,usedPools){
 function servantRecord(entry,opt){
   opt=opt||{};
   const dowry=entry.role==='maid'&&opt.dowry===true;
-  return {poolId:entry.id,role:entry.role,job:opt.job||'闲差',skill:entry.skill,
+  return {poolId:entry.id,role:entry.role,job:opt.job||'闲差',skill:entry.skill==='守门'?'照应':entry.skill,
     ...(dowry?{dowry:true}:{}),origin:dowry?'从府中随你入宫的陪嫁侍女':entry.origin,lore:0,warn:'',mood:'',
     story:dowry?`入宫前已在你身边侍奉，最熟的是${entry.skill||'照应起居'}。她也有自己在意的人和事。`:entry.story,
     want:entry.want,fear:entry.fear,secret:dowry?'入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。':entry.secret,
@@ -8555,6 +8564,7 @@ function ensureServants(s){
     const sv=n.servant;
     sv.role=sv.role||(/太监/.test(n.rank||'')?'eunuch':(/嬷嬷|姑姑/.test(n.rank||'')?'matron':'maid'));
     servantWriteJobs(sv,servantJobs(sv));
+    if(sv.skill==='守门')sv.skill='照应';
     sv.lore=Math.max(0,Math.min(3,Math.round(Number(sv.lore)||0)));
     if(sv.mole&&typeof sv.mole!=='object')sv.mole=null;
     if(sv.status!=='已遣出')sv.status='在册';
@@ -8641,28 +8651,28 @@ function servantMoleOwner(){
 function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
   if(!state||!Array.isArray(state.servantIds))return [];
   state.servantMeta=state.servantMeta&&typeof state.servantMeta==='object'?state.servantMeta:{};
-  const rows=servantRows(),notes=[];
+  const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)),notes=[];
   if(!rows.length)return notes;
-  const hasHead=rows.some(r=>servantHasJob(r.sv,'掌事')&&servantAffinity(r.id)>=SERVANT_BOND.head);
-  const gate=servantJobPower('守门');
+  const stewardBonus=stewardLoyaltyBonus(state);
   for(const {id,sv} of rows){
     let d=0;
     if(servantHasJob(sv,'闲差'))d-=1;
-    if(servantJobs(sv).some(job=>servantJobFit(sv,job)))d+=1;
+    if(servantJobs(sv).some(job=>job==='守门'||servantJobFit(sv,job)))d+=1;
     const before=servantAffinity(id);
-    if(hasHead&&before<SERVANT_BOND.safeFloor)d+=1;
     if(sv.lastTouch==null||(state.turn||0)-Number(sv.lastTouch||0)>=6)d-=1;
     if(Math.random()<0.35)d+=Math.random()<0.5?-1:1;
     d=Math.max(-3,Math.min(3,d));
     // Routine drift alone should not make a solvent household disloyal.
-    const bond=setServantAffinity(id,d<0?Math.max(Math.min(before,SERVANT_BOND.safeFloor),before+d):before+d);
+    setServantAffinity(id,d<0?Math.max(Math.min(before,SERVANT_BOND.safeFloor),before+d):before+d);
+    const bond=servantEffectiveLoyalty(id,state,stewardBonus);
     sv.mood='';
+    if(bond>=SERVANT_BOND.disaffected&&!sv.mole)sv.warn='';
     if(bond<SERVANT_BOND.disaffected&&!sv.warn){
       sv.warn=servantWarnLine(id,sv);
       notes.push(sv.warn);
     }
     if(bond<SERVANT_BOND.disaffected&&!sv.mole){
-      const chance=Math.max(0,Math.min(60,10+(SERVANT_BOND.disaffected-bond)*2+servantHostilePressure()*5-gate*6));
+      const chance=Math.max(0,Math.min(60,10+(SERVANT_BOND.disaffected-bond)*2+servantHostilePressure()*5));
       if(Math.random()*100<chance){
         const owner=servantMoleOwner();
         if(owner){
@@ -8688,7 +8698,7 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
 function servantSummary(id,n,s=state){
   const sv=n&&n.servant;if(!sv||sv.status==='已遣出')return null;
   return {name:n.name||id,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
-    affinity:servantAffinity(id,s),tier:servantTier(servantAffinity(id,s)),warn:sv.warn||''};
+    affinity:servantAffinity(id,s),tier:servantTier(servantEffectiveLoyalty(id,s)),warn:servantVisibleWarning(id,s)};
 }
 function servantFocusId(){
   const raw=(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.who)||(typeof sceneWhoHint!=='undefined'&&sceneWhoHint)||'';
@@ -8706,11 +8716,12 @@ function servantFocusBrief(){
   const n=state.npcs[id],sv=n&&n.servant;if(!sv)return '';
   const role=SERVANT_ROLE_LABEL[sv.role]||'宫人';
   const bond=servantAffinity(id);
-  const known=[`身份：${role}`,`差事：${servantJobLabel(sv)}`,`好感：${bond}（${servantTier(bond)}）`];
+  const tier=servantTier(servantEffectiveLoyalty(id));
+  const known=[`身份：${role}`,`差事：${servantJobLabel(sv)}`,`好感：${bond}（忠诚状态：${tier}）`];
   if(sv.lore>=1)known.push(`来历：${sv.story}`);
   if(sv.lore>=2)known.push(`所求：${sv.want}`);
   if(sv.lore>=3)known.push(`底细：${sv.secret}`);
-  return `\n\n【本场宫人】${id}（${role}·${servantJobLabel(sv)}，好感 ${bond}／${servantTier(bond)}）`
+  return `\n\n【本场宫人】${id}（${role}·${servantJobLabel(sv)}，好感 ${bond}／${tier}）`
     +`\n已知：${known.join('；')}`
     +`\n私下（只作扮演依据，主控没问出不得主动说）：所求：${sv.want}；忌讳：${sv.fear}；底细：${sv.secret}；说话：${sv.voice}`;
 }
@@ -8719,10 +8730,10 @@ function servantSceneBrief(who){
   const direct=state.npcs&&state.npcs[who];
   const n=direct&&direct.servant?direct:Object.values(state.npcs||{}).find(x=>x&&x.servant&&(x.name===who||x.realName===who));
   const sv=n&&n.servant;if(!sv)return null;
-  const bond=servantAffinity(canonicalSceneWho(who)||who);
+  const id=canonicalSceneWho(who)||who,bond=servantAffinity(id);
   return {name:n.name||who,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
-    affinity:bond,tier:servantTier(bond),origin:sv.origin,
-    known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:sv.warn||''},
+    affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,
+    known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},
     hidden:{want:sv.want,fear:sv.fear,secret:sv.secret,voice:sv.voice},
     mole:sv.mole&&sv.mole.known?{who:sv.mole.who}:null};
 }

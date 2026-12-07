@@ -39,7 +39,7 @@ test('庭院差事先淡入短叙事，再进入菜单，轻点同一岗位撤�
   assert.equal(run('opened[0]'),'差事安排');
   run("Game.servantAssignJob('晚晴','守门',true);Game.servantAssignJob('晚晴','膳食',true)");
   assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、膳食');
-  assert.equal(run("servantJobPower('守门')"),1);
+  assert.equal(run("servantGateReporter()"),'晚晴');
   assert.match(run("UI.sheetDutyCouncil('守门')"),/守门 · 1\/2/);
   run("state=normalizeState(JSON.parse(JSON.stringify(state)))");
   assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门、膳食');
@@ -229,4 +229,36 @@ test('内库随掌事，不再单独派岗；老档只去掉旧岗，不动宫�
   assert.equal(run('state.protagonist.silver'),57);
   assert.doesNotMatch(run('UI.sheetDutyCouncil()'),/分配内库/);
   assert.match(run('UI.sheetDutyCouncil()'),/照看本宫库房/);
+});
+
+test('掌事全宫忠诚加 5 或 10 不叠加，不改好感；卸任后立即失效',()=>{
+  const {run}=fixture();
+  run("setServantAffinity('晚晴',29);setServantAffinity('素心',4);");
+  assert.equal(run("stewardLoyaltyBonus()"),0);
+  assert.equal(run("servantEffectiveLoyalty('素心')"),4);
+  run("Game.servantAssignJob('晚晴','掌事',true)");
+  assert.equal(run("stewardLoyaltyBonus()"),5);
+  assert.equal(run("servantEffectiveLoyalty('素心')"),9);
+  assert.match(run("UI.sheetDutyCouncil()"),/掌事 · 1\/1[^]*?有人当值/);
+  run("setServantAffinity('晚晴',30)");
+  assert.equal(run("stewardLoyaltyBonus()"),10);
+  assert.equal(run("servantEffectiveLoyalty('晚晴')"),40);
+  assert.equal(run("servantEffectiveLoyalty('素心')"),14);
+  assert.match(run("UI.sheetServantDetail('素心')"),/实际忠诚 14（\+10）/);
+  assert.equal(run("servantAffinity('素心')"),4);
+  run("Math.random=()=>.99;servantTick();servantTick();");
+  assert.equal(run("servantAffinity('素心')"),4);
+  assert.equal(run("servantEffectiveLoyalty('素心')"),14);
+  run("Game.servantAssignJob('晚晴','掌事',true)");
+  assert.equal(run("servantEffectiveLoyalty('素心')"),4);
+});
+test('守门没有专长档，旧守门本事替换但当差不变',()=>{
+  const {run}=fixture();
+  run("state.npcs.晚晴.servant.skill='守门';Game.servantAssignJob('晚晴','守门',true);state=normalizeState(JSON.parse(JSON.stringify(state)));");
+  assert.equal(run("servantOf('晚晴').skill"),'照应');
+  assert.equal(run("servantGateReporter()"),'晚晴');
+  const html=run("UI.sheetDutyCouncil()");
+  const guard=html.slice(html.indexOf('>守门 ·'),html.indexOf('>针线 ·'));
+  assert.match(guard,/有人当值/);
+  assert.doesNotMatch(guard,/合适的人当值|擅守门|<small>擅长<\/small>/);
 });

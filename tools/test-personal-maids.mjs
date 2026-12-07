@@ -84,7 +84,7 @@ test('赏罚和在场对话写入同一值，旧心气不和数值叠加，未�
   run("Game.servantReprimand('晚晴');applyPatch({'relationships.小满.value':0,'relationships.赵晚晴.value':-4},new Set(['晚晴']));");
   assert.equal(run("servantSceneBrief('赵晚晴').affinity"),0);
   assert.equal(run("servantAffinity('小满')"),53);
-  assert.equal(run("servantJobPower('贴身')"),0);
+  assert.equal(run("activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length"),0);
 });
 
 test('旧合并档离心事故不复发，保留旧档已查实的事件',()=>{
