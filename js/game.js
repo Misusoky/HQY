@@ -5339,13 +5339,17 @@ const Game={
     const speaker=step.who,answerable=!row.closed&&!row.found.includes(step.id);
     const concern=courtConcernForTurn(row,step,choice);
     const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x));
-    const msg=JSON.stringify({情报:row.report,对话人:speaker,称谓:sceneAddress(speaker),性情:npcActCue(speaker),交情:relCue(speaker),
+    const npcSelf=sceneServantSelf(speaker),address=sceneAddress(speaker);
+    const msg=JSON.stringify({情报:row.report,对话人:speaker,
+      称谓:npcSelf?{对话人自称:npcSelf,称主控:address.callMe}:address,性情:npcActCue(speaker),交情:relCue(speaker),
       主控已知:known,角色与此事的关系:row.source==='spy'?'主控本宫承办暗查、私下回报的亲信，不是被查人。'+step.lead:step.lead||'与这条线索有关的知情人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
       本人可交证的方式:step.type||'say',事实底本:answerable?step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
       对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
     const replyFormat={narrative:'',scene:{who:speaker,parts:[{type:'say',who:speaker,text:'（本轮本人实际说的话）'}]},options:[]};
     const system=['写一场架空宫廷的私下问话。',COURT_QUESTION_TURN_RULES,
       '被查人不在场，不许让她传话、自承、对峙或知道主控在查。眼线案只写本宫经办人私下领命或据事实底本回报。没有查实的事不补写成罪证。',
+      ...(npcSelf?['说话人是宫人，自称只用「'+npcSelf+'」；「本宫」只属于相应位份的主控，不得当作宫人自称。']:[]),
+      '事实底本给的是查实之后能报告的内容。事情若已问清，就把结果说完整；眼线案已排除异常也要明确回报，不再反复请示。未查清、推测、将来要做的不得冒充查实。',
       '证物没交出就不要写成已经交付；实际交付写 act，亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
       '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
       '顶层 testimony 可省略；只有本轮实际呈现可确认的证词时才附 {"id":"证词编号","quote":"本轮本人实际呈现的原句"}。没有证据照实回应。',

@@ -257,3 +257,45 @@ test('贴身宫女能用旧回包字段说话；错人或匿名仍不记证，�
   assert.equal(run('asked'),3);
   assert.equal(run('lastRequest'),null);
 });
+
+test('青禾问清换差缘由，不必照背底本便能查结；无把柄、无重复待查',async()=>{
+  const run=fixture();
+  run(`state.servantIds=['maid-q'];state.npcs['maid-q']={name:'青禾',rank:'宫女',servant:{role:'maid',job:'贴身'}};
+    var row=addCourtIntel({id:'spy-clean',title:'王贵妃 · 眼线情报',report:COURT_INTEL_TRIVIAL[0].report,
+      suspect:'王贵妃',source:'spy',level:0,steps:[{id:'answer',quote:COURT_INTEL_TRIVIAL[0].quote}]});
+    phase='FOCUS_SELECT';Game.openCourtIntel('spy-clean','answer');
+    let spoken,req;callModel=async m=>{req=JSON.parse(m);return JSON.stringify({narrative:'',scene:{who:'青禾',parts:[{type:'say',who:'青禾',text:spoken}]}})}`);
+  for(const line of [
+    '（低声）娘娘，奴婢还没问清。她似乎是自己求换差，好照看病中的姊姊。',
+    '娘娘，奴婢问过了。她说是管事叫她换差，好照看病中的姊姊。',
+    '娘娘，奴婢问过了。她说自己求换差，可不知道是不是为了照看病中的姊姊。',
+    '娘娘，奴婢问过了。她说自己求换差，好照看家里的姊姊。'
+  ]){
+    run('spoken='+JSON.stringify(line));
+    await run("Game.requestCourtIntel('你去查清底细。')");
+    assert.equal(run('row.found.length'),0);
+  }
+  const actual='（低声）娘娘，本宫问过了。她说自己求换差，好照看病中的姊姊。';
+  run('spoken='+JSON.stringify(actual));
+  await run("Game.requestCourtIntel('你去查清底细。')");
+  assert.equal(run("req.称谓.对话人自称"),'奴婢');
+  assert.equal(run("Object.hasOwn(req.称谓,'mySelf')"),false);
+  assert.equal(run('sceneServantSpeech("maid-q",spoken)'),actual.replace('本宫','奴婢'));
+  assert.match(run("notes.find(t=>typeof t==='string'&&t.includes('调查结束'))"),/没有可用把柄/);
+  assert.equal(run('row.closed'),true);
+  assert.equal(run('row.found.length'),1);
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.match(run("UI.sheetCourtIntel('spy-clean')"),/已查结，未形成把柄/);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('spy-clean')"),/去查/);
+});
+
+test('有把柄的暗查不能靠模糊回报跳过取证，已说出确切底本无需重复字段',()=>{
+  const run=fixture();
+  run(`state.servantIds=['青禾'];state.npcs.青禾={name:'青禾',rank:'宫女',servant:{role:'maid',job:'贴身'}};
+    var row=addCourtIntel({id:'spy-proof',title:'眼线情报',report:COURT_INTEL_TRIVIAL[1].report,suspect:'王贵妃',
+      source:'spy',level:1,steps:[{id:'answer',quote:COURT_INTEL_TRIVIAL[1].quote}]});
+    var step=courtIntelInquiry(row,row.steps[0]);
+    const verdict=text=>courtIntelProgress(row,step,[{type:'say',who:step.who,text}]);`);
+  assert.equal(run("verdict('娘娘，奴婢问过了。她说这事可疑。')"),'');
+  assert.equal(run("verdict('（低声）娘娘，问清了。'+step.quote)"),'confirmed');
+});
