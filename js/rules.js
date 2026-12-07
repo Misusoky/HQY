@@ -807,6 +807,24 @@ function courtIntelProgress(row,step,parts){
     .filter(x=>testimonyCommitted(x.text));
   const name=state.npcs?.[row.suspect]?.name||row.suspect;
   const refers=t=>[row.suspect,name,dispName(row.suspect)].some(n=>n&&t.includes(n));
+  if(row.source==='spy'){
+    const key=t=>String(t||'').replace(/[\s，。；、：！？,.!?:;「」“”『』]/gu,'');
+    const expected=key(step.quote);
+    const speech=lines.filter(x=>x.type==='say').map(x=>x.text.replace(/^[（(][^）)]*[）)]\s*/u,''));
+    // The known fact can be spoken verbatim without a duplicate model metadata field.
+    if(expected&&key(speech.join('')).includes(expected))return 'confirmed';
+    // A completed, harmless reassignment inquiry must be able to clear the case,
+    // but an unconfirmed plan, rumor or unrelated explanation can never award evidence.
+    if(step.id==='answer'&&!row.level&&step.quote===COURT_INTEL_TRIVIAL[0].quote){
+      const joined=speech.join('');
+      const checked=/(?:亲口|她(?:自己)?说|她回(?:话|说)|问(?:过|清|明白)|去问了|查(?:过|清|明白)|打听(?:过|到了|清楚))/u.test(joined);
+      const voluntary=/(?:自己|自个儿?|主动|自行|自愿|亲自).{0,8}(?:求|请|提出|要|想|申请).{0,8}(?:换差|换(?:了)?差事|调差|调任|调去|换个差)/u.test(joined);
+      const family=/(?:照料|照顾|照看|照应|伺候|陪护|看顾).{0,14}(?:(?:病(?:中|重|了|着|倒)?|生病|抱病).{0,7}(?:姊姊|姐姐|长姐)|(?:姊姊|姐姐|长姐).{0,7}(?:抱病|卧病|生病|病))/u.test(joined);
+      const uncertain=/[？?]|(?:未必|尚未|不曾|还没|并非|并不|不是|不确定|说不准|不知道|没问清|没查清|听人说|等奴婢|回头|改日|还得|也许|恐怕|似乎|打算|若是|若真|如果|倘若)/u.test(joined);
+      if(checked&&voluntary&&family&&!uncertain)return 'confirmed';
+    }
+    return '';
+  }
   if(row.id!=='rival-court-case')return '';
   if(step.id==='letter'){
     const carry=lines.some(({type,text})=>type==='act'&&(
@@ -10018,8 +10036,8 @@ function sceneServantSpeech(who,text){
   // Keep quotes, actions, reported words and references to the residence intact.
   const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
   return text.split(protectedSpan).map((piece,i)=>i%2?piece:piece.replace(/[^。！？；;\n]+/gu,clause=>{
-    if(/(?:娘娘|小主|主子|主控).{0,9}(?:说|道|称|问|写|嘱咐|吩咐|交代)|(?:原话|原句|转述|复述|信上|信里)(?:是|写|说)?/.test(clause))return clause;
-    return clause.replace(/(^|[，、：:\s]|(?:药|东西|这事|此事|礼|信))本宫(?=[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先]|这就|一定|当即)/gu,(_,before)=>before+proper);
+    if(/(?:娘娘|小主|主子|主控)[^，、：:]{0,9}(?:说|道|称|问|写|嘱咐|吩咐|交代)|(?:原话|原句|转述|复述|信上|信里)(?:是|写|说)?/.test(clause))return clause;
+    return clause.replace(/(^|[，、：:\s]|(?:药|东西|这事|此事|礼|信))本宫(?=[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得)|打听(?:过|了|到|清楚)|见(?:过|了|到)|看(?:过|了|到))/gu,(_,before)=>before+proper);
   })).join('');
 }
 function sceneActPronoun(who,part){
