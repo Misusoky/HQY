@@ -59,7 +59,7 @@ test('补新人 20；贴身名额两席，交接不重置，概况和宫谱只�
   run("ensureServants(state);Game.servantAssignJob('小满','贴身');Game.servantAssignJob('高德全','贴身');");
   assert.equal(run("servantJobCount('贴身')"),2);
   assert.equal(run("servantOf('小满').job"),'针线');
-  assert.equal(run("servantOf('高德全').job"),'传话');
+  assert.equal(run("servantOf('高德全').job"),'闲差');
   run("Game.servantAssignJob('晚晴','闲差');Game.servantAssignJob('小满','贴身');");
   assert.equal(run("relNumOf('晚晴')"),92);
   assert.equal(run("servantAffinity('小满')"),53);

@@ -6321,8 +6321,8 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
   return null;
 }
 function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
-function inviteChance(who){ // 相邀成算：直接由好感（帝看恩宠）乘固定乘区；传话的宫人得力，再加一点
-  const msg=Math.min(0.06,servantJobPower('传话')*0.03);
+function inviteChance(who){ // 相邀成算由好感及贴身侍女递帖的可靠程度决定
+  const msg=Math.min(0.06,activePersonalMaids().filter(({id})=>servantAffinity(id)>=SERVANT_BOND.capable).length*0.03);
   if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE+msg));
   if(relTier(who).key==='feud')return 0;
   return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE+msg));
@@ -7576,13 +7576,12 @@ function prepareFamilyPeople(s){
 }
 function familySecretRoute(){
   if(state.familyHouse?.courier)return state.familyHouse.courier;
-  const trusted=servantRows().filter(({id})=>servantAffinity(id)>=SERVANT_BOND.privateMail);
-  return trusted.find(({sv})=>servantHasJob(sv,'传话'))?.id||trusted.find(({sv})=>servantHasJob(sv,'贴身'))?.id||'';
+  return activePersonalMaids().find(({id})=>servantAffinity(id)>=SERVANT_BOND.privateMail)?.id||'';
 }
 function familyMailBlocked(via,request){
   const h=state.familyHouse;
   if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
-  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托好感至少 '+SERVANT_BOND.privateMail+' 的传话宫人或贴身侍女，也可从家书中约定转寄人。';
+  if(via==='secret'&&!familySecretRoute())return '尚无门路。可托好感至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，也可从家书中约定转寄人。';
   if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
   if(request==='sister'&&(h.sister||h.mail.some(m=>m.request==='sister'&&!m.arrived&&!m.rejected)))return '家中已有姐妹入宫或正在候选。';
   if(request!=='letter'&&h.mail.some(m=>m.request!=='letter'&&!m.arrived&&!m.rejected))return '已有一件家中请托在办。';
@@ -8303,11 +8302,10 @@ const SERVANT_JOBS={
   内库:{cap:2,skill:'账目',label:'内库'},
   膳食:{cap:2,skill:'膳食',label:'膳食'},
   守门:{cap:2,skill:'守门',label:'守门'},
-  传话:{cap:2,skill:'传话',label:'传话'},
   针线:{cap:1,skill:'针线',label:'针线'},
   闲差:{cap:99,skill:'',label:'闲差'}
 };
-const SERVANT_JOB_ORDER=['贴身','掌事','内库','膳食','守门','传话','针线','闲差'];
+const SERVANT_JOB_ORDER=['贴身','掌事','内库','膳食','守门','针线','闲差'];
 const SERVANT_BOND={ordinary:20,dowry:40,disaffected:10,safeFloor:15,capable:15,head:30,privateMail:40};
 function servantTier(v){
   const n=Number(v)||0;
@@ -8400,12 +8398,11 @@ function servantJobFit(sv,job){
   return false;
 }
 const SERVANT_DUTY_INFO={
-  贴身:'照应起居；本宫暗查时，优先找贴身侍女打听。',
+  贴身:'照应起居、帮忙递话；本宫暗查优先问贴身侍女，信得过的也可托递私信。',
   掌事:'管束人手；好感够高时，能稳住已经离心的人。',
   内库:'经手库藏；若用人不当，库房可能短少银两。',
   膳食:'可在小厨房请当差的宫女代做，每旬一次；擅长膳食者做得更精。',
   守门:'有来客，先通报再决定见不见；得力的人也能防别宫收买。',
-  传话:'递帖通传；得力的传话宫人会提高相邀成算，也能为私信走门路。',
   针线:'由擅长针线的宫女当值时，每次手作绣品少耗 3 点精力。'
 };
 function servantJobs(sv){
@@ -8424,6 +8421,18 @@ function servantGateReporter(s=state){
   const guard=servantRows(s).filter(({id,n,sv})=>!npcStoryExit(s,id,n)&&servantHasJob(sv,'守门'))
     .sort((a,b)=>servantAffinity(b.id,s)-servantAffinity(a.id,s))[0];
   return guard?(guard.n.name||guard.id):'';
+}
+function activePersonalMaids(s=state){
+  return servantRows(s).filter(({id,n,sv})=>sv.role==='maid'&&servantHasJob(sv,'贴身')&&!npcStoryExit(s,id,n));
+}
+function servantDutyQualified(row,job,s=state){
+  const {id,sv,n}=row;
+  if(npcStoryExit(s,id,n)||sv.status==='已遣出')return false;
+  if(job==='贴身')return sv.role==='maid'&&servantAffinity(id,s)>=SERVANT_BOND.privateMail;
+  if(job==='掌事')return servantAffinity(id,s)>=SERVANT_BOND.head;
+  if(job==='膳食')return sv.role==='maid'&&sv.skill==='膳食';
+  if(job==='针线')return sv.role==='maid'&&servantJobFit(sv,job);
+  return servantJobFit(sv,job);
 }
 function servantJobCount(job,s=state){
   return servantRows(s).filter(r=>servantHasJob(r.sv,job)).length;
@@ -8456,7 +8465,7 @@ function servantRecord(entry,opt){
 }
 function servantAutoJob(sv,taken,senior){
   if(senior&&!taken['掌事']){taken['掌事']=1;return '掌事'}
-  const order=['内库','膳食','守门','传话','针线'];
+  const order=['内库','膳食','守门','针线'];
   for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap&&servantJobFit(sv,job)){taken[job]=(taken[job]||0)+1;return job}
   for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap){taken[job]=(taken[job]||0)+1;return job}
   return '闲差';

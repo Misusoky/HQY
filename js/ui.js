@@ -359,14 +359,14 @@ const UI={
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n));
     const sel=this._dutySelection;
     const head='<div class="sheet-note">一人可兼多项。点一次选中，再点同一人确认安排或卸任。</div>';
-    if(!rows.length)return head+'<div class="sheet-note">本宫尚无可调派的宫人。</div>';
     return head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
       const people=rows.filter(({sv})=>job!=='贴身'||sv.role==='maid');
       const assigned=people.filter(({sv})=>servantHasJob(sv,job));
       const cap=SERVANT_JOBS[job].cap;
+      const status=!assigned.length?'无人当值':assigned.some(row=>servantDutyQualified(row,job))?'合适的人当值':'有人当值';
       const roster=people.map(({id,n,sv})=>{
         const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
-        const fit=!!SERVANT_JOBS[job].skill&&servantJobFit(sv,job);
+        const fit=servantDutyQualified({id,n,sv},job);
         const name=n.name||id,skill=String(sv.skill||'').trim();
         const jobs=servantJobs(sv).join('、');
         const detail=[skill?'擅'+skill:'',jobs?'现任'+jobs:'暂无差事'].filter(Boolean).join(' · ');
@@ -376,11 +376,11 @@ const UI={
           <button type="button" class="duty-person" aria-pressed="${chosen}" data-id="${escAttr(id)}" data-job="${job}" data-duty-action="${action}" onclick="UI.chooseDutyPerson(this)" onkeydown="if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault()">
             <span class="duty-person-main">${avatarHtml(id,'duty-avatar')}<span class="duty-person-name" title="${escAttr(name)}">${esc(name)}</span></span>
             <span class="duty-person-detail">${esc(detail)}</span>
-            <span class="duty-person-foot">${on?'<small>当值</small>':''}${fit?'<small>擅长</small>':''}<span class="duty-person-action${full?' full':''}">${this.dutyChoiceLabel(action,chosen)}</span></span>
+            <span class="duty-person-foot">${on?'<small>当值</small>':''}${fit?(SERVANT_JOBS[job].skill?'<small>擅长</small>':'<small>得力</small>'):''}<span class="duty-person-action${full?' full':''}">${this.dutyChoiceLabel(action,chosen)}</span></span>
           </button>
           <button type="button" class="duty-person-view" ${chosen?'':'hidden'} aria-label="查看${escAttr(name)}详情" onclick="UI.openDutyPerson(this)">查看详情</button></li>`;
       }).join('');
-      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
+      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note"><b>${status}</b> · ${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
     }).join('');
   },
   npcTastesHtml(id){
