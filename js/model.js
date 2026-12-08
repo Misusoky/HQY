@@ -142,7 +142,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
     confirmed:!!s.pregnancy.confirmed,envy:(Array.isArray(s.pregnancy.envy)?s.pregnancy.envy.slice(0,4):[])}:null;
-  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:h.age,mother:h.mother,health:h.health,
+  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn),mother:h.mother,health:h.health,
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
@@ -490,7 +490,7 @@ function buildSceneSystem(who,interaction=false){
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
     protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
-    npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),

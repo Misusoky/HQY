@@ -461,3 +461,32 @@ test('普通物品不添题款，展示和托人转送明确不当赠礼，禁�
   assert.match(prompt,/不得填 gifted \/ delivered/);
   assert.match(prompt,/不因为碰过物品就加关系/);
 });
+
+test('襁褓皇嗣不替大人说份例，保留动作及已经在场的乳母原话',()=>{
+  const {run}=fixture();
+  run(`const baby='陆令姜';
+    state.turn=60;state.heirs=[{name:baby,birthTurn:55,age:9}];
+    state.npcs[baby]={name:baby,rank:'皇嗣',age:9,known:true};
+    state.npcs.宋嬷嬷={name:'宋嬷嬷',rank:'乳母',known:true};
+    sceneCtx={who:baby,lines:[]};
+    var bad='娘娘，尚服局这回的料子分得不匀，母妃那处短了一截。';
+    Game.sayParts(Game.sceneParts({who:baby,parts:[
+      {type:'act',who:baby,text:'被乳母抱着挨到席边，小手攥着一角料子'},
+      {type:'say',who:baby,text:bad},
+      {type:'say',text:bad},
+      {type:'say',who:'宋嬷嬷',text:'这孩子攥着料角不肯松手。'}
+    ]}),baby);`);
+  assert.equal(run("sceneCtx.lines.filter(l=>l.name===baby).map(l=>l.text).join('')"),
+    '（被乳母抱着挨到席边，小手攥着一角料子）');
+  assert.match(run("sceneCtx.lines.find(l=>l.name==='宋嬷嬷').text"),/不肯松手/);
+  assert.doesNotMatch(run('JSON.stringify(sceneCtx.lines)'),/尚服局|短了一截/);
+  run(`sceneCtx.lines=[];Game.sayLine('（攥住乳母袖口）「'+bad+'」',baby);`);
+  assert.equal(run('sceneCtx.lines[0].text'),'（攥住乳母袖口）');
+  assert.doesNotMatch(run('JSON.stringify(sceneCtx.lines)'),/尚服局/);
+  assert.equal(run("heirMaySay(state,'宋嬷嬷',bad)"),true);
+  run('state.turn=130;');
+  assert.equal(run("heirMaySay(state,baby,'我想捉蝴蝶。')"),true);
+  assert.equal(run('heirMaySay(state,baby,bad)'),false);
+  run('state.turn=205;');
+  assert.equal(run('heirMaySay(state,baby,bad)'),true);
+});
