@@ -36,7 +36,7 @@ test('和亲首幕和回看结果显示初见插画，切入命途或普通开�
   assert.ok(modal.classList.contains('dream-selecting'));
   assert.equal(run("history.filter(x=>x.focus==='大婚夜').length"),1);
   assert.equal(run("state.pending.length"),0);
-  assert.match(run("heqinRouteBrief(state)"),/母亲来信径送/);
+  assert.match(run("heqinRouteBrief(state)"),/母亲生前最后一封信/);
   run("state=buildHeqinOpening();state.openingRoute.reply='ask';Game._heqinRender()");
   assert.match(querySelector('#dreamBody').innerHTML,/鸿胪寺/);
   run("Game._finishHeqin()");

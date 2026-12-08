@@ -46,7 +46,7 @@
     <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
     <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
     <div class="path-story" hidden>
-      <p>雁国战败，闻人令仪奉两国和约入宫，册封宁妃。大婚之夜，合卺酒尚未动，皇帝先递来一封雁国家书，请她当面拆开。</p>
+      <p>雁国已亡，闻人令仪被册为宁妃。大婚夜，皇帝递来母亲生前最后一封信。宫外，她只剩一个下落不明的兄长。</p>
       <small>再点一次绢签，进入大婚夜。</small>
     </div>
   </div>
@@ -184,7 +184,7 @@
     <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
     <button class="hs" style="left:56%;top:71%" onclick="Game.cityGo('teahouse')"><i></i><span>茶楼</span></button>
     <button class="hs" style="left:91%;top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
-    <button class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
+    <button id="cityFamily" class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
     <button class="hs" style="left:82%;top:85%" onclick="Game.cityGo('blackMarket')"><i></i><span>黑市</span></button>
   </div>
 </div>
@@ -237,6 +237,15 @@
     <div class="rm-title" id="familyNoticeTitle">家书送达</div>
     <div class="rm-body" id="familyNoticeBody"></div>
     <form method="dialog" class="rm-ops"><button class="btn btn-primary">记下了</button></form>
+  </div>
+</dialog>
+<dialog id="heqinFinale" class="rules-dialog" aria-labelledby="heqinFinaleTitle" oncancel="event.preventDefault()">
+  <div class="rm-card">
+    <div class="rm-title" id="heqinFinaleTitle">终章 · 弑君</div>
+    <div class="rm-body"><p>天还没亮，丧钟先响了。帘外跪了一地的人，谁也不敢抬头。</p>
+    <p>你想起入宫那夜的信。那时你摸着印角的缺口，怕自己一开口，就会叫出一声母亲。</p>
+    <p>如今钟响过第二遍，你轻轻叫了一声。殿里没有人应。</p></div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="Game.leaveHeqinFinale()">回到标题</button></div>
   </div>
 </dialog>
 <dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">

@@ -748,7 +748,23 @@ const UI={
       ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}
       ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
       ${switchBody?this.destinyFold('改道',switchBody):''}
-      ${fanSec}`;
+      ${fanSec}${this.heqinDestinyHtml()}`;
+  },
+  heqinDestinyHtml(){
+    const data=heqinFinaleStatus(state);if(!data)return '';
+    const unfinished=MAIN_LINE_IDS.filter(id=>!data.completed.includes(id));
+    const next=state.mainLine?.finished?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
+    const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
+    return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
+      ${row('普通命途',data.completed.length+' / 3')}
+      ${MAIN_LINE_IDS.map(id=>row(MAIN_LINES[id].name,data.completed.includes(id)?'已圆满':'未圆满')).join('')}
+      ${next}
+      ${!data.unlocked?'<div class="sheet-note">三条命途都圆满后解锁；圆满一条后可接下一条，已完成的不清零。</div>':
+        row('帝宠 >100',String(data.favor))+row('兄长好感 >60',String(data.brother))+
+        row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
+        row('致命道具',data.item?'已在行囊':'尚未取得')+
+        '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
+      </div>`;
   },
   fanDestinyProgress(ml,check){
     const now=xunSerial(state.time);
@@ -1494,7 +1510,7 @@ const UI={
     $('#dawnTitle').textContent=r&&r.kind==='me'?'夜召 · 本旬末':'敬事房 · 本旬末';
     $('#dawnBody').innerHTML=this.markHtml(dawnReportHtml(r));
     $('#dawnOps').innerHTML=r&&r.kind==='me'
-      ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary" onclick="Game.openChamberScene()">入帐相见</button>`
+      ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary" onclick="Game.openChamberScene()">入帐相见</button>${heqinFinaleStatus(state)?.ready?'<button class="btn btn-line" onclick="Game.resolveHeqinFinale()">弑君 · 收束命途</button>':''}`
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
@@ -2477,6 +2493,13 @@ const UI={
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
+    if(h.secret){
+      const p=h.people[0];
+      return nav+`<div class="sec"><div class="sec-cap">雁国遗族</div>
+        <div class="sheet-note">雁国已亡，父母均殁于国破，唯有兄长逃出。书信只能托贴身侍女私递。</div>
+        <button class="itemrow" onclick="UI.goSheet('亲眷详情',0)"><span>${esc(p.name)} · 兄长</span><span class="cnt">好感 ${p.affection}</span><span class="go">详情 ›</span></button>
+        ${h.exposedAt!=null?'<div class="sheet-note">密信已败露，往来已断。</div>':''}</div>`;
+    }
     const turn=state.turn||0;
     const letters=familyLetters(h);
     const {key,record,story,text}=letters.find(entry=>entry.key===letterKey)||familyLetter(h,turn);
@@ -2545,7 +2568,7 @@ const UI={
     return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
       ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
       ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>
-      <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>
+      <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>${h.secret?'写密信':'写家书'}</button>
       ${request?row('寻谱',familyAidText(request.aid)+' · '+(turnDateLabel(request.due)?turnDateLabel(request.due)+'送达':'等送达')):book?`<button type="button" class="itemrow" onclick="Game.familyAction('book',${index})" ${canSeek?'':'disabled'}><span>托寻${esc(book.name)}</span><span class="cnt">${book.copy} 两</span></button>`:''}
       ${mail}`;
   },

@@ -276,7 +276,7 @@ function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，
   const taste=npcTasteOf(state,who);
   if(!npcTasteFoodMatches(item,taste?.values.food))return 0;
   const bonus=['精巧','珍品','绝品'].includes(item.quality)?2:1;
-  const delta=Math.min(100,before+bonus)-before;
+  const delta=Math.min(heqinFavorCap(state),before+bonus)-before;
   if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
   relSetNum(who,before+delta);
   return delta;
@@ -505,7 +505,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(k==='statePatch')continue;
+    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -952,7 +952,7 @@ function finalize(payload,meta){
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
     if(payload.mainBeat&&payload.statePatch&&payload.statePatch.mainBeat==null)payload.statePatch.mainBeat=payload.mainBeat; // 关目也可能写在外面
     const draft=payload.statePatch?.plots;
-    if(draft&&state?.openingRoute?.letterRulesSubmitted){
+    if(draft&&(state?.openingRoute?.letterRulesSubmitted||heqinSecret(state))){
       const existing=new Set((state.plots||[]).map(plot=>String(plot.id)));
       payload.statePatch.plots=(Array.isArray(draft)?draft:[draft]).filter(row=>
         !row||existing.has(String(row.id))||!heqinCharterTask({t:row.title,next:row.next||row.goal},state));
@@ -1624,6 +1624,7 @@ const Game={
     UI.goHome();
     UI.syncGlobalBar();
 
+    if(this.showHeqinFinale())return;
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn){
       Game._dawnPending=true;
@@ -1793,6 +1794,37 @@ const Game={
     else narr+='烛影晃了一下，他才开口。';
     return {narr,line};
   },
+  continueHeqinLine(id){
+    if(phase!=='FOCUS_SELECT'||!heqinContinueLine(state,id))return;
+    persistCurrent();
+    UI.renderSheet('命途',null,true);
+  },
+  resolveHeqinFinale(){
+    const report=Game._chamberReport,gate=heqinFinaleStatus(state);
+    if(phase!=='FOCUS_SELECT'||report?.kind!=='me'||report.turn!==state.turn||
+      !$('#dawnModal').classList.contains('on')||!gate?.ready)return false;
+    if(!confirm('走到「弑君」结局？本档在这一夜收束。'))return false;
+    if(!consumeInventoryRef(gate.item))return false;
+    state.heqinFinale={id:'regicide',turn:state.turn};
+    chronicleAdd('命途「弑君」已成：是夜帝崩，宁妃一生至此收束。');
+    delete state.xunDawn;
+    Game._chamberReport=null;Game._dawnPending=false;Game._pregPending=false;
+    $('#dawnModal').classList.remove('on');
+    persistCurrent();
+    this.showHeqinFinale();
+    return true;
+  },
+  showHeqinFinale(){
+    if(!heqinSecret(state)||state.heqinFinale?.id!=='regicide')return false;
+    phase='HEQIN_END';
+    const dlg=$('#heqinFinale');
+    if(!dlg.open)dlg.showModal();
+    return true;
+  },
+  leaveHeqinFinale(){
+    $('#heqinFinale').close();
+    UI.show('#screen-start');
+  },
   openChamberScene(){
     delete state.xunDawn; // 夜账里点「入帐相见」：单独进剧情对话，演承宠夜话；不占精力、不结算本旬
     const r=Game._chamberReport;
@@ -1877,6 +1909,7 @@ const Game={
     this.openCity(true);
   },
   openCity(crossing=false){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
+    $('#cityFamily').hidden=heqinSecret(state);
     if(!cityTripActive(state))return false;
     UI.withSceneMotion(crossing?'ink':'fade',()=>{
       UI.closeSheet();
@@ -1911,11 +1944,12 @@ const Game={
     this.enterPlace(key);
   },
   goFamilyOuting(){
+    if(heqinSecret(state))return;
     if(!cityTripActive(state))this.goCity();
     if(cityTripActive(state))this.enterPlace('family');
   },
   enterPlace(key){ // 进场景：换底图、顶栏时间与行动单；宫城图收起，改由场景页压着
-    const p=PLACES[key];if(!p)return;
+    const p=PLACES[key];if(!p||key==='family'&&heqinSecret(state))return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(p.back==='city'&&!this.canEnterCityPlace())return;
@@ -2157,6 +2191,13 @@ const Game={
     if(!person||phase!=='FOCUS_SELECT')return;
     const form=$('#familyComposeForm');
     form.reset();
+    const hidden=heqinSecret(state);
+    const route=form.elements.route,request=form.elements.request;
+    route.options[0].hidden=hidden;
+    route.options[0].disabled=hidden;
+    route.value=hidden?'secret':'official';
+    for(const option of request.options)if(['sister','silver'].includes(option.value))option.hidden=option.disabled=hidden;
+    request.options[3].textContent=hidden?'与兄长商量旧事（请托剧情道具）':'请家中捎违禁物';
     form.dataset.contact=index;
     $('#familyComposeTitle').textContent='致'+person.name;
     const presetStatus=$('#familyPresetStatus');presetStatus.textContent='';presetStatus.hidden=true;
@@ -2228,7 +2269,10 @@ const Game={
       }
     }
     if(state!==owner||runEpoch!==epoch||state.turn!==turn||phase!=='FOCUS_SELECT')return;
-    state.familyHouse.mail.push({contact,text,via,request,sent:turn,due:turn+(request==='sister'?3:1),rejected});
+    const secret=heqinSecret(state);
+    state.familyHouse.mail.push({contact,text,via,request,sent:turn,due:turn+(request==='sister'?3:1),rejected,
+      ...(secret?{heqin:true,courier:heqinCourier(state)}:{})});
+    if(secret)persistCurrent();
     logXunAction(rejected?'家书被退':via==='secret'?'私递家书':'按章递家书');
     if(rejected){
       const key=emperorKey();
@@ -2327,7 +2371,7 @@ const Game={
   },
   outing(kind){ // 办完一处，留在京城继续行程
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const o=OUTINGS[kind];if(!o||!this.canEnterCityPlace()||this._place!==kind)return;
+    const o=OUTINGS[kind];if(!o||kind==='family'&&heqinSecret(state)||!this.canEnterCityPlace()||this._place!==kind)return;
     if((state.energy??0)<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
     const house=state.familyHouse;
     const letter=kind==='family'&&house?familyLetter(house).record:null;
@@ -7012,7 +7056,7 @@ const Game={
     if(emp){
       if(!rel||typeof rel!=='object')rel=rels[who]={type:'宠爱',value:0};
       before=Number.isFinite(Number(rel.value))?Number(rel.value):0;
-      after=Math.min(100,before+1);
+      after=Math.min(heqinFavorCap(state),before+1);
       rel.value=after;rel.type=rel.type||'宠爱';
     }else{
       if(rel==null)rel=rels[who]={type:'好感',value:0};

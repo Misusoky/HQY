@@ -271,6 +271,7 @@ const HEQIN_ROUTE_PROMPT=[
 function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
+  if(heqinSecret(s))return '\n\n【专属剧情·雁国遗孤】闻人令仪为亡国公主，雁国已灭，父母均死于国破，唯兄长闻人承安流亡。她未曾选秀，初封宁妃；当前称谓与宫邸查存档。大婚夜递来的是母亲生前最后一封信。雁国王室已不存在，旧档中的和约、公开家书章程、活亲眷来信与探亲不再沿用，不能把这类旧事重新发成任务。兄长联络只有玩家知道；除非玩家主动说出或游戏已记入败露，不得让别人知道去向或密信内容，也不让兄长进宫。\n她与皇帝隔着国仇家恨：你可写对方在此情势中的亲近或戒心，不能套用选秀新人一味求宠，也不替主控决定恨、爱、原谅或复仇。未有新事不主动提家书。帝宠在这条线可至120；隐藏结局及私信均由游戏结算，不得自行写成已发生或回写状态。';
   const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交'+
@@ -279,7 +280,8 @@ function heqinRouteBrief(s){
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:r.prologueSeen?'\n已发生的大婚夜：'+HEQIN_OPENING_FACT:'\n大婚夜尚未落幕，不提前补写。');
 }
 function chronicleContinuity(s,focus='',who=''){
-  const log=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const entries=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const log=heqinSecret(s)?entries.filter(e=>!heqinCharterTask(e?.text||e,s)&&!/(?:雁国议和|两国和约|母亲的信，径送)/.test(String(e?.text||e))):entries;
   const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
   const seen=new Set(),related=[],major=[];
   for(const e of log.slice().reverse()){

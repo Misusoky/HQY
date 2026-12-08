@@ -434,7 +434,7 @@ function heqinRecordCharterApproval(s,proof){
   return true;
 }
 function heqinObserveCharter(s,report,lines=[],act=null){
-  if(s?.openingRoute?.id!=='heqin'||s.openingRoute.letterRulesApproved)return '';
+  if(s?.openingRoute?.id!=='heqin'||heqinSecret(s)||s.openingRoute.letterRulesApproved)return '';
   const bound=heqinCharterTask(act,s)||false;
   const entries=[...lines.filter(l=>l?.who==='npc'||l?.who==='narr').map(l=>({
     text:l.text,emp:l.who==='npc'&&isEmperorInSave(s,canonicalSceneWho(l.name)||l.name)
@@ -649,7 +649,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   const data=typeof text==='object'?text:null;
   const t=pendText(text).trim();if(!t)return false;
   if(heirRiteTitleMatches(state,t))return false;
-  if(state.openingRoute?.letterRulesSubmitted&&heqinCharterTask(text,state))return false;
+  if((state.openingRoute?.letterRulesSubmitted||heqinSecret(state))&&heqinCharterTask(text,state))return false;
   state.pending=state.pending||[];
   const exact=pendingExact(text);
   if(exact){
@@ -3501,6 +3501,7 @@ function mainLineAdvance(){
   chronicleAdd('命途「'+def.name+'」第'+ml.stage+'阶「'+st.title+'」已过：'+st.beat.text+'。');
   if(ml.stage>=def.stages.length){
     ml.finished=true;ml.finishedAt=now;ml.beats={};
+    if(heqinSecret(state))state.heqinCompletedLines=heqinCompletedLines(state);
     mainLineSync();
     const p=mainLinePlot();p.stage='已兑现';p.note='此路已走到头：'+def.finale;
     queueQuest({kind:'done',id:'p-destiny-final',title:def.name+'·此路已尽',goal:def.finale,note:'终局条件达成；要不要就此收束，由你决定',dueText:''});
@@ -3712,7 +3713,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const actor=invitation?'player':['player','npc'].includes(v.actor)?v.actor:'';
     if(v.op==='add'){
       if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc)))continue;
-      if(s.openingRoute?.letterRulesSubmitted&&heqinCharterTask({t:topic,next},s))continue;
+      if((s.openingRoute?.letterRulesSubmitted||heqinSecret(s))&&heqinCharterTask({t:topic,next},s))continue;
       if(!invitation&&/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
       if(!topic||!next||!actor||!npc||!Object.hasOwn(s.npcs||{},npc)||!said.has(npc)||
         proof.who&&proof.who!==npc||proof.type==='narr'||
@@ -5849,7 +5850,7 @@ function birthChild(report){
   state.relationships[name]={type:'亲子',value:85};
   if(p.attributes)p.attributes['体质']=clamp01_100((Number(p.attributes['体质'])||50)-(weak?5:2));
   const rel=state.relationships[chamberFavorKey()];
-  if(rel&&typeof rel==='object')rel.value=Math.min(100,(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
+  if(rel&&typeof rel==='object')rel.value=Math.min(heqinFavorCap(state),(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
   state.emperor=state.emperor||{};
   state.emperor.memories=Array.isArray(state.emperor.memories)?state.emperor.memories:[];
   state.emperor.memories.push({xun:fmtTime(),text:`${p.name}诞下${gender}${name}`,type:'共历',open:false});
@@ -5896,7 +5897,7 @@ function resolveNight(prevTurn){
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'){
       const before=Number(rel.value)||0,add=2+(Math.random()<0.35?1:0);
-      rel.value=Math.min(100,before+add);
+      rel.value=Math.min(heqinFavorCap(state),before+add);
       report.favor=rel.value-before;
     }
     e.lastContact=xunSerial(state.time);
@@ -7538,7 +7539,63 @@ const FAMILY_LETTER_COST=5;
 const FAMILY_AID_GAP=6;
 
 const FAMILY_FOLLOWUP_GAP=4;
+const HEQIN_SECRET_VERSION=1, HEQIN_CONTACT_GAP=6, HEQIN_SECRET_ITEM='封缄毒药';
+function heqinSecret(s){return s?.openingRoute?.id==='heqin'&&s.openingRoute.secretVersion===HEQIN_SECRET_VERSION}
+function heqinFavorCap(s){return heqinSecret(s)?120:100}
+function prepareHeqinFamily(s){
+  const route=s.openingRoute;
+  const old=s.familyHouse;
+  if(heqinSecret(s)&&old?.secret===true)return;
+  if(!heqinSecret(s)){
+    route.secretVersion=HEQIN_SECRET_VERSION;
+    s.protagonist.family='雁国遗族：父母殁于国破，兄长在逃';
+    // 保留过往存档经历，不再派发与新身世冲突的旧家书任务。
+    s.pending=(s.pending||[]).filter(p=>!heqinCharterTask(p,s));
+    s.plots=(s.plots||[]).filter(p=>!heqinCharterTask({t:p?.title,next:p?.next||p?.goal},s));
+    if(heqinCharterTask({t:s.nextStep},s))s.nextStep='';
+    (s.recentConfirmedFacts??=[]).push('雁国已亡，宁妃父母亡故，唯兄长在逃；从今往后家书不得走明面。');
+  }
+  const brother=old?.people?.find(p=>p.role==='兄长');
+  const idx=old?.people?.indexOf(brother)??-1;
+  const legacy=(old?.mail||[]).filter(x=>idx>=0&&x.contact===idx&&x.arrived&&!x.rejected&&x.via==='secret')
+    .map(x=>({...x,contact:0,legacy:true,read:true}));
+  s.familyHouse={house:'雁国遗族',secret:true,people:[{role:'兄长',name:brother?.name||'闻人承安',
+    identity:'流亡中的雁国王子',status:'行踪不定',affection:Number.isFinite(brother?.affection)?brother.affection:50}],mail:legacy};
+}
+function heqinCourier(s=state){
+  return activePersonalMaids(s).filter(({id})=>servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail)
+    .sort((a,b)=>servantEffectiveLoyalty(b.id,s)-servantEffectiveLoyalty(a.id,s))[0]?.id||'';
+}
+function heqinCompletedLines(s){
+  const set=new Set((Array.isArray(s?.heqinCompletedLines)?s.heqinCompletedLines:[]).filter(id=>MAIN_LINE_IDS.includes(id)));
+  if(s?.mainLine?.finished&&MAIN_LINE_IDS.includes(s.mainLine.id))set.add(s.mainLine.id);
+  return [...set];
+}
+function heqinContinueLine(s,id){
+  if(s!==state||!heqinSecret(s)||!s.mainLine?.finished||!MAIN_LINE_IDS.includes(id))return false;
+  const complete=heqinCompletedLines(s);
+  if(complete.includes(id))return false;
+  s.heqinCompletedLines=complete;
+  if(!startMainLine(id,true))return false;
+  // 改走第 2、3 道时，已发生的晋封仍可作为立威门槛的依据。
+  if(id==='fan'){s.mainLine.rankBase=Math.min(s.mainLine.rankBase,rankScoreOf('妃'));mainLineSync()}
+  return true;
+}
+function heqinFinaleStatus(s=state){
+  if(!heqinSecret(s)||s.familyHouse?.secret!==true)return null;
+  const h=s.familyHouse,turn=Number(s.turn)||0;
+  const completed=heqinCompletedLines(s),brother=Number(h.people[0]?.affection)||0;
+  const last=Number.isInteger(h.lastSecretReply)?h.lastSecretReply:null;
+  const contact=last!=null&&turn>=last&&turn-last<=HEQIN_CONTACT_GAP&&h.exposedAt==null;
+  const item=(s.inventory||[]).find(it=>Number(it?.count)>0&&!it.displayed&&
+    (it.heqinRelic===true||hiddenFormulaProduct(it.hiddenFormula)?.product?.kind==='death'));
+  const unlocked=MAIN_LINE_IDS.every(id=>completed.includes(id));
+  const favor=mlFavor(s);
+  return {completed,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
+    ready:unlocked&&favor>100&&brother>60&&contact&&!!item&&!s.heqinFinale};
+}
 function initFamilyHouse(s){
+  if(s?.openingRoute?.id==='heqin'){prepareHeqinFamily(s);return}
   const h=s.familyHouse;
   if(h&&Array.isArray(h.people)&&h.people.length){
     if(h.resolved&&!h.followup){
@@ -7586,6 +7643,17 @@ function familySecretRoute(){
 }
 function familyMailBlocked(via,request){
   const h=state.familyHouse;
+  if(heqinSecret(state)){
+    if(via!=='secret')return '此信只能托贴身侍女私递。';
+    if(h.exposedAt!=null)return '密信已败露，往来断了。';
+    if(!['letter','gift'].includes(request))return '兄长在逃，不能接这类请托。';
+    if(!heqinCourier())return '须有一位忠诚至少 40 的贴身侍女，才能托人私递。';
+    if(h.mail.some(m=>m.heqin&&!m.arrived&&!m.rejected))return '上一封密信尚未回，不再递第二封。';
+    if(h.mail.some(m=>m.heqin&&m.sent===(state.turn||0)))return '本旬已递过一封密信。';
+    if(request==='gift'&&h.people[0].affection<=60)return '与兄长的好感超过 60 后，才可提这一桩请托。';
+    if(request==='gift'&&h.relicSent)return '兄长已捎来这一件东西。';
+    return '';
+  }
   if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
   if(via==='secret'&&!familySecretRoute())return '尚无门路。可托忠诚至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，也可从家书中约定转寄人。';
   if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
@@ -7659,6 +7727,30 @@ function receiveFamilyMail(h,turn){
     if(m.rejected||m.arrived||turn<m.due)continue;
     const person=h.people[m.contact];
     if(!person)continue;
+    if(h.secret){
+      if(!m.heqin)continue;
+      const courier=m.courier&&state.npcs?.[m.courier];
+      const servant=m.courier&&servantOf(m.courier,state);
+      if(h.exposedAt!=null||!courier||!servant||servant.status==='已遣出'||npcStoryExit(state,m.courier,courier)||
+        servant.mole||servantEffectiveLoyalty(m.courier,state)<SERVANT_BOND.privateMail){
+        m.rejected=true;m.arrived=true;m.reply='密信未能送达，往来已被察觉。';
+        if(h.exposedAt==null){
+          h.exposedAt=turn;
+          npcLifeIssue('兄长','家族/密信','兄长密信败露，这条往来已断。');
+        }
+        continue;
+      }
+      const letters=['令仪，信到了。我还在。你不用每封都写平安，我认得你的字。','阿妹，收到你的信，我才敢睡个整觉。宫里若有不便，不必急着回我。','前夜梦见旧园里那株杏树。醒来想想，今年的花也该开过了。你若想家，就写给我。'];
+      m.reply=letters[(h.replyCount||0)%letters.length];
+      h.replyCount=(h.replyCount||0)+1;h.lastSecretReply=turn;
+      person.affection=Math.min(100,person.affection+3);
+      if(m.request==='gift'&&!h.relicSent){
+        addToInventory([{name:HEQIN_SECRET_ITEM,count:1,src:'兄长私信',note:'剧情禁物 · 弑君命途',usable:false,pawnable:false,heqinRelic:true}]);
+        h.relicSent=true;
+        m.reply='你的意思我明白。东西已托人送到。至于用不用，哥哥不替你拿主意。';
+      }
+      m.arrived=true;continue;
+    }
     let reply='信已收到。家中安好，望你在宫中也常保重。';
     if(m.request==='sister')reply=admitFamilySister(h);
     if(m.request==='silver')reply='托人捎来'+deliverFamilyAid({silver:30},h)+'，留着在宫中用。';
@@ -7689,7 +7781,7 @@ function prepareFamilyFollowup(h,turn){
 }
 function noteFamilyPromotion(rank){
   const h=state.familyHouse;
-  if(!h||h.promotion)return;
+  if(!h||h.secret||h.promotion)return;
   h.promotion={rank,letterAt:(state.turn||0)+1};
 }
 function familyPromotionLetter(h){
@@ -7704,7 +7796,7 @@ function familyPromotionLetter(h){
   return {key:'promotion',record:h.promotion,story,text:sender+'听说你晋封'+rank+'，备了'+item+'。宫门的熟人只带了信来，等你回话再送东西。'};
 }
 function familyLetters(h=state.familyHouse){
-  if(!h)return [];
+  if(!h||h.secret)return [];
   const story=familyStory(h);
   const letters=[{key:'opening',record:h,story,text:story.letter}];
   const sequel=FAMILY_FOLLOWUPS[h.story];
@@ -7761,7 +7853,7 @@ function familyContactBook(index,h=state.familyHouse){
 }
 function askFamilyAid(contact=null){
   const h=state.familyHouse,turn=state.turn||0;
-  if(!h?.resolved||h.request||turn<h.aidAt)return false;
+  if(!h?.resolved||h.secret||h.request||turn<h.aidAt)return false;
   const cost=familyAidCost(h);
   const book=contact===null?null:familyContactBook(contact,h);
   const person=h.people[contact];
@@ -7779,6 +7871,7 @@ function askFamilyAid(contact=null){
 function tickFamilyHouse(){
   const h=state.familyHouse,turn=state.turn||0;
   if(!h)return '';
+  if(h.secret){receiveFamilyMail(h,turn);return '';}
   const news=[];
   for(const {record,story} of familyLetters(h)){
     if(record.reply&&!record.resolved&&turn>=record.reply.due){
@@ -10312,10 +10405,10 @@ const HEQIN_TITLE=HEQIN_EPITHET+'妃';
 const HEQIN_OPENING_TEXT=[
   '合卺酒还没动。皇帝推来一封信，封口压着雁国的旧印。你认得印角那道缺口：小时候母亲嫌印石太沉，失手在窗台上磕过一回。',
   '「鸿胪寺把它夹在降表后头送进来的。」他收回手，「朕没拆。」',
-  '信上只写了几句家常。母亲说今年杏花开得早，叫你往后写信，别光报平安，也写写早饭吃了什么。你看完叠好，收进袖中。皇帝等你收妥，才叫门外传话：「往后她母亲的信，径送这里。」',
-  '他举起酒盏。你问：「陛下也等过家里的信？」他停了一下。「等过。等了三个月，到手时，那上头写的还是一路平安。」这回是你先举的杯。'
+  '那是母亲在城破前写的信。她说今年杏花开得早，还问你早饭吃了什么。城破那日，她和父亲都没能出来。你没有再往下读，当着他的面把信叠好，收进袖中。',
+  '皇帝举起酒盏，你抬眼看着他。雁国已亡，他给你的封号偏偏是个「宁」字。直到他离开，你才想起旧宫带来的侍女临行前说的那句话：兄长逃出去了。若要寻他，往后只能托信得过的人私递。'
 ].join('\n\n');
-const HEQIN_OPENING_FACT='大婚夜，帝将未拆封的雁国家书交还宁妃，吩咐日后母亲来信径送她殿中；也说起自己曾等家书三个月。';
+const HEQIN_OPENING_FACT='大婚夜，帝将先王后生前未拆的信交给宁妃；宁妃当面收下，没有念出内容。';
 const HEQIN_OPENING_LEGACY_CHOICES={
   open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
   ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
@@ -10333,23 +10426,24 @@ function heqinOpeningReply(route){
 function buildHeqinOpening(){
   const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
-  const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国王室：战后奉两国和约入宫',origin:'雁国都城',
+  const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]}).state;
   const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
   const hall=WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
   s.location=hall+'正殿';
   Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
-  s.lastNode='雁国议和，册封'+HEQIN_TITLE+'，居'+s.location;
+  s.lastNode='雁国覆亡，册封'+HEQIN_TITLE+'，居'+s.location;
   s.protagonist.rankEpithet=HEQIN_EPITHET;
-  s.openingRoute={id:'heqin',title:HEQIN_TITLE,motherland:'雁国',reply:null};
+  s.openingRoute={id:'heqin',title:HEQIN_TITLE,motherland:'雁国',reply:null,secretVersion:HEQIN_SECRET_VERSION};
   s.tutorialDone=true;
   s.tutorialOpening={phase:'heqin'};
   s.pending=[];
   s.chronicle=[{time:fmtTime(s.time),text:s.lastNode+'；大婚之夜，帝携雁国家书而来。'}];
-  s.recentConfirmedFacts=[s.lastNode,'雁国战败后仍存，两国订了和约；主控未曾参加选秀。','宁妃是和约所定名分，不代表私下恩宠。'];
-  s.npcGoalCards={'皇帝':'维持来之不易的和约；观宁妃行事，不预设情意。'};
+  s.recentConfirmedFacts=[s.lastNode,'雁国已亡，父母亡故，兄长在逃；主控未曾参加选秀。','宁妃是帝册封的名分，不代表私下恩宠。'];
+  s.npcGoalCards={'皇帝':'以册封安定雁国余部；观宁妃行事，不预设情意。'};
   s.nextStep='';
+  prepareHeqinFamily(s);
   return s;
 }
 
