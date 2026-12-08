@@ -172,3 +172,19 @@ test('代做失败或宫女调岗不扣料、不占次数，自己下厨仍按�
   assert.equal(run('state.protagonist.skills.烹饪'),1);
   assert.equal(run('state.energy'),70);
 });
+
+test('静读香按品质减耗；旧库存详情自动更新，同旬不叠加且原有旧存档仍能读',()=>{
+  const run=fixture();
+  assert.equal(run("['粗陋','寻常','精巧','珍品','绝品'].map(quietScentDiscount).join()"),'2,4,5,6,7');
+  run(`const item={name:'香',crafted:true,usable:true,category:'香',craftFx:'quiet',quality:'寻常',effect:'旧文案少耗 2 点精力',count:2};
+    state.inventory=[item];craftResult=item;state.craft={quietTurn:state.turn};`);
+  assert.equal(run("practiceScentDiscount('book')"),2);
+  assert.match(run('UI.sheetCraftResult()'),/少耗 4 点精力/);
+  assert.match(run("craftAssignOutcome({quality:'珍品',category:'香'},state,()=>.2,()=>.1).effect"),/少耗 6 点精力/);
+  run('state.turn++;Game.useItem(0);Game.useItem(0)');
+  assert.equal(run('item.count'),1);
+  assert.equal(run("practiceScentDiscount('book')"),4);
+  run(`selSkill='书';ensureXunBook=()=>{};libHeldBook=()=>({name:'谱册',tier:1});
+    advanceSkillWork=()=>({completed:false,work:{title:'读谱',progress:1,need:3}});Game.localPractice('书','book');`);
+  assert.equal(run('state.energy'),90-(run("focusEnergyCost('才艺修习')")-4));
+});

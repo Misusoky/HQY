@@ -1459,7 +1459,7 @@ const UI={
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span></div>
         <div class="cr-tags">${traits}<span class="tag">${esc(it.category||'手作')}</span></div>
         <div class="cr-desc">${esc(it.description||'')}</div>
-        <div class="cr-effect"><b>效用</b>　${esc(it.effect||'')}</div>
+        <div class="cr-effect"><b>效用</b>　${esc(craftEffectDescription(it))}</div>
         <div class="itemrow"><span>耗料</span><span class="cnt">${esc((it.materials||[]).join('、'))}</span></div>
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}${it.needleworkSaved?' · 针线相助省 '+esc(it.needleworkSaved)+' 点':''}</span></div>
         <div class="itemrow"><span>手作人</span><span class="cnt">${esc(it.maker||'')}</span></div>
@@ -2238,7 +2238,7 @@ const UI={
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两</span></div>`:''}
       ${Array.isArray(it.traits)&&it.traits.length?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">特质</span><span class="cnt" style="text-align:right;max-width:70%">${it.traits.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</span></div>`:''}
       ${it.description?wide(it.src==='墨妙斋'?'纸墨':'形貌',it.description):''}
-      ${it.effect?wide('效用',it.effect):''}
+      ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
       ${it.maker?`<div class="itemrow"><span>${it.src==='墨妙斋'?'落款':'手作人'}</span><span class="cnt">${esc(it.maker)}</span></div>`:''}
       ${Array.isArray(it.materials)&&it.materials.length?`<div class="itemrow"><span>${it.src==='墨妙斋'?'用纸':'耗料'}</span><span class="cnt">${esc(it.materials.join('、'))}</span></div>`:''}
       ${it.energy!=null?`<div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy)}</span></div>`:''}
@@ -2501,7 +2501,7 @@ const UI={
       ${it.desc?wide('看相',it.desc):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&craftMaterialHint(it.name)?wide('成品倾向',craftMaterialHint(it.name)+'，只影响概率'):' '}
-      ${it.effect?wide('效用',it.effect):''}
+      ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
       <div class="itemrow"><span>可否典卖</span><span class="cnt">可</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>
       <div class="sheet-note" style="margin-top:10px">${it.mat?'入手作料。':'入行囊。'}</div>`;

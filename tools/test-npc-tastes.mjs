@@ -77,3 +77,22 @@ test('旧存档保留已解锁喜好，新风格和手作标签共用二字词',
   assert.equal(run("knownNpcTastes(state,npcId).map(x=>x.value).join('/')"),'甜口/素净');
   assert.equal(run("NPC_TASTE_POOLS.style.every(s=>s.length===2&&CRAFT_SYSTEM.includes(s))"),true);
 });
+
+test('自然说法也会当场解锁：口味同义、倒装与当前问题的省主语答复',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    Game.bubble('npc',servantId,'她一向喜欢素净。');
+    Game.bubble('npc',servantId,'奴婢听说主子爱吃清淡些。');
+    Game.bubble('npc',servantId,'我最喜欢胭脂红。');
+    Game.bubble('npc',servantId,'这碗清淡，尝着不错。');
+    Game.bubble('npc',servantId,'最爱素净的。');`);
+  assert.equal(run('sys().length'),0);
+  run(`Game.bubble('npc',servantId,'奴婢平日吃得淡些。');
+    Game.bubble('npc',servantId,'月白，奴婢穿着更顺眼。');
+    sceneCtx.lines.push({who:'me',text:'你喜欢什么风格？'});
+    Game.bubble('npc',servantId,'偏爱素净些的。');
+    Game.bubble('npc',servantId,'奴婢喜欢素净。');`);
+  assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡/月白/素净');
+  assert.equal(run('sys().length'),3);
+  assert.match(run('UI.npcTastesHtml(servantId)'),/清淡[\s\S]*月白[\s\S]*素净/);
+});

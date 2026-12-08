@@ -9718,10 +9718,17 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   return storedItem;
 }
 const CRAFT_FX={
-  quiet:'本旬每次「临帖／读谱」少耗 2 点精力。行囊点使用，不耗精力，同旬不叠加。',
   guest:'点在本宫，留给下次实际接见的来客。喜恶各异，不自动加好感，不耗精力。',
   recovery:'托宫人送给正在养病的妃嫔。本人接受并用过，气血 +10。'
 };
+const QUIET_SCENT_DISCOUNT={粗陋:2,寻常:4,精巧:5,珍品:6,绝品:7};
+function quietScentDiscount(quality){
+  return Object.hasOwn(QUIET_SCENT_DISCOUNT,quality)?QUIET_SCENT_DISCOUNT[quality]:2;
+}
+function craftEffectDescription(it){
+  if(it?.craftFx!=='quiet')return it?.effect||'';
+  return `本旬每次「临帖／读谱」少耗 ${quietScentDiscount(it.quality)} 点精力。行囊点使用，不耗精力，同旬不叠加。`;
+}
 function craftRandomName(category,rng=Math.random,appearance=''){
   const stems=['疏月','折枝','微雨','归雁','晴岚','流霞','远岫','栖鹤','暮云','溪月','白露','晚雪','兰舟','墨痕','拂柳','青筠'];
   const middle=['浅','叠','细','新','疏','晚','初','明','轻','闲','寒','小'];
@@ -9764,7 +9771,7 @@ function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mat
   const traits=(parsed.traits||[]).filter(t=>!/药效|催情|安神|止血|活血|解毒|有毒|剧毒|致幻|迷魂|提神/.test(t));
   return {...parsed,name,traits,craftFx,scentTone:craftFx==='guest'?Math.floor(nameRoll()*3):undefined,
     usable:craftFx==='quiet'||craftFx==='guest',
-    effect:CRAFT_FX[craftFx]||(category==='绣'?'只作赏玩或相赠，无额外加成。':'没有额外效用。')};
+    effect:(craftFx==='quiet'?craftEffectDescription({craftFx,quality:parsed.quality}):CRAFT_FX[craftFx])||(category==='绣'?'只作赏玩或相赠，无额外加成。':'没有额外效用。')};
 }
 function lightCraftScent(it,s=state){
   const fx=it?.craftFx;
@@ -9774,12 +9781,17 @@ function lightCraftScent(it,s=state){
   if(fx==='quiet'&&c.quietTurn===turn)return {note:'本旬静读香已生效，不叠加。'};
   if(fx==='guest'&&c.guestScent)return {note:'殿中已有待客香，留到接见来客后再点。'};
   if(state!==s||!consumeInventoryRef(it))return null;
-  if(fx==='quiet'){c.quietTurn=turn;return {used:true,note:'静读香已点好：本旬每次临帖／读谱少耗 2 点精力。'};}
+  if(fx==='quiet'){
+    c.quietTurn=turn;c.quietDiscount=quietScentDiscount(it.quality);
+    return {used:true,note:`静读香已点好：本旬每次临帖／读谱少耗 ${c.quietDiscount} 点精力。`};
+  }
   c.guestScent={name:it.name,id:turn+':'+it.name,tone:Number(it.scentTone)||0};
   return {used:true,note:'待客香已点好：下一次实际接见来客时生效。'};
 }
 function practiceScentDiscount(mode,s=state){
-  return mode==='book'&&s?.craft?.quietTurn===(s.turn||0)?2:0;
+  if(mode!=='book'||!s?.craft||s.craft.quietTurn!==(s.turn||0))return 0;
+  const value=s.craft.quietDiscount;
+  return Object.values(QUIET_SCENT_DISCOUNT).includes(value)?value:2;
 }
 function craftGuestScent(guest,s=state){
   const scent=s?.craft?.guestScent,n=s?.npcs?.[guest];
@@ -10937,26 +10949,63 @@ function knownNpcTastes(s,who){
   return Object.entries(NPC_TASTE_LABEL).flatMap(([id,label])=>row?.discovered?.includes?.(id)&&NPC_TASTE_POOLS[id].includes(row?.values?.[id])
     ?[{id,label,value:row.values[id]}]:[]);
 }
-function learnNpcTastes(s,who,speech){
+function npcTasteSpeechTerms(id,value){
+  const terms=[value];
+  if(id==='food'){
+    for(const alias of FOOD_TASTE_ALIASES[value]||[]){
+      if(Object.values(FOOD_TASTE_ALIASES).filter(list=>list.includes(alias)).length===1)terms.push(alias);
+    }
+    const plain={甜口:['甜的','甜食','偏甜'],咸鲜:['咸味','带些咸味'],清淡:['淡一些','淡些','清淡些'],
+      酸甜:['酸一点又带甜','又酸又甜'],茶香:['带茶香','带点茶香'],酥脆:['酥一些','脆一些']};
+    terms.push(...(plain[value]||[]),...Object.keys(FOOD_TASTE_PRESET).filter(name=>{
+      const tags=FOOD_TASTE_PRESET[name];return tags.length===1&&tags[0]===value;
+    }));
+  }
+  if(id==='style')terms.push(...Object.keys(OLD_NPC_STYLE).filter(key=>OLD_NPC_STYLE[key]===value));
+  return [...new Set(terms)].sort((a,b)=>b.length-a.length);
+}
+function npcTasteDisclosure(speech,id,value,asked=''){
+  const terms=npcTasteSpeechTerms(id,value);
+  const term='(?:'+terms.join('|')+')';
+  const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|臣|卑职|小的)';
+  const habit='(?:自个儿|自己|平日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|这些年|打小|对|、|，|\\s){0,8}';
+  const positive='(?:爱|喜欢|喜爱|喜|偏爱|偏好|钟爱|钟意|中意)';
+  const object='(?:吃|喝|用|穿|看|的是|着|那种|这种|一点|、|，|\\s){0,5}';
+  const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+habit+positive+object+term,'u');
+  const implicit=new RegExp('^(?:说起来|倒是|其实|嗯|唔|是|嗯嗯)?[，、\\s]*'+habit+positive+object+term,'u');
+  const direct=new RegExp('(?:^|[，、：:；\\s])'+me+habit+(id==='food'
+    ?'(?:的口味(?:一向|向来)?(?:偏|是|喜)?|偏(?:好|向)?|惯(?:吃|喝)|(?:吃|喝)得|可吃得惯)'+term
+    :id==='color'?'(?:的衣裳(?:一向|向来)?(?:爱用|常用|偏用)|(?:穿衣|衣裳)偏|的喜色是)'+term
+    :'(?:的审美(?:一向|向来)?偏|做东西(?:一向|向来)?偏|看东西(?:一向|向来)?偏)'+term),'u');
+  const reversed=new RegExp('^'+term+'(?:色|风格|这一味|一点|一些|些)?[，、\\s]*'+me+habit+
+    '(?:'+positive+'(?:吃|喝|用|穿|看)?|(?:吃|喝|用|穿|看)着?(?:最|倒|更|才)?(?:习惯|舒服|顺口|顺眼)|(?:最|倒|更)?(?:合胃口|合心意))','u');
+  const blocked=/(?:听说|据说|你说过|人说|曾说|她说|他说|我说过|替人|并不|不太|不怎么|不是|不爱|不喜|不喜欢|不偏好|不钟意|不惯|不大|未必|如果|倘若|假若|若是|说不准|谈不上)|[？?]/u;
+  return speech.some(raw=>String(raw||'').trim().replace(/^[「『“"]([\s\S]*)[」』”"]$/u,'$1')
+    .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/gu,q=>terms.includes(q.slice(1,-1))?q.slice(1,-1):'')
+    .split(/(?<=[。！？；!?;])/u).some(sentence=>{
+      const part=sentence.trim();
+      if(!part||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
+      return explicit.test(part)||direct.test(part)||reversed.test(part)||(asked===id&&implicit.test(part));
+    }));
+}
+function learnNpcTastes(s,who,speech,asked=''){
   const key=npcTasteKey(s,who);
   if(!key||!Array.isArray(speech)||!speech.length||npcStoryExit(s,who))return [];
   const row=npcTasteOf(s,who);
   if(!row)return [];
   const out=[];
   for(const [id,value] of Object.entries(row.values)){
-    if(!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id))continue;
-    // 只读本人的直接对白。去掉括号动作及二层引语，防止旁白、转述或问句把喜好坐实。
-    const told=speech.some(raw=>String(raw||'').trim().replace(/^[「『“"]([\s\S]*)[」』”"]$/u,'$1')
-      .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/gu,q=>q.slice(1,-1)===value?value:'')
-      .split(/(?<=[。！？；!?;])/u).some(sentence=>{
-        if(!sentence.includes(value)||/[？?]|(?:听说|据说|你说过|人说|曾说|她说|他说|我说过|替人|并不|不太|不怎么|不是|不爱|不喜|不喜欢|不偏好|不钟意|不惯|不大|未必|如果|倘若|假若|若是)/u.test(sentence))return false;
-        const first='(?:^|[，、：:；\\s])(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|臣|卑职|小的)(?:自个儿|自己|平日|一向|素来|从小|向来|平素|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|这些年|打小|对|、|，|\\s){0,8}';
-        const taste='(?:爱|喜欢|喜爱|喜|偏爱|偏好|钟爱|钟意|合心意|合胃口|中意)';
-        return new RegExp(first+taste+'(?:吃|喝|用|穿|看|的是|着|那种|这种|一点|、|，|\\s){0,5}'+value,'u').test(sentence.trim());
-      }));
-    if(told){row.discovered.push(id);out.push({id,label:NPC_TASTE_LABEL[id],value});}
+    if(!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id)||!npcTasteDisclosure(speech,id,value,asked))continue;
+    row.discovered.push(id);out.push({id,label:NPC_TASTE_LABEL[id],value});
   }
   return out;
+}
+function npcTasteAskedOf(line){
+  const text=String(line||'').trim();
+  if(!/(?:请教|想问|喜欢|中意|偏爱|爱吃|爱喝|喜好|偏好)/u.test(text)||
+     !/(?:什么|哪|几种|怎样|何种|[？?])/.test(text))return '';
+  const keys=Object.keys(NPC_TASTE_TOPICS).filter(k=>NPC_TASTE_TOPICS[k].test(text));
+  return keys.length===1?keys[0]:'';
 }
 function npcTasteFoodMatches(item,value){
   return !!value&&foodTasteTags(item).includes(value);
@@ -10973,8 +11022,8 @@ function npcTasteSceneCue(s,who,line,item=null){
   const value=row.values[id],known=row.discovered.includes(id);
   const sameFood=id==='food'&&npcTasteFoodMatches(item,value);
   return '\n【本人喜好｜仅'+(key==='@emperor'?'皇帝':key)+'知道】'+NPC_TASTE_LABEL[id]+'：'+value+'。主控'+(known?'已得知':'尚未得知')+'。'+
-    (asks?'玩家若在打听此项，这是普通喜好，日常交谈可直接答；若当下敌对或不便才明说不答。愿透露就用本人 say 自然说一句肯定句，自称后用「喜欢／偏爱」接准确喜好，不以反问代答。':
-      '只有当前实物或闲聊确实接得上才偶尔顺势透露；不打断别的事、不罗列属性。透露时由本人以 say 说一句自称加「喜欢／偏爱」与准确名目。')+
+    (asks?'玩家若在打听此项，这是普通喜好，日常交谈可直接答；若当下敌对或不便才明说不答。愿透露就用本人 say 自然说一句肯定句，自然说明是自己的长期喜好，保留给定名目或明确同义说法，不以反问代答。':
+      '只有当前实物或闲聊确实接得上才偶尔顺势透露；不打断别的事、不罗列属性。透露时由本人以 say 说清是自己的喜好，用给定名目或明确同义说法，不换成另一项。')+
     (sameFood?(known?'这次拿出的吃食正合口味；若实际请尝或赠予，可让本人自然认出主控记得这口，不把展示当收下。':'这次拿出的吃食正合口味；若实际尝到可自然回应，不得说主控早知道。'):'')+
     '不改写这项喜好，不代替该人发言，不凭喜好自动决定收礼或加数值。';
 }
