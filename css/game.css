@@ -1093,13 +1093,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-foot{margin-top:17px}
 .studio-foot p,.studio-reason{margin-top:7px;text-align:center;font-size:12px;color:var(--ink-soft)}
 .studio-reason{color:var(--cinnabar);margin:0 0 8px}
-.studio-entry .studio-submit{
+.btn.paper-submit{
   width:min(100%,300px);min-height:48px;margin:0 auto 4px;
   display:flex;align-items:center;justify-content:center;gap:10px;border-radius:3px;
 }
-.studio-entry .studio-submit small{color:var(--ink-soft)}
-.studio-submit span{font-size:17px;letter-spacing:.1em}
-.studio-submit small{font-size:12px}
+.paper-submit>span{font-size:17px;letter-spacing:.1em}
+.paper-submit>small{font-size:12px;color:var(--ink-soft)}
 .studio-swatch-title .em{color:inherit}
 
 /* 口信像一张短笺。只适用于明确标记的来访提示，不覆盖剧情或系统弹窗。 */
@@ -1169,7 +1168,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   min-height:62px;font-size:16px;padding:8px 10px;
 }
 .paper-workbench .craftsum{border:0;background:none;padding:0 0 0 9px;border-inline-start:2px solid var(--line-strong);font-size:13px}
-.paper-workbench :is(#craftGo,#kitGo){width:min(100%,300px);margin:12px auto 4px}
+.paper-workbench .paper-submit{margin-top:12px}
 .workbench-footnote{color:var(--ink-soft);font-size:12px;line-height:1.65;text-align:center;margin:7px 0 14px}
 .paper-workbench .craft-formulas{margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 

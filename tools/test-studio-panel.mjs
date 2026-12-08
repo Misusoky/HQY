@@ -34,12 +34,12 @@ test('墨妙斋仍可切换题材、纸张和精力；保留滚动、焦点与�
   assert.equal(x.focused(),true);
   assert.match(x.html(),/studio-swatch--chengxin" aria-pressed="true"/);
   assert.match(x.html(),/一点春山/);
-  assert.match(x.html(),/精力 −30 · 银两 −25/);
+  assert.match(x.html(),/paper-submit[^>]*>\s*<span>落笔<\/span><small>精力 −30 · 银两 −25<\/small>/);
 });
 test('份额、银两、精力不足时仍禁用原动作',()=>{
   const x=fixture();
   x.run("studioState().made=STUDIO_QUOTA;state.protagonist.silver=0;state.energy=8;UI.renderSheet('墨妙斋')");
   assert.match(x.html(),/本旬用尽/);
   assert.match(x.html(),/aria-pressed="true" data-studio-choice="paper-li" disabled/);
-  assert.match(x.html(),/studio-submit" type="button" disabled/);
+  assert.match(x.html(),/paper-submit" type="button" disabled/);
 });

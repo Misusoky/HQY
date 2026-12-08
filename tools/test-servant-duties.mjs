@@ -176,7 +176,7 @@ test('针线差事减实扣精力，不降投入档、不影响合香，卸任�
   assert.equal(run('Craft.validate(sew).data.energyCost'),7);
   assert.equal(run('Craft.validate(sew).ok'),true);
   assert.equal(run('Craft.validate(incense).ok'),false);
-  assert.match(run('UI.sheetCraft()'),/开做 · 精力 −7/);
+  assert.match(run('UI.sheetCraft()'),/<span>开做<\/span><small>精力 −7<\/small>/);
   assert.equal(run('minCraftEnergy()'),7);
   const made=await run('Craft.make(sew)');
   assert.equal(made.energy,7);

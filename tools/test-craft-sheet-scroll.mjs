@@ -29,6 +29,7 @@ test('手作投入精力保留滚动与手动展开，重开默认收起，隐�
   assert.equal(sheet.scrollTop,370);
   assert.match(html,/<details class="sec craft-formulas" open>/);
   assert.match(html,/class="craftchip on"[^>]+craftEnergy\(40\)/);
+  assert.match(html,/paper-submit[^>]*><span>开做<\/span><small>精力 −40<\/small>/);
   assert.match(html,/留着这句/);
   run("UI.renderSheet('手作')");
   assert.equal(sheet.scrollTop,0);
