@@ -834,9 +834,9 @@ function pendingClosureFromStory(act,item,payload,result,played=[]){
 function pendingClosureGuide(){
   return '【办结和正文一致】先看本事项的总目标，不只看这一小步。正文若已明确送达且本人收到、查清所问结果，或整件事已确定完结，顶层 pendingOutcome.status 立即填 done（失败也可办结，success 按成败填），不要再写「继续追问结果」。办成写 goalReached:true，并在 completionEvidence 逐字摘录正文或本场已演过的明确结果，包含事项相关的人、物或所问的事。仅获准、已托人、正在送、尚未确认、或仍有具体步骤，不能按目标办成。别为满足字段补演未发生的事。';
 }
-const FINAL_REPLY_UNRESOLVED=/尚无(?:定论|回话|答复)|尚未(?:决定|收到|答复|送达|办妥)|还(?:没|未)(?:决定|收到|答复|送达|办妥)|(?:再|仍|且|只得|须|需|还要)(?:等|候|想想|考虑)|(?:下旬|下一旬|改日|过几日|稍后|明日).{0,12}(?:再|回话|答复|复命)|继续追问/;
+const FINAL_REPLY_UNRESOLVED=/尚无(?:定论|回话|答复)|尚未(?:决定|收到|答复|送达|办妥)|还(?:没|未)(?:决定|收到|答复|送达|办妥)|(?:再|仍|且|只得|须|需|还要)(?:等|候|想想|考虑)|(?:下旬|下一旬|改日|过几日|稍后|明日).{0,12}(?:回话|答复|复命|再(?:来问|议|报|通知))|继续追问/;
 function pendingReplyInconclusive(text){
-  return FINAL_REPLY_UNRESOLVED.test(text||'')||/没(?:有)?(?:问到|得到|收到)明确|没有(?:新|确切)(?:消息|进展|结果)|(?:暂无|仍无|没有|未能确认)(?:明确)?(?:结果|定论|进展|回音|回话|答复)|无(?:明确|确切)(?:结果|进展|消息|答复)|还(?:在办|在查|得等)|没(?:有)?办成[，。；！\s]*就此结案|(?:^|[，。])(?:差事|此事|这事)(?:未成|办结)[。！\s]*$/.test(text||'');
+  return /^(?:已?办妥(?:了)?|未成|办成了|已结案|未获准|已办结)[。！\s]*$/.test(text||'')||FINAL_REPLY_UNRESOLVED.test(text||'')||/没(?:有)?(?:问到|得到|收到)明确|没有(?:新|确切)(?:消息|进展|结果)|(?:暂无|仍无|没有|未能确认)(?:明确)?(?:结果|定论|进展|回音|回话|答复)|无(?:明确|确切)(?:结果|进展|消息|答复)|还(?:在办|在查|得等)|没(?:有)?办成[，。；！\s]*就此结案|(?:^|[，。])(?:差事|此事|这事)(?:未成|办结)[。！\s]*$/.test(text||'');
 }
 function activePendingReply(act,item,payload){
   const out=payload.pendingOutcome||{};
@@ -860,8 +860,14 @@ function finalPendingReply(act,item,payload,played=[]){
   const proof=pendingClosureFromStory(act,item,payload,out,played);
   if(proof)return {status:'done',success:true,note:proof};
   const note=npcLifeText(out.note||payload.narrative||'',120);
-  if(out.status==='done'&&typeof out.success==='boolean'&&note&&!pendingReplyInconclusive(note)&&!pendingReplyInconclusive(payload.narrative))return {status:'done',success:out.success,note};
+  if(out.status==='done'&&typeof out.success==='boolean'&&note&&String(payload.narrative||'').trim()&&!pendingReplyInconclusive(note)&&!pendingReplyInconclusive(payload.narrative))return {status:'done',success:out.success,note};
   return {unresolved:true,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
+}
+function finalPendingReplyMessages(msg){
+  return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
+用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
+只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true}}。没办成用布尔值 false；正文已经是结果，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。`},
+    {role:'user',content:msg}];
 }
 function settlementPatch(payload,act=null){
   const patch={...(payload.statePatch||{})};
@@ -3198,6 +3204,7 @@ const Game={
     this.maybeIncomingVisit(); // 精力落到阈值：可能有人登门
   },
   round1(msg,focus,cost,opts){
+    if(opts?._pendingWork?.finalReply)return this.requestFinalPendingReply(msg,focus,opts);
     const retired=storyExitAliases(state);
     if([opts?.whoHint,opts?.visitId,opts?.meetWho,opts?.mode?.who,opts?.incense?.who].some(who=>retired.has(who)||npcStoryExit(state,who))){
       toast('此人已退出宫中往来');return;
@@ -5734,10 +5741,34 @@ const Game={
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
     this._lastFocus=(listening?'回话·':activeCheck?'问进度·':'办理·')+text.slice(0,16);
-    const ask=listening?`【到期最终回话】事项「${text}」。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论：成就写清实际结果；没办成就写清原因，以未成结案，不能下旬再报。hasEvent=false，不另开对话、待办或新一步，不续约不顺延。只在 narrative 写最终回话，同时写 pendingOutcome:{"status":"done","success":true或false,"note":"正文里真实的最终结果"}；成功应给 completionEvidence 原文。不得凭空改数值或领取尚未收到的物品。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
+    const ask=listening?`【到期最终回话】当下是${fmtTime()}。事项「${text}」。承办人：${dispName(item.dialogueTask?.npc)||'原承办人'}。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论，不能下旬再报。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
     this.round1(ask,this._lastFocus,0,{skipDice:true,allowScene:!listening&&!activeCheck,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
       _pendingWork:{key,text,note,next,cost,delivery,finalReply:listening,activeCheck}});
+  },
+  async requestFinalPendingReply(msg,focus,opts){
+    const act=opts._pendingWork,item=pendingByKey(act.key),origin=state,turn=state.turn;
+    if(!item?.work||item.work.due==null||item.work.due>turn)return;
+    lastRequest={type:'r1',msg,focus,cost:0,opts};
+    phase='NARRATING';UI.showBusy('听回话','正在听取回话……',true);
+    try{
+      const raw=await callModel(msg,{messages:finalPendingReplyMessages(msg)});
+      if(state!==origin||state.turn!==turn||phase!=='NARRATING'||pendingByKey(act.key)!==item)return;
+      const payload=parsePayload(raw);
+      if(payload.pendingOutcome)payload.pendingOutcome={status:payload.pendingOutcome.status,success:payload.pendingOutcome.success};
+      const result=finalPendingReply(act,item,payload);
+      UI.hideBusy();
+      if(!result.unresolved){
+        settleAtXun(()=>{
+          this.settlePendingResult({narrative:payload.narrative},{...act,checkedReply:result,cost:0});
+          logXunAction(focus);syncActionState();UI.updateStatusbar();
+        });
+      }
+      if(phase!=='NARRATING')return;
+      this.backHome();
+      this._placeCloseAfterResult=false;
+      UI.actResult(focus,result.unresolved?result.note:filterText(payload.narrative),[]);
+    }catch(e){if(state===origin&&state.turn===turn&&phase==='NARRATING'){UI.hideBusy();this.handleCallErr(e)}}
   },
   answerFactionApproach(accept){
     if(phase!=='FOCUS_SELECT')return;
