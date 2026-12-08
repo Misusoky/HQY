@@ -1674,7 +1674,7 @@ const UI={
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
-    else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse();
+    else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse(param);
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
     else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
     else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
@@ -1966,12 +1966,15 @@ const UI={
     if(c.stage==='closed')return '已结案';
     return (state.turn||0)>=c.due?'可交更正条':'等回音';
   },
-  sheetConsortPulse(){
-    const ids=consortPulseChoices(), can=phase==='FOCUS_SELECT'&&!disguiseActive(state)&&Number(state.protagonist?.silver||0)>=HOSPITAL_PULSE_FEE;
-    return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+
-      '<div class="sheet-note">花 '+HOSPITAL_PULSE_FEE+' 两打点，只看一位妃嫔此刻的气血。</div>'+
-      (ids.length?ids.map(id=>'<button class="npcrow" '+(can?'':'disabled')+' data-who="'+escAttr(id)+'" onclick="Game.readConsortPulse(this.dataset.who)"><span class="nr-name">'+esc(dispName(id))+'</span><span class="nr-depth">'+HOSPITAL_PULSE_FEE+' 两</span></button>').join(''):
-       '<div class="sheet-note">暂无相识的妃嫔可查。</div>');
+  sheetConsortPulse(rows){
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>';
+    if(Array.isArray(rows))return back+
+      '<div class="sec-cap">妃嫔气血</div><dl class="hospital-record">'+
+      rows.map(({name,qi})=>`<div class="hospital-heading"><dt>${esc(name)}</dt><dd class="num">气血 ${esc(qi)}</dd></div>`).join('')+'</dl>';
+    if(!consortPulseChoices().length)return back+'<div class="sheet-note">暂无妃嫔脉案可查。</div>';
+    const enough=Number(state.protagonist?.silver||0)>=HOSPITAL_PULSE_FEE;
+    const can=phase==='FOCUS_SELECT'&&!disguiseActive(state)&&enough;
+    return back+`<div class="setbtns"><button type="button" id="consortPulsePay" class="btn btn-primary btn-paper" ${can?'':'disabled'} onclick="Game.readConsortPulse()">${enough?'查看全部 · '+HOSPITAL_PULSE_FEE+' 两':'银两不足 · 需 '+HOSPITAL_PULSE_FEE+' 两'}</button></div>`;
   },
   sheetHospitalRecords(){
     const rows=hospitalState().records.map(row=>`<article class="hospital-record"><div class="hospital-heading"><strong>${esc(row.title)}</strong><span>${esc(row.time)}</span></div>

@@ -9778,8 +9778,9 @@ function consumeCraftGuestScent(scent,who,s=state){
 }
 const HOSPITAL_PULSE_FEE=5;
 function consortPulseChoices(s=state){
-  return Object.keys(s?.npcs||{}).filter(id=>{
-    const n=s.npcs[id];return n.known===true&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n);
+  return palaceConsortIds(s).filter(id=>{
+    const n=s?.npcs?.[id];
+    return !!(n&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n));
   });
 }
 function craftRecoveryEligible(id,s=state){

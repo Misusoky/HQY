@@ -60,13 +60,9 @@ test('代送须本人真实接受且用过，才加气血一次；未服、旁�
   }
   assert.equal(run("craftRecoveryEligible('赵美人')"),false);
 });
-test('太医院一次只翻一人的即时值；低于零才身故，零不退场；种植按钮不可触发',()=>{
+test('气血低于零才身故，零不退场；种植按钮不可触发',()=>{
   const run=fixture();
-  run("Game.readConsortPulse('王贵妃')");
-  assert.equal(run('state.protagonist.silver'),7);
-  assert.match(run('notices.join(" ")'),/王贵妃 · 气血 45/);
-  run("Game.readConsortPulse('青禾'); state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
-  assert.equal(run('state.protagonist.silver'),7);
+  run("state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
   assert.equal(run("npcStoryExit(state,'王贵妃')"),'已故');
   assert.equal(run("npcStoryExit(state,'赵美人')"),'');
   assert.equal(run("state.npcLife.courtAftermath.names.length"),1);

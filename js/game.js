@@ -2293,14 +2293,18 @@ const Game={
       UI.updateStatusbar();
     }else toast(via==='secret'?'家书已托人私递':'家书已按章递出');
   },
-  readConsortPulse(id){
-    if(phase!=='FOCUS_SELECT'||disguiseActive(state)||!consortPulseChoices().includes(id))return;
+  readConsortPulse(){
+    const confirm=$('#consortPulsePay');
+    if(!state||phase!=='FOCUS_SELECT'||disguiseActive(state)||!confirm||confirm.disabled)return;
+    const ids=consortPulseChoices();
+    if(!ids.length)return;
     const silver=Number(state.protagonist?.silver)||0;
     if(silver<HOSPITAL_PULSE_FEE){toast('银两不足');return;}
+    const rows=ids.map(id=>({name:dispName(id),qi:hiddenFormulaVitality(state.npcs[id])}));
+    confirm.disabled=true;
     state.protagonist.silver=silver-HOSPITAL_PULSE_FEE;
-    const name=dispName(id),qi=hiddenFormulaVitality(state.npcs[id]);
-    syncActionState();UI.updateStatusbar();UI.closeSheet();
-    UI.actResult('太医院 · 翻脉案','当值太医翻开脉案给你看了一眼。',[name+' · 气血 '+qi,'银两 −'+HOSPITAL_PULSE_FEE]);
+    syncActionState();UI.updateStatusbar();
+    UI.renderSheet('翻阅妃嫔脉案',rows);
   },
   hospitalAction(action){
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
