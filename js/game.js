@@ -3439,6 +3439,8 @@ const Game={
     // 派系账的 note 还是前端排的底本时，本场若根本不见这一系的人，就不拿它当标题
     const planPlot=(plot&&plot.factionId&&isFactionPlanNote(plot.note))?plot:null;
     const blob=[sc.who,sc.where,sc.line,parts?parts.map(x=>x.text).join(''):'',p.narrative].filter(Boolean).join(' ');
+    const playedTopic=courtTopicForScene(state,blob);
+    if(playedTopic&&rememberCourtScene(state,playedTopic,'曾当面提过此事；未据此判定办结。'))syncActionState();
     const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
     const title=scheme?scheme.who:((adj.fest&&!adj.festSoft)?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事发':who)));
     $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title)));
@@ -5554,7 +5556,9 @@ const Game={
     const recorded=!need&&note?pendingClosureFromStory({text},item,{narrative:note},{next}):'';
     if(recorded){
       state.pending=state.pending.filter(row=>row!==item);
-      chronicleAdd(`「${text}」办结。${recorded}`);
+      const courtTopic=courtChronicleTopic(item);
+      if(courtTopic)rememberCourtScene(state,courtTopic,recorded,'done');
+      else chronicleAdd(`「${text}」办结。${recorded}`);
       syncActionState();UI.closeSheet();
       toast('已有送达回话，已办结，不再扣精力');
       return;
@@ -5631,6 +5635,7 @@ const Game={
       return;
     }
     if(act.activeCheck&&result.status==='progress'){
+      rememberCourtScene(state,courtChronicleTopic(item),result.note,'progress');
       pendingRecord(item,{note:result.note}); // Keep the actor, next step and any existing date.
       return;
     }
@@ -5682,10 +5687,13 @@ const Game={
     }
     if(result?.status==='done'){
       state.pending=state.pending.filter(x=>x!==item);
-      chronicleAdd(`「${act.text}」${(act.finalReply||act.activeCheck)&&!success?'未成':'办结'}。${note}`);
+      const topic=courtChronicleTopic(item);
+      if(topic)rememberCourtScene(state,topic,note,(act.finalReply||act.activeCheck)&&!success?'closed':'done');
+      else chronicleAdd(`「${act.text}」${(act.finalReply||act.activeCheck)&&!success?'未成':'办结'}。${note}`);
     }else{
       const waiting=result?.status==='waiting'||(!result?.status&&!!pendingWaitFromText(note));
       if(item.dialogueTask)item.dialogueTask={...item.dialogueTask,actor:waiting?'npc':'player'};
+      if(outcomeKnown)rememberCourtScene(state,courtChronicleTopic(item),note,'progress');
       pendingRecord(item,{status:waiting?'waiting':'progress',note,
         next:next||(waiting?'届时听取回话。':'继续追问结果。'),
         wait:waiting?(Number(result?.wait)||pendingWaitFromText(next||note)||1):undefined,

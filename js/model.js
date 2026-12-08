@@ -291,19 +291,22 @@ function chronicleContinuity(s,focus='',who=''){
     else if(/和约|盟约|晋位|诞下|入了.{1,20}系|自立一系|被废|薨逝|冷宫|暴毙/.test(text))major.push(line);
   }
   const rows=[...related.slice(0,4),...major.slice(0,2)].slice(0,5);
-  return rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'';
+  const court=log.filter(e=>e?.courtTopic).slice(-4).map(e=>'• '+String(e.text||'').slice(0,150));
+  const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
+  return courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词反例】避开「只一句／朕只问一句」「是……，还是……」「不是……，而是……」这类模板，尤其别用它们开场、强行二选一或把说过的事换种句式再问。说清决定、顾虑或下一步。反例：「朕只问一句，是照办，还是改？」若确已准行，改写成「照原章程发。信到了，别误了给你母亲回信。」仅示范说法，不能照抄或杜撰事实。';
+const NO_DIALOGUE_TICS='【台词落点】先找出玩家已经定下的选择、答过的事与此刻的新话题。NPC 只补一个新答复、决定或动作。主控把差事交出去，承办的人可领命或直说无权，不要求主控再允一次；拒饮之后，可以收走杯盏，也可以冷下脸，别追问她为何不饮。只示范处理方式，不照搬情节和措辞。角色的敌意可以落在行动或明确异议上。';
+const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';
 const STORY_OUTPUT_CHECK={
   common:'别把熟悉的动作、同一意思或已答过的问题换词重说；可直接答、拒绝、行动或收束。对话按本段 who 的身份自称，不把主控自称塞进宫人台词；引述另用 quote。',
-  dialogue:'别把已呈交或获准的章程写成初拟、重呈或新待办。没有新事由、不被问及，就不拿旧章程开场。别用「只一句／朕只问一句」「是……还是……」「不是……而是……」作空转套话。',
+  dialogue:'别把已呈交或获准的章程写成初拟、重呈或新待办。没有新事由、不被问及，就不拿旧章程开场。',
   settle:'别只看末句：先对照整场原话与已有待办，明确承诺或结果才新建、更新或完成原条；无变化就不改，不把没问出结果写成办结。别把信使接手当收件人收下；未明确接手不扣物、不立代送待办，已记账不重复。',
   intel:'别用「再打听」「再等一旬」搪塞已明确问起的已查结果；经办人据底本当场说新证词、明确无凭，或点出确实缺什么。不编证词、不改原信是否到手、不让被查人突然出场。',
   proxy:'到期只报一次实际结果。别把受托当送达，别把已经领收写成悬而未决；送达或原物退回，正文、状态和逐字引文必须一致，不顺延、不重复扣物。'
 };
 function storyOutputChecklist(mode){
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
-  return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
+  return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
 }
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：

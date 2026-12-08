@@ -1060,6 +1060,7 @@ function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 ma
 }
 function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗流发难。玩家自己安排的事和宴席不接管到期引线。
   repairPlotTimes();
+  recallCourtScenes(state);
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   const fest=festivalOf(state.time); // 本旬固定节宴（月旬写死，不参与掷骰）
@@ -1072,8 +1073,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
-  const staleAll=eligible.filter(p=>!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
-  const pendStaleAll=(state.pending||[]).filter(x=>!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
+  const staleAll=eligible.filter(p=>!courtAlreadyShown(p)&&!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
+  const pendStaleAll=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
@@ -1105,7 +1106,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
-  const freshPend=(state.pending||[]).filter(x=>!x.work&&!pendStale.includes(x));
+  const freshPend=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!pendStale.includes(x));
   if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
@@ -3766,7 +3767,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
           !proof.quote.includes(dispName(npc)))continue;
         s.pending=s.pending.filter(x=>x!==existing);
         s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
-        chronicleAdd('「'+topic+'」'+(v.result==='failed'?'未成':'办结')+'。'+proof.quote);
+        const courtTopic=courtChronicleTopic(existing);
+        if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,v.result==='failed'?'closed':'done');
+        else chronicleAdd('「'+topic+'」'+(v.result==='failed'?'未成':'办结')+'。'+proof.quote);
         events.push({op:'done',row:existing,topic,result:v.result});
         continue;
       }
@@ -3784,7 +3787,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       s.pending=s.pending.filter(x=>x!==row);
       s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
       const note='到期未得到明确结果，本次未成。';
-      chronicleAdd('「'+topic+'」未成。'+note);
+      const courtTopic=courtChronicleTopic(row);
+      if(courtTopic)rememberCourtScene(s,courtTopic,note,'closed');
+      else chronicleAdd('「'+topic+'」未成。'+note);
       events.push({op:'done',row,topic,result:'failed',note});
       continue;
     }
@@ -3795,6 +3800,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote)continue;
     row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc};row.touch=turn;
     row.work={...row.work,next,note:proof.quote,due};
+    if(v.op==='update')rememberCourtScene(s,courtChronicleTopic(row),proof.quote,'progress');
     events.push({op:v.op,row,topic});
   }
   return events;
@@ -8089,6 +8095,55 @@ function chronicleAdd(text){ // 大事记：持续记录里程碑；同一条不
   state.chronicle.push({time:fmtTime(),text:t});
   if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
 }
+// 宫务纪事只记玩家已经遇见的具体事项，不把关键词当成新的剧情触发器。
+function courtChronicleTopic(row){
+  if(!row||row.rumor||row.schemeId||row.spyLeverage||row.proxyGift)return null;
+  const title=String(row.title||pendText(row)||'').trim().slice(0,80);
+  if(!title||title.length<6||!(BOOKKEEPING_RE.test(title)||/(?:彩线|绢帛|份例|领用|库房|账房|月例|俸银).{0,12}(?:账|亏空|短缺|核查|冒领)/.test(title)))return null;
+  const key=title.replace(/[《》「」『』\s：:·、，。！？]/g,'');
+  const subject=title.match(/彩线|绢帛|份例|领用|库房|账房|月例|俸银/)?.[0]||'';
+  return {key,title,subject};
+}
+function courtChronicleEntry(s,topic){
+  return topic&&(s?.chronicle||[]).find(x=>x?.courtTopic===topic.key);
+}
+function rememberCourtScene(s,topic,note,status='seen'){
+  if(!topic||!s?.time)return false;
+  let entries=s.chronicle;
+  if(!Array.isArray(entries)){entries=s.chronicle=[];s.chronicleLegacy=true;}
+  const index=entries.findIndex(e=>e?.courtTopic===topic.key);
+  const old=entries[index],line=String(note||'').replace(/\s+/g,' ').trim().slice(0,120);
+  if(old&&(status==='seen'||old.courtStatus==='done'||old.courtStatus==='closed'||(old.courtStatus===status&&old.courtNote===line)))return false;
+  const time=fmtTime(s.time);
+  const label={seen:'已发生',progress:'有进展',done:'已办结',closed:'已结案'}[status];
+  if(!label)return false;
+  if(index>=0)entries.splice(index,1);
+  entries.push({time,firstTime:old?.firstTime||time,text:'「'+topic.title+'」'+label+'。'+line,courtTopic:topic.key,courtStatus:status,courtNote:line});
+  if(entries.length>160)s.chronicle=entries.slice(-160);
+  return true;
+}
+function courtTopicForScene(s,visible){
+  const text=String(visible||'').slice(0,1500);
+  const list=[...(s.pending||[]),...(s.plots||[])].map(courtChronicleTopic).filter(Boolean);
+  const topics=[...new Map(list.map(t=>[t.key,t])).values()];
+  const exact=topics.filter(t=>text.includes(t.title));
+  if(exact.length===1)return exact[0];
+  if(exact.length)return null;
+  const matching=topics.filter(t=>t.subject&&text.includes(t.subject)&&/旧账|账|份例|亏空|短.{0,7}(?:束|匹|两)|冒领/.test(text));
+  // Only use a subject alias when it is concrete and identifies exactly one tracked matter.
+  return matching.length===1&&/彩线|绢帛/.test(matching[0].subject)?matching[0]:null;
+}
+function recallCourtScenes(s){
+  for(const row of [...(s.pending||[]),...(s.plots||[])]){
+    const t=courtChronicleTopic(row),note=String(row.work?.note||row.note||'');
+    if(!t||courtChronicleEntry(s,t)||!note)continue;
+    const finished=/^(?:已办结|已完成|已作废)$/.test(row.stage||'');
+    // Migrate only notes that describe a witnessed event, not plans or next steps.
+    if(!finished&&!/(?:奉例|捧册|持册|来问|你答|你当面|合册回去)/.test(note))continue;
+    rememberCourtScene(s,t,note.split('；').filter(Boolean).at(-1),finished?(row.stage==='已作废'?'closed':'done'):'seen');
+  }
+}
+function courtAlreadyShown(row,s=state){return !!courtChronicleEntry(s,courtChronicleTopic(row))}
 function npcMemoryAdd(who,text){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
   if(!state||!who||!text)return;
   const n=(state.npcs||{})[who];
