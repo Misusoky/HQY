@@ -1273,26 +1273,24 @@ const UI={
     const skill=studioSkillOf(state,sel.type);
     const skillName=sel.type==='字'?'书':'画';
     const typeRow=(t,label)=>{
-      const s=studioSkillOf(state,t),name=t==='字'?'书':'画';
-      const lv=s.key?SKILL_LEVEL(s.value)+' '+s.value:'未入门';
-      return `<button class="craftchip${sel.type===t?' on':''}" onclick="Game.studioPick('${t}')">${label} · ${name} ${lv}</button>`;
+      const skill=studioSkillOf(state,t),name=t==='字'?'书':'画';
+      const lv=skill.key?SKILL_LEVEL(skill.value)+' '+skill.value:'未入门';
+      return `<button type="button" class="studio-tab" aria-pressed="${sel.type===t}" data-studio-choice="type-${t}" onclick="Game.studioPick('${t}')"><span>${label}</span><small>${esc(name+' '+lv)}</small></button>`;
     };
-    const forms=(STUDIO_FORMS[sel.type]||[]).map(f=>`<button class="craftchip${sel.form===f.id?' on':''}" onclick="Game.studioForm('${f.id}')">${esc(f.name)}</button>`).join('');
+    const forms=(STUDIO_FORMS[sel.type]||[]).map(f=>`<button type="button" class="studio-form" aria-pressed="${sel.form===f.id}" data-studio-choice="form-${f.id}" onclick="Game.studioForm('${f.id}')">${esc(f.name)}</button>`).join('');
     const left=Math.max(0,STUDIO_QUOTA-stu.made);
     const papers=STUDIO_PAPERS.map(pp=>{
-      const free=pp.id==='li';
-      const noQuota=free&&left<=0;
-      const noSilver=!free&&silver<pp.cost;
-      const dis=noQuota||noSilver;
-      const meta=free?`本旬余 ${left}／${STUDIO_QUOTA} 幅`:`${pp.cost} 两／幅`;
-      return `<button class="craftmat${sel.paper===pp.id?' sel':''}" ${dis?'disabled':''} onclick="Game.studioPaper('${pp.id}')" style="${dis?'opacity:.45':''}">
-        <div class="cm-name">${esc(pp.name)}<span class="cm-kind">${free?'免费':'耗银'}</span></div>
-        <div class="cm-meta">${esc(meta)}</div>
-        <div class="cm-meta">${esc(pp.desc)}</div></button>`;
+      const free=pp.id==='li',dis=free?left<=0:silver<pp.cost;
+      const meta=free?(left?'免费 · 余 '+left+' 幅':'本旬用尽'):`${pp.cost} 两／幅`;
+      return `<button type="button" class="studio-swatch studio-swatch--${pp.id}" aria-pressed="${sel.paper===pp.id}" data-studio-choice="paper-${pp.id}" ${dis?'disabled':''} onclick="Game.studioPaper('${pp.id}')">
+        <span class="studio-swatch-title">${esc(pp.name)}</span><span class="studio-swatch-price">${esc(meta)}</span>
+        <span class="studio-swatch-desc">${esc(pp.desc)}${!free&&dis?' · 银两不足':''}</span>
+        ${sel.paper===pp.id?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+      </button>`;
     }).join('');
     const energyChips=STUDIO_ENERGIES.map(v=>{
       const label={10:'随笔',20:'经心',30:'殚思'}[v];
-      return `<button class="craftchip${sel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${v} · ${label}</button>`;
+      return `<button type="button" class="studio-effort" aria-pressed="${sel.energy===v}" data-studio-choice="energy-${v}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${label} <small>· ${v}</small></button>`;
     }).join('');
     const paper=studioPaper(sel.paper);
     const lackQuota=paper.id==='li'&&left<=0;
@@ -1306,23 +1304,29 @@ const UI={
     else if(lackSilver)why=`银两不足：${paper.name}需 ${paper.cost} 两。`;
     else if(lackEnergy)why=`精力不足：本幅须耗 ${sel.energy} 点。`;
     const title=String(sel.title||'');
-    return `<div class="sheet-note" style="margin-top:2px">纸墨每旬两幅；用尽后自备。</div>
-      <div class="sec"><div class="sec-cap">一、写什么</div>
-        <div class="craftchips">${typeRow('字','写字')}${typeRow('画','作画')}</div>
-        <div class="craftchips">${forms}</div></div>
-      <div class="sec"><div class="sec-cap">二、用什么纸</div>
-        <div class="sheet-note" style="margin:0 0 8px">份例两幅免费；佳纸自费。</div>
-        <div class="craftgrid">${papers}</div></div>
-      <div class="sec"><div class="sec-cap">三、用几分心</div>
-        <div class="craftchips">${energyChips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余精力 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">四、题款（可空）</div>
-        <textarea class="craftinsp" id="studioTitle" maxlength="${STUDIO_TITLE_MAX}" placeholder="想题一句什么？一句诗、一个名字，或写给谁。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
-        <div class="craftcount" id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</div></div>
-      <div class="sec"><div class="sec-cap">这一幅</div>
-        <div class="craftsum"><b>${esc(paper.name)}${paper.cost?` · ${paper.cost} 两`:''}</b>　耗精力 ${sel.energy}<br>${esc(paper.desc)}${why?`<br><span style="color:var(--cinnabar)">${esc(why)}</span>`:''}</div></div>
-      <button class="btn btn-primary" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.studioSubmit()">落笔 · 精力 −${sel.energy}${paper.cost?` · 银 ${paper.cost} 两`:''}</button>
-      <div class="sheet-note">品质以「${skillName}」封顶；作品入行囊。</div>`;
+    return `<div class="studio-entry">
+      <section aria-label="写字或作画">
+        <div class="studio-tabs" role="group" aria-label="写字或作画">${typeRow('字','写字')}${typeRow('画','作画')}</div>
+        <div class="studio-forms" role="group" aria-label="体式">${forms}</div>
+      </section>
+      <section class="studio-section" aria-labelledby="studioPaperLabel">
+        <div class="studio-section-head"><h3 id="studioPaperLabel">择纸</h3><span>每旬份例两幅</span></div>
+        <div class="studio-paper-stack">${papers}</div>
+      </section>
+      <section class="studio-section" aria-labelledby="studioEffortLabel">
+        <div class="studio-section-head"><h3 id="studioEffortLabel">用几分心</h3><span>余精力 ${energy}／${ENERGY_MAX}</span></div>
+        <div class="studio-efforts" role="group" aria-labelledby="studioEffortLabel">${energyChips}</div>
+      </section>
+      <section class="studio-section studio-inscription">
+        <div class="studio-section-head"><label for="studioTitle">题款</label><span>可空 · <span id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</span></span></div>
+        <textarea id="studioTitle" rows="2" maxlength="${STUDIO_TITLE_MAX}" placeholder="一行诗，或一个想写下的名字。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
+      </section>
+      <div class="studio-foot">
+        ${why?`<div class="studio-reason">${esc(why)}</div>`:''}
+        <button class="btn btn-primary studio-submit" type="button" ${canGo?'':'disabled'} onclick="Game.studioSubmit()"><span>落笔</span><small>精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}</small></button>
+        <p>作品收入行囊，品质取决于${skillName}的造诣。</p>
+      </div></div>`;
+
   },
   sheetStudioResult(){
     const r=studioResult;
@@ -1617,6 +1621,7 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
+    const studioChoice=keepScroll&&name==='墨妙斋'&&title.textContent===name&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
@@ -1691,6 +1696,10 @@ const UI={
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
     B.scrollTop=scrollTop;
+    if(studioChoice){
+      const next=[...B.querySelectorAll('[data-studio-choice]')].find(el=>el.dataset.studioChoice===studioChoice);
+      next?.focus({preventScroll:true});
+    }
     const nav=B.querySelector('[data-slide-tabs]');
     const tab=nav?.querySelector('button.on');
     if(tab)this.slideSheetTab(nav,tab,previous,oldNav?.scrollTop||0,keepFocus);

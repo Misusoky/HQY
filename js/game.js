@@ -6867,11 +6867,11 @@ const Game={
   studioPick(type){
     studioSel.type=type==='画'?'画':'字';
     if(!(STUDIO_FORMS[studioSel.type]||[]).some(f=>f.id===studioSel.form))studioSel.form=STUDIO_FORMS[studioSel.type][0].id;
-    UI.renderSheet('墨妙斋');
+    UI.renderSheet('墨妙斋',null,true);
   },
-  studioForm(id){studioSel.form=studioForm(studioSel.type,id).id;UI.renderSheet('墨妙斋')},
-  studioPaper(id){studioSel.paper=studioPaper(id).id;UI.renderSheet('墨妙斋')},
-  studioEnergy(v){studioSel.energy=Math.max(10,Math.min(30,Math.round(Number(v)||20)));UI.renderSheet('墨妙斋')},
+  studioForm(id){studioSel.form=studioForm(studioSel.type,id).id;UI.renderSheet('墨妙斋',null,true)},
+  studioPaper(id){studioSel.paper=studioPaper(id).id;UI.renderSheet('墨妙斋',null,true)},
+  studioEnergy(v){studioSel.energy=Math.max(10,Math.min(30,Math.round(Number(v)||20)));UI.renderSheet('墨妙斋',null,true)},
   studioTitle(v){studioSel.title=String(v||'').slice(0,STUDIO_TITLE_MAX);const c=$('#studioTitleCount');if(c)c.textContent=studioSel.title.length+'／'+STUDIO_TITLE_MAX},
   studioSubmit(){
     if(!state||!state.protagonist){toast('尚未开局');return}
