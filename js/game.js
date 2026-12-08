@@ -131,7 +131,6 @@ function deliverNpcSpyReport(id,text){
   if(!spy?.active||!key||key===timelineTextKey(spy.lastText)||!dueNpcSpyIds().includes(id))return false;
   spy.lastReport=state.turn||0;spy.lastChecked=state.turn||0;spy.lastText=text;
   recordNpcActivity(id,text,'眼线');
-  bookNpcSpyIntel(id,text);
   return true;
 }
 function bookNpcSpyIntel(id,text,authored){
@@ -143,10 +142,9 @@ function bookNpcSpyIntel(id,text,authored){
 function settleNpcSpyLeads(){
   const turn=state.turn||0;
   for(const [id,n] of Object.entries(state.npcs||{})){
-    if(!spyLeverageDue(state,id)||!npcSpyTerms(id))continue;
+    if(!spyCanBringLead(state,id)||!npcSpyTerms(id))continue;
     const spy=n.spy;
-    // 先试本旬已交过的真实见闻。无可用线索时，落一件独立的、眼线亲见的宫中小事，不碰人物主线或数值。
-    if(spy.lastReport===turn&&bookNpcSpyIntel(id,spy.lastText))continue;
+    // 真见闻只记近来；没有新见闻的旬才轮换一条另有疑点和查法的预设。
     const series=Number(spy.privateLeadCount)||0;
     const seed=Array.from(id).reduce((n,ch)=>(n*31+ch.codePointAt(0))%COURT_INTEL_TRIVIAL.length,0);
     const incident=COURT_INTEL_TRIVIAL[(series+seed)%COURT_INTEL_TRIVIAL.length];
@@ -2956,7 +2954,7 @@ const Game={
     const arrivals=book.briefingReadTurn===turn?[]:familyArrivals();
     const queued=book.briefingReadTurn===turn?[]:npcLifeReadyNews();
     const night=book.briefingReadTurn!==turn&&state.xunDawn?.kind!=='me'?(state.xunDawn||null):null;
-    const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyLeverageDue(state,id)&&npcSpyTerms(id)));
+    const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyCanBringLead(state,id)&&npcSpyTerms(id)));
     // 只处理一封到期私信；主戏与日常近况不再顺带生成它。
     const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&loadSettings().apiKey?dueTalkFactionLetter(state):null;
     if(!finish&&!queued.length&&!arrivals.length&&!reply&&!night)return false;
@@ -5460,7 +5458,7 @@ const Game={
   },
   shelveCourtIntel(id){
     const row=courtIntelById(id);
-    if(!row||row.closed||phase!=='FOCUS_SELECT')return;
+    if(!row||row.closed||phase!=='FOCUS_SELECT'||courtIntelObservation(row))return;
     row.archived=!row.archived;
     syncActionState();
     UI.sheetBack();

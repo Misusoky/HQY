@@ -303,12 +303,12 @@ test('有把柄的暗查不能靠模糊回报跳过取证，已说出确切底�
 test('情报问法只填草稿，查无实据自动归档；拒绝或没去查不能领证',async()=>{
   const run=fixture();
   run(`state.servantIds=['青禾'];state.npcs.青禾={name:'青禾',rank:'宫女',servant:{role:'maid',job:'贴身'}};
-    var row=addCourtIntel({id:'unproven',title:'待核对',report:'帖子没有送到',suspect:'王贵妃',source:'spy',level:0,steps:[{id:'answer',quote:'暂时没有找到能把这件事坐实的人证或凭据。'}]});
+    var row=addCourtIntel({id:'unproven',title:'待核对',report:'帖子没有送到',suspect:'王贵妃',source:'spy',level:0,steps:[{id:'answer',lead:'问当晚值夜的两人，帖子在哪儿断了消息',quote:SPY_NO_SPECIFIC_PROOF}]});
     phase='FOCUS_SELECT';Game.openCourtIntel('unproven','answer');
     var input=document.querySelector('#chatInput');input.value='自己写的话';Game.draftCourtQuestion();`);
   assert.equal(run('input.value'),'自己写的话');
   run("input.value='';Game.draftCourtQuestion()");
-  assert.match(run('input.value'),/你亲自问过谁/);
+  assert.match(run('input.value'),/问当晚值夜的两人/);
   assert.equal(run('row.found.length'),0);
   run(`var spoken='还没查，娘娘。';callModel=async()=>JSON.stringify({narrative:'',scene:{who:'青禾',parts:[{type:'say',who:'青禾',text:spoken}]}})`);
   await run("Game.requestCourtIntel(input.value)");

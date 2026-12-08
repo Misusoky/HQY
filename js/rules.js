@@ -718,12 +718,20 @@ function addCourtIntel(row){
   (state.courtIntel??=[]).push({...row,found:[],createdTurn:state.turn||0});
   return courtIntelById(row.id);
 }
+const SPY_NO_SPECIFIC_PROOF='暂时没有找到能把这件事坐实的人证或凭据。';
+function courtIntelObservation(row){
+  // 旧版直接把见闻转成的情报只配了这一句通用回话。保留原文和历史查结，不再把旧卡当任务。
+  const step=row?.steps?.[0];
+  return row?.source==='spy'&&!row.level&&!row.closed&&!row.found?.length&&row.steps?.length===1&&
+    !step.lead&&[SPY_NO_SPECIFIC_PROOF,'你问的这桩事，我没有别的话可证实。'].includes(step.quote);
+}
 function recordSpyIntel(id,text,authored=null){
-  if(!spyLeverageDue(state,id)||typeof text!=='string'||!text.trim())return null;
+  if(!spyLeverageDue(state,id)||typeof text!=='string'||!text.trim()||
+      !authored?.lead?.trim()||!authored?.quote?.trim())return null;
   const spy=state.npcs[id].spy,turn=state.turn||0;
   const report=text.trim().slice(0,120);
   if(timelineTextKey(report)===timelineTextKey(spy.intelFact||''))return null;
-  const steps=[{id:'answer',...(authored?.lead?{lead:authored.lead}:{}),quote:authored?.quote||'暂时没有找到能把这件事坐实的人证或凭据。'}];
+  const steps=[{id:'answer',lead:authored.lead,quote:authored.quote}];
   if(authored?.level===2)steps.push({id:'corroborate',quote:'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。'});
   const row=addCourtIntel({id:'intel-'+id+'-'+turn,title:dispName(id)+' · '+(authored?.kind||'眼线情报'),report,source:'spy',suspect:id,
     level:Math.min(2,authored?.level||0),steps});
@@ -732,7 +740,7 @@ function recordSpyIntel(id,text,authored=null){
 }
 // 暗查只接触自己的经办人或已定的第三方证人，绝不约见被查人。
 function courtIntelInquiry(row,step,s=state){
-  if(!row||!step)return null;
+  if(!row||!step||courtIntelObservation(row))return null;
   if(row.source!=='spy'){
     return step.who!==row.suspect&&npcLifeEligible(step.who,s.npcs?.[step.who])?step:null;
   }
@@ -981,6 +989,9 @@ function migrateSpyLeverages(s){
 function spyLeverageDue(s,id){
   const spy=s?.npcs?.[id]?.spy;
   return !!(spy?.active&&Number(s.turn||0)-Math.max(Number(spy.since)||0,Number(spy.lastLeverage)||0,Number(spy.lastIntel)||0)>=3);
+}
+function spyCanBringLead(s,id){
+  return spyLeverageDue(s,id)&&s.npcs[id].spy.lastReport!==(s.turn||0);
 }
 function normalizeProxyGift(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
@@ -4543,7 +4554,11 @@ function npcLifeReadyNews(){
   return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)).map(row=>{
     // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
     if(row.kind==='眼线/把柄')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*(?:待办|把柄)/g,'布局 · 把柄')};
-    if(row.kind==='眼线/情报')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*情报/g,'布局 · 情报')};
+    if(row.kind==='眼线/情报'){
+      const passive=courtIntelRows().find(card=>card.suspect===row.who&&courtIntelObservation(card)&&card.report&&row.text?.includes(card.report));
+      if(passive)return {...row,kind:'眼线/见闻',text:dispName(row.who)+'：'+passive.report};
+      return {...row,text:row.text.replace(/宫务\s*[·・→]\s*情报/g,'布局 · 情报')};
+    }
     if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
     const story=npcLifeFixed(row.kind.slice(3));
     if(!story?.bulletins)return row;
@@ -5443,9 +5458,9 @@ function npcSpyPrompt(){
   if(!names.length)return '';
   const rows=names.map(id=>{
     const n=state.npcs[id];
-    return {npc:id,background:String(n.arc||'').slice(0,100),last:n.spy.lastText||'',leverageDue:spyLeverageDue(state,id)};
+    return {npc:id,background:String(n.arc||'').slice(0,100),last:n.spy.lastText||''};
   });
-  return '\n【眼线回报】在 statePatch.npcSpyReports 写至多每人一条 [{npc,text}]，限名单中人物。宫人只报本旬有新变化并且能亲见的行动、结果或往来，正文不提眼线。不得抄后台心思、秘密或未发生的计划，不重复 last。没有新见闻可省略该人，不为报信另开剧情。leverageDue 为真时，如果已发生的见闻确实显示她求什么、护谁或扣了什么，可直写眼线亲见的具体动作，不猜心思、不给未来保证。\n'+JSON.stringify(rows);
+  return '\n【眼线回报】在 statePatch.npcSpyReports 写至多每人一条 [{npc,text}]，限名单中人物。宫人只报本旬有新变化并且能亲见的行动、结果或往来，正文不提眼线。不得抄后台心思、秘密或未发生的计划，不重复 last。没有新见闻可省略该人，不为报信另开剧情。这只是见闻，不替玩家编疑点、证人或把柄。\n'+JSON.stringify(rows);
 }
 function sameEmperorMemory(a,b){
   if(a.xun!==b.xun)return false;

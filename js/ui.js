@@ -921,7 +921,8 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
   courtIntelHtml(){
-    const rows=courtIntelRows().slice().reverse(),active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
+    const rows=courtIntelRows().filter(r=>!courtIntelObservation(r)).reverse();
+    const active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
     const render=r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
         <span class="cnt">${r.closed?'已查结':r.archived?'已搁置':r.found.length?'可续查':'未查'}</span></button>`;
@@ -932,6 +933,7 @@ const UI={
   sheetCourtIntel(id){
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
     if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
+    if(courtIntelObservation(r))return back+`<div class="sec"><div class="nd-nm">${esc(dispName(r.suspect))} · 眼线见闻</div><div class="sheet-note">${esc(r.report)}</div><div class="sheet-note">仅供知悉，没有可追查的线索。</div></div>`;
     const steps=r.steps.map(step=>{
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));

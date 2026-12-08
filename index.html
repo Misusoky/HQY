@@ -268,11 +268,11 @@
   </form>
 </dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->
-<div class="restmodal" id="questModal">
+<div class="restmodal duty-intro quest-note" id="questModal" role="dialog" aria-modal="true" aria-labelledby="questTitle">
   <div class="rm-card">
     <div class="rm-title" id="questTitle">主线任务</div>
     <div class="rm-body" id="questBody"></div>
-    <div class="rm-ops"><button class="btn btn-primary" id="questBtn" onclick="Game.closeQuestNotice()">领命</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="questBtn" onclick="Game.closeQuestNotice()">领命</button></div>
   </div>
 </div>
 <!-- 入梦定途：开局系统相问，答完给命途卡 -->
