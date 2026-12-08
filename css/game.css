@@ -9,7 +9,7 @@
 }
 @font-face{
   font-family:"HQY Map Brush";
-  src:url("../assets/fonts/map-brush-labels.ttf") format("truetype"); /* Ma Shan Zheng，仅收地图地名及出门二字 */
+  src:url("../assets/fonts/map-brush-labels.ttf?v=2") format("truetype"); /* Ma Shan Zheng，仅收住处热区及地图地名 */
   font-weight:400;font-style:normal;font-display:swap;
 }
 /* ============================================================
@@ -1263,8 +1263,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   font-size:17px;font-weight:400;letter-spacing:.08em;text-indent:0;line-height:1.2;
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
-/* 住处其他热区也用纸面质感，但不跟随地图字形。 */
-:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+/* 毛笔字只用在住处热区与地图地点。 */
+:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
   font-family:"HQY Map Brush",var(--serif);
 }
 :is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge)::before{content:none}
