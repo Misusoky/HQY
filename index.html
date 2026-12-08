@@ -210,7 +210,7 @@
   </div>
 </div>
 <!-- 本旬末夜账：歇下一旬时弹敬事房记档（前端生成，不调模型） -->
-<div class="restmodal" id="dawnModal">
+<div class="restmodal duty-intro night-note" id="dawnModal" role="dialog" aria-modal="true" aria-labelledby="dawnTitle">
   <div class="rm-card">
     <div class="rm-title" id="dawnTitle">敬事房 · 本旬末</div>
     <div class="rm-body" id="dawnBody" style="max-height:56vh;overflow:auto"></div>
@@ -229,7 +229,7 @@
   <div class="rm-card" role="dialog" aria-modal="true" aria-labelledby="palaceNewsTitle">
     <div class="rm-title" id="palaceNewsTitle">本旬新鲜事</div>
     <div class="rm-body" id="palaceNewsBody"></div>
-    <div class="rm-ops"><button class="btn btn-primary" id="palaceNewsClose" onclick="Game.closePalaceNews()">记下了</button></div>
+    <div class="rm-ops"><button class="btn btn-primary btn-paper" id="palaceNewsClose" onclick="Game.closePalaceNews()">记下了</button></div>
   </div>
 </div>
 <dialog id="familyNotice" class="rules-dialog" aria-labelledby="familyNoticeTitle" onclose="Game.closeFamilyNotice()">

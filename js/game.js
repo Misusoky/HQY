@@ -1626,7 +1626,7 @@ const Game={
 
     if(this.showHeqinFinale())return;
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
-    if(!skipNotices&&state.xunDawn){
+    if(!skipNotices&&state.xunDawn?.kind==='me'){
       Game._dawnPending=true;
       Game._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
       UI.dawnReport(state.xunDawn);
@@ -1641,6 +1641,14 @@ const Game={
       if(Game._questOpen){Game._pendingXunPop=resume;return}
       if(resume){this._xunAfterDawn();return}
       if(this._endXunOpening())return;
+    }
+    // 旧档可能有待看的敬事房记档，却还没有同旬暗账。
+    if(!skipNotices&&state.xunDawn&&state.npcLife?.turn!==state.turn){
+      this._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
+      xunMainQuestCheck();
+      if(this._questOpen)this._pendingXunPop=true;
+      else this._xunAfterDawn();
+      return;
     }
     const festStarted=this._festivalPop(); // 读档/导入时正逢节宴且尚未演：直接开席，不因中途读档把固定节宴跳过
     if(!festStarted&&!skipNotices){checkMainQuestNotices();this._endXunOpening()} // 教学不弹；节宴先演，旬报随后成批呈现
@@ -2661,7 +2669,7 @@ const Game={
       toast(`新人入宫：${newcomer.name}（${newcomer.rank}）`,3600);
     }
     const pregDue=!!(state.pregnancy&&!state.pregnancy.confirmed&&(state.turn||0)>=Number(state.pregnancy.confirmTurn||0)); // 有孕未验：本旬旬首要太医请脉
-    if(dawn){Game._dawnPending=true;Game._pregPending=pregDue;UI.dawnReport(dawn);xunMainQuestCheck()} // 夜里先看本旬末的敬事房记档；主线弹窗排队
+    if(dawn?.kind==='me'){Game._dawnPending=true;Game._pregPending=pregDue;UI.dawnReport(dawn);xunMainQuestCheck()} // 仅夜召需要先决定是否入帐；其余记档并入旬报
     else{
       Game._pregPending=pregDue;
       xunMainQuestCheck(); // 旬首主线判定：发布/了结弹窗＋逾期提醒
@@ -2897,7 +2905,7 @@ const Game={
     };
     if(!prompt||!loadSettings().apiKey){settle(null);return}
     phase='NARRATING';
-    UI.showBusy('铺排中','正在续写六宫近况……',true);
+    UI.showBusy('整理六宫近况','',false,true);
     const epoch=runEpoch;
     const messages=[
       {role:'system',content:'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进，每人一句事实，每旬最多两人。不写主控戏、不写未确认的公开消息。'},
@@ -2947,10 +2955,11 @@ const Game={
     if(current&&book.staged!==turn&&book.resolved!==turn)return false; // 本旬还有戏，等回报凑齐
     const arrivals=book.briefingReadTurn===turn?[]:familyArrivals();
     const queued=book.briefingReadTurn===turn?[]:npcLifeReadyNews();
+    const night=book.briefingReadTurn!==turn&&state.xunDawn?.kind!=='me'?(state.xunDawn||null):null;
     const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyLeverageDue(state,id)&&npcSpyTerms(id)));
     // 只处理一封到期私信；主戏与日常近况不再顺带生成它。
     const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&loadSettings().apiKey?dueTalkFactionLetter(state):null;
-    if(!finish&&!queued.length&&!arrivals.length&&!reply)return false;
+    if(!finish&&!queued.length&&!arrivals.length&&!reply&&!night)return false;
     const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, dialog');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
       if(!this._palaceNewsWait){
@@ -2971,9 +2980,9 @@ const Game={
     // 同一旬只显示一次；后来才产生的琐事仍在各自入口，未读的可留到下旬简报。
     if(book.briefingReadTurn===turn)return false;
     const rows=npcLifeReadyNews(),letters=familyArrivals();
-    if(!rows.length&&!letters.length)return false;
-    this._shownPalaceNews={owner:state,turn,rows,letters};
-    UI.showPalaceNews(rows,letters);
+    if(!rows.length&&!letters.length&&!night)return false;
+    this._shownPalaceNews={owner:state,turn,rows,letters,night};
+    UI.showPalaceNews(rows,letters,night);
     return true;
   },
   _dismissPalaceNews(){
@@ -2983,6 +2992,7 @@ const Game={
     $('#palaceNewsModal').classList.remove('on');
     if(shown?.owner!==state||shown.turn!==(state.turn||0))return false;
     npcLifeReadNews(shown.rows);
+    if(shown.night&&state.xunDawn===shown.night)delete state.xunDawn;
     for(const a of shown.letters){a.record.notified=true;palaceNoticeAcknowledge(state,a.receipt);}
     npcLifeBook().briefingReadTurn=shown.turn;
     syncActionState();UI.updateStatusbar();

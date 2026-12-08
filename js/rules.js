@@ -6095,7 +6095,8 @@ function migrateChamber(s){ // 旧档接入：建承宠账/皇嗣册，旧档 wo
   if(!s.xunIntent||typeof s.xunIntent!=='object'||s.xunIntent.turn!==s.turn)s.xunIntent=null; // 跨旬旧打算作废
   s.chamberV1=true;
 }
-function dawnReportHtml(r){
+function dawnReportHtml(r,inBrief=false){
+  const when=inBrief?'昨夜':'本旬末';
   const rows=[];
   let head='';
   if(r.kind==='me'){
@@ -6104,16 +6105,16 @@ function dawnReportHtml(r){
     if(r.favor)rows.push(`恩宠 +${r.favor}。`);
     if(r.conceived)rows.push('敬事房照例记了档。');
   }else if(r.kind==='npc'){
-    head=`本旬末，帝翻了「${r.who}」的牌子。`;
+    head=`${when}，帝翻了「${r.who}」的牌子。`;
     if(r.intent==='strive')rows.push('你的牌子也递上去了，到底落到了旁人手里。');
     if(r.intent==='avoid')rows.push('你称病避了牌子；帝便召了旁人。');
     if(r.gossip)rows.push('转日六宫都在传：'+r.gossip);
   }else if(r.kind==='none'){
-    head=`帝近来${r.reason}，本旬末未召任何人。`;
+    head=`帝近来${r.reason}，${when}未召任何人。`;
     if(r.intent==='strive')rows.push('你的牌子递上去了，帝未召人。');
     if(r.intent==='avoid')rows.push('你称病避了牌子。');
   }else{
-    head='本旬末，帝宿在御书房，未召任何人。';
+    head=`${when}，帝宿在御书房，未召任何人。`;
     if(r.intent==='strive')rows.push('你的牌子递上去了，帝没有翻。');
     if(r.intent==='avoid')rows.push('你称病避了牌子，帝也未召旁人。');
   }

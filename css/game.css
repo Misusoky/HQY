@@ -1103,22 +1103,22 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-swatch-title .em{color:inherit}
 
 /* 口信像一张短笺。只适用于明确标记的来访提示，不覆盖剧情或系统弹窗。 */
-.visit-note .rm-card{
+:is(.visit-note,.night-note) .rm-card{
   max-width:350px;padding:clamp(16px,5vw,22px);
   background:var(--grain),linear-gradient(150deg,var(--card) 30%,var(--paper));
   border:1px solid var(--line);border-radius:4px;
   box-shadow:1px 3px color-mix(in srgb,var(--paper-deep) 58%,var(--gold)),0 10px 24px #21140e35;
 }
-.visit-note .rm-title{
+:is(.visit-note,.night-note) .rm-title{
   text-align:start;padding:0;border:0;display:flex;align-items:center;gap:10px;
   font-size:clamp(18px,4.6vw,22px);
 }
-.visit-note .rm-title::before{content:"";width:4px;height:15px;background:var(--cinnabar);border-radius:1px}
-.visit-note .rm-body{font-size:15px;color:var(--ink-soft);margin:10px 0 15px;overflow-wrap:anywhere}
-.visit-note .rm-ops{justify-content:flex-end;gap:9px}
+:is(.visit-note,.night-note) .rm-title::before{content:"";width:4px;height:15px;background:var(--cinnabar);border-radius:1px}
+:is(.visit-note,.night-note) .rm-body{font-size:15px;color:var(--ink-soft);margin:10px 0 15px;overflow-wrap:anywhere}
+:is(.visit-note,.night-note) .rm-ops{justify-content:flex-end;gap:9px}
 .visit-note .rm-ops .btn{width:auto;min-width:0;flex:0 1 6em}
-.visit-note .btn-line{background:none;border-color:var(--line)}
-.visit-note .btn-line:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+:is(.visit-note,.night-note) .btn-line{background:none;border-color:var(--line)}
+:is(.visit-note,.night-note) .btn-line:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 
 /* 手作与小厨房借墨妙斋的底纸和标题。选项维持低对比，不抬成一排主按钮。 */
 .paper-workbench{padding-bottom:6px}
@@ -1172,3 +1172,18 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .paper-workbench :is(#craftGo,#kitGo){width:min(100%,300px);margin:12px auto 4px}
 .workbench-footnote{color:var(--ink-soft);font-size:12px;line-height:1.65;text-align:center;margin:7px 0 14px}
 .paper-workbench .craft-formulas{margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+
+
+/* 旬首暗账是短暂等待，不另外压下一张遮罩卡。保留忙时的操作保护。 */
+#busyModal.busy-brief{background:transparent;align-items:flex-start;padding-top:calc(var(--gbar-h) + 10px)}
+#busyModal.busy-brief .rm-card{
+  width:auto;min-width:0;max-width:100%;padding:8px 15px;border-color:var(--line);
+  background:var(--grain),var(--card);box-shadow:var(--shadow);border-radius:3px;
+}
+#busyModal.busy-brief .rm-card::before,#busyModal.busy-brief :is(#busyBody,#busyPoem,#busyElapsed){display:none}
+#busyModal.busy-brief .rm-title{font-size:13px;letter-spacing:.05em}
+#busyModal.busy-brief .rm-title::before{width:3px;height:10px}
+.night-note .rm-ops{flex-wrap:wrap}
+.night-note .rm-ops .btn{width:auto;min-width:5em;padding-inline:9px}
+#palaceNewsModal .rm-ops{justify-content:flex-end}
+#palaceNewsModal .rm-ops .btn{flex:0 1 auto;width:auto;min-width:7em;padding-inline:10px}

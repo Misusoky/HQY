@@ -131,3 +131,29 @@ test('布局从住处独立打开，宫务不再显示眼线、情报、把柄�
   assert.equal(get('#sheetTitle').textContent,'布局');
   assert.equal(run("state.npcs.王贵妃.spy.risk"),1);
 });
+
+test('敬事房只报昨夜时并入同一张旬报，连同家书列出；读过不再弹',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.spy.active=false;
+    state.xunDawn={kind:'npc',who:'王贵妃',intent:'wait'};
+    state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:8,arrived:true,reply:'安好。'}]};`);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.equal(get('#dawnModal').classList.contains('on'),false);
+  assert.match(get('#palaceNewsBody').innerHTML,/敬事房[\s\S]*昨夜，帝翻了「王贵妃」的牌子[\s\S]*家书/);
+  run('Game.closePalaceNews()');
+  assert.equal(run('state.xunDawn'),undefined);
+  assert.equal(run('Game._endXunOpening()'),false);
+});
+
+test('仅有敬事房夜报仍可读；主控被召见则不并入旬报，保留入帐两项',()=>{
+  const {run,get}=fixture();
+  run(`ready(8);state.npcs.王贵妃.spy.active=false;
+    state.xunDawn={kind:'alone',intent:'wait'};`);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.match(get('#palaceNewsBody').innerHTML,/昨夜，帝宿在御书房/);
+  run(`Game.closePalaceNews();ready(9);state.xunDawn={kind:'me',where:'养心殿'};
+    Game._dawnPending=true;UI.dawnReport(state.xunDawn);`);
+  assert.equal(run('Game._endXunOpening()'),false);
+  assert.equal(get('#dawnModal').classList.contains('on'),true);
+  assert.match(get('#dawnOps').innerHTML,/略过[\s\S]*入帐相见/);
+});

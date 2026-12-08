@@ -215,13 +215,16 @@ const UI={
       ${news?`<div class="news"><b>后宫动态</b>${esc(news)}</div>`:''}
       ${this.deltaHtml(payload.changes)}${todo}</article>`);
   },
-  showBusy(title,body,elapsed=true){ // 全屏加载：文案与是否显示等候秒数由调用方决定
+  showBusy(title,body,elapsed=true,brief=false){ // 例行近况用窄状态条，其他剧情仍用铺排窗
     const t=$('#busyTitle'),b=$('#busyBody'),e=$('#busyElapsed'),p=$('#busyPoem');
     if(t)t.innerHTML=title+'<span class="busy-dots"><i>·</i><i>·</i><i>·</i></span>';
     if(b)b.innerHTML=body;
     if(e)e.style.display=elapsed?'':'none';
-    if(p)p.innerHTML=busyPoemHtml();
-    $('#busyModal').classList.add('on');
+    if(p)p.innerHTML=brief?'':busyPoemHtml();
+    const overlay=$('#busyModal');
+    if(brief)overlay.classList.add('busy-brief');
+    else overlay.classList.remove('busy-brief');
+    overlay.classList.add('on');
     // 启动计时器
     if(elapsed){
       const started=Date.now();
@@ -233,6 +236,7 @@ const UI={
   },
   hideBusy(){
     $('#busyModal').classList.remove('on');
+    $('#busyModal').classList.remove('busy-brief');
     if(this._busyTimer){clearInterval(this._busyTimer);this._busyTimer=null}
   },
   errCard(msg,raw){ // 错误弹窗（原地呈现，可重试/去设置）
@@ -1537,7 +1541,7 @@ const UI={
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showPalaceNews(entries,letters=[]){
+  showPalaceNews(entries,letters=[],night=null){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
     const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
@@ -1550,6 +1554,7 @@ const UI={
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
+      +section('敬事房',night?dawnReportHtml(night,true):'')
       +section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
