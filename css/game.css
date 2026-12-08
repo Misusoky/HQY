@@ -109,6 +109,43 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .btn-line:hover{border-color:var(--gold)}
 .btn-line:active{transform:translateY(1px);box-shadow:none}
 .btn[disabled]{background:var(--paper-deep);color:var(--ink-soft);border:1px solid var(--line-strong);box-shadow:none}
+/* 笺页：只给单独标记的主操作使用，别给每个 .btn-primary 加纸层。 */
+.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]{
+  --button-paper-face:color-mix(in srgb,var(--card) 94%,var(--cinnabar));
+  --button-paper-bottom:color-mix(in srgb,var(--paper-deep) 89%,var(--cinnabar));
+  --button-paper-edge:color-mix(in srgb,var(--paper-deep) 63%,var(--gold));
+  --button-paper-seam:color-mix(in srgb,var(--paper-deep) 55%,var(--gold));
+  color:var(--ink);
+  background:var(--card);
+  background:var(--grain),linear-gradient(171deg,var(--button-paper-face),var(--button-paper-bottom));
+  border:1px solid var(--line-strong);
+  border-color:var(--button-paper-edge);
+  box-shadow:inset 0 1px color-mix(in srgb,var(--button-paper-face) 92%,var(--ink)),
+    1px 2px var(--button-paper-seam),1px 4px 7px #32221420;
+  transition:transform .12s ease,box-shadow .12s ease;
+}
+.studio-entry .studio-effort[aria-pressed=true]{
+  --button-paper-face:var(--card);
+  --button-paper-bottom:color-mix(in srgb,var(--card) 55%,var(--paper-deep));
+  --button-paper-edge:color-mix(in srgb,var(--paper-deep) 81%,var(--line-strong));
+  --button-paper-seam:color-mix(in srgb,var(--paper-deep) 52%,var(--gold));
+}
+@media (hover:hover){
+  .btn.btn-paper:hover:not(:disabled){border-color:var(--gold)}
+}
+.btn.btn-paper:focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
+:is(.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){
+  transform:translate(1px,2px);
+  box-shadow:inset 0 1px 3px #32221417,0 1px 2px #32221415;
+}
+.btn.btn-paper:disabled,.studio-entry .studio-effort[aria-pressed=true]:disabled{
+  color:var(--ink-soft);background:var(--paper-deep);border-color:var(--line-strong);
+  box-shadow:none;transform:none;
+}
+@media (prefers-reduced-motion:reduce){
+  .btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]{transition:none}
+  :is(.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){transform:none}
+}
 /* 开局页绢签保留一道内线。 */
 #screen-start .btn{position:relative;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));color:#33302A;box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
 #screen-start .btn::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid currentColor;opacity:.28}
@@ -1001,7 +1038,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-tab,.studio-form,.studio-effort{position:relative;min-height:44px;font-size:15px;color:var(--ink-soft)}
 .studio-tab{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px 7px;padding:8px 2px 8px;font-size:17px}
 .studio-tab small{font-size:12px;color:var(--ink-soft);white-space:nowrap}
-.studio-tab[aria-pressed=true],.studio-form[aria-pressed=true],.studio-effort[aria-pressed=true]{color:var(--cinnabar)}
+.studio-tab[aria-pressed=true],.studio-form[aria-pressed=true]{color:var(--cinnabar)}
 .studio-tab[aria-pressed=true]::after,.studio-form[aria-pressed=true]::after{
   content:"";position:absolute;bottom:5px;left:2px;right:2px;height:2px;
   background:var(--cinnabar);border-radius:60% 35% 40% 35%;transform:rotate(-.7deg);
@@ -1042,35 +1079,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-efforts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .studio-effort{border-radius:2px;padding:0 3px;white-space:nowrap;letter-spacing:.015em}
 .studio-effort small{font-size:12px}
-/* 笺页试装：用底下一张压色纸表现厚度，不叠第二圈装饰线。只影响墨妙斋。 */
-.studio-entry{
-  --studio-face:var(--card);
-  --studio-face-low:color-mix(in srgb,var(--card) 55%,var(--paper-deep));
-  --studio-paper-edge:color-mix(in srgb,var(--paper-deep) 63%,var(--gold));
-  --studio-paper-seam:color-mix(in srgb,var(--paper-deep) 52%,var(--gold));
-}
-.studio-entry :is(.studio-submit,.studio-effort[aria-pressed=true]){
-  color:var(--ink);
-  background:var(--grain),linear-gradient(171deg,var(--studio-face),var(--studio-face-low));
-  border:1px solid color-mix(in srgb,var(--paper-deep) 81%,var(--line-strong));
-  box-shadow:inset 0 1px color-mix(in srgb,var(--studio-face) 84%,white),
-    1px 2px var(--studio-paper-seam),1px 4px 7px #32221420;
-  transition:transform .12s ease,box-shadow .12s ease;
-}
+/* 墨妙斋的精力标记不外借给其他选择项。 */
 .studio-entry .studio-effort[aria-pressed=true]::before{
   content:"";position:absolute;left:6px;top:12px;bottom:12px;width:2px;background:var(--cinnabar);opacity:.72;
 }
 .studio-entry .studio-effort[aria-pressed=true]{padding-left:8px}
-.studio-entry :is(.studio-submit,.studio-effort[aria-pressed=true]):active:not(:disabled){
-  transform:translate(1px,2px);
-  box-shadow:inset 0 1px 3px #32221417,0 1px 2px #32221415;
-}
-.studio-entry :is(.studio-submit,.studio-effort[aria-pressed=true]):disabled{
-  box-shadow:none;opacity:.58;
-}
-@media (prefers-reduced-motion:reduce){
-  .studio-entry :is(.studio-submit,.studio-effort){transition:none}
-}
 .studio-inscription textarea{
   display:block;width:100%;min-height:59px;resize:vertical;line-height:1.65;
   padding:8px 10px;font-size:16px;border:0;border-bottom:1px solid var(--line-strong);border-radius:2px;
@@ -1081,12 +1094,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-foot p,.studio-reason{margin-top:7px;text-align:center;font-size:12px;color:var(--ink-soft)}
 .studio-reason{color:var(--cinnabar);margin:0 0 8px}
 .studio-entry .studio-submit{
-  --studio-face:color-mix(in srgb,var(--card) 94%,var(--cinnabar));
-  --studio-face-low:color-mix(in srgb,var(--paper-deep) 89%,var(--cinnabar));
-  --studio-paper-seam:color-mix(in srgb,var(--paper-deep) 55%,var(--gold));
   width:min(100%,300px);min-height:48px;margin:0 auto 4px;
   display:flex;align-items:center;justify-content:center;gap:10px;border-radius:3px;
-  border-color:var(--studio-paper-edge);
 }
 .studio-entry .studio-submit small{color:var(--ink-soft)}
 .studio-submit span{font-size:17px;letter-spacing:.1em}
