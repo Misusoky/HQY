@@ -1281,7 +1281,7 @@ const UI={
     }).join('');
     const energyChips=STUDIO_ENERGIES.map(v=>{
       const label={10:'随笔',20:'经心',30:'殚思'}[v];
-      return `<button type="button" class="studio-effort" aria-pressed="${sel.energy===v}" data-studio-choice="energy-${v}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${label} <small>· ${v}</small></button>`;
+      return this.effortPick(v,sel.energy,energy<v,'studioEnergy',label);
     }).join('');
     const paper=studioPaper(sel.paper);
     const lackQuota=paper.id==='li'&&left<=0;
@@ -1369,14 +1369,24 @@ const UI={
   },
   /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
   materialPickCard(m,selected,limit,kitchen=false){
-      const sel=Object.hasOwn(selected,m.name);
-      const left=Math.max(0,m.count-(sel?1:0));
-      const bias=kitchen?'':craftMaterialHint(m.name);
-      const disabled=!sel&&Object.keys(selected).length>=limit;
-      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
-        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.'+(kitchen?'kitMat':'craftMat')+'(this.dataset.craftMaterial)">'+
-        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
-        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
+    const sel=Object.hasOwn(selected,m.name);
+    const left=Math.max(0,m.count-(sel?1:0));
+    const bias=kitchen?'':craftMaterialHint(m.name);
+    const disabled=!sel&&Object.keys(selected).length>=limit;
+    return `<button type="button" class="studio-swatch workbench-material" aria-pressed="${sel}" ${disabled?'disabled':''} data-craft-material="${escAttr(m.name)}" onclick="Game.${kitchen?'kitMat':'craftMat'}(this.dataset.craftMaterial)">
+      <span class="studio-swatch-title">${esc(m.name)}</span><span class="studio-swatch-desc">余 ${left} 份${bias?' · '+esc(bias):''}</span>
+      ${sel?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+    </button>`;
+  },
+  effortPick(v,selected,disabled,action,label=''){
+    return `<button type="button" class="studio-effort" aria-pressed="${selected===v}" data-studio-choice="energy-${v}" ${disabled?'disabled':''} onclick="Game.${action}(${v})">${label?esc(label)+' <small>· '+v+'</small>':v+' <small>点</small>'}</button>`;
+  },
+  workbenchEffort(label,chips,energy,discount=0){
+    return `<section class="studio-section" aria-labelledby="${label}">
+      <div class="studio-section-head"><h3 id="${label}">投入精力</h3><span>余精力 ${energy}／${ENERGY_MAX}</span></div>
+      <div class="studio-efforts" role="group" aria-labelledby="${label}">${chips}</div>
+      ${discount?`<div class="workbench-effort-note">针线相助 · 实耗少 ${discount} 点</div>`:''}
+    </section>`;
   },
   sheetCraft(formulaOpen=false){
     const energy=Math.round(state.energy??0);
@@ -1390,7 +1400,7 @@ const UI={
     }).join('');
     const list=craftSel.kind?mats.filter(m=>m.kind===craftSel.kind):[];
     const cells=list.map(m=>this.materialPickCard(m,craftSel.mats,CRAFT_MAX_KINDS)).join('');
-    const matHtml=cells?`<div class="craftgrid">${cells}</div>`
+    const matHtml=cells?`<div class="studio-paper-stack workbench-materials">${cells}</div>`
       :(kindsAvail.length?'<div class="sheet-note">此类暂无材料。</div>'
       :'<div class="sheet-note">暂无材料；可领料或采买。</div>');
     const selList=Object.keys(craftSel.mats).map(name=>({name,count:craftSel.mats[name]}));
@@ -1398,7 +1408,7 @@ const UI={
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
     const needleDiscount=needleworkDutyDiscount(craftSel.kind);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" aria-pressed="${craftSel.energy===v}" ${energy<v-needleDiscount?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
+    const chips=[10,20,30,40,50].map(v=>this.effortPick(v,craftSel.energy,energy<v-needleDiscount,'craftEnergy')).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors;
     const insp=String(craftSel.inspiration||'');
@@ -1408,15 +1418,14 @@ const UI={
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     return `<div class="paper-workbench" aria-label="手作">
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="workbench-skill">${esc(skillLine)}</div></div>
-      <div class="sec"><div class="sec-cap">一、做什么</div>
+      <div class="sec"><div class="sec-cap">做什么</div>
         <div class="craftchips workbench-tabs" role="group" aria-label="材料分类">${kindChips}</div></div>
-      <div class="sec"><div class="sec-cap">二、放料</div>
-        <div class="sheet-note" style="margin:0 0 8px">同类最多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>
-        ${matHtml}</div>
-      <div class="sec"><div class="sec-cap">三、投入精力</div>
-        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。${needleDiscount?' 针线宫女帮忙，本次实际少耗 3 点。':''}</div></div>
-      <div class="sec"><div class="sec-cap">四、写一句灵感 · 可留空</div>
+      <section class="studio-section" aria-labelledby="craftMaterialsLabel">
+        <div class="studio-section-head"><h3 id="craftMaterialsLabel">放料</h3><span>同类至多 ${CRAFT_MAX_KINDS} 种 · 各一份</span></div>
+        ${matHtml}
+      </section>
+      ${this.workbenchEffort('craftEffortLabel',chips,energy,needleDiscount)}
+      <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
         <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么，或想送给谁？" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本件用料</div>
@@ -1460,13 +1469,13 @@ const UI={
     const energy=Math.round(state.energy??0);
     const mats=Cook.materials();
     const cells=mats.map(m=>this.materialPickCard(m,kitSel.mats,COOK_MAX_KINDS,true)).join('');
-    const matHtml=cells?`<div class="craftgrid">${cells}</div>`
+    const matHtml=cells?`<div class="studio-paper-stack workbench-materials">${cells}</div>`
       :'<div class="sheet-note">厨下没有食材；本月份例里有厨下食料，也可往市集采买。</div>';
     const selList=Object.keys(kitSel.mats).map(name=>({name,count:kitSel.mats[name]}));
     const selText=selList.length?selList.map(x=>`${x.name}×${x.count}`).join('、'):'尚未放食材';
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" aria-pressed="${kitSel.energy===v}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
+    const chips=[10,20,30,40,50].map(v=>this.effortPick(v,kitSel.energy,energy<v,'kitEnergy')).join('');
     const delegated=kitSel.mode==='maid';
     const cooks=Cook.maidCooks(),done=Cook.delegatedThisTurn();
     const tabs=[['self','亲自下厨'],['maid','宫女代做']].map(([id,label])=>`<button class="craftchip${(delegated?id==='maid':id==='self')?' on':''}" aria-pressed="${delegated?id==='maid':id==='self'}" onclick="Game.kitMode('${id}')">${label}</button>`).join('');
@@ -1481,11 +1490,12 @@ const UI={
       <div class="sec"><div class="sec-cap">厨下</div><div class="craftchips workbench-tabs" role="group" aria-label="下厨方式">${tabs}</div>
         ${delegated?`<div class="craftchips workbench-maids" role="group" aria-label="代做宫女">${done?'本旬已代做':maidChoices||'暂无负责膳食的宫女'}</div>`:`<div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
         <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div>`}</div>
-      <div class="sec"><div class="sec-cap">一、放食材</div><div class="sheet-note">最多 ${COOK_MAX_KINDS} 种，每种一份。</div>${matHtml}</div>
-      ${delegated?'':`<div class="sec"><div class="sec-cap">二、投入精力</div>
-        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>`}
-      <div class="sec"><div class="sec-cap">${delegated?'二':'三'}、写一句灵感 · 可留空</div>
+      <section class="studio-section" aria-labelledby="kitchenMaterialsLabel">
+        <div class="studio-section-head"><h3 id="kitchenMaterialsLabel">放食材</h3><span>至多 ${COOK_MAX_KINDS} 种 · 各一份</span></div>
+        ${matHtml}
+      </section>
+      ${delegated?'':this.workbenchEffort('kitchenEffortLabel',chips,energy)}
+      <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
         <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本道用料</div>
@@ -1612,7 +1622,7 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
-    const studioChoice=keepScroll&&name==='墨妙斋'&&title.textContent===name&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
+    const studioChoice=keepScroll&&['墨妙斋','手作','小厨房'].includes(name)&&title.textContent===name&&document.activeElement&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;

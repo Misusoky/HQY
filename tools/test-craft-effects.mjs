@@ -70,13 +70,13 @@ test('气血低于零才身故，零不退场；种植按钮不可触发',()=>{
   assert.match(run("$('#placeActs').innerHTML"),/disabled[^>]*><span>种植<\/span>[^]*暂未开放/);
 });
 
-test('点整张材料卡选一份，变深显示预计余量；点回取消，不先扣行囊',()=>{
+test('点整张材料卡选一份，盖选印并显示预计余量；点回取消，不先扣行囊',()=>{
   const run=fixture();
   run("state.npcs={};state.protagonist.skills.女红=30;state.inventory=[{name:'素绢',count:3,mat:true,matKind:'绣'},{name:'檀香末',count:2,mat:true,matKind:'香'}]; craftSel={mats:{},energy:20,inspiration:'',kind:'绣'}; const renders=[]; UI.renderSheet=(...args)=>renders.push(args)");
-  assert.match(run("UI.sheetCraft()"),/aria-pressed="false"[^>]+data-craft-material="素绢"[^>]+><span class="cm-name">素绢<\/span><span class="cm-meta">余 3 份/);
+  assert.match(run("UI.sheetCraft()"),/aria-pressed="false"[^>]+data-craft-material="素绢"[^>]+>\s*<span class="studio-swatch-title">素绢<\/span><span class="studio-swatch-desc">余 3 份/);
   run("Game.craftMat('素绢');Game.craftMat('檀香末')");
   assert.equal(run("JSON.stringify(craftSel.mats)"),'{"素绢":1}');
-  assert.match(run('UI.sheetCraft()'),/class="craftmat craft-pick sel" aria-pressed="true"[^>]+data-craft-material="素绢"[^>]+><span class="cm-name">素绢<\/span><span class="cm-meta">余 2 份/);
+  assert.match(run('UI.sheetCraft()'),/class="studio-swatch workbench-material" aria-pressed="true"[^>]+data-craft-material="素绢"[^>]+>\s*<span class="studio-swatch-title">素绢<\/span><span class="studio-swatch-desc">余 2 份/);
   assert.equal(run('state.inventory[0].count'),3);
   assert.equal(run('renders[0][2]'),true);
   run("Game.craftMat('素绢')");
@@ -94,22 +94,22 @@ test('厨房共用手作点选卡，食材最多一份，选择和取消都不�
   run("Game.kitMat('粳米')");
   assert.equal(run('kitSel.mats.粳米'),1);
   assert.equal(run('state.inventory[0].count'),4);
-  assert.match(run("UI.sheetKitchen()"),/class="craftmat craft-pick sel" aria-pressed="true"[^>]*><span class="cm-name">粳米<\/span><span class="cm-meta">余 3 份/);
+  assert.match(run("UI.sheetKitchen()"),/class="studio-swatch workbench-material" aria-pressed="true"[^>]*>\s*<span class="studio-swatch-title">粳米<\/span><span class="studio-swatch-desc">余 3 份/);
   assert.equal(run('renders[0][2]'),true);
   assert.match(run("Cook.validate({materials:[{name:'粳米',count:2}],energy:20}).errors.join(' ')"),/每种食材只能放 1 份/);
   run("Game.kitMat('粳米')");
   assert.equal(run('Object.keys(kitSel.mats).length'),0);
 });
 
-test('自动标注的材料名在选中卡上继承浅色字，不带默认强调色',()=>{
+test('选中材料的专名继承纸卡文字颜色，不带默认强调色',()=>{
   const run=fixture();
   run("state.inventory=[{name:'雪茶香芯',count:4,mat:true,matKind:'香'}]; craftSel={mats:{雪茶香芯:1},energy:20,inspiration:'',kind:'香'};");
   run("document.createDocumentFragment=()=>({parts:[],appendChild(n){this.parts.push(n)}});document.createElement=tag=>({tag});document.createTextNode=text=>({text})");
   assert.equal(run("UI.markNode('雪茶香芯').parts[0].tag"),'em');
-  assert.match(run('UI.sheetCraft()'),/class="cm-name">雪茶香芯<\/span>/);
+  assert.match(run('UI.sheetCraft()'),/class="studio-swatch-title">雪茶香芯<\/span>/);
   const css=readFileSync('css/game.css','utf8');
-  assert.match(css,/\.craft-pick\[aria-pressed=true\] \.cm-name\{color:#fff5e6\}/);
-  assert.match(css,/\.craft-pick\[aria-pressed=true\] :is\(\.cm-name,\.cm-meta\) :is\(em,\.em\)\{color:inherit\}/);
+  assert.match(run('UI.sheetCraft()'),/studio-seal" aria-hidden="true">选/);
+  assert.match(css,/\.workbench-material :is\(\.studio-swatch-title,\.studio-swatch-desc\) :is\(em,\.em\)\{color:inherit\}/);
 });
 
 test('小厨房代做只列本宫当膳食差的宫女，保留选料与灵感，出菜不练主控烹饪',async()=>{
@@ -187,4 +187,20 @@ test('静读香按品质减耗；旧库存详情自动更新，同旬不叠加�
   run(`selSkill='书';ensureXunBook=()=>{};libHeldBook=()=>({name:'谱册',tier:1});
     advanceSkillWork=()=>({completed:false,work:{title:'读谱',progress:1,need:3}});Game.localPractice('书','book');`);
   assert.equal(run('state.energy'),90-(run("focusEnergyCost('才艺修习')")-4));
+});
+
+test('三处共用精力签；针线减耗和厨房代做规则不因界面合并改变',()=>{
+  const run=fixture();
+  run(`state.energy=17;studioSel.energy=10;
+    state.inventory=[{name:'素绢',count:3,mat:true,matKind:'绣'},{name:'粳米',count:2,mat:true,matKind:'食'}];
+    craftSel={kind:'绣',mats:{素绢:1},energy:20,inspiration:''};
+    kitSel={mats:{粳米:1},energy:10,inspiration:'',mode:'self'};
+    needleworkDutyDiscount=kind=>kind==='绣'?3:0;`);
+  assert.match(run('UI.sheetStudio()'),/class="studio-effort" aria-pressed="true"[^>]*Game.studioEnergy\(10\)/);
+  assert.match(run('UI.sheetCraft()'),/class="studio-effort" aria-pressed="true"[^>]*energy-20"\s+onclick/);
+  assert.match(run('UI.sheetCraft()'),/精力 −17/);
+  assert.match(run('UI.sheetKitchen()'),/class="studio-effort" aria-pressed="false"[^>]*energy-20" disabled[^>]*Game.kitEnergy/);
+  run("kitSel.mode='maid'");
+  assert.doesNotMatch(run('UI.sheetKitchen()'),/studio-efforts/);
+  assert.match(run('UI.sheetKitchen()'),/class="studio-swatch workbench-material" aria-pressed="true"/);
 });

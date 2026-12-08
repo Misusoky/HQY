@@ -71,8 +71,7 @@ em,.em{font-style:normal;color:var(--emphasis)}
 button:disabled{cursor:default}
 /* 按压反馈只用于有独立外框或底色的按钮，分栏和列表沿用自身样式。 */
 button:where(.btn,.minibtn,.hs,.place-act,.chat-opt,.chat-tool,.go,.guide-next,
-  .cr-varbtn,.skillcell,.mealrow,.craftchip,.craftmat,
-  .craftmat .cm-ops button):not(:disabled,[aria-disabled="true"]):is(.is-pressed,:focus-visible:active){filter:brightness(.84)}
+  .cr-varbtn,.skillcell,.mealrow,.craftchip,.studio-swatch,.studio-effort):not(:disabled,[aria-disabled="true"]):is(.is-pressed,:focus-visible:active){filter:brightness(.84)}
 input,textarea,select{font-family:inherit;color:var(--ink)}
 .num,.tabbar,.hint,.sheet-close,.meter-v,.tag{font-family:var(--sans)}
 .screen{display:none;min-height:100dvh;flex-direction:column}
@@ -119,7 +118,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .btn-line:active{transform:translateY(1px);box-shadow:none}
 .btn[disabled]{background:var(--paper-deep);color:var(--ink-soft);border:1px solid var(--line-strong);box-shadow:none}
 /* 笺页：仅突出明确的主操作和对话收尾。列表里的普通主按钮仍用平纸。 */
-.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]{
+.btn.btn-paper,.chat-opts>.btn-primary,.studio-effort[aria-pressed=true]{
   --button-paper-face:color-mix(in srgb,var(--card) 94%,var(--cinnabar));
   --button-paper-bottom:color-mix(in srgb,var(--paper-deep) 89%,var(--cinnabar));
   --button-paper-edge:color-mix(in srgb,var(--paper-deep) 63%,var(--gold));
@@ -133,7 +132,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
     1px 2px var(--button-paper-seam),1px 4px 7px #32221420;
   transition:transform .12s ease,box-shadow .12s ease;
 }
-.studio-entry .studio-effort[aria-pressed=true]{
+.studio-effort[aria-pressed=true]{
   --button-paper-face:var(--card);
   --button-paper-bottom:color-mix(in srgb,var(--card) 55%,var(--paper-deep));
   --button-paper-edge:color-mix(in srgb,var(--paper-deep) 81%,var(--line-strong));
@@ -143,17 +142,17 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   :is(.btn.btn-paper,.chat-opts>.btn-primary):hover:not(:disabled){border-color:var(--gold)}
 }
 :is(.btn-primary,.btn.btn-paper,.guide-next,.hospital-action.is-primary):focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
-:is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){
+:is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-effort[aria-pressed=true]):active:not(:disabled){
   transform:translate(1px,2px);
   box-shadow:inset 0 1px 3px #32221417,0 1px 2px #32221415;
 }
-.btn.btn-paper:disabled,.chat-opts>.btn-primary:disabled,.studio-entry .studio-effort[aria-pressed=true]:disabled{
+.btn.btn-paper:disabled,.chat-opts>.btn-primary:disabled,.studio-effort[aria-pressed=true]:disabled{
   color:var(--ink-soft);background:var(--paper-deep);border-color:var(--line-strong);
   box-shadow:none;transform:none;
 }
 @media (prefers-reduced-motion:reduce){
-  .btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]{transition:none}
-  :is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){transform:none}
+  .btn.btn-paper,.chat-opts>.btn-primary,.studio-effort[aria-pressed=true]{transition:none}
+  :is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-effort[aria-pressed=true]):active:not(:disabled){transform:none}
 }
 /* 开局页绢签保留一道内线。 */
 #screen-start .btn{position:relative;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));color:#33302A;box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
@@ -789,18 +788,6 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .mealrow .m-meta b{font-size:14px;font-weight:400;color:var(--cinnabar)}
 .mealrow:disabled{background:var(--paper-deep);box-shadow:none}
 /* 手作 */
-.craftgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-.craftmat{position:relative;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);padding:9px 10px;font-size:14px;text-align:left}
-.craftmat:hover{border-color:var(--gold)}
-.craftmat.sel{border-color:var(--cinnabar);box-shadow:inset 0 0 0 1px rgba(166,58,46,.45)}
-.craftmat .cm-name{font-size:14px;letter-spacing:.02em;line-height:1.4}
-.craftmat .cm-kind{font-size:10px;color:var(--gold);border:1px solid var(--gold);border-radius:2px;padding:0 5px;margin-left:4px;vertical-align:1px;letter-spacing:.04em}
-.craftmat .cm-meta{font-size:11px;color:var(--ink-soft);margin-top:3px;line-height:1.5}
-.craftmat .cm-ops{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:5px}
-.craftmat .cm-ops button{width:26px;height:26px;border-radius:2px;border:1px solid var(--line-strong);background:var(--paper);font-size:15px;line-height:1;color:var(--ink);display:flex;align-items:center;justify-content:center}
-.craftmat .cm-ops button:hover{border-color:var(--gold)}
-.craftmat .cm-ops button:disabled{opacity:.28}
-.craftmat .cm-ops b{min-width:18px;text-align:center;font-weight:400;font-size:13px;color:var(--cinnabar)}
 .craftchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .craftchip{min-width:50px;min-height:38px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);font-size:13px;color:var(--ink-soft);padding:0 12px}
 .craftchip:hover{border-color:var(--gold)}
@@ -1044,14 +1031,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @keyframes scene-ink-spread{from{opacity:.15;transform:translate(-10%,1%) scale(.94)}45%{opacity:.9}to{opacity:0;transform:translate(10%,-1%) scale(1.14)}}
 @media(prefers-reduced-motion:reduce){.scene-motion{display:none!important;animation:none!important}}
 
-.craft-pick{display:grid;align-content:center;min-height:58px;padding-inline-end:29px;color:var(--ink)}
-.craft-pick:is(:disabled){opacity:.5}
-.craft-pick:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
-.craft-pick[aria-pressed=true]{border-color:var(--cinnabar);background:#814637;color:#fff5e6;box-shadow:none}
-.craft-pick[aria-pressed=true] .cm-name{color:#fff5e6}
-.craft-pick[aria-pressed=true] .cm-meta{color:#f5dfcf}
-.craft-pick[aria-pressed=true] :is(.cm-name,.cm-meta) :is(em,.em){color:inherit}
-.craft-pick .cm-check{position:absolute;inset-inline-end:9px;top:9px;font-size:13px}
 
 /* 墨妙斋试版：同一张纸面上，用签、墨色和留白分层；不影响其他手作。 */
 .sheet:has(:is(.studio-entry,.paper-workbench)){
@@ -1112,11 +1091,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-efforts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .studio-effort{border-radius:2px;padding:0 3px;white-space:nowrap;letter-spacing:.015em}
 .studio-effort small{font-size:12px}
-/* 墨妙斋的精力标记不外借给其他选择项。 */
-.studio-entry .studio-effort[aria-pressed=true]::before{
+/* 工坊精力选项共用朱线与低浮雕纸签。 */
+.studio-effort[aria-pressed=true]::before{
   content:"";position:absolute;left:6px;top:12px;bottom:12px;width:2px;background:var(--cinnabar);opacity:.72;
 }
-.studio-entry .studio-effort[aria-pressed=true]{padding-left:8px}
+.studio-effort[aria-pressed=true]{padding-left:8px}
 .studio-inscription textarea{
   display:block;width:100%;min-height:59px;resize:vertical;line-height:1.65;
   padding:8px 10px;font-size:16px;border:0;border-bottom:1px solid var(--line-strong);border-radius:2px;
@@ -1176,29 +1155,22 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .paper-workbench .workbench-maids .craftchip.on{
   border-color:var(--line-strong);color:var(--ink);background:var(--card);box-shadow:inset 2px 0 var(--cinnabar);
 }
-.paper-workbench .craftgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.paper-workbench .craft-pick{
-  min-width:0;min-height:55px;border:1px solid var(--line);
-  background:var(--grain),linear-gradient(120deg,var(--card),var(--paper));
-  color:var(--ink);overflow-wrap:anywhere;
+/* 比墨妙斋的纸样更密，仍共用纸纹、朱边和选印。留出印的位置，不因选中改变卡片高度。 */
+.paper-workbench .studio-section{margin:0 0 17px}
+.workbench-materials{grid-template-columns:repeat(2,minmax(0,1fr))}
+.studio-swatch.workbench-material{
+  grid-template-columns:minmax(0,1fr);align-content:start;min-height:54px;padding-inline-end:11px
 }
-.paper-workbench .cm-meta{font-size:12px}
-.paper-workbench .craft-pick[aria-pressed=true]{
-  border-color:var(--line-strong);
-  background:var(--grain),color-mix(in srgb,var(--paper-deep) 90%,var(--cinnabar));
-  box-shadow:inset 2px 0 var(--cinnabar);
+.workbench-material .studio-swatch-title{padding-inline-end:20px}
+.studio-swatch.workbench-material[aria-pressed=true]{
+  background:var(--grain),linear-gradient(105deg,var(--card),color-mix(in srgb,var(--paper-deep) 92%,var(--cinnabar)))
 }
-.paper-workbench .craft-pick[aria-pressed=true] .cm-name{color:var(--ink)}
-.paper-workbench .craft-pick[aria-pressed=true] .cm-meta{color:var(--ink-soft)}
-.paper-workbench .cm-check{color:var(--cinnabar)}
-.paper-workbench .workbench-efforts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
-.paper-workbench .workbench-efforts .craftchip{
-  min-height:44px;min-width:0;padding:0 2px;border-color:transparent;background:transparent;font-variant-numeric:tabular-nums;
+.workbench-material :is(.studio-swatch-title,.studio-swatch-desc) :is(em,.em){color:inherit}
+.workbench-material .studio-swatch-desc{overflow-wrap:anywhere}
+.workbench-effort-note{font-size:12px;color:var(--ink-soft);margin-top:7px}
+.paper-workbench :is(.craftchip,.studio-swatch,.studio-effort,.craftinsp):focus-visible{
+  outline:2px solid var(--cinnabar);outline-offset:2px
 }
-.paper-workbench .workbench-efforts .craftchip.on{
-  border-color:var(--line-strong);background:var(--card);color:var(--ink);box-shadow:inset 0 -2px var(--cinnabar);
-}
-.paper-workbench :is(.craftchip,.craft-pick,.craftinsp):focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 .paper-workbench .craftinsp{
   border:0;border-bottom:1px solid var(--line-strong);background:color-mix(in srgb,var(--card) 70%,var(--paper-deep));
   min-height:62px;font-size:16px;padding:8px 10px;
