@@ -2654,6 +2654,18 @@ const UI={
     const me=state.protagonist||{};
     const own=protagonistFactionOf();
     const ledByMe=own&&(own.player||own.leader===me.name);
+    const label=(key,fullRank=false)=>{
+      const n=factionNpc(key);
+      const name=(key&&key===me.name?me.name:n?.realName)||n?.name||key||'未明';
+      const rank=String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim();
+      if(!rank)return name;
+      const current=rankWithoutGrade(rank);
+      // 旧档曾用「马常在」这样的称谓作索引；只改显示，不改派系成员键或归属。
+      const old=!(key===me.name||n?.realName)&&rankTitleOf(name);
+      const clean=old&&name.length>old.length&&name.endsWith(old)?name.slice(0,-old.length):name;
+      return fullRank?[clean,rank.replace(/\s+/g,'')].join(' '):clean===current?clean:clean+'（'+current+'）';
+    };
+    const memberLabels=ids=>ids.map(id=>esc(label(id))).join('、');
     const lead=(text,aside)=>`<div class="fac-meta gongpu-fac-line"><span class="gongpu-fac-lead" title="${escAttr(text)}">${esc(text)}</span>${aside||''}</div>`;
     const power=f=>`<span class="gongpu-fac-stat">实力 <span class="num">${factionPowerOf(f,state)}</span></span>`;
 
@@ -2662,10 +2674,10 @@ const UI={
     const ownBlock=`<div class="sec"><div class="sec-cap">你自己</div>`+
       (own
         ? (ledByMe
-            ? `${lead('领袖 '+own.leader+(me.rank?' '+me.rank.replace(/\s+/g,''):''),'<span>盟友</span>'+power(own))}
-               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`
-            : `${lead('已入 '+own.name,'<span>领袖 '+esc(own.leader||'未明')+'</span>'+power(own))}
-               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?own.members.map(m=>esc(m)).join('、'):'尚无'}</span></div>`)
+            ? `${lead('领袖 '+label(me.name||own.leader,true),'<span>盟友</span>'+power(own))}
+               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?memberLabels(own.members):'尚无'}</span></div>`
+            : `${lead('已入 '+own.name,'<span>领袖 '+esc(label(own.leader,true))+'</span>'+power(own))}
+               <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?memberLabels(own.members):'尚无'}</span></div>`)
         : `<div class="sheet-note">尚未入派系。</div>`)+
 
       `</div>`;
@@ -2674,7 +2686,6 @@ const UI={
     fs.sort((a,b)=>(a.defunct?9:(order[a.attitude]??8))-(b.defunct?9:(order[b.attitude]??8)));
     const cards=fs.map(f=>{
       const npc=factionNpc(f.leader);
-      const rk=npc&&npc.rank?String(npc.rank):'';
       const tr=npc?normalizePersona((npc.profile||{}).traits||[]).join('、'):'';
       const ls=f.leader?factionMemberRank(f.leader):0;
       const mem=(f.members||[]).filter(m=>{ // 显示前再挡一道：皇后、太后与位份高于领袖的人不列
@@ -2686,11 +2697,11 @@ const UI={
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
       return `<div class="faccard${f.defunct?' off':''}">
         <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'已瓦解':esc(f.attitude)}</span></div>
-        ${lead('领袖 '+(f.leader||'未明')+(rk?' '+rk.replace(/\s+/g,''):''),f.stance?`<span>${esc(f.stance)}</span>`:'')}
+        ${lead('领袖 '+label(f.leader,true),f.stance?`<span>${esc(f.stance)}</span>`:'')}
         ${tr?`<div class="fac-meta gongpu-fac-traits">性情 <span>${esc(tr)}</span></div>`:''}
         <div class="rowline"><span class="rk">实力</span><span class="rv num">${factionPowerOf(f,state)}</span></div>
         ${f.defunct?'':`<div class="rowline"><span class="rk">对你</span><span class="rv num">${esc(f.attitude)}｜${esc(factionRelLine(f))}</span></div>`}
-        <div class="rowline"><span class="rk">成员</span><span class="rv">${mem.length?mem.map(m=>esc(m)).join('、'):'尚无相识的成员'}</span></div>
+        <div class="rowline"><span class="rk">成员</span><span class="rv">${mem.length?memberLabels(mem):'尚无相识的成员'}</span></div>
 
 
       </div>`;
