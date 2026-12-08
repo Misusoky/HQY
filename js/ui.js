@@ -239,9 +239,7 @@ const UI={
       return `<div class="sheet-note" style="margin:0 0 6px">这一旬先定个章法：</div>`+
         Game._openingOptions.map((t,i)=>`<button class="npcrow" onclick="Game.pickOpening(${i})"><span class="nr-name">${esc(t)}</span><span class="nr-depth">耗精力${focusEnergyCost(t)}</span></button>`).join('');
     }
-    const fest=festivalOf(state.time);
-    const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）</div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`
       +`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
@@ -249,22 +247,11 @@ const UI={
         <div class="sheet-note">没有专门入口的事在这里安排，照常扣精力。</div>
       </section>${this.questCaseArchiveHtml()}`;
   },
-  festPerfHtml(){ // 宫务·行事：本旬节宴的献艺入口（宴已演过就不再补献）
-    const fest=festivalOf(state.time);
-    if(!fest||(ensurePlotMeta().graceTurn||0)>(state.turn||0))return '';
-    if(state.lastFestSerial===xunSerial(state.time))return ''; // 宴已摆过：席已散，不另补一场献艺
-    const done=state.lastFestPerfSerial===xunSerial(state.time);
-    const cost=focusEnergyCost('节宴献艺');
-    return `<div class="sec"><div class="sec-cap">节宴献艺 · ${esc(fest.name)}</div>
-      <div class="sheet-note" style="margin:0 0 6px">${done?'本旬已献过。':'一宴一回；精力低于 25 易失手。'}</div>
-      ${done?'':`<div class="setbtns" style="margin:0"><button class="btn btn-primary" onclick="UI.openSheet('节宴献艺')">择一门才艺或曲目献上 · 精力 −${cost}</button></div>`}</div>`;
-  },
   sheetFestPerf(){ // 节宴献艺：选一门已入门的才艺；歌舞若已成曲目，可直接择曲
     const fest=festivalOf(state.time);
     if(!fest)return '<div class="sec"><div class="sheet-note">本旬没有固定节宴。</div></div>';
     const inFeast=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 正坐在席上：宴还没散
-    const past=state.lastFestSerial===xunSerial(state.time)&&!inFeast; // 宴已散：这一席不再收献艺
-    const done=past||state.lastFestPerfSerial===xunSerial(state.time);
+    const done=!inFeast||state.lastFestPerfSerial===xunSerial(state.time);
     const sk=(state.protagonist&&state.protagonist.skills)||{};
     const rows=ART_SKILLS.filter(k=>skillKeyIn(sk,k)).map(k=>{
       const key=skillKeyIn(sk,k),v=Number(sk[key])||0;
@@ -450,14 +437,26 @@ const UI={
       }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>
       <button type="button" class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button>`;
   },
+  gongFestivalHtml(fest){
+    const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
+    return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
+      <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +1'}</span></div>
+      ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
+    </section>`;
+  },
   sheetGongwu(){
+    const fest=festivalOf(state.time);
+    if(!fest&&gongPane==='宴席')gongPane='行事';
+    const festUnread=fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
+    const festTab=fest?`<button class="${gongPane==='宴席'?'on':''}" onclick="Game.openFestival()">宴席${festUnread?'<span class="festival-unread" role="img" aria-label="未读"></span>':''}</button>`:'';
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
     const body=gongPane==='装潢'?this.gongDecorHtml()
       :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
+      :gongPane==='宴席'?this.gongFestivalHtml(fest)
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -1077,10 +1076,7 @@ const UI={
   pieceListHtml(k,list,canPractice){ // 曲目／舞段／棋谱／医案：温习与对人施用
     const label=PIECE_LABELS[k];
     const inScene=phase==='EVENT_CHOICE'&&sceneCtx&&!sceneCtx.chamber;
-    const fest=festivalOf(state.time);
-    const serial=xunSerial(state.time);
-    const festOk=!!fest&&state.lastFestSerial!==serial&&state.lastFestPerfSerial!==serial&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0);
-    const canPerf=inScene||((k!=='医术'&&k!=='棋')&&festOk);
+    const canPerf=!!inScene;
     const act=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
     const qRank=q=>{const i=CRAFT_QUALITY.indexOf(q||'寻常');return i<0?1:i};
     const sorted=list.slice().sort((a,b)=>qRank(b.quality)-qRank(a.quality)||(Number(b.mastery)||0)-(Number(a.mastery)||0));

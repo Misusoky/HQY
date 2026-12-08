@@ -135,13 +135,9 @@ function festivalSoon(t){ // 本旬之后最近的一场节宴（最多找一年
   for(let i=0;i<24;i++){tt=advanceTime(tt);const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
   return null;
 }
-function festivalBlock(f,soft){ // 注入提示词的固定底本：soft=初入宫缓冲期，只作背景不占剧情额度
+function festivalNoticeKey(s){return `festival:${xunSerial(s.time)}`}
+function festivalBlock(f){ // 只在玩家确认赴宴后注入固定底本
   const scale=f.scale==='大宴'?'大宴':'常宴';
-  if(soft)return [
-    `【定例·本旬节宴·初入宫】${fmtTime()} · ${f.name}（每年${festWhen(f)}必至，前端写死）`,
-    `宫中照例设${f.name}，但主控新入宫、尚在安顿：本旬只在养成叙事里带一两句——宫人备办、远处鼓乐、听闻席上情形皆可，作为背景，不单独成戏。`,
-    '本旬 hasEvent 保持 false，不占剧情额度，不另开引子；节宴的正式戏留待来年此旬。'
-  ].join('\n');
   return [
     `【定例·本旬节宴】${fmtTime()} · ${f.name}（${scale}｜前端写死：每年${festWhen(f)}必至，不掷骰、不可改期或略过）`,
     `场面（固定底本）：${f.scene}`,
@@ -1075,7 +1071,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   const fest=festivalOf(state.time); // 本旬固定节宴（月旬写死，不参与掷骰）
-  const festNew=!!fest&&state.lastFestSerial!==now; // 本旬节宴尚未演过
+  const festJoining=!!fest&&mode?.kind==='fest'&&state.lastFestSerial!==now&&!courtDetained(state); // 没有点赴宴，就不允许把日历当作主控出场
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
   const exits=storyExitAliases(state);
   const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
@@ -1098,12 +1094,12 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   const mainPub=needMain&&!skipDice&&!mode&&!(due.length||overdue.length)&&((meta.lastEventTurn??-99)<(state.turn||0)); // 主线断档：到期/超期主线优先（死线当场兑现）；与在途引线、发酵条目共存可同场处置；本旬剧情额度已用掉则顺延至本旬后续行动或下一旬
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
-  const sch=adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
+  const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
   const lines=[];
-  const festSoft=festNew&&!!graceNow; // 初入宫缓冲期：节宴只作背景，不占剧情额度
-  if(festNew){lines.push(festivalBlock(fest,festSoft));if(!festSoft)lines.push(festApproachBlock(fest,meta,now));}
-  else if(fest)lines.push(`【节令】本旬节宴「${fest.name}」已演过，本旬不再重复摆宴；散席后的余波可在后续行动里承接。`);
+  if(festJoining){lines.push(festivalBlock(fest));lines.push(festApproachBlock(fest,meta,now));}
+  else if(fest&&state.lastFestSerial===now)lines.push(`【节令】主控已赴「${fest.name}」，不再重复摆宴；只在自然相关时承接余波。`);
+  else if(fest)lines.push(`【节令·仅作背景】本旬宫中有「${fest.name}」，主控尚未选择赴宴。只可写宫里备宴或旁人赴席，不得替主控赴宴、写席上对话、发放赴宴奖或惩罚缺席。`);
   else {const soon=festivalSoon(state.time);if(soon)lines.push(`【节令·预告】下一场固定节宴：${festWhen(soon.fest)}「${soon.fest.name}」（每年此旬必至）。本旬不必演，可让主控听见备办风声，或提前备办献物、衣裳、贺礼。`)}
   if(overdue.length)lines.push(`【须立即兑现·已超期】${overdue.map(describePlot).join('；')}。本轮必须触发，且正文须体现其搁置期间发酵的后果；原场景不成立时，改写为符合当前处境的兑现方式。`);
   if(due.length)lines.push(`【须兑现·本旬到期】${due.map(describePlot).join('；')}。本轮必须触发，嵌入主控所选重心场景自然发生。`);
@@ -1122,7 +1118,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
-  else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
+  else if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
   if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
@@ -1172,8 +1168,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   lines.push('结算只经 statePatch.plots 回写【发生变化】的台账条目：兑现者 stage 改"已兑现"；改写期限者须在 note 说明理由并给出新 dueText；新埋引线新增条目（id 用 "p-" 加短标题，与现存 id 区分，goal 写一句目标和怎样算成）；作废者 stage 改"已作废"并注明缘由。只回写变化的条目，前端按 id 合并。注意：条件已足的条目必须兑现（stage 改"已兑现"，可附积分与任务进度），只改写 note 不算办结；手作成品相赠、请托办妥皆可兑现任务，规则见系统提示词手作模块与剧情台账条。pending 只留非剧情琐事。');
   if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
-  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
+  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -2929,7 +2925,7 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
   const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${factionPowerOf(own,state)}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
   const anyNow=live.some(f=>Number(f.stepNow)===now);
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||(adj.fest&&!adj.festSoft));
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||adj.fest);
   const rule2=busy
     ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
     : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');

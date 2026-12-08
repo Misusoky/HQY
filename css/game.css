@@ -1276,3 +1276,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   :where(#screen-main,.sheet,.restmodal,.chatview,dialog) :is(.btn:not(.btn-paper),.minibtn,.hospital-action:not(.is-primary)),
   .place-act,:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span{transition:none}
 }
+
+/* 宫务·宴席的未读标记，与标签同行。 */
+.festival-unread{display:inline-block;width:6px;height:6px;margin-inline-start:4px;border-radius:50%;background:var(--cinnabar);vertical-align:.15em}

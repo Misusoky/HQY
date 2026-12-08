@@ -1648,19 +1648,35 @@ const Game={
       else this._xunAfterDawn();
       return;
     }
-    const festStarted=this._festivalPop(); // 读档/导入时正逢节宴且尚未演：直接开席，不因中途读档把固定节宴跳过
-    if(!festStarted&&!skipNotices){checkMainQuestNotices();this._endXunOpening()} // 教学不弹；节宴先演，旬报随后成批呈现
+    if(!skipNotices){checkMainQuestNotices();this._endXunOpening()}
   },
-  _festivalPop(){ // 只处理固定节宴：本旬到旬且未演过，直接以宴席开场；不接管发酵/主线/帝至（那些仍归 _xunStartPop）
-    if(!state||phase!=='FOCUS_SELECT')return false;
-    const f=festivalOf(state.time);if(!f)return false;
-    if(state.lastFestSerial===xunSerial(state.time))return false;
-    if((ensurePlotMeta().graceTurn||0)>(state.turn||0))return false; // 初入宫缓冲期：节宴只作背景，不旬首强弹
-    const msg=`第${xunNo()}旬：本旬逢固定节宴「${f.name}」（${f.scale}，${festWhen(f)}必至）。宴照常开、照常散：以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。请用剧情对话 scene 结构开场（state="ongoing"，按位份入席，一轮里可有二三人各自开口），给两项接住眼前来意或交锋的选项后停止，不结算应对后果；对话由玩家点「结束对话」随时收起，收尾结算由前端另行请求。`;
-    this.round1(msg,'旬首·节宴 '+f.name,0,{skipDice:true,_xunPop:true,mode:{kind:'fest'}});
+  openFestival(){
+    if(!state||!festivalOf(state.time))return;
+    palaceNoticeAcknowledge(state,festivalNoticeKey(state));
+    this.setGongPane('宴席');
+  },
+  attendFestival(serial){
+    if(!state||phase!=='FOCUS_SELECT'||this._questOpen)return;
+    const f=festivalOf(state.time);
+    if(!f||serial!==xunSerial(state.time)||state.lastFestSerial===serial)return;
+    if(courtDetained(state)){toast('禁足期间不能赴宴');return}
+    palaceNoticeAcknowledge(state,festivalNoticeKey(state));
+    UI.closeSheet();
+    const msg=`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮 +1 由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
+    this.round1(msg,'赴宴 · '+f.name,0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});
+  },
+  recordFestivalAttendance(){
+    const serial=xunSerial(state.time);
+    if(state.lastFestSerial===serial)return false;
+    state.lastFestSerial=serial;
+    withDeltas(()=>{
+      const p=state.protagonist,at=p.attributes||(p.attributes={});
+      at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
+      recalcFactionPower(state);
+    });
     return true;
   },
-  setGongPane(p){if(!['行事','承宠','宫人','邀请','装潢'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','宫人','邀请','装潢','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -3023,12 +3039,11 @@ const Game={
       return;
     }
     const adj=adjudicatePlots(true); // skipDice：本旬剧情额度即此，不再另掷
-    const fest=adj.festSoft||courtDetained()?null:adj.fest; // 本旬固定节宴（写死日历）尚未演：旬首即开席；初入宫缓冲期只作背景，不旬首强弹
     const schemeHit=!!(adj.schemeFire&&adj.schemeFire.length);
-    const mainMiss=!schemeHit&&!fest&&adj.needMain; // 主线断档：暗流发难先占本旬主戏，新主线顺延一旬；节宴之旬照常吃酒，不硬塞新主线
-    // 到期引线在旬首单独开一场了结（节宴之旬除外：宴是照常过的，引线留到下个旬首）
-    const dueNow=fest?[]:[...(adj.overdue||[]),...(adj.due||[])].filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
-    // 旬首帝至：恩宠≥40、无缺席、上旬未有相处，且本旬不与发酵处置/节宴抢戏——掷骰决定帝是否主动相见（宠爱兑现成动静）
+    const mainMiss=!schemeHit&&adj.needMain; // 主线断档：暗流发难先占本旬主戏，新主线顺延一旬
+    // 到期引线在旬首单独开一场了结
+    const dueNow=[...(adj.overdue||[]),...(adj.due||[])].filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+    // 旬首帝至：恩宠≥40、无缺席、上旬未有相处，且本旬不与发酵处置抢戏——掷骰决定帝是否主动相见（宠爱兑现成动静）
     const meta=ensurePlotMeta();
     const e=state.emperor;
     const favor=mlFavor(state); // 帝的存档键可能是「皇帝」，也可能是本名
@@ -3036,7 +3051,7 @@ const Game={
     const now=xunSerial(state.time);
     const gap=now-(typeof(e&&e.lastContact)==='number'?e.lastContact:now);
     const graceOk=(meta.graceTurn||0)<=(state.turn||0);
-    const noOther=!adj.stale.length&&!adj.pendStale.length&&!fest&&!schemeHit&&!dueNow.length; // 发酵/节宴/暗流/到期引线在账：来客让路
+    const noOther=!adj.stale.length&&!adj.pendStale.length&&!schemeHit&&!dueNow.length; // 发酵、暗流和到期引线优先
     const baseOk=graceOk&&!courtDetained(state)&&favor>=40&&!!e&&!e.absence&&gap>=1&&meta.visitThisTurn!==state.turn;
     const clearOk=baseOk&&noOther;
     if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<emperorVisitChance(favor)}
@@ -3057,28 +3072,26 @@ const Game={
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
     let emperorAtGate=false;
     const proceed=()=>{
-      if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!fest&&!dueNow.length){
+      if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!mainMiss&&!visitHit&&!npcVisit&&!dueNow.length){
         this._runNpcLife();
         return;
       }
-      const items=fest?'':[...adj.stale.map(p=>`「${p.title}」`),...adj.pendStale.map(x=>pendText(x))].join('；');
+      const items=[...adj.stale.map(p=>`「${p.title}」`),...adj.pendStale.map(x=>pendText(x))].join('；');
       let msg=`第${xunNo()}旬旬首：`;
-      if(fest)msg+=`本旬逢固定节宴「${fest.name}」（${fest.scale}，${festWhen(fest)}必至），宴照常开、照常散。`;
       if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），给两项应对选项；了结、改写期限或作废都须回写 statePatch.plots。`;
       if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
-      if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；给两项应对选项，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${fest?'发难就摆在宴上，宴席同时是本场舞台。':''}`;
+      if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；给两项应对选项，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。`;
       if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
       if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
       if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
       if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
-      if(fest)msg+=`以宴席开场（来客通传、引至席上即可），hasEvent=true；宴的场面、主宴者、席上机缘与分寸见下方【定例·本旬节宴】。${dueNow.length?'上面列的事不在宴上了结，留待旬首另行处置。':''}`;
       msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、事发、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
       if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
       if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
       else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
       else msg+='玩家点「结束对话」后统一结算本旬；';
-      const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(fest?('旬首·节宴 '+fest.name):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置')))));
-      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined),mode:fest?{kind:'fest'}:null}); // 强制处置与来客不占精力
+      const focusLabel=schemeHit?('旬首·暗流 '+adj.schemeFire[0].who):(dueNow.length?('旬首·引线到期 '+dueNow[0].title):(mainMiss?'旬首·新主线发布':(visitHit?'旬首·帝至':(npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置'))));
+      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_mainPubPop:!!mainMiss,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
     };
     const consortGate=()=>{
       if(npcVisit&&this.offerGateVisit(npcVisit.id,yes=>{
@@ -3199,6 +3212,7 @@ const Game={
     this.maybeIncomingVisit(); // 精力落到阈值：可能有人登门
   },
   round1(msg,focus,cost,opts){
+    if(opts?.mode?.kind==='fest'&&(!state||!festivalOf(state.time)||state.lastFestSerial===xunSerial(state.time)||courtDetained(state)))return;
     const retired=storyExitAliases(state);
     if([opts?.whoHint,opts?.visitId,opts?.meetWho,opts?.mode?.who,opts?.incense?.who].some(who=>retired.has(who)||npcStoryExit(state,who))){
       toast('此人已退出宫中往来');return;
@@ -3220,8 +3234,6 @@ const Game={
       if(gear.some(x=>x.name==='避毒珠'))msg+='\n另：主控佩戴避毒珠期间，任何针对主控的下毒与慢药暗算都不能得手——毒近身时珠身发烫示警，主控得以察觉、避开或起疑；除非对方明知此珠存在并先设法除之，不得让佩戴中的毒害静默成立。';
     }
     const adj=adjudicatePlots(opts&&opts.skipDice,(opts&&opts.mode)||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
-    if(courtDetained()&&adj.fest){adj.fest=null;adj.text+='\n主控禁足，纵逢节宴也不赴席；若必须提及，只写旁人回禀，不能借宴安排会面。';}
-    Game._festSerial=adj.fest?xunSerial(state.time):null; // 本轮把节宴演出去：落定后记为已演，同旬不再重复
     if(opts&&opts.meetWho)adj.gardenMeet=opts.meetWho; // 御花园偶遇命中：本轮必须触发与这个人的 scene 事件
     for(const sc of (adj.schemeFire||[]))if(sc.firedTurn==null)sc.firedTurn=state.turn; // 发难已交给本轮：同旬不再重复强弹，下一旬没应对才结账
     for(const sc of (adj.schemeClue||[]))sc.clueShown=true;
@@ -3269,7 +3281,15 @@ const Game={
         p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
       }
       guardExitedStory(p,state);
-      if(adj.fest)guardBanquetCast(p);
+      if(adj.fest){
+        guardBanquetCast(p);
+        if(!p.hasEvent||!p.scene||p._exitBlocked){
+          phase='FOCUS_SELECT';UI.hideBusy();
+          UI.errCard('没能铺排出宴席，可以重试。');
+          return;
+        }
+        p.scene.state='ongoing';
+      }
       const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
       p._displayGuest=lookSmallTalk&&!guestScent?(opts?.displayGuest||null):null;
       p._craftGuestScent=p.hasEvent&&p.scene?guestScent:null;
@@ -3278,12 +3298,12 @@ const Game={
       $('#cityview').classList.remove('on');
       UI.hideBusy();
       soldNotes=[];lastUseIdx=null;
-      if(Game._festSerial!=null){state.lastFestSerial=Game._festSerial;Game._festSerial=null} // 节宴已演：记旬号，同旬后续行动不再重复摆宴
       p._npcLifeCandidate=lifeMeeting;
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
       finalize(p,{focus,adj,opts});
+      if(adj.fest)this.recordFestivalAttendance();
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
@@ -3356,7 +3376,7 @@ const Game={
     callModel(msg,{kind:reqKind}).then(raw=>{
       const p0=parsePayload(raw);
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
-      const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&!p0.hasEvent; // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
+      const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&(!p0.hasEvent||adj.fest&&!p0.scene); // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
       if(noEvent&&!p0._exitBlocked){
         const fixMsg=msg+`\n【纠正】前端剧情裁决已裁定本旬必须触发剧情（${this._mandateText(adj,opts)}），你却输出 hasEvent=false。请重新输出完整 JSON：hasEvent=true，用剧情对话 scene 结构呈现本轮剧情（scene.state="ongoing"、scene.parts 按语义分段：act 写对方动作神态，say 写对方台词，quote 写转述他人原话，narr 只写其他人物与客观场面，台词都不带引号、不按标点硬切；顶层 options 给两项接话选项），停下等待玩家应对、不结算后果；本旬养成过程简要并入 narrative。`;
         lastRequest={type:'r1',msg:fixMsg,focus,cost,opts};
@@ -3437,15 +3457,15 @@ const Game={
   },
   /* 空话体检：超长、套话密度高或结尾总结，返回需要纠正的凭据；只在本旬第一次生成后查一次，重写不再查 */
   /* 剧情触发判定辅助：裁决是否强制本旬出剧情（到期/超期/剧情骰命中/主线断档/御花园偶遇） */
-  _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||(adj.fest&&!adj.festSoft)||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.mainPub||adj.gardenMeet||adj.empDue||adj.factionNow))},
+  _eventMandated(adj){return !!(adj&&((adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.due&&adj.due.length||adj.overdue&&adj.overdue.length||adj.mainPub||adj.gardenMeet||adj.empDue||adj.factionNow))},
   _mandateText(adj,opts){
     if(!adj)return '';
     const names=[];
     names.push(...[...(adj.overdue||[]),...(adj.due||[])].map(p=>`「${p.title}」到期须兑现`));
     if(adj.schemeFire&&adj.schemeFire.length)names.push(adj.schemeFire.map(s=>`「${s.who}」发难须当旬应对`).join('；'));
-    if(adj.fest&&!adj.festSoft)names.push(`固定节宴「${adj.fest.name}」须当旬演出`);
+    if(adj.fest)names.push(`主控已选择赴「${adj.fest.name}」`);
     if(opts&&opts._mainPubPop)names.push('主线断档须以 scene 开新主线并落账');
-    if(opts&&opts.forceScene)names.push('这一场须按剧情对话演出（对眼前之人用物，要见她的反应）');
+    if(opts&&opts.forceScene&&!adj.fest)names.push('这一场须按剧情对话演出（对眼前之人用物，要见她的反应）');
     if(adj.stale&&adj.stale.length)names.push(`「${adj.stale.map(p=>p.title).join('」「')}」发酵须处置`);
     if(adj.pendStale&&adj.pendStale.length)names.push(`待续琐事（${adj.pendStale.map(pendText).join('；')}）发酵须处置`);
     if(adj.mainPub)names.push('主线断档须开立新主线并落账');
@@ -3519,7 +3539,7 @@ const Game={
     const playedTopic=courtTopicForScene(state,blob);
     if(playedTopic&&rememberCourtScene(state,playedTopic,'曾当面提过此事；未据此判定办结。'))syncActionState();
     const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
-    const title=scheme?scheme.who:((adj.fest&&!adj.festSoft)?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事发':who)));
+    const title=scheme?scheme.who:(adj.fest?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事发':who)));
     $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title)));
     const incHtml=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')
       +(setupTail&&setupTail!==lead?`<div style="line-height:1.9;margin-bottom:8px">${esc(setupTail)}</div>`:'')
@@ -5990,7 +6010,7 @@ const Game={
     currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;lastUseIdx=null;
     impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
     Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;Game._plotCraft=null;
-    Game._pendingScheme=null;Game._festSerial=null;
+    Game._pendingScheme=null;
     if(state)persistCurrent();
 
     cardCount=0;
@@ -6460,21 +6480,18 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(!ART_SKILLS.includes(k)){toast('此艺不列席间献艺');return} // 骑射、烹饪不上宴
     const banquet=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 宴席对话里当场献：结果落在席上，不弹窗
-    if(phase!=='FOCUS_SELECT'&&!banquet){toast('请先结束当前应对');return}
+    if(!banquet){toast('赴宴后才能在席上献艺');return}
     const fest=festivalOf(state.time);
     if(!fest){toast('本旬没有固定节宴');return}
-    if((ensurePlotMeta().graceTurn||0)>(state.turn||0)){toast('初入宫闱，先安顿下来');return}
-    if(!banquet&&state.lastFestSerial===xunSerial(state.time)){toast('本旬节宴已过，不再补献');return}
     if(state.lastFestPerfSerial===xunSerial(state.time)){toast('本旬已经献过艺了');return}
-    if(!banquet&&(state.energy??0)<0){this.collapse();return}
-    if(banquet&&(state.energy??0)<focusEnergyCost('节宴献艺')){toast('精力不足，撑不起这一场');return}
+    if((state.energy??0)<focusEnergyCost('节宴献艺')){toast('精力不足，撑不起这一场');return}
     const p=state.protagonist,sk=p.skills||{};
     const key=skillKeyIn(sk,k);
     if(!key){toast('这门还没入门');return}
     const pc=pieceId?pieceById(pieceId):null;
     const act=pc?({琴:`抚了一曲${pc.name}`,歌:`唱起自己谱的${pc.name}`,舞:`当席舞了一折${pc.name}`}[k]||`献上${pc.name}`):({琴:'抚了一曲',棋:'对了一局',书:'当席写了一幅字',画:'即席勾了一幅小景',歌:'起身唱了一支',舞:'在席前舞了一段',女红:'呈上一件绣样',医术:'讲了一段脉理',莳花:'呈上一盆新培的花',香道:'当席焚了一炉香'}[k]||'献了一艺');
-    if(banquet&&note===undefined){this.stageSceneAct(`（${act}）`,n=>this.festPerform(k,pieceId,n));return}
-    if(banquet)this.sendSceneAct(`（${act}）`,note);
+    if(note===undefined){this.stageSceneAct(`（${act}）`,n=>this.festPerform(k,pieceId,n));return}
+    this.sendSceneAct(`（${act}）`,note);
     const before=Number(sk[key])||0;
     UI.closeSheet();
     ensureXunBook();
@@ -6594,11 +6611,6 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('此刻不便施用');return}
     if(pc.skill==='医术'){toast('医案要在人前施用：与人对谈时，从互动菜单取出');return}
     if(pc.skill==='棋'){toast('棋谱要有人对局：与人对谈时，从互动菜单摆开棋盘');return}
-    const fest=festivalOf(state.time);
-    if(fest&&state.lastFestSerial!==xunSerial(state.time)&&state.lastFestPerfSerial!==xunSerial(state.time)&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0)){
-      this.festPerform(pc.skill,pc.id);
-      return;
-    }
     toast('献艺须有场合：节宴席上，或与人相对时从互动菜单献上一段');
   },
   scenePerform(pc,note){ // 对话中当场献艺：扣精力，由模型演反应并结算关系
