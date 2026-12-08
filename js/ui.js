@@ -1312,12 +1312,15 @@ const UI={
         <div class="studio-section-head"><label for="studioTitle">题款</label><span>可空 · <span id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</span></span></div>
         <textarea id="studioTitle" rows="2" maxlength="${STUDIO_TITLE_MAX}" placeholder="一行诗，或一个想写下的名字。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
       </section>
-      <div class="studio-foot">
-        ${why?`<div class="studio-reason">${esc(why)}</div>`:''}
-        <button class="btn btn-primary btn-paper paper-submit" type="button" ${canGo?'':'disabled'} onclick="Game.studioSubmit()"><span>落笔</span><small>精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}</small></button>
-        <p>作品收入行囊，品质取决于${skillName}的造诣。</p>
-      </div></div>`;
-
+      ${this.workshopSubmit('落笔',`精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}`,
+        'studioSubmit',canGo,`作品收入行囊，品质取决于${skillName}的造诣。`,why)}</div>`;
+  },
+  workshopSubmit(label,detail,action,enabled,footnote,reason='',id=''){
+    return `<div class="studio-foot">
+      ${reason?`<div class="studio-reason">${esc(reason)}</div>`:''}
+      <button class="btn btn-primary btn-paper paper-submit" type="button"${id?` id="${escAttr(id)}"`:''}${enabled?'':' disabled'} onclick="Game.${action}()"><span>${esc(label)}</span><small>${esc(detail)}</small></button>
+      <p>${esc(footnote)}</p>
+    </div>`;
   },
   sheetStudioResult(){
     const r=studioResult;
@@ -1429,9 +1432,9 @@ const UI={
         <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么，或想送给谁？" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本件用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary btn-paper paper-submit" type="button" id="craftGo" ${canGo?'':'disabled'} onclick="Game.craftSubmit()"><span>开做</span><small>精力 −${craftSel.energy-needleDiscount}</small></button>
-      <div class="workbench-footnote">做成后才扣材料和精力。</div>
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}</div></div>
+      ${this.workshopSubmit('开做',`精力 −${craftSel.energy-needleDiscount}`,
+        'craftSubmit',canGo,'做成后才扣材料和精力。',errs[0],'craftGo')}
       ${formulas.length?`<details class="sec craft-formulas"${formulaOpen?' open':''}><summary class="sec-cap">隐藏方<span class="craft-chevron" aria-hidden="true">›</span></summary>${formulas.map(f=>{
         const count=craftInventoryCount(f.material);
         const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
@@ -1499,9 +1502,9 @@ const UI={
         <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本道用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary btn-paper paper-submit" type="button" id="kitGo" ${canGo?'':'disabled'} onclick="Game.kitSubmit()"><span>${delegated?'请宫女代做':'下厨'}</span><small>${delegated?'不耗精力':`精力 −${kitSel.energy}`}</small></button>
-      <div class="workbench-footnote">菜成后才扣食材；食材配得离谱，可能做成黑暗料理。</div></div>`;
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}</div></div>
+      ${this.workshopSubmit(delegated?'请宫女代做':'下厨',delegated?'不耗精力':`精力 −${kitSel.energy}`,
+        'kitSubmit',canGo,'菜成后才扣食材；食材配得离谱，可能做成黑暗料理。',errs[0],'kitGo')}</div>`;
   },
   sheetCookResult(){
     const it=cookResult;
