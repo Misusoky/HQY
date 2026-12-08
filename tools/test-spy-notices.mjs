@@ -47,13 +47,31 @@ test('眼线满三旬带来情报，不直接发把柄；简报与布局入口�
   assert.notEqual(run('courtIntelRows()[1].report'),fact);
 });
 
-test('同旬亲见用原始情报，不从一条见闻直接判定违规',()=>{
-  const {run}=fixture();
-  run(`ready(9);state.npcs.王贵妃.lifeArc={observedTurn:9,observed:'王贵妃托内侍替心腹求情。'};Game._endXunOpening();`);
-  assert.equal(run('courtIntelRows().length'),1);
-  assert.equal(run('courtIntelRows()[0].report'),'王贵妃托内侍替心腹求情。');
+test('固定暗流的普通结尾只作眼线见闻，不挤进待查；后续无新见闻时仍能带回具体线索',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.lifeArc={observedTurn:9,observed:'字帖仍按旧例印了楷字。小宫人轮值时，另请同伴读领灯字条。'};Game._endXunOpening();`);
+  assert.equal(run('courtIntelRows().length'),0);
   assert.equal(run('spyLeverageRows().length'),0);
-  assert.equal(run('state.npcs.王贵妃.spy.privateLeadCount'),undefined);
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报[\s\S]*字帖仍按旧例/);
+  assert.doesNotMatch(get('#palaceNewsBody').innerHTML,/带回情报|追查/);
+  assert.match(run('UI.courtIntelHtml()'),/待查情报 · 0/);
+  run('Game.closePalaceNews();ready(11);Game._endXunOpening()');
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.ok(run("courtIntelRows()[0].steps[0].lead"));
+});
+
+test('旧档的通用假线索退出待查，未读密报仍可在本旬新鲜事看到',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.spy.lastIntel=9;
+    var row=addCourtIntel({id:'legacy-passive',title:'王贵妃 · 眼线情报',report:'字帖仍按旧例印了楷字。',source:'spy',suspect:'王贵妃',level:0,steps:[{id:'answer',quote:SPY_NO_SPECIFIC_PROOF}]});
+    npcLifeIssue('王贵妃','眼线/情报','带回情报 · 王贵妃：'+row.report+' 可到「布局 · 情报」追查。');
+    Game._endXunOpening();`);
+  assert.match(run('UI.courtIntelHtml()'),/待查情报 · 0/);
+  assert.doesNotMatch(run('UI.courtIntelHtml()'),/字帖|legacy-passive/);
+  assert.equal(run('courtIntelInquiry(row,row.steps[0])'),null);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('legacy-passive')"),/去查|恢复追查/);
+  assert.match(get('#palaceNewsBody').innerHTML,/眼线密报[\s\S]*字帖仍按旧例/);
+  assert.doesNotMatch(get('#palaceNewsBody').innerHTML,/带回情报|追查/);
 });
 
 test('败露扣到被盯本人的现有关系键，跨零也扣一次；密报不会变成公报',()=>{
@@ -130,4 +148,30 @@ test('布局从住处独立打开，宫务不再显示眼线、情报、把柄�
   run("Game.setIntriguePane('眼线');Game.payNpcSpy('王贵妃');");
   assert.equal(get('#sheetTitle').textContent,'布局');
   assert.equal(run("state.npcs.王贵妃.spy.risk"),1);
+});
+
+test('敬事房只报昨夜时并入同一张旬报，连同家书列出；读过不再弹',()=>{
+  const {run,get}=fixture();
+  run(`ready(9);state.npcs.王贵妃.spy.active=false;
+    state.xunDawn={kind:'npc',who:'王贵妃',intent:'wait'};
+    state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:8,arrived:true,reply:'安好。'}]};`);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.equal(get('#dawnModal').classList.contains('on'),false);
+  assert.match(get('#palaceNewsBody').innerHTML,/敬事房[\s\S]*昨夜，帝翻了「王贵妃」的牌子[\s\S]*家书/);
+  run('Game.closePalaceNews()');
+  assert.equal(run('state.xunDawn'),undefined);
+  assert.equal(run('Game._endXunOpening()'),false);
+});
+
+test('仅有敬事房夜报仍可读；主控被召见则不并入旬报，保留入帐两项',()=>{
+  const {run,get}=fixture();
+  run(`ready(8);state.npcs.王贵妃.spy.active=false;
+    state.xunDawn={kind:'alone',intent:'wait'};`);
+  assert.equal(run('Game._endXunOpening()'),true);
+  assert.match(get('#palaceNewsBody').innerHTML,/昨夜，帝宿在御书房/);
+  run(`Game.closePalaceNews();ready(9);state.xunDawn={kind:'me',where:'养心殿'};
+    Game._dawnPending=true;UI.dawnReport(state.xunDawn);`);
+  assert.equal(run('Game._endXunOpening()'),false);
+  assert.equal(get('#dawnModal').classList.contains('on'),true);
+  assert.match(get('#dawnOps').innerHTML,/略过[\s\S]*入帐相见/);
 });

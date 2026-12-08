@@ -98,5 +98,36 @@ test('大事记提取更早的相关结果，不翻近期杂事；新话题没�
   assert.match(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/早前：.*已入系/);
   assert.doesNotMatch(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/小厨房/);
   assert.equal(run("chronicleContinuity(state,'赏花')"),'');
-  assert.match(run("SCENE_RULES"),/只一句.*是……，还是…….*不是……，而是……/);
+  assert.match(run("storyOutputChecklist('scene')"),/只一句.*是……还是…….*不是……而是……/);
+});
+
+test('宫务纪事：彩线旧账只记一次，按实据更新，未成不误记为办结',()=>{
+  const {run}=fixture();
+  run(`state.time={era:'绍圣',year:3,month:4,xun:'下旬'};
+    state.pending=[{t:'听雨轩彩线账亏空',touch:0},{t:'桂宫彩线账亏空',touch:0}];
+    var topic=courtTopicForScene(state,'听雨轩彩线账亏空，那两束彩线');`);
+  assert.equal(run("courtTopicForScene(state,'两束彩线的账')"),null);
+  assert.equal(run("topic.title"),'听雨轩彩线账亏空');
+  assert.equal(run("rememberCourtScene(state,topic,'太监奉册来问，主控未作证。')"),true);
+  assert.equal(run("rememberCourtScene(state,topic,'又来问同一句。')"),false);
+  assert.equal(run("courtAlreadyShown(state.pending[0])"),true);
+  assert.equal(run("courtAlreadyShown(state.pending[1])"),false);
+  assert.match(run("chronicleContinuity(state,'赏花')"),/已演过的宫务.*[\s\S]*听雨轩彩线账亏空.*主控未作证/);
+  run("state.time.month=5;rememberCourtScene(state,topic,'查到押签。','progress');rememberCourtScene(state,topic,'内务府不再追查。','closed');");
+  assert.equal(run("state.chronicle.length"),1);
+  assert.match(run("state.chronicle[0].text"),/已结案。内务府不再追查/);
+  assert.match(run("state.chronicle[0].firstTime"),/四月/);
+  assert.equal(run("rememberCourtScene(state,topic,'再来问')"),false);
+});
+
+test('旧档只迁已演出的彩线事项，不再进入自动发酵，仍保留主动办理入口',()=>{
+  const {run}=fixture();
+  run(`state.time={era:'绍圣',year:3,month:4,xun:'下旬'};state.turn=27;
+    state.pending=[{t:'听雨轩彩线账亏空',touch:1,note:'内务府太监持册来问；你答不在当值。',next:'等内务府查问当值人后回报'},{t:'桂宫彩线账亏空',touch:1,note:'明日准备去查'}];
+    var adj=adjudicatePlots(true);`);
+  assert.equal(run("state.pending.length"),2);
+  assert.equal(run("pendingByKey(pendingKey(state.pending[0])).t"),'听雨轩彩线账亏空');
+  assert.equal(run("adj.pendStale.map(pendText).join()"),'桂宫彩线账亏空');
+  assert.equal(run("state.chronicle.filter(e=>e.courtTopic).length"),1);
+  assert.match(run("UI.sheetChronicle()"),/听雨轩彩线账亏空/);
 });

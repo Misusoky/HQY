@@ -77,6 +77,53 @@ const UI={
       el.style.top=py+'px';
     });
   },
+  sceneBackdrop(){
+    if(typeof getComputedStyle!=='function'||typeof matchMedia!=='function'||
+      matchMedia('(prefers-reduced-motion: reduce)').matches)return null;
+    const view=document.querySelector('#chatview.on .chat-bg')||
+      document.querySelector('#placeview.on #placeBg')||
+      document.querySelector('#cityview.on .map-bg')||
+      document.querySelector('#mapview.on .map-bg')||
+      document.querySelector('#screen-main.active .homebg');
+    if(!view?.getBoundingClientRect)return null;
+    const frame=view.parentElement, rect=view.getBoundingClientRect(), outer=frame?.getBoundingClientRect();
+    if(!outer?.width||!rect?.width)return null;
+    const style=getComputedStyle(view), frameStyle=getComputedStyle(frame);
+    return {view,img:style.backgroundImage,position:style.backgroundPosition,size:style.backgroundSize,
+      repeat:style.backgroundRepeat,color:style.backgroundColor,frameColor:frameStyle.backgroundColor,
+      bounds:[outer.left,outer.top,outer.width,outer.height],
+      crop:[rect.left-outer.left,rect.top-outer.top,rect.width,rect.height]};
+  },
+  withSceneMotion(kind,action){
+    const old=this.sceneBackdrop();
+    const result=action(); // Never defer navigation, saving, or time advancement for an animation.
+    if(!old)return result;
+    const now=this.sceneBackdrop();
+    if(kind==='fade'&&now?.view===old.view&&now.img===old.img)return result;
+    this.sceneMotionOverlay(old,kind);
+    return result;
+  },
+  sceneMotionOverlay(old,kind){
+    this._sceneOverlay?.remove();
+    const shell=document.createElement('div'),art=document.createElement('div');
+    const setBox=(el,b)=>Object.assign(el.style,{left:b[0]+'px',top:b[1]+'px',width:b[2]+'px',height:b[3]+'px'});
+    shell.className='scene-motion '+(kind==='ink'?'scene-motion-ink':'scene-motion-fade');
+    shell.setAttribute('aria-hidden','true');setBox(shell,old.bounds);
+    shell.style.backgroundColor=old.frameColor;
+    art.className='scene-motion-art';setBox(art,old.crop);
+    Object.assign(art.style,{backgroundImage:old.img,backgroundPosition:old.position,backgroundSize:old.size,
+      backgroundRepeat:old.repeat,backgroundColor:old.color});
+    shell.append(art);
+    if(kind==='ink'){
+      const veil=document.createElement('div');veil.className='scene-motion-veil';shell.append(veil);
+    }
+    this._sceneOverlay=shell;
+    const retire=()=>{shell.remove();if(this._sceneOverlay===shell)this._sceneOverlay=null;};
+    // Animation end and fallback both remove only this overlay even if navigation happens again.
+    shell.addEventListener('animationend',event=>{if(event.target===shell)retire();});
+    document.body.append(shell);setTimeout(retire,kind==='ink'?540:330);
+  },
+
   goHome(){ // 住处即全部主界面：无第二层视图可退
     const ae=document.activeElement;
     if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))ae.blur(); // 收起手机键盘，避免键盘把视口顶偏后只看到空白
@@ -168,13 +215,16 @@ const UI={
       ${news?`<div class="news"><b>后宫动态</b>${esc(news)}</div>`:''}
       ${this.deltaHtml(payload.changes)}${todo}</article>`);
   },
-  showBusy(title,body,elapsed=true){ // 全屏加载：文案与是否显示等候秒数由调用方决定
+  showBusy(title,body,elapsed=true,brief=false){ // 例行近况用窄状态条，其他剧情仍用铺排窗
     const t=$('#busyTitle'),b=$('#busyBody'),e=$('#busyElapsed'),p=$('#busyPoem');
     if(t)t.innerHTML=title+'<span class="busy-dots"><i>·</i><i>·</i><i>·</i></span>';
     if(b)b.innerHTML=body;
     if(e)e.style.display=elapsed?'':'none';
-    if(p)p.innerHTML=busyPoemHtml();
-    $('#busyModal').classList.add('on');
+    if(p)p.innerHTML=brief?'':busyPoemHtml();
+    const overlay=$('#busyModal');
+    if(brief)overlay.classList.add('busy-brief');
+    else overlay.classList.remove('busy-brief');
+    overlay.classList.add('on');
     // 启动计时器
     if(elapsed){
       const started=Date.now();
@@ -186,6 +236,7 @@ const UI={
   },
   hideBusy(){
     $('#busyModal').classList.remove('on');
+    $('#busyModal').classList.remove('busy-brief');
     if(this._busyTimer){clearInterval(this._busyTimer);this._busyTimer=null}
   },
   errCard(msg,raw){ // 错误弹窗（原地呈现，可重试/去设置）
@@ -206,7 +257,7 @@ const UI={
       +`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
-        <div class="setbtns"><button class="btn btn-primary" onclick="Game.customFocus()">安排下去</button></div>
+        <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.customFocus()">安排下去</button></div>
         <div class="sheet-note">没有专门入口的事在这里安排，照常扣精力。</div>
       </section>${this.questCaseArchiveHtml()}`;
   },
@@ -257,30 +308,94 @@ const UI={
   },
   gongServantHtml(){ // 宫务与宫谱共用本宫名册
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)).sort((a,b)=>
-      Number(servantAffinity(b.id)<SERVANT_BOND.disaffected)-Number(servantAffinity(a.id)<SERVANT_BOND.disaffected)
+      Number(servantEffectiveLoyalty(b.id)<SERVANT_BOND.disaffected)-Number(servantEffectiveLoyalty(a.id)<SERVANT_BOND.disaffected)
       ||SERVANT_JOB_ORDER.indexOf(a.sv.job)-SERVANT_JOB_ORDER.indexOf(b.sv.job)
       ||String(a.n.name||a.id).localeCompare(String(b.n.name||b.id),'zh'));
     if(!rows.length)return '<div class="sheet-note">暂无配属宫人。</div>';
     const quota=servantQuota(state.protagonist&&state.protagonist.rank);
-    const warn=rows.filter(r=>servantAffinity(r.id)<SERVANT_BOND.disaffected).length,personal=servantJobCount('贴身');
+    const bonus=stewardLoyaltyBonus(),warn=rows.filter(r=>servantEffectiveLoyalty(r.id,state,bonus)<SERVANT_BOND.disaffected).length,personal=servantJobCount('贴身');
     const row=r=>{
-      const v=servantAffinity(r.id),pill=v>=35?'p-good':(v>=SERVANT_BOND.disaffected?'p-mid':'p-bad');
+      const v=servantAffinity(r.id),loyal=servantEffectiveLoyalty(r.id,state,bonus),pill=loyal>=35?'p-good':(loyal>=SERVANT_BOND.disaffected?'p-mid':'p-bad');
       const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
-        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(r.sv.job)}</span></span>
-        <span class="nr-rel"><span class="relpill ${pill}">${esc(servantTier(v))}</span><span class="rel-v num">${v}</span></span>
+        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(servantJobLabel(r.sv))}</span></span>
+        <span class="nr-rel"><span class="relpill ${pill}">${esc(servantTier(loyal))}</span><span class="rel-v num">${v}</span></span>
       </button>`;
     };
     return `<div class="sec"><div class="sec-cap">宫人 · ${rows.length}／${quota}${warn?` · 离心 ${warn}`:''}</div>
       ${rows.length<quota?`<div class="setbtns" style="margin:0 0 8px"><button class="btn btn-line" onclick="Game.servantHire()">请内务府添人</button></div>`:''}
-      <div class="sheet-note">贴身侍女 ${personal}／2 · 名册数值为好感，低于 ${SERVANT_BOND.disaffected} 才会离心。</div>
+      <div class="sheet-note">贴身侍女 ${personal}／2 · 名册数值为好感；实际忠诚低于 ${SERVANT_BOND.disaffected} 才会离心。${bonus?' 掌事在职：本宫忠诚 +'+bonus+'。':''}</div>
       ${rows.map(row).join('')}</div>`;
+  },
+  dutyChoiceLabel(action,selected){
+    return selected&&action!=='已满'?'确认'+action:action;
+  },
+  chooseDutyPerson(btn){
+    if($('#sheetTitle').textContent!=='差事安排'||!btn?.dataset)return;
+    const {id,job,dutyAction}=btn.dataset;
+    if(!Object.hasOwn(SERVANT_JOBS,job)||job==='闲差'||!state.servantIds?.includes(id))return;
+    const sel=this._dutySelection;
+    if(sel?.id===id&&sel.job===job){
+      if(dutyAction==='已满'){toast('这个差事的名额已满');return}
+      if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+      this._dutySelection=null;
+      Game.servantAssignJob(id,job,true);
+      return;
+    }
+    this._dutySelection={id,job};
+    const body=$('#sheetBody');
+    for(const row of body.querySelectorAll('.duty-person')){
+      const chosen=row===btn;
+      const card=row.closest('.duty-card');
+      card.classList.toggle('picked',chosen);
+      card.querySelector('.duty-person-view').hidden=!chosen;
+      row.setAttribute('aria-pressed',String(chosen));
+      row.querySelector('.duty-person-action').textContent=this.dutyChoiceLabel(row.dataset.dutyAction,chosen);
+    }
+  },
+  openDutyPerson(btn){
+    const sel=this._dutySelection,person=btn?.closest('.duty-card')?.querySelector('.duty-person');
+    if(!sel||!person||btn.hidden||sel.id!==person.dataset.id||sel.job!==person.dataset.job||$('#sheetTitle').textContent!=='差事安排')return;
+    this.goSheet('宫人详情',sel.id);
+  },
+  sheetDutyCouncil(openJob){
+    const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n));
+    const sel=this._dutySelection;
+    const head='<div class="sheet-note">一人可兼多项。点一次选中，再点同一人确认安排或卸任。</div>';
+    return head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
+      const people=rows.filter(({sv})=>job!=='贴身'||sv.role==='maid');
+      const assigned=people.filter(({sv})=>servantHasJob(sv,job));
+      const cap=SERVANT_JOBS[job].cap;
+      const status=!assigned.length?'无人当值':assigned.some(row=>servantDutyQualified(row,job))?'合适的人当值':'有人当值';
+      const roster=people.map(({id,n,sv})=>{
+        const on=servantHasJob(sv,job),full=!on&&assigned.length>=cap;
+        const fit=servantDutyQualified({id,n,sv},job);
+        const name=n.name||id,skill=[String(sv.skill||'').trim(),sv.stewardSkill&&sv.skill!=='掌事'?'掌事':''].filter(Boolean).join('、');
+        const jobs=servantJobs(sv).join('、');
+        const detail=[skill?'擅'+skill:'',jobs?'现任'+jobs:'暂无差事'].filter(Boolean).join(' · ');
+        const action=on?'卸任':full?'已满':'领差';
+        const chosen=sel?.id===id&&sel.job===job;
+        return `<li class="duty-card${on?' on':''}${chosen?' picked':''}">
+          <button type="button" class="duty-person" aria-pressed="${chosen}" data-id="${escAttr(id)}" data-job="${job}" data-duty-action="${action}" onclick="UI.chooseDutyPerson(this)" onkeydown="if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault()">
+            <span class="duty-person-main">${avatarHtml(id,'duty-avatar')}<span class="duty-person-name" title="${escAttr(name)}">${esc(name)}</span></span>
+            <span class="duty-person-detail">${esc(detail)}</span>
+            <span class="duty-person-foot">${on?'<small>当值</small>':''}${fit?(SERVANT_JOBS[job].skill?'<small>擅长</small>':'<small>得力</small>'):''}<span class="duty-person-action${full?' full':''}">${this.dutyChoiceLabel(action,chosen)}</span></span>
+          </button>
+          <button type="button" class="duty-person-view" ${chosen?'':'hidden'} aria-label="查看${escAttr(name)}详情" onclick="UI.openDutyPerson(this)">查看详情</button></li>`;
+      }).join('');
+      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note"><b>${status}</b> · ${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
+    }).join('');
+  },
+  npcTastesHtml(id){
+    const known=knownNpcTastes(state,id);
+    return known.length?known.map(({label,value})=>`<div class="rowline"><span class="rk">${esc(label)}</span><span class="rv">${esc(value)}</span></div>`).join('')
+      :'<div class="sheet-note">尚未得知。</div>';
   },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
-    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantAffinity(id);
+    const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantAffinity(id),loyal=servantEffectiveLoyalty(id),warning=servantVisibleWarning(id);
     const tone=v=>v>=35?'m-indigo':(v>=SERVANT_BOND.disaffected?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
@@ -290,18 +405,17 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const overview=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
-        <div class="nd-rk">${esc(role)} · ${esc(sv.job)}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
-        ${this.meter('好感',bond,tone(bond),servantTier(bond))}
-        ${sv.warn?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(sv.warn)}</span></div>`:''}
+        <div class="nd-rk">${esc(role)} · ${esc(servantJobLabel(sv))}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>
+        ${this.meter('好感',bond,tone(loyal),servantTier(loyal))}
+        ${loyal>bond?`<div class="sheet-note">掌事照应：实际忠诚 ${loyal}（+${loyal-bond}）</div>`:''}
+        ${warning?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(warning)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
-      if(job==='掌事')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">掌事</button>`;
-      if(job==='闲差')return `<button class="minibtn ${sv.job===job?'on':''}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">闲差</button>`;
-      const others=servantJobCount(job)-(sv.job===job?1:0);
-      const full=others>=SERVANT_JOBS[job].cap;
-      return `<button class="minibtn ${sv.job===job?'on':''}" ${full?'disabled':''} data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
+      const on=servantHasJob(sv,job);
+      const full=!on&&job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap;
+      return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
     }).join('');
-    const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc(sv.skill||'—')}</span></div>
+    const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc([sv.skill,sv.stewardSkill&&sv.skill!=='掌事'?'掌事':''].filter(Boolean).join('、')||'—')}</span></div>
       <div class="servant-acts">${jobBtns}</div>
       ${sv.role==='maid'?'<div class="sheet-note">贴身只留两名，照应起居、可托私事。调任不改变好感。</div>':''}`;
     const acts=`<div class="servant-acts">
@@ -323,8 +437,10 @@ const UI={
     ].join('');
     const mem=(Array.isArray(n.memories)?n.memories:[]).slice(-6).reverse();
     const old=mem.length?`<div class="tl npc-timeline">${mem.map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div><div>${esc(m.text||'')}</div></div>`).join('')}</div>`:'<div class="sheet-note">尚无旧账。</div>';
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫人</button><div class="npcbody">
+    const backLabel=this.sheetStack.at(-1)==='差事安排'?'返回差事安排':'返回宫人';
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ ${backLabel}</button><div class="npcbody">
       ${section('overview','概况',overview)}
+      ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
       ${section('lore','来历',lore)}
@@ -385,18 +501,19 @@ const UI={
     const preg=!!state.pregnancy;
     const pp=(Number(state.postpartumUntil)||0)>turn;
     const lowE=(Number(state.energy)||0)<10;
-    const canStrive=!preg&&!pp&&!lowE;
+    const banned=courtDetained();
+    const canStrive=!banned&&!preg&&!pp&&!lowE;
     const opt=(m,label,desc,dis)=>`<button class="nightopt${mode===m?' on':''}" ${dis?'disabled':''} onclick="Game.setNightIntent('${m}')"><span class="no-main">${esc(label)}</span><span class="no-sub">${esc(desc)}</span></button>`;
     let status='尚未打算；不选则按静候。';
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
+    const hint=banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
     return `<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
       ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}
-      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',preg||pp)}
-      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',preg||pp)}
+      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',banned||preg||pp)}
+      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',banned||preg||pp)}
       <div class="sheet-note" style="margin-top:6px">「结束本旬」后结算。</div>
     </div>`;
   },
@@ -472,6 +589,21 @@ const UI={
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
     return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
+  },
+  sheetCourtCrisis(){
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    const c=courtCrisisActive(),old=state.courtCrisis?.last;
+    if(!c)return back+(old?`<div class="sec"><div class="sec-cap">已了结</div><div class="sheet-note">${esc(old.text)}</div></div>`:'');
+    const d=COURT_CRISIS_TYPES[c.kind],due=state.turn>=c.hearing;
+    const button=(act,title,disabled=false)=>`<button class="itemrow" onclick="Game.courtCrisisAction('${act}')" ${disabled?'disabled':''}><span>${esc(title)}</span><span class="go">›</span></button>`;
+    return back+`<div class="sec"><div class="sec-cap">重案 · ${esc(d.title)}</div>
+      <div class="sheet-note">${esc(due?d.hearing:d.warning)}</div>
+      <div class="sheet-note">${esc(turnDateLabel(c.deadline-1)||'本旬')}结束前处置。若放着不办：${esc(d.harm)}。</div></div>
+      <div class="sec"><div class="sec-cap">取证 ${c.evidence.length} / 2</div>
+      ${d.checks.map(([label,cost,proof],i)=>c.evidence.includes(i)?`<div class="sheet-note">${esc(proof)}</div>`:button('check'+i,label+' · '+cost+' 精力',state.energy<cost)).join('')}
+      ${c.evidence.length===2?button('answer',c.kind==='charge'?'呈证对质':'凭证叫停'):''}
+      ${due&&c.evidence.length===1?button('yield','先保全自己 · '+d.light):''}
+      ${c.kind==='harm'&&guardOn('避毒珠')?button('ward','用护身物避开'):''}</div>`;
   },
   sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -636,7 +768,23 @@ const UI={
       ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}
       ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
       ${switchBody?this.destinyFold('改道',switchBody):''}
-      ${fanSec}`;
+      ${fanSec}${this.heqinDestinyHtml()}`;
+  },
+  heqinDestinyHtml(){
+    const data=heqinFinaleStatus(state);if(!data)return '';
+    const unfinished=MAIN_LINE_IDS.filter(id=>!data.completed.includes(id));
+    const next=state.mainLine?.finished?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
+    const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
+    return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
+      ${row('普通命途',data.completed.length+' / 3')}
+      ${MAIN_LINE_IDS.map(id=>row(MAIN_LINES[id].name,data.completed.includes(id)?'已圆满':'未圆满')).join('')}
+      ${next}
+      ${!data.unlocked?'<div class="sheet-note">三条命途都圆满后解锁；圆满一条后可接下一条，已完成的不清零。</div>':
+        row('帝宠 >100',String(data.favor))+row('兄长好感 >60',String(data.brother))+
+        row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
+        row('致命道具',data.item?'已在行囊':'尚未取得')+
+        '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
+      </div>`;
   },
   fanDestinyProgress(ml,check){
     const now=xunSerial(state.time);
@@ -757,7 +905,11 @@ const UI={
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const approach=currentFactionApproach();
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
-    const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
+    const severe=courtCrisisActive();
+    const penalty=courtCrisisEffect();
+    const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
+      (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
+    const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
@@ -769,26 +921,31 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
   courtIntelHtml(){
-    const rows=courtIntelRows().slice().reverse().sort((a,b)=>Number(!!a.closed)-Number(!!b.closed));
-    return '<div class="sec"><div class="sec-cap">情报 · '+rows.length+'</div>'+
-      (rows.map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
+    const rows=courtIntelRows().filter(r=>!courtIntelObservation(r)).reverse();
+    const active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
+    const render=r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
-        <span class="cnt">${r.closed?'已查结':r.found.length?'可续查':'未查'}</span></button>`).join('')||'<div class="sheet-note">暂无情报。</div>')+'</div>';
+        <span class="cnt">${r.closed?'已查结':r.archived?'已搁置':r.found.length?'可续查':'未查'}</span></button>`;
+    return '<div class="sec"><div class="sec-cap">待查情报 · '+active.length+'</div>'+
+      (active.map(render).join('')||'<div class="sheet-note">暂无待查情报。</div>')+'</div>'+
+      (archived.length?`<details class="sec"><summary class="sec-cap">已归档 · ${archived.length}</summary>${archived.map(render).join('')}</details>`:'');
   },
   sheetCourtIntel(id){
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
     if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
+    if(courtIntelObservation(r))return back+`<div class="sec"><div class="nd-nm">${esc(dispName(r.suspect))} · 眼线见闻</div><div class="sheet-note">${esc(r.report)}</div><div class="sheet-note">仅供知悉，没有可追查的线索。</div></div>`;
     const steps=r.steps.map(step=>{
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
       if(r.found.includes(step.id))return `<div class="sheet-note">${privateSpy?'暗查所得':name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
-      if(r.closed)return '';
+      if(r.closed||r.archived)return '';
       if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
       const ok=!!inquiry;
       return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
     }).join('');
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
-      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>`;
+      <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>
+      ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
   },
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
@@ -833,7 +990,7 @@ const UI={
       const offer=currentFactionApproach();
       if(!offer)return back+'<div class="sheet-note">此人已不再候你的答复。</div>';
       return back+`<div class="sec"><div class="nd-nm">${esc(dispName(offer.npc))}愿来投靠</div><div class="sheet-note">${esc(offer.note)}${esc(turnDateLabel(offer.until)||'')||''}之前可答复。</div></div>
-        <div class="setbtns"><button class="btn btn-primary" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
+        <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">按日程行礼</div></div>
@@ -871,7 +1028,7 @@ const UI={
       <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
       <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
         ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
-      <div class="setbtns"><button class="btn btn-primary" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">提交这一件</button></div>`
+      <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">提交这一件</button></div>`
         :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
@@ -905,6 +1062,8 @@ const UI={
     const cost=focusEnergyCost('才艺修习');
     const canPractice=canAct&&(Number(state.energy)||0)>=cost;
     const hasBook=!!libHeldBook(state,k);
+    const bookDiscount=practiceScentDiscount('book');
+    const canRead=canAct&&(Number(state.energy)||0)>=Math.max(0,cost-bookDiscount);
     const hasTeacher=!!practiceTeacherFor(k);
     const label=PIECE_LABELS[k];
     const pieces=label?piecesOfSkill(k):[];
@@ -916,7 +1075,7 @@ const UI={
         <div class="itemrow"><span>练法</span><span class="num">精力 −${cost}</span></div>
         <div class="skillgrid practice-methods">
           <button class="skillcell" ${canPractice?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
-          <button class="skillcell" ${canPractice&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱</button>
+          <button class="skillcell" ${canRead&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
           <button class="skillcell" ${canPractice&&hasTeacher?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练</button>
           <button class="skillcell" ${canPractice&&pieces.length?'':'disabled'}
             onclick="UI.focusPieces()">修习${label||'曲目'}</button>
@@ -1120,26 +1279,24 @@ const UI={
     const skill=studioSkillOf(state,sel.type);
     const skillName=sel.type==='字'?'书':'画';
     const typeRow=(t,label)=>{
-      const s=studioSkillOf(state,t),name=t==='字'?'书':'画';
-      const lv=s.key?SKILL_LEVEL(s.value)+' '+s.value:'未入门';
-      return `<button class="craftchip${sel.type===t?' on':''}" onclick="Game.studioPick('${t}')">${label} · ${name} ${lv}</button>`;
+      const skill=studioSkillOf(state,t),name=t==='字'?'书':'画';
+      const lv=skill.key?SKILL_LEVEL(skill.value)+' '+skill.value:'未入门';
+      return `<button type="button" class="studio-tab" aria-pressed="${sel.type===t}" data-studio-choice="type-${t}" onclick="Game.studioPick('${t}')"><span>${label}</span><small>${esc(name+' '+lv)}</small></button>`;
     };
-    const forms=(STUDIO_FORMS[sel.type]||[]).map(f=>`<button class="craftchip${sel.form===f.id?' on':''}" onclick="Game.studioForm('${f.id}')">${esc(f.name)}</button>`).join('');
+    const forms=(STUDIO_FORMS[sel.type]||[]).map(f=>`<button type="button" class="studio-form" aria-pressed="${sel.form===f.id}" data-studio-choice="form-${f.id}" onclick="Game.studioForm('${f.id}')">${esc(f.name)}</button>`).join('');
     const left=Math.max(0,STUDIO_QUOTA-stu.made);
     const papers=STUDIO_PAPERS.map(pp=>{
-      const free=pp.id==='li';
-      const noQuota=free&&left<=0;
-      const noSilver=!free&&silver<pp.cost;
-      const dis=noQuota||noSilver;
-      const meta=free?`本旬余 ${left}／${STUDIO_QUOTA} 幅`:`${pp.cost} 两／幅`;
-      return `<button class="craftmat${sel.paper===pp.id?' sel':''}" ${dis?'disabled':''} onclick="Game.studioPaper('${pp.id}')" style="${dis?'opacity:.45':''}">
-        <div class="cm-name">${esc(pp.name)}<span class="cm-kind">${free?'免费':'耗银'}</span></div>
-        <div class="cm-meta">${esc(meta)}</div>
-        <div class="cm-meta">${esc(pp.desc)}</div></button>`;
+      const free=pp.id==='li',dis=free?left<=0:silver<pp.cost;
+      const meta=free?(left?'免费 · 余 '+left+' 幅':'本旬用尽'):`${pp.cost} 两／幅`;
+      return `<button type="button" class="studio-swatch studio-swatch--${pp.id}" aria-pressed="${sel.paper===pp.id}" data-studio-choice="paper-${pp.id}" ${dis?'disabled':''} onclick="Game.studioPaper('${pp.id}')">
+        <span class="studio-swatch-title">${esc(pp.name)}</span><span class="studio-swatch-price">${esc(meta)}</span>
+        <span class="studio-swatch-desc">${esc(pp.desc)}${!free&&dis?' · 银两不足':''}</span>
+        ${sel.paper===pp.id?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+      </button>`;
     }).join('');
     const energyChips=STUDIO_ENERGIES.map(v=>{
       const label={10:'随笔',20:'经心',30:'殚思'}[v];
-      return `<button class="craftchip${sel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${v} · ${label}</button>`;
+      return `<button type="button" class="studio-effort" aria-pressed="${sel.energy===v}" data-studio-choice="energy-${v}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${label} <small>· ${v}</small></button>`;
     }).join('');
     const paper=studioPaper(sel.paper);
     const lackQuota=paper.id==='li'&&left<=0;
@@ -1153,23 +1310,29 @@ const UI={
     else if(lackSilver)why=`银两不足：${paper.name}需 ${paper.cost} 两。`;
     else if(lackEnergy)why=`精力不足：本幅须耗 ${sel.energy} 点。`;
     const title=String(sel.title||'');
-    return `<div class="sheet-note" style="margin-top:2px">纸墨每旬两幅；用尽后自备。</div>
-      <div class="sec"><div class="sec-cap">一、写什么</div>
-        <div class="craftchips">${typeRow('字','写字')}${typeRow('画','作画')}</div>
-        <div class="craftchips">${forms}</div></div>
-      <div class="sec"><div class="sec-cap">二、用什么纸</div>
-        <div class="sheet-note" style="margin:0 0 8px">份例两幅免费；佳纸自费。</div>
-        <div class="craftgrid">${papers}</div></div>
-      <div class="sec"><div class="sec-cap">三、用几分心</div>
-        <div class="craftchips">${energyChips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余精力 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">四、题款（可空）</div>
-        <textarea class="craftinsp" id="studioTitle" maxlength="${STUDIO_TITLE_MAX}" placeholder="想题一句什么？一句诗、一个名字，或写给谁。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
-        <div class="craftcount" id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</div></div>
-      <div class="sec"><div class="sec-cap">这一幅</div>
-        <div class="craftsum"><b>${esc(paper.name)}${paper.cost?` · ${paper.cost} 两`:''}</b>　耗精力 ${sel.energy}<br>${esc(paper.desc)}${why?`<br><span style="color:var(--cinnabar)">${esc(why)}</span>`:''}</div></div>
-      <button class="btn btn-primary" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.studioSubmit()">落笔 · 精力 −${sel.energy}${paper.cost?` · 银 ${paper.cost} 两`:''}</button>
-      <div class="sheet-note">品质以「${skillName}」封顶；作品入行囊。</div>`;
+    return `<div class="studio-entry">
+      <section aria-label="写字或作画">
+        <div class="studio-tabs" role="group" aria-label="写字或作画">${typeRow('字','写字')}${typeRow('画','作画')}</div>
+        <div class="studio-forms" role="group" aria-label="体式">${forms}</div>
+      </section>
+      <section class="studio-section" aria-labelledby="studioPaperLabel">
+        <div class="studio-section-head"><h3 id="studioPaperLabel">择纸</h3><span>每旬份例两幅</span></div>
+        <div class="studio-paper-stack">${papers}</div>
+      </section>
+      <section class="studio-section" aria-labelledby="studioEffortLabel">
+        <div class="studio-section-head"><h3 id="studioEffortLabel">用几分心</h3><span>余精力 ${energy}／${ENERGY_MAX}</span></div>
+        <div class="studio-efforts" role="group" aria-labelledby="studioEffortLabel">${energyChips}</div>
+      </section>
+      <section class="studio-section studio-inscription">
+        <div class="studio-section-head"><label for="studioTitle">题款</label><span>可空 · <span id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</span></span></div>
+        <textarea id="studioTitle" rows="2" maxlength="${STUDIO_TITLE_MAX}" placeholder="一行诗，或一个想写下的名字。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
+      </section>
+      <div class="studio-foot">
+        ${why?`<div class="studio-reason">${esc(why)}</div>`:''}
+        <button class="btn btn-primary btn-paper paper-submit" type="button" ${canGo?'':'disabled'} onclick="Game.studioSubmit()"><span>落笔</span><small>精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}</small></button>
+        <p>作品收入行囊，品质取决于${skillName}的造诣。</p>
+      </div></div>`;
+
   },
   sheetStudioResult(){
     const r=studioResult;
@@ -1220,31 +1383,28 @@ const UI={
       <div class="sheet-note">${hint}　精力 ${energy}／${ENERGY_MAX}　银两 ${silver} 两。</div>`;
   },
   /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
+  materialPickCard(m,selected,limit,kitchen=false){
+      const sel=Object.hasOwn(selected,m.name);
+      const left=Math.max(0,m.count-(sel?1:0));
+      const bias=kitchen?'':craftMaterialHint(m.name);
+      const disabled=!sel&&Object.keys(selected).length>=limit;
+      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
+        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.'+(kitchen?'kitMat':'craftMat')+'(this.dataset.craftMaterial)">'+
+        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
+        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
+  },
   sheetCraft(formulaOpen=false){
     const energy=Math.round(state.energy??0);
     const mats=Craft.materials();
     const kindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',杂:'杂件'};
-    const kindsAvail=['绣','香','药','花','杂'].filter(k=>mats.some(m=>m.kind===k));
+    const kindsAvail=['绣','香','药','杂'].filter(k=>mats.some(m=>m.kind===k));
     if(!kindsAvail.includes(craftSel.kind))craftSel.kind=kindsAvail[0]||null;
     const kindChips=kindsAvail.map(k=>{
       const n=mats.filter(m=>m.kind===k).reduce((a,m)=>a+m.count,0);
-      return `<button class="craftchip${craftSel.kind===k?' on':''}" onclick="Game.craftKind('${k}')">${kindLabel[k]||k} ${n}</button>`;
+      return `<button class="craftchip${craftSel.kind===k?' on':''}" aria-pressed="${craftSel.kind===k}" onclick="Game.craftKind('${k}')">${kindLabel[k]||k} ${n}</button>`;
     }).join('');
     const list=craftSel.kind?mats.filter(m=>m.kind===craftSel.kind):[];
-    const cells=list.map(m=>{
-      const sel=Number(craftSel.mats[m.name])||0;
-      const total=Object.values(craftSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      const canAdd=sel<m.count&&total<CRAFT_MAX_TOTAL&&(sel>0||Object.keys(craftSel.mats).length<CRAFT_MAX_KINDS);
-      const tier=['','一等','二等','三等','四等'][m.tier]||'一等';
-      return `<div class="craftmat${sel?' sel':''}">
-        <div class="cm-name">${esc(m.name)}<span class="cm-kind">${esc(m.kind)}</span></div>
-        <div class="cm-meta">存 ${m.count} 份 · ${tier}料</div>
-        <div class="cm-ops">
-          <button ${sel?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.craftMat(this.dataset.name,-1)" aria-label="减少">−</button>
-          <b>${sel}</b>
-          <button ${canAdd?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.craftMat(this.dataset.name,1)" aria-label="增加">＋</button>
-        </div></div>`;
-    }).join('');
+    const cells=list.map(m=>this.materialPickCard(m,craftSel.mats,CRAFT_MAX_KINDS)).join('');
     const matHtml=cells?`<div class="craftgrid">${cells}</div>`
       :(kindsAvail.length?'<div class="sheet-note">此类暂无材料。</div>'
       :'<div class="sheet-note">暂无材料；可领料或采买。</div>');
@@ -1252,39 +1412,39 @@ const UI={
     const selText=selList.length?selList.map(x=>`${x.name}×${x.count}`).join('、'):'尚未放料';
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
+    const needleDiscount=needleworkDutyDiscount(craftSel.kind);
+    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" aria-pressed="${craftSel.energy===v}" ${energy<v-needleDiscount?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors;
     const insp=String(craftSel.inspiration||'');
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
-    const skillLine=['女红','香道','医术','莳花'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
+    const skillLine=['女红','香道','医术'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
-    return `<div class="sheet-note" style="margin-top:2px">开做即扣材料与精力，失败不扣。</div>
-      <div class="sec"><div class="sec-cap">相关才艺</div><div class="itemrow"><span>${esc(skillLine)}</span></div></div>
+    return `<div class="paper-workbench" aria-label="手作">
+      <div class="sec"><div class="sec-cap">相关才艺</div><div class="workbench-skill">${esc(skillLine)}</div></div>
       <div class="sec"><div class="sec-cap">一、做什么</div>
-        <div class="sheet-note" style="margin:0 0 8px">一类材料不可混用。</div>
-        <div class="craftchips">${kindChips}</div></div>
+        <div class="craftchips workbench-tabs" role="group" aria-label="材料分类">${kindChips}</div></div>
       <div class="sec"><div class="sec-cap">二、放料</div>
-        <div class="sheet-note" style="margin:0 0 8px">本月份例在住处领取，含手作料与厨下食料。</div>
+        <div class="sheet-note" style="margin:0 0 8px">同类最多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>
         ${matHtml}</div>
       <div class="sec"><div class="sec-cap">三、投入精力</div>
-        <div class="craftchips">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
+        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
+        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。${needleDiscount?' 针线宫女帮忙，本次实际少耗 3 点。':''}</div></div>
       <div class="sec"><div class="sec-cap">四、写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" placeholder="可以写想做什么或送给谁；留空则按用料制作。" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
+        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么，或想送给谁？" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary" id="craftGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.craftSubmit()">开做 · 精力 −${craftSel.energy}</button>
-      <div class="sheet-note">至多 ${CRAFT_MAX_KINDS} 种、${CRAFT_MAX_TOTAL} 份，同类。</div>
+      <button class="btn btn-primary btn-paper paper-submit" type="button" id="craftGo" ${canGo?'':'disabled'} onclick="Game.craftSubmit()"><span>开做</span><small>精力 −${craftSel.energy-needleDiscount}</small></button>
+      <div class="workbench-footnote">做成后才扣材料和精力。</div>
       ${formulas.length?`<details class="sec craft-formulas"${formulaOpen?' open':''}><summary class="sec-cap">隐藏方<span class="craft-chevron" aria-hidden="true">›</span></summary>${formulas.map(f=>{
         const count=craftInventoryCount(f.material);
         const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
         return `<div class="sheet-note" style="margin:0 0 4px"><strong style="color:var(--emphasis)">${esc(f.material)}</strong> · 宫外黑市有售，${f.price} 两／份。</div>`+f.products.map(p=>`<button class="npcrow" ${ready?'':'disabled'} onclick="Game.craftHiddenFormula('${p.id}')">
           <span class="nr-main"><span class="nr-name">${p.name}</span><span class="nr-role">${p.effect}</span>
             <span class="nr-role"><strong style="color:var(--emphasis)">${esc(f.material)}</strong>×1（存 ${count}） · 精力 −${HIDDEN_FORMULA_ENERGY}</span></span></button>`).join('');
-      }).join('')}</details>`:''}`;
+      }).join('')}</details>`:''}</div>`;
   },
   qualityClass(q){return {'粗陋':'q-rough','寻常':'q-normal','精巧':'q-fine','珍品':'q-rare','绝品':'q-epic'}[q]||'q-normal'},
   masteryText(v){v=Math.max(0,Math.min(100,Number(v)||0));return v>=100?'炉火纯青':v>=85?'烂熟':v>=60?'娴熟':v>=30?'渐熟':'生疏'},
@@ -1293,76 +1453,68 @@ const UI={
     if(!it)return '<div class="sheet-note">暂无成品。</div>';
     const q=this.qualityClass(it.quality);
     const traits=(Array.isArray(it.traits)?it.traits:[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
-    const canAgain=(state.energy??0)>=CRAFT_ENERGY_MIN;
-    return `<div class="sec"><div class="sec-cap">成品</div>
+    const canAgain=(state.energy??0)>=minCraftEnergy();
+    return `<div class="paper-workbench"><div class="sec"><div class="sec-cap">成品</div>
       <div class="craftresult">
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span></div>
         <div class="cr-tags">${traits}<span class="tag">${esc(it.category||'手作')}</span></div>
         <div class="cr-desc">${esc(it.description||'')}</div>
-        <div class="cr-effect"><b>效用</b>　${esc(it.effect||'')}</div>
+        <div class="cr-effect"><b>效用</b>　${esc(craftEffectDescription(it))}</div>
         <div class="itemrow"><span>耗料</span><span class="cnt">${esc((it.materials||[]).join('、'))}</span></div>
-        <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}</span></div>
+        <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}${it.needleworkSaved?' · 针线相助省 '+esc(it.needleworkSaved)+' 点':''}</span></div>
         <div class="itemrow"><span>手作人</span><span class="cnt">${esc(it.maker||'')}</span></div>
       </div></div>
       <div class="setbtns">
         <button class="btn btn-line" ${canAgain?'':'disabled style="opacity:.45"'} onclick="Game.craftAgain()">再做一个</button>
-        <button class="btn btn-primary" onclick="Game.closeCraftResult()">收好</button>
+        <button class="btn btn-primary btn-paper" onclick="Game.closeCraftResult()">收好</button>
       </div>
-      <div class="sheet-note">已入行囊。</div>`;
+      <div class="sheet-note">已入行囊。</div></div>`;
   },
   /* 小厨房：选食材、投精力、写灵感 → 调 API 出一道菜 */
   sheetKitchen(){
     const energy=Math.round(state.energy??0);
     const mats=Cook.materials();
-    const cells=mats.map(m=>{
-      const sel=Number(kitSel.mats[m.name])||0;
-      const total=Object.values(kitSel.mats).reduce((a,b)=>a+(Number(b)||0),0);
-      const canAdd=sel<m.count&&total<COOK_MAX_TOTAL;
-      return `<div class="craftmat${sel?' sel':''}">
-        <div class="cm-name">${esc(m.name)}<span class="cm-kind">食</span></div>
-        <div class="cm-meta">存 ${m.count} 份 · ${['','一等','二等','三等','四等'][m.tier]||'一等'}料</div>
-        <div class="cm-ops">
-          <button ${sel?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.kitMat(this.dataset.name,-1)" aria-label="减少">−</button>
-          <b>${sel}</b>
-          <button ${canAdd?'':'disabled'} data-name="${escAttr(m.name)}" onclick="Game.kitMat(this.dataset.name,1)" aria-label="增加">＋</button>
-        </div></div>`;
-    }).join('');
+    const cells=mats.map(m=>this.materialPickCard(m,kitSel.mats,COOK_MAX_KINDS,true)).join('');
     const matHtml=cells?`<div class="craftgrid">${cells}</div>`
       :'<div class="sheet-note">厨下没有食材；本月份例里有厨下食料，也可往市集采买。</div>';
     const selList=Object.keys(kitSel.mats).map(name=>({name,count:kitSel.mats[name]}));
     const selText=selList.length?selList.map(x=>`${x.name}×${x.count}`).join('、'):'尚未放食材';
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
-    const v=Cook.validate({materials:selList,energy:kitSel.energy,inspiration:kitSel.inspiration});
+    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" aria-pressed="${kitSel.energy===v}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
+    const delegated=kitSel.mode==='maid';
+    const cooks=Cook.maidCooks(),done=Cook.delegatedThisTurn();
+    const tabs=[['self','亲自下厨'],['maid','宫女代做']].map(([id,label])=>`<button class="craftchip${(delegated?id==='maid':id==='self')?' on':''}" aria-pressed="${delegated?id==='maid':id==='self'}" onclick="Game.kitMode('${id}')">${label}</button>`).join('');
+    const maidChoices=cooks.map(c=>`<button class="craftchip${kitSel.maidId===c.id?' on':''}" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)">${esc(c.name)}${c.specialist?' · 擅膳食':''}</button>`).join('');
+    const v=Cook.validate(Game.kitInput());
     const errs=v.errors;
     const insp=String(kitSel.inspiration||'');
-    const canGo=selList.length>0&&energy>=COOK_ENERGY_MIN&&kitSel.energy<=energy;
+    const canGo=v.ok;
     const skill=cookSkillValue();
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
-    return `<div class="sheet-note" style="margin-top:2px">开做即扣食材与精力，失败不扣。</div>
-      <div class="sec"><div class="sec-cap">厨下</div>
-        <div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
-        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div></div>
-      <div class="sec"><div class="sec-cap">一、放食材</div>${matHtml}</div>
-      <div class="sec"><div class="sec-cap">二、投入精力</div>
-        <div class="craftchips">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>
-      <div class="sec"><div class="sec-cap">三、写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
+    return `<div class="paper-workbench" aria-label="小厨房">
+      <div class="sec"><div class="sec-cap">厨下</div><div class="craftchips workbench-tabs" role="group" aria-label="下厨方式">${tabs}</div>
+        ${delegated?`<div class="craftchips workbench-maids" role="group" aria-label="代做宫女">${done?'本旬已代做':maidChoices||'暂无负责膳食的宫女'}</div>`:`<div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
+        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div>`}</div>
+      <div class="sec"><div class="sec-cap">一、放食材</div><div class="sheet-note">最多 ${COOK_MAX_KINDS} 种，每种一份。</div>${matHtml}</div>
+      ${delegated?'':`<div class="sec"><div class="sec-cap">二、投入精力</div>
+        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
+        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>`}
+      <div class="sec"><div class="sec-cap">${delegated?'二':'三'}、写一句灵感 · 可留空</div>
+        <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
         <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
       <div class="sec"><div class="sec-cap">本道用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${kitSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary" id="kitGo" style="letter-spacing:.14em;text-indent:.14em;font-size:15px;margin-top:14px" ${canGo?'':'disabled'} onclick="Game.kitSubmit()">下厨 · 精力 −${kitSel.energy}</button>
-      <div class="sheet-note">至多 ${COOK_MAX_KINDS} 种、${COOK_MAX_TOTAL} 份；食材配得离谱，会做成黑暗料理。</div>`;
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
+      <button class="btn btn-primary btn-paper paper-submit" type="button" id="kitGo" ${canGo?'':'disabled'} onclick="Game.kitSubmit()"><span>${delegated?'请宫女代做':'下厨'}</span><small>${delegated?'不耗精力':`精力 −${kitSel.energy}`}</small></button>
+      <div class="workbench-footnote">菜成后才扣食材；食材配得离谱，可能做成黑暗料理。</div></div>`;
   },
   sheetCookResult(){
     const it=cookResult;
     if(!it)return '<div class="sheet-note">暂无菜式。</div>';
     const q=this.qualityClass(it.quality);
     const traits=(Array.isArray(it.traits)?it.traits:[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
-    const canAgain=(state.energy??0)>=COOK_ENERGY_MIN;
-    return `<div class="sec"><div class="sec-cap">${it.dark?'黑暗料理':'菜成'}</div>
+    const canAgain=(state.energy??0)>=COOK_ENERGY_MIN||((state.energy??0)>=0&&Cook.maidCooks().length&&!Cook.delegatedThisTurn());
+    return `<div class="paper-workbench"><div class="sec"><div class="sec-cap">${it.dark?'黑暗料理':'菜成'}</div>
       <div class="craftresult">
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span>${it.dark?'<span class="qbadge q-rough">黑暗</span>':''}</div>
         <div class="cr-tags">${traits}<span class="tag">小厨房</span></div>
@@ -1372,14 +1524,14 @@ const UI={
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}</span></div>
         ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
         <div class="itemrow"><span>吃用回补</span><span class="cnt num">${it.dark?'看运气':'精力 +'+foodRestoreOf(it)}</span></div>
-        <div class="itemrow"><span>烹饪</span><span class="cnt num">+${esc(it.skillGain||1)}</span></div>
+        ${it.skillGain===0?'':`<div class="itemrow"><span>烹饪</span><span class="cnt num">+${esc(it.skillGain||1)}</span></div>`}
         <div class="itemrow"><span>下厨人</span><span class="cnt">${esc(it.maker||'')}</span></div>
       </div></div>
       <div class="setbtns">
         <button class="btn btn-line" ${canAgain?'':'disabled style="opacity:.45"'} onclick="Game.kitAgain()">再下一厨</button>
-        <button class="btn btn-primary" onclick="Game.closeCookResult()">收好</button>
+        <button class="btn btn-primary btn-paper" onclick="Game.closeCookResult()">收好</button>
       </div>
-      <div class="sheet-note">已入行囊；可在行囊里吃用，也可赠人。</div>`;
+      <div class="sheet-note">已入行囊；可在行囊里吃用，也可赠人。</div></div>`;
   },
   hideRestTip(){$('#restModal').classList.remove('on')},
   dawnReport(r){
@@ -1387,13 +1539,14 @@ const UI={
     $('#dawnTitle').textContent=r&&r.kind==='me'?'夜召 · 本旬末':'敬事房 · 本旬末';
     $('#dawnBody').innerHTML=this.markHtml(dawnReportHtml(r));
     $('#dawnOps').innerHTML=r&&r.kind==='me'
-      ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary" onclick="Game.openChamberScene()">入帐相见</button>`
+      ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary btn-paper" onclick="Game.openChamberScene()">入帐相见</button>${heqinFinaleStatus(state)?.ready?'<button class="btn btn-line" onclick="Game.resolveHeqinFinale()">弑君 · 收束命途</button>':''}`
       : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
     $('#dawnModal').classList.add('on');
   },
-  showPalaceNews(entries,letters=[]){
+  showPalaceNews(entries,letters=[],night=null){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
-    const palace=entries.filter(row=>!privateCourtNews(row.kind));
+    const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
+    const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
     const introductions=entries.filter(row=>row.kind==='引荐/未见');
     const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
     const approaches=entries.filter(row=>row.kind==='派系/来意');
@@ -1402,7 +1555,9 @@ const UI={
     const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
-      section('宫中二三事',list(palace))
+      section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
+      +section('敬事房',night?dawnReportHtml(night,true):'')
+      +section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');
@@ -1451,6 +1606,7 @@ const UI={
     this.openSheet('子女详情');
   },
   openSheet(name,tabEl,param){
+    if(name==='差事安排')this._dutySelection=null;
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁')Game.findHiddenFormulas();
@@ -1471,6 +1627,7 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
+    const studioChoice=keepScroll&&name==='墨妙斋'&&title.textContent===name&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
@@ -1481,10 +1638,12 @@ const UI={
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();
+    else if(name==='差事安排')B.innerHTML=this.sheetDutyCouncil(param);
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
+    else if(name==='暗流重案')B.innerHTML=this.sheetCourtCrisis();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
     else if(name==='吩咐')B.innerHTML=this.sheetFocus();
@@ -1516,10 +1675,12 @@ const UI={
     else if(name==='采买')B.innerHTML=this.sheetMarket();
     else if(name==='采买详情')B.innerHTML=this.sheetMarketDetail(param);
     else if(name==='出宫')B.innerHTML=this.sheetOuting();
+    else if(name==='东市'||name==='西市')B.innerHTML=this.sheetCityMarket(name==='东市'?'eastMarket':'westMarket');
     else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
     else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
+    else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse(param);
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
     else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
     else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
@@ -1542,6 +1703,10 @@ const UI={
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
     B.scrollTop=scrollTop;
+    if(studioChoice){
+      const next=[...B.querySelectorAll('[data-studio-choice]')].find(el=>el.dataset.studioChoice===studioChoice);
+      next?.focus({preventScroll:true});
+    }
     const nav=B.querySelector('[data-slide-tabs]');
     const tab=nav?.querySelector('button.on');
     if(tab)this.slideSheetTab(nav,tab,previous,oldNav?.scrollTop||0,keepFocus);
@@ -1565,11 +1730,12 @@ const UI={
   },
   goSheet(name,param){
     if(name==='藏书阁')Game.findHiddenFormulas();
+    if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
     this.sheetStack.push($('#sheetTitle').textContent);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
   },
-  sheetBack(){const prev=this.sheetStack.pop();if(prev)this.renderSheet(prev);else this.closeSheet()},
+  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
@@ -1725,7 +1891,7 @@ const UI={
       ${row(due?'本月应领例银':'本月已领例银',!due&&ledger.silver==null?'旧账未存金额':silver+' 两')}
       ${row('手作料',items(due?null:ledger.materials))}
       ${row('厨下食料',items(due?null:ledger.food))}
-      ${due&&!held?`<div class="setbtns"><button class="btn btn-primary" onclick="Game.claimAllowance()" ${phase==='FOCUS_SELECT'?'':'disabled'}>领取本月份例</button></div>`:''}</div>
+      ${due&&!held?`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.claimAllowance()" ${phase==='FOCUS_SELECT'?'':'disabled'}>领取本月份例</button></div>`:''}</div>
       ${short?`<div class="sec"><div class="sec-cap">份例差额</div>
         ${row(short.name,canReview?'少发 1 份，待补领':short.status==='recovered'?'已补领 1 份':'逾期，作废 1 份')}
         ${row('应发／实收',`${short.expected} 份／${short.expected-(short.status==='recovered'?0:1)} 份`)}
@@ -1792,6 +1958,7 @@ const UI={
       ${review&&!reviewReady?this.hospitalActionRow(review.title,serialTimeText(xunSerial(state.time)+review.due-turn)+'起可复诊','review',true):''}
       </div>
       <div class="sec"><div class="sec-cap">查阅与往来</div>
+        <button class="itemrow" ${disabled?'disabled':''} onclick="UI.goSheet('翻阅妃嫔脉案')"><span>打点翻脉案</span><span class="cnt">${HOSPITAL_PULSE_FEE} 两／次</span><span class="go">›</span></button>
         <button class="itemrow" onclick="UI.goSheet('个人脉案')"><span>个人脉案</span><span class="cnt">诊疗记录</span><span class="go">›</span></button>
         <button class="itemrow" onclick="UI.goSheet('拜访太医')"><span>拜访太医</span><span class="cnt">${focusEnergyCost('社交拜访')} 精力</span><span class="go">›</span></button>
       </div>
@@ -1805,6 +1972,16 @@ const UI={
     if(c.stage==='clue')return '待核查';
     if(c.stage==='closed')return '已结案';
     return (state.turn||0)>=c.due?'可交更正条':'等回音';
+  },
+  sheetConsortPulse(rows){
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>';
+    if(Array.isArray(rows))return back+
+      '<div class="sec-cap">妃嫔气血</div><dl class="hospital-record">'+
+      rows.map(({name,qi})=>`<div class="hospital-heading"><dt>${esc(name)}</dt><dd class="num">气血 ${esc(qi)}</dd></div>`).join('')+'</dl>';
+    if(!consortPulseChoices().length)return back+'<div class="sheet-note">暂无妃嫔脉案可查。</div>';
+    const enough=Number(state.protagonist?.silver||0)>=HOSPITAL_PULSE_FEE;
+    const can=phase==='FOCUS_SELECT'&&!disguiseActive(state)&&enough;
+    return back+`<div class="setbtns"><button type="button" id="consortPulsePay" class="btn btn-primary btn-paper" ${can?'':'disabled'} onclick="Game.readConsortPulse()">${enough?'查看全部 · '+HOSPITAL_PULSE_FEE+' 两':'银两不足 · 需 '+HOSPITAL_PULSE_FEE+' 两'}</button></div>`;
   },
   sheetHospitalRecords(){
     const rows=hospitalState().records.map(row=>`<article class="hospital-record"><div class="hospital-heading"><strong>${esc(row.title)}</strong><span>${esc(row.time)}</span></div>
@@ -2032,7 +2209,7 @@ const UI={
     const pawn=it.displayed&&it.pawnable?'<button class="btn" disabled>收起后可典卖</button>':it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
     const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
-    const useLabel=it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
+    const useLabel=(it.craftFx==='quiet'||it.craftFx==='guest')?'使用 · 点在本宫（不耗精力）':it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
       :it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
       :it.name==='迷魂香'?'使用 · 择一人'
@@ -2041,13 +2218,15 @@ const UI={
       :'使用 · 演一场（耗精力 5）';
     const act=it.displayed?'':it.durable
       ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
+      :it.craftFx==='recovery'?'<button class="btn" disabled>请托宫人代送</button>'
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
     const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const biasHint=it.mat?craftMaterialHint(it.name):'';
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'庭院种植尚未开放':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
@@ -2060,15 +2239,17 @@ const UI={
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两</span></div>`:''}
       ${Array.isArray(it.traits)&&it.traits.length?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">特质</span><span class="cnt" style="text-align:right;max-width:70%">${it.traits.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</span></div>`:''}
       ${it.description?wide(it.src==='墨妙斋'?'纸墨':'形貌',it.description):''}
-      ${it.effect?wide('效用',it.effect):''}
+      ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
       ${it.maker?`<div class="itemrow"><span>${it.src==='墨妙斋'?'落款':'手作人'}</span><span class="cnt">${esc(it.maker)}</span></div>`:''}
       ${Array.isArray(it.materials)&&it.materials.length?`<div class="itemrow"><span>${it.src==='墨妙斋'?'用纸':'耗料'}</span><span class="cnt">${esc(it.materials.join('、'))}</span></div>`:''}
       ${it.energy!=null?`<div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy)}</span></div>`:''}
       ${it.inspiration?wide('灵感',it.inspiration):''}`:'';
     return `<div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       ${matRow}
+      ${biasHint?wide('成品倾向',biasHint+'，并非固定效用'):''}
       ${kitchenRow}
       ${cookBlock}
+      ${foodTasteTags(it).length?wide('口味',foodTasteTags(it).join(' · ')):''}
       ${isFood?`<div class="itemrow"><span>吃用</span><span class="cnt num">不耗精力 · ${it.dark?'看相不对，福祸未定':'精力 +'+foodRestoreOf(it)}</span></div>`:''}
       ${cat.kind?`<div class="itemrow"><span>类别</span><span class="cnt">${cat.kind==='durable'?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>`:''}
       <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
@@ -2251,22 +2432,52 @@ const UI={
       ${hiddenFormulaNeedsSpy(entry.product)?'<div class="sheet-note">密用此物需在对方宫里有仍在运作的眼线；成功后该眼线的败露风险此后每旬增加 10 个百分点，不叠加。</div>':''}
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
-  sheetMarket(){ // 宫市：本月货单一览，品相与存货一目了然
+  sheetCityMarket(key){
+    const shop=CITY_MARKET_GOODS[key],silver=Number(state.protagonist?.silver)||0;
+    return '<div class="market-inventory"><div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">'+esc(silver)+'</b> 两 · 买货不耗精力，每月初补货。</div></div>'+
+      shop.stalls.map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
+        stall.goods.map(g=>{
+          const [name,price,,type]=g,left=cityMarketStock(state,key,g);
+          const short=silver<price;
+          return `<button type="button" class="npcrow market-row" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
+            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
+            <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
+        }).join('')+'</section>').join('')+'</div>';
+  },
+  sheetMarket(){
     const p=state.protagonist||{},m=state.market||{};
-    const row=(it,i)=>{
-      const tag=`<span class="itag">${esc(it.kind)}</span>`;
-      const rare=it.tier==='珍罕'?`<span class="itag on">${esc(it.tier)}</span>`:'';
-      const stock=Number(it.stock)||0;
-      const right=stock<=0
-        ?'<span class="nr-rel" style="color:var(--ink-soft)">售罄</span>'
-        :`<span class="nr-rel num">${esc(it.price)} 两${stock>1?` · 存 ${stock}`:''}</span>`;
-      return `<button class="npcrow" onclick="UI.goSheet('采买详情',${i})"><span class="nr-name">${esc(it.name)}</span>${tag}${rare}${right}</button>`;
+    const rows=(m.items||[]).map((it,i)=>({it,i}));
+    const row=({it,i})=>{
+      const stock=Number(it.stock)||0,bias=it.mat?craftMaterialHint(it.name):'';
+      const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
+      return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+        '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
+        '<span class="nr-role">'+esc([it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
-    const list=(Array.isArray(m.items)?m.items:[]).map(row).join('');
-    return `<div class="sec"><div class="sec-cap">宫市 · 采买</div>
-      <div class="sheet-note" style="margin:0">囊中银两 <b class="num">${esc(p.silver??0)}</b> 两 · 货色每月初入新，本月这单采买回来便不再变动</div></div>
-      <div class="sec">${list||'<div class="sheet-note">本月货色未至，稍后再来。</div>'}</div>
-      <div class="sheet-note">香料与药材可用于手作。隐藏方用料不在宫人的采买货单里，须到宫外黑市购买。</div>`;
+    const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
+      title+' · '+list.length+' 样</div>'+list.map(row).join('')+'</section>';
+    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat);
+    const groups=[['绣','绣料'],['香','香料'],['药','药材']].map(([key,label])=>{
+      const group=materials.filter(({it})=>it.matKind===key);
+      return group.length?'<div class="market-kindcap">'+label+'</div>'+group.map(row).join(''):'';
+    }).join('');
+    return '<div class="market-inventory"><div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
+      '<div class="sheet-note">囊中银两 <b class="num">'+esc(p.silver??0)+'</b> 两 · 每月换货，本月库存不会刷新。</div></div>'+
+      '<nav class="market-nav" aria-label="采买分类"><button type="button" class="craftchip" onclick="UI.marketJump(\'marketMaterial\')">手作原料</button>'+
+      '<button type="button" class="craftchip" onclick="UI.marketJump(\'marketFresh\')">吃食与小玩意</button></nav>'+
+      '<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
+      (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'+
+      section('marketFresh','吃食与小玩意',fresh)+
+      (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')+'</div>';
+  },
+  marketJump(id){
+    if(!['marketMaterial','marketFresh'].includes(id))return;
+    const target=document.getElementById(id),body=$('#sheetBody');
+    if(!target||!body)return;
+    const top=body.scrollTop+target.getBoundingClientRect().top-body.getBoundingClientRect().top-50;
+    if(typeof body.scrollTo==='function')body.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    else body.scrollTop=top;
   },
   sheetMarketDetail(i){
     const m=state.market;
@@ -2289,7 +2500,9 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
-      ${it.effect?wide('效用',it.effect):''}
+      ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
+      ${it.mat&&craftMaterialHint(it.name)?wide('成品倾向',craftMaterialHint(it.name)+'，只影响概率'):' '}
+      ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
       <div class="itemrow"><span>可否典卖</span><span class="cnt">可</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>
       <div class="sheet-note" style="margin-top:10px">${it.mat?'入手作料。':'入行囊。'}</div>`;
@@ -2322,6 +2535,13 @@ const UI={
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
+    if(h.secret){
+      const p=h.people[0];
+      return nav+`<div class="sec"><div class="sec-cap">雁国遗族</div>
+        <div class="sheet-note">雁国已亡，父母均殁于国破，唯有兄长逃出。书信只能托贴身侍女私递。</div>
+        <button class="itemrow" onclick="UI.goSheet('亲眷详情',0)"><span>${esc(p.name)} · 兄长</span><span class="cnt">好感 ${p.affection}</span><span class="go">详情 ›</span></button>
+        ${h.exposedAt!=null?'<div class="sheet-note">密信已败露，往来已断。</div>':''}</div>`;
+    }
     const turn=state.turn||0;
     const letters=familyLetters(h);
     const {key,record,story,text}=letters.find(entry=>entry.key===letterKey)||familyLetter(h,turn);
@@ -2398,7 +2618,7 @@ const UI={
     return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
       ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
       ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>
-      <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>
+      <button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>${h.secret?'写密信':'写家书'}</button>
       ${request?row('寻谱',familyAidText(request.aid)+' · '+(turnDateLabel(request.due)?turnDateLabel(request.due)+'送达':'等送达')):book?`<button type="button" class="itemrow" onclick="Game.familyAction('book',${index})" ${canSeek?'':'disabled'}><span>托寻${esc(book.name)}</span><span class="cnt">${book.copy} 两</span></button>`:''}
       ${mail}`;
   },
@@ -2549,6 +2769,7 @@ const UI={
         ${exit?'':this.npcSkillsSection(id,n)}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
       ${section('overview','概况',overview)}
+      ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
@@ -2630,7 +2851,7 @@ const UI={
       <div class="setrow"><span class="sk">流式输出</span><select id="setStream"><option value="1" ${s.stream!==false?'selected':''}>开启（边写边看，推荐）</option><option value="0" ${s.stream===false?'selected':''}>关闭（接口不支持流式时）</option></select></div>
       <div class="setrow"><span class="sk">外观</span><select id="setTheme"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
       <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:'尚无请求记录'}</div>
-      <div class="setbtns"><button class="btn btn-primary" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
+      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
       <div id="apiTestRes" style="display:none;margin-top:10px;font-size:13px;line-height:1.7;border-radius:2px;padding:8px 10px"></div></div>
       <div class="sec"><div class="sec-cap">数据</div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.clearAll()">清空本地全部数据</button></div>
@@ -2654,7 +2875,7 @@ UI.profileCard=function(){
     </div>
     <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>
     <div class="sec"><div class="sec-cap">才艺</div>${Object.entries(sk).map(skRow).join('')}</div>
-    <div class="setbtns"><button class="btn btn-primary" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;
+    <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.confirmProfile()">确认此档案，开始第一旬</button></div>`;
 };
 
 // 按下时立即反馈，松开、移出按钮或取消操作时清除。

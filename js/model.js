@@ -45,7 +45,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const retired=text=>storyExitText(text,exits);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
   // 前端内部标记与展示字段不送模型
-  for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','hospital','officeAudit','servantIds','servantMeta','dialogueTaskSeq','dialogueTaskClosed'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
+  for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','npcTastes','cityMarket','hospital','officeAudit','servantIds','servantMeta','dialogueTaskSeq','dialogueTaskClosed'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   if(s.library?.hiddenFormulas){
     out.library={...s.library};
     delete out.library.hiddenFormulas;
@@ -271,15 +271,17 @@ const HEQIN_ROUTE_PROMPT=[
 function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
-  const reply=Object.hasOwn(HEQIN_OPENING_CHOICES,r.reply)?HEQIN_OPENING_CHOICES[r.reply]:null;
+  if(heqinSecret(s))return '\n\n【专属剧情·雁国遗孤】闻人令仪为亡国公主，雁国已灭，父母均死于国破，唯兄长闻人承安流亡。她未曾选秀，初封宁妃；当前称谓与宫邸查存档。大婚夜递来的是母亲生前最后一封信。雁国王室已不存在，旧档中的和约、公开家书章程、活亲眷来信与探亲不再沿用，不能把这类旧事重新发成任务。兄长联络只有玩家知道；除非玩家主动说出或游戏已记入败露，不得让别人知道去向或密信内容，也不让兄长进宫。\n她与皇帝隔着国仇家恨：你可写对方在此情势中的亲近或戒心，不能套用选秀新人一味求宠，也不替主控决定恨、爱、原谅或复仇。未有新事不主动提家书。帝宠在这条线可至120；隐藏结局及私信均由游戏结算，不得自行写成已发生或回写状态。';
+  const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交'+
     (r.letterRulesApproved?'，皇帝已准行。已有明文记载才沿用细则；不能改口说未曾点头。':'。呈交不等于御批；不主动拿「朕还没点头」另起一轮催办。玩家主动询问时可明确回一次结果。')+
     '任何场合都不重演初拟、重呈或逼问「照办还是改」，不再发同名新任务。新来信仍照常处理；没有新来信、实际变故或玩家询问，不主动拿家书开话头。';
-  return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:'\n大婚夜的回应尚未作出，不替玩家选。');
+  return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:r.prologueSeen?'\n已发生的大婚夜：'+HEQIN_OPENING_FACT:'\n大婚夜尚未落幕，不提前补写。');
 }
 function chronicleContinuity(s,focus='',who=''){
-  const log=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const entries=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const log=heqinSecret(s)?entries.filter(e=>!heqinCharterTask(e?.text||e,s)&&!/(?:雁国议和|两国和约|母亲的信，径送)/.test(String(e?.text||e))):entries;
   const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
   const seen=new Set(),related=[],major=[];
   for(const e of log.slice().reverse()){
@@ -291,9 +293,23 @@ function chronicleContinuity(s,focus='',who=''){
     else if(/和约|盟约|晋位|诞下|入了.{1,20}系|自立一系|被废|薨逝|冷宫|暴毙/.test(text))major.push(line);
   }
   const rows=[...related.slice(0,4),...major.slice(0,2)].slice(0,5);
-  return rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'';
+  const court=log.filter(e=>e?.courtTopic).slice(-4).map(e=>'• '+String(e.text||'').slice(0,150));
+  const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
+  return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词反例】避开「只一句／朕只问一句」「是……，还是……」「不是……，而是……」这类模板，尤其别用它们开场、强行二选一或把说过的事换种句式再问。说清决定、顾虑或下一步。反例：「朕只问一句，是照办，还是改？」若确已准行，改写成「照原章程发。信到了，别误了给你母亲回信。」仅示范说法，不能照抄或杜撰事实。';
+const NO_DIALOGUE_TICS='【台词落点】先找出玩家已经定下的选择、答过的事与此刻的新话题。NPC 只补一个新答复、决定或动作。主控把差事交出去，承办的人可领命或直说无权，不要求主控再允一次；拒饮之后，可以收走杯盏，也可以冷下脸，别追问她为何不饮。只示范处理方式，不照搬情节和措辞。角色的敌意可以落在行动或明确异议上。';
+const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';
+const STORY_OUTPUT_CHECK={
+  common:'别把熟悉的动作、同一意思或已答过的问题换词重说；可直接答、拒绝、行动或收束。对话按本段 who 的身份自称，不把主控自称塞进宫人台词；引述另用 quote。',
+  dialogue:'别把已呈交或获准的章程写成初拟、重呈或新待办。没有新事由、不被问及，就不拿旧章程开场。',
+  settle:'别只看末句：先对照整场原话与已有待办，明确承诺或结果才新建、更新或完成原条；无变化就不改，不把没问出结果写成办结。别把信使接手当收件人收下；未明确接手不扣物、不立代送待办，已记账不重复。',
+  intel:'别用「再打听」「再等一旬」搪塞已明确问起的已查结果；经办人据底本当场说新证词、明确无凭，或点出确实缺什么。不编证词、不改原信是否到手、不让被查人突然出场。',
+  proxy:'到期只报一次实际结果。别把受托当送达，别把已经领收写成悬而未决；送达或原物退回，正文、状态和逐字引文必须一致，不顺延、不重复扣物。'
+};
+function storyOutputChecklist(mode){
+  const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
+  return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
+}
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
@@ -573,9 +589,11 @@ async function callModel(userMsg,opts){
   const initial=(opts&&opts.messages)||buildMessages(userMsg,opts);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
-  const baseMsgs=storyRequest&&exits.size?retryMessages(initial,
+  const guardedMsgs=storyRequest&&exits.size?retryMessages(initial,
     '【退场名单·以存档为准】以下是已经退出新剧情的人及其别称：'+[...exits].map(([name,status])=>name+'（'+status+'）').join('、')+
     '。即使旧记录、待办或玩家仍提到，也不能再为其安排出场、说话、探望、遣人传话、施压、托事或派系动作；不续演旧事，不将其他人的言行挂到她们名下。避开退场人物，让仍在场的人谈自己的事。已发生的旧史不改写。'):initial;
+  const checkMode=opts?.storyCheck||(!opts?.messages&&['event','full'].includes(opts?.kind||'full')?'opening':'');
+  const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
   const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
@@ -611,7 +629,7 @@ async function callModel(userMsg,opts){
         const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
         if(b>a){
           const o=JSON.parse(t.slice(a,b+1))||{};
-          ok=Array.isArray(o.items)&&o.items.length>0&&o.items.every(it=>it&&typeof it.name==='string'&&!!it.name.trim()&&MARKET_KINDS.includes(it.kind)&&['寻常','精巧','珍罕'].includes(it.tier));
+          ok=Array.isArray(o.items)&&o.items.some(it=>it&&typeof it.name==='string'&&!!it.name.trim()&&MARKET_NOVEL_KINDS.includes(it.kind));
         }
       }catch(e){}
       if(!ok){const err=new Error('返回不是市集 JSON');err.raw=String(raw==null?'':raw).trim();err.invalidJson=true;throw err}

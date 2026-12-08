@@ -50,3 +50,19 @@ test('不猜缺少的字段分隔与上游已报的截断；明确关闭重试�
   await assert.rejects(call('',opts),e=>e.truncated===true);
   assert.equal(calls.length,2);
 });
+test('指定场景的负面提示在已有上下文和输出协议之后发送，不混入其他场景',async()=>{
+  for(const [mode,positive,negative] of [
+    ['scene',/只一句[\s\S]*章程|章程[\s\S]*只一句/,/不顺延/],
+    ['settle',/整场原话[\s\S]*已有待办/,/证词/],
+    ['intel',/已查结果[\s\S]*明确无凭/,/收件人/],
+    ['proxy',/原物退回[\s\S]*不顺延/,/章程/]
+  ]){
+    const {call,calls}=fixture([{content:'{"narrative":"完整回包"}',finish:'stop'}]);
+    await call('',{storyCheck:mode,messages:[{role:'system',content:'既有要求'},{role:'user',content:'本轮场景与既有 JSON 协议'}]});
+    const sent=calls[0].messages.at(-1).content;
+    assert.match(sent,/^本轮场景与既有 JSON 协议\n【交卷前·不要这样写】/);
+    assert.match(sent,positive);
+    assert.doesNotMatch(sent,negative);
+    assert.match(sent,/不输出核对过程。$/);
+  }
+});

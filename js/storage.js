@@ -459,6 +459,7 @@ function normalizeState(s){
   hospitalState(s);
   if(!s.pregnancy)s.pending=s.pending.filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
   backfillAvatars(s);
+  initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   return s;
 }
@@ -535,7 +536,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
   }else{
-    if(!it.crafted&&!it.mat&&!isPointShopProp(it)){ // 净材料：先认材料库，再按名字推断
+    if(!it.crafted&&!it.mat&&!isPointShopProp(it)&&!(it.src==='市集'&&['食物','玩意儿'].includes(it.kind))){ // 已验证的市货成品不再按名字误判原材料
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
       else{
@@ -613,6 +614,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||isRemovedFabric(raw)||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
+    if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
     const it=itemFlags(Object.assign({count:1,note:''},raw));

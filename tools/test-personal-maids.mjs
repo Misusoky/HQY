@@ -59,7 +59,7 @@ test('补新人 20；贴身名额两席，交接不重置，概况和宫谱只�
   run("ensureServants(state);Game.servantAssignJob('小满','贴身');Game.servantAssignJob('高德全','贴身');");
   assert.equal(run("servantJobCount('贴身')"),2);
   assert.equal(run("servantOf('小满').job"),'针线');
-  assert.equal(run("servantOf('高德全').job"),'传话');
+  assert.equal(run("servantOf('高德全').job"),'闲差');
   run("Game.servantAssignJob('晚晴','闲差');Game.servantAssignJob('小满','贴身');");
   assert.equal(run("relNumOf('晚晴')"),92);
   assert.equal(run("servantAffinity('小满')"),53);
@@ -84,7 +84,7 @@ test('赏罚和在场对话写入同一值，旧心气不和数值叠加，未�
   run("Game.servantReprimand('晚晴');applyPatch({'relationships.小满.value':0,'relationships.赵晚晴.value':-4},new Set(['晚晴']));");
   assert.equal(run("servantSceneBrief('赵晚晴').affinity"),0);
   assert.equal(run("servantAffinity('小满')"),53);
-  assert.equal(run("servantJobPower('贴身')"),0);
+  assert.equal(run("activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length"),0);
 });
 
 test('旧合并档离心事故不复发，保留旧档已查实的事件',()=>{
@@ -180,15 +180,4 @@ test('月俸在品级和称号入口一致，领取首次按新数额，不重�
     Game.claimAllowance();Game.claimAllowance();`);
   assert.equal(run('state.protagonist.silver'),112);
   assert.equal(run('state.allowance.silver'),12);
-});
-
-test('正式站保持单差事入口与调任规则，普通调任写入统一好感',()=>{
-  const run=fixture();
-  run("ensureServants(state);state.npcs.小满.servant.skill='守门';Game.servantAssignJob('小满','守门')");
-  assert.equal(run("servantOf('小满').job"),'守门');
-  assert.equal(run("servantJobCount('针线')"),0);
-  assert.equal(run("servantAffinity('小满')"),55);
-  assert.equal(run("typeof Game.openDutyCouncil"),'undefined');
-  assert.equal(run("typeof UI.sheetDutyCouncil"),'undefined');
-  assert.doesNotMatch(readFileSync('index.html','utf8'),/openDutyCouncil|dutyCouncil/);
 });

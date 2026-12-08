@@ -46,7 +46,7 @@
     <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
     <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
     <div class="path-story" hidden>
-      <p>雁国战败，闻人令仪奉两国和约入宫，册封宁妃。大婚之夜，合卺酒尚未动，皇帝先递来一封雁国家书，请她当面拆开。</p>
+      <p>雁国已亡，闻人令仪被册为宁妃。大婚夜，皇帝递来母亲生前最后一封信。宫外，她只剩一个下落不明的兄长。</p>
       <small>再点一次绢签，进入大婚夜。</small>
     </div>
   </div>
@@ -64,7 +64,7 @@
     <div id="createBody"></div>
     <div class="create-foot">
       <button class="btn btn-line" onclick="Game.rerollCreator()">全部重掷</button>
-      <button class="btn btn-primary" onclick="Game.confirmCreate()">以此档案入宫</button>
+      <button class="btn btn-primary btn-paper" onclick="Game.confirmCreate()">以此档案入宫</button>
     </div>
   </div>
 </section>
@@ -180,11 +180,11 @@
   </div>
   <div class="map-bg city-bg">
     <button class="hs" style="left:50%;top:26%" onclick="Game.cityGo('回宫')"><i></i><span>回宫</span></button>
-    <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('market')"><i></i><span>东市</span></button>
-    <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('market')"><i></i><span>西市</span></button>
+    <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('eastMarket')"><i></i><span>东市</span></button>
+    <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
     <button class="hs" style="left:56%;top:71%" onclick="Game.cityGo('teahouse')"><i></i><span>茶楼</span></button>
     <button class="hs" style="left:91%;top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
-    <button class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
+    <button id="cityFamily" class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
     <button class="hs" style="left:82%;top:85%" onclick="Game.cityGo('blackMarket')"><i></i><span>黑市</span></button>
   </div>
 </div>
@@ -206,11 +206,11 @@
   <div class="rm-card">
     <div class="rm-title" id="restTitle">歇下一旬</div>
     <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，精力尽复，醒来又是新的一旬。</div>
-    <div class="rm-ops"><button class="btn btn-line" onclick="Game.dismissRest()">再撑一撑</button><button class="btn btn-primary" onclick="Game.restNow()">休息，进入下一旬</button></div>
+    <div class="rm-ops"><button class="btn btn-line" onclick="Game.dismissRest()">再撑一撑</button><button class="btn btn-primary btn-paper" onclick="Game.restNow()">休息，进入下一旬</button></div>
   </div>
 </div>
 <!-- 本旬末夜账：歇下一旬时弹敬事房记档（前端生成，不调模型） -->
-<div class="restmodal" id="dawnModal">
+<div class="restmodal duty-intro night-note" id="dawnModal" role="dialog" aria-modal="true" aria-labelledby="dawnTitle">
   <div class="rm-card">
     <div class="rm-title" id="dawnTitle">敬事房 · 本旬末</div>
     <div class="rm-body" id="dawnBody" style="max-height:56vh;overflow:auto"></div>
@@ -229,7 +229,7 @@
   <div class="rm-card" role="dialog" aria-modal="true" aria-labelledby="palaceNewsTitle">
     <div class="rm-title" id="palaceNewsTitle">本旬新鲜事</div>
     <div class="rm-body" id="palaceNewsBody"></div>
-    <div class="rm-ops"><button class="btn btn-primary" id="palaceNewsClose" onclick="Game.closePalaceNews()">记下了</button></div>
+    <div class="rm-ops"><button class="btn btn-primary btn-paper" id="palaceNewsClose" onclick="Game.closePalaceNews()">记下了</button></div>
   </div>
 </div>
 <dialog id="familyNotice" class="rules-dialog" aria-labelledby="familyNoticeTitle" onclose="Game.closeFamilyNotice()">
@@ -237,6 +237,15 @@
     <div class="rm-title" id="familyNoticeTitle">家书送达</div>
     <div class="rm-body" id="familyNoticeBody"></div>
     <form method="dialog" class="rm-ops"><button class="btn btn-primary">记下了</button></form>
+  </div>
+</dialog>
+<dialog id="heqinFinale" class="rules-dialog" aria-labelledby="heqinFinaleTitle" oncancel="event.preventDefault()">
+  <div class="rm-card">
+    <div class="rm-title" id="heqinFinaleTitle">终章 · 弑君</div>
+    <div class="rm-body"><p>天还没亮，丧钟先响了。帘外跪了一地的人，谁也不敢抬头。</p>
+    <p>你想起入宫那夜的信。那时你摸着印角的缺口，怕自己一开口，就会叫出一声母亲。</p>
+    <p>如今钟响过第二遍，你轻轻叫了一声。殿里没有人应。</p></div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="Game.leaveHeqinFinale()">回到标题</button></div>
   </div>
 </dialog>
 <dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
@@ -255,15 +264,15 @@
       <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
       <div role="status" id="familyComposeStatus"></div>
     </div>
-    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="document.getElementById('familyCompose').close()">收起</button><button type="submit" class="btn btn-primary" id="familyComposeSend">递出</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="document.getElementById('familyCompose').close()">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
   </form>
 </dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->
-<div class="restmodal" id="questModal">
+<div class="restmodal duty-intro quest-note" id="questModal" role="dialog" aria-modal="true" aria-labelledby="questTitle">
   <div class="rm-card">
     <div class="rm-title" id="questTitle">主线任务</div>
     <div class="rm-body" id="questBody"></div>
-    <div class="rm-ops"><button class="btn btn-primary" id="questBtn" onclick="Game.closeQuestNotice()">领命</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="questBtn" onclick="Game.closeQuestNotice()">领命</button></div>
   </div>
 </div>
 <!-- 入梦定途：开局系统相问，答完给命途卡 -->
@@ -302,11 +311,24 @@
   <div class="guide-count num" id="guideCount"></div>
 </div>
 <!-- 事发弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
+<div class="restmodal duty-intro" id="dutyIntro" aria-hidden="true">
+  <div class="rm-card"><div class="rm-body">你把殿中众人叫至身前，众人依次站定，等你吩咐。</div></div>
+</div>
+<div class="restmodal duty-intro visit-note" id="visitGateModal" role="dialog" aria-modal="true" aria-labelledby="visitGateTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="visitGateTitle">有客来访</div>
+    <div class="rm-body" id="visitGateBody"></div>
+    <div class="rm-ops">
+      <button class="btn btn-line" onclick="Game.answerGateVisit(false)">不见</button>
+      <button class="btn btn-primary btn-paper" onclick="Game.answerGateVisit(true)">见</button>
+    </div>
+  </div>
+</div>
 <div class="restmodal" id="incidentModal">
   <div class="rm-card">
     <div class="rm-title" id="incTitle">事发</div>
     <div class="rm-body" id="incBody"></div>
-    <div class="rm-ops"><button class="btn btn-primary" onclick="Game.incidentGo()">前往应对</button></div>
+    <div class="rm-ops"><button class="btn btn-primary btn-paper" onclick="Game.incidentGo()">前往应对</button></div>
   </div>
 </div>
 <!-- 昏迷弹窗（精力归零） -->
