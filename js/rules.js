@@ -5836,6 +5836,21 @@ function heirAgeOf(h,turn){
   if(h?.birthTurn!=null&&h.birthTurn!==''&&Number.isFinite(bt))return Math.max(0,Math.floor(((turn??state.turn)-bt)/24));
   return Math.max(0,Number(h&&h.age)||0);
 }
+function heirDialogueAge(s,who){
+  const w=String(who||'').trim();
+  if(!w)return null;
+  const npc=s?.npcs?.[w]||Object.values(s?.npcs||{}).find(n=>n&&(n.name===w||n.realName===w));
+  const heir=(s?.heirs||[]).find(h=>h&&(h.name===w||(npc?.name&&h.name===npc.name)));
+  if(heir&&(heir.birthTurn!=null||heir.age!=null))return heirAgeOf(heir,s.turn||0);
+  if(!heir&&!/皇嗣|皇子|皇女/.test(String(npc?.rank||'')))return null;
+  return npc?.age!=null&&npc.age!==''&&Number.isFinite(Number(npc.age))?Math.max(0,Number(npc.age)):null;
+}
+function heirMaySay(s,who,text){
+  const age=heirDialogueAge(s,who);
+  if(age==null||age>=6)return true;
+  if(age<2)return false; // 襁褓与学步前的孩子只保留动作，不从模型补台词。
+  return !/尚服局|内务府|份例|俸禄|呈奏|上奏|立储|派系|查账|对账|办差|章程|调配物资|(?:为|替)母妃.{0,10}(?:讨|追|申辩)/u.test(String(text||''));
+}
 function refreshHeirAges(s){
   s=s||state;if(!s||!Array.isArray(s.heirs))return;
   for(const h of s.heirs){

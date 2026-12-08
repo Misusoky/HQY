@@ -3701,7 +3701,8 @@ const Game={
     const fallback=who||(sceneCtx?sceneCtx.who:'');
     const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
     const plan=(parts&&Array.isArray(parts.speakers))?parts.speakers.map(w=>canonicalSceneWho(String(w||'').trim())||String(w||'').trim()).filter(Boolean):[];
-    parts=(Array.isArray(parts)?parts:[]).map(p=>Object.assign({},p));
+    parts=(Array.isArray(parts)?parts:[]).map(p=>Object.assign({},p)).filter(p=>
+      !(['say','quote'].includes(p.type)&&p.who&&!heirMaySay(state,p.who,p.text)));
     // 帝的自称是硬标记：一段里出现「朕／寡人」，无论模型把它标在谁名下（或没标），都归帝。
     // 模型常把帝的插话接在宫人那段后面又不写 who，只往回认就会并进宫人气泡里。
     // 若同一段前半截是对主控说的话（小主／主子／娘娘…），先在最近一个句末断开，前半还给原说话人。
@@ -3786,7 +3787,7 @@ const Game={
           }
         }
       }
-      const segs=group.map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said))})
+      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said))})
         .filter(seg=>seg.act||seg.text);
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
@@ -3824,6 +3825,7 @@ const Game={
     for(const line of parts){
       for(const seg of this.splitSpeech(line)){
         if(seg.type==='dialog'){
+          if(!heirMaySay(state,sceneCtx?.who,seg.text))continue;
           const t=completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(sceneCtx?.who,fixEmperorMention(seg.text))));
           if(!t)continue;
           this.bubble('npc',sceneCtx?sceneCtx.who:'',t);
@@ -3840,7 +3842,19 @@ const Game={
     const speaker=who||(sceneCtx?sceneCtx.who:'');
     const said=new Set();
     for(const line of parts){
-      const segs=this.splitSpeech(line).map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
+      const infant=heirDialogueAge(state,speaker);
+      const raw=this.splitSpeech(line).flatMap(seg=>{
+        if(seg.type==='dialog')return heirMaySay(state,speaker,seg.text)?[seg]:[];
+        if(infant==null||infant>=2)return [seg];
+        // 旧格式没有明确台词归属：婴幼儿只保留括号里的独立动作，不把剩余对白当动作冒充显示。
+        const acts=[];let rest=seg.text.trim(),m;
+        while((m=rest.match(/^[（(]([^）)]+)[）)]/u))){
+          if(!/[「」“”「：]|尚服局|内务府|份例/.test(m[1]))acts.push({type:'narr',text:m[1]});
+          rest=rest.slice(m[0].length).trim();
+        }
+        return acts;
+      });
+      const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
       const hasDialog=segs.some(seg=>seg.text!=null);
