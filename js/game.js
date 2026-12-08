@@ -4199,7 +4199,7 @@ const Game={
     const gname=gift.item?.name||'物品';
     const proxy=sceneCtx.maid&&gift.canTransfer&&this.proxyGiftIntent(gift.intentText,true);
 
-    const proxyOffer=proxy&&p.proxyTransfer?.status!=='refused'?{
+    const proxyOffer=proxy?{
       proxy:true,item:gift.item,who:gift.who,intent:gift.intentText,startLine:sceneCtx.lines.findLastIndex(l=>l.who==='me'),target:this.proxyGiftTarget(p.proxyTransfer?.target,gift.who,gift.intentText)
     }:null;
     if(proxyOffer){
@@ -4208,7 +4208,7 @@ const Game={
     }
     const accepted=!proxy&&(outcome==='gifted'||outcome==='delivered');
     const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
-    if(kind==='gift'){
+    if(!proxy&&kind==='gift'){
       sceneCtx.pendingGift=outcome==='gift_retained'&&p.giftOfferOpen===true&&gift.canTransfer
         &&state.inventory?.includes(gift.item)&&Number(gift.item.count)>0?{item:gift.item,who:gift.who}:null;
     }else if(removed&&sceneCtx.pendingGift?.item===gift.item){
@@ -4351,7 +4351,11 @@ const Game={
     const physical=clauses.findLastIndex(t=>/(?:收|放|藏|塞|拢|纳)(?:好.{0,5}[在进]|[进入]).{0,9}(?:袖|匣|怀|袋|箱|囊)|(?:接下|接过|收下|收好).{0,14}(?:卷|画|字|匣|礼|物件)/.test(t)&&
       !/(?:尚未|还没|未曾|没有|并未|若|如果|要是|想|打算|改日|明[日天]|先看|看看|过目|端详|折回原处|[？?])/.test(t));
     if(physical>=0&&!clauses.slice(physical).some(t=>/(?:推回|递还|退回|还给|原物奉还|物归原处)/.test(t)&&!/(?:若|如果|要是|[？?])/.test(t)))return true;
-    return !this.proxyGiftRefusal(text)&&!/(?:尚未|没接|没收|并未|也许|试试|若|如果|要是|还不知|端详|看看|过目|[？?])/.test(text)&&
+    // 同一只气泡可以先应下差事，再问要不要带话。只判那句明确的承诺，不让后一句问号否掉整轮。
+    const tentative=/(?:尚未|没接|没收|并未|也许|试试|若|如果|要是|等.{0,12}(?:再|才)|还不知|端详|看看|过目|[？?])/u;
+    const send=/^(?:[（(][^）)]*[）)]\s*)?[「“]?(?:(?:哎|是|好|遵命|领命)[，、\s]+)?(?:奴婢|奴才|老奴|我)(?:这就|这便|即刻|马上|立刻|一定).{0,12}(?:送|转交|捎|递|交到)[^。！？；]*[。！；]?$/u;
+    if(!this.proxyGiftRefusal(text)&&clauses.some(t=>!tentative.test(t)&&send.test(t.trim())))return true;
+    return !this.proxyGiftRefusal(text)&&!tentative.test(text)&&
       /(?:接下|接过|取过|拿稳|收下|收好|收着|接在手里|(?:收|放|藏|塞|拢|纳)[进入].{0,9}(?:袖|匣|怀|袋|箱|囊)|(?:奴婢|我)(?:这就|一定|即刻|会|明日(?:就|便)?|待会儿(?:就|便)?).{0,12}(?:送|转交|捎|递|交到)|(?:交给|交由)奴婢吧)/.test(text);
   },
   proxyGiftTarget(candidate,carrier,intent=''){
@@ -4370,10 +4374,9 @@ const Game={
   },
   bookProxyGift(p,offer,firstNewLine,auditLine=null){
     if(!offer?.proxy||sceneCtx?.pendingGift!==offer)return false;
-    const v=p.proxyTransfer||{}, q=typeof v.quote==='string'?v.quote.trim():'';
+    const v=p.proxyTransfer||{};
     const lines=sceneCtx.lines.slice(firstNewLine).filter(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,offer.who));
-    const actual=auditLine||lines.findLast(row=>(q.length>=4&&q.length<=160&&String(row.text||'').includes(q))||
-      this.proxyGiftRefusal(row.text)||this.proxyGiftAcceptance(row.text));
+    const actual=auditLine||lines.findLast(row=>this.proxyGiftRefusal(row.text)||this.proxyGiftAcceptance(row.text));
     if(!actual||!lines.includes(actual))return false;
     if(!this.proxyGiftAcceptance(actual.text)&&this.proxyGiftRefusal(actual.text)){sceneCtx.pendingGift=null;return false;}
     const target=offer.target||this.proxyGiftTarget(v.target,offer.who,offer.intent);

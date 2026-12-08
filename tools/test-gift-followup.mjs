@@ -337,3 +337,33 @@ test('代送到期只复命一次：真没送到则退原物并关待办，不�
   assert.equal(run('Game.finishProxyGift(river,{status:"returned"},{finalReply:true})'),false);
   assert.match(run('messages.at(-1)'),/未成，原物退回/);
 });
+
+test('食盒代送回归：接过并说这就送去，顺口问带不带话，仍只扣一份并挂待复命',async()=>{
+  const {reply,run}=proxyFixture();
+  run(`original.name='五色清心羹';original.kind='食物';original.count=2;
+    Game.sendSceneAct=(act,note)=>Game.recordLine('me',act+note);`);
+  await reply({itemOutcome:'delivery_retained',scene:{state:'ongoing',who:'晚晴',parts:[
+    {type:'say',who:'晚晴',text:'（双手接过，揭盖看了一眼便合上）哎，奴婢这就送去。娘娘可要带句话？'}
+  ]}},"Game.giftItem(0,'（拿出「五色清心羹」）劳你把这盒羹送给谢美人。')");
+  assert.equal(run('original.count'),1);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].proxyGift.target'),'谢美人');
+  assert.equal(run('state.pending[0].work.status'),'waiting');
+  assert.equal(run('state.relationships.谢美人.value'),30);
+  assert.doesNotMatch(run('messages.join(" ")'),/仍留在行囊/);
+  await reply({scene:{state:'ongoing',who:'晚晴',parts:[
+    {type:'say',who:'晚晴',text:'（把食盒提稳）奴婢这就去。'}
+  ]}},"Game.sceneRound('就说本宫盼她趁热用。')");
+  run('Game.proxyGiftAudit({},sceneCtx)');
+  assert.equal(run('original.count'),1);
+  assert.equal(run('state.pending.length'),1);
+});
+
+test('食盒只揭盖看、试探要不要送或有条件才送，都不能代扣',()=>{
+  const {run}=proxyFixture();
+  for(const line of ['（双手接过，揭盖看了一眼便合上）娘娘可要奴婢这就送去？',
+    '若贵人肯收，奴婢这就送去。娘娘可要带句话？',
+    '奴婢这就送去。等等，奴婢不敢替娘娘送，原物奉还。']){
+    assert.equal(run('Game.proxyGiftAcceptance('+JSON.stringify(line)+')'),false);
+  }
+});
