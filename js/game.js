@@ -6092,7 +6092,6 @@ const Game={
       it.displayed=true;
     }
     syncActionState();
-    UI.updateRoomDisplay();
     toast(it.displayed?`「${it.name}」已陈设在住处`:`「${it.name}」已收起`);
     if($('#sheetTitle').textContent==='陈设住处')UI.renderSheet('陈设住处',kind,true);
     else UI.renderSheet('物品详情',i,true);

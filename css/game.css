@@ -702,8 +702,6 @@ body.guide-active #toast{z-index:99}
 /* 房间图占满全屏，锚定底部（顶部可裁），热区按同一裁剪框换算坐标 */
 .homebg{position:absolute;inset:0;z-index:0;background:url(../assets/rooms/suju.jpg) center bottom/cover no-repeat #d8cdb8}
 .homebg::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(30,25,18,.10),rgba(30,25,18,0) 18%,rgba(30,25,18,0) 72%,rgba(30,25,18,.22))}
-.home-display{position:absolute;top:calc(var(--gbar-h,54px) + 12px);left:12px;z-index:5;display:grid;justify-items:start;gap:4px;max-width:55%}
-.home-display button{max-width:100%;min-height:28px;padding:3px 10px;border:1px solid #d7c6a87a;border-radius:2px;background:#262017c9;color:#f7eddc;font:inherit;font-size:13px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;cursor:pointer}
 /* 顶栏：时间盒 + 位份/银两/积分 */
 /* 常驻顶栏：所在、位份、精力、银两、积分（住处／宫城图／场景页／对话共用） */
 #globalbar{position:fixed;top:0;left:0;right:0;z-index:66;display:none;align-items:center;gap:6px;width:var(--stage);margin-inline:auto;background:var(--chrome);color:var(--chrome-ink);padding:var(--sat) 8px 0;border-bottom:1px solid #8f7355}

@@ -34,22 +34,10 @@ const UI={
     const e=Math.round(state.energy??ENERGY_MAX);
     const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
-    this.updateRoomDisplay();
-  },
-  updateRoomDisplay(){
-    const box=$('#homeDisplay');
-    if(!box||!state)return;
-    const display=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it));
-    box.innerHTML=display.map(it=>`<button type="button" onclick="UI.openRoomDisplay('${displayKind(it)}')">${esc(it.name)}</button>`).join('')+
-      '<button type="button" onclick="UI.openRoomDisplay()">陈设住处</button>';
-  },
-  openRoomDisplay(kind){
-    this.openSheet('陈设住处');
-    if(kind)this.renderSheet('陈设住处',kind);
   },
   sheetRoomDisplay(kind){
     const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it));
-    if(!Object.hasOwn(DISPLAY_SKILLS,kind))return Object.keys(DISPLAY_SKILLS).map(k=>{
+    if(!Object.hasOwn(DISPLAY_SKILLS,kind))return '<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回装潢</button>'+Object.keys(DISPLAY_SKILLS).map(k=>{
       const current=list.find(({it})=>it.displayed&&displayKind(it)===k)?.it;
       return `<button class="itemrow" onclick="UI.renderSheet('陈设住处','${k}')"><span>${k}</span><span class="cnt">${esc(current?.name||'未陈设')}</span><span class="go">›</span></button>`;
     }).join('')+'<div class="sheet-note">来客品评陈设时，接话可额外获得好感，每旬最多一次。</div>';
@@ -448,7 +436,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.maidTalk(this.dataset.id)">问话</button><button class="btn btn-ghost" data-id="${escAttr(id)}" onclick="Game.servantDismiss(this.dataset.id)">发落出宫</button></div>
     </div>`;
   },
-  gongDecorHtml(){ // 宫务·装潢：住处背景
+  gongDecorHtml(){ // 宫务·装潢：住处背景与陈设
     const d=ensureDecor(state),silver=Number(state.protagonist.silver)||0;
     return `<div class="sheet-note" style="margin:0 0 10px">每幅 ${DECOR_COST} 两。</div>`+
       `<div class="decorgrid">`+DECOR_ROOMS.map(r=>{
@@ -459,7 +447,8 @@ const UI={
           <span class="dc-state">${on?'使用中':owned?'已解锁':r.cost+' 银两解锁'}</span>
           ${r.beta?'<span class="dc-beta">内测限定</span>':''}
         </button>`;
-      }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>`;
+      }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>
+      <button type="button" class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button>`;
   },
   sheetGongwu(){
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
@@ -1793,7 +1782,6 @@ const UI={
       return `<div class="sklink" role="button" tabindex="0" data-skill="${escAttr(kk)}" onclick="UI.goSheet('才艺详情',this.dataset.skill)">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo',SKILL_LEVEL(Number(v)||0))}<span class="sk-go">详情›</span></div>`;
     }).join('');
     const talent=`<div class="itemrow"><span>才华</span><span class="cnt num">${esc(at.才华??'—')}</span></div>`;
-    const displayed=(state.inventory||[]).filter(it=>it&&it.displayed);
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
@@ -1801,8 +1789,6 @@ const UI={
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
-    panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<button class="itemrow" onclick="UI.goSheet('陈设住处','${displayKind(it)}')"><span>${esc(it.name)}</span><span class="cnt">${esc(displayKind(it))}</span></button>`).join('')}
-      <button class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button></div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
     return portrait+this.splitPanes('状态',panes);
