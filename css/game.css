@@ -7,6 +7,11 @@
   src:url("../assets/fonts/zhuque-fangsong-subset.woff2") format("woff2"); /* 子集：GB2312 一级汉字＋本作文案用字，4.47MB→1.46MB；缺字回落系统宋体 */
   font-weight:400;font-style:normal;font-display:swap;
 }
+@font-face{
+  font-family:"HQY Map Brush";
+  src:url("../assets/fonts/map-brush-labels.ttf") format("truetype"); /* Ma Shan Zheng，仅收地图地名及出门二字 */
+  font-weight:400;font-style:normal;font-display:swap;
+}
 /* ============================================================
    THEME · 深宫辞 v1 —— 翻译依据：design/TOKENS.md（覆盖 06 规范默认令牌）
    ============================================================ */
@@ -1202,3 +1207,24 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .night-note .rm-ops .btn{width:auto;min-width:5em;padding-inline:9px}
 #palaceNewsModal .rm-ops{justify-content:flex-end}
 #palaceNewsModal .rm-ops .btn{flex:0 1 auto;width:auto;min-width:7em;padding-inline:10px}
+
+/* 地图绢签：住处只换「出门」，宫城／京城只换去处标签。其余热点和返回、弹窗不受影响。 */
+:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+  justify-content:center;min-height:32px;padding:5px 11px 6px;
+  border:1px solid rgba(113,83,55,.54);border-radius:2px;
+  background:var(--grain),linear-gradient(180deg,#f4ecdb,#ecdfc4);
+  color:#38291f;font-family:"HQY Map Brush",var(--serif);font-size:17px;font-weight:400;
+  letter-spacing:.07em;text-indent:.07em;text-shadow:none;
+  box-shadow:inset 0 1px rgba(255,253,243,.82),0 2px 4px rgba(52,37,23,.27);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge)::before{content:none}
+:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs):active>span:not(.hs-badge){
+  transform:translateY(1px);background:var(--grain),linear-gradient(180deg,#ebddc0,#e5d3b1);
+  box-shadow:inset 0 1px 3px rgba(52,37,23,.17),0 1px 2px rgba(52,37,23,.22);
+}
+@media(max-width:480px){
+  :is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+    min-height:31px;padding-inline:6px;font-size:16px;
+  }
+}
