@@ -958,11 +958,12 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #mapview{--map-shade:rgba(24,19,14,.22)}}
 :root[data-theme="dark"] #mapview{--map-shade:rgba(24,19,14,.22)}
 #mapview .map-back{position:absolute;z-index:3;bottom:calc(12px + var(--sab));left:var(--gutter);width:auto;min-width:78px;justify-content:center}
-/* 京城顶到常驻栏，回宫仍在地图上。图的最下一段与同源模糊延展层叠过渡。 */
+/* 京城顶到常驻栏。原图保留坐标，下接同笔法扩绘的民巷与河岸。 */
 #cityview{overflow:hidden;background:var(--grain),#d7c4a4}
 .city-bg{
   --city-map:url(../assets/ui/citymap.jpg);
-  --city-edge-mask:linear-gradient(#000 calc(100% - 40px),transparent);
+  --city-tail-shade:transparent;
+  --city-edge-mask:linear-gradient(#000 93.125%,transparent);
   isolation:isolate;background:none;
 }
 .city-map-art{
@@ -971,10 +972,11 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
   -webkit-mask-image:var(--city-edge-mask);mask-image:var(--city-edge-mask);
 }
 .city-bg::before{
-  content:"";position:absolute;inset:calc(100% - 50px) 0 auto;
-  height:max(70px,calc(100dvh - var(--gbar-h) - 100% + 62px));
-  background:#d7c4a4 var(--city-map) center bottom/100% auto no-repeat;
-  filter:blur(12px);transform:scaleX(1.06);pointer-events:none;
+  content:"";position:absolute;inset:93.125% 0 auto;
+  aspect-ratio:804 / 612;
+  background:linear-gradient(var(--city-tail-shade),var(--city-tail-shade)),
+    url(../assets/ui/citymap-south.webp) center top/100% 100% no-repeat;
+  pointer-events:none;
 }
 #cityview .city-bg::after{
   z-index:1;-webkit-mask-image:var(--city-edge-mask);mask-image:var(--city-edge-mask);
@@ -984,6 +986,8 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .map-bg .hs{z-index:2}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .map-bg::after{background:rgba(24,19,14,.22)}}
 :root[data-theme="dark"] .map-bg::after{background:rgba(24,19,14,.22)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .city-bg{--city-tail-shade:rgba(24,19,14,.22)}}
+:root[data-theme="dark"] .city-bg{--city-tail-shade:rgba(24,19,14,.22)}
 /* 场景页：进了门先看景，再择行事；底图按 PLACES 换，缺图时退到御花园 */
 .placeview{position:fixed;inset:0;width:var(--stage);margin-inline:auto;z-index:30;display:none;flex-direction:column;background:#221d16;padding-top:var(--gbar-h)}
 .placeview.on{display:flex}
@@ -1224,7 +1228,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 /* 同一套层叠纸按钮。保留主次与朱色危险态，不把文字链接、折叠行或页签变成实体按钮。 */
 :where(#screen-main,.sheet,.restmodal,.chatview,dialog) :is(.btn:not(.btn-paper),.minibtn,.hospital-action:not(.is-primary)):not(:disabled),
 .place-act:not(:disabled),
-:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
   --button-paper-face:color-mix(in srgb,var(--card) 96%,var(--gold));
   --button-paper-bottom:color-mix(in srgb,var(--paper-deep) 78%,var(--card));
   --button-paper-edge:color-mix(in srgb,var(--paper-deep) 63%,var(--gold));
@@ -1249,25 +1253,28 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 :where(#screen-main,.sheet,.restmodal,.chatview,dialog) :is(.btn:not(.btn-paper),.minibtn,.hospital-action:not(.is-primary)):not(:disabled):active,
 .place-act:not(:disabled):active,
-:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs):active>span:not(.hs-badge){
+:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs):active>span:not(.hs-badge){
   transform:translateY(1px);box-shadow:inset 0 1px 3px #32221425,0 1px 2px #32221418;
 }
 .place-act:disabled{border:1px solid var(--line-strong);background:var(--paper-deep);color:var(--ink-soft)}
 :is(.btn,.minibtn,.hospital-action):focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
-:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
   justify-content:center;min-height:37px;padding:6px 12px 7px;
-  font-family:"HQY Map Brush",var(--serif);font-size:17px;font-weight:400;
-  letter-spacing:.08em;text-indent:0;line-height:1.2;
+  font-size:17px;font-weight:400;letter-spacing:.08em;text-indent:0;line-height:1.2;
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
-:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge)::before{content:none}
+/* 住处其他热区也用纸面质感，但不跟随地图字形。 */
+:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+  font-family:"HQY Map Brush",var(--serif);
+}
+:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge)::before{content:none}
 #hsOut .map-door-men{position:relative;top:1px;font:inherit}
 @media(max-width:480px){
-  :is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
+  :is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span:not(.hs-badge){
     min-height:36px;padding-inline:8px;font-size:16px;
   }
 }
 @media(prefers-reduced-motion:reduce){
   :where(#screen-main,.sheet,.restmodal,.chatview,dialog) :is(.btn:not(.btn-paper),.minibtn,.hospital-action:not(.is-primary)),
-  .place-act,:is(#hotspots #hsOut,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span{transition:none}
+  .place-act,:is(#hotspots>.hs,#mapview .map-bg>.hs,#cityview .map-bg>.hs)>span{transition:none}
 }

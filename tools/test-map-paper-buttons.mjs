@@ -8,7 +8,7 @@ const ui=readFileSync('js/ui.js','utf8'), sw=readFileSync('sw.js','utf8');
 test('同一层叠纸面用于宫人操作、场景按钮和地图地点，毛笔字只在地图标签生效',()=>{
   const shared=css.slice(css.indexOf('/* 同一套层叠纸按钮'));
   assert.match(shared,/\.btn:not\(\.btn-paper\),\.minibtn,\.hospital-action/);
-  assert.match(shared,/\.place-act:not\(:disabled\),\s*:is\(#hotspots #hsOut,#mapview \.map-bg>\.hs,#cityview \.map-bg>\.hs\)/);
+  assert.match(shared,/\.place-act:not\(:disabled\),\s*:is\(#hotspots>\.hs,#mapview \.map-bg>\.hs,#cityview \.map-bg>\.hs\)/);
   assert.match(shared,/\.btn-ghost,.minibtn\.on[^]*color:var\(--cinnabar\)/);
   assert.match(shared,/\.place-act:disabled\{/);
   assert.equal(css.match(/font-family:"HQY Map Brush"/g)?.length,2);
@@ -23,6 +23,7 @@ test('出门保留原交互，只下调门字；京城不显示白色头行，�
   assert.doesNotMatch(city,/city-head|city-title|cityBack\(/);
   assert.equal(city.match(/Game\.cityGo\('回宫'\)/g)?.length,1);
   assert.match(city,/<div class="city-map-art" aria-hidden="true"><\/div>/);
-  assert.match(css,/\.city-bg::before\{[^}]*filter:blur\(12px\)[^}]*pointer-events:none/);
+  assert.match(css,/\.city-bg::before\{[^}]*93\.125%[^}]*citymap-south\.webp[^}]*pointer-events:none/);
+  assert.match(sw,/\.\/assets\/ui\/citymap-south\.webp/);
   assert.match(sw,/\.\/assets\/fonts\/map-brush-labels\.ttf/);
 });
