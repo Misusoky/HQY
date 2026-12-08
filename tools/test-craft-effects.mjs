@@ -88,6 +88,7 @@ test('点整张材料卡选一份，变深显示预计余量；点回取消，�
 test('厨房共用手作点选卡，食材最多一份，选择和取消都不先扣行囊',()=>{
   const run=fixture();
   run("state.inventory=[{name:'粳米',count:4,mat:true,matKind:'食'}];kitSel={mats:{},energy:20,inspiration:''};const renders=[];UI.renderSheet=(...x)=>renders.push(x)");
+  assert.match(run('UI.sheetKitchen()'),/class="paper-workbench" aria-label="小厨房"/);
   assert.match(run('UI.sheetKitchen()'),/aria-pressed="false"[^>]*data-craft-material="粳米"[^>]*Game.kitMat/);
   run("Game.kitMat('粳米')");
   assert.equal(run('kitSel.mats.粳米'),1);

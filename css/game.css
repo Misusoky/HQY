@@ -1021,18 +1021,18 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .craft-pick .cm-check{position:absolute;inset-inline-end:9px;top:9px;font-size:13px}
 
 /* 墨妙斋试版：同一张纸面上，用签、墨色和留白分层；不影响其他手作。 */
-.sheet:has(.studio-entry){
+.sheet:has(:is(.studio-entry,.paper-workbench)){
   border-color:transparent;
   border-radius:7px 7px 0 0;
   background:var(--grain),linear-gradient(105deg,var(--card),var(--paper) 66%,var(--paper-deep));
   box-shadow:0 -4px 30px #21140e22;
 }
-.sheet:has(.studio-entry) .sheet-head{border-bottom:0;padding-top:3px;padding-bottom:4px}
-.sheet:has(.studio-entry) .sheet-title{font-size:25px;letter-spacing:.11em}
-.sheet:has(.studio-entry) .sheet-title::before{width:5px;height:15px;border-radius:1px;opacity:.88}
-.sheet:has(.studio-entry) .sheet-handle{background:var(--line-strong)}
-.sheet:has(.studio-entry) .sheet-body{padding-top:0;scroll-padding-block:12px}
-.studio-entry{width:min(100%,550px);margin-inline:auto;font-variant-numeric:tabular-nums}
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-head{border-bottom:0;padding-top:3px;padding-bottom:4px}
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title{font-size:25px;letter-spacing:.11em}
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title::before{width:5px;height:15px;border-radius:1px;opacity:.88}
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-handle{background:var(--line-strong)}
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-body{padding-top:0;scroll-padding-block:12px}
+:is(.studio-entry,.paper-workbench){width:min(100%,550px);margin-inline:auto;font-variant-numeric:tabular-nums}
 .studio-entry button:focus-visible,.studio-entry textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .studio-tabs{display:flex;gap:25px}
 .studio-tab,.studio-form,.studio-effort{position:relative;min-height:44px;font-size:15px;color:var(--ink-soft)}
@@ -1101,3 +1101,74 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-submit span{font-size:17px;letter-spacing:.1em}
 .studio-submit small{font-size:12px}
 .studio-swatch-title .em{color:inherit}
+
+/* 口信像一张短笺。只适用于明确标记的来访提示，不覆盖剧情或系统弹窗。 */
+.visit-note .rm-card{
+  max-width:350px;padding:clamp(16px,5vw,22px);
+  background:var(--grain),linear-gradient(150deg,var(--card) 30%,var(--paper));
+  border:1px solid var(--line);border-radius:4px;
+  box-shadow:1px 3px color-mix(in srgb,var(--paper-deep) 58%,var(--gold)),0 10px 24px #21140e35;
+}
+.visit-note .rm-title{
+  text-align:start;padding:0;border:0;display:flex;align-items:center;gap:10px;
+  font-size:clamp(18px,4.6vw,22px);
+}
+.visit-note .rm-title::before{content:"";width:4px;height:15px;background:var(--cinnabar);border-radius:1px}
+.visit-note .rm-body{font-size:15px;color:var(--ink-soft);margin:10px 0 15px;overflow-wrap:anywhere}
+.visit-note .rm-ops{justify-content:flex-end;gap:9px}
+.visit-note .rm-ops .btn{width:auto;min-width:0;flex:0 1 6em}
+.visit-note .btn-line{background:none;border-color:var(--line)}
+.visit-note .btn-line:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+
+/* 手作与小厨房借墨妙斋的底纸和标题。选项维持低对比，不抬成一排主按钮。 */
+.paper-workbench{padding-bottom:6px}
+.paper-workbench .sec{border:0;padding:0;margin:0 0 17px;background:none}
+.paper-workbench .sec-cap{border:0;margin-bottom:5px;padding:0;color:var(--gold);font-size:13px}
+.paper-workbench .sec-cap::after{display:none}
+.paper-workbench .workbench-skill{color:var(--ink-soft);font-size:13px;line-height:1.75}
+.paper-workbench .workbench-tabs{gap:0 clamp(5px,3.4vw,20px)}
+.paper-workbench .workbench-tabs .craftchip{
+  position:relative;min-height:44px;min-width:44px;padding:5px 4px 10px;
+  border:0;background:transparent;font-size:15px;color:var(--ink-soft);
+}
+.paper-workbench .workbench-tabs .craftchip[aria-pressed=true]{color:var(--cinnabar)}
+.paper-workbench .workbench-tabs .craftchip[aria-pressed=true]::after{
+  content:"";position:absolute;inset-inline:4px;bottom:5px;height:2px;border-radius:70% 35%;background:currentColor;
+}
+.paper-workbench .workbench-maids .craftchip{
+  min-height:44px;border-color:var(--line);background:transparent;padding-inline:9px;
+}
+.paper-workbench .workbench-maids .craftchip.on{
+  border-color:var(--line-strong);color:var(--ink);background:var(--card);box-shadow:inset 2px 0 var(--cinnabar);
+}
+.paper-workbench .craftgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.paper-workbench .craft-pick{
+  min-width:0;min-height:55px;border:1px solid var(--line);
+  background:var(--grain),linear-gradient(120deg,var(--card),var(--paper));
+  color:var(--ink);overflow-wrap:anywhere;
+}
+.paper-workbench .cm-meta{font-size:12px}
+.paper-workbench .craft-pick[aria-pressed=true]{
+  border-color:var(--line-strong);
+  background:var(--grain),color-mix(in srgb,var(--paper-deep) 90%,var(--cinnabar));
+  box-shadow:inset 2px 0 var(--cinnabar);
+}
+.paper-workbench .craft-pick[aria-pressed=true] .cm-name{color:var(--ink)}
+.paper-workbench .craft-pick[aria-pressed=true] .cm-meta{color:var(--ink-soft)}
+.paper-workbench .cm-check{color:var(--cinnabar)}
+.paper-workbench .workbench-efforts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.paper-workbench .workbench-efforts .craftchip{
+  min-height:44px;min-width:0;padding:0 2px;border-color:transparent;background:transparent;font-variant-numeric:tabular-nums;
+}
+.paper-workbench .workbench-efforts .craftchip.on{
+  border-color:var(--line-strong);background:var(--card);color:var(--ink);box-shadow:inset 0 -2px var(--cinnabar);
+}
+.paper-workbench :is(.craftchip,.craft-pick,.craftinsp):focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+.paper-workbench .craftinsp{
+  border:0;border-bottom:1px solid var(--line-strong);background:color-mix(in srgb,var(--card) 70%,var(--paper-deep));
+  min-height:62px;font-size:16px;padding:8px 10px;
+}
+.paper-workbench .craftsum{border:0;background:none;padding:0 0 0 9px;border-inline-start:2px solid var(--line-strong);font-size:13px}
+.paper-workbench :is(#craftGo,#kitGo){width:min(100%,300px);margin:12px auto 4px}
+.workbench-footnote{color:var(--ink-soft);font-size:12px;line-height:1.65;text-align:center;margin:7px 0 14px}
+.paper-workbench .craft-formulas{margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
