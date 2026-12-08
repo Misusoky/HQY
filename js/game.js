@@ -6532,7 +6532,7 @@ const Game={
     syncActionState();UI.updateStatusbar();
     if(banquet){
       sceneCtx.perfBusy=false;
-      this.sayNarrative(flavor,false); // 席上的反应：旁白气泡
+      this.sayNarrative(flavor,true); // 本地献艺结果整段是旁白；宴名、曲名的引号不作台词
       this.bubble('sys','',`【席间献艺】${tierText}${deltas.length?'　'+deltas.join('　'):''}`);
       this.renderSceneOpts(sceneCtx.lastOptions||[]);
       if(state.energy<0)toast('精力已尽，散席后该歇了',3000);

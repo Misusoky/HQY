@@ -490,3 +490,32 @@ test('襁褓皇嗣不替大人说份例，保留动作及已经在场的乳母�
   run('state.turn=205;');
   assert.equal(run('heirMaySay(state,baby,bad)'),true);
 });
+
+test('七夕席间献艺：带引号的宴名保持为完整旁白，不冒作太后台词',()=>{
+  const {run}=fixture();
+  const rows=run(`(()=>{
+    phase='EVENT_CHOICE';
+    sceneCtx={who:'太后',banquet:{name:'七夕乞巧宴'},lines:[],lastOptions:[]};
+    state.time={m:7,x:'上旬'};
+    state.energy=100;
+    state.protagonist={name:'段清如',skills:{歌:100},attributes:{}};
+    UI.isEmperorId=()=>false;
+    festivalOf=()=>({name:'七夕乞巧宴',scale:'常宴'});
+    Game.sendSceneAct=()=>{};
+    Game.renderSceneOpts=()=>{};
+    ensureXunBook=()=>({});
+    chronicleAdd=()=>{};
+    longBuffAfterGains=()=>{};
+    const bubbles=[];
+    Game.bubble=(kind,name,text)=>bubbles.push({kind,name,text});
+    Math.random=()=>0;
+    Game.festPerform('歌',null,'');
+    return JSON.stringify({bubbles,lines:sceneCtx.lines});
+  })()`);
+  const {bubbles,lines}=JSON.parse(rows);
+  const expected='你在「七夕乞巧宴」上起身唱了一支。起势时席间还有低语，到一半便静了；收势后上首先有人击节，随后满席附和。这一回，你露了脸。';
+  assert.deepEqual(bubbles.map(row=>row.kind),['narr','sys']);
+  assert.equal(bubbles[0].text,expected);
+  assert.match(bubbles[1].text,/席间献艺.*大放异彩/);
+  assert.deepEqual(lines,[{who:'narr',text:expected}]);
+});
