@@ -60,3 +60,26 @@ test('旧档嫔位可撑住一系，明确 0 不重置；模型不能另改实�
   assert.equal(run('state.factions[0].power'),52);
   assert.match(run('UI.sheetFactions()'),/实力<\/span><span class="rv num">52/);
 });
+
+test('派系成员与领袖按宫谱实时位份显示，不把存档旧称当当前位份',()=>{
+  const run=fixture();
+  run(`
+    state.protagonist.rank='正一品皇后';
+    state.npcs.lead.rank='正二品贵妃';
+    state.npcs.ma={name:'马常在',realName:'马红绡',rank:'正五品贵人',known:true,faction:'含凉殿一系'};
+    state.npcs.xie={name:'谢才人',rank:'正六品美人',known:true,faction:'含凉殿一系'};
+    state.npcs.unknown={name:'何选侍',realName:'何燕婉',rank:'正八品选侍',known:false};
+    state.factions.push({name:'含凉殿一系',leader:'女主',members:['马常在','xie'],player:true,attitude:'盟友'});
+    state.factions[0].members=['unknown'];
+  `);
+  let html=run('UI.sheetFactions()');
+  assert.match(html,/领袖 王清 正二品贵妃/);
+  assert.equal((html.match(/马红绡（贵人）/g)||[]).length,2);
+  assert.match(html,/谢（美人）/);
+  assert.doesNotMatch(html,/马常在|谢才人|何燕婉/);
+  run("state.npcs.ma.rank='正六品美人'");
+  html=run('UI.sheetFactions()');
+  assert.match(html,/马红绡（美人）/);
+  assert.doesNotMatch(html,/马红绡（贵人）/);
+  assert.equal(run('state.factions[1].members[0]'),'马常在');
+});
