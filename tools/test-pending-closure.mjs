@@ -6,14 +6,14 @@ import vm from 'node:vm';
 function fixture(title='为闻人采女添笔墨'){
   const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},
     navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
-  for(const name of ['content','rules','storage','ui','game']){
+  for(const name of ['content','rules','storage','model','ui','game']){
     const file='js/'+name+'.js';
     vm.runInContext(readFileSync(file,'utf8'),c,{filename:file});
   }
   const run=code=>vm.runInContext(code,c);
   c.title=title;
   run(`const item={id:'existing',t:title,work:{note:'',next:'',due:null}};
-    state={turn:5,energy:100,pending:[item],inventory:[],protagonist:{},npcs:{},relationships:{}};
+    state={time:{era:'承光',year:4,month:4,xun:'下旬'},turn:5,energy:100,pending:[item],inventory:[],protagonist:{},npcs:{},relationships:{}};
     const logs=[],act={key:'existing',text:title,cost:20};
     chronicleAdd=t=>logs.push(t);syncActionState=()=>{}; toast=()=>{}; Game.bubble=()=>{};`);
   return {c,run,apply(p,extra=''){c.payload=p;run(extra+'; Game.applyPendingOutcome(act,payload)')}};
@@ -168,4 +168,41 @@ test('按实际台词说话人纠正宫人自称，不动妃嫔、转述、动�
   assert.equal(run("sceneServantSpeech('宋嬷嬷','本宫已把话传下。')"),'老奴已把话传下。');
   assert.equal(run(`sceneServantSpeech('青禾','娘娘说：「本宫明日去。」奴婢已在本宫的值房候着。')`),'娘娘说：「本宫明日去。」奴婢已在本宫的值房候着。');
   assert.equal(run("sceneServantSpeech('闻人令仪','本宫要去送药。')"),'本宫要去送药。');
+});
+
+test('正式站旧档：端午宴献艺备办走单独回话，确认留名后办结，不等到赴宴',async()=>{
+  for(const [narrative,outcome,closes] of [
+    ['管事回话：曲目已经记入端午宴名册，届时按名册次第登场。',{status:'done',success:true},true],
+    ['掌宴管事说名额已满，这支曲子未能列入端午宴节目。',{status:'done',success:false},true],
+    ['管事还没决定，下旬再回话。',{status:'done',success:false},false],
+    ['管事还没决定，下旬再回话。',{status:'waiting',wait:1},false],
+    ['办妥了。',{status:'done',success:true},false],
+    ['管事回话：曲目已经记入端午宴名册。',undefined,false],
+  ]){
+    const {c,run}=fixture('端午宴献艺备办');
+    c.raw=JSON.stringify({narrative,pendingOutcome:outcome,hasEvent:true,statePatch:{'protagonist.silver':999}});
+    await run(`item.work.due=5;item.work.note='已托人把曲目送给管事。';item.work.next='等管事答复是否录入。';
+      state.protagonist.silver=151;phase='FOCUS_SELECT';
+      UI.closeSheet=UI.showBusy=UI.hideBusy=UI.updateStatusbar=Game.backHome=()=>{};
+      Game.handleCallErr=e=>{throw e};const shown=[],calls=[];
+      UI.actResult=(...args)=>shown.push(args);toast=()=>{throw Error('回话提示不应再弹一次')};
+      adjudicatePlots=()=>{throw Error('听回话不应牵动剧情裁决')};
+      callModel=async (msg,opts)=>{calls.push(opts.messages);return raw};
+      const oldRequest=Game.requestFinalPendingReply;
+      let finished;Game.requestFinalPendingReply=function(...args){return finished=oldRequest.apply(this,args)};
+      logXunAction=()=>{};Game.pendingAction('existing');finished`);
+    assert.equal(run('calls.length'),1);
+    assert.match(run('calls[0][0].content'),/宴席还没开始/);
+    assert.match(run('calls[0][1].content'),/四月下旬.*端午宴献艺备办/);
+    assert.equal(run('shown.length'),1);
+    assert.equal(run('state.energy'),100);
+    assert.equal(run('state.protagonist.silver'),151);
+    assert.equal(run('state.pending.length'),closes?0:1);
+    assert.equal(run('logs.length'),closes?1:0);
+    if(closes)assert.equal(run('shown[0][1]'),narrative);
+    else{
+      assert.equal(run('item.work.due'),5);
+      assert.match(run('shown[0][1]'),/听回话.*重试/);
+    }
+  }
 });
