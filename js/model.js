@@ -295,7 +295,7 @@ function chronicleContinuity(s,focus='',who=''){
   const rows=[...related.slice(0,4),...major.slice(0,2)].slice(0,5);
   const court=log.filter(e=>e?.courtTopic).slice(-4).map(e=>'• '+String(e.text||'').slice(0,150));
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
-  return courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
+  return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
 const NO_DIALOGUE_TICS='【台词落点】先找出玩家已经定下的选择、答过的事与此刻的新话题。NPC 只补一个新答复、决定或动作。主控把差事交出去，承办的人可领命或直说无权，不要求主控再允一次；拒饮之后，可以收走杯盏，也可以冷下脸，别追问她为何不饮。只示范处理方式，不照搬情节和措辞。角色的敌意可以落在行动或明确异议上。';
 const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';

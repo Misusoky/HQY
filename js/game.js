@@ -505,7 +505,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine)(\.|$)/.test(k))continue;
+    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -1693,6 +1693,7 @@ const Game={
   },
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(courtDetained()){toast('禁足期间已撤牌');return}
     if(state.pregnancy){toast('有孕在身，太医嘱咐静养，不宜承宠');return}
     if((Number(state.postpartumUntil)||0)>(state.turn||0)){toast('产后调养未满，暂不宜承宠');return}
     const turn=state.turn||0;
@@ -1843,7 +1844,7 @@ const Game={
     $('#chatTitle').innerHTML=UI.markHtml(esc('承宠 · 帝'));
     Game._chamberReport=null;
   },
-  hsGoOut(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
+  hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
   mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.syncGlobalBar()})},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
@@ -1887,13 +1888,14 @@ const Game={
   goCity(){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state?.protagonist){toast('尚未开局');return}
+    if(courtDetained()){toast('禁足期间不能出宫');return}
     if(cityTripActive(state)){this.openCity();return}
     if(state.pregnancy){toast('有孕在身，不便出宫');return}
     if(!hasPalacePass()){UI.openSheet('出宫');return}
     this.departCity(false);
   },
   departCity(pay=false){
-    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist||courtDetained())return;
     if(cityTripActive(state)){this.openCity();return}
     if(state.pregnancy){toast('有孕在身，不便出宫');return}
     const pass=hasPalacePass();
@@ -1950,6 +1952,7 @@ const Game={
   },
   enterPlace(key){ // 进场景：换底图、顶栏时间与行动单；宫城图收起，改由场景页压着
     const p=PLACES[key];if(!p||key==='family'&&heqinSecret(state))return;
+    if(courtDetained()&&!['courtyard','nursery','kitchen'].includes(key)){toast('禁足期间不能去别处');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(p.back==='city'&&!this.canEnterCityPlace())return;
@@ -2162,6 +2165,7 @@ const Game={
   },
   askPalacePass(){ // 出宫腰牌：宠爱 > 50 时向帝开口，得一块御赐腰牌（入行囊，可反复出入）
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    if(courtDetained()){toast('禁足期间不能求见');return}
     if(hasPalacePass()){toast('御赐腰牌已在囊中');return}
     const fav=chamberFavor();
     if(!(fav>50)){toast(`帝宠尚浅（宠爱 ${fav}／需 51），此时开口只会碰壁`,3200);return}
@@ -2447,6 +2451,7 @@ const Game={
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
   },
   visitNpc(who){
+    if(courtDetained()){toast('禁足期间不能登门拜访');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法求见');return}
     const exit=npcStoryExit(state,npcVisitKey(who))||storyExitAliases(state).get(who);
@@ -2632,6 +2637,7 @@ const Game={
     fearTick(); // 忌惮：位份地板托底、久不立威自散，跨档时提示
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
+    courtCrisisTick(); // 存档和本旬简报之前结重案；不发模型请求。
     withDeltas(tickFamilyHouse); // 来信已进家书及本旬简报，不再重复提示
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
@@ -2658,6 +2664,19 @@ const Game={
       if(!Game._questOpen)this._xunAfterDawn(); // 旬首检查：先报喜，再处置发酵/引线/暗流
       else Game._pendingXunPop=true;
     }
+  },
+  openCourtCrisis(){
+    if(phase!=='FOCUS_SELECT'||!courtCrisisActive())return;
+    if(this._shownPalaceNews)this._dismissPalaceNews();
+    if($('#sheet').classList.contains('on'))UI.goSheet('暗流重案');
+    else UI.openSheet('暗流重案');
+  },
+  courtCrisisAction(action){
+    if(phase!=='FOCUS_SELECT')return;
+    const played=actCourtCrisis(state,action);
+    if(!played)return;
+    syncActionState();persistCurrent();UI.updateStatusbar();UI.renderSheet('暗流重案',null,true);
+    UI.actResult('暗流重案',played.text,played.changes);
   },
   openSupplyCase(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -2992,7 +3011,7 @@ const Game={
       return;
     }
     const adj=adjudicatePlots(true); // skipDice：本旬剧情额度即此，不再另掷
-    const fest=adj.festSoft?null:adj.fest; // 本旬固定节宴（写死日历）尚未演：旬首即开席；初入宫缓冲期只作背景，不旬首强弹
+    const fest=adj.festSoft||courtDetained()?null:adj.fest; // 本旬固定节宴（写死日历）尚未演：旬首即开席；初入宫缓冲期只作背景，不旬首强弹
     const schemeHit=!!(adj.schemeFire&&adj.schemeFire.length);
     const mainMiss=!schemeHit&&!fest&&adj.needMain; // 主线断档：暗流发难先占本旬主戏，新主线顺延一旬；节宴之旬照常吃酒，不硬塞新主线
     // 到期引线在旬首单独开一场了结（节宴之旬除外：宴是照常过的，引线留到下个旬首）
@@ -3006,7 +3025,7 @@ const Game={
     const gap=now-(typeof(e&&e.lastContact)==='number'?e.lastContact:now);
     const graceOk=(meta.graceTurn||0)<=(state.turn||0);
     const noOther=!adj.stale.length&&!adj.pendStale.length&&!fest&&!schemeHit&&!dueNow.length; // 发酵/节宴/暗流/到期引线在账：来客让路
-    const baseOk=graceOk&&favor>=40&&!!e&&!e.absence&&gap>=1&&meta.visitThisTurn!==state.turn;
+    const baseOk=graceOk&&!courtDetained(state)&&favor>=40&&!!e&&!e.absence&&gap>=1&&meta.visitThisTurn!==state.turn;
     const clearOk=baseOk&&noOther;
     if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<emperorVisitChance(favor)}
     if(baseOk&&gap>=win){if(clearOk)meta.visitHit=true;else meta.visitPending=true} // 一旬一骰，同旬重复调用不重复掷；恩宠越高越常来
@@ -3014,10 +3033,10 @@ const Game={
     if(clearOk&&(meta.visitHit||meta.visitPending)){visitHit=true;meta.visitHit=false;meta.visitPending=false}
     else if(!clearOk&&meta.visitHit){meta.visitPending=true;meta.visitHit=false}
     // 妃嫔来访：与帝至共用旬首这一回来客名额；不熟的人须有共同的事或共同的敌人才会登门
-    const woo=openingWooActive()?pickWooVisitor():null; // 长乐岁安的开局之赐：头一个月必有人来拉拢
+    const woo=!courtDetained(state)&&openingWooActive()?pickWooVisitor():null; // 长乐岁安的开局之赐：头一个月必有人来拉拢
     let npcVisit=null;
     if(woo)npcVisit=woo;
-    else if(!visitHit&&!mainMiss&&graceOk&&noOther){
+    else if(!courtDetained(state)&&!visitHit&&!mainMiss&&graceOk&&noOther){
       if(meta.npcVisitRollTurn!==state.turn){meta.npcVisitRollTurn=state.turn;meta.npcVisitHit=Math.random()<0.34?pickConsortVisitor():null} // 一旬一骰；与新主线发布不抢场
       npcVisit=meta.npcVisitHit||null;
       if(npcVisit&&(npcStoryExit(state,npcVisit.id)||storyExitAliases(state).has(npcVisit.id)))npcVisit=null;
@@ -3172,6 +3191,7 @@ const Game={
     if([opts?.whoHint,opts?.visitId,opts?.meetWho,opts?.mode?.who,opts?.incense?.who].some(who=>retired.has(who)||npcStoryExit(state,who))){
       toast('此人已退出宫中往来');return;
     }
+    if(courtDetained()&&opts?.visitId){toast('禁足期间不能登门拜访');return;}
     if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
     const schemeNotes=schemeTick(); // 暗流账：每旬只跑一次；旬首已跑过则此处为空
@@ -3188,6 +3208,7 @@ const Game={
       if(gear.some(x=>x.name==='避毒珠'))msg+='\n另：主控佩戴避毒珠期间，任何针对主控的下毒与慢药暗算都不能得手——毒近身时珠身发烫示警，主控得以察觉、避开或起疑；除非对方明知此珠存在并先设法除之，不得让佩戴中的毒害静默成立。';
     }
     const adj=adjudicatePlots(opts&&opts.skipDice,(opts&&opts.mode)||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
+    if(courtDetained()&&adj.fest){adj.fest=null;adj.text+='\n主控禁足，纵逢节宴也不赴席；若必须提及，只写旁人回禀，不能借宴安排会面。';}
     Game._festSerial=adj.fest?xunSerial(state.time):null; // 本轮把节宴演出去：落定后记为已演，同旬不再重复
     if(opts&&opts.meetWho)adj.gardenMeet=opts.meetWho; // 御花园偶遇命中：本轮必须触发与这个人的 scene 事件
     for(const sc of (adj.schemeFire||[]))if(sc.firedTurn==null)sc.firedTurn=state.turn; // 发难已交给本轮：同旬不再重复强弹，下一旬没应对才结账
@@ -3198,7 +3219,7 @@ const Game={
     const bigEvent=!!(adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
-    if(adj.fest)msg+='\n【公开场合人物】'+SCENE_PUBLIC_CAST_RULE;
+    if(adj.fest&&!courtDetained())msg+='\n【公开场合人物】'+SCENE_PUBLIC_CAST_RULE;
     const conflictAsked=!!(adj.schemeFire?.length||[...adj.due,...adj.overdue].some(p=>p.esc||p.line==='敌对'));
     msg+=sceneConflictContinuity(state,opts?.whoHint,conflictAsked);
     msg+=npcSpyPrompt();
@@ -5768,6 +5789,7 @@ const Game={
     this.round1(msg,`插手·帮${helpName}`,0,{skipDice:true,whoHint:helpName,mode:{kind:'intervene',rivalryId:p.id,side:sideKey,riv:rv}});
   },
   inviteNpc(who){ // 宫务·行事：递帖相邀，先按成算掷骰；应了才调模型，不应则出写好的回绝
+    if(courtDetained()){toast('禁足期间不便相邀');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist)return;
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸给她递帖，只会当场穿帮',3000);return}}

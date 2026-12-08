@@ -497,18 +497,19 @@ const UI={
     const preg=!!state.pregnancy;
     const pp=(Number(state.postpartumUntil)||0)>turn;
     const lowE=(Number(state.energy)||0)<10;
-    const canStrive=!preg&&!pp&&!lowE;
+    const banned=courtDetained();
+    const canStrive=!banned&&!preg&&!pp&&!lowE;
     const opt=(m,label,desc,dis)=>`<button class="nightopt${mode===m?' on':''}" ${dis?'disabled':''} onclick="Game.setNightIntent('${m}')"><span class="no-main">${esc(label)}</span><span class="no-sub">${esc(desc)}</span></button>`;
     let status='尚未打算；不选则按静候。';
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
+    const hint=banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
     return `<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
       ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}
-      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',preg||pp)}
-      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',preg||pp)}
+      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',banned||preg||pp)}
+      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',banned||preg||pp)}
       <div class="sheet-note" style="margin-top:6px">「结束本旬」后结算。</div>
     </div>`;
   },
@@ -584,6 +585,21 @@ const UI={
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
     return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
+  },
+  sheetCourtCrisis(){
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
+    const c=courtCrisisActive(),old=state.courtCrisis?.last;
+    if(!c)return back+(old?`<div class="sec"><div class="sec-cap">已了结</div><div class="sheet-note">${esc(old.text)}</div></div>`:'');
+    const d=COURT_CRISIS_TYPES[c.kind],due=state.turn>=c.hearing;
+    const button=(act,title,disabled=false)=>`<button class="itemrow" onclick="Game.courtCrisisAction('${act}')" ${disabled?'disabled':''}><span>${esc(title)}</span><span class="go">›</span></button>`;
+    return back+`<div class="sec"><div class="sec-cap">重案 · ${esc(d.title)}</div>
+      <div class="sheet-note">${esc(due?d.hearing:d.warning)}</div>
+      <div class="sheet-note">${esc(turnDateLabel(c.deadline-1)||'本旬')}结束前处置。若放着不办：${esc(d.harm)}。</div></div>
+      <div class="sec"><div class="sec-cap">取证 ${c.evidence.length} / 2</div>
+      ${d.checks.map(([label,cost,proof],i)=>c.evidence.includes(i)?`<div class="sheet-note">${esc(proof)}</div>`:button('check'+i,label+' · '+cost+' 精力',state.energy<cost)).join('')}
+      ${c.evidence.length===2?button('answer',c.kind==='charge'?'呈证对质':'凭证叫停'):''}
+      ${due&&c.evidence.length===1?button('yield','先保全自己 · '+d.light):''}
+      ${c.kind==='harm'&&guardOn('避毒珠')?button('ward','用护身物避开'):''}</div>`;
   },
   sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -885,7 +901,11 @@ const UI={
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const approach=currentFactionApproach();
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
-    const doing=rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
+    const severe=courtCrisisActive();
+    const penalty=courtCrisisEffect();
+    const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
+      (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
+    const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
@@ -1516,7 +1536,8 @@ const UI={
   },
   showPalaceNews(entries,letters=[]){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
-    const palace=entries.filter(row=>!privateCourtNews(row.kind));
+    const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
+    const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
     const introductions=entries.filter(row=>row.kind==='引荐/未见');
     const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
     const approaches=entries.filter(row=>row.kind==='派系/来意');
@@ -1525,7 +1546,8 @@ const UI={
     const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
-      section('宫中二三事',list(palace))
+      section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
+      +section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');
@@ -1610,6 +1632,7 @@ const UI={
     else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
+    else if(name==='暗流重案')B.innerHTML=this.sheetCourtCrisis();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
     else if(name==='吩咐')B.innerHTML=this.sheetFocus();

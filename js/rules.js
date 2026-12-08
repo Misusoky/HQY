@@ -1706,6 +1706,128 @@ function schemeHosts(s){ // 有动机、有身份、能被演出来的人：仇�
   }
   return out.sort((a,b)=>b.score-a.score);
 }
+/* 重案单独落账：案由、取证窗口和处罚由前端负责。模型只承接玩家见过的事。 */
+const COURT_CRISIS_TYPES={
+  charge:{title:'一封无主的信',warning:'值夜的宫人悄悄告诉你，有人把一封署着你名讳的信送去中宫。明日要问话，送信人还没叫到。',
+    hearing:'中宫叫人传话：有人拿那封信告你私通外廷。准你这一旬找原信、带证人来，期满便裁。',
+    harm:'禁足停召两旬，帝宠 −12',light:'禁足停召一旬，帝宠 −5',
+    checks:[['验原信',6,'原信的落款早于你入宫，印记却用了你入宫后才领的那一枚。'],
+      ['问送信人',8,'送信人愿到中宫作证：信不是从你殿里取的。他还留着来人交给他的传票。']],
+    won:'原信与证词在中宫对上了。指控撤回，案卷记下递告之人。'},
+  harm:{title:'忽来的病兆',warning:'贴身宫人来报，先前替你当值的两人都突然病了。太医院叫你留心，说查完本旬才能下结论。',
+    hearing:'太医说这不是普通的时病，宫里却还照旧行事。若不在本旬查清、叫停，明早就要照原样安排。',
+    harm:'气血 −16，连续两旬起身少 25 精力',light:'气血 −6，本旬精力 −12',
+    checks:[['请太医复核',6,'太医确认两处病兆同源，写下了请停原安排的医札。'],
+      ['核对当值记录',8,'当值人交出了前后两份不一致的名册，愿亲自到太医院说明。']],
+    won:'你把医札和当值人的证词一同递上，原安排被叫停。宫里记下了这一案，没有伤到你。'}
+};
+function courtCrisisActive(s=state){const c=s?.courtCrisis?.active;return c&&Object.hasOwn(COURT_CRISIS_TYPES,c.kind)?c:null}
+function courtCrisisEffect(s=state){const e=s?.courtCrisis?.effect;return e&&Number(s.turn)<e.until?e:null}
+function courtDetained(s=state){return courtCrisisEffect(s)?.kind==='charge'}
+function courtCrisisAftermath(s=state){
+  const c=courtCrisisActive(s),e=courtCrisisEffect(s);
+  const known=e?.kind==='charge'?'主控已被禁足、停召，在处分期内不可出宫、赴宴、串门或承宠；可在本殿问人或请医。':
+    e?.kind==='harm'?'主控已因暗算损了气血，近日乏力。不要写她无事、自动痊愈或擅加新伤。':'';
+  const settled=s?.courtCrisis?.last;
+  const publicResult=settled&&Number(s.turn)-settled.turn<=3?'已定重案结果：'+settled.text+'不重开同一案。':'';
+  if(!c&&!known&&!publicResult)return '';
+  return '\n【前端暗流】'+known+publicResult+(c?'另有一桩重案由游戏固定处理；人物只知道已经公开或主控明确说出的内容，勿自行判案、加罚、替主控取证。':'');
+}
+function courtCrisisRival(s){
+  return Object.entries(s.npcs||{}).map(([id,n])=>{
+    const rel=s.relationships?.[id]??s.relationships?.[n.name];
+    const bond=Number(rel?.value)||0;
+    const grudge=rel?.type==='仇恨'&&Math.abs(bond)>=45||bond<=-55;
+    const f=supplyFaction(s,id);
+    const enemy=!!(f&&!f.player&&!f.supplyTruce&&f.attitude==='敌对'&&Number(f.power)>=50&&rel&&bond<=16);
+    if(!n.known||!isConsortNpc(id,n)||/皇后/.test(n.rank||id)||npcStoryExit(s,id,n)||npcLifeRestricted(n)||
+      (!grudge&&!enemy)||schemeHostReluctant(s,id))return null;
+    const rankGap=mlRankNow(s)-rankScoreOf(n.rank);
+    if(rankGap>=4&&!enemy&&Math.abs(bond)<70)return null;
+    return {id,score:(grudge?Math.abs(bond)+30:30)+(enemy?18:0),cause:enemy?'与你对立的一系在背后支持此事。':'旧怨未消，她这次把事情闹到了明面。'};
+  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))[0];
+}
+function finishCourtCrisis(s,result){
+  const c=courtCrisisActive(s);if(s!==state||!c||!['win','yield','lose','ward','dropped'].includes(result))return null;
+  const turn=Number(s.turn)||0,d=COURT_CRISIS_TYPES[c.kind],book=s.courtCrisis,changes=[];
+  let text=result==='win'?d.won:result==='ward'?'避毒珠示警，宫人当即叫停这次安排，暗算未能得手。':
+    result==='dropped'?'原先起事的人已退出宫中往来，此案未能发作。':'';
+  if(result==='lose'||result==='yield'){
+    const full=result==='lose',span=full?2:1;
+    if(c.kind==='charge'){
+      const rel=s.relationships?.[emperorRelKeyIn(s)],delta=full?12:5;
+      if(rel&&typeof rel.value==='number'){const before=rel.value;rel.value=Math.max(0,before-delta);changes.push('帝宠 −'+(before-rel.value));}
+      book.effect={kind:c.kind,until:turn+span};
+      text=full?'期限过了，中宫按现有卷宗裁定。内侍收走了你的牌子，宫门落锁。':'你请中宫暂缓重判。中宫收了奏陈，改为短期禁足，却仍撤了你的牌子。';
+      changes.unshift('禁足及停召 '+span+' 旬');
+    }else{
+      const at=s.protagonist.attributes,before=Number(at['体质'])||0;
+      const drop=Math.min(Math.max(0,before-1),full?16:6),fatigue=full?25:12;
+      at['体质']=before-drop;
+      book.effect={kind:c.kind,until:turn+span,fatigue,priorHealth:s.protagonist.health||'康健'};
+      s.protagonist.health='暗伤休养';
+      if(s.pregnancy&&full){s.pregnancy.health='不稳';s.pregnancy.hurtUntil=Math.max(turn+2,s.pregnancy.hurtUntil||0);changes.push('孕况 不稳');}
+      text=full?'没能在太医核定前拦下，你这次真病倒了。太医请你这两旬少劳神。':'有一处及时叫停，太医仍查出了轻伤，嘱咐你歇一旬。';
+      changes.unshift('气血 −'+drop,'每旬起身精力 −'+fatigue);
+      s.energy=Math.max(0,(Number(s.energy)||0)-fatigue);
+    }
+  }
+  if(result==='win'){
+    const n=s.npcs?.[c.actor];
+    if(n){
+      const before=npcFearOf(n,c.actor);
+      n.fear=Math.max(0,before-8);
+      if(before>n.fear)changes.push(dispName(c.actor)+' 忌惮 −'+(before-n.fear));
+      recalcFactionPower(s);
+      text+=' 案中查到的人是'+dispName(c.actor)+'。'+c.cause;
+    }
+  }
+  delete book.active;book.last={kind:c.kind,turn,result,text,changes};
+  (book.completedKinds??={})[c.kind]=true;
+  npcLifeIssue('本宫','暗流/重案结局',text+(changes.length?' '+changes.join('；')+'。':''));
+  return {text,changes};
+}
+function courtCrisisTick(s=state){
+  if(s!==state||!s?.protagonist)return;
+  const turn=Number(s.turn)||0,book=s.courtCrisis??={};
+  if(book.tick===turn)return;
+  book.tick=turn;
+  if(book.effect&&!courtCrisisEffect(s)){
+    if(book.effect.kind==='harm'&&s.protagonist.health==='暗伤休养')s.protagonist.health=book.effect.priorHealth||'康健';
+    const title=book.effect.kind==='charge'?'禁足期满，宫门解禁，牌子照例送还。':'暗伤休养期满，之后照常起身；尚未补足的气血仍须调养。';
+    npcLifeIssue('本宫','暗流/处分期满',title);
+    delete book.effect;
+  }else if(book.effect?.kind==='harm')s.energy=Math.max(0,(Number(s.energy)||0)-book.effect.fatigue);
+  const inPlay=courtCrisisActive(s);
+  if(inPlay){
+    const t=COURT_CRISIS_TYPES[inPlay.kind];
+    if(npcStoryExit(s,inPlay.actor))return finishCourtCrisis(s,'dropped');
+    if(turn>=inPlay.deadline)return finishCourtCrisis(s,inPlay.kind==='harm'&&guardOn('避毒珠',s)?'ward':'lose');
+    if(turn>=inPlay.hearing&&!inPlay.heard){
+      inPlay.heard=true;npcLifeIssue('本宫','暗流/重案发作',t.hearing+' 若不处置：'+t.harm+'。');
+    }
+    return;
+  }
+  if(turn<8||book.effect||turn-(book.last?.turn??-99)<8||(s.plotMeta?.graceTurn||0)>turn)return;
+  const host=courtCrisisRival(s);if(!host)return;
+  const order=s.pregnancy||mlFavor(s)>=55?['harm','charge']:['charge','harm'];
+  const kind=order.find(k=>!book.completedKinds?.[k]);if(!kind)return;
+  const c=book.active={kind,actor:host.id,cause:host.cause,started:turn,hearing:turn+1,deadline:turn+2,evidence:[]};
+  npcLifeIssue('本宫','暗流/重案征兆',COURT_CRISIS_TYPES[kind].warning+' 可从「宫务 → 行事」查看期限。');
+  return c;
+}
+function actCourtCrisis(s,action){
+  const c=courtCrisisActive(s);if(s!==state||!c||s.turn>=c.deadline)return null;
+  const d=COURT_CRISIS_TYPES[c.kind];
+  if(action==='answer'&&c.evidence.length>=2)return finishCourtCrisis(s,'win');
+  if(action==='yield'&&c.evidence.length===1&&s.turn>=c.hearing)return finishCourtCrisis(s,'yield');
+  if(action==='ward'&&c.kind==='harm'&&guardOn('避毒珠',s))return finishCourtCrisis(s,'ward');
+  const i=action==='check0'?0:action==='check1'?1:-1,row=d.checks[i];
+  if(!row||c.evidence.includes(i)||(s.energy||0)<row[1])return null;
+  s.energy-=row[1];c.evidence.push(i);
+  return {text:row[2],changes:['精力 −'+row[1]]};
+}
+
 function schemeMethodFor(s){
   const hasPearl=(s.inventory||[]).some(x=>x&&x.name==='避毒珠'&&x.durable!==false&&x.equipped!==false);
   const turn=Number(s.turn)||0;
@@ -1790,7 +1912,7 @@ function schemeTick(){ // 每旬只跑一次：结旧账、起新图谋；在旬
   }
   const spawnGap=state.pregnancy?2:SCHEME_SPAWN_GAP; // 有孕在身：图谋来得更勤
   if(!grace&&active.length<SCHEME_MAX_ACTIVE&&now-(meta.lastSpawn??-99)>=spawnGap&&!(guardOn('敛息佩')&&Math.random()<LOW_PROFILE_EVADE)){
-    const hosts=schemeHosts(state);
+    const hosts=schemeHosts(state).filter(x=>x.who!==courtCrisisActive(state)?.actor);
     if(hosts.length){
       const sc=spawnScheme(state,hosts[0].who);
       if(sc){meta.lastSpawn=now;console.info('[暗流] 起念：'+sc.who+'，'+sc.aim)}
@@ -4404,7 +4526,7 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
-function privateCourtNews(kind){return /^(?:眼线\/|派系\/|引荐\/未见|约定\/)/.test(String(kind||''))}
+function privateCourtNews(kind){return /^(?:眼线\/|派系\/|引荐\/未见|约定\/|暗流\/重案征兆)/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   const id=[state.turn||0,who,kind].join('/');
@@ -5496,7 +5618,7 @@ function nightMeWeight(intent){
   return Math.max(0,w);
 }
 function nightSummonAllowed(){
-  if(state.pregnancy)return false;
+  if(courtDetained(state)||state.pregnancy)return false;
   if((Number(state.postpartumUntil)||0)>(state.turn||0))return false;
   const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||0;
   return ti>=30;
