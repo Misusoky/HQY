@@ -91,7 +91,7 @@
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
-    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出门</span></button>
+    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
     <button class="hs" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
@@ -174,11 +174,8 @@
 </div>
 <!-- 京城图：出宫门禁通过后的去处选择；版式与宫城图同款 -->
 <div class="mapview cityview" id="cityview">
-  <div class="city-head">
-    <button class="city-back" onclick="Game.cityBack()">◀ 回宫</button>
-    <span class="city-title">京城</span>
-  </div>
-  <div class="map-bg city-bg">
+  <div class="map-bg city-bg" role="group" aria-label="京城">
+    <div class="city-map-art" aria-hidden="true"></div>
     <button class="hs" style="left:50%;top:26%" onclick="Game.cityGo('回宫')"><i></i><span>回宫</span></button>
     <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('eastMarket')"><i></i><span>东市</span></button>
     <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
