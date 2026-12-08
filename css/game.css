@@ -832,7 +832,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-bg::before{content:'';position:absolute;inset:0;background-image:var(--bg);background-position:center bottom;background-size:cover;background-repeat:no-repeat;opacity:0;transition:opacity .4s}
 .chat-bg.on::before{opacity:.26}
 .chat-head,.chat-body,.chat-opts{position:relative;z-index:1}
-.chat-head{position:relative;z-index:2;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:5px;height:45px;padding:0 var(--gutter);background:var(--card);color:var(--ink);border-bottom:1px solid var(--line-strong)}
+.chat-head{position:relative;z-index:2;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:5px;height:45px;padding:0 var(--gutter);background:var(--card);background:linear-gradient(to bottom,var(--card),color-mix(in srgb,var(--card) 95%,transparent) 26%,color-mix(in srgb,var(--card) 70%,transparent) 69%,transparent);color:var(--ink)}
 .chat-head button{justify-self:start;color:var(--indigo);font-size:13px;min-height:44px;white-space:nowrap}
 .chat-head .ch-ava{display:flex;justify-self:end;grid-area:1 / 3}
 .chat-head .ch-ava .av{width:24px;height:24px;border-color:rgba(245,239,227,.4)}
@@ -886,24 +886,31 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-compose:focus-within{border-color:var(--gold)}
 .act-chip{display:block;width:100%;border:0;background:none;color:var(--emphasis);font-size:15px;line-height:1.5;text-align:left;overflow-wrap:anywhere;padding:8px 16px 0}
 .chat-act textarea{width:100%;min-height:calc(3em + 16px);border:0;background:transparent;padding:8px 16px;font-size:15px;outline:none;line-height:1.5;resize:none;font-family:var(--serif);-webkit-appearance:none}
-.chat-act .go{flex:none;min-width:64px;min-height:44px;border-radius:2px;border:1px solid var(--action);background:var(--action);color:#fff8ed;font-size:14px;letter-spacing:.1em}
-.chat-act .go:active{transform:translateY(1px)}
-.chat-act .go:disabled{background:var(--paper-deep);color:var(--ink-soft);border-color:var(--line-strong)}
-.chat-tools{position:relative;display:flex;gap:10px}
-.chat-tool{flex:1;min-height:44px;border-radius:2px;border:1px solid var(--line-strong);background:var(--paper);font-size:14px;letter-spacing:.14em;text-indent:.14em;color:var(--ink-soft)}
-.chat-tool:hover{border-color:var(--gold)}
-.chat-tool.gift{border-color:var(--line-gold);color:var(--gold)}
-.chat-tool:active{border-color:var(--cinnabar);color:var(--cinnabar)}
+/* 发送才是主操作。妙言与互动是可展开的纸签，结束对话默认退后一层。 */
+.chat-act .go{flex:none;width:auto;min-width:64px;min-height:44px;padding-inline:10px;font-size:14px}
+.chat-tools{position:relative;display:flex;gap:8px}
+.chat-tool{
+  flex:1;min-width:0;min-height:44px;border-radius:2px;border:1px solid var(--line);
+  background:var(--grain),var(--paper);font-size:14px;letter-spacing:.06em;
+  color:var(--ink-soft);padding:4px 3px;
+}
+.chat-tool.gift{background:var(--grain),var(--card);color:var(--ink)}
+.chat-tool:is([aria-expanded=true],:active){border-color:var(--line-gold);color:var(--cinnabar)}
+.chat-tool[aria-expanded=true]{box-shadow:inset 0 -2px var(--cinnabar)}
+.chat-tool:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
+#chatEnd{background:transparent}
 #chatEnd.confirming{border-color:var(--action);background:var(--action);color:#fff8ed}
-.chat-inter{display:none;grid-template-columns:1fr 1fr;gap:8px;align-content:start;height:min(136px,25dvh);overflow-y:auto;overscroll-behavior:contain}
-.chat-inter.on{display:grid;flex:none}
-.chat-opts:has(.chat-inter.on){max-height:calc(100dvh - var(--gbar-h) - 96px - var(--sab));overflow-y:auto;overscroll-behavior:contain}
-.chat-inter .chat-tool{min-height:40px;background:var(--card);letter-spacing:.1em;text-indent:.1em}
 .chat-opts:has(.miao-panel:not([hidden])){overflow:visible}
-.miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:min(100%,244px);padding:7px;border:1px solid var(--line-gold);border-radius:2px;background:var(--card);background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:var(--shadow-flat)}
-.miao-panel .chat-tool{min-height:40px;padding:0;letter-spacing:.04em;text-indent:0}
-.miao-panel .miao-highlight{color:#fff5e6;background:#89473b;border-color:#71372d}
-.miao-panel .miao-highlight:hover,.miao-panel .miao-highlight:active{background:#71372d}
+.miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:min(100%,244px);padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),color-mix(in srgb,var(--card) 97%,transparent);box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
+.inter-panel{inset-inline-start:clamp(0px,calc((100% + 8px) / 3),calc(100% - 244px))}
+.miao-panel .chat-tool{padding:2px;letter-spacing:.04em}
+.miao-panel .miao-highlight{color:var(--cinnabar-deep);background:color-mix(in srgb,var(--paper-deep) 87%,var(--cinnabar));border-color:var(--line)}
+.miao-panel .miao-highlight:active{color:var(--cinnabar);border-color:var(--line-gold)}
+:root[data-theme="dark"] .miao-panel .miao-highlight{color:var(--cinnabar)}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .miao-panel .miao-highlight{color:var(--cinnabar)}
+}
+.chat-menu-empty{grid-column:1/-1;align-self:center;color:var(--ink-soft);text-align:center;font-size:13px}
 .chat-opts .miao-panel[hidden],.chat-opts .miao-retry[hidden],.chat-opts .miao-status[hidden]{display:none}
 .chat-compose:has(.miao-retry:not([hidden])) textarea{padding-inline-end:44px}
 .miao-retry{position:absolute;inset-inline-end:0;bottom:0;width:42px;height:44px;padding:0;border:0;background:transparent;font:21px/1 system-ui;color:var(--gold)}

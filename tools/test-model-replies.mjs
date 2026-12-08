@@ -5,7 +5,7 @@ import test from 'node:test';
 
 function fixture(){
   const events={},nodes=new Map(),get=id=>{
-    if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:id==='#chatMiaoMenu',classList:{add(){},remove(){}}});
+    if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:['#chatMiaoMenu','#chatInter'].includes(id),contains(target){return this===target},setAttribute(k,v){this[k]=v},classList:{add(){},remove(){}}});
     return nodes.get(id);
   };
   const ctx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(type,fn){events[type]=fn},querySelector:get},
@@ -106,7 +106,7 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   const options=[...markup.matchAll(/<button type="button" class="chat-tool([^"]*)" onclick="Game.makeMiaoyan\('([^']+)'\)">/g)];
   assert.deepEqual(options.map(m=>m[2]),['随机','润色','寒暄','附和','阴阳','告退']);
   assert.deepEqual(options.filter(m=>m[1].includes('miao-highlight')).map(m=>m[2]),['随机','润色']);
-  assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button class="go"/);
+  assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button type="button" class="go btn btn-paper"/);
   const css=readFileSync('css/game.css','utf8');
   assert.match(css,/\.miao-panel\{position:absolute;[^}]*bottom:calc\(100%/);
   assert.match(css,/\.miao-retry\{position:absolute;[^}]*background:transparent/);
@@ -114,6 +114,32 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   assert.equal(get('#chatMiaoMenu').hidden,false);
   run('Game.openMiaoyan()');
   assert.equal(get('#chatMiaoMenu').hidden,true);
+});
+
+test('互动与妙言共用贴边菜单，切换、Esc 和点击外部都能关闭',()=>{
+  const {run,get,events}=fixture();
+  run("Game.renderSceneOpts([])");
+  const markup=get('#chatOpts').innerHTML;
+  assert.match(markup,/id="chatInterTrigger" aria-controls="chatInter" aria-expanded="false"[^>]*>互动<\/button><div class="miao-panel inter-panel" id="chatInter"[^>]*hidden/);
+  assert.match(markup,/献艺[\s\S]*对弈[\s\S]*问诊[\s\S]*物品/);
+  assert.match(readFileSync('css/game.css','utf8'),/\.chat-head\{[^}]*linear-gradient\(to bottom/);
+  run("Game.openMiaoyan();Game.toggleInter()");
+  assert.equal(get('#chatMiaoMenu').hidden,true);
+  assert.equal(get('#chatInter').hidden,false);
+  assert.equal(get('#chatInterTrigger')['aria-expanded'],'true');
+  run("Game.chatMenuKey({key:'Escape',preventDefault(){},stopPropagation(){}})");
+  assert.equal(get('#chatInter').hidden,true);
+  run("Game.toggleInter()");
+  events.click({target:get('#chatInput')});
+  assert.equal(get('#chatInter').hidden,true);
+  run("Game.toggleInter(); Game.openGift=()=>{sceneCtx.testGift=true}; Game.interAct('gift')");
+  assert.equal(run('sceneCtx.testGift'),true);
+  assert.equal(get('#chatInter').hidden,true);
+  run("sceneCtx.banquet=true;Game.renderSceneOpts([])");
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/>对弈<|>问诊<|>物品</);
+  run("sceneCtx.banquet=false;sceneCtx.chamber=true;Game.renderSceneOpts([])");
+  assert.match(get('#chatOpts').innerHTML,/>物品</);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/>对弈<|>问诊</);
 });
 
 test('妙言手动生成单条草稿，循环复用同一个态度与上下文',async()=>{
