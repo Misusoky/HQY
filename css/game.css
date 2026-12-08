@@ -99,18 +99,22 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .path-card:focus-visible,.path-back:focus-visible span{outline:2px solid var(--cinnabar);outline-offset:2px}
 
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border-radius:2px;font-size:15px;letter-spacing:.12em;text-indent:.12em;transition:border-color .2s,background .2s,box-shadow .2s,transform .1s}
-.btn-primary{background:var(--action);color:#fff8ed;border:1px solid var(--action)}
+.btn-primary{
+  background:var(--card);
+  background:var(--grain),linear-gradient(165deg,var(--card),color-mix(in srgb,var(--paper-deep) 92%,var(--cinnabar)));
+  color:var(--ink);border:1px solid var(--line-strong)
+}
 .btn-primary :is(em,.em){color:inherit}
-.btn-primary:hover{background:var(--cinnabar-deep);border-color:var(--cinnabar-deep)}
-.btn-primary:active{background:var(--cinnabar-deep);transform:translateY(1px);box-shadow:none}
+.btn-primary:hover:not(:disabled){border-color:var(--gold)}
+.btn-primary:active:not(:disabled){transform:translateY(1px);box-shadow:none}
 .btn-ghost{border:1px solid var(--cinnabar);color:var(--cinnabar)}
 .btn-ghost:hover{background:var(--delta-up)}
 .btn-line{border:1px solid var(--line-strong);color:var(--ink);background:var(--card)}
 .btn-line:hover{border-color:var(--gold)}
 .btn-line:active{transform:translateY(1px);box-shadow:none}
 .btn[disabled]{background:var(--paper-deep);color:var(--ink-soft);border:1px solid var(--line-strong);box-shadow:none}
-/* 笺页：只给单独标记的主操作使用，别给每个 .btn-primary 加纸层。 */
-.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]{
+/* 笺页：仅突出明确的主操作和对话收尾。列表里的普通主按钮仍用平纸。 */
+.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]{
   --button-paper-face:color-mix(in srgb,var(--card) 94%,var(--cinnabar));
   --button-paper-bottom:color-mix(in srgb,var(--paper-deep) 89%,var(--cinnabar));
   --button-paper-edge:color-mix(in srgb,var(--paper-deep) 63%,var(--gold));
@@ -131,27 +135,27 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   --button-paper-seam:color-mix(in srgb,var(--paper-deep) 52%,var(--gold));
 }
 @media (hover:hover){
-  .btn.btn-paper:hover:not(:disabled){border-color:var(--gold)}
+  :is(.btn.btn-paper,.chat-opts>.btn-primary):hover:not(:disabled){border-color:var(--gold)}
 }
-.btn.btn-paper:focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
-:is(.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){
+:is(.btn-primary,.btn.btn-paper,.guide-next,.hospital-action.is-primary):focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
+:is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){
   transform:translate(1px,2px);
   box-shadow:inset 0 1px 3px #32221417,0 1px 2px #32221415;
 }
-.btn.btn-paper:disabled,.studio-entry .studio-effort[aria-pressed=true]:disabled{
+.btn.btn-paper:disabled,.chat-opts>.btn-primary:disabled,.studio-entry .studio-effort[aria-pressed=true]:disabled{
   color:var(--ink-soft);background:var(--paper-deep);border-color:var(--line-strong);
   box-shadow:none;transform:none;
 }
 @media (prefers-reduced-motion:reduce){
-  .btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]{transition:none}
-  :is(.btn.btn-paper,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){transform:none}
+  .btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]{transition:none}
+  :is(.btn.btn-paper,.chat-opts>.btn-primary,.studio-entry .studio-effort[aria-pressed=true]):active:not(:disabled){transform:none}
 }
 /* 开局页绢签保留一道内线。 */
 #screen-start .btn{position:relative;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));color:#33302A;box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
 #screen-start .btn::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid currentColor;opacity:.28}
 #screen-start .btn:active{transform:translateY(1px);box-shadow:none}
 #screen-start .btn:active::before{border-color:rgba(166,58,46,.6)}
-#screen-start .btn-primary{background:var(--action);border-color:#6d2b24;color:#fff5e3}
+#screen-start .btn-primary{border-color:#8b6945;color:#4e3425}
 #screen-start .btn-ghost{border-color:var(--cinnabar);color:var(--cinnabar)}
 #screen-start .btn-line{color:#33302A}
 #screen-start .btn[disabled]{opacity:.5}
@@ -391,7 +395,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .hospital-note strong{color:var(--ink)}
 .hospital-action{width:100%;min-height:44px;padding:8px 12px;margin-top:6px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);text-align:left;color:var(--ink)}
 .hospital-action small{font-size:13px;color:var(--ink-soft)}
-.hospital-action.is-primary{background:var(--action);border-color:var(--action);color:#fff8ed}
+.hospital-action.is-primary{background:var(--grain),var(--paper);border-color:var(--line-strong);color:var(--ink);box-shadow:inset 2px 0 var(--cinnabar)}
 .hospital-action.is-primary small{color:inherit}
 .hospital-action:disabled{background:var(--paper-deep);border-color:var(--line);color:var(--ink-soft)}
 .hospital-record{margin-top:8px}
@@ -459,7 +463,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .guide-kicker{font-family:var(--sans);font-size:11px;color:var(--gold);letter-spacing:.22em;margin-bottom:2px}
 .guide-title{font-size:19px;letter-spacing:.1em;margin-bottom:6px}
 .guide-text{font-size:14px;line-height:1.85;color:var(--ink);white-space:pre-line}
-.guide-next{display:none;width:100%;min-height:42px;margin-top:11px;border:1px solid var(--cinnabar);border-radius:2px;background:var(--action);color:#fff8ed;font-size:14px;letter-spacing:.14em;text-indent:.14em;pointer-events:auto}
+.guide-next{display:none;width:100%;min-height:42px;margin-top:11px;border:1px solid var(--line-strong);border-radius:2px;background:var(--grain),var(--paper);color:var(--ink);font-size:14px;letter-spacing:.14em;text-indent:.14em;pointer-events:auto}
 .guide-skip{position:absolute;top:7px;right:9px;border:0;background:none;color:var(--ink-soft);font-size:11px;letter-spacing:.12em;padding:3px 5px;pointer-events:auto}
 .guide-tip.hint .guide-skip{display:none}
 .guide-tip.has-next .guide-next{display:block}
@@ -578,6 +582,7 @@ body.guide-active #toast{z-index:99}
 .promote-rank em{font-size:19px;font-weight:700;letter-spacing:.08em}
 .rm-ops{display:flex;gap:10px;flex:none}
 .rm-ops .btn{flex:1;min-height:44px;font-size:14px}
+.restmodal:not(#dreamModal) .rm-ops>.btn-primary:only-child{flex:0 1 auto;width:auto;min-width:7em;margin-inline-start:auto;padding-inline:11px}
 .setnav{display:flex;gap:8px;margin:2px 0 14px}
 .setnav button{flex:1;min-height:40px;border-radius:2px;border:1px solid var(--line-strong);background:var(--card);color:var(--ink-soft);font-size:14px;letter-spacing:.08em}
 .setnav button:hover{border-color:var(--gold)}
@@ -899,7 +904,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-tool[aria-expanded=true]{box-shadow:inset 0 -2px var(--cinnabar)}
 .chat-tool:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 #chatEnd{background:transparent}
-#chatEnd.confirming{border-color:var(--action);background:var(--action);color:#fff8ed}
+#chatEnd.confirming{border-color:var(--cinnabar);background:color-mix(in srgb,var(--paper-deep) 86%,var(--cinnabar));color:var(--ink);box-shadow:inset 0 -2px var(--cinnabar)}
 .chat-opts:has(.miao-panel:not([hidden])){overflow:visible}
 .miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:min(100%,244px);padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),color-mix(in srgb,var(--card) 97%,transparent);box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
 .inter-panel{inset-inline-start:clamp(0px,calc((100% + 8px) / 3),calc(100% - 244px))}
@@ -922,6 +927,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 }
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}
+.chat-opts>.btn-primary{width:min(100%,300px);margin:0 auto 4px}
 .chat-tabbar{position:relative;flex:none;z-index:2;height:calc(58px + var(--sab))}
 .chat-tabbar .tab svg{width:21px;height:21px}
 .chat-tabbar .tab{font-size:11px}
