@@ -1560,7 +1560,7 @@ const Game={
       {selector:'#hsMeal',title:'传膳',text:'传膳不消耗精力，能补回气力。吃食也有每旬次数限制。',close:sheetClose},
       {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
       {selector:'#hsCourtyard',title:'庭院',text:'庭院通往小厨房与子女房。宫外也另有回府、市集与寺观，都留待你日后探索。',close:'#placeActs .place-act:last-child'},
-      {selector:'#hsRest',title:'歇下一旬',text:'没有精力时不必硬撑。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
+      {selector:'#hsRest',title:'歇下一旬',text:'往右滑到床榻旁，就能歇下一旬。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与好感也可在此查看。',close:sheetClose},
@@ -1586,6 +1586,10 @@ const Game={
     const btn=$('#guideNext'),info=!!st.info&&!close;
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
     Game._tutorialTarget=Game._tutorialTargetOf(st);
+    if(typeof RoomPan!=='undefined'){
+      if(Game._tutorialTarget==='#hsRest')RoomPan.revealRest();
+      if(st.finish)RoomPan.resetView();
+    }
     Game._tutorialPosition(!Game._tutorialTarget);
     // 面板有 0.28 秒的滑入动画；等它停稳后再量一次位置，
     // 否则手机上高亮框会记住动画途中的坐标，落在“收起”按钮下方。

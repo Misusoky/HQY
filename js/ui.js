@@ -68,10 +68,11 @@ const UI={
     const nav=document.querySelector('#screen-main .tabbar');
     const navTop=nav?nav.getBoundingClientRect().top:ch-66; // 页签实际顶边：随底部安全区浮动
     document.querySelectorAll('#hotspots .hs').forEach(el=>{
-      const px=Math.min(Math.max(ox+parseFloat(el.dataset.x)*dw,58),cw-58);
+      const bed=el.id==='hsRest'&&typeof RoomPan!=='undefined'?RoomPan.restAnchor():null;
+      const px=bed?.x??Math.min(Math.max(ox+parseFloat(el.dataset.x)*dw,58),cw-58);
       const halfH=(el.offsetHeight||54)/2;
       const floor=el.classList.contains('hs-up')?navTop-16-halfH:ch-158; // 标签在上的键须整体停在页签上方
-      const py=Math.min(Math.max(oy+parseFloat(el.dataset.y)*dh,minY),floor);
+      const py=Math.min(Math.max(bed?.y??(oy+parseFloat(el.dataset.y)*dh),minY),floor);
       el.style.left=px+'px';
       el.style.top=py+'px';
     });
