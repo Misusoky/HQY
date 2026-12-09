@@ -1393,8 +1393,9 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   box-shadow:inset 0 1px 5px #56391f60;
 }
 .stitch-frame svg *{pointer-events:none}
-.stitch-guide,.stitch-thread,.stitch-glint,.stitch-tail,.stitch-eye{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.stitch-guide{stroke:#68452d;stroke-width:2.35;stroke-dasharray:4 4;opacity:.86}
+.stitch-lane,.stitch-guide,.stitch-thread,.stitch-glint,.stitch-tail,.stitch-eye{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.stitch-lane{stroke:#9c6846;stroke-width:30;opacity:.15}
+.stitch-guide{stroke:#613b27;stroke-width:3.6;stroke-dasharray:5 5;opacity:.93}
 .stitch-start{fill:#9b672c;stroke:#fff3d9;stroke-width:1.5}
 .stitch-thread{stroke:#963b47;stroke-width:4;filter:drop-shadow(0 1px 1px #48251f66)}
 .stitch-glint{stroke:#efaba0;stroke-width:1.35;stroke-dasharray:2 5;opacity:.94}

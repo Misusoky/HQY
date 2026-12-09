@@ -54,3 +54,15 @@ test('取消正在等待的绣品不会扣料；迟到的回包也不能入库',
   assert.equal(run("craftInventoryCount('素绢')"),2);
   assert.equal(run('state.inventory.length'),1);
 });
+
+test('触屏可在虚线旁一指腹内走针，明显绕远仍会降档',()=>{
+  const wider=tracker(line);
+  line.forEach(p=>wider.contact({x:p.x,y:p.y+16}));
+  assert.ok(wider.result().coverage>=.95);
+  assert.equal(wider.result().penalty,0);
+  const outside=tracker(line);
+  outside.contact(line[0]);
+  line.slice(1).forEach(p=>outside.contact({x:p.x,y:p.y+29}));
+  assert.ok(outside.result().offRatio>.28);
+  assert.equal(outside.result().penalty,1);
+});

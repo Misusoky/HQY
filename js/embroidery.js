@@ -12,7 +12,7 @@ const Embroidery = (() => {
     ['蝶戏花','M154 174 Q94 165 72 136 C52 109 77 83 106 106 Q113 67 91 40 Q143 41 161 92 Q180 51 239 34 Q250 65 221 105 Q253 97 262 122 Q266 151 224 169 Q182 184 167 148 Q156 122 162 104 Q168 86 189 77'],
     ['庭前玉兰','M144 204 C159 186 154 157 140 141 C110 135 86 114 80 84 Q104 88 132 105 Q115 75 125 46 Q148 52 160 85 Q173 52 196 31 Q219 51 198 88 Q229 68 253 76 Q252 114 215 129 Q195 145 165 145 Q186 170 242 185 Q214 207 186 185']
   ].map(([name, d]) => Object.freeze({ name, d })));
-  const step = 3, margin = 12;
+  const step = 3, margin = 18; // 虚线中心两侧留出触屏的指腹容差。
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   function tracker(points) {
     let index, prev, travelled, off, active, join;
@@ -63,6 +63,7 @@ const Embroidery = (() => {
     const done=modal.querySelector('#embroideryDone'), reset=modal.querySelector('#embroideryReset');
     const msg=modal.querySelector('#embroideryHint'), name=modal.querySelector('#embroideryPattern');
     const gameStatus=modal.querySelector('#embroideryStatus');
+    modal.querySelector('#embroideryLane').setAttribute('d',pattern.d);
     guide.setAttribute('d',pattern.d); name.textContent=pattern.name;
     // 提前绘制初始状态，避免与原工坊收起同一帧时跳过渐进。
     void modal.offsetWidth;modal.classList.add('on');
