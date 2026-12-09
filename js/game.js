@@ -1861,11 +1861,11 @@ const Game={
     if(!heqinSecret(state)||state.heqinFinale?.id!=='regicide')return false;
     phase='HEQIN_END';
     const dlg=$('#heqinFinale');
-    if(!dlg.open)dlg.showModal();
+    UI.openNativePopup(dlg);
     return true;
   },
   leaveHeqinFinale(){
-    $('#heqinFinale').close();
+    UI.closeNativePopup($('#heqinFinale'));
     UI.show('#screen-start');
   },
   openChamberScene(){
@@ -2250,7 +2250,7 @@ const Game={
     $('#familyComposeTitle').textContent='致'+person.name;
     const presetStatus=$('#familyPresetStatus');presetStatus.textContent='';presetStatus.hidden=true;
     this.updateFamilyCompose();
-    $('#familyCompose').showModal();
+    UI.openNativePopup($('#familyCompose'));
   },
   clearFamilyLetter(){
     const form=$('#familyComposeForm'),field=form?.elements.letter;
@@ -2328,12 +2328,12 @@ const Game={
       chronicleAdd('家书触犯宫禁，被宫门退回，皇帝亲自召问。');
     }
     syncActionState();
-    modal.close();
+    UI.closeNativePopup(modal);
     UI.renderSheet('亲眷详情',contact,true);
     if(rejected){
       $('#familyNoticeTitle').textContent='御前问罪';
       $('#familyNoticeBody').innerHTML='<p>皇帝当面将退回的家书放在案上。</p><p>「宫门既定家书之例，你为何把宫禁之事写进信里？今日朕亲自问你。此信原封退回，往后再犯，便不能只当家书处置。」</p>';
-      $('#familyNotice').showModal();
+      UI.openNativePopup($('#familyNotice'));
       UI.updateStatusbar();
     }else toast(via==='secret'?'家书已托人私递':'家书已按章递出');
   },

@@ -501,8 +501,6 @@ body.guide-active #toast{z-index:99}
 .restmodal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:var(--scrim);padding:clamp(12px,4vw,32px)}
 .restmodal.on{display:flex}
 @media(prefers-reduced-motion:no-preference){
-  .duty-intro.on{animation:palace-news-veil .22s ease-out both}
-  .duty-intro.on .rm-card{animation:palace-news-open .34s ease-out both}
   #dutyIntro.on .rm-card{animation:duty-council-intro .72s ease-in-out both}
 }
 @keyframes duty-council-intro{0%{opacity:0;transform:translateY(5px)}40%,78%{opacity:1;transform:none}100%{opacity:.55;transform:none}}
@@ -519,16 +517,12 @@ body.guide-active #toast{z-index:99}
 #palaceNewsModal .rm-card{isolation:isolate;background:var(--card);max-width:420px}
 #palaceNewsModal .rm-card::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border:1px solid transparent;
   border-image:url('../assets/ui/palace-news-paper.svg') 101 99 60 66 fill / 34px 33px 19px 21px / 0 stretch}
-#palaceNewsModal.on{animation:palace-news-veil .20s ease-out both}
-#palaceNewsModal.on .rm-card{transform-origin:50% 36%;animation:palace-news-open .36s cubic-bezier(.22,.72,.25,1) both}
 #palaceNewsModal.on #palaceNewsBody>.sec{animation:palace-news-section .27s ease-out both;animation-delay:.09s}
 #palaceNewsModal.on #palaceNewsBody>.sec:nth-child(2){animation-delay:.14s}
 #palaceNewsModal.on #palaceNewsBody>.sec:nth-child(3){animation-delay:.19s}
-@keyframes palace-news-veil{from{opacity:0}to{opacity:1}}
-@keyframes palace-news-open{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes palace-news-section{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){
-  #palaceNewsModal.on,#palaceNewsModal.on .rm-card,#palaceNewsModal.on #palaceNewsBody>.sec{animation:none}
+  #palaceNewsModal.on #palaceNewsBody>.sec{animation:none}
 }
 #palaceNewsBody{font-size:14px;color:var(--ink)}
 #palaceNewsBody ul{margin:0;padding:0;list-style:none}
@@ -902,7 +896,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-tool:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 #chatEnd{background:transparent}
 #chatEnd.confirming{border-color:var(--cinnabar);background:color-mix(in srgb,var(--paper-deep) 86%,var(--cinnabar));color:var(--ink);box-shadow:inset 0 -2px var(--cinnabar)}
-.chat-opts:has(.miao-panel:not([hidden])){overflow:visible}
+.chat-opts:has(.miao-panel){overflow:visible}
 .miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:min(100%,244px);padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),color-mix(in srgb,var(--card) 97%,transparent);box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
 .inter-panel{inset-inline-start:clamp(0px,calc((100% + 8px) / 3),calc(100% - 244px))}
 .miao-panel .chat-tool{padding:2px;letter-spacing:.04em}
@@ -913,15 +907,11 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
   :root:not([data-theme="light"]) .miao-panel .miao-highlight{color:var(--cinnabar)}
 }
 .chat-menu-empty{grid-column:1/-1;align-self:center;color:var(--ink-soft);text-align:center;font-size:13px}
-.chat-opts .miao-panel[hidden],.chat-opts .miao-retry[hidden],.chat-opts .miao-status[hidden]{display:none}
+.chat-opts .miao-retry[hidden],.chat-opts .miao-status[hidden]{display:none}
 .chat-compose:has(.miao-retry:not([hidden])) textarea{padding-inline-end:44px}
 .miao-retry{position:absolute;inset-inline-end:0;bottom:0;width:42px;height:44px;padding:0;border:0;background:transparent;font:21px/1 system-ui;color:var(--gold)}
 .miao-retry:disabled{opacity:.6}
 .miao-status{font-size:12px;color:var(--ink-soft)}
-@keyframes miao-menu-open{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:no-preference){
-  .miao-panel:not([hidden]){animation:miao-menu-open .18s ease-out both}
-}
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}
 .chat-opts>.btn-primary{width:min(100%,300px);margin:0 auto 4px}
@@ -1265,3 +1255,100 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 
 /* 宫务·宴席的未读标记，与标签同行。 */
 .festival-unread{display:inline-block;width:6px;height:6px;margin-inline-start:4px;border-radius:50%;background:var(--cinnabar);vertical-align:.15em}
+
+/* 浮层：收起时只保留退场画面，不拦下一次点击；不延迟剧情或关闭回调。 */
+:root{
+  --popup-in:.22s;
+  --popup-out:.15s;
+  --popup-ease:cubic-bezier(.22,.72,.27,1);
+}
+:where(.restmodal,.guide-tip,.guide-spotlight,.sheet,.miao-panel){
+  --popup-duration:var(--popup-out);
+}
+:where(.restmodal.on,.guide-tip.on,.guide-spotlight.on,.sheet.on,.miao-panel:not([hidden])){
+  --popup-duration:var(--popup-in);
+}
+:is(.restmodal,.guide-tip,.guide-spotlight,.sheet,.chat-opts .miao-panel){
+  opacity:0;
+  visibility:hidden;
+  transition:opacity var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
+}
+.restmodal{display:flex}
+:is(.guide-tip,.guide-spotlight){display:block}
+:is(.restmodal.on,.guide-tip.on,.guide-spotlight.on,.sheet.on,.chat-opts .miao-panel:not([hidden])){
+  opacity:1;
+  visibility:visible;
+  transition-delay:0s;
+}
+:is(.restmodal:not(.on),.guide-tip:not(.on),.sheet:not(.on),.miao-panel[hidden]){
+  interactivity:inert;
+  pointer-events:none;
+}
+.guide-tip:not(.on) :is(.guide-next,.guide-skip){pointer-events:none}
+.restmodal>.rm-card{
+  transform:translateY(7px);
+  transition:transform var(--popup-duration) var(--popup-ease);
+}
+.restmodal.on>.rm-card{transform:none}
+.sheet{
+  transform:translateY(14px);
+  transition:opacity var(--popup-duration) var(--popup-ease),
+    transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
+}
+.sheet.on{transform:none;transition-delay:0s}
+.scrim{transition:opacity var(--popup-out) var(--popup-ease)}
+.scrim.on{transition-duration:var(--popup-in)}
+.chat-opts .miao-panel{
+  transform:translateY(4px);
+  transition:opacity var(--popup-duration) var(--popup-ease),
+    transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
+}
+.chat-opts .miao-panel:not([hidden]){transform:none;transition-delay:0s}
+
+/* 保留原生 dialog / Esc / 表单关闭语义；只有画面暂留于顶层。 */
+@supports (transition-behavior:allow-discrete) and (overlay:auto){
+  .rules-dialog{
+    opacity:0;
+    transform:translateY(7px);
+    pointer-events:none;
+    transition:opacity var(--popup-out) var(--popup-ease),
+      transform var(--popup-out) var(--popup-ease),
+      display var(--popup-out) allow-discrete,overlay var(--popup-out) allow-discrete;
+  }
+  .rules-dialog[open]{
+    opacity:1;
+    transform:none;
+    pointer-events:auto;
+    transition-duration:var(--popup-in);
+  }
+  .rules-dialog::backdrop{
+    opacity:0;
+    pointer-events:none;
+    transition:opacity var(--popup-out) var(--popup-ease),
+      display var(--popup-out) allow-discrete,overlay var(--popup-out) allow-discrete;
+  }
+  .rules-dialog[open]::backdrop{
+    opacity:1;
+    pointer-events:auto;
+    transition-duration:var(--popup-in);
+  }
+  @starting-style{
+    .rules-dialog[open]{opacity:0;transform:translateY(7px)}
+    .rules-dialog[open]::backdrop{opacity:0}
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  :root{--popup-in:0s;--popup-out:0s}
+  :is(.toast,.deltas){transition:none}
+}
+
+@supports not ((transition-behavior:allow-discrete) and (overlay:auto)){
+  .rules-dialog[open]{animation:popup-native-in var(--popup-in) var(--popup-ease) both}
+  .rules-dialog[open]::backdrop{animation:popup-veil-in var(--popup-in) var(--popup-ease) both}
+  .rules-dialog[open].popup-leaving{pointer-events:none;animation:popup-native-out var(--popup-out) var(--popup-ease) both}
+  .rules-dialog[open].popup-leaving::backdrop{pointer-events:none;animation:popup-veil-out var(--popup-out) var(--popup-ease) both}
+}
+@keyframes popup-native-in{from{opacity:0;transform:translateY(7px)}}
+@keyframes popup-native-out{to{opacity:0;transform:translateY(7px)}}
+@keyframes popup-veil-in{from{opacity:0}}
+@keyframes popup-veil-out{to{opacity:0}}

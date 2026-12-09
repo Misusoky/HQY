@@ -260,7 +260,7 @@
       <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
       <div role="status" id="familyComposeStatus"></div>
     </div>
-    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="document.getElementById('familyCompose').close()">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('familyCompose'))">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
   </form>
 </dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->

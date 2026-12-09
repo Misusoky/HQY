@@ -1819,6 +1819,40 @@ const UI={
   ruleInfoButton(kind,label){
     return `<button type="button" class="rule-info" aria-label="${label}" aria-haspopup="dialog" onclick="UI.showRules('${kind}')"><span aria-hidden="true">i</span></button>`;
   },
+  // Older WebKit has no CSS overlay transition. Keep the native top layer
+  // alive during its brief fade instead of replacing focus/keyboard behavior.
+  nativePopupTransition(){
+    return !globalThis.CSS||(CSS.supports('transition-behavior:allow-discrete')&&CSS.supports('overlay:auto'));
+  },
+  openNativePopup(dialog){
+    if(!this.nativePopupTransition()&&!dialog._popupHandlers){
+      dialog._popupHandlers=true;
+      dialog.addEventListener('cancel',event=>{
+        if(event.defaultPrevented)return;
+        event.preventDefault();UI.closeNativePopup(dialog);
+      });
+      dialog.addEventListener('submit',event=>{
+        const form=event.target;
+        if(event.defaultPrevented||(event.submitter?.getAttribute('formmethod')||form.method)?.toLowerCase()!=='dialog')return;
+        event.preventDefault();UI.closeNativePopup(dialog,event.submitter?.value||'');
+      });
+    }
+    if(!dialog.open)dialog.showModal();
+  },
+  closeNativePopup(dialog,value){
+    if(!dialog.open||dialog.classList.contains('popup-leaving'))return;
+    const close=()=>{
+      dialog.classList.remove('popup-leaving');
+      dialog.inert=false;
+      if(dialog.open)value===undefined?dialog.close():dialog.close(value);
+    };
+    if(this.nativePopupTransition()||globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches){
+      close();return;
+    }
+    dialog.classList.add('popup-leaving');
+    dialog.inert=true;
+    setTimeout(close,150);
+  },
   showRules(kind){
     const dialog=$('#rulesDialog');
     if(dialog.open)return;
@@ -1827,7 +1861,7 @@ const UI={
     const body=$('#rulesDialogBody');
     body.innerHTML=faction?this.sheetFactionRules():this.constitutionRules();
     body.scrollTop=0;
-    dialog.showModal();
+    this.openNativePopup(dialog);
   },
   constitutionRules(){
     const p=state.protagonist,qi=Number(p.attributes?.体质)||0,base=Number(p.constitutionBase)||0;
