@@ -6950,23 +6950,24 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const L=libState();
     if(L.lastSearchTurn===state.turn){toast('本旬已翻过书目了，下旬再来');return}
-    const pool=L.present.filter(id=>!L.revealed.includes(id));
+    const pool=libUnseenBooks(L);
     if(!pool.length){toast('阁中书目你已尽数翻见');return}
     if((state.energy??0)<5){toast('精力不足，先歇一歇');return}
     state.energy=Math.max(0,Math.round(state.energy-5));
     L.lastSearchTurn=state.turn;
-    const b=libBook(pool[Math.floor(Math.random()*pool.length)]);
-    L.revealed.push(b.id);
+    const b=pool[Math.floor(Math.random()*pool.length)],classic=!!b.category;
+    (classic?L.classicsRevealed:L.revealed).push(b.id);
     const flavor=[
       `你在书架间翻检良久，尘灰簌簌，终于抽出一册${b.name}——${b.desc}`,
       `管书的女官捧来一函，解开缠绳，是${b.name}。${b.desc}`,
       `你从架顶够下一册${b.name}，扉页有前人圈点。${b.desc}`
-    ][Math.floor(Math.random()*3)]+' 书仍留在阁中：可借阅持归、花银抄录，或在阁内研读。';
+    ][Math.floor(Math.random()*3)]+(classic?' 此册只在阁内研读。':' 书仍留在阁中：可借阅持归、花银抄录，或在阁内研读。');
     history.push({turn:state.turn,focus:'藏书阁寻书',choice:'',narrative:flavor,log:`寻得${b.name}`});
     logXunAction('藏书阁寻书');
     syncActionState();UI.updateStatusbar();
-    UI.renderSheet('藏书阁'); // 面板留在身后，弹窗关掉即见新书与借阅/抄录/研读按钮
-    UI.actResult('藏书阁寻书',flavor,[`寻得 ${b.name}（${b.cat}·${LIB_TIERS[b.tier]}）`,'书在阁中：下一步可借阅／抄录／研读']);
+    UI.renderSheet('藏书阁',null,true);
+    UI.actResult('藏书阁寻书',flavor,classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
+      [`寻得 ${b.name}（${b.cat}·${LIB_TIERS[b.tier]}）`,'书在阁中：下一步可借阅／抄录／研读']);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   libBorrow(id){ // 借阅：蒙学、进阶可借一册，旬末自动归还
@@ -7009,14 +7010,14 @@ const Game={
   libReadClassic(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const book=LIB_CLASSICS.find(b=>b.id===id),L=libState();
-    if(!book||L.classicsRead.includes(id)||L.lastReadTurn===state.turn||state.energy<LIB_CLASSIC_COST)return;
+    if(!book||!L.classicsRevealed.includes(id)||L.classicsRead.includes(id)||L.lastReadTurn===state.turn||state.energy<LIB_CLASSIC_COST)return;
     ensureXunBook();
     state.energy-=LIB_CLASSIC_COST;
     L.classicsRead.push(id);L.lastReadTurn=state.turn;
     const gain=addWisdom(state,LIB_CLASSIC_WISDOM);
     logXunAction('阅览《'+book.name+'》');
     syncActionState();UI.updateStatusbar();UI.renderSheet('藏书阁',null,true);
-    UI.actResult('阅览 · '+book.name,book.desc,gain?[`慧心 +${gain}`]:[]);
+    UI.actResult('研读 · '+book.name,book.desc,gain?[`慧心 +${gain}`]:[]);
   },
   libRead(id){ // 研读：耗10精力，每旬一次。未习→依书册入门；过百→唯孤本研读+1；已习未过百→书只助修习
     if(!state||!state.protagonist){toast('尚未开局');return}

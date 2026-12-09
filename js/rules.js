@@ -6829,12 +6829,19 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
   L.revealed=Array.isArray(L.revealed)?L.revealed:[];
   L.owned=Array.isArray(L.owned)?L.owned:[];
   L.classicsRead=Array.isArray(L.classicsRead)?[...new Set(L.classicsRead.filter(id=>LIB_CLASSICS.some(b=>b.id===id)))]:[];
+  // 先前已读的经典视为已翻见，保留成绩，不要求旧档重解锁。
+  L.classicsRevealed=[...new Set([...(Array.isArray(L.classicsRevealed)?L.classicsRevealed:[]),...L.classicsRead])]
+    .filter(id=>LIB_CLASSICS.some(book=>book.id===id));
   if(typeof L.borrowed!=='string')L.borrowed=null;
   if(L.borrowed&&!L.present.includes(L.borrowed))L.borrowed=null;
   if('desk' in L)delete L.desk; // 旧档的「案头」已并入「手头有书」：抄录到手即可修习，不再单设案头
   if(typeof L.lastSearchTurn!=='number')L.lastSearchTurn=-1;
   if(typeof L.lastReadTurn!=='number')L.lastReadTurn=-1;
   return L;
+}
+function libUnseenBooks(L){
+  return L.present.filter(id=>!L.revealed.includes(id)).map(libBook).filter(Boolean)
+    .concat(LIB_CLASSICS.filter(book=>!L.classicsRevealed.includes(book.id)));
 }
 function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）→ 返回该书册：抄到手就算在侧，不必再备案头
   const L=libState(s);if(!L)return null;

@@ -1226,18 +1226,19 @@ const UI={
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const searched=L.lastSearchTurn===state.turn;
     const readDone=L.lastReadTurn===state.turn;
-    const unseen=L.present.length-L.revealed.length;
+    const unseen=libUnseenBooks(L).length;
+    const classicsVisible=LIB_CLASSICS.filter(book=>L.classicsRevealed.includes(book.id));
     const tierQ=t=>['','q-rough','q-fine','q-rare'][t]||'q-normal';
     const mini=(label,onclick,dis,on)=>`<button class="minibtn${on?' on':''}"${dis?' disabled':''} onclick="${onclick}">${label}</button>`;
     const classics=`<details class="libgroup"${libOpen['经史子集']?' open':''} ontoggle="UI.libToggle('经史子集',this.open)">
-      <summary><span class="lg-name">经史子集</span><span class="lg-count">${LIB_CLASSICS.length} 部</span><span class="lg-meta">已读 ${L.classicsRead.length}</span></summary>
-      ${LIB_CLASSICS.map(book=>{
+      <summary><span class="lg-name">经史子集</span><span class="lg-count">${classicsVisible.length} 部</span><span class="lg-meta">已读 ${L.classicsRead.length}</span></summary>
+      ${classicsVisible.length?classicsVisible.map(book=>{
         const read=L.classicsRead.includes(book.id);
         return `<div class="librow"><span class="lr-name">${esc(book.name)} <span class="qbadge q-normal">${esc(book.category)}</span></span>
-          <span class="lr-state">${read?'已读':'阁内阅览 · 慧心 +'+LIB_CLASSIC_WISDOM}</span>
-          <span class="lr-act">${mini(read?'已读':`阅览 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||readDone||energy<LIB_CLASSIC_COST)}</span>
+          <span class="lr-state">${read?'已读':'阁内研读 · 慧心 +'+LIB_CLASSIC_WISDOM}</span>
+          <span class="lr-act">${mini(read?'已读':`研读 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||readDone||energy<LIB_CLASSIC_COST)}</span>
           <span class="lr-desc">${esc(book.desc)}</span></div>`;
-      }).join('')}</details>`;
+      }).join(''):'<div class="sheet-note">尚未翻见经史子集。</div>'}</details>`;
     const held=[];
     if(L.borrowed){const b=libBook(L.borrowed);if(b)held.push({b,tag:'借阅中 · 旬末归还'})}
     const heldHtml=held.length?`<div class="sec"><div class="sec-cap">手头谱册</div>`+held.map(({b,tag})=>
@@ -1288,13 +1289,14 @@ const UI={
         </div>
         <div class="sheet-note" style="margin:0">${unseen>0?`尚有 ${unseen} 部未翻见。`:'书目已翻遍。'}</div>
       </div>
-      ${formulas.length?`<div class="sec"><div class="sec-cap">藏书夹页</div>${formulas.map(f=>
-        `<div class="librow"><span class="lr-name">${f.title}</span>
-          <span class="lr-state">${f.products.map(p=>p.name).join('、')}</span>
-          <span class="lr-desc">用料：${f.material}（宫外黑市）</span></div>`).join('')}</div>`:''}
-      ${classics}
       ${heldHtml}
-      ${groupHtml?`<div class="sec"><div class="sec-cap">已翻见的谱册（${L.revealed.length} 部）</div>${groupHtml}</div>`:'<div class="sec"><div class="sheet-note">尚未翻见谱册。先翻一翻书目。</div></div>'}`;
+      <div class="sec"><div class="sec-cap">已翻见的书目（${L.revealed.length+classicsVisible.length} 部）</div>
+        ${groupHtml}${classics}</div>
+      ${formulas.length?`<details class="libgroup"${libOpen['藏书夹页']?' open':''} ontoggle="UI.libToggle('藏书夹页',this.open)">
+        <summary><span class="lg-name">藏书夹页</span><span class="lg-count">${formulas.length} 篇</span></summary>
+        ${formulas.map(f=>`<div class="librow"><span class="lr-name">${f.title}</span>
+          <span class="lr-state">${f.products.map(p=>p.name).join('、')}</span>
+          <span class="lr-desc">用料：${f.material}（宫外黑市）</span></div>`).join('')}</details>`:''}`;
   },
   /* 墨妙斋：写字作画（前端自结，不走模型） */
   sheetStudio(){

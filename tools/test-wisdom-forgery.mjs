@@ -28,13 +28,19 @@ test('每门分别累计实练的 20 点；开局点数不算，同一门别名�
  assert.equal(run("recordWisdomPractice(state,'书',37,34)"),0);
  assert.equal(run("state.wisdomPractice['书']"),0);
 });
-test('经史子集逐册阅览加慧心，借阅抄录和同旬研读口径不变，重进默认折叠',()=>{
+test('翻阅才解锁经史子集，与谱册共用一次研读，夹页折叠在最下面',()=>{
  const {run}=fixture();
- run("state.library={present:['s1'],revealed:['s1'],owned:['s1']}");
- assert.match(run('UI.sheetLibrary()'),/经史子集/);
- assert.doesNotMatch(run('UI.sheetLibrary()'),/<details class="libgroup" open/);
- run("libOpen['经史子集']=true;libOpen.书=true;Game.libReadClassic('lunyu');Game.libReadClassic('mengzi')");
- assert.equal(run('state.energy'),90);
+ run("state.library={present:['s1'],revealed:['s1'],owned:['s1']};hiddenFormulaKnown=()=>true");
+ const start=run('UI.sheetLibrary()');
+ assert.ok(start.indexOf('已翻见的书目')<start.indexOf('经史子集')&&start.indexOf('经史子集')<start.indexOf('藏书夹页'));
+ assert.doesNotMatch(start,/论语|<details class="libgroup" open/);
+ run("Game.libReadClassic('lunyu')");
+ assert.equal(run('state.energy'),100);
+ run("Math.random=()=>0.24;Game.libSearch();Game.libSearch()");
+ assert.equal(run("JSON.stringify(libState().classicsRevealed)"),'["lunyu"]');
+ assert.equal(run('state.energy'),95);
+ run("libState().classicsRevealed.push('mengzi');libOpen['经史子集']=true;libOpen.书=true;Game.libReadClassic('lunyu');Game.libReadClassic('mengzi');Game.libRead('s1')");
+ assert.equal(run('state.energy'),85);
  assert.equal(run('wisdomOf(state)'),65);
  assert.equal(run("JSON.stringify(libState().classicsRead)"),'["lunyu"]');
  assert.match(run('UI.sheetLibrary()'),/<details class="libgroup" open/);
@@ -42,6 +48,13 @@ test('经史子集逐册阅览加慧心，借阅抄录和同旬研读口径不�
  assert.doesNotMatch(run('UI.sheetLibrary()'),/<details class="libgroup" open/);
  assert.equal(run('wisdomOf(state)'),65);
  assert.equal(run('state.wisdomPractice'),undefined);
+});
+test('旧档已读经典不丢；没读也没翻见的书不自动入目录',()=>{
+ const {run}=fixture();
+ run("state.library={classicsRead:['daxue']};libState()");
+ assert.equal(run("JSON.stringify(libState().classicsRevealed)"),'["daxue"]');
+ assert.equal(run("libUnseenBooks(libState()).some(x=>x.id==='daxue')"),false);
+ assert.equal(run("libUnseenBooks(libState()).some(x=>x.id==='lunyu')"),true);
 });
 test('6 两和 16 两谱册区间不重叠，优先用最好的一本；厨艺也按同样的值',()=>{
  const {run}=fixture();
