@@ -10,7 +10,7 @@ function fixture(){
  run(`state={turn:33,time:{year:2,month:9,xun:'上旬'},energy:100,npcs:{皇帝:{name:'皇帝',rank:'皇帝'},王贵妃:{name:'王贵妃',rank:'贵妃'}},relationships:{},
   protagonist:{rank:'皇后'},inventory:[{name:'栖鹤寒香品',category:'香',count:2}],pending:[],plots:[]};
   const item=state.inventory[0];sceneCtx={who:'皇帝',lines:[],gifts:[]};var notices=[];
-  Game.bubble=(_k,_n,t)=>notices.push(t);syncActionState=()=>{};UI.updateStatusbar=()=>{};logXunAction=()=>{};
+  Game.bubble=(_k,_n,t)=>notices.push(t);syncActionState=()=>{};UI.updateStatusbar=()=>{};UI.flashDeltas=()=>{};logXunAction=()=>{};
   const audit=p=>{const rows=Game.sceneItemReviewRows(sceneCtx);
      return Game.settleSceneItemReview(p,sceneCtx,Game.sceneItemCandidates(sceneCtx,rows),rows);};
  `);
@@ -86,4 +86,51 @@ test('新合的香可由明确的近期指代定位，泛说一盒香不猜物�
  assert.equal(run('item.count'),2);
  run(`sceneCtx.lines[0].text='这盒是上旬亲手合的香。';audit({});`);
  assert.equal(run('item.count'),1);
+});
+
+test('马贵人收香篆与许诺木片独立结算：快进赠礼 +2、拒绝虚构玩家任务、回礼只到账一次',()=>{
+ const run=fixture();
+ run(`state.fastPace=true;state.protagonist.attributes={体质:60};
+  state.npcs['马常在']={name:'马常在',realName:'马红绡',rank:'正五品·贵人',lifeArc:{rankChanged:true},known:true};
+  state.relationships['马常在']={type:'好感',value:20};
+  Object.assign(item,{name:'云岫香篆',count:1});sceneCtx.who='马常在';
+  sceneCtx.lines=[
+   {who:'me',text:'给你拿去用的。莫嫌弃。'},
+   {who:'npc',name:'马贵人',text:'（她接了香篆，在手里掂了掂）娘娘赏的，我哪敢嫌。只是白拿人的东西，我心里不踏实。回头我磨块好木片，给娘娘送去。'},
+   {who:'me',text:'那本宫便等着你的木片。'},
+   {who:'npc',name:'马贵人',text:'（她笑出声，把香篆揣进袖里）木片磨得糙，娘娘别嫌。'}
+  ];
+  const stale={t:'香篆赠马贵人',dialogueTask:{actor:'player',npc:'马常在'},work:{next:'已收下，无需再送'}};
+  state.pending=[stale];
+  const review=Game.dialogueReviewRows(sceneCtx);
+  const fp={taskUpdates:[{op:'add',topic:'香篆赠马贵人',actor:'player',npc:'马常在',next:'已收下，无需再送',
+    source:'say',speaker:'马贵人',quote:'娘娘赏的，我哪敢嫌。'}]};
+  audit(fp);Game.dialogueTaskResult(fp,[],'',sceneCtx,{review});audit(fp);Game.dialogueTaskResult(fp,[],'',sceneCtx,{review});
+ `);
+ assert.equal(run('state.inventory.includes(item)'),false);
+ assert.equal(run("relNumOf('马常在')"),22);
+ assert.match(run('notices.join("；")'),/赠礼.*香篆.*好感 \+2/);
+ assert.equal(run('state.pending.length'),1);
+ assert.equal(run('state.pending[0].dialogueGift.direction'),'receive');
+ assert.equal(run('state.pending[0].work.due'),34);
+ run('state.turn=34;dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
+ assert.equal(run("state.inventory.find(i=>i.name==='木片').count"),1);
+ assert.equal(run('state.pending.length'),0);
+});
+test('几轮之后由同一人明确把那盒香退还，不扣物也不当礼',()=>{
+ const run=fixture();
+ run(`sceneCtx.lines=[{who:'me',text:'这盒栖鹤寒香品送给陛下。'},
+  {who:'npc',name:'皇帝',text:'（将栖鹤寒香品收进袖中）'}, {who:'me',text:'已经晚了。'},
+  {who:'npc',name:'皇帝',text:'去看看外面可有雨。'}, {who:'narr',text:'外头灯灭了。'},
+  {who:'npc',name:'皇帝',text:'（又把那盒香递回你手上）'}];audit({});`);
+ assert.equal(run('item.count'),2);
+ assert.equal(run('notices.length'),0);
+});
+test('快进结算卡显示入账差额而非模型原数，保留物品份数和封顶实际值',()=>{
+ const run=fixture();
+ run(`state.fastPace=true;state.relationships['王贵妃']={type:'好感',value:92};
+  state.protagonist.attributes={忌惮:98};state.protagonist.silver=70;state.protagonist.skills={琴:21};
+  const old=statSnapshot();relSetNum('王贵妃',100);state.protagonist.attributes.忌惮=99;state.protagonist.skills.琴=25;
+  const ch=settledPaceChanges(['王贵妃 好感 +4','忌惮 +2','琴 +2','银两 +2','松烟墨 +1 份'],old);`);
+ assert.equal(run('ch.join("/")'),'王贵妃 好感 +8/忌惮 +1/琴 +4/松烟墨 +1 份');
 });
