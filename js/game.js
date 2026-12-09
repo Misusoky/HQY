@@ -1803,7 +1803,7 @@ const Game={
       toast(`已装潢「${room.name}」，银两 -${room.cost}`,3000);
     }
     d.current=id;
-    syncActionState();applyDecor();UI.updateStatusbar();UI.renderSheet('宫务');
+    syncActionState();applyDecor();RoomPan.sync(id);UI.updateStatusbar();UI.renderSheet('宫务');
   },
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3603,7 +3603,7 @@ const Game={
       return;
     }
     const el=document.querySelector('.homebg');if(!el)return;
-    el.style.backgroundImage=`url(${this.sceneBgFile(where)})`;
+    RoomPan.main();el.style.backgroundImage=`url(${this.sceneBgFile(where)})`;
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;

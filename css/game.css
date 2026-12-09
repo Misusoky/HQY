@@ -708,6 +708,36 @@ body.guide-active #toast{z-index:99}
 /* 房间图占满全屏，锚定底部（顶部可裁），热区按同一裁剪框换算坐标 */
 .homebg{position:absolute;inset:0;z-index:0;background:url(../assets/rooms/suju.jpg) center bottom/cover no-repeat #d8cdb8}
 .homebg::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(30,25,18,.10),rgba(30,25,18,0) 18%,rgba(30,25,18,0) 72%,rgba(30,25,18,.22))}
+/* 背景各占一屏；顶栏、底栏和场景遮罩不参与横移。 */
+.home-pan{
+  position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;
+  overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;touch-action:pan-x;
+}
+.home-pan::-webkit-scrollbar{display:none}
+.home-pan:focus-visible{outline:2px solid #ad9065;outline-offset:-2px}
+.home-room-page{position:relative;flex:0 0 100%;height:100%;scroll-snap-align:start;scroll-snap-stop:always}
+.home-annex-art{position:absolute;inset:0;background:url(../assets/rooms/annex/suju.webp) center bottom/cover no-repeat #d8cdb8}
+.home-annex-art::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,#3d2b23a0 0,transparent 14px),
+    linear-gradient(180deg,#1e191a19,transparent 18% 72%,#1e191a38);
+}
+.home-pan-arrow{
+  position:absolute;z-index:5;top:max(calc(var(--gbar-h,55px) + 14px),24%);right:7px;left:auto;
+  min-height:45px;min-width:47px;display:flex;gap:4px;align-items:center;justify-content:center;
+  background:linear-gradient(150deg,#f0e4c9ec,#d6b991ec);color:#4d362b;
+  border:1px solid #ae8b65;border-radius:3px;box-shadow:0 2px 7px #2a1c1250,inset 0 0 0 2px #fff4dc5c;
+  padding:0 7px;cursor:pointer;touch-action:manipulation;
+}
+.home-pan-arrow.back{left:7px;right:auto;flex-direction:row-reverse}
+.home-pan-arrow i{font:25px/1 system-ui,sans-serif}
+.home-pan-arrow.back i{transform:scaleX(-1)}
+.home-pan-arrow:focus-visible{outline:2px solid #fce5a4;outline-offset:2px}
+.home-pan-position{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#screen-main.opening-story .home-pan-arrow{visibility:hidden}
+#screen-main.opening-story .home-pan,.home-pan:has(.hotspots.sleeping){overflow-x:hidden}
+#screen-main:has(.hotspots.sleeping) .home-pan-arrow{pointer-events:none;visibility:hidden}
 /* 顶栏：时间盒 + 位份/银两/积分 */
 /* 常驻顶栏：所在、位份、精力、银两、积分（住处／宫城图／场景页／对话共用） */
 #globalbar{position:fixed;top:0;left:0;right:0;z-index:66;display:none;align-items:center;gap:6px;width:var(--stage);margin-inline:auto;background:var(--chrome);color:var(--chrome-ink);padding:var(--sat) 8px 0;border-bottom:1px solid #8f7355}
