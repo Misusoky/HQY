@@ -441,7 +441,7 @@ function buildSettleMessages(userMsg){
 /* 对话和互动共用本场信息、气泡格式与接话规则，各自说明哪些结果要当场记账。 */
 const SCENE_RULES=[
 NO_DIALOGUE_TICS,
-'你是文字游戏《带着系统去宫斗》的主持人，现在只演场上人物对玩家这一步的反应。只输出 JSON。',
+'你是文字游戏《红墙引》的主持人，现在只演场上人物对玩家这一步的反应。只输出 JSON。',
 '【文风】严格按上文《叙事文风》写，尤其「去 AI 味」与「对话气泡」两节；只写场上人物的话与关键动作，谁开口就写谁。',
 '【性情】本场信息里 npc.act 是此人的说话方式、惯用手段与雷区，照它写：人物的性情从她怎么称呼对方、答得多直、愿意说哪一部分、有什么取舍里体现。同一句话落在不同性情的人身上，反应应当不同。性情还须与交情合力：骄矜、孤傲、清傲、好胜的人对生人与低位者是打量、居高临下、不给台阶，对知己才卸三分锋芒；温厚、柔婉者拒绝人也留余地；结怨者连客气都省。好感越低，同一句话越冷、越硬、越短；傲不是失礼的借口，位份礼数在，但分寸之内句句带刺。',
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"对方称谓","speakers":["本轮开口的人，按开口顺序"],"parts":[{"who":"本轮开口的人","type":"act","text":"对方的动作神态"},{"who":"本轮开口的人","type":"say","text":"对方原话，不带引号"}],"ledger":["本场已确认、已有结论的事"],"where":"","when":""},"options":[{"id":"a","segments":[{"type":"act","text":"动作"},{"type":"say","text":"主控原话"}],"stance":"态度","evidence":["本轮原文"]},{"id":"b","segments":[{"type":"act","text":"动作"},{"type":"say","text":"主控原话"}],"stance":"态度","evidence":["本轮原文"]}]}　先写 speakers 定人，再写 parts：每段 act/say 都带 who，who 在 text 之前；narr 不写 who。scene.when/where 没变时不填，示例空值不是要显示的标头。scene.state 只写 "ongoing"，不要写 "wrap" 或 "resolve"。',
