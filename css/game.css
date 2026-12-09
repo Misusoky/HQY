@@ -1185,6 +1185,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   min-height:62px;font-size:16px;padding:8px 10px;
 }
 .paper-workbench .craftsum{border:0;background:none;padding:0 0 0 9px;border-inline-start:2px solid var(--line-strong);font-size:13px}
+.workshop-draft-compose{position:relative}
+.workshop-draft-compose:has(.miao-retry:not([hidden])) textarea{padding-inline-end:44px}
+.workshop-draft-compose .miao-retry[hidden],.workshop-draft-tools [hidden]{display:none}
+.workshop-draft-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.workshop-draft-tools .chat-tool{min-height:44px}
+.workshop-draft-tools .craftcount{margin:0 0 0 auto}
 .paper-workbench .studio-foot{margin-bottom:14px}
 .paper-workbench .craft-formulas{margin:14px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 

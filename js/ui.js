@@ -1323,6 +1323,7 @@ const UI={
       <section class="studio-section studio-inscription">
         <div class="studio-section-head"><label for="studioTitle">题款</label><span>可空 · <span id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</span></span></div>
         <textarea id="studioTitle" rows="2" maxlength="${STUDIO_TITLE_MAX}" placeholder="一行诗，或一个想写下的名字。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
+        <div class="workshop-draft-tools"><button type="button" class="chat-tool" onclick="Game.pickStudioPoem()">帮我写一句</button></div>
       </section>
       ${this.workshopSubmit('落笔',`精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}`,
         'studioSubmit',canGo,`作品收入行囊，品质取决于${skillName}的造诣。`,why)}</div>`;
@@ -1383,6 +1384,18 @@ const UI={
       <div class="sheet-note">${hint}　精力 ${energy}／${ENERGY_MAX}　银两 ${silver} 两。</div>`;
   },
   /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
+  workshopDraft(field,sel,kind,max,placeholder,change){
+    const draft=sel.draftSuggestion;
+    const busy=draft?.busy?' disabled':'';
+    return `<div class="workshop-draft-compose">
+      <textarea class="craftinsp" id="${field}" maxlength="${max}" aria-label="灵感（可留空）" placeholder="${escAttr(placeholder)}" oninput="Game.${change}(this.value)">${esc(sel.inspiration||'')}</textarea>
+      <button id="${field}Retry" type="button" class="miao-retry" title="重新生成灵感" aria-label="重新生成灵感"${draft?'':' hidden'}${busy} onclick="Game.suggestWorkshopDraft('${kind}')">↻</button>
+    </div><div class="workshop-draft-tools">
+      <button id="${field}Suggest" type="button" class="chat-tool"${busy} onclick="Game.suggestWorkshopDraft('${kind}')">帮我写一句</button>
+      <span id="${field}Status" class="miao-status" role="status"${draft?.busy?'':' hidden'}>正在想灵感…</span>
+      <div class="craftcount" id="${field}Count">${String(sel.inspiration||'').length}／${max}</div>
+    </div>`;
+  },
   materialPickCard(m,selected,limit,kitchen=false){
     const sel=Object.hasOwn(selected,m.name);
     const left=Math.max(0,m.count-(sel?1:0));
@@ -1426,7 +1439,6 @@ const UI={
     const chips=[10,20,30,40,50].map(v=>this.effortPick(v,craftSel.energy,energy<v-needleDiscount,'craftEnergy')).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors;
-    const insp=String(craftSel.inspiration||'');
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const skillLine=['女红','香道','医术'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
@@ -1441,8 +1453,7 @@ const UI={
       </section>
       ${this.workbenchEffort('craftEffortLabel',chips,energy,needleDiscount)}
       <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么，或想送给谁？" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
-        <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
+        ${this.workshopDraft('craftInsp',craftSel,'craft',CRAFT_INSPIRATION_MAX,'想做什么，或想送给谁？','craftInsp')}</div>
       <div class="sec"><div class="sec-cap">本件用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}</div></div>
       ${this.workshopSubmit('开做',`精力 −${craftSel.energy-needleDiscount}`,
@@ -1497,7 +1508,6 @@ const UI={
     const maidChoices=cooks.map(c=>`<button class="craftchip${kitSel.maidId===c.id?' on':''}" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)">${esc(c.name)}${c.specialist?' · 擅膳食':''}</button>`).join('');
     const v=Cook.validate(Game.kitInput());
     const errs=v.errors;
-    const insp=String(kitSel.inspiration||'');
     const canGo=v.ok;
     const skill=cookSkillValue();
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
@@ -1511,8 +1521,7 @@ const UI={
       </section>
       ${delegated?'':this.workbenchEffort('kitchenEffortLabel',chips,energy)}
       <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
-        <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
+        ${this.workshopDraft('kitInsp',kitSel,'kitchen',COOK_INSPIRATION_MAX,'想做什么菜、什么口味、给谁吃？','kitInsp')}</div>
       <div class="sec"><div class="sec-cap">本道用料</div>
         <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}</div></div>
       ${this.workshopSubmit(delegated?'请宫女代做':'下厨',delegated?'不耗精力':`精力 −${kitSel.energy}`,

@@ -6200,6 +6200,38 @@ const Game={
     craftSel.energy=Math.max(CRAFT_ENERGY_MIN,Math.min(CRAFT_ENERGY_MAX,Math.round(Number(v)||CRAFT_ENERGY_MIN)));
     UI.renderSheet('手作',null,true);
   },
+  async suggestWorkshopDraft(kind){
+    const kitchen=kind==='kitchen';
+    if(!kitchen&&kind!=='craft')return;
+    const sel=kitchen?kitSel:craftSel,field=kitchen?'kitInsp':'craftInsp';
+    const pane=kitchen?'小厨房':'手作',editor=$('#'+field),origin=state;
+    if(!origin||phase!=='FOCUS_SELECT'||!editor||sel.draftSuggestion?.busy)return;
+    const original=String(editor.value||''),materials=Object.keys(sel.mats||{});
+    const draft=sel.draftSuggestion||(sel.draftSuggestion={last:''});
+    const direction=kitchen?'下厨':({绣:'绣作',香:'合香',药:'丸散',杂:'杂件'}[sel.kind]||'手作');
+    const focus=['用途与送的人','颜色与细节','时令与心情','香气或口感'][Math.floor(Math.random()*4)];
+    const request=JSON.stringify({工坊:pane,制作方向:direction,已选材料:materials,这次切入点:focus,上一条供避重复:draft.last||''});
+    const system='给古风宫廷小游戏的玩家写一句可直接填入灵感框的草稿。用主控自己的口吻，说想做什么，可顺手带一个具体细节。8 至 36 字，不写解释、书名号、引号、多个备选或实际配方步骤。已选材料可参考；没选料也给一句通用好用的灵感，不假装玩家拥有未选的食材。合香和丸散只写游戏里的审美、造型或用途，不写现实配方和功效。换一句时不要照抄上一条。只返回 JSON：{"reply":"一句灵感"}。';
+    const toggle=()=>{
+      const retry=$('#'+field+'Retry'),btn=$('#'+field+'Suggest'),status=$('#'+field+'Status');
+      if(retry){retry.hidden=false;retry.disabled=draft.busy}
+      if(btn)btn.disabled=draft.busy;
+      if(status)status.hidden=!draft.busy;
+    };
+    const active=()=>state===origin&&phase==='FOCUS_SELECT'&&(kitchen?kitSel:craftSel)===sel&&$('#sheetTitle')?.textContent===pane&&$('#sheet')?.classList.contains('on');
+    draft.busy=true;toggle();
+    try{
+      const raw=await callModel(request,{expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:800,timeoutMs:22000,
+        messages:[{role:'system',content:system},{role:'user',content:request}]});
+      if(!active()||$('#'+field)!==editor||String(editor.value||'')!==original)return;
+      const text=parseMiaoyanReply(raw);
+      if(text.length<8||text.length>36||text===draft.last||text===original){toast('这句不合适，点 ↻ 换一句');return}
+      draft.last=text;
+      editor.value=text;
+      if(kitchen)this.kitInsp(text);else this.craftInsp(text);
+    }catch(e){if(active()&&e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key':'这次没有写成，点 ↻ 再试')}
+    finally{draft.busy=false;if(active())toggle()}
+  },
   craftInsp(v){
     if(!craftSel)return;
     craftSel.inspiration=String(v||'').slice(0,CRAFT_INSPIRATION_MAX);
@@ -6969,6 +7001,14 @@ const Game={
   studioForm(id){studioSel.form=studioForm(studioSel.type,id).id;UI.renderSheet('墨妙斋',null,true)},
   studioPaper(id){studioSel.paper=studioPaper(id).id;UI.renderSheet('墨妙斋',null,true)},
   studioEnergy(v){studioSel.energy=Math.max(10,Math.min(30,Math.round(Number(v)||20)));UI.renderSheet('墨妙斋',null,true)},
+  pickStudioPoem(){
+    const editor=$('#studioTitle');
+    if(!editor||phase!=='FOCUS_SELECT')return;
+    const choices=BUSY_POEMS.filter(([text])=>text&&text.length<=STUDIO_TITLE_MAX&&text!==editor.value);
+    if(!choices.length)return;
+    const [text]=choices[Math.floor(Math.random()*choices.length)];
+    editor.value=text;this.studioTitle(text);
+  },
   studioTitle(v){studioSel.title=String(v||'').slice(0,STUDIO_TITLE_MAX);const c=$('#studioTitleCount');if(c)c.textContent=studioSel.title.length+'／'+STUDIO_TITLE_MAX},
   studioSubmit(){
     if(!state||!state.protagonist){toast('尚未开局');return}
