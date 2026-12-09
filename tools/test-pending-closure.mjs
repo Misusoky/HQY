@@ -206,3 +206,15 @@ test('正式站旧档：端午宴献艺备办走单独回话，确认留名后�
     }
   }
 });
+
+test('宫务行事可渲染在办药房案，查完后不再挂在正在办',()=>{
+  const {run}=fixture();
+  run("state.hospital={case:{stage:'clue'}}");
+  assert.match(run('UI.sheetGongwu()'), /药房错旬簿[^]*待核查/);
+  run("state.hospital.case={stage:'waiting',due:6}");
+  assert.match(run('UI.sheetGongwu()'), /药房错旬簿[^]*等回音/);
+  run("state.turn=6");
+  assert.match(run('UI.sheetGongwu()'), /药房错旬簿[^]*可交更正条/);
+  run("state.hospital.case.stage='closed'");
+  assert.doesNotMatch(run('UI.sheetGongwu()'), /药房错旬簿/);
+});

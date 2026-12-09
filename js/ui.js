@@ -863,16 +863,16 @@ const UI={
     const short=state.allowance?.shortfall;
     const shortage=short?.status==='pending'&&now<=short.due?short:null;
     const hospital=state.hospital;
-    const caseOpen=!!hospital?.case&&hospital.case.stage!=='closed';
+    const openHospitalCase=hospital?.case?.stage!=='closed'?hospital?.case:null;
     const review=hospital?.review;
-    return {now,plots,house,letters,mail,audit,shortage,caseOpen,review};
+    return {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review};
   },
   questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
-    const {now,plots,house,letters,mail,audit,shortage,caseOpen,review}=this.palaceWork();
+    const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
     const active=plots.sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
@@ -901,7 +901,7 @@ const UI={
       }).join('')
       +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
-    const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
+    const hospitalRows=(openHospitalCase?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(openHospitalCase)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const approach=currentFactionApproach();
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
