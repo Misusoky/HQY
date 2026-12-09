@@ -8827,8 +8827,12 @@ function ensureServants(s){
   const names=new Set(s.servantIds);
   const candidates=[];
   for(const id in s.npcs){
-    if(names.has(id))continue;
     const n=s.npcs[id]||{};
+    if(n.servant?.skill==='传话'){
+      n.servant.skill='';
+      if(typeof n.servant.story==='string')n.servant.story=n.servant.story.replace('最熟的是传话。','平日帮你照应起居。');
+    } // 已取消的专长不再从旧档带回
+    if(names.has(id))continue;
     if(n.servant&&n.servant.status==='已遣出')continue; // 发落过的不再自动收回名册
     const rank=String(n.rank||'');
     if(n.servant||maids.includes(id)||maids.includes(n.name)||(!s.servantIds.length&&/^(宫女|掌事姑姑|嬷嬷|太监)$/.test(rank)))candidates.push(id);
