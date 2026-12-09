@@ -1705,6 +1705,16 @@ const Game={
     toast('已打点宫人，败露风险下降');
     syncActionState();UI.updateStatusbar();UI.renderSheet('布局',null,true);
   },
+  recallNpcSpy(id){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const spy=state.npcs?.[id]?.spy;
+    if(!spy?.active)return;
+    if(!confirm(`撤回安插在「${dispName(id)}」处的眼线？已获得的情报和把柄会保留。`))return;
+    spy.active=false;
+    spy.ended='已撤回';
+    syncActionState();UI.renderSheet('布局',null,true);
+    toast('眼线已撤回');
+  },
   pickDecor(id){ // 装潢：未解锁先花银，已解锁直接换
     if(!state)return;
     const room=DECOR_ROOMS.find(r=>r.id===id);if(!room)return;

@@ -199,7 +199,9 @@ test('取消独立传话差事，已在途的门路不丢，贴身接手；旧�
   assert.equal(run("Object.hasOwn(SERVANT_JOBS,'传话')"),false);
   assert.equal(run("servantJobLabel(servantOf('晚晴'))"),'贴身、守门');
   assert.equal(run("servantJobLabel(servantOf('素心'))"),'闲差');
-  assert.equal(run("servantOf('晚晴').skill"),'传话');
+  assert.equal(run("servantOf('晚晴').skill"),'');
+  assert.equal(run("SERVANT_LIB.some(x=>x.skill==='传话')"),false);
+  assert.doesNotMatch(run("UI.sheetServantDetail('晚晴')"),/擅传话|本事[^]*传话/);
   assert.equal(run('familySecretRoute()'),'晚晴');
   run("state.familyHouse.courier='已约定的家人';Game.servantAssignJob('晚晴','贴身',true)");
   assert.equal(run('familySecretRoute()'),'已约定的家人');

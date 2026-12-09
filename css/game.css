@@ -314,6 +314,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .spy-identity strong{font-size:16px}
 .spy-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:3px}
 .spy-status{font-size:12px;color:var(--ink-soft);line-height:1.45}
+.spy-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+@media (max-width:380px){.spy-controls{grid-template-columns:1fr}.spy-actions{justify-content:flex-start}}
 .spy-controls .btn{width:auto;min-height:44px;padding:0 8px;font-size:12px;letter-spacing:0;text-indent:0;white-space:nowrap}
 .sheet-pane{display:none}
 .sheet-pane.on{display:block}
