@@ -1659,6 +1659,7 @@ const Game={
   openFestival(){
     if(!state||!festivalOf(state.time))return;
     palaceNoticeAcknowledge(state,festivalNoticeKey(state));
+    UI.syncFestivalBadge();
     this.setGongPane('宴席');
   },
   attendFestival(serial){
@@ -1667,6 +1668,7 @@ const Game={
     if(!f||serial!==xunSerial(state.time)||state.lastFestSerial===serial)return;
     if(courtDetained(state)){toast('禁足期间不能赴宴');return}
     palaceNoticeAcknowledge(state,festivalNoticeKey(state));
+    UI.syncFestivalBadge();
     UI.closeSheet();
     const msg=`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮 +1 由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
     this.round1(msg,'赴宴 · '+f.name,0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});

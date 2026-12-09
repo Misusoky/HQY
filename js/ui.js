@@ -14,8 +14,19 @@ const UI={
     }
   },
   updateStatusbar(){this.updateHomebar()}, // 状态统一由常驻顶栏呈现
+  festivalUnread(fest=state?.time&&festivalOf(state.time)){
+    return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
+  },
+  syncFestivalBadge(){
+    const unread=this.festivalUnread();
+    for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
+      button.toggleAttribute('data-festival-unread',unread);
+      button.setAttribute('aria-label',unread?'宫务，有未查看的宴席':'宫务');
+    }
+  },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
     this.syncGlobalBar();
+    this.syncFestivalBadge();
     if(!state||!state.protagonist)return;
     const p=state.protagonist;
     const t=state.time||{};
@@ -447,7 +458,7 @@ const UI={
   sheetGongwu(){
     const fest=festivalOf(state.time);
     if(!fest&&gongPane==='宴席')gongPane='行事';
-    const festUnread=fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
+    const festUnread=this.festivalUnread(fest);
     const festTab=fest?`<button class="${gongPane==='宴席'?'on':''}" onclick="Game.openFestival()">宴席${festUnread?'<span class="festival-unread" role="img" aria-label="未读"></span>':''}</button>`:'';
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
     const body=gongPane==='装潢'?this.gongDecorHtml()

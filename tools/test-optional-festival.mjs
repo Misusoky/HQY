@@ -56,3 +56,23 @@ test('旬首和普通行动不会拿日历自动开宴，赴宴提示与到期�
   assert.equal(run('adjudicatePlots(true,{kind:"fest"}).schemeFire.length'),0);
   assert.doesNotMatch(readFileSync('js/game.js','utf8'),/_festivalPop|旬首·节宴/);
 });
+
+test('底栏宫务图标和宴席一行共用未读：开宫务不清，开宴席同时清',()=>{
+  const run=fixture();
+  run(`const tabs=[{},{}]; const elements=tabs.map(t=>({
+    toggleAttribute:(k,v)=>t[k]=v,setAttribute:(k,v)=>t[k]=v
+  }));document.querySelectorAll=sel=>sel==='.tabbar .tab[data-tab="宫务"]'?elements:[];
+  UI.syncFestivalBadge();`);
+  const badge=()=>JSON.parse(run("JSON.stringify(tabs.map(x=>x['data-festival-unread']))"));
+  assert.deepEqual(badge(),[true,true]);
+  assert.match(run('UI.sheetGongwu()'),/festival-unread/);
+  assert.deepEqual(badge(),[true,true]);
+  run('Game.openFestival()');
+  assert.deepEqual(badge(),[false,false]);
+  assert.equal(run("tabs[0]['aria-label']"),'宫务');
+  assert.doesNotMatch(run('UI.sheetGongwu()'),/festival-unread/);
+  run("state.time.xun='下旬';UI.syncFestivalBadge()");
+  assert.deepEqual(badge(),[false,false]);
+  run("state.time.month=8;state.time.xun='上旬';UI.syncFestivalBadge()");
+  assert.deepEqual(badge(),[true,true]);
+});
