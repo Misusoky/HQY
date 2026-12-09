@@ -75,3 +75,17 @@ test('快进时代码仍按十个月算孕期，年龄按日历而非点击次�
   run('step();step()');
   assert.equal(run('heirAgeOf({birthTurn:0},state.turn,state)'),1);
 });
+
+test('设置用左栏四项，流速只在通用，旧的 API 快捷入口仍能直达',()=>{
+  const run=fixture();
+  const html=run('UI.sheetSettings()');
+  assert.match(html, /data-split="settings"/);
+  assert.deepEqual([...html.matchAll(/<button [^>]*?data-pane="([^"]+)"/g)].map(m=>m[1]),['存档','通用','API设置','返回主界面']);
+  assert.match(html, /data-pane="通用"><div[^]*id="setBgm"[^]*id="setSfx"[^]*id="setPace"[^]*data-pane="API设置"><div/);
+  assert.match(html, /data-pane="返回主界面"><div[^]*确认返回/);
+  run("UI.openSheet=()=>{};Game.openSettings('API')");
+  assert.match(run('UI.sheetSettings()'), /class="on" data-pane="API设置"/);
+  run("state=null;");
+  assert.match(run('UI.paneGeneral()'), /进入存档后可调整时间流速/);
+  assert.doesNotMatch(run('UI.paneGeneral()'), /id="setPace"/);
+});

@@ -863,16 +863,16 @@ const UI={
     const short=state.allowance?.shortfall;
     const shortage=short?.status==='pending'&&now<=short.due?short:null;
     const hospital=state.hospital;
-    const caseOpen=!!hospital?.case&&hospital.case.stage!=='closed';
+    const openHospitalCase=hospital?.case?.stage!=='closed'?hospital?.case:null;
     const review=hospital?.review;
-    return {now,plots,house,letters,mail,audit,shortage,caseOpen,review};
+    return {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review};
   },
   questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
-    const {now,plots,house,letters,mail,audit,shortage,caseOpen,review}=this.palaceWork();
+    const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
     const active=plots.sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
@@ -901,7 +901,7 @@ const UI={
       }).join('')
       +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
     const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
-    const hospitalRows=(caseOpen?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(hospital.case)}</span><span class="go">详情 ›</span></button>`:'')
+    const hospitalRows=(openHospitalCase?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(openHospitalCase)}</span><span class="go">详情 ›</span></button>`:'')
       +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const approach=currentFactionApproach();
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
@@ -1667,7 +1667,12 @@ const UI={
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name);
-    $('#scrim').classList.add('on');$('#sheet').classList.add('on');
+    const scrim=$('#scrim'),sheet=$('#sheet');
+    // 新插入内容与开窗来自同一点击时，先提交关闭态再开始过渡。
+    if(!sheet.classList.contains('on')&&globalThis.matchMedia?.('(prefers-reduced-motion:no-preference)').matches){
+      void sheet.offsetWidth;
+    }
+    scrim.classList.add('on');sheet.classList.add('on');
   },
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
@@ -1851,7 +1856,11 @@ const UI={
     }
     dialog.classList.add('popup-leaving');
     dialog.inert=true;
-    setTimeout(close,150);
+    const ended=e=>{if(e.target===dialog&&e.animationName==='popup-native-out')finish();};
+    let timer;
+    const finish=()=>{clearTimeout(timer);dialog.removeEventListener('animationend',ended);close();};
+    dialog.addEventListener('animationend',ended);
+    timer=setTimeout(finish,290); // 兼容动画被系统取消或页面切到后台
   },
   showRules(kind){
     const dialog=$('#rulesDialog');
@@ -2895,22 +2904,24 @@ const UI={
       <div class="sheet-note">自动档在每次本旬结算后更新；导入会直接覆盖当前进度，操作前请确认。</div>`;
   },
   sheetSettings(){
-    return `<div class="setnav" data-slide-tabs>
-      <button class="${setPane==='存档'?'on':''}" onclick="Game.switchSetPane('存档')">存档</button>
-      <button class="${setPane==='API'?'on':''}" onclick="Game.switchSetPane('API')">API 设置</button>
-      <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
-      <button onclick="location.reload()">回到主界面</button>
-    </div>
-    ${state?`<div class="sec"><div class="setrow"><span class="sk">时间流速</span><select aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
-      <div class="sheet-note">快进时，行动的数值收益和损失 ×2；精力消耗、标价、物品件数和触发门槛不变。日历从下个月起切换。</div></div>`:''}
-    ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():this.paneApi()}`;
+    return this.splitPanes('settings',[
+      {k:'存档',html:this.paneSaves()},
+      {k:'通用',html:this.paneGeneral()},
+      {k:'API设置',html:this.paneApi()},
+      {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>
+        <div class="sheet-note">回到标题页，可从「继续游戏」读取已保存的进度。</div>
+        <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
+    ]);
   },
-  paneBgm(){
+  paneGeneral(){
     const s=loadSettings();
-    return `<div class="sec"><div class="sec-cap">背景音乐</div>
-      <div class="setrow"><span class="sk">曲目</span><select onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
-      <div class="setrow"><span class="sk">界面音效</span><select onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
-      <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>`;
+    return `<div class="sec"><div class="sec-cap">音乐与音效</div>
+      <div class="setrow"><label class="sk" for="setBgm">背景音乐</label><select id="setBgm" onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
+      <div class="setrow"><label class="sk" for="setSfx">界面音效</label><select id="setSfx" onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
+      <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
+      <div class="sec"><div class="sec-cap">时间流速</div>
+      ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
+      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
   },
   paneApi(){
     const s=loadSettings();

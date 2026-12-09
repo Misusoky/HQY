@@ -308,9 +308,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-snav.has-slide-marker button{position:relative;z-index:1}
 .sheet-snav.has-slide-marker button.on{background:transparent;box-shadow:none}
 .sheet-snav .sheet-tab-marker{background:var(--delta-up);box-shadow:inset -2px 0 var(--cinnabar)}
-.segline.has-slide-marker button.seg.on,.setnav.has-slide-marker button.on{border-color:var(--line-strong);box-shadow:none}
+.segline.has-slide-marker button.seg.on{border-color:var(--line-strong);box-shadow:none}
 .segline .sheet-tab-marker{box-shadow:inset 0 -2px var(--cinnabar)}
-.setnav .sheet-tab-marker{border:1px solid var(--cinnabar);border-radius:2px;z-index:1}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}
@@ -588,10 +587,17 @@ body.guide-active #toast{z-index:99}
 .rm-ops{display:flex;gap:10px;flex:none}
 .rm-ops .btn{flex:1;min-height:44px;font-size:14px}
 .restmodal:not(#dreamModal) .rm-ops>.btn-primary:only-child{flex:0 1 auto;width:auto;min-width:7em;margin-inline-start:auto;padding-inline:11px}
-.setnav{display:flex;gap:8px;margin:2px 0 14px}
-.setnav button{flex:1;min-height:40px;border-radius:2px;border:1px solid var(--line-strong);background:var(--card);color:var(--ink-soft);font-size:14px;letter-spacing:.08em}
-.setnav button:hover{border-color:var(--gold)}
-.setnav button.on{border-color:var(--cinnabar);color:var(--cinnabar)}
+[data-split="settings"] .sheet-snav{width:clamp(72px,21vw,106px)}
+[data-split="settings"] .sheet-snav button{font-size:13px;letter-spacing:.015em;white-space:nowrap;padding-inline:3px}
+[data-split="settings"] .sheet-spane{overflow-wrap:anywhere}
+[data-split="settings"] .sheet-pane>.sec:first-child{margin-top:10px}
+[data-split="settings"] .setbtns{flex-wrap:wrap}
+[data-split="settings"] .setrow .sk{width:72px}
+@media(max-width:480px){
+  [data-split="settings"] .setrow{display:grid;gap:3px;padding:6px 0}
+  [data-split="settings"] .setrow .sk{width:auto}
+  [data-split="settings"] .setrow :is(input,select){width:100%;box-sizing:border-box}
+}
 .setrow{display:flex;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--line);font-size:14px}
 .setrow .sk{flex:none;width:88px;color:var(--ink-soft);font-size:14px}
 .setrow input,.setrow select{flex:1;min-height:40px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);padding:0 10px;font-size:15px;outline:none}
@@ -1258,8 +1264,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 
 /* 浮层：收起时只保留退场画面，不拦下一次点击；不延迟剧情或关闭回调。 */
 :root{
-  --popup-in:.22s;
-  --popup-out:.15s;
+  --popup-in:.32s;
+  --popup-out:.24s;
   --popup-ease:cubic-bezier(.22,.72,.27,1);
 }
 :where(.restmodal,.guide-tip,.guide-spotlight,.sheet,.miao-panel){
@@ -1268,7 +1274,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 :where(.restmodal.on,.guide-tip.on,.guide-spotlight.on,.sheet.on,.miao-panel:not([hidden])){
   --popup-duration:var(--popup-in);
 }
-:is(.restmodal,.guide-tip,.guide-spotlight,.sheet,.chat-opts .miao-panel){
+.restmodal,.guide-tip,.guide-spotlight,.sheet,.chat-opts .miao-panel{
   opacity:0;
   visibility:hidden;
   transition:opacity var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
@@ -1286,12 +1292,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 .guide-tip:not(.on) :is(.guide-next,.guide-skip){pointer-events:none}
 .restmodal>.rm-card{
-  transform:translateY(7px);
+  transform:translateY(18px) scale(.987);
   transition:transform var(--popup-duration) var(--popup-ease);
 }
 .restmodal.on>.rm-card{transform:none}
 .sheet{
-  transform:translateY(14px);
+  transform:translateY(28px);
   transition:opacity var(--popup-duration) var(--popup-ease),
     transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
 }
@@ -1299,7 +1305,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .scrim{transition:opacity var(--popup-out) var(--popup-ease)}
 .scrim.on{transition-duration:var(--popup-in)}
 .chat-opts .miao-panel{
-  transform:translateY(4px);
+  transform:translateY(7px);
   transition:opacity var(--popup-duration) var(--popup-ease),
     transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
 }
@@ -1309,7 +1315,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @supports (transition-behavior:allow-discrete) and (overlay:auto){
   .rules-dialog{
     opacity:0;
-    transform:translateY(7px);
+    transform:translateY(18px) scale(.987);
     pointer-events:none;
     transition:opacity var(--popup-out) var(--popup-ease),
       transform var(--popup-out) var(--popup-ease),
@@ -1333,7 +1339,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
     transition-duration:var(--popup-in);
   }
   @starting-style{
-    .rules-dialog[open]{opacity:0;transform:translateY(7px)}
+    .rules-dialog[open]{opacity:0;transform:translateY(18px) scale(.987)}
     .rules-dialog[open]::backdrop{opacity:0}
   }
 }
@@ -1348,7 +1354,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   .rules-dialog[open].popup-leaving{pointer-events:none;animation:popup-native-out var(--popup-out) var(--popup-ease) both}
   .rules-dialog[open].popup-leaving::backdrop{pointer-events:none;animation:popup-veil-out var(--popup-out) var(--popup-ease) both}
 }
-@keyframes popup-native-in{from{opacity:0;transform:translateY(7px)}}
-@keyframes popup-native-out{to{opacity:0;transform:translateY(7px)}}
+@keyframes popup-native-in{from{opacity:0;transform:translateY(18px) scale(.987)}}
+@keyframes popup-native-out{to{opacity:0;transform:translateY(18px) scale(.987)}}
 @keyframes popup-veil-in{from{opacity:0}}
 @keyframes popup-veil-out{to{opacity:0}}

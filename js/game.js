@@ -7,7 +7,6 @@ let currentEvent=null;       // {options:[]}
 let lastRequest=null;        // {userMsg, round:1|2} 供重试
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
 let soldNotes=[];            // 典卖通报队列（并入下一次主持人请求）
-let setPane='存档';          // 设置面板当前栏：存档|API|音乐
 let intriguePane='眼线';     // 布局面板当前栏
 let gongPane='行事';         // 宫务面板当前栏
 let gongpuPane='后宫';       // 宫谱面板当前栏
@@ -7688,10 +7687,10 @@ const Game={
     state.fastPace=on===true;
     if(safePoint?.state?.turn===state.turn)safePoint.state.fastPace=state.fastPace;
     persistCurrent();
-    UI.renderSheet('设置');
+    const select=$('#setPace');
+    if(select)select.value=on?'fast':'normal';
     toast(on?'快进已开启：从下个月起每月一旬':'已恢复通常流速');
   },
-  switchSetPane(p){setPane=p;UI.renderSheet('设置')},
   chooseBgm(v){ // 0=关闭；其余为曲目 id（一、二……按 BGM_TRACKS 顺序）
     const id=Number(v)||0,s=loadSettings();
     if(id<=0){s.bgm=false;localStorage.setItem(SET_KEY,JSON.stringify(s));BGM.stop();toast('背景音乐已关闭');return}
@@ -7704,7 +7703,7 @@ const Game={
   setSfx(on){const s=loadSettings();s.sfx=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));if(typeof Sfx!=='undefined')Sfx.setEnabled(!!on);toast(on?'按钮音效已开启':'按钮音效已关闭',1800);},
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
-    if(p)setPane=p;
+    if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
     UI.openSheet('设置');
   },
   saveSettingsFromUI(){
