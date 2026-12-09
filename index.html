@@ -395,6 +395,23 @@
   </section>
 </div>
 
+<!-- 合香：给用料排先后，效用倾向即时显示。 -->
+<div class="restmodal" id="incenseModal" aria-hidden="true">
+  <section class="rm-card incense-card" role="dialog" aria-modal="true" aria-labelledby="incenseTitle" aria-describedby="incenseRules">
+    <div class="incense-head"><div><p>手作 · 合香</p><h2 id="incenseTitle" tabindex="-1">拨香盘</h2></div><span aria-hidden="true">调香</span></div>
+    <button type="button" class="incense-plate" id="incensePlate" aria-label="拨香盘，换下一味主香"><i aria-hidden="true"></i><span><small>主香 · 点盘换位</small><b id="incenseLead"></b></span></button>
+    <p id="incenseRules">点香盘轮换，或点「上拨」把一味料往前移。第一味先闻，最后一味留香。带「偏静读」或「偏待客」的料放在两端，会提高相应效果的机会，先闻影响更大。</p>
+    <ol class="incense-rows" id="incenseRows"></ol>
+    <div class="incense-odds" id="incenseOdds" role="status"></div>
+    <p class="incense-fine">没有对错，不影响品质；确认后成香才扣材料和精力。</p>
+    <div class="rm-ops incense-ops">
+      <button type="button" class="btn btn-line" id="incenseCancel">取消制作</button>
+      <button type="button" class="btn btn-line" id="incenseReset">复位</button>
+      <button type="button" class="btn btn-primary btn-paper" id="incenseDone">定香</button>
+    </div>
+  </section>
+</div>
+
 <!-- 小厨房：只接所选食材；重来不重新生成菜式。 -->
 <div class="restmodal" id="cookCatch" aria-hidden="true">
   <section class="rm-card catch-card" role="dialog" aria-modal="true" aria-labelledby="catchTitle" aria-describedby="catchStatus">
@@ -440,6 +457,7 @@
 <script src="js/ui.js"></script>
 <script src="js/embroidery.js"></script>
 <script src="js/cook-catch.js"></script>
+<script src="js/incense-dial.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

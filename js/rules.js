@@ -9899,6 +9899,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
   };
+  if(parsed.scentOrder?.length)item.scentOrder=parsed.scentOrder;
   if(parsed.hiddenFormula)item.hiddenFormula=parsed.hiddenFormula;
   else if(parsed.craftFx){item.craftFx=parsed.craftFx;item.scentTone=parsed.scentTone;}
   const storedItem=craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
@@ -9947,17 +9948,29 @@ function craftMaterialBias(name){
   return Object.keys(CRAFT_BIAS).find(fx=>CRAFT_BIAS[fx].includes(name))||'';
 }
 function craftMaterialHint(name){return CRAFT_BIAS_LABEL[craftMaterialBias(name)]||'';}
-function rollCraftEffect(category,mats=[],rng=Math.random){
+function craftScentOrder(mats,order){
+  const names=mats.map(m=>typeof m==='string'?m:m?.name);
+  if(!Array.isArray(order)||order.length!==names.length||new Set(order).size!==names.length||
+    !order.every(n=>names.includes(n)))return [];
+  return order.slice();
+}
+function craftEffectWeights(category,mats=[],order=null){
   const unique=new Set(mats.map(m=>typeof m==='string'?m:m?.name).filter(Boolean));
   const extra=fx=>Math.min(2,[...unique].filter(n=>craftMaterialBias(n)===fx).length);
-  const weights=category==='香'?[['quiet',1+extra('quiet')],['guest',1+extra('guest')],['',1]]:
+  const layers=category==='香'?craftScentOrder(mats,order):[];
+  const layerBonus=fx=>layers.length<2?0:
+    (craftMaterialBias(layers[0])===fx?2:0)+(craftMaterialBias(layers.at(-1))===fx?1:0);
+  return category==='香'?[['quiet',1+extra('quiet')+layerBonus('quiet')],['guest',1+extra('guest')+layerBonus('guest')],['',1]]:
     category==='药'?[['recovery',1+extra('recovery')],['',1]]:[['',1]];
+}
+function rollCraftEffect(category,mats=[],rng=Math.random,order=null){
+  const weights=craftEffectWeights(category,mats,order);
   let roll=rng()*weights.reduce((n,[,w])=>n+w,0);
   for(const [kind,weight] of weights){roll-=weight;if(roll<0)return kind;}
   return '';
 }
 
-function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mats=[]){
+function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mats=[],order=null){
   const category=parsed.category;
   const names=new Set((s.inventory||[]).map(it=>it.name));
   let name=craftRandomName(category,nameRoll,parsed.description||'');
@@ -9966,9 +9979,10 @@ function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mat
     const base=name,ord='甲乙丙丁戊己庚辛壬癸';
     for(let i=0;names.has(name);i++)name=base+ord[i%10]+(i>=10?Math.floor(i/10)+1:'');
   }
-  const craftFx=rollCraftEffect(category,mats,fxRoll);
+  const scentOrder=category==='香'?craftScentOrder(mats,order):[];
+  const craftFx=rollCraftEffect(category,mats,fxRoll,scentOrder);
   const traits=(parsed.traits||[]).filter(t=>!/药效|催情|安神|止血|活血|解毒|有毒|剧毒|致幻|迷魂|提神/.test(t));
-  return {...parsed,name,traits,craftFx,scentTone:craftFx==='guest'?Math.floor(nameRoll()*3):undefined,
+  return {...parsed,name,traits,craftFx,scentOrder,scentTone:craftFx==='guest'?Math.floor(nameRoll()*3):undefined,
     usable:craftFx==='quiet'||craftFx==='guest',
     effect:(craftFx==='quiet'?craftEffectDescription({craftFx,quality:parsed.quality}):CRAFT_FX[craftFx])||(category==='绣'?'只作赏玩或相赠，无额外加成。':'没有额外效用。')};
 }
@@ -10048,7 +10062,7 @@ function embroideryQuality(data, result, skill=craftSkillValue('绣')){
   const penalty=result?.penalty===1?1:0;
   return CRAFT_QUALITY[Math.max(0,Math.min(cap,earned)-penalty)];
 }
-async function craftMake(input,stitches=null){ // 公开入口：失败不扣料、不扣精力
+async function craftMake(input,stitches=null,incense=null){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
   const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
   const v=craftValidate(input);
@@ -10057,16 +10071,39 @@ async function craftMake(input,stitches=null){ // 公开入口：失败不扣料
   const payload=craftBuildPayload(data);
   const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
   const isStitching=!!stitches&&data.materials[0].kind==='绣';
-  const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':CRAFT_SYSTEM;
+  const isIncense=!!incense&&data.materials[0].kind==='香';
+  const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':isIncense?CRAFT_SYSTEM+'\n本次先闻、留香与实际效用由玩家和程序决定，只写香品形貌和整体气息，不规定香气的先后，也不编功效。':CRAFT_SYSTEM;
   const request=callModel(userMsg,{
     messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
     maxTokens:700,
     expect:'craft',
-    signal:stitches?.signal
+    signal:isIncense?incense.signal:stitches?.signal
   });
   const cancel=()=>{throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});};
-  const raw=await (isStitching?Promise.race([request,stitches.result.then(score=>score===null?cancel():request)]):request)
-    .catch(e=>{if(stitches?.signal?.aborted)cancel();throw e;});
+  let raw,order=null;
+  if(isIncense){
+    const fail=()=>Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});
+    const signal=incense.signal;
+    let rejectAbort;
+    const aborted=new Promise((_,reject)=>{
+      rejectAbort=()=>reject(fail());
+      if(signal.aborted)rejectAbort();
+      else signal.addEventListener('abort',rejectAbort,{once:true});
+    });
+    try{
+      [raw,order]=await Promise.race([Promise.all([request,incense.result.then(row=>{
+        if(row===null)throw fail();
+        return row;
+      })]),aborted]);
+      if(signal.aborted)throw fail();
+    }catch(e){
+      if(signal.aborted)throw fail();
+      throw e;
+    }finally{signal.removeEventListener('abort',rejectAbort);}
+  }else{
+    raw=await (isStitching?Promise.race([request,stitches.result.then(score=>score===null?cancel():request)]):request)
+      .catch(e=>{if(stitches?.signal?.aborted)cancel();throw e;});
+  }
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
@@ -10078,7 +10115,7 @@ async function craftMake(input,stitches=null){ // 公开入口：失败不扣料
     parsed.quality=embroideryQuality(data,result);
     parsed.stitchPenalty=parsed.quality!==embroideryQuality(data);
   }
-  return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials),s);
+  return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials,order),s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
   quality:CRAFT_QUALITY,

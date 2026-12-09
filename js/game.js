@@ -6537,13 +6537,15 @@ const Game={
     UI.closeSheet();
     phase='RESOLVING';
     lastRequest={type:'craft',input};
-    let stitches;
+    let stitches,incense;
     const sewing=validated.data.materials[0].kind==='绣';
     try{
       if(sewing)stitches=Embroidery.open({canDowngrade:embroideryQuality(validated.data)!==Craft.quality[0]});
+      else if(validated.data.materials[0].kind==='香')incense=IncenseDial.open(validated.data.materials);
       else UI.showBusy('手作中','正在裁料、调香或合药……',true);
-      const item=await Craft.make(input,stitches);
+      const item=await Craft.make(input,stitches,incense);
       if(stitches)stitches.close();
+      else if(incense)incense.close();
       else UI.hideBusy();
       craftResult=item;
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
@@ -6552,6 +6554,7 @@ const Game={
       UI.openSheet('手作结果');
     }catch(e){
       if(stitches)stitches.close();
+      else if(incense)incense.close();
       else UI.hideBusy();
       phase='FOCUS_SELECT';
       if(e?.craftCancelled){this.openCraft(false);return}
