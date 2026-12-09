@@ -1424,11 +1424,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #catchCount{font-size:16px;color:#74453a}
 .catch-recipe{padding:5px 8px 7px;border-top:1px solid #af89665e;border-bottom:1px solid #af89665e}
 .catch-recipe>span{display:block;font-size:13px;color:#664c3c;margin:0 0 3px}
-#catchRecipe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 6px;list-style:none;padding:0;margin:0}
-#catchRecipe li{display:flex;align-items:center;min-width:0;gap:3px;font-size:13px;color:#48372b;white-space:nowrap}
-#catchRecipe li.caught{color:#385438}
-.catch-tick{margin-inline-start:auto;color:#355b36}
-.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
+#catchRecipe{display:flex;flex-wrap:wrap;gap:4px 7px;list-style:none;padding:0;margin:0}
+#catchRecipe li{position:relative;display:grid;place-items:center;width:clamp(31px,11vw,45px);aspect-ratio:1}
+.catch-tick{position:absolute;right:0;bottom:0;color:#355b36;line-height:1;text-shadow:0 0 2px #fff8e8,0 0 3px #fff8e8}
+#catchRecipe .catch-icon{--catch-icon:clamp(27px,9vw,37px)}
+.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:transparent url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
 .catch-field{
   position:relative;overflow:hidden;isolation:isolate;height:clamp(168px,40dvh,360px);
   margin-top:8px;border:1px solid #bca282;border-radius:5px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize;
@@ -1437,20 +1437,31 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 .catch-field:focus-visible{outline:2px solid #986343;outline-offset:2px}
 .catch-field::before{content:"";position:absolute;inset:auto 0 9px;height:2px;background:linear-gradient(90deg,transparent,#9b725557,transparent);pointer-events:none}
-.catch-token{position:absolute;z-index:2;transform:translate(-50%,-35%);pointer-events:none;text-align:center}
+.catch-token{position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none}
 .catch-token:not([hidden]){display:grid;justify-items:center}
 .catch-token .catch-icon{--catch-icon:49px;filter:drop-shadow(0 2px 1px #432e2527)}
-.catch-token b{font-size:13px;line-height:1.2;padding:0 3px;background:#fff6e3eb;border-radius:2px;color:#523829;white-space:nowrap}
 #catchWok{
   position:absolute;bottom:4px;width:31%;height:auto;left:50%;transform:translateX(-50%);pointer-events:none;
   filter:drop-shadow(0 3px 2px #472d243f);
 }
 .catch-status{min-height:1.45em;margin:5px 0 3px;font-size:14px;color:#674735}
 .catch-ops .btn{min-height:40px}
-@media(max-width:370px){#catchRecipe li{font-size:12px}.catch-recipe .catch-icon{--catch-icon:22px}}
 @media(max-height:520px){.catch-field{height:155px}.catch-head{margin-bottom:4px}}
 
 #cookCatch [hidden]{display:none!important}
+/* 进出各自启动，不依赖上一帧是否已绘制。关闭时不挡下一个弹层。 */
+#cookCatch,#cookCatch>.catch-card{transition:none}
+#cookCatch.catch-leaving{pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  #cookCatch.on{animation:catch-veil-in .44s var(--popup-ease) both}
+  #cookCatch.on>.catch-card{animation:catch-card-in .44s var(--popup-ease) both}
+  #cookCatch.catch-leaving{animation:catch-veil-out .30s ease-in both}
+  #cookCatch.catch-leaving>.catch-card{animation:catch-card-out .30s ease-in both}
+}
+@keyframes catch-veil-in{from{opacity:0}to{opacity:1}}
+@keyframes catch-veil-out{from{opacity:1;visibility:visible}99%{visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes catch-card-in{from{transform:translateY(28px) scale(.98)}to{transform:none}}
+@keyframes catch-card-out{from{transform:none}to{transform:translateY(20px) scale(.985)}}
 
 /* 合香：同心香盘与可重排的香序。 */
 #incenseModal{padding:8px}
