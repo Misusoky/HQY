@@ -395,6 +395,23 @@
   </section>
 </div>
 
+<!-- 小厨房：只接所选食材；重来不重新生成菜式。 -->
+<div class="restmodal" id="cookCatch" aria-hidden="true">
+  <section class="rm-card catch-card" role="dialog" aria-modal="true" aria-labelledby="catchTitle" aria-describedby="catchStatus">
+    <header class="catch-head"><div><p>手作 · 小厨房</p><h2 id="catchTitle" tabindex="-1">接料入锅</h2></div><b class="num" id="catchCount" aria-label="已接食材数"></b></header>
+    <div class="catch-recipe"><span>本次菜谱</span><ul id="catchRecipe"></ul></div>
+    <div class="catch-field" id="catchField" tabindex="0" role="group" aria-label="左右滑动或用方向键移锅">
+      <div class="catch-token" id="catchToken" hidden><span class="catch-icon" id="catchSprite" aria-hidden="true"></span><b id="catchIngredient"></b></div>
+      <img id="catchWok" src="assets/ui/kitchen/wok.webp" alt="" draggable="false">
+    </div>
+    <p class="catch-status" id="catchStatus" role="status"></p>
+    <div class="rm-ops catch-ops">
+      <button type="button" class="btn btn-line" id="catchCancel">取消下厨</button>
+      <button type="button" class="btn btn-primary btn-paper" id="catchAction">开始接料</button>
+    </div>
+  </section>
+</div>
+
 <!-- 生成中弹窗：任何发起处原地 loading，覆盖全屏（含对话界面） -->
 <div class="restmodal" id="busyModal">
   <div class="rm-card" style="text-align:center">
@@ -422,6 +439,7 @@
 <script src="js/model.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/embroidery.js"></script>
+<script src="js/cook-catch.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

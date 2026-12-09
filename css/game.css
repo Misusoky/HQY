@@ -1410,3 +1410,44 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .stitch-hint,.stitch-status{min-height:2.9em;font-size:14px;line-height:1.45;color:#614839;margin-top:6px}
 .stitch-status{color:#765b47;min-height:1.5em}
 #embroideryModal .rm-ops{margin-top:10px}
+
+/* 小厨房接料：纸笺菜谱、绢底落料区、双耳铁锅。 */
+#cookCatch{padding:8px;overscroll-behavior:contain}
+#cookCatch .catch-card{
+  width:min(100%,530px);max-height:100%;overflow:auto;box-sizing:border-box;
+  padding:clamp(10px,3vw,22px);background:linear-gradient(145deg,#fff8e8,#eee0c6);
+}
+.catch-head{display:flex;align-items:end;justify-content:space-between;margin:0 0 8px}
+.catch-head p{font-size:12px;letter-spacing:.16em;margin:0 0 2px;color:#735844}
+.catch-head h2{font-size:22px;letter-spacing:.12em;margin:0;color:#432f24}
+.catch-head h2:focus{outline:none}
+#catchCount{font-size:16px;color:#74453a}
+.catch-recipe{padding:5px 8px 7px;border-top:1px solid #af89665e;border-bottom:1px solid #af89665e}
+.catch-recipe>span{display:block;font-size:13px;color:#664c3c;margin:0 0 3px}
+#catchRecipe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 6px;list-style:none;padding:0;margin:0}
+#catchRecipe li{display:flex;align-items:center;min-width:0;gap:3px;font-size:13px;color:#48372b;white-space:nowrap}
+#catchRecipe li.caught{color:#385438}
+.catch-tick{margin-inline-start:auto;color:#355b36}
+.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
+.catch-field{
+  position:relative;overflow:hidden;isolation:isolate;height:clamp(168px,40dvh,360px);
+  margin-top:8px;border:1px solid #bca282;border-radius:5px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize;
+  background:linear-gradient(180deg,#f9eed5,#f4e7ca 57%,#e7d4af);
+  box-shadow:inset 0 0 17px #8b6e4536;
+}
+.catch-field:focus-visible{outline:2px solid #986343;outline-offset:2px}
+.catch-field::before{content:"";position:absolute;inset:auto 0 9px;height:2px;background:linear-gradient(90deg,transparent,#9b725557,transparent);pointer-events:none}
+.catch-token{position:absolute;z-index:2;transform:translate(-50%,-35%);pointer-events:none;text-align:center}
+.catch-token:not([hidden]){display:grid;justify-items:center}
+.catch-token .catch-icon{--catch-icon:49px;filter:drop-shadow(0 2px 1px #432e2527)}
+.catch-token b{font-size:13px;line-height:1.2;padding:0 3px;background:#fff6e3eb;border-radius:2px;color:#523829;white-space:nowrap}
+#catchWok{
+  position:absolute;bottom:4px;width:31%;height:auto;left:50%;transform:translateX(-50%);pointer-events:none;
+  filter:drop-shadow(0 3px 2px #472d243f);
+}
+.catch-status{min-height:1.45em;margin:5px 0 3px;font-size:14px;color:#674735}
+.catch-ops .btn{min-height:40px}
+@media(max-width:370px){#catchRecipe li{font-size:12px}.catch-recipe .catch-icon{--catch-icon:22px}}
+@media(max-height:520px){.catch-field{height:155px}.catch-head{margin-bottom:4px}}
+
+#cookCatch [hidden]{display:none!important}
