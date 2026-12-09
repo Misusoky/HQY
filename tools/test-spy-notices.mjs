@@ -175,3 +175,29 @@ test('仅有敬事房夜报仍可读；主控被召见则不并入旬报，保�
   assert.equal(get('#dawnModal').classList.contains('on'),true);
   assert.match(get('#dawnOps').innerHTML,/略过[\s\S]*入帐相见/);
 });
+
+test('布局可撤回单个活跃眼线：取消不变，确认停报停风险且保留旧情报',()=>{
+  const {run}=fixture();
+  run(`ready(9);settleNpcSpyLeads();var savedReport=state.npcs.王贵妃.spy.lastText;
+    state.npcs.王贵妃.spy.risk=12;state.energy=80;
+    state.npcs.周才人={name:'周才人',rank:'才人',spy:{active:true,since:9,risk:6}};
+    globalThis.confirm=()=>false;UI.renderSheet=()=>{};Game.recallNpcSpy('王贵妃');`);
+  assert.equal(run('state.npcs.王贵妃.spy.active'),true);
+  assert.match(run('UI.gongSpiesHtml()'),/Game.recallNpcSpy[^>]*>撤回眼线/);
+  run(`globalThis.confirm=()=>true;Game.recallNpcSpy('王贵妃');Game.recallNpcSpy('王贵妃');`);
+  assert.equal(run('state.npcs.王贵妃.spy.active'),false);
+  assert.match(run('UI.gongSpiesHtml()'),/王贵妃[^]*已撤回/);
+  assert.equal(run('state.npcs.王贵妃.spy.lastText'),run('savedReport'));
+  assert.equal(run('courtIntelRows().length'),1);
+  assert.equal(run('state.npcs.周才人.spy.active'),true);
+  run(`state.turn=13;Math.random=()=>0;state.npcs.周才人.spy.riskTurn=13;tickNpcSpies();settleNpcSpyLeads();`);
+  assert.equal(run("dueNpcSpyIds().includes('王贵妃')"),false);
+  assert.equal(run("courtIntelRows().filter(x=>x.suspect==='王贵妃').length"),1);
+  assert.equal(run('state.npcs.王贵妃.spy.risk'),12);
+  assert.equal(run('state.protagonist.silver'),100);
+  assert.equal(run('state.energy'),80);
+  assert.equal(run('state.relationships.王玉.value'),3);
+  run("Game.hireNpcSpy('王贵妃')");
+  assert.equal(run('state.npcs.王贵妃.spy.active'),true);
+  assert.equal(run('state.npcs.王贵妃.spy.since'),13);
+});

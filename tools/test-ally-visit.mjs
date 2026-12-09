@@ -170,7 +170,7 @@ test('命途立系从才人开始，仍看好感、派系，忌惮至少 50',()=
     const ml={id:'fan',stage:3,beats:{banner:4}};
     state.protagonist.attributes['忌惮']=50;
     state.factions=[{player:true,leader:'闻人令仪',attitude:'盟友',members:[]}];
-    state.relationships.沈美人={type:'好感',value:60};
+    state.relationships.沈美人={type:'好感',value:45};
     const status=()=>mlStageCheck(state,ml);
     const rankReq=()=>status().reqs[1];
   `);
@@ -178,8 +178,8 @@ test('命途立系从才人开始，仍看好感、派系，忌惮至少 50',()=
   assert.equal(run("rankReq().have"),0);
   assert.equal(run("state.npcs.沈美人.rank='从五品 才人';status().done"),true);
   assert.equal(run("state.npcs.沈美人.rank='正五品 贵人';status().done"),true);
-  assert.equal(run("state.relationships.沈美人.value=59;rankReq().ok"),false);
-  assert.equal(run("state.relationships.沈美人.value=60;state.protagonist.attributes['忌惮']=49;status().done"),false);
+  assert.equal(run("state.relationships.沈美人.value=44;rankReq().ok"),false);
+  assert.equal(run("state.relationships.沈美人.value=45;state.protagonist.attributes['忌惮']=49;status().done"),false);
   assert.equal(run("state.protagonist.attributes['忌惮']=50;state.factions=[];status().done"),false);
 });
 
@@ -392,4 +392,50 @@ test('礼约日期支持十二月与腊月，并在腊月下旬正确排到明�
     assert.equal(run('turnDateLabel(state.pending[0].work.due)'),label);
     assert.equal(run('state.pending[0].work.due'),5);
   }
+});
+
+test('自立和自动入系在 39 不触发，在 40 生效；好感不覆盖忌惮、位份和派系闸门',()=>{
+  for(const mode of ['found','join']){
+    const {run}=fixture();
+    run(`
+      state.protagonist.attributes['忌惮']=51;
+      state.protagonist.rank=${mode==='found'?"'正三品 妃'":"'正六品 美人'"};
+      state.npcs.沈美人.rank='从四品 嫔';state.npcs.沈美人.known=true;
+      state.npcs.沈美人.faction='';
+      state.relationships.沈美人={type:'好感',value:39};
+      state.factions=${mode==='join'?"[{name:'沈氏一系',leader:'沈美人',members:[],attitude:'观望',power:80}]":"[]"};
+      state.pending=[];state.heirs=[];
+    `);
+    assert.equal(run('autoFactionSync()'),null);
+    run('state.relationships.沈美人.value=40');
+    assert.equal(run('autoFactionSync()?.kind'),mode);
+  }
+});
+test('结善在 40 计入一名妃嫔，敌对值不计；剧情详情公开好感门槛',()=>{
+  const {run}=fixture();
+  run(`state.relationships={沈美人:{type:'好感',value:39}};
+    const an=()=>mlStageCheck(state,{id:'an',stage:2}).reqs[0];
+    const fan=()=>mlStageCheck(state,{id:'fan',stage:3}).reqs[1];`);
+  assert.equal(run('an().have'),0);
+  run('state.relationships.沈美人.value=40');
+  assert.equal(run('an().have'),1);
+  assert.match(run('an().text'),/好感至少 40/);
+  assert.match(run('fan().text'),/好感 ≥45/);
+  run("state.relationships.沈美人.type='仇恨';state.relationships.沈美人.value=90");
+  assert.equal(run('an().have'),0);
+  assert.equal(run('fan().have'),0);
+});
+
+test('派系的拉拢和盟友更早成立，不改宫谱人物称呼，不跳过实际来往与敌对记录',()=>{
+  const {run}=fixture();
+  run(`
+    state.relationships={沈美人:{type:'好感',value:40}};
+    state.npcMeets={沈美人:3};state.schemes=[];state.plots=[];
+    const row={leader:'沈美人',name:'沈氏一系',members:[],attitude:'观望',stance:'主和'};
+  `);
+  assert.equal(run('recalcFactionAttitude(row)'), '观望');
+  assert.equal(run('state.npcMeets.沈美人=4;recalcFactionAttitude(row)'), '拉拢');
+  assert.notEqual(run("relTier('沈美人').label"),'盟友');
+  assert.equal(run('state.npcMeets.沈美人=6;state.relationships.沈美人.value=60;recalcFactionAttitude(row)'), '盟友');
+  assert.equal(run("row.stepLine='敌对';row.lastMove=xunSerial(state.time);recalcFactionAttitude(row)"),'压制');
 });

@@ -46,7 +46,7 @@ test('晋升及降位都不接受模型夹带的封号，合称不混入位份',
 
 test('顶栏拆开封号与位份，无封号时不占位置',()=>{
   const {run,get}=fixture();
-  run(`UI.syncGlobalBar=()=>{};UI.updateRoomDisplay=()=>{};fmtTime=()=> '七月下旬';
+  run(`UI.syncGlobalBar=()=>{};fmtTime=()=> '七月下旬';
     state={openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃'},npcs:{},energy:80};
     UI.updateHomebar();`);
   assert.equal(get('#tbEpithet').textContent,'宁');

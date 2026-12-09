@@ -14,8 +14,19 @@ const UI={
     }
   },
   updateStatusbar(){this.updateHomebar()}, // 状态统一由常驻顶栏呈现
+  festivalUnread(fest=state?.time&&festivalOf(state.time)){
+    return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
+  },
+  syncFestivalBadge(){
+    const unread=this.festivalUnread();
+    for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
+      button.toggleAttribute('data-festival-unread',unread);
+      button.setAttribute('aria-label',unread?'宫务，有未查看的宴席':'宫务');
+    }
+  },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
     this.syncGlobalBar();
+    this.syncFestivalBadge();
     if(!state||!state.protagonist)return;
     const p=state.protagonist;
     const t=state.time||{};
@@ -34,22 +45,10 @@ const UI={
     const e=Math.round(state.energy??ENERGY_MAX);
     const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
-    this.updateRoomDisplay();
-  },
-  updateRoomDisplay(){
-    const box=$('#homeDisplay');
-    if(!box||!state)return;
-    const display=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it));
-    box.innerHTML=display.map(it=>`<button type="button" onclick="UI.openRoomDisplay('${displayKind(it)}')">${esc(it.name)}</button>`).join('')+
-      '<button type="button" onclick="UI.openRoomDisplay()">陈设住处</button>';
-  },
-  openRoomDisplay(kind){
-    this.openSheet('陈设住处');
-    if(kind)this.renderSheet('陈设住处',kind);
   },
   sheetRoomDisplay(kind){
     const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it));
-    if(!Object.hasOwn(DISPLAY_SKILLS,kind))return Object.keys(DISPLAY_SKILLS).map(k=>{
+    if(!Object.hasOwn(DISPLAY_SKILLS,kind))return '<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回装潢</button>'+Object.keys(DISPLAY_SKILLS).map(k=>{
       const current=list.find(({it})=>it.displayed&&displayKind(it)===k)?.it;
       return `<button class="itemrow" onclick="UI.renderSheet('陈设住处','${k}')"><span>${k}</span><span class="cnt">${esc(current?.name||'未陈设')}</span><span class="go">›</span></button>`;
     }).join('')+'<div class="sheet-note">来客品评陈设时，接话可额外获得好感，每旬最多一次。</div>';
@@ -142,7 +141,7 @@ const UI={
     setTimeout(()=>card.scrollIntoView({behavior:'smooth',block:'start'}),60);
     return card;
   },
-  seal(){return `<div class="seal"><span>${esc(MONTHS[state.time.month]||'')}</span><span>${esc(state.time.xun||'')}</span></div>`},
+  seal(){return `<div class="seal"><span>${esc(MONTHS[state.time.month]||'')}</span><span>${esc(displayedXun(state.time))}</span></div>`},
   /* 强调字色：把已知专名（人物称谓/姓名、道具名）包进 <em>，正文、对话、面板共用 */
   nameTerms(){
     if(!state)return [];
@@ -251,9 +250,7 @@ const UI={
       return `<div class="sheet-note" style="margin:0 0 6px">这一旬先定个章法：</div>`+
         Game._openingOptions.map((t,i)=>`<button class="npcrow" onclick="Game.pickOpening(${i})"><span class="nr-name">${esc(t)}</span><span class="nr-depth">耗精力${focusEnergyCost(t)}</span></button>`).join('');
     }
-    const fest=festivalOf(state.time);
-    const festNote=(fest&&state.lastFestSerial!==xunSerial(state.time))?`<div class="sheet-note" style="margin:0 0 8px">本旬节宴：<b>${esc(fest.name)}</b>（${esc(fest.scale)}）</div>`:'';
-    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`+festNote+this.festPerfHtml()
+    return `<div class="focus-cap">— 行事 · 精力 ${state.energy}／${ENERGY_MAX} —</div>`
       +`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…"></textarea>
@@ -261,22 +258,11 @@ const UI={
         <div class="sheet-note">没有专门入口的事在这里安排，照常扣精力。</div>
       </section>${this.questCaseArchiveHtml()}`;
   },
-  festPerfHtml(){ // 宫务·行事：本旬节宴的献艺入口（宴已演过就不再补献）
-    const fest=festivalOf(state.time);
-    if(!fest||(ensurePlotMeta().graceTurn||0)>(state.turn||0))return '';
-    if(state.lastFestSerial===xunSerial(state.time))return ''; // 宴已摆过：席已散，不另补一场献艺
-    const done=state.lastFestPerfSerial===xunSerial(state.time);
-    const cost=focusEnergyCost('节宴献艺');
-    return `<div class="sec"><div class="sec-cap">节宴献艺 · ${esc(fest.name)}</div>
-      <div class="sheet-note" style="margin:0 0 6px">${done?'本旬已献过。':'一宴一回；精力低于 25 易失手。'}</div>
-      ${done?'':`<div class="setbtns" style="margin:0"><button class="btn btn-primary" onclick="UI.openSheet('节宴献艺')">择一门才艺或曲目献上 · 精力 −${cost}</button></div>`}</div>`;
-  },
   sheetFestPerf(){ // 节宴献艺：选一门已入门的才艺；歌舞若已成曲目，可直接择曲
     const fest=festivalOf(state.time);
     if(!fest)return '<div class="sec"><div class="sheet-note">本旬没有固定节宴。</div></div>';
     const inFeast=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 正坐在席上：宴还没散
-    const past=state.lastFestSerial===xunSerial(state.time)&&!inFeast; // 宴已散：这一席不再收献艺
-    const done=past||state.lastFestPerfSerial===xunSerial(state.time);
+    const done=!inFeast||state.lastFestPerfSerial===xunSerial(state.time);
     const sk=(state.protagonist&&state.protagonist.skills)||{};
     const rows=ART_SKILLS.filter(k=>skillKeyIn(sk,k)).map(k=>{
       const key=skillKeyIn(sk,k),v=Number(sk[key])||0;
@@ -448,7 +434,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.maidTalk(this.dataset.id)">问话</button><button class="btn btn-ghost" data-id="${escAttr(id)}" onclick="Game.servantDismiss(this.dataset.id)">发落出宫</button></div>
     </div>`;
   },
-  gongDecorHtml(){ // 宫务·装潢：住处背景
+  gongDecorHtml(){ // 宫务·装潢：住处背景与陈设
     const d=ensureDecor(state),silver=Number(state.protagonist.silver)||0;
     return `<div class="sheet-note" style="margin:0 0 10px">每幅 ${DECOR_COST} 两。</div>`+
       `<div class="decorgrid">`+DECOR_ROOMS.map(r=>{
@@ -459,16 +445,29 @@ const UI={
           <span class="dc-state">${on?'使用中':owned?'已解锁':r.cost+' 银两解锁'}</span>
           ${r.beta?'<span class="dc-beta">内测限定</span>':''}
         </button>`;
-      }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>`;
+      }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>
+      <button type="button" class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button>`;
+  },
+  gongFestivalHtml(fest){
+    const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
+    return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
+      <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
+      ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
+    </section>`;
   },
   sheetGongwu(){
+    const fest=festivalOf(state.time);
+    if(!fest&&gongPane==='宴席')gongPane='行事';
+    const festUnread=this.festivalUnread(fest);
+    const festTab=fest?`<button class="${gongPane==='宴席'?'on':''}" onclick="Game.openFestival()">宴席${festUnread?'<span class="festival-unread" role="img" aria-label="未读"></span>':''}</button>`:'';
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
     const body=gongPane==='装潢'?this.gongDecorHtml()
       :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
+      :gongPane==='宴席'?this.gongFestivalHtml(fest)
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -484,12 +483,13 @@ const UI={
       const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
       const data=escAttr(id);
       const status=spy?.active?`败露风险 ${spy.risk}% · 每旬 +${npcSpyRiskGrowth(spy)} 个百分点 · ${npcSpyStatus(state,spy)}`
-        :`${spy?.exposed?'已败露':'未安插'} · 成算 ${terms.chance}%`;
+        :`${spy?.exposed?'已败露':spy?.ended==='已撤回'?'已撤回':'未安插'} · 成算 ${terms.chance}%`;
       const action=spy?.active
-        ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>`
+        ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>
+          <button class="btn btn-line" type="button" data-who="${data}" onclick="Game.recallNpcSpy(this.dataset.who)">撤回眼线</button>`
         :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
       return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(n.rank)}</span></div>
-        <div class="spy-controls"><span class="spy-status">${status}</span>${action}</div>
+        <div class="spy-controls"><span class="spy-status">${status}</span><div class="spy-actions">${action}</div></div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条情报；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
@@ -523,7 +523,7 @@ const UI={
     if(p){
       if(!p.confirmed)preg=`<div class="sheet-note">月信未至，晨起发闷；太医尚未请脉。</div>`;
       else{
-        const m=Math.max(1,Math.min(10,Number(p.month)||1)),left=Math.max(0,(Number(p.dueTurn)||state.turn)-state.turn);
+        const m=Math.max(1,Math.min(10,Number(p.month)||1)),left=pregnancyTimeLeft(state,p);
         const envy=Array.isArray(p.envy)&&p.envy.length?`<div class="sheet-note">六宫生嫉：${p.envy.slice(0,3).map(x=>esc(dispName(x))).join('、')}</div>`:'';
         preg=`<div class="meter m-cinnabar"><span class="meter-nm">孕期</span><span class="meter-track"><span class="meter-fill" style="width:${m*10}%"></span></span><span class="meter-v num">${m}/10</span></div><div class="itemrow"><span>胎象</span><span class="cnt">${esc(p.health||'平稳')}${p.doctor?` · ${esc(p.doctor)}请脉`:''} · 约${left}旬后临盆</span></div>${envy}`;
       }
@@ -780,7 +780,7 @@ const UI={
       ${MAIN_LINE_IDS.map(id=>row(MAIN_LINES[id].name,data.completed.includes(id)?'已圆满':'未圆满')).join('')}
       ${next}
       ${!data.unlocked?'<div class="sheet-note">三条命途都圆满后解锁；圆满一条后可接下一条，已完成的不清零。</div>':
-        row('帝宠 >100',String(data.favor))+row('兄长好感 >60',String(data.brother))+
+        row('帝宠 >100',String(data.favor))+row('兄长好感 >'+BOND_GATE.brother,String(data.brother))+
         row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
         row('致命道具',data.item?'已在行囊':'尚未取得')+
         '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
@@ -950,13 +950,33 @@ const UI={
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
-      const {npc,fact,goal,level}=item.spyLeverage;
+      const {npc,fact,goal,level,forgery}=item.spyLeverage;
       const title=dispName(npc);
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
-        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}</span></button>`;
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':''}</span></button>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">查证后取得的把柄收在这里。</div>
+    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">已取得的真证和伪造把柄收在这里。</div>
+      <div class="setbtns"><button type="button" class="btn btn-line" onclick="UI.goSheet('伪造把柄')">伪造把柄</button></div>
       ${list||'<div class="sheet-note">暂未掌握把柄。</div>'}</div>`;
+  },
+  sheetForgeLeverage(){
+    const wisdom=wisdomOf(state);
+    const targets=Object.keys(state.npcs||{}).filter(id=>eligibleForgeryTarget(state,id))
+      .sort((a,b)=>rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
+    const used=state.lastForgeryTurn===(Number(state.turn)||0);
+    const select=`<select id="forgeTarget" class="inp" aria-label="布局对象">
+      <option value="">选择对象</option>${targets.map(id=>`<option value="${escAttr(id)}">${esc(dispName(id))}</option>`).join('')}</select>`;
+    const rows=FORGED_LEVERAGE_TEMPLATES.map(t=>{
+      const tier=FORGED_LEVERAGE_TIERS[t.level],locked=wisdom<tier.wisdom;
+      return `<label class="itemrow"><span><input type="radio" name="forgeTemplate" value="${t.id}" ${locked?'disabled':''}> ${esc(t.title)}</span>
+        <span class="cnt">${t.level===1?'一级':'二级'} · 慧心 ${tier.wisdom} · 精力 −${tier.cost}${locked?' · 未解锁':''}</span></label>`;
+    }).join('');
+    return `<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>
+      <div class="sec"><div class="sec-cap">伪造把柄</div><div class="itemrow"><span>慧心</span><span class="cnt">${wisdom}</span></div>
+        ${select}${rows}
+        <div class="sheet-note">${used?'本旬已伪造过一件。':'伪造之物不会被记为真证。亮出后才有败露风险。'}</div>
+        <button type="button" class="btn btn-primary btn-paper" ${used||!targets.length||wisdom<FORGED_LEVERAGE_TIERS[1].wisdom?'disabled':''} onclick="Game.submitForgedLeverage()">伪造</button>
+      </div>`;
   },
   pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
     const value=$('input[name="intrigueGoalChoice"]:checked')?.value;
@@ -971,9 +991,9 @@ const UI={
   sheetLeverageDetail(key){
     const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
-      const {npc,fact,goal,level}=item.spyLeverage;
+      const {npc,fact,goal,level,forgery}=item.spyLeverage;
       return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
-        <div class="sec"><div class="sec-cap">${level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
+        <div class="sec"><div class="sec-cap">${forgery?'伪造之物':level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
         ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
@@ -1088,10 +1108,7 @@ const UI={
   pieceListHtml(k,list,canPractice){ // 曲目／舞段／棋谱／医案：温习与对人施用
     const label=PIECE_LABELS[k];
     const inScene=phase==='EVENT_CHOICE'&&sceneCtx&&!sceneCtx.chamber;
-    const fest=festivalOf(state.time);
-    const serial=xunSerial(state.time);
-    const festOk=!!fest&&state.lastFestSerial!==serial&&state.lastFestPerfSerial!==serial&&(ensurePlotMeta().graceTurn||0)<=(state.turn||0);
-    const canPerf=inScene||((k!=='医术'&&k!=='棋')&&festOk);
+    const canPerf=!!inScene;
     const act=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
     const qRank=q=>{const i=CRAFT_QUALITY.indexOf(q||'寻常');return i<0?1:i};
     const sorted=list.slice().sort((a,b)=>qRank(b.quality)-qRank(a.quality)||(Number(b.mastery)||0)-(Number(a.mastery)||0));
@@ -1209,9 +1226,19 @@ const UI={
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const searched=L.lastSearchTurn===state.turn;
     const readDone=L.lastReadTurn===state.turn;
-    const unseen=L.present.length-L.revealed.length;
+    const unseen=libUnseenBooks(L).length;
+    const classicsVisible=LIB_CLASSICS.filter(book=>L.classicsRevealed.includes(book.id));
     const tierQ=t=>['','q-rough','q-fine','q-rare'][t]||'q-normal';
     const mini=(label,onclick,dis,on)=>`<button class="minibtn${on?' on':''}"${dis?' disabled':''} onclick="${onclick}">${label}</button>`;
+    const classics=`<details class="libgroup"${libOpen['经史子集']?' open':''} ontoggle="UI.libToggle('经史子集',this.open)">
+      <summary><span class="lg-name">经史子集</span><span class="lg-count">${classicsVisible.length} 部</span><span class="lg-meta">已读 ${L.classicsRead.length}</span></summary>
+      ${classicsVisible.length?classicsVisible.map(book=>{
+        const read=L.classicsRead.includes(book.id);
+        return `<div class="librow"><span class="lr-name">${esc(book.name)} <span class="qbadge q-normal">${esc(book.category)}</span></span>
+          <span class="lr-state">${read?'已读':'阁内研读 · 慧心 +'+paceDelta(LIB_CLASSIC_WISDOM)}</span>
+          <span class="lr-act">${mini(read?'已读':`研读 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||readDone||energy<LIB_CLASSIC_COST)}</span>
+          <span class="lr-desc">${esc(book.desc)}</span></div>`;
+      }).join(''):'<div class="sheet-note">尚未翻见经史子集。</div>'}</details>`;
     const held=[];
     if(L.borrowed){const b=libBook(L.borrowed);if(b)held.push({b,tag:'借阅中 · 旬末归还'})}
     const heldHtml=held.length?`<div class="sec"><div class="sec-cap">手头谱册</div>`+held.map(({b,tag})=>
@@ -1226,7 +1253,7 @@ const UI={
         return pri(a)-pri(b)||a.tier-b.tier;
       });
       const inHand=books.filter(b=>L.borrowed===b.id||L.owned.includes(b.id)).length;
-      const open=libOpen[k]!=null?libOpen[k]:inHand>0;
+      const open=!!libOpen[k];
       const rows=books.map(b=>{
         const owned=L.owned.includes(b.id);
         const learned=skillKeyIn(skills,b.skill),lv=learned?Number(skills[learned])||0:0;
@@ -1242,7 +1269,7 @@ const UI={
         }
         if(readGain)acts.push(mini(`研读 −10（${readGain}）`,`Game.libRead('${b.id}')`,readDone||energy<10||!readable));
         const status=b.tier===3?'阁内研读':owned?'已抄录':L.borrowed===b.id?'在你手中':'在架';
-        const hint=(!acts.length&&learned&&lv>0&&lv<100)?(b.tier===3?'已入门：过百后可在阁内研读再进益':'已入门：持谱修习取高档'):'';
+        const hint=(!acts.length&&learned&&lv>0&&lv<100)?(b.tier===3?'已入门：过百后可在阁内研读再进益':'已入门：持谱临习：蒙学 +3—4／进阶 +5—7（未过百）'):'';
         return `<div class="librow">
           <span class="lr-name">${esc(b.name)} <span class="qbadge ${tierQ(b.tier)}">${esc(LIB_TIERS[b.tier])}</span></span>
           <span class="lr-state">${esc(status)}</span>
@@ -1254,7 +1281,7 @@ const UI={
         <summary><span class="lg-name">${esc(k)}</span><span class="lg-count">${books.length} 部</span><span class="lg-meta">${inHand?`在手/已抄 ${inHand}`:''}</span></summary>
         ${rows}</details>`;
     }).join('');
-    return `<div class="sheet-note" style="margin-top:2px">可借一册（旬末还）或抄录；孤本只可在阁内研读。手头有谱册时，修习该艺取高档。</div>
+    return `<div class="sheet-note" style="margin-top:2px">可借一册（旬末还）或抄录；孤本只可在阁内研读。临帖自动用手头最好的一册。百点前，6 两蒙学 +3—4，16 两进阶 +5—7；过百后仍是进阶得点更多。</div>
       <div class="sec"><div class="sec-cap">寻书</div>
         <div class="librow" style="border-bottom:0;padding-top:0">
           <span class="lr-state">寻书每旬一次 · 精力 −5　研读每旬一次 · 精力 −10</span>
@@ -1262,12 +1289,14 @@ const UI={
         </div>
         <div class="sheet-note" style="margin:0">${unseen>0?`尚有 ${unseen} 部未翻见。`:'书目已翻遍。'}</div>
       </div>
-      ${formulas.length?`<div class="sec"><div class="sec-cap">藏书夹页</div>${formulas.map(f=>
-        `<div class="librow"><span class="lr-name">${f.title}</span>
-          <span class="lr-state">${f.products.map(p=>p.name).join('、')}</span>
-          <span class="lr-desc">用料：${f.material}（宫外黑市）</span></div>`).join('')}</div>`:''}
       ${heldHtml}
-      ${groupHtml?`<div class="sec"><div class="sec-cap">已翻见的谱册（${L.revealed.length} 部）</div>${groupHtml}</div>`:'<div class="sec"><div class="sheet-note">尚未翻见谱册。先翻一翻书目。</div></div>'}`;
+      <div class="sec"><div class="sec-cap">已翻见的书目（${L.revealed.length+classicsVisible.length} 部）</div>
+        ${groupHtml}${classics}</div>
+      ${formulas.length?`<details class="libgroup"${libOpen['藏书夹页']?' open':''} ontoggle="UI.libToggle('藏书夹页',this.open)">
+        <summary><span class="lg-name">藏书夹页</span><span class="lg-count">${formulas.length} 篇</span></summary>
+        ${formulas.map(f=>`<div class="librow"><span class="lr-name">${f.title}</span>
+          <span class="lr-state">${f.products.map(p=>p.name).join('、')}</span>
+          <span class="lr-desc">用料：${f.material}（宫外黑市）</span></div>`).join('')}</details>`:''}`;
   },
   /* 墨妙斋：写字作画（前端自结，不走模型） */
   sheetStudio(){
@@ -1296,7 +1325,7 @@ const UI={
     }).join('');
     const energyChips=STUDIO_ENERGIES.map(v=>{
       const label={10:'随笔',20:'经心',30:'殚思'}[v];
-      return `<button type="button" class="studio-effort" aria-pressed="${sel.energy===v}" data-studio-choice="energy-${v}" ${energy<v?'disabled':''} onclick="Game.studioEnergy(${v})">${label} <small>· ${v}</small></button>`;
+      return this.effortPick(v,sel.energy,energy<v,'studioEnergy',label);
     }).join('');
     const paper=studioPaper(sel.paper);
     const lackQuota=paper.id==='li'&&left<=0;
@@ -1326,13 +1355,17 @@ const UI={
       <section class="studio-section studio-inscription">
         <div class="studio-section-head"><label for="studioTitle">题款</label><span>可空 · <span id="studioTitleCount">${title.length}／${STUDIO_TITLE_MAX}</span></span></div>
         <textarea id="studioTitle" rows="2" maxlength="${STUDIO_TITLE_MAX}" placeholder="一行诗，或一个想写下的名字。" oninput="Game.studioTitle(this.value)">${esc(title)}</textarea>
+        <div class="workshop-draft-tools"><button type="button" class="chat-tool" onclick="Game.pickStudioPoem()">帮我写一句</button></div>
       </section>
-      <div class="studio-foot">
-        ${why?`<div class="studio-reason">${esc(why)}</div>`:''}
-        <button class="btn btn-primary btn-paper paper-submit" type="button" ${canGo?'':'disabled'} onclick="Game.studioSubmit()"><span>落笔</span><small>精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}</small></button>
-        <p>作品收入行囊，品质取决于${skillName}的造诣。</p>
-      </div></div>`;
-
+      ${this.workshopSubmit('落笔',`精力 −${sel.energy}${paper.cost?` · 银两 −${paper.cost}`:''}`,
+        'studioSubmit',canGo,`作品收入行囊，品质取决于${skillName}的造诣。`,why)}</div>`;
+  },
+  workshopSubmit(label,detail,action,enabled,footnote,reason='',id=''){
+    return `<div class="studio-foot">
+      ${reason?`<div class="studio-reason">${esc(reason)}</div>`:''}
+      <button class="btn btn-primary btn-paper paper-submit" type="button"${id?` id="${escAttr(id)}"`:''}${enabled?'':' disabled'} onclick="Game.${action}()"><span>${esc(label)}</span><small>${esc(detail)}</small></button>
+      <p>${esc(footnote)}</p>
+    </div>`;
   },
   sheetStudioResult(){
     const r=studioResult;
@@ -1350,6 +1383,7 @@ const UI={
         <div class="cr-effect"><b>可用</b>　${esc(it.effect)}</div>
         <div class="itemrow"><span>用纸</span><span class="cnt">${esc(it.paper)}${r.silverCost?` · 银 ${esc(r.silverCost)} 两`:''}</span></div>
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy)}</span></div>
+        ${r.wisdomGain?`<div class="itemrow"><span>慧心</span><span class="cnt num">+${esc(r.wisdomGain)}</span></div>`: ''}
         ${r.gain?`<div class="itemrow"><span>今旬进益</span><span class="cnt">${esc(r.skillName)} +${esc(r.gain)}</span></div>`:''}
         <div class="itemrow"><span>作于</span><span class="cnt">${esc(fmtTime())}</span></div>
       </div></div>
@@ -1370,7 +1404,7 @@ const UI={
     const rows=menu.dishes.map((d,i)=>{
       const lack=silver<d.cost;
       const dis=full||left<=0||lack;
-      const gain=mealGainOf(d,i);
+      const gain=paceDelta(mealGainOf(d,i));
       const after=Math.min(ENERGY_MAX,energy+gain);
       const tag=d.attr?`<span class="m-tag">${esc(d.attr==='体质'?'根基':d.attr)} +1</span>`:'';
       return `<button class="mealrow"${dis?' disabled':''} onclick="Game.eatDish(${i})">
@@ -1383,15 +1417,37 @@ const UI={
       <div class="sheet-note">${hint}　精力 ${energy}／${ENERGY_MAX}　银两 ${silver} 两。</div>`;
   },
   /* 手作：选做什么、选料、投精力、可选写灵感 → 调 API 生成成品 */
+  workshopDraft(field,sel,kind,max,placeholder,change){
+    const draft=sel.draftSuggestion;
+    const busy=draft?.busy?' disabled':'';
+    return `<div class="workshop-draft-compose">
+      <textarea class="craftinsp" id="${field}" maxlength="${max}" aria-label="灵感（可留空）" placeholder="${escAttr(placeholder)}" oninput="Game.${change}(this.value)">${esc(sel.inspiration||'')}</textarea>
+      <button id="${field}Retry" type="button" class="miao-retry" title="重新生成灵感" aria-label="重新生成灵感"${draft?'':' hidden'}${busy} onclick="Game.suggestWorkshopDraft('${kind}')">↻</button>
+    </div><div class="workshop-draft-tools">
+      <button id="${field}Suggest" type="button" class="chat-tool"${busy} onclick="Game.suggestWorkshopDraft('${kind}')">帮我写一句</button>
+      <span id="${field}Status" class="miao-status" role="status"${draft?.busy?'':' hidden'}>正在想灵感…</span>
+      <div class="craftcount" id="${field}Count">${String(sel.inspiration||'').length}／${max}</div>
+    </div>`;
+  },
   materialPickCard(m,selected,limit,kitchen=false){
-      const sel=Object.hasOwn(selected,m.name);
-      const left=Math.max(0,m.count-(sel?1:0));
-      const bias=kitchen?'':craftMaterialHint(m.name);
-      const disabled=!sel&&Object.keys(selected).length>=limit;
-      return '<button type="button" class="craftmat craft-pick'+(sel?' sel':'')+'" aria-pressed="'+sel+'" '+
-        (disabled?'disabled ':'')+'data-craft-material="'+escAttr(m.name)+'" onclick="Game.'+(kitchen?'kitMat':'craftMat')+'(this.dataset.craftMaterial)">'+
-        '<span class="cm-name">'+esc(m.name)+'</span><span class="cm-meta">余 '+left+
-        ' 份'+(bias?' · '+esc(bias):'')+'</span>'+(sel?'<span class="cm-check" aria-hidden="true">✓</span>':'')+'</button>';
+    const sel=Object.hasOwn(selected,m.name);
+    const left=Math.max(0,m.count-(sel?1:0));
+    const bias=kitchen?'':craftMaterialHint(m.name);
+    const disabled=!sel&&Object.keys(selected).length>=limit;
+    return `<button type="button" class="studio-swatch workbench-material" aria-pressed="${sel}" ${disabled?'disabled':''} data-craft-material="${escAttr(m.name)}" onclick="Game.${kitchen?'kitMat':'craftMat'}(this.dataset.craftMaterial)">
+      <span class="studio-swatch-title">${esc(m.name)}</span><span class="studio-swatch-desc">余 ${left} 份${bias?' · '+esc(bias):''}</span>
+      ${sel?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+    </button>`;
+  },
+  effortPick(v,selected,disabled,action,label=''){
+    return `<button type="button" class="studio-effort" aria-pressed="${selected===v}" data-studio-choice="energy-${v}" ${disabled?'disabled':''} onclick="Game.${action}(${v})">${label?esc(label)+' <small>· '+v+'</small>':v+' <small>点</small>'}</button>`;
+  },
+  workbenchEffort(label,chips,energy,discount=0){
+    return `<section class="studio-section" aria-labelledby="${label}">
+      <div class="studio-section-head"><h3 id="${label}">投入精力</h3><span>余精力 ${energy}／${ENERGY_MAX}</span></div>
+      <div class="studio-efforts" role="group" aria-labelledby="${label}">${chips}</div>
+      ${discount?`<div class="workbench-effort-note">针线相助 · 实耗少 ${discount} 点</div>`:''}
+    </section>`;
   },
   sheetCraft(formulaOpen=false){
     const energy=Math.round(state.energy??0);
@@ -1405,7 +1461,7 @@ const UI={
     }).join('');
     const list=craftSel.kind?mats.filter(m=>m.kind===craftSel.kind):[];
     const cells=list.map(m=>this.materialPickCard(m,craftSel.mats,CRAFT_MAX_KINDS)).join('');
-    const matHtml=cells?`<div class="craftgrid">${cells}</div>`
+    const matHtml=cells?`<div class="studio-paper-stack workbench-materials">${cells}</div>`
       :(kindsAvail.length?'<div class="sheet-note">此类暂无材料。</div>'
       :'<div class="sheet-note">暂无材料；可领料或采买。</div>');
     const selList=Object.keys(craftSel.mats).map(name=>({name,count:craftSel.mats[name]}));
@@ -1413,31 +1469,28 @@ const UI={
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
     const needleDiscount=needleworkDutyDiscount(craftSel.kind);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${craftSel.energy===v?' on':''}" aria-pressed="${craftSel.energy===v}" ${energy<v-needleDiscount?'disabled':''} onclick="Game.craftEnergy(${v})">${v}</button>`).join('');
+    const chips=[10,20,30,40,50].map(v=>this.effortPick(v,craftSel.energy,energy<v-needleDiscount,'craftEnergy')).join('');
     const v=Craft.validate({materials:selList,energy:craftSel.energy,inspiration:craftSel.inspiration});
     const errs=v.errors;
-    const insp=String(craftSel.inspiration||'');
     const canGo=v.ok;
     const skills=(state.protagonist&&state.protagonist.skills)||{};
     const skillLine=['女红','香道','医术'].map(k=>{const key=skillKeyIn(skills,k);return `${k} ${key?skills[key]+'（'+SKILL_LEVEL(Number(skills[key])||0)+'）':'未习'}`}).join(' · ');
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
     return `<div class="paper-workbench" aria-label="手作">
       <div class="sec"><div class="sec-cap">相关才艺</div><div class="workbench-skill">${esc(skillLine)}</div></div>
-      <div class="sec"><div class="sec-cap">一、做什么</div>
+      <div class="sec"><div class="sec-cap">做什么</div>
         <div class="craftchips workbench-tabs" role="group" aria-label="材料分类">${kindChips}</div></div>
-      <div class="sec"><div class="sec-cap">二、放料</div>
-        <div class="sheet-note" style="margin:0 0 8px">同类最多 ${CRAFT_MAX_KINDS} 种，每种一份。</div>
-        ${matHtml}</div>
-      <div class="sec"><div class="sec-cap">三、投入精力</div>
-        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。${needleDiscount?' 针线宫女帮忙，本次实际少耗 3 点。':''}</div></div>
-      <div class="sec"><div class="sec-cap">四、写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="craftInsp" maxlength="${CRAFT_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么，或想送给谁？" oninput="Game.craftInsp(this.value)">${esc(insp)}</textarea>
-        <div class="craftcount" id="craftInspCount">${insp.length}／${CRAFT_INSPIRATION_MAX}</div></div>
+      <section class="studio-section" aria-labelledby="craftMaterialsLabel">
+        <div class="studio-section-head"><h3 id="craftMaterialsLabel">放料</h3><span>同类至多 ${CRAFT_MAX_KINDS} 种 · 各一份</span></div>
+        ${matHtml}
+      </section>
+      ${this.workbenchEffort('craftEffortLabel',chips,energy,needleDiscount)}
+      <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
+        ${this.workshopDraft('craftInsp',craftSel,'craft',CRAFT_INSPIRATION_MAX,'想做什么，或想送给谁？','craftInsp')}</div>
       <div class="sec"><div class="sec-cap">本件用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary btn-paper paper-submit" type="button" id="craftGo" ${canGo?'':'disabled'} onclick="Game.craftSubmit()"><span>开做</span><small>精力 −${craftSel.energy-needleDiscount}</small></button>
-      <div class="workbench-footnote">做成后才扣材料和精力。</div>
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>投入精力 ${craftSel.energy}</div></div>
+      ${this.workshopSubmit('开做',`精力 −${craftSel.energy-needleDiscount}`,
+        'craftSubmit',canGo,'做成后才扣材料和精力。',errs[0],'craftGo')}
       ${formulas.length?`<details class="sec craft-formulas"${formulaOpen?' open':''}><summary class="sec-cap">隐藏方<span class="craft-chevron" aria-hidden="true">›</span></summary>${formulas.map(f=>{
         const count=craftInventoryCount(f.material);
         const ready=count>0&&craftSkillValue(f.skill)>f.threshold&&energy>=HIDDEN_FORMULA_ENERGY;
@@ -1475,38 +1528,39 @@ const UI={
     const energy=Math.round(state.energy??0);
     const mats=Cook.materials();
     const cells=mats.map(m=>this.materialPickCard(m,kitSel.mats,COOK_MAX_KINDS,true)).join('');
-    const matHtml=cells?`<div class="craftgrid">${cells}</div>`
+    const matHtml=cells?`<div class="studio-paper-stack workbench-materials">${cells}</div>`
       :'<div class="sheet-note">厨下没有食材；本月份例里有厨下食料，也可往市集采买。</div>';
     const selList=Object.keys(kitSel.mats).map(name=>({name,count:kitSel.mats[name]}));
     const selText=selList.length?selList.map(x=>`${x.name}×${x.count}`).join('、'):'尚未放食材';
     const total=selList.reduce((a,b)=>a+b.count,0);
     const selMatValue=selList.reduce((a,x)=>{const m=mats.find(y=>y.name===x.name);const t=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));return a+(CRAFT_MAT_VALUE[t]||2)*x.count},0);
-    const chips=[10,20,30,40,50].map(v=>`<button class="craftchip${kitSel.energy===v?' on':''}" aria-pressed="${kitSel.energy===v}" ${energy<v?'disabled':''} onclick="Game.kitEnergy(${v})">${v}</button>`).join('');
+    const chips=[10,20,30,40,50].map(v=>this.effortPick(v,kitSel.energy,energy<v,'kitEnergy')).join('');
     const delegated=kitSel.mode==='maid';
     const cooks=Cook.maidCooks(),done=Cook.delegatedThisTurn();
     const tabs=[['self','亲自下厨'],['maid','宫女代做']].map(([id,label])=>`<button class="craftchip${(delegated?id==='maid':id==='self')?' on':''}" aria-pressed="${delegated?id==='maid':id==='self'}" onclick="Game.kitMode('${id}')">${label}</button>`).join('');
     const maidChoices=cooks.map(c=>`<button class="craftchip${kitSel.maidId===c.id?' on':''}" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)">${esc(c.name)}${c.specialist?' · 擅膳食':''}</button>`).join('');
     const v=Cook.validate(Game.kitInput());
     const errs=v.errors;
-    const insp=String(kitSel.inspiration||'');
     const canGo=v.ok;
     const skill=cookSkillValue();
+    const book=libHeldBook(state,'烹饪'),bookCost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount('book'));
     const next=skill<20?`距「精巧」还差 ${20-skill} 点`:skill<50?`距「珍品」还差 ${50-skill} 点`:skill<80?`距「绝品」还差 ${80-skill} 点`:'火候已到';
     return `<div class="paper-workbench" aria-label="小厨房">
       <div class="sec"><div class="sec-cap">厨下</div><div class="craftchips workbench-tabs" role="group" aria-label="下厨方式">${tabs}</div>
         ${delegated?`<div class="craftchips workbench-maids" role="group" aria-label="代做宫女">${done?'本旬已代做':maidChoices||'暂无负责膳食的宫女'}</div>`:`<div class="itemrow"><span>烹饪</span><span class="cnt num">${skill} · ${esc(SKILL_LEVEL(skill))}</span></div>
-        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div>`}</div>
-      <div class="sec"><div class="sec-cap">一、放食材</div><div class="sheet-note">最多 ${COOK_MAX_KINDS} 种，每种一份。</div>${matHtml}</div>
-      ${delegated?'':`<div class="sec"><div class="sec-cap">二、投入精力</div>
-        <div class="craftchips workbench-efforts" role="group" aria-label="投入精力">${chips}</div>
-        <div class="sheet-note" style="margin-top:0">本旬余 ${energy}／${ENERGY_MAX}。</div></div>`}
-      <div class="sec"><div class="sec-cap">${delegated?'二':'三'}、写一句灵感 · 可留空</div>
-        <textarea class="craftinsp" id="kitInsp" maxlength="${COOK_INSPIRATION_MAX}" aria-label="灵感（可留空）" placeholder="想做什么菜、什么口味、给谁吃？" oninput="Game.kitInsp(this.value)">${esc(insp)}</textarea>
-        <div class="craftcount" id="kitInspCount">${insp.length}／${COOK_INSPIRATION_MAX}</div></div>
+        <div class="itemrow"><span>火候</span><span class="cnt">${esc(next)}</span></div>
+        ${book?`<button type="button" class="btn btn-line" ${energy<bookCost?'disabled':''} onclick="Game.practiceCookingBook()">照食谱修习 · ${esc(book.name)} · 精力 −${bookCost}</button>`:''}`}</div>
+      <section class="studio-section" aria-labelledby="kitchenMaterialsLabel">
+        <div class="studio-section-head"><h3 id="kitchenMaterialsLabel">放食材</h3><span>至多 ${COOK_MAX_KINDS} 种 · 各一份</span></div>
+        ${matHtml}
+      </section>
+      ${delegated?'':this.workbenchEffort('kitchenEffortLabel',chips,energy)}
+      <div class="sec"><div class="sec-cap">写一句灵感 · 可留空</div>
+        ${this.workshopDraft('kitInsp',kitSel,'kitchen',COOK_INSPIRATION_MAX,'想做什么菜、什么口味、给谁吃？','kitInsp')}</div>
       <div class="sec"><div class="sec-cap">本道用料</div>
-        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}${errs.length?`<br><span style="color:var(--cinnabar)">${esc(errs[0])}</span>`:''}</div></div>
-      <button class="btn btn-primary btn-paper paper-submit" type="button" id="kitGo" ${canGo?'':'disabled'} onclick="Game.kitSubmit()"><span>${delegated?'请宫女代做':'下厨'}</span><small>${delegated?'不耗精力':`精力 −${kitSel.energy}`}</small></button>
-      <div class="workbench-footnote">菜成后才扣食材；食材配得离谱，可能做成黑暗料理。</div></div>`;
+        <div class="craftsum"><b>${esc(selText)}</b>${total?`（${selList.length} 种 / ${total} 份 · 料钱约 ${selMatValue} 两）`:''}<br>${delegated?'代做不耗精力':`投入精力 ${kitSel.energy}`}</div></div>
+      ${this.workshopSubmit(delegated?'请宫女代做':'下厨',delegated?'不耗精力':`精力 −${kitSel.energy}`,
+        'kitSubmit',canGo,'菜成后才扣食材；食材配得离谱，可能做成黑暗料理。',errs[0],'kitGo')}</div>`;
   },
   sheetCookResult(){
     const it=cookResult;
@@ -1524,6 +1578,7 @@ const UI={
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}</span></div>
         ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
         <div class="itemrow"><span>吃用回补</span><span class="cnt num">${it.dark?'看运气':'精力 +'+foodRestoreOf(it)}</span></div>
+        ${it.wisdomGain?`<div class="itemrow"><span>慧心</span><span class="cnt num">+${esc(it.wisdomGain)}</span></div>`:''}
         ${it.skillGain===0?'':`<div class="itemrow"><span>烹饪</span><span class="cnt num">+${esc(it.skillGain||1)}</span></div>`}
         <div class="itemrow"><span>下厨人</span><span class="cnt">${esc(it.maker||'')}</span></div>
       </div></div>
@@ -1609,10 +1664,15 @@ const UI={
     if(name==='差事安排')this._dutySelection=null;
     if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
-    if(name==='藏书阁')Game.findHiddenFormulas();
+    if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
-    $('#scrim').classList.add('on');$('#sheet').classList.add('on');
+    const scrim=$('#scrim'),sheet=$('#sheet');
+    // 新插入内容与开窗来自同一点击时，先提交关闭态再开始过渡。
+    if(!sheet.classList.contains('on')&&globalThis.matchMedia?.('(prefers-reduced-motion:no-preference)').matches){
+      void sheet.offsetWidth;
+    }
+    scrim.classList.add('on');sheet.classList.add('on');
   },
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
@@ -1627,7 +1687,7 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
-    const studioChoice=keepScroll&&name==='墨妙斋'&&title.textContent===name&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
+    const studioChoice=keepScroll&&['墨妙斋','手作','小厨房'].includes(name)&&title.textContent===name&&document.activeElement&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
@@ -1641,6 +1701,7 @@ const UI={
     else if(name==='差事安排')B.innerHTML=this.sheetDutyCouncil(param);
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
+    else if(name==='伪造把柄')B.innerHTML=this.sheetForgeLeverage();
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='暗流重案')B.innerHTML=this.sheetCourtCrisis();
@@ -1729,7 +1790,7 @@ const UI={
     if(x||y||scale!==1)marker.animate([{transform:`translate(${x}px,${y}px) scaleX(${scale})`},{transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
   },
   goSheet(name,param){
-    if(name==='藏书阁')Game.findHiddenFormulas();
+    if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
     this.sheetStack.push($('#sheetTitle').textContent);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
@@ -1764,6 +1825,44 @@ const UI={
   ruleInfoButton(kind,label){
     return `<button type="button" class="rule-info" aria-label="${label}" aria-haspopup="dialog" onclick="UI.showRules('${kind}')"><span aria-hidden="true">i</span></button>`;
   },
+  // Older WebKit has no CSS overlay transition. Keep the native top layer
+  // alive during its brief fade instead of replacing focus/keyboard behavior.
+  nativePopupTransition(){
+    return !globalThis.CSS||(CSS.supports('transition-behavior:allow-discrete')&&CSS.supports('overlay:auto'));
+  },
+  openNativePopup(dialog){
+    if(!this.nativePopupTransition()&&!dialog._popupHandlers){
+      dialog._popupHandlers=true;
+      dialog.addEventListener('cancel',event=>{
+        if(event.defaultPrevented)return;
+        event.preventDefault();UI.closeNativePopup(dialog);
+      });
+      dialog.addEventListener('submit',event=>{
+        const form=event.target;
+        if(event.defaultPrevented||(event.submitter?.getAttribute('formmethod')||form.method)?.toLowerCase()!=='dialog')return;
+        event.preventDefault();UI.closeNativePopup(dialog,event.submitter?.value||'');
+      });
+    }
+    if(!dialog.open)dialog.showModal();
+  },
+  closeNativePopup(dialog,value){
+    if(!dialog.open||dialog.classList.contains('popup-leaving'))return;
+    const close=()=>{
+      dialog.classList.remove('popup-leaving');
+      dialog.inert=false;
+      if(dialog.open)value===undefined?dialog.close():dialog.close(value);
+    };
+    if(this.nativePopupTransition()||globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches){
+      close();return;
+    }
+    dialog.classList.add('popup-leaving');
+    dialog.inert=true;
+    const ended=e=>{if(e.target===dialog&&e.animationName==='popup-native-out')finish();};
+    let timer;
+    const finish=()=>{clearTimeout(timer);dialog.removeEventListener('animationend',ended);close();};
+    dialog.addEventListener('animationend',ended);
+    timer=setTimeout(finish,290); // 兼容动画被系统取消或页面切到后台
+  },
   showRules(kind){
     const dialog=$('#rulesDialog');
     if(dialog.open)return;
@@ -1772,7 +1871,7 @@ const UI={
     const body=$('#rulesDialogBody');
     body.innerHTML=faction?this.sheetFactionRules():this.constitutionRules();
     body.scrollTop=0;
-    dialog.showModal();
+    this.openNativePopup(dialog);
   },
   constitutionRules(){
     const p=state.protagonist,qi=Number(p.attributes?.体质)||0,base=Number(p.constitutionBase)||0;
@@ -1787,14 +1886,13 @@ const UI={
     const base=Number(p.constitutionBase)||0;
     const salary=monthlySalaryFor(p.rank);
     const tiMeter=(base>0)?`<div class="meter m-ink meter-constitution"><span class="meter-nm"><span class="constitution-label">体质${this.ruleInfoButton('constitution','体质与根基说明')}</span></span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
-    const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
+    const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k==='才华'?'慧心':k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
     const stance=presenceNote(p);
     const skills=Object.entries(sk).map(([name,v])=>{
       const kk=skillPoolKeyOf(name);
       return `<div class="sklink" role="button" tabindex="0" data-skill="${escAttr(kk)}" onclick="UI.goSheet('才艺详情',this.dataset.skill)">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo',SKILL_LEVEL(Number(v)||0))}<span class="sk-go">详情›</span></div>`;
     }).join('');
-    const talent=`<div class="itemrow"><span>才华</span><span class="cnt num">${esc(at.才华??'—')}</span></div>`;
-    const displayed=(state.inventory||[]).filter(it=>it&&it.displayed);
+    const talent=`<div class="itemrow"><span>慧心</span><span class="cnt num">${esc(wisdomOf(state))}</span></div>`;
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
@@ -1802,8 +1900,6 @@ const UI={
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
-    panes.push({k:'陈设',html:`<div class="sec">${displayed.map(it=>`<button class="itemrow" onclick="UI.goSheet('陈设住处','${displayKind(it)}')"><span>${esc(it.name)}</span><span class="cnt">${esc(displayKind(it))}</span></button>`).join('')}
-      <button class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button></div>`});
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
     const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
     return portrait+this.splitPanes('状态',panes);
@@ -1835,7 +1931,7 @@ const UI={
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、才华看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
@@ -2722,9 +2818,9 @@ const UI={
     return `<div class="sec"><div class="sec-cap">对你的关系值</div>
       <div class="sheet-note" style="line-height:1.9">以「首领好感 ×0.6 ＋ 相识成员平均好感 ×0.4」折算，再按这一系近期真对你动过手的次数往下压：近四旬每次 −18，更早每次 −4。</div></div>
     <div class="sec"><div class="sec-cap">自动入系</div>
-      <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥50，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
+      <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥${BOND_GATE.factionJoin}，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
     <div class="sec"><div class="sec-cap">自动自立</div>
-      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥50，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
+      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
       <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
@@ -2817,20 +2913,24 @@ const UI={
       <div class="sheet-note">自动档在每次本旬结算后更新；导入会直接覆盖当前进度，操作前请确认。</div>`;
   },
   sheetSettings(){
-    return `<div class="setnav" data-slide-tabs>
-      <button class="${setPane==='存档'?'on':''}" onclick="Game.switchSetPane('存档')">存档</button>
-      <button class="${setPane==='API'?'on':''}" onclick="Game.switchSetPane('API')">API 设置</button>
-      <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
-      <button onclick="location.reload()">回到主界面</button>
-    </div>
-    ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():this.paneApi()}`;
+    return this.splitPanes('settings',[
+      {k:'存档',html:this.paneSaves()},
+      {k:'通用',html:this.paneGeneral()},
+      {k:'API设置',html:this.paneApi()},
+      {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>
+        <div class="sheet-note">回到标题页，可从「继续游戏」读取已保存的进度。</div>
+        <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
+    ]);
   },
-  paneBgm(){
+  paneGeneral(){
     const s=loadSettings();
-    return `<div class="sec"><div class="sec-cap">背景音乐</div>
-      <div class="setrow"><span class="sk">曲目</span><select onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
-      <div class="setrow"><span class="sk">界面音效</span><select onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
-      <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>`;
+    return `<div class="sec"><div class="sec-cap">音乐与音效</div>
+      <div class="setrow"><label class="sk" for="setBgm">背景音乐</label><select id="setBgm" onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
+      <div class="setrow"><label class="sk" for="setSfx">界面音效</label><select id="setSfx" onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
+      <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
+      <div class="sec"><div class="sec-cap">时间流速</div>
+      ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
+      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
   },
   paneApi(){
     const s=loadSettings();

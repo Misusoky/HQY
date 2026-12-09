@@ -85,13 +85,12 @@
 <!-- ② 主界面（住处 · 整屏交互；房间图占满全屏，锚定底部，顶部可裁） -->
 <section id="screen-main" class="screen">
   <div class="homebg"></div>
-  <div id="homeDisplay" class="home-display" aria-label="住处陈设"></div>
   <div class="hotspots" id="hotspots">
     <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
-    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出门</span></button>
+    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
     <button class="hs" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
@@ -174,11 +173,8 @@
 </div>
 <!-- 京城图：出宫门禁通过后的去处选择；版式与宫城图同款 -->
 <div class="mapview cityview" id="cityview">
-  <div class="city-head">
-    <button class="city-back" onclick="Game.cityBack()">◀ 回宫</button>
-    <span class="city-title">京城</span>
-  </div>
-  <div class="map-bg city-bg">
+  <div class="map-bg city-bg" role="group" aria-label="京城">
+    <div class="city-map-art" aria-hidden="true"></div>
     <button class="hs" style="left:50%;top:26%" onclick="Game.cityGo('回宫')"><i></i><span>回宫</span></button>
     <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('eastMarket')"><i></i><span>东市</span></button>
     <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
@@ -264,7 +260,7 @@
       <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
       <div role="status" id="familyComposeStatus"></div>
     </div>
-    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="document.getElementById('familyCompose').close()">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('familyCompose'))">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
   </form>
 </dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->

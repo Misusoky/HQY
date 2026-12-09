@@ -31,6 +31,44 @@ function applyDecor(){
    代码管"什么时候必须发生什么"：结构化剧情账 + 旬首裁决 + 到期结账。
    模型只负责演绎：把到期剧情写成戏，并用 statePatch.plots 增量回写台账。 */
 function xunSerial(t){return ((Number(t.year)||1)-1)*24+((Number(t.month)||1)-1)*2+(t.xun==='下旬'?1:0)} // 元年正月上旬=0，逐旬+1
+// 快进只改变可玩的旬历和行动结算，不跳过旬首结算，也不伪造回合号。
+function fastPace(s=typeof state==='undefined'?null:state){return s?.fastPace===true}
+function paceDelta(delta,s=typeof state==='undefined'?null:state){return delta*(fastPace(s)?2:1)}
+function paceValue(before,after,s=typeof state==='undefined'?null:state){
+  return fastPace(s)&&typeof after==='number'&&Number.isFinite(after)?2*after-(Number(before)||0):after;
+}
+function paceRememberDate(s,previousSerial){
+  const now=xunSerial(s.time),turn=Number(s.turn)||0,step=now-previousSerial;
+  const trail=s.paceTrail||[],last=trail.at(-1);
+  if(step!==(last?.step??1)){
+    s.paceTrail=trail;
+    trail.push({turn,serial:now,step});
+  }
+}
+function paceSerialAtTurn(s,turn){
+  const now=xunSerial(s.time),current=Number(s.turn)||0,d=Math.trunc(Number(turn))-current;
+  if(d>0){
+    if(fastPace(s))return now+(s.time.xun==='下旬'?0:-1)+2*d;
+    return now+d;
+  }
+  const trail=s.paceTrail||[];
+  if(!trail.length||d===0)return now+d;
+  for(let i=trail.length-1;i>=0;i--){
+    const a=trail[i];
+    if(turn>=a.turn)return a.serial+(turn-a.turn)*a.step;
+  }
+  const first=trail[0];
+  return first.serial-first.step+turn-first.turn+1;
+}
+function paceElapsedSince(s,turn){
+  return xunSerial(s.time)-paceSerialAtTurn(s,turn);
+}
+function pregnancyTimeLeft(s,p){
+  const start=Number(p.startTurn??s.turn)||0;
+  const due=Number(p.dueTurn??start+20);
+  return Math.max(0,Math.ceil((due-start-paceElapsedSince(s,start))/(fastPace(s)?2:1)));
+}
+function displayedXun(t){return t?.fastMonth?'':t?.xun||''}
 function serialTimeText(s){ // 旬号还原成年月旬：给剧情账详情页显示"起于／限期"用
   if(s==null||!Number.isFinite(+s))return '';
   const n=Math.max(0,Math.floor(+s)),era=(state&&state.time&&state.time.era)||'';
@@ -43,9 +81,9 @@ function shortSerial(n){ // 只留「三月下旬」：面板里追述时间用
 function turnDateLabel(turn,s=state){ // 事项 due 用存档 turn，换算为当前游戏历法上的年月旬
   if(turn==null||!Number.isFinite(Number(turn))||!s?.time)return '';
   const now=xunSerial(s.time);
-  const due=Math.max(0,now+Math.trunc(Number(turn))-(Number(s.turn)||0));
+  const due=Math.max(0,paceSerialAtTurn(s,turn));
   const yearDelta=Math.floor(due/24)-Math.floor(now/24);
-  const label=MONTHS[Math.floor((due%24)/2)+1]+(due%2?'下旬':'上旬');
+  const label=MONTHS[Math.floor((due%24)/2)+1]+(((Number(turn)===(Number(s.turn)||0)&&s.time.fastMonth)||(fastPace(s)&&Math.floor(due/2)>Math.floor(now/2)))?'':due%2?'下旬':'上旬');
   return (yearDelta===1?'明年':yearDelta===-1?'去年':yearDelta?`${toCN(Math.floor(due/24)+1)}年`:'')+label;
 }
 function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
@@ -72,11 +110,11 @@ function dueRangeFromText(txt){ // {earliest,latest}；认不出返回 null（�
   const s=String(txt||'').trim();if(!s)return null;
   const now=xunSerial(state.time),curYear=Number(state.time.year)||1,curMonth=Number(state.time.month)||1;
   if(/本旬/.test(s))return {earliest:now,latest:now};
-  if(/下(一)?旬/.test(s)&&!/(上旬|中旬|下旬)/.test(s))return {earliest:now+1,latest:now+1};
+  if(/^(?:至)?下(?:一)?旬(?:内|前)?$/.test(s)){const date=paceSerialAtTurn(state,(state.turn||0)+1);return {earliest:date,latest:date};}
   const rel=s.match(/(\d+|[一二三四五六七八九十]+)\s*旬\s*(?:之?内|以内)?/);
   if(rel&&!/(上旬|中旬|下旬)/.test(s)){ // 「三旬内」「两旬之内」：本旬起算
     const n=cnNum(rel[1]);
-    if(n)return {earliest:now,latest:now+Math.max(0,n-1)};
+    if(n)return {earliest:now,latest:paceSerialAtTurn(state,(state.turn||0)+Math.max(0,n-1))};
   }
   const ym=s.match(/(\d+)\s*年/);
   let m=null;
@@ -127,21 +165,17 @@ const FESTIVALS=[
 function festivalOf(t){ // 本旬是否有固定节宴（月旬写死）
   if(!t)return null;
   const x=t.xun==='下旬'?'下旬':'上旬';
-  return FESTIVALS.find(f=>f.m===(Number(t.month)||0)&&f.x===x)||null;
+  return FESTIVALS.find(f=>f.m===(Number(t.month)||0)&&(t.fastMonth||f.x===x))||null;
 }
 function festWhen(f){return (MONTHS[f.m]||'')+f.x}
 function festivalSoon(t){ // 本旬之后最近的一场节宴（最多找一年）
   let tt=Object.assign({},t||{});
-  for(let i=0;i<24;i++){tt=advanceTime(tt);const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
+  for(let i=0;i<24;i++){tt=advanceTime(tt,fastPace(typeof state==='undefined'?null:state));const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
   return null;
 }
-function festivalBlock(f,soft){ // 注入提示词的固定底本：soft=初入宫缓冲期，只作背景不占剧情额度
+function festivalNoticeKey(s){return `festival:${xunSerial(s.time)}`}
+function festivalBlock(f){ // 只在玩家确认赴宴后注入固定底本
   const scale=f.scale==='大宴'?'大宴':'常宴';
-  if(soft)return [
-    `【定例·本旬节宴·初入宫】${fmtTime()} · ${f.name}（每年${festWhen(f)}必至，前端写死）`,
-    `宫中照例设${f.name}，但主控新入宫、尚在安顿：本旬只在养成叙事里带一两句——宫人备办、远处鼓乐、听闻席上情形皆可，作为背景，不单独成戏。`,
-    '本旬 hasEvent 保持 false，不占剧情额度，不另开引子；节宴的正式戏留待来年此旬。'
-  ].join('\n');
   return [
     `【定例·本旬节宴】${fmtTime()} · ${f.name}（${scale}｜前端写死：每年${festWhen(f)}必至，不掷骰、不可改期或略过）`,
     `场面（固定底本）：${f.scene}`,
@@ -961,9 +995,53 @@ function grantCourtLeverage(row){
   row.awarded=true;
   return item;
 }
+const FORGED_LEVERAGE_TIERS={1:{wisdom:65,cost:10},2:{wisdom:75,cost:20}};
+const FORGED_LEVERAGE_TEMPLATES=[
+  {id:'banquet-note',level:1,title:'席前闲话',claim:'一张席前闲话笺，指称她当着伺候茶水的宫人讥讽同席妃嫔。'},
+  {id:'guest-note',level:1,title:'赏花帖风波',claim:'一页赏花帖附记，指称她授意爽约，好让被邀的人候在园中难堪。'},
+  {id:'duty-slip',level:2,title:'撤换随侍的传令',claim:'一张宫宴传令残页，指称她未经主位准许撤换随侍，让宫宴缺了人手。'},
+  {id:'rehearsal-slip',level:2,title:'私改排演的回条',claim:'一张戏台回条，指称她假借主位名头撤了已经排定的庆典曲目。'}
+];
+function eligibleForgeryTarget(s,id){
+  const n=s?.npcs?.[id];
+  return !!n&&n.known!==false&&isConsortNpc(id,n)&&mlFanActiveOf(s,id,n);
+}
+function forgedLeverageMake(s,id,templateId){
+  const t=FORGED_LEVERAGE_TEMPLATES.find(x=>x.id===templateId),tier=t&&FORGED_LEVERAGE_TIERS[t.level];
+  const turn=Number(s?.turn)||0;
+  if(!tier||!eligibleForgeryTarget(s,id)||wisdomOf(s)<tier.wisdom||!(s.energy>=tier.cost)||s.lastForgeryTurn===turn)return null;
+  const quality=Math.min(100,50+3*(wisdomOf(s)-tier.wisdom));
+  const name='「'+t.title+'」';
+  const item={id:'forge-'+turn,t:t.title,createdTurn:turn,touch:turn,
+    spyLeverage:{npc:id,fact:name+'：'+t.claim,goal:COURT_LEVERAGE_GOALS[t.level],level:t.level,forgery:{template:t.id,quality}}};
+  s.lastForgeryTurn=turn;
+  s.energy-=tier.cost;
+  (s.spyLeverages??=[]).push(item);
+  return item;
+}
+function forgeryPresentedAt(mark,lines){
+  if(!mark.forgery)return -1;
+  return (lines||[]).findIndex(row=>row?.who==='me'&&String(row.text||'').includes(mark.forgeryName)&&
+    /拿出|亮出|亮明|呈上|呈给|递上|递给|摊开|展开|放到|交给/.test(row.text)&&
+    !/没有|不想|不愿|不会|暂不|不拿|不呈|改日再|若我|打算|正想/.test(row.text));
+}
+function forgeryWasExposed(mark,lines){
+  const shown=forgeryPresentedAt(mark,lines);
+  return shown>=0&&lines.slice(shown+1).some(row=>{
+    if(row.rumor||!['npc','narr'].includes(row.who))return false;
+    if(row.who==='npc'&&(!row.name||!sameNpcName(row.name,mark.judge||mark.npc)))return false;
+    return String(row.text||'').split(/[。！；？?]/).some(t=>t.includes(mark.forgeryName)&&
+      /(?:查明|验出|认出|看出|当场揭穿|指明|确定).{0,32}(?:伪造|是假的|作伪|捏造)|(?:伪造|作伪|捏造).{0,18}(?:当场查实|确凿|证实)/.test(t)&&
+      !/听说|传闻|并未|尚未|不曾|没有|未能|不像|不是伪造|不能确定|可能|若|倘|假如|怀疑|待查/.test(t));
+  });
+}
 function normalizeSpyLeverage(raw){
   if(!raw||typeof raw.npc!=='string'||typeof raw.fact!=='string'||!raw.npc.trim()||!raw.fact.trim())return null;
-  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:[1,2,3].includes(raw.level)?raw.level:0,goal:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):''};
+  const model=raw.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===raw.forgery.template);
+  if(raw.forgery&&!model)return null;
+  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:model?model.level:([1,2,3].includes(raw.level)?raw.level:0),
+    goal:model?COURT_LEVERAGE_GOALS[model.level]:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):'',
+    ...(model?{forgery:{template:model.id,quality:clamp01_100(Number(raw.forgery.quality)||0)}}:{})};
 }
 function spyLeverageRows(s=state){
   return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
@@ -1075,12 +1153,13 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   const fest=festivalOf(state.time); // 本旬固定节宴（月旬写死，不参与掷骰）
-  const festNew=!!fest&&state.lastFestSerial!==now; // 本旬节宴尚未演过
+  const festJoining=!!fest&&mode?.kind==='fest'&&state.lastFestSerial!==now&&!courtDetained(state); // 没有点赴宴，就不允许把日历当作主控出场
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
   const exits=storyExitAliases(state);
   const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
-  const dueAll=eligible.filter(p=>p.latest!=null&&now===p.latest);
-  const overdueAll=eligible.filter(p=>p.latest!=null&&now>p.latest);
+  const firstDate=now-(state.time.fastMonth?1:0);
+  const dueAll=eligible.filter(p=>p.latest!=null&&p.latest>=firstDate&&p.latest<=now);
+  const overdueAll=eligible.filter(p=>p.latest!=null&&firstDate>p.latest);
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
@@ -1098,12 +1177,12 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   const mainPub=needMain&&!skipDice&&!mode&&!(due.length||overdue.length)&&((meta.lastEventTurn??-99)<(state.turn||0)); // 主线断档：到期/超期主线优先（死线当场兑现）；与在途引线、发酵条目共存可同场处置；本旬剧情额度已用掉则顺延至本旬后续行动或下一旬
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
-  const sch=adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
+  const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
   const lines=[];
-  const festSoft=festNew&&!!graceNow; // 初入宫缓冲期：节宴只作背景，不占剧情额度
-  if(festNew){lines.push(festivalBlock(fest,festSoft));if(!festSoft)lines.push(festApproachBlock(fest,meta,now));}
-  else if(fest)lines.push(`【节令】本旬节宴「${fest.name}」已演过，本旬不再重复摆宴；散席后的余波可在后续行动里承接。`);
+  if(festJoining){lines.push(festivalBlock(fest));lines.push(festApproachBlock(fest,meta,now));}
+  else if(fest&&state.lastFestSerial===now)lines.push(`【节令】主控已赴「${fest.name}」，不再重复摆宴；只在自然相关时承接余波。`);
+  else if(fest)lines.push(`【节令·仅作背景】本旬宫中有「${fest.name}」，主控尚未选择赴宴。只可写宫里备宴或旁人赴席，不得替主控赴宴、写席上对话、发放赴宴奖或惩罚缺席。`);
   else {const soon=festivalSoon(state.time);if(soon)lines.push(`【节令·预告】下一场固定节宴：${festWhen(soon.fest)}「${soon.fest.name}」（每年此旬必至）。本旬不必演，可让主控听见备办风声，或提前备办献物、衣裳、贺礼。`)}
   if(overdue.length)lines.push(`【须立即兑现·已超期】${overdue.map(describePlot).join('；')}。本轮必须触发，且正文须体现其搁置期间发酵的后果；原场景不成立时，改写为符合当前处境的兑现方式。`);
   if(due.length)lines.push(`【须兑现·本旬到期】${due.map(describePlot).join('；')}。本轮必须触发，嵌入主控所选重心场景自然发生。`);
@@ -1122,7 +1201,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
-  else if(festNew&&!festSoft)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
+  else if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
   if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
@@ -1172,8 +1251,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   lines.push('结算只经 statePatch.plots 回写【发生变化】的台账条目：兑现者 stage 改"已兑现"；改写期限者须在 note 说明理由并给出新 dueText；新埋引线新增条目（id 用 "p-" 加短标题，与现存 id 区分，goal 写一句目标和怎样算成）；作废者 stage 改"已作废"并注明缘由。只回写变化的条目，前端按 id 合并。注意：条件已足的条目必须兑现（stage 改"已兑现"，可附积分与任务进度），只改写 note 不算办结；手作成品相赠、请托办妥皆可兑现任务，规则见系统提示词手作模块与剧情台账条。pending 只留非剧情琐事。');
   if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
-  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festNew?fest:null,festSoft,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festNew?fest:null,festSoft,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：固定节宴到旬必演＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
+  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -1392,14 +1471,15 @@ function rankLadder(s){
   const deferredWindow=Number.isInteger(savedWindow)&&savedWindow<now&&rankWindowAt(savedWindow).open&&prog.usedWindow!==savedWindow;
   const windowSerial=currentWindow?now:deferredWindow?savedWindow:null;
   const windowOpen=windowSerial!==null;
-  const nextWinIn=currentWindow?0:1+nextRankWindow(now+1);
+  const calendarWait=1+nextRankWindow(now+1);
+  const nextWinIn=currentWindow?0:fastPace(st)?Math.floor((now+calendarWait)/2)-Math.floor(now/2)+(st.time?.xun==='上旬'?1:0):calendarWait;
   const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
   const breakAge=turn-Number(prog.breakTurn);
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
   const ok=!!next&&met>=gate.need;
   const canPush=ok&&(windowOpen||breakOpen)&&prog.rankChangedTurn!==turn&&!disguiseActive(st);
   return {cur,idx,next,queenOccupied,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
-    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
+    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(currentWindow?now:now+calendarWait).replace(fastPace(st)?/下旬$/:/$^/,''),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};
@@ -1479,7 +1559,7 @@ function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫�
   if(!p)return '';
   if(!p.confirmed)return `\n【孕事·未验】主控这旬晨起易倦、闻不得油腻，月信也迟了（太医尚未请脉，正文不得写成已知有孕，更不得自己报喜）。`;
   const m=Math.max(1,Number(p.month)||1);
-  const left=Math.max(0,(Number(p.dueTurn)||st.turn)-(st.turn||0));
+  const left=pregnancyTimeLeft(st,p);
   const envy=(p.envy||[]).slice(0,3).map(x=>dispName(x)).filter(Boolean).join('、');
   return `\n【孕事】已孕 ${m} 月，胎象${p.health||'平稳'}，约 ${left} 旬后临盆（太医${p.doctor?dispName(p.doctor):'按时请脉'}）。禁令：不上马、不下场骑射、不习舞、不出宫、不承宠——玩家点了也写成劝阻未成。` +
     (envy?`六宫里已经有人动了心思：${envy}。她们的笑意、话头或手里的东西会变，本旬至少一处落到具体动作上，不点破幕后。`:'六宫尚未见明显动静。') +
@@ -1642,7 +1722,7 @@ function schemeHostReluctant(s,who){
   const rel=links[who]??links[n.name]??links[n.realName];
   const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
   if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
-  if(rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
+  if(rel?.type==='好感'&&Number(rel.value)>=BOND_GATE.deescalate&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
   const gap=rankScoreOf(me.rank)-rankScoreOf(rank),fear=Number(me.attributes?.['忌惮'])||0;
   const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
     (f.leader===who||(f.members||[]).some(v=>v===who||v===n.name||v===n.realName))&&Number(f.power)>=50);
@@ -2337,6 +2417,7 @@ function applyVerifiedCourtImpact(mark){
   return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':mark.level===2?' · 不再领差':' · 失了体面')+(loss?'｜忌惮 −'+loss:'');
 }
 function intrigueVerdictPrompt(intrigue){
+  if(intrigue?.forgery)return '这是伪造的材料，不是已查证的罪证。未亮出不能胜也不能败。亮出后，明确拆穿须引用当场对这一件材料的核验；只有怀疑时不算败露。一级看是否当众让目标失了体面；二级只认皇帝亲口指名、正式收回差事。有结果才结算，不在散场临时加裁断。';
   if(intrigue?.courtRuling)return '只有'+intrigue.judge+'当场指名、正式下令，且处置达成本场目标，才可写 win 并引用实际台词。允诺再查或私下同情不算。';
   return intrigue
     ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
@@ -2770,7 +2851,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
       if(!/一系$/.test(f.name))f.name=who+'一系';
       const v=factionRelValue(who,s);
       if(!f.goal)f.goal='争宠固位';
-      if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
       f.attitude=factionAttitudeFrom(v,f.stance);
       f.power=factionPowerOf(f,s);
     }
@@ -2779,7 +2860,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
     for(const f of out){
       f.power=factionPowerOf(f,s);
       const v=factionRelValue(f.leader,s);
-      if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
       if(v!=null&&f.attitude!=='敌对')f.attitude=factionAttitudeFrom(v,f.stance);
     }
     s.factionFix1=true;
@@ -2791,8 +2872,8 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
 function factionAttitudeFrom(v,stance){ // 只按交情与立场排座次；真动作另由 factionHostileEvidence 校正
   if(v==null)return '观望';
   if(v<=-20)return '敌对';
-  if(v>=70)return '盟友';
-  if(v>=50)return '拉拢';
+  if(v>=BOND_GATE.factionAlliance)return '盟友';
+  if(v>=BOND_GATE.factionOutreach)return '拉拢';
   return stance==='强硬'?'压制':'观望';
 }
 function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：以剧情账、派系这一步与暗流账为准，不认口头态度
@@ -2829,15 +2910,17 @@ function recalcFactionAttitude(f){ // 态度看领袖亲疏，也看这一系最
   if(f.supplyTruce){f.attitude='观望';return f.attitude}
   const t=relTier(f.leader);
   const ev=factionHostileEvidence(f);
+  const close=t.value!=null&&t.value>=BOND_GATE.factionOutreach&&(t.meets==null||t.meets>=4);
+  const ally=t.value!=null&&t.value>=BOND_GATE.factionAlliance&&(t.meets==null||t.meets>=6);
   if(t.key==='feud'||ev.near>=2||ev.mid>=3){f.attitude='敌对';return f.attitude}
   if(ev.near>=1){if(f.attitude!=='敌对')f.attitude='压制';return f.attitude} // 四旬内动过手：不是观望
   if(f.attitude==='敌对'){
-    if(t.key==='close'||t.key==='ally')f.attitude='压制'; // 亲厚起来才能松一档
+    if(close)f.attitude='压制'; // 亲厚起来才能松一档
     return f.attitude;
   }
-  if(t.key==='ally'){f.attitude='盟友';return f.attitude} // 知己交情：这一系会主动替你办事
+  if(ally){f.attitude='盟友';return f.attitude} // 知己交情：这一系会主动替你办事
   if(f.stance==='强硬'&&(t.key==='new'||t.key==='cold')){f.attitude='压制';return f.attitude}
-  if(t.key==='close'){f.attitude='拉拢';return f.attitude}
+  if(close){f.attitude='拉拢';return f.attitude}
   if(f.attitude==='压制')f.attitude='观望'; // 安静过六旬、也没别的由头，才回落
   return f.attitude;
 }
@@ -2929,7 +3012,7 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
   const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${factionPowerOf(own,state)}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
   const anyNow=live.some(f=>Number(f.stepNow)===now);
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||(adj.fest&&!adj.festSoft));
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||adj.fest);
   const rule2=busy
     ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
     : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
@@ -2948,6 +3031,12 @@ ${rows}${off}
    两派之间自己起一场，主控在「传闻」里看到、可插手助一方：帮助大幅加其好感、减对立派好感。
    忌惮与好感都到位时，自动自立一系或加入某系。 */
 
+// 正向玩法门槛与关系称呼分开：先解锁行事，不改宫谱对亲疏的描述。
+const BOND_GATE=Object.freeze({
+  skills:20, factionJoin:40, factionFound:40, destinyAlly:45, destinyGoodwill:40,
+  factionOutreach:40, factionAlliance:60,
+  deescalate:20, sharedFriend:35, trustedPhysician:15, brother:55
+});
 const FACTION_RIVALRY_GAP=3; // 两场派系互斗至少隔几旬
 const INTERVENE_ENERGY=15;   // 插手派系争斗的精力消耗
 const FACTION_RIVALRY_CAUSES=[
@@ -3026,16 +3115,16 @@ function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／�
   if(!state||factionInvitationReplyPending(state))return null; // 已承诺亲自答复，等玩家表态。
   const me=state.protagonist;if(!me)return null;
   if(protagonistFactionOf(state))return null;
-  for(const f of (state.factions||[])){ // 1. 自动加入：与某派系关系值≥50，且位份不高于其领袖
+  for(const f of (state.factions||[])){ // 1. 自动加入：过派系关系门槛，且位份不高于其领袖
     if(!f||f.defunct||f.player)continue;
     if(f.leader===me.name)continue;
     const mix=factionRelMix(f);
-    if(mix==null||mix<50)continue;
+    if(mix==null||mix<BOND_GATE.factionJoin)continue;
     if(joinFaction(f))return {kind:'join',f};
   }
-  const fear=Number((me.attributes||{})['忌惮'])||0; // 2. 自动自立：忌惮>50，且有一个未入系的妃嫔好感到 50+
+  const fear=Number((me.attributes||{})['忌惮'])||0; // 2. 自动自立：忌惮>50，且有一个未入系的妃嫔达到自立所需好感
   if(fear>50){
-    const pal=unaffiliatedConsortWith(state,50);
+    const pal=unaffiliatedConsortWith(state,BOND_GATE.factionFound);
     if(pal){const r=foundAutoFaction(pal);if(r.ok)return {kind:'found',f:r.f}}
   }
   return null;
@@ -3147,11 +3236,11 @@ function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能
 function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
-function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return Number.isFinite(v)&&v>=60&&rk>=minRank}).length}
+function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return r?.type!=='仇恨'&&Number.isFinite(v)&&v>=BOND_GATE.destinyAlly&&rk>=minRank}).length}
 function mlSkillCount(s,min){const sk=((s||{}).protagonist||{}).skills||{};return Object.values(sk).filter(v=>Number(v)>=min).length}
 function mlSpread(s){const vs=ATTR3.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
 function mlHateCount(s,min){const rels=(s||{}).relationships||{};return Object.keys(rels).filter(w=>{const r=rels[w];return r&&typeof r==='object'&&r.type==='仇恨'&&Number(r.value)>=min}).length}
-function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
+function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(r?.type==='仇恨'||!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
    “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
 const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
@@ -3257,7 +3346,8 @@ function fanFearDissolutionProof(s,ml){
 }
 
 function mlAttrFloor(label,need){
-  return {label,need,get:s=>mlAttr(s,label),disp:(have,min)=>label+' '+have+'／要求至少 '+min};
+  const name=label==='才华'?'慧心':label;
+  return {label:name,need,get:s=>mlAttr(s,label),disp:(have,min)=>name+' '+have+'／要求至少 '+min};
 }
 function mlHealthReq(){
   const base=s=>Number(s.protagonist?.constitutionBase)||mlAttr(s,'体质');
@@ -3313,7 +3403,7 @@ const MAIN_LINES={
               help:'这些年你们一起攒下的每一件小事；他自己心里那点不肯认的软',
               twist:'一个只有你们两个人在场的夜晚；一件旧物；一次几乎失去'}}
     ]},
-  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、才华各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
+  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、慧心各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
     stages:[
       {title:'立身',
        goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
@@ -3324,7 +3414,7 @@ const MAIN_LINES={
               twist:'一场雨、一次份例差错、一个偷懒的下人'}},
       {title:'结善',
        goal:'不求人人喜欢你，只求没有人非踩你一脚不可。',
-       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,50),disp:(have,need)=>'好感至少 50 的妃嫔：现有 '+have+' 人／要求 '+need+' 人'},
+       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,BOND_GATE.destinyGoodwill),disp:(have,need)=>`好感至少 ${BOND_GATE.destinyGoodwill} 的妃嫔：现有 ${have} 人／要求 ${need} 人`},
              {label:'结怨',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,40),
               disp:(have)=>`仇恨≥40 的人 ${have}（须为 0）`}],
        beat:{id:'grudge',text:'主动化解一次小怨：赔礼、递梯子、或把话说开'},
@@ -3377,7 +3467,8 @@ const MAIN_LINES={
        goal:'一个人杀不完六宫。得有一系人替你看着、替你办、替你顶。',
        reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
               disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
-             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人'},
+             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人',
+              disp:(have,need)=>`从五品及以上、好感 ≥${BOND_GATE.destinyAlly} 的妃嫔 ${have}/${need} 人`},
              {label:'忌惮',need:50,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
        slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
@@ -3556,13 +3647,13 @@ function relSnapshotNum(){
 /* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
 function statSnapshot(){
   const p=(state&&state.protagonist)||{};
-  return {at:Object.assign({},p.attributes||{}),rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(state&&state.system&&state.system.points)||0};
+  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(state&&state.system&&state.system.points)||0};
 }
 function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
   for(const k of ['忌惮','外貌','才华','体质']){
     const a=Number(b.at[k])||0,c=Number(at[k])||0;
-    if(c!==a)out.push(`${k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
+    if(c!==a)out.push(`${k==='才华'?'慧心':k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
   const rels=(state&&state.relationships)||{};
   for(const who of Object.keys(b.rels)){
@@ -3615,14 +3706,14 @@ function longBuffAfterGains(before){ // before＝涨之前的数值快照；给�
 function awardQuestPoints(n){ // 任务兑现：积分由前端按条目发放，模型不写 points（提示由调用方合并成一句）
   if(!state||!n)return 0;
   const p=state.protagonist||{};
-  const add=QUEST_POINTS*n;
+  const add=paceDelta(QUEST_POINTS*n);
   p.points=(Number(p.points)||0)+add;
   return add;
 }
 function longBuffQuestPoints(n,silent){ // 翻手为云：每兑现一件任务，额外 10 积分
   const ml=state&&state.mainLine;if(!ml||ml.id!=='fan'||!n)return 0;
   const p=state.protagonist||{};
-  const add=10*n;
+  const add=paceDelta(10*n);
   p.points=(Number(p.points)||0)+add;
   if(!silent)toast('命途长赐：任务积分 +'+add,2600);
   return add;
@@ -4762,11 +4853,12 @@ function npcLifePregnancyTick(){
   for(const [id,n] of Object.entries(state.npcs||{})){
     const a=n.lifeArc,p=a?.pregnancy;
     if(!p||!npcLifeEligible(id,n))continue;
-    if(!p.confirmed&&turn>=p.confirm){
+    const elapsed=paceElapsedSince(state,(Number(p.due)||20)-20);
+    if(!p.confirmed&&elapsed>=2){
       p.confirmed=true;
       npcLifeIssue(id,'孕事',npcLifeName(id)+'经太医请脉，已确认有孕。');
     }
-    if(turn<p.due)continue;
+    if(elapsed<20)continue;
     const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
     const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
     const heir={id:'h-npc-'+turn+'-'+name,name,gender,age:0,birthTurn:turn,mother,traits:[trait],
@@ -5515,7 +5607,7 @@ function trimEmperorMemories(e){
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];
-  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(v)));majors.push('知心变化')}
+  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(paceValue(e.intimacy,v))));majors.push('知心变化')}
   else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
     if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
@@ -5744,7 +5836,7 @@ function hospitalReview(title){
 function hospitalCaseOptions(){
   const sk=state.protagonist.skills||{};
   const trained=Number(sk[skillKeyIn(sk,'医术')])>=20;
-  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=20);
+  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=BOND_GATE.trustedPhysician);
   return {
     archive:{...HOSPITAL_CASE.routes.archive,wait:trained?0:1},
     witness:{...HOSPITAL_CASE.routes.witness,wait:physician?0:1,physician}
@@ -5818,9 +5910,9 @@ function advancePregnancy(report){
     if(turn>=Number(p.confirmTurn||turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
     else return;
   }
-  const month=Math.min(10,Math.max(1,Math.floor((turn-Number(p.confirmTurn||p.startTurn||turn))/2)+1));
+  const month=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(state,Number(p.confirmTurn??p.startTurn??turn))/2)+1));
   p.month=month;
-  if(turn>=Number(p.dueTurn)){birthChild(report);return}
+  if(pregnancyTimeLeft(state,p)===0){birthChild(report);return}
   const ti=Number((state.protagonist.attributes||{})['体质'])||50;
   let risk=0;
   if(ti<30)risk=0.18;else if(ti<40)risk=0.06;else if(ti<50)risk=0.02;
@@ -5841,9 +5933,13 @@ function newHeirName(){
   for(let i=0;i<60;i++){const n=sur+pool[Math.floor(Math.random()*pool.length)];if(!used.has(n))return n}
   return sur+'承'+(10+Math.floor(Math.random()*90));
 }
-function heirAgeOf(h,turn){
+function heirAgeOf(h,turn,s=typeof state==='undefined'?null:state){
   const bt=Number(h&&h.birthTurn);
-  if(h?.birthTurn!=null&&h.birthTurn!==''&&Number.isFinite(bt))return Math.max(0,Math.floor(((turn??state.turn)-bt)/24));
+  if(h?.birthTurn!=null&&h.birthTurn!==''&&Number.isFinite(bt)){
+    const current=turn??s?.turn??0;
+    const elapsed=s?.time&&(s.paceTrail?.length)?paceSerialAtTurn(s,current)-paceSerialAtTurn(s,bt):current-bt;
+    return Math.max(0,Math.floor(elapsed/24));
+  }
   return Math.max(0,Number(h&&h.age)||0);
 }
 function heirDialogueAge(s,who){
@@ -5851,7 +5947,7 @@ function heirDialogueAge(s,who){
   if(!w)return null;
   const npc=s?.npcs?.[w]||Object.values(s?.npcs||{}).find(n=>n&&(n.name===w||n.realName===w));
   const heir=(s?.heirs||[]).find(h=>h&&(h.name===w||(npc?.name&&h.name===npc.name)));
-  if(heir&&(heir.birthTurn!=null||heir.age!=null))return heirAgeOf(heir,s.turn||0);
+  if(heir&&(heir.birthTurn!=null||heir.age!=null))return heirAgeOf(heir,s.turn||0,s);
   if(!heir&&!/皇嗣|皇子|皇女/.test(String(npc?.rank||'')))return null;
   return npc?.age!=null&&npc.age!==''&&Number.isFinite(Number(npc.age))?Math.max(0,Number(npc.age)):null;
 }
@@ -5865,7 +5961,7 @@ function refreshHeirAges(s){
   s=s||state;if(!s||!Array.isArray(s.heirs))return;
   for(const h of s.heirs){
     if(!h)continue;
-    h.age=heirAgeOf(h,s.turn);
+    h.age=heirAgeOf(h,s.turn,s);
     const npc=s.npcs?.[h.name];
     const cat=heirAvatarCat(h);
     if(npc){
@@ -6059,7 +6155,7 @@ function resolveNight(prevTurn){
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'){
       const before=Number(rel.value)||0,add=2+(Math.random()<0.35?1:0);
-      rel.value=Math.min(heqinFavorCap(state),before+add);
+      rel.value=Math.min(heqinFavorCap(state),before+paceDelta(add));
       report.favor=rel.value-before;
     }
     e.lastContact=xunSerial(state.time);
@@ -6085,7 +6181,7 @@ function resolveNight(prevTurn){
   if(intent.mode==='avoid'&&report.kind!=='me'){
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'&&(Number(rel.value)||0)>=40){
-      rel.value=Math.max(0,(Number(rel.value)||0)-1);report.avoided=true;
+      rel.value=Math.max(0,(Number(rel.value)||0)-paceDelta(1));report.avoided=true;
     }
   }
   state.xunIntent=null;
@@ -6101,7 +6197,7 @@ function revivePregnancy(s){ // 读档/旧档：补孕月与产期；字段残�
   if(p.confirmed==null)p.confirmed=Number(p.month)>=1; // 旧档已有孕月：视为已请脉报喜
   p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(p.startTurn+1);
   if(p.confirmed){
-    const m=Math.min(10,Math.max(1,Math.floor(((st.turn||0)-p.confirmTurn)/2)+1));
+    const m=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(st,p.confirmTurn)/2)+1));
     p.month=Math.max(m,Math.min(10,Number(p.month)||1));
   }else p.month=0;
   p.health=String(p.health||(p.confirmed?'平稳':'未验'));
@@ -6452,7 +6548,7 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   const pends=matchPending([id,name]);
   if(leads.length||pends.length)return {kind:'stake',text:`与你同在一件事上：${leads.length?leads[0].title:pendText(pends[0])}`,weight:1.2};
   if(tier.key==='familiar'){
-    const friend=Object.keys(a?.ties||{}).find(who=>a.ties[who]>=8&&(relValueOf(who)||0)>=45);
+    const friend=Object.keys(a?.ties||{}).find(who=>a.ties[who]>=8&&(relValueOf(who)||0)>=BOND_GATE.sharedFriend);
     if(friend)return {kind:'friend',text:`她与${dispName(friend)}有来往，知道你也与那边相熟，特来坐坐`,weight:1.05};
   }
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
@@ -6574,16 +6670,36 @@ function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物
 const ART_SKILLS=['琴','棋','书','画','歌','舞','女红','医术','莳花','香道']; // 可在才艺修习／节宴献艺里用的十艺
 const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪']; // 骑射只在马球场练；烹饪只在小厨房下厨
 const HORSE_WATCH_COST=10, HORSE_TRAIN_COST=20;
-const SKILL_INTEL_BOND=30;  // 好感达到此数，自然知晓对方才艺
-const SKILL_TEACH_BOND=30;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）
+const SKILL_INTEL_BOND=BOND_GATE.skills;  // 好感达到此数，自然知晓对方才艺
+const SKILL_TEACH_BOND=BOND_GATE.skills;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）
 const SKILL_TEACH_MIN=50;   // 对方此艺须高于此数，方可为人师
-const SKILL_PRACTICE_BOND=30; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
+const SKILL_PRACTICE_BOND=BOND_GATE.skills; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
 const SKILL_PRACTICE_MIN=30;  // 陪练者此艺的最低门槛
 function skillKeyIn(sk,k){return Object.keys(sk||{}).find(x=>x.indexOf(k)>-1)}
 function skillPoolKeyOf(name){ // 显示名（琴艺／歌艺…）折回才艺池的单字键
   const s=String(name||'');
   for(const k of SKILL_POOL)if(s.indexOf(k)>-1)return k;
   return s;
+}
+// 各艺独立累计实练进益；开局分配和旧档已有的数值不计入新进度。
+function recordWisdomPractice(s,skill,before,after){
+  const k=skillPoolKeyOf(skill),gain=Math.floor(Number(after)-Number(before));
+  if(!s?.protagonist||!SKILL_POOL.includes(k)||!(gain>0)||!Number.isFinite(gain))return 0;
+  const book=s.wisdomPractice&&typeof s.wisdomPractice==='object'&&!Array.isArray(s.wisdomPractice)
+    ?s.wisdomPractice:(s.wisdomPractice={});
+  const total=Math.max(0,Math.min(19,Math.floor(Number(book[k])||0)))+gain;
+  book[k]=total%20;
+  return addWisdom(s,Math.floor(total/20));
+}
+function addWisdom(s,gain){
+  if(!s?.protagonist||!(gain>0))return 0;
+  const at=s.protagonist.attributes??={},before=wisdomOf(s);
+  at['才华']=Math.min(999,before+gain);
+  return at['才华']-before;
+}
+function wisdomOf(s){
+  const v=Number(s?.protagonist?.attributes?.['才华']);
+  return Number.isFinite(v)?Math.max(0,Math.min(999,Math.round(v))):60;
 }
 function skillUnlocked(sk,k){return !!skillKeyIn(sk,k)}
 const SKILL_MAX=Number.POSITIVE_INFINITY; // 才艺不设上限：骑射亦同；保留 Math.min 护栏的位置不影响数值
@@ -6608,6 +6724,9 @@ const LIB_BOOKS=[
   {id:'y1',name:'《本草蒙求》',cat:'医书',skill:'医术',tier:1,copy:6,desc:'辨性味归经，识常见百药。'},
   {id:'z1',name:'《花月令》',cat:'花谱',skill:'莳花',tier:1,copy:6,desc:'十二月令花事，浇水施肥皆有度。'},
   {id:'x1',name:'《名香小识》',cat:'香谱',skill:'香道',tier:1,copy:6,desc:'辨沉檀龙麝，合香先识底料。'},
+  {id:'cooking-basic',name:'《庖厨初习》',cat:'食谱',skill:'烹饪',tier:1,copy:6,desc:'先辨米面菜蔬，再学调味与看火。'},
+  {id:'cooking-advanced',name:'《四时食单》',cat:'食谱',skill:'烹饪',tier:2,copy:16,desc:'顺着节气换食材，同一味也有不同做法。'},
+  {id:'cooking-rare',name:'《御膳手札》',cat:'食谱',skill:'烹饪',tier:3,copy:0,desc:'前任掌膳留下的手札，页角还记着席间的反馈。'},
   {id:'q3',name:'《溪山琴况》',cat:'琴谱',skill:'琴',tier:2,copy:16,desc:'二十四况，和静清远。'},
   {id:'q4',name:'《弈括》',cat:'棋谱',skill:'棋',tier:2,copy:16,desc:'虚实弃取，棋路须算深一层。'},
   {id:'s3',name:'《九成宫醴泉铭拓本》',cat:'字帖',skill:'书',tier:2,copy:16,desc:'欧体险峻，间架森严。'},
@@ -6623,6 +6742,21 @@ const LIB_BOOKS=[
   {id:'h5',name:'《雪江归棹图卷》',cat:'画谱',skill:'画',tier:3,copy:0,desc:'禁中旧藏，摹本难求。'},
   {id:'x5',name:'《北苑名芳香谱》',cat:'香谱',skill:'香道',tier:3,copy:0,desc:'宫中旧香方，大半已经失传。'}
 ];
+const LIB_CLASSICS=[
+  {id:'lunyu',name:'论语',category:'经',desc:'诸弟子各述所志，短短数语便各见其人。'},
+  {id:'mengzi',name:'孟子',category:'经',desc:'同一桩事，移个位置再问，便能看清话里的轻重。'},
+  {id:'daxue',name:'大学',category:'经',desc:'书页不厚，从格物一路说到治国。'},
+  {id:'zhongyong',name:'中庸',category:'经',desc:'细说处事分寸，过一分与少一分都是不同的难处。'},
+  {id:'shijing',name:'诗经',category:'经',desc:'从草木鸟兽写到人情，许多话只露半句。'},
+  {id:'shangshu',name:'尚书',category:'经',desc:'诰命与记言各有口气，同是君臣相对，情势却极不相同。'},
+  {id:'yijing',name:'周易',category:'经',desc:'翻到前人圈过的几页，墨色有深有浅。'},
+  {id:'liji',name:'礼记',category:'经',desc:'从一席座次读起，便见亲疏之别。'},
+  {id:'chunqiu',name:'春秋',category:'经',desc:'字句极省，称谓换了一字，意思却远得很。'},
+  {id:'shiji',name:'史记',category:'史',desc:'一人行事，常在别人的本纪、世家里另有一面。'},
+  {id:'zhuangzi',name:'庄子',category:'子',desc:'故事读来荒唐，合上书却觉得方才所执未必有理。'},
+  {id:'chuci',name:'楚辞',category:'集',desc:'香草美人写得分明，寄的心事却不肯明说。'}
+];
+const LIB_CLASSIC_COST=10, LIB_CLASSIC_WISDOM=1;
 function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
 const HIDDEN_FORMULAS=[
   {id:'incense',title:'《幽篆残页》',skill:'香',threshold:60,material:'夜纹砂',price:24,
@@ -6777,8 +6911,13 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
     L.present=LIB_BOOKS.filter(b=>b.tier===1).map(b=>b.id)
       .concat(pick(LIB_BOOKS.filter(b=>b.tier===2),6),pick(LIB_BOOKS.filter(b=>b.tier===3),2));
   }
+  for(const b of LIB_BOOKS)if(b.skill==='烹饪'&&!L.present.includes(b.id))L.present.push(b.id);
   L.revealed=Array.isArray(L.revealed)?L.revealed:[];
   L.owned=Array.isArray(L.owned)?L.owned:[];
+  L.classicsRead=Array.isArray(L.classicsRead)?[...new Set(L.classicsRead.filter(id=>LIB_CLASSICS.some(b=>b.id===id)))]:[];
+  // 先前已读的经典视为已翻见，保留成绩，不要求旧档重解锁。
+  L.classicsRevealed=[...new Set([...(Array.isArray(L.classicsRevealed)?L.classicsRevealed:[]),...L.classicsRead])]
+    .filter(id=>LIB_CLASSICS.some(book=>book.id===id));
   if(typeof L.borrowed!=='string')L.borrowed=null;
   if(L.borrowed&&!L.present.includes(L.borrowed))L.borrowed=null;
   if('desk' in L)delete L.desk; // 旧档的「案头」已并入「手头有书」：抄录到手即可修习，不再单设案头
@@ -6786,13 +6925,18 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
   if(typeof L.lastReadTurn!=='number')L.lastReadTurn=-1;
   return L;
 }
+function libUnseenBooks(L){
+  return L.present.filter(id=>!L.revealed.includes(id)).map(libBook).filter(Boolean)
+    .concat(LIB_CLASSICS.filter(book=>!L.classicsRevealed.includes(book.id)));
+}
 function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）→ 返回该书册：抄到手就算在侧，不必再备案头
   const L=libState(s);if(!L)return null;
+  let best=null;
   for(const id of [L.borrowed,...L.owned]){
     const b=id&&libBook(id);
-    if(b&&b.skill===k)return b;
+    if(b&&b.skill===k&&(!best||b.tier>best.tier))best=b;
   }
-  return null;
+  return best;
 }
 function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每旬至多 4 点
   const at=(state&&state.protagonist&&state.protagonist.attributes)||{};
@@ -6803,14 +6947,14 @@ function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每�
   b.n=Number(b.n)+1;
   return 1;
 }
-function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 4—6；过百后仍按递减，档越高越易得点
+function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 5—7；过百后仍按递减，进阶得点时至少 2
   const t=Math.max(1,Math.min(3,Number(tier)||1));
-  if(v<100)return [3,4,5][t-1]+Math.floor(Math.random()*(t+1));
+  if(v<100)return [3,5,7][t-1]+Math.floor(Math.random()*(t+1));
   const p=Math.min(1,Math.max(0.12,1-(v-100)/220)*1.5*(1+0.2*(t-1)));
   if(Math.random()>=p)return 0;
-  return (v<130&&Math.random()<0.35)?2:1;
+  return t+(v<130&&Math.random()<0.35?1:0);
 }
-function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感≥30、此艺高于主控且不低于30；取最合适的一人
+function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感过门槛、此艺高于主控且不低于30；取最合适的一人
   const ps=state&&state.protagonist&&state.protagonist.skills?state.protagonist.skills:{};
   const pk=skillKeyIn(ps,k),pv=pk?Number(ps[pk])||0:0;
   const skillName=CR_SKILLNAME[k]||k;
@@ -7474,7 +7618,7 @@ function dealAvatars(assign,used0,reserved,randomConsorts=false){ // 依池发�
 function giveAvatar(s,who,rank,traits,age,catOverride){ // 给单个新登场人物配一张身份与性情相符的剩余头像
   const heir=s?.heirs?.find(h=>h&&h.name===who);
   const cat=heir?heirAvatarCat(heir):(catOverride||avatarCatFor(s,who,rank));
-  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn):age,selectedPlayerAvatar(s.protagonist));
+  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn,s):age,selectedPlayerAvatar(s.protagonist));
   return id==null?'':AV(id);
 }
 function npcTraits(n){
@@ -7777,7 +7921,7 @@ function heqinFinaleStatus(s=state){
   const unlocked=MAIN_LINE_IDS.every(id=>completed.includes(id));
   const favor=mlFavor(s);
   return {completed,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
-    ready:unlocked&&favor>100&&brother>60&&contact&&!!item&&!s.heqinFinale};
+    ready:unlocked&&favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
 function initFamilyHouse(s){
   if(s?.openingRoute?.id==='heqin'){prepareHeqinFamily(s);return}
@@ -7835,7 +7979,7 @@ function familyMailBlocked(via,request){
     if(!heqinCourier())return '须有一位忠诚至少 40 的贴身侍女，才能托人私递。';
     if(h.mail.some(m=>m.heqin&&!m.arrived&&!m.rejected))return '上一封密信尚未回，不再递第二封。';
     if(h.mail.some(m=>m.heqin&&m.sent===(state.turn||0)))return '本旬已递过一封密信。';
-    if(request==='gift'&&h.people[0].affection<=60)return '与兄长的好感超过 60 后，才可提这一桩请托。';
+    if(request==='gift'&&h.people[0].affection<=BOND_GATE.brother)return `与兄长的好感超过 ${BOND_GATE.brother} 后，才可提这一桩请托。`;
     if(request==='gift'&&h.relicSent)return '兄长已捎来这一件东西。';
     return '';
   }
@@ -8208,7 +8352,8 @@ function renderCreator(){
   const step=(k)=>{
     const v=Number(cr.attrs[k])||CR_ATTR_BASE;
     const canAdd=left>0&&v<CR_ATTR_BASE+CR_ATTR_POINTS;
-    return `<span class="cr-alloc-item">${k}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${k}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${k}加一点">＋</button></span>`;
+    const label=k==='才华'?'慧心':k;
+    return `<span class="cr-alloc-item">${label}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${label}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${label}加一点">＋</button></span>`;
   };
   const skillStep=(k)=>{
     const v=Number(cr.skills[k])||0;
@@ -8322,6 +8467,7 @@ function sanitizeAttrs(at){
 }
 function cleanPatchAttrs(at){ // 回写用：只清理旧键，不给补默认值——否则局部补丁会把未提及的属性冲成默认
   if(!at||typeof at!=='object')return at;
+  delete at['才华'];delete at['慧心']; // 慧心只从实际修习和阅览结算
   delete at['交际'];delete at['手段'];delete at['孕率'];
   if(at['威望']!=null){
     const cur=(state&&state.protagonist&&state.protagonist.attributes)||{};
@@ -8363,7 +8509,7 @@ function mergeDeep(target,src){ // 模型偶尔把嵌套对象整块写进 state
 function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]||String(n);if(n<20)return'十'+(n%10?'一二三四五六七八九'[n%10-1]:'');return Math.floor(n/10)+'十'+(n%10?'一二三四五六七八九'[n%10-1]:'')}
 function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1
 function xunNo(){return xunNoOf(state&&state.turn)}
-function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${t.xun||''}`}
+function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${displayedXun(t)}`}
 function chronicleAdd(text){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
   if(!state||!text)return;
   const t=String(text).replace(/\s+/g,' ').trim().slice(0,200);
@@ -10072,8 +10218,9 @@ function cookCommit(data,parsed,s){
   p.skills=p.skills||{};
   const oldSkill=Number(p.skills['烹饪'])||0;
   const qIdx=Math.max(0,COOK_QUALITY.indexOf(parsed.quality));
-  const skillGain=data.cook?0:1+(qIdx>=2?1:0);
+  const skillGain=data.cook?0:paceDelta(1+(qIdx>=2?1:0),s);
   if(!data.cook)p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
+  const wisdomGain=data.cook?0:recordWisdomPractice(s,'烹饪',oldSkill,p.skills['烹饪']);
   const worth=cookValueParts(parsed,data);
   const cookEnergy=worth.cookEnergy;
   const item={
@@ -10103,7 +10250,7 @@ function cookCommit(data,parsed,s){
   if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name);
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
-  item.skillGain=skillGain;
+  item.skillGain=skillGain;item.wisdomGain=wisdomGain;
   return item;
 }
 async function cookMake(input){
@@ -10582,7 +10729,7 @@ function buildOpeningWorld(proto){
       text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
-      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 30 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
+      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
       unlock:[]}
   ];
 

@@ -44,6 +44,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const exits=storyExitAliases(s);
   const retired=text=>storyExitText(text,exits);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
+  delete out.fastPace;delete out.paceTrail; // 倍率由前端统一执行，模型仍报常规变动。
+  if(s.time?.fastMonth){out.time={...s.time};delete out.time.xun;delete out.time.fastMonth}
   // 前端内部标记与展示字段不送模型
   for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','npcTastes','cityMarket','hospital','officeAudit','servantIds','servantMeta','dialogueTaskSeq','dialogueTaskClosed'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   if(s.library?.hiddenFormulas){
@@ -142,7 +144,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
     confirmed:!!s.pregnancy.confirmed,envy:(Array.isArray(s.pregnancy.envy)?s.pregnancy.envy.slice(0,4):[])}:null;
-  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn),mother:h.mother,health:h.health,
+  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,health:h.health,
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条

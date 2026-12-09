@@ -30,9 +30,9 @@ test('普通选秀与和亲开局可安顿，但既没有完成关目，也不�
 
 test('结善、修艺与持盈按新门槛显示，门槛达标仍须有对应关目',()=>{
   const run=fixture("state=buildHeqinOpening();startMainLine('an',true);state.mainLine.stage=2;");
-  run("state.npcs={甲:{rank:'更衣'},乙:{rank:'美人'}};state.relationships={甲:{type:'好感',value:50},乙:{type:'好感',value:49}};");
+  run("state.npcs={甲:{rank:'更衣'},乙:{rank:'美人'}};state.relationships={甲:{type:'好感',value:40},乙:{type:'好感',value:39}};");
   assert.equal(run(check+'.all'),false);
-  run('state.relationships.乙.value=50');
+  run('state.relationships.乙.value=40');
   assert.equal(run(check+'.all'),true);
   run("state.relationships.乙={type:'仇恨',value:40}");
   assert.equal(run(check+'.all'),false);
