@@ -37,3 +37,20 @@ test('跳到尾端不能代替走针，偏离或漏绣只降一档，重走会�
   assert.equal(run("embroideryQuality({materials:[{tier:4}],energy:50},{penalty:1},80)"),'珍品');
   assert.equal(run("embroideryQuality({materials:[{tier:1}],energy:10},{penalty:1},5)"),'粗陋');
 });
+
+test('取消正在等待的绣品不会扣料；迟到的回包也不能入库',async()=>{
+  run(`var abortCtrl=null,state={
+    turn:1,time:{era:'元朔',year:1,month:5,xun:'上旬'},energy:50,
+    inventory:[{name:'素绢',count:2}],protagonist:{name:'段清如',skills:{女红:85}}
+  };
+  var sendResult,completeStitches;
+  var callModel=()=>new Promise(r=>{sendResult=r});
+  var pendingStitches=new Promise(r=>{completeStitches=r});
+  var currentWork=Craft.make({materials:[{name:'素绢',count:1}],energy:20},{result:pendingStitches});
+  completeStitches(null);`);
+  await assert.rejects(run('currentWork'),err=>err.name==='AbortError'&&err.craftCancelled===true);
+  run(`sendResult('{"name":"兰绣","category":"绣","quality":"寻常"}')`);
+  assert.equal(run('state.energy'),50);
+  assert.equal(run("craftInventoryCount('素绢')"),2);
+  assert.equal(run('state.inventory.length'),1);
+});

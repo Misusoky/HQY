@@ -1360,14 +1360,23 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @keyframes popup-veil-out{to{opacity:0}}
 
 /* 绣绷：绢底、松木色绷框与双线丝迹。 */
-#embroideryModal{overflow:auto;overscroll-behavior:contain}
+#embroideryModal{overflow:auto;overscroll-behavior:contain;padding:5px}
+#embroideryWarning{z-index:82;background:#2e221b68}
+#embroideryModal,#embroideryWarning{--popup-in:.38s;--popup-out:.27s;--popup-duration:var(--popup-out)}
+#embroideryModal.on,#embroideryWarning.on{--popup-duration:var(--popup-in)}
+#embroideryModal:not(.on)>.rm-card,#embroideryWarning:not(.on)>.rm-card{transform:translateY(22px) scale(.97)}
+#embroideryWarning .stitch-warning{width:min(100%,420px);max-height:100%;overflow:auto}
+.stitch-warning .rm-ops{display:flex;gap:7px;flex-wrap:wrap}
+.stitch-warning .rm-ops>.btn{flex:1 1 auto;white-space:nowrap}
+
 #embroideryModal .stitch-card{
-  width:min(100%,390px);max-height:100%;overflow:auto;padding:clamp(14px,4vw,22px);
+  width:min(100%,600px);max-height:100%;overflow:auto;padding:clamp(10px,2.5vw,22px);
   border-radius:9px;background:linear-gradient(146deg,#fff9ed,#eee0c8);
 }
 .stitch-head{display:flex;align-items:end;justify-content:space-between;gap:10px;margin-bottom:13px}
 .stitch-head p,.stitch-head h2,.stitch-hint,.stitch-status{margin:0}
 .stitch-head p{font-size:12px;color:#765b47;letter-spacing:.16em;margin-bottom:3px}
+.stitch-head h2:focus{outline:none}
 .stitch-head h2{font-size:23px;font-weight:600;color:#422f26;letter-spacing:.12em}
 .stitch-pattern{font-size:14px;color:#72483b;border-bottom:1px solid #b28c70;padding:2px 3px;white-space:nowrap}
 .stitch-frame{
@@ -1376,7 +1385,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   box-shadow:0 4px 10px #5035222e,inset 0 1px 1px #fff4db;
 }
 .stitch-frame svg{
-  display:block;width:100%;height:auto;aspect-ratio:320/186;overflow:hidden;border-radius:18px;
+  display:block;width:100%;height:auto;aspect-ratio:320/224;overflow:hidden;border-radius:18px;
   touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair;
   background:radial-gradient(ellipse,#fff6e71c,#74512026),
     repeating-linear-gradient(0deg,#a47e4c1a 0 1px,transparent 1px 4px),
@@ -1385,7 +1394,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 .stitch-frame svg *{pointer-events:none}
 .stitch-guide,.stitch-thread,.stitch-glint,.stitch-tail,.stitch-eye{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.stitch-guide{stroke:#78563c;stroke-width:2;stroke-dasharray:3 5;opacity:.76}
+.stitch-guide{stroke:#68452d;stroke-width:2.35;stroke-dasharray:4 4;opacity:.86}
 .stitch-start{fill:#9b672c;stroke:#fff3d9;stroke-width:1.5}
 .stitch-thread{stroke:#963b47;stroke-width:4;filter:drop-shadow(0 1px 1px #48251f66)}
 .stitch-glint{stroke:#efaba0;stroke-width:1.35;stroke-dasharray:2 5;opacity:.94}
@@ -1397,6 +1406,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .stitch-progress progress::-webkit-progress-bar{background:#d9c3a6;border-radius:4px}
 .stitch-progress progress::-webkit-progress-value{background:#964c4e;border-radius:4px}
 .stitch-progress progress::-moz-progress-bar{background:#964c4e;border-radius:4px}
-.stitch-hint,.stitch-status{min-height:1.5em;font-size:13px;line-height:1.45;color:#614839;margin-top:6px}
-.stitch-status{color:#765b47}
+.stitch-hint,.stitch-status{min-height:2.9em;font-size:14px;line-height:1.45;color:#614839;margin-top:6px}
+.stitch-status{color:#765b47;min-height:1.5em}
 #embroideryModal .rm-ops{margin-top:10px}

@@ -5,6 +5,7 @@
 - 在线版从 `index.html` 开始，页面结构留在 HTML，样式在 `css/game.css`，脚本按职责放在 `js/`。无需构建，静态托管时保留目录结构。内联按钮调用 `UI` 和 `Game`，脚本在同一页面共享对局状态，按 `index.html` 中的顺序加载。
 - 资源分目录：`assets/scenes/`（剧情场景底图，含御花园 `garden.jpg`、他宫殿堂 `hall.jpg`）、`assets/rooms/`（住处装潢，`suju.jpg` 为默认）、`assets/ui/`（封面 `cover.jpg`、宫城图 `map.jpg`）、`assets/audio/`（BGM）、`assets/avatars/`、`assets/icons/`、`assets/fonts/`。新图按用途归入对应目录，不要放在 `assets/` 根下。
 - PWA 离线缓存：`sw.js` 预缓存 `index.html`、样式和脚本、子集字体与常驻图。导航、样式与脚本走网络优先，字体与图片走缓存优先。页面在 `load` 后注册并发送 `postMessage({type:'precache'})`。新增页面依赖的脚本或样式时同步维护预缓存清单。**改动预缓存清单或 `assets/` 里的字体、图片时，把 `sw.js` 的 `VERSION` 加一**。
+- 局内新增窗口默认复用 `.restmodal > .rm-card` 和 `.on`，进入和关闭都渐进，尊重减少动效设置。不要用 `display:none` 或立即移除节点截断关闭动画；至少在手机尺寸上观测起止两态。
 - 按钮音效（`js/sfx.js`）：全部按钮共用 `assets/audio/ui/click1.wav`（Kenney UI Audio，CC0），音量 0.18、连点 45ms 节流；只绑 `button` 与 `[role="button"]`，`disabled`／`aria-disabled="true"`／`data-nosfx` 不响。用 WebAudio 的 `GainNode` 控音量（iOS 上 `HTMLAudio.volume` 不可靠），音频缓冲在页面加载时预解码。设置→音乐「界面音效」（`sfx`，默认开）可关；`Game.setSfx` 同时写设置并调 `Sfx.setEnabled`。换音只改 `SRC`，并同步 `sw.js` 预缓存与 `VERSION`。
 - 字体是子集：前端只引 `assets/fonts/zhuque-fangsong-subset.woff2`（GB2312 一级汉字＋本作文案用字，约 1.46MB）。完整字库 `zhuque-fangsong.woff2`（4.47MB）只作底本，不要在前端引用；新增界面文案若有个别字回落系统字体，跑 `python3 tools/subset-font.py` 重新生成（需 fonttools＋brotli）。
 - 游戏使用的文案（世界书、叙事文风、提示词底稿、默认档）在 `js/content.js`，更新游戏文案时直接改此文件。`宫斗模拟器原料/` 保留作参考。

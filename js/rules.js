@@ -10058,20 +10058,25 @@ async function craftMake(input,stitches=null){ // 公开入口：失败不扣料
   const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
   const isStitching=!!stitches&&data.materials[0].kind==='绣';
   const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':CRAFT_SYSTEM;
-  const raw=await callModel(userMsg,{
+  const request=callModel(userMsg,{
     messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
     maxTokens:700,
-    expect:'craft'
+    expect:'craft',
+    signal:stitches?.signal
   });
+  const cancel=()=>{throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});};
+  const raw=await (isStitching?Promise.race([request,stitches.result.then(score=>score===null?cancel():request)]):request)
+    .catch(e=>{if(stitches?.signal?.aborted)cancel();throw e;});
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
   if(isStitching){
     stitches.modelReady?.();
     const result=await stitches.result;
+    if(result===null)cancel();
     if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
     parsed.quality=embroideryQuality(data,result);
-    parsed.stitchPenalty=result?.penalty===1;
+    parsed.stitchPenalty=parsed.quality!==embroideryQuality(data);
   }
   return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials),s);
 }

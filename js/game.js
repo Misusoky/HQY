@@ -6539,7 +6539,7 @@ const Game={
     let stitches;
     const sewing=validated.data.materials[0].kind==='绣';
     try{
-      if(sewing)stitches=Embroidery.open();
+      if(sewing)stitches=Embroidery.open({canDowngrade:embroideryQuality(validated.data)!==Craft.quality[0]});
       else UI.showBusy('手作中','正在裁料、调香或合药……',true);
       const item=await Craft.make(input,stitches);
       if(stitches)stitches.close();
@@ -6553,6 +6553,7 @@ const Game={
       if(stitches)stitches.close();
       else UI.hideBusy();
       phase='FOCUS_SELECT';
+      if(e?.craftCancelled){this.openCraft(false);return}
       if(e&&e.name==='AbortError')return;
       if(e&&e.craftErrors){toast(e.craftErrors[0]||'手作条件不足',3200);this.openCraft(false);return}
       this.handleCallErr(e);

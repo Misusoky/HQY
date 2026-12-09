@@ -355,11 +355,11 @@
 <div class="restmodal" id="embroideryModal">
   <section class="rm-card stitch-card" role="dialog" aria-modal="true" aria-labelledby="embroideryTitle">
     <header class="stitch-head">
-      <div><p>手作 · 绣作</p><h2 id="embroideryTitle">绣绷走针</h2></div>
+      <div><p>手作 · 绣作</p><h2 id="embroideryTitle" tabindex="-1">绣绷走针</h2></div>
       <span id="embroideryPattern" class="stitch-pattern"></span>
     </header>
     <div class="stitch-frame">
-      <svg viewBox="0 0 320 186" aria-label="从金点沿虚线绣下去" role="img">
+      <svg viewBox="0 0 320 224" aria-label="从金点沿虚线绣下去" role="img">
         <path id="embroideryGuide" class="stitch-guide"/>
         <circle id="embroideryStart" class="stitch-start" r="4"/>
         <path id="embroideryInk" class="stitch-thread"/>
@@ -377,6 +377,19 @@
     <div class="rm-ops">
       <button type="button" class="btn btn-line" id="embroideryReset">重走</button>
       <button type="button" class="btn btn-primary btn-paper" id="embroideryDone">收针</button>
+    </div>
+  </section>
+</div>
+
+<!-- 降档须由玩家确认；重画沿用本次生成，不再次请求模型。 -->
+<div class="restmodal" id="embroideryWarning">
+  <section class="rm-card stitch-warning" role="alertdialog" aria-modal="true" aria-labelledby="embroideryWarningTitle" aria-describedby="embroideryWarningBody">
+    <div class="rm-title" id="embroideryWarningTitle">针样还没绣稳</div>
+    <p class="rm-body" id="embroideryWarningBody">现在收针会降一档。可以重画同一张，也可以取消制作，材料和精力都不会扣。</p>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="embroideryCancel">取消制作</button>
+      <button type="button" class="btn btn-line" id="embroideryAccept">按降档收针</button>
+      <button type="button" class="btn btn-primary btn-paper" id="embroideryRedraw">重画</button>
     </div>
   </section>
 </div>

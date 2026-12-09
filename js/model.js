@@ -638,7 +638,10 @@ async function callModel(userMsg,opts){
     }
   };
   const send=async(messages,useStream=true,sansFormat=false)=>{
+    if(opts?.signal?.aborted)throw abortedError();
     const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
+    const forwardAbort=()=>ctrl.abort();
+    opts?.signal?.addEventListener('abort',forwardAbort,{once:true});
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     const started=Date.now();
@@ -744,6 +747,7 @@ async function callModel(userMsg,opts){
       throw e;
     }finally{
       clearTimeout(timer);
+      opts?.signal?.removeEventListener('abort',forwardAbort);
       if(abortCtrl===ctrl)abortCtrl=null;
     }
   };
