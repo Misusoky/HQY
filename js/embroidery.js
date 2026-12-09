@@ -29,7 +29,7 @@ const Embroidery = (() => {
     ['长梭','M61 112 Q160 49 259 112 Q160 175 61 112'],
     ['小如意','M62 152 C124 152 143 129 155 93 C165 59 208 55 229 80 C247 105 222 132 198 114']
   ].map(([name,d])=>Object.freeze({name,d})));
-  const practiceBonus=score=>score?.coverage>.95?1:0;
+  const practiceBonus=score=>score?.coverage>=.90?1:0;
   const step = 3, margin = 18; // 虚线中心两侧留出触屏的指腹容差。
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   function tracker(points) {
@@ -107,7 +107,7 @@ const Embroidery = (() => {
       bar.value=value; percent.textContent=value+'%'; done.disabled=!moved||finished||confirming;
       reset.disabled=!path||finished||confirming;
       msg.textContent=practice
-        ?(practiceBonus(score)?'已超过 95%，收针可额外获得 1 点女红。':'从金点沿虚线走针，完成度超过 95% 额外加 1 点女红。')
+        ?(practiceBonus(score)?'已达到 90%，收针可额外获得 1 点女红。':'从金点沿虚线走针，完成度达到 90% 额外加 1 点女红。')
         :score.coverage>=.95?'针样已走完，可以收针。':'从金点起针。抬手不扣分，漏过的地方可以补绣。';
     }
     function position(e){

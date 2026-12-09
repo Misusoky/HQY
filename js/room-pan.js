@@ -1,39 +1,41 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}.webp?v=68`:null;
-  // 床榻锚点采用整卷画幅比例，而不是按首屏坐标裁切。
-  const bedPoints={suju:[.79,.70],qingling:[.80,.70],bisha:[.80,.70],xuanlu:[.81,.71],zhuwei:[.80,.71],zixiao:[.80,.70]};
-  function projectBed(id,canvasWidth,viewWidth,viewHeight,ratio=1){
-    const [x,y]=bedPoints[id]||bedPoints.suju;
-    const paintHeight=canvasWidth/ratio;
-    return {
-      x:Math.min(canvasWidth-56,Math.max(canvasWidth*x,canvasWidth-viewWidth+56)),
-      y:viewHeight-paintHeight*(1-y)
-    };
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}.webp?v=69`:null;
+  // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
+  const bedPoints={suju:[.84,.62],qingling:[.83,.65],bisha:[.82,.64],xuanlu:[.85,.65],zhuwei:[.82,.70],zixiao:[.81,.64]};
+  const layoutPoints={hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
+  const furniture={
+    suju:{hsSkills:[.53,.61],hsMeal:[.69,.77],hsIntrigue:[.105,.49]},
+    qingling:{hsSkills:[.53,.62],hsMeal:[.70,.77],hsIntrigue:[.105,.49]},
+    bisha:{hsSkills:[.55,.62],hsMeal:[.69,.77],hsIntrigue:[.11,.49]},
+    xuanlu:{hsSkills:[.53,.62],hsMeal:[.70,.77],hsIntrigue:[.11,.50]},
+    zhuwei:{hsSkills:[.51,.63],hsMeal:[.69,.78],hsIntrigue:[.10,.49]},
+    zixiao:{hsSkills:[.52,.65],hsMeal:[.69,.78],hsIntrigue:[.11,.49]}
+  };
+  function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
+    const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
+    if(!point)return null;
+    const [x,y]=point,paintHeight=canvasWidth/ratio;
+    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56):56;
+    return {x:Math.min(canvasWidth-56,Math.max(canvasWidth*x,left)),y:viewHeight-paintHeight*(1-y)};
   }
+  const projectBed=(room,w,vw,vh,r)=>projectProp(room,'hsRest',w,vw,vh,r);
   const panOffset=(left,delta,limit)=>Math.max(0,Math.min(left+delta,Math.max(0,limit)));
-  let viewport,canvas,picture,original,prev,next,target='',loaded='',ready=false,revision=0,room='suju',ratio=1;
+  let viewport,canvas,picture,original,target='',loaded='',ready=false,revision=0,room='suju',ratio=1;
   const limit=()=>Math.max(0,viewport.scrollWidth-viewport.clientWidth);
-  function syncControls(){
-    if(!viewport)return;
-    const max=limit();
-    prev.disabled=!ready||viewport.scrollLeft<=1;
-    next.disabled=!ready||viewport.scrollLeft>=max-1;
-  }
   function scrollTo(left,animate){
     if(!viewport?.clientWidth)return;
     viewport.scrollTo({left,behavior:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
-    if(!animate)syncControls();
   }
   function nudge(dir){
     if(!ready)return;
     scrollTo(panOffset(viewport.scrollLeft,dir*viewport.clientWidth*.62,limit()),true);
   }
   function setReady(on){
-    ready=on;viewport.toggleAttribute('data-room-ready',on);syncControls();
+    ready=on;viewport.toggleAttribute('data-room-ready',on);
     if(typeof UI!=='undefined')UI.layoutHotspots();
-    if(on&&typeof Game!=='undefined'&&Game._tutorialTarget==='#hsRest'&&document.body.classList.contains('guide-active')){
-      revealRest();Game._tutorialPosition(false,true);
+    if(on&&typeof Game!=='undefined'&&document.body.classList.contains('guide-active')&&revealHotspot(Game._tutorialTarget)){
+      Game._tutorialPosition(false,true);
     }
   }
   function init(){
@@ -42,15 +44,10 @@ const RoomPan=(()=>{
     canvas=document.getElementById('homeRoomCanvas');
     original=canvas.querySelector('.homebg');
     picture=document.getElementById('homeRoomPanorama');
-    prev=document.getElementById('homePanPrev');next=document.getElementById('homePanNext');
-    viewport.addEventListener('scroll',syncControls,{passive:true});
-    prev.addEventListener('click',()=>nudge(-1));next.addEventListener('click',()=>nudge(1));
-    for(const node of [viewport,prev,next])node.addEventListener('keydown',e=>{
+    viewport.addEventListener('keydown',e=>{
       if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
       e.preventDefault();nudge(e.key==='ArrowLeft'?-1:1);
     });
-    if(typeof ResizeObserver==='function')new ResizeObserver(syncControls).observe(viewport);
-    syncControls();
   }
   function sync(id){
     init();if(!picture)return;
@@ -76,15 +73,22 @@ const RoomPan=(()=>{
     revision++;scrollTo(0,false);setReady(false);
   }
   function art(){return ready?picture:original||null}
-  function restAnchor(){
+  function hotspotAnchor(key){
     if(!ready||!viewport.clientWidth||!canvas.clientWidth)return null;
-    return projectBed(room,canvas.clientWidth,viewport.clientWidth,viewport.clientHeight,ratio);
+    return projectProp(room,key,canvas.clientWidth,viewport.clientWidth,viewport.clientHeight,ratio);
   }
-  function revealRest(){
-    const anchor=restAnchor();
-    if(anchor)scrollTo(panOffset(0,anchor.x-viewport.clientWidth*.53,limit()),false);
+  function revealHotspot(selector){
+    if(!ready||!selector||!/^#hs[A-Z][a-zA-Z]+$/.test(selector))return false;
+    const spot=canvas.querySelector(selector);
+    if(!spot)return false;
+    const x=spot.offsetLeft,w=viewport.clientWidth;
+    const force=['#hsIntrigue','#hsSkills','#hsMeal','#hsRest'].includes(selector);
+    if(force||x<viewport.scrollLeft+52||x>viewport.scrollLeft+w-52){
+      scrollTo(panOffset(0,x-w*.53,limit()),false);
+    }
+    return true;
   }
   function resetView(){scrollTo(0,false)}
-  return {sync,main,art,panOffset,imageFor,restAnchor,projectBed,revealRest,resetView,init};
+  return {sync,main,art,panOffset,imageFor,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,init};
 })();
 RoomPan.init();

@@ -1554,10 +1554,11 @@ const Game={
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
+      {title:'在住处走走',text:'住处是一张长景。在房间画面上向左滑，可以看到琴案、食盒和床榻；向右滑回正间。画面可以停在任意位置，钮签就在对应的陈设旁。',info:true,next:'看看房中陈设'},
       {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
-      {selector:'#hsIntrigue',title:'布局',text:'住处左边书桌旁就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
-      {selector:'#hsSkills',title:'才艺修习',text:'从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
-      {selector:'#hsMeal',title:'传膳',text:'传膳不消耗精力，能补回气力。吃食也有每旬次数限制。',close:sheetClose},
+      {selector:'#hsIntrigue',title:'布局',text:'住处最左边，书桌上就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
+      {selector:'#hsSkills',title:'才艺修习',text:'琴案旁是「才艺修习」。从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
+      {selector:'#hsMeal',title:'传膳',text:'床榻左前方的食盒旁是「传膳」。传膳不消耗精力，可以补回气力，每旬次数有限。',close:sheetClose},
       {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
       {selector:'#hsCourtyard',title:'庭院',text:'庭院通往小厨房与子女房。宫外也另有回府、市集与寺观，都留待你日后探索。',close:'#placeActs .place-act:last-child'},
       {selector:'#hsRest',title:'歇下一旬',text:'往右滑到床榻旁，就能歇下一旬。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
@@ -1587,7 +1588,7 @@ const Game={
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
     Game._tutorialTarget=Game._tutorialTargetOf(st);
     if(typeof RoomPan!=='undefined'){
-      if(Game._tutorialTarget==='#hsRest')RoomPan.revealRest();
+      RoomPan.revealHotspot(Game._tutorialTarget);
       if(st.finish)RoomPan.resetView();
     }
     Game._tutorialPosition(!Game._tutorialTarget);

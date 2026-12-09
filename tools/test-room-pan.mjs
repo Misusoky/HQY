@@ -17,7 +17,7 @@ test('每款可选住处都使用自己的单幅长景，未定义项不构造�
   }
   assert.equal(run("RoomPan.imageFor('../x')"),null);
 });
-test('移动保留中间停留位置，箭头仅在长景边界截断',()=>{
+test('移动保留中间停留位置，键盘平移只在边界截断',()=>{
   const offset=run('RoomPan.panOffset');
   assert.equal(offset(0,160,410),160);
   assert.equal(offset(110,90,410),200);
@@ -35,4 +35,16 @@ test('歇下一旬锚到长景右半，滑到尽头仍可点床榻',()=>{
       assert.ok(y>h*.55&&y<h*.76);
     }
   }
+});
+
+test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭头按钮',()=>{
+  const project=run('RoomPan.projectProp');
+  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
+    const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
+    assert.ok(spots[0].x<390);
+    assert.ok(spots.slice(1).every((p,i)=>p.x>spots[i].x));
+    assert.ok(spots[2].y>spots[1].y);
+  }
+  const html=source('index.html').toString();
+  assert.ok(!/homePan(Prev|Next)/.test(html));
 });
