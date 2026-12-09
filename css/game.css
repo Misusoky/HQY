@@ -146,7 +146,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   transform:translate(1px,2px);
   box-shadow:inset 0 1px 3px #32221417,0 1px 2px #32221415;
 }
-.btn.btn-paper:disabled,.chat-opts>.btn-primary:disabled,.studio-effort[aria-pressed=true]:disabled{
+.btn.btn-paper:disabled:not(.paper-submit),.chat-opts>.btn-primary:disabled,.studio-effort[aria-pressed=true]:disabled{
   color:var(--ink-soft);background:var(--paper-deep);border-color:var(--line-strong);
   box-shadow:none;transform:none;
 }
@@ -1109,6 +1109,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   width:min(100%,300px);min-height:48px;margin:0 auto 4px;
   display:flex;align-items:center;justify-content:center;gap:10px;border-radius:3px;
 }
+/* 工坊不能提交时仍保留同一张纸签；只让文字退一档，原生 disabled 继续阻止提交。 */
+.btn.paper-submit:disabled{color:var(--ink-soft);cursor:not-allowed}
 .paper-submit>span{font-size:17px;letter-spacing:.1em}
 .paper-submit>small{font-size:12px;color:var(--ink-soft)}
 .studio-swatch-title .em{color:inherit}
