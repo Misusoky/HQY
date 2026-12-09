@@ -561,13 +561,13 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   it.bag=itemBagOf(it);
   return it;
 }
-let acquiredThisTurn=[]; // 新得之物：入库即提示"可使用/可典当"，不攒到下一旬
+let acquiredThisTurn=[]; // 新得之物：入库即显示名称，不攒到下一旬
 let _acqTimer=null;
 function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
   if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}
   if(!Array.isArray(acquiredThisTurn)||!acquiredThisTurn.length)return;
-  const list=acquiredThisTurn.slice(0,3).map(x=>`「${x.name}」${x.usable?'可使用':'不可使用'}·${x.pawnable?'可典当':'不可典当'}`).join('、');
-  toast('获得 '+list+(acquiredThisTurn.length>3?' 等':''),4200);
+  const list=acquiredThisTurn.slice(0,3).map(x=>`「${x.name}」`).join('、');
+  toast(list+(acquiredThisTurn.length>3?' 等':''),4200);
   toastHoldUntil=Date.now()+4300;
   acquiredThisTurn=[];
 }

@@ -7,7 +7,7 @@ const ctx=vm.createContext({document:{getElementById:()=>null}});
 vm.runInContext(source('js/rules.js').toString(),ctx);
 vm.runInContext(source('js/room-pan.js').toString(),ctx);
 const run=expression=>vm.runInContext(expression,ctx);
-test('每款可选住处都有独立的原背景和展宽侧景，未定义项不构造地址',()=>{
+test('每款可选住处都使用自己的单幅长景，未定义项不构造地址',()=>{
   const rooms=run('DECOR_ROOMS.map(r=>[r.file,RoomPan.imageFor(r.id)])');
   assert.equal(rooms.length,6);
   assert.equal(new Set(rooms.map(r=>r[1])).size,6);
@@ -17,11 +17,11 @@ test('每款可选住处都有独立的原背景和展宽侧景，未定义项�
   }
   assert.equal(run("RoomPan.imageFor('../x')"),null);
 });
-test('原生滚动到半屏时更新方向，隐藏的舞台不会误切',()=>{
-  const page=run('RoomPan.pageFor');
-  assert.equal(page(0,390),0);
-  assert.equal(page(194,390),0);
-  assert.equal(page(195,390),1);
-  assert.equal(page(390,390),1);
-  assert.equal(page(390,0),0);
+test('移动保留中间停留位置，箭头仅在长景边界截断',()=>{
+  const offset=run('RoomPan.panOffset');
+  assert.equal(offset(0,160,410),160);
+  assert.equal(offset(110,90,410),200);
+  assert.equal(offset(100,-150,410),0);
+  assert.equal(offset(395,180,410),410);
+  assert.equal(offset(0,180,0),0);
 });

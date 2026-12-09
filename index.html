@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=66">
+<link rel="stylesheet" href="css/game.css?v=67">
 </head>
 <body>
 
@@ -84,9 +84,10 @@
 
 <!-- ② 主界面（住处 · 整屏交互；房间图占满全屏，锚定底部，顶部可裁） -->
 <section id="screen-main" class="screen">
-  <div id="homePan" class="home-pan" tabindex="0" role="region" aria-label="住处横景，左右滑动切换">
-    <div class="home-room-page" id="homeRoomMain" aria-label="住处主景">
+  <div id="homePan" class="home-pan" tabindex="0" role="region" aria-label="住处长景，可自由左右滑动">
+    <div class="home-room-canvas" id="homeRoomCanvas">
       <div class="homebg"></div>
+      <div class="home-panorama-art" id="homeRoomPanorama" aria-hidden="true"></div>
       <div class="hotspots" id="hotspots">
     <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
@@ -98,14 +99,13 @@
     <button class="hs" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
   </div>
     </div>
-    <div class="home-room-page home-room-annex" aria-label="住处侧景">
-      <div class="home-annex-art" id="homeRoomAnnexArt"></div>
-    </div>
   </div>
-  <button type="button" class="home-pan-arrow" id="homePanButton" aria-label="往里看住处侧景" aria-controls="homePan">
-    <span id="homePanLabel">往里</span><i aria-hidden="true">›</i>
+  <button type="button" class="home-pan-arrow back" id="homePanPrev" aria-label="向左移动视野" aria-controls="homePan" disabled>
+    <span>向左</span><i aria-hidden="true">›</i>
   </button>
-  <span class="home-pan-position" id="homePanPosition" aria-live="polite">住处主景，第一屏</span>
+  <button type="button" class="home-pan-arrow" id="homePanNext" aria-label="向右移动视野" aria-controls="homePan" disabled>
+    <span>向右</span><i aria-hidden="true">›</i>
+  </button>
   <div id="dim"></div>
   <nav class="tabbar">
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
@@ -456,15 +456,15 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js"></script>
-<script src="js/rules.js"></script>
-<script src="js/storage.js"></script>
+<script src="js/rules.js?v=67"></script>
+<script src="js/storage.js?v=67"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js"></script>
-<script src="js/ui.js?v=66"></script>
+<script src="js/ui.js?v=67"></script>
 <script src="js/embroidery.js?v=64"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
-<script src="js/room-pan.js"></script>
+<script src="js/room-pan.js?v=67"></script>
 <script src="js/game.js?v=66"></script>
 </body>
 </html>

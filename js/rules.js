@@ -7720,8 +7720,10 @@ function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知
 }
 const PLAYER_AVATAR='assets/appearance/default-avatar.webp?v=22';
 const HEQIN_AVATAR='assets/avatars/ningfei.jpg';
-const PLAYER_AVATAR_CHOICES=avatarPoolOf('consort',true).filter(id=>!AVATAR_META[id].retired).map(AV);
-function selectedPlayerAvatar(p){return PLAYER_AVATAR_CHOICES.includes(p?.avatar)?p.avatar:''}
+// 开局主控只从普通年轻妃嫔取图，不借高位妆造。保留旧档里其余已选头像，排除年长绛紫宫装这张。
+const PLAYER_AVATAR_CHOICES=avatarPoolOf('consort',false).filter(id=>!AVATAR_META[id].retired).map(AV);
+const PLAYER_LEGACY_AVATAR_CHOICES=avatarPoolOf('consort',true).filter(id=>id!==34&&!AVATAR_META[id].retired).map(AV);
+function selectedPlayerAvatar(p){return PLAYER_LEGACY_AVATAR_CHOICES.includes(p?.avatar)?p.avatar:''}
 function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
   const p=state?.protagonist;
   if(p&&who&&who===p.name){
@@ -8364,7 +8366,7 @@ function renderCreator(){
     row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
       <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
-    row('出身',`<select aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
+    row('出身',`<select class="cr-origin-select" aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v cr-avatar-choice"><img class="av cr-player-avatar" src="${selectedPlayerAvatar(cr)||PLAYER_AVATAR}" alt="主角头像"><button type="button" class="cr-chip" onclick="Game.rollCreator('avatar')">随机换一张</button></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>

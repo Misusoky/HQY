@@ -1,58 +1,66 @@
-/* 住处横景：原画与扩展画各占一屏，用浏览器原生横向滚动。 */
+/* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const pageFor=(left,width)=>width>0&&left>=width*.5?1:0;
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/annex/${id}.webp`:null;
-  let viewport,original,annex,arrow,label,position,hotspots,active=0,width=0;
-  function update(){
-    if(!viewport?.clientWidth)return;
-    active=pageFor(viewport.scrollLeft,viewport.clientWidth);
-    if(active&&hotspots.contains(document.activeElement))arrow.focus({preventScroll:true});
-    hotspots.inert=!!active;
-    viewport.dataset.roomPage=String(active);
-    arrow.classList.toggle('back',!!active);
-    arrow.setAttribute('aria-label',active?'返回住处主景':'往里看住处侧景');
-    label.textContent=active?'返回':'往里';
-    position.textContent=active?'住处侧景，第二屏':'住处主景，第一屏';
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}.webp`:null;
+  const panOffset=(left,delta,limit)=>Math.max(0,Math.min(left+delta,Math.max(0,limit)));
+  let viewport,canvas,picture,original,prev,next,target='',loaded='',ready=false,revision=0;
+  const limit=()=>Math.max(0,viewport.scrollWidth-viewport.clientWidth);
+  function syncControls(){
+    if(!viewport)return;
+    const max=limit();
+    prev.disabled=!ready||viewport.scrollLeft<=1;
+    next.disabled=!ready||viewport.scrollLeft>=max-1;
   }
-  function go(page,animate=true){
+  function scrollTo(left,animate){
     if(!viewport?.clientWidth)return;
-    viewport.scrollTo({left:viewport.clientWidth*page,behavior:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
-    if(!animate)update();
+    viewport.scrollTo({left,behavior:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+    if(!animate)syncControls();
+  }
+  function nudge(dir){
+    if(!ready)return;
+    scrollTo(panOffset(viewport.scrollLeft,dir*viewport.clientWidth*.62,limit()),true);
+  }
+  function setReady(on){
+    ready=on;viewport.toggleAttribute('data-room-ready',on);syncControls();
   }
   function init(){
     if(viewport)return;
     viewport=document.getElementById('homePan');if(!viewport)return;
-    original=document.getElementById('homeRoomMain');
-    annex=document.getElementById('homeRoomAnnexArt');
-    arrow=document.getElementById('homePanButton');
-    label=document.getElementById('homePanLabel');
-    position=document.getElementById('homePanPosition');
-    hotspots=document.getElementById('hotspots');
-    viewport.addEventListener('scroll',update,{passive:true});
-    arrow.addEventListener('click',()=>go(1-active));
-    for(const node of [viewport,arrow])node.addEventListener('keydown',e=>{
-      if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
-      e.preventDefault();go(e.key==='ArrowLeft'?0:1);
+    canvas=document.getElementById('homeRoomCanvas');
+    original=canvas.querySelector('.homebg');
+    picture=document.getElementById('homeRoomPanorama');
+    prev=document.getElementById('homePanPrev');next=document.getElementById('homePanNext');
+    viewport.addEventListener('scroll',syncControls,{passive:true});
+    prev.addEventListener('click',()=>nudge(-1));next.addEventListener('click',()=>nudge(1));
+    for(const node of [viewport,prev,next])node.addEventListener('keydown',e=>{
+      if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
+      e.preventDefault();nudge(e.key==='ArrowLeft'?-1:1);
     });
-    if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
-      const next=viewport.clientWidth;
-      if(next&&next!==width){width=next;go(active,false)}
-    }).observe(viewport);
-    update();
+    if(typeof ResizeObserver==='function')new ResizeObserver(syncControls).observe(viewport);
+    syncControls();
   }
   function sync(id){
-    init();if(!annex)return;
+    init();if(!picture)return;
     const url=imageFor(id)||imageFor('suju');
-    if(annex.dataset.roomImage!==url){
-      annex.dataset.roomImage=url;annex.style.backgroundImage=`url("${url}")`;
-    }
-    go(0,false);
+    if(url===target&&ready)return; // 房内状态刷新不得挪动视点。
+    target=url;const seq=++revision;
+    if(url===loaded){setReady(true);return}
+    scrollTo(0,false);setReady(false);
+    const img=new Image();
+    img.onload=()=>{
+      if(seq!==revision)return;
+      picture.style.backgroundImage=`url("${url}")`;
+      canvas.style.setProperty('--home-picture-ratio',img.naturalWidth/img.naturalHeight);
+      loaded=url;setReady(true);scrollTo(0,false);
+    };
+    img.onerror=()=>{if(seq===revision)setReady(false)};
+    img.src=url;
   }
-  function main(){init();if(viewport)go(0,false)}
-  function art(){
-    if(!viewport)return null;
-    return pageFor(viewport.scrollLeft,viewport.clientWidth)?annex:original?.querySelector('.homebg');
+  function main(){
+    // 事发简报仍可使用另一个场景原图，不让住处横景覆盖它。
+    init();if(!viewport)return;
+    revision++;scrollTo(0,false);setReady(false);
   }
-  return {init,sync,main,art,pageFor,imageFor};
+  function art(){return ready?picture:original||null}
+  return {sync,main,art,panOffset,imageFor,init};
 })();
 RoomPan.init();

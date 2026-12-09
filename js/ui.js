@@ -85,7 +85,7 @@ const UI={
       document.querySelector('#mapview.on .map-bg')||
       (document.querySelector('#screen-main.active')?(typeof RoomPan==='undefined'?document.querySelector('.homebg'):RoomPan.art()):null);
     if(!view?.getBoundingClientRect)return null;
-    const frame=view.closest?.('.home-room-page')?.closest('#screen-main')||view.parentElement, rect=view.getBoundingClientRect(), outer=frame?.getBoundingClientRect();
+    const frame=view.closest?.('.home-room-canvas')?.closest('#screen-main')||view.parentElement, rect=view.getBoundingClientRect(), outer=frame?.getBoundingClientRect();
     if(!outer?.width||!rect?.width)return null;
     const style=getComputedStyle(view), frameStyle=getComputedStyle(frame);
     return {view,img:style.backgroundImage,position:style.backgroundPosition,size:style.backgroundSize,
@@ -128,7 +128,7 @@ const UI={
     if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))ae.blur(); // 收起手机键盘，避免键盘把视口顶偏后只看到空白
     window.scrollTo(0,0);
     this.updateHomebar();this.layoutHotspots();applyDecor();
-    if(typeof RoomPan!=='undefined')RoomPan.sync(state?.decor?.current);
+    if(typeof RoomPan!=='undefined'&&state)RoomPan.sync(state.decor?.current);
   },
   pushCard(html){
     const stream=$('#stream');
