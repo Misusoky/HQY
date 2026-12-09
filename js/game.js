@@ -4850,6 +4850,91 @@ const Game={
         t.startsWith('（')?{type:'act',who:l.name,text:t.slice(1,-1)}:{type:'say',who:l.name,text:t});
     });
   },
+  sceneItemReviewRows(ctx){
+    // 全场复核只看已经展示的动作、台词和旁白，不采用转述或收场新写的证词。
+    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor)});
+  },
+  sceneItemCandidates(ctx,rows){
+    if(!rows?.length)return [];
+    const already=new Set((ctx?.gifts||[]).filter(row=>row.removed).map(row=>row.name));
+    const inventory=Array.isArray(state?.inventory)?state.inventory:[];
+    const text=rows.map(row=>row.text).join('\n');
+    const made=state.craft?.lastItem;
+    const recentScent=made&&[state.turn,state.turn-1].includes(made.turn)&&
+      /(?:上旬|昨儿|昨日|刚|新|才|亲手|自个儿)[^。！？；\n]{0,15}(?:做|调|制|合)[^。！？；\n]{0,12}香|香[^。！？；\n]{0,8}(?:上旬|昨儿|昨日|刚|新|才|亲手)[^。！？；\n]{0,12}(?:做|调|制|合)/.test(text);
+    const relevant=item=>text.includes(item.name)||(recentScent&&item.name===made.name&&item.category==='香');
+    return inventory.filter(item=>giftAllowed(item)&&!already.has(item.name)&&ctx?.pendingWork?.delivery?.it!==item&&
+      !(ctx?.pendingGift?.proxy&&ctx.pendingGift.item===item)&&inventory.filter(other=>other?.name===item.name).length===1&&relevant(item))
+      .slice(0,16).map((item,i)=>({id:'I'+(i+1),item,recent:!text.includes(item.name)}));
+  },
+  sceneItemReviewPrompt(candidates){
+    if(!candidates.length)return '';
+    return '\n【全场物品复核】和待办并行复核，只凭下列已发生的内容。只要对方已经明确接收并留下或带走主控指定的这件东西，即使没有点「物品」，顶层 sceneItemTransfers 写 [{id:"I编号",who:"实际持有人",quote:"逐字摘录当场能证明最终转手的动作或本人台词"}]；前端负责扣一件，不写负数库存。只拿起来看、闻香、拒收、借看后归还、将来再送、或东西去向不明，一律不填。此处只补尚未结算的直接转手，不把代送交办写作收礼，不加关系。对方给主控的物件，仍只在已实际收到时写 inventory.add；提议、未拿到或仅展示不入囊。' +
+      '\n拟核物件：'+JSON.stringify(candidates.map(({id,item,recent})=>({id,名称:item.name,类别:item.category||item.kind||'',近期合成:recent||undefined})))+'。证据引用下方「整场实况」，无需重复。';
+  },
+  settleSceneItemReview(p,ctx,candidates,rows){
+    if(!ctx||!candidates.length)return [];
+    // 已处理的赠礼（含代送）和还在待办交付的物品，仍由各自原有结算处理。
+    const already=new Set((ctx.gifts||[]).filter(row=>row.removed).map(row=>row.name));
+    const completed=/(?:收下|收好|带走|带回|带去|拿走|拿回去|收入袖中|收进袖中|揣入袖中|一并带着出了|就留下)/;
+    const uncertain=/尚未|未曾|未收|没(?:有)?(?:收下|拿走|带走|带回|收好)|并未|不(?:肯|会|要)?(?:收|带走|拿走|带回)|不曾|不打算|不能|差点|险些|只是.{0,8}(?:看|闻|端详)|看看|端详|嗅了|闻了闻|听说|据说|传闻|假如|倘若|若|[？?]|明日|下旬|改日|届时|待.{0,8}再|(?:想|打算|准备|吩咐|命人|让人|叫人).{0,8}(?:收下|带走|拿走|带回)|要不要/;
+    const returned=/退还|退回|递回|放回|送还|还给你|归还|你收回|你把.{0,15}收回|你又接回|还到你/;
+    const cfg=Array.isArray(p.sceneItemTransfers)?p.sceneItemTransfers:[];
+    const validRows=rows.flatMap(row=>String(row.text||'').split(/(?<=[。！？；\n])/u).map(text=>({...row,text:text.trim()})).filter(row=>row.text));
+    const flags=new Map();
+    const out=[];
+    for(const {id,item,recent} of candidates){
+      if(already.has(item.name)||!state.inventory?.includes(item)||!giftAllowed(item)||
+        ctx.pendingWork?.delivery?.it===item||(ctx.pendingGift?.proxy&&ctx.pendingGift.item===item))continue;
+      const matches=cfg.filter(x=>x?.id===id&&typeof x.quote==='string'&&x.quote.trim().length>=4&&x.quote.length<=150);
+      let decisive=null;
+      for(let i=0;i<validRows.length;i++){
+        const row=validRows[i],named=row.text.includes(item.name);
+        const close=validRows.slice(Math.max(0,i-3),i+1);
+        const referring=/这(?:一)?(?:盒|炉|件|卷|幅|匹|方|枝|册|物|香)|那(?:一)?(?:盒|炉|件|卷|幅|匹|方|枝|册|物|香)|此物|这(?:个|份)?香|那(?:个|份)?香|原物|原件/.test(row.text);
+        const linked=named||(referring&&(close.some(prev=>prev.text.includes(item.name))||recent&&/(?:这|那|此)(?:个|份|盒|炉|包|饼)?香/.test(row.text))&&
+          !candidates.some(other=>other.item!==item&&close.some(prev=>prev.text.includes(other.item.name))));
+        const clearReturn=decisive&&returned.test(row.text)&&!uncertain.test(row.text)&&
+          (linked||candidates.length===1&&row.type==='act'&&sameNpcName(row.who,decisive)&&close.some(prev=>prev.text.includes(item.name)));
+        if(clearReturn){decisive=null;continue}
+        if(!linked)continue;
+        if(!completed.test(row.text)||uncertain.test(row.text)||returned.test(row.text)||row.type==='player'||
+          /你(?:便|也|已|当场|亲手|伸手|接过后)?(?:收下|收好|带走|拿走|拿回去)/.test(row.text))continue;
+        const match=matches.find(x=>row.text.includes(x.quote.trim()));
+        const said=(row.type==='say'||row.type==='act')?canonicalSceneWho(row.who):'';
+        if(row.type==='say'&&(!/朕|本宫|哀家|我|奴婢|奴才|老奴|臣妾/.test(row.text)||!/收下|收好|就留下|已经|已带走|方才/.test(row.text)))continue;
+        if(!match&&((!named&&!recent)||candidates.some(other=>other.item!==item&&row.text.includes(other.item.name))))continue; // 无模型字段时只认同句直说，或明确指向近期合成香的当场动作。
+        if(!match&&!named&&row.type==='say')continue;
+        const who=match?canonicalSceneWho(match.who):said||canonicalSceneWho(ctx.who);
+        if(!who||npcStoryExit(state,who)||(!sameNpcName(who,ctx.who)&&!validRows.some(r=>r.who&&sameNpcName(r.who,who))))continue;
+        if(said&&!sameNpcName(said,who))continue;
+        if(row.type==='narr'){
+          const names=[who,dispName(who),...(UI.isEmperorId(who)?['皇帝','皇上','陛下','圣上']:[])].filter(Boolean);
+          // 旁白必须指明实际拿走的人，不把「你收下」或未指名的动作记到当前说话人。
+          if(!names.some(name=>row.text.includes(name)))continue;
+        }
+        decisive=who;
+      }
+      flags.set(item.name,!!decisive);
+      if(!decisive||!consumeInventoryRef(item))continue;
+      already.add(item.name);
+      if(ctx.pendingGift?.item===item)ctx.pendingGift=null;
+      (ctx.gifts??=[]).push({name:item.name,who:decisive,kind:'hand',removed:true,delta:0,reviewed:true});
+      out.push({name:item.name,who:decisive});
+      this.bubble('sys','',`物品已转手 · ${dispName(decisive)}带走「${item.name}」×1`);
+      logXunAction('物品转手·'+item.name);
+    }
+    // 同一物品不能由回包再扣或凭空补回；没确认转手则丢弃模型自报的负库存。
+    if(flags.size&&p.statePatch?.['inventory.add']!=null){
+      const entries=Array.isArray(p.statePatch['inventory.add'])?p.statePatch['inventory.add']:[p.statePatch['inventory.add']];
+      p.statePatch={...p.statePatch,'inventory.add':entries.filter(it=>{
+        const x=typeof it==='string'?parseLegacyItem(it,'剧情'):it;
+        return x&&!flags.get(x.name)&&!(flags.has(x.name)&&Number(x.count)<0);
+      })};
+    }
+    if(out.length){syncActionState();UI.updateStatusbar()}
+    return out;
+  },
   dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null}={}){
     const scene=p.scene||{};
     const fromParts=this.sceneParts(scene)||[];
@@ -4884,8 +4969,10 @@ const Game={
     if(sceneCtx?.who&&storyExitAliases(state).has(sceneCtx.who)){
       this.chatBusy(false);this.sceneDone();return;
     }
-    const taskEnabled=!!sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.investigation;
-    const taskReview=taskEnabled&&endReq?this.dialogueReviewRows(sceneCtx):null;
+    const taskEnabled=!!sceneCtx&&(!!endReq||!sceneCtx.supplyHearing&&!sceneCtx.investigation);
+    const taskReview=taskEnabled&&endReq?this.sceneItemReviewRows(sceneCtx):null;
+    const itemReview=endReq&&sceneCtx?this.sceneItemCandidates(sceneCtx,taskReview):[];
+    if(itemReview.length)msg+=this.sceneItemReviewPrompt(itemReview);
     const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,taskReview?taskReview.map(x=>x.text).join('。'):choice):[];
     const pendingGift=!endReq&&!gift&&!perf&&msg.includes('【待收赠礼】')?sceneCtx?.pendingGift:null;
     const visitOffer=!endReq&&!gift&&!perf&&msg.includes('【引荐】')?sceneCtx?.allyVisitOffer:null;
@@ -4907,7 +4994,7 @@ const Game={
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
-      {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。不得输出状态变更或发奖励。'},
+      {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
       {role:'user',content:msg}
     ];
     else if(endReq)req.messages=buildSettleMessages(msg); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
@@ -4935,6 +5022,7 @@ const Game={
           this.proxyGiftReviewReports(p,sceneCtx,proxyEntries);
           this.proxyGiftAudit(p,sceneCtx);
           this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{review:taskReview});
+          this.settleSceneItemReview(p,sceneCtx,itemReview,taskReview);
         }
         this._sceneResolve(p);
       });return} // 只有玩家点「结束对话」才结算收场
