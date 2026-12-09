@@ -1977,7 +1977,7 @@ const UI={
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>';
     if(Array.isArray(rows))return back+
       '<div class="sec-cap">妃嫔气血</div><dl class="hospital-record">'+
-      rows.map(({name,qi})=>`<div class="hospital-heading"><dt>${esc(name)}</dt><dd class="num">气血 ${esc(qi)}</dd></div>`).join('')+'</dl>';
+      rows.map(({name,qi,cap})=>`<div class="hospital-heading"><dt>${esc(name)}</dt><dd class="num">气血 ${esc(qi)} / ${esc(cap)}</dd></div>`).join('')+'</dl>';
     if(!consortPulseChoices().length)return back+'<div class="sheet-note">暂无妃嫔脉案可查。</div>';
     const enough=Number(state.protagonist?.silver||0)>=HOSPITAL_PULSE_FEE;
     const can=phase==='FOCUS_SELECT'&&!disguiseActive(state)&&enough;

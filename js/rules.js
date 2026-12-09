@@ -5596,7 +5596,7 @@ function nightNpcWeight(id,n){
   if(/荒|昏|好色|多情|风流/.test(tr))w*=1.25;
   const last=(state.bedchamber&&state.bedchamber.log||[]).slice().reverse().find(x=>x&&x.who===id);
   if(last){const gap=(state.turn||0)-(Number(last.turn)||0);if(gap<=1)w*=0.35;else if(gap<=2)w*=0.6}
-  return Math.max(0.05,w*hiddenFormulaVitality(n)/100);
+  return Math.max(0.05,w*hiddenFormulaVitality(n,id)/consortVitalityCap(n,id));
 }
 function nightAloneWeight(){
   let w=2.4;
@@ -6682,8 +6682,29 @@ function applyHiddenFormula(item,id){
   state.energy-=HIDDEN_FORMULA_USE_COST;
   return true;
 }
-function hiddenFormulaVitality(n){
-  const qi=Number(n?.formulaVitality??100);return Number.isFinite(qi)?qi:100;
+const CONSORT_VITALITY_MIN=50, CONSORT_VITALITY_MAX=70;
+function hasConsortVitalityCap(n){
+  return Number.isInteger(n?.formulaVitalityMax)&&n.formulaVitalityMax>=CONSORT_VITALITY_MIN&&n.formulaVitalityMax<=CONSORT_VITALITY_MAX;
+}
+function consortVitalityCap(n,id=n?.name){
+  if(hasConsortVitalityCap(n))return n.formulaVitalityMax;
+  if(!isConsortNpc(id,n))return 100;
+  // 旧档没有独立根基：按人物身份稳定补值，反复读取不重掷。
+  return CONSORT_VITALITY_MIN+hashStr(JSON.stringify(['consort-vitality',id||'',n.realName||'']))%(CONSORT_VITALITY_MAX-CONSORT_VITALITY_MIN+1);
+}
+function hiddenFormulaVitality(n,id=n?.name){
+  const cap=consortVitalityCap(n,id);
+  const raw=Number(n?.formulaVitality??NaN);
+  if(!Number.isFinite(raw))return cap;
+  if(hasConsortVitalityCap(n)||cap===100||raw<0)return Math.min(raw,cap);
+  // 旧数值以 100 为满。按缺了几点换算；活人最低留在 0，不因读档身故。
+  return Math.max(0,Math.min(cap,cap-(100-raw)));
+}
+function ensureConsortVitality(id,n,fresh=false){
+  if(!isConsortNpc(id,n)||hasConsortVitalityCap(n))return;
+  const cap=fresh?wlInt(CONSORT_VITALITY_MIN,CONSORT_VITALITY_MAX):consortVitalityCap(n,id);
+  n.formulaVitality=fresh?cap:hiddenFormulaVitality(n,id);
+  n.formulaVitalityMax=cap;
 }
 function npcConceptionChance(n,turn){
   const effect=n.secretFormulaEffects?.fertility;
@@ -6718,15 +6739,16 @@ function tickHiddenFormulaEffects(){
   const turn=Number(state.turn)||0;
   for(const [id,n] of Object.entries(state.npcs||{})){
     if(!n)continue;
+    ensureConsortVitality(id,n);
     const effects=n.secretFormulaEffects;
     if(npcStoryExit(state,id,n)==='已故'){delete n.secretFormulaEffects;continue;}
-    if((isConsortNpc(id,n)&&hiddenFormulaVitality(n)<0)||(effects?.death&&turn>=effects.death.due)){
+    if((isConsortNpc(id,n)&&hiddenFormulaVitality(n,id)<0)||(effects?.death&&turn>=effects.death.due)){
       markNpcVitalityDeath(id,n);continue;
     }
     if(!effects)continue;
     const weak=effects.weak;
     if(weak&&turn>=weak.next){
-      n.formulaVitality=hiddenFormulaVitality(n)-weak.loss;
+      n.formulaVitality=hiddenFormulaVitality(n,id)-weak.loss;
       if(isConsortNpc(id,n)&&n.formulaVitality<0){markNpcVitalityDeath(id,n);continue;}
       weak.next=turn+1;
       if(--weak.left===0)delete effects.weak;
@@ -7869,6 +7891,7 @@ function admitFamilySister(h){
   state.npcMeets=state.npcMeets||{};
   state.npcMeets[name]=2;
   ensureNpcSkills(npc,name);
+  ensureConsortVitality(name,npc,true);
   h.sister=name;
   h.sisterDrive=familySisterDriveOf(npc);
   syncFamilySisterFaction();
@@ -9832,8 +9855,8 @@ function consortPulseChoices(s=state){
 }
 function craftRecoveryEligible(id,s=state){
   const n=s?.npcs?.[id];
-  return !!(n&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n)&&hiddenFormulaVitality(n)>=0&&
-    (hiddenFormulaVitality(n)<100||/养病|抱恙|染疾|病中|病卧|病弱|病重|风寒|病倒/.test(String(n.health||''))));
+  return !!(n&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n)&&hiddenFormulaVitality(n,id)>=0&&
+    (hiddenFormulaVitality(n,id)<consortVitalityCap(n,id)||/养病|抱恙|染疾|病中|病卧|病弱|病重|风寒|病倒/.test(String(n.health||''))));
 }
 function craftRecoveryUsed(offer,text,parseName){
   if(offer?.item?.craftFx!=='recovery'||!offer.item.crafted||offer.item.category!=='药'||!craftRecoveryEligible(offer.target))return false;
@@ -9852,7 +9875,9 @@ function craftRecoveryUsed(offer,text,parseName){
 }
 function applyCraftRecovery(id,s=state){
   if(!craftRecoveryEligible(id,s))return 0;
-  const n=s.npcs[id],before=hiddenFormulaVitality(n),after=before+10;
+  const n=s.npcs[id];
+  ensureConsortVitality(id,n);
+  const before=hiddenFormulaVitality(n,id),after=Math.min(consortVitalityCap(n,id),before+10);
   n.formulaVitality=after;
   return after-before;
 }
@@ -10205,6 +10230,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
     pruneFactionMembers(f,state);
   }
   ensureNpcSkills(npc,name);
+  ensureConsortVitality(name,npc,true);
   state.npcGoalCards=state.npcGoalCards||{};
   state.npcGoalCards[name]=goal+'；下一步：先给主控递个话头，试她接不接';
   addPending(`新入宫：${name}（${rank}，${traits.join('、')}）。尚未照面，宜往见或探她站哪一边`);
@@ -10395,6 +10421,7 @@ function buildOpeningWorld(proto){
     if(np){ // 帝与妃嫔各有一笔账：帝宠、旧事、眼下的事
       const kids=heirs.filter(h=>h.mother===c.name).length;
       np.child=kids>0;
+      ensureConsortVitality(c.name,np,true);
       np.favor=clamp01_100(8+rankScoreOf(c.rank)*2+(c.isQueen?22:0)+(kids?10:0)+wlInt(-6,10));
       const tt=normalizePersona(c.traits||[]).join('');
       np.emperorStory=c.isQueen?'中宫多年，帝待她以礼，敬多于亲'

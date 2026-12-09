@@ -165,7 +165,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
       if(n.dead)publicLife.health='已故';
-      else if(n.formulaVitality<100)publicLife.health='气血亏虚';
+      else if(hiddenFormulaVitality(n,id)<consortVitalityCap(n,id))publicLife.health='气血亏虚';
       if(n.known===false){
         const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
         npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
@@ -185,7 +185,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       const c=Object.assign({},n,publicLife);
       if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
-      delete c.secretFormulaEffects;delete c.formulaVitality;
+      delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
       c.visibleActivity=sceneReplyArchive(s,id);
       if(a?.rev)c.arc=a.observed||'';
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;

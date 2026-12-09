@@ -2311,7 +2311,10 @@ const Game={
     if(!ids.length)return;
     const silver=Number(state.protagonist?.silver)||0;
     if(silver<HOSPITAL_PULSE_FEE){toast('银两不足');return;}
-    const rows=ids.map(id=>({name:dispName(id),qi:hiddenFormulaVitality(state.npcs[id])}));
+    const rows=ids.map(id=>{
+      const n=state.npcs[id];ensureConsortVitality(id,n);
+      return {name:dispName(id),qi:hiddenFormulaVitality(n,id),cap:consortVitalityCap(n,id)};
+    });
     confirm.disabled=true;
     state.protagonist.silver=silver-HOSPITAL_PULSE_FEE;
     syncActionState();UI.updateStatusbar();
