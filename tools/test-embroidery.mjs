@@ -66,3 +66,17 @@ test('触屏可在虚线旁一指腹内走针，明显绕远仍会降档',()=>{
   assert.ok(outside.result().offRatio>.28);
   assert.equal(outside.result().penalty,1);
 });
+
+test('少量漏针不锁死后续进度，补绣后只结算实际覆盖',()=>{
+  const long=Array.from({length:101},(_,i)=>({x:i*3,y:70}));
+  const t=tracker(long);
+  long.slice(0,52).forEach(t.contact);
+  t.lift();
+  long.slice(62).forEach(t.contact);
+  assert.equal(t.result().coverage,.89);
+  assert.equal(t.result().offRatio,0);
+  assert.equal(t.result().penalty,0);
+  t.lift();
+  long.slice(51,63).forEach(t.contact);
+  assert.equal(t.result().coverage,1);
+});

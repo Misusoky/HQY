@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/game.css?v=62">
 </head>
 <body>
 
@@ -360,7 +360,6 @@
     </header>
     <div class="stitch-frame">
       <svg viewBox="0 0 320 224" aria-label="从金点沿虚线绣下去" role="img">
-        <path id="embroideryLane" class="stitch-lane"/>
         <path id="embroideryGuide" class="stitch-guide"/>
         <circle id="embroideryStart" class="stitch-start" r="4"/>
         <path id="embroideryInk" class="stitch-thread"/>
@@ -421,6 +420,10 @@
       <div class="catch-token" id="catchToken" aria-hidden="true" hidden><span class="catch-icon" id="catchSprite"></span></div>
       <img id="catchWok" src="assets/ui/kitchen/wok.webp" alt="" draggable="false">
     </div>
+    <label class="catch-steering" for="catchSteer">
+      <span>拖动滑杆移锅，也可直接滑动接菜区</span>
+      <input type="range" min="16" max="84" step="1" value="50" id="catchSteer" aria-label="左右移锅">
+    </label>
     <p class="catch-status" id="catchStatus" role="status"></p>
     <div class="rm-ops catch-ops">
       <button type="button" class="btn btn-line" id="catchCancel">取消下厨</button>
@@ -455,8 +458,8 @@
 <script src="js/sfx.js"></script>
 <script src="js/model.js"></script>
 <script src="js/ui.js"></script>
-<script src="js/embroidery.js"></script>
-<script src="js/cook-catch.js"></script>
+<script src="js/embroidery.js?v=62"></script>
+<script src="js/cook-catch.js?v=62"></script>
 <script src="js/incense-dial.js"></script>
 <script src="js/game.js"></script>
 </body>

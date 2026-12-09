@@ -38,7 +38,7 @@ const CookCatch=(()=>{
   function open(selected){
     const modal=document.getElementById('cookCatch');
     const get=id=>document.getElementById('catch'+id);
-    const field=get('Field'),list=get('Recipe'),wok=get('Wok'),token=get('Token'),sprite=get('Sprite');
+    const field=get('Field'),steer=get('Steer'),list=get('Recipe'),wok=get('Wok'),token=get('Token'),sprite=get('Sprite');
     const status=get('Status'),progress=get('Count'),action=get('Action'),cancel=get('Cancel'),title=get('Title');
     const from=document.activeElement;
     const controls=new AbortController(),request=new AbortController();
@@ -54,7 +54,7 @@ const CookCatch=(()=>{
       }
     }
     function move(x){
-      px=Math.max(potMin,Math.min(potMax,x));wok.style.left=100*px+'%';
+      px=Math.max(potMin,Math.min(potMax,x));wok.style.left=100*px+'%';steer.value=String(Math.round(100*px));
     }
     function stop(){
       if(frame)cancelAnimationFrame(frame);
@@ -77,7 +77,7 @@ const CookCatch=(()=>{
       if(from?.isConnected&&from.getClientRects().length)from.focus({preventScroll:true});
     }
     function endWithError(message){
-      stop();mode='failed';status.textContent=message;
+      stop();mode='failed';steer.disabled=true;status.textContent=message;
       action.textContent='重来';action.hidden=false;action.focus({preventScroll:true});
     }
     function nextFrame(t){
@@ -101,7 +101,7 @@ const CookCatch=(()=>{
           caught.add(drop.name);showProgress();status.textContent='已接住 '+drop.name;
         }
         if(++index===queue.length){
-          stop();mode='cleared';status.textContent='食材齐了，正在起灶……';
+          stop();mode='cleared';steer.disabled=true;status.textContent='食材齐了，正在起灶……';
           action.hidden=true;settle(true);cancel.focus({preventScroll:true});return;
         }
         setDrop();
@@ -116,7 +116,7 @@ const CookCatch=(()=>{
     function start(){
       if(!['ready','failed'].includes(mode))return;
       queue=makeRound(selected);caught.clear();showProgress();
-      index=0;last=0;mode='playing';action.hidden=true;
+      index=0;last=0;mode='playing';steer.disabled=false;action.hidden=true;
       status.textContent='只接菜谱里的食材';setDrop();
       field.focus({preventScroll:true});frame=requestAnimationFrame(nextFrame);
     }
@@ -133,9 +133,11 @@ const CookCatch=(()=>{
       el.append(pic,tick);chips.set(name,{el,tick});
     }
     list.replaceChildren(...[...chips.values()].map(row=>row.el));
-    showProgress();move(.5);token.hidden=true;
-    status.textContent='左右滑锅，只接菜谱里的图样';
+    showProgress();move(.5);steer.disabled=false;token.hidden=true;
+    status.textContent='只接菜谱里的图样';
     action.textContent='开始接料';action.hidden=false;
+    const steerInput=()=>{if(canSlide())move(steer.valueAsNumber/100)};
+    bind(steer,'input',steerInput);bind(steer,'change',steerInput);
     bind(action,'click',start);
     bind(cancel,'click',()=>dispose(true));
     // iPhone 用原生触摸事件跟踪当前手指；不依赖 Pointer Capture 或触摸的 button 值。
@@ -155,20 +157,22 @@ const CookCatch=(()=>{
     };
     bind(field,'touchend',releaseFinger);bind(field,'touchcancel',releaseFinger);
     bind(field,'pointerdown',e=>{
-      if(!canSlide()||e.pointerType==='touch'||pointer!==null||e.button!==0)return;
-      e.preventDefault();pointer=e.pointerId;
-      field.setPointerCapture?.(pointer);slide(e.clientX);
+      if(!canSlide()||pointer!==null||(e.pointerType!=='touch'&&e.button!==0))return;
+      if(e.pointerType!=='touch')e.preventDefault();
+      pointer=e.pointerId;
+      try{field.setPointerCapture?.(pointer)}catch{} // Touch Events 和滑杆不依赖捕获。
+      slide(e.clientX);
     });
     bind(field,'pointermove',e=>{if(canSlide()&&pointer===e.pointerId)slide(e.clientX)});
     const release=e=>{if(pointer===e.pointerId)pointer=null};
     bind(field,'pointerup',release);bind(field,'pointercancel',release);bind(field,'lostpointercapture',release);
     bind(modal,'keydown',e=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dispose(true);return}
-      if(canSlide()&&['ArrowLeft','ArrowRight'].includes(e.key)){
+      if(canSlide()&&e.target!==steer&&['ArrowLeft','ArrowRight'].includes(e.key)){
         e.preventDefault();move(px+(e.key==='ArrowLeft'?-.09:.09));return;
       }
       if(e.key==='Tab'){
-        const options=[field,cancel,action].filter(el=>!el.hidden);
+        const options=[field,steer,cancel,action].filter(el=>!el.hidden&&!el.disabled);
         const current=options.indexOf(document.activeElement);
         e.preventDefault();options[current<0?(e.shiftKey?options.length-1:0):(current+(e.shiftKey?-1:1)+options.length)%options.length].focus();
       }

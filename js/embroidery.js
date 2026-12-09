@@ -15,40 +15,36 @@ const Embroidery = (() => {
   const step = 3, margin = 18; // 虚线中心两侧留出触屏的指腹容差。
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   function tracker(points) {
-    let index, prev, travelled, off, active, join;
-    function reset(){ index=0; prev=null; travelled=off=0; active=false; join=0; }
+    const covered=new Uint8Array(Math.max(0,points.length-1));
+    const segments=points.slice(1).map((p,i)=>({x:(p.x+points[i].x)/2,y:(p.y+points[i].y)/2}));
+    let prev, travelled, off, total;
+    function reset(){covered.fill(0);prev=null;travelled=off=total=0}
     reset();
     function contact(p){
-      if(!prev){
-        if(!active && distance(p,points[index])<=margin+4) active=true;
-        if(active) prev=p;
-        return;
+      const a=prev;prev=p;
+      if(!a)return; // 抬手移动不会补上一根跨越空白的虚构针线。
+      const dx=p.x-a.x,dy=p.y-a.y,length=Math.hypot(dx,dy);
+      if(!length)return;
+      const n=Math.ceil(length/step),unit=length/n;
+      // 覆盖按实际画过的轨迹计算。漏一针不锁住后续，也不能靠单点或横切补完整段。
+      for(let k=0;k<segments.length;k++){
+        if(covered[k])continue;
+        const b=segments[k],x=b.x-a.x,y=b.y-a.y,along=(x*dx+y*dy)/length;
+        if(along>=0&&along<=length&&Math.abs(x*dy-y*dx)/length<=margin){
+          covered[k]=1;total++;
+        }
       }
-      const start=prev, length=distance(start,p);
-      if(!length) return;
-      // Interpolate a fast swipe rather than jumping straight to its endpoint.
-      const n=Math.ceil(length/step);
-      for(let i=1;i<=n;i++){
-        const q={x:start.x+(p.x-start.x)*i/n,y:start.y+(p.y-start.y)*i/n};
-        travelled+=length/n;
-        if(distance(q,points[index])<=margin){
-          join+=1.45*length/n; // 折返处指腹会切过小弧，不因少走几个像素卡在转角。
-          while(index<points.length-1 && join>=step && distance(q,points[index+1])<=margin){
-            index++; join-=step;
-          }
-          // Don't bank distance by scribbling in one place.
-          join=Math.min(join,step);
-        }else{join=0;}
-        // A few millimetres of wobble aren't considered off the silk.
-        if(!points.slice(Math.max(0,index-6),index+8).some(a=>distance(q,a)<=margin+3)) off+=length/n;
+      // 偏离按整张针样的最近距离计，与漏绣率是两回事。
+      for(let i=0;i<n;i++){
+        const t=(i+.5)/n,q={x:a.x+dx*t,y:a.y+dy*t};
+        if(!points.some(b=>distance(q,b)<=margin+3))off+=unit;
       }
-      prev=p;
+      travelled+=length;
     }
-    function lift(){ prev=null; active=false; join=0; }
+    function lift(){prev=null}
     function result(){
-      const coverage=index/(points.length-1);
-      return {coverage, offRatio:travelled?off/travelled:0,
-        penalty:coverage<.83 || (travelled>0 && off/travelled>.28) ? 1 : 0};
+      const coverage=segments.length?total/segments.length:0,offRatio=travelled?off/travelled:0;
+      return {coverage,offRatio,penalty:coverage<.83||offRatio>.28?1:0};
     }
     return {contact,lift,reset,result};
   }
@@ -63,7 +59,6 @@ const Embroidery = (() => {
     const done=modal.querySelector('#embroideryDone'), reset=modal.querySelector('#embroideryReset');
     const msg=modal.querySelector('#embroideryHint'), name=modal.querySelector('#embroideryPattern');
     const gameStatus=modal.querySelector('#embroideryStatus');
-    modal.querySelector('#embroideryLane').setAttribute('d',pattern.d);
     guide.setAttribute('d',pattern.d); name.textContent=pattern.name;
     // 提前绘制初始状态，避免与原工坊收起同一帧时跳过渐进。
     void modal.offsetWidth;modal.classList.add('on');
@@ -85,13 +80,14 @@ const Embroidery = (() => {
       const score=trace.result(), value=Math.round(score.coverage*100);
       bar.value=value; percent.textContent=value+'%'; done.disabled=!moved||finished||confirming;
       reset.disabled=!path||finished||confirming;
-      msg.textContent=score.coverage>=.95?'针样已走完，可以收针。':'从金点起针。抬手后，沿上一次停下的位置接着绣。';
+      msg.textContent=score.coverage>=.95?'针样已走完，可以收针。':'从金点起针。抬手不扣分，漏过的地方可以补绣。';
     }
     function position(e){
-      const b=board.getBoundingClientRect();
-      const {width,height}=board.viewBox.baseVal;
-      return {x:Math.max(-18,Math.min(width+18,(e.clientX-b.left)*width/b.width)),
-        y:Math.max(-18,Math.min(height+18,(e.clientY-b.top)*height/b.height))};
+      const frame=board.getScreenCTM();
+      const b=board.getBoundingClientRect(),{width,height}=board.viewBox.baseVal;
+      const p=frame?new DOMPoint(e.clientX,e.clientY).matrixTransform(frame.inverse())
+        :{x:(e.clientX-b.left)*width/b.width,y:(e.clientY-b.top)*height/b.height};
+      return {x:Math.max(-18,Math.min(width+18,p.x)),y:Math.max(-18,Math.min(height+18,p.y))};
     }
     function draw(p){
       needle.style.visibility='visible';
