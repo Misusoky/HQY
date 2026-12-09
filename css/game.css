@@ -1410,10 +1410,10 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .stitch-status{color:#765b47;min-height:1.5em}
 #embroideryModal .rm-ops{margin-top:10px}
 
-/* 小厨房接料：纸笺菜谱、绢底落料区、双耳铁锅。 */
+/* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
 #cookCatch{padding:8px;overscroll-behavior:contain}
 #cookCatch .catch-card{
-  width:min(100%,530px);max-height:100%;overflow:auto;box-sizing:border-box;
+  width:min(100%,430px);max-height:100%;overflow:auto;box-sizing:border-box;
   padding:clamp(10px,3vw,22px);background:linear-gradient(145deg,#fff8e8,#eee0c6);
 }
 .catch-head{display:flex;align-items:end;justify-content:space-between;margin:0 0 8px}
@@ -1428,26 +1428,39 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .catch-tick{position:absolute;right:0;bottom:0;color:#355b36;line-height:1;text-shadow:0 0 2px #fff8e8,0 0 3px #fff8e8}
 #catchRecipe .catch-icon{--catch-icon:clamp(27px,9vw,37px)}
 .catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:transparent url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
-.catch-field{
-  position:relative;overflow:hidden;isolation:isolate;height:clamp(168px,40dvh,360px);
-  margin-top:8px;border:1px solid #bca282;border-radius:5px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize;
-  background:linear-gradient(180deg,#f9eed5,#f4e7ca 57%,#e7d4af);
-  box-shadow:inset 0 0 17px #8b6e4536;
+.catch-rule{margin:7px 0;font-size:13px;line-height:1.4;color:#654a38}
+.catch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;flex:none}
+.catch-card-button{
+  min-width:0;aspect-ratio:1.15;position:relative;display:block;
+  padding:0;border:0;background:none;perspective:420px;cursor:pointer;touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
 }
-.catch-field:focus-visible{outline:2px solid #986343;outline-offset:2px}
-.catch-field::before{content:"";position:absolute;inset:auto 0 9px;height:2px;background:linear-gradient(90deg,transparent,#9b725557,transparent);pointer-events:none}
-.catch-token{position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none}
-.catch-token:not([hidden]){display:grid;justify-items:center}
-.catch-token .catch-icon{--catch-icon:49px;filter:drop-shadow(0 2px 1px #432e2527)}
-#catchWok{
-  position:absolute;bottom:4px;width:31%;height:auto;left:50%;transform:translateX(-50%);pointer-events:none;
-  filter:drop-shadow(0 3px 2px #472d243f);
+.catch-card-button:focus-visible{outline:2px solid #944f46;outline-offset:2px;border-radius:4px}
+.catch-card-button[aria-disabled="true"]{cursor:default}
+.catch-card-turn{
+  position:absolute;inset:0;display:block;pointer-events:none;transform-style:preserve-3d;
+  -webkit-transform-style:preserve-3d;transition:transform .32s cubic-bezier(.35,.05,.25,1);
 }
-.catch-steering{display:grid;gap:1px;padding:6px 0 0;color:#674735;font-size:13px}
-#catchSteer{width:100%;height:36px;margin:0;accent-color:#925342;cursor:ew-resize}
-.catch-status{min-height:1.45em;margin:5px 0 3px;font-size:14px;color:#674735}
+.catch-card-button.face-up .catch-card-turn{transform:rotateY(180deg)}
+.catch-card-front,.catch-card-back{
+  position:absolute;inset:0;display:grid;place-items:center;border:1px solid #bb9871;border-radius:4px;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  box-shadow:0 2px 3px #593d2c28,inset 0 0 0 2px #fff8df50;
+}
+.catch-card-back{
+  color:#854c3f;font-size:20px;letter-spacing:.04em;
+  background:linear-gradient(135deg,#f5e5c7,#e9cfab);
+}
+.catch-card-back::before{content:"";position:absolute;inset:5px;border:1px solid #9e6c484f;border-radius:2px}
+.catch-card-front{transform:rotateY(180deg);background:#fffaed}
+.catch-card-front .catch-icon{--catch-icon:clamp(29px,11vw,48px)}
+.catch-card-button.matched .catch-card-front{border-color:#62744c;background:#e9eedb}
+.catch-card-button.decoy .catch-card-front{border-color:#bbaa94;background:#eee7d9}
+.catch-status{min-height:1.45em;margin:7px 0 0;font-size:14px;color:#674735}
+.catch-ops.rm-ops{margin-top:7px}
 .catch-ops .btn{min-height:40px}
-@media(max-height:520px){.catch-field{height:155px}.catch-head{margin-bottom:4px}}
+@media(max-height:570px){.catch-grid{width:min(100%,274px);align-self:center;gap:5px}.catch-head{margin-bottom:4px}}
+@media(prefers-reduced-motion:reduce){.catch-card-turn{transition:none}}
 
 #cookCatch [hidden]{display:none!important}
 /* 进出各自启动，不依赖上一帧是否已绘制。关闭时不挡下一个弹层。 */

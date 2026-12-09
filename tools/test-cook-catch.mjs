@@ -8,30 +8,36 @@ for(const name of ['content','rules','storage','cook-catch']){
   vm.runInContext(readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8'),env);
 }
 const run=source=>vm.runInContext(source,env);
-const {names,makeRound,resolveDrop}=run('CookCatch');
+const {names,makeDeck,makeBoard}=run('CookCatch');
 
 test('图集与当前所有可入菜的食材完全对应',()=>{
   assert.equal(names.length,37);
   assert.deepEqual(Array.from(names).sort(),
     Array.from(run('[...Object.keys(KITCHEN_MATERIALS),...KITCHEN_SHARED]')).sort());
 });
-test('一轮只落一次每样所选食材，并随机混入未选食材',()=>{
+test('十六张牌恰有八对，并保证每样所选食材都有一对',()=>{
   const selected=['鸡蛋','鲜藕','蜂蜜','糯米','白面','红枣'];
   for(let seed=1;seed<60;seed++){
     let t=seed;
-    const q=makeRound(selected,()=>((t=t*48271%2147483647)/2147483647));
-    assert.deepEqual(Array.from(q.filter(i=>i.target),i=>i.name).sort(), selected.slice().sort());
-    assert.ok(q.filter(i=>!i.target).length>=2);
-    assert.equal(new Set(q.map(i=>i.name)).size,q.length);
-    assert.equal(q.at(-1).target,true);
-    for(let i=1;i<q.length;i++)assert.notEqual(q[i].x,q[i-1].x);
+    const deck=makeDeck(selected,()=>((t=t*48271%2147483647)/2147483647));
+    assert.equal(deck.length,16);
+    assert.equal(new Set(deck).size,8);
+    for(const n of new Set(deck))assert.equal(deck.filter(v=>v===n).length,2);
+    for(const n of selected)assert.ok(deck.includes(n));
   }
 });
-test('只有接中所选食材记分，漏接和误收各有独立结果',()=>{
-  assert.equal(resolveDrop({x:.39,target:true},.49),'target');
-  assert.equal(resolveDrop({x:.39,target:true},.53),'miss');
-  assert.equal(resolveDrop({x:.39,target:false},.43),'wrong');
-  assert.equal(resolveDrop({x:.39,target:false},.7),'pass');
+test('错配只翻回那两张，未翻回前不允许揭第三张；配齐菜谱即可结束',()=>{
+  const b=makeBoard(['甲','乙','乙','甲','丙','丙','丁','丁'],['甲','丁']);
+  assert.equal(b.flip(0),'one');assert.equal(b.flip(0),null);
+  assert.equal(b.flip(1),'miss');assert.equal(b.flip(2),null);
+  b.hideMismatch();
+  assert.equal(b.cells[0].face,'down');assert.equal(b.cells[1].face,'down');
+  assert.equal(b.flip(2),null);b.unlock();
+  assert.equal(b.flip(1),'one');assert.equal(b.flip(2),'other');b.unlock();
+  assert.equal(b.cells[1].face,'matched');assert.equal(b.found.size,0);
+  assert.equal(b.flip(0),'one');assert.equal(b.flip(3),'target');b.unlock();
+  assert.equal(b.flip(6),'one');assert.equal(b.flip(7),'clear');
+  assert.equal(b.cells[4].face,'down');assert.equal(b.flip(4),null);
 });
 
 function setup(){
