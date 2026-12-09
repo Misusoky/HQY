@@ -387,7 +387,7 @@ function applyPatch(patch,castSet){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -598,7 +598,8 @@ function applyPatch(patch,castSet){
       if(v>before){prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];prog.meritLog.push({xun:xunSerial(state.time||{}),d:v-before});if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6)}
     }
     if(/protagonist\.skills\./.test(k)&&typeof v==='number')v=Math.max(0,Math.min(SKILL_MAX,Math.round(v)));
-    else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=(k==='protagonist.attributes.才华')?Math.max(0,Math.min(999,Math.round(v))):clamp01_100(v);
+    else if(/^protagonist\.attributes\.(?:才华|慧心)$/.test(k))continue;
+    else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=clamp01_100(v);
     if(k==='protagonist.attributes.体质'&&baseCap>0)v=Math.min(v,baseCap); // 气血（体质）永不高于根基
     if(v&&typeof v==='object'&&!Array.isArray(v)){ // 模型把 {"protagonist":{"attributes":{...}}} 整块写进来时按字段合并
       if(k==='protagonist')cleanPatchAttrs(v.attributes);
@@ -701,7 +702,7 @@ function isMajorTurn(patch,payload){
   return /晋|降位|有孕|遇喜|喜脉|薨|病逝|死亡|派系|剧情阶段/.test(blob);
 }
 /* 侍女问话等旬中插话：本旬养成不在此结算。模型若仍写了才艺/属性成长，剔除键与对应变化条目 */
-const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|忌惮|体质|孕率)\s*[+＋\-－]/;
+const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|慧心|忌惮|体质|孕率)\s*[+＋\-－]/;
 function stripStandaloneGrowth(p){
   if(!p)return p;
   const patch=(p.statePatch&&typeof p.statePatch==='object'&&!Array.isArray(p.statePatch))?p.statePatch:{};
@@ -776,7 +777,8 @@ function buildXunSummary(){
     const keys=new Set([...Object.keys(from||{}),...Object.keys(to||{})]);
     for(const k of keys)add(`${label}·${k}`,(from||{})[k],(to||{})[k]);
   };
-  addMap('属性',s.attributes,now.attributes);
+  const labelWisdom=values=>Object.fromEntries(Object.entries(values||{}).map(([k,v])=>[k==='才华'?'慧心':k,v]));
+  addMap('属性',labelWisdom(s.attributes),labelWisdom(now.attributes));
   addMap('才艺',s.skills,now.skills);
   add('银两',s.silver,now.silver);
   add('积分',s.points,now.points);
@@ -2133,6 +2135,7 @@ const Game={
       at['体质']=qiAfter;
     }
     p.skills[key]=after;
+    const wisdomGain=recordWisdomPractice(state,'骑射',before,after);
     state.energy=Math.max(0,Math.round((state.energy??0)-HORSE_TRAIN_COST));
     logXunAction('马球场·骑射');
     const flavor=crossed>0
@@ -2141,6 +2144,7 @@ const Game={
         ?`你下场跑了几趟，马背上的起伏渐渐顺了。收缰时人有些喘，手上却比先前稳。`
         :`你牵着马在场边走了几圈，上马时仍有些生涩。风灌进袖口，倒把心口那点郁气吹散了些。`);
     const deltas=[`骑射 +${gain}（${before} → ${after}）`];
+    if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(crossed>0){
       deltas.push(`气血根基 +${crossed}（${baseBefore} → ${baseAfter}）`);
       if(qiAfter>qi)deltas.push(`气血 +${qiAfter-qi}（${qi} → ${qiAfter}）`);
@@ -4170,13 +4174,16 @@ const Game={
     const readOriginal=caseWithLetter?.received?.letter&&!caseWithLetter.found.includes('letter')
       ?'<button type="button" class="chat-tool" onclick="Game.readChatCourtLetter()">查看原信</button>':'';
     const intel=inquiry&&courtIntelById(inquiry.id),intelStep=intel?.steps.find(s=>s.id===inquiry.stepId);
+    const forgedMark=sceneCtx?.intrigue;
+    const forgedPrompt=forgedMark?.forgery&&forgeryPresentedAt(forgedMark,sceneCtx.lines)<0
+      ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftForgedPresentation()">亮出把柄</button></div>':'';
     const intelPrompt=intelStep&&!intel.closed&&!intel.archived&&!intel.found.includes(intelStep.id)&&!readOriginal
       ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftCourtQuestion()">填入问法</button></div>':'';
     const req=sceneCtx?.miaoyan;
     const canRetry=req&&req.frame===frame;
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
     const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${hearing||inquiry?(readOriginal||'<span class="chat-menu-empty">这场暂没有其他互动。</span>'):interMenu}</div>`;
-    box.innerHTML=warn+intelPrompt+
+    box.innerHTML=warn+intelPrompt+forgedPrompt+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
       `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
     this.renderActChip();
@@ -4866,7 +4873,9 @@ const Game={
     const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
-    return (sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
+    const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
+    const forgedBrief=forged?`\n【主动布局·伪造】目标：${forged.goal}。主控拿在手里的伪件是${forged.fact}，成色 ${forged.forgery.quality}／100。真相仅主持人知道。主控尚未实际亮出这件东西时，谁也不能认出、揭穿或接受，不能代主控提它；只有她亮出后才演判断。成色越高越不容易仅凭外观识破，把说辞能否自洽与对方能否指出具体矛盾写进对话。怀疑不算查实、不要替伪件补真证。若确已查实为假，在当场一句完整台词或旁白说清查明${forged.forgeryName}是伪造的；否则不写自己知道它是假的。一级不可让人丢位份；二级只有皇帝当场指名下令收回现有差事，才真正达成。始终不让伪件变成三级罪证或直接导致冷宫、降位。\n`:'';
+    return (forged?forgedBrief:sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
@@ -5621,6 +5630,22 @@ const Game={
       phase='EVENT_CHOICE';this.renderSceneOpts([]);this.handleCallErr(e);
     }
   },
+  submitForgedLeverage(){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const npc=$('#forgeTarget')?.value,kind=$('input[name="forgeTemplate"]:checked')?.value;
+    if(!npc||!kind){toast('先选一位妃嫔和一种把柄');return}
+    const item=forgedLeverageMake(state,npc,kind);
+    if(!item){toast('当下不能伪造：请查看慧心、精力和本旬次数。');return}
+    logXunAction('伪造把柄');
+    syncActionState();UI.updateStatusbar();UI.sheetBack();
+    toast('伪造把柄已收入「布局 · 把柄」');
+  },
+  draftForgedPresentation(){
+    const mark=sceneCtx?.intrigue,editor=$('#chatInput');
+    if(phase!=='EVENT_CHOICE'||!mark?.forgery||!editor||forgeryPresentedAt(mark,sceneCtx.lines)>=0)return;
+    const draft=`（拿出${mark.forgeryName}）请看这一页。`;
+    if(!String(editor.value||'').includes(mark.forgeryName))editor.value=editor.value?draft+' '+editor.value:draft;
+  },
   pendingIntrigue(key,goalValue){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
@@ -5633,7 +5658,10 @@ const Game={
     const where=judge?'御书房':inPublic?'御花园':'宫道';
     const entry=judge?'你获准入御书房陈情。证据尚未呈出，陛下等你开口。':
       inPublic?`你在御花园遇见${name}，两旁还有随侍的宫人。`:`你在宫道上与${name}照面。`;
-    const mark={key,npc,goal,fact:lever.fact,level,judge,courtRuling:judge?courtRulingQuote(npc,level):''};
+    const forged=lever.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===lever.forgery.template&&t.level===level);
+    if(lever.forgery&&!forged)return;
+    const mark={key,npc,goal,fact:lever.fact,level,judge,courtRuling:judge&&!forged?courtRulingQuote(npc,level):'',
+      ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
     UI.closeSheet();
     // 只在本地摆场景，不代写 NPC 台词、玩家接话、证人证词或结果；玩家第一招才请求模型。
@@ -5645,10 +5673,13 @@ const Game={
     const mark=sceneCtx?.intrigue;if(!mark||mark.settled)return;
     mark.settled=true;
     const item=spyLeverageByKey(mark.key);if(!item)return;
-    const r=mark.courtRuling
-      ?(verifiedCourtRuling(mark,played)?'win':'pending')
-      :schemeSettlementResult(p,played,mark);
-    const label=r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
+    const at=mark.forgery?forgeryPresentedAt(mark,played):0;
+    const after=at<0?[]:played.slice(at);
+    const exposed=mark.forgery&&forgeryWasExposed(mark,played);
+    const r=at<0?'pending':exposed?'lose':mark.forgery&&mark.level===2
+      ?(verifiedCourtRuling(mark,after)?'win':schemeSettlementResult(p,after,mark)==='draw'?'draw':'pending')
+      :mark.courtRuling?(verifiedCourtRuling(mark,played)?'win':'pending'):schemeSettlementResult(p,after,mark);
+    const label=exposed?'伪造败露':r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
     const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
     if(r==='pending'){
       item.note=text?'这场没定论。'+text:'这场未定论；把柄与目标保留。';
@@ -5657,7 +5688,8 @@ const Game={
       state.spyLeverages=spyLeverageRows().filter(row=>row!==item);
       chronicleAdd(label+' · '+dispName(mark.npc)+'：'+mark.goal+(text?'。'+text:''));
     }
-    const loss=mark.level&&r==='win'?applyVerifiedCourtImpact(mark):
+    const loss=exposed?('主控 忌惮 −'+applyIntrigueFearLoss(state,'player',mark.level===2?12:8)):
+      mark.level&&r==='win'?applyVerifiedCourtImpact(mark):
       settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
     this.bubble('sys','',label+(loss?'｜'+loss:''));
     logXunAction('布局·'+dispName(mark.npc)+' · '+label);
@@ -6352,6 +6384,22 @@ const Game={
     const c=$('#kitInspCount');if(c)c.textContent=kitSel.inspiration.length+'／'+COOK_INSPIRATION_MAX;
     this.kitRefreshBtn();
   },
+  practiceCookingBook(){
+    if(!state||phase!=='FOCUS_SELECT'||this._place!=='kitchen')return;
+    const book=libHeldBook(state,'烹饪'),cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount('book'));
+    if(!book||state.energy<cost)return;
+    ensureXunBook();
+    const p=state.protagonist;p.skills??={};
+    const key=skillKeyIn(p.skills,'烹饪')||'烹饪',before=Number(p.skills[key])||0;
+    const gain=skillGainAtBook(before,book.tier)+talentBookExtra();
+    p.skills[key]=before+gain;state.energy-=cost;
+    const wisdom=recordWisdomPractice(state,'烹饪',before,p.skills[key]);
+    const deltas=[gain?`烹饪 +${gain}`:'烹饪无进益'];
+    if(wisdom)deltas.push(`慧心 +${wisdom}`);
+    logXunAction('才艺修习·烹饪');
+    syncActionState();UI.updateStatusbar();
+    UI.actResult('才艺修习 · 烹饪',`你在小厨房依${book.name}逐样揣摩，记下火候紧慢的区别。`,deltas);
+  },
   kitRefreshBtn(){
     const btn=$('#kitGo');if(!btn||!state)return;
     btn.disabled=!Cook.validate(this.kitInput()).ok;
@@ -6488,11 +6536,12 @@ const Game={
       const ex=talentBookExtra();gain+=ex;
       const tier=book?Math.max(1,Math.min(3,Number(book.tier)||1)):1;
       gain+=skillGainAtBook(before,tier); // 按谱册档位得点：蒙学 3—4、进阶 4—6；过百后递减
-      talentNote=ex?`（才华过人，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:'';
+      talentNote=ex?`（慧心过百，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:'';
     }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
     p.skills[key]=Math.min(SKILL_MAX,before+gain);
+    const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
     state.energy=Math.max(0,Math.round(state.energy-cost));
     const workRes=advanceSkillWork(k,skillName,mode,accepted,p.skills[key]); // 同一门功课：三次成一件
     const level=SKILL_LEVEL(before);
@@ -6537,8 +6586,9 @@ const Game={
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
-    if(talentNote)deltas.push(`才华加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);
+    if(talentNote)deltas.push(`慧心加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);
     if(mode==='teacher'&&teacher){
       deltas.push(accepted?`${teacher.name}应了这次陪练`:`未能讨到${teacher.name}的指教`);
       if(iouNew)deltas.push(`欠${teacher.name}一份人情`);
@@ -6647,6 +6697,7 @@ const Game={
     UI.closeSheet();
     const gain=before<100?(1+Math.floor(Math.random()*2)):(Math.random()<0.55?1:0);
     if(key)p.skills[key]=Math.min(SKILL_MAX,before+gain);
+    const wisdomGain=key?recordWisdomPractice(state,pc.skill,before,p.skills[key]):0;
     const mBefore=Math.max(0,Math.min(100,Number(pc.mastery)||0));
     const mGain=mBefore>=100?0:(mBefore>=85?2:6+Math.floor(Math.random()*5));
     pc.mastery=Math.min(100,mBefore+mGain);
@@ -6665,6 +6716,7 @@ const Game={
     const deltas=[];
     if(gain>0)deltas.push(`${skillName} +${gain}（${SKILL_LEVEL(before+gain)}）`);
     else deltas.push(`${skillName} 无进益`);
+    if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     deltas.push(mGain?`${pc.name}熟练 +${mGain}（${pc.mastery}／100）`:`${pc.name}已至炉火纯青`);
     history.push({turn:state.turn,focus:`温习·${pc.name}`,choice:'',narrative:flavor,log:`${label}${pc.name}熟练 ${pc.mastery}`});
     logXunAction(`温习·${pc.name}`);
@@ -6954,6 +7006,18 @@ const Game={
     UI.actResult('抄录书册',flavor,[`${b.name} 已入藏书`,`银两 −${cost}`]);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
+  libReadClassic(id){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const book=LIB_CLASSICS.find(b=>b.id===id),L=libState();
+    if(!book||L.classicsRead.includes(id)||L.lastReadTurn===state.turn||state.energy<LIB_CLASSIC_COST)return;
+    ensureXunBook();
+    state.energy-=LIB_CLASSIC_COST;
+    L.classicsRead.push(id);L.lastReadTurn=state.turn;
+    const gain=addWisdom(state,LIB_CLASSIC_WISDOM);
+    logXunAction('阅览《'+book.name+'》');
+    syncActionState();UI.updateStatusbar();UI.renderSheet('藏书阁',null,true);
+    UI.actResult('阅览 · '+book.name,book.desc,gain?[`慧心 +${gain}`]:[]);
+  },
   libRead(id){ // 研读：耗10精力，每旬一次。未习→依书册入门；过百→唯孤本研读+1；已习未过百→书只助修习
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -6986,6 +7050,8 @@ const Game={
       deltas=[`${skillName} +1（孤本研读）`];
       history.push({turn:state.turn,focus:`研读${b.name}`,choice:'',narrative:flavor,log:`${skillName} +1`});
     }
+    const wisdomGain=recordWisdomPractice(state,b.skill,v,p.skills[key||skillName]);
+    if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     logXunAction(`研读${b.name}`);
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁');
@@ -7030,6 +7096,7 @@ const Game={
     addToInventory([res.item]);
     const before=skill.value, gain=before<100?1:(Math.random()<0.4?1:0);
     if(gain>0){p.skills[skill.key]=Math.min(SKILL_MAX,before+gain)}
+    res.wisdomGain=recordWisdomPractice(state,skill.key,before,p.skills[skill.key]);
     res.gain=gain;res.skillName=skill.key;res.silverCost=cost;
     stu.works.push({turn:state.turn,name:res.item.name,quality:res.item.quality,type});
     if(stu.works.length>30)stu.works=stu.works.slice(-30);

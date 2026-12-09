@@ -957,9 +957,53 @@ function grantCourtLeverage(row){
   row.awarded=true;
   return item;
 }
+const FORGED_LEVERAGE_TIERS={1:{wisdom:65,cost:10},2:{wisdom:75,cost:20}};
+const FORGED_LEVERAGE_TEMPLATES=[
+  {id:'banquet-note',level:1,title:'席前闲话',claim:'一张席前闲话笺，指称她当着伺候茶水的宫人讥讽同席妃嫔。'},
+  {id:'guest-note',level:1,title:'赏花帖风波',claim:'一页赏花帖附记，指称她授意爽约，好让被邀的人候在园中难堪。'},
+  {id:'duty-slip',level:2,title:'撤换随侍的传令',claim:'一张宫宴传令残页，指称她未经主位准许撤换随侍，让宫宴缺了人手。'},
+  {id:'rehearsal-slip',level:2,title:'私改排演的回条',claim:'一张戏台回条，指称她假借主位名头撤了已经排定的庆典曲目。'}
+];
+function eligibleForgeryTarget(s,id){
+  const n=s?.npcs?.[id];
+  return !!n&&n.known!==false&&isConsortNpc(id,n)&&mlFanActiveOf(s,id,n);
+}
+function forgedLeverageMake(s,id,templateId){
+  const t=FORGED_LEVERAGE_TEMPLATES.find(x=>x.id===templateId),tier=t&&FORGED_LEVERAGE_TIERS[t.level];
+  const turn=Number(s?.turn)||0;
+  if(!tier||!eligibleForgeryTarget(s,id)||wisdomOf(s)<tier.wisdom||!(s.energy>=tier.cost)||s.lastForgeryTurn===turn)return null;
+  const quality=Math.min(100,50+3*(wisdomOf(s)-tier.wisdom));
+  const name='「'+t.title+'」';
+  const item={id:'forge-'+turn,t:t.title,createdTurn:turn,touch:turn,
+    spyLeverage:{npc:id,fact:name+'：'+t.claim,goal:COURT_LEVERAGE_GOALS[t.level],level:t.level,forgery:{template:t.id,quality}}};
+  s.lastForgeryTurn=turn;
+  s.energy-=tier.cost;
+  (s.spyLeverages??=[]).push(item);
+  return item;
+}
+function forgeryPresentedAt(mark,lines){
+  if(!mark.forgery)return -1;
+  return (lines||[]).findIndex(row=>row?.who==='me'&&String(row.text||'').includes(mark.forgeryName)&&
+    /拿出|亮出|亮明|呈上|呈给|递上|递给|摊开|展开|放到|交给/.test(row.text)&&
+    !/没有|不想|不愿|不会|暂不|不拿|不呈|改日再|若我|打算|正想/.test(row.text));
+}
+function forgeryWasExposed(mark,lines){
+  const shown=forgeryPresentedAt(mark,lines);
+  return shown>=0&&lines.slice(shown+1).some(row=>{
+    if(row.rumor||!['npc','narr'].includes(row.who))return false;
+    if(row.who==='npc'&&(!row.name||!sameNpcName(row.name,mark.judge||mark.npc)))return false;
+    return String(row.text||'').split(/[。！；？?]/).some(t=>t.includes(mark.forgeryName)&&
+      /(?:查明|验出|认出|看出|当场揭穿|指明|确定).{0,32}(?:伪造|是假的|作伪|捏造)|(?:伪造|作伪|捏造).{0,18}(?:当场查实|确凿|证实)/.test(t)&&
+      !/听说|传闻|并未|尚未|不曾|没有|未能|不像|不是伪造|不能确定|可能|若|倘|假如|怀疑|待查/.test(t));
+  });
+}
 function normalizeSpyLeverage(raw){
   if(!raw||typeof raw.npc!=='string'||typeof raw.fact!=='string'||!raw.npc.trim()||!raw.fact.trim())return null;
-  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:[1,2,3].includes(raw.level)?raw.level:0,goal:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):''};
+  const model=raw.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===raw.forgery.template);
+  if(raw.forgery&&!model)return null;
+  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:model?model.level:([1,2,3].includes(raw.level)?raw.level:0),
+    goal:model?COURT_LEVERAGE_GOALS[model.level]:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):'',
+    ...(model?{forgery:{template:model.id,quality:clamp01_100(Number(raw.forgery.quality)||0)}}:{})};
 }
 function spyLeverageRows(s=state){
   return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
@@ -2333,6 +2377,7 @@ function applyVerifiedCourtImpact(mark){
   return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':mark.level===2?' · 不再领差':' · 失了体面')+(loss?'｜忌惮 −'+loss:'');
 }
 function intrigueVerdictPrompt(intrigue){
+  if(intrigue?.forgery)return '这是伪造的材料，不是已查证的罪证。未亮出不能胜也不能败。亮出后，明确拆穿须引用当场对这一件材料的核验；只有怀疑时不算败露。一级看是否当众让目标失了体面；二级只认皇帝亲口指名、正式收回差事。有结果才结算，不在散场临时加裁断。';
   if(intrigue?.courtRuling)return '只有'+intrigue.judge+'当场指名、正式下令，且处置达成本场目标，才可写 win 并引用实际台词。允诺再查或私下同情不算。';
   return intrigue
     ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
@@ -3253,7 +3298,8 @@ function fanFearDissolutionProof(s,ml){
 }
 
 function mlAttrFloor(label,need){
-  return {label,need,get:s=>mlAttr(s,label),disp:(have,min)=>label+' '+have+'／要求至少 '+min};
+  const name=label==='才华'?'慧心':label;
+  return {label:name,need,get:s=>mlAttr(s,label),disp:(have,min)=>name+' '+have+'／要求至少 '+min};
 }
 function mlHealthReq(){
   const base=s=>Number(s.protagonist?.constitutionBase)||mlAttr(s,'体质');
@@ -3309,7 +3355,7 @@ const MAIN_LINES={
               help:'这些年你们一起攒下的每一件小事；他自己心里那点不肯认的软',
               twist:'一个只有你们两个人在场的夜晚；一件旧物；一次几乎失去'}}
     ]},
-  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、才华各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
+  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、慧心各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
     stages:[
       {title:'立身',
        goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
@@ -3558,7 +3604,7 @@ function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
   for(const k of ['忌惮','外貌','才华','体质']){
     const a=Number(b.at[k])||0,c=Number(at[k])||0;
-    if(c!==a)out.push(`${k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
+    if(c!==a)out.push(`${k==='才华'?'慧心':k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
   const rels=(state&&state.relationships)||{};
   for(const who of Object.keys(b.rels)){
@@ -6571,6 +6617,26 @@ function skillPoolKeyOf(name){ // 显示名（琴艺／歌艺…）折回才艺�
   for(const k of SKILL_POOL)if(s.indexOf(k)>-1)return k;
   return s;
 }
+// 各艺独立累计实练进益；开局分配和旧档已有的数值不计入新进度。
+function recordWisdomPractice(s,skill,before,after){
+  const k=skillPoolKeyOf(skill),gain=Math.floor(Number(after)-Number(before));
+  if(!s?.protagonist||!SKILL_POOL.includes(k)||!(gain>0)||!Number.isFinite(gain))return 0;
+  const book=s.wisdomPractice&&typeof s.wisdomPractice==='object'&&!Array.isArray(s.wisdomPractice)
+    ?s.wisdomPractice:(s.wisdomPractice={});
+  const total=Math.max(0,Math.min(19,Math.floor(Number(book[k])||0)))+gain;
+  book[k]=total%20;
+  return addWisdom(s,Math.floor(total/20));
+}
+function addWisdom(s,gain){
+  if(!s?.protagonist||!(gain>0))return 0;
+  const at=s.protagonist.attributes??={},before=wisdomOf(s);
+  at['才华']=Math.min(999,before+gain);
+  return at['才华']-before;
+}
+function wisdomOf(s){
+  const v=Number(s?.protagonist?.attributes?.['才华']);
+  return Number.isFinite(v)?Math.max(0,Math.min(999,Math.round(v))):60;
+}
 function skillUnlocked(sk,k){return !!skillKeyIn(sk,k)}
 const SKILL_MAX=Number.POSITIVE_INFINITY; // 才艺不设上限：骑射亦同；保留 Math.min 护栏的位置不影响数值
 const SKILL_LEVEL=v=>v>=160?'通神':v>=130?'入化':v>=100?'冠绝':v>=90?'卓绝':v>=70?'出众':v>=50?'娴熟':v>=30?'入门':'生疏';
@@ -6594,6 +6660,9 @@ const LIB_BOOKS=[
   {id:'y1',name:'《本草蒙求》',cat:'医书',skill:'医术',tier:1,copy:6,desc:'辨性味归经，识常见百药。'},
   {id:'z1',name:'《花月令》',cat:'花谱',skill:'莳花',tier:1,copy:6,desc:'十二月令花事，浇水施肥皆有度。'},
   {id:'x1',name:'《名香小识》',cat:'香谱',skill:'香道',tier:1,copy:6,desc:'辨沉檀龙麝，合香先识底料。'},
+  {id:'cooking-basic',name:'《庖厨初习》',cat:'食谱',skill:'烹饪',tier:1,copy:6,desc:'先辨米面菜蔬，再学调味与看火。'},
+  {id:'cooking-advanced',name:'《四时食单》',cat:'食谱',skill:'烹饪',tier:2,copy:16,desc:'顺着节气换食材，同一味也有不同做法。'},
+  {id:'cooking-rare',name:'《御膳手札》',cat:'食谱',skill:'烹饪',tier:3,copy:0,desc:'前任掌膳留下的手札，页角还记着席间的反馈。'},
   {id:'q3',name:'《溪山琴况》',cat:'琴谱',skill:'琴',tier:2,copy:16,desc:'二十四况，和静清远。'},
   {id:'q4',name:'《弈括》',cat:'棋谱',skill:'棋',tier:2,copy:16,desc:'虚实弃取，棋路须算深一层。'},
   {id:'s3',name:'《九成宫醴泉铭拓本》',cat:'字帖',skill:'书',tier:2,copy:16,desc:'欧体险峻，间架森严。'},
@@ -6609,6 +6678,21 @@ const LIB_BOOKS=[
   {id:'h5',name:'《雪江归棹图卷》',cat:'画谱',skill:'画',tier:3,copy:0,desc:'禁中旧藏，摹本难求。'},
   {id:'x5',name:'《北苑名芳香谱》',cat:'香谱',skill:'香道',tier:3,copy:0,desc:'宫中旧香方，大半已经失传。'}
 ];
+const LIB_CLASSICS=[
+  {id:'lunyu',name:'论语',category:'经',desc:'诸弟子各述所志，短短数语便各见其人。'},
+  {id:'mengzi',name:'孟子',category:'经',desc:'同一桩事，移个位置再问，便能看清话里的轻重。'},
+  {id:'daxue',name:'大学',category:'经',desc:'书页不厚，从格物一路说到治国。'},
+  {id:'zhongyong',name:'中庸',category:'经',desc:'细说处事分寸，过一分与少一分都是不同的难处。'},
+  {id:'shijing',name:'诗经',category:'经',desc:'从草木鸟兽写到人情，许多话只露半句。'},
+  {id:'shangshu',name:'尚书',category:'经',desc:'诰命与记言各有口气，同是君臣相对，情势却极不相同。'},
+  {id:'yijing',name:'周易',category:'经',desc:'翻到前人圈过的几页，墨色有深有浅。'},
+  {id:'liji',name:'礼记',category:'经',desc:'从一席座次读起，便见亲疏之别。'},
+  {id:'chunqiu',name:'春秋',category:'经',desc:'字句极省，称谓换了一字，意思却远得很。'},
+  {id:'shiji',name:'史记',category:'史',desc:'一人行事，常在别人的本纪、世家里另有一面。'},
+  {id:'zhuangzi',name:'庄子',category:'子',desc:'故事读来荒唐，合上书却觉得方才所执未必有理。'},
+  {id:'chuci',name:'楚辞',category:'集',desc:'香草美人写得分明，寄的心事却不肯明说。'}
+];
+const LIB_CLASSIC_COST=10, LIB_CLASSIC_WISDOM=1;
 function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
 const HIDDEN_FORMULAS=[
   {id:'incense',title:'《幽篆残页》',skill:'香',threshold:60,material:'夜纹砂',price:24,
@@ -6741,8 +6825,10 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
     L.present=LIB_BOOKS.filter(b=>b.tier===1).map(b=>b.id)
       .concat(pick(LIB_BOOKS.filter(b=>b.tier===2),6),pick(LIB_BOOKS.filter(b=>b.tier===3),2));
   }
+  for(const b of LIB_BOOKS)if(b.skill==='烹饪'&&!L.present.includes(b.id))L.present.push(b.id);
   L.revealed=Array.isArray(L.revealed)?L.revealed:[];
   L.owned=Array.isArray(L.owned)?L.owned:[];
+  L.classicsRead=Array.isArray(L.classicsRead)?[...new Set(L.classicsRead.filter(id=>LIB_CLASSICS.some(b=>b.id===id)))]:[];
   if(typeof L.borrowed!=='string')L.borrowed=null;
   if(L.borrowed&&!L.present.includes(L.borrowed))L.borrowed=null;
   if('desk' in L)delete L.desk; // 旧档的「案头」已并入「手头有书」：抄录到手即可修习，不再单设案头
@@ -6752,11 +6838,12 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
 }
 function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）→ 返回该书册：抄到手就算在侧，不必再备案头
   const L=libState(s);if(!L)return null;
+  let best=null;
   for(const id of [L.borrowed,...L.owned]){
     const b=id&&libBook(id);
-    if(b&&b.skill===k)return b;
+    if(b&&b.skill===k&&(!best||b.tier>best.tier))best=b;
   }
-  return null;
+  return best;
 }
 function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每旬至多 4 点
   const at=(state&&state.protagonist&&state.protagonist.attributes)||{};
@@ -6767,12 +6854,12 @@ function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每�
   b.n=Number(b.n)+1;
   return 1;
 }
-function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 4—6；过百后仍按递减，档越高越易得点
+function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 5—7；过百后仍按递减，进阶得点时至少 2
   const t=Math.max(1,Math.min(3,Number(tier)||1));
-  if(v<100)return [3,4,5][t-1]+Math.floor(Math.random()*(t+1));
+  if(v<100)return [3,5,7][t-1]+Math.floor(Math.random()*(t+1));
   const p=Math.min(1,Math.max(0.12,1-(v-100)/220)*1.5*(1+0.2*(t-1)));
   if(Math.random()>=p)return 0;
-  return (v<130&&Math.random()<0.35)?2:1;
+  return t+(v<130&&Math.random()<0.35?1:0);
 }
 function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感≥30、此艺高于主控且不低于30；取最合适的一人
   const ps=state&&state.protagonist&&state.protagonist.skills?state.protagonist.skills:{};
@@ -8171,7 +8258,8 @@ function renderCreator(){
   const step=(k)=>{
     const v=Number(cr.attrs[k])||CR_ATTR_BASE;
     const canAdd=left>0&&v<CR_ATTR_BASE+CR_ATTR_POINTS;
-    return `<span class="cr-alloc-item">${k}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${k}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${k}加一点">＋</button></span>`;
+    const label=k==='才华'?'慧心':k;
+    return `<span class="cr-alloc-item">${label}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${label}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${label}加一点">＋</button></span>`;
   };
   const skillStep=(k)=>{
     const v=Number(cr.skills[k])||0;
@@ -8285,6 +8373,7 @@ function sanitizeAttrs(at){
 }
 function cleanPatchAttrs(at){ // 回写用：只清理旧键，不给补默认值——否则局部补丁会把未提及的属性冲成默认
   if(!at||typeof at!=='object')return at;
+  delete at['才华'];delete at['慧心']; // 慧心只从实际修习和阅览结算
   delete at['交际'];delete at['手段'];delete at['孕率'];
   if(at['威望']!=null){
     const cur=(state&&state.protagonist&&state.protagonist.attributes)||{};
@@ -10035,6 +10124,7 @@ function cookCommit(data,parsed,s){
   const qIdx=Math.max(0,COOK_QUALITY.indexOf(parsed.quality));
   const skillGain=data.cook?0:1+(qIdx>=2?1:0);
   if(!data.cook)p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
+  const wisdomGain=data.cook?0:recordWisdomPractice(s,'烹饪',oldSkill,p.skills['烹饪']);
   const worth=cookValueParts(parsed,data);
   const cookEnergy=worth.cookEnergy;
   const item={
@@ -10064,7 +10154,7 @@ function cookCommit(data,parsed,s){
   if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name);
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
-  item.skillGain=skillGain;
+  item.skillGain=skillGain;item.wisdomGain=wisdomGain;
   return item;
 }
 async function cookMake(input){
