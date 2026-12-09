@@ -347,6 +347,7 @@ function normalizeState(s){
     }
   }
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
+  for(const [id,n] of Object.entries(s.npcs))ensureConsortVitality(id,n);
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
   s.world=(s.world&&typeof s.world==='object')?s.world:{};
   if(s.world.emperor!=null&&typeof s.world.emperor!=='object')delete s.world.emperor; // 旧档脏数据兜底

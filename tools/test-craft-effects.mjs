@@ -11,7 +11,7 @@ function fixture(){
     navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
   for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),c);
   const run=code=>vm.runInContext(code,c);
-  run("state={turn:4,energy:90,time:{era:'元朔',year:1,month:3,xun:'上旬'},inventory:[],pending:[],factions:[],relationships:{},protagonist:{name:'闻人令仪',rank:'妃',silver:12,skills:{书:30,女红:30,医术:30,香道:30},attributes:{}},npcs:{王贵妃:{name:'王贵妃',rank:'贵妃',known:true,formulaVitality:45,health:'养病'},赵美人:{name:'赵美人',rank:'美人',known:true},青禾:{name:'青禾',rank:'宫女',known:true}}};phase='FOCUS_SELECT'; const notices=[]; toast=x=>notices.push(x); syncActionState=()=>{};logXunAction=()=>{};chronicleAdd=()=>{}; UI.closeSheet=()=>{};UI.updateStatusbar=()=>{};UI.actResult=(a,b,changes)=>notices.push(...changes)");
+  run("state={turn:4,energy:90,time:{era:'元朔',year:1,month:3,xun:'上旬'},inventory:[],pending:[],factions:[],relationships:{},protagonist:{name:'闻人令仪',rank:'妃',silver:12,skills:{书:30,女红:30,医术:30,香道:30},attributes:{}},npcs:{王贵妃:{name:'王贵妃',rank:'贵妃',known:true,formulaVitality:45,formulaVitalityMax:60,health:'养病'},赵美人:{name:'赵美人',rank:'美人',known:true},青禾:{name:'青禾',rank:'宫女',known:true}}};phase='FOCUS_SELECT'; const notices=[]; toast=x=>notices.push(x); syncActionState=()=>{};logXunAction=()=>{};chronicleAdd=()=>{}; UI.closeSheet=()=>{};UI.updateStatusbar=()=>{};UI.actResult=(a,b,changes)=>notices.push(...changes)");
   return run;
 }
 test('同一手作品名与效用独立，绣作不加效用；新色料进份例，独立花材不进手作',()=>{
@@ -62,7 +62,7 @@ test('代送须本人真实接受且用过，才加气血一次；未服、旁�
 });
 test('气血低于零才身故，零不退场；种植按钮不可触发',()=>{
   const run=fixture();
-  run("state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
+  run("state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; state.npcs.赵美人.formulaVitalityMax=65; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
   assert.equal(run("npcStoryExit(state,'王贵妃')"),'已故');
   assert.equal(run("npcStoryExit(state,'赵美人')"),'');
   assert.equal(run("state.npcLife.courtAftermath.names.length"),1);
