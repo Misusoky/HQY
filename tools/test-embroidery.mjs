@@ -80,3 +80,14 @@ test('少量漏针不锁死后续进度，补绣后只结算实际覆盖',()=>{
   long.slice(51,63).forEach(t.contact);
   assert.equal(t.result().coverage,1);
 });
+
+test('女红修习有十五种独立单笔图样，严格超过 95% 才加一点',()=>{
+  const {practicePatterns,practiceBonus}=run('Embroidery');
+  assert.equal(practicePatterns.length,15);
+  assert.equal(new Set(practicePatterns.map(p=>p.d)).size,15);
+  assert.ok(practicePatterns.every(p=>!patterns.some(craft=>craft.d===p.d)));
+  assert.equal(practiceBonus(null),0);
+  assert.equal(practiceBonus({coverage:.95}),0);
+  assert.equal(practiceBonus({coverage:.96,penalty:1}),1);
+  assert.equal(practiceBonus({coverage:1}),1);
+});

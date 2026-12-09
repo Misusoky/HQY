@@ -12,6 +12,24 @@ const Embroidery = (() => {
     ['蝶戏花','M154 174 Q94 165 72 136 C52 109 77 83 106 106 Q113 67 91 40 Q143 41 161 92 Q180 51 239 34 Q250 65 221 105 Q253 97 262 122 Q266 151 224 169 Q182 184 167 148 Q156 122 162 104 Q168 86 189 77'],
     ['庭前玉兰','M144 204 C159 186 154 157 140 141 C110 135 86 114 80 84 Q104 88 132 105 Q115 75 125 46 Q148 52 160 85 Q173 52 196 31 Q219 51 198 88 Q229 68 253 76 Q252 114 215 129 Q195 145 165 145 Q186 170 242 185 Q214 207 186 185']
   ].map(([name, d]) => Object.freeze({ name, d })));
+  const practicePatterns=Object.freeze([
+    ['一字平针','M55 112 L265 112'],
+    ['雨丝斜落','M71 55 L246 169'],
+    ['疏篱一角','M77 65 L77 148 Q77 164 93 164 L248 164'],
+    ['檐下一折','M57 141 L156 66 Q160 63 164 66 L263 141'],
+    ['初月','M75 72 C104 183 216 183 245 72'],
+    ['石桥拱','M62 150 C122 49 198 49 258 150'],
+    ['浅浪','M50 125 C88 71 122 71 160 125 S232 179 270 125'],
+    ['燕过水','M54 88 Q91 146 127 117 Q160 80 193 117 Q229 146 266 88'],
+    ['新柳','M58 158 C127 158 119 73 189 75 C220 76 241 86 263 102'],
+    ['半扇','M65 153 A95 95 0 0 1 255 153'],
+    ['圆珠','M160 48 A64 64 0 1 1 159.9 48'],
+    ['细雨珠','M160 47 C136 85 98 116 110 151 C122 185 198 185 210 151 C222 116 184 85 160 47'],
+    ['初展叶','M68 144 Q98 73 252 81 Q218 158 68 144'],
+    ['长梭','M61 112 Q160 49 259 112 Q160 175 61 112'],
+    ['小如意','M62 152 C124 152 143 129 155 93 C165 59 208 55 229 80 C247 105 222 132 198 114']
+  ].map(([name,d])=>Object.freeze({name,d})));
+  const practiceBonus=score=>score?.coverage>.95?1:0;
   const step = 3, margin = 18; // 虚线中心两侧留出触屏的指腹容差。
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   function tracker(points) {
@@ -48,7 +66,9 @@ const Embroidery = (() => {
     }
     return {contact,lift,reset,result};
   }
-  function open({pattern=patterns[Math.floor(Math.random()*patterns.length)],canDowngrade=true}={}){
+  function open({pattern,canDowngrade=true,practice=false}={}){
+    const pool=practice?practicePatterns:patterns;
+    pattern=pattern||pool[Math.floor(Math.random()*pool.length)];
     const modal=document.getElementById('embroideryModal'), warning=document.getElementById('embroideryWarning');
     const redraw=warning.querySelector('#embroideryRedraw'), title=modal.querySelector('#embroideryTitle');
     const controller=new AbortController();
@@ -58,11 +78,17 @@ const Embroidery = (() => {
     const bar=modal.querySelector('progress'), percent=modal.querySelector('#embroideryPercent');
     const done=modal.querySelector('#embroideryDone'), reset=modal.querySelector('#embroideryReset');
     const msg=modal.querySelector('#embroideryHint'), name=modal.querySelector('#embroideryPattern');
-    const gameStatus=modal.querySelector('#embroideryStatus');
+    const gameStatus=modal.querySelector('#embroideryStatus'), cancelPractice=modal.querySelector('#embroideryPracticeCancel');
+    const kicker=modal.querySelector('#embroideryKicker');
+    const from=document.activeElement;
+    title.textContent=practice?'女红走针':'绣绷走针';
+    kicker.textContent=practice?'才艺修习 · 女红':'手作 · 绣作';
+    cancelPractice.hidden=!practice;
+    modal.classList.toggle('stitch-practice',practice);
     guide.setAttribute('d',pattern.d); name.textContent=pattern.name;
     // 提前绘制初始状态，避免与原工坊收起同一帧时跳过渐进。
     void modal.offsetWidth;modal.classList.add('on');
-    const len=guide.getTotalLength(), count=Math.ceil(len/step);
+    const len=guide.getTotalLength(), count=practice?100:Math.ceil(len/step);
     const points=Array.from({length:count+1},(_,i)=>guide.getPointAtLength(len*i/count));
     startDot.setAttribute('cx',points[0].x); startDot.setAttribute('cy',points[0].y);
     const trace=tracker(points), listeners=new AbortController();
@@ -80,7 +106,9 @@ const Embroidery = (() => {
       const score=trace.result(), value=Math.round(score.coverage*100);
       bar.value=value; percent.textContent=value+'%'; done.disabled=!moved||finished||confirming;
       reset.disabled=!path||finished||confirming;
-      msg.textContent=score.coverage>=.95?'针样已走完，可以收针。':'从金点起针。抬手不扣分，漏过的地方可以补绣。';
+      msg.textContent=practice
+        ?(practiceBonus(score)?'已超过 95%，收针可额外获得 1 点女红。':'从金点沿虚线走针，完成度超过 95% 额外加 1 点女红。')
+        :score.coverage>=.95?'针样已走完，可以收针。':'从金点起针。抬手不扣分，漏过的地方可以补绣。';
     }
     function position(e){
       const frame=board.getScreenCTM();
@@ -123,13 +151,13 @@ const Embroidery = (() => {
     }
     function finish(){
       setWarning(false);finished=true;
-      gameStatus.textContent=completedModel?'正在收好绣品……':'已收针，等绣品生成……';
+      gameStatus.textContent=practice?'正在结算修习……':completedModel?'正在收好绣品……':'已收针，等绣品生成……';
       render();resolve(trace.result());
     }
     listen(reset,'click',restart);
     listen(done,'click',()=>{
       if(finished||confirming||pointer!==null||!moved)return;
-      if(canDowngrade&&trace.result().penalty){setWarning(true);render();return;}
+      if(!practice&&canDowngrade&&trace.result().penalty){setWarning(true);render();return;}
       finish();
     });
     listen(redraw,'click',()=>{if(confirming){restart();title.focus({preventScroll:true});}});
@@ -138,8 +166,22 @@ const Embroidery = (() => {
       if(!confirming||finished)return;
       finished=true;setWarning(false);resolve(null);controller.abort();
     });
+    function cancelTraining(){
+      if(!practice||finished)return;
+      finished=true;resolve(null);controller.abort();
+    }
+    listen(cancelPractice,'click',cancelTraining);
+    if(practice)listen(modal,'keydown',e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelTraining();return}
+      if(e.key==='Tab'){
+        const buttons=[cancelPractice,reset,done].filter(b=>!b.disabled);
+        const i=buttons.indexOf(document.activeElement);
+        e.preventDefault();buttons[i<0?(e.shiftKey?buttons.length-1:0):(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus();
+      }
+    });
     show();
-    gameStatus.textContent='绣品正在生成，可以先走针。';
+    gameStatus.textContent=practice?'没达标也照常修习，不降档。':'绣品正在生成，可以先走针。';
+    if(practice)title.focus({preventScroll:true});
     return {
       result, signal:controller.signal,
       modelReady(){completedModel=true;if(!finished)gameStatus.textContent='绣品已备好，收针后即可查看。';},
@@ -147,9 +189,11 @@ const Embroidery = (() => {
         listeners.abort();setWarning(false);
         if(pointer!==null && board.hasPointerCapture(pointer))board.releasePointerCapture(pointer);
         needle.style.visibility='hidden';
+        if(practice&&modal.contains(document.activeElement))document.activeElement.blur();
         modal.classList.remove('on');
+        if(practice&&from?.isConnected&&from.getClientRects().length)from.focus({preventScroll:true});
       }
     };
   }
-  return {patterns,tracker,open};
+  return {patterns,practicePatterns,practiceBonus,tracker,open};
 })();

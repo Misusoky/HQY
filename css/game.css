@@ -1409,6 +1409,9 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .stitch-hint,.stitch-status{min-height:2.9em;font-size:14px;line-height:1.45;color:#614839;margin-top:6px}
 .stitch-status{color:#765b47;min-height:1.5em}
 #embroideryModal .rm-ops{margin-top:10px}
+#embroideryModal [hidden]{display:none!important}
+#embroideryModal.stitch-practice .rm-ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#embroideryModal.stitch-practice .rm-ops>.btn{min-width:0;padding-inline:4px;white-space:nowrap}
 
 /* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
 #cookCatch{padding:8px;overscroll-behavior:contain}

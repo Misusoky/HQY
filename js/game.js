@@ -6762,10 +6762,28 @@ const Game={
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
+    if(k==='女红')return this.practiceNeedlework(mode||'solo',teacher);
     selSkill=null;UI.closeSheet();
     this.localPractice(k,mode||'solo',teacher);
   },
-  localPractice(k,mode,teacher){
+  async practiceNeedlework(mode,teacher){
+    const s=state,cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount(mode));
+    if(!s||phase!=='FOCUS_SELECT')return;
+    if((Number(s.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return}
+    let session,score;
+    phase='RESOLVING';
+    try{
+      session=Embroidery.open({practice:true});
+      score=await session.result;
+    }finally{
+      session?.close();
+      if(state===s&&phase==='RESOLVING')phase='FOCUS_SELECT';
+    }
+    if(!score||state!==s||phase!=='FOCUS_SELECT')return;
+    selSkill=null;UI.closeSheet();
+    this.localPractice('女红',mode,teacher,score);
+  },
+  localPractice(k,mode,teacher,score=null){
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
     if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
@@ -6796,7 +6814,8 @@ const Game={
     }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
-    gain=Math.min(SKILL_MAX-before,paceDelta(gain));
+    const needleBonus=k==='女红'?Embroidery.practiceBonus(score):0;
+    gain=Math.min(SKILL_MAX-before,paceDelta(gain)+needleBonus);
     p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
     state.energy=Math.max(0,Math.round(state.energy-cost));
@@ -6843,6 +6862,7 @@ const Game={
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(score&&k==='女红')deltas.push(`走针完成度 ${Math.round(score.coverage*100)}%${needleBonus?' · 已含走针奖励 +1':''}`);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
     if(talentNote)deltas.push(`慧心加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);
