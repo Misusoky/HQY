@@ -6541,7 +6541,7 @@ const Game={
     const sewing=validated.data.materials[0].kind==='绣';
     try{
       if(sewing)stitches=Embroidery.open({canDowngrade:embroideryQuality(validated.data)!==Craft.quality[0]});
-      else if(validated.data.materials[0].kind==='香')incense=IncenseDial.open(validated.data.materials);
+      else if(validated.data.materials[0].kind==='香')incense=IncenseDial.open();
       else UI.showBusy('手作中','正在裁料、调香或合药……',true);
       const item=await Craft.make(input,stitches,incense);
       if(stitches)stitches.close();
@@ -6762,18 +6762,18 @@ const Game={
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
-    if(k==='女红')return this.practiceNeedlework(mode||'solo',teacher);
+    if(k==='女红'||k==='香道')return this.practiceArtPuzzle(k,mode||'solo',teacher);
     selSkill=null;UI.closeSheet();
     this.localPractice(k,mode||'solo',teacher);
   },
-  async practiceNeedlework(mode,teacher){
+  async practiceArtPuzzle(k,mode,teacher){
     const s=state,cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount(mode));
     if(!s||phase!=='FOCUS_SELECT')return;
     if((Number(s.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return}
     let session,score;
     phase='RESOLVING';
     try{
-      session=Embroidery.open({practice:true});
+      session=k==='女红'?Embroidery.open({practice:true}):IncenseDial.open({practice:true});
       score=await session.result;
     }finally{
       session?.close();
@@ -6781,7 +6781,7 @@ const Game={
     }
     if(!score||state!==s||phase!=='FOCUS_SELECT')return;
     selSkill=null;UI.closeSheet();
-    this.localPractice('女红',mode,teacher,score);
+    this.localPractice(k,mode,teacher,k==='女红'?score:null);
   },
   localPractice(k,mode,teacher,score=null){
     if(!state||!state.protagonist){toast('尚未开局');return}

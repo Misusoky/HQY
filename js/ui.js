@@ -1429,10 +1429,11 @@ const UI={
       <div class="craftcount" id="${field}Count">${String(sel.inspiration||'').length}／${max}</div>
     </div>`;
   },
+  materialEffectHint(name){return craftMaterialBias(name)==='recovery'?craftMaterialHint(name):''},
   materialPickCard(m,selected,limit,kitchen=false){
     const sel=Object.hasOwn(selected,m.name);
     const left=Math.max(0,m.count-(sel?1:0));
-    const bias=kitchen?'':craftMaterialHint(m.name);
+    const bias=kitchen?'':this.materialEffectHint(m.name);
     const disabled=!sel&&Object.keys(selected).length>=limit;
     return `<button type="button" class="studio-swatch workbench-material" aria-pressed="${sel}" ${disabled?'disabled':''} data-craft-material="${escAttr(m.name)}" onclick="Game.${kitchen?'kitMat':'craftMat'}(this.dataset.craftMaterial)">
       <span class="studio-swatch-title">${esc(m.name)}</span><span class="studio-swatch-desc">余 ${left} 份${bias?' · '+esc(bias):''}</span>
@@ -2323,7 +2324,7 @@ const UI={
     const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
-    const biasHint=it.mat?craftMaterialHint(it.name):'';
+    const biasHint=it.mat?this.materialEffectHint(it.name):'';
     const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'庭院种植尚未开放':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
@@ -2547,7 +2548,7 @@ const UI={
     const p=state.protagonist||{},m=state.market||{};
     const rows=(m.items||[]).map((it,i)=>({it,i}));
     const row=({it,i})=>{
-      const stock=Number(it.stock)||0,bias=it.mat?craftMaterialHint(it.name):'';
+      const stock=Number(it.stock)||0,bias=it.mat?this.materialEffectHint(it.name):'';
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
       return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
@@ -2600,7 +2601,7 @@ const UI={
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
-      ${it.mat&&craftMaterialHint(it.name)?wide('成品倾向',craftMaterialHint(it.name)+'，只影响概率'):' '}
+      ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
       <div class="itemrow"><span>可否典卖</span><span class="cnt">可</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>

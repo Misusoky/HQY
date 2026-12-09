@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const ctx=vm.createContext({AbortController,document:{addEventListener(){},documentElement:{dataset:{}}}});
 const run=s=>vm.runInContext(s,ctx);
-for(const f of ['content','rules','storage'])run(readFileSync(new URL('../js/'+f+'.js',import.meta.url),'utf8'));
+for(const f of ['content','rules','storage','incense-dial'])run(readFileSync(new URL('../js/'+f+'.js',import.meta.url),'utf8'));
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('首尾影响对应效用，先闻更强，单味、无效香序与非香不变',()=>{
   const m="['雪茶香芯','松脂香饼','素香泥']";
@@ -33,21 +33,36 @@ function setup(){
     var attempt=Craft.make({kind:'香',energy:20,materials:[{name:'雪茶香芯',count:1},{name:'松脂香饼',count:1}]},null,gate);
   `);
 }
-test('定香后才结算，成品保存香序，品质不受拨盘影响',async()=>{
+test('拼纹完成后才结算，成品的随机品质和效用不靠纹样决定',async()=>{
   setup();run('respond(raw)');await Promise.resolve();
   assert.equal(run("state.energy"),50);
   assert.equal(run("craftInventoryCount('松脂香饼')"),2);
-  run("choice(['松脂香饼','雪茶香芯'])");
+  run("choice([])");
   const it=await run('attempt');
-  assert.deepEqual(Array.from(it.scentOrder),['松脂香饼','雪茶香芯']);
+  assert.equal(it.scentOrder,undefined);
   assert.equal(it.quality,'精巧');
   assert.equal(run("state.energy"),30);
   assert.equal(run("craftInventoryCount('松脂香饼')"),1);
 });
-test('定香以后也可以取消等待，迟到回复无结算',async()=>{
-  setup();run("choice(['雪茶香芯','松脂香饼']);control.abort()");
+test('拼纹以后也可以取消等待，迟到回复无结算',async()=>{
+  setup();run("choice([]);control.abort()");
   await assert.rejects(run('attempt'),e=>e.craftCancelled===true);
   run('respond(raw)');
   assert.equal(run('state.inventory.length'),2);
   assert.equal(run('state.energy'),50);
+});
+
+test('三层须相对对齐，转到同一个新角度也能拼合；练习和手作的格数不同',()=>{
+  const {solved,scramble,angleDelta}=run('IncenseDial');
+  assert.equal(solved([0,6,-6],6),true);
+  assert.equal(solved([3,15,-9],12),true);
+  assert.equal(solved([0,1,0],6),false);
+  for(const practice of [false,true]){
+    const {steps,turns}=scramble(practice,()=>.1);
+    assert.equal(steps,practice?6:12);
+    assert.equal(solved(turns,steps),false);
+    assert.equal(new Set(turns).size,3);
+  }
+  assert.equal(angleDelta(178,-178),4);
+  assert.equal(angleDelta(-178,178),-4);
 });
