@@ -31,6 +31,44 @@ function applyDecor(){
    代码管"什么时候必须发生什么"：结构化剧情账 + 旬首裁决 + 到期结账。
    模型只负责演绎：把到期剧情写成戏，并用 statePatch.plots 增量回写台账。 */
 function xunSerial(t){return ((Number(t.year)||1)-1)*24+((Number(t.month)||1)-1)*2+(t.xun==='下旬'?1:0)} // 元年正月上旬=0，逐旬+1
+// 快进只改变可玩的旬历和行动结算，不跳过旬首结算，也不伪造回合号。
+function fastPace(s=typeof state==='undefined'?null:state){return s?.fastPace===true}
+function paceDelta(delta,s=typeof state==='undefined'?null:state){return delta*(fastPace(s)?2:1)}
+function paceValue(before,after,s=typeof state==='undefined'?null:state){
+  return fastPace(s)&&typeof after==='number'&&Number.isFinite(after)?2*after-(Number(before)||0):after;
+}
+function paceRememberDate(s,previousSerial){
+  const now=xunSerial(s.time),turn=Number(s.turn)||0,step=now-previousSerial;
+  const trail=s.paceTrail||[],last=trail.at(-1);
+  if(step!==(last?.step??1)){
+    s.paceTrail=trail;
+    trail.push({turn,serial:now,step});
+  }
+}
+function paceSerialAtTurn(s,turn){
+  const now=xunSerial(s.time),current=Number(s.turn)||0,d=Math.trunc(Number(turn))-current;
+  if(d>0){
+    if(fastPace(s))return now+(s.time.xun==='下旬'?0:-1)+2*d;
+    return now+d;
+  }
+  const trail=s.paceTrail||[];
+  if(!trail.length||d===0)return now+d;
+  for(let i=trail.length-1;i>=0;i--){
+    const a=trail[i];
+    if(turn>=a.turn)return a.serial+(turn-a.turn)*a.step;
+  }
+  const first=trail[0];
+  return first.serial-first.step+turn-first.turn+1;
+}
+function paceElapsedSince(s,turn){
+  return xunSerial(s.time)-paceSerialAtTurn(s,turn);
+}
+function pregnancyTimeLeft(s,p){
+  const start=Number(p.startTurn??s.turn)||0;
+  const due=Number(p.dueTurn??start+20);
+  return Math.max(0,Math.ceil((due-start-paceElapsedSince(s,start))/(fastPace(s)?2:1)));
+}
+function displayedXun(t){return t?.fastMonth?'':t?.xun||''}
 function serialTimeText(s){ // 旬号还原成年月旬：给剧情账详情页显示"起于／限期"用
   if(s==null||!Number.isFinite(+s))return '';
   const n=Math.max(0,Math.floor(+s)),era=(state&&state.time&&state.time.era)||'';
@@ -43,9 +81,9 @@ function shortSerial(n){ // 只留「三月下旬」：面板里追述时间用
 function turnDateLabel(turn,s=state){ // 事项 due 用存档 turn，换算为当前游戏历法上的年月旬
   if(turn==null||!Number.isFinite(Number(turn))||!s?.time)return '';
   const now=xunSerial(s.time);
-  const due=Math.max(0,now+Math.trunc(Number(turn))-(Number(s.turn)||0));
+  const due=Math.max(0,paceSerialAtTurn(s,turn));
   const yearDelta=Math.floor(due/24)-Math.floor(now/24);
-  const label=MONTHS[Math.floor((due%24)/2)+1]+(due%2?'下旬':'上旬');
+  const label=MONTHS[Math.floor((due%24)/2)+1]+(((Number(turn)===(Number(s.turn)||0)&&s.time.fastMonth)||(fastPace(s)&&Math.floor(due/2)>Math.floor(now/2)))?'':due%2?'下旬':'上旬');
   return (yearDelta===1?'明年':yearDelta===-1?'去年':yearDelta?`${toCN(Math.floor(due/24)+1)}年`:'')+label;
 }
 function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
@@ -72,11 +110,11 @@ function dueRangeFromText(txt){ // {earliest,latest}；认不出返回 null（�
   const s=String(txt||'').trim();if(!s)return null;
   const now=xunSerial(state.time),curYear=Number(state.time.year)||1,curMonth=Number(state.time.month)||1;
   if(/本旬/.test(s))return {earliest:now,latest:now};
-  if(/下(一)?旬/.test(s)&&!/(上旬|中旬|下旬)/.test(s))return {earliest:now+1,latest:now+1};
+  if(/^(?:至)?下(?:一)?旬(?:内|前)?$/.test(s)){const date=paceSerialAtTurn(state,(state.turn||0)+1);return {earliest:date,latest:date};}
   const rel=s.match(/(\d+|[一二三四五六七八九十]+)\s*旬\s*(?:之?内|以内)?/);
   if(rel&&!/(上旬|中旬|下旬)/.test(s)){ // 「三旬内」「两旬之内」：本旬起算
     const n=cnNum(rel[1]);
-    if(n)return {earliest:now,latest:now+Math.max(0,n-1)};
+    if(n)return {earliest:now,latest:paceSerialAtTurn(state,(state.turn||0)+Math.max(0,n-1))};
   }
   const ym=s.match(/(\d+)\s*年/);
   let m=null;
@@ -127,12 +165,12 @@ const FESTIVALS=[
 function festivalOf(t){ // 本旬是否有固定节宴（月旬写死）
   if(!t)return null;
   const x=t.xun==='下旬'?'下旬':'上旬';
-  return FESTIVALS.find(f=>f.m===(Number(t.month)||0)&&f.x===x)||null;
+  return FESTIVALS.find(f=>f.m===(Number(t.month)||0)&&(t.fastMonth||f.x===x))||null;
 }
 function festWhen(f){return (MONTHS[f.m]||'')+f.x}
 function festivalSoon(t){ // 本旬之后最近的一场节宴（最多找一年）
   let tt=Object.assign({},t||{});
-  for(let i=0;i<24;i++){tt=advanceTime(tt);const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
+  for(let i=0;i<24;i++){tt=advanceTime(tt,fastPace(typeof state==='undefined'?null:state));const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
   return null;
 }
 function festivalNoticeKey(s){return `festival:${xunSerial(s.time)}`}
@@ -1119,8 +1157,9 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
   const exits=storyExitAliases(state);
   const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
-  const dueAll=eligible.filter(p=>p.latest!=null&&now===p.latest);
-  const overdueAll=eligible.filter(p=>p.latest!=null&&now>p.latest);
+  const firstDate=now-(state.time.fastMonth?1:0);
+  const dueAll=eligible.filter(p=>p.latest!=null&&p.latest>=firstDate&&p.latest<=now);
+  const overdueAll=eligible.filter(p=>p.latest!=null&&firstDate>p.latest);
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
@@ -1432,14 +1471,15 @@ function rankLadder(s){
   const deferredWindow=Number.isInteger(savedWindow)&&savedWindow<now&&rankWindowAt(savedWindow).open&&prog.usedWindow!==savedWindow;
   const windowSerial=currentWindow?now:deferredWindow?savedWindow:null;
   const windowOpen=windowSerial!==null;
-  const nextWinIn=currentWindow?0:1+nextRankWindow(now+1);
+  const calendarWait=1+nextRankWindow(now+1);
+  const nextWinIn=currentWindow?0:fastPace(st)?Math.floor((now+calendarWait)/2)-Math.floor(now/2)+(st.time?.xun==='上旬'?1:0):calendarWait;
   const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
   const breakAge=turn-Number(prog.breakTurn);
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
   const ok=!!next&&met>=gate.need;
   const canPush=ok&&(windowOpen||breakOpen)&&prog.rankChangedTurn!==turn&&!disguiseActive(st);
   return {cur,idx,next,queenOccupied,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush,
-    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(now+nextWinIn),
+    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(currentWindow?now:now+calendarWait).replace(fastPace(st)?/下旬$/:/$^/,''),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};
@@ -1519,7 +1559,7 @@ function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫�
   if(!p)return '';
   if(!p.confirmed)return `\n【孕事·未验】主控这旬晨起易倦、闻不得油腻，月信也迟了（太医尚未请脉，正文不得写成已知有孕，更不得自己报喜）。`;
   const m=Math.max(1,Number(p.month)||1);
-  const left=Math.max(0,(Number(p.dueTurn)||st.turn)-(st.turn||0));
+  const left=pregnancyTimeLeft(st,p);
   const envy=(p.envy||[]).slice(0,3).map(x=>dispName(x)).filter(Boolean).join('、');
   return `\n【孕事】已孕 ${m} 月，胎象${p.health||'平稳'}，约 ${left} 旬后临盆（太医${p.doctor?dispName(p.doctor):'按时请脉'}）。禁令：不上马、不下场骑射、不习舞、不出宫、不承宠——玩家点了也写成劝阻未成。` +
     (envy?`六宫里已经有人动了心思：${envy}。她们的笑意、话头或手里的东西会变，本旬至少一处落到具体动作上，不点破幕后。`:'六宫尚未见明显动静。') +
@@ -3657,14 +3697,14 @@ function longBuffAfterGains(before){ // before＝涨之前的数值快照；给�
 function awardQuestPoints(n){ // 任务兑现：积分由前端按条目发放，模型不写 points（提示由调用方合并成一句）
   if(!state||!n)return 0;
   const p=state.protagonist||{};
-  const add=QUEST_POINTS*n;
+  const add=paceDelta(QUEST_POINTS*n);
   p.points=(Number(p.points)||0)+add;
   return add;
 }
 function longBuffQuestPoints(n,silent){ // 翻手为云：每兑现一件任务，额外 10 积分
   const ml=state&&state.mainLine;if(!ml||ml.id!=='fan'||!n)return 0;
   const p=state.protagonist||{};
-  const add=10*n;
+  const add=paceDelta(10*n);
   p.points=(Number(p.points)||0)+add;
   if(!silent)toast('命途长赐：任务积分 +'+add,2600);
   return add;
@@ -4794,11 +4834,12 @@ function npcLifePregnancyTick(){
   for(const [id,n] of Object.entries(state.npcs||{})){
     const a=n.lifeArc,p=a?.pregnancy;
     if(!p||!npcLifeEligible(id,n))continue;
-    if(!p.confirmed&&turn>=p.confirm){
+    const elapsed=paceElapsedSince(state,(Number(p.due)||20)-20);
+    if(!p.confirmed&&elapsed>=2){
       p.confirmed=true;
       npcLifeIssue(id,'孕事',npcLifeName(id)+'经太医请脉，已确认有孕。');
     }
-    if(turn<p.due)continue;
+    if(elapsed<20)continue;
     const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
     const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
     const heir={id:'h-npc-'+turn+'-'+name,name,gender,age:0,birthTurn:turn,mother,traits:[trait],
@@ -5547,7 +5588,7 @@ function trimEmperorMemories(e){
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];
-  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(v)));majors.push('知心变化')}
+  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(paceValue(e.intimacy,v))));majors.push('知心变化')}
   else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
     if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
@@ -5850,9 +5891,9 @@ function advancePregnancy(report){
     if(turn>=Number(p.confirmTurn||turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
     else return;
   }
-  const month=Math.min(10,Math.max(1,Math.floor((turn-Number(p.confirmTurn||p.startTurn||turn))/2)+1));
+  const month=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(state,Number(p.confirmTurn??p.startTurn??turn))/2)+1));
   p.month=month;
-  if(turn>=Number(p.dueTurn)){birthChild(report);return}
+  if(pregnancyTimeLeft(state,p)===0){birthChild(report);return}
   const ti=Number((state.protagonist.attributes||{})['体质'])||50;
   let risk=0;
   if(ti<30)risk=0.18;else if(ti<40)risk=0.06;else if(ti<50)risk=0.02;
@@ -5873,9 +5914,13 @@ function newHeirName(){
   for(let i=0;i<60;i++){const n=sur+pool[Math.floor(Math.random()*pool.length)];if(!used.has(n))return n}
   return sur+'承'+(10+Math.floor(Math.random()*90));
 }
-function heirAgeOf(h,turn){
+function heirAgeOf(h,turn,s=typeof state==='undefined'?null:state){
   const bt=Number(h&&h.birthTurn);
-  if(h?.birthTurn!=null&&h.birthTurn!==''&&Number.isFinite(bt))return Math.max(0,Math.floor(((turn??state.turn)-bt)/24));
+  if(h?.birthTurn!=null&&h.birthTurn!==''&&Number.isFinite(bt)){
+    const current=turn??s?.turn??0;
+    const elapsed=s?.time&&(s.paceTrail?.length)?paceSerialAtTurn(s,current)-paceSerialAtTurn(s,bt):current-bt;
+    return Math.max(0,Math.floor(elapsed/24));
+  }
   return Math.max(0,Number(h&&h.age)||0);
 }
 function heirDialogueAge(s,who){
@@ -5883,7 +5928,7 @@ function heirDialogueAge(s,who){
   if(!w)return null;
   const npc=s?.npcs?.[w]||Object.values(s?.npcs||{}).find(n=>n&&(n.name===w||n.realName===w));
   const heir=(s?.heirs||[]).find(h=>h&&(h.name===w||(npc?.name&&h.name===npc.name)));
-  if(heir&&(heir.birthTurn!=null||heir.age!=null))return heirAgeOf(heir,s.turn||0);
+  if(heir&&(heir.birthTurn!=null||heir.age!=null))return heirAgeOf(heir,s.turn||0,s);
   if(!heir&&!/皇嗣|皇子|皇女/.test(String(npc?.rank||'')))return null;
   return npc?.age!=null&&npc.age!==''&&Number.isFinite(Number(npc.age))?Math.max(0,Number(npc.age)):null;
 }
@@ -5897,7 +5942,7 @@ function refreshHeirAges(s){
   s=s||state;if(!s||!Array.isArray(s.heirs))return;
   for(const h of s.heirs){
     if(!h)continue;
-    h.age=heirAgeOf(h,s.turn);
+    h.age=heirAgeOf(h,s.turn,s);
     const npc=s.npcs?.[h.name];
     const cat=heirAvatarCat(h);
     if(npc){
@@ -6091,7 +6136,7 @@ function resolveNight(prevTurn){
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'){
       const before=Number(rel.value)||0,add=2+(Math.random()<0.35?1:0);
-      rel.value=Math.min(heqinFavorCap(state),before+add);
+      rel.value=Math.min(heqinFavorCap(state),before+paceDelta(add));
       report.favor=rel.value-before;
     }
     e.lastContact=xunSerial(state.time);
@@ -6117,7 +6162,7 @@ function resolveNight(prevTurn){
   if(intent.mode==='avoid'&&report.kind!=='me'){
     const rel=state.relationships[chamberFavorKey()];
     if(rel&&typeof rel==='object'&&(Number(rel.value)||0)>=40){
-      rel.value=Math.max(0,(Number(rel.value)||0)-1);report.avoided=true;
+      rel.value=Math.max(0,(Number(rel.value)||0)-paceDelta(1));report.avoided=true;
     }
   }
   state.xunIntent=null;
@@ -6133,7 +6178,7 @@ function revivePregnancy(s){ // 读档/旧档：补孕月与产期；字段残�
   if(p.confirmed==null)p.confirmed=Number(p.month)>=1; // 旧档已有孕月：视为已请脉报喜
   p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(p.startTurn+1);
   if(p.confirmed){
-    const m=Math.min(10,Math.max(1,Math.floor(((st.turn||0)-p.confirmTurn)/2)+1));
+    const m=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(st,p.confirmTurn)/2)+1));
     p.month=Math.max(m,Math.min(10,Number(p.month)||1));
   }else p.month=0;
   p.health=String(p.health||(p.confirmed?'平稳':'未验'));
@@ -7554,7 +7599,7 @@ function dealAvatars(assign,used0,reserved,randomConsorts=false){ // 依池发�
 function giveAvatar(s,who,rank,traits,age,catOverride){ // 给单个新登场人物配一张身份与性情相符的剩余头像
   const heir=s?.heirs?.find(h=>h&&h.name===who);
   const cat=heir?heirAvatarCat(heir):(catOverride||avatarCatFor(s,who,rank));
-  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn):age,selectedPlayerAvatar(s.protagonist));
+  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn,s):age,selectedPlayerAvatar(s.protagonist));
   return id==null?'':AV(id);
 }
 function npcTraits(n){
@@ -8445,7 +8490,7 @@ function mergeDeep(target,src){ // 模型偶尔把嵌套对象整块写进 state
 function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]||String(n);if(n<20)return'十'+(n%10?'一二三四五六七八九'[n%10-1]:'');return Math.floor(n/10)+'十'+(n%10?'一二三四五六七八九'[n%10-1]:'')}
 function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1
 function xunNo(){return xunNoOf(state&&state.turn)}
-function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${t.xun||''}`}
+function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${displayedXun(t)}`}
 function chronicleAdd(text){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
   if(!state||!text)return;
   const t=String(text).replace(/\s+/g,' ').trim().slice(0,200);
@@ -10154,7 +10199,7 @@ function cookCommit(data,parsed,s){
   p.skills=p.skills||{};
   const oldSkill=Number(p.skills['烹饪'])||0;
   const qIdx=Math.max(0,COOK_QUALITY.indexOf(parsed.quality));
-  const skillGain=data.cook?0:1+(qIdx>=2?1:0);
+  const skillGain=data.cook?0:paceDelta(1+(qIdx>=2?1:0),s);
   if(!data.cook)p.skills['烹饪']=Math.min(SKILL_MAX,oldSkill+skillGain);
   const wisdomGain=data.cook?0:recordWisdomPractice(s,'烹饪',oldSkill,p.skills['烹饪']);
   const worth=cookValueParts(parsed,data);

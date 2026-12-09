@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+function fixture(){
+  const store=new Map(), node={textContent:'',classList:{add(){},remove(){}}};
+  const vmc=vm.createContext({console,window:{addEventListener(){}},document:{querySelector:()=>node,addEventListener(){},documentElement:{dataset:{}}},
+    navigator:{},location:{search:''},localStorage:{getItem:key=>store.get(key),setItem:(key,v)=>store.set(key,v)},setTimeout(){},clearTimeout(){}});
+  for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),vmc);
+  const run=code=>vm.runInContext(code,vmc);
+  run(`state={turn:23,time:{era:'元朔',year:1,month:12,xun:'上旬'},energy:90,
+    protagonist:{name:'段清如',rank:'贵人',skills:{琴:19},constitutionBase:55,attributes:{体质:50,外貌:60,忌惮:15,才华:60},silver:45,points:0},
+    emperor:{intimacy:30},relationships:{皇帝:{type:'宠爱',value:40},王贵妃:{type:'好感',value:40},赵嫔:{type:'好感',value:40}},
+    npcs:{皇帝:{name:'皇帝',rank:'皇帝'},王贵妃:{name:'王贵妃',rank:'贵妃'},赵嫔:{name:'赵嫔',rank:'嫔'}},
+    inventory:[{name:'某件衣物',count:1}],pending:[],plots:[],servantIds:[]};
+  phase='FOCUS_SELECT';
+  toast=()=>{};UI.flashDeltas=()=>{};UI.renderSheet=()=>{};UI.closeSheet=()=>{};UI.actResult=()=>{};UI.updateStatusbar=()=>{};
+  syncActionState=()=>{};advanceSkillWork=()=>({completed:false,work:{title:'琴课',progress:1,need:3}});
+  Math.random=()=>0;
+  const step=()=>{const p=xunSerial(state.time);state.turn++;state.time=advanceTime(state.time,fastPace(state));paceRememberDate(state,p)};
+  const pack=x=>JSON.stringify(x);`);
+  return run;
+}
+test('设置按档保存，旧档默认通常；跨年、节宴、到期标签与晋位窗口保留',()=>{
+  const run=fixture();
+  assert.match(run('UI.sheetSettings()'),/通常 · 每月两旬/);
+  run('captureXunStart();Game.setTimePace(true);');
+  assert.equal(run('loadCurrent().state.fastPace && safePoint.state.fastPace'),true);
+  assert.equal(run('turnDateLabel(state.turn+1)'), '腊月下旬');
+  assert.equal(run('turnDateLabel(state.turn+2)'), '明年正月');
+  assert.equal(run('rankLadder(state).nextWinIn'),1);
+  run('step()');
+  assert.equal(run('festivalOf(state.time).id'),'chuxi');
+  assert.equal(run('rankWindowAt(xunSerial(state.time)).open'),true);
+  run('step()');
+  assert.equal(run('fmtTime()'),'元朔二年·正月');
+  assert.equal(run('festivalOf(state.time).id'),'yuandan');
+  run('for(let i=0;i<4;i++)step();');
+  assert.equal(run('festivalOf(state.time).id'),'duanwu');
+  assert.equal(run('turnDateLabel(state.turn+2)'),'七月');
+  assert.equal(run('paceElapsedSince(state,23)'),11);
+  run('Game.setTimePace(false);step()');
+  assert.equal(run('fmtTime()'),'元朔二年·六月上旬');
+  run('step()');
+  assert.equal(run('fmtTime()'),'元朔二年·六月下旬');
+  assert.equal(run('paceSerialAtTurn(state,24)'),23);
+});
+test('模型对话的绝对值只翻差额，守住出场校验、上限、一次交付和普通流速',()=>{
+  const run=fixture();
+  const invoke=`applyPatch({protagonist:{silver:48,attributes:{忌惮:12,体质:54}},relationships:{王贵妃:{value:43},赵嫔:{value:42}},
+    'relationships.皇帝.value':44,emperor:{intimacy:32},fastPace:false},new Set(['王贵妃']))`;
+  run('Game.setTimePace(true);'+invoke);
+  assert.equal(run("pack([state.protagonist.silver,state.protagonist.attributes.忌惮,state.protagonist.attributes.体质,relNumOf('王贵妃'),relNumOf('赵嫔'),relNumOf('皇帝'),state.emperor.intimacy,state.inventory[0].count,state.fastPace])"),'[51,9,55,46,40,48,34,1,true]');
+  const normal=fixture();normal(invoke);
+  assert.equal(normal("pack([state.protagonist.silver,relNumOf('王贵妃'),relNumOf('赵嫔'),relNumOf('皇帝'),state.emperor.intimacy,state.inventory[0].count])"),'[48,43,40,44,32,1]');
+});
+test('才艺进益加倍但一次修习只扣一次原本精力；慧心按实际跨门槛计算',()=>{
+  for(const on of [false,true]){
+    const run=fixture();
+    run(`state.wisdomPractice={琴:19};Game.setTimePace(${on});Game.localPractice('琴','solo');`);
+    assert.equal(run('state.protagonist.skills.琴'),on?21:20);
+    assert.equal(run('wisdomOf(state)'),61);
+    assert.equal(run("state.energy"),run("90-focusEnergyCost('才艺修习')"));
+  }
+});
+test('快进时代码仍按十个月算孕期，年龄按日历而非点击次数',()=>{
+  const run=fixture();
+  run(`state.time={era:'元朔',year:1,month:2,xun:'下旬'};state.turn=0;
+    state.pregnancy={startTurn:0,confirmTurn:1,dueTurn:20,confirmed:true,month:1,health:'平稳'};
+    Game.setTimePace(true);for(let i=0;i<9;i++)step();`);
+  assert.equal(run('pregnancyTimeLeft(state,state.pregnancy)'),1);
+  run('step()');
+  assert.equal(run('pregnancyTimeLeft(state,state.pregnancy)'),0);
+  run('step();step()');
+  assert.equal(run('heirAgeOf({birthTurn:0},state.turn,state)'),1);
+});

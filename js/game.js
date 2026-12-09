@@ -95,10 +95,17 @@ function refundSummary(from,to){
   return out;
 }
 /* ============================================================ 结算 */
-function advanceTime(t){ // 两旬制日历推进：上旬→同月下旬；下旬→次月上旬（跨年自动）
-  t=Object.assign({},t);
-  if(t.xun==='上旬'){t.xun='下旬'}
-  else{t.xun='上旬';t.month=(Number(t.month)||1)+1;if(t.month>12){t.month=1;t.year=(Number(t.year)||1)+1}}
+function advanceTime(t,fast=false){
+  t={...t};
+  const wholeMonth=fast&&t.xun!=='上旬';
+  if(t.xun==='上旬')t.xun='下旬';
+  else{
+    t.xun=fast?'下旬':'上旬'; // 快进的整月落在月末刻度，月末窗口和旧档的期限仍可比较
+    t.month=(Number(t.month)||1)+1;
+    if(t.month>12){t.month=1;t.year=(Number(t.year)||1)+1}
+  }
+  if(wholeMonth)t.fastMonth=true;
+  else delete t.fastMonth;
   delete t.note;
   return t;
 }
@@ -266,7 +273,7 @@ function grantGiftGoodwill(who,before,payload,spoken){
   const rec=state.npcs?.[canonicalSceneWho(who)||who];
   if(!rec||isEmperorRelKey(who)||relIsHatred(who)||before==null||before>=100
       ||rec.giftFavorTurn===(state.turn||0)||!giftLooksFriendly(payload,spoken))return;
-  withDeltas(()=>{relSetNum(who,before+1);longBuffAfterGains({[who]:before});});
+  withDeltas(()=>{relSetNum(who,Math.min(100,before+paceDelta(1)));longBuffAfterGains({[who]:before});});
 }
 function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，偏好本身不在这里解锁
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
@@ -274,7 +281,7 @@ function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，
   const taste=npcTasteOf(state,who);
   if(!npcTasteFoodMatches(item,taste?.values.food))return 0;
   const bonus=['精巧','珍品','绝品'].includes(item.quality)?2:1;
-  const delta=Math.min(heqinFavorCap(state),before+bonus)-before;
+  const delta=Math.min(heqinFavorCap(state),before+paceDelta(bonus))-before;
   if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
   relSetNum(who,before+delta);
   return delta;
@@ -324,6 +331,18 @@ function relInCast(who,castSet){
   return false;
 }
 let _relBlockedGains=[]; // 本补丁里被拦下的「不在场却涨好感」，供 finalize 过滤变化条
+function paceRelationshipValue(who,value){
+  const old=relNumOf(who);
+  if(!fastPace(state)||old==null)return value; // 初识建档不是行动加减值
+  const upper=isEmperorRelKey(who)?heqinFavorCap(state):100;
+  const clamp=n=>Math.max(isEmperorRelKey(who)?0:-100,Math.min(upper,paceValue(old,n)));
+  if(typeof value==='number'&&Number.isFinite(value))return clamp(value);
+  if(value&&typeof value==='object'&&typeof value.value==='number'&&Number.isFinite(value.value)){
+    if(value.type==='仇恨'&&!relIsHatred(who))return value; // 改立场不是加减分
+    return {...value,value:clamp(value.value)};
+  }
+  return value;
+}
 function applyPatch(patch,castSet){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
@@ -335,6 +354,32 @@ function applyPatch(patch,castSet){
     }
   }
   delete patch.emperor; // 御前见闻只从宫人实际说出的传闻入账
+  if(fastPace(state)){
+    // 把整块数值回写归到相同的校验入口；不改动模型给的剧情、时间、道具实体。
+    const expand=(key,fields=null)=>{
+      const v=patch[key];
+      if(!v||typeof v!=='object'||Array.isArray(v))return;
+      const left={...v};
+      for(const [field,val] of Object.entries(v)){
+        if(fields&&!fields.includes(field))continue;
+        const path=key+'.'+field;
+        if(!Object.hasOwn(patch,path))patch[path]=val;
+        delete left[field];
+      }
+      if(Object.keys(left).length)patch[key]=left;else delete patch[key];
+    };
+    expand('protagonist',['attributes','skills','silver','constitutionBase']);
+    expand('protagonist.attributes',['体质','外貌','忌惮']);
+    expand('protagonist.skills');
+    for(const k of Object.keys(patch)){
+      if(/^(?:protagonist\.(?:skills\.[^.]+|attributes\.(?:体质|外貌|忌惮)|silver|constitutionBase)|rankProg\.merit)$/.test(k)){
+        if(typeof patch[k]==='number'){
+          patch[k]=paceValue(getPath(state,k),patch[k]);
+          if(k==='protagonist.silver')patch[k]=Math.max(0,patch[k]);
+        }
+      }
+    }
+  }
   const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
   delete patch['protagonist.rank'];
   delete patch['protagonist.rankEpithet']; // 普通剧情及晋位不能另赐或抹掉封号
@@ -379,7 +424,7 @@ function applyPatch(patch,castSet){
     if(dgNow&&(/^relationships(?:\.|$)/.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
     if(k==='mainBeat'){mainLineNoteBeat(patch[k]);continue} // 命途关目：模型演完后报 id，前端校验后落账
     if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
-      const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(obj[w]);if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
+      const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(paceValue(old,obj[w]));if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
       continue}
     if(k==='emperorStory'){ // 帝与某人的旧事：{称谓: "一句话"}，覆盖式更新
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n)n.emperorStory=String(obj[w]||'').slice(0,120)}
@@ -441,7 +486,7 @@ function applyPatch(patch,castSet){
       }
       continue;
     }
-    if(k==='turn')continue; // 回合数前端自管
+    if(/^(?:turn|fastPace|paceTrail)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(k==='palaceOffice'||k.startsWith('palaceOffice.'))continue; // 宫权只由份例案落账
@@ -524,6 +569,7 @@ function applyPatch(patch,castSet){
         }
       }
       if(!mm||mm[2]==='value'){
+        v=paceRelationshipValue(who,v);
         const nv=Number(v&&typeof v==='object'?v.value:v);
         if(Number.isFinite(nv)&&nv>(relValueOf(who)??0)&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
           _relBlockedGains.push(who);continue;
@@ -534,7 +580,7 @@ function applyPatch(patch,castSet){
     if(k==='relationships'&&v&&typeof v==='object'&&!Array.isArray(v)){ // 整表回写：逐人筛，只留下降、在场与帝
       const keep={};
       for(const name in v){
-        const rv=v[name],who=canonicalSceneWho(name)||name;
+        const who=canonicalSceneWho(name)||name,rv=paceRelationshipValue(who,v[name]);
         if(['__proto__','constructor','prototype'].includes(who))continue;
         const nv=rv&&typeof rv==='object'?Number(rv.value):Number(rv);
         const cur=(state.relationships||{})[who];
@@ -635,7 +681,7 @@ function applyPatch(patch,castSet){
   for(const id of ownServants){
     const sv=servantOf(id),prev=servantBefore.get(id),current=servantAffinity(id),reaction=servantMoods.get(id);
     if(!sv||sv.status==='已遣出'||(prev===current&&!reaction))continue;
-    setServantAffinity(id,current+(prev===current?(reaction?.d??0):0));
+    setServantAffinity(id,current+(prev===current?paceDelta(reaction?.d??0):0));
     sv.lastTouch=state.turn;
     if(reaction)sv.mood=reaction.mood;
   }
@@ -1672,7 +1718,7 @@ const Game={
     palaceNoticeAcknowledge(state,festivalNoticeKey(state));
     UI.syncFestivalBadge();
     UI.closeSheet();
-    const msg=`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮 +1 由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
+    const msg=`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮奖励由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
     this.round1(msg,'赴宴 · '+f.name,0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});
   },
   recordFestivalAttendance(){
@@ -1681,7 +1727,7 @@ const Game={
     state.lastFestSerial=serial;
     withDeltas(()=>{
       const p=state.protagonist,at=p.attributes||(p.attributes={});
-      at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
+      at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+paceDelta(1));
       recalcFactionPower(state);
     });
     return true;
@@ -2123,7 +2169,7 @@ const Game={
     p.skills=p.skills||{};
     const key=skillKeyIn(p.skills,'骑射')||'骑射';
     const before=Number(p.skills[key])||0;
-    const gain=qi>=70?3:(qi<40?1:2);
+    const gain=paceDelta(qi>=70?3:(qi<40?1:2));
     const after=before+gain;
     const crossed=Math.floor(after/20)-Math.floor(before/20);
     const baseBefore=Math.max(qi,Number(p.constitutionBase)||0);
@@ -2166,7 +2212,7 @@ const Game={
     const cost=kind==='bond'?10:focusEnergyCost('子女教育');
     if((state.energy??0)<cost){toast(`精力不足：${act.label}要耗 ${cost} 精力`);return}
     ensureXunBook();
-    const gain=heirGain(h,kind);
+    const gain=paceDelta(heirGain(h,kind));
     const after=Math.min(100,before+gain);
     h[act.cap]=after;
     if(kind==='bond'&&Math.random()<0.5)h.依赖=Math.min(100,(Number(h.依赖)||0)+1); // 陪伴多一层亲近
@@ -2586,7 +2632,7 @@ const Game={
     if(before>=100){toast('好感已满');return}
     const p=state.protagonist||{};
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
-    const gain=cost>=50?8:(cost>=20?5:2);
+    const gain=paceDelta(cost>=50?8:(cost>=20?5:2));
     p.silver=(Number(p.silver)||0)-cost;
     const bond=setServantAffinity(id,before+gain);
     sv.lastRewardTurn=state.turn;sv.lastTouch=state.turn;
@@ -2598,11 +2644,11 @@ const Game={
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastReprimandTurn===state.turn){toast('本旬已经训过了');return}
-    const before=servantAffinity(id),bond=setServantAffinity(id,before-4);
+    const before=servantAffinity(id),bond=setServantAffinity(id,before-paceDelta(4));
     sv.lastReprimandTurn=state.turn;sv.lastTouch=state.turn;
     npcMemoryAdd(id,`被主控当面训诫：${sv.warn||'当差不用心'}`);
     const at=state.protagonist&&state.protagonist.attributes;
-    if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
+    if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+paceDelta(1));
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(`训诫${n.name||id}，好感 −${before-bond}`,2800);
   },
@@ -2652,7 +2698,7 @@ const Game={
     syncServantMaids(state);
     n.known=true;
     const at=state.protagonist&&state.protagonist.attributes;
-    if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+1);
+    if(at)at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+paceDelta(1));
     chronicleAdd(`发落宫人：${name}出宫`);
     syncActionState();UI.updateStatusbar();
     if(UI.sheetStack.at(-1)==='宫谱')UI.sheetBack();else UI.renderSheet('宫务');
@@ -2668,7 +2714,9 @@ const Game={
     if(ladder.canPush&&ladder.windowSerial===xunSerial(state.time)){
       rankProgOf(state).deferredWindow=ladder.windowSerial;
     }
-    state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;state.time=advanceTime(state.time);
+    state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;const previousSerial=xunSerial(state.time);
+    state.time=advanceTime(state.time,fastPace(state));
+    paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
     servantTick(); // 好感漂移、离心征兆、内库手脚、被别宫收买
@@ -3202,13 +3250,13 @@ const Game={
     if((Number(p.silver)||0)<d.cost){toast(`银两不足（${d.name}需 ${d.cost} 两）`);return}
     p.silver=Number(p.silver)-d.cost;
     const before=Math.round(state.energy??0);
-    state.energy=Math.min(ENERGY_MAX,Math.round(before+mealGainOf(d,i)));
+    state.energy=Math.min(ENERGY_MAX,Math.round(before+paceDelta(mealGainOf(d,i))));
     state.mealCount=(Number(state.mealCount)||0)+1;
     if(d.attr==='体质'){ // 贵阶滋补加的是根基而非气血：气血照旧可被散步养回，根基才值钱
-      p.constitutionBase=(Number(p.constitutionBase)||Number(p.attributes&&p.attributes['体质'])||0)+1;
+      p.constitutionBase=(Number(p.constitutionBase)||Number(p.attributes&&p.attributes['体质'])||0)+paceDelta(1);
       p.attributes=p.attributes||{};
-      p.attributes['体质']=Math.min(p.constitutionBase,(Number(p.attributes['体质'])||0)+1); // 气血随根基同增 1
-    }else if(d.attr){p.attributes=p.attributes||{};p.attributes[d.attr]=clamp01_100((Number(p.attributes[d.attr])||0)+1)}
+      p.attributes['体质']=Math.min(p.constitutionBase,(Number(p.attributes['体质'])||0)+paceDelta(1)); // 气血随根基同增 1
+    }else if(d.attr){p.attributes=p.attributes||{};p.attributes[d.attr]=clamp01_100((Number(p.attributes[d.attr])||0)+paceDelta(1))}
     logXunAction(`传膳·${d.name}`);
     syncActionState();UI.updateStatusbar();UI.renderSheet('传膳');
     toast(`传膳「${d.name}」，本旬余 ${mealLeft()} 次，变化记入旬末小结`);
@@ -4115,7 +4163,7 @@ const Game={
     if(!talk)return;
     sceneCtx.lookPaid=true;
     const before=relValueOf(talk.who)||0;
-    const gain=Math.min(talk.bonus,100-before);
+    const gain=Math.min(paceDelta(talk.bonus),100-before);
     if(gain<=0)return;
     withDeltas(()=>relSetNum(talk.who,before+gain));
     syncSkillIntel(state);
@@ -4823,7 +4871,7 @@ const Game={
       const receiptText=sceneProof?.text||text;
       const warmth=/喜欢|费心|多谢|谢过|欣然|正合心意|笑着接|笑盈盈|这份心意.{0,8}记/.test(receiptText)&&!/碍于|勉强|只为礼数|嫌弃|冷笑/.test(receiptText);
       if(v.reception==='warm'&&warmth&&rec&&!isEmperorRelKey(id)&&!relIsHatred(id)&&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
-        withDeltas(()=>{relSetNum(id,before+1);longBuffAfterGains({[id]:before});});
+        withDeltas(()=>{relSetNum(id,Math.min(100,before+paceDelta(1)));longBuffAfterGains({[id]:before});});
         rec.giftFavorTurn=state.turn||0;
       }
       grantNpcTasteGift(id,item);
@@ -6482,7 +6530,7 @@ const Game={
     ensureXunBook();
     const p=state.protagonist;p.skills??={};
     const key=skillKeyIn(p.skills,'烹饪')||'烹饪',before=Number(p.skills[key])||0;
-    const gain=skillGainAtBook(before,book.tier)+talentBookExtra();
+    const gain=paceDelta(skillGainAtBook(before,book.tier)+talentBookExtra());
     p.skills[key]=before+gain;state.energy-=cost;
     const wisdom=recordWisdomPractice(state,'烹饪',before,p.skills[key]);
     const deltas=[gain?`烹饪 +${gain}`:'烹饪无进益'];
@@ -6631,7 +6679,8 @@ const Game={
     }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
-    p.skills[key]=Math.min(SKILL_MAX,before+gain);
+    gain=Math.min(SKILL_MAX-before,paceDelta(gain));
+    p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
     state.energy=Math.max(0,Math.round(state.energy-cost));
     const workRes=advanceSkillWork(k,skillName,mode,accepted,p.skills[key]); // 同一门功课：三次成一件
@@ -6723,21 +6772,21 @@ const Game={
     const tier=score>=85?'great':score>=60?'good':score>=38?'plain':'fail';
     const deltas=[];
     const at=p.attributes=p.attributes||{};
-    const dW=tier==='great'?2:tier==='good'?1:tier==='fail'?-1:0;
+    const dW=paceDelta(tier==='great'?2:tier==='good'?1:tier==='fail'?-1:0);
     if(dW){at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+dW);deltas.push(`忌惮 ${dW>0?'+':''}${dW}`)}
     const fk=emperorKey();state.relationships=state.relationships||{};
     const buffBefore=relSnapshotNum();
     const rel=state.relationships[fk];
     const curFavor=typeof rel==='object'?Number(rel.value)||0:Number(rel)||0;
-    const dF=tier==='great'?3:tier==='good'?1:tier==='fail'?-1:0;
+    const dF=paceDelta(tier==='great'?3:tier==='good'?1:tier==='fail'?-1:0);
     if(dF){
       state.relationships[fk]=Object.assign({},rel&&typeof rel==='object'?rel:{},{type:'宠爱',value:Math.max(0,curFavor+dF)});
       deltas.push(`宠爱 ${dF>0?'+':''}${dF}`);
       longBuffAfterGains(buffBefore);
     }
-    const silver=tier==='great'?(fest.scale==='大宴'?20:12):tier==='good'?(fest.scale==='大宴'?10:6):0;
+    const silver=paceDelta(tier==='great'?(fest.scale==='大宴'?20:12):tier==='good'?(fest.scale==='大宴'?10:6):0);
     if(silver){p.silver=(Number(p.silver)||0)+silver;deltas.push(`银两 +${silver}`)}
-    const pts=tier==='great'?3:tier==='good'?1:0;
+    const pts=paceDelta(tier==='great'?3:tier==='good'?1:0);
     if(pts){p.points=(Number(p.points)||0)+pts;deltas.push(`积分 +${pts}`)}
     if(tier==='fail'&&addPending(`节宴失手：${fest.name}上${pc?pc.name:k}没演好，席间议论未平`))deltas.push('席间议论未平');
     if(pc)deltas.push(`所献：${pc.name}（${pc.quality}）`);
@@ -6786,11 +6835,11 @@ const Game={
     const before=key?Number(sk[key])||0:0;
     const skillName=CR_SKILLNAME[pc.skill]||pc.skill;
     UI.closeSheet();
-    const gain=before<100?(1+Math.floor(Math.random()*2)):(Math.random()<0.55?1:0);
+    const gain=Math.min(SKILL_MAX-before,paceDelta(before<100?(1+Math.floor(Math.random()*2)):(Math.random()<0.55?1:0)));
     if(key)p.skills[key]=Math.min(SKILL_MAX,before+gain);
     const wisdomGain=key?recordWisdomPractice(state,pc.skill,before,p.skills[key]):0;
     const mBefore=Math.max(0,Math.min(100,Number(pc.mastery)||0));
-    const mGain=mBefore>=100?0:(mBefore>=85?2:6+Math.floor(Math.random()*5));
+    const mGain=Math.min(100-mBefore,paceDelta(mBefore>=100?0:(mBefore>=85?2:6+Math.floor(Math.random()*5))));
     pc.mastery=Math.min(100,mBefore+mGain);
     state.energy=Math.max(0,Math.round((state.energy??0)-cost));
     const label=PIECE_LABELS[pc.skill]||'曲目';
@@ -7105,7 +7154,7 @@ const Game={
     ensureXunBook();
     state.energy-=LIB_CLASSIC_COST;
     L.classicsRead.push(id);L.lastReadTurn=state.turn;
-    const gain=addWisdom(state,LIB_CLASSIC_WISDOM);
+    const gain=addWisdom(state,paceDelta(LIB_CLASSIC_WISDOM));
     logXunAction('阅览《'+book.name+'》');
     syncActionState();UI.updateStatusbar();UI.renderSheet('藏书阁',null,true);
     UI.actResult('研读 · '+book.name,book.desc,gain?[`慧心 +${gain}`]:[]);
@@ -7130,17 +7179,18 @@ const Game={
     let flavor,deltas;
     if(!key){ // 依书入门：蒙学3—5、进阶4—7、孤本5—8
       const lo=b.tier===1?3:b.tier===2?4:5,hi=b.tier===1?5:b.tier===2?7:8;
-      const val=lo+Math.floor(Math.random()*(hi-lo+1));
+      const val=paceDelta(lo+Math.floor(Math.random()*(hi-lo+1)));
       p.skills[skillName]=val;
       p.skillNotes=((p.skillNotes||'')+`${p.skillNotes?'；':''}${skillName}依${b.name}入门`).slice(0,120);
       flavor=`你伏案读${b.name}，从最浅的章法读起，读到月色移窗，心里渐渐有了谱。${skillName}算是入了门。`;
       deltas=[`${skillName} 入门 ${val}`];
       history.push({turn:state.turn,focus:`研读${b.name}`,choice:'',narrative:flavor,log:`${skillName} 入门 ${val}`});
     }else{ // ≥100 孤本：稳定 +1
-      p.skills[key]=Math.min(SKILL_MAX,v+1);
+      const gain=Math.min(SKILL_MAX-v,paceDelta(1));
+      p.skills[key]=v+gain;
       flavor=`你把${b.name}摊在案上，一字一句与自家功夫相印证。合上书时，${skillName}那层窗户纸，又薄了一分。`;
-      deltas=[`${skillName} +1（孤本研读）`];
-      history.push({turn:state.turn,focus:`研读${b.name}`,choice:'',narrative:flavor,log:`${skillName} +1`});
+      deltas=[`${skillName} +${gain}（孤本研读）`];
+      history.push({turn:state.turn,focus:`研读${b.name}`,choice:'',narrative:flavor,log:`${skillName} +${gain}`});
     }
     const wisdomGain=recordWisdomPractice(state,b.skill,v,p.skills[key||skillName]);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
@@ -7186,7 +7236,7 @@ const Game={
     stu.made=(Number(stu.made)||0)+1;
     const res=studioMake(state,{type,form:studioSel.form,paper:paper.id,energy:studioSel.energy,title:studioSel.title});
     addToInventory([res.item]);
-    const before=skill.value, gain=before<100?1:(Math.random()<0.4?1:0);
+    const before=skill.value, gain=Math.min(SKILL_MAX-before,paceDelta(before<100?1:(Math.random()<0.4?1:0)));
     if(gain>0){p.skills[skill.key]=Math.min(SKILL_MAX,before+gain)}
     res.wisdomGain=recordWisdomPractice(state,skill.key,before,p.skills[skill.key]);
     res.gain=gain;res.skillName=skill.key;res.silverCost=cost;
@@ -7333,7 +7383,7 @@ const Game={
       deltas=[`外貌 +${after-before}（${before} → ${after}）`];
     }else if(it.name==='益气丸'){
       if(qi>=base){toast('气血已足根基，此时进补无益，留着体虚时再用');return}
-      const after=Math.min(100,base,qi+5); // 气血仍以 100 为顶；根基可以超过 100，那是余量
+      const after=Math.min(100,base,qi+paceDelta(5)); // 气血仍以 100 为顶；根基可以超过 100，那是余量
       apply=()=>{at['体质']=after};
       flavor='温水送下一丸，药力缓缓化开，胸口的乏意退去几分。';
       deltas=[`气血 +${after-qi}（${qi} → ${after}，根基 ${base}）`];
@@ -7374,14 +7424,14 @@ const Game={
     if(emp){
       if(!rel||typeof rel!=='object')rel=rels[who]={type:'宠爱',value:0};
       before=Number.isFinite(Number(rel.value))?Number(rel.value):0;
-      after=Math.min(heqinFavorCap(state),before+1);
+      after=Math.min(heqinFavorCap(state),before+paceDelta(1));
       rel.value=after;rel.type=rel.type||'宠爱';
     }else{
       if(rel==null)rel=rels[who]={type:'好感',value:0};
       if(!rel||typeof rel!=='object'||typeof rel.value!=='number'||!Number.isFinite(rel.value)){
         toast('此人与你之间不是一枚结能说清的——换个人罢');return;
       }
-      before=rel.value;after=Math.min(100,before+2);rel.value=after;
+      before=rel.value;after=Math.min(100,before+paceDelta(2));
     }
     ensureXunBook();
     it.count=(Number(it.count)||0)-1;
@@ -7578,6 +7628,14 @@ const Game={
     reader.readAsText(file);input.value='';
   },
   /* 设置 */
+  setTimePace(on){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    state.fastPace=on===true;
+    if(safePoint?.state?.turn===state.turn)safePoint.state.fastPace=state.fastPace;
+    persistCurrent();
+    UI.renderSheet('设置');
+    toast(on?'快进已开启：从下个月起每月一旬':'已恢复通常流速');
+  },
   switchSetPane(p){setPane=p;UI.renderSheet('设置')},
   chooseBgm(v){ // 0=关闭；其余为曲目 id（一、二……按 BGM_TRACKS 顺序）
     const id=Number(v)||0,s=loadSettings();

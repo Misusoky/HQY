@@ -141,7 +141,7 @@ const UI={
     setTimeout(()=>card.scrollIntoView({behavior:'smooth',block:'start'}),60);
     return card;
   },
-  seal(){return `<div class="seal"><span>${esc(MONTHS[state.time.month]||'')}</span><span>${esc(state.time.xun||'')}</span></div>`},
+  seal(){return `<div class="seal"><span>${esc(MONTHS[state.time.month]||'')}</span><span>${esc(displayedXun(state.time))}</span></div>`},
   /* 强调字色：把已知专名（人物称谓/姓名、道具名）包进 <em>，正文、对话、面板共用 */
   nameTerms(){
     if(!state)return [];
@@ -451,7 +451,7 @@ const UI={
   gongFestivalHtml(fest){
     const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
     return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
-      <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +1'}</span></div>
+      <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
       ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
     </section>`;
   },
@@ -523,7 +523,7 @@ const UI={
     if(p){
       if(!p.confirmed)preg=`<div class="sheet-note">月信未至，晨起发闷；太医尚未请脉。</div>`;
       else{
-        const m=Math.max(1,Math.min(10,Number(p.month)||1)),left=Math.max(0,(Number(p.dueTurn)||state.turn)-state.turn);
+        const m=Math.max(1,Math.min(10,Number(p.month)||1)),left=pregnancyTimeLeft(state,p);
         const envy=Array.isArray(p.envy)&&p.envy.length?`<div class="sheet-note">六宫生嫉：${p.envy.slice(0,3).map(x=>esc(dispName(x))).join('、')}</div>`:'';
         preg=`<div class="meter m-cinnabar"><span class="meter-nm">孕期</span><span class="meter-track"><span class="meter-fill" style="width:${m*10}%"></span></span><span class="meter-v num">${m}/10</span></div><div class="itemrow"><span>胎象</span><span class="cnt">${esc(p.health||'平稳')}${p.doctor?` · ${esc(p.doctor)}请脉`:''} · 约${left}旬后临盆</span></div>${envy}`;
       }
@@ -1235,7 +1235,7 @@ const UI={
       ${classicsVisible.length?classicsVisible.map(book=>{
         const read=L.classicsRead.includes(book.id);
         return `<div class="librow"><span class="lr-name">${esc(book.name)} <span class="qbadge q-normal">${esc(book.category)}</span></span>
-          <span class="lr-state">${read?'已读':'阁内研读 · 慧心 +'+LIB_CLASSIC_WISDOM}</span>
+          <span class="lr-state">${read?'已读':'阁内研读 · 慧心 +'+paceDelta(LIB_CLASSIC_WISDOM)}</span>
           <span class="lr-act">${mini(read?'已读':`研读 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||readDone||energy<LIB_CLASSIC_COST)}</span>
           <span class="lr-desc">${esc(book.desc)}</span></div>`;
       }).join(''):'<div class="sheet-note">尚未翻见经史子集。</div>'}</details>`;
@@ -1404,7 +1404,7 @@ const UI={
     const rows=menu.dishes.map((d,i)=>{
       const lack=silver<d.cost;
       const dis=full||left<=0||lack;
-      const gain=mealGainOf(d,i);
+      const gain=paceDelta(mealGainOf(d,i));
       const after=Math.min(ENERGY_MAX,energy+gain);
       const tag=d.attr?`<span class="m-tag">${esc(d.attr==='体质'?'根基':d.attr)} +1</span>`:'';
       return `<button class="mealrow"${dis?' disabled':''} onclick="Game.eatDish(${i})">
@@ -2901,6 +2901,8 @@ const UI={
       <button class="${setPane==='音乐'?'on':''}" onclick="Game.switchSetPane('音乐')">音乐</button>
       <button onclick="location.reload()">回到主界面</button>
     </div>
+    ${state?`<div class="sec"><div class="setrow"><span class="sk">时间流速</span><select aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
+      <div class="sheet-note">快进时，行动的数值收益和损失 ×2；精力消耗、标价、物品件数和触发门槛不变。日历从下个月起切换。</div></div>`:''}
     ${setPane==='存档'?this.paneSaves():setPane==='音乐'?this.paneBgm():this.paneApi()}`;
   },
   paneBgm(){
