@@ -351,6 +351,36 @@
   </div>
 </div>
 
+<!-- 绣作：生成期间可走一小段针样，收针才揭晓成品。 -->
+<div class="restmodal" id="embroideryModal">
+  <section class="rm-card stitch-card" role="dialog" aria-modal="true" aria-labelledby="embroideryTitle">
+    <header class="stitch-head">
+      <div><p>手作 · 绣作</p><h2 id="embroideryTitle">绣绷走针</h2></div>
+      <span id="embroideryPattern" class="stitch-pattern"></span>
+    </header>
+    <div class="stitch-frame">
+      <svg viewBox="0 0 320 186" aria-label="从金点沿虚线绣下去" role="img">
+        <path id="embroideryGuide" class="stitch-guide"/>
+        <circle id="embroideryStart" class="stitch-start" r="4"/>
+        <path id="embroideryInk" class="stitch-thread"/>
+        <path id="embroideryGlint" class="stitch-glint"/>
+        <g id="embroideryNeedle" style="visibility:hidden">
+          <path d="M0 0 18 -27 Q20 -30 22 -29 Q24 -28 22 -25 Z" class="stitch-needle"/>
+          <path d="m19 -27 1 -1" class="stitch-eye"/>
+          <path d="M21 -27 Q29 -31 32 -38" class="stitch-tail"/>
+        </g>
+      </svg>
+    </div>
+    <div class="stitch-progress"><progress max="100" value="0" aria-label="走针进度"></progress><span class="num" id="embroideryPercent">0%</span></div>
+    <p class="stitch-hint" id="embroideryHint"></p>
+    <p class="stitch-status" id="embroideryStatus" role="status"></p>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="embroideryReset">重走</button>
+      <button type="button" class="btn btn-primary btn-paper" id="embroideryDone">收针</button>
+    </div>
+  </section>
+</div>
+
 <!-- 生成中弹窗：任何发起处原地 loading，覆盖全屏（含对话界面） -->
 <div class="restmodal" id="busyModal">
   <div class="rm-card" style="text-align:center">
@@ -377,6 +407,7 @@
 <script src="js/sfx.js"></script>
 <script src="js/model.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/embroidery.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

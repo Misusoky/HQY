@@ -9894,6 +9894,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
     materials:data.materials.map(m=>m.name+'×'+m.count),
     energy:energyCost,
     ...(discount?{needleworkSaved:discount}:{}),
+    ...(parsed.stitchPenalty?{stitchPenalty:true}:{}),
     maker:(s.protagonist&&s.protagonist.name)||'',
     madeAt:fmtTime(),
     matValue:worth.matValue,labor:worth.labor,craftValue:worth.value
@@ -10038,7 +10039,16 @@ function applyCraftRecovery(id,s=state){
   return after-before;
 }
 
-async function craftMake(input){ // 公开入口：失败不扣料、不扣精力
+function embroideryQuality(data, result, skill=craftSkillValue('绣')){
+  const average=data.materials.reduce((n,m)=>n+m.tier,0)/data.materials.length;
+  const score=Math.min(100,skill)*.55 + (data.energy-CRAFT_ENERGY_MIN)*.55 +
+    (average-1)*8 + Math.min(6,(data.materials.length-1)*2);
+  const earned=[12,34,56,82].filter(floor=>score>=floor).length;
+  const cap=skill>=80?4:skill>=50?3:skill>=20?2:1;
+  const penalty=result?.penalty===1?1:0;
+  return CRAFT_QUALITY[Math.max(0,Math.min(cap,earned)-penalty)];
+}
+async function craftMake(input,stitches=null){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
   const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
   const v=craftValidate(input);
@@ -10046,14 +10056,23 @@ async function craftMake(input){ // 公开入口：失败不扣料、不扣精�
   const data=v.data;
   const payload=craftBuildPayload(data);
   const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
+  const isStitching=!!stitches&&data.materials[0].kind==='绣';
+  const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':CRAFT_SYSTEM;
   const raw=await callModel(userMsg,{
-    messages:[{role:'system',content:CRAFT_SYSTEM},{role:'user',content:userMsg}],
+    messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
     maxTokens:700,
     expect:'craft'
   });
   if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
+  if(isStitching){
+    stitches.modelReady?.();
+    const result=await stitches.result;
+    if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
+    parsed.quality=embroideryQuality(data,result);
+    parsed.stitchPenalty=result?.penalty===1;
+  }
   return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials),s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用

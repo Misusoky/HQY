@@ -6529,22 +6529,29 @@ const Game={
     UI.renderSheet('手作结果');
   },
   async craftRun(input){
-    if(!state||!state.protagonist)return;
+    if(!state||!state.protagonist||phase!=='FOCUS_SELECT')return;
+    const validated=Craft.validate(input);
+    if(!validated.ok){toast(validated.errors[0]||'手作条件不足',3200);this.openCraft(false);return}
     ensureXunBook(); // 先记本旬起点，旬末小结才看得到扣料
     UI.closeSheet();
     phase='RESOLVING';
     lastRequest={type:'craft',input};
-    UI.showBusy('手作中','正在裁料、起针、调香或合药……',true);
+    let stitches;
+    const sewing=validated.data.materials[0].kind==='绣';
     try{
-      const item=await Craft.make(input);
-      UI.hideBusy();
+      if(sewing)stitches=Embroidery.open();
+      else UI.showBusy('手作中','正在裁料、调香或合药……',true);
+      const item=await Craft.make(input,stitches);
+      if(stitches)stitches.close();
+      else UI.hideBusy();
       craftResult=item;
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
       UI.openSheet('手作结果');
     }catch(e){
-      UI.hideBusy();
+      if(stitches)stitches.close();
+      else UI.hideBusy();
       phase='FOCUS_SELECT';
       if(e&&e.name==='AbortError')return;
       if(e&&e.craftErrors){toast(e.craftErrors[0]||'手作条件不足',3200);this.openCraft(false);return}

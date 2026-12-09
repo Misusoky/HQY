@@ -1512,6 +1512,7 @@ const UI={
         <div class="cr-name">${esc(it.name)} <span class="qbadge ${q}">${esc(it.quality)}</span></div>
         <div class="cr-tags">${traits}<span class="tag">${esc(it.category||'手作')}</span></div>
         <div class="cr-desc">${esc(it.description||'')}</div>
+        ${it.stitchPenalty?'<div class="sheet-note">走针少了些火候，品质降一档（最低为粗陋）。</div>':''}
         <div class="cr-effect"><b>效用</b>　${esc(craftEffectDescription(it))}</div>
         <div class="itemrow"><span>耗料</span><span class="cnt">${esc((it.materials||[]).join('、'))}</span></div>
         <div class="itemrow"><span>耗精力</span><span class="cnt num">${esc(it.energy??'—')}${it.needleworkSaved?' · 针线相助省 '+esc(it.needleworkSaved)+' 点':''}</span></div>
