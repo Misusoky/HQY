@@ -1297,7 +1297,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 .restmodal.on>.rm-card{transform:none}
 .sheet{
-  transform:translateY(28px);
+  transform:translateY(105%);
   transition:opacity var(--popup-duration) var(--popup-ease),
     transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
 }
@@ -1345,7 +1345,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 @media(prefers-reduced-motion:reduce){
   :root{--popup-in:0s;--popup-out:0s}
-  :is(.toast,.deltas){transition:none}
+  .sheet,.restmodal,.restmodal>.rm-card,.scrim,.guide-tip,.guide-spotlight,.chat-opts .miao-panel,.rules-dialog,.rules-dialog::backdrop,.toast,.deltas{transition:none!important}
 }
 
 @supports not ((transition-behavior:allow-discrete) and (overlay:auto)){
