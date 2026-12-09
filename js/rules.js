@@ -1722,7 +1722,7 @@ function schemeHostReluctant(s,who){
   const rel=links[who]??links[n.name]??links[n.realName];
   const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
   if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
-  if(rel?.type==='好感'&&Number(rel.value)>=30&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
+  if(rel?.type==='好感'&&Number(rel.value)>=BOND_GATE.deescalate&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
   const gap=rankScoreOf(me.rank)-rankScoreOf(rank),fear=Number(me.attributes?.['忌惮'])||0;
   const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
     (f.leader===who||(f.members||[]).some(v=>v===who||v===n.name||v===n.realName))&&Number(f.power)>=50);
@@ -2851,7 +2851,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
       if(!/一系$/.test(f.name))f.name=who+'一系';
       const v=factionRelValue(who,s);
       if(!f.goal)f.goal='争宠固位';
-      if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
       f.attitude=factionAttitudeFrom(v,f.stance);
       f.power=factionPowerOf(f,s);
     }
@@ -2860,7 +2860,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
     for(const f of out){
       f.power=factionPowerOf(f,s);
       const v=factionRelValue(f.leader,s);
-      if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=50?'主和':'观望');
+      if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
       if(v!=null&&f.attitude!=='敌对')f.attitude=factionAttitudeFrom(v,f.stance);
     }
     s.factionFix1=true;
@@ -2872,8 +2872,8 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
 function factionAttitudeFrom(v,stance){ // 只按交情与立场排座次；真动作另由 factionHostileEvidence 校正
   if(v==null)return '观望';
   if(v<=-20)return '敌对';
-  if(v>=70)return '盟友';
-  if(v>=50)return '拉拢';
+  if(v>=BOND_GATE.factionAlliance)return '盟友';
+  if(v>=BOND_GATE.factionOutreach)return '拉拢';
   return stance==='强硬'?'压制':'观望';
 }
 function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：以剧情账、派系这一步与暗流账为准，不认口头态度
@@ -2910,15 +2910,17 @@ function recalcFactionAttitude(f){ // 态度看领袖亲疏，也看这一系最
   if(f.supplyTruce){f.attitude='观望';return f.attitude}
   const t=relTier(f.leader);
   const ev=factionHostileEvidence(f);
+  const close=t.value!=null&&t.value>=BOND_GATE.factionOutreach&&(t.meets==null||t.meets>=4);
+  const ally=t.value!=null&&t.value>=BOND_GATE.factionAlliance&&(t.meets==null||t.meets>=6);
   if(t.key==='feud'||ev.near>=2||ev.mid>=3){f.attitude='敌对';return f.attitude}
   if(ev.near>=1){if(f.attitude!=='敌对')f.attitude='压制';return f.attitude} // 四旬内动过手：不是观望
   if(f.attitude==='敌对'){
-    if(t.key==='close'||t.key==='ally')f.attitude='压制'; // 亲厚起来才能松一档
+    if(close)f.attitude='压制'; // 亲厚起来才能松一档
     return f.attitude;
   }
-  if(t.key==='ally'){f.attitude='盟友';return f.attitude} // 知己交情：这一系会主动替你办事
+  if(ally){f.attitude='盟友';return f.attitude} // 知己交情：这一系会主动替你办事
   if(f.stance==='强硬'&&(t.key==='new'||t.key==='cold')){f.attitude='压制';return f.attitude}
-  if(t.key==='close'){f.attitude='拉拢';return f.attitude}
+  if(close){f.attitude='拉拢';return f.attitude}
   if(f.attitude==='压制')f.attitude='观望'; // 安静过六旬、也没别的由头，才回落
   return f.attitude;
 }
@@ -3029,6 +3031,12 @@ ${rows}${off}
    两派之间自己起一场，主控在「传闻」里看到、可插手助一方：帮助大幅加其好感、减对立派好感。
    忌惮与好感都到位时，自动自立一系或加入某系。 */
 
+// 正向玩法门槛与关系称呼分开：先解锁行事，不改宫谱对亲疏的描述。
+const BOND_GATE=Object.freeze({
+  skills:20, factionJoin:40, factionFound:40, destinyAlly:45, destinyGoodwill:40,
+  factionOutreach:40, factionAlliance:60,
+  deescalate:20, sharedFriend:35, trustedPhysician:15, brother:55
+});
 const FACTION_RIVALRY_GAP=3; // 两场派系互斗至少隔几旬
 const INTERVENE_ENERGY=15;   // 插手派系争斗的精力消耗
 const FACTION_RIVALRY_CAUSES=[
@@ -3107,16 +3115,16 @@ function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／�
   if(!state||factionInvitationReplyPending(state))return null; // 已承诺亲自答复，等玩家表态。
   const me=state.protagonist;if(!me)return null;
   if(protagonistFactionOf(state))return null;
-  for(const f of (state.factions||[])){ // 1. 自动加入：与某派系关系值≥50，且位份不高于其领袖
+  for(const f of (state.factions||[])){ // 1. 自动加入：过派系关系门槛，且位份不高于其领袖
     if(!f||f.defunct||f.player)continue;
     if(f.leader===me.name)continue;
     const mix=factionRelMix(f);
-    if(mix==null||mix<50)continue;
+    if(mix==null||mix<BOND_GATE.factionJoin)continue;
     if(joinFaction(f))return {kind:'join',f};
   }
-  const fear=Number((me.attributes||{})['忌惮'])||0; // 2. 自动自立：忌惮>50，且有一个未入系的妃嫔好感到 50+
+  const fear=Number((me.attributes||{})['忌惮'])||0; // 2. 自动自立：忌惮>50，且有一个未入系的妃嫔达到自立所需好感
   if(fear>50){
-    const pal=unaffiliatedConsortWith(state,50);
+    const pal=unaffiliatedConsortWith(state,BOND_GATE.factionFound);
     if(pal){const r=foundAutoFaction(pal);if(r.ok)return {kind:'found',f:r.f}}
   }
   return null;
@@ -3228,11 +3236,11 @@ function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能
 function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
-function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return Number.isFinite(v)&&v>=60&&rk>=minRank}).length}
+function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return r?.type!=='仇恨'&&Number.isFinite(v)&&v>=BOND_GATE.destinyAlly&&rk>=minRank}).length}
 function mlSkillCount(s,min){const sk=((s||{}).protagonist||{}).skills||{};return Object.values(sk).filter(v=>Number(v)>=min).length}
 function mlSpread(s){const vs=ATTR3.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
 function mlHateCount(s,min){const rels=(s||{}).relationships||{};return Object.keys(rels).filter(w=>{const r=rels[w];return r&&typeof r==='object'&&r.type==='仇恨'&&Number(r.value)>=min}).length}
-function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
+function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(r?.type==='仇恨'||!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
    “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
 const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
@@ -3406,7 +3414,7 @@ const MAIN_LINES={
               twist:'一场雨、一次份例差错、一个偷懒的下人'}},
       {title:'结善',
        goal:'不求人人喜欢你，只求没有人非踩你一脚不可。',
-       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,50),disp:(have,need)=>'好感至少 50 的妃嫔：现有 '+have+' 人／要求 '+need+' 人'},
+       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,BOND_GATE.destinyGoodwill),disp:(have,need)=>`好感至少 ${BOND_GATE.destinyGoodwill} 的妃嫔：现有 ${have} 人／要求 ${need} 人`},
              {label:'结怨',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,40),
               disp:(have)=>`仇恨≥40 的人 ${have}（须为 0）`}],
        beat:{id:'grudge',text:'主动化解一次小怨：赔礼、递梯子、或把话说开'},
@@ -3459,7 +3467,8 @@ const MAIN_LINES={
        goal:'一个人杀不完六宫。得有一系人替你看着、替你办、替你顶。',
        reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
               disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
-             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人'},
+             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人',
+              disp:(have,need)=>`从五品及以上、好感 ≥${BOND_GATE.destinyAlly} 的妃嫔 ${have}/${need} 人`},
              {label:'忌惮',need:50,get:s=>mlAttr(s,'忌惮')}],
        beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
        slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
@@ -5817,7 +5826,7 @@ function hospitalReview(title){
 function hospitalCaseOptions(){
   const sk=state.protagonist.skills||{};
   const trained=Number(sk[skillKeyIn(sk,'医术')])>=20;
-  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=20);
+  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=BOND_GATE.trustedPhysician);
   return {
     archive:{...HOSPITAL_CASE.routes.archive,wait:trained?0:1},
     witness:{...HOSPITAL_CASE.routes.witness,wait:physician?0:1,physician}
@@ -6529,7 +6538,7 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   const pends=matchPending([id,name]);
   if(leads.length||pends.length)return {kind:'stake',text:`与你同在一件事上：${leads.length?leads[0].title:pendText(pends[0])}`,weight:1.2};
   if(tier.key==='familiar'){
-    const friend=Object.keys(a?.ties||{}).find(who=>a.ties[who]>=8&&(relValueOf(who)||0)>=45);
+    const friend=Object.keys(a?.ties||{}).find(who=>a.ties[who]>=8&&(relValueOf(who)||0)>=BOND_GATE.sharedFriend);
     if(friend)return {kind:'friend',text:`她与${dispName(friend)}有来往，知道你也与那边相熟，特来坐坐`,weight:1.05};
   }
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
@@ -6651,10 +6660,10 @@ function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物
 const ART_SKILLS=['琴','棋','书','画','歌','舞','女红','医术','莳花','香道']; // 可在才艺修习／节宴献艺里用的十艺
 const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪']; // 骑射只在马球场练；烹饪只在小厨房下厨
 const HORSE_WATCH_COST=10, HORSE_TRAIN_COST=20;
-const SKILL_INTEL_BOND=30;  // 好感达到此数，自然知晓对方才艺
-const SKILL_TEACH_BOND=30;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）
+const SKILL_INTEL_BOND=BOND_GATE.skills;  // 好感达到此数，自然知晓对方才艺
+const SKILL_TEACH_BOND=BOND_GATE.skills;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）
 const SKILL_TEACH_MIN=50;   // 对方此艺须高于此数，方可为人师
-const SKILL_PRACTICE_BOND=30; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
+const SKILL_PRACTICE_BOND=BOND_GATE.skills; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
 const SKILL_PRACTICE_MIN=30;  // 陪练者此艺的最低门槛
 function skillKeyIn(sk,k){return Object.keys(sk||{}).find(x=>x.indexOf(k)>-1)}
 function skillPoolKeyOf(name){ // 显示名（琴艺／歌艺…）折回才艺池的单字键
@@ -6935,7 +6944,7 @@ function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙�
   if(Math.random()>=p)return 0;
   return t+(v<130&&Math.random()<0.35?1:0);
 }
-function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感≥30、此艺高于主控且不低于30；取最合适的一人
+function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感过门槛、此艺高于主控且不低于30；取最合适的一人
   const ps=state&&state.protagonist&&state.protagonist.skills?state.protagonist.skills:{};
   const pk=skillKeyIn(ps,k),pv=pk?Number(ps[pk])||0:0;
   const skillName=CR_SKILLNAME[k]||k;
@@ -7902,7 +7911,7 @@ function heqinFinaleStatus(s=state){
   const unlocked=MAIN_LINE_IDS.every(id=>completed.includes(id));
   const favor=mlFavor(s);
   return {completed,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
-    ready:unlocked&&favor>100&&brother>60&&contact&&!!item&&!s.heqinFinale};
+    ready:unlocked&&favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
 function initFamilyHouse(s){
   if(s?.openingRoute?.id==='heqin'){prepareHeqinFamily(s);return}
@@ -7960,7 +7969,7 @@ function familyMailBlocked(via,request){
     if(!heqinCourier())return '须有一位忠诚至少 40 的贴身侍女，才能托人私递。';
     if(h.mail.some(m=>m.heqin&&!m.arrived&&!m.rejected))return '上一封密信尚未回，不再递第二封。';
     if(h.mail.some(m=>m.heqin&&m.sent===(state.turn||0)))return '本旬已递过一封密信。';
-    if(request==='gift'&&h.people[0].affection<=60)return '与兄长的好感超过 60 后，才可提这一桩请托。';
+    if(request==='gift'&&h.people[0].affection<=BOND_GATE.brother)return `与兄长的好感超过 ${BOND_GATE.brother} 后，才可提这一桩请托。`;
     if(request==='gift'&&h.relicSent)return '兄长已捎来这一件东西。';
     return '';
   }
@@ -10710,7 +10719,7 @@ function buildOpeningWorld(proto){
       text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
-      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 30 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
+      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
       unlock:[]}
   ];
 

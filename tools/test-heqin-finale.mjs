@@ -47,7 +47,7 @@ test('按旬收到真实密信才涨兄长好感，成功请托只给一件，�
     var ticket=(request='letter')=>({heqin:true,courier:fakeMate,contact:0,via:'secret',request,sent:state.turn,due:state.turn+1});
   `);
   assert.equal(run("heqinCourier()===fakeMate"),true);
-  assert.match(run("familyMailBlocked('secret','gift')"),/超过 60/);
+  assert.match(run("familyMailBlocked('secret','gift')"),/超过 55/);
   run("for(let i=0;i<4;i++){h.mail.push(ticket());state.turn++;tickFamilyHouse();tickFamilyHouse()}");
   assert.equal(run("h.people[0].affection"),62);
   assert.equal(run("heqinFinaleStatus().contact"),true);
@@ -60,11 +60,11 @@ test('按旬收到真实密信才涨兄长好感，成功请托只给一件，�
   assert.match(run("familyMailBlocked('secret','letter')"),/败露/);
 });
 
-test('收束严格校验三路、100/60 边界、通信、库存和当前夜召，且只结算一次',()=>{
+test('收束严格校验三路、100/55 边界、通信、库存和当前夜召，且只结算一次',()=>{
   const run=game();
   run(`state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';
     state.turn=25;startMainLine('tong',true);state.mainLine.finished=true;
-    var h=state.familyHouse;h.people[0].affection=60;h.lastSecretReply=18;
+    var h=state.familyHouse;h.people[0].affection=55;h.lastSecretReply=18;
     var emp=emperorRelKeyIn(state);state.relationships[emp].value=100;
     var item={name:HEQIN_SECRET_ITEM,heqinRelic:true,count:2};state.inventory.push(item)`);
   assert.equal(run("heqinFinaleStatus().unlocked"),false);
@@ -73,11 +73,11 @@ test('收束严格校验三路、100/60 边界、通信、库存和当前夜召�
   assert.equal(run("heqinFinaleStatus().completed.sort().join()"),'an,fan,tong');
   assert.match(run("UI.sheetDestiny()"),/帝宠 &gt;100/);
   assert.equal(run("heqinFinaleStatus().contact"),false);
-  run("h.lastSecretReply=19;h.people[0].affection=61;");
+  run("h.lastSecretReply=19;h.people[0].affection=56;");
   assert.equal(run("heqinFinaleStatus().ready"),false);
-  run("state.relationships[emp].value=101;h.people[0].affection=60;");
+  run("state.relationships[emp].value=101;h.people[0].affection=55;");
   assert.equal(run("heqinFinaleStatus().ready"),false);
-  run("h.people[0].affection=61;");
+  run("h.people[0].affection=56;");
   assert.equal(run("heqinFinaleStatus().ready"),true);
   run("$('#dawnModal').classList.add('on');Game._chamberReport={kind:'me',turn:24}");
   assert.equal(run("Game.resolveHeqinFinale()"),false);

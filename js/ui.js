@@ -780,7 +780,7 @@ const UI={
       ${MAIN_LINE_IDS.map(id=>row(MAIN_LINES[id].name,data.completed.includes(id)?'已圆满':'未圆满')).join('')}
       ${next}
       ${!data.unlocked?'<div class="sheet-note">三条命途都圆满后解锁；圆满一条后可接下一条，已完成的不清零。</div>':
-        row('帝宠 >100',String(data.favor))+row('兄长好感 >60',String(data.brother))+
+        row('帝宠 >100',String(data.favor))+row('兄长好感 >'+BOND_GATE.brother,String(data.brother))+
         row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
         row('致命道具',data.item?'已在行囊':'尚未取得')+
         '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
@@ -2800,9 +2800,9 @@ const UI={
     return `<div class="sec"><div class="sec-cap">对你的关系值</div>
       <div class="sheet-note" style="line-height:1.9">以「首领好感 ×0.6 ＋ 相识成员平均好感 ×0.4」折算，再按这一系近期真对你动过手的次数往下压：近四旬每次 −18，更早每次 −4。</div></div>
     <div class="sec"><div class="sec-cap">自动入系</div>
-      <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥50，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
+      <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥${BOND_GATE.factionJoin}，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
     <div class="sec"><div class="sec-cap">自动自立</div>
-      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥50，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
+      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
       <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
