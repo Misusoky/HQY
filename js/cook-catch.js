@@ -4,6 +4,7 @@ const CookCatch=(()=>{
   const names='燕麦 红豆 荸荠 丝瓜 芋头 石榴 柿子 新豆苗 粳米 糯米 白面 鸡蛋 鸡脯 鲜鱼 羊肉 乳鸽 冬笋 鲜藕 山药 青菜 菌子 豆腐 莲子 红枣 栗子 姜 椒 盐 酱 醋 蜂蜜 干桂花 干茉莉 荷花瓣 白菊 忍冬 黄酒'.split(' ');
   const indexes=new Map(names.map((n,i)=>[n,i]));
   const lanes=[.18,.39,.61,.82];
+  let exitTimer=0;
   const potMin=.16,potMax=.84,fallMs=1740,pauseMs=255;
   function shuffled(list,rng){
     const out=list.slice();
@@ -67,7 +68,11 @@ const CookCatch=(()=>{
       if(closed)return;
       closed=true;stop();controls.abort();
       if(modal.contains(document.activeElement))document.activeElement.blur();
-      modal.classList.replace('on','catch-leaving');modal.setAttribute('aria-hidden','true');
+      modal.classList.remove('on');modal.setAttribute('aria-hidden','true');
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        modal.classList.add('catch-leaving');
+        exitTimer=setTimeout(()=>modal.classList.remove('catch-leaving'),340);
+      }
       if(cancelled){settle(false);request.abort();}
       if(from?.isConnected&&from.getClientRects().length)from.focus({preventScroll:true});
     }
@@ -168,7 +173,7 @@ const CookCatch=(()=>{
         e.preventDefault();options[current<0?(e.shiftKey?options.length-1:0):(current+(e.shiftKey?-1:1)+options.length)%options.length].focus();
       }
     });
-    modal.classList.remove('catch-leaving');modal.setAttribute('aria-hidden','false');modal.classList.add('on');
+    clearTimeout(exitTimer);modal.classList.remove('catch-leaving');modal.setAttribute('aria-hidden','false');modal.classList.add('on');
     title.focus({preventScroll:true});
     return {result,signal:request.signal,close:dispose};
   }
