@@ -3569,7 +3569,7 @@ function statDeltaList(b){
     const v=rels[who],n=relNumOf(who);
     if(n==null||n===b.rels[who])continue;
     const type=(v&&typeof v==='object'&&v.type)||'好感';
-    out.push(`${who} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
+    out.push(`${dispName(who)} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
   }
   const dS=(Number(p.silver)||0)-b.silver,dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
   if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
@@ -3765,6 +3765,7 @@ function dialogueGiftStock(text){
     const cloth=/素缎/.test(name)?'素缎':/罗缎/.test(name)?'罗缎':'素绢';
     return {name:'上等'+cloth,mat:true,matKind:'绣',matTier:2,matTags:['布帛'],usable:false};
   }
+  if(/^(?:好)?木片$/.test(name))return {name:'木片',mat:false,kind:'剧情',usable:false};
   if(/^(?:碎绢|碎绢头|碎绢片|碎绢料)$/.test(name))return {name:'碎绢',mat:true,matKind:'绣',matTier:1,matTags:['布帛'],usable:false};
   // 普通可采买之物；不凭对话复制作品、剧情钥匙、数值道具或稀有材料。
   if(CRAFT_RESTOCK_POOL.includes(name))return {name,mat:true,usable:false};
@@ -3800,6 +3801,7 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null){
   return (review?'\n【收场必做：整场待办审查】逐条看下附的全部实况，再对照现有待办。必须返回顶层 taskUpdates 数组；没有变化明确填 []。比较起初的意向和最后的实际进度，已登记只更新或办结，最后撤回的承诺不要重新登记；只引用已发生的原文，不能引用你接下来写的收场辞。寒暄':
     '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄')+ '、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（普通轮最多两条；收场最多八条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
     '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
+    '已经当面收下的礼物不新增待办。对方收礼后说回头另送主控一件东西，是等对方送来的新礼约，不能反写成主控要再送一次。回礼物件引用送礼人原话。' +
     '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、实际商议让 NPC 退系或转投主控沿用专门结算。不要用这个字段修改任何数值。'+
     (review?'\n【主控答复入系邀请】NPC 当面邀主控入系，主控亲口承诺稍后给答复，且直到散场仍未答复或撤回，必须在 taskUpdates 只记一条 {op:"add",kind:"faction-invitation-reply",topic:"答复某人入系邀请",npc:"邀请者的在册称谓",actor:"player",next:"亲自答复入系邀请",source:"player",quote:"主控承诺回话的完整原话"}。即使承诺在开头、末几轮在闲聊也要找出来。「容我考虑」只有犹豫；「过几天我自会给姐姐一个准信」是承诺回话。没承诺、当场已答复或最后作罢则不记。保留原话中的日数，省略 wait。不能把答复承诺当成接受邀请，不改派系成员，不另写 statePatch.pending、todo 或新剧情。':'')+
     (review?'整场实况（按时序）：'+JSON.stringify(review):storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
@@ -3848,6 +3850,13 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc)))continue;
       if((s.openingRoute?.letterRulesSubmitted||heqinSecret(s))&&heqinCharterTask({t:topic,next},s))continue;
       if(!invitation&&/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
+      const giftTask=/送|赠|回礼|收礼/.test(topic+' '+next);
+      // 即时赠礼已办妥；NPC 的实际回礼必须走 receive 礼约，不能把台词记成玩家的活。
+      if(giftTask&&v.gift==null&&(
+        /已收下|无需再送|不必再送|已经送到|已送达/.test(next)||
+        actor==='player'&&proof.type==='say'&&DIALOGUE_GIFT_FUTURE.test(proof.quote)&&DIALOGUE_GIFT_VERB.test(proof.quote)||
+        (ctx?.gifts||[]).some(g=>g.kind==='gift'&&g.removed&&g.who===npc&&
+          (topic.includes(g.name)||next.includes(g.name)))))continue;
       if(!topic||!next||!actor||!npc||!Object.hasOwn(s.npcs||{},npc)||!said.has(npc)||
         proof.who&&proof.who!==npc||proof.type==='narr'||
         /^(?:再议|等等|另议|回头再说|之后再看)$/.test(next))continue;
@@ -4163,7 +4172,7 @@ function dialogueGiftBackfill(s,ctx,rows){
   const namedOthers=Object.keys(s.npcs||{}).filter(id=>id!==npc).flatMap(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName])
     .filter(n=>typeof n==='string'&&n.length>=2);
   const choices=giving=>[...new Set(giving?(s.inventory||[]).filter(giftAllowed).map(it=>it.name):
-    [...CRAFT_RESTOCK_POOL,'碎绢','素绢','素缎','罗缎','好布','好绢','好料子','上等布料'])]
+    [...CRAFT_RESTOCK_POOL,'碎绢','素绢','素缎','罗缎','好布','好绢','好料子','上等布料','好木片','木片'])]
     .filter(n=>n.length>=2&&n.length<=46).sort((a,b)=>b.length-a.length);
   const plain=t=>String(t||'').replace(/（[^）]*）|\([^)]*\)/g,'').trim();
   const sentences=t=>plain(t).match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[];
@@ -4262,8 +4271,9 @@ function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
     if(at<0||lines.slice(at+1).some((l,k)=>from(k+at+1)&&
       /不用送|不必送|不必给|不送了|不给了|作罢|算了|改送|收回|不作数|已收下|已送你/.test(l.text)))continue;
     if((scene.gifts||[]).some(g=>g.removed&&g.who===id&&g.name===item))continue;
-    if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&x.dialogueGift.item===item))continue;
     const stock=giving?null:dialogueGiftStock(item);
+    if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&
+      (x.dialogueGift.item===item||stock&&dialogueGiftStock(x.dialogueGift.item)?.name===stock.name)))continue;
     if(!giving&&!stock)continue;
     if((s.dialogueTaskClosed||[]).some(x=>x.turn===turn&&x.npc===id&&x.topic==='等'+npcLifeName(id,s)+'送来 · '+item))continue;
     if(giving&&/剧毒|信物|御赐|禁物|当票/.test(item))continue;
