@@ -196,3 +196,15 @@ test('妙言慢回包不盖住手写内容，切轮后不落进下一轮，格�
   assert.equal(get('#chatInput').value,'我正在写的新内容');
   assert.equal(get('#chatMiaoRetry').disabled,false);
 });
+
+test('同一轮可保留旧候选，换轮须重新取证；单独筛选不写回对话',()=>{
+  const {run}=fixture();
+  run(`sceneCtx.lines=[];
+    const candidate={text:'娘娘可愿看看这幅新画？'};
+    sceneCtx.lastOptions=[candidate];
+    sceneCtx.optionFrame=sceneReplyFrame(sceneCtx);`);
+  assert.equal(run('filterSceneReplies([candidate],state,sceneCtx,sceneReplyFrame(sceneCtx)).length'),1);
+  run('sceneCtx.round++');
+  assert.equal(run('filterSceneReplies([candidate],state,sceneCtx,sceneReplyFrame(sceneCtx)).length'),0);
+  assert.equal(run('sceneCtx.lastOptions[0]===candidate'),true);
+});

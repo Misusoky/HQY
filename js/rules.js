@@ -5322,6 +5322,34 @@ function sceneReplyFrame(scene){
   const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
   return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
 }
+// 兼容旧模型给出的接话候选。只筛选数据，不渲染按钮或写回对话。
+function filterSceneReplies(options,state,scene,frame){
+  const evidence=sceneReplyEvidence(state,scene);
+  const kept=new Set(scene?.optionFrame===frame?(scene.lastOptions||[]).map(o=>timelineTextKey(o.text)):[]);
+  const spoken=new Set((scene?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
+  const list=[],intents=new Set();
+  // 只筛模型返回的本轮接话；无有效项时留输入框和模型补写，不合成玩家台词。
+  for(const infer of [false,true])for(const row of options||[]){
+    if(list.length===2)break;
+    const raw=typeof row==='string'?row:row?.text;
+    if(typeof raw!=='string')continue;
+    const text=raw.trim().replace(/\s+/g,' ');
+    if(!text||Array.from(text).length>SCENE_REPLY_MAX_CHARS)continue;
+    let o=typeof row==='string'?{text}:{...row,text};
+    const key=timelineTextKey(text);
+    const intent=sceneReplyIntent(o,false);
+    if(!trimDialogueFiller(text)||!sceneReplyFitsAudience(text,state,scene?.who)||sceneRecipientQuestionIsEmpty(text,evidence)||intent==='stall'||(intent&&intents.has(intent)))continue;
+    if(!key||spoken.has(key)||list.some(x=>timelineTextKey(x.text)===key||(o.stance&&x.stance===o.stance&&!intent&&!sceneReplyIntent(x,false))))continue;
+    // 真正共用的话头可以补证，但不修改模型原句、不降级为放行传闻。
+    if(!kept.has(key)&&!groundedSceneReply(o,evidence,true)){
+      if(!infer)continue;
+      o=inferSceneReplyEvidence(o,evidence,state,scene?.who);
+      if(!o)continue;
+    }
+    list.push(o);if(intent)intents.add(intent);
+  }
+  return list;
+}
 function sceneReplyIntent(option,reading=false){
   const text=typeof option==='string'?option:option?.text||'';
   const t=timelineTextKey(text);
