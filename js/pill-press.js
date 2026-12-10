@@ -1,18 +1,26 @@
 /* 合模压丸：两次松手都落在标记内才放行成品。 */
 const PillPress=(()=>{
-  const duration=1600,low=.50,high=.74,target=2;
+  const duration=1600,target=2,starts=[34,42,50,58,66],width=24;
+  function nextZone(previous=null,rng=Math.random){
+    const choices=starts.filter(start=>start!==previous?.start);
+    const start=choices[Math.floor(rng()*choices.length)];
+    return {start,low:start/100,high:(start+width)/100};
+  }
   const level=ms=>Math.max(0,Math.min(1,ms/duration));
-  const judge=p=>p<low?'soft':p>high?'hard':'ok';
+  const judge=(p,zone)=>p<zone.low?'soft':p>zone.high?'hard':'ok';
   function open(){
     const get=id=>document.getElementById('pill'+id);
     const modal=get('Modal'),title=get('Title'),hold=get('Hold'),status=get('Status'),
       retry=get('Retry'),cancel=get('Cancel'),fill=get('Fill'),mold=get('Mold'),dots=get('Dots');
-    modal.style.setProperty('--pill-low',Math.round(low*100)+'%');
-    modal.style.setProperty('--pill-high',Math.round(high*100)+'%');
     const before=document.activeElement,events=new AbortController(),request=new AbortController();
-    let settled=false,closed=false,failed=false,active=null,frame=0,made=0,resolve;
+    let settled=false,closed=false,failed=false,active=null,frame=0,made=0,resolve,zone=null;
     const result=new Promise(done=>{resolve=done});
     const bind=(el,event,fn)=>el.addEventListener(event,fn,{signal:events.signal});
+    function pickZone(){
+      zone=nextZone(zone);
+      modal.style.setProperty('--pill-low',zone.start+'%');
+      modal.style.setProperty('--pill-high',(zone.start+width)+'%');
+    }
     function paint(p){
       fill.style.transform='scaleX('+p+')';
       mold.style.setProperty('--pill-depth',(p*24)+'px');
@@ -57,7 +65,7 @@ const PillPress=(()=>{
         status.textContent='按压中断了，再试这一颗。';
         return;
       }
-      const hit=judge(p);
+      const hit=judge(p,zone);
       if(hit!=='ok'){
         failed=true;retry.hidden=false;
         retry.focus({preventScroll:true});hold.disabled=true;
@@ -70,7 +78,8 @@ const PillPress=(()=>{
         status.textContent='两颗都压好了，正在结算成品……';
         resolve(true);
       }else{
-        status.textContent='压好一颗。照这个力度，再来一颗。';
+        pickZone();
+        status.textContent='压好一颗。看准新标记，再来一颗。';
       }
     }
     bind(hold,'pointerdown',e=>{
@@ -92,7 +101,7 @@ const PillPress=(()=>{
     bind(document,'visibilitychange',()=>{if(document.hidden&&active)finish(active.token,true);});
     bind(retry,'click',()=>{
       if(!failed)return;
-      failed=false;hold.disabled=false;
+      failed=false;pickZone();hold.disabled=false;
       status.textContent='已压好的保留，重压这一颗。';
       hold.focus({preventScroll:true});retry.hidden=true;
     });
@@ -104,11 +113,11 @@ const PillPress=(()=>{
       const i=focus.indexOf(document.activeElement);
       e.preventDefault();focus[i<0?(e.shiftKey?focus.length-1:0):(i+focus.length+(e.shiftKey?-1:1))%focus.length].focus();
     });
-    hold.disabled=false;retry.hidden=true;paint(0);showCount();
+    hold.disabled=false;retry.hidden=true;pickZone();paint(0);showCount();
     status.textContent='先压第一颗。';
     modal.setAttribute('aria-hidden','false');modal.classList.add('on');
     title.focus({preventScroll:true});
     return {result,signal:request.signal,close};
   }
-  return {open,level,judge};
+  return {open,level,judge,nextZone};
 })();

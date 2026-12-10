@@ -20,10 +20,12 @@ function setup() {
   return run;
 }
 test('力度：太轻、合适、太重；标记两端也算合适',()=>{
-  const {level,judge}=setup()('PillPress');
+  const {level,judge,nextZone}=setup()('PillPress');
   assert.equal(level(-1),0);
   assert.equal(level(3000),1);
-  assert.deepEqual([.2,.44,.499,.5,.61,.74,.741,.78,.9].map(judge),['soft','soft','soft','ok','ok','ok','hard','hard','hard']);
+  const zone=nextZone(null,()=>.41);
+  assert.equal(zone.start,50);
+  assert.deepEqual([.2,.44,.499,.5,.61,.74,.741,.78,.9].map(p=>judge(p,zone)),['soft','soft','soft','ok','ok','ok','hard','hard','hard']);
 });
 test('成品先回来也要等两颗完成；只结算一次',async()=>{
   const run=setup();run('respond(raw)');await Promise.resolve();
@@ -41,4 +43,21 @@ test('模型请求失败不结算，即使已完成两颗',async()=>{
   const run=setup();run("pressed(true);failModel(new Error('offline'))");
   await assert.rejects(run('attempt'),/offline/);
   assert.equal(run('state.energy'),50);assert.equal(run("craftInventoryCount('素云根')"),2);
+});
+
+test('五个松手区同宽，连续两次不抽到相同位置，判定随标记移动',()=>{
+  const {nextZone,judge}=setup()('PillPress');
+  let last=null;
+  const seen=new Set();
+  for(const draw of [0,.999,.5,.999,.1,.72,.42,.2,.01]){
+    const zone=nextZone(last,()=>draw);
+    assert.notEqual(zone.start,last?.start);
+    assert.ok(Math.abs(zone.high-zone.low-.24)<1e-10);
+    assert.equal(judge(zone.low,zone),'ok');
+    assert.equal(judge(zone.high,zone),'ok');
+    assert.equal(judge(zone.low-.001,zone),'soft');
+    assert.equal(judge(zone.high+.001,zone),'hard');
+    seen.add(zone.start);last=zone;
+  }
+  assert.ok(seen.size>=4);
 });
