@@ -1555,3 +1555,26 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .incense-ops .btn{min-height:42px}
 @media(max-height:570px){#incenseModal .incense-card{padding-block:8px}#incenseBoard{width:min(100%,266px)}}
 @media(prefers-reduced-motion:reduce){.incense-ring-turn{transition:none}}
+
+/* 木制压丸模：压动与力度条同一进度，故障提示保留在同一窗内。 */
+#pillModal .pill-card{width:min(100%,420px);max-height:100%;overflow:auto;padding:clamp(14px,4vw,22px);background:linear-gradient(145deg,#fff8e9,#efdfc8)}
+.pill-rules,#pillStatus{font-size:14px;line-height:1.45;color:#60493c}
+#pillStatus{min-height:2.9em;margin:.65em 0 .3em}
+#pillDots{display:flex;gap:8px;padding-bottom:4px}
+#pillDots i{display:block;width:16px;height:16px;border:1px solid #9a7961;border-radius:50%;background:#dbc9b0;box-shadow:inset 0 2px 4px #62493838}
+#pillDots[data-made="1"] i:first-child,#pillDots[data-made="2"] i{background:radial-gradient(circle at 34% 29%,#b48253,#71482d 72%);box-shadow:0 1px 3px #60433155}
+#pillHold{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;min-height:125px;border:1px solid #a99272;border-radius:5px;background:radial-gradient(ellipse at 50% 35%,#f6eedf,#e9d8bb);color:#633e2c;font:inherit;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pillHold:focus-visible{outline:2px solid #7e5033;outline-offset:2px}
+#pillHold:disabled{cursor:default}
+#pillMold{display:block;width:128px;height:66px;position:relative;pointer-events:none}
+#pillMold i,#pillMold b{position:absolute;left:8px;right:8px;border:1px solid #794d32;border-radius:5px;background:repeating-linear-gradient(3deg,#75402320 0 1px,transparent 1px 5px),linear-gradient(#bd8c60,#90603d 64%,#784728);box-shadow:inset 0 1px #e3b88c,0 3px 4px #63361938}
+#pillMold i{top:9px;height:25px;z-index:1;transform:translateY(var(--pill-depth,0px));}
+#pillMold b{bottom:6px;height:20px;left:0;right:0}
+#pillMold i::before{content:'';position:absolute;inset:-10px 29px auto;height:11px;border:1px solid #794d32;border-radius:4px 4px 2px 2px;background:linear-gradient(#c79870,#885734)}
+.pill-hold-label{font-size:15px}
+.pill-meter{height:20px;margin-top:13px;border:1px solid #9a7b65;border-radius:3px;background:#ded0ba;position:relative;overflow:hidden}
+#pillFill{background:linear-gradient(90deg,#927054,#804e38);transform-origin:left;position:absolute;inset:0;transform:scaleX(0)}
+.pill-meter i{position:absolute;left:44%;width:34%;inset-block:0;border-inline:2px solid #9a6b26;background:repeating-linear-gradient(135deg,#e8be61aa 0 3px,#f9e6ac77 3px 6px);pointer-events:none}
+.pill-meter-legend{display:grid;grid-template-columns:44% 34% 22%;margin-top:2px;font-size:12px;color:#654e41}
+.pill-meter-legend b{text-align:center}.pill-meter-legend span:last-child{text-align:right}
+.pill-ops .btn{min-height:44px}.pill-ops [hidden]{display:none!important}

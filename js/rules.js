@@ -10092,7 +10092,7 @@ function embroideryQuality(data, result, skill=craftSkillValue('绣')){
   const penalty=result?.penalty===1?1:0;
   return CRAFT_QUALITY[Math.max(0,Math.min(cap,earned)-penalty)];
 }
-async function craftMake(input,stitches=null,incense=null){ // 公开入口：失败不扣料、不扣精力
+async function craftMake(input,stitches=null,incense=null,press=null){ // 公开入口：失败不扣料、不扣精力
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
   const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
   const v=craftValidate(input);
@@ -10102,18 +10102,19 @@ async function craftMake(input,stitches=null,incense=null){ // 公开入口：�
   const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
   const isStitching=!!stitches&&data.materials[0].kind==='绣';
   const isIncense=!!incense&&data.materials[0].kind==='香';
+  const gate=isIncense?incense:data.materials[0].kind==='药'?press:null;
   const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':isIncense?CRAFT_SYSTEM+'\n本次先闻、留香与实际效用由玩家和程序决定，只写香品形貌和整体气息，不规定香气的先后，也不编功效。':CRAFT_SYSTEM;
   const request=callModel(userMsg,{
     messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
     maxTokens:700,
     expect:'craft',
-    signal:isIncense?incense.signal:stitches?.signal
+    signal:gate?.signal??stitches?.signal
   });
   const cancel=()=>{throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});};
   let raw,order=null;
-  if(isIncense){
+  if(gate){
     const fail=()=>Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});
-    const signal=incense.signal;
+    const signal=gate.signal;
     let rejectAbort;
     const aborted=new Promise((_,reject)=>{
       rejectAbort=()=>reject(fail());
@@ -10121,11 +10122,12 @@ async function craftMake(input,stitches=null,incense=null){ // 公开入口：�
       else signal.addEventListener('abort',rejectAbort,{once:true});
     });
     try{
-      [raw,order]=await Promise.race([Promise.all([request,incense.result.then(row=>{
-        if(row===null)throw fail();
+      const [output,choice]=await Promise.race([Promise.all([request,gate.result.then(row=>{
+        if(row===null||(!isIncense&&row!==true))throw fail();
         return row;
       })]),aborted]);
       if(signal.aborted)throw fail();
+      raw=output;if(isIncense)order=choice;
     }catch(e){
       if(signal.aborted)throw fail();
       throw e;
