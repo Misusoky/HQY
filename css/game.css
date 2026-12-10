@@ -255,7 +255,13 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 /* ---------- 底部操作栏（设计来源：shengongci-bottom-nav） ---------- */
 .tabbar{position:sticky;bottom:0;z-index:10;display:flex;background:var(--card);border-top:1px solid var(--line-strong);height:calc(62px + var(--sab));padding:0 0 var(--sab)}
 .tab{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;color:var(--ink-soft);transition:color .16s,background .16s}
-.tab svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+/* 单张透明图带四枚小标；坐标是按原图中各图案的光学中心取的。 */
+.tab-icon{width:23px;height:23px;flex:none;pointer-events:none;
+  background:url('../assets/ui/bottom-tab-marks.webp?v=78') var(--mark-x) var(--mark-y)/525% auto no-repeat}
+.tab[data-tab="状态"] .tab-icon{--mark-x:5.87%;--mark-y:52.26%}
+.tab[data-tab="行囊"] .tab-icon{--mark-x:34.81%;--mark-y:52.26%}
+.tab[data-tab="宫谱"] .tab-icon{--mark-x:63.39%;--mark-y:50.64%}
+.tab[data-tab="宫务"] .tab-icon{--mark-x:92.57%;--mark-y:54.35%}
 .tab[data-festival-unread]::before{
   content:"";position:absolute;top:calc(50% - 23px);left:calc(50% + 10px);
   width:6px;height:6px;border-radius:50%;background:var(--cinnabar);
@@ -946,7 +952,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chatview .chat-opts{padding-bottom:10px}
 .chat-opts>.btn-primary{width:min(100%,300px);margin:0 auto 4px}
 .chat-tabbar{position:relative;flex:none;z-index:2;height:calc(58px + var(--sab))}
-.chat-tabbar .tab svg{width:21px;height:21px}
+.chat-tabbar .tab-icon{width:21px;height:21px}
 .chat-tabbar .tab{font-size:11px}
 /* 曲目／舞段／医案：不入行囊的成品 */
 .piececard{border:1px solid var(--line-strong);border-radius:2px;background:var(--grain),var(--paper);padding:10px 12px;margin-bottom:8px}
