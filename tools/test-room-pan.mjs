@@ -42,7 +42,12 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
     assert.ok(spots[0].x<390);
-    assert.ok(spots.slice(1).every((p,i)=>p.x>spots[i].x));
+    assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
+    if(room==='bisha'){
+      assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x);
+      assert.equal(spots[2].x,900*.414);
+      assert.match(run("RoomPan.imageFor('bisha')"),/bisha-meal-table/);
+    }else assert.ok(spots[2].x>spots[1].x&&spots[3].x>spots[2].x);
     assert.ok(spots[2].y>spots[1].y);
   }
   const html=source('index.html').toString();

@@ -6359,14 +6359,14 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
 const BUILD='2026-11-30·统一菜单高度'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
-/* 月俸领在每月份例中；手作料保留原配额，不随本次银两调平变动。 */
+/* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
-  ['正一品',/皇后/,125,220],['从一品',/皇贵妃/,105,150],['正二品',/贵妃/,90,110],
-  ['从二品',/贤妃|良妃|淑妃|德妃/,76,80],['正三品',/妃/,65,60],
-  ['从三品',/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,56,45],
-  ['正四品',/贵嫔/,48,36],['从四品',/嫔/,42,28],['正五品',/贵人/,36,20],['从五品',/才人/,32,15],
-  ['正六品',/美人/,28,12],['从六品',/宝林/,25,10],['正七品',/常在/,22,8],['从七品',/答应/,20,6],
-  ['正八品',/选侍/,18,5],['从八品',/更衣/,16,4],['正九品',/采女/,14,3],['从九品',/官女子/,12,2]
+  ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
+  ['从二品',/贤妃|良妃|淑妃|德妃/,76,35],['正三品',/妃/,65,32],
+  ['从三品',/昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/,56,29],
+  ['正四品',/贵嫔/,48,26],['从四品',/嫔/,42,24],['正五品',/贵人/,36,22],['从五品',/才人/,32,20],
+  ['正六品',/美人/,28,18],['从六品',/宝林/,25,16],['正七品',/常在/,22,14],['从七品',/答应/,20,12],
+  ['正八品',/选侍/,18,11],['从八品',/更衣/,16,10],['正九品',/采女/,14,8],['从九品',/官女子/,12,6]
 ];
 function monthlyRankAllowance(rank){
   const text=String(rank||'');
@@ -6377,7 +6377,7 @@ function monthlyRankAllowance(rank){
     ||MONTHLY_RANK_ALLOWANCE.find(row=>row[0]==='从七品');
 }
 function monthlySalaryFor(rank){return monthlyRankAllowance(rank)[2]}
-function allowanceMaterialBudgetFor(rank){return monthlyRankAllowance(rank)[3]*3}
+function allowanceMaterialBudgetFor(rank){return monthlyRankAllowance(rank)[3]}
 function allowanceMonthKey(){const t=(state&&state.time)||{};return `${Number(t.year)||0}-${Number(t.month)||0}`}
 function allowanceDue(){ // 本月还没领
   if(!state||!state.protagonist)return false;
@@ -6446,7 +6446,7 @@ function rollAllowanceMaterials(budget){ // 随机手作料，总值贴近该位
   const picked=pool.map(name=>({name,count:0}));
   for(const it of picked){const v=allowanceMatUnit(it.name);if(left>=v){it.count=1;left-=v}}
   for(let guard=0;left>=2&&guard<300;guard++){
-    const cands=picked.filter(it=>it.count>0&&it.count<99&&allowanceMatUnit(it.name)<=left);
+    const cands=picked.filter(it=>it.count>0&&it.count<3&&allowanceMatUnit(it.name)<=left);
     if(!cands.length)break;
     const it=cands[Math.floor(Math.random()*cands.length)];
     it.count+=1;left-=allowanceMatUnit(it.name);
