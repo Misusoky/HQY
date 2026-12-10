@@ -66,3 +66,11 @@ test('指定场景的负面提示在已有上下文和输出协议之后发送�
     assert.match(sent,/不输出核对过程。$/);
   }
 });
+
+test('旧回包的场景文本字段共用转换规则，保留缺省和空值',()=>{
+  const {parse}=fixture();
+  const parseScene=scene=>parse(JSON.stringify({narrative:'',scene})).scene;
+  const scene=parseScene(JSON.stringify({who:['甲','乙'],when:0,where:{宫:'西'},line:false}));
+  assert.deepEqual({...scene},{who:'["甲","乙"]',when:'0',where:'{"宫":"西"}',line:'false'});
+  assert.deepEqual({...parseScene({line:null,where:''})},{line:null,where:''});
+});

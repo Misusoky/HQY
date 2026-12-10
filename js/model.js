@@ -983,10 +983,9 @@ function parsePayload(raw){
   }
   if(p.scene!=null&&(typeof p.scene!=='object'||Array.isArray(p.scene)))p.scene={line:asText(p.scene)};
   if(p.scene){
-    if(p.scene.line!=null&&typeof p.scene.line!=='string')p.scene.line=asText(p.scene.line);
-    if(p.scene.who!=null&&typeof p.scene.who!=='string')p.scene.who=asText(p.scene.who);
-    if(p.scene.where!=null&&typeof p.scene.where!=='string')p.scene.where=asText(p.scene.where);
-    if(p.scene.when!=null&&typeof p.scene.when!=='string')p.scene.when=asText(p.scene.when);
+    for(const field of ['line','who','where','when']){
+      if(p.scene[field]!=null)p.scene[field]=asText(p.scene[field]);
+    }
     if(p.scene.options!=null)p.scene.options=asList(p.scene.options).map(asOption); // 字符串/单对象也不能留到 .map
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
