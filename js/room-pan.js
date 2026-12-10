@@ -1,16 +1,16 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id==='bisha'?'bisha-meal-table.webp?v=74':id+'.webp?v=69'}`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=${id==='bisha'?74:76}`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
   const bedPoints={suju:[.84,.62],qingling:[.83,.65],bisha:[.82,.64],xuanlu:[.85,.65],zhuwei:[.82,.70],zixiao:[.81,.64]};
   const layoutPoints={hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
   const furniture={
-    suju:{hsSkills:[.53,.61],hsMeal:[.69,.77],hsIntrigue:[.105,.49]},
-    qingling:{hsSkills:[.53,.62],hsMeal:[.70,.77],hsIntrigue:[.105,.49]},
+    suju:{hsSkills:[.53,.61],hsMeal:[0.418,0.799],hsIntrigue:[.105,.49]},
+    qingling:{hsSkills:[.53,.62],hsMeal:[0.414,0.802],hsIntrigue:[.105,.49]},
     bisha:{hsSkills:[.55,.62],hsMeal:[.414,.792],hsIntrigue:[.11,.49]},
-    xuanlu:{hsSkills:[.53,.62],hsMeal:[.70,.77],hsIntrigue:[.11,.50]},
-    zhuwei:{hsSkills:[.51,.63],hsMeal:[.69,.78],hsIntrigue:[.10,.49]},
-    zixiao:{hsSkills:[.52,.65],hsMeal:[.69,.78],hsIntrigue:[.11,.49]}
+    xuanlu:{hsSkills:[.53,.62],hsMeal:[0.413,0.793],hsIntrigue:[.11,.50]},
+    zhuwei:{hsSkills:[.51,.63],hsMeal:[0.404,0.802],hsIntrigue:[.10,.49]},
+    zixiao:{hsSkills:[.52,.65],hsMeal:[.414,.800],hsIntrigue:[.11,.49]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
     const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);

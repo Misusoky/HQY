@@ -13,6 +13,7 @@ test('每款可选住处都使用自己的单幅长景，未定义项不构造�
   assert.equal(new Set(rooms.map(r=>r[1])).size,6);
   for(const [photo,annex] of rooms){
     assert.ok(source(photo).length>0);
+    assert.match(annex,/-meal-table\.webp/);
     assert.equal(source(annex.split('?')[0]).subarray(8,12).toString(),'WEBP');
   }
   assert.equal(run("RoomPan.imageFor('../x')"),null);
@@ -43,11 +44,8 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
     const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
     assert.ok(spots[0].x<390);
     assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
-    if(room==='bisha'){
-      assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x);
-      assert.equal(spots[2].x,900*.414);
-      assert.match(run("RoomPan.imageFor('bisha')"),/bisha-meal-table/);
-    }else assert.ok(spots[2].x>spots[1].x&&spots[3].x>spots[2].x);
+    assert.ok(spots[2].x>=900*.38&&spots[2].x<=900*.47);
+    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x&&spots[3].x>spots[1].x);
     assert.ok(spots[2].y>spots[1].y);
   }
   const html=source('index.html').toString();
