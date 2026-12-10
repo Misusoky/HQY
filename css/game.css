@@ -1573,3 +1573,25 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .pill-meter-legend{display:grid;grid-template-columns:var(--pill-low) calc(var(--pill-high) - var(--pill-low)) 1fr;margin-top:2px;font-size:12px;color:#654e41}
 .pill-meter-legend b{text-align:center}.pill-meter-legend span:last-child{text-align:right}
 .pill-ops .btn{min-height:44px}.pill-ops [hidden]{display:none!important}
+
+/* 一手解局 · 木纹棋盘使用大触区，格线穿过交叉点 */
+.go-card{width:min(365px,100%);max-height:calc(100% - 4px);overflow:auto}
+.go-card #goRules,.go-card #goStatus{font-size:14px;line-height:1.5;margin:.55em 0;color:var(--ink)}
+.go-card #goStatus{min-height:3em}
+#goBoard{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));aspect-ratio:1;width:min(100%,275px,46dvh);margin:auto;
+  background:linear-gradient(120deg,#e6c99b,#d8ae78);border:1px solid #a77e4e;border-radius:5px;box-shadow:inset 0 0 16px #7c51242f,0 2px 4px #130e121f}
+#goBoard .go-point{position:relative;display:grid;place-items:center;padding:0;min-width:0;border:0;border-radius:0;background:transparent;box-shadow:none;
+  isolation:isolate;touch-action:manipulation;opacity:1;-webkit-tap-highlight-color:transparent}
+.go-point::before,.go-point::after{content:'';position:absolute;pointer-events:none}
+.go-point::before{z-index:-1;inset:0;background:
+  linear-gradient(#7d5835,#7d5835) var(--go-x,0%) 50%/var(--go-w,100%) 1px no-repeat,
+  linear-gradient(#7d5835,#7d5835) 50% var(--go-y,0%)/1px var(--go-h,100%) no-repeat}
+.go-point:nth-child(5n+1){--go-x:100%;--go-w:50%}
+.go-point:nth-child(5n){--go-w:50%}
+.go-point:nth-child(-n+5){--go-y:100%;--go-h:50%}
+.go-point:nth-last-child(-n+5){--go-h:50%}
+.go-point:is(.stone-black,.stone-white)::after{inset:18%;border-radius:50%;box-shadow:0 1px 2px #2b170c7a}
+.go-point.stone-black::after{background:radial-gradient(circle at 35% 29%,#555052,#242025 64%)}
+.go-point.stone-white::after{background:radial-gradient(circle at 35% 29%,#fffaf2,#eee1cb 70%);outline:1px solid #9c79527d}
+.go-point.go-hint::after{inset:30%;border-radius:50%;background:#f9e5a4;outline:2px solid #79532b;box-shadow:0 0 0 4px #fff2bc8c}
+.go-point:focus-visible{outline:2px solid #6a382b;outline-offset:-4px;z-index:1}

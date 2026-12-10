@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=73">
+<link rel="stylesheet" href="css/game.css?v=77">
 </head>
 <body>
 
@@ -415,6 +415,17 @@
   </section>
 </div>
 
+<!-- 棋艺修习：一颗黑子，吃掉白棋。 -->
+<div class="restmodal" id="goPuzzle" aria-hidden="true" inert>
+  <section class="rm-card go-card" role="dialog" aria-modal="true" aria-labelledby="goTitle" aria-describedby="goRules">
+    <header class="incense-head"><div><p>才艺修习 · 棋艺</p><h2 id="goTitle" tabindex="-1">一手解局</h2></div></header>
+    <p id="goRules">点一个空位落下黑子，堵住白棋最后一口气。</p>
+    <div id="goBoard" role="group" aria-label="五路棋盘"></div>
+    <p id="goStatus" role="status"></p>
+    <div class="rm-ops"><button type="button" class="btn btn-line" id="goSkip">跳过 · 照常修习</button></div>
+  </section>
+</div>
+
 <!-- 制药：两颗压好后才结算手作。 -->
 <div class="restmodal" id="pillModal" aria-hidden="true">
   <section class="rm-card pill-card" role="dialog" aria-modal="true" aria-labelledby="pillTitle" aria-describedby="pillRules">
@@ -476,6 +487,7 @@
 <script src="js/incense-dial.js?v=65"></script>
 <script src="js/room-pan.js?v=76"></script>
 <script src="js/pill-press.js?v=75"></script>
-<script src="js/game.js?v=72"></script>
+<script src="js/go-puzzle.js?v=77"></script>
+<script src="js/game.js?v=77"></script>
 </body>
 </html>
