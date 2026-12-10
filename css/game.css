@@ -1574,7 +1574,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .pill-hold-label{font-size:15px}
 .pill-meter{height:20px;margin-top:13px;border:1px solid #9a7b65;border-radius:3px;background:#ded0ba;position:relative;overflow:hidden}
 #pillFill{background:linear-gradient(90deg,#927054,#804e38);transform-origin:left;position:absolute;inset:0;transform:scaleX(0)}
-.pill-meter i{position:absolute;left:44%;width:34%;inset-block:0;border-inline:2px solid #9a6b26;background:repeating-linear-gradient(135deg,#e8be61aa 0 3px,#f9e6ac77 3px 6px);pointer-events:none}
-.pill-meter-legend{display:grid;grid-template-columns:44% 34% 22%;margin-top:2px;font-size:12px;color:#654e41}
+.pill-meter i{position:absolute;left:var(--pill-low);width:calc(var(--pill-high) - var(--pill-low));inset-block:0;border-inline:2px solid #9a6b26;background:repeating-linear-gradient(135deg,#e8be61aa 0 3px,#f9e6ac77 3px 6px);pointer-events:none}
+.pill-meter-legend{display:grid;grid-template-columns:var(--pill-low) calc(var(--pill-high) - var(--pill-low)) 1fr;margin-top:2px;font-size:12px;color:#654e41}
 .pill-meter-legend b{text-align:center}.pill-meter-legend span:last-child{text-align:right}
 .pill-ops .btn{min-height:44px}.pill-ops [hidden]{display:none!important}

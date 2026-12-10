@@ -567,7 +567,7 @@ function flushAcquired(){ // 本地得到的画、手作、买的东西当场报
   if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}
   if(!Array.isArray(acquiredThisTurn)||!acquiredThisTurn.length)return;
   const list=acquiredThisTurn.slice(0,3).map(x=>`「${x.name}」`).join('、');
-  toast(list+(acquiredThisTurn.length>3?' 等':''),4200);
+  toast('获得'+list+(acquiredThisTurn.length>3?' 等':''),4200);
   toastHoldUntil=Date.now()+4300;
   acquiredThisTurn=[];
 }

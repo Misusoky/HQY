@@ -1,12 +1,14 @@
 /* 合模压丸：两次松手都落在标记内才放行成品。 */
 const PillPress=(()=>{
-  const duration=1600,low=.44,high=.78,target=2;
+  const duration=1600,low=.50,high=.74,target=2;
   const level=ms=>Math.max(0,Math.min(1,ms/duration));
   const judge=p=>p<low?'soft':p>high?'hard':'ok';
   function open(){
     const get=id=>document.getElementById('pill'+id);
     const modal=get('Modal'),title=get('Title'),hold=get('Hold'),status=get('Status'),
       retry=get('Retry'),cancel=get('Cancel'),fill=get('Fill'),mold=get('Mold'),dots=get('Dots');
+    modal.style.setProperty('--pill-low',Math.round(low*100)+'%');
+    modal.style.setProperty('--pill-high',Math.round(high*100)+'%');
     const before=document.activeElement,events=new AbortController(),request=new AbortController();
     let settled=false,closed=false,failed=false,active=null,frame=0,made=0,resolve;
     const result=new Promise(done=>{resolve=done});

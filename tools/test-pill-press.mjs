@@ -23,7 +23,7 @@ test('力度：太轻、合适、太重；标记两端也算合适',()=>{
   const {level,judge}=setup()('PillPress');
   assert.equal(level(-1),0);
   assert.equal(level(3000),1);
-  assert.deepEqual([.2,.44,.61,.78,.9].map(judge),['soft','ok','ok','ok','hard']);
+  assert.deepEqual([.2,.44,.499,.5,.61,.74,.741,.78,.9].map(judge),['soft','soft','soft','ok','ok','ok','hard','hard','hard']);
 });
 test('成品先回来也要等两颗完成；只结算一次',async()=>{
   const run=setup();run('respond(raw)');await Promise.resolve();
