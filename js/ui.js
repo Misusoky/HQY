@@ -927,7 +927,7 @@ const UI={
     const active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
     const render=r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
-        <span class="cnt">${r.closed?'已查结':r.archived?'已搁置':r.found.length?'可续查':'未查'}</span></button>`;
+        <span class="cnt">${r.closed?'已查结':r.archived?'已搁置':(r.found.length||Object.values(r.partial||{}).some(x=>x.length))?'可续查':'未查'}</span></button>`;
     return '<div class="sec"><div class="sec-cap">待查情报 · '+active.length+'</div>'+
       (active.map(render).join('')||'<div class="sheet-note">暂无待查情报。</div>')+'</div>'+
       (archived.length?`<details class="sec"><summary class="sec-cap">已归档 · ${archived.length}</summary>${archived.map(render).join('')}</details>`:'');
@@ -943,7 +943,8 @@ const UI={
       if(r.closed||r.archived)return '';
       if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
       const ok=!!inquiry;
-      return `<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
+      const partial=r.partial?.[step.id]||[];
+      return (partial.length?`<div class="sheet-note">已问到：${esc(partial.join(' '))}</div>`:'')+`<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;
     }).join('');
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
       <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>

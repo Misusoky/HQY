@@ -5,7 +5,7 @@ import vm from 'node:vm';
 function fixture(){
   const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',insertAdjacentHTML(_pos,t){this.innerHTML+=t},style:{},classList:{add(){},remove(){}}});return nodes.get(k)};
   const ctx=vm.createContext({console,navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},
-    document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,notes:[]});
+    document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null},setItem(k,v){this[k]=v}},$:get,notes:[]});
   const run=s=>vm.runInContext(s,ctx);
   for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx,{filename:f});
   run(`state={turn:12,time:{year:1,month:7,xun:'上旬'},protagonist:{rank:'妃',name:'主控'},
@@ -355,43 +355,90 @@ test('同一眼线轮换完三十类才重头；查问提示不提前泄露取�
   assert.equal(run('courtIntelRows()[30].title'),run('courtIntelRows()[0].title'));
 });
 
-test('口风旧档：含糊的推辞不算，追问原话可见具体证词，结案只给一次把柄',async()=>{
+
+function spyDialogue(kind=1,level=1){
   const run=fixture();
   run(`state.servantIds=['素心'];
     state.npcs.素心={name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
-    var row=addCourtIntel({id:'gossip',title:'王贵妃 · 口风',report:'席上有人学话。',source:'spy',suspect:'王贵妃',level:1,
-      steps:[{id:'answer',lead:'问席上传了哪些原话。',quote:COURT_GOSSIP_LEGACY_QUOTE}]});
-    var saved=0,calls=0;syncActionState=()=>saved++;
-    phase='FOCUS_SELECT';Game.openCourtIntel('gossip','answer');
-    callModel=async()=>{calls++;return JSON.stringify({scene:{parts:[{type:'say',who:'素心',text:'那话太脏，奴婢实在讲不出口。'}]}})};
+    var row=addCourtIntel({id:'invest',title:'王贵妃 · 情报',report:COURT_INTEL_TRIVIAL[${kind}].report,source:'spy',suspect:'王贵妃',level:${level},
+      steps:[{id:'answer',quote:${kind===8?'COURT_GOSSIP_LEGACY_QUOTE':`COURT_INTEL_TRIVIAL[${kind}].quote`}}]});
+    phase='FOCUS_SELECT';Game.openCourtIntel('invest','answer');
+    var saved=0,inputs=[],payload;syncActionState=()=>saved++;
+    callModel=async(msg)=>{inputs.push(JSON.parse(msg));return JSON.stringify(payload)};
+    const say=(text,who='素心')=>({type:'say',who,text});
+    const evidenceAt=(n,text)=>({n,text});
+    const adjudicateIntel=(status,lines=[])=>({stepId:'answer',status,lines});
+    const tell=(text,status,lines)=>({narrative:'',scene:{parts:[say(text)]},investigation:adjudicateIntel(status,lines)});
+    Game.recordLine=(who,text)=>sceneCtx.lines.push({who,text});
+    Game.sayParts=parts=>{notes.push(parts);for(const part of parts)sceneCtx.lines.push({who:'npc',text:part.text})};
   `);
-  assert.doesNotMatch(run("UI.sheetCourtIntel('gossip')"),/连守门的狗/);
-  await run("Game.requestCourtIntel('有何难处？')");
+  return run;
+}
+test('口风旧档自由交谈：推辞不记证；沿上下文追问，模型把具体话说出来才入账',async()=>{
+  const run=spyDialogue(8);
+  run("payload=tell('那话太脏，奴婢实在讲不出口。','open')");
+  await run("Game.sceneRound('你这是怎么了？')");
   assert.equal(run('row.found.length'),0);
-  run("sceneCtx.lines.push({who:'npc',text:'那话太脏，奴婢实在讲不出口。'})");
-  await run("Game.requestCourtIntel('那就讲吧。')");
-  assert.equal(run('calls'),1);
-  assert.equal(run('saved'),1);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('invest')"),/连守门的狗/);
+  run(`var proof='值夜的宫女就站在帘外，听见她学人家说什么「她这点恩宠，连狗都不肯替她叫」。奴婢找原先说话的人对过，根本没这句。';
+    payload=tell(proof,'confirmed',[evidenceAt(2,proof)]);`);
+  await run("Game.sceneRound('这里没旁人，就我听。')");
+  assert.match(run('inputs.at(-1).整场对话[1].text'),/讲不出口/);
   assert.equal(run('row.closed'),true);
-  assert.match(run("notes.flat().filter(x=>x?.who==='素心').at(-1).text"),/连守门的狗/);
-  assert.match(run("UI.sheetCourtIntel('gossip')"),/连守门的狗.*已取得把柄/s);
-  assert.doesNotMatch(run("UI.sheetCourtIntel('gossip')"),/去查/);
+  assert.match(run("UI.sheetCourtIntel('invest')"),/连狗都不肯替她叫.*已取得把柄/s);
   assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),1);
-  run("Game.hearCourtGossip();state=JSON.parse(JSON.stringify(state));row=courtIntelById('gossip')");
-  assert.equal(run('spyLeverageRows().length'),1);
-  assert.match(run("UI.sheetCourtIntel('gossip')"),/连守门的狗.*已取得把柄/s);
+  assert.match(run('spyLeverageRows()[0].spyLeverage.fact'),/连狗都不肯替她叫/);
+  assert.equal(run('grantCourtLeverage(row)'),null);
+  assert.equal(run('JSON.parse(localStorage[SV.cur]).state.courtIntel[0].closed'),true);
 });
-test('口风快捷按钮可在没配置模型时取证；玩家说先不听不触发',()=>{
-  const run=fixture();
-  run(`state.servantIds=['素心'];
-    state.npcs.素心={name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
-    var row=addCourtIntel({id:'gossip',title:'王贵妃 · 口风',report:'席上有人学话。',source:'spy',suspect:'王贵妃',level:1,
-      steps:[{id:'answer',quote:COURT_GOSSIP_QUOTE}]});
-    Game.recordLine=(who,text)=>sceneCtx.lines.push({who,text});loadSettings=()=>({});
-    phase='FOCUS_SELECT';Game.openCourtIntel('gossip','answer');
-  `);
-  assert.equal(run("asksForCourtGossip('不用讲原话了。',[])"),false);
-  assert.equal(run('row.closed'),undefined);
-  run('Game.hearCourtGossip();Game.hearCourtGossip()');
+test('另一类情报跨轮拼出事实，半截线索先更新详情，跨场仍能续查',async()=>{
+  const run=spyDialogue();
+  run(`var first='花房当值的给奴婢看过交班签，她进来的时候，那枝花早断了。';
+    var second='签条那位看过，却还把后来上值的人叫来，当着大家痛骂。';
+    payload=tell(first,'partial',[evidenceAt(1,first)]);`);
+  await run("Game.sceneRound('你先坐下，慢慢说。')");
+  assert.equal(run('row.found.length'),0);
+  assert.match(run("UI.sheetCourtIntel('invest')"),/已问到：花房当值/);
+  assert.equal(run('spyLeverageRows().length'),0);
+  run(`state=JSON.parse(JSON.stringify(state));row=courtIntelById('invest');phase='FOCUS_SELECT';Game.openCourtIntel('invest','answer');
+    payload=tell(second,'confirmed',[evidenceAt(1,first),evidenceAt(2,second)]);`);
+  await run("Game.sceneRound('后来呢？')");
+  assert.equal(run('inputs.at(-1).证人实录[0].text'),run('first'));
+  assert.equal(run('row.closed'),true);
+  assert.match(run("UI.sheetCourtIntel('invest')"),/花房当值.*痛骂/s);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('invest')"),/去查/);
+});
+test('收场整场复核：未带结算字段也能补记，纯动作、错人和伪造引句不通过',async()=>{
+  const run=spyDialogue(3);
+  run(`var proof='递帖子的小邓问过收帖人，她压根没收到。那位替她回绝，还拿她的名字落款。';
+    payload={narrative:'',scene:{who:'素心',parts:[{type:'act',who:'素心',text:'作势要讲那件事。'},say(proof,'王贵妃')]},
+      investigation:adjudicateIntel('confirmed',[evidenceAt(1,proof)])};`);
+  await run("Game.sceneRound('我想听听她怎么回的。')");
+  assert.equal(run('row.found.length'),0);
+  run(`payload={narrative:'',scene:{parts:[say(proof)]}};`);
+  await run("Game.sceneRound('说下去。')");
+  assert.equal(run('row.found.length'),0);
+  run(`payload={narrative:'',investigation:adjudicateIntel('confirmed',[evidenceAt(2,proof)])};`);
+  await run('Game.sceneEnd()');
+  assert.equal(run('row.closed'),true);
   assert.equal(run('spyLeverageRows().length'),1);
+  assert.match(run("UI.sheetCourtIntel('invest')"),/小邓问过收帖人.*已取得把柄/s);
+});
+test('问清却没查到：可查结不发把柄；有把柄的案不能被模型随意抹掉',async()=>{
+  for(const level of [0,1]){
+    const run=spyDialogue(0,level);
+    run(`var proof='两头的人奴婢都走了一趟，谁也拿不出能证实的凭据。';payload=tell(proof,'cleared',[evidenceAt(1,proof)]);`);
+    await run("Game.sceneRound('这趟如何？')");
+    assert.equal(run('Boolean(row.closed)'),level===0);
+    assert.equal(run('spyLeverageRows().length'),0);
+  }
+});
+test('模型声称已办不够：空白引文、改写引文、单独应声或信未到手都不能结算',()=>{
+  const run=spyDialogue(1);
+  run(`var step=courtIntelInquiry(row,row.steps[0]),w=[say('是。'),say('花房那日的值夜人来过。')];
+    var v=(n,text)=>adjudicateIntel('confirmed',[evidenceAt(n,text)]);`);
+  assert.equal(run("courtIntelAssessment(row,step,v(1,'是。'),w)"),null);
+  assert.equal(run("courtIntelAssessment(row,step,v(2,'花枝早折了。'),w)"),null);
+  assert.equal(run("courtIntelAssessment(row,{...step,type:'act'},v(2,w[1].text),w)"),null);
+  assert.equal(run('row.found.length'),0);
 });

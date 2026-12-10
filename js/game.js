@@ -4258,7 +4258,7 @@ const Game={
     const forgedPrompt=forgedMark?.forgery&&forgeryPresentedAt(forgedMark,sceneCtx.lines)<0
       ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftForgedPresentation()">亮出把柄</button></div>':'';
     const intelPrompt=intelStep&&!intel.closed&&!intel.archived&&!intel.found.includes(intelStep.id)&&!readOriginal
-      ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftCourtQuestion()">填入问法</button>'+(courtGossipReport(intel,intelStep)?'<button type="button" class="chat-tool" onclick="Game.hearCourtGossip()">听原话</button>':'')+'</div>':'';
+      ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftCourtQuestion()">填入问法</button></div>':'';
     const req=sceneCtx?.miaoyan;
     const canRetry=req&&req.frame===frame;
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
@@ -5482,12 +5482,7 @@ const Game={
   },
   sceneEnd({walkthrough=false}={}){ // 玩家主动结束或已明确走入下一处：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
-    if(sceneCtx.investigation){
-      phase='RESOLVING';lastRequest=null;
-      this.bubble('sys','','这一场问话结束。已拿到的证词留在「布局 · 情报」。');
-      $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
-      return;
-    }
+    if(sceneCtx.investigation)return this.finishCourtIntel();
     const h=sceneCtx.supplyHearing;
     if(h){
       const lines=supplyHearingPlayerLines(sceneCtx.lines);
@@ -5780,7 +5775,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
-    if(!courtGossipReport(row,step)&&!loadSettings().apiKey){toast('请先设置模型接口。');return}
+    if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
     const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
@@ -5803,57 +5798,82 @@ const Game={
     else{UI.renderSheet('情报详情',id);toast(note);}
     syncActionState();
   },
-  hearCourtGossip(){
-    if(phase!=='EVENT_CHOICE'||!sceneCtx?.investigation)return;
-    const {id,stepId}=sceneCtx.investigation,row=courtIntelById(id);
-    const step=row?.steps.find(x=>x.id===stepId);
-    if(!courtGossipReport(row,step)||row.closed||row.archived||row.found.includes(stepId))return;
-    const line='把席上的原话讲给我听。';
-    this.bubble('me','',line);
-    this.sceneRound(line);
+  recordCourtFinding(row,step,assessment){
+    if(!assessment||assessment.status==='open')return false;
+    const {status,excerpts}=assessment;
+    if(status==='partial'){
+      const notes=(row.partial??={});
+      const sources=(row.partialWitness??={});
+      const before=sources[step.id]===step.who?notes[step.id]||[]:[];
+      const next=[...new Set([...before,...excerpts])].slice(-4);
+      if(JSON.stringify(before)!==JSON.stringify(next)){notes[step.id]=next;sources[step.id]=step.who;syncActionState();persistCurrent();}
+      return false;
+    }
+    if(!verifyCourtTestimony(row,step,null,null,true))return false;
+    if(excerpts?.length)(row.findings??={})[step.id]=excerpts.join('\n');
+    if(row.partial)delete row.partial[step.id];
+    if(row.partialWitness)delete row.partialWitness[step.id];
+    const reward=grantCourtLeverage(row);
+    const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（布局 → 把柄）':
+      row.closed?'调查结束 · 没有可用把柄':'证据已记 · 还可追查另一条线索';
+    this.bubble('sys','',note);
+    syncActionState();persistCurrent();
+    return true;
+  },
+  async finishCourtIntel(){
+    const ctx=sceneCtx,mark=ctx?.investigation,row=courtIntelById(mark?.id);
+    const step=courtIntelInquiry(row,row?.steps.find(x=>x.id===mark?.stepId));
+    if(!ctx||!mark)return;
+    phase='RESOLVING';lastRequest=null;
+    const witness=ctx.courtWitness||[];
+    if(step&&step.who===ctx.who&&!row.closed&&!row.archived&&!row.found.includes(step.id)&&
+        witness.some(x=>x.type==='say')){
+      this.chatBusy(true);
+      const system='你只核验下列架空宫廷问话，不写剧情，不补说过的话。只输出 JSON，顶层 narrative 固定为空字符串，另有 investigation 字段。'+COURT_INTEL_ASSESS_RULES;
+      const msg=JSON.stringify({证词编号:step.id,事实底本:courtGossipReport(row,step)||step.quote,级别:row.level,
+        来源:row.source,需交付实物:step.type==='act',已交付:!!row.received?.[step.id],
+        整场对话:ctx.lines,证人实录:witness.map((x,i)=>({...x,n:i+1}))});
+      try{
+        const raw=await callModel(msg,{expect:'courtIntel',maxTokens:540,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:msg}]});
+        if(sceneCtx!==ctx)return;
+        this.recordCourtFinding(row,step,courtIntelAssessment(row,step,parseCourtIntelPayload(raw).investigation,witness));
+      }catch(e){if(sceneCtx!==ctx)return;}
+    }
+    if(sceneCtx!==ctx)return;
+    const done=row?.found.includes(mark.stepId);
+    this.bubble('sys','',done?'本场证词已记入「布局 · 情报」。':'这一步还未查实，情报仍可继续追查。');
+    $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
   },
   async requestCourtIntel(choice){
     const ctx=sceneCtx,mark=ctx?.investigation;
     const row=mark&&courtIntelById(mark.id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===mark.stepId));
-    if(!step||ctx.who!==step.who)return;
+    if(!step||ctx.who!==step.who||row.archived)return;
     const speaker=step.who,answerable=!row.closed&&!row.found.includes(step.id);
-    // 固定「口风」案已有作者定稿。玩家明确追问时，须先真正亮出证词，
-    // 再同步结案；不让模型用「作势要说」来代替原话。
-    const gossip=answerable&&!row.archived&&courtGossipReport(row,step);
-    if(gossip&&asksForCourtGossip(choice,ctx.lines)){
-      this.sayParts([{type:'say',who:speaker,text:gossip}]);
-      if(verifyCourtTestimony(row,step,null,null,true)){
-        (row.findings??={})[step.id]=gossip;
-        grantCourtLeverage(row);
-        this.bubble('sys','','获得一级把柄 · '+row.title+'（布局 → 把柄）');
-        syncActionState();
-      }
-      lastRequest=null;
-      this.renderSceneOpts([]);
-      return;
-    }
+    const gossip=courtGossipReport(row,step);
+    const witness=ctx.courtWitness??=(row.partialWitness?.[step.id]===speaker?row.partial?.[step.id]||[]:[]).map(text=>({who:speaker,type:'say',text}));
     const concern=courtConcernForTurn(row,step,choice);
     const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x));
     const npcSelf=sceneServantSelf(speaker),address=sceneAddress(speaker);
     const msg=JSON.stringify({情报:row.report,对话人:speaker,
       称谓:npcSelf?{对话人自称:npcSelf,称主控:address.callMe}:address,性情:npcActCue(speaker),交情:relCue(speaker),
       主控已知:known,角色与此事的关系:row.source==='spy'?'主控本宫承办暗查、私下回报的亲信，不是被查人。'+step.lead:step.lead||'与这条线索有关的知情人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
-      本人可交证的方式:step.type||'say',事实底本:answerable?courtGossipReport(row,step)||step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,
-      对话:ctx.lines.slice(-10).map(({who,text})=>({who,text})),本轮主控言行:choice});
+      本人可交证的方式:step.type||'say',事实底本:answerable?courtGossipReport(row,step)||step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,可查无实据:row.source==='spy'&&!row.level,
+      整场对话:ctx.lines.map(({who,text})=>({who,text})),证人实录:witness.map((x,i)=>({...x,n:i+1})),本轮主控言行:choice});
     const replyFormat={narrative:'',scene:{who:speaker,parts:[{type:'say',who:speaker,text:'（本轮本人实际说的话）'}]},options:[]};
     const system=['写一场架空宫廷的私下问话。',COURT_QUESTION_TURN_RULES,
       '被查人不在场，不许让她传话、自承、对峙或知道主控在查。眼线案只写本宫经办人私下领命或据事实底本回报。没有查实的事不补写成罪证。',
       ...(npcSelf?['说话人是宫人，自称只用「'+npcSelf+'」；「本宫」只属于相应位份的主控，不得当作宫人自称。']:[]),
-      ...(row.source==='spy'?['已经核实的眼线案，回报时在本人的一句话中保留事实底本的完整原句，前后可依性情称呼或补一句，但不要把确证改成猜测。']:[]),
+      '按底本交代事实但允许自然转述、分几句说。没有证据时不硬凑；同一个推辞不能重复拿来拖戏。',
       '事实底本是这次来回报已经核实的结果。玩家问查得如何，就本轮说清查了谁或看了什么、查到什么；不要请她重复下令或再等一旬。若已查过仍无凭据，就明确说「查过……，没有找到凭据」，不编造证据。若只是问候或尚未涉及此事，不要生硬抢答。',
       '问到原话时，要把已经核实的原话实际写进本人台词；底本没记下逐字原话，就据实转述具体内容并说明来源，不写「她讲了一遍」或「作势要讲」糊弄过去。',
       '证物没交出就不要写成已经交付；实际交付写 act，亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
       '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
-      '顶层 testimony 可省略；只有本轮实际呈现可确认的证词时才附 {"id":"证词编号","quote":"本轮本人实际呈现的原句"}。没有证据照实回应。',
+      COURT_INTEL_ASSESS_RULES,
+      '本轮 scene.parts 的本人 say/act 按顺序追加到证人实录，再从完整实录引证。不要引用其它类型或说话人。',
       SCENE_REPLY_PAIR_RULE].join('\n');
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
-      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1000,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:msg}]});
+      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1400,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:msg}]});
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
       const p=parseCourtIntelPayload(raw);
       const parts=courtIntelWitnessParts(p.scene,speaker);
@@ -5863,13 +5883,6 @@ const Game={
         $('#chatOpts').insertAdjacentHTML('beforeend','<div class="chat-warn" role="status">这句没收到有效回话，未记入证词。<button type="button" class="chat-tool" onclick="Game.retry()">重试这句</button></div>');
         return;
       }
-      const evidenceStep=gossip?{...step,quote:gossip}:step;
-      const hit=parts.find(x=>x.type===(step.type||'say')&&x.text===evidenceStep.quote);
-      const progress=answerable?courtIntelProgress(row,evidenceStep,parts):'';
-      const clear=answerable&&courtIntelNoEvidence(row,step,parts);
-      const confirmed=answerable&&verifyCourtTestimony(row,evidenceStep,p.testimony,hit?.text,clear||progress==='confirmed');
-      if(gossip&&confirmed)(row.findings??={})[step.id]=gossip;
-      if(clear&&confirmed)(row.findings??={})[step.id]=parts.find(p=>courtIntelNoEvidence(row,step,[p]))?.text;
       const actual=courtConcernShown(step,parts,concern);
       if(actual&&actual.stage!=='unspoken'&&row.concerns?.[step.id]!==actual){
         (row.concerns??={})[step.id]=actual;syncActionState();
@@ -5879,13 +5892,22 @@ const Game={
       if(shown.length)this.sayParts(shown);
       else this.bubble('sys','','她没有再答这件事。');
 
-      if(confirmed){
-        const reward=grantCourtLeverage(row);
-        const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（布局 → 把柄）':
-          row.closed?'调查结束 · 没有可用把柄':'证据已记 · 还可追查另一条线索';
-        this.bubble('sys','',note);syncActionState();
-      }else if(progress==='received'){
-        this.bubble('sys','','原信已到手 · 看过与案情有关的内容才记为有效证据。');syncActionState();
+      witness.push(...shown);
+      const evidenceStep=gossip?{...step,quote:gossip}:step;
+      // 兼容旧回包和原信实物交接；不能拿玩家台词、旁白或选项当证。
+      const progress=answerable&&(!p.investigation||step.type==='act')?courtIntelProgress(row,evidenceStep,shown):'';
+      const assessment=answerable?courtIntelAssessment(row,step,p.investigation,witness):null;
+      let confirmed=answerable&&this.recordCourtFinding(row,step,assessment);
+      if(answerable&&!confirmed&&(!p.investigation||step.type==='act')){
+        const hit=shown.find(x=>x.type===(step.type||'say')&&x.text===evidenceStep.quote);
+        const clear=courtIntelNoEvidence(row,step,shown);
+        if(clear||progress==='confirmed'||(hit&&p.testimony?.id===step.id&&p.testimony.quote===hit.text)){
+          const text=clear?shown.find(x=>courtIntelNoEvidence(row,step,[x]))?.text:gossip;
+          confirmed=this.recordCourtFinding(row,step,{status:clear?'cleared':'confirmed',excerpts:text?[text]:[]});
+        }
+      }
+      if(!confirmed&&progress==='received'){
+        this.bubble('sys','','原信已到手 · 看过与案情有关的内容才记为有效证据。');syncActionState();persistCurrent();
       }
       phase='EVENT_CHOICE';lastRequest=null;
       const options=(shown.length?scenePayloadReplies(p):[]).filter(option=>

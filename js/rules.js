@@ -714,14 +714,6 @@ function courtGossipReport(row,step){
   return row?.source==='spy'&&row.level===1&&step?.id==='answer'&&
     [COURT_GOSSIP_QUOTE,COURT_GOSSIP_LEGACY_QUOTE].includes(step.quote)?COURT_GOSSIP_QUOTE:'';
 }
-function asksForCourtGossip(choice,lines){
-  const t=String(choice||'');
-  if(/(?:不用|不必|别|不要|不许|不想|先不|没)(?:你|再|听你|多|急着|给我|告诉我)?(?:讲|说|听|复述)|改日|下回/.test(t))return false;
-  if(/(?:原话|原句|那句|哪句).{0,10}(?:说|讲|听|复述|什么)|(?:说|讲|复述).{0,10}(?:原话|原句|那句话|了什么)|一字不漏|照实(?:说|讲)|如实(?:说|讲)/.test(t))return true;
-  const last=(lines||[]).filter(l=>l.who==='npc').at(-1);
-  return /(?:说|讲)不出口|不敢(?:说|讲)|话.{0,6}(?:太脏|太难听)/.test(last?.text||'')&&
-    /^(?:（[^）]*）\s*)?(?:(?:我|本宫)(?:还是)?(?:让|叫|准)你|那就|直接|你(?:就|只管)?|只管|还是|给我)?(?:说|讲)(?:下去|吧|来|给我听|出来)?[。！!\s]*$/.test(t.trim());
-}
 const COURT_INTEL_TRIVIAL=[
   {kind:'调差',lead:'问换差的宫女，是谁先提起这桩事。',report:'散席后，她私下拦住一名宫女；第二日那人便换了差事。',quote:'那宫女说，是她自己求换差，好就近照看病中的姊姊。',level:0},
   {kind:'训斥',lead:'问花房当值的人，梅花是什么时候折的。',report:'她为一枝断掉的梅花当众斥责当值宫人，但那宫人进殿时花枝已经折了。',quote:'当值宫人拿来了折枝时的交接字条。她进殿前，花枝已折；那位娘娘看过字条，还是当众斥责了她。',level:1},
@@ -996,8 +988,30 @@ function verifyCourtTestimony(row,step,report,spoken,contextual=false){
   if(row.steps.every(x=>row.found.includes(x.id)))row.closed=true;
   return true;
 }
+// 核对的是游戏实际呈现的证词，不是玩家话里的词，也不是模型背出的底本。
+function courtIntelAssessment(row,step,verdict,witness){
+  if(!row||!step||row.closed||row.archived||row.found.includes(step.id)||verdict?.stepId!==step.id)return null;
+  const {status,lines}=verdict;
+  if(status==='open'&&Array.isArray(lines)&&!lines.length)return {status};
+  if(!['partial','confirmed','cleared'].includes(status)||!Array.isArray(lines)||!lines.length||lines.length>4)return null;
+  if(status==='cleared'&&(row.level||row.source!=='spy'))return null;
+  // 原信的交付和阅信还要走实际的交付验证，语义判词不能凭空制造一封信。
+  if(step.type==='act'&&!row.received?.[step.id])return null;
+  const excerpts=[];
+  for(const value of lines){
+    if(!value||!Number.isSafeInteger(value.n)||typeof value.text!=='string')return null;
+    const witnessLine=witness[value.n-1];
+    if(!witnessLine||witnessLine.type!=='say'||witnessLine.text!==value.text.trim())return null;
+    const spoken=witnessLine.text.replace(/[（(][^）)]*[）)]/g,'').trim();
+    if(!spoken||!/[\p{L}\p{N}]/u.test(spoken))return null;
+    if(lines.length===1&&spoken.replace(/[\s\p{P}]/gu,'').length<8)return null; // 单独一句「是」「好」不能作证
+    if(!excerpts.includes(witnessLine.text))excerpts.push(witnessLine.text);
+  }
+  return {status,excerpts};
+}
 function courtIntelEvidenceText(row,step){
-  if(row.source==='spy')return row.findings?.[step.id]||courtSpyIntelQuote(step);
+  if(row.findings?.[step.id])return row.findings[step.id];
+  if(row.source==='spy')return courtSpyIntelQuote(step);
   return row.id==='rival-court-case'&&step.id==='letter'?step.quote.replace('身边人的去留相逼','身边人相逼'):step.quote;
 }
 function grantCourtLeverage(row){
