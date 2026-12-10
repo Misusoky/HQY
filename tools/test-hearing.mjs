@@ -393,42 +393,6 @@ test('普通暗流不会换人复用进行中或近四旬用过的同一手段',
   run("state.schemes.push({who:'另一人',method:'divide',stage:'发难'})");
   assert.equal(run('schemeMethodFor(state)'),null);
 });
-test('通用接话支持明确的选项、明说的请托、交易条件和具体线索，不依赖 NPC 名字',()=>{
-  const cases=[
-    ['你要本宫查清这张帖子，还是先把帖子还给你？',/查清这张帖子/,/先把帖子还给臣妾/],
-    ['小舟可以照原路回，也可等退潮再走。两种都行，请您选一种。',/小舟照原路回/,/等退潮再走/],
-    ['你若肯替我照看小桥，我就告诉你舟是谁划走的。',/照看小桥.*具体/,/照看小桥.*不能先应/],
-    ['奴婢想求娘娘让妹妹今夜留下，明早再送她回去。',/今夜先让妹妹留下/,/妹妹为何非得今夜留下/],
-    ['单子是我收起的。',/单子何时能还臣妾/,/留下单子是为了什么/],
-    ['手札还在西窗下。',/西窗下.*亲眼看看手札/,/亲眼见到手札在西窗下/],
-    ['若你愿意，我明晚在荷亭等你。',/明晚在荷亭见/,/顾虑.*换个地方/],
-    ['说好今日送来的册子，朕叫他们后日再送。你若着急，也可以现在去取。',/册子后日送到/,/现在去取册子/]
-  ];
-  const {run}=fixture();
-  for(const [line,one,two] of cases){
-    const replies=run('sceneConcreteReplyFallback('+JSON.stringify(line)+',{above:true,self:"臣妾"},"娘娘")');
-    assert.equal(replies.length,2,line);
-    assert.match(replies[0].text,one,line);
-    assert.match(replies[1].text,two,line);
-  }
-});
-
-test('无新话头时不硬补，不把否认、猜测或转述改成实情',()=>{
-  const {run}=fixture();
-  for(const line of [
-    '（她行了一礼，起身出门。）',
-    '信纸不是我扣的。',
-    '我猜封套应该在西架底层吧。',
-    '听说封套还在西架底层。',
-    '她只说：“我明晚在画舫等你。”',
-    '封套不在西架底层。',
-    '本宫想请问你昨晚去过何处。',
-    '你要问就问。那两种只是举例，并非当真。'
-  ]){
-    assert.equal(run('sceneConcreteReplyFallback('+JSON.stringify(line)+',{above:false},"娘娘").length'),0,line);
-  }
-});
-
 test('墨妙斋题款独立保存；原文带引号和换行也不被截成通用形貌',()=>{
   const {run}=fixture();
   const title='折梅问春：「可归？」\n雪深，且待来日。';

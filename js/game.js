@@ -4380,23 +4380,6 @@ const Game={
     if(tail)out.push({text:tail});
     return out.length?out:null;
   },
-  scenePick(i){
-    if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
-    const opt=(sceneCtx.lastOptions||[])[i];if(!opt)return;
-    const t=String(opt.text||opt).trim();
-    const inp=$('#chatInput');if(!inp)return;
-    sceneCtx.pendingAct=null;this.renderActChip(); // 改选接话项就撤掉互动命令签
-    inp.value=t; // 先落进输入框，玩家可改再发
-    const box=$('#chatOpts');
-    if(box)box.querySelectorAll('.chat-opt').forEach((b,j)=>b.classList.toggle('on',j===i));
-    // 触屏上不主动聚焦，免得弹起输入法；只把输入框滚进视野
-    if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches){
-      try{inp.scrollIntoView({block:'nearest'})}catch(e){}
-    }else{
-      inp.focus();
-      try{inp.setSelectionRange(t.length,t.length)}catch(e){}
-    }
-  },
   sceneCustom(){
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     const inp=$('#chatInput');

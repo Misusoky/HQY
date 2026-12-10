@@ -29,7 +29,7 @@ test('旧格式接话只在内部解析，对话底部不显示预设',()=>{
   assert.equal(run('sceneCtx.lastOptions.length'),2);
   assert.equal(run('sceneCtx.lastOptions[1].text'),'娘娘为何此时问起此事？');
   assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies|由前端编造/);
-  assert.doesNotMatch(get('#chatOpts').innerHTML,/chat-opt-text/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/scenePick|chat-opt-text|娘娘为何此时问起此事/);
   assert.match(get('#chatOpts').innerHTML,/>妙言<[^]*>互动<[^]*>结束对话</);
 });
 
@@ -46,7 +46,6 @@ test('无模型选项不造句，超限整条不取，自己输入仍可用',()=
   assert.equal(run('sceneCtx.lastOptions.length'),1);
   assert.equal(run('Array.from(sceneCtx.lastOptions[0].text).length'),36);
   assert.match(run('SCENE_REPLY_PAIR_RULE'),/最多 36 字/);
-  assert.match(readFileSync('css/game.css','utf8'),/\.chat-opt-text\{[^}]*-webkit-line-clamp:3/);
 });
 
 test('当面问及传闻允许自然接话，但问句不是事情已证实的证据',()=>{
