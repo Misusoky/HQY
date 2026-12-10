@@ -354,3 +354,44 @@ test('同一眼线轮换完三十类才重头；查问提示不提前泄露取�
   run('state.turn+=3;settleNpcSpyLeads()');
   assert.equal(run('courtIntelRows()[30].title'),run('courtIntelRows()[0].title'));
 });
+
+test('口风旧档：含糊的推辞不算，追问原话可见具体证词，结案只给一次把柄',async()=>{
+  const run=fixture();
+  run(`state.servantIds=['素心'];
+    state.npcs.素心={name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
+    var row=addCourtIntel({id:'gossip',title:'王贵妃 · 口风',report:'席上有人学话。',source:'spy',suspect:'王贵妃',level:1,
+      steps:[{id:'answer',lead:'问席上传了哪些原话。',quote:COURT_GOSSIP_LEGACY_QUOTE}]});
+    var saved=0,calls=0;syncActionState=()=>saved++;
+    phase='FOCUS_SELECT';Game.openCourtIntel('gossip','answer');
+    callModel=async()=>{calls++;return JSON.stringify({scene:{parts:[{type:'say',who:'素心',text:'那话太脏，奴婢实在讲不出口。'}]}})};
+  `);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('gossip')"),/连守门的狗/);
+  await run("Game.requestCourtIntel('有何难处？')");
+  assert.equal(run('row.found.length'),0);
+  run("sceneCtx.lines.push({who:'npc',text:'那话太脏，奴婢实在讲不出口。'})");
+  await run("Game.requestCourtIntel('那就讲吧。')");
+  assert.equal(run('calls'),1);
+  assert.equal(run('saved'),1);
+  assert.equal(run('row.closed'),true);
+  assert.match(run("notes.flat().filter(x=>x?.who==='素心').at(-1).text"),/连守门的狗/);
+  assert.match(run("UI.sheetCourtIntel('gossip')"),/连守门的狗.*已取得把柄/s);
+  assert.doesNotMatch(run("UI.sheetCourtIntel('gossip')"),/去查/);
+  assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),1);
+  run("Game.hearCourtGossip();state=JSON.parse(JSON.stringify(state));row=courtIntelById('gossip')");
+  assert.equal(run('spyLeverageRows().length'),1);
+  assert.match(run("UI.sheetCourtIntel('gossip')"),/连守门的狗.*已取得把柄/s);
+});
+test('口风快捷按钮可在没配置模型时取证；玩家说先不听不触发',()=>{
+  const run=fixture();
+  run(`state.servantIds=['素心'];
+    state.npcs.素心={name:'素心',rank:'宫女',servant:{role:'maid',job:'贴身',loyalty:80}};
+    var row=addCourtIntel({id:'gossip',title:'王贵妃 · 口风',report:'席上有人学话。',source:'spy',suspect:'王贵妃',level:1,
+      steps:[{id:'answer',quote:COURT_GOSSIP_QUOTE}]});
+    Game.recordLine=(who,text)=>sceneCtx.lines.push({who,text});loadSettings=()=>({});
+    phase='FOCUS_SELECT';Game.openCourtIntel('gossip','answer');
+  `);
+  assert.equal(run("asksForCourtGossip('不用讲原话了。',[])"),false);
+  assert.equal(run('row.closed'),undefined);
+  run('Game.hearCourtGossip();Game.hearCourtGossip()');
+  assert.equal(run('spyLeverageRows().length'),1);
+});
