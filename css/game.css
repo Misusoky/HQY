@@ -253,7 +253,18 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .focus-group-title{margin:0 0 3px;font-size:13px;font-weight:normal;letter-spacing:.08em;color:var(--gold)}
 
 /* ---------- 底部操作栏（设计来源：shengongci-bottom-nav） ---------- */
-.tabbar{position:sticky;bottom:0;z-index:10;display:flex;background:var(--card);border-top:1px solid var(--line-strong);height:calc(62px + var(--sab));padding:0 0 var(--sab)}
+/* 住处与剧情页的底栏共用朱砂薄纱；安全区沿用同一层底色。 */
+.tabbar{position:sticky;bottom:0;z-index:10;display:flex;height:calc(70px + var(--sab));padding:8px 0 var(--sab);
+  background:linear-gradient(103deg,rgba(161,69,48,.26),rgba(161,69,48,.15)),
+    color-mix(in srgb,var(--card) 86%,transparent);
+  -webkit-backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
+  backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
+}
+.tabbar::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%)}
+.tabbar > .tab + .tab{
+  background:linear-gradient(transparent,rgba(166,93,62,.44) 25%,rgba(166,93,62,.38) 75%,transparent)
+    left center/1px 25px no-repeat;
+}
 .tab{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;color:var(--ink-soft);transition:color .16s,background .16s}
 /* 单张透明图带四枚小标；坐标是按原图中各图案的光学中心取的。 */
 .tab-icon{width:23px;height:23px;flex:none;pointer-events:none;
@@ -280,8 +291,11 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   height:min(clamp(420px,74vh,680px),calc(100vh - var(--gbar-h)));
   height:min(clamp(420px,74dvh,680px),calc(100dvh - var(--gbar-h)))}
 .sheet.on{visibility:visible;transform:translateY(0);transition-delay:0s}
-/* 面板提手：菱花替胶囊 */
-.sheet-handle{width:5px;height:5px;background:var(--gold);transform:rotate(45deg);margin:10px auto 0}
+/* 底栏与共用菜单顶部的海棠缀线。不动标题与内容分隔线。 */
+#sheet{border-top-color:transparent}
+.sheet-handle,.tabbar::before{width:96%;max-width:440px;height:13px;pointer-events:none;
+  background:url('../assets/ui/haitang-sheet-divider.webp?v=84') center 48%/100% auto no-repeat}
+.sheet-handle{flex:none;margin:2px auto 0}
 .sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
 /* 签条式标题：名前一枚小朱砂方块 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
@@ -341,6 +355,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
     color-mix(in srgb,var(--gauze-paper) 86%,transparent);
   box-shadow:inset 0 1px rgba(255,235,205,.24);
   border-color:color-mix(in srgb,var(--gauze-tint) 36%,var(--line));
+  border-top-color:transparent;
   -webkit-backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
   backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
 }
@@ -1009,7 +1024,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 /* 对话中也留住底部页签：随时翻看状态、行囊、才艺 */
 .chatview .chat-opts{padding-bottom:10px}
 .chat-opts>.btn-primary{width:min(100%,300px);margin:0 auto 4px}
-.chat-tabbar{position:relative;flex:none;z-index:2;height:calc(58px + var(--sab))}
+.chat-tabbar{position:relative;flex:none;z-index:2;height:calc(66px + var(--sab))}
 .chat-tabbar .tab-icon{width:21px;height:21px}
 .chat-tabbar .tab{font-size:11px}
 /* 曲目／舞段／医案：不入行囊的成品 */
@@ -1133,7 +1148,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-head{border-bottom:0;padding-top:3px;padding-bottom:4px}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title{font-size:25px;letter-spacing:.11em}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title::before{width:5px;height:15px;border-radius:1px;opacity:.88}
-.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-handle{background:var(--line-strong)}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-body{padding-top:0;scroll-padding-block:12px}
 :is(.studio-entry,.paper-workbench){width:min(100%,550px);margin-inline:auto;font-variant-numeric:tabular-nums}
 .studio-entry button:focus-visible,.studio-entry textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
