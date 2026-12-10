@@ -46,7 +46,10 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
     assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
     assert.ok(spots[2].x>=900*.38&&spots[2].x<=900*.47);
     assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x&&spots[3].x>spots[1].x);
-    assert.ok(spots[2].y>spots[1].y);
+    if(room==='xuanlu'){
+      assert.ok(spots[1].x>900*.75&&spots[1].y>spots[3].y+75);
+      assert.match(run("RoomPan.imageFor('xuanlu')"),/\?v=83$/);
+    }else assert.ok(spots[2].y>spots[1].y);
   }
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
