@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=90">
+<link rel="stylesheet" href="css/game.css?v=91">
 </head>
 <body>
 
@@ -287,11 +287,22 @@
       </section>
       <div class="rm-body butterfly-body">
         <label class="butterfly-label" for="butterflyQuestion">想问什么？</label>
-        <textarea id="butterflyQuestion" rows="2" maxlength="240" oninput="ButterflyGuide.update()" placeholder="譬如：怎么在藏书阁找到夹页？"></textarea>
+        <textarea id="butterflyQuestion" rows="2" maxlength="240" oninput="ButterflyGuide.change()" placeholder="譬如：怎么在藏书阁找到夹页？"></textarea>
         <output id="butterflyAnswer" aria-live="polite" hidden></output>
         <div id="butterflyStatus" role="status"></div>
       </div>
-      <div class="butterfly-data-note">问题会交给你设置的模型 API；不会发送本机存档。</div>
+      <div class="butterfly-data-note">回答由你设置的模型 API 生成。默认只发问题和公开攻略。</div>
+      <label class="butterfly-share-toggle"><input id="butterflyUseSave" type="checkbox" onchange="ButterflyGuide.change()">结合当前存档回答</label>
+      <div id="butterflySaveOptions" hidden>
+        <fieldset id="butterflySaveChoices"><legend>选择这次要附上的游戏信息</legend></fieldset>
+        <p class="butterfly-data-note">只使用你勾选的面板字段。不附完整存档、家书、对话历史或其他档位。</p>
+      </div>
+      <div id="butterflyReview" class="butterfly-review" hidden>
+        <strong id="butterflyReviewTitle" tabindex="-1">确认本次发送</strong>
+        <div>接收接口</div><div id="butterflyReviewDestination"></div>
+        <pre id="butterflyReviewPayload" tabindex="0" aria-label="本次发送的问题和存档资料"></pre>
+        <button type="button" class="btn btn-primary btn-paper" id="butterflySendApproved" onclick="ButterflyGuide.confirmSend()">确认发送并提问</button>
+      </div>
       <div class="butterfly-points" id="butterflyPoints"></div>
       <div class="rm-ops"><button type="button" class="btn btn-line" onclick="ButterflyGuide.close()">收起</button><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
     </form>
@@ -528,7 +539,7 @@
 <script src="js/rules.js?v=88"></script>
 <script src="js/storage.js?v=87"></script>
 <script src="js/sfx.js"></script>
-<script src="js/model.js?v=88"></script>
+<script src="js/model.js?v=91"></script>
 <script src="js/ui.js?v=88"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
@@ -537,7 +548,8 @@
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=90"></script>
-<script src="js/butterfly.js?v=90"></script>
+<script src="js/butterfly-save-consent.js?v=91"></script>
+<script src="js/butterfly.js?v=91"></script>
 <script src="js/butterfly-chronicle.js?v=88"></script>
 <script src="js/game.js?v=89"></script>
 </body>

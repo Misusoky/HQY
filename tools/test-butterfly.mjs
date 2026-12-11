@@ -8,17 +8,19 @@ function env(){
   const node=id=>{if(!dom.has(id))dom.set(id,{value:'',hidden:false,open:false,focus(){}});return dom.get(id)};
   const calls=[];const saves=[];
   const ctx=vm.createContext({
-    AbortController,setTimeout,clearTimeout,
+    AbortController,setTimeout,clearTimeout,URL,
     fetch:async()=>({ok:true,text:async()=>readFileSync('docs/butterfly-manual.md','utf8')}),
     ButterflyCatalog:{catalog:()=>({藏书夹页:81})},
     document:{getElementById:node,querySelector:()=>null},
     HIDDEN_FORMULAS:[{skill:'药',threshold:80,title:'《隐脉遗抄》'}],MAIN_LINE_IDS:['a'],MAIN_LINES:{a:{name:'岁安'}},
-    loadSettings:()=>({apiKey:ctx.key}),
+    loadSettings:()=>({apiKey:ctx.key,baseUrl:ctx.base||'https://fixture.example/v1',model:'test-model'}),
+    fmtTime:()=>'三月上旬',wisdomOf:()=>63,mlFavor:()=>52,courtDetained:()=>false,cityTripActive:()=>false,
     persistCurrent:()=>{if(ctx.failSave)return false;saves.push({points:ctx.state.protagonist.points,known:ctx.state.butterflyKnown});return true},
     UI:{openNativePopup:d=>d.open=true,closeNativePopup:d=>d.open=false,updateStatusbar(){}},
     callModel:(q,opts)=>{calls.push({q,opts});return ctx.response(q,opts)},
     state:{protagonist:{points:4,name:'当前主控'},hidden:'不发送的值'},phase:'FOCUS_SELECT',runEpoch:1,key:true
   });
+  vm.runInContext(readFileSync('js/butterfly-save-consent.js','utf8'),ctx);
   vm.runInContext(readFileSync('js/butterfly.js','utf8'),ctx);
   return {ctx,node,calls,saves,run:src=>vm.runInContext('ButterflyGuide.'+src,ctx)};
 }
@@ -78,4 +80,46 @@ test('手册请求失败不调用API、不扣分，下一次可重新载入',asy
   await x.run('ask()');assert.equal(x.calls.length,0);assert.equal(x.ctx.state.protagonist.points,4);
   x.ctx.fetch=original;await x.run('ask()');
   assert.equal(x.calls.length,1);assert.equal(x.ctx.state.protagonist.points,2);
+});
+
+test('逐次确认精确的资料与地址，切换接口、改资料或关闭窗口均无法复用',async()=>{
+  const x=env();
+  x.ctx.state.protagonist.silver=12;
+  x.ctx.state.apiKey='隐藏密钥';
+  x.ctx.state.familyHouse={mail:[{text:'隐藏信件'}]};
+  x.ctx.response=()=>Promise.resolve('{"status":"answer","answer":"还差三两。"}');
+  begin(x);x.node('butterflyQuestion').value='够出宫吗';
+  x.node('butterflyUseSave').checked=true;
+  x.node('butterflySaveChoices').querySelectorAll=()=>[{value:'status'}];
+  x.run('ask()');
+  assert.equal(x.calls.length,0);
+  assert.match(x.node('butterflyReviewDestination').textContent,/https:\/\/fixture.example\/v1\/chat\/completions/);
+  assert.match(x.node('butterflyReviewPayload').textContent,/"银两": 12/);
+  const old=x.node('butterflyReviewPayload').textContent;
+  x.ctx.base='https://other.example/v1';
+  await x.run('confirmSend()');assert.equal(x.calls.length,0);
+  x.run('ask()');x.ctx.state.protagonist.silver=13;
+  await x.run('confirmSend()');assert.equal(x.calls.length,0);
+  x.run('ask()');const body=x.node('butterflyReviewPayload').textContent;
+  assert.notEqual(body,old);
+  await x.run('confirmSend()');assert.equal(x.calls.length,1);
+  assert.equal(x.calls[0].opts.approvedEndpoint,'https://other.example/v1/chat/completions');
+  assert.equal(x.calls[0].opts.messages[1].content,body);
+  assert.doesNotMatch(body,/隐藏|当前主控/);
+  assert.equal(x.ctx.state.protagonist.points,2);
+  await x.run('confirmSend()');assert.equal(x.calls.length,1);
+  x.run('ask()');x.run('close()');await x.run('confirmSend()');assert.equal(x.calls.length,1);
+});
+
+test('无可核 HTTPS 地址不发送存档，普通攻略仍可使用',async()=>{
+  const x=env();begin(x);
+  x.ctx.base='http://fixture.example/v1';
+  x.ctx.response=()=>Promise.resolve('{"status":"answer","answer":"去藏书阁。"}');
+  x.node('butterflyUseSave').checked=true;
+  x.node('butterflySaveChoices').querySelectorAll=()=>[{value:'status'}];
+  await x.run('ask()');assert.equal(x.calls.length,0);
+  assert.match(x.node('butterflyStatus').textContent,/HTTPS/);
+  x.node('butterflyUseSave').checked=false;
+  await x.run('ask()');assert.equal(x.calls.length,1);
+  assert.equal(x.calls[0].opts.approvedEndpoint,undefined);
 });

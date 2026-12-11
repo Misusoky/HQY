@@ -1715,3 +1715,13 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .butterfly-ending [hidden]{display:none!important}
 
 .butterfly-data-note{margin:8px 0 1px}
+
+/* 问答方式不盖住原面板；确认页显示实际目的地和完整本次片段。 */
+.butterfly-share-toggle{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:14px}
+#butterflySaveOptions[hidden],#butterflyReview[hidden]{display:none}
+#butterflySaveChoices{border:1px solid var(--line-strong);display:grid;gap:4px;margin:0;padding:6px 9px;font-size:13px}
+#butterflySaveChoices label{display:flex;align-items:center;gap:8px;min-height:34px}
+#butterflySaveChoices label small{display:block;font-size:11px;color:var(--ink-soft)}
+.butterfly-review{background:color-mix(in srgb,var(--emphasis) 7%,var(--card));border-inline-start:2px solid var(--emphasis);margin-top:8px;padding:8px 10px;font:12px/1.45 var(--sans)}
+#butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
+#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}

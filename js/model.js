@@ -589,6 +589,9 @@ async function callModel(userMsg,opts){
   const epoch=runEpoch;
   const s=loadSettings();
   if(!s.apiKey){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
+  const approvedEndpoint=opts?.approvedEndpoint;
+  if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
+    opts.approvedModel!==(s.model||'deepseek-chat')))throw new Error('接口已变更，请重新确认');
   const initial=(opts&&opts.messages)||buildMessages(userMsg,opts);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
@@ -650,15 +653,16 @@ async function callModel(userMsg,opts){
       const body={model:s.model||'deepseek-chat',messages,temperature:0.75,max_tokens:maxTokens};
       if(!sansFormat)body.response_format={type:'json_object'};
       if(useStream)body.stream=true;
-      const res=await fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+      const res=await fetch(approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+        ...(approvedEndpoint?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
         method:'POST',signal:ctrl.signal,
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
         body:JSON.stringify(body)
       });
       if(!res.ok){
         const text=(await res.text()).slice(0,300);
-        if(useStream&&(res.status===400||res.status===422)&&/stream|event-stream/i.test(text))return await send(messages,false,sansFormat); // 网关不支持流式：退回整包
-        if(!sansFormat&&(res.status===400||res.status===422)&&/response_format|json_object|json mode/i.test(text))return await send(messages,useStream,true); // 网关不认 JSON 模式：去掉再要一次
+        if(!approvedEndpoint&&useStream&&(res.status===400||res.status===422)&&/stream|event-stream/i.test(text))return await send(messages,false,sansFormat); // 网关不支持流式：退回整包
+        if(!approvedEndpoint&&!sansFormat&&(res.status===400||res.status===422)&&/response_format|json_object|json mode/i.test(text))return await send(messages,useStream,true); // 网关不认 JSON 模式：去掉再要一次
         throw new Error('HTTP '+res.status+'：'+text);
       }
       const ctype=String(res.headers.get('content-type')||'');
