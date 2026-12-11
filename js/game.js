@@ -572,7 +572,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis|butterflyKnown)(\.|$)/.test(k))continue;
+    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis|butterflyKnown|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -825,12 +825,13 @@ function resetXunBook(){
   if(!state)return;
   state.xunBook={turn:state.turn,actions:[],snap:snapshotStats()};
 }
-function logXunAction(focus){
+function logXunAction(focus,butterflyAction=''){
   const b=ensureXunBook();if(!b)return;
   const f=String(focus||'').trim();if(!f)return;
   const last=b.actions[b.actions.length-1];
-  if(last&&last.focus===f){last.count=(Number(last.count)||1)+1;return}
-  b.actions.push({focus:f,count:1});
+  if(last&&last.focus===f)last.count=(Number(last.count)||1)+1;
+  else b.actions.push({focus:f,count:1});
+  if(butterflyAction&&typeof ButterflyChronicle!=='undefined'&&ButterflyChronicle.complete(state,butterflyAction))persistCurrent();
 }
 function buildXunSummary(){
   const b=ensureXunBook()||{actions:[],snap:{}};
@@ -1708,6 +1709,7 @@ const Game={
     UI.goHome();
     UI.syncGlobalBar();
 
+    if(typeof ButterflyChronicle!=='undefined'&&ButterflyChronicle.showEnding())return;
     if(this.showHeqinFinale())return;
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn?.kind==='me'){
@@ -1941,10 +1943,6 @@ const Game={
     const dlg=$('#heqinFinale');
     UI.openNativePopup(dlg);
     return true;
-  },
-  leaveHeqinFinale(){
-    UI.closeNativePopup($('#heqinFinale'));
-    UI.show('#screen-start');
   },
   openChamberScene(){
     delete state.xunDawn; // 夜账里点「入帐相见」：单独进剧情对话，演承宠夜话；不占精力、不结算本旬
@@ -2747,6 +2745,7 @@ const Game={
     }
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;const previousSerial=xunSerial(state.time);
     state.time=advanceTime(state.time,fastPace(state));
+    if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
     paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
@@ -6893,7 +6892,7 @@ const Game={
     }
     deltas.push(made?`功课已成：${made.name}（${made.quality}）${workRes.piece?' · 入「'+(PIECE_LABELS[k]||'曲目')+'」':' · 入行囊'}`:`功课《${workRes.work.title}》 ${workRes.work.progress}／${workRes.work.need}`);
     history.push({turn:state.turn,focus:`才艺修习·${k}`,choice:'',narrative:flavor,log:`${k} +${gain}`});
-    logXunAction(`才艺修习·${k}`);
+    logXunAction(`才艺修习·${k}`,mode==='teacher'&&!accepted?'':'practice');
     syncActionState();UI.updateStatusbar();
     UI.actResult('才艺修习 · '+k,flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
@@ -7261,7 +7260,7 @@ const Game={
       `你从架顶够下一册${b.name}，扉页有前人圈点。${b.desc}`
     ][Math.floor(Math.random()*3)]+(classic?' 此册只在阁内研读。':' 书仍留在阁中：可借阅持归、花银抄录，或在阁内研读。');
     history.push({turn:state.turn,focus:'藏书阁寻书',choice:'',narrative:flavor,log:`寻得${b.name}`});
-    logXunAction('藏书阁寻书');
+    logXunAction('藏书阁寻书','book');
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁',null,true);
     UI.actResult('藏书阁寻书',flavor,classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
@@ -7404,7 +7403,7 @@ const Game={
     studioResult=res;
     const focus=type==='字'?'墨妙斋·写字':'墨妙斋·作画';
     history.push({turn:state.turn,focus,choice:'',narrative:res.flavor,log:`${res.item.name}（${res.item.quality}）`});
-    logXunAction(focus);
+    logXunAction(focus,'painting');
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('墨妙斋');
   },
@@ -7939,16 +7938,16 @@ window.addEventListener('resize',()=>{
   UI.layoutHotspots();
 });
 /* 开屏主菜单：继续 / 开新档 / 设置（不再自动进入） */
-(function(){
-  setTimeout(()=>{
-    const btn=document.getElementById('btnContinue');
-    const cur=loadCurrent();
-    if(cur&&cur.state){
-      const t=cur.state.time||{};
-      btn.innerHTML=`继续 · 第${xunNoOf(cur.state.turn)}旬${t.era?` · ${esc(t.era)}${toCN(t.year||1)}年`:''}`;
-    }else{btn.disabled=true;btn.textContent='暂无本机进度 · 请开新档'}
-  },900);
-})();
+function refreshCoverContinue(){
+  const btn=document.getElementById('btnContinue');
+  const cur=loadCurrent();
+  btn.disabled=!cur?.state;
+  if(!cur?.state){btn.textContent='暂无本机进度 · 请开新档';return}
+  if(cur.state.butterflyEnd){btn.textContent=cur.state.butterflyEnd.awake?'回看终章':'续读终章';return}
+  const t=cur.state.time||{};
+  btn.innerHTML=`继续 · 第${xunNoOf(cur.state.turn)}旬${t.era?` · ${esc(t.era)}${toCN(t.year||1)}年`:''}`;
+}
+setTimeout(refreshCoverContinue,900);
 /* PWA 离线缓存：首载后把字体与常驻图存进 Cache Storage，之后每次打开都读本地 */
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   window.addEventListener('load',()=>{

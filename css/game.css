@@ -1694,3 +1694,13 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   #hsButterfly svg{transform-origin:center;animation:butterfly-hover 4.8s ease-in-out infinite}
   @keyframes butterfly-hover{0%,100%{transform:translateY(1px) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
 }
+
+/* 蝶笺不是旬首弹窗，只在蝶停留处留一点朱印。 */
+#hsButterflyDot[hidden],#butterflyTaskBox[hidden]{display:none}
+.butterfly-task{display:grid;gap:3px;padding:8px 10px;margin-bottom:10px;border-inline-start:2px solid var(--emphasis);background:color-mix(in srgb,var(--emphasis) 7%,var(--card));color:var(--ink)}
+.butterfly-task-kicker,#butterflyTaskMeta,.butterfly-ending-route{font:12px/1.5 var(--sans);color:var(--ink-soft);letter-spacing:.06em}
+#butterflyTaskHint{font-size:14px}
+.butterfly-ending .rm-card{max-height:min(80dvh,560px);overflow:auto}
+.butterfly-ending .rm-body{line-height:1.8}
+.butterfly-ending-route{text-align:center;margin:1px 0 6px}
+.butterfly-ending [hidden]{display:none!important}

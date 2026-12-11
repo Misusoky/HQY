@@ -27,6 +27,7 @@ const UI={
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
     this.syncGlobalBar();
     this.syncFestivalBadge();
+    if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.refreshBadge(state);
     if(!state||!state.protagonist)return;
     const p=state.protagonist;
     const t=state.time||{};
@@ -751,7 +752,7 @@ const UI={
     const fanSec=fanActive?this.fanDestinySec():'';
     const fanProgress=fanActive?this.fanDestinyProgress(ml,c):'';
     const stateNote=ml.finished
-      ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div>`
+      ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
     return back+`<div class="sec destiny-head">
         <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / 5 阶</span></div>

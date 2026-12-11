@@ -9810,7 +9810,7 @@ function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，�
   c.history.push({turn:s.turn,time:fmtTime(),name:item.name,quality:item.quality,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration});
   if(c.history.length>30)c.history=c.history.slice(-30);
   c.lastItem={turn:s.turn,name:item.name,quality:item.quality,traits:item.traits,inspiration:item.inspiration}; // 供下一轮回合提醒主持人：成品可能对应任务，相赠时须落账兑现
-  if(typeof logXunAction==='function')logXunAction('手作·'+item.name);
+  if(typeof logXunAction==='function')logXunAction('手作·'+item.name,s!==state||parsed.hiddenFormula?'':parsed.category==='绣'?'needle':parsed.category==='香'?'incense':'');
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   return storedItem;
@@ -10208,7 +10208,7 @@ function cookCommit(data,parsed,s){
   k.history.push({turn:s.turn,time:fmtTime(),maker:item.maker,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration,skillGain});
   if(k.history.length>30)k.history=k.history.slice(-30);
   k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
-  if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name);
+  if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name,s===state&&!data.cook&&!item.dark?'cook':'');
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
   item.skillGain=skillGain;item.wisdomGain=wisdomGain;

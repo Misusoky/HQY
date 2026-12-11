@@ -44,6 +44,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   const exits=storyExitAliases(s);
   const retired=text=>storyExitText(text,exits);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
+  delete out.butterflyKnown;delete out.butterflyTask;delete out.butterflyEnd; // 蝶笺与终章都不需要模型参与。
   delete out.fastPace;delete out.paceTrail; // 倍率由前端统一执行，模型仍报常规变动。
   if(s.time?.fastMonth){out.time={...s.time};delete out.time.xun;delete out.time.fastMonth}
   // 前端内部标记与展示字段不送模型
