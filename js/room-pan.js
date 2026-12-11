@@ -3,7 +3,7 @@ const RoomPan=(()=>{
   const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=${id==='xuanlu'?83:id==='bisha'?74:76}`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
   const bedPoints={suju:[.84,.62],qingling:[.83,.65],bisha:[.82,.64],xuanlu:[.85,.65],zhuwei:[.82,.70],zixiao:[.81,.64]};
-  const layoutPoints={hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
+  const layoutPoints={hsButterfly:[.245,.43],hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
   const furniture={
     suju:{hsSkills:[.53,.61],hsMeal:[0.418,0.799],hsIntrigue:[.105,.49]},
     qingling:{hsSkills:[.53,.62],hsMeal:[0.414,0.802],hsIntrigue:[.105,.49]},

@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=86">
+<link rel="stylesheet" href="css/game.css?v=87">
 </head>
 <body>
 
@@ -91,6 +91,7 @@
       <div class="hotspots" id="hotspots">
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
+    <button class="hs hs-butterfly" id="hsButterfly" data-x="0.22" data-y="0.46" type="button" onclick="ButterflyGuide.open()" aria-label="迷糊蝶" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 48 40"><path d="M23 22C13 4 2 4 4 15c1 5 6 9 12 10-6 0-9 4-6 8 3 4 11 0 14-8 3 8 11 12 14 8 3-4 0-8-6-8 6-1 11-5 12-10 2-11-9-11-19 7Z"/><path d="M24 25v-7m0 0-4-5m4 5 4-5"/></svg><span>迷糊蝶</span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
@@ -247,6 +248,25 @@
     <p>你想起入宫那夜的信。那时你摸着印角的缺口，怕自己一开口，就会叫出一声母亲。</p>
     <p>如今钟响过第二遍，你轻轻叫了一声。殿里没有人应。</p></div>
     <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="Game.leaveHeqinFinale()">回到标题</button></div>
+  </div>
+</dialog>
+<dialog id="butterflyDialog" class="rules-dialog butterfly-dialog" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
+  <div class="rm-card">
+    <div class="rm-title" id="butterflyTitle" tabindex="-1">迷糊蝶</div>
+    <div id="butterflyMeet">
+      <p class="rm-body">窗栊上停着一只朱蝶。你伸出手，它便落在指尖：「宫里找不着路时，就来问我。」</p>
+      <div class="rm-ops"><button type="button" class="btn btn-line" onclick="ButterflyGuide.close()">收起</button><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyGuide.discover()">唤它过来</button></div>
+    </div>
+    <form id="butterflyForm" hidden onsubmit="event.preventDefault();ButterflyGuide.ask()">
+      <div class="rm-body butterfly-body">
+        <label class="butterfly-label" for="butterflyQuestion">想问什么？</label>
+        <textarea id="butterflyQuestion" rows="2" maxlength="240" oninput="ButterflyGuide.update()" placeholder="譬如：怎么在藏书阁找到夹页？"></textarea>
+        <output id="butterflyAnswer" aria-live="polite" hidden></output>
+        <div id="butterflyStatus" role="status"></div>
+      </div>
+      <div class="butterfly-points" id="butterflyPoints"></div>
+      <div class="rm-ops"><button type="button" class="btn btn-line" onclick="ButterflyGuide.close()">收起</button><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
+    </form>
   </div>
 </dialog>
 <dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
@@ -476,18 +496,19 @@
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
-<script src="js/content.js?v=71"></script>
-<script src="js/rules.js?v=74"></script>
-<script src="js/storage.js?v=73"></script>
+<script src="js/content.js?v=87"></script>
+<script src="js/rules.js?v=87"></script>
+<script src="js/storage.js?v=87"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js"></script>
 <script src="js/ui.js?v=71"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
-<script src="js/room-pan.js?v=83"></script>
+<script src="js/room-pan.js?v=87"></script>
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=77"></script>
-<script src="js/game.js?v=77"></script>
+<script src="js/butterfly.js?v=87"></script>
+<script src="js/game.js?v=87"></script>
 </body>
 </html>

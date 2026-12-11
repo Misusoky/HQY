@@ -572,7 +572,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis)(\.|$)/.test(k))continue;
+    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis|butterflyKnown)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -1432,7 +1432,7 @@ const Game={
         `<span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>`+
         `<span class="dc-buff"><span class="dc-k">增益</span>${esc(gain)}</span></button>`;
     }).join('');
-    body.innerHTML='<div class="dream-lead">黑暗深处，三缕微光如久候的灯，一盏一盏亮起。那道声音请你从中选定一条命途。</div>';
+    body.innerHTML='<div class="dream-lead">朱蝶越过帘影，翅尖掠过之处，三点微光一一亮起。「要走哪一条，你自己挑。」</div>';
     ops.style.flex='1 1 auto';
     ops.style.minHeight='0';
     ops.style.overflowY='visible';
@@ -1506,7 +1506,7 @@ const Game={
         state=normalizeState(built.state);
         state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
         state.tutorialOpening={phase:'story',pages:built.storyPages||[]}; // 开场未读完便刷新时，仍回到剧情
-        history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:'选秀入宫，系统激活'}];
+        history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:'选秀入宫，迷糊蝶引路'}];
         Game._openingOptions=null; // 教学结束后由玩家自由安排，不再弹首旬四选一
         Game._tutorialSteps=built.tutorial;
         Game._openingStoryPages=built.storyPages||[];
@@ -1547,7 +1547,7 @@ const Game={
     // 避免教学误把藏在背后的旧按钮当成目标。
     const sheetClose='#sheet .sheet-close';
     return [
-      {title:'宫斗系统',text:'命途已定。\n\n从此这道声音只对你一人响起。命途分为五阶，每一阶都有要做到的事。完成命途的子任务，便能得到积分，在系统商城换取道具。',info:true,next:'认识界面'},
+      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为五阶，完成子任务可得积分，在商城换道具。教学结束后，可以在住处唤它问路。',info:true,next:'认识界面'},
       {selector:'#globalbar .gb-time',title:'时间与大事记',text:'这里记着当前的年月与旬次。\n请点它，查看剧情大事记。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
       {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},
@@ -1580,7 +1580,7 @@ const Game={
     const close=Game._tutorialStage==='close';
     const tip=$('#guideTip');
     tip.classList.toggle('hint',close);
-    $('#guideKicker').textContent=close?'':'宫斗系统';
+    $('#guideKicker').textContent=close?'':'迷糊蝶';
     $('#guideTitle').textContent=close?'':st.title;
     $('#guideText').textContent=close?'请点击返回':st.text;
     $('#guideCount').textContent=close?'':`${i+1} / ${steps.length}`;
@@ -1679,6 +1679,7 @@ const Game={
   /* 进入主界面 */
   enterMain(skipNotices=false){
     this._clearPalaceNewsDisplay();
+    if(typeof ButterflyGuide!=='undefined'&&$('#butterflyDialog')?.open)ButterflyGuide.close();
     UI.hideBusy();
     ['errModal','incidentModal','restModal','actModal','promoteModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');

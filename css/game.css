@@ -1679,3 +1679,18 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .go-point.stone-white::after{background:radial-gradient(circle at 35% 29%,#fffaf2,#eee1cb 70%);outline:1px solid #9c79527d}
 .go-point.go-hint::after{inset:30%;border-radius:50%;background:#f9e5a4;outline:2px solid #79532b;box-shadow:0 0 0 4px #fff2bc8c}
 .go-point:focus-visible{outline:2px solid #6a382b;outline-offset:-4px;z-index:1}
+
+/* 窗前朱蝶：住处热区沿用常用绢签，问答沿用全局进出场动画。 */
+#hsButterfly svg{width:30px;height:26px;margin:0 auto 2px;display:block;fill:#b7715e;stroke:#fff3cf;stroke-width:1.35;stroke-linecap:round;filter:drop-shadow(0 1px 3px #4d2b20)}
+.butterfly-dialog .rm-card{max-height:min(78dvh,560px);overflow:auto;}
+.butterfly-dialog #butterflyForm[hidden],.butterfly-dialog #butterflyAnswer[hidden]{display:none}
+.butterfly-body{display:grid;gap:8px}
+.butterfly-label{font-size:14px;color:var(--ink-soft)}
+.butterfly-body textarea{box-sizing:border-box;width:100%;resize:vertical;max-height:22dvh;padding:8px 10px;border:1px solid var(--line-strong);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+#butterflyAnswer{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;background:color-mix(in srgb,var(--emphasis) 8%,var(--card));border-inline-start:2px solid var(--emphasis);max-height:32dvh;overflow:auto}
+#butterflyStatus,.butterfly-points{font:12px/1.5 var(--sans);color:var(--ink-soft)}
+.butterfly-points{text-align:right;margin-top:4px}
+@media(prefers-reduced-motion:no-preference){
+  #hsButterfly svg{transform-origin:center;animation:butterfly-hover 4.8s ease-in-out infinite}
+  @keyframes butterfly-hover{0%,100%{transform:translateY(1px) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+}

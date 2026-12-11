@@ -10639,7 +10639,7 @@ function buildOpeningWorld(proto){
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:[{t:`向主位${main.name}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
-    chronicle:[{time:fmtTime(time),text:`选秀入宫，初封${proto.rank}，居${location}；宫斗系统激活，入梦相问。`}],
+    chronicle:[{time:fmtTime(time),text:`选秀入宫，初封${proto.rank}，居${location}；迷糊蝶引路，入梦相问。`}],
     plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
     npcGoalCards:{
       [main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`,
@@ -10650,7 +10650,7 @@ function buildOpeningWorld(proto){
       `${d.name}${era}${eraYear}年三月上旬入宫，初封${proto.rank}，居${location}，主位${main.name}`,
       `当今帝${emperor.name}，${emperor.traits}`,
       `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
-      '宫斗系统入梦相问，命途待定'
+      '迷糊蝶入梦引路，命途待定'
     ],
     nextStep:'从住处安排第一旬生活重心'
   };
@@ -10692,14 +10692,14 @@ function buildOpeningWorld(proto){
     `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${protagonist.rank}，居${location}，主位${main.name}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
     `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。主位${main.name}遣人传话，说今日不必过去，明日晨起再叙。你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
     `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
-    `【宫斗系统】激活。那声音只说了一句：今夜入梦，我要问你几句话。它不疾不徐，只有你一个人听得见。`,
+    `廊下落着最后一线天光。一只朱蝶绕过你的袖口，飞在前头，到了殿门才肯停。领路的宫人从它身旁走过，眼皮也没抬。`,
     closing
   ];
   const text=paras.join('\n\n');
   const storyPages=[
     {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},
     {title:'初入红墙',text:`${paras[1]}\n\n${paras[3]}\n\n家乡、父母与闺中旧日，都留在了那声铜环之外。往后一个「小主」，便是你在这宫里的姓名。`},
-    {title:'入梦',text:`夜深后，新换的帐子被风吹得微微一动。你明明合着眼，却听见一道从心底响起的声音。\n\n「宫斗系统已激活。」\n\n它无形无影，宫人们仍在帐外熟睡，世上只有你听得见。那声音不问你是否愿意，只在黑暗里替你点亮了三条路。`}
+    {title:'入梦',text:`夜里，你又瞧见了那只朱蝶。它在帐角合拢翅膀，轻声道：「唤我迷糊蝶便好。前头有三条路，我领你去看看。」\n\n帐外的宫人睡得很沉，谁也没听见。`}
   ];
   const tutorial=[
     {title:'入宫',depth:'',text:[paras[0],paras[1],paras[5]].join('\n\n'),unlock:[]},
@@ -10709,8 +10709,8 @@ function buildOpeningWorld(proto){
     {title:'住处与身边人',depth:'初识',
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
-    {title:'宫斗系统',depth:'',
-      text:paras[4]+'\n\n'+`系统只对你一人可见。它替你在入梦里定下一条路（命途）：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+    {title:'迷糊蝶',depth:'',
+      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。它带你去看三条命途，由你选定一条：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${main.name}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
@@ -10744,7 +10744,7 @@ const HEQIN_OPENING_TEXT=[
   '合卺酒还没动。皇帝推来一封信，封口压着雁国的旧印。你认得印角那道缺口：小时候母亲嫌印石太沉，失手在窗台上磕过一回。',
   '「鸿胪寺把它夹在降表后头送进来的。」他收回手，「朕没拆。」',
   '那是母亲在城破前写的信。她说今年杏花开得早，还问你早饭吃了什么。城破那日，她和父亲都没能出来。你没有再往下读，当着他的面把信叠好，收进袖中。',
-  '皇帝举起酒盏，你抬眼看着他。雁国已亡，他给你的封号偏偏是个「宁」字。直到他离开，你才想起旧宫带来的侍女临行前说的那句话：兄长逃出去了。若要寻他，往后只能托信得过的人私递。'
+  '皇帝举起酒盏，你抬眼看着他。雁国已亡，他给你的封号偏偏是个「宁」字。直到他离开，你才想起旧宫带来的侍女临行前说的那句话：兄长逃出去了。若要寻他，往后只能托信得过的人私递。案上一只朱蝶轻轻振翅，朝你身后的帘子飞去。'
 ].join('\n\n');
 const HEQIN_OPENING_FACT='大婚夜，帝将先王后生前未拆的信交给宁妃；宁妃当面收下，没有念出内容。';
 const HEQIN_OPENING_LEGACY_CHOICES={

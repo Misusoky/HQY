@@ -145,8 +145,8 @@ function initPalaceNotices(s){
   meta.palaceNoticeSeen=palaceExtraNotices(s,{baseline:true}).map(q=>q.id);
 }
 function persistCurrent(){
-  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}
-  catch(e){toast('当前进度写入失败，请手动备份')}
+  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}));return true}
+  catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
 function readSave(data,allowBare=false){
   const s=data?.state??(allowBare?data:null);
