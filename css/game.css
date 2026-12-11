@@ -1680,8 +1680,15 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .go-point.go-hint::after{inset:30%;border-radius:50%;background:#f9e5a4;outline:2px solid #79532b;box-shadow:0 0 0 4px #fff2bc8c}
 .go-point:focus-visible{outline:2px solid #6a382b;outline-offset:-4px;z-index:1}
 
-/* 窗前朱蝶：住处热区沿用常用绢签，问答沿用全局进出场动画。 */
-#hsButterfly svg{width:30px;height:26px;margin:0 auto 2px;display:block;fill:#b7715e;stroke:#fff3cf;stroke-width:1.35;stroke-linecap:round;filter:drop-shadow(0 1px 3px #4d2b20)}
+/* 花枝旁只留蝶影，保留 44px 触区、键盘名称及未读提示。 */
+#hotspots>#hsButterfly{width:44px;height:44px;display:grid;place-items:center;gap:0;overflow:visible}
+#hsButterfly svg{width:36px;height:30px;display:block;fill:#a34838;stroke:#f9e2af;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 3px #442215b5)}
+#hsButterfly .bf-vein{fill:none;stroke:#edba91;stroke-width:1;opacity:.8}
+#hsButterfly .bf-body{fill:none;stroke:#efd8ab;stroke-width:1.5}
+#hsButterfly .bf-wing{transform-origin:24px 22px}
+#hotspots #hsButterflyDot{position:absolute;top:6px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--cinnabar);box-shadow:0 0 0 1.5px #f9efdc}
+#hsButterfly[data-flying]{pointer-events:none;z-index:4;will-change:transform,opacity}
+#hsButterfly[data-flying] #hsButterflyDot{visibility:hidden}
 .butterfly-dialog .rm-card{max-height:min(78dvh,560px);overflow:auto;}
 .butterfly-dialog #butterflyForm[hidden],.butterfly-dialog #butterflyAnswer[hidden]{display:none}
 .butterfly-body{display:grid;gap:8px}
@@ -1691,8 +1698,10 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #butterflyStatus,.butterfly-points{font:12px/1.5 var(--sans);color:var(--ink-soft)}
 .butterfly-points{text-align:right;margin-top:4px}
 @media(prefers-reduced-motion:no-preference){
-  #hsButterfly svg{transform-origin:center;animation:butterfly-hover 4.8s ease-in-out infinite}
-  @keyframes butterfly-hover{0%,100%{transform:translateY(1px) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+  #hsButterfly[data-flying] .bf-wing{animation:butterfly-flutter .22s ease-in-out infinite alternate}
+  #hsButterfly:not([data-flying]) .bf-wing{animation:butterfly-perch 3.8s ease-in-out infinite}
+  @keyframes butterfly-flutter{from{transform:scaleX(.23)}to{transform:scaleX(1)}}
+  @keyframes butterfly-perch{0%,86%,100%{transform:scaleX(1)}92%{transform:scaleX(.72)}}
 }
 
 /* 蝶笺不是旬首弹窗，只在蝶停留处留一点朱印。 */

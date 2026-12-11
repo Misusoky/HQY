@@ -54,3 +54,19 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
 });
+
+test('蝶影停在各长景的花枝旁，碧纱的落点与草图接近，按钮没有字牌',()=>{
+  const project=run('RoomPan.projectProp');
+  const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
+  assert.ok(x>=900*.60&&x<=900*.65);
+  assert.ok(y>=844*.35&&y<=844*.39);
+  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
+    const p=project(room,'hsButterfly',900,390,844,1.11);
+    assert.ok(p.x>450&&p.x<700&&p.y>180&&p.y<400);
+  }
+  const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
+  assert.match(html,/aria-label="迷糊蝶"/);
+  assert.match(html,/onclick="ButterflyGuide.open\(\)"/);
+  assert.match(html,/<svg/);
+  assert.doesNotMatch(html,/<span/);
+});

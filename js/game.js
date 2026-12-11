@@ -1167,6 +1167,7 @@ const Game={
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
+    else if(cur&&!opening&&typeof RoomPan!=='undefined')RoomPan.greet(state);
   },
   async pathFade(el,from,to,duration){
     if(!el.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1548,7 +1549,7 @@ const Game={
     // 避免教学误把藏在背后的旧按钮当成目标。
     const sheetClose='#sheet .sheet-close';
     return [
-      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为五阶，完成子任务可得积分，在商城换道具。教学结束后，可以在住处唤它问路。',info:true,next:'认识界面'},
+      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为五阶，完成子任务可得积分，在商城换道具。教学结束后，可以滑到住处右侧，点花枝旁的朱蝶问路。',info:true,next:'认识界面'},
       {selector:'#globalbar .gb-time',title:'时间与大事记',text:'这里记着当前的年月与旬次。\n请点它，查看剧情大事记。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
       {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},

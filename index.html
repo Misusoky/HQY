@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=88">
+<link rel="stylesheet" href="css/game.css?v=89">
 </head>
 <body>
 
@@ -91,7 +91,11 @@
       <div class="hotspots" id="hotspots">
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
-    <button class="hs hs-butterfly" id="hsButterfly" data-x="0.22" data-y="0.46" type="button" onclick="ButterflyGuide.open()" aria-label="迷糊蝶" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 48 40"><path d="M23 22C13 4 2 4 4 15c1 5 6 9 12 10-6 0-9 4-6 8 3 4 11 0 14-8 3 8 11 12 14 8 3-4 0-8-6-8 6-1 11-5 12-10 2-11-9-11-19 7Z"/><path d="M24 25v-7m0 0-4-5m4 5 4-5"/></svg><span>迷糊蝶<b class="hs-dot" id="hsButterflyDot" aria-hidden="true" hidden></b></span></button>
+    <button class="hs hs-butterfly" id="hsButterfly" data-x="0.62" data-y="0.40" type="button" onclick="ButterflyGuide.open()" aria-label="迷糊蝶" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 48 40">
+      <g class="bf-wing bf-left"><path d="M24 23C18 12 6 6 4 10c-3 6 3 15 13 15-7 0-8 5-5 8 3 4 10 0 12-8Z"/><path class="bf-vein" d="M8 13c6 1 11 5 15 10m-8 7 8-5"/></g>
+      <g class="bf-wing bf-right"><path d="M24 23C30 12 42 6 44 10c3 6-3 15-13 15 7 0 8 5 5 8-3 4-10 0-12-8Z"/><path class="bf-vein" d="M40 13c-6 1-11 5-15 10m8 7-8-5"/></g>
+      <path class="bf-body" d="M24 27v-9m0 1-3-6m3 6 3-6"/>
+    </svg><b class="hs-dot" id="hsButterflyDot" aria-hidden="true" hidden></b></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
@@ -528,11 +532,11 @@
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
-<script src="js/room-pan.js?v=87"></script>
+<script src="js/room-pan.js?v=89"></script>
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=77"></script>
-<script src="js/butterfly.js?v=88"></script>
+<script src="js/butterfly.js?v=89"></script>
 <script src="js/butterfly-chronicle.js?v=88"></script>
-<script src="js/game.js?v=88"></script>
+<script src="js/game.js?v=89"></script>
 </body>
 </html>
