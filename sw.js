@@ -1,15 +1,15 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-93';
+const VERSION = 'hqy-94';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './css/game.css?v=93',
+  './css/game.css?v=94',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=93',
-  './js/rules.js?v=93',
+  './js/rules.js?v=94',
   './js/storage.js?v=93',
   './js/model.js?v=93',
   './js/sfx.js',
@@ -17,7 +17,9 @@ const ASSETS = [
   './js/room-pan.js?v=93',
   './js/pill-press.js?v=93',
   './js/go-puzzle.js?v=93',
-  './js/game.js?v=93',
+  './js/game.js?v=94',
+  './js/cook-catch.js?v=94',
+  './assets/ui/kitchen/ingredients.webp',
   './js/embroidery.js?v=93',
   './js/incense-dial.js?v=93',
   './manifest.webmanifest',

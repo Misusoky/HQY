@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=93">
+<link rel="stylesheet" href="css/game.css?v=94">
 </head>
 <body>
 
@@ -442,6 +442,20 @@
   </section>
 </div>
 
+<!-- 小厨房：只需配齐菜谱中的食材。 -->
+<div class="restmodal" id="cookCatch" aria-hidden="true">
+  <section class="rm-card catch-card" role="dialog" aria-modal="true" aria-labelledby="catchTitle" aria-describedby="catchRules">
+    <header class="catch-head"><div><p>手作 · 小厨房</p><h2 id="catchTitle" tabindex="-1">翻牌备料</h2></div><b class="num" id="catchCount" aria-label="菜谱配对进度"></b></header>
+    <div class="catch-recipe"><span>本次菜谱</span><ul id="catchRecipe"></ul></div>
+    <p class="catch-rule" id="catchRules">每次翻两张。相同就留下，不同会盖回。配齐上方菜谱即可下厨。</p>
+    <div class="catch-grid" id="catchGrid" role="group" aria-label="十六张食材牌"></div>
+    <p class="catch-status" id="catchStatus" role="status"></p>
+    <div class="rm-ops catch-ops">
+      <button type="button" class="btn btn-line" id="catchCancel">取消下厨</button>
+    </div>
+  </section>
+</div>
+
 <!-- 生成中弹窗：任何发起处原地 loading，覆盖全屏（含对话界面） -->
 <div class="restmodal" id="busyModal">
   <div class="rm-card" style="text-align:center">
@@ -463,7 +477,7 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=93"></script>
-<script src="js/rules.js?v=93"></script>
+<script src="js/rules.js?v=94"></script>
 <script src="js/storage.js?v=93"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js?v=93"></script>
@@ -473,6 +487,7 @@
 <script src="js/room-pan.js?v=93"></script>
 <script src="js/pill-press.js?v=93"></script>
 <script src="js/go-puzzle.js?v=93"></script>
-<script src="js/game.js?v=93"></script>
+<script src="js/cook-catch.js?v=94"></script>
+<script src="js/game.js?v=94"></script>
 </body>
 </html>

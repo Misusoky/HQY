@@ -1623,3 +1623,70 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .go-point.stone-white::after{background:radial-gradient(circle at 35% 29%,#fffaf2,#eee1cb 70%);outline:1px solid #9c79527d}
 .go-point.go-hint::after{inset:30%;border-radius:50%;background:#f9e5a4;outline:2px solid #79532b;box-shadow:0 0 0 4px #fff2bc8c}
 .go-point:focus-visible{outline:2px solid #6a382b;outline-offset:-4px;z-index:1}
+
+/* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
+#cookCatch{padding:8px;overscroll-behavior:contain}
+#cookCatch .catch-card{
+  width:min(100%,430px);max-height:100%;overflow:auto;box-sizing:border-box;
+  padding:clamp(10px,3vw,22px);background:linear-gradient(145deg,#fff8e8,#eee0c6);
+}
+.catch-head{display:flex;align-items:end;justify-content:space-between;margin:0 0 8px}
+.catch-head p{font-size:12px;letter-spacing:.16em;margin:0 0 2px;color:#735844}
+.catch-head h2{font-size:22px;letter-spacing:.12em;margin:0;color:#432f24}
+.catch-head h2:focus{outline:none}
+#catchCount{font-size:16px;color:#74453a}
+.catch-recipe{padding:5px 8px 7px;border-top:1px solid #af89665e;border-bottom:1px solid #af89665e}
+.catch-recipe>span{display:block;font-size:13px;color:#664c3c;margin:0 0 3px}
+#catchRecipe{display:flex;flex-wrap:wrap;gap:4px 7px;list-style:none;padding:0;margin:0}
+#catchRecipe li{position:relative;display:grid;place-items:center;width:clamp(31px,11vw,45px);aspect-ratio:1}
+.catch-tick{position:absolute;right:0;bottom:0;color:#355b36;line-height:1;text-shadow:0 0 2px #fff8e8,0 0 3px #fff8e8}
+#catchRecipe .catch-icon{--catch-icon:clamp(27px,9vw,37px)}
+.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:transparent url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
+.catch-rule{margin:7px 0;font-size:13px;line-height:1.4;color:#654a38}
+.catch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;flex:none}
+.catch-card-button{
+  min-width:0;aspect-ratio:1.15;position:relative;display:block;
+  padding:0;border:0;background:none;perspective:420px;cursor:pointer;touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+.catch-card-button:focus-visible{outline:2px solid #944f46;outline-offset:2px;border-radius:4px}
+.catch-card-button[aria-disabled="true"]{cursor:default}
+.catch-card-turn{
+  position:absolute;inset:0;display:block;pointer-events:none;transform-style:preserve-3d;
+  -webkit-transform-style:preserve-3d;transition:transform .32s cubic-bezier(.35,.05,.25,1);
+}
+.catch-card-button.face-up .catch-card-turn{transform:rotateY(180deg)}
+.catch-card-front,.catch-card-back{
+  position:absolute;inset:0;display:grid;place-items:center;border:1px solid #bb9871;border-radius:4px;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  box-shadow:0 2px 3px #593d2c28,inset 0 0 0 2px #fff8df50;
+}
+.catch-card-back{
+  color:#854c3f;font-size:20px;letter-spacing:.04em;
+  background:linear-gradient(135deg,#f5e5c7,#e9cfab);
+}
+.catch-card-back::before{content:"";position:absolute;inset:5px;border:1px solid #9e6c484f;border-radius:2px}
+.catch-card-front{transform:rotateY(180deg);background:#fffaed}
+.catch-card-front .catch-icon{--catch-icon:clamp(29px,11vw,48px)}
+.catch-card-button.matched .catch-card-front{border-color:#62744c;background:#e9eedb}
+.catch-card-button.decoy .catch-card-front{border-color:#bbaa94;background:#eee7d9}
+.catch-status{min-height:1.45em;margin:7px 0 0;font-size:14px;color:#674735}
+.catch-ops.rm-ops{margin-top:7px}
+.catch-ops .btn{min-height:40px}
+@media(max-height:570px){.catch-grid{width:min(100%,274px);align-self:center;gap:5px}.catch-head{margin-bottom:4px}}
+@media(prefers-reduced-motion:reduce){.catch-card-turn{transition:none}}
+
+#cookCatch [hidden]{display:none!important}
+/* 进出各自启动，不依赖上一帧是否已绘制。关闭时不挡下一个弹层。 */
+#cookCatch,#cookCatch>.catch-card{transition:none}
+#cookCatch.catch-leaving{pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  #cookCatch.on{animation:catch-veil-in .44s var(--popup-ease) both}
+  #cookCatch.on>.catch-card{animation:catch-card-in .44s var(--popup-ease) both}
+  #cookCatch.catch-leaving{animation:catch-veil-out .30s ease-in both}
+  #cookCatch.catch-leaving>.catch-card{animation:catch-card-out .30s ease-in both}
+}
+@keyframes catch-veil-in{from{opacity:0}to{opacity:1}}
+@keyframes catch-veil-out{from{opacity:1;visibility:visible}99%{visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes catch-card-in{from{transform:translateY(28px) scale(.98)}to{transform:none}}
+@keyframes catch-card-out{from{transform:none}to{transform:translateY(20px) scale(.985)}}

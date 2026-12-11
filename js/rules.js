@@ -10316,7 +10316,7 @@ function cookCommit(data,parsed,s){
   item.skillGain=skillGain;item.wisdomGain=wisdomGain;
   return item;
 }
-async function cookMake(input){
+async function cookMake(input,catching=null){
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再下厨');
   const s=state;
   const v=cookValidate(input);
@@ -10324,11 +10324,34 @@ async function cookMake(input){
   const data=v.data;
   const payload=cookBuildPayload(data);
   const userMsg='请按规则裁定这道菜。输入：'+JSON.stringify(payload);
-  const raw=await callModel(userMsg,{
-    messages:[{role:'system',content:COOK_SYSTEM},{role:'user',content:userMsg}],
-    maxTokens:700,
-    expect:'craft'
+  const interactive=catching&&!data.cook;
+  const canceled=()=>Object.assign(new Error('已取消下厨'),{name:'AbortError',cookCancelled:true});
+  const signal=interactive?catching.signal:undefined;
+  if(signal?.aborted)throw canceled();
+  let cancelListener;
+  const cancellation=signal&&new Promise((_,reject)=>{
+    cancelListener=()=>reject(canceled());
+    signal.addEventListener('abort',cancelListener,{once:true});
   });
+  let raw;
+  try{
+    const model=callModel(userMsg,{
+      messages:[{role:'system',content:COOK_SYSTEM},{role:'user',content:userMsg}],
+      maxTokens:700,
+      expect:'craft',
+      signal
+    });
+    if(interactive){
+      const selection=catching.result.then(ok=>{if(ok!==true)throw canceled()});
+      [raw]=await Promise.race([Promise.all([model,selection]),cancellation]);
+    }else raw=await model;
+  }catch(e){
+    if(signal?.aborted)throw canceled();
+    throw e;
+  }finally{
+    if(cancelListener)signal.removeEventListener('abort',cancelListener);
+  }
+  if(signal?.aborted)throw canceled();
   if(state!==s)throw new Error('下厨期间存档已切换，菜式未入库');
   const parsed=cookParse(raw,data);
   return cookCommit(data,parsed,s);

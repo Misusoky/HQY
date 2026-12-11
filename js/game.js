@@ -6269,6 +6269,7 @@ const Game={
     else if(r.type==='sc')this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf);
     else if(r.type==='intel'&&sceneCtx===r.ctx)this.requestCourtIntel(r.choice);
     else if(r.type==='craft')this.craftRun(r.input);
+    else if(r.type==='cook'&&this._place==='kitchen')this.kitRun(r.input);
     else if(r.type==='newgame'){if(this._createdProtagonist)this.startWorldGen();else this.askNewGame()}
   },
   errRetry(){$('#errModal').classList.remove('on');this.retry()},
@@ -6669,26 +6670,35 @@ const Game={
     this.kitRun(input);
   },
   async kitRun(input){
-    if(!state||!state.protagonist)return;
+    if(!state?.protagonist||phase!=='FOCUS_SELECT'||this._place!=='kitchen')return;
+    const valid=Cook.validate(input);
+    if(!valid.ok){toast(valid.errors[0]||'下厨条件不足',3200);this.openKitchen(false);return}
+    const s=state;
     ensureXunBook();
     UI.closeSheet();
     phase='RESOLVING';
     lastRequest={type:'cook',input};
-    UI.showBusy('下厨中','正在备料、起灶、看火……',true);
+    let catching;
     try{
-      const item=await Cook.make(input);
-      UI.hideBusy();
+      if(valid.data.cook)UI.showBusy('下厨中','正在备料、起灶、看火……',true);
+      else catching=CookCatch.open(valid.data.materials.map(row=>row.name));
+      const item=await Cook.make(input,catching);
+      if(state!==s)return;
       cookResult=item;
       kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
       UI.openSheet('小厨房结果');
     }catch(e){
-      UI.hideBusy();
+      if(state!==s)return;
       phase='FOCUS_SELECT';
-      if(e&&e.name==='AbortError')return;
-      if(e&&e.cookErrors){toast(e.cookErrors[0]||'下厨条件不足',3200);this.openKitchen(false);return}
+      if(e?.cookCancelled){lastRequest=null;this.openKitchen(false);return}
+      if(e?.name==='AbortError')return;
+      if(e?.cookErrors){toast(e.cookErrors[0]||'下厨条件不足',3200);this.openKitchen(false);return}
       this.handleCallErr(e);
+    }finally{
+      if(catching)catching.close();
+      else UI.hideBusy();
     }
   },
   kitAgain(){
