@@ -5,7 +5,7 @@ const ButterflyGuide=(()=>{
   function handbook(){
     if(!manualRequest){
       const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),7000);
-      manualRequest=fetch('./docs/butterfly-manual.md?v=91',{signal:ctrl.signal}).then(async res=>{
+      manualRequest=fetch('./docs/butterfly-manual.md?v=92',{signal:ctrl.signal}).then(async res=>{
         if(!res.ok)throw new Error('手册未载入');
         const text=await res.text();
         if(!text.startsWith('# 《红墙引》玩家手册'))throw new Error('手册格式不对');

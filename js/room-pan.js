@@ -98,7 +98,7 @@ const RoomPan=(()=>{
   // 只在继续旧档时叫一次。飞行动效不盖住按钮，也不拦原来的房间操作。
   function greet(owner){
     init();
-    if(!viewport||!owner?.protagonist||owner.tutorialOpening||owner.butterflyEnd||owner.heqinFinale)return;
+    if(!viewport||!butterflyGreetingEligible(owner))return;
     cancelGreeting();
     const home=document.getElementById('screen-main'),spot=document.getElementById('hsButterfly');
     if(!spot||!home)return;
@@ -121,7 +121,7 @@ const RoomPan=(()=>{
     motion.addEventListener?.('change',cancel);
     const check=()=>{
       if(welcome!==run)return;
-      if(!active()||performance.now()>run.timeout){cancel();return}
+      if(!active()||!butterflyGreetingEligible(owner)||performance.now()>run.timeout){cancel();return}
       if(!ready||phase!=='FOCUS_SELECT'||blocked()||document.hidden){
         run.timer=setTimeout(check,100);return;
       }
@@ -129,6 +129,7 @@ const RoomPan=(()=>{
       if(!w||!h){run.timer=setTimeout(check,100);return}
       const from=viewport.scrollLeft;
       const to=x-from>=38&&x-from<=w-38?from:panOffset(0,x-w*.23,limit());
+      rememberButterflyGreeting(owner);
       if(motion.matches){scrollTo(to,false);cancel();return}
       const upper=Math.max(82,(document.getElementById('globalbar')?.offsetHeight||0)+36);
       const floor=Math.min(h-116,Math.max(upper+34,h*.53));
@@ -152,7 +153,7 @@ const RoomPan=(()=>{
       const draw=now=>{
         if(welcome!==run)return;
         if(!active()||!ready||phase!=='FOCUS_SELECT'||blocked()||document.hidden){cancel();return}
-        const t=Math.min(1,(now-start)/duration);
+        const t=Math.max(0,Math.min(1,(now-start)/duration));
         const track=Math.min(6.999999,t*7),i=Math.floor(track),p=track-i;
         const a=loop[Math.max(0,i-1)],b=loop[i],c=loop[i+1],d=loop[Math.min(7,i+2)];
         const blend=Math.max(0,Math.min(1,(t-.55)/.45));

@@ -122,6 +122,16 @@ function palaceNoticeStorageKey(s){
   const legacy=JSON.stringify([s?.openingRoute?.id||'normal',s?.protagonist?.name||'',s?.world?.dynasty||'']);
   return 'hqy_palace_notices_v2:'+(s?.noticeRunId||legacy);
 }
+function butterflyGreetingEligible(s){
+  if(!s?.protagonist||s.butterflyGreetingHandled||s.butterflyKnown||s.tutorialOpening||s.butterflyEnd||s.heqinFinale)return false;
+  try{return localStorage.getItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s))!=='1'}
+  catch(e){return true}
+}
+function rememberButterflyGreeting(s){
+  s.butterflyGreetingHandled=true;
+  // 与存档空间分开，回滚或重读旧备份也不会再次播放。不落盘其他游戏变动。
+  try{localStorage.setItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s),'1')}catch(e){}
+}
 function palaceNoticeReceipts(s){
   if(!s)return [];
   try{

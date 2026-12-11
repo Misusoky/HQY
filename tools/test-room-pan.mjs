@@ -70,3 +70,25 @@ test('蝶影停在各长景的花枝旁，碧纱的落点与草图接近，按�
   assert.match(html,/<svg/);
   assert.doesNotMatch(html,/<span/);
 });
+
+test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档与已解锁不再迎接',()=>{
+  const contents=source('js/storage.js').toString();
+  const data=new Map();
+  const storageCtx=vm.createContext({localStorage:{
+    getItem:key=>data.get(key)||null,
+    setItem:(key,value)=>data.set(key,value)
+  }});
+  vm.runInContext(contents.slice(contents.indexOf('function palaceNoticeStorageKey('),contents.indexOf('function palaceNoticeReceipts(')),storageCtx);
+  const eligible=vm.runInContext('butterflyGreetingEligible',storageCtx);
+  const remember=vm.runInContext('rememberButterflyGreeting',storageCtx);
+  const old={protagonist:{name:'谢氏'},noticeRunId:'test-old'};
+  const backup=structuredClone(old);
+  assert.equal(eligible(old),true);
+  assert.equal(eligible({...old,butterflyKnown:true}),false);
+  assert.equal(eligible({...old,tutorialOpening:{phase:'story'}}),false);
+  assert.equal(eligible({...old,noticeRunId:'test-new',butterflyGreetingHandled:true}),false);
+  remember(old);
+  assert.equal(old.butterflyGreetingHandled,true);
+  assert.equal(eligible(backup),false);
+  assert.equal(eligible({...backup,noticeRunId:'another-old'}),true);
+});
