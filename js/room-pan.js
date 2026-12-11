@@ -1,18 +1,18 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=96`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=97`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
-  const bedPoints={suju:[.835,.631],qingling:[.832,.655],bisha:[.804,.650],xuanlu:[.835,.652],zhuwei:[.813,.685],zixiao:[.827,.668]};
+  const bedPoints={suju:[.873,.677],qingling:[.879,.665],bisha:[.856,.644],xuanlu:[.863,.643],zhuwei:[.857,.644],zixiao:[.874,.651]};
   // 朱蝶停在花枝边；每张长景都用原画坐标，而不是屏幕坐标。
   const butterflyPoints={suju:[.575,.377],qingling:[.625,.370],bisha:[.622,.368],xuanlu:[.645,.270],zhuwei:[.617,.376],zixiao:[.600,.376]};
-  const layoutPoints={hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
+  const layoutPoints={hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
-    suju:{hsSkills:[.53,.61],hsMeal:[0.418,0.799],hsIntrigue:[.105,.49]},
-    qingling:{hsSkills:[.53,.62],hsMeal:[0.414,0.802],hsIntrigue:[.105,.49]},
-    bisha:{hsSkills:[.55,.62],hsMeal:[.414,.792],hsIntrigue:[.11,.49]},
-    xuanlu:{hsSkills:[.795,.778],hsMeal:[0.413,0.793],hsIntrigue:[.11,.50]},
-    zhuwei:{hsSkills:[.51,.63],hsMeal:[0.404,0.802],hsIntrigue:[.10,.49]},
-    zixiao:{hsSkills:[.52,.65],hsMeal:[.414,.800],hsIntrigue:[.11,.49]}
+    suju:{hsSkills:[.55,.652],hsMeal:[.537,.837],hsIntrigue:[.073,.70]},
+    qingling:{hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
+    bisha:{hsSkills:[.558,.641],hsMeal:[.560,.824],hsIntrigue:[.073,.71]},
+    xuanlu:{hsSkills:[.534,.683],hsMeal:[.532,.846],hsIntrigue:[.073,.71]},
+    zhuwei:{hsSkills:[.515,.671],hsMeal:[.487,.856],hsIntrigue:[.073,.71]},
+    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.073,.72]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
     const point=key==='hsButterfly'?(butterflyPoints[room]||butterflyPoints.suju):key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);

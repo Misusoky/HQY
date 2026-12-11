@@ -44,12 +44,11 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
     const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
     assert.ok(spots[0].x<390);
     assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
-    assert.ok(spots[2].x>=900*.38&&spots[2].x<=900*.47);
-    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x&&spots[3].x>spots[1].x);
-    if(room==='xuanlu'){
-      assert.ok(spots[1].x>900*.75&&spots[1].y>spots[3].y+75);
-      assert.ok(source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')")));
-    }else assert.ok(spots[2].y>spots[1].y);
+    // 新长景的琴案和食盒同处右手边，食盒在琴案前方，床榻在更右侧。
+    assert.ok(spots[2].x>=900*.47&&spots[2].x<=900*.57);
+    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[3].x);
+    assert.ok(spots[2].y>spots[1].y+100);
+    if(room==='xuanlu')assert.ok(source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')")));
   }
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
