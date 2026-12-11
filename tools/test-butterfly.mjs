@@ -8,14 +8,16 @@ function env(){
   const node=id=>{if(!dom.has(id))dom.set(id,{value:'',hidden:false,open:false,focus(){}});return dom.get(id)};
   const calls=[];const saves=[];
   const ctx=vm.createContext({
-    AbortController,
+    AbortController,setTimeout,clearTimeout,
+    fetch:async()=>({ok:true,text:async()=>readFileSync('docs/butterfly-manual.md','utf8')}),
+    ButterflyCatalog:{catalog:()=>({藏书夹页:81})},
     document:{getElementById:node,querySelector:()=>null},
     HIDDEN_FORMULAS:[{skill:'药',threshold:80,title:'《隐脉遗抄》'}],MAIN_LINE_IDS:['a'],MAIN_LINES:{a:{name:'岁安'}},
     loadSettings:()=>({apiKey:ctx.key}),
     persistCurrent:()=>{if(ctx.failSave)return false;saves.push({points:ctx.state.protagonist.points,known:ctx.state.butterflyKnown});return true},
     UI:{openNativePopup:d=>d.open=true,closeNativePopup:d=>d.open=false,updateStatusbar(){}},
     callModel:(q,opts)=>{calls.push({q,opts});return ctx.response(q,opts)},
-    state:{protagonist:{points:4,name:'不发送的名字'},hidden:'不发送的值'},phase:'FOCUS_SELECT',runEpoch:1,key:true
+    state:{protagonist:{points:4,name:'当前主控'},hidden:'不发送的值'},phase:'FOCUS_SELECT',runEpoch:1,key:true
   });
   vm.runInContext(readFileSync('js/butterfly.js','utf8'),ctx);
   return {ctx,node,calls,saves,run:src=>vm.runInContext('ButterflyGuide.'+src,ctx)};
@@ -24,7 +26,7 @@ function begin(x){
   x.run('open()');x.run('discover()');x.node('butterflyQuestion').value='医术到了 80 怎么翻藏书夹页？';x.run('update()');
 }
 
-test('找见蝴蝶只解锁一次；完整答复扣两分，不读取本档资料也不应用模型回写',async()=>{
+test('找见蝴蝶只解锁一次；完整答复扣两分，只传公开手册和问题，不应用模型回写',async()=>{
   const x=env();
   x.ctx.response=()=>Promise.resolve('{"status":"answer","answer":"须超过 80。","statePatch":{"protagonist.points":999}}');
   begin(x);x.run('discover()');
@@ -34,8 +36,9 @@ test('找见蝴蝶只解锁一次；完整答复扣两分，不读取本档资�
   assert.deepEqual(x.saves.at(-1),{points:2,known:true});
   assert.equal(x.calls[0].opts.noRetry,true);
   const prompt=JSON.stringify(x.calls[0].opts.messages);
-  assert.match(prompt,/81 才够/);
-  assert.doesNotMatch(prompt,/不发送的名字|不发送的值/);
+  assert.match(prompt,/宫城图下方点「出宫」/);
+  assert.equal(x.calls[0].opts.messages[1].content,'医术到了 80 怎么翻藏书夹页？');
+  assert.doesNotMatch(prompt,/不发送的值|当前主控/);
 });
 
 test('接口未设置、积分不足、答不出、格式错误、接口失败、存档失败均不扣积分',async()=>{
@@ -58,12 +61,21 @@ test('连点只发一问，关窗会中止，旧档迟到的答复不扣分',asy
   let release;
   x.ctx.response=()=>new Promise(r=>release=r);
   const old=x.run('ask()');
-  await x.run('ask()');assert.equal(x.calls.length,1);
+  await x.run('ask()');await new Promise(r=>setImmediate(r));assert.equal(x.calls.length,1);
   x.run('close()');assert.equal(x.calls[0].opts.signal.aborted,true);
   release('{"status":"answer","answer":"去藏书阁。"}');await old;
   assert.equal(x.ctx.state.protagonist.points,4);
   x.run('open()');x.node('butterflyQuestion').value='什么时候能晋位';
-  const prev=x.run('ask()');x.ctx.runEpoch++;
+  const prev=x.run('ask()');await new Promise(r=>setImmediate(r));x.ctx.runEpoch++;
   release('{"status":"answer","answer":"点位份查看。"}');await prev;
   assert.equal(x.ctx.state.protagonist.points,4);
+});
+
+test('手册请求失败不调用API、不扣分，下一次可重新载入',async()=>{
+  const x=env();begin(x);
+  const original=x.ctx.fetch;
+  x.ctx.fetch=async()=>({ok:false});x.ctx.response=()=>Promise.resolve('{"status":"answer","answer":"去藏书阁。"}');
+  await x.run('ask()');assert.equal(x.calls.length,0);assert.equal(x.ctx.state.protagonist.points,4);
+  x.ctx.fetch=original;await x.run('ask()');
+  assert.equal(x.calls.length,1);assert.equal(x.ctx.state.protagonist.points,2);
 });

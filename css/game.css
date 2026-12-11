@@ -1695,7 +1695,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .butterfly-label{font-size:14px;color:var(--ink-soft)}
 .butterfly-body textarea{box-sizing:border-box;width:100%;resize:vertical;max-height:22dvh;padding:8px 10px;border:1px solid var(--line-strong);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
 #butterflyAnswer{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;background:color-mix(in srgb,var(--emphasis) 8%,var(--card));border-inline-start:2px solid var(--emphasis);max-height:32dvh;overflow:auto}
-#butterflyStatus,.butterfly-points{font:12px/1.5 var(--sans);color:var(--ink-soft)}
+#butterflyStatus,.butterfly-points,.butterfly-data-note{font:12px/1.5 var(--sans);color:var(--ink-soft)}
 .butterfly-points{text-align:right;margin-top:4px}
 @media(prefers-reduced-motion:no-preference){
   #hsButterfly[data-flying] .bf-wing{animation:butterfly-flutter .22s ease-in-out infinite alternate}
@@ -1713,3 +1713,5 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .butterfly-ending .rm-body{line-height:1.8}
 .butterfly-ending-route{text-align:center;margin:1px 0 6px}
 .butterfly-ending [hidden]{display:none!important}
+
+.butterfly-data-note{margin:8px 0 1px}
