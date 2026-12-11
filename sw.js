@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-95';
+const VERSION = 'hqy-96';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -14,7 +14,7 @@ const ASSETS = [
   './js/model.js?v=91',
   './js/sfx.js',
   './js/ui.js?v=88',
-  './js/room-pan.js?v=95',
+  './js/room-pan.js?v=96',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
   './js/butterfly.js?v=92',
@@ -44,8 +44,8 @@ const ASSETS = [
   ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
   ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
   './assets/rooms/suju.jpg',
-  './assets/rooms/panorama/xuanlu-meal-table.webp?v=95',
-  ...['suju','qingling','zixiao','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=95'),
+  './assets/rooms/panorama/xuanlu-meal-table.webp?v=96',
+  ...['suju','qingling','zixiao','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=96'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',
