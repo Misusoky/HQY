@@ -1,23 +1,30 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-56';
+const VERSION = 'hqy-93';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './css/game.css',
-  './js/content.js',
-  './js/rules.js',
-  './js/storage.js?v=56',
-  './js/model.js',
+  './css/game.css?v=93',
+  './assets/ui/haitang-folded-sprig.webp?v=86',
+  './js/content.js?v=93',
+  './js/rules.js?v=93',
+  './js/storage.js?v=93',
+  './js/model.js?v=93',
   './js/sfx.js',
-  './js/ui.js',
-  './js/game.js',
+  './js/ui.js?v=93',
+  './js/room-pan.js?v=93',
+  './js/pill-press.js?v=93',
+  './js/go-puzzle.js?v=93',
+  './js/game.js?v=93',
+  './js/embroidery.js?v=93',
+  './js/incense-dial.js?v=93',
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/fonts/map-brush-labels.ttf?v=2',
   './assets/ui/cover.jpg',
+  './assets/ui/bottom-tab-marks.webp?v=78',
   './assets/ui/start-path-background.png',
   './assets/ui/start-path-card.png',
   './assets/ui/palace-news-paper.svg',
@@ -30,6 +37,7 @@ const ASSETS = [
   ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
   ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
   './assets/rooms/suju.jpg',
+  ...['suju','qingling','zixiao','xuanlu','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=93'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',

@@ -1554,13 +1554,14 @@ const Game={
       {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
       {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
       {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
+      {title:'在住处走走',text:'住处是一张长景。在房间画面上向左滑，可以看到琴案、食盒和床榻；向右滑回正间。画面可以停在任意位置，钮签就在对应的陈设旁。',info:true,next:'看看房中陈设'},
       {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
-      {selector:'#hsIntrigue',title:'布局',text:'住处左边书桌旁就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
-      {selector:'#hsSkills',title:'才艺修习',text:'从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
-      {selector:'#hsMeal',title:'传膳',text:'传膳不消耗精力，能补回气力。吃食也有每旬次数限制。',close:sheetClose},
+      {selector:'#hsIntrigue',title:'布局',text:'住处最左边，书桌上就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
+      {selector:'#hsSkills',title:'才艺修习',text:'琴案旁是「才艺修习」。从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
+      {selector:'#hsMeal',title:'传膳',text:'床榻左前方的食盒旁是「传膳」。传膳不消耗精力，可以补回气力，每旬次数有限。',close:sheetClose},
       {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
       {selector:'#hsCourtyard',title:'庭院',text:'庭院通往小厨房与子女房。宫外也另有回府、市集与寺观，都留待你日后探索。',close:'#placeActs .place-act:last-child'},
-      {selector:'#hsRest',title:'歇下一旬',text:'没有精力时不必硬撑。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
+      {selector:'#hsRest',title:'歇下一旬',text:'往右滑到床榻旁，就能歇下一旬。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
       {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
       {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与好感也可在此查看。',close:sheetClose},
@@ -1586,6 +1587,10 @@ const Game={
     const btn=$('#guideNext'),info=!!st.info&&!close;
     $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
     Game._tutorialTarget=Game._tutorialTargetOf(st);
+    if(typeof RoomPan!=='undefined'){
+      RoomPan.revealHotspot(Game._tutorialTarget);
+      if(st.finish)RoomPan.resetView();
+    }
     Game._tutorialPosition(!Game._tutorialTarget);
     // 面板有 0.28 秒的滑入动画；等它停稳后再量一次位置，
     // 否则手机上高亮框会记住动画途中的坐标，落在“收起”按钮下方。
@@ -1803,7 +1808,7 @@ const Game={
       toast(`已装潢「${room.name}」，银两 -${room.cost}`,3000);
     }
     d.current=id;
-    syncActionState();applyDecor();UI.updateStatusbar();UI.renderSheet('宫务');
+    syncActionState();applyDecor();RoomPan.sync(id);UI.updateStatusbar();UI.renderSheet('宫务');
   },
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3603,7 +3608,7 @@ const Game={
       return;
     }
     const el=document.querySelector('.homebg');if(!el)return;
-    el.style.backgroundImage=`url(${this.sceneBgFile(where)})`;
+    RoomPan.main();el.style.backgroundImage=`url(${this.sceneBgFile(where)})`;
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;
@@ -6529,23 +6534,37 @@ const Game={
     UI.renderSheet('手作结果');
   },
   async craftRun(input){
-    if(!state||!state.protagonist)return;
+    if(!state||!state.protagonist||phase!=='FOCUS_SELECT')return;
+    const validated=Craft.validate(input);
+    if(!validated.ok){toast(validated.errors[0]||'手作条件不足',3200);this.openCraft(false);return}
     ensureXunBook(); // 先记本旬起点，旬末小结才看得到扣料
     UI.closeSheet();
     phase='RESOLVING';
     lastRequest={type:'craft',input};
-    UI.showBusy('手作中','正在裁料、起针、调香或合药……',true);
+    let stitches,incense,press;
+    const sewing=validated.data.materials[0].kind==='绣';
     try{
-      const item=await Craft.make(input);
-      UI.hideBusy();
+      if(sewing)stitches=Embroidery.open({canDowngrade:embroideryQuality(validated.data)!==Craft.quality[0]});
+      else if(validated.data.materials[0].kind==='香')incense=IncenseDial.open();
+      else if(validated.data.materials[0].kind==='药')press=PillPress.open();
+      else UI.showBusy('手作中','正在裁料、调香或合药……',true);
+      const item=await Craft.make(input,stitches,incense,press);
+      if(stitches)stitches.close();
+      else if(incense)incense.close();
+      else if(press)press.close();
+      else UI.hideBusy();
       craftResult=item;
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
       UI.openSheet('手作结果');
     }catch(e){
-      UI.hideBusy();
+      if(stitches)stitches.close();
+      else if(incense)incense.close();
+      else if(press)press.close();
+      else UI.hideBusy();
       phase='FOCUS_SELECT';
+      if(e?.craftCancelled){this.openCraft(false);return}
       if(e&&e.name==='AbortError')return;
       if(e&&e.craftErrors){toast(e.craftErrors[0]||'手作条件不足',3200);this.openCraft(false);return}
       this.handleCallErr(e);
@@ -6741,10 +6760,28 @@ const Game={
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
+    if(k==='女红'||k==='香道'||k==='棋')return this.practiceArtPuzzle(k,mode||'solo',teacher);
     selSkill=null;UI.closeSheet();
     this.localPractice(k,mode||'solo',teacher);
   },
-  localPractice(k,mode,teacher){
+  async practiceArtPuzzle(k,mode,teacher){
+    const s=state,cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount(mode));
+    if(!s||phase!=='FOCUS_SELECT')return;
+    if((Number(s.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return}
+    let session,score;
+    phase='RESOLVING';
+    try{
+      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):IncenseDial.open({practice:true});
+      score=await session.result;
+    }finally{
+      session?.close();
+      if(state===s&&phase==='RESOLVING')phase='FOCUS_SELECT';
+    }
+    if(!score||state!==s||phase!=='FOCUS_SELECT')return;
+    selSkill=null;UI.closeSheet();
+    this.localPractice(k,mode,teacher,k==='女红'||k==='棋'?score:null);
+  },
+  localPractice(k,mode,teacher,score=null){
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
     if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
@@ -6775,7 +6812,10 @@ const Game={
     }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
     else gain=before<100?1+Math.floor(Math.random()*2):skillGainAt(before); // 独自苦练：稳进1—2点；过百后递减
-    gain=Math.min(SKILL_MAX-before,paceDelta(gain));
+    const needleBonus=k==='女红'?Embroidery.practiceBonus(score):0;
+    const baseGain=paceDelta(gain),roomToGrow=Math.max(0,SKILL_MAX-before);
+    const goBonus=k==='棋'&&score?.solved===true&&roomToGrow>baseGain?1:0;
+    gain=Math.min(roomToGrow,baseGain+needleBonus+goBonus);
     p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
     state.energy=Math.max(0,Math.round(state.energy-cost));
@@ -6822,6 +6862,8 @@ const Game={
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(goBonus)deltas.push('一手解局 · 已含棋艺奖励 +1');
+    if(score&&k==='女红')deltas.push(`走针完成度 ${Math.round(score.coverage*100)}%${needleBonus?' · 已含走针奖励 +1':''}`);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
     if(talentNote)deltas.push(`慧心加成：凭书修习 +1（本旬 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`);

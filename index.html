@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/game.css?v=93">
 </head>
 <body>
 
@@ -84,33 +84,38 @@
 
 <!-- ② 主界面（住处 · 整屏交互；房间图占满全屏，锚定底部，顶部可裁） -->
 <section id="screen-main" class="screen">
-  <div class="homebg"></div>
-  <div class="hotspots" id="hotspots">
-    <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
+  <div id="homePan" class="home-pan" tabindex="0" role="region" aria-label="住处长景，可自由左右滑动">
+    <div class="home-room-canvas" id="homeRoomCanvas">
+      <div class="homebg"></div>
+      <div class="home-panorama-art" id="homeRoomPanorama" aria-hidden="true"></div>
+      <div class="hotspots" id="hotspots">
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
-    <button class="hs" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
+    <button class="hs hs-up" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
+    <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
+  </div>
+    </div>
   </div>
   <div id="dim"></div>
   <nav class="tabbar">
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="4.9" r="1.7"/><path d="M12 6.6v1.2"/><rect x="7.4" y="7.8" width="9.2" height="11.6" rx="2.6"/><path d="M10 11.7h4M10 14.3h4"/><path d="M10.5 19.4v1.9M12 19.4v2.3M13.5 19.4v1.9"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">状态</span>
     </button>
     <button class="tab" data-tab="行囊" onclick="UI.openSheet('行囊',this)" aria-label="行囊">
-      <svg viewBox="0 0 24 24"><path d="M12 7.6C10.3 5.4 8.3 5.8 8.6 7.9"/><path d="M12 7.6c1.7-2.2 3.7-1.8 3.4.3"/><path d="M12 8.6c-3.8 0-6.6 2-6.6 4.6 0 3.9 3 6.2 6.6 6.2s6.6-2.3 6.6-6.2c0-2.6-2.8-4.6-6.6-4.6Z"/><path d="M12 8.8 6.6 18.4M12 8.8l5.4 9.6"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">行囊</span>
     </button>
     <button class="tab" data-tab="宫谱" onclick="UI.openSheet('宫谱',this)" aria-label="宫谱">
-      <svg viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="10.8" height="14.8" rx="1.1"/><path d="M15.4 4.6v14.8"/><path d="M14.3 8.4h2.2M14.3 15.6h2.2"/><rect x="8.7" y="7" width="3.3" height="5.6" rx=".5"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">宫谱</span>
     </button>
     <button class="tab" data-tab="宫务" onclick="UI.openSheet('宫务',this)" aria-label="宫务">
-      <svg viewBox="0 0 24 24"><path d="M4.5 10.5 12 5l7.5 5.5"/><path d="M6.5 10.5V18M17.5 10.5V18M4 19h16"/><path d="M10 19v-4.6h4V19"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">宫务</span>
     </button>
   </nav>
@@ -121,7 +126,7 @@
 
 <div class="scrim" id="scrim" onclick="UI.closeSheet()"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-  <div class="sheet-handle"></div>
+  <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head">
     <div class="sheet-title" id="sheetTitle">查询面板</div>
     <button class="sheet-close" onclick="UI.closeSheet()">收起</button>
@@ -139,19 +144,19 @@
   <div class="chat-opts" id="chatOpts"></div>
   <nav class="tabbar chat-tabbar" id="chatTabbar">
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="4.9" r="1.7"/><path d="M12 6.6v1.2"/><rect x="7.4" y="7.8" width="9.2" height="11.6" rx="2.6"/><path d="M10 11.7h4M10 14.3h4"/><path d="M10.5 19.4v1.9M12 19.4v2.3M13.5 19.4v1.9"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">状态</span>
     </button>
     <button class="tab" data-tab="行囊" onclick="UI.openSheet('行囊',this)" aria-label="行囊">
-      <svg viewBox="0 0 24 24"><path d="M12 7.6C10.3 5.4 8.3 5.8 8.6 7.9"/><path d="M12 7.6c1.7-2.2 3.7-1.8 3.4.3"/><path d="M12 8.6c-3.8 0-6.6 2-6.6 4.6 0 3.9 3 6.2 6.6 6.2s6.6-2.3 6.6-6.2c0-2.6-2.8-4.6-6.6-4.6Z"/><path d="M12 8.8 6.6 18.4M12 8.8l5.4 9.6"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">行囊</span>
     </button>
     <button class="tab" data-tab="宫谱" onclick="UI.openSheet('宫谱',this)" aria-label="宫谱">
-      <svg viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="10.8" height="14.8" rx="1.1"/><path d="M15.4 4.6v14.8"/><path d="M14.3 8.4h2.2M14.3 15.6h2.2"/><rect x="8.7" y="7" width="3.3" height="5.6" rx=".5"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">宫谱</span>
     </button>
     <button class="tab" data-tab="宫务" onclick="UI.openSheet('宫务',this)" aria-label="宫务">
-      <svg viewBox="0 0 24 24"><path d="M4.5 10.5 12 5l7.5 5.5"/><path d="M6.5 10.5V18M17.5 10.5V18M4 19h16"/><path d="M10 19v-4.6h4V19"/></svg>
+      <span class="tab-icon" aria-hidden="true"></span>
       <span class="tab-label">宫务</span>
     </button>
   </nav>
@@ -351,6 +356,92 @@
   </div>
 </div>
 
+<!-- 绣作：生成期间可走一小段针样，收针才揭晓成品。 -->
+<div class="restmodal" id="embroideryModal">
+  <section class="rm-card stitch-card" role="dialog" aria-modal="true" aria-labelledby="embroideryTitle">
+    <header class="stitch-head">
+      <div><p id="embroideryKicker">手作 · 绣作</p><h2 id="embroideryTitle" tabindex="-1">绣绷走针</h2></div>
+      <span id="embroideryPattern" class="stitch-pattern"></span>
+    </header>
+    <div class="stitch-frame">
+      <svg viewBox="0 0 320 224" aria-label="从金点沿虚线绣下去" role="img">
+        <path id="embroideryGuide" class="stitch-guide"/>
+        <circle id="embroideryStart" class="stitch-start" r="4"/>
+        <path id="embroideryInk" class="stitch-thread"/>
+        <path id="embroideryGlint" class="stitch-glint"/>
+        <g id="embroideryNeedle" style="visibility:hidden">
+          <path d="M0 0 18 -27 Q20 -30 22 -29 Q24 -28 22 -25 Z" class="stitch-needle"/>
+          <path d="m19 -27 1 -1" class="stitch-eye"/>
+          <path d="M21 -27 Q29 -31 32 -38" class="stitch-tail"/>
+        </g>
+      </svg>
+    </div>
+    <div class="stitch-progress"><progress max="100" value="0" aria-label="走针进度"></progress><span class="num" id="embroideryPercent">0%</span></div>
+    <p class="stitch-hint" id="embroideryHint"></p>
+    <p class="stitch-status" id="embroideryStatus" role="status"></p>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="embroideryPracticeCancel" hidden>取消修习</button>
+      <button type="button" class="btn btn-line" id="embroideryReset">重走</button>
+      <button type="button" class="btn btn-primary btn-paper" id="embroideryDone">收针</button>
+    </div>
+  </section>
+</div>
+
+<!-- 降档须由玩家确认；重画沿用本次生成，不再次请求模型。 -->
+<div class="restmodal" id="embroideryWarning">
+  <section class="rm-card stitch-warning" role="alertdialog" aria-modal="true" aria-labelledby="embroideryWarningTitle" aria-describedby="embroideryWarningBody">
+    <div class="rm-title" id="embroideryWarningTitle">针样还没绣稳</div>
+    <p class="rm-body" id="embroideryWarningBody">现在收针会降一档。可以重画同一张，也可以取消制作，材料和精力都不会扣。</p>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="embroideryCancel">取消制作</button>
+      <button type="button" class="btn btn-line" id="embroideryAccept">按降档收针</button>
+      <button type="button" class="btn btn-primary btn-paper" id="embroideryRedraw">重画</button>
+    </div>
+  </section>
+</div>
+
+<!-- 香道：用同一整幅纹样拼合三层同心盘。 -->
+<div class="restmodal" id="incenseModal" aria-hidden="true">
+  <section class="rm-card incense-card" role="dialog" aria-modal="true" aria-labelledby="incenseTitle" aria-describedby="incenseRules">
+    <div class="incense-head"><div><p id="incenseKicker">手作 · 合香</p><h2 id="incenseTitle" tabindex="-1">旋纹香盘</h2></div><span id="incensePattern"></span></div>
+    <p id="incenseRules"></p>
+    <svg id="incenseBoard" viewBox="0 0 288 288" aria-hidden="true"></svg>
+    <div class="incense-controls" id="incenseControls" role="group" aria-label="转动香盘"></div>
+    <p class="incense-status" id="incenseStatus" role="status"></p>
+    <div class="rm-ops incense-ops">
+      <button type="button" class="btn btn-line" id="incenseCancel">取消制作</button>
+      <button type="button" class="btn btn-line" id="incenseReset">复位</button>
+    </div>
+  </section>
+</div>
+
+<!-- 棋艺修习：一颗黑子，吃掉白棋。 -->
+<div class="restmodal" id="goPuzzle" aria-hidden="true" inert>
+  <section class="rm-card go-card" role="dialog" aria-modal="true" aria-labelledby="goTitle" aria-describedby="goRules">
+    <header class="incense-head"><div><p>才艺修习 · 棋艺</p><h2 id="goTitle" tabindex="-1">一手解局</h2></div></header>
+    <p id="goRules">点一个空位落下黑子，堵住白棋最后一口气。</p>
+    <div id="goBoard" role="group" aria-label="五路棋盘"></div>
+    <p id="goStatus" role="status"></p>
+    <div class="rm-ops"><button type="button" class="btn btn-line" id="goSkip">跳过 · 照常修习</button></div>
+  </section>
+</div>
+
+<!-- 制药：两颗压好后才结算手作。 -->
+<div class="restmodal" id="pillModal" aria-hidden="true">
+  <section class="rm-card pill-card" role="dialog" aria-modal="true" aria-labelledby="pillTitle" aria-describedby="pillRules">
+    <header class="incense-head"><div><p>手作 · 制药</p><h2 id="pillTitle" tabindex="-1">合模压丸</h2></div><div id="pillDots" role="img"><i></i><i></i></div></header>
+    <p class="pill-rules" id="pillRules">按住木模蓄力，力度进到金色标记里就松手。压好两颗即可。按键也可用空格或回车。</p>
+    <button type="button" id="pillHold" class="pill-hold" aria-label="按住木模蓄力">
+      <span id="pillMold" aria-hidden="true"><i></i><b></b></span><span class="pill-hold-label">按住木模</span>
+    </button>
+    <div class="pill-meter" aria-hidden="true"><div id="pillFill"></div><i></i></div>
+    <div class="pill-meter-legend" aria-hidden="true"><span>轻</span><b>松手区</b><span>重</span></div>
+    <p id="pillStatus" role="status"></p>
+    <div class="rm-ops pill-ops"><button type="button" class="btn btn-line" id="pillCancel">取消制作</button>
+      <button type="button" class="btn btn-primary" id="pillRetry" hidden>重压这一颗</button></div>
+  </section>
+</div>
+
 <!-- 生成中弹窗：任何发起处原地 loading，覆盖全屏（含对话界面） -->
 <div class="restmodal" id="busyModal">
   <div class="rm-card" style="text-align:center">
@@ -371,12 +462,17 @@
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
-<script src="js/content.js"></script>
-<script src="js/rules.js"></script>
-<script src="js/storage.js?v=56"></script>
+<script src="js/content.js?v=93"></script>
+<script src="js/rules.js?v=93"></script>
+<script src="js/storage.js?v=93"></script>
 <script src="js/sfx.js"></script>
-<script src="js/model.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/game.js"></script>
+<script src="js/model.js?v=93"></script>
+<script src="js/ui.js?v=93"></script>
+<script src="js/embroidery.js?v=93"></script>
+<script src="js/incense-dial.js?v=93"></script>
+<script src="js/room-pan.js?v=93"></script>
+<script src="js/pill-press.js?v=93"></script>
+<script src="js/go-puzzle.js?v=93"></script>
+<script src="js/game.js?v=93"></script>
 </body>
 </html>
