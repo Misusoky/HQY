@@ -1,6 +1,6 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=${id==='xuanlu'?83:id==='bisha'?74:76}`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=93`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
   const bedPoints={suju:[.84,.62],qingling:[.83,.65],bisha:[.82,.64],xuanlu:[.85,.65],zhuwei:[.82,.70],zixiao:[.81,.64]};
   // 朱蝶停在花枝边；每张长景都用原画坐标，而不是屏幕坐标。
