@@ -36,23 +36,23 @@ test('三条五章对话只有秀女可玩；不卡固定人物，首个达到30
     assert.equal(run('DestinyScenes.enabled(state)'),false);
   }
 });
-test('关目只按顺序核验出现在指定演员的新气泡，不认传闻／玩家写的词／越级标记，收场才推进',()=>{
+test('关目按玩家实际看到的顺序、人物和段落核收，收场才推进',()=>{
   const run=fixture('fan');
-  run("state.relationships['颜更衣'].value=30;DestinyScenes.noteContacts(state);const ctx=DestinyScenes.opener(state,1,'皇帝'); const q='这张座签昨日便被收走了。';const actual=(name,text)=>[{who:'npc',name,text}];");
-  assert.equal(run("DestinyScenes.observe(ctx,{step:2,who:'陈皇后',quote:q},actual('陈皇后',q))"),false);
-  assert.equal(run("DestinyScenes.observe(ctx,{step:1,who:'颜更衣',quote:q},[{who:'me',name:'颜更衣',text:q}])"),false);
-  assert.equal(run("DestinyScenes.observe(ctx,{step:1,who:'颜更衣',quote:q},actual('贺才人',q))"),false);
-  assert.equal(run("DestinyScenes.observe(ctx,{step:1,who:'颜更衣',quote:q},actual('颜更衣',q))"),true);
-  assert.equal(run('DestinyScenes.finish(state,ctx)'),false);
-  run("mainLineAfterSettle();const reply='把颜氏的座签放回来，今后仍照这个座次。';");
-  assert.equal(run('state.mainLine.stage'),1);
-  assert.equal(run("DestinyScenes.observe(ctx,{step:2,who:'陈皇后',quote:reply},actual('陈皇后',reply))"),true);
-  assert.equal(run('state.mainLine.stage'),1);
-  assert.equal(run('DestinyScenes.finish(state,ctx)'),true);
-  assert.equal(run('DestinyScenes.finish(state,ctx)'),false);
+  run(`state.relationships.颜更衣.value=30;DestinyScenes.noteContacts(state);
+    const ctx=DestinyScenes.opener(state,1,'皇帝');
+    const say=(name,text)=>({who:'npc',name,text,segments:[{text}]});
+    const first=say('颜更衣','这张座签昨日便被收走了。');
+    const verdict=say('陈皇后','把颜氏的座签放回来，今后仍照这个座次。');
+    const moved={who:'narr',text:'值事人把座签翻回原处。'};`);
+  assert.equal(run('DestinyScenes.review(state,ctx,[verdict,moved,first]).length'),1);
+  assert.equal(run('DestinyScenes.review(state,ctx,[{...first,who:"me"},verdict,moved]).length'),0);
+  assert.equal(run('DestinyScenes.review(state,ctx,[{...first,name:"贺才人"},verdict,moved]).length'),0);
+  assert.equal(run('DestinyScenes.review(state,ctx,[first,verdict]).length'),1);
+  assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict])'),false);
+  assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict,moved])'),true);
+  assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict,moved])'),false);
   run('mainLineAfterSettle()');
   assert.equal(run('state.mainLine.stage'),2);
-  assert.ok(run('DestinyScenes.view(state,1).completed'));
 });
 test('写死每章顺序与角色，拒绝不在场的模型台词和杜撰的状态回写',()=>{
   const run=fixture('an');
@@ -83,21 +83,16 @@ test('白首同心五章按本档帝设起心结，跨章读档不变，旧章�
   }
 });
 
-test('相见不能代替承诺，须引用真实玩家原话且不能无视最新拒绝',()=>{
+test('相见不能代替承诺，重新核验晚于承诺的撤回',()=>{
  const run=fixture('tong');
  run(`state.emperor={intimacy:65};state.mainLine.stage=5;const ctx=DestinyScenes.opener(state,5,'皇帝');
-   const q='你若愿见，朕在外面候着。';const r='往后有所顾虑，朕先与你说明白。';
-   const say=t=>[{who:'npc',name:'皇帝',text:t}];
-   const reply=(playerQuote,answer)=>DestinyScenes.observe(ctx,{step:2,who:'皇帝',quote:r,playerQuote,answer},say(r),ctx.c.lines);
-   DestinyScenes.observe(ctx,{step:1,who:'皇帝',quote:q},say(q));`);
- assert.equal(run("reply('臣妾愿意','willing')"),false);
- run("ctx.c.lines.push({who:'me',text:'我愿意和陛下从头来过。'},{who:'me',text:'今日不见，请陛下回吧。'})");
- assert.equal(run("reply('我愿意和陛下从头来过','willing')"),false);
- run("ctx.c.lines.pop()");
- assert.equal(run("reply('我愿意和陛下从头来过','')"),false);
- assert.equal(run("reply('我愿意和陛下从头来过','willing')"),true);
- assert.equal(run('DestinyScenes.finish(state,ctx)'),true);
- assert.equal(run('state.mainLine.stage'),5);
+   const say=text=>({who:'npc',name:'皇帝',text});
+   const ask=say('你若愿见，朕在外面候着。');
+   const r=say('往后有所顾虑，朕先与你说明白。');
+   const me=text=>({who:'me',text});`);
+ assert.equal(run('DestinyScenes.review(state,ctx,[ask,me("只请进来避雨。"),r]).length'),1);
+ assert.equal(run('DestinyScenes.review(state,ctx,[ask,me("我愿意和陛下从头来过。"),r,me("今日不见，请陛下回吧。")]).length'),1);
+ assert.equal(run('DestinyScenes.finish(state,ctx,[ask,me("我愿意和陛下从头来过。"),r])'),true);
  run('mainLineAfterSettle()');
  assert.equal(run('state.mainLine.finished'),true);
 });

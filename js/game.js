@@ -3945,7 +3945,7 @@ const Game={
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
         this.bubble('npc',speaker,'',segs);
-        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain});
+        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,...(sceneCtx.destiny?{segments:segs}:{})});
       }
       group=[];groupWho='';
     };
@@ -4018,7 +4018,7 @@ const Game={
       }else{
         const plain=segs.map(seg=>seg.act!=null?'（'+String(seg.act).replace(/[。\s]+$/,'')+'）':seg.text).join('');
         this.bubble('npc',speaker,'',segs);
-        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain});
+        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,...(sceneCtx.destiny?{segments:segs}:{})});
       }
     }
   },
@@ -5172,7 +5172,10 @@ const Game={
       if(sceneCtx!==offerScene)return;
       const p=parsePayload(raw);
       if(sceneCtx?.banquet)guardBanquetCast(p);
-      if(destiny)DestinyScenes.limitPayload(p,destiny);
+      if(destiny){
+        DestinyScenes.limitPayload(p,destiny);
+        if(endReq){p.scene.parts=[];p.narrative='';}
+      }
       const sc=p.scene||{};
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
@@ -5265,10 +5268,11 @@ const Game={
         }
       }
       if(destiny){
-        const advanced=DestinyScenes.observe(destiny,p.chapterBeat,sceneCtx.lines.slice(firstNewLine),sceneCtx.lines.slice(0,firstNewLine));
-        destiny.c.lines=sceneCtx.lines.filter(l=>['npc','me','narr'].includes(l.who)).slice(-120).map(l=>({...l}));
+        const prior=destiny.c.proof.length;
+        destiny.c.lines=sceneCtx.lines.filter(l=>['npc','me','narr'].includes(l.who));
+        const proof=DestinyScenes.review(state,destiny,destiny.c.lines);
         persistCurrent();
-        if(advanced&&destiny.c.proof.length===destiny.beats.length)this.bubble('sys','','本章要事已演完。可以继续聊，也可结束对话结算。');
+        if(prior<proof.length&&proof.length===destiny.beats.length)this.bubble('sys','','本章要事已演完。可以继续聊，也可结束对话结算。');
       }
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
       this.resolvePendingGift(p,pendingGift,firstNewLine,choice);
@@ -5531,7 +5535,7 @@ const Game={
       $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
       return;
     }
-    if(sceneCtx.destiny&&!said&&sceneCtx.destiny.c.proof.length<sceneCtx.destiny.beats.length){
+    if(sceneCtx.destiny&&!said&&DestinyScenes.review(state,sceneCtx.destiny,sceneCtx.lines).length<sceneCtx.destiny.beats.length){
       phase='RESOLVING';
       $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
       return;
@@ -5684,7 +5688,7 @@ const Game={
     if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};
     if(sceneCtx?.destiny){
       const plot=sceneCtx.destiny;
-      plot.c.lines=sceneCtx.lines.filter(l=>['npc','me','narr'].includes(l.who)&&l.text!=='（结束对话）').slice(-120).map(l=>({...l}));
+      plot.c.lines=sceneCtx.lines.slice(0,firstNewLine).filter(l=>['npc','me','narr'].includes(l.who)&&l.text!=='（结束对话）');
       const passed=DestinyScenes.finish(state,plot);
       this.bubble('sys','',passed?'绘卷 · 本章已记入大事记':'绘卷 · 本章未完，可稍后回来接着聊');
       if(passed)mainLineAfterSettle();
