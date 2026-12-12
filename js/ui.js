@@ -888,7 +888,8 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
-    const active=plots.sort((a,b)=>rank(a)-rank(b));
+    // 命途在住处「绘卷」查看；这儿只从显示列表略去，原剧情账留档。
+    const active=plots.filter(p=>p.id!==DESTINY_PLOT_ID).sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
@@ -928,7 +929,7 @@ const UI={
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
-      +group('长远目标',rowsOf('long')||'<div class="sheet-note">暂无长远目标。</div>');
+      +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
   questCaseArchiveHtml(){
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();

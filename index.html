@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=104">
+<link rel="stylesheet" href="css/game.css?v=105">
 </head>
 <body>
 
@@ -131,7 +131,7 @@
 
 
 <div class="scrim" id="scrim" onclick="UI.closeSheet()"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+<div class="sheet menu-gauze" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head">
     <div class="sheet-title" id="sheetTitle">查询面板</div>
@@ -202,14 +202,14 @@
     <div class="place-acts" id="placeActs"></div>
   </div>
 </div>
-<dialog id="rulesDialog" class="rules-dialog" aria-labelledby="rulesDialogTitle">
+<dialog id="rulesDialog" class="rules-dialog menu-gauze" aria-labelledby="rulesDialogTitle">
   <div class="rm-card">
     <div class="rm-title" id="rulesDialogTitle"></div>
     <div class="rm-body" id="rulesDialogBody"></div>
     <form method="dialog" class="rm-ops"><button class="btn btn-primary" autofocus>知道了</button></form>
   </div>
 </dialog>
-<div class="restmodal" id="restModal">
+<div class="restmodal menu-gauze" id="restModal">
   <div class="rm-card">
     <div class="rm-title" id="restTitle">歇下一旬</div>
     <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，精力尽复，醒来又是新的一旬。</div>
@@ -255,16 +255,17 @@
     <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="ButterflyChronicle.enterEnding('regicide')">循蝶而去</button></div>
   </div>
 </dialog>
-<dialog id="fanScrollDialog" class="rules-dialog fan-scroll-dialog" aria-labelledby="fanScrollTitle" oncancel="event.preventDefault();FanScrollUI.close()">
+<dialog id="fanScrollDialog" class="rules-dialog fan-scroll-dialog menu-gauze" aria-labelledby="fanScrollTitle" oncancel="event.preventDefault();FanScrollUI.close()">
   <div class="rm-card">
     <div class="rm-title" id="fanScrollTitle" tabindex="-1">绘卷</div>
     <div class="rm-body fan-scroll-body" id="fanScrollBody"></div>
     <div class="rm-ops">
+      <button class="btn btn-line" type="button" onclick="FanScrollUI.destiny()">命途总览</button>
       <button class="btn btn-line" type="button" onclick="FanScrollUI.close()">收起</button>
     </div>
   </div>
 </dialog>
-<dialog id="butterflyEndConfirm" class="rules-dialog" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
+<dialog id="butterflyEndConfirm" class="rules-dialog menu-gauze" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
   <div class="rm-card">
     <div class="rm-title" id="butterflyEndConfirmTitle">此路已尽</div>
     <div class="rm-body"><p>「<span id="butterflyEndRoute"></span>」已经走完。收束后，本档只可回看终章，不再继续推进。也可以留在宫中照常过日子。</p></div>
@@ -283,7 +284,7 @@
     <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeNext" onclick="ButterflyChronicle.wake()">循蝶而去</button><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeExit" onclick="ButterflyChronicle.leaveEnding()" hidden>回到标题</button></div>
   </div>
 </dialog>
-<dialog id="butterflyDialog" class="rules-dialog butterfly-dialog" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
+<dialog id="butterflyDialog" class="rules-dialog butterfly-dialog menu-gauze" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
   <div class="rm-card">
     <div class="rm-title" id="butterflyTitle" tabindex="-1">迷糊蝶</div>
     <div id="butterflyMeet">
@@ -318,7 +319,7 @@
     </form>
   </div>
 </dialog>
-<dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
+<dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
@@ -410,7 +411,7 @@
   </div>
 </div>
 <!-- 移性符：重撰帝设（商城道具，每件限改一次） -->
-<div class="restmodal" id="shiftModal">
+<div class="restmodal menu-gauze" id="shiftModal">
   <div class="rm-card">
     <div class="rm-title">移性符 · 重撰帝设</div>
     <div class="rm-body" style="max-height:56vh;overflow:auto">
@@ -550,7 +551,7 @@
 <script src="js/storage.js?v=92"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js?v=104"></script>
-<script src="js/ui.js?v=104"></script>
+<script src="js/ui.js?v=105"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
@@ -559,10 +560,10 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=90"></script>
 <script src="js/butterfly-save-consent.js?v=91"></script>
-<script src="js/butterfly.js?v=104"></script>
+<script src="js/butterfly.js?v=105"></script>
 <script src="js/butterfly-chronicle.js?v=88"></script>
 <script src="js/fan-story.js?v=104"></script>
-<script src="js/fan-scroll-ui.js?v=104"></script>
+<script src="js/fan-scroll-ui.js?v=105"></script>
 <script src="js/game.js?v=104"></script>
 </body>
 </html>

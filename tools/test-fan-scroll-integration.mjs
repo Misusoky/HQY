@@ -38,3 +38,16 @@ test('旧档已过的阶数不回退，模型不能回写绘卷正文和演员',
   const src=readFileSync(new URL('../js/model.js',import.meta.url),'utf8');
   assert.match(src,/delete out\.mainLine\.fanScroll/);
 });
+
+test('宫务不重复显示命途，绘卷仍通往命途总览，原存档记录不变',()=>{
+  for(const route of ['normal','heqin']){
+    const run=fixture(route);
+    run("state.pending=[{id:'test-rite',t:'试写家书',touch:state.turn}];mainLineSync();");
+    const output=run("UI.questLedgerHtml()");
+    assert.match(output,/试写家书/);
+    assert.doesNotMatch(output,/长远目标|翻手为云/);
+    assert.equal(run("state.plots.some(p=>p.id===DESTINY_PLOT_ID)"),true);
+  }
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert.match(html,/id="fanScrollDialog"[^>]*>[\s\S]*?onclick="FanScrollUI.destiny\(\)">命途总览/);
+});

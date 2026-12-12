@@ -32,7 +32,7 @@ const FanScrollUI=(()=>{
     const ml=state?.mainLine;
     if(!fanScrollEnabled(state)){
       const note=ml?'这条命途仍按原有方式推进。':'此档尚未定下命途。';
-      body().innerHTML=progress(ml,ml?.stage,false)+requirements(ml)+'<p class="fan-scroll-prose">'+text(note)+'</p><button class="btn btn-line" type="button" onclick="FanScrollUI.destiny()">命途总览</button>';
+      body().innerHTML=progress(ml,ml?.stage,false)+requirements(ml)+'<p class="fan-scroll-prose">'+text(note)+'</p>';
       return;
     }
     const v=FanScroll.inspect(state,page),active=page===ml.stage&&!ml.finished;
