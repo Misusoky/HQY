@@ -2689,16 +2689,16 @@ const Game={
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     if(sv.lastProbeTurn===state.turn){toast('本旬已经查过了');return}
-    if(!(sv.mole&&!sv.mole.known)&&(Number(sv.lore)||0)>=3){toast('再查不出什么了');return}
+    if(!(sv.mole&&!sv.mole.known&&!servantMoleStopReason(id))&&(Number(sv.lore)||0)>=3){toast('再查不出什么了');return}
     const p=state.protagonist||{};
     if((state.energy??0)<10){toast('精力不足');return}
     if((Number(p.silver)||0)<10){toast('银两不足');return}
     state.energy-=10;p.silver=(Number(p.silver)||0)-10;
     sv.lastProbeTurn=state.turn;sv.lastTouch=state.turn;
     let msg='';
-    if(sv.mole&&!sv.mole.known){
+    if(sv.mole&&!sv.mole.known&&!servantMoleStopReason(id)){
       sv.mole.known=true;sv.warn='';
-      msg=`查出来了：${n.name||id}与${sv.mole.who}宫里的人有往来。`;
+      msg=`查出来了：${n.name||id}与${archivedCourtName(sv.mole.who)}一方有过来往。`;
     }else if((Number(sv.lore)||0)<3){
       sv.lore=Math.min(3,(Number(sv.lore)||0)+1);
       msg=sv.lore===1?`摸清了${n.name||id}的来历：${sv.story}`
@@ -2714,10 +2714,11 @@ const Game={
     if(sv.movementReport?.turn===state.turn){this.servantReadMovements(id);return}
     const p=state.protagonist;
     if((Number(p.silver)||0)<SERVANT_MOVEMENT_COST){toast('银两不足');return}
-    const before=servantAffinity(id);
+    const before=servantAffinity(id),ended=servantMoleStopReason(id);
+    if(ended)sv.mole.endedReason=ended;
     p.silver-=SERVANT_MOVEMENT_COST;
     const bond=setServantAffinity(id,before-paceDelta(SERVANT_MOVEMENT_LOSS));
-    const rows=servantMovementRows(id).map(x=>({date:x.date||turnDateLabel(x.turn)||'旧档',kind:x.kind,text:x.text}));
+    const rows=servantMovementRows(id).map(x=>({date:x.date||turnDateLabel(x.turn)||'旧档',kind:x.kind,text:servantMovementText(x,state,sv.mole?.who),owner:x.owner}));
     const bought=!!sv.mole;
     if(bought){sv.mole.known=true;sv.warn='';}
     sv.movementReport={turn:state.turn,date:fmtTime(),bought,rows};
@@ -2727,14 +2728,15 @@ const Game={
   servantReadMovements(id,changes=[]){
     const n=state?.npcs?.[id],r=n?.servant?.movementReport;
     if(!r)return;
-    const verdict=r.bought?'查实曾被收买。':'查到目前，未见被收买的记录。';
+    const ended=servantMoleStopReason(id);
+    const verdict=r.bought?(ended?'有旧收买记录，现已断线。':'查实曾被收买。'):'查到目前，未见被收买的记录。';
     UI.actResult((n.name||id)+' · 真实动向',r.date+'：'+verdict+
-      (r.rows.length?'\n'+r.rows.map(x=>x.date+' · '+x.kind+'：'+x.text).join('\n'):''),changes);
+      (r.rows.length?'\n'+r.rows.map(x=>x.date+' · '+x.kind+'：'+servantMovementText(x,state,n.servant.mole?.who)).join('\n'):''),changes);
   },
   servantExposeMole(id){ // 抓内鬼：把背后那位收买人的事记成把柄
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||!sv.mole||!sv.mole.known||sv.mole.exposed)return;
+    if(!sv||!sv.mole||!sv.mole.known||sv.mole.exposed||servantMoleStopReason(id))return;
     const who=sv.mole.who;
     const sec=secretAdd(who,`收买${n.name||id}做内应，替她递消息、看门户`,'把柄');
     if(sec)secretLearn(sec.id);
@@ -2747,7 +2749,7 @@ const Game={
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return;
     const name=n.name||id;
-    const msg=sv.mole&&sv.mole.known?`${name}已被别宫收买，仍要发落出宫？`:`将${name}发落出宫？本宫会少一个当差的人。`;
+    const msg=sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?`${name}已被别宫收买，仍要发落出宫？`:`将${name}发落出宫？本宫会少一个当差的人。`;
     if(!confirm(msg))return;
     sv.status='已遣出';sv.job='';delete sv.extraJobs;
     state.servantIds=(state.servantIds||[]).filter(x=>x!==id);

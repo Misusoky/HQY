@@ -151,7 +151,7 @@ test('宫人受买后候命，没有关联暗流就不扣钱也不扣材料',()=
 });
 test('同一案的内应真能夺走已取证物，找回副本才能重新呈证',()=>{
   const run=fixture();
-  run("var maid=servantRows()[0];maid.sv.mole={who:rival,since:6};courtCrisisTick();Game.courtCrisisAction('check0');tick(10)");
+  run("var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;setServantAffinity(maid.id,6);maid.sv.mole={who:rival,since:6};courtCrisisTick();Game.courtCrisisAction('check0');tick(10)");
   assert.match(run("UI.sheetCourtCrisis()"),/原信不见了/);
   assert.match(run("UI.sheetCourtCrisis()"),/寻回证物/);
   assert.equal(run("courtCrisisActive().evidence.length"),0);
@@ -161,20 +161,20 @@ test('同一案的内应真能夺走已取证物，找回副本才能重新呈�
 });
 test('未查证时内应栽赃；藏锋匣挡一次并保住已找到的证物',()=>{
   const planted=fixture();
-  planted("var maid=servantRows()[0];maid.sv.mole={who:rival,since:6};courtCrisisTick();tick(10)");
+  planted("var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;setServantAffinity(maid.id,6);maid.sv.mole={who:rival,since:6};courtCrisisTick();tick(10)");
   assert.equal(planted("courtCrisisActive().insiderMove"),'planted');
   assert.match(planted("UI.sheetCourtCrisis()"),/问经手人/);
   const guarded=fixture();
-  guarded("var maid=servantRows()[0];maid.sv.mole={who:rival,since:6};state.inventory=[{name:'藏锋匣',count:1,durable:true}];courtCrisisTick();Game.courtCrisisAction('check0');tick(10);courtCrisisTick()");
+  guarded("var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;setServantAffinity(maid.id,6);maid.sv.mole={who:rival,since:6};state.inventory=[{name:'藏锋匣',count:1,durable:true}];courtCrisisTick();Game.courtCrisisAction('check0');tick(10);courtCrisisTick()");
   assert.equal(guarded("courtCrisisActive().evidence.length"),1);
   assert.equal(guarded("guardOn('藏锋匣')"),false);
 });
 test('暗害内应须关联到主谋；耳报铃当场拦下，不再扣避毒珠',()=>{
   const run=fixture();
-  run("var maid=servantRows()[0];maid.sv.mole={who:rival,since:6};state.relationships[emperor].value=80;courtCrisisTick();tick(10)");
+  run("var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;setServantAffinity(maid.id,6);maid.sv.mole={who:rival,since:6};state.relationships[emperor].value=80;courtCrisisTick();tick(10)");
   assert.equal(run("state.protagonist.attributes.体质"),54);
   const blocked=fixture();
-  blocked("var maid=servantRows()[0];maid.sv.mole={who:rival,since:6};state.inventory=[{name:'耳报铃',count:1,durable:true},{name:'避毒珠',count:1,durable:true}];state.relationships[emperor].value=80;courtCrisisTick();tick(10);tick(11)");
+  blocked("var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;setServantAffinity(maid.id,6);maid.sv.mole={who:rival,since:6};state.inventory=[{name:'耳报铃',count:1,durable:true},{name:'避毒珠',count:1,durable:true}];state.relationships[emperor].value=80;courtCrisisTick();tick(10);tick(11)");
   assert.equal(blocked("state.courtCrisis.last.result"),'intercepted');
   assert.equal(blocked("guardOn('耳报铃')"),false);
   assert.equal(blocked("guardOn('避毒珠')"),true);
@@ -197,6 +197,7 @@ test('查真实动向只买本人报告，空案亦扣忠诚，同旬和重看�
   run(`var one=servantRows()[0],two=servantRows()[1];
     state.protagonist.silver=20;
     state.fastPace=false;
+    stewardLoyaltyBonus=()=>0;setServantAffinity(one.id,8);
     one.sv.mole={who:rival,since:7};
     servantMovementNote(one,'偷证物','取走本案原信。');
     servantMovementNote(two,'栽赃','这是另一个人的内情。');
@@ -226,4 +227,37 @@ test('完整暗账逐人显示已有旧事实和新续写正文，日期入账�
   assert.match(view,/等会面那天/);
   assert.doesNotMatch(view,/crabapple|cancelled/);
   assert.ok(run("state.npcs[rival].lifeArc.ledger.some(row=>row.date&&row.turn===state.turn)"));
+});
+
+test('只收买真正离心的宫人：高好感和掌事加成能挡住，9 与 10 不混',()=>{
+  const run=fixture();
+  run(`var maid=servantRows()[0];stewardLoyaltyBonus=()=>0;Math.random=()=>0;servantMoleOwner=()=>rival;
+    setServantAffinity(maid.id,60);servantTick();`);
+  assert.equal(run("!!maid.sv.mole"),false);
+  run("setServantAffinity(maid.id,10)");
+  assert.equal(run("servantBribeEligible(maid.id)"),false);
+  run("setServantAffinity(maid.id,9)");
+  assert.equal(run("servantBribeEligible(maid.id)"),true);
+  assert.equal(run("servantBribeEligible(maid.id,state,5)"),false);
+  run("state.turn=10;servantTick()");
+  assert.equal(run("maid.sv.mole.who"),run("rival"));
+});
+
+test('旧档忠心宫女或已故主谋不再动手，报告把已故妃嫔清楚标出来',()=>{
+  const run=fixture();
+  run(`var maid=servantRows()[0];stewardLoyaltyBonus=()=>10;var deceased='王贵妃';
+    state.npcs[deceased]={name:deceased,rank:'正二品贵妃',dead:true};
+    npcLifeBook().rivalCase={stage:'cancelled',suspect:deceased,witnesses:[]};
+    maid.sv.mole={who:deceased,since:7,known:true};setServantAffinity(maid.id,60);
+    location.hostname='hongqiangyin-preview.pages.dev';state.protagonist.silver=20;`);
+  assert.equal(run("servantMoleActive(maid.id)"),false);
+  assert.match(run("UI.sheetPreviewLedger()"),/王贵妃（已故）/);
+  assert.match(run("UI.sheetServantDetail(maid.id)"),/王贵妃（已故）.*已断线/);
+  run("Game.servantInvestigateMovements(maid.id)");
+  assert.match(run("state.localResult"),/现已断线/);
+  assert.match(run("state.localResult"),/王贵妃（已故）/);
+  run("maid.sv.mole={who:rival,since:7};servantTick()");
+  assert.equal(run("maid.sv.mole.endedReason"),'不再离心');
+  run("setServantAffinity(maid.id,0)");
+  assert.equal(run("courtInsiderFor(rival)"),null);
 });

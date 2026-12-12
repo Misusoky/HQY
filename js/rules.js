@@ -1871,18 +1871,47 @@ function tickPlayerIllness(s=state,exhausted=false,roll=Math.random){
 }
 function courtCrisisActive(s=state){const c=s?.courtCrisis?.active;return c&&Object.hasOwn(COURT_CRISIS_TYPES,c.kind)?c:null}
 const SERVANT_MOVEMENT_COST=5,SERVANT_MOVEMENT_LOSS=3;
+function archivedCourtStatus(who,s=state){
+  if(!who)return '';
+  return npcStoryExit(s,who)||(!s?.npcs?.[who]?storyExitAliases(s).get(who)||'':'');
+}
+function archivedCourtName(who,s=state){
+  if(!who)return '';
+  const name=s?.npcs?.[who]?.name||who;
+  return archivedCourtStatus(who,s)==='已故'&&!name.endsWith('（已故）')?name+'（已故）':name;
+}
+function servantBribeEligible(id,s=state,bonus=stewardLoyaltyBonus(s)){
+  const sv=servantOf(id,s);
+  return !!sv&&sv.status!=='已遣出'&&!npcStoryExit(s,id)&&
+    servantAffinity(id,s)<SERVANT_BOND.disaffected&&servantEffectiveLoyalty(id,s,bonus)<SERVANT_BOND.disaffected;
+}
+function servantMoleStopReason(id,s=state,bonus=stewardLoyaltyBonus(s)){
+  const m=servantOf(id,s)?.mole;
+  if(!m?.who)return '';
+  return m.endedReason||(archivedCourtStatus(m.who,s)?'旧主已退场':!servantBribeEligible(id,s,bonus)?'不再离心':'');
+}
+function servantMoleActive(id,s=state,bonus=stewardLoyaltyBonus(s)){
+  const m=servantOf(id,s)?.mole;
+  return !!m?.who&&!m.known&&!m.exposed&&!servantMoleStopReason(id,s,bonus);
+}
+function servantMovementText(row,s=state,fallbackOwner=''){
+  const text=row.text||'',owner=row.owner||fallbackOwner,name=archivedCourtName(owner,s);
+  if(row.kind!=='收买'||!name.endsWith('（已故）')||text.includes(name))return text;
+  const source=[s?.npcs?.[owner]?.name,owner].find(x=>x&&text.includes(x));
+  return source?text.replace(source,name):text;
+}
 function servantMovementNote(row,kind,text,s=state){
   if(s!==state||!row?.id)return;
   const meta=s.servantMeta??={},rows=meta.movements??=[];
   const turn=Number(s.turn)||0;
   if(!rows.some(x=>x.id===row.id&&x.kind===kind&&x.turn===turn&&x.text===text))
-    rows.push({id:row.id,kind,text,turn,date:fmtTime()});
+    rows.push({id:row.id,kind,text,turn,date:fmtTime(),...(row.owner?{owner:row.owner}:{})});
 }
 function servantMovementRows(id,s=state){
   const rows=(s?.servantMeta?.movements||[]).filter(x=>x.id===id);
   const mole=servantOf(id,s)?.mole;
   if(mole&&!rows.some(x=>x.kind==='收买'))return [
-    {kind:'收买',text:'旧档已有记录：'+(s.npcs?.[mole.who]?.name||mole.who)+'收买了此人。',turn:mole.since},...rows
+    {kind:'收买',text:'旧档已有记录：'+archivedCourtName(mole.who,s)+'收买了此人。',turn:mole.since,owner:mole.who},...rows
   ];
   return rows;
 }
@@ -1891,8 +1920,7 @@ function courtInsiderFor(actor,s=state,id=null){
   const faction=supplyFaction(s,actor);
   return servantRows(s).find(({id:key,sv})=>{
     const who=sv.mole?.who;
-    return (!id||key===id)&&who&&!sv.mole.known&&!sv.mole.exposed&&
-      !npcStoryExit(s,key)&&!npcStoryExit(s,who)&&Number(s.turn)>Number(sv.mole.since??-1)&&
+    return (!id||key===id)&&servantMoleActive(key,s)&&Number(s.turn)>Number(sv.mole.since??-1)&&
       (sameNpcName(who,actor)||!!(faction&&supplyFaction(s,who)===faction));
   })||null;
 }
@@ -8113,7 +8141,7 @@ function receiveFamilyMail(h,turn){
       const courier=m.courier&&state.npcs?.[m.courier];
       const servant=m.courier&&servantOf(m.courier,state);
       if(h.exposedAt!=null||!courier||!servant||servant.status==='已遣出'||npcStoryExit(state,m.courier,courier)||
-        servant.mole||servantEffectiveLoyalty(m.courier,state)<SERVANT_BOND.privateMail){
+        servantMoleActive(m.courier,state)||servantEffectiveLoyalty(m.courier,state)<SERVANT_BOND.privateMail){
         m.rejected=true;m.arrived=true;m.reply='密信未能送达，往来已被察觉。';
         if(h.exposedAt==null){
           h.exposedAt=turn;
@@ -8975,7 +9003,7 @@ function servantEffectiveLoyalty(id,s=state,bonus=stewardLoyaltyBonus(s)){
 }
 function servantVisibleWarning(id,s=state){
   const sv=servantOf(id,s);
-  return sv&&(sv.mole||servantEffectiveLoyalty(id,s)<SERVANT_BOND.disaffected)?sv.warn||'':'';
+  return sv&&(servantMoleActive(id,s)||servantBribeEligible(id,s))?sv.warn||'':'';
 }
 function servantPoolUsed(s=state){
   const used=new Set();
@@ -9180,10 +9208,10 @@ function servantHostilePressure(){
   return ((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')).length;
 }
 function servantMoleOwner(){
-  const fs=((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')&&f.leader);
+  const fs=((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')&&f.leader&&!archivedCourtStatus(f.leader,state));
   if(fs.length)return wlPick(fs).leader;
   const me=state&&state.protagonist&&state.protagonist.name;
-  const cands=palaceConsortIds(state).filter(id=>id!==me&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
+  const cands=palaceConsortIds(state).filter(id=>id!==me&&!archivedCourtStatus(id,state)&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
   return cands.length?wlPick(cands):'';
 }
 function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
@@ -9207,26 +9235,35 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
     setServantAffinity(id,d<0?Math.max(Math.min(before,SERVANT_BOND.safeFloor),before+d):before+d);
     const bond=servantEffectiveLoyalty(id,state,stewardBonus);
     sv.mood='';
-    if(bond>=SERVANT_BOND.disaffected&&!sv.mole)sv.warn='';
-    if(bond<SERVANT_BOND.disaffected&&!sv.warn){
-      sv.warn=servantWarnLine(id,sv);
-      notes.push(sv.warn);
+    const eligible=servantBribeEligible(id,state,stewardBonus);
+    if(sv.mole?.who&&!sv.mole.endedReason){
+      const ended=servantMoleStopReason(id,state,stewardBonus);
+      if(ended){
+        sv.mole.endedReason=ended;
+        const owner=sv.mole.who;
+        if(!servantMovementRows(id).some(x=>x.kind==='收买'&&x.owner===owner&&x.turn===sv.mole.since&&!x.text.startsWith('旧档已有记录：'))){
+          const log=state.servantMeta.movements??=[];
+          if(!log.some(x=>x.id===id&&x.kind==='收买'&&x.turn===sv.mole.since))
+            log.push({id,kind:'收买',text:archivedCourtName(owner)+'收买了此人。',owner,turn:sv.mole.since});
+        }
+        servantMovementNote({id,owner},'断线',ended+'，不再是活跃内应。');
+        sv.warn='';
+      }
     }
-    const strained=bond<=SERVANT_BOND.ordinary&&servantHostilePressure()>0&&
-      (sv.lastTouch==null||turn-Number(sv.lastTouch)>=6);
-    if(!sv.mole&&(bond<SERVANT_BOND.disaffected||strained)){
-      const chance=bond<SERVANT_BOND.disaffected?
-        Math.max(0,Math.min(60,10+(SERVANT_BOND.disaffected-bond)*2+servantHostilePressure()*5)):5;
+    if(!eligible&&!servantMoleActive(id,state,stewardBonus))sv.warn='';
+    if(eligible&&!sv.warn){sv.warn=servantWarnLine(id,sv);notes.push(sv.warn);}
+    if((!sv.mole||sv.mole.endedReason)&&eligible){
+      const chance=Math.max(0,Math.min(60,10+(SERVANT_BOND.disaffected-bond)*2+servantHostilePressure()*5));
       if(turn>=8&&turn-(state.servantMeta.lastBribe??-99)>=6&&Math.random()*100<chance){
         const owner=servantMoleOwner();
-        if(owner&&!npcStoryExit(state,owner)){
+        if(owner&&!archivedCourtStatus(owner,state)){
           state.servantMeta.lastBribe=turn;
           if(guardSpend('敛息佩')){
             npcLifeIssue('本宫','身边异动/收买','有别宫的人试着拉拢你殿里的人，敛息佩挡下这次试探，已耗去一件。');
             continue;
           }
           sv.mole={who:owner,since:state.turn||0,known:false};
-          servantMovementNote({id},'收买',(state.npcs?.[owner]?.name||owner)+'收买了此人。');
+          servantMovementNote({id,owner},'收买',archivedCourtName(owner)+'收买了此人。');
           state.servantMeta.insider=id;
           sv.warn=`${id}近来与别宫的人走得近，问起来只说不上来。`;
           notes.push(sv.warn);
@@ -9238,10 +9275,10 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
   if(state.servantMeta.insider){
     const lead=state.npcs&&state.npcs[state.servantMeta.insider];
     const lsv=lead&&lead.servant;
-    if(!lsv||!lsv.mole||lsv.mole.known||lsv.mole.exposed)state.servantMeta.insider='';
+    if(!lsv||!servantMoleActive(state.servantMeta.insider,state,stewardBonus))state.servantMeta.insider='';
   }
   if(!state.servantMeta.insider){
-    const mole=rows.find(r=>r.sv.mole&&!r.sv.mole.known&&!r.sv.mole.exposed);
+    const mole=rows.find(r=>servantMoleActive(r.id,state,stewardBonus));
     if(mole)state.servantMeta.insider=mole.id;
   }
   return notes;
@@ -9286,7 +9323,7 @@ function servantSceneBrief(who){
     affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,
     known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},
     hidden:{want:sv.want,fear:sv.fear,secret:sv.secret,voice:sv.voice},
-    mole:sv.mole&&sv.mole.known?{who:sv.mole.who}:null};
+    mole:sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?{who:sv.mole.who}:null};
 }
 
 /* 商城总商品库（写死 27 种）：类别 / 积分 / 详情 / 用法 / 效用 / 使用方式。

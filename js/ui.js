@@ -398,7 +398,7 @@ const UI={
         ${this.meter('好感',bond,tone(loyal),servantTier(loyal))}
         ${loyal>bond?`<div class="sheet-note">掌事照应：实际忠诚 ${loyal}（+${loyal-bond}）</div>`:''}
         ${warning?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(warning)}</span></div>`:''}
-        ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">与${esc(sv.mole.who)}宫里的人有来往${sv.mole.exposed?'（已记档）':''}</span></div>`:''}`;
+        ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">${servantMoleStopReason(id)?'旧记录：与'+esc(archivedCourtName(sv.mole.who))+'一方曾有来往，已断线':'与'+esc(archivedCourtName(sv.mole.who))+'一方有过来往'+(sv.mole.exposed?'（已记档）':'')}</span></div>`:''}`;
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
       const on=servantHasJob(sv,job);
       const full=!on&&job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap;
@@ -415,7 +415,7 @@ const UI={
       <div class="servant-acts">
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReprimand(this.dataset.id)">训诫</button>
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigate(this.dataset.id)">查底 · 精力 10 · 银两 10</button>
-        ${sv.mole&&sv.mole.known&&!sv.mole.exposed?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantExposeMole(this.dataset.id)">拿住把柄</button>`:''}
+        ${sv.mole&&sv.mole.known&&!sv.mole.exposed&&!servantMoleStopReason(id)?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantExposeMole(this.dataset.id)">拿住把柄</button>`:''}
       </div>`;
     const movement=`<div class="servant-acts">
       <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigateMovements(this.dataset.id)">查真实动向 · ${SERVANT_MOVEMENT_COST} 两 · 忠诚 −${paceDelta(SERVANT_MOVEMENT_LOSS)}</button>
@@ -2959,7 +2959,7 @@ const UI={
     const sectionRows=(name,items)=>items.length?section(name,items):'';
     const card=(name,lines)=>'<details class="libgroup"><summary>'+esc(name)+'</summary>'+
       lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join('')+'</details>';
-    const schemes=(state.schemes||[]).filter(Boolean).map(x=>card((x.who||'未明')+' · '+(x.methodName||x.aim||'暗流'),[
+    const schemes=(state.schemes||[]).filter(Boolean).map(x=>card((archivedCourtName(x.who)||'未明')+' · '+(x.methodName||x.aim||'暗流'),[
       x.stage,Number.isFinite(x.fireAt)?'发难：'+serialTimeText(x.fireAt):'',
       x.fire?'企图：'+x.fire:'',...(Array.isArray(x.clues)?x.clues.map(line=>'预设线索：'+line):[]),x.note,x.insider?'曾涉及内应：'+x.insider:''
     ].filter(Boolean)));
@@ -2972,20 +2972,20 @@ const UI={
         a.goal?'眼下所求：'+a.goal:'',
         a.next?'接下来：'+a.next+(a.due!=null?'（预计 '+(turnDateLabel(a.due)||'后续')+'）':''):'',
         ...older.map(f=>'旧档记录（未存日期）：'+f),
-        ...(a.ledger||[]).map(row=>[row.date||(row.turn==null?'旧档记录（未存日期）':turnDateLabel(row.turn)),row.fact,row.goal&&row.goal!==a.goal?'当时所求：'+row.goal:'',row.observed&&row.observed!==row.fact?'宫中所见：'+row.observed:'',row.others?.length?'牵涉：'+row.others.map(n=>state.npcs?.[n]?.name||n).join('、'):'',row.next?'后续：'+row.next:'',row.meeting?'会面：'+row.meeting:''].filter(Boolean).join(' · ')),
+        ...(a.ledger||[]).map(row=>[row.date||(row.turn==null?'旧档记录（未存日期）':turnDateLabel(row.turn)),row.fact,row.goal&&row.goal!==a.goal?'当时所求：'+row.goal:'',row.observed&&row.observed!==row.fact?'宫中所见：'+row.observed:'',row.others?.length?'牵涉：'+row.others.map(n=>archivedCourtName(n)).join('、'):'',row.next?'后续：'+row.next:'',row.meeting?'会面：'+row.meeting:''].filter(Boolean).join(' · ')),
         ...npcLifeFixedResults(id).filter(text=>!older.includes(text)&&!a.ledger?.some(row=>row.fact===text)).map(text=>'结局：'+text),
         ...(!older.length&&!a.ledger?.length?['还没有续写入账。']:[])
       ].filter(Boolean);
-      return card(n.name||id,lines);
+      return card(archivedCourtName(id),lines);
     });
     const servants=servantRows().map(({id,n,sv})=>card(n.name||id,[
       '差事：'+servantJobLabel(sv),
-      sv.mole?'已被'+(state.npcs?.[sv.mole.who]?.name||sv.mole.who)+'收买（'+(sv.mole.known?'已察觉':'未察觉')+'）':'无收买记录',
+      sv.mole?'曾被'+archivedCourtName(sv.mole.who)+'收买（'+(servantMoleStopReason(id)?'已断线：'+servantMoleStopReason(id):sv.mole.known?'已察觉':'未察觉')+'）':'无收买记录',
       ...(active?.insider===id?['牵涉重案：'+COURT_CRISIS_TYPES[active.kind].title]:[]),
-      ...servantMovementRows(id).map(x=>(x.date||turnDateLabel(x.turn)||'旧档')+' · '+x.kind+'：'+x.text)
+      ...servantMovementRows(id).map(x=>(x.date||turnDateLabel(x.turn)||'旧档')+' · '+x.kind+'：'+servantMovementText(x,state,sv.mole?.who))
     ]));
     const other=state.npcLife?.rivalCase;
-    const caseLines=active?[COURT_CRISIS_TYPES[active.kind].title+' · 主谋：'+active.actor,
+    const caseLines=active?[COURT_CRISIS_TYPES[active.kind].title+' · 主谋：'+archivedCourtName(active.actor),
       active.insider?'内应：'+active.insider:'',active.cause,COURT_CRISIS_TYPES[active.kind].warning,
       active.heard?COURT_CRISIS_TYPES[active.kind].hearing:'',active.insiderNotice,
       ...active.evidence.map(i=>courtCrisisChecks(active)[i]?.[2]),
@@ -2996,7 +2996,7 @@ const UI={
       '<div class="sec"><div class="sec-cap">本宫宫人</div>'+servants.join('')+'</div>'+
       sectionRows('针对主控的重案',caseLines)+
       (schemes.length?'<div class="sec"><div class="sec-cap">其他暗流与结案</div>'+schemes.join('')+'</div>':'')+
-      sectionRows('六宫旧案',other?[statusNames[other.stage]||'有记录','涉事：'+[other.victim,other.suspect,...(other.witnesses||[])].filter(Boolean).join('、')]:[])+
+      sectionRows('六宫旧案',other?[statusNames[other.stage]||'有记录','涉事：'+[other.victim,other.suspect,...(other.witnesses||[])].filter(Boolean).map(n=>archivedCourtName(n)).join('、')]:[])+
       sectionRows('主控近况',[h?.active?.label].filter(Boolean));
   },
   paneGeneral(){
