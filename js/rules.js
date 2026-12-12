@@ -3718,7 +3718,7 @@ const MAIN_LINES={
 const MAIN_LINE_IDS=['tong','an','fan'];
 
 // 和亲线仍沿用原有命途；秀女的翻手为云从绘卷主动开折。
-function fanScrollEnabled(s){return s?.mainLine?.id==='fan'&&s.openingRoute?.id!=='heqin';}
+function fanScrollEnabled(s){return s?.mainLine?.id==='fan'&&(!s.openingRoute?.id||['normal','xiunv'].includes(s.openingRoute.id));}
 function fanScrollBeatText(ml){
   return ['当众替人留座，让主事的人退一步','让对手失去一道真实助力','让自己这一系当众站队','在中宫的安排里保住或夺回宫务','在六宫面前定下新的安排'][Number(ml?.stage)-1]||'';
 }
@@ -3787,6 +3787,7 @@ function startMainLine(id,silent){
   if(id==='fan'){
     state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
     state.mainLine.routeStartAt=now;
+    if(typeof FanScroll!=='undefined')FanScroll.seed(state); // 秀女定途当场锁定演员，不等打开第一章
   }
   state.system=state.system||{};
   for(const p of (state.plots||[])){ // 旧档遗留的“主线”条目并到命途之下，剧情账只留一条主线

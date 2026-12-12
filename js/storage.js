@@ -472,6 +472,7 @@ function normalizeState(s){
   backfillAvatars(s);
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
+  if(typeof FanScroll!=='undefined')FanScroll.seed(s); // 旧档补未分配的角色，不改已登场的人或进度
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖

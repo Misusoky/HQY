@@ -1756,16 +1756,24 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 /* 绘卷：页次与正文随同一张纸页切换，局内动效沿用原生弹窗。 */
 .fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}
 .fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.fan-scroll-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin:4px 0 15px}
-.fan-scroll-stage{text-align:center;font-size:13px;color:var(--ink-soft);padding:5px 0;white-space:nowrap}
-.fan-scroll-stage[aria-current="step"]{color:var(--emphasis);border-bottom:1px solid currentColor}
 .fan-scroll-heading{margin:8px 0 10px;color:var(--emphasis);font-size:17px}
 .fan-scroll-prose{white-space:pre-line;line-height:1.85}
 .fan-scroll-options{display:grid;gap:7px;margin-top:12px}
 .fan-scroll-options .btn{white-space:normal;line-height:1.5}
 .fan-scroll-progress{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--emphasis)}
-.fan-scroll-progress>span,.fan-scroll-stage small{color:var(--ink-soft);font:11px/1.4 var(--sans)}
-.fan-scroll-stage small{display:block;margin-top:2px}
-.fan-scroll-requirements{font-size:13px;margin:0 0 10px;color:var(--ink-soft)}
-.fan-scroll-requirements>summary{cursor:pointer}
-.fan-scroll-req{padding:4px 8px}
+.fan-scroll-progress>span{color:var(--ink-soft);font:11px/1.4 var(--sans)}
+
+
+/* 绘卷的章节目录与固定对白。选择区无键盘输入，手机只需点按预设台词。 */
+.fan-chapter-list{display:grid;gap:5px;list-style:none;margin:12px 0 17px}
+.fan-chapter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--gauze-line);text-align:left}
+.fan-chapter-row small,.fan-cast small{font-size:12px;color:var(--ink-soft)}
+.fan-chapter-row>small{flex:none}
+.fan-chapter-row:focus-visible{outline-offset:-2px}
+.fan-cast{margin-top:14px}
+.fan-cast h3{font-size:14px;font-weight:400;color:var(--emphasis)}
+.fan-fixed-chat{display:flex;flex-direction:column;gap:9px}
+.fan-scroll-scene .fan-scroll-body{padding-inline:2px}
+.fan-scene-narr p:last-child{margin-bottom:0}
+.fan-scroll-scene .fan-scroll-options .btn{text-align:left;padding-inline:10px}
+.fan-scroll-dialog .rm-ops [hidden]{display:none}

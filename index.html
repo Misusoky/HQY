@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=106">
+<link rel="stylesheet" href="css/game.css?v=107">
 </head>
 <body>
 
@@ -260,9 +260,17 @@
     <div class="rm-title" id="fanScrollTitle" tabindex="-1">绘卷</div>
     <div class="rm-body fan-scroll-body" id="fanScrollBody"></div>
     <div class="rm-ops">
-      <button class="btn btn-line" type="button" onclick="FanScrollUI.destiny()">命途总览</button>
+      <button class="btn btn-line" type="button" id="fanScrollBack" onclick="FanScrollUI.back()" hidden>返回</button>
+      <button class="btn btn-line" type="button" id="fanScrollDestiny" onclick="FanScrollUI.destiny()">命途总览</button>
       <button class="btn btn-line" type="button" onclick="FanScrollUI.close()">收起</button>
     </div>
+  </div>
+</dialog>
+<dialog id="fanScrollLocked" class="rules-dialog menu-gauze fan-scroll-locked" aria-labelledby="fanScrollLockedTitle" oncancel="event.preventDefault();FanScrollUI.closeLocked()">
+  <div class="rm-card">
+    <div class="rm-title" id="fanScrollLockedTitle">章节尚未解锁</div>
+    <div class="rm-body"><p>达到以下条件后解锁该章节：</p><div id="fanScrollLockedBody"></div></div>
+    <div class="rm-ops"><button class="btn btn-line" type="button" onclick="FanScrollUI.closeLocked()">知道了</button></div>
   </div>
 </dialog>
 <dialog id="butterflyEndConfirm" class="rules-dialog menu-gauze" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
@@ -547,8 +555,8 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=87"></script>
-<script src="js/rules.js?v=104"></script>
-<script src="js/storage.js?v=92"></script>
+<script src="js/rules.js?v=107"></script>
+<script src="js/storage.js?v=107"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js?v=104"></script>
 <script src="js/ui.js?v=105"></script>
@@ -560,10 +568,11 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=90"></script>
 <script src="js/butterfly-save-consent.js?v=91"></script>
-<script src="js/butterfly.js?v=105"></script>
+<script src="js/butterfly.js?v=107"></script>
 <script src="js/butterfly-chronicle.js?v=88"></script>
-<script src="js/fan-story.js?v=104"></script>
-<script src="js/fan-scroll-ui.js?v=105"></script>
+<script src="js/fan-chapter-data.js?v=107"></script>
+<script src="js/fan-story.js?v=107"></script>
+<script src="js/fan-scroll-ui.js?v=107"></script>
 <script src="js/game.js?v=104"></script>
 </body>
 </html>

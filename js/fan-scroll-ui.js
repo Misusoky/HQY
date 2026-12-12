@@ -1,95 +1,145 @@
-/* 绘卷只读/提交当折，角色和结果由固定剧情规则管理。 */
+/* 绘卷目录、锁定提示与固定对白共用一个存档；不调用自由对话或模型。 */
 const FanScrollUI=(()=>{
-  let page=1,recap='',owner=null;
+  let page=0,mode='home',owner=null;
   const dialog=()=>document.getElementById('fanScrollDialog');
+  const locked=()=>document.getElementById('fanScrollLocked');
   const body=()=>document.getElementById('fanScrollBody');
+  const title=()=>document.getElementById('fanScrollTitle');
   const text=t=>esc(String(t??''));
-  function top(){
-    dialog().querySelector('#fanScrollTitle')?.focus({preventScroll:true});
-    body().scrollTop=0;
+  const choiceAttr=t=>escAttr(String(t??''));
+  const chapterCount=ml=>MAIN_LINES[ml?.id]?.stages.length||0;
+  const canRead=()=>fanScrollEnabled(state);
+  const paragraph=t=>String(t||'').split(/\n\s*\n/).filter(Boolean).map(p=>'<p>'+text(p)+'</p>').join('');
+  function top(bottom=false){
+    title().focus({preventScroll:true});
+    body().scrollTop=bottom?body().scrollHeight:0;
   }
-  function progress(ml,selected,interactive){
+  function summary(ml){
+    if(!ml||!MAIN_LINES[ml.id])return '';
+    const n=chapterCount(ml);
+    return '<div class="fan-scroll-progress"><strong>'+text(MAIN_LINES[ml.id].name)+'</strong><span>'+
+      (ml.finished?'已圆满':'第 '+ml.stage+' / '+n+' 阶')+'</span></div>';
+  }
+  function fallbackProgress(ml){
     const d=MAIN_LINES[ml?.id];if(!d)return '';
     const steps=d.stages.map((x,i)=>{
-      const n=i+1,done=ml.finished||n<ml.stage,locked=n>ml.stage;
-      const status=done?'已过':locked?'未到':'当前';
-      const attrs=' aria-label="'+text(x.title+' · '+status)+'" '+(n===selected?'aria-current="step" ':'')+
-        (interactive?' data-page="'+n+'" '+(locked?'disabled ':'')+'onclick="FanScrollUI.pickPage(Number(this.dataset.page))"':'');
-      const content=text(x.title)+'<small>'+status+'</small>';
-      return interactive?'<button class="btn btn-line fan-scroll-stage" type="button"'+attrs+'>'+content+'</button>':
-        '<span class="fan-scroll-stage"'+attrs+'>'+content+'</span>';
+      const n=i+1,status=ml.finished||n<ml.stage?'已过':n===ml.stage?'当前':'未到';
+      return '<li class="fan-chapter-row"><span>'+text(x.title)+'</span><small>'+status+'</small></li>';
     }).join('');
-    return '<div class="fan-scroll-progress"><strong>'+text(d.name)+'</strong><span>'+ (ml.finished?'已圆满':'第 '+ml.stage+' / '+d.stages.length+' 阶')+
-      '</span></div><nav class="fan-scroll-stages" aria-label="主线进度">'+steps+'</nav>';
+    return '<ul class="fan-chapter-list">'+steps+'</ul>';
   }
-  function requirements(ml){
-    const check=mlStageCheck(state,ml);
-    if(!check||ml.finished)return '';
-    const rows=check.reqs.map(r=>'<div class="fan-scroll-req">'+text(r.text)+'</div>').join('');
-    return '<details class="fan-scroll-requirements"'+(!check.all?' open':'')+'><summary>本阶条件'+(check.all?' · 已齐':'')+'</summary>'+rows+'</details>';
+  function castList(){
+    const people=FanScroll.people(state);
+    return people.length?'<section class="fan-cast"><h3>主线人物</h3>'+people.map(x=>
+      '<button type="button" class="itemrow" data-cast="'+choiceAttr(x.id)+'" onclick="FanScrollUI.person(this.dataset.cast)"><span>'+text(x.name)+'</span><small>查看人物 ›</small></button>'
+    ).join('')+'</section>':'';
+  }
+  function directory(ml){
+    if(state.openingRoute?.id==='heqin')return '<p class="fan-scroll-prose">暂未开放</p>';
+    if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
+    if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
+    return summary(ml)+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
+      const n=i+1,v=FanScroll.chapter(state,n),status=v.completed?'已过 · 回看':v.available?(v.started?'继续':'可游玩'):'未解锁';
+      return '<li><button type="button" class="fan-chapter-row" data-chapter="'+n+'" onclick="FanScrollUI.pickPage(Number(this.dataset.chapter))">'+
+        '<span><small>第 '+n+' 章</small> '+text(v.completed||v.available?v.heading:'？？？')+'</span><small>'+status+'</small></button></li>';
+    }).join('')+'</ol>'+castList();
+  }
+  function bubble(kind,content,who){
+    if(!content)return '';
+    if(kind==='narr')return '<div class="bubble narr fan-scene-narr">'+paragraph(content)+'</div>';
+    return '<div class="msg '+kind+'"><div class="mcol"><div class="mwho">'+text(who)+'</div><div class="bubble '+kind+'">'+text(content)+'</div></div></div>';
+  }
+  function scene(){
+    const v=FanScroll.inspect(state,page),book=state.mainLine.fanScroll,c=book?.chapters?.[page]||{},turns=Array.isArray(c.dialogue)?c.dialogue:[];
+    const done=c.done||page<state.mainLine.stage||state.mainLine.finished;
+    const opening=c.opening||(!done?v.body:'');
+    const transcript=turns.map(t=>bubble('me',t.player,state.protagonist.name||'你')+bubble('npc',t.reply,t.speaker||'御前')+bubble('narr',t.narr)).join('');
+    const choices=!done?v.choices.map(c=>{
+      const line=FanChapterData.line(state,page,c.id,book);
+      return '<button class="btn btn-line" type="button" data-choice="'+choiceAttr(c.id)+'" onclick="FanScrollUI.act(this.dataset.choice)">'+text(line?.label||c.label)+'</button>';
+    }).join(''):'';
+    return '<h3 class="fan-scroll-heading">'+text(v.heading||v.title)+'</h3><div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+
+      bubble('narr',opening)+transcript+(!turns.length&&done?bubble('narr',v.body):'')+
+      (!done&&!choices&&v.reason?bubble('narr',v.reason):'')+'</div><div class="fan-scroll-options">'+choices+'</div>';
   }
   function render(){
     const ml=state?.mainLine;
-    if(!fanScrollEnabled(state)){
-      const note=ml?'这条命途仍按原有方式推进。':'此档尚未定下命途。';
-      body().innerHTML=progress(ml,ml?.stage,false)+requirements(ml)+'<p class="fan-scroll-prose">'+text(note)+'</p>';
-      return;
-    }
-    const v=FanScroll.inspect(state,page),active=page===ml.stage&&!ml.finished;
-    const choices=active&&v?.available&&(v.started||v.pickOnBegin)?(v.choices||[]).map(c=>
-      '<button class="btn btn-line" type="button" data-choice="'+escAttr(String(c.id))+'" onclick="FanScrollUI.act(this.dataset.choice)">'+text(c.label)+'</button>'
-    ).join(''):'';
-    const action=active&&v?.available&&!v.started&&!v.pickOnBegin?
-      '<button class="btn btn-primary btn-paper" type="button" onclick="FanScrollUI.act()">展开本折</button>':'';
-    const advance=page<ml.stage?'<button class="btn btn-line" type="button" onclick="FanScrollUI.pickPage('+ml.stage+')">回到当前一折</button>':'';
-    const block=active&&!v?.available?
-      (v?.reason?'<p class="sheet-note">'+text(v.reason)+'</p>':''):'';
-    const read=String(v?.body||(!active?'这折没有可回看的记录。':'')).split(/\n\s*\n/).filter(Boolean).map(p=>'<p>'+text(p)+'</p>').join('');
-    body().innerHTML=UI.markHtml(progress(ml,page,true)+(active?requirements(ml):'')+
-      '<h3 class="fan-scroll-heading">'+text(v?.heading||v?.title||MAIN_LINES.fan.stages[page-1].title)+'</h3>'+
-      '<div class="fan-scroll-prose">'+read+'</div>'+
-      (recap&&recap!==v?.body?'<p class="fan-scroll-prose fan-scroll-result" role="status">'+text(recap)+'</p>':'')+block+
-      '<div class="fan-scroll-options">'+choices+action+advance+'</div>');
+    title().textContent=mode==='scene'?'剧情对话':mode==='directory'?'查看主线进度':'绘卷';
+    document.getElementById('fanScrollBack').hidden=mode==='home';
+    document.getElementById('fanScrollDestiny').hidden=mode==='scene';
+    dialog().classList.toggle('fan-scroll-scene',mode==='scene');
+    const html=mode==='scene'?scene():mode==='directory'?directory(ml):
+      summary(ml)+'<div class="fan-scroll-options"><button class="btn btn-primary btn-paper" id="fanOpenChapters" type="button" onclick="FanScrollUI.showProgress()">查看主线进度</button></div>';
+    body().innerHTML=UI.markHtml(html);
+  }
+  function persist(){
+    if(!persistCurrent())toast('无法保存本章，请先备份存档。',4000);
   }
   function open(){
     if(!state||phase!=='FOCUS_SELECT')return;
-    owner=state;page=state.mainLine?.stage||1;recap='';
+    owner=state;page=0;mode='home';
+    if(canRead()&&FanScroll.seed(state))persist();
     render();UI.openNativePopup(dialog());top();
   }
   function close(){
+    if(locked()?.open)UI.closeNativePopup(locked());
     const d=dialog();
     if(!d?.open)return;
     if(state===owner&&document.getElementById('sheet')?.classList.contains('on')&&document.getElementById('sheetTitle')?.textContent==='命途')UI.renderSheet('命途',null,true);
     UI.closeNativePopup(d);
   }
-  function destiny(){
-    const d=dialog();
-    if(d?.open)d.addEventListener('close',()=>UI.openSheet('命途'),{once:true});
+  function openViaSheet(name,param){
+    if(!dialog()?.open||state!==owner)return;
+    const s=owner;
+    dialog().addEventListener('close',()=>{if(state===s)UI.openSheet(name,null,param);},{once:true});
     close();
   }
+  function destiny(){openViaSheet('命途');}
+  function person(id){
+    if(FanScroll.people(state).some(x=>x.id===id))openViaSheet('NPC详情',id);
+  }
+  function showProgress(){
+    if(!dialog()?.open||state!==owner)return;
+    mode='directory';page=0;render();top();
+  }
+  function back(){
+    if(mode==='scene'){showProgress();return;}
+    mode='home';page=0;render();top();
+  }
+  function lockNotice(info){
+    const message=document.getElementById('fanScrollLockedBody');
+    message.replaceChildren(...(info.reasons||[]).map(r=>{
+      const p=document.createElement('p');p.textContent=r;return p;
+    }));
+    UI.openNativePopup(locked());
+  }
+  function closeLocked(){UI.closeNativePopup(locked());}
   function pickPage(n){
-    if(state!==owner||!Number.isInteger(n)||n<1||n>(state.mainLine?.stage||1))return;
-    page=n;recap='';render();top();
+    if(state!==owner||mode!=='directory'||!canRead()||!Number.isInteger(n))return;
+    const v=FanScroll.chapter(state,n);
+    if(!v.completed&&!v.available){lockNotice(v);return;}
+    if(!v.completed&&!v.started){
+      const result=FanScroll.begin(state,n);
+      if(!result.ok){lockNotice({reasons:[result.reason]});return;}
+      persist();
+    }
+    page=n;mode='scene';render();top();
   }
   function act(choice){
-    if(state!==owner||phase!=='FOCUS_SELECT'||!dialog()?.open||!fanScrollEnabled(state))return;
+    if(state!==owner||phase!=='FOCUS_SELECT'||!dialog()?.open||!canRead()||mode!=='scene')return;
     const ml=state.mainLine;
     if(ml.finished||ml.stage!==page)return;
     const v=FanScroll.inspect(state,page);
-    if(!v?.available)return;
+    if(!v?.available||!v.choices.some(x=>x.id===choice))return;
     let result;
     withDeltas(()=>{
-      result=v.started?FanScroll.resolve(state,page,choice):FanScroll.begin(state,page,choice);
+      result=FanScroll.resolve(state,page,choice);
       if(!result?.ok)return;
-      if(result.proof){
-        ml.beats[MAIN_LINES.fan.stages[page-1].beat.id]=state.turn;
-        mainLineAfterSettle();
-      }
-      syncActionState();UI.updateStatusbar();
-      if(!persistCurrent())toast('无法保存本折，请先备份存档。',4000);
+      if(result.proof)mainLineAfterSettle();
+      syncActionState();UI.updateStatusbar();persist();
     });
-    recap=result?.ok?(result.recap||''):(result?.reason||'局面变了，这一步暂时走不通。');
-    render();top();
+    if(!result?.ok){lockNotice({reasons:[result?.reason||'局面变了，这一步暂时走不通。']});return;}
+    render();top(true);
   }
-  return {open,close,act,pickPage,destiny};
+  return {open,close,act,pickPage,destiny,showProgress,back,person,closeLocked};
 })();
