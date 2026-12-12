@@ -2258,7 +2258,7 @@ function fanSupplyHost(s){
   if(ml?.id!=='fan'||ml.finished||ml.stage===3)return '';
   const check=mlStageCheck(s,ml);
   if(!check)return '';
-  if(fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok)))return '';
+  if((destinyChapterMode(s)&&ml.stage<=4)||(!destinyChapterMode(s)&&fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok))))return '';
   if(ml.stage===1&&check.beatDone)return '';
   if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
   const rival=fanHostileFactions(s)[0];
@@ -3719,6 +3719,7 @@ const MAIN_LINE_IDS=['tong','an','fan'];
 
 // 和亲线仍沿用原有命途；秀女的翻手为云从绘卷主动开折。
 function fanScrollEnabled(s){return s?.mainLine?.id==='fan'&&(!s.openingRoute?.id||['normal','xiunv'].includes(s.openingRoute.id));}
+function destinyChapterMode(s){return typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s);}
 function fanScrollBeatText(ml){
   return ['当众替人留座，让主事的人退一步','让对手失去一道真实助力','让自己这一系当众站队','在中宫的安排里保住或夺回宫务','在六宫面前定下新的安排'][Number(ml?.stage)-1]||'';
 }
@@ -3728,14 +3729,15 @@ function mlStageCheck(s,ml){
   if(!s||!ml)return null;
   const d=MAIN_LINES[ml.id];if(!d)return null;
   const st=d.stages[ml.stage-1];if(!st)return null;
-  const reqs=st.reqs.map(r=>{
+  let reqs=st.reqs.map(r=>{
     let have=0;try{have=Number(r.get(s,ml))||0}catch(e){have=0}
     const need=(typeof r.need==='function')?(Number(r.need(s,ml))||0):r.need; // 门槛可随开局人数浮动（翻手为云·剪羽）
     const ok=(r.dir==='low')?(have<=need):(have>=need);
     const body=r.disp?r.disp(have,need,s):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
     return {label:r.label,have,need,ok,dir:r.dir||'high',text:body+(ok?' ✓':'')};
   });
-  const authored=fanScrollEnabled(s)&&typeof FanScroll!=='undefined';
+  if(destinyChapterMode(s))reqs=DestinyScenes.reqOverride(s,ml.stage,reqs);
+  const authored=destinyChapterMode(s)||(fanScrollEnabled(s)&&typeof FanScroll!=='undefined');
   const caseProof=!authored&&ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
   const beatDone=!!ml.finished||ml.beats?.[st.beat.id]!=null||!!caseProof||
     (!authored&&ml.id==='fan'&&st.beat.id==='purge'&&fanFearDissolutionProof(s,ml));
@@ -3787,8 +3789,9 @@ function startMainLine(id,silent){
   if(id==='fan'){
     state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
     state.mainLine.routeStartAt=now;
-    if(typeof FanScroll!=='undefined')FanScroll.seed(state); // 秀女定途当场锁定演员，不等打开第一章
+    if(!destinyChapterMode(state)&&typeof FanScroll!=='undefined')FanScroll.seed(state);
   }
+  if(destinyChapterMode(state))DestinyScenes.noteContacts(state);
   state.system=state.system||{};
   for(const p of (state.plots||[])){ // 旧档遗留的“主线”条目并到命途之下，剧情账只留一条主线
     if(p&&p.id!==DESTINY_PLOT_ID&&p.line==='主线'&&p.stage==='进行中'){
@@ -3799,7 +3802,7 @@ function startMainLine(id,silent){
   state.system.activeQuest=def.name+'·'+st.title+'：'+st.goal;
   mainLineSync();
   chronicleAdd('入梦定途：愿作'+def.call+'，走「'+def.name+'」——'+def.sub+'。');
-  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:def.name+'·'+st.title,goal:st.goal,note:'第一阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(state.mainLine):st.beat.text),dueText:''});
+  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:def.name+'·'+st.title,goal:st.goal,note:'第一阶关目：'+(!destinyChapterMode(state)&&fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(state.mainLine):st.beat.text),dueText:''});
   return true;
 }
 function applyOpeningBuff(id){ // 入梦定线时的一次性开局赏赐；改道与旧档补记不发；同一档只发一次
@@ -3953,7 +3956,7 @@ function mainLineAdvance(){
   const ml=state&&state.mainLine;if(!ml||ml.finished)return false;
   const def=MAIN_LINES[ml.id];if(!def)return false;
   const now=xunSerial(state.time),st=def.stages[ml.stage-1];
-  chronicleAdd('命途「'+def.name+'」第'+ml.stage+'阶「'+st.title+'」已过：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):st.beat.text)+'。');
+  chronicleAdd(destinyChapterMode(state)?'命途「'+def.name+'」第'+ml.stage+'阶已过，见绘卷「'+DestinyScenes.card(state,ml.stage).title+'」。':'命途「'+def.name+'」第'+ml.stage+'阶「'+st.title+'」已过：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):st.beat.text)+'。');
   if(ml.stage>=def.stages.length){
     ml.finished=true;ml.finishedAt=now;ml.beats={};
     if(heqinSecret(state))state.heqinCompletedLines=heqinCompletedLines(state);
@@ -3967,11 +3970,11 @@ function mainLineAdvance(){
   ml.startAt=now;ml.fireOpen=false;ml.fireScheme=null;ml.fails=0;ml.debt=0;ml.beats={};ml.beatWait=0;
   state.system.activeQuest=def.name+'·'+nx.title+'：'+nx.goal;
   mainLineSync();
-  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:def.name+'·'+nx.title,goal:nx.goal,note:'第'+ml.stage+'阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):nx.beat.text),dueText:''});
+  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:def.name+'·'+nx.title,goal:nx.goal,note:'第'+ml.stage+'阶关目：'+(!destinyChapterMode(state)&&fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):nx.beat.text),dueText:''});
   return true;
 }
 function mainLineNoteBeat(v){
-  const ml=state&&state.mainLine;if(!ml||ml.finished||!v||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'))return false;
+  const ml=state&&state.mainLine;if(!ml||ml.finished||!v||(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')))return false;
   const c=mlStageCheck(state,ml);if(!c)return false;
   const raw=String(v).trim().toLowerCase(),id=String(c.st.beat.id).toLowerCase();
   if(!raw)return false;
@@ -3983,13 +3986,14 @@ function mainLineNoteBeat(v){
 function mainLineAfterSettle(){
   const ml=state&&state.mainLine;if(!ml)return;
   if(ml.finished)return;
+  if(destinyChapterMode(state))DestinyScenes.noteContacts(state);
   const rk=mlRankNow(state);
   if(rk>ml.maxRank)ml.maxRank=rk;
   else if(rk<ml.maxRank)ml.demoted=true; // 降过位：长乐岁安线的"未降位"从此不再满足
   const c=mlStageCheck(state,ml);
   mainLineSync();
   if(!c)return;
-  if(ml.forcePass&&fanScrollEnabled(state)&&typeof FanScroll!=='undefined')ml.forcePass=false;
+  if(ml.forcePass&&(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')))ml.forcePass=false;
   if(ml.forcePass){
     ml.forcePass=false;
     // 旧档的命途考仍可作关目凭据，但不替代终局的数值与状态条件。
@@ -4000,7 +4004,7 @@ function mainLineAfterSettle(){
     mainLineAdvance();return;
   }
   if(c.done){mainLineAdvance();return}
-  if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'){ml.beatWait=0;return}
+  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')){ml.beatWait=0;return}
   if(c.all&&!c.beatDone){
     ml.beatWait=(ml.beatWait||0)+1;
     if(ml.beatWait===4)chronicleAdd('命途「'+c.def.name+'」：门槛已足，只差一场戏——'+c.st.beat.text+'。');
@@ -4009,7 +4013,7 @@ function mainLineAfterSettle(){
 function mainLineOnScheme(sc,result){
   const ml=state&&state.mainLine;if(!ml||!sc||!sc.mainLine||ml.finished)return;
   if(sc.mlStage!=null&&sc.mlStage!==ml.stage)return;
-  if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')return;
+  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'))return;
   const def=MAIN_LINES[ml.id];if(!def)return;
   const st=def.stages[ml.stage-1];
   ml.fireOpen=false;ml.fireScheme=null;
@@ -4032,11 +4036,11 @@ function mainLineBrief(){
   if(ml.finished)return '\n【命途·'+def.name+'】终局条件已达成（'+def.finale+'）。玩家若选择收束，可进入结局篇；不主动收束则照常过日子。';
   const c=mlStageCheck(state,ml);
   const gaps=c?c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,'')):[];
-  if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'){
+  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')){
     const book=ml.fanScroll;
     const restricted=book?.facts?.noPrivateVisit;
     const child=restricted&&(state.heirs||[]).find(h=>h&&(h.id||h.name)===restricted&&!h.dead&&h.alive!==false);
-    return '\n【翻手为云】主线关目只在玩家主动打开「绘卷」时推进。不要在日常对话、铺排或旬首代演关目，不得补写这条主线的角色、认亲、恩怨或宫务结果，不要写 mainBeat。可以承接已明载于大事记的事实；普通暗流照常。'+
+    return '\n【命途·'+def.name+'】主线关目只在玩家主动打开「绘卷」时推进。不要在日常对话、铺排或旬首代演关目，不得补写这条主线的角色、认亲、恩怨或宫务结果，不要写 mainBeat。可以承接已明载于大事记的事实；普通暗流照常。'+
       (child?'御前已定：主控不得单独见'+child.name+'，不安排私下见面。':'');
   }
   const lines=[];

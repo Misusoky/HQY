@@ -49,7 +49,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(s.time?.fastMonth){out.time={...s.time};delete out.time.xun;delete out.time.fastMonth}
   // 前端内部标记与展示字段不送模型
   for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','npcTastes','cityMarket','hospital','officeAudit','servantIds','servantMeta','courtCrisis','playerIllness','dialogueTaskSeq','dialogueTaskClosed','fanScroll'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
-  if(s.mainLine?.fanScroll){out.mainLine={...s.mainLine};delete out.mainLine.fanScroll;}
+  if(s.mainLine?.fanScroll||s.mainLine?.destinyBook){out.mainLine={...s.mainLine};delete out.mainLine.fanScroll;delete out.mainLine.destinyBook;}
   if(s.library?.hiddenFormulas){
     out.library={...s.library};
     delete out.library.hiddenFormulas;
@@ -552,7 +552,7 @@ function buildSceneSystem(who,interaction=false){
         absence:em.absence?String(em.absence.reason||'').slice(0,40):null
       }:null
     },
-    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished)return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
+    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished||destinyChapterMode(state))return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };

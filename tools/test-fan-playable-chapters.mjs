@@ -81,10 +81,11 @@ test('私下联名的选择改变下一章援手，血缘分支不凭空补人',
   assert.equal(run("FanScroll.inspect(state,4).choices.some(x=>x.id==='appeal')"),true);
   assert.doesNotMatch(run("FanScroll.inspect(state,4).body"),/母妃/);
 });
-test('新增目录和锁定提示不提供自由输入框',()=>{
+test('目录调用标准剧情气泡，不另造自由输入框；旧对话可回看',()=>{
  const html=src('index.html'),code=src('js/fan-scroll-ui.js');
  assert.match(html,/id="fanScrollLocked"[^>]*aria-labelledby/);
  assert.match(code,/查看主线进度/);assert.match(code,/？？？/);
- assert.doesNotMatch(code,/<textarea|<input|callModel|requestScene/);
+ assert.doesNotMatch(code,/<textarea|<input|callModel/);
+ assert.match(code,/Game\.openScene/);assert.match(code,/Game\.requestScene/);
  assert.match(code,/openingRoute\?\.id==='heqin'[^\n]*暂未开放/);
 });

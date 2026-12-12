@@ -742,8 +742,9 @@ const UI={
       const val=plain===numeric?`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`:(plain||`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`);
       return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     }).join(''):'';
+    const chaptered=destinyChapterMode(state);
     const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
-    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(authored?fanScrollBeatText(ml):st.beat.text)}</div>`:'';
+    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(chaptered?'达到条件后，在「绘卷」主动游玩本章。':authored?fanScrollBeatText(ml):st.beat.text)}</div>`:'';
     const steps=def.stages.map((s,i)=>{
       const done=ml.finished||i+1<ml.stage;
       const cur=!ml.finished&&i+1===ml.stage;
@@ -761,7 +762,7 @@ const UI={
     const fanActive=ml.id==='fan'&&!ml.finished;
     const fanSec=fanActive?this.fanDestinySec():'';
     const fanProgress=fanActive?(authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
-    const authoredScroll=authored&&ml.finished?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">回看 ›</span></button>':'';
+    const authoredScroll=(chaptered&&(!fanActive||ml.finished)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
