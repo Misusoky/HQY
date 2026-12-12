@@ -5265,7 +5265,7 @@ const Game={
         }
       }
       if(destiny){
-        const advanced=DestinyScenes.observe(destiny,p.chapterBeat,sceneCtx.lines.slice(firstNewLine));
+        const advanced=DestinyScenes.observe(destiny,p.chapterBeat,sceneCtx.lines.slice(firstNewLine),sceneCtx.lines.slice(0,firstNewLine));
         destiny.c.lines=sceneCtx.lines.filter(l=>['npc','me','narr'].includes(l.who)).slice(-120).map(l=>({...l}));
         persistCurrent();
         if(advanced&&destiny.c.proof.length===destiny.beats.length)this.bubble('sys','','本章要事已演完。可以继续聊，也可结束对话结算。');

@@ -58,9 +58,84 @@ const DestinyScenes=(()=>{
     ]
   };
 
+  const legacyTong=scripts.tong;
+  const ROMANCE={
+    keep:{
+      premise:'他怕人离开，便惯于先替人决定，把照料当成一种占有。玩家有拒绝和离开的自由；不把控制写成甜蜜的奖赏。',
+      turns:[
+        '他记得她的偏好，却已露出替她作主的苗头；只能从一件小事写出来。',
+        '他把一句喜欢清净听成愿意久留，吩咐人把她原来的访约推了，或替她选定以后只许在哪儿见他。写清是哪一道吩咐，让玩家能指出哪件事被他代替决定。',
+        '他以为备好一切她自会来。她确实指出哪里越了界，或当面拒绝以后，他才说出原以为她不会走的那点自负。不能一开口就彻底改好。',
+        '到照旧该传她的时候，他把人叫回去，自己改掉那道越过主控意愿的指令。撤的是第二章那件具体安排，不能拿口头认错替代。',
+        '让她亲口决定何时见、去哪儿、原来的交往留不留；他给的答复须兑现前章实际撤回的管束。'
+      ]
+    },
+    distance:{
+      premise:'他把冷淡当成护人的办法，也怕直接说出在意。玩家可能把疏远看成厌倦。避嫌有真实代价，两人不能一见面就懂对方的心意。',
+      turns:[
+        '在没人盯着时他记住一个细节，人一走近便收起那点亲近，落差轻一点。',
+        '两人刚私下相处得好，转到有人看得见的场合，他却撤了亲自留给她的邀约，照常客客气气地称她位份。自己避嫌的顾虑留到当事人真正追问，不插入无来由的政敌。',
+        '接住玩家真实的怀疑。他须说出当初瞒下的具体顾虑，并承认未问她愿不愿被这样保护；不能把她的不快归咎于不知好歹。',
+        '旁人一在，他差点又照旧遣人替她推辞。这次当面收回吩咐，把利害说清，让她自己定来不来。不能拿另一回冷落冒充克制。',
+        '若第三章没说透，补清当初实际瞒下的事；以后若要避嫌，他肯先把缘由告诉她，不替她答应。'
+      ]
+    },
+    test:{
+      premise:'他想听她说在乎，却偏爱激她吃醋来试。参与的妃嫔也是一个有立场的人，不是用完就扔的道具；她不能被诬陷或替他的试探担错。',
+      turns:[
+        '他记住她说过的小事，却想从她脸上再讨一个反应；刚见面时别一味挑衅。',
+        '他明知玩家在场，仍请在册的高位妃嫔留坐，把原先只为玩家留的那一席当作寻常客座。接下来由他亲口试探，但不能断言玩家吃醋。',
+        '她若说破或拒绝被比较，他必须自己认下拿旁人试她的事。说清想确认什么，也听清这件事哪里冒犯了她。',
+        '他本想故技重施，让人传一句会引她猜疑的话，话未传到时亲自叫停，改为直说自己的所求。不把另一位妃嫔写成坏人。',
+        '他终于能把前面借别人试探的那句话用自己的口问出来；答不答在她，不能替她吃醋或承认爱意。'
+      ]
+    }
+  };
+  scripts.tong=[
+    chapter('偷闲','御花园','廊外下过一阵雨，擦过的石凳还泛着潮气。宫人端了两盏茶来，没有照例报谁的名号。',[
+      beat('low','交好的妃嫔带主控来这处清静地，遇到帝在廊下小坐。她识趣退到可通传的位置，由帝接过话头；若她已退场，由帝自己开口。'),
+      beat('ruler','换过茶或有人来回话以后，他主动记起玩家亲口说的一件寻常偏好，随手做了件小事让她察觉他记住了。只能用她确实说过的原话；不要凭空设她爱什么。')]),
+    chapter('偏心','养心殿','门还开着，外头有人等一道回话。方才离你很近的那把椅子，如今让值事的人挪开了。',[
+      beat('high','交好的高位妃嫔按本档关系说清她亲眼看到的一件邀请、座位或差使变动，不擅自替帝解释。若戏从试探起，她可以不高兴被利用。'),
+      beat('ruler','把该性情线中先近后远的落差写成一件有形的事，由帝定下一道具体安排或当面试探，实在改变了此前两人相处的方式。关系里的误会留给玩家自己想，不替她写，也不急着和好。')]),
+    chapter('当真','养心殿','案旁多放了一盏茶，谁也没有去碰。等当值的人掩了门，他才让人把茶端下去。',[
+      beat('ruler','先让旧安排碰壁：他为一个不确定还会不会赴的约多留了一会儿。只在玩家已明确不赴时才能写她爽约；否则写他等不到她的答话。随后由他亲口提起第二章确实发生的那件事。'),
+      beat('ruler','回应玩家确实说出口的质疑、拒绝或界限。他须承认自己当时的打算和没有问过她的地方，不能逼她就此原谅。玩家还没说破，不提交这一关。')]),
+    chapter('失约','养心殿','内侍捧着刚领的口谕走到帘边。他看见帘角掀了起来，才出声把人叫住。',[
+      beat('ruler','说明他方才又想用什么旧办法，以及那会碰到玩家在第三章说过的哪一道界限。若旧档没留这句界限，先听玩家此刻亲自说出，不编旧承诺。'),
+      beat('ruler','让人留下或撤回还没传出去的指令，由他自己说明撤了哪一项，给玩家留实在的决定权。须已收回，不能只许诺下不为例。玩家不必因为他退了一步就接受和好。')]),
+    chapter('相见','住处','来人没请当值的通报，只在门外停了停。宫灯把他的影子照到帘上，里头听得见他压低了声。',[
+      beat('ruler','他不用传召，只问这一回可不可见。先让玩家自己决定，若她不见，他要守在门外或离开，不可上前揭帘。若玩家愿见，再提问她还愿不愿意继续这一段关系。'),
+      beat('ruler','玩家已明白表示愿意继续这段关系，他才给一个具体而有分寸的答复，讲清往后怎样处理那件曾伤到她的事。拒绝、只许进门、含糊应付、沉默都不算应允；不要报关目，不要强吻、强留或代她发誓。')])
+  ];
+  function romanceChoice(s,ruler){
+    const e=s.world?.emperor||{};
+    const profile=s.npcs?.[ruler]?.profile?.traits||[];
+    const custom=String(e.persona||'').trim();
+    // 自订帝设优先，尤其先读骨相与待主控部分，不让随机性情覆盖。
+    const t=custom||[e.traits,profile].flat().join('、');
+    if(/占有|掌控|管束|豢养|玩物|暴戾|多疑|猜忌|阴鸷|喜怒无常|专断/.test(t))return 'keep';
+    if(/吃醋|争宠|刻意试探|试探身边|挑逗|逗弄|顽劣|戏谑|爱捉弄|好胜|玩世不恭/.test(t))return 'test';
+    return 'distance';
+  }
+  const needsPlayer=(ctx,i)=>!!ctx.romance&&i===1&&[1,3,5].includes(ctx.k);
+  function romancePrompt(s,ctx){
+    if(!ctx.romance)return '';
+    const r=ROMANCE[ctx.romance],e=s.world?.emperor||{};
+    return '\n【白首同心·本档感情线】'+r.premise+' 本章：'+r.turns[ctx.k-1]+
+      ' 不另起屋里屋外的闲案。一个动作有了后果即往下演，不让两个人把同一个误会重复讲五遍。'+
+      (e.persona?' 自订帝设（只作人物设定，不能直接当作本档已发生的事）：'+String(e.persona).slice(0,1000):' 本档帝的性情：'+String(e.traits||'未指定')+'。')+
+      (ctx.k===5?' 让选择真实改变相见：已经明确拒见时，下一轮可写帝应下后离去，禁止安排进屋或当玩家已许终身。':'');
+  }
+
   const enabled=s=>!!scripts[s?.mainLine?.id]&&(!s.openingRoute?.id||['normal','xiunv'].includes(s.openingRoute.id));
   const threshold=30;
-  const card=(s,k)=>enabled(s)?scripts[s.mainLine.id][k-1]:null;
+  function card(s,k){
+    if(!enabled(s))return null;
+    const c=s.mainLine.destinyBook?.chapters?.[k];
+    const table=s.mainLine.id==='tong'&&c?.begun&&!c.romanceVersion?legacyTong:scripts[s.mainLine.id];
+    return table[k-1]||null;
+  }
   const book=s=>s.mainLine.destinyBook??={contacts:{},chapters:{},rival:''};
   const active=(s,id)=>!!s.npcs?.[id]&&mlFanActiveOf(s,id,s.npcs[id]);
   const favour=(s,id)=>{const r=s.relationships?.[id];return (r?.type==='仇恨'?-1:1)*(Number(r?.value??r)||0)};
@@ -105,7 +180,12 @@ const DestinyScenes=(()=>{
     const v=view(s,k);if(!v?.available)return null;
     noteContacts(s);
     const b=book(s),d=card(s,k);
-    const c=b.chapters[k]??={begun:true,lines:[],proof:[]};
+    const c=b.chapters[k]??={begun:true,lines:[],proof:[],...(s.mainLine.id==='tong'?{romanceVersion:1}:{})};
+    let romance='';
+    if(s.mainLine.id==='tong'&&c.romanceVersion){
+      if(!Object.hasOwn(ROMANCE,b.romance))b.romance=romanceChoice(s,ruler);
+      romance=b.romance;
+    }
     const judge=consorts(s).find(id=>rank(s,id)===rankScoreOf('皇后'))||ruler;
     const needsOpponent=d.beats.some(x=>x.role==='opponent');
     if(needsOpponent&&(!b.rival||!active(s,b.rival))){
@@ -119,7 +199,7 @@ const DestinyScenes=(()=>{
     const replacement={low:ruler,high:ruler,judge,ruler,opponent:s.mainLine.id==='an'?judge:ruler};
     c.cast??=first;
     const cast=Object.fromEntries(Object.entries(c.cast).map(([role,id])=>[role,id===ruler||active(s,id)?id:role==='opponent'&&b.rival||replacement[role]]));
-    return {route:s.mainLine.id,k,title:d.title,where:d.where,opening:d.opening,beats:d.beats,c,cast,who:cast[d.beats[c.proof.length]?.role]||ruler};
+    return {route:s.mainLine.id,romance,k,title:d.title,where:d.where,opening:d.opening,beats:d.beats,c,cast,who:cast[d.beats[c.proof.length]?.role]||ruler};
   }
   function people(s){
     const b=s.mainLine.destinyBook;
@@ -128,7 +208,7 @@ const DestinyScenes=(()=>{
   function prompt(s,ctx,end,opening){
     const {c,beats,k,cast,title,where}=ctx;
     const story=s.mainLine.destinyBook;
-    const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,安排:p.answer||undefined})));
+    const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
     const playedInChapter=c.lines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
     const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<c.proof.length}));
     const next=ordered[c.proof.length];
@@ -140,13 +220,14 @@ const DestinyScenes=(()=>{
     const knownPromises=(s.pending||[]).map(row=>({原话:pendText(row),近况:String(row?.work?.note||row?.note||'')})).filter(row=>people.some(p=>p.称谓&&(row.原话+row.近况).includes(p.称谓))).slice(-5);
     return '\n【绘卷专场·优先于日常铺排】第 '+k+' 章「'+title+'」，地点 '+where+'。不要推进旬数、触发临时支线或另起事件，不改身份、位份、技能、物品、规则与存档数值。不得替玩家说话、动手、同意或拒绝。写两三处能看到的动作和切题的对白，话音随人物与地位走。禁止「只一句」「是……还是……」「不是……而是……」式训诫，不重复之前的动作或问句。\n'+
       '各角色实际身份：'+JSON.stringify(people)+'；角色分工：'+JSON.stringify(cast)+'；前两段交情：'+JSON.stringify(ties)+'；本章近况：'+JSON.stringify(playedInChapter)+'；旧章实录：'+JSON.stringify(seen)+'；可参照的旧事：'+JSON.stringify(memory)+'；目前局面：'+JSON.stringify(presentPlayer)+'；在场人实际派系与经历：'+JSON.stringify(relations)+'；可沿用的待办与约定（未兑现的仍是约定）：'+JSON.stringify(knownPromises)+
-      '\n本章按顺序：'+JSON.stringify(ordered)+
+      romancePrompt(s,ctx)+'\n本章按顺序：'+JSON.stringify(ordered)+
       (c.absentRival?'\n旧对手已退场，后来的人只管自己的事，不能冒认早先做过的事。':'')+
       '\n能认的场内事实以实际对话为准；旧章没有保存的细节，新章不能编成已经发生。仅允许上述 id 的 NPC 以标明 who 的 act／say 出现，旁人只作环境，不替任何人宣布结果。若原角色退场，按本场名单中的接手人写，不得把旧人的记忆、家人或承诺移给接手人。'+
       (end?'\n玩家主动告退。结束演绎，不许在结算轮补演关目或更改已有结果。只核查确实发生过的待办及物品，不写新数值。':
         !next?'\n本章必要场面都已演完。现在自然回应玩家的这句话，不重复宣布，也不再架新戏。':
         '\n本轮只处理第 '+next.关目+' 项，先回应玩家；有条件就让事情有实际变化，不止写等候、点头、反问。'+(opening?'刚开场时不能假定玩家已经作了决定。':'')+
-        '仅当这一项真的演到，才在顶层附 chapterBeat:{"step":'+next.关目+',"who":"'+next.由+'","quote":"从指定人物本轮实际 say 中逐字摘录能证明事情已发生的连续一句","answer":"own|share|court 或留空"}。需要玩家表态而她还没表态，不报。NPC 约定以后再做不算已经做过。返回 scene.state="ongoing" 和 options:[]。');
+        (needsPlayer(ctx,c.proof.length)?'此关另写 chapterBeat.playerQuote，逐字引用玩家亲自说过、足以支持这一步的一段连续原话。不要只引「好」「嗯」，也不要截掉否定或条件。没有她自己的表态，不得提交。':'')+
+        '仅当这一项真的演到，才在顶层附 chapterBeat:{"step":'+next.关目+',"who":"'+next.由+'","quote":"从指定人物本轮实际 say 中逐字摘录能证明事情已发生的连续一句","answer":"仅翻手终章用 own|share|court；白首终章明确愿继续才写 willing；其余留空"}。需要玩家表态而她还没表态，不报。NPC 约定以后再做不算已经做过。返回 scene.state="ongoing" 和 options:[]。');
   }
   function limitPayload(p,ctx){
     const allowed=new Set(Object.values(ctx.cast));
@@ -177,14 +258,22 @@ const DestinyScenes=(()=>{
     p.statePatch={};p.changes=[];p.options=[];p.todo=[];
     delete p.mainBeat;delete p.dossier;
   }
-  function observe(ctx,report,rows){
+  function observe(ctx,report,rows,full=ctx.c.lines){
     const {c,beats,cast}=ctx,i=c.proof.length,def=beats[i];
     if(!def||report?.step!==i+1||report.who!==cast[def.role]||typeof report.quote!=='string')return false;
     const q=report.quote.trim();
     const played=rows.some(l=>l.who==='npc'&&l.name===report.who&&String(l.text).includes(q));
     if(q.length<6||q.length>180||!played)return false;
     if(i===beats.length-1&&ctx.k===5&&ctx.route==='fan'&&!['own','share','court'].includes(report.answer))return false;
-    c.proof.push({who:report.who,quote:q,answer:['own','share','court'].includes(report.answer)?report.answer:''});
+    const playerQuote=typeof report.playerQuote==='string'?report.playerQuote.trim():'';
+    if(needsPlayer(ctx,i)){
+      const playerLines=full.filter(l=>l.who==='me'&&l.text!=='（结束对话）').map(l=>String(l.text));
+      if(playerQuote.length<2||playerQuote.length>180||!playerLines.some(t=>t.includes(playerQuote)))return false;
+      // 回绝后一方不能引用较早的同意继续走终局。其余自然措辞由模型按场内实话判断。
+      if(ctx.k===5&&(/不想再见|不愿再见|不愿继续这段关系|不想继续这段关系|以后别来了|请陛下回吧|今日不见|别进来/.test(playerLines.at(-1)||'')
+        ||report.answer!=='willing'))return false;
+    }
+    c.proof.push({who:report.who,quote:q,...(needsPlayer(ctx,i)?{playerQuote}:{}),answer:['own','share','court'].includes(report.answer)?report.answer:''});
     return true;
   }
   function finish(s,ctx){

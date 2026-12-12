@@ -63,3 +63,41 @@ test('写死每章顺序与角色，拒绝不在场的模型台词和杜撰的�
       DestinyScenes.limitPayload(p,ctx);JSON.stringify(p)`));
   assert.deepEqual(p.scene.parts,[{type:'say',who:'颜更衣',text:'本人开口'}]);assert.deepEqual(p.statePatch,{});assert.deepEqual(p.options,[]);assert.equal(p.mainBeat,undefined);
 });
+
+test('白首同心五章按本档帝设起心结，跨章读档不变，旧章不重演',()=>{
+  const run=fixture('tong');
+  run("state.world.emperor.persona='爱逗弄，故意激她吃醋';state.world.emperor.traits='暴戾';state.relationships['颜更衣'].value=32;state.relationships['方嫔'].value=45;DestinyScenes.noteContacts(state)");
+  const expected=['偷闲','偏心','当真','失约','相见'];
+  assert.deepEqual(JSON.parse(run("JSON.stringify(Array.from({length:5},(_,i)=>DestinyScenes.card(state,i+1).title))")),expected);
+  assert.equal(run("DestinyScenes.opener(state,1,'皇帝').romance"),'test');
+  run("state.world.emperor.persona='把她当玩物，控制欲强';state=normalizeState(JSON.parse(JSON.stringify(state)));state.mainLine.stage=2");
+  assert.equal(run("DestinyScenes.opener(state,2,'皇帝').romance"),'test');
+  assert.match(run("DestinyScenes.prompt(state,DestinyScenes.opener(state,2,'皇帝'),false,true)"),/激她吃醋来试/);
+  run("delete state.mainLine.destinyBook.chapters[2].romanceVersion;");
+  assert.equal(run('DestinyScenes.card(state,2).title'),'灯下不见客');
+  assert.equal(run("DestinyScenes.opener(state,2,'皇帝').romance"),'');
+  for(const [traits,want] of [['多疑、偏执','keep'],['冷面端方，顾礼避嫌','distance']]){
+    const f=fixture('tong');
+    f(`state.world.emperor.persona='';state.world.emperor.traits=${JSON.stringify(traits)};state.relationships['颜更衣'].value=32;DestinyScenes.noteContacts(state);`);
+    assert.equal(f("DestinyScenes.opener(state,1,'皇帝').romance"),want);
+  }
+});
+
+test('相见不能代替承诺，须引用真实玩家原话且不能无视最新拒绝',()=>{
+ const run=fixture('tong');
+ run(`state.emperor={intimacy:65};state.mainLine.stage=5;const ctx=DestinyScenes.opener(state,5,'皇帝');
+   const q='你若愿见，朕在外面候着。';const r='往后有所顾虑，朕先与你说明白。';
+   const say=t=>[{who:'npc',name:'皇帝',text:t}];
+   const reply=(playerQuote,answer)=>DestinyScenes.observe(ctx,{step:2,who:'皇帝',quote:r,playerQuote,answer},say(r),ctx.c.lines);
+   DestinyScenes.observe(ctx,{step:1,who:'皇帝',quote:q},say(q));`);
+ assert.equal(run("reply('臣妾愿意','willing')"),false);
+ run("ctx.c.lines.push({who:'me',text:'我愿意和陛下从头来过。'},{who:'me',text:'今日不见，请陛下回吧。'})");
+ assert.equal(run("reply('我愿意和陛下从头来过','willing')"),false);
+ run("ctx.c.lines.pop()");
+ assert.equal(run("reply('我愿意和陛下从头来过','')"),false);
+ assert.equal(run("reply('我愿意和陛下从头来过','willing')"),true);
+ assert.equal(run('DestinyScenes.finish(state,ctx)'),true);
+ assert.equal(run('state.mainLine.stage'),5);
+ run('mainLineAfterSettle()');
+ assert.equal(run('state.mainLine.finished'),true);
+});
