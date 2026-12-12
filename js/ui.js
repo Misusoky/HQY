@@ -295,7 +295,7 @@ const UI={
       <div class="sheet-note" style="margin:0 0 6px">耗 ${INVITE_ENERGY} 精力 · 一旬一回。${used?'<br>本旬已递过。':(low?'<br>精力不足。':'')}</div>
       ${rows||'<div class="sheet-note">眼下没有可递帖的人。</div>'}</div>`;
   },
-  gongServantHtml(){ // 宫务与宫谱共用本宫名册
+  gongServantHtml(){ // 宫谱 · 本宫住处名册
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)).sort((a,b)=>
       Number(servantEffectiveLoyalty(b.id)<SERVANT_BOND.disaffected)-Number(servantEffectiveLoyalty(a.id)<SERVANT_BOND.disaffected)
       ||SERVANT_JOB_ORDER.indexOf(a.sv.job)-SERVANT_JOB_ORDER.indexOf(b.sv.job)
@@ -511,18 +511,17 @@ const UI={
   },
   sheetGongwu(){
     const fest=festivalOf(state.time);
-    if(!fest&&gongPane==='宴席')gongPane='行事';
+    if(gongPane==='宫人'||!fest&&gongPane==='宴席')gongPane='行事';
     const festUnread=this.festivalUnread(fest);
     const festTab=fest?`<button class="${gongPane==='宴席'?'on':''}" onclick="Game.openFestival()">宴席${festUnread?'<span class="festival-unread" role="img" aria-label="未读"></span>':''}</button>`:'';
     const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
     const body=gongPane==='装潢'?this.gongDecorHtml()
-      :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
       :gongPane==='宫权'?this.gongAuthorityHtml()
       :gongPane==='宴席'?this.gongFestivalHtml(fest)
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('宫权','宫权')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('邀请','邀请')}${tab('宫权','宫权')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -704,7 +703,7 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">下一步建议</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
-        ${destiny?'':`<div class="sheet-note">也可以到宫务·行事或吩咐里自己安排。</div>`}
+        ${destiny?'':`<div class="sheet-note">也可以到宫务·行事里自己安排。</div>`}
         ${actions}
       </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
@@ -1734,7 +1733,7 @@ const UI={
   },
   openSheet(name,tabEl,param){
     if(name==='差事安排')this._dutySelection=null;
-    if(name==='吩咐'){gongPane='宫人';name='宫务'} // 旧入口兜底：吩咐已并入宫务·宫人
+    if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
@@ -1756,7 +1755,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
-    if(name==='吩咐'){gongPane='宫人';name='宫务'}
+    if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
     B.classList?.remove('skill-sheet-enter');
@@ -1780,7 +1779,6 @@ const UI={
     else if(name==='暗流重案')B.innerHTML=this.sheetCourtCrisis();
     else if(name==='剧情详情')B.innerHTML=this.sheetPlotDetail(param);
     else if(name==='命途')B.innerHTML=this.sheetDestiny();
-    else if(name==='吩咐')B.innerHTML=this.sheetFocus();
     else if(name==='行囊')B.innerHTML=this.sheetItems();
     else if(name==='才艺修习')B.innerHTML=this.sheetSkills();
     else if(name==='才艺详情')B.innerHTML=this.sheetSkillDetail(param);
