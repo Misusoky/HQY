@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-115';
+const VERSION = 'hqy-116';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -9,25 +9,25 @@ const ASSETS = [
   './css/game.css?v=112',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=87',
-  './js/rules.js?v=114',
+  './js/rules.js?v=116',
   './js/storage.js?v=114',
   './js/model.js?v=114',
   './js/sfx.js',
-  './js/ui.js?v=115',
+  './js/ui.js?v=116',
   './js/room-pan.js?v=104',
   './assets/rooms/panorama/begonia-perch.webp?v=98',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=115',
+  './js/butterfly.js?v=116',
   './js/butterfly-save-consent.js?v=91',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=115',
+  './docs/butterfly-manual.md?v=116',
   './js/butterfly-chronicle.js?v=88',
   './js/fan-chapter-data.js?v=107',
   './js/fan-story.js?v=114',
   './js/destiny-scenes.js?v=114',
   './js/fan-scroll-ui.js?v=111',
-  './js/game.js?v=115',
+  './js/game.js?v=116',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',

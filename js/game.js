@@ -2248,12 +2248,70 @@ const Game={
     UI.actResult('马球场 · 学骑射',flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
+  heirVisit(i,who){
+    const h=state.heirs?.[i];
+    if(phase!=='FOCUS_SELECT'||!heirCanLearn(h))return;
+    const g=h.growth??{};
+    let text;
+    if(who!==undefined){
+      if(who){
+        if(!heirContacts(h).includes(who)||who===heirVisitor(h))return;
+        if(!confirm('准许'+who+'常来看望'+h.name+'？'+(g.visitor?'原来的安排随即停止。':'')))return;
+        text='你准许'+who+'常来照看。';
+      }else{
+        if(!g.visitor||!confirm('停止'+g.visitor+'的常来安排？'))return;
+        text='你停了'+g.visitor+'的常来安排。';
+      }
+      g.visitor=who;
+      g.realName=who?state.npcs[who].realName||'':'';
+    }else{
+      const id=heirVisitor(h);
+      if(!id||g.lastVisit===state.turn)return;
+      g.lastVisit=state.turn;
+      const visits=g.visits??=[];
+      let v=visits.find(x=>x.who===id&&x.realName===g.realName);
+      if(!v){v={who:id,realName:g.realName,count:0};visits.push(v)}
+      v.count++;
+      const age=heirAgeOf(h,state.turn);
+      if(age>=3)v.drawings=(v.drawings||0)+1;
+      text=id+'来探望。'+(age<3?'窗前树影晃动，孩子伸手去抓。':
+        v.drawings===1?'两人照着落叶描画，孩子挑了一片金黄的叶子。「我要这片！」':
+        '孩子捧来新拾的叶子。「再教我描一回，好吗？」');
+    }
+    h.growth=g;
+    heirRecord(h,text);
+    syncActionState();
+    UI.renderSheet('子女详情');
+  },
+  heirLeaf(i,allow){
+    const h=state.heirs?.[i];
+    if(phase!=='FOCUS_SELECT'||!heirCanLearn(h))return;
+    let text;
+    if(typeof allow==='boolean'){
+      if(!heirLeafReady(h))return;
+      text=decideHeirLeaf(h,allow);
+    }else{
+      if(!heirLeafAvailable(h))return;
+      const l=h.growth.leaf;
+      text=({visitor:l.who+'扶住纸角，孩子一笔笔描出细脉。',teacher:'老翰林把「槐」字拆开教，孩子端端正正题在叶旁。',
+        parent:'你抹上薄浆，孩子把落叶贴在自己写的字旁。',alone:'孩子从书里取出压平的叶子，按大小排成一页。'})[l.role];
+      l.done=state.turn;
+      l.result=text;
+      const before=Number(h.学识)||0;
+      withDeltas(()=>{h.学识=Math.min(100,before+heirLeafGain(l))});
+      text+=' 学识 +'+(h.学识-before)+'。';
+      chronicleAdd(h.name+' · 叶谱初成。'+text);
+    }
+    syncActionState();
+    UI.renderSheet('子女详情');
+    UI.actResult('叶谱 · '+h.name,text,[]);
+  },
   trainHeir(i,kind){ // 子女教养：本地结算，不调模型；按年龄开项，按主控才艺与师傅定进益
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const h=(state.heirs||[])[i];if(!h)return;
-    if(heirMine(state).indexOf(h)<0){toast('这孩子在别人名下抚养，你管不着',2800);return}
+    if(!heirCanLearn(h)){toast('这孩子在别人名下抚养，你管不着',2800);return}
     const act=HEIR_ACTIONS.find(a=>a.k===kind);if(!act)return;
-    if((Number(h.age)||0)<act.min){toast(`${act.label}须 ${act.min} 岁以后再教`,2800);return}
+    if(heirAgeOf(h,state.turn)<act.min){toast(`${act.label}须 ${act.min} 岁以后再教`,2800);return}
     const before=Math.max(0,Number(h[act.cap])||0);
     if(before>=100){toast(`${h.name}的${act.cap}已至顶`);return}
     const cost=kind==='bond'?10:focusEnergyCost('子女教育');
@@ -2262,6 +2320,7 @@ const Game={
     const gain=paceDelta(heirGain(h,kind));
     const after=Math.min(100,before+gain);
     h[act.cap]=after;
+    heirLesson(h,kind);
     if(kind==='bond'&&Math.random()<0.5)h.依赖=Math.min(100,(Number(h.依赖)||0)+1); // 陪伴多一层亲近
     state.energy=Math.max(0,Math.round((state.energy??0)-cost));
     logXunAction('子女·'+act.label);
@@ -2269,8 +2328,8 @@ const Game={
     const tr=(Array.isArray(h.traits)?h.traits:[]).join(' ');
     const flavor=({
       study:[`你陪着${h.name}在窗前认字，${ta}念错了两回，倒把书页攥得紧紧的。半日下来，认下的字比昨日多了几个。`,
-             `先生讲《孝经》开篇，${h.name}听得似懂非懂，却记住了“身体发肤”四字，回头念给你听。`],
-      rites:[`教引嬷嬷让${h.name}学着行礼，${ta}起先嫌繁琐，被你看着做了一遍又一遍，末了那一下福身已像模像样。`,
+             `你讲《孝经》开篇，${h.name}听得似懂非懂，却记住了“身体发肤”四字，回头念给你听。`],
+      rites:[`你让${h.name}学着行礼，${ta}起先嫌繁琐，被你看着做了一遍又一遍，末了那一下福身已像模像样。`,
              `${h.name}在廊下练请安的步子，走急了差点绊着，自己先笑出声，又板起脸重来一回。`],
       body:[`你让乳母抱${h.name}在院中走圈、踢毽子。${ta}跑得满头是汗，晚饭倒比往日多用半碗。`,
             `${h.name}在院子里追着雀儿跑，跌了一跤也不哭，爬起来拍掉膝上的土，倒把看护的宫女吓了一跳。`],
@@ -2288,12 +2347,14 @@ const Game={
   },
   setHeirTeacher(i,kind){ // 择师：束脩一次付清；此后同课多加一成
     const h=(state.heirs||[])[i],t=HEIR_TEACHERS[kind];
-    if(!h||!t)return;
+    if(phase!=='FOCUS_SELECT'||!heirCanLearn(h)||!Object.hasOwn(HEIR_TEACHERS,kind)||heirAgeOf(h,state.turn)<heirTeacherAge(t))return;
     if(h.teacher&&h.teacher.kind===kind){toast('已是这位师傅');return}
     const p=state.protagonist||{},silver=Number(p.silver)||0;
     if(silver<t.silver){toast(`银两不足：束脩需 ${t.silver} 两`);return}
     if(!confirm(`为${h.name}请${t.name}，束脩 ${t.silver} 两？`))return;
-    p.silver=silver-t.silver;
+    heirRecord(h,'你请了'+t.name+'教'+t.label+'。');
+    h.growth.lessons=0;
+    withDeltas(()=>{p.silver=silver-t.silver});
     h.teacher={kind,name:t.name,subject:t.subject,label:t.label,since:state.turn};
     syncActionState();UI.updateStatusbar();
     if(UI.sheetStack.at(-1)==='子女详情')UI.sheetBack();

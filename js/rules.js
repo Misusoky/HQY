@@ -6089,6 +6089,11 @@ function refreshHeirAges(s){
   for(const h of s.heirs){
     if(!h)continue;
     h.age=heirAgeOf(h,s.turn,s);
+    if(typeof h.traits==='string')h.traits=[h.traits];
+    const t=HEIR_TEACHERS[h.teacher?.kind];
+    if(t?.subject&&(!h.teacher.name||!h.teacher.subject||!h.teacher.label)){
+      h.teacher={name:t.name,subject:t.subject,label:t.label,...h.teacher};
+    }
     const npc=s.npcs?.[h.name];
     const cat=heirAvatarCat(h);
     if(npc){
@@ -6123,6 +6128,75 @@ function heirMine(s){ // 主控能教养的：亲生或抚养
   const st=s||state,name=st&&st.protagonist&&st.protagonist.name;
   if(!name||!Array.isArray(st.heirs))return [];
   return st.heirs.filter(h=>h&&h.name&&(h.mother===name||h.raisedBy===name));
+}
+// 皇嗣长成。只认实际完成的来往，旧档不从年龄、依赖或师傅任期推算次数。
+function heirCanLearn(h){
+  return !!h&&heirMine(state).includes(h)&&!h.dead&&h.alive!==false&&!npcStoryExit(state,h.name);
+}
+function heirTeacherAge(t){
+  return HEIR_ACTIONS.find(a=>a.k===t?.subject)?.min??Infinity;
+}
+function heirContacts(h){
+  if(courtDetained())return [];
+  const roster=new Set(palaceConsortIds(state));
+  return consortVisitIds().filter(id=>{
+    const n=state.npcs[id];
+    return roster.has(id)&&n?.known&&![state.protagonist.name,h.mother,h.raisedBy].includes(id)&&
+      !/皇后|中宫|出宫|离宫|禁足|病重|卧床/.test([n.rank,n.status,n.health].join(''))&&
+      !npcStoryExit(state,id,n);
+  });
+}
+function heirVisitor(h){
+  const g=h.growth;
+  return g?.visitor&&heirContacts(h).includes(g.visitor)&&
+    (!g.realName||g.realName===state.npcs[g.visitor].realName)?g.visitor:'';
+}
+function heirRecord(h,text){
+  const g=h.growth??={};
+  (g.notes??=[]).push({turn:state.turn,text});
+  g.notes=g.notes.slice(-8);
+}
+function heirLesson(h,kind){
+  const g=h.growth??={};
+  if(kind==='bond')g.parentVisits=(g.parentVisits||0)+1;
+  else if(h.teacher?.subject===kind){
+    g.lessons=(g.lessons||0)+1;
+    heirRecord(h,h.teacher.name+'授课 · '+h.teacher.label);
+  }
+}
+function heirLeafReady(h){
+  return !h.growth?.leaf&&heirAgeOf(h,state.turn)>=6&&h.teacher?.kind==='scholar'&&
+    h.growth?.lessons>0&&heirVisitor(h)&&h.growth.visits?.some(v=>v.who===h.growth.visitor&&
+      v.realName===h.growth.realName&&v.drawings>=2);
+}
+function decideHeirLeaf(h,allow){
+  const g=h.growth,who=g.visitor;
+  const traits=(h.traits||[]).join(' ');
+  let role='teacher',reply='孩子把树叶夹回书里。「好。先生，下回教我写这个‘槐’字吧。」';
+  if(allow){
+    role='visitor';
+    reply='孩子赶紧摊开纸。「我留了半页，正好画叶背的细纹！」';
+  }else if(/倔强|好动/.test(traits)){
+    role='alone';
+    reply='「那我自己做。」孩子收起画纸，却把两片叶子仔细压进了书里。';
+  }else if(g.parentVisits&&/早慧|懂事|嘴甜|爱缠人/.test(traits)){
+    role='parent';
+    reply='「我不出去。等我写完字，你陪我把叶子贴上去，好不好？」';
+  }
+  const companion={visitor:who,teacher:h.teacher.name,parent:state.protagonist.name,alone:''}[role];
+  const plan={visitor:who+'陪绘叶脉',teacher:'老翰林教写树名',parent:'等你陪贴落叶',alone:'独自压叶'}[role];
+  const summary=allow?'你准许'+who+'陪做叶谱。':'你没有准'+who+'陪做叶谱。孩子的打算是'+plan+'。';
+  g.leaf={turn:state.turn,by:state.protagonist.name,allow,who,realName:g.realName,teacher:h.teacher.name,role,companion,plan,summary,reply};
+  chronicleAdd(h.name+' · '+summary);
+  return reply+'\n'+summary;
+}
+function heirLeafGain(l){return {alone:1,teacher:3,parent:2,visitor:2}[l.role]}
+function heirLeafAvailable(h){
+  const l=h.growth?.leaf;
+  if(!l||l.done||state.turn<=l.turn||heirAgeOf(h,state.turn)<6)return false;
+  if(l.role==='teacher')return h.teacher?.kind==='scholar';
+  if(l.role==='visitor')return heirVisitor(h)===l.who&&h.growth.realName===l.realName;
+  return l.role==='alone'||(l.role==='parent'&&state.protagonist.name===l.companion);
 }
 function heirGain(h,kind){
   const at=(state.protagonist&&state.protagonist.attributes)||{};
