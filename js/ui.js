@@ -1694,6 +1694,7 @@ const UI={
     if(name==='吩咐'){gongPane='宫人';name='宫务'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
+    B.classList?.remove('skill-sheet-enter');
     const studioChoice=keepScroll&&['墨妙斋','手作','小厨房'].includes(name)&&title.textContent===name&&document.activeElement&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
@@ -1799,9 +1800,13 @@ const UI={
   goSheet(name,param){
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
-    this.sheetStack.push($('#sheetTitle').textContent);
+    const previousPage=$('#sheetTitle').textContent;
+    this.sheetStack.push(previousPage);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
+    if(previousPage==='才艺修习'&&(name==='修习练法'||name==='求艺')){
+      $('#sheetBody').classList.add('skill-sheet-enter');
+    }
   },
   sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单

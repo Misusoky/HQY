@@ -316,6 +316,12 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-title::before{content:"";width:8px;height:8px;background:var(--cinnabar);flex:none}
 .sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-width:44px;min-height:44px;padding:0 4px}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
+/* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
+.skill-sheet-enter{overflow-x:hidden}
+@media (prefers-reduced-motion:no-preference){
+  .skill-sheet-enter > *{animation:skill-sheet-enter 280ms cubic-bezier(.22,1,.36,1) both}
+  @keyframes skill-sheet-enter{from{transform:translateX(calc(100% + var(--gutter)))}to{transform:none}}
+}
 /* 页签和返回留在原位；分栏与人物列表使用面板内的剩余空间。 */
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)){display:flex;flex-direction:column}
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)) > *{flex:none}
@@ -820,6 +826,8 @@ body.guide-active #toast{z-index:99}
   background:transparent left bottom/cover no-repeat;
 }
 .home-pan[data-room-ready] .home-panorama-art{visibility:visible}
+.home-room-plant{position:absolute;height:auto;pointer-events:none;filter:drop-shadow(1px 2px 2px #372a2340)}
+.home-room-plant[hidden]{display:none}
 .home-panorama-art::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,#1e191a19,transparent 18% 72%,#1e191a38);

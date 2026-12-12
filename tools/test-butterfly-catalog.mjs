@@ -24,5 +24,5 @@ test('手册覆盖面板路由，场景按钮与价格直接从代码取',()=>{
   assert.ok(data.地图和场景行动.some(p=>p.地点==='养心殿'&&p.行动.some(a=>a.按钮==='求出宫腰牌')));
   assert.ok(data.行囊分类.includes('道具'));
   assert.ok(data.藏书夹页.some(p=>p.才艺必须严格超过===80));
-  assert.match(file('sw.js'),/butterfly-manual\.md\?v=92/);
+  assert.match(file('sw.js'),/butterfly-manual\.md\?v=98/);
 });

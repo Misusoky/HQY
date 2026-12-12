@@ -91,3 +91,17 @@ test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档�
   assert.equal(eligible(backup),false);
   assert.equal(eligible({...backup,noticeRunId:'another-old'}),true);
 });
+
+test('紫绡的盆栽和蝶影共用叶尖坐标，多种屏幕尺寸下不漂移',()=>{
+  const plant=run('RoomPan.projectPlant');
+  const project=run('RoomPan.projectProp');
+  for(const [canvas,w,h] of [[844,390,844],[640,320,568],[1260,700,800]]){
+    const p=plant('zixiao',canvas,h,1.11);
+    const spot=project('zixiao','hsButterfly',canvas,w,h,1.11);
+    assert.equal(spot.x,p.perchX);
+    assert.equal(spot.y,p.perchY);
+    assert.ok(p.y<spot.y&&p.x<spot.x&&spot.x<p.x+p.width);
+  }
+  assert.equal(plant('bisha',700,780,1.11),null);
+  assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=98/);
+});
