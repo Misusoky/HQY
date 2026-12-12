@@ -473,8 +473,17 @@ function normalizeState(s){
   backfillAvatars(s);
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
-  if(typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s))DestinyScenes.noteContacts(s);
-  else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
+  if(typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s)){
+    const ml=s.mainLine;
+    if(!ml.finished){ml.beats={};ml.forcePass=false;}
+    DestinyScenes.noteContacts(s);
+    const plot=s.plots.find(x=>x.id===DESTINY_PLOT_ID);
+    if(plot){
+      plot.title=MAIN_LINES[ml.id].name+'·'+DestinyScenes.card(s,ml.stage).title;
+      plot.goal=DestinyScenes.goal(s,ml.stage);
+      (s.system??={}).activeQuest=ml.finished?MAIN_LINES[ml.id].name+'·圆满':plot.title+'：'+plot.goal;
+    }
+  }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖

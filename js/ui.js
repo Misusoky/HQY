@@ -743,12 +743,13 @@ const UI={
       return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     }).join(''):'';
     const chaptered=destinyChapterMode(state);
+    const chapter=chaptered?DestinyScenes.card(state,ml.stage):null;
     const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
     const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(chaptered?'达到条件后，在「绘卷」主动游玩本章。':authored?fanScrollBeatText(ml):st.beat.text)}</div>`:'';
     const steps=def.stages.map((s,i)=>{
       const done=ml.finished||i+1<ml.stage;
       const cur=!ml.finished&&i+1===ml.stage;
-      return `<span class="dstep${done?' done':''}${cur?' cur':''}">${i+1} ${esc(s.title)}</span>`;
+      return `<span class="dstep${done?' done':''}${cur?' cur':''}">${i+1} ${esc(chaptered?done||cur?DestinyScenes.card(state,i+1).title:'？？？':s.title)}</span>`;
     }).join('');
     const switchBody=ml.finished?'':(ml.switched
       ?'<div class="sheet-note">已改道一次，不能再改。</div>'
@@ -772,12 +773,12 @@ const UI={
         <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(def.win)}</span></div>
         ${stateNote}
       </div>
-      <div class="sec"><div class="sec-cap">本阶 · ${esc(st.title)}</div>
-        <div class="destiny-goal">${esc(st.goal)}</div>
+      <div class="sec"><div class="sec-cap">本阶 · ${esc(chapter?.title||st.title)}</div>
+        <div class="destiny-goal">${esc(chapter?DestinyScenes.goal(state,ml.stage):st.goal)}</div>
         ${reqRows}
         ${beatRow}</div>
       ${fanProgress}${authoredScroll}
-      ${this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
+      ${chaptered?'':this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
         <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
         <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
       ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}

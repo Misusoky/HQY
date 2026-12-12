@@ -3739,7 +3739,7 @@ function mlStageCheck(s,ml){
   if(destinyChapterMode(s))reqs=DestinyScenes.reqOverride(s,ml.stage,reqs);
   const authored=destinyChapterMode(s)||(fanScrollEnabled(s)&&typeof FanScroll!=='undefined');
   const caseProof=!authored&&ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
-  const beatDone=!!ml.finished||ml.beats?.[st.beat.id]!=null||!!caseProof||
+  const beatDone=!!ml.finished||(destinyChapterMode(s)?!!ml.destinyBook?.chapters?.[ml.stage]?.done:ml.beats?.[st.beat.id]!=null)||!!caseProof||
     (!authored&&ml.id==='fan'&&st.beat.id==='purge'&&fanFearDissolutionProof(s,ml));
   return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,caseProof,done:reqs.every(x=>x.ok)&&beatDone};
 }
@@ -3765,8 +3765,10 @@ function mainLineSync(){
   const c=mlStageCheck(state,ml);if(!c)return null;
   const p=mainLinePlot();
   p.line='主线';
-  p.title=c.def.name+'·'+c.st.title;
-  p.goal=c.st.goal;
+  const chapter=destinyChapterMode(state)?DestinyScenes.card(state,ml.stage):null;
+  p.title=c.def.name+'·'+(chapter?.title||c.st.title);
+  p.goal=chapter?DestinyScenes.goal(state,ml.stage):c.st.goal;
+  if(chapter)(state.system??={}).activeQuest=ml.finished?c.def.name+'·圆满':p.title+'：'+p.goal;
   p.earliest=ml.startAt||null;p.latest=null; // 命途不设期限：剧情账里只记起于，不挂限期
   p.dueText='';
   p.stage=ml.finished?'已兑现':'进行中';
@@ -3800,9 +3802,9 @@ function startMainLine(id,silent){
   }
   state.system.mainQuests='命途「'+def.name+'」：'+def.sub;
   state.system.activeQuest=def.name+'·'+st.title+'：'+st.goal;
-  mainLineSync();
+  const {p}=mainLineSync();
   chronicleAdd('入梦定途：愿作'+def.call+'，走「'+def.name+'」——'+def.sub+'。');
-  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:def.name+'·'+st.title,goal:st.goal,note:'第一阶关目：'+(!destinyChapterMode(state)&&fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(state.mainLine):st.beat.text),dueText:''});
+  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:p.title,goal:p.goal,note:destinyChapterMode(state)?'在绘卷主动开始本章。':'第一阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(state.mainLine):st.beat.text),dueText:''});
   return true;
 }
 function applyOpeningBuff(id){ // 入梦定线时的一次性开局赏赐；改道与旧档补记不发；同一档只发一次
@@ -3969,8 +3971,8 @@ function mainLineAdvance(){
   const nx=def.stages[ml.stage-1];
   ml.startAt=now;ml.fireOpen=false;ml.fireScheme=null;ml.fails=0;ml.debt=0;ml.beats={};ml.beatWait=0;
   state.system.activeQuest=def.name+'·'+nx.title+'：'+nx.goal;
-  mainLineSync();
-  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:def.name+'·'+nx.title,goal:nx.goal,note:'第'+ml.stage+'阶关目：'+(!destinyChapterMode(state)&&fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):nx.beat.text),dueText:''});
+  const {p}=mainLineSync();
+  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:p.title,goal:p.goal,note:destinyChapterMode(state)?'在绘卷主动开始本章。':'第'+ml.stage+'阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):nx.beat.text),dueText:''});
   return true;
 }
 function mainLineNoteBeat(v){
@@ -3983,7 +3985,7 @@ function mainLineNoteBeat(v){
   }
   return false;
 }
-function mainLineAfterSettle(){
+function mainLineAfterSettle(chapter=null){
   const ml=state&&state.mainLine;if(!ml)return;
   if(ml.finished)return;
   if(destinyChapterMode(state))DestinyScenes.noteContacts(state);
@@ -3993,7 +3995,12 @@ function mainLineAfterSettle(){
   const c=mlStageCheck(state,ml);
   mainLineSync();
   if(!c)return;
-  if(ml.forcePass&&(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')))ml.forcePass=false;
+  if(destinyChapterMode(state)){
+    ml.forcePass=false;ml.beatWait=0;
+    if(c.done&&chapter?.route===ml.id&&chapter.k===ml.stage&&chapter.c===ml.destinyBook?.chapters?.[ml.stage])mainLineAdvance();
+    return;
+  }
+  if(ml.forcePass&&(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'))ml.forcePass=false;
   if(ml.forcePass){
     ml.forcePass=false;
     // 旧档的命途考仍可作关目凭据，但不替代终局的数值与状态条件。
@@ -4004,7 +4011,7 @@ function mainLineAfterSettle(){
     mainLineAdvance();return;
   }
   if(c.done){mainLineAdvance();return}
-  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')){ml.beatWait=0;return}
+  if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'){ml.beatWait=0;return}
   if(c.all&&!c.beatDone){
     ml.beatWait=(ml.beatWait||0)+1;
     if(ml.beatWait===4)chronicleAdd('命途「'+c.def.name+'」：门槛已足，只差一场戏——'+c.st.beat.text+'。');

@@ -6,10 +6,10 @@ const files=['content','rules','storage','model','ui','fan-chapter-data','fan-st
 const src=files.map(f=>[f,readFileSync('js/'+f+'.js','utf8')]);
 const tick=()=>new Promise(r=>setImmediate(r));
 function fixture(route='fan',stage=1) {
- const node={innerHTML:'',style:{},classList:{add(){},remove(){},contains(){return false},toggle(){}},focus(){}};
+ const node={innerHTML:'',style:{},classList:{add(){},remove(){},contains(){return false},toggle(){}},focus(){},replaceChildren(){}};
  const nodes=new Map(), store=new Map(), sent=[], out=[];
  const get=k=>{if(!nodes.has(k))nodes.set(k,{...node});return nodes.get(k)};
- const ctx=vm.createContext({console,window:{addEventListener(){}},document:{querySelector:get,querySelectorAll:()=>[],getElementById:get,addEventListener(){},documentElement:{dataset:{}}},location:{search:''},navigator:{},
+ const ctx=vm.createContext({console,window:{addEventListener(){}},document:{querySelector:get,querySelectorAll:()=>[],createElement:()=>({...node}),getElementById:get,addEventListener(){},documentElement:{dataset:{}}},location:{search:''},navigator:{},
  localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},setTimeout,clearTimeout,AbortController,queueMicrotask,
  sent,out, fetch:async (url,opts)=>{
    assert.equal(url,'https://fixture.invalid/v1/chat/completions');
@@ -29,6 +29,7 @@ function fixture(route='fan',stage=1) {
   state.emperor={intimacy:70};state.world.emperor.persona='';state.world.emperor.traits='冷面端方';
   state.protagonist.rank='妃';state.protagonist.attributes.忌惮=90;
   state.factions=[{name:'方氏一系',leader:'方嫔',attitude:'盟友',members:[],defunct:false}];
+  state.npcs.罗贵妃.lifeArc={office:'六宫当值'};
   state.chronicle=[];state.plots=[];state.pending=[];startMainLine('${route}',true);state.mainLine.stage=${stage};mainLineSync();
   UI.syncGlobalBar=UI.updateStatusbar=UI.flashDeltas=UI.renderTurnCard=()=>{};Game.setChatBg=Game.bubble=Game.renderSceneOpts=Game.chatBusy=()=>{};
   Game.handleCallErr=e=>console.error(e); schedulePalaceNotices=()=>{}; toast=(...x)=>{if(/Error|失败|not defined|is not a function/.test(x[0]))console.log("toast",...x)};
@@ -176,7 +177,7 @@ test('岁安第三章，拒绝献技、仪节取消均不得过关',async()=>{
 });
 test('翻手第一章，显示晋位后的称呼，收场新回包不能补演，从续聊实际动作补认',async()=>{
  const f=fixture();
- f.run("state.npcs.颜更衣.rank='嫔';state.npcs.颜更衣.lifeArc={rankChanged:true};openChapter()");
+ f.run("state.npcs.颜更衣.rank='才人';state.npcs.颜更衣.lifeArc={rankChanged:true};openChapter()");
  const display=f.run('npcLifeName(chapter.cast.low,state)');
  await f.reply(f.report(1,display,'她们翻了我的座签。',{report:false}));
  await f.reply(f.report(2,'陈皇后','把颜氏的座签翻回来。',{report:false}),'请留她的座。');
@@ -186,4 +187,76 @@ test('翻手第一章，显示晋位后的称呼，收场新回包不能补演�
  await f.reply({narrative:'',scene:{state:'ongoing',who:'陈皇后',parts:[{type:'narr',text:'值事人把座签翻回原处。'}]}},'我等等看。');
  await f.end();
  assert.equal(f.run('state.mainLine.stage'),2);
+});
+test('第一章的首次达标者保留，晋位倒戈后由合格者接手，死者不能再发话',async()=>{
+ const f=fixture('fan');
+ f.run(`state.relationships.贺才人.value=39;
+   state.npcs.颜更衣.rank='嫔';
+   state.relationships.颜更衣={type:'仇恨',value:55};reload();openChapter()`);
+ assert.equal(f.run('state.mainLine.destinyBook.contacts.low'),'颜更衣');
+ assert.equal(f.run('chapter.cast.low'),'贺才人');
+ await f.reply(f.report(1,'颜更衣','我和你已经两清，席位不劳费心。'));
+ assert.equal(f.run('chapter.c.proof.length'),0);
+ assert.match(f.sent.at(-1).at(-1).content,/已与主控交恶/);
+ f.run("state.npcs.颜更衣.dead=true;reload();openChapter()");
+ await f.reply(f.report(1,'贺才人','昨日宫人挪了我的座签。'),'你亲眼见到什么？');
+ assert.equal(f.run('chapter.c.proof.length'),1);
+ assert.doesNotMatch(f.sent.at(-1).at(-1).content,/"id":"颜更衣"/);
+});
+test('翻手第二章优先取实际施压的领袖，已撤荐帖接演后果',async()=>{
+ const f=fixture('fan',2);
+ f.run(`state.relationships.罗贵妃={type:'好感',value:2};
+   state.factions.push({leader:'罗贵妃',name:'罗氏一系',attitude:'敌对',members:[]});
+   state.mainLine.stage=1;DestinyScenes.rememberOutside(state,[{who:'npc',name:'皇帝',text:'朕已撤这道荐帖。'}]);state.mainLine.stage=2;openChapter()`);
+ assert.equal(f.run('chapter.cast.opponent'),'罗贵妃');
+ assert.match(f.run('chapter.opening'),/旧事已有明确结果/);
+ await f.reply(f.report(1,'方嫔','荐帖撤下，旧人如今已经领了差。'));
+ assert.match(f.sent.at(-1).at(-1).content,/不要再撤一次/);
+ await f.reply(f.report(2,'罗贵妃','往后这件差事出了错，总得问经手的人。'),'请你先说谁能调整当值。');
+ await f.reply(f.report(3,'皇帝','荐帖已经撤了，原经手人照旧当差。'),'旧人该留的就留。');
+ await f.end();
+ assert.equal(f.run('state.mainLine.stage'),3);
+ assert.match(f.run('state.mainLine.destinyBook.chapters[2].facts.recommendation.text'),/荐帖已经撤了/);
+});
+test('岁安第四章撤限和缩限进入不同的第五章开场，退场者旧仇不锁章',async()=>{
+ for(const [verdict,mode,opening] of [
+  ['有名册为证，夜禁撤了，往后照旧。','lifted',/限制已经撤去/],
+  ['改为只限夜里出入，白日仍依定例。','narrowed',/缩窄的处置仍记在册上/]
+ ]){
+  const f=fixture('an',4);f.run('openChapter()');
+  await f.reply(f.report(1,'罗贵妃','请限制她夜里出入。'));
+  await f.reply(f.report(2,'陈皇后',verdict),'我有原来的出入名册，请明示。');
+  await f.end();assert.equal(f.run('chapter.c.facts.mode'),mode);
+  f.run("state.npcs.罗贵妃.status='冷宫';state.relationships.罗贵妃.value=60;reload();openChapter()");
+  assert.match(f.run('chapter.opening'),opening);
+  assert.equal(f.run('mainLinePlot().title'),'长乐岁安·岁岁无惊');
+  assert.match(f.run('UI.sheetDestiny()'),/定下住处、出入与差事的去向/);
+ }
+});
+test('白首帝设否定掌控不误判，旧关目在日常结算不跳章，和亲绘卷入口保留',()=>{
+ const f=fixture('tong');
+ f.run("state.world.emperor.persona='温厚端方，厌恶掌控他人';state.mainLine.beats.remembered=2;reload();mainLineAfterSettle()");
+ assert.equal(f.run('state.mainLine.stage'),1);
+ assert.equal(f.run('openChapter()&&chapter.romance'),'distance');
+ for(const route of ['fan','tong','an']){
+   const h=fixture(route);
+   h.run("state=buildHeqinOpening();startMainLine("+JSON.stringify(route)+",true);phase='FOCUS_SELECT';FanScrollUI.open();FanScrollUI.showProgress();FanScrollUI.pickPage(1)");
+   assert.match(h.run("document.getElementById('fanScrollBody').innerHTML"),/暂未开放/);
+   assert.equal(h.run('sceneCtx'),null);
+ }
+});
+test('读档取消在途回包，新档不收旧档的结章证据',async()=>{
+ const f=fixture();
+ f.run('openChapter()');
+ await f.reply(f.report(1,'颜更衣','昨日收走了我的座签。'));
+ let deliver;
+ f.out.push(()=>new Promise(resolve=>{deliver=resolve}));
+ f.run("Game.sceneRound('请给她留座。')");
+ await tick();
+ f.run("reload();state.protagonist.name='另一合成档';openChapter()");
+ deliver(f.report(2,'陈皇后','把颜氏的座签翻回来。',{extra:[{type:'narr',text:'值事宫人把座签翻回原处。'}]}));
+ await tick();
+ assert.equal(f.run('state.protagonist.name'),'另一合成档');
+ assert.equal(f.run('chapter.c.proof.length'),1);
+ assert.equal(f.run('state.mainLine.stage'),1);
 });

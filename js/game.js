@@ -4126,10 +4126,10 @@ const Game={
     this.sceneMeta(sc,parts,true);
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
-    else{const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    else if(!sceneCtx.destiny){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     if(sceneCtx.destiny){
       for(const l of sceneCtx.destiny.c.lines){
-        this.bubble(l.who==='me'?'me':l.who==='npc'?'npc':'narr',l.name||'',l.text);
+        this.bubble(l.who==='me'?'me':l.who==='npc'?'npc':'narr',l.name||'',l.text,l.segments);
         sceneCtx.lines.push({...l});
       }
       this.noteCast(Object.values(sceneCtx.destiny.cast));
@@ -5691,9 +5691,9 @@ const Game={
       plot.c.lines=sceneCtx.lines.slice(0,firstNewLine).filter(l=>['npc','me','narr'].includes(l.who)&&l.text!=='（结束对话）');
       const passed=DestinyScenes.finish(state,plot);
       this.bubble('sys','',passed?'绘卷 · 本章已记入大事记':'绘卷 · 本章未完，可稍后回来接着聊');
-      if(passed)mainLineAfterSettle();
+      if(passed)mainLineAfterSettle(plot);
       persistCurrent();
-    }
+    }else if(sceneCtx&&destinyChapterMode(state)&&DestinyScenes.rememberOutside(state,sceneCtx.lines.slice(0,firstNewLine)))persistCurrent();
     settleGardenRapport(p,sceneCtx);
     const giftTotals=new Map();
     for(const g of sceneCtx?.gifts||[]){

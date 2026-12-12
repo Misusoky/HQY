@@ -51,7 +51,7 @@ test('关目按玩家实际看到的顺序、人物和段落核收，收场才�
   assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict])'),false);
   assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict,moved])'),true);
   assert.equal(run('DestinyScenes.finish(state,ctx,[first,verdict,moved])'),false);
-  run('mainLineAfterSettle()');
+  run('mainLineAfterSettle(ctx)');
   assert.equal(run('state.mainLine.stage'),2);
 });
 test('写死每章顺序与角色，拒绝不在场的模型台词和杜撰的状态回写',()=>{
@@ -93,6 +93,6 @@ test('相见不能代替承诺，重新核验晚于承诺的撤回',()=>{
  assert.equal(run('DestinyScenes.review(state,ctx,[ask,me("只请进来避雨。"),r]).length'),1);
  assert.equal(run('DestinyScenes.review(state,ctx,[ask,me("我愿意和陛下从头来过。"),r,me("今日不见，请陛下回吧。")]).length'),1);
  assert.equal(run('DestinyScenes.finish(state,ctx,[ask,me("我愿意和陛下从头来过。"),r])'),true);
- run('mainLineAfterSettle()');
+ run('mainLineAfterSettle(ctx)');
  assert.equal(run('state.mainLine.finished'),true);
 });
