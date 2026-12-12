@@ -1788,3 +1788,13 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .fan-scene-narr p:last-child{margin-bottom:0}
 .fan-scroll-scene .fan-scroll-options .btn{text-align:left;padding-inline:10px}
 .fan-scroll-dialog .rm-ops [hidden]{display:none}
+
+/* 子女房沿用红纱底，身份、眼前行动和旧事分层。 */
+.heir-detail .heir-stage,.heir-detail .heir-info{font-size:13px;line-height:1.65;color:var(--ink-soft);margin:6px 0}
+.heir-detail .heir-guide{margin:12px 0;padding:8px 10px;border-left:2px solid var(--cinnabar);background:var(--paper);font-size:14px;line-height:1.65}
+.heir-detail .heir-label{font-size:13px;letter-spacing:.12em;color:var(--emphasis);margin:14px 0 6px}
+.heir-detail .heir-picker>summary{color:var(--emphasis);text-decoration:underline;text-underline-offset:4px}
+.heir-detail .minibtn{min-height:38px;white-space:normal;margin:3px 0}
+.heir-detail .heir-info .minibtn{margin-left:6px}
+.heir-detail .libgroup .itemrow{min-height:44px}
+.heir-detail .sheet-note{margin:6px 0}

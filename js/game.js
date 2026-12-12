@@ -2248,6 +2248,12 @@ const Game={
     UI.actResult('马球场 · 学骑射',flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
+  renameHeir(i){
+    if(phase!=='FOCUS_SELECT'||!renameHeirOnce(state.heirs?.[i]))return;
+    syncActionState();
+    if(this._place==='nursery')this.renderPlaceActs();
+    UI.renderSheet('子女详情');
+  },
   heirVisit(i,who){
     const h=state.heirs?.[i];
     if(phase!=='FOCUS_SELECT'||!heirCanLearn(h))return;

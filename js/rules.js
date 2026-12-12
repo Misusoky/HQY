@@ -5119,7 +5119,7 @@ function npcLifePregnancyTick(){
     if(elapsed<20)continue;
     const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
     const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
-    const heir={id:'h-npc-'+turn+'-'+name,name,gender,age:0,birthTurn:turn,mother,traits:[trait],
+    const heir={id:'h-npc-'+turn+'-'+name,name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:turn,mother,traits:[trait],
       health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:70};
     (state.heirs??(state.heirs=[])).push(heir);
     n.child=true;
@@ -6049,16 +6049,77 @@ function advancePregnancy(report){
   p.health=(turn<Number(p.hurtUntil||0))?'不稳':base; // 被人动过手脚的胎象要养两旬才稳
   report.pregnancy={month,health:p.health};
 }
-function heirSurname(){
-  const w=state.world||{};
-  return String(w.surname||((w.emperor&&w.emperor.name)||'').slice(0,1)||'李');
+// 皇嗣与主控都按姓名结构比较。老档没有字段时，优先认国姓及复姓。
+function heirNameParts(person,royal=''){
+  const name=String(person?.name||'').trim();
+  const given=person?.given||person?.givenName;
+  if(given&&name.endsWith(given)&&name.length>given.length)return {surname:name.slice(0,-given.length),given};
+  const known=[...WORLD_LIB.dynasties.map(d=>d.surname),
+    ...'闻人 欧阳 司马 诸葛 上官 夏侯 司徒 司空 东方 南宫 端木 皇甫 宇文 长孙 独孤 公孙 令狐 尉迟 轩辕 司寇 百里 钟离 拓跋 申屠 澹台 西门 赫连 完颜'.split(' ')];
+  const surname=[person?.surname,...known.filter(x=>x?.length>1),royal,...WORLD_LIB.surnames]
+    .find(x=>x&&name.startsWith(x)&&name.length>x.length)||(name.length>1?Array.from(name)[0]:'');
+  return {surname,given:name.slice(surname.length)};
 }
-function newHeirName(){
-  const used=new Set([...Object.keys(state.npcs||{}),...(state.heirs||[]).map(h=>h&&h.name)]);
-  const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.heirGiven))?WORLD_LIB.heirGiven:['承瑾','昭宁'];
-  const sur=heirSurname();
-  for(let i=0;i<60;i++){const n=sur+pool[Math.floor(Math.random()*pool.length)];if(!used.has(n))return n}
-  return sur+'承'+(10+Math.floor(Math.random()*90));
+function heirSurname(s=state){
+  return s.world?.surname||heirNameParts(s.world?.emperor).surname||'李';
+}
+function chooseHeirGiven(surname,parent,heirs,used,random=true){
+  const taken=new Set([heirNameParts(parent).given]);
+  for(const child of heirs)if(child){
+    taken.add(heirNameParts(child,surname).given);
+    used.add(child.name);
+    if(child.previousName)used.add(child.previousName);
+  }
+  const free=g=>g&&!taken.has(g)&&!used.has(surname+g)&&surname+g!==parent?.name;
+  const pool=WORLD_LIB.heirGiven.filter(free);
+  if(pool.length)return random?wlPick(pool):pool[0];
+  // 常用名取尽时按固定顺序组合，档里每多占一个名字，至多再试一个。
+  const glyphs='景安怀宁清和嘉言知远明昭云舒望月';
+  for(let i=0;;i++){
+    let n=i,g='';
+    do{g=glyphs[n%glyphs.length]+g;n=Math.floor(n/glyphs.length)}while(n);
+    if(free('承'+g))return '承'+g;
+  }
+}
+const HEIR_NAME_MAPS=['npcs','relationships','avatarMap','npcMeets','npcTastes'];
+function newHeirName(surname=heirSurname(),random=true){
+  const used=new Set(HEIR_NAME_MAPS.flatMap(k=>Object.keys(state[k]||{})));
+  for(const npc of Object.values(state.npcs||{}))if(npc?.realName)used.add(npc.realName);
+  return surname+chooseHeirGiven(surname,state.protagonist,state.heirs||[],used,random);
+}
+function heirNameConflict(h,s=state){
+  if(!h?.name||h.previousName)return false;
+  const royal=heirSurname(s),{given,surname}=heirNameParts(h,royal);
+  if(!given||!surname)return false;
+  return given===heirNameParts(s.protagonist).given||
+    s.heirs.some(c=>c&&c!==h&&heirNameParts(c,royal).given===given);
+}
+function renameHeirOnce(h){
+  if(!heirCanLearn(h)||!heirNameConflict(h))return false;
+  const old=h.name,{surname}=heirNameParts(h,heirSurname());
+  const next=newHeirName(surname,false);
+  if(!confirm('「'+old+'」与家人同名。将孩子改名为「'+next+'」？只能更名一次，旧事仍保留原名。'))return false;
+  // 旧绘卷用 id || name 指认皇嗣。保留旧键，过往原文不作全局替换。
+  if(!h.id)h.id=old;
+  h.previousName=old;
+  h.name=next;
+  h.given=next.slice(surname.length);
+  h.surname=surname;
+  const shared=state.heirs.some(c=>c!==h&&c?.name===old);
+  if(!shared){
+    for(const key of HEIR_NAME_MAPS){
+      const map=state[key];
+      if(map&&Object.hasOwn(map,old)){map[next]=map[old];delete map[old]}
+    }
+    const npc=state.npcs?.[next];
+    if(npc){npc.name=next;if(npc.realName===old)npc.realName=next}
+    for(const item of state.npcLife?.news||[])if(item.who===old)item.who=next;
+  }
+  for(const row of state.pending||[])if(row.id==='heir-rites:'+h.id)row.t=heirRiteTitle(h);
+  (state.world??={}).heirs=heirSummary(state);
+  const note=old+'更名为'+next+'。';
+  chronicleAdd(note);
+  return true;
 }
 function heirAgeOf(h,turn,s=typeof state==='undefined'?null:state){
   const bt=Number(h&&h.birthTurn);
@@ -6313,7 +6374,7 @@ function birthChild(report){
   const trait=pool[Math.floor(Math.random()*pool.length)];
   const ti=Number((p.attributes||{})['体质'])||50;
   const weak=ti<35;
-  const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,gender,age:0,birthTurn:state.turn,
+  const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:state.turn,
     mother:p.name,raisedBy:p.name,traits:[trait],health:weak?'偏弱':'康健',teacher:null,
     学识:Math.floor(Math.random()*8),礼仪:Math.floor(Math.random()*8),
     体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:70+Math.floor(Math.random()*21)};
@@ -10860,15 +10921,13 @@ function buildOpeningWorld(proto){
   const maxHeirAge=Math.min(12,emperor.age-14,maxConsortAge-14);
   const heirCount=maxHeirAge<0?0:wlPick([0,0,1,1,1,2,2,3]);
   const heirs=[];
-  const usedHeirGiven=new Set();
   for(let i=0;i<heirCount;i++){
     const age=wlInt(0,maxHeirAge);
     const mothers=consorts.filter(c=>c.age>=age+14);
     if(!mothers.length)continue;
     const mother=wlPick(mothers);
-    let given=wlPick(WORLD_LIB.heirGiven.filter(g=>!usedHeirGiven.has(g)));
-    if(!given)continue;
-    usedHeirGiven.add(given);
+    const given=chooseHeirGiven(d.surname,proto,heirs,used);
+    used.add(d.surname+given);
     heirs.push({name:d.surname+given, given, gender:Math.random()<0.6?'皇子':'皇女',
       age, mother:mother.name, traits:wlPick(WORLD_LIB.heirTraits),
       学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:wlInt(40,80)});
@@ -10971,7 +11030,7 @@ function buildOpeningWorld(proto){
     time, location, lastNode:`选秀入宫，居${location}`,
     energy:100, energyWarned:false, mealCount:0,
     bedchamber:{log:[],last:null,seq:0}, pregnancy:null, postpartumUntil:0, xunIntent:null,
-    heirs:heirs.map((h,i)=>({id:'h-init-'+i,name:h.name,gender:h.gender,age:h.age,birthTurn:-h.age*24,
+    heirs:heirs.map((h,i)=>({id:'h-init-'+i,name:h.name,given:h.given,surname:d.surname,gender:h.gender,age:h.age,birthTurn:-h.age*24,
       mother:h.mother,raisedBy:h.mother,traits:[h.traits],health:'康健',
       学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖']})),
     world:{

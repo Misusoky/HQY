@@ -102,3 +102,47 @@ test('只在有效探望时演一次，幼儿只做动作，长大后按描叶�
   assert.equal(r('scenes.length'),4);
   assert.equal(r('child().growth.visits[0].count'),4);
 });
+test('旧档闻人令仪与陆令仪：自愿更名，保留身份、教养、礼仪及原文',()=>{
+  const r=fixture();
+  r(`state.world.surname='陆';state.protagonist.name='闻人令仪';
+    Object.assign(child(),{id:'h-old',name:'陆令仪',mother:'闻人令仪',age:1,raisedBy:'闻人令仪',
+      teacher:{kind:'scholar',name:'老翰林'},growth:{parentVisits:2,notes:[{turn:5,text:'旧事'}]}});
+    state.npcs.陆令仪={name:'陆令仪',rank:'皇嗣',realName:'陆令仪',known:true};
+    state.relationships.陆令仪={type:'亲子',value:87};
+    state.chronicle=[{text:'陆令仪生于春日。'}];reload();
+    state.pending.push({id:'heir-rites:h-old',t:'皇嗣陆令仪洗三与满月礼'});
+    confirm=()=>false;renameHeirOnce(child())`);
+  assert.equal(r('child().name'),'陆令仪');
+  assert.ok(r('heirNameConflict(child())'));
+  assert.ok(r('confirm=()=>true;renameHeirOnce(child())'));
+  const name=r('child().name');
+  assert.notEqual(name,'陆令仪');
+  assert.ok(r('state.pending.some(x=>x.id==="heir-rites:h-old"&&x.t.includes(child().name))'));
+  r('reload();reload()');
+  assert.equal(r('child().name'),name);
+  assert.equal(r('renameHeirOnce(child())'),false);
+  assert.equal(r('state.npcs[child().name].realName'),name);
+  assert.equal(r('state.relationships[child().name].value'),87);
+  assert.equal(r('state.chronicle[0].text'),'陆令仪生于春日。');
+  assert.equal(r('[child().id,child().mother,child().raisedBy,child().teacher.name,child().growth.notes[0].text,child().growth.parentVisits].join("/")'),'h-old/闻人令仪/闻人令仪/老翰林/旧事/2');
+});
+test('复姓、单字名、异姓兄妹及名池耗尽',()=>{
+  const r=fixture();
+  r(`state.world.surname='慕容';state.protagonist.name='闻人令仪';
+    state.heirs=[{name:'陆怀玉',mother:'闻人令仪'},{name:'慕容怀玉',mother:'闻人令仪'}];
+    WORLD_LIB.heirGiven=['令仪','怀玉','安'];`);
+  assert.ok(r('heirNameConflict(child())'));
+  assert.equal(r('heirNameParts({name:"欧阳安"}).given'),'安');
+  assert.equal(r('newHeirName()'),'慕容安');
+  r('state.heirs.push({name:"慕容安"},{name:"陆承景"})');
+  assert.equal(r('newHeirName()'),'慕容承安');
+  assert.equal(r('newHeirName()'),'慕容承安');
+});
+test('开局生成皇嗣不与主控或兄弟姐妹同名',()=>{
+  const r=fixture();
+  r(`WORLD_LIB.heirGiven=['令仪'];
+    const pickDefault=wlPick;wlPick=pool=>pool.includes(0)&&pool.includes(3)&&pool.length===8?3:pickDefault(pool);
+    state=buildOpeningWorld({name:'闻人令仪',rank:'答应',attributes:{外貌:72,才华:72,体质:72,忌惮:90},constitutionBase:72,skills:{棋:62}}).state`);
+  assert.equal(r('state.heirs.length'),3);
+  assert.ok(r('state.heirs.every(h=>h.given!=="令仪"&&!heirNameConflict(h))'));
+});

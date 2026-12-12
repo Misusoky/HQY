@@ -599,35 +599,64 @@ const UI={
     body.scrollTop=0;
     $('#actModal').classList.add('on');
   },
-  heirGrowth(h,i){
+  heirGrowth(h,i,acts,stats){
     const g=h.growth||{},age=heirAgeOf(h,state.turn),visitor=heirVisitor(h);
-    const stage=age<3?'襁褓与学步':age<6?'幼年':'渐有主见';
+    const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':'学龄期';
     const choices=heirContacts(h).filter(id=>id!==visitor);
-    const l=g.leaf;
-    let story='<div class="sheet-note">满六岁，跟老翰林读过书，又在三岁后与同一位常客描过两回叶子，便可听听孩子的打算。</div>';
-    if(l){
-      story=`<div class="sheet-note">${esc(l.summary)}<br>${esc(l.reply)}<br>${esc(l.result||(state.turn<=l.turn?'下旬可续做。':heirLeafAvailable(h)?'今日可以动手了。':'原约的人眼下不在，叶谱暂搁。'))}</div>
-        ${heirLeafAvailable(h)?`<button class="minibtn" onclick="Game.heirLeaf(${i})">续做叶谱 · ${esc(l.plan)}（学识 +${heirLeafGain(l)}，至多 100）</button>`:''}`;
-    }else if(heirLeafReady(h)){
+    const l=g.leaf,ready=heirLeafReady(h),resume=heirLeafAvailable(h);
+    const canVisit=visitor&&g.lastVisit!==state.turn;
+    const next=HEIR_ACTIONS.find(a=>a.min>age);
+    const teachers=Object.entries(HEIR_TEACHERS).filter(([k,t])=>k!==h.teacher?.kind&&heirTeacherAge(t)<=age);
+    const canHire=teachers.some(([,t])=>t.silver<=state.protagonist.silver);
+    const guide=resume?'叶谱还差最后一页，点「续做叶谱」一起看结果。':
+      ready?'孩子有话想说，展开「听孩子说」听听缘由。':
+      canVisit?'点「请来探望」，看看孩子和'+visitor+'怎么相处。':
+      !visitor&&choices.length?'点「安排常来照看」，选一位相识的妃嫔来探望。':
+      age>=3&&!h.teacher&&canHire?'点「择师」，为孩子挑一位师傅。':
+      g.lastVisit===state.turn?'本旬已探望，下旬可以再请人来。':
+      state.energy>=10&&(h.依赖||0)<100?'点「陪伴」，和孩子待一会儿。':
+      acts?'选一门今天想教的功课。':'今日暂无可做的事，稍后再来看看。';
+    const leafHint=age>=6&&!l&&!ready?(h.teacher?.kind!=='scholar'?'想做叶谱，先请老翰林。':
+      !g.lessons?'跟老翰林上一次「启蒙读书」，再来看看。':'做叶谱还需与同一位常客描过两回叶子。'):'';
+    let story='';
+    if(resume){
+      story=`<button class="minibtn" onclick="Game.heirLeaf(${i})">续做叶谱 · ${esc(l.plan)}（学识 +${heirLeafGain(l)}，至多 100）</button>`;
+    }else if(ready){
       story=`<details class="libgroup"><summary>听孩子说 · 一册叶谱</summary>
         <div class="sheet-note">老翰林把描了一半的叶子从字帖里取出来。「今日又少了两行字。往后还是专心临帖吧。」<br>
         ${esc(h.name)}捏着叶柄，小声问你。「可我跟${esc(visitor)}学了好些日子了。下一回，还能请她陪我做完这册叶谱吗？」</div>
         <div class="setbtns"><button class="minibtn" onclick="Game.heirLeaf(${i},true)">准她陪做</button>
         <button class="minibtn" onclick="Game.heirLeaf(${i},false)">不准她陪做</button></div></details>`;
     }
-    return `<div class="sec-cap">长成 · ${stage}</div>
-      <div class="sheet-note">常来照看 · ${esc(visitor||(g.visitor?g.visitor+'（暂不能来）':'尚未安排'))}
-      ${g.parentVisits?' · 你已陪伴 '+g.parentVisits+' 回':''}
-      ${g.lessons?' · 现任师傅已授课 '+g.lessons+' 回':''}</div>
-      ${visitor?`<button class="minibtn" ${g.lastVisit===state.turn?'disabled':''} onclick="Game.heirVisit(${i})">${g.lastVisit===state.turn?'本旬已探望':'请来探望'}</button>`:''}
-      ${g.visitor?`<button class="minibtn" onclick="Game.heirVisit(${i},'')">停止常来</button>`:''}
-      <details class="libgroup"><summary>安排常来照看</summary>
-      ${choices.map(id=>`<button class="itemrow" data-who="${escAttr(id)}" onclick="Game.heirVisit(${i},this.dataset.who)">准许${esc(id)}常来</button>`).join('')||'<div class="sheet-note">暂无其他相识且方便走动的妃嫔。</div>'}</details>
-      ${g.notes?.at(-1)?.turn===state.turn?`<div class="sheet-note">${esc(g.notes.at(-1).text)}</div>`:''}
+    return `<div class="heir-detail">
+      <div class="heir-stage">成长阶段：${stage}　·　${esc(h.traits?.join('、')||'性情待察')}${h.health==='偏弱'?' · 体弱':''}</div>
+      <div class="heir-guide">${esc(guide)}</div>
+      <div class="heir-label">可以做的事</div>
       ${story}
-      ${g.notes?.length?`<details class="libgroup"><summary>来往旧事</summary>
-        ${(g.visits||[]).map(v=>`<div class="sheet-note">${esc(v.who)}探望过 ${v.count} 回</div>`).join('')}
-        ${g.notes.slice().reverse().map(n=>`<div class="sheet-note">第 ${n.turn} 旬 · ${esc(n.text)}</div>`).join('')}</details>`:''}`;
+      ${l&&!l.done&&!resume?`<div class="heir-info">${state.turn<=l.turn?'下旬可续做叶谱。':'原约的人眼下不在，叶谱暂搁。'}</div>`:''}
+      ${canVisit?`<button class="minibtn" onclick="Game.heirVisit(${i})">请来探望</button>`:''}
+      ${choices.length?`<details class="libgroup heir-picker"><summary>安排常来照看</summary>
+        ${choices.map(id=>`<button class="itemrow" data-who="${escAttr(id)}" onclick="Game.heirVisit(${i},this.dataset.who)">准许${esc(id)}常来</button>`).join('')}</details>`:''}
+      ${g.visitor?`<div class="heir-info">常来照看 · ${esc(visitor||g.visitor+'（暂不能来）')}${g.lastVisit===state.turn?' · 本旬已探望':''}
+        <button class="minibtn" onclick="Game.heirVisit(${i},'')">停止常来</button></div>`:
+        !choices.length?'<div class="heir-info">暂时没有能来照看的相识妃嫔。</div>':''}
+      ${age>=3||h.teacher?`<div class="heir-info">师傅 · ${esc(h.teacher?.name||'尚未聘请')}
+        ${canHire?`<button class="minibtn" onclick="UI.goSheet('择师',${i})">择师</button>`:teachers.length?' · 束脩不足':''}</div>`:''}
+      ${acts}
+      ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
+      ${next?`<div class="heir-info">${next.min} 岁可${age<3?'择师并开始':''}${next.label}。</div>`:''}
+      ${leafHint?`<div class="heir-info">${leafHint}</div>`:''}
+      ${heirNameConflict(h)?`<div class="heir-info">孩子与家人同名，可改一次。
+        <button class="minibtn" onclick="Game.renameHeir(${i})">更名</button></div>`:''}
+      <details class="libgroup"><summary>成长记录与属性</summary>
+        ${stats}
+        ${h.previousName?`<div class="heir-info">曾用名 · ${esc(h.previousName)}</div>`:''}
+        ${l?`<div class="heir-info">${esc(l.summary)}<br>${esc(l.reply)}<br>${esc(l.result||'')}</div>`:''}
+        <div class="heir-info">${g.parentVisits?'你已陪伴 '+g.parentVisits+' 回　':''}${g.lessons?'现任师傅已授课 '+g.lessons+' 回':''}</div>
+        ${(g.visits||[]).map(v=>`<div class="heir-info">${esc(v.who)}探望过 ${v.count} 回</div>`).join('')}
+        ${(g.notes||[]).slice().reverse().map(n=>`<div class="heir-info">第 ${n.turn} 旬 · ${esc(n.text)}</div>`).join('')}
+      </details>
+    </div>`;
   },
   sheetHeirs(index){ // 子女教养：旧入口可看全部，子女房只展开所选的孩子
     const mine=heirMine(state).filter(h=>index===undefined||state.heirs[index]===h);
@@ -637,24 +666,28 @@ const UI={
       const i=(state.heirs||[]).indexOf(h);
       const tr=(Array.isArray(h.traits)&&h.traits.length)?h.traits.join('、'):'';
       const tinfo=h.teacher?`${esc(h.teacher.name)} · ${esc(h.teacher.label||'')}`:'未择师';
+      const detail=index!==undefined&&heirCanLearn(h)&&phase==='FOCUS_SELECT';
       const acts=HEIR_ACTIONS.map(a=>{
         const capped=(Number(h[a.cap])||0)>=100;
         const young=heirAgeOf(h,state.turn)<a.min;
         const cost=a.k==='bond'?10:focusEnergyCost('子女教育');
         const ok=heirCanLearn(h)&&phase==='FOCUS_SELECT'&&!capped&&!young&&energy>=cost;
+        if(detail&&!ok)return '';
         return `<button class="npcrow" ${ok?'':'disabled style="opacity:.45"'} onclick="Game.trainHeir(${i},'${a.k}')">
           <span class="nr-main"><span class="nr-name">${a.label}</span><span class="nr-role">${capped?'已至顶':(young?`须 ${a.min} 岁`:`${a.cap} +1—3`)}</span></span>
           <span class="nr-rel num">精力 ${cost}</span></button>`;
       }).join('');
-      return `<div class="sec"><div class="sec-cap">${esc(h.gender)}${esc(h.name)} · ${h.age}岁</div>
-        <div class="itemrow"><span>性情</span><span class="cnt">${esc(tr||'—')}${h.health==='偏弱'?' · 体弱':''}</span></div>
-        ${this.meter('学识',h['学识']||0,'m-indigo')}
+      const stats=`${this.meter('学识',h['学识']||0,'m-indigo')}
         ${this.meter('礼仪',h['礼仪']||0,'m-gold')}
         ${this.meter('体魄',h['体魄']||0,'m-cinnabar')}
-        ${this.meter('依赖',h['依赖']||0,'m-ink')}
+        ${this.meter('依赖',h['依赖']||0,'m-ink')}`;
+      const header=`<div class="sec-cap">${esc(h.name)} · ${esc(h.gender)} · ${heirAgeOf(h,state.turn)}岁</div>`;
+      if(detail)return `<div class="sec">${header}${this.heirGrowth(h,i,acts,stats)}</div>`;
+      return `<div class="sec">${header}
+        <div class="itemrow"><span>性情</span><span class="cnt">${esc(tr||'—')}${h.health==='偏弱'?' · 体弱':''}</span></div>
+        ${stats}
         <div class="itemrow"><span>师傅</span><span class="cnt">${tinfo}</span></div>
         <div class="setbtns"><button class="minibtn" ${!heirCanLearn(h)||heirAgeOf(h,state.turn)<3?'disabled':''} onclick="UI.goSheet('择师',${i})">择师${heirAgeOf(h,state.turn)<3?'（三岁起）':''}</button></div>
-        ${index!==undefined&&heirCanLearn(h)?this.heirGrowth(h,i):''}
         ${acts}</div>`;
     }).join('');
     return blocks;
