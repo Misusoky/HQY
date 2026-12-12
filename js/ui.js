@@ -598,15 +598,18 @@ const UI={
     const c=courtCrisisActive(),old=state.courtCrisis?.last;
     if(!c)return back+(old?`<div class="sec"><div class="sec-cap">已了结</div><div class="sheet-note">${esc(old.text)}</div></div>`:'');
     const d=COURT_CRISIS_TYPES[c.kind],due=state.turn>=c.hearing;
+    const account=c.struck?'太医已验出异状。气血已减 '+c.struck+' 点。'+(c.tended?'已请太医照看，病势没有恶化。':'可先安顿病情，也可先追查。'):(due?d.hearing:d.warning);
+    const risk=c.struck?(c.tended?'已止住病势；不查证就不能追责。':'若不处置，病势还会加重。'):'若放着不办：'+d.harm+'。';
     const button=(act,title,disabled=false)=>`<button class="itemrow" onclick="Game.courtCrisisAction('${act}')" ${disabled?'disabled':''}><span>${esc(title)}</span><span class="go">›</span></button>`;
     return back+`<div class="sec"><div class="sec-cap">重案 · ${esc(d.title)}</div>
-      <div class="sheet-note">${esc(due?d.hearing:d.warning)}</div>
-      <div class="sheet-note">${esc(turnDateLabel(c.deadline-1)||'本旬')}结束前处置。若放着不办：${esc(d.harm)}。</div></div>
+      <div class="sheet-note">${esc(account)}</div>
+      <div class="sheet-note">${esc(turnDateLabel(c.deadline-1)||'本旬')}结束前处置。${esc(risk)}</div></div>
       <div class="sec"><div class="sec-cap">取证 ${c.evidence.length} / 2</div>
       ${d.checks.map(([label,cost,proof],i)=>c.evidence.includes(i)?`<div class="sheet-note">${esc(proof)}</div>`:button('check'+i,label+' · '+cost+' 精力',state.energy<cost)).join('')}
       ${c.evidence.length===2?button('answer',c.kind==='charge'?'呈证对质':'凭证叫停'):''}
-      ${due&&c.evidence.length===1?button('yield','先保全自己 · '+d.light):''}
-      ${c.kind==='harm'&&guardOn('避毒珠')?button('ward','用护身物避开'):''}</div>`;
+      ${c.struck&&!c.tended?button('tend','请太医稳住病势 · 8 精力',state.energy<8):''}
+      ${due&&c.evidence.length===1&&!c.struck?button('yield','先保全自己 · '+d.light):''}
+      ${c.kind==='harm'&&!c.struck&&poisonGuard()?button('ward','用'+poisonGuard()+'挡一次'):''}</div>`;
   },
   sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1770,6 +1773,7 @@ const UI={
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
+    else if(name==='查看暗流账')B.innerHTML=this.sheetPreviewLedger();
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
     B.scrollTop=scrollTop;
     if(studioChoice){
@@ -1798,6 +1802,7 @@ const UI={
     if(x||y||scale!==1)marker.animate([{transform:`translate(${x}px,${y}px) scaleX(${scale})`},{transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
   },
   goSheet(name,param){
+    if(name==='查看暗流账'&&!this.previewLedgerEnabled())return;
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
     const previousPage=$('#sheetTitle').textContent;
@@ -2397,7 +2402,7 @@ const UI={
     return `<div class="sec"><div class="sec-cap">宫斗系统 · 商城</div>
       <div class="sheet-note" style="margin:0">可用积分：<b class="num">${esc(p.points??0)}</b> · 常备货一直有，珍品三旬一换（还剩 ${left} 旬）<br>「即时」之物点用即结，不占本旬；「演一场」占本旬一轮。</div></div>`
       +sec('即用常备','日常所需，一直有货；用完再买。',staples)
-      +sec('护身常备','买一次便随身生效，不必复购；入手后在行囊详情页启停。',guards)
+      +sec('护身常备','买入默认启用，可在行囊启停；挡险道具实际触发时耗一件。子嗣缘符不属于挡险。',guards)
       +sec('本轮珍品',`三旬一换，本轮还剩 ${left} 旬。`,rot);
   },
   sheetShopDetail(i){
@@ -2935,6 +2940,26 @@ const UI={
         <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
     ]);
   },
+  previewLedgerEnabled(){return location.hostname==='hongqiangyin-preview.pages.dev'},
+  sheetPreviewLedger(){
+    if(!this.previewLedgerEnabled())return '';
+    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回设置</button>';
+    if(!state)return back+'<div class="sheet-note">进一个存档再看暗流账。</div>';
+    const section=(name,lines)=>'<div class="sec"><div class="sec-cap">'+name+'</div>'+
+      (lines.length?lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join(''):'<div class="sheet-note">暂无</div>')+'</div>';
+    const crisis=state.courtCrisis||{},active=crisis.active,last=crisis.last,h=state.playerIllness;
+    const schemes=(state.schemes||[]).filter(x=>x&&!x.done&&x.stage!=='已了').map(x=>
+      [x.who,x.methodName||x.aim,x.stage,Number.isFinite(x.fireAt)?'预计 '+serialTimeText(x.fireAt):''].filter(Boolean).join(' · '));
+    const rivals=Object.entries(state.npcs||{}).filter(([,n])=>n.lifeArc?.next).map(([id,n])=>
+      [n.name||id,n.lifeArc.fixed,n.lifeArc.next.text||n.lifeArc.next.title||n.lifeArc.next.kind].filter(Boolean).join(' · '));
+    const insiders=Object.entries(state.npcs||{}).filter(([,n])=>n.servant?.mole&&n.servant.status!=='已遣出').map(([id,n])=>
+      (n.name||id)+' → '+n.servant.mole.who+' · '+(n.servant.mole.known?'已察觉':'未察觉'));
+    return back+'<div class="sheet-note">试玩调试 · 含幕后信息 · 只读</div>'+
+      section('针对主控的重案',[active?[COURT_CRISIS_TYPES[active.kind]?.title,active.actor,active.struck?'已经中招':'待处理',turnDateLabel(active.deadline-1)].filter(Boolean).join(' · '):'',last?.text].filter(Boolean))+
+      section('进行中的暗流',schemes)+section('妃嫔之间的暗流',rivals.concat(state.npcLife?.rivalCase?[['六宫旧案',state.npcLife.rivalCase.stage,state.npcLife.rivalCase.suspect].filter(Boolean).join(' · ')]:[]))+
+      section('宫人和失窃',insiders.concat(state.servantMeta?.lastTheft?[state.servantMeta.lastTheft.actor+' · '+state.servantMeta.lastTheft.text]:[]))+
+      section('主控近况',[h?.active?.label].filter(Boolean));
+  },
   paneGeneral(){
     const s=loadSettings();
     return `<div class="sec"><div class="sec-cap">音乐与音效</div>
@@ -2943,7 +2968,8 @@ const UI={
       <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
-      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
+      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
+      ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}`;
   },
   paneApi(){
     const s=loadSettings();
