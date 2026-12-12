@@ -1169,6 +1169,7 @@ function applyPendingPatch(patch){
   }
   for(const x of add){
     const text=pendText(x).trim();
+    if(feastDutyPending(x)||feastJob()&&/掌宴|宴差|核签引座|席签|掌席女史/.test(text))continue;
     if(heirRiteTitleMatches(state,text))continue; // 皇嗣礼仪由日程维护，模型不得补回旧待办。
     if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
     const item=pendingExact(x);
@@ -2346,20 +2347,21 @@ function supplyHearingVerdict(value,lines){
   return {success:value.success&&exact,reason:filterText(value.reason).trim().slice(0,85)};
 }
 function finishSupplyCase(sc,action){
+  if(!sc?.supply||sc.done||sc.supply.disposition)return '';
   const c=sc.supply,f=supplyFaction(state,sc.who);
   c.disposition=action;
   c.closedAt=xunSerial(state.time);
   c.factionName=f?.name||'';
   if(action==='expose'){
     _schemeAttr('忌惮',7);
-    state.palaceOffice={name:'份例核查',suspended:false};
+    state.palaceOffice={...state.palaceOffice,name:'份例核查',suspended:!!officeUnderReview()};
     if(f)f.supplyChannelLost=true;
   }else if(action==='peace'){
     _schemeAttr('忌惮',2);
     const secret=secretAdd(sc.who,'曾因冒领绸缎一案私下撤告，库房副册与经手人的签字可查。','把柄');
     if(secret)secret.learned=true;
   }
-  if(c.penalty&&state.palaceOffice)state.palaceOffice.suspended=false;
+  if(c.penalty&&state.palaceOffice&&!officeUnderReview())state.palaceOffice.suspended=false;
   const stoodDown=action!=='clear'&&f&&!mlFanOwnFactions(state).includes(f);
   if(stoodDown){
     f.supplyTruce=true;
@@ -2375,7 +2377,7 @@ function finishSupplyCase(sc,action){
       if(other!==sc&&!other.done&&other.stage==='布子'&&supplyFaction(state,other.who)===f)resolveSchemeByModel(other,'defuse');
     }
   }
-  const outcome=action==='expose'?`传令存根坐实${dispName(sc.who)}授意冒领。经手人撤差，你接管份例核查。`:
+  const outcome=action==='expose'?`传令存根坐实${dispName(sc.who)}授意冒领。经手人撤差，${officeUnderReview()?'核查钥匙仍待御前交定。':'份例核查由你掌管。'}`:
     action==='peace'?'对方交回冒领的凭据、撤告并退让。你留下了把柄。':'内务府核准副册，撤销对你的指控。此案就此归档。';
   const message=outcome+(stoodDown?f.name+'已撤手。':'');
   const plot=(state.plots||[]).find(p=>p.id===sc.id);
@@ -4123,12 +4125,12 @@ function factionInvitationReplyTopic(text){
 function factionInvitationReplyPending(s){
   return (s.pending||[]).some(row=>row.dialogueTask?.kind===FACTION_INVITATION_REPLY);
 }
-function dialogueTaskManaged(x){return !!(isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
+function dialogueTaskManaged(x){return !!(feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.who,...(ctx?.cast||[])].map(canonicalSceneWho).filter(Boolean));
   const turn=s.turn||0;
   return (s.pending||[]).filter(x=>x?.work||x?.dialogueTask)
-    .filter(x=>!x.proxyGift&&!x.spyLeverage&&x.id!==HEQIN_LETTER_ID&&pendingKey(x)!==ctx?.pendingWork?.key)
+    .filter(x=>!feastDutyPending(x)&&!x.proxyGift&&!x.spyLeverage&&x.id!==HEQIN_LETTER_ID&&pendingKey(x)!==ctx?.pendingWork?.key)
     .map((x,i)=>({x,i,relevant:peers.has(x.dialogueTask?.npc)||peers.has(x.dialogueGift?.npc)||peers.has(x.allyVisit)||
       (hint&&[pendText(x),x.work?.next].filter(Boolean).some(t=>pendingSimilar(hint,t))),
       due:x.work?.due!=null&&x.work.due<=turn}))
@@ -5185,6 +5187,7 @@ function palaceExtraNotices(s,{baseline=false}={}){
   const turn=Number(s?.turn)||0,now=xunSerial(s?.time);
   const out=[];
   for(const p of s?.pending||[]){
+    if(feastDutyPending(p))continue; // 接差时当页已确认，避免关面板后再弹一次
     const title=pendText(p);if(!title)continue;
     const key=(p.id||title)+':'+(p.createdTurn??'legacy');
     out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
@@ -11853,4 +11856,227 @@ function sceneBgFileOf(where,home){ // 只认去处本身：认不出时留空�
   if(/殿|宫|阁|轩|堂|斋|楼|寝/.test(w))return CHAMBER_BG;
   if(/园|苑|梅林|菊山|亭|池|廊|桥|石径|假山|山石|水边|院中|后院|庭院/.test(w))return 'assets/scenes/garden.jpg';
   return '';
+}
+
+/* 宫权。核查仍只认 palaceOffice，宴差以赴宴所用的旬号为准。 */
+function officeUnderReview(s=state){
+  const legacy=s.mainLine?.fanScroll?.chapters?.[4],current=s.mainLine?.destinyBook?.chapters?.[4];
+  return s.mainLine?.id==='fan'&&s.mainLine.stage===4&&
+    (legacy?.terms==='heard'&&!legacy.done||current?.officeHeard&&!current.done);
+}
+function auditAuthority(s=state){
+  const office=s.palaceOffice;
+  if(!office||office.suspended)return '';
+  return office.staffing||(office.delegated?'御前裁定':'自行裁定');
+}
+function officeEvidenceActions(sc){
+  const mode=auditAuthority(),c=sc?.supply;
+  if(!mode||!c||c.disposition||!officeSupplyCases().includes(sc)||disguiseActive(state)||courtDetained(state))return {};
+  if(!c.ledger)return {summonBook:'凭核查权调本案副册'};
+  if(!c.witness)return {summonClerk:'传本案经手人核押'};
+  if(!c.order||!supplyCaseProgress(sc,xunSerial(state.time)).hearing)return {};
+  const actions={submitCase:'三证呈御前裁定'};
+  if(mode==='自行裁定')actions.openCase='公开复核 · 撤经手人';
+  if(mode==='盟友分担'){
+    const ally=state.mainLine?.destinyBook?.chapters?.[3]?.facts?.assignment?.who;
+    if(ally&&state.npcs?.[ally]&&mlFanActiveOf(state,ally,state.npcs[ally])&&
+       mlFanOwnFactions(state).some(f=>f.leader===ally||f.members?.includes(ally)))
+      actions.jointCase='会同'+dispName(ally)+'复核 · 联署撤差';
+  }
+  return actions;
+}
+const FEAST_RULES={候选位份:'才人',留任位份:'妃',交情:30,棋艺:40};
+const FEAST_CLERK='尚仪局掌席女史',FEAST_OFFICE='尚仪局',FEAST_ME='主控';
+function feastAvailable(id){
+  const n=state.npcs?.[id];
+  return !!n&&!courtIntelRows().some(r=>r.suspect===id&&r.seatRuling)&&mlFanActiveOf(state,id,n)&&!/(禁足|抱病|卧病|离宫)/.test(n.status||'')&&
+    rankScoreOf(n.rank)>=rankScoreOf(FEAST_RULES.候选位份)&&!/皇后|太后/.test(n.rank);
+}
+function feastName(id){
+  return id===FEAST_ME?state.protagonist.name:id===FEAST_OFFICE||id===FEAST_CLERK?id:dispName(id);
+}
+function feastQualified(id){
+  return rankScoreOf((id===FEAST_ME?state.protagonist:state.npcs?.[id])?.rank)>=rankScoreOf(FEAST_RULES.留任位份);
+}
+function feastCandidates(){
+  const own=protagonistFactionOf(state);
+  return palaceConsortIds(state).filter(feastAvailable).map(id=>{
+    const ally=!!own&&(own.leader===id||own.members?.includes(id));
+    const skilled=npcSkillValue(id,'棋')>=FEAST_RULES.棋艺||!!state.feastOffice?.experienced?.includes(id);
+    // 原班熟手若隶属对头，她肯依旧例核签，并不因此投到主控一系。
+    const patron=skilled&&fanHostileFactions(state).find(f=>f.members?.includes(id)&&f.leader!==id)?.leader;
+    const trusted=!relIsHatred(id)&&(ally||relNumOf(id)>=FEAST_RULES.交情);
+    return {id,ally,trusted,skilled,patron};
+  });
+}
+function feastHolder(){
+  const id=state.feastOffice?.holder;
+  return id&&feastQualified(id)&&(id===FEAST_ME||feastAvailable(id))?id:FEAST_OFFICE;
+}
+function feastJob(){
+  const j=state.feastOffice?.job;
+  return j&&j.serial===xunSerial(state.time)?j:null;
+}
+function feastDutyPending(item){return item?.id?.startsWith?.('feast-duty-')}
+function feastPromises(j){
+  state.pending=(state.pending||[]).filter(x=>!feastDutyPending(x));
+  if(!j)return;
+  for(const [role,task] of [['lead','核对席签、引客入席'],['second','守侧席，漏签时补位']]){
+    if(!j[role])continue;
+    state.pending.push({id:'feast-duty-'+j.serial+'-'+role,t:j.name+' · '+feastName(j[role])+'已应承'+task,
+      touch:state.turn,work:{note:'当席验收',next:'宫务 → 宴席',due:null}});
+  }
+}
+function feastPublish(j,key,text){
+  npcLifeIssue(feastName(j.host),'宫权/'+j.serial+'/'+key,j.name+' · '+text);
+}
+function feastDecide(serial,action,id){
+  const fest=festivalOf(state.time);
+  if(!fest||serial!==xunSerial(state.time)||phase!=='FOCUS_SELECT'||courtDetained(state)||disguiseActive(state))return false;
+  let j=feastJob();
+  const office=state.feastOffice,last=office?.last;
+  if(action==='keep'||action==='return'){
+    if(!last?.offer||last.serial!==serial||last.host!==FEAST_ME||action==='keep'&&!feastQualified(FEAST_ME))return false;
+    last.offer=false;
+    last.owner=office.holder=action==='keep'?FEAST_ME:FEAST_OFFICE;
+    feastPublish(last,'归属',feastName(last.owner)+'接掌往后节宴。');
+    return true;
+  }
+  if(state.lastFestSerial===serial)return false;
+  if(!j){
+    if(!['take','pass'].includes(action)||![FEAST_OFFICE,FEAST_ME].includes(feastHolder()))return false;
+    const deputy=feastCandidates().find(c=>feastQualified(c.id)&&!relIsHatred(c.id)&&(c.skilled||c.trusted));
+    const host=action==='take'?FEAST_ME:deputy?.id||FEAST_OFFICE;
+    const book=state.feastOffice??={};
+    j=book.job={serial,name:fest.name,host,temporary:host!==book.holder,lead:'',second:'',seats:'依原席单',refused:[]};
+    if(host!==FEAST_ME){
+      j.lead=host===FEAST_OFFICE||deputy.skilled?FEAST_CLERK:host;
+    }
+    if(j.temporary)feastPublish(j,'承办',feastName(host)+'应承本席，负责排席用人。');
+    if(host!==FEAST_ME)book.holder=FEAST_OFFICE;
+  }else{
+    if(j.host!==FEAST_ME)return false;
+    if(action==='reserve')j.seats='另备侧席';
+    else if(action==='standard')j.seats='依原席单';
+    else if(action==='dismiss')j.second='';
+    else if(action==='lead'||action==='second'){
+      if(id===j.lead||id===j.second||j.refused.includes(id)||action==='second'&&!j.lead)return false;
+      if(id!==FEAST_CLERK){
+        const c=feastCandidates().find(c=>c.id===id);
+        if(!c)return false;
+        if(!c.trusted&&!(c.patron&&action==='lead'&&!relIsHatred(id))){
+          j.refused.push(id);
+          j.reply=feastName(id)+'辞了这份差事，原议不变。';
+          return true;
+        }
+      }
+      j[action]=id;
+      j.reply=feastName(id)+'已应下'+(action==='lead'?'主事，核签引座。':'副手，守侧席补位。');
+    }else return false;
+  }
+  feastPromises(j);
+  return true;
+}
+function feastOutcome(j){
+  const people=feastCandidates();
+  const ready=id=>id===FEAST_CLERK||people.some(c=>c.id===id);
+  const expert=id=>id===FEAST_CLERK||people.some(c=>c.id===id&&c.skilled);
+  const hostReady=j.host===FEAST_ME?!courtDetained(state):j.host===FEAST_OFFICE||feastAvailable(j.host);
+  const direct=hostReady&&ready(j.lead)&&expert(j.lead);
+  const rescue=hostReady&&!direct&&ready(j.second)&&j.seats==='另备侧席';
+  const credit=direct?[j.lead]:rescue?[j.second]:[];
+  const blame=credit.length?[]:[...new Set([j.host,...(ready(j.lead)?[j.lead]:[])])];
+  const result=direct?'两张同姓席签被及时分开，满殿听见宣功，记在'+feastName(j.lead)+'名下。':
+    rescue?'正席漏了一签，'+feastName(j.second)+'引客至侧席救场，当众领功。':
+    '客人持签无座，尚仪局临时补席。'+blame.map(feastName).join('、')+'因失察受责，交还宴差。';
+  return {credit,blame,result};
+}
+function settleFeast(){
+  const office=state.feastOffice,j=feastJob();
+  if(!j)return '';
+  const outcome=feastOutcome(j);
+  const earned=outcome.credit.length&&feastQualified(j.host)&&j.host!==FEAST_OFFICE;
+  const offer=!!earned&&j.host===FEAST_ME&&office.holder!==FEAST_ME;
+  const owner=earned&&!offer?j.host:FEAST_OFFICE;
+  office.holder=owner;
+  office.experienced=[...new Set([...(office.experienced||[]),...outcome.credit.filter(id=>id!==FEAST_CLERK)])];
+  const {reply,refused,...record}=j;
+  office.last={...record,...outcome,offer,owner};
+  delete office.job;
+  feastPromises(null);
+  chronicleAdd(j.name+' · '+outcome.result);
+  if(!offer&&(owner!==j.host||j.temporary&&owner!==FEAST_OFFICE))feastPublish(j,'归属',feastName(owner)+'接掌往后节宴。');
+  return outcome.result+(offer?' 散席后可在宫务 · 宴席决定留任，过旬交还。':' 往后由'+feastName(owner)+'掌宴。');
+}
+function prepareFeast(){
+  const book=state.feastOffice;
+  if(!book||!festivalOf(state.time))return;
+  const serial=xunSerial(state.time);
+  if(state.lastFestSerial===serial)return;
+  if(!book.job&&book.holder&&book.holder!==FEAST_OFFICE){
+    const host=feastHolder();
+    if(host===FEAST_OFFICE){
+      book.holder=host;
+      npcLifeIssue(host,'宫权/'+serial+'/交还','掌宴原任已不能当差，尚仪局收回宴差。');
+      return;
+    }
+    book.job={serial,name:festivalOf(state.time).name,host,lead:FEAST_CLERK,second:'',seats:'依原席单',refused:[]};
+  }
+  const j=feastJob();
+  if(!j)return;
+  if(j.host!==FEAST_ME&&j.host!==FEAST_OFFICE&&!feastAvailable(j.host)){
+    j.host=FEAST_OFFICE;
+    feastPublish(j,'代办','原承办人不能到场，尚仪局接办。');
+  }
+  for(const role of ['lead','second']){
+    if(j[role]&&j[role]!==FEAST_CLERK&&!feastAvailable(j[role]))j[role]='';
+  }
+  feastPromises(j);
+}
+function feastBrief(){
+  const j=feastJob(),last=state.feastOffice?.last;
+  if(!j&&!last)return '';
+  const facts=j?j.name+'由'+feastName(j.host)+'承办，'+j.seats+'。主事核签：'+(j.lead?feastName(j.lead):'尚未定人')+
+    '，副手补位：'+(j.second?feastName(j.second):'未设')+'。'+(state.lastFestSerial===j.serial?'散席时照此结果演出：'+feastOutcome(j).result:''):'';
+  return '宫权由前端独立裁定。只演在场人所知的言行，不代接差、改席、任免、奖惩或写待办。'+facts+
+    (last?'此前'+last.name+'已散席，勿重演。'+last.result+'现由'+feastName(feastHolder())+'掌宴。':'');
+}
+// 只受理原有眼线案中有原册及引座人口供的那一件，伪造把柄不算。
+function verifiedSeatCase(row){
+  const original=COURT_INTEL_TRIVIAL.find(x=>x.kind==='宴席');
+  return row?.source==='spy'&&row.closed&&row.awarded&&!row.seatRuling&&row.report?.startsWith(original.report)&&
+    row.steps.some(s=>s.id==='answer'&&s.quote===original.quote&&row.found.includes(s.id))&&
+    feastAvailable(row.suspect);
+}
+function canReviewSeats(row){
+  const j=feastJob();
+  return verifiedSeatCase(row)&&!courtDetained(state)&&
+    (j?j.host:feastHolder())===FEAST_ME&&state.lastFestSerial!==xunSerial(state.time);
+}
+function reviewSeats(row){
+  if(phase!=='FOCUS_SELECT'||!canReviewSeats(row))return false;
+  const j=feastJob(),who=row.suspect;
+  row.seatRuling=dispName(who)+'擅改座次，原席恢复，撤去经手席签的资格。';
+  if(j){
+    for(const role of ['lead','second'])if(j[role]===who)j[role]='';
+    feastPromises(j);
+  }
+  chronicleAdd(row.seatRuling);
+  return true;
+}
+// 私下明确辞差只撤本人，不从提议或模型给出的名单补任。
+function recordFeastRefusals(lines){
+  const j=feastJob();
+  if(!j||j.host!==FEAST_ME||state.lastFestSerial===j.serial)return;
+  for(const l of lines||[]){
+    if(l.who!=='npc'||l.rumor||!l.name)continue;
+    const speech=String(l.text||'').replace(/（[^）]*）/g,'');
+    if(/[「」“”若倘假？?]/.test(speech)||!/(?:我|妾身|臣妾|嫔妾|本宫)(?:实在|恕)?(?:不愿|不能|不肯|不敢|不接|不领|辞去|辞了).{0,10}(?:掌宴|宴差|引座|核签|补位|主事|副手)|(?:这席|这场宴|宴差|引座|核签|补位).{0,8}(?:我|妾身|臣妾|本宫)不(?:接|领|做|干)/.test(speech))continue;
+    const id=canonicalSceneWho(l.name);
+    if(!feastAvailable(id)||j.refused.includes(id))continue;
+    j.refused.push(id);
+    for(const role of ['lead','second'])if(j[role]===id)j[role]='';
+    j.reply=feastName(id)+'已经当面辞差。';
+    feastPromises(j);
+  }
 }

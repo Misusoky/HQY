@@ -7,7 +7,7 @@ const ButterflyCatalog=(()=>{
     const rank=RANK_ORDER.map(r=>({位份:r,品级:RANK_GRADE[r],月例银两:monthlySalaryFor(r)}));
     const main=MAIN_LINE_IDS.map(id=>({命途:MAIN_LINES[id].name,阶段:MAIN_LINES[id].stages.map(x=>x.title),圆满条件:MAIN_LINES[id].win}));
     return {
-      地图和场景行动:places,宫门打点银两:CITY_GATE_COST,太医院查妃嫔气血银两:HOSPITAL_PULSE_FEE,
+      掌宴:FEAST_RULES,地图和场景行动:places,宫门打点银两:CITY_GATE_COST,太医院查妃嫔气血银两:HOSPITAL_PULSE_FEE,
       才艺:SKILL_POOL,修习和求师:{知悉才艺好感:SKILL_INTEL_BOND,求师好感:SKILL_TEACH_BOND,师傅才艺严格超过:SKILL_TEACH_MIN},
       宫人差事:SERVANT_DUTY_INFO,子女择师:HEIR_TEACHERS,伪造把柄门槛:FORGED_LEVERAGE_TIERS,品级月俸:rank,命途:main,
       藏书夹页:HIDDEN_FORMULAS.map(f=>({册名:f.title,对应才艺:f.skill==='香'?'香道':'医术',才艺必须严格超过:f.threshold,说明:'进藏书阁后最下方查看，不靠反复翻书抽取'})),

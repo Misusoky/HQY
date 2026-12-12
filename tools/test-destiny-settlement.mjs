@@ -260,3 +260,17 @@ test('读档取消在途回包，新档不收旧档的结章证据',async()=>{
  assert.equal(f.run('chapter.c.proof.length'),1);
  assert.equal(f.run('state.mainLine.stage'),1);
 });
+test('已有核查权首次演第四章暂收，拒领续读不重扣，明确接任才恢复',async()=>{
+ const f=fixture('fan',4);
+ f.run("state.palaceOffice={name:'份例核查',staffing:'自行裁定',suspended:false};openChapter()");
+ assert.equal(f.run('auditAuthority()'),'');
+ await f.reply(f.report(1,'陈皇后','核查的钥匙暂扣，须有人具名。'));
+ await f.reply(f.report(2,'皇帝','核查的钥匙交给你。'),'钥匙我不接。');
+ await f.end();
+ f.run('reload();openChapter()');
+ assert.equal(f.run('auditAuthority()'),'');
+ assert.equal(f.run("state.chronicle.filter(c=>c.text.includes('核查钥匙暂收')).length"),1);
+ await f.reply(f.report(2,'皇帝','核查的钥匙交给你。'),'我愿领核查的钥匙。');
+ await f.end();
+ assert.equal(f.run('auditAuthority()'),'自行裁定');
+});

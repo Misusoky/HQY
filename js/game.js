@@ -513,7 +513,7 @@ function applyPatch(patch,castSet){
     if(/^(?:turn|fastPace|paceTrail)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
-    if(k==='palaceOffice'||k.startsWith('palaceOffice.'))continue; // 宫权只由份例案落账
+    if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='studio'||k.startsWith('studio.'))continue; // 墨妙斋已经本地结算，模型不能重写作品账
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
@@ -549,7 +549,7 @@ function applyPatch(patch,castSet){
       continue}
     if(k==='schemeExpose'){ // 玩家查实了暗流征兆：降难度、把图谋推到明处
       const raw=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.stage==='已了')continue;
+      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||sc.stage==='已了')continue;
         if(!sc.exposed){sc.exposed=true;sc.fireAt=Math.max(sc.fireAt,(sc.fireAt||0)+1);sc.note='布置已被看破一部分';}
         const pl=(state.plots||[]).find(p=>p.id===sc.id);if(pl){pl.title=sc.who+'的图谋';pl.note='已察觉：'+(sc.clues[0]||'有些不对');}
         majors.push('暗流败露');
@@ -557,7 +557,7 @@ function applyPatch(patch,castSet){
       continue}
     if(k==='schemeDefuse'){ // 抢在发难前按住：直接结一条化解
       const raw=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.stage==='已了')continue;
+      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||sc.stage==='已了')continue;
         majors.push(...applySchemeOutcome(sc,'defuse'));
       }
       continue}
@@ -1739,6 +1739,20 @@ const Game={
     }
     if(!skipNotices){checkMainQuestNotices();this._endXunOpening()}
   },
+  ruleOnSeats(id){
+    if(!reviewSeats(courtIntelById(id)))return;
+    syncActionState();persistCurrent();UI.renderSheet('情报详情',id,true);
+  },
+  finishAttendedFeast(serial){
+    // 读档恢复的是入席记录，原对话不再开一遍。
+    if(phase!=='FOCUS_SELECT'||sceneCtx||!feastJob()||state.lastFestSerial!==serial||feastJob().serial!==serial)return;
+    settleFeast();
+    syncActionState();persistCurrent();UI.renderSheet('宫务',null,true);
+  },
+  arrangeFeast(serial,action,id){
+    if(!feastDecide(serial,action,id))return;
+    syncActionState();persistCurrent();UI.renderSheet('宫务',null,true);
+  },
   openFestival(){
     if(!state||!festivalOf(state.time))return;
     palaceNoticeAcknowledge(state,festivalNoticeKey(state));
@@ -1750,10 +1764,12 @@ const Game={
     const f=festivalOf(state.time);
     if(!f||serial!==xunSerial(state.time)||state.lastFestSerial===serial)return;
     if(courtDetained(state)){toast('禁足期间不能赴宴');return}
+    prepareFeast();
+    if(feastJob()?.host===FEAST_ME&&!feastJob().lead){toast('请先请一位主事核签引座');this.setGongPane('宴席');return}
     palaceNoticeAcknowledge(state,festivalNoticeKey(state));
     UI.syncFestivalBadge();
     UI.closeSheet();
-    const msg=`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮奖励由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
+    const msg=feastBrief()+`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮奖励由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
     this.round1(msg,'赴宴 · '+f.name,0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});
   },
   recordFestivalAttendance(){
@@ -1765,9 +1781,10 @@ const Game={
       at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+paceDelta(1));
       recalcFactionPower(state);
     });
+    if(feastJob())persistCurrent();
     return true;
   },
-  setGongPane(p){if(!['行事','承宠','宫人','邀请','装潢','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','宫人','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -2770,6 +2787,13 @@ const Game={
     if(ladder.canPush&&ladder.windowSerial===xunSerial(state.time)){
       rankProgOf(state).deferredWindow=ladder.windowSerial;
     }
+    prepareFeast();
+    settleFeast();
+    const lastFeast=state.feastOffice?.last;
+    if(lastFeast?.offer){
+      lastFeast.offer=false;
+      feastPublish(lastFeast,'归属','尚仪局接回宴差。');
+    }
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;const previousSerial=xunSerial(state.time);
     state.time=advanceTime(state.time,fastPace(state));
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
@@ -2943,7 +2967,19 @@ const Game={
     const progress=supplyCaseProgress(sc,now);
     const clerk='内务府经手人';
     let result='';
-    if(action==='read'&&!c.lead&&!c.ledger&&guardSpend('读心笺')){
+    if(Object.hasOwn(officeEvidenceActions(sc),action)){
+      if(action==='summonBook'){
+        c.ledger=true;
+        result='库房奉调交出本案副册，两册押记不合。';
+      }else if(action==='summonClerk'){
+        c.witness=true;
+        result=clerk+'奉传核对本案副册，签字作证。';
+      }else{
+        c.ruling=action==='jointCase'?officeEvidenceActions(sc).jointCase:action==='openCase'?'公开复核':'御前裁定';
+        withDeltas(()=>{result=finishSupplyCase(sc,'expose')});
+        chronicleAdd(c.ruling+' · '+dispName(sc.who)+'授意冒领，撤去经手人的差事。');
+      }
+    }else if(action==='read'&&!c.lead&&!c.ledger&&guardSpend('读心笺')){
       c.lead=true;
       result='经手人心里只惦记西架上的库房副册。这是线索，还要核对押记。';
     }else if(action==='family'&&!c.lead&&!c.ledger&&state.familyHouse?.lead){
@@ -2994,7 +3030,7 @@ const Game={
     if(!sc.done)updateSupplyPlot(state,sc);
     logXunAction('份例案');
     syncActionState();UI.updateStatusbar();
-    UI.renderSheet('剧情详情',sid);
+    persistCurrent();UI.renderSheet('剧情详情',sid);
   },
   openSupplyHearing(sc,action,route){
     UI.closeSheet();
@@ -5513,7 +5549,7 @@ const Game={
     }
     sceneCtx.allyVisitOffer=allyVisitOffer(state,sceneCtx,choice);
     msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
-    this.requestScene(msg+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
+    this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
   confirmSceneEnd(button){
     if(phase!=='EVENT_CHOICE'||!sceneCtx||button!==$('#chatEnd'))return;
@@ -5719,6 +5755,7 @@ const Game={
       if(passed)mainLineAfterSettle(plot);
       persistCurrent();
     }else if(sceneCtx&&destinyChapterMode(state)&&DestinyScenes.rememberOutside(state,sceneCtx.lines.slice(0,firstNewLine)))persistCurrent();
+    if(sceneCtx&&!sceneCtx.banquet&&feastJob()?.host===FEAST_ME)recordFeastRefusals(sceneCtx.lines);
     settleGardenRapport(p,sceneCtx);
     const giftTotals=new Map();
     for(const g of sceneCtx?.gifts||[]){
@@ -5728,6 +5765,10 @@ const Game={
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
     finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj});
+    if(sceneCtx?.banquet&&feastJob()){
+      this.bubble('sys','',settleFeast());
+      persistCurrent();
+    }
     if(publicSchemeImpact){
       const loss=settleIntrigueImpact(p,publicSchemeImpact.lines,publicSchemeImpact,publicSchemeImpact.result);
       if(loss){this.bubble('sys','',loss);UI.updateStatusbar();syncActionState();}
@@ -6066,6 +6107,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
+    if(feastDutyPending(item))return;
     if(isHeirRiteRow(item)){toast('皇嗣礼仪按日程办理，无须听回话。');return;}
     if(item.proxyGift){this.readProxyGift(key);return;}
     if(item.factionTalk){

@@ -242,6 +242,14 @@ const DestinyScenes=(()=>{
       .map(x=>active(s,x.旧人)?x:{...x,缘由:'已退场',可当面回应:false});
     c.cast=cast;
     const ctx={route,romance,k,title:d.title,where:d.where,beats:d.beats,c,cast,ruler,priorProof:c.proof.slice()};
+    // 本章第一次真正开场才收钥匙，读旧章与重复续聊不再扣权。
+    if(route==='fan'&&k===4&&!c.done&&!c.lines.length&&!c.officeHeard){
+      c.officeHeard=true;
+      if(s.palaceOffice&&!s.palaceOffice.suspended){
+        s.palaceOffice.suspended=true;
+        chronicleAdd('御前重议份例分工，核查钥匙暂收。');
+      }
+    }
     const prepared=chapterContinuity(s,ctx,d);
     Object.assign(ctx,prepared);
     review(s,ctx,c.lines);
@@ -592,9 +600,10 @@ const DestinyScenes=(()=>{
       const f=(s.factions||[]).find(x=>!x.player&&!x.defunct&&x.leader===cast.opponent&&!mlFanOwnFactions(s).includes(x));
       if(f)f.supplyChannelLost=true;
       (ml.fanScroll??={}).facts??={};
-      ml.fanScroll.facts.removedChannel=true;
+      if(f)ml.fanScroll.facts.removedChannel=true;
       ml.fanScroll.facts.storyPurge=true;
     }
+    if(route==='fan'&&k===4&&c.proof.at(-1)?.answer!=='accept')return false;
     if(route==='fan'&&k===4)s.palaceOffice={...(s.palaceOffice||{}),name:'份例核查',suspended:false};
     if(route==='fan'&&k===5){
       if(!s.palaceOffice||s.palaceOffice.suspended)return false;

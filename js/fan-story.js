@@ -371,6 +371,7 @@ const FanScroll=(()=>{
         if(s.world)s.world.heirs=heirSummary(s);
         f.noPrivateVisit='';
         s.palaceOffice.delegated=true;
+        s.palaceOffice.staffing='御前裁定';
         adjust(s,'皇帝',-5);
         recap='你领'+h.name+'回宫抚养，仍掌份例核查，日常差事则交还御前裁定。皇上把名帖收了回去，叫人明日把孩子的书搬来。';
       }else if(choiceId==='imperial'){

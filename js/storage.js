@@ -290,7 +290,7 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
-      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&s.npcs[row.who]&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
     }
   }

@@ -456,11 +456,57 @@ const UI={
       }).join('')+`</div><div class="sheet-note">现有银两 ${silver} 两。</div>
       <button type="button" class="itemrow" onclick="UI.goSheet('陈设住处')"><span>陈设住处</span><span class="go">›</span></button>`;
   },
+  gongAuthorityHtml(){
+    const j=feastJob(),last=state.feastOffice?.last,mode=auditAuthority(),cases=officeSupplyCases();
+    const fest=festivalOf(state.time),attended=state.lastFestSerial===xunSerial(state.time);
+    const held=j?.host||feastHolder();
+    const duty=j?feastName(j.host)+'承办 · '+(j.lead?feastName(j.lead)+'核签':'主事待定')+' · '+j.seats:
+      last?.offer?'可留任或交还':held===FEAST_ME?'可定主副手与侧席':held===FEAST_OFFICE?(attended?'本席已散':'节宴当旬可受托办一席'):'由主管定席，你可照常赴宴';
+    const old=state.mainLine?.destinyBook?.chapters?.[2]?.facts;
+    const revoked=state.mainLine?.id==='fan'&&(old?.recommendation||state.mainLine.fanScroll?.facts?.removedChannel);
+    return `<section class="sec"><h2 class="sec-cap">掌宴 · ${esc(feastName(held))}</h2>
+      <p class="sheet-note">${esc(duty)}</p>
+      ${last?`<div class="sheet-note">上回${esc(last.name)}由${esc(feastName(last.host))}承办。${esc(last.result)}</div>`:''}
+      ${courtIntelRows().filter(canReviewSeats).map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)"><span>${esc(r.title)}</span><span>问责 ›</span></button>`).join('')}
+      ${fest?`<button class="itemrow" onclick="Game.openFestival()"><span>${esc(fest.name)}</span><span class="go">${attended?'查看':'赴宴'} ›</span></button>`:''}</section>
+      <section class="sec"><h2 class="sec-cap">份例核查 · ${mode?'主控':state.palaceOffice?'暂扣':'内务府'}</h2>
+      <p class="sheet-note">${mode?esc(mode)+'。可调副册、传经手人，三证齐全后可呈御前。'+(mode==='自行裁定'?'也可公开复核。':'用人须依分工，不能独自撤差。'):(state.palaceOffice?.suspended&&officeUnderReview()?'绘卷中重议分工，可回第四章续谈。':'可循线自查，到案前自辩。')}</p>
+      ${revoked?`<p class="sheet-note">${esc(old?.recommendation?.text||'旧荐帖已撤。')}</p>`:''}
+      ${cases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例案</span><span class="go">${esc(supplyCaseProgress(sc,xunSerial(state.time)).stage)} ›</span></button>`).join('')||'<p class="sheet-note">眼下没有待查的份例案。</p>'}
+      ${state.officeAudit?.status==='waiting'?'<p class="sheet-note">内务府尚有一笔复核待听回话。</p>':''}</section>`;
+  },
+  feastControls(){
+    const serial=xunSerial(state.time),j=feastJob(),last=state.feastOffice?.last;
+    const btn=(act,label,id='')=>`<button class="itemrow" data-id="${escAttr(id)}" onclick="Game.arrangeFeast(${serial},'${act}',this.dataset.id)" ${phase==='FOCUS_SELECT'&&!courtDetained(state)?'':'disabled'}><span>${esc(label)}</span><span class="go">›</span></button>`;
+    const note=t=>`<p class="sheet-note">${esc(t)}</p>`;
+    if(last?.serial===serial)return note(last.result)+(last.offer?btn('keep','留任掌宴')+btn('return','交还尚仪局'):note('掌宴归'+feastName(last.owner)));
+    if(state.lastFestSerial===serial){
+      if(!j)return '';
+      return phase==='FOCUS_SELECT'&&!sceneCtx?`<button class="itemrow" onclick="Game.finishAttendedFeast(${serial})">已入席 · 散席论功</button>`:note('已入席，散席结算。');
+    }
+    if(!j){
+      const holder=feastHolder();
+      if(holder!==FEAST_OFFICE&&holder!==FEAST_ME)return note(feastName(holder)+'留任，女史照原单引座。');
+      return (holder===FEAST_ME?note('上回办得妥当，尚仪局送来新席单。'):
+        note('尚仪局掌事奉召复点祭器，赶不上排席。她把一席的差帖送到你宫中，只托你核签引座。'))+
+        btn('take',holder===FEAST_ME?'安排本席':'暂领这一席')+btn('pass','辞差 · 由尚仪局另派');
+    }
+    const facts=note(feastName(j.host)+'承办 · '+j.seats)+
+      note('主事核签引座 · '+(j.lead?feastName(j.lead)+'已应承':'待定')+'。副手守侧席补位 · '+(j.second?feastName(j.second)+'已应承':'未设')+'。');
+    if(j.host!==FEAST_ME)return facts;
+    const candidate=(id,name)=>j.refused.includes(id)?note(name+'已辞差'):
+      id===j.lead||id===j.second?'':btn('lead','请'+name+'主事',id)+(j.lead?btn('second','请'+name+'作副手',id):'');
+    return facts+(j.reply?note(j.reply):'')+note('席单有两位同姓。熟手能辨签，新手若漏引，须留侧席并有副手接应。荐错了人，你也要担责。')+
+      btn(j.seats==='依原席单'?'reserve':'standard',j.seats==='依原席单'?'另备侧席':'照原席单')+
+      (j.second?btn('dismiss','撤下副手'):'')+candidate(FEAST_CLERK,'原掌席女史（熟手）')+
+      feastCandidates().map(c=>candidate(c.id,feastName(c.id)+'（'+(c.ally?'同系 · ':c.patron?feastName(c.patron)+'门下 · ':'')+(c.skilled?'熟手':'新手')+'）')).join('');
+  },
   gongFestivalHtml(fest){
     const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
     return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
       <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
       ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
+      ${this.feastControls()}
     </section>`;
   },
   sheetGongwu(){
@@ -473,9 +519,10 @@ const UI={
       :gongPane==='宫人'?this.gongServantHtml()
       :gongPane==='承宠'?this.nightIntentHtml()
       :gongPane==='邀请'?this.inviteHtml()
+      :gongPane==='宫权'?this.gongAuthorityHtml()
       :gongPane==='宴席'?this.gongFestivalHtml(fest)
       :this.sheetFocus();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('宫人','宫人')}${tab('邀请','邀请')}${tab('宫权','宫权')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -695,6 +742,7 @@ const UI={
       ${row('传令存根',c.order?'已核实 · '+dispName(sc.who):c.orderDue!=null?(ready?'已送到':serialTimeText(c.orderDue)+'送到'):'待调取')}
       ${row('对证',hearing?'本旬可办':serialTimeText(sc.fireAt)+'起')}</div>
       <div class="sec"><div class="sec-cap">下一步做法</div><div class="sheet-note">${esc(next)}</div>
+      ${Object.entries(officeEvidenceActions(sc)).map(([a,t])=>button(a,t)).join('')}
       ${!c.ledger?button('ledger',c.lead?'取库房副册':`查库房副册 · ${cost} 精力`,c.lead||enough):''}
       ${leads&&state.familyHouse?.lead?button('family','按家书中的线索查副册'):''}
       ${leads&&state.protagonist.maids?.length?button('maid',`吩咐宫女打听 · ${MAID_TALK_COST} 精力`,state.energy>=MAID_TALK_COST):''}
@@ -902,7 +950,7 @@ const UI={
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const doingPend=activePending.map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
       (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
-      x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
+      feastDutyPending(x)?'席上验收':x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -964,6 +1012,7 @@ const UI={
     }).join('');
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
       <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>
+      ${r.seatRuling?`<p class="sheet-note">${esc(r.seatRuling)}</p>`:canReviewSeats(r)?`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.ruleOnSeats(this.dataset.id)">复原席签 · 撤经手资格</button>`:''}
       ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
   },
   gongLeveragesHtml(){
@@ -1032,6 +1081,7 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    if(feastDutyPending(item))return back+`<div class="sec"><div class="sec-cap">${esc(item.t)}</div><p class="sheet-note">宫务 · 宴席，散席时核验。</p></div>`;
     if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">按日程行礼</div></div>
       <div class="sec"><div class="sec-cap">礼仪日程</div><div class="sheet-note">${esc(item.work?.note||'')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.work?.next||'')}</div></div>
@@ -2033,7 +2083,7 @@ const UI={
   sheetOfficeAudit(key){
     const office=state.palaceOffice;
     if(!office||office.suspended)return `<div class="sec"><div class="sec-cap">份例核查权</div>
-      <p class="sheet-note">${office?(state.mainLine?.fanScroll?.chapters?.[4]?.terms==='heard'&&!state.mainLine.fanScroll.chapters[4].done?'核查权暂扣，可回绘卷看这一折。':'核查权暂扣，须先处理份例案。'):'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
+      <p class="sheet-note">${office?(officeUnderReview()?'核查权暂扣，可回绘卷看这一折。':'核查权暂扣，须先处理份例案。'):'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
     const audit=state.officeAudit,now=xunSerial(state.time);
     const open=phase==='FOCUS_SELECT'&&!disguiseActive(state);
     if(audit?.status==='waiting'){
