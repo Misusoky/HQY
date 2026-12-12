@@ -1733,3 +1733,20 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .butterfly-review{background:color-mix(in srgb,var(--emphasis) 7%,var(--card));border-inline-start:2px solid var(--emphasis);margin-top:8px;padding:8px 10px;font:12px/1.45 var(--sans)}
 #butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
 #butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
+
+/* 绘卷：页次与正文随同一张纸页切换，局内动效沿用原生弹窗。 */
+.fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}
+.fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.fan-scroll-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin:4px 0 15px}
+.fan-scroll-stage{text-align:center;font-size:13px;color:var(--ink-soft);padding:5px 0;white-space:nowrap}
+.fan-scroll-stage[aria-current="step"]{color:var(--emphasis);border-bottom:1px solid currentColor}
+.fan-scroll-heading{margin:8px 0 10px;color:var(--emphasis);font-size:17px}
+.fan-scroll-prose{white-space:pre-line;line-height:1.85}
+.fan-scroll-options{display:grid;gap:7px;margin-top:12px}
+.fan-scroll-options .btn{white-space:normal;line-height:1.5}
+.fan-scroll-progress{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--emphasis)}
+.fan-scroll-progress>span,.fan-scroll-stage small{color:var(--ink-soft);font:11px/1.4 var(--sans)}
+.fan-scroll-stage small{display:block;margin-top:2px}
+.fan-scroll-requirements{font-size:13px;margin:0 0 10px;color:var(--ink-soft)}
+.fan-scroll-requirements>summary{cursor:pointer}
+.fan-scroll-req{padding:4px 8px}

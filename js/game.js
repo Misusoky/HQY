@@ -572,7 +572,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
+    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -1684,6 +1684,7 @@ const Game={
   enterMain(skipNotices=false){
     this._clearPalaceNewsDisplay();
     if(typeof ButterflyGuide!=='undefined'&&$('#butterflyDialog')?.open)ButterflyGuide.close();
+    if(typeof FanScrollUI!=='undefined'&&$('#fanScrollDialog')?.open)FanScrollUI.close();
     UI.hideBusy();
     ['errModal','incidentModal','restModal','actModal','promoteModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].forEach(id=>{
       const el=document.getElementById(id);if(el)el.classList.remove('on');
@@ -2923,6 +2924,7 @@ const Game={
   finishFanMilestone(){
     const ml=state?.mainLine;
     if(phase!=='FOCUS_SELECT'||ml?.id!=='fan'||ml.finished)return;
+    if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')return FanScrollUI.open();
     const check=mlStageCheck(state,ml);
     if(!check?.all)return;
     if(ml.stage===5&&!check.beatDone){

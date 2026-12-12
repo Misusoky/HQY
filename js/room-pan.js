@@ -5,21 +5,27 @@ const RoomPan=(()=>{
   const bedPoints={suju:[.873,.677],qingling:[.879,.665],bisha:[.856,.644],xuanlu:[.863,.643],zhuwei:[.857,.644],zixiao:[.874,.651]};
   // 朱蝶停在花枝边；每张长景都用原画坐标，而不是屏幕坐标。
   const butterflyPoints={suju:[.575,.377],qingling:[.625,.370],bisha:[.622,.368],xuanlu:[.645,.270],zhuwei:[.617,.376],zixiao:[.600,.376]};
-  // 紫绡：花盆底与顶叶都按同一张画的坐标投影，滑动时一起移动。
+  // 各住处的盆底分别锚在床旁墙脚，蝶影共用叶尖坐标。
+  const plantPoints={
+    suju:[.648,.673,.131],qingling:[.631,.666,.131],bisha:[.644,.627,.114],
+    xuanlu:[.642,.665,.131],zhuwei:[.638,.666,.131],zixiao:[.643,.708,.134]
+  };
   function projectPlant(room,w,h,ratio=1){
-    if(room!=='zixiao')return null;
-    const width=w*.134,height=width*2;
-    const x=w*.643-width*.44,y=h-(w/ratio)*(1-.708)-height*.975;
+    const profile=Object.hasOwn(plantPoints,room)?plantPoints[room]:null;
+    if(!profile)return null;
+    const [atX,ground,scale]=profile;
+    const width=w*scale,height=width*2;
+    const x=w*atX-width*.44,y=h-(w/ratio)*(1-ground)-height*.975;
     return {x,y,width,perchX:x+width*.78,perchY:y+height*.064};
   }
-  const layoutPoints={hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
+  const layoutPoints={hsScroll:[.646,.545],hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
     suju:{hsSkills:[.55,.652],hsMeal:[.537,.837],hsIntrigue:[.073,.70]},
-    qingling:{hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
+    qingling:{hsScroll:[.640,.545],hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
     bisha:{hsSkills:[.558,.641],hsMeal:[.560,.824],hsIntrigue:[.073,.71]},
     xuanlu:{hsSkills:[.534,.683],hsMeal:[.532,.846],hsIntrigue:[.073,.71]},
     zhuwei:{hsSkills:[.515,.671],hsMeal:[.487,.856],hsIntrigue:[.073,.71]},
-    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
+    zixiao:{hsScroll:[.692,.559],hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
     if(key==='hsButterfly'){

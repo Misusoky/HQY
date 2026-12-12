@@ -57,8 +57,8 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
 test('蝶影停在各长景的花枝旁，碧纱的落点与草图接近，按钮没有字牌',()=>{
   const project=run('RoomPan.projectProp');
   const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
-  assert.ok(x>=900*.60&&x<=900*.65);
-  assert.ok(y>=844*.35&&y<=844*.39);
+  assert.ok(x>=900*.60&&x<=900*.70);
+  assert.ok(y>=844*.35&&y<=844*.43);
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     const p=project(room,'hsButterfly',900,390,844,1.11);
     assert.ok(p.x>450&&p.x<700&&p.y>180&&p.y<400);
@@ -102,7 +102,7 @@ test('紫绡的盆栽和蝶影共用叶尖坐标，多种屏幕尺寸下不漂�
     assert.equal(spot.y,p.perchY);
     assert.ok(p.y<spot.y&&p.x<spot.x&&spot.x<p.x+p.width);
   }
-  assert.equal(plant('bisha',700,780,1.11),null);
+  assert.equal(plant('未知',700,780,1.11),null);
   assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=98/);
 });
 
@@ -112,5 +112,30 @@ test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
     const spot=project('zixiao','hsIntrigue',canvas,w,h,1.11);
     assert.ok(spot.x>=34&&spot.x<canvas*.073);
     assert.ok(spot.y<project('zixiao','hsCraft',canvas,w,h,1.11).y);
+  }
+});
+
+test('青绫房补花，并把绘卷签放在蝶下、琴案右上方',()=>{
+  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
+  for(const [canvas,w,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
+    const p=plant('qingling',canvas,h,1.11);
+    const butterfly=project('qingling','hsButterfly',canvas,w,h,1.11);
+    const scroll=project('qingling','hsScroll',canvas,w,h,1.11);
+    const skills=project('qingling','hsSkills',canvas,w,h,1.11);
+    assert.deepEqual([butterfly.x,butterfly.y],[p.perchX,p.perchY]);
+    assert.ok(scroll.y>butterfly.y&&scroll.y<skills.y&&scroll.x>skills.x);
+    assert.ok(scroll.x-butterfly.x<canvas*.07);
+  }
+  assert.match(source('index.html').toString(),/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
+});
+
+test('六张房图都有花盆；每只蝴蝶都落在本房花枝上',()=>{
+  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
+  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
+    for(const [w,v,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
+      const p=plant(room,w,h,1.11),b=project(room,'hsButterfly',w,v,h,1.11);
+      assert.ok(p.width>0&&p.x>0&&p.x+p.width<w);
+      assert.deepEqual([b.x,b.y],[p.perchX,p.perchY]);
+    }
   }
 });

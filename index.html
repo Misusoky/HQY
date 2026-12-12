@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=98">
+<link rel="stylesheet" href="css/game.css?v=104">
 </head>
 <body>
 
@@ -96,6 +96,7 @@
       <g class="bf-wing bf-right"><path d="M24 23C30 12 42 6 44 10c3 6-3 15-13 15 7 0 8 5 5 8-3 4-10 0-12-8Z"/><path class="bf-vein" d="M40 13c-6 1-11 5-15 10m8 7-8-5"/></g>
       <path class="bf-body" d="M24 27v-9m0 1-3-6m3 6 3-6"/>
     </svg><b class="hs-dot" id="hsButterflyDot" aria-hidden="true" hidden></b></button>
+    <button class="hs" id="hsScroll" data-x="0.68" data-y="0.57" type="button" onclick="FanScrollUI.open()" aria-haspopup="dialog"><i></i><span>绘卷</span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
@@ -252,6 +253,15 @@
     <p>你想起入宫那夜的信。那时你摸着印角的缺口，怕自己一开口，就会叫出一声母亲。</p>
     <p>如今钟响过第二遍，你轻轻叫了一声。殿里没有人应。</p></div>
     <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="ButterflyChronicle.enterEnding('regicide')">循蝶而去</button></div>
+  </div>
+</dialog>
+<dialog id="fanScrollDialog" class="rules-dialog fan-scroll-dialog" aria-labelledby="fanScrollTitle" oncancel="event.preventDefault();FanScrollUI.close()">
+  <div class="rm-card">
+    <div class="rm-title" id="fanScrollTitle" tabindex="-1">绘卷</div>
+    <div class="rm-body fan-scroll-body" id="fanScrollBody"></div>
+    <div class="rm-ops">
+      <button class="btn btn-line" type="button" onclick="FanScrollUI.close()">收起</button>
+    </div>
   </div>
 </dialog>
 <dialog id="butterflyEndConfirm" class="rules-dialog" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
@@ -536,21 +546,23 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=87"></script>
-<script src="js/rules.js?v=103"></script>
+<script src="js/rules.js?v=104"></script>
 <script src="js/storage.js?v=92"></script>
 <script src="js/sfx.js"></script>
-<script src="js/model.js?v=100"></script>
-<script src="js/ui.js?v=102"></script>
+<script src="js/model.js?v=104"></script>
+<script src="js/ui.js?v=104"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
-<script src="js/room-pan.js?v=99"></script>
+<script src="js/room-pan.js?v=104"></script>
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=90"></script>
 <script src="js/butterfly-save-consent.js?v=91"></script>
-<script src="js/butterfly.js?v=103"></script>
+<script src="js/butterfly.js?v=104"></script>
 <script src="js/butterfly-chronicle.js?v=88"></script>
-<script src="js/game.js?v=103"></script>
+<script src="js/fan-story.js?v=104"></script>
+<script src="js/fan-scroll-ui.js?v=104"></script>
+<script src="js/game.js?v=104"></script>
 </body>
 </html>

@@ -742,7 +742,8 @@ const UI={
       const val=plain===numeric?`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`:(plain||`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`);
       return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     }).join(''):'';
-    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(st.beat.text)}</div>`:'';
+    const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
+    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(authored?fanScrollBeatText(ml):st.beat.text)}</div>`:'';
     const steps=def.stages.map((s,i)=>{
       const done=ml.finished||i+1<ml.stage;
       const cur=!ml.finished&&i+1===ml.stage;
@@ -759,7 +760,8 @@ const UI={
     ].filter(Boolean).join('');
     const fanActive=ml.id==='fan'&&!ml.finished;
     const fanSec=fanActive?this.fanDestinySec():'';
-    const fanProgress=fanActive?this.fanDestinyProgress(ml,c):'';
+    const fanProgress=fanActive?(authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
+    const authoredScroll=authored&&ml.finished?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">回看 ›</span></button>':'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
@@ -773,7 +775,7 @@ const UI={
         <div class="destiny-goal">${esc(st.goal)}</div>
         ${reqRows}
         ${beatRow}</div>
-      ${fanProgress}
+      ${fanProgress}${authoredScroll}
       ${this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
         <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
         <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
@@ -828,10 +830,11 @@ const UI={
       '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
     })[r.label]).filter(Boolean);
     const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
-    const canFinish=check?.all&&(check.beatDone||ml.stage===5);
+    const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
+    const canFinish=!authored&&check?.all&&(check.beatDone||ml.stage===5);
     return `<div class="sec"><div class="sec-cap">接下来怎么走</div>
       ${canFinish?`<button class="itemrow" onclick="Game.finishFanMilestone()" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${ml.stage===5&&!check.beatDone?'当众定下宫务':'确认过阶'}</span><span class="go">›</span></button>`:
-        !check?.beatDone&&hint?`<div class="sheet-note">${hint}</div>`:''}
+        !authored&&!check?.beatDone&&hint?`<div class="sheet-note">${hint}</div>`:''}
       ${ready?`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="Game.openSupplyCase(this.dataset.id)"><span>份例案</span><span class="cnt">${esc(supplyCaseProgress(sc,now).stage)}</span><span class="go">查办 ›</span></button>`:
         upcoming!=null?row('份例案',(sc?'':'最早 ')+serialTimeText(upcoming)+'可查'):''}
       ${row('份例核查权',state.palaceOffice?.suspended?'暂扣':state.palaceOffice?'在手':'尚未接掌')}
@@ -2027,7 +2030,7 @@ const UI={
   sheetOfficeAudit(key){
     const office=state.palaceOffice;
     if(!office||office.suspended)return `<div class="sec"><div class="sec-cap">份例核查权</div>
-      <p class="sheet-note">${office?'核查权暂扣，须先处理份例案。':'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
+      <p class="sheet-note">${office?(state.mainLine?.fanScroll?.chapters?.[4]?.terms==='heard'&&!state.mainLine.fanScroll.chapters[4].done?'核查权暂扣，可回绘卷看这一折。':'核查权暂扣，须先处理份例案。'):'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
     const audit=state.officeAudit,now=xunSerial(state.time);
     const open=phase==='FOCUS_SELECT'&&!disguiseActive(state);
     if(audit?.status==='waiting'){
