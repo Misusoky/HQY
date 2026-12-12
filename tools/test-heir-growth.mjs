@@ -21,6 +21,7 @@ function fixture(){
     for(const id of ['林贵人','杨贵人'])state.npcs[id]={known:true,rank:'贵人',arc:'合成',name:id,realName:id+'甲'};
     state.heirs=['阿玉','阿宁'].map(name=>({name,age:6,gender:'皇女',mother:state.protagonist.name,traits:['懂事']}));
     confirm=()=>true;toast=()=>{};syncActionState=()=>{};UI.flashDeltas=UI.updateStatusbar=UI.renderSheet=UI.actResult=()=>{};
+    const scenes=[];UI.heirVisitScene=(name,lines)=>scenes.push({name,lines});
     const child=()=>state.heirs[0],reload=()=>state=normalizeState(JSON.parse(JSON.stringify(state)));
     function prepare(){
       Game.setHeirTeacher(0,'scholar');
@@ -83,3 +84,21 @@ for(const [allow,trait,role,gain] of [[true,'倔强','visitor',2],[false,'倔强
     assert.equal(r('child().mother===state.protagonist.name'),true);
   });
 }
+test('只在有效探望时演一次，幼儿只做动作，长大后按描叶次数回应',()=>{
+  const r=fixture();
+  r('child().age=1;Game.heirVisit(0,"林贵人")');
+  assert.equal(r('scenes.length'),0);
+  r('Game.heirVisit(0);Game.heirVisit(0);reload();Game.heirVisit(0)');
+  assert.equal(r('scenes.length'),1);
+  assert.equal(r('scenes[0].lines.map(l=>l.who).join("/")'),'林贵人/阿玉/林贵人');
+  assert.ok(r('scenes[0].lines[1].act'));
+  assert.equal(r('scenes[0].lines[1].text'),undefined);
+  r('child().age=3;state.turn++;Game.heirVisit(0);state.turn++;Game.heirVisit(0)');
+  assert.match(r('scenes[1].lines[1].text'),/我要这片/);
+  assert.match(r('scenes[2].lines[1].text'),/再教我/);
+  r('state.turn++;child().age=6;child().traits=["倔强"];Game.heirVisit(0)');
+  assert.match(r('scenes[3].lines[1].text'),/自己来/);
+  r('state.turn++;state.npcs.林贵人.dead=true;Game.heirVisit(0)');
+  assert.equal(r('scenes.length'),4);
+  assert.equal(r('child().growth.visits[0].count'),4);
+});

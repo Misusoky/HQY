@@ -590,6 +590,15 @@ const UI={
       ${mine.length?`<div class="setbtns"><button class="btn btn-line" onclick="UI.goSheet('子女')">庭院 · 子女</button></div>`:''}
     </div>`;
   },
+  heirVisitScene(name,lines){
+    const body=$('#actBody'),list=document.createElement('div');
+    list.className='heir-visit';
+    for(const line of lines)list.appendChild(Game.bubbleNode('npc',line.who,'',[line.act&&{act:line.act},line.text&&{text:line.text}]));
+    $('#actTitle').textContent='探望 · '+name;
+    body.replaceChildren(list);
+    body.scrollTop=0;
+    $('#actModal').classList.add('on');
+  },
   heirGrowth(h,i){
     const g=h.growth||{},age=heirAgeOf(h,state.turn),visitor=heirVisitor(h);
     const stage=age<3?'襁褓与学步':age<6?'幼年':'渐有主见';

@@ -2252,7 +2252,7 @@ const Game={
     const h=state.heirs?.[i];
     if(phase!=='FOCUS_SELECT'||!heirCanLearn(h))return;
     const g=h.growth??{};
-    let text;
+    let text,visit;
     if(who!==undefined){
       if(who){
         if(!heirContacts(h).includes(who)||who===heirVisitor(h))return;
@@ -2274,14 +2274,14 @@ const Game={
       v.count++;
       const age=heirAgeOf(h,state.turn);
       if(age>=3)v.drawings=(v.drawings||0)+1;
-      text=id+'来探望。'+(age<3?'窗前树影晃动，孩子伸手去抓。':
-        v.drawings===1?'两人照着落叶描画，孩子挑了一片金黄的叶子。「我要这片！」':
-        '孩子捧来新拾的叶子。「再教我描一回，好吗？」');
+      visit=heirVisitScene(h,v,age);
+      text=id+'来探望。'+visit.note;
     }
     h.growth=g;
     heirRecord(h,text);
     syncActionState();
     UI.renderSheet('子女详情');
+    if(visit)UI.heirVisitScene(h.name,visit.lines);
   },
   heirLeaf(i,allow){
     const h=state.heirs?.[i];
@@ -3459,6 +3459,7 @@ const Game={
   dismissRest(){UI.hideRestTip();this.wake()},
   closeActResult(){
     $('#actModal').classList.remove('on');
+    if($('#actBody').firstElementChild?.classList.contains('heir-visit'))return; // 探望仍留在子女详情，不走旬务收场
     if((state.energy??0)<0){this.collapse();return}
     if(cityTripActive(state)){phase='FOCUS_SELECT';this.openCity();return}
     if(this._placeCloseAfterResult)this.leavePlace();
@@ -3824,8 +3825,7 @@ const Game={
     const s=t.split(/(?<=[。！？])/);
     return s.slice(-3).join('').slice(-220)||t.slice(-220);
   },
-  bubble(side,name,text,segs){ // side: npc 对方(左,头像+姓名) / me 主控(右) / narr 旁白(独立气泡) / sys 系统提示；segs=[{text}|{act}] 时 act 以（）并入气泡
-    const body=$('#chatBody');
+  bubbleNode(side,name,text,segs){
     const wrap=document.createElement('div');
     const b=document.createElement('div');
     b.className='bubble '+side;
@@ -3853,6 +3853,11 @@ const Game={
     }else{
       wrap.className='msg '+side;wrap.appendChild(b);
     }
+    return wrap;
+  },
+  bubble(side,name,text,segs){ // side: npc 对方(左,头像+姓名) / me 主控(右) / narr 旁白(独立气泡) / sys 系统提示；segs=[{text}|{act}] 时 act 以（）并入气泡
+    const body=$('#chatBody');
+    const wrap=this.bubbleNode(side,name,text,segs);
     body.appendChild(wrap);
     if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation){
       const speech=Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text];

@@ -6164,6 +6164,28 @@ function heirLesson(h,kind){
     heirRecord(h,h.teacher.name+'授课 · '+h.teacher.label);
   }
 }
+// 本地小戏与来往摘要共用本次探望的事实，不向通用剧情提交回合。
+function heirVisitScene(h,v,age){
+  const play=(note,opening,reply,answer)=>({note,lines:[
+    {who:v.who,text:opening},{who:h.name,...reply},{who:v.who,text:answer}
+  ]});
+  if(age<3)return v.count%2
+    ?play('窗前树影晃动，孩子伸手去抓。','瞧，谁的小手爬到帐子上了？',
+      {act:'伸手去够帐上的树影，指头一合，又松开了'},'差一点儿。咱们等风来，再捉一回。')
+    :play('孩子攥住来客的衣袖，听她轻轻哼歌。','我轻轻地唱，你听听。',
+      {act:'攥住她的袖角，听得眼睛都眯了起来'},'好，我再唱一遍。');
+  if(v.drawings===1)return play('两人照着落叶描画，孩子挑了一片金黄的叶子。','一片金黄，一片青。想描哪片？',
+    {act:'挑出金黄的那片',text:'我要这片！'},'好。你按住叶柄，我沿着边儿走一笔。');
+  if(v.drawings===2)return play('孩子捧来新拾的叶子，请她再教一回。','今儿怎么把纸笔都摆好了？',
+    {act:'捧出一片新拾的叶子',text:'再教我描一回，好吗？'},'这回你来下笔，我替你按住它。');
+  if(age>=6&&h.traits?.includes('倔强'))return play('孩子坚持自己描完了叶尖。','叶尖这儿弯得急，要我帮忙吗？',
+    {text:'让我自己来。描歪了，我就再试一次。'},'好，我只替你压着纸角。瞧，这一笔就稳了。');
+  return v.drawings%2
+    ?play('孩子把叶子翻过来，学着描叶脉。','翻过来摸摸，像不像一条条小路？',
+      {text:'这条通到哪儿呀？'},'咱们拿笔顺着它走，走到叶尖看看。')
+    :play('两人把虫蛀的小洞也画进了叶子里。','这片叶子缺了个小圆口，换一片吗？',
+      {text:'不换！这是小虫子的窗。'},'那就把小窗也画上，给它留着。');
+}
 function heirLeafReady(h){
   return !h.growth?.leaf&&heirAgeOf(h,state.turn)>=6&&h.teacher?.kind==='scholar'&&
     h.growth?.lessons>0&&heirVisitor(h)&&h.growth.visits?.some(v=>v.who===h.growth.visitor&&
