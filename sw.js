@@ -1,12 +1,12 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-105';
+const VERSION = 'hqy-106';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './css/game.css?v=105',
+  './css/game.css?v=106',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=87',
   './js/rules.js?v=104',
@@ -32,7 +32,7 @@ const ASSETS = [
   './assets/ui/kitchen/ingredients.webp',
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
-  './assets/fonts/map-brush-labels.ttf?v=2',
+  './assets/fonts/map-brush-labels.ttf?v=3',
   './assets/ui/cover.jpg',
   './assets/ui/bottom-tab-marks.webp?v=78',
   './assets/ui/start-path-background.png',

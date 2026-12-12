@@ -26,3 +26,9 @@ test('新版菜单样式与离线缓存一致',()=>{
   assert.ok(version);
   assert.ok(read('sw.js').includes("'./"+version+"'"));
 });
+
+test('自动聚焦静态标题时不画框，交互控件保留键盘焦点',()=>{
+  assert.match(css,/\.menu-gauze > \.rm-card > \.rm-title\[tabindex="-1"\]:focus\{outline:none\}/);
+  assert.match(css,/:is\(button,input,textarea,select,summary\):focus-visible\{outline:2px solid var\(--cinnabar\)/);
+  for(const id of ['fanScrollTitle','butterflyTitle'])assert.match(tag(id),/tabindex="-1"/,id);
+});

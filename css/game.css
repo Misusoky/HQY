@@ -9,7 +9,7 @@
 }
 @font-face{
   font-family:"HQY Map Brush";
-  src:url("../assets/fonts/map-brush-labels.ttf?v=2") format("truetype"); /* Ma Shan Zheng，仅收住处热区及地图地名 */
+  src:url("../assets/fonts/map-brush-labels.ttf?v=3") format("truetype"); /* Ma Shan Zheng，仅收住处热区及地图地名 */
   font-weight:400;font-style:normal;font-display:swap;
 }
 /* ============================================================
@@ -382,6 +382,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 #sheet.menu-gauze .sheet-head,.menu-gauze > .rm-card .rm-title{
   border-bottom-color:var(--gauze-line);
 }
+/* 静态标题接收开窗焦点供读屏定位，不显示浏览器焦点框；按钮与输入框的焦点样式不变。 */
+.menu-gauze > .rm-card > .rm-title[tabindex="-1"]:focus{outline:none}
+
 #sheet .sheet-body > .sheet-split > .sheet-snav{
   position:relative;
   background:var(--gauze-seam) right top/1px 100% no-repeat;
