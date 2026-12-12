@@ -1870,6 +1870,73 @@ function tickPlayerIllness(s=state,exhausted=false,roll=Math.random){
   return drop;
 }
 function courtCrisisActive(s=state){const c=s?.courtCrisis?.active;return c&&Object.hasOwn(COURT_CRISIS_TYPES,c.kind)?c:null}
+const SERVANT_MOVEMENT_COST=5,SERVANT_MOVEMENT_LOSS=3;
+function servantMovementNote(row,kind,text,s=state){
+  if(s!==state||!row?.id)return;
+  const meta=s.servantMeta??={},rows=meta.movements??=[];
+  const turn=Number(s.turn)||0;
+  if(!rows.some(x=>x.id===row.id&&x.kind===kind&&x.turn===turn&&x.text===text))
+    rows.push({id:row.id,kind,text,turn,date:fmtTime()});
+}
+function servantMovementRows(id,s=state){
+  const rows=(s?.servantMeta?.movements||[]).filter(x=>x.id===id);
+  const mole=servantOf(id,s)?.mole;
+  if(mole&&!rows.some(x=>x.kind==='收买'))return [
+    {kind:'收买',text:'旧档已有记录：'+(s.npcs?.[mole.who]?.name||mole.who)+'收买了此人。',turn:mole.since},...rows
+  ];
+  return rows;
+}
+function courtInsiderFor(actor,s=state,id=null){
+  if(s!==state||!actor)return null;
+  const faction=supplyFaction(s,actor);
+  return servantRows(s).find(({id:key,sv})=>{
+    const who=sv.mole?.who;
+    return (!id||key===id)&&who&&!sv.mole.known&&!sv.mole.exposed&&
+      !npcStoryExit(s,key)&&!npcStoryExit(s,who)&&Number(s.turn)>Number(sv.mole.since??-1)&&
+      (sameNpcName(who,actor)||!!(faction&&supplyFaction(s,who)===faction));
+  })||null;
+}
+function courtCrisisChecks(c){
+  const steps=COURT_CRISIS_TYPES[c.kind].checks;
+  if(c.insiderMove==='stolen')return [
+    ['寻回证物',8,'值夜人说有人拿走了原信，但誊下的副本仍在。太医与中宫存档相验，副本可作证。'],steps[1]
+  ];
+  if(c.insiderMove==='planted')return [
+    steps[0],['问经手人',8,'经手人当面改口：那件新证物不是从你这里领出的，送来的人却硬要她记在你的名下。']
+  ];
+  return steps;
+}
+function courtCrisisInsiderMove(c,s){
+  if(!c.insider||c.insiderMove)return;
+  const mole=courtInsiderFor(c.actor,s,c.insider);
+  if(!mole)return;
+  const guard=c.kind==='charge'?['耳报铃','藏锋匣'].find(x=>guardOn(x,s)):guardOn('耳报铃',s)?'耳报铃':'';
+  if(guard&&guardSpend(guard,s)){
+    c.insiderMove='blocked';
+    if(guard==='耳报铃'){mole.sv.mole.known=true;mole.sv.mole.exposed=true;}
+    const text=guard==='耳报铃'?(mole.n.name||mole.id)+'被值夜的人认了出来。耳报铃已耗去一件，内应没得手。':
+      '藏锋匣护住了原证，送来的可疑物件也没混进卷宗。藏锋匣已耗去一件。';
+    c.insiderNotice=text;
+    servantMovementNote(mole,'未得手',text,s);
+    npcLifeIssue('本宫','暗流/重案内应',text);
+    return;
+  }
+  if(c.kind==='harm'){
+    c.insiderMove='harm'; // 改走实质气血结算；真正发作或拦下后才写结果。
+    return;
+  }
+  if(c.evidence.includes(0)){
+    c.evidence=c.evidence.filter(i=>i!==0);
+    c.insiderMove='stolen';
+    c.insiderNotice='准备呈交的原信不见了，须重新找到可以对证的副本。';
+  }else{
+    c.insiderMove='planted';
+    c.insiderNotice='中宫又收到一件所谓证物，记录却写作从你殿里送出。须追查经手的人。';
+    c.evidence=c.evidence.filter(i=>i!==1);
+  }
+  servantMovementNote(mole,c.insiderMove==='stolen'?'偷证物':'栽赃',c.insiderMove==='stolen'?'为「一封无主的信」取走主控已经查到的原信。':'为「一封无主的信」将伪证塞进案卷。',s);
+  npcLifeIssue('本宫','暗流/重案内应',c.insiderNotice);
+}
 function courtCrisisEffect(s=state){const e=s?.courtCrisis?.effect;return e&&Number(s.turn)<e.until?e:null}
 function courtDetained(s=state){return courtCrisisEffect(s)?.kind==='charge'}
 function courtCrisisAftermath(s=state){
@@ -1898,12 +1965,12 @@ function courtCrisisRival(s,eligible=()=>true){
   }).filter(x=>x&&eligible(x)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))[0];
 }
 function finishCourtCrisis(s,result){
-  const c=courtCrisisActive(s);if(s!==state||!c||!['win','yield','lose','ward','dropped'].includes(result))return null;
+  const c=courtCrisisActive(s);if(s!==state||!c||!['win','yield','lose','ward','dropped','intercepted'].includes(result))return null;
   const turn=Number(s.turn)||0,d=COURT_CRISIS_TYPES[c.kind],book=s.courtCrisis,changes=[];
   const ward=result==='ward'&&!c.struck&&c.kind==='harm'?poisonGuard(s):null;
   if(result==='ward'&&(!ward||!guardSpend(ward,s)))return null;
   let text=result==='win'?(c.struck?'医札和证词终于合到一处，案子查明了；已伤的气血还需慢慢调养。':d.won):result==='ward'?ward+'示警，宫人当即叫停这次安排。此物已耗去一件。':
-    result==='dropped'?'原先起事的人已退出宫中往来，此案未能发作。':'';
+    result==='dropped'?'原先起事的人已退出宫中往来，此案未能发作。':result==='intercepted'?'内应被拦下，暗害没有得手。':'';
   if(result==='lose'||result==='yield'){
     const full=result==='lose',span=full?2:1;
     if(c.kind==='charge'){
@@ -1924,6 +1991,13 @@ function finishCourtCrisis(s,result){
     }
   }
   if(result==='win'){
+    if(['planted','stolen','harm'].includes(c.insiderMove)){
+      const mole=courtInsiderFor(c.actor,s,c.insider);
+      if(mole){
+        mole.sv.mole.known=true;mole.sv.mole.exposed=true;
+        text+=' 经手的内应是'+(mole.n.name||mole.id)+'。';
+      }
+    }
     const n=s.npcs?.[c.actor];
     if(n){
       const before=npcFearOf(n,c.actor);
@@ -1936,7 +2010,9 @@ function finishCourtCrisis(s,result){
   if(c.struck&&result!=='lose'&&result!=='yield'&&s.protagonist.health==='暗伤休养')s.protagonist.health=c.priorHealth||'康健';
   if(ward)changes.push(ward+' −1');
   if(c.causeKey)(book.usedCauses??={})[c.causeKey]=true;
-  delete book.active;book.last={kind:c.kind,actor:c.actor,turn,result,text,changes};
+  const archive=book.caseHistory??=(book.last?[book.last]:[]);
+  delete book.active;book.last={kind:c.kind,actor:c.actor,turn,date:fmtTime(),result,text,changes,insider:c.insiderMove&&c.insider||null};
+  archive.push(book.last);
   (book.completedKinds??={})[c.kind]=true;
   npcLifeIssue('本宫','暗流/重案结局',text+(changes.length?' '+changes.join('；')+'。':''));
   return {text,changes};
@@ -1959,11 +2035,18 @@ function courtCrisisTick(s=state){
     if(turn>=inPlay.deadline)return finishCourtCrisis(s,inPlay.kind==='harm'&&!inPlay.struck&&poisonGuard(s)?'ward':'lose');
     if(turn>=inPlay.hearing&&!inPlay.heard){
       inPlay.heard=true;
-      if(inPlay.kind==='harm'&&inPlay.direct){
-        if(poisonGuard(s))return finishCourtCrisis(s,'ward');
+      courtCrisisInsiderMove(inPlay,s);
+      if(inPlay.kind==='harm'&&inPlay.insiderMove==='blocked')return finishCourtCrisis(s,'intercepted');
+      if(inPlay.kind==='harm'&&(inPlay.insiderMove==='harm'||inPlay.direct)){
+        const insider=inPlay.insiderMove==='harm'?courtInsiderFor(inPlay.actor,s,inPlay.insider):null;
+        if(poisonGuard(s)){
+          if(insider)servantMovementNote(insider,'未得手','参与「忽来的病兆」，被护身物挡下。',s);
+          return finishCourtCrisis(s,'ward');
+        }
         inPlay.priorHealth=s.protagonist.health||'康健';
         inPlay.struck=playerVitalityLoss(s,6);
         if(inPlay.struck){
+          if(insider)servantMovementNote(insider,'协助暗害','参与「忽来的病兆」，主控因此损失 '+inPlay.struck+' 点气血。',s);
           s.protagonist.health='暗伤休养';
           npcLifeIssue('本宫','暗流/重案发作','你醒来便觉得不对，太医说这不是时病。气血 −'+inPlay.struck+'。可在「宫务 → 行事」请医止损或查证。');
           return;
@@ -1987,12 +2070,12 @@ function courtCrisisTick(s=state){
   const causeKey=keyFor(host);
   const c=book.active={kind,actor:host.id,cause:host.cause,started:turn,hearing:turn+1,deadline:turn+2,evidence:[],
     ...(kind==='harm'?{causeKey,direct:turn%2===0}:{})};
+  const mole=courtInsiderFor(host.id,s);if(mole)c.insider=mole.id;
   npcLifeIssue('本宫','暗流/重案征兆',COURT_CRISIS_TYPES[kind].warning+' 可从「宫务 → 行事」查看期限。');
   return c;
 }
 function actCourtCrisis(s,action){
   const c=courtCrisisActive(s);if(s!==state||!c||s.turn>=c.deadline)return null;
-  const d=COURT_CRISIS_TYPES[c.kind];
   if(action==='answer'&&c.evidence.length>=2)return finishCourtCrisis(s,'win');
   if(action==='yield'&&c.evidence.length===1&&s.turn>=c.hearing)return finishCourtCrisis(s,'yield');
   if(action==='ward'&&c.kind==='harm'&&!c.struck&&poisonGuard(s))return finishCourtCrisis(s,'ward');
@@ -2000,7 +2083,7 @@ function actCourtCrisis(s,action){
     s.energy-=8;c.tended=true;
     return {text:'太医先留下照看，病势没有再往下沉。先前伤的气血还得慢慢养。',changes:['精力 −8']};
   }
-  const i=action==='check0'?0:action==='check1'?1:-1,row=d.checks[i];
+  const i=action==='check0'?0:action==='check1'?1:-1,row=courtCrisisChecks(c)[i];
   if(!row||c.evidence.includes(i)||(s.energy||0)<row[1])return null;
   s.energy-=row[1];c.evidence.push(i);
   return {text:row[2],changes:['精力 −'+row[1]]};
@@ -2045,14 +2128,9 @@ function spawnScheme(s,who,method){
   const sc={id:`sc-${now}-${(s.schemes||[]).length}`,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
     severity:schemeSeverity(s,who),stage:'布子',start:now,clueAt,fireAt,firedTurn:null,clueShown:false,
     exposed:false,done:false,result:'',clues:m.clues.slice(),note:'尚未显形'};
-  { // 宫里有内应：这一桩更重，也更容易被别宫的手伸进来
-    const ins=s.servantMeta&&s.servantMeta.insider;
-    const sv=ins&&s.npcs&&s.npcs[ins]&&s.npcs[ins].servant;
-    if(sv&&sv.mole&&sv.mole.who&&!sv.mole.known&&!sv.mole.exposed){
-      sc.insider=ins;
-      sc.severity=Math.min(3,(Number(sc.severity)||1)+1);
-      s.servantMeta.insider='';
-    }
+  if(['medicine','frame'].includes(m.id)){
+    const mole=courtInsiderFor(who,s);
+    if(mole){sc.insider=mole.id;sc.severity=Math.min(3,sc.severity+1);}
   }
   if(!Array.isArray(s.schemes))s.schemes=[];
   s.schemes.push(sc);
@@ -4820,10 +4898,14 @@ function npcLifeApplyStep(id,row,fixed){
   const contact=others.includes(row.with)?row.with:'';
   const meeting=observed&&next?npcLifeText(row.meeting,60):'';
   const arc=a.next?a.arc:(a.rev||0)+1;
+  const previous=Array.isArray(a.facts)?a.facts.slice():[];
   n.lifeArc=Object.assign(a,{rev:(a.rev||0)+1,arc,touched:turn,due:turn+Math.max(1,Math.min(3,Math.round(Number(row.wait))||1)),
     topic,goal,steps,next,others,observed,observedTurn:observed?turn:null,meeting:NPC_LIFE_OFFSTAGE.test(meeting)?'':meeting,
     facts:[...(a.facts||[]),fact].slice(-5)});
   if(steps===1)a.fixed=fixed||null;
+  // 旧档仅保留事实文本；从本版起每次真正续写另存日期与当时的内容。
+  const ledger=a.ledger??=previous.map(fact=>({fact}));
+  ledger.push({turn,date:fmtTime(),topic,goal,fact,observed,next,others,meeting:a.meeting,step:steps});
   if(!a.recentTopics?.includes(topic))a.recentTopics=[...(a.recentTopics||[]),topic].slice(-3);
   n.arc=fact;
   if(contact&&['交好','结怨'].includes(row.effect)){
@@ -9104,34 +9186,6 @@ function servantMoleOwner(){
   const cands=palaceConsortIds(state).filter(id=>id!==me&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
   return cands.length?wlPick(cands):'';
 }
-function servantTheftTick(rows,roll=Math.random){
-  const meta=state.servantMeta,turn=Number(state.turn)||0;
-  if(turn<8||turn-(meta.lastTheft?.turn??-99)<6)return;
-  const mark=rows.find(({sv})=>sv.mole&&!sv.mole.known&&!sv.mole.exposed&&
-    !npcStoryExit(state,sv.mole.who)&&turn-Number(sv.mole.since||0)>=2);
-  if(!mark||roll()>=.20)return;
-  const stock=(state.inventory||[]).find(it=>it&&Number(it.count)>0&&!it.durable&&!it.crafted&&!it.cook&&
-    (craftIsMaterialItem(it)||kitchenMetaOf(it.name))&&!/(御赐|信物|禁物)/.test(it.name+' '+(it.note||'')+' '+(it.src||'')));
-  const silver=Math.min(5,Math.max(0,Math.floor(Number(state.protagonist?.silver)||0)));
-  if(!stock&&!silver)return;
-  const name=mark.n.name||mark.id;
-  const ward=['耳报铃','藏锋匣'].find(x=>guardOn(x));
-  let text;
-  if(ward&&guardSpend(ward)){
-    text=ward==='耳报铃'?('夜里铃响，值夜人看见'+name+'正翻你的匣子。东西没少，耳报铃已耗去一件。'):
-      '早起发现妆台的锁被动过，藏锋匣里的东西无缺。藏锋匣已耗去一件。';
-    if(ward==='耳报铃'){mark.sv.mole.known=true;mark.sv.mole.exposed=true;}
-  }else if(stock&&consumeInventoryRef(stock)){
-    text='晨起清点，发现'+stock.name+'少了一份。没有看清是谁动过。';
-  }else if(silver){
-    state.protagonist.silver-=silver;
-    text='晨起清点，发现随手收在匣里的银两少了 '+silver+' 两。没有看清是谁动过。';
-  }
-  if(!text)return;
-  meta.lastTheft={turn,actor:mark.id,ward:ward||null,text};
-  npcLifeIssue('本宫','身边异动/失窃',text);
-  return text;
-}
 function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
   if(!state||!Array.isArray(state.servantIds))return [];
   state.servantMeta=state.servantMeta&&typeof state.servantMeta==='object'?state.servantMeta:{};
@@ -9172,6 +9226,7 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
             continue;
           }
           sv.mole={who:owner,since:state.turn||0,known:false};
+          servantMovementNote({id},'收买',(state.npcs?.[owner]?.name||owner)+'收买了此人。');
           state.servantMeta.insider=id;
           sv.warn=`${id}近来与别宫的人走得近，问起来只说不上来。`;
           notes.push(sv.warn);
@@ -9189,7 +9244,6 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
     const mole=rows.find(r=>r.sv.mole&&!r.sv.mole.known&&!r.sv.mole.exposed);
     if(mole)state.servantMeta.insider=mole.id;
   }
-  servantTheftTick(rows);
   return notes;
 }
 function servantSummary(id,n,s=state){
@@ -9336,11 +9390,11 @@ const SHOP_CATALOG = {
   '藏锋匣': {kind:'durable', mode:'guard', cost:70,
     desc:'夹层小匣，外看是寻常妆匣，内里一格暗层，锁钥精巧。',
     usage:'安置在住处夹墙或妆台暗处（入手即安置妥当），无需也不可「使用」。行囊详情页可「收存」停用。',
-    fx:'启用中挡下一次栽赃或失窃，生效后耗去一件。'},
+    fx:'启用中护住一次证物，或挡下一次栽赃，生效后耗去一件。'},
   '耳报铃': {kind:'durable', mode:'guard', cost:75,
     desc:'黄铜小铃，不响于风，只响于人近。',
     usage:'系在住处窗棂或门轴暗处（入手即启用）。行囊详情页可「收存」停用。',
-    fx:'启用中可拦下一次失窃，或在一次普通暗流发作时先行示警。生效后耗去一件。'},
+    fx:'启用中可拦下一次内应动手，或在一次普通暗流发作时先行示警。生效后耗去一件。'},
   '子嗣缘符': {kind:'durable', mode:'guard', cost:75,
     desc:'朱砂符纸折成的符令，贴身收着，微微发热。',
     usage:'贴身佩戴（入手即启用），无需也不可「使用」。行囊详情页可「收存」停用，再「启用」戴回。',

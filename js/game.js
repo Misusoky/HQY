@@ -2707,6 +2707,30 @@ const Game={
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(msg,4200);
   },
+  servantInvestigateMovements(id){
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const n=state?.npcs?.[id],sv=n?.servant;
+    if(!sv||!state.servantIds?.includes(id)||npcStoryExit(state,id)||sv.status==='已遣出')return;
+    if(sv.movementReport?.turn===state.turn){this.servantReadMovements(id);return}
+    const p=state.protagonist;
+    if((Number(p.silver)||0)<SERVANT_MOVEMENT_COST){toast('银两不足');return}
+    const before=servantAffinity(id);
+    p.silver-=SERVANT_MOVEMENT_COST;
+    const bond=setServantAffinity(id,before-paceDelta(SERVANT_MOVEMENT_LOSS));
+    const rows=servantMovementRows(id).map(x=>({date:x.date||turnDateLabel(x.turn)||'旧档',kind:x.kind,text:x.text}));
+    const bought=!!sv.mole;
+    if(bought){sv.mole.known=true;sv.warn='';}
+    sv.movementReport={turn:state.turn,date:fmtTime(),bought,rows};
+    syncActionState();persistCurrent();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
+    this.servantReadMovements(id,['银两 −'+SERVANT_MOVEMENT_COST,'忠诚 −'+(before-bond)]);
+  },
+  servantReadMovements(id,changes=[]){
+    const n=state?.npcs?.[id],r=n?.servant?.movementReport;
+    if(!r)return;
+    const verdict=r.bought?'查实曾被收买。':'查到目前，未见被收买的记录。';
+    UI.actResult((n.name||id)+' · 真实动向',r.date+'：'+verdict+
+      (r.rows.length?'\n'+r.rows.map(x=>x.date+' · '+x.kind+'：'+x.text).join('\n'):''),changes);
+  },
   servantExposeMole(id){ // 抓内鬼：把背后那位收买人的事记成把柄
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;

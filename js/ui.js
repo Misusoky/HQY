@@ -417,6 +417,10 @@ const UI={
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigate(this.dataset.id)">查底 · 精力 10 · 银两 10</button>
         ${sv.mole&&sv.mole.known&&!sv.mole.exposed?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantExposeMole(this.dataset.id)">拿住把柄</button>`:''}
       </div>`;
+    const movement=`<div class="servant-acts">
+      <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigateMovements(this.dataset.id)">查真实动向 · ${SERVANT_MOVEMENT_COST} 两 · 忠诚 −${paceDelta(SERVANT_MOVEMENT_LOSS)}</button>
+      ${sv.movementReport?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReadMovements(this.dataset.id)">重看上次报告</button>`:''}
+      </div><div class="sheet-note">花银两查她本人实际卷入的暗流；查过会降低忠诚，同一旬重看不再扣。</div>`;
     const lore=[
       `<div class="rowline"><span class="rk">出身</span><span class="rv">${esc(sv.origin||'—')}</span></div>`,
       (Number(sv.lore)||0)>=1?`<div class="sheet-note" style="margin-top:6px">${esc(sv.story)}</div>`:'',
@@ -432,6 +436,7 @@ const UI={
       ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
+      ${section('movement','真实动向',movement)}
       ${section('lore','来历',lore)}
       ${section('old','旧账',old)}
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.maidTalk(this.dataset.id)">问话</button><button class="btn btn-ghost" data-id="${escAttr(id)}" onclick="Game.servantDismiss(this.dataset.id)">发落出宫</button></div>
@@ -603,9 +608,10 @@ const UI={
     const button=(act,title,disabled=false)=>`<button class="itemrow" onclick="Game.courtCrisisAction('${act}')" ${disabled?'disabled':''}><span>${esc(title)}</span><span class="go">›</span></button>`;
     return back+`<div class="sec"><div class="sec-cap">重案 · ${esc(d.title)}</div>
       <div class="sheet-note">${esc(account)}</div>
+      ${c.insiderNotice?`<div class="sheet-note">${esc(c.insiderNotice)}</div>`:''}
       <div class="sheet-note">${esc(turnDateLabel(c.deadline-1)||'本旬')}结束前处置。${esc(risk)}</div></div>
       <div class="sec"><div class="sec-cap">取证 ${c.evidence.length} / 2</div>
-      ${d.checks.map(([label,cost,proof],i)=>c.evidence.includes(i)?`<div class="sheet-note">${esc(proof)}</div>`:button('check'+i,label+' · '+cost+' 精力',state.energy<cost)).join('')}
+      ${courtCrisisChecks(c).map(([label,cost,proof],i)=>c.evidence.includes(i)?`<div class="sheet-note">${esc(proof)}</div>`:button('check'+i,label+' · '+cost+' 精力',state.energy<cost)).join('')}
       ${c.evidence.length===2?button('answer',c.kind==='charge'?'呈证对质':'凭证叫停'):''}
       ${c.struck&&!c.tended?button('tend','请太医稳住病势 · 8 精力',state.energy<8):''}
       ${due&&c.evidence.length===1&&!c.struck?button('yield','先保全自己 · '+d.light):''}
@@ -2948,17 +2954,50 @@ const UI={
     const section=(name,lines)=>'<div class="sec"><div class="sec-cap">'+name+'</div>'+
       (lines.length?lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join(''):'<div class="sheet-note">暂无</div>')+'</div>';
     const crisis=state.courtCrisis||{},active=crisis.active,last=crisis.last,h=state.playerIllness;
-    const schemes=(state.schemes||[]).filter(x=>x&&!x.done&&x.stage!=='已了').map(x=>
-      [x.who,x.methodName||x.aim,x.stage,Number.isFinite(x.fireAt)?'预计 '+serialTimeText(x.fireAt):''].filter(Boolean).join(' · '));
-    const rivals=Object.entries(state.npcs||{}).filter(([,n])=>n.lifeArc?.next).map(([id,n])=>
-      [n.name||id,n.lifeArc.fixed,n.lifeArc.next.text||n.lifeArc.next.title||n.lifeArc.next.kind].filter(Boolean).join(' · '));
-    const insiders=Object.entries(state.npcs||{}).filter(([,n])=>n.servant?.mole&&n.servant.status!=='已遣出').map(([id,n])=>
-      (n.name||id)+' → '+n.servant.mole.who+' · '+(n.servant.mole.known?'已察觉':'未察觉'));
-    return back+'<div class="sheet-note">试玩调试 · 含幕后信息 · 只读</div>'+
-      section('针对主控的重案',[active?[COURT_CRISIS_TYPES[active.kind]?.title,active.actor,active.struck?'已经中招':'待处理',turnDateLabel(active.deadline-1)].filter(Boolean).join(' · '):'',last?.text].filter(Boolean))+
-      section('进行中的暗流',schemes)+section('妃嫔之间的暗流',rivals.concat(state.npcLife?.rivalCase?[['六宫旧案',state.npcLife.rivalCase.stage,state.npcLife.rivalCase.suspect].filter(Boolean).join(' · ')]:[]))+
-      section('宫人和失窃',insiders.concat(state.servantMeta?.lastTheft?[state.servantMeta.lastTheft.actor+' · '+state.servantMeta.lastTheft.text]:[]))+
-      section('主控近况',[h?.active?.label].filter(Boolean));
+    const statusNames={rivalry:'争斗中',aftermath:'事后调查',cancelled:'已取消',closed:'已结案',resolved:'已结案',open:'调查中'};
+    const current=new Set(state.npcLife?.slots||[]);
+    const sectionRows=(name,items)=>items.length?section(name,items):'';
+    const card=(name,lines)=>'<details class="libgroup"><summary>'+esc(name)+'</summary>'+
+      lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join('')+'</details>';
+    const schemes=(state.schemes||[]).filter(Boolean).map(x=>card((x.who||'未明')+' · '+(x.methodName||x.aim||'暗流'),[
+      x.stage,Number.isFinite(x.fireAt)?'发难：'+serialTimeText(x.fireAt):'',
+      x.fire?'企图：'+x.fire:'',...(Array.isArray(x.clues)?x.clues.map(line=>'预设线索：'+line):[]),x.note,x.insider?'曾涉及内应：'+x.insider:''
+    ].filter(Boolean)));
+    const consorts=Object.entries(state.npcs||{}).filter(([id,n])=>isConsortNpc(id,n)).map(([id,n])=>{
+      const a=n.lifeArc||{},fixed=npcLifeFixed(a.fixed),older=(a.facts||[]).filter(f=>!a.ledger?.some(row=>row.fact===f));
+      const lines=[
+        npcStoryExit(state,id,n)||n.rank||'在册',
+        a.ledger?.some(row=>row.turn===state.turn)?'本旬已续写':current.has(id)?(state.npcLife?.resolved===state.turn?'本旬未写入新进展':'本旬排入续写'):'本旬未排入续写',
+        fixed?'固定暗流：'+fixed.topic:a.topic?'自由暗流：'+a.topic:'',
+        a.goal?'眼下所求：'+a.goal:'',
+        a.next?'接下来：'+a.next+(a.due!=null?'（预计 '+(turnDateLabel(a.due)||'后续')+'）':''):'',
+        ...older.map(f=>'旧档记录（未存日期）：'+f),
+        ...(a.ledger||[]).map(row=>[row.date||(row.turn==null?'旧档记录（未存日期）':turnDateLabel(row.turn)),row.fact,row.goal&&row.goal!==a.goal?'当时所求：'+row.goal:'',row.observed&&row.observed!==row.fact?'宫中所见：'+row.observed:'',row.others?.length?'牵涉：'+row.others.map(n=>state.npcs?.[n]?.name||n).join('、'):'',row.next?'后续：'+row.next:'',row.meeting?'会面：'+row.meeting:''].filter(Boolean).join(' · ')),
+        ...npcLifeFixedResults(id).filter(text=>!older.includes(text)&&!a.ledger?.some(row=>row.fact===text)).map(text=>'结局：'+text),
+        ...(!older.length&&!a.ledger?.length?['还没有续写入账。']:[])
+      ].filter(Boolean);
+      return card(n.name||id,lines);
+    });
+    const servants=servantRows().map(({id,n,sv})=>card(n.name||id,[
+      '差事：'+servantJobLabel(sv),
+      sv.mole?'已被'+(state.npcs?.[sv.mole.who]?.name||sv.mole.who)+'收买（'+(sv.mole.known?'已察觉':'未察觉')+'）':'无收买记录',
+      ...(active?.insider===id?['牵涉重案：'+COURT_CRISIS_TYPES[active.kind].title]:[]),
+      ...servantMovementRows(id).map(x=>(x.date||turnDateLabel(x.turn)||'旧档')+' · '+x.kind+'：'+x.text)
+    ]));
+    const other=state.npcLife?.rivalCase;
+    const caseLines=active?[COURT_CRISIS_TYPES[active.kind].title+' · 主谋：'+active.actor,
+      active.insider?'内应：'+active.insider:'',active.cause,COURT_CRISIS_TYPES[active.kind].warning,
+      active.heard?COURT_CRISIS_TYPES[active.kind].hearing:'',active.insiderNotice,
+      ...active.evidence.map(i=>courtCrisisChecks(active)[i]?.[2]),
+      turnDateLabel(active.deadline-1)?'期限：'+turnDateLabel(active.deadline-1):''].filter(Boolean):[];
+    for(const row of (crisis.caseHistory||(last?[last]:[])))if(row.text)caseLines.push([row.date||turnDateLabel(row.turn),COURT_CRISIS_TYPES[row.kind]?.title,row.text,...(row.changes||[])].filter(Boolean).join(' · '));
+    return back+'<div class="sheet-note">试玩调试 · 含幕后信息 · 只读。每旬最多续写两位，其余沿用上一笔；旧档未存的内容不补编。</div>'+
+      '<div class="sec"><div class="sec-cap">妃嫔逐人暗账</div>'+consorts.join('')+'</div>'+
+      '<div class="sec"><div class="sec-cap">本宫宫人</div>'+servants.join('')+'</div>'+
+      sectionRows('针对主控的重案',caseLines)+
+      (schemes.length?'<div class="sec"><div class="sec-cap">其他暗流与结案</div>'+schemes.join('')+'</div>':'')+
+      sectionRows('六宫旧案',other?[statusNames[other.stage]||'有记录','涉事：'+[other.victim,other.suspect,...(other.witnesses||[])].filter(Boolean).join('、')]:[])+
+      sectionRows('主控近况',[h?.active?.label].filter(Boolean));
   },
   paneGeneral(){
     const s=loadSettings();
