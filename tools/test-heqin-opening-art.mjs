@@ -54,5 +54,6 @@ test('插画是存在的 WebP 场景资源，离线也能展示，正文限高�
   assert.ok(readFileSync('sw.js','utf8').includes("'./"+path+"'"));
   assert.match(css,/#dreamModal\.heqin-illustrated\.opening-story #dreamBody\{[^}]*max-height:none!important;overflow:visible!important/);
   assert.match(css,/#dreamModal\.heqin-illustrated::before\{[^}]*aspect-ratio:3\/4;[^}]*#301b16 100%/);
-  assert.match(css,/#dreamModal\.opening-story:not\(\.dream-selecting\) \.rm-card\{max-height:/);
+  assert.match(css,/#dreamModal\.opening-story \.rm-card\{[^}]*;height:min\(75dvh,620px\)/);
+  assert.match(css,/#dreamModal\.heqin-illustrated\.opening-story \.rm-card\{[^}]*;height:auto/);
 });

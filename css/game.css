@@ -383,6 +383,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   border-bottom-color:var(--gauze-line);
 }
 /* 静态标题接收开窗焦点供读屏定位，不显示浏览器焦点框；按钮与输入框的焦点样式不变。 */
+/* 页面切换或打开弹窗时只聚焦容器/标题，边缘不画浏览器的默认蓝框。
+   按钮等实际操作项仍保留键盘焦点提示。 */
+dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
 .menu-gauze > .rm-card > .rm-title[tabindex="-1"]:focus{outline:none}
 
 #sheet .sheet-body > .sheet-split > .sheet-snav{
@@ -533,12 +536,12 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 
 /* ---------- 开局剧情：房间作底，文字从屏幕下方徐徐展开 ---------- */
 #dreamModal.opening-story{align-items:flex-end;background:linear-gradient(transparent 18%,rgba(35,28,23,.28) 58%,rgba(35,28,23,.62));padding:0}
-#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;max-height:min(64dvh,620px);border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
+#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;height:min(75dvh,620px);max-height:none;border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
 #dreamModal.opening-story .rm-title{font-size:22px;letter-spacing:.18em;text-indent:.18em;text-align:center}
 #dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
 #dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
-/* 正文与命途选卡分开：正文只在下方占一小段，长文仍能在框内读完。 */
-#dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:min(43dvh,335px);padding:11px var(--gutter) calc(8px + var(--sab))}
+/* 正文和定途共用同一高度，超长正文只在框内滚动。 */
+#dreamModal.opening-story:not(.dream-selecting) .rm-card{padding:11px var(--gutter) calc(8px + var(--sab))}
 #dreamModal.opening-story:not(.dream-selecting) .rm-title{font-size:18px;padding-bottom:5px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-body{font-size:15px;line-height:1.65;margin:6px 0 8px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
@@ -546,7 +549,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
 #dreamModal.heqin-illustrated.opening-story{flex-direction:column;align-items:center;justify-content:flex-start;background:#301b16;overflow-y:auto}
 #dreamModal.heqin-illustrated::before{content:"";flex:none;width:min(100%,73dvh,560px);aspect-ratio:3/4;background:linear-gradient(to bottom,transparent 68%,rgba(48,27,22,.16) 77%,rgba(48,27,22,.55) 88%,#301b16 100%),url('../assets/scenes/heqin-first-meeting.webp') center / cover no-repeat}
-#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
+#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;height:auto;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
 #dreamModal.heqin-illustrated.opening-story .rm-title{border:0;color:#dfbc94;font-size:16px}
 #dreamModal.heqin-illustrated.opening-story #dreamBody{flex:none;max-height:none!important;overflow:visible!important;color:#f6e6d0;margin:5px 0 10px;text-align:left;line-height:1.65}
 #dreamModal.heqin-illustrated.opening-story #dreamBody p{margin:0 0 .72em}
@@ -555,21 +558,22 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn{min-height:36px;color:#ffe9cf;background:rgba(125,68,46,.18);border:1px solid rgba(228,175,122,.34);border-radius:3px;letter-spacing:.02em;box-shadow:none}
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn:is(:hover,:focus-visible){background:#75442e;color:#fff4e5}
 #dreamModal.heqin-illustrated #dreamStep{color:#d3ae8c!important}
+/* 矮屏多留正文空间；选卡仍在同高框内，不把确认键挤出屏幕。 */
 @media(max-height:660px){
-  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:49dvh}
-}
-@media(max-height:440px){
-  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:64dvh}
+  #dreamModal.opening-story:not(.heqin-illustrated) .rm-card{height:90dvh}
 }
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
 #dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}
 #dreamModal.dream-selecting .rm-title{font-size:20px;margin-bottom:4px}
-#dreamModal.dream-selecting .rm-body{font-size:13px;line-height:1.7;margin-bottom:3px}
+#dreamModal.dream-selecting .rm-body{flex:none;overflow:visible;font-size:13px;line-height:1.7;margin-bottom:3px}
+#dreamModal.dream-selecting .rm-ops{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:0 2px}
+#dreamModal.dream-selecting .rm-ops .destinycard{flex:none}
+#dreamModal .destinycard:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
 #dreamModal.dream-selecting .destinycard{padding:7px 10px;margin:4px 0;line-height:1.5}
 #dreamModal.dream-selecting .destinycard .dc-name{font-size:14px}
 #dreamModal.dream-selecting .destinycard .dc-win{font-size:12px;line-height:1.55;margin-top:3px}
 #dreamModal.dream-selecting .destinycard.sel{background:var(--grain),color-mix(in srgb,var(--card) 82%,var(--cinnabar) 18%)}
-#dreamModal .dream-choice-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
+#dreamModal .dream-choice-foot{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
 #dreamModal .dream-choice-foot>span{line-height:1.5}
 #dreamModal .dream-confirm{flex:none;width:auto;min-width:88px;min-height:40px;padding:7px 18px}
 #screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}

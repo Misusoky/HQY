@@ -1306,7 +1306,6 @@ const Game={
     body.scrollTop=0;
     modal.scrollTop=0;
     const ops=$('#dreamOps');
-    ops.style.flex='';ops.style.minHeight='';ops.style.overflowY='';
     ops.innerHTML='<button type="button" class="btn btn-primary" onclick="Game._finishHeqin()">入梦选命途</button>';
     $('#dreamStep').textContent='';
     UI.syncGlobalBar();
@@ -1436,10 +1435,8 @@ const Game={
         `<span class="dc-buff"><span class="dc-k">增益</span>${esc(gain)}</span></button>`;
     }).join('');
     body.innerHTML='<div class="dream-lead">朱蝶越过帘影，翅尖掠过之处，三点微光一一亮起。「要走哪一条，你自己挑。」</div>';
-    ops.style.flex='1 1 auto';
-    ops.style.minHeight='0';
-    ops.style.overflowY='visible';
     ops.innerHTML=rows;
+    ops.scrollTop=0;
     step.innerHTML='<span>日后仍有一次改道的机会。</span><button class="btn btn-primary dream-confirm" id="dreamConfirm" type="button" onclick="Game._dreamConfirm()" disabled>选定</button>';
   },
   _dreamNext(){
