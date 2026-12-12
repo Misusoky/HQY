@@ -3148,11 +3148,39 @@ const Game={
     if(this._dismissPalaceNews()&&!flushQuestQueue())this.seekPromotion();
   },
   openPalaceNewsLetter(index){
-    if(this._shownPalaceNews?.owner!==state)return;
-    const row=this._shownPalaceNews.letters[Number(index)];
-    if(!row||!this._dismissPalaceNews())return;
-    if(Number.isInteger(row.index))this.readFamilyMail(row.index);
-    else this.openFamily(row.key);
+    const shown=this._shownPalaceNews;
+    if(!state||shown?.owner!==state||shown.turn!==(state.turn||0)||!$('#palaceNewsModal').classList.contains('on'))return;
+    const row=shown.letters[Number(index)];
+    if(!row)return;
+    if(!Number.isInteger(row.index)){
+      // 剧情家书要去家族页办理；来自旬报时，宫谱尚未打开。
+      gongpuPane='家族';
+      UI.openSheet('宫谱',null,row.key);
+      this._dismissPalaceNews();
+      return;
+    }
+    const mail=state.familyHouse?.mail?.[row.index];
+    if(!mail?.arrived||mail!==row.record){toast('这封信暂时打不开，可到宫谱·家族查看');return;}
+    const body=$('#palaceNewsBody');
+    shown.scrollTop=body.scrollTop;
+    shown.reading=index;
+    $('#palaceNewsTitle').textContent='家中来信';
+    body.innerHTML=UI.markHtml(UI.familyIncomingHtml(row.index))+
+      '<div class="rm-ops"><button type="button" class="btn btn-line" id="palaceNewsBack" onclick="Game.backPalaceNewsLetter()">返回本旬新鲜事</button></div>';
+    body.scrollTop=0;
+    $('#palaceNewsBack')?.focus?.({preventScroll:true});
+    mail.read=true;
+    syncActionState();
+  },
+  backPalaceNewsLetter(){
+    const shown=this._shownPalaceNews;
+    if(!state||shown?.owner!==state||shown.turn!==(state.turn||0)||shown.reading==null||!$('#palaceNewsModal').classList.contains('on'))return;
+    const index=Number(shown.reading);
+    delete shown.reading;
+    UI.showPalaceNews(shown.rows,shown.letters,shown.night);
+    const body=$('#palaceNewsBody');
+    body.scrollTop=shown.scrollTop||0;
+    body.querySelectorAll?.('button[onclick^="Game.openPalaceNewsLetter"]')[index]?.focus({preventScroll:true});
   },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;

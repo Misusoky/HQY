@@ -94,7 +94,7 @@ test('公开近况、家书和私密眼线合并，查看对应家书后，同�
     state.familyHouse={people:[{name:'母亲'}],mail:[{contact:0,sent:8,arrived:true,reply:'家中安好。'}]};
     npcLifeIssue('王贵妃','宫中近况','宴散后王贵妃留人说话。');
     npcLifeIssue('王贵妃','眼线/败露','这是只有你知道的密报。');
-    Game.readFamilyMail=i=>{state.openedMail=i;state.familyHouse.mail[i].read=true;};`);
+    `);
   assert.match(run('npcMoveBrief()'),/宴散后/);
   assert.doesNotMatch(run('npcMoveBrief()'),/密报/);
   assert.equal(run('Game._endXunOpening()'),true);
@@ -102,7 +102,10 @@ test('公开近况、家书和私密眼线合并，查看对应家书后，同�
   assert.match(get('#palaceNewsBody').innerHTML,/宫中二三事[\s\S]*宴散后[\s\S]*家书[\s\S]*母亲来信[\s\S]*眼线密报[\s\S]*只有你知道/);
   assert.equal(run('Game._endXunOpening()'),true);
   run('Game.openPalaceNewsLetter(0)');
-  assert.equal(run('state.openedMail'),0);
+  assert.equal(run('state.familyHouse.mail[0].read'),true);
+  assert.equal(get('#palaceNewsTitle').textContent,'家中来信');
+  assert.equal(get('#palaceNewsModal').classList.contains('on'),true);
+  run('Game.closePalaceNews()');
   assert.equal(run('state.familyHouse.mail[0].notified'),true);
   assert.equal(get('#palaceNewsModal').classList.contains('on'),false);
   run("npcLifeIssue('王贵妃','眼线/见闻','本旬稍晚才带回的密报。');");
