@@ -27,7 +27,9 @@ function fixture(){
       {contact:0,arrived:false,text:'另一封还在路上'}
     ]}};
     UI.markHtml=t=>t;UI.syncGlobalBar=()=>{};syncActionState=()=>{};
-    Game._shownPalaceNews={owner:state,letters:[{index:1},{key:'剧情家书'}]};
+    Game._shownPalaceNews={owner:state,turn:8,rows:[],letters:[{index:1,record:state.familyHouse.mail[1],title:'周静淑来信',text:'回信摘要'},{key:'剧情家书',title:'剧情家书'}]};
+    $('#palaceNewsModal').classList.add('on');
+    UI.showPalaceNews=(rows,letters)=>{$('#palaceNewsTitle').textContent='本旬新鲜事';$('#palaceNewsBody').innerHTML=letters.map(x=>x.title).join('、');};
     Game._dismissPalaceNews=()=>true;
   `);
   return {run,get};
@@ -35,15 +37,19 @@ function fixture(){
 test('本旬新鲜事的查看只打开点击的回信、正文在来信人前，不露亲眷档案',()=>{
   const {run,get}=fixture();
   run('Game.openPalaceNewsLetter(0)');
-  assert.equal(get('#sheetTitle').textContent,'家中来信');
-  assert.equal(get('#sheet').classList.contains('on'),true);
-  const html=get('#sheetBody').innerHTML;
+  assert.equal(get('#palaceNewsTitle').textContent,'家中来信');
+  assert.equal(get('#palaceNewsModal').classList.contains('on'),true);
+  assert.equal(get('#sheet').classList.contains('on'),false);
+  const html=get('#palaceNewsBody').innerHTML;
   assert.match(html,/信已收到。家中安好。/);
   assert.match(html,/你在宫中也常保重。&lt;字样&gt;/);
   assert.ok(html.indexOf('信已收到')<html.indexOf('来信人'));
   assert.match(html,/舅母 · 周静淑/);
   assert.doesNotMatch(html,/询问家中|旧来信原文|身份|好感|写家书|托寻/);
   assert.deepEqual(JSON.parse(run('JSON.stringify(state.familyHouse.mail.map(x=>!!x.read))')),[false,true,false]);
+  run('Game.backPalaceNewsLetter()');
+  assert.equal(get('#palaceNewsTitle').textContent,'本旬新鲜事');
+  assert.match(get('#palaceNewsBody').innerHTML,/周静淑来信、剧情家书/);
 });
 test('宫谱的亲眷档案、剧情家书选择和在途信件的拦截都保留',()=>{
   const {run,get}=fixture();
@@ -53,6 +59,6 @@ test('宫谱的亲眷档案、剧情家书选择和在途信件的拦截都保�
   const detail=run('UI.sheetFamilyPerson(0)');
   assert.match(detail,/好感/);
   assert.match(detail,/写家书/);
-  run("Game.openFamily=key=>{globalThis.plotOpened=key};Game.openPalaceNewsLetter(1);");
-  assert.equal(run('plotOpened'),'剧情家书');
+  run("UI.openSheet=(name,tab,key)=>{globalThis.plotOpened=[name,key,gongpuPane].join('|')};Game.openPalaceNewsLetter(1);");
+  assert.equal(run('plotOpened'),'宫谱|剧情家书|家族');
 });
