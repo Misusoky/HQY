@@ -105,3 +105,12 @@ test('紫绡的盆栽和蝶影共用叶尖坐标，多种屏幕尺寸下不漂�
   assert.equal(plant('bisha',700,780,1.11),null);
   assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=98/);
 });
+
+test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
+  const project=run('RoomPan.projectProp');
+  for(const [canvas,w,h] of [[940,390,844],[630,320,568]]){
+    const spot=project('zixiao','hsIntrigue',canvas,w,h,1.11);
+    assert.ok(spot.x>=34&&spot.x<canvas*.073);
+    assert.ok(spot.y<project('zixiao','hsCraft',canvas,w,h,1.11).y);
+  }
+});

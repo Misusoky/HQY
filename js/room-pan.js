@@ -19,7 +19,7 @@ const RoomPan=(()=>{
     bisha:{hsSkills:[.558,.641],hsMeal:[.560,.824],hsIntrigue:[.073,.71]},
     xuanlu:{hsSkills:[.534,.683],hsMeal:[.532,.846],hsIntrigue:[.073,.71]},
     zhuwei:{hsSkills:[.515,.671],hsMeal:[.487,.856],hsIntrigue:[.073,.71]},
-    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.073,.72]}
+    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
     if(key==='hsButterfly'){
@@ -29,7 +29,8 @@ const RoomPan=(()=>{
     const point=key==='hsButterfly'?(butterflyPoints[room]||butterflyPoints.suju):key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
     if(!point)return null;
     const [x,y]=point,paintHeight=canvasWidth/ratio;
-    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56):56;
+    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56)
+      :room==='zixiao'&&key==='hsIntrigue'?34:56; // 左桌旁仍预留完整签条的点按空间
     return {x:Math.min(canvasWidth-56,Math.max(canvasWidth*x,left)),y:viewHeight-paintHeight*(1-y)};
   }
   const projectBed=(room,w,vw,vh,r)=>projectProp(room,'hsRest',w,vw,vh,r);
