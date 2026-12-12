@@ -929,6 +929,23 @@ function stripRevisitedCourtConcern(step,stage,parts){
 function testimonyCommitted(text){
   return !/(?:听说|据说|传闻|若是|如果|倘若|等我|改日|回头再|兴许|也许|并未交|没有交|不是.{0,10}授意|没有.{0,10}(?:授意|下令|赴约)|不肯(?:交|递))/.test(text);
 }
+// 实物是否到手只从指定证人当场呈现的动作判断，不由结算回包补发。
+function courtLetterHandoff(actions){
+  const letter=/(?:原信|旧信|私信|书信|信纸|信笺|信封|(?:一|那|这)封[^，。；！？]{0,12}信)/;
+  const gives=/(?:递|交|塞|放|搁|按|置|推|送|呈)(?:了)?(?:(?:到|进|入|上|在|至|给|向)|与)(?:了)?(?:你(?:的)?(?:手|掌|跟前|面前)|(?:娘娘|小主)(?:的)?(?:手|掌))|(?:交予|递予|交给|递给|留给)(?:了)?(?:你|娘娘|小主)/;
+  const blocks=/[？?]|(?:若|如果|倘|改日|明日|明儿|下旬|回头|等会|稍后)|(?:只是|只许|只能|只给|只让).{0,16}(?:看|瞧|过目)|(?:不许|不能|不肯|不让|不准).{0,12}(?:带走|拿走|收下|交|递)|(?:未曾|没有|还没|作势|欲|打算|准备|想要|正要|作势要|似要|险些|差点|伸手欲).{0,14}(?:递|交|塞|放|搁|推|送|呈)|(?:收回|缩回|抽回|留在自己|(?:压|按)在手下)/;
+  let holdsLetter=false;
+  for(const {type,text} of actions){
+    if(type!=='act')continue;
+    if(blocks.test(text)){holdsLetter=false;continue;}
+    const named=letter.test(text);
+    if((named||holdsLetter)&&gives.test(text))return true;
+    // 兼容既有的已发生动作「取出一封信，递来／递出」，不把单说「递」算交付。
+    if(named&&/(?:原信|私信|书信|信纸|信笺|信封|一封信)[^。！？；]{0,16}(?:递来|递出|递过去)/.test(text))return true;
+    holdsLetter=named&&/(?:取出|抽出|掏出|拿出|捏着|拿着|托着|展平|取来)/.test(text);
+  }
+  return false;
+}
 function courtIntelProgress(row,step,parts){
   if(!row||row.closed||row.found.includes(step.id))return '';
   const lines=parts.filter(x=>x.who===step.who&&['act','say'].includes(x.type))
@@ -957,9 +974,8 @@ function courtIntelProgress(row,step,parts){
   }
   if(row.id!=='rival-court-case')return '';
   if(step.id==='letter'){
-    const carry=lines.some(({type,text})=>type==='act'&&(
-      /(?:递|交|塞|给|放|搁|按|置)[^。！？]{0,12}(?:你(?:的)?(?:手|掌)|娘娘(?:的)?(?:手|掌))/.test(text)||
-      /(?:原信|私信|书信|信纸|信笺|信封|一封信)[^。！？]{0,16}(?:递来|递出|递过去|递给你|交给你|塞到你)/.test(text)));
+    const carry=courtLetterHandoff(parts.filter(x=>x.who===step.who).flatMap(x=>
+      x.type==='act'?[x]:x.type==='say'?[...x.text.matchAll(/[（(]([^）)]+)[）)]/g)].map(m=>({type:'act',text:m[1]})):[]));
     if(carry)(row.received??={})[step.id]=true;
     if(!row.received?.[step.id])return '';
     const facts=((row.evidenceBits??={})[step.id]??={});

@@ -4266,8 +4266,8 @@ const Game={
     const req=sceneCtx?.miaoyan;
     const canRetry=req&&req.frame===frame;
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
-    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${hearing||inquiry?(readOriginal||'<span class="chat-menu-empty">这场暂没有其他互动。</span>'):interMenu}</div>`;
-    box.innerHTML=warn+intelPrompt+forgedPrompt+
+    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${hearing||inquiry?'<span class="chat-menu-empty">这场暂没有其他互动。</span>':interMenu}</div>`;
+    box.innerHTML=warn+intelPrompt+forgedPrompt+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
       `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
     this.renderActChip();
@@ -4983,7 +4983,7 @@ const Game={
   },
   sceneItemReviewPrompt(candidates){
     if(!candidates.length)return '';
-    return '\n【全场物品复核】和待办并行复核，只凭下列已发生的内容。只要对方已经明确接收并留下或带走主控指定的这件东西，即使没有点「物品」，顶层 sceneItemTransfers 写 [{id:"I编号",who:"实际持有人",quote:"逐字摘录当场能证明最终转手的动作或本人台词"}]；前端负责扣一件，不写负数库存。只拿起来看、闻香、拒收、借看后归还、将来再送、或东西去向不明，一律不填。此处只补尚未结算的直接转手，不把代送交办写作收礼，不加关系。对方给主控的物件，仍只在已实际收到时写 inventory.add；提议、未拿到或仅展示不入囊。' +
+    return '\n【全场物品复核】和待办并行复核，只凭下列已发生的内容。只要对方已经明确接收并留下或带走主控指定的这件东西，即使没有点「物品」，顶层 sceneItemTransfers 写 [{id:"I编号",who:"实际持有人",quote:"逐字摘录当场能证明最终转手的动作或本人台词"}]；前端负责扣一件，不写负数库存。只拿起来看、闻香、拒收、借看后归还、将来再送、或东西去向不明，一律不填。此处只补尚未结算的直接转手，以整场最后结果为准：若中途收下、后来又确实退回，即使后文用代称也不填。不把代送交办写作收礼，不加关系。对方给主控的物件，仍只在已实际收到时写 inventory.add；提议、未拿到或仅展示不入囊。' +
       '\n拟核物件：'+JSON.stringify(candidates.map(({id,item,recent})=>({id,名称:item.name,类别:item.category||item.kind||'',近期合成:recent||undefined})))+'。证据引用下方「整场实况」，无需重复。';
   },
   settleSceneItemReview(p,ctx,candidates,rows){
@@ -4992,7 +4992,10 @@ const Game={
     const already=new Set((ctx.gifts||[]).filter(row=>row.removed).map(row=>row.name));
     const completed=/(?:收下|收好|带走|带回|带去|拿走|拿回去|收入袖中|收进袖中|揣入袖中|(?:揣|藏|塞|放|纳)(?:进|入|回).{0,3}(?:袖|怀|袋)|一并带着出了|就留下)/;
     const uncertain=/尚未|未曾|未收|没(?:有)?(?:收下|拿走|带走|带回|收好)|并未|不(?:肯|会|要)?(?:收|带走|拿走|带回)|不曾|不打算|不能|差点|险些|只是.{0,8}(?:看|闻|端详)|看看|端详|嗅了|闻了闻|听说|据说|传闻|假如|倘若|若|[？?]|明日|下旬|改日|届时|待.{0,8}再|(?:想|打算|准备|吩咐|命人|让人|叫人).{0,8}(?:收下|带走|拿走|带回)|要不要/;
-    const returned=/退还|退回|递回|放回|送还|还给你|归还|你收回|你把.{0,15}收回|你又接回|还到你/;
+    const returned=/退还|退回|递回|放回|送还|还给|归还|收回|接回|还到|交还/;
+    const returnDestination=/(?:递回|退回|送还|还到|放回|交还|退还|还给|归还)(?:了)?(?:给|到|在|至|予)?(?:你|娘娘|小主)(?:的)?(?:手|掌|跟前|面前)?|(?:递回|退回|送还|还到|放回|交还|退还|归还)[^。！？；]{0,10}(?:你|娘娘|小主)(?:的)?(?:手|掌)|(?:你|娘娘|小主)(?:又|也|已|便|伸手)?(?:接回|收回)/;
+    const returnNotDone=/(?:稍后|回头|过会|明儿|改天|来日|日后|待会|这就|愿意|想|打算|准备|作势|试图|正要|只好先|等.{0,8}再|不曾|没|未|请.{0,4}|让.{0,4}|叫.{0,4})[^。！？；]{0,16}(?:退还|退回|递回|放回|送还|还给|归还|收回|接回)|(?:改日|明日|下旬|要不要|[？?])/;
+    const whoIsNamed=(who,text)=>[who,dispName(who),...(UI.isEmperorId(who)?['皇帝','皇上','陛下','圣上']:[])].some(name=>name&&text.includes(name));
     const cfg=Array.isArray(p.sceneItemTransfers)?p.sceneItemTransfers:[];
     const validRows=rows.flatMap(row=>String(row.text||'').split(/(?<=[。！？；\n])/u).map(text=>({...row,text:text.trim()})).filter(row=>row.text));
     const flags=new Map();
@@ -5001,7 +5004,7 @@ const Game={
       if(already.has(item.name)||!state.inventory?.includes(item)||!giftAllowed(item)||
         ctx.pendingWork?.delivery?.it===item||(ctx.pendingGift?.proxy&&ctx.pendingGift.item===item))continue;
       const matches=cfg.filter(x=>x?.id===id&&typeof x.quote==='string'&&x.quote.trim().length>=4&&x.quote.length<=150);
-      let decisive=null, giftProof='', offered=null;
+      let decisive=null, giftProof='', offered=null, ambiguousSinceTake=false, wasReturned=false;
       for(let i=0;i<validRows.length;i++){
         const row=validRows[i],named=row.text.includes(item.name);
         const close=validRows.slice(Math.max(0,i-3),i+1);
@@ -5014,10 +5017,20 @@ const Game={
         }
         const linked=named||alias||(referring&&(close.some(prev=>prev.text.includes(item.name))||recent&&/(?:这|那|此)(?:个|份|盒|炉|包|饼)?香/.test(row.text))&&
           !candidates.some(other=>other.item!==item&&close.some(prev=>prev.text.includes(other.item.name))));
-        const clearReturn=decisive&&returned.test(row.text)&&!uncertain.test(row.text)&&
-          (linked||candidates.length===1&&row.type==='act'&&sameNpcName(row.who,decisive)&&
-            (close.some(prev=>prev.text.includes(item.name))||referring));
-        if(clearReturn){decisive=null;giftProof='';continue}
+        const otherItem=state.inventory.some(other=>other!==item&&other?.name&&row.text.includes(other.name));
+        if(otherItem)ambiguousSinceTake=true;
+        // 回看全场已经确认的持有人。没有点名时只能指向他先前收下的唯一物件。
+        const sameHolder=decisive&&((row.type==='act'||row.type==='say')&&sameNpcName(row.who,decisive)||
+          row.type==='narr'&&whoIsNamed(decisive,row.text)&&
+          !validRows.some(r=>r.who&&!sameNpcName(r.who,decisive)&&whoIsNamed(r.who,row.text)));
+        const spokenReturn=row.type==='say'&&/(?:朕|本宫|哀家|我|奴婢|奴才|老奴|臣妾)/.test(row.text)&&
+          /已经|方才|刚才|还给了|退回了|递回了|你已经/.test(row.text);
+        const clearReturn=sameHolder&&returned.test(row.text)&&!uncertain.test(row.text)&&!returnNotDone.test(row.text)&&
+          (row.type!=='say'||spokenReturn)&&
+          (returnDestination.test(row.text)||(row.type==='act'&&close.some(prev=>prev.text.includes(item.name))&&
+            /^(?:她|他|又|随手|便)?(?:递回|送还|退还)(?:了)?[）)]?$/.test(row.text)))&&
+          !otherItem&&(named||!ambiguousSinceTake&&(referring||returnDestination.test(row.text)));
+        if(clearReturn){decisive=null;giftProof='';wasReturned=true;continue}
         if(!linked)continue;
         if(!completed.test(row.text)||uncertain.test(row.text)||returned.test(row.text)||row.type==='player'||
           /你(?:便|也|已|当场|亲手|伸手|接过后)?(?:收下|收好|带走|拿走|拿回去)/.test(row.text))continue;
@@ -5030,16 +5043,16 @@ const Game={
         if(!who||npcStoryExit(state,who)||(!sameNpcName(who,ctx.who)&&!validRows.some(r=>r.who&&sameNpcName(r.who,who))))continue;
         if(said&&!sameNpcName(said,who))continue;
         if(row.type==='narr'){
-          const names=[who,dispName(who),...(UI.isEmperorId(who)?['皇帝','皇上','陛下','圣上']:[])].filter(Boolean);
           // 旁白必须指明实际拿走的人，不把「你收下」或未指名的动作记到当前说话人。
-          if(!names.some(name=>row.text.includes(name)))continue;
+          if(!whoIsNamed(who,row.text))continue;
         }
         decisive=who;
+        ambiguousSinceTake=otherItem;
         const giftIntent=offered&&sameNpcName(who,offered)||ctx.pendingGift?.item===item&&sameNpcName(who,ctx.pendingGift.who);
         const reaction=validRows.slice(Math.max(0,i-2),i+2).filter(r=>r.who&&sameNpcName(r.who,who)).map(r=>r.text).join(' ');
         giftProof=giftIntent?reaction||row.text:'';
       }
-      flags.set(item.name,!!decisive);
+      flags.set(item.name,!!decisive||wasReturned);
       if(!decisive||!consumeInventoryRef(item))continue;
       already.add(item.name);
       if(ctx.pendingGift?.item===item)ctx.pendingGift=null;
@@ -5780,10 +5793,10 @@ const Game={
 
     verifyCourtTestimony(row,step,null,null,true);
     const reward=grantCourtLeverage(row);
-    const note=reward?'获得三级把柄 · '+row.title+'（布局 → 把柄）':'证据已记 · 还可追查另一条线索';
+    const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（布局 → 把柄）':'证据已记 · 还可追查另一条线索';
+    syncActionState();persistCurrent();
     if(inScene){this.bubble('sys','',note);this.renderSceneOpts([]);}
     else{UI.renderSheet('情报详情',id);toast(note);}
-    syncActionState();
   },
   recordCourtFinding(row,step,assessment){
     if(!assessment||assessment.status==='open')return false;
@@ -5828,7 +5841,7 @@ const Game={
     }
     if(sceneCtx!==ctx)return;
     const done=row?.found.includes(mark.stepId);
-    this.bubble('sys','',done?'本场证词已记入「布局 · 情报」。':'这一步还未查实，情报仍可继续追查。');
+    this.bubble('sys','',done?'本场证词已记入「布局 · 情报」。':row?.received?.[mark.stepId]?'原信已到手，可回「布局 · 情报」查看。':'这一步还未查实，情报仍可继续追查。');
     $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
   },
   async requestCourtIntel(choice){
@@ -5853,7 +5866,7 @@ const Game={
       '按底本交代事实但允许自然转述、分几句说。没有证据时不硬凑；同一个推辞不能重复拿来拖戏。',
       '事实底本是这次来回报已经核实的结果。玩家问查得如何，就本轮说清查了谁或看了什么、查到什么；不要请她重复下令或再等一旬。若已查过仍无凭据，就明确说「查过……，没有找到凭据」，不编造证据。若只是问候或尚未涉及此事，不要生硬抢答。',
       '问到原话时，要把已经核实的原话实际写进本人台词；底本没记下逐字原话，就据实转述具体内容并说明来源，不写「她讲了一遍」或「作势要讲」糊弄过去。',
-      '证物没交出就不要写成已经交付；实际交付写 act，亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
+      '证物没交出就不要写成已经交付；实际交付写指定证人本人的 act，写清她把哪封信交到主控手里；只展信给主控看则写明没有交出。亲口答话写 say。就算未查到、拒答或要先去查，也必须由指定问话人做出可见回应，不能只写旁白。保留当下人、地，不写奖励。',
       '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
       COURT_INTEL_ASSESS_RULES,
       '本轮 scene.parts 的本人 say/act 按顺序追加到证人实录，再从完整实录引证。不要引用其它类型或说话人。',

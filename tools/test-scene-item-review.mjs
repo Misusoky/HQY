@@ -134,3 +134,33 @@ test('快进结算卡显示入账差额而非模型原数，保留物品份数�
   const ch=settledPaceChanges(['王贵妃 好感 +4','忌惮 +2','琴 +2','银两 +2','松烟墨 +1 份'],old);`);
  assert.equal(run('ch.join("/")'),'王贵妃 好感 +8/忌惮 +1/琴 +4/松烟墨 +1 份');
 });
+
+test('旁白明示同一持有人晚些归还，最终不扣；承诺、旁人归还、指代歧义不冲账',()=>{
+ for(const [text,alt,expected] of [
+   ['皇帝末了把那盒香递回你手上。','',2],
+   ['皇帝正要把那盒香递回你手上。','',1],
+   ['王贵妃把那盒香递回你手上。','',1],
+   ['皇帝把那盒香递回你手上。','秋桂香丸',1],
+   ['皇帝把栖鹤寒香品递回你手上。','秋桂香丸',2]
+ ]){
+   const run=fixture();
+   run(`const alt=${JSON.stringify(alt)};if(alt)state.inventory.push({name:alt,category:'香',count:1});
+      sceneCtx.lines=[{who:'npc',name:'皇帝',text:'（将栖鹤寒香品收进袖中）'},
+       {who:'me',text:'外面如何？'+(alt?'另外，这有一盒'+alt+'。':'')},
+       {who:'npc',name:'皇帝',text:'风比先前紧。'},{who:'me',text:'那再坐一会。'},
+       {who:'npc',name:'王贵妃',text:'我去掩门。'},
+       {who:'narr',text:${JSON.stringify(text)}}];
+      var patch={statePatch:{'inventory.add':[{name:item.name,count:1}]}};audit(patch);`);
+   assert.equal(run('item.count'),expected,text);
+   assert.equal(run("patch.statePatch['inventory.add'].length"),0,text);
+ }
+});
+
+test('归还以后若再次明确带走，仍以最后一次转手为准',()=>{
+ const run=fixture();
+ run(`sceneCtx.lines=[{who:'npc',name:'皇帝',text:'（将栖鹤寒香品收进袖中）'},
+   {who:'npc',name:'皇帝',text:'（将它递回你手里）'},
+   {who:'npc',name:'皇帝',text:'（重新将栖鹤寒香品收进袖中）'}];audit({});`);
+ assert.equal(run('item.count'),1);
+ assert.equal(run('notices.length'),1);
+});

@@ -442,3 +442,24 @@ test('模型声称已办不够：空白引文、改写引文、单独应声或�
   assert.equal(run("courtIntelAssessment(row,{...step,type:'act'},v(2,w[1].text),w)"),null);
   assert.equal(run('row.found.length'),0);
 });
+
+test('原信分两段动作交付：情报卡出现已到手；读信后落档，重开不会发两次',async()=>{
+ const run=fixture();
+ run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
+   var row=courtIntelRows()[0],step=row.steps[0],stored='';
+   persistCurrent=()=>{stored=JSON.stringify(state)};
+   const payload=(a,b)=>JSON.stringify({narrative:'',scene:{who:step.who,
+     parts:[{type:'act',text:a},{type:'act',text:b}]},options:[]});
+   callModel=async()=>payload('从匣中抽出一封折好的旧信','只许你看看，她把信放回匣里，走到你面前。');`);
+ await run("Game.requestCourtIntel('可否借我？')");
+ assert.equal(run('row.received?.letter'),undefined);
+ run(`callModel=async()=>payload('从匣中抽出一封折好的旧信','折好后将它轻轻推至你面前。');`);
+ await run("Game.requestCourtIntel('读过便还你。')");
+ assert.match(run("UI.sheetCourtIntel(row.id)"),/查看原信.*已到手/);
+ assert.equal(run('row.found.length'),0);
+ assert.equal(run("JSON.parse(stored).courtIntel[0].received.letter"),true);
+ run(`phase='FOCUS_SELECT';UI.renderSheet=()=>{};toast=()=>{};Game.readCourtLetter(row.id);Game.readCourtLetter(row.id);`);
+ assert.equal(run('row.found.join()'),'letter');
+ assert.equal(run("JSON.parse(stored).courtIntel[0].found.join()"),'letter');
+ assert.doesNotMatch(run("UI.sheetCourtIntel(row.id)"),/查看原信.*已到手/);
+});
