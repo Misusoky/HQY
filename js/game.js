@@ -1679,6 +1679,10 @@ const Game={
   },
   /* 进入主界面 */
   enterMain(skipNotices=false){
+    UI._focusDraft=null;
+    UI.npcDetailOpen.clear();
+    bagPane='work';bagPaneTouched=false;
+    document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     this._clearPalaceNewsDisplay();
     if(typeof ButterflyGuide!=='undefined'&&$('#butterflyDialog')?.open)ButterflyGuide.close();
     if(typeof FanScrollUI!=='undefined'&&$('#fanScrollDialog')?.open)FanScrollUI.close();
@@ -4540,7 +4544,7 @@ const Game={
     const v=inp?inp.value.trim():'';
     const pa=sceneCtx.pendingAct;
     if(pa){if(pa.editable&&!v){this.clearActChip();return}pa.send(v);return}
-    if(!v)return;
+    if(!v){toast('先写一句话或动作');inp?.focus();return}
     this.bubble('me','',v,this.playerSegs(v));
     this.sceneRound(v);
   },
@@ -5900,6 +5904,7 @@ const Game={
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 给两项接话选项），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
 无论走哪一路，此事都必须真正影响剧情：普通交代在本次结算里、当面详演在收场那一轮里，statePatch 必须写 log 一句话，并至少落下一项实质结果（银两、关系或恩宠、才艺、行囊、待续 pending、剧情账 plots 的推进或新立、状态、情报、机会）。办不成、被推诿、扑空、逾矩受斥同样是结果：写明卡在哪一步，并留下代价或后患（欠人情、走漏风声、失掉时机、被人记恨、下人抱怨等）；不得只写一段没有下文的过程，也不得把没请示过的事写成既成事实。${subjNote}${leadHint}${pendHint}`;
     UI.closeSheet();
+    UI._focusDraft=null;
     this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),allowScene:true,mode:{kind:'act',text:t,who:'',ctx,ids:hits.map(p=>p.id)}});
   },
   plotAct(id){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）；对上谁由模型按事理定，前端不预设
@@ -6766,6 +6771,7 @@ const Game={
   },
   async craftRun(input){
     if(!state||!state.protagonist||phase!=='FOCUS_SELECT')return;
+    const origin=state;
     const validated=Craft.validate(input);
     if(!validated.ok){toast(validated.errors[0]||'手作条件不足',3200);this.openCraft(false);return}
     ensureXunBook(); // 先记本旬起点，旬末小结才看得到扣料
@@ -6783,7 +6789,8 @@ const Game={
       if(stitches)stitches.close();
       else if(incense)incense.close();
       else if(press)press.close();
-      else UI.hideBusy();
+      else if(state===origin)UI.hideBusy();
+      if(state!==origin)return;
       craftResult=item;
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
       phase='FOCUS_SELECT';
@@ -6793,7 +6800,8 @@ const Game={
       if(stitches)stitches.close();
       else if(incense)incense.close();
       else if(press)press.close();
-      else UI.hideBusy();
+      else if(state===origin)UI.hideBusy();
+      if(state!==origin)return;
       phase='FOCUS_SELECT';
       if(e?.craftCancelled){this.openCraft(false);return}
       if(e&&e.name==='AbortError')return;
