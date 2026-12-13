@@ -73,3 +73,19 @@ test('墨妙斋只抽已有诗词，连点不复抽当前句，不走模型也�
   assert.equal(run('studioSel.title'),get('studioTitle').value);
   assert.equal(run('pending.length'),0);
 });
+
+test('手作完成或失败时已读别档，不改新档的对话、遮罩或结果',async()=>{
+  for(const outcome of ['resolve','reject']){
+    const {run}=fixture();
+    run(`ensureXunBook=UI.closeSheet=UI.showBusy=()=>{};
+      UI.hideBusy=Game.handleCallErr=UI.openSheet=UI.updateStatusbar=()=>shows.push('覆盖了新档');
+      Craft.validate=()=>({ok:true,data:{materials:[{kind:'杂'}]}});
+      Craft.make=()=>new Promise((resolve,reject)=>pending.push({resolve,reject}));
+      var work=Game.craftRun({});state={energy:31};phase='EVENT_CHOICE';
+      pending[0].${outcome}(new Error('旧请求'))`);
+    await run('work');
+    assert.equal(run('phase'),'EVENT_CHOICE');
+    assert.equal(run('state.energy'),31);
+    assert.equal(run('shows.length'),0);
+  }
+});

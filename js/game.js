@@ -8042,9 +8042,17 @@ const Game={
     if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
     UI.openSheet('设置');
   },
+  apiFields(){
+    return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
+      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
+  },
+  clearApiTest(){
+    const res=$('#apiTestRes');
+    if(res)res.style.display='none';
+  },
   saveSettingsFromUI(){
-    const cur=loadSettings(); // 合并保存：别把背景音乐曲目等本次没改的设置冲掉
-    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat'}));
+    saveSettings({...loadSettings(),...this.apiFields()});
+    this.clearApiTest();
     toast('设置已保存');
   },
   applyApiProfile(i){
@@ -8070,9 +8078,7 @@ const Game={
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){
-    const base=$('#setBase').value.trim()||'https://api.deepseek.com/v1';
-    const model=$('#setModel').value.trim()||'deepseek-chat';
-    const key=$('#setKey').value.trim();
+    const {baseUrl:base,model,apiKey:key}=this.apiFields();
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
     const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();
@@ -8089,9 +8095,9 @@ const Game={
     UI.renderSheet('设置');toast(msg);
   },
   testApi(){
-    this.saveSettingsFromUI();
-    const s=loadSettings();
+    const s=this.apiFields();
     const res=$('#apiTestRes'),btn=$('#btnTestApi');
+    if(btn.disabled)return;
     if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在请求 '+s.baseUrl+' …';
     btn.disabled=true;
@@ -8108,9 +8114,9 @@ const Game={
       const packets=Array.isArray(j)?j:[j];
       const reply=packets.find(x=>x?.choices?.[0]||x?.candidates?.[0]);
       if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
-        const model=reply.model||'';
+        const model=reply.model||'',saved=loadSettings();
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
-        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）';
+        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）'+(Object.keys(s).some(k=>saved[k]!==s[k])?' · 尚未保存':'');
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);
