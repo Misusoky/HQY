@@ -9210,7 +9210,7 @@ function servantDutyQualified(row,job,s=state){
   return servantJobFit(sv,job);
 }
 function servantJobCount(job,s=state){
-  return servantRows(s).filter(r=>servantHasJob(r.sv,job)).length;
+  return servantRows(s).filter(r=>!npcStoryExit(s,r.id,r.n)&&servantHasJob(r.sv,job)).length;
 }
 function stewardLoyaltyBonus(s=state){
   const active=servantRows(s).filter(({id,n,sv})=>servantHasJob(sv,'掌事')&&!npcStoryExit(s,id,n));

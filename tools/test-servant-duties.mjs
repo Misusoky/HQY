@@ -274,3 +274,15 @@ test('守门没有专长档，旧守门本事替换但当差不变',()=>{
   assert.match(guard,/有人当值/);
   assert.doesNotMatch(guard,/合适的人当值|擅守门|<small>擅长<\/small>/);
 });
+
+test('离场者不占掌事名额，详情改差后返回不沿用上次确认',()=>{
+  const {run}=fixture();
+  run("state.npcs.素心.dead=true;servantOf('素心').job='掌事';UI._dutySelection={id:'晚晴',job:'掌事'}");
+  assert.equal(run("servantJobCount('掌事')"),0);
+  run("Game.servantAssignJob('晚晴','掌事')");
+  assert.equal(run('UI._dutySelection'),null);
+  assert.equal(run('stewardLoyaltyBonus()'),5);
+  assert.doesNotMatch(run('UI.sheetDutyCouncil()'),/确认卸任/);
+  run("servantOf('晚晴').skill='掌事'");
+  assert.match(run('UI.sheetDutyCouncil()'),/本宫忠诚 \+10/);
+});

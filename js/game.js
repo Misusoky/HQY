@@ -2732,6 +2732,8 @@ const Game={
       toast(job==='贴身'?'贴身侍女最多两名':'这个差事的名额已满');return;
     }
     const jobs=job==='闲差'?[]:unassign?before.filter(j=>j!==job):[...before,job];
+    if(job==='闲差'&&before.length&&!confirm('卸下'+(n.name||id)+'的全部差事（'+before.join('、')+'）？'))return;
+    UI._dutySelection=null;
     servantWriteJobs(sv,jobs);
     sv.lastTouch=state.turn;syncServantMaids();
     syncActionState();UI.updateStatusbar();
@@ -7108,9 +7110,10 @@ const Game={
     if(talentNote)flavor+=talentNote;
     const made=workRes.completed?(workRes.item||workRes.piece):null;
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
-    const deltas=[];
+    const deltas=[`精力 −${cost}`];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
     if(goBonus)deltas.push('一手解局 · 已含棋艺奖励 +1');
+    else if(k==='棋'&&score?.solved===false)deltas.push('跳过棋局 · 只计本次修习');
     if(score&&k==='女红')deltas.push(`走针完成度 ${Math.round(score.coverage*100)}%${needleBonus?' · 已含走针奖励 +1':''}`);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
@@ -7119,7 +7122,7 @@ const Game={
       deltas.push(accepted?`${teacher.name}应了这次陪练`:`未能讨到${teacher.name}的指教`);
       if(iouNew)deltas.push(`欠${teacher.name}一份人情`);
     }
-    deltas.push(made?`功课已成：${made.name}（${made.quality}）${workRes.piece?' · 入「'+(PIECE_LABELS[k]||'曲目')+'」':' · 入行囊'}`:`功课《${workRes.work.title}》 ${workRes.work.progress}／${workRes.work.need}`);
+    deltas.push(made?`功课已成：${made.name}（${made.quality}）${workRes.piece?' · 入「'+(PIECE_LABELS[k]||'曲目')+'」':' · 入行囊'}`:`功课 ${workRes.work.title} ${workRes.work.progress}／${workRes.work.need}`);
     history.push({turn:state.turn,focus:`才艺修习·${k}`,choice:'',narrative:flavor,log:`${k} +${gain}`});
     logXunAction(`才艺修习·${k}`,mode==='teacher'&&!accepted?'':'practice');
     syncActionState();UI.updateStatusbar();

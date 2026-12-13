@@ -123,3 +123,17 @@ test('无可核 HTTPS 地址不发送存档，普通攻略仍可使用',async()=
   await x.run('ask()');assert.equal(x.calls.length,1);
   assert.equal(x.calls[0].opts.approvedEndpoint,undefined);
 });
+
+test('修改提问后仍显示缺接口或积分原因，旧回答不与新问题同屏',async()=>{
+  const x=env();begin(x);
+  x.ctx.key=false;x.run('change()');
+  assert.match(x.node('butterflyStatus').textContent,/接口/);
+  x.ctx.key=true;x.ctx.state.protagonist.points=1;x.run('change()');
+  assert.match(x.node('butterflyStatus').textContent,/积分不足/);
+  x.ctx.state.protagonist.points=2;x.ctx.response=async()=>'{"status":"answer","answer":"看手册。"}';
+  await x.run('ask()');
+  assert.equal(x.node('butterflyAnswer').hidden,false);
+  x.node('butterflyQuestion').value='换一问';x.run('change()');
+  assert.equal(x.node('butterflyAnswer').hidden,true);
+  assert.equal(x.node('butterflyAsk').disabled,true);
+});

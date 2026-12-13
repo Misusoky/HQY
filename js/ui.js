@@ -357,12 +357,25 @@ const UI={
   openDutyPerson(btn){
     const sel=this._dutySelection,person=btn?.closest('.duty-card')?.querySelector('.duty-person');
     if(!sel||!person||btn.hidden||sel.id!==person.dataset.id||sel.job!==person.dataset.job||$('#sheetTitle').textContent!=='差事安排')return;
+    this._dutyReturnJob=sel.job;
     this.goSheet('宫人详情',sel.id);
+  },
+  dutyEffect(job,assigned){
+    if(job==='掌事')return '本宫忠诚 +'+stewardLoyaltyBonus()+'，好感不变';
+    if(job==='针线')return needleworkDutyDiscount('绣')?'绣品精力 −3':'绣品暂无减耗';
+    if(job==='守门')return assigned.length?'来客先通报':'来客直接进场';
+    if(job==='膳食'){
+      const cooks=kitchenMaidCooks();
+      if(!cooks.length)return '暂无宫女可代做';
+      return (cooks.some(c=>c.specialist)?'有擅长膳食的宫女 · ':'')+(kitchenDelegatedThisTurn()?'本旬已代做':'本旬可代做一次');
+    }
+    if(job==='贴身')return assigned.some(r=>servantDutyQualified(r,job))?'可托递私信':'托递私信需贴身侍女忠诚达 '+SERVANT_BOND.privateMail;
+    return '';
   },
   sheetDutyCouncil(openJob){
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n));
     const sel=this._dutySelection;
-    const head='<div class="sheet-note">一人可兼多项。点一次选中，再点同一人确认安排或卸任。</div>';
+    const head='<div class="sheet-note">可兼差。再点同一人确认领差或卸任。</div>';
     return head+SERVANT_JOB_ORDER.filter(job=>job!=='闲差').map(job=>{
       const people=rows.filter(({sv})=>job!=='贴身'||sv.role==='maid');
       const assigned=people.filter(({sv})=>servantHasJob(sv,job));
@@ -384,7 +397,7 @@ const UI={
           </button>
           <button type="button" class="duty-person-view" ${chosen?'':'hidden'} aria-label="查看${escAttr(name)}详情" onclick="UI.openDutyPerson(this)">查看详情</button></li>`;
       }).join('');
-      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note"><b>${status}</b> · ${esc(SERVANT_DUTY_INFO[job])}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
+      return `<section class="sec"><div class="sec-cap">${job} · ${assigned.length}/${cap}</div><div class="sheet-note"><b>${status}</b> · ${esc(this.dutyEffect(job,assigned))}</div><details class="duty-section" ${(openJob||sel?.job)===job?'open':''}><summary class="itemrow duty-summary"><span>分配${job}</span><span class="cnt">${esc(assigned.map(({id,n})=>n.name||id).join('、')||'暂缺')}</span></summary><div class="sheet-note">${esc(SERVANT_DUTY_INFO[job])}</div>${roster?`<ul class="duty-roster">${roster}</ul>`:'<div class="sheet-note">暂无合适人手。</div>'}</details></section>`;
     }).join('');
   },
   npcTastesHtml(id){
@@ -413,10 +426,11 @@ const UI={
     const jobBtns=SERVANT_JOB_ORDER.filter(job=>job!=='贴身'||sv.role==='maid').map(job=>{
       const on=servantHasJob(sv,job);
       const full=!on&&job!=='闲差'&&servantJobCount(job)>=SERVANT_JOBS[job].cap;
-      return `<button class="minibtn ${on?'on':''}" ${full?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job}</button>`;
+      return `<button class="minibtn ${on?'on':''}" ${full||(on&&job==='闲差')?'disabled':''} aria-pressed="${on}" data-id="${escAttr(id)}" onclick="Game.servantAssignJob(this.dataset.id,'${job}')">${job==='闲差'?(on?'闲差':'卸下全部差事'):on?'卸任'+job:full?job+'已满':'领'+job}</button>`;
     }).join('');
     const job=`<div class="itemrow"><span>本事</span><span class="cnt">${esc([sv.skill,sv.stewardSkill&&sv.skill!=='掌事'?'掌事':''].filter(Boolean).join('、')||'—')}</span></div>
       <div class="servant-acts">${jobBtns}</div>
+      ${servantJobs(sv).map(job=>`<div class="sheet-note">${job} · ${esc(this.dutyEffect(job,servantRows().filter(r=>!npcStoryExit(state,r.id,r.n)&&servantHasJob(r.sv,job))))}</div>`).join('')}
       ${sv.role==='maid'?'<div class="sheet-note">贴身只留两名，照应起居、可托私事。调任不改变好感。</div>':''}`;
     const acts=`<div class="servant-acts">
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReward(this.dataset.id,5)">赏 5 两</button>
@@ -1204,7 +1218,7 @@ const UI={
       const action=locked?`UI.goSheet('求艺','${k}')`:`UI.pickSkill('${k}')`;
       const val=key?Number(sk[key])||0:0;
       return `<button class="skillcell${locked?' lock':''}" onclick="${action}">
-        <span>${k}</span><span class="num">${locked?'未入门':`${val}<span class="sk-lv">${SKILL_LEVEL(val)}</span>`}</span></button>`;
+        <span>${k}</span><span class="num">${locked?'求艺 · 未入门':`${val}<span class="sk-lv">${SKILL_LEVEL(val)}</span>`}</span></button>`;
     }).join('');
     return `<div class="skillgrid">${cells}</div>`;
   },
@@ -1224,11 +1238,12 @@ const UI={
         </div></div>`;
     }
     const cost=focusEnergyCost('才艺修习');
+    const restricted=k==='舞'&&!!state.pregnancy;
     const canPractice=canAct&&(Number(state.energy)||0)>=cost;
     const hasBook=!!libHeldBook(state,k);
     const bookDiscount=practiceScentDiscount('book');
     const canRead=canAct&&(Number(state.energy)||0)>=Math.max(0,cost-bookDiscount);
-    const hasTeacher=!!practiceTeacherFor(k);
+    const teacher=practiceTeacherFor(k);
     const label=PIECE_LABELS[k];
     const pieces=label?piecesOfSkill(k):[];
     const work=skillWorks()[name];
@@ -1236,14 +1251,17 @@ const UI={
       <div class="itemrow"><span>${esc(work.title)}</span><span class="num">${work.progress}／${work.need}</span></div></div>`:'';
     return `<div class="skill-practice">${back}
       <div class="sec"><div class="sec-cap">${esc(name)} · ${esc(SKILL_LEVEL(value))} ${value}</div>
-        <div class="itemrow"><span>练法</span><span class="num">精力 −${cost}</span></div>
+        <div class="itemrow"><span>余精力 ${state.energy}</span><span class="num">每次 −${cost}</span></div>
+        ${!canAct?'<div class="sheet-note">当前只能查看，请先结束应对。</div>':!canPractice&&canRead&&hasBook?'<div class="sheet-note">精力只够凭书修习。</div>':!canPractice?'<div class="sheet-note">精力不足，可回住处歇息或吃用食品。</div>':''}
+        ${restricted?'<div class="sheet-note">有孕期间暂停习舞。</div>':''}
         <div class="skillgrid practice-methods">
-          <button class="skillcell" ${canPractice?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
-          <button class="skillcell" ${canRead&&hasBook?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
-          <button class="skillcell" ${canPractice&&hasTeacher?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练</button>
-          <button class="skillcell" ${canPractice&&pieces.length?'':'disabled'}
-            onclick="UI.focusPieces()">修习${label||'曲目'}</button>
+          <button class="skillcell" ${canPractice&&!restricted?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
+          <button class="skillcell" ${canRead&&hasBook&&!restricted?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
+          <button class="skillcell" ${canPractice&&teacher&&!restricted?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练${teacher?' · '+esc(teacher.name):''}</button>
+          ${label&&pieces.length?`<button class="skillcell" ${canPractice?'':'disabled'} onclick="UI.focusPieces()">温习${label}</button>`:''}
         </div>
+        ${hasBook?'':'<div class="sheet-note">缺同艺谱册，可去藏书阁借阅或抄录。</div>'}
+        ${teacher?'':`<div class="sheet-note">陪练需知其擅长此艺，好感 ≥${SKILL_PRACTICE_BOND}，技艺 ≥${Math.max(SKILL_PRACTICE_MIN,Math.floor(value)+1)}。</div>`}
       </div>
       ${label?this.pieceListHtml(k,pieces,canPractice):''}
       ${workHtml}
@@ -1809,7 +1827,7 @@ const UI={
   },
   openSheet(name,tabEl,param){
     if(name==='行囊')bagPaneTouched=false;
-    if(name==='差事安排')this._dutySelection=null;
+    if(name==='差事安排'){this._dutySelection=null;this._dutyReturnJob=null}
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
@@ -1952,7 +1970,7 @@ const UI={
       $('#sheetBody').classList.add('skill-sheet-enter');
     }
   },
-  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
+  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev,prev==='差事安排'?this._dutyReturnJob:undefined);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
