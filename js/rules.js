@@ -12052,7 +12052,7 @@ function officeEvidenceActions(sc){
   }
   return actions;
 }
-const FEAST_RULES={候选位份:'才人',留任位份:'妃',交情:30,棋艺:40};
+const FEAST_RULES={候选位份:'才人',留任位份:'妃',交情:30,棋艺:40,委托概率:30};
 const FEAST_CLERK='尚仪局掌席女史',FEAST_OFFICE='尚仪局',FEAST_ME='主控';
 function feastAvailable(id){
   const n=state.npcs?.[id];
@@ -12079,6 +12079,12 @@ function feastCandidates(){
 function feastHolder(){
   const id=state.feastOffice?.holder;
   return id&&feastQualified(id)&&(id===FEAST_ME||feastAvailable(id))?id:FEAST_OFFICE;
+}
+function feastDelegationOffered(s=state){
+  if(!festivalOf(s.time))return false;
+  // 同一存档、同一场节宴固定取样，打开菜单或读档不会重新抽。
+  const key=JSON.stringify(['feast-delegation',s.protagonist?.name,s.world?.emperor?.name,xunSerial(s.time)]);
+  return hashStr(key)%100<FEAST_RULES.委托概率;
 }
 function feastJob(){
   const j=state.feastOffice?.job;
@@ -12111,7 +12117,8 @@ function feastDecide(serial,action,id){
   }
   if(state.lastFestSerial===serial)return false;
   if(!j){
-    if(!['take','pass'].includes(action)||![FEAST_OFFICE,FEAST_ME].includes(feastHolder()))return false;
+    const holder=feastHolder();
+    if(!['take','pass'].includes(action)||(holder!==FEAST_ME&&(holder!==FEAST_OFFICE||!feastDelegationOffered())))return false;
     const deputy=feastCandidates().find(c=>feastQualified(c.id)&&!relIsHatred(c.id)&&(c.skilled||c.trusted));
     const host=action==='take'?FEAST_ME:deputy?.id||FEAST_OFFICE;
     const book=state.feastOffice??={};

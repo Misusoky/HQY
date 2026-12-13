@@ -487,9 +487,12 @@ const UI={
     if(!j){
       const holder=feastHolder();
       if(holder!==FEAST_OFFICE&&holder!==FEAST_ME)return note(feastName(holder)+'留任，女史照原单引座。');
-      return (holder===FEAST_ME?note('上回办得妥当，尚仪局送来新席单。'):
-        note('尚仪局掌事奉召复点祭器，赶不上排席。她把一席的差帖送到你宫中，只托你核签引座。'))+
-        btn('take',holder===FEAST_ME?'安排本席':'暂领这一席')+btn('pass','辞差 · 由尚仪局另派');
+      if(holder===FEAST_OFFICE&&!feastDelegationOffered())return '';
+      if(holder===FEAST_ME)return note('这场宴席仍由你经办。')+
+        btn('take','安排本场排席')+btn('pass','交由尚仪局另派');
+      return '<h3 class="sec-cap">排席委托</h3>'+
+        note('尚仪局这次忙不过来，想请你临时负责排席。接下后，要选一位主事核对座签、引客入座。你也可以只赴宴，不接差事。')+
+        btn('take','接下排席差事')+btn('pass','不接，交由尚仪局另派');
     }
     const facts=note(feastName(j.host)+'承办 · '+j.seats)+
       note('主事核签引座 · '+(j.lead?feastName(j.lead)+'已应承':'待定')+'。副手守侧席补位 · '+(j.second?feastName(j.second)+'已应承':'未设')+'。');

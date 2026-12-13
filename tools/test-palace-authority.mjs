@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
-function fixture(){
+function fixture(offered=true){
   const data=new Map();
   const ctx=vm.createContext({console,window:{addEventListener(){}},setTimeout(){},navigator:{},location:{search:''},
     document:{documentElement:{dataset:{}},addEventListener(){}},
@@ -18,6 +18,7 @@ function fixture(){
     state.factions=[{name:'东阁',leader:'罗贵妃',members:[],attitude:'敌对'}];
     state.chronicle=[];state.pending=[];state.plots=[];state.schemes=[];
     phase='FOCUS_SELECT'; UI.renderSheet=UI.updateStatusbar=UI.flashDeltas=schedulePalaceNotices=()=>{};
+    for(let i=0;i<100&&feastDelegationOffered()!==${offered};i++)state.protagonist.name='董秋水'+i;
     const act=(a,id)=>feastDecide(36,a,id),end=()=>{Game.recordFestivalAttendance();return settleFeast()};
     const reload=()=>{persistCurrent();state=normalizeState(loadCurrent().state)};`);
   return run;
@@ -124,4 +125,31 @@ test('入席后中断读档，不能重赴，只能散席一次并照旧决定�
   assert.equal(r("Game.recordFestivalAttendance()"),false);
   assert.equal(r("Game.finishAttendedFeast(36);act('keep')"),true);
   assert.equal(r("const n=state.chronicle.length;Game.finishAttendedFeast(36);state.chronicle.length===n"),true);
+});
+
+test('排席委托有无两种结果，同席反复开菜单与读档均不重抽',()=>{
+  for(const offered of [false,true]){
+    const r=fixture(offered);
+    assert.equal(r('feastDelegationOffered()'),offered);
+    assert.equal(r("const before=JSON.stringify(state); UI.feastControls(); UI.feastControls(); JSON.stringify(state)===before"),true);
+    assert.equal(r('reload();feastDelegationOffered()'),offered);
+    const panel=r('UI.gongFestivalHtml(festivalOf(state.time))');
+    assert.match(panel,/>赴宴<\/button>/);
+    if(offered){
+      assert.match(panel,/排席委托.*接下排席差事/s);
+      assert.match(panel,/不接，交由尚仪局另派/);
+      assert.equal(r("act('take');reload();feastJob().host"),'主控');
+    }else{
+      assert.doesNotMatch(panel,/排席委托|接下排席差事|另派/);
+      assert.equal(r("act('take')||act('pass')"),false);
+      assert.equal(r("Game.recordFestivalAttendance()"),true);
+    }
+  }
+});
+test('已有留任掌宴人不受临时委托概率影响',()=>{
+  const r=fixture(false);
+  assert.match(r("state.feastOffice={holder:'罗贵妃'};UI.feastControls()"),/罗贵妃留任/);
+  assert.equal(r("act('take')"),false);
+  assert.match(r("state.feastOffice.holder=FEAST_ME;UI.feastControls()"),/安排本场排席/);
+  assert.equal(r("act('take')"),true);
 });
