@@ -3132,6 +3132,8 @@ const UI={
       <div class="setrow"><label class="sk" for="setBgm">背景音乐</label><select id="setBgm" onchange="Game.chooseBgm(this.value)"><option value="0" ${s.bgm===false?'selected':''}>关闭</option>${BGM_TRACKS.map(t=>`<option value="${t.id}" ${s.bgm!==false&&(Number(s.bgmTrack)||1)===t.id?'selected':''}>${t.name}</option>`).join('')}</select></div>
       <div class="setrow"><label class="sk" for="setSfx">界面音效</label><select id="setSfx" onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
       <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
+      <div class="sec"><div class="sec-cap">外观</div>
+      <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div></div>
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
@@ -3164,8 +3166,6 @@ const UI={
       </select></div>
       <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}"></div>
       <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
-      <div class="setrow"><span class="sk">流式输出</span><select id="setStream"><option value="1" ${s.stream!==false?'selected':''}>开启（边写边看，推荐）</option><option value="0" ${s.stream===false?'selected':''}>关闭（接口不支持流式时）</option></select></div>
-      <div class="setrow"><span class="sk">外观</span><select id="setTheme"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
       <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:'尚无请求记录'}</div>
       <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
       <div id="apiTestRes" style="display:none;margin-top:10px;font-size:13px;line-height:1.7;border-radius:2px;padding:8px 10px"></div></div>
