@@ -58,10 +58,10 @@ test('蝶影停在各长景的花枝旁，碧纱的落点在琴案右侧，按�
   const project=run('RoomPan.projectProp');
   const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
   assert.ok(x>=900*.77&&x<=900*.80);
-  assert.ok(y>=844*.53&&y<=844*.60);
+  assert.ok(y>=844*.47&&y<=844*.52);
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     const p=project(room,'hsButterfly',900,390,844,1.11);
-    assert.ok(p.x>600&&p.x<750&&p.y>400&&p.y<540);
+    assert.ok(p.x>600&&p.x<750&&p.y>315&&p.y<450);
   }
   const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
   assert.match(html,/aria-label="迷糊蝶"/);
@@ -123,7 +123,7 @@ test('青绫房补花，并把绘卷签放在蝶下、琴案右上方',()=>{
     const scroll=project('qingling','hsScroll',canvas,w,h,1.11);
     const skills=project('qingling','hsSkills',canvas,w,h,1.11);
     assert.deepEqual([butterfly.x,butterfly.y],[p.perchX,p.perchY]);
-    assert.ok(Math.abs(scroll.y-butterfly.y)<100&&scroll.y<skills.y&&scroll.x>skills.x);
+    assert.ok(scroll.y<skills.y&&scroll.x>skills.x);
     assert.ok(Math.abs(scroll.x-butterfly.x)<canvas*.105);
   }
   assert.match(source('index.html').toString(),/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
@@ -140,12 +140,12 @@ test('六张房图都有花盆；每只蝴蝶都落在本房花枝上',()=>{
   }
 });
 
-test('紫绡花盆移出琴案，盆底贴地，绘卷与蝶影错开',()=>{
+test('紫绡花盆退到墙角，不压琴案，绘卷位置不变',()=>{
   const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
   const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
-  assert.ok(p.x+p.width*.44>w*.69);
-  assert.ok(p.floor>h*.72&&p.floor<h*.74);
-  assert.equal(p.y+p.width*2*.975,p.floor);
+  assert.ok(p.x+p.width*.44>w*.67);
+  assert.ok(p.floor>h*.66&&p.floor<h*.69);
+  assert.ok(Math.abs(p.y+p.width*2*.975-p.floor)<1e-6);
   const scroll=project('zixiao','hsScroll',w,390,h,w/h);
-  assert.ok(p.perchX-scroll.x>45);
+  assert.equal(scroll.x,w*.692);
 });

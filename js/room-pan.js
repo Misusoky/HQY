@@ -7,8 +7,8 @@ const RoomPan=(()=>{
   const butterflyPoints={suju:[.575,.377],qingling:[.625,.370],bisha:[.622,.368],xuanlu:[.645,.270],zhuwei:[.617,.376],zixiao:[.600,.376]};
   // 各住处的盆底分别锚在床旁墙脚，蝶影共用叶尖坐标。
   const plantPoints={
-    suju:[.756,.796,.111],qingling:[.690,.753,.114],bisha:[.748,.766,.107],
-    xuanlu:[.722,.788,.115],zhuwei:[.702,.772,.113],zixiao:[.700,.725,.114]
+    suju:[.744,.690,.106],qingling:[.647,.666,.107],bisha:[.746,.702,.105],
+    xuanlu:[.689,.666,.109],zhuwei:[.659,.663,.106],zixiao:[.682,.674,.109]
   };
   function projectPlant(room,w,h,ratio=1){
     const profile=Object.hasOwn(plantPoints,room)?plantPoints[room]:null;
