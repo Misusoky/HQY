@@ -270,11 +270,13 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .tab[data-tab="行囊"] .tab-icon{--mark-x:34.81%;--mark-y:52.26%}
 .tab[data-tab="宫谱"] .tab-icon{--mark-x:63.39%;--mark-y:50.64%}
 .tab[data-tab="宫务"] .tab-icon{--mark-x:92.57%;--mark-y:54.35%}
-.tab[data-festival-unread]::before{
-  content:"";position:absolute;top:calc(50% - 23px);left:calc(50% + 10px);
-  width:6px;height:6px;border-radius:50%;background:var(--cinnabar);
-  box-shadow:0 0 0 1px var(--card);pointer-events:none;
+.tab[data-tab="宫务"] .tab-icon{position:relative}
+.festival-tab-dot{
+  display:none;position:absolute;z-index:1;top:0;inset-inline-end:-4px;
+  width:9px;height:9px;border-radius:50%;background:#c1312f;
+  box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
+.tab[data-festival-unread] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}

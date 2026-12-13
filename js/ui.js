@@ -1666,6 +1666,7 @@ const UI={
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
+    if(name==='宫务'&&gongPane==='宴席'&&this.festivalUnread())gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');
