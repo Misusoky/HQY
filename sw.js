@@ -1,18 +1,36 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-130';
+const VERSION = 'hqy-131';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/fitting.js?v=128',
+  './js/fitting.js?v=131',
   './assets/appearance/portrait.webp',
   './assets/appearance/haitang.webp',
   './assets/appearance/qiushui.webp',
   './assets/appearance/brocade.webp',
   './assets/appearance/luan.webp',
-  './css/game.css?v=130',
+  './assets/appearance/shuangting.webp',
+  './assets/appearance/zhideng.webp',
+  './assets/appearance/jiangxue.webp',
+  './assets/appearance/fuqu.webp',
+  './assets/appearance/guiyue.webp',
+  './assets/appearance/xuezhu.webp',
+  './assets/appearance/yuelan.webp',
+  './assets/appearance/jiangxiu.webp',
+  './assets/appearance/yanshui.webp',
+  './assets/appearance/shuangting-skirt.webp',
+  './assets/appearance/zhideng-skirt.webp',
+  './assets/appearance/jiangxue-skirt.webp',
+  './assets/appearance/fuqu-skirt.webp',
+  './assets/appearance/guiyue-skirt.webp',
+  './assets/appearance/xuezhu-skirt.webp',
+  './assets/appearance/yuelan-skirt.webp',
+  './assets/appearance/jiangxiu-skirt.webp',
+  './assets/appearance/yanshui-skirt.webp',
+  './css/game.css?v=131',
   './assets/ui/menu-marks/flower.svg',
   './assets/ui/menu-marks/lantern.svg',
   './assets/ui/menu-marks/fan.svg',
