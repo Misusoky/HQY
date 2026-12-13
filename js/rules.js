@@ -1727,7 +1727,11 @@ function sceneAddress(who){ // 本场对话双方的确切称呼
   else if(isDowager){callMe=title||'主控';iCall='太后娘娘'}
   else if(isQueen){callMe=title||'主控';iCall='皇后娘娘'}
   else if(servant){callMe=consortHonorific(rank);iCall='按宫女名字／公公／嬷嬷相称'}
-  else if(npcHigh){callMe=title||consortHonorific(rank);iCall=(rankTitleOf(npcRank)?(String(dispName(who)||npc.name)+consortHonorific(npcRank)):consortHonorific(npcRank))}
+  else if(npcHigh){
+    callMe=title||consortHonorific(rank);
+    const named=String(dispName(who)||npc.name||who);
+    iCall=rankTitleOf(npcRank)&&addressIsHighRank(npcRank)?named+'娘娘':named;
+  }
   else{callMe=high?'娘娘':(title||'主控');iCall=String(dispName(who)||npc.name)}
   return {protagonistRank:rank,callMe:callMe,iCall:iCall,mySelf:(emp||isQueen||isDowager||npcHigh)?consortSelfUp(rank):consortSelfPeer(rank),peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title:title,note:'贵人及以下不得称娘娘，嫔及以上不得自称嫔妾；同一场不改口。'};
 }
@@ -5626,9 +5630,17 @@ function sceneReplyAudience(s,who){
 function sceneReplyFitsAudience(option,s,who){
   const {above,emperor}=sceneReplyAudience(s,who);
   const text=String(typeof option==='string'?option:option?.text||'');
+  // 只核对生成稿，不改玩家自行输入；引述别人的话不作当面称呼。
+  const speech=text.replace(/[（(][^）)]*[）)]|「[^」]*」|『[^』]*』/g,'').trim();
+  const npcRank=String(s?.npcs?.[who]?.rank||who||'');
+  const npcTitle=rankTitleOf(npcRank);
+  if(npcTitle){
+    const asAddress=/(?:^|[。！？；，、：,.!?;:]\s*)小主(?=$|[。！？；，、：,.!?;:]|您|请|若|可|有|先|稍|且|慢|保重|见谅|莫|别)|(?:耽搁|耽误|打搅|打扰|叨扰|见过|拜见|请安|谢过|有劳|劳烦|多谢|冒犯|回禀|恭送)小主/;
+    if(speech.includes(npcTitle+'小主')||asAddress.test(speech))return false;
+    if(!addressIsHighRank(npcRank)&&speech.includes(npcTitle+'娘娘'))return false;
+  }
   if(!above)return true;
-  // 判预设里的主动发话，不改玩家自行输入。把上位人遣退、免礼或命她就座的台词不得出现。
-  const speech=text.replace(/[（(][^）)]*[）)]|「[^」]*」|『[^』]*』/g,'');
+  // 把上位人遣退、免礼或命她就座的台词不得出现。
   if(/免礼|不必(?:多礼|拘礼|行礼)|平身|赐座|(?:且坐|你坐|坐吧|坐下|你先退下|你先回去|你退下|退下吧)|(?:^|[。！？；，])(?:本宫|朕|哀家)/.test(speech))return false;
   if(emperor&&/(?:^|[。！？；，])(?:娘娘|小主|公公|嬷嬷)[，。！？]|(?:^|[。！？；，])你(?:先|且|可|去)/.test(speech))return false;
   return true;

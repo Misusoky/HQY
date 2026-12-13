@@ -208,3 +208,27 @@ test('同一轮可保留旧候选，换轮须重新取证；单独筛选不写�
   assert.equal(run('filterSceneReplies([candidate],state,sceneCtx,sceneReplyFrame(sceneCtx)).length'),0);
   assert.equal(run('sceneCtx.lastOptions[0]===candidate'),true);
 });
+
+test('妙言称崔贵人为崔贵人，误称小主不写进输入框，宫人对主控仍可称小主',async()=>{
+  const {run,get}=fixture();
+  run(readFileSync('js/model.js','utf8'));
+  run(`state.protagonist.name='华明妆';state.protagonist.rank='答应';
+    state.npcs['崔贵人']={name:'崔氏',rank:'正四品 贵人'};
+    state.npcs['半夏']={name:'半夏',rank:'宫女'};
+    sceneCtx.who='崔贵人'; phase='EVENT_CHOICE'; let got=[];toast=()=>{};
+    callModel=async msg=>{got.push(JSON.parse(msg));return JSON.stringify({reply:got.length===1?'（起身）那嫔妾便不耽搁小主了，改日再来取模子。':'嫔妾便不耽搁崔贵人了，改日再来取模子。'})};`);
+  assert.equal(run("sceneAddress('崔贵人').iCall"),'崔贵人');
+  assert.equal(run("sceneAddress('半夏').callMe"),'小主');
+  assert.equal(run("sceneReplyFitsAudience('崔贵人小主，嫔妾告退。',state,'崔贵人')"),false);
+  assert.equal(run("sceneReplyFitsAudience('崔贵人娘娘，嫔妾告退。',state,'崔贵人')"),false);
+  assert.equal(run("sceneReplyFitsAudience('那位小主方才来过么？',state,'崔贵人')"),true);
+  assert.equal(run("sceneReplyFitsAudience('她只说「小主保重」。',state,'崔贵人')"),true);
+  get('#chatInput').value='原草稿';
+  await run("Game.makeMiaoyan('告退')");
+  assert.equal(get('#chatInput').value,'原草稿');
+  assert.equal(run('got[0].称谓.我称对方'),'崔贵人');
+  assert.equal(run('got[0].称谓.我自称'),'嫔妾');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(Object.keys(got[0].称谓))')),['我自称','我称对方']);
+  await run('Game.makeMiaoyan()');
+  assert.equal(get('#chatInput').value,'嫔妾便不耽搁崔贵人了，改日再来取模子。');
+});

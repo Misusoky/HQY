@@ -76,3 +76,20 @@ test('底栏宫务图标和宴席一行共用未读：开宫务不清，开宴�
   run("state.time.month=8;state.time.xun='上旬';UI.syncFestivalBadge()");
   assert.deepEqual(badge(),[true,true]);
 });
+
+test('住处和对话的宴席标记由实际图标承载，回到旧宴席页签不会误作已读',()=>{
+  const html=readFileSync('index.html','utf8');
+  const css=readFileSync('css/game.css','utf8');
+  assert.equal([...html.matchAll(/<button class="tab" data-tab="宫务"[^>]*>\s*<span class="tab-icon" aria-hidden="true"><span class="festival-tab-dot"><\/span>/g)].length,2);
+  assert.match(css,/\.tab\[data-festival-unread\] \.festival-tab-dot\{display:block\}/);
+  assert.doesNotMatch(css,/\.tab\[data-festival-unread\]::before/);
+  const run=fixture();
+  run(`document.querySelectorAll=()=>[];document.querySelector=()=>({classList:{add(){},contains(){return false}}});
+    UI.renderSheet=()=>{};Game.openFestival();state.time.month=8;
+    if(gongPane!=='宴席')throw Error('测试应从上次已读的宴席页签返回');
+    UI.openSheet('宫务');`);
+  assert.equal(run('gongPane'),'行事');
+  assert.equal(run('UI.festivalUnread()'),true);
+  run('Game.openFestival()');
+  assert.equal(run('UI.festivalUnread()'),false);
+});
