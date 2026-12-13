@@ -7,16 +7,16 @@ const RoomPan=(()=>{
   const butterflyPoints={suju:[.575,.377],qingling:[.625,.370],bisha:[.622,.368],xuanlu:[.645,.270],zhuwei:[.617,.376],zixiao:[.600,.376]};
   // 各住处的盆底分别锚在床旁墙脚，蝶影共用叶尖坐标。
   const plantPoints={
-    suju:[.648,.673,.131],qingling:[.631,.666,.131],bisha:[.644,.627,.114],
-    xuanlu:[.642,.665,.131],zhuwei:[.638,.666,.131],zixiao:[.643,.708,.134]
+    suju:[.756,.796,.111],qingling:[.690,.753,.114],bisha:[.748,.766,.107],
+    xuanlu:[.722,.788,.115],zhuwei:[.702,.772,.113],zixiao:[.700,.725,.114]
   };
   function projectPlant(room,w,h,ratio=1){
     const profile=Object.hasOwn(plantPoints,room)?plantPoints[room]:null;
     if(!profile)return null;
     const [atX,ground,scale]=profile;
     const width=w*scale,height=width*2;
-    const x=w*atX-width*.44,y=h-(w/ratio)*(1-ground)-height*.975;
-    return {x,y,width,perchX:x+width*.78,perchY:y+height*.064};
+    const floor=h-(w/ratio)*(1-ground),x=w*atX-width*.44,y=floor-height*.975;
+    return {x,y,width,floor,perchX:x+width*.78,perchY:y+height*.064};
   }
   const layoutPoints={hsScroll:[.646,.545],hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
@@ -55,10 +55,14 @@ const RoomPan=(()=>{
     if(!plant)return;
     const p=ready&&projectPlant(room,canvas.clientWidth,viewport.clientHeight,ratio);
     plant.hidden=!p;
+    picture.toggleAttribute('data-plant-ground-shadow',!!p);
     if(p){
       plant.style.left=p.x+'px';
       plant.style.top=p.y+'px';
       plant.style.width=p.width+'px';
+      picture.style.setProperty('--plant-ground-x',(p.x+p.width*.44)+'px');
+      picture.style.setProperty('--plant-ground-y',p.floor+'px');
+      picture.style.setProperty('--plant-ground-width',(p.width*.43)+'px');
     }
   }
   function setReady(on){

@@ -2851,7 +2851,7 @@ const Game={
     toast(`${name}已发落出宫`,3000);
   },
   nextTurn(){settleAtXun(()=>UI.withSceneMotion('ink',()=>this.advanceXun()))},
-  advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
+  advanceXun(){ // 休息，进入下一旬：旬数+1，按气血恢复精力，日历按当前流速推进
     this.leavePlace();
     const prevTurn=state.turn||0,exhausted=Number(state.energy)<=0;
     this.endCityTrip();
@@ -2892,6 +2892,8 @@ const Game={
     resetXunBook(); // 新的一旬从零开始记账
     courtCrisisTick(); // 存档和本旬简报之前结重案；不发模型请求。
     tickPlayerIllness(state,exhausted);
+    // 等旬首伤病结完再看本旬气血；只扣这一次，不改旬中回精上限。
+    state.energy=Math.max(0,state.energy-xunVitalityEnergyPenalty(state));
     withDeltas(tickFamilyHouse); // 来信已进家书及本旬简报，不再重复提示
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默

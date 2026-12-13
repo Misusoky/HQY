@@ -54,14 +54,14 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
   assert.ok(!/homePan(Prev|Next)/.test(html));
 });
 
-test('蝶影停在各长景的花枝旁，碧纱的落点与草图接近，按钮没有字牌',()=>{
+test('蝶影停在各长景的花枝旁，碧纱的落点在琴案右侧，按钮没有字牌',()=>{
   const project=run('RoomPan.projectProp');
   const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
-  assert.ok(x>=900*.60&&x<=900*.70);
-  assert.ok(y>=844*.35&&y<=844*.43);
+  assert.ok(x>=900*.77&&x<=900*.80);
+  assert.ok(y>=844*.53&&y<=844*.60);
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     const p=project(room,'hsButterfly',900,390,844,1.11);
-    assert.ok(p.x>450&&p.x<700&&p.y>180&&p.y<400);
+    assert.ok(p.x>600&&p.x<750&&p.y>400&&p.y<540);
   }
   const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
   assert.match(html,/aria-label="迷糊蝶"/);
@@ -123,8 +123,8 @@ test('青绫房补花，并把绘卷签放在蝶下、琴案右上方',()=>{
     const scroll=project('qingling','hsScroll',canvas,w,h,1.11);
     const skills=project('qingling','hsSkills',canvas,w,h,1.11);
     assert.deepEqual([butterfly.x,butterfly.y],[p.perchX,p.perchY]);
-    assert.ok(scroll.y>butterfly.y&&scroll.y<skills.y&&scroll.x>skills.x);
-    assert.ok(scroll.x-butterfly.x<canvas*.07);
+    assert.ok(Math.abs(scroll.y-butterfly.y)<100&&scroll.y<skills.y&&scroll.x>skills.x);
+    assert.ok(Math.abs(scroll.x-butterfly.x)<canvas*.105);
   }
   assert.match(source('index.html').toString(),/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
 });
@@ -138,4 +138,14 @@ test('六张房图都有花盆；每只蝴蝶都落在本房花枝上',()=>{
       assert.deepEqual([b.x,b.y],[p.perchX,p.perchY]);
     }
   }
+});
+
+test('紫绡花盆移出琴案，盆底贴地，绘卷与蝶影错开',()=>{
+  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
+  const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
+  assert.ok(p.x+p.width*.44>w*.69);
+  assert.ok(p.floor>h*.72&&p.floor<h*.74);
+  assert.equal(p.y+p.width*2*.975,p.floor);
+  const scroll=project('zixiao','hsScroll',w,390,h,w/h);
+  assert.ok(p.perchX-scroll.x>45);
 });

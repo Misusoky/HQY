@@ -2051,7 +2051,7 @@ const UI={
     const p=state.protagonist,qi=Number(p.attributes?.体质)||0,base=Number(p.constitutionBase)||0;
     const status=base>0&&qi>base?`气血高出根基 ${qi-base} 点，每旬回落 1 点。`
       :base>0&&qi===base?'气血已达根基。':'';
-    return `<p>斜线前是你现在的气血，后面是气血根基。体虚时可散步或用药恢复，普通恢复到根基就停。</p>
+    return `<p>斜线前是你现在的气血，后面是气血根基。体虚时可散步或用药恢复，普通恢复到根基就停。每低于气血上限 1 点，旬首少恢复 5 点精力，最低为 0。</p>
       <p>骑射每提高满 20 点，根基加 1 点；部分滋补也能提高根基。</p>
       ${status?`<p>${esc(status)}</p>`:''}`;
   },

@@ -6728,6 +6728,13 @@ function rollAllowanceFood(){ // 厨下食料：按位份 3—5 种，每种 1�
 }
 /* 精力系统 */
 const ENERGY_MAX=100;        // 每旬精力上限
+function xunVitalityEnergyPenalty(s){
+  const p=s?.protagonist,base=Number(p?.constitutionBase),hp=Number(p?.attributes?.体质);
+  if(!Number.isFinite(base)||base<=0||p?.attributes?.体质==null||!Number.isFinite(hp))return 0;
+  // 气血实际以 100 为顶；高于根基的临时气血不额外加精力。
+  const missing=Math.max(0,Math.min(100,Math.round(base))-Math.max(0,Math.round(hp)));
+  return Math.min(ENERGY_MAX,missing*5);
+}
 const FOOD_ENERGY_GAIN=5;    // 行囊吃食：吃用不耗精力，演一场后精力略复（传膳另算，见 MEAL_MENUS）
 /* 小厨房菜式的实际回补：基础 5 点，再加上按品质、投入精力与食材算出的份量（黑暗料理不再加，另掷奇效或生病） */
 function foodRestoreOf(it){return FOOD_ENERGY_GAIN+(it&&!it.dark?(Number(it.cookEnergy)||0):0)}

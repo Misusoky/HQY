@@ -89,3 +89,30 @@ test('设置用左栏四项，流速只在通用，旧的 API 快捷入口仍能
   assert.match(run('UI.paneGeneral()'), /进入存档后可调整时间流速/);
   assert.doesNotMatch(run('UI.paneGeneral()'), /id="setPace"/);
 });
+
+test('旬首精力：每缺一点气血扣五点，满血、超根基和上限边界不乱扣',()=>{
+  const run=fixture();
+  assert.equal(run('xunVitalityEnergyPenalty(state)'),25);
+  for(const [hp,base,expected] of [[54,55,5],[55,55,0],[56,55,0],[35,55,100],[0,55,100],[100,105,0],[54,0,0],[null,55,0]]){
+    const s={protagonist:{constitutionBase:base,attributes:{体质:hp}}};
+    assert.equal(run('xunVitalityEnergyPenalty('+JSON.stringify(s)+')'),expected);
+  }
+});
+test('跨旬先结气血变化再扣恢复，快进不把每点五精力翻倍',()=>{
+  const run=fixture();
+  run(`
+    Game.leavePlace=Game.endCityTrip=()=>{};Game._xunAfterDawn=()=>{};
+    UI.goHome=()=>{};xunMainQuestCheck=()=>{};
+    resolveNight=()=>null;prepareFeast=settleFeast=()=>{};
+    expireAllowanceShortfall=()=>false;
+    tickNpcSpies=servantTick=tickHiddenFormulaEffects=tickCourtRivalCase=npcLifePregnancyTick=()=>{};
+    annualConsortIntake=()=>null;fearTick=resetXunBook=courtCrisisTick=()=>{};
+    tickFamilyHouse=refreshShop=factionTick=factionRivalryTick=autoFactionSync=tickFactionApproach=syncFamilySisterFaction=npcLifePrepare=tickHeirRites=()=>{};
+    tickPlayerIllness=(s)=>{s.protagonist.attributes.体质-=2};
+    state.fastPace=true;
+    Game.advanceXun();
+  `);
+  assert.equal(run('state.protagonist.attributes.体质'),48);
+  assert.equal(run('state.energy'),65);
+  assert.equal(run('loadCurrent().state.energy'),65);
+});
