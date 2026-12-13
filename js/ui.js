@@ -898,9 +898,6 @@ const UI={
         ${reqRows}
         ${beatRow}</div>
       ${fanProgress}${authoredScroll}
-      ${chaptered?'':this.destinyFold('本阶接口', `<div class="itemrow"><span>阻力</span><span class="cnt">${esc(st.slots.block)}</span></div>
-        <div class="itemrow"><span>助力</span><span class="cnt">${esc(st.slots.help)}</span></div>
-        <div class="itemrow"><span>意外</span><span class="cnt">${esc(st.slots.twist)}</span></div>`)}
       ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}
       ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
       ${switchBody?this.destinyFold('改道',switchBody):''}
