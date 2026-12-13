@@ -35,14 +35,21 @@ const FanScrollUI=(()=>{
       '<button type="button" class="itemrow" data-cast="'+choiceAttr(x.id)+'" onclick="FanScrollUI.person(this.dataset.cast)"><span>'+text(x.name)+'</span><small>查看人物 ›</small></button>'
     ).join('')+'</section>':'';
   }
+  function hasReplay(ml,n){
+    const current=ml.destinyBook?.chapters?.[n],old=ml.fanScroll?.chapters?.[n];
+    return !!((live()&&current?.done&&current.lines?.length)||old?.dialogue?.length||(!live()&&old?.opening));
+  }
   function directory(ml){
     if(state.openingRoute?.id==='heqin')return '<p class="fan-scroll-prose">暂未开放</p>';
     if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
     if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
     return summary(ml)+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
-      const n=i+1,v=live()?DestinyScenes.view(state,n):FanScroll.chapter(state,n),status=v.completed?'已过 · 回看':v.available?(v.started?'继续':'可游玩'):'未解锁';
-      return '<li><button type="button" class="fan-chapter-row" data-chapter="'+n+'" onclick="FanScrollUI.pickPage(Number(this.dataset.chapter))">'+
-        '<span><small>第 '+n+' 章</small> '+text(v.completed||v.available?(v.heading||MAIN_LINES[ml.id].stages[n-1].title):'？？？')+'</span><small>'+status+'</small></button></li>';
+      const n=i+1,v=live()?DestinyScenes.view(state,n):FanScroll.chapter(state,n);
+      const current=!ml.finished&&n===ml.stage;
+      const status=v.completed?(hasReplay(ml,n)?'已过 · 回看':'已过 · 无对白'):v.available?(v.started?'继续':'可游玩'):'查看条件';
+      const missing=current&&!v.available&&v.reasons?.length?'<div class="sheet-note">'+text(v.reasons[0])+(v.reasons.length>1?' 等 '+v.reasons.length+' 项':'')+'</div>':'';
+      return '<li><button type="button" class="fan-chapter-row" '+(current?'aria-current="step" ':'')+'data-chapter="'+n+'" onclick="FanScrollUI.pickPage(Number(this.dataset.chapter))">'+
+        '<span><small>'+(current?'当前 · ':'')+'第 '+n+' 章</small> '+text(v.completed||v.available?(v.heading||MAIN_LINES[ml.id].stages[n-1].title):'？？？')+'</span><small>'+status+'</small></button>'+missing+'</li>';
     }).join('')+'</ol>'+castList();
   }
   function bubble(kind,content,who){
@@ -52,7 +59,7 @@ const FanScrollUI=(()=>{
   }
   function scene(){
     const record=live()?state.mainLine.destinyBook?.chapters?.[page]:null;
-    if(record?.done){
+    if(record?.done&&record.lines?.length){
       return '<h3 class="fan-scroll-heading">'+text(DestinyScenes.card(state,page).title)+'</h3><div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+
         record.lines.map(x=>bubble(x.who==='me'?'me':x.who==='npc'?'npc':'narr',x.text,x.who==='me'?state.protagonist.name:x.name)).join('')+'</div>';
     }
@@ -77,6 +84,7 @@ const FanScrollUI=(()=>{
     document.getElementById('fanScrollDestiny').hidden=mode==='scene';
     dialog().classList.toggle('fan-scroll-scene',mode==='scene');
     const html=mode==='scene'?scene():mode==='directory'?directory(ml):
+      state.openingRoute?.id==='heqin'?'<p class="fan-scroll-prose">闻人令仪的绘卷暂未开放。</p>':
       summary(ml)+'<div class="fan-scroll-options"><button class="btn btn-primary btn-paper" id="fanOpenChapters" type="button" onclick="FanScrollUI.showProgress()">查看主线进度</button></div>';
     body().innerHTML=UI.markHtml(html);
   }
@@ -117,6 +125,7 @@ const FanScrollUI=(()=>{
   }
   function lockNotice(info){
     const message=document.getElementById('fanScrollLockedBody');
+    document.getElementById('fanScrollLockedTitle').textContent=info.needsApi?'尚未设置接口':'章节尚未解锁';
     message.replaceChildren(...(info.reasons||[]).map(r=>{
       const p=document.createElement('p');p.textContent=r;return p;
     }));
@@ -129,7 +138,7 @@ const FanScrollUI=(()=>{
       const v=DestinyScenes.view(state,n);if(!v)return;
       if(!v.completed&&!v.available){lockNotice(v);return;}
       if(v.completed){page=n;mode='scene';render();top();return;}
-      if(!loadSettings().apiKey){lockNotice({reasons:['绘卷需要调用你在设置中配置的模型。请先填写 API Key。']});return;}
+      if(!loadSettings().apiKey){lockNotice({needsApi:true,reasons:['绘卷需要调用你在设置中配置的模型。请先填写 API Key。']});return;}
       const ctx=DestinyScenes.opener(state,n,emperorSceneId());
       if(!ctx)return;
       const s=state,d=dialog();

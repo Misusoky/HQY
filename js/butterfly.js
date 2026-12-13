@@ -14,6 +14,25 @@ const ButterflyGuide=(()=>{
     }
     return manualRequest;
   }
+  async function readManual(){
+    const box=el('butterflyManualBody');
+    if(box.childElementCount)return;
+    box.textContent='正在翻阅……';
+    try{
+      const sections=(await handbook()).split(/^## /m).slice(1);
+      box.replaceChildren();
+      for(const section of sections){
+        const [title,...lines]=section.trim().split('\n');
+        const group=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent=title;group.append(summary);
+        for(const line of lines){
+          if(!line.trim()||line.startsWith('<!--'))continue;
+          const p=document.createElement('p');p.textContent=line.replace(/^- /,'');group.append(p);
+        }
+        box.append(group);
+      }
+    }catch{box.textContent='手册未载入，收起后再展开可重试。'}
+  }
   function messages(question,manual,approved){
     return [{role:'system',content:[
       '你是《红墙引》住处的一只朱蝶，名叫迷糊蝶。只回答本游戏的功能、按钮、规则和不剧透的小攻略。用简短清楚的中文，先给答案和具体按钮路径，不讲长故事。',
@@ -49,6 +68,7 @@ const ButterflyGuide=(()=>{
   }
   function change(){
     discardReview();
+    el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
     update();
   }
@@ -66,13 +86,18 @@ const ButterflyGuide=(()=>{
   function update(){
     const ready=active===state&&available()&&state.butterflyKnown===true;
     const hasKey=!!loadSettings().apiKey;
-    el('butterflyPoints').textContent='每问 '+cost+' 积分 · 余 '+points()+' 积分';
+    el('butterflyPoints').textContent='答成扣 '+cost+' 积分 · 失败或答不出不扣 · 余 '+points()+' 积分';
     const contextual=!!el('butterflyUseSave').checked;
     el('butterflySaveOptions').hidden=!contextual;
     el('butterflyUseSave').disabled=!!request;
     el('butterflySaveChoices').disabled=!!request;
     el('butterflyAsk').textContent=contextual?'预览本次发送':'问一问';
     const disabled=!ready||!hasKey||!!request||points()<cost||!questionText();
+    const status=el('butterflyStatus');
+    if(ready&&!request&&!status.textContent){
+      status.textContent=!hasKey?'请先在设置 → API设置填写接口。':points()<cost?'积分不足。':
+        contextual&&!options().length?'请勾选本次要附上的栏目。':'';
+    }
     el('butterflyAsk').disabled=disabled||(contextual&&!options().length);
     el('butterflySendApproved').disabled=disabled||!review;
     el('butterflyQuestion').readOnly=!!request;
@@ -84,6 +109,7 @@ const ButterflyGuide=(()=>{
     const known=state.butterflyKnown===true;
     el('butterflyMeet').hidden=known;
     el('butterflyForm').hidden=!known;
+    el('butterflyManual').open=false;
     el('butterflyQuestion').value='';
     el('butterflyUseSave').checked=false;
     discardReview();
@@ -127,6 +153,7 @@ const ButterflyGuide=(()=>{
     if(!readyToAsk())return;
     if(!el('butterflyUseSave').checked)return submit();
     discardReview();
+    el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
     const keys=options(),config=loadSettings(),endpoint=ButterflySaveConsent.endpoint(config.baseUrl);
     if(!endpoint){el('butterflyStatus').textContent='存档问答需要能明确确认的 HTTPS 接口地址。可关闭此选项，照常问攻略。';update();return}
@@ -190,5 +217,5 @@ const ButterflyGuide=(()=>{
       if(request===run){request=null;if(active===state)update()}
     }
   }
-  return {open,discover,ask,close,update,change,confirmSend,clear};
+  return {open,discover,readManual,ask,close,update,change,confirmSend,clear};
 })();
