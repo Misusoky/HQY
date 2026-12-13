@@ -146,3 +146,14 @@ test('开局生成皇嗣不与主控或兄弟姐妹同名',()=>{
   assert.equal(r('state.heirs.length'),3);
   assert.ok(r('state.heirs.every(h=>h.given!=="令仪"&&!heirNameConflict(h))'));
 });
+
+test('陪伴结果与本档实际依赖一致，封顶后不再收费',()=>{
+  const r=fixture();
+  r(`Math.random=()=>0.1; child().age=1; child().依赖=0;
+     let reported; UI.actResult=(_,__,rows)=>reported=rows[0];Game.trainHeir(0,'bond')`);
+  assert.equal(r('reported'),'依赖 +3（0 → 3）');
+  assert.equal(r('child().依赖'),3);
+  r("child().依赖=99;Game.trainHeir(0,'bond');Game.trainHeir(0,'bond')");
+  assert.equal(r('reported'),'依赖 +1（99 → 100）');
+  assert.equal(r('state.energy'),80);
+});

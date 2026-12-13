@@ -611,14 +611,6 @@ const UI={
     const next=HEIR_ACTIONS.find(a=>a.min>age);
     const teachers=Object.entries(HEIR_TEACHERS).filter(([k,t])=>k!==h.teacher?.kind&&heirTeacherAge(t)<=age);
     const canHire=teachers.some(([,t])=>t.silver<=state.protagonist.silver);
-    const guide=resume?'叶谱还差最后一页，点「续做叶谱」一起看结果。':
-      ready?'孩子有话想说，展开「听孩子说」听听缘由。':
-      canVisit?'点「请来探望」，看看孩子和'+visitor+'怎么相处。':
-      !visitor&&choices.length?'点「安排常来照看」，选一位相识的妃嫔来探望。':
-      age>=3&&!h.teacher&&canHire?'点「择师」，为孩子挑一位师傅。':
-      g.lastVisit===state.turn?'本旬已探望，下旬可以再请人来。':
-      state.energy>=10&&(h.依赖||0)<100?'点「陪伴」，和孩子待一会儿。':
-      acts?'选一门今天想教的功课。':'今日暂无可做的事，稍后再来看看。';
     const leafHint=age>=6&&!l&&!ready?(h.teacher?.kind!=='scholar'?'想做叶谱，先请老翰林。':
       !g.lessons?'跟老翰林上一次「启蒙读书」，再来看看。':'做叶谱还需与同一位常客描过两回叶子。'):'';
     let story='';
@@ -632,21 +624,19 @@ const UI={
         <button class="minibtn" onclick="Game.heirLeaf(${i},false)">不准她陪做</button></div></details>`;
     }
     return `<div class="heir-detail">
-      <div class="heir-stage">成长阶段：${stage}　·　${esc(h.traits?.join('、')||'性情待察')}${h.health==='偏弱'?' · 体弱':''}</div>
-      <div class="heir-guide">${esc(guide)}</div>
-      <div class="heir-label">可以做的事</div>
+      <div class="heir-stage">${stage}　·　${esc(h.traits?.join('、')||'性情待察')}${h.health==='偏弱'?' · 体弱':''}</div>
       ${story}
+      ${acts}
+      ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
       ${l&&!l.done&&!resume?`<div class="heir-info">${state.turn<=l.turn?'下旬可续做叶谱。':'原约的人眼下不在，叶谱暂搁。'}</div>`:''}
       ${canVisit?`<button class="minibtn" onclick="Game.heirVisit(${i})">请来探望</button>`:''}
       ${choices.length?`<details class="libgroup heir-picker"><summary>安排常来照看</summary>
         ${choices.map(id=>`<button class="itemrow" data-who="${escAttr(id)}" onclick="Game.heirVisit(${i},this.dataset.who)">准许${esc(id)}常来</button>`).join('')}</details>`:''}
       ${g.visitor?`<div class="heir-info">常来照看 · ${esc(visitor||g.visitor+'（暂不能来）')}${g.lastVisit===state.turn?' · 本旬已探望':''}
         <button class="minibtn" onclick="Game.heirVisit(${i},'')">停止常来</button></div>`:
-        !choices.length?'<div class="heir-info">暂时没有能来照看的相识妃嫔。</div>':''}
+        !choices.length?'<div class="heir-info">照看需相识的妃嫔。</div>':''}
       ${age>=3||h.teacher?`<div class="heir-info">师傅 · ${esc(h.teacher?.name||'尚未聘请')}
-        ${canHire?`<button class="minibtn" onclick="UI.goSheet('择师',${i})">择师</button>`:teachers.length?' · 束脩不足':''}</div>`:''}
-      ${acts}
-      ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
+        ${canHire?`<button class="minibtn" onclick="UI.goSheet('择师',${i})">择师</button>`:teachers.length?' · 束脩至少 '+Math.min(...teachers.map(([,t])=>t.silver))+' 两':''}</div>`:''}
       ${next?`<div class="heir-info">${next.min} 岁可${age<3?'择师并开始':''}${next.label}。</div>`:''}
       ${leafHint?`<div class="heir-info">${leafHint}</div>`:''}
       ${heirNameConflict(h)?`<div class="heir-info">孩子与家人同名，可改一次。
@@ -664,7 +654,7 @@ const UI={
   sheetHeirs(index){ // 子女教养：旧入口可看全部，子女房只展开所选的孩子
     const mine=heirMine(state).filter(h=>index===undefined||state.heirs[index]===h);
     if(!mine.length)return `<div class="sec"><div class="sec-cap">子女</div><div class="sheet-note">尚无子女。</div></div>`;
-    const energy=Math.round(state.energy??0);
+    const energy=state.energy??0;
     const blocks=mine.map(h=>{
       const i=(state.heirs||[]).indexOf(h);
       const tr=(Array.isArray(h.traits)&&h.traits.length)?h.traits.join('、'):'';
@@ -677,14 +667,14 @@ const UI={
         const ok=heirCanLearn(h)&&phase==='FOCUS_SELECT'&&!capped&&!young&&energy>=cost;
         if(detail&&!ok)return '';
         return `<button class="npcrow" ${ok?'':'disabled style="opacity:.45"'} onclick="Game.trainHeir(${i},'${a.k}')">
-          <span class="nr-main"><span class="nr-name">${a.label}</span><span class="nr-role">${capped?'已至顶':(young?`须 ${a.min} 岁`:`${a.cap} +1—3`)}</span></span>
+          <span class="nr-main"><span class="nr-name">${a.label}</span><span class="nr-role">${capped?'已至顶':(young?`须 ${a.min} 岁`:`${a.cap} ${Number(h[a.cap])||0}/100`)}</span></span>
           <span class="nr-rel num">精力 ${cost}</span></button>`;
       }).join('');
       const stats=`${this.meter('学识',h['学识']||0,'m-indigo')}
         ${this.meter('礼仪',h['礼仪']||0,'m-gold')}
         ${this.meter('体魄',h['体魄']||0,'m-cinnabar')}
         ${this.meter('依赖',h['依赖']||0,'m-ink')}`;
-      const header=`<div class="sec-cap">${esc(h.name)} · ${esc(h.gender)} · ${heirAgeOf(h,state.turn)}岁</div>`;
+      const header=`<div class="sec-cap heir-name">${esc(h.name)} · ${esc(h.gender)} · ${heirAgeOf(h,state.turn)}岁</div>`;
       if(detail)return `<div class="sec">${header}${this.heirGrowth(h,i,acts,stats)}</div>`;
       return `<div class="sec">${header}
         <div class="itemrow"><span>性情</span><span class="cnt">${esc(tr||'—')}${h.health==='偏弱'?' · 体弱':''}</span></div>
@@ -700,14 +690,15 @@ const UI={
     const silver=Number(state.protagonist.silver)||0;
     const rows=Object.keys(HEIR_TEACHERS).map(k=>{
       const t=HEIR_TEACHERS[k],on=!!(h.teacher&&h.teacher.kind===k),poor=silver<t.silver,young=heirAgeOf(h,state.turn)<heirTeacherAge(t);
+      if(young&&!on)return '';
       return `<button class="npcrow" ${(on||poor||young||!heirCanLearn(h))?'disabled style="opacity:.45"':''} onclick="Game.setHeirTeacher(${i},'${k}')">
         <span class="nr-name">${esc(t.name)}</span><span class="nr-depth">${esc(t.label)} 进益 +1</span>
-        <span class="nr-rel num">${on?'在任':young?'须 '+heirTeacherAge(t)+' 岁':t.silver+' 两'}</span></button>`;
+        <span class="nr-rel num">${on?'在任':t.silver+' 两'+(poor?' · 不足':'')}</span></button>`;
     }).join('');
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回${this.sheetStack.at(-1)==='子女详情'?'子女详情':'子女'}</button>
       <div class="sec"><div class="sec-cap">择师 · ${esc(h.gender)}${esc(h.name)}</div>
         ${rows}
-        <div class="sheet-note">现有 ${silver} 两；已请的师傅随孩子升龄不必换。</div></div>`;
+        <div class="sheet-note">现有 ${silver} 两 · 束脩一次付清，换师另付。</div></div>`;
   },
   plotRow(p,adj){ // 要紧事一行：只标玩家看得懂的类别与期限；内部 line 不外露
     if(!p)return '';

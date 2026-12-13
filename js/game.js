@@ -2324,8 +2324,7 @@ const Game={
     if((state.energy??0)<cost){toast(`精力不足：${act.label}要耗 ${cost} 精力`);return}
     ensureXunBook();
     const gain=paceDelta(heirGain(h,kind));
-    const after=Math.min(100,before+gain);
-    h[act.cap]=after;
+    h[act.cap]=Math.min(100,before+gain);
     heirLesson(h,kind);
     if(kind==='bond'&&Math.random()<0.5)h.依赖=Math.min(100,(Number(h.依赖)||0)+1); // 陪伴多一层亲近
     state.energy=Math.max(0,Math.round((state.energy??0)-cost));
@@ -2342,7 +2341,8 @@ const Game={
       bond:[`你把${h.name}抱在膝上，说了半个时辰的闲话。${ta}渐渐靠着你不作声，手里还攥着你的袖角。`,
             `夜里${h.name}不肯睡，你陪着数窗外的更声。${ta}听着听着便沉了下去，手却一直没松。`]
     }[kind]||['半日陪伴，孩子比先前亲近了些。'])[Math.floor(Math.random()*2)];
-    const deltas=[`${act.cap} +${after-before}（${before} → ${after}）`];
+    const after=h[act.cap]; // 陪伴额外的亲近也计入结果与旬记
+    const deltas=[`${act.cap} +${after-before}（${before} → ${after}）`,`精力 −${cost}`];
     if(kind==='study'&&/早慧|爱读书/.test(tr))deltas.push('性子本就爱读书，学得比别家孩子快');
     if(kind==='body'&&/体弱/.test(tr))deltas.push('底子弱，只能一点点来');
     history.push({turn:state.turn,focus:'子女·'+act.label,choice:'',narrative:flavor,log:`${h.name} ${act.cap} +${after-before}`});
