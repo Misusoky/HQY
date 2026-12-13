@@ -7823,6 +7823,10 @@ const Game={
     toast('背景音乐：'+t.name);
   },
   setSfx(on){const s=loadSettings();s.sfx=!!on;localStorage.setItem(SET_KEY,JSON.stringify(s));if(typeof Sfx!=='undefined')Sfx.setEnabled(!!on);toast(on?'按钮音效已开启':'按钮音效已关闭',1800);},
+  setTheme(theme){
+    if(!['auto','light','dark'].includes(theme))return;
+    saveSettings({...loadSettings(),theme});
+  },
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
@@ -7830,7 +7834,7 @@ const Game={
   },
   saveSettingsFromUI(){
     const cur=loadSettings(); // 合并保存：别把背景音乐曲目等本次没改的设置冲掉
-    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat',theme:$('#setTheme').value,stream:$('#setStream').value!=='0'}));
+    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat'}));
     toast('设置已保存');
   },
   applyApiProfile(i){
@@ -7859,8 +7863,8 @@ const Game={
     const base=$('#setBase').value.trim()||'https://api.deepseek.com/v1';
     const model=$('#setModel').value.trim()||'deepseek-chat';
     const key=$('#setKey').value.trim();
-    const stream=$('#setStream').value!=='0';
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
+    const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();
     const entry={baseUrl:base,model,apiKey:key,stream,note:''};
     const idx=list.findIndex(p=>p.baseUrl===base&&(p.model||'deepseek-chat')===model&&(p.apiKey||'')===key);
