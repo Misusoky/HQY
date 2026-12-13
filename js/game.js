@@ -510,7 +510,7 @@ function applyPatch(patch,castSet){
       }
       continue;
     }
-    if(/^(?:turn|fastPace|paceTrail)(?:\.|$)/.test(k))continue; // 回合数前端自管
+    if(/^(?:turn|fastPace|paceTrail|dressLayers)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算

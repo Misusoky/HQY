@@ -3158,7 +3158,8 @@ const UI={
       <div class="setrow"><label class="sk" for="setSfx">界面音效</label><select id="setSfx" onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
       <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
       <div class="sec"><div class="sec-cap">外观</div>
-      <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div></div>
+      <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
+      ${state?'<div class="setrow"><span class="sk">衣饰</span><button class="btn btn-paper" onclick="Fitting.open()">试衣</button></div>':'<div class="sheet-note">进入存档后可试衣。</div>'}</div>
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>

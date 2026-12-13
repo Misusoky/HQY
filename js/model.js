@@ -41,6 +41,7 @@ function emperorPersonaText(s){
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   const out=Object.assign({},s);
+  delete out.dressLayers; // 穿搭只保存在本地对局
   delete out.feastOffice;
   if(s.feastOffice&&s===state)out.掌宴=feastBrief();
   const exits=storyExitAliases(s);
