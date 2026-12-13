@@ -1037,7 +1037,9 @@ const UI={
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
-    const doingPend=activePending.map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
+    const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
+    const giftReplies=incomingGifts.map(x=>pendingRow(x,pendingWaitLabel(x.work.due)||'等对方')).join('');
+    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
       (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
       feastDutyPending(x)?'席上验收':x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
@@ -1067,6 +1069,7 @@ const UI={
     const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
+      +(giftReplies?group('听回话',giftReplies):'')
       +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
@@ -1482,7 +1485,7 @@ const UI={
       return `<button type="button" class="studio-swatch studio-swatch--${pp.id}" aria-pressed="${sel.paper===pp.id}" data-studio-choice="paper-${pp.id}" ${dis?'disabled':''} onclick="Game.studioPaper('${pp.id}')">
         <span class="studio-swatch-title">${esc(pp.name)}</span><span class="studio-swatch-price">${esc(meta)}</span>
         <span class="studio-swatch-desc">${esc(pp.desc)}${!free&&dis?' · 银两不足':''}</span>
-        ${sel.paper===pp.id?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+        ${sel.paper===pp.id?'<span class="studio-seal" aria-hidden="true"></span>':''}
       </button>`;
     }).join('');
     const energyChips=STUDIO_ENERGIES.map(v=>{
@@ -1599,7 +1602,7 @@ const UI={
     const disabled=!sel&&Object.keys(selected).length>=limit;
     return `<button type="button" class="studio-swatch workbench-material" aria-pressed="${sel}" ${disabled?'disabled':''} data-craft-material="${escAttr(m.name)}" onclick="Game.${kitchen?'kitMat':'craftMat'}(this.dataset.craftMaterial)">
       <span class="studio-swatch-title">${esc(m.name)}</span><span class="studio-swatch-desc">余 ${left} 份${bias?' · '+esc(bias):''}</span>
-      ${sel?'<span class="studio-seal" aria-hidden="true">选</span>':''}
+      ${sel?'<span class="studio-seal" aria-hidden="true"></span>':''}
     </button>`;
   },
   effortPick(v,selected,disabled,action,label=''){
@@ -1864,6 +1867,17 @@ const UI={
     const previous=oldMarker?.getBoundingClientRect();
     const keepFocus=oldNav?.contains(document.activeElement);
     title.textContent=name;
+    if(title.dataset){
+      const marks={
+        flower:['状态','位份','位份表','子女','子女详情','亲眷详情','NPC详情','妃嫔详情','宫人详情','迷糊蝶'],
+        bag:['行囊','物品','物品详情','商城','商品详情','采买','采买详情','东市','西市','黑市','提交待办物品'],
+        book:['宫谱','人物','藏书阁','大事记','绘卷','命途','完整记录','家中来信','内务府案卷','份例簿','剧情详情'],
+        lantern:['宫务','待办详情','情报详情','布局','差事安排','核查宫务','宴席','暗流重案','查看暗流账','设置'],
+        fan:['手作','手作结果','墨妙斋','才艺修习','才艺详情','修习练法','献艺','对弈','求艺','节宴献艺','外观','陈设住处'],
+        vessel:['小厨房','小厨房结果','传膳','太医院','问诊','个人脉案','翻阅妃嫔脉案','迷香','密用'],
+      };
+      title.dataset.mark=Object.keys(marks).find(key=>marks[key].includes(name))||'flower';
+    }
     if(name==='状态')B.innerHTML=this.sheetStatus();
     else if(name==='位份')B.innerHTML=this.rankPaneHtml();
     else if(name==='位份表')B.innerHTML=this.rankTableHtml();

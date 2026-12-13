@@ -4105,9 +4105,13 @@ function npcLifeName(id,s=state){
 }
 // 引荐是日间相见，不占翻牌；模型只演是否应允，不能直接改宠爱、忌惮或位份。
 const DIALOGUE_GIFT_VERB=/送|赠|给[你您她他]|备.{0,8}(?:给|送)|(?:捎|遣|差|命).{0,8}(?:送|带)/;
-const DIALOGUE_GIFT_FUTURE=/明日|改日|过几日|隔日|回头|过些日|来日|[一二两三四五六1-6]旬后|下[一]?旬|[上下]旬|过后|稍后|等.{1,16}(?:就|便|后)|会.{0,8}(?:送|赠|给)|(?:答应|说定|定会|一定|必).{0,8}(?:送|赠|给)/;
+const DIALOGUE_GIFT_FUTURE=/明日|改日|下(?:一)?次|下回|来旬|再见(?:面)?时|过几日|隔日|回头|过些日|来日|[一二两三四五六1-6]旬后|下[一]?旬|[上下]旬|过后|稍后|等.{1,16}(?:就|便|后)|会.{0,8}(?:送|赠|给)|(?:答应|说定|定会|一定|必).{0,8}(?:送|赠|给)/;
 const DIALOGUE_GIFT_RENDITION=/(?:转述|听说|听闻|据说|提起|学着说|替.{0,4}传话|不敢应|不能答应|还没答应|没说要|不是要|不(?:用|必|想|肯|会|再)[^。！？]{0,8}(?:送|给)|不送|不给|作罢|算了|撤回|能否|可否|要不要|有空|得空|尽量|看情况|兴许|或许|也许|打算|想要|想送|想给|准备送|托你|替我|帮我|劳你|请你|可好|行不行)/;
 const DIALOGUE_GIFT_NO=/[？?]|^若|若是|若有|倘|要是|如有|得空|有空|未必|恐怕|再说|试试|看能否|可否|愿不愿|能否|想要|想送|不(?:送|赠|给|必|敢|能)|请.{0,3}(?:送|给)/;
+function ordinaryDialogueGiftNames(){
+  return [...CRAFT_RESTOCK_POOL,...MARKET_FALLBACK.map(g=>g.name),
+    ...Object.values(CITY_MARKET_GOODS).flatMap(shop=>shop.stalls.flatMap(stall=>stall.goods.map(g=>g[0])))];
+}
 function dialogueGiftStock(text){
   const name=String(text||'').trim();
   if(/^(?:好布|好料子|上等布料|一匹好布|好绢|素绢|素绢一匹|素缎|素缎一匹|罗缎|罗缎一匹)$/.test(name)){
@@ -4118,6 +4122,17 @@ function dialogueGiftStock(text){
   if(/^(?:碎绢|碎绢头|碎绢片|碎绢料)$/.test(name))return {name:'碎绢',mat:true,matKind:'绣',matTier:1,matTags:['布帛'],usable:false};
   // 普通可采买之物；不凭对话复制作品、剧情钥匙、数值道具或稀有材料。
   if(CRAFT_RESTOCK_POOL.includes(name))return {name,mat:true,usable:false};
+  const market=MARKET_FALLBACK.find(g=>g.name===name);
+  const city=Object.values(CITY_MARKET_GOODS).flatMap(shop=>shop.stalls.flatMap(stall=>stall.goods)).find(g=>g[0]===name);
+  if(city?.[3]==='mat'){
+    const m=CRAFT_MATERIALS[name];
+    return m?{name,mat:true,matKind:m.kind,matTier:m.tier,matTags:m.tags.slice(),usable:false}:null;
+  }
+  if(market||city){
+    const kind=market?.kind||(city[3]==='curio'?'玩意儿':'食物');
+    return {name,kind,usable:kind==='食物'||market?.usable===true,quality:market?.tier||(city[3]==='fine'?'精巧':'寻常'),
+      ...(kind==='食物'?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[name])}:{})};
+  }
   return null;
 }
 // 对话只提交对待办的建议。每个请求拿自己的编号快照，只认本轮已呈现的证据。
@@ -4521,7 +4536,7 @@ function dialogueGiftBackfill(s,ctx,rows){
   const namedOthers=Object.keys(s.npcs||{}).filter(id=>id!==npc).flatMap(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName])
     .filter(n=>typeof n==='string'&&n.length>=2);
   const choices=giving=>[...new Set(giving?(s.inventory||[]).filter(giftAllowed).map(it=>it.name):
-    [...CRAFT_RESTOCK_POOL,'碎绢','素绢','素缎','罗缎','好布','好绢','好料子','上等布料','好木片','木片'])]
+    [...ordinaryDialogueGiftNames(),'碎绢','素绢','素缎','罗缎','好布','好绢','好料子','上等布料','好木片','木片'])]
     .filter(n=>n.length>=2&&n.length<=46).sort((a,b)=>b.length-a.length);
   const plain=t=>String(t||'').replace(/（[^）]*）|\([^)]*\)/g,'').trim();
   const sentences=t=>plain(t).match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[];
@@ -11519,9 +11534,9 @@ function foodTasteTags(item){
   return normalizeFoodTasteTags(item.tasteTags??(item.src==='市集'?FOOD_TASTE_PRESET[item.name]:[]));
 }
 const NPC_TASTE_TOPICS={
-  food:/吃食|点心|口味|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|甜口|咸鲜|清淡|酸甜|茶香|酥脆/u,
-  color:/颜色|色调|配色|什么色|偏(?:红|青|紫|白|绿)|染色|胭脂红|月白|黛青|浅紫|竹青|杏黄|赭红|烟灰|藕粉|靛蓝|石榴红|松花绿/u,
-  style:/风格|式样|样式|花样|纹样|审美|摆设|陈设|画风|素净|疏朗|华贵|典雅|繁复|清雅|留白|端正|古朴|古意|灵动|温润|明快/u
+  food:/吃食|点心|口味|口腹|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|甜口|咸鲜|清淡|酸甜|茶香|酥脆/u,
+  color:/颜色|色调|配色|什么色|色儿|色泽|什么样的颜色|何色|哪种色|偏(?:红|青|紫|白|绿)|染色|胭脂红|月白|黛青|浅紫|竹青|杏黄|赭红|烟灰|藕粉|靛蓝|石榴红|松花绿/u,
+  style:/风格|式样|样式|花样|纹样|绣样|审美|摆设|陈设|画风|素净|疏朗|华贵|典雅|繁复|清雅|留白|端正|古朴|古意|灵动|温润|明快/u
 };
 function npcTasteKey(s,who){
   const w=String(who||'').trim();
@@ -11569,7 +11584,7 @@ function npcTasteSpeechTerms(id,value){
     for(const alias of FOOD_TASTE_ALIASES[value]||[]){
       if(Object.values(FOOD_TASTE_ALIASES).filter(list=>list.includes(alias)).length===1)terms.push(alias);
     }
-    const plain={甜口:['甜的','甜食','偏甜'],咸鲜:['咸味','带些咸味'],清淡:['淡一些','淡些','清淡些'],
+    const plain={甜口:['甜的','甜食','偏甜','甜一点','甜些','甜滋滋'],咸鲜:['咸味','带些咸味'],清淡:['淡一些','淡些','清淡些','淡一点','清清淡淡','清淡的'],
       酸甜:['酸一点又带甜','又酸又甜'],茶香:['带茶香','带点茶香'],酥脆:['酥一些','脆一些']};
     terms.push(...(plain[value]||[]),...Object.keys(FOOD_TASTE_PRESET).filter(name=>{
       const tags=FOOD_TASTE_PRESET[name];return tags.length===1&&tags[0]===value;
@@ -11581,45 +11596,87 @@ function npcTasteSpeechTerms(id,value){
 function npcTasteDisclosure(speech,id,value,asked=''){
   const terms=npcTasteSpeechTerms(id,value);
   const term='(?:'+terms.join('|')+')';
-  const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|臣|卑职|小的)';
-  const habit='(?:自个儿|自己|平日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|这些年|打小|对|、|，|\\s){0,8}';
+  const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|老奴|妾|臣|卑职|小的)';
+  const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
   const positive='(?:爱|喜欢|喜爱|喜|偏爱|偏好|钟爱|钟意|中意)';
-  const object='(?:吃|喝|用|穿|看|的是|着|那种|这种|一点|、|，|\\s){0,5}';
+  const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这种|一点|、|，|\\s){0,5}';
   const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+habit+positive+object+term,'u');
   const implicit=new RegExp('^(?:说起来|倒是|其实|嗯|唔|是|嗯嗯)?[，、\\s]*'+habit+positive+object+term,'u');
   const direct=new RegExp('(?:^|[，、：:；\\s])'+me+habit+(id==='food'
-    ?'(?:的口味(?:一向|向来)?(?:偏|是|喜)?|偏(?:好|向)?|惯(?:吃|喝)|(?:吃|喝)得|可吃得惯)'+term
+    ?'(?:的?口味(?:一向|向来|素来|平日)?(?:偏|是|喜)?|偏(?:好|向)?|惯(?:吃|喝)|(?:吃|喝)得|可吃得惯)'+term
     :id==='color'?'(?:的衣裳(?:一向|向来)?(?:爱用|常用|偏用)|(?:穿衣|衣裳)偏|的喜色是)'+term
     :'(?:的审美(?:一向|向来)?偏|做东西(?:一向|向来)?偏|看东西(?:一向|向来)?偏)'+term),'u');
-  const reversed=new RegExp('^'+term+'(?:色|风格|这一味|一点|一些|些)?[，、\\s]*'+me+habit+
+  const reversed=new RegExp('^'+term+'(?:色|风格|这一味|一点|一些|些|的点心|的花样|的衣裳)?[，、\\s]*'+me+habit+
     '(?:'+positive+'(?:吃|喝|用|穿|看)?|(?:吃|喝|用|穿|看)着?(?:最|倒|更|才)?(?:习惯|舒服|顺口|顺眼)|(?:最|倒|更)?(?:合胃口|合心意))','u');
-  const blocked=/(?:听说|据说|你说过|人说|曾说|她说|他说|我说过|替人|并不|不太|不怎么|不是|不爱|不喜|不喜欢|不偏好|不钟意|不惯|不大|未必|如果|倘若|假若|若是|说不准|谈不上)|[？?]/u;
+  const short=new RegExp('^(?:嗯[，、]?|要说(?:颜色|口味|式样)[，、]?)?(?:还是|自然是|就|偏|是)?'+term+
+    '(?:色的|色|的|些|一点|这口|这一味|的点心|的花样)?(?:呀|啊|呢|罢)?[。！!]*$','u');
+  const suits=new RegExp('^'+term+'(?:色|的)?(?:点心|吃食|衣裳|花样|式样|颜色|这一味)?[，、]?(?:最|正|才|更)?合'+me+'的?(?:口味|胃口|心意|眼缘)','u');
+  const blocked=/(?:听说|据说|你说|您说|以为|人说|曾说|她说|他说|我说过|替人|比如|譬如|假如|也许|兴许|仿佛|多半|像是|许是|恐怕|好像|想来|应该|不见得|大概|可能|未必|似乎|说不准|说不定|猜|听闻|传闻|玩笑|骗|哄|假装|并非|其实是她|其实是他|才怪|反话|从未|未曾|谈不上|不|没|若|倘|如果|或许|过去|从前|以前|曾经|当年|难道|莫非|是否|还是说|[吗么吧]|[？?])/u;
   return speech.some(raw=>String(raw||'').trim().replace(/^[「『“"]([\s\S]*)[」』”"]$/u,'$1')
-    .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”/gu,q=>terms.includes(q.slice(1,-1))?q.slice(1,-1):'')
+    .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"/gu,q=>terms.includes(q.slice(1,-1))?q.slice(1,-1):'')
     .split(/(?<=[。！？；!?;])/u).some(sentence=>{
-      const part=sentence.trim();
-      if(!part||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
-      return explicit.test(part)||direct.test(part)||reversed.test(part)||(asked===id&&implicit.test(part));
+      // “我喜欢清淡，不爱油腻”只看前半句；不能把否定后面的词当喜好。
+      const part=sentence.trim().split(/[，,](?:倒是|可|却)?不(?:爱|喜欢|喜吃|喜穿)/u,1)[0];
+      if(!part||/[？?]/.test(sentence)||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
+      if(id==='food'&&/衣裳|颜色|花样|绣样|香气|画风|妆容|穿戴|香粉|的性子|的人/.test(part))return false;
+      if(id==='color'&&value==='藕粉'&&/吃|喝|羹|冲|甜|碗/.test(part))return false;
+      return explicit.test(part)||direct.test(part)||reversed.test(part)||suits.test(part)||
+        (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }
-function learnNpcTastes(s,who,speech,asked=''){
+function learnNpcTastes(s,who,speech,asked='',only=''){
   const key=npcTasteKey(s,who);
   if(!key||!Array.isArray(speech)||!speech.length||npcStoryExit(s,who))return [];
   const row=npcTasteOf(s,who);
   if(!row)return [];
   const out=[];
   for(const [id,value] of Object.entries(row.values)){
-    if(!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id)||!npcTasteDisclosure(speech,id,value,asked))continue;
+    if((only&&only!==id)||!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id)||!npcTasteDisclosure(speech,id,value,asked))continue;
     row.discovered.push(id);out.push({id,label:NPC_TASTE_LABEL[id],value});
   }
   return out;
 }
 function npcTasteAskedOf(line){
   const text=String(line||'').trim();
-  if(!/(?:请教|想问|喜欢|中意|偏爱|爱吃|爱喝|喜好|偏好)/u.test(text)||
+  if(!/(?:请教|想问|喜欢|中意|钟意|最爱|偏好|喜爱|偏爱|爱吃|爱喝|喜好|口味|惯吃|爱穿|爱用)/u.test(text)||
      !/(?:什么|哪|几种|怎样|何种|[？?])/.test(text))return '';
   const keys=Object.keys(NPC_TASTE_TOPICS).filter(k=>NPC_TASTE_TOPICS[k].test(text));
   return keys.length===1?keys[0]:'';
+}
+// 省略主语只承接紧邻的提问。问旁人时，须点名且有直接见闻，不把答话人的口味套给旁人。
+function npcTasteQuestion(s,who,line){
+  if(!line)return null;
+  const topic=npcTasteAskedOf(line);
+  if(!topic||/猜|听说|是不是|对不对|我觉得|她|他|可喜欢|喜欢吗|喜欢么/.test(line))return null;
+  const hits=Object.keys(s.npcs||{}).filter(id=>{
+    const n=s.npcs[id];
+    return [id,n?.name,n?.realName,n?.lifeArc?.rankChanged&&npcLifeName(id,s)].some(x=>x&&x.length>=2&&line.includes(x));
+  });
+  if(hits.length>1)return null;
+  if(!hits.length&&(/旁人|别人|人家|谁|大家|都喜欢|我喜欢|主子|皇后|贵妃|太后|皇上/.test(line)||
+      !/你|您|姐姐|妹妹|娘娘|陛下|^(?:平日里?|平时)?(?:最|偏)?(?:喜欢|爱吃|爱喝|中意|钟意)/.test(line)))return null;
+  return {topic,target:hits[0]||who};
+}
+function learnSpokenTastes(s,who,speech,question){
+  const speaker=npcTasteKey(s,who);
+  if(!speaker||!speech.length||npcStoryExit(s,who))return [];
+  const ask=npcTasteQuestion(s,who,question);
+  const other=ask&&npcTasteKey(s,ask.target)!==speaker;
+  const out=learnNpcTastes(s,who,speech,other?'':ask?.topic).map(x=>({...x,who}));
+  if(!other)return out;
+  const id=ask.target;
+  const name=npcLifeName(id,s);
+  if(!name||!question.includes(name))return out;
+  for(const text of speech){
+    const proof=text.match(/^(?:奴婢|奴才|我)(?:日日|常年|一直|平日)(?:伺候|服侍|给)([^，。！？]{2,16})[，。](.+)$/u);
+    if(!proof||!proof[1].startsWith(name)||!['','用膳','更衣','选衣裳','挑料子','备膳'].includes(proof[1].slice(name.length)))continue;
+    const subject=[name,'她','他'].find(x=>proof[2].startsWith(x));
+    if(!subject)continue;
+    const statement='我'+proof[2].slice(subject.length);
+    if(/[，；]/.test(statement)||/[。！？].+/.test(statement))continue;
+    for(const pref of learnNpcTastes(s,id,[statement],'',ask.topic))out.push({...pref,who:id});
+  }
+  return out;
 }
 function npcTasteFoodMatches(item,value){
   return !!value&&foodTasteTags(item).includes(value);
@@ -11627,10 +11684,13 @@ function npcTasteFoodMatches(item,value){
 function npcTasteSceneCue(s,who,line,item=null){
   const t=String(line||'').trim(),key=npcTasteKey(s,who);
   if(!key||!t||npcStoryExit(s,who))return '';
-  const asks=/偏好|喜好|(?:喜欢|爱|偏爱|中意|钟意).{0,4}(?:什么|哪|哪样|哪些)|(?:平日|素日|平素|往常|你).{0,6}(?:爱吃|爱喝)|(?:你|姐姐|妹妹|陛下).{0,8}(?:可|是否|会|也)?喜欢/u.test(t);
+  const question=npcTasteQuestion(s,who,t);
+  if(question&&npcTasteKey(s,question.target)!==key)return '';
+  const asks=!!question||/偏好|喜好|(?:喜欢|爱|偏爱|中意|钟意).{0,4}(?:什么|哪|哪样|哪些)|(?:平日|素日|平素|往常|你).{0,6}(?:爱吃|爱喝)|(?:你|姐姐|妹妹|陛下).{0,8}(?:可|是否|会|也)?喜欢/u.test(t);
   const foodItem=item&&(item.cook||itemKindOf(item)==='food');
   const row=npcTasteOf(s,who);
   const relevant=Object.keys(NPC_TASTE_POOLS).filter(k=>NPC_TASTE_TOPICS[k].test(t)||(k==='food'&&foodItem));
+  if(!relevant.length&&/衣裳|衣料|配衣/.test(t))relevant.push('color');
   const id=relevant.find(k=>!row.discovered.includes(k))||relevant[0]||(asks?Object.keys(row.values).find(k=>!row.discovered.includes(k))||'food':'');
   if(!id)return '';
   const value=row.values[id],known=row.discovered.includes(id);

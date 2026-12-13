@@ -32,3 +32,17 @@ test('自动聚焦静态标题时不画框，交互控件保留键盘焦点',()=
   assert.match(css,/:is\(button,input,textarea,select,summary\):focus-visible\{outline:2px solid var\(--cinnabar\)/);
   for(const id of ['fanScrollTitle','butterflyTitle'])assert.match(tag(id),/tabindex="-1"/,id);
 });
+
+test('标题小标按菜单归类；材料选中用深底与绣结，不画朱边',()=>{
+  const ui=read('js/ui.js'),sw=read('sw.js');
+  assert.match(ui,/title\.dataset\.mark=/);
+  for(const name of ['flower','bag','book','lantern','fan','vessel','knot']){
+    assert.match(read('assets/ui/menu-marks/'+name+'.svg'),/<svg\b/);
+    assert.ok(sw.includes("'./assets/ui/menu-marks/"+name+".svg'"));
+    assert.ok(css.includes("menu-marks/"+name+".svg"));
+  }
+  const selected=css.match(/\.studio-swatch\[aria-pressed=true\]\{([^}]+)\}/)?.[1]||'';
+  assert.match(selected,/background:/);
+  assert.doesNotMatch(selected,/inset|border/);
+  assert.doesNotMatch(ui,/studio-seal[^>]*>选/);
+});

@@ -439,3 +439,27 @@ test('派系的拉拢和盟友更早成立，不改宫谱人物称呼，不跳�
   assert.equal(run('state.npcMeets.沈美人=6;state.relationships.沈美人.value=60;recalcFactionAttitude(row)'), '盟友');
   assert.equal(run("row.stepLine='敌对';row.lastMove=xunSerial(state.time);recalcFactionAttitude(row)"),'压制');
 });
+
+test('NPC 说下次送你普通礼物：不等模型填字段，记在听回话，下一旬才收且只收一次',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
+  for(const phrase of ['我下次送你一盒桂花糕。','我下回便送您一盒桂花糕。']){
+    await turn('说起东市，最近有什么好吃的？',taskScene(phrase));
+  }
+  assert.deepEqual(run("JSON.stringify(state.pending.map(r=>[r.dialogueGift?.direction,r.dialogueGift?.item,r.work?.due]))"),'[["receive","桂花糕",5]]');
+  assert.match(run('messages.at(-1)'),/待办已记下.*桂花糕/);
+  assert.equal(run("state.inventory.length"),0);
+  assert.match(run("UI.questLedgerHtml()"),/听回话<\/h3>.*等沈美人送来 · 桂花糕/s);
+  run("state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("state.inventory.find(x=>x.name==='桂花糕')?.count"),1);
+});
+
+test('下次送礼仍不把有条件、转述、送别人、要求玩家送或特殊物品误登记',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人','闻采女'];");
+  for(const text of ['若有多的，我下次送你桂花糕。','听说她下次送你桂花糕。','我下次送给闻采女桂花糕。','娘娘下次送我桂花糕可好？','我下次送你出宫腰牌。','我下次送你一盒桂花糕。不送了。']){
+    await turn('说起东市，最近有什么好吃的？',taskScene(text));
+  }
+  assert.equal(run("state.pending?.length||0"),0);
+});

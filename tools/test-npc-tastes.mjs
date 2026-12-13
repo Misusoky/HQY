@@ -96,3 +96,66 @@ test('自然说法也会当场解锁：口味同义、倒装与当前问题的�
   assert.equal(run('sys().length'),3);
   assert.match(run('UI.npcTastesHtml(servantId)'),/清淡[\s\S]*月白[\s\S]*素净/);
 });
+
+test('实际回包解开后按可见话语确认，单段、别名、动作隔句、收场和重复回答共用档案',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    const emit=(parts,closing=false)=>Game.sayParts(Game.sceneParts(parsePayload(JSON.stringify({
+      narrative:'',scene:{who:servantId,parts},tasteReveal:{who:npcId,value:'素净'}
+    })).scene),undefined,closing);
+    emit({type:'speech',speaker:servantId,content:'奴婢呀，口味一向偏清淡。'});
+    sceneCtx.lines.push({who:'me',text:'你最喜欢什么颜色？'});
+    emit(JSON.stringify([{role:'dialogue',speaker:servantId,dialogue:'月白色。'}]));
+    emit([{type:'say',text:'奴婢最喜欢'},{type:'act',text:'抬起手'},{type:'say',text:'素净的花样。'}],true);
+    emit([{type:'say',text:'奴婢偏爱月白。'}]);`);
+  assert.equal(run('sys().length'),3);
+  assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡/月白/素净');
+  assert.equal(run("knownNpcTastes(state,npcId).length"),0);
+});
+test('旧格式本人自述可见即记，冒名、旁白、主控、字段和传闻不能代人解锁',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    sceneCtx.lines.push({who:'me',text:'你猜她喜欢什么颜色？'});
+    Game.sayParts(Game.sceneParts({parts:[
+      {type:'narr',text:'奴婢喜欢月白。'},
+      {type:'say',who:'主控',text:'我喜欢月白。'},
+      {type:'say',who:servantId,speaker:npcId,text:'我喜欢月白。'}
+    ]}));
+    Game.saySceneLine({who:'未入册的人',line:'我一向喜欢月白。'});
+    Game.saySceneLine({who:servantId,line:'她说「我喜欢月白。」'});
+    Game.sayNarrative('「我喜欢月白。」',false);
+    for(const t of ['月白色。','兴许奴婢喜欢月白吧。','若是我喜欢月白呢？','她最喜欢月白。','我不爱月白。','我喜欢的可不是月白。','月白不错。','奴婢只听说她喜欢月白。','奴婢偏爱黛青。','这碗清淡。','我爱穿清淡的衣裳。'])Game.bubble('npc',servantId,t);`);
+  assert.equal(run('sys().length'),0);
+  run("Game.saySceneLine({who:servantId,line:'奴婢素来最爱穿月白色的衣裳。'})");
+  assert.equal(run("sys().length"),1);
+  assert.equal(run("knownNpcTastes(state,servantId)[0].value"),'月白');
+});
+test('打听旁人只认点名、第一手见闻和对应项；同场另一人用 speaker 别名仍独立',()=>{
+  const run=fixture();
+  run(`pref.values={food:'酸甜',color:'月白',style:'素净'};
+    npcPref.values={food:'酸甜',color:'月白',style:'素净'};
+    const target=npcLifeName(npcId,state);
+    const report=t=>{sceneCtx.lines.push({who:'me',text:target+'喜欢什么口味？'});Game.bubble('npc',servantId,t)};
+    report('听说'+target+'最爱吃酸甜的。');report('酸甜。');
+    report('奴婢日日伺候'+target+'用膳，她似乎最爱吃酸甜的。');
+    report('奴婢日日伺候'+target+'用膳，她最爱穿月白。');`);
+  assert.equal(run('sys().length'),0);
+  run(`report('奴婢日日伺候'+target+'用膳，她最爱吃酸甜的。');
+    Game.sayParts(Game.sceneParts({parts:[{type:'say',who:servantId,text:'娘娘请看。'},{type:'dialogue',speaker:npcId,content:'我最爱月白。'}]}));`);
+  assert.equal(run("knownNpcTastes(state,npcId).map(x=>x.value).join('/')"),'酸甜/月白');
+  assert.equal(run('knownNpcTastes(state,servantId).length'),0);
+  assert.equal(run('sys().length'),2);
+});
+
+test('短答只承接刚才的问题，不能借上一次提问、主控猜测或转述解锁',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    sceneCtx.lines=[{who:'me',text:'你喜欢什么颜色？'},{who:'npc',name:servantId,text:'今儿先不说。'}];
+    Game.bubble('npc',servantId,'月白色。');
+    Game.sayParts(Game.sceneParts({parts:[{type:'say',name:npcId,text:'我喜欢月白。'},{type:'say',who:servantId,text:'我喜欢清淡的人。'}]}));
+    sceneCtx.lines.push({who:'me',text:'我猜，你是不是喜欢月白？'});
+    Game.bubble('npc',servantId,'月白。');`);
+  assert.equal(run('knownNpcTastes(state,servantId).length'),0);
+  run("Game.bubble('npc',servantId,'我喜欢清淡，不爱油腻。')");
+  assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡');
+});

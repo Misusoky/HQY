@@ -312,9 +312,18 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 }
 .tabbar::before{content:""}
 .sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
-/* 签条式标题：名前一枚小朱砂方块 */
+/* 签条式标题：按菜单类别使用低饱和小画标。 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
-.sheet-title::before{content:"";width:8px;height:8px;background:var(--cinnabar);flex:none}
+.sheet-title::before{
+  content:"";width:17px;height:17px;flex:none;
+  background:var(--sheet-title-art,url('../assets/ui/menu-marks/flower.svg')) center/contain no-repeat;
+}
+.sheet-title[data-mark="bag"]{--sheet-title-art:url('../assets/ui/menu-marks/bag.svg')}
+.sheet-title[data-mark="book"]{--sheet-title-art:url('../assets/ui/menu-marks/book.svg')}
+.sheet-title[data-mark="lantern"]{--sheet-title-art:url('../assets/ui/menu-marks/lantern.svg')}
+.sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
+.sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
+#sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
 .sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-width:44px;min-height:44px;padding:0 4px}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
 /* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
@@ -415,10 +424,9 @@ dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
   inset-inline-end:3px;
   top:50%;
   transform:translateY(-50%);
-  width:7px;
-  height:9px;
-  opacity:.85;
-  background:var(--gauze-knot) center/contain no-repeat;
+  width:10px;
+  height:10px;
+  background:var(--selected-menu-mark) center/contain no-repeat;
   pointer-events:none;
 }
 #sheet .sheet-body > .sheet-split > .sheet-snav .sheet-tab-marker,
@@ -1198,7 +1206,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 /* 工坊内容保留签条、墨色和留白；面板外层沿用住处的薄纱。 */
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-head{border-bottom:0;padding-top:3px;padding-bottom:4px}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title{font-size:25px;letter-spacing:.11em}
-.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title::before{width:5px;height:15px;border-radius:1px;opacity:.88}
+
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-body{padding-top:0;scroll-padding-block:12px}
 :is(.studio-entry,.paper-workbench){width:min(100%,550px);margin-inline:auto;font-variant-numeric:tabular-nums}
 .studio-entry button:focus-visible,.studio-entry textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -1235,12 +1243,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-swatch-price,.studio-swatch-desc{color:var(--ink-soft);font-size:12px;line-height:1.55}
 .studio-swatch-price{text-align:right;white-space:nowrap}
 .studio-swatch-desc{grid-column:1/-1;min-width:0}
-.studio-swatch[aria-pressed=true]{box-shadow:0 1px 2px #26160f24,0 3px 8px #26160f0c,inset 3px 0 var(--cinnabar)}
+.studio-swatch[aria-pressed=true]{background:var(--grain),linear-gradient(110deg,color-mix(in srgb,var(--card) 93%,var(--cinnabar)),color-mix(in srgb,var(--paper-deep) 82%,var(--cinnabar)));color:var(--cinnabar)}
 .studio-swatch[aria-pressed=true] .studio-swatch-title{padding-right:21px}
 .studio-seal{
-  position:absolute;top:10px;right:0;transform:translateX(-7px) rotate(-7deg);
-  width:17px;height:17px;display:grid;place-items:center;
-  border:1px solid currentColor;border-radius:2px;color:var(--cinnabar);font-size:11px;line-height:1;
+  position:absolute;top:9px;inset-inline-end:8px;width:13px;height:13px;
+  background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none;
 }
 .studio-swatch[aria-pressed=true] .studio-swatch-price{margin-right:23px}
 .studio-swatch:disabled,.studio-effort:disabled{opacity:.58;box-shadow:none}
@@ -1313,16 +1320,13 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .paper-workbench .workbench-maids .craftchip.on{
   border-color:var(--line-strong);color:var(--ink);background:var(--card);box-shadow:inset 2px 0 var(--cinnabar);
 }
-/* 比墨妙斋的纸样更密，仍共用纸纹、朱边和选印。留出印的位置，不因选中改变卡片高度。 */
+/* 比墨妙斋的纸样更密，仍共用纸纹和选中小标。 */
 .paper-workbench .studio-section{margin:0 0 17px}
 .workbench-materials{grid-template-columns:repeat(2,minmax(0,1fr))}
 .studio-swatch.workbench-material{
   grid-template-columns:minmax(0,1fr);align-content:start;min-height:54px;padding-inline-end:11px
 }
 .workbench-material .studio-swatch-title{padding-inline-end:20px}
-.studio-swatch.workbench-material[aria-pressed=true]{
-  background:var(--grain),linear-gradient(105deg,var(--card),color-mix(in srgb,var(--paper-deep) 92%,var(--cinnabar)))
-}
 .workbench-material :is(.studio-swatch-title,.studio-swatch-desc) :is(em,.em){color:inherit}
 .workbench-material .studio-swatch-desc{overflow-wrap:anywhere}
 .workbench-effort-note{font-size:12px;color:var(--ink-soft);margin-top:7px}

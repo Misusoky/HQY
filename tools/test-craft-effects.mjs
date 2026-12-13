@@ -108,7 +108,7 @@ test('选中材料的专名继承纸卡文字颜色，不带默认强调色',()=
   assert.equal(run("UI.markNode('雪茶香芯').parts[0].tag"),'em');
   assert.match(run('UI.sheetCraft()'),/class="studio-swatch-title">雪茶香芯<\/span>/);
   const css=readFileSync('css/game.css','utf8');
-  assert.match(run('UI.sheetCraft()'),/studio-seal" aria-hidden="true">选/);
+  assert.match(run('UI.sheetCraft()'),/studio-seal" aria-hidden="true"><\/span>/);
   assert.match(css,/\.workbench-material :is\(\.studio-swatch-title,\.studio-swatch-desc\) :is\(em,\.em\)\{color:inherit\}/);
 });
 

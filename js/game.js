@@ -3869,15 +3869,16 @@ const Game={
     }
     return wrap;
   },
-  bubble(side,name,text,segs){ // side: npc 对方(左,头像+姓名) / me 主控(右) / narr 旁白(独立气泡) / sys 系统提示；segs=[{text}|{act}] 时 act 以（）并入气泡
+  bubble(side,name,text,segs,evidence){ // side: npc 对方(左,头像+姓名) / me 主控(右) / narr 旁白(独立气泡) / sys 系统提示；segs=[{text}|{act}] 时 act 以（）并入气泡
     const body=$('#chatBody');
     const wrap=this.bubbleNode(side,name,text,segs);
     body.appendChild(wrap);
     if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation){
-      const speech=Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text];
-      const question=sameNpcName(sceneCtx.who,name)?sceneCtx.lines?.findLast(row=>row.who==='me')?.text:'';
-      for(const pref of learnNpcTastes(state,name,speech,npcTasteAskedOf(question))){
-        this.bubble('sys','','已得知'+(isEmperorInSave(state,name)?'皇帝':dispName(npcTasteKey(state,name)))+'的喜好：'+pref.value);
+      const speech=evidence??(Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text]);
+      const last=sceneCtx.lines?.findLast(row=>row.who!=='narr');
+      const question=last?.who==='me'&&sameNpcName(sceneCtx.who,name)?last.text:'';
+      for(const pref of learnSpokenTastes(state,name,speech,question)){
+        this.bubble('sys','','已得知'+(isEmperorInSave(state,pref.who)?'皇帝':dispName(npcTasteKey(state,pref.who)))+'的喜好：'+pref.value);
       }
     }
     body.scrollTop=body.scrollHeight;
@@ -3899,6 +3900,7 @@ const Game={
   sceneParts(sc){ // API 语义分段：scene.parts=[{type:"narr"|"act"|"say"|"quote",text,who?}]
     let arr=sc&&sc.parts;
     if(typeof arr==='string'){try{arr=JSON.parse(arr)}catch(e){arr=null}}
+    if(arr&&typeof arr==='object'&&!Array.isArray(arr)&&(arr.type||arr.role||arr.t))arr=[arr];
     if(!Array.isArray(arr))return null;
     const pick=p=>{ // 台词字段各家写法不一：text/content/line/dialogue…都认，别因为换了键名就把整句话吞掉
       if(typeof p==='string')return p;
@@ -3923,7 +3925,11 @@ const Game={
       const isAct=['act','action','gesture','manner','动作','神态','举止'].includes(raw);
       if(isSay||isQuote)text=fixEmperorMention(text); // 台词里提天子称“陛下”，不写“帝”
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
-      let who=p.who?String(p.who).trim():'';
+      const alias=isSay&&(p.speaker||p.name);
+      let who=String(p.who||alias||(isSay&&arr.length===1&&sc.speaker)||'').trim();
+      const unverified=!isSay||(!who&&Array.isArray(sc.speakers)&&sc.speakers.length>1)||
+        (who&&isPlaceholderWho(who))||/^(?:你|主控|玩家|player|user)$/i.test(who)||(who&&who===state?.protagonist?.name)||
+        (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
       if(type==='act'){ // 模型常把主控/旁人的整段叙事塞进 act：以「你」起句、或通篇第二人称叙述（还带着叙事动作）的，其实是旁白
         const bare=text.replace(/^[（(]\s*|\s*[）)]$/g,'').trim();
         const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
@@ -3951,7 +3957,7 @@ const Game={
         if(toYou||claim||selfSay){type='say';who=''}
       }
       if(type==='say')text=trimNpcSpeech(text);
-      if(text)out.push({type,text,who});
+      if(text)out.push({type,text,who,...(type==='say'&&unverified?{unverified:true}:{})});
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
@@ -4081,11 +4087,17 @@ const Game={
           }
         }
       }
-      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>p.type==='act'?{act:sceneActPronoun(speaker,p)}:{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said))})
-        .filter(seg=>seg.act||seg.text);
+      // 仅取最终可见的本人台词，在补句号前拼回被动作隔开的半句。
+      const speech=[];
+      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>{
+        if(p.type==='act')return {act:sceneActPronoun(speaker,p)};
+        const t=trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said);
+        if(t)speech.push(p.unverified?'。':t);
+        return {text:completeNpcSpeech(t)};
+      }).filter(seg=>seg.act||seg.text);
       if(segs.length){
         const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
-        this.bubble('npc',speaker,'',segs);
+        this.bubble('npc',speaker,'',segs,[speech.join('')]);
         if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,...(sceneCtx.destiny?{segments:segs}:{})});
       }
       group=[];groupWho='';
@@ -4122,7 +4134,7 @@ const Game={
           if(!heirMaySay(state,sceneCtx?.who,seg.text))continue;
           const t=completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(sceneCtx?.who,fixEmperorMention(seg.text))));
           if(!t)continue;
-          this.bubble('npc',sceneCtx?sceneCtx.who:'',t);
+          this.bubble('npc',sceneCtx?sceneCtx.who:'',t,undefined,[]);
           if(sceneCtx)sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:t});
         }else{
           this.bubble('narr','',seg.text);
@@ -4131,7 +4143,13 @@ const Game={
       }
     }
   },
-  sayLine(text,who){ // 对方本轮话语：引号内为台词，引号外的动作/神态以（）并入同一只对方气泡
+  saySceneLine(sc){
+    const raw=sc.who||sc.speaker;
+    const speaker=canonicalSceneWho(raw);
+    const trusted=(!raw||!!speaker)&&(!sc.speaker||canonicalSceneWho(sc.speaker)===speaker);
+    this.sayLine(sc.line,speaker,trusted);
+  },
+  sayLine(text,who,trusted=true){ // 对方本轮话语：引号内为台词，引号外的动作/神态以（）并入同一只对方气泡
     const parts=filterText(text||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);
     const speaker=who||(sceneCtx?sceneCtx.who:'');
     const said=new Set();
@@ -4148,6 +4166,9 @@ const Game={
         }
         return acts;
       });
+      // 旧 scene.line 允许不带引号的完整自述，仍把动作和转述排除。
+      if(raw.length===1&&raw[0].type==='plain'&&/^(?:我|本宫|臣妾|嫔妾|妾身|奴婢|奴才|朕|哀家)[^。！？]{0,14}(?:喜欢|最爱|偏爱|钟意|中意|爱吃|口味|吃得)/u.test(line))
+        raw[0].type='dialog';
       const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
@@ -4158,7 +4179,8 @@ const Game={
         if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:'（'+act+'）'});
       }else{
         const plain=segs.map(seg=>seg.act!=null?'（'+String(seg.act).replace(/[。\s]+$/,'')+'）':seg.text).join('');
-        this.bubble('npc',speaker,'',segs);
+        const reported=/(?:她|他|旁人|有人|曾|听|据|人家)(?:说|道|问|答|告诉)|信里|纸上|写着|转述|传话/.test(line);
+        this.bubble('npc',speaker,'',segs,trusted&&!reported?undefined:[]);
         if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,...(sceneCtx.destiny?{segments:segs}:{})});
       }
     }
@@ -4270,7 +4292,7 @@ const Game={
     else if(!sceneCtx.destiny){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     if(sceneCtx.destiny){
       for(const l of sceneCtx.destiny.c.lines){
-        this.bubble(l.who==='me'?'me':l.who==='npc'?'npc':'narr',l.name||'',l.text,l.segments);
+        this.bubble(l.who==='me'?'me':l.who==='npc'?'npc':'narr',l.name||'',l.text,l.segments,[]);
         sceneCtx.lines.push({...l});
       }
       this.noteCast(Object.values(sceneCtx.destiny.cast));
@@ -4740,7 +4762,7 @@ const Game={
       this.sayParts(parts);
       if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(narr,false);
     }
-    else if(sc.line)this.sayLine(sc.line);
+    else if(sc.line)this.saySceneLine(sc);
     else if(narr)this.sayNarrative(narr,true);
     const booked=proxyOffer&&this.bookProxyGift(p,proxyOffer,firstNewLine);
     this.recordNpcRumor(sc,null,p,firstNewLine);
@@ -5400,7 +5422,7 @@ const Game={
         // parts 里一句话都没有、台词落到了 narrative：别把这段吞掉，带引号的仍按台词渲染
         if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(p.narrative,false);
       }
-      else if(sc.line)this.sayLine(sc.line);
+      else if(sc.line)this.saySceneLine(sc);
       else if(narr)this.sayNarrative(p.narrative,true);
       if(incenseAnswer&&sceneCtx?.incense===incenseAnswer&&sceneCtx.lines.slice(firstNewLine).some(l=>l.who==='npc'&&sameNpcName(l.name||sceneCtx.who,incenseAnswer.who))){
         if(--incenseAnswer.remaining<=0){
@@ -5485,7 +5507,7 @@ const Game={
         return text.includes(fact)||(quote.length>=6&&text.includes(quote));
       }))continue;
       const line=row.source&&!['亲见','宫中所闻'].includes(row.source)?`${row.source}说，${row.text}`:row.text;
-      this.bubble('npc',speaker,line);
+      this.bubble('npc',speaker,line,undefined,[]);
       sceneCtx.lines.push({who:'npc',name:speaker,text:line,rumor:true});
     }
     const asked=(topics||[]).filter(topic=>topic.requested);
@@ -5771,7 +5793,7 @@ const Game={
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
       if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
-      else if(p.scene?.line)this.sayLine(p.scene.line);
+      else if(p.scene?.line)this.saySceneLine(p.scene);
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
     if(state?.openingRoute?.id==='heqin'){
@@ -7410,7 +7432,7 @@ const Game={
       this.sayParts(parts);
       if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(narr,false);
     }
-    else if(sc.line)this.sayLine(sc.line);
+    else if(sc.line)this.saySceneLine(sc);
     else if(narr)this.sayNarrative(narr,true);
     this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String);
