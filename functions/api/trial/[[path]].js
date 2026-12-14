@@ -31,7 +31,7 @@ async function read(request) {
     return {body:JSON.parse(text+dec.decode()),size};
   } catch { return null; }
 }
-export async function handleTrial({request,env},upstream=fetch) {
+export async function handleTrial({request,env},upstream=(...args)=>fetch(...args)) {
   try {
     if (env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
@@ -72,16 +72,20 @@ export async function handleTrial({request,env},upstream=fetch) {
     if (!row) return exhausted();
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
-    let result;
+    let result, phase='request';
+    const ctrl=new AbortController();
+    const timeout=setTimeout(()=>ctrl.abort(),55_000);
     try {
       const res=await upstream('https://api.deepseek.com/chat/completions',{
-        method:'POST',redirect:'error',signal:AbortSignal.timeout(55_000),
+        method:'POST',redirect:'error',signal:ctrl.signal,
         headers:{Authorization:'Bearer '+env.DEEPSEEK_API_KEY,'Content-Type':'application/json'},
         body:JSON.stringify(payload)
       });
       if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
+      phase='response';
       result=await res.json();
-    } catch(e) { return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:e?.name==='TimeoutError'?'timeout':'network'},502); }
+    } catch(e) { return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':/invocation|this reference/i.test(String(e?.message))?'invocation':'network'},502); }
+    finally { clearTimeout(timeout); }
     const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
     if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
       await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*2+c*8),callId).run();
