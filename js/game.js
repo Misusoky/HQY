@@ -7113,7 +7113,8 @@ const Game={
     phase='FOCUS_SELECT';
     UI.goHome();
   },
-  /* 月份例：例银＋按位份配给的手作料和厨下食料 */
+  openTailor(){if(typeof Wardrobe!=='undefined')Wardrobe.open()},
+  /* 月份例：例银＋按位份配给的手作料、厨下食料和衣料 */
   claimAllowance(){
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -7141,6 +7142,8 @@ const Game={
       craftPushItemTo(state,{name:f.name,count:f.count,note:'厨下食料',usable:false,pawnable:true,src:'内务府',mat:true,matKind:'食',matTier:meta.tier,matTags:['食'].concat(meta.tags||[])});
       deltas.push(`${f.name}×${f.count}（食料）`);
     }
+    const cloth=typeof Wardrobe!=='undefined'?Wardrobe.allowance(state):null;
+    if(cloth&&craftPushItemTo(state,cloth))deltas.push(`获得 ${cloth.name}（衣料）`);
     state.allowance={...state.allowance,month:allowanceMonthKey(),turn:state.turn,silver,
       materials:received,food:foods,...(short?{shortfall:short}:{})};
     logXunAction('领取本月份例');

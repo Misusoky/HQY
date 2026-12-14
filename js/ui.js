@@ -1926,6 +1926,7 @@ const UI={
     else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse(param);
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
     else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
+    else if(name==='司衣坊'&&typeof Wardrobe!=='undefined')B.innerHTML=Wardrobe.getView();
     else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
     else if(name==='拜访太医')B.innerHTML='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+this.sheetVisit('医');
     else if(name==='个人脉案')B.innerHTML=this.sheetHospitalRecords();
@@ -2397,6 +2398,7 @@ const UI={
       prop:'还没有道具。可以点顶栏「积分」逛商城。',
       food:'还没有吃食。',
       embroidery:'还没有绣物。',
+      fabric:'还没有衣料。',
       incense:'还没有香料。',
       medicine:'还没有药材。',
       flower:'还没有花料。',
@@ -2411,7 +2413,9 @@ const UI={
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
       const useTag=(matTab||bagPane==='prop')?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
-      const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
+      const tags=bagPane==='fabric'&&typeof Wardrobe!=='undefined'?Wardrobe.tagsOf(it):null;
+      const sub=bagPane==='fabric'?(tags?tags.color+' · '+tags.fabric:'颜色或质地未明')
+        :bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
         :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
@@ -2497,6 +2501,14 @@ const UI={
     const it=(state.inventory||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在囊中。</div>';
     itemFlags(it);
+    if(it.bag==='fabric'&&typeof Wardrobe!=='undefined'){
+      const tags=Wardrobe.tagsOf(it);
+      return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button><div class="sec">
+        <div class="sec-cap">${esc(it.name)} ×${esc(it.count)}</div>
+        <div class="itemrow"><span>颜色</span><span class="cnt">${esc(tags?.color||'未明')}</span></div>
+        <div class="itemrow"><span>质地</span><span class="cnt">${esc(tags?.fabric||'未明')}</span></div>
+        <p class="sheet-note">出门 → 内务府 → 司衣坊</p></div>`;
+    }
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};

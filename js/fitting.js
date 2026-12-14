@@ -1,15 +1,11 @@
 /* 只在确认时写入当前对局。衣片使用同一张 1024 × 1536 画布。 */
 const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
-  const groups={
-    top:{"haitang":"海棠织金","qiushui":"秋水双鸾","shuangting":"霜庭鹤影","zhideng":"栀灯绣影","jiangxue":"绛雪折梅","fuqu":"芙蕖照影","guiyue":"桂月停云","xuezhu":"雪竹初晴","yuelan":"月蓝疏杏","jiangxiu":"绛岫归云","yanshui":"烟水汀州"},
-    skirt:{"brocade":"海棠织金","luan":"秋水双鸾","shuangting-skirt":"霜庭鹤影","zhideng-skirt":"栀灯绣影","jiangxue-skirt":"绛雪折梅","fuqu-skirt":"芙蕖照影","guiyue-skirt":"桂月停云","xuezhu-skirt":"雪竹初晴","yuelan-skirt":"月蓝疏杏","jiangxiu-skirt":"绛岫归云","yanshui-skirt":"烟水汀州"},
-    full:{xingxue:'杏雪渡春',daishu:'黛黍礼成',yutang:'雨棠照水',chunjian:'春涧回碧',feideng:'绯灯掠影',wuting:'雾汀栖鹭'}
-  };
+  const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
   const url=id=>'assets/appearance/'+id+'.webp';
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  let owner,worn,draft,part;
+  let owner,worn,draft,part,inspected=null;
   function open(){
     if(!state||panel.open)return;
     owner=state;
@@ -32,12 +28,12 @@ const Fitting=(()=>{
   }
   function tab(key){
     if(!Object.hasOwn(groups,key))return;
-    if(key!=='full')draft.full=null;
+    inspected=null;
     part=key;
     panel.querySelectorAll('nav button:enabled').forEach((btn,i)=>btn.setAttribute('aria-pressed',Object.keys(groups)[i]===key));
     find('#fitItems').setAttribute('aria-label',labels[key]);
     find('#fitItems').innerHTML=Object.entries(groups[key]).map(([id,name])=>
-      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-swatch ${key}" style="background-image:url('${url(id)}')"></span>${name}<small></small></button>`).join('');
+      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" style="background-image:url('${url(id)}')"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('');
     find('#fitItems').scrollTo(0,0);
     render();
     reveal();
@@ -61,18 +57,42 @@ const Fitting=(()=>{
     panel.querySelectorAll('#fitItems button').forEach(btn=>{
       const id=btn.dataset.id, selected=id===draft[part];
       btn.setAttribute('aria-pressed',selected);
-      btn.querySelector('small').textContent=id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected?'试穿中':'';
+      const g=Wardrobe.byId.get(id), owned=Wardrobe.owned(owner).has(id);
+      const show=id===inspected, info=btn.querySelector('.fit-info');
+      btn.classList.toggle('fit-inspecting',show);
+      btn.querySelector('small').textContent=!owned?'未获得':id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected&&(part==='full'||!draft.full)?'试穿中':'';
+      info.hidden=!show;
+      if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b><b>${g.fabric}</b></span><span>${g.description}</span><span class="fit-hint">${owned?'再点试穿':'未获得 · 司衣坊制衣'}</span>`;
     });
   }
   function confirm(){
     if(!owner||owner!==state)return close();
-    const previous=state.dressLayers;
+    const previous=state.dressLayers, previousOwned=state.wardrobeOwned, permitted=Wardrobe.owned(state);
+    if(Object.values(draft).some(id=>id&&!permitted.has(id)))return;
+    state.wardrobeOwned=[...permitted];
     state.dressLayers={...draft};
-    if(!persistCurrent()){state.dressLayers=previous;return}
-    if(safePoint?.state?.turn===state.turn)safePoint.state.dressLayers={...draft};
+    if(!persistCurrent()){
+      state.dressLayers=previous;
+      if(previousOwned===undefined)delete state.wardrobeOwned;else state.wardrobeOwned=previousOwned;
+      return;
+    }
+    syncActionState();
+    if(safePoint?.state?.turn===state.turn){
+      const savedOwned=Wardrobe.owned(safePoint.state);
+      if(Object.values(draft).every(id=>!id||savedOwned.has(id))){
+        safePoint.state.wardrobeOwned=[...savedOwned];
+        safePoint.state.dressLayers={...draft};
+      }
+    }
     close();
     toast('已换装');
   }
-  return {open,close,confirm,tab,choose(id){if(Object.hasOwn(groups[part],id)){draft[part]=id;render()}},
+  return {open,close,confirm,tab,choose(id){
+      if(!owner||owner!==state||!Object.hasOwn(groups[part],id))return;
+      if(inspected!==id){inspected=id;render();return}
+      if(!Wardrobe.owned(owner).has(id))return;
+      if(part!=='full')draft.full=null;
+      draft[part]=id;inspected=null;render();
+    },
     reset(){draft={...worn};tab(worn.full?'full':part==='full'?'top':part)}};
 })();

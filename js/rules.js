@@ -12186,7 +12186,8 @@ const PLACES={
   palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/palace-office.jpg',acts:[
     {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
     {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
-    {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'}
+    {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'},
+    {label:'司衣坊',go:'openTailor',show:()=>typeof Wardrobe!=='undefined'}
   ]},
   garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
     {label:'闲逛',go:'gardenWalk',cost:10}

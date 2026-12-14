@@ -444,7 +444,7 @@ function normalizeState(s){
     }
     if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
-  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&!isRemovedFabric(it));
+  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&(!isRemovedFabric(it)||typeof Wardrobe!=='undefined'));
   if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
@@ -559,12 +559,12 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
+const ITEM_TABS=[['work','作品'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['fabric','衣料'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
 function isRemovedFabric(it){
+  if(!it||it.crafted||it.plotId||it.cook)return false;
   if(it.matKind==='衣料'||it.bag==='fabric'||it.kind==='布料'||it.matTags?.includes('整匹'))return true;
-  if(it.crafted||it.plotId)return false;
   return craftInferMat(it.name,it.note)?.kind==='衣料'||/衣料份例/.test(it.note||'')||
     (it.unit==='匹'&&/布|绢|缎|绫|绸|帛|纱|罗|锦/.test(it.name||''));
 }
@@ -585,7 +585,8 @@ function isPointShopProp(it){
 function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';
   if(!it)return bag;
-  if(isPointShopProp(it))bag='prop';
+  if(typeof Wardrobe!=='undefined'&&isRemovedFabric(it))bag='fabric';
+  else if(isPointShopProp(it))bag='prop';
   else if(it.crafted)bag='work';
   else if(it.mat)bag=materialBagOf(it);
   else if(it.cook||/食物|吃食/.test(String(it.kind||it.category||'')))bag='food';
@@ -596,6 +597,14 @@ function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
 function itemKindOf(it){return itemBagOf(it)}
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
+  if(typeof Wardrobe!=='undefined'&&isRemovedFabric(it)){
+    const tags=Wardrobe.tagsOf(it);
+    it.bag='fabric';it.kind='布料';it.matKind='衣料';it.mat=false;it.usable=false;
+    delete it.matTags;delete it.matTier;
+    if(tags){it.fabricColor=tags.color;it.fabricTexture=tags.fabric;}
+    if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
+    return it;
+  }
   if(it.cook){ // 小厨房菜式：入食品栏，可吃可赠可典当；词条由下厨接口生成，不再按名字猜
     if(typeof it.usable!=='boolean')it.usable=true;
     if(typeof it.pawnable!=='boolean')it.pawnable=true;
@@ -677,7 +686,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
-    if(!raw||!raw.name||isRemovedFabric(raw)||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
+    if(!raw||!raw.name||(typeof Wardrobe==='undefined'&&isRemovedFabric(raw))||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
     if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
