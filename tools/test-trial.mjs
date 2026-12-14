@@ -20,7 +20,7 @@ const fixture=()=>{
     assert.equal(req.headers.Authorization,'Bearer server-only-test');
     const body=JSON.parse(req.body);
     assert.equal(body.model,'deepseek-flash');assert.equal(body.stream,false);
-    assert.ok(body.max_tokens<=2800);assert.equal(body.tools,undefined);
+    assert.ok(body.max_tokens<=4096);assert.equal(body.tools,undefined);
     return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:30,completion_tokens:3}});
   };
   const request=(action,options={})=>{
@@ -34,7 +34,7 @@ const fixture=()=>{
   const claim=async()=>{const r=await request('start',{data:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
   return {db,env,request,claim,calls:()=>calls};
 };
-const data={messages:[{role:'user',content:'说话'}],model:'ignore-me',max_tokens:999999,tools:[{}]};
+const data={messages:[{role:'user',content:'说话'}],model:'ignore-me',max_tokens:4096,tools:[{}]};
 test('defaults closed, no upstream without valid session or on cross-origin request',async()=>{
  const f=fixture();
  assert.equal((await f.request('chat',{data})).status,429);
@@ -95,4 +95,27 @@ test('public-only UI exposes fresh quota and preserves the old raw save',async()
   assert.equal(local.get('sgd_current'),current);
   const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
   assert.match(sw,/pathname\.startsWith\('\/api\/trial\/'\)\) return/);
+});
+
+test('完整外出请求能通过原先 110KB 的卡点，过大输入仍不花额度',async()=>{
+ const f=fixture(),key=await f.claim();
+ const {createContext,runInContext}=await import('node:vm');
+ const src=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+ const ctx=createContext({});
+ runInContext(src('js/content.js'),ctx);
+ runInContext(src('js/model.js').split('function secretsBrief()')[0],ctx);
+ const system=runInContext("buildStaticSystem('event')",ctx);
+ for(const activity of ['御花园散步','马球场观赛','六宫拜访']){
+   const sample={messages:[{role:'system',content:system+'\n当前档：'+'宫中旧事'.repeat(4000)},{role:'user',content:activity}],max_tokens:1800};
+   assert.ok(Buffer.byteLength(JSON.stringify(sample))>110000);
+   assert.equal((await f.request('chat',{key,data:sample})).status,200);
+ }
+ assert.equal(f.calls(),3);
+ const over={messages:[{role:'user',content:'旧'.repeat(180000)}]};
+ const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
+ const response=await f.request('chat',{key,data:over});
+ assert.equal(response.status,429);
+ assert.match((await response.json()).message,/未扣额度/);
+ assert.equal(f.calls(),3);
+ assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,before);
 });

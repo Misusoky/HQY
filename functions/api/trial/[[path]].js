@@ -2,8 +2,9 @@ const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // millionths of CNY, not client-facing credit
 const TOTAL = 30 * LIMIT;
 const SLOTS = 30;
-const MAX_BODY = 110_000;
-const MAX_OUT = 2800;
+// Limits are budget-derived, not a smaller independent cap on game requests.
+const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
+const MAX_AFFORDABLE_BODY = Math.floor((LIMIT-OUTPUT_RATE)/INPUT_RATE)-HEADROOM;
 const COOKIE = '__Host-hqy_trial';
 const enc = new TextEncoder();
 const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
@@ -25,7 +26,7 @@ async function read(request) {
       const {done,value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY) { await reader.cancel(); return null; }
+      if (size > MAX_AFFORDABLE_BODY) { await reader.cancel().catch(()=>{}); return {unaffordable:true}; }
       text += dec.decode(value,{stream:true});
     }
     return {body:JSON.parse(text+dec.decode()),size};
@@ -62,14 +63,19 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     if (action!=='chat') return error('没有这个试玩入口',404);
     if (!pass || pass.expires_at<=now) return exhausted();
     const input=await read(request);
-    if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length || input.body.messages.length>96 ||
+    if(input?.unaffordable)return error('这次需要携带的剧情记录超过可用试玩预算，未扣额度。可在设置里换用自己的 API 继续原档。',429);
+    if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length ||
         input.body.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))
-      return error('这次对话太长或格式不支持，请缩短对话，或换用自己的 API。',400);
+      return error('这次剧情请求的格式不对，未消耗试玩额度。可回到上一页再试。',400);
     const messages=input.body.messages.map(({role,content})=>({role,content}));
-    const maxTokens=Math.min(MAX_OUT,Math.max(64,Math.trunc(Number(input.body.max_tokens)||1800)));
+    const inputReserve=(input.size+HEADROOM)*INPUT_RATE;
+    const requested=Number(input.body.max_tokens);
+    const maxTokens=Math.min(Math.max(1,Math.trunc(Number.isFinite(requested)&&requested>0?requested:4096)),
+      Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
+    if(maxTokens<1)return exhausted();
     // Conservative reservation at current published peak price: CNY 2/M input, 8/M output.
     // UTF-8 bytes plus protocol headroom; unknown outcomes keep the reservation.
-    const reserve=(input.size+8192)*2+maxTokens*8;
+    const reserve=inputReserve+maxTokens*OUTPUT_RATE;
     const callId=crypto.randomUUID();
     const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? WHERE
@@ -106,7 +112,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     finally { clearTimeout(timeout); }
     const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
     if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
-      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*2+c*8),callId).run();
+      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*INPUT_RATE+c*OUTPUT_RATE),callId).run();
     }
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
     const measured=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first();
