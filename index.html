@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=147">
+<link rel="stylesheet" href="css/game.css?v=157">
 <style>
 #screen-start .start-menu{display:grid;gap:8px;width:min(300px,80vw)}
 #screen-start .start-menu>.btn{margin:0}
@@ -422,6 +422,24 @@
   </section>
 </div>
 
+<div class="restmodal" id="artsPractice" aria-hidden="true" inert>
+  <section class="rm-card arts-card" role="dialog" aria-modal="true" aria-labelledby="artsTitle" aria-describedby="artsRules">
+    <header class="incense-head"><div><p id="artsKind"></p><h2 id="artsTitle" tabindex="-1"></h2></div></header>
+    <p id="artsRules"></p>
+    <div id="artsBoard" role="group"></div>
+    <div id="artsChoices" role="group" aria-label="选择下一笔" hidden></div>
+    <p id="artsStatus" role="status" aria-live="polite"></p>
+    <p id="artsOrder" role="status" hidden></p>
+    <div class="arts-play"><button type="button" class="btn btn-primary" id="artsPlay"></button>
+      <button type="button" class="btn btn-line" id="artsRetry" hidden>再试一遍</button>
+      <button type="button" class="btn btn-line" id="artsLearn" hidden>看完整笔顺</button></div>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="artsCancel">取消修习</button>
+      <button type="button" class="btn btn-line" id="artsSkip">跳过 · 照常修习</button>
+    </div>
+  </section>
+</div>
+
 <!-- 棋艺修习：一颗黑子，吃掉白棋。 -->
 <div class="restmodal" id="goPuzzle" aria-hidden="true" inert>
   <section class="rm-card go-card" role="dialog" aria-modal="true" aria-labelledby="goTitle" aria-describedby="goRules">
@@ -496,6 +514,7 @@
 <script src="js/pill-press.js?v=93"></script>
 <script src="js/go-puzzle.js?v=93"></script>
 <script src="js/cook-catch.js?v=94"></script>
-<script src="js/game.js?v=148"></script>
+<script src="js/arts-practice.js?v=157"></script>
+<script src="js/game.js?v=157"></script>
 </body>
 </html>

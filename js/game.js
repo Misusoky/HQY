@@ -6800,7 +6800,7 @@ const Game={
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
-    if(k==='女红'||k==='香道'||k==='棋')return this.practiceArtPuzzle(k,mode||'solo',teacher);
+    if(['女红','香道','棋','琴','书'].includes(k))return this.practiceArtPuzzle(k,mode||'solo',teacher);
     selSkill=null;UI.closeSheet();
     this.localPractice(k,mode||'solo',teacher);
   },
@@ -6808,18 +6808,20 @@ const Game={
     const s=state,cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount(mode));
     if(!s||phase!=='FOCUS_SELECT')return;
     if((Number(s.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return}
-    let session,score;
+    const turn=s.turn,isCurrent=()=>state===s&&s.turn===turn&&phase==='RESOLVING';
+    let session,score,valid=false;
     phase='RESOLVING';
     try{
-      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):IncenseDial.open({practice:true});
+      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):k==='香道'?IncenseDial.open({practice:true}):ArtsPractice.open(k,{isCurrent});
       score=await session.result;
+      valid=isCurrent();
     }finally{
       session?.close();
-      if(state===s&&phase==='RESOLVING')phase='FOCUS_SELECT';
+      if(isCurrent())phase='FOCUS_SELECT';
     }
-    if(!score||state!==s||phase!=='FOCUS_SELECT')return;
+    if(!score||!valid||state!==s||phase!=='FOCUS_SELECT')return;
     selSkill=null;UI.closeSheet();
-    this.localPractice(k,mode,teacher,k==='女红'||k==='棋'?score:null);
+    this.localPractice(k,mode,teacher,k==='香道'?null:score);
   },
   localPractice(k,mode,teacher,score=null){
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -6855,7 +6857,8 @@ const Game={
     const needleBonus=k==='女红'?Embroidery.practiceBonus(score):0;
     const baseGain=paceDelta(gain),roomToGrow=Math.max(0,SKILL_MAX-before);
     const goBonus=k==='棋'&&score?.solved===true&&roomToGrow>baseGain?1:0;
-    gain=Math.min(roomToGrow,baseGain+needleBonus+goBonus);
+    const artsBonus=score?.arts===k&&score.solved===true&&['琴','书'].includes(k)?Math.min(paceDelta(1),Math.max(0,roomToGrow-baseGain)):0;
+    gain=Math.min(roomToGrow,baseGain+needleBonus+goBonus+artsBonus);
     p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
     state.energy=Math.max(0,Math.round(state.energy-cost));
@@ -6902,6 +6905,7 @@ const Game={
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
     const deltas=[];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
+    if(artsBonus)deltas.push((k==='琴'?'听弦成句':'临帖起笔')+' · 已含额外进益 +'+artsBonus);
     if(goBonus)deltas.push('一手解局 · 已含棋艺奖励 +1');
     if(score&&k==='女红')deltas.push(`走针完成度 ${Math.round(score.coverage*100)}%${needleBonus?' · 已含走针奖励 +1':''}`);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
