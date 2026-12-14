@@ -79,9 +79,9 @@ export async function handleTrial({request,env},upstream=fetch) {
         headers:{Authorization:'Bearer '+env.DEEPSEEK_API_KEY,'Content-Type':'application/json'},
         body:JSON.stringify(payload)
       });
-      if (!res.ok) return error('模型暂时没有回应，请稍后再试。',502);
+      if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
       result=await res.json();
-    } catch { return error('模型暂时没有回应，请稍后再试。',502); }
+    } catch(e) { return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:e?.name==='TimeoutError'?'timeout':'network'},502); }
     const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
     if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
       await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*2+c*8),callId).run();
