@@ -1981,3 +1981,10 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .wardrobe-notice{min-height:1.4em;color:var(--emphasis)}
 @keyframes fit-info-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#fitItems .fit-info:not([hidden]){animation:none}}
+
+/* 全屏外观不收窄视野，只把立绘画框和分类栏的四角收圆。 */
+#fitting .fit-stage,#fitting nav{border-radius:16px}
+#fitting .fit-stage::before,#fitting .fit-stage::after{border-radius:11px}
+#fitting nav button{border-radius:9px}
+#fitting footer button{border-radius:10px}
+#fitting .fit-empty{font-size:13px;color:var(--ink-soft);padding:8px;margin:0}

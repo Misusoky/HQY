@@ -6,6 +6,9 @@ const Fitting=(()=>{
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
   let owner,worn,draft,part,inspected=null;
+  function canWear(s,id){
+    return Wardrobe.byId.has(id)&&(location.hostname==='dev.hongqiangyin-preview.pages.dev'||Wardrobe.owned(s).has(id));
+  }
   function open(){
     if(!state||panel.open)return;
     owner=state;
@@ -32,8 +35,8 @@ const Fitting=(()=>{
     part=key;
     panel.querySelectorAll('nav button:enabled').forEach((btn,i)=>btn.setAttribute('aria-pressed',Object.keys(groups)[i]===key));
     find('#fitItems').setAttribute('aria-label',labels[key]);
-    find('#fitItems').innerHTML=Object.entries(groups[key]).map(([id,name])=>
-      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" style="background-image:url('${url(id)}')"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('');
+    find('#fitItems').innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
+      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" style="background-image:url('${url(id)}')"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
     find('#fitItems').scrollTo(0,0);
     render();
     reveal();
@@ -57,18 +60,18 @@ const Fitting=(()=>{
     panel.querySelectorAll('#fitItems button').forEach(btn=>{
       const id=btn.dataset.id, selected=id===draft[part];
       btn.setAttribute('aria-pressed',selected);
-      const g=Wardrobe.byId.get(id), owned=Wardrobe.owned(owner).has(id);
+      const g=Wardrobe.byId.get(id);
       const show=id===inspected, info=btn.querySelector('.fit-info');
       btn.classList.toggle('fit-inspecting',show);
-      btn.querySelector('small').textContent=!owned?'未获得':id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected&&(part==='full'||!draft.full)?'试穿中':'';
+      btn.querySelector('small').textContent=id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected&&(part==='full'||!draft.full)?'试穿中':'';
       info.hidden=!show;
-      if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b><b>${g.fabric}</b></span><span>${g.description}</span><span class="fit-hint">${owned?'再点试穿':'未获得 · 司衣坊制衣'}</span>`;
+      if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b><b>${g.fabric}</b></span><span>${g.description}</span><span class="fit-hint">再点试穿</span>`;
     });
   }
   function confirm(){
     if(!owner||owner!==state)return close();
     const previous=state.dressLayers, previousOwned=state.wardrobeOwned, permitted=Wardrobe.owned(state);
-    if(Object.values(draft).some(id=>id&&!permitted.has(id)))return;
+    if(Object.values(draft).some(id=>id&&!canWear(state,id)))return;
     state.wardrobeOwned=[...permitted];
     state.dressLayers={...draft};
     if(!persistCurrent()){
@@ -88,9 +91,8 @@ const Fitting=(()=>{
     toast('已换装');
   }
   return {open,close,confirm,tab,choose(id){
-      if(!owner||owner!==state||!Object.hasOwn(groups[part],id))return;
+      if(!owner||owner!==state||!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
       if(inspected!==id){inspected=id;render();return}
-      if(!Wardrobe.owned(owner).has(id))return;
       if(part!=='full')draft.full=null;
       draft[part]=id;inspected=null;render();
     },
