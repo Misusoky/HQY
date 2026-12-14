@@ -1,27 +1,41 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=93`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=141`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
-  const bedPoints={suju:[.84,.62],qingling:[.83,.65],bisha:[.82,.64],xuanlu:[.85,.65],zhuwei:[.82,.70],zixiao:[.81,.64]};
-  const layoutPoints={hsCraft:[.22,.72],hsOut:[.375,.43],hsCourtyard:[.39,.55],hsAllowance:[.15,.61]};
+  const bedPoints={suju:[.873,.677],qingling:[.879,.665],bisha:[.856,.644],xuanlu:[.863,.643],zhuwei:[.857,.644],zixiao:[.874,.651]};
+  // 各住处的盆底分别锚在床旁墙脚。
+  const plantPoints={
+    suju:[.754,.706,.106],qingling:[.647,.666,.107],bisha:[.746,.683,.105],
+    xuanlu:[.689,.666,.109],zhuwei:[.659,.663,.106],zixiao:[.682,.674,.109]
+  };
+  function projectPlant(room,w,h,ratio=1){
+    const profile=Object.hasOwn(plantPoints,room)?plantPoints[room]:null;
+    if(!profile)return null;
+    const [atX,ground,scale]=profile;
+    const width=w*scale,height=width*2;
+    const floor=h-(w/ratio)*(1-ground),x=w*atX-width*.44,y=floor-height*.975;
+    return {x,y,width,floor};
+  }
+  const layoutPoints={hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
-    suju:{hsSkills:[.53,.61],hsMeal:[0.418,0.799],hsIntrigue:[.105,.49]},
-    qingling:{hsSkills:[.53,.62],hsMeal:[0.414,0.802],hsIntrigue:[.105,.49]},
-    bisha:{hsSkills:[.55,.62],hsMeal:[.414,.792],hsIntrigue:[.11,.49]},
-    xuanlu:{hsSkills:[.795,.778],hsMeal:[0.413,0.793],hsIntrigue:[.11,.50]},
-    zhuwei:{hsSkills:[.51,.63],hsMeal:[0.404,0.802],hsIntrigue:[.10,.49]},
-    zixiao:{hsSkills:[.52,.65],hsMeal:[.414,.800],hsIntrigue:[.11,.49]}
+    suju:{hsSkills:[.55,.652],hsMeal:[.537,.837],hsIntrigue:[.073,.70]},
+    qingling:{hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
+    bisha:{hsSkills:[.558,.641],hsMeal:[.560,.824],hsIntrigue:[.073,.71]},
+    xuanlu:{hsSkills:[.534,.683],hsMeal:[.532,.846],hsIntrigue:[.073,.71]},
+    zhuwei:{hsSkills:[.515,.671],hsMeal:[.487,.856],hsIntrigue:[.073,.71]},
+    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
     const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
     if(!point)return null;
     const [x,y]=point,paintHeight=canvasWidth/ratio;
-    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56):56;
+    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56)
+      :room==='zixiao'&&key==='hsIntrigue'?34:56; // 左桌旁仍预留完整签条的点按空间
     return {x:Math.min(canvasWidth-56,Math.max(canvasWidth*x,left)),y:viewHeight-paintHeight*(1-y)};
   }
   const projectBed=(room,w,vw,vh,r)=>projectProp(room,'hsRest',w,vw,vh,r);
   const panOffset=(left,delta,limit)=>Math.max(0,Math.min(left+delta,Math.max(0,limit)));
-  let viewport,canvas,picture,original,target='',loaded='',ready=false,revision=0,room='suju',ratio=1;
+  let viewport,canvas,picture,plant,original,target='',loaded='',ready=false,revision=0,room='suju',ratio=1;
   const limit=()=>Math.max(0,viewport.scrollWidth-viewport.clientWidth);
   function scrollTo(left,animate){
     if(!viewport?.clientWidth)return;
@@ -31,8 +45,23 @@ const RoomPan=(()=>{
     if(!ready)return;
     scrollTo(panOffset(viewport.scrollLeft,dir*viewport.clientWidth*.62,limit()),true);
   }
+  function layoutPlant(){
+    if(!plant)return;
+    const p=ready&&projectPlant(room,canvas.clientWidth,viewport.clientHeight,ratio);
+    plant.hidden=!p;
+    picture.toggleAttribute('data-plant-ground-shadow',!!p);
+    if(p){
+      plant.style.left=p.x+'px';
+      plant.style.top=p.y+'px';
+      plant.style.width=p.width+'px';
+      picture.style.setProperty('--plant-ground-x',(p.x+p.width*.44)+'px');
+      picture.style.setProperty('--plant-ground-y',p.floor+'px');
+      picture.style.setProperty('--plant-ground-width',(p.width*.43)+'px');
+    }
+  }
   function setReady(on){
     ready=on;viewport.toggleAttribute('data-room-ready',on);
+    layoutPlant();
     if(typeof UI!=='undefined')UI.layoutHotspots();
     if(on&&typeof Game!=='undefined'&&document.body.classList.contains('guide-active')&&revealHotspot(Game._tutorialTarget)){
       Game._tutorialPosition(false,true);
@@ -44,9 +73,10 @@ const RoomPan=(()=>{
     canvas=document.getElementById('homeRoomCanvas');
     original=canvas.querySelector('.homebg');
     picture=document.getElementById('homeRoomPanorama');
+    plant=document.getElementById('homeRoomPlant');
     // 浏览器完成宽度重排后，再把热区对到长景上的物件。
     if(typeof ResizeObserver==='function'){
-      new ResizeObserver(()=>{if(ready&&typeof UI!=='undefined')UI.layoutHotspots()}).observe(canvas);
+      new ResizeObserver(()=>{layoutPlant();if(ready&&typeof UI!=='undefined')UI.layoutHotspots()}).observe(canvas);
     }
     viewport.addEventListener('keydown',e=>{
       if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
@@ -93,6 +123,6 @@ const RoomPan=(()=>{
     return true;
   }
   function resetView(){scrollTo(0,false)}
-  return {sync,main,art,panOffset,imageFor,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,init};
+  return {sync,main,art,panOffset,imageFor,projectPlant,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,init};
 })();
 RoomPan.init();
