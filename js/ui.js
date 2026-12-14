@@ -1944,6 +1944,7 @@ const UI={
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
+    else if(name==='编辑数值')B.innerHTML=typeof DevNumbers!=='undefined'?DevNumbers.panel():'';
     else if(name==='查看暗流账')B.innerHTML=this.sheetPreviewLedger();
     B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
     B.scrollTop=scrollTop;
@@ -1973,6 +1974,7 @@ const UI={
     if(x||y||scale!==1)marker.animate([{transform:`translate(${x}px,${y}px) scaleX(${scale})`},{transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
   },
   goSheet(name,param){
+    if(name==='编辑数值'&&(typeof DevNumbers==='undefined'||!DevNumbers.supported()))return;
     if(name==='查看暗流账'&&!this.previewLedgerEnabled())return;
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
@@ -3177,7 +3179,8 @@ const UI={
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
-      ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}`;
+      ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
+      ${typeof DevNumbers!=='undefined'?DevNumbers.controls():''}`;
   },
   paneApi(){
     const s=loadSettings();

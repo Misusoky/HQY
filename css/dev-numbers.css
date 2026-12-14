@@ -1,0 +1,4 @@
+.dev-number-search{display:grid;gap:5px;margin:10px 0}
+.dev-number-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,28%);gap:9px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0;overflow-wrap:anywhere}
+.dev-number-row small{display:block;color:var(--ink-soft);font-size:11px;line-height:1.4}
+.dev-number-row input,.dev-number-search input{box-sizing:border-box;width:100%;min-width:0;padding:6px;color:var(--ink);border:1px solid var(--line-strong);background:var(--card)}
