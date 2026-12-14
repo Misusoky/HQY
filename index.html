@@ -17,14 +17,19 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=141">
-<style>#trialStart[hidden]{display:none!important}.trial-caption{font-size:.78em;opacity:.72}</style>
+<style>
+#screen-start .start-menu{display:grid;gap:8px;width:min(300px,80vw)}
+#screen-start .start-menu>.btn{margin:0}
+#trialStart[hidden]{display:none!important}
+.trial-caption{font-size:.78em;opacity:.72}
+</style>
 </head>
 <body>
 
 <!-- ① 开局页：主菜单（继续 / 开新档 / 设置） -->
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
-  <div style="width:min(300px,80vw)">
+  <div class="start-menu">
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
     <button id="trialStart" class="btn btn-primary" hidden type="button" onclick="Trial.start()"><span>直接试玩</span><span class="trial-caption">　免填 API</span></button>
     <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
