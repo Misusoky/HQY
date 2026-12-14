@@ -34,6 +34,8 @@ async function read(request) {
 export async function handleTrial({request,env},upstream=(...args)=>fetch(...args)) {
   try {
     if (env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
+    const apiKey=String(env.DEEPSEEK_API_KEY).trim();
+    if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
     const token=cookie(request), id=token ? await digest(token) : null;
     const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
@@ -76,15 +78,15 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const ctrl=new AbortController();
     const timeout=setTimeout(()=>ctrl.abort(),55_000);
     try {
-      const res=await upstream('https://api.deepseek.com/chat/completions',{
+      const res=await upstream('https://api.deepseek.com/v1/chat/completions',{
         method:'POST',redirect:'error',signal:ctrl.signal,
-        headers:{Authorization:'Bearer '+env.DEEPSEEK_API_KEY,'Content-Type':'application/json'},
+        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify(payload)
       });
       if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
       phase='response';
       result=await res.json();
-    } catch(e) { return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':/invocation|this reference/i.test(String(e?.message))?'invocation':'network'},502); }
+    } catch(e) { const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
     finally { clearTimeout(timeout); }
     const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
     if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {

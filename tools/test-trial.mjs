@@ -16,7 +16,7 @@ const fixture=()=>{
   let calls=0;
   const reply=async(url,req)=>{
     calls++;
-    assert.equal(url,'https://api.deepseek.com/chat/completions');
+    assert.equal(url,'https://api.deepseek.com/v1/chat/completions');
     assert.equal(req.headers.Authorization,'Bearer server-only-test');
     const body=JSON.parse(req.body);
     assert.equal(body.model,'deepseek-flash');assert.equal(body.stream,false);
