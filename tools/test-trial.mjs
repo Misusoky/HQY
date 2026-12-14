@@ -89,7 +89,7 @@ test('public-only UI exposes fresh quota and preserves the old raw save',async()
   runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
   await status();
   assert.equal(b.hidden,false);
-  assert.match(q.textContent,/¥0\.634 \/ ¥1\.00/);
+  assert.match(q.textContent,/剩余试玩额度：63%/);
   assert.match(runInContext('Trial.pane()',ctx),/切版前备份/);
   assert.equal(JSON.parse(local.get('hqy_before_standard_v1')).sgd_current,current);
   assert.equal(local.get('sgd_current'),current);

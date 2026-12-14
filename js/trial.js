@@ -11,9 +11,11 @@ const Trial=(()=>{
   function copy() {
     if(!snapshot)return '正在读取试玩额度…';
     if(!snapshot.available)return '暂时无法读取试玩额度，请重试。';
-    if(!snapshot.active)return snapshot.eligible?'还没领取。首份试玩额度 1 元，不用充值。':'本批名额已领完，可使用自己的 API。';
-    const rem=Math.max(0,Math.floor(Number(snapshot.remaining||0)/1000)/1000).toFixed(3);
-    return '剩余约 ¥'+rem+' / ¥1.00'+(selected()?' · 正在使用试玩':' · 未使用试玩');
+    if(!snapshot.active)return snapshot.eligible?'还没领取试玩额度，不用充值。':'本批名额已领完，可使用自己的 API。';
+    const budget=Number(snapshot.budget), remaining=Number(snapshot.remaining);
+    if(!Number.isFinite(budget)||budget<=0||snapshot.remaining==null||!Number.isFinite(remaining))return '暂时无法读取试玩额度，请重试。';
+    const percent=Math.max(0,Math.min(100,remaining/budget*100));
+    return '剩余试玩额度：'+(percent>0&&percent<1?'不到 1%':Math.floor(percent)+'%');
   }
   function paint() {
     const b=document.getElementById('trialStart');

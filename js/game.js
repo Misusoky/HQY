@@ -1157,7 +1157,7 @@ const Game={
     if(cur){state=normalizeState(cur.state);history=cur.history||[];toast('已恢复本机进度（第'+xunNo()+'旬）')}
     else{state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));history=[];toast('已载入 v36 存档：'+fmtTime())}
     grantMissedOpeningBuff(); // 刚开局漏领的开局之赐，读档时补上
-    syncActionState();
+    syncActionState(false); // 读档本身不覆盖最近的自动档
     safePoint=cur?.xunStart||cloneGameData({state,history});
     const opening=state.tutorialOpening;
     this.enterMain(!!opening);
@@ -5717,6 +5717,7 @@ const Game={
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     UI.syncGlobalBar();
+    if(typeof saveActionProgress==='function')saveActionProgress();
     if(outside){this.openCity();return}
     UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
     const pendingDawn=!!Game._dawnPending;
