@@ -116,3 +116,18 @@ test('跨旬先结气血变化再扣恢复，快进不把每点五精力翻倍',
   assert.equal(run('state.energy'),65);
   assert.equal(run('loadCurrent().state.energy'),65);
 });
+
+
+test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心与精力',()=>{
+  for(const skill of ['琴','书'])for(const fast of [false,true])for(const solved of [true,false]){
+    const run=fixture();
+    run(`state.protagonist.skills['${skill}']=19;state.wisdomPractice={'${skill}':19};Game.setTimePace(${fast});
+      let displayed=[]; UI.actResult=(...a)=>{displayed=a[2]};
+      Game.localPractice('${skill}','solo',null,{arts:'${skill}',solved:${solved}})`);
+    const multiplier=fast?2:1;
+    assert.equal(run(`state.protagonist.skills['${skill}']`),19+multiplier*(solved?2:1));
+    assert.equal(run('wisdomOf(state)'),61);
+    assert.equal(run('state.energy'),run("90-focusEnergyCost('才艺修习')"));
+    assert.equal(run("displayed.find(x=>x.includes('已含额外进益'))?.split('+').at(-1)"),solved?String(multiplier):undefined);
+  }
+});
