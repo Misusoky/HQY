@@ -4,7 +4,7 @@ const Fitting=(()=>{
   const groups={
     top:{"haitang":"海棠织金","qiushui":"秋水双鸾","shuangting":"霜庭鹤影","zhideng":"栀灯绣影","jiangxue":"绛雪折梅","fuqu":"芙蕖照影","guiyue":"桂月停云","xuezhu":"雪竹初晴","yuelan":"月蓝疏杏","jiangxiu":"绛岫归云","yanshui":"烟水汀州"},
     skirt:{"brocade":"海棠织金","luan":"秋水双鸾","shuangting-skirt":"霜庭鹤影","zhideng-skirt":"栀灯绣影","jiangxue-skirt":"绛雪折梅","fuqu-skirt":"芙蕖照影","guiyue-skirt":"桂月停云","xuezhu-skirt":"雪竹初晴","yuelan-skirt":"月蓝疏杏","jiangxiu-skirt":"绛岫归云","yanshui-skirt":"烟水汀州"},
-    full:{xingxue:'杏雪渡春',daishu:'黛黍礼成',yutang:'雨棠照水'}
+    full:{xingxue:'杏雪渡春',daishu:'黛黍礼成',yutang:'雨棠照水',chunjian:'春涧回碧',feideng:'绯灯掠影',wuting:'雾汀栖鹭'}
   };
   const url=id=>'assets/appearance/'+id+'.webp';
   const panel=document.getElementById('fitting');
