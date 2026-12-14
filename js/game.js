@@ -572,7 +572,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
+    if(/^(epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -2135,6 +2135,12 @@ const Game={
     }).join(''):'';
     $('#placeActs').innerHTML=childButtons+p.acts.map((a,i)=>{
       if(a.show&&!a.show())return '';
+      if(a.go==='askEpithet'){
+        const result=state.epithetPetition,existing=protagonistRankParts(state).epithet;
+        const note=result?.turn===state.turn?result.reply:existing?'已有封号「'+existing+'」，不可改封':
+          rankTitleOf(state.protagonist.rank)==='皇后'?'中宫不另请封号':'';
+        if(note)return `<div class="place-act" role="status">${esc(note)}</div>`;
+      }
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${visited||short||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
@@ -2370,6 +2376,24 @@ const Game={
     if(UI.sheetStack.at(-1)==='子女详情')UI.sheetBack();
     else UI.renderSheet('子女');
     toast(`已为${h.name}请了${t.name}，银两 -${t.silver}`,3000);
+  },
+  askEpithet(){
+    if(this._place!=='yangxin'||phase!=='FOCUS_SELECT'||state.epithetPetition?.turn===state.turn)return;
+    if(courtDetained()||disguiseActive(state)){toast('禁足或易容期间不能请封');return}
+    const {title,epithet}=protagonistRankParts(state);
+    if(epithet||!RANK_ORDER.includes(title)||title==='皇后'||!(state.energy>=20))return;
+    // 与御赐腰牌同一宠爱门槛。御答由本地裁定，普通对话没有赐号权限。
+    const favor=chamberFavor();
+    const grant=favor>50?wlPick(['嘉','昭','温','静','安','惠','柔','和']):'';
+    const reply=grant?`帝曰：「准了。赐你一个『${grant}』字。」`:
+      `帝曰：「情分尚浅，此事容后再议。」（宠爱 ${favor}／需 51）`;
+    state.epithetPetition={turn:state.turn,reply};
+    state.energy-=20;
+    if(grant)state.protagonist.rankEpithet=grant;
+    chronicleAdd('养心殿请赐封号。'+reply);
+    syncActionState();
+    UI.updateStatusbar();
+    this.renderPlaceActs();
   },
   askPalacePass(){ // 出宫腰牌：宠爱 > 50 时向帝开口，得一块御赐腰牌（入行囊，可反复出入）
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

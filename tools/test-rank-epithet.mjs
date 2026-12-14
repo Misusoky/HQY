@@ -108,3 +108,19 @@ test('旧档用人物状态或关系备注记载先皇后已故时，读档保�
     assert.equal(run("state.protagonist.rank='从一品皇贵妃';rankLadder(state).next"),'皇后',death);
   }
 });
+
+test('养心殿御答只结算一次，拒绝不赐号，次旬准赐不晋位',()=>{
+  const {run}=fixture();
+  run(`state={turn:1,energy:80,protagonist:{rank:'正五品贵人'},npcs:{}};
+    phase='FOCUS_SELECT';Game._place='yangxin';courtDetained=disguiseActive=()=>false;
+    syncActionState=chronicleAdd=UI.updateStatusbar=Game.renderPlaceActs=()=>{};
+    chamberFavor=()=>50;Game.askEpithet();Game.askEpithet()`);
+  assert.equal(run('state.energy'),60);
+  assert.equal(run('state.protagonist.rankEpithet'),undefined);
+  assert.match(run('state.epithetPetition.reply'),/容后/);
+  run('state.turn++;chamberFavor=()=>51;Game.askEpithet();Game.askEpithet()');
+  assert.match(run('state.epithetPetition.reply'),/准了/);
+  assert.equal(run('state.protagonist.rank'),'正五品贵人');
+  assert.equal(run('state.turn++;Game.askEpithet();state.energy'),40);
+  assert.equal(run('state.protagonist.rankEpithet.length'),1);
+});

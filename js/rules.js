@@ -11994,6 +11994,7 @@ const OUTINGS={
 const PLACES={
   yangxin:{name:'养心殿',keys:['养心殿','御案','御书房'],bg:'assets/scenes/yangxin.jpg',acts:[
     {label:'求见',go:'visitNpc',arg:'皇帝',cost:20},
+    {label:'请赐封号',go:'askEpithet',cost:20},
     {label:'求出宫腰牌',go:'askPalacePass',cost:20,show:()=>chamberFavor()>50&&!hasPalacePass()}
   ]},
   liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[
