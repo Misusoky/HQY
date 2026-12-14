@@ -189,7 +189,7 @@ function persistCurrent(){
   catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
 function readSave(data,allowBare=false){
-  if(data?.format==='hqy-court-1'){
+  if(data?.format==='hqy-court-1'||data?.format==='hqy-court-2'){
     if(!data.courtSave?.state?.courtTable)throw Error('自定义位份表缺失');
     data=data.courtSave;
   }
@@ -317,6 +317,7 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   return Object.keys(npcs).length;
 }
 function normalizeState(s){
+  normalizeTopGrant(s);
   normalizeProtagonistRank(s);
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};

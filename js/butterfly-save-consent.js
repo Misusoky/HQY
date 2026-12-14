@@ -28,7 +28,7 @@ const ButterflySaveConsent=(()=>{
     const data={};
     for(const [id,label] of selection(ids)){
       if(id==='status'){
-        data[label]={日期:fmtTime(s.time),旬次:num(s.turn)+1,位份:text(p.rank),精力:num(s.energy),银两:num(p.silver),
+        data[label]={日期:fmtTime(s.time),旬次:num(s.turn)+1,位份:text(s.courtTable?courtLabel(p.rank,'',s):p.rank),精力:num(s.energy),银两:num(p.silver),
           积分:num(p.points),气血:num(attrs.体质),根基:num(p.constitutionBase),慧心:wisdomOf(s),忌惮:num(attrs.忌惮),帝宠:mlFavor(s),
           禁足:!!courtDetained(s),不宜出宫:!!s.pregnancy,在宫外:cityTripActive(s),
           有御赐出宫腰牌:inventory.some(x=>x?.name==='出宫腰牌'&&(x.src==='御赐'||/^御赐/.test(x.note||''))&&num(x.count)>0)};
@@ -53,7 +53,7 @@ const ButterflySaveConsent=(()=>{
         const people=Object.entries(s.npcs||{}).flatMap(([key,n])=>{
           if(!n?.known||npcStoryExit(s,key,n)==='已故')return [];
           const r=s.relationships?.[key];
-          return [{名称:text(n.realName||n.name||key),位份:text(n.rank,35),好感:r!=null?num(r?.value??r):undefined}];
+          return [{名称:text(n.realName||n.name||key),位份:text(s.courtTable?courtLabel(n.rank,key,s):n.rank,35),好感:r!=null?num(r?.value??r):undefined}];
         });
         data[label]={已相识人物:people,本宫子女:heirMine(s).map(h=>({名称:text(h.name),年龄:num(h.age),学识:num(h.学识),礼仪:num(h.礼仪),体魄:num(h.体魄)}))};
       }

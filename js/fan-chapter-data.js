@@ -18,9 +18,9 @@ const FanChapterData=(()=>{
   const pick=(xs,f)=>xs.slice().sort((a,b)=>f(b)-f(a)||(a<b?-1:a>b?1:0))[0]||'';
   function cast(s){
     // 存档的键才是演员 ID；称号和显示名仅供排戏后落字。
-    const queenRank=rankScoreOf('皇后'), cai=rankScoreOf('才人'), fei=rankScoreOf('妃'), pin=rankScoreOf('嫔');
+    const cai=rankScoreOf('才人'), fei=rankScoreOf('妃'), pin=rankScoreOf('嫔');
     const consorts=palaceConsortIds(s).filter(id=>active(s,id)&&!aliases(s,id).includes(me(s)));
-    const queen=consorts.find(id=>score(s,id)===queenRank)||'';
+    const holder=occupyingQueen(s),queen=consorts.includes(holder)?holder:'';
     const allies=own(s);
     const mine=rankScoreOf(s?.protagonist?.rank);
     const weak=consorts.filter(id=>id!==queen&&score(s,id)>0&&score(s,id)<=Math.min(cai,Math.max(mine+2,rankScoreOf('更衣'))));
@@ -54,8 +54,8 @@ const FanChapterData=(()=>{
     const raw=String(choice||''),[id,who]=raw.split(/:(.+)/);
     const a=title(s,who||c.beneficiary)||'她';
     const witness=title(s,who||facts.stoodWith||c.witness)||'盟友';
-    const queen=score(s,c.queen)===rankScoreOf('皇后')?title(s,c.queen):'';
-    const royal=queen?'皇后':'皇上';
+    const queen=c.queen&&c.queen===occupyingQueen(s)?title(s,c.queen):'';
+    const royal=queen?courtLabel('皇后',c.queen,s):'皇上';
     const prince=(s?.heirs||[]).find(h=>String(h?.id||h?.name||'')===String(c.prince||'')&&h?.name&&h.alive!==false&&!h.dead&&
       (typeof npcStoryExit!=='function'||!npcStoryExit(s,h.name,s.npcs?.[h.name]||h)));
     const child=prince?.name||'皇子';

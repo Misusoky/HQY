@@ -54,3 +54,71 @@ test('晋位满额不能越资，降位跳过满阶，和亲沿用宁号',()=>{
   assert.equal(run("state.npcs.甲.dead=true;promotionResult(rankLadder(state))"),'嫔');
   assert.equal(run("const t=defaultCourtTable();t.正三品.names=['夫人'];state=buildHeqinOpening(t);sceneAddress('皇帝').title"),'宁夫人');
 });
+
+function topFixture(names,cap){
+  const {run}=fixture();
+  run(`state={turn:15,time:{year:1,month:6,xun:'下旬'},courtTable:defaultCourtTable(),
+      protagonist:{name:'闻人令仪',rank:'从一品皇贵妃',rankEpithet:'宁',attributes:{忌惮:99}},
+      npcs:{皇后赵氏:{name:'皇后赵氏',realName:'赵玉',rank:'正一品 皇后',health:'病重'}},relationships:{},rankProg:{merit:9}};
+    state.courtTable.正一品={names:${JSON.stringify(names)},cap:${cap}};
+    const queen=state.npcs.皇后赵氏;
+    phase='FOCUS_SELECT';disguiseActive=()=>null;
+    UI.closeSheet=UI.updateStatusbar=UI.flashDeltas=syncActionState=toast=removeCompletedPlotItems=()=>{};
+    servantQuotaSync=syncAvatarsToRanks=longBuffAfterGains=()=>{};
+    UI.markHtml=x=>x;
+    for(const sel of ['#palaceNewsModal','#promoteModal']){
+      const flags=new Set();$(sel).classList={add:x=>flags.add(x),remove:x=>flags.delete(x),contains:x=>flags.has(x)};
+    }`);
+  return run;
+}
+
+test('正一品同阶可逐个选，模型不能代选；授位、封号与职权各自独立',()=>{
+  for(const names of [['皇后','昭仪首席','元妃'],['元妃','昭仪首席']]){
+    for(const selected of ['元妃','昭仪首席']){
+      const run=topFixture(names,2);
+      run("applyPatch({'protagonist.rank':'皇后',topGrant:{name:'皇后',office:'中宫'},palaceOffice:{suspended:false}})");
+      assert.equal(run('state.protagonist.rank'),'从一品皇贵妃');
+      assert.equal(run("Game.seekPromotion();Game._topPick.names.join('/')"),names.filter(n=>n!=='皇后').join('/'));
+      assert.equal(run("Game.closePromotion();state.topGrant"),undefined);
+      run(`Game.seekPromotion();Game.chooseTopTitle(Game._topPick.names.indexOf('${selected}'));Game.chooseTopTitle(0)`);
+      assert.equal(run('state.topGrant.name'),selected);
+      assert.equal(run('state.topGrant.office'),'');
+      assert.equal(run('sceneAddress("皇帝").title'),'宁'+selected);
+      assert.equal(run("courtCount(state,'正一品')"),2);
+      assert.equal(run('mlRankNow(state)'),28);
+      assert.equal(run('monthlySalaryFor(state.protagonist.rank)'),105);
+      assert.equal(run('servantQuota(state.protagonist.rank)'),15);
+      assert.equal(run('chamberRankTier(state.protagonist.rank)'),1.7);
+      assert.equal(run('!!(state.palaceOffice||state.feastOffice)'),false);
+      assert.doesNotMatch(run("$('#promoteBody').innerHTML"),/皇后|中宫|册后/);
+      assert.equal(run("state.chronicle.filter(x=>x.text.startsWith('晋位：')).length"),1);
+      assert.equal(run("state=readSave(JSON.parse(JSON.stringify({format:'hqy-court-2',courtSave:{state}}))).state;repairOccupiedQueenRank(state);courtLabel(state.protagonist.rank)"),'正一品'+selected);
+      assert.equal(run("applyPatch({'protagonist.rank':'皇后','topGrant.name':'皇后'});state.topGrant.name"),selected);
+      assert.equal(run("applyPatch({'protagonist.rank':sceneAddress('皇帝').title});state.topGrant.name"),selected);
+      assert.equal(run("applyPatch({'protagonist.rank':'贵妃'});state.topGrant"),undefined);
+    }
+  }
+});
+
+test('正一品真满、空缺再授、仅皇后时独占，选择前复核席位',()=>{
+  const run=topFixture(['元妃','皇后'],1);
+  assert.equal(run('rankLadder(state).full'),true);
+  assert.equal(run("queen.status='废黜';Game.seekPromotion();Game._topPick.names.length"),2);
+  assert.equal(run("queen.status='';Game.chooseTopTitle(1);state.protagonist.rank"),'从一品皇贵妃');
+  assert.equal(run("queen.dead=true;Game.seekPromotion();Game.chooseTopTitle(1);state.topGrant.office"),'中宫');
+  assert.equal(run('monthlySalaryFor(state.protagonist.rank)'),125);
+  assert.equal(run('servantQuota(state.protagonist.rank)'),18);
+  assert.equal(topFixture(['皇后'],2)('rankLadder(state).crownBlocked'),true);
+});
+
+test('上一版自定义最高阶按当时所见首名恢复，默认和亲档照旧册后',()=>{
+  const run=topFixture(['昭仪首席','元妃'],1);
+  assert.equal(run(`queen.dead=true;state.protagonist.rank='正一品皇后';
+    state=readSave({format:'hqy-court-1',courtSave:{state}}).state;
+    normalizeTopGrant(state);sceneAddress('皇帝').title`),'宁昭仪首席');
+  assert.equal(run("state.topGrant.office"),'');
+  const original=topFixture(['皇后'],1);
+  assert.equal(original("delete state.courtTable;state.openingRoute={id:'heqin'};queen.dead=true;Game.seekPromotion();state.protagonist.rank"),'正一品皇后');
+  assert.equal(original('state.protagonist.rankEpithet'),'宁');
+  assert.equal(original('state.topGrant'),undefined);
+});

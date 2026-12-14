@@ -177,7 +177,7 @@ const DestinyScenes=(()=>{
     if(!enabled(s))return reqs;
     const b=s.mainLine.destinyBook;
     if(k<=2){
-      const isHigh=k===2,kind=isHigh?'嫔及以上':'贵人及以下';
+      const isHigh=k===2,kind=isHigh?courtThreshold('嫔',s)+'及以上':courtThreshold('贵人',s)+'及以下';
       const ok=!!(b?.chapters?.[k]?.begun||eligible(s,isHigh).length);
       return [{label:isHigh?'高位妃嫔交好':'低位妃嫔交好',have:Number(ok),need:1,ok,dir:'high',
         text:'任一仍可出场的'+kind+'妃嫔好感达到 30'+(ok?' ✓':'')}];
@@ -186,7 +186,7 @@ const DestinyScenes=(()=>{
     if(route==='fan'&&k===4)return reqs.filter(x=>x.label!=='份例核查权'||b?.chapters?.[k]?.done);
     if(route==='fan'&&k===3)return reqs.map(x=>x.label!=='从五品及以上盟友'?x:{
       ...x,have:eligibleAllies(s).length,ok:eligibleAllies(s).length>0,
-      text:'有一位仍可出场的同系妃嫔（才人及以上，好感至少 '+BOND_GATE.destinyAlly+'）'
+      text:'有一位仍可出场的同系妃嫔（'+courtThreshold('才人',s)+'及以上，好感至少 '+BOND_GATE.destinyAlly+'）'
     });
     if(route==='an'&&k===5){
       const enemies=consorts(s).filter(id=>favour(s,id)<=-50).length;
@@ -219,7 +219,7 @@ const DestinyScenes=(()=>{
       if(!Object.hasOwn(ROMANCE,b.romance))b.romance=romanceChoice(s,ruler);
       romance=b.romance;
     }
-    const judge=consorts(s).find(id=>rank(s,id)===rankScoreOf('皇后'))||ruler;
+    const holder=occupyingQueen(s),judge=consorts(s).includes(holder)?holder:ruler;
     const previous=c.cast||{};
     const choose=(slot,ids,fallback)=>[previous[slot],b.contacts[slot],...ids].find(id=>ids.includes(id))||fallback;
     const rivals=rivalCandidates(s,b,route);
@@ -373,9 +373,9 @@ const DestinyScenes=(()=>{
     const playedInChapter=c.lines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
     const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<c.proof.length}));
     const next=ordered[c.proof.length];
-    const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx)])].map(id=>({id,称谓:name(s,id)||id,好感:favour(s,id),位份:s.npcs?.[id]?.rank||'皇帝',性情:s.npcs?.[id]?.profile?.traits||[],曾用称谓:s.npcs?.[id]?.name||''}));
+    const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx)])].map(id=>({id,称谓:name(s,id)||id,好感:favour(s,id),位份:(s.courtTable?courtLabel(s.npcs?.[id]?.rank,id,s):s.npcs?.[id]?.rank)||'皇帝',性情:s.npcs?.[id]?.profile?.traits||[],曾用称谓:s.npcs?.[id]?.name||''}));
     const ties=Object.entries(story.contacts).filter(([role,id])=>cast[role]&&active(s,id)).map(([role,id])=>({role,id,当前可出演:cast[role]===id}));
-    const presentPlayer={位份:s.protagonist.rank,宠爱:mlFavor(s),知心:mlIntimacy(s),忌惮:mlAttr(s,'忌惮'),擅长:Object.entries(s.protagonist.skills||{}).filter(([,v])=>Number(v)>=40).map(([n])=>n),掌核查:!!s.palaceOffice&&!s.palaceOffice.suspended,分担人选:ctx.route==='fan'&&ctx.k===5?eligibleAllies(s):undefined};
+    const presentPlayer={位份:s.courtTable?courtLabel(s.protagonist.rank,'',s):s.protagonist.rank,授位:s.courtTable?courtTopNote(s):undefined,宠爱:mlFavor(s),知心:mlIntimacy(s),忌惮:mlAttr(s,'忌惮'),擅长:Object.entries(s.protagonist.skills||{}).filter(([,v])=>Number(v)>=40).map(([n])=>n),掌核查:!!s.palaceOffice&&!s.palaceOffice.suspended,分担人选:ctx.route==='fan'&&ctx.k===5?eligibleAllies(s):undefined};
     const memory=(Array.isArray(s.chronicle)?s.chronicle:[]).map(x=>typeof x==='string'?x:x?.text).filter(x=>typeof x==='string'&&people.some(p=>p.称谓&&x.includes(p.称谓))).slice(-5);
     const relations=people.map(p=>({谁:p.id,所处派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===p.id||f.members?.includes(p.id))).map(f=>({名称:f.name,立场:f.attitude,领袖:f.leader})),近来实录:(s.npcs?.[p.id]?.memories||[]).slice(-3).map(m=>String(m?.text||m||'').slice(0,120))}));
     const knownPromises=(s.pending||[]).map(row=>({原话:pendText(row),近况:String(row?.work?.note||row?.note||'')})).filter(row=>people.some(p=>p.称谓&&(row.原话+row.近况).includes(p.称谓))).slice(-5);

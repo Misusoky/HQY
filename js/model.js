@@ -16,7 +16,7 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
   for(const id in npcs){
     if(exits.has(id)||npcStoryExit(s,id,npcs[id]))continue;
     const n=npcs[id]||{};
-    for(const a of [id,n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
+    for(const a of [id,n.name,n.realName,(s.courtTable||n.lifeArc?.rankChanged)?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t&&alias[t]==null)alias[t]=id}
   }
   const add=v=>{const t=String(v||'').trim();if(t&&alias[t]!=null)focus.add(alias[t])};
   if(sceneCtx&&sceneCtx.who)add(sceneCtx.who); // 正在对话的对象
@@ -31,7 +31,7 @@ function npcFocusIds(msg,s){ // 本场要演的人：只有他们给完整档案
     if(focus.size>=8)break;
     if(exits.has(id)||npcStoryExit(s,id,npcs[id]))continue;
     const n=npcs[id]||{};
-    for(const a of [n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
+    for(const a of [n.name,n.realName,(s.courtTable||n.lifeArc?.rankChanged)?npcLifeName(id,s):'']){const t=String(a||'').trim();if(t.length>=2&&text.indexOf(t)>=0){focus.add(id);break}}
   }
   return focus;
 }
@@ -76,7 +76,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
     if(s.courtTable){
       out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
+      out.protagonist.courtStatus=courtTopNote(s);
       delete out.courtTable;
+      delete out.topGrant;
+      if(s.rankProg)out.rankProg={...s.rankProg,lastRank:out.protagonist.rank};
     }
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
@@ -171,7 +174,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     const goalOf=(id,n)=>{if(n.lifeArc?.rev)return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
-      const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
+      const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
       const kin=familySisterBrief(id,s);
       const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
@@ -382,7 +385,7 @@ function npcRumorTopics(choice){
       ?[state.emperor?.hisState,emperorPortrait(state)?.public].filter(Boolean).join('；')
       :(a?.rev?observed?.text||'':[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；'));
     const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
-    return {who,rank:n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
+    return {who,rank:state.courtTable?courtLabel(n.rank,who):n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
   });
   const requested=topics.filter(topic=>topic.requested);
   if(!direct&&!requested.length&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
@@ -484,7 +487,7 @@ SCENE_REPLY_EVIDENCE_RULE,
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
 function buildSceneSystem(who,interaction=false){
   let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||(x.lifeArc?.rankChanged&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
+  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
   const prof=n.profile||{};
   const hidden={};

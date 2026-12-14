@@ -871,7 +871,7 @@ const UI={
         <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——五阶走完即圆满，选定后从头走起。</div>
         ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="destinycard" onclick="UI.askSwitch('${id}',1)">
           <span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>
-          <span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>
+          <span class="dc-win"><span class="dc-k">终局</span>${esc(courtGoal(d.win))}</span>
           <span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span></button>`}).join('')}</div>`;
     }
     const def=MAIN_LINES[ml.id],st=def.stages[ml.stage-1];
@@ -910,7 +910,7 @@ const UI={
     return back+`<div class="sec destiny-head">
         <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / 5 阶</span></div>
         <div class="meter m-gold"><span class="meter-nm">命途</span><span class="meter-track"><span class="meter-fill" style="width:${ml.finished?100:pct}%"></span></span><span class="meter-v num">${ml.finished?'圆满':pct+'%'}</span></div>
-        <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(def.win)}</span></div>
+        <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(courtGoal(def.win))}</span></div>
         ${stateNote}
       </div>
       <div class="sec"><div class="sec-cap">本阶 · ${esc(chapter?.title||st.title)}</div>
@@ -965,7 +965,7 @@ const UI={
       4:'当众对证可以接掌份例核查。此前做成的公开结案也算。'};
     const finalSteps=check?.reqs.filter(r=>!r.ok).map(r=>({
       '仍在施压的派系':'让仍在施压的派系撤手',
-      '位份':'晋至正三品（妃）',
+      '位份':courtGoal('晋至正三品（妃）'),
       '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
     })[r.label]).filter(Boolean);
     const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
@@ -2104,7 +2104,7 @@ const UI={
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
-      <div class="sheet-note">${rankBlockText(L)||'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。'}</div></div>`;
+      <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
@@ -2114,10 +2114,10 @@ const UI={
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
-        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
+        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
-        ${L.full?'<div class="sheet-note">可晋的位份均已满额，须等空缺。</div>':''}
+        ${L.full||L.crownBlocked?`<div class="sheet-note">${esc(rankBlockText(L))}</div>`:''}
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
@@ -2129,7 +2129,7 @@ const UI={
     if(state.courtTable){
       const rows=[...COURT_GRADES,'从九品'].map(grade=>{
         const row=state.courtTable[grade],mine=RANK_GRADE[current]===grade;
-        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前':''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
+        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前'+(state.topGrant?'：'+esc(state.topGrant.name):''):''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
       }).join('');
       return `<button class="backbtn" onclick="UI.sheetBack()">‹ 返回位份</button><div class="sheet-note">在位人数／共用名额 · 含未相识者</div><div class="rank-table">${rows}</div>`;
     }
@@ -2156,6 +2156,7 @@ const UI={
     if(!n)return{name:dispName(who),role:'只知名讳'};
     const name=this.isEmperorId(who)?'帝':(n.realName||n.name||who);
     let role=courtLabel(n.rank,who)||n.faction||'';
+    if(n.topGrant?.office==='中宫'&&who===occupyingQueen(state)&&!role.includes('皇后'))role+=' · 中宫';
     if(role===name)role='';
     return{name,role};
   },
@@ -2948,7 +2949,8 @@ const UI={
     const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
     if(!top.length&&!consorts.length&&!others.length&&!cold.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>';
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
-    return (top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
+    const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
+    return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
       +block('妃嫔',consorts,true)+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
@@ -3018,7 +3020,7 @@ const UI={
     <div class="sec"><div class="sec-cap">自动入系</div>
       <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥${BOND_GATE.factionJoin}，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
     <div class="sec"><div class="sec-cap">自动自立</div>
-      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
+      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为${esc(courtThreshold("嫔"))}及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
       <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
@@ -3055,7 +3057,7 @@ const UI={
     if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
-    const rank=emperor?'皇帝':courtLabel(n?.rank,id);
+    const rank=emperor?'皇帝':n?.topGrant?.office==='中宫'?this.npcCard(id).role:courtLabel(n?.rank,id);
     const section=(key,title,body)=>{
       const foldKey=id+'|'+key;
       const open=this.npcDetailOpen.get(foldKey)??(key==='overview');

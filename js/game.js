@@ -367,7 +367,7 @@ function paceRelationshipValue(who,value){
   }
   return value;
 }
-function applyPatch(patch,castSet){
+function applyPatch(patch,castSet,chosenTitle=null){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
@@ -572,7 +572,7 @@ function applyPatch(patch,castSet){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
+    if(/^(topGrant|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -638,10 +638,13 @@ function applyPatch(patch,castSet){
     if(k==='rankBreakNote')continue;
     if(/^courtTable(?:\.|$)/.test(k))continue;
     if(k==='rankBlock'){if(typeof v==='string'&&v.trim())rankProgOf(state).block=v.trim().slice(0,80);continue}
-    let promotionWindow=null;
+    let promotionWindow=null,grant=null;
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
       const cur=String((state.protagonist||{}).rank||'');
+      if(v===TOP_PEER||v==='正一品')continue; // 纯品级不能作为模型拟授的位号
       const alias=courtAliasGrade(state,v);
+      // 重述正式称谓（如宁昭仪首席）不能因其中的「昭仪」误判为降位。
+      if(state.topGrant&&!alias&&!RANK_ORDER.includes(rankWithoutGrade(v)))continue;
       const nextTitle=alias?RANK_ORDER.find(t=>RANK_GRADE[t]===alias):rankTitleOf(v);
       if(state.courtTable&&RANK_GRADE[nextTitle]===RANK_GRADE[rankTitleOf(cur)])continue;
       if(!nextTitle)continue;
@@ -659,7 +662,13 @@ function applyPatch(patch,castSet){
         const target=promotionResult(L);
         if(!target)continue;
         const requested=RANK_ORDER[ni0];
-        v=rankWithGrade(!state.courtTable&&RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
+        if(target===TOP_PEER){
+          // 选择来自授位窗，绝不从台词、模型补丁或表头推断。重新检查空位和中宫。
+          if(!L.choices.includes(chosenTitle))continue;
+          const crown=chosenTitle==='皇后';
+          grant={name:chosenTitle,office:crown?'中宫':''};
+          v=crown?rankWithGrade('皇后'):TOP_PEER;
+        }else v=rankWithGrade(!state.courtTable&&RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
       }
     }
     if(k==='protagonist.rank'&&!courtVacant(state,rankTitleOf(v)))continue;
@@ -682,8 +691,11 @@ function applyPatch(patch,castSet){
       if(cur&&typeof cur==='object'&&!Array.isArray(cur)){mergeDeep(cur,v);continue}
     }
     const rankBefore=(k==='protagonist.rank')?String(((state.protagonist||{}).rank)||''):'';
+    const oldLabel=rankBefore?courtLabel(rankBefore):'';
     setPath(state,k,v);
     if(k==='protagonist.rank'){
+      if(grant)state.topGrant=grant;
+      else delete state.topGrant;
       if(v===rankBefore)continue;
       majors.push('位份变动');
       if(state.protagonist)state.protagonist.salary=`每月${monthlySalaryFor(v)}两，月初份例领取`;
@@ -699,7 +711,7 @@ function applyPatch(patch,castSet){
         at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+(ni>=12?3:2));
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);
         noteFamilyPromotion(v);
-        chronicleAdd(`晋位：${courtLabel(rankBefore)||'—'} → ${courtLabel(v)}`);
+        chronicleAdd(`晋位：${oldLabel||'—'} → ${courtLabel(v)}`);
         toast(`晋位：${courtLabel(v)}`,3600);
       }
     }
@@ -813,7 +825,7 @@ function snapshotStats(){
     skills:Object.assign({},p.skills||{}),
     silver:Number(p.silver)||0,
     points:Number(p.points)||0,
-    rank:String(p.rank||''),
+    rank:String(courtLabel(p.rank)||''),
     energy:Math.round(Number(state.energy)||0),
     relationships:rel,
     inventory:inv
@@ -1248,7 +1260,7 @@ const Game={
     $('#courtError').textContent='';
     $('#courtRows').innerHTML=COURT_GRADES.map(grade=>{
       const row=table[grade];
-      return `<div><span>${grade}</span><input aria-label="${grade}位号" value="${escAttr(row.names.join('、'))}"><input aria-label="${grade}人数" inputmode="numeric" value="${row.cap}" ${grade==='正一品'?'readonly':''}></div>`;
+      return `<div><span>${grade}</span><input aria-label="${grade}位号" value="${escAttr(row.names.join('、'))}"><input aria-label="${grade}人数" inputmode="numeric" value="${row.cap}"></div>`;
     }).join('');
   },
   closeCourt(){
@@ -1478,7 +1490,7 @@ const Game={
       const gain=[openingBuff,String(d.longBuff||'').replace(/^长赐：/,'')].filter(Boolean).join('；');
       return `<button class="destinycard" type="button" data-destiny="${id}" aria-pressed="false" onclick="Game._dreamPick('${id}')">`+
         `<span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>`+
-        `<span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>`+
+        `<span class="dc-win"><span class="dc-k">终局</span>${esc(courtGoal(d.win))}</span>`+
         `<span class="dc-buff"><span class="dc-k">增益</span>${esc(gain)}</span></button>`;
     }).join('');
     body.innerHTML='<div class="dream-lead">朱蝶越过帘影，翅尖掠过之处，三点微光一一亮起。「要走哪一条，你自己挑。」</div>';
@@ -2428,7 +2440,7 @@ const Game={
     if(this._place!=='yangxin'||phase!=='FOCUS_SELECT'||state.epithetPetition?.turn===state.turn)return;
     if(courtDetained()||disguiseActive(state)){toast('禁足或易容期间不能请封');return}
     const {title,epithet}=protagonistRankParts(state);
-    if(epithet||!RANK_ORDER.includes(title)||title==='皇后'||!(state.energy>=20))return;
+    if(epithet||(!RANK_ORDER.includes(title)&&state.protagonist.rank!==TOP_PEER)||title==='皇后'||!(state.energy>=20))return;
     // 与御赐腰牌同一宠爱门槛。御答由本地裁定，普通对话没有赐号权限。
     const favor=chamberFavor();
     const grant=favor>50?wlPick(['嘉','昭','温','静','安','惠','柔','和']):'';
@@ -3450,7 +3462,19 @@ const Game={
     }))return;
     consortGate();
   },
-  seekPromotion(){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
+  chooseTopTitle(index){
+    const pick=this._topPick;
+    if(!pick||state!==pick.save||state.turn!==pick.turn||state.protagonist.rank!==pick.before)return;
+    const name=pick.names[index];
+    if(!name||!$('#promoteModal').classList.contains('on'))return;
+    const L=rankLadder(state);
+    if(!L.canPush||promotionResult(L)!==TOP_PEER||!L.choices.includes(name)){
+      this.closePromotion();toast('席位或条件已有变化，请重新查看位份');return;
+    }
+    this._topPick=null;
+    this.seekPromotion(name);
+  },
+  seekPromotion(chosenTitle=null){ // 资足且窗口已开：前端直接下册命，不再另开与帝的对话
     if(!state||phase!=='FOCUS_SELECT'||this._questOpen||$('#palaceNewsModal').classList.contains('on'))return;
     const L=rankLadder(state);
     if(!L.canPush)return;
@@ -3459,7 +3483,19 @@ const Game={
     const before=String(state.protagonist.rank||'');
     const target=promotionResult(L);
     if(!target)return;
-    applyPatch({'protagonist.rank':target,rankPush:true});
+    if(target===TOP_PEER&&chosenTitle===null){
+      this._topPick={save:state,turn:state.turn,before,names:L.choices};
+      $('#promoteTitle').textContent='正一品 · 选定位号';
+      $('#promoteBody').innerHTML='<p>各名共用正一品席位。点选即授位，本次不能重选。</p>'+
+        (L.queenOccupied?'<p>中宫在位，此次只授位号。</p>':'')+
+        L.choices.map((name,i)=>`<button class="itemrow" onclick="Game.chooseTopTitle(${i})"><span>${esc(name)}</span><span class="cnt">${name==='皇后'?'册立中宫':'只授位号'}</span></button>`).join('');
+      $('#promoteBody').scrollTop=0;
+      $('#promoteModal .rm-ops button').textContent='稍后再选';
+      $('#promoteModal').classList.add('on');
+      return true;
+    }
+    if(chosenTitle!==null&&(target!==TOP_PEER||!L.choices.includes(chosenTitle)))return;
+    applyPatch({'protagonist.rank':target===TOP_PEER?chosenTitle:target,rankPush:true},null,chosenTitle);
     const after=String(state.protagonist.rank||'');
     if(rankScoreOf(after)<=rankScoreOf(before)){toast(rankBlockText(rankLadder(state))||'晋位未准');return}
     syncActionState();UI.updateStatusbar();
@@ -3472,15 +3508,18 @@ const Game={
     const {epithet}=protagonistRankParts(state);
     const title=epithet?consortTitleOf(p.name,after,epithet):'';
     const retained=epithet?`，封号「${esc(epithet)}」仍旧`:'';
-    $('#promoteTitle').textContent='册命';
+    $('#promoteModal .rm-ops button').textContent='谢恩';
+    $('#promoteTitle').textContent=after===TOP_PEER?'授位':state.topGrant?.office==='中宫'?'册立中宫':'册命';
+    $('#promoteBody').scrollTop=0;
     $('#promoteBody').innerHTML=UI.markHtml(`<div class="promote-edict">
       <p>奉天承运，皇帝诏曰：</p>
-      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(courtLabel(after))}</em>${retained}。</p>
+      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，${after===TOP_PEER?'授尔':'册尔为'}<em>${esc(courtLabel(after))}</em>${retained}。</p>
       <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
     </div><div class="promote-rank">晋位为 <em>${esc(courtLabel(after))}</em>${title?` · ${esc(title)}`:''}</div>`);
     $('#promoteModal').classList.add('on');
   },
   closePromotion(){
+    this._topPick=null;
     $('#promoteModal').classList.remove('on');
     syncActionState();UI.updateStatusbar();
   },
@@ -4586,7 +4625,7 @@ const Game={
       const visible=sceneReplyEvidence(state,ctx).filter(r=>r.current&&r.source!=='主控已说').slice(-10)
         .map(r=>({来源:r.source,内容:r.text}));
       const prompt=JSON.stringify({态度:style,态度要求:MIAOYAN_STYLES[style],说话对象:ctx.who,称谓:address?{我自称:address.mySelf,我称对方:address.iCall}:undefined,
-        主控位份:state.protagonist?.rank,场合:ctx.meta?.where,已见:visible,本场对话:dialogue,
+        主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,已见:visible,本场对话:dialogue,
         原草稿:style==='润色'?original:undefined});
       req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(36,Array.from(original.trim()).length+12):36};
       ctx.miaoyan=req;
@@ -5087,7 +5126,7 @@ const Game={
     const prescription=item.craftFx==='recovery'?
       (craftRecoveryEligible(target)?'【这是给正在养病的妃嫔的药】送到后可写她本人收下并当场服用，也可以拒收，或只收下未用，按人物决定。若她确实用了，另用一句写清「收礼人姓名＋亲自服下＋原物全名」，不是仆从试药，不是打算日后服；不写气血或数值。':
       '【这是给正在养病的妃嫔的药】她如今不宜再用；不要演她服下。'):'';
-    const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:npc.rank||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
+    const msg='差事：'+JSON.stringify({信使:via,收礼人:to,原物:item.name,位份:courtLabel(npc.rank,to)||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
       '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，可空","reception":"warm|polite|unwelcome"}}。';
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560,storyCheck:'proxy'});
@@ -5813,7 +5852,7 @@ const Game={
     const allyVisitClose=sceneCtx.bookedAllyVisit?'本场只约定日后见'+npcLifeName(sceneCtx.bookedAllyVisit)+'；尚未相见，不写成新待办、帝宠变化或已经赴约。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock());
-    const promotion=sceneCtx.promotion
+    const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
@@ -8097,7 +8136,7 @@ const Game={
   exportSave(){
     const save=state?{state,history,xunStart:safePoint}:loadCurrent();
     if(!save){toast('当前没有可导出的进度');return}
-    const blob=new Blob([JSON.stringify(save.state.courtTable?{format:'hqy-court-1',courtSave:save}:{game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
+    const blob=new Blob([JSON.stringify(save.state.courtTable?{format:'hqy-court-2',courtSave:save}:{game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`红墙引-第${xunNoOf(save.state.turn)}旬.json`;a.click();
   },
   importSave(){const f=$('#importFile');if(f)f.click()},

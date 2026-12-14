@@ -26,7 +26,7 @@ const FanScroll=(()=>{
   const isSame=(s,who,id)=>!!who&&aliases(s,id).includes(who);
   const label=(s,id,fallback)=>id?((typeof npcLifeName==='function'?npcLifeName(id,s):person(s,id)?.name)||id):fallback;
   const rank=(s,id)=>rankScoreOf(person(s,id)?.rank||'');
-  const regent=s=>Object.keys(s.npcs||{}).find(id=>active(s,id)&&rank(s,id)===rankScoreOf('皇后'))||'';
+  const regent=s=>{const id=occupyingQueen(s);return id&&active(s,id)?id:''};
   function active(s,id){
     const n=person(s,id);
     return !!n&&mlFanActiveOf(s,id,n,aliases(s,id));
@@ -160,7 +160,7 @@ const FanScroll=(()=>{
     const rn=label(s,old,'席上主事的人');
     const Q=currentQueen(s,b);
     const queen=Q==='皇后';
-    const actor=queen?'皇后':'皇上';
+    const actor=queen?courtLabel('皇后',regent(s),s):'皇上';
     const prince=heirBy(s,b.cast.prince);
     const caretaker=!!b.facts?.watchPrince&&liveHeir(s,prince)&&heirAgeOf(prince,s.turn,s)<=8;
     if(k===1){
