@@ -1906,7 +1906,7 @@ const Game={
     if(!state)return;
     const room=DECOR_ROOMS.find(r=>r.id===id);if(!room)return;
     const d=ensureDecor(state),p=state.protagonist,silver=Number(p.silver)||0;
-    if(!d.unlocked.includes(id)){
+    if(!decorAvailable(d,id)){
       if(silver<room.cost){toast(`银两不足：装潢「${room.name}」需 ${room.cost} 两`);return}
       if(!confirm(`花 ${room.cost} 两装潢「${room.name}」？解锁后可随时换回。`))return;
       p.silver=silver-room.cost;

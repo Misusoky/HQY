@@ -6,8 +6,13 @@ const RoomPan=(()=>{
   const bedPoints={suju:[.873,.677],qingling:[.879,.665],bisha:[.856,.644],xuanlu:[.863,.643],zhuwei:[.857,.644],zixiao:[.874,.651]};
   // 各住处的盆底分别锚在床边，绘卷标记附着在盆栽上。
   const plantPoints={
-    suju:[.754,.706,.106],qingling:[.647,.666,.107],bisha:[.746,.683,.105],
-    xuanlu:[.689,.666,.109],zhuwei:[.659,.663,.106],zixiao:[.682,.674,.109]
+    suju:[.748,.731,.089],qingling:[.685,.724,.080],bisha:[.746,.721,.084],
+    xuanlu:[.699,.733,.080],zhuwei:[.711,.745,.081],zixiao:[.687,.724,.080]
+  };
+  // 每扇屏风的位置不同，梳妆签独立对准屏面，不能随着盆栽挪动。
+  const dressingPoints={
+    suju:[.681,.444],qingling:[.637,.441],bisha:[.670,.440],
+    xuanlu:[.663,.445],zhuwei:[.659,.447],zixiao:[.649,.445]
   };
   function projectPlant(room,w,h,ratio=1){
     const profile=Object.hasOwn(plantPoints,room)?plantPoints[room]:null;
@@ -32,7 +37,10 @@ const RoomPan=(()=>{
       if(!plant)return null;
       const center=plant.x+plant.width*.44;
       if(key==='hsScroll')return {x:center,y:plant.floor-plant.width*.88};
-      if(key==='hsDressing')return {x:center-canvasWidth*.062,y:plant.floor-canvasWidth*.38};
+      if(key==='hsDressing'){
+        const [x,y]=dressingPoints[room];
+        return {x:canvasWidth*x,y:viewHeight-(canvasWidth/ratio)*(1-y)};
+      }
       return {x:center+canvasWidth*.02,y:viewHeight-(canvasWidth/ratio)*.86};
     }
     const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
@@ -67,7 +75,7 @@ const RoomPan=(()=>{
       plant.style.width=p.width+'px';
       picture.style.setProperty('--plant-ground-x',(p.x+p.width*.44)+'px');
       picture.style.setProperty('--plant-ground-y',p.floor+'px');
-      picture.style.setProperty('--plant-ground-width',(p.width*.43)+'px');
+      picture.style.setProperty('--plant-ground-width',(p.width*.75)+'px');
     }
   }
   function setReady(on){

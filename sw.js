@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-162';
+const VERSION = 'hqy-163';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -36,7 +36,7 @@ const ASSETS = [
   './assets/appearance/yuelan-skirt.webp',
   './assets/appearance/jiangxiu-skirt.webp',
   './assets/appearance/yanshui-skirt.webp',
-  './css/game.css?v=162',
+  './css/game.css?v=163',
   './assets/ui/menu-marks/flower.svg',
   './assets/ui/menu-marks/lantern.svg',
   './assets/ui/menu-marks/fan.svg',
@@ -46,15 +46,15 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=87',
-  './js/rules.js?v=156',
+  './js/rules.js?v=163',
   './js/wardrobe.js?v=156',
   './js/storage.js?v=156',
   './js/model.js?v=151',
   './js/sfx.js',
-  './js/ui.js?v=156',
+  './js/ui.js?v=163',
   './js/dev-numbers.js?v=150',
   './css/dev-numbers.css?v=145',
-  './js/room-pan.js?v=162',
+  './js/room-pan.js?v=163',
   ...['suju','qingling','zixiao','zhuwei','bisha','xuanlu'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
@@ -69,7 +69,7 @@ const ASSETS = [
   './js/destiny-scenes.js?v=161',
   './js/fan-scroll-ui.js?v=124',
   './js/arts-practice.js?v=155',
-  './js/game.js?v=161',
+  './js/game.js?v=163',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',

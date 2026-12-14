@@ -861,13 +861,13 @@ body.guide-active #toast{z-index:99}
   background:transparent left bottom/cover no-repeat;
 }
 .home-pan[data-room-ready] .home-panorama-art{visibility:visible}
-.home-room-plant{position:absolute;height:auto;pointer-events:none;filter:drop-shadow(1px 2px 2px #372a2340)}
+.home-room-plant{position:absolute;height:auto;pointer-events:none;filter:brightness(.93) saturate(.89)}
 .home-room-plant[hidden]{display:none}
 .home-panorama-art[data-plant-ground-shadow]::before{
   content:"";position:absolute;pointer-events:none;
   left:var(--plant-ground-x);top:var(--plant-ground-y);width:var(--plant-ground-width);height:var(--plant-ground-width);
-  transform:translate(-50%,-50%) scaleY(.25);
-  background:radial-gradient(ellipse,#46342653 2%,#46342625 45%,transparent 72%);
+  transform:translate(-50%,-50%) scaleY(.23);
+  background:radial-gradient(ellipse,#36261887 5%,#46342645 46%,transparent 72%);
 }
 .home-panorama-art::after{
   content:"";position:absolute;inset:0;pointer-events:none;

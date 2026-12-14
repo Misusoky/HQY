@@ -124,6 +124,7 @@ test('六间房盆栽配色文件各异，绘卷落盆栽，梳妆仍在屏风',
       assert.equal(s.x,p.x+p.width*.44);
       assert.ok(p.y<s.y&&s.y<p.floor);
       assert.ok(d.y<s.y-55&&d.x<s.x);
+      assert.ok((d.y-h)/(w/1.11)+1>.43&&(d.y-h)/(w/1.11)+1<.46);
     }
   }
   const html=source('index.html').toString();
@@ -134,8 +135,17 @@ test('紫绡花盆退到墙角，不压琴案，绘卷同盆栽锚定',()=>{
   const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
   const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
   assert.ok(p.x+p.width*.44>w*.67);
-  assert.ok(p.floor>h*.66&&p.floor<h*.69);
+  assert.ok(p.floor>h*.71&&p.floor<h*.74);
   assert.ok(Math.abs(p.y+p.width*2*.975-p.floor)<1e-6);
   const scroll=project('zixiao','hsScroll',w,390,h,w/h);
   assert.equal(scroll.x,p.x+p.width*.44);
+});
+
+test('只有内测所有房间都可免费试用，不改已购清单',()=>{
+  for(const hostname of ['dev.hongqiangyin-preview.pages.dev','hongqiangyin-preview.pages.dev','misusoky.github.io']){
+    ctx.location={hostname};
+    const count=run("(()=>{const d=ensureDecor({});return [DECOR_ROOMS.filter(r=>decorAvailable(d,r.id)).length,d.unlocked.length]})()");
+    assert.deepEqual(Array.from(count),[hostname.startsWith('dev.')?6:2,2]);
+  }
+  delete ctx.location;
 });

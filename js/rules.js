@@ -20,6 +20,11 @@ function ensureDecor(s){
   if(!DECOR_ROOMS.some(r=>r.id===d.current))d.current='suju';
   return d;
 }
+// 内测直接试用，不把免费资格写进存档。
+function decorFreePreview(){
+  return typeof location!=='undefined'&&location.hostname==='dev.hongqiangyin-preview.pages.dev';
+}
+function decorAvailable(d,id){return d.unlocked.includes(id)||decorFreePreview()}
 function applyDecor(){
   if(!state)return;
   const d=ensureDecor(state);
