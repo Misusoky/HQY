@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-148';
+const VERSION = 'hqy-150';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -36,7 +36,7 @@ const ASSETS = [
   './assets/appearance/yuelan-skirt.webp',
   './assets/appearance/jiangxiu-skirt.webp',
   './assets/appearance/yanshui-skirt.webp',
-  './css/game.css?v=147',
+  './css/game.css?v=150',
   './assets/ui/menu-marks/flower.svg',
   './assets/ui/menu-marks/lantern.svg',
   './assets/ui/menu-marks/fan.svg',
@@ -46,27 +46,27 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=87',
-  './js/rules.js?v=130',
-  './js/storage.js?v=148',
-  './js/model.js?v=135',
+  './js/rules.js?v=150',
+  './js/storage.js?v=150',
+  './js/model.js?v=150',
   './js/sfx.js',
-  './js/ui.js?v=148',
-  './js/dev-numbers.js?v=145',
+  './js/ui.js?v=150',
+  './js/dev-numbers.js?v=150',
   './css/dev-numbers.css?v=145',
   './js/room-pan.js?v=127',
   './assets/rooms/panorama/begonia-perch.webp?v=98',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=124',
+  './js/butterfly.js?v=150',
   './js/butterfly-save-consent.js?v=91',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=124',
+  './docs/butterfly-manual.md?v=150',
   './js/butterfly-chronicle.js?v=144',
   './js/fan-chapter-data.js?v=107',
   './js/fan-story.js?v=114',
   './js/destiny-scenes.js?v=114',
   './js/fan-scroll-ui.js?v=124',
-  './js/game.js?v=148',
+  './js/game.js?v=150',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',
