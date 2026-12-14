@@ -297,9 +297,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 6px);
   mask-image:linear-gradient(to bottom,transparent,#000 6px);
 }
-#sheet:has(> .sheet-body > .sheet-split > .sheet-snav)::before{
-  -webkit-backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
-  backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
+#sheet.menu-gauze::before,.menu-gauze > .rm-card::before{
+  -webkit-backdrop-filter:var(--gauze-filter);
+  backdrop-filter:var(--gauze-filter);
 }
 .tabbar::after{
   -webkit-backdrop-filter:blur(1px) contrast(.80) saturate(.82);
@@ -308,16 +308,31 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-handle,.tabbar::before{
   position:absolute;z-index:0;top:-8px;left:0;right:0;margin-inline:auto;
   width:min(100%,440px);height:22px;pointer-events:none;
-  background:url('../assets/ui/haitang-folded-sprig.webp?v=86') center/100% auto no-repeat;
+  background:var(--gauze-thread,url('../assets/ui/haitang-folded-sprig.webp?v=86')) center/100% auto no-repeat;
   filter:drop-shadow(0 .4px .6px #f3d1a240);
 }
 .tabbar::before{content:""}
 .sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
-/* 签条式标题：名前一枚小朱砂方块 */
+/* 签条式标题：按菜单类别使用低饱和小画标。 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
-.sheet-title::before{content:"";width:8px;height:8px;background:var(--cinnabar);flex:none}
+.sheet-title::before{
+  content:"";width:17px;height:17px;flex:none;
+  background:var(--sheet-title-art,url('../assets/ui/menu-marks/flower.svg')) center/contain no-repeat;
+}
+.sheet-title[data-mark="bag"]{--sheet-title-art:url('../assets/ui/menu-marks/bag.svg')}
+.sheet-title[data-mark="book"]{--sheet-title-art:url('../assets/ui/menu-marks/book.svg')}
+.sheet-title[data-mark="lantern"]{--sheet-title-art:url('../assets/ui/menu-marks/lantern.svg')}
+.sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
+.sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
+#sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
 .sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-width:44px;min-height:44px;padding:0 4px}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
+/* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
+.skill-sheet-enter{overflow-x:hidden}
+@media (prefers-reduced-motion:no-preference){
+  .skill-sheet-enter > *{animation:skill-sheet-enter 280ms cubic-bezier(.22,1,.36,1) both}
+  @keyframes skill-sheet-enter{from{transform:translateX(calc(100% + var(--gutter)))}to{transform:none}}
+}
 /* 页签和返回留在原位；分栏与人物列表使用面板内的剩余空间。 */
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)){display:flex;flex-direction:column}
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)) > *{flex:none}
@@ -357,22 +372,33 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}
-/* 朱砂纱：只用于共用的左右分栏面板。底栏、单页详情与其他弹窗不受影响。 */
-#sheet:has(> .sheet-body > .sheet-split > .sheet-snav){
+/* 住处菜单共用朱砂薄纱。纸本文书、剧情简报、小游戏本体保留各自的材质。 */
+.menu-gauze{
+  --gauze-thread:url('../assets/ui/haitang-folded-sprig.webp?v=86');
+  --gauze-filter:blur(1.5px) contrast(.55) saturate(.72);
   --gauze-tint:#a14530;
   --gauze-paper:color-mix(in srgb,var(--paper) 97%,var(--gauze-tint));
   --gauze-wash:linear-gradient(270deg,rgba(173,72,46,.29),rgba(173,72,46,.14) 56%,transparent);
   --gauze-seam:linear-gradient(transparent,rgba(166,93,62,.50) 20%,rgba(166,93,62,.43) 80%,transparent);
   --gauze-sprig:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 73 46'%3E%3Cg fill='none' stroke='%23b38454' stroke-width='.85' stroke-linecap='round' stroke-linejoin='round' opacity='.52'%3E%3Cpath d='M1 44C10 38 14 28 24 24s15 0 24-11M11 35c5-11 1-17 3-24m10 13c9 2 15 6 23 2M33 22c4-6 3-9 6-14M48 13c-4-2-5-7-2-8 2-1 4 0 5 2 0-3 2-5 4-4 3 1 3 4 1 7 3-1 6 0 5 3-1 4-8 4-13 0Z'/%3E%3Cpath d='M14 18c-5-2-6-6-3-8 3 1 4 4 3 8Zm28 9c4-5 10-5 13-3-3 4-8 5-13 3ZM34 19c-3-3-4-7-2-10 3 1 5 6 2 10Zm24-2q8 1 12-3'/%3E%3C/g%3E%3C/svg%3E");
   --gauze-knot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 11'%3E%3Cpath d='M4.5 1q.7 3.7 3.5 4.5-2.8.8-3.5 4.5Q3.8 6.3 1 5.5 3.8 4.7 4.5 1Z' fill='none' stroke='%23a77952' stroke-width='.85'/%3E%3C/svg%3E");
-  --edge-face:
-    var(--gauze-sprig) right 1px bottom calc(var(--sab) + 2px)/67px 42px no-repeat,
-    linear-gradient(103deg,rgba(161,69,48,.19),transparent 52%),
+  --gauze-face:linear-gradient(103deg,rgba(161,69,48,.19),transparent 52%),
     color-mix(in srgb,var(--gauze-paper) 86%,transparent);
+  --gauze-line:color-mix(in srgb,var(--gauze-tint) 19%,transparent);
 }
-#sheet:has(> .sheet-body > .sheet-split > .sheet-snav) .sheet-head{
-  border-bottom-color:color-mix(in srgb,var(--gauze-tint) 19%,transparent);
+#sheet.menu-gauze{
+  --edge-face:var(--gauze-sprig) right 1px bottom calc(var(--sab) + 2px)/67px 42px no-repeat,
+    var(--gauze-face);
 }
+#sheet.menu-gauze .sheet-head,.menu-gauze > .rm-card .rm-title{
+  border-bottom-color:var(--gauze-line);
+}
+/* 静态标题接收开窗焦点供读屏定位，不显示浏览器焦点框；按钮与输入框的焦点样式不变。 */
+/* 页面切换或打开弹窗时只聚焦容器/标题，边缘不画浏览器的默认蓝框。
+   按钮等实际操作项仍保留键盘焦点提示。 */
+dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
+.menu-gauze > .rm-card > .rm-title[tabindex="-1"]:focus{outline:none}
+
 #sheet .sheet-body > .sheet-split > .sheet-snav{
   position:relative;
   background:var(--gauze-seam) right top/1px 100% no-repeat;
@@ -399,10 +425,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   inset-inline-end:3px;
   top:50%;
   transform:translateY(-50%);
-  width:7px;
-  height:9px;
-  opacity:.85;
-  background:var(--gauze-knot) center/contain no-repeat;
+  width:10px;
+  height:10px;
+  background:var(--selected-menu-mark) center/contain no-repeat;
   pointer-events:none;
 }
 #sheet .sheet-body > .sheet-split > .sheet-snav .sheet-tab-marker,
@@ -521,12 +546,12 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 
 /* ---------- 开局剧情：房间作底，文字从屏幕下方徐徐展开 ---------- */
 #dreamModal.opening-story{align-items:flex-end;background:linear-gradient(transparent 18%,rgba(35,28,23,.28) 58%,rgba(35,28,23,.62));padding:0}
-#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;max-height:min(64dvh,620px);border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
+#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;height:min(75dvh,620px);max-height:none;border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
 #dreamModal.opening-story .rm-title{font-size:22px;letter-spacing:.18em;text-indent:.18em;text-align:center}
 #dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
 #dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
-/* 正文与命途选卡分开：正文只在下方占一小段，长文仍能在框内读完。 */
-#dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:min(43dvh,335px);padding:11px var(--gutter) calc(8px + var(--sab))}
+/* 正文和定途共用同一高度，超长正文只在框内滚动。 */
+#dreamModal.opening-story:not(.dream-selecting) .rm-card{padding:11px var(--gutter) calc(8px + var(--sab))}
 #dreamModal.opening-story:not(.dream-selecting) .rm-title{font-size:18px;padding-bottom:5px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-body{font-size:15px;line-height:1.65;margin:6px 0 8px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
@@ -534,7 +559,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
 #dreamModal.heqin-illustrated.opening-story{flex-direction:column;align-items:center;justify-content:flex-start;background:#301b16;overflow-y:auto}
 #dreamModal.heqin-illustrated::before{content:"";flex:none;width:min(100%,73dvh,560px);aspect-ratio:3/4;background:linear-gradient(to bottom,transparent 68%,rgba(48,27,22,.16) 77%,rgba(48,27,22,.55) 88%,#301b16 100%),url('../assets/scenes/heqin-first-meeting.webp') center / cover no-repeat}
-#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
+#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;height:auto;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
 #dreamModal.heqin-illustrated.opening-story .rm-title{border:0;color:#dfbc94;font-size:16px}
 #dreamModal.heqin-illustrated.opening-story #dreamBody{flex:none;max-height:none!important;overflow:visible!important;color:#f6e6d0;margin:5px 0 10px;text-align:left;line-height:1.65}
 #dreamModal.heqin-illustrated.opening-story #dreamBody p{margin:0 0 .72em}
@@ -543,21 +568,22 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn{min-height:36px;color:#ffe9cf;background:rgba(125,68,46,.18);border:1px solid rgba(228,175,122,.34);border-radius:3px;letter-spacing:.02em;box-shadow:none}
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn:is(:hover,:focus-visible){background:#75442e;color:#fff4e5}
 #dreamModal.heqin-illustrated #dreamStep{color:#d3ae8c!important}
+/* 矮屏多留正文空间；选卡仍在同高框内，不把确认键挤出屏幕。 */
 @media(max-height:660px){
-  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:49dvh}
-}
-@media(max-height:440px){
-  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:64dvh}
+  #dreamModal.opening-story:not(.heqin-illustrated) .rm-card{height:90dvh}
 }
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
 #dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}
 #dreamModal.dream-selecting .rm-title{font-size:20px;margin-bottom:4px}
-#dreamModal.dream-selecting .rm-body{font-size:13px;line-height:1.7;margin-bottom:3px}
+#dreamModal.dream-selecting .rm-body{flex:none;overflow:visible;font-size:13px;line-height:1.7;margin-bottom:3px}
+#dreamModal.dream-selecting .rm-ops{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:0 2px}
+#dreamModal.dream-selecting .rm-ops .destinycard{flex:none}
+#dreamModal .destinycard:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
 #dreamModal.dream-selecting .destinycard{padding:7px 10px;margin:4px 0;line-height:1.5}
 #dreamModal.dream-selecting .destinycard .dc-name{font-size:14px}
 #dreamModal.dream-selecting .destinycard .dc-win{font-size:12px;line-height:1.55;margin-top:3px}
 #dreamModal.dream-selecting .destinycard.sel{background:var(--grain),color-mix(in srgb,var(--card) 82%,var(--cinnabar) 18%)}
-#dreamModal .dream-choice-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
+#dreamModal .dream-choice-foot{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
 #dreamModal .dream-choice-foot>span{line-height:1.5}
 #dreamModal .dream-confirm{flex:none;width:auto;min-width:88px;min-height:40px;padding:7px 18px}
 #screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}
@@ -602,6 +628,20 @@ body.guide-active #toast{z-index:99}
 }
 @keyframes duty-council-intro{0%{opacity:0;transform:translateY(5px)}40%,78%{opacity:1;transform:none}100%{opacity:.55;transform:none}}
 .rm-card{position:relative;background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:clamp(16px,4vw,24px);max-width:400px;width:100%;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);display:flex;flex-direction:column}
+.menu-gauze > .rm-card{
+  isolation:isolate;background:none;border-color:var(--gauze-line);
+  border-top-color:transparent;box-shadow:0 5px 18px #2e1f1a23;
+}
+.menu-gauze > .rm-card::before{
+  content:"";position:absolute;inset:-1px;z-index:-1;pointer-events:none;
+  background:var(--gauze-face);border-radius:inherit;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 6px);
+  mask-image:linear-gradient(to bottom,transparent,#000 6px);
+}
+.menu-gauze > .rm-card::after{
+  content:"";position:absolute;top:0;left:0;right:0;height:14px;pointer-events:none;
+  background:var(--gauze-thread) center/100% auto no-repeat;
+}
 /* 签条式标题：名前一枚小朱砂方块 */
 .rm-title{font-size:20px;letter-spacing:.08em;text-align:center;flex:none;padding-bottom:10px;border-bottom:1px solid var(--line)}
 /* 铺排窗：旧版小卡，四角鎏金拐子纹 */

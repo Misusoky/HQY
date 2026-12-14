@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=141">
+<link rel="stylesheet" href="css/game.css?v=143">
 <style>
 #screen-start .start-menu{display:grid;gap:8px;width:min(300px,80vw)}
 #screen-start .start-menu>.btn{margin:0}
@@ -132,7 +132,7 @@
 
 
 <div class="scrim" id="scrim" onclick="UI.closeSheet()"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+<div class="sheet menu-gauze" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head">
     <div class="sheet-title" id="sheetTitle">查询面板</div>
@@ -203,14 +203,14 @@
     <div class="place-acts" id="placeActs"></div>
   </div>
 </div>
-<dialog id="rulesDialog" class="rules-dialog" aria-labelledby="rulesDialogTitle">
+<dialog id="rulesDialog" class="rules-dialog menu-gauze" aria-labelledby="rulesDialogTitle">
   <div class="rm-card">
     <div class="rm-title" id="rulesDialogTitle"></div>
     <div class="rm-body" id="rulesDialogBody"></div>
     <form method="dialog" class="rm-ops"><button class="btn btn-primary" autofocus>知道了</button></form>
   </div>
 </dialog>
-<div class="restmodal" id="restModal">
+<div class="restmodal menu-gauze" id="restModal">
   <div class="rm-card">
     <div class="rm-title" id="restTitle">歇下一旬</div>
     <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，精力尽复，醒来又是新的一旬。</div>
@@ -256,7 +256,7 @@
     <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="Game.leaveHeqinFinale()">回到标题</button></div>
   </div>
 </dialog>
-<dialog id="familyCompose" class="rules-dialog" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
+<dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
@@ -348,7 +348,7 @@
   </div>
 </div>
 <!-- 移性符：重撰帝设（商城道具，每件限改一次） -->
-<div class="restmodal" id="shiftModal">
+<div class="restmodal menu-gauze" id="shiftModal">
   <div class="rm-card">
     <div class="rm-title">移性符 · 重撰帝设</div>
     <div class="rm-body" style="max-height:56vh;overflow:auto">
@@ -489,7 +489,7 @@
 <script src="js/sfx.js"></script>
 <script src="js/trial.js?v=140"></script>
 <script src="js/model.js?v=140"></script>
-<script src="js/ui.js?v=140"></script>
+<script src="js/ui.js?v=143"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
 <script src="js/room-pan.js?v=141"></script>
