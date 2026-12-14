@@ -2962,7 +2962,7 @@ const UI={
       <div class="sec"><div class="sec-cap">手动档</div>${[1,2,3].map(i=>slotHtml(SV.manual(i),'档位 '+i,false)).join('')}</div>
       <div class="setbtns"><button class="btn btn-ghost" onclick="Game.exportSave()">导出当前档</button><button class="btn btn-line" onclick="Game.importSave()">导入 JSON</button></div>
       <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="Game.onImportFile(this)">
-      <div class="sheet-note">自动档在每次本旬结算后更新；导入会直接覆盖当前进度，操作前请确认。</div>`;
+      <div class="sheet-note">行动结算或结束对话后会自动存档，不必等到下一旬。导入会覆盖当前进度，请先备份。</div>`;
   },
   sheetSettings(){
     return this.splitPanes('settings',[
