@@ -366,13 +366,24 @@ const DestinyScenes=(()=>{
     const b=s.mainLine.destinyBook;
     return [...new Set([...Object.values(b?.contacts||{}),b?.rival])].filter(id=>active(s,id)).map(id=>({id,name:name(s,id)}));
   }
-  function prompt(s,ctx,end,opening){
+  function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
     const {c,beats,k,cast,title,where}=ctx;
     const story=s.mainLine.destinyBook;
     const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
-    const playedInChapter=c.lines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
+    const playedInChapter=liveLines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
     const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<c.proof.length}));
     const next=ordered[c.proof.length];
+    const onPlayer=visibleRows(liveLines);
+    const decision=lastDecision(onPlayer,ctx.route+ctx.k);
+    const decisionNeeded=!!next&&next.关目===beats.length&&!!decisionRules[ctx.route+ctx.k];
+    const awaitingDecision=decisionNeeded&&(!decision||['unclear','refused'].includes(decision.mode));
+    const moveNow=!opening&&!end&&!!next&&onPlayer.some(row=>row.type==='player'||row.type==='playerAct');
+    const calledActor=next?name(s,next.由)||next.由:'';
+    const direction=awaitingDecision?
+      (decision?.mode==='refused'?'玩家已经拒绝，下一轮让负责的人说明拒绝之后会怎样，允许收场；不可给她记成同意，也不要劝问第二遍。':
+        '只有确实缺少会改变结果的选择，才让负责的人问一个具体问题；同一问题问过就给可执行的后果，不要再问。'):
+      '无需再问玩家怎么做。让负责的人现在开口并落实关目；若没露面，先用一句旁白交代怎么来的，再让其亲口说出可执行的决定或新事实。';
+
     const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx)])].map(id=>({id,称谓:name(s,id)||id,好感:favour(s,id),位份:(s.courtTable?courtLabel(s.npcs?.[id]?.rank,id,s):s.npcs?.[id]?.rank)||'皇帝',性情:s.npcs?.[id]?.profile?.traits||[],曾用称谓:s.npcs?.[id]?.name||''}));
     const ties=Object.entries(story.contacts).filter(([role,id])=>cast[role]&&active(s,id)).map(([role,id])=>({role,id,当前可出演:cast[role]===id}));
     const presentPlayer={位份:s.courtTable?courtLabel(s.protagonist.rank,'',s):s.protagonist.rank,授位:s.courtTable?courtTopNote(s):undefined,宠爱:mlFavor(s),知心:mlIntimacy(s),忌惮:mlAttr(s,'忌惮'),擅长:Object.entries(s.protagonist.skills||{}).filter(([,v])=>Number(v)>=40).map(([n])=>n),掌核查:!!s.palaceOffice&&!s.palaceOffice.suspended,分担人选:ctx.route==='fan'&&ctx.k===5?eligibleAllies(s):undefined};
@@ -387,12 +398,15 @@ const DestinyScenes=(()=>{
       '\n能认的场内事实以实际对话为准；旧章没有保存的细节，新章不能编成已经发生。仅允许上述 id 的 NPC 以标明 who 的 act／say 出现，旁人只作环境，不替任何人宣布结果。若原角色退场，按本场名单中的接手人写，不得把旧人的记忆、家人或承诺移给接手人。'+
       (end?'\n玩家主动告退。结束演绎，不许在结算轮补演关目或更改已有结果。只核查确实发生过的待办及物品，不写新数值。':
         !next?'\n本章必要场面已有凭据。自然回应玩家，允许她改变决定。':
-        '\n下一项待核：'+next.关目+'。先回应玩家当轮话。只在时机合适时演该项的具体结果，让负责的人说清，已发生的动作写在 act 或 narr。'+
-        (opening?'刚开场时不能假定玩家已经作了决定。':'')+
+        '\n【本轮交棒】下一项待核 '+next.关目+'，由 '+calledActor+'（'+next.由+'）负责：'+next.必须演+
+        (moveNow?'。先接住玩家刚说的话，最多用一句；接着必须有新信息、动作、处分或明确的下一步。'+direction:
+          '。若是开场，交代利害和对方要什么，不能假定玩家已经选好；不能还没裁定就把裁定后的状态写成既成事实。')+
+        (ctx.route==='fan'&&ctx.k===1&&next.关目===2?
+          ' 议题只剩这一席怎么安置。玩家选择旁听，不等于替人做决定；上首仍可依规当场定席。先由上首定席，再由宫人实际把座签摆好。不能再让求助者反复问“该怎么留”。':'')+
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
   }
-  function limitPayload(p,ctx,s=state){
+  function limitPayload(p,ctx,s=state,liveLines=ctx.c.lines,ongoing=false){
     const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx)]);
     const sc=p.scene&&typeof p.scene==='object'?p.scene:{};
     const actor=who=>{
@@ -412,6 +426,28 @@ const DestinyScenes=(()=>{
         return who?[{type:part.type,who,text:part.text}]:[];
       });
     }else sc.parts=[];
+    if(ongoing&&ctx.route==='fan'&&ctx.k===1&&!ctx.continued&&ctx.c.proof.length===1){
+      // 只在滞留的“留席”中兜底：玩家明确愿留下听，而回包仍只有旧当事人绕圈。
+      // 这是上首依职掌定席，不替玩家说话、担责或选边；本段照常经过可见原文核验。
+      const players=visibleRows(liveLines).filter(row=>row.type==='player');
+      const latest=players.at(-1)?.full||'';
+      const waits=/(?:我|嫔妾|臣妾|本宫).{0,10}(?:听着|候着|等着|在旁.{0,6}听|留在这里|看着)|(?:替她|替你).{0,5}(?:听|等|候)/;
+      const judge=ctx.cast.judge, low=ctx.cast.low;
+      const settled=judge&&active(s,judge)&&judge!==low;
+      const stillOnlyLow=sc.parts.some(part=>part.type==='say'&&part.who===low)&&sc.parts.every(part=>!part.who||part.who===low);
+      const special=/(?:不愿|不肯|不必|不用|告退|走了|不等|别等|换去|改到|宁可坐|就坐|请.{0,5}留|敢问)/;
+      if(players.length>=2&&settled&&stillOnlyLow&&!special.test(latest)&&players.slice(-2).some(row=>waits.test(row.full||row.text))){
+        const judgeName=name(s,judge)||judge;
+        const lowName=name(s,low)||low;
+        sc.parts=[
+          {type:'narr',text:'帘子从里掀开。'+judgeName+'出来时，内侍还端着那只没交出去的托盘。'},
+          {type:'say',who:judge,text:lowName+'这边留一席，照原来的座次。签拿来我看，别叫人站在门口等。'},
+          {type:'narr',text:'内侍把原座签摆回了原处，将柱后的席签收进托盘。'}
+        ];
+        p.narrative='';
+        sc.who=judge;
+      }
+    }
     delete sc.line;
     delete sc.ledger;
     sc.speakers=[...new Set(sc.parts.map(x=>x.who).filter(Boolean))];

@@ -31,6 +31,7 @@ function fixture(route='fan',stage=1) {
   state.factions=[{name:'方氏一系',leader:'方嫔',attitude:'盟友',members:[],defunct:false}];
   state.npcs.罗贵妃.lifeArc={office:'六宫当值'};
   state.chronicle=[];state.plots=[];state.pending=[];startMainLine('${route}',true);state.mainLine.stage=${stage};mainLineSync();
+  const actualBubble=Game.bubble.bind(Game);
   UI.syncGlobalBar=UI.updateStatusbar=UI.flashDeltas=UI.renderTurnCard=()=>{};Game.setChatBg=Game.bubble=Game.renderSceneOpts=Game.chatBusy=()=>{};
   Game.handleCallErr=e=>console.error(e); schedulePalaceNotices=()=>{}; toast=(...x)=>{if(/Error|失败|not defined|is not a function/.test(x[0]))console.log("toast",...x)};
   Game.recordNpcRumor=()=>false;
@@ -273,4 +274,35 @@ test('已有核查权首次演第四章暂收，拒领续读不重扣，明确�
  await f.reply(f.report(2,'皇帝','核查的钥匙交给你。'),'我愿领核查的钥匙。');
  await f.end();
  assert.equal(f.run('auditAuthority()'),'自行裁定');
+});
+
+test('留席：回包让求助者打转时，上首出面定席并实际换签，不替玩家承诺',async()=>{
+ const f=fixture('fan',1);
+ f.run('openChapter()');
+ await f.reply(f.report(1,'颜更衣','座签被挪到柱子后头了。我可不敢先坐。'));
+ await f.reply(f.report(1,'颜更衣','我不愿出头，你替我听着。'),'嫔妾在旁听着。');
+ assert.equal(f.run('chapter.c.proof.length'),1);
+ await f.reply(f.report(1,'颜更衣','这到底算谁的意思，你倒说说？'),'嫔妾瞧着，不知是谁的意思。');
+ assert.match(f.sent.at(-1).at(-1).content,/【本轮交棒】下一项待核 2，由 陈皇后/);
+ assert.match(f.sent.at(-1).at(-1).content,/嫔妾瞧着，不知是谁的意思/);
+ assert.equal(f.run('chapter.c.proof.length'),2);
+ assert.equal(f.run('chapter.c.proof[1].who'),'陈皇后');
+ assert.match(f.run('chapter.c.proof[1].evidence[0].text'),/座签摆回了原处/);
+ assert.equal(f.run("sceneCtx.lines.filter(x=>x.who==='me').length"),2);
+ assert.equal(f.run('state.mainLine.stage'),1);
+ await f.end();assert.equal(f.run('state.mainLine.stage'),2);
+});
+
+test('留席不替明确告退的人定案；普通聊天发言头像不改互动目标',async()=>{
+ const f=fixture('fan',1);f.run('openChapter()');
+ await f.reply(f.report(1,'颜更衣','我的座签不在原处了。'));
+ await f.reply(f.report(1,'颜更衣','请替我听着。'),'嫔妾在旁听着。');
+ await f.reply(f.report(1,'颜更衣','你倒说说这是怎么回事。'),'嫔妾告退，不等了。');
+ assert.equal(f.run('chapter.c.proof.length'),1);
+ f.run(`Game.bubbleNode=()=>({});document.querySelector('#chatBody').appendChild=()=>{};
+   document.querySelector('#chatAva').dataset={};sceneCtx={who:'颜更衣',investigation:true};
+   actualBubble('npc','颜更衣','好。');actualBubble('npc','陈皇后','这席照原座。');
+   actualBubble('narr','','内侍去了。');actualBubble('npc','颜更衣','',[{act:'她抬眼。'}]);`);
+ assert.equal(f.run("document.querySelector('#chatAva').dataset.speaker"),'陈皇后');
+ assert.equal(f.run('sceneCtx.who'),'颜更衣');
 });

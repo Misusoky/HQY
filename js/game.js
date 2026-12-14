@@ -4001,10 +4001,23 @@ const Game={
     }
     return wrap;
   },
+  setChatSpeaker(who){
+    const target=$('#chatAva');
+    if(!target||!who)return;
+    const id=canonicalSceneWho(who)||who;
+    const label=dispName(id)||id;
+    if(target.dataset&&target.dataset.speaker===id)return;
+    target.innerHTML=avatarHtml(id);
+    if(target.dataset)target.dataset.speaker=id;
+    target.setAttribute?.('aria-label','当前发言：'+label);
+    target.title=label;
+  },
   bubble(side,name,text,segs,evidence){ // side: npc 对方(左,头像+姓名) / me 主控(右) / narr 旁白(独立气泡) / sys 系统提示；segs=[{text}|{act}] 时 act 以（）并入气泡
     const body=$('#chatBody');
     const wrap=this.bubbleNode(side,name,text,segs);
     body.appendChild(wrap);
+    // 只跟随实际呈现的发言，不把插话者写成互动的默认目标。
+    if(side==='npc'&&name&&(Array.isArray(segs)&&segs.length?segs.some(seg=>seg?.text&&!seg.act):String(text||'').trim()))this.setChatSpeaker(name);
     if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation){
       const speech=evidence??(Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text]);
       const last=sceneCtx.lines?.findLast(row=>row.who!=='narr');
@@ -4416,7 +4429,7 @@ const Game={
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
     this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(parts||[]).map(x=>x.who)].filter(Boolean),`${p.narrative||''} ${sc.where||''}`); // 开场开口的人与旁白里点到的人，算本场在场
     this.setChatBg(sc.where||(state&&state.location)); // 场景淡底图：本场有去处就铺，自行行事的对话仍留白
-    $('#chatAva').innerHTML=avatarHtml(sceneCtx.who);
+    this.setChatSpeaker(sceneCtx.who);
     const body=$('#chatBody');body.innerHTML='';
     this.sceneMeta(sc,parts,true);
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
@@ -5453,7 +5466,7 @@ const Game={
     if(proxyEntries.length)msg+='\n【代送复命审查】只有经办人已亲口报告收件人实际收到、原物已退回或明确尚未交付才填 proxyReports:[{id:"P编号",status:"received|returned|pending",quote:"逐字引用经办人已说过的完整一句，包含收件人和物件",reception:"warm|polite|unwelcome"}]。经办人自己接下不算送到。到期要给明确的送达或未成退回；不能以待下旬作结果。当前代送：'+JSON.stringify(proxyEntries.map(({row:{proxyGift:g},ref:id})=>({id,经办:dispName(g.carrier),收件人:dispName(g.target),物件:g.item.name})));
     if(endReq&&sceneCtx?.maid)msg+='\n【代送独立落账】对照整场原话：明确托本宫宫人转交行囊中的具体物件、且宫人本人已明确接手，返回 proxyTransfer:{status:"accepted",target:"确切收件人",quote:"宫人已经说出或做出的原话"}。只笼统答应、仅看看、拒绝或撤回不算；已经当场登记的不要另建通用待办。';
 
-    if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut);
+    if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut,sceneCtx.lines);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
@@ -5468,7 +5481,7 @@ const Game={
       const p=parsePayload(raw);
       if(sceneCtx?.banquet)guardBanquetCast(p);
       if(destiny){
-        DestinyScenes.limitPayload(p,destiny);
+        DestinyScenes.limitPayload(p,destiny,state,sceneCtx.lines,!endReq&&!debut);
         if(endReq){p.scene.parts=[];p.narrative='';}
       }
       const sc=p.scene||{};
@@ -5546,7 +5559,7 @@ const Game={
         }
         if(sceneCtx)sceneCtx.wantWho=null; // 点名只认这一轮：下一轮由玩家重新叫
       }
-      if(nw&&sceneCtx&&nw!==sceneCtx.who){sceneCtx.who=nw;$('#chatAva').innerHTML=avatarHtml(nw)}
+      if(nw&&sceneCtx&&nw!==sceneCtx.who)sceneCtx.who=nw;
       const firstNewLine=sceneCtx?.lines.length||0;
       this.sceneMeta(sc,parts);
       if(parts){
