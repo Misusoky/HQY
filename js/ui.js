@@ -3112,7 +3112,7 @@ const UI={
         <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
     ]);
   },
-  previewLedgerEnabled(){return location.hostname==='hongqiangyin-preview.pages.dev'},
+  previewLedgerEnabled(){return location.hostname==='dev.hongqiangyin-preview.pages.dev'},
   sheetPreviewLedger(){
     if(!this.previewLedgerEnabled())return '';
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回设置</button>';

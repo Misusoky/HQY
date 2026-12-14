@@ -180,13 +180,16 @@ test('暗害内应须关联到主谋；耳报铃当场拦下，不再扣避毒�
   assert.equal(blocked("guardOn('避毒珠')"),true);
   assert.equal(blocked("state.protagonist.attributes.体质"),60);
 });
-test('试玩专用入口在通用设置，查看不落档，正式站入口和内容都不显示',()=>{
+test('内测专用入口在通用设置，查看不落档，正式和试玩均不显示',()=>{
   const run=fixture();
-  run("location.hostname='hongqiangyin-preview.pages.dev';courtCrisisTick();var before=JSON.stringify(state);var testLedger=UI.sheetPreviewLedger()");
+  run("location.hostname='dev.hongqiangyin-preview.pages.dev';courtCrisisTick();var before=JSON.stringify(state);var testLedger=UI.sheetPreviewLedger()");
   assert.match(run("UI.paneGeneral()"),/查看暗流账/);
   assert.match(run("testLedger"),/幕后信息 · 只读/);
   assert.ok(run("testLedger.includes(rival)"));
   assert.equal(run("JSON.stringify(state)===before"),true);
+  run("location.hostname='hongqiangyin-preview.pages.dev'");
+  assert.doesNotMatch(run("UI.paneGeneral()"),/查看暗流账/);
+  assert.equal(run("UI.sheetPreviewLedger()"),'');
   run("location.hostname='misusoky.github.io'");
   assert.doesNotMatch(run("UI.paneGeneral()"),/查看暗流账/);
   assert.equal(run("UI.sheetPreviewLedger()"),'');
@@ -217,7 +220,7 @@ test('查真实动向只买本人报告，空案亦扣忠诚，同旬和重看�
 
 test('完整暗账逐人显示已有旧事实和新续写正文，日期入账，不用内部代号',()=>{
   const run=fixture();
-  run(`location.hostname='hongqiangyin-preview.pages.dev';
+  run(`location.hostname='dev.hongqiangyin-preview.pages.dev';
     state.npcs[rival].lifeArc={fixed:'crabapple',topic:'心愿',goal:'想保住先前约好的一场会面',facts:['她私下找人问起旧日的花枝。']};
     npcLifeApplyStep(rival,{topic:'心愿',goal:'想保住先前约好的一场会面',fact:'她将答应过的花枝送到，应下了那场会面。',observed:'有人亲眼见她送花。',next:'等会面那天',wait:1},'crabapple');`);
   const view=run("UI.sheetPreviewLedger()");
@@ -249,7 +252,7 @@ test('旧档忠心宫女或已故主谋不再动手，报告把已故妃嫔清�
     state.npcs[deceased]={name:deceased,rank:'正二品贵妃',dead:true};
     npcLifeBook().rivalCase={stage:'cancelled',suspect:deceased,witnesses:[]};
     maid.sv.mole={who:deceased,since:7,known:true};setServantAffinity(maid.id,60);
-    location.hostname='hongqiangyin-preview.pages.dev';state.protagonist.silver=20;`);
+    location.hostname='dev.hongqiangyin-preview.pages.dev';state.protagonist.silver=20;`);
   assert.equal(run("servantMoleActive(maid.id)"),false);
   assert.match(run("UI.sheetPreviewLedger()"),/王贵妃（已故）/);
   assert.match(run("UI.sheetServantDetail(maid.id)"),/王贵妃（已故）.*已断线/);
