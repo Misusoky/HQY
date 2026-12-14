@@ -1,0 +1,94 @@
+const MODEL = 'deepseek-flash';
+const LIMIT = 1_000_000; // millionths of CNY, not client-facing credit
+const TOTAL = 30 * LIMIT;
+const SLOTS = 30;
+const MAX_BODY = 110_000;
+const MAX_OUT = 2800;
+const COOKIE = '__Host-hqy_trial';
+const enc = new TextEncoder();
+const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
+  status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}
+});
+const error = (message,status) => json({message},status);
+const exhausted = () => error('本轮试玩额度已用完。原档仍在，可在设置里换成自己的 API 继续。',429);
+const cookie = (request) => request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_trial=([a-f0-9]{64})(?:;|$)/)?.[1];
+async function digest(s) {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function read(request) {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const dec = new TextDecoder('utf-8',{fatal:true});
+  let size = 0, text = '';
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY) { await reader.cancel(); return null; }
+      text += dec.decode(value,{stream:true});
+    }
+    return {body:JSON.parse(text+dec.decode()),size};
+  } catch { return null; }
+}
+export async function handleTrial({request,env},upstream=fetch) {
+  try {
+    if (env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
+    const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
+    const token=cookie(request), id=token ? await digest(token) : null;
+    const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
+    if (action==='status' && request.method==='GET') {
+      await db.prepare('SELECT id FROM trial_passes LIMIT 1').first();
+      return json({available:true,active:!!pass&&pass.expires_at>now});
+    }
+    if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
+        !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
+    if (action==='start') {
+      if (pass) return pass.expires_at>now ? json({active:true}) : exhausted();
+      const raw=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
+      const expires=now+30*86400_000;
+      const row=await db.prepare('INSERT INTO trial_passes(id,created_at,expires_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ? RETURNING id')
+        .bind(await digest(raw),now,expires,SLOTS).first();
+      if (!row) return error('本轮试玩名额已领完。你仍可填写自己的 API 开始。',429);
+      return json({active:true},200,{'set-cookie':COOKIE+'='+raw+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
+    }
+    if (action!=='chat') return error('没有这个试玩入口',404);
+    if (!pass || pass.expires_at<=now) return exhausted();
+    const input=await read(request);
+    if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length || input.body.messages.length>96 ||
+        input.body.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))
+      return error('这次对话太长或格式不支持，请缩短对话，或换用自己的 API。',400);
+    const messages=input.body.messages.map(({role,content})=>({role,content}));
+    const maxTokens=Math.min(MAX_OUT,Math.max(64,Math.trunc(Number(input.body.max_tokens)||1800)));
+    // Conservative reservation at current published peak price: CNY 2/M input, 8/M output.
+    // UTF-8 bytes plus protocol headroom; unknown outcomes keep the reservation.
+    const reserve=(input.size+8192)*2+maxTokens*8;
+    const callId=crypto.randomUUID();
+    const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
+      SELECT ?,?,?,? WHERE
+        COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=?),0)+? <= ? AND
+        COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
+      RETURNING id`).bind(callId,id,reserve,now,id,reserve,LIMIT,reserve,TOTAL).first();
+    if (!row) return exhausted();
+    const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
+    if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
+    let result;
+    try {
+      const res=await upstream('https://api.deepseek.com/chat/completions',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(55_000),
+        headers:{Authorization:'Bearer '+env.DEEPSEEK_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify(payload)
+      });
+      if (!res.ok) return error('模型暂时没有回应，请稍后再试。',502);
+      result=await res.json();
+    } catch { return error('模型暂时没有回应，请稍后再试。',502); }
+    const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
+    if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
+      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*2+c*8),callId).run();
+    }
+    if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
+    const measured=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first();
+    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':measured?.cost>=LIMIT?'1':'0'});
+  } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
+}
+export const onRequest=ctx=>handleTrial(ctx);

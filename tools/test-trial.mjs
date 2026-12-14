@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+const {handleTrial}=await import('data:text/javascript;base64,'+
+  readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url)).toString('base64'));
+const origin='https://test.invalid';
+const fixture=()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
+  const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
+    prepare(sql){return {bind(...args){return {
+      first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)
+    }},first:async()=>db.prepare(sql).get()}}
+  }};
+  let calls=0;
+  const reply=async(url,req)=>{
+    calls++;
+    assert.equal(url,'https://api.deepseek.com/chat/completions');
+    assert.equal(req.headers.Authorization,'Bearer server-only-test');
+    const body=JSON.parse(req.body);
+    assert.equal(body.model,'deepseek-flash');assert.equal(body.stream,false);
+    assert.ok(body.max_tokens<=2800);assert.equal(body.tools,undefined);
+    return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:30,completion_tokens:3}});
+  };
+  const request=(action,options={})=>{
+    const {key,from=origin,data,out=reply,method=data===undefined?'GET':'POST'}=options;
+    const headers=method==='POST'?{'content-type':'application/json',origin:from}:{};
+    if(key)headers.cookie=key;
+    return handleTrial({request:new Request(origin+'/api/trial/'+action,{
+      method,headers,...(data===undefined?{}:{body:JSON.stringify(data)})
+    }),env},out);
+  };
+  const claim=async()=>{const r=await request('start',{data:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
+  return {db,env,request,claim,calls:()=>calls};
+};
+const data={messages:[{role:'user',content:'说话'}],model:'ignore-me',max_tokens:999999,tools:[{}]};
+test('defaults closed, no upstream without valid session or on cross-origin request',async()=>{
+ const f=fixture();
+ assert.equal((await f.request('chat',{data})).status,429);
+ assert.equal((await f.request('start',{from:'https://outside.invalid',data:{}})).status,403);
+ f.env.TRIAL_ENABLED='0';assert.equal((await f.request('status')).status,503);
+ assert.equal(f.calls(),0);
+});
+test('cookie resumes the same quota and key never leaves the server',async()=>{
+ const f=fixture(),key=await f.claim();
+ assert.equal((await f.request('status',{key})).status,200);
+ assert.equal((await f.request('start',{key,data:{}})).headers.get('set-cookie'),null);
+ const r=await f.request('chat',{key,data});assert.equal(r.status,200);
+ assert.doesNotMatch(await r.text(),/server-only-test/);
+ assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,100);
+});
+test('concurrent claims stop at 30 and per-pass reservations are atomic',async()=>{
+ const f=fixture();
+ const results=await Promise.all(Array.from({length:36},()=>f.request('start',{data:{}})));
+ assert.equal(results.filter(r=>r.status===200).length,30);
+ const key=results.find(r=>r.ok).headers.get('set-cookie').split(';')[0];
+ let count=0;
+ const out=async()=>{count++;return new Response(null,{status:502})};
+ const large={messages:[{role:'user',content:'a'.repeat(105_000)}],max_tokens:2800};
+ const requests=await Promise.all(Array.from({length:9},()=>f.request('chat',{key,data:large,out})));
+ assert.equal(count,4);assert.equal(requests.filter(r=>r.status===429).length,5);
+ assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n<1_000_000);
+});
+test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
+ const f=fixture(),key=await f.claim();
+ f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',29_999_999,0);
+ assert.equal((await f.request('chat',{key,data})).status,429);assert.equal(f.calls(),0);
+ assert.equal((await f.request('chat',{key,data:{messages:[{role:'tool',content:'x'}]}})).status,400);
+});

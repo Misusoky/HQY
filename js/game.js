@@ -3096,7 +3096,7 @@ const Game={
     }else if(Object.hasOwn(SUPPLY_HEARING_ROUTES,action)){
       const route=supplyHearingRoute(sc,action,now,state.turn||0);
       if(!route){toast(c.hearingAttemptTurn===(state.turn||0)?'本旬对证已暂结，下旬还可再议。':'对证所需的凭据尚不齐全。');return}
-      if(!loadSettings().apiKey){toast('对证需要剧情模型，请先在设置中配置接口。');return}
+      if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('对证需要剧情模型，请先在设置中配置接口。');return}
       this.openSupplyHearing(sc,action,route);
       return;
     }
@@ -3160,7 +3160,7 @@ const Game={
         this.openSupplyCase(supplyId);
       }else if(!this._endXunOpening())this.seekPromotion();
     };
-    if(!prompt||!loadSettings().apiKey){settle(null);return}
+    if(!prompt||!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){settle(null);return}
     phase='NARRATING';
     UI.showBusy('整理六宫近况','',false,true);
     const epoch=runEpoch;
@@ -3215,7 +3215,7 @@ const Game={
     const night=book.briefingReadTurn!==turn&&state.xunDawn?.kind!=='me'?(state.xunDawn||null):null;
     const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyCanBringLead(state,id)&&npcSpyTerms(id)));
     // 只处理一封到期私信；主戏与日常近况不再顺带生成它。
-    const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&loadSettings().apiKey?dueTalkFactionLetter(state):null;
+    const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)?dueTalkFactionLetter(state):null;
     if(!finish&&!queued.length&&!arrivals.length&&!reply&&!night)return false;
     const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, dialog');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
@@ -5986,7 +5986,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
-    if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
+    if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('请先设置模型接口。');return}
     const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
@@ -6152,7 +6152,7 @@ const Game={
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
     const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
     if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
-    if(!loadSettings().apiKey){toast('请先设置模型接口。');return}
+    if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('请先设置模型接口。');return}
     const level=lever.level||0,judge=level>=2?emperorSceneId():'';
     const name=dispName(npc),inPublic=!judge&&goal===INTRIGUE_GOAL_CHOICES[0].title;
     const where=judge?'御书房':inPublic?'御花园':'宫道';
@@ -6519,6 +6519,7 @@ const Game={
   handleCallErr(e){
     if(e.name==='AbortError')return;
     if(lastUseIdx!=null){const it=(state.inventory||[])[lastUseIdx];if(it){it.count=(Number(it.count)||0)+1;syncActionState()}lastUseIdx=null} // 使用失败，件数回滚
+    if(e.trialError){UI.errCard(e.message,null);return}
     if(e.noKey){UI.errCard('尚未填写 API Key',null);return}
     if(e.empty){UI.errCard('生成失败：模型连续返回空内容（接口 JSON 模式偶发，已自动重试）',e.detail||'');return}
     UI.errCard('生成失败：'+e.message,[e.detail,e.raw].filter(Boolean).join('\n'));
@@ -8078,6 +8079,7 @@ const Game={
     if(res)res.style.display='none';
   },
   saveSettingsFromUI(){
+    if(typeof Trial!=='undefined'&&this.apiFields().apiKey)Trial.stop();
     saveSettings({...loadSettings(),...this.apiFields()});
     this.clearApiTest();
     toast('设置已保存');
@@ -8085,6 +8087,7 @@ const Game={
   applyApiProfile(i){
     const p=readApiProfiles()[i];if(!p){toast('没有这一份常用接口');return}
     const s=loadSettings();
+    if(typeof Trial!=='undefined'&&p.apiKey)Trial.stop();
     saveSettings(Object.assign({},s,{apiKey:p.apiKey||'',baseUrl:p.baseUrl,model:p.model||'deepseek-chat',stream:p.stream!==false}));
     UI.renderSheet('设置');
     toast('已切换到 '+apiHostOf(p.baseUrl));
@@ -8106,6 +8109,7 @@ const Game={
   },
   saveApiProfile(){
     const {baseUrl:base,model,apiKey:key}=this.apiFields();
+    if(typeof Trial!=='undefined'&&key)Trial.stop();
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
     const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();

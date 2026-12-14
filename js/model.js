@@ -592,7 +592,9 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
 async function callModel(userMsg,opts){
   const epoch=runEpoch;
   const s=loadSettings();
-  if(!s.apiKey){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
+  const trial=typeof Trial!=='undefined'&&Trial.active();
+  if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
+  if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
   const approvedEndpoint=opts?.approvedEndpoint;
   if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
     opts.approvedModel!==(s.model||'deepseek-chat')))throw new Error('接口已变更，请重新确认');
@@ -606,7 +608,7 @@ async function callModel(userMsg,opts){
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
-  const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
+  const allowStream=!trial&&s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='sceneItem'){
@@ -657,14 +659,16 @@ async function callModel(userMsg,opts){
       const body={model:s.model||'deepseek-chat',messages,temperature:0.75,max_tokens:maxTokens};
       if(!sansFormat)body.response_format={type:'json_object'};
       if(useStream)body.stream=true;
-      const res=await fetch(approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+      const res=await fetch(trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
         ...(approvedEndpoint?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
         method:'POST',signal:ctrl.signal,
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
+        headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
         body:JSON.stringify(body)
       });
       if(!res.ok){
         const text=(await res.text()).slice(0,300);
+        if(trial){let message='试玩暂时不可用，可稍后重试或填写自己的 API。';try{message=JSON.parse(text).message||message}catch{}
+          const e=new Error(message);e.trialError=true;throw e;}
         if(!approvedEndpoint&&useStream&&(res.status===400||res.status===422)&&/stream|event-stream/i.test(text))return await send(messages,false,sansFormat); // 网关不支持流式：退回整包
         if(!approvedEndpoint&&!sansFormat&&(res.status===400||res.status===422)&&/response_format|json_object|json mode/i.test(text))return await send(messages,useStream,true); // 网关不认 JSON 模式：去掉再要一次
         throw new Error('HTTP '+res.status+'：'+text);
