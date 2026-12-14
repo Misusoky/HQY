@@ -33,6 +33,7 @@
 
 <section id="screen-path" class="screen" aria-label="开局身世">
   <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')"><span>点击空白处返回</span></button>
+  <button class="minibtn" id="courtOpen" onclick="Game.openCourt()">开局设置 · 默认位份表</button>
   <div class="path-options" id="startPathActions">
     <button type="button" class="path-card" onclick="Game.pickStartPath()">选秀<br>入宫</button>
     <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
@@ -53,6 +54,28 @@
   </div>
 </section>
 
+<div class="restmodal menu-gauze" id="courtModal" role="dialog" aria-modal="true" aria-labelledby="courtTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="courtTitle">开局设置 · 位份表</div>
+    <div class="rm-body">
+      <label><input type="checkbox" id="courtCustom" onchange="document.getElementById('courtFields').hidden=!this.checked"> 自定义位份表</label>
+      <p>不勾选即用原版规则。选定入宫后，本档不可改表。</p>
+      <div id="courtFields" hidden>
+        <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，主控用首名，旁人可用异称，共用 0 至 99 个名额。中宫唯一，官女子不限人数。</p>
+        <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线及命途条件沿用原品级，设为 0 会影响达成。</p>
+        <button class="minibtn" onclick="Game.courtRows(defaultCourtTable())">重填初始值</button>
+        <div id="courtRows"></div>
+        <div>从九品　官女子　不限</div>
+      </div>
+    </div>
+    <div id="courtError" role="alert"></div>
+    <div class="rm-ops">
+      <button class="btn btn-line" onclick="Game.closeCourt()">取消</button>
+      <button class="btn btn-line" onclick="Game.saveCourt(true)">恢复默认</button>
+      <button class="btn btn-primary" onclick="Game.saveCourt()">选定</button>
+    </div>
+  </div>
+</div>
 <div class="path-blackout" id="pathBlackout" hidden aria-hidden="true"></div>
 
 <!-- ①b 捏主控：本地随机生成主控档案（demo），确认后一键生成帝妃嫔等其余世界 -->

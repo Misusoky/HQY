@@ -40,7 +40,7 @@ const UI={
       epCell.parentElement.classList.toggle('with-epithet',!!epithet);
       $('#tbEpithet').textContent=epithet||'—';
     }
-    $('#tbRank').textContent=rankTitle||rank||'—';
+    $('#tbRank').textContent=courtLabel(rankTitle||rank)||'—';
     $('#tbSilver').textContent=p.silver??'—';
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
@@ -571,7 +571,7 @@ const UI={
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>
           <button class="btn btn-line" type="button" data-who="${data}" onclick="Game.recallNpcSpy(this.dataset.who)">撤回眼线</button>`
         :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
-      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(n.rank)}</span></div>
+      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(courtLabel(n.rank,id))}</span></div>
         <div class="spy-controls"><span class="spy-status">${status}</span><div class="spy-actions">${action}</div></div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
@@ -984,7 +984,7 @@ const UI={
     const rivals=mlFanRivals(state);
     const camps=mlFanOwnFactions(state);
     const rankOf=w=>{const n=(state.npcs||{})[w];return (n&&n.rank)||rankTitleOf(w)||''};
-    const rows=rivals.length?rivals.map((w,i)=>`<div class="itemrow"><span>${i+1}. ${esc(w)}</span><span class="cnt">${esc(rankOf(w))}</span></div>`).join('')
+    const rows=rivals.length?rivals.map((w,i)=>`<div class="itemrow"><span>${i+1}. ${esc(w)}</span><span class="cnt">${esc(courtLabel(rankOf(w),w))}</span></div>`).join('')
       :'<div class="sheet-note">除你这一系的人，六宫里已无人还在走动。</div>';
     const campRows=camps.length?camps.map(f=>`<div class="itemrow"><span>${esc(f.name)}</span><span class="cnt">${esc(f.leader||'领袖未明')} · ${esc(f.attitude)}</span></div>`).join('')
       :'<div class="sheet-note">眼下还没有一系公开站在你这边。门槛只把“态度为盟友或拉拢的派系”算作你的人。</div>';
@@ -2099,7 +2099,7 @@ const UI={
     const p=state.protagonist||{};
     const {epithet,rank}=protagonistRankParts(state);
     const ci=rankScoreOf(rank),curTitle=RANK_ORDER[ci];
-    const curText=curTitle?`${RANK_GRADE[curTitle]} ${curTitle}`:(rank||'—');
+    const curText=curTitle?`${RANK_GRADE[curTitle]} ${courtLabel(curTitle)}`:(rank||'—');
     const epRow=epithet?`<div class="itemrow"><span>封号</span><span class="cnt">${esc(epithet)}</span></div>`:'';
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(!L.next)return `<div class="sec">${epRow}
@@ -2117,6 +2117,7 @@ const UI={
         <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
+        ${L.full?'<div class="sheet-note">可晋的位份均已满额，须等空缺。</div>':''}
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
@@ -2125,6 +2126,13 @@ const UI={
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
+    if(state.courtTable){
+      const rows=[...COURT_GRADES,'从九品'].map(grade=>{
+        const row=state.courtTable[grade],mine=RANK_GRADE[current]===grade;
+        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前':''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
+      }).join('');
+      return `<button class="backbtn" onclick="UI.sheetBack()">‹ 返回位份</button><div class="sheet-note">在位人数／共用名额 · 含未相识者</div><div class="rank-table">${rows}</div>`;
+    }
     const rows=[...RANK_ORDER].reverse().map(title=>`
       <div class="itemrow"${title===current?' aria-current="true"':''}>
         <span>${esc(RANK_GRADE[title])}</span><span>${esc(title)}</span>
@@ -2147,7 +2155,7 @@ const UI={
     const n=(state.npcs||{})[who];
     if(!n)return{name:dispName(who),role:'只知名讳'};
     const name=this.isEmperorId(who)?'帝':(n.realName||n.name||who);
-    let role=n.rank||n.faction||'';
+    let role=courtLabel(n.rank,who)||n.faction||'';
     if(role===name)role='';
     return{name,role};
   },
@@ -2952,7 +2960,7 @@ const UI={
     const label=(key,fullRank=false)=>{
       const n=factionNpc(key);
       const name=(key&&key===me.name?me.name:n?.realName)||n?.name||key||'未明';
-      const rank=String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim();
+      const rank=courtLabel(String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim(),key===me.name?'':key);
       if(!rank)return name;
       const current=rankWithoutGrade(rank);
       // 旧档曾用「马常在」这样的称谓作索引；只改显示，不改派系成员键或归属。
@@ -3047,7 +3055,7 @@ const UI={
     if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
-    const rank=emperor?'皇帝':n?.rank;
+    const rank=emperor?'皇帝':courtLabel(n?.rank,id);
     const section=(key,title,body)=>{
       const foldKey=id+'|'+key;
       const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
@@ -3134,7 +3142,7 @@ const UI={
     const consorts=Object.entries(state.npcs||{}).filter(([id,n])=>isConsortNpc(id,n)).map(([id,n])=>{
       const a=n.lifeArc||{},fixed=npcLifeFixed(a.fixed),older=(a.facts||[]).filter(f=>!a.ledger?.some(row=>row.fact===f));
       const lines=[
-        npcStoryExit(state,id,n)||n.rank||'在册',
+        npcStoryExit(state,id,n)||courtLabel(n.rank,id)||'在册',
         a.ledger?.some(row=>row.turn===state.turn)?'本旬已续写':current.has(id)?(state.npcLife?.resolved===state.turn?'本旬未写入新进展':'本旬排入续写'):'本旬未排入续写',
         fixed?'固定暗流：'+fixed.topic:a.topic?'自由暗流：'+a.topic:'',
         a.goal?'眼下所求：'+a.goal:'',
@@ -3224,10 +3232,10 @@ UI.profileCard=function(){
   const row=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)}</span></div>`;
   const skRow=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)} · ${SKILL_LEVEL(Number(v)||0)}</span></div>`;
   return `<div class="sec"><div class="sec-cap">主角档案</div>
-    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([rank,(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
+    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([courtLabel(rank),(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
     <div class="rowline"><span class="rk">姓名</span><span class="rv">${esc(p.name||'—')}</span></div>
     ${epithet?`<div class="rowline"><span class="rk">封号</span><span class="rv">${esc(epithet)}</span></div>`:''}
-    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(rank||'—')}</span></div>
+    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(courtLabel(rank)||'—')}</span></div>
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}

@@ -13,6 +13,7 @@ const DevNumbers=(()=>{
   function list(s){
     const seen=new WeakSet(), out=[];
     const walk=(v,path)=>{
+      if(path[0]==='courtTable'||path[0]==='epithetPetition')return;
       if(typeof v==='number'&&Number.isFinite(v)){
         const name=path.map((k,i)=>{
           if(i===1&&(path[0]==='npcs'||path[0]==='relationships')){const n=s.npcs?.[k];return n?.name||n?.realName||k}

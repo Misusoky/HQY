@@ -189,11 +189,22 @@ function persistCurrent(){
   catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
 function readSave(data,allowBare=false){
+  if(data?.format==='hqy-court-1'){
+    if(!data.courtSave?.state?.courtTable)throw Error('自定义位份表缺失');
+    data=data.courtSave;
+  }
   const s=data?.state??(allowBare?data:null);
   if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
   const records=data.history??[];
   if(!Array.isArray(records)||records.some(h=>!h||typeof h!=='object'||Array.isArray(h)))throw new Error('存档历史格式异常');
   const start=data.xunStart;
+  if(s.courtTable||start?.state?.courtTable){
+    validateCourtSave(s);
+    if(start?.state){
+      validateCourtSave(start.state);
+      if(JSON.stringify(start.state.courtTable)!==JSON.stringify(s.courtTable))throw Error('旬首位份表不一致');
+    }
+  }
   return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
 }
 function loadCurrent(){

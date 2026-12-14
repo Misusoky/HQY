@@ -636,11 +636,14 @@ function applyPatch(patch,castSet){
       }
       continue}
     if(k==='rankBreakNote')continue;
+    if(/^courtTable(?:\.|$)/.test(k))continue;
     if(k==='rankBlock'){if(typeof v==='string'&&v.trim())rankProgOf(state).block=v.trim().slice(0,80);continue}
     let promotionWindow=null;
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
       const cur=String((state.protagonist||{}).rank||'');
-      const nextTitle=rankTitleOf(v);
+      const alias=courtAliasGrade(state,v);
+      const nextTitle=alias?RANK_ORDER.find(t=>RANK_GRADE[t]===alias):rankTitleOf(v);
+      if(state.courtTable&&RANK_GRADE[nextTitle]===RANK_GRADE[rankTitleOf(cur)])continue;
       if(!nextTitle)continue;
       v=rankWithGrade(nextTitle); // 只落正式位份，模型写的合称也不混进位份字段
       const oi0=rankScoreOf(cur),ni0=rankScoreOf(v);
@@ -656,9 +659,10 @@ function applyPatch(patch,castSet){
         const target=promotionResult(L);
         if(!target)continue;
         const requested=RANK_ORDER[ni0];
-        v=rankWithGrade(RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
+        v=rankWithGrade(!state.courtTable&&RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
       }
     }
+    if(k==='protagonist.rank'&&!courtVacant(state,rankTitleOf(v)))continue;
     if(k==='protagonist.rank'&&rankTitleOf(v)==='皇后'&&occupyingQueen(state))continue;
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
     if(/^rankProg(?:\.|$)/.test(k)&&k!=='rankProg.merit')continue; // 晋位排期字段由前端管，模型只能写功绩
@@ -695,8 +699,8 @@ function applyPatch(patch,castSet){
         at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+(ni>=12?3:2));
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);
         noteFamilyPromotion(v);
-        chronicleAdd(`晋位：${rankBefore||'—'} → ${v}`);
-        toast(`晋位：${v}`,3600);
+        chronicleAdd(`晋位：${courtLabel(rankBefore)||'—'} → ${courtLabel(v)}`);
+        toast(`晋位：${courtLabel(v)}`,3600);
       }
     }
     if(/\.rank$/.test(k))rankChanged=true;
@@ -727,13 +731,14 @@ function applyDossier(list){
     const id=canonicalSceneWho(d.npc)||d.npc;
     if(!state.npcs[id]){
       const title=rankTitleOf(d.rank||id);
-      if(title&&RANK_ORDER.includes(title))continue; // 名册之外不得新造妃嫔：需要高位就用存档里已有的人
+      if((title&&RANK_ORDER.includes(title))||courtAliasGrade(state,d.rank)||
+        (state.courtTable&&COURT_GRADES.some(g=>state.courtTable[g].names.some(t=>id.endsWith(t)))))continue; // 名册之外不得新造妃嫔：需要高位就用存档里已有的人
       state.npcs[id]={known:true,metAt:fmtTime(),name:id,realName:d.realName||'',rank:normalizeNpcRank(d.rank||''),faction:d.faction||'',age:Number(d.age)||null,
         profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:d.hidden||{}};
       secretAssign(id,d.traits||[]);
     }
     const npc=state.npcs[id];
-    if(d.rank&&!isConsortNpc(id,npc)&&!rankTitleOf(d.rank))npc.rank=normalizeNpcRank(d.rank); // 妃嫔升降只收前端正式册命
+    if(d.rank&&!isConsortNpc(id,npc)&&!rankTitleOf(d.rank)&&!courtAliasGrade(state,d.rank))npc.rank=normalizeNpcRank(d.rank); // 妃嫔升降只收前端正式册命
     if(d.faction)npc.faction=String(d.faction);
     if(d.realName&&(!isConsortNpc(id,npc)||!npc.realName))npc.realName=String(d.realName);
     const heir=state.heirs?.find(h=>h&&h.name===id);
@@ -1196,6 +1201,7 @@ const Game={
     const story=previous.querySelector('.path-story');
     const otherCards=[...previous.querySelectorAll('.path-card')].slice(1);
     const wasActive=screen.classList.contains('active');
+    if(!wasActive&&this.openingTable){this.openingTable=null;$('#courtOpen').textContent='开局设置 · 默认位份表'}
     const returningFromStory=wasActive&&previous===next&&!story.hidden;
     this._pathMoving=true;
     screen.inert=true;
@@ -1229,6 +1235,43 @@ const Game={
     }
     next.querySelector('button').focus({preventScroll:true});
   },
+  openCourt(){
+    $('#courtCustom').checked=!!this.openingTable;
+    $('#courtFields').hidden=!this.openingTable;
+    this.courtRows(this.openingTable||defaultCourtTable());
+    $('#courtModal .rm-body').scrollTop=0;
+    $('#courtModal').classList.add('on');
+    $('#screen-path').inert=true;
+    $('#courtCustom').focus();
+  },
+  courtRows(table){
+    $('#courtError').textContent='';
+    $('#courtRows').innerHTML=COURT_GRADES.map(grade=>{
+      const row=table[grade];
+      return `<div><span>${grade}</span><input aria-label="${grade}位号" value="${escAttr(row.names.join('、'))}"><input aria-label="${grade}人数" inputmode="numeric" value="${row.cap}" ${grade==='正一品'?'readonly':''}></div>`;
+    }).join('');
+  },
+  closeCourt(){
+    $('#courtModal').classList.remove('on');
+    $('#screen-path').inert=false;
+    $('#courtOpen').focus();
+  },
+  saveCourt(reset=false){
+    let table=null;
+    if(!reset&&$('#courtCustom').checked){
+      try{
+        table={};
+        COURT_GRADES.forEach((grade,i)=>{
+          const [names,cap]=$('#courtRows').children[i].querySelectorAll('input');
+          table[grade]={names:names.value.split(/[、/]/).map(t=>t.trim()),cap:/^\d{1,2}$/.test(cap.value)?Number(cap.value):NaN};
+        });
+        openingSeats(table,'官女子');
+      }catch(e){$('#courtError').textContent=e.message;return}
+    }
+    this.openingTable=table;
+    $('#courtOpen').textContent='开局设置 · '+(table?'自定义':'默认')+'位份表';
+    this.closeCourt();
+  },
   async pickStartPath(path){
     if(this._pathMoving)return;
     const special=path==='heqin';
@@ -1253,6 +1296,9 @@ const Game={
   },
   async askNewGame(path){ // 选定路线后才确认覆盖本机进度
     if(this._pathMoving)return;
+    if(path==='heqin'){
+      try{openingSeats(this.openingTable,'妃')}catch(e){toast(e.message,4500);return}
+    }
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
     if(path==='heqin'){this.startHeqinGame();return}
     const screen=$('#screen-path'),creator=$('#screen-create');
@@ -1274,7 +1320,7 @@ const Game={
     cancelInFlight();
     const previous=state,previousHistory=history;
     try{
-      state=normalizeState(buildHeqinOpening());
+      state=normalizeState(buildHeqinOpening(this.openingTable));
       state.butterflyGreetingHandled=true;
       state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
       history=[];
@@ -1386,6 +1432,7 @@ const Game={
   rerollCreator(){crRollAll();renderCreator();toast('重新掷过了')},
   confirmCreate(){ // 捏定主控 → 本地世界书库组装其余世界
     const fam=CR_FAMILIES[cr.family];
+    try{openingSeats(this.openingTable,fam.rank)}catch(e){toast(e.message,4500);return}
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
       family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
@@ -1502,7 +1549,7 @@ const Game={
     lastRequest={type:'newgame'};
     setTimeout(()=>{
       try{
-        const built=buildOpeningWorld(this._createdProtagonist);
+        const built=buildOpeningWorld(this._createdProtagonist,this.openingTable);
         state=normalizeState(built.state);
         state.butterflyGreetingHandled=true;
         state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
@@ -2933,8 +2980,8 @@ const Game={
     if(newcomer){
       const tr=normalizePersona(newcomer.profile&&newcomer.profile.traits).join('、');
       const fac=newcomer.faction?`，入了${newcomer.faction}`:'';
-      UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus"><b>今岁选秀 · 新人入宫</b></div></div>${UI.seal()}</div><div class="card-body">${esc(newcomer.name)}，封${esc(newcomer.rank)}，性情${esc(tr)}${esc(fac)}。${esc((newcomer.hidden||{}).对主控||'')}你还没与她照面。<br><span style="color:var(--ink-soft);font-size:13px">已记入待续：宜往见或探她站哪一边。</span></div></article>`);
-      toast(`新人入宫：${newcomer.name}（${newcomer.rank}）`,3600);
+      UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus"><b>今岁选秀 · 新人入宫</b></div></div>${UI.seal()}</div><div class="card-body">${esc(dispName(newcomer.name))}，封${esc(courtLabel(newcomer.rank,newcomer.name))}，性情${esc(tr)}${esc(fac)}。${esc((newcomer.hidden||{}).对主控||'')}你还没与她照面。<br><span style="color:var(--ink-soft);font-size:13px">已记入待续：宜往见或探她站哪一边。</span></div></article>`);
+      toast(`新人入宫：${dispName(newcomer.name)}（${courtLabel(newcomer.rank,newcomer.name)}）`,3600);
     }
     const pregDue=!!(state.pregnancy&&!state.pregnancy.confirmed&&(state.turn||0)>=Number(state.pregnancy.confirmTurn||0)); // 有孕未验：本旬旬首要太医请脉
     if(dawn?.kind==='me'){Game._dawnPending=true;Game._pregPending=pregDue;UI.dawnReport(dawn);xunMainQuestCheck()} // 仅夜召需要先决定是否入帐；其余记档并入旬报
@@ -3428,9 +3475,9 @@ const Game={
     $('#promoteTitle').textContent='册命';
     $('#promoteBody').innerHTML=UI.markHtml(`<div class="promote-edict">
       <p>奉天承运，皇帝诏曰：</p>
-      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(after)}</em>${retained}。</p>
+      <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，册尔为<em>${esc(courtLabel(after))}</em>${retained}。</p>
       <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
-    </div><div class="promote-rank">晋位为 <em>${esc(after)}</em>${title?` · ${esc(title)}`:''}</div>`);
+    </div><div class="promote-rank">晋位为 <em>${esc(courtLabel(after))}</em>${title?` · ${esc(title)}`:''}</div>`);
     $('#promoteModal').classList.add('on');
   },
   closePromotion(){
@@ -8050,7 +8097,7 @@ const Game={
   exportSave(){
     const save=state?{state,history,xunStart:safePoint}:loadCurrent();
     if(!save){toast('当前没有可导出的进度');return}
-    const blob=new Blob([JSON.stringify({game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
+    const blob=new Blob([JSON.stringify(save.state.courtTable?{format:'hqy-court-1',courtSave:save}:{game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`红墙引-第${xunNoOf(save.state.turn)}旬.json`;a.click();
   },
   importSave(){const f=$('#importFile');if(f)f.click()},

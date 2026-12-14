@@ -74,6 +74,10 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist);
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
+    if(s.courtTable){
+      out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
+      delete out.courtTable;
+    }
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
     delete out.protagonist.wardrobeFabrics;
@@ -175,7 +179,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       else if(hiddenFormulaVitality(n,id)<consortVitalityCap(n,id))publicLife.health='气血亏虚';
       if(n.known===false){
         const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
-        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
+        npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction,age:n.age,known:false,
           traits:normalizePersona((n.profile&&n.profile.traits)||[]),
           trueNature:String(h.真实性情||'').slice(0,100),
           goal:goalOf(id,n)};
@@ -183,13 +187,14 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       }
       if(!focus.has(id)){ // 花名册：身份、性情、目标与最近一句，足以不穿帮，又不必每旬背完整生平
         const pr=n.profile||{};
-        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:true,
+        npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction,age:n.age,known:true,
           traits:normalizePersona(pr.traits),
           recent:Array.isArray(pr.recent)?pr.recent.slice(-1).map(x=>String(x).slice(0,60)):[],
           goal:goalOf(id,n)};
         continue;
       }
       const c=Object.assign({},n,publicLife);
+      if(s.courtTable)c.rank=courtLabel(n.rank,id,s);
       if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
@@ -511,9 +516,9 @@ function buildSceneSystem(who,interaction=false){
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
-    protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
+    protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
-    npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
