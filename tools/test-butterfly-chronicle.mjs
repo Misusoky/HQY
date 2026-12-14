@@ -44,7 +44,13 @@ test('只按已完成的指定动作奖励；快进不翻倍，刷新后也不�
   x.ctx.state=JSON.parse(JSON.stringify(s));
   assert.equal(x.run('complete(state,"practice")'),false);
   x.run('onOpen(state)');
-  assert.match(x.node('butterflyTaskMeta').textContent,/4 积分已入账/);
+  assert.equal(x.node('butterflyTaskBox').hidden,true);
+  assert.equal(x.node('hsButterflyDot').hidden,true);
+  assert.equal(x.ctx.state.protagonist.points,20);
+  x.ctx.state.turn=8;
+  x.run('onOpen(state)');
+  assert.equal(x.node('butterflyTaskBox').hidden,false);
+  assert.notEqual(x.ctx.state.butterflyTask.id,'practice');
 });
 
 test('普通命途只在圆满且主动确认后收束，梦醒阶段可续读',()=>{
@@ -79,4 +85,15 @@ test('和亲终章须先完成原路线，并从原终章进入梦醒',()=>{
   assert.equal(x.node('butterflyEndingTitle').textContent,'黄粱一梦');
   assert.match(x.node('butterflyWakeText').textContent,/母亲/);
   assert.doesNotMatch(x.node('butterflyWakeText').textContent,/选秀/);
+});
+
+test('迷糊蝶与绘卷用底部面板；短提示仍留在独立弹窗',()=>{
+  const html=readFileSync('index.html','utf8'), css=readFileSync('css/game.css','utf8');
+  assert.match(html,/<dialog id="butterflyDialog" class="[^"]*home-bottom-dialog/);
+  assert.match(html,/<dialog id="fanScrollDialog" class="[^"]*home-bottom-dialog/);
+  assert.doesNotMatch(html,/<dialog id="fanScrollLocked" class="[^"]*home-bottom-dialog/);
+  assert.match(css,/\.rules-dialog\.home-bottom-dialog\{\s*position:fixed;inset:auto 0 0/);
+  assert.match(css,/@starting-style\{\s*\.rules-dialog\.home-bottom-dialog\[open\]\{transform:translateY\(105%\)/);
+  assert.match(css,/\.butterfly-task\[hidden\]\{display:none\}/);
+  assert.match(css,/@keyframes home-sheet-out\{[^\n]*translateY\(105%\)/);
 });

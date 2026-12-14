@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=134">
+<link rel="stylesheet" href="css/game.css?v=144">
 </head>
 <body>
 
@@ -272,14 +272,13 @@
     <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="ButterflyChronicle.enterEnding('regicide')">循蝶而去</button></div>
   </div>
 </dialog>
-<dialog id="fanScrollDialog" class="rules-dialog fan-scroll-dialog menu-gauze" aria-labelledby="fanScrollTitle" oncancel="event.preventDefault();FanScrollUI.close()">
+<dialog id="fanScrollDialog" class="rules-dialog fan-scroll-dialog menu-gauze home-bottom-dialog" aria-labelledby="fanScrollTitle" oncancel="event.preventDefault();FanScrollUI.close()">
   <div class="rm-card">
-    <div class="rm-title" id="fanScrollTitle" tabindex="-1">绘卷</div>
+    <div class="sheet-head"><div class="sheet-title" data-mark="book" id="fanScrollTitle" tabindex="-1">绘卷</div><button class="sheet-close" type="button" onclick="FanScrollUI.close()">收起</button></div>
     <div class="rm-body fan-scroll-body" id="fanScrollBody"></div>
     <div class="rm-ops">
       <button class="btn btn-line" type="button" id="fanScrollBack" onclick="FanScrollUI.back()" hidden>返回</button>
       <button class="btn btn-line" type="button" id="fanScrollDestiny" onclick="FanScrollUI.destiny()">命途总览</button>
-      <button class="btn btn-line" type="button" onclick="FanScrollUI.close()">收起</button>
     </div>
   </div>
 </dialog>
@@ -309,14 +308,15 @@
     <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeNext" onclick="ButterflyChronicle.wake()">循蝶而去</button><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeExit" onclick="ButterflyChronicle.leaveEnding()" hidden>回到标题</button></div>
   </div>
 </dialog>
-<dialog id="butterflyDialog" class="rules-dialog butterfly-dialog menu-gauze" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
+<dialog id="butterflyDialog" class="rules-dialog butterfly-dialog menu-gauze home-bottom-dialog" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
   <div class="rm-card">
-    <div class="rm-title" id="butterflyTitle" tabindex="-1">迷糊蝶</div>
+    <div class="sheet-head"><div class="sheet-title" id="butterflyTitle" tabindex="-1">迷糊蝶</div><button class="sheet-close" type="button" onclick="ButterflyGuide.close()">收起</button></div>
     <div id="butterflyMeet">
       <p class="rm-body">窗栊上停着一只朱蝶。你伸出手，它便落在指尖：「宫里找不着路时，就来问我。」</p>
-      <div class="rm-ops"><button type="button" class="btn btn-line" onclick="ButterflyGuide.close()">收起</button><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyGuide.discover()">唤它过来</button></div>
+      <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyGuide.discover()">唤它过来</button></div>
     </div>
     <form id="butterflyForm" hidden onsubmit="event.preventDefault();ButterflyGuide.ask()">
+      <div class="butterfly-sheet-body">
       <section class="butterfly-task" id="butterflyTaskBox" aria-labelledby="butterflyTaskName" hidden>
         <div class="butterfly-task-kicker">蝶笺</div><strong id="butterflyTaskName"></strong>
         <div id="butterflyTaskHint"></div><div id="butterflyTaskMeta"></div>
@@ -344,7 +344,8 @@
         <pre id="butterflyReviewPayload" tabindex="0" aria-label="本次发送的问题和存档资料"></pre>
         <button type="button" class="btn btn-primary btn-paper" id="butterflySendApproved" onclick="ButterflyGuide.confirmSend()">确认发送并提问</button>
       </div>
-      <div class="rm-ops"><button type="button" class="btn btn-line" onclick="ButterflyGuide.close()">收起</button><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
+      </div>
+      <div class="rm-ops"><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
     </form>
   </div>
 </dialog>
@@ -592,7 +593,7 @@
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=91"></script>
 <script src="js/butterfly.js?v=124"></script>
-<script src="js/butterfly-chronicle.js?v=88"></script>
+<script src="js/butterfly-chronicle.js?v=144"></script>
 <script src="js/fan-chapter-data.js?v=107"></script>
 <script src="js/fan-story.js?v=114"></script>
 <script src="js/destiny-scenes.js?v=114"></script>

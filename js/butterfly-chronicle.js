@@ -42,26 +42,31 @@ const ButterflyChronicle=(()=>{
     s.protagonist.points=(Number(s.protagonist.points)||0)+reward;
     return true;
   }
+  function shownTask(s){
+    const task=s?.butterflyTask,now=turn(s);
+    return s?.butterflyKnown===true&&!s.butterflyEnd&&!s.heqinFinale&&task&&!task.done&&
+      Object.hasOwn(entries,task.id)&&Number.isInteger(task.issued)&&task.issued>=0&&now>=task.issued&&now-task.issued<interval?task:null;
+  }
   function refreshBadge(s){
     const button=document.getElementById('hsButterflyDot');
-    if(button)button.hidden=!(s?.butterflyKnown===true&&s.butterflyTask&&!s.butterflyTask.seen&&!s.butterflyEnd);
+    const task=shownTask(s);
+    if(button)button.hidden=!(task&&!task.seen);
   }
   function paintTask(s){
-    const task=s?.butterflyTask,row=task&&Object.hasOwn(entries,task.id)?entries[task.id]:null;
+    const task=shownTask(s),row=task?entries[task.id]:null;
     const box=document.getElementById('butterflyTaskBox');
     if(!box)return;
     box.hidden=!row; if(!row)return;
     document.getElementById('butterflyTaskName').textContent=row.title;
     document.getElementById('butterflyTaskHint').textContent=row.hint;
     const left=interval-(turn(s)-task.issued);
-    document.getElementById('butterflyTaskMeta').textContent=task.done?'已完成 · '+reward+' 积分已入账':
-      (left===1?'仅限本旬':'含本旬还剩 '+left+' 旬')+' · 完成 +'+reward+' 积分';
+    document.getElementById('butterflyTaskMeta').textContent=(left===1?'仅限本旬':'含本旬还剩 '+left+' 旬')+' · 完成 +'+reward+' 积分';
   }
   function onOpen(s){
     if(s?.butterflyKnown!==true)return;
     const previous=s.butterflyTask;
     const changed=tick(s);
-    const task=s.butterflyTask;
+    const task=shownTask(s);
     if(task&&!task.seen){
       task.seen=true;
       if(persistCurrent()===false){

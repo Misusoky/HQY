@@ -1875,3 +1875,47 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   #fitting .rm-card{grid-template-rows:36px minmax(0,1fr) 44px;grid-template-columns:minmax(0,1fr) 90px minmax(0,1fr);padding-block:calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-bottom))}
   #fitItems{grid-auto-flow:row;grid-auto-columns:auto;grid-column:3;grid-row:2;grid-template-columns:1fr;align-content:safe center;overflow:auto}
 }
+
+/* 住处的独立面板与通用菜单等宽等高，从屏幕底部出入。 */
+.rules-dialog.home-bottom-dialog{
+  position:fixed;inset:auto 0 0;margin:0 auto;
+  width:var(--reader);height:min(clamp(420px,74vh,680px),calc(100vh - var(--gbar-h)));
+  height:min(clamp(420px,74dvh,680px),calc(100dvh - var(--gbar-h)));
+  max-width:100%;max-height:none;overflow:visible;
+}
+.home-bottom-dialog > .rm-card{
+  width:100%;max-width:none;height:100%;max-height:none;overflow:visible;
+  box-sizing:border-box;border:0;padding:12px 0 var(--sab);border-radius:0;
+}
+.home-bottom-dialog > .rm-card::before{inset:0}
+.home-bottom-dialog .sheet-head{flex:none}
+.home-bottom-dialog .sheet-title[tabindex="-1"]:focus{outline:none}
+.home-bottom-dialog .rm-ops{flex:none;margin:0;padding:8px var(--gutter) 10px}
+.home-bottom-dialog .rm-ops:not(:has(button:not([hidden]))){display:none}
+.home-bottom-dialog .fan-scroll-body{
+  padding:12px var(--gutter) 20px;margin:0;overscroll-behavior:contain;
+}
+.home-bottom-dialog #butterflyMeet,
+.home-bottom-dialog #butterflyForm{flex:1;min-height:0;display:flex;flex-direction:column}
+.home-bottom-dialog #butterflyMeet[hidden],
+.home-bottom-dialog #butterflyForm[hidden],
+.home-bottom-dialog .butterfly-task[hidden]{display:none}
+.home-bottom-dialog #butterflyMeet .rm-body,
+.home-bottom-dialog .butterfly-sheet-body{
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:12px var(--gutter) 20px;margin:0;
+}
+.home-bottom-dialog .butterfly-sheet-body .rm-body{max-height:none;overflow:visible;margin:0}
+@supports (transition-behavior:allow-discrete) and (overlay:auto){
+  .rules-dialog.home-bottom-dialog:not([open]){transform:translateY(105%);opacity:1}
+  .rules-dialog.home-bottom-dialog[open]{transform:none;opacity:1}
+  @starting-style{
+    .rules-dialog.home-bottom-dialog[open]{transform:translateY(105%);opacity:1}
+  }
+}
+@supports not ((transition-behavior:allow-discrete) and (overlay:auto)){
+  .rules-dialog.home-bottom-dialog[open]{animation-name:home-sheet-in}
+  .rules-dialog.home-bottom-dialog[open].popup-leaving{animation-name:home-sheet-out}
+}
+@keyframes home-sheet-in{from{transform:translateY(105%)}to{transform:none}}
+@keyframes home-sheet-out{from{transform:none}to{transform:translateY(105%)}}
