@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 const {handleTrial}=await import('data:text/javascript;base64,'+
   readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url)).toString('base64'));
-const origin='https://test.invalid';
+const origin='https://hongqiangyin-preview.pages.dev';
 const fixture=()=>{
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
@@ -39,6 +39,8 @@ test('defaults closed, no upstream without valid session or on cross-origin requ
  const f=fixture();
  assert.equal((await f.request('chat',{data})).status,429);
  assert.equal((await f.request('start',{from:'https://outside.invalid',data:{}})).status,403);
+ const wrongHost=await handleTrial({request:new Request('https://dev.hongqiangyin-preview.pages.dev/api/trial/status'),env:f.env});
+ assert.equal(wrongHost.status,503);
  f.env.TRIAL_ENABLED='0';assert.equal((await f.request('status')).status,503);
  assert.equal(f.calls(),0);
 });

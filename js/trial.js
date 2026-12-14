@@ -14,6 +14,7 @@ const Trial=(()=>{
       active=!!data.active;
       if(!active)select(false);
       button().hidden=!r.ok||!data.available;
+      const note=document.getElementById('trialNote');if(note)note.hidden=button().hidden;
     }catch{button().hidden=true}
   }
   async function start(){

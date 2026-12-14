@@ -26,7 +26,8 @@
   <div style="width:min(300px,80vw)">
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
     <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
-    <button id="trialStart" hidden type="button" class="btn btn-line" onclick="Trial.start()">直接试玩</button>
+    <button id="trialStart" hidden type="button" class="btn btn-line" onclick="Trial.start()" aria-describedby="trialNote">直接试玩</button>
+    <small id="trialNote" hidden class="start-trial-note">限量免费体验；游戏对话由 DeepSeek 生成。</small>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
   </div>
 </section>

@@ -33,7 +33,8 @@ async function read(request) {
 }
 export async function handleTrial({request,env},upstream=(...args)=>fetch(...args)) {
   try {
-    if (env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
+    if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
+        env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
     const apiKey=String(env.DEEPSEEK_API_KEY).trim();
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
