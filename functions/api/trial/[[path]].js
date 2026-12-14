@@ -79,10 +79,21 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const timeout=setTimeout(()=>ctrl.abort(),55_000);
     try {
       const res=await upstream('https://api.deepseek.com/v1/chat/completions',{
-        method:'POST',redirect:'error',signal:ctrl.signal,
+        method:'POST',redirect:'manual',signal:ctrl.signal,
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify(payload)
       });
+      if (res.status>=300 && res.status<400) {
+        const location=res.headers.get('location');
+        let destination='unavailable';
+        try {
+          const redirected=new URL(location,'https://api.deepseek.com');
+          destination=redirected.hostname==='api.deepseek.com'?'same_host':
+            /(^|\.)deepseek\.com$/.test(redirected.hostname)?'deepseek_host':
+            /cloudflare|workers\.dev/.test(redirected.hostname)?'cloudflare_host':'other_host';
+        } catch {}
+        return json({message:'模型接口返回了跳转，试玩已停在此步。',upstreamStatus:res.status,destination},502);
+      }
       if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
       phase='response';
       result=await res.json();
