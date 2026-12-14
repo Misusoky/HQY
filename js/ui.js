@@ -2330,7 +2330,7 @@ const UI={
     const left=Math.max(1,next-v);
     const energy=Math.round(state.energy??0);
     const canTrain=phase==='FOCUS_SELECT'&&energy>=HORSE_TRAIN_COST&&qi>=20&&!state.pregnancy;
-    const trainNote=state.pregnancy?'有孕在身，太医不许下场':(qi<20?'气血太虚，先养一养':(energy<HORSE_TRAIN_COST?'精力不足':(qi>=70?'气血充盈，进益更快':'骑射 +1—3，逢二十点根基 +1')));
+    const trainNote=state.pregnancy?'有孕在身，太医不许下场':(qi<20?'气血太虚，先养一养':(energy<HORSE_TRAIN_COST?'精力不足':(qi>=70?'气血充盈，进益更快':'基础骑射 +1—3，逢二十点根基 +1')));
     return `<div class="sec"><div class="sec-cap">马球场</div>
       <div class="itemrow"><span>骑射</span><span class="cnt num">${esc(v)} · ${esc(SKILL_LEVEL(v))}</span></div>
       <div class="itemrow"><span>距下一槛</span><span class="cnt num">${esc(left)} 点（${esc(next)}）</span></div>

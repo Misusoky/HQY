@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-163';
+const VERSION = 'hqy-164';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -36,7 +36,7 @@ const ASSETS = [
   './assets/appearance/yuelan-skirt.webp',
   './assets/appearance/jiangxiu-skirt.webp',
   './assets/appearance/yanshui-skirt.webp',
-  './css/game.css?v=163',
+  './css/game.css?v=164',
   './assets/ui/menu-marks/flower.svg',
   './assets/ui/menu-marks/lantern.svg',
   './assets/ui/menu-marks/fan.svg',
@@ -51,7 +51,7 @@ const ASSETS = [
   './js/storage.js?v=156',
   './js/model.js?v=151',
   './js/sfx.js',
-  './js/ui.js?v=163',
+  './js/ui.js?v=164',
   './js/dev-numbers.js?v=150',
   './css/dev-numbers.css?v=145',
   './js/room-pan.js?v=163',
@@ -69,7 +69,8 @@ const ASSETS = [
   './js/destiny-scenes.js?v=161',
   './js/fan-scroll-ui.js?v=124',
   './js/arts-practice.js?v=155',
-  './js/game.js?v=163',
+  './js/studio-practice.js?v=164',
+  './js/game.js?v=164',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',

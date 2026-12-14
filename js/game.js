@@ -2295,7 +2295,7 @@ const Game={
     const msg=`第${xunNo()}旬第一轮：玩家往马球场观赛（耗精力 ${HORSE_WATCH_COST}）。写场上谁在打球、谁在看台、场边人如何说话；马球是宫中少见的武戏，可带出前朝、武将家眷、帝或宗室的动向，也可只写一场热闹与几句闲话。若触发剧情，给两项选项并停下；若无事，完整结算本旬。事毕回宫，statePatch.location 仍写本宫住处。${leadHint}${pendHint}`;
     this.round1(msg,'马球场·观赛',HORSE_WATCH_COST,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'马球场观赛',returnHome:true,ctx}});
   },
-  horseTrain(){ // 骑射：本地结算，不调模型；每满20点，气血根基+1
+  async horseTrain(){ // 骑射：本地结算，不调模型；每满20点，气血根基+1
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
     const p=state.protagonist,at=p.attributes=p.attributes||{};
@@ -2303,11 +2303,23 @@ const Game={
     const qi=Number(at['体质'])||0;
     if(qi<20){toast('气血太虚，上不了马；先养一养',3200);return}
     if((state.energy??0)<HORSE_TRAIN_COST){toast(`精力不足：下场学骑射要耗 ${HORSE_TRAIN_COST} 精力`);return}
+    const s=state, turn=s.turn, isCurrent=()=>state===s&&s.turn===turn&&phase==='RESOLVING';
+    let session,score,valid=false;
+    phase='RESOLVING';
+    try{
+      session=StudioPractice.open('骑射',{isCurrent});
+      score=await session.result;
+      valid=isCurrent();
+    }finally{
+      session?.close();
+      if(isCurrent())phase='FOCUS_SELECT';
+    }
+    if(!score||!valid||state!==s||phase!=='FOCUS_SELECT')return;
     ensureXunBook(); // 先记本旬起点，再落数值：旬末小结才看得出这一笔
     p.skills=p.skills||{};
     const key=skillKeyIn(p.skills,'骑射')||'骑射';
     const before=Number(p.skills[key])||0;
-    const gain=paceDelta(qi>=70?3:(qi<40?1:2));
+    const gain=paceDelta(qi>=70?3:(qi<40?1:2))+StudioPractice.bonus('骑射',score,paceDelta(1));
     const after=before+gain;
     const crossed=Math.floor(after/20)-Math.floor(before/20);
     const baseBefore=Math.max(qi,Number(p.constitutionBase)||0);
@@ -7184,7 +7196,7 @@ const Game={
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
     if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
-    if(['女红','香道','棋','琴','书'].includes(k))return this.practiceArtPuzzle(k,mode||'solo',teacher);
+    if(['女红','香道','棋','琴','书'].includes(k)||StudioPractice.has(k))return this.practiceArtPuzzle(k,mode||'solo',teacher);
     selSkill=null;UI.closeSheet();
     this.localPractice(k,mode||'solo',teacher);
   },
@@ -7196,7 +7208,7 @@ const Game={
     let session,score,valid=false;
     phase='RESOLVING';
     try{
-      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):k==='香道'?IncenseDial.open({practice:true}):ArtsPractice.open(k,{isCurrent});
+      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):k==='香道'?IncenseDial.open({practice:true}):StudioPractice.has(k)?StudioPractice.open(k,{isCurrent}):ArtsPractice.open(k,{isCurrent});
       score=await session.result;
       valid=isCurrent();
     }finally{
@@ -7241,7 +7253,7 @@ const Game={
     const needleBonus=k==='女红'?Embroidery.practiceBonus(score):0;
     const baseGain=paceDelta(gain),roomToGrow=Math.max(0,SKILL_MAX-before);
     const goBonus=k==='棋'&&score?.solved===true&&roomToGrow>baseGain?1:0;
-    const artsBonus=score?.arts===k&&score.solved===true&&['琴','书'].includes(k)?Math.min(paceDelta(1),Math.max(0,roomToGrow-baseGain)):0;
+    const artsBonus=score?.arts===k&&score.solved===true&&(['琴','书'].includes(k)||StudioPractice.has(k))?Math.min(paceDelta(1),Math.max(0,roomToGrow-baseGain)):0;
     gain=Math.min(roomToGrow,baseGain+needleBonus+goBonus+artsBonus);
     p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
