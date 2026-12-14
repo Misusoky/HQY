@@ -1,6 +1,6 @@
 const MODEL = 'deepseek-flash';
-const LIMIT = 1_000_000; // millionths of CNY, not client-facing credit
-const TOTAL = 30 * LIMIT;
+const LIMIT = 2_000_000; // millionths of CNY, not client-facing credit
+const TOTAL = 30_000_000; // shared spending ceiling; independent of individual credit
 const SLOTS = 30;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
@@ -46,8 +46,10 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
       const spent=active ? await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first() : null;
-      return json({available:true,active,eligible:!pass&&ledger.passes<SLOTS,budget:LIMIT,
-        remaining:active?Math.max(0,LIMIT-(spent?.cost||0)):null});
+      const total=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls').first();
+      const shared=TOTAL-(total?.cost||0);
+      return json({available:true,active,eligible:!pass&&ledger.passes<SLOTS&&shared>0,budget:LIMIT,
+        remaining:active?Math.max(0,Math.min(LIMIT-(spent?.cost||0),shared)):null});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);

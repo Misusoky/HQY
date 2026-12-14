@@ -52,7 +52,7 @@ test('cookie resumes the same quota and key never leaves the server',async()=>{
  assert.doesNotMatch(await r.text(),/server-only-test/);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,100);
  const quota=await (await f.request('status',{key})).json();
- assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_900);
+ assert.equal(quota.budget,2_000_000);assert.equal(quota.remaining,1_999_900);
 });
 test('concurrent claims stop at 30 and per-pass reservations are atomic',async()=>{
  const f=fixture();
@@ -63,8 +63,8 @@ test('concurrent claims stop at 30 and per-pass reservations are atomic',async()
  const out=async()=>{count++;return new Response(null,{status:502})};
  const large={messages:[{role:'user',content:'a'.repeat(105_000)}],max_tokens:2800};
  const requests=await Promise.all(Array.from({length:9},()=>f.request('chat',{key,data:large,out})));
- assert.equal(count,4);assert.equal(requests.filter(r=>r.status===429).length,5);
- assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n<1_000_000);
+ assert.equal(count,8);assert.equal(requests.filter(r=>r.status===429).length,1);
+ assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n<2_000_000);
 });
 test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
  const f=fixture(),key=await f.claim();
@@ -84,7 +84,7 @@ test('public-only UI exposes fresh quota and preserves the old raw save',async()
       addEventListener(_,cb){status=cb},
       getElementById(id){return id==='trialStart'?b:id==='trialQuotaText'?q:null}
     },localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
-    fetch:async(u,opts)=>{assert.equal(u.pathname,'/api/trial/status');assert.equal(opts.cache,'no-store');return Response.json({active:true,available:true,budget:1_000_000,remaining:634500})},
+    fetch:async(u,opts)=>{assert.equal(u.pathname,'/api/trial/status');assert.equal(opts.cache,'no-store');return Response.json({active:true,available:true,budget:2_000_000,remaining:1269000})},
   });
   runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
   await status();
@@ -111,11 +111,26 @@ test('完整外出请求能通过原先 110KB 的卡点，过大输入仍不花�
    assert.equal((await f.request('chat',{key,data:sample})).status,200);
  }
  assert.equal(f.calls(),3);
- const over={messages:[{role:'user',content:'旧'.repeat(180000)}]};
+ const over={messages:[{role:'user',content:'旧'.repeat(350000)}]};
  const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
  const response=await f.request('chat',{key,data:over});
  assert.equal(response.status,429);
  assert.match((await response.json()).message,/未扣额度/);
  assert.equal(f.calls(),3);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,before);
+});
+
+test('an existing pass keeps its usage and receives a larger personal ceiling; the pool stays independent',async()=>{
+ const f=fixture(),key=await f.claim();
+ const passId=f.db.prepare('select id from trial_passes').get().id;
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pre-upgrade',passId,1_000_000,0);
+ let status=await (await f.request('status',{key})).json();
+ assert.equal(status.remaining/status.budget,.5);
+ assert.equal((await f.request('chat',{key,data})).status,200);
+ f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pool','other-pass',28_999_900,0);
+ status=await (await f.request('status',{key})).json();
+ assert.equal(status.remaining,0);
+ assert.equal((await f.request('chat',{key,data})).status,429);
+ assert.equal(f.calls(),1);
 });
