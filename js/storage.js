@@ -111,12 +111,41 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 
 /* ============================================================ 存档 */
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
-function syncActionState(){
+function syncActionState(autosave=true){
   if(!state)return;
   if(typeof DestinyScenes!=='undefined')DestinyScenes.noteContacts(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
   if(typeof Game!=='undefined')schedulePalaceNotices();
+  if(autosave)queueActionAutosave();
+}
+let queuedActionState=null, actionAutosaveWarned=false;
+// 结算的一串同步更新只存一次；对话加载中和未确认步骤不覆盖自动档。
+function queueActionAutosave(){
+  const owner=state;
+  if(!owner||queuedActionState===owner)return;
+  queuedActionState=owner;
+  Promise.resolve().then(()=>{
+    if(queuedActionState!==owner)return;
+    queuedActionState=null;
+    if(state===owner&&typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
+  });
+}
+function saveActionProgress(){
+  if(!state?.protagonist||typeof phase==='undefined'||phase!=='FOCUS_SELECT')return false;
+  const checkpoint=typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
+  try{
+    const log=state.lastNode||(history.length&&history[history.length-1].log)||'';
+    const saved=JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:checkpoint});
+    localStorage.setItem(SV.cur,saved);
+    localStorage.setItem(SV.auto,saved);
+    actionAutosaveWarned=false;
+    return true;
+  }catch{
+    if(!actionAutosaveWarned&&typeof toast==='function')toast('自动存档失败，请手动备份',4200);
+    actionAutosaveWarned=true;
+    return false;
+  }
 }
 // 提醒已读单独保存在浏览器，不写入本旬游戏进度。
 function palaceNoticeStorageKey(s){
