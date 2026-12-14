@@ -1,11 +1,10 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=97`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=162`:null;
+  const plantArtFor=room=>Object.hasOwn(plantPoints,room)?`assets/rooms/panorama/${room}-perch.webp?v=162`:null;
   // 琴案、食盒、床榻均钉在画卷上，不跟着视口漂移。
   const bedPoints={suju:[.873,.677],qingling:[.879,.665],bisha:[.856,.644],xuanlu:[.863,.643],zhuwei:[.857,.644],zixiao:[.874,.651]};
-  // 朱蝶停在花枝边；每张长景都用原画坐标，而不是屏幕坐标。
-  const butterflyPoints={suju:[.575,.377],qingling:[.625,.370],bisha:[.622,.368],xuanlu:[.645,.270],zhuwei:[.617,.376],zixiao:[.600,.376]};
-  // 各住处的盆底分别锚在床旁墙脚，蝶影共用叶尖坐标。
+  // 各住处的盆底分别锚在床边，绘卷标记附着在盆栽上。
   const plantPoints={
     suju:[.754,.706,.106],qingling:[.647,.666,.107],bisha:[.746,.683,.105],
     xuanlu:[.689,.666,.109],zhuwei:[.659,.663,.106],zixiao:[.682,.674,.109]
@@ -18,21 +17,25 @@ const RoomPan=(()=>{
     const floor=h-(w/ratio)*(1-ground),x=w*atX-width*.44,y=floor-height*.975;
     return {x,y,width,floor,perchX:x+width*.78,perchY:y+height*.064};
   }
-  const layoutPoints={hsScroll:[.646,.545],hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
+  const layoutPoints={hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
     suju:{hsSkills:[.55,.652],hsMeal:[.537,.837],hsIntrigue:[.073,.70]},
-    qingling:{hsScroll:[.640,.545],hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
+    qingling:{hsSkills:[.505,.700],hsMeal:[.513,.856],hsIntrigue:[.075,.71]},
     bisha:{hsSkills:[.558,.641],hsMeal:[.560,.824],hsIntrigue:[.073,.71]},
     xuanlu:{hsSkills:[.534,.683],hsMeal:[.532,.846],hsIntrigue:[.073,.71]},
     zhuwei:{hsSkills:[.515,.671],hsMeal:[.487,.856],hsIntrigue:[.073,.71]},
-    zixiao:{hsScroll:[.692,.559],hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
+    zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
-    if(key==='hsButterfly'){
+    if(['hsButterfly','hsScroll','hsDressing'].includes(key)){
       const plant=projectPlant(room,canvasWidth,viewHeight,ratio);
-      if(plant)return {x:plant.perchX,y:plant.perchY};
+      if(!plant)return null;
+      const center=plant.x+plant.width*.44;
+      if(key==='hsScroll')return {x:center,y:plant.floor-plant.width*.88};
+      if(key==='hsDressing')return {x:center-canvasWidth*.062,y:plant.floor-canvasWidth*.38};
+      return {x:center+canvasWidth*.02,y:viewHeight-(canvasWidth/ratio)*.86};
     }
-    const point=key==='hsButterfly'?(butterflyPoints[room]||butterflyPoints.suju):key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
+    const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
     if(!point)return null;
     const [x,y]=point,paintHeight=canvasWidth/ratio;
     const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56)
@@ -57,6 +60,8 @@ const RoomPan=(()=>{
     plant.hidden=!p;
     picture.toggleAttribute('data-plant-ground-shadow',!!p);
     if(p){
+      const src=plantArtFor(room);
+      if(src&&plant.getAttribute('src')!==src)plant.setAttribute('src',src);
       plant.style.left=p.x+'px';
       plant.style.top=p.y+'px';
       plant.style.width=p.width+'px';
@@ -216,6 +221,6 @@ const RoomPan=(()=>{
     run.spot.style.removeProperty('opacity');
   }
   function resetView(){cancelGreeting();scrollTo(0,false)}
-  return {sync,main,art,panOffset,imageFor,projectPlant,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,greet,init};
+  return {plantArtFor,sync,main,art,panOffset,imageFor,projectPlant,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,greet,init};
 })();
 RoomPan.init();

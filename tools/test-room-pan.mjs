@@ -54,14 +54,12 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
   assert.ok(!/homePan(Prev|Next)/.test(html));
 });
 
-test('蝶影停在各长景的花枝旁，碧纱的落点在琴案右侧，按钮没有字牌',()=>{
+test('蝶影在屏风上方，按钮没有字牌',()=>{
   const project=run('RoomPan.projectProp');
-  const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
-  assert.ok(x>=900*.77&&x<=900*.80);
-  assert.ok(y>=844*.47&&y<=844*.52);
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     const p=project(room,'hsButterfly',900,390,844,1.11);
-    assert.ok(p.x>600&&p.x<750&&p.y>315&&p.y<450);
+    assert.ok(p.x>580&&p.x<750&&p.y>120&&p.y<230);
+    assert.ok(p.y+75<project(room,'hsDressing',900,390,844,1.11).y);
   }
   const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
   assert.match(html,/aria-label="迷糊蝶"/);
@@ -92,20 +90,18 @@ test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档�
   assert.equal(eligible({...backup,noticeRunId:'another-old'}),true);
 });
 
-test('紫绡的盆栽和蝶影共用叶尖坐标，多种屏幕尺寸下不漂移',()=>{
+test('紫绡的盆栽和绘卷贴合，多种屏幕尺寸下不漂移',()=>{
   const plant=run('RoomPan.projectPlant');
   const project=run('RoomPan.projectProp');
   for(const [canvas,w,h] of [[844,390,844],[640,320,568],[1260,700,800]]){
     const p=plant('zixiao',canvas,h,1.11);
-    const spot=project('zixiao','hsButterfly',canvas,w,h,1.11);
-    assert.equal(spot.x,p.perchX);
-    assert.equal(spot.y,p.perchY);
-    assert.ok(p.y<spot.y&&p.x<spot.x&&spot.x<p.x+p.width);
+    const spot=project('zixiao','hsScroll',canvas,w,h,1.11);
+    assert.equal(spot.x,p.x+p.width*.44);
+    assert.ok(p.y<spot.y&&spot.y<p.floor&&p.x<spot.x&&spot.x<p.x+p.width);
   }
   assert.equal(plant('未知',700,780,1.11),null);
-  assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=98/);
+  assert.match(source('sw.js').toString(),/-perch\.webp\?v=162/);
 });
-
 test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
   const project=run('RoomPan.projectProp');
   for(const [canvas,w,h] of [[940,390,844],[630,320,568]]){
@@ -115,37 +111,31 @@ test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
   }
 });
 
-test('青绫房补花，并把绘卷签放在蝶下、琴案右上方',()=>{
+test('六间房盆栽配色文件各异，绘卷落盆栽，梳妆仍在屏风',()=>{
   const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
-    const p=plant('qingling',canvas,h,1.11);
-    const butterfly=project('qingling','hsButterfly',canvas,w,h,1.11);
-    const scroll=project('qingling','hsScroll',canvas,w,h,1.11);
-    const skills=project('qingling','hsSkills',canvas,w,h,1.11);
-    assert.deepEqual([butterfly.x,butterfly.y],[p.perchX,p.perchY]);
-    assert.ok(scroll.y<skills.y&&scroll.x>skills.x);
-    assert.ok(Math.abs(scroll.x-butterfly.x)<canvas*.105);
-  }
-  assert.match(source('index.html').toString(),/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
-});
-
-test('六张房图都有花盆；每只蝴蝶都落在本房花枝上',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
+  const art=run('RoomPan.plantArtFor');
+  const rooms=['suju','qingling','zixiao','xuanlu','zhuwei','bisha'];
+  assert.equal(new Set(rooms.map(art)).size,6);
+  for(const room of rooms){
+    const path=art(room).split('?')[0]; assert.ok(source(path).length>1000,room);
     for(const [w,v,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
-      const p=plant(room,w,h,1.11),b=project(room,'hsButterfly',w,v,h,1.11);
+      const p=plant(room,w,h,1.11),s=project(room,'hsScroll',w,v,h,1.11),d=project(room,'hsDressing',w,v,h,1.11);
       assert.ok(p.width>0&&p.x>0&&p.x+p.width<w);
-      assert.deepEqual([b.x,b.y],[p.perchX,p.perchY]);
+      assert.equal(s.x,p.x+p.width*.44);
+      assert.ok(p.y<s.y&&s.y<p.floor);
+      assert.ok(d.y<s.y-55&&d.x<s.x);
     }
   }
+  const html=source('index.html').toString();
+  assert.match(html,/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
+  assert.match(html,/id="hsDressing"[^>]*onclick="Fitting.open\(\)"[^>]*><i><\/i><span>梳妆/);
 });
-
-test('紫绡花盆退到墙角，不压琴案，绘卷位置不变',()=>{
+test('紫绡花盆退到墙角，不压琴案，绘卷同盆栽锚定',()=>{
   const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
   const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
   assert.ok(p.x+p.width*.44>w*.67);
   assert.ok(p.floor>h*.66&&p.floor<h*.69);
   assert.ok(Math.abs(p.y+p.width*2*.975-p.floor)<1e-6);
   const scroll=project('zixiao','hsScroll',w,390,h,w/h);
-  assert.equal(scroll.x,w*.692);
+  assert.equal(scroll.x,p.x+p.width*.44);
 });

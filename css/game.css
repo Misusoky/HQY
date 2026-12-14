@@ -1990,3 +1990,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #fitting nav button{border-radius:9px}
 #fitting footer button{border-radius:10px}
 #fitting .fit-empty{font-size:13px;color:var(--ink-soft);padding:8px;margin:0}
+
+@font-face{font-family:"HQY Dressing Brush";src:url("../assets/fonts/room-dressing-brush.ttf?v=162") format("truetype");font-display:swap}
+#hotspots>#hsDressing>span{font-family:"HQY Dressing Brush","HQY Map Brush",var(--serif)}

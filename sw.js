@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-161';
+const VERSION = 'hqy-162';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -36,7 +36,7 @@ const ASSETS = [
   './assets/appearance/yuelan-skirt.webp',
   './assets/appearance/jiangxiu-skirt.webp',
   './assets/appearance/yanshui-skirt.webp',
-  './css/game.css?v=160',
+  './css/game.css?v=162',
   './assets/ui/menu-marks/flower.svg',
   './assets/ui/menu-marks/lantern.svg',
   './assets/ui/menu-marks/fan.svg',
@@ -54,14 +54,15 @@ const ASSETS = [
   './js/ui.js?v=156',
   './js/dev-numbers.js?v=150',
   './css/dev-numbers.css?v=145',
-  './js/room-pan.js?v=127',
-  './assets/rooms/panorama/begonia-perch.webp?v=98',
+  './js/room-pan.js?v=162',
+  ...['suju','qingling','zixiao','zhuwei','bisha','xuanlu'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
+  './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=161',
+  './js/butterfly.js?v=162',
   './js/butterfly-save-consent.js?v=151',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=161',
+  './docs/butterfly-manual.md?v=162',
   './js/butterfly-chronicle.js?v=144',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',
@@ -90,8 +91,8 @@ const ASSETS = [
   ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
   ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
   './assets/rooms/suju.jpg',
-  './assets/rooms/panorama/xuanlu-meal-table.webp?v=97',
-  ...['suju','qingling','zixiao','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=97'),
+  './assets/rooms/panorama/xuanlu-meal-table.webp?v=162',
+  ...['suju','qingling','zixiao','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=162'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',
