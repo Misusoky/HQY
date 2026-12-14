@@ -406,3 +406,12 @@ test('食盒只揭盖看、试探要不要送或有条件才送，都不能代�
     assert.equal(run('Game.proxyGiftAcceptance('+JSON.stringify(line)+')'),false);
   }
 });
+
+test('仅旁人收下而字段误写 gifted 不扣物、不奖原对象，不重发物品请求',async()=>{
+  const {run,reply}=fixture();
+  await reply({itemOutcome:'gifted',scene:{who:'王贵妃',parts:[{type:'say',who:'王贵妃',text:'本宫收下了。'}]},
+    statePatch:{'relationships.谢美人.value':80}},"Game.giftItem(0,'这幅字送给你。')");
+  assert.equal(run('state.inventory[0]===original&&original.count===1'),true);
+  assert.equal(run("relNumOf('谢美人')"),30);
+  assert.equal(run('requests.length'),1);
+});

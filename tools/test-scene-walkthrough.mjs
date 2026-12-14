@@ -27,11 +27,11 @@ function fixture(){
     phase='EVENT_CHOICE';
     const reqs=[],messages=[];
     Game.quoteBubble=()=>{};Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
-    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.sceneContextBlock=()=>'';
+    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};
     Game.bubble=(who,_,text)=>{messages.push({who,text})};
     UI.markHtml=t=>t; UI.renderTurnCard=()=>{}; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
     settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
-    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.sequence?.shift()||globalThis.reply));};
     const say=(text,name='赵更衣')=>sceneCtx.lines.push({who:'npc',name,text});
   `);
   async function waitForReply(){
@@ -134,4 +134,59 @@ test('门槛收尾不能把尚未演出的取物变成实收，不能让门外�
   assert.equal(b.run('state.inventory.length'),0);
   assert.equal(b.run("messages.some(m=>/取了绣样|给我过目|得到旧绣样/.test(m.text))"),false);
   assert.match(b.run("document.querySelector('#chatOpts').innerHTML"),/继续/);
+});
+
+const speech=(text,who='赵更衣')=>({type:'say',who,text});
+const response=(...parts)=>({narrative:'',scene:{state:'ongoing',who:parts[0].who,parts}});
+test('换词重问与只许诺不动作共用一次纠正，先前的草稿不演也不记账',async()=>{
+  for(const [old,choice,echo,action] of [
+    ['这封信要交给何人？','交给沈美人。','要把这封信交给谁呢？','把信当面递给沈美人。'],
+    ['我这就去取名册。','现在拿给我看。','我马上去取名册。','将名册摊在案上。'],
+    ['你愿意替我作证吗？','不愿意。','你愿意替我作证吗？','收起状纸，退开一步。']
+  ]){
+    const b=fixture();
+    b.run(`say(${JSON.stringify(old)});globalThis.sequence=[${JSON.stringify(response(speech(echo)))}]`);
+    await b.turn(choice,response({who:'赵更衣',type:'act',text:action}));
+    assert.equal(b.run('reqs.length'),2);
+    assert.equal(b.run('reqs[1].opts.noRetry'),true);
+    assert.equal(b.run('sceneCtx.lines.length'),3);
+    assert.ok(b.run('sceneCtx.lines.at(-1).text').includes(action.slice(0,-1)));
+    assert.equal(b.run('state.pending?.length||0'),0);
+    assert.doesNotMatch(b.run("reqs[0].opts.messages.map(m=>m.content).join('')"),/给两项|恰好两项|两项接话/);
+  }
+});
+test('再次重问或擅自收场不递归，误标 resolve 的有效回答不丢失',async()=>{
+  for(const [text,count] of [['先放哪一封？',2],['家书已经放好了。',1]]){
+    const b=fixture();
+    b.run("say('先放哪一封？')");
+    await b.turn('先放家书。',{scene:{state:'resolve',parts:[speech(text)]}});
+    assert.equal(b.run('reqs.length'),count);
+    assert.equal(b.run('sceneCtx.lines.length'),3);
+    assert.equal(b.run('phase'),'EVENT_CHOICE');
+  }
+});
+test('玩家有意重聊、帝设和早先旧档原话都保留，候选不回灌',async()=>{
+  const b=fixture();
+  b.run(`state.world.emperor.persona='只爱闲谈花木';sceneCtx.who='皇帝';sceneCtx.cast=['皇帝'];
+    sceneCtx.offered=['假候选'];
+    say('你最喜欢哪种花？','皇帝');Game.recordLine('me','梅花。');
+    for(let i=0;i<32;i++)Game.recordLine('narr','风过');
+    say('你最喜欢哪种花？','皇帝')`);
+  await b.turn('再问一遍吧，我想继续聊花。',response(speech('你最喜欢哪种花？','皇帝')));
+  assert.equal(b.run('reqs.length'),1);
+  const prompt=b.run("reqs[0].opts.messages.map(m=>m.content).join('')");
+  assert.match(prompt,/只爱闲谈花木/);
+  assert.match(prompt,/皇帝","你最喜欢哪种花？","梅花。/);
+  assert.doesNotMatch(prompt,/假候选/);
+});
+test('旁人单独补证不换对象，明确转向并获答才换，不呈现主控代答',async()=>{
+  const b=fixture();
+  b.run("sceneCtx.cast.push('沈美人')");
+  await b.turn('你们看见了什么？',response(speech('我只听说过，没有见过。','沈美人'),speech('我同意。','主控')));
+  assert.equal(b.run('sceneCtx.who'),'赵更衣');
+  assert.equal(b.run('sceneCtx.lines.at(-1).name'),'沈美人');
+  assert.doesNotMatch(b.run('JSON.stringify(sceneCtx.lines)'),/我同意/);
+  await b.turn('（转向沈美人）你从谁那里听说的？',response(speech('是我说的。'),speech('就是她。','沈美人')));
+  assert.equal(b.run('sceneCtx.who'),'沈美人');
+  assert.equal(b.run('reqs.length'),2);
 });

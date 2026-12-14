@@ -74,3 +74,12 @@ test('旧回包的场景文本字段共用转换规则，保留缺省和空值',
   assert.deepEqual({...scene},{who:'["甲","乙"]',when:'0',where:'{"宫":"西"}',line:'false'});
   assert.deepEqual({...parseScene({line:null,where:''})},{line:null,where:''});
 });
+
+test('普通接话的截断、空白与内容纠偏共用一次额外请求',async()=>{
+  const {call,calls}=fixture([{content:'{',finish:'length'},{content:' ',finish:'stop'},
+    {content:'{"narrative":"不应取第三次"}',finish:'stop'}]);
+  const sceneBudget={retried:false};
+  await assert.rejects(call('',{messages:[{role:'user',content:'继续'}],sceneBudget}),e=>e.empty);
+  assert.equal(calls.length,2);
+  assert.equal(sceneBudget.retried,true);
+});

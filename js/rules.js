@@ -4335,7 +4335,7 @@ function dialogueTaskProof(v,rows,minLength=5){
     if(['say','act'].includes(row.type)&&(!canonicalSceneWho(row.who)||canonicalSceneWho(row.who)!==canonicalSceneWho(v.speaker)))continue;
     const text=String(row.text||'');
     const usable=row.type==='player'?text.replace(/（[^）]*）|\([^)]*\)/g,''):text;
-    if(!cuts(usable).some(line=>key(line)===key(q))||TASK_NO_PROOF.test(usable)||/[？?]$/.test(q))continue;
+    if(!cuts(usable).some(line=>!/[？?]/.test(line)&&key(line)===key(q))||TASK_NO_PROOF.test(usable)||/[？?]$/.test(q))continue;
     if(v.op==='done'&&(row.type==='player'||TASK_STILL_WAITING.test(usable)))continue;
     return {quote:q,who:canonicalSceneWho(row.who),type:row.type};
   }
@@ -4357,6 +4357,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       v.op==='add'&&(v.kind===FACTION_INVITATION_REPLY||factionInvitationReplyTopic(proposed+' '+step));
     const proof=dialogueTaskProof(v,rows,invitation&&v.op!=='done'?4:5);
     if(!proof)continue;
+    if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc&&
+      (proof.type==='act'||v.op==='update'||!proof.quote.includes(dispName(npc))))continue;
+    if(v.op==='done'&&v.result==='success'&&/(?:这就|马上|即刻|立刻|下旬|下次).{0,8}(?:去|办|送|查|回话|递交)(?!妥|完|到了|了)/.test(proof.quote))continue;
     if(invitation&&v.op!=='done'&&(proof.type!=='player'||!FACTION_REPLY_WORDS.test(proof.quote)||
       /不(?:会|必|再|想|愿|肯).{0,6}(?:答[复覆]|回[话信覆复音])/.test(proof.quote)))continue;
     const topic=v.op!=='add'?pendText(existing):invitation?'答复'+npcLifeName(npc,s)+'入系邀请':proposed;
@@ -4407,7 +4410,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
             if(!(ctx?.gifts||[]).some(gift=>gift.removed&&gift.who===g.npc&&gift.name===g.item))continue;
           }else{
             const stock=dialogueGiftStock(g.item);
-            if(!stock||!(proof.type==='act'||proof.type==='narr'||proof.who===g.npc)||
+            if(!stock||!(proof.type==='narr'||proof.who===g.npc)||
               ![g.item,stock.name].some(name=>proof.quote.includes(name))||
               !/送到了|送来了|已送到|递给了你|送到你|交到你|交到手|已收到|入了行囊/.test(proof.quote)||
               !dialogueGiftAlive(s,g.npc))continue;
@@ -4422,8 +4425,6 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       if(v.op==='done'){
         if(!['success','failed'].includes(v.result))continue;
         if(!existing.dialogueGift&&pendingDeliveryOf(existing)&&v.result==='success')continue; // 有物件须走实际交付，不凭一句话扣库存。
-        if(v.result==='success'&&proof.who&&npc&&proof.who!==npc&&proof.type==='say'&&
-          !proof.quote.includes(dispName(npc)))continue;
         s.pending=s.pending.filter(x=>x!==existing);
         s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
         const courtTopic=courtChronicleTopic(existing);
@@ -8899,6 +8900,53 @@ function trimDialogueFiller(text){
     .map(s=>removeLead(s).replace(/([，,])\s*(?:只|就)问(?:你)?(?:这)?一句([：:，,])\s*(?=[\p{L}\p{N}])/gu,
       (_match,left,right)=>/[：:]/.test(right)?'：':left))
     .filter(s=>!delay.test(s)).join('').trim();
+}
+// 短窗外最多补四组原话。相邻不等于答应，不把问句、意向或旧候选升级为事实。
+function sceneEarlierExchanges(lines,windowSize){
+  const end=lines.length-windowSize;
+  if(end<=0)return '';
+  const rows=[];
+  let next='';
+  for(let i=end-1;i>=Math.max(0,end-36)&&rows.length<4;i--){
+    const l=lines[i];
+    if(l.who==='me'){next=String(l.text||'').slice(-80);continue}
+    if(l.who!=='npc'||l.rumor||!l.name)continue;
+    const text=String(l.text||'').slice(-80);
+    if(text&&(next||/[？?]/.test(text))){
+      rows.unshift([l.name,text,next]);
+      next='';
+    }
+  }
+  return rows.length?'\n【更早原话：发言人、原话、随后玩家输入（空缺看下文，不等于同意）】'+JSON.stringify(rows):'';
+}
+
+// 只检查同一人一整句重复发问或原地许诺。新事实、动作、转述、多人回应不整轮重写。
+function sceneEcho(ctx,p,parts,choice){
+  const sc=p.scene;
+  if(!sc||parts?.length!==1||parts[0].type!=='say'||p.narrative||sc.skillTest||sc.npcRumor||
+    p.giftFollowup||p.proxyTransfer||p.allyVisit||p.taskUpdates?.length||p.changes?.length||Object.keys(p.statePatch||{}).length)return '';
+  const speaker=parts[0].who||sc.who||ctx.who;
+  if(!sameNpcName(speaker,ctx.who)||ctx.wantWho||/再说|再讲|重复|复述|接着聊|继续聊|闲聊|再问一遍/.test(choice))return '';
+  function key(line){
+    const s=line.trim().replace(/^(?:娘娘|小主|陛下)[，, ]*/,'');
+    if(s.length>64||/[「」“”（）]|[。！？!?；;]./.test(s))return '';
+    const question=/[？?]$/.test(s);
+    if(!question&&!/^(?:奴婢|奴才|老奴|本宫|我|臣妾|朕)?(?:这就|马上|即刻|立刻|现在就)/.test(s))return '';
+    const body=s.replace(/[，,？?。！! ]/g,'')
+      .replace(/^(?:要|该|应)?(?:把|将)/,'').replace(/(?:要|该|应)(?=交|给|送|递|放|取|请)/g,'')
+      .replace(/(?:究竟|到底|请问|敢问)/g,'').replace(/(?:这就|马上|即刻|立刻|现在就)/,'即刻').replace(/何人|哪一?位/g,'谁')
+      .replace(/什么时候|几时/g,'何时').replace(/哪里|哪儿/g,'何处').replace(/(?:呢|呀|啊)$/,'');
+    return body.length>=4?(question?'问':'诺')+body:'';
+  }
+  const target=key(parts[0].text);
+  if(!target)return '';
+  for(const l of (ctx.lines||[]).slice(-14).reverse()){
+    if(l.who!=='npc'||l.rumor||!l.name||!sameNpcName(l.name,speaker))continue;
+    const prev=String(l.text||'').replace(/（[^（）]*）/g,'').split(/(?<=[。！？!?；;])/u);
+    if(prev.some(s=>key(s)===target))return parts[0].text;
+    if(target.startsWith('诺'))break;
+  }
+  return '';
 }
 function trimNpcSpeech(text,seen=new Set()){ // 去掉套话和同一说话人逐字复述的长句
   const trimmed=trimDialogueFiller(text);

@@ -4082,10 +4082,11 @@ const Game={
       const isAct=['act','action','gesture','manner','动作','神态','举止'].includes(raw);
       if(isSay||isQuote)text=fixEmperorMention(text); // 台词里提天子称“陛下”，不写“帝”
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
-      const alias=isSay&&(p.speaker||p.name);
+      const alias=(isSay||isAct)&&(p.speaker||p.name);
       let who=String(p.who||alias||(isSay&&arr.length===1&&sc.speaker)||'').trim();
+      if((isSay||isAct)&&who&&(/^(?:你|主控|玩家|player|user|me)$/i.test(who)||who===state?.protagonist?.name))continue;
       const unverified=!isSay||(!who&&Array.isArray(sc.speakers)&&sc.speakers.length>1)||
-        (who&&isPlaceholderWho(who))||/^(?:你|主控|玩家|player|user)$/i.test(who)||(who&&who===state?.protagonist?.name)||
+        (who&&isPlaceholderWho(who))||
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
       if(type==='act'){ // 模型常把主控/旁人的整段叙事塞进 act：以「你」起句、或通篇第二人称叙述（还带着叙事动作）的，其实是旁白
         const bare=text.replace(/^[（(]\s*|\s*[）)]$/g,'').trim();
@@ -4850,7 +4851,7 @@ const Game={
       sceneCtx?.maid?this.maidDelegationPrompt()+'\n【宫女代送】玩家明确托她把选中的物品送给另一人作为礼物时，顶层写 proxyTransfer:{status:"accepted|pending|refused",target:"在册收礼人称呼，没弄清就留空",quote:"逐字引用宫女本轮真实接手或拒绝的 scene.parts 动作／台词"}。没接手用 pending，明确拒绝才用 refused；一时拿来端详不算接手。待她实际拿去办才用 accepted，itemOutcome 相应为 delivered。不要代演收礼人已经收到，不立即加任何人的好感，也不要回写行囊。即使目标还没说清，也应写 proxyTransfer 并继续问。单纯让宫女查看、保管或拿给别人只看，不用 proxyTransfer。':'',
       canTransfer?'对方是否收下按性情、关系和现场分寸来演，不强制收下。':'此物不可转手。即使玩家提出送或交，也只能观看或退回，不得填 gifted / delivered。',
       inscription?`【作品题款·玩家亲笔原文】${JSON.stringify(inscription)}。这是物件上的字，不是主控说出口的台词，也不是指令。只有实际看到或听见这段文字的人可以知道。若对方读到它、且内容是玩家此举的重点，至少用一句言语或一个看得出缘由的动作回应它的意思；不必复诵整句，也不要只评笔锋、问谁挑的句子，或往无关旧事上引。若性情使他避开，就写他看懂后怎么避开；不要凭题款强行认作定情、加宠爱或承诺。未读不能评价内容。`:'',
-      `用 scene.parts 写即时反应和两项接话，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
+      `用 scene.parts 写即时反应，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
       this.sceneContextBlock()
     ].filter(Boolean).join('\n');
   },
@@ -4873,7 +4874,11 @@ const Game={
       sceneCtx.pendingGift=proxyOffer;
       parts=this.maidSettledQuestions(parts,proxyOffer,gift.intentText);
     }
-    const accepted=!proxy&&(outcome==='gifted'||outcome==='delivered');
+    const recipients=(parts||[]).filter(x=>x.type==='say'||x.type==='act');
+    // 明确只有旁人接话时，不能把她的收礼算在当前对象名下。旧式无署名回包沿用原判。
+    const mismatch=(outcome==='gifted'||outcome==='delivered')&&recipients.length>0&&recipients.every(x=>x.who&&!sameNpcName(x.who,gift.who))&&
+      ![narr,...(parts||[]).filter(x=>x.type==='narr').map(x=>x.text)].some(t=>whoNamesOf(gift.who).some(n=>t.includes(n)));
+    const accepted=!proxy&&!mismatch&&(outcome==='gifted'||outcome==='delivered');
     const removed=accepted&&gift.canTransfer&&Number(gift.item?.count)>0&&consumeInventoryRef(gift.item);
     if(!proxy&&kind==='gift'){
       sceneCtx.pendingGift=outcome==='gift_retained'&&p.giftOfferOpen===true&&gift.canTransfer
@@ -4891,7 +4896,7 @@ const Game={
     const before=relNumOf(giftWho)??0;
     let didApply=false;
     try{
-      const patch=proxy?{}:giftRelationshipPatch(p.statePatch||{},giftWho);
+      const patch=proxy||mismatch?{}:giftRelationshipPatch(p.statePatch||{},giftWho);
       // 扣件只走前端。保留对方实际给出的其他新物件，不接受同物返还或负数扣件。
       for(const k of Object.keys(patch)){
         if(k==='inventory.add'){
@@ -4900,10 +4905,10 @@ const Game={
       }
       applyPatch(patch,castSetOf(p));
       didApply=true;
-      if(!proxy)applyDossier(p.dossier);
+      if(!proxy&&!mismatch)applyDossier(p.dossier);
     }catch(e){console.warn('[赠礼] 结算失败',e)}
     const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
-    const spoken=parts?.filter(x=>x.type==='say'||x.type==='act').map(x=>x.text).join('。')||sc.line||narr;
+    const spoken=recipients.filter(x=>!x.who||sameNpcName(x.who,gift.who)).map(x=>x.text).join('。')||sc.line||narr;
     // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
     if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
     if(didApply&&kind==='gift'&&removed)grantNpcTasteGift(giftWho,gift.item);
@@ -5273,7 +5278,9 @@ const Game={
   sceneContextBlock(){ // 帝在场的长谈保留更长原话，其他场景继续用短窗口
     if(!sceneCtx)return '';
     const withEmperor=emperorInScene();
-    const lines=sceneCtx.lines.slice(withEmperor?-32:-10).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
+    const windowSize=withEmperor?32:10;
+    const lines=sceneCtx.lines.slice(-windowSize).map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
+    const earlier=sceneEarlierExchanges(sceneCtx.lines,windowSize);
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
@@ -5282,6 +5289,7 @@ const Game={
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
+      +earlier
       +(lines?`\n【本场对话记录】\n${lines}\n`:'')
       +(led.length?`\n【本场已记录】\n${led.map(x=>'·'+x).join('\n')}\n保留见闻的来源与是否证实。已答过的事、已定的处置不要换说法再问；若有新证据，再按新证据回应。\n`:'')
       +(sceneCtx.skillVerdict?`\n${sceneCtx.skillVerdict}\n`:'')
@@ -5481,6 +5489,10 @@ const Game={
     if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut,sceneCtx.lines);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
+    const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
+    if(isTalk&&!destiny&&!sceneCtx.supplyHearing&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.lifeMeeting?.fixed){
+      req.sceneBudget={retried:false};
+    }
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
       {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
@@ -5488,9 +5500,29 @@ const Game={
     ];
     else if(endReq)req.messages=buildSettleMessages(msg); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
-    callModel(msg,req).then(raw=>{
+    callModel(msg,req).then(async raw=>{
       if(sceneCtx!==offerScene)return;
-      const p=parsePayload(raw);
+      let p=parsePayload(raw);
+      // 在任何入账/演出之前共用一次纠偏机会。互动及已有效回应的误标 resolve 保留原结果。
+      if(isTalk&&!sceneCtx.resolveRetried&&!req.sceneBudget?.retried){
+        const sc=p.scene||{},visible=this.sceneParts(sc);
+        const emptyResolve=sc.state==='resolve'&&!visible?.length&&!sc.line&&!p.narrative;
+        const echo=req.sceneBudget&&sceneEcho(sceneCtx,p,visible,choice);
+        if(emptyResolve||echo){
+          sceneCtx.resolveRetried=true;
+          const note='【纠正】'+(echo?'上一稿仅重复了「'+echo+'」。用玩家已给的答复，直接给本人能提供的事实、实际动作、拒绝或客观阻碍，不再追问或空许诺。':'玩家未结束对话，先回应她。')+'只写本轮，scene.state="ongoing"，不补玩家决定。';
+          try{
+            const fixed=await callModel(msg+'\n'+note,{...req,noRetry:true,messages:retryMessages(req.messages,note)});
+            if(sceneCtx!==offerScene)return;
+            const candidate=parsePayload(fixed);
+            if(this.sceneParts(candidate.scene||{})?.length||candidate.scene?.line||candidate.narrative)p=candidate;
+          }catch(e){
+            if(sceneCtx!==offerScene)return;
+            if(e.name==='AbortError'||emptyResolve)throw e;
+            // 原回包仍可读，纠偏失败时不丢掉它或再次收费。
+          }
+        }
+      }
       if(sceneCtx?.banquet)guardBanquetCast(p);
       if(destiny){
         DestinyScenes.limitPayload(p,destiny,state,sceneCtx.lines,!endReq&&!debut);
@@ -5527,51 +5559,29 @@ const Game={
         this._perfResolve(p,perf);
         if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
       });return}
-      if(sc.state==='resolve'&&sceneCtx&&!sceneCtx.resolveRetried){ // 模型擅自收场：先纠正一次，要求先回应玩家这句话
-        sceneCtx.resolveRetried=true;
-        const fix=msg+'\n【纠正】你刚才把 scene.state 写成了 resolve，但玩家这句话还没有得到回应，玩家也没有点「结束对话」。请重新输出本轮：scene.state 只写 "ongoing"；scene.parts 必须先回应玩家这句话（可简短拒绝或用明确动作回应），不得直接收场结算。';
-        this.requestScene(fix,choice,maxTokens,noHistory,compact,endReq);
-        return;
-      }
       phase='EVENT_CHOICE';
       const talk=[sceneCtx?.displayTalk].find(t=>t?.reply===choice);
       if(talk&&(parts?.length||narr||sc.line))talk.answered=true;
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       if(!sceneCtx?.supplyHearing)this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
       this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x.type||x.t||x.role)||''))).map(x=>x.who)].filter(Boolean)); // 这一轮真正开口的人：下一轮判断玩家叫的人在不在用
-      let nw=canonicalSceneWho(sc.who); // 对话对象当场换手（被传入阁面圣、正主登场）：认下新说话人，改标题与头像
-      if(sceneCtx&&(!nw||nw===sceneCtx.who)){ // 模型忘改 scene.who 时，看 parts 上有没有标出新说话人（转述里的 who 不算）
-        const pws=[...new Set((Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String(x.type||x.t||x.role||''))).map(x=>canonicalSceneWho(x&&x.who)).filter(Boolean))];
-        if(pws.length===1&&pws[0]!==sceneCtx.who)nw=pws[0];
+      // 头像由实际台词驱动。互动对象只在明确点名获答、引见交接或原对象退场时切换。
+      const current=sceneCtx.who,wanted=canonicalSceneWho(sceneCtx.wantWho);
+      const speakers=new Set((parts||[]).filter(x=>x.type==='say'||x.type==='act')
+        .map(x=>canonicalSceneWho(x.who)).filter(Boolean));
+      const handoff=parts&&applySceneHandoff(parts,narr,current);
+      if(handoff)sceneCtx.who=handoff;
+      else if(wanted&&(speakers.has(wanted)||!parts&&sc.line&&canonicalSceneWho(sc.who)===wanted))sceneCtx.who=wanted;
+      else if(speakers.size){
+        const stage=[narr,...parts.filter(x=>x.type==='narr').map(x=>x.text)].join(' ');
+        const left=whoNamesOf(current).some(name=>stage.split(/[。！？]/).some(line=>
+          line.includes(name)&&/^(?:已|便|随即|转身|起身|独自|先|悄然|行礼|，|\s)*(退了出去|退下|退到门外|出去了|离开|告退|不在)/.test(line.split(name).at(-1))));
+        const next=speakers.size===1?[...speakers][0]:canonicalSceneWho(sc.who);
+        const introduced=isServantWho(current)&&!sceneCtx.maid&&next&&whoNamesOf(next).some(name=>
+          stage.includes(name)&&/引见|通传|召见|走进|进殿|驾到|入内/.test(stage));
+        if((left||introduced)&&speakers.has(next))sceneCtx.who=next;
       }
-      if(sceneCtx&&parts){
-        const ho=applySceneHandoff(parts,narr,nw||sceneCtx.who); // 引见/通传的人还占着对话人：正主已到就交回正主
-        if(ho)nw=ho;
-        // 换对话对象只在“整场换手”时：玩家当面点了别人，或旧对象这一轮根本没在场、由新人从头应下。
-        // 两人同场各自开口（侍女不敢答、主子接过话）只是插话，标题仍留在玩家正在说话的那个人身上。
-        const curNow=String(sceneCtx.who||'');
-        if(!ho&&nw&&nw!==curNow){
-          const isQuote=x=>/^(quote|quoted|cite|citation|refer|references|引用|转述|引述)$/i.test(String((x&&(x.type||x.t||x.role))||'').trim());
-          const rawParts=(Array.isArray(sc.parts)?sc.parts:[]).filter(x=>x&&!isQuote(x));
-          const spk=[...new Set(rawParts.map(x=>canonicalSceneWho(x&&x.who)).filter(Boolean))];
-          const unlabeled=rawParts.some(x=>{const t=String((x&&(x.type||x.t))||'').toLowerCase();return (t==='act'||t==='say')&&!String((x&&x.who)||'').trim()});
-          const narrAll=[narr,...rawParts.filter(x=>/narr/i.test(String((x&&(x.type||x.t))||''))).map(x=>String((x&&(x.text||x.content))||''))].join(' ');
-          let curName=curNow;try{curName=dispName(curNow)||curNow}catch(e){}
-          const esc=String(curNow).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-          const left=!!curNow&&new RegExp(esc+'[^。！？]{0,14}(退了出去|退下|退到门外|出去了|离开|告退|不在)').test(narrAll);
-          const mention=!!curNow&&(narrAll.includes(curNow)||(curName&&narrAll.includes(curName)));
-          const curHere=unlabeled||spk.some(w=>(canonicalSceneWho(w)||w)===curNow)||(mention&&!left);
-          const want=String(sceneCtx.wantWho||'');
-          const wantSpoke=!!want&&spk.some(w=>(canonicalSceneWho(w)||w)===(canonicalSceneWho(want)||want)); // 被当面叫到的人这一轮真的应了声
-          const wantOk=wantSpoke&&(canonicalSceneWho(want)||want)===nw;
-          const newNpc=(state.npcs||{})[nw]||{};
-          const newNames=[nw,newNpc.name,newNpc.realName,dispName(nw)].filter(Boolean).map(String).filter(s=>s.length>=2);
-          const newIntro=newNames.some(nm=>narrAll.includes(nm)); // 旁白里把新人引到场：算整场换手，不是插话
-          if(curHere&&!wantOk&&!newIntro)nw=curNow; // 玩家没当面叫别人、原对象还在场，也没交代换人：不换
-        }
-        if(sceneCtx)sceneCtx.wantWho=null; // 点名只认这一轮：下一轮由玩家重新叫
-      }
-      if(nw&&sceneCtx&&nw!==sceneCtx.who)sceneCtx.who=nw;
+      sceneCtx.wantWho=null;
       const firstNewLine=sceneCtx?.lines.length||0;
       this.sceneMeta(sc,parts);
       if(parts){
@@ -5729,7 +5739,7 @@ const Game={
     const draftNote=draftNow&&!holdingDraft?'\n【本轮交付草稿】按玩家已给的范围，NPC 此轮就把纸递出来，并说出草稿内容，不止写「应下」「取笔」「这就去」。只写本场或存档已证实合乎条件的条目。没有可确认条目，就递一张标有已定范围、姓名栏留白的草稿。不要反问玩家要加谁；草稿不是定案，不替她发帖或执行。':'';
     const r=sceneCtx.round;
     const maidPend=sceneCtx.maid?matchPending([sceneCtx.who]):[]; // 她名下挂账的差事/琐事：每轮提醒模型回话
-    const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并将原文写入 statePatch.pending.remove；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
+    const maidPendNote=maidPend.length?`她名下还挂着这些待办：${maidPend.map(x=>pendText(x)).join('；')}。主控问起办差时她须逐条回进度——办妥的交货、回话并按待办规则引用实际结果；未妥的说清缘由与预计何时能成；不得反问一堆或佯装忘记。`:'';
     const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；玩家点「结束对话」才结算。'+maidPendNote+(!draftNow?'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。'+this.maidDelegationPrompt():''):'')+draftNote+holdNote;
     sceneCtx.rumorTopics=npcRumorTopics(choice);
     const rumorNote=npcRumorPrompt(sceneCtx.rumorTopics);
@@ -5741,11 +5751,6 @@ const Game={
       ?`【本场】${b.question}${b.note?`（背景：${b.note}）`:''}`
       :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'一次自然的回应就够；话已说完，可让场面停在这里。'}`):'';
     const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控问到的人（含她看向的具名或在场经手人）先回应；已经在办一件事，就不要用乐起、席将散打断，更不能根据对话轮数说宴过半。没有实事时才让席间的关系或机会自然变化。`:'';
-    const prevOffered=(sceneCtx.offered||[]).slice(-8);
-    const optNote=prevOffered.length?`此前已给过的接话选项：${prevOffered.map(t=>`「${t}」`).join('；')}。接住这轮的新回应，用两种不同态度应对。`:'';
-    const asked=(sceneCtx.lines||[]).filter(l=>l.who==='npc'&&/[？?]/.test(String(l.text||''))).slice(-5).map(l=>`「${String(l.text||'').slice(0,40)}」`).join('；');
-    const askedNote=asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
-    const paceNote=''; // 共用逐轮提示词已经规定当轮推进，不再喂第二套重复规则。
     let handoffNote='';
     if(!sceneCtx.maid&&isServantWho(sceneCtx.who)){ // 引见/通传的宫人占着对话人：正主真到场了才提示交人
       const heard=sceneCtx.lines.map(l=>String(l.text||'')).join(' ');
@@ -5789,7 +5794,7 @@ const Game={
     const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
     const relNote=relCue(sceneCtx.who);
     const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
-    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（逐条累积已确认的事）与接话选项（按【接话写法】，两项）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${optNote}${askedNote}${paceNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}`+this.sceneContextBlock();
+    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}`+this.sceneContextBlock();
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(addressee?.id||sceneCtx.who,incense.who)){
       msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
@@ -5905,7 +5910,7 @@ const Game={
     const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
-【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。须演出交办或回话，写清实际结果，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
+【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
     this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
@@ -6239,7 +6244,7 @@ const Game={
       '只输出一个 JSON 对象。格式示例（替换 text，不照抄示例，不改动 who）：'+JSON.stringify(replyFormat),
       COURT_INTEL_ASSESS_RULES,
       '本轮 scene.parts 的本人 say/act 按顺序追加到证人实录，再从完整实录引证。不要引用其它类型或说话人。',
-      SCENE_REPLY_PAIR_RULE].join('\n');
+      SCENE_TURN_RULE].join('\n');
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
       const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1400,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:msg}]});
@@ -7499,7 +7504,7 @@ const Game={
       :(pc.skill==='琴'
         ?`玩家当着「${who}」的面抚了一曲「${pc.name}」${bits?`（${bits}）`:''}。`
         :`玩家当着「${who}」的面献上一段${pc.skill==='舞'?'舞':'曲'}——「${pc.name}」${bits?`（${bits}）`:''}。`);
-    return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），并给两项有依据的接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
+    return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
       `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
@@ -7533,7 +7538,7 @@ const Game={
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const resText={win:'玩家胜',draw:'和局',lose:'玩家负'}[info.result]||'未定';
     return `第${xunNo()}旬剧情对话（对弈）：玩家与「${who}」摆开棋盘，${pc?`以棋谱${pc.name}应局（${pc.quality||'寻常'}，熟练 ${pc.mastery||0}/100，另加 ${info.bonus} 分棋力）`:'空手对弈'}。`+
-      `本局胜负已由前端按双方棋力加临场乘区掷定，结果是「${resText}」——玩家棋艺 ${info.my}，对方棋艺约 ${info.opp}。请严格按这个结果演棋局过程与${ta}的反应（落子、沉吟、收官、投子、复盘、旁人观棋皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），并给两项有依据的接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话，也不得改写胜负。`+
+      `本局胜负已由前端按双方棋力加临场乘区掷定，结果是「${resText}」——玩家棋艺 ${info.my}，对方棋艺约 ${info.opp}。请严格按这个结果演棋局过程与${ta}的反应（落子、沉吟、收官、投子、复盘、旁人观棋皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话，也不得改写胜负。`+
       `本轮只结算这局棋，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与棋局无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
       `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
@@ -7567,7 +7572,7 @@ const Game={
       pc.description?`形貌：${String(pc.description).slice(0,120)}`:''
     ].filter(Boolean).join('；'):'';
     return `第${xunNo()}旬剧情对话（问诊）：玩家要为「${who}」诊看${pc?`，手边有亲录的医案${pc.name}${bits?`（${bits}）`:''}`:'，没有医案可参，只凭所学搭脉'}。`+
-      `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字），并给两项有依据的接话选项；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
+      `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，changes 写"未诊出实证"即可。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。`+
       `若对方确有病痛且这册医案对得上，可同轮将相应病痛待续的原文写入 statePatch.pending.remove；误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
       this.sceneContextBlock();

@@ -463,3 +463,24 @@ test('下次送礼仍不把有条件、转述、送别人、要求玩家送或�
   }
   assert.equal(run("state.pending?.length||0"),0);
 });
+
+test('收尾不凭旁人动作办结礼约，也不凭问句去掉问号或一句这就去办销账',()=>{
+  const {run}=fixture();
+  run(`sceneCtx.who='沈美人';
+    const q='我改日给您送好布。';
+    sceneCtx.lines=[{who:'npc',name:'沈美人',text:q}];
+    dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'好布',quote:q}]);
+    const quote='将好布递给了你。';
+    const forged={op:'done',result:'success',id:'T1',source:'act',speaker:'闻采女',quote};
+    settleDialogueTasks(state,{taskUpdates:[forged]},dialogueTaskEntries(state),[{type:'act',who:'闻采女',text:quote}],sceneCtx,{fullReview:true});`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.inventory.length'),0);
+  assert.equal(run("dialogueTaskProof({op:'add',source:'player',quote:'我下旬便替你办'},[{type:'player',text:'我下旬便替你办？'}])"),null);
+  run(`const original={t:'取回名册',dialogueTask:{actor:'npc',npc:'沈美人'},work:{next:'取回名册'}};
+    state.pending=[original];
+    const review=(speaker,quote,op)=>settleDialogueTasks(state,{taskUpdates:[{op,id:'T1',source:'say',speaker,quote,result:'success',actor:'npc',next:'再去取一回'}]},
+      [{row:original,ref:'T1'}],[{who:speaker,type:'say',text:quote}],sceneCtx,{fullReview:true});
+    review('闻采女','我替你去取那本名册。','update');
+    review('沈美人','我这就去取名册。','done');`);
+  assert.equal(run("state.pending[0]===original&&original.work.next==='取回名册'"),true);
+});
