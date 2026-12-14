@@ -44,108 +44,13 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
     const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
     assert.ok(spots[0].x<390);
     assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
-    // 新长景的琴案和食盒同处右手边，食盒在琴案前方，床榻在更右侧。
-    assert.ok(spots[2].x>=900*.47&&spots[2].x<=900*.57);
-    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[3].x);
-    assert.ok(spots[2].y>spots[1].y+100);
-    if(room==='xuanlu')assert.ok(source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')")));
+    assert.ok(spots[2].x>=900*.38&&spots[2].x<=900*.47);
+    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[1].x&&spots[3].x>spots[1].x);
+    if(room==='xuanlu'){
+      assert.ok(spots[1].x>900*.75&&spots[1].y>spots[3].y+75);
+      assert.match(run("RoomPan.imageFor('xuanlu')"),/\?v=93$/);
+    }else assert.ok(spots[2].y>spots[1].y);
   }
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
-});
-
-test('蝶影停在各长景的花枝旁，碧纱的落点在琴案右侧，按钮没有字牌',()=>{
-  const project=run('RoomPan.projectProp');
-  const {x,y}=project('bisha','hsButterfly',900,390,844,900/844);
-  assert.ok(x>=900*.77&&x<=900*.80);
-  assert.ok(y>=844*.47&&y<=844*.52);
-  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
-    const p=project(room,'hsButterfly',900,390,844,1.11);
-    assert.ok(p.x>600&&p.x<750&&p.y>315&&p.y<450);
-  }
-  const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
-  assert.match(html,/aria-label="迷糊蝶"/);
-  assert.match(html,/onclick="ButterflyGuide.open\(\)"/);
-  assert.match(html,/<svg/);
-  assert.doesNotMatch(html,/<span/);
-});
-
-test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档与已解锁不再迎接',()=>{
-  const contents=source('js/storage.js').toString();
-  const data=new Map();
-  const storageCtx=vm.createContext({localStorage:{
-    getItem:key=>data.get(key)||null,
-    setItem:(key,value)=>data.set(key,value)
-  }});
-  vm.runInContext(contents.slice(contents.indexOf('function palaceNoticeStorageKey('),contents.indexOf('function palaceNoticeReceipts(')),storageCtx);
-  const eligible=vm.runInContext('butterflyGreetingEligible',storageCtx);
-  const remember=vm.runInContext('rememberButterflyGreeting',storageCtx);
-  const old={protagonist:{name:'谢氏'},noticeRunId:'test-old'};
-  const backup=structuredClone(old);
-  assert.equal(eligible(old),true);
-  assert.equal(eligible({...old,butterflyKnown:true}),false);
-  assert.equal(eligible({...old,tutorialOpening:{phase:'story'}}),false);
-  assert.equal(eligible({...old,noticeRunId:'test-new',butterflyGreetingHandled:true}),false);
-  remember(old);
-  assert.equal(old.butterflyGreetingHandled,true);
-  assert.equal(eligible(backup),false);
-  assert.equal(eligible({...backup,noticeRunId:'another-old'}),true);
-});
-
-test('紫绡的盆栽和蝶影共用叶尖坐标，多种屏幕尺寸下不漂移',()=>{
-  const plant=run('RoomPan.projectPlant');
-  const project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[844,390,844],[640,320,568],[1260,700,800]]){
-    const p=plant('zixiao',canvas,h,1.11);
-    const spot=project('zixiao','hsButterfly',canvas,w,h,1.11);
-    assert.equal(spot.x,p.perchX);
-    assert.equal(spot.y,p.perchY);
-    assert.ok(p.y<spot.y&&p.x<spot.x&&spot.x<p.x+p.width);
-  }
-  assert.equal(plant('未知',700,780,1.11),null);
-  assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=98/);
-});
-
-test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
-  const project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[940,390,844],[630,320,568]]){
-    const spot=project('zixiao','hsIntrigue',canvas,w,h,1.11);
-    assert.ok(spot.x>=34&&spot.x<canvas*.073);
-    assert.ok(spot.y<project('zixiao','hsCraft',canvas,w,h,1.11).y);
-  }
-});
-
-test('青绫房补花，并把绘卷签放在蝶下、琴案右上方',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
-    const p=plant('qingling',canvas,h,1.11);
-    const butterfly=project('qingling','hsButterfly',canvas,w,h,1.11);
-    const scroll=project('qingling','hsScroll',canvas,w,h,1.11);
-    const skills=project('qingling','hsSkills',canvas,w,h,1.11);
-    assert.deepEqual([butterfly.x,butterfly.y],[p.perchX,p.perchY]);
-    assert.ok(scroll.y<skills.y&&scroll.x>skills.x);
-    assert.ok(Math.abs(scroll.x-butterfly.x)<canvas*.105);
-  }
-  assert.match(source('index.html').toString(),/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
-});
-
-test('六张房图都有花盆；每只蝴蝶都落在本房花枝上',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
-    for(const [w,v,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
-      const p=plant(room,w,h,1.11),b=project(room,'hsButterfly',w,v,h,1.11);
-      assert.ok(p.width>0&&p.x>0&&p.x+p.width<w);
-      assert.deepEqual([b.x,b.y],[p.perchX,p.perchY]);
-    }
-  }
-});
-
-test('紫绡花盆退到墙角，不压琴案，绘卷位置不变',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
-  assert.ok(p.x+p.width*.44>w*.67);
-  assert.ok(p.floor>h*.66&&p.floor<h*.69);
-  assert.ok(Math.abs(p.y+p.width*2*.975-p.floor)<1e-6);
-  const scroll=project('zixiao','hsScroll',w,390,h,w/h);
-  assert.equal(scroll.x,w*.692);
 });

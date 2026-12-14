@@ -42,7 +42,11 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
     if (action==='status' && request.method==='GET') {
       await db.prepare('SELECT id FROM trial_passes LIMIT 1').first();
-      return json({available:true,active:!!pass&&pass.expires_at>now});
+      const active=!!pass&&pass.expires_at>now;
+      const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
+      const spent=active ? await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first() : null;
+      return json({available:true,active,eligible:!pass&&ledger.passes<SLOTS,budget:LIMIT,
+        remaining:active?Math.max(0,LIMIT-(spent?.cost||0)):null});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);

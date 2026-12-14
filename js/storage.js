@@ -113,7 +113,6 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function syncActionState(){
   if(!state)return;
-  if(typeof DestinyScenes!=='undefined')DestinyScenes.noteContacts(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
   if(typeof Game!=='undefined')schedulePalaceNotices();
@@ -122,16 +121,6 @@ function syncActionState(){
 function palaceNoticeStorageKey(s){
   const legacy=JSON.stringify([s?.openingRoute?.id||'normal',s?.protagonist?.name||'',s?.world?.dynasty||'']);
   return 'hqy_palace_notices_v2:'+(s?.noticeRunId||legacy);
-}
-function butterflyGreetingEligible(s){
-  if(!s?.protagonist||s.butterflyGreetingHandled||s.butterflyKnown||s.tutorialOpening||s.butterflyEnd||s.heqinFinale)return false;
-  try{return localStorage.getItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s))!=='1'}
-  catch(e){return true}
-}
-function rememberButterflyGreeting(s){
-  s.butterflyGreetingHandled=true;
-  // 与存档空间分开，回滚或重读旧备份也不会再次播放。不落盘其他游戏变动。
-  try{localStorage.setItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s),'1')}catch(e){}
 }
 function palaceNoticeReceipts(s){
   if(!s)return [];
@@ -156,8 +145,8 @@ function initPalaceNotices(s){
   meta.palaceNoticeSeen=palaceExtraNotices(s,{baseline:true}).map(q=>q.id);
 }
 function persistCurrent(){
-  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}));return true}
-  catch(e){toast('当前进度写入失败，请手动备份');return false}
+  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}))}
+  catch(e){toast('当前进度写入失败，请手动备份')}
 }
 function readSave(data,allowBare=false){
   const s=data?.state??(allowBare?data:null);
@@ -290,7 +279,7 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
-      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&s.npcs[row.who]&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
     }
   }
@@ -473,17 +462,6 @@ function normalizeState(s){
   backfillAvatars(s);
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
-  if(typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s)){
-    const ml=s.mainLine;
-    if(!ml.finished){ml.beats={};ml.forcePass=false;}
-    DestinyScenes.noteContacts(s);
-    const plot=s.plots.find(x=>x.id===DESTINY_PLOT_ID);
-    if(plot){
-      plot.title=MAIN_LINES[ml.id].name+'·'+DestinyScenes.card(s,ml.stage).title;
-      plot.goal=DestinyScenes.goal(s,ml.stage);
-      (s.system??={}).activeQuest=ml.finished?MAIN_LINES[ml.id].name+'·圆满':plot.title+'：'+plot.goal;
-    }
-  }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖
@@ -583,7 +561,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   it.bag=itemBagOf(it);
   return it;
 }
-let acquiredThisTurn=[]; // 新得之物：入库即显示名称，不攒到下一旬
+let acquiredThisTurn=[]; // 新得之物：入库即提示获得的物品名，不攒到下一旬
 let _acqTimer=null;
 function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
   if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}

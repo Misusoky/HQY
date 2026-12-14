@@ -9,7 +9,7 @@
 }
 @font-face{
   font-family:"HQY Map Brush";
-  src:url("../assets/fonts/map-brush-labels.ttf?v=3") format("truetype"); /* Ma Shan Zheng，仅收住处热区及地图地名 */
+  src:url("../assets/fonts/map-brush-labels.ttf?v=2") format("truetype"); /* Ma Shan Zheng，仅收住处热区及地图地名 */
   font-weight:400;font-style:normal;font-display:swap;
 }
 /* ============================================================
@@ -246,6 +246,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .seal{flex:none;width:42px;min-height:42px;background:var(--action);color:#fdfbf5;border-radius:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;line-height:1.35;letter-spacing:.05em;box-shadow:var(--shadow-flat),inset 0 0 0 1.5px rgba(253,251,245,.38);padding:4px 2px;text-align:center}
 
 /* ---------- 旬首安排 ---------- */
+.focus-cap{font-size:13px;color:var(--gold);letter-spacing:.15em;margin:2px 0 8px}
 .focus-section-title{font-weight:normal;margin-top:0}
 .focus-group{padding-left:10px;border-left:1px solid var(--line)}
 .focus-group+.focus-group{margin-top:12px}
@@ -296,9 +297,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 6px);
   mask-image:linear-gradient(to bottom,transparent,#000 6px);
 }
-#sheet.menu-gauze::before,.menu-gauze > .rm-card::before{
-  -webkit-backdrop-filter:var(--gauze-filter);
-  backdrop-filter:var(--gauze-filter);
+#sheet:has(> .sheet-body > .sheet-split > .sheet-snav)::before{
+  -webkit-backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
+  backdrop-filter:blur(1.5px) contrast(.55) saturate(.72);
 }
 .tabbar::after{
   -webkit-backdrop-filter:blur(1px) contrast(.80) saturate(.82);
@@ -307,31 +308,16 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-handle,.tabbar::before{
   position:absolute;z-index:0;top:-8px;left:0;right:0;margin-inline:auto;
   width:min(100%,440px);height:22px;pointer-events:none;
-  background:var(--gauze-thread,url('../assets/ui/haitang-folded-sprig.webp?v=86')) center/100% auto no-repeat;
+  background:url('../assets/ui/haitang-folded-sprig.webp?v=86') center/100% auto no-repeat;
   filter:drop-shadow(0 .4px .6px #f3d1a240);
 }
 .tabbar::before{content:""}
 .sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
-/* 签条式标题：按菜单类别使用低饱和小画标。 */
+/* 签条式标题：名前一枚小朱砂方块 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
-.sheet-title::before{
-  content:"";width:17px;height:17px;flex:none;
-  background:var(--sheet-title-art,url('../assets/ui/menu-marks/flower.svg')) center/contain no-repeat;
-}
-.sheet-title[data-mark="bag"]{--sheet-title-art:url('../assets/ui/menu-marks/bag.svg')}
-.sheet-title[data-mark="book"]{--sheet-title-art:url('../assets/ui/menu-marks/book.svg')}
-.sheet-title[data-mark="lantern"]{--sheet-title-art:url('../assets/ui/menu-marks/lantern.svg')}
-.sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
-.sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
-#sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
+.sheet-title::before{content:"";width:8px;height:8px;background:var(--cinnabar);flex:none}
 .sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-width:44px;min-height:44px;padding:0 4px}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
-/* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
-.skill-sheet-enter{overflow-x:hidden}
-@media (prefers-reduced-motion:no-preference){
-  .skill-sheet-enter > *{animation:skill-sheet-enter 280ms cubic-bezier(.22,1,.36,1) both}
-  @keyframes skill-sheet-enter{from{transform:translateX(calc(100% + var(--gutter)))}to{transform:none}}
-}
 /* 页签和返回留在原位；分栏与人物列表使用面板内的剩余空间。 */
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)){display:flex;flex-direction:column}
 .sheet-body:has(> :is(.sheet-split,.gongpu-body,.npcbody)) > *{flex:none}
@@ -371,33 +357,22 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-snav .snav-n{font-size:11px;opacity:.6;font-family:var(--sans)}
 .sheet-snav button.on .snav-n{opacity:.9}
 .sheet-spane{flex:1;min-width:0}
-/* 住处菜单共用朱砂薄纱。纸本文书、剧情简报、小游戏本体保留各自的材质。 */
-.menu-gauze{
-  --gauze-thread:url('../assets/ui/haitang-folded-sprig.webp?v=86');
-  --gauze-filter:blur(1.5px) contrast(.55) saturate(.72);
+/* 朱砂纱：只用于共用的左右分栏面板。底栏、单页详情与其他弹窗不受影响。 */
+#sheet:has(> .sheet-body > .sheet-split > .sheet-snav){
   --gauze-tint:#a14530;
   --gauze-paper:color-mix(in srgb,var(--paper) 97%,var(--gauze-tint));
   --gauze-wash:linear-gradient(270deg,rgba(173,72,46,.29),rgba(173,72,46,.14) 56%,transparent);
   --gauze-seam:linear-gradient(transparent,rgba(166,93,62,.50) 20%,rgba(166,93,62,.43) 80%,transparent);
   --gauze-sprig:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 73 46'%3E%3Cg fill='none' stroke='%23b38454' stroke-width='.85' stroke-linecap='round' stroke-linejoin='round' opacity='.52'%3E%3Cpath d='M1 44C10 38 14 28 24 24s15 0 24-11M11 35c5-11 1-17 3-24m10 13c9 2 15 6 23 2M33 22c4-6 3-9 6-14M48 13c-4-2-5-7-2-8 2-1 4 0 5 2 0-3 2-5 4-4 3 1 3 4 1 7 3-1 6 0 5 3-1 4-8 4-13 0Z'/%3E%3Cpath d='M14 18c-5-2-6-6-3-8 3 1 4 4 3 8Zm28 9c4-5 10-5 13-3-3 4-8 5-13 3ZM34 19c-3-3-4-7-2-10 3 1 5 6 2 10Zm24-2q8 1 12-3'/%3E%3C/g%3E%3C/svg%3E");
   --gauze-knot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 11'%3E%3Cpath d='M4.5 1q.7 3.7 3.5 4.5-2.8.8-3.5 4.5Q3.8 6.3 1 5.5 3.8 4.7 4.5 1Z' fill='none' stroke='%23a77952' stroke-width='.85'/%3E%3C/svg%3E");
-  --gauze-face:linear-gradient(103deg,rgba(161,69,48,.19),transparent 52%),
+  --edge-face:
+    var(--gauze-sprig) right 1px bottom calc(var(--sab) + 2px)/67px 42px no-repeat,
+    linear-gradient(103deg,rgba(161,69,48,.19),transparent 52%),
     color-mix(in srgb,var(--gauze-paper) 86%,transparent);
-  --gauze-line:color-mix(in srgb,var(--gauze-tint) 19%,transparent);
 }
-#sheet.menu-gauze{
-  --edge-face:var(--gauze-sprig) right 1px bottom calc(var(--sab) + 2px)/67px 42px no-repeat,
-    var(--gauze-face);
+#sheet:has(> .sheet-body > .sheet-split > .sheet-snav) .sheet-head{
+  border-bottom-color:color-mix(in srgb,var(--gauze-tint) 19%,transparent);
 }
-#sheet.menu-gauze .sheet-head,.menu-gauze > .rm-card .rm-title{
-  border-bottom-color:var(--gauze-line);
-}
-/* 静态标题接收开窗焦点供读屏定位，不显示浏览器焦点框；按钮与输入框的焦点样式不变。 */
-/* 页面切换或打开弹窗时只聚焦容器/标题，边缘不画浏览器的默认蓝框。
-   按钮等实际操作项仍保留键盘焦点提示。 */
-dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
-.menu-gauze > .rm-card > .rm-title[tabindex="-1"]:focus{outline:none}
-
 #sheet .sheet-body > .sheet-split > .sheet-snav{
   position:relative;
   background:var(--gauze-seam) right top/1px 100% no-repeat;
@@ -424,9 +399,10 @@ dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
   inset-inline-end:3px;
   top:50%;
   transform:translateY(-50%);
-  width:10px;
-  height:10px;
-  background:var(--selected-menu-mark) center/contain no-repeat;
+  width:7px;
+  height:9px;
+  opacity:.85;
+  background:var(--gauze-knot) center/contain no-repeat;
   pointer-events:none;
 }
 #sheet .sheet-body > .sheet-split > .sheet-snav .sheet-tab-marker,
@@ -545,12 +521,12 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 
 /* ---------- 开局剧情：房间作底，文字从屏幕下方徐徐展开 ---------- */
 #dreamModal.opening-story{align-items:flex-end;background:linear-gradient(transparent 18%,rgba(35,28,23,.28) 58%,rgba(35,28,23,.62));padding:0}
-#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;height:min(75dvh,620px);max-height:none;border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
+#dreamModal.opening-story .rm-card{width:var(--reader);max-width:none;max-height:min(64dvh,620px);border-width:1px 0 0;border-color:rgba(116,91,61,.58);background:var(--grain),color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 -12px 30px rgba(40,30,20,.18);padding:22px var(--gutter) calc(18px + var(--sab))}
 #dreamModal.opening-story .rm-title{font-size:22px;letter-spacing:.18em;text-indent:.18em;text-align:center}
 #dreamModal.opening-story .rm-body{font-size:16px;line-height:2.05;text-align:justify}
 #dreamModal.opening-story .rm-ops{overflow:auto;min-height:0}
-/* 正文和定途共用同一高度，超长正文只在框内滚动。 */
-#dreamModal.opening-story:not(.dream-selecting) .rm-card{padding:11px var(--gutter) calc(8px + var(--sab))}
+/* 正文与命途选卡分开：正文只在下方占一小段，长文仍能在框内读完。 */
+#dreamModal.opening-story:not(.dream-selecting) .rm-card{max-height:min(43dvh,335px);padding:11px var(--gutter) calc(8px + var(--sab))}
 #dreamModal.opening-story:not(.dream-selecting) .rm-title{font-size:18px;padding-bottom:5px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-body{font-size:15px;line-height:1.65;margin:6px 0 8px}
 #dreamModal.opening-story:not(.dream-selecting) .rm-ops{gap:4px}
@@ -558,7 +534,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.opening-story:not(.dream-selecting) #dreamStep{margin-top:4px!important}
 #dreamModal.heqin-illustrated.opening-story{flex-direction:column;align-items:center;justify-content:flex-start;background:#301b16;overflow-y:auto}
 #dreamModal.heqin-illustrated::before{content:"";flex:none;width:min(100%,73dvh,560px);aspect-ratio:3/4;background:linear-gradient(to bottom,transparent 68%,rgba(48,27,22,.16) 77%,rgba(48,27,22,.55) 88%,#301b16 100%),url('../assets/scenes/heqin-first-meeting.webp') center / cover no-repeat}
-#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;height:auto;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
+#dreamModal.heqin-illustrated.opening-story .rm-card{width:min(100%,560px);flex:none;margin-top:-32px;max-height:none;border:0;border-radius:0;box-shadow:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#f6e6d0;padding:0 clamp(15px,5vw,32px) calc(18px + var(--sab))}
 #dreamModal.heqin-illustrated.opening-story .rm-title{border:0;color:#dfbc94;font-size:16px}
 #dreamModal.heqin-illustrated.opening-story #dreamBody{flex:none;max-height:none!important;overflow:visible!important;color:#f6e6d0;margin:5px 0 10px;text-align:left;line-height:1.65}
 #dreamModal.heqin-illustrated.opening-story #dreamBody p{margin:0 0 .72em}
@@ -567,22 +543,21 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn{min-height:36px;color:#ffe9cf;background:rgba(125,68,46,.18);border:1px solid rgba(228,175,122,.34);border-radius:3px;letter-spacing:.02em;box-shadow:none}
 #dreamModal.heqin-illustrated.opening-story .rm-ops .btn:is(:hover,:focus-visible){background:#75442e;color:#fff4e5}
 #dreamModal.heqin-illustrated #dreamStep{color:#d3ae8c!important}
-/* 矮屏多留正文空间；选卡仍在同高框内，不把确认键挤出屏幕。 */
 @media(max-height:660px){
-  #dreamModal.opening-story:not(.heqin-illustrated) .rm-card{height:90dvh}
+  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:49dvh}
+}
+@media(max-height:440px){
+  #dreamModal.opening-story:not(.dream-selecting):not(.heqin-illustrated) .rm-card{max-height:64dvh}
 }
 #dreamModal.opening-story .destinycard{background:color-mix(in srgb,var(--card) 86%,transparent)}
 #dreamModal.dream-selecting .rm-card{padding-top:15px;padding-bottom:calc(12px + var(--sab))}
 #dreamModal.dream-selecting .rm-title{font-size:20px;margin-bottom:4px}
-#dreamModal.dream-selecting .rm-body{flex:none;overflow:visible;font-size:13px;line-height:1.7;margin-bottom:3px}
-#dreamModal.dream-selecting .rm-ops{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:0 2px}
-#dreamModal.dream-selecting .rm-ops .destinycard{flex:none}
-#dreamModal .destinycard:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
+#dreamModal.dream-selecting .rm-body{font-size:13px;line-height:1.7;margin-bottom:3px}
 #dreamModal.dream-selecting .destinycard{padding:7px 10px;margin:4px 0;line-height:1.5}
 #dreamModal.dream-selecting .destinycard .dc-name{font-size:14px}
 #dreamModal.dream-selecting .destinycard .dc-win{font-size:12px;line-height:1.55;margin-top:3px}
 #dreamModal.dream-selecting .destinycard.sel{background:var(--grain),color-mix(in srgb,var(--card) 82%,var(--cinnabar) 18%)}
-#dreamModal .dream-choice-foot{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
+#dreamModal .dream-choice-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;text-align:left!important}
 #dreamModal .dream-choice-foot>span{line-height:1.5}
 #dreamModal .dream-confirm{flex:none;width:auto;min-width:88px;min-height:40px;padding:7px 18px}
 #screen-main.opening-story #hotspots,#screen-main.opening-story>.tabbar{visibility:hidden}
@@ -627,20 +602,6 @@ body.guide-active #toast{z-index:99}
 }
 @keyframes duty-council-intro{0%{opacity:0;transform:translateY(5px)}40%,78%{opacity:1;transform:none}100%{opacity:.55;transform:none}}
 .rm-card{position:relative;background:var(--grain),var(--card);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow-flat);padding:clamp(16px,4vw,24px);max-width:400px;width:100%;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);display:flex;flex-direction:column}
-.menu-gauze > .rm-card{
-  isolation:isolate;background:none;border-color:var(--gauze-line);
-  border-top-color:transparent;box-shadow:0 5px 18px #2e1f1a23;
-}
-.menu-gauze > .rm-card::before{
-  content:"";position:absolute;inset:-1px;z-index:-1;pointer-events:none;
-  background:var(--gauze-face);border-radius:inherit;
-  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 6px);
-  mask-image:linear-gradient(to bottom,transparent,#000 6px);
-}
-.menu-gauze > .rm-card::after{
-  content:"";position:absolute;top:0;left:0;right:0;height:14px;pointer-events:none;
-  background:var(--gauze-thread) center/100% auto no-repeat;
-}
 /* 签条式标题：名前一枚小朱砂方块 */
 .rm-title{font-size:20px;letter-spacing:.08em;text-align:center;flex:none;padding-bottom:10px;border-bottom:1px solid var(--line)}
 /* 铺排窗：旧版小卡，四角鎏金拐子纹 */
@@ -861,14 +822,6 @@ body.guide-active #toast{z-index:99}
   background:transparent left bottom/cover no-repeat;
 }
 .home-pan[data-room-ready] .home-panorama-art{visibility:visible}
-.home-room-plant{position:absolute;height:auto;pointer-events:none;filter:drop-shadow(1px 2px 2px #372a2340)}
-.home-room-plant[hidden]{display:none}
-.home-panorama-art[data-plant-ground-shadow]::before{
-  content:"";position:absolute;pointer-events:none;
-  left:var(--plant-ground-x);top:var(--plant-ground-y);width:var(--plant-ground-width);height:var(--plant-ground-width);
-  transform:translate(-50%,-50%) scaleY(.25);
-  background:radial-gradient(ellipse,#46342653 2%,#46342625 45%,transparent 72%);
-}
 .home-panorama-art::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,#1e191a19,transparent 18% 72%,#1e191a38);
@@ -1008,13 +961,6 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px var(--gutter) 12px;display:flex;flex-direction:column;gap:16px;min-height:0}
 @keyframes bin{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
 .msg{display:flex;gap:9px;max-width:88%;align-self:flex-start;align-items:flex-start;animation:bin .22s}
-.heir-visit{display:grid;gap:14px;color:var(--ink)}
-.heir-visit .msg{max-width:100%;animation:none}
-@media(prefers-reduced-motion:no-preference){
-  .heir-visit .msg{animation:bin .28s .12s both}
-  .heir-visit .msg:nth-child(2){animation-delay:.5s}
-  .heir-visit .msg:nth-child(3){animation-delay:.9s}
-}
 .msg.me{align-self:flex-end;flex-direction:row-reverse}
 .msg .mcol{display:flex;flex-direction:column;gap:4px;min-width:0}
 .msg .mwho{font-size:11px;color:var(--emphasis);letter-spacing:.1em;padding:0 3px;line-height:1}
@@ -1050,6 +996,11 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-reply-controls{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
 .chat-reply-controls>*{flex-shrink:0}
 .chat-reply-controls>.chat-act{margin-bottom:10px}
+.chat-opt{text-align:left;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;min-height:44px;padding:8px 14px;font-size:15px;line-height:1.5;transition:border-color .15s,box-shadow .15s}
+.chat-opt-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;max-height:4.5em}
+.chat-opt:hover{border-color:var(--gold);box-shadow:inset 3px 0 0 var(--line-gold)}
+.chat-opt:active{border-color:var(--cinnabar);color:var(--cinnabar)}
+.chat-opt.on{border-color:var(--cinnabar);box-shadow:inset 3px 0 0 var(--cinnabar);background:var(--card)}
 .chat-warn{font-family:var(--sans);font-size:11px;line-height:1.5;color:var(--cinnabar);background:rgba(166,58,46,.06);border:1px solid rgba(166,58,46,.25);border-radius:2px;padding:5px 10px}
 .chat-act{display:flex;gap:8px;align-items:flex-end}
 .chat-compose{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;border:1px solid var(--line-strong);border-radius:2px;background:var(--paper)}
@@ -1203,10 +1154,13 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 @media(prefers-reduced-motion:reduce){.scene-motion{display:none!important;animation:none!important}}
 
 
-/* 工坊内容保留签条、墨色和留白；面板外层沿用住处的薄纱。 */
+/* 墨妙斋试版：同一张纸面上，用签、墨色和留白分层；不影响其他手作。 */
+.sheet:has(:is(.studio-entry,.paper-workbench)){
+  --edge-face:var(--grain),linear-gradient(105deg,var(--card),var(--paper) 66%,var(--paper-deep));
+}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-head{border-bottom:0;padding-top:3px;padding-bottom:4px}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title{font-size:25px;letter-spacing:.11em}
-
+.sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-title::before{width:5px;height:15px;border-radius:1px;opacity:.88}
 .sheet:has(:is(.studio-entry,.paper-workbench)) .sheet-body{padding-top:0;scroll-padding-block:12px}
 :is(.studio-entry,.paper-workbench){width:min(100%,550px);margin-inline:auto;font-variant-numeric:tabular-nums}
 .studio-entry button:focus-visible,.studio-entry textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -1243,11 +1197,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-swatch-price,.studio-swatch-desc{color:var(--ink-soft);font-size:12px;line-height:1.55}
 .studio-swatch-price{text-align:right;white-space:nowrap}
 .studio-swatch-desc{grid-column:1/-1;min-width:0}
-.studio-swatch[aria-pressed=true]{background:var(--grain),linear-gradient(110deg,color-mix(in srgb,var(--card) 93%,var(--cinnabar)),color-mix(in srgb,var(--paper-deep) 82%,var(--cinnabar)));color:var(--cinnabar)}
+.studio-swatch[aria-pressed=true]{box-shadow:0 1px 2px #26160f24,0 3px 8px #26160f0c,inset 3px 0 var(--cinnabar)}
 .studio-swatch[aria-pressed=true] .studio-swatch-title{padding-right:21px}
 .studio-seal{
-  position:absolute;top:9px;inset-inline-end:8px;width:13px;height:13px;
-  background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none;
+  position:absolute;top:10px;right:0;transform:translateX(-7px) rotate(-7deg);
+  width:17px;height:17px;display:grid;place-items:center;
+  border:1px solid currentColor;border-radius:2px;color:var(--cinnabar);font-size:11px;line-height:1;
 }
 .studio-swatch[aria-pressed=true] .studio-swatch-price{margin-right:23px}
 .studio-swatch:disabled,.studio-effort:disabled{opacity:.58;box-shadow:none}
@@ -1320,13 +1275,16 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .paper-workbench .workbench-maids .craftchip.on{
   border-color:var(--line-strong);color:var(--ink);background:var(--card);box-shadow:inset 2px 0 var(--cinnabar);
 }
-/* 比墨妙斋的纸样更密，仍共用纸纹和选中小标。 */
+/* 比墨妙斋的纸样更密，仍共用纸纹、朱边和选印。留出印的位置，不因选中改变卡片高度。 */
 .paper-workbench .studio-section{margin:0 0 17px}
 .workbench-materials{grid-template-columns:repeat(2,minmax(0,1fr))}
 .studio-swatch.workbench-material{
   grid-template-columns:minmax(0,1fr);align-content:start;min-height:54px;padding-inline-end:11px
 }
 .workbench-material .studio-swatch-title{padding-inline-end:20px}
+.studio-swatch.workbench-material[aria-pressed=true]{
+  background:var(--grain),linear-gradient(105deg,var(--card),color-mix(in srgb,var(--paper-deep) 92%,var(--cinnabar)))
+}
 .workbench-material :is(.studio-swatch-title,.studio-swatch-desc) :is(em,.em){color:inherit}
 .workbench-material .studio-swatch-desc{overflow-wrap:anywhere}
 .workbench-effort-note{font-size:12px;color:var(--ink-soft);margin-top:7px}
@@ -1570,82 +1528,21 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #embroideryModal.stitch-practice .rm-ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #embroideryModal.stitch-practice .rm-ops>.btn{min-width:0;padding-inline:4px;white-space:nowrap}
 
-/* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
-#cookCatch{padding:8px;overscroll-behavior:contain}
-#cookCatch .catch-card{
-  width:min(100%,430px);max-height:100%;overflow:auto;box-sizing:border-box;
-  padding:clamp(10px,3vw,22px);background:linear-gradient(145deg,#fff8e8,#eee0c6);
-}
-.catch-head{display:flex;align-items:end;justify-content:space-between;margin:0 0 8px}
-.catch-head p{font-size:12px;letter-spacing:.16em;margin:0 0 2px;color:#735844}
-.catch-head h2{font-size:22px;letter-spacing:.12em;margin:0;color:#432f24}
-.catch-head h2:focus{outline:none}
-#catchCount{font-size:16px;color:#74453a}
-.catch-recipe{padding:5px 8px 7px;border-top:1px solid #af89665e;border-bottom:1px solid #af89665e}
-.catch-recipe>span{display:block;font-size:13px;color:#664c3c;margin:0 0 3px}
-#catchRecipe{display:flex;flex-wrap:wrap;gap:4px 7px;list-style:none;padding:0;margin:0}
-#catchRecipe li{position:relative;display:grid;place-items:center;width:clamp(31px,11vw,45px);aspect-ratio:1}
-.catch-tick{position:absolute;right:0;bottom:0;color:#355b36;line-height:1;text-shadow:0 0 2px #fff8e8,0 0 3px #fff8e8}
-#catchRecipe .catch-icon{--catch-icon:clamp(27px,9vw,37px)}
-.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:transparent url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
-.catch-rule{margin:7px 0;font-size:13px;line-height:1.4;color:#654a38}
-.catch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;flex:none}
-.catch-card-button{
-  min-width:0;aspect-ratio:1.15;position:relative;display:block;
-  padding:0;border:0;background:none;perspective:420px;cursor:pointer;touch-action:manipulation;
-  -webkit-tap-highlight-color:transparent;
-}
-.catch-card-button:focus-visible{outline:2px solid #944f46;outline-offset:2px;border-radius:4px}
-.catch-card-button[aria-disabled="true"]{cursor:default}
-.catch-card-turn{
-  position:absolute;inset:0;display:block;pointer-events:none;transform-style:preserve-3d;
-  -webkit-transform-style:preserve-3d;transition:transform .32s cubic-bezier(.35,.05,.25,1);
-}
-.catch-card-button.face-up .catch-card-turn{transform:rotateY(180deg)}
-.catch-card-front,.catch-card-back{
-  position:absolute;inset:0;display:grid;place-items:center;border:1px solid #bb9871;border-radius:4px;
-  backface-visibility:hidden;-webkit-backface-visibility:hidden;
-  box-shadow:0 2px 3px #593d2c28,inset 0 0 0 2px #fff8df50;
-}
-.catch-card-back{
-  color:#854c3f;font-size:20px;letter-spacing:.04em;
-  background:linear-gradient(135deg,#f5e5c7,#e9cfab);
-}
-.catch-card-back::before{content:"";position:absolute;inset:5px;border:1px solid #9e6c484f;border-radius:2px}
-.catch-card-front{transform:rotateY(180deg);background:#fffaed}
-.catch-card-front .catch-icon{--catch-icon:clamp(29px,11vw,48px)}
-.catch-card-button.matched .catch-card-front{border-color:#62744c;background:#e9eedb}
-.catch-card-button.decoy .catch-card-front{border-color:#bbaa94;background:#eee7d9}
-.catch-status{min-height:1.45em;margin:7px 0 0;font-size:14px;color:#674735}
-.catch-ops.rm-ops{margin-top:7px}
-.catch-ops .btn{min-height:40px}
-@media(max-height:570px){.catch-grid{width:min(100%,274px);align-self:center;gap:5px}.catch-head{margin-bottom:4px}}
-@media(prefers-reduced-motion:reduce){.catch-card-turn{transition:none}}
-
-#cookCatch [hidden]{display:none!important}
-/* 进出各自启动，不依赖上一帧是否已绘制。关闭时不挡下一个弹层。 */
-#cookCatch,#cookCatch>.catch-card{transition:none}
-#cookCatch.catch-leaving{pointer-events:none}
-@media(prefers-reduced-motion:no-preference){
-  #cookCatch.on{animation:catch-veil-in .44s var(--popup-ease) both}
-  #cookCatch.on>.catch-card{animation:catch-card-in .44s var(--popup-ease) both}
-  #cookCatch.catch-leaving{animation:catch-veil-out .30s ease-in both}
-  #cookCatch.catch-leaving>.catch-card{animation:catch-card-out .30s ease-in both}
-}
-@keyframes catch-veil-in{from{opacity:0}to{opacity:1}}
-@keyframes catch-veil-out{from{opacity:1;visibility:visible}99%{visibility:visible}to{opacity:0;visibility:hidden}}
-@keyframes catch-card-in{from{transform:translateY(28px) scale(.98)}to{transform:none}}
-@keyframes catch-card-out{from{transform:none}to{transform:translateY(20px) scale(.985)}}
+/* 手作浮层进出，以及取消后退场。 */
+@keyframes workshop-veil-in{from{opacity:0}to{opacity:1}}
+@keyframes workshop-veil-out{from{opacity:1;visibility:visible}99%{visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes workshop-card-in{from{transform:translateY(28px) scale(.98)}to{transform:none}}
+@keyframes workshop-card-out{from{transform:none}to{transform:translateY(20px) scale(.985)}}
 
 /* 香道：宽环同心盘，盘下为不依赖手势的转动按钮。 */
 #incenseModal{padding:8px}
 #incenseModal,#incenseModal>.incense-card{transition:none}
 #incenseModal.incense-leaving{pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
-  #incenseModal.on{animation:catch-veil-in .4s var(--popup-ease) both}
-  #incenseModal.on>.incense-card{animation:catch-card-in .4s var(--popup-ease) both}
-  #incenseModal.incense-leaving{animation:catch-veil-out .3s ease-in both}
-  #incenseModal.incense-leaving>.incense-card{animation:catch-card-out .3s ease-in both}
+  #incenseModal.on{animation:workshop-veil-in .4s var(--popup-ease) both}
+  #incenseModal.on>.incense-card{animation:workshop-card-in .4s var(--popup-ease) both}
+  #incenseModal.incense-leaving{animation:workshop-veil-out .3s ease-in both}
+  #incenseModal.incense-leaving>.incense-card{animation:workshop-card-out .3s ease-in both}
 }
 #incenseModal .incense-card{
   width:min(100%,450px);box-sizing:border-box;max-height:100%;overflow:auto;
@@ -1729,149 +1626,69 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .go-point.go-hint::after{inset:30%;border-radius:50%;background:#f9e5a4;outline:2px solid #79532b;box-shadow:0 0 0 4px #fff2bc8c}
 .go-point:focus-visible{outline:2px solid #6a382b;outline-offset:-4px;z-index:1}
 
-/* 花枝旁只留蝶影，保留 44px 触区、键盘名称及未读提示。 */
-#hotspots>#hsButterfly{width:44px;height:44px;display:grid;place-items:center;gap:0;overflow:visible}
-#hsButterfly svg{width:36px;height:30px;display:block;fill:#a34838;stroke:#f9e2af;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 3px #442215b5)}
-#hsButterfly .bf-vein{fill:none;stroke:#edba91;stroke-width:1;opacity:.8}
-#hsButterfly .bf-body{fill:none;stroke:#efd8ab;stroke-width:1.5}
-#hsButterfly .bf-wing{transform-origin:24px 22px}
-#hotspots #hsButterflyDot{position:absolute;top:6px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--cinnabar);box-shadow:0 0 0 1.5px #f9efdc}
-#hsButterfly[data-flying]{pointer-events:none;z-index:4;will-change:transform,opacity}
-#hsButterfly[data-flying] #hsButterflyDot{visibility:hidden}
-.butterfly-dialog .rm-card{max-height:min(78dvh,560px);overflow:auto;}
-.butterfly-dialog #butterflyForm[hidden],.butterfly-dialog #butterflyAnswer[hidden]{display:none}
-.butterfly-body{display:grid;gap:8px}
-.butterfly-label{font-size:14px;color:var(--ink-soft)}
-.butterfly-body textarea{box-sizing:border-box;width:100%;resize:vertical;max-height:22dvh;padding:8px 10px;border:1px solid var(--line-strong);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
-#butterflyAnswer{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;background:color-mix(in srgb,var(--emphasis) 8%,var(--card));border-inline-start:2px solid var(--emphasis);max-height:32dvh;overflow:auto}
-#butterflyStatus,.butterfly-points,.butterfly-data-note{font:12px/1.5 var(--sans);color:var(--ink-soft)}
-.butterfly-points{text-align:right;margin-top:4px}
+/* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
+#cookCatch{padding:8px;overscroll-behavior:contain}
+#cookCatch .catch-card{
+  width:min(100%,430px);max-height:100%;overflow:auto;box-sizing:border-box;
+  padding:clamp(10px,3vw,22px);background:linear-gradient(145deg,#fff8e8,#eee0c6);
+}
+.catch-head{display:flex;align-items:end;justify-content:space-between;margin:0 0 8px}
+.catch-head p{font-size:12px;letter-spacing:.16em;margin:0 0 2px;color:#735844}
+.catch-head h2{font-size:22px;letter-spacing:.12em;margin:0;color:#432f24}
+.catch-head h2:focus{outline:none}
+#catchCount{font-size:16px;color:#74453a}
+.catch-recipe{padding:5px 8px 7px;border-top:1px solid #af89665e;border-bottom:1px solid #af89665e}
+.catch-recipe>span{display:block;font-size:13px;color:#664c3c;margin:0 0 3px}
+#catchRecipe{display:flex;flex-wrap:wrap;gap:4px 7px;list-style:none;padding:0;margin:0}
+#catchRecipe li{position:relative;display:grid;place-items:center;width:clamp(31px,11vw,45px);aspect-ratio:1}
+.catch-tick{position:absolute;right:0;bottom:0;color:#355b36;line-height:1;text-shadow:0 0 2px #fff8e8,0 0 3px #fff8e8}
+#catchRecipe .catch-icon{--catch-icon:clamp(27px,9vw,37px)}
+.catch-icon{display:block;width:var(--catch-icon,27px);aspect-ratio:1;flex:none;background:transparent url('../assets/ui/kitchen/ingredients.webp') no-repeat;background-size:800% 500%}
+.catch-rule{margin:7px 0;font-size:13px;line-height:1.4;color:#654a38}
+.catch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;flex:none}
+.catch-card-button{
+  min-width:0;aspect-ratio:1.15;position:relative;display:block;
+  padding:0;border:0;background:none;perspective:420px;cursor:pointer;touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+.catch-card-button:focus-visible{outline:2px solid #944f46;outline-offset:2px;border-radius:4px}
+.catch-card-button[aria-disabled="true"]{cursor:default}
+.catch-card-turn{
+  position:absolute;inset:0;display:block;pointer-events:none;transform-style:preserve-3d;
+  -webkit-transform-style:preserve-3d;transition:transform .32s cubic-bezier(.35,.05,.25,1);
+}
+.catch-card-button.face-up .catch-card-turn{transform:rotateY(180deg)}
+.catch-card-front,.catch-card-back{
+  position:absolute;inset:0;display:grid;place-items:center;border:1px solid #bb9871;border-radius:4px;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  box-shadow:0 2px 3px #593d2c28,inset 0 0 0 2px #fff8df50;
+}
+.catch-card-back{
+  color:#854c3f;font-size:20px;letter-spacing:.04em;
+  background:linear-gradient(135deg,#f5e5c7,#e9cfab);
+}
+.catch-card-back::before{content:"";position:absolute;inset:5px;border:1px solid #9e6c484f;border-radius:2px}
+.catch-card-front{transform:rotateY(180deg);background:#fffaed}
+.catch-card-front .catch-icon{--catch-icon:clamp(29px,11vw,48px)}
+.catch-card-button.matched .catch-card-front{border-color:#62744c;background:#e9eedb}
+.catch-card-button.decoy .catch-card-front{border-color:#bbaa94;background:#eee7d9}
+.catch-status{min-height:1.45em;margin:7px 0 0;font-size:14px;color:#674735}
+.catch-ops.rm-ops{margin-top:7px}
+.catch-ops .btn{min-height:40px}
+@media(max-height:570px){.catch-grid{width:min(100%,274px);align-self:center;gap:5px}.catch-head{margin-bottom:4px}}
+@media(prefers-reduced-motion:reduce){.catch-card-turn{transition:none}}
+
+#cookCatch [hidden]{display:none!important}
+/* 进出各自启动，不依赖上一帧是否已绘制。关闭时不挡下一个弹层。 */
+#cookCatch,#cookCatch>.catch-card{transition:none}
+#cookCatch.catch-leaving{pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
-  #hsButterfly[data-flying] .bf-wing{animation:butterfly-flutter .22s ease-in-out infinite alternate}
-  #hsButterfly:not([data-flying]) .bf-wing{animation:butterfly-perch 3.8s ease-in-out infinite}
-  @keyframes butterfly-flutter{from{transform:scaleX(.23)}to{transform:scaleX(1)}}
-  @keyframes butterfly-perch{0%,86%,100%{transform:scaleX(1)}92%{transform:scaleX(.72)}}
+  #cookCatch.on{animation:catch-veil-in .44s var(--popup-ease) both}
+  #cookCatch.on>.catch-card{animation:catch-card-in .44s var(--popup-ease) both}
+  #cookCatch.catch-leaving{animation:catch-veil-out .30s ease-in both}
+  #cookCatch.catch-leaving>.catch-card{animation:catch-card-out .30s ease-in both}
 }
-
-/* 蝶笺不是旬首弹窗，只在蝶停留处留一点朱印。 */
-#hsButterflyDot[hidden],#butterflyTaskBox[hidden]{display:none}
-.butterfly-task{display:grid;gap:3px;padding:8px 10px;margin-bottom:10px;border-inline-start:2px solid var(--emphasis);background:color-mix(in srgb,var(--emphasis) 7%,var(--card));color:var(--ink)}
-.butterfly-task-kicker,#butterflyTaskMeta,.butterfly-ending-route{font:12px/1.5 var(--sans);color:var(--ink-soft);letter-spacing:.06em}
-#butterflyTaskHint{font-size:14px}
-.butterfly-ending .rm-card{max-height:min(80dvh,560px);overflow:auto}
-.butterfly-ending .rm-body{line-height:1.8}
-.butterfly-ending-route{text-align:center;margin:1px 0 6px}
-.butterfly-ending [hidden]{display:none!important}
-
-.butterfly-data-note{margin:8px 0 1px}
-
-/* 问答方式不盖住原面板；确认页显示实际目的地和完整本次片段。 */
-.butterfly-share-toggle{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:14px}
-#butterflySaveOptions[hidden],#butterflyReview[hidden]{display:none}
-#butterflySaveChoices{border:1px solid var(--line-strong);display:grid;gap:4px;margin:0;padding:6px 9px;font-size:13px}
-#butterflySaveChoices label{display:flex;align-items:center;gap:8px;min-height:34px}
-#butterflySaveChoices label small{display:block;font-size:11px;color:var(--ink-soft)}
-.butterfly-review{background:color-mix(in srgb,var(--emphasis) 7%,var(--card));border-inline-start:2px solid var(--emphasis);margin-top:8px;padding:8px 10px;font:12px/1.45 var(--sans)}
-#butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
-#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
-
-/* 绘卷：页次与正文随同一张纸页切换，局内动效沿用原生弹窗。 */
-.fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}
-.fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.fan-scroll-heading{margin:8px 0 10px;color:var(--emphasis);font-size:17px}
-.fan-scroll-prose{white-space:pre-line;line-height:1.85}
-.fan-scroll-options{display:grid;gap:7px;margin-top:12px}
-.fan-scroll-options .btn{white-space:normal;line-height:1.5}
-.fan-scroll-progress{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--emphasis)}
-.fan-scroll-progress>span{color:var(--ink-soft);font:11px/1.4 var(--sans)}
-
-
-/* 绘卷的章节目录与固定对白。选择区无键盘输入，手机只需点按预设台词。 */
-.fan-chapter-list{display:grid;gap:5px;list-style:none;margin:12px 0 17px}
-.fan-chapter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--gauze-line);text-align:left}
-.fan-chapter-row small,.fan-cast small{font-size:12px;color:var(--ink-soft)}
-.fan-chapter-row[aria-current] small{color:var(--emphasis);font-weight:600}
-#butterflyManualBody{max-height:32dvh;overflow:auto;overscroll-behavior:contain;font-size:14px;line-height:1.65}
-#butterflyManualBody summary{cursor:pointer;padding:10px 0;border-bottom:1px solid var(--gauze-line)}
-#butterflyManualBody p{margin:.6em 0;overflow-wrap:anywhere}
-.fan-chapter-row>small{flex:none}
-.fan-chapter-row:focus-visible{outline-offset:-2px}
-.fan-cast{margin-top:14px}
-.fan-cast h3{font-size:14px;font-weight:400;color:var(--emphasis)}
-.fan-fixed-chat{display:flex;flex-direction:column;gap:9px}
-.fan-scroll-scene .fan-scroll-body{padding-inline:2px}
-.fan-scene-narr p:last-child{margin-bottom:0}
-.fan-scroll-scene .fan-scroll-options .btn{text-align:left;padding-inline:10px}
-.fan-scroll-dialog .rm-ops [hidden]{display:none}
-
-/* 子女房沿用红纱底，身份、眼前行动和旧事分层。 */
-.heir-detail .heir-stage,.heir-detail .heir-info{font-size:13px;line-height:1.65;color:var(--ink-soft);margin:6px 0}
-.sec-cap.heir-name{font-size:18px;color:var(--emphasis);letter-spacing:.06em}
-.heir-detail .heir-picker>summary{color:var(--emphasis);text-decoration:underline;text-underline-offset:4px}
-.heir-detail .minibtn{min-height:38px;white-space:normal;margin:3px 0}
-.heir-detail .heir-info .minibtn{margin-left:6px}
-.heir-detail .libgroup .itemrow{min-height:44px}
-.heir-detail .sheet-note{margin:6px 0}
-/* 试衣 · 立绘与衣架各自占据固定区域 */
-#fitting{
-  position:fixed;inset:0;margin:0;padding:0;border:0;
-  width:100%;height:100%;max-width:none;max-height:none;
-  color:var(--ink);background:transparent;overflow:hidden;
-}
-#fitting::backdrop{background:transparent}
-#fitting .restmodal{padding:0;background:transparent}
-#fitting .rm-card{
-  display:grid;grid-template-rows:42px minmax(0,1fr) auto 52px;gap:8px;
-  width:100%;height:100%;max-height:none;max-width:none;
-  border:0;border-radius:0;box-shadow:none;overflow:hidden;background:var(--paper);
-  padding:calc(12px + env(safe-area-inset-top))
-    max(clamp(10px,3vw,24px),calc(8px + env(safe-area-inset-right)))
-    calc(10px + env(safe-area-inset-bottom))
-    max(clamp(10px,3vw,24px),calc(8px + env(safe-area-inset-left)));
-}
-#fitting .rm-card::after{
-  top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);
-  background-size:min(100%,720px) auto;
-}
-#fitting header,#fitting footer,#fitting nav{display:flex;align-items:center;justify-content:space-between}
-#fitting header>*{flex:1;font-size:15px}
-#fitting header button{text-align:left}
-#fitting header h2{text-align:center;font-size:21px;font-weight:400;letter-spacing:.25em}
-#fitState{text-align:right;color:var(--cinnabar)}
-#fitting button{min-height:40px;font-size:15px}
-#fitting button:disabled{opacity:.5}
-.fit-stage{position:relative;min-height:0;background:linear-gradient(90deg,#dfbf9952,transparent 22% 78%,#dfbf9952),#fcf5e8;box-shadow:inset 0 0 0 1px #b77e4a38}
-.fit-stage::before,.fit-stage::after{content:"";position:absolute;inset:9px;pointer-events:none;border-block:1px solid #ba935055;background:var(--gauze-sprig) right top/72px auto no-repeat}
-.fit-stage::after{transform:rotate(180deg);border:0}
-#fitting .rm-card{grid-template-columns:minmax(0,1fr) clamp(84px,24vw,126px)}
-#fitting header,#fitting footer,.fit-rack{grid-column:1/-1}
-.fit-stage{grid-row:2;grid-column:1;overflow:hidden;container-type:size}
-.fit-stage img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:100%;width:110%;object-fit:contain;pointer-events:none}
-.fit-rack{display:contents}
-#fitting nav{grid-row:2;grid-column:2;flex-direction:column;justify-content:center;overflow:auto;justify-content:safe center;background:var(--gauze-wash)}
-#fitting nav button{flex:0 0 auto;width:100%;height:clamp(53px,10vh,86px);position:relative;font-size:17px;letter-spacing:.15em}
-#fitting nav button+button:before{content:"";position:absolute;top:0;inset-inline:16%;height:1px;background:var(--gauze-line)}
-#fitting nav button[aria-pressed=true]{background:var(--gauze-wash);color:var(--cinnabar);box-shadow:inset -2px 0 var(--cinnabar)}
-#fitting nav small{display:block;font-size:11px;letter-spacing:.06em;margin-top:3px}
-#fitItems{grid-row:3;grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:clamp(139px,45%,210px);gap:8px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:thin}
-#fitItems button{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;
-  height:clamp(65px,10dvh,100px);padding:6px 9px;
-  border:1px solid rgba(124,76,59,.20);border-radius:12px;
-  background:rgba(255,249,239,.50);text-align:center;
-}
-#fitItems button[aria-pressed=true]{
-  background:rgba(156,75,59,.14);border-color:rgba(147,62,48,.36);color:var(--cinnabar);
-}
-#fitItems button:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
-#fitItems small{font-size:12px;min-height:16px}
-.fit-swatch{grid-row:1/3;height:100%;border-radius:6px;background-repeat:no-repeat;background-size:255px auto;background-position:50% 33%}
-.fit-stage img[hidden]{display:none}
-.fit-swatch.full{background-position:50% 39%;background-size:141px auto}
-.fit-swatch.skirt{background-position:50% 98%;background-size:302px auto}
-#fitting footer{gap:12px;border-top:1px solid var(--gauze-line);padding-top:7px}
-#fitting footer button{flex:1;padding-inline:0}
-@media(max-height:480px){
-  #fitting .rm-card{grid-template-rows:36px minmax(0,1fr) 44px;grid-template-columns:minmax(0,1fr) 90px minmax(0,1fr);padding-block:calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-bottom))}
-  #fitItems{grid-auto-flow:row;grid-auto-columns:auto;grid-column:3;grid-row:2;grid-template-columns:1fr;align-content:safe center;overflow:auto}
-}
+@keyframes catch-veil-in{from{opacity:0}to{opacity:1}}
+@keyframes catch-veil-out{from{opacity:1;visibility:visible}99%{visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes catch-card-in{from{transform:translateY(28px) scale(.98)}to{transform:none}}
+@keyframes catch-card-out{from{transform:none}to{transform:translateY(20px) scale(.985)}}

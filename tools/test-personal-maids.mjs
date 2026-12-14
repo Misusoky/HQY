@@ -60,9 +60,7 @@ test('补新人 20；贴身名额两席，交接不重置，概况和宫谱只�
   assert.equal(run("servantJobCount('贴身')"),2);
   assert.equal(run("servantOf('小满').job"),'针线');
   assert.equal(run("servantOf('高德全').job"),'闲差');
-  run("confirm=()=>false;Game.servantAssignJob('晚晴','闲差')");
-  assert.equal(run("servantHasJob(servantOf('晚晴'),'贴身')"),true);
-  run("confirm=()=>true;Game.servantAssignJob('晚晴','闲差');Game.servantAssignJob('小满','贴身');");
+  run("Game.servantAssignJob('晚晴','闲差');Game.servantAssignJob('小满','贴身');");
   assert.equal(run("relNumOf('晚晴')"),92);
   assert.equal(run("servantAffinity('小满')"),53);
   assert.equal(run("state.protagonist.maids[0]"),'素心');
@@ -182,18 +180,4 @@ test('月俸在品级和称号入口一致，领取首次按新数额，不重�
     Game.claimAllowance();Game.claimAllowance();`);
   assert.equal(run('state.protagonist.silver'),112);
   assert.equal(run('state.allowance.silver'),12);
-});
-
-test('皇后月份例保留材料种类，每样最多三份，高位不再每月囤数百份',()=>{
-  const run=fixture();
-  const all=JSON.parse(run(`JSON.stringify(MONTHLY_RANK_ALLOWANCE.map(([rank])=>{
-    const rows=rollAllowanceMaterials(allowanceMaterialBudgetFor(rank));
-    return {counts:rows.map(r=>r.count),kinds:[...new Set(rows.map(r=>CRAFT_MATERIALS[r.name].kind))]};
-  }))`));
-  assert.equal(all[0].counts.length,9);
-  assert.ok(all[0].counts.reduce((a,b)=>a+b,0)<=24);
-  for(const row of all){
-    assert.ok(row.counts.every(n=>n>=1&&n<=3));
-    assert.deepEqual([...row.kinds].sort(),['绣','药','香'].sort());
-  }
 });

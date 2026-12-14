@@ -41,18 +41,13 @@ function emperorPersonaText(s){
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   const out=Object.assign({},s);
-  delete out.dressLayers; // 穿搭只保存在本地对局
-  delete out.feastOffice;
-  if(s.feastOffice&&s===state)out.掌宴=feastBrief();
   const exits=storyExitAliases(s);
   const retired=text=>storyExitText(text,exits);
   out.turn=xunNoOf(s.turn); // 对外统一 1 起旬号，与指令里的「第N旬」一致
-  delete out.butterflyKnown;delete out.butterflyTask;delete out.butterflyEnd; // 蝶笺与终章都不需要模型参与。
   delete out.fastPace;delete out.paceTrail; // 倍率由前端统一执行，模型仍报常规变动。
   if(s.time?.fastMonth){out.time={...s.time};delete out.time.xun;delete out.time.fastMonth}
   // 前端内部标记与展示字段不送模型
-  for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','npcTastes','cityMarket','hospital','officeAudit','servantIds','servantMeta','courtCrisis','playerIllness','dialogueTaskSeq','dialogueTaskClosed','fanScroll'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
-  if(s.mainLine?.fanScroll||s.mainLine?.destinyBook){out.mainLine={...s.mainLine};delete out.mainLine.fanScroll;delete out.mainLine.destinyBook;}
+  for(const k of ['xunDawn','avatarMap','familyHouse','spyLeverages','courtIntel','plotMeta','schemeMeta','xunBook','saveVersion','plotLedgerV1','plotItemLinksV1','pawnFix1','itemFlagV1','readMindV1','energyWarned','mealCount','lastSalaryMonth','lastFestSerial','lastFestPerfSerial','items','skillWorks','pieceSeq','craftV1','chamberV1','xunIntent','inviteTurn','postpartumUntil','decor','factionFix1','lastConsortYear','openingWoo','longBuff','itemUseTurn','seedMeta','allowance','kitchen','cookGlowTurn','nightForce','rankProg','talentExtra','npcLife','npcGoalCards','npcTastes','cityMarket','hospital','officeAudit','servantIds','servantMeta','dialogueTaskSeq','dialogueTaskClosed'])delete out[k]; // rankProg 由 rankBrief 单给，不整块塞进存档；宫人内部账由 servants 摘要代替
   if(s.library?.hiddenFormulas){
     out.library={...s.library};
     delete out.library.hiddenFormulas;
@@ -555,7 +550,7 @@ function buildSceneSystem(who,interaction=false){
         absence:em.absence?String(em.absence.reason||'').slice(0,40):null
       }:null
     },
-    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished||destinyChapterMode(state))return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
+    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished)return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
@@ -593,11 +588,7 @@ async function callModel(userMsg,opts){
   const epoch=runEpoch;
   const s=loadSettings();
   const trial=typeof Trial!=='undefined'&&Trial.active();
-  if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
   if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
-  const approvedEndpoint=opts?.approvedEndpoint;
-  if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
-    opts.approvedModel!==(s.model||'deepseek-chat')))throw new Error('接口已变更，请重新确认');
   const initial=(opts&&opts.messages)||buildMessages(userMsg,opts);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
@@ -659,18 +650,17 @@ async function callModel(userMsg,opts){
       const body={model:s.model||'deepseek-chat',messages,temperature:0.75,max_tokens:maxTokens};
       if(!sansFormat)body.response_format={type:'json_object'};
       if(useStream)body.stream=true;
-      const res=await fetch(trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
-        ...(approvedEndpoint?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
+      const res=await fetch(trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
         method:'POST',signal:ctrl.signal,
         headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
         body:JSON.stringify(body)
       });
       if(!res.ok){
-        const text=(await res.text()).slice(0,300);
+        const text=(await res.text()).slice(0,500);
         if(trial){let message='试玩暂时不可用，可稍后重试或填写自己的 API。';try{message=JSON.parse(text).message||message}catch{}
           const e=new Error(message);e.trialError=true;throw e;}
-        if(!approvedEndpoint&&useStream&&(res.status===400||res.status===422)&&/stream|event-stream/i.test(text))return await send(messages,false,sansFormat); // 网关不支持流式：退回整包
-        if(!approvedEndpoint&&!sansFormat&&(res.status===400||res.status===422)&&/response_format|json_object|json mode/i.test(text))return await send(messages,useStream,true); // 网关不认 JSON 模式：去掉再要一次
+        if(useStream&&(res.status===400||res.status===422)&&/stream|event-stream/i.test(text))return await send(messages,false,sansFormat); // 网关不支持流式：退回整包
+        if(!sansFormat&&(res.status===400||res.status===422)&&/response_format|json_object|json mode/i.test(text))return await send(messages,useStream,true); // 网关不认 JSON 模式：去掉再要一次
         throw new Error('HTTP '+res.status+'：'+text);
       }
       const ctype=String(res.headers.get('content-type')||'');
@@ -996,9 +986,10 @@ function parsePayload(raw){
   }
   if(p.scene!=null&&(typeof p.scene!=='object'||Array.isArray(p.scene)))p.scene={line:asText(p.scene)};
   if(p.scene){
-    for(const field of ['line','who','where','when']){
-      if(p.scene[field]!=null)p.scene[field]=asText(p.scene[field]);
-    }
+    if(p.scene.line!=null&&typeof p.scene.line!=='string')p.scene.line=asText(p.scene.line);
+    if(p.scene.who!=null&&typeof p.scene.who!=='string')p.scene.who=asText(p.scene.who);
+    if(p.scene.where!=null&&typeof p.scene.where!=='string')p.scene.where=asText(p.scene.where);
+    if(p.scene.when!=null&&typeof p.scene.when!=='string')p.scene.when=asText(p.scene.when);
     if(p.scene.options!=null)p.scene.options=asList(p.scene.options).map(asOption); // 字符串/单对象也不能留到 .map
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];

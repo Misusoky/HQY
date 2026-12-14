@@ -51,6 +51,8 @@ test('cookie resumes the same quota and key never leaves the server',async()=>{
  const r=await f.request('chat',{key,data});assert.equal(r.status,200);
  assert.doesNotMatch(await r.text(),/server-only-test/);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,100);
+ const quota=await (await f.request('status',{key})).json();
+ assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_900);
 });
 test('concurrent claims stop at 30 and per-pass reservations are atomic',async()=>{
  const f=fixture();
@@ -70,4 +72,27 @@ test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
  f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',29_999_999,0);
  assert.equal((await f.request('chat',{key,data})).status,429);assert.equal(f.calls(),0);
  assert.equal((await f.request('chat',{key,data:{messages:[{role:'tool',content:'x'}]}})).status,400);
+});
+
+test('public-only UI exposes fresh quota and preserves the old raw save',async()=>{
+  const {createContext,runInContext}=await import('node:vm');
+  const current=JSON.stringify({state:{protagonist:{name:'春水'},testFutureField:7},history:[]});
+  const local=new Map([['sgd_current',current]]);
+  const b={hidden:true},q={textContent:''};let status;
+  const ctx=createContext({
+    URL,location:{href:'https://hongqiangyin-preview.pages.dev/'},document:{
+      addEventListener(_,cb){status=cb},
+      getElementById(id){return id==='trialStart'?b:id==='trialQuotaText'?q:null}
+    },localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
+    fetch:async(u,opts)=>{assert.equal(u.pathname,'/api/trial/status');assert.equal(opts.cache,'no-store');return Response.json({active:true,available:true,budget:1_000_000,remaining:634500})},
+  });
+  runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
+  await status();
+  assert.equal(b.hidden,false);
+  assert.match(q.textContent,/¥0\.634 \/ ¥1\.00/);
+  assert.match(runInContext('Trial.pane()',ctx),/切版前备份/);
+  assert.equal(JSON.parse(local.get('hqy_before_standard_v1')).sgd_current,current);
+  assert.equal(local.get('sgd_current'),current);
+  const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+  assert.match(sw,/pathname\.startsWith\('\/api\/trial\/'\)\) return/);
 });

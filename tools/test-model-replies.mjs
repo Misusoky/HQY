@@ -29,7 +29,7 @@ test('旧格式接话只在内部解析，对话底部不显示预设',()=>{
   assert.equal(run('sceneCtx.lastOptions.length'),2);
   assert.equal(run('sceneCtx.lastOptions[1].text'),'娘娘为何此时问起此事？');
   assert.doesNotMatch(get('#chatOpts').innerHTML,/data-refill-replies|由前端编造/);
-  assert.doesNotMatch(get('#chatOpts').innerHTML,/scenePick|chat-opt-text|娘娘为何此时问起此事/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chat-opt-text/);
   assert.match(get('#chatOpts').innerHTML,/>妙言<[^]*>互动<[^]*>结束对话</);
 });
 
@@ -46,6 +46,7 @@ test('无模型选项不造句，超限整条不取，自己输入仍可用',()=
   assert.equal(run('sceneCtx.lastOptions.length'),1);
   assert.equal(run('Array.from(sceneCtx.lastOptions[0].text).length'),36);
   assert.match(run('SCENE_REPLY_PAIR_RULE'),/最多 36 字/);
+  assert.match(readFileSync('css/game.css','utf8'),/\.chat-opt-text\{[^}]*-webkit-line-clamp:3/);
 });
 
 test('当面问及传闻允许自然接话，但问句不是事情已证实的证据',()=>{
@@ -195,18 +196,6 @@ test('妙言慢回包不盖住手写内容，切轮后不落进下一轮，格�
   await run("Game.makeMiaoyan('告退')");
   assert.equal(get('#chatInput').value,'我正在写的新内容');
   assert.equal(get('#chatMiaoRetry').disabled,false);
-});
-
-test('同一轮可保留旧候选，换轮须重新取证；单独筛选不写回对话',()=>{
-  const {run}=fixture();
-  run(`sceneCtx.lines=[];
-    const candidate={text:'娘娘可愿看看这幅新画？'};
-    sceneCtx.lastOptions=[candidate];
-    sceneCtx.optionFrame=sceneReplyFrame(sceneCtx);`);
-  assert.equal(run('filterSceneReplies([candidate],state,sceneCtx,sceneReplyFrame(sceneCtx)).length'),1);
-  run('sceneCtx.round++');
-  assert.equal(run('filterSceneReplies([candidate],state,sceneCtx,sceneReplyFrame(sceneCtx)).length'),0);
-  assert.equal(run('sceneCtx.lastOptions[0]===candidate'),true);
 });
 
 test('妙言称崔贵人为崔贵人，误称小主不写进输入框，宫人对主控仍可称小主',async()=>{
