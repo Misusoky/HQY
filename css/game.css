@@ -933,7 +933,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .skillcell{min-height:52px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;font-size:15px}
 .skillcell .sk-lv{margin-left:6px;font-size:11px;color:var(--ink-soft);letter-spacing:.04em;font-family:var(--serif)}
 .skillcell:hover{border-color:var(--gold)}
-.skillcell.lock{border-style:dashed}
+.skillcell.lock{border-style:solid;background:color-mix(in srgb,var(--card) 86%,#241915)}
 .skill-practice .itemrow{justify-content:space-between}
 .skill-practice button:disabled{opacity:.45}
 .practice-methods{margin:8px 0 0;gap:8px}
@@ -1976,7 +1976,9 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .fit-tags{display:flex;justify-content:center;gap:4px;flex-wrap:wrap}
 .fit-tags b{font-weight:500;padding:1px 4px;border:1px solid rgba(130,70,55,.24);border-radius:4px}
 [data-theme="dark"] #fitItems .fit-info{background:rgba(59,37,33,.93)}
-.wardrobe-styles{display:flex;flex-wrap:wrap;gap:7px}
+.wardrobe-styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.wardrobe-styles .btn{position:relative;min-width:0;min-height:44px;margin:0;border-radius:8px;box-shadow:none;font-size:14px;letter-spacing:.05em;text-indent:0;padding-inline:12px}
+.wardrobe-styles .btn[aria-pressed=true]::after{content:"";position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);width:12px;height:12px;background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none}
 .wardrobe-tailor [aria-pressed=true]{background:var(--gauze-wash);color:var(--emphasis);font-weight:700}
 .wardrobe-notice{min-height:1.4em;color:var(--emphasis)}
 @keyframes fit-info-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
