@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 function fixture(){
-  const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector(){return {}}},
+  const ctx=vm.createContext({confirm:()=>true,document:{addEventListener(){},documentElement:{dataset:{}},querySelector(){return {}}},
     window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
   for(const n of ['content','rules','storage','model','ui','game'])
     vm.runInContext(readFileSync('js/'+n+'.js','utf8'),ctx);

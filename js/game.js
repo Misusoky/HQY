@@ -1678,6 +1678,10 @@ const Game={
   },
   /* 进入主界面 */
   enterMain(skipNotices=false){
+    UI._focusDraft=null;
+    UI.npcDetailOpen.clear();
+    bagPane='work';bagPaneTouched=false;
+    document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     this._clearPalaceNewsDisplay();
     UI.hideBusy();
     ['errModal','incidentModal','restModal','actModal','promoteModal','collapseModal','dawnModal','pregModal','questModal','palaceNewsModal'].forEach(id=>{
@@ -2644,6 +2648,8 @@ const Game={
       toast(job==='贴身'?'贴身侍女最多两名':'这个差事的名额已满');return;
     }
     const jobs=job==='闲差'?[]:unassign?before.filter(j=>j!==job):[...before,job];
+    if(job==='闲差'&&before.length&&!confirm('卸下'+(n.name||id)+'的全部差事（'+before.join('、')+'）？'))return;
+    UI._dutySelection=null;
     servantWriteJobs(sv,jobs);
     sv.lastTouch=state.turn;syncServantMaids();
     syncActionState();UI.updateStatusbar();
@@ -5753,6 +5759,7 @@ const Game={
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 给两项接话选项），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
 无论走哪一路，此事都必须真正影响剧情：普通交代在本次结算里、当面详演在收场那一轮里，statePatch 必须写 log 一句话，并至少落下一项实质结果（银两、关系或恩宠、才艺、行囊、待续 pending、剧情账 plots 的推进或新立、状态、情报、机会）。办不成、被推诿、扑空、逾矩受斥同样是结果：写明卡在哪一步，并留下代价或后患（欠人情、走漏风声、失掉时机、被人记恨、下人抱怨等）；不得只写一段没有下文的过程，也不得把没请示过的事写成既成事实。${subjNote}${leadHint}${pendHint}`;
     UI.closeSheet();
+    UI._focusDraft=null;
     this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),allowScene:true,mode:{kind:'act',text:t,who:'',ctx,ids:hits.map(p=>p.id)}});
   },
   plotAct(id){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）；对上谁由模型按事理定，前端不预设
@@ -6898,9 +6905,10 @@ const Game={
     if(talentNote)flavor+=talentNote;
     const made=workRes.completed?(workRes.item||workRes.piece):null;
     if(made)flavor+=` 这一件功课终于成了：${made.name}，${made.quality}。${workRes.piece?`已列入「${PIECE_LABELS[k]||'曲目'}」，往后可温习、${k==='棋'?'可与人手谈':k==='医术'?'可在人前施治':'可献艺'}。`:''}`;
-    const deltas=[];
+    const deltas=[`精力 −${cost}`];
     deltas.push(gain>0?`${k} +${gain}（${SKILL_LEVEL(before+gain)}）`:`${k} 无进益`);
     if(goBonus)deltas.push('一手解局 · 已含棋艺奖励 +1');
+    else if(k==='棋'&&score?.solved===false)deltas.push('跳过棋局 · 只计本次修习');
     if(score&&k==='女红')deltas.push(`走针完成度 ${Math.round(score.coverage*100)}%${needleBonus?' · 已含走针奖励 +1':''}`);
     if(wisdomGain)deltas.push(`慧心 +${wisdomGain}`);
     if(discount)deltas.push('静读香 · 本次少耗 '+discount+' 点精力');
@@ -7832,9 +7840,18 @@ const Game={
     if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
     UI.openSheet('设置');
   },
+  apiFields(){
+    return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
+      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
+  },
+  clearApiTest(){
+    const res=$('#apiTestRes');
+    if(res)res.style.display='none';
+  },
   saveSettingsFromUI(){
-    const cur=loadSettings(); // 合并保存：别把背景音乐曲目等本次没改的设置冲掉
-    saveSettings(Object.assign({},cur,{apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||'https://api.deepseek.com/v1',model:$('#setModel').value.trim()||'deepseek-chat'}));
+    if(typeof Trial!=='undefined'&&this.apiFields().apiKey)Trial.stop();
+    saveSettings({...loadSettings(),...this.apiFields()});
+    this.clearApiTest();
     toast('设置已保存');
   },
   applyApiProfile(i){
@@ -7879,9 +7896,9 @@ const Game={
     UI.renderSheet('设置');toast(msg);
   },
   testApi(){
-    this.saveSettingsFromUI();
-    const s=loadSettings();
+    const s=this.apiFields();
     const res=$('#apiTestRes'),btn=$('#btnTestApi');
+    if(btn.disabled)return;
     if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在请求 '+s.baseUrl+' …';
     btn.disabled=true;
@@ -7898,9 +7915,9 @@ const Game={
       const packets=Array.isArray(j)?j:[j];
       const reply=packets.find(x=>x?.choices?.[0]||x?.candidates?.[0]);
       if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
-        const model=reply.model||'';
+        const model=reply.model||'',saved=loadSettings();
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
-        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）';
+        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）'+(Object.keys(s).some(k=>saved[k]!==s[k])?' · 尚未保存':'');
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);
