@@ -6793,7 +6793,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='2026-12-14·正一品授位 151'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='2026-12-14·自定义后宫 153'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
   ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
@@ -8715,6 +8715,23 @@ function tickFamilyHouse(){
   receiveFamilyMail(h,turn);
   return news.join(' · ');
 }
+// 这七篇也可由世界书抽中。手选与留空抽中使用同一份正文。
+const COURT_PERSONAS=[
+  {name:'循礼护短',desc:'想护一个人，先替旁人也留条路',
+   text:'他最怕今日开恩，明日便有人拿这件事作筏子。若<player>冒雪请安病了，他会翻出旧例，定下大雪封道时各宫都可免礼。有人当众求他只破这一回例，他连原本应允的事也要暂缓。若她肯指出新规会让哪些人吃亏，他下次拟旨前会先把草稿递给她，问一句：“这样可还漏了谁？”'},
+  {name:'惜才务实',desc:'爱听难处，也肯把难题拿出来请教',
+   text:'殿里报修，旁人争谁该担责，他先问今晚漏雨的地方睡着几个人。<player>若肯说清一件事究竟卡在哪里，他会留她用饭，拿两份各有难处的呈文请她挑。她说得有理，他会让经手的人知道主意出自谁。若有人借枕边话替亲眷讨差事，往后再谈正事，他便叫管事的一同在场。'},
+  {name:'笑里藏锋',desc:'一句玩笑给人台阶，真动怒时倒很安静',
+   text:'宴上有人失手打碎杯盏，他笑说今日的酒连杯子也盛不住，顺势叫人换茶。他喜欢<player>接得住玩笑，更留心她肯不肯替被取笑的人解围。熟了，他会把自己闹过的笑话也说给她听。若有人借说笑揭人隐痛，他只问一句“说完了？”随即散席。再见那人，他便只按礼问安。'},
+  {name:'避嫌留灯',desc:'越是珍重谁，越在意旁人会如何议论她',
+   text:'他见过一句随口的夸赞怎样招来满宫揣测。若席间有人拿<player>的去留打趣，他便依次问过各宫起居，私下却遣人问她想早些走还是再坐坐。她若直说这种照拂也叫人为难，他会记住，往后先问她的意思。他最忌私话辗转传到外朝，一旦听见，许久都只肯在众人面前见她。'},
+  {name:'迟来的公道',desc:'认错要拿出实据，和好肯慢慢等',
+   text:'他断事很快，发现自己错了却常在门外踌躇。若他误责<player>，会先让当日听旨的人都听见更正，补回所扣份例，才来问她还有什么委屈。她不愿见，他便改日再来。有人替她答一句“早已释怀”，他反倒沉下脸。等她敢当面指出他的偏见，他会请她把那天没能说完的话说完。'},
+  {name:'好辩服输',desc:'输了一局，还想约下一局',
+   text:'他读书爱在页边写下诘问，碰见<player>持相反的见解，常把灯挪到两人中间，请她找出原文。若被驳倒，他会在那一页端端正正署上她的名字，隔几日再带一本书来讨教。最扫他兴的是听见“陛下自然是对的”。若她只管顺着他，他便合上书，客客气气地问些饮食寒暖。'},
+  {name:'一诺千金',desc:'托付从一件不起眼的小事开始',
+   text:'他记得随口约下的时辰，哪怕临时被政事绊住，也会提前遣人来告。若<player>借去一本残谱，能按约归还，或早早说明为何要迟几日，他才肯把孤本也借给她。若她失约又让宫人代为遮掩，他会亲自收回书匣钥匙。此后要看她怎样守住下一件小约，求情的人再多也无用。'}
+];
 const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；一律用 <player> 指代主控，前端会换成她的名讳
   {name:'菀菀类卿',desc:'旧影替身：寡言念旧，偏宠里掺着另一个人的影子',
    text:`【骨相】念旧成疾，寡言冷肃。他待人的方式像在还一笔旧债，越动情，越像在补偿另一个人。
@@ -8744,7 +8761,8 @@ const EMP_PRESETS=[ // 帝设预设：玩家点选套用后可再自行删改；
 【雷区】拿他与旁人比、替他做主、哭着求他——轻则当众下不来台，重则拖出去；他罚人不必有道理，但一定有由头。
 【反常处】夜里睡得极浅，不让人近身；偶尔盯着<player>看很久，像在确认她还在。
 【旁人眼里】朝野噤声，宫人贴墙走；没人知道他下一句是赏还是罚。
-【要活下去】得比谁都清楚他哪句话是刀子、哪句话是钩子；顺着他不算本事，接得住才算。`}
+【要活下去】得比谁都清楚他哪句话是刀子、哪句话是钩子；顺着他不算本事，接得住才算。`},
+  ...COURT_PERSONAS
 ];
 const CR_SKILLNAME={'琴':'琴艺','棋':'棋艺','书':'书法','画':'画艺','歌':'歌艺','舞':'舞艺','女红':'女红','医术':'医术','莳花':'莳花','香道':'香道','骑射':'骑射','烹饪':'烹饪'};
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -8781,7 +8799,6 @@ function crRollAttrs(){
 }
 function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
 function crRollAvatar(){cr.avatar=pick(PLAYER_AVATAR_CHOICES.filter(src=>src!==cr.avatar))}
-function crRollEmpPersona(){cr.emperorPersona=''} // 帝设由玩家亲撰：骰子＝清空恢复，回到世界书库随机性情
 function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollAvatar();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
@@ -8836,7 +8853,7 @@ function renderCreator(){
   $('#createBody').innerHTML=
     row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
-      <div class="cr-note">${esc(fam.d)} · 初封${esc(courtLabel(fam.rank,'',{courtTable:Game.openingTable}))} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
+      <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
     row('出身',`<select class="cr-origin-select" aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v cr-avatar-choice"><img class="av cr-player-avatar" src="${selectedPlayerAvatar(cr)||PLAYER_AVATAR}" alt="主角头像"><button type="button" class="cr-chip" onclick="Game.rollCreator('avatar')">随机换一张</button></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
@@ -8846,14 +8863,7 @@ function renderCreator(){
     `<div class="cr-row"><span class="cr-k">才艺</span><div class="cr-v">
       <div class="cr-skills num">${ART_SKILLS.map(skillStep).join('')}</div>
       <div class="cr-note num">至多两门 · 共 ${CR_SKILL_POINTS} 点 · 余 ${leftSkill} 点（每次 5 点）</div>
-    </div></div>`+
-    `<div class="cr-row"><span class="cr-k">帝设</span><div class="cr-v cr-emp">
-      ${empPresetChips('crEmpPersona')}
-      <textarea id="crEmpPersona" maxlength="1000" placeholder="不填则由世界书库随机性情。写他的口癖、惯用动作、固定赏赐与忌讳、待你的方式——他会照此行事；&lt;player&gt; 会换成你的名字。" oninput="Game.crSetEmpPersona(this.value)">${esc(cr.emperorPersona||'')}</textarea>
-      <div class="cr-empbar"><button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button><span class="cr-count num" id="crEmpCount">${String(cr.emperorPersona||'').length}/1000</span></div>
-      <div class="cr-note">一千字以内 · 极大影响帝的举止与待你的态度 · 点「插入 &lt;player&gt;」可在文中代入你的名讳</div>
-    </div><button class="cr-dice" onclick="Game.rollCreator('empPersona')">⟳</button></div>`;
-  syncEmpPresets('crEmpPersona');
+    </div></div>`;
 }
 function empPresetChips(taId){
   return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
@@ -9153,6 +9163,7 @@ const WORLD_LIB = {
   ],
   emperorNames: ['元朗','景行','承煜','知远','怀瑾','昭衡','明烨','允恭','修然','子珩','承祐','元恪','昱','珩'],
   emperorTraits: [
+    ...COURT_PERSONAS,
     '念旧而寡情，重旧物与“不取”','温和持重，最厌后宫以人命做局','多疑，耳根却软，容易被近侍的话带偏',
     '少年登基，锐意政务，来后宫的时候不多','风雅好诗，喜欢能接得上话的人','寡言，喜怒不形于色，赏罚却极有准头',
     '重规矩，最忌越制；对守分寸的人另眼相看','心软，见不得人哭，却也最怕被人拿捏','好武，喜欢爽利的人，厌烦拐弯抹角',
@@ -10983,14 +10994,15 @@ function buildOpeningWorld(proto,table=null){
   const d=wlPick(WORLD_LIB.dynasties);
   const era=wlPick(d.eras);
   const eraYear=wlInt(1,8);
+  const disposition=proto.emperorPersona?{text:proto.emperorPersona}:wlPick(WORLD_LIB.emperorTraits);
   const emperor={
     name:d.surname+wlPick(WORLD_LIB.emperorNames),
     age:wlInt(20,30),
-    traits:wlPick(WORLD_LIB.emperorTraits),
+    traits:typeof disposition==='string'?disposition:'',
     health:wlPick(WORLD_LIB.emperorHealth),
     hobby:wlPick(WORLD_LIB.emperorHobbies)
   };
-  if(proto.emperorPersona){emperor.persona=String(proto.emperorPersona).slice(0,1000);emperor.traits=''} // 玩家亲撰帝设：开局写入存档并清空随机性情——两者并存只会打架，帝设独大
+  if(disposition.text)emperor.persona=String(disposition.text).slice(0,1000);
   const hasQueen=true; // 开局必有中宫：三系之一由皇后领衔
   const dowager=Math.random()<0.7?Object.assign({},wlPick(WORLD_LIB.dowagers)):null;
   if(dowager&&!hasQueen)dowager.stance=dowager.stance.replace(/皇后/g,'主位');
@@ -11250,7 +11262,7 @@ function buildOpeningWorld(proto,table=null){
     },
     recentConfirmedFacts:[
       `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}，主位${openingName(main.name)}`,
-      `当今帝${emperor.name}，${emperor.traits}`,
+      `当今帝${emperor.name}${emperor.traits?'，'+emperor.traits:''}`,
       `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
       '迷糊蝶入梦引路，命途待定'
     ],
@@ -11291,7 +11303,7 @@ function buildOpeningWorld(proto,table=null){
     : (hasQueen?(table?courtLabel('皇后',consorts[0].name,state):'皇后')+'膝下犹空':'宫中膝下犹空');
   const factionLine=factions.length?factions.map(f=>f.name).join('、')+'各有各的往来':'六宫表面和气';
   const paras=[
-    `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁，${emperor.traits}。`,
+    `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁${emperor.traits?'，'+emperor.traits:''}。`,
     `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}，居${location}，主位${openingName(main.name)}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
     `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。主位${openingName(main.name)}遣人传话，说今日不必过去，明日晨起再叙。你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
     `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
@@ -11364,10 +11376,10 @@ function heqinOpeningReply(route){
   const choices=route?.replyVersion===2?HEQIN_OPENING_CHOICES:HEQIN_OPENING_LEGACY_CHOICES;
   return Object.hasOwn(choices,route?.reply)?choices[route.reply]:null;
 }
-function buildHeqinOpening(table=null){
+function buildHeqinOpening(table=null,emperorPersona=''){
   const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
-  const s=buildOpeningWorld({name:'闻人令仪',age:20,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
+  const s=buildOpeningWorld({emperorPersona,name:'闻人令仪',age:20,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]},table).state;
   const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);

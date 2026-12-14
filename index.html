@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=150">
+<link rel="stylesheet" href="css/game.css?v=153">
 <link rel="stylesheet" href="css/dev-numbers.css?v=145">
 </head>
 <body>
@@ -33,7 +33,6 @@
 
 <section id="screen-path" class="screen" aria-label="开局身世">
   <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')"><span>点击空白处返回</span></button>
-  <button class="minibtn" id="courtOpen" onclick="Game.openCourt()">开局设置 · 默认位份表</button>
   <div class="path-options" id="startPathActions">
     <button type="button" class="path-card" onclick="Game.pickStartPath()">选秀<br>入宫</button>
     <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
@@ -49,18 +48,43 @@
     <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
     <div class="path-story" hidden>
       <p>雁国已亡，闻人令仪被册为宁妃。大婚夜，皇帝递来母亲生前最后一封信。宫外，她只剩一个下落不明的兄长。</p>
-      <small>再点一次绢签，进入大婚夜。</small>
+      <small>再点一次绢签，定好后宫再入大婚夜。</small>
     </div>
   </div>
 </section>
 
-<div class="restmodal menu-gauze" id="courtModal" role="dialog" aria-modal="true" aria-labelledby="courtTitle">
-  <div class="rm-card">
-    <div class="rm-title" id="courtTitle">开局设置 · 位份表</div>
-    <div class="rm-body">
-      <label><input type="checkbox" id="courtCustom" onchange="document.getElementById('courtFields').hidden=!this.checked"> 自定义位份表</label>
-      <p>不勾选即用原版规则。选定入宫后，本档不可改表。</p>
+<section id="screen-court" class="screen" aria-labelledby="courtTitle">
+  <div class="create-wrap">
+    <div class="create-head">
+      <button class="create-back" onclick="Game.backFromCourt()">‹ 返回</button>
+      <div class="create-title" id="courtTitle">自定义你的后宫</div>
+    </div>
+    <div class="cr-emp">
+      <div class="cr-empbar">
+        <label for="crEmpPersona">自拟帝设</label>
+        <button class="cr-varbtn" onclick="Game.randomEmpPreset()">⟳ 随机预设</button>
+      </div>
+      <details id="courtPresets">
+        <summary>挑选预设</summary>
+        <div id="courtChips"></div>
+      </details>
+      <textarea id="crEmpPersona" maxlength="1000" rows="6" placeholder="写写他的性情、忌讳和待你的方式。留空入宫，将从世界书随机抽取。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
+      <div class="cr-empbar">
+        <button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button>
+        <button class="cr-varbtn" onclick="Game.clearEmpPersona()">清空</button>
+        <span class="cr-count num" id="crEmpCount">0/1000</span>
+      </div>
+      <div class="cr-note">&lt;player&gt; 会换成你的名讳。预设可改写，留空则随机。</div>
+    </div>
+    <div class="court-table">
+      <div>位份表</div>
+      <div class="court-mode">
+        <label><input type="radio" name="courtMode" id="courtDefault" checked onchange="Game.toggleCourt()"> 默认位份</label>
+        <label><input type="radio" name="courtMode" id="courtCustom" onchange="Game.toggleCourt()"> 自定义位份表</label>
+      </div>
+      <div class="cr-note" id="courtRank"></div>
       <div id="courtFields" hidden>
+        <button class="minibtn" onclick="Game.resetCourt()">恢复默认</button>
         <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，同品异称共用名额。正一品填 1 至 99，其他品级填 0 至 99，官女子不限。除正一品外，主控用首名。</p>
         <p>开局中宫占正一品一席，有「皇后」用皇后，否则用首名。想与中宫并列，请填至少两席并另设位号。晋至正一品时可选位号，只有中宫空缺才可选「皇后」。其他位号沿用从一品份例和宫人编制，不自动掌权。</p>
         <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线及命途条件沿用原品级，设为 0 会影响达成。</p>
@@ -70,14 +94,12 @@
       </div>
       <p><small>本游戏为架空历史背景，请爱好历史的朋友们不要深究～</small></p>
     </div>
-    <div id="courtError" role="alert"></div>
-    <div class="rm-ops">
-      <button class="btn btn-line" onclick="Game.closeCourt()">取消</button>
-      <button class="btn btn-line" onclick="Game.saveCourt(true)">恢复默认</button>
-      <button class="btn btn-primary" onclick="Game.saveCourt()">选定</button>
+    <div id="courtError" role="alert" tabindex="-1"></div>
+    <div class="create-foot">
+      <button class="btn btn-primary btn-paper" onclick="Game.confirmCreate()">以此档案入宫</button>
     </div>
   </div>
-</div>
+</section>
 <div class="path-blackout" id="pathBlackout" hidden aria-hidden="true"></div>
 
 <!-- ①b 捏主控：本地随机生成主控档案（demo），确认后一键生成帝妃嫔等其余世界 -->
@@ -90,7 +112,7 @@
     <div id="createBody"></div>
     <div class="create-foot">
       <button class="btn btn-line" onclick="Game.rerollCreator()">全部重掷</button>
-      <button class="btn btn-primary btn-paper" onclick="Game.confirmCreate()">以此档案入宫</button>
+      <button class="btn btn-primary btn-paper" onclick="Game.openCourt()">下一步</button>
     </div>
   </div>
 </section>
@@ -601,7 +623,7 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=87"></script>
-<script src="js/rules.js?v=151"></script>
+<script src="js/rules.js?v=153"></script>
 <script src="js/storage.js?v=151"></script>
 <script src="js/sfx.js"></script>
 <script src="js/model.js?v=151"></script>
@@ -616,12 +638,12 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=151"></script>
+<script src="js/butterfly.js?v=153"></script>
 <script src="js/butterfly-chronicle.js?v=144"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
 <script src="js/destiny-scenes.js?v=151"></script>
 <script src="js/fan-scroll-ui.js?v=124"></script>
-<script src="js/game.js?v=151"></script>
+<script src="js/game.js?v=153"></script>
 </body>
 </html>

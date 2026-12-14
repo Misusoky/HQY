@@ -1213,7 +1213,7 @@ const Game={
     const story=previous.querySelector('.path-story');
     const otherCards=[...previous.querySelectorAll('.path-card')].slice(1);
     const wasActive=screen.classList.contains('active');
-    if(!wasActive&&this.openingTable){this.openingTable=null;$('#courtOpen').textContent='开局设置 · 默认位份表'}
+    if($('#screen-start').classList.contains('active'))this._courtRoute=null;
     const returningFromStory=wasActive&&previous===next&&!story.hidden;
     this._pathMoving=true;
     screen.inert=true;
@@ -1247,14 +1247,32 @@ const Game={
     }
     next.querySelector('button').focus({preventScroll:true});
   },
-  openCourt(){
-    $('#courtCustom').checked=!!this.openingTable;
-    $('#courtFields').hidden=!this.openingTable;
-    this.courtRows(this.openingTable||defaultCourtTable());
-    $('#courtModal .rm-body').scrollTop=0;
-    $('#courtModal').classList.add('on');
-    $('#screen-path').inert=true;
-    $('#courtCustom').focus();
+  openCourt(route='selection'){
+    if(route==='selection'&&!$('#screen-create').classList.contains('active'))return;
+    if(this._courtRoute!==route){
+      this._courtRoute=route;
+      $('#courtChips').innerHTML=empPresetChips('crEmpPersona');
+      this.clearEmpPersona();
+      this.resetCourt();
+    }
+    $('#courtPresets').open=false;
+    const rank=route==='heqin'?'妃':CR_FAMILIES[cr.family].rank;
+    $('#courtRank').textContent=(route==='heqin'?'闻人令仪 · 大婚夜':'选秀入宫')+' · 初封'+RANK_GRADE[rankTitleOf(rank)]+'。入宫后本档不可改表。';
+    $('#courtError').textContent='';
+    UI.show('#screen-court');
+  },
+  backFromCourt(){
+    if(this._courtRoute==='heqin')this.showStartPath('special');
+    else UI.show('#screen-create');
+  },
+  toggleCourt(){
+    $('#courtFields').hidden=!$('#courtCustom').checked;
+    $('#courtError').textContent='';
+  },
+  resetCourt(){
+    $('#courtDefault').checked=true;
+    this.toggleCourt();
+    this.courtRows(defaultCourtTable());
   },
   courtRows(table){
     $('#courtError').textContent='';
@@ -1263,26 +1281,15 @@ const Game={
       return `<div><span>${grade}</span><input aria-label="${grade}位号" value="${escAttr(row.names.join('、'))}"><input aria-label="${grade}人数" inputmode="numeric" value="${row.cap}"></div>`;
     }).join('');
   },
-  closeCourt(){
-    $('#courtModal').classList.remove('on');
-    $('#screen-path').inert=false;
-    $('#courtOpen').focus();
-  },
-  saveCourt(reset=false){
-    let table=null;
-    if(!reset&&$('#courtCustom').checked){
-      try{
-        table={};
-        COURT_GRADES.forEach((grade,i)=>{
-          const [names,cap]=$('#courtRows').children[i].querySelectorAll('input');
-          table[grade]={names:names.value.split(/[、/]/).map(t=>t.trim()),cap:/^\d{1,2}$/.test(cap.value)?Number(cap.value):NaN};
-        });
-        openingSeats(table,'官女子');
-      }catch(e){$('#courtError').textContent=e.message;return}
-    }
-    this.openingTable=table;
-    $('#courtOpen').textContent='开局设置 · '+(table?'自定义':'默认')+'位份表';
-    this.closeCourt();
+  readCourt(rank){
+    if(!$('#courtCustom').checked)return null;
+    const table={};
+    COURT_GRADES.forEach((grade,i)=>{
+      const [names,cap]=$('#courtRows').children[i].querySelectorAll('input');
+      table[grade]={names:names.value.split(/[、/]/).map(t=>t.trim()),cap:/^\d{1,2}$/.test(cap.value)?Number(cap.value):NaN};
+    });
+    openingSeats(table,rank);
+    return table;
   },
   async pickStartPath(path){
     if(this._pathMoving)return;
@@ -1308,11 +1315,8 @@ const Game={
   },
   async askNewGame(path){ // 选定路线后才确认覆盖本机进度
     if(this._pathMoving)return;
-    if(path==='heqin'){
-      try{openingSeats(this.openingTable,'妃')}catch(e){toast(e.message,4500);return}
-    }
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
-    if(path==='heqin'){this.startHeqinGame();return}
+    if(path==='heqin'){this.openCourt('heqin');return}
     const screen=$('#screen-path'),creator=$('#screen-create');
     this._pathMoving=true;
     screen.inert=true;
@@ -1326,13 +1330,13 @@ const Game={
     }
     creator.querySelector('.create-back').focus({preventScroll:true});
   },
-  openCreator(){crRollAll();cr.emperorPersona='';UI.show('#screen-create');renderCreator()},
+  openCreator(){this._courtRoute=null;crRollAll();UI.show('#screen-create');renderCreator()},
   backToStart(){this.showStartPath()},
   startHeqinGame(){
     cancelInFlight();
     const previous=state,previousHistory=history;
     try{
-      state=normalizeState(buildHeqinOpening(this.openingTable));
+      state=normalizeState(buildHeqinOpening(this.openingTable,cr.emperorPersona.trim()));
       state.butterflyGreetingHandled=true;
       state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
       history=[];
@@ -1390,7 +1394,7 @@ const Game={
       $('.cr-player-avatar').src=cr.avatar;
       return;
     }
-    ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,attrs:crRollAttrs,empPersona:crRollEmpPersona}[field]||(()=>{}))();
+    ({name:crRollName,family:()=>{crRollFamily();crSyncFamilyFear()},origin:crRollOrigin,attrs:crRollAttrs}[field]||(()=>{}))();
     renderCreator();
   },
   crAttrStep(k,d){ // 加点：体质／才华／外貌各 60 起，10 点自由分配
@@ -1418,12 +1422,20 @@ const Game={
   pickOrigin(i){if(CR_ORIGINS[i]){cr.origin=CR_ORIGINS[i];renderCreator()}},
   crSetName(v){cr.name=String(v||'').slice(0,8)||cr.name},
   crSetEmpPersona(v){cr.emperorPersona=String(v||'').slice(0,1000);const c=$('#crEmpCount');if(c)c.textContent=cr.emperorPersona.length+'/1000';syncEmpPresets('crEmpPersona')},
+  clearEmpPersona(){
+    $('#crEmpPersona').value='';
+    this.crSetEmpPersona('');
+  },
+  randomEmpPreset(){
+    const choices=EMP_PRESETS.filter(p=>p.text!==cr.emperorPersona);
+    this.applyEmpPreset(EMP_PRESETS.indexOf(wlPick(choices)),'crEmpPersona');
+  },
   applyEmpPreset(i,taId){ // 套用预设帝设：已有自撰内容时先确认覆盖
     const p=EMP_PRESETS[i],ta=$('#'+taId);if(!p||!ta)return;
     const cur=ta.value.trim();
     if(cur&&cur!==p.text&&!confirm(`套用「${p.name}」会覆盖你已写的帝设，继续？`))return;
     ta.value=p.text;
-    if(taId==='crEmpPersona')this.crSetEmpPersona(ta.value);
+    if(taId==='crEmpPersona'){this.crSetEmpPersona(ta.value);$('#courtPresets').open=false}
     else this.shiftEmpInput(ta);
     syncEmpPresets(taId);
     toast(`已套用「${p.name}」，可再自行删改`);
@@ -1436,6 +1448,7 @@ const Game={
     const ta=$('#'+taId);if(!ta)return;
     const s=typeof ta.selectionStart==='number'?ta.selectionStart:ta.value.length;
     const e=typeof ta.selectionEnd==='number'?ta.selectionEnd:s;
+    if(ta.value.length-(e-s)+8>1000){toast('插入后会超过一千字，请先删减');return}
     ta.value=ta.value.slice(0,s)+'<player>'+ta.value.slice(e);
     if(taId==='crEmpPersona')this.crSetEmpPersona(ta.value);
     else{const c=$('#'+countId);if(c)c.textContent=ta.value.length+'/1000';syncEmpPresets(taId)}
@@ -1443,8 +1456,17 @@ const Game={
   },
   rerollCreator(){crRollAll();renderCreator();toast('重新掷过了')},
   confirmCreate(){ // 捏定主控 → 本地世界书库组装其余世界
+    if(!$('#screen-court').classList.contains('active'))return;
+    const heqin=this._courtRoute==='heqin';
     const fam=CR_FAMILIES[cr.family];
-    try{openingSeats(this.openingTable,fam.rank)}catch(e){toast(e.message,4500);return}
+    try{this.openingTable=this.readCourt(heqin?'妃':fam.rank)}
+    catch(e){
+      const error=$('#courtError');
+      error.textContent=e.message;
+      error.focus();
+      return;
+    }
+    if(heqin){this.startHeqinGame();return}
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
       family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
