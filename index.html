@@ -56,19 +56,6 @@
       </div>
       <div class="cr-note">&lt;player&gt; 会换成你的名讳。预设可改写，留空则随机。</div>
     </div>
-    <section class="court-origin" aria-labelledby="courtOriginTitle">
-      <h2 id="courtOriginTitle">自定义家世</h2>
-      <details id="courtOriginPresets">
-        <summary>预设特殊身世</summary>
-        <button type="button" class="minibtn" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button>
-      </details>
-      <div id="courtOriginCustom">
-        <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
-        <textarea id="courtFamilyStory" maxlength="300" rows="4" placeholder="入宫以前，你过的是怎样的日子？写一点故乡、家中往事，或你来宫里的缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
-        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
-        <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">确定身世</button><output id="courtRankResult" aria-live="polite"></output></div>
-      </div>
-    </section>
     <div class="court-table">
       <div>位份表</div>
       <div class="court-mode">
@@ -87,6 +74,22 @@
       </div>
       <p><small>本游戏为架空历史背景，请爱好历史的朋友们不要深究～</small></p>
     </div>
+    <section class="court-origin" aria-labelledby="courtOriginTitle">
+      <h2 id="courtOriginTitle">自定义家世</h2>
+      <details id="courtOriginPresets">
+        <summary>预设特殊身世</summary>
+        <button type="button" class="minibtn" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button>
+      </details>
+      <div id="courtOriginCustom">
+        <div class="cr-empbar">
+          <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
+          <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
+        </div>
+        <textarea id="courtFamilyStory" maxlength="300" rows="4" placeholder="入宫以前，你过的是怎样的日子？写一点故乡、家中往事，或你来宫里的缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+        <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">确定身世</button><output id="courtRankResult" aria-live="polite"></output></div>
+      </div>
+    </section>
     <div id="courtError" role="alert" tabindex="-1"></div>
     <div class="create-foot">
       <button class="btn btn-primary btn-paper" onclick="Game.confirmCreate()">以此档案入宫</button>
@@ -651,7 +654,7 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=185"></script>
+<script src="js/butterfly.js?v=186"></script>
 <script src="js/butterfly-chronicle.js?v=184"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -659,6 +662,6 @@
 <script src="js/fan-scroll-ui.js?v=184"></script>
 <script src="js/arts-practice.js?v=155"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=185"></script>
+<script src="js/game.js?v=186"></script>
 </body>
 </html>
