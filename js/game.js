@@ -6750,9 +6750,6 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!allowanceDue()){toast('本月份例已领过了');return}
-    if(allowanceHeld()){
-      toast('份例暂扣，须等份例案了结');return;
-    }
     ensureXunBook();
     const p=state.protagonist;
     const silver=allowanceSilverFor(p.rank);

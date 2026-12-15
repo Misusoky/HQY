@@ -6367,9 +6367,6 @@ function allowanceDue(){ // 本月还没领
   if(!state||!state.protagonist)return false;
   return !(state.allowance&&state.allowance.month===allowanceMonthKey());
 }
-function allowanceHeld(){
-  return (state.schemes||[]).some(sc=>!sc.done&&sc.supply?.penalty);
-}
 const ALLOWANCE_REVIEW_COST=5;
 function allowanceShortfallChance(fear){
   return (14-0.12*clamp01_100(Number(fear)||0))/100;
