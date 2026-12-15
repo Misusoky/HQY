@@ -48,7 +48,7 @@
         <summary>挑选预设</summary>
         <div id="courtChips"></div>
       </details>
-      <textarea id="crEmpPersona" maxlength="1000" rows="6" placeholder="写写他的性情、忌讳和待你的方式。留空入宫，将从世界书随机抽取。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
+      <textarea id="crEmpPersona" maxlength="1000" rows="7" placeholder="可按人格、特质、处事、待人和忌讳来写。留空则随机。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
       <div class="cr-empbar">
         <button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button>
         <button class="cr-varbtn" onclick="Game.clearEmpPersona()">清空</button>
@@ -85,7 +85,7 @@
           <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
           <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
         </div>
-        <textarea id="courtFamilyStory" maxlength="300" rows="4" placeholder="入宫以前，你过的是怎样的日子？写一点故乡、家中往事，或你来宫里的缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、家中、性情与所长、入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
         <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
         <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">确定身世</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>
@@ -638,7 +638,7 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=167"></script>
-<script src="js/rules.js?v=189"></script>
+<script src="js/rules.js?v=190"></script>
 <script src="js/wardrobe.js?v=156"></script>
 <script src="js/storage.js?v=184"></script>
 <script src="js/sfx.js"></script>
@@ -654,7 +654,7 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=189"></script>
+<script src="js/butterfly.js?v=190"></script>
 <script src="js/butterfly-chronicle.js?v=184"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -662,6 +662,6 @@
 <script src="js/fan-scroll-ui.js?v=184"></script>
 <script src="js/arts-practice.js?v=155"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=189"></script>
+<script src="js/game.js?v=190"></script>
 </body>
 </html>

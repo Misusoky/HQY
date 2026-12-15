@@ -35,3 +35,25 @@ test('手写帝设不叠加随机性情，留空仍可抽到原有短性情',()=
   assert.ok(run('state.world.emperor.traits===chosen&&!state.world.emperor.persona'));
   assert.equal(run('draws'),1);
 });
+
+test('十份随机身世都是未婚秀女可用的四栏档案，和亲身份不混入普通随机',()=>{
+  const run=fixture();
+  const presets=JSON.parse(run('JSON.stringify(FAMILY_ORIGIN_PRESETS)'));
+  assert.equal(new Set(presets).size,10);
+  for(const draft of presets){
+    assert.deepEqual(draft.split('\n').map(x=>x.split('：')[0]),['门第','家中','性情与所长','入宫']);
+    assert.match(draft,/入宫：未婚，按例参选。$/);
+    assert.doesNotMatch(draft,/婆母|夫家|守寡|不拘旧婚|我早年|和亲/);
+    assert.ok(draft.length<=300);
+  }
+  assert.match(run('HEQIN_FAMILY_PRESET'),/^身份：雁国公主[\s\S]*不参加普通采选[\s\S]*由玩家决定/);
+});
+test('十份帝设写人格、特质、处事、待人、忌讳，不把初见和感情走向写死',()=>{
+  const run=fixture();
+  const presets=JSON.parse(run('JSON.stringify(EMP_PRESETS)'));
+  assert.equal(new Set(presets.map(x=>x.text)).size,10);
+  for(const {text} of presets){
+    assert.deepEqual(text.split('\n').map(x=>x.split('：')[0]),['人格','特质','处事','待人','忌讳']);
+    assert.doesNotMatch(text,/<player>|主控|初见|入宫那日/);
+  }
+});
