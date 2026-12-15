@@ -2175,6 +2175,10 @@ const UI={
     const due=allowanceDue(),held=due&&allowanceHeld(),ledger=state.allowance||{};
     const short=ledger.shortfall;
     const canReview=short?.status==='pending'&&xunSerial(state.time)<=short.due;
+    const reviewBlock=!canReview?'':courtDetained(state)?'禁足期间不能去内务府核对。解除禁足后，须在截止前补领。':
+      disguiseActive(state)?'须以本人的身份核对份例。':
+      phase!=='FOCUS_SELECT'?'请先结束当前旬务。':
+      (state.energy??0)<ALLOWANCE_REVIEW_COST?'精力不足，不能核对。':"";
     const silver=due||ledger.silver==null?allowanceSilverFor(state.protagonist.rank):ledger.silver;
     const status=due?(held?'暂扣':'可领取'):'已领取';
     const row=(title,value)=>`<div class="itemrow"><span>${esc(title)}</span><span class="cnt">${esc(value)}</span></div>`;
@@ -2191,8 +2195,8 @@ const UI={
       ${short?`<div class="sec"><div class="sec-cap">份例差额</div>
         ${row(short.name,canReview?'少发 1 份，待补领':short.status==='recovered'?'已补领 1 份':'逾期，作废 1 份')}
         ${row('应发／实收',`${short.expected} 份／${short.expected-(short.status==='recovered'?0:1)} 份`)}
-        ${canReview?`<p class="sheet-note">${esc(serialTimeText(short.due))}截止。逾期失去这份材料。</p>
-          <div class="setbtns"><button class="btn btn-line" onclick="Game.checkAllowanceShortfall()" ${phase==='FOCUS_SELECT'&&(state.energy??0)>=ALLOWANCE_REVIEW_COST&&!disguiseActive(state)?'':'disabled'}>核对短发 · ${ALLOWANCE_REVIEW_COST} 精力</button></div>`:''}</div>`:''}
+        ${canReview?`<p class="sheet-note">${esc(serialTimeText(short.due))}截止。逾期失去这份材料。${reviewBlock?' '+esc(reviewBlock):''}</p>
+          <div class="setbtns"><button class="btn btn-line" onclick="Game.checkAllowanceShortfall()" ${reviewBlock?'disabled':''}>核对短发 · ${ALLOWANCE_REVIEW_COST} 精力</button></div>`:''}</div>`:''}
       ${cases.length?`<button class="itemrow" onclick="UI.goSheet('内务府案卷')"><span>领用簿有疑点</span><span class="go">查看份例案 ›</span></button>`:''}`;
   },
   sheetOfficeDocket(){
