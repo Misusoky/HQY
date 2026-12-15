@@ -1,7 +1,7 @@
 const MODEL = 'deepseek-flash';
 const LIMIT = 3_000_000; // millionths of CNY, not client-facing credit
 const TOTAL = 30_000_000; // shared spending ceiling; independent of individual credit
-const SLOTS = 30;
+const SLOTS = 100;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
 const MAX_AFFORDABLE_BODY = Math.floor((LIMIT-OUTPUT_RATE)/INPUT_RATE)-HEADROOM;
