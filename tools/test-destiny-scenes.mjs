@@ -96,3 +96,30 @@ test('相见不能代替承诺，重新核验晚于承诺的撤回',()=>{
  run('mainLineAfterSettle(ctx)');
  assert.equal(run('state.mainLine.finished'),true);
 });
+
+test('留席实录里说的是「这席」，玩家陪候后上首接棒，旧档不用重开',()=>{
+  const run=fixture('fan');
+  run(`state.relationships.颜更衣.value=30;DestinyScenes.noteContacts(state);
+    const ctx=DestinyScenes.opener(state,1,'皇帝');
+    const say=(name,text)=>({who:'npc',name,text,segments:[{text}]});
+    const saved=[{who:'narr',text:'廊下内侍捧着托盘，仍等她一句话。'},
+      {who:'me',text:'颜更衣既已定了主意，嫔妾便不多嘴了。'},
+      say('颜更衣','不多嘴好。我就在这儿站着，等上头来问。今日这席留不留、怎么留，我总要有个说法。')];
+    const waits='（退半步）那嫔妾陪颜更衣站着，等上头问话。';
+    const reply=(words,parts=[{type:'say',who:'颜更衣',text:'我进这宫门头一年，也是这么站过来的。'}])=>{
+      const p={scene:{who:'颜更衣',parts},statePatch:{evil:true}};
+      DestinyScenes.limitPayload(p,ctx,state,[...saved,{who:'me',text:words}],true);
+      return p;
+    };
+    const revised=reply(waits);
+    const ending=revised.scene.parts.map(x=>x.type==='narr'?{who:'narr',text:x.text}:say(x.who,x.text));
+  `);
+  assert.match(run("DestinyScenes.prompt(state,ctx,false,false,[...saved,{who:'me',text:waits}])"),/下一项待核 2，由 陈皇后/);
+  assert.equal(run('revised.scene.who'),'陈皇后');
+  assert.equal(run('Object.keys(revised.statePatch).length'),0);
+  assert.equal(run("DestinyScenes.review(state,ctx,[...saved,{who:'me',text:waits},...ending]).length"),2);
+  assert.equal(run("reply('何常在既站得直，嫔妾便不多言，只陪您候着。').scene.who"),'陈皇后');
+  for(const text of ['嫔妾不等了。','嫔妾陪她等了几回，现下告退。','请把席换去东边，嫔妾也陪她候着。','如果上头要来，嫔妾就在旁候着。','（心想嫔妾陪她等）'])
+    assert.equal(run(`reply(${JSON.stringify(text)}).scene.who`),'颜更衣');
+  assert.equal(run("reply(waits,[{type:'say',who:'陈皇后',text:'今次换一席。'}]).scene.parts[0].text"),'今次换一席。');
+});

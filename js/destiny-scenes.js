@@ -371,8 +371,10 @@ const DestinyScenes=(()=>{
     const story=s.mainLine.destinyBook;
     const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
     const playedInChapter=liveLines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
-    const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<c.proof.length}));
-    const next=ordered[c.proof.length];
+    // 旧档可能没有核收到当事人已经说过的「这席」；开口前按实录重新核一遍。
+    const heard=ctx.route==='fan'&&k===1?proofFor(s,ctx,liveLines).length:c.proof.length;
+    const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<heard}));
+    const next=ordered[heard];
     const onPlayer=visibleRows(liveLines);
     const decision=lastDecision(onPlayer,ctx.route+ctx.k);
     const decisionNeeded=!!next&&next.关目===beats.length&&!!decisionRules[ctx.route+ctx.k];
@@ -406,6 +408,13 @@ const DestinyScenes=(()=>{
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
   }
+  function waitingForSeatJudge(text){
+    if(/[？?「」『』“”]|(?:听说|心想|要是|如果|倘若|假如|方肯|才愿|莫再等|不再等|不肯等|不愿等|不想等|不等|别等|不必等|不必候|不等了|告退|就此离开|我先走|嫔妾先走|要走|走吧|敢问|可否|能否|请|替.{0,8}做主|换去|改到|就坐|原位|原席|换席|让席|撤席|末席)/.test(text))return false;
+    const speaker=/(?:我|嫔妾|臣妾|本宫|咱们)/.test(text);
+    if(!speaker)return false;
+    if(/^(?:那|好[，、 ]?)?(?:我|嫔妾|臣妾|本宫)(?:就在旁|在旁|就在这儿|在这儿|便|就|且|先)?(?:听着|等着|候着)[。！!…]*$/.test(text))return true;
+    return /(?:就|且|便|只管|仍|只|先|一道|一同|一块儿|陪.{0,15})(?:[，、 ]?)(?:在此|在这儿?|在旁|留在这里|留下|站着|站在这儿?|一同|陪着){0,3}[，、 ]?(?:等|候|听)(?:着|一会儿?|回话|上头|上首|问话|裁定|发话|示下|下文)|(?:陪.{0,12}(?:站着|站在|留下)|(?:站着|留在.{0,4}|在旁)).{0,10}(?:等|候)(?:着|一会儿?|回话|上头|上首|问话|裁定|发话|示下|下文)/.test(text);
+  }
   function limitPayload(p,ctx,s=state,liveLines=ctx.c.lines,ongoing=false){
     const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx)]);
     const sc=p.scene&&typeof p.scene==='object'?p.scene:{};
@@ -426,17 +435,16 @@ const DestinyScenes=(()=>{
         return who?[{type:part.type,who,text:part.text}]:[];
       });
     }else sc.parts=[];
-    if(ongoing&&ctx.route==='fan'&&ctx.k===1&&!ctx.continued&&ctx.c.proof.length===1){
+    if(ongoing&&ctx.route==='fan'&&ctx.k===1&&!ctx.continued&&proofFor(s,ctx,liveLines).length===1){
       // 只在滞留的“留席”中兜底：玩家明确愿留下听，而回包仍只有旧当事人绕圈。
       // 这是上首依职掌定席，不替玩家说话、担责或选边；本段照常经过可见原文核验。
       const players=visibleRows(liveLines).filter(row=>row.type==='player');
-      const latest=players.at(-1)?.full||'';
-      const waits=/(?:我|嫔妾|臣妾|本宫).{0,10}(?:听着|候着|等着|在旁.{0,6}听|留在这里|看着)|(?:替她|替你).{0,5}(?:听|等|候)/;
+      const lastIndex=players.at(-1)?.index;
+      const latest=players.filter(row=>row.index===lastIndex).map(row=>row.text).join(' ');
       const judge=ctx.cast.judge, low=ctx.cast.low;
-      const settled=judge&&active(s,judge)&&judge!==low;
-      const stillOnlyLow=sc.parts.some(part=>part.type==='say'&&part.who===low)&&sc.parts.every(part=>!part.who||part.who===low);
-      const special=/(?:不愿|不肯|不必|不用|告退|走了|不等|别等|换去|改到|宁可坐|就坐|请.{0,5}留|敢问)/;
-      if(players.length>=2&&settled&&stillOnlyLow&&!special.test(latest)&&players.slice(-2).some(row=>waits.test(row.full||row.text))){
+      const settled=judge&&(active(s,judge)||isEmperorInSave(s,judge))&&judge!==low;
+      const noHandoff=sc.parts.every(part=>!part.who||part.who===low);
+      if(settled&&noHandoff&&waitingForSeatJudge(latest)){
         const judgeName=name(s,judge)||judge;
         const lowName=name(s,low)||low;
         sc.parts=[
@@ -460,7 +468,7 @@ const DestinyScenes=(()=>{
   // 用已经显示的段落核对关目。玩家改口后重新核对，以服从玩家最后明确作出的决定。
   const outcomes={
     fan:[
-      [/座签|席位|座次|挪出/,/留座|留席|照.{0,8}(?:一席|座次)|(?:翻|放|摆|搁).{0,9}座签.{0,5}(?:回来|回去|回原处)|座签.{0,6}(?:放回|翻回)|换.{0,6}一席/],
+      [/座签|席位|座次|挪出|(?:我这|我原|这|那|原来那|原)一?席|(?:挪|移|调).{0,8}柱后/,/留座|留席|照.{0,8}(?:一席|座次)|(?:翻|放|摆|搁).{0,9}座签.{0,5}(?:回来|回去|回原处)|座签.{0,6}(?:放回|翻回)|换.{0,6}一席/],
       [/荐帖|荐用|传话|撤走|旧人/,/荐|差事|当值|担责|问责/,/(?:撤|收回|驳回).{0,10}(?:荐帖|荐用)|(?:旧人|原来.{0,6}人|原经手人|原来.{0,6}女官).{0,8}(?:留任|留下|照旧当差)/],
       [/认下|算我一份|愿担|联名|署名|具名|同办/,/(?:具名|署名|联名|认领|共同担责|分工|各领|同办)/],
       [/核查|钥匙|共同署名|共同担责/,/(?:交|还|给|领|接).{0,12}(?:钥匙|核查)|(?:钥匙|核查).{0,14}(?:交|还|给|归)/],
