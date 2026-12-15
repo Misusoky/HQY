@@ -2833,7 +2833,9 @@ const Game={
     UI.openSheet('份例簿');
   },
   checkAllowanceShortfall(){
-    if(phase!=='FOCUS_SELECT'||this._place!=='palaceOffice')return;
+    if(phase!=='FOCUS_SELECT')return;
+    if(courtDetained(state)){toast('禁足期间不能去内务府核对份例');return}
+    if(this._place!=='palaceOffice')return;
     if(disguiseActive(state)){toast('须以本人的身份核对份例');return}
     const ledger=state.allowance,short=ledger?.shortfall;
     const meta=CRAFT_MATERIALS[short?.name];
