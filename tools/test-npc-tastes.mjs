@@ -8,7 +8,7 @@ function fixture(){
   const nodes=new Map();
   const ctx=vm.createContext({document:{documentElement:{dataset:{}},createElement:el,addEventListener(){},querySelector(id){
     if(!nodes.has(id))nodes.set(id,el());return nodes.get(id);
-  }},window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem(){return null}},setTimeout(){},clearTimeout(){}});
+  }},window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{data:new Map(),getItem(k){return this.data.get(k)||null},setItem(k,v){this.data.set(k,v)}},setTimeout(){},clearTimeout(){}});
   for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),ctx);
   const run=s=>vm.runInContext(s,ctx);
   run(`UI.markNode=s=>({text:s});avatarHtml=()=>'';
@@ -49,8 +49,8 @@ test('真实本人台词才解锁，并紧跟气泡提示；独立喜好栏只�
   run(`Game.bubble('npc',servantId,'',[{text:'娘娘，奴婢一向偏爱「'+food+'」。'}]);
     Game.bubble('npc',servantId,'奴婢喜欢'+food+'。');`);
   assert.equal(run('sys().length'),1);
-  assert.match(run('sys()[0]'),/^已得知.+的喜好：/);
-  assert.equal(run('sys()[0].endsWith(food)'),true);
+  assert.match(run('sys()[0]'),/^已得知.+喜欢/);
+  assert.equal(run("sys()[0].endsWith(food+'（口味）')"),true);
   assert.equal(run("UI.npcTastesHtml(servantId).includes(pref.values.food)"),true);
   assert.equal(run("UI.npcTastesHtml(servantId).includes(pref.values.color)"),false);
   assert.equal(run("UI.npcTastesHtml(servantId).includes(pref.values.style)"),false);
@@ -93,7 +93,7 @@ test('自然说法也会当场解锁：口味同义、倒装与当前问题的�
     Game.bubble('npc',servantId,'偏爱素净些的。');
     Game.bubble('npc',servantId,'奴婢喜欢素净。');`);
   assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡/月白/素净');
-  assert.equal(run('sys().length'),3);
+  assert.equal(run('sys().length'),3,run('JSON.stringify([sys(),sceneCtx.lines])'));
   assert.match(run('UI.npcTastesHtml(servantId)'),/清淡[\s\S]*月白[\s\S]*素净/);
 });
 
@@ -108,7 +108,7 @@ test('实际回包解开后按可见话语确认，单段、别名、动作隔�
     emit(JSON.stringify([{role:'dialogue',speaker:servantId,dialogue:'月白色。'}]));
     emit([{type:'say',text:'奴婢最喜欢'},{type:'act',text:'抬起手'},{type:'say',text:'素净的花样。'}],true);
     emit([{type:'say',text:'奴婢偏爱月白。'}]);`);
-  assert.equal(run('sys().length'),3);
+  assert.equal(run('sys().length'),3,run('JSON.stringify([sys(),sceneCtx.lines])'));
   assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡/月白/素净');
   assert.equal(run("knownNpcTastes(state,npcId).length"),0);
 });
@@ -158,4 +158,29 @@ test('短答只承接刚才的问题，不能借上一次提问、主控猜测�
   assert.equal(run('knownNpcTastes(state,servantId).length'),0);
   run("Game.bubble('npc',servantId,'我喜欢清淡，不爱油腻。')");
   assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'清淡');
+});
+
+test('自然插话走真正的回包渲染：本人明说后立即弹提示、入档并自动存档',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    const emit=(parts)=>Game.sayParts(Game.sceneParts(parsePayload(JSON.stringify({
+      narrative:'',scene:{who:servantId,parts}
+    })).scene));
+    sceneCtx.lines.push({who:'me',text:'你挑衣裳时喜欢何色？'});
+    emit([{type:'quote',who:npcId,text:'我喜欢黛青。'},
+      {type:'say',who:servantId,text:'要说颜色，还是月白的。'}]);
+    emit([{type:'say',who:servantId,text:'不瞒小主，奴婢最吃得惯清淡一点的，省得腻。'}]);
+    emit([{type:'say',who:servantId,text:'奴婢最看重的是素净，倒不是说绣花就不好。'}]);
+    emit([{type:'say',who:servantId,text:'奴婢还是喜欢月白。'}]);`);
+  assert.equal(run('sys().length'),3,run('JSON.stringify([sys(),sceneCtx.lines])'));
+  assert.match(run('sys()[0]'),/已得知.+喜欢月白/);
+  assert.match(run('UI.sheetServantDetail(servantId)'),/清淡[\s\S]*月白[\s\S]*素净/);
+  assert.equal(run("knownNpcTastes(normalizeState(JSON.parse(localStorage.getItem(SV.cur)).state),servantId).length"),3);
+});
+
+test('语气放宽后仍不把转述、缺少本人或否定记入档案',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'月白',style:'素净'};
+    for(const t of ['不瞒您，她喜欢月白。','不瞒你，我不是喜欢月白。','说实话，奴婢最吃得惯甜的。','我猜我往后会更喜欢月白。','不瞒您，奴婢说「我喜欢月白」是为了哄她。'])Game.bubble('npc',servantId,t);`);
+  assert.equal(run('sys().length'),0);
 });

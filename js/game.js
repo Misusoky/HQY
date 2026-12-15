@@ -4045,10 +4045,15 @@ const Game={
     if(side==='npc'&&name&&(Array.isArray(segs)&&segs.length?segs.some(seg=>seg?.text&&!seg.act):String(text||'').trim()))this.setChatSpeaker(name);
     if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation){
       const speech=evidence??(Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text]);
-      const last=sceneCtx.lines?.findLast(row=>row.who!=='narr');
+      const last=sceneCtx.lines?.findLast(row=>row.who!=='narr'&&row.who!=='quote');
       const question=last?.who==='me'&&sameNpcName(sceneCtx.who,name)?last.text:'';
-      for(const pref of learnSpokenTastes(state,name,speech,question)){
-        this.bubble('sys','','已得知'+(isEmperorInSave(state,pref.who)?'皇帝':dispName(npcTasteKey(state,pref.who)))+'的喜好：'+pref.value);
+      const learned=learnSpokenTastes(state,name,speech,question);
+      if(learned.length){
+        persistCurrent(); // 听到这句就生效，不必等结束对话或过旬。
+        for(const pref of learned){
+          const who=isEmperorInSave(state,pref.who)?'皇帝':dispName(npcTasteKey(state,pref.who));
+          this.bubble('sys','','已得知'+who+'喜欢'+pref.value+'（'+pref.label+'）');
+        }
       }
     }
     body.scrollTop=body.scrollHeight;

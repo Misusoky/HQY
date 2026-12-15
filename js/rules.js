@@ -11850,7 +11850,7 @@ function npcTasteKey(s,who){
   if(Object.hasOwn(s?.npcs||{},w))return w;
   return Object.keys(s?.npcs||{}).find(id=>{
     const n=s.npcs[id];
-    return n&&(n.name===w||n.realName===w||(n.lifeArc?.rankChanged&&npcLifeName(id,s)===w));
+    return n&&(n.name===w||n.realName===w||((n.lifeArc?.rankChanged||s.courtTable)&&npcLifeName(id,s)===w));
   })||'';
 }
 function npcTasteIndex(seed,size){
@@ -11903,8 +11903,8 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const term='(?:'+terms.join('|')+')';
   const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|老奴|妾|臣|卑职|小的)';
   const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
-  const positive='(?:爱|喜欢|喜爱|喜|偏爱|偏好|钟爱|钟意|中意)';
-  const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这种|一点|、|，|\\s){0,5}';
+  const positive='(?:喜欢|喜爱|偏爱|偏好|钟爱|钟意|中意|爱|喜)';
+  const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这一口|这口|这种|一点|、|，|\\s){0,5}';
   const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+habit+positive+object+term,'u');
   const implicit=new RegExp('^(?:说起来|倒是|其实|嗯|唔|是|嗯嗯)?[，、\\s]*'+habit+positive+object+term,'u');
   const direct=new RegExp('(?:^|[，、：:；\\s])'+me+habit+(id==='food'
@@ -11916,16 +11916,24 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const short=new RegExp('^(?:嗯[，、]?|要说(?:颜色|口味|式样)[，、]?)?(?:还是|自然是|就|偏|是)?'+term+
     '(?:色的|色|的|些|一点|这口|这一味|的点心|的花样)?(?:呀|啊|呢|罢)?[。！!]*$','u');
   const suits=new RegExp('^'+term+'(?:色|的)?(?:点心|吃食|衣裳|花样|式样|颜色|这一味)?[，、]?(?:最|正|才|更)?合'+me+'的?(?:口味|胃口|心意|眼缘)','u');
+  const prefers=new RegExp('^'+me+'[，、\\s]*'+habit+
+    (id==='food'?'(?:更?合口的是|最吃|最吃得惯|图的就是|口味(?:还是|更|带点|偏向)|更合胃口的是)'
+    :id==='color'?'(?:挑衣裳(?:总|常|多)选|选料(?:总|常|多)挑|看着最顺眼的是|最常穿|平时多穿|还是更中意)'
+    :'(?:看着最顺眼的是|最看重的是|选的都是|做东西偏向|就图个)')+term,'u');
+  const answerLead=new RegExp('^(?:若(?:问|论|说)|要说|要问|说到|至于)(?:奴婢|本宫|嫔妾|朕|我)?(?:平日|平时|素日)?(?:的)?(?:口味|吃食|点心|颜色|衣料|式样|花样|风格|喜好)[，、：:]\\s*','u');
   const blocked=/(?:听说|据说|你说|您说|以为|人说|曾说|她说|他说|我说过|替人|比如|譬如|假如|也许|兴许|仿佛|多半|像是|许是|恐怕|好像|想来|应该|不见得|大概|可能|未必|似乎|说不准|说不定|猜|听闻|传闻|玩笑|骗|哄|假装|并非|其实是她|其实是他|才怪|反话|从未|未曾|谈不上|不|没|若|倘|如果|或许|过去|从前|以前|曾经|当年|难道|莫非|是否|还是说|[吗么吧]|[？?])/u;
   return speech.some(raw=>String(raw||'').trim().replace(/^[「『“"]([\s\S]*)[」』”"]$/u,'$1')
     .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"/gu,q=>terms.includes(q.slice(1,-1))?q.slice(1,-1):'')
     .split(/(?<=[。！？；!?;])/u).some(sentence=>{
       // “我喜欢清淡，不爱油腻”只看前半句；不能把否定后面的词当喜好。
-      const part=sentence.trim().split(/[，,](?:倒是|可|却)?不(?:爱|喜欢|喜吃|喜穿)/u,1)[0];
+      const part=sentence.trim().replace(/^(?:(?:不瞒(?:您|你|娘娘|小主)|说起来|说实话|要我说)[，、：:]\s*)+/u,'')
+        .replace(answerLead,'')
+        .split(/[，,](?:倒是|可|却)?不(?:爱|喜欢|喜吃|喜穿)/u,1)[0]
+        .replace(/[，,](?:省得|免得|也不是说|倒不是说|却不至于)[^。！？]*[。！]?$/u,'');
       if(!part||/[？?]/.test(sentence)||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
       if(id==='food'&&/衣裳|颜色|花样|绣样|香气|画风|妆容|穿戴|香粉|的性子|的人/.test(part))return false;
       if(id==='color'&&value==='藕粉'&&/吃|喝|羹|冲|甜|碗/.test(part))return false;
-      return explicit.test(part)||direct.test(part)||reversed.test(part)||suits.test(part)||
+      return explicit.test(part)||direct.test(part)||reversed.test(part)||suits.test(part)||prefers.test(part)||
         (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }
@@ -11944,7 +11952,7 @@ function learnNpcTastes(s,who,speech,asked='',only=''){
 function npcTasteAskedOf(line){
   const text=String(line||'').trim();
   if(!/(?:请教|想问|喜欢|中意|钟意|最爱|偏好|喜爱|偏爱|爱吃|爱喝|喜好|口味|惯吃|爱穿|爱用)/u.test(text)||
-     !/(?:什么|哪|几种|怎样|何种|[？?])/.test(text))return '';
+     !/(?:什么|哪|几种|怎样|何种|何色|[？?])/.test(text))return '';
   const keys=Object.keys(NPC_TASTE_TOPICS).filter(k=>NPC_TASTE_TOPICS[k].test(text));
   return keys.length===1?keys[0]:'';
 }
