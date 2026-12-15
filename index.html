@@ -312,7 +312,7 @@
   <button class="guide-next" id="guideNext" type="button" onclick="Game.tutorialNext()">继续</button>
   <div class="guide-count num" id="guideCount"></div>
 </div>
-<!-- 事发弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
+<!-- 事件弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
 <div class="restmodal duty-intro" id="dutyIntro" aria-hidden="true">
   <div class="rm-card"><div class="rm-body">你把殿中众人叫至身前，众人依次站定，等你吩咐。</div></div>
 </div>
@@ -328,7 +328,7 @@
 </div>
 <div class="restmodal" id="incidentModal">
   <div class="rm-card">
-    <div class="rm-title" id="incTitle">事发</div>
+    <div class="rm-title" id="incTitle">事件</div>
     <div class="rm-body" id="incBody"></div>
     <div class="rm-ops"><button class="btn btn-primary btn-paper" onclick="Game.incidentGo()">前往应对</button></div>
   </div>
@@ -508,6 +508,6 @@
 <script src="js/go-puzzle.js?v=93"></script>
 <script src="js/cook-catch.js?v=94"></script>
 <script src="js/arts-practice.js?v=157"></script>
-<script src="js/game.js?v=171"></script>
+<script src="js/game.js?v=175"></script>
 </body>
 </html>
