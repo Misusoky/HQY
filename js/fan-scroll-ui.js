@@ -43,13 +43,14 @@ const FanScrollUI=(()=>{
     if(state.openingRoute?.id==='heqin')return '<p class="fan-scroll-prose">暂未开放</p>';
     if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
     if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
-    return summary(ml)+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
+    return summary(ml)+(live()?'<p class="sheet-note">绘卷是你主动开启的命途主线。章节有要办的事，办成才推进命途；和日常聊天一样自由回话，没办完也能回来续。</p>':'')+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
       const n=i+1,v=live()?DestinyScenes.view(state,n):FanScroll.chapter(state,n);
       const current=!ml.finished&&n===ml.stage;
       const status=v.completed?(hasReplay(ml,n)?'已过 · 回看':'已过 · 无对白'):v.available?(v.started?'继续':'可游玩'):'查看条件';
       const missing=current&&!v.available&&v.reasons?.length?'<div class="sheet-note">'+text(v.reasons[0])+(v.reasons.length>1?' 等 '+v.reasons.length+' 项':'')+'</div>':'';
+      const objective=live()&&v.available&&v.goal?'<div class="sheet-note">本章要事：'+text(v.goal)+'</div>':'';
       return '<li><button type="button" class="fan-chapter-row" '+(current?'aria-current="step" ':'')+'data-chapter="'+n+'" onclick="FanScrollUI.pickPage(Number(this.dataset.chapter))">'+
-        '<span><small>'+(current?'当前 · ':'')+'第 '+n+' 章</small> '+text(v.completed||v.available?(v.heading||MAIN_LINES[ml.id].stages[n-1].title):'？？？')+'</span><small>'+status+'</small></button>'+missing+'</li>';
+        '<span><small>'+(current?'当前 · ':'')+'第 '+n+' 章</small> '+text(v.completed||v.available?(v.heading||MAIN_LINES[ml.id].stages[n-1].title):'？？？')+'</span><small>'+status+'</small></button>'+objective+missing+'</li>';
     }).join('')+'</ol>'+castList();
   }
   function bubble(kind,content,who){

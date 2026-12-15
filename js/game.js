@@ -4455,6 +4455,7 @@ const Game={
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else if(!sceneCtx.destiny){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     if(sceneCtx.destiny){
+      this.bubble('sys','','绘卷 · '+sceneCtx.destiny.title+'｜本章要事：'+DestinyScenes.goal(state,sceneCtx.destiny.k));
       for(const l of sceneCtx.destiny.c.lines){
         this.bubble(l.who==='me'?'me':l.who==='npc'?'npc':'narr',l.name||'',l.text,l.segments,[]);
         sceneCtx.lines.push({...l});
@@ -4581,6 +4582,14 @@ const Game={
       // NPC 请求仍可能附带旧式候选，仅作兼容，不当成已经展示给玩家的话。
     }
     const box=$('#chatOpts');
+    const chapter=sceneCtx?.destiny;
+    const guide=chapter?DestinyScenes.guide(state,chapter,sceneCtx.lines):null;
+    if(guide?.ready&&!sceneCtx.destinyKeepTalking){
+      box.innerHTML='<div class="chat-warn" role="status">本章要事已办到。收场后，结果会记入绘卷。</div>'+
+        '<div class="chat-tools"><button type="button" class="btn btn-primary" onclick="Game.finishDestinyScene()">收束本章</button>'+
+        '<button type="button" class="chat-tool" onclick="Game.keepDestinyTalking()">还有话要说</button></div>';
+      return;
+    }
     const intrigueFirst=!!(sceneCtx?.intrigue||sceneCtx?.investigation)&&!sceneCtx.lines.some(l=>l.who==='me');
     const banquet=!!(sceneCtx&&sceneCtx.banquet);
     const chamber=!!(sceneCtx&&sceneCtx.chamber);
@@ -4610,10 +4619,28 @@ const Game={
     const canRetry=req&&req.frame===frame;
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
     const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${hearing||inquiry?'<span class="chat-menu-empty">这场暂没有其他互动。</span>':interMenu}</div>`;
-    box.innerHTML=warn+intelPrompt+forgedPrompt+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
+    const chapterHint=guide?'<div class="chat-warn">'+esc(guide.ready?'仍可补话或改口。准备好后可收束本章。':guide.complete?'这场戏已演到结果，但当前还不满足过章条件。可以先离开，稍后续上。':'眼下可以：'+guide.cue)+'</div>':'';
+    box.innerHTML=chapterHint+warn+intelPrompt+forgedPrompt+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
       `<div class="chat-act" id="chatDraft"><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`;
+    if(guide?.ready)$('#chatEnd').textContent='收束本章';
+    else if(guide)$('#chatEnd').textContent='暂离本章';
     this.renderActChip();
+  },
+  keepDestinyTalking(){
+    if(phase!=='EVENT_CHOICE'||!sceneCtx?.destiny)return;
+    sceneCtx.destinyKeepTalking=true;
+    this.renderSceneOpts([]);
+    $('#chatInput')?.focus();
+  },
+  finishDestinyScene(){
+    const ctx=sceneCtx,d=ctx?.destiny;
+    if(phase!=='EVENT_CHOICE'||!d)return;
+    d.c.lines=ctx.lines.filter(l=>['npc','me','narr'].includes(l.who));
+    if(!DestinyScenes.guide(state,d).ready){this.renderSceneOpts([]);return}
+    lastRequest=null;
+    // 只结算已经显示的剧情，不再用一次模型请求补写收场。
+    settleAtXun(()=>this._sceneResolve({scene:{state:'resolve',who:ctx.who},statePatch:{},changes:[],_narrShown:true}));
   },
 
   openMiaoyan(){
@@ -5623,11 +5650,10 @@ const Game={
         }
       }
       if(destiny){
-        const prior=destiny.c.proof.length;
+        sceneCtx.destinyKeepTalking=false;
         destiny.c.lines=sceneCtx.lines.filter(l=>['npc','me','narr'].includes(l.who));
-        const proof=DestinyScenes.review(state,destiny,destiny.c.lines);
+        DestinyScenes.review(state,destiny,destiny.c.lines);
         persistCurrent();
-        if(prior<proof.length&&proof.length===destiny.beats.length)this.bubble('sys','','本章要事已演完。可以继续聊，也可结束对话结算。');
       }
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
       this.resolvePendingGift(p,pendingGift,firstNewLine,choice);
@@ -5857,12 +5883,13 @@ const Game={
   resetSceneEnd(button){
     if(!button?.classList.contains('confirming'))return false;
     button.classList.remove('confirming');
-    button.textContent='结束对话';
+    button.textContent=sceneCtx?.destiny?(DestinyScenes.guide(state,sceneCtx.destiny,sceneCtx.lines).ready?'收束本章':'暂离本章'):'结束对话';
     return true;
   },
   sceneEnd({walkthrough=false}={}){ // 玩家主动结束或已明确走入下一处：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     if(sceneCtx.investigation)return this.finishCourtIntel();
+    if(sceneCtx.destiny&&DestinyScenes.guide(state,sceneCtx.destiny,sceneCtx.lines).ready)return this.finishDestinyScene();
     const h=sceneCtx.supplyHearing;
     if(h){
       const lines=supplyHearingPlayerLines(sceneCtx.lines);
@@ -6074,7 +6101,7 @@ const Game={
   },
   sceneDone(){
     phase='FOCUS_SELECT'; // 剧情收尾后必须复位，否则主界面所有行动都会被"请先结束当前旬务"挡下
-    const wasChamber=!!(sceneCtx&&sceneCtx.chamber),wasHearing=!!sceneCtx?.supplyHearing;
+    const wasChamber=!!(sceneCtx&&sceneCtx.chamber),wasHearing=!!sceneCtx?.supplyHearing,wasChapter=!!sceneCtx?.destiny;
     const outside=cityTripActive(state);
     if(!outside)this.backHome(); // 宫内戏散即回殿，宫外戏散还在京城
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
@@ -6084,7 +6111,7 @@ const Game={
     UI.syncGlobalBar();
     if(typeof saveActionProgress==='function')saveActionProgress();
     if(outside){this.openCity();return}
-    UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
+    UI.goHome();if(!wasChapter&&Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
     const pendingDawn=!!Game._dawnPending;
     Game._dawnPending=false;
     checkMainQuestNotices(); // 本场发布/了结的主线：弹窗说明目标并记入大事记

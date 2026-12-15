@@ -139,6 +139,43 @@ const DestinyScenes=(()=>{
     tong:['让他亲口记住你说过的一件小事。','从一道具体安排看见他待你的分寸。','说出你的界限，听他回应当初的打算。','确认哪一条越界的安排已经撤回。','由你决定是否相见、是否继续这段关系。'],
     an:['定下一项住处出入或清点的办法。','查清具体的误传，由当事人收回。','用已会的技艺把仪节接续下去。','把遭遇的限制撤去或缩到可执行的范围。','定下住处、出入与差事的去向。']
   };
+  // 玩家提示只说眼下能做什么，不展示幕后关目或后续反转。
+  const cues={
+    fan:[
+      ['先听她说清座次出了什么事。','可以帮她说话、提个安置办法，也可以在旁听上首定夺。'],
+      ['先问这份荐帖会让谁丢掉差事。','听对方说荐人的缘由。','可以说想保住谁，也可以听御前裁定。'],
+      ['先问盟友肯帮你做到哪一步。','议定谁出面、谁实际担差。'],
+      ['听清领这项差事要担什么责。','你可以接下，也可以拒绝，不必顺着答。'],
+      ['听清今后谁荐人、出了错问谁。','说清由你裁定、请合适盟友分担，还是交回御前。']
+    ],
+    tong:[
+      ['跟引路的人说话，看看她带你见谁。','可以提一句你自己的寻常喜好，看看他有没有听进去。'],
+      ['先问目击的人，原先的安排变了什么。','可以追问他的意思，也可以听他自己把安排定下来。'],
+      ['先听他提起上一次没说透的事。','如果哪件事你不愿他替你决定，可以直说。'],
+      ['听清这次他差点又替你做什么决定。','看看他会不会撤掉那条吩咐。你不必就此和好。'],
+      ['先决定要不要见他。','见面不等于和好。你可以另说是否还愿意继续相处。']
+    ],
+    an:[
+      ['先问眼下住处哪里没人管、哪里不方便。','说一项你愿意实行的出入或清点办法。'],
+      ['听她说清她究竟误会了哪件事。','可以解释，请她收回误传；不愿和好也可以暂离。'],
+      ['先听缺的是哪一节礼。','若愿补台，说出你已经会的技艺和打算怎么用。'],
+      ['先听对方具体想限制你什么。','可以拿已知实情说理，争取撤限或少受一些限制。'],
+      ['先听清这次要改你的住处还是出入规矩。','听在场人能为哪件亲见的事作证。','说清你想保住什么，也可提出你能接受的安排。']
+    ]
+  };
+  const legacyCues=[
+    ['先问她为何带你来这里。','说一件自己的寻常喜好，看看他是否记住。'],
+    ['听来人说清这次相见有什么顾忌。','听他讲那件不便向外人提起的私事，再按你的意思回话。'],
+    ['先听清他打算怎么办，以及会牵连谁。','如果不赞同，就说明你的异议。'],
+    ['听清前章的决定让谁为难。','看他肯为自己的决定承担什么，你可以不接受他的做法。'],
+    ['先听他说起你们确实谈过的旧事。','愿不愿彼此一心，由你自己说。']
+  ];
+  function guide(s,ctx,lines=ctx.c.lines){
+    const n=review(s,ctx,lines).length;
+    const table=card(s,ctx.k)===legacyTong[ctx.k-1]?legacyCues:cues[ctx.route];
+    return {goal:goal(s,ctx.k),cue:table?.[ctx.k-1]?.[n]||'',ready:n===ctx.beats.length&&!!mlStageCheck(s,s.mainLine)?.all,
+      complete:n===ctx.beats.length};
+  }
   const book=s=>s.mainLine.destinyBook??={contacts:{},chapters:{},rival:''};
   function legacyRomance(b){
     const chapters=Object.values(b?.chapters||{});
@@ -152,7 +189,7 @@ const DestinyScenes=(()=>{
   }
   function goal(s,k){
     const d=card(s,k);
-    return d?d===legacyTong[k-1]?d.beats.at(-1).action:goals[s.mainLine.id][k-1]:'';
+    return d?d===legacyTong[k-1]?['让他记住你亲口提起的一件小事。','听他谈一件不便当众开口的私事。','对他的打算说出你的看法。','看他肯不肯为前一次决定承担代价。','由你决定还愿不愿彼此一心。'][k-1]:goals[s.mainLine.id][k-1]:'';
   }
   const active=(s,id)=>!!s.npcs?.[id]&&mlFanActiveOf(s,id,s.npcs[id]);
   const favour=(s,id)=>{const r=s.relationships?.[id];return (r?.type==='仇恨'?-1:1)*(Number(r?.value??r)||0)};
@@ -200,7 +237,7 @@ const DestinyScenes=(()=>{
     const completed=ml.finished||k<ml.stage;
     const check=mlStageCheck(s,{...ml,stage:k});
     const reasons=[...(k>ml.stage&&!ml.finished?['先演完前一章。']:[]),...check.reqs.filter(r=>!r.ok).map(r=>r.text)];
-    return {heading:d.title,available:!completed&&k===ml.stage&&!reasons.length,completed,started:!!c?.begun,reasons,lines:c?.lines||[]};
+    return {heading:d.title,goal:goal(s,k),available:!completed&&k===ml.stage&&!reasons.length,completed,started:!!c?.begun,reasons,lines:c?.lines||[]};
   }
   function rivalCandidates(s,b,route){
     const pool=consorts(s).filter(id=>!Object.values(b.contacts).includes(id)&&!mlFanOwnSet(s).has(id));
@@ -686,5 +723,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,card,goal,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
+  return {enabled,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
 })();

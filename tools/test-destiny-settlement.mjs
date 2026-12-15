@@ -31,7 +31,7 @@ function fixture(route='fan',stage=1) {
   state.factions=[{name:'方氏一系',leader:'方嫔',attitude:'盟友',members:[],defunct:false}];
   state.npcs.罗贵妃.lifeArc={office:'六宫当值'};
   state.chronicle=[];state.plots=[];state.pending=[];startMainLine('${route}',true);state.mainLine.stage=${stage};mainLineSync();
-  const actualBubble=Game.bubble.bind(Game);
+  const actualBubble=Game.bubble.bind(Game), actualOptions=Game.renderSceneOpts.bind(Game);Game.renderActChip=()=>{};
   UI.syncGlobalBar=UI.updateStatusbar=UI.flashDeltas=UI.renderTurnCard=()=>{};Game.setChatBg=Game.bubble=Game.renderSceneOpts=Game.chatBusy=()=>{};
   Game.handleCallErr=e=>console.error(e); schedulePalaceNotices=()=>{}; toast=(...x)=>{if(/Error|失败|not defined|is not a function/.test(x[0]))console.log("toast",...x)};
   Game.recordNpcRumor=()=>false;
@@ -65,7 +65,8 @@ function fixture(route='fan',stage=1) {
    await tick();assert.equal(out.length,0);assert.equal(run('phase'),'EVENT_CHOICE');
  }
  async function end(payload={narrative:'',scene:{state:'resolve',parts:[]}}){
-   out.push(payload);run('Game.sceneEnd()');await tick();assert.equal(out.length,0);assert.ok(["RESOLVING","TURN_END"].includes(run("phase")),run("phase"));
+   const ready=run('DestinyScenes.guide(state,sceneCtx.destiny,sceneCtx.lines).ready');
+   if(!ready)out.push(payload);run('Game.sceneEnd()');await tick();assert.equal(out.length,0);assert.ok(["RESOLVING","TURN_END"].includes(run("phase")),run("phase"));
  }
  return {run,reply,end,report,sent,out};
 }
@@ -313,4 +314,33 @@ test('白首也按已演关目换人，不能让引见人一直说；一次改�
   assert.equal(f.run('chapter.c.proof.length'),2);
   assert.equal(f.run('chapter.c.proof[1].who'),'皇帝');
   assert.equal(f.run('state.mainLine.stage'),1);
+});
+
+test('绘卷先交代目标，当场引导，核验成立后收起输入框并可不调用模型收章',async()=>{
+ const f=fixture('fan',1);
+ f.run("phase='FOCUS_SELECT';FanScrollUI.open();FanScrollUI.showProgress()");
+ const directory=f.run("document.getElementById('fanScrollBody').innerHTML");
+ assert.match(directory,/你主动开启的命途主线/);
+ assert.match(directory,/本章要事：替被撤席的人争取实际的位置/);
+ assert.doesNotMatch(directory,/本章要事：处理荐帖/);
+ assert.equal(f.run('openChapter()'),true);
+ f.run('actualOptions([])');
+ assert.match(f.run("$('#chatOpts').innerHTML"),/先听她说清座次/);
+ await f.reply(f.report(1,'颜更衣','昨儿人家把我的座签翻了。我怕连进殿说话的份都没了。'));
+ f.run('actualOptions([])');
+ assert.match(f.run("$('#chatOpts').innerHTML"),/在旁听上首定夺/);
+ await f.reply(f.report(2,'陈皇后','把颜氏的座签翻回来，往后照这一席坐。',{extra:[{type:'narr',text:'值事宫人把座签翻回原处。'}]}),'请上首定夺。');
+ f.run('actualOptions([])');
+ assert.match(f.run("$('#chatOpts').innerHTML"),/收束本章.*还有话要说/);
+ assert.doesNotMatch(f.run("$('#chatOpts').innerHTML"),/<textarea/);
+ assert.equal(f.run('state.mainLine.stage'),1);
+ f.run('Game.renderSceneOpts=actualOptions;Game.keepDestinyTalking()');
+ assert.match(f.run("$('#chatOpts').innerHTML"),/<textarea/);
+ const calls=f.sent.length;
+ const turn=f.run('state.turn');
+ f.run('Game.finishDestinyScene();Game.finishDestinyScene()');
+ assert.equal(f.sent.length,calls);
+ assert.equal(f.run('state.mainLine.stage'),2);
+ assert.equal(f.run('state.turn'),turn);
+ assert.equal(f.run('chapter.c.done'),true);
 });
