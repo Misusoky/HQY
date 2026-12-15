@@ -4956,7 +4956,7 @@ const Game={
     const spoken=recipients.filter(x=>!x.who||sameNpcName(x.who,gift.who)).map(x=>x.text).join('。')||sc.line||narr;
     // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
     if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
-    if(didApply&&kind==='gift'&&removed)grantNpcTasteGift(giftWho,gift.item);
+    const tasteBonus=didApply&&kind==='gift'&&removed?grantNpcTasteGift(giftWho,gift.item):0;
     const giftDelta=(relNumOf(giftWho)??before)-before;
     if(kind==='gift'&&removed&&rec&&giftDelta>0)rec.giftFavorTurn=state.turn||0;
     const relLabel=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
@@ -4975,7 +4975,7 @@ const Game={
     this.recordNpcRumor(sc,null,p,firstNewLine);
     const ch=(Array.isArray(p.changes)?p.changes:[]).filter(Boolean).map(String)
       .filter(t=>!/(?:好感|宠爱|仇恨)\s*[+＋\-−]\s*\d/.test(t));
-    if(giftDelta)ch.unshift(dispName(giftWho)+' '+relLabel+' '+(giftDelta>0?'+':'−')+Math.abs(giftDelta));
+    if(giftDelta)ch.unshift(dispName(giftWho)+' '+relLabel+' '+(giftDelta>0?'+':'−')+Math.abs(giftDelta)+(tasteBonus?'（合口味 +'+tasteBonus+'）':''));
     const label=kind==='gift'?'赠礼':kind==='hand'?'交付':'展示';
     const head=removed?`${label} · 收下「${gname}」`:kind==='show'||kind==='hand'||kind==='gift'
       ?`${label} · 「${gname}」仍留在行囊`:'';
@@ -5030,13 +5030,13 @@ const Game={
     const response=sceneCtx.lines.slice(firstNewLine)
       .filter(row=>row.who==='npc'&&row.name&&sameNpcName(row.name,who)).map(row=>row.text).join('。');
     grantGiftGoodwill(giftWho,before,{giftReception:verdict.reception},response);
-    grantNpcTasteGift(giftWho,item);
+    const tasteBonus=grantNpcTasteGift(giftWho,item);
     const delta=(relNumOf(giftWho)??before)-before;
     if(rec&&delta>0)rec.giftFavorTurn=state.turn||0;
     const type=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:state.turn,name:item.name,who:giftWho,delta,type,kind:'gift',removed:true});
     logXunAction('赠礼·'+item.name);
-    this.bubble('sys','',`赠礼 · 收下「${item.name}」`+(delta>0?`｜${dispName(giftWho)} ${type} +${delta}`:''));
+    this.bubble('sys','',`赠礼 · 收下「${item.name}」`+(delta>0?`｜${dispName(giftWho)} ${type} +${delta}${tasteBonus?'（合口味 +'+tasteBonus+'）':''}`:''));
     syncActionState();UI.updateStatusbar();
     return true;
   },

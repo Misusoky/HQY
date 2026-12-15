@@ -10864,7 +10864,7 @@ function cookParse(raw,data){
   const quality=cookCapQuality(craftNormalizeQuality(obj.quality),data.cook?.skill,data.cook?.specialist&&!dark?1:0);
   const usable=obj.usable!==false;
   const pawnable=obj.pawnable!==false;
-  return {name,quality,traits,tasteTags:dark?[]:normalizeFoodTasteTags(obj.tasteTags??traits),description,effect,dark,usable,pawnable};
+  return {name,quality,traits,tasteTags:foodTasteTags({cook:true,dark,tasteTags:obj.tasteTags,traits}),description,effect,dark,usable,pawnable};
 }
 function cookValueParts(parsed,data){ // 菜的估价与精力回补：品质、投入精力、食材三者一起算
   const matValue=craftMaterialValue(data.materials);
@@ -11812,10 +11812,10 @@ const NPC_TASTE_POOLS={
   style:['素净','疏朗','华贵','端正','古朴','灵动','温润','明快','典雅']
 };
 const FOOD_TASTE_ALIASES={
-  甜口:['甜口','甜味','甘甜','香甜','清甜','蜜甜','绵甜','甜糯','微甜','甜润'],
+  甜口:['甜口','偏甜','微偏甜','甜食','甜的','甜味','甘甜','香甜','清甜','蜜甜','绵甜','甜糯','微甜','甜润'],
   咸鲜:['咸鲜','鲜咸','鲜香','咸香','鲜美','鲜浓'],
   清淡:['清淡','清口','清润','清爽','清鲜','淡雅','清甜'],
-  酸甜:['酸甜','甜酸','酸酸甜甜','酸甘'],
+  酸甜:['酸甜','甜酸','酸甜口','酸甜味','酸甜适口','酸中带甜','甜中带酸','酸酸甜甜','酸甘'],
   茶香:['茶香','茶味','茶韵','茶气','茶香清冽'],
   酥脆:['酥脆','香脆','酥松','松脆','酥香','松酥','松酥可口']
 };
@@ -11827,16 +11827,19 @@ const FOOD_TASTE_PRESET={
 const OLD_NPC_STYLE={清雅简素:'素净',疏朗留白:'疏朗',浓丽繁密:'华贵',端正对称:'端正',朴拙古意:'古朴',轻巧灵动:'灵动',温润柔和:'温润',明快利落:'明快'};
 const NPC_TASTE_LABEL={food:'口味',color:'颜色',style:'风格'};
 function normalizeFoodTasteTags(raw){
-  if(!Array.isArray(raw))return [];
+  const rows=Array.isArray(raw)?raw:typeof raw==='string'?[raw]:[];
   const choices=Object.entries(FOOD_TASTE_ALIASES);
-  const tags=raw.map(t=>String(t).trim()).map(t=>Object.hasOwn(FOOD_TASTE_ALIASES,t)?t:choices.find(([,words])=>words.includes(t))?.[0]);
+  const tags=rows.flatMap(t=>typeof t==='string'?t.split(/[、，,；;／/·・]+/u).map(x=>x.trim()):[])
+    .map(t=>Object.hasOwn(FOOD_TASTE_ALIASES,t)?t:choices.find(([,words])=>words.includes(t))?.[0]);
   return [...new Set(tags.filter(Boolean))].slice(0,2);
 }
 function foodTasteTags(item){
   if(!item||item.dark||item.mat||item.craftFx==='recovery'||item.crafted&&!item.cook||
     !(item.cook||item.kind==='食物'||item.kind==='吃食'))return [];
-  if(item.cook)return normalizeFoodTasteTags(item.tasteTags??item.traits);
-  return normalizeFoodTasteTags(item.tasteTags??(item.src==='市集'?FOOD_TASTE_PRESET[item.name]:[]));
+  const tags=normalizeFoodTasteTags(item.tasteTags);
+  if(tags.length)return tags;
+  if(item.cook)return normalizeFoodTasteTags(item.traits);
+  return item.src==='市集'?normalizeFoodTasteTags(FOOD_TASTE_PRESET[item.name]):[];
 }
 const NPC_TASTE_TOPICS={
   food:/吃食|点心|口味|口腹|爱吃|爱喝|喜欢吃|喜欢喝|想吃|想喝|膳|厨房|吃什么|喝什么|喜欢哪道|什么吃食|吃的|喝的|尝尝|闲谈.*茶|甜口|咸鲜|清淡|酸甜|茶香|酥脆/u,
@@ -12005,7 +12008,10 @@ function learnSpokenTastes(s,who,speech,question){
   return out;
 }
 function npcTasteFoodMatches(item,value){
-  return !!value&&foodTasteTags(item).includes(value);
+  if(!value)return false;
+  const tags=foodTasteTags(item);
+  // 酸甜也带甜味；喜欢甜口的人可以吃得惯，反过来单甜不算酸甜。
+  return tags.includes(value)||value==='甜口'&&tags.includes('酸甜');
 }
 function npcTasteSceneCue(s,who,line,item=null){
   const t=String(line||'').trim(),key=npcTasteKey(s,who);

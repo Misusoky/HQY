@@ -415,3 +415,27 @@ test('仅旁人收下而字段误写 gifted 不扣物、不奖原对象，不重
   assert.equal(run("relNumOf('谢美人')"),30);
   assert.equal(run('requests.length'),1);
 });
+
+test('南枝先收粉蒸鸭后收酸梅凉糕：基础好感已用掉，合口味仍另加并计入赠礼合计',async()=>{
+  const {reply,run}=fixture();
+  run(`state.npcs['南枝']={name:'南枝',servant:{status:'当差'}};
+    state.relationships['南枝']={type:'好感',value:30};
+    const n=npcTasteOf(state,'南枝');n.values.food='甜口';n.discovered.push('food');
+    sceneCtx.who='南枝';sceneCtx.cast=['南枝'];sceneCtx.maid=true;
+    state.inventory=[
+      {name:'荷叶粉蒸鸭',kind:'食物',cook:true,count:1,quality:'寻常',tasteTags:['咸鲜']},
+      {name:'酸梅凉糕',kind:'食物',cook:true,count:1,quality:'寻常',tasteTags:[],traits:['酸甜味','清凉']}
+    ];`);
+  const acceptGift=(name,text,reception)=>({itemOutcome:'gifted',giftReception:reception,
+    scene:{state:'ongoing',who:'南枝',parts:[{type:'act',who:'南枝',text:'她捧稳了'+name},{type:'say',who:'南枝',text}]}});
+  await reply(acceptGift('荷叶粉蒸鸭','小主待奴婢这样好，这份奴婢收下了。','warm'),"Game.giftItem(0,'这粉蒸鸭赏你了。')");
+  assert.equal(run("relNumOf('南枝')"),31);
+  assert.equal(run("state.npcs['南枝'].giftFavorTurn"),5);
+  await reply(acceptGift('酸梅凉糕','酸梅凉糕……奴婢正馋这个呢。','polite'),"phase='EVENT_CHOICE';Game.giftItem(0,'这个也赏你。')");
+  assert.equal(run("relNumOf('南枝')"),32);
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('messages.at(-1)'),/酸梅凉糕.*南枝 好感 \+1（合口味 \+1）/);
+  assert.equal(run("sceneCtx.gifts.reduce((n,g)=>n+g.delta,0)"),2);
+  assert.equal(run("npcTasteFoodMatches({kind:'食物',tasteTags:['甜口']},'酸甜')"),false);
+  assert.equal(run("npcTasteFoodMatches({cook:true,dark:true,traits:['酸甜']},'甜口')"),false);
+});
