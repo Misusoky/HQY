@@ -6,7 +6,7 @@ const DestinyScenes=(()=>{
     fan:[
       chapter('留席','中宫','六宫还未入席。近门的一张座签被翻了过去，管座次的人正等上首示意。',[
         beat('low','她亲口交代自己被挪出席位，以及她为什么宁可站着也不敢先坐。她担心的是从此在六宫没了说话的位置。'),
-        beat('judge','当着席上人的面，定下这张席到底怎么留。承接玩家的做法；可以承认主控为她争来的座，也可同意换成旁边一席或保留她今后的席位。结尾须有人真的按裁定动了座签。')]),
+        beat('judge','当着席上人的面，定下这张席到底怎么留。承接玩家的做法；可以承认主控为她争来的座，也可同意换成旁边一席或保留她今后的席位。结尾须有人真的按裁定动了座签、引人入座，或明确写出她依言落座；不必为了交代结果再翻一回座签。')]),
       chapter('撤荐','养心殿','一道更换六宫当值女官的荐帖已递到御前，帖子上被抹去的人今天仍在当差。',[
         beat('high','她亲口说出为何这道荐帖一准，原来敢为她或主控传话的人便都要从殿前撤走；她手上有一个可以保住旧人、却会连累自己的法子。'),
         beat('opponent','若有对手，令她当面交代所求，须是能从已有派系、职掌或恩怨讲得通的具体利益。若没有合适对手，由皇帝说清谁将承担荐用出错的责任，不能临时发明仇家。'),
@@ -441,7 +441,7 @@ const DestinyScenes=(()=>{
         (moveNow?'。先接住玩家刚说的话，最多用一句；接着必须有新信息、动作、处分或明确的下一步。'+direction:
           '。若是开场，交代利害和对方要什么，不能假定玩家已经选好；不能还没裁定就把裁定后的状态写成既成事实。')+
         (ctx.route==='fan'&&ctx.k===1&&next.关目===2?
-          ' 议题只剩这一席怎么安置。玩家选择旁听，不等于替人做决定；上首仍可依规当场定席。先由上首定席，再由宫人实际把座签摆好。不能再让求助者反复问“该怎么留”。':'')+
+          ' 议题只剩这一席怎么安置。玩家选择旁听，不等于替人做决定；上首仍可依规当场定席。由上首当场定席，写明实际的安置：可以摆好座签，也可引她就座或写她依言落座。已经落座就不重复摆签。不能再让求助者反复问“该怎么留”。':'')+
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
   }
@@ -626,6 +626,30 @@ const DestinyScenes=(()=>{
     return !!pattern&&sentences(row.text).some(text=>pattern.test(text)&&!hedged.test(text)&&
       (allowQuestion||!tentative.test(text)));
   }
+  function seatResolution(s,ctx,rows,from,options,pattern){
+    const c=ctx.cast.low,npc=s.npcs?.[c];
+    const names=[...new Set([name(s,c),npc?.name,npc?.realName,c].filter(Boolean))]
+      .map(n=>String(n).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+    const explicit=/座签.{0,8}(?:翻回|摆回|放回|归位|摆定)|(?:翻回|摆回|放回|摆好|换上|重新摆).{0,12}座签|(?:留|添|换).{0,8}(?:一席|座签)/;
+    const finalPlace=/(?:在此席留|仍坐原席|坐回原位|此席(?:就|便|仍)?(?:留|归)|照(?:此例|原(?:位|席|次序))|(?:左手|右手|左侧|右侧|东首|西首).{0,3}第[一二三四五六七八九十两0-9]+(?:位|席))/;
+    const deny=/(?:撤去|撤掉|取消|不给|不许她坐|不准她坐|不许落座|不得落座|仍(?:无席|不许入席))|(?:此席|座次|席位).{0,5}(?:作罢|另议)/;
+    const notDone=/并非|不是|险些|差点|将要|正要|想要|想让|打算|本想|曾经|原已|还未|尚未|刚要|还没|等她|才好|才可|若|倘|假如|如果|听说|转述/;
+    const recent=rows.filter(r=>r.index>from&&(r.type==='act'||r.type==='narr'));
+    // 认两类可见结果：席签已经安置，或裁定对象实际入座。判断后者时不从玩家转述取证。
+    const moved=recent.find(r=>utterance(r,explicit));
+    const placed=names?recent.find(r=>{
+      const target=r.type==='act'&&r.who===c?'(?:'+names+'|她)?':'(?:'+names+')';
+      const sits=new RegExp('^'+target+'(?:便|遂|也|这才|已|方才|随即|应声|依言|依礼|照旨|按旨|按座次|俯身|欠身|转身|敛衽|含笑|缓缓|在[^，。；！？]{1,14}){0,6}(?:落座|入座|就座|坐下|坐定|坐回(?:原席|原位))');
+      return sentences(r.text).some(t=>t.split(/[，、]/).some(clause=>sits.test(clause.trim())&&!notDone.test(clause)&&
+        !hedged.test(t)&&!tentative.test(clause)&&!isQuoted(t)));
+    }):null;
+    const rest=options.filter(r=>utterance(r,pattern)||
+      !!placed&&sentences(r.text).some(t=>finalPlace.test(t)&&!hedged.test(t)&&!tentative.test(t)&&!notDone.test(t)&&
+        (new RegExp(names).test(t)||(placed.index>=r.index&&/^(?:此席|这席|原席)/.test(t)))));
+    const row=rest.find(r=>!options.some(later=>later.index>r.index&&utterance(later,deny,true))&&
+      (ctx.continued||!!moved||!!placed));
+    return row?{row,witness:moved||placed}:null;
+  }
   function proofFor(s,ctx,lines){
     const rows=visibleRows(lines);
     const key=ctx.route+ctx.k;
@@ -645,7 +669,8 @@ const DestinyScenes=(()=>{
         share:/分担|各领|共同/,
         own:/自行|由你|你来|交你|(?:用人|荐人).{0,8}(?:由|归).{1,8}裁定/
       }[decision?.mode]:null;
-      const row=options.find(r=>(utterance(r,patterns[i],!final)||i===0&&ctx.continued&&utterance(r,dailyOutcomes[ctx.route][ctx.k]))&&(!staffing||utterance(r,staffing)));
+      const seat=final&&key==='fan1'?seatResolution(s,ctx,rows,from,options,patterns[i]):null;
+      const row=final&&key==='fan1'?seat?.row:options.find(r=>(utterance(r,patterns[i],!final)||i===0&&ctx.continued&&utterance(r,dailyOutcomes[ctx.route][ctx.k]))&&(!staffing||utterance(r,staffing)));
       if(!row)break;
       let playerQuote='',answer='',evidence=[];
       if(final){
@@ -666,11 +691,9 @@ const DestinyScenes=(()=>{
         }
         if(key==='fan5'&&answer==='share'&&!eligibleAllies(s).length)break;
       }
-      if(final&&key==='fan1'&&!ctx.continued){
-        const seat=/座签.{0,8}(?:翻回|摆回|放回|归位|摆定)|(?:翻回|摆回|放回|摆好|换上|重新摆).{0,12}座签|(?:留|添|换).{0,8}(?:一席|座签)/;
-        const moved=rows.find(r=>r.index>from&&((r.type==='act'||r.type==='narr')&&utterance(r,seat)));
-        if(!moved)break;
-        evidence=[{type:moved.type,who:moved.who,text:moved.text}];
+      if(seat?.witness){
+        const {type,who,text}=seat.witness;
+        evidence=[{type,who,text}];
       }
       if(final&&ctx.romance&&key==='tong1'){
         const recollected=rows.filter(r=>r.type==='player'&&r.index<row.index).find(r=>{

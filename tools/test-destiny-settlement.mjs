@@ -344,3 +344,34 @@ test('绘卷先交代目标，当场引导，核验成立后收起输入框并�
  assert.equal(f.run('state.turn'),turn);
  assert.equal(f.run('chapter.c.done'),true);
 });
+
+test('留席：复现截图，明确已坐定且依言落座，旧档续开直接显示收束',async()=>{
+ const f=fixture('fan',1);
+ f.run("state.npcs.何常在={...state.npcs.颜更衣,name:'何常在',realName:'何元君',rank:'常在'};delete state.npcs.颜更衣;state.relationships.何常在={type:'好感',value:32};delete state.relationships.颜更衣;openChapter()");
+ await f.reply(f.report(1,'何常在','我这席被挪到柱后了。'));
+ await f.reply(f.report(2,'陈皇后','何常在既坐定了，这席便照此例。李采女，席散后把各宫排次誊一份送到本宫案上。',{
+  report:false,extra:[{type:'narr',text:'何常在依言落座，向皇后欠身。'}]}),'嫔妾只在旁听上首定夺。');
+ f.run('reload();openChapter();actualOptions([])');
+ assert.match(f.run("$('#chatOpts').innerHTML"),/收束本章/);
+ const calls=f.sent.length;
+ f.run('Game.finishDestinyScene()');
+ assert.equal(f.sent.length,calls);
+ assert.equal(f.run('state.mainLine.stage'),2);
+ assert.match(f.run('chapter.c.facts.action.text'),/何常在依言落座/);
+});
+test('留席：仅有意向、坐了别人、上首未定和定后撤回都不算完成',()=>{
+ const scenarios=[
+  ['颜更衣尚未落座，只往椅旁站了站。','颜更衣在此席留至本宫右手第三位。'],
+  ['方嫔依言落座，向皇后欠身。','颜更衣在此席留至本宫右手第三位。'],
+  ['颜更衣依言落座，向皇后欠身。','若今后有余座，颜更衣在此席留至本宫右手第三位。'],
+  ['颜更衣依言落座，向皇后欠身。','颜更衣在此席留至本宫右手第三位。','这处席位作罢，此席另议。']
+ ];
+ for(const [narr,line,cancel] of scenarios){
+  const f=fixture('fan',1);
+  f.run('openChapter()');
+  const rows=[{who:'npc',name:'颜更衣',text:'我这席被挪到柱后了。'},
+    {who:'npc',name:'陈皇后',text:line},{who:'narr',text:narr},
+    ...(cancel?[{who:'npc',name:'陈皇后',text:cancel}]:[])];
+  assert.equal(f.run('DestinyScenes.review(state,chapter,'+JSON.stringify(rows)+').length'),1,JSON.stringify(rows));
+ }
+});
