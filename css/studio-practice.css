@@ -1,0 +1,74 @@
+/* 六艺练习沿用才艺弹窗，题面保持在一屏之内。 */
+.studio-board{display:grid;gap:9px}
+.studio-board button{min-height:44px;min-width:0;border:1px solid #98684b50;border-radius:7px;background:#98684b10;color:var(--ink);font:inherit;padding:4px 5px;touch-action:manipulation}
+.studio-board button:not(:disabled):active,.studio-board button[aria-pressed=true],.studio-board button.is-current{background:#94604432;border-color:var(--emphasis);color:var(--ink)}
+.studio-board button:disabled:not(.is-current){opacity:.54}
+.studio-prompt{font-size:15px;margin:4px 0 1px;color:var(--emphasis)}
+.studio-guide{display:block;font-size:12px;line-height:1.45;margin:0;color:var(--ink);opacity:.8}
+.studio-name{display:block;font-size:16px;margin-bottom:2px}
+.studio-paint,.studio-dance,.studio-flower,.studio-record,.studio-song-choices,.studio-feet,.studio-ride-controls{display:grid;gap:5px}
+.studio-dance,.studio-paint{padding:4px;gap:3px;background:#98684b32;border:1px solid #98684b50;border-radius:8px}
+.studio-paint{width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+.studio-paint button,.studio-paint button[aria-pressed=true],.studio-paint button:not(:disabled):active{position:relative;min-height:55px;aspect-ratio:20 / 19;border:0;padding:0;border-radius:3px;background-size:300% 200%;background-repeat:no-repeat}
+.studio-paint button[aria-pressed=true]::after{content:'✦';position:absolute;right:4px;bottom:4px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#793d33;color:#ffead0;box-shadow:0 0 0 1px #e5c89d}
+.studio-paint-sample{justify-self:center;width:min(100%,210px);aspect-ratio:30 / 19;background-size:100% 100%;border-radius:6px;border:1px solid #98684b55}
+.studio-dance{padding:5px;border:1px solid #98684b50;border-radius:8px;background:#8d64451a}
+.studio-dance button{min-height:46px;font-size:13px}
+.studio-feet,.studio-flower,.studio-record{grid-template-columns:repeat(2,minmax(0,1fr))}
+.studio-flower button{min-height:55px}
+.studio-song-track,.studio-song-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.studio-song-track{grid-template-columns:repeat(5,minmax(0,1fr));padding:5px;border-radius:8px;background:#8d64451a}
+.studio-song-track span{min-height:51px;line-height:17px;text-align:center;color:#793d33;border-radius:4px;background:#f2e6ca45;border-bottom:1px solid #98684b50}
+.studio-song-track span:nth-child(n+3){background:#e2be8c48}
+.studio-song-track span[data-pitch="1"]{padding-top:17px}
+.studio-song-track span[data-pitch="0"]{padding-top:34px}
+.studio-song-track span.is-sounding{box-shadow:inset 0 0 0 1px #98684b78}
+.studio-song-choices button{font-size:14px}
+.studio-action{justify-self:center;min-width:128px}
+.studio-track{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px;align-items:center}
+.studio-track span{text-align:center;line-height:46px;border-radius:4px;border:1px solid #98684b55}
+.studio-track span.aim{box-shadow:inset 0 0 0 1px #aa743e;color:var(--emphasis)}
+.studio-track span.is-current{background:var(--emphasis);color:var(--paper,#fff3dc);outline:1px solid currentColor;outline-offset:-3px}
+.studio-ride-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+.studio-ride-controls button{font-size:13px}
+.studio-sprig{display:block;position:relative;width:26px;height:29px;margin:2px auto;color:#90666c}
+.studio-sprig::before{content:'';position:absolute;left:50%;top:5px;bottom:0;border-left:1px solid #718064;transform:rotate(-11deg)}
+.studio-sprig::after{content:'';position:absolute;left:8px;top:1px;width:11px;height:10px;background:currentColor;border-radius:50% 56% 45% 40%;box-shadow:3px 4px 0 -2px currentColor,-4px 3px 0 -2px currentColor;}
+.studio-sprig[data-form=弯垂]{transform:rotate(28deg)}
+.studio-sprig[data-form=轻细]::after{transform:scale(.60);box-shadow:6px 7px 0 0 currentColor,-8px 12px 0 -2px currentColor;}
+.studio-sprig[data-form=丰厚]::after{transform:scale(1.22)}
+.studio-sprig[data-hue=红]{color:#a15550}.studio-sprig[data-hue=白]{color:#bdad86}.studio-sprig[data-hue=粉]{color:#b48083}
+.studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
+.studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
+.studio-dance-stage{display:grid;justify-items:center;gap:8px;padding:12px 10px;margin:4px 0;border:1px solid #b6937b80;border-radius:14px;background:radial-gradient(ellipse at center,#f8eed9,#ead8be);color:#51362d}
+.studio-dance-stage .studio-prompt,.studio-dance-feedback{margin:0}
+.studio-dance-count{display:flex;gap:9px;justify-content:center;margin:5px 0 8px}
+.studio-dance-count span{width:11px;height:11px;border:1px solid #a7826b;border-radius:50%;background:#f5e7ca;position:relative}
+.studio-dance-count .is-hit{background:#976042;border-color:#976042}
+.studio-dance-count .is-miss::before,.studio-dance-count .is-miss::after{content:"";position:absolute;left:2px;right:2px;top:5px;border-top:1px solid #886554;transform:rotate(45deg)}
+.studio-dance-count .is-miss::after{transform:rotate(-45deg)}
+.studio-board .studio-dance-hit{display:grid;place-items:center;width:min(100%,220px);min-height:62px;padding:8px;border-radius:999px;border:1px solid #a37b64;background:#e1ceb6;color:#583930;font-size:clamp(17px,5vw,22px);touch-action:manipulation;transition:background .12s}
+.studio-board .studio-dance-hit.is-lit{background:#f5d98d;color:#47281d;border-color:#9c6233;box-shadow:0 0 0 3px #a874394d}
+.studio-board .studio-dance-hit.is-landed{background:#9d523b;color:#fff1d9;border-color:#9d523b}
+.studio-dance-feedback{min-height:1.45em;color:#604738;font-size:.89em}
+@media(prefers-reduced-motion:reduce){.studio-board .studio-dance-hit{transition:none}}
+.studio-flower-bed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.studio-flower-bed{padding:7px;border-radius:12px;background:#af9a731c;border:1px solid #9a7c523d}
+.studio-flower-bed button{display:grid;align-content:center;justify-items:center;gap:3px;position:relative;overflow:hidden}
+.studio-flower-bed button{min-height:65px;background:#f4ead8a8;border:1px solid #9f80694d}
+.studio-flower-bed .bed-mark{font-size:11px;color:#744939;border:1px dashed #987455a0;border-radius:5px;padding:0 4px}
+.studio-flower-bed .bed-flower{display:grid;place-items:center;width:27px;height:27px;margin:3px 0;border-radius:61% 52% 54% 49%;background:#d9a0a1;color:#542e35;font-weight:bold;box-shadow:-2px 2px 0 #d9a0a15c,2px -2px 0 #d9a0a170}
+.studio-flower-bed .bed-flower[data-bloom="1"]{background:#a5baa8;color:#263f34;box-shadow:-2px 2px 0 #a5baa863,2px -2px 0 #a5baa877}
+.studio-flower-bed .bed-flower[data-bloom="2"]{background:#ddbf83;color:#533a20;box-shadow:-2px 2px 0 #ddbf8366,2px -2px 0 #ddbf8377}
+.studio-flower-bed .is-stone{background:#d3cec3;color:#555148}
+.studio-flower-bed .is-home{background:#c7d4c477;border-color:#607b5d80}
+.studio-flower-bed .is-next{border:2px dashed #8d6946;background:#ead4a55c}
+.studio-puzzle-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.studio-sieve{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:8px;border:2px solid #9e7857;border-radius:18px;background:repeating-linear-gradient(0deg,#e4c59b 0 2px,#eed3ad 2px 6px)}
+.studio-sieve button{display:grid;place-items:center;min-height:56px;background:#fff3dd60;border-color:#97705355;-webkit-tap-highlight-color:transparent}
+.studio-sieve .sieve-token{width:25px;height:25px;display:block;position:relative;transition:opacity .16s}
+.studio-sieve [data-sift-token="石"] .sieve-token{clip-path:polygon(12% 24%,71% 5%,98% 37%,78% 83%,30% 91%,3% 65%);background:linear-gradient(140deg,#776d65 0 50%,#57504a 51% 100%)}
+.studio-sieve [data-sift-token="珠"] .sieve-token{border-radius:50%;background:radial-gradient(circle at 35% 28%,#fff2ce,#d8b883 75%);width:20px;height:20px;border:1px solid #ad8f63}
+.studio-sieve [data-sift-token="叶"] .sieve-token{border-radius:80% 6% 80% 6%;width:21px;height:23px;background:linear-gradient(130deg,#91a684 48%,#627b62 51%,#829b76 55%)}
+.studio-sieve .is-cleared .sieve-token{opacity:0}
+@media(prefers-reduced-motion:reduce){.studio-sieve .sieve-token{transition:none}}
