@@ -181,3 +181,21 @@ test('月俸在品级和称号入口一致，领取首次按新数额，不重�
   assert.equal(run('state.protagonist.silver'),112);
   assert.equal(run('state.allowance.silver'),12);
 });
+
+test('份例栽赃待查和核查权暂扣时都能领本月例银与物料，案情不被结算',()=>{
+  for(const penalty of [false,true]){
+    const run=fixture();
+    run(`state.protagonist.rank='官女子';state.schemes=[{id:'supply-test',supply:{penalty:${penalty}},clueAt:0,done:false}];
+      state.palaceOffice={name:'份例核查',suspended:${penalty}};state.energy=100;
+      ensureXunBook=()=>{};logXunAction=()=>{};UI.updateHomebar=()=>{};
+      document.querySelector=()=>({classList:{contains:()=>false}});
+      Game.claimResult=()=>{};rollAllowanceShortfall=()=>null;`);
+    assert.match(run('UI.sheetAllowanceRegister()'), /领取本月份例/);
+    run('Game.claimAllowance();Game.claimAllowance();');
+    assert.equal(run('state.protagonist.silver'),112);
+    assert.ok(run('state.allowance.materials.length>0 && state.allowance.food.length>0'));
+    assert.equal(run('state.palaceOffice.suspended'),penalty);
+    assert.equal(run('state.schemes[0].done'),false);
+    assert.doesNotMatch(run('UI.sheetAllowanceRegister()'), /领取本月份例/);
+  }
+});

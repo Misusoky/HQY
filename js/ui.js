@@ -704,9 +704,10 @@ const UI={
       button(action,label,!!hasProof&&hearing&&c.hearingAttemptTurn!==(state.turn||0))+
       `<div class="sheet-note">${hasProof?(hearing?'':esc(serialTimeText(sc.fireAt))+'起可办。'):missing+'。'}${outcome}</div>`).join('');
     const goOffice=Game._place==='palaceOffice'?'':`<div class="setbtns"><button class="btn btn-primary" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${phase==='FOCUS_SELECT'?'':'disabled'}>前往内务府</button></div>`;
-    return goOffice+`<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
+    const claimLink=allowanceDue()?`<div class="setbtns"><button type="button" class="btn btn-line" onclick="Game.goAllowanceRegister()" ${phase==='FOCUS_SELECT'?'':'disabled'}>去份例簿领本月份例</button></div>`:'';
+    return goOffice+claimLink+`<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
       <div class="sheet-note">${esc(c.resultText||'领用簿上多出一笔你从未领过的绸缎。')}</div>
-      <div class="sheet-note">${c.penalty?'份例核查暂扣。再逾期，此案按败诉归档。':'逾期会暂扣份例核查权，并留一旬申辩。'}</div>
+      <div class="sheet-note">${c.penalty?'份例核查权暂扣，不影响领取本月份例。再逾期，此案按败诉归档。':'逾期会暂扣份例核查权，并留一旬申辩，不影响领取本月份例。'}</div>
       ${row('库房副册',c.ledger?'已核对押记':c.lead?'已有收存线索':'待查')}
       ${row('经手人证词',c.witness?'已签字':'待取')}
       ${row('传令存根',c.order?'已核实 · '+dispName(sc.who):c.orderDue!=null?(ready?'已送到':serialTimeText(c.orderDue)+'送到'):'待调取')}
@@ -2021,14 +2022,14 @@ const UI={
     return `<button class="npcrow" ${unavailable?'disabled':''} onclick="${onclick}">${avatarHtml(who,'nr-av')}<span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role}</span><span class="nr-rel">${badge?'<span class="relpill p-mid">'+esc(badge)+'</span> ':''}${unavailable?esc(unavailable):this.relBadge(who)+this.empPill(who)}</span></button>`;
   },
   sheetAllowanceRegister(){
-    const due=allowanceDue(),held=due&&allowanceHeld(),ledger=state.allowance||{};
+    const due=allowanceDue(),ledger=state.allowance||{};
     const short=ledger.shortfall;
     const canReview=short?.status==='pending'&&xunSerial(state.time)<=short.due;
     const silver=due||ledger.silver==null?allowanceSilverFor(state.protagonist.rank):ledger.silver;
-    const status=due?(held?'暂扣':'可领取'):'已领取';
+    const status=due?'可领取':'已领取';
     const row=(title,value)=>`<div class="itemrow"><span>${esc(title)}</span><span class="cnt">${esc(value)}</span></div>`;
     const items=list=>Array.isArray(list)?(list.length?list.map(item=>`${item.name} × ${item.count}`).join('、'):'实领为零'):
-      due?(held?'随份例暂扣':'领取时点清'):'旧账未存明细';
+      due?'领取时点清':'旧账未存明细';
     const receivedAt=!due&&Number.isInteger(ledger.turn)?serialTimeText(xunSerial(state.time)-(state.turn-ledger.turn)):'';
     const cases=officeSupplyCases();
     return `<div class="sec"><div class="sec-cap">${esc(MONTHS[state.time.month])}份例</div>
@@ -2036,7 +2037,7 @@ const UI={
       ${row(due?'本月应领例银':'本月已领例银',!due&&ledger.silver==null?'旧账未存金额':silver+' 两')}
       ${row('手作料',items(due?null:ledger.materials))}
       ${row('厨下食料',items(due?null:ledger.food))}
-      ${due&&!held?`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.claimAllowance()" ${phase==='FOCUS_SELECT'?'':'disabled'}>领取本月份例</button></div>`:''}</div>
+      ${due?`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.claimAllowance()" ${phase==='FOCUS_SELECT'?'':'disabled'}>领取本月份例</button></div>`:''}</div>
       ${short?`<div class="sec"><div class="sec-cap">份例差额</div>
         ${row(short.name,canReview?'少发 1 份，待补领':short.status==='recovered'?'已补领 1 份':'逾期，作废 1 份')}
         ${row('应发／实收',`${short.expected} 份／${short.expected-(short.status==='recovered'?0:1)} 份`)}
