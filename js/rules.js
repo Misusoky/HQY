@@ -11895,7 +11895,13 @@ function npcTasteSpeechTerms(id,value){
       const tags=FOOD_TASTE_PRESET[name];return tags.length===1&&tags[0]===value;
     }));
   }
-  if(id==='style')terms.push(...Object.keys(OLD_NPC_STYLE).filter(key=>OLD_NPC_STYLE[key]===value));
+  if(id==='style'){
+    terms.push(...Object.keys(OLD_NPC_STYLE).filter(key=>OLD_NPC_STYLE[key]===value));
+    const aliases={素净:['素雅','简素','清雅一点','素一点','简洁素净'],疏朗:['留白多些','留白多一点','疏朗些'],
+      华贵:['华贵些','繁复华丽'],古朴:['古意重些','古拙'],端正:['端正些','对称端整'],
+      灵动:['轻巧灵动'],温润:['温和柔润'],明快:['明快利落'],典雅:['典雅些']};
+    terms.push(...(aliases[value]||[]));
+  }
   return [...new Set(terms)].sort((a,b)=>b.length-a.length);
 }
 function npcTasteDisclosure(speech,id,value,asked=''){
@@ -11905,9 +11911,9 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
   const positive='(?:喜欢|喜爱|偏爱|偏好|钟爱|钟意|中意|爱|喜)';
   const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这一口|这口|这种|一点|、|，|\\s){0,5}';
-  const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+habit+positive+object+term,'u');
+  const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+'[，、：:…—\\s]*'+habit+positive+object+term,'u');
   const implicit=new RegExp('^(?:说起来|倒是|其实|嗯|唔|是|嗯嗯)?[，、\\s]*'+habit+positive+object+term,'u');
-  const direct=new RegExp('(?:^|[，、：:；\\s])'+me+habit+(id==='food'
+  const direct=new RegExp('(?:^|[，、：:；\\s])'+me+'[，、：:…—\\s]*'+habit+(id==='food'
     ?'(?:的?口味(?:一向|向来|素来|平日)?(?:偏|是|喜)?|偏(?:好|向)?|惯(?:吃|喝)|(?:吃|喝)得|可吃得惯)'+term
     :id==='color'?'(?:的衣裳(?:一向|向来)?(?:爱用|常用|偏用)|(?:穿衣|衣裳)偏|的喜色是)'+term
     :'(?:的审美(?:一向|向来)?偏|做东西(?:一向|向来)?偏|看东西(?:一向|向来)?偏)'+term),'u');
@@ -11937,14 +11943,21 @@ function npcTasteDisclosure(speech,id,value,asked=''){
         (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }
-function learnNpcTastes(s,who,speech,asked='',only=''){
+function learnNpcTastes(s,who,speech,asked='',only='',adoptSpoken=false){
   const key=npcTasteKey(s,who);
   if(!key||!Array.isArray(speech)||!speech.length||npcStoryExit(s,who))return [];
   const row=npcTasteOf(s,who);
   if(!row)return [];
   const out=[];
-  for(const [id,value] of Object.entries(row.values)){
-    if((only&&only!==id)||!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id)||!npcTasteDisclosure(speech,id,value,asked))continue;
+  for(const [id,seeded] of Object.entries(row.values)){
+    if((only&&only!==id)||!Object.hasOwn(NPC_TASTE_POOLS,id)||row.discovered.includes(id))continue;
+    // 未公开的初始喜好是写戏参考；若本人确实明确说出口，存玩家听见的那一项。
+    // 一句话命中同类两个值不猜；转述、冒名或无关话都进不了这里。已经公开的旧值不被模型反复改写。
+    const matches=adoptSpoken?NPC_TASTE_POOLS[id].filter(value=>npcTasteDisclosure(speech,id,value,asked))
+      :npcTasteDisclosure(speech,id,seeded,asked)?[seeded]:[];
+    if(matches.length!==1)continue;
+    const [value]=matches;
+    row.values[id]=value;
     row.discovered.push(id);out.push({id,label:NPC_TASTE_LABEL[id],value});
   }
   return out;
@@ -11975,7 +11988,7 @@ function learnSpokenTastes(s,who,speech,question){
   if(!speaker||!speech.length||npcStoryExit(s,who))return [];
   const ask=npcTasteQuestion(s,who,question);
   const other=ask&&npcTasteKey(s,ask.target)!==speaker;
-  const out=learnNpcTastes(s,who,speech,other?'':ask?.topic).map(x=>({...x,who}));
+  const out=learnNpcTastes(s,who,speech,other?'':ask?.topic,'',true).map(x=>({...x,who}));
   if(!other)return out;
   const id=ask.target;
   const name=npcLifeName(id,s);

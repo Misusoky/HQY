@@ -83,7 +83,6 @@ test('自然说法也会当场解锁：口味同义、倒装与当前问题的�
   run(`pref.values={food:'清淡',color:'月白',style:'素净'};
     Game.bubble('npc',servantId,'她一向喜欢素净。');
     Game.bubble('npc',servantId,'奴婢听说主子爱吃清淡些。');
-    Game.bubble('npc',servantId,'我最喜欢胭脂红。');
     Game.bubble('npc',servantId,'这碗清淡，尝着不错。');
     Game.bubble('npc',servantId,'最爱素净的。');`);
   assert.equal(run('sys().length'),0);
@@ -124,7 +123,7 @@ test('旧格式本人自述可见即记，冒名、旁白、主控、字段和�
     Game.saySceneLine({who:'未入册的人',line:'我一向喜欢月白。'});
     Game.saySceneLine({who:servantId,line:'她说「我喜欢月白。」'});
     Game.sayNarrative('「我喜欢月白。」',false);
-    for(const t of ['月白色。','兴许奴婢喜欢月白吧。','若是我喜欢月白呢？','她最喜欢月白。','我不爱月白。','我喜欢的可不是月白。','月白不错。','奴婢只听说她喜欢月白。','奴婢偏爱黛青。','这碗清淡。','我爱穿清淡的衣裳。'])Game.bubble('npc',servantId,t);`);
+    for(const t of ['月白色。','兴许奴婢喜欢月白吧。','若是我喜欢月白呢？','她最喜欢月白。','我不爱月白。','我喜欢的可不是月白。','月白不错。','奴婢只听说她喜欢月白。','这碗清淡。','我爱穿清淡的衣裳。'])Game.bubble('npc',servantId,t);`);
   assert.equal(run('sys().length'),0);
   run("Game.saySceneLine({who:servantId,line:'奴婢素来最爱穿月白色的衣裳。'})");
   assert.equal(run("sys().length"),1);
@@ -181,6 +180,39 @@ test('自然插话走真正的回包渲染：本人明说后立即弹提示、�
 test('语气放宽后仍不把转述、缺少本人或否定记入档案',()=>{
   const run=fixture();
   run(`pref.values={food:'清淡',color:'月白',style:'素净'};
-    for(const t of ['不瞒您，她喜欢月白。','不瞒你，我不是喜欢月白。','说实话，奴婢最吃得惯甜的。','我猜我往后会更喜欢月白。','不瞒您，奴婢说「我喜欢月白」是为了哄她。'])Game.bubble('npc',servantId,t);`);
+    for(const t of ['不瞒您，她喜欢月白。','不瞒你，我不是喜欢月白。','我猜我往后会更喜欢月白。','不瞒您，奴婢说「我喜欢月白」是为了哄她。'])Game.bubble('npc',servantId,t);`);
   assert.equal(run('sys().length'),0);
+});
+
+test('南枝原句：自称后的停顿不吞口味，首次明确透露与未公开底稿不同也按所说入档',()=>{
+  const run=fixture();
+  run(`pref.values={food:'清淡',color:'竹青',style:'华贵'};
+    sceneCtx.lines.push({who:'me',text:'我且问你，你可有什么喜欢的口味'});
+    Game.sayParts(Game.sceneParts({who:servantId,parts:[
+      {type:'act',who:servantId,text:'南枝愣了一下，手指绞住衣角'},
+      {type:'say',who:servantId,text:'奴婢……爱吃甜的。许是小时候没得吃，如今也改不了罢了。'}
+    ]}));
+    Game.bubble('npc',servantId,'奴婢平日爱吃清淡的。');`);
+  assert.equal(run("sys().length"),1);
+  assert.match(run("sys()[0]"),/已得知.+喜欢甜口/);
+  assert.equal(run("npcTasteFoodMatches({name:'甜糕',cook:true,tasteTags:['甜口']},pref.values.food)"),true);
+  assert.match(run("UI.sheetServantDetail(servantId)"),/甜口/);
+  assert.equal(run("knownNpcTastes(normalizeState(JSON.parse(localStorage.getItem(SV.cur)).state),servantId)[0].value"),'甜口');
+});
+
+test('NPC 不等玩家问，闲聊里本人主动说口味、颜色和风格都记录，不套到同场其他人',()=>{
+  const run=fixture();
+  run(`pref.values={food:'酸甜',color:'胭脂红',style:'华贵'};
+    npcPref.values={food:'清淡',color:'竹青',style:'古朴'};
+    sceneCtx.lines.push({who:'me',text:'天色还早，你坐吧。'});
+    const parts=[
+      {type:'say',who:servantId,text:'奴婢……爱吃甜的。'},
+      {type:'say',who:npcId,text:'本宫一向喜欢月白色的衣裳。'},
+      {type:'say',who:servantId,text:'至于绣样，奴婢向来喜欢素雅的。'},
+      {type:'say',who:servantId,text:'奴婢也爱穿竹青。'}
+    ];
+    Game.sayParts(Game.sceneParts({who:servantId,speakers:[servantId,npcId],parts}));`);
+  assert.equal(run("sys().length"),4);
+  assert.equal(run("knownNpcTastes(state,servantId).map(t=>t.value).join('/')"),'甜口/竹青/素净');
+  assert.equal(run("knownNpcTastes(state,npcId).map(t=>t.value).join('/')"),'月白');
 });
