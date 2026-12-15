@@ -2902,7 +2902,7 @@ const UI={
     return nav+`${visit?'<div class="gongpu-body">':''}
       <div class="sec"><div class="sec-cap">${esc(story.title)}</div>${letter}${upcoming}</div>
       ${archive}
-      <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${kin}</div>
+      <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${state.protagonist.familyBackstory?`<p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory)}</p>`:''}${kin}</div>
       ${assistance}${visit?'</div>':''}`;
   },
   familyIncomingHtml(index){
@@ -3256,6 +3256,7 @@ UI.profileCard=function(){
     <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(courtLabel(rank)||'—')}</span></div>
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
+    ${p.familyBackstory?`<div class="rowline"><span class="rk">自拟身世</span><span class="rv family-letter-text">${esc(p.familyBackstory)}</span></div>`:''}
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
     </div>
     <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>

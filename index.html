@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=169">
+<link rel="stylesheet" href="css/game.css?v=182">
 <link rel="stylesheet" href="css/dance-practice.css?v=173">
 <link rel="stylesheet" href="css/garden-apothecary.css?v=177">
 <link rel="stylesheet" href="css/dev-numbers.css?v=172">
@@ -28,30 +28,8 @@
 <section id="screen-start" class="screen active">
   <div style="width:min(300px,80vw)">
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
-    <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
+    <button class="btn btn-line" onclick="Game.askNewGame()">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
-  </div>
-</section>
-
-<section id="screen-path" class="screen" aria-label="开局身世">
-  <button type="button" class="path-back" id="pathBack" onclick="Game.showStartPath('main')"><span>点击空白处返回</span></button>
-  <div class="path-options" id="startPathActions">
-    <button type="button" class="path-card" onclick="Game.pickStartPath()">选秀<br>入宫</button>
-    <button type="button" class="path-card" onclick="Game.showStartPath('special')">特殊<br>身世</button>
-    <div class="path-story" hidden>
-      <p>宫中开了选秀，你的名字也在名册上。先为自己定下姓名、家世与才艺，再以新入宫的秀女身份，走进这重宫门。</p>
-      <small>再点一次绢签，开始捏人。</small>
-    </div>
-  </div>
-  <div class="path-options path-special" id="startSpecialActions" hidden>
-    <button type="button" class="path-card" onclick="Game.pickStartPath('heqin')"><span>战败国<br>和亲公主</span><span class="path-name">闻人令仪</span></button>
-    <button type="button" class="path-card" disabled><span>青楼花魁</span><small>暂未开放</small></button>
-    <button type="button" class="path-card" disabled><span>罪臣遗孤</span><small>暂未开放</small></button>
-    <button type="button" class="path-card" disabled><span>少年夫妻</span><span class="path-name">开局即是皇后</span><small>暂未开放</small></button>
-    <div class="path-story" hidden>
-      <p>雁国已亡，闻人令仪被册为宁妃。大婚夜，皇帝递来母亲生前最后一封信。宫外，她只剩一个下落不明的兄长。</p>
-      <small>再点一次绢签，定好后宫再入大婚夜。</small>
-    </div>
   </div>
 </section>
 
@@ -78,6 +56,25 @@
       </div>
       <div class="cr-note">&lt;player&gt; 会换成你的名讳。预设可改写，留空则随机。</div>
     </div>
+    <section class="court-origin" aria-labelledby="courtOriginTitle">
+      <h2 id="courtOriginTitle">自定义家世</h2>
+      <div class="court-mode" role="group" aria-label="身世预设">
+        <label><input type="radio" name="originPreset" value="selection" id="courtOriginSelection" checked onchange="Game.pickCourtOrigin(this.value)"> 选秀入宫</label>
+        <label><input type="radio" name="originPreset" value="heqin" id="courtOriginHeqin" onchange="Game.pickCourtOrigin(this.value)"> 和亲公主</label>
+      </div>
+      <div id="courtOriginCustom">
+        <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
+        <textarea id="courtFamilyStory" maxlength="300" rows="4" placeholder="入宫以前，你过的是怎样的日子？写一点故乡、家中往事，或你来宫里的缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">写入档案，作为开场和后续模型演戏的背景，不改变初封、银两或亲眷名单。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+      </div>
+      <div class="sheet-note" id="courtHeqinNote" hidden>
+        雁国已亡，父母故去，唯兄长在逃。选此预设将以固定角色「闻人令仪」从大婚夜开场，不采用题名页的姓名、头像和才艺；切回选秀可继续用原档案。
+      </div>
+      <details id="courtFutureOrigins">
+        <summary>其他身世 · 暂未开放</summary>
+        <p class="cr-note">青楼花魁、罪臣遗孤、少年夫妻（开局即是皇后）</p>
+      </details>
+    </section>
     <div class="court-table">
       <div>位份表</div>
       <div class="court-mode">
@@ -644,12 +641,12 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=167"></script>
-<script src="js/rules.js?v=167"></script>
+<script src="js/rules.js?v=182"></script>
 <script src="js/wardrobe.js?v=156"></script>
-<script src="js/storage.js?v=156"></script>
+<script src="js/storage.js?v=182"></script>
 <script src="js/sfx.js"></script>
-<script src="js/model.js?v=165"></script>
-<script src="js/ui.js?v=171"></script>
+<script src="js/model.js?v=182"></script>
+<script src="js/ui.js?v=182"></script>
 <script src="js/dev-numbers.js?v=172"></script>
 <script src="js/fitting.js?v=178"></script>
 <script src="js/embroidery.js?v=69"></script>
@@ -660,7 +657,7 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=179"></script>
+<script src="js/butterfly.js?v=182"></script>
 <script src="js/butterfly-chronicle.js?v=144"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -668,6 +665,6 @@
 <script src="js/fan-scroll-ui.js?v=179"></script>
 <script src="js/arts-practice.js?v=155"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=179"></script>
+<script src="js/game.js?v=182"></script>
 </body>
 </html>

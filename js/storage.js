@@ -319,6 +319,11 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
 function normalizeState(s){
   normalizeTopGrant(s);
   normalizeProtagonistRank(s);
+  if(Object.hasOwn(s.protagonist||{},'familyBackstory')){
+    const story=s.openingRoute?.id==='heqin'?'':normalizeFamilyBackstory(s.protagonist.familyBackstory);
+    if(story)s.protagonist.familyBackstory=story;
+    else delete s.protagonist.familyBackstory;
+  }
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
   if(!npcRegistryOk)repairNpcRegistry(s);

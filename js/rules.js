@@ -11113,6 +11113,9 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   return npc;
 }
 
+function normalizeFamilyBackstory(text){
+  return typeof text==='string'?text.trim().slice(0,300):'';
+}
 function buildOpeningWorld(proto,table=null){
   const seats=openingSeats(table,proto.rank);
   const d=wlPick(WORLD_LIB.dynasties);
@@ -11346,6 +11349,9 @@ function buildOpeningWorld(proto,table=null){
   if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
 
   const protagonist=JSON.parse(JSON.stringify(proto));
+  const backstory=normalizeFamilyBackstory(protagonist.familyBackstory);
+  if(backstory)protagonist.familyBackstory=backstory;
+  else delete protagonist.familyBackstory;
   protagonist.maids=maids.map(m=>m.name);
   protagonist.points=protagonist.points||0;
   protagonist.health=protagonist.health||'康健';
@@ -11434,6 +11440,7 @@ function buildOpeningWorld(proto,table=null){
     `廊下落着最后一线天光。一只朱蝶绕过你的袖口，飞在前头，到了殿门才肯停。领路的宫人从它身旁走过，眼皮也没抬。`,
     closing
   ];
+  if(backstory)paras[1]+='\n\n'+backstory;
   const text=paras.join('\n\n');
   const storyPages=[
     {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},

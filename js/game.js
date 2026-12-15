@@ -441,7 +441,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       const {heirs,...world}=patch[key];
       patch[key]=world;
     }
-    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute|chronicle)(?:\.|$)|^protagonist\.(?:family|origin)(?:\.|$)/.test(k))continue;
+    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute|chronicle)(?:\.|$)|^protagonist\.(?:family|origin|familyBackstory)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
@@ -1203,68 +1203,39 @@ const Game={
       overlay.hidden=true;
     }
   },
-  async showStartPath(page='paths'){
-    if(this._pathMoving)return;
-    if(page==='main'){UI.show('#screen-start');return}
-    const screen=$('#screen-path'),paths=$('#startPathActions'),specials=$('#startSpecialActions');
-    const special=page==='special';
-    const previous=paths.hidden?specials:paths;
-    const next=special?specials:paths;
-    const story=previous.querySelector('.path-story');
-    const otherCards=[...previous.querySelectorAll('.path-card')].slice(1);
-    const wasActive=screen.classList.contains('active');
-    if($('#screen-start').classList.contains('active'))this._courtRoute=null;
-    const returningFromStory=wasActive&&previous===next&&!story.hidden;
-    this._pathMoving=true;
-    screen.inert=true;
-    try{
-      if(returningFromStory){
-        await this.pathFade(story,1,0,180);
-      }else if(wasActive&&previous!==next){
-        await this.pathFade(previous,1,0,200);
-      }
-      story.hidden=true;
-      otherCards.forEach(card=>{card.hidden=false});
-      paths.hidden=special;
-      specials.hidden=!special;
-      $('#pathBack').onclick=()=>this.showStartPath(special?'paths':'main');
-      if(!wasActive){
-        const cover=$('#screen-start');
-        if(cover.classList.contains('active')){
-          cover.inert=true;
-          try{await this.pathBlackout(()=>UI.show('#screen-path'))}
-          finally{cover.inert=false}
-        }else UI.show('#screen-path');
-      }
-      if(returningFromStory){
-        await Promise.all(otherCards.map(card=>this.pathFade(card,0,1,260)));
-      }else if(wasActive&&previous!==next){
-        await this.pathFade(next,0,1,300);
-      }
-    }finally{
-      screen.inert=false;
-      this._pathMoving=false;
-    }
-    next.querySelector('button').focus({preventScroll:true});
-  },
-  openCourt(route='selection'){
-    if(route==='selection'&&!$('#screen-create').classList.contains('active'))return;
-    if(this._courtRoute!==route){
-      this._courtRoute=route;
+  showStartPath(){return this.askNewGame()}, // 兼容旧的公开试玩入口，已经没有单独选路页
+  openCourt(){
+    if(!$('#screen-create').classList.contains('active'))return;
+    if(!this._courtReady){
+      this._courtReady=true;
       $('#courtChips').innerHTML=empPresetChips('crEmpPersona');
       this.clearEmpPersona();
       this.resetCourt();
+      $('#courtFamilyStory').value='';
+      $('#courtFutureOrigins').open=false;
     }
     $('#courtPresets').open=false;
-    const rank=route==='heqin'?'妃':CR_FAMILIES[cr.family].rank;
-    $('#courtRank').textContent=(route==='heqin'?'闻人令仪 · 大婚夜':'选秀入宫')+' · 初封'+RANK_GRADE[rankTitleOf(rank)]+'。入宫后本档不可改表。';
-    $('#courtError').textContent='';
+    this.pickCourtOrigin(this._courtRoute||'selection');
+    this.updateFamilyStoryCount();
     UI.show('#screen-court');
+    $('#screen-court .create-back').focus({preventScroll:true});
   },
-  backFromCourt(){
-    if(this._courtRoute==='heqin')this.showStartPath('special');
-    else UI.show('#screen-create');
+  pickCourtOrigin(route){
+    if(!['selection','heqin'].includes(route))return;
+    this._courtRoute=route;
+    const heqin=route==='heqin';
+    $('#courtOriginSelection').checked=!heqin;
+    $('#courtOriginHeqin').checked=heqin;
+    $('#courtOriginCustom').hidden=heqin;
+    $('#courtHeqinNote').hidden=!heqin;
+    const rank=heqin?'妃':CR_FAMILIES[cr.family].rank;
+    $('#courtRank').textContent=(heqin?'闻人令仪 · 大婚夜':'选秀入宫')+' · 初封'+RANK_GRADE[rankTitleOf(rank)]+'。入宫后本档不可改表。';
+    $('#courtError').textContent='';
   },
+  updateFamilyStoryCount(){
+    $('#courtFamilyCount').textContent=$('#courtFamilyStory').value.length+'/300';
+  },
+  backFromCourt(){UI.show('#screen-create')},
   toggleCourt(){
     $('#courtFields').hidden=!$('#courtCustom').checked;
     $('#courtError').textContent='';
@@ -1291,47 +1262,24 @@ const Game={
     openingSeats(table,rank);
     return table;
   },
-  async pickStartPath(path){
-    if(this._pathMoving)return;
-    const special=path==='heqin';
-    const pane=$(special?'#startSpecialActions':'#startPathActions');
-    const story=pane.querySelector('.path-story');
-    if(!story.hidden)return this.askNewGame(path);
-    const screen=$('#screen-path');
-    const [selected,...others]=pane.querySelectorAll('.path-card');
-    this._pathMoving=true;
-    screen.inert=true;
-    try{
-      await Promise.all(others.map(card=>this.pathFade(card,1,0,220)));
-      others.forEach(card=>{card.hidden=true});
-      story.hidden=false;
-      $('#pathBack').onclick=()=>this.showStartPath(special?'special':'paths');
-      await this.pathFade(story,0,1,300);
-    }finally{
-      screen.inert=false;
-      this._pathMoving=false;
-    }
-    selected.focus({preventScroll:true});
-  },
-  async askNewGame(path){ // 选定路线后才确认覆盖本机进度
+  async askNewGame(){ // 确认覆盖本机进度后直接题名；真正入宫时才写新进度
     if(this._pathMoving)return;
     if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
-    if(path==='heqin'){this.openCourt('heqin');return}
-    const screen=$('#screen-path'),creator=$('#screen-create');
+    const cover=$('#screen-start'),creator=$('#screen-create');
     this._pathMoving=true;
-    screen.inert=true;
+    cover.inert=true;
     creator.inert=true;
     try{
       await this.pathBlackout(()=>this.openCreator());
     }finally{
-      screen.inert=false;
+      cover.inert=false;
       creator.inert=false;
       this._pathMoving=false;
     }
     creator.querySelector('.create-back').focus({preventScroll:true});
   },
-  openCreator(){this._courtRoute=null;crRollAll();UI.show('#screen-create');renderCreator()},
-  backToStart(){this.showStartPath()},
+  openCreator(){this._courtRoute='selection';this._courtReady=false;crRollAll();UI.show('#screen-create');renderCreator()},
+  backToStart(){UI.show('#screen-start')},
   startHeqinGame(){
     cancelInFlight();
     const previous=state,previousHistory=history;
@@ -1347,7 +1295,7 @@ const Game={
       persistCurrent();
     }catch(err){
       state=previous;history=previousHistory;
-      this.showStartPath('special');toast('特殊开局未能载入，请稍后再试。');
+      UI.show('#screen-court');toast('和亲开局未能载入，请稍后再试。');
       console.warn('[和亲开局]',err);
     }
   },
@@ -1470,6 +1418,7 @@ const Game={
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
       family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
+      familyBackstory:normalizeFamilyBackstory($('#courtFamilyStory').value)||undefined,
       attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),
       constitutionBase:cr.attrs['体质']||CR_ATTR_BASE,
       silver:fam.silver,points:100,health:'康健',maids:[],
