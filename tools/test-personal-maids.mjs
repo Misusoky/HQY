@@ -199,3 +199,25 @@ test('份例栽赃待查和核查权暂扣时都能领本月例银与物料，�
     assert.doesNotMatch(run('UI.sheetAllowanceRegister()'), /领取本月份例/);
   }
 });
+
+test('禁足时补领按钮禁用、有原因且保留期限，解禁后按原规则补发一次',()=>{
+  const run=fixture();
+  run(`const now=xunSerial(state.time),name=Object.keys(CRAFT_MATERIALS)[0];
+    state.allowance={month:allowanceMonthKey(),materials:[],food:[],shortfall:{name,expected:1,status:'pending',due:now+1,month:allowanceMonthKey()}};
+    state.courtCrisis={effect:{kind:'charge',until:state.turn+2}};
+    Game._place='palaceOffice';state.energy=100;
+    ensureXunBook=()=>{};logXunAction=()=>{};UI.actResult=()=>{};`);
+  const disabled=run('UI.sheetAllowanceRegister()');
+  assert.match(disabled,/禁足期间不能去内务府核对/);
+  assert.match(disabled,/截止。逾期失去这份材料/);
+  assert.match(disabled,/onclick="Game\.checkAllowanceShortfall\(\)" disabled>/);
+  run('Game.checkAllowanceShortfall()');
+  assert.equal(run('state.energy'),100);
+  assert.equal(run('state.allowance.shortfall.status'),'pending');
+  run('delete state.courtCrisis.effect');
+  assert.doesNotMatch(run('UI.sheetAllowanceRegister()'),/onclick="Game\.checkAllowanceShortfall\(\)" disabled>/);
+  run('Game.checkAllowanceShortfall();Game.checkAllowanceShortfall();');
+  assert.equal(run('state.energy'),95);
+  assert.equal(run('state.allowance.shortfall.status'),'recovered');
+  assert.equal(run('state.allowance.materials[0].count'),1);
+});
