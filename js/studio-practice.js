@@ -1,9 +1,9 @@
 /* 宫中六艺短局：只返回练习结果，由原入口扣精力和记档。 */
 const StudioPractice=(()=>{
-  const names={画:'拼回山水',舞:'踏纹回旋',莳花:'择枝入瓶',歌:'听腔接唱',医术:'灯纹归案',骑射:'马场试靶'};
+  const names={画:'拼回山水',舞:'踏拍舞袖',莳花:'择枝入瓶',歌:'听腔接唱',医术:'灯纹归案',骑射:'马场试靶'};
   const rules={
     画:'点两块画片就能交换。把山线和水岸接起来；拿不准可以看小样。',
-    舞:'依舞帖落脚。左右脚交替，照每一拍的方向往绢毯上走。',
+    舞:'看见「现在踏步」就点一下。六拍踩中四拍即过，点早了还能等下一次亮起。',
     莳花:'选两枝插成一瓶，两枝各司其职，不必选同色。',
     歌:'先听示范，留意最后三声的高低。选一段尾音接上去。没开声音也可以看光点。',
     医术:'对照医馆暗记，把灯纹归进对应的架空案册。这不是现实医术。',
@@ -34,11 +34,14 @@ const StudioPractice=(()=>{
     for(let i=5;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
     return arr.filter((v,i)=>v!==i).length>=4?arr:[4,2,5,0,3,1];
   }
-  const dances=[
-    [[0,1,2,5,4],0], [[0,3,4,1,2],1],
-    [[2,1,4,3,0],0], [[2,5,4,1,0],1],
-    [[3,4,1,2,5],0], [[5,4,3,0,1],1]
+  // 每拍先收袖再亮拍。留足触屏点按时间，间隔长短模拟换步和转身。
+  const dancePatterns=[
+    [920,720,640,870,620,820],
+    [920,630,850,650,740,910],
+    [920,775,660,660,900,730]
   ];
+  const danceMoves=['起袖','移步','转身','展袖','回身','收势'];
+  const danceWins=hits=>hits>=4;
   const flowers=[
     ['主枝要挺直，陪枝要轻，不可再用红色。',[['朱梅','挺直 · 红'],['玉兰','挺直 · 白'],['粉杏','弯垂 · 粉'],['青蕙','轻细 · 青']], [1,3]],
     ['主枝用紫色且要弯垂，陪枝取白色，不能太重。',[['紫藤','弯垂 · 紫'],['白芍','丰厚 · 白'],['银兰','轻细 · 白'],['紫菊','挺直 · 紫']], [0,2]],
@@ -61,8 +64,6 @@ const StudioPractice=(()=>{
   }
   // 虚构符号与归档册名，不映射任何真实症候、药材或医嘱。
   const records=[['弯月','散点','素月册'],['弯月','双线','弦月册'],['圆灯','双线','映灯册'],['圆灯','散点','落星册']];
-  const direction=d=>({1:'右','-1':'左',3:'后','-3':'前'})[d];
-  const correctBeat=(path,first,i,spot,foot)=>path[i+1]===spot&&((first+i)%2)===foot;
   const sameTune=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const bonus=(kind,score,pace=1)=>score?.arts===kind&&score.solved===true&&Object.hasOwn(names,kind)?pace:0;
   const recent={};
@@ -76,13 +77,14 @@ const StudioPractice=(()=>{
     const play=$id('artsPlay'),retry=$id('artsRetry'),skip=$id('artsSkip'),cancel=$id('artsCancel'),status=$id('artsStatus');
     const choices=$id('artsChoices'),learn=$id('artsLearn'),order=$id('artsOrder');
     const original=document.activeElement, abort=new AbortController();
-    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,foot=0,cursor=0,goal=0,choiceMade=false;
+    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,cursor=0,goal=0,choiceMade=false;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     hand=reduced;
-    const sample=kind==='画'?draw(kind,layouts):kind==='舞'?draw(kind,dances):kind==='莳花'?draw(kind,flowers):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,records):null;
+    const sample=kind==='画'?draw(kind,layouts):kind==='舞'?draw(kind,dancePatterns):kind==='莳花'?draw(kind,flowers):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,records):null;
     const shuffled=kind==='画'?shuffleScroll():null;
     let tiles=shuffled?.slice(),picked=-1,showSample=false,listen=false,audio=null,previewTimer=0;
     const tones=new Set();
+    let danceTimer=0;
     const offsets=kind==='歌'?[0,1].map(()=>Math.floor(Math.random()*3)):null;
     function stopTune(){
       clearTimeout(previewTimer);previewTimer=0;listen=false;
@@ -113,7 +115,7 @@ const StudioPractice=(()=>{
     const result=new Promise(r=>{resolve=r});
     const bind=(el,type,fn)=>el.addEventListener(type,fn,{signal:abort.signal});
     const active=()=>isCurrent()&&!settled&&!closed&&!winning;
-    function clear(){clearInterval(timer);timer=0;}
+    function clear(){clearInterval(timer);timer=0;clearTimeout(danceTimer);danceTimer=0;}
     function finish(value){if(settled||closed)return;settled=true;clear();stopTune();if(audio)try{audio.close().catch(()=>{})}catch{};clearTimeout(winTimer);resolve(value);}
     function close(){
       if(closed)return;
@@ -167,20 +169,57 @@ const StudioPractice=(()=>{
           break;
         }
         case '舞':{
-          const [path,first]=sample,here=path[step],there=path[step+1],need=(first+step)%2;
-          board.append(label('第 '+(step+1)+' 拍 · '+(need?'右':'左')+'脚向'+direction(there-here)));
-          const feet=grid('studio-feet');
-          ['左脚','右脚'].forEach((x,i)=>feet.append(btn(x,()=>{foot=i;render()},{'aria-pressed':String(foot===i)})));
-          const g=grid('studio-dance');
-          ['前左','前中','前右','后左','后中','后右'].forEach((x,i)=>{
-            const b=btn(i===here?'●':x,()=>{
-              if(!correctBeat(path,first,step,i,foot))return miss(foot!==need?'方向先搁下，这一拍要换'+(need?'右':'左')+'脚。':'脚对了，落点要从当前花纹数一格。');
-              step++;
-              if(step===path.length-1)return win('最后一拍踏稳，没抢也没拖。');
-              render();
-            },{'aria-label':x+(i===here?'（站在这里）':''),'data-studio-cell':i});
-            b.classList.toggle('is-current',i===here);g.append(b);
-          });break;
+          const stage=grid('studio-dance-stage');
+          const progress=label('踩中 0／6 拍');
+          const dots=grid('studio-dance-count');
+          dots.setAttribute('aria-hidden','true');
+          for(let i=0;i<danceMoves.length;i++)dots.append(document.createElement('span'));
+          const action=label('起袖','studio-guide');
+          const feedback=label('点「开始」后，看踏步按钮上的字。','studio-dance-feedback');
+          feedback.setAttribute('role','status');
+          let beat=0,hits=0,lit=false,running=false,between=false;
+          const hit=btn('等拍子',()=>{
+            if(!running||between)return;
+            if(!lit){feedback.textContent='还没亮，等「现在踏步」。';return}
+            settleBeat(true);
+          },{class:'studio-dance-hit'});
+          hit.disabled=true;
+          stage.append(action,hit,progress,feedback);
+          function after(fn,ms){
+            danceTimer=setTimeout(()=>{danceTimer=0;if(active())fn();else if(!isCurrent())finish(null)},ms);
+          }
+          function prepare(){
+            if(beat===danceMoves.length){
+              running=false;
+              const result='踩中 '+hits+'／6 拍。';
+              if(danceWins(hits))win(result+' 这段舞跳完了。');
+              else miss(result+' 踩中四拍就能过，再来一次？');
+              return;
+            }
+            between=false;action.textContent=(beat+1)+'／6 · '+danceMoves[beat];
+            hit.textContent='等拍子';hit.classList.remove('is-landed');
+            after(()=>{
+              lit=true;hit.textContent='现在踏步';hit.classList.add('is-lit');
+              after(()=>settleBeat(false),560);
+            },sample[beat]);
+          }
+          function settleBeat(ok){
+            clearTimeout(danceTimer);danceTimer=0;lit=false;between=true;
+            if(ok)hits++;
+            dots.children[beat].classList.add(ok?'is-hit':'is-miss');
+            hit.classList.remove('is-lit');hit.classList.toggle('is-landed',ok);
+            hit.textContent=ok?'踩中了':'这一拍错过了';
+            feedback.textContent=ok?'好，等下一拍。':'漏一拍没关系，接着跳。';
+            progress.textContent='踩中 '+hits+'／6 拍';
+            beat++;after(prepare,350);
+          }
+          const start=btn('开始',()=>{
+            if(running)return;
+            running=true;start.disabled=true;hit.disabled=false;
+            start.hidden=true;feedback.textContent='看按钮，亮了再点。';hit.focus({preventScroll:true});prepare();
+          },{class:'studio-action'});
+          board.append(start);
+          break;
         }
         case '莳花':{
           const [note,rows,keys]=sample;
@@ -313,7 +352,7 @@ const StudioPractice=(()=>{
     }
     function reset(){
       if(!active())return;
-      clear();step=round=frame=foot=cursor=0;playing=false;missed=false;stopTune();choiceMade=false;if(shuffled){tiles=shuffled.slice();picked=-1;showSample=false;}
+      clear();step=round=frame=cursor=0;playing=false;missed=false;stopTune();choiceMade=false;if(shuffled){tiles=shuffled.slice();picked=-1;showSample=false;}
       status.textContent='从头再来。';render();board.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
     }
     choices.hidden=true;choices.replaceChildren();learn.hidden=true;order.hidden=true;order.replaceChildren();skip.disabled=false;cancel.disabled=false;
@@ -337,5 +376,5 @@ const StudioPractice=(()=>{
     render();modal.inert=false;modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
     return {result,close};
   }
-  return {open,has:k=>Object.hasOwn(names,k),bonus,correctBeat,sameTune,tails,swap,shuffleScroll,solvedScroll};
+  return {open,has:k=>Object.hasOwn(names,k),bonus,danceWins,sameTune,tails,swap,shuffleScroll,solvedScroll};
 })();

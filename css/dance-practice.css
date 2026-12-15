@@ -1,0 +1,12 @@
+.studio-dance-stage{display:grid;justify-items:center;gap:8px;padding:12px 10px;margin:4px 0;border:1px solid #b6937b80;border-radius:14px;background:radial-gradient(ellipse at center,#f8eed9,#ead8be);color:#51362d}
+.studio-dance-stage .studio-prompt,.studio-dance-feedback{margin:0}
+.studio-dance-count{display:flex;gap:9px;justify-content:center;margin:5px 0 8px}
+.studio-dance-count span{width:11px;height:11px;border:1px solid #a7826b;border-radius:50%;background:#f5e7ca;position:relative}
+.studio-dance-count .is-hit{background:#976042;border-color:#976042}
+.studio-dance-count .is-miss::before,.studio-dance-count .is-miss::after{content:"";position:absolute;left:2px;right:2px;top:5px;border-top:1px solid #886554;transform:rotate(45deg)}
+.studio-dance-count .is-miss::after{transform:rotate(-45deg)}
+.studio-board .studio-dance-hit{display:grid;place-items:center;width:min(100%,220px);min-height:62px;padding:8px;border-radius:999px;border:1px solid #a37b64;background:#e1ceb6;color:#583930;font-size:clamp(17px,5vw,22px);touch-action:manipulation;transition:background .12s}
+.studio-board .studio-dance-hit.is-lit{background:#f5d98d;color:#47281d;border-color:#9c6233;box-shadow:0 0 0 3px #a874394d}
+.studio-board .studio-dance-hit.is-landed{background:#9d523b;color:#fff1d9;border-color:#9d523b}
+.studio-dance-feedback{min-height:1.45em;color:#604738;font-size:.89em}
+@media(prefers-reduced-motion:reduce){.studio-board .studio-dance-hit{transition:none}}

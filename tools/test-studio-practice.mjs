@@ -9,16 +9,14 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=168/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=168/);
+  assert.match(src('index.html'),/studio-practice\.js\?v=173/);
+  assert.match(src('sw.js'),/studio-practice\.js\?v=173/);
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
-test('舞艺只认指定落点与交替用脚',()=>{
-  const path=[0,1,2,5,4];
-  assert.equal(studio.correctBeat(path,0,0,1,0),true);
-  assert.equal(studio.correctBeat(path,0,0,2,0),false);
-  assert.equal(studio.correctBeat(path,0,1,2,0),false);
-  assert.equal(studio.correctBeat(path,0,1,2,1),true);
+test('舞艺容许错过两拍',()=>{
+  assert.equal(studio.danceWins(3),false);
+  assert.equal(studio.danceWins(4),true);
+  assert.equal(studio.danceWins(6),true);
 });
 test('歌艺的三个尾音选项都不同，每句只接原曲最后三声',()=>{
   for(const rotation of [0,1,2]){
@@ -70,9 +68,10 @@ function fakePractice(){
   const jobs=new Map();let timer=0;
   const c=vm.createContext({document:doc,window:win,AbortController,matchMedia:()=>({matches:true}),setInterval:()=>0,clearInterval(){},setTimeout(cb){jobs.set(++timer,cb);return timer},clearTimeout(id){jobs.delete(id)}});
   vm.runInContext(src('js/studio-practice.js')+'\nMath.random=()=>0;',c);
-  const flush=()=>{while(jobs.size){const [id,cb]=jobs.entries().next().value;jobs.delete(id);cb()}};
+  const tick=()=>{if(jobs.size){const [id,cb]=jobs.entries().next().value;jobs.delete(id);cb()}};
+  const flush=()=>{while(jobs.size)tick()};
   const button=name=>get('artsBoard').querySelectorAll().find(x=>x.textContent===name);
-  return {get,flush,button,open:kind=>vm.runInContext('StudioPractice.open('+JSON.stringify(kind)+')',c)};
+  return {get,tick,flush,button,open:kind=>vm.runInContext('StudioPractice.open('+JSON.stringify(kind)+')',c)};
 }
 test('歌艺弹窗：静音可看示范，错后重试，正确接两句，播放中取消',async()=>{
   const {open,get,flush,button}=fakePractice();
@@ -108,4 +107,33 @@ test('画艺手机拼图有独立的三列布局，页面与离线缓存指向�
   const version=src('index.html').match(/css\/game\.css\?v=(\d+)/)?.[1];
   assert.ok(version);
   assert.ok(src('sw.js').includes('./css/game.css?v='+version+"'"));
+});
+
+
+test('舞艺弹窗：不开局不计时，早按和重复按不计分，四拍即过',async()=>{
+  const {open,get,tick,flush,button}=fakePractice();
+  const session=open('舞');
+  flush();assert.equal(button('等拍子').disabled,true);
+  assert.match(get('artsRules').textContent,/现在踏步/);
+  button('开始').click();
+  button('等拍子').click();
+  for(let i=0;i<6;i++){
+    tick();
+    const hit=button('现在踏步');assert.ok(hit);
+    if(i<4){hit.click();hit.click()}else tick();
+    tick();
+  }
+  assert.match(get('artsStatus').textContent,/4／6/);
+  flush();assert.equal((await session.result).solved,true);session.close();
+});
+test('漏拍给提示并可重试，跳过和取消不结算额外奖励',async()=>{
+  const {open,get,flush,button}=fakePractice();
+  const s=open('舞');button('开始').click();flush();
+  assert.match(get('artsStatus').textContent,/0／6/);
+  assert.equal(get('artsRetry').hidden,false);
+  get('artsRetry').click();assert.equal(button('等拍子').disabled,true);
+  button('开始').click();get('artsSkip').click();flush();
+  assert.equal((await s.result).solved,false);s.close();
+  const next=open('舞');button('开始').click();get('artsCancel').click();flush();
+  assert.equal(await next.result,null);next.close();
 });
