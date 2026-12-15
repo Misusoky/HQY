@@ -3218,7 +3218,7 @@ const Game={
       if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
       if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
       if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
-      msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、事发、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
+      msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、突发事件、旧事被翻上门等皆可），给两项接话选项后停止，不结算应对后果；';
       if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
       if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
       else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
@@ -3500,7 +3500,7 @@ const Game={
       state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0)); // 用尽即从行囊除名，别留一行「已典出」
       syncActionState();UI.updateStatusbar();
       if(state.energy<0){this.collapse();return}
-      if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){if(adj.fest)p._fest=adj.fest;this.showIncident(p)} // 先弹"事发"简报，确认后进剧情对话
+      if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){if(adj.fest)p._fest=adj.fest;this.showIncident(p,{atHome:!!opts?.hostGuest})} // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
@@ -3628,17 +3628,21 @@ const Game={
   placeBgOf(where){ // 只认确有其图的地方：宫城图各处、庭院、御花园、他宫殿堂
     return sceneBgFileOf(where,this.homeLocation());
   },
-  sceneBgFile(where){ // 事发简报压在主界面时用：比对话更宽，认不出的仍回本宫住处
-    return this.placeBgOf(where)||'assets/rooms/suju.jpg';
-  },
-  applySceneBg(where){
-    if(this._place){ // 人在场景里：简报就压在这张景上；剧情确已换到别处才跟着换
+  applySceneBg(where,{atHome=false}={}){
+    if(atHome&&this._place)this.leavePlace(); // 登门是回本宫，不以模型写的地点换图
+    if(this._place){
       const key=this.placeKeyOf(where);
       if(key&&key!==this._place)$('#placeBg').style.backgroundImage=this.placeBgImage(key);
       return;
     }
     const el=document.querySelector('.homebg');if(!el)return;
-    RoomPan.main();el.style.backgroundImage=`url(${this.sceneBgFile(where)})`;
+    const file=atHome?'':this.placeBgOf(where);
+    if(!file){
+      applyDecor();
+      if(typeof RoomPan!=='undefined')RoomPan.sync(state?.decor?.current);
+      return;
+    }
+    RoomPan.main();el.style.backgroundImage=`url(${file})`;
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;
@@ -3654,7 +3658,7 @@ const Game={
     el.style.setProperty('--bg',`url("${new URL(file,document.baseURI).href}")`);
     el.classList.add('on');
   },
-  showIncident(p){ // 事发简报：说明发生了什么事，确认后进全屏对话应对
+  showIncident(p,{atHome=false}={}){ // 事件简报：说明发生了什么事，确认后进全屏对话应对
     const adj=Game._lastAdj||{due:[],overdue:[]};
     const sc=p.scene||{};
     const scheme=(adj.schemeFire&&adj.schemeFire[0])||null;
@@ -3673,14 +3677,14 @@ const Game={
     const playedTopic=courtTopicForScene(state,blob);
     if(playedTopic&&rememberCourtScene(state,playedTopic,'曾当面提过此事；未据此判定办结。'))syncActionState();
     const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
-    const title=scheme?scheme.who:(adj.fest?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事发':who)));
-    $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(title==='事发'?'事发':'事发 · '+title)));
+    const title=scheme?scheme.who:(adj.fest?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事件':who)));
+    $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(/^(?:事发|事件)$/.test(title)?'事件':'事件 · '+title)));
     const incHtml=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')
       +(setupTail&&setupTail!==lead?`<div style="line-height:1.9;margin-bottom:8px">${esc(setupTail)}</div>`:'')
       +`<div style="line-height:1.9">${esc(lead)}</div>`;
     $('#incBody').innerHTML=UI.markHtml(incHtml);
     Game._pendingEvent=p;
-    this.applySceneBg(sc.where||(state&&state.location));
+    this.applySceneBg(sc.where||(state&&state.location),{atHome});
     $('#incidentModal').classList.add('on');
   },
   incidentGo(){ // 简报确认：进入剧情对话界面
@@ -3695,7 +3699,7 @@ const Game={
       return;
     }
     if(p._pendingWork)this.settlePendingResult(p); // 标了有戏却没有可应对内容：待办仍按本轮结果落账
-    phase='FOCUS_SELECT';this.leavePlace();UI.goHome();this._endXunOpening(); // 事发缺失可应对内容时收束旬首
+    phase='FOCUS_SELECT';this.leavePlace();UI.goHome();this._endXunOpening(); // 事件缺失可应对内容时收束旬首
   },
   chatLead(p){ // 截取 narrative 末段当开场白
     const t=filterText(p.narrative||'');
