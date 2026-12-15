@@ -102,3 +102,10 @@ test('画艺弹窗：能看小样、选中并撤销、交换后自动过关',asy
   for(let i=0;i<6;i++)if(pos[i]!==i){const j=pos.indexOf(i);tile(i).click();tile(j).click();[pos[i],pos[j]]=[pos[j],pos[i]]}
   flush();assert.equal((await session.result).solved,true);session.close();
 });
+
+test('画艺手机拼图有独立的三列布局，页面与离线缓存指向新样式',()=>{
+  assert.match(src('css/game.css'),/\.studio-paint\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  const version=src('index.html').match(/css\/game\.css\?v=(\d+)/)?.[1];
+  assert.ok(version);
+  assert.ok(src('sw.js').includes('./css/game.css?v='+version+"'"));
+});

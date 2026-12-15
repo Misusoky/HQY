@@ -2004,6 +2004,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-name{display:block;font-size:16px;margin-bottom:2px}
 .studio-paint,.studio-dance,.studio-flower,.studio-record,.studio-song-choices,.studio-feet,.studio-ride-controls{display:grid;gap:5px}
 .studio-dance,.studio-paint{padding:4px;gap:3px;background:#98684b32;border:1px solid #98684b50;border-radius:8px}
+.studio-paint{width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
 .studio-paint button,.studio-paint button[aria-pressed=true],.studio-paint button:not(:disabled):active{position:relative;min-height:55px;aspect-ratio:20 / 19;border:0;padding:0;border-radius:3px;background-size:300% 200%;background-repeat:no-repeat}
 .studio-paint button[aria-pressed=true]::after{content:'✦';position:absolute;right:4px;bottom:4px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#793d33;color:#ffead0;box-shadow:0 0 0 1px #e5c89d}
 .studio-paint-sample{justify-self:center;width:min(100%,210px);aspect-ratio:30 / 19;background-size:100% 100%;border-radius:6px;border:1px solid #98684b55}
