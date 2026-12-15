@@ -9,8 +9,8 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=174/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=174/);
+  assert.match(src('index.html'),/studio-practice\.js\?v=176/);
+  assert.match(src('sw.js'),/studio-practice\.js\?v=176/);
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
 test('舞艺容许错过两拍',()=>{
@@ -172,7 +172,7 @@ test('各道分露题可解；倒到盏满或源空，刻数守恒',()=>{
       assert.equal(values.reduce((a,b)=>a+b,0),capacity[0]);
       assert.ok(values.every((v,i)=>v>=0&&v<=capacity[i]));
     }
-    assert.ok(steps>=3);
+    assert.ok(steps>=2&&steps<=3);
   }
 });
 test('花圃和药盏接入弹窗，提示、移动、撤销、结算均可操作',async()=>{

@@ -50,9 +50,9 @@ const StudioPractice=(()=>{
   ];
   // 仅用清水和架空刻度的量杯谜题，不包含药材或药量。
   const vessels=[
-    {capacity:[8,5,3],goal:4},
-    {capacity:[10,7,3],goal:5},
-    {capacity:[12,7,5],goal:6}
+    {capacity:[8,5,3],goal:2},
+    {capacity:[10,7,3],goal:4},
+    {capacity:[12,7,5],goal:10}
   ];
   const adjacent=(a,b)=>Math.abs(Math.floor(a/3)-Math.floor(b/3))+Math.abs(a%3-b%3)===1;
   const sameLayout=(a,b)=>a.every((v,i)=>v===b[i]);
