@@ -9,8 +9,8 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=176/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=176/);
+  assert.match(src('index.html'),/studio-practice\.js\?v=177/);
+  assert.match(src('sw.js'),/studio-practice\.js\?v=177/);
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
 test('舞艺容许错过两拍',()=>{
@@ -155,46 +155,40 @@ test('三份花圃都有解；不可斜移、穿石或叠放花盆',()=>{
     assert.ok(steps>=4);
   }
 });
-test('各道分露题可解；倒到盏满或源空，刻数守恒',()=>{
-  assert.deepEqual([...studio.pour([8,0,0],0,1,[8,5,3])],[3,5,0]);
-  assert.deepEqual([...studio.pour([1,5,2],0,2,[8,5,3])],[0,5,3]);
-  assert.equal(studio.pour([3,5,0],0,1,[8,5,3]),null);
-  assert.equal(studio.pour([3,5,0],2,1,[8,5,3]),null);
-  for(const {capacity,goal} of studio.vessels){
-    let values=[capacity[0],0,0],steps=0;
-    const solved=v=>v.includes(goal);
-    const move=(v,a,b)=>studio.pour(v,a,b,capacity);
-    while(!solved(values)){
-      assert.ok(++steps<=20);
-      const next=studio.firstMove(values,3,solved,move);
-      assert.ok(next);
-      values=move(values,...next);
-      assert.equal(values.reduce((a,b)=>a+b,0),capacity[0]);
-      assert.ok(values.every((v,i)=>v>=0&&v<=capacity[i]));
-    }
-    assert.ok(steps>=2&&steps<=3);
+test('移动花盆可提示，撤回后可以重新完成',async()=>{
+  const {open,get,flush,button}=fakePractice();
+  const s=open('莳花'),b=get('artsBoard'),sample=studio.flowerBeds[0];
+  const cell=i=>b.querySelectorAll().find(el=>el.attrs['data-puzzle-cell']===String(i));
+  const done=v=>v.join()===sample.goal.join();
+  const move=(v,a,b)=>studio.moveFlower(v,a,b,sample.stone);
+  assert.equal(button('撤一步').disabled,true);
+  button('提示').click();
+  const first=studio.firstMove(sample.start,9,done,move);
+  assert.equal(cell(first[0]).attrs['aria-pressed'],'true');cell(first[1]).click();
+  assert.equal(button('撤一步').disabled,false);
+  button('撤一步').click();assert.equal(button('撤一步').disabled,true);
+  let values=sample.start;
+  while(!done(values)){
+    const next=studio.firstMove(values,9,done,move);
+    cell(next[0]).click();cell(next[1]).click();values=move(values,...next);
   }
+  flush();assert.equal((await s.result).solved,true);s.close();
 });
-test('花圃和药盏接入弹窗，提示、移动、撤销、结算均可操作',async()=>{
-  for(const kind of ['莳花','医术']){
-    const {open,get,flush,button}=fakePractice();
-    const s=open(kind),b=get('artsBoard');
-    const cell=i=>b.querySelectorAll().find(el=>el.attrs['data-puzzle-cell']===String(i));
-    const flower=kind==='莳花', sample=(flower?studio.flowerBeds:studio.vessels)[0];
-    const start=flower?sample.start:[sample.capacity[0],0,0];
-    const done=v=>flower?v.join()===sample.goal.join():v.includes(sample.goal);
-    const move=(v,a,b)=>flower?studio.moveFlower(v,a,b,sample.stone):studio.pour(v,a,b,sample.capacity);
-    assert.equal(button('撤一步').disabled,true);
-    button('提示').click();
-    const first=studio.firstMove(start,flower?9:3,done,move);
-    assert.equal(cell(first[0]).attrs['aria-pressed'],'true');cell(first[1]).click();
-    assert.equal(button('撤一步').disabled,false);
-    button('撤一步').click();assert.equal(button('撤一步').disabled,true);
-    let values=start;
-    while(!done(values)){
-      const next=studio.firstMove(values,flower?9:3,done,move);
-      cell(next[0]).click();cell(next[1]).click();values=move(values,...next);
-    }
-    flush();assert.equal((await s.result).solved,true);s.close();
+test('筛面每轮四块碎石，点错不扣分，最后一块才算完成',async()=>{
+  for(const layout of studio.siftLayouts){
+    assert.equal(layout.length,12);assert.equal([...layout].filter(x=>x==='石').length,4);
   }
+  const {open,get,flush}=fakePractice(),session=open('医术');
+  const cells=token=>get('artsBoard').querySelectorAll().filter(el=>el.attrs['data-sift-token']===token);
+  cells('叶')[0].click();cells('珠')[0].click();
+  assert.equal(get('artsBoard').children[0].textContent,'已拣 0／4 块');
+  cells('石').forEach((c,i)=>{
+    c.click();c.click();
+    assert.equal(get('artsBoard').children[0].textContent,'已拣 '+(i+1)+'／4 块');
+  });
+  flush();assert.equal((await session.result).solved,true);session.close();
+  const skipped=open('医术');get('artsSkip').click();
+  assert.equal((await skipped.result).solved,false);skipped.close();
+  const canceled=open('医术');get('artsCancel').click();
+  assert.equal(await canceled.result,null);canceled.close();
 });

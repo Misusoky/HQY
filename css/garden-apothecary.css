@@ -1,6 +1,6 @@
-.studio-flower-bed,.studio-vessels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.studio-flower-bed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .studio-flower-bed{padding:7px;border-radius:12px;background:#af9a731c;border:1px solid #9a7c523d}
-.studio-flower-bed button,.studio-vessels button{display:grid;align-content:center;justify-items:center;gap:3px;position:relative;overflow:hidden}
+.studio-flower-bed button{display:grid;align-content:center;justify-items:center;gap:3px;position:relative;overflow:hidden}
 .studio-flower-bed button{min-height:65px;background:#f4ead8a8;border:1px solid #9f80694d}
 .studio-flower-bed .bed-mark{font-size:11px;color:#744939;border:1px dashed #987455a0;border-radius:5px;padding:0 4px}
 .studio-flower-bed .bed-flower{display:grid;place-items:center;width:27px;height:27px;margin:3px 0;border-radius:61% 52% 54% 49%;background:#d9a0a1;color:#542e35;font-weight:bold;box-shadow:-2px 2px 0 #d9a0a15c,2px -2px 0 #d9a0a170}
@@ -8,9 +8,13 @@
 .studio-flower-bed .bed-flower[data-bloom="2"]{background:#ddbf83;color:#533a20;box-shadow:-2px 2px 0 #ddbf8366,2px -2px 0 #ddbf8377}
 .studio-flower-bed .is-stone{background:#d3cec3;color:#555148}
 .studio-flower-bed .is-home{background:#c7d4c477;border-color:#607b5d80}
-.studio-flower-bed .is-next,.studio-vessels .is-next{border:2px dashed #8d6946;background:#ead4a55c}
-.studio-vessels button{min-height:135px;background:#f2e8d5aa}
-.studio-vessels .vessel-scale{display:block;position:relative;width:38px;height:67px;border:1px solid #71847e;border-radius:4px 4px 11px 11px;overflow:hidden;background:#dbe7e0a0}
-.vessel-scale::before,.vessel-scale::after{content:"";position:absolute;inset:auto 0 0;height:var(--fill);background:linear-gradient(#a2c4b5,#6e9a8b)}
-.vessel-scale::after{inset:0 0 0 50%;height:auto;background:repeating-linear-gradient(to top,transparent 0 calc(var(--tick) - 1px),#526e666f calc(var(--tick) - 1px) var(--tick))}
+.studio-flower-bed .is-next{border:2px dashed #8d6946;background:#ead4a55c}
 .studio-puzzle-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.studio-sieve{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:8px;border:2px solid #9e7857;border-radius:18px;background:repeating-linear-gradient(0deg,#e4c59b 0 2px,#eed3ad 2px 6px)}
+.studio-sieve button{display:grid;place-items:center;min-height:56px;background:#fff3dd60;border-color:#97705355;-webkit-tap-highlight-color:transparent}
+.studio-sieve .sieve-token{width:25px;height:25px;display:block;position:relative;transition:opacity .16s}
+.studio-sieve [data-sift-token="石"] .sieve-token{clip-path:polygon(12% 24%,71% 5%,98% 37%,78% 83%,30% 91%,3% 65%);background:linear-gradient(140deg,#776d65 0 50%,#57504a 51% 100%)}
+.studio-sieve [data-sift-token="珠"] .sieve-token{border-radius:50%;background:radial-gradient(circle at 35% 28%,#fff2ce,#d8b883 75%);width:20px;height:20px;border:1px solid #ad8f63}
+.studio-sieve [data-sift-token="叶"] .sieve-token{border-radius:80% 6% 80% 6%;width:21px;height:23px;background:linear-gradient(130deg,#91a684 48%,#627b62 51%,#829b76 55%)}
+.studio-sieve .is-cleared .sieve-token{opacity:0}
+@media(prefers-reduced-motion:reduce){.studio-sieve .sieve-token{transition:none}}
