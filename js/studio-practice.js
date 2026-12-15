@@ -1,20 +1,39 @@
 /* 宫中六艺短局：只返回练习结果，由原入口扣精力和记档。 */
 const StudioPractice=(()=>{
-  const names={画:'点景留白',舞:'踏纹回旋',莳花:'择枝入瓶',歌:'依句换气',医术:'灯纹归案',骑射:'马场试靶'};
+  const names={画:'拼回山水',舞:'踏纹回旋',莳花:'择枝入瓶',歌:'听腔接唱',医术:'灯纹归案',骑射:'马场试靶'};
   const rules={
-    画:'按题签在画面上点一叶小舟。留白、远近都要顾到。',
+    画:'点两块画片就能交换。把山线和水岸接起来；拿不准可以看小样。',
     舞:'依舞帖落脚。左右脚交替，照每一拍的方向往绢毯上走。',
     莳花:'选两枝插成一瓶，两枝各司其职，不必选同色。',
-    歌:'在七字词的两处字缝换气；按题签所示的长短接成一阕。',
+    歌:'先听示范，留意最后三声的高低。选一段尾音接上去。没开声音也可以看光点。',
     医术:'对照医馆暗记，把灯纹归进对应的架空案册。这不是现实医术。',
     骑射:'准星扫到靶心时点「击靶」，两靶皆中即过。也可逐格瞄准。'
   };
   const layouts=[
-    ['山在左，舟靠远岸，但别挡山脚。',2,0],
-    ['山在右，舟靠远岸，但别挡山脚。',0,2],
-    ['山在左，舟放近水，右侧留白。',3,0],
-    ['山在右，舟放近水，左侧留白。',5,2]
+    ['雁渡秋汀','#a9aca1','#718179','#485e54','#b7765e',false],
+    ['山寺晚钟','#b4a9a0','#878382','#665a55','#bc8767',true],
+    ['春江烟雨','#abb9ae','#738a83','#476964','#a7716a',true]
   ];
+  function scrollArt([,far,near,bank,accent,flip]){
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 228">'+
+      '<rect width="360" height="228" fill="#eee1c5"/><circle cx="260" cy="47" r="17" fill="'+accent+'" opacity=".54"/>'+
+      '<g'+(flip?' transform="translate(360) scale(-1 1)"':'')+'>'+
+      '<path fill="'+far+'" d="M0 126Q35 91 56 60Q70 52 83 73L101 102Q131 77 154 47Q168 29 182 49L226 98Q256 114 276 100Q298 70 325 77L360 112V157H0Z"/>'+
+      '<path fill="'+near+'" d="M0 132Q16 119 32 105L62 98Q87 119 99 111Q116 86 137 74Q152 64 168 87L206 124Q239 128 267 110Q315 93 360 137V158Q306 166 262 158Q185 144 137 155Q62 173 0 157Z"/>'+
+      '<path fill="#b9b9a5" opacity=".48" d="M0 165Q90 151 142 162T265 169T360 157V228H0Z"/>'+
+      '<path fill="'+bank+'" d="M0 185Q36 154 78 163Q109 165 147 186Q179 195 213 188L230 196Q164 198 126 193Q60 181 0 213ZM280 205Q317 176 360 179V228H257Z"/>'+
+      '<g fill="none" stroke="#f2e7cd" stroke-width="1.6" opacity=".7"><path d="M24 142Q88 135 133 140M177 151Q233 150 277 145M160 176H201M74 207H143M236 215H265"/></g>'+
+      '<g fill="none" stroke="#4f5141" stroke-linecap="round"><path d="M286 96q7-6 13 0q5-6 12-5m-6 10q6-6 12-1q6-6 12-5M25 170q6-43 18-50m-16 43q15-24 30-25m-37 39q-7-32-16-39m323 55q7-32 19-41m-23 45q-4-24-12-35"/><path d="M211 179l28-1-6 5-17 1zM223 177q2-10 8-10m-1 1 11 12" stroke-width="2"/></g></g>'+
+      '<rect x="335" y="20" width="10" height="13" rx="1" fill="'+accent+'" opacity=".8"/></svg>';
+    return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+  }
+  const swap=(arr,a,b)=>{const next=arr.slice();[next[a],next[b]]=[next[b],next[a]];return next};
+  const solvedScroll=arr=>arr.length===6&&arr.every((v,i)=>v===i);
+  function shuffleScroll(){
+    const arr=[0,1,2,3,4,5];
+    for(let i=5;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+    return arr.filter((v,i)=>v!==i).length>=4?arr:[4,2,5,0,3,1];
+  }
   const dances=[
     [[0,1,2,5,4],0], [[0,3,4,1,2],1],
     [[2,1,4,3,0],0], [[2,5,4,1,0],1],
@@ -27,14 +46,24 @@ const StudioPractice=(()=>{
     ['主枝要黄要挺，陪枝选弯垂的白花。',[['迎春','弯垂 · 黄'],['素棠','弯垂 · 白'],['金菊','挺直 · 黄'],['白梅','挺直 · 白']], [2,1]]
   ];
   const songs=[
-    ['春风又绿江南岸',[2,4]], ['半江瑟瑟半江红',[2,4]], ['一行白鹭上青天',[2,4]], ['明月松间照归客',[2,5]],
-    ['轻舟已过万重山',[2,4]], ['行到水穷处听泉',[2,5]], ['满地梨花春又暮',[2,4]], ['檐前疏雨过黄昏',[2,4]]
+    [[0,1,2,1,0],[1,0,1,2,1]],
+    [[1,2,0,1,0],[0,1,2,2,1]],
+    [[2,1,0,1,2],[1,2,1,0,1]],
+    [[1,0,1,1,0],[2,1,0,0,1]],
+    [[0,2,1,2,0],[2,0,1,0,2]]
   ];
+  const pitchNames=['低','中','高'];
+  const pitchHz=[293.66,369.99,440];
+  function tails(phrase,weight){
+    const tail=phrase.slice(-3);
+    const choices=[tail,tail.map((v,i)=>i===1?(v+1)%3:v),tail.map((v,i)=>i===2?(v+2)%3:v)];
+    return choices.slice(weight).concat(choices.slice(0,weight));
+  }
   // 虚构符号与归档册名，不映射任何真实症候、药材或医嘱。
   const records=[['弯月','散点','素月册'],['弯月','双线','弦月册'],['圆灯','双线','映灯册'],['圆灯','散点','落星册']];
   const direction=d=>({1:'右','-1':'左',3:'后','-3':'前'})[d];
   const correctBeat=(path,first,i,spot,foot)=>path[i+1]===spot&&((first+i)%2)===foot;
-  const checkSong=(expected,selected)=>expected.length===selected.size&&expected.every(i=>selected.has(i));
+  const sameTune=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const bonus=(kind,score,pace=1)=>score?.arts===kind&&score.solved===true&&Object.hasOwn(names,kind)?pace:0;
   const recent={};
   function draw(kind,list){
@@ -47,17 +76,45 @@ const StudioPractice=(()=>{
     const play=$id('artsPlay'),retry=$id('artsRetry'),skip=$id('artsSkip'),cancel=$id('artsCancel'),status=$id('artsStatus');
     const choices=$id('artsChoices'),learn=$id('artsLearn'),order=$id('artsOrder');
     const original=document.activeElement, abort=new AbortController();
-    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,foot=0,cursor=0,goal=0,selection=new Set(),choiceMade=false;
+    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,foot=0,cursor=0,goal=0,choiceMade=false;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     hand=reduced;
     const sample=kind==='画'?draw(kind,layouts):kind==='舞'?draw(kind,dances):kind==='莳花'?draw(kind,flowers):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,records):null;
+    const shuffled=kind==='画'?shuffleScroll():null;
+    let tiles=shuffled?.slice(),picked=-1,showSample=false,listen=false,audio=null,previewTimer=0;
+    const tones=new Set();
+    const offsets=kind==='歌'?[0,1].map(()=>Math.floor(Math.random()*3)):null;
+    function stopTune(){
+      clearTimeout(previewTimer);previewTimer=0;listen=false;
+      for(const voice of tones)try{voice.stop()}catch{}
+      tones.clear();
+    }
+    function hum(pitch){
+      if(!audio||audio.state!=='running')return;
+      try{
+        const t=audio.currentTime,voice=audio.createOscillator(),vol=audio.createGain();
+        voice.type='sine';
+        voice.frequency.setValueAtTime(pitchHz[pitch]*.99,t);
+        voice.frequency.linearRampToValueAtTime(pitchHz[pitch],t+.06);
+        vol.gain.setValueAtTime(.001,t);vol.gain.linearRampToValueAtTime(.13,t+.055);
+        vol.gain.exponentialRampToValueAtTime(.001,t+.32);
+        voice.connect(vol);vol.connect(audio.destination);tones.add(voice);
+        voice.onended=()=>{tones.delete(voice);voice.disconnect();vol.disconnect()};
+        voice.start(t);voice.stop(t+.34);
+      }catch{}
+    }
+    function unlockSong(){
+      const AC=window.AudioContext||window.webkitAudioContext;
+      if(!AC)return;
+      try{audio ||=new AC();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}
+    }
     const goals=[2,3,4,5,6];const n=Math.floor(Math.random()*goals.length);
     const targets=[goals[n],goals[(n+1+Math.floor(Math.random()*(goals.length-1)))%goals.length]];
     const result=new Promise(r=>{resolve=r});
     const bind=(el,type,fn)=>el.addEventListener(type,fn,{signal:abort.signal});
     const active=()=>isCurrent()&&!settled&&!closed&&!winning;
     function clear(){clearInterval(timer);timer=0;}
-    function finish(value){if(settled||closed)return;settled=true;clear();clearTimeout(winTimer);resolve(value);}
+    function finish(value){if(settled||closed)return;settled=true;clear();stopTune();if(audio)try{audio.close().catch(()=>{})}catch{};clearTimeout(winTimer);resolve(value);}
     function close(){
       if(closed)return;
       finish(null);closed=true;abort.abort();
@@ -86,13 +143,27 @@ const StudioPractice=(()=>{
       board.replaceChildren();board.className='studio-board';play.hidden=true;retry.hidden=!missed;
       switch(kind){
         case '画':{
-          const [note,target,hill]=sample;board.append(label(note));
-          const g=grid('studio-paint');g.classList.toggle('mountain-right',hill===2);
-          const range=['远岸左','远岸中','远岸右','近水左','近水中','近水右'];
-          range.forEach((x,i)=>{
-            const b=btn(x,()=>i===target?win('小舟已落，画面透了口气。'):miss(i%3===target%3?'左右对了，再看看小舟离远岸多近。':'再看题签，别把原要空下的一侧填满。'),{'data-studio-cell':i});
+          const ink=scrollArt(sample);
+          board.append(label('《'+sample[0]+'》'));
+          const g=grid('studio-paint');
+          tiles.forEach((part,i)=>{
+            const b=btn('',()=>{
+              if(picked===i){picked=-1;status.textContent='已取消这块。'}
+              else if(picked<0){picked=i;status.textContent='再点另一块，交换位置。'}
+              else{tiles=swap(tiles,picked,i);picked=-1;status.textContent='已交换。'}
+              render();
+              if(solvedScroll(tiles))win('山线与水岸接上了，画卷拼好了。');
+            },{'aria-label':'第 '+(i+1)+' 格画片','aria-pressed':String(picked===i),'data-studio-cell':i});
+            b.style.backgroundImage=ink;
+            b.style.backgroundPosition=(part%3)*50+'% '+Math.floor(part/3)*100+'%';
             g.append(b);
           });
+          board.append(btn(showSample?'收起小样':'看原画小样',()=>{showSample=!showSample;render();},{'aria-expanded':String(showSample),class:'studio-action'}));
+          if(showSample){
+            const thumb=grid('studio-paint-sample');
+            thumb.style.backgroundImage=ink;
+            thumb.setAttribute('role','img');thumb.setAttribute('aria-label','完整画卷《'+sample[0]+'》');
+          }
           break;
         }
         case '舞':{
@@ -130,18 +201,60 @@ const StudioPractice=(()=>{
           });break;
         }
         case '歌':{
-          const [verse,keys]=sample;
-          const [a,b]=keys;board.append(label('腔谱：'+[a,b-a,7-b].map(i=>i+' 字').join(' ／ ')));
-          const g=grid('studio-verse');
-          [...verse].forEach((char,i)=>{
-            const group=document.createElement('div');group.append(label(char,'studio-char'));
-            if(i<6)group.append(btn(selection.has(i+1)?'│':'·',()=>{
-              if(selection.has(i+1))selection.delete(i+1);else if(selection.size<2)selection.add(i+1);else{status.textContent='最多两处。再点一次可撤去那处换气。';return}
-              render();board.querySelector('[data-gap="'+(i+1)+'"]')?.focus({preventScroll:true});
-            },{'aria-label':'「'+char+'」后换气','aria-pressed':String(selection.has(i+1)),'data-gap':i+1}));
-            g.append(group);
+          const phrase=sample[round], options=tails(phrase,offsets[round]);
+          board.append(label('第 '+(round+1)+'／2 句 · 听最后三声'));
+          const track=grid('studio-song-track');
+          track.setAttribute('aria-hidden','true');
+          for(let i=0;i<phrase.length;i++)track.append(document.createElement('span'));
+          const cue=label('准备听示范','studio-guide');
+          cue.setAttribute('aria-live','polite');board.append(cue);
+          const controls=grid('studio-song-choices');
+          const optionsBtns=[];
+          function playTune(notes,isDemo){
+            if(listen)return;
+            listen=true;unlockSong();
+            demo.setAttribute('aria-disabled','true');
+            optionsBtns.forEach(b=>{b.disabled=true});
+            let i=0;
+            function next(){
+              if(!active()||!listen)return;
+              for(const x of track.children){x.textContent='';x.className='';}
+              if(i===notes.length){
+                listen=false;
+                demo.removeAttribute('aria-disabled');
+                optionsBtns.forEach(b=>{b.disabled=false});
+                cue.textContent=isDemo?'从下面选出刚才的最后三声。':'可以再听示范，或确认接唱。';
+                return;
+              }
+              const pitch=notes[i], dot=track.children[isDemo?i:i+2];
+              dot.textContent='●';dot.dataset.pitch=pitch;dot.className='is-sounding';
+              cue.textContent=(isDemo&&i>=2?'尾音 ':'')+pitchNames[pitch]+'音';
+              hum(pitch);i++;previewTimer=setTimeout(next,i===notes.length?460:375);
+            }
+            next();
+          }
+          const demo=btn('听示范',()=>{demo.textContent='再听一遍';playTune(phrase,true)},{class:'studio-action'});
+          board.insertBefore(demo,controls);
+          options.forEach((arr,i)=>{
+            const b=btn(arr.map(v=>pitchNames[v]).join(' · '),()=>{
+              if(listen)return;
+              choiceMade=i;
+              optionsBtns.forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
+              confirm.disabled=false;playTune(arr,false);
+            },{'aria-pressed':'false','data-song-choice':i});
+            b.disabled=true;optionsBtns.push(b);controls.append(b);
           });
-          board.append(btn('按此唱一遍',()=>selection.size!==2?status.textContent='要留两处换气。':checkSong(keys,selection)?win('三段唱完，换气没截断词句。'):miss('气口没落在腔谱对应的字后。'),{class:'studio-action'}));
+          const confirm=btn('确认接唱',()=>{
+            if(listen||choiceMade===false)return;
+            if(!sameTune(phrase.slice(-3),options[choiceMade])){
+              const right=phrase.slice(-3).map(v=>pitchNames[v]).join('、');
+              return miss('这句的尾音是'+right+'。再听听最后三声。');
+            }
+            if(round===1)return win('两句的尾音都接上了。');
+            round++;choiceMade=false;
+            status.textContent='第一句接上了，再听下一句。';render();
+          },{class:'studio-action'});
+          confirm.disabled=true;board.append(confirm);
           break;
         }
         case '医术':{
@@ -200,7 +313,7 @@ const StudioPractice=(()=>{
     }
     function reset(){
       if(!active())return;
-      clear();step=round=frame=foot=cursor=0;playing=false;missed=false;selection=new Set();choiceMade=false;
+      clear();step=round=frame=foot=cursor=0;playing=false;missed=false;stopTune();choiceMade=false;if(shuffled){tiles=shuffled.slice();picked=-1;showSample=false;}
       status.textContent='从头再来。';render();board.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
     }
     choices.hidden=true;choices.replaceChildren();learn.hidden=true;order.hidden=true;order.replaceChildren();skip.disabled=false;cancel.disabled=false;
@@ -224,5 +337,5 @@ const StudioPractice=(()=>{
     render();modal.inert=false;modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
     return {result,close};
   }
-  return {open,has:k=>Object.hasOwn(names,k),bonus,correctBeat,checkSong};
+  return {open,has:k=>Object.hasOwn(names,k),bonus,correctBeat,sameTune,tails,swap,shuffleScroll,solvedScroll};
 })();

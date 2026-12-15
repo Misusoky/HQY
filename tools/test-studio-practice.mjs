@@ -9,8 +9,8 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=164/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=164/);
+  assert.match(src('index.html'),/studio-practice\.js\?v=168/);
+  assert.match(src('sw.js'),/studio-practice\.js\?v=168/);
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
 test('舞艺只认指定落点与交替用脚',()=>{
@@ -20,11 +20,25 @@ test('舞艺只认指定落点与交替用脚',()=>{
   assert.equal(studio.correctBeat(path,0,1,2,0),false);
   assert.equal(studio.correctBeat(path,0,1,2,1),true);
 });
-test('歌艺不接受少选、多选或错位气口',()=>{
-  assert.equal(studio.checkSong([2,4],new Set([4,2])),true);
-  assert.equal(studio.checkSong([2,4],new Set([2])),false);
-  assert.equal(studio.checkSong([2,4],new Set([2,3])),false);
-  assert.equal(studio.checkSong([2,4],new Set([2,3,4])),false);
+test('歌艺的三个尾音选项都不同，每句只接原曲最后三声',()=>{
+  for(const rotation of [0,1,2]){
+    const opts=studio.tails([0,1,2,1,0],rotation);
+    assert.equal(opts.length,3);
+    assert.equal(new Set(Array.from(opts,x=>x.join(','))).size,3);
+    assert.equal(opts.filter(x=>studio.sameTune(x,[2,1,0])).length,1);
+  }
+  assert.equal(studio.sameTune([2,1,0],[2,0,1]),false);
+  assert.equal(studio.sameTune([2,1,0],[2,1]),false);
+});
+test('画艺的画片可两两换位，初局至少错四片，六片都归位才过关',()=>{
+  const start=studio.shuffleScroll();
+  assert.deepEqual([...start].sort(),[0,1,2,3,4,5]);
+  assert.ok(start.filter((v,i)=>v!==i).length>=4);
+  assert.equal(studio.solvedScroll(start),false);
+  let current=start;
+  for(let i=0;i<6;i++)if(current[i]!==i)current=studio.swap(current,i,current.indexOf(i));
+  assert.equal(studio.solvedScroll(current),true);
+  assert.equal(studio.solvedScroll([0,1,2]),false);
 });
 test('过关奖励限正确才艺；加速翻倍；跳过取消无额外奖励',()=>{
   assert.equal(studio.bonus('骑射',{arts:'骑射',solved:true}),1);
@@ -32,4 +46,59 @@ test('过关奖励限正确才艺；加速翻倍；跳过取消无额外奖励',
   assert.equal(studio.bonus('骑射',{arts:'歌',solved:true},2),0);
   assert.equal(studio.bonus('歌',{arts:'歌',solved:false},2),0);
   assert.equal(studio.bonus('画',null),0);
+});
+
+function fakePractice(){
+  class Element {
+    constructor(){this.children=[];this.events={};this.attrs={};this.dataset={};this.style={};this.classList={add(){},remove(){},toggle(){}};this.disabled=false;this.textContent='';}
+    addEventListener(k,cb){this.events[k]=cb}
+    setAttribute(k,v){this.attrs[k]=String(v)}
+    removeAttribute(k){delete this.attrs[k]}
+    append(...children){this.children.push(...children)}
+    replaceChildren(...children){this.children=children}
+    insertBefore(el,before){this.children.splice(this.children.indexOf(before),0,el)}
+    querySelectorAll(){return this.children.flatMap(v=>[v,...v.querySelectorAll()])}
+    querySelector(){return null}
+    contains(v){return this.querySelectorAll().includes(v)}
+    focus(){}
+    click(){if(!this.disabled)this.events.click?.()}
+  }
+  const ids=new Map(), get=id=>{if(!ids.has(id))ids.set(id,new Element());return ids.get(id)};
+  const doc=new Element(), win=new Element();
+  doc.getElementById=get;doc.createElement=()=>new Element();
+  doc.activeElement=new Element();doc.activeElement.getClientRects=()=>[];
+  const jobs=new Map();let timer=0;
+  const c=vm.createContext({document:doc,window:win,AbortController,matchMedia:()=>({matches:true}),setInterval:()=>0,clearInterval(){},setTimeout(cb){jobs.set(++timer,cb);return timer},clearTimeout(id){jobs.delete(id)}});
+  vm.runInContext(src('js/studio-practice.js')+'\nMath.random=()=>0;',c);
+  const flush=()=>{while(jobs.size){const [id,cb]=jobs.entries().next().value;jobs.delete(id);cb()}};
+  const button=name=>get('artsBoard').querySelectorAll().find(x=>x.textContent===name);
+  return {get,flush,button,open:kind=>vm.runInContext('StudioPractice.open('+JSON.stringify(kind)+')',c)};
+}
+test('歌艺弹窗：静音可看示范，错后重试，正确接两句，播放中取消',async()=>{
+  const {open,get,flush,button}=fakePractice();
+  const session=open('歌');
+  assert.equal(button('确认接唱').disabled,true);
+  button('听示范').click();flush();
+  button('高 · 高 · 低').click();flush();button('确认接唱').click();
+  assert.match(get('artsStatus').textContent,/高、中、低/);
+  get('artsRetry').click();
+  for(const right of ['高 · 中 · 低','中 · 高 · 中']){
+    button('听示范').click();flush();button(right).click();flush();button('确认接唱').click();
+  }
+  flush();assert.equal((await session.result).solved,true);session.close();
+  const second=open('歌');button('听示范').click();get('artsCancel').click();flush();
+  assert.equal(await second.result,null);second.close();
+});
+test('画艺弹窗：能看小样、选中并撤销、交换后自动过关',async()=>{
+  const {open,get,flush,button}=fakePractice();
+  const session=open('画');
+  const board=get('artsBoard');
+  button('看原画小样').click();
+  assert.ok(board.querySelectorAll().some(x=>x.className==='studio-paint-sample'));
+  const tile=i=>board.querySelectorAll().find(x=>x.attrs['data-studio-cell']===String(i));
+  tile(0).click();assert.equal(tile(0).attrs['aria-pressed'],'true');
+  tile(0).click();assert.equal(tile(0).attrs['aria-pressed'],'false');
+  const pos=Array.from({length:6},(_,i)=>{const [x,y]=tile(i).style.backgroundPosition.split(' ').map(parseFloat);return x/50+3*y/100});
+  for(let i=0;i<6;i++)if(pos[i]!==i){const j=pos.indexOf(i);tile(i).click();tile(j).click();[pos[i],pos[j]]=[pos[j],pos[i]]}
+  flush();assert.equal((await session.result).solved,true);session.close();
 });
