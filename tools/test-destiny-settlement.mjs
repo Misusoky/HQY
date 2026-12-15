@@ -281,14 +281,12 @@ test('留席：回包让求助者打转时，上首出面定席并实际换签�
  f.run('openChapter()');
  await f.reply(f.report(1,'颜更衣','座签被挪到柱子后头了。我可不敢先坐。'));
  await f.reply(f.report(1,'颜更衣','我不愿出头，你替我听着。'),'嫔妾在旁听着。');
- assert.equal(f.run('chapter.c.proof.length'),1);
- await f.reply(f.report(1,'颜更衣','这到底算谁的意思，你倒说说？'),'嫔妾瞧着，不知是谁的意思。');
  assert.match(f.sent.at(-1).at(-1).content,/【本轮交棒】下一项待核 2，由 陈皇后/);
- assert.match(f.sent.at(-1).at(-1).content,/嫔妾瞧着，不知是谁的意思/);
+ assert.match(f.sent.at(-1).at(-1).content,/嫔妾在旁听着/);
  assert.equal(f.run('chapter.c.proof.length'),2);
  assert.equal(f.run('chapter.c.proof[1].who'),'陈皇后');
  assert.match(f.run('chapter.c.proof[1].evidence[0].text'),/座签摆回了原处/);
- assert.equal(f.run("sceneCtx.lines.filter(x=>x.who==='me').length"),2);
+ assert.equal(f.run("sceneCtx.lines.filter(x=>x.who==='me').length"),1);
  assert.equal(f.run('state.mainLine.stage'),1);
  await f.end();assert.equal(f.run('state.mainLine.stage'),2);
 });
@@ -296,7 +294,6 @@ test('留席：回包让求助者打转时，上首出面定席并实际换签�
 test('留席不替明确告退的人定案；普通聊天发言头像不改互动目标',async()=>{
  const f=fixture('fan',1);f.run('openChapter()');
  await f.reply(f.report(1,'颜更衣','我的座签不在原处了。'));
- await f.reply(f.report(1,'颜更衣','请替我听着。'),'嫔妾在旁听着。');
  await f.reply(f.report(1,'颜更衣','你倒说说这是怎么回事。'),'嫔妾告退，不等了。');
  assert.equal(f.run('chapter.c.proof.length'),1);
  f.run(`Game.bubbleNode=()=>({});document.querySelector('#chatBody').appendChild=()=>{};
@@ -305,4 +302,15 @@ test('留席不替明确告退的人定案；普通聊天发言头像不改互�
    actualBubble('narr','','内侍去了。');actualBubble('npc','颜更衣','',[{act:'她抬眼。'}]);`);
  assert.equal(f.run("document.querySelector('#chatAva').dataset.speaker"),'陈皇后');
  assert.equal(f.run('sceneCtx.who'),'颜更衣');
+});
+
+test('白首也按已演关目换人，不能让引见人一直说；一次改答后续上',async()=>{
+  const f=fixture('tong',1);assert.equal(f.run('openChapter()'),true);
+  await f.reply(f.report(1,'颜更衣','陛下在廊下喝茶，我就在外头候着。'));
+  f.out.push(f.report(1,'颜更衣','我仍在廊下候着，陛下在喝茶。'));
+  await f.reply(f.report(2,'皇帝','方才你说爱淡茶。朕叫人换了清一些的。'),'我素来喜欢淡茶。');
+  assert.match(f.sent.at(-1).at(-1).content,/续演纠偏/);
+  assert.equal(f.run('chapter.c.proof.length'),2);
+  assert.equal(f.run('chapter.c.proof[1].who'),'皇帝');
+  assert.equal(f.run('state.mainLine.stage'),1);
 });

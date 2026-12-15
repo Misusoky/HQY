@@ -8948,6 +8948,77 @@ function sceneEcho(ctx,p,parts,choice){
   }
   return '';
 }
+// 对照已经演出的事实，不把衣袖、眼神和换一种问法当成新结果。
+function scenePaceProtected(choice){
+  return /再(?:说|讲|念|问)(?:一遍|一次)|复述|重复|接着聊|继续聊|闲聊|只想聊|(?:先不谈|换个话题)|(?:此事|这事).{0,5}(?:且缓|先搁|不办)|不(?:必|用)再说/.test(String(choice||''));
+}
+function scenePaceRequested(choice){
+  return /(?:现在|当场|这就|眼下|请你|你且).{0,8}(?:拿|呈|交|递|取|查|问|办|定|开|放|收|还|去做)|(?:由你|你自己).{0,5}(?:拿主意|决定|去办)/.test(String(choice||''));
+}
+function scenePaceEffect(p){
+  const sc=p?.scene||{};
+  return !!(sc.skillTest||sc.npcRumor||p?.giftFollowup||p?.proxyTransfer||p?.allyVisit||p?.taskUpdates?.length||
+    p?.changes?.length||Object.keys(p?.statePatch||{}).length);
+}
+function scenePaceText(s){
+  return String(s||'').normalize('NFKC').trim()
+    .replace(/^(?:小主|娘娘|陛下|姐姐|妹妹)[，, ]*/,'')
+    .replace(/究竟|到底|请问|敢问/g,'').replace(/什么时候|几时/g,'何时')
+    .replace(/哪一?位|何人/g,'谁').replace(/哪里|哪儿/g,'何处')
+    .replace(/(?:呢|呀|啊)[。！？!?]*$/,'').replace(/[^\p{L}\p{N}]/gu,'');
+}
+function scenePaceSimilar(a,b){
+  const questions=/[？?]$/.test(a.trim())&&/[？?]$/.test(b.trim());
+  a=scenePaceText(a);b=scenePaceText(b);
+  if(questions){
+    // 处置式里语气助词可以落在宾语之前或动词之前，不因此算成新问题。
+    const stem=t=>t.replace(/^(?:要|该|应)?(?:把|将)/,'')
+      .replace(/(?:要|该|应)(?=交|给|送|递|放|取|请|交代)/g,'');
+    if(stem(a).length>=5&&stem(a)===stem(b))return true;
+  }
+  if(Math.min(a.length,b.length)<5)return false;
+  if(a===b)return true;
+  const qualification=t=>/(?:若|倘|如有|要是|有空|得空|未必|尚未|也许|原定|改日|不能|不肯|不愿|不再)/.test(t);
+  if(qualification(a)!==qualification(b))return false;
+  // Retain new names, dates, conditions and negations unless essentially the entire thought repeats.
+  if(Math.min(a.length,b.length)<9||Math.abs(a.length-b.length)>4||/[不未没无莫]/.test(a)!==/[不未没无莫]/.test(b))return false;
+  if(a.slice(-4)!==b.slice(-4)&&a.slice(0,4)!==b.slice(0,4))return false;
+  const pairs=t=>new Set(Array.from({length:t.length-1},(_,i)=>t.slice(i,i+2)));
+  const x=pairs(a),y=pairs(b),hit=[...x].filter(k=>y.has(k)).length;
+  return 2*hit/(x.size+y.size)>=.79;
+}
+function scenePaceIssue(ctx,p,parts,choice,{asked=false}={}){
+  if(!ctx||ctx.wantWho||scenePaceProtected(choice)||scenePaceEffect(p))return '';
+  const sc=p?.scene||{},speaker=sc.who||ctx.who;
+  const split=t=>String(t||'').split(/(?<=[。！？!?；;])\s*/u).map(s=>s.trim()).filter(Boolean);
+  const cosmetic=t=>/袖口|衣角|抬眼|垂眼|低头|垂首|抬眸|瞥|笑意|声音|声线|理平|站定|又.{0,6}(?:等|候|站)|仍.{0,6}(?:等|候|立|站|端)|垂手|眼光/.test(t)&&
+    !/交给|递给|收[了下回]|翻开|出示|走[出进]|进来|取来|交到|落印|摆回|放回|抽出|起身告退/.test(t);
+  const stalling=t=>/^(?:[我她他]|奴婢|奴才|本宫|朕)?(?:还是|也只|只好|便|就|先|暂且|再|且|还得|只能){0,4}(?:等等|等一等|等些时候|等回话|等上头|候着|稍候|缓一缓|改日再说|日后再说|容(?:我|奴婢)想想|回头再说|这就去办|这便去办|尚须再议|此事再议)[。！？…]*$/.test(t.trim());
+  const rows=[];
+  for(const l of (ctx.lines||[]).slice(-20)){
+    if(l.rumor||!['npc','narr'].includes(l.who))continue;
+    const npc=l.who==='npc';
+    for(const t of split(npc?String(l.text||'').replace(/（[^（）]*）/g,''):l.text))
+      rows.push({type:npc?'say':'narr',who:npc?l.name||ctx.who:'',text:t});
+    if(npc)for(const m of String(l.text||'').matchAll(/（([^（）]+)）/g))rows.push({type:'act',who:l.name||ctx.who,text:m[1]});
+  }
+  const current=Array.isArray(parts)&&parts.length?[...parts]:sc.line?[{type:'say',who:speaker,text:sc.line}]:[];
+  if(p?.narrative)current.push({type:'narr',text:p.narrative});
+  if(!current.length||current.some(x=>x.type==='quote'))return '';
+  const statements=current.flatMap(x=>split(x.text).map(text=>({type:x.type,who:x.who||speaker,text})));
+  const same=r=>rows.some(old=>old.type===r.type&&(r.type==='narr'||sameNpcName(old.who,r.who))&&scenePaceSimilar(old.text,r.text));
+  const onlyStall=statements.every(r=>r.type==='say'?stalling(r.text):cosmetic(r.text)||same(r));
+  // 第一次具体延后依然可以是合理回应；重复空等或有明确待办/已答条件时才纠正。
+  if(onlyStall&&(asked||rows.some(r=>r.type==='say'&&stalling(r.text))))return '还在空等或重复许诺';
+  if(statements.some(r=>r.type==='say'&&same(r))&&statements.every(r=>same(r)||r.type==='say'&&stalling(r.text)||r.type!=='say'&&cosmetic(r.text)))
+    return '对白在重复已说过的意思，没有新的答复';
+  return '';
+}
+function scenePaceHold(){
+  // 给界面一个停顿提示，不制造人物原话，更不进入结算。
+  return {narrative:'',scene:{state:'ongoing',parts:[]},options:[],todo:[],changes:[],statePatch:{}};
+}
+
 function trimNpcSpeech(text,seen=new Set()){ // 去掉套话和同一说话人逐字复述的长句
   const trimmed=trimDialogueFiller(text);
   if(/[「『“"]/.test(trimmed))return trimmed;

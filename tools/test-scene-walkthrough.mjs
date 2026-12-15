@@ -161,7 +161,8 @@ test('再次重问或擅自收场不递归，误标 resolve 的有效回答不�
     b.run("say('先放哪一封？')");
     await b.turn('先放家书。',{scene:{state:'resolve',parts:[speech(text)]}});
     assert.equal(b.run('reqs.length'),count);
-    assert.equal(b.run('sceneCtx.lines.length'),3);
+    assert.equal(b.run('sceneCtx.lines.length'),count===2?2:3);
+    if(count===2)assert.ok(b.run("messages.some(m=>m.who==='sys'&&m.text.includes('没有新答复'))"));
     assert.equal(b.run('phase'),'EVENT_CHOICE');
   }
 });
@@ -189,4 +190,31 @@ test('旁人单独补证不换对象，明确转向并获答才换，不呈现�
   await b.turn('（转向沈美人）你从谁那里听说的？',response(speech('是我说的。'),speech('就是她。','沈美人')));
   assert.equal(b.run('sceneCtx.who'),'沈美人');
   assert.equal(b.run('reqs.length'),2);
+});
+
+test('新动作要紧，整理衣袖不算推进；相同询问只重答一次',async()=>{
+  const b=fixture();
+  b.run("say('这封信要交给何人？')");
+  b.run(`globalThis.sequence=[${JSON.stringify(response({type:'act',who:'赵更衣',text:'她把袖口拢住。'},speech('要把这封信交给谁呢？')))}]`);
+  await b.turn('收信的是方美人。',response(speech('我昨夜在西廊见她拿着那封信。')));
+  assert.equal(b.run('reqs.length'),2);
+  assert.match(b.run('sceneCtx.lines.at(-1).text'),/西廊/);
+  assert.doesNotMatch(b.run('sceneCtx.lines.at(-1).text'),/袖口/);
+});
+
+test('有明确当场请求时纠正连拖，但新阻碍、真结论与主动闲聊照常',async()=>{
+  const b=fixture();
+  b.run(`globalThis.sequence=[${JSON.stringify(response(speech('日后再说。')))}]`);
+  await b.turn('请你现在把名簿拿来。',response(speech('内柜锁着，钥匙在值房，我打不开。')));
+  assert.equal(b.run('reqs.length'),2);
+  assert.match(b.run('sceneCtx.lines.at(-1).text'),/内柜锁着/);
+  const quiet=fixture();
+  quiet.run("say('我喜欢院里的桂花。')");
+  await quiet.turn('我们就接着聊桂花吧。',response(speech('我喜欢院里的桂花。')));
+  assert.equal(quiet.run('reqs.length'),1);
+  const action=fixture();
+  action.run("say('我这就去取名册。')");
+  await action.turn('烦你拿给我看看。',response({type:'act',who:'赵更衣',text:'把名册放到你手边。'},speech('我这就去取名册。')));
+  assert.equal(action.run('reqs.length'),1);
+  assert.match(action.run('sceneCtx.lines.at(-1).text'),/名册放到/);
 });

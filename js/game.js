@@ -5486,13 +5486,17 @@ const Game={
     if(proxyEntries.length)msg+='\n【代送复命审查】只有经办人已亲口报告收件人实际收到、原物已退回或明确尚未交付才填 proxyReports:[{id:"P编号",status:"received|returned|pending",quote:"逐字引用经办人已说过的完整一句，包含收件人和物件",reception:"warm|polite|unwelcome"}]。经办人自己接下不算送到。到期要给明确的送达或未成退回；不能以待下旬作结果。当前代送：'+JSON.stringify(proxyEntries.map(({row:{proxyGift:g},ref:id})=>({id,经办:dispName(g.carrier),收件人:dispName(g.target),物件:g.item.name})));
     if(endReq&&sceneCtx?.maid)msg+='\n【代送独立落账】对照整场原话：明确托本宫宫人转交行囊中的具体物件、且宫人本人已明确接手，返回 proxyTransfer:{status:"accepted",target:"确切收件人",quote:"宫人已经说出或做出的原话"}。只笼统答应、仅看看、拒绝或撤回不算；已经当场登记的不要另建通用待办。';
 
+    const paceTurn=!!(compact&&offerScene&&!gift&&!perf&&!endReq&&!debut&&!offerScene.supplyHearing&&!offerScene.intrigue&&!offerScene.scheme&&!offerScene.lifeMeeting?.fixed);
+    if(paceTurn){
+      const recent=offerScene.lines.slice(-6).filter(r=>['npc','me'].includes(r.who))
+        .map(r=>[r.who==='me'?'玩家':r.name||offerScene.who,String(r.text||'').slice(0,110)]);
+      msg+='\n【眼下是谁的事】原话按人分开：'+JSON.stringify(recent)+'。只承接玩家实际言行。玩家已回答、让对方自行决定、或选择旁听等候，下一步交给有权行动的人，不能要求玩家再说一次来挪动时间。没办成就说真实阻碍或拒绝；聊家常不用硬推进。';
+    }
     if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut,sceneCtx.lines);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
-    if(isTalk&&!destiny&&!sceneCtx.supplyHearing&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.lifeMeeting?.fixed){
-      req.sceneBudget={retried:false};
-    }
+    if(paceTurn)req.sceneBudget={retried:false};
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
       {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
@@ -5502,32 +5506,47 @@ const Game={
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
     callModel(msg,req).then(async raw=>{
       if(sceneCtx!==offerScene)return;
-      let p=parsePayload(raw);
-      // 在任何入账/演出之前共用一次纠偏机会。互动及已有效回应的误标 resolve 保留原结果。
-      if(isTalk&&!sceneCtx.resolveRetried&&!req.sceneBudget?.retried){
-        const sc=p.scene||{},visible=this.sceneParts(sc);
-        const emptyResolve=sc.state==='resolve'&&!visible?.length&&!sc.line&&!p.narrative;
-        const echo=req.sceneBudget&&sceneEcho(sceneCtx,p,visible,choice);
-        if(emptyResolve||echo){
-          sceneCtx.resolveRetried=true;
-          const note='【纠正】'+(echo?'上一稿仅重复了「'+echo+'」。用玩家已给的答复，直接给本人能提供的事实、实际动作、拒绝或客观阻碍，不再追问或空许诺。':'玩家未结束对话，先回应她。')+'只写本轮，scene.state="ongoing"，不补玩家决定。';
-          try{
-            const fixed=await callModel(msg+'\n'+note,{...req,noRetry:true,messages:retryMessages(req.messages,note)});
-            if(sceneCtx!==offerScene)return;
-            const candidate=parsePayload(fixed);
-            if(this.sceneParts(candidate.scene||{})?.length||candidate.scene?.line||candidate.narrative)p=candidate;
-          }catch(e){
-            if(sceneCtx!==offerScene)return;
-            if(e.name==='AbortError'||emptyResolve)throw e;
-            // 原回包仍可读，纠偏失败时不丢掉它或再次收费。
+      const normalize=p=>{
+        if(destiny){
+          DestinyScenes.limitPayload(p,destiny,state,offerScene.lines,!endReq&&!debut);
+          if(endReq){p.scene.parts=[];p.narrative='';}
+        }
+        return p;
+      };
+      let p=normalize(parsePayload(raw)),paceHeld=false;
+      const diagnose=q=>{
+        if(!paceTurn)return {echo:'',handoff:''};
+        const visible=this.sceneParts(q.scene||{});
+        const target=destiny?DestinyScenes.paceTarget(state,destiny,offerScene.lines):null;
+        const advanced=target&&DestinyScenes.paceProgress(state,destiny,offerScene.lines,q)>=target.step;
+        const echo=advanced?'':scenePaceIssue(offerScene,q,visible,choice,{asked:target?!target.needsDecision:scenePaceRequested(choice)})||
+          sceneEcho(offerScene,q,visible,choice);
+        const handoff=destiny?DestinyScenes.paceIssue(state,destiny,offerScene.lines,q,choice):'';
+        return {echo,handoff};
+      };
+      let issue=diagnose(p);
+      const sc0=p.scene||{},emptyResolve=sc0.state==='resolve'&&!this.sceneParts(sc0)?.length&&!sc0.line&&!p.narrative;
+      // 格式修复和内容纠偏共用一次追加请求；先核原回包，较好的结果才替换它。
+      if(isTalk&&!offerScene.resolveRetried&&!req.sceneBudget?.retried&&(emptyResolve||issue.echo||issue.handoff)){
+        offerScene.resolveRetried=true;
+        if(req.sceneBudget)req.sceneBudget.retried=true;
+        const note='【续演纠偏】'+(issue.handoff||issue.echo||'玩家没有结束对话。')+
+          '。删去重复问话和等候，不替主控补动作、同意或拒绝；由实际知情或有权的人给出新消息、眼下办到的一步、真实阻碍或明确拒绝。只有缺一项玩家还没给过且会改变结果的决定才发问。若本来是闲聊，自然接一句即可。只演这轮，scene.state="ongoing"。';
+        try{
+          const fixed=await callModel(msg+'\n'+note,{...req,noRetry:true,messages:retryMessages(req.messages,note)});
+          if(sceneCtx!==offerScene)return;
+          const candidate=normalize(parsePayload(fixed)),next=diagnose(candidate);
+          const cs=candidate.scene||{};
+          if((this.sceneParts(cs)?.length||cs.line||candidate.narrative)&&!next.echo&&(!next.handoff||issue.echo||emptyResolve)){
+            p=candidate;issue=next;
           }
+        }catch(e){
+          if(sceneCtx!==offerScene)return;
+          if(e.name==='AbortError'||emptyResolve)throw e;
         }
       }
+      if(issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;}
       if(sceneCtx?.banquet)guardBanquetCast(p);
-      if(destiny){
-        DestinyScenes.limitPayload(p,destiny,state,sceneCtx.lines,!endReq&&!debut);
-        if(endReq){p.scene.parts=[];p.narrative='';}
-      }
       const sc=p.scene||{};
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
@@ -5626,7 +5645,8 @@ const Game={
       if(sceneCtx!==offerScene)return;
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
-      if(!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
+      if(paceHeld||issue.handoff)this.bubble('sys','',destiny?'这一轮没有交到下一关。可先收场，已演内容不会重来。':'这一轮没有新答复。可以换个方向，也可以结束对话。');
+      if(!paceHeld&&!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
       this.renderSceneOpts(sopts);
       $('#chatBody').scrollTop=$('#chatBody').scrollHeight;
     }).catch(e=>{
@@ -5728,7 +5748,7 @@ const Game={
     if(sceneCtx.standalone&&!sceneCtx.logged){logXunAction(sceneCtx.chamber?'承宠·夜话':'问话·'+sceneCtx.who);sceneCtx.logged=true}
     this.recordLine('me',choice);
     sceneCtx.round++;
-    if(sceneCtx.investigation){this.requestCourtIntel(choice);return}
+    if(sceneCtx.investigation)return this.requestCourtIntel(choice);
     if(!sceneCtx.destiny&&this.sceneWalkthrough(choice,sceneCtx)){this.sceneEnd({walkthrough:true});return}
     // 当轮点名授权是已作出的决定，不让第二个问题淹没第一个。
     const delegated=/(?:你|你便|你就|她)(?:来|可)?自己(?:拿主意|决定|定)|由你(?:来)?定|任你拿主意/.test(choice);
@@ -6247,10 +6267,34 @@ const Game={
       SCENE_TURN_RULE].join('\n');
     phase='RESOLVING';this.chatBusy(true);lastRequest={type:'intel',choice,ctx};
     try{
-      const raw=await callModel(msg,{expect:'courtIntel',maxTokens:1400,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:msg}]});
+      const ask=async note=>{
+        const input=note?JSON.stringify({...JSON.parse(msg),续问纠偏:note}):msg;
+        const raw=await callModel(input,{expect:'courtIntel',maxTokens:1400,noRetry:true,storyCheck:'intel',messages:[{role:'system',content:system},{role:'user',content:input}]});
+        return parseCourtIntelPayload(raw);
+      };
+      let p=await ask('');
       if(sceneCtx!==ctx||phase!=='RESOLVING')return;
-      const p=parseCourtIntelPayload(raw);
-      const parts=courtIntelWitnessParts(p.scene,speaker);
+      let parts=courtIntelWitnessParts(p.scene,speaker);
+      const repeats=(reply,visible)=>{
+        const verdict=courtIntelAssessment(row,step,reply.investigation,[...witness,...visible]);
+        if(verdict&&verdict.status!=='open')return '';
+        const facts=gossip?{...step,quote:gossip}:step;
+        if(visible.some(x=>x.type==='act')||courtIntelProgress(JSON.parse(JSON.stringify(row)),facts,visible)==='confirmed'||courtIntelNoEvidence(row,step,visible))return '';
+        return scenePaceIssue(ctx,{scene:reply.scene,narrative:''},visible,choice,{asked:concern?.stage==='addressed'});
+      };
+      let loop=answerable&&repeats(p,parts);
+      if(loop){
+        try{
+          const fixed=await ask('【只纠正一次】此前的问答已经在记录里。按玩家最新的决定与证人的知情范围，本人现在给核实过的事实、交出确实在手的东西，或者说明真实拒绝与阻碍。不要从头问一般性保证，也不能编写证据；若玩家改聊旁事，照其新话题答。');
+          if(sceneCtx!==ctx||phase!=='RESOLVING')return;
+          const shown=courtIntelWitnessParts(fixed.scene,speaker);
+          if(shown.length&&!repeats(fixed,shown)){p=fixed;parts=shown;loop='';}
+        }catch(e){if(sceneCtx!==ctx||e.name==='AbortError')return;}
+      }
+      if(loop){
+        phase='EVENT_CHOICE';lastRequest=null;this.renderSceneOpts([]);
+        this.bubble('sys','','没有听到新证词。这一步仍未记实，你可以先收场。');return;
+      }
       if(!parts.length){
         phase='EVENT_CHOICE';
         this.renderSceneOpts([]);

@@ -463,3 +463,16 @@ test('原信分两段动作交付：情报卡出现已到手；读信后落档�
  assert.equal(run("JSON.parse(stored).courtIntel[0].found.join()"),'letter');
  assert.doesNotMatch(run("UI.sheetCourtIntel(row.id)"),/查看原信.*已到手/);
 });
+
+test('调查已给答复，证人改说同一问不记证，纠偏一次后才回写',async()=>{
+  const run=spyDialogue(1);
+  run(`const q='到底是谁在花房当值？', fix='花房当值的拿给我看过交班签，她是后来到的。';
+    var attempts=[],responses=[tell(q,'open'),tell('是谁在花房当值呢？','open'),tell(fix,'partial',[evidenceAt(2,fix)])];
+    callModel=async(msg)=>{attempts.push(JSON.parse(msg));return JSON.stringify(responses.shift());};`);
+  await run("Game.sceneRound('你想知道什么？')");
+  await run("Game.sceneRound('签上写着花房当值的梅儿。')");
+  assert.equal(run('attempts.length'),3);
+  assert.match(run('attempts.at(-1).续问纠偏'),/只纠正一次/);
+  assert.equal(run('row.found.length'),0);
+  assert.match(run("UI.sheetCourtIntel('invest')"),/花房当值/);
+});

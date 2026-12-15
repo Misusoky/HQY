@@ -371,8 +371,8 @@ const DestinyScenes=(()=>{
     const story=s.mainLine.destinyBook;
     const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
     const playedInChapter=liveLines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
-    // 旧档可能没有核收到当事人已经说过的「这席」；开口前按实录重新核一遍。
-    const heard=ctx.route==='fan'&&k===1?proofFor(s,ctx,liveLines).length:c.proof.length;
+    // 所有章节都按当前实录交棒，旧档的核收进度不用玩家重复讲一遍。
+    const heard=proofFor(s,ctx,liveLines).length;
     const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<heard}));
     const next=ordered[heard];
     const onPlayer=visibleRows(liveLines);
@@ -407,6 +407,30 @@ const DestinyScenes=(()=>{
           ' 议题只剩这一席怎么安置。玩家选择旁听，不等于替人做决定；上首仍可依规当场定席。先由上首定席，再由宫人实际把座签摆好。不能再让求助者反复问“该怎么留”。':'')+
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
+  }
+  function paceTarget(s,ctx,lines){
+    const proof=proofFor(s,ctx,lines);
+    const beat=ctx.beats[proof.length];
+    if(!beat)return null;
+    const actor=ctx.cast[beat.role],key=ctx.route+ctx.k;
+    const decision=lastDecision(visibleRows(lines),key);
+    const needsDecision=proof.length===ctx.beats.length-1&&!!decisionRules[key]&&(!decision||['unclear','refused'].includes(decision.mode));
+    return {actor,action:beat.action,step:proof.length+1,needsDecision};
+  }
+  function paceProgress(s,ctx,lines,p){
+    const parts=p.scene?.parts||[];
+    const appended=parts.map(part=>part.type==='narr'?{who:'narr',text:part.text}:
+      {who:'npc',name:part.who,text:part.text,segments:[part.type==='act'?{act:part.text}:{text:part.text}]});
+    return proofFor(s,ctx,[...lines,...appended]).length;
+  }
+  function paceIssue(s,ctx,lines,p,choice){
+    if(scenePaceProtected(choice)||/告退|先回去|先离开|不要继续|不想继续|别再问|先停在这里|不参与|改日再议/.test(choice))return '';
+    const next=paceTarget(s,ctx,lines);
+    if(!next||next.needsDecision||!next.actor)return '';
+    const parts=p.scene?.parts||[];
+    if(paceProgress(s,ctx,lines,p)>=next.step)return '';
+    if(parts.some(part=>part.type==='say'&&part.who===next.actor))return ''; // 当事人已接棒，不能把新的有效铺垫当废话。
+    return '请让'+(name(s,next.actor)||next.actor)+'接手当前关目：'+next.action;
   }
   function waitingForSeatJudge(text){
     if(/[？?「」『』“”]|(?:听说|心想|要是|如果|倘若|假如|方肯|才愿|莫再等|不再等|不肯等|不愿等|不想等|不等|别等|不必等|不必候|不等了|告退|就此离开|我先走|嫔妾先走|要走|走吧|敢问|可否|能否|请|替.{0,8}做主|换去|改到|就坐|原位|原席|换席|让席|撤席|末席)/.test(text))return false;
@@ -662,5 +686,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,card,goal,view,people,noteContacts,reqOverride,opener,prompt,limitPayload,review,finish,rememberOutside};
+  return {enabled,card,goal,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
 })();
