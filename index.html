@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=184">
+<link rel="stylesheet" href="css/game.css?v=185">
 <link rel="stylesheet" href="css/dance-practice.css?v=173">
 <link rel="stylesheet" href="css/garden-apothecary.css?v=177">
 <link rel="stylesheet" href="css/dev-numbers.css?v=172">
@@ -65,7 +65,8 @@
       <div id="courtOriginCustom">
         <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
         <textarea id="courtFamilyStory" maxlength="300" rows="4" placeholder="入宫以前，你过的是怎样的日子？写一点故乡、家中往事，或你来宫里的缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
-        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">预设可自行改写。身世随档保存，供剧情模型参考；不会另开剧情线，也不改变初封、银两或在册亲眷。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+        <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">确定身世</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>
     </section>
     <div class="court-table">
@@ -81,7 +82,7 @@
         <p>开局中宫占正一品一席，有「皇后」用皇后，否则用首名。想与中宫并列，请填至少两席并另设位号。晋至正一品时可选位号，只有中宫空缺才可选「皇后」。其他位号沿用从一品份例和宫人编制，不自动掌权。</p>
         <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线及命途条件沿用原品级，设为 0 会影响达成。</p>
         <button class="minibtn" onclick="Game.courtRows(defaultCourtTable())">重填初始值</button>
-        <div id="courtRows"></div>
+        <div id="courtRows" oninput="Game.updateOpeningRank()"></div>
         <div>从九品　官女子　不限</div>
       </div>
       <p><small>本游戏为架空历史背景，请爱好历史的朋友们不要深究～</small></p>
@@ -634,11 +635,11 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=167"></script>
-<script src="js/rules.js?v=184"></script>
+<script src="js/rules.js?v=185"></script>
 <script src="js/wardrobe.js?v=156"></script>
 <script src="js/storage.js?v=184"></script>
 <script src="js/sfx.js"></script>
-<script src="js/model.js?v=184"></script>
+<script src="js/model.js?v=185"></script>
 <script src="js/ui.js?v=184"></script>
 <script src="js/dev-numbers.js?v=172"></script>
 <script src="js/fitting.js?v=178"></script>
@@ -650,7 +651,7 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=184"></script>
+<script src="js/butterfly.js?v=185"></script>
 <script src="js/butterfly-chronicle.js?v=184"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -658,6 +659,6 @@
 <script src="js/fan-scroll-ui.js?v=184"></script>
 <script src="js/arts-practice.js?v=155"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=184"></script>
+<script src="js/game.js?v=185"></script>
 </body>
 </html>

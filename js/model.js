@@ -328,7 +328,7 @@ function storyOutputChecklist(mode){
 }
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走玩家确认；同一游戏接口的各玩法请求继承本档来历。
-  if(expect==='butterflyGuide')return messages;
+  if(expect==='butterflyGuide'||expect==='openingRank')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   return retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background})+

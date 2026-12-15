@@ -1915,6 +1915,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .court-origin [hidden]{display:none!important}
 .court-origin-foot{display:flex;align-items:baseline;gap:10px}
 .court-origin-foot .cr-count{flex:none;white-space:nowrap}
+.court-origin-rank{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:8px}
+.court-origin-rank output{min-width:0;overflow-wrap:anywhere;font-size:14px;color:var(--emphasis)}
 #courtFutureOrigins{margin-top:12px;font-size:14px;color:var(--ink-soft)}
 .court-mode{display:flex;flex-wrap:wrap;gap:0 16px;font-size:14px;accent-color:var(--cinnabar)}
 .court-mode label{padding:12px 0;cursor:pointer}

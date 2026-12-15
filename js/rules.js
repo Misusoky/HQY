@@ -1531,6 +1531,15 @@ function openingSeats(table,rank){
   return {high:draw(Object.keys(WL_HIGH_RANKS),2,'原贵妃、四妃、妃、贵嫔、嫔合计'),
     low:draw(Object.keys(WL_LOW_RANKS),5,'正九品至正五品合计')};
 }
+// 初封只能使用官女子至正四品的固定内部位号；自定义异称只用于显示。
+function openingRankChoices(table){
+  return RANK_ORDER.slice(0,RANK_ORDER.indexOf('贵嫔')+1).filter(title=>{
+    try{openingSeats(table,rankWithGrade(title));return true}catch(e){return false}
+  }).map(title=>{
+    const grade=RANK_GRADE[title];
+    return {grade,title,rank:rankWithGrade(title),label:table?.[grade]?.names[0]||title};
+  });
+}
 function courtLower(s,title){
   const grade=RANK_GRADE[title];
   return RANK_ORDER.slice(0,RANK_ORDER.indexOf(title)).filter(t=>RANK_GRADE[t]!==grade&&courtVacant(s,t))
@@ -8785,12 +8794,7 @@ function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才
 }
 function crRollName(){cr.name=crDrawName()}
 function crRollAge(){cr.age=15+Math.floor(Math.random()*4)} // 15—18：只在档内记录，不再让玩家挑
-function crRollFamily(i){cr.family=(i==null)?Math.floor(Math.random()*CR_FAMILIES.length):i}
-function crSyncFamilyFear(){ // 忌惮开局随家世：平民商贾 5、小吏官员 10、勋贵宗室 15
-  if(!cr.attrs)return;
-  const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
-  cr.attrs['忌惮']=Number(fam.fear)||5;
-}
+function crRollFamily(){cr.family=Math.floor(Math.random()*CR_FAMILIES.length)}
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
 const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 体质／才华／外貌各 60 起，另给 10 点自由分配
 const CR_SKILL_POINTS=40,CR_SKILL_STEP=5,CR_SKILL_MAX=2; // 才艺：除骑射、烹饪外至多两门，共 40 点，每次 ±5
@@ -8841,7 +8845,6 @@ function ensureNpcSkills(n,id){
   return n.skills;
 }
 function renderCreator(){
-  const fam=CR_FAMILIES[cr.family];
   const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
   const left=CR_ATTR_POINTS-crAllocSpent();
   const leftSkill=CR_SKILL_POINTS-crSkillSpent();
@@ -8858,9 +8861,6 @@ function renderCreator(){
   };
   $('#createBody').innerHTML=
     row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
-    `<div class="cr-row"><span class="cr-k">家世</span><div class="cr-v"><div class="cr-chips">${CR_FAMILIES.map((f,i)=>`<button class="cr-chip${cr.family===i?' on':''}" onclick="Game.pickFamily(${i})">${f.k}</button>`).join('')}</div>
-      <div class="cr-note">${esc(fam.d)} · 初封${esc(fam.rank)} · 体己银 ${fam.silver} 两</div></div><button class="cr-dice" onclick="Game.rollCreator('family')">⟳</button></div>`+
-    row('出身',`<select class="cr-origin-select" aria-label="出身" onchange="Game.pickOrigin(Number(this.value))">${CR_ORIGINS.map((origin,i)=>`<option value="${i}"${cr.origin===origin?' selected':''}>${esc(origin)}</option>`).join('')}</select>`,'origin')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v cr-avatar-choice"><img class="av cr-player-avatar" src="${selectedPlayerAvatar(cr)||PLAYER_AVATAR}" alt="主角头像"><button type="button" class="cr-chip" onclick="Game.rollCreator('avatar')">随机换一张</button></div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
