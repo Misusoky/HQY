@@ -481,7 +481,7 @@ function normalizeState(s){
   }
   if(s.mainLine&&typeof s.mainLine==='object'&&MAIN_LINES[s.mainLine.id]){ // 命途：字段补齐，坏档不至于卡死
     const m=s.mainLine;
-    m.stage=Math.max(1,Math.min(5,Number(m.stage)||1));
+    m.stage=Math.max(1,Math.min(MAIN_LINES[m.id]?.stages.length||5,Number(m.stage)||1));
     m.beats=(m.beats&&typeof m.beats==='object')?m.beats:{};
     ['rankBase','maxRank','startAt','fails','debt'].forEach(k=>{m[k]=Number(m[k])||0});
     ['fireOpen','switched','finished'].forEach(k=>{m[k]=!!m[k]});
@@ -520,6 +520,7 @@ function normalizeState(s){
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   if(typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s)){
+    const continued=DestinyScenes.migrate(s);
     const ml=s.mainLine;
     if(!ml.finished){ml.beats={};ml.forcePass=false;}
     DestinyScenes.noteContacts(s);
@@ -527,6 +528,7 @@ function normalizeState(s){
     if(plot){
       plot.title=MAIN_LINES[ml.id].name+'·'+DestinyScenes.card(s,ml.stage).title;
       plot.goal=DestinyScenes.goal(s,ml.stage);
+      if(continued){plot.stage='进行中';plot.note='旧章圆满已保留；可自选何时在绘卷继续第六章。';}
       (s.system??={}).activeQuest=ml.finished?MAIN_LINES[ml.id].name+'·圆满':plot.title+'：'+plot.goal;
     }
   }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);

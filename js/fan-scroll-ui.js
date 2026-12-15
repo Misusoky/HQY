@@ -40,7 +40,6 @@ const FanScrollUI=(()=>{
     return !!((live()&&current?.done&&current.lines?.length)||old?.dialogue?.length||(!live()&&old?.opening));
   }
   function directory(ml){
-    if(state.openingRoute?.id==='heqin')return '<p class="fan-scroll-prose">暂未开放</p>';
     if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
     if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
     return summary(ml)+(live()?'<p class="sheet-note">绘卷是你主动开启的命途主线。章节有要办的事，办成才推进命途；和日常聊天一样自由回话，没办完也能回来续。</p>':'')+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
@@ -85,7 +84,6 @@ const FanScrollUI=(()=>{
     document.getElementById('fanScrollDestiny').hidden=mode==='scene';
     dialog().classList.toggle('fan-scroll-scene',mode==='scene');
     const html=mode==='scene'?scene():mode==='directory'?directory(ml):
-      state.openingRoute?.id==='heqin'?'<p class="fan-scroll-prose">闻人令仪的绘卷暂未开放。</p>':
       summary(ml)+'<div class="fan-scroll-options"><button class="btn btn-primary btn-paper" id="fanOpenChapters" type="button" onclick="FanScrollUI.showProgress()">查看主线进度</button></div>';
     body().innerHTML=UI.markHtml(html);
   }

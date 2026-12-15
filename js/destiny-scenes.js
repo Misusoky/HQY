@@ -1,4 +1,79 @@
 /* 命途：每章只认这份剧本的关目。模型写临场戏，存档记录演员、原文与已演的关目。 */
+/* 绘卷续篇：须从眼下选择走到看得见的结果，旧章编号不变。 */
+const DestinyExpansion=(()=>{
+  const b=(role,action,cue,proof)=>({role,action,cue,proof});
+  const c=(title,where,opening,goal,beats,witness,revoked)=>({title,where,opening,goal,beats,witness,revoked});
+  return {
+    fan:[
+      c('自己人的印','内务府','新分工推行后，第一份有争议的卷宗送进来。封纸上的私印出自方才陪你领差的那一系。','让自己一系的争议差事接受平等核查，同时保护先出面的人。',[
+        b('high','让当事人或接手人说明谁催着签、哪条材料仍缺，为什么她担心一交就会牵累无辜。对方是有求于你还是自愿开卷，照已有交情来。','先听经手人说，哪一张单是她签的，哪一张不是。',/印|署名|封纸|经手/),
+        b('judge','听过玩家的主意，把现在确能执行的保全决定做完：封存争议卷，另留一份可按名对查，不先给任何人定罪。若玩家不护送证人，上首可自行令知情人免受追索，不代玩家承诺。写封存动作。','你可以护住来交材料的人，也可以要求中宫亲自接卷。先别在缺证时定罪。',/(?:封存|封入|收存).{0,12}(?:争议卷|卷宗|原卷|原册)|(?:争议卷|原卷|原册).{0,12}(?:封存|封入|收存)/)
+      ],/(?:封条|封纸).{0,15}(?:贴上|贴牢|封住)|(?:贴上|贴好).{0,12}(?:封条|封纸)|(?:原卷|卷宗).{0,12}(?:封进|收入|放进).{0,8}(?:匣|柜)/,/(?:启开|拆开|撤了|撕掉).{0,10}(?:原封|封条|封纸)/),
+      c('举亲之嫌','中宫','新荐帖上有两个名字。一人与你相熟，一人更早在案房当差；前一夜，有人往前一个名字下压了一枚旧玉扣。','让荐用有可核对的凭据，决定谁可以回避，不拿交情当过错。',[
+        b('high','已有关系中的候选人说明她争的不是空名：说出她实际会做的一项事，以及愿不愿意避开牵连自己的那一项。旧玉扣的来历不能凭空断言。','听她亲口说能办什么，别让旧交替她答。',/荐帖|荐用|当差|候选/),
+        b('judge','给两人相同的一次核验，审完后把有牵连的一人移出具体核查，不必撤她全部差事；也可把当事人回避写成当场成立的安排。写在案的动作，不能许诺下旬再办。','你可以袒护她合格的那一部分，也可以把这一回的裁定让出去。',/(?:回避|退出|不得经手|不再经手).{0,14}(?:本案|此案|此册|这一项|复核)|(?:本案|此案|此册|这一项|复核).{0,14}(?:回避|退出|另行经手)/)
+      ],/(?:回避|更替|经手人).{0,16}(?:添进|写入|写在|补进).{0,10}(?:名册|差册|卷中)|(?:名册|差册|卷中).{0,14}(?:补上|添上|记下).{0,12}(?:回避|更替|经手人)/,/(?:回避|更替).{0,10}(?:作罢|撤销|不算)/),
+      c('两把钥匙','养心殿','案上并排放着两份要紧的分工。底下人没等出结果，就各拿着一份吩咐去领同一串钥匙。','把互相碰撞的两道吩咐分开，给当差人留一份可据以办事的说明。',[
+        b('opponent','现有利害关系人说明两道指令哪里冲突；若没有合适的对手，由御前如实交代自己名下两条吩咐的来源，不说虚构同谋。','先弄清哪两边同时给了令。',/钥匙|吩咐|指令|差单/),
+        b('ruler','听过玩家应对，划明谁启匣、谁在关门前核对，以及旧指令哪一句已失效。写当场交付新分工凭据。用旧分工承接协办、独办或归御前的选择，不改授官。','你可以留一把钥匙给自己，但最好先听谁会为另一把担责。',/(?:此后|从今|今日|分别|各自).{0,24}(?:启匣|保管|核对|查验)|(?:启匣|管钥匙).{0,18}(?:另由|交给|交由|只归)/)
+      ],/(?:新差单|新分工|分工单|名册).{0,15}(?:递给|交给|送到|盖印|用印)|(?:递给|交给|盖印|用印).{0,15}(?:新差单|新分工|分工单|名册)/,/(?:分工|新差单).{0,10}(?:另议|作罢|撤回)/),
+      c('谁能驳你','中宫','值事人的复核帖退了三回。她第四回没有署名，只在封面留了两个字：不服。','让持异议的人有一个有名有据的复核入口，免得旧权换了新主人却还不能申辩。',[
+        b('high','请实际相关的高位人交代，复核帖是被谁按什么理由退回的；她若只是转来公函就说明来源，不借机夹带私怨。','问清她为何一封也送不到案头。',/复核|退回|署名|异议/),
+        b('judge','在场定下何人可递异议、由谁接收、原经手人不能驳掉针对自己的申诉。写第一封确实被接收的动作。选择质疑者不等于推翻玩家已立好的差事。','你可以不让她越权，却得容她把一条异议写进册里。',/(?:准|收下|受理|不准拦|不得阻).{0,14}(?:复核帖|申诉|异议)|(?:复核帖|申诉|异议).{0,14}(?:受理|收下|可递)/)
+      ],/(?:复核帖|异议帖|申请).{0,15}(?:列入|收进|装进|收入|装入|夹进|附入).{0,10}(?:册|匣|卷)|(?:接过|收下).{0,12}(?:复核帖|异议帖)/,/(?:复核帖|异议).{0,10}(?:撤销|退回|不受理)/),
+      c('印留在案','中宫','清晨第一轮问事，没有人先拿名册来说。几双眼只看着你手边的印，等你一句话。','把自己也约束在新的办法里，处理一案并把下一个人的申诉路留住。',[
+        b('judge','当着在册当事人说清，今日这件事若用新规将会碰到什么阻力；若玩家不握全部裁定权，也说明她的意见如何记入案，而非假定都凭她一言。','先听一回，自己的方便和别人要走的路冲突在哪里。',/印|新规|复核|旧例/),
+        b('ruler','当场处理一件具体争议并发布复核条目，明确这条对掌权的你也有效；宣读并把公开告示写成已张挂。对朕、你、盟友的旧实际分工照旧，不替玩家把职位交出。','可以请他们先用这条办法审一回你的决定，再把办法公开。',/(?:照此|同样|也须|一体|仍受).{0,16}(?:复核|此规|申诉|新规)|(?:复核|申诉).{0,14}(?:掌印人|执印人|掌事也|主理之人)/)
+      ],/(?:告示|公示|章程).{0,16}(?:张挂|挂出|贴出|贴到|挂上)|(?:张挂|挂出|贴出|贴到|挂上).{0,12}(?:告示|公示|章程)/,/(?:告示|章程).{0,14}(?:撤下|收回|废了)/)
+    ],
+    tong:[
+      c('赏单背面','养心殿','随赏器送来的单子还有背页。上头写的是你的事情，底下一行却留给一个从未问过你的安排。','听清赏赐背后的代价；无论收不收，回到你可以自己选择的位置。',[
+        b('ruler','依本档帝设交代这一安排原想换来什么：留人、避嫌或试探；实话可以难听，但不把白首前章主动同处写成接受永远代做主。','可以直问他，为什么赏单背后还压着一件事。',/赏单|背页|赏赐|安排/),
+        b('ruler','当场划去要人顺从的附带安排，不代选收赏；若玩家拒收，他可把两件事都留下，并明确以后也不拿赏赐作交换。用动作证实。','收赏和答应安排是两件事。你可以都不要，也可以只谈其中一件。',/(?:赏赐|赏单|赏器).{0,18}(?:不作交换|不必答应|任你处置|不附条件|与你无关)|(?:附带|背页|那道安排).{0,14}(?:撤了|作废|划去|收回)/)
+      ],/(?:划|抹|涂).{0,10}(?:背页|背面|附条)|(?:背页|附条).{0,12}(?:划去|撕去|涂掉|撤下)/,/(?:附条|背页|安排).{0,10}(?:恢复|照批|照发)/),
+      c('灯留门外','住处','夜里传来一阵脚步。门外的人有口谕，值夜的宫人却把灯提到了门槛外，没去开门。','给私下见面留下一个真能拒绝的办法。',[
+        b('ruler','问问门外那道惯例现在让她为难什么。写他只有走到门外，不代玩家开门迎接；当局不相识的宫人只当环境人物。','可以隔门问他，也可以只让人传你此刻不便。',/门外|口谕|传话|门槛/),
+        b('ruler','给出今后先报、未允不得揭帘的具体安排；帝本场要真在门外等、亲撤催开或退走，不能只说等你而自行进来。玩家明确邀入时只写已获本次许可，不问出永久许可。','看他肯不肯把「没回话」当成没答应。',/(?:先|只管).{0,7}(?:通报|禀报).{0,16}(?:再进|再入|候|等|许)|(?:未允|没应|不应|未答).{0,14}(?:不得进|不进|未进|不入|不可揭帘)/)
+      ],/(?:帝|陛下|他).{0,12}(?:停在|站在|留在|退到).{0,6}(?:门外|帘外|阶下)|(?:催开|开门).{0,10}(?:口谕|吩咐).{0,10}(?:收回|撤下)|(?:退了|退走).{0,8}(?:没有进来|未揭帘)/,/(?:帝|陛下|他).{0,12}(?:擅入|径直进了|未等.{0,8}揭帘)/),
+      c('病中那张牌','养心殿','御前药碗见了底，一张替你预备的留宿牌已经压进托盘。负责传牌的人拿在手上，没敢送出去。','把关心和履行侍奉拆开，让对方生病也不能替你定今晚。',[
+        b('high','若她是受召的见证人，说明宫里如何把探病误写成伴宿；若由帝接手，说清是谁误会了他的意思，不假定玩家一定关切。','听清这张牌究竟写的是探望，还是留宿。',/留宿|伴宿|探病|探望|牌/),
+        b('ruler','收回代你安排的留宿牌，并写出他自己接受照护或托太医院照看。有人愿来看望可以在实际得到玩家允许后安排，但取消留宿不讨新的承诺。', '你可以留下问病，也可以现在就走；是否愿意陪人不由御前代写。',/(?:留宿牌|伴宿牌|留宿).{0,14}(?:撤下|撤回|收回|取消|作罢)|(?:收回|撤回|撤下).{0,14}(?:留宿牌|伴宿牌|替你留宿)/)
+      ],/(?:留宿牌|伴宿牌|那张牌).{0,14}(?:放回|取下|移开|收入|抽出|拿走)|(?:取下|抽出|放回).{0,14}(?:留宿牌|伴宿牌|那张牌)/,/(?:留宿牌|伴宿牌).{0,15}(?:重新送出|照发|发下)/),
+      c('当众那一句','中宫','六宫都听说了御前的一项通融，却没人能说出通融的是规矩还是某个人。有人摊开问帖，只等陛下亲自开口。','不让另一个人替御前的私心受罚，也不必把你们的私话交出去。',[
+        b('judge','指出公众误解可能落到实际名录中的哪位经手人，或明确是旧规的责任空档；不可凭空造谣。允许玩家保护某人，也允许什么私话都不公开。','先问哪位经手人会背下这件事，别急着解释你们的私交。',/通融|问帖|追责|经手人|私情/),
+        b('ruler','明说出令的是他，撤掉落在不相干人的处分，给出一条公开可讲的因由。写明已更正问帖。不宣布玩家承认爱意，不改变她的位份和档案。','你可以只要求他把责任认下来，不需要把你们说过的话端到席上。',/(?:责任|命令|旨意|吩咐).{0,18}(?:是朕|在朕|由朕|朕担)|(?:朕).{0,14}(?:认下|担下|发的令|下的令)/)
+      ],/(?:问帖|问责帖|处分单).{0,18}(?:划去|划掉|更正|添上|抽回|更改)|(?:划去|划掉|更正|添上|抽回).{0,12}(?:问帖|问责帖|处分单)/,/(?:处分|问责).{0,10}(?:照旧发|照原发|仍追究)/),
+      c('明日也来问','御花园','雨住得早，廊下只摆了一只空盏。那把曾求人留给你的椅子仍在原处，旁边却没有任何传你来的名帖。','让两个人将来仍可以彼此问一声，而不靠猜、靠逼或靠欠人情。',[
+        b('ruler','亲自谈一件前章确曾做过且如今想守住的小事；承认即使喜欢，也不会次次得到同一个答复。不得从旧存档编造一次曾经应允。','你可以说想怎么见他，也可以说不愿定期相见。',/旧约|这回来问|先问|当面|还愿|记得/),
+        b('ruler','说清往后亲问且留可拒绝的方式，尊重眼下玩家实际的进退。作一个看得见的不命令她的动作：撤传召牌、放下名帖而不派人去，或已退到廊外给她留出抉择的位置；即便玩家要分开也不算成和好。人物作法可以不同，命途以双方被允许决定与离开收束。','不必许下永远。可以听他怎么对待你这一回的回答。',/(?:往后|下回|以后|今后|每回).{0,16}(?:来问|亲问|先问|问你|不再替你)|(?:由你|随你|不答也).{0,12}(?:定|走|答|不见|决定)/)
+      ],/(?:名帖|传召牌|传话牌).{0,13}(?:放下|留在|收回|扣在|撤下|搁在)|(?:放下|留在|收回|撤下|搁下).{0,13}(?:名帖|传召牌|传话牌)|(?:帝|他).{0,12}(?:退开|退出|退到).{0,9}(?:廊外|门边|阶下)/,/(?:传召牌|名帖).{0,14}(?:又发了|照发|强传)/)
+    ],
+    an:[
+      c('借檐一宿','住处','门外来的人没有带行李，只托熟人递进一截湿透的袖子。值守的手还停在门闩上。','让来求助的人得到一处她肯去的落脚处，又不让照看的人无辜担责。',[
+        b('low','由实际低位来客或合适的传话人说明她为何借一夜的屋檐、又怕什么人来找；换角色时只讲亲知，不强编追捕。','先听她为什么不敢直接叩门。',/借宿|避夜|落脚|求助/),
+        b('judge','听过玩家主意，在本宫留客或移去见证下的安全住处，必须得到求助 NPC 自己的同意，不代玩家答应承担。交一张有去处但不在旁人面前泄露隐处的安置凭据。','可以让她留下，也可以请中宫另找一处，先听她自己愿去哪里。',/(?:已安置|准借宿|准留宿|已另安|愿去|自愿留).{0,13}(?:住|一处|一夜|今晚|这里|廊|院|室)|(?:借宿|安置|住处).{0,16}(?:由她定|已定|由她选)/)
+      ],/(?:安置签|借宿帖|安置帖).{0,15}(?:递给|交给|放入|收进|压下)|(?:递给|交给|收下).{0,13}(?:安置签|借宿帖|安置帖)/,/(?:借宿|安置).{0,14}(?:取消|作罢|不让去)/),
+      c('放她一程','住处','门边的差事册翻到月底。有一个名字还在册上，旁边却添了道说她擅长此事、请她去别处的荐帖。','让身边能办事的人自己说愿不愿去，也照顾留下的人怎么接手。',[
+        b('attendant','让玩家身边仍在岗的宫人讲她到底是想走、想留，还是怕欠情分；若名册里没有合适宫人，由高位妃嫔谈自己能否异地领差，只演临时差，不擅自放逐任何角色。','先问她真正想不想领那一份差。',/荐帖|领差|我愿|想去|想留|接手/),
+        b('judge','在可执行范围内给出一次试差、暂留或有人代班，不改变游戏内正式岗位；把交接办法记成已经落字。不要让玩家的沉默替人点头，不代玩家许恩。','你可以想办法留人，也可以送她试一回；留下来的活仍得有人接。',/(?:交接|代班|试差|暂留).{0,12}(?:由|归|已定|定下)|(?:准|分清|定下).{0,13}(?:交接|代班|试差|暂留)/)
+      ],/(?:差簿|交接簿|值日簿).{0,15}(?:写进|添上|补了一笔|登记|写下)|(?:写进|添上|记入).{0,13}(?:差簿|交接簿|值日簿)/,/(?:交接|试差|代班).{0,13}(?:作罢|撤销|收回)/),
+      c('墙那头的水','住处','檐沟原先只在大雨时漫。今日一个小姑娘来还伞，说她每晚从墙根过去，鞋里都能倒出水。','把本宫愿不愿让路、让哪一段路说清，并让来往的人都有退路。',[
+        b('low','由实际知情角色说她如何亲眼见到积水、何处会经过 本宫内院；不假定玩家迎她进门。','问清积水在哪儿，平日谁不得不走那条路。',/檐沟|积水|绕行|让路|墙根/),
+        b('judge','给一项具体可实行的疏通与临时绕行办法，不征用玩家内室；若她拒绝出让院门则找外廊等替代路线。写路标摆出或引路动作，不实扣银两。','不用只在「开门」和「不管」之间选，也可以先约定只走外廊。',/(?:绕行|改走|通路).{0,15}(?:外廊|外门|墙边|另一条)|(?:外廊|墙边|外门).{0,15}(?:可走|通行|绕行)/)
+      ],/(?:路标|指路牌|绕行牌).{0,13}(?:摆到|挂在|挂到|立在|放到)|(?:立起|挂出|摆出).{0,12}(?:路标|指路牌|绕行牌)/,/(?:绕行|通路|路标).{0,14}(?:取消|撤去|关闭)/),
+      c('借来的清静','御花园','邻宫忽然想把借来的窗下几步路还回去。这回她没让人来传话，自己捧着一叠熟人的拜帖。','在见不到或想独处的日子，也有办法把情分留长。',[
+        b('high','由在册交好者坦陈，她担心每回登门都变成答礼或出人情。若彼此旧事并无欠债，别凭空写讨账，说清哪里让她日日顾忌。','她想少来，未必就是要疏远；先听她说怎么不自在。',/拜帖|答礼|登门|请见|走动/),
+        b('high','当场作一项双方都可退的往来安排，比如一方不便只回空签不留礼；如果玩家要完全少见，也可由她认可不催。实际放回或撤掉一张附人情的拜帖，不能虚构玩家答应见面。','可以提一个不用回礼的办法，也可以让今日这趟就到这里。',/(?:拜帖|登门|来往|见面).{0,18}(?:不催|先问|不必回礼|无需回礼|可不见|另约)|(?:不催|不用回礼|先问).{0,14}(?:登门|来往|回帖|拜帖)/)
+      ],/(?:拜帖|回帖|邀帖).{0,14}(?:放回|收回|收进|掀过|挪开)|(?:放回|收回|收进).{0,12}(?:拜帖|邀帖|回帖)/,/(?:拜帖|邀帖).{0,14}(?:照催|强邀)/),
+      c('明早照旧','住处','有人来换最后一班值守。旧钥匙已经放回原地；新来的人还不知这扇门紧要的是哪条规矩。','让住处的安稳不靠你的亲信日日守着，留给下一班人一条也能照着过的办法。',[
+        b('low','请实际熟悉本宫的人找出眼下值守最仰赖熟人情分之处，承接已存的借宿、交班或借路实际安排，有什么没定都坦陈。','先问还有哪件事非得等你、或等一位老人在场才能办。',/守门|值守|交班|换班|钥匙/),
+        b('judge','把一条可遵循的出入、通报或留宿原则写入值守册并挂到新班看得到处。安心不等于人人听你的，留普通申诉、拒见或请病的路，不更改正式宫权、场外资产或住处。','可以留下一个让来客等回话的办法，也给不愿见人的那天留条路。',/(?:值守|守门|交班|来客).{0,18}(?:照本宫的规矩|照册|先报|拒见|照章|等待回话)|(?:先报|可拒见|不答就等).{0,16}(?:值守|守门|来客|门外)/)
+      ],/(?:值守册|交班册|门簿).{0,15}(?:挂到|挂在|放在|交到|递给|留在)|(?:挂在|交给|递给|放在).{0,15}(?:值守册|交班册|门簿)/,/(?:值守册|交班册).{0,14}(?:收回作废|撤下|取消)/)
+    ]
+  };
+})();
+
+
 const DestinyScenes=(()=>{
   const chapter=(title,where,opening,beats)=>({title,where,opening,beats});
   const beat=(role,action)=>({role,action});
@@ -126,13 +201,40 @@ const DestinyScenes=(()=>{
   function romancePrompt(s,ctx){
     if(!ctx.romance)return '';
     const r=ROMANCE[ctx.romance],e=s.world?.emperor||{};
-    return '\n【白首同心·本档感情线】'+r.premise+' 本章：'+r.turns[ctx.k-1]+
+    return '\n【白首同心·本档感情线】'+r.premise+' 本章：'+(r.turns[ctx.k-1]||'从本档已经演出的往事与界限起笔，沿用他的性情，不把旧日亲近当作今日的许可。')+
       ' 不另起屋里屋外的闲案。一个动作有了后果即往下演，不让两个人把同一个误会重复讲五遍。'+
       (e.persona?' 自订帝设（只作人物设定，不能直接当作本档已发生的事）：'+String(e.persona).slice(0,1000):' 本档帝的性情：'+String(e.traits||'未指定')+'。')+
       (ctx.k===5?' 让选择真实改变相见：已经明确拒见时，下一轮可写帝应下后离去，禁止安排进屋或当玩家已许终身。':'');
   }
 
-  const enabled=s=>!!scripts[s?.mainLine?.id]&&(!s.openingRoute?.id||['normal','xiunv'].includes(s.openingRoute.id));
+  const enabled=s=>!!scripts[s?.mainLine?.id]&&(!s.openingRoute?.id||['normal','xiunv','heqin'].includes(s.openingRoute.id));
+  const sequelEndings={
+    fan:'在案头留下一条连执印者也须遵守的复核办法。',
+    tong:'往后仍愿亲口相问，也肯听见对方说「不」。',
+    an:'下一班人不必来请示，也知道怎样守好这扇门。'
+  };
+  for(const [id,chapters] of Object.entries(DestinyExpansion)){
+    const line=MAIN_LINES[id],stages=line.stages;
+    line.win='满足前五章的条件与关目，再演完绘卷第十章「'+chapters.at(-1).title+'」。';
+    line.finale=sequelEndings[id];
+    if(stages.length===5)stages.push(...chapters.map((d,i)=>({
+      title:d.title,goal:d.goal,reqs:[],beat:{id:id+'-sequel-'+(i+6),text:d.goal},
+      slots:{block:'本章具体的利害冲突',help:'已有交情与玩家亲自的答复',twist:'有权办事的人当面落实后果'}
+    })));
+  }
+  const migrate=s=>{
+    const ml=s.mainLine;
+    if(!enabled(s)||!ml.finished||Number(ml.stage)!==5||ml.sequelMigration===1)return false;
+    ml.sequelMigration=1;
+    ml.legacyFinished=true;
+    ml.legacyFinishedAt=ml.finishedAt??null;
+    if(s.openingRoute?.id==='heqin'&&!s.openingRoute.unifiedDestiny){
+      s.heqinCompletedLines=[...new Set([...(Array.isArray(s.heqinCompletedLines)?s.heqinCompletedLines:[]),ml.id])];
+    }
+    ml.stage=6;
+    ml.finished=false;
+    return true;
+  };
   const threshold=30;
   const goals={
     fan:['替被撤席的人争取实际的位置。','处理荐帖，定下经手人和问责。','让一位有资格的盟友公开认领实差。','定下份例核查权由谁掌握，玩家可拒领。','当众裁定用人及问责的分工。'],
@@ -173,7 +275,7 @@ const DestinyScenes=(()=>{
   function guide(s,ctx,lines=ctx.c.lines){
     const n=review(s,ctx,lines).length;
     const table=card(s,ctx.k)===legacyTong[ctx.k-1]?legacyCues:cues[ctx.route];
-    return {goal:goal(s,ctx.k),cue:table?.[ctx.k-1]?.[n]||'',ready:n===ctx.beats.length&&!!mlStageCheck(s,s.mainLine)?.all,
+    return {goal:goal(s,ctx.k),cue:(ctx.k>5?ctx.beats[n]?.cue:table?.[ctx.k-1]?.[n])||'',ready:n===ctx.beats.length&&!!mlStageCheck(s,s.mainLine)?.all,
       complete:n===ctx.beats.length};
   }
   const book=s=>s.mainLine.destinyBook??={contacts:{},chapters:{},rival:''};
@@ -183,13 +285,14 @@ const DestinyScenes=(()=>{
   }
   function card(s,k){
     if(!enabled(s))return null;
+    if(k>5)return DestinyExpansion[s.mainLine.id][k-6]||null;
     const b=s.mainLine.destinyBook,c=b?.chapters?.[k];
     const table=s.mainLine.id==='tong'&&(c?.begun&&!c.romanceVersion||legacyRomance(b))?legacyTong:scripts[s.mainLine.id];
     return table[k-1]||null;
   }
   function goal(s,k){
     const d=card(s,k);
-    return d?d===legacyTong[k-1]?['让他记住你亲口提起的一件小事。','听他谈一件不便当众开口的私事。','对他的打算说出你的看法。','看他肯不肯为前一次决定承担代价。','由你决定还愿不愿彼此一心。'][k-1]:goals[s.mainLine.id][k-1]:'';
+    return d?d.goal|| (d===legacyTong[k-1]?['让他记住你亲口提起的一件小事。','听他谈一件不便当众开口的私事。','对他的打算说出你的看法。','看他肯不肯为前一次决定承担代价。','由你决定还愿不愿彼此一心。'][k-1]:goals[s.mainLine.id][k-1]):'';
   }
   const active=(s,id)=>!!s.npcs?.[id]&&mlFanActiveOf(s,id,s.npcs[id]);
   const favour=(s,id)=>{const r=s.relationships?.[id];return (r?.type==='仇恨'?-1:1)*(Number(r?.value??r)||0)};
@@ -265,6 +368,7 @@ const DestinyScenes=(()=>{
     const roles={
       low:choose('low',eligible(s,false),ruler),
       high:choose('high',route==='fan'&&k===3?eligibleAllies(s):eligible(s,true),ruler),
+      attendant:choose('attendant',(s.servantIds||[]).filter(id=>active(s,id)&&s.npcs[id]?.servant?.status!=='已遣出'),choose('high',eligible(s,true),ruler)),
       judge,ruler,opponent:b.rival||(route==='an'?judge:ruler)
     };
     const cast=Object.fromEntries([...new Set(d.beats.map(x=>x.role))].map(role=>[role,roles[role]]));
@@ -278,7 +382,7 @@ const DestinyScenes=(()=>{
     c.actorChanges=[...(c.actorChanges||[]).filter(x=>Object.values(cast).includes(x.接手)&&!Object.values(cast).includes(x.旧人)&&!actorChanges.some(y=>y.旧人===x.旧人)),...actorChanges]
       .map(x=>active(s,x.旧人)?x:{...x,缘由:'已退场',可当面回应:false});
     c.cast=cast;
-    const ctx={route,romance,k,title:d.title,where:d.where,beats:d.beats,c,cast,ruler,priorProof:c.proof.slice()};
+    const ctx={route,romance,k,title:d.title,where:d.where,beats:d.beats,c,cast,ruler,priorProof:(c.proof||[]).slice()};
     // 本章第一次真正开场才收钥匙，读旧章与重复续聊不再扣权。
     if(route==='fan'&&k===4&&!c.done&&!c.lines.length&&!c.officeHeard){
       c.officeHeard=true;
@@ -312,7 +416,7 @@ const DestinyScenes=(()=>{
       case 'an3':return {ceremony:fact(second)};
       case 'an4':return {restriction:fact(first),resolution:fact(second),
         mode:/改为|只许|只限|各担|各管/.test(second.quote)?'narrowed':/撤|照旧|照例/.test(second.quote)?'lifted':'unclear'};
-      default:return {result:fact(ctx.c.proof.at(-1))};
+      default:{const last=ctx.c.proof.at(-1);return {result:fact(last),witness:last?.evidence?.[0]};}
     }
   }
   const dailyOutcomes={
@@ -406,7 +510,7 @@ const DestinyScenes=(()=>{
   function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
     const {c,beats,k,cast,title,where}=ctx;
     const story=s.mainLine.destinyBook;
-    const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>row.proof.map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
+    const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>(row.proof||[]).map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
     const playedInChapter=liveLines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
     // 所有章节都按当前实录交棒，旧档的核收进度不用玩家重复讲一遍。
     const heard=proofFor(s,ctx,liveLines).length;
@@ -418,7 +522,8 @@ const DestinyScenes=(()=>{
     const awaitingDecision=decisionNeeded&&(!decision||['unclear','refused'].includes(decision.mode));
     const moveNow=!opening&&!end&&!!next&&onPlayer.some(row=>row.type==='player'||row.type==='playerAct');
     const calledActor=next?name(s,next.由)||next.由:'';
-    const direction=awaitingDecision?
+    const direction=k>5&&next?.关目===beats.length?
+      '只依此刻玩家真实说过的话或做过的事回应；不得替玩家同意。拒绝也可有后果：让当事人执行守住该拒绝的安排；若没有成立的办法，停在未完成，不硬凑关目。落实后用独立动作段写清已发生的凭据，不仅许诺。':awaitingDecision?
       (decision?.mode==='refused'?'玩家已经拒绝，下一轮让负责的人说明拒绝之后会怎样，允许收场；不可给她记成同意，也不要劝问第二遍。':
         '只有确实缺少会改变结果的选择，才让负责的人问一个具体问题；同一问题问过就给可执行的后果，不要再问。'):
       '无需再问玩家怎么做。让负责的人现在开口并落实关目；若没露面，先用一句旁白交代怎么来的，再让其亲口说出可执行的决定或新事实。';
@@ -433,6 +538,7 @@ const DestinyScenes=(()=>{
       '各角色实际身份：'+JSON.stringify(people)+'；角色分工：'+JSON.stringify(cast)+'；前两段交情：'+JSON.stringify(ties)+'；本章近况：'+JSON.stringify(playedInChapter)+'；旧章实录：'+JSON.stringify(seen)+'；可参照的旧事：'+JSON.stringify(memory)+'；目前局面：'+JSON.stringify(presentPlayer)+'；在场人实际派系与经历：'+JSON.stringify(relations)+'；可沿用的待办与约定（未兑现的仍是约定）：'+JSON.stringify(knownPromises)+
       romancePrompt(s,ctx)+'\n本章按顺序：'+JSON.stringify(ordered)+
       (ctx.continuity?'\n【本章承接】'+ctx.continuity:'')+
+      (k>5?'\n续章结算要先看到第一位当事人提出利害，再看到主控实答（不要求同意），最后由有权管这件事的人说清实际结果，并写出已经做完的同一安排。不要借工作人员去做只有主控本人能做的决定。完成后不再多问。':'')+
       (c.actorChanges?.length?'\n【换人】'+JSON.stringify(c.actorChanges)+'。交恶者若出面，由她照现在立场拒绝或交代边界，只说亲历的事。接手人不能替旧人说自己没经历的事，可以说从哪份记录核实。':'')+
       '\n能认的场内事实以实际对话为准；旧章没有保存的细节，新章不能编成已经发生。仅允许上述 id 的 NPC 以标明 who 的 act／say 出现，旁人只作环境，不替任何人宣布结果。若原角色退场，按本场名单中的接手人写，不得把旧人的记忆、家人或承诺移给接手人。'+
       (end?'\n玩家主动告退。结束演绎，不许在结算轮补演关目或更改已有结果。只核查确实发生过的待办及物品，不写新数值。':
@@ -650,8 +756,33 @@ const DestinyScenes=(()=>{
       (ctx.continued||!!moved||!!placed));
     return row?{row,witness:moved||placed}:null;
   }
+  function sequelProof(s,ctx,rows){
+    const d=card(s,ctx.k);
+    const proof=[];
+    let from=-1;
+    const witnessed=(row,pattern)=>sentences(row.text).some(t=>pattern.test(t)&&!hedged.test(t)&&!isQuoted(t)&&
+      !/[？?]|(?:不会|不能|不曾|尚未|还没|没有|并未|未必|没有|正要|试着|准备|拟将|打算|可以|想把|应该|稍候|将来|将要|(?:等|待).{0,10}再)/.test(t));
+    for(const [i,beat] of ctx.beats.entries()){
+      const final=i===ctx.beats.length-1,actor=ctx.cast[beat.role],saved=ctx.priorProof?.[i];
+      const options=rows.filter(r=>r.index>from&&r.type==='say'&&
+        (r.who===actor||saved?.who===r.who&&saved.quote===r.text));
+      const turn=final?rows.findLast(r=>r.index>from&&(r.type==='player'||r.type==='playerAct')):null;
+      const said=options.find(r=>!final?utterance(r,beat.proof,true):turn&&r.index>turn.index&&witnessed(r,beat.proof));
+      if(!said)break;
+      let evidence=[];
+      if(final){
+        const action=rows.find(r=>r.index>=said.index&&(r.type==='narr'||r.type==='act'&&r.who===said.who)&&witnessed(r,d.witness));
+        if(!action||rows.some(r=>r.index>said.index&&(r.type==='narr'||r.who===said.who)&&witnessed(r,d.revoked)))break;
+        evidence=[{type:action.type,who:action.who,text:action.text}];
+      }
+      proof.push({who:said.who,quote:said.text,type:said.type,playerQuote:turn?.full||'',answer:'',evidence});
+      from=said.index;
+    }
+    return proof;
+  }
   function proofFor(s,ctx,lines){
     const rows=visibleRows(lines);
+    if(ctx.k>5)return sequelProof(s,ctx,rows);
     const key=ctx.route+ctx.k;
     const patterns=(ctx.route==='tong'&&!ctx.romance?legacyOutcomes:outcomes[ctx.route])[ctx.k-1];
     const decision=lastDecision(rows,key);
@@ -746,5 +877,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
+  return {enabled,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
 })();

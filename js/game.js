@@ -1212,25 +1212,24 @@ const Game={
       this.clearEmpPersona();
       this.resetCourt();
       $('#courtFamilyStory').value='';
-      $('#courtFutureOrigins').open=false;
+      $('#courtOriginPresets').open=false;
     }
     $('#courtPresets').open=false;
-    this.pickCourtOrigin(this._courtRoute||'selection');
+    const rank=CR_FAMILIES[cr.family].rank;
+    $('#courtRank').textContent='按题名入册档案 · 初封'+RANK_GRADE[rankTitleOf(rank)]+'。入宫后本档不可改表。';
+    $('#courtError').textContent='';
     this.updateFamilyStoryCount();
     UI.show('#screen-court');
     $('#screen-court .create-back').focus({preventScroll:true});
   },
-  pickCourtOrigin(route){
-    if(!['selection','heqin'].includes(route))return;
-    this._courtRoute=route;
-    const heqin=route==='heqin';
-    $('#courtOriginSelection').checked=!heqin;
-    $('#courtOriginHeqin').checked=heqin;
-    $('#courtOriginCustom').hidden=heqin;
-    $('#courtHeqinNote').hidden=!heqin;
-    const rank=heqin?'妃':CR_FAMILIES[cr.family].rank;
-    $('#courtRank').textContent=(heqin?'闻人令仪 · 大婚夜':'选秀入宫')+' · 初封'+RANK_GRADE[rankTitleOf(rank)]+'。入宫后本档不可改表。';
-    $('#courtError').textContent='';
+  applyFamilyStoryPreset(id){
+    if(id!=='heqin')return;
+    const field=$('#courtFamilyStory'),text='我原是雁国公主。国破那年，父皇与母后双双殉国，兄长生死未明。我随送亲使臣入宫，名为和亲，实为给故国余人求一条生路。旧恨与牵挂只藏在心里；我今后如何待这宫里的人、要不要打听兄长的下落，由我自己决定。';
+    if(field.value.trim()&&field.value!==text&&!confirm('套用「和亲公主」会覆盖已写的身世，继续？'))return;
+    field.value=text;
+    this.updateFamilyStoryCount();
+    $('#courtOriginPresets').open=false;
+    $('#courtOriginPresets summary').focus({preventScroll:true});
   },
   updateFamilyStoryCount(){
     $('#courtFamilyCount').textContent=$('#courtFamilyStory').value.length+'/300';
@@ -1278,27 +1277,8 @@ const Game={
     }
     creator.querySelector('.create-back').focus({preventScroll:true});
   },
-  openCreator(){this._courtRoute='selection';this._courtReady=false;crRollAll();UI.show('#screen-create');renderCreator()},
+  openCreator(){this._courtReady=false;crRollAll();UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
-  startHeqinGame(){
-    cancelInFlight();
-    const previous=state,previousHistory=history;
-    try{
-      state=normalizeState(buildHeqinOpening(this.openingTable,cr.emperorPersona.trim()));
-      state.butterflyGreetingHandled=true;
-      state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
-      history=[];
-      for(const who of state.servantIds||[])unlockNpc(who,'初识');
-      captureXunStart();
-      this.enterMain(true);
-      this._heqinRender();
-      persistCurrent();
-    }catch(err){
-      state=previous;history=previousHistory;
-      UI.show('#screen-court');toast('和亲开局未能载入，请稍后再试。');
-      console.warn('[和亲开局]',err);
-    }
-  },
   _heqinRender(){
     const route=state?.openingRoute;
     if(route?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin')return;
@@ -1405,16 +1385,14 @@ const Game={
   rerollCreator(){crRollAll();renderCreator();toast('重新掷过了')},
   confirmCreate(){ // 捏定主控 → 本地世界书库组装其余世界
     if(!$('#screen-court').classList.contains('active'))return;
-    const heqin=this._courtRoute==='heqin';
     const fam=CR_FAMILIES[cr.family];
-    try{this.openingTable=this.readCourt(heqin?'妃':fam.rank)}
+    try{this.openingTable=this.readCourt(fam.rank)}
     catch(e){
       const error=$('#courtError');
       error.textContent=e.message;
       error.focus();
       return;
     }
-    if(heqin){this.startHeqinGame();return}
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank:fam.rank,
       family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
@@ -1578,7 +1556,7 @@ const Game={
     // 避免教学误把藏在背后的旧按钮当成目标。
     const sheetClose='#sheet .sheet-close';
     return [
-      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为五阶，完成子任务可得积分，在商城换道具。教学结束后，可以滑到住处右侧，点花枝旁的朱蝶问路。',info:true,next:'认识界面'},
+      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为十章，完成子任务可得积分，在商城换道具。教学结束后，可以滑到住处右侧，点花枝旁的朱蝶问路。',info:true,next:'认识界面'},
       {selector:'#globalbar .gb-time',title:'时间与大事记',text:'这里记着当前的年月与旬次。\n请点它，查看剧情大事记。',close:sheetClose},
       {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
       {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},

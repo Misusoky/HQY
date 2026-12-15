@@ -87,5 +87,5 @@ test('目录调用标准剧情气泡，不另造自由输入框；旧对话可�
  assert.match(code,/查看主线进度/);assert.match(code,/？？？/);
  assert.doesNotMatch(code,/<textarea|<input|callModel/);
  assert.match(code,/Game\.openScene/);assert.match(code,/Game\.requestScene/);
- assert.match(code,/openingRoute\?\.id==='heqin'[^\n]*暂未开放/);
+ assert.doesNotMatch(code,/openingRoute\?\.id==='heqin'[^\n]*暂未开放/);
 });

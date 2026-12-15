@@ -122,9 +122,9 @@ for(const [route,pages] of Object.entries(scripts)){
    }
    await f.end();
    assert.equal(f.run('state.mainLine.destinyBook.chapters['+k+'].done'),true);
-   assert.equal(f.run('state.mainLine.stage'),Math.min(k+1,5));
-   assert.equal(f.run('state.mainLine.finished'),k===5);
-   assert.equal(f.run('mainLinePlot().stage'),k===5?'已兑现':'进行中');
+   assert.equal(f.run('state.mainLine.stage'),k+1);
+   assert.equal(f.run('state.mainLine.finished'),false);
+   assert.equal(f.run('mainLinePlot().stage'),'进行中');
    assert.equal(f.run('state.turn'),initial);
    assert.equal(f.run('DestinyScenes.finish(state,chapter)'),false);
    f.run('reload()');
@@ -154,7 +154,8 @@ test('翻手第五章，分工取玩家确定的选择，缺盟友可以改选�
  f.run('reload();openChapter()');
  await f.reply(f.report(2,'皇帝','日常用人往后由御前裁定。',{answer:'own'}),'我不掌日常用人，请御前裁定。');
  await f.end();
- assert.equal(f.run('state.mainLine.finished'),true);
+ assert.equal(f.run('state.mainLine.stage'),6);
+ assert.equal(f.run('state.mainLine.finished'),false);
  assert.equal(f.run('state.palaceOffice.staffing'),'御前裁定');
 });
 test('白首第五章，许进门、委婉拒绝、截取引文和后来撤回都无法当成应允',async()=>{
@@ -243,7 +244,8 @@ test('白首帝设否定掌控不误判，旧关目在日常结算不跳章，�
  for(const route of ['fan','tong','an']){
    const h=fixture(route);
    h.run("state=buildHeqinOpening();startMainLine("+JSON.stringify(route)+",true);phase='FOCUS_SELECT';FanScrollUI.open();FanScrollUI.showProgress();FanScrollUI.pickPage(1)");
-   assert.match(h.run("document.getElementById('fanScrollBody').innerHTML"),/暂未开放/);
+   assert.match(h.run("document.getElementById('fanScrollBody').innerHTML"),/第 1 \/ 10 阶/);
+   assert.doesNotMatch(h.run("document.getElementById('fanScrollBody').innerHTML"),/暂未开放/);
    assert.equal(h.run('sceneCtx'),null);
  }
 });

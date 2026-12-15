@@ -868,7 +868,7 @@ const UI={
     const ml=state&&state.mainLine;
     if(!ml){
       return back+`<div class="sec"><div class="sec-cap">命途未定</div>
-        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——五阶走完即圆满，选定后从头走起。</div>
+        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——完成所选命途的全部章节即可圆满，选定后从头走起。</div>
         ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="destinycard" onclick="UI.askSwitch('${id}',1)">
           <span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>
           <span class="dc-win"><span class="dc-k">终局</span>${esc(courtGoal(d.win))}</span>
@@ -902,13 +902,14 @@ const UI={
     ].filter(Boolean).join('');
     const fanActive=ml.id==='fan'&&!ml.finished;
     const fanSec=fanActive?this.fanDestinySec():'';
-    const fanProgress=fanActive?(authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
-    const authoredScroll=(chaptered&&(!fanActive||ml.finished)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
+    const fanProgress=fanActive&&(!chaptered||ml.stage<=5)?(chaptered||authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
+    const authoredScroll=(chaptered&&(!fanActive||ml.stage>5)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
+      :ml.legacyFinished?`<div class="sheet-note">旧章已经圆满。可以继续绘卷续章，也可以按旧章收束。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束旧章</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
     return back+`<div class="sec destiny-head">
-        <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / 5 阶</span></div>
+        <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / ${def.stages.length} 阶</span></div>
         <div class="meter m-gold"><span class="meter-nm">命途</span><span class="meter-track"><span class="meter-fill" style="width:${ml.finished?100:pct}%"></span></span><span class="meter-v num">${ml.finished?'圆满':pct+'%'}</span></div>
         <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(courtGoal(def.win))}</span></div>
         ${stateNote}
@@ -918,7 +919,7 @@ const UI={
         ${reqRows}
         ${beatRow}</div>
       ${fanProgress}${authoredScroll}
-      ${this.destinyFold('五阶一览', `<div class="destiny-steps">${steps}</div>`)}
+      ${this.destinyFold('章节一览', `<div class="destiny-steps">${steps}</div>`)}
       ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
       ${switchBody?this.destinyFold('改道',switchBody):''}
       ${fanSec}${this.heqinDestinyHtml()}`;
@@ -926,7 +927,7 @@ const UI={
   heqinDestinyHtml(){
     const data=heqinFinaleStatus(state);if(!data)return '';
     const unfinished=MAIN_LINE_IDS.filter(id=>!data.completed.includes(id));
-    const next=state.mainLine?.finished?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
+    const next=(state.mainLine?.finished||state.mainLine?.legacyFinished)?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
     const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
     return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
       ${row('普通命途',data.completed.length+' / 3')}

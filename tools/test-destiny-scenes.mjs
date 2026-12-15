@@ -18,10 +18,10 @@ function fixture(route){
   `);
   return run;
 }
-test('三条五章对话只有秀女可玩；不卡固定人物，首个达到30的演员锁定',()=>{
+test('三条各十章对话也对和亲身世开放；不卡固定人物，首个达到30的演员锁定',()=>{
   for(const route of ['fan','tong','an']){
     const run=fixture(route);
-    for(let stage=1;stage<=5;stage++)
+    for(let stage=1;stage<=10;stage++)
       assert.ok(run(`DestinyScenes.card(state,${stage}).beats.length>=2`));
     assert.equal(run('DestinyScenes.view(state,1).available'),false);
     run("state.relationships['颜更衣'].value=30;DestinyScenes.noteContacts(state);state.relationships['贺才人'].value=90;DestinyScenes.noteContacts(state)");
@@ -33,7 +33,7 @@ test('三条五章对话只有秀女可玩；不卡固定人物，首个达到30
     run("state.relationships['方嫔'].value=30;DestinyScenes.noteContacts(state)");
     assert.equal(run("DestinyScenes.opener(state,2,'皇帝').cast.high"),'方嫔');
     run("state.openingRoute={id:'heqin'}");
-    assert.equal(run('DestinyScenes.enabled(state)'),false);
+    assert.equal(run('DestinyScenes.enabled(state)'),true);
   }
 });
 test('关目按玩家实际看到的顺序、人物和段落核收，收场才推进',()=>{
@@ -94,7 +94,8 @@ test('相见不能代替承诺，重新核验晚于承诺的撤回',()=>{
  assert.equal(run('DestinyScenes.review(state,ctx,[ask,me("我愿意和陛下从头来过。"),r,me("今日不见，请陛下回吧。")]).length'),1);
  assert.equal(run('DestinyScenes.finish(state,ctx,[ask,me("我愿意和陛下从头来过。"),r])'),true);
  run('mainLineAfterSettle(ctx)');
- assert.equal(run('state.mainLine.finished'),true);
+ assert.equal(run('state.mainLine.stage'),6);
+ assert.equal(run('state.mainLine.finished'),false);
 });
 
 test('留席实录里说的是「这席」，玩家陪候后上首接棒，旧档不用重开',()=>{
@@ -122,4 +123,72 @@ test('留席实录里说的是「这席」，玩家陪候后上首接棒，旧�
   for(const text of ['嫔妾不等了。','嫔妾陪她等了几回，现下告退。','请把席换去东边，嫔妾也陪她候着。','如果上头要来，嫔妾就在旁候着。','（心想嫔妾陪她等）'])
     assert.equal(run(`reply(${JSON.stringify(text)}).scene.who`),'颜更衣');
   assert.equal(run("reply(waits,[{type:'say',who:'陈皇后',text:'今次换一席。'}]).scene.parts[0].text"),'今次换一席。');
+});
+
+const expansionCases={
+ fan:[
+ ['这方印在卷宗封纸上，她没签过。','争议卷今日封存，由中宫收。','封条贴牢，匣子放到廊下。'],
+ ['另一个候选人也在案房当过差。','此案由荐她的人回避。','回避写在差册。'],
+ ['两处都来领钥匙了。','今日分别保管，由尚仪核对。','新差单递给值事人。'],
+ ['她的复核帖今早又退回了。','这封复核帖由本宫受理。','她接过那张复核帖。'],
+ ['你手里这枚印也得守新规。','掌印的人也须准旁人复核。','告示挂出，值事人往廊下看。']
+ ],
+ tong:[
+ ['赏单背页是朕添上的。','朕把附带那道安排撤了。','他抹去背页的字。'],
+ ['那道口谕是朕差人去传的。','日后先通报再进。未允便不进。','他停在门外。'],
+ ['原说探病，不曾说留宿。','留宿牌就此撤下。','留宿牌随即被取下。'],
+ ['问帖错问了经手人。','发命令的是朕，责任由朕担。','问帖上的名字被划去。'],
+ ['这回来问你，是因为还记得那年门外的灯。','往后朕自己来问。','他把传召牌放下。']
+ ],
+ an:[
+ ['我想借宿一夜，明早就走。','安置由她选，东侧那间留一夜。','那张安置签递给来客。'],
+ ['我愿去试一回这份差。','试差已经定下，代班由她自己去交代。','她把接替人写进交接簿。'],
+ ['檐沟里的积水过不了鞋面。','今日且绕行外廊。','路标立在廊口。'],
+ ['我来登门几次，你家总记着答礼。','登门先问，不必回礼。','她把拜帖放回袖中。'],
+ ['换班以后，他们还不晓得见人先通报。','来客先报，不必开门请进。','值守册挂在廊下。']
+ ]
+};
+for(const [route,cases] of Object.entries(expansionCases)){
+ test(route+'：五个续章要有真实回复、对的人和动作，直到第十章才圆满',()=>{
+   const run=fixture(route);
+   run(`state.mainLine.stage=6;state.openingRoute={id:'heqin',unifiedDestiny:true};const cases=${JSON.stringify(cases)};`);
+   for(let k=6;k<=10;k++){
+     run(`globalThis.ctx=DestinyScenes.opener(state,${k},'皇帝');globalThis.sc=cases[${k-6}];
+       globalThis.lines=[
+         {who:'npc',name:ctx.cast[ctx.beats[0].role],text:sc[0]},
+         {who:'me',text:'我不想照原来的安排。请说你能怎么做。'},
+         {who:'npc',name:ctx.cast[ctx.beats[1].role],text:sc[1]},
+         {who:'narr',text:sc[2]}
+       ];`);
+     assert.ok(run('ctx.opening&&DestinyScenes.goal(state,ctx.k)&&DestinyScenes.guide(state,ctx,[]).cue'));
+     assert.equal(run('DestinyScenes.review(state,ctx,[lines[0],lines[2],lines[3]]).length'),1);
+     assert.equal(run('DestinyScenes.review(state,ctx,lines.slice(0,3)).length'),1);
+     assert.equal(run('DestinyScenes.review(state,ctx,[...lines.slice(0,2),{...lines[2],name:"路人"},lines[3]]).length'),1);
+     assert.equal(run('DestinyScenes.review(state,ctx,[...lines.slice(0,3),{...lines[3],text:"若"+sc[2]}]).length'),1);
+     assert.equal(run('DestinyScenes.finish(state,ctx,lines)'),true,route+k);
+     run('mainLineAfterSettle(ctx)');
+     assert.equal(run('state.mainLine.stage'),Math.min(10,k+1));
+     assert.equal(run('state.mainLine.finished'),k===10);
+     assert.equal(run('DestinyScenes.finish(state,ctx,lines)'),false);
+     run('state=normalizeState(JSON.parse(JSON.stringify(state)))');
+     assert.equal(run('state.mainLine.stage'),Math.min(10,k+1));
+     assert.equal(run('state.mainLine.finished'),k===10);
+   }
+ });
+}
+test('旧五章圆满只迁移一次，保留结局及旧对白；新和亲不开放旧弑君入口',()=>{
+ const run=fixture('fan');
+ run(`state.openingRoute={id:'heqin',secretVersion:1};state.mainLine.stage=5;state.mainLine.finished=true;state.mainLine.finishedAt=9;
+     state.mainLine.destinyBook.chapters[5]={done:true,lines:[{who:'narr',text:'旧章实际对白'}],proof:[]};
+     state=normalizeState(JSON.parse(JSON.stringify(state)));`);
+ assert.equal(run('state.mainLine.stage'),6);
+ assert.equal(run('state.mainLine.legacyFinished'),true);
+ assert.equal(run('state.mainLine.legacyFinishedAt'),9);
+ assert.equal(run('state.mainLine.destinyBook.chapters[5].lines[0].text'),'旧章实际对白');
+ assert.equal(run('heqinCompletedLines(state).includes("fan")'),true);
+ assert.equal(run('DestinyScenes.migrate(state)'),false);
+ run('state.openingRoute.unifiedDestiny=true');
+ assert.equal(run('DestinyScenes.enabled(state)'),true);
+ assert.equal(run('heqinFinaleStatus(state)'),null);
+ assert.equal(run('heqinContinueLine(state,"tong")'),false);
 });

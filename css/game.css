@@ -1905,7 +1905,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #screen-court .create-title{font-size:clamp(20px,5.6vw,28px);letter-spacing:.06em;line-height:44px}
 #screen-court .cr-varbtn{min-height:36px}
 #screen-court .cr-count{margin-left:auto}
-#courtPresets summary{cursor:pointer;color:var(--cinnabar);padding:12px 0;font-size:14px}
+#courtPresets summary,#courtOriginPresets summary{cursor:pointer;color:var(--cinnabar);padding:12px 0;font-size:14px}
 #courtChips .cr-presets-k{display:none}
 #courtChips .cr-chip{min-height:36px}
 .court-origin,.court-table{margin-top:22px;border-top:1px solid var(--line);padding-top:16px}

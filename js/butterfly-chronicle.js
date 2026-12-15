@@ -79,7 +79,7 @@ const ButterflyChronicle=(()=>{
   function eligible(s,id){
     if(!s||!Object.hasOwn(endings,id)||s.butterflyEnd)return false;
     if(id==='regicide')return s.heqinFinale?.id==='regicide';
-    return !s.heqinFinale&&s.mainLine?.id===id&&s.mainLine.finished===true;
+    return !s.heqinFinale&&s.mainLine?.id===id&&(s.mainLine.finished===true||s.mainLine.legacyFinished===true);
   }
   function requestEnd(){
     if(phase!=='FOCUS_SELECT'||!eligible(state,state?.mainLine?.id))return;

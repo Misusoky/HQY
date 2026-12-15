@@ -2412,7 +2412,7 @@ function fanSupplyHost(s){
   if(ml?.id!=='fan'||ml.finished||ml.stage===3)return '';
   const check=mlStageCheck(s,ml);
   if(!check)return '';
-  if((destinyChapterMode(s)&&ml.stage<=4)||(!destinyChapterMode(s)&&fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok))))return '';
+  if((destinyChapterMode(s)&&(ml.stage<=4||ml.stage>=6))||(!destinyChapterMode(s)&&fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok))))return '';
   if(ml.stage===1&&check.beatDone)return '';
   if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
   const rival=fanHostileFactions(s)[0];
@@ -3908,7 +3908,7 @@ function mlPct(c){
     if(x.dir==='low'){sum+=x.need>0?Math.max(0,1-x.have/x.need):0}
     else sum+=x.need>0?Math.max(0,Math.min(0.95,x.have/x.need)):0;
   }
-  const reqAvg=sum/(c.reqs.length||1);
+  const reqAvg=c.reqs.length?sum/c.reqs.length:1;
   return Math.round((reqAvg*0.8+(c.beatDone?0.2:0))*100);
 }
 function mainLinePlot(){
@@ -8376,11 +8376,11 @@ function heqinCourier(s=state){
 }
 function heqinCompletedLines(s){
   const set=new Set((Array.isArray(s?.heqinCompletedLines)?s.heqinCompletedLines:[]).filter(id=>MAIN_LINE_IDS.includes(id)));
-  if(s?.mainLine?.finished&&MAIN_LINE_IDS.includes(s.mainLine.id))set.add(s.mainLine.id);
+  if((s?.mainLine?.finished||s?.mainLine?.legacyFinished)&&MAIN_LINE_IDS.includes(s.mainLine.id))set.add(s.mainLine.id);
   return [...set];
 }
 function heqinContinueLine(s,id){
-  if(s!==state||!heqinSecret(s)||!s.mainLine?.finished||!MAIN_LINE_IDS.includes(id))return false;
+  if(s!==state||!heqinSecret(s)||s.openingRoute.unifiedDestiny||!(s.mainLine?.finished||s.mainLine?.legacyFinished)||!MAIN_LINE_IDS.includes(id))return false;
   const complete=heqinCompletedLines(s);
   if(complete.includes(id))return false;
   s.heqinCompletedLines=complete;
@@ -8390,7 +8390,7 @@ function heqinContinueLine(s,id){
   return true;
 }
 function heqinFinaleStatus(s=state){
-  if(!heqinSecret(s)||s.familyHouse?.secret!==true)return null;
+  if(!heqinSecret(s)||s.openingRoute.unifiedDestiny||s.familyHouse?.secret!==true)return null;
   const h=s.familyHouse,turn=Number(s.turn)||0;
   const completed=heqinCompletedLines(s),brother=Number(h.people[0]?.affection)||0;
   const last=Number.isInteger(h.lastSecretReply)?h.lastSecretReply:null;
@@ -11363,7 +11363,7 @@ function buildOpeningWorld(proto,table=null){
   const openingName=id=>table?npcLifeName(id,{courtTable:table,npcs}):id;
   const state={
     game:'带着系统去宫斗', saveVersion:'web-2', turn:0,
-    time, location, lastNode:`选秀入宫，居${location}`,
+    time, location, lastNode:`${backstory?'初入红墙':'选秀入宫'}，居${location}`,
     energy:100, energyWarned:false, mealCount:0,
     bedchamber:{log:[],last:null,seq:0}, pregnancy:null, postpartumUntil:0, xunIntent:null,
     heirs:heirs.map((h,i)=>({id:'h-init-'+i,name:h.name,given:h.given,surname:d.surname,gender:h.gender,age:h.age,birthTurn:-h.age*24,
@@ -11383,11 +11383,11 @@ function buildOpeningWorld(proto,table=null){
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
-    chronicle:[{time:fmtTime(time),text:`选秀入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
+    chronicle:[{time:fmtTime(time),text:`${backstory?'入宫':'选秀入宫'}，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
     plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
     npcGoalCards:{
       [main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`,
-      '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁选秀的新人里有没有可留意者`,
+      '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁${backstory?'入宫':'选秀'}的新人里有没有可留意者`,
       ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先试探新入宫的低位妃嫔`}:{})
     },
     recentConfirmedFacts:[
@@ -11440,11 +11440,11 @@ function buildOpeningWorld(proto,table=null){
     `廊下落着最后一线天光。一只朱蝶绕过你的袖口，飞在前头，到了殿门才肯停。领路的宫人从它身旁走过，眼皮也没抬。`,
     closing
   ];
-  if(backstory)paras[1]+='\n\n'+backstory;
+  if(backstory)paras[1]=`${era}${eraYear}年三月初，你以${courtLabel(protagonist.rank,'',state)}的位份入宫，居${location}，主位${openingName(main.name)}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。\n\n${backstory}`;
   const text=paras.join('\n\n');
   const storyPages=[
     {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},
-    {title:'初入红墙',text:`${paras[1]}\n\n${paras[3]}\n\n家乡、父母与闺中旧日，都留在了那声铜环之外。往后一个「小主」，便是你在这宫里的姓名。`},
+    {title:'初入红墙',text:`${paras[1]}\n\n${paras[3]}\n\n${backstory?'往后的日子，从这重宫门里起算。':'家乡、父母与闺中旧日，都留在了那声铜环之外。往后一个「小主」，便是你在这宫里的姓名。'}`},
     {title:'入梦',text:`夜里，你又瞧见了那只朱蝶。它在帐角合拢翅膀，轻声道：「唤我迷糊蝶便好。前头有三条路，我领你去看看。」\n\n帐外的宫人睡得很沉，谁也没听见。`}
   ];
   const tutorial=[
@@ -11456,7 +11456,7 @@ function buildOpeningWorld(proto,table=null){
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
     {title:'迷糊蝶',depth:'',
-      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。它带你去看三条命途，由你选定一条：五阶，每阶有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。它带你去看三条命途，由你选定一条：十章，每章有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${openingName(main.name)}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
