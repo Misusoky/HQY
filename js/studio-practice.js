@@ -1,12 +1,12 @@
 /* 宫中六艺短局：只返回练习结果，由原入口扣精力和记档。 */
 const StudioPractice=(()=>{
-  const names={画:'拼回山水',舞:'踏拍舞袖',莳花:'择枝入瓶',歌:'听腔接唱',医术:'灯纹归案',骑射:'马场试靶'};
+  const names={画:'拼回山水',舞:'踏拍舞袖',莳花:'移花成景',歌:'听腔接唱',医术:'药盏分露',骑射:'马场试靶'};
   const rules={
     画:'点两块画片就能交换。把山线和水岸接起来；拿不准可以看小样。',
     舞:'看见「现在踏步」就点一下。六拍踩中四拍即过，点早了还能等下一次亮起。',
-    莳花:'选两枝插成一瓶，两枝各司其职，不必选同色。',
+    莳花:'点一盆花，再点它旁边的空格。把三盆花移到各自的花印上；不能斜移或越过石头。',
     歌:'先听示范，留意最后三声的高低。选一段尾音接上去。没开声音也可以看光点。',
-    医术:'对照医馆暗记，把灯纹归进对应的架空案册。这不是现实医术。',
+    医术:'先点有水的盏，再点接水的盏。每次倒到接水盏满，或原来的盏空。量出目标刻数即可。',
     骑射:'准星扫到靶心时点「击靶」，两靶皆中即过。也可逐格瞄准。'
   };
   const layouts=[
@@ -42,12 +42,44 @@ const StudioPractice=(()=>{
   ];
   const danceMoves=['起袖','移步','转身','展袖','回身','收势'];
   const danceWins=hits=>hits>=4;
-  const flowers=[
-    ['主枝要挺直，陪枝要轻，不可再用红色。',[['朱梅','挺直 · 红'],['玉兰','挺直 · 白'],['粉杏','弯垂 · 粉'],['青蕙','轻细 · 青']], [1,3]],
-    ['主枝用紫色且要弯垂，陪枝取白色，不能太重。',[['紫藤','弯垂 · 紫'],['白芍','丰厚 · 白'],['银兰','轻细 · 白'],['紫菊','挺直 · 紫']], [0,2]],
-    ['主枝取丰厚的红花，陪枝取无花的轻叶。',[['碧蕙','轻细 · 绿花'],['绯芍','丰厚 · 红花'],['金菊','丰厚 · 黄花'],['芦叶','轻细 · 无花']], [1,3]],
-    ['主枝要黄要挺，陪枝选弯垂的白花。',[['迎春','弯垂 · 黄'],['素棠','弯垂 · 白'],['金菊','挺直 · 黄'],['白梅','挺直 · 白']], [2,1]]
+  const flowerNames=['梅','兰','菊'];
+  const flowerBeds=[
+    {stone:4,start:[5,8,6],goal:[0,2,8]},
+    {stone:4,start:[7,6,0],goal:[2,8,6]},
+    {stone:4,start:[1,5,6],goal:[8,6,0]}
   ];
+  // 仅用清水和架空刻度的量杯谜题，不包含药材或药量。
+  const vessels=[
+    {capacity:[8,5,3],goal:4},
+    {capacity:[10,7,3],goal:5},
+    {capacity:[12,7,5],goal:6}
+  ];
+  const adjacent=(a,b)=>Math.abs(Math.floor(a/3)-Math.floor(b/3))+Math.abs(a%3-b%3)===1;
+  const sameLayout=(a,b)=>a.every((v,i)=>v===b[i]);
+  function moveFlower(positions,from,to,stone){
+    if(to<0||to>8||to===stone||!positions.includes(from)||positions.includes(to)||!adjacent(from,to))return null;
+    return positions.map(v=>v===from?to:v);
+  }
+  function pour(amounts,from,to,capacity){
+    if(from===to)return null;
+    const n=Math.min(amounts[from],capacity[to]-amounts[to]);
+    if(!(n>0))return null;
+    const next=amounts.slice();next[from]-=n;next[to]+=n;return next;
+  }
+  function firstMove(start,size,done,advance){
+    const queue=[{values:start,first:null}],seen=new Set([start.join(',')]);
+    for(let i=0;i<queue.length;i++){
+      const {values,first}=queue[i];
+      if(done(values))return first;
+      for(let from=0;from<size;from++)for(let to=0;to<size;to++){
+        const next=advance(values,from,to);
+        if(!next)continue;
+        const key=next.join(',');
+        if(!seen.has(key)){seen.add(key);queue.push({values:next,first:first||[from,to]})}
+      }
+    }
+    return null;
+  }
   const songs=[
     [[0,1,2,1,0],[1,0,1,2,1]],
     [[1,2,0,1,0],[0,1,2,2,1]],
@@ -62,8 +94,6 @@ const StudioPractice=(()=>{
     const choices=[tail,tail.map((v,i)=>i===1?(v+1)%3:v),tail.map((v,i)=>i===2?(v+2)%3:v)];
     return choices.slice(weight).concat(choices.slice(0,weight));
   }
-  // 虚构符号与归档册名，不映射任何真实症候、药材或医嘱。
-  const records=[['弯月','散点','素月册'],['弯月','双线','弦月册'],['圆灯','双线','映灯册'],['圆灯','散点','落星册']];
   const sameTune=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const bonus=(kind,score,pace=1)=>score?.arts===kind&&score.solved===true&&Object.hasOwn(names,kind)?pace:0;
   const recent={};
@@ -80,12 +110,57 @@ const StudioPractice=(()=>{
     let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,cursor=0,goal=0,choiceMade=false;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     hand=reduced;
-    const sample=kind==='画'?draw(kind,layouts):kind==='舞'?draw(kind,dancePatterns):kind==='莳花'?draw(kind,flowers):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,records):null;
+    const sample=kind==='画'?draw(kind,layouts):kind==='舞'?draw(kind,dancePatterns):kind==='莳花'?draw(kind,flowerBeds):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,vessels):null;
     const shuffled=kind==='画'?shuffleScroll():null;
     let tiles=shuffled?.slice(),picked=-1,showSample=false,listen=false,audio=null,previewTimer=0;
     const tones=new Set();
     let danceTimer=0;
     const offsets=kind==='歌'?[0,1].map(()=>Math.floor(Math.random()*3)):null;
+    const boardPuzzle=kind==='莳花'||kind==='医术',flowerPuzzle=kind==='莳花';
+    const initial=boardPuzzle?(flowerPuzzle?sample.start:[sample.capacity[0],0,0]):null;
+    let puzzleValues=initial?.slice(), puzzleSelected=-1, puzzleTip=null, puzzleFocus=-1;
+    const puzzleUndo=[];
+    const advance=(v,from,to)=>flowerPuzzle?moveFlower(v,from,to,sample.stone):pour(v,from,to,sample.capacity);
+    const puzzleDone=v=>flowerPuzzle?sameLayout(v,sample.goal):v.includes(sample.goal);
+    function puzzleClick(cell){
+      puzzleFocus=cell;
+      if(puzzleSelected===cell){puzzleSelected=-1;status.textContent='已取消选择。';render();return}
+      if(puzzleSelected>=0){
+        const next=advance(puzzleValues,puzzleSelected,cell);
+        if(next){
+          puzzleUndo.push(puzzleValues);puzzleValues=next;puzzleSelected=-1;puzzleTip=null;
+          render();
+          if(puzzleDone(next)){
+            win(flowerPuzzle?'三盆花都归到自己的花位了。':'量出了 '+sample.goal+' 刻，分露完成。');
+          }else status.textContent=flowerPuzzle?'花盆已移。':'已倒好，可以再选一只盏。';
+          return;
+        }
+      }
+      const canSelect=flowerPuzzle?puzzleValues.includes(cell):puzzleValues[cell]>0;
+      if(canSelect){
+        puzzleSelected=cell;status.textContent=flowerPuzzle?'再点相邻的空格。':'再点一只能接水的盏。';
+      }else status.textContent=flowerPuzzle?'先选花盆，只能移到紧挨着的空格。':'先点有水的盏，再点没装满的另一只盏。';
+      render();
+    }
+    function puzzleTools(){
+      const tools=grid('studio-puzzle-tools');
+      const undo=btn('撤一步',()=>{
+        puzzleValues=puzzleUndo.pop();puzzleSelected=-1;puzzleTip=null;
+        status.textContent='已撤回一步。';render();
+      },{'data-puzzle-control':'undo'});
+      undo.disabled=!puzzleUndo.length;
+      const hint=btn('提示',()=>{
+        puzzleTip=firstMove(puzzleValues,flowerPuzzle?9:3,puzzleDone,advance);
+        if(puzzleTip){
+          const [from,to]=puzzleTip;
+          puzzleSelected=from;
+          status.textContent=flowerPuzzle?'把高亮的'+flowerNames[puzzleValues.indexOf(from)]+'花盆移到标了「下一步」的格子。':
+            '从第 '+(from+1)+' 盏倒向第 '+(to+1)+' 盏。';
+        }
+        render();
+      },{'data-puzzle-control':'hint'});
+      tools.append(undo,hint);
+    }
     function stopTune(){
       clearTimeout(previewTimer);previewTimer=0;listen=false;
       for(const voice of tones)try{voice.stop()}catch{}
@@ -142,6 +217,7 @@ const StudioPractice=(()=>{
     function grid(cls){const el=document.createElement('div');el.className=cls;board.append(el);return el}
     function render(){
       const refocus=board.contains(document.activeElement);
+      const oldControl=boardPuzzle&&refocus?document.activeElement.getAttribute?.('data-puzzle-control'):null;
       board.replaceChildren();board.className='studio-board';play.hidden=true;retry.hidden=!missed;
       switch(kind){
         case '画':{
@@ -222,22 +298,31 @@ const StudioPractice=(()=>{
           break;
         }
         case '莳花':{
-          const [note,rows,keys]=sample;
-          board.append(label(note),label(step?'再选陪枝':'先选主枝','studio-guide'));
-          const g=grid('studio-flower');
-          rows.forEach(([x,y],i)=>{
-            const b=btn('',()=>{
-              if(i!==keys[step])return miss(step?'这一枝不合陪枝的要求，重读形态和颜色。':'这一枝不合主枝的要求，重读形态和颜色。');
-              if(step++)return win('两枝长短疏密各有着落。');
-              choiceMade=i;render();
-            },{'data-studio-cell':i});
-            const plant=document.createElement('i');
-            plant.className='studio-sprig';
-            plant.dataset.form=y.split(' · ')[0];plant.dataset.hue=y.split(' · ')[1][0];plant.setAttribute('aria-hidden','true');
-            b.append(plant,label(x,'studio-name'),label(y,'studio-guide'));
-            if(step&&i===choiceMade){b.disabled=true;b.classList.add('is-current');b.setAttribute('aria-label',x+'，已作主枝')}
-            g.append(b);
-          });break;
+          const g=grid('studio-flower-bed');
+          g.setAttribute('role','group');g.setAttribute('aria-label','三行三列花圃');
+          for(let i=0;i<9;i++){
+            const planted=puzzleValues.indexOf(i),mark=sample.goal.indexOf(i);
+            const where='第 '+(Math.floor(i/3)+1)+' 行第 '+(i%3+1)+' 格';
+            const flower=planted<0?'空格':flowerNames[planted]+'花盆';
+            const target=mark<0?'':'，'+flowerNames[mark]+'花位';
+            const cell=btn('',()=>puzzleClick(i),{'aria-label':where+'：'+(i===sample.stone?'石头':flower+target),
+              'aria-pressed':String(puzzleSelected===i),'data-puzzle-cell':i});
+            if(i===sample.stone){cell.classList.add('is-stone');cell.textContent='石';cell.disabled=true}
+            if(mark>=0){
+              const stamp=label(flowerNames[mark]+'位','studio-guide');
+              stamp.classList.add('bed-mark');cell.append(stamp);
+            }
+            if(planted>=0){
+              const plant=label(flowerNames[planted],'studio-name');plant.classList.add('bed-flower');plant.dataset.bloom=planted;cell.append(plant);
+            }
+            if(planted>=0&&planted===mark)cell.classList.add('is-home');
+            if(puzzleTip?.[1]===i){
+              cell.classList.add('is-next');cell.append(label('下一步','studio-guide'));
+            }
+            g.append(cell);
+          }
+          const placed=puzzleValues.filter((v,i)=>v===sample.goal[i]).length;
+          board.append(label('已归位 '+placed+'／3 盆','studio-guide'));puzzleTools();break;
         }
         case '歌':{
           const phrase=sample[round], options=tails(phrase,offsets[round]);
@@ -297,18 +382,21 @@ const StudioPractice=(()=>{
           break;
         }
         case '医术':{
-          const clue=round?records[(records.indexOf(sample)+2)%records.length]:sample;
-          board.append(label('案签 '+(round+1)+'／2 · '+clue[0]+' ＋ '+clue[1]));
-          const g=grid('studio-record');
-          for(const [mark,thread,name] of records){
-            const card=btn(name,()=>{
-              if(name!==clue[2])return miss('灯纹与墨记须两项都对上。');
-              if(round++)return win('两张案签都归对了册。');
-              render();
-            },{'aria-label':name+'：'+mark+'配'+thread});
-            card.append(label(mark+' · '+thread,'studio-guide'));g.append(card);
-          }
-          break;
+          board.append(label('目标：任意一盏正好 '+sample.goal+' 刻'));
+          const g=grid('studio-vessels');
+          const colors=['大盏','中盏','小盏'];
+          puzzleValues.forEach((value,i)=>{
+            const cap=sample.capacity[i];
+            const cup=btn('',()=>puzzleClick(i),{'aria-label':colors[i]+'：现在 '+value+' 刻，最多 '+cap+' 刻',
+              'aria-pressed':String(puzzleSelected===i),'data-puzzle-cell':i});
+            const scale=document.createElement('span');scale.className='vessel-scale';scale.setAttribute('aria-hidden','true');
+            scale.style.setProperty('--fill',100*value/cap+'%');scale.style.setProperty('--tick',100/cap+'%');
+            const amount=label(value+'／'+cap+' 刻','studio-guide');
+            cup.append(label(colors[i],'studio-name'),scale,amount);
+            if(puzzleTip?.[1]===i){cup.classList.add('is-next');cup.append(label('倒向这里','studio-guide'))}
+            g.append(cup);
+          });
+          puzzleTools();break;
         }
         case '骑射':{
           board.append(label('第 '+(round+1)+'／2 靶'));
@@ -348,7 +436,11 @@ const StudioPractice=(()=>{
           break;
         }
       }
-      if(refocus)board.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+      if(refocus){
+        const selector=oldControl?'[data-puzzle-control="'+oldControl+'"]':boardPuzzle&&puzzleFocus>=0?'[data-puzzle-cell="'+puzzleFocus+'"]':'';
+        const keep=selector?board.querySelector(selector+':not(:disabled)'):null;
+        (keep||board.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
+      }
     }
     function reset(){
       if(!active())return;
@@ -376,5 +468,5 @@ const StudioPractice=(()=>{
     render();modal.inert=false;modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
     return {result,close};
   }
-  return {open,has:k=>Object.hasOwn(names,k),bonus,danceWins,sameTune,tails,swap,shuffleScroll,solvedScroll};
+  return {open,has:k=>Object.hasOwn(names,k),bonus,danceWins,sameTune,tails,swap,shuffleScroll,solvedScroll,moveFlower,pour,firstMove,flowerBeds,vessels};
 })();

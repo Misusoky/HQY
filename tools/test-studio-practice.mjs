@@ -9,8 +9,8 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=173/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=173/);
+  assert.match(src('index.html'),/studio-practice\.js\?v=174/);
+  assert.match(src('sw.js'),/studio-practice\.js\?v=174/);
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
 test('舞艺容许错过两拍',()=>{
@@ -48,7 +48,7 @@ test('过关奖励限正确才艺；加速翻倍；跳过取消无额外奖励',
 
 function fakePractice(){
   class Element {
-    constructor(){this.children=[];this.events={};this.attrs={};this.dataset={};this.style={};this.classList={add(){},remove(){},toggle(){}};this.disabled=false;this.textContent='';}
+    constructor(){this.children=[];this.events={};this.attrs={};this.dataset={};this.style={setProperty(k,v){this[k]=v}};this.classList={add(){},remove(){},toggle(){}};this.disabled=false;this.textContent='';}
     addEventListener(k,cb){this.events[k]=cb}
     setAttribute(k,v){this.attrs[k]=String(v)}
     removeAttribute(k){delete this.attrs[k]}
@@ -136,4 +136,65 @@ test('漏拍给提示并可重试，跳过和取消不结算额外奖励',async(
   assert.equal((await s.result).solved,false);s.close();
   const next=open('舞');button('开始').click();get('artsCancel').click();flush();
   assert.equal(await next.result,null);next.close();
+});
+
+test('三份花圃都有解；不可斜移、穿石或叠放花盆',()=>{
+  const start=[0,2,8];
+  for(const to of [4,2,6])assert.equal(studio.moveFlower(start,0,to,4),null);
+  assert.deepEqual([...studio.moveFlower(start,0,1,4)],[1,2,8]);
+  for(const {start,goal,stone} of studio.flowerBeds){
+    let positions=start,steps=0;
+    const solved=p=>p.join()===goal.join();
+    const move=(p,a,b)=>studio.moveFlower(p,a,b,stone);
+    while(!solved(positions)){
+      assert.ok(++steps<=20);
+      const next=studio.firstMove(positions,9,solved,move);
+      assert.ok(next);
+      positions=move(positions,...next);
+    }
+    assert.ok(steps>=4);
+  }
+});
+test('各道分露题可解；倒到盏满或源空，刻数守恒',()=>{
+  assert.deepEqual([...studio.pour([8,0,0],0,1,[8,5,3])],[3,5,0]);
+  assert.deepEqual([...studio.pour([1,5,2],0,2,[8,5,3])],[0,5,3]);
+  assert.equal(studio.pour([3,5,0],0,1,[8,5,3]),null);
+  assert.equal(studio.pour([3,5,0],2,1,[8,5,3]),null);
+  for(const {capacity,goal} of studio.vessels){
+    let values=[capacity[0],0,0],steps=0;
+    const solved=v=>v.includes(goal);
+    const move=(v,a,b)=>studio.pour(v,a,b,capacity);
+    while(!solved(values)){
+      assert.ok(++steps<=20);
+      const next=studio.firstMove(values,3,solved,move);
+      assert.ok(next);
+      values=move(values,...next);
+      assert.equal(values.reduce((a,b)=>a+b,0),capacity[0]);
+      assert.ok(values.every((v,i)=>v>=0&&v<=capacity[i]));
+    }
+    assert.ok(steps>=3);
+  }
+});
+test('花圃和药盏接入弹窗，提示、移动、撤销、结算均可操作',async()=>{
+  for(const kind of ['莳花','医术']){
+    const {open,get,flush,button}=fakePractice();
+    const s=open(kind),b=get('artsBoard');
+    const cell=i=>b.querySelectorAll().find(el=>el.attrs['data-puzzle-cell']===String(i));
+    const flower=kind==='莳花', sample=(flower?studio.flowerBeds:studio.vessels)[0];
+    const start=flower?sample.start:[sample.capacity[0],0,0];
+    const done=v=>flower?v.join()===sample.goal.join():v.includes(sample.goal);
+    const move=(v,a,b)=>flower?studio.moveFlower(v,a,b,sample.stone):studio.pour(v,a,b,sample.capacity);
+    assert.equal(button('撤一步').disabled,true);
+    button('提示').click();
+    const first=studio.firstMove(start,flower?9:3,done,move);
+    assert.equal(cell(first[0]).attrs['aria-pressed'],'true');cell(first[1]).click();
+    assert.equal(button('撤一步').disabled,false);
+    button('撤一步').click();assert.equal(button('撤一步').disabled,true);
+    let values=start;
+    while(!done(values)){
+      const next=studio.firstMove(values,flower?9:3,done,move);
+      cell(next[0]).click();cell(next[1]).click();values=move(values,...next);
+    }
+    flush();assert.equal((await s.result).solved,true);s.close();
+  }
 });
