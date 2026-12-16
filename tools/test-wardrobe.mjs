@@ -5,9 +5,9 @@ import vm from 'node:vm';
 const context=vm.createContext({});
 vm.runInContext(readFileSync('js/wardrobe.js','utf8'),context);
 const w=vm.runInContext('Wardrobe',context);
-test('衣橱 28 件都有规定的三标签，不共用配方，短评不超过 20 字',()=>{
+test('衣橱 31 件都有规定的三标签，不共用配方，短评不超过 20 字',()=>{
  const keys=new Set();
- assert.equal(w.catalog.length,28);
+ assert.equal(w.catalog.length,31);
  for(const g of w.catalog){
   assert.ok(w.colors.includes(g.color)&&w.fabrics.includes(g.fabric)&&w.styles.includes(g.style),g.id);
   assert.ok(g.description.length>0&&Array.from(g.description).length<=20,g.id);
@@ -38,4 +38,18 @@ test('月份例衣料只带颜色质地且对应未解锁款；已有衣料名�
  assert.equal(w.tagsOf({name:'松绿罗一匹'}).fabric,'罗');
  assert.equal(w.tagsOf({name:'上等锦缎一匹'}),null);
  assert.equal(w.match(s,{name:'上等锦缎一匹'},'华丽').code,'no');
+});
+
+test('试接三款各归全身、上装、下装；原存档解锁不受影响',()=>{
+  for(const [id,part] of [['wardrobe-033','full'],['wardrobe-034','top'],['wardrobe-036','skirt']]){
+    assert.equal(w.byId.get(id)?.part,part);
+    const img=readFileSync('assets/appearance/'+id+'.webp');
+    assert.equal(img.toString('ascii',8,12),'WEBP');
+    assert.equal(img.toString('ascii',12,16),'VP8X');
+    assert.ok(img[20]&16,id+' 应保留透明层');
+    assert.equal(img.readUIntLE(24,3)+1,1024);
+    assert.equal(img.readUIntLE(27,3)+1,1536);
+    assert.equal(w.owned({}).has(id),false);
+  }
+  assert.equal(w.owned({dressLayers:{full:'xingxue'}}).has('xingxue'),true);
 });
