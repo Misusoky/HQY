@@ -1409,7 +1409,7 @@ const SCHEME_MAX_ACTIVE=2;    // 同时可存的图谋上限：再多会挤占�
 const SCHEME_ACTOR_COOLDOWN=4; // 同一人两次普通发难至少隔四旬
 const SCHEME_SPAWN_GAP=3;     // 两起新图谋之间至少隔几旬：敌意来得快，但也要给一口喘息
 const RANK_ORDER=['官女子','采女','更衣','选侍','答应','常在','宝林','美人','才人','贵人','嫔','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','妃','贤妃','良妃','淑妃','德妃','贵妃','皇贵妃','皇后'];
-// 封号沿用原有品级；玩家晋位只走这些台阶。
+// 普通档沿用旧晋位台阶；自定义档按实际品级逐阶走。
 const PROMOTION_RUNGS=['官女子','更衣','答应','美人','贵人','嫔','贵嫔','昭仪','妃','贤妃','贵妃','皇贵妃','皇后'];
 const RANK_GRADE={官女子:'从九品',采女:'正九品',更衣:'从八品',选侍:'正八品',答应:'从七品',常在:'正七品',宝林:'从六品',美人:'正六品',才人:'从五品',贵人:'正五品',嫔:'从四品',贵嫔:'正四品',昭仪:'从三品',昭容:'从三品',昭媛:'从三品',修仪:'从三品',修容:'从三品',修媛:'从三品',充仪:'从三品',充容:'从三品',充媛:'从三品',妃:'正三品',贤妃:'从二品',良妃:'从二品',淑妃:'从二品',德妃:'从二品',贵妃:'正二品',皇贵妃:'从一品',皇后:'正一品'};
 // 存档、任务与事件保留旧位号。自定义表只用其品级寻址，人物索引不随册命更改。
@@ -1648,13 +1648,20 @@ function repairOccupiedQueenRank(s){
   s.protagonist.salary=`每月${monthlySalaryFor(restored)}两，月初份例领取`;
   if(s.rankProg)s.rankProg.lastRank=restored;
 }
+function rankPromotionRungs(s){
+  if(!s?.courtTable)return PROMOTION_RUNGS;
+  // 同品异称只算一阶；人数设为零表示不设此阶，满额仍算一阶，不能靠满额白跳。
+  return [...COURT_GRADES].reverse().filter(grade=>s.courtTable[grade]?.cap>0)
+    .map(grade=>grade==='正一品'?TOP_PEER:RANK_ORDER.find(title=>RANK_GRADE[title]===grade));
+}
 function rankLadder(s){
   const st=s||state;
   const p=(st&&st.protagonist)||{};
   const cur=String(p.rank||'官女子'),idx=rankScoreOf(cur);
   const queenOccupied=!!occupyingQueen(st);
-  const rungs=st.courtTable?[...PROMOTION_RUNGS.slice(0,-1),TOP_PEER]:PROMOTION_RUNGS;
-  const next=rungs.find(title=>(title!=='皇后'||!queenOccupied)&&rankScoreOf(title)>idx&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[idx]])||'';
+  const availableRungs=rankPromotionRungs(st).filter(title=>
+    (title!=='皇后'||!queenOccupied)&&rankScoreOf(title)>idx&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[idx]]);
+  const next=availableRungs[0]||'';
   const gate=RANK_GATE.find(g=>idx<=g.max)||RANK_GATE[RANK_GATE.length-1];
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
   const items=[
@@ -1678,7 +1685,7 @@ function rankLadder(s){
   const ok=!!next&&met>=gate.need;
   const canPush=ok&&(windowOpen||breakOpen)&&prog.rankChangedTurn!==turn&&!disguiseActive(st);
   const choices=st.courtTable?courtTopOptions(st):[];
-  const steps=st.courtTable?rungs.filter(t=>rankScoreOf(t)>idx&&RANK_GRADE[t]!==RANK_GRADE[RANK_ORDER[idx]]&&(!queenOccupied||t!=='皇后')).slice(0,met).filter(t=>t===TOP_PEER?choices.length>0:courtVacant(st,t)):null;
+  const steps=st.courtTable?availableRungs.slice(0,met).filter(t=>t===TOP_PEER?choices.length>0:courtVacant(st,t)):null;
   const crownBlocked=next===TOP_PEER&&queenOccupied&&st.courtTable.正一品.names.length===1&&st.courtTable.正一品.names[0]==='皇后';
   const full=!!(steps&&ok&&!steps.length&&!crownBlocked);
   return {cur,idx,next,queenOccupied,steps,choices,full,crownBlocked,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush:canPush&&!full&&!crownBlocked,
