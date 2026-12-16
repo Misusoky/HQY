@@ -79,7 +79,7 @@ test('和亲预设只填身世，模型初封不创建独立路线，旧档照�
   assert.equal(get('#courtError').textContent,'初封无席');
 });
 
-test('自拟文字进入开场与存档，不替换出身机制或接收模型改写',()=>{
+test('自拟文字进入开场与存档，不套随机家族或接收模型改写',()=>{
   const {run}=fixture();
   run(`crRollAttrs();const origin=CR_ORIGINS[0],family=CR_FAMILIES[0];
         const player={name:'沈知芷',rank:family.rank,attributes:cr.attrs,skills:{},origin,family:family.k+'：'+family.d};
@@ -91,8 +91,8 @@ test('自拟文字进入开场与存档，不替换出身机制或接收模型�
   assert.doesNotMatch(run('built.storyPages[1].text'),/经选秀入宫/);
   assert.match(run('built.storyPages[1].text'),/一家常在渡口义诊/);
   assert.equal(run('state.protagonist.familyBackstory'),'一家常在渡口义诊。');
-  assert.equal(run('state.familyHouse.story'),0);
-  assert.equal(run('state.protagonist.family'),run("family.k+'：'+family.d"));
+  assert.equal(run('state.familyHouse.customFamilyV'),1);
+  assert.equal(run('state.protagonist.family'),'自拟家世');
   assert.equal(run("normalizeFamilyBackstory('字'.repeat(310)).length"),300);
   assert.match(src('js/game.js'),/\(\?:family\|origin\|familyBackstory\)/);
   assert.match(src('js/ui.js'),/esc\(state.protagonist.familyBackstory\)/);
@@ -155,4 +155,55 @@ test('初封请求只带新身世和可用品级；过高、满额和过期回�
   assert.equal(await pending,false);
   assert.equal(run('Game._openingRank'),null);
   assert.equal(run("familyBackstoryContext([], {protagonist:{familyBackstory:'旧档不得带入初封'}}, 'openingRank').length"),0);
+});
+
+
+test('自拟家谱随初封一次生成，只替身世中有依据的人命名，旧档读回后不重抽',async()=>{
+  const {run,get}=fixture();
+  const story='门第：清河沈氏\n家中：父亲名沈怀远，现任礼部主事。母亲早逝，兄长下落未明，没有妹妹。';
+  run(`Game.openCreator();Game.openCourt();cr.name='沈知芷';let familyCalls=0;
+       callModel=async()=>{familyCalls++;return JSON.stringify({grade:'正九品',family:[
+        {role:'父亲',name:'沈无关',quote:'父亲名沈怀远'},
+        {role:'母亲',name:'韩静如',quote:'母亲早逝'},
+        {role:'兄长',name:'沈承安',quote:'兄长下落未明'},
+        {role:'妹妹',name:'沈明月',quote:'没有妹妹'},
+        {role:'舅父',name:'张三丰',quote:'舅父健在'}]})};`);
+  get('#courtFamilyStory').value=story;
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  run(`Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state);
+       state=normalizeState(JSON.parse(JSON.stringify(state)));`);
+  assert.equal(run('familyCalls'),1);
+  assert.equal(run('state.protagonist.family'),'清河沈氏');
+  assert.equal(run('state.protagonist.familyBackstory'),story);
+  assert.equal(run("state.familyHouse.people.map(p=>[p.role,p.name,p.status].join('/')).join('|')"),'父亲/沈怀远/在世|母亲/韩静如/已故|兄长/沈承安/下落未明');
+  assert.doesNotMatch(run('UI.sheetFamily()'),/沈无关|沈明月|张三丰|回府当面办理/);
+  assert.match(run('UI.sheetFamilyPerson(1)'),/韩静如[\s\S]*已故/);
+  assert.match(run('familyMailBlocked("official","letter")'),/没有能递家书/);
+  assert.equal(run('state.protagonist.openingFamilyRoster'),undefined);
+});
+
+test('改了身世后，旧家谱和初封同时作废；过去的普通存档不改家谱',async()=>{
+  const {run,get}=fixture();
+  run("Game.openCreator();Game.openCourt(); let respond; callModel=()=>new Promise(f=>respond=f);");
+  get('#courtFamilyStory').value='父亲在京，母亲健在。';
+  const first=run('Game.generateOpeningRank()');
+  get('#courtFamilyStory').value='叔父养我长大。';
+  run("Game.updateFamilyStoryCount();respond(JSON.stringify({grade:'正九品',family:[{role:'母亲',name:'韩静如',quote:'母亲健在'}]}));");
+  assert.equal(await first,false);
+  assert.equal(run('Game._openingRank'),null);
+  run(`callModel=async()=>JSON.stringify({grade:'正九品',family:[{role:'叔父',name:'沈怀谦',quote:'叔父养我长大'}]});
+    crRollAttrs();const p={name:'沈知芷',rank:'从九品官女子',attributes:cr.attrs,skills:{},family:'平民：市井人家',origin:CR_ORIGINS[0]};
+    const normal=normalizeState(buildOpeningWorld(p).state);`);
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  run('Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state)');
+  assert.equal(run("state.familyHouse.people.map(x=>x.name).join()"),'沈怀谦');
+  assert.equal(run('normal.familyHouse.story'),0);
+  assert.match(run('normal.protagonist.family'),/市井人家/);
+});
+
+test('内置十份随机身世所述亲眷均可落谱，短称“父有”“父由”也识别',()=>{
+  const {run}=fixture();
+  assert.equal(run('FAMILY_ORIGIN_PRESETS.length'),10);
+  assert.equal(run('FAMILY_ORIGIN_PRESETS.every(text=>customFamilyRoster(text,[]).length>0)'),true);
+  assert.equal(run(`customFamilyRoster(FAMILY_ORIGIN_PRESETS.find(x=>x.includes('父由科举入仕')),[]).find(x=>x.role==='父亲')?.status`),'在世');
 });

@@ -2109,7 +2109,8 @@ const UI={
       <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
-    const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
+    const items=L.items.map(x=>x.used?
+      '<div class="itemrow"><span>子嗣</span><span class="cnt">已用于晋位</span></div>':okRow(x.label,x.have,x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
@@ -2124,7 +2125,7 @@ const UI={
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；亲生、抚养的子女或已确认的身孕，在一档里只可用于一次晋位；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
@@ -2848,9 +2849,13 @@ const UI={
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
-    if(h.backgroundOnly)return nav+`<div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家族')}</div>
-      <p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory||'')}</p>
-      <p class="sheet-note">眼下没有能递家书的亲眷。</p></div>`;
+    if(h.customFamilyV===1){
+      const kin=h.people.map((p,i)=>`<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
+        <span>${esc(p.role)}${p.name?' <em>'+esc(p.name)+'</em>':''}</span><span class="cnt">${esc(p.status)}</span><span class="go">详情 ›</span></button>`).join('');
+      return nav+`<div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家族')}</div>
+      <p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory||'')}</p></div>
+      <div class="sec"><div class="sec-cap">家谱</div>${kin||'<p class="sheet-note">身世中尚未记明亲眷。</p>'}</div>`;
+    }
     if(h.secret){
       const p=h.people[0];
       return nav+`<div class="sec"><div class="sec-cap">雁国遗族</div>
@@ -2923,6 +2928,8 @@ const UI={
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(!p)return back;
     const row=(label,value)=>`<div class="itemrow"><span>${label}</span><span class="cnt">${esc(String(value))}</span></div>`;
+    if(h.customFamilyV===1)return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
+      ${row('姓名',p.name||'身世未载')}${row('近况',p.status)}${p.evidence?`<p class="sheet-note">${esc(p.evidence)}</p>`:''}</div>`;
     const request=h.request?.contact===index?h.request:null;
     const book=h.resolved?familyContactBook(index,h):null;
     const canSeek=book&&!h.request&&(state.turn||0)>=h.aidAt&&phase==='FOCUS_SELECT'&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;

@@ -45,14 +45,18 @@ test('读旧档修正串进来的家族，但保留原记录且重复读档不�
   const old={house:'平民',people:[{role:'母亲',name:'沈静宜'}],mail:[{reply:'已经收过的信'}],resolved:{text:'旧事'}};
   s.familyHouse=old;
   const run=setup(s);run('initFamilyHouse(state); initFamilyHouse(state); noteFamilyPromotion("妃")');
-  assert.equal(s.familyHouse.archive,old);assert.equal(s.familyHouse.people.length,0);
+  assert.equal(s.familyHouse.archive,old);assert.equal(s.familyHouse.people.length,3);
+  assert.equal(s.familyHouse.people.map(x=>x.status).join('、'),'已故、已故、下落未明');
   assert.equal(s.familyHouse.mail.length,0);assert.equal(s.familyHouse.promotion,undefined);
 });
 test('普通存档与旧版专线仍走原处理，不凭家书里提到他人就切换',()=>{
-  const s=make();s.protagonist.familyBackstory='家中传说，雁国公主将来和亲。';const run=setup(s);
+  const s=make();delete s.protagonist.familyBackstory;const run=setup(s);
   run('initFamilyHouse(state)');
   assert.equal(s.familyHouse.house,'平民');
   assert.equal(run('familyResidenceAvailable(state)'),true);
+  const unrelated=make();unrelated.protagonist.familyBackstory='家中传说，雁国公主将来和亲。';setup(unrelated)('initFamilyHouse(state)');
+  assert.equal(unrelated.familyHouse.house,'自拟家世');
   const legacy=make();legacy.openingRoute={id:'heqin'};setup(legacy)('initFamilyHouse(state)');
   assert.equal(legacy.legacyRouteUntouched,true);
 });
+

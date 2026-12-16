@@ -1654,7 +1654,7 @@ function rankPromotionRungs(s){
   return [...COURT_GRADES].reverse().filter(grade=>s.courtTable[grade]?.cap>0)
     .map(grade=>grade==='正一品'?TOP_PEER:RANK_ORDER.find(title=>RANK_GRADE[title]===grade));
 }
-function rankLadder(s){
+function rankLadder(s,{ignoreHeir=false}={}){
   const st=s||state;
   const p=(st&&st.protagonist)||{};
   const cur=String(p.rank||'官女子'),idx=rankScoreOf(cur);
@@ -1667,9 +1667,9 @@ function rankLadder(s){
   const items=[
     {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
     {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:gate.fear},
-    {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:1},
+    {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:1,used:prog.heirAidUsed===true,excluded:ignoreHeir},
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
-  ].map(x=>(x.ok=x.have>=x.need,x));
+  ].map(x=>(x.ok=!x.used&&!x.excluded&&x.have>=x.need,x));
   const met=items.filter(x=>x.ok).length;
   const win=rankWindowAt(now);
   const currentWindow=win.open&&prog.usedWindow!==now;
@@ -1707,7 +1707,7 @@ function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
   if(L.crownBlocked)return '中宫仍在位，本档正一品只设皇后，须等中宫空缺。';
   if(L.full)return '可晋的位份均已满额，须等空缺。';
   if(!L.next)return L.queenOccupied&&rankTitleOf(L.cur)==='皇贵妃'?'中宫仍在位，不可册后。':'';
-  if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
+  if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok&&!x.used).map(x=>x.label).join('、')}）`;
   if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
   return '';
 }
@@ -1721,9 +1721,10 @@ function rankBrief(s){
   if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
   const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
-  const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
+  const miss=L.items.filter(x=>!x.ok&&!x.used).map(x=>`${x.label} ${x.have}／${x.need}`);
   const lines=[`\n【晋位·${courtLabel(L.cur,'',st)}】
 已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
+  if(L.items.some(x=>x.k==='子嗣'&&x.used))lines.push('本档子嗣已作为晋位之资用过，不得再计。');
   if(st.courtTable)lines.push(courtTopNote(st));
   else if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
@@ -8455,24 +8456,67 @@ function heqinFinaleStatus(s=state){
 function isYanPrincessBackground(p){
   return /^[ \t]*身份[：:][ \t]*雁国公主(?:[，,。；; \t]|$)/m.test(normalizeFamilyBackstory(p?.familyBackstory));
 }
-function setYanPrincessBackground(p){
-  p.family='雁国遗族';
-  p.origin='雁国公主';
+const ORIGIN_KIN=[
+ ['外祖父',/外祖父|外公/],['外祖母',/外祖母|外婆/],['祖父',/(?<!外)祖父|祖翁/],['祖母',/(?<!外)祖母/],
+ ['养父',/养父|义父/],['养母',/养母|义母/],['生父',/生父/],['生母',/生母/],['继父',/继父/],['继母',/继母/],
+ ['父亲',/父亲|父皇|父王|父母|双亲|父兄|家父|(?<!祖|继|义|养|生|舅)父(?=为|任|在|是|曾|乃|已|早|和|与|原|无|务|经|守|掌|靠|以|有|由|还|仍|早年|健在|病逝)/],
+ ['母亲',/母亲|母后|父母|双亲|家母|(?<!祖|继|义|养|生|姨|舅|姑)母(?=为|任|在|是|曾|乃|已|早|和|与|原|无|靠|理|掌|病|照)/],
+ ['兄长',/兄长|皇兄|长兄|大哥|哥哥|父兄|(?<!堂|表)兄(?=为|任|在|是|曾|已|早|和|与|失|不|长)/],
+ ['弟弟',/弟弟|幼弟|胞弟|皇弟/],['姐姐',/姐姐|长姐|阿姐|胞姐|皇姐|长姊/],['妹妹',/妹妹|幼妹|胞妹|皇妹/],
+ ['姊妹',/姊妹|姐妹/],['兄弟',/兄弟/],['叔父',/叔父|叔叔/],['伯父',/伯父|伯伯/],['舅父',/舅父|舅舅/],
+ ['姨母',/姨母|姨妈/],['姑母',/姑母|姑姑/],['叔母',/叔母|婶母|婶婶/],['舅母',/舅母/],
+ ['堂兄',/堂兄/],['堂妹',/堂妹/],['表兄',/表兄/],['表妹',/表妹/]
+];
+function customFamilyRoster(story,raw,playerName=''){
+  const body=normalizeFamilyBackstory(story),rows=Array.isArray(raw)?raw.slice(0,24):[],taken=new Set([playerName]);
+  const died=/(?:已故|亡故|早逝|亡于|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|不在人世|先后过世|病故|身故|已死)/;
+  const missing=/(?:失散|失踪|下落[不未]明|音讯全无|杳无音信|生死[未不明])/;
+  const alive=/(?:尚在世|仍在世|两人健在|双亲健在|健在|俱在世|一直在|仍任|现任|现居)/;
+  const evidenceGroups=body.match(/[^。；\n]+/g)||[];
+  const relatives=ORIGIN_KIN.flatMap(([role,match])=>{
+    const hits=[...body.matchAll(new RegExp(match.source,'g'))];
+    const hit=hits.find(m=>!/(?:并无|没有|无|未有|不曾有)(?:亲生|其他|任何|兄弟|姐妹)?$/.test(body.slice(Math.max(0,m.index-6),m.index))&&
+      !/^(?:皆无|一个也没有|均无)/.test(body.slice(m.index+m[0].length)));
+    return hit?[{role,match,i:hit.index,word:hit[0]}]:[];
+  }).sort((a,b)=>a.i-b.i);
+  return relatives.slice(0,12).map(({role,match,i,word})=>{
+    const after=body.slice(i),unbroken=after.split(/[。；\n]/,1)[0],segment=after.split(/[。；\n，,]/,1)[0];
+    const clause=evidenceGroups.find(g=>g.includes(segment))||segment;
+    const commonParents=/父(?:皇|王|亲)?(?:与|和|、)?母(?:后|亲)?[^。；\n，,]{0,14}(?:已故|亡故|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|皆故|已死)/.test(clause);
+    const sharedDeath=commonParents&&/^(父亲|母亲)$/.test(role);
+    const nextRelative=relatives.find(r=>r.i>i&&r.i<i+segment.length);
+    const personal=nextRelative?segment.slice(0,nextRelative.i-i):segment;
+    const ownOfDetail=!/^(父母|双亲|父兄|兄弟|姊妹|姐妹)$/.test(word);
+    const later=relatives.find(r=>r.i>i&&r.i<i+unbroken.length);
+    const shown=ownOfDetail?(later?unbroken.slice(0,later.i-i):unbroken).replace(/[，,、]+$/,''):segment;
+    const status=missing.test(shown)?'下落未明':died.test(shown)||sharedDeath?'已故':alive.test(shown)?'在世':'未记明';
+    const row=rows.find(x=>x?.role===role&&typeof x.quote==='string'&&x.quote.length<=90&&body.includes(x.quote)&&match.test(x.quote));
+    const valid=n=>typeof n==='string'&&/^\p{Script=Han}{2,5}$/u.test(n)&&!ORIGIN_KIN.some(([r,pattern])=>r===n||pattern.test(n))&&!/不详|未知|未载|无名/.test(n)&&!taken.has(n);
+    const explicit=personal.match(/名(?:叫|为|唤|曰)?[「“]?([\p{Script=Han}]{2,5})[」”]?(?:$|[（(]|(?:曾|今|现)?任|为官|早逝|殉国|去世)/u)?.[1];
+    const name=valid(explicit)?explicit:valid(row?.name)?row.name:'';
+    if(name)taken.add(name);
+    return {role,name,status,evidence:(sharedDeath?clause:shown).slice(0,80)};
+  });
+}
+function initCustomFamilyHouse(s){
+  const p=s.protagonist,story=normalizeFamilyBackstory(p?.familyBackstory);
+  if(!story)return false;
+  const previous=s.familyHouse,yan=isYanPrincessBackground(p);
+  const houseTitle=yan?'雁国遗族':/^门第[：:][ \t]*([^\n。；]+)/m.exec(story)?.[1]?.slice(0,24)||'自拟家世';
+  p.family=houseTitle;p.origin=yan?'雁国公主':'自拟身世';
+  const roster=p.openingFamilyRoster;delete p.openingFamilyRoster;
+  if(previous?.customFamilyV===1)return true;
+  const archive=previous?.backgroundOnly?previous.archive:previous;
+  s.familyHouse={house:houseTitle,backgroundOnly:true,customFamilyV:1,people:customFamilyRoster(story,roster,p.name),mail:[],
+    ...(archive?{archive}:{})};
+  return true;
 }
 function familyResidenceAvailable(s){
   return !heqinSecret(s)&&!s?.familyHouse?.backgroundOnly;
 }
 function initFamilyHouse(s){
   if(s?.openingRoute?.id==='heqin'){prepareHeqinFamily(s);return}
-  if(isYanPrincessBackground(s?.protagonist)){
-    setYanPrincessBackground(s.protagonist);
-    const previous=s.familyHouse;
-    if(!previous?.backgroundOnly){
-      s.familyHouse={house:'雁国遗族',backgroundOnly:true,people:[],mail:[],
-        ...(previous?{archive:previous}:{})};
-    }
-    return;
-  }
+  if(initCustomFamilyHouse(s))return;
   const h=s.familyHouse;
   if(h&&Array.isArray(h.people)&&h.people.length){
     if(h.resolved&&!h.followup){
@@ -11147,8 +11191,13 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
 function normalizeFamilyBackstory(text){
   return typeof text==='string'?text.trim().slice(0,300):'';
 }
+function openingFearByRank(rank){
+  const grade=RANK_GRADE[RANK_ORDER[rankScoreOf(rank)]];
+  const index=1+[...COURT_GRADES].reverse().indexOf(grade);
+  return [5,8,11,14,17,20,23,26,29,32,35,38,44,50,57,63,71,79][index];
+}
 function buildOpeningWorld(proto,table=null){
-  if(isYanPrincessBackground(proto)){proto={...proto};setYanPrincessBackground(proto)}
+  if(normalizeFamilyBackstory(proto.familyBackstory))proto={...proto,family:'自拟家世',origin:'自拟身世'};
   const seats=openingSeats(table,proto.rank);
   const d=wlPick(WORLD_LIB.dynasties);
   const era=wlPick(d.eras);
@@ -11381,6 +11430,7 @@ function buildOpeningWorld(proto,table=null){
   if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
 
   const protagonist=JSON.parse(JSON.stringify(proto));
+  protagonist.attributes={...protagonist.attributes,忌惮:openingFearByRank(protagonist.rank)};
   const backstory=normalizeFamilyBackstory(protagonist.familyBackstory);
   if(backstory)protagonist.familyBackstory=backstory;
   else delete protagonist.familyBackstory;
