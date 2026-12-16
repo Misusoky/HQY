@@ -119,3 +119,20 @@ test('妃嫔气血上限可单独编辑，不写错当前气血',()=>{
   x.input(cap,'92');assert.equal(x.run('apply()'),true);
   assert.equal(n.formulaVitalityMax,92);assert.equal(n.formulaVitality,57);
 });
+
+test('气血、忌惮和好感共用当前位号，不显示存档中的旧称，渲染不丢掉草稿',()=>{
+  const x=setup(),n=x.ctx.state.npcs.one;
+  Object.assign(n,{name:'何采女',realName:'何元君',rank:'从三品昭仪',formulaVitality:82});
+  x.ctx.UI.npcCard=id=>({role:id==='one'?'从三品昭容':''});
+  x.run('open()');
+  const [i]=pendingRows(x,'何元君 昭容 气血',/何元君（从三品昭容） · 气血/);
+  x.input(i,'45');
+  n.rank='正三品妃';
+  x.ctx.UI.npcCard=()=>({role:'正三品淑仪'});
+  x.run('search("何元君 淑仪 气血")');
+  const html=x.get('devNumberList').innerHTML;
+  assert.match(html,/何元君（正三品淑仪） · 气血/);
+  assert.match(html,/value="45"/);
+  assert.doesNotMatch(html,/何采女|昭容/);
+  assert.equal(x.run('apply()'),true);assert.equal(n.formulaVitality,45);assert.equal(n.rank,'正三品妃');
+});

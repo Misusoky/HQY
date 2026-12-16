@@ -17,7 +17,19 @@ const DevNumbers=(()=>{
   const object=o=>o&&typeof o==='object'&&!Array.isArray(o);
   const validKey=k=>typeof k==='string'&&!denied.has(k);
   const chinese=s=>typeof s==='string'&&/[\p{Script=Han}]/u.test(s)?s:'';
-  const npcName=(s,id)=>{const n=s.npcs?.[id];return chinese(n?.name)||chinese(n?.realName)||chinese(id)||'未具名人物'};
+  const npcName=(s,id)=>{
+    const n=s.npcs?.[id];
+    if(!n)return chinese(id)||'未具名人物';
+    const current=typeof npcLifeName==='function'?npcLifeName(id,s):'';
+    return chinese(n.realName)||chinese(current)||chinese(n.name)||chinese(id)||'未具名人物';
+  };
+  const personInfo=(s,id)=>{
+    const n=s.npcs?.[id],name=npcName(s,id);
+    if(!n?.rank)return name;
+    const role=typeof UI!=='undefined'&&s===state&&typeof UI.npcCard==='function'
+      ?UI.npcCard(id).role:(typeof courtLabel==='function'?courtLabel(n.rank,id,s):n.rank);
+    return chinese(role)&&!name.endsWith(role)?name+'（'+role+'）':name;
+  };
   const title=(s,k,i,path)=>{
     if(i===1&&['npcs','relationships'].includes(path[0]))return npcName(s,k);
     if(/^\d+$/.test(k)){
@@ -42,7 +54,7 @@ const DevNumbers=(()=>{
         if(parts.some(x=>!x))return;
         const group=path[0]==='energy'||path[0]==='protagonist'||path[0]==='rankProg'?'basic':
           ['npcs','relationships','heirs','servants','emperor'].includes(path[0])?'people':'other';
-        out.push({path,name:parts.join(' · '),original:v,group});return;
+        out.push({path,name:parts.join(' · '),personSuffix:path[0]==='npcs'?parts.slice(2).join(' · '):null,original:v,group});return;
       }
       if(!v||typeof v!=='object'||seen.has(v))return;
       seen.add(v);
@@ -104,12 +116,18 @@ const DevNumbers=(()=>{
   }
   function results(){
     const q=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const matched=rows.map((r,i)=>({r,i})).filter(({r})=>{
-      const hay=r.name.toLowerCase();return (category==='all'||r.group===category)&&q.every(w=>hay.includes(w));
+    const matched=rows.map((r,i)=>{
+      const id=['npcs','relationships'].includes(r.path[0])?r.path[1]:null;
+      const suffix=id?' · '+(r.personSuffix??r.name.slice(r.name.indexOf(' · ')+3)):'';
+      const name=id?personInfo(state,id)+suffix:r.name;
+      const alias=id&&typeof npcLifeName==='function'?npcLifeName(id,state):'';
+      return {r,i,name,hay:(name+' '+alias).toLowerCase()};
+    }).filter(({r,hay})=>{
+      return (category==='all'||r.group===category)&&q.every(w=>hay.includes(w));
     });
     const pages=Math.max(1,Math.ceil(matched.length/PAGE));page=Math.min(pages-1,Math.max(0,page));
-    const html=matched.slice(page*PAGE,(page+1)*PAGE).map(({r,i})=>
-      `<label class="dev-number-row"><span>${esc(r.name)}${r.hint?'<small>'+esc(r.hint)+'</small>':''}</span><input data-entry="${i}" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(String(drafts.get(i)??r.original??''))}" ${r.original===undefined?'placeholder="填写数值"':''} oninput="DevNumbers.change(this)"></label>`).join('');
+    const html=matched.slice(page*PAGE,(page+1)*PAGE).map(({r,i,name})=>
+      `<label class="dev-number-row"><span>${esc(name)}${r.hint?'<small>'+esc(r.hint)+'</small>':''}</span><input data-entry="${i}" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(String(drafts.get(i)??r.original??''))}" ${r.original===undefined?'placeholder="填写数值"':''} oninput="DevNumbers.change(this)"></label>`).join('');
     return `<div class="dev-number-categories" role="group" aria-label="数值分类">${Object.entries(labels).map(([key,name])=>`<button type="button" class="btn ${category===key?'btn-primary':'btn-line'}" aria-pressed="${category===key}" onclick="DevNumbers.filter('${key}')">${name}</button>`).join('')}</div><div class="itemrow"><span>${matched.length} 项</span><span>${page+1} / ${pages} 页</span></div>${html||'<p class="sheet-note">没有找到符合条件的值。</p>'}
       <div class="setbtns"><button type="button" class="btn btn-line" ${page===0?'disabled':''} onclick="DevNumbers.step(-1)">上一页</button><button type="button" class="btn btn-line" ${page+1>=pages?'disabled':''} onclick="DevNumbers.step(1)">下一页</button></div>`;
   }

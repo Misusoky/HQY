@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-205';
+const VERSION = 'hqy-206';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -28,7 +28,7 @@ const ASSETS = [
   './js/model.js?v=204',
   './js/sfx.js',
   './js/ui.js?v=203',
-  './js/dev-numbers.js?v=205',
+  './js/dev-numbers.js?v=206',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=163',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
