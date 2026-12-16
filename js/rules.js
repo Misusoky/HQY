@@ -8444,8 +8444,28 @@ function heqinFinaleStatus(s=state){
   return {completed,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
     ready:unlocked&&favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
+// 自拟预设只确立身世，不启动旧版和亲路线，也不让另一门家世接管家书。
+function isYanPrincessBackground(p){
+  return /^[ \t]*身份[：:][ \t]*雁国公主(?:[，,。；; \t]|$)/m.test(normalizeFamilyBackstory(p?.familyBackstory));
+}
+function setYanPrincessBackground(p){
+  p.family='雁国遗族';
+  p.origin='雁国公主';
+}
+function familyResidenceAvailable(s){
+  return !heqinSecret(s)&&!s?.familyHouse?.backgroundOnly;
+}
 function initFamilyHouse(s){
   if(s?.openingRoute?.id==='heqin'){prepareHeqinFamily(s);return}
+  if(isYanPrincessBackground(s?.protagonist)){
+    setYanPrincessBackground(s.protagonist);
+    const previous=s.familyHouse;
+    if(!previous?.backgroundOnly){
+      s.familyHouse={house:'雁国遗族',backgroundOnly:true,people:[],mail:[],
+        ...(previous?{archive:previous}:{})};
+    }
+    return;
+  }
   const h=s.familyHouse;
   if(h&&Array.isArray(h.people)&&h.people.length){
     if(h.resolved&&!h.followup){
@@ -8493,6 +8513,7 @@ function familySecretRoute(){
 }
 function familyMailBlocked(via,request){
   const h=state.familyHouse;
+  if(h?.backgroundOnly)return '眼下没有能递家书的亲眷。';
   if(heqinSecret(state)){
     if(via!=='secret')return '此信只能托贴身侍女私递。';
     if(h.exposedAt!=null)return '密信已败露，往来断了。';
@@ -8615,7 +8636,7 @@ function receiveFamilyMail(h,turn){
   }
 }
 function familyArrivals(h=state.familyHouse){
-  if(!h)return [];
+  if(!h||h.backgroundOnly)return [];
   const seen=new Set(palaceNoticeReceipts(state));
   return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
     .map(({key,record,story,text})=>({key,record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
@@ -8632,7 +8653,7 @@ function prepareFamilyFollowup(h,turn){
 }
 function noteFamilyPromotion(rank){
   const h=state.familyHouse;
-  if(!h||h.secret||h.promotion)return;
+  if(!h||h.secret||h.backgroundOnly||h.promotion)return;
   h.promotion={rank,...(state.courtTable?{label:rankWithoutGrade(courtLabel(rank))}:{}),letterAt:(state.turn||0)+1};
 }
 function familyPromotionLetter(h){
@@ -8647,7 +8668,7 @@ function familyPromotionLetter(h){
   return {key:'promotion',record:h.promotion,story,text:sender+'听说你晋封'+rank+'，备了'+item+'。宫门的熟人只带了信来，等你回话再送东西。'};
 }
 function familyLetters(h=state.familyHouse){
-  if(!h||h.secret)return [];
+  if(!h||h.secret||h.backgroundOnly)return [];
   const story=familyStory(h);
   const letters=[{key:'opening',record:h,story,text:story.letter}];
   const sequel=FAMILY_FOLLOWUPS[h.story];
@@ -8704,7 +8725,7 @@ function familyContactBook(index,h=state.familyHouse){
 }
 function askFamilyAid(contact=null){
   const h=state.familyHouse,turn=state.turn||0;
-  if(!h?.resolved||h.secret||h.request||turn<h.aidAt)return false;
+  if(!h?.resolved||h.secret||h.backgroundOnly||h.request||turn<h.aidAt)return false;
   const cost=familyAidCost(h);
   const book=contact===null?null:familyContactBook(contact,h);
   const person=h.people[contact];
@@ -8721,7 +8742,7 @@ function askFamilyAid(contact=null){
 }
 function tickFamilyHouse(){
   const h=state.familyHouse,turn=state.turn||0;
-  if(!h)return '';
+  if(!h||h.backgroundOnly)return '';
   if(h.secret){receiveFamilyMail(h,turn);return '';}
   const news=[];
   for(const {record,story} of familyLetters(h)){
@@ -11120,6 +11141,7 @@ function normalizeFamilyBackstory(text){
   return typeof text==='string'?text.trim().slice(0,300):'';
 }
 function buildOpeningWorld(proto,table=null){
+  if(isYanPrincessBackground(proto)){proto={...proto};setYanPrincessBackground(proto)}
   const seats=openingSeats(table,proto.rank);
   const d=wlPick(WORLD_LIB.dynasties);
   const era=wlPick(d.eras);

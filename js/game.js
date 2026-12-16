@@ -2169,7 +2169,7 @@ const Game={
     this.openCity(true);
   },
   openCity(crossing=false){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
-    $('#cityFamily').hidden=heqinSecret(state);
+    $('#cityFamily').hidden=!familyResidenceAvailable(state);
     if(!cityTripActive(state))return false;
     UI.withSceneMotion(crossing?'ink':'fade',()=>{
       UI.closeSheet();
@@ -2204,12 +2204,12 @@ const Game={
     this.enterPlace(key);
   },
   goFamilyOuting(){
-    if(heqinSecret(state))return;
+    if(!familyResidenceAvailable(state))return;
     if(!cityTripActive(state))this.goCity();
     if(cityTripActive(state))this.enterPlace('family');
   },
   enterPlace(key){ // 进场景：换底图、顶栏时间与行动单；宫城图收起，改由场景页压着
-    const p=PLACES[key];if(!p||key==='family'&&heqinSecret(state))return;
+    const p=PLACES[key];if(!p||key==='family'&&!familyResidenceAvailable(state))return;
     if(courtDetained()&&!['courtyard','nursery','kitchen'].includes(key)){toast('禁足期间不能去别处');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -2745,7 +2745,7 @@ const Game={
   },
   outing(kind){ // 办完一处，留在京城继续行程
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const o=OUTINGS[kind];if(!o||kind==='family'&&heqinSecret(state)||!this.canEnterCityPlace()||this._place!==kind)return;
+    const o=OUTINGS[kind];if(!o||kind==='family'&&!familyResidenceAvailable(state)||!this.canEnterCityPlace()||this._place!==kind)return;
     if((state.energy??0)<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
     const house=state.familyHouse;
     const letter=kind==='family'&&house?familyLetter(house).record:null;

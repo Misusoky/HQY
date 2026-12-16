@@ -2848,6 +2848,9 @@ const UI={
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
+    if(h.backgroundOnly)return nav+`<div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家族')}</div>
+      <p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory||'')}</p>
+      <p class="sheet-note">眼下没有能递家书的亲眷。</p></div>`;
     if(h.secret){
       const p=h.people[0];
       return nav+`<div class="sec"><div class="sec-cap">雁国遗族</div>
