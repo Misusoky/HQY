@@ -2589,20 +2589,33 @@ const Game={
     if(!state||phase!=='FOCUS_SELECT')return;
     if(!flushQuestQueue())this._endXunOpening();
   },
+  seekFamilyContact(index){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const reason=familyInquiryBlocked(index);
+    if(reason){toast(reason);return}
+    if(!beginFamilyInquiry(index))return;
+    logXunAction('托人打听亲眷');
+    syncActionState();
+    UI.renderSheet('亲眷详情',index,true);
+    toast('已托人打听递信门路，下一旬看回话。');
+  },
   openFamilyCompose(index){
     const person=state?.familyHouse?.people[index];
     if(!person||phase!=='FOCUS_SELECT')return;
     const form=$('#familyComposeForm');
     form.reset();
     const hidden=heqinSecret(state);
+    const custom=state.familyHouse.customFamilyV===1,channel=customFamilyContact(person);
+    if(custom&&!['known','private'].includes(channel))return;
+    const onlySecret=hidden||(custom&&channel==='private');
     const route=form.elements.route,request=form.elements.request;
-    route.options[0].hidden=hidden;
-    route.options[0].disabled=hidden;
-    route.value=hidden?'secret':'official';
-    for(const option of request.options)if(['sister','silver'].includes(option.value))option.hidden=option.disabled=hidden;
+    route.options[0].hidden=route.options[0].disabled=onlySecret;
+    route.value=onlySecret?'secret':'official';
+    for(const option of request.options)option.hidden=option.disabled=
+      (custom&&option.value!=='letter')||(hidden&&['sister','silver'].includes(option.value));
     request.options[3].textContent=hidden?'与兄长商量旧事（请托剧情道具）':'请家中捎违禁物';
     form.dataset.contact=index;
-    $('#familyComposeTitle').textContent='致'+person.name;
+    $('#familyComposeTitle').textContent='致'+(person.name||person.role);
     const presetStatus=$('#familyPresetStatus');presetStatus.textContent='';presetStatus.hidden=true;
     this.updateFamilyCompose();
     UI.openNativePopup($('#familyCompose'));
@@ -2637,7 +2650,7 @@ const Game={
   },
   updateFamilyCompose(){
     const form=$('#familyComposeForm');
-    const why=familyMailBlocked(form.elements.route.value,form.elements.request.value);
+    const why=familyMailBlocked(form.elements.route.value,form.elements.request.value,Number(form.dataset.contact));
     $('#familyComposeStatus').textContent=why;
     $('#familyComposeSend').disabled=!!why;
   },
@@ -2648,7 +2661,7 @@ const Game={
     const contact=Number(form.dataset.contact),person=state.familyHouse.people[contact];
     const text=form.elements.letter.value.trim(),via=form.elements.route.value,request=form.elements.request.value;
     if(!person||!text||!Object.hasOwn(FAMILY_MAIL_REQUESTS,request)||!['official','secret'].includes(via))return;
-    const why=familyMailBlocked(via,request);
+    const why=familyMailBlocked(via,request,contact);
     if(why){$('#familyComposeStatus').textContent=why;return}
     let rejected=false;
     if(via==='official'){
@@ -2672,9 +2685,11 @@ const Game={
       }
     }
     if(state!==owner||runEpoch!==epoch||state.turn!==turn||phase!=='FOCUS_SELECT')return;
-    const secret=heqinSecret(state);
+    const lastCheck=familyMailBlocked(via,request,contact);
+    if(lastCheck){$('#familyComposeStatus').textContent=lastCheck;return}
+    const secret=heqinSecret(state),custom=state.familyHouse.customFamilyV===1;
     state.familyHouse.mail.push({contact,text,via,request,sent:turn,due:turn+(request==='sister'?3:1),rejected,
-      ...(secret?{heqin:true,courier:heqinCourier(state)}:{})});
+      ...(secret?{heqin:true,courier:heqinCourier(state)}:custom&&via==='secret'?{courier:familyInquiryCourier()}:{})});
     if(secret)persistCurrent();
     logXunAction(rejected?'家书被退':via==='secret'?'私递家书':'按章递家书');
     if(rejected){

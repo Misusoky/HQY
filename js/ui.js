@@ -2849,8 +2849,11 @@ const UI={
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
     if(h.customFamilyV===1){
-      const kin=h.people.map((p,i)=>`<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
-        <span>${esc(p.role)}${p.name?' <em>'+esc(p.name)+'</em>':''}</span><span class="cnt">${esc(p.status)}</span><span class="go">详情 ›</span></button>`).join('');
+      const kin=h.people.map((p,i)=>{
+        const note={known:'可写家书',private:'可私递',unknown:p.contactInquiry?'正在打听':p.status,dead:p.status}[customFamilyContact(p)];
+        return `<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
+        <span>${esc(p.role)}${p.name?' <em>'+esc(p.name)+'</em>':''}</span><span class="cnt">${esc(note)}</span><span class="go">详情 ›</span></button>`;
+      }).join('');
       return nav+`<div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家族')}</div>
       <p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory||'')}</p></div>
       <div class="sec"><div class="sec-cap">家谱</div>${kin||'<p class="sheet-note">身世中尚未记明亲眷。</p>'}</div>`;
@@ -2927,8 +2930,7 @@ const UI={
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(!p)return back;
     const row=(label,value)=>`<div class="itemrow"><span>${label}</span><span class="cnt">${esc(String(value))}</span></div>`;
-    if(h.customFamilyV===1)return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
-      ${row('姓名',p.name||'身世未载')}${row('近况',p.status)}${p.evidence?`<p class="sheet-note">${esc(p.evidence)}</p>`:''}</div>`;
+
     const request=h.request?.contact===index?h.request:null;
     const book=h.resolved?familyContactBook(index,h):null;
     const canSeek=book&&!h.request&&(state.turn||0)>=h.aidAt&&phase==='FOCUS_SELECT'&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
@@ -2937,6 +2939,16 @@ const UI={
       ${!m.rejected&&!m.arrived&&m.due!=null?row('预计回信',familyReplyLabel(m.due)):''}
       ${m.text?`<div class="sheet-note family-letter-text">${esc(m.text)}</div>`:''}
       ${m.reply?`<div class="sheet-note family-letter-text">${esc(m.reply)}</div>`:''}</div>`).join('');
+    if(h.customFamilyV===1){
+      const channel=customFamilyContact(p),reachable=['known','private'].includes(channel);
+      const info={known:'可通家书 · 按章递信每月下旬开放',private:'已寻到门路 · 可托贴身侍女私递',unknown:p.contactInquiry?'正在打听，下一旬回话':'尚未找到递信门路',dead:'已故，不可通书'}[channel];
+      const why=channel==='unknown'?familyInquiryBlocked(index):'';
+      const actions=reachable?`<button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>`
+        :channel==='unknown'&&!p.contactInquiry?`<p class="sheet-note">${esc(why||(p.contactInquiryFailed?'上一回没打听到，可以另托人再问。':''))}</p><button type="button" class="btn btn-line" onclick="Game.seekFamilyContact(${index})" ${why||phase!=='FOCUS_SELECT'?'disabled':''}>托人打听</button>`:'';
+      return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
+      ${row('姓名',p.name||'身世未载')}${row('近况',p.status)}${row('书信往来',info)}${p.evidence?`<p class="sheet-note">${esc(p.evidence)}</p>`:''}</div>
+      ${actions}${mail}`;
+    }
     return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
       ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
       ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>

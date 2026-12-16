@@ -16,7 +16,7 @@ function setup(s){
   const from=ui.indexOf('  sheetFamily(visit=false,letterKey){');
   vm.runInContext([fn(rules,'normalizeFamilyBackstory','\nfunction buildOpeningWorld'),
     fn(rules,'isYanPrincessBackground','\nconst FAMILY_MAIL_REQUESTS'),
-    fn(rules,'familyMailBlocked','\nconst FAMILY_SISTER_DRIVES'),
+    fn(rules,'familyInquiryCourier','\nconst FAMILY_SISTER_DRIVES'),
     fn(rules,'familyArrivals','\nfunction prepareFamilyFollowup'),
     fn(rules,'noteFamilyPromotion','\nfunction familyPromotionLetter'),
     fn(rules,'familyLetters','\nfunction familyLetter('),
