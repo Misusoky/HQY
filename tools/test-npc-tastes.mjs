@@ -216,3 +216,43 @@ test('NPC 不等玩家问，闲聊里本人主动说口味、颜色和风格都�
   assert.equal(run("knownNpcTastes(state,servantId).map(t=>t.value).join('/')"),'甜口/竹青/素净');
   assert.equal(run("knownNpcTastes(state,npcId).map(t=>t.value).join('/')"),'月白');
 });
+
+test('闻人采女实测：玩家只评价配色，本人说「石榴红是我自小偏爱的颜色」当场入档',()=>{
+  const run=fixture();
+  run(`npcPref.values={food:'清淡',color:'竹青',style:'古朴'};
+    sceneCtx.who=npcId;
+    sceneCtx.lines.push({who:'me',text:'石榴红配这廊下的秋光，倒比艾绿更衬。'});
+    const emit=()=>Game.sayParts(Game.sceneParts(parsePayload(JSON.stringify({narrative:'',scene:{who:npcId,parts:[
+      {type:'act',who:npcId,text:'她低头一笑，指尖捻了捻绷子上的线头'},
+      {type:'say',who:npcId,text:'娘娘这么说，我倒不好意思再推了。石榴红是我自小偏爱的颜色，只是不敢声张罢了。'}
+    ]}})).scene));
+    emit(); emit();`);
+  assert.equal(run('sys().length'),1);
+  assert.match(run('sys()[0]'),/已得知.+喜欢石榴红（颜色）/);
+  assert.match(run('UI.sheetNpcDetail(npcId)'),/喜好[\s\S]*石榴红/);
+  assert.equal(run("knownNpcTastes(normalizeState(JSON.parse(localStorage.getItem(SV.cur)).state),npcId)[0].value"),'石榴红');
+  assert.equal(run('knownNpcTastes(state,servantId).length'),0);
+});
+
+test('名目先说的主动自述也覆盖口味和风格，谨防附条件、转述、旧好和改口',()=>{
+  const run=fixture();
+  run(`sceneCtx.lines.push({who:'me',text:'这两日可还顺心？'});
+    for(const t of ['如果石榴红是我自小偏爱的颜色，你打算如何？','她说，石榴红是我自幼偏爱的颜色。','石榴红是我从前喜欢的颜色，如今不爱了。','石榴红是我从小偏爱的颜色，只是如今已经不喜欢了。','石榴红是我自幼偏爱的颜色？','石榴红不是我自小偏爱的颜色。','“石榴红是我自小偏爱的颜色”，她便是这么说的。'])Game.bubble('npc',servantId,t);`);
+  assert.equal(run('sys().length'),0);
+  run(`Game.bubble('npc',servantId,'酸甜是奴婢打小爱吃的口味。');
+    Game.bubble('npc',servantId,'说起来，素净是奴婢自幼喜欢的式样，只是平日不怎么提。');`);
+  assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'酸甜/素净');
+  assert.equal(run('sys().length'),2);
+});
+
+test('旧回包同一行写动作与自述，喜好从说出来的句子学，不从动作或代述学',()=>{
+  const run=fixture();
+  run(`sceneCtx.who=npcId;
+    const send=t=>Game.saySceneLine({who:npcId,line:t});
+    send('（她想：石榴红是我自小偏爱的颜色。）');
+    send('（她转述）石榴红是我自小偏爱的颜色，只是不敢声张罢了。');`);
+  assert.equal(run('sys().length'),0);
+  run(`send('（她低头一笑，指尖捻了捻绷子上的线头）娘娘这么说，我倒不好意思再推了。石榴红是我自小偏爱的颜色，只是不敢声张罢了。');`);
+  assert.equal(run('sys().length'),1);
+  assert.equal(run("knownNpcTastes(state,npcId)[0].value"),'石榴红');
+});

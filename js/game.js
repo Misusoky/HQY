@@ -4349,9 +4349,17 @@ const Game={
         }
         return acts;
       });
-      // 旧 scene.line 允许不带引号的完整自述，仍把动作和转述排除。
-      if(raw.length===1&&raw[0].type==='plain'&&/^(?:我|本宫|臣妾|嫔妾|妾身|奴婢|奴才|朕|哀家)[^。！？]{0,14}(?:喜欢|最爱|偏爱|钟意|中意|爱吃|口味|吃得)/u.test(line))
-        raw[0].type='dialog';
+      // 旧回包常在未加引号的对白前加括号动作。仅恢复能确认的本人喜好句，不把动作和转述送去记账。
+      if(raw.length===1&&raw[0].type==='plain'){
+        const acts=[];let tail=raw[0].text,m;
+        while((m=tail.match(/^[（(]([^）)]+)[）)]\s*/u))){
+          acts.push({type:'narr',text:m[1]});
+          tail=tail.slice(m[0].length).trim();
+        }
+        const direct=/^(?:我|本宫|臣妾|嫔妾|妾身|奴婢|奴才|朕|哀家)[^。！？]{0,14}(?:喜欢|最爱|偏爱|钟意|中意|爱吃|口味|吃得)/u.test(line);
+        const proved=trusted&&tail&&Object.entries(NPC_TASTE_POOLS).some(([kind,pool])=>pool.some(value=>npcTasteSpeechTerms(kind,value).some(term=>tail.includes(term))&&npcTasteDisclosure([tail],kind,value)));
+        if(direct||proved)raw.splice(0,1,...acts,{type:'dialog',text:tail});
+      }
       const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;

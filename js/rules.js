@@ -11893,7 +11893,7 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const terms=npcTasteSpeechTerms(id,value);
   const term='(?:'+terms.join('|')+')';
   const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|老奴|妾|臣|卑职|小的)';
-  const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
+  const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|自小|自幼|从幼时|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
   const positive='(?:喜欢|喜爱|偏爱|偏好|钟爱|钟意|中意|爱|喜)';
   const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这一口|这口|这种|一点|、|，|\\s){0,5}';
   const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+'[，、：:…—\\s]*'+habit+positive+object+term,'u');
@@ -11904,6 +11904,11 @@ function npcTasteDisclosure(speech,id,value,asked=''){
     :'(?:的审美(?:一向|向来)?偏|做东西(?:一向|向来)?偏|看东西(?:一向|向来)?偏)'+term),'u');
   const reversed=new RegExp('^'+term+'(?:色|风格|这一味|一点|一些|些|的点心|的花样|的衣裳)?[，、\\s]*'+me+habit+
     '(?:'+positive+'(?:吃|喝|用|穿|看)?|(?:吃|喝|用|穿|看)着?(?:最|倒|更|才)?(?:习惯|舒服|顺口|顺眼)|(?:最|倒|更)?(?:合胃口|合心意))','u');
+  // “石榴红是我自小偏爱的颜色”：只认本人明确说出的当前喜好，类别词也必须相符。
+  const kind=id==='food'?'(?:口味|味道|吃食|点心|滋味)':id==='color'?'(?:颜色|色调|色儿|衣色|色泽)':'(?:风格|式样|样式|花样|纹样|绣样|画风)';
+  const named=new RegExp('^'+term+'(?:色|这一味|这口|的衣裳|的花样)?[，、\s]*(?:(?:才|正|就|一直)?是|算是)[，、\s]*'+me+'[，、\s]*'+habit+
+    positive+'(?:吃|喝|用|穿|看)?的'+kind+'(?:呢|啊|罢了)?[。！!]*$','u');
+  const quietAside=/[，,](?:只不过|不过|只是)(?:(?:我|本宫|嫔妾|奴婢|朕)?(?:平日里?|平时|一向|素来|向来)?(?:没敢|不敢|不便|不好|不愿|不怎么|不常|很少)(?:同人|跟人|对人|向人|跟旁人|对旁人|跟别人|对别人)?(?:多说|明说|声张|提起|提|说出来|开口|说))(?:罢了|而已|就是了|呢|呀|啊)?[。！!]*$/u;
   const short=new RegExp('^(?:嗯[，、]?|要说(?:颜色|口味|式样)[，、]?)?(?:还是|自然是|就|偏|是)?'+term+
     '(?:色的|色|的|些|一点|这口|这一味|的点心|的花样)?(?:呀|啊|呢|罢)?[。！!]*$','u');
   const suits=new RegExp('^'+term+'(?:色|的)?(?:点心|吃食|衣裳|花样|式样|颜色|这一味)?[，、]?(?:最|正|才|更)?合'+me+'的?(?:口味|胃口|心意|眼缘)','u');
@@ -11919,12 +11924,13 @@ function npcTasteDisclosure(speech,id,value,asked=''){
       // “我喜欢清淡，不爱油腻”只看前半句；不能把否定后面的词当喜好。
       const part=sentence.trim().replace(/^(?:(?:不瞒(?:您|你|娘娘|小主)|说起来|说实话|要我说)[，、：:]\s*)+/u,'')
         .replace(answerLead,'')
+        .replace(quietAside,'')
         .split(/[，,](?:倒是|可|却)?不(?:爱|喜欢|喜吃|喜穿)/u,1)[0]
         .replace(/[，,](?:省得|免得|也不是说|倒不是说|却不至于)[^。！？]*[。！]?$/u,'');
       if(!part||/[？?]/.test(sentence)||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
       if(id==='food'&&/衣裳|颜色|花样|绣样|香气|画风|妆容|穿戴|香粉|的性子|的人/.test(part))return false;
       if(id==='color'&&value==='藕粉'&&/吃|喝|羹|冲|甜|碗/.test(part))return false;
-      return explicit.test(part)||direct.test(part)||reversed.test(part)||suits.test(part)||prefers.test(part)||
+      return explicit.test(part)||direct.test(part)||reversed.test(part)||named.test(part)||suits.test(part)||prefers.test(part)||
         (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }
