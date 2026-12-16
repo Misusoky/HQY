@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-function fixture(){
+function fixture({realContext=false}={}){
   const els=new Map(),get=id=>{
     if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',scrollTop:0,scrollHeight:0,focus(){},
       classList:{add(){},remove(){},toggle(){},contains(){return false}}});
@@ -27,7 +27,8 @@ function fixture(){
     phase='EVENT_CHOICE';
     const reqs=[],messages=[];
     Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
-    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.sceneContextBlock=()=>'';
+    Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};Game.quoteBubble=()=>{};
+    ${realContext?'':"Game.sceneContextBlock=()=>'';"}
     Game.bubble=(who,_,text)=>{if(who==='sys')messages.push(text)};
     UI.markHtml=t=>t; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
     settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
@@ -483,4 +484,54 @@ test('收尾不凭旁人动作办结礼约，也不凭问句去掉问号或一�
     review('闻采女','我替你去取那本名册。','update');
     review('沈美人','我这就去取名册。','done');`);
   assert.equal(run("state.pending[0]===original&&original.work.next==='取回名册'"),true);
+});
+
+test('多人同场，非当前对话对象亲口许礼也按本人登记；读档后只履行一次',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人','闻采女'];");
+  const reply={scene:{who:'沈美人',state:'ongoing',parts:[
+    {type:'say',who:'沈美人',text:'今儿这茶正好。'},
+    {type:'say',who:'闻采女',text:'我下次送你一盒桂花糕。'}
+  ]}};
+  await turn('这茶闻着真香。',reply);
+  assert.equal(run('JSON.stringify(state.pending?.map(r=>[r.dialogueGift?.npc,r.dialogueGift?.item,r.work?.due]))'),'[["闻采女","桂花糕",5]]');
+  assert.match(run('messages.at(-1)'),/待办已记下.*闻采女.*桂花糕/);
+  await turn('好呀。',reply);
+  assert.equal(run('state.pending.length'),1);
+  run("state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
+  assert.equal(run("state.inventory.find(x=>x.name==='桂花糕')?.count"),1);
+  assert.equal(run('state.pending.length'),0);
+});
+
+test('多人同场不把第三人的话、转送、条件句当作主控获赠',async()=>{
+  const {run,turn}=fixture();
+  run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人','闻采女'];");
+  const parts=[
+    {type:'quote',who:'闻采女',text:'我下次送你桂花糕。'},
+    {type:'say',who:'闻采女',text:'我下次送沈美人一盒桂花糕。'},
+    {type:'say',who:'闻采女',text:'若手头还有桂花糕，我下次送你。'},
+    {type:'say',who:'沈美人',text:'你可别当真。'}
+  ];
+  await turn('怎么了？',{scene:{who:'沈美人',state:'ongoing',parts}});
+  assert.equal(run('state.pending?.length||0'),0);
+  assert.equal(run('state.inventory.length'),0);
+});
+
+test('普通收场同一证据只发送一次，仍保留全场原话与礼约判定说明',()=>{
+  const {run}=fixture({realContext:true});
+  const quote='我下次送你一盒桂花糕。';
+  run(`
+    sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];
+    sceneCtx.ledger=['糕已备好'];sceneCtx.meta={where:'御花园'};
+    sceneCtx.lines=[{who:'me',text:'那就说定了。'},{who:'npc',name:'沈美人',text:'${quote}'}];
+    const outs=[];callModel=(msg)=>{outs.push(msg);return new Promise(()=>{})};
+    Game.sceneEnd();
+  `);
+  const prompt=run('outs[0]');
+  assert.ok(prompt);
+  assert.equal(prompt.split(quote).length-1,1);
+  assert.match(prompt,/整场实况（按时序）/);
+  assert.match(prompt,/dialogueGifts/);
+  assert.match(prompt,/御花园/);
+  assert.match(prompt,/糕已备好/);
 });

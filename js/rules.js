@@ -4692,8 +4692,20 @@ function dialogueGiftAlive(s,id){
 }
 // 模型漏报礼约时，只从本轮真的说出口的送礼承诺补记；不生成台词，也不把点选的接话或请求当作承诺。
 function dialogueGiftBackfill(s,ctx,rows){
-  const npc=canonicalSceneWho(ctx?.who);
-  if(!npc||!dialogueGiftAlive(s,npc)||ctx.pendingWork||ctx.intrigue||ctx.scheme||ctx.promotion)return [];
+  if(!ctx||ctx.pendingWork||ctx.intrigue||ctx.scheme||ctx.promotion)return [];
+  if(!rows.some(r=>['say','player'].includes(r.type)&&DIALOGUE_GIFT_FUTURE.test(r.text)&&DIALOGUE_GIFT_VERB.test(r.text)))return [];
+  const focused=canonicalSceneWho(ctx.who);
+  const speakers=new Set(rows.filter(r=>r.type==='say').map(r=>canonicalSceneWho(r.who)).filter(Boolean));
+  if(focused)speakers.add(focused);
+  const result=[];
+  for(const npc of speakers){
+    if(!dialogueGiftAlive(s,npc))continue;
+    result.push(...dialogueGiftBackfillFor(s,ctx,rows,npc,npc===focused,2-result.length));
+    if(result.length>=2)break;
+  }
+  return result;
+}
+function dialogueGiftBackfillFor(s,ctx,rows,npc,allowPlayer,max){
   const history=(ctx.lines||[]).filter(l=>!l.rumor&&(l.who==='me'||l.who==='npc'&&canonicalSceneWho(l.name)===npc)).slice(-8);
   const namedOthers=Object.keys(s.npcs||{}).filter(id=>id!==npc).flatMap(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName])
     .filter(n=>typeof n==='string'&&n.length>=2);
@@ -4716,13 +4728,13 @@ function dialogueGiftBackfill(s,ctx,rows){
     (giving||!/(?:请|让|叫|命|劳烦)(?:娘娘|您|你)/.test(q));
   const result=[];
   for(const [at,row] of rows.entries()){
-    if(result.length>=2)break;
+    if(result.length>=max)break;
     const giving=row.type==='player';
-    if(!giving&&(row.type!=='say'||canonicalSceneWho(row.who)!==npc))continue;
+    if(giving?!allowPlayer:row.type!=='say'||canonicalSceneWho(row.who)!==npc)continue;
     const ns=choices(giving);
     const speech=plain(row.text);
     const qs=sentences(speech);
-    for(let i=0;i<qs.length&&result.length<2;i++){
+    for(let i=0;i<qs.length&&result.length<max;i++){
       const q=qs[i].trim();
       if(!direct(q,giving))continue;
       const previous=qs[i-1]||'';
