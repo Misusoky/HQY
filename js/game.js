@@ -1242,6 +1242,20 @@ const Game={
     UI.show('#screen-court');
     $('#screen-court .create-back').focus({preventScroll:true});
   },
+  positionCourtPreset(list){
+    if(!list.open)return;
+    for(const other of document.querySelectorAll('#screen-court .court-preset-list[open]')){
+      if(other!==list)other.open=false;
+    }
+    const anchor=list.querySelector('summary').getBoundingClientRect();
+    const viewport=window.visualViewport;
+    const top=viewport?.offsetTop||0;
+    const height=viewport?.height||window.innerHeight;
+    const above=anchor.top-top-12,below=top+height-anchor.bottom-12;
+    const upward=below<Math.min(190,height*.35)&&above>below;
+    list.classList.toggle('opens-up',upward);
+    list.style.setProperty('--court-preset-height',Math.max(44,Math.min(300,Math.floor(height*.42),upward?above:below))+'px');
+  },
   applyFamilyStoryPreset(id){
     if(id!=='heqin')return;
     const field=$('#courtFamilyStory'),text=HEQIN_FAMILY_PRESET;
@@ -8506,3 +8520,17 @@ if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
       .catch(()=>{});
   });
 }
+
+/* 开局预设为非模态浮层，点到列表外或按 Escape 即可收起。 */
+document.addEventListener('click',e=>{
+  const open=document.querySelectorAll('#screen-court.active .court-preset-list[open]');
+  for(const list of open)if(!list.contains(e.target))list.open=false;
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented)return;
+  const list=$('#screen-court.active .court-preset-list[open]');
+  if(!list)return;
+  e.preventDefault();
+  list.open=false;
+  list.querySelector('summary').focus({preventScroll:true});
+});
