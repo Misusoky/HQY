@@ -59,6 +59,8 @@ test('专用任务重试保留原请求，收尾只带一份分段协议', () =>
   const parts = vm.runInContext('SCENE_PARTS_RULES', context);
   assert.equal(settle.split(parts).length, 2);
   assert.ok(settle.includes(vm.runInContext('SCENE_SETTLE_RULES', context)));
+  assert.match(settle,/不开新事件、不续演对白、不提供选项/);
+  assert.doesNotMatch(settle,/先演绎本旬养成|有剧情时给两项|旬首请求到达时/);
 });
 
 function palaceFixture() {

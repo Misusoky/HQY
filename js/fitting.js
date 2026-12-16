@@ -5,7 +5,7 @@ const Fitting=(()=>{
   const url=id=>'assets/appearance/'+id+'.webp'+(id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  let owner,worn,draft,part,inspected=null;
+  let owner,worn,draft,part,inspected=null,swatchObserver=null;
   function canWear(s,id){
     return Wardrobe.byId.has(id)&&(location.hostname==='dev.hongqiangyin-preview.pages.dev'||Wardrobe.owned(s).has(id));
   }
@@ -25,6 +25,7 @@ const Fitting=(()=>{
   }
   function close(){
     owner=null;
+    swatchObserver?.disconnect();
     const modal=find('.restmodal');
     modal.classList.remove('on');
     Promise.allSettled(modal.getAnimations().map(a=>a.finished)).then(()=>panel.close());
@@ -35,9 +36,21 @@ const Fitting=(()=>{
     part=key;
     panel.querySelectorAll('nav button:enabled').forEach((btn,i)=>btn.setAttribute('aria-pressed',Object.keys(groups)[i]===key));
     find('#fitItems').setAttribute('aria-label',labels[key]);
-    find('#fitItems').innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
-      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" style="background-image:url('${url(id)}')"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
-    find('#fitItems').scrollTo(0,0);
+    const list=find('#fitItems');
+    list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
+      `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" data-garment="${id}"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
+    list.scrollTo(0,0);
+    swatchObserver?.disconnect();
+    const swatches=list.querySelectorAll('.fit-swatch');
+    const paint=swatch=>{swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`};
+    if(typeof IntersectionObserver==='function'){
+      swatchObserver=new IntersectionObserver((entries,observer)=>{
+        for(const entry of entries)if(entry.isIntersecting){
+          paint(entry.target);observer.unobserve(entry.target);
+        }
+      },{root:list,rootMargin:'48px'});
+      swatches.forEach(swatch=>swatchObserver.observe(swatch));
+    }else swatches.forEach(paint);
     render();
     reveal();
   }

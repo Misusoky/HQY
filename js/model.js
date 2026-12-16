@@ -41,6 +41,7 @@ function emperorPersonaText(s){
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   const out=Object.assign({},s);
+  delete out.royalFearDefaultV1;delete out.courtRankChoice; // 迁移标记和选名索引留在本地；位号已在主控称谓中
   delete out.dressLayers; // 穿搭只保存在本地对局
   delete out.feastOffice;
   if(s.feastOffice&&s===state)out.掌宴=feastBrief();
@@ -437,11 +438,12 @@ function buildMessages(userMsg,opts){
 let _settleSystem=null;
 function buildSettleSystem(){
   if(_settleSystem==null){
-    _settleSystem=PROMPT_TEMPLATE
-      .replace('{{世界书全文：02-世界书.md}}','（本场只做收尾结算，世界书从略：位份、月俸、关系与数值口径以「当前存档」与下文规则为准，不得另立新规）')
-      .replace('{{叙事文风全文：03-叙事文风.md}}',STYLE_GUIDE)
-      .replace('{{当前存档 JSON：04-当前存档-v36.json 或玩家当前档}}','（见本提示词末尾「当前存档」段）')
-      +'\n\n'+NPC_MODULE+'\n\n'+ENERGY_MODULE+'\n\n'+PLOTS_MODULE+'\n\n'+EMPEROR_MODULE+'\n\n'+FACTION_MODULE
+    _settleSystem=[
+      '你是《红墙引》的主持人。这一轮只收尾，不推进时间、不开新事件、不续演对白、不提供选项。只输出一个完整 JSON 对象。当前存档和本场原话是事实依据；按人物身份、性情、交情和知情范围结算，私话不外传。叙述用第二人称，只写主控已经见闻的事。',
+      '输出 {"narrative":"","hasEvent":false,"scene":{"state":"resolve"},"changes":[],"statePatch":{}}。只有主控亲见或听到的新消息才写 haremNews 或 dossier；不替玩家答应、不复述正文。记录明确未办完的约定，不把尚未履行当作办结。',
+      'statePatch 只写本轮已经发生的变动，路径用点号；勿重复记此前游戏已扣的精力、份例或交易。物品进出用 inventory.add 的 name、count（支出为负）与简短 note；银两逐笔对账。普通变化有实据才写，失败、拒绝、失物照实。气血不得高于根基；无实际调理不改根基。晋降等由前端裁定，不凭想象写入。',
+      STYLE_GUIDE
+    ].join('\n\n')      +'\n\n'+NPC_MODULE+'\n\n'+ENERGY_MODULE+'\n\n'+PLOTS_MODULE+'\n\n'+EMPEROR_MODULE+'\n\n'+FACTION_MODULE
       +'\n\n'+SCENE_SETTLE_RULES+'\n\n'+SCENE_PARTS_RULES+'\n\n'+SKILL_MODULE+'\n\n'+PRESENCE_MODULE+'\n\n'+LENGTH_MODULE+'\n\n'+SECRETS_MODULE+'\n\n'+TERSE_MODULE;
   }
   return _settleSystem+(sceneCtx&&sceneCtx.chamber?'\n\n'+CHAMBER_MODULE:''); // 侍寝夜话只收场：补一条夜话口径

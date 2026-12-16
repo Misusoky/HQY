@@ -896,10 +896,6 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 /* 引线：锚点与签之间的装裱细线 */
 :is(#hotspots,.map-bg) .hs>i::after{content:'';position:absolute;left:50%;top:100%;width:1px;height:7px;transform:translateX(-.5px);background:linear-gradient(180deg,#a63a2e,rgba(198,164,102,.9));opacity:.85}
 :is(#hotspots,.map-bg) .hs.hs-up>i::after{top:auto;bottom:100%;background:linear-gradient(0deg,#a63a2e,rgba(198,164,102,.9))}
-@media (prefers-reduced-motion:no-preference){
-  :is(#hotspots,.map-bg) .hs>i{animation:hsBreathe 3.2s ease-in-out infinite}
-  @keyframes hsBreathe{0%,100%{box-shadow:0 0 0 2.5px rgba(247,240,221,.5),0 0 0 4px #a63a2e,0 1px 4px rgba(40,30,20,.35)}50%{box-shadow:0 0 0 3.5px rgba(247,240,221,.35),0 0 0 5px rgba(166,58,46,.65),0 1px 4px rgba(40,30,20,.35)}}
-}
 /* 绢签标签（按钮本体）：绢底＋外墨线＋金细线内框＋金角线；住处与宫城图共用 */
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge){position:relative;display:inline-flex;align-items:center;min-height:36px;padding:8px 16px 9px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);font-size:14px;font-weight:600;letter-spacing:.18em;text-indent:.18em;line-height:1;color:#33302A;white-space:nowrap;text-shadow:0 1px 0 rgba(250,246,234,.6);box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24)}
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge)::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid rgba(176,141,74,.55);border-radius:1px;background:linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/1.5px 9px;background-repeat:no-repeat}
@@ -907,7 +903,6 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 :is(#hotspots,.map-bg) .hs:active>span:not(.hs-badge)::before{border-color:rgba(166,58,46,.6)}
 /* 份例红点：朱砂小点，坐在绢签右上角 */
 #hotspots .hs>span .hs-dot{position:absolute;top:-4px;right:-4px;width:9px;height:9px;border-radius:50%;background:#a63a2e;box-shadow:0 0 0 2px rgba(247,240,221,.92)}
-@media (prefers-reduced-motion:no-preference){#hotspots .hs>span .hs-dot{animation:hsDotPulse 1.7s ease-in-out infinite}@keyframes hsDotPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.74);opacity:.62}}}
 #screen-main .tabbar{position:absolute;top:auto;left:0;right:0;bottom:0}
 /* 底部胶囊按钮（弹窗/旬末用） */
 /* 才艺修习面板（v2 圆角卡片网格） */
@@ -1730,9 +1725,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .butterfly-points{text-align:right;margin-top:4px}
 @media(prefers-reduced-motion:no-preference){
   #hsButterfly[data-flying] .bf-wing{animation:butterfly-flutter .22s ease-in-out infinite alternate}
-  #hsButterfly:not([data-flying]) .bf-wing{animation:butterfly-perch 3.8s ease-in-out infinite}
   @keyframes butterfly-flutter{from{transform:scaleX(.23)}to{transform:scaleX(1)}}
-  @keyframes butterfly-perch{0%,86%,100%{transform:scaleX(1)}92%{transform:scaleX(.72)}}
 }
 
 /* 蝶笺不是旬首弹窗，只在蝶停留处留一点朱印。 */

@@ -24,7 +24,7 @@ test('出门保留原交互，只下调门字；京城不显示白色头行，�
   assert.equal(city.match(/Game\.cityGo\('回宫'\)/g)?.length,1);
   assert.match(city,/<div class="city-map-art" aria-hidden="true"><\/div>/);
   assert.match(css,/\.city-bg::before\{[^}]*93\.125%[^}]*citymap-south\.webp[^}]*pointer-events:none/);
-  assert.match(sw,/\.\/assets\/ui\/citymap-south\.webp/);
+  assert.doesNotMatch(sw,/\.\/assets\/ui\/citymap-south\.webp/); // 京城图只在打开时下载
   const font=css.match(/assets\/fonts\/map-brush-labels\.ttf\?v=\d+/)?.[0];
   assert.ok(font&&sw.includes('./'+font));
 });

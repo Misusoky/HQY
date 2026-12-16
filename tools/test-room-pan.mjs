@@ -48,7 +48,7 @@ test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭�
     assert.ok(spots[2].x>=900*.47&&spots[2].x<=900*.57);
     assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[3].x);
     assert.ok(spots[2].y>spots[1].y+100);
-    if(room==='xuanlu')assert.ok(source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')")));
+    if(room==='xuanlu')assert.ok(!source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')"))); // 换房时按需下载
   }
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
