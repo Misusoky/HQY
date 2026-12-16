@@ -439,3 +439,64 @@ test('南枝先收粉蒸鸭后收酸梅凉糕：基础好感已用掉，合口�
   assert.equal(run("npcTasteFoodMatches({kind:'食物',tasteTags:['甜口']},'酸甜')"),false);
   assert.equal(run("npcTasteFoodMatches({cook:true,dark:true,traits:['酸甜']},'甜口')"),false);
 });
+
+test('柳姑姑先推辞两轮，再接过食盒说「老奴就领了」，漏报也只扣一份',async()=>{
+  const {reply,run}=fixture();
+  run(`original.name='笋尖糟鹅';original.count=2;original.crafted=false;original.cook=true;
+    original.tasteTags=[npcTasteOf(state,'谢美人').values.food];
+    state.npcs.谢美人.realName='柳姑姑';`);
+  const reaction=text=>({scene:{state:'ongoing',who:'谢美人',parts:[{type:'say',who:'谢美人',text}]}});
+  await reply({...reaction('小主客气，老奴不敢收。'),itemOutcome:'gift_retained',giftOfferOpen:false},
+    "Game.giftItem(0,'这份笋尖糟鹅是赏给姑姑的。')");
+  assert.equal(run('sceneCtx.pendingGift.item===original&&original.count===2'),true);
+  await reply({...reaction('这怎么好意思，老奴实在不敢收。'),giftFollowup:{status:'refused',quote:'老奴实在不敢收。'}},
+    "Game.sceneRound('不过一份吃食，姑姑不用推。')");
+  assert.equal(run('sceneCtx.pendingGift.item===original&&original.count===2'),true);
+  const received='（柳姑姑看他一眼，这才伸手把食盒接过去，掀开一角嗅了嗅）既这么说，老奴就领了。小主往后有什么差事，只管吩咐，老奴嘴严，手也稳。';
+  await reply(reaction(received),"Game.sceneRound('姑姑说得对，重油重盐确实不惯。那这笋尖糟鹅正合您口味。')");
+  assert.equal(run('sceneCtx.pendingGift===null&&original.count===1'),true);
+  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.match(run('messages.at(-1)'),/赠礼 · 收下「笋尖糟鹅」/);
+  await reply(reaction(received),"Game.sceneRound('姑姑且用着。')");
+  assert.equal(run('original.count'),1);
+  assert.equal(run('sceneCtx.gifts.length'),1);
+});
+
+test('普通续话没回报时，不把旁人代答、反问、暂看或接别的物件认作收礼',async()=>{
+  for(const [who,text,choice] of [
+    ['王贵妃','这幅字，我收下了。','这幅字你就收着吧。'],
+    ['谢美人','娘娘是要我收下了？','这幅字你就收着吧。'],
+    ['谢美人','若娘娘准了，我就收下了。','这幅字你就收着吧。'],
+    ['谢美人','（她把字接过去，看了一眼）这字写得好。','这幅字你先看看。'],
+    ['谢美人','这盒我收下了。','另一件是给你的绿豆糕，《楷书·雪夜》先等等。'],
+  ]){
+    const {reply,run}=fixture();
+    run("state.inventory.push({name:'绿豆糕',count:1,cook:true})");
+    await reply(open,"Game.giftItem(0,'这幅字给你。')");
+    await reply({scene:{state:'ongoing',who:'谢美人',parts:[{type:'say',who,text}]}},
+      'Game.sceneRound('+JSON.stringify(choice)+')');
+    assert.equal(run('original.count'),1,text);
+    assert.equal(run('sceneCtx.gifts?.length||0'),0,text);
+  }
+});
+
+test('明确撤礼不用靠回包，之后也不误扣',async()=>{
+  const {reply,run}=fixture();
+  await reply(open,"Game.giftItem(0,'这幅字给你。')");
+  await reply({scene:{state:'ongoing',who:'谢美人',parts:[{type:'say',who:'谢美人',text:'我收下了。'}]}},
+    "Game.sceneRound('（我把这幅字收回）这份先不送了。')");
+  assert.equal(run('sceneCtx.pendingGift===null&&original.count===1'),true);
+});
+
+test('结束对话才显示收下，也结算已选礼；最后一句告辞不影响扣件',async()=>{
+  const {reply,run}=fixture();
+  run(`original.name='笋尖糟鹅';original.crafted=false;original.cook=true;
+    Game.recordSceneActivity=()=>{};finalize=()=>{};`);
+  await reply(open,"Game.giftItem(0,'这份给你。')");
+  run(`sceneCtx.lines.push({who:'me',text:'笋尖糟鹅也合你的口味。'},{who:'me',text:'（结束对话）'});`);
+  await reply({scene:{state:'resolve',who:'谢美人',parts:[{type:'say',who:'谢美人',
+    text:'（她伸手把食盒接过去）既这么说，老奴就领了。'}]}},
+  "Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
+  assert.equal(run('state.inventory.length===1&&state.inventory[0]===sameTitle'),true);
+  assert.match(run('messages.join(" ")'),/赠礼 · 收下「笋尖糟鹅」/);
+});
