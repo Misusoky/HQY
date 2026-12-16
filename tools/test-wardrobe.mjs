@@ -5,9 +5,9 @@ import vm from 'node:vm';
 const context=vm.createContext({});
 vm.runInContext(readFileSync('js/wardrobe.js','utf8'),context);
 const w=vm.runInContext('Wardrobe',context);
-test('衣橱 46 件都有规定的三标签，不共用配方，短评不超过 20 字',()=>{
+test('衣橱 70 件都有规定的三标签，不共用配方，短评不超过 20 字',()=>{
  const keys=new Set();
- assert.equal(w.catalog.length,46);
+ assert.equal(w.catalog.length,70);
  for(const g of w.catalog){
   assert.ok(w.colors.includes(g.color)&&w.fabrics.includes(g.fabric)&&w.styles.includes(g.style),g.id);
   assert.ok(g.description.length>0&&Array.from(g.description).length<=20,g.id);
@@ -41,7 +41,7 @@ test('月份例衣料只带颜色质地且对应未解锁款；已有衣料名�
 });
 
 test('已接入内测的新衣各归全身、上装、下装；原存档解锁不受影响',()=>{
-  for(const [id,part] of [['wardrobe-033','full'],['wardrobe-034','top'],['wardrobe-036','skirt'],['wardrobe-035','full'],['wardrobe-037','top'],['wardrobe-041','skirt'],['wardrobe-038','full'],['wardrobe-039','full'],['wardrobe-040','top'],['wardrobe-044','skirt'],['wardrobe-042','full'],['wardrobe-043','top'],['wardrobe-045','top'],['wardrobe-046','full'],['wardrobe-001','top'],['wardrobe-002','skirt'],['wardrobe-003','full'],['wardrobe-047','full']]){
+  for(const [id,part] of [['wardrobe-033','full'],['wardrobe-034','top'],['wardrobe-036','skirt'],['wardrobe-035','full'],['wardrobe-037','top'],['wardrobe-041','skirt'],['wardrobe-038','full'],['wardrobe-039','full'],['wardrobe-040','top'],['wardrobe-044','skirt'],['wardrobe-042','full'],['wardrobe-043','top'],['wardrobe-045','top'],['wardrobe-046','full'],['wardrobe-001','top'],['wardrobe-002','skirt'],['wardrobe-003','full'],['wardrobe-047','full'],['wardrobe-004','full'],['wardrobe-005','top'],['wardrobe-006','full'],['wardrobe-007','top'],['wardrobe-008','skirt'],['wardrobe-009','full'],['wardrobe-010','full'],['wardrobe-011','top'],['wardrobe-012','top'],['wardrobe-013','skirt'],['wardrobe-016','full'],['wardrobe-017','top'],['wardrobe-018','full'],['wardrobe-019','top'],['wardrobe-020','skirt'],['wardrobe-021','full'],['wardrobe-022','top'],['wardrobe-023','skirt'],['wardrobe-024','full'],['wardrobe-025','top'],['wardrobe-026','full'],['wardrobe-027','full'],['wardrobe-028','top'],['wardrobe-029','skirt']]){
     assert.equal(w.byId.get(id)?.part,part);
     const img=readFileSync('assets/appearance/'+id+'.webp');
     assert.equal(img.toString('ascii',8,12),'WEBP');
