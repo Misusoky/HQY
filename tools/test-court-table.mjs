@@ -122,3 +122,36 @@ test('上一版自定义最高阶按当时所见首名恢复，默认和亲档�
   assert.equal(original('state.protagonist.rankEpithet'),'宁');
   assert.equal(original('state.topGrant'),undefined);
 });
+
+test('从三品等普通同阶位号由玩家选择，保留品级、称呼、册命和存档',()=>{
+  const run=topFixture(['皇后','元妃'],2);
+  run(`state.protagonist.rank='正四品贵嫔';state.rankProg.merit=0;
+    state.courtTable.从三品={names:['昭仪','昭容','昭媛'],cap:9};`);
+  assert.equal(run('promotionResult(rankLadder(state))'),'昭仪');
+  assert.equal(run("applyPatch({'protagonist.rank':'昭容',courtRankChoice:{grade:'从三品',name:'昭容'}});state.protagonist.rank"),'正四品贵嫔');
+  assert.equal(run("Game.seekPromotion();Game._topPick.names.join('/')"),'昭仪/昭容/昭媛');
+  assert.match(run("$('#promoteTitle').textContent"),/从三品/);
+  assert.equal(run('Game.closePromotion();state.protagonist.rank'),'正四品贵嫔');
+  run("Game.seekPromotion();Game.chooseTopTitle(1)");
+  assert.equal(run('state.protagonist.rank'),'从三品昭仪');
+  assert.equal(run("courtCount(state,'从三品')"),1);
+  assert.equal(run('courtLabel(state.protagonist.rank)'),'从三品昭容');
+  assert.equal(run('sceneAddress("皇帝").title'),'宁昭容');
+  assert.match(run("$('#promoteBody').innerHTML"),/从三品昭容/);
+  assert.match(run('UI.rankTableHtml()'),/昭仪、昭容、昭媛 · 当前：昭容/);
+  run("state=readSave(JSON.parse(JSON.stringify({format:'hqy-court-2',courtSave:{state}}))).state");
+  assert.equal(run('courtLabel(state.protagonist.rank)'),'从三品昭容');
+  run("applyPatch({'courtRankChoice.name':'昭媛','protagonist.rank':'昭媛'})");
+  assert.equal(run('courtLabel(state.protagonist.rank)'),'从三品昭容');
+  run("applyPatch({'protagonist.rank':'贵嫔'})");
+  assert.equal(run('state.courtRankChoice'),undefined);
+});
+
+test('并列位号弹出后席位被占，不能凭旧列表越过人数限制',()=>{
+  const run=topFixture(['皇后','元妃'],2);
+  run(`state.protagonist.rank='正四品贵嫔';state.rankProg.merit=0;
+    state.courtTable.从三品={names:['昭仪','昭容'],cap:1};Game.seekPromotion();
+    state.npcs.陆昭仪={rank:'从三品昭仪',health:'康健'};Game.chooseTopTitle(1);`);
+  assert.equal(run('state.protagonist.rank'),'正四品贵嫔');
+  assert.equal(run('state.courtRankChoice'),undefined);
+});

@@ -318,6 +318,7 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
 }
 function normalizeState(s){
   normalizeTopGrant(s);
+  normalizeCourtRankChoice(s);
   normalizeProtagonistRank(s);
   if(Object.hasOwn(s.protagonist||{},'familyBackstory')){
     const story=s.openingRoute?.id==='heqin'?'':normalizeFamilyBackstory(s.protagonist.familyBackstory);

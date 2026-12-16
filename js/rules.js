@@ -1428,6 +1428,17 @@ function courtTopOptions(s){
   if(!row||!courtVacant(s,TOP_PEER))return [];
   return row.names.filter(name=>name!=='皇后'||!occupyingQueen(s));
 }
+function courtPromotionOptions(s,target){
+  if(!s?.courtTable||!target)return [];
+  return target===TOP_PEER?courtTopOptions(s):courtVacant(s,target)?s.courtTable[RANK_GRADE[target]]?.names||[]:[];
+}
+function courtChosenRankName(s,grade=RANK_GRADE[rankTitleOf(s?.protagonist?.rank)]){
+  const pick=s?.courtRankChoice;
+  return pick&&pick.grade===grade&&grade!=='正一品'&&s?.courtTable?.[grade]?.names.includes(pick.name)?pick.name:'';
+}
+function normalizeCourtRankChoice(s){
+  if(s.courtRankChoice&&!courtChosenRankName(s))delete s.courtRankChoice;
+}
 function courtTopNote(s){
   if(!s?.courtTable)return '';
   if(s.protagonist.rank===TOP_PEER)return '主控现为正一品'+s.topGrant.name+'，仅授位号，未入主中宫，不得据此授予宫权或安排立后仪式。';
@@ -1488,8 +1499,8 @@ function courtLabel(rank,id='',s=state){
     const name=id?(s.npcs?.[id]?.topGrant?.name||(row.names.includes('皇后')?'皇后':row.names[0])):s.topGrant?.name||row.names[0];
     return String(rank).replace(t,name);
   }
-  // 主控沿用首名，NPC 按稳定索引分配异称。同阶共享一个内部位号。
-  const label=row.names[id?hashStr(id)%row.names.length:0];
+  // 主控用册命时所选位号，NPC 的异称仍按人物索引取。
+  const label=id?row.names[hashStr(id)%row.names.length]:courtChosenRankName(s,RANK_GRADE[t])||row.names[0];
   return String(rank).replace(t,label);
 }
 function courtAliasGrade(s,rank){
@@ -1509,6 +1520,7 @@ function validateCourtSave(s){
   if(!s||!Object.hasOwn(s,'courtTable'))return;
   validateCourtTable(s.courtTable);
   normalizeTopGrant(s);
+  normalizeCourtRankChoice(s);
   for(const g of COURT_GRADES)if(courtCount(s,g)>s.courtTable[g].cap)throw Error(g+'人数超出名额');
 }
 function openingSeats(table,rank){

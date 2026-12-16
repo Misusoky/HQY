@@ -2129,9 +2129,10 @@ const UI={
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
     if(state.courtTable){
+      const selected=state.topGrant?.name||courtChosenRankName(state);
       const rows=[...COURT_GRADES,'从九品'].map(grade=>{
         const row=state.courtTable[grade],mine=RANK_GRADE[current]===grade;
-        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前'+(state.topGrant?'：'+esc(state.topGrant.name):''):''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
+        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前'+(selected?'：'+esc(selected):''):''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
       }).join('');
       return `<button class="backbtn" onclick="UI.sheetBack()">‹ 返回位份</button><div class="sheet-note">在位人数／共用名额 · 含未相识者</div><div class="rank-table">${rows}</div>`;
     }

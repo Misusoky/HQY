@@ -572,7 +572,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       continue;
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(topGrant|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
+    if(/^(topGrant|courtRankChoice|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
     if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
@@ -638,7 +638,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(k==='rankBreakNote')continue;
     if(/^courtTable(?:\.|$)/.test(k))continue;
     if(k==='rankBlock'){if(typeof v==='string'&&v.trim())rankProgOf(state).block=v.trim().slice(0,80);continue}
-    let promotionWindow=null,grant=null;
+    let promotionWindow=null,grant=null,rankChoice=null;
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
       const cur=String((state.protagonist||{}).rank||'');
       if(v===TOP_PEER||v==='正一品')continue; // 纯品级不能作为模型拟授的位号
@@ -668,7 +668,13 @@ function applyPatch(patch,castSet,chosenTitle=null){
           const crown=chosenTitle==='皇后';
           grant={name:chosenTitle,office:crown?'中宫':''};
           v=crown?rankWithGrade('皇后'):TOP_PEER;
-        }else v=rankWithGrade(!state.courtTable&&RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
+        }else{
+          const names=courtPromotionOptions(state,target);
+          // 多个并列位号只认玩家在册命窗的选择，不让对话先替玩家落账。
+          if((names.length>1||chosenTitle!==null)&&!names.includes(chosenTitle))continue;
+          if(chosenTitle!==null)rankChoice={grade:RANK_GRADE[target],name:chosenTitle};
+          v=rankWithGrade(!state.courtTable&&RANK_GRADE[requested]===RANK_GRADE[target]?requested:target);
+        }
       }
     }
     if(k==='protagonist.rank'&&!courtVacant(state,rankTitleOf(v)))continue;
@@ -697,6 +703,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       if(grant)state.topGrant=grant;
       else delete state.topGrant;
       if(v===rankBefore)continue;
+      if(rankChoice)state.courtRankChoice=rankChoice;else delete state.courtRankChoice;
       majors.push('位份变动');
       if(state.protagonist)state.protagonist.salary=`每月${monthlySalaryFor(v)}两，月初份例领取`;
       rankChanged=true;
@@ -3535,7 +3542,8 @@ const Game={
     const name=pick.names[index];
     if(!name||!$('#promoteModal').classList.contains('on'))return;
     const L=rankLadder(state);
-    if(!L.canPush||promotionResult(L)!==TOP_PEER||!L.choices.includes(name)){
+    const target=promotionResult(L);
+    if(!L.canPush||target!==pick.target||!courtPromotionOptions(state,target).includes(name)){
       this.closePromotion();toast('席位或条件已有变化，请重新查看位份');return;
     }
     this._topPick=null;
@@ -3550,18 +3558,19 @@ const Game={
     const before=String(state.protagonist.rank||'');
     const target=promotionResult(L);
     if(!target)return;
-    if(target===TOP_PEER&&chosenTitle===null){
-      this._topPick={save:state,turn:state.turn,before,names:L.choices};
-      $('#promoteTitle').textContent='正一品 · 选定位号';
-      $('#promoteBody').innerHTML='<p>各名共用正一品席位。点选即授位，本次不能重选。</p>'+
-        (L.queenOccupied?'<p>中宫在位，此次只授位号。</p>':'')+
-        L.choices.map((name,i)=>`<button class="itemrow" onclick="Game.chooseTopTitle(${i})"><span>${esc(name)}</span><span class="cnt">${name==='皇后'?'册立中宫':'只授位号'}</span></button>`).join('');
+    const names=courtPromotionOptions(state,target),grade=RANK_GRADE[target];
+    if(chosenTitle===null&&(target===TOP_PEER||names.length>1)){
+      this._topPick={save:state,turn:state.turn,before,target,names:[...names]};
+      $('#promoteTitle').textContent=grade+' · 选定位号';
+      $('#promoteBody').innerHTML='<p>各名共用'+grade+'席位。点选即授位，本次不能重选。</p>'+
+        (target===TOP_PEER&&L.queenOccupied?'<p>中宫在位，此次只授位号。</p>':'')+
+        names.map((name,i)=>`<button type="button" class="itemrow" onclick="Game.chooseTopTitle(${i})"><span>${esc(name)}</span><span class="cnt">${name==='皇后'?'册立中宫':target===TOP_PEER?'只授位号':''}</span></button>`).join('');
       $('#promoteBody').scrollTop=0;
       $('#promoteModal .rm-ops button').textContent='稍后再选';
       $('#promoteModal').classList.add('on');
       return true;
     }
-    if(chosenTitle!==null&&(target!==TOP_PEER||!L.choices.includes(chosenTitle)))return;
+    if(chosenTitle!==null&&!names.includes(chosenTitle))return;
     applyPatch({'protagonist.rank':target===TOP_PEER?chosenTitle:target,rankPush:true},null,chosenTitle);
     const after=String(state.protagonist.rank||'');
     if(rankScoreOf(after)<=rankScoreOf(before)){toast(rankBlockText(rankLadder(state))||'晋位未准');return}
