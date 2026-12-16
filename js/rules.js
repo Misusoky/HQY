@@ -2639,13 +2639,22 @@ function factionRelMix(f){ // 派系对主控的关系值：首领六成、相�
   return Math.max(-100,Math.min(100,Math.round(base-hit)));
 }
 const FACTION_DISSOLVE_BELOW=50;
+function isRoyalFearNpc(n,id=''){
+  return !!n&&[n.rank,id,n.name].some(label=>{
+    const title=String(label||'').trim();
+    return EMPEROR_ID_RE.test(title)||/^(?:皇)?太后(?:娘娘|[\p{Script=Han}]{1,3}氏)?$/u.test(title);
+  });
+}
+function legacyNpcFearDefault(n,id){
+  const rank=rankScoreOf(n.rank||n.name||id);
+  // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
+  return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
+}
 function npcFearOf(n,id=''){
   if(!n)return 0;
   const stored=n.fear;
   if(stored!==null&&stored!==undefined&&stored!==''&&Number.isFinite(Number(stored)))return clamp01_100(Number(stored));
-  const rank=rankScoreOf(n.rank||n.name||id);
-  // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
-  return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
+  return isRoyalFearNpc(n,id)?100:legacyNpcFearDefault(n,id);
 }
 function factionNpcKey(s,name){
   if(!name)return '';
