@@ -17,6 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=204">
+<link rel="stylesheet" href="css/fit-seams.css?v=207">
 <link rel="stylesheet" href="css/dance-practice.css?v=173">
 <link rel="stylesheet" href="css/garden-apothecary.css?v=177">
 <link rel="stylesheet" href="css/dev-numbers.css?v=172">
@@ -260,7 +261,7 @@
       <header><button onclick="Fitting.close()">返回</button><h2 id="fitTitle">外观</h2><span id="fitState" aria-live="polite"></span></header>
       <div class="fit-stage" role="img">
         <img alt=""><img alt=""><img alt="">
-      </div>
+      <canvas width="1024" height="1536" aria-hidden="true" hidden></canvas></div>
       <section class="fit-rack">
         <nav><button onclick="Fitting.tab('top')">上装</button><button onclick="Fitting.tab('skirt')">下装</button><button onclick="Fitting.tab('full')">全身</button><button disabled>发型<small>暂未开放</small></button><button disabled>妆容<small>暂未开放</small></button></nav>
         <div id="fitItems" role="group"></div>
@@ -645,7 +646,8 @@
 <script src="js/model.js?v=204"></script>
 <script src="js/ui.js?v=203"></script>
 <script src="js/dev-numbers.js?v=206"></script>
-<script src="js/fitting.js?v=204"></script>
+<script src="js/fit-seams.js?v=207"></script>
+<script src="js/fitting.js?v=207"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>

@@ -11,7 +11,7 @@ const Fitting=(()=>{
   }
   function open(){
     if(!state||panel.open)return;
-    owner=state;
+    owner=state;stageKey='';
     const saved=state.dressLayers || {};
     const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
     worn={top:valid('top','haitang'),skirt:valid('skirt','brocade'),full:valid('full',null)};
@@ -24,7 +24,7 @@ const Fitting=(()=>{
     modal.classList.add('on');
   }
   function close(){
-    owner=null;
+    owner=null;stageRequest++;
     swatchObserver?.disconnect();
     const modal=find('.restmodal');
     modal.classList.remove('on');
@@ -57,6 +57,29 @@ const Fitting=(()=>{
   function reveal(){
     if(panel.open)find('#fitItems [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
+  let stageKey='',stageRequest=0;
+  function preview(stage,layers){
+    const key=layers.join('|');
+    if(key===stageKey)return;
+    stageKey=key;
+    const token=++stageRequest,canvas=stage.querySelector('canvas');
+    if(!canvas)return;
+    const pics=[...stage.querySelectorAll('img')];
+    canvas.hidden=true;
+    pics.forEach(img=>img.style.visibility='');
+    const ready=pics.map((img,i)=>{
+      if(!layers[i])return Promise.resolve(null);
+      if(img.complete&&img.naturalWidth)return Promise.resolve(img);
+      return img.decode().then(()=>img);
+    });
+    Promise.all(ready).then(([bottom,top,portrait])=>{
+      if(!owner||token!==stageRequest)return;
+      const single=!layers[1];
+      if(!FitSeams.paint(canvas,{portrait,top,skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]}))return;
+      canvas.hidden=false;
+      pics.forEach(img=>img.style.visibility='hidden');
+    }).catch(()=>{if(token===stageRequest)stageKey=''});
+  }
   function render(){
     const changed=draft.full!==worn.full||draft.top!==worn.top||draft.skirt!==worn.skirt;
     const stage=find('.fit-stage');
@@ -68,6 +91,7 @@ const Fitting=(()=>{
       if(!id){img.removeAttribute('src');return}
       if(img.getAttribute('src')!==url(id))img.src=url(id);
     });
+    preview(stage,layers);
     find('#fitState').textContent=changed?'试穿中':'已穿着';
     panel.querySelectorAll('footer button').forEach(btn=>btn.disabled=!changed);
     panel.querySelectorAll('#fitItems button').forEach(btn=>{
