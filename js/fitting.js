@@ -75,7 +75,7 @@ const Fitting=(()=>{
     Promise.all(ready).then(([bottom,top,portrait])=>{
       if(!owner||token!==stageRequest)return;
       const single=!layers[1];
-      if(!FitSeams.paint(canvas,{portrait,top,skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]}))return;
+      if(!FitSeams.paint(canvas,{portrait,top,skirtId:layers[0],skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]}))return;
       canvas.hidden=false;
       pics.forEach(img=>img.style.visibility='hidden');
     }).catch(()=>{if(token===stageRequest)stageKey=''});

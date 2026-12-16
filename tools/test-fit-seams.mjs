@@ -8,26 +8,43 @@ const fake={
   save(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},closePath(){},clip(){},restore(){}
 };
 const canvas={getContext:()=>fake};
-test('裙腰渐收，越往下越放开，在裙脚和鞋的位置完全恢复',()=>{
-  let last=0;
-  for(let y=0;y<1536;y++){const a=fit.skirtWidth(y);assert.ok(a>=last&&a<=1);last=a}
-  assert.equal(fit.skirtWidth(760),.85);
-  assert.equal(fit.skirtWidth(1330),1);
+test('按上下装分别收腰，裙脚和鞋的位置完全恢复',()=>{
+  for(const skirt of ['032','020','shuangting-skirt','brocade']){
+    for(const top of ['guiyue','014','005','001']){
+      let last=0;
+      for(let y=570;y<1536;y++){
+        const a=fit.skirtWidth(y,skirt,top);
+        assert.ok(a>=last&&a<=1);
+        last=a;
+      }
+      assert.equal(fit.skirtWidth(1330,skirt,top),1);
+    }
+  }
+  assert.ok(fit.skirtWidth(760,'032','guiyue')<fit.skirtWidth(760,'020','guiyue'));
+  assert.ok(fit.skirtWidth(760,'032','guiyue')<fit.skirtWidth(760,'032','001'));
   assert.equal(fit.shoulderWidth('wardrobe-045',470),1);
-  assert.equal(fit.shoulderWidth('wardrobe-014',753)>.99,true);
+  assert.ok(fit.shoulderWidth('wardrobe-014',753)<.85);
+  assert.equal(fit.shoulderWidth('wardrobe-014',285),1);
 });
-test('整衣只补指定领口，先衣再接缝，最后叠原头像',()=>{
-  assert.equal(fit.paint(canvas,{id:'wardrobe-018',full:'gown',portrait:'head'}),true);
-  assert.deepEqual(fake.calls.map(r=>r[0]),['gown','head','head']);
-  assert.deepEqual(fake.calls.at(-1),['head',0,0,1024,1536]);
-  assert.equal(fit.paint(canvas,{id:'chunjian',full:'gown',portrait:'head'}),true);
-  assert.deepEqual(fake.calls.map(r=>r[0]),['gown','head']);
+test('整衣保留原头像至下颌，不把下颌线复制到衣领',()=>{
+  for(const id of ['wardrobe-018','chunjian']){
+    assert.ok(fit.paint(canvas,{id,full:'gown',portrait:'head'}));
+    assert.deepEqual(fake.calls.at(-1),['head',0,0,1024,277,0,0,1024,277]);
+    assert.ok(fake.calls.some(r=>r[0]==='gown'&&r[2]===450&&r[6]===450));
+    const neck=fake.calls.slice(0,-1).filter(r=>r[0]==='head');
+    assert.ok(neck.length&&neck.every(r=>r[2]>=277&&r[2]+r[4]<=290));
+  }
 });
-test('混搭裙脚不偏移，衣摆始终在裙子前面，缺图不抹掉旧预览',()=>{
-  assert.equal(fit.paint(canvas,{id:'guiyue',top:'blouse',skirt:'skirt',portrait:'head'}),true);
-  assert.deepEqual(fake.calls.at(-3),['skirt',0,1330,1024,206,0,1330,1024,206]);
-  assert.deepEqual(fake.calls.at(-2),['blouse',0,0,1024,1536]);
-  const old=fake.calls;
-  assert.equal(fit.paint(canvas,{id:'guiyue',top:'blouse',portrait:'head'}),false);
-  assert.equal(fake.calls,old);
+test('绛花交领衫单独抬腰，衣摆压裙，缺图不抹掉旧预览',()=>{
+  for(const id of ['guiyue','wardrobe-005']){
+    assert.ok(fit.paint(canvas,{id,top:'blouse',skirt:'skirt',skirtId:'shuangting-skirt',portrait:'head'}));
+    const last=fake.calls.findLastIndex(r=>r[0]==='skirt');
+    assert.deepEqual(fake.calls[last],['skirt',0,1330,1024,206,0,1330,1024,206]);
+    assert.ok(fake.calls.findIndex(r=>r[0]==='blouse')>last);
+    const edge=fake.calls.find(r=>r[0]==='skirt'&&r[6]===620);
+    assert.equal(id==='wardrobe-005'?edge[2]>690:edge[2]===620,true);
+    const old=fake.calls;
+    assert.equal(fit.paint(canvas,{id,top:'blouse',portrait:'head'}),false);
+    assert.equal(fake.calls,old);
+  }
 });
