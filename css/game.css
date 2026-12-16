@@ -1905,9 +1905,15 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #screen-court .create-title{font-size:clamp(20px,5.6vw,28px);letter-spacing:.06em;line-height:44px}
 #screen-court .cr-varbtn{min-height:36px}
 #screen-court .cr-count{margin-left:auto}
-#courtPresets summary,#courtOriginPresets summary{cursor:pointer;color:var(--cinnabar);padding:12px 0;font-size:14px}
-#courtChips .cr-presets-k{display:none}
-#courtChips .cr-chip{min-height:36px}
+.court-preset-list{margin:6px 0 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--card)}
+.court-preset-list summary{cursor:pointer;color:var(--cinnabar);padding:11px 12px;min-height:44px;font-size:15px}
+.court-preset-list summary:focus-visible,.court-preset-list .cr-chip:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-2px}
+.court-preset-list .cr-chips{display:block}
+.court-preset-list .cr-chip{display:block;width:100%;min-height:44px;padding:8px 12px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;text-align:left;font-size:15px}
+.court-preset-list .cr-chip span{display:block;font-size:12px;color:var(--ink-soft);line-height:1.5}
+.court-preset-list .cr-chip.on,.court-preset-list .cr-chip:hover{background:rgba(166,58,46,.08)}
+#courtChips .cr-presets{margin:0}
+#courtChips .cr-presets-k,#courtChips .cr-note{display:none}
 .court-origin,.court-table{margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
 .court-origin h2{font:inherit;font-size:17px}
 .court-origin textarea{display:block;width:100%;min-height:94px;margin-top:5px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);font-family:inherit;font-size:16px;line-height:1.55;color:var(--ink);resize:vertical}

@@ -1234,8 +1234,8 @@ const Game={
       this.resetCourt();
       $('#courtFamilyStory').value='';
       this._randomFamilyDraft='';
-      $('#courtOriginPresets').open=false;
     }
+    $('#courtOriginPresets').open=false;
     $('#courtPresets').open=false;
     $('#courtError').textContent='';
     this.updateFamilyStoryCount();
@@ -1245,7 +1245,6 @@ const Game={
   applyFamilyStoryPreset(id){
     if(id!=='heqin')return;
     const field=$('#courtFamilyStory'),text=HEQIN_FAMILY_PRESET;
-    if(field.value.trim()&&field.value!==text&&!confirm('套用「和亲公主」会覆盖已写的身世，继续？'))return;
     field.value=text;
     this.updateFamilyStoryCount();
     $('#courtOriginPresets').open=false;
@@ -1441,14 +1440,18 @@ const Game={
     const choices=EMP_PRESETS.filter(p=>p.text!==cr.emperorPersona);
     this.applyEmpPreset(EMP_PRESETS.indexOf(wlPick(choices)),'crEmpPersona');
   },
-  applyEmpPreset(i,taId){ // 套用预设帝设：已有自撰内容时先确认覆盖
+  applyEmpPreset(i,taId){ // 开局直接填入；局内移性符仍确认覆盖
     const p=EMP_PRESETS[i],ta=$('#'+taId);if(!p||!ta)return;
     const cur=ta.value.trim();
-    if(cur&&cur!==p.text&&!confirm(`套用「${p.name}」会覆盖你已写的帝设，继续？`))return;
+    if(taId!=='crEmpPersona'&&cur&&cur!==p.text&&!confirm(`套用「${p.name}」会覆盖你已写的帝设，继续？`))return;
     ta.value=p.text;
-    if(taId==='crEmpPersona'){this.crSetEmpPersona(ta.value);$('#courtPresets').open=false}
-    else this.shiftEmpInput(ta);
-    syncEmpPresets(taId);
+    if(taId==='crEmpPersona'){
+      this.crSetEmpPersona(ta.value);
+      const list=$('#courtPresets');
+      const restoreFocus=list.contains(document.activeElement);
+      list.open=false;
+      if(restoreFocus)list.querySelector('summary').focus({preventScroll:true});
+    }else this.shiftEmpInput(ta);
     toast(`已套用「${p.name}」，可再自行删改`);
   },
   shiftEmpInput(ta){ // 移性符输入：同步字数与预设高亮

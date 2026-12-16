@@ -7,7 +7,7 @@ const src=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 function fixture(extra={}){
   const els=new Map(),visible=new Set(['#screen-start']);
   const get=id=>{
-    if(!els.has(id))els.set(id,{value:'',textContent:'',checked:false,focus(){},classList:{contains:()=>visible.has(id)},querySelector:()=>get(id+' button')});
+    if(!els.has(id))els.set(id,{value:'',textContent:'',checked:false,contains(){return false},focus(){},classList:{contains:()=>visible.has(id)},querySelector:()=>get(id+' button')});
     return els.get(id);
   };
   const c=vm.createContext({window:{addEventListener(){}},location:{search:''},navigator:{},console,
@@ -34,12 +34,24 @@ test('开新档直接题名，和亲只填自拟身世，返回保留已改文�
   run(`$('#courtFamilyStory').value+='临别时，我未赴兄长的约。';Game.updateFamilyStoryCount();
      $('#crEmpPersona').value='不喜华辞。';Game.crSetEmpPersona($('#crEmpPersona').value);
      $('#courtCustom').checked=true;$('#courtRows').innerHTML='自拟表';
-     confirm=()=>false;Game.applyFamilyStoryPreset('heqin');
      Game.backFromCourt();Game.openCourt();`);
   assert.match(get('#courtFamilyStory').value,/未赴兄长的约/);
   assert.equal(get('#crEmpPersona').value,'不喜华辞。');
   assert.equal(get('#courtRows').innerHTML,'自拟表');
   assert.equal(run('cr.name'),'沈知芷');
+});
+
+test('选帝设和特殊身世直接替换草稿，不确认；两张列表收起',()=>{
+  const {get,run}=fixture({confirm(){throw Error('不应弹出确认框')}});
+  run(`Game.openCreator();Game.openCourt();
+     $('#crEmpPersona').value='我写的帝设';
+     $('#courtFamilyStory').value='我写的身世';
+     $('#courtPresets').open=true;$('#courtOriginPresets').open=true;
+     Game.applyEmpPreset(0,'crEmpPersona');Game.applyFamilyStoryPreset('heqin');`);
+  assert.equal(get('#crEmpPersona').value,run('EMP_PRESETS[0].text'));
+  assert.equal(get('#courtFamilyStory').value,run('HEQIN_FAMILY_PRESET'));
+  assert.equal(get('#courtPresets').open,false);
+  assert.equal(get('#courtOriginPresets').open,false);
 });
 
 test('和亲预设只填身世，模型初封不创建独立路线，旧档照常加载',async()=>{

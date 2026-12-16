@@ -8855,7 +8855,7 @@ function renderCreator(){
 }
 function empPresetChips(taId){
   return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
-    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${escAttr(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}</button>`).join('')
+    EMP_PRESETS.map((p,i)=>`<button type="button" class="cr-chip emp-preset" data-i="${i}" title="${escAttr(p.desc)}" onclick="Game.applyEmpPreset(${i},'${taId}')">${esc(p.name)}${taId==='crEmpPersona'?`<span>${esc(p.desc)}</span>`:''}</button>`).join('')
   }</div><div class="cr-note" id="${taId}PresetNote">选一份帝设，可自行删改</div></div>`;
 }
 function syncEmpPresets(taId){ // 预设按钮高亮：文本与某段预设完全一致时点亮

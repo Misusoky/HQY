@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=185">
+<link rel="stylesheet" href="css/game.css?v=200">
 <link rel="stylesheet" href="css/dance-practice.css?v=173">
 <link rel="stylesheet" href="css/garden-apothecary.css?v=177">
 <link rel="stylesheet" href="css/dev-numbers.css?v=172">
@@ -44,7 +44,7 @@
         <label for="crEmpPersona">自拟帝设</label>
         <button class="cr-varbtn" onclick="Game.randomEmpPreset()">⟳ 随机预设</button>
       </div>
-      <details id="courtPresets">
+      <details id="courtPresets" class="court-preset-list">
         <summary>挑选预设</summary>
         <div id="courtChips"></div>
       </details>
@@ -76,9 +76,9 @@
     </div>
     <section class="court-origin" aria-labelledby="courtOriginTitle">
       <h2 id="courtOriginTitle">自定义家世</h2>
-      <details id="courtOriginPresets">
+      <details id="courtOriginPresets" class="court-preset-list">
         <summary>预设特殊身世</summary>
-        <button type="button" class="minibtn" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button>
+        <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button>
       </details>
       <div id="courtOriginCustom">
         <div class="cr-empbar">
@@ -638,7 +638,7 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=167"></script>
-<script src="js/rules.js?v=199"></script>
+<script src="js/rules.js?v=200"></script>
 <script src="js/wardrobe.js?v=198"></script>
 <script src="js/storage.js?v=184"></script>
 <script src="js/sfx.js"></script>
@@ -654,7 +654,7 @@
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=114"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=196"></script>
+<script src="js/butterfly.js?v=200"></script>
 <script src="js/butterfly-chronicle.js?v=184"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -662,6 +662,6 @@
 <script src="js/fan-scroll-ui.js?v=184"></script>
 <script src="js/arts-practice.js?v=155"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=199"></script>
+<script src="js/game.js?v=200"></script>
 </body>
 </html>
