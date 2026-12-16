@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-181';
+const VERSION = 'hqy-202';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -11,8 +11,8 @@ const ASSETS = [
   './assets/ui/haitang-folded-sprig.webp?v=86',
   ...['bag','book','fan','flower','knot','lantern','vessel'].map(mark=>'./assets/ui/menu-marks/'+mark+'.svg'),
   './js/content.js?v=93',
-  './js/rules.js?v=170',
-  './js/storage.js?v=148',
+  './js/rules.js?v=202',
+  './js/storage.js?v=202',
   './js/model.js?v=94',
   './js/sfx.js',
   './js/ui.js?v=171',
