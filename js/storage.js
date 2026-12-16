@@ -383,7 +383,9 @@ function normalizeState(s){
       n.spy.risk=Math.max(1,Math.min(95,Number(n.spy.risk)||6));
       n.spy.since=Math.max(0,Number(n.spy.since)||0);
     }else delete n.spy;
-    n.fear=npcFearOf(n,id); // 仅为未记载忌惮的旧人物建立稳定初值
+    // 只迁移旧版默认值；有其他已记数值的档案原样保留。
+    if(!s.royalFearDefaultV1&&isRoyalFearNpc(n,id)&&Number(n.fear)===legacyNpcFearDefault(n,id))n.fear=100;
+    n.fear=npcFearOf(n,id);
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
     const pr=n.profile=n.profile&&typeof n.profile==='object'?n.profile:{};
@@ -403,6 +405,7 @@ function normalizeState(s){
       if(n.child==null)n.child=false;
     }
   }
+  s.royalFearDefaultV1=true;
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
   for(const [id,n] of Object.entries(s.npcs))ensureConsortVitality(id,n);
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
