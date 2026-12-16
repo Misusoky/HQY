@@ -64,36 +64,50 @@ test('从一品可正常晋正一品异称；中宫在位时不出现皇后选�
   assert.equal(run("courtPromotionOptions(state,TOP_PEER).join('、')"),'元仪');
 });
 
-test('只有子嗣达标时可晋一次，读回本档、再生育也不会重新计入，子女人数仍保留',()=>{
+test('子嗣 1／1 晋位后为 1／2，不可重复用；两位再晋后为 2／3，读档保留',()=>{
   const {run}=fixture();
   run("state.protagonist.attributes.忌惮=0;state.heirs=[{name:'安宁',mother:'李云卿'}]");
   assert.equal(run('rankLadder(state).met'),1);
   assert.equal(run('Game.seekPromotion()'),true);
-  assert.equal(run('state.rankProg.heirAidUsed'),true);
+  assert.equal(run('state.rankProg.heirAidSpent'),1);
   run(`state=JSON.parse(JSON.stringify(state));state.turn=11;state.time={year:1,month:6,xun:'下旬'};
-    state.heirs.push({name:'和宁',mother:'李云卿'});
-    applyPatch({'rankProg.heirAidUsed':false})`);
-  assert.equal(run('state.rankProg.heirAidUsed'),true);
-  assert.equal(run('heirSeatCount(state)'),2);
+    applyPatch({'rankProg.heirAidSpent':0});`);
+  assert.equal(run('state.rankProg.heirAidSpent'),1);
   assert.equal(run('rankLadder(state).met'),0);
-  assert.match(run('UI.rankPaneHtml()'),/子嗣<\/span><span class="cnt">已用于晋位/);
+  assert.match(run('UI.rankPaneHtml()'),/子嗣<\/span><span class="cnt num">1／2/);
   assert.equal(run('Game.seekPromotion()'),undefined);
+  run("state.heirs.push({name:'和宁',mother:'李云卿'})");
+  assert.equal(run('rankLadder(state).met'),1);
+  assert.equal(run('Game.seekPromotion()'),true);
+  assert.equal(run('state.rankProg.heirAidSpent'),2);
+  assert.match(run('UI.rankPaneHtml()'),/子嗣<\/span><span class="cnt num">2／3/);
+});
+
+test('旧版已用子嗣标记算一次，不丢也不锁死；第二次晋位后用新计数',()=>{
+  const {run}=fixture();
+  run(`state.protagonist.attributes.忌惮=0;state.rankProg.heirAidUsed=true;
+    state.heirs=[{name:'安宁',raisedBy:'李云卿'},{name:'和宁',mother:'李云卿'}];`);
+  assert.equal(run('rankLadder(state).items[2].need'),2);
+  assert.equal(run('Game.seekPromotion()'),true);
+  assert.equal(run('state.rankProg.heirAidSpent'),2);
+  assert.equal(run('state.rankProg.heirAidUsed'),undefined);
+  assert.equal(run('rankLadder(state).items[2].need'),3);
 });
 test('满额、没选同品位号不消耗；封到相同品级用不到子嗣也不消耗',()=>{
   const {run}=fixture();
   run(`state.protagonist.attributes.忌惮=0;state.pregnancy={confirmed:true};
     state.courtTable.正九品.cap=1;state.npcs.旁人={rank:'正九品采女'}`);
   assert.equal(run('Game.seekPromotion()'),undefined);
-  assert.equal(run('state.rankProg.heirAidUsed'),undefined);
+  assert.equal(run('state.rankProg.heirAidSpent'),undefined);
   run(`delete state.npcs.旁人;state.courtTable.正九品.names=['采女','奉花'];`);
-  assert.equal(run('Game.seekPromotion()'),true);assert.equal(run('state.rankProg.heirAidUsed'),undefined);
-  run('Game.chooseTopTitle(0)');assert.equal(run('state.rankProg.heirAidUsed'),true);
+  assert.equal(run('Game.seekPromotion()'),true);assert.equal(run('state.rankProg.heirAidSpent'),undefined);
+  run('Game.chooseTopTitle(0)');assert.equal(run('state.rankProg.heirAidSpent'),1);
   const top=fixture().run;
   top(`state.protagonist.rank='从一品皇贵妃';state.protagonist.attributes.忌惮=70;
     state.pregnancy={confirmed:true};state.courtTable.正一品.names=['皇后','元仪'];state.courtTable.正一品.cap=2;`);
   assert.equal(top('Game.seekPromotion()'),true);top('Game.chooseTopTitle(1)');
   assert.equal(top('state.topGrant.name'),'元仪');
-  assert.equal(top('state.rankProg.heirAidUsed'),undefined);
+  assert.equal(top('state.rankProg.heirAidSpent'),undefined);
 });
 test('从九品到正四品起始忌惮每品增加，同品异称相同，读旧档不重置',()=>{
   const {run}=fixture();

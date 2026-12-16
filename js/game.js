@@ -718,7 +718,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       delete prog.deferredWindow;
       if(promotionWindow!==null)prog.usedWindow=promotionWindow;
       if(ni>oi){ // 晋位：威势随位份起，功绩折一件
-        if(heirAid)prog.heirAidUsed=true;
+        if(heirAid){prog.heirAidSpent=heirAidSpent(prog)+1;delete prog.heirAidUsed;}
         const at=state.protagonist.attributes||(state.protagonist.attributes={});
         at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+(ni>=12?3:2));
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);

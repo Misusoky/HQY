@@ -1618,6 +1618,11 @@ function rankProgOf(s){
   p.lastRank=String((st.protagonist||{}).rank||'');
   return p;
 }
+function heirAidSpent(prog){
+  const spent=Number.isSafeInteger(prog?.heirAidSpent)&&prog.heirAidSpent>=0?prog.heirAidSpent:0;
+  // 接住上一版的布尔记号：若曾用过一次，从 2 位开始，不把资格清零。
+  return Math.max(spent,prog?.heirAidUsed===true?1:0);
+}
 function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认的身孕（兼容无 confirmed 字段的旧档）
   const n=heirMine(s).length;
   const p=s&&s.pregnancy;
@@ -1667,9 +1672,9 @@ function rankLadder(s,{ignoreHeir=false}={}){
   const items=[
     {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
     {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:gate.fear},
-    {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:1,used:prog.heirAidUsed===true,excluded:ignoreHeir},
+    {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:heirAidSpent(prog)+1,excluded:ignoreHeir},
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
-  ].map(x=>(x.ok=!x.used&&!x.excluded&&x.have>=x.need,x));
+  ].map(x=>(x.ok=!x.excluded&&x.have>=x.need,x));
   const met=items.filter(x=>x.ok).length;
   const win=rankWindowAt(now);
   const currentWindow=win.open&&prog.usedWindow!==now;
@@ -1707,7 +1712,7 @@ function rankBlockText(L){ // 驳回原因：实绩不足或窗口没开
   if(L.crownBlocked)return '中宫仍在位，本档正一品只设皇后，须等中宫空缺。';
   if(L.full)return '可晋的位份均已满额，须等空缺。';
   if(!L.next)return L.queenOccupied&&rankTitleOf(L.cur)==='皇贵妃'?'中宫仍在位，不可册后。':'';
-  if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok&&!x.used).map(x=>x.label).join('、')}）`;
+  if(!L.ok)return `晋位之资未足：一项实绩也未满足（缺 ${L.items.filter(x=>!x.ok).map(x=>x.label).join('、')}）`;
   if(!(L.windowOpen||L.breakOpen))return `晋位窗口未开（下一次 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬）`;
   return '';
 }
@@ -1721,10 +1726,10 @@ function rankBrief(s){
   if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
   const turn=Number(st.turn)||0;
   const has=L.items.filter(x=>x.ok).map(x=>x.label);
-  const miss=L.items.filter(x=>!x.ok&&!x.used).map(x=>`${x.label} ${x.have}／${x.need}`);
+  const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
   const lines=[`\n【晋位·${courtLabel(L.cur,'',st)}】
 已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
-  if(L.items.some(x=>x.k==='子嗣'&&x.used))lines.push('本档子嗣已作为晋位之资用过，不得再计。');
+  lines.push('子嗣每实际用于一次晋位，下次门槛增加一位；未晋成或没有靠它多晋，不增加门槛。');
   if(st.courtTable)lines.push(courtTopNote(st));
   else if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
