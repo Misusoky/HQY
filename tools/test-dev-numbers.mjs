@@ -91,3 +91,31 @@ test('新增项保存失败全部撤回；撤销不覆盖后来被替换的关�
   assert.equal(x.run('revert()'),false);
   assert.equal(s.relationships.one.value,98);
 });
+
+test('已认识和未认识的妃嫔气血均以中文显示，编辑写回同一字段且不解锁人物',()=>{
+  const x=setup(),s=x.ctx.state;
+  Object.assign(s.npcs.one,{rank:'采女',known:false,formulaVitality:73});
+  s.npcs.two={name:'何常在',rank:'常在',known:true,formulaVitality:81};
+  x.run('open()');x.run('filter("people")');
+  const [one]=pendingRows(x,'春兰 气血',/value="73"/);
+  const [two]=pendingRows(x,'何常在 气血',/value="81"/);
+  assert.ok(Number.isInteger(one)&&Number.isInteger(two)&&one!==two);
+  assert.doesNotMatch(x.get('devNumberList').innerHTML,/formulaVitality/);
+  x.input(one,'37');x.input(two,'65');
+  assert.equal(x.run('apply()'),true);
+  assert.equal(s.npcs.one.formulaVitality,37);
+  assert.equal(s.npcs.two.formulaVitality,65);
+  assert.equal(s.npcs.one.known,false);
+  assert.equal(x.run('revert()'),true);
+  assert.equal(s.npcs.one.formulaVitality,73);
+  assert.equal(s.npcs.two.formulaVitality,81);
+});
+
+test('妃嫔气血上限可单独编辑，不写错当前气血',()=>{
+  const x=setup(),n=x.ctx.state.npcs.one;
+  Object.assign(n,{formulaVitality:57,formulaVitalityMax:85});
+  x.run('open()');
+  const [cap]=pendingRows(x,'春兰 气血上限',/value="85"/);
+  x.input(cap,'92');assert.equal(x.run('apply()'),true);
+  assert.equal(n.formulaVitalityMax,92);assert.equal(n.formulaVitality,57);
+});

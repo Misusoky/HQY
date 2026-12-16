@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-204';
+const VERSION = 'hqy-205';
 const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -28,17 +28,17 @@ const ASSETS = [
   './js/model.js?v=204',
   './js/sfx.js',
   './js/ui.js?v=203',
-  './js/dev-numbers.js?v=172',
+  './js/dev-numbers.js?v=205',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=163',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=203',
+  './js/butterfly.js?v=205',
   './js/butterfly-save-consent.js?v=151',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=203',
+  './docs/butterfly-manual.md?v=205',
   './js/butterfly-chronicle.js?v=184',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',
