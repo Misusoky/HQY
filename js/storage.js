@@ -2,12 +2,16 @@
 
 /* ============================================================ 设置 */
 const SET_KEY='sgd_settings';
-const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],sfx:true};
+const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',otherModel:'',theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],sfx:true};
 function loadSettings(){
   try{return Object.assign({},DEFAULT_SETTINGS,JSON.parse(localStorage.getItem(SET_KEY)||'{}'))}
   catch(e){return Object.assign({},DEFAULT_SETTINGS)}
 }
 function saveSettings(s){localStorage.setItem(SET_KEY,JSON.stringify(s));applyTheme()}
+function configuredModel(s,lane='story'){
+  const main=String(s?.model||'').trim()||DEFAULT_SETTINGS.model;
+  return lane==='other'?(String(s?.otherModel||'').trim()||main):main;
+}
 function applyTheme(){const t=loadSettings().theme;document.documentElement.dataset.theme=t==='auto'?'':t}
 applyTheme();
 /* 常用接口：最多三份快照（地址＋模型＋Key＋流式）。切换只写回本机设置，不动存档。
@@ -27,7 +31,8 @@ function writeApiProfiles(list){
 }
 function apiProfileActive(p,s){
   return !!p&&p.baseUrl===s.baseUrl&&(p.model||'deepseek-chat')===(s.model||'deepseek-chat')
-    &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false);
+    &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false)
+    &&(p.otherModel||'')===(s.otherModel||'');
 }
 
 /* ============================================================ BGM

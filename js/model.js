@@ -3,7 +3,7 @@
 const MAX_OUTPUT_TOKENS=4096;   // 单次输出上限：正文 + JSON 结算；取主流模型的通用上限，留足余量避免 JSON 被截断
 const MODEL_RETRY_LIMIT=1;     // 同一轮的空白、截断、格式和剧情纠正共用一次重新生成
 const modelControllers=new Set(); // 含后台草稿。读档或脱困时也要停止网络请求。
-let gatewayModes=null;         // 只记本页当前接口明确拒绝的可选参数，不存密钥
+const gatewayModes=new Map(); // 本页按接口和模型分别记兼容性，不存密钥
 const REQUEST_TIMEOUT=120000;   // 单次请求超时（毫秒），超时立即报错而不是一直转圈
 const HISTORY_FULL_TURNS=3;     // 送入上下文的完整近旬数，更早的只送一句摘要
 const HISTORY_NOTES=8;          // 更早的承接看大事记、在办任务和人物记忆，不逐旬重发
@@ -598,21 +598,29 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
   if(c&&typeof c==='object')return typeof c.text==='string'?c.text:(typeof c.content==='string'?c.content:JSON.stringify(c));
   return '';
 }
+function modelLaneFor(opts){
+  // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
+  return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.kind==='event'?'story':'other');
+}
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const s=loadSettings();
   const trial=typeof Trial!=='undefined'&&Trial.active();
   if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
   if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
-  const approvedEndpoint=opts?.approvedEndpoint;
+  const approvedEndpoint=opts?.approvedEndpoint,lane=modelLaneFor(opts);
+  const model=trial?configuredModel(s):configuredModel(s,lane);
   if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
-    opts.approvedModel!==(s.model||'deepseek-chat')))throw new Error('接口已变更，请重新确认');
+    opts.approvedModel!==model))throw new Error('接口或模型已变更，请重新确认');
   const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),
     typeof state==='undefined'?null:state,opts?.expect);
-  const model=s.model||'deepseek-chat';
   const url=trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
-  if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
-  const modes=trial||approvedEndpoint?{stream:true,format:true}:gatewayModes;
+  const modeKey=JSON.stringify([url,model]);
+  if(!trial&&!approvedEndpoint&&!gatewayModes.has(modeKey)){
+    if(gatewayModes.size>=8)gatewayModes.delete(gatewayModes.keys().next().value);
+    gatewayModes.set(modeKey,{stream:true,format:true});
+  }
+  const modes=trial||approvedEndpoint?{stream:true,format:true}:gatewayModes.get(modeKey);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
   const guardedMsgs=storyRequest&&exits.size?retryMessages(initial,
@@ -769,7 +777,7 @@ async function callModel(userMsg,opts){
         const thinkTok=u.thought_tokens??((u.completion_tokens_details&&u.completion_tokens_details.reasoning_tokens)??null);
         const sum=(key,n)=>n==null?usageTotal?.[key]??null:(usageTotal?.[key]||0)+Number(n);
         usageTotal={in:sum('in',u.prompt_tokens),out:sum('out',u.completion_tokens),cache:sum('cache',cacheTok),think:sum('think',thinkTok)};
-        lastApiStat={sec,...usageTotal,model:respModel||model,at:Date.now()};
+        lastApiStat={sec,...usageTotal,model:respModel||model,lane:trial?'trial':lane,at:Date.now()};
         console.info(`[API] ${sec.toFixed(1)}s  prompt ${u.prompt_tokens??'?'} / completion ${u.completion_tokens??'?'} tokens`
           +(cacheTok!=null?` / cache hit ${cacheTok}`:'')+(thinkTok!=null?` / thinking ${thinkTok}`:''));
       }

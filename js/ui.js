@@ -3287,9 +3287,11 @@ const UI={
         <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
       </select></div>
       <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}"></div>
-      <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
-      <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:''}</div>
-      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
+      <div class="setrow"><label class="sk" for="setModel">剧情对话模型</label><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
+      <div class="setrow"><label class="sk" for="setOtherModel">其他用途模型</label><input id="setOtherModel" placeholder="留空就和剧情对话用同一个" value="${escAttr(s.otherModel||'')}"></div>
+      <div class="sheet-note">剧情开场、人物接话用第一个。收场核账、换旬、家谱、妙言等用第二个。两者共用上面的地址和密钥。</div>
+      <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.lane==='story'?'剧情对话':lastApiStat.lane==='other'?'其他用途':'免配置试玩'} · ${esc(lastApiStat.model||'')} · ${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:''}</div>
+      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测剧情模型</button><button class="btn btn-line" id="btnTestOtherApi" onclick="Game.testApi('other')">测其他模型</button></div>
       <div id="apiTestRes" role="status" style="display:none;margin-top:10px;font-size:13px;line-height:1.7;border-radius:2px;padding:8px 10px"></div></div>
       <div class="sec"><div class="sec-cap">常用接口 · ${profs.length}/3</div>
         ${profHtml}

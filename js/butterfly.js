@@ -80,7 +80,7 @@ const ButterflyGuide=(()=>{
     if(!value||value.owner!==state||value.epoch!==runEpoch||!el('butterflyUseSave').checked)return false;
     const config=loadSettings();
     const keys=options();
-    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===(config.model||'deepseek-chat')&&
+    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===configuredModel(config,'other')&&
       value.keys.join(',')===keys.join(',')&&value.body===jsonBody(questionText(),state,keys);
   }
   function update(){
@@ -160,7 +160,7 @@ const ButterflyGuide=(()=>{
     if(!keys.length){update();return}
     const body=jsonBody(questionText(),state,keys);
     if(body.length>20000){el('butterflyStatus').textContent='这次选的数据太多。少选几个栏目再预览，不会发送不完整的存档。';update();return}
-    const model=config.model||'deepseek-chat';
+    const model=configuredModel(config,'other');
     review={owner:state,epoch:runEpoch,keys,body,endpoint,model};
     el('butterflyReviewDestination').textContent=endpoint+' · '+model;
     el('butterflyReviewPayload').textContent=body;

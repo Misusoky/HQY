@@ -5769,6 +5769,7 @@ const Game={
     }
     if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut,sceneCtx.lines);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
+    req.modelLane=endReq?'other':'story';
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
     if(paceTurn)req.sceneBudget={retried:false};
@@ -8584,7 +8585,7 @@ const Game={
   },
   apiFields(){
     return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
-      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
+      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model,otherModel:$('#setOtherModel')?.value.trim()||''};
   },
   clearApiTest(){
     const res=$('#apiTestRes');
@@ -8600,7 +8601,7 @@ const Game={
     const p=readApiProfiles()[i];if(!p){toast('没有这一份常用接口');return}
     const s=loadSettings();
     if(typeof Trial!=='undefined'&&p.apiKey)Trial.stop();
-    saveSettings(Object.assign({},s,{apiKey:p.apiKey||'',baseUrl:p.baseUrl,model:p.model||'deepseek-chat',stream:p.stream!==false}));
+    saveSettings(Object.assign({},s,{apiKey:p.apiKey||'',baseUrl:p.baseUrl,model:p.model||'deepseek-chat',otherModel:p.otherModel||'',stream:p.stream!==false}));
     UI.renderSheet('设置');
     toast('已切换到 '+apiHostOf(p.baseUrl));
   },
@@ -8620,36 +8621,36 @@ const Game={
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){
-    const {baseUrl:base,model,apiKey:key}=this.apiFields();
+    const {baseUrl:base,model,otherModel,apiKey:key}=this.apiFields();
     if(typeof Trial!=='undefined'&&key)Trial.stop();
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
     const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();
-    const entry={baseUrl:base,model,apiKey:key,stream,note:''};
+    const entry={baseUrl:base,model,otherModel,apiKey:key,stream,note:''};
     const idx=list.findIndex(p=>p.baseUrl===base&&(p.model||'deepseek-chat')===model&&(p.apiKey||'')===key);
     let msg;
     if(idx>=0){entry.note=list[idx].note||'';list[idx]=entry;msg='已更新常用接口'}
     else if(list.length>=API_PROFILES_MAX){
-      saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream}));
+      saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,otherModel,stream}));
       UI.renderSheet('设置');toast('当前配置已保存，但常用位已满（最多三个），请先删一个');
       return;
     }else{list.push(entry);msg='已存为常用接口'}
-    saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream,apiProfiles:list}));
+    saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,otherModel,stream,apiProfiles:list}));
     UI.renderSheet('设置');toast(msg);
   },
-  testApi(){
-    const s=this.apiFields();
-    const res=$('#apiTestRes'),btn=$('#btnTestApi');
-    if(btn.disabled)return;
+  testApi(lane='story'){
+    const s=this.apiFields(),model=configuredModel(s,lane),label=lane==='other'?'其他用途':'剧情对话';
+    const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi')].filter(Boolean);
+    if(buttons.some(button=>button.disabled))return;
     if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
-    res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在请求 '+s.baseUrl+' …';
-    btn.disabled=true;
+    res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在测试'+label+'：'+model+' …';
+    buttons.forEach(button=>button.disabled=true);
     const t0=Date.now(),controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
     fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',signal:controller.signal,
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
-      body:JSON.stringify({model:s.model||'deepseek-chat',messages:[{role:'user',content:'ping'}],max_tokens:1})
+      body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
       const ms=Date.now()-t0;
       const txt=await r.text();
@@ -8657,9 +8658,9 @@ const Game={
       const packets=Array.isArray(j)?j:[j];
       const reply=packets.find(x=>x?.choices?.[0]||x?.candidates?.[0]);
       if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
-        const model=reply.model||'',saved=loadSettings();
+        const returnedModel=reply.model||model,saved=loadSettings();
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
-        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）'+(Object.keys(s).some(k=>saved[k]!==s[k])?' · 尚未保存':'');
+        res.textContent='✓ '+label+'连通（'+ms+'ms · '+returnedModel+'）'+(Object.keys(s).some(k=>(saved[k]||'')!==s[k])?' · 尚未保存':'');
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);
@@ -8670,7 +8671,7 @@ const Game={
     }).catch(e=>{
       res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
       res.textContent=controller.signal.aborted?'✕ 接口请求超时':'✕ 请求失败：'+e.message+'（请检查网络和接口跨域设置）';
-    }).finally(()=>{clearTimeout(timer);btn.disabled=false});
+    }).finally(()=>{clearTimeout(timer);buttons.forEach(button=>button.disabled=false)});
   },
   clearAll(){
     if(!confirm('将清空所有存档与设置，且不可恢复。确认？'))return;

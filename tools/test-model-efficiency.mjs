@@ -286,3 +286,53 @@ test('妙言生成中手写接话会立即停掉旧请求，手写内容保留�
   assert.equal(run('editor.value'),'这茶香得很。');
   assert.equal(calls.length,2);
 });
+
+test('剧情开场与接话走主模型，其他走辅助模型，留空沿用原配置；同一请求的重试不换模型',async()=>{
+  const {run,settings,ask,calls,replies}=fixture();
+  settings.otherModel=' support ';
+  for(const opts of [{kind:'event'},{storyCheck:'scene'},{modelLane:'story'},{storyCheck:'settle'},{kind:'routine'},{expect:'openingRank'},{expect:'miaoyan'}]){
+    replies.push(opts.expect==='miaoyan'?'{"reply":"妾明白。"}':'{"narrative":"已处理。"}');
+    await ask(opts);
+  }
+  assert.deepEqual(calls.map(x=>x.model),['sample','sample','sample','support','support','support','support']);
+  assert.equal(run('lastApiStat.lane'),'other');
+  replies.push('不完整','{"narrative":"已处理。"}');
+  await ask({storyCheck:'scene'});
+  assert.deepEqual(calls.slice(-2).map(x=>x.model),['sample','sample']);
+  settings.otherModel='  ';
+  replies.push('{"narrative":"已处理。"}');
+  await ask({storyCheck:'settle'});
+  assert.equal(calls.at(-1).model,'sample');
+});
+
+test('试玩继续走统一入口；带存档的迷糊蝶确认只认可其他用途模型',async()=>{
+  const {run,settings,ask,calls,replies}=fixture();
+  settings.otherModel='support';
+  run("globalThis.Trial={active:()=>true,endpoint:()=>'/api/trial-chat',token:()=>'trial',applyResult(){},acceptMeta(){},noteResponse(){}}");
+  replies.push('{"narrative":"已处理。"}');
+  await ask({storyCheck:'settle'});
+  assert.equal(calls.at(-1).model,'sample');
+  assert.equal(run('lastApiStat.lane'),'trial');
+  run("Trial.active=()=>false;globalThis.ButterflySaveConsent={endpoint:()=> 'https://invalid.example/v1/chat/completions'}");
+  const opts={expect:'butterflyGuide',approvedEndpoint:'https://invalid.example/v1/chat/completions'};
+  await assert.rejects(ask({...opts,approvedModel:'sample'}),/重新确认/);
+  replies.push('{"status":"answer","answer":"看宫谱。"}');
+  await ask({...opts,approvedModel:'support'});
+  assert.equal(calls.at(-1).model,'support');
+});
+
+test('API 页面呈现两档；切换常用配置时恢复两档，旧配置可清空辅助模型',()=>{
+  const {run}=fixture();
+  assert.match(run('UI.paneApi()'),/剧情对话模型[\s\S]*其他用途模型/);
+  const result=run(`var config={model:'saved-main',otherModel:'saved-other',apiKey:'fake',baseUrl:'https://example.invalid'};
+    saveSettings=s=>{config=s;};loadSettings=()=>config;
+    UI.renderSheet=()=>{};toast=()=>{};readApiProfiles=()=>[
+      {baseUrl:config.baseUrl,apiKey:'fake',model:'new-main',otherModel:'new-other'},
+      {baseUrl:config.baseUrl,apiKey:'fake',model:'old-main'}
+    ];
+    Game.applyApiProfile(0);
+    const a=configuredModel(config,'other');
+    Game.applyApiProfile(1);
+    [a,configuredModel(config,'other')].join(',')`);
+  assert.equal(result,'new-other,old-main');
+});
