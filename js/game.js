@@ -49,6 +49,7 @@ function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
 function cancelInFlight(){
   runEpoch++;
+  if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
   if(typeof modelControllers!=='undefined')for(const ctrl of modelControllers)ctrl.abort();
   if(abortCtrl&&!abortCtrl.signal?.aborted)abortCtrl.abort();
   abortCtrl=null;
@@ -2296,6 +2297,7 @@ const Game={
     });
     if(key==='library')this.findHiddenFormulas();
   },
+  openPoetryMeet(){if(this._place==='qushui')PoetryMeet.open()},
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     return placeKeyOfWhere(where);
   },

@@ -17,6 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=223">
+<link rel="stylesheet" href="css/poetry-meet.css?v=236">
 <link rel="stylesheet" href="css/fit-seams.css?v=207">
 <link rel="stylesheet" href="css/dance-practice.css?v=173">
 <link rel="stylesheet" href="css/garden-apothecary.css?v=177">
@@ -223,7 +224,8 @@
     <button class="hs" style="left:82%;top:52%" onclick="Game.mapGo('太医院')"><i></i><span>太医院</span></button>
     <button class="hs" style="left:50%;top:59%" onclick="Game.mapGo('内务府')"><i></i><span>内务府</span></button>
     <button class="hs" style="left:30%;top:71%" onclick="Game.mapGo('御花园')"><i></i><span>御花园</span></button>
-    <button class="hs" style="left:70%;top:70%" onclick="Game.mapGo('马球场')"><i></i><span>马球场</span></button>
+    <button class="hs" style="left:21%;top:17%" onclick="Game.mapGo('马球场')"><i></i><span>马球场</span></button>
+    <button class="hs" style="left:70%;top:70%" onclick="Game.mapGo('曲水亭')"><i></i><span>曲水亭</span></button>
     <button class="hs" style="left:50%;top:88%" onclick="Game.mapGo('出宫')"><i></i><span>出宫</span></button>
   </div>
   <button class="place-act map-back" onclick="Game.mapBack()">返回</button>
@@ -628,6 +630,19 @@
   </div>
 </div>
 <!-- 整衣评语：品衣结果 -->
+<!-- 曲水亭诗会 -->
+<div class="restmodal" id="poetryMeet">
+  <section class="rm-card poetry-card" role="dialog" aria-modal="true" aria-labelledby="poetryTitle">
+    <div class="poetry-mast"><h2 id="poetryTitle">曲水亭 · 飞花令</h2><button type="button" class="btn btn-line" id="poetryClose" onclick="PoetryMeet.close()">离席</button></div>
+    <div class="poetry-body" id="poetryBody"></div>
+    <form class="poetry-form" id="poetryForm" onsubmit="event.preventDefault();PoetryMeet.submit()">
+      <label for="poetryAnswer">你的诗句</label>
+      <input id="poetryAnswer" type="text" maxlength="80" placeholder="写一句含令字的古诗词" autocomplete="off">
+      <button type="submit" class="btn btn-primary" id="poetrySubmit">接令</button>
+    </form>
+    <div class="poetry-note" id="poetryNote" aria-live="polite" role="status"></div>
+  </section>
+</div>
 <!-- 错误弹窗 -->
 <div class="restmodal" id="errModal">
   <div class="rm-card">
@@ -639,11 +654,11 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=222"></script>
-<script src="js/rules.js?v=228"></script>
+<script src="js/rules.js?v=236"></script>
 <script src="js/wardrobe.js?v=226"></script>
 <script src="js/storage.js?v=235"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=235"></script>
+<script src="js/model.js?v=236"></script>
 <script src="js/ui.js?v=235"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-seams.js?v=225"></script>
@@ -664,6 +679,7 @@
 <script src="js/fan-scroll-ui.js?v=184"></script>
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
-<script src="js/game.js?v=235"></script>
+<script src="js/poetry-meet.js?v=236"></script>
+<script src="js/game.js?v=236"></script>
 </body>
 </html>
