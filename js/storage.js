@@ -641,7 +641,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     const tags=Wardrobe.tagsOf(it);
     it.bag='fabric';it.kind='布料';it.matKind='衣料';it.mat=false;it.usable=false;
     delete it.matTags;delete it.matTier;
-    if(tags){it.fabricColor=tags.color;it.fabricTexture=tags.fabric;}
+    if(tags){it.fabricColor=tags.color;if(tags.fabric)it.fabricTexture=tags.fabric;}
     if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
     return it;
   }

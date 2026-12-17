@@ -102,7 +102,7 @@ const Fitting=(()=>{
       btn.classList.toggle('fit-inspecting',show);
       btn.querySelector('small').textContent=id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected&&(part==='full'||!draft.full)?'试穿中':'';
       info.hidden=!show;
-      if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b><b>${g.fabric}</b></span><span>${g.description}</span><span class="fit-hint">再点试穿</span>`;
+      if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b></span><span>${g.description}</span><span class="fit-hint">再点试穿</span>`;
     });
   }
   function confirm(){

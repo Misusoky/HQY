@@ -1,4 +1,4 @@
-/* 固定衣橱词表。服饰按主布配方标记，里衬、绣线和罩纱不另计布料。 */
+/* 固定衣橱词表。制衣只看颜色和风格，旧质地保留作衣名与存档资料。 */
 const Wardrobe=(()=>{
   const colors=Object.freeze(['月白','杏粉','蜜杏','灰褐','黛青','松绿','青瓷','烟蓝','藕紫','绛红','烟粉','茶棕']);
   const fabrics=Object.freeze(['棉布','素绢','绫','绸','缎','锦','纱','罗']);
@@ -119,13 +119,14 @@ const Wardrobe=(()=>{
     const color=colors.includes(item.fabricColor)?item.fabricColor:colors.find(c=>aliases[c].test(name));
     const fabric=fabrics.includes(item.fabricTexture)?item.fabricTexture:
       ['锦','缎','纱','罗','绫','绸','素绢','棉布'].find(t=>fabricRe[t].test(name));
-    return color&&fabric?{color,fabric}:null;
+    return color?{color,fabric:fabric||''}:null;
   }
   function match(s,item,style){
     const tag=tagsOf(item);
-    const recipe=tag&&styles.includes(style)?catalog.find(row=>row.color===tag.color&&row.fabric===tag.fabric&&row.style===style):null;
-    if(!recipe)return {code:'no',message:noMatch};
-    return owned(s).has(recipe.id)?{code:'owned',message:already,recipe}:{code:'ok',recipe};
+    const matches=tag&&styles.includes(style)?catalog.filter(row=>row.color===tag.color&&row.style===style):[];
+    if(!matches.length)return {code:'no',message:noMatch};
+    const known=owned(s),recipe=matches.find(row=>!known.has(row.id));
+    return recipe?{code:'ok',recipe}:{code:'owned',message:already,recipe:matches[0]};
   }
   function allowance(s){
     const wardrobe=owned(s), options=catalog.filter(c=>!wardrobe.has(c.id));
@@ -147,7 +148,9 @@ const Wardrobe=(()=>{
     if(count===1)s.inventory.splice(i,1);
     else s.inventory[i]={...item,count:count-1};
     s.wardrobeOwned=[...owned(s),result.recipe.id];
-    if(!save()){
+    let saved=false;
+    try{saved=save()}catch{}
+    if(!saved){
       s.inventory=before;
       if(old===undefined)delete s.wardrobeOwned;else s.wardrobeOwned=old;
       return {code:'save',message:'未能存档，衣料未扣'};
@@ -214,13 +217,15 @@ const Wardrobe=(()=>{
     if(source!==state||!state)return '<div class="sheet-note">请从内务府重新打开司衣坊。</div>';
     const rows=state.inventory.map((item,i)=>({item,i})).filter(({item})=>item.bag==='fabric'&&Number(item.count)>0);
     const viable=fabricItem&&rows.some(x=>x.item===fabricItem)&&tagsOf(fabricItem);
+    const partLabel={top:'上装',skirt:'下装',full:'全身'};
+    const plan=viable&&selectedStyle?match(state,fabricItem,selectedStyle):null;
     const buttons=rows.map(({item,i})=>{
       const tags=tagsOf(item);
-      return `<button class="itemrow" type="button" onclick="Wardrobe.selectFabric(${i})" aria-pressed="${item===fabricItem}" ${tags?'':'disabled'}><span>${esc(item.name)} ×${esc(item.count)}</span><span class="cnt">${tags?esc(tags.color+' · '+tags.fabric):'颜色或质地未明'}</span></button>`;
+      return `<button class="itemrow" type="button" onclick="Wardrobe.selectFabric(${i})" aria-pressed="${item===fabricItem}" ${tags?'':'disabled'}><span>${esc(item.name)} ×${esc(item.count)}</span><span class="cnt">${tags?esc(tags.color):'颜色未明'}</span></button>`;
     }).join('');
     return `<div class="wardrobe-tailor"><div class="sec"><div class="sec-cap">选衣料</div>${buttons||'<div class="sheet-note">行囊里还没有衣料，可从月份例领取。</div>'}</div>
       <div class="sec"><div class="sec-cap">选风格</div><div class="wardrobe-styles">${styles.map((s,i)=>`<button type="button" class="btn btn-line" onclick="Wardrobe.selectStyle(${i})" aria-pressed="${s===selectedStyle}">${s}</button>`).join('')}</div></div>
-      <p class="wardrobe-notice" role="status">${esc(notice)}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${viable&&selectedStyle?'':'disabled'}>制衣 · 一匹</button></div>`;
+      <p class="wardrobe-notice" role="status">${esc(notice||(plan?.code==='ok'?'可制 · '+plan.recipe.name+'（'+partLabel[plan.recipe.part]+'）':plan?.message||''))}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${plan?.code==='ok'?'':'disabled'}>制衣 · 一匹</button></div>`;
   }
   function repaint(){UI.renderSheet('司衣坊',null,true)}
   function selectFabric(i){
