@@ -77,7 +77,7 @@ test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
 test('normal screen grants once, shows ink, preserves saves and never takes a personal key',async()=>{
   const {createContext,runInContext}=await import('node:vm');
   const current=JSON.stringify({state:{protagonist:{name:'春水'},testFutureField:7},history:[]});
-  const local=new Map([['sgd_current',current]]);
+  const local=new Map([['sgd_current',current],['hqy_before_standard_v1','old-backup']]);
   const q={textContent:''};let startup,claimed=false,starts=0,kept=0,opened=0,personal='';
   const ctx=createContext({
     URL,location:{href:'https://hongqiangyin-preview.pages.dev/'},document:{
@@ -99,8 +99,8 @@ test('normal screen grants once, shows ink, preserves saves and never takes a pe
   assert.equal(starts,1);assert.equal(kept,1);
   await runInContext('Trial.refresh()',ctx);
   assert.match(q.textContent,/剩余笔墨：632 \/ 1000/);
-  assert.match(runInContext('Trial.pane()',ctx),/切版前备份/);
-  assert.equal(JSON.parse(local.get('hqy_before_standard_v1')).sgd_current,current);
+  assert.doesNotMatch(runInContext('Trial.pane()',ctx),/切版前备份|当前档|自动档/);
+  assert.equal(local.get('hqy_before_standard_v1'),'old-backup');
   assert.equal(local.get('sgd_current'),current);
   runInContext('Trial.stop()',ctx);personal='existing-key';
   await runInContext("Trial.enter('new')",ctx);

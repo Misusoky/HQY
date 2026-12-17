@@ -71,39 +71,14 @@ const Trial=(()=>{
       else await Game.showStartPath();
     }finally{pending=false;buttons.forEach(b=>b.disabled=false)}
   }
-  const backupKey='hqy_before_standard_v1';
-  const saveSlots=[['sgd_current','当前档'],['sgd_slot_auto','自动档'],...Array.from({length:3},(_,i)=>['sgd_slot_'+(i+1),'档位 '+(i+1)])];
-  function backup(){
-    const key=backupKey;
-    try{
-      if(localStorage.getItem(key))return;
-      const saved={};for(const [k] of saveSlots){const v=localStorage.getItem(k);if(v)saved[k]=v;}
-      localStorage.setItem(key,JSON.stringify(saved));
-    }catch{}
-  }
-  function readBackup(){try{return JSON.parse(localStorage.getItem(backupKey)||'{}')||{}}catch{return {}}}
-  function downloadBackup(i){
-    const item=saveSlots[i];if(!item)return;
-    const raw=readBackup()[item[0]];
-    if(!raw){toast('这个位置没有切版前的备份。');return}
-    const a=document.createElement('a');const u=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-    a.href=u;a.download='红墙引-切版前-'+item[1]+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
-  }
-  function backupPane(){
-    const saved=readBackup();
-    const buttons=saveSlots.map(([key,label],i)=>saved[key]?`<button type="button" class="btn btn-line" onclick="Trial.downloadBackup(${i})">${label}</button>`:'').join('');
-    return buttons?'<div class="sec"><div class="sec-cap">切版前备份</div><div class="setbtns">'+buttons+'</div></div>':'';
-  }
-  backup(); // Preserve the previous raw slots in this same browser before the game can rewrite them.
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,refresh,stop:()=>{select(false);paint()},endpoint:()=>new URL('chat',root).href,downloadBackup,
+  return {start,enter,active,refresh,stop:()=>{select(false);paint()},endpoint:()=>new URL('chat',root).href,
     pane:()=>`<div class="sec"><div class="sec-cap">笔墨</div>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
-    <div class="sheet-note">笔墨用完后，原档还在，也可到「API设置」用自己的接口继续。</div></div>
-    ${backupPane()}`};
+    <div class="sheet-note">笔墨用完后，原档还在，也可到「API设置」用自己的接口继续。</div></div>`};
 })();
 function hasStoryApi(){return (typeof Trial!=='undefined'&&Trial.active())||!!loadSettings().apiKey}
