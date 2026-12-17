@@ -136,3 +136,25 @@ test('气血、忌惮和好感共用当前位号，不显示存档中的旧称�
   assert.doesNotMatch(html,/何采女|昭容/);
   assert.equal(x.run('apply()'),true);assert.equal(n.formulaVitality,45);assert.equal(n.rank,'正三品妃');
 });
+
+
+test('新档慧心未写入也能按默认值显示、保存到真实属性并撤销',()=>{
+  const x=setup(),s=x.ctx.state;
+  x.ctx.wisdomOf=s=>s.protagonist.attributes?.才华??60;
+  x.run('open()');
+  const [i]=pendingRows(x,'慧心',/主控 · 属性 · 慧心/);
+  assert.match(x.get('devNumberList').innerHTML,/value="60"/);
+  x.input(i,'33.5');assert.equal(x.run('apply()'),false);
+  x.input(i,'1000');assert.equal(x.run('apply()'),false);
+  x.input(i,'120');assert.equal(x.run('apply()'),true);assert.equal(x.ctx.wisdomOf(s),120);
+  assert.equal(s.protagonist.attributes.慧心,undefined);
+  assert.equal(x.run('revert()'),true);assert.equal(x.ctx.wisdomOf(s),60);
+  assert.equal(s.protagonist.attributes,undefined);
+});
+test('旧档从慧心或旧称才华都能搜到同一个数值',()=>{
+  const x=setup(),s=x.ctx.state;s.protagonist.attributes={才华:77,慧心:10};
+  x.ctx.wisdomOf=s=>s.protagonist.attributes?.才华??60;
+  x.run('open()');
+  assert.equal(pendingRows(x,'慧心',/value="77"/).length,1);
+  assert.equal(pendingRows(x,'才华',/主控 · 属性 · 慧心/).length,1);
+});

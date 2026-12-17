@@ -13,6 +13,7 @@ const DevNumbers=(()=>{
   const labels={all:'全部',basic:'主控',people:'人物',skills:'才艺',other:'其他'};
   const skillNames={琴:'琴艺',棋:'棋艺',书:'书法',画:'绘画',歌:'歌艺',舞:'舞艺'};
   const PAGE=24;
+  const wisdomPath=['protagonist','attributes','才华'];
   let owner=null, rows=[], drafts=new Map(), query='', category='all', page=0, undo=null;
   const object=o=>o&&typeof o==='object'&&!Array.isArray(o);
   const validKey=k=>typeof k==='string'&&!denied.has(k);
@@ -47,6 +48,7 @@ const DevNumbers=(()=>{
     const seen=new WeakSet(), out=[];
     const walk=(v,path)=>{
       if(['courtTable','epithetPetition','skills'].includes(path[0]))return;
+      if(path[0]==='protagonist'&&path[1]==='attributes'&&['才华','慧心'].includes(path[2]))return;
       if(typeof v==='number'&&Number.isFinite(v)){
         if(path[0]==='protagonist'&&path[1]==='skills')return;
         if(path[0]==='relationships'&&path.length<=3&&['value',path[1]].includes(path.at(-1)))return;
@@ -61,6 +63,9 @@ const DevNumbers=(()=>{
       for(const k of Object.keys(v))if(validKey(k))walk(v[k],path.concat(k));
     };
     walk(s,[]);
+    // New saves calculate 慧心 as 60 before the first gain, so the saved field may not exist.
+    if(s.protagonist)out.push({path:wisdomPath,name:'主控 · 属性 · 慧心',aliases:'才华',group:'basic',kind:'wisdom',
+      original:at(s,wisdomPath),display:typeof wisdomOf==='function'?wisdomOf(s):60});
     const sk=object(s.protagonist?.skills)?s.protagonist.skills:{};
     const pool=typeof SKILL_POOL!=='undefined'?SKILL_POOL:[];
     const entries=new Map(pool.map(k=>[k,Object.keys(sk).find(x=>x.includes(k))||k]));
@@ -107,7 +112,7 @@ const DevNumbers=(()=>{
     if(owner!==state)reset();
     return `<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回设置</button>
       <div class="sheet-note">填好后点「保存修改」。只改当前档，改前自动备份。</div>
-      <label class="dev-number-search"><input aria-label="查找数值" id="devNumberSearch" type="search" value="${escAttr(query)}" placeholder="搜人名、气血、银两或才艺" oninput="DevNumbers.search(this.value)"></label>
+      <label class="dev-number-search"><input aria-label="查找数值" id="devNumberSearch" type="search" value="${escAttr(query)}" placeholder="搜人名、气血、慧心或才艺" oninput="DevNumbers.search(this.value)"></label>
       <div id="devNumberList">${results()}</div>
       <div class="setbtns"><button type="button" class="btn btn-primary" onclick="DevNumbers.apply()">保存修改<span id="devNumberCount">${drafts.size?' · '+drafts.size+' 项':''}</span></button>
       <button type="button" class="btn btn-line" id="devNumberUndo" ${undo?'':'disabled'} onclick="DevNumbers.revert()">撤销上次修改</button></div>
@@ -121,13 +126,13 @@ const DevNumbers=(()=>{
       const suffix=id?' · '+(r.personSuffix??r.name.slice(r.name.indexOf(' · ')+3)):'';
       const name=id?personInfo(state,id)+suffix:r.name;
       const alias=id&&typeof npcLifeName==='function'?npcLifeName(id,state):'';
-      return {r,i,name,hay:(name+' '+alias).toLowerCase()};
+      return {r,i,name,hay:(name+' '+alias+' '+(r.aliases||'')).toLowerCase()};
     }).filter(({r,hay})=>{
       return (category==='all'||r.group===category)&&q.every(w=>hay.includes(w));
     });
     const pages=Math.max(1,Math.ceil(matched.length/PAGE));page=Math.min(pages-1,Math.max(0,page));
     const html=matched.slice(page*PAGE,(page+1)*PAGE).map(({r,i,name})=>
-      `<label class="dev-number-row"><span>${esc(name)}${r.hint?'<small>'+esc(r.hint)+'</small>':''}</span><input data-entry="${i}" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(String(drafts.get(i)??r.original??''))}" ${r.original===undefined?'placeholder="填写数值"':''} oninput="DevNumbers.change(this)"></label>`).join('');
+      `<label class="dev-number-row"><span>${esc(name)}${r.hint?'<small>'+esc(r.hint)+'</small>':''}</span><input data-entry="${i}" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(String(drafts.get(i)??r.display??r.original??''))}" ${r.original===undefined&&r.display===undefined?'placeholder="填写数值"':''} oninput="DevNumbers.change(this)"></label>`).join('');
     return `<div class="dev-number-categories" role="group" aria-label="数值分类">${Object.entries(labels).map(([key,name])=>`<button type="button" class="btn ${category===key?'btn-primary':'btn-line'}" aria-pressed="${category===key}" onclick="DevNumbers.filter('${key}')">${name}</button>`).join('')}</div><div class="itemrow"><span>${matched.length} 项</span><span>${page+1} / ${pages} 页</span></div>${html||'<p class="sheet-note">没有找到符合条件的值。</p>'}
       <div class="setbtns"><button type="button" class="btn btn-line" ${page===0?'disabled':''} onclick="DevNumbers.step(-1)">上一页</button><button type="button" class="btn btn-line" ${page+1>=pages?'disabled':''} onclick="DevNumbers.step(1)">下一页</button></div>`;
   }
@@ -140,7 +145,7 @@ const DevNumbers=(()=>{
   function change(input){
     if(!current())return;
     const i=Number(input.dataset.entry),r=rows[i];if(!r)return;
-    if((r.original===undefined&&!input.value.trim())||(parse(input.value)===r.original&&!r.meet))drafts.delete(i);else drafts.set(i,input.value);
+    if((r.original===undefined&&!input.value.trim())||(parse(input.value)===(r.display??r.original)&&!r.meet))drafts.delete(i);else drafts.set(i,input.value);
     const c=get('devNumberCount');if(c)c.textContent=drafts.size?' · '+drafts.size+' 项':'';
   }
   function apply(){
@@ -150,6 +155,7 @@ const DevNumbers=(()=>{
       const row=rows[i],value=parse(raw);
       if(!row)return false;
       if(value===null||(row.kind==='skill'&&value<0)){status('请填有效数值：'+row.name);return false}
+      if(row.kind==='wisdom'&&(!Number.isInteger(value)||value<0||value>999)){status('慧心请填 0–999 的整数。');return false}
       if(at(state,row.path)!==row.original||row.meet&&at(state,['npcs',row.id,'known'])!==false){
         status('数值已经变化，请重新打开面板。');return false;
       }
