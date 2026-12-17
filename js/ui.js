@@ -39,7 +39,7 @@ const UI={
       epCell.parentElement.classList.toggle('with-epithet',!!epithet);
       $('#tbEpithet').textContent=epithet||'—';
     }
-    $('#tbRank').textContent=rankTitle||rank||'—';
+    $('#tbRank').textContent=courtLabel(rankTitle||rank)||'—';
     $('#tbSilver').textContent=p.silver??'—';
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
@@ -526,7 +526,7 @@ const UI={
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>
           <button class="btn btn-line" type="button" data-who="${data}" onclick="Game.recallNpcSpy(this.dataset.who)">撤回眼线</button>`
         :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
-      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(n.rank)}</span></div>
+      return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(courtLabel(n.rank,id))}</span></div>
         <div class="spy-controls"><span class="spy-status">${status}</span><div class="spy-actions">${action}</div></div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
@@ -758,10 +758,10 @@ const UI={
     const ml=state&&state.mainLine;
     if(!ml){
       return back+`<div class="sec"><div class="sec-cap">命途未定</div>
-        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——五阶走完即圆满，选定后从头走起。</div>
+        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——完成所选命途的全部章节即可圆满，选定后从头走起。</div>
         ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="destinycard" onclick="UI.askSwitch('${id}',1)">
           <span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>
-          <span class="dc-win"><span class="dc-k">终局</span>${esc(d.win)}</span>
+          <span class="dc-win"><span class="dc-k">终局</span>${esc(courtGoal(d.win))}</span>
           <span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span></button>`}).join('')}</div>`;
     }
     const def=MAIN_LINES[ml.id],st=def.stages[ml.stage-1];
@@ -812,7 +812,7 @@ const UI={
   heqinDestinyHtml(){
     const data=heqinFinaleStatus(state);if(!data)return '';
     const unfinished=MAIN_LINE_IDS.filter(id=>!data.completed.includes(id));
-    const next=state.mainLine?.finished?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
+    const next=(state.mainLine?.finished||state.mainLine?.legacyFinished)?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
     const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
     return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
       ${row('普通命途',data.completed.length+' / 3')}
@@ -851,7 +851,7 @@ const UI={
       4:'当众对证可以接掌份例核查。此前做成的公开结案也算。'};
     const finalSteps=check?.reqs.filter(r=>!r.ok).map(r=>({
       '仍在施压的派系':'让仍在施压的派系撤手',
-      '位份':'晋至正三品（妃）',
+      '位份':courtGoal('晋至正三品（妃）'),
       '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
     })[r.label]).filter(Boolean);
     const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
@@ -869,7 +869,7 @@ const UI={
     const rivals=mlFanRivals(state);
     const camps=mlFanOwnFactions(state);
     const rankOf=w=>{const n=(state.npcs||{})[w];return (n&&n.rank)||rankTitleOf(w)||''};
-    const rows=rivals.length?rivals.map((w,i)=>`<div class="itemrow"><span>${i+1}. ${esc(w)}</span><span class="cnt">${esc(rankOf(w))}</span></div>`).join('')
+    const rows=rivals.length?rivals.map((w,i)=>`<div class="itemrow"><span>${i+1}. ${esc(w)}</span><span class="cnt">${esc(courtLabel(rankOf(w),w))}</span></div>`).join('')
       :'<div class="sheet-note">除你这一系的人，六宫里已无人还在走动。</div>';
     const campRows=camps.length?camps.map(f=>`<div class="itemrow"><span>${esc(f.name)}</span><span class="cnt">${esc(f.leader||'领袖未明')} · ${esc(f.attitude)}</span></div>`).join('')
       :'<div class="sheet-note">眼下还没有一系公开站在你这边。门槛只把“态度为盟友或拉拢的派系”算作你的人。</div>';
@@ -1973,32 +1973,42 @@ const UI={
     const p=state.protagonist||{};
     const {epithet,rank}=protagonistRankParts(state);
     const ci=rankScoreOf(rank),curTitle=RANK_ORDER[ci];
-    const curText=curTitle?`${RANK_GRADE[curTitle]} ${curTitle}`:(rank||'—');
+    const curText=curTitle?`${RANK_GRADE[curTitle]} ${courtLabel(curTitle)}`:(rank||'—');
     const epRow=epithet?`<div class="itemrow"><span>封号</span><span class="cnt">${esc(epithet)}</span></div>`:'';
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
-      <div class="sheet-note">${rankBlockText(L)||'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。'}</div></div>`;
+      <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
-    const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
+    const items=L.items.map(x=>x.used?
+      '<div class="itemrow"><span>子嗣</span><span class="cnt">已用于晋位</span></div>':okRow(x.label,x.have,x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
-        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
+        <div class="sheet-note">满足一项即可呈报；每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${esc(winText)}</span></div>
+        ${L.full||L.crownBlocked?`<div class="sheet-note">${esc(rankBlockText(L))}</div>`:''}
         ${L.canPush&&phase==='FOCUS_SELECT'?'<button class="minibtn" onclick="Game.seekPromotion()">争取晋位</button>':''}
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；子嗣计亲生或抚养的子女及已确认的身孕；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；亲生、抚养的子女或已确认的身孕，在一档里只可用于一次晋位；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
+    if(state.courtTable){
+      const selected=state.topGrant?.name||courtChosenRankName(state);
+      const rows=[...COURT_GRADES,'从九品'].map(grade=>{
+        const row=state.courtTable[grade],mine=RANK_GRADE[current]===grade;
+        return `<div class="itemrow"${mine?' aria-current="true"':''}><span>${grade}</span><span>${row?esc(row.names.join('、')):'官女子'}${mine?' · 当前'+(selected?'：'+esc(selected):''):''}</span><span class="cnt">${courtCount(state,grade)}／${row?row.cap:'不限'}</span></div>`;
+      }).join('');
+      return `<button class="backbtn" onclick="UI.sheetBack()">‹ 返回位份</button><div class="sheet-note">在位人数／共用名额 · 含未相识者</div><div class="rank-table">${rows}</div>`;
+    }
     const rows=[...RANK_ORDER].reverse().map(title=>`
       <div class="itemrow"${title===current?' aria-current="true"':''}>
         <span>${esc(RANK_GRADE[title])}</span><span>${esc(title)}</span>
@@ -2021,7 +2031,8 @@ const UI={
     const n=(state.npcs||{})[who];
     if(!n)return{name:dispName(who),role:'只知名讳'};
     const name=this.isEmperorId(who)?'帝':(n.realName||n.name||who);
-    let role=n.rank||n.faction||'';
+    let role=courtLabel(n.rank,who)||n.faction||'';
+    if(n.topGrant?.office==='中宫'&&who===occupyingQueen(state)&&!role.includes('皇后'))role+=' · 中宫';
     if(role===name)role='';
     return{name,role};
   },
@@ -2717,6 +2728,16 @@ const UI={
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
     if(!h)return nav+'<div class="sheet-note">尚无家录。</div>';
+    if(h.customFamilyV===1){
+      const kin=h.people.map((p,i)=>{
+        const note={known:'可写家书',private:'可私递',unknown:p.contactInquiry?'正在打听':p.status,dead:p.status}[customFamilyContact(p)];
+        return `<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
+        <span>${esc(p.role)}${p.name?' <em>'+esc(p.name)+'</em>':''}</span><span class="cnt">${esc(note)}</span><span class="go">详情 ›</span></button>`;
+      }).join('');
+      return nav+`<div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家族')}</div>
+      <p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory||'')}</p></div>
+      <div class="sec"><div class="sec-cap">家谱</div>${kin||'<p class="sheet-note">身世中尚未记明亲眷。</p>'}</div>`;
+    }
     if(h.secret){
       const p=h.people[0];
       return nav+`<div class="sec"><div class="sec-cap">雁国遗族</div>
@@ -2773,7 +2794,7 @@ const UI={
     return nav+`${visit?'<div class="gongpu-body">':''}
       <div class="sec"><div class="sec-cap">${esc(story.title)}</div>${letter}${upcoming}</div>
       ${archive}
-      <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${kin}</div>
+      <div class="sec"><div class="sec-cap">${esc(state.protagonist.family||'家中亲眷')}</div>${state.protagonist.familyBackstory?`<p class="sheet-note family-letter-text">${esc(state.protagonist.familyBackstory)}</p>`:''}${kin}</div>
       ${assistance}${visit?'</div>':''}`;
   },
   familyIncomingHtml(index){
@@ -2789,6 +2810,7 @@ const UI={
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(!p)return back;
     const row=(label,value)=>`<div class="itemrow"><span>${label}</span><span class="cnt">${esc(String(value))}</span></div>`;
+
     const request=h.request?.contact===index?h.request:null;
     const book=h.resolved?familyContactBook(index,h):null;
     const canSeek=book&&!h.request&&(state.turn||0)>=h.aidAt&&phase==='FOCUS_SELECT'&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
@@ -2797,6 +2819,16 @@ const UI={
       ${!m.rejected&&!m.arrived&&m.due!=null?row('预计回信',familyReplyLabel(m.due)):''}
       ${m.text?`<div class="sheet-note family-letter-text">${esc(m.text)}</div>`:''}
       ${m.reply?`<div class="sheet-note family-letter-text">${esc(m.reply)}</div>`:''}</div>`).join('');
+    if(h.customFamilyV===1){
+      const channel=customFamilyContact(p),reachable=['known','private'].includes(channel);
+      const info={known:'可通家书 · 按章递信每月下旬开放',private:'已寻到门路 · 可托贴身侍女私递',unknown:p.contactInquiry?'正在打听，下一旬回话':'尚未找到递信门路',dead:'已故，不可通书'}[channel];
+      const why=channel==='unknown'?familyInquiryBlocked(index):'';
+      const actions=reachable?`<button type="button" class="btn btn-primary" onclick="Game.openFamilyCompose(${index})" ${phase!=='FOCUS_SELECT'?'disabled':''}>写家书</button>`
+        :channel==='unknown'&&!p.contactInquiry?`<p class="sheet-note">${esc(why||(p.contactInquiryFailed?'上一回没打听到，可以另托人再问。':''))}</p><button type="button" class="btn btn-line" onclick="Game.seekFamilyContact(${index})" ${why||phase!=='FOCUS_SELECT'?'disabled':''}>托人打听</button>`:'';
+      return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
+      ${row('姓名',p.name||'身世未载')}${row('近况',p.status)}${row('书信往来',info)}${p.evidence?`<p class="sheet-note">${esc(p.evidence)}</p>`:''}</div>
+      ${actions}${mail}`;
+    }
     return back+`<div class="sec"><div class="sec-cap">${esc(p.role)}</div>
       ${row('姓名',p.name)}${row('身份',p.identity)}${row('好感',p.affection)}
       ${p.status?row('近况',p.status):''}${p.lastAid?row('上次相托',p.lastAid):''}</div>
@@ -2836,7 +2868,8 @@ const UI={
     const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
     if(!top.length&&!consorts.length&&!others.length&&!cold.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>';
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
-    return (top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
+    const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
+    return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
       +block('妃嫔',consorts,true)+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
@@ -2848,7 +2881,7 @@ const UI={
     const label=(key,fullRank=false)=>{
       const n=factionNpc(key);
       const name=(key&&key===me.name?me.name:n?.realName)||n?.name||key||'未明';
-      const rank=String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim();
+      const rank=courtLabel(String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim(),key===me.name?'':key);
       if(!rank)return name;
       const current=rankWithoutGrade(rank);
       // 旧档曾用「马常在」这样的称谓作索引；只改显示，不改派系成员键或归属。
@@ -2906,7 +2939,7 @@ const UI={
     <div class="sec"><div class="sec-cap">自动入系</div>
       <div class="sheet-note" style="line-height:1.9">与某一派系的关系值 ≥${BOND_GATE.factionJoin}，且位份不高于该系领袖，旬首自动加入；位份高过领袖则不入。</div></div>
     <div class="sec"><div class="sec-cap">自动自立</div>
-      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为嫔及以上）。</div></div>
+      <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为${esc(courtThreshold("嫔"))}及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
       <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
@@ -2943,7 +2976,7 @@ const UI={
     if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
-    const rank=emperor?'皇帝':n?.rank;
+    const rank=emperor?'皇帝':n?.topGrant?.office==='中宫'?this.npcCard(id).role:courtLabel(n?.rank,id);
     const section=(key,title,body)=>{
       const foldKey=id+'|'+key;
       const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
@@ -3004,6 +3037,7 @@ const UI={
     return this.splitPanes('settings',[
       {k:'存档',html:this.paneSaves()},
       {k:'通用',html:this.paneGeneral()},
+      ...(typeof Trial==='undefined'?[]:[{k:'笔墨',html:Trial.pane()}]),
       {k:'API设置',html:this.paneApi()},
       {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>
         <div class="sheet-note">回到标题页，可从「继续游戏」读取已保存的进度。</div>
@@ -3064,12 +3098,13 @@ UI.profileCard=function(){
   const row=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)}</span></div>`;
   const skRow=([k,v])=>`<div class="rowline"><span class="rk">${esc(k)}</span><span class="rv num">${esc(v)} · ${SKILL_LEVEL(Number(v)||0)}</span></div>`;
   return `<div class="sec"><div class="sec-cap">主角档案</div>
-    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([rank,(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
+    <div class="nd-head">${avatarHtml(p.name,'nd-av')}<div><div class="nd-nm">${esc(p.name||'—')}</div><div class="nd-rk">${esc([courtLabel(rank),(p.family||'').split('：')[0]].filter(Boolean).join(' · '))}</div></div></div>
     <div class="rowline"><span class="rk">姓名</span><span class="rv">${esc(p.name||'—')}</span></div>
     ${epithet?`<div class="rowline"><span class="rk">封号</span><span class="rv">${esc(epithet)}</span></div>`:''}
-    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(rank||'—')}</span></div>
+    <div class="rowline"><span class="rk">位份</span><span class="rv">${esc(courtLabel(rank)||'—')}</span></div>
     <div class="rowline"><span class="rk">家世</span><span class="rv">${esc(p.family||'—')}</span></div>
     <div class="rowline"><span class="rk">出身</span><span class="rv">${esc(p.origin||'—')}</span></div>
+    ${p.familyBackstory?`<div class="rowline"><span class="rk">自拟身世</span><span class="rv family-letter-text">${esc(p.familyBackstory)}</span></div>`:''}
     ${(normalizePersona(p.personality).length)?`<div class="rowline"><span class="rk">性情</span><span class="rv">${esc(normalizePersona(p.personality).join('、'))}</span></div>`:''}
     </div>
     <div class="sec"><div class="sec-cap">属性</div>${Object.entries(at).map(([k,v])=>row([k==='体质'&&p.constitutionBase?`体质（根基${p.constitutionBase}）`:k,v])).join('')}</div>

@@ -14,7 +14,7 @@ function npcFocusIds(msg,s,exits=storyExitAliases(s)){ // 本场到场者和指�
   const focus=new Set(),names=new Map();
   for(const [id,n] of Object.entries(s?.npcs||{})){
     if(!n||exits.has(id)||npcStoryExit(s,id,n))continue;
-    for(const a of [id,n.name,n.realName,n.lifeArc?.rankChanged?npcLifeName(id,s):'']){
+    for(const a of [id,n.name,n.realName,(s.courtTable||n.lifeArc?.rankChanged)?npcLifeName(id,s):'']){
       const name=String(a||'').trim();
       if(name&&!names.has(name))names.set(name,id);
     }
@@ -78,6 +78,14 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist);
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
+    if(s.courtTable){
+      out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
+      out.protagonist.courtStatus=courtTopNote(s);
+      delete out.courtTable;
+      delete out.topGrant;
+      if(s.rankProg)out.rankProg={...s.rankProg,lastRank:out.protagonist.rank};
+    }
+    delete out.protagonist.familyBackstory;
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
     delete out.protagonist.wardrobeFabrics;
@@ -175,7 +183,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     const goalOf=(id,n)=>{if(n.lifeArc?.rev)return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
-      const a=n.lifeArc,name=a?.rankChanged?npcLifeName(id,s):n.name;
+      const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
       const kin=familySisterBrief(id,s);
       const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
@@ -183,7 +191,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       else if(hiddenFormulaVitality(n,id)<consortVitalityCap(n,id))publicLife.health='气血亏虚';
       if(n.known===false&&focus.has(id)){
         const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
-        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction,age:n.age,known:false,
+        npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction,age:n.age,known:false,
           traits:normalizePersona((n.profile&&n.profile.traits)||[]),
           trueNature:String(h.真实性情||'').slice(0,100),
           goal:goalOf(id,n)};
@@ -191,7 +199,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       }
       if(!focus.has(id)){ // 花名册：身份、性情、目标与最近一句，足以不穿帮，又不必每旬背完整生平
         const pr=n.profile||{};
-        npcs[id]={...publicLife,realName:n.realName,rank:n.rank,faction:n.faction||undefined,age:n.age,known:n.known!==false,
+        npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction||undefined,age:n.age,known:n.known!==false,
           traits:normalizePersona(pr.traits),
           recent:pr.recent?.length?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
           goal:goalOf(id,n)||undefined};
@@ -228,6 +236,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         if(a?.rev)delete h.当前目标;
         c.hidden=h;
       }
+      if(s.courtTable&&n.rank)c.rank=courtLabel(n.rank,id,s);
       npcs[id]=c;
     }
     out.npcs=npcs;
@@ -329,6 +338,18 @@ function storyOutputChecklist(mode){
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
   return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
 }
+const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。按实际演绎推进新人物、任务和选择；资料本身不自动新增人物、触发任务或替玩家作决定。';
+function familyBackstoryContext(messages,save,expect='payload'){
+  // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
+  if(expect==='butterflyGuide'||expect==='openingRank')return messages;
+  const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
+  if(!background)return messages;
+  const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
+  const i=out.findIndex(m=>m.role==='system');
+  if(i<0)out.unshift({role:'system',content:FAMILY_BACKSTORY_RULES});
+  else out[i]={...out[i],content:String(out[i].content)+'\n'+FAMILY_BACKSTORY_RULES};
+  return out;
+}
 function buildSystem(focusMsg,kind){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
@@ -389,7 +410,7 @@ function npcRumorTopics(choice){
       ?[state.emperor?.hisState,emperorPortrait(state)?.public].filter(Boolean).join('；')
       :(a?.rev?observed?.text||'':[n.arc,n.profile?.recent?.at(-1)].filter(Boolean).join('；'));
     const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
-    return {who,rank:n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
+    return {who,rank:state.courtTable?courtLabel(n.rank,who):n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
   });
   const requested=topics.filter(topic=>topic.requested);
   if(!direct&&!requested.length&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
@@ -462,7 +483,7 @@ SCENE_PROGRESS_RULES
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
 function buildSceneSystem(who,interaction=false){
   let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||(x.lifeArc?.rankChanged&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
+  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
   const prof=n.profile||{};
   const hidden={};
@@ -494,9 +515,9 @@ function buildSceneSystem(who,interaction=false){
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
-    protagonist:{name:p.name,rank:p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
+    protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
-    npc:{name:dispName(who),realName:n.realName,rank:n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
@@ -575,12 +596,13 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const s=loadSettings();
-  if(!s.apiKey){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
+  const trial=typeof Trial!=='undefined'&&Trial.active();
+  if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
   const model=s.model||'deepseek-chat';
-  const url=s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
+  const url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
   if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
   const modes=gatewayModes;
-  const initial=(opts&&opts.messages)||buildMessages(userMsg,opts);
+  const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),typeof state==='undefined'?null:state,opts?.expect);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
   const guardedMsgs=storyRequest&&exits.size?retryMessages(initial,
@@ -590,7 +612,7 @@ async function callModel(userMsg,opts){
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
-  const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
+  const allowStream=!trial&&s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='sceneItem'){
@@ -647,13 +669,18 @@ async function callModel(userMsg,opts){
         if(allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
           method:'POST',signal:ctrl.signal,
-          headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
+          headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
         });
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
         if(res.ok)break;
         const text=(await res.text()).slice(0,300);
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
+        if(trial){
+          let msg='暂时无法使用笔墨，可稍后重试，或在设置里使用自己的接口。';
+          try{msg=JSON.parse(text).message||msg}catch{}
+          const err=new Error(msg);err.trialError=true;throw err;
+        }
         if(res.status===400||res.status===422){
           if(body.response_format&&/response_format|json_object|json mode/i.test(text)){modes.format=false;continue}
           if(body.stream&&/\bstream(?:ing)?\b|event-stream/i.test(text)){modes.stream=false;continue}

@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+const src=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+
+function fixture(extra={}){
+  const els=new Map(),visible=new Set(['#screen-start']);
+  const get=id=>{
+    if(!els.has(id))els.set(id,{value:'',textContent:'',checked:false,contains(){return false},focus(){},classList:{contains:()=>visible.has(id)},querySelector:()=>get(id+' button')});
+    return els.get(id);
+  };
+  const c=vm.createContext({window:{addEventListener(){}},location:{search:''},navigator:{},console,
+    document:{querySelector:get,querySelectorAll:()=>[],getElementById:id=>get('#'+id),addEventListener(){},documentElement:{dataset:{}}},
+    localStorage:{getItem:()=>null},setTimeout(){},confirm:()=>true,visible,...extra});
+  for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(src('js/'+f+'.js'),c,{filename:f});
+  const run=s=>vm.runInContext(s,c);
+  run(`UI.show=id=>{visible.clear();visible.add(id)};syncEmpPresets=()=>{};
+     toast=()=>{};Game.enterMain=Game._heqinRender=()=>{};persistCurrent=captureXunStart=()=>{};
+     Game.startWorldGen=()=>{}; `);
+  return {get,run};
+}
+
+test('开新档直接题名，和亲只填自拟身世，返回保留已改文字、帝设和位份表',async()=>{
+  const {run,get}=fixture();
+  assert.match(src('index.html'),/Game\.askNewGame\(\)">开新档/);
+  assert.doesNotMatch(src('index.html'),/id="screen-path"|id="startSpecialActions"|name="originPreset"/);
+  assert.match(src('index.html'),/预设特殊身世[\s\S]{0,180}和亲公主/);
+  await run('Game.askNewGame()');
+  assert.equal(run("visible.has('#screen-create')"),true);
+  run("Game.openCourt();cr.name='沈知芷';Game.applyFamilyStoryPreset('heqin')");
+  assert.match(get('#courtFamilyStory').value,/雁国公主/);
+  assert.equal(get('#courtOriginPresets').open,false);
+  run(`$('#courtFamilyStory').value+='临别时，我未赴兄长的约。';Game.updateFamilyStoryCount();
+     $('#crEmpPersona').value='不喜华辞。';Game.crSetEmpPersona($('#crEmpPersona').value);
+     $('#courtCustom').checked=true;$('#courtRows').innerHTML='自拟表';
+     Game.backFromCourt();Game.openCourt();`);
+  assert.match(get('#courtFamilyStory').value,/未赴兄长的约/);
+  assert.equal(get('#crEmpPersona').value,'不喜华辞。');
+  assert.equal(get('#courtRows').innerHTML,'自拟表');
+  assert.equal(run('cr.name'),'沈知芷');
+});
+
+test('选帝设和特殊身世直接替换草稿，不确认；两张列表收起',()=>{
+  const {get,run}=fixture({confirm(){throw Error('不应弹出确认框')}});
+  run(`Game.openCreator();Game.openCourt();
+     $('#crEmpPersona').value='我写的帝设';
+     $('#courtFamilyStory').value='我写的身世';
+     $('#courtPresets').open=true;$('#courtOriginPresets').open=true;
+     Game.applyEmpPreset(0,'crEmpPersona');Game.applyFamilyStoryPreset('heqin');`);
+  assert.equal(get('#crEmpPersona').value,run('EMP_PRESETS[0].text'));
+  assert.equal(get('#courtFamilyStory').value,run('HEQIN_FAMILY_PRESET'));
+  assert.equal(get('#courtPresets').open,false);
+  assert.equal(get('#courtOriginPresets').open,false);
+});
+
+test('和亲预设只填身世，模型初封不创建独立路线，旧档照常加载',async()=>{
+  const {run,get}=fixture();
+  run(`Game.openCreator();Game.openCourt();cr.name='沈知芷';
+    const checking=[];Game.readCourt=rank=>{checking.push(rank);return null};
+    Game.applyFamilyStoryPreset('heqin');
+    callModel=async()=>JSON.stringify({grade:'正四品'}); `);
+  await run('Game.generateOpeningRank()');
+  run(`Game.confirmCreate();
+    const fresh=normalizeState(buildOpeningWorld(Game._createdProtagonist).state);
+    const old=normalizeState(JSON.parse(JSON.stringify(buildHeqinOpening())));`);
+  assert.equal(run('checking.at(-1)'), '正四品贵嫔');
+  assert.equal(run('fresh.protagonist.rank'), '正四品贵嫔');
+  assert.match(get('#courtRankResult').textContent,/贵嫔（正四品）/);
+  assert.equal(run('fresh.protagonist.name'),'沈知芷');
+  assert.match(run('fresh.protagonist.familyBackstory'),/雁国公主/);
+  assert.notEqual(run('fresh.openingRoute?.id'),'heqin');
+  assert.notEqual(run('fresh.tutorialOpening?.phase'),'heqin');
+  assert.equal(run('old.openingRoute.id'),'heqin');
+  assert.equal(run('old.protagonist.name'),'闻人令仪');
+  assert.equal(run('old.tutorialOpening.phase'),'heqin');
+  assert.equal(run("old.familyHouse.people.map(x=>x.role).join('、')"),'兄长');
+  run("Game.readCourt=()=>{throw Error('初封无席')};Game.confirmCreate()");
+  assert.equal(get('#courtError').textContent,'初封无席');
+});
+
+test('自拟文字进入开场与存档，不套随机家族或接收模型改写',()=>{
+  const {run}=fixture();
+  run(`crRollAttrs();const origin=CR_ORIGINS[0],family=CR_FAMILIES[0];
+        const player={name:'沈知芷',rank:family.rank,attributes:cr.attrs,skills:{},origin,family:family.k+'：'+family.d};
+        const blank=buildOpeningWorld(player);
+        const built=buildOpeningWorld({...player,familyBackstory:'  一家常在渡口义诊。  '});
+        state=normalizeState(JSON.parse(JSON.stringify(built.state)));
+        sceneCtx=null;`);
+  assert.match(run('blank.storyPages[1].text'),/经选秀入宫/);
+  assert.doesNotMatch(run('built.storyPages[1].text'),/经选秀入宫/);
+  assert.match(run('built.storyPages[1].text'),/一家常在渡口义诊/);
+  assert.equal(run('state.protagonist.familyBackstory'),'一家常在渡口义诊。');
+  assert.equal(run('state.familyHouse.customFamilyV'),1);
+  assert.equal(run('state.protagonist.family'),'自拟家世');
+  assert.equal(run("normalizeFamilyBackstory('字'.repeat(310)).length"),300);
+  assert.match(src('js/game.js'),/\(\?:family\|origin\|familyBackstory\)/);
+  assert.match(src('js/ui.js'),/esc\(state.protagonist.familyBackstory\)/);
+});
+
+test('开场、日常、对话及直发消息经同一入口时只追加一份身世；非叙事请求不附送',async()=>{
+  const calls=[];
+  const {run}=fixture({AbortController,clearTimeout,fetch:async(url,options)=>{
+    calls.push({url,...JSON.parse(options.body)});
+    throw Error('本地截获请求，无真实 API 调用');
+  }});
+  run(`loadSettings=()=>({apiKey:'mock',baseUrl:'https://example.invalid/v1',stream:false});
+     crRollAttrs();state=buildOpeningWorld({name:'沈知芷',rank:'答应',attributes:cr.attrs,skills:{},familyBackstory:'灯旁长大的孤女。'}).state;
+     sceneCtx=null;const direct=[{role:'system',content:'系统'},{role:'user',content:'独立；写正文'}];`);
+  for(const expr of ["callModel('开场',{kind:'full',noRetry:true})","callModel('日常',{kind:'routine',noRetry:true})","callModel('对话',{messages:[{role:'system',content:buildSceneSystem('皇帝')},direct[1]],noRetry:true})","callModel('',{messages:direct,expect:'courtIntel',noRetry:true})","callModel('',{messages:direct,expect:'butterflyGuide',noRetry:true})","callModel('',{messages:direct,expect:'craft',noRetry:true})","callModel('',{messages:direct,expect:'market',noRetry:true})"]){
+    await assert.rejects(run(expr),/本地截获请求/);
+  }
+  assert.equal(calls.length,7);
+  for(const [i,req] of calls.entries()){
+    const all=JSON.stringify(req.messages);
+    assert.equal(all.split('灯旁长大的孤女').length-1,i===4?0:1);
+    if(i!==4)assert.match(all,/不自动新增人物、触发任务或替玩家作决定/);
+  }
+  assert.equal(run('direct[1].content'),'独立；写正文');
+});
+
+test('题名页不再显示家世与出身，仍保留角色配置和开局基础数值',()=>{
+  const {run,get}=fixture();
+  run('Game.openCreator()');
+  const first=get('#createBody').innerHTML;
+  assert.doesNotMatch(first,/>(家世|出身)<|pickFamily|pickOrigin/);
+  for(const label of ['姓名','头像','属性','才艺'])assert.ok(first.includes('>'+label+'<'));
+  run('Game.openCourt();Game.confirmCreate()');
+  assert.equal(run('Game._createdProtagonist.rank'),run('CR_FAMILIES[cr.family].rank'));
+  assert.equal(run('Game._createdProtagonist.silver'),run('CR_FAMILIES[cr.family].silver'));
+  assert.equal(run("Game._createdProtagonist.attributes['忌惮']"),run('openingFearByRank(CR_FAMILIES[cr.family].rank)'));
+});
+
+test('初封请求只带新身世和可用品级；过高、满额和过期回包均不入档',async()=>{
+  const {run,get}=fixture();
+  run(`Game.openCreator();Game.openCourt();
+    const table=defaultCourtTable();
+    table.正四品.cap=0;
+    table.正九品.names=['奉花','采女'];
+    Game.readCourt=rank=>{if(rank)openingSeats(table,rank);return table};
+    $('#courtFamilyStory').value='父兄多年守边。';Game.updateFamilyStoryCount();
+    let input,answer='正三品';
+    callModel=async(msg,options)=>{input=JSON.parse(msg);return JSON.stringify({grade:answer})};`);
+  assert.equal(await run('Game.generateOpeningRank()'),false);
+  assert.equal(run('input.background'),'父兄多年守边。');
+  assert.equal(run("input.choices.some(x=>['正四品','正三品','皇后'].includes(x.grade))"),false);
+  assert.equal(run('Game._openingRank'),null);
+  assert.equal(await run("answer='正四品';Game.generateOpeningRank()"),false);
+  assert.equal(await run("answer='正九品';Game.generateOpeningRank()"),true);
+  assert.match(get('#courtRankResult').textContent,/奉花（正九品）/);
+  run(`let late;callModel=()=>new Promise(r=>{late=r});`);
+  const pending=run('Game.generateOpeningRank()');
+  run(`$('#courtFamilyStory').value='父亲在市集修伞。';Game.updateFamilyStoryCount();
+       late(JSON.stringify({grade:'正九品'}));`);
+  assert.equal(await pending,false);
+  assert.equal(run('Game._openingRank'),null);
+  assert.equal(run("familyBackstoryContext([], {protagonist:{familyBackstory:'旧档不得带入初封'}}, 'openingRank').length"),0);
+});
+
+
+test('自拟家谱随初封一次生成，只替身世中有依据的人命名，旧档读回后不重抽',async()=>{
+  const {run,get}=fixture();
+  const story='门第：清河沈氏\n家中：父亲名沈怀远，现任礼部主事。母亲早逝，兄长下落未明，没有妹妹。';
+  run(`Game.openCreator();Game.openCourt();cr.name='沈知芷';let familyCalls=0;
+       callModel=async()=>{familyCalls++;return JSON.stringify({grade:'正九品',family:[
+        {role:'父亲',name:'沈无关',quote:'父亲名沈怀远'},
+        {role:'母亲',name:'韩静如',quote:'母亲早逝'},
+        {role:'兄长',name:'沈承安',quote:'兄长下落未明'},
+        {role:'妹妹',name:'沈明月',quote:'没有妹妹'},
+        {role:'舅父',name:'张三丰',quote:'舅父健在'}]})};`);
+  get('#courtFamilyStory').value=story;
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  run(`Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state);
+       state=normalizeState(JSON.parse(JSON.stringify(state)));`);
+  assert.equal(run('familyCalls'),1);
+  assert.equal(run('state.protagonist.family'),'清河沈氏');
+  assert.equal(run('state.protagonist.familyBackstory'),story);
+  assert.equal(run("state.familyHouse.people.map(p=>[p.role,p.name,p.status].join('/')).join('|')"),'父亲/沈怀远/在世|母亲/韩静如/已故|兄长/沈承安/下落未明');
+  assert.doesNotMatch(run('UI.sheetFamily()'),/沈无关|沈明月|张三丰|回府当面办理/);
+  assert.match(run('UI.sheetFamilyPerson(1)'),/韩静如[\s\S]*已故/);
+  assert.match(run('familyMailBlocked("official","letter")'),/没有能递家书/);
+  assert.equal(run('state.protagonist.openingFamilyRoster'),undefined);
+});
+
+test('改了身世后，旧家谱和初封同时作废；过去的普通存档不改家谱',async()=>{
+  const {run,get}=fixture();
+  run("Game.openCreator();Game.openCourt(); let respond; callModel=()=>new Promise(f=>respond=f);");
+  get('#courtFamilyStory').value='父亲在京，母亲健在。';
+  const first=run('Game.generateOpeningRank()');
+  get('#courtFamilyStory').value='叔父养我长大。';
+  run("Game.updateFamilyStoryCount();respond(JSON.stringify({grade:'正九品',family:[{role:'母亲',name:'韩静如',quote:'母亲健在'}]}));");
+  assert.equal(await first,false);
+  assert.equal(run('Game._openingRank'),null);
+  run(`callModel=async()=>JSON.stringify({grade:'正九品',family:[{role:'叔父',name:'沈怀谦',quote:'叔父养我长大'}]});
+    crRollAttrs();const p={name:'沈知芷',rank:'从九品官女子',attributes:cr.attrs,skills:{},family:'平民：市井人家',origin:CR_ORIGINS[0]};
+    const normal=normalizeState(buildOpeningWorld(p).state);`);
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  run('Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state)');
+  assert.equal(run("state.familyHouse.people.map(x=>x.name).join()"),'沈怀谦');
+  assert.equal(run('normal.familyHouse.story'),0);
+  assert.match(run('normal.protagonist.family'),/市井人家/);
+});
+
+test('内置十份随机身世所述亲眷均可落谱，短称“父有”“父由”也识别',()=>{
+  const {run}=fixture();
+  assert.equal(run('FAMILY_ORIGIN_PRESETS.length'),10);
+  assert.equal(run('FAMILY_ORIGIN_PRESETS.every(text=>customFamilyRoster(text,[]).length>0)'),true);
+  assert.equal(run(`customFamilyRoster(FAMILY_ORIGIN_PRESETS.find(x=>x.includes('父由科举入仕')),[]).find(x=>x.role==='父亲')?.status`),'在世');
+});
+
+test('原例：父母幼时死于战乱，开局与家谱都注明已故，不开放家书或打听',async()=>{
+  const {run,get}=fixture();
+  run(`Game.openCreator();Game.openCourt();cr.name='阮云卿';
+    Game.readCourt=()=>null;
+    callModel=async()=>JSON.stringify({grade:'从九品',family:[
+      {role:'父亲',name:'阮其安',quote:'父母幼时死于战乱'},
+      {role:'母亲',name:'柳宜春',quote:'父母幼时死于战乱'},
+      {role:'姨母',name:'柳青莲',quote:'孤儿'}]});`);
+  get('#courtFamilyStory').value='门第：普通平民，青楼花魁，与帝在青楼一见钟情，由帝私带回\n家中：孤儿，父母幼时死于战乱。\n性情与所长：擅琴，习惯独处；旁人有难会帮，不爱说自己帮了什么。\n入宫：未婚，按例参选。';
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  assert.match(get('#courtRankResult').textContent,/2 位已故/);
+  assert.match(get('#courtRankResult').textContent,/无可通书亲眷/);
+  run('Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state)');
+  assert.equal(run("state.familyHouse.people.map(p=>p.role+'/'+p.status+'/'+p.contactChannel).join('|')"),'父亲/已故/dead|母亲/已故/dead');
+  assert.doesNotMatch(run('UI.sheetFamilyPerson(0)'),/写家书|托人打听/);
+  run(`const h=state.familyHouse;
+    h.people[0].status='未记明';h.people[0].contactFound=true;h.people[0].contactInquiry={due:0};
+    initFamilyHouse(state);`);
+  assert.equal(run("h.people[0].name+'/'+h.people[0].status+'/'+h.people[0].contactChannel"),'阮其安/已故/dead');
+  assert.equal(run("h.people[0].contactInquiry"),undefined);
+});
+
+test('双亲明确共亡才同时标已故，不把兄长的死讯套给父母或把父亲的死讯套给母亲',()=>{
+  const {run}=fixture();
+  const status=story=>run(`customFamilyRoster(${JSON.stringify(story)},[]).map(p=>p.role+'/'+p.status).join('|')`);
+  assert.equal(status('双亲在战乱中丧生，兄长下落未明。'),'父亲/已故|母亲/已故|兄长/下落未明');
+  assert.equal(status('父母健在，兄长死于战乱。'),'父亲/在世|母亲/在世|兄长/已故');
+  assert.equal(status('父亲死于战乱，母亲健在。'),'父亲/已故|母亲/在世');
+  assert.equal(status('父母生死不明，兄长健在。'),'父亲/下落未明|母亲/下落未明|兄长/在世');
+});
