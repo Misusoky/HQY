@@ -116,6 +116,7 @@ test('留席实录里说的是「这席」，玩家陪候后上首接棒，旧�
     const ending=revised.scene.parts.map(x=>x.type==='narr'?{who:'narr',text:x.text}:say(x.who,x.text));
   `);
   assert.match(run("DestinyScenes.prompt(state,ctx,false,false,[...saved,{who:'me',text:waits}])"),/下一项待核 2，由 陈皇后/);
+  assert.doesNotMatch(run("DestinyScenes.prompt(state,ctx,false,false,[...saved,{who:'me',text:waits}])"),/议题只剩这一席|就由上首依规当场定席/);
   assert.equal(run('revised.scene.who'),'陈皇后');
   assert.equal(run('Object.keys(revised.statePatch).length'),0);
   assert.equal(run("DestinyScenes.review(state,ctx,[...saved,{who:'me',text:waits},...ending]).length"),2);

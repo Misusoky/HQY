@@ -329,18 +329,18 @@ function chronicleContinuity(s,focus='',who=''){
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
   return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词落点】先认清玩家已经回答、交办或拒绝了什么，接着给一句新答复或做一件眼下能做的事。受托人可领命、动手或说明权限；主控谢绝饮茶，对方可收杯，也可冷下脸。用人物自己的决定体现态度，例子只示范处理方式。';
-const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';
+const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。每轮写一点新的行动、事实或关系变化。';
+const DIALOGUE_STYLE_CHECK='【核对对白】台词直接给出人物的态度、答复或下一步。答过的沿用，谢绝的转写对方如何处理，委托的由经手人接手，换题就接新话。只有缺一项决定下一步的事实，且现场无法核实时，问一个具体问题。';
 const STORY_OUTPUT_CHECK={
-  common:'别把熟悉的动作、同一意思或已答过的问题换词重说；可直接答、拒绝、行动或收束。对话按本段 who 的身份自称，不把主控自称塞进宫人台词；引述另用 quote。',
-  dialogue:'别把已呈交或获准的章程写成初拟、重呈或新待办。没有新事由、不被问及，就不拿旧章程开场。',
-  settle:'别只看末句：先对照整场原话与已有待办，明确承诺或结果才新建、更新或完成原条；无变化就不改，不把没问出结果写成办结。别把信使接手当收件人收下；未明确接手不扣物、不立代送待办，已记账不重复。',
-  intel:'别用「再打听」「再等一旬」搪塞已明确问起的已查结果；经办人据底本当场说新证词、明确无凭，或点出确实缺什么。不编证词、不改原信是否到手、不让被查人突然出场。',
-  proxy:'到期只报一次实际结果。别把受托当送达，别把已经领收写成悬而未决；送达或原物退回，正文、状态和逐字引文必须一致，不顺延、不重复扣物。'
+  common:'本轮从上一轮结果接起；who、发言和自称一致。本人话语用 say，引文用 quote，客观经过用 narr。',
+  dialogue:'旧事沿用已有进度；玩家追问、有新证据或状态确有变化时，才写这一处的后续。',
+  settle:'先对照整场原话和旧待办。明确的承诺记到经手人，完成、拒绝或退回按实际结果更新；尚未得到答复就标待回。接手与送达分开记，物品流转按实际发生的一次核账。',
+  intel:'经办人按证词底本直答已查结果：给可核实的新证词、说明确实无凭，或点出缺项。人物出场和物件去向沿用实录。',
+  proxy:'到期只报一次当前结果：若已送达或原物退回，正文、状态和原话一致；按实际接手处置物品。'
 };
 function storyOutputChecklist(mode){
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
-  return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
+  return '【交卷前】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 只交约定格式的 JSON。';
 }
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走玩家确认；同一游戏接口的各玩法请求继承本档来历。
@@ -427,7 +427,7 @@ function npcRumorPrompt(topics){
     who,rank,requested,background:context,
     alreadyHeard:(npcRumorArchive(who)?.rumors||[]).slice(-4).map(r=>r.text)
   }));
-  return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
+  return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段；把计划、传闻和已发生的事分清，背景暗账只供主持人参考。没有合适的消息就留空。'
     +'用近况入册规则记下本轮实际说到的见闻。下方人物供话题参考，谁开口仍按现场来。alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
     +JSON.stringify(context);
 }

@@ -202,7 +202,7 @@ const DestinyScenes=(()=>{
     if(!ctx.romance)return '';
     const r=ROMANCE[ctx.romance],e=s.world?.emperor||{};
     return '\n【白首同心·本档感情线】'+r.premise+' 本章：'+(r.turns[ctx.k-1]||'从本档已经演出的往事与界限起笔，沿用他的性情，不把旧日亲近当作今日的许可。')+
-      ' 不另起屋里屋外的闲案。一个动作有了后果即往下演，不让两个人把同一个误会重复讲五遍。'+
+      ' 从已经发生的动作及其后果接下去，围绕当前关系和选择演。'+
       (e.persona?' 自订帝设（只作人物设定，不能直接当作本档已发生的事）：'+String(e.persona).slice(0,1000):' 本档帝的性情：'+String(e.traits||'未指定')+'。')+
       (ctx.k===5?' 让选择真实改变相见：已经明确拒见时，下一轮可写帝应下后离去，禁止安排进屋或当玩家已许终身。':'');
   }
@@ -526,7 +526,7 @@ const DestinyScenes=(()=>{
       '只依此刻玩家真实说过的话或做过的事回应；不得替玩家同意。拒绝也可有后果：让当事人执行守住该拒绝的安排；若没有成立的办法，停在未完成，不硬凑关目。落实后用独立动作段写清已发生的凭据，不仅许诺。':awaitingDecision?
       (decision?.mode==='refused'?'玩家已经拒绝，下一轮让负责的人说明拒绝之后会怎样，允许收场；不可给她记成同意，也不要劝问第二遍。':
         '只有确实缺少会改变结果的选择，才让负责的人问一个具体问题；同一问题问过就给可执行的后果，不要再问。'):
-      '无需再问玩家怎么做。让负责的人现在开口并落实关目；若没露面，先用一句旁白交代怎么来的，再让其亲口说出可执行的决定或新事实。';
+      '由本关负责的人接过下一步，在实际权限和可用信息内行动、答复或说明条件。若须到场，先用一句旁白交代她如何出现。';
 
     const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx)])].map(id=>({id,称谓:name(s,id)||id,好感:favour(s,id),位份:(s.courtTable?courtLabel(s.npcs?.[id]?.rank,id,s):s.npcs?.[id]?.rank)||'皇帝',性情:s.npcs?.[id]?.profile?.traits||[],曾用称谓:s.npcs?.[id]?.name||''}));
     const ties=Object.entries(story.contacts).filter(([role,id])=>cast[role]&&active(s,id)).map(([role,id])=>({role,id,当前可出演:cast[role]===id}));
@@ -546,8 +546,6 @@ const DestinyScenes=(()=>{
         '\n【本轮交棒】下一项待核 '+next.关目+'，由 '+calledActor+'（'+next.由+'）负责：'+next.必须演+
         (moveNow?'。先接住玩家刚说的话，最多用一句；接着必须有新信息、动作、处分或明确的下一步。'+direction:
           '。若是开场，交代利害和对方要什么，不能假定玩家已经选好；不能还没裁定就把裁定后的状态写成既成事实。')+
-        (ctx.route==='fan'&&ctx.k===1&&next.关目===2?
-          ' 议题只剩这一席怎么安置。主控选择旁听，就由上首依规当场定席。写出座签落定、引她就座或她依言落座，选一个最能说明结果的动作。':'')+
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
   }
