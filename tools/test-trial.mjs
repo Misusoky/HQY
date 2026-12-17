@@ -6,10 +6,10 @@ const {handleTrial}=await import('data:text/javascript;base64,'+
   readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url)).toString('base64'));
 const origin='https://hongqiangyin-preview.pages.dev';
 const fixture=()=>{
-  const db=new DatabaseSync(':memory:');
+  const db=new DatabaseSync(':memory:'), statements=[];
   db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
-    prepare(sql){return {bind(...args){return {
+    prepare(sql){statements.push(sql);return {bind(...args){return {
       first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)
     }},first:async()=>db.prepare(sql).get()}}
   }};
@@ -32,7 +32,7 @@ const fixture=()=>{
     }),env},out,()=>now);
   };
   const claim=async()=>{const r=await request('start',{data:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
-  return {db,env,request,claim,calls:()=>calls,now:()=>now,setTime:value=>{now=Date.parse(value)}};
+  return {db,env,request,claim,statements,calls:()=>calls,now:()=>now,setTime:value=>{now=Date.parse(value)}};
 };
 const data={messages:[{role:'user',content:'说话'}],model:'ignore-me',max_tokens:4096,tools:[{}]};
 test('defaults closed, no upstream without valid session or on cross-origin request',async()=>{
@@ -271,4 +271,55 @@ test('笔墨可只分给一路；另一条明确分配的接口不会被全局�
  settings.otherApiProfile='';
  await play('other');
  assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']);
+});
+
+test('cached input settles at its peak discount, while caps and old spending stay unchanged',async()=>{
+ const f=fixture(),key=await f.claim();
+ const pass=f.db.prepare('select id from trial_passes').get().id;
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('preexisting',pass,700,f.now());
+ const run=async(usage,n)=>{
+   const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
+   const r=await f.request('chat',{key,data,out:async()=>Response.json({choices:[{message:{content:'好'}}],usage})});
+   assert.equal(r.status,200);
+   assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n-before,n);
+ };
+ await run({prompt_tokens:18642,prompt_cache_hit_tokens:13824,completion_tokens:93},10933);
+ await run({prompt_tokens:5000,completion_tokens:100,prompt_tokens_details:{cached_tokens:4001}},2959);
+ await run({prompt_tokens:5000,completion_tokens:100,prompt_cache_hit_tokens:5001},10800);
+ await run({prompt_tokens:5000,completion_tokens:100},10800);
+ await run({prompt_tokens:26,completion_tokens:0,prompt_cache_hit_tokens:26},100);
+ const reply=await f.request('status',{key}),balance=await reply.json();
+ assert.equal(reply.headers.get('x-hqy-trial-accounting'),'cache-v2');
+ assert.equal(balance.budget,1_000_000);
+ assert.equal(balance.remaining,1_000_000-(700+10933+2959+10800+10800+100));
+ assert.equal(f.db.prepare("select cost from trial_calls where id='preexisting'").get().cost,700);
+ const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
+ const bad=await f.request('chat',{key,data,out:async()=>new Response(null,{status:502})});
+ assert.equal(bad.status,502);
+ assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n-before>=32768);
+});
+
+test('normal chat reaches the model after a single DB round trip; expired and unknown passes fail closed',async()=>{
+ const f=fixture(),key=await f.claim();
+ f.statements.length=0;
+ let upstream=0;
+ const out=async()=>{
+   upstream++;
+   assert.equal(f.statements.length,1);
+   assert.match(f.statements[0],/INSERT INTO trial_calls/);
+   assert.match(f.statements[0],/trial_passes WHERE id=\? AND expires_at>\?/);
+   return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:2000,prompt_cache_hit_tokens:1600,completion_tokens:60}});
+ };
+ const r=await f.request('chat',{key,data,out});
+ assert.equal(r.status,200);
+ assert.equal(f.statements.length,3);
+ const unknown=await f.request('chat',{key:'__Host-hqy_trial='+'a'.repeat(64),data,out});
+ assert.equal(unknown.status,429);
+ assert.match((await unknown.json()).message,/没有可用的笔墨资格/);
+ f.db.prepare('update trial_passes set expires_at=?').run(f.now());
+ const expired=await f.request('chat',{key,data,out});
+ assert.equal(expired.status,429);
+ assert.match((await expired.json()).message,/没有可用的笔墨资格/);
+ assert.equal(upstream,1);
+ assert.equal(f.db.prepare('select count(*) n from trial_calls').get().n,1);
 });

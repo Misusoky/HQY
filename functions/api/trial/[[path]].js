@@ -11,6 +11,12 @@ const balanceSql = `SELECT
 const SLOTS = 100;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
+// DeepSeek Flash cached peak input is 0.04 CNY / million tokens, or 1 micro-yuan per 25 tokens.
+function completedCost(usage,totalInput,output){
+  const seen=usage.prompt_cache_hit_tokens??usage.prompt_tokens_details?.cached_tokens;
+  const cached=Number.isSafeInteger(seen)&&seen>=0&&seen<=totalInput?seen:0;
+  return Math.max(100,(totalInput-cached)*INPUT_RATE+Math.ceil(cached/25)+output*OUTPUT_RATE);
+}
 const MAX_AFFORDABLE_BODY = Math.floor((LIMIT-OUTPUT_RATE)/INPUT_RATE)-HEADROOM;
 const COOKIE = '__Host-hqy_trial';
 const enc = new TextEncoder();
@@ -53,8 +59,8 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=clock(), today=dayStart(now);
     const token=cookie(request), id=token ? await digest(token) : null;
-    const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
     if (action==='status' && request.method==='GET') {
+      const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
       const remaining=await db.prepare(balanceSql).bind(id,today).first();
@@ -64,11 +70,12 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
         budget:LIMIT,remaining:left,ink:left===null?null:inkOf(left),inkLimit:inkOf(LIMIT),
         poolExhausted:shared===0,replenishes,
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'cache-v2'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
+      const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       if (pass&&pass.expires_at>now) return json({active:true});
       if (now>=REFILL_END) return depleted(now);
       const raw=crypto.randomUUID()+crypto.randomUUID();
@@ -82,7 +89,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
     }
     if (action!=='chat') return error('没有这个试玩入口',404);
-    if (!pass || pass.expires_at<=now) return noPass();
+    if (!id) return noPass();
     const input=await read(request);
     if(input?.unaffordable)return error('这次需要携带的剧情记录超过可用笔墨，未扣笔墨。可在设置里换用自己的 API 继续原档。',429);
     if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length ||
@@ -92,24 +99,23 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const inputReserve=(input.size+HEADROOM)*INPUT_RATE;
     const requested=Number(input.body.max_tokens);
     const desired=Math.max(1,Math.trunc(Number.isFinite(requested)&&requested>0?requested:4096));
-    const remaining=await db.prepare(balanceSql).bind(id,today).first();
-    const shared=TOTAL-remaining.total;
-    const available=Math.min(LIMIT-remaining.daily,shared);
     // Keep the output size the game asked for; only shrink unusually large requests
     // to fit a full personal day, not a nearly exhausted balance.
     const maxTokens=Math.min(desired,Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
     if(maxTokens<1)return depleted(now);
     // Reserve at peak price before the external request. Atomic checks cover parallel turns.
     const reserve=inputReserve+maxTokens*OUTPUT_RATE;
-    if(reserve>available)return shared<reserve?poolEmpty():depleted(now);
     const callId=crypto.randomUUID();
+    // Check the active pass and both spending caps in the same atomic write.
     const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
-      SELECT ?,?,?,? WHERE
-        COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0)+? <= ? AND
-        COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
-      RETURNING id`).bind(callId,id,reserve,now,id,today,reserve,LIMIT,reserve,TOTAL).first();
+      SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
+        AND COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0)+? <= ?
+        AND COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
+      RETURNING id`).bind(callId,id,reserve,now,id,now,id,today,reserve,LIMIT,reserve,TOTAL).first();
     if (!row) {
-      const latest=await db.prepare(balanceSql).bind(id,today).first();
+      const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${balanceSql}) a`)
+        .bind(id,now,id,today).first();
+      if(!latest.active)return noPass();
       return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
     }
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
@@ -141,7 +147,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     finally { clearTimeout(timeout); }
     const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
     if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
-      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*INPUT_RATE+c*OUTPUT_RATE),callId).run();
+      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(completedCost(u,p,c),callId).run();
     }
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
     const measured=await db.prepare(balanceSql).bind(id,today).first();
