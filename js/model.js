@@ -593,15 +593,20 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
   if(c&&typeof c==='object')return typeof c.text==='string'?c.text:(typeof c.content==='string'?c.content:JSON.stringify(c));
   return '';
 }
+function modelLaneFor(opts){
+  return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.kind==='event'?'story':'other');
+}
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
-  const s=loadSettings();
-  let trial=typeof Trial!=='undefined'&&Trial.active();
+  const settings=loadSettings(),lane=modelLaneFor(opts);
+  let trial=typeof Trial!=='undefined'&&(Trial.usesInk?.(settings,lane)??Trial.active());
+  const route=typeof configuredApi==='function'?configuredApi(settings,lane):settings;
+  const s=route.profileId==='@ink'?currentApiSettings(settings):route;
   const allowPersonalFallback=trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
-  if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
-  const model=s.model||'deepseek-chat';
-  let url,modes;
+  if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
+  let url,modes,model;
   function useRoute(){
+    model=trial?'deepseek-flash':s.model||'deepseek-chat';
     url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
     if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
     modes=gatewayModes;
@@ -674,6 +679,7 @@ async function callModel(userMsg,opts){
         if(!trial&&allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
           method:'POST',signal:ctrl.signal,
+          ...(s.profileId&&!trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
         });

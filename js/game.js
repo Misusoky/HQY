@@ -1222,7 +1222,11 @@ const HEQIN_FAMILY_PRESET=[
   '处境：故国余人尚待安置，在此朝没有可直接倚仗的亲族。如何看待这桩婚事、是否寻找兄长，由玩家决定。'
 ].join('\n');
 
-function storyModelReady(){return (typeof Trial!=='undefined'&&Trial.active())||!!loadSettings().apiKey}
+function storyModelReady(lane='story'){
+  const s=loadSettings();
+  return (typeof Trial!=='undefined'&&(Trial.usesInk?.(s,lane)??Trial.active()))||
+    !!(typeof configuredApi==='function'?configuredApi(s,lane).apiKey:s.apiKey);
+}
 
 const Game={
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
@@ -3223,7 +3227,7 @@ const Game={
         this.openSupplyCase(supplyId);
       }else if(!this._endXunOpening())this.seekPromotion();
     };
-    if(!prompt||!storyModelReady()){settle(null);return}
+    if(!prompt||!storyModelReady('other')){settle(null);return}
     phase='NARRATING';
     UI.showBusy('整理六宫近况','',false,true);
     const epoch=runEpoch;
@@ -5438,6 +5442,7 @@ const Game={
     if(endReq&&sceneCtx?.maid)msg+='\n【代送独立落账】对照整场原话：明确托本宫宫人转交行囊中的具体物件、且宫人本人已明确接手，返回 proxyTransfer:{status:"accepted",target:"确切收件人",quote:"宫人已经说出或做出的原话"}。只笼统答应、仅看看、拒绝或撤回不算；已经当场登记的不要另建通用待办。';
 
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
+    req.modelLane=endReq?'other':'story';
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -8113,6 +8118,24 @@ const Game={
     return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
       model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
   },
+  async assignApiProfile(lane,id,select){
+    if(!['story','other'].includes(lane))return;
+    const key=lane==='story'?'storyApiProfile':'otherApiProfile';
+    let s=loadSettings();
+    if(id==='@ink'){
+      if(typeof Trial==='undefined'||!Trial.claim)return;
+      if(select)select.disabled=true;
+      const original=selectedApiProfile(s,lane);
+      try{await Trial.claim();s=loadSettings()}catch(e){
+        if(select)select.value=original;toast(e.name==='AbortError'?'暂时连不上笔墨服务。':e.message||'暂时领不到笔墨。');return;
+      }finally{if(select)select.disabled=false}
+    }
+    if(id&&id!=='@legacy'&&id!=='@ink'&&!apiProfilesIn(s).some(p=>p.id===id))return;
+    if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
+    s[key]=id;
+    saveSettings(s);
+    this.clearApiTest(); // 两个下拉项即时保存；不打断正在填写的常用接口。
+  },
   clearApiTest(){
     const res=$('#apiTestRes');
     if(res)res.style.display='none';
@@ -8125,9 +8148,9 @@ const Game={
   },
   applyApiProfile(i){
     const p=readApiProfiles()[i];if(!p){toast('没有这一份常用接口');return}
-    if(typeof Trial!=='undefined'&&p.apiKey)Trial.stop();
     const s=loadSettings();
-    saveSettings(Object.assign({},s,{apiKey:p.apiKey||'',baseUrl:p.baseUrl,model:p.model||'deepseek-chat',stream:p.stream!==false}));
+    if(typeof Trial!=='undefined'&&p.apiKey)Trial.stop();
+    saveSettings(Object.assign({},s,{apiKey:p.apiKey||'',baseUrl:p.baseUrl,model:p.model||'deepseek-chat',otherModel:p.otherModel||'',stream:p.stream!==false}));
     UI.renderSheet('设置');
     toast('已切换到 '+apiHostOf(p.baseUrl));
   },
@@ -8147,17 +8170,15 @@ const Game={
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){
-    const base=$('#setBase').value.trim()||'https://api.deepseek.com/v1';
-    const model=$('#setModel').value.trim()||'deepseek-chat';
-    const key=$('#setKey').value.trim();
+    const {baseUrl:base,model,apiKey:key}=this.apiFields();
     if(typeof Trial!=='undefined'&&key)Trial.stop();
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
     const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();
-    const entry={baseUrl:base,model,apiKey:key,stream,note:''};
+    const entry={baseUrl:base,model,apiKey:key,stream,note:'',id:'api-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2))};
     const idx=list.findIndex(p=>p.baseUrl===base&&(p.model||'deepseek-chat')===model&&(p.apiKey||'')===key);
     let msg;
-    if(idx>=0){entry.note=list[idx].note||'';list[idx]=entry;msg='已更新常用接口'}
+    if(idx>=0){entry.note=list[idx].note||'';entry.id=list[idx].id;entry.otherModel=list[idx].otherModel;list[idx]=entry;msg='已更新常用接口'}
     else if(list.length>=API_PROFILES_MAX){
       saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream}));
       UI.renderSheet('设置');toast('当前配置已保存，但常用位已满（最多三个），请先删一个');
@@ -8166,19 +8187,21 @@ const Game={
     saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream,apiProfiles:list}));
     UI.renderSheet('设置');toast(msg);
   },
-  testApi(){
-    const s=this.apiFields();
-    const res=$('#apiTestRes'),btn=$('#btnTestApi');
-    if(btn.disabled)return;
-    if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
-    res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在请求 '+s.baseUrl+' …';
-    btn.disabled=true;
+  testApi(lane='story'){
+    const settings=loadSettings(),ink=lane!=='draft'&&typeof Trial!=='undefined'&&Trial.usesInk?.(settings,lane);
+    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?'deepseek-flash':s.model,label=
+      (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
+    const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
+    if(buttons.some(button=>button.disabled))return;
+    if(!s.apiKey&&!ink){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent=s.missing?'✕ 所选接口已删除，请重新分配':'✕ 尚未填写 API Key';return}
+    res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在测试'+label+'：'+model+' …';
+    buttons.forEach(button=>button.disabled=true);
     const t0=Date.now(),controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
-    fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
-      method:'POST',signal:controller.signal,
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
-      body:JSON.stringify({model:s.model||'deepseek-chat',messages:[{role:'user',content:'ping'}],max_tokens:1})
+    return fetch(ink?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+      method:'POST',signal:controller.signal,redirect:'error',
+      headers:{'Content-Type':'application/json',...(ink?{}:{'Authorization':'Bearer '+s.apiKey})},
+      body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
       const ms=Date.now()-t0;
       const txt=await r.text();
@@ -8186,9 +8209,9 @@ const Game={
       const packets=Array.isArray(j)?j:[j];
       const reply=packets.find(x=>x?.choices?.[0]||x?.candidates?.[0]);
       if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
-        const model=reply.model||'',saved=loadSettings();
+        const returnedModel=reply.model||model,saved=loadSettings();
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
-        res.textContent='✓ 连通正常（'+ms+'ms'+(model?' · '+model:'')+'）'+(Object.keys(s).some(k=>saved[k]!==s[k])?' · 尚未保存':'');
+        res.textContent='✓ '+label+'连通（'+ms+'ms · '+returnedModel+'）'+(lane==='draft'&&Object.keys(s).some(k=>(saved[k]||'')!==s[k])?' · 尚未保存':'');
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);
@@ -8199,7 +8222,7 @@ const Game={
     }).catch(e=>{
       res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
       res.textContent=controller.signal.aborted?'✕ 接口请求超时':'✕ 请求失败：'+e.message+'（请检查网络和接口跨域设置）';
-    }).finally(()=>{clearTimeout(timer);btn.disabled=false});
+    }).finally(()=>{clearTimeout(timer);buttons.forEach(button=>button.disabled=false)});
   },
   clearAll(){
     if(!confirm('将清空所有存档与设置，且不可恢复。确认？'))return;

@@ -9,6 +9,11 @@ const Trial=(()=>{
   // A network failure must not silently switch an existing player to a paid personal key.
   function prefersInk(){try{return (preference??localStorage.getItem(preferenceKey))==='1'}catch{return preference==='1'}}
   function active(){return prefersInk()||selected()}
+  function configuredHere(s,lane){return typeof configuredApi==='function'?configuredApi(s,lane):s}
+  function usesInk(s,lane){
+    const route=configuredHere(s,lane);
+    return route.profileId==='@ink'||(!route.profileId&&active());
+  }
   function savePriority(on){
     preference=on?'1':'0';
     try{localStorage.setItem(preferenceKey,preference)}catch{}
@@ -45,7 +50,7 @@ const Trial=(()=>{
   function priorityPane(){
     return `<div class="sec"><label class="setrow" for="inkPriority"><span class="sk">优先使用笔墨</span>
     <input id="inkPriority" type="checkbox" role="switch"${active()?' checked':''} onchange="Trial.setPriority(this)"></label>
-    <div class="sheet-note">优先用免费笔墨。笔墨不足时，若已保存自己的接口，则改用该接口并按其规则计费。关闭后只用自己的接口，不会删除密钥或存档。</div></div>`;
+    <div class="sheet-note">未单独分配的用途优先用免费笔墨。已指定接口的用途按所选项走。开启时，笔墨不足可转用已保存的当前接口并按其规则计费；不删除密钥或存档。</div></div>`;
   }
   function copy() {
     if(!snapshot)return '正在读取笔墨…';
@@ -90,7 +95,9 @@ const Trial=(()=>{
     const buttons=['btnContinue','btnNewGame'].map(id=>document.getElementById(id)).filter(Boolean);
     buttons.forEach(b=>b.disabled=true);
     try{
-      if(!active()&&!loadSettings().apiKey){
+      const settings=loadSettings();
+      const routes=['story','other'].map(lane=>configuredHere(settings,lane));
+      if(!active()&&!routes.some(x=>x.apiKey||x.profileId)){
         try{await claim();select(true)}
         catch(e){toast(e?.name==='AbortError'?'暂时连不上笔墨服务，稍后可重试。':e?.message||'暂时领不到笔墨。')}
       }
@@ -102,7 +109,7 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,refresh,priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
+  return {start,enter,active,usesInk,claim,refresh,priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
     pane:()=>`<div class="sec"><div class="sec-cap">笔墨</div>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>

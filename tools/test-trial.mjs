@@ -237,3 +237,38 @@ test('priority switch retains personal key and only falls back after an explicit
  assert.equal(seen.at(-1).host,'own.example');
  assert.equal(run('Trial.prefersInk()'),false);
 });
+
+test('笔墨可只分给一路；另一条明确分配的接口不会被全局开关改写',async()=>{
+ const {createContext,runInContext}=await import('node:vm');
+ const prefs=new Map([['hqy_ink_priority','1']]),calls=[];
+ const settings={apiKey:'current-fixture',baseUrl:'https://current.example/v1',model:'current',
+  storyApiProfile:'story-saved',otherApiProfile:'@ink',apiProfiles:[
+   {id:'story-saved',baseUrl:'https://story.example/v1',apiKey:'story-fixture',model:'custom-story'},
+   {id:'aux-saved',baseUrl:'https://aux.example/v1',apiKey:'aux-fixture',model:'custom-aux'}
+  ]};
+ const ctx=createContext({URL,location:{href:'https://hongqiangyin-preview.pages.dev/'},document:{documentElement:{dataset:{}},addEventListener(){},getElementById(){return null}},
+  console,AbortController,TextDecoder,setTimeout,clearTimeout,runEpoch:0,state:null,
+  localStorage:{getItem:k=>k==='sgd_settings'?JSON.stringify(settings):prefs.get(k)||null,setItem:(k,v)=>prefs.set(k,v),removeItem:k=>prefs.delete(k)},
+  fetch:async(url,opts)=>{
+   calls.push([new URL(url).host,opts.headers.Authorization,JSON.parse(opts.body).model]);
+   return Response.json({choices:[{message:{content:'好'}}]});
+  }});
+ const run=x=>runInContext(x,ctx);
+ for(const p of ['content','rules','storage','trial','model'])run(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'));
+ ctx.toast=()=>{};
+ const play=lane=>run(`callModel('',{messages:[{role:'user',content:'继续'}],expect:'text',noRetry:true,modelLane:"${lane}"})`);
+ await play('story');await play('other');
+ assert.deepEqual(calls.splice(0),[
+  ['story.example','Bearer story-fixture','custom-story'],
+  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']
+ ]);
+ settings.storyApiProfile='@ink';settings.otherApiProfile='aux-saved';
+ prefs.set('hqy_ink_priority','0');await play('story');await play('other');
+ assert.deepEqual(calls.splice(0),[
+  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash'],
+  ['aux.example','Bearer aux-fixture','custom-aux']
+ ]);
+ settings.otherApiProfile='';
+ await play('other');
+ assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']);
+});
