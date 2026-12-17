@@ -3069,7 +3069,21 @@ const UI={
         </div>
         <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${active?'disabled':''}>${active?'使用中':'使用'}</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
       </div>`;}).join(''):'';
-    return `<div class="sec" oninput="Game.clearApiTest()"><div class="sec-cap">模型服务</div>
+    const options=lane=>{
+      const selected=selectedApiProfile(s,lane);
+      const hasInk=typeof Trial!=='undefined'&&typeof Trial.usesInk==='function';
+      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk?[['@ink','笔墨']]:[]),
+        ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
+        ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];
+      if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
+      return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
+    };
+    return `<div class="sec"><div class="sec-cap">接口分工</div>
+      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
+      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
+      <div id="apiTestRes" role="status" style="display:none;margin-top:8px;font-size:13px"></div></div>
+      <details class="sec" oninput="Game.clearApiTest()"><summary>管理常用接口 · ${profs.length}/3</summary>
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${escAttr(s.apiKey)}"></div>
       <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0;Game.clearApiTest()">
         <option value="">选择服务商</option>
@@ -3078,14 +3092,10 @@ const UI={
         <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
       </select></div>
       <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}"></div>
-      <div class="setrow"><span class="sk">模型</span><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
-      <div class="sheet-note" style="margin-top:6px">${lastApiStat?`上次请求：${lastApiStat.sec.toFixed(1)} 秒 · 输入 ${lastApiStat.in??'?'}${lastApiStat.cache!=null?`（缓存命中 ${lastApiStat.cache}）`:''}${lastApiStat.think!=null?` · 思考 ${lastApiStat.think}`:''} / 输出 ${lastApiStat.out??'?'} tokens`:''}</div>
-      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存设置</button><button class="btn btn-line" id="btnTestApi" onclick="Game.testApi()">测试连通</button></div>
-      <div id="apiTestRes" role="status" style="display:none;margin-top:10px;font-size:13px;line-height:1.7;border-radius:2px;padding:8px 10px"></div></div>
-      <div class="sec"><div class="sec-cap">常用接口 · ${profs.length}/3</div>
-        ${profHtml}
-        <div class="setbtns"><button class="btn btn-line" onclick="Game.saveApiProfile()">保存并设为常用</button></div>
-      </div>
+      <div class="setrow"><label class="sk" for="setModel">模型</label><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
+      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveApiProfile()">存为常用</button><button class="btn btn-line" onclick="Game.saveSettingsFromUI()">仅设为当前</button><button class="btn btn-line" id="btnTestDraftApi" onclick="Game.testApi('draft')">测试填写项</button></div>
+      ${profHtml}
+      </details>
       <div class="sec"><div class="sec-cap">数据</div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.clearAll()">清空本地全部数据</button></div>
       <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div></div>

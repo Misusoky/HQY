@@ -2,12 +2,28 @@
 
 /* ============================================================ 设置 */
 const SET_KEY='sgd_settings';
-const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],sfx:true};
+const DEFAULT_SETTINGS={apiKey:'',baseUrl:'https://api.deepseek.com/v1',model:'deepseek-chat',otherModel:'',storyApiProfile:'',otherApiProfile:null,theme:'auto',stream:true,bgm:true,bgmTrack:1,apiProfiles:[],sfx:true};
 function loadSettings(){
   try{return Object.assign({},DEFAULT_SETTINGS,JSON.parse(localStorage.getItem(SET_KEY)||'{}'))}
   catch(e){return Object.assign({},DEFAULT_SETTINGS)}
 }
 function saveSettings(s){localStorage.setItem(SET_KEY,JSON.stringify(s));applyTheme()}
+function selectedApiProfile(s,lane){
+  if(lane==='other')return s.otherApiProfile??(String(s.otherModel||'').trim()?'@legacy':'');
+  return s.storyApiProfile||'';
+}
+function configuredApi(s,lane='story'){
+  const id=selectedApiProfile(s,lane);
+  if(lane==='other'&&!id)return configuredApi(s,'story');
+  if(id==='@ink')return {apiKey:'',baseUrl:'',model:'deepseek-flash',stream:false,profileId:id};
+  const profile=id&&id!=='@legacy'?apiProfilesIn(s).find(p=>p.id===id):s;
+  if(!profile)return {apiKey:'',model:'',baseUrl:'',missing:true,profileId:id};
+  return {apiKey:String(profile.apiKey||'').trim(),baseUrl:String(profile.baseUrl||DEFAULT_SETTINGS.baseUrl).trim(),
+    model:String(id==='@legacy'?s.otherModel:profile.model||'').trim()||DEFAULT_SETTINGS.model,
+    stream:profile.stream!==false,profileId:id};
+}
+function currentApiSettings(s){return configuredApi({...s,storyApiProfile:''},'story')}
+function configuredModel(s,lane='story'){return configuredApi(s,lane).model}
 function applyTheme(){const t=loadSettings().theme;document.documentElement.dataset.theme=t==='auto'?'':t}
 applyTheme();
 /* 常用接口：最多三份快照（地址＋模型＋Key＋流式）。切换只写回本机设置，不动存档。
@@ -18,16 +34,18 @@ function apiHostOf(u){
   try{return new URL(raw).host||raw}
   catch(e){return raw.replace(/^https?:\/\//,'').replace(/\/.*$/,'')||'自定义接口'}
 }
-function readApiProfiles(){
-  const list=loadSettings().apiProfiles;
-  return (Array.isArray(list)?list:[]).filter(p=>p&&p.baseUrl).slice(0,API_PROFILES_MAX);
+function apiProfilesIn(s){
+  const list=Array.isArray(s?.apiProfiles)?s.apiProfiles:[];
+  return list.map((p,i)=>p?.baseUrl?{...p,id:p.id||'legacy-'+i}:null).filter(Boolean).slice(0,API_PROFILES_MAX);
 }
+function readApiProfiles(){return apiProfilesIn(loadSettings())}
 function writeApiProfiles(list){
   const s=loadSettings();s.apiProfiles=list.slice(0,API_PROFILES_MAX);saveSettings(s);
 }
 function apiProfileActive(p,s){
   return !!p&&p.baseUrl===s.baseUrl&&(p.model||'deepseek-chat')===(s.model||'deepseek-chat')
-    &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false);
+    &&(p.apiKey||'')===(s.apiKey||'')&&(p.stream!==false)===(s.stream!==false)
+    &&(p.otherModel||'')===(s.otherModel||'');
 }
 
 /* ============================================================ BGM
