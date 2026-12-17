@@ -1,24 +1,28 @@
 #poetryMeet .poetry-card{
-  box-sizing:border-box; display:flex; flex-direction:column; gap:12px;
-  height:min(68vh,540px); height:min(68dvh,540px); max-height:calc(100% - 44px);
-  width:min(calc(100% - 28px),480px); padding:18px; overflow:hidden;
+  box-sizing:border-box;display:flex;flex-direction:column;gap:8px;
+  height:min(74vh,640px);height:min(74dvh,640px);max-height:calc(100% - 32px);
+  width:min(calc(100% - 20px),500px);padding:14px;overflow:hidden;
 }
 .poetry-mast{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.poetry-mast h2{font-size:20px;font-weight:600;letter-spacing:.08em;margin:0}
+.poetry-mast h2{font-size:19px;font-weight:600;letter-spacing:.08em;margin:0}
 .poetry-mast button{width:auto;min-height:40px}
-.poetry-body{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;line-height:1.65}
-.poetry-meta,.poetry-note,.poetry-source{font-size:13px;color:var(--ink-soft)}
-.poetry-note{min-height:20px;line-height:1.4}
-.poetry-word{font-size:20px;font-weight:600;color:var(--emphasis)}
-.poetry-line{margin:8px 0 12px;font-size:17px}
-.poetry-round{padding:9px 0;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);overflow-wrap:anywhere}
-.poetry-round strong{color:var(--emphasis)}
-.poetry-summary{margin:10px 0}
-.poetry-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+.poetry-count{font-size:13px;color:var(--ink-soft);line-height:1.4}
+.poetry-body{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:1px 3px 8px}
+.poetry-body .msg{flex:none;animation:none}
+.poetry-body .bubble{padding:6px 10px;border-radius:8px}
+.poetry-word{align-self:center;font-size:13px;color:var(--emphasis);border-bottom:1px solid var(--line);padding:4px 16px}
+.poetry-source,.poetry-note{font-size:12px;color:var(--ink);line-height:1.45}
+.me .poetry-source{text-align:right}
+.poetry-note:empty{display:none}
+.poetry-summary{margin:4px 0;text-align:center;font-size:14px}
+.poetry-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 6px}
 .poetry-form[hidden]{display:none}
-.poetry-form label{grid-column:1/-1;font-size:13px}
+.poetry-form label{grid-column:1/-1;font-size:12px}
+.poetry-actions{display:flex;gap:5px}
+.poetry-actions .btn{min-width:0;min-height:43px;padding:5px 8px}
 .poetry-form input{
   min-width:0;box-sizing:border-box;width:100%;min-height:43px;font:inherit;font-size:16px;
-  color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 9px;
+  color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px;
 }
 #poetryMeet :is(button,input):focus-visible{outline:2px solid var(--emphasis);outline-offset:2px}
+@media(max-width:360px){#poetryMeet .poetry-card{padding:11px}.poetry-actions .btn{padding-inline:5px}}

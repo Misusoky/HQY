@@ -1,6 +1,6 @@
 /* 曲水亭：模型辨诗，前端出题、记分、给赏。诗句永远只作待判文本。 */
 const PoetryMeet=(()=>{
-  const rounds=3;
+  const linesPerWord=3, chances=3;
   const themes=[
     {word:'月',lines:[['明月松间照','王维《山居秋暝》'],['月是故乡明','杜甫《月夜忆舍弟》'],['举杯邀明月','李白《月下独酌》']]},
     {word:'花',lines:[['夜来风雨声，花落知多少','孟浩然《春晓》'],['感时花溅泪','杜甫《春望》'],['乱花渐欲迷人眼','白居易《钱塘湖春行》']]},
@@ -15,20 +15,28 @@ const PoetryMeet=(()=>{
     {name:'青瓷罗一匹',color:'青瓷',fabric:'罗'},
     {name:'松绿绸一匹',color:'松绿',fabric:'绸'}
   ];
-  const rubric='你是古诗词飞花令的评判。题面和玩家原句以 JSON 数据传入。依古诗词原典核对玩家提交的一句或相邻数句，认可通行异文与繁简。令字必须在作品正文。出处确实可核对、引句相符才判 accepted，分数为 60 至 100 的整数：正确至少 60，完整连贯及贴合令字意象可加分。确认不是古诗词原句、拼改或缺令字判 rejected，0 分。不能确认出处或版本时判 uncertain，0 分。评语用一两句说清依据。只返回 JSON 对象，字段 verdict、score、source（作者与篇名；不确定填空字符串）、comment。';
-  let owner=null, focusReturn=null, pending=null;
+  const rubric='你是古诗词飞花令评判。按古诗词原典核对输入的一句或相邻数句，认可通行异文与繁简；令字出现在正文。确知出处且引句相符判 accepted，给 60—100 的整数分；确认不是古诗词原句、拼改或缺令字判 rejected，0 分；出处或异文无法确认判 uncertain，0 分。返回 JSON 对象 verdict、score、source 三字段；source 只填作者与篇名，无法确认填空字符串。';
+  let owner=null,focusReturn=null,pending=null;
   const el=id=>document.getElementById(id);
-  function active(){return owner===state&&phase==='FOCUS_SELECT'&&Game._place==='qushui'&&el('poetryMeet').classList.contains('on')}
   const turnOf=s=>Number(s?.turn)||0;
-  const themeOf=turn=>themes[((turn%themes.length)+themes.length)%themes.length];
-  const bare=s=>String(s||'').replace(/[^\p{Script=Han}]/gu,'');
+  const dateOf=s=>s?.time?xunSerial(s.time):null;
+  const held=s=>Number(s?.time?.month)>=2&&Number(s.time.month)<=12&&Number(s.time.month)%2===0&&s.time.xun==='上旬';
+  function canEnter(s){
+    if(!held(s))return false;
+    const m=s.poetryMeet;
+    if(m?.v===2)return m.date!==dateOf(s);
+    // 旧版当天已经领取过彩头的存档，不因更新再提供第二场。
+    return !(m?.turn===turnOf(s)&&m.result);
+  }
+  const themeAt=(m,i=m.word)=>themes[(m.seed+i)%themes.length];
+  const bare=s=>String(s||'').replace(/風/g,'风').replace(/[^\p{Script=Han}]/gu,'');
   const pieces=s=>String(s||'').split(/[，。；！？、,.!?;\s]+/).map(bare).filter(x=>x.length>=4);
+  const active=()=>owner===state&&phase==='FOCUS_SELECT'&&Game._place==='qushui'&&el('poetryMeet').classList.contains('on');
   function proof(line,theme,entries){
     const chars=bare(line);
     if(chars.length<4||chars.length>60)return '请写一句古诗词。';
-    const traditional={风:'風',月:'月',花:'花',春:'春',水:'水'};
-    if(!chars.includes(theme.word)&&!chars.includes(traditional[theme.word]))return '这一句须带「'+theme.word+'」字。';
-    const shown=[...theme.lines.map(x=>x[0]),...entries.map(x=>x.line)].flatMap(pieces);
+    if(!chars.includes(theme.word))return '这一句须带「'+theme.word+'」字。';
+    const shown=entries.flatMap(x=>pieces(x.line));
     if(pieces(line).some(x=>shown.includes(x)))return '这句席上已经念过，换一句吧。';
     return '';
   }
@@ -36,34 +44,43 @@ const PoetryMeet=(()=>{
     let obj;
     try{obj=JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch(e){throw Error('invalid grade')}
     if(!obj||!['accepted','rejected','uncertain'].includes(obj.verdict)||
-      !Number.isInteger(obj.score)||typeof obj.comment!=='string'||!obj.comment.trim()||
-      typeof obj.source!=='string'||(obj.verdict==='accepted'&&(!obj.source.trim()||obj.score<60||obj.score>100))||
-      (obj.verdict!=='accepted'&&obj.score!==0))throw Error('invalid grade');
-    return {score:obj.score,verdict:obj.verdict,source:obj.source.trim().slice(0,80),comment:obj.comment.trim().slice(0,120)};
+       !Number.isInteger(obj.score)||typeof obj.source!=='string'||
+       (obj.verdict==='accepted'&&(!obj.source.trim()||obj.score<60||obj.score>100))||
+       (obj.verdict!=='accepted'&&obj.score!==0))throw Error('invalid grade');
+    return {score:obj.score,verdict:obj.verdict,source:obj.source.trim().slice(0,65)};
   }
   function eligible(s,id,n){
     return !!(n?.known&&isConsortNpc(id,n)&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
   }
-  function hostOf(s){
+  function start(s){
+    const date=dateOf(s),index=Math.floor(date/4);
     const ids=Object.keys(s.npcs||{}).filter(id=>eligible(s,id,s.npcs[id]));
-    return ids.length?ids[turnOf(s)%ids.length]:null;
+    const guests=ids.length?ids.slice(index%ids.length).concat(ids.slice(0,index%ids.length)).slice(0,3):[];
+    const m={v:2,date,seed:index%themes.length,word:0,lines:0,used:0,host:guests[0]||null,guests,rows:[],left:false,result:null};
+    s.poetryMeet=m;
+    npcLine(m);
+    return m;
   }
-  function getMeet(s){
-    const turn=turnOf(s),m=s.poetryMeet;
-    if(m?.turn===turn&&Array.isArray(m.entries))return m;
-    return (s.poetryMeet={turn,host:hostOf(s),entries:[]});
+  function npcLine(m){
+    const theme=themeAt(m),shown=new Set(m.rows.filter(r=>r.word===m.word&&r.counts).flatMap(r=>pieces(r.line)));
+    const verse=theme.lines.find(([line])=>!pieces(line).some(x=>shown.has(x)));
+    if(!verse)return;
+    const cast=[...m.guests.map(dispName),...['掌令女史','席间女史','司书女官']].slice(0,3);
+    const who=cast[(m.word+m.lines)%cast.length];
+    m.rows.push({word:m.word,who,line:verse[0],source:verse[1],counts:true});
+    m.lines++;
   }
-  function settle(s,m){
-    if(m.result||m.entries.length!==rounds)return;
-    const score=Math.round(m.entries.reduce((a,b)=>a+b.score,0)/rounds),notes=[];
-    m.result={score,notes}; // At most one settlement for this meeting, including after re-entry.
-    if(score>=60){
-      const o=prizes[turnOf(s)%prizes.length],fine=score>=85;
-      const item=fine
+  function settle(s,m,completed){
+    if(m.result)return;
+    const submitted=m.rows.filter(r=>r.me);
+    const score=submitted.length?Math.round(submitted.reduce((n,r)=>n+r.score,0)/submitted.length):null,notes=[];
+    m.result={score,notes};
+    if(completed&&score>=60){
+      const o=prizes[m.seed],fine=score>=85;
+      addToInventory([fine
         ?{name:'曲水银叶簪',kind:'首饰',count:1,note:'飞花令诗会彩头',usable:false,pawnable:true}
-        :{name:o.name,kind:'布料',count:1,unit:'匹',bag:'fabric',fabricColor:o.color,fabricTexture:o.fabric,note:'飞花令诗会彩头',usable:false,pawnable:true};
-      addToInventory([item]);
-      notes.push('得「'+item.name+'」');
+        :{name:o.name,kind:'布料',count:1,unit:'匹',bag:'fabric',fabricColor:o.color,fabricTexture:o.fabric,note:'飞花令诗会彩头',usable:false,pawnable:true}]);
+      notes.push('得「'+(fine?'曲水银叶簪':o.name)+'」');
       if(fine&&m.host&&eligible(s,m.host,s.npcs[m.host])){
         const old=relNumOf(m.host)??0;
         relSetNum(m.host,old+3);
@@ -71,64 +88,102 @@ const PoetryMeet=(()=>{
         if(gain>0)notes.push(dispName(m.host)+' 好感 +'+gain);
       }
     }
-    const log=notes.join(' · ')||'本席未得彩头';
     logXunAction('曲水亭·飞花令');
-    history.push({turn:s.turn,focus:'曲水亭·飞花令',choice:'',narrative:'三令接罢，诗会散席。',log:'飞花令 '+score+' 分 · '+log});
+    history.push({turn:s.turn,focus:'曲水亭·飞花令',choice:'',narrative:'曲水亭诗会散席。',log:notes.join(' · ')||'诗会散席'});
   }
-  function paint(m,last=false){
-    const theme=themeOf(m.turn),i=m.entries.length,b=el('poetryBody'),hasResult=!!m.result;
-    const host=(m.host&&eligible(state,m.host,state.npcs[m.host]))?dispName(m.host):'掌令女史';
-    const entries=m.entries.map((r,j)=>'<div class="poetry-round"><span class="poetry-meta">第 '+(j+1)+' 令</span> · <strong>'+r.score+' 分</strong><div>'+esc(r.line)+'</div><div>'+esc(r.comment)+'</div>'+(r.source?'<div class="poetry-source">'+esc(r.source)+'</div>':'')+'</div>').join('');
-    b.innerHTML='<div class="poetry-meta">'+esc(host)+'掌令　<span class="poetry-word">「'+theme.word+'」</span></div>'+
-      (hasResult?'<div class="poetry-summary"><strong>本旬诗会已散 · '+m.result.score+' 分</strong><div>'+esc(m.result.notes.join('　·　')||'本席未得彩头')+'</div></div>':'')+entries+
-      (!hasResult&&theme.lines[i]?'<div class="poetry-meta" style="margin-top:10px">第 '+(i+1)+' / '+rounds+' 令</div><div class="poetry-line">'+esc(theme.lines[i][0])+'<div class="poetry-source">'+esc(theme.lines[i][1])+'</div></div>':'');
-    el('poetryForm').hidden=hasResult;
-    el('poetryClose').textContent=hasResult?'散席':'离席';
-    b.scrollTop=last&&!hasResult?b.scrollHeight:0;
+  function advance(m){
+    if(m.used>=chances){
+      while(m.lines<linesPerWord)npcLine(m);
+      withDeltas(()=>settle(state,m,true));
+      return;
+    }
+    if(m.lines>=linesPerWord){
+      if(m.word+1>=themes.length){withDeltas(()=>settle(state,m,true));return;}
+      m.word++;m.lines=0;npcLine(m);
+    }
+  }
+  function paint(m){
+    const b=el('poetryBody'),last=!!m.result;
+    const groups=m.rows.map((r,i)=>{
+      const heading=i===0||m.rows[i-1].word!==r.word?'<div class="poetry-word">令字 · '+themeAt(m,r.word).word+'</div>':'';
+      const side=r.me?'me':'npc',meta=[r.me?r.score+' 分':'',r.source].filter(Boolean).join(' · ');
+      return heading+'<div class="msg '+side+'"><div class="mcol"><span class="mwho">'+esc(r.who)+'</span><div class="bubble '+side+'">'+esc(r.line)+'</div>'+(meta?'<div class="poetry-source">'+esc(meta)+'</div>':'')+'</div></div>';
+    });
+    if(last)groups.push('<div class="poetry-summary"><strong>诗会散席</strong>'+(m.result.notes.length?'<div>'+esc(m.result.notes.join(' · '))+'</div>':'')+'</div>');
+    b.innerHTML=groups.join('');
+    b.scrollTop=b.scrollHeight;
+    el('poetryCount').textContent=last?'':('还可接句 '+(chances-m.used)+' 次');
+    el('poetryForm').hidden=last;
+    el('poetryClose').textContent=last?'返回':'离席';
   }
   function open(){
-    if(!state?.protagonist||phase!=='FOCUS_SELECT'||Game._place!=='qushui'||courtDetained())return;
-    if(active())return;
+    if(!state?.protagonist||phase!=='FOCUS_SELECT'||Game._place!=='qushui'||courtDetained()||!canEnter(state))return;
     owner=state;focusReturn=document.activeElement;pending=null;
     el('poetryAnswer').value='';el('poetryNote').textContent='';
-    el('poetrySubmit').disabled=false;el('poetryAnswer').disabled=false;
-    paint(getMeet(owner));
+    togglePending(false);
+    paint(start(owner));
+    syncActionState(); // 入席即登记，刷新也不重开同日诗会。
     el('poetryMeet').classList.add('on');
     el('poetryClose').focus({preventScroll:true});
   }
-  function close(){
+  function detach(){
     if(pending)pending.cancel.abort();
     pending=null;owner=null;
     el('poetryMeet').classList.remove('on');
     if(focusReturn?.isConnected)focusReturn.focus({preventScroll:true});
     focusReturn=null;
   }
+  function close(){
+    if(owner&&owner===state){
+      owner.poetryMeet.left=true;
+      syncActionState();
+    }
+    detach();
+    if(Game._place==='qushui')Game.renderPlaceActs();
+  }
+  function togglePending(on){
+    for(const id of ['poetryAnswer','poetrySubmit','poetryPass'])el(id).disabled=on;
+  }
+  function pass(){
+    if(!active()||pending)return;
+    const m=owner.poetryMeet;
+    if(m.result)return;
+    npcLine(m);
+    advance(m);
+    el('poetryNote').textContent='';
+    el('poetryAnswer').value='';
+    syncActionState();paint(m);
+    if(m.result)el('poetryClose').focus({preventScroll:true});
+  }
   async function submit(){
     if(!active()||pending)return;
-    const target=owner,m=getMeet(target),turn=m.turn,theme=themeOf(turn),box=el('poetryAnswer'),note=el('poetryNote'),send=el('poetrySubmit');
-    if(m.result||m.entries.length>=rounds)return;
-    const line=box.value.trim().slice(0,80),problem=proof(line,theme,m.entries);
+    const target=owner,m=target.poetryMeet,theme=themeAt(m),box=el('poetryAnswer'),note=el('poetryNote');
+    if(m.result||m.used>=chances)return;
+    const line=box.value.trim().slice(0,80),problem=proof(line,theme,m.rows);
     if(problem){note.textContent=problem;return}
     const req={cancel:new AbortController(),epoch:runEpoch};
-    pending=req;send.disabled=true;box.disabled=true;note.textContent='正在评诗…';
-    const stillHere=()=>pending===req&&active()&&target===state&&runEpoch===req.epoch&&turnOf(target)===turn&&target.poetryMeet===m;
+    pending=req;togglePending(true);note.textContent='正在判诗…';
+    const stillHere=()=>pending===req&&active()&&target===state&&runEpoch===req.epoch&&dateOf(target)===m.date&&target.poetryMeet===m;
     try{
-      const raw=await callModel('',{expect:'poetryGrade',modelLane:'other',background:true,noStream:true,noRetry:true,maxTokens:380,timeoutMs:22000,
+      const raw=await callModel('',{expect:'poetryGrade',modelLane:'other',background:true,noStream:true,noRetry:true,maxTokens:260,timeoutMs:22000,
         signal:req.cancel.signal,messages:[{role:'system',content:rubric},{role:'user',content:JSON.stringify({令字:theme.word,原句:line})}]});
       if(!stillHere())return;
       const r=grade(raw);
-      if(r.verdict==='uncertain'){note.textContent='这句的出处没核实，未计分。可换一句再接。';return}
-      m.entries.push({...r,line});
-      if(m.entries.length===rounds)withDeltas(()=>settle(target,m));
-      syncActionState();
-      box.value='';note.textContent='';paint(m,true);
+      if(r.verdict==='uncertain'){note.textContent='出处未核实，可换一句。';return}
+      const counts=r.verdict==='accepted';
+      m.rows.push({word:m.word,who:target.protagonist.name||'你',me:true,line,score:r.score,source:r.source,counts});m.used++;
+      if(counts)m.lines++;
+      else npcLine(m);
+      advance(m);
+      syncActionState();box.value='';note.textContent='';paint(m);
       if(m.result)el('poetryClose').focus({preventScroll:true});
     }catch(e){
-      if(stillHere())note.textContent=e?.noKey?'先在设置里配置评诗用的模型。原句还在。':'这次没收到有效评语，原句还在，可以重试。';
+      if(stillHere())note.textContent=e?.noKey?'请先配置评诗用的模型。':'暂未判出分数，可以重试。';
     }finally{
-      if(pending===req){pending=null;send.disabled=false;box.disabled=false;}
+      if(pending===req){pending=null;togglePending(false)}
     }
   }
+  function reset(){if(owner)detach()}
   document.addEventListener('keydown',e=>{
     if(!active())return;
     if(e.key==='Escape'){e.preventDefault();close()}
@@ -140,6 +195,5 @@ const PoetryMeet=(()=>{
       }
     }
   });
-  function reset(){if(owner)close()}
-  return {open,close,reset,submit,proof,grade,themeOf};
+  return {open,close,reset,submit,pass,proof,grade,canEnter,held};
 })();

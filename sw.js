@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-236';
+const VERSION = 'hqy-237';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -11,7 +11,7 @@ const ASSETS = [
   './assets/appearance/portrait.webp',
   './assets/appearance/haitang.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=223',
+  './css/game.css?v=237',
   './css/fit-seams.css?v=207',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -24,7 +24,7 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=222',
-  './js/rules.js?v=236',
+  './js/rules.js?v=237',
   './js/wardrobe.js?v=226',
   './js/storage.js?v=235',
   './js/model.js?v=236',
@@ -48,16 +48,16 @@ const ASSETS = [
   './js/fan-scroll-ui.js?v=184',
   './js/arts-practice.js?v=216',
   './js/studio-practice.js?v=177',
-  './css/poetry-meet.css?v=236',
-  './js/poetry-meet.js?v=236',
-  './js/game.js?v=236',
+  './css/poetry-meet.css?v=237',
+  './js/poetry-meet.js?v=237',
+  './js/game.js?v=237',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',
   './assets/ui/kitchen/ingredients.webp',
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
-  './assets/fonts/map-brush-labels.ttf?v=3',
+  './assets/fonts/map-brush-labels.ttf?v=4',
   './assets/ui/cover.jpg',
   './assets/ui/bottom-tab-marks.webp?v=78',
   './assets/ui/palace-news-paper.svg',
