@@ -1,0 +1,288 @@
+// node --test tools/test-model-efficiency.mjs。所有请求都在本地拦截。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+function fixture(){
+  const calls=[],replies=[];
+  const settings={apiKey:'offline',baseUrl:'https://invalid.example/v1',model:'sample',stream:false};
+  const ctx=vm.createContext({
+    AbortController,TextDecoder,console:{info(){},warn(){}},setTimeout(){},clearTimeout,
+    document:{documentElement:{dataset:{}},addEventListener(){}},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>JSON.stringify(settings)},
+    fetch:async(url,opts)=>{
+      calls.push(JSON.parse(opts.body));
+      const r=replies.shift();
+      assert.notEqual(r,undefined,'意外增加了请求');
+      if(typeof r==='function')return r(opts.signal);
+      if(r instanceof Response)return r;
+      return Response.json({choices:[{message:{content:r},finish_reason:'stop'}],
+        usage:{prompt_tokens:70,completion_tokens:10,prompt_tokens_details:{cached_tokens:20}}});
+    }
+  });
+  const run=code=>vm.runInContext(code,ctx);
+  for(const f of ['content','rules','storage','model','ui','game'])run(readFileSync('js/'+f+'.js','utf8'));
+  ctx.setTimeout=setTimeout; // 跳过封面定时器，接口仍用真实的超时逻辑。
+  run(`state={turn:80,time:{year:4,month:5,xun:'上旬'},location:'桂宫',energy:80,world:{dynasty:'晏'},
+    protagonist:{name:'叶初晴',rank:'正七品常在',skills:{},attributes:{体质:65}},
+    relationships:{冯嫔:{value:32}},npcs:{冯嫔:{name:'冯嫔',known:true,rank:'嫔',profile:{traits:['谨慎']},
+    memories:[{text:'她曾亲自替你解围。'}]}},secrets:[{id:'sec1',who:'冯嫔',kind:'旧事',text:'未揭晓的密函'},
+    {id:'sec2',who:'冯嫔',kind:'旧事',text:'已经证实的玉佩来历',learned:true}],
+    inventory:[],plots:[],pending:[]};
+    Game.homeLocation=()=>'桂宫';`);
+  const messages=[{role:'user',content:'原始请求'}];
+  const ask=opts=>ctx.callModel('',{messages,...opts});
+  return {run,settings,ask,messages,calls,replies};
+}
+
+test('各轮保留独立的输入预算、真实分寸和收场契约，不预写玩家的接话',()=>{
+  const {run}=fixture();
+  run("sceneCtx={who:'冯嫔',lines:[],round:2,ledger:[]}");
+  const routine=run("buildStaticSystem('routine')"),event=run("buildStaticSystem('event')");
+  const talk=run("buildSceneSystem('冯嫔')"),settle=run("buildSettleSystem()");
+  assert.ok(routine.length<6500&&event.length<10000&&talk.length<7000&&settle.length<7400);
+  assert.match(routine,/本轮无戏/);
+  assert.doesNotMatch(routine,/【开场】|scene\.parts 分段/);
+  assert.match(event,/【开场】/);
+  assert.match(talk,/她曾亲自替你解围/);
+  assert.match(talk,/已经证实的玉佩来历/);
+  assert.match(settle,/scene\.state="resolve"/);
+  for(const s of [event,talk]){
+    assert.match(s,/"options":\[\]/);
+    assert.doesNotMatch(s,/两项接话|接话写法|未揭晓的密函/);
+  }
+});
+
+test('长档只取相关旧物、在办凭证和近期内容；本地存档、已知把柄和进度不变',()=>{
+  const {run}=fixture();
+  run(`state.plots=[{id:'案卷',title:'核实账目',stage:'进行中',next:'出示原件'}];
+    state.pending=[{text:'旧约',work:{note:'纸张已备',next:'等来信',due:82}}];
+    state.inventory=[{name:'紫檀匣',count:1},{name:'原件',count:1,plotId:'案卷'},
+      ...Array.from({length:300},(_,i)=>({name:'娟花'+i,count:1,crafted:true,effect:'旧作'.repeat(40)}))];
+    state.repertoire=[{name:'旧曲'},...Array.from({length:100},(_,i)=>({name:'曲目'+i}))];
+    state.localExtra='只留本机'.repeat(2000);
+    history=Array.from({length:80},(_,i)=>({turn:i,log:'旧记录第'+i+'条',narrative:'正文第'+i+'条'}));
+    const before=JSON.stringify({state,history});`);
+  const text=run("JSON.stringify(buildMessages('拿出紫檀匣，弹奏旧曲',{kind:'event'}))");
+  const close=run("JSON.stringify(buildSettleMessages('已拿出紫檀匣，弹奏旧曲'))");
+  for(const prompt of [text,close]){
+    assert.match(prompt,/紫檀匣/);
+    assert.match(prompt,/原件/);
+    assert.match(prompt,/旧曲/);
+    assert.match(prompt,/娟花299/);
+    assert.match(prompt,/纸张已备/);
+    assert.match(prompt,/已经证实的玉佩来历/);
+    assert.doesNotMatch(prompt,/未揭晓的密函|只留本机|娟花100|旧记录第1条/);
+  }
+  assert.match(text,/正文第79条/);
+  assert.equal(run("compactState(state,'拿出紫檀匣').inventory.length"),12);
+  assert.equal(run('before===JSON.stringify({state,history})'),true);
+});
+
+test('同类手作不反复列出上百条，明确指定的旧物和任务专用物仍在',()=>{
+  const {run}=fixture();
+  const hits=run(`plotEvidenceItems([
+    {name:'旧契',plotId:'p1'},{name:'银线绣花手帕'},
+    ...Array.from({length:160},(_,i)=>({name:'素色绣花手帕'+i}))
+  ],{id:'p1',next:'交付银线绣花手帕'},'一件绣花手帕').map(it=>it.name)`);
+  assert.ok(hits.includes('旧契')&&hits.includes('银线绣花手帕')&&hits.includes('素色绣花手帕159'));
+  assert.equal(hits.length,6);
+  assert.equal(run("plotTextMatcher('当面完成任务',2)('当面')"),false);
+  assert.equal(run("plotTextMatcher('绣花手帕',4)('刚做好绣花手帕')"),true);
+});
+
+test('普通轮只传一次本轮输入，收尾逐句看完整记录，早段证词与转述仍分开',()=>{
+  const {run}=fixture();
+  run(`sceneCtx={who:'冯嫔',meta:{where:'御花园'},ledger:['约好下旬回话'],lines:[
+    {who:'npc',name:'冯嫔',text:'我答应你下旬回话。'},
+    ...Array.from({length:40},(_,n)=>({who:'narr',text:'场面变化'+n})),
+    {who:'quote',name:'管事',text:'未核实的转述'},
+    {who:'me',text:'还请过目'}]};`);
+  assert.doesNotMatch(run("Game.sceneContextBlock({currentChoice:'还请过目'})"),/还请过目/);
+  const close=run("Game.sceneContextBlock({review:true})+dialogueTaskPrompt([],false,Game.sceneItemReviewRows(sceneCtx))");
+  assert.match(close,/御花园[\s\S]*未核实的转述[\s\S]*约好下旬回话/);
+  assert.equal(close.split('我答应你下旬回话。').length,2);
+  assert.equal(close.split('还请过目').length,2);
+  assert.equal(run('Game.sceneItemReviewRows(sceneCtx).length'),42);
+});
+
+test('空白、截断、格式和内容纠正共用一次重试，统计合并两次已报告用量',async()=>{
+  for(const first of ['', '{"narrative":"半截"', '无效文本', '{"narrative":"漏了场景"}']){
+    const {run,ask,calls,replies,messages}=fixture();
+    replies.push(first,'{"narrative":"没写完"');
+    await assert.rejects(ask({review:()=> '重新开场'}),e=>e.truncated===true);
+    assert.equal(calls.length,2);
+    assert.ok(calls[1].messages[0].content.startsWith('原始请求\n'));
+    assert.equal(messages[0].content,'原始请求');
+    assert.equal(run('lastApiStat.in'),140);
+    assert.equal(run('lastApiStat.cache'),40);
+    assert.equal(run('modelControllers.size'),0);
+  }
+});
+
+test('当面台词可省略空旁白，不补无效对象或截断的结算',async()=>{
+  const {ask,calls,replies,run}=fixture();
+  replies.push('{"scene":{"state":"ongoing","who":"冯嫔","parts":[{"type":"say","who":"冯嫔","text":"请坐。"}]}}');
+  const raw=await ask();
+  assert.equal(calls.length,1);
+  assert.equal(run('parsePayload('+JSON.stringify(raw)+').hasEvent'),true);
+  assert.throws(()=>run("parsePayload('{}')"),/narrative/);
+});
+
+test('只为明确拒绝的参数回退，同接口后续不试错，换模型恢复原始设置',async()=>{
+  const {ask,calls,replies,settings}=fixture();
+  settings.stream=true;
+  const ok='{"narrative":"已读"}';
+  replies.push(new Response('unsupported stream',{status:400}),new Response('invalid response_format',{status:422}),ok,ok,ok);
+  await ask();await ask();settings.model='other';await ask();
+  assert.deepEqual(calls.map(c=>[!!c.stream,!!c.response_format]),[[true,true],[false,true],[false,false],[false,false],[true,true]]);
+  replies.push(new Response('rate limited',{status:429}));
+  await assert.rejects(ask(),/429/);
+  assert.equal(calls.length,6);
+});
+
+test('流式收到 DONE 即读完，中文跨数据块也能拼好，不等待服务器断开',async()=>{
+  const {ask,replies,calls,settings}=fixture();
+  settings.stream=true;
+  const raw='{"narrative":"你起身告退。"}';
+  const bytes=new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content:raw}}]})+'\r\n\r\ndata: [DONE]\r\n\r\n');
+  let cancelled=false;
+  const stream=new ReadableStream({
+    start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b))},
+    cancel(){cancelled=true}
+  });
+  replies.push(new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=UTF-8'}}));
+  assert.equal(await ask({timeoutMs:400}),raw);
+  assert.equal(cancelled,true);assert.equal(calls.length,1);
+});
+
+test('脱困时同时停止前台和后台请求，不能在原请求结束后偷偷重试',async()=>{
+  const {ask,run,replies,calls}=fixture();
+  const pending=signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+  replies.push(pending,pending);
+  const first=ask(),second=ask({background:true});
+  assert.equal(run('modelControllers.size'),2);
+  run('cancelInFlight()');
+  for(const r of await Promise.allSettled([first,second]))assert.equal(r.reason?.name,'AbortError');
+  assert.equal(run('modelControllers.size'),0);
+  assert.equal(calls.length,2);
+});
+
+test('取消后才送到的回复不能覆盖新一轮的用量，也不会重新生成',async()=>{
+  const {ask,run,replies,calls}=fixture();
+  let deliver;
+  replies.push(()=>new Promise(resolve=>{deliver=resolve}),'{"narrative":"新一轮"}');
+  const late=ask();
+  run('cancelInFlight()');
+  await ask();
+  deliver(Response.json({choices:[{message:{content:''}}],usage:{prompt_tokens:999}}));
+  await assert.rejects(late,e=>e.name==='AbortError');
+  assert.equal(run('lastApiStat.in'),70);
+  assert.equal(run('modelControllers.size'),0);
+  assert.equal(calls.length,2);
+});
+
+test('超时、无密钥、内容过长或网关内部错误都不重复发送',async()=>{
+  const {ask,run,replies,calls,settings}=fixture();
+  settings.stream=true;
+  replies.push(signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason))),
+    new Response('upstream context too long',{status:400}),new Response('stream unavailable',{status:500}));
+  await assert.rejects(ask({timeoutMs:15}),e=>e.timeout);
+  await assert.rejects(ask(),/400/);
+  await assert.rejects(ask(),/500/);
+  settings.apiKey='';settings.baseUrl=null;
+  await assert.rejects(ask(),e=>e.noKey);
+  assert.equal(calls.length,3);
+  assert.equal(run('modelControllers.size'),0);
+});
+
+test('道具请求失败会退回，连点重试也只扣一次，提示词不叠加',async()=>{
+  const {run,replies,calls}=fixture();
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  run(`let failed=false,result='',errorText='';
+    const errModal={classList:{contains:()=>failed,remove:()=>{failed=false}}};
+    document.querySelector=()=>errModal;
+    UI.errCard=msg=>{failed=true;errorText=msg};
+    toast=UI.showBusy=UI.hideBusy=UI.updateStatusbar=UI.closeSheet=Game.backHome=()=>{};
+    UI.actResult=(_,text)=>{result=text};
+    syncActionState=()=>{};settleAtXun=action=>action();
+    phase='FOCUS_SELECT';
+    state.inventory=[{name:'莲纹安神符',count:1,usable:true}];
+    const cost=focusEnergyCost('使用道具');`);
+  replies.push(new Response('限流',{status:429}),new Response('限流',{status:429}),
+    '{"narrative":"你收起纸符。","hasEvent":false,"statePatch":{"log":"用了纸符。"}}');
+  run('for(let i=0;i<5;i++)Game.useItem(0)');
+  for(let n=1;n<=2;n++){
+    await tick();
+    assert.equal(calls.length,n);
+    assert.match(run('errorText'),/429/);
+    assert.equal(run('state.inventory[0].count'),1);
+    assert.equal(run('state.energy'),80);
+    run('for(let i=0;i<5;i++)Game.errRetry()');
+  }
+  await tick();
+  assert.equal(calls.length,3);
+  assert.deepEqual(calls[0].messages,calls[2].messages);
+  assert.equal(run('state.inventory[0]?.count||0'),0);
+  assert.equal(run('state.energy===80-cost'),true);
+  assert.equal(run('result'),'你收起纸符。',run('errorText'));
+  assert.equal(run('lastRequest'),null);
+});
+
+test('对话失败后重试，整场证词、交物复核和收尾请求仍各只有一次',async()=>{
+  const {run,replies,calls}=fixture();
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  run(`let failed=false,settles=0;
+    document.querySelector=()=>({classList:{contains:()=>failed,remove:()=>{failed=false}}});
+    UI.errCard=()=>{failed=true};
+    Game.chatBusy=Game.renderSceneOpts=()=>{};
+    Game._sceneResolve=()=>{settles++};
+    settleAtXun=action=>action();
+    state.inventory=[{name:'梅花帕',count:1}];
+    sceneCtx={who:'冯嫔',round:3,ledger:[],lines:[
+      {who:'me',text:'这方梅花帕你且看看。'},
+      {who:'npc',name:'冯嫔',text:'颜色配得雅致。'}
+    ]};phase='EVENT_CHOICE';`);
+  replies.push(new Response('限流',{status:429}),'{"narrative":"你起身告退。","scene":{"state":"resolve","who":"冯嫔"},"taskUpdates":[]}');
+  run("Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
+  await tick();
+  assert.equal(run('failed'),true);
+  run('for(let i=0;i<5;i++)Game.errRetry()');
+  await tick();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0].messages,calls[1].messages);
+  for(const word of ['全场物品复核','这方梅花帕你且看看。','整场待办审查']){
+    assert.equal(calls[1].messages.at(-1).content.split(word).length,2,word);
+  }
+  assert.equal(run('settles'),1);
+  assert.equal(run('state.inventory[0].count'),1);
+  assert.equal(run('lastRequest'),null);
+});
+
+test('妙言生成中手写接话会立即停掉旧请求，手写内容保留，仍能重新生成',async()=>{
+  const {run,replies,calls}=fixture();
+  run(`const editor={value:'',addEventListener(type,fn){this.onedit=fn},removeEventListener(){this.onedit=null}};
+    const elements={};
+    document.querySelector=id=>id==='#chatInput'?editor:(elements[id]??={});
+    Game.closeMiaoyan=()=>{};
+    phase='EVENT_CHOICE';
+    sceneCtx={who:'冯嫔',round:2,lines:[{who:'npc',name:'冯嫔',text:'新茶可还合口？'}]};`);
+  let cancelled=false;
+  replies.push(signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+    cancelled=true;reject(signal.reason);
+  })),'{"reply":"这茶香得很。"}');
+  const pending=run("Game.makeMiaoyan('寒暄')");
+  await run("Game.makeMiaoyan('寒暄')");
+  assert.equal(calls.length,1);
+  run("editor.value='多谢娘娘。';editor.onedit()");
+  assert.equal(cancelled,true);
+  await pending;
+  assert.equal(run('editor.value'),'多谢娘娘。');
+  assert.equal(run('editor.onedit'),null);
+  assert.equal(run('modelControllers.size'),0);
+  assert.equal(run('sceneCtx.miaoyan.busy'),false);
+  await run("Game.makeMiaoyan('寒暄')");
+  assert.equal(run('editor.value'),'这茶香得很。');
+  assert.equal(calls.length,2);
+});

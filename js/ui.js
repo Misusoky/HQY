@@ -67,15 +67,19 @@ const UI={
     const minY=(tb?tb.offsetHeight:54)+16;
     const nav=document.querySelector('#screen-main .tabbar');
     const navTop=nav?nav.getBoundingClientRect().top:ch-66; // 页签实际顶边：随底部安全区浮动
-    document.querySelectorAll('#hotspots .hs').forEach(el=>{
+    // 先统一读取尺寸。边量边写位置会让浏览器为每个按钮重新排版。
+    const positions=Array.from(document.querySelectorAll('#hotspots .hs'),el=>{
       const anchor=typeof RoomPan!=='undefined'?RoomPan.hotspotAnchor(el.id):null;
       const px=anchor?.x??Math.min(Math.max(ox+parseFloat(el.dataset.x)*dw,58),cw-58);
       const halfH=(el.offsetHeight||54)/2;
       const floor=anchor||el.classList.contains('hs-up')?navTop-12-halfH:ch-158; // 标签在上的键须整体停在页签上方
       const py=Math.min(Math.max(anchor?.y??(oy+parseFloat(el.dataset.y)*dh),minY),floor);
+      return {el,px,py};
+    });
+    for(const {el,px,py} of positions){
       el.style.left=px+'px';
       el.style.top=py+'px';
-    });
+    }
   },
   sceneBackdrop(){
     if(typeof getComputedStyle!=='function'||typeof matchMedia!=='function'||
@@ -147,8 +151,6 @@ const UI={
   /* 强调字色：把已知专名（人物称谓/姓名、道具名）包进 <em>，正文、对话、面板共用 */
   nameTerms(){
     if(!state)return [];
-    const sig=Object.keys(state.npcs||{}).length+','+((state.inventory||[]).length)+','+((state.heirs||[]).length)+','+((state.protagonist&&state.protagonist.name)||'');
-    if(this._termState===state&&this._termSig===sig)return this._terms||[];
     const set=new Set();
     const add=v=>{
       const s=String(v==null?'':v).trim();
@@ -160,15 +162,18 @@ const UI={
     if(state.protagonist)add(state.protagonist.name);
     for(const it of (state.inventory||[]))add(it&&it.name);
     for(const h of (state.heirs||[]))add(h&&h.name);
-    this._termState=state;this._termSig=sig;this._terms=Array.from(set).sort((a,b)=>b.length-a.length);
+    // 同样多的物品也可能换过名字。每块文案只核对一次，专名没变就复用整条匹配规则。
+    const names=Array.from(set),sig=JSON.stringify(names);
+    if(this._termState===state&&this._termSig===sig)return this._terms;
+    this._termState=state;this._termSig=sig;this._terms=names.sort((a,b)=>b.length-a.length);
+    this._termPattern=names.length?new RegExp(names.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'g'):null;
     return this._terms;
   },
-  markNode(text){ // 纯文本 → 文字节点＋<em> 组成的小片段（气泡用）
+  markNode(text,re=this.nameTerms().length?this._termPattern:null){ // 纯文本 → 文字节点＋<em> 组成的小片段（气泡用）
     const fr=document.createDocumentFragment();
     const s=String(text==null?'':text);
-    const terms=this.nameTerms();
-    if(!terms.length||!s){if(s)fr.appendChild(document.createTextNode(s));return fr}
-    const re=new RegExp(terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'g');
+    if(!re||!s){if(s)fr.appendChild(document.createTextNode(s));return fr}
+    re.lastIndex=0;
     let last=0,m;
     while((m=re.exec(s))!==null){
       if(!m[0]){re.lastIndex++;continue}
@@ -179,22 +184,29 @@ const UI={
     if(last<s.length)fr.appendChild(document.createTextNode(s.slice(last)));
     return fr;
   },
-  markHtml(html){ // 已转义的 HTML → 文本节点里的专名包 <em>，标签与属性不动
-    const s=String(html==null?'':html);
-    if(!s||!this.nameTerms().length)return s;
-    const tpl=document.createElement('template');
-    tpl.innerHTML=s;
+  markNames(root){ // 直接在现有节点上标记，保留表单、折叠状态和事件，只改包含专名的文本。
+    if(!root.firstChild||!this.nameTerms().length)return;
+    const re=this._termPattern;
     const skip=/^(EM|TEXTAREA|INPUT|SELECT|OPTION|SCRIPT|STYLE)$/;
     const walk=node=>{
-      for(const ch of Array.prototype.slice.call(node.childNodes)){
+      for(let ch=node.firstChild,next;ch;ch=next){
+        next=ch.nextSibling;
         if(ch.nodeType===3){
-          if(/\S/.test(ch.nodeValue))node.replaceChild(this.markNode(ch.nodeValue),ch);
+          re.lastIndex=0;
+          if(re.test(ch.nodeValue))node.replaceChild(this.markNode(ch.nodeValue,re),ch);
         }else if(ch.nodeType===1&&!skip.test(ch.tagName)&&!ch.classList.contains('em')){
           walk(ch);
         }
       }
     };
-    walk(tpl.content);
+    walk(root);
+  },
+  markHtml(html){ // 已转义的 HTML → 文本节点里的专名包 <em>，标签与属性不动
+    const s=String(html==null?'':html);
+    if(!s||!state)return s;
+    const tpl=document.createElement('template');
+    tpl.innerHTML=s;
+    this.markNames(tpl.content);
     return tpl.innerHTML;
   },
   deltaHtml(changes){
@@ -227,11 +239,11 @@ const UI={
     else overlay.classList.remove('busy-brief');
     overlay.classList.add('on');
     // 启动计时器
-    if(elapsed){
+    clearInterval(this._busyTimer);this._busyTimer=null;
+    if(elapsed&&!brief){
       const started=Date.now();
-      const tick=()=>{const d=$('#busyElapsed');if(d)d.textContent=`已等候 ${Math.round((Date.now()-started)/1000)} 秒`};
+      const tick=()=>{if(e&&!document.hidden)e.textContent=`已等候 ${Math.round((Date.now()-started)/1000)} 秒`};
       tick();
-      if(this._busyTimer)clearInterval(this._busyTimer);
       this._busyTimer=setInterval(tick,1000);
     }
   },
@@ -1712,6 +1724,7 @@ const UI={
   },
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
+    Game._workshopDraft?.abort();
     if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
@@ -1721,6 +1734,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    if(typeof Game!=='undefined')Game._workshopDraft?.abort();
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
@@ -1810,7 +1824,7 @@ const UI={
     else if(name==='宫务')B.innerHTML=this.sheetGongwu();
     else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
-    B.innerHTML=this.markHtml(B.innerHTML); // 面板文案里的专名统一上强调色
+    this.markNames(B);
     B.scrollTop=scrollTop;
     if(studioChoice){
       const next=[...B.querySelectorAll('[data-studio-choice]')].find(el=>el.dataset.studioChoice===studioChoice);
@@ -2205,9 +2219,20 @@ const UI={
     const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
     return `<div class="sheet-snav bag-nav" data-slide-tabs aria-label="行囊分类">${tabs}</div>`;
   },
+  itemRows(rows){
+    // 长列表按约一屏一组交给浏览器排版，仍保留全部按钮、顺序和原始物品索引。
+    const size=10;
+    if(rows.length<=size*3)return rows.join('');
+    let html='';
+    for(let i=0;i<rows.length;i+=size){
+      const group=rows.slice(i,i+size);
+      html+=`<div class="bag-group" style="--rows:${group.length}">${group.join('')}</div>`;
+    }
+    return html;
+  },
   itemPickerCategory(name,key,entries){
     const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
-    const rows=entries.map(row=>{const k=itemKindOf(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
+    const rows=entries.map(row=>{const k=itemFlags({...row.it}).bag;counts[k]=(counts[k]||0)+1;return {...row,k}});
     if(!this._itemPicker||this._itemPicker.name!==name||this._itemPicker.key!==key){
       const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
       this._itemPicker={name,key,tab};
@@ -2235,7 +2260,13 @@ const UI={
     }
     const inv=state.inventory||[];
     const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
-    const rows=inv.map((it,i)=>{itemFlags(it);const k=itemKindOf(it);counts[k]=(counts[k]||0)+1;return {it,i,k}});
+    const rows=[];
+    inv.forEach((it,i)=>{
+      if(!it?.name)return;
+      const k=itemFlags(it).bag;
+      counts[k]=(counts[k]||0)+1;
+      rows.push({it,i,k});
+    });
     if(!ITEM_TABS.some(([k])=>k===bagPane))bagPane='work';
     if(!bagPaneTouched&&!counts[bagPane]){ // 初次打开：落在第一类有东西的栏上
       const first=ITEM_TABS.find(([k])=>counts[k]);
@@ -2259,7 +2290,7 @@ const UI={
       ingredient:'还没有食材。',
     };
     const matTab=MAT_TABS.has(bagPane);
-    const list=rows.filter(x=>x.k===bagPane).map(({it,i})=>{
+    const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
       const ftag=bagPane==='food'?'<span class="itag on">可食</span>':'';
@@ -2274,7 +2305,7 @@ const UI={
         :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
-    }).join('');
+    }));
     return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
       ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
@@ -2282,12 +2313,12 @@ const UI={
   sheetGift(){
     const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
     const picker=this.itemPickerCategory('物品',null,entries);
-    const list=picker.rows.map(({it,i})=>{
+    const list=this.itemRows(picker.rows.map(({it,i})=>{
       const sub=[giftAllowed(it)?'':'仅可展示',it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;
-    }).join('');
+    }));
     return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
       <div class="sheet-note" style="margin-top:0">选一件拿出来。给人看、交过去还是送给对方，都可以自己写。</div>
       <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">
