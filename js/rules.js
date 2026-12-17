@@ -8493,12 +8493,17 @@ const ORIGIN_KIN=[
  ['堂兄',/堂兄/],['堂妹',/堂妹/],['表兄',/表兄/],['表妹',/表妹/]
 ];
 const CUSTOM_FAMILY_MISSING=/失散|失踪|(?:下落|去向)[不未](?:明|知)|[不未]知(?:所踪|去向|人在何处)|音讯全无|音信[断全]绝|杳无音信|生死[未不]明/;
+// 双亲合写时，死讯只跟着同一分句里的双亲，不借用后面其他人的近况。
+function customFamilyParentsDeath(text){
+  return normalizeFamilyBackstory(text).split(/[。；;！？，,\n]/u).map(c=>c.trim()).find(c=>
+    /(?:^|[：:])(?:我|幼时|年幼时|自幼|小时候)?(?:的)?(?:父母|双亲|父(?:亲|皇|王)?(?:与|和|、)母(?:亲|后)?)(?:幼时|早年|年幼时|小时候|当年|多年前|先后|相继|二人|双双|皆|均|都|俱|已|早|一同|同年|曾|于[^，。]{1,12}|在[^，。]{1,12}中){0,8}(?:死于|去世|身亡|丧生|遇难|殉国|亡故|已故|早逝|病逝|战死|双亡|同亡|俱亡|皆亡|皆故|过世|身故|病故|殁(?:于)?|不在人世|已死|亡于)/u.test(c))||'';
+}
 function customFamilyRoster(story,raw,playerName=''){
   const body=normalizeFamilyBackstory(story),rows=Array.isArray(raw)?raw.slice(0,24):[],taken=new Set([playerName]);
-  const died=/(?:已故|亡故|早逝|亡于|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|不在人世|先后过世|病故|身故|已死)/;
+  const died=/(?:已故|亡故|早逝|亡于|死于|丧生|遇难|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|不在人世|先后过世|病故|身故|已死)/;
 
   const alive=/(?:尚在世|仍在世|两人健在|双亲健在|健在|俱在世|一直在|仍任|现任|现居)/;
-  const evidenceGroups=body.match(/[^。；\n]+/g)||[];
+  const parentDeath=customFamilyParentsDeath(body);
   const relatives=ORIGIN_KIN.flatMap(([role,match])=>{
     const hits=[...body.matchAll(new RegExp(match.source,'g'))];
     const hit=hits.find(m=>!/(?:并无|没有|无|未有|不曾有)(?:亲生|其他|任何|兄弟|姐妹)?$/.test(body.slice(Math.max(0,m.index-6),m.index))&&
@@ -8507,21 +8512,19 @@ function customFamilyRoster(story,raw,playerName=''){
   }).sort((a,b)=>a.i-b.i);
   return relatives.slice(0,12).map(({role,match,i,word})=>{
     const after=body.slice(i),unbroken=after.split(/[。；\n]/,1)[0],segment=after.split(/[。；\n，,]/,1)[0];
-    const clause=evidenceGroups.find(g=>g.includes(segment))||segment;
-    const commonParents=/父(?:皇|王|亲)?(?:与|和|、)?母(?:后|亲)?[^。；\n，,]{0,14}(?:已故|亡故|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|皆故|已死)/.test(clause);
-    const sharedDeath=commonParents&&/^(父亲|母亲)$/.test(role);
+    const sharedDeath=!!parentDeath&&/^(父亲|母亲)$/.test(role);
     const nextRelative=relatives.find(r=>r.i>i&&r.i<i+segment.length);
     const personal=nextRelative?segment.slice(0,nextRelative.i-i):segment;
     const ownOfDetail=!/^(父母|双亲|父兄|兄弟|姊妹|姐妹)$/.test(word);
     const later=relatives.find(r=>r.i>i&&r.i<i+unbroken.length);
     const shown=ownOfDetail?(later?unbroken.slice(0,later.i-i):unbroken).replace(/[，,、]+$/,''):segment;
-    const status=CUSTOM_FAMILY_MISSING.test(shown)?'下落未明':died.test(shown)||sharedDeath?'已故':alive.test(shown)?'在世':'未记明';
+    const status=sharedDeath?'已故':CUSTOM_FAMILY_MISSING.test(shown)?'下落未明':died.test(shown)?'已故':alive.test(shown)?'在世':'未记明';
     const row=rows.find(x=>x?.role===role&&typeof x.quote==='string'&&x.quote.length<=90&&body.includes(x.quote)&&match.test(x.quote));
     const valid=n=>typeof n==='string'&&/^\p{Script=Han}{2,5}$/u.test(n)&&!ORIGIN_KIN.some(([r,pattern])=>r===n||pattern.test(n))&&!/不详|未知|未载|无名/.test(n)&&!taken.has(n);
     const explicit=personal.match(/名(?:叫|为|唤|曰)?[「“]?([\p{Script=Han}]{2,5})[」”]?(?:$|[（(]|(?:曾|今|现)?任|为官|早逝|殉国|去世)/u)?.[1];
     const name=valid(explicit)?explicit:valid(row?.name)?row.name:'';
     if(name)taken.add(name);
-    return {role,name,status,evidence:(sharedDeath?clause:shown).slice(0,80)};
+    return {role,name,status,evidence:(sharedDeath?parentDeath:shown).slice(0,80)};
   });
 }
 function initCustomFamilyHouse(s){
@@ -8531,7 +8534,15 @@ function initCustomFamilyHouse(s){
   const houseTitle=yan?'雁国遗族':/^门第[：:][ \t]*([^\n。；]+)/m.exec(story)?.[1]?.slice(0,24)||'自拟家世';
   p.family=houseTitle;p.origin=yan?'雁国公主':'自拟身世';
   const roster=p.openingFamilyRoster;delete p.openingFamilyRoster;
-  if(previous?.customFamilyV===1){prepareCustomFamilyContacts(previous);return true}
+  if(previous?.customFamilyV===1){
+    const parentDeath=customFamilyParentsDeath(story);
+    if(parentDeath)for(const person of previous.people||[]){
+      if(!/^(父亲|母亲)$/.test(person?.role)||person.status!=='未记明')continue;
+      person.status='已故';person.evidence=parentDeath.slice(0,80);
+      delete person.contactInquiry;delete person.contactFound;
+    }
+    prepareCustomFamilyContacts(previous);return true;
+  }
   const archive=previous?.backgroundOnly?previous.archive:previous;
   s.familyHouse={house:houseTitle,backgroundOnly:true,customFamilyV:1,people:customFamilyRoster(story,roster,p.name),mail:[],
     ...(archive?{archive}:{})};

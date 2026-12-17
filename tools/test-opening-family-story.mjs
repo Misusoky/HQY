@@ -207,3 +207,34 @@ test('内置十份随机身世所述亲眷均可落谱，短称“父有”“�
   assert.equal(run('FAMILY_ORIGIN_PRESETS.every(text=>customFamilyRoster(text,[]).length>0)'),true);
   assert.equal(run(`customFamilyRoster(FAMILY_ORIGIN_PRESETS.find(x=>x.includes('父由科举入仕')),[]).find(x=>x.role==='父亲')?.status`),'在世');
 });
+
+test('原例：父母幼时死于战乱，开局与家谱都注明已故，不开放家书或打听',async()=>{
+  const {run,get}=fixture();
+  run(`Game.openCreator();Game.openCourt();cr.name='阮云卿';
+    Game.readCourt=()=>null;
+    callModel=async()=>JSON.stringify({grade:'从九品',family:[
+      {role:'父亲',name:'阮其安',quote:'父母幼时死于战乱'},
+      {role:'母亲',name:'柳宜春',quote:'父母幼时死于战乱'},
+      {role:'姨母',name:'柳青莲',quote:'孤儿'}]});`);
+  get('#courtFamilyStory').value='门第：普通平民，青楼花魁，与帝在青楼一见钟情，由帝私带回\n家中：孤儿，父母幼时死于战乱。\n性情与所长：擅琴，习惯独处；旁人有难会帮，不爱说自己帮了什么。\n入宫：未婚，按例参选。';
+  assert.equal(await run('Game.generateOpeningRank()'),true);
+  assert.match(get('#courtRankResult').textContent,/2 位已故/);
+  assert.match(get('#courtRankResult').textContent,/无可通书亲眷/);
+  run('Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state)');
+  assert.equal(run("state.familyHouse.people.map(p=>p.role+'/'+p.status+'/'+p.contactChannel).join('|')"),'父亲/已故/dead|母亲/已故/dead');
+  assert.doesNotMatch(run('UI.sheetFamilyPerson(0)'),/写家书|托人打听/);
+  run(`const h=state.familyHouse;
+    h.people[0].status='未记明';h.people[0].contactFound=true;h.people[0].contactInquiry={due:0};
+    initFamilyHouse(state);`);
+  assert.equal(run("h.people[0].name+'/'+h.people[0].status+'/'+h.people[0].contactChannel"),'阮其安/已故/dead');
+  assert.equal(run("h.people[0].contactInquiry"),undefined);
+});
+
+test('双亲明确共亡才同时标已故，不把兄长的死讯套给父母或把父亲的死讯套给母亲',()=>{
+  const {run}=fixture();
+  const status=story=>run(`customFamilyRoster(${JSON.stringify(story)},[]).map(p=>p.role+'/'+p.status).join('|')`);
+  assert.equal(status('双亲在战乱中丧生，兄长下落未明。'),'父亲/已故|母亲/已故|兄长/下落未明');
+  assert.equal(status('父母健在，兄长死于战乱。'),'父亲/在世|母亲/在世|兄长/已故');
+  assert.equal(status('父亲死于战乱，母亲健在。'),'父亲/已故|母亲/在世');
+  assert.equal(status('父母生死不明，兄长健在。'),'父亲/下落未明|母亲/下落未明|兄长/在世');
+});

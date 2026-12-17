@@ -1333,7 +1333,11 @@ const Game={
         const table=this.readCourt(rank.rank);
         const label=table?.[rank.grade]?.names[0]||rank.title;
         const kin=customFamilyRoster(story,rank.family,player);
-        result='开局初封：'+label+'（'+rank.grade+'） · 起始忌惮 '+openingFearByRank(rank.rank)+' · '+(kin.length?'家谱已拟，共 '+kin.length+' 位亲眷':'身世未写明亲眷');
+        const dead=kin.filter(person=>person.status==='已故').length;
+        const reachable=kin.filter(person=>customFamilyContact(person)==='known').length;
+        const unconfirmed=kin.length-dead-reachable;
+        const details=[reachable?reachable+' 位可通书':'无可通书亲眷',unconfirmed?unconfirmed+' 位待确认联系':'',dead?dead+' 位已故':''].filter(Boolean).join('，');
+        result='开局初封：'+label+'（'+rank.grade+'） · 起始忌惮 '+openingFearByRank(rank.rank)+' · '+(kin.length?'家谱已拟：'+details:'身世未写明亲眷');
       }catch(e){result='初封暂不可用：'+e.message}
     }
     $('#courtRankConfirm').disabled=!story||active;
