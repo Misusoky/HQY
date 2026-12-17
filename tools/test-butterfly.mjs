@@ -14,7 +14,7 @@ function env(){
     document:{getElementById:node,querySelector:()=>null},
     HIDDEN_FORMULAS:[{skill:'药',threshold:80,title:'《隐脉遗抄》'}],MAIN_LINE_IDS:['a'],MAIN_LINES:{a:{name:'岁安'}},
     loadSettings:()=>({apiKey:ctx.key,baseUrl:ctx.base||'https://fixture.example/v1',model:'test-model',otherModel:ctx.otherModel}),
-    configuredModel:(s,lane)=>lane==='other'&&(s.otherModel||'').trim()||s.model,
+    configuredApi:(s,lane)=>lane==='other'&&ctx.otherConfig?ctx.otherConfig:{...s,model:lane==='other'&&(s.otherModel||'').trim()||s.model},
     fmtTime:()=>'三月上旬',wisdomOf:()=>63,mlFavor:()=>52,courtDetained:()=>false,cityTripActive:()=>false,
     persistCurrent:()=>{if(ctx.failSave)return false;saves.push({points:ctx.state.protagonist.points,known:ctx.state.butterflyKnown});return true},
     UI:{openNativePopup:d=>d.open=true,closeNativePopup:d=>d.open=false,updateStatusbar(){}},
@@ -137,4 +137,18 @@ test('修改提问后仍显示缺接口或积分原因，旧回答不与新问�
   x.node('butterflyQuestion').value='换一问';x.run('change()');
   assert.equal(x.node('butterflyAnswer').hidden,true);
   assert.equal(x.node('butterflyAsk').disabled,true);
+});
+
+test('保存档案预览展示辅助接口；同地址同模型换密钥也需重新确认',async()=>{
+ const x=env();begin(x);
+ x.ctx.otherConfig={apiKey:'aux-1',baseUrl:'https://aux.example/v1',model:'aux-mode'};
+ x.node('butterflyUseSave').checked=true;
+ x.node('butterflySaveChoices').querySelectorAll=()=>[{value:'status'}];
+ x.node('butterflyQuestion').value='怎么选命途？';
+ x.run('ask()');
+ assert.match(x.node('butterflyReviewDestination').textContent,/aux\.example.*aux-mode/);
+ x.ctx.otherConfig={...x.ctx.otherConfig,apiKey:'aux-2'};
+ await x.run('confirmSend()');
+ assert.match(x.node('butterflyStatus').textContent,/重新预览/);
+ assert.equal(x.calls.length,0);
 });

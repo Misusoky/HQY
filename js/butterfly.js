@@ -78,14 +78,14 @@ const ButterflyGuide=(()=>{
   }
   function approvedSame(value){
     if(!value||value.owner!==state||value.epoch!==runEpoch||!el('butterflyUseSave').checked)return false;
-    const config=loadSettings();
+    const config=configuredApi(loadSettings(),'other');
     const keys=options();
-    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===configuredModel(config,'other')&&
+    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===config.model&&value.apiKey===config.apiKey&&
       value.keys.join(',')===keys.join(',')&&value.body===jsonBody(questionText(),state,keys);
   }
   function update(){
     const ready=active===state&&available()&&state.butterflyKnown===true;
-    const hasKey=!!loadSettings().apiKey;
+    const hasKey=!!configuredApi(loadSettings(),'other').apiKey;
     el('butterflyPoints').textContent='答成扣 '+cost+' 积分 · 失败或答不出不扣 · 余 '+points()+' 积分';
     const contextual=!!el('butterflyUseSave').checked;
     el('butterflySaveOptions').hidden=!contextual;
@@ -117,7 +117,7 @@ const ButterflyGuide=(()=>{
       `<label><input type="checkbox" value="${id}" onchange="ButterflyGuide.change()"><span><b>${label}</b><small>${desc}</small></span></label>`).join('');
     el('butterflyAnswer').textContent='';
     el('butterflyAnswer').hidden=true;
-    el('butterflyStatus').textContent=known&&!loadSettings().apiKey?'先在设置 → API 设置填好接口，再来问我。':'';
+    el('butterflyStatus').textContent=known&&!configuredApi(loadSettings(),'other').apiKey?'先在设置 → API 设置填好接口，再来问我。':'';
     if(known&&typeof ButterflyChronicle!=='undefined')ButterflyChronicle.onOpen(state);
     update();
     UI.openNativePopup(dlg);
@@ -128,7 +128,7 @@ const ButterflyGuide=(()=>{
     if(persistCurrent()===false){delete state.butterflyKnown;return}
     el('butterflyMeet').hidden=true;
     el('butterflyForm').hidden=false;
-    el('butterflyStatus').textContent=loadSettings().apiKey?'':'先在设置 → API 设置填好接口，再来问我。';
+    el('butterflyStatus').textContent=configuredApi(loadSettings(),'other').apiKey?'':'先在设置 → API 设置填好接口，再来问我。';
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.onOpen(state);
     update();
     // 不抢手机键盘；先把焦点放回新面板标题。
@@ -145,7 +145,7 @@ const ButterflyGuide=(()=>{
   }
   function readyToAsk(){
     if(!questionText()||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return false;
-    if(!loadSettings().apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return false}
+    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return false}
     if(points()<cost){el('butterflyStatus').textContent='积分不足。';return false}
     return true;
   }
@@ -155,13 +155,13 @@ const ButterflyGuide=(()=>{
     discardReview();
     el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
-    const keys=options(),config=loadSettings(),endpoint=ButterflySaveConsent.endpoint(config.baseUrl);
+    const keys=options(),config=configuredApi(loadSettings(),'other'),endpoint=ButterflySaveConsent.endpoint(config.baseUrl);
     if(!endpoint){el('butterflyStatus').textContent='存档问答需要能明确确认的 HTTPS 接口地址。可关闭此选项，照常问攻略。';update();return}
     if(!keys.length){update();return}
     const body=jsonBody(questionText(),state,keys);
     if(body.length>20000){el('butterflyStatus').textContent='这次选的数据太多。少选几个栏目再预览，不会发送不完整的存档。';update();return}
-    const model=configuredModel(config,'other');
-    review={owner:state,epoch:runEpoch,keys,body,endpoint,model};
+    const model=config.model;
+    review={owner:state,epoch:runEpoch,keys,body,endpoint,model,apiKey:config.apiKey};
     el('butterflyReviewDestination').textContent=endpoint+' · '+model;
     el('butterflyReviewPayload').textContent=body;
     el('butterflyReview').hidden=false;
@@ -182,7 +182,7 @@ const ButterflyGuide=(()=>{
   async function submit(approved){
     const question=questionText();
     if(!question||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return;
-    if(!loadSettings().apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return}
+    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return}
     if(points()<cost){el('butterflyStatus').textContent='积分不足。';return}
     const run={save:state,epoch:runEpoch,controller:new AbortController()};
     request=run;

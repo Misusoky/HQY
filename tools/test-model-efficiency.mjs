@@ -5,14 +5,14 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 function fixture(){
-  const calls=[],replies=[];
+  const calls=[],replies=[],targets=[];
   const settings={apiKey:'offline',baseUrl:'https://invalid.example/v1',model:'sample',stream:false};
   const ctx=vm.createContext({
     AbortController,TextDecoder,console:{info(){},warn(){}},setTimeout(){},clearTimeout,
     document:{documentElement:{dataset:{}},addEventListener(){}},window:{addEventListener(){}},
     navigator:{},location:{search:''},localStorage:{getItem:()=>JSON.stringify(settings)},
     fetch:async(url,opts)=>{
-      calls.push(JSON.parse(opts.body));
+      calls.push(JSON.parse(opts.body));targets.push({url,key:opts.headers.Authorization,redirect:opts.redirect});
       const r=replies.shift();
       assert.notEqual(r,undefined,'意外增加了请求');
       if(typeof r==='function')return r(opts.signal);
@@ -33,7 +33,7 @@ function fixture(){
     Game.homeLocation=()=>'桂宫';`);
   const messages=[{role:'user',content:'原始请求'}];
   const ask=opts=>ctx.callModel('',{messages,...opts});
-  return {run,settings,ask,messages,calls,replies};
+  return {run,settings,ask,messages,calls,replies,targets};
 }
 
 test('各轮保留独立的输入预算、真实分寸和收场契约，不预写玩家的接话',()=>{
@@ -323,7 +323,7 @@ test('试玩继续走统一入口；带存档的迷糊蝶确认只认可其他�
 
 test('API 页面呈现两档；切换常用配置时恢复两档，旧配置可清空辅助模型',()=>{
   const {run}=fixture();
-  assert.match(run('UI.paneApi()'),/剧情对话模型[\s\S]*其他用途模型/);
+  assert.match(run('UI.paneApi()'),/routeStoryApi[\s\S]*routeOtherApi/);
   const result=run(`var config={model:'saved-main',otherModel:'saved-other',apiKey:'fake',baseUrl:'https://example.invalid'};
     saveSettings=s=>{config=s;};loadSettings=()=>config;
     UI.renderSheet=()=>{};toast=()=>{};readApiProfiles=()=>[
@@ -335,4 +335,41 @@ test('API 页面呈现两档；切换常用配置时恢复两档，旧配置可�
     Game.applyApiProfile(1);
     [a,configuredModel(config,'other')].join(',')`);
   assert.equal(result,'new-other,old-main');
+});
+
+test('常用接口分流发送各自地址和密钥；删除一项不会把请求串到另一家',async()=>{
+ const {run,settings,ask,replies,targets,calls}=fixture();
+ Object.assign(settings,{apiKey:'',apiProfiles:[
+   {baseUrl:'https://story.example/v1',model:'story-model',apiKey:'fixture-story'},
+   {baseUrl:'https://aux.example/v1',model:'aux-model',apiKey:'fixture-aux'}
+ ],storyApiProfile:'legacy-0',otherApiProfile:'legacy-1'});
+ for(const opts of [{kind:'event'},{expect:'miaoyan'}]){
+   replies.push(opts.kind?'{"narrative":"已开场。"}':'{"reply":"妾明白。"}');
+   await ask(opts);
+ }
+ assert.deepEqual(targets,[
+   {url:'https://story.example/v1/chat/completions',key:'Bearer fixture-story',redirect:'error'},
+   {url:'https://aux.example/v1/chat/completions',key:'Bearer fixture-aux',redirect:'error'}
+ ]);
+ assert.deepEqual(calls.map(x=>x.model),['story-model','aux-model']);
+ assert.equal(run("routedModelReady('story')&&routedModelReady('other')"),true);
+ settings.apiProfiles=JSON.parse(run('JSON.stringify(readApiProfiles().slice(1))'));
+ assert.equal(run("routedModelReady('story')"),false);
+ await assert.rejects(ask({kind:'event'}),/所选常用接口已删除/);
+ assert.equal(targets.length,2);
+ replies.push('{"narrative":"仍可核账。"}');
+ await ask({storyCheck:'settle'});
+ assert.equal(targets.at(-1).key,'Bearer fixture-aux');
+});
+test('下拉即保存；改备注不改分工；另一路留空明确跟随剧情',()=>{
+ const {run,settings}=fixture();
+ settings.apiProfiles=[{baseUrl:'https://one.example/v1',apiKey:'test-one',model:'one'},{baseUrl:'https://two.example/v1',apiKey:'test-two',model:'two'}];
+ const values=run(`var cfg=loadSettings();loadSettings=()=>cfg;saveSettings=s=>{cfg=s;};Game.clearApiTest=()=>{};
+  Game.assignApiProfile('story','legacy-1');Game.assignApiProfile('other','legacy-0');
+  const selected=readApiProfiles();selected[1].note='慢速';writeApiProfiles(selected);
+  const result=[configuredApi(cfg,'story').model,configuredApi(cfg,'other').model];
+  Game.assignApiProfile('other','');result.push(configuredApi(cfg,'other').model);
+  result.join(',')`);
+ assert.equal(values,'two,one,two');
+ assert.doesNotMatch(run('UI.paneApi()'),/setOtherModel|两者共用/);
 });

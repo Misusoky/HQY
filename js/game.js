@@ -1228,6 +1228,11 @@ const HEQIN_FAMILY_PRESET=[
   '处境：故国余人尚待安置，在此朝没有可直接倚仗的亲族。如何看待这桩婚事、是否寻找兄长，由玩家决定。'
 ].join('\n');
 
+function routedModelReady(lane){
+  if(typeof Trial!=='undefined'&&Trial.active())return true;
+  return !!configuredApi(loadSettings(),lane).apiKey;
+}
+
 const Game={
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
   _placeCloseAfterResult:false, // 场景里的行动已结算：结果弹窗先压在景上，关闭弹窗再收场景页
@@ -3358,7 +3363,7 @@ const Game={
     }else if(Object.hasOwn(SUPPLY_HEARING_ROUTES,action)){
       const route=supplyHearingRoute(sc,action,now,state.turn||0);
       if(!route){toast(c.hearingAttemptTurn===(state.turn||0)?'本旬对证已暂结，下旬还可再议。':'对证所需的凭据尚不齐全。');return}
-      if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('对证需要剧情模型，请先在设置中配置接口。');return}
+      if(!routedModelReady('story')){toast('对证需要剧情模型，请先在设置中配置接口。');return}
       this.openSupplyHearing(sc,action,route);
       return;
     }
@@ -3422,7 +3427,7 @@ const Game={
         this.openSupplyCase(supplyId);
       }else if(!this._endXunOpening())this.seekPromotion();
     };
-    if(!prompt||!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){settle(null);return}
+    if(!prompt||!routedModelReady('other')){settle(null);return}
     phase='NARRATING';
     UI.showBusy('整理六宫近况','',false,true);
     const epoch=runEpoch;
@@ -3477,7 +3482,7 @@ const Game={
     const night=book.briefingReadTurn!==turn&&state.xunDawn?.kind!=='me'?(state.xunDawn||null):null;
     const finish=current&&(book.finished!==turn||Object.keys(state.npcs||{}).some(id=>spyCanBringLead(state,id)&&npcSpyTerms(id)));
     // 只处理一封到期私信；主戏与日常近况不再顺带生成它。
-    const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)?dueTalkFactionLetter(state):null;
+    const reply=book.factionLetterRun!==turn&&book.briefingReadTurn!==turn&&routedModelReady('other')?dueTalkFactionLetter(state):null;
     if(!finish&&!queued.length&&!arrivals.length&&!reply&&!night)return false;
     const overlays=document.querySelectorAll('.restmodal:not(#palaceNewsModal), #chatview, #mapview, #cityview, #sheet, dialog');
     if([...overlays].some(el=>el.classList.contains('on')||el.open)){
@@ -6454,7 +6459,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
-    if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('请先设置模型接口。');return}
+    if(!routedModelReady('story')){toast('请先设置模型接口。');return}
     const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
@@ -6645,7 +6650,7 @@ const Game={
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
     const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
     if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
-    if(!(typeof hasStoryApi==='function'?hasStoryApi():loadSettings().apiKey)){toast('请先设置模型接口。');return}
+    if(!routedModelReady('story')){toast('请先设置模型接口。');return}
     const level=lever.level||0,judge=level>=2?emperorSceneId():'';
     const name=dispName(npc),inPublic=!judge&&goal===INTRIGUE_GOAL_CHOICES[0].title;
     const where=judge?'御书房':inPublic?'御花园':'宫道';
@@ -8585,7 +8590,17 @@ const Game={
   },
   apiFields(){
     return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
-      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model,otherModel:$('#setOtherModel')?.value.trim()||''};
+      model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
+  },
+  assignApiProfile(lane,id){
+    if(!['story','other'].includes(lane))return;
+    const s=loadSettings();
+    if(id&&id!=='@legacy'&&!apiProfilesIn(s).some(p=>p.id===id))return;
+    if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
+    s[lane==='story'?'storyApiProfile':'otherApiProfile']=id;
+    if(typeof Trial!=='undefined'&&configuredApi(s,lane).apiKey)Trial.stop();
+    saveSettings(s);
+    this.clearApiTest(); // 两个下拉项即时保存；不打断正在填写的常用接口。
   },
   clearApiTest(){
     const res=$('#apiTestRes');
@@ -8621,34 +8636,34 @@ const Game={
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){
-    const {baseUrl:base,model,otherModel,apiKey:key}=this.apiFields();
+    const {baseUrl:base,model,apiKey:key}=this.apiFields();
     if(typeof Trial!=='undefined'&&key)Trial.stop();
     const s=loadSettings(); // 顺手把当前填写落成正在使用的配置
     const stream=s.stream!==false; // 保留旧接口兼容偏好；新版不再提供开关
     const list=readApiProfiles();
-    const entry={baseUrl:base,model,otherModel,apiKey:key,stream,note:''};
+    const entry={baseUrl:base,model,apiKey:key,stream,note:'',id:'api-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2))};
     const idx=list.findIndex(p=>p.baseUrl===base&&(p.model||'deepseek-chat')===model&&(p.apiKey||'')===key);
     let msg;
-    if(idx>=0){entry.note=list[idx].note||'';list[idx]=entry;msg='已更新常用接口'}
+    if(idx>=0){entry.note=list[idx].note||'';entry.id=list[idx].id;entry.otherModel=list[idx].otherModel;list[idx]=entry;msg='已更新常用接口'}
     else if(list.length>=API_PROFILES_MAX){
-      saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,otherModel,stream}));
+      saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream}));
       UI.renderSheet('设置');toast('当前配置已保存，但常用位已满（最多三个），请先删一个');
       return;
     }else{list.push(entry);msg='已存为常用接口'}
-    saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,otherModel,stream,apiProfiles:list}));
+    saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream,apiProfiles:list}));
     UI.renderSheet('设置');toast(msg);
   },
   testApi(lane='story'){
-    const s=this.apiFields(),model=configuredModel(s,lane),label=lane==='other'?'其他用途':'剧情对话';
-    const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi')].filter(Boolean);
+    const s=lane==='draft'?this.apiFields():configuredApi(loadSettings(),lane),model=s.model,label=lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话';
+    const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;
-    if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent='✕ 尚未填写 API Key';return}
+    if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent=s.missing?'✕ 所选接口已删除，请重新分配':'✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在测试'+label+'：'+model+' …';
     buttons.forEach(button=>button.disabled=true);
     const t0=Date.now(),controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
     fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
-      method:'POST',signal:controller.signal,
+      method:'POST',signal:controller.signal,redirect:'error',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
       body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
@@ -8660,7 +8675,7 @@ const Game={
       if(r.ok&&reply&&!packets.some(x=>x?.error)){ // 只认回得来的 JSON：HTTP 200 也可能是网关的错误页或纯文本
         const returnedModel=reply.model||model,saved=loadSettings();
         res.style.background='var(--delta-down)';res.style.color='var(--indigo)';
-        res.textContent='✓ '+label+'连通（'+ms+'ms · '+returnedModel+'）'+(Object.keys(s).some(k=>(saved[k]||'')!==s[k])?' · 尚未保存':'');
+        res.textContent='✓ '+label+'连通（'+ms+'ms · '+returnedModel+'）'+(lane==='draft'&&Object.keys(s).some(k=>(saved[k]||'')!==s[k])?' · 尚未保存':'');
       }else if(r.ok){
         res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';
         res.textContent='✕ HTTP '+r.status+'，没有有效的模型响应：'+String(txt).slice(0,120);

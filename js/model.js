@@ -604,12 +604,13 @@ function modelLaneFor(opts){
 }
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
-  const s=loadSettings();
+  const settings=loadSettings(),lane=modelLaneFor(opts);
   const trial=typeof Trial!=='undefined'&&Trial.active();
   if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
-  if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
-  const approvedEndpoint=opts?.approvedEndpoint,lane=modelLaneFor(opts);
-  const model=trial?configuredModel(s):configuredModel(s,lane);
+  const s=trial?settings:configuredApi(settings,lane);
+  if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
+  const approvedEndpoint=opts?.approvedEndpoint;
+  const model=trial?configuredModel(settings,'story')||DEFAULT_SETTINGS.model:s.model;
   if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
     opts.approvedModel!==model))throw new Error('接口或模型已变更，请重新确认');
   const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),
@@ -686,7 +687,7 @@ async function callModel(userMsg,opts){
         if(modes.format)body.response_format={type:'json_object'};
         if(allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
-          ...(approvedEndpoint?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
+          ...(approvedEndpoint||s.profileId?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
           method:'POST',signal:ctrl.signal,
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
