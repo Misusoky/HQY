@@ -54,3 +54,24 @@ test('妃嫔按玩家现位号称呼；宫女、转述和动作不改',()=>{
   assert.equal(run("sceneNpcSpeech('周选侍','她说：「小主，可还吃得下？」')"),'她说：「小主，可还吃得下？」');
   assert.match(run("state.protagonist.rank='美人';state.protagonist.rankEpithet='容';sceneNpcSpeech('周选侍','小主，你坐。')"),/容美人，你坐/);
 });
+
+test('称谓按现位号、双方尊卑和亲疏给出可直接说的话',()=>{
+  const {run}=fixture();
+  assert.equal(run("sceneAddress('周蘅').callMe"),'李采女');
+  assert.equal(run("sceneAddress('周蘅')['对方自称']"),'我');
+  assert.equal(run("sceneAddress('皇贵妃').iCall"),'皇贵妃娘娘');
+  assert.equal(run("sceneAddress('春桃').callMe"),'小主');
+  assert.equal(run("sceneAddress('周蘅').亲称"),undefined);
+  run("state.relationships.周选侍={type:'好感',value:80};state.npcMeets={周选侍:1}");
+  assert.equal(run("sceneAddress('周蘅').亲称"),undefined);
+  run("state.npcMeets.周选侍=6");
+  assert.match(run("sceneAddress('周蘅').亲称"),/私下.*姐姐、妹妹.*人前/);
+  assert.match(run("addressBrief(state,'周蘅')"),/对方称主控：李采女/);
+  run("state.protagonist.rank='嫔';state.protagonist.rankEpithet='容'");
+  assert.equal(run("sceneAddress('周蘅').callMe"),'容嫔娘娘');
+  assert.equal(run("sceneAddress('周蘅')['对方自称']"),'嫔妾');
+  assert.equal(run("sceneNpcSpeech('周蘅','小主，请坐。')"),'容嫔娘娘，请坐。');
+  assert.equal(run("sceneAddress('春桃').callMe"),'娘娘');
+  run("state.protagonist.rank='正九品 采女';state.protagonist.rankEpithet='';state.courtTable=defaultCourtTable();state.courtTable.正九品.names=['奉花','采女'];state.courtRankChoice={grade:'正九品',name:'奉花'}");
+  assert.equal(run("sceneAddress('周蘅').callMe"),'李奉花');
+});

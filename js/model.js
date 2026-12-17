@@ -329,7 +329,7 @@ function chronicleContinuity(s,focus='',who=''){
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
   return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词落点】先找出玩家已经定下的选择、答过的事与此刻的新话题。NPC 只补一个新答复、决定或动作。主控把差事交出去，承办的人可领命或直说无权，不要求主控再允一次；拒饮之后，可以收走杯盏，也可以冷下脸，别追问她为何不饮。只示范处理方式，不照搬情节和措辞。角色的敌意可以落在行动或明确异议上。';
+const NO_DIALOGUE_TICS='【台词落点】先认清玩家已经回答、交办或拒绝了什么，接着给一句新答复或做一件眼下能做的事。受托人可领命、动手或说明权限；主控谢绝饮茶，对方可收杯，也可冷下脸。用人物自己的决定体现态度，例子只示范处理方式。';
 const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';
 const STORY_OUTPUT_CHECK={
   common:'别把熟悉的动作、同一意思或已答过的问题换词重说；可直接答、拒绝、行动或收束。对话按本段 who 的身份自称，不把主控自称塞进宫人台词；引述另用 quote。',
@@ -362,7 +362,7 @@ function buildSystem(focusMsg,kind){
     +dowagerContinuityBrief(state)+courtAftermathBrief(state)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
-    +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
+    +'\n\n'+addressBrief(state,kind==='event'&&typeof sceneWhoHint!=='undefined'?sceneWhoHint:'')
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
@@ -475,9 +475,9 @@ TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 '【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
-'【称呼】按 address.callMe 称主控；妃嫔互称现位号或「你」，不称「小主」。iCall、mySelf、peerSelf 仅供主控。宫人依 npcSelf，自称奴婢／奴才／老奴，太医臣、帝朕、太后哀家。嫔及以上对上臣妾、对下本宫，贵人及以下对上嫔妾、对下我，低于嫔不称娘娘。不得新造妃嫔姓名或位份。派系名不作地点。',
-'【旧事】soFar 中约定、旧物、npcMemories 和帝的共历照旧承接，不重订重赠。涉及才提，不推翻旧账。leverage 是主控掌握的把柄，真的抖出或交易须演明。传闻未证实，不能代角色知情。',
-'【推进】有 brief 按具体事推进。问到已知的事就给实质答复或明确说出障碍和可查处，不编禁忌旧案。scheme 依局势、双方性情、选择与准备演出实际后果，胜负留到收场。闲谈可以只让关系有变化。话尽可收，玩家续问可直答或婉拒，不另起疑案。',
+'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
+'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 SERVANT_SCENE_RULE,
 SCENE_PUBLIC_CAST_RULE,
 SCENE_PROGRESS_RULES

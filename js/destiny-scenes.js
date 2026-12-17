@@ -534,11 +534,11 @@ const DestinyScenes=(()=>{
     const memory=(Array.isArray(s.chronicle)?s.chronicle:[]).map(x=>typeof x==='string'?x:x?.text).filter(x=>typeof x==='string'&&people.some(p=>p.称谓&&x.includes(p.称谓))).slice(-5);
     const relations=people.map(p=>({谁:p.id,所处派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===p.id||f.members?.includes(p.id))).map(f=>({名称:f.name,立场:f.attitude,领袖:f.leader})),近来实录:(s.npcs?.[p.id]?.memories||[]).slice(-3).map(m=>String(m?.text||m||'').slice(0,120))}));
     const knownPromises=(s.pending||[]).map(row=>({原话:pendText(row),近况:String(row?.work?.note||row?.note||'')})).filter(row=>people.some(p=>p.称谓&&(row.原话+row.近况).includes(p.称谓))).slice(-5);
-    return '\n【绘卷专场·优先于日常铺排】第 '+k+' 章「'+title+'」，地点 '+where+'。不要推进旬数、触发临时支线或另起事件，不改身份、位份、技能、物品、规则与存档数值。不得替玩家说话、动手、同意或拒绝。写两三处能看到的动作和切题的对白，话音随人物与地位走。禁止「只一句」「是……还是……」「不是……而是……」式训诫，不重复之前的动作或问句。\n'+
+    return '\n【绘卷专场·优先于日常铺排】第 '+k+' 章「'+title+'」，地点 '+where+'。沿用当前旬日、身份、位份、物品与存档；演好本章眼前这件事，其余变化由游戏结算。把主控的言行和答复留给她。用两三处可见动作和切题对白交代进展，称谓、措辞和取舍按人物的身份与来意写。\n'+
       '各角色实际身份：'+JSON.stringify(people)+'；角色分工：'+JSON.stringify(cast)+'；前两段交情：'+JSON.stringify(ties)+'；本章近况：'+JSON.stringify(playedInChapter)+'；旧章实录：'+JSON.stringify(seen)+'；可参照的旧事：'+JSON.stringify(memory)+'；目前局面：'+JSON.stringify(presentPlayer)+'；在场人实际派系与经历：'+JSON.stringify(relations)+'；可沿用的待办与约定（未兑现的仍是约定）：'+JSON.stringify(knownPromises)+
       romancePrompt(s,ctx)+'\n本章按顺序：'+JSON.stringify(ordered)+
       (ctx.continuity?'\n【本章承接】'+ctx.continuity:'')+
-      (k>5?'\n续章结算要先看到第一位当事人提出利害，再看到主控实答（不要求同意），最后由有权管这件事的人说清实际结果，并写出已经做完的同一安排。不要借工作人员去做只有主控本人能做的决定。完成后不再多问。':'')+
+      (k>5?'\n续章先由当事人提出利害，再等主控亲自回答（同意、拒绝皆照实），最后由有权者说清结果，演出对应安排已落实。到这里本轮即可停。':'')+
       (c.actorChanges?.length?'\n【换人】'+JSON.stringify(c.actorChanges)+'。交恶者若出面，由她照现在立场拒绝或交代边界，只说亲历的事。接手人不能替旧人说自己没经历的事，可以说从哪份记录核实。':'')+
       '\n能认的场内事实以实际对话为准；旧章没有保存的细节，新章不能编成已经发生。仅允许上述 id 的 NPC 以标明 who 的 act／say 出现，旁人只作环境，不替任何人宣布结果。若原角色退场，按本场名单中的接手人写，不得把旧人的记忆、家人或承诺移给接手人。'+
       (end?'\n玩家主动告退。结束演绎，不许在结算轮补演关目或更改已有结果。只核查确实发生过的待办及物品，不写新数值。':
@@ -547,7 +547,7 @@ const DestinyScenes=(()=>{
         (moveNow?'。先接住玩家刚说的话，最多用一句；接着必须有新信息、动作、处分或明确的下一步。'+direction:
           '。若是开场，交代利害和对方要什么，不能假定玩家已经选好；不能还没裁定就把裁定后的状态写成既成事实。')+
         (ctx.route==='fan'&&ctx.k===1&&next.关目===2?
-          ' 议题只剩这一席怎么安置。玩家选择旁听，不等于替人做决定；上首仍可依规当场定席。由上首当场定席，写明实际的安置：可以摆好座签，也可引她就座或写她依言落座。已经落座就不重复摆签。不能再让求助者反复问“该怎么留”。':'')+
+          ' 议题只剩这一席怎么安置。主控选择旁听，就由上首依规当场定席。写出座签落定、引她就座或她依言落座，选一个最能说明结果的动作。':'')+
         (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
         ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
   }
