@@ -7840,7 +7840,7 @@ function empTier(){ // 帝的两档：明面宠爱、内里知心
     :favor>=35?'有来有往：照例召见，赏赐不薄不厚'
     :favor>=15?'客套：逢节有赏，平日想不起来'
     :favor>0?'冷淡：牌子常被压着，年节也未必见一面'
-    :'未入眼：他此刻还不知道宫里有你这么个人';
+    :'尚未显宠：目前没有特别的召见与赏赐';
   const talk=inti>=70?'肯说私心与旧事，也听得进逆耳的话'
     :inti>=50?'能谈旧事与心事，遇分歧会争两句'
     :inti>=30?'可谈些旧事，仍不许你过问朝政与私心'
@@ -7855,7 +7855,7 @@ function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是�
     return `帝对你：明面宠爱 ${t.favor}（${t.attitude}）；知心 ${t.inti}（${t.talk}）。他待你的分寸就照这两条写：宠爱决定见不见、赏不赏、护不护，知心决定肯不肯谈私事；不可一见面就如知己，也不可无缘无故亲近。`;
   }
   const t=relTier(w),v=t.value==null?'尚无往来':t.value;
-  const seen=t.meets==null?'':(t.first?'你们这是头一回照面；':`你们此前见过 ${t.meets} 次；`);
+  const seen=t.meets==null?'':(t.first?'入宫后的会面记录尚少；':`入宫后已有 ${t.meets} 次会面记录；`);
   const low=t.key==='new'||t.key==='cold'||t.key==='feud';
   const tail=low
     ?'交情不到时，她要办的事只露在动作与神色里（东西断了、人慌了、话到一半咽回去），搭不搭手由玩家自己提；她不得先开口请主控帮忙，不得把手里的活计往你眼前一递，也不得先问你会不会写字、针线、认不认路、认不认得人，再顺势把差事派给你。真要托事，须先有上命、共同利益、把柄或人情作由头。'
@@ -7867,7 +7867,7 @@ function relOpeningNote(who){ // 开场轮的单句约束：拜访、偶遇写�
   if(typeof UI!=='undefined'&&UI.isEmperorId(w))return '';
   const t=relTier(w);
   if(!(t.key==='new'||t.key==='cold'||t.key==='feud'))return '';
-  return `\n【交情】${w}与主控${t.first?'只是头一回照面':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
+  return `\n【交情】${w}与主控${t.first?'入宫后交往尚少':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
 }
 function personaActText(traits){
   const ps=normalizePersona(traits||[]).map(t=>PERSONA_ACT[t]).filter(Boolean);

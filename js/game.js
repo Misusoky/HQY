@@ -3953,7 +3953,7 @@ const Game={
       const stranger=this._strangerDemand(p0);
       if(stranger){
         const t=relTier(stranger);
-        return `【纠正】${stranger} 与主控${t.first?'只是头一回照面':`只是${t.label}`}。重写完整 JSON，人物地点不变，删去请托、派差和事先探手艺，按交情寒暄或展现自己的处境。用 scene 开场，等玩家应对。`;
+        return `【纠正】${stranger} 与主控${t.first?'入宫后交往尚少':`只是${t.label}`}。重写完整 JSON，人物地点不变，删去请托、派差和事先探手艺，按交情寒暄或展现自己的处境。用 scene 开场，等玩家应对。`;
       }
     };
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。

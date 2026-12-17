@@ -114,7 +114,17 @@ test('开场、日常、对话及直发消息经同一入口时只追加一份�
   for(const [i,req] of calls.entries()){
     const all=JSON.stringify(req.messages);
     assert.equal(all.split('灯旁长大的孤女').length-1,i===4?0:1);
-    if(i!==4)assert.match(all,/不自动新增人物、触发任务或替玩家作决定/);
+    if(i!==4){
+      const {messages}=req;
+      assert.equal(messages.at(-1).role,'user');
+      assert.match(messages.at(-1).content,/灯旁长大的孤女/);
+      const rules=messages.find(m=>m.role==='system'&&m.content.includes('【身世承接】'))?.content||'';
+      assert.match(rules,/亲历者.*记得/);
+      assert.match(rules,/在场者的知情范围/);
+      assert.match(rules,/旧台词.*人物当时的说法/);
+      assert.match(rules,/入宫后的数值/);
+      assert.doesNotMatch(rules,/灯旁长大的孤女/);
+    }
   }
   assert.equal(run('direct[1].content'),'独立；写正文');
 });
@@ -237,4 +247,22 @@ test('双亲明确共亡才同时标已故，不把兄长的死讯套给父母�
   assert.equal(status('父母健在，兄长死于战乱。'),'父亲/在世|母亲/在世|兄长/已故');
   assert.equal(status('父亲死于战乱，母亲健在。'),'父亲/已故|母亲/在世');
   assert.equal(status('父母生死不明，兄长健在。'),'父亲/下落未明|母亲/下落未明|兄长/在世');
+});
+
+
+test('按已定身世承接旧识，零宠爱只描述当下，不替帝断言没见过主控',()=>{
+  const {run}=fixture();
+  run("state={protagonist:{name:'梅菊英',familyBackstory:'入宫前与皇帝相识，由他接入宫。'},world:{emperor:{name:'章显'}},relationships:{},npcs:{李宫女:{name:'李宫女'}},npcMeets:{}};");
+  assert.doesNotMatch(run('empTier().attitude'),/不知道|不认识|未曾见/);
+  assert.match(run("relCue('李宫女')"),/入宫后.*会面/);
+  const messages=JSON.parse(run(`JSON.stringify(familyBackstoryContext([
+    {role:'system',content:'按当前关系写话'},
+    {role:'assistant',content:'朕不记得有这回事。'},
+    {role:'user',content:'陛下可记得是谁带我入宫？'}
+  ],state,'payload'))`));
+  assert.match(messages[0].content,/默认开场.*覆盖|优先于默认开场/);
+  assert.match(messages[0].content,/私下认得，公开仍可避谈/);
+  assert.equal(messages[1].content,'朕不记得有这回事。');
+  assert.match(messages[2].content,/入宫前与皇帝相识，由他接入宫/);
+  assert.equal(messages.filter(m=>m.content.includes('入宫前与皇帝相识')).length,1);
 });
