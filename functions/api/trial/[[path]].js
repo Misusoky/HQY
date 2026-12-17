@@ -1,6 +1,13 @@
 const MODEL = 'deepseek-flash';
-const LIMIT = 3_000_000; // millionths of CNY, not client-facing credit
-const TOTAL = 30_000_000; // shared spending ceiling; independent of individual credit
+const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
+const TOTAL = 50_000_000; // cumulative across all days, including previous spending
+const DAY = 86_400_000, BEIJING = 8*3_600_000;
+const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
+const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY-BEIJING;
+const inkOf = cost => Math.max(0,Math.floor(cost/1000));
+const balanceSql = `SELECT
+  COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0) AS daily,
+  COALESCE((SELECT SUM(cost) FROM trial_calls),0) AS total`;
 const SLOTS = 100;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
@@ -11,7 +18,11 @@ const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
   status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}
 });
 const error = (message,status) => json({message},status);
-const exhausted = () => error('本轮试玩额度已用完。原档仍在，可在设置里换成自己的 API 继续。',429);
+const depleted = now => error(now<REFILL_END
+  ? '今天的笔墨不足。明天零点（北京时间）补充；原档还在，也可在设置里使用自己的接口继续。'
+  : '这轮笔墨补充已结束。原档还在，可在设置里使用自己的接口继续。',429);
+const poolEmpty = () => error('本轮共享笔墨已用完。原档还在，可在设置里使用自己的接口继续。',429);
+const noPass = () => error('当前没有可用的笔墨资格。原档还在，可在设置里使用自己的接口继续。',429);
 const cookie = (request) => request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_trial=([a-f0-9]{64})(?:;|$)/)?.[1];
 async function digest(s) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -32,59 +43,73 @@ async function read(request) {
     return {body:JSON.parse(text+dec.decode()),size};
   } catch { return null; }
 }
-export async function handleTrial({request,env},upstream=(...args)=>fetch(...args)) {
+export async function handleTrial({request,env},upstream=(...args)=>fetch(...args), clock=()=>Date.now()) {
   try {
     if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
         env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
     const apiKey=String(env.DEEPSEEK_API_KEY).trim();
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
-    const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
+    const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=clock(), today=dayStart(now);
     const token=cookie(request), id=token ? await digest(token) : null;
     const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
     if (action==='status' && request.method==='GET') {
-      await db.prepare('SELECT id FROM trial_passes LIMIT 1').first();
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
-      const spent=active ? await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first() : null;
-      const total=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls').first();
-      const shared=TOTAL-(total?.cost||0);
-      return json({available:true,active,eligible:!pass&&ledger.passes<SLOTS&&shared>0,budget:LIMIT,
-        remaining:active?Math.max(0,Math.min(LIMIT-(spent?.cost||0),shared)):null});
+      const remaining=await db.prepare(balanceSql).bind(id,today).first();
+      const shared=Math.max(0,TOTAL-remaining.total);
+      const left=active?Math.max(0,Math.min(LIMIT-remaining.daily,shared)):null;
+      const replenishes=now<REFILL_END;
+      return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
+        budget:LIMIT,remaining:left,ink:left===null?null:inkOf(left),inkLimit:inkOf(LIMIT),
+        poolExhausted:shared===0,replenishes,
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
-      if (pass) return pass.expires_at>now ? json({active:true}) : exhausted();
-      const raw=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
-      const expires=now+30*86400_000;
-      const row=await db.prepare('INSERT INTO trial_passes(id,created_at,expires_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ? RETURNING id')
-        .bind(await digest(raw),now,expires,SLOTS).first();
-      if (!row) return error('本轮试玩名额已领完。你仍可填写自己的 API 开始。',429);
-      return json({active:true},200,{'set-cookie':COOKIE+'='+raw+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
+      if (pass&&pass.expires_at>now) return json({active:true});
+      if (now>=REFILL_END) return depleted(now);
+      const raw=crypto.randomUUID()+crypto.randomUUID();
+      const token=raw.replaceAll('-','');
+      const expires=now+30*DAY;
+      const row=await db.prepare(`INSERT INTO trial_passes(id,created_at,expires_at)
+        SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ?
+          AND COALESCE((SELECT SUM(cost) FROM trial_calls),0) < ?
+        RETURNING id`).bind(await digest(token),now,expires,SLOTS,TOTAL).first();
+      if (!row) return error('本轮共享笔墨或名额已用完。也可在设置里使用自己的接口。',429);
+      return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
     }
     if (action!=='chat') return error('没有这个试玩入口',404);
-    if (!pass || pass.expires_at<=now) return exhausted();
+    if (!pass || pass.expires_at<=now) return noPass();
     const input=await read(request);
-    if(input?.unaffordable)return error('这次需要携带的剧情记录超过可用试玩预算，未扣额度。可在设置里换用自己的 API 继续原档。',429);
+    if(input?.unaffordable)return error('这次需要携带的剧情记录超过可用笔墨，未扣笔墨。可在设置里换用自己的 API 继续原档。',429);
     if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length ||
         input.body.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))
-      return error('这次剧情请求的格式不对，未消耗试玩额度。可回到上一页再试。',400);
+      return error('这次剧情请求的格式不对，未消耗笔墨。可回到上一页再试。',400);
     const messages=input.body.messages.map(({role,content})=>({role,content}));
     const inputReserve=(input.size+HEADROOM)*INPUT_RATE;
     const requested=Number(input.body.max_tokens);
-    const maxTokens=Math.min(Math.max(1,Math.trunc(Number.isFinite(requested)&&requested>0?requested:4096)),
-      Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
-    if(maxTokens<1)return exhausted();
-    // Conservative reservation at current published peak price: CNY 2/M input, 8/M output.
-    // UTF-8 bytes plus protocol headroom; unknown outcomes keep the reservation.
+    const desired=Math.max(1,Math.trunc(Number.isFinite(requested)&&requested>0?requested:4096));
+    const remaining=await db.prepare(balanceSql).bind(id,today).first();
+    const shared=TOTAL-remaining.total;
+    const available=Math.min(LIMIT-remaining.daily,shared);
+    // Keep the output size the game asked for; only shrink unusually large requests
+    // to fit a full personal day, not a nearly exhausted balance.
+    const maxTokens=Math.min(desired,Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
+    if(maxTokens<1)return depleted(now);
+    // Reserve at peak price before the external request. Atomic checks cover parallel turns.
     const reserve=inputReserve+maxTokens*OUTPUT_RATE;
+    if(reserve>available)return shared<reserve?poolEmpty():depleted(now);
     const callId=crypto.randomUUID();
     const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? WHERE
-        COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=?),0)+? <= ? AND
+        COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0)+? <= ? AND
         COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
-      RETURNING id`).bind(callId,id,reserve,now,id,reserve,LIMIT,reserve,TOTAL).first();
-    if (!row) return exhausted();
+      RETURNING id`).bind(callId,id,reserve,now,id,today,reserve,LIMIT,reserve,TOTAL).first();
+    if (!row) {
+      const latest=await db.prepare(balanceSql).bind(id,today).first();
+      return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
+    }
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
     let result, phase='request';
@@ -117,8 +142,8 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*INPUT_RATE+c*OUTPUT_RATE),callId).run();
     }
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
-    const measured=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first();
-    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':measured?.cost>=LIMIT?'1':'0'});
+    const measured=await db.prepare(balanceSql).bind(id,today).first();
+    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(measured.daily>=LIMIT||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
 }
 export const onRequest=ctx=>handleTrial(ctx);

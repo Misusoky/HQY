@@ -13,7 +13,7 @@ const fixture=()=>{
       first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)
     }},first:async()=>db.prepare(sql).get()}}
   }};
-  let calls=0;
+  let calls=0,now=Date.parse('2026-12-18T18:00:00+08:00');
   const reply=async(url,req)=>{
     calls++;
     assert.equal(url,'https://api.deepseek.com/v1/chat/completions');
@@ -29,10 +29,10 @@ const fixture=()=>{
     if(key)headers.cookie=key;
     return handleTrial({request:new Request(origin+'/api/trial/'+action,{
       method,headers,...(data===undefined?{}:{body:JSON.stringify(data)})
-    }),env},out);
+    }),env},out,()=>now);
   };
   const claim=async()=>{const r=await request('start',{data:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
-  return {db,env,request,claim,calls:()=>calls};
+  return {db,env,request,claim,calls:()=>calls,now:()=>now,setTime:value=>{now=Date.parse(value)}};
 };
 const data={messages:[{role:'user',content:'说话'}],model:'ignore-me',max_tokens:4096,tools:[{}]};
 test('defaults closed, no upstream without valid session or on cross-origin request',async()=>{
@@ -52,49 +52,65 @@ test('cookie resumes the same quota and key never leaves the server',async()=>{
  assert.doesNotMatch(await r.text(),/server-only-test/);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,100);
  const quota=await (await f.request('status',{key})).json();
- assert.equal(quota.budget,2_000_000);assert.equal(quota.remaining,1_999_900);
+ assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_900);assert.equal(quota.ink,999);
 });
-test('concurrent claims stop at 30 and per-pass reservations are atomic',async()=>{
+test('concurrent claims stop at 100 and per-day reservations are atomic',async()=>{
  const f=fixture();
- const results=await Promise.all(Array.from({length:36},()=>f.request('start',{data:{}})));
- assert.equal(results.filter(r=>r.status===200).length,30);
+ const results=await Promise.all(Array.from({length:110},()=>f.request('start',{data:{}})));
+ assert.equal(results.filter(r=>r.status===200).length,100);
  const key=results.find(r=>r.ok).headers.get('set-cookie').split(';')[0];
  let count=0;
  const out=async()=>{count++;return new Response(null,{status:502})};
  const large={messages:[{role:'user',content:'a'.repeat(105_000)}],max_tokens:2800};
- const requests=await Promise.all(Array.from({length:9},()=>f.request('chat',{key,data:large,out})));
- assert.equal(count,8);assert.equal(requests.filter(r=>r.status===429).length,1);
- assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n<2_000_000);
+ const requests=await Promise.all(Array.from({length:6},()=>f.request('chat',{key,data:large,out})));
+ assert.equal(count,4);assert.equal(requests.filter(r=>r.status===429).length,2);
+ assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n<1_000_000);
 });
 test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
  const f=fixture(),key=await f.claim();
  f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',29_999_999,0);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',49_999_999,0);
  assert.equal((await f.request('chat',{key,data})).status,429);assert.equal(f.calls(),0);
  assert.equal((await f.request('chat',{key,data:{messages:[{role:'tool',content:'x'}]}})).status,400);
 });
 
-test('public-only UI exposes fresh quota and preserves the old raw save',async()=>{
+test('normal screen grants once, shows ink, preserves saves and never takes a personal key',async()=>{
   const {createContext,runInContext}=await import('node:vm');
   const current=JSON.stringify({state:{protagonist:{name:'春水'},testFutureField:7},history:[]});
   const local=new Map([['sgd_current',current]]);
-  const b={hidden:true},q={textContent:''};let status;
+  const q={textContent:''};let startup,claimed=false,starts=0,kept=0,opened=0,personal='';
   const ctx=createContext({
     URL,location:{href:'https://hongqiangyin-preview.pages.dev/'},document:{
-      addEventListener(_,cb){status=cb},
-      getElementById(id){return id==='trialStart'?b:id==='trialQuotaText'?q:null}
+      addEventListener(_,cb){startup=cb},getElementById(id){return id==='trialQuotaText'?q:null}
     },localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
-    fetch:async(u,opts)=>{assert.equal(u.pathname,'/api/trial/status');assert.equal(opts.cache,'no-store');return Response.json({active:true,available:true,budget:2_000_000,remaining:1269000})},
+    AbortController,setTimeout,clearTimeout,
+    loadSettings:()=>({apiKey:personal}),Game:{continueGame(){kept++},showStartPath(){opened++}},
+    fetch:async(u,opts)=>{
+      assert.equal(opts.cache,'no-store');
+      if(u.pathname==='/api/trial/start'){assert.equal(opts.method,'POST');claimed=true;starts++;return Response.json({active:true})}
+      assert.equal(u.pathname,'/api/trial/status');
+      return Response.json({active:claimed,available:true,eligible:!claimed,inkLimit:1000,ink:claimed?632:null,nextRefillAt:10});
+    },
   });
   runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
-  await status();
-  assert.equal(b.hidden,false);
-  assert.match(q.textContent,/剩余试玩额度：63%/);
+  await startup();
+  assert.equal(starts,0,'homepage visit cannot claim slots');
+  await Promise.all([runInContext("Trial.enter('continue')",ctx),runInContext("Trial.enter('continue')",ctx)]);
+  assert.equal(starts,1);assert.equal(kept,1);
+  await runInContext('Trial.refresh()',ctx);
+  assert.match(q.textContent,/剩余笔墨：632 \/ 1000/);
   assert.match(runInContext('Trial.pane()',ctx),/切版前备份/);
   assert.equal(JSON.parse(local.get('hqy_before_standard_v1')).sgd_current,current);
   assert.equal(local.get('sgd_current'),current);
+  runInContext('Trial.stop()',ctx);personal='existing-key';
+  await runInContext("Trial.enter('new')",ctx);
+  assert.equal(opened,1);assert.equal(starts,1);
+  assert.equal(runInContext('Trial.active()',ctx),false);
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/id="trialStart"|直接试玩/);
+  assert.match(html,/Trial.enter\('continue'\)/);assert.match(html,/Trial.enter\('new'\)/);
   const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
-  assert.match(sw,/pathname\.startsWith\('\/api\/trial\/'\)\) return/);
+  assert.ok(sw.includes("if (url.pathname.startsWith('/api/trial/')) return"));
 });
 
 test('完整外出请求能通过原先 110KB 的卡点，过大输入仍不花额度',async()=>{
@@ -115,22 +131,46 @@ test('完整外出请求能通过原先 110KB 的卡点，过大输入仍不花�
  const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
  const response=await f.request('chat',{key,data:over});
  assert.equal(response.status,429);
- assert.match((await response.json()).message,/未扣额度/);
+ assert.match((await response.json()).message,/未扣笔墨/);
  assert.equal(f.calls(),3);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,before);
 });
 
-test('an existing pass keeps its usage and receives a larger personal ceiling; the pool stays independent',async()=>{
+test('Beijing midnight refills the same old pass, not banked days, and retains all lifetime costs', async()=>{
  const f=fixture(),key=await f.claim();
- const passId=f.db.prepare('select id from trial_passes').get().id;
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pre-upgrade',passId,1_000_000,0);
- let status=await (await f.request('status',{key})).json();
- assert.equal(status.remaining/status.budget,.5);
- assert.equal((await f.request('chat',{key,data})).status,200);
+ const id=f.db.prepare('select id from trial_passes').get().id;
+ const use=(name,cost,time)=>f.db.prepare('insert into trial_calls values(?,?,?,?)').run(name,id,cost,Date.parse(time));
+ const status=async()=>await (await f.request('status',{key})).json();
+ use('old',1_500_000,'2026-12-17T23:59:59+08:00');
+ use('today',600_000,'2026-12-18T00:00:00+08:00');
+ assert.equal((await status()).ink,400);
+ f.setTime('2026-12-18T23:59:59+08:00');
+ assert.equal((await status()).ink,400);
+ f.setTime('2026-12-19T00:00:00+08:00');
+ assert.equal((await status()).ink,1000);
+ f.setTime('2026-12-23T01:00:00+08:00');
+ assert.equal((await status()).ink,1000);
+ assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,2_100_000);
  f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pool','other-pass',28_999_900,0);
- status=await (await f.request('status',{key})).json();
- assert.equal(status.remaining,0);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pool','other-pass',47_900_000,0);
+ assert.equal((await status()).ink,0);
+ assert.equal((await status()).poolExhausted,true);
  assert.equal((await f.request('chat',{key,data})).status,429);
- assert.equal(f.calls(),1);
+ assert.equal((await f.request('start',{data:{}})).status,429);
+ assert.equal(f.calls(),0);
+});
+test('no January refill or new grant; already granted December 31 ink is not erased',async()=>{
+ const f=fixture(),key=await f.claim();
+ const id=f.db.prepare('select id from trial_passes').get().id;
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('last-day',id,700_000,Date.parse('2026-12-31T15:10:00+08:00'));
+ f.setTime('2026-12-31T23:59:59+08:00');
+ let s=await (await f.request('status',{key})).json();
+ assert.equal(s.ink,300);assert.equal(s.nextRefillAt,null);
+ f.setTime('2027-01-01T00:00:00+08:00');
+ s=await (await f.request('status',{key})).json();
+ assert.equal(s.ink,300);assert.equal(s.replenishes,false);
+ assert.equal((await f.request('start',{data:{}})).status,429);
+ assert.equal((await f.request('chat',{key,data})).status,200);
+ const remaining=await (await f.request('status',{key})).json();
+ assert.equal(remaining.ink,299);
 });

@@ -2970,7 +2970,7 @@ const UI={
     return this.splitPanes('settings',[
       {k:'存档',html:this.paneSaves()},
       {k:'通用',html:this.paneGeneral()},
-      ...(typeof Trial!=='undefined'?[{k:'试玩额度',html:Trial.pane()}]:[]),
+      ...(typeof Trial!=='undefined'?[{k:'笔墨',html:Trial.pane()}]:[]),
       {k:'API设置',html:this.paneApi()},
       {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>
         <div class="sheet-note">回到标题页，可从「继续游戏」读取已保存的进度。</div>

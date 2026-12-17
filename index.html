@@ -21,8 +21,6 @@
 <style>
 #screen-start .start-menu{display:grid;gap:8px;width:min(300px,80vw)}
 #screen-start .start-menu>.btn{margin:0}
-#trialStart[hidden]{display:none!important}
-.trial-caption{font-size:.78em;opacity:.72}
 </style>
 </head>
 <body>
@@ -31,9 +29,8 @@
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
   <div class="start-menu">
-    <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
-    <button id="trialStart" class="btn btn-primary" hidden type="button" onclick="Trial.start()"><span>直接试玩</span><span class="trial-caption">　免填 API</span></button>
-    <button class="btn btn-line" onclick="Game.showStartPath()">开新档</button>
+    <button id="btnContinue" class="btn btn-primary" onclick="Trial.enter('continue')">继续本机进度</button>
+    <button id="btnNewGame" class="btn btn-line" onclick="Trial.enter('new')">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
   </div>
 </section>
@@ -506,9 +503,9 @@
 <script src="js/rules.js?v=202"></script>
 <script src="js/storage.js?v=202"></script>
 <script src="js/sfx.js"></script>
-<script src="js/trial.js?v=148"></script>
+<script src="js/trial.js?v=230"></script>
 <script src="js/model.js?v=140"></script>
-<script src="js/ui.js?v=171"></script>
+<script src="js/ui.js?v=230"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
 <script src="js/room-pan.js?v=141"></script>
