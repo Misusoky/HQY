@@ -65,3 +65,24 @@ test('22 条裙与 28 件上装的收腰幅度都逐步释放，膝前不集中�
     assert.ok(scale(820)>scale(620)||scale(620)===1);
   }
 });
+test('蓝缘裙只重排裙褶，换衫复用，换裙重算，保留鞋位',()=>{
+  let writes=0;
+  const surface={...canvas,ownerDocument:{createElement:()=>({getContext:()=>({
+    drawImage(){},
+    getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData({data},x,y){
+      assert.deepEqual([x,y,data.length],[130,660,760*790*4]);
+      writes++;
+    }
+  })})}};
+  const paint=(skirtId,id)=>{
+    fit.paint(surface,{id,top:'top',portrait:'head',skirtId,skirt:{src:skirtId}});
+    const [layer,x,y,w,h,dx,dy,dw,dh]=fake.calls.find(r=>r[0]?.getContext&&r[2]+r[4]===1536);
+    assert.deepEqual([x,w,h,dx,dy,dw,dh],[0,1024,1536-y,0,y,1024,1536-y]);
+    return layer;
+  };
+  const layer=paint('yuelan-skirt','qiushui');
+  assert.equal(paint('yuelan-skirt','wardrobe-005'),layer);
+  assert.notEqual(paint('zhideng-skirt','qiushui'),layer);
+  assert.equal(writes,2);
+});
