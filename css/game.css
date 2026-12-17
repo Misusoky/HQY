@@ -1810,10 +1810,19 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
     calc(10px + env(safe-area-inset-bottom))
     max(clamp(10px,3vw,24px),calc(8px + env(safe-area-inset-left)));
 }
-#fitting .rm-card::after{
-  top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);
-  background-size:min(100%,720px) auto;
+/* 全屏试衣的纸面从安全区连续铺开，花线留在标题上方。 */
+#fitting .rm-card::before{
+  inset:0;-webkit-mask-image:none;mask-image:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
 }
+#fitting .rm-card::after{
+  top:calc(var(--sat) + 5px);left:0;right:0;margin-inline:auto;
+  width:min(76%,460px);height:14px;
+  background-size:100% auto;opacity:.57;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 25% 75%,transparent);
+  mask-image:linear-gradient(to right,transparent,#000 25% 75%,transparent);
+}
+@media(max-height:480px){#fitting .rm-card::after{top:calc(var(--sat) + 2px);height:10px}}
 #fitting header,#fitting footer,#fitting nav{display:flex;align-items:center;justify-content:space-between}
 #fitting header>*{flex:1;font-size:15px}
 #fitting header button{text-align:left}
