@@ -42,14 +42,14 @@ const BGM_TRACKS=[
 ];
 const BGM=(()=>{
   const FADE_MS=800,VOL=0.6;
-  let audio=null,timer=null,playing=false,track=1;
+  let audio=null,timer=null,playing=false,track=1,playId=0;
   function meta(id){return BGM_TRACKS.find(t=>t.id===id)||BGM_TRACKS[0]}
   function ensure(id){ // 始终复用同一个 audio 元素：iOS 切曲时新建元素容易被拦成"无声"
     const m=meta(id||track);
     if(!audio){
       audio=new Audio();
       audio.loop=true;audio.preload='auto';
-      audio.volume=0;
+      try{audio.volume=0}catch(e){}
       try{audio.setAttribute('playsinline','');audio.style.display='none';document.body.appendChild(audio)}catch(e){} // 挂进 DOM：iOS 对游离的 audio 切源更挑剔
     }
     if(audio.dataset.track!==String(m.id)){
@@ -61,30 +61,37 @@ const BGM=(()=>{
     track=m.id;
     return true;
   }
-  function fadeTo(v){
+  function stop(){
+    if(!playing)return;
+    playing=false;playId++;
     clearInterval(timer);
+    if(!audio||document.hidden||audio.paused){audio?.pause();return}
+    // 有些手机的音量只读。按步数结束淡出，不依赖读回的音量能否变为零。
+    const start=audio.volume,steps=Math.ceil(FADE_MS/100);
+    let step=0;
     timer=setInterval(()=>{
-      if(!audio){clearInterval(timer);return}
-      const d=1/(FADE_MS/100); // 每 100ms 一步，FADE_MS 内线性淡完
-      let nv=audio.volume+(v>audio.volume?d:-d);
-      if(Math.abs(nv-v)<=d){nv=v;clearInterval(timer)}
-      audio.volume=Math.max(0,Math.min(1,nv));
+      step++;
+      try{audio.volume=Math.max(0,start*(1-step/steps))}catch(e){step=steps}
+      if(step>=steps||audio.volume>=start||document.hidden){
+        clearInterval(timer);audio.pause();
+      }
     },100);
   }
   function playNow(){
     ensure(track);playing=true;
+    const id=++playId;
     clearInterval(timer);
+    if(document.hidden)return;
     try{audio.volume=VOL}catch(e){} // 直接给足音量：不把出声与否押在 play() 的 promise 上
     const p=audio.play();
     if(p&&p.catch)p.catch(err=>{
+      if(id!==playId||!playing)return;
       playing=false;
       const nm=(err&&(err.name||err.message))||'未知';
       toast(err&&err.name==='NotAllowedError'?'浏览器拦住了播放：点一下页面再试':'背景音乐播放失败：'+nm);
     });
   }
   function start(){if(playing)return;playNow()}
-  function stop(){if(!playing)return;playing=false;
-    fadeTo(0);setTimeout(()=>{if(!playing&&audio)audio.pause()},FADE_MS+100);}
   function setTrack(id,play){ // play=undefined 只换曲；true 立即播放；false 只记曲目不播
     id=Number(id)||1;
     if(!BGM_TRACKS.some(t=>t.id===id))id=BGM_TRACKS[0].id;
@@ -96,7 +103,9 @@ const BGM=(()=>{
   }
   document.addEventListener('visibilitychange',()=>{ // 切后台暂停，回来自动续
     if(!audio)return;
-    if(document.hidden)audio.pause();else if(playing)audio.play().catch(()=>{});});
+    if(document.hidden){clearInterval(timer);playId++;audio.pause()}
+    else if(playing)playNow();
+  });
   return{start,stop,setTrack,
     get playing(){return playing},
     get track(){return track},
@@ -131,14 +140,16 @@ function queueActionAutosave(){
     if(state===owner&&typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
-function saveActionProgress(){
-  if(!state?.protagonist||typeof phase==='undefined'||phase!=='FOCUS_SELECT')return false;
-  const checkpoint=typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
+function saveActionProgress(atStart=false){
+  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT')))return false;
+  // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
+  const checkpoint=!atStart&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
   try{
     const log=state.lastNode||(history.length&&history[history.length-1].log)||'';
     const saved=JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:checkpoint});
     localStorage.setItem(SV.cur,saved);
     localStorage.setItem(SV.auto,saved);
+    if(queuedActionState===state)queuedActionState=null; // 刚才同步的改动已写入两份，无需再排一次
     actionAutosaveWarned=false;
     return true;
   }catch{

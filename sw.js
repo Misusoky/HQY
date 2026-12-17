@@ -1,7 +1,7 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-215';
-const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
+const VERSION = 'hqy-216';
+const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
@@ -11,7 +11,7 @@ const ASSETS = [
   './assets/appearance/portrait.webp',
   './assets/appearance/haitang.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=204',
+  './css/game.css?v=216',
   './css/fit-seams.css?v=207',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -23,16 +23,16 @@ const ASSETS = [
   './assets/ui/menu-marks/vessel.svg',
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
-  './js/content.js?v=167',
-  './js/rules.js?v=215',
+  './js/content.js?v=216',
+  './js/rules.js?v=216',
   './js/wardrobe.js?v=198',
-  './js/storage.js?v=203',
-  './js/model.js?v=204',
-  './js/sfx.js',
-  './js/ui.js?v=215',
+  './js/storage.js?v=216',
+  './js/model.js?v=216',
+  './js/sfx.js?v=216',
+  './js/ui.js?v=216',
   './js/dev-numbers.js?v=206',
   './css/dev-numbers.css?v=172',
-  './js/room-pan.js?v=163',
+  './js/room-pan.js?v=216',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
@@ -46,9 +46,9 @@ const ASSETS = [
   './js/fan-story.js?v=151',
   './js/destiny-scenes.js?v=184',
   './js/fan-scroll-ui.js?v=184',
-  './js/arts-practice.js?v=155',
+  './js/arts-practice.js?v=216',
   './js/studio-practice.js?v=177',
-  './js/game.js?v=215',
+  './js/game.js?v=216',
   './js/embroidery.js?v=69',
   './js/cook-catch.js?v=63',
   './js/incense-dial.js?v=65',
@@ -61,9 +61,6 @@ const ASSETS = [
   './assets/ui/palace-news-paper.svg',
   './assets/audio/ui/click1.wav',
   './assets/appearance/default-avatar.webp?v=22',
-  './assets/avatars/ningfei.jpg',
-  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
-  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
   './assets/rooms/suju.jpg',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=162'),
   './assets/scenes/garden.jpg',
@@ -71,35 +68,51 @@ const ASSETS = [
   './assets/scenes/heqin-first-meeting.webp',
   './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
-  './assets/icons/icon-32.png',
-  './assets/icons/icon-180.png',
-  './assets/icons/icon-192.png',
-  './assets/icons/icon-512.png'
+  './assets/avatars/ningfei.jpg',
+  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
+  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg')
 ];
 
-self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('install', e => { e.waitUntil(self.skipWaiting()); });
 
-self.addEventListener('activate', e => {
-  e.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => /^hqy-\d+·(?:assets|shell)$/.test(k) && k !== ASSET_CACHE).map(k => caches.delete(k)));
-    await self.clients.claim();
-  })());
-});
+self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 
-let precacheInFlight=null;
+// 更新过程中掉线时可借用旧缓存里同一地址的文件。版本号不同的脚本、样式不会混用。
+async function olderCaches() {
+  const version = key => parseInt(key.slice(4), 10);
+  return (await caches.keys())
+    .filter(key => /^hqy-\d+·(?:assets|shell)$/.test(key) && version(key) < version(VERSION))
+    .sort((a, b) => version(b) - version(a));
+}
+async function previousAsset(key) {
+  for (const cacheName of await olderCaches()) {
+    const hit = await caches.match(key, { cacheName });
+    if (hit) return hit;
+  }
+}
+
+// 新版接管和多个标签页可能同时发来预缓存请求。共用一次下载，优先存好页面与脚本。
+let warming = null;
+async function precache() {
+  const cache = await caches.open(ASSET_CACHE);
+  const pending = ASSETS.values();
+  let complete = true;
+  async function worker() {
+    for (const path of pending) {
+      try {
+        if (await cache.match(path)) continue;
+        const url = new URL(path, self.location.href);
+        await cache.add(new Request(url, artFetchOptions(url)));
+      } catch (err) { complete = false; } // 单件失败不拖累其余，下次启动可继续补齐
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker));
+  if (complete) await Promise.all((await olderCaches()).map(key => caches.delete(key)));
+}
 self.addEventListener('message', e => {
   if (!e.data || e.data.type !== 'precache') return;
-  // 首载很可能同时收到 ready 和 controllerchange；同一个 worker 只预热一轮。
-  if(!precacheInFlight){
-    precacheInFlight=(async()=>{
-      const c = await caches.open(ASSET_CACHE);
-      await Promise.all(ASSETS.map(async u => {
-        try { if (!(await c.match(u))) await c.add(new Request(u, artFetchOptions(new URL(u, self.location.href)))); } catch (err) {} // 单件失败不拖累其余
-      }));
-    })().finally(()=>{precacheInFlight=null});
-  }
-  e.waitUntil(precacheInFlight);
+  if (!warming) warming = precache().finally(() => { warming = null; });
+  e.waitUntil(warming);
 });
 
 self.addEventListener('fetch', e => {
@@ -127,7 +140,7 @@ async function networkFirst(req, cacheKey) {
     if (res.ok) await cache.put(cacheKey, res.clone()).catch(() => {});
     return res;
   } catch (err) {
-    const cached = await cache.match(cacheKey);
+    const cached = await cache.match(cacheKey) || await previousAsset(cacheKey);
     if (cached || req.mode === 'navigate') return cached;
     return new Response('', { status: 504 });
   }
@@ -148,7 +161,7 @@ async function asset(req) {
     }
     return res;
   } catch (err) {
-    return new Response('', { status: 504 });
+    return await previousAsset(req) || new Response('', { status: 504 });
   }
 }
 

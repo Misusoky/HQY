@@ -764,6 +764,8 @@ body.guide-active #toast{z-index:99}
 
 /* NPC */
 .npcrow{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;text-align:left;border-bottom:1px solid var(--line);font-size:15px;padding:6px 0}
+/* 行囊和赠礼长列表只排版视口附近的组。按每行最低高度预留位置，展开后记住实际高度。 */
+.bag-group{content-visibility:auto;contain-intrinsic-block-size:auto calc(52px * var(--rows))}
 .npcrow .nr-name{flex:none;min-width:88px;color:var(--emphasis)}
 .npcrow .nr-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:7px;overflow:hidden}
 .npcrow .nr-main .nr-name{flex:none;min-width:0;letter-spacing:.02em}
@@ -896,6 +898,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 /* 引线：锚点与签之间的装裱细线 */
 :is(#hotspots,.map-bg) .hs>i::after{content:'';position:absolute;left:50%;top:100%;width:1px;height:7px;transform:translateX(-.5px);background:linear-gradient(180deg,#a63a2e,rgba(198,164,102,.9));opacity:.85}
 :is(#hotspots,.map-bg) .hs.hs-up>i::after{top:auto;bottom:100%;background:linear-gradient(0deg,#a63a2e,rgba(198,164,102,.9))}
+/* 住处在地图、对话和半透明菜单下仍会绘制，光圈与份例红点保持静止。 */
 /* 绢签标签（按钮本体）：绢底＋外墨线＋金细线内框＋金角线；住处与宫城图共用 */
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge){position:relative;display:inline-flex;align-items:center;min-height:36px;padding:8px 16px 9px;border:1px solid rgba(43,38,32,.55);border-radius:2px;background:var(--grain),linear-gradient(165deg,rgba(246,237,216,.96),rgba(233,220,189,.94));-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);font-size:14px;font-weight:600;letter-spacing:.18em;text-indent:.18em;line-height:1;color:#33302A;white-space:nowrap;text-shadow:0 1px 0 rgba(250,246,234,.6);box-shadow:0 1px 2px rgba(46,36,24,.2),0 6px 18px rgba(46,36,24,.24)}
 :is(#hotspots,.map-bg) .hs>span:not(.hs-badge)::before{content:"";position:absolute;inset:3px;pointer-events:none;border:1px solid rgba(176,141,74,.55);border-radius:1px;background:linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 0/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 0 100%/1.5px 9px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/9px 1.5px,linear-gradient(rgba(198,164,102,.9),rgba(198,164,102,.9)) 100% 100%/1.5px 9px;background-repeat:no-repeat}
@@ -960,7 +963,10 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .q-epic{color:#7a4b9e}
 .rm-ops .btn{letter-spacing:.1em}
 /* 生成中动画省略号 */
-.busy-dots i{display:inline-block;animation:bdot 1.2s infinite}
+.busy-dots i{display:inline-block}
+@media (prefers-reduced-motion:no-preference){
+  :where(#busyModal.on,#chatview.on) .busy-dots i{animation:bdot 1.2s infinite}
+}
 .busy-dots i:nth-child(2){animation-delay:.2s}
 .busy-dots i:nth-child(3){animation-delay:.4s}
 @keyframes bdot{0%,60%,100%{opacity:.15}30%{opacity:1}}

@@ -190,7 +190,7 @@ function festivalBlock(f){ // 只在玩家确认赴宴后注入固定底本
     `谁都没有理由一开口就找主控的麻烦：真要出事，也只能由既有的恩怨与身份推出来，不得临时编一个由头。`,
     `主角可以自己上前献艺：玩家会在宴未散时从「互动·献艺」自行择艺，你只管写她献艺前后席上的反应（谁在看、谁应了一句），她不献就不写献艺。`,
     `帝若列席：他与主控之间至多一两句真实的往来（记挂着什么、多看一眼、隔席递一句话）；不临席也须一句交代缘由。`,
-    `给两项席间举动作选项（是行动，不是逼她应对某事）：如向上首谢恩、与邻座搭话、借故起身走动、先行告退；选项不给好处也不预示后果。`,
+    `只写席间来人和眼前局面，玩家自行决定要做什么。`,
     `收场由玩家点「结束对话」时才散席结算；在此之前 scene.state 只写 "ongoing"。`,
     `席上机缘（只作背景与谈资，不强制兑现）：${f.chance.map((c,i)=>`${'①②③④'[i]}${c}`).join('；')}。`,
     `分寸：${f.rule}主控若位份低，多写位次、礼数与听来的话；被排到末座、被漏下赏赐也是有效结果。`
@@ -1197,6 +1197,31 @@ function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 ma
     });
   });
 }
+// 判断是否有连续两字（手作四字）相同即可。较长的有效片段一定也含这样的短片段。
+// 每项任务只建一次词表，避免给行囊里的每件物品重切整段文字。
+const PLOT_GENERIC_WORDS=['主线','任务','剧情','进行','完成','兑现','需要','送去','送到','做成','一件','此事','这件','当面','已有','目前','所托','约定','先皇后'];
+function plotTextMatcher(hay,size){
+  const keys=new Set();
+  for(let i=0;i+size<=hay.length;i++){
+    const key=hay.slice(i,i+size);
+    if(!PLOT_GENERIC_WORDS.some(word=>key.includes(word)))keys.add(key);
+  }
+  return text=>{
+    for(let i=0;i+size<=text.length;i++)if(keys.has(text.slice(i,i+size)))return true;
+    return false;
+  };
+}
+function plotEvidenceItems(inventory,plot,hay){
+  const matches=plotTextMatcher(hay,2),direct=[],similar=[];
+  const details=[hay,plot.next,plot.goal,plot.win].join('\n');
+  for(const it of inventory){
+    if(!it?.name||Number(it.count)===0)continue;
+    if((it.plotId&&it.plotId===plot.id)||details.includes(it.name))direct.push(it);
+    else if(matches(String(it.name)))similar.push(it);
+  }
+  // 任务明指的旧物和专用凭证全留。共用「丝帕」一类字样的只取近期几件，不能据此推断已交付。
+  return direct.concat(similar.slice(-4));
+}
 function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗流发难。玩家自己安排的事和宴席不接管到期引线。
   repairPlotTimes();
   recallCourtScenes(state);
@@ -1250,7 +1275,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
-  if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，给两项接话选项后停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
+  if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，就此停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
   else if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
@@ -1259,10 +1284,10 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(!due.length&&!overdue.length&&!schemeFire)lines.push('本轮只承接已给出的行事、来访、暗流或人物近况。寻常照面无需冲突，当前情无事可接时，照常办事或聊天。');
   if(due.length||overdue.length)lines.push('本旬至多突出一条主要剧情；到期剧情兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果。');
   else if(stale.length||pendStale.length)lines.push('发酵条目兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果；改写期限或作废（琐事办掉/升级/改写）则 hasEvent 可保持 false，但 statePatch.plots 与 statePatch.pending 必须回写。');
-  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，给两项接话选项，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
+  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
-  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，给两项应对选项。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch。不按按钮判输赢；没有演出胜负时可以暂时停住。');
+  if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，等玩家应对。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch。不按按钮判输赢；没有演出胜负时可以暂时停住。');
   { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
     const activeNow=activePlots();
     if(activeNow.length){
@@ -1272,33 +1297,22 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
       ])].filter(n=>n&&n.length>=2);
       const crafts=((state.craft&&state.craft.history)||[]).slice(-4);
       const inv=Array.isArray(state.inventory)?state.inventory:[];
-      const stopCommon=['主线','任务','剧情','进行','完成','兑现','需要','送去','送到','做成','一件','此事','这件','当面','已有','目前','所托','约定','先皇后'];
-      const sharedKey=(hay,text,minLen)=>{ // 双方共有的、不含套话的最长公共子串；命中即视为该物品/手作与此账相关
-        if(!hay||!text)return null;
-        for(let len=Math.min(8,hay.length);len>=minLen;len--)
-          for(let i=0;i+len<=hay.length;i++){
-            const sub=hay.slice(i,i+len);
-            if(stopCommon.some(s=>sub.includes(s)))continue;
-            if(text.includes(sub))return sub;
-          }
-        return null;
-      };
       const rows=activeNow.map(p=>{
         const hay=`${p.title||''}｜${p.note||''}`;
         const who=persons.filter(n=>hay.includes(n));
-        const ev=[];
+        const ev=[],matchesCraft=plotTextMatcher(hay,4);
         for(const c of crafts){
           const t=`${c.name||''} ${c.inspiration||''} ${(c.traits||[]).join('')}`;
-          if((who.length&&who.some(n=>t.includes(n)))||sharedKey(hay,t,4))ev.push(`手作「${c.name}」（${c.quality||''}·灵感："${String(c.inspiration||'').slice(0,40)}"）`);
+          if((who.length&&who.some(n=>t.includes(n)))||matchesCraft(t))ev.push(`手作「${c.name}」（${c.quality||''}·灵感："${String(c.inspiration||'').slice(0,40)}"）`);
         }
-        for(const it of inv)if(it&&it.name&&sharedKey(hay,String(it.name),2))ev.push(`行囊「${it.name}」×${it.count||1}${it.crafted?'（手作成品）':''}`);
+        for(const it of plotEvidenceItems(inv,p,hay))ev.push(`行囊「${it.name}」×${it.count||1}${it.crafted?'（手作成品）':''}`);
         for(const n of who){const r=(state.relationships||{})[n];if(r&&typeof r.value==='number')ev.push(`${n}当前好感/宠爱 ${r.value}`)}
         return `「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''}）：${p.goal?`目标：${p.goal}；`:''}下一步：${p.next?p.next:'（未写——本轮须补一句一次见面内能办完的具体动作，或作废此条）'}；现状：${p.note||'—'}${ev.length?`；事实线索：${ev.join('；')}`:''}${p.seed?'；【铺垫中】这条线是故事引子：本旬只让它的痕迹渗出来（相关人物的异样、六宫里的一句议论、第二件小事冒出来），别急着爆；到期那旬才把话说破。了结时写清回响（谁记恨/欠情、留下什么实物或把柄）':''}`;
       });
       lines.push(`【自查·在途账目】以下条目仍在账上（stage=进行中）。请逐条对照截至本旬已真实发生的剧情事实（含手作记录、行囊变动、人物相处、面板数值）自查：条件其实已经满足的——东西已做成并送出/被收下、事已办成、约定已履行、数值已达成——本轮必须兑现（stage 改"已兑现"，写任务进度（积分由前端按条目发放）），不得继续挂账；确未发生的照实留账，可顺手在 note 写一句现状。客观线索仅供对照、不作裁决，以剧情事实为准：\n${rows.map((r,i)=>`${i+1}. ${r}`).join('\n')}`);
     }
   }
-  lines.push('结算只经 statePatch.plots 回写【发生变化】的台账条目：兑现者 stage 改"已兑现"；改写期限者须在 note 说明理由并给出新 dueText；新埋引线新增条目（id 用 "p-" 加短标题，与现存 id 区分，goal 写一句目标和怎样算成）；作废者 stage 改"已作废"并注明缘由。只回写变化的条目，前端按 id 合并。注意：条件已足的条目必须兑现（stage 改"已兑现"，可附积分与任务进度），只改写 note 不算办结；手作成品相赠、请托办妥皆可兑现任务，规则见系统提示词手作模块与剧情台账条。pending 只留非剧情琐事。');
+  if(ledged.length||mainPub)lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
   if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
@@ -2591,7 +2605,7 @@ function schemeFireLine(sc){
   const exposed=sc.exposed?'她的一部分布置已被你看破。':'你尚未看破她的布置。';
   return `【暗流·发难】${sc.who} 对你下手了：${sc.methodName}，冲着你的${t}——${sc.fire||((SCHEME_METHOD_BY_ID[sc.method]||{}).fire||'')}。${exposed}${sc.pausedAt!=null?'此前这同一件事已经当面交锋过，但没有定论；续演这次的新动作，不把上一次的发难从头再演。':''}
 本轮必须让这件事当面发生：hasEvent=true，用剧情对话 scene 结构开场；写清谁在出手、抓住了什么由头、你被逼到什么地步。位份远低于主控的人若有靠山或死仇仍可出手，但当面依礼问安和称呼，须说明她此次倚仗何人、何权或何实据；没授权不得写她能审问、传令或处分上位者。若本旬逢节宴，就在宴上发作。
-给两项应对选项（不必写 check）。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若确实败了才落损失：${schemeCostText(sc)}；若确实查实她的布置才算败露。未见后果就暂不定输赢。`;
+等玩家应对。结果不掷骰：由你根据玩家整场的应对、当前局势、她的性格与手段、既有准备推断成败；收尾时在 JSON 顶层写 schemeOutcome（win/draw/lose/defuse/pending），并把实际后果写进 narrative/changes/statePatch（好感、宠爱、忌惮、银两、位份、孕况等由你按下场面的因果结算，前端不再代改数值）。不得替玩家改判，也不得写成虚惊一场。若确实败了才落损失：${schemeCostText(sc)}；若确实查实她的布置才算败露。未见后果就暂不定输赢。`;
 }
 function schemeBellLine(sc){
   return `【耳报铃·先响】窗棂上的小铜铃在夜里轻响过一声——有人近过你的窗下，翻检或窥探过。本场发难你不是全无防备：可写你提前收了要紧东西、留了心眼，或把异样记在了心里；她仍会出手，但你知道她冲的是你的${SCHEME_TARGET_TEXT[sc.target]||sc.target}。`;
@@ -3438,15 +3452,7 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
   const rule2=busy
     ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
     : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
-  return `\n【派系动向·本旬】
-${rows}${off}
-规矩：
-1. 派系不是独立剧情通道：每一步都要落到具体的人、物、差事、座次、份例、传话上。禁止只写“宫里暗流涌动”“众人心思各异”这类空转；一场派系戏必须有人当场得失（位份、差事、份例、眼线、人情、把柄，至少一项）。
-2. ${rule2}
-3. 主控不入党派，除非玩家明确应下；不得替玩家表态、站队或收下人情。
-4. 派系成员、态度与近况只经 statePatch.factions 回写：{"派系名":{"attitude":"盟友/拉拢/观望/压制/敌对","members":["…"],"step":"一句话","note":"本旬近况","defunct":false}}。实力是成员（包括领袖）的忌惮之和，由前端计算，不可回写；members 只写本档已有的人物；note 会进“最近动向”。
-5. 派系不得凭空出现或瓦解：实力低于 50、领袖死亡或被降至从四品以下，前端才认瓦解；你只演事件，不自行宣布某系散了。
-6. 与暗流账分工：暗流是个人手段针对主控，派系是立场与资源。同一件事只走一本账，不要重复扣减。`;
+  return `\n【派系动向·本旬】\n${rows}${ownLine}${off}\n${rule2}不得替主控表态或站队。`;
 }
 
 /* ============================================================ 派系互斗与自动入系
@@ -4351,19 +4357,22 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
     .sort((a,b)=>Number(b.relevant)-Number(a.relevant)||Number(b.due)-Number(a.due)||b.i-a.i)
     .slice(0,10).map(({x},i)=>({ref:'T'+(i+1),row:x}));
 }
-function dialogueTaskPrompt(entries,storyOnly=false,review=null){
+function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false){
   if(storyOnly&&!entries.length&&!review)return '';
   const rows=entries.map(({ref,row:x})=>({id:ref,topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
     fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':x.factionTalk?'退系／投靠':undefined}));
-  return (review?'\n【收场必做：整场待办审查】逐条看下附的全部实况，再对照现有待办。必须返回顶层 taskUpdates 数组；没有变化明确填 []。比较起初的意向和最后的实际进度，已登记只更新或办结，最后撤回的承诺不要重新登记；只引用已发生的原文，不能引用你接下来写的收场辞。寒暄':
-    '\n【本轮待办】先照常写本轮言行。不涉及承诺或待办就省略 taskUpdates：寒暄')+ '、建议、猜测、犹豫、传闻、「再说吧」都不立单。只有已经说出口的明确行动或约定才填顶层 taskUpdates 数组（普通轮最多两条；收场最多八条）：{op:"add|update|done",id:"已有事项的 T 编号；新增省略",topic:"新增用稳定的事项主题，不用具体步骤",npc:"新增填确切的在册对方",actor:"player 主控做下一步 | npc 等对方做或考虑",next:"下一步是什么",wait:约定几旬才答就填整数，否则省略,result:"success 或 failed，仅 done",source:"player|say|act|narr",speaker:"say/act 填发言者原称谓",quote:"本轮真实台词或动作的完整一句原文"}。'+
-    '「容我想一旬，下旬回你」是对方明确接下回话；「等你替我说情，我再答复」是主控要做下一步，不算对方已答应。换场合遇到进展也更新原编号，绝不新开同一件事。已经送达、明确应允（如果目标是答复）、拒绝或取消才办结；只备好、将要送、只是听说不算。主控说「我已经办了」不单凭自述办结。'+
-    '已经当面收下的礼物不新增待办。对方收礼后说回头另送主控一件东西，是等对方送来的新礼约，不能反写成主控要再送一次。回礼物件引用送礼人原话。' +
-    '一轮提到两件事就分开判定；一句推托只否掉它所属的那件事。动作拿着某物、紧接着本人答应「下旬我便送去」时，物品引用同一轮动作，承诺引用台词，不要求重念物品名。礼约新增另填 gift:"give|receive" 与 item:"实际约定的物品"。例：主控说「素缎帕子我回头送一方」→ give、player、source=player；NPC 说「有几块碎绢，下旬我理好了就送去」→ receive、npc、source=say；「若不嫌」须等主控接受，若随后明确答应就记承诺，不另让 NPC 追问。台词允诺不等于已交付。御前引荐、实际商议让 NPC 退系或转投主控沿用专门结算。不要用这个字段修改任何数值。'+
-    (review?'\n【主控答复入系邀请】NPC 当面邀主控入系，主控亲口承诺稍后给答复，且直到散场仍未答复或撤回，必须在 taskUpdates 只记一条 {op:"add",kind:"faction-invitation-reply",topic:"答复某人入系邀请",npc:"邀请者的在册称谓",actor:"player",next:"亲自答复入系邀请",source:"player",quote:"主控承诺回话的完整原话"}。即使承诺在开头、末几轮在闲聊也要找出来。「容我考虑」只有犹豫；「过几天我自会给姐姐一个准信」是承诺回话。没承诺、当场已答复或最后作罢则不记。保留原话中的日数，省略 wait。不能把答复承诺当成接受邀请，不改派系成员，不另写 statePatch.pending、todo 或新剧情。':'')+
-    (review?'整场实况（按时序）：'+JSON.stringify(review):storyOnly?'本轮只识别已登记待办的推进或结局，不新增。':'只用本轮新发生的事作证，不引用选项、旧对话或总结。')+
+  const transcript=sharedRecord?'整场实况见上方本场完整记录。me 为玩家，npc 为发言者，括号内为动作，quote 与 rumor 不可作证。'
+    :review?'整场实况（按时序）：'+JSON.stringify(review)
+    :storyOnly?'只更新或完结现有待办，不新增。':'只引用本轮新言行，不引用旧话、选项或总结。';
+  return (review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
+    '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
+    '每事一条（普通轮≤2，收场≤8）：{op:"add|update|done",id:"已有T编号",topic:"新增用稳定主题",npc:"在册对方",actor:"player|npc",next:"下一步",wait:约定等几旬的整数或省略,result:"仅done填success|failed",source:"player|say|act|narr",speaker:"说话或动作人的原称谓",quote:"对应的完整一句原文"}。'+
+    '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
+    '未兑现礼约加 gift:"give|receive" 与 item。主控许诺送为 give，NPC 许诺回礼为 receive，引用送礼人原话，物件可取同人紧邻动作。已收礼物不新建。御前引荐、实际退系或投靠走专门结算。'+
+    (review?'\n【主控答复入系邀请】对方当面邀请且主控明确承诺日后答复，散场仍未答或撤回，记一次 add，kind:"faction-invitation-reply"，actor、source 均为 player，npc 填邀请者，保留原话日数，省略 wait。早段承诺也算。犹豫或已作答不记。答复承诺不等于入系，不改成员、不重复立账。\n':'')+
+    transcript+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
 const TASK_NO_PROOF=/听说|据说|传闻|听人说|听闻|也许|或许|大概|未必|恐怕|再说吧|再议吧|以后再议|有空再|得空再|回头再说|暂且不论|不知能否/;
@@ -5781,7 +5790,11 @@ function scenePayloadReplies(payload){
 }
 function sceneReplyFrame(scene){
   const lines=scene?.lines||[];
-  const last=lines.filter(x=>x&&['npc','me','quote'].includes(x.who)).at(-1);
+  let last;
+  for(let i=lines.length-1;i>=0;i--){
+    const who=lines[i]?.who;
+    if(who==='npc'||who==='me'||who==='quote'){last=lines[i];break}
+  }
   return [scene?.round||0,lines.length,last?.who||'',last?.text||''].join('|');
 }
 // 兼容旧模型给出的接话候选。只筛选数据，不渲染按钮或写回对话。

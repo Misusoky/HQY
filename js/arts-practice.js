@@ -103,7 +103,9 @@ const ArtsPractice=(()=>{
     }
     function finish(value){
       if(settled||closed)return;
-      settled=true;silence();resolve(value);
+      settled=true;silence();
+      if(poem&&context?.state==='running')context.suspend?.().catch(()=>{});
+      resolve(value);
     }
     function guard(){
       if(isCurrent())return true;

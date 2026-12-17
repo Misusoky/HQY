@@ -10,9 +10,10 @@ function load(file, globals = {}) {
   return context;
 }
 
-test('升级只删除游戏旧缓存，预缓存资源存在', async () => {
+test('升级先确认离线资源齐备，再只删除游戏旧缓存，预缓存资源存在', async () => {
   const events = {};
   const deleted = [];
+  const checked = new Set();
   const context = load('sw.js', {
     self: {
       addEventListener(name, handler) { events[name] = handler; },
@@ -20,6 +21,10 @@ test('升级只删除游戏旧缓存，预缓存资源存在', async () => {
     },
     caches: {
       keys: () => ['hqy-1·shell', 'hqy-2·assets', current, 'other-app'],
+      open: name => {
+        assert.equal(name, current);
+        return { match(url) { checked.add(url); return true; } };
+      },
       delete: key => deleted.push(key),
     },
   });
@@ -27,8 +32,13 @@ test('升级只删除游戏旧缓存，预缓存资源存在', async () => {
   let activated;
   events.activate({ waitUntil(promise) { activated = promise; } });
   await activated;
-  assert.deepEqual(deleted, ['hqy-1·shell', 'hqy-2·assets']);
+  assert.deepEqual(deleted, []);
+  let warmed;
+  events.message({ data: { type: 'precache' }, waitUntil(promise) { warmed = promise; } });
+  await warmed;
+  assert.deepEqual(deleted.sort(), ['hqy-1·shell', 'hqy-2·assets']);
   for (const url of vm.runInContext('ASSETS', context)) {
+    assert.ok(checked.has(url), url);
     assert.ok(existsSync(url.split('?')[0]), url);
   }
 });

@@ -11,9 +11,9 @@ test('启动时两次预缓存通知共用一轮；离线失败的个别资源�
   const failOne='./assets/appearance/portrait.webp';
   const context=vm.createContext({
     self:{location:{href:'https://example.test/sw.js'},addEventListener(name,callback){handlers[name]=callback}},
-    Request:class{constructor(url){this.url=url}},
+    Request:class{constructor(url){this.url=String(url).replace('https://example.test/','./')}},
     URL,
-    caches:{open:async()=>({match:async u=>present.has(u),add:async request=>{
+    caches:{keys:async()=>[],open:async()=>({match:async u=>present.has(u),add:async request=>{
       const u=request.url;
       counts.set(u,(counts.get(u)||0)+1);
       await gate;
