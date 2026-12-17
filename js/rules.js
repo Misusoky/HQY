@@ -1905,7 +1905,7 @@ function addressBrief(s){
   const title=consortTitleOf(p.name,rank,epithet,s)||String(p.name||'主控');
   const roster=s.courtTable?'【本档位号】人物索引仅用于写账，正文一律使用现称，不得自行赐号或升降。'+Object.keys(s.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id])).map(id=>id+'称'+npcLifeName(id,s)).join('；')+'。':'';
   const low=courtThreshold('贵人',s),upper=courtThreshold('嫔',s);
-  return courtTopNote(s)+roster+'【称呼·硬规则】主控位份「'+(courtLabel(rank,'',s)||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（'+low+'及以下称小主，'+upper+'及以上称娘娘；禁称「姑娘」，'+low+'及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；'+upper+'及以上对下本宫、对上臣妾，'+low+'及以下对上嫔妾、对下我。'+(high?'':'本档位份在'+upper+'以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
+  return courtTopNote(s)+roster+'【称呼·硬规则】主控位份「'+(courtLabel(rank,'',s)||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（'+low+'及以下称小主，'+upper+'及以上称娘娘；禁称「姑娘」，'+low+'及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；「小主」只由下人当面称呼低位主子，妃嫔之间不用，称对方现位号或「你」。'+upper+'及以上对下本宫、对上臣妾，'+low+'及以下对上嫔妾、对下我。'+(high?'':'本档位份在'+upper+'以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
 }
 function sceneAddress(who){ // 本场对话双方的确切称呼
   if(!state||!state.protagonist)return null;
@@ -11794,6 +11794,23 @@ function sceneServantSpeech(who,text){
   return text.split(protectedSpan).map((piece,i)=>i%2?piece:piece.replace(/[^。！？；;\n]+/gu,clause=>{
     if(/(?:娘娘|小主|主子|主控)[^，、：:]{0,9}(?:说|道|称|问|写|嘱咐|吩咐|交代)|(?:原话|原句|转述|复述|信上|信里)(?:是|写|说)?/.test(clause))return clause;
     return clause.replace(/(^|[，、：:\s]|(?:药|东西|这事|此事|礼|信))本宫(?=[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得)|打听(?:过|了|到|清楚)|见(?:过|了|到)|看(?:过|了|到))/gu,(_,before)=>before+proper);
+  })).join('');
+}
+function sceneNpcSpeech(who,text){
+  text=sceneServantSpeech(who,text);
+  if(!text.includes('小主'))return text;
+  const id=canonicalSceneWho(who),npc=state?.npcs?.[id];
+  if(!npc||!isConsortNpc(id,npc)||isServantWho(id))return text;
+  const p=state.protagonist;
+  if(!p?.name)return text;
+  const {rank,epithet}=protagonistRankParts(state);
+  const title=consortTitleOf(p.name,rank,epithet,state);
+  if(!title||title==='小主')return text;
+  // Only clear second-person usage. Quotes, stage directions and reports keep their words.
+  const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
+  return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/([^。！？；;\n]+)/gu,clause=>{
+    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|说小主|称小主|叫小主)/u.test(clause))return clause;
+    return clause.replace(/(^\s*|[，,]\s*)小主(?=[，,。！？：；\s]|$|这[一几两]向|这[几两]日|今[日儿夜]|近来|可(?:还|曾|要|知|好|愿|有|能|吃|肯|想)|也(?:请|尝|坐|来)|且|请|先|只管|莫|别|不必|要不要|怎么|觉得|看呢|……)/gu,(_,before)=>before+title);
   })).join('');
 }
 function sceneActPronoun(who,part){

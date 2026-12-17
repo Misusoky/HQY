@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+function fixture(){
+  const el=new Map(),get=k=>{
+    if(!el.has(k))el.set(k,{style:{},innerHTML:'',textContent:'',dataset:{},classList:{add(){this.on=true},remove(){this.on=false},toggle(){},contains(){return false}},appendChild(){},setAttribute(){}});
+    return el.get(k);
+  };
+  const ctx=vm.createContext({document:{documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[],addEventListener(){}},window:{addEventListener(){}},location:{search:''},navigator:{},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const file of ['content','rules','storage','wardrobe','model','ui','game'])vm.runInContext(readFileSync('js/'+file+'.js','utf8'),ctx);
+  const run=x=>vm.runInContext(x,ctx);
+  run(`
+    state={turn:4, time:{year:2, month:5, xun:'上旬'},world:{},protagonist:{name:'李云卿',rank:'采女'},
+      npcs:{皇贵妃:{name:'皇贵妃',rank:'正一品 皇贵妃'},周选侍:{name:'周选侍',realName:'周蘅',rank:'选侍'},春桃:{name:'春桃',rank:'宫女',servant:{role:'maid'}}},relationships:{}};
+    const bubbles=[];
+    Game.bubble=(side,name,text,segs)=>bubbles.push({side,name,text,segs});
+    Game.scrollChatEnd=()=>{};
+    Game.applySceneBg=()=>{};
+    UI.markHtml=x=>x;
+    const payload=(narrative,extras={})=>({hasEvent:false,options:[],narrative,...extras});
+    const recover=(p,who='皇贵妃')=>{Game.recoverVisitOpening(p,who);return p};
+  `);
+  return {run,get};
+}
+test('本人已露面但模型漏标事件：拜访简报显示且点开进入谈话，不替对方编一句',()=>{
+  const {run,get}=fixture();
+  run(`const v=recover(payload('你到关雎宫正殿，掌事宫女进去通报，片刻出来引你入内。皇贵妃正坐在案前翻球杖册子，抬眼看你。'));Game.showIncident(v)`);
+  assert.equal(run('v.hasEvent'),true);
+  assert.equal(run('v.scene.who'),'皇贵妃');
+  assert.equal(run('v.scene.where'),'关雎宫正殿');
+  assert.equal(run('v._visitNarrativeOnly'),true);
+  assert.match(get('#incBody').innerHTML,/抬眼看你/);
+  assert.equal(get('#incidentModal').classList.on,true);
+  assert.equal(run('Game._pendingEvent===v'),true);
+  run('let opened;Game.openScene=(p)=>{opened=p};Game.incidentGo()');
+  assert.equal(run('opened===v'),true);
+});
+test('拒见、不在、在门外候着、转述和路过不会被改成会面',()=>{
+  const {run}=fixture();
+  for(const line of ['皇贵妃今日不见客。掌事宫女请你改日再来。','你到关雎宫正殿，掌事宫女说娘娘不在宫中。','掌事宫女让你在殿外候着。','宫女说：“皇贵妃方才抬眼看你。”','你路过关雎宫，想起皇贵妃。']){
+    assert.equal(run(`recover(payload(${JSON.stringify(line)})).hasEvent`),false);
+  }
+  assert.equal(run("recover(payload('见了一面。',{visitReception:'met'})).hasEvent"),true);
+  assert.equal(run("recover(payload('见了一面。',{visitReception:'met',_exitBlocked:true})).hasEvent"),false);
+  assert.equal(run("recover(payload('',{hasEvent:true,scene:{state:'ongoing',who:'春桃',line:'请稍候。'}})).scene.who"),'春桃');
+});
+test('妃嫔按玩家现位号称呼；宫女、转述和动作不改',()=>{
+  const {run}=fixture();
+  const base=run("sceneNpcSpeech('周蘅','（小主坐下）配殿的药味重，我闻着都发闷。小主这一向可还吃得下？')");
+  assert.match(base,/李采女这一向可还吃得下/);
+  assert.match(base,/（小主坐下）/);
+  assert.equal(run("sceneNpcSpeech('春桃','小主，可还吃得下？')"),'小主，可还吃得下？');
+  assert.equal(run("sceneNpcSpeech('周选侍','她说：「小主，可还吃得下？」')"),'她说：「小主，可还吃得下？」');
+  assert.match(run("state.protagonist.rank='美人';state.protagonist.rankEpithet='容';sceneNpcSpeech('周选侍','小主，你坐。')"),/容美人，你坐/);
+});

@@ -48,3 +48,20 @@ test('绛花交领衫单独抬腰，衣摆压裙，缺图不抹掉旧预览',()=
     assert.equal(fake.calls,old);
   }
 });
+test('22 条裙与 28 件上装的收腰幅度都逐步释放，膝前不集中放量',()=>{
+  const wardrobe=vm.runInNewContext(readFileSync('js/wardrobe.js','utf8')+'\nWardrobe');
+  const keys=part=>wardrobe.catalog.filter(x=>x.part===part).map(x=>x.id.replace('wardrobe-',''));
+  assert.equal(keys('skirt').length*keys('top').length,616);
+  for(const skirt of keys('skirt'))for(const top of keys('top')){
+    const scale=y=>fit.skirtWidth(y,skirt,top);
+    let before=scale(615);
+    for(let y=616;y<=1330;y++){
+      const next=scale(y);
+      assert.ok(next>=before&&next-before<.001,skirt+' / '+top+' @ '+y);
+      before=next;
+    }
+    assert.equal(scale(1330),1);
+    assert.equal(scale(1400),1);
+    assert.ok(scale(820)>scale(620)||scale(620)===1);
+  }
+});

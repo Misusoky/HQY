@@ -27,10 +27,11 @@ const FitSeams=(()=>{
     let scale=waist[skirt]??.92;
     if(top==='guiyue'||top==='034'||top==='037'||top==='xuezhu')scale-=.07;
     if(top==='001'||top==='fuqu'||top==='shuangting')scale=Math.min(1,scale+.06);
-    if(top==='005')scale*=.74+.26*smooth((y-585)/120);
-    // 霜庭原褶在膝上已经放开，延后恢复宽度以免与原弧度叠加外鼓。
-    const start=skirt==='shuangting-skirt'?984:885;
-    return scale+(1-scale)*smooth((y-start)/(1330-start));
+    // 从腰线一路释放褶量；不要到膝前才突然向外撑。
+    const fall=smooth((y-620)/710);
+    const hem=scale+(1-scale)*fall;
+    // 这件短衫抬高裙腰，额外收量也分散到大半条裙上。
+    return top==='005'?hem*(.74+.26*smooth((y-585)/745)):hem;
   }
   function shoulderWidth(id,y){
     if(id!=='wardrobe-014')return 1;
@@ -39,7 +40,7 @@ const FitSeams=(()=>{
   function shape(ctx,img,width,from,to,offset,lift=0){
     for(let y=from;y<to;y++){
       const w=width(y)*W;
-      const source=y+lift*(1-smooth((y-585)/350));
+      const source=y+lift*(1-smooth((y-585)/745));
       ctx.drawImage(img,0,source,W,1,(W-w)/2+offset(y),y,w,1);
     }
     if(to<H)ctx.drawImage(img,0,to,W,H-to,0,to,W,H-to);

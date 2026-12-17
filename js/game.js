@@ -2912,8 +2912,32 @@ const Game={
     const phits=matchPending([who,npc]);
     const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；若未见到，安静结算本旬。${leadHint}${pendHint}`;
+    const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。${leadHint}${pendHint}`;
     this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc],ids:hits.map(p=>p.id)}});
+  },
+  recoverVisitOpening(p,who){
+    if(!p||p._exitBlocked||!who||npcStoryExit(state,who))return;
+    const sc=p.scene;
+    const name=dispName(who);
+    const reception=String(p.visitReception||'').trim().toLowerCase();
+    const target=canonicalSceneWho(sc?.who)||sc?.who;
+    const parts=this.sceneParts(sc)||[];
+    const onStage=parts.some(x=>(x.type==='say'||x.type==='act')&&(canonicalSceneWho(x.who)||x.who||target)===who);
+    // A correctly formed scene can include a gatekeeper; keep its words and don't reroute the cast.
+    if(p.hasEvent&&sc&&sc.state!=='resolve'&&(sc.line||parts.length))return;
+    const narrative=String(p.narrative||'');
+    const plain=narrative.replace(/「[^」]*」|『[^』]*』|“[^”]*”/gu,'');
+    const denied=/(?:不肯|不愿|不便|未曾|没能|未能|拒绝|谢绝)(?:再)?(?:见你|接见|相见|见客|让你入内)|闭门谢客|今日不见客|(?:人|她|娘娘|主子)不在(?:宫中|殿内|此处)|请你(?:回去|改日再来)|让你(?:在殿外候着|改日再来)/u.test(plain);
+    if(denied||['refused','away','waiting'].includes(reception)||/你(?:只得|便|遂|随即|随后|这才|也)?(?:告辞|退下|退出殿外|离开|回了住处)/u.test(plain))return;
+    const safeName=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const face=new RegExp(safeName+'(?:正|早已|仍|已经|见你)?[^。！？；]{0,24}(?:抬眼看你|抬眸看你|向你(?:招手|颔首|让座)|请你(?:坐下|落座|进来|入内)|命你(?:坐下|进来|入内)|起身(?:相迎|迎你)|看向你|同你说话|朝你点头)','u');
+    const admitted=/(?:引你|领你|请你|迎你|带你)(?:进殿|入殿|入内|进去|进了(?:内殿|正殿|内间))/u.test(plain);
+    const actualFace=!!safeName&&face.test(plain);
+    if(!onStage&&reception!=='met'&&!(actualFace&&(admitted||/抬眼看你|请你|迎你|向你|朝你/.test(plain))))return;
+    p.hasEvent=true;
+    p.scene={...sc,state:'ongoing',who:target===who?sc.who:who,where:sc?.where||plain.match(/你到(?:了|达)?([^，。；！？]{2,20})[，。]/u)?.[1]||''};
+    p._visitNarrativeOnly=!sc?.line&&!parts.length;
+    p.options=[];
   },
   maidTalk(name){ // 日常宫务：付精力后直接进入本地开场
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3813,6 +3837,7 @@ const Game={
         p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
       }
       guardExitedStory(p,state);
+      if(opts?.visitId&&!adj.fest) this.recoverVisitOpening(p,opts.visitId);
       if(adj.fest){
         guardBanquetCast(p);
         if(!p.hasEvent||!p.scene||p._exitBlocked){
@@ -4435,7 +4460,7 @@ const Game={
       const speech=[];
       const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>{
         if(p.type==='act')return {act:sceneActPronoun(speaker,p)};
-        const t=trimNpcSpeech(sceneServantSpeech(speaker,sceneActPronoun(speaker,p)),said);
+        const t=trimNpcSpeech(sceneNpcSpeech(speaker,sceneActPronoun(speaker,p)),said);
         if(t)speech.push(p.unverified?'。':t);
         return {text:completeNpcSpeech(t)};
       }).filter(seg=>seg.act||seg.text);
@@ -4476,7 +4501,7 @@ const Game={
       for(const seg of this.splitSpeech(line)){
         if(seg.type==='dialog'){
           if(!heirMaySay(state,sceneCtx?.who,seg.text))continue;
-          const t=completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(sceneCtx?.who,fixEmperorMention(seg.text))));
+          const t=completeNpcSpeech(trimNpcSpeech(sceneNpcSpeech(sceneCtx?.who,fixEmperorMention(seg.text))));
           if(!t)continue;
           this.bubble('npc',sceneCtx?sceneCtx.who:'',t,undefined,[]);
           if(sceneCtx)sceneCtx.lines.push({who:'npc',name:sceneCtx.who,text:t});
@@ -4521,7 +4546,7 @@ const Game={
         const proved=trusted&&tail&&Object.entries(NPC_TASTE_POOLS).some(([kind,pool])=>pool.some(value=>npcTasteSpeechTerms(kind,value).some(term=>tail.includes(term))&&npcTasteDisclosure([tail],kind,value)));
         if(direct||proved)raw.splice(0,1,...acts,{type:'dialog',text:tail});
       }
-      const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneServantSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
+      const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneNpcSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);
       if(!segs.length)continue;
       const hasDialog=segs.some(seg=>seg.text!=null);
@@ -4642,7 +4667,7 @@ const Game={
     this.sceneMeta(sc,parts,true);
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
-    else if(!sceneCtx.destiny){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    else if(!sceneCtx.destiny&&!p._visitNarrativeOnly){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     if(sceneCtx.destiny){
       this.bubble('sys','','绘卷 · '+sceneCtx.destiny.title+'｜本章要事：'+DestinyScenes.goal(state,sceneCtx.destiny.k));
       for(const l of sceneCtx.destiny.c.lines){
