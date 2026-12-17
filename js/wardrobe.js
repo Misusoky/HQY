@@ -187,6 +187,24 @@ const Wardrobe=(()=>{
     const main=worn(s)[0];
     return {allowed,fits:allowed.includes(main.style),style:main.style};
   }
+  function rememberFeastLook(s,fest,serial){
+    // 入席时锁定，不能读档换衣后补领，也不追认上线前参加过的宴。
+    if(feastLook(s,fest)?.fits)s.wardrobeFeastAttire={serial,fest:fest.id};
+    else delete s.wardrobeFeastAttire;
+  }
+  function feastLookPending(s,serial){
+    return !!s&&s.lastFestSerial===serial&&s.wardrobeFeastAttire?.serial===serial;
+  }
+  function settleFeastLook(s,serial){
+    if(!feastLookPending(s,serial))return 0;
+    delete s.wardrobeFeastAttire;
+    const at=s.protagonist.attributes??={};
+    const before=Number(at['忌惮'])||0;
+    const after=Math.min(100,before+1);
+    const gain=Math.max(0,after-before);
+    if(gain)at['忌惮']=after;
+    return gain;
+  }
   let source, fabricItem=null, selectedStyle='', notice='';
   function open(){
     if(!state?.protagonist||phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
@@ -221,5 +239,5 @@ const Wardrobe=(()=>{
     if(result.code==='ok'){fabricItem=null;syncActionState();toast('获得 '+result.recipe.name);}
     repaint();
   }
-  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,worn,visitLook,feastLook,open,getView,selectFabric,selectStyle,sew};
+  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();

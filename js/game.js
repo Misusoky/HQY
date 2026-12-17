@@ -543,7 +543,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(/^(?:turn|fastPace|paceTrail|dressLayers)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
-    if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
+    if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='studio'||k.startsWith('studio.'))continue; // 墨妙斋已经本地结算，模型不能重写作品账
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
@@ -1911,8 +1911,11 @@ const Game={
   },
   finishAttendedFeast(serial){
     // 读档恢复的是入席记录，原对话不再开一遍。
-    if(phase!=='FOCUS_SELECT'||sceneCtx||!feastJob()||state.lastFestSerial!==serial||feastJob().serial!==serial)return;
-    settleFeast();
+    if(phase!=='FOCUS_SELECT'||sceneCtx||!state||state.lastFestSerial!==serial||xunSerial(state.time)!==serial)return;
+    const job=feastJob(),attire=typeof Wardrobe!=='undefined'&&Wardrobe.feastLookPending(state,serial);
+    if(job?.serial!==serial&&!attire)return;
+    if(job?.serial===serial)settleFeast();
+    this.settleFestivalAttire(false);
     syncActionState();persistCurrent();UI.renderSheet('宫务',null,true);
   },
   arrangeFeast(serial,action,id){
@@ -1938,10 +1941,11 @@ const Game={
     const msg=feastBrief()+`主控已选择赴「${f.name}」（${f.scale}）。直接从入席开始，照当场礼数写，用 scene 对话开场（hasEvent=true、state="ongoing"）。这是自选赴宴：忌惮奖励由前端发放，不得在回写里重复奖励。玩家点「散席」后才结算；不把本旬别的差事或发难挪到席上。`;
     this.round1(msg,'赴宴 · '+f.name,0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});
   },
-  recordFestivalAttendance(){
+  recordFestivalAttendance(fest){
     const serial=xunSerial(state.time);
     if(state.lastFestSerial===serial)return false;
     state.lastFestSerial=serial;
+    if(typeof Wardrobe!=='undefined')Wardrobe.rememberFeastLook(state,fest,serial);
     withDeltas(()=>{
       const p=state.protagonist,at=p.attributes||(p.attributes={});
       at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+paceDelta(1));
@@ -1949,6 +1953,20 @@ const Game={
     });
     if(feastJob())persistCurrent();
     return true;
+  },
+  settleFestivalAttire(inScene=false){
+    if(typeof Wardrobe==='undefined')return 0;
+    const serial=xunSerial(state.time);
+    if(!Wardrobe.feastLookPending(state,serial))return 0;
+    const gain=Wardrobe.settleFeastLook(state,serial);
+    if(gain){
+      recalcFactionPower(state);
+      const note='散席 · 衣着得体｜忌惮 +'+gain;
+      if(inScene)this.bubble('sys','',note);else toast(note);
+    }
+    UI.updateStatusbar();
+    persistCurrent();
+    return gain;
   },
   setGongPane(p){if(!['行事','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
@@ -3075,6 +3093,7 @@ const Game={
     }
     prepareFeast();
     settleFeast();
+    this.settleFestivalAttire(false);
     const lastFeast=state.feastOffice?.last;
     if(lastFeast?.offer){
       lastFeast.offer=false;
@@ -3816,7 +3835,7 @@ const Game={
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
       finalize(p,{focus,adj,opts});
-      if(adj.fest)this.recordFestivalAttendance();
+      if(adj.fest)this.recordFestivalAttendance(adj.fest);
       if(typeof Wardrobe!=='undefined'&&p.hasEvent&&p.scene){
         // 只标记这一次真实拜访／赴宴，不能让模型自己用回包开启奖励。
         const look=adj.fest?Wardrobe.feastLook(state,adj.fest):null;
@@ -6279,9 +6298,12 @@ const Game={
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
     finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj});
-    if(sceneCtx?.banquet&&feastJob()){
-      this.bubble('sys','',settleFeast());
-      persistCurrent();
+    if(sceneCtx?.banquet){
+      if(feastJob()){
+        this.bubble('sys','',settleFeast());
+        persistCurrent();
+      }
+      this.settleFestivalAttire(true);
     }
     if(publicSchemeImpact){
       const loss=settleIntrigueImpact(p,publicSchemeImpact.lines,publicSchemeImpact,publicSchemeImpact.result);

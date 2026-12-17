@@ -24,7 +24,7 @@ function fixture(){
     const bubbles=[];let saves=0;
     persistCurrent=()=>{saves++;return true};callModel=()=>{throw Error('衣着反应不应该调用模型')};
     Game.bubbleNode=(side,name,text,segs)=>{bubbles.push({side,name,text});return {}};
-    Game.setChatSpeaker=()=>{};
+    Game.setChatSpeaker=()=>{};UI.flashDeltas=()=>{};
     const open=mark=>{sceneCtx={who:'冯常在',lines:[],cast:[],wardrobeSocial:mark};};
     const visit=()=>open({kind:'visit',who:'冯常在',turn:state.turn});
     const speech=(name,text,evidence)=>Game.bubble('npc',name,text,undefined,evidence);
@@ -75,4 +75,33 @@ test('大宴与七夕宴穿衣建议不同；只给席上开口的妃嫔一份�
   assert.equal(run("relNumOf('陆美人')"),21);
   assert.equal(run("relNumOf('冯常在')"),40);
   assert.equal(run("bubbles.filter(x=>x.side==='sys'&&x.text.includes('赴宴衣着')).length"),1);
+});
+
+test('合宜衣着的忌惮在散席结算，不在入席提前加，读档换衣也不会多领',()=>{
+  const {run}=fixture();
+  run(`state.dressLayers={top:'haitang',skirt:'brocade'};state.protagonist.attributes['忌惮']=20;
+    recalcFactionPower=()=>{};UI.updateStatusbar=()=>{};toast=()=>{};UI.renderSheet=()=>{};syncActionState=()=>{};
+    feastJob=()=>null;phase='FOCUS_SELECT';sceneCtx=null;
+    Game.recordFestivalAttendance(festivalOf(state.time));`);
+  assert.equal(run("state.protagonist.attributes['忌惮']"),21);
+  assert.match(run("UI.gongFestivalHtml(festivalOf(state.time))"),/散席结算/);
+  run("state=JSON.parse(JSON.stringify(state));state.dressLayers={top:'wardrobe-031'};Game.finishAttendedFeast(xunSerial(state.time));");
+  assert.equal(run("state.protagonist.attributes['忌惮']"),22);
+  assert.doesNotMatch(run("UI.gongFestivalHtml(festivalOf(state.time))"),/散席结算/);
+  run("Game.finishAttendedFeast(xunSerial(state.time));Game.settleFestivalAttire();");
+  assert.equal(run("state.protagonist.attributes['忌惮']"),22);
+});
+
+test('衣着不合和未赴宴不扣忌惮，换成合宜也不能补领；上限 100',()=>{
+  const {run}=fixture();
+  run(`recalcFactionPower=()=>{};UI.updateStatusbar=()=>{};toast=()=>{};feastJob=()=>null;
+    state.protagonist.attributes['忌惮']=20;state.dressLayers={top:'wardrobe-031'};`);
+  assert.equal(run("Game.settleFestivalAttire()"),0);
+  run("Game.recordFestivalAttendance(festivalOf(state.time));state.dressLayers={top:'haitang'};");
+  assert.equal(run("Game.settleFestivalAttire()"),0);
+  assert.equal(run("state.protagonist.attributes['忌惮']"),21);
+  run("delete state.lastFestSerial;state.protagonist.attributes['忌惮']=99;Game.recordFestivalAttendance(festivalOf(state.time));");
+  assert.equal(run("Game.settleFestivalAttire()"),0);
+  assert.equal(run("state.protagonist.attributes['忌惮']"),100);
+  assert.equal(run("!!state.wardrobeFeastAttire"),false);
 });
