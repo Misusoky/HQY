@@ -122,7 +122,7 @@ test('完整外出请求能通过原先 110KB 的卡点，过大输入仍不花�
  runInContext(src('js/model.js').split('function secretsBrief()')[0],ctx);
  const system=runInContext("buildStaticSystem('event')",ctx);
  for(const activity of ['御花园散步','马球场观赛','六宫拜访']){
-   const sample={messages:[{role:'system',content:system+'\n当前档：'+'宫中旧事'.repeat(4000)},{role:'user',content:activity}],max_tokens:1800};
+   const sample={messages:[{role:'system',content:system+'\n当前档：'+'宫中旧事'.repeat(10000)},{role:'user',content:activity}],max_tokens:1800};
    assert.ok(Buffer.byteLength(JSON.stringify(sample))>110000);
    assert.equal((await f.request('chat',{key,data:sample})).status,200);
  }

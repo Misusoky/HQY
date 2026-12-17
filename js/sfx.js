@@ -5,12 +5,20 @@
 const Sfx=(function(){
   const SRC='assets/audio/ui/click1.wav';
   const VOLUME=0.18;
-  let enabled=true,ctx=null,buf=null,loading=null,lastAt=0;
+  let enabled=true,ctx=null,buf=null,loading=null,lastAt=0,idleTimer=null;
   try{enabled=loadSettings().sfx!==false}catch(e){}
   function ensureCtx(){
     if(ctx)return ctx;
     try{ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){ctx=null}
     return ctx;
+  }
+  function suspend(){
+    clearTimeout(idleTimer);
+    if(ctx?.state==='running')ctx.suspend?.().catch(()=>{});
+  }
+  function suspendLater(){
+    clearTimeout(idleTimer);
+    idleTimer=setTimeout(suspend,1500);
   }
   function load(){
     if(buf)return Promise.resolve(buf);
@@ -33,21 +41,27 @@ const Sfx=(function(){
     }catch(e){}
   }
   function play(){
-    if(!enabled)return;
+    if(!enabled||document.hidden)return;
     const now=Date.now();
     if(now-lastAt<45)return; // 连点只留一声
     lastAt=now;
     const c=ensureCtx();if(!c)return;
+    suspendLater();
     if(c.state==='running'&&buf){fire();return}
     // iOS 需要在点按当下解锁音频，等下载或解码完成再解锁会错过这次手势。
     let resumed;
     try{resumed=c.state==='running'?Promise.resolve():c.resume()}
     catch(e){return}
     Promise.all([resumed,load()]).then(()=>{
-      if(enabled&&lastAt===now)fire();
+      if(enabled&&!document.hidden&&lastAt===now)fire();
     }).catch(()=>{});
   }
-  function setEnabled(on){enabled=!!on}
+  function setEnabled(on){
+    enabled=!!on;
+    if(!enabled)suspend();
+    else if(!buf)load().then(suspendLater);
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
   document.addEventListener('click',function(e){
     if(!enabled)return;
     const t=e.target&&e.target.closest?e.target.closest('button,[role="button"]'):null;
@@ -55,6 +69,6 @@ const Sfx=(function(){
     play();
   },true);
   // 首次交互前把音频读进来，减少第一声的延迟
-  try{load()}catch(e){}
+  if(enabled)try{load().then(suspendLater)}catch(e){}
   return {play,setEnabled,isEnabled:()=>enabled,get volume(){return VOLUME},get lastPlayedAt(){return lastAt},get ready(){return !!buf}};
 })();

@@ -1,30 +1,27 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-230';
-const ASSET_CACHE = VERSION + '·assets'; // 只有一本账：HTML、字体、图片、音频都存这里，VERSION 一加全部换新
+const VERSION = 'hqy-231';
+const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
   './js/trial.js?v=230',
-  './css/game.css?v=160',
+  './css/game.css?v=231',
   './css/studio-practice.css?v=181',
-  './assets/ui/haitang-folded-sprig.webp?v=86',
-  ...['bag','book','fan','flower','knot','lantern','vessel'].map(mark=>'./assets/ui/menu-marks/'+mark+'.svg'),
-  './js/content.js?v=93',
-  './js/rules.js?v=202',
-  './js/storage.js?v=202',
-  './js/model.js?v=140',
-  './js/sfx.js',
-  './js/ui.js?v=230',
-  './js/room-pan.js?v=141',
+  './js/content.js?v=215',
+  './js/rules.js?v=231',
+  './js/storage.js?v=231',
+  './js/model.js?v=231',
+  './js/sfx.js?v=215',
+  './js/ui.js?v=231',
+  './js/room-pan.js?v=215',
   './js/pill-press.js?v=93',
   './js/go-puzzle.js?v=93',
-  './js/arts-practice.js?v=157',
+  './js/arts-practice.js?v=215',
   './js/studio-practice.js?v=181',
-  './js/game.js?v=214',
+  './js/game.js?v=231',
   './js/cook-catch.js?v=94',
-  './assets/ui/kitchen/ingredients.webp',
   './js/embroidery.js?v=93',
   './js/incense-dial.js?v=93',
   './manifest.webmanifest',
@@ -34,55 +31,80 @@ const ASSETS = [
   './assets/ui/bottom-tab-marks.webp?v=78',
   './assets/ui/start-path-background.png',
   './assets/ui/start-path-card.png',
+  './assets/appearance/default-avatar.webp?v=22',
+  './assets/rooms/suju.jpg',
+  './assets/rooms/panorama/begonia-perch.webp?v=141',
+  ...['suju','qingling','zixiao','xuanlu','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=141'),
+  './assets/icons/icon-32.png',
+  './assets/icons/icon-180.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/ui/haitang-folded-sprig.webp?v=86',
+  ...['bag','book','fan','flower','knot','lantern','vessel'].map(mark=>'./assets/ui/menu-marks/'+mark+'.svg'),
+  './assets/ui/kitchen/ingredients.webp',
   './assets/ui/palace-news-paper.svg',
   './assets/ui/map.jpg',
   './assets/ui/citymap.jpg',
   './assets/ui/citymap-south.webp',
   './assets/audio/ui/click1.wav',
-  './assets/appearance/default-avatar.webp?v=22',
-  './assets/avatars/ningfei.jpg',
-  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
-  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg'),
-  './assets/rooms/suju.jpg',
-  './assets/rooms/panorama/begonia-perch.webp?v=141',
-  ...['suju','qingling','zixiao','xuanlu','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=141'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',
   './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
-  './assets/icons/icon-32.png',
-  './assets/icons/icon-180.png',
-  './assets/icons/icon-192.png',
-  './assets/icons/icon-512.png'
+  './assets/avatars/ningfei.jpg',
+  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
+  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg')
 ];
 
-self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('install', e => { e.waitUntil(self.skipWaiting()); });
 
-self.addEventListener('activate', e => {
-  e.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => /^hqy-\d+·(?:assets|shell)$/.test(k) && k !== ASSET_CACHE).map(k => caches.delete(k)));
-    await self.clients.claim();
-  })());
-});
+self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 
+// 更新过程中掉线时可借用旧缓存里同一地址的文件。版本号不同的脚本、样式不会混用。
+async function olderCaches() {
+  const version = key => parseInt(key.slice(4), 10);
+  return (await caches.keys())
+    .filter(key => /^hqy-\d+·(?:assets|shell)$/.test(key) && version(key) < version(VERSION))
+    .sort((a, b) => version(b) - version(a));
+}
+async function previousAsset(key) {
+  for (const cacheName of await olderCaches()) {
+    const hit = await caches.match(key, { cacheName });
+    if (hit) return hit;
+  }
+}
+
+// 新版接管和多个标签页可能同时发来预缓存请求。共用一次下载，优先存好页面与脚本。
+let warming = null;
+async function precache() {
+  const cache = await caches.open(ASSET_CACHE);
+  const pending = ASSETS.values();
+  let complete = true;
+  async function worker() {
+    for (const path of pending) {
+      try {
+        if (await cache.match(path)) continue;
+        const url = new URL(path, self.location.href);
+        await cache.add(new Request(url, artFetchOptions(url)));
+      } catch (err) { complete = false; } // 单件失败不拖累其余，下次启动可继续补齐
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker));
+  if (complete) await Promise.all((await olderCaches()).map(key => caches.delete(key)));
+}
 self.addEventListener('message', e => {
   if (!e.data || e.data.type !== 'precache') return;
-  e.waitUntil((async () => {
-    const c = await caches.open(ASSET_CACHE);
-    await Promise.all(ASSETS.map(async u => {
-      try { if (!(await c.match(u))) await c.add(new Request(u, artFetchOptions(new URL(u, self.location.href)))); } catch (err) {} // 单件失败不拖累其余
-    }));
-  })());
+  if (!warming) warming = precache().finally(() => { warming = null; });
+  e.waitUntil(warming);
 });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.pathname.startsWith('/api/trial/')) return;
   if (url.origin !== self.location.origin) return; // 模型接口等跨域请求一律放行，不掺和
-  if (url.pathname.startsWith('/api/trial/')) return; // 额度按当前浏览器资格读取，绝不离线缓存
   if (req.mode === 'navigate') { e.respondWith(navigate(req)); return; }
   if (req.destination === 'script' || req.destination === 'style') {
     e.respondWith(networkFirst(req, req));
@@ -103,7 +125,7 @@ async function networkFirst(req, cacheKey) {
     if (res.ok) await cache.put(cacheKey, res.clone()).catch(() => {});
     return res;
   } catch (err) {
-    const cached = await cache.match(cacheKey);
+    const cached = await cache.match(cacheKey) || await previousAsset(cacheKey);
     if (cached || req.mode === 'navigate') return cached;
     return new Response('', { status: 504 });
   }
@@ -124,7 +146,7 @@ async function asset(req) {
     }
     return res;
   } catch (err) {
-    return new Response('', { status: 504 });
+    return await previousAsset(req) || new Response('', { status: 504 });
   }
 }
 

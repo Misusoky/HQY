@@ -86,7 +86,7 @@ const RoomPan=(()=>{
   function sync(id){
     init();if(!picture)return;
     const url=imageFor(id)||imageFor('suju');
-    if(url===target&&ready)return; // 房内状态刷新不得挪动视点。
+    if(url===target)return; // 同一张图加载中也复用，避免重复刷新使旧回调失效、视点跳回左端。
     target=url;room=imageFor(id)?id:'suju';const seq=++revision;
     if(url===loaded){setReady(true);return}
     scrollTo(0,false);setReady(false);
@@ -98,13 +98,13 @@ const RoomPan=(()=>{
       canvas.style.setProperty('--home-picture-ratio',ratio);
       loaded=url;scrollTo(0,false);setReady(true);
     };
-    img.onerror=()=>{if(seq===revision)setReady(false)};
+    img.onerror=()=>{if(seq===revision){target='';setReady(false)}};
     img.src=url;
   }
   function main(){
     // 事发简报仍可使用另一个场景原图，不让住处横景覆盖它。
     init();if(!viewport)return;
-    revision++;scrollTo(0,false);setReady(false);
+    revision++;target='';scrollTo(0,false);setReady(false);
   }
   function art(){return ready?picture:original||null}
   function hotspotAnchor(key){
