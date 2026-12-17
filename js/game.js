@@ -4202,14 +4202,15 @@ const Game={
       this.queueWardrobeSocial(name,speech);
       if(learned.length){
         persistCurrent(); // 听到这句就生效，不必等结束对话或过旬。
-        for(const pref of learned){
-          const who=isEmperorInSave(state,pref.who)?'皇帝':dispName(npcTasteKey(state,pref.who));
-          this.bubble('sys','','已得知'+who+'喜欢'+pref.value+'（'+pref.label+'）');
-        }
+        for(const pref of learned)this.showLearnedTaste(pref);
       }
     }
     this.scrollChatEnd();
     return wrap;
+  },
+  showLearnedTaste(pref){
+    const who=isEmperorInSave(state,pref.who)?'皇帝':dispName(npcTasteKey(state,pref.who));
+    this.bubble('sys','','已得知'+who+'喜欢'+pref.value+'（'+pref.label+'）');
   },
   queueWardrobeSocial(speaker,speech){
     const ctx=sceneCtx,mark=ctx?.wardrobeSocial,s=state;
@@ -4245,9 +4246,11 @@ const Game={
         if(isEmperor&&!s.relationships?.[key]){s.relationships??={};s.relationships[key]={type:'宠爱',value:before};}
         relSetNum(key,before+gain);
       }
-      // 这句是系统按真实穿搭写的，不让喜好识别误把相近色改成喜好原词。
+      // 本人已开口，按命中的档案原词揭晓这一项；赴宴的通用夸奖不代表个人喜好。
       this.bubble('npc',actor,match.line,undefined,[]);
       ctx.lines.push({who:'npc',name:actor,text:match.line});
+      const learned=visit?revealMatchedNpcTaste(s,actor,match.preference):null;
+      if(learned)this.showLearnedTaste(learned);
       if(gain)this.bubble('sys','',(visit?'衣着合意':'赴宴衣着得宜')+' · '+dispName(actor)+(isEmperor?' 宠爱 +':' 好感 +')+gain);
       persistCurrent();
     });

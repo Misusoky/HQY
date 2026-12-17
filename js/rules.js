@@ -12074,6 +12074,15 @@ function knownNpcTastes(s,who){
   return Object.entries(NPC_TASTE_LABEL).flatMap(([id,label])=>row?.discovered?.includes?.(id)&&NPC_TASTE_POOLS[id].includes(row?.values?.[id])
     ?[{id,label,value:row.values[id]}]:[]);
 }
+// 身份和喜好已由系统确认（如本人看到合意穿搭时的反应），不从显示文案反推近似标签。
+function revealMatchedNpcTaste(s,who,match){
+  const {id,value}=match||{};
+  if(!Object.hasOwn(NPC_TASTE_POOLS,id)||npcStoryExit(s,who))return null;
+  const row=npcTasteOf(s,who);
+  if(!row||row.discovered.includes(id)||row.values[id]!==value)return null;
+  row.discovered.push(id);
+  return {id,label:NPC_TASTE_LABEL[id],value,who};
+}
 function npcTasteSpeechTerms(id,value){
   const terms=[value];
   if(id==='food'){

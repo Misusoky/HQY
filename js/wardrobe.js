@@ -177,9 +177,9 @@ const Wardrobe=(()=>{
     const color=preferredColors[tastes?.color]||[],style=preferredStyles[tastes?.style]||[];
     // 两件穿搭、两项喜好都对上，也只取一项，优先说她真看见的颜色。
     const colored=rows.find(row=>color.includes(row.color));
-    if(colored)return {part:colored.part,line:'你这'+({skirt:'条裙子',top:'件上衣',full:'身衣裳'}[colored.part])+'，'+colored.color+'选得真好。'};
+    if(colored)return {part:colored.part,preference:{id:'color',value:tastes.color},line:'你这'+({skirt:'条裙子',top:'件上衣',full:'身衣裳'}[colored.part])+'，'+colored.color+'选得真好。'};
     const styled=rows.find(row=>style.includes(row.style));
-    return styled?{part:styled.part,line:'你这'+(styled.part==='skirt'?'条裙子':'身衣裳')+'，样式'+tastes.style+'，很合我眼缘。'}:null;
+    return styled?{part:styled.part,preference:{id:'style',value:tastes.style},line:'你这'+(styled.part==='skirt'?'条裙子':'身衣裳')+'，样式'+tastes.style+'，很合我眼缘。'}:null;
   }
   function feastLook(s,fest){
     const allowed=festivalStyles[fest?.id];

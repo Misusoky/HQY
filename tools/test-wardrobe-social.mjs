@@ -44,6 +44,7 @@ test('本人亲口招呼时主动提衣着：同一场两项都中也只加 1，
   assert.equal(run("relNumOf('冯常在')"),41);
   assert.equal(run("bubbles.filter(x=>x.side==='sys'&&x.text.includes('好感 +1')).length"),1);
   assert.match(run("sceneCtx.lines.at(-1).text"),/绛红/);
+  assert.equal(run("knownNpcTastes(state,'冯兰').map(x=>x.value).join()"),'石榴红');
   assert.equal(run("saves"),1);
   run("visit();speech('冯常在','又来了。')");
   await flush();
@@ -104,4 +105,22 @@ test('衣着不合和未赴宴不扣忌惮，换成合宜也不能补领；上�
   assert.equal(run("Game.settleFestivalAttire()"),0);
   assert.equal(run("state.protagonist.attributes['忌惮']"),100);
   assert.equal(run("!!state.wardrobeFeastAttire"),false);
+});
+
+test('本人说样式端正合眼缘时，未知喜好即时入档，不用先问，满好感也能知道',async()=>{
+  const {run,flush}=fixture();
+  run(`state.npcTastes['冯常在'].values={food:'茶香',color:'月白',style:'端正'};
+    state.dressLayers={skirt:'wardrobe-029'};relSetNum('冯常在',100);visit();
+    speech('冯常在','这大热天的，过来可是有什么事？')`);
+  await flush();
+  assert.match(run("sceneCtx.lines.at(-1)?.text"),/样式端正，很合我眼缘/);
+  assert.equal(run("knownNpcTastes(state,'冯兰').map(x=>x.value).join()"),'端正');
+  assert.match(run("UI.npcTastesHtml('冯常在')"),/风格.*端正/);
+  assert.equal(run("bubbles.filter(x=>x.text==='已得知冯常在喜欢端正（风格）').length"),1);
+  assert.equal(run("relNumOf('冯常在')"),100);
+  run(`state=JSON.parse(JSON.stringify(state));state.turn++;visit();speech('冯常在','来坐吧。')`);
+  await flush();
+  assert.equal(run("knownNpcTastes(state,'冯兰').map(x=>x.value).join()"),'端正');
+  assert.match(run("UI.npcTastesHtml('冯常在')"),/风格.*端正/);
+  assert.equal(run("bubbles.filter(x=>x.text==='已得知冯常在喜欢端正（风格）').length"),1);
 });
