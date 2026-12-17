@@ -8592,13 +8592,21 @@ const Game={
     return {apiKey:$('#setKey').value.trim(),baseUrl:$('#setBase').value.trim()||DEFAULT_SETTINGS.baseUrl,
       model:$('#setModel').value.trim()||DEFAULT_SETTINGS.model};
   },
-  assignApiProfile(lane,id){
+  async assignApiProfile(lane,id,select){
     if(!['story','other'].includes(lane))return;
-    const s=loadSettings();
-    if(id&&id!=='@legacy'&&!apiProfilesIn(s).some(p=>p.id===id))return;
+    const key=lane==='story'?'storyApiProfile':'otherApiProfile';
+    let s=loadSettings();
+    if(id==='@ink'){
+      if(typeof Trial==='undefined'||!Trial.claim)return;
+      if(select)select.disabled=true;
+      const original=selectedApiProfile(s,lane);
+      try{await Trial.claim();s=loadSettings()}catch(e){
+        if(select)select.value=original;toast(e.name==='AbortError'?'暂时连不上笔墨服务。':e.message||'暂时领不到笔墨。');return;
+      }finally{if(select)select.disabled=false}
+    }
+    if(id&&id!=='@legacy'&&id!=='@ink'&&!apiProfilesIn(s).some(p=>p.id===id))return;
     if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
-    s[lane==='story'?'storyApiProfile':'otherApiProfile']=id;
-    if(typeof Trial!=='undefined'&&configuredApi(s,lane).apiKey)Trial.stop();
+    s[key]=id;
     saveSettings(s);
     this.clearApiTest(); // 两个下拉项即时保存；不打断正在填写的常用接口。
   },
@@ -8654,17 +8662,19 @@ const Game={
     UI.renderSheet('设置');toast(msg);
   },
   testApi(lane='story'){
-    const s=lane==='draft'?this.apiFields():configuredApi(loadSettings(),lane),model=s.model,label=lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话';
+    const settings=loadSettings(),ink=lane!=='draft'&&typeof Trial!=='undefined'&&Trial.usesInk?.(settings,lane);
+    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?'deepseek-flash':s.model,label=
+      (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
     const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;
-    if(!s.apiKey){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent=s.missing?'✕ 所选接口已删除，请重新分配':'✕ 尚未填写 API Key';return}
+    if(!s.apiKey&&!ink){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent=s.missing?'✕ 所选接口已删除，请重新分配':'✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在测试'+label+'：'+model+' …';
     buttons.forEach(button=>button.disabled=true);
     const t0=Date.now(),controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
-    fetch(s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+    return fetch(ink?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',signal:controller.signal,redirect:'error',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.apiKey},
+      headers:{'Content-Type':'application/json',...(ink?{}:{'Authorization':'Bearer '+s.apiKey})},
       body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
       const ms=Date.now()-t0;

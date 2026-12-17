@@ -15,12 +15,14 @@ function selectedApiProfile(s,lane){
 function configuredApi(s,lane='story'){
   const id=selectedApiProfile(s,lane);
   if(lane==='other'&&!id)return configuredApi(s,'story');
+  if(id==='@ink')return {apiKey:'',baseUrl:'',model:'deepseek-flash',stream:false,profileId:id};
   const profile=id&&id!=='@legacy'?apiProfilesIn(s).find(p=>p.id===id):s;
-  if(!profile)return {apiKey:'',model:'',baseUrl:'',missing:true};
+  if(!profile)return {apiKey:'',model:'',baseUrl:'',missing:true,profileId:id};
   return {apiKey:String(profile.apiKey||'').trim(),baseUrl:String(profile.baseUrl||DEFAULT_SETTINGS.baseUrl).trim(),
     model:String(id==='@legacy'?s.otherModel:profile.model||'').trim()||DEFAULT_SETTINGS.model,
     stream:profile.stream!==false,profileId:id};
 }
+function currentApiSettings(s){return configuredApi({...s,storyApiProfile:''},'story')}
 function configuredModel(s,lane='story'){return configuredApi(s,lane).model}
 function applyTheme(){const t=loadSettings().theme;document.documentElement.dataset.theme=t==='auto'?'':t}
 applyTheme();

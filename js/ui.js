@@ -3280,15 +3280,17 @@ const UI={
       </div>`;}).join(''):'';
     const options=lane=>{
       const selected=selectedApiProfile(s,lane);
-      const items=[['',lane==='story'?'当前接口':'跟随剧情对话'],
+      const hasInk=typeof Trial!=='undefined'&&typeof Trial.usesInk==='function';
+      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk?[['@ink','笔墨']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
       return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
     };
     return `<div class="sec"><div class="sec-cap">接口分工</div>
-      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
-      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
+      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
+      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
       <div id="apiTestRes" role="status" style="display:none;margin-top:8px;font-size:13px"></div></div>
       <details class="sec" oninput="Game.clearApiTest()"><summary>管理常用接口 · ${profs.length}/3</summary>
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${escAttr(s.apiKey)}"></div>
