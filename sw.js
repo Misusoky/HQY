@@ -1,20 +1,20 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-233';
+const VERSION = 'hqy-234';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/trial.js?v=233',
+  './js/trial.js?v=234',
   './css/game.css?v=231',
   './css/studio-practice.css?v=181',
   './js/content.js?v=215',
   './js/rules.js?v=231',
   './js/storage.js?v=231',
-  './js/model.js?v=231',
+  './js/model.js?v=234',
   './js/sfx.js?v=215',
-  './js/ui.js?v=233',
+  './js/ui.js?v=234',
   './js/room-pan.js?v=215',
   './js/pill-press.js?v=93',
   './js/go-puzzle.js?v=93',

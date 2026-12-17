@@ -3088,7 +3088,8 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">数据</div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.clearAll()">清空本地全部数据</button></div>
-      <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div></div>`;
+      <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div></div>
+      ${typeof Trial!=='undefined'&&Trial.priorityPane?Trial.priorityPane():''}`;
   }
 };
 /* 主角档案卡（新开局确认） */

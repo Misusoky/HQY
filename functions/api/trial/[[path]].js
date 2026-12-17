@@ -18,11 +18,13 @@ const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
   status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}
 });
 const error = (message,status) => json({message},status);
-const depleted = now => error(now<REFILL_END
+// This code is only returned before reserving or sending a model request.
+const inkUnavailable = message => json({message,code:'ink_unavailable'},429);
+const depleted = now => inkUnavailable(now<REFILL_END
   ? '今天的笔墨不足。明天零点（北京时间）补充；原档还在，也可在设置里使用自己的接口继续。'
-  : '这轮笔墨补充已结束。原档还在，可在设置里使用自己的接口继续。',429);
-const poolEmpty = () => error('本轮共享笔墨已用完。原档还在，可在设置里使用自己的接口继续。',429);
-const noPass = () => error('当前没有可用的笔墨资格。原档还在，可在设置里使用自己的接口继续。',429);
+  : '这轮笔墨补充已结束。原档还在，可在设置里使用自己的接口继续。');
+const poolEmpty = () => inkUnavailable('本轮共享笔墨已用完。原档还在，可在设置里使用自己的接口继续。');
+const noPass = () => inkUnavailable('当前没有可用的笔墨资格。原档还在，可在设置里使用自己的接口继续。');
 const cookie = (request) => request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_trial=([a-f0-9]{64})(?:;|$)/)?.[1];
 async function digest(s) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');

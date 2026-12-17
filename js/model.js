@@ -596,12 +596,17 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const s=loadSettings();
-  const trial=typeof Trial!=='undefined'&&Trial.active();
+  let trial=typeof Trial!=='undefined'&&Trial.active();
+  const allowPersonalFallback=trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
   if(!s.apiKey&&!trial){const err=new Error('尚未填写 API Key');err.noKey=true;throw err}
   const model=s.model||'deepseek-chat';
-  const url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
-  if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
-  const modes=gatewayModes;
+  let url,modes;
+  function useRoute(){
+    url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
+    if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
+    modes=gatewayModes;
+  }
+  useRoute();
   const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),typeof state==='undefined'?null:state,opts?.expect);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
@@ -612,7 +617,7 @@ async function callModel(userMsg,opts){
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
-  const allowStream=!trial&&s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
+  const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='sceneItem'){
@@ -666,7 +671,7 @@ async function callModel(userMsg,opts){
       for(;;){
         const body={model,messages,temperature:0.75,max_tokens:maxTokens};
         if(modes.format)body.response_format={type:'json_object'};
-        if(allowStream&&modes.stream)body.stream=true;
+        if(!trial&&allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
           method:'POST',signal:ctrl.signal,
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
@@ -678,7 +683,11 @@ async function callModel(userMsg,opts){
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
         if(trial){
           let msg='暂时无法使用笔墨，可稍后重试，或在设置里使用自己的接口。';
-          try{msg=JSON.parse(text).message||msg}catch{}
+          let failure;try{failure=JSON.parse(text);msg=failure.message||msg}catch{}
+          // Only switch when our own server explicitly rejected before any model call.
+          if(allowPersonalFallback&&Trial.prefersInk?.()===true&&res.status===429&&failure?.code==='ink_unavailable'){
+            trial=false;useRoute();Trial.notePersonalFallback?.();continue;
+          }
           const err=new Error(msg);err.trialError=true;throw err;
         }
         if(res.status===400||res.status===422){

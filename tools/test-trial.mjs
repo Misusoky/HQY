@@ -174,3 +174,66 @@ test('no January refill or new grant; already granted December 31 ink is not era
  const remaining=await (await f.request('status',{key})).json();
  assert.equal(remaining.ink,299);
 });
+
+test('only pre-call ink denial carries the fallback code, not an upstream failure',async()=>{
+ const f=fixture(),key=await f.claim();
+ const denied=await f.request('chat',{data});
+ assert.equal(denied.status,429);
+ assert.equal((await denied.json()).code,'ink_unavailable');
+ const upstream=await f.request('chat',{key,data,out:async()=>new Response(null,{status:429})});
+ assert.equal(upstream.status,502);
+ assert.notEqual((await upstream.json()).code,'ink_unavailable');
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM trial_calls').get().n,1);
+});
+
+test('priority switch retains personal key and only falls back after an explicit zero-cost denial',async()=>{
+ const {createContext,runInContext}=await import('node:vm');
+ const store=new Map([['sgd_current','old-game']]);
+ const s={apiKey:'test-personal',baseUrl:'https://own.example/v1',model:'own-model',stream:false};
+ const seen=[],alerts=[];
+ let upstream='ink-ok';
+ const ctx=createContext({URL,location:{href:'https://hongqiangyin-preview.pages.dev/'},document:{addEventListener(){},getElementById(){return null}},
+   AbortController,TextDecoder,setTimeout,clearTimeout,runEpoch:0,state:null,
+   localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+   toast:m=>alerts.push(m),loadSettings:()=>s,storyExitAliases:()=>new Set(),
+   fetch:async(url,opts)=>{
+     const u=new URL(url);seen.push({path:u.pathname,host:u.host,key:opts.headers?.Authorization});
+     if(u.pathname.endsWith('/status'))return Response.json({available:true,active:true,ink:245,inkLimit:1000});
+     if(u.pathname==='/api/trial/chat'&&upstream!=='ink-ok'){
+       if(upstream==='ink-empty')return Response.json({message:'empty',code:'ink_unavailable'},{status:429});
+       return Response.json({message:'upstream or network failed'},{status:502});
+     }
+     return Response.json({choices:[{message:{content:'好'}}]});
+   },
+   console
+ });
+ const run=s=>runInContext(s,ctx);
+ for(const p of ['content','rules','trial','model'])run(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'));
+ ctx.toast=m=>alerts.push(m);
+ const play=()=>run("callModel('',{messages:[{role:'user',content:'继续'}],expect:'text',noRetry:true})");
+ assert.equal(await play(),'好');
+ assert.equal(seen.at(-1).key,'Bearer test-personal');
+ await run("Trial.setPriority({checked:true});");
+ assert.equal(run('Trial.prefersInk()'),true);
+ assert.equal(s.apiKey,'test-personal');
+ assert.equal(store.get('sgd_current'),'old-game');
+ await play();
+ assert.deepEqual(seen.at(-1),{path:'/api/trial/chat',host:'hongqiangyin-preview.pages.dev',key:undefined});
+ upstream='ink-empty';
+ await play();
+ assert.deepEqual(seen.slice(-2).map(x=>x.host),['hongqiangyin-preview.pages.dev','own.example']);
+ assert.equal(alerts.at(-1),'这次笔墨不足，改用你自己的接口。');
+ assert.equal(seen.at(-1).key,'Bearer test-personal');
+ assert.equal(run('Trial.prefersInk()'),true);
+ upstream='upstream-error';const before=seen.length;
+ await assert.rejects(play(),/upstream or network failed/);
+ assert.equal(seen.length,before+1);
+ assert.equal(seen.at(-1).key,undefined);
+ upstream='ink-empty';s.apiKey='';const beforeNoKey=seen.length;
+ await assert.rejects(play(),/empty/);
+ assert.equal(seen.length,beforeNoKey+1);
+ s.apiKey='test-personal';
+ await run("Trial.setPriority({checked:false});");await play();
+ assert.equal(seen.at(-1).host,'own.example');
+ assert.equal(run('Trial.prefersInk()'),false);
+});
