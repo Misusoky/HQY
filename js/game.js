@@ -3817,6 +3817,12 @@ const Game={
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
       finalize(p,{focus,adj,opts});
       if(adj.fest)this.recordFestivalAttendance();
+      if(typeof Wardrobe!=='undefined'&&p.hasEvent&&p.scene){
+        // 只标记这一次真实拜访／赴宴，不能让模型自己用回包开启奖励。
+        const look=adj.fest?Wardrobe.feastLook(state,adj.fest):null;
+        p._wardrobeSocial=adj.fest?(look?.fits?{kind:'feast',fest:adj.fest.id,turn:state.turn}:null)
+          :opts?.visitId?{kind:'visit',who:opts.visitId,turn:state.turn}:null;
+      }
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
@@ -4149,6 +4155,7 @@ const Game={
       const last=sceneCtx.lines?.findLast(row=>row.who!=='narr'&&row.who!=='quote');
       const question=last?.who==='me'&&sameNpcName(sceneCtx.who,name)?last.text:'';
       const learned=learnSpokenTastes(state,name,speech,question);
+      this.queueWardrobeSocial(name,speech);
       if(learned.length){
         persistCurrent(); // 听到这句就生效，不必等结束对话或过旬。
         for(const pref of learned){
@@ -4159,6 +4166,47 @@ const Game={
     }
     this.scrollChatEnd();
     return wrap;
+  },
+  queueWardrobeSocial(speaker,speech){
+    const ctx=sceneCtx,mark=ctx?.wardrobeSocial,s=state;
+    if(!mark||mark.used||mark.queued||mark.turn!==s?.turn||typeof Wardrobe==='undefined'||disguiseActive(s))return;
+    const lines=(speech||[]).filter(t=>typeof t==='string'&&t.trim());
+    if(!lines.some(line=>!/不便见|不见客|不肯见|不想见|请回吧|不在宫|改日再来|没有请你进|不必进来/.test(line)))return;
+    const actor=canonicalSceneWho(speaker)||speaker;
+    const isEmperor=isEmperorInSave(s,actor);
+    if((!isEmperor&&!isConsortNpc(actor,s.npcs?.[actor])&&!isDowagerOf(s,actor))||npcStoryExit(s,actor))return;
+    const visit=mark.kind==='visit';
+    if(visit&&!sameNpcName(actor,mark.who)&&!(isEmperor&&isEmperorInSave(s,mark.who)))return;
+    // 宴上是一次额外好感，不把它记成帝宠或发给宣布入席的宫人。
+    if(!visit&&isEmperor)return;
+    const key=giftRelationKey(actor);
+    if(!key||relIsHatred(key))return;
+    const taste=visit?npcTasteOf(s,actor)?.values:null;
+    const match=visit?Wardrobe.visitLook(s,taste):{line:'你今日这身，穿来赴宴正合宜。'};
+    if(!match)return;
+    const token=visit?'visit:'+key:'feast:'+mark.fest;
+    if(s.xunBook?.turn===s.turn&&s.xunBook.wardrobeSocial?.includes(token)){mark.used=true;return;}
+    mark.queued=true;
+    // 等原来的台词完整入戏，再添一句；不另起模型请求，也不截断正事。
+    Promise.resolve().then(()=>{
+      if(state!==s||sceneCtx!==ctx||s.turn!==mark.turn)return;
+      mark.queued=false;mark.used=true;
+      const results=ensureXunBook().wardrobeSocial??=[];
+      if(results.includes(token))return;
+      results.push(token);
+      const before=relNumOf(key)??0;
+      const cap=isEmperor?heqinFavorCap(s):100;
+      const gain=Math.max(0,Math.min(1,cap-before));
+      if(gain){
+        if(isEmperor&&!s.relationships?.[key]){s.relationships??={};s.relationships[key]={type:'宠爱',value:before};}
+        relSetNum(key,before+gain);
+      }
+      // 这句是系统按真实穿搭写的，不让喜好识别误把相近色改成喜好原词。
+      this.bubble('npc',actor,match.line,undefined,[]);
+      ctx.lines.push({who:'npc',name:actor,text:match.line});
+      if(gain)this.bubble('sys','',(visit?'衣着合意':'赴宴衣着得宜')+' · '+dispName(actor)+(isEmperor?' 宠爱 +':' 好感 +')+gain);
+      persistCurrent();
+    });
   },
   splitSpeech(text){ // 引号内=人物台词，引号外=旁白；无引号时整段按 plain 返回，由调用方决定算谁的
     const out=[];const re=/([「『“"])([\s\S]*?)([」』”"])/g;let last=0,m;
@@ -4519,6 +4567,7 @@ const Game={
     sceneCtx.promotion=!!p._promotion;
     sceneCtx.lifeMeeting=p._npcLifeMeeting||null;
     sceneCtx.banquet=p._fest||null; // 本场是照常过的节宴：群聊场，不锁单一对话人（由结算时按本轮裁决打标）
+    sceneCtx.wardrobeSocial=p._wardrobeSocial||null;
     if(!local?.destiny&&!sceneCtx.banquet&&state&&state.npcMeets&&sceneCtx.who&&!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))){ // 会面账：亲疏档位据此封顶（宴席上人来人往，不算单独会面）
       state.npcMeets[sceneCtx.who]=(Number(state.npcMeets[sceneCtx.who])||0)+1;
     }

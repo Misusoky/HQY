@@ -154,6 +154,39 @@ const Wardrobe=(()=>{
     }
     return result;
   }
+  // 人物档案的喜好词与衣橱标签分开写，仅在相近的颜色／风格上对应。
+  const preferredColors={
+    胭脂红:['烟粉','绛红'],月白:['月白'],黛青:['黛青'],浅紫:['藕紫'],竹青:['青瓷','松绿'],
+    杏黄:['蜜杏'],赭红:['茶棕','绛红'],烟灰:['灰褐'],藕粉:['杏粉','烟粉'],靛蓝:['烟蓝','黛青'],
+    石榴红:['绛红'],松花绿:['松绿','青瓷']
+  };
+  const preferredStyles={
+    素净:['朴素'],疏朗:['清雅'],华贵:['华丽','礼服'],端正:['端庄'],古朴:['朴素'],
+    灵动:['婉约'],温润:['婉约','清雅'],明快:['清雅'],典雅:['端庄','礼服']
+  };
+  const festivalStyles={yuandan:['礼服','端庄'],duanwu:['清雅','端庄'],qixi:['婉约','清雅'],
+    zhongqiu:['礼服','端庄'],chuxi:['礼服','端庄']};
+  function worn(s){
+    const dress=s?.dressLayers||{};
+    const from=(part,id)=>byId.get(id)?.part===part?byId.get(id):null;
+    const full=from('full',dress.full);
+    return full?[full]:[from('top',dress.top)||byId.get(starter[0]),from('skirt',dress.skirt)||byId.get(starter[1])];
+  }
+  function visitLook(s,tastes){
+    const rows=worn(s);
+    const color=preferredColors[tastes?.color]||[],style=preferredStyles[tastes?.style]||[];
+    // 两件穿搭、两项喜好都对上，也只取一项，优先说她真看见的颜色。
+    const colored=rows.find(row=>color.includes(row.color));
+    if(colored)return {part:colored.part,line:'你这'+({skirt:'条裙子',top:'件上衣',full:'身衣裳'}[colored.part])+'，'+colored.color+'选得真好。'};
+    const styled=rows.find(row=>style.includes(row.style));
+    return styled?{part:styled.part,line:'你这'+(styled.part==='skirt'?'条裙子':'身衣裳')+'，样式'+tastes.style+'，很合我眼缘。'}:null;
+  }
+  function feastLook(s,fest){
+    const allowed=festivalStyles[fest?.id];
+    if(!allowed)return null;
+    const main=worn(s)[0];
+    return {allowed,fits:allowed.includes(main.style),style:main.style};
+  }
   let source, fabricItem=null, selectedStyle='', notice='';
   function open(){
     if(!state?.protagonist||phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
@@ -188,5 +221,5 @@ const Wardrobe=(()=>{
     if(result.code==='ok'){fabricItem=null;syncActionState();toast('获得 '+result.recipe.name);}
     repaint();
   }
-  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,open,getView,selectFabric,selectStyle,sew};
+  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,worn,visitLook,feastLook,open,getView,selectFabric,selectStyle,sew};
 })();

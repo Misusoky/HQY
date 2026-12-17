@@ -544,8 +544,10 @@ const UI={
   },
   gongFestivalHtml(fest){
     const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
+    const look=typeof Wardrobe!=='undefined'?Wardrobe.feastLook(state,fest):null;
     return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
       <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
+      ${!attended&&!detained&&look?`<p class="sheet-note">赴宴宜穿${esc(look.allowed.join('或'))}。以全身装或上装的风格为准。${look.fits?'眼下这身合宜。':'可先回住处梳妆，不换也能赴宴。'}</p>`:''}
       ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
       ${this.feastControls()}
     </section>`;
