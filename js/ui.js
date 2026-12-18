@@ -277,11 +277,12 @@ const UI={
     }
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
-    return `<section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
-        <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="比如：差人去内务府核对份例。">${esc(value)}</textarea>
+    return `<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+      <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
+        <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…">${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite">${this.focusCostLabel(value)}</div>
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.customFocus()">安排下去</button></div>
-      </section>`;
+      </section>${this.questCaseArchiveHtml()}`;
   },
   sheetFestPerf(){ // 节宴献艺：选一门已入门的才艺；歌舞若已成曲目，可直接择曲
     const fest=festivalOf(state.time);
@@ -305,7 +306,7 @@ const UI={
       ${rows||'<div class="sheet-note">你还没有可献的才艺——先去「才艺修习」入门一门。</div>'}
       <div class="setbtns"><button class="btn btn-line" onclick="${phase==='EVENT_CHOICE'?'UI.closeSheet()':'UI.openSheet(\'宫务\')'}">${phase==='EVENT_CHOICE'?'返回':'返回宫务'}</button></div></div>`;
   },
-  inviteHtml(){ // 宫务：递帖相邀
+  inviteHtml(){ // 宫务·行事：递帖相邀
     const used=state.inviteTurn===state.turn;
     const low=(state.energy??0)<=INVITE_ENERGY;
     const rows=inviteCandidates().map(c=>{
@@ -543,39 +544,28 @@ const UI={
   },
   gongFestivalHtml(fest){
     const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
-    const waitingLead=feastJob()?.host===FEAST_ME&&!feastJob().lead;
     const look=typeof Wardrobe!=='undefined'?Wardrobe.feastLook(state,fest):null;
     return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
       <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
       ${!attended&&!detained&&look?`<p class="sheet-note">赴宴宜穿${esc(look.allowed.join('或'))}。以全身装或上装的风格为准。衣着合宜，散席时额外加 1 点忌惮。${look.fits?'眼下这身合宜。':'可先回住处梳妆，不换也能赴宴。'}</p>`:''}
+      ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
       ${this.feastControls()}
-      ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})" ${waitingLead?'disabled':''}>${waitingLead?'选定主事后赴宴':'赴宴'}</button></div>`}
       ${attended&&!feastJob()&&phase==='FOCUS_SELECT'&&!sceneCtx&&typeof Wardrobe!=='undefined'&&Wardrobe.feastLookPending(state,serial)?`<button class="itemrow" onclick="Game.finishAttendedFeast(${serial})">已入席 · 散席结算</button>`:''}
     </section>`;
   },
   sheetGongwu(){
-    const fest=festivalOf(state.time),attended=!!fest&&state.lastFestSerial===xunSerial(state.time);
-    if(!['行事','自拟','装潢','承宠','邀请','宫权','宴席'].includes(gongPane)||!fest&&gongPane==='宴席')gongPane='行事';
-    const festLink=fest?`<button class="itemrow palace-feast" onclick="Game.openFestival()"><strong>${esc(fest.name)}</strong>
-      <span class="cnt">${attended?'已赴宴':courtDetained(state)?'禁足中':'本旬宴席'}</span><span class="go">宴席${this.festivalUnread(fest)?'<span class="festival-unread" role="img" aria-label="未读"></span>':''} ›</span></button>`:'';
-    if(gongPane!=='行事'){
-      const section={自拟:'自己安排',装潢:'更换装潢',承宠:'承宠打算',邀请:'递帖相邀',宫权:'查看宫权',宴席:'宴席'}[gongPane];
-      const body=gongPane==='自拟'?this.sheetFocus():gongPane==='装潢'?this.gongDecorHtml():
-        gongPane==='承宠'?this.nightIntentHtml():gongPane==='邀请'?this.inviteHtml():
-        gongPane==='宫权'?this.gongAuthorityHtml():this.gongFestivalHtml(fest);
-      return `<div class="palace-desk"><header class="palace-head"><button type="button" class="backbtn" onclick="Game.setGongPane('行事')">返回宫务</button><span>${section}</span></header>${body}</div>`;
-    }
-    if(Game._openingOptions?.length)return this.sheetFocus();
-    const intent=state.xunIntent?.turn===state.turn?state.xunIntent.mode:'';
-    const allowance=allowanceDue()?`<button class="itemrow" onclick="UI.goSheet('份例簿')"><strong>本月份例</strong><span class="cnt">${allowanceHeld()?'暂扣，待结案':'可领取'}</span><span class="go">查看 ›</span></button>`:'';
-    const nav=(key,label,detail)=>`<button class="palace-route" type="button" onclick="Game.setGongPane('${key}')"><strong>${label}</strong><span>${detail}</span></button>`;
-    const links=`<section class="sec palace-links"><h2 class="sec-cap">其他安排</h2><div class="palace-grid">
-      ${nav('自拟','自己安排','写下要办的事')}${nav('承宠','承宠打算',({strive:'已递牌子',avoid:'已称病避宠',wait:'本旬静候'})[intent]||'未选则静候')}
-      ${nav('邀请','递帖相邀','约相识的人来见')}${nav('宫权','查看宫权','掌宴与份例核查')}
-      ${nav('装潢','更换装潢','换住处陈设')}
-      ${state.familyHouse?`<button class="palace-route" type="button" onclick="Game.openFamily()"><strong>家书</strong><span>给亲眷写信</span></button>`:''}
-    </div></section>`;
-    return `<div class="palace-desk">${this.questLedgerHtml(festLink+allowance,links)}</div>`;
+    const fest=festivalOf(state.time);
+    if(gongPane==='宫人'||!fest&&gongPane==='宴席')gongPane='行事';
+    const festUnread=this.festivalUnread(fest);
+    const festTab=fest?`<button class="${gongPane==='宴席'?'on':''}" onclick="Game.openFestival()">宴席${festUnread?'<span class="festival-unread" role="img" aria-label="未读"></span>':''}</button>`:'';
+    const tab=(k,label)=>`<button class="${gongPane===k?'on':''}" onclick="Game.setGongPane('${k}')">${label}</button>`;
+    const body=gongPane==='装潢'?this.gongDecorHtml()
+      :gongPane==='承宠'?this.nightIntentHtml()
+      :gongPane==='邀请'?this.inviteHtml()
+      :gongPane==='宫权'?this.gongAuthorityHtml()
+      :gongPane==='宴席'?this.gongFestivalHtml(fest)
+      :this.sheetFocus();
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('邀请','邀请')}${tab('宫权','宫权')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -821,7 +811,7 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">下一步建议</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
-        ${destiny?'':`<div class="sheet-note">也可以到「宫务 → 自己安排」另作打算。</div>`}
+        ${destiny?'':`<div class="sheet-note">也可以到宫务·行事里自己安排。</div>`}
         ${actions}
       </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
@@ -1047,8 +1037,7 @@ const UI={
     const review=hospital?.review;
     return {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review};
   },
-  questLedgerHtml(){ // 先办眼下能做的事，等待中的放在另一组
-    const [actions='',links='']=arguments;
+  questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
@@ -1062,64 +1051,43 @@ const UI={
     const pStale=(adj.pendStale||[]).map(x=>pendText(x));
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
-    const pendingRow=(item,status,action='查看')=>`<button class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('待办详情',this.dataset.key)"><span>${esc(pendText(item))}</span><span class="cnt">${esc(status)}</span><span class="go">${action} ›</span></button>`;
-    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'尚未着手')).join('');
-    let pendingNow='',pendingLater='';
-    const turn=state.turn||0,when=t=>turnDateLabel(t)||'等回音';
-    for(const row of activePending){
-      const due=row.work.due, future=due!=null&&due>turn;
-      if(future||isHeirRiteRow(row)||row.allyVisit||row.dialogueGift?.direction==='receive'){
-        const status=isHeirRiteRow(row)?(future?when(due):'按礼仪日程'):feastDutyPending(row)?'宴席散场时验收':future?pendingWaitLabel(due):'等对方送达';
-        pendingLater+=pendingRow(row,status);
-      }else{
-        if(feastDutyPending(row)&&festivalOf(state.time)){
-          pendingNow+=`<button class="itemrow" onclick="Game.openFestival()"><span>${esc(pendText(row))}</span><span class="cnt">散席验收</span><span class="go">去宴席 ›</span></button>`;
-        }else{
-          pendingNow+=pendingRow(row,due!=null?'回话已到':row.dialogueTask?.actor==='npc'?'可主动问':'可办理',due!=null?'听回话':'查看');
-        }
-      }
-    }
-    const row=(title,tag,onclick,action='查看')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">${action} ›</span></button>`;
-    const auditRow=audit?row('内务府核查',now>=audit.due?'回话已到':shortSerial(audit.due)+'回话','Game.goOfficeAudit()',now>=audit.due?'听回话':'查看'):'';
-    const shortRow=shortage?row('份例少发',shortage.name+' × 1 待核对','Game.goAllowanceRegister()'):'';
+    const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
+    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
+    const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
+    const giftReplies=incomingGifts.map(x=>pendingRow(x,pendingWaitLabel(x.work.due)||'等对方')).join('');
+    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
+      (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
+      feastDutyPending(x)?'席上验收':x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
+    const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
+      <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
+    const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
+      <span class="cnt">${esc(shortage.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
     const letter=house?familyLetter(house):null;
-    let familyNow='',familyLater='';
-    for(const {key,record,story} of letters){
-      const actionable=record.reply?record.reply.due<=turn:record===letter?.record;
-      const tag=record.reply?(actionable?'可拆回信':familyReplyLabel(record.reply.due)):actionable?'待回复':'等前信办结';
-      const entry=`<button class="itemrow" type="button" data-key="${escAttr(key)}" onclick="Game.openFamily(this.dataset.key)"><span>${esc('家书 · '+story.title)}</span><span class="cnt">${esc(tag)}</span><span class="go">查看 ›</span></button>`;
-      if(actionable)familyNow+=entry;else familyLater+=entry;
-    }
-    for(const m of mail){
-      const person=house.people[m.contact],i=house.mail.indexOf(m);
-      if(m.arrived)familyNow+=row(person.name+'来信','待拆阅',`Game.readFamilyMail(${i},true)`,'拆阅');
-      else familyLater+=row('致'+person.name,familyReplyLabel(m.due),`UI.goSheet('亲眷详情',${Number(m.contact)})`);
-    }
-    if(house?.request)familyLater+=row('家族求援',when(house.request.due)+'送达','Game.openFamily()');
-    const hospitalCase=openHospitalCase?row(HOSPITAL_CASE.title,this.hospitalCaseStatus(openHospitalCase),'UI.goSheet(HOSPITAL_CASE.title)'):'';
-    const hospitalReview=review&&!review.done?row(review.title,review.due<=turn?'已到期':when(review.due),"UI.goSheet('太医院')"):'';
+    const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">详情 ›</span></button>`;
+    const familyRows=letters
+      .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?familyReplyLabel(record.reply.due):record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
+      +mail.map(m=>{
+        const person=house.people[m.contact];
+        const i=house.mail.indexOf(m);
+        return m.arrived?familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`):
+          familyRow('致'+person.name,familyReplyLabel(m.due),`UI.goSheet('亲眷详情',${m.contact})`);
+      }).join('')
+      +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
+    const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
+    const hospitalRows=(openHospitalCase?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(openHospitalCase)}</span><span class="go">详情 ›</span></button>`:'')
+      +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
     const approach=currentFactionApproach();
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
     const severe=courtCrisisActive();
     const penalty=courtCrisisEffect();
     const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
       (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
-    const doing=crisisRow+rowsOf('urgent')+actions+pendingNow+familyNow+hospitalCase+
-      (review?.due<=turn?hospitalReview:'')+(audit&&now>=audit.due?auditRow:'')+shortRow+rowsOf('doing')+appeal;
-    const later=pendingLater+familyLater+(review?.due>turn?hospitalReview:'')+(audit&&now<audit.due?auditRow:'');
-    const group=(title,body)=>`<section class="sec palace-queue"><h3 class="sec-cap">${title}</h3>${body}</section>`;
-    const fold=(title,body)=>body?`<details class="sec palace-fold"><summary class="sec-cap">${title}</summary>${body}</details>`:'';
-    const actual=(state.xunBook?.turn===turn?state.xunBook.actions||[]:[]).filter(x=>x?.focus).slice(-8).reverse()
-      .map(x=>`<div class="itemrow"><span>${esc(x.focus)}</span>${x.count>1?`<span class="cnt">×${esc(x.count)}</span>`:''}</div>`).join('');
-    const settled=(state.plots||[]).filter(p=>p?.stage==='已兑现'&&p.touch===now&&!p.schemeId&&!p.factionId&&p.line!=='主线')
-      .slice(-8).reverse().map(p=>`<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}</span><span class="cnt">已办结</span><span class="go">查看 ›</span></button>`).join('');
-    return group('本旬可办',doing||'<p class="sheet-note palace-empty">本旬暂没有要办的事。</p>')
-      +(later?group('听回话',later):'')
-      +links
-      +fold('还没着手',pend+rowsOf('rumor'))
-      +fold('长远目标',rowsOf('long'))
-      +fold('本旬记录',settled+actual)
-      +this.questCaseArchiveHtml();
+    const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
+    const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
+    return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
+      +(giftReplies?group('听回话',giftReplies):'')
+      +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
+      +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
   questCaseArchiveHtml(){
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();
@@ -1880,9 +1848,9 @@ const UI={
     if(name==='行囊')bagPaneTouched=false;
     if(name==='差事安排'){this._dutySelection=null;this._dutyReturnJob=null}
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
-    if(name==='局面')name='大事记'; // 局面页已撤：要办的事进宫务，顶栏时间直开大事记
+    if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='宫务')gongPane='行事'; // 每次从底栏进都先看本旬，不替玩家消宴席红点
+    if(name==='宫务'&&gongPane==='宴席'&&this.festivalUnread())gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');
@@ -2987,8 +2955,7 @@ const UI={
     if(!mail?.arrived)return '<div class="sheet-note">尚未收到这封来信。</div>';
     const from=house.people?.[mail.contact];
     const sender=[from?.role,from?.name].filter(Boolean).join(' · ')||'家中亲眷';
-    const back=this.sheetStack.at(-1)==='宫务'?'<button class="backbtn" onclick="UI.sheetBack()">返回宫务</button>':'';
-    return back+`<div class="sec"><div class="sheet-note family-letter-text">${esc(mail.reply||'此信暂无正文。')}</div></div>
+    return `<div class="sec"><div class="sheet-note family-letter-text">${esc(mail.reply||'此信暂无正文。')}</div></div>
       <div class="sec"><div class="itemrow"><span>来信人</span><span class="cnt">${esc(sender)}</span></div></div>`;
   },
   sheetFamilyPerson(index){

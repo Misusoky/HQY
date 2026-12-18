@@ -2052,21 +2052,3 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-sprig[data-hue=红]{color:#a15550}.studio-sprig[data-hue=白]{color:#bdad86}.studio-sprig[data-hue=粉]{color:#b48083}
 .studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
-
-/* 宫务案头：常用事情先到手，等待和记录不挤进办理区。 */
-.palace-desk{min-width:0;width:100%;padding:4px 1px 12px}
-.palace-head{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);margin-bottom:10px;padding-bottom:5px;color:var(--ink-soft);font-size:13px}
-.palace-head .backbtn{margin:0;min-height:40px}
-.palace-desk .sec{margin-bottom:15px}
-.palace-desk :is(.palace-queue,.palace-fold) .itemrow{min-height:42px;gap:5px;align-items:center;text-align:left}
-.palace-desk :is(.palace-queue,.palace-fold) .itemrow>:first-child{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:550}
-.palace-desk .itemrow .cnt{max-width:34%;text-align:right;white-space:normal;overflow-wrap:anywhere}
-.palace-desk .itemrow .go{white-space:nowrap}
-.palace-queue .itemrow+.itemrow{margin-top:5px}
-.palace-empty{padding:9px 3px;margin:0}
-.palace-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.palace-route{border:1px solid var(--line-strong);border-radius:8px;background:color-mix(in srgb,var(--card) 76%,transparent);color:var(--ink);min-height:53px;text-align:left;padding:7px 9px;display:flex;flex-direction:column;gap:3px;line-height:1.35}
-.palace-route strong{font-size:14px}
-.palace-route span{font-size:12px;color:var(--ink-soft)}
-.palace-route:focus-visible{outline:2px solid var(--emphasis);outline-offset:2px}
-.palace-fold summary{cursor:pointer;min-height:40px;align-content:center;border-bottom:1px solid var(--line)}

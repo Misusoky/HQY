@@ -541,7 +541,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       }
       continue;
     }
-    if(/^(?:turn|fastPace|paceTrail|dressLayers)(?:\.|$)/.test(k))continue; // 回合数前端自管
+    if(/^(?:turn|fastPace|paceTrail|dressLayers|wardrobeOrders|wardrobeOwned)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
@@ -1978,7 +1978,7 @@ const Game={
     persistCurrent();
     return gain;
   },
-  setGongPane(p){if(!['行事','自拟','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
+  setGongPane(p){if(!['行事','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -2621,12 +2621,12 @@ const Game={
     gongpuPane='家族';
     UI.goSheet('宫谱',key);
   },
-  readFamilyMail(index,fromDesk=false){
+  readFamilyMail(index){
     const mail=state?.familyHouse?.mail?.[index];
     if(!mail?.arrived)return;
     mail.read=true;
     syncActionState();
-    if(fromDesk)UI.goSheet('家中来信',index);else UI.openSheet('家中来信',null,index);
+    UI.openSheet('家中来信',null,index);
   },
   closeFamilyNotice(){ // 御前问罪等当场事件仍用旧对话框，不与旬报混在一起
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -3164,6 +3164,10 @@ const Game={
     fearTick(); // 忌惮：位份地板托底、久不立威自散，跨档时提示
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
+    if(typeof Wardrobe!=='undefined'){
+      for(const garment of Wardrobe.deliver(state))
+        npcLifeIssue('司衣坊','制衣/'+garment.id,`司衣坊送来「${garment.name}」，已收入衣橱。`);
+    }
     courtCrisisTick(); // 存档和本旬简报之前结重案；不发模型请求。
     tickPlayerIllness(state,exhausted);
     // 等旬首伤病结完再看本旬气血；只扣这一次，不改旬中回精上限。
@@ -6393,7 +6397,7 @@ const Game={
     UI.closeSheet();
     this.round1(`第${xunNo()}旬第一轮：玩家消耗精力 ${focusEnergyCost(t)} 选定上旬生活重心「${t}」。按第一轮流程演绎本旬。`,t,focusEnergyCost(t));
   },
-  customFocus(){ // 宫务里自拟的一件事：查账、领料、家书、抄经、传话、当面托请等都在这里办
+  customFocus(){ // 宫务·行事里自拟的一件事：查账、领料、家书、抄经、传话、当面托请等都在这里办
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const el=document.getElementById('focusText');
     const t=el?String(el.value||'').trim():'';
@@ -6912,7 +6916,7 @@ const Game={
     }
     if(sceneCtx){
       if(timelineTextKey(payload.narrative)!==timelineTextKey(note))this.bubble('narr','',note);
-      if(result?.status!=='done'&&item.work.due!=null)this.bubble('sys','',`「${act.text}」${pendingWaitLabel(item.work.due)}，届时在「宫务」查看。`);
+      if(result?.status!=='done'&&item.work.due!=null)this.bubble('sys','',`「${act.text}」${pendingWaitLabel(item.work.due)}，届时在「要紧事」查看。`);
     }
   },
   plotDefer(id){ // 暂不处理：不假装办过、不改数值；期限到了自有分晓
@@ -6934,7 +6938,7 @@ const Game={
     const msg=`第${xunNo()}旬：主控决定插手六宫里这场争执，站到${helpFac}（领袖${helpName}）一边，替她对付${oppFac}（领袖${oppName}）。这一场是玩家主动办事（不占本旬剧情额度）：用 scene 或 narrative 演清主控怎么帮——递话、作证、说项、压对面、拦下差事、在御前或席上表态，任选贴合身份与场面的做法；${helpName}要当场领情，${oppName}要当场记下这笔账。只演过程与结果，不写好感/派系数值（前端结算）。收场给两句旁白气泡即可（hasEvent=false），不另起对谈。`;
     this.round1(msg,`插手·帮${helpName}`,0,{skipDice:true,whoHint:helpName,mode:{kind:'intervene',rivalryId:p.id,side:sideKey,riv:rv}});
   },
-  inviteNpc(who){ // 宫务：递帖相邀，先按成算掷骰；应了才调模型，不应则出写好的回绝
+  inviteNpc(who){ // 宫务·行事：递帖相邀，先按成算掷骰；应了才调模型，不应则出写好的回绝
     if(courtDetained()){toast('禁足期间不便相邀');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist)return;

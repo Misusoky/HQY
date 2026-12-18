@@ -15,21 +15,30 @@ test('衣橱 75 件标签有效，旧质地资料保留，短评不超过 20 字
   assert.ok(!keys.has(recipe),recipe);keys.add(recipe);
  }
 });
-test('司衣坊只做完全符合的一件，失败和重复不扣，旧档在穿照常',()=>{
+test('下单扣料和二十两，跨旬后才收入衣橱；读档与重复结算不重发',()=>{
  const item={name:'松绿罗一匹',count:2};
- const s={inventory:[item],dressLayers:{full:'xingxue'}};
+ const s={turn:5,inventory:[item],protagonist:{silver:40},dressLayers:{full:'xingxue'}};
  assert.equal(w.owned(s).has('xingxue'),true);
- assert.equal(w.settle(s,{name:'不知颜色的罗一匹',count:1},'端庄',()=>assert.fail()).code,'stale');
- assert.equal(w.match(s,{name:'不知颜色的罗一匹'},'端庄').message,'这样的衣服暂时还制不出来');
- const rolled=w.settle(s,item,'华丽',()=>false);
- assert.equal(rolled.code,'save');assert.equal(s.inventory[0],item);assert.equal(s.wardrobeOwned,undefined);
+ assert.equal(w.settle(s,{count:1},'端庄',()=>assert.fail()).code,'stale');
+ assert.equal(w.match(s,{name:'不知颜色的罗一匹'},'端庄').code,'no');
+ assert.equal(w.settle(s,item,'华丽',()=>false).code,'save');
+ assert.equal(s.inventory[0],item);assert.equal(s.protagonist.silver,40);assert.equal(s.wardrobeOrders,undefined);
  const made=w.settle(s,item,'华丽',()=>true);
  assert.equal(made.recipe.id,'qiushui');assert.equal(s.inventory[0].count,1);
- assert.equal(w.owned(s).has('qiushui'),true);
- const duplicate=w.settle(s,s.inventory[0],'华丽',()=>assert.fail());
- assert.equal(duplicate.message,'小主已经制过这样的衣裳了，宫中不尚奢靡，小主还是另择样式吧');
- assert.equal(s.inventory[0].count,1);
- assert.equal(w.settle(s,item,'华丽',()=>assert.fail()).code,'stale');
+ assert.equal(s.protagonist.silver,20);assert.equal(w.owned(s).has('qiushui'),false);
+ assert.equal(w.deliver(s).length,0);
+ assert.equal(w.settle(s,s.inventory[0],'华丽',()=>assert.fail()).code,'pending');
+ const resumed=JSON.parse(JSON.stringify(s));resumed.turn++;
+ assert.equal(w.deliver(resumed)[0].id,'qiushui');assert.equal(w.owned(resumed).has('qiushui'),true);
+ assert.equal(w.deliver(resumed).length,0);
+ assert.equal(w.settle(resumed,resumed.inventory[0],'华丽',()=>assert.fail()).code,'owned');
+ assert.equal(resumed.inventory[0].count,1);assert.equal(resumed.protagonist.silver,20);
+});
+test('余额不足不扣料，也不建衣单',()=>{
+ const item={name:'松绿罗一匹',count:1};
+ const s={inventory:[item],protagonist:{silver:19}};
+ assert.equal(w.settle(s,item,'华丽',()=>assert.fail()).code,'silver');
+ assert.equal(s.inventory[0],item);assert.equal(s.protagonist.silver,19);assert.equal(s.wardrobeOrders,undefined);
 });
 test('月份例仍配未解锁衣料；颜色能从旧名或原标签识别',()=>{
  const s={inventory:[],time:{year:1,month:1}};
@@ -42,21 +51,21 @@ test('月份例仍配未解锁衣料；颜色能从旧名或原标签识别',()=
 });
 
 test('同色不同质地给同款；同配方另一款未拥有时可继续制，已满不扣',()=>{
- const wSave={inventory:[{name:'青瓷棉布一匹',count:3}],wardrobeOwned:[]};
+ const wSave={inventory:[{name:'青瓷棉布一匹',count:3}],wardrobeOwned:[],protagonist:{silver:60}};
  const b={name:'青瓷缎一匹',count:1};
  const a=wSave.inventory[0];
  assert.equal(w.match(wSave,a,'清雅').recipe.id,w.match(wSave,b,'清雅').recipe.id);
  assert.equal(w.match(wSave,{fabricColor:'青瓷'},'清雅').recipe.id,'shuangting');
  assert.equal(w.settle(wSave,a,'清雅',()=>true).recipe.id,'shuangting');
  assert.equal(w.settle(wSave,wSave.inventory[0],'清雅',()=>true).recipe.id,'chunjian');
- assert.equal(w.settle(wSave,wSave.inventory[0],'清雅',()=>assert.fail()).code,'owned');
+ assert.equal(w.settle(wSave,wSave.inventory[0],'清雅',()=>assert.fail()).code,'pending');
  assert.equal(wSave.inventory[0].count,1);
  const no={inventory:[{name:'颜色未明的锦缎一匹',count:2}]};
  assert.equal(w.settle(no,no.inventory[0],'华丽',()=>assert.fail()).code,'no');
  assert.equal(no.inventory[0].count,2);
 });
 test('存档出错时不扣衣料、不解锁服装',()=>{
- const item={name:'松绿棉布一匹',count:1},s={inventory:[item]};
+ const item={name:'松绿棉布一匹',count:1},s={inventory:[item],protagonist:{silver:20}};
  assert.equal(w.settle(s,item,'华丽',()=>{throw Error('storage quota')}).code,'save');
  assert.equal(s.inventory[0],item);
  assert.equal(w.owned(s).has('qiushui'),false);

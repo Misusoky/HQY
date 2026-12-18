@@ -91,6 +91,8 @@ const Wardrobe=(()=>{
     Object.freeze({id,part,name,color,style,fabric:fabric==='绢'?'素绢':fabric,description}))));
   const byId=new Map(catalog.map(item=>[item.id,item]));
   const starter=['haitang','brocade'];
+  const sewingFee=20;
+  const ordering=s=>Array.isArray(s?.wardrobeOrders)?s.wardrobeOrders:[];
   const noMatch='这样的衣服暂时还制不出来';
   const already='小主已经制过这样的衣裳了，宫中不尚奢靡，小主还是另择样式吧';
   function owned(s){
@@ -125,8 +127,12 @@ const Wardrobe=(()=>{
     const tag=tagsOf(item);
     const matches=tag&&styles.includes(style)?catalog.filter(row=>row.color===tag.color&&row.style===style):[];
     if(!matches.length)return {code:'no',message:noMatch};
-    const known=owned(s),recipe=matches.find(row=>!known.has(row.id));
-    return recipe?{code:'ok',recipe}:{code:'owned',message:already,recipe:matches[0]};
+    const known=owned(s),reserved=new Set(ordering(s).map(order=>order?.id));
+    const recipe=matches.find(row=>!known.has(row.id)&&!reserved.has(row.id));
+    if(recipe)return {code:'ok',recipe};
+    if(matches.some(row=>!known.has(row.id)&&reserved.has(row.id)))
+      return {code:'pending',message:'这样的衣裳正在做，下旬会送来。'};
+    return {code:'owned',message:already};
   }
   function allowance(s){
     const wardrobe=owned(s), options=catalog.filter(c=>!wardrobe.has(c.id));
@@ -143,19 +149,38 @@ const Wardrobe=(()=>{
     if(i<0||count<1)return {code:'stale',message:'这匹衣料已不在囊中'};
     const result=match(s,item,style);
     if(result.code!=='ok')return result;
-    const before=s.inventory, old=s.wardrobeOwned;
+    const silver=s.protagonist?.silver;
+    if(!Number.isFinite(Number(silver))||Number(silver)<sewingFee)
+      return {code:'silver',message:'制衣需要二十两银子，手头的银两不够。'};
+    const before=s.inventory, old=s.wardrobeOrders;
+    s.protagonist.silver=Number(silver)-sewingFee;
     s.inventory=before.slice();
     if(count===1)s.inventory.splice(i,1);
     else s.inventory[i]={...item,count:count-1};
-    s.wardrobeOwned=[...owned(s),result.recipe.id];
+    s.wardrobeOrders=[...ordering(s),{id:result.recipe.id,due:(Number(s.turn)||0)+1}];
     let saved=false;
     try{saved=save()}catch{}
     if(!saved){
       s.inventory=before;
-      if(old===undefined)delete s.wardrobeOwned;else s.wardrobeOwned=old;
-      return {code:'save',message:'未能存档，衣料未扣'};
+      s.protagonist.silver=silver;
+      if(old===undefined)delete s.wardrobeOrders;else s.wardrobeOrders=old;
+      return {code:'save',message:'未能存档，衣料和银两都未扣。'};
     }
     return result;
+  }
+  function deliver(s){
+    const orders=ordering(s);
+    if(!orders.length)return [];
+    const known=owned(s),later=[],delivered=[];
+    for(const order of orders){
+      const garment=byId.get(order?.id);
+      if(!garment||!Number.isSafeInteger(order.due)||order.due<1||known.has(garment.id))continue;
+      if(order.due>(Number(s.turn)||0)){later.push(order);continue;}
+      known.add(garment.id);delivered.push(garment);
+    }
+    if(later.length)s.wardrobeOrders=later;else delete s.wardrobeOrders;
+    if(delivered.length)s.wardrobeOwned=[...known];
+    return delivered;
   }
   // 人物档案的喜好词与衣橱标签分开写，仅在相近的颜色／风格上对应。
   const preferredColors={
@@ -217,15 +242,15 @@ const Wardrobe=(()=>{
     if(source!==state||!state)return '<div class="sheet-note">请从内务府重新打开司衣坊。</div>';
     const rows=state.inventory.map((item,i)=>({item,i})).filter(({item})=>item.bag==='fabric'&&Number(item.count)>0);
     const viable=fabricItem&&rows.some(x=>x.item===fabricItem)&&tagsOf(fabricItem);
-    const partLabel={top:'上装',skirt:'下装',full:'全身'};
-    const plan=viable&&selectedStyle?match(state,fabricItem,selectedStyle):null;
     const buttons=rows.map(({item,i})=>{
       const tags=tagsOf(item);
       return `<button class="itemrow" type="button" onclick="Wardrobe.selectFabric(${i})" aria-pressed="${item===fabricItem}" ${tags?'':'disabled'}><span>${esc(item.name)} ×${esc(item.count)}</span><span class="cnt">${tags?esc(tags.color):'颜色未明'}</span></button>`;
     }).join('');
     return `<div class="wardrobe-tailor"><div class="sec"><div class="sec-cap">选衣料</div>${buttons||'<div class="sheet-note">行囊里还没有衣料，可从月份例领取。</div>'}</div>
       <div class="sec"><div class="sec-cap">选风格</div><div class="wardrobe-styles">${styles.map((s,i)=>`<button type="button" class="btn btn-line" onclick="Wardrobe.selectStyle(${i})" aria-pressed="${s===selectedStyle}">${s}</button>`).join('')}</div></div>
-      <p class="wardrobe-notice" role="status">${esc(notice||(plan?.code==='ok'?'可制 · '+plan.recipe.name+'（'+partLabel[plan.recipe.part]+'）':plan?.message||''))}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${plan?.code==='ok'?'':'disabled'}>制衣 · 一匹</button></div>`;
+      <p class="sheet-note">每件用一匹衣料、二十两银子。下旬旬首送到，届时见「本旬新鲜事」。</p>
+      ${ordering(state).length?'<p class="sheet-note">正在制衣：'+ordering(state).length+' 件</p>':''}
+      <p class="wardrobe-notice" role="status">${esc(notice)}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${viable&&selectedStyle?'':'disabled'}>制衣 · 20 两</button></div>`;
   }
   function repaint(){UI.renderSheet('司衣坊',null,true)}
   function selectFabric(i){
@@ -240,9 +265,9 @@ const Wardrobe=(()=>{
   function sew(){
     if(source!==state||phase!=='FOCUS_SELECT'||!fabricItem||!selectedStyle)return;
     const result=settle(state,fabricItem,selectedStyle,persistCurrent);
-    notice=result.message||('制成 '+result.recipe.name+' · '+({top:'上装',skirt:'下装',full:'全身'}[result.recipe.part])+'，已收入衣橱。');
-    if(result.code==='ok'){fabricItem=null;syncActionState();toast('获得 '+result.recipe.name);}
+    notice=result.message||'已收下一匹衣料和二十两银子，下旬旬首送来。';
+    if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
-  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
+  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();
