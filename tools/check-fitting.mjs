@@ -210,6 +210,8 @@ async function checkLayers(){
   const canvas=document.createElement('canvas');
   canvas.width=1024;canvas.height=1536;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const empty=document.createElement('canvas');
+  empty.width=canvas.width;empty.height=canvas.height;
   const parts=part=>Wardrobe.catalog.filter(g=>g.part===part).map(g=>g.id);
   // 像试衣窗口一样分别缩放头像和衣片。先合成整图再放大会漏掉插值造成的亮线。
   const zoom=document.createElement('canvas');
@@ -231,7 +233,47 @@ async function checkLayers(){
         throw Error(id+' 颈部出现横线 @ '+[i/4%zoom.width,Math.floor(i/4/zoom.width)]);
     }
   }
-  function check(id,layers){
+  // 直接量合成像素。连着一整片仍可能是肩膀过宽、手腕下坠或裙子被拉窄。
+  function outline(pixels,start,width){
+    let l=0,r=width-1;
+    while(l<r&&pixels[start+l*4+3]<125)l++;
+    while(r>l&&pixels[start+r*4+3]<125)r--;
+    return [l,r,r-l+1];
+  }
+  function checkUpper(id){
+    const [l,r,w]=outline(ctx.getImageData(0,390,1024,1).data,0,1024);
+    // 晚岫两侧还有一层外翻披肩。
+    if(Math.abs((l+r)/2-515)>6||Math.abs(w-(id==='jiangxiu'?327:300))>10)
+      throw Error(id+' 肩线异常 '+[l,r,w]);
+    const hand=ctx.getImageData(466,680,96,40).data;
+    let skin=0;
+    for(let i=0;i<hand.length;i+=4){
+      const r=hand[i],g=hand[i+1],b=hand[i+2];
+      if(hand[i+3]>224&&r>208&&g>=145&&g<211&&r-g>=23&&r-g<=54&&g-b>4&&g-b<27)skin++;
+    }
+    if(skin<1200)throw Error(id+' 双手移出腰前 '+skin);
+  }
+  const centerPleats=()=>new Uint32Array(ctx.getImageData(480,1010,64,400).data.buffer);
+  function checkSkirt(skirtId,skirt){
+    // 用透明上装单独看裙腰，排除长袄遮挡；鞋尖与原稿逐像素对照。
+    ctx.clearRect(0,0,1024,1536);
+    ctx.drawImage(skirt,0,0);
+    const shoes=ctx.getImageData(0,1450,1024,86).data;
+    FitSeams.paint(canvas,{portrait,head:null,id:'wardrobe-001',top:empty,skirt,skirtId});
+    const after=ctx.getImageData(0,1450,1024,86).data;
+    if(!shoes.every((v,i)=>v===after[i]))throw Error(skirtId+' 裙脚或鞋位改变');
+    const pixels=ctx.getImageData(0,610,1024,791).data;
+    let last=0;
+    for(let y=610;y<=1400;y+=10){
+      const [l,r,w]=outline(pixels,(y-610)*4096,1024);
+      if(y<=750&&(Math.abs((l+r)/2-512)>5||Math.abs(w-(182+.4*(y-600)))>14))
+        throw Error(skirtId+' 裙腰宽度或中线异常 '+[y,l,r]);
+      if(last&&(w<last-1||w>last+12))throw Error(skirtId+' 裙褶突变 '+[y,last,w]);
+      last=w;
+    }
+    return centerPleats();
+  }
+  function check(id,layers,pleats){
     const name=[id,layers.skirtId].filter(Boolean).join('/');
     checkNeck(id,layers);
     if(!FitSeams.paint(canvas,{id,portrait,head,...layers}))throw Error(name+' 合成失败');
@@ -244,15 +286,22 @@ async function checkLayers(){
     solid(488,270,60,60);
     if(id==='feideng')solid(486,276,65,14);
     solid(465,570,95,840);
-    if(id==='wardrobe-001')solid(419,709,196,4);
-    if(id==='wardrobe-005')solid(444,623,142,4);
-    if(id==='fuqu'){solid(285,775,2,1,110);solid(738,775,2,1,110)}
+    if(pleats){
+      checkUpper(id);
+      solid(425,610,174,40);
+      solid(416,650,192,165);
+      if(!centerPleats().every((v,i)=>v===pleats[i]))throw Error(name+' 换衫改变裙褶');
+      if(id==='wardrobe-005'&&ctx.getImageData(423,600,1,1).data[3]>50)
+        throw Error(name+' 左侧系带后露出裙腰');
+      if(id==='fuqu'){solid(290,740,3,4,210);solid(734,740,3,4,210)}
+    }
   }
   for(const id of parts('full')){check(id,{full:await load(id)});count.full++}
   const tops=await Promise.all(parts('top').map(async id=>[id,await load(id)]));
   for(const skirtId of parts('skirt')){
     const skirt=await load(skirtId);
-    for(const [id,top] of tops){check(id,{top,skirt,skirtId});count.separates++}
+    const pleats=checkSkirt(skirtId,skirt);
+    for(const [id,top] of tops){check(id,{top,skirt,skirtId},pleats);count.separates++}
   }
   return count;
 }

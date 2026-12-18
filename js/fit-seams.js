@@ -28,25 +28,22 @@ const FitSeams=(()=>{
     '047':[514,285], xingxue:[516,284], daishu:[516,288], yutang:[516,284],
     chunjian:[518,290], feideng:[518,290], wuting:[518,290]
   };
-  // 按裙腰宽度和外衫下摆留出褶量。所有变换在鞋尖前结束。
-  const waist={'015':.92,'032':.91,'008':.98,'013':.98,'020':1,'023':.98,
-    '029':.98,'002':.93,'036':.94,'041':.92,'044':.97,brocade:.95,
-    'guiyue-skirt':.94,'yanshui-skirt':.95,'shuangting-skirt':.92};
-  // 短衫下摆与两臂之间的五款窄裙需要多留一段腰头，否则抬手处会漏出背景。
-  const shortHem={'008':.10,'013':.16,'020':.19,'023':.12,'029':.15};
-  function skirtWidth(y,skirt='',top=''){
-    let scale=waist[skirt]??.92;
-    if(top==='guiyue'||top==='034'||top==='037'||top==='xuezhu')scale-=.07;
-    if(top==='001'||top==='fuqu'||top==='shuangting')scale=Math.min(1,scale+.06);
-    // 从腰线一路释放褶量；不要到膝前才突然向外撑。
-    const fall=smooth((y-620)/710);
-    const hem=scale+(1-scale)*fall;
-    // 这件短衫抬高裙腰，额外收量也分散到大半条裙上。
-    return top==='005'?hem*(.74+.26*smooth((y-585)/745)):hem;
-  }
-  function shoulderWidth(id,y){
-    if(id!=='wardrobe-014')return 1;
-    return 1-.21*smooth((y-301)/64)+.03*smooth((y-560)/120)-.04*smooth((y-770)/110);
+  // 上装连着双手，不能按衣摆长度或袖子最宽处缩放。逐件标定横向比例与
+  // 两手交叠处的原稿行，按全身装的肩宽、手位校正，保留衣长与袖型的区别。
+  const blouses={
+    '014':[.754,732], '031':[.79,841], '005':[.948,698], '007':[.922,765],
+    '011':[.98,693], '012':[.934,729], '017':[.935,694], '019':[.99,690],
+    '022':[.966,698], '025':[.95,696], '028':[.903,730], '001':[.798,812],
+    '043':[1,700], '045':[.968,699], '034':[1.048,705], '037':[.96,693],
+    '040':[.99,694], haitang:[1,722], qiushui:[.998,713], shuangting:[1.028,700],
+    zhideng:[.97,707], jiangxue:[1,732], fuqu:[.978,730], guiyue:[1.067,743],
+    xuezhu:[1.027,700], yuelan:[1,698], jiangxiu:[1,698], yanshui:[1.012,767]
+  };
+  // 腰头统一藏在最短的衣摆内。到下摆前恢复各裙自己的褶量，鞋不参与变换。
+  const belt=600;
+  function spread(y,end,width){
+    const d=y-belt;
+    return 182+.4*d+(width-182-.4*(end-belt))*smooth(d/(end-belt));
   }
   // 每款第一行是试穿腰线 y=750 的定位。后四行按左外褶、左内褶、
   // 右内褶、右外褶记录原图 x，y 从 700 到 1450，每隔 50 像素一处。
@@ -129,57 +126,106 @@ const FitSeams=(()=>{
       [634,640,646,652,658,665,675,686,697,709,720,732,743,756,768,780]
     ]
   };
-  // 复用当前下装，切换上装无需再次读取像素。换裙后释放上件画布。
+  // 直褶裙在原稿中有多种裁幅。从不透明衣料取样，避免把画布留白当作裙宽。
+  function outlines(src,width,height){
+    const spans=[];
+    for(let y=0;y<=height;y+=50){
+      let l=0,r=width-1;
+      const offset=4*y*width+3;
+      while(l<r&&src[offset+4*l]<128)l++;
+      while(r>l&&src[offset+4*r]<128)r--;
+      spans.push(r-l+1);
+    }
+    return spans;
+  }
+  function sample(p,pos){
+    const i=Math.max(0,Math.floor(pos));
+    return p[i]+(p[i+1]-p[i])*(pos-i);
+  }
+  // 同一条裙在所有上装下都用同一层。只保留当前一条，换裙后释放旧画布。
   let lastSkirt=null;
   function drape(canvas,img,key){
-    const guides=folds[key];
-    if(!guides||!canvas.ownerDocument)return null;
+    if(!canvas.ownerDocument)return img;
     if(lastSkirt?.key===key&&lastSkirt.src===img.src)return lastSkirt.layer;
     const layer=canvas.ownerDocument.createElement('canvas');
     layer.width=W;layer.height=H;
-    const g=layer.getContext('2d');
-    if(!g)return null;
-    g.drawImage(img,0,0);
+    const g=layer.getContext('2d',{willReadFrequently:true});
+    if(!g)return img;
+    const guides=folds[key],end=guides?1450:1300;
+    const [waist,...tracks]=guides||[];
+    // 避开各原稿参差的腰头。保留有裁接痕的第 1160 行坐标和下部完整绣边。
+    const stop=guides?1100:1300;
+    g.drawImage(img,0,680,W,stop-680,0,belt,W,stop-belt);
+    g.drawImage(img,0,stop,W,H-stop,0,stop,W,H-stop);
     const left=130,width=760;
-    const pixels=g.getImageData(left,660,width,790);
+    const pixels=g.getImageData(left,belt,width,end-belt+1);
     const src=pixels.data.slice(),dst=pixels.data;
-    const [waist,...tracks]=guides;
-    for(let y=660;y<1450;y++){
-      const pos=(y-700)/50,i=Math.max(0,Math.floor(pos)),t=pos-i;
-      const a=tracks.map(p=>p[i]+(p[i+1]-p[i])*t);
-      const u=(y-750)/700;
-      const dest=tracks.map((p,j)=>waist[j]+(p[15]-waist[j])*u);
-      const row=width*(y-660);
-      // 三段独立映射，边缘与裙门共用交界点。保留原有裙长、绣纹及鞋。
-      for(let x=Math.floor(dest[0])-12;x<=dest[3]+12;x++){
-        const j=x<dest[1]?0:x<dest[2]?1:2;
+    const spans=guides?null:outlines(src,width,end-belt);
+    for(let y=belt;y<end;y++){
+      let a,dest;
+      if(guides){
+        // 外褶与裙门共享交界点。把原先的四条引导线放到同一条腰线上。
+        const sy=y+80*Math.max(0,(stop-y)/(stop-belt));
+        a=tracks.map(p=>sample(p,(sy-700)/50));
+        const u=(y-750)/700;
+        dest=tracks.map((p,j)=>waist[j]+(p[15]-waist[j])*u);
+        const w=spread(y,end,tracks[3][15]-tracks[0][15]);
+        const mid=(dest[0]+dest[3])/2;
+        const center=512+(mid-512)*smooth((y-belt)/(end-belt));
+        dest=dest.map(x=>center+(x-mid)*w/(dest[3]-dest[0]));
+      }else{
+        const half=sample(spans,(y-belt)/50)/2;
+        const r=spread(y,end,spans.at(-1))/2;
+        a=[512-half,512+half];
+        dest=[512-r,512+r];
+      }
+      const row=width*(y-belt),right=dest.at(-1);
+      for(let x=Math.floor(dest[0])-12;x<=right+12;x++){
+        const j=!guides||x<dest[1]?0:x<dest[2]?1:2;
         let sx=a[j]+(x-dest[j])*(a[j+1]-a[j])/(dest[j+1]-dest[j]);
         // 原画第 1160 行有裁接台阶，只在左右外沿 16 像素内过渡。
         if(y>=1140&&y<1180){
           const fade=(y<1160?1:-1)*(1-Math.abs(y-1160)/20);
           const edge=key==='luan'?2.4:key==='brocade'?1.6:key==='yuelan-skirt'?1.4:0;
           if(x<dest[0]+16)sx+=edge*fade*Math.min(1,(dest[0]+16-x)/16);
-          if(x>dest[3]-16&&key!=='yuelan-skirt')sx-=edge*fade*Math.min(1,(x-dest[3]+16)/16);
+          if(x>right-16&&key!=='yuelan-skirt')sx-=edge*fade*Math.min(1,(x-right+16)/16);
         }
         const lo=Math.floor(sx),f=sx-lo;
         const from=4*(row+lo-left),to=4*(row+x-left);
         for(let c=0;c<4;c++)dst[to+c]=src[from+c]*(1-f)+src[from+4+c]*f;
       }
-      // 轮廓内移时清除原图遗留的外边。
       dst.fill(0,4*row,4*(row+Math.floor(dest[0])-12-left));
-      dst.fill(0,4*(row+Math.floor(dest[3])+13-left),4*(row+width));
+      dst.fill(0,4*(row+Math.floor(right)+13-left),4*(row+width));
     }
-    g.putImageData(pixels,left,660);
+    g.putImageData(pixels,left,belt);
     lastSkirt={key,src:img.src,layer};
     return layer;
   }
-  function shape(ctx,img,width,from,to,offset,lift=0){
-    for(let y=from;y<to;y++){
-      const w=width(y)*W;
-      const source=y+lift*(1-smooth((y-585)/745));
-      ctx.drawImage(img,0,source,W,1,(W-w)/2+offset(y),y,w,1);
+  function garment(ctx,img,key,dx){
+    const [sx,hand]=blouses[key]||[1,700];
+    const pivot=320,sy=(700-pivot)/(hand-pivot);
+    // 领缘按原图逐像素对位，在肩头之前平滑过渡到衣身比例。
+    const edge=450,offset=blouses[key]?Math.round(dx/2):0;
+    for(let y=277;y<edge;y++){
+      const width=W*(1+(sx-1)*smooth((y-310)/42));
+      const source=y<pivot?y:pivot+(y-pivot)/sy;
+      const shift=dx+(offset-dx)*smooth((y-310)/(edge-310));
+      ctx.drawImage(img,0,source,W,y<pivot?1:1/sy,(W-width)/2+shift,y,width,1);
     }
-    if(to<H)ctx.drawImage(img,0,to,W,H-to,0,to,W,H-to);
+    const from=pivot+(edge-pivot)/sy;
+    const left=(1-sx)*W/2+offset;
+    ctx.drawImage(img,0,from,W,H-from,left,edge,W*sx,(H-from)*sy);
+    // 新荷垂袖两边各缺两行袖缘。定位到缩放后的整像素再补，避免插值时
+    // 又采进缺口。这里完全在裙外，清掉残余像素以保留薄纱本身的透明度。
+    if(key==='fuqu'){
+      const y=Math.round(pivot+(774-pivot)*sy);
+      for(const x of [282,737]){
+        const at=Math.round(left+x*sx);
+        ctx.clearRect(at,y,6,2);
+        ctx.drawImage(img,x,773,6,1,at,y,6,1);
+        ctx.drawImage(img,x,776,6,1,at,y+1,6,1);
+      }
+    }
   }
   // 原头像在 y=277 的两缘是 x=485 和 551。先画完整颈根，再让衣领盖住它。
   function neck(ctx,spread){
@@ -294,36 +340,16 @@ const FitSeams=(()=>{
     const [center,join]=napes[key]||[517,284];
     const dx=518-(p?p[0]:center);
     if(skirt){
-      const k=skirtId.replace('wardrobe-','');
-      // 绯枝交领衫下摆在 620 附近，腰头需藏入衣摆，不能仅靠手臂遮缝。
-      const lift=key==='005'?85:0;
-      const shift=['jiangxue-skirt','yuelan-skirt'].includes(k)?7:2;
-      const corrected=drape(canvas,skirt,k);
-      if(corrected){
-        // 样衣已按常规上装定位。长短衣摆仅保留相对收放量，避免重复收腰。
-        if(skirtWidth(620,k,key)===skirtWidth(620,k)&&!lift){
-          ctx.drawImage(corrected,0,620,W,H-620,0,620,W,H-620);
-        }else{
-          shape(ctx,corrected,y=>skirtWidth(y,k,key)/skirtWidth(y,k),
-            lift?570:620,1330,()=>0,lift);
-        }
-      }else{
-        const extra=(key==='001'||key==='005')?(shortHem[k]||0):0;
-        shape(ctx,skirt,y=>skirtWidth(y,k,key)*(1+extra*(1-smooth((y-710+lift)/330))),
-          lift?570:620,1330,y=>shift*(1-smooth((y-850)/480)),lift);
-      }
+      const layer=drape(canvas,skirt,skirtId.replace('wardrobe-',''));
+      // 绯枝左带下到 607 行仍是镂空，兰瓣的衣摆从 616 行开始露裙。
+      const start=610;
+      ctx.drawImage(layer,0,start,W,H-start,0,start,W,H-start);
     }
     if(p)neck(ctx,p[1]);
     ctx.save();
     if(p)clipCollar(ctx,p);
     else clipNape(ctx,join);
-    shape(ctx,full||top,y=>shoulderWidth(id,y),277,id==='wardrobe-014'?885:450,
-      y=>key==='014'?dx:dx*(1-smooth((y-310)/140)));
-    // 新荷垂袖两边各缺两行袖缘，只补断开的透明像素。
-    if(key==='fuqu'){
-      for(const [x,w] of [[282,2],[741,2]])ctx.drawImage(top,x,773,w,1,x,774,w,1);
-      for(const [x,w] of [[282,5],[738,5]])ctx.drawImage(top,x,776,w,1,x,775,w,1);
-    }
+    garment(ctx,full||top,key,dx);
     ctx.restore();
     if(!p)FitPortraits.drawNeck(ctx,join);
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
@@ -345,5 +371,5 @@ const FitSeams=(()=>{
     }else if(head===undefined)ctx.drawImage(portrait,0,0,W,277,0,0,W,277);
     return true;
   }
-  return {paint,headLayer,skirtWidth,shoulderWidth};
+  return {paint,headLayer};
 })();
