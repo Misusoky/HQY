@@ -599,7 +599,7 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['gift','礼物'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['fabric','衣料'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
+const ITEM_TABS=[['work','作品'],['gift','饰物'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['fabric','衣料'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
 function isRemovedFabric(it){
