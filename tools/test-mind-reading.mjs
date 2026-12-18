@@ -14,7 +14,7 @@ function fixture(impression){
   const run=code=>vm.runInContext(code,ctx);
   for(const p of ['js/content.js','js/rules.js','js/ui.js','js/game.js'])
     vm.runInContext(readFileSync(p,'utf8'),ctx,{filename:p});
-  run(`state={turn:13,openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃',rankEpithet:'宁'},npcs:{
+  run(`state={turn:13,time:{year:1,month:5,xun:'中旬'},openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃',rankEpithet:'宁'},npcs:{
     x:{name:'谢澧兰',rank:'正六品 美人',hidden:{note:'旧日尚是低位时相识'},profile:{}}},relationships:{x:2},
     inventory:[{name:'读心笺',count:2}]};
     toast=recordNotice;syncActionState=()=>{};UI.renderSheet=()=>{};addToInventory=items=>{state.inventory[0].count+=items[0].count};`);
@@ -56,4 +56,66 @@ test('合理印象仍可正常显示，只扣一次，剩余读心笺可主动�
   assert.equal(requests.length,1);
   assert.equal(run('state.inventory[0].count'),1);
   assert.match(run("UI.mindSection('x')"),/贤妃.*再窥一次/);
+});
+
+test('读心笺只把明确归为把柄的隐秘入账，读档来源保留且用过不补发',async()=>{
+  const {run}=fixture('她觉得你守约。');
+  run(`state.secrets=[{id:'sec1',who:'x',kind:'把柄',text:'她曾冒用别人的花帖。'},
+    {id:'sec2',who:'x',kind:'隐私',text:'她怕打雷。'}];state.inventory[0].count=3;
+    Game.readMind('x')`);
+  await new Promise(setImmediate);
+  assert.equal(run("spyLeverageRows()[0].discoverySource"),'读心笺');
+  assert.equal(run("spyLeverageRows()[0].spyLeverage.level"),1);
+  assert.match(run('impView.x.text'),/已收入/);
+  run("state=JSON.parse(JSON.stringify(state));migrateSpyLeverages(state);Game.readMind('x')");
+  await new Promise(setImmediate);
+  assert.equal(run("spyLeverageRows().length"),1);
+  assert.equal(run('state.secrets[1].learned'),true);
+  assert.match(run("UI.gongLeveragesHtml()"),/读心笺/);
+  assert.equal(run("state.spyLeverages=[];mindLeverage(state,state.secrets[0])"),null);
+});
+test('御花园每旬只抽一次，普通走过不发，只有可往来的已识妃嫔入选',()=>{
+  const {run}=fixture('');
+  assert.equal(run("gardenLeverage(state,()=>0.99)"),null);
+  assert.equal(run("gardenLeverage(state,()=>0)"),null);
+  assert.equal(run("state.turn++;state.npcs.x.known=false;gardenLeverage(state,()=>0)"),null);
+  assert.equal(run("state.turn++;state.npcs.x.known=true;gardenLeverage(state,()=>0)?.discoverySource"),'御花园偶得');
+  assert.equal(run("gardenLeverage(state,()=>0);spyLeverageRows().length"),1);
+  assert.equal(run("state=JSON.parse(JSON.stringify(state));migrateSpyLeverages(state);spyLeverageRows()[0].spyLeverage.level"),1);
+});
+
+test('亲查和宫人共用三次证据机会，失败也扣，回报跨存档只结算一次',()=>{
+ const {run}=fixture('');
+ run(`state.energy=30;state.protagonist.attributes={才华:75};
+   state.npcs.云枝={name:'云枝',servant:{role:'maid',wisdom:85,status:'在册'}};
+   state.npcs.南枝={name:'南枝',servant:{role:'maid',wisdom:40,status:'在册'}};
+   state.servantIds=['云枝','南枝'];
+   let item=gardenLeverage(state,()=>0);
+   const check=(id,roll)=>collectLeverageEvidence(state,item,id,()=>roll);
+ `);
+ assert.equal(run("leverageEvidenceRows(item).length"),1);
+ assert.ok(run("leverageEvidenceChance(servantWisdomValue(state.npcs.云枝.servant))>leverageEvidenceChance(servantWisdomValue(state.npcs.南枝.servant))"));
+ assert.equal(run("check(null,0.99).found"),false);
+ assert.equal(run("state.energy"),22);
+ assert.equal(run("check('云枝',0).queued"),true);
+ assert.equal(run("check(null,0)"),null);
+ assert.equal(run("tickLeverageEvidence(state).length"),0);
+ assert.equal(run("state=JSON.parse(JSON.stringify(state));migrateSpyLeverages(state); item=spyLeverageRows()[0];state.turn++;tickLeverageEvidence(state).length"),1);
+ assert.equal(run("tickLeverageEvidence(state).length"),0);
+ assert.equal(run("leverageEvidenceRows(item).length"),2);
+ const chance=run("leveragePressureChance(item)");
+ assert.equal(run("check(null,0).found"),true);
+ assert.ok(run("leveragePressureChance(item)")>chance);
+ assert.equal(run("leverageEvidenceAttempts(item)"),3);
+ assert.equal(run("leverageEvidenceRows(item).length"),3);
+ assert.equal(run("check(null,0)"),null);
+});
+
+test('旧眼线的原证词折为已有证据，收集次数不受影响',()=>{
+ const {run}=fixture('');
+ run(`state.spyLeverages=[{id:'verified-case1',t:'旧案',spyLeverage:{npc:'x',fact:'已有口供',level:1}}];
+   state.courtIntel=[{id:'case1',closed:true,awarded:true,steps:[{id:'a',quote:'旧档原话'}],found:['a']}];
+   migrateSpyLeverages(state);`);
+ assert.equal(run("leverageEvidenceRows(state.spyLeverages[0])[0].text"),'旧档原话');
+ assert.equal(run("leverageEvidenceAttempts(state.spyLeverages[0])"),0);
 });

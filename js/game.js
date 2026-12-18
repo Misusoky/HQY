@@ -487,7 +487,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -2399,7 +2399,7 @@ const Game={
       ?`本轮偶遇骰已命中（概率 ${Math.round(GARDEN_MEET_CHANCE*100)}%）：玩家须在园中偶遇「${meetWho}」，用剧情对话 scene 结构呈现（scene.who 填「${meetWho}」，地点写园中所在）；顶层 narrative 先交代园中何处、如何照面、在场还有什么人（这段是开场旁白，不得留空，也不得塞进 parts 的 act），随后 parts 才进对方的第一句动作与台词；偶遇内容须与在途引线、双方关系或主控当前处境自然相关，就此停止，不结算应对后果；本轮 hasEvent 必须为 true。若主控与此人尚未照面（如帝、太后），按初见演绎：问安避让、自报家门、留下第一印象，事后经 dossier 建档。${forcedNote}`
       :`本轮偶遇骰未命中（概率 ${Math.round(GARDEN_MEET_CHANCE*100)}%）：只演物候风景、宫人闲话等轻量见闻，不安排与具体人物的撞见剧情。`;
     const msg=`第${xunNo()}旬第一轮：玩家往御花园散步闲逛（本旬第 ${walkNo} 次，耗精力 ${focusEnergyCost('散步')}）。演绎一路物候风景与园中见闻。${meetNote}${gainNote}（同一旬高强度活动与康健收益不兼得。）${leadHint}${pendHint}散步只是本旬中的一段外出：scene.where 可写园中所在，但 statePatch.location 仍写本宫住处，不要把 location 改成御花园。`;
-    this.round1(msg,'外出·御花园散步',focusEnergyCost('散步'),{skipDice:meetHit,meetWho:meetHit?meetWho:null,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:meetHit?meetWho:undefined,mode:{kind:'act',text:'御花园散步',who:meetHit?meetWho:null,ctx:['御花园','花园'],ids:hits.map(p=>p.id)}}); // 偶遇命中即本轮剧情额度；场景页不关：加载与结果都叠在景上，避免背景弹回房间
+    this.round1(msg,'外出·御花园散步',focusEnergyCost('散步'),{skipDice:meetHit,meetWho:meetHit?meetWho:null,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),gardenWalk:true,whoHint:meetHit?meetWho:undefined,mode:{kind:'act',text:'御花园散步',who:meetHit?meetWho:null,ctx:['御花园','花园'],ids:hits.map(p=>p.id)}}); // 偶遇命中即本轮剧情额度；场景页不关：加载与结果都叠在景上，避免背景弹回房间
   },
   horseWatch(){ // 马球场观赛：走模型演场面与场边闲话，不本地加数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3178,6 +3178,7 @@ const Game={
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
     autoFactionSync();tickFactionApproach();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
     npcLifePrepare();
+    for(const news of tickLeverageEvidence(state))npcLifeIssue('本宫','约定/查证/'+news.id,news.text);
     tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。
     syncActionState();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
@@ -3948,6 +3949,14 @@ const Game={
           if(deltas.length)toast(deltas.join(' · '),3200);
         }
       }
+      const gardenFind=opts?.gardenWalk&&!p.hasEvent&&!opts.leadIds?.length&&!opts.pendTexts?.length&&!bigEvent&&state.energy>=0
+        ?gardenLeverage(state):null;
+      if(gardenFind){
+        p.narrative=[p.narrative,gardenFind.spyLeverage.fact].filter(Boolean).join('\n\n');
+        if(history.at(-1)?.focus===focus)history.at(-1).narrative=filterText(p.narrative);
+        chronicleAdd('御花园偶得把柄：'+gardenFind.t);
+        persistCurrent();
+      }
       state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0)); // 用尽即从行囊除名，别留一行「已典出」
       syncActionState();UI.updateStatusbar();
       if(state.energy<0){this.collapse();return}
@@ -3955,7 +3964,7 @@ const Game={
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
-        UI.actResult(focus,filterText(p.narrative),(opts&&opts.foodDeltas)||[]); // 待续归局面页，不在结果弹窗重复
+        UI.actResult(focus,filterText(p.narrative),gardenFind?['获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts&&opts.foodDeltas)||[]); // 待续归局面页，不在结果弹窗重复
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
@@ -5572,9 +5581,12 @@ const Game={
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
     const forgedBrief=forged?`\n【主动布局·伪造】目标：${forged.goal}。主控拿在手里的伪件是${forged.fact}，成色 ${forged.forgery.quality}／100。真相仅主持人知道。主控尚未实际亮出这件东西时，谁也不能认出、揭穿或接受，不能代主控提它；只有她亮出后才演判断。成色越高越不容易仅凭外观识破，把说辞能否自洽与对方能否指出具体矛盾写进对话。怀疑不算查实、不要替伪件补真证。若确已查实为假，在当场一句完整台词或旁白说清查明${forged.forgeryName}是伪造的；否则不写自己知道它是假的。一级不可让人丢位份；二级只有皇帝当场指名下令收回现有差事，才真正达成。始终不让伪件变成三级罪证或直接导致冷宫、降位。\n`:'';
+    const leverage=sceneCtx.intrigue,pressure=leverage?.pressure;
+    const leverageBrief=pressure?`\n【证据与施压】以下只给主持人。筹码：${(leverage.evidence||[]).map(x=>x.title+'：'+x.text).join('；')||'没有另外取得的佐证'}。只在玩家亲口提出相应材料后，剧中人物才知道。玩家若确实亮出与目标有关的材料，${pressure.pressed?'对方此刻较愿让步，有权限的人愿依材料往下办':'对方会追问一处关键疑点；玩家若补足或另有实在筹码可改变结果'}。把握只影响反应；是否办成仍看双方当场做了什么。佐证不能让伪件成真、不能把窥心或亲见升格为御前案。\n`:'';
     return (forged?forgedBrief:sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
+      +leverageBrief
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +earlier
       +(lines?`\n【${review?'补充背景，转述与传闻不可作证':'本场对话记录'}】\n${lines}\n`:'')
@@ -6657,6 +6669,17 @@ const Game={
     const draft=`（拿出${mark.forgeryName}）请看这一页。`;
     if(!String(editor.value||'').includes(mark.forgeryName))editor.value=editor.value?draft+' '+editor.value:draft;
   },
+  gatherLeverageEvidence(key,maid=null){
+    if(phase!=='FOCUS_SELECT'||disguiseActive(state))return;
+    const item=spyLeverageByKey(key);
+    if(!item)return;
+    const result=collectLeverageEvidence(state,item,maid);
+    if(!result){toast('眼下不能再查：请查看剩余机会、精力和派遣状态');return}
+    logXunAction(maid?'派人查证':'亲往查证');
+    syncActionState();persistCurrent();UI.updateStatusbar();
+    UI.renderSheet('把柄详情',key,true);
+    toast(item.evidenceReport);
+  },
   pendingIntrigue(key,goalValue){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
@@ -6671,7 +6694,8 @@ const Game={
       inPublic?`你在御花园遇见${name}，两旁还有随侍的宫人。`:`你在宫道上与${name}照面。`;
     const forged=lever.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===lever.forgery.template&&t.level===level);
     if(lever.forgery&&!forged)return;
-    const mark={key,npc,goal,fact:lever.fact,level,judge,courtRuling:judge&&!forged?courtRulingQuote(npc,level):'',
+    const evidence=leverageEvidenceRows(item);
+    const mark={key,npc,goal,fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item),level,judge,courtRuling:judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
     UI.closeSheet();
@@ -6701,7 +6725,9 @@ const Game={
     }
     const loss=exposed?('主控 忌惮 −'+applyIntrigueFearLoss(state,'player',mark.level===2?12:8)):
       mark.level&&r==='win'?applyVerifiedCourtImpact(mark):
-      settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
+      r==='win'&&mark.evidenceCount&&!mark.level
+        ?settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r,8+2*mark.evidenceCount)
+        :settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
     this.bubble('sys','',label+(loss?'｜'+loss:''));
     logXunAction('布局·'+dispName(mark.npc)+' · '+label);
     UI.updateStatusbar();syncActionState();
@@ -8506,7 +8532,7 @@ const Game={
   },
   readMind(id){ // 读心笺：耗一张，专项轻量请求生成"她此刻对主控的印象"（不占回合、不耗精力、不落档；失败退回）
     if(abortCtrl){toast('已有请求进行中，稍候再试');return}
-    const inv=state.inventory||[];
+    const owner=state,inv=state.inventory||[];
     const idx=inv.findIndex(it=>it.name==='读心笺'&&(Number(it.count)||0)>0);
     if(idx<0){toast('囊中没有读心笺，可在商城以积分购得');return}
     const npc=(state.npcs||{})[id];
@@ -8527,21 +8553,27 @@ const Game={
     const msg=`请写出「${ta}此刻对主控（行文中称“你”）的印象」，人物资料如下：\n`+JSON.stringify(payload);
     callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression'})
       .then(raw=>{
+        if(state!==owner)return;
         let text='';
         try{const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(b>a)text=String((JSON.parse(raw.slice(a,b+1))||{}).impression||'').trim()}catch(e){}
         if(!text)throw new Error('模型未返回有效印象');
         if(!mindReadRankConsistent(text,court))throw new Error('所见与当前位份不符，读心笺已退回');
         impView[id]={text:text.slice(0,200),turn:state.turn};
         const sec=state.secrets&&state.secrets.find(x=>x.who===id&&!x.learned); // 窥心顺带察觉一桩隐秘：读心笺的真正价值
-        if(sec){secretLearn(sec.id);impView[id].text+=`\n（窥心之际，你顺带察觉一桩${ta}的隐秘——${sec.text}）`}
+        if(sec){
+          secretLearn(sec.id);
+          const found=mindLeverage(state,sec);
+          impView[id].text+=`\n（窥心之际，你顺带察觉一桩${ta}的隐秘：${sec.text}）`;
+          if(found){impView[id].text+='\n已收入「布局 → 把柄」，可私下试探。';toast('获得一级把柄 · 读心笺');}
+        }
         syncActionState();UI.renderSheet('NPC详情',id);
       })
       .catch(e=>{
+        if(state!==owner)return;
         impView[id]=null;
-        if(e.name==='AbortError')return;
         addToInventory([{name:'读心笺',count:1,note:'系统道具：窥一人此刻对你的真实心意',usable:false,pawnable:false,src:'宫斗系统'}]); // 失败原数退回
         syncActionState();UI.renderSheet('NPC详情',id);
-        toast('窥心失败：'+(e.message||e));
+        if(e.name!=='AbortError')toast('窥心失败：'+(e.message||e));
       });
   },
   /* 存档操作 */

@@ -1039,10 +1039,51 @@ function grantCourtLeverage(row){
   if(!row?.closed||row.awarded||!row.level||!row.steps.every(step=>row.found.includes(step.id)))return null;
   const id='verified-'+row.id,fact=row.steps.map(x=>(row.source==='spy'?'暗查所得：':dispName(x.who)+(x.type==='act'?'交证：':'作证：'))+courtIntelEvidenceText(row,x)).join('');
   const turn=state.turn||0;
-  const item={id,t:row.title,createdTurn:turn,touch:turn,spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
+  const item={id,t:row.title,createdTurn:turn,touch:turn,evidence:row.steps.slice(0,3).map((x,i)=>({title:'已有证据 '+(i+1),text:courtIntelEvidenceText(row,x)})),spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
   (state.spyLeverages??=[]).push(item);
   row.awarded=true;
   return item;
+}
+const GARDEN_LEVERAGE_CHANCE=0.18;
+const GARDEN_LEVERAGE_SCENES=[
+  {id:'invitation',title:'花帖上的手脚',seen:name=>`你绕过海棠篱，正见${name}把一张赏花帖从宫人手里抽走。她当着你的面撕去署名，低声吩咐：「就说帖子没送到，让她在亭里候着。」`},
+  {id:'gift',title:'借名截礼',seen:name=>`朱栏那头，宫人捧着一匣给别宫的春笺。你亲眼看见${name}揭下匣上的名签，命人换成自己的，又叮嘱：「有人问起，就说原是送来我这儿的。」`},
+  {id:'flowers',title:'偷换花签',seen:name=>`你沿着花架往前走，看见${name}把写着别人名号的花签换成自己的，对随侍说：「赏花那日，就说这株是我宫里养出来的。」`},
+  {id:'umbrella',title:'扣住回帖',seen:name=>`雨点打在亭瓦上。你隔着竹帘看见${name}将别宫的回帖塞进伞套，听她吩咐：「先扣着，等她误了时辰，再去说她没回话。」`}
+];
+function discoverLeverage(s,npc,source,key,title,fact){
+  if(!eligibleForgeryTarget(s,npc)||!['御花园偶得','读心笺'].includes(source)||!fact)return null;
+  const found=Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[];
+  if(found.includes(key))return null;
+  const turn=Number(s.turn)||0;
+  const item={id:'discovered-'+(found.length+1),t:title,discoverySource:source,createdTurn:turn,touch:turn,
+    ...(source==='御花园偶得'?{evidence:[{title:'御花园亲见',text:fact}]}:{}),
+    spyLeverage:{npc,fact,level:1,goal:source==='读心笺'?'让她在这件事上让一步':COURT_LEVERAGE_GOALS[1]}};
+  s.leverageDiscoveries=[...found,key];
+  (s.spyLeverages??=[]).push(item);
+  return item;
+}
+function gardenLeverage(s,random=Math.random){
+  if(s?.gardenLeverageTrial===(Number(s.turn)||0)||disguiseActive(s))return null;
+  s.gardenLeverageTrial=Number(s.turn)||0;
+  if(random()>=GARDEN_LEVERAGE_CHANCE)return null;
+  const found=new Set(Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[]);
+  const targets=Object.keys(s.npcs||{}).filter(id=>eligibleForgeryTarget(s,id)&&
+    !/(禁足|卧病|抱病|离宫)/.test(s.npcs[id].status||''));
+  const uses=scene=>[...found].filter(x=>typeof x==='string'&&x.startsWith('garden:'+scene.id+':')).length;
+  const scenes=GARDEN_LEVERAGE_SCENES.slice().sort((a,b)=>uses(a)-uses(b));
+  for(const scene of scenes){
+    // 优先用较少出现的场面；同一个人不会反复掉同一条把柄。
+    const unseen=targets.filter(npc=>!found.has('garden:'+scene.id+':'+npc));
+    if(!unseen.length)continue;
+    const npc=unseen[Math.floor(random()*unseen.length)];
+    return discoverLeverage(s,npc,'御花园偶得','garden:'+scene.id+':'+npc,scene.title,scene.seen(dispName(npc)));
+  }
+  return null;
+}
+function mindLeverage(s,sec){
+  if(sec?.kind!=='把柄'||sec.used||!sec.learned||!s.secrets?.includes(sec))return null;
+  return discoverLeverage(s,sec.who,'读心笺','mind:'+sec.id,'窥心所见',sec.text);
 }
 const FORGED_LEVERAGE_TIERS={1:{wisdom:65,cost:10},2:{wisdom:75,cost:20}};
 const FORGED_LEVERAGE_TEMPLATES=[
@@ -1092,6 +1133,77 @@ function normalizeSpyLeverage(raw){
     goal:model?COURT_LEVERAGE_GOALS[model.level]:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):'',
     ...(model?{forgery:{template:model.id,quality:clamp01_100(Number(raw.forgery.quality)||0)}}:{})};
 }
+const LEVERAGE_EVIDENCE_LIMIT=3,LEVERAGE_EVIDENCE_COST=8;
+function leverageEvidenceRows(item){
+  return (Array.isArray(item?.evidence)?item.evidence:[]).filter(x=>typeof x?.title==='string'&&typeof x?.text==='string').slice(0,LEVERAGE_EVIDENCE_LIMIT);
+}
+function leverageEvidenceAttempts(item){
+  return Math.max(0,Math.min(LEVERAGE_EVIDENCE_LIMIT,Math.floor(Number(item?.evidenceAttempts)||0)));
+}
+function servantWisdomValue(sv,id=''){
+  const v=sv?.wisdom;
+  if(v!=null&&v!==''&&Number.isFinite(Number(v)))return clamp01_100(Math.round(Number(v)));
+  return 35+hashStr(String(sv?.poolId||id||sv?.origin||'宫人'))%46;
+}
+function leverageEvidenceChance(wisdom){return Math.min(95,25+Math.floor(clamp01_100(Number(wisdom)||0)*0.7))}
+function leveragePressureChance(item){return 35+15*leverageEvidenceRows(item).length}
+function leverageEvidenceMaids(s){
+  const busy=new Set(spyLeverageRows(s).map(row=>row.evidenceAssignment?.maid).filter(Boolean));
+  return servantRows(s).filter(({id,sv})=>['maid','matron'].includes(sv.role)&&!busy.has(id));
+}
+function resolveLeverageSearch(item,job){
+  const rows=leverageEvidenceRows(item);
+  if(job.roll>=job.chance||rows.length>=LEVERAGE_EVIDENCE_LIMIT){
+    item.evidenceReport='未找到可核对的凭据，已用一次机会。';
+    return false;
+  }
+  const forged=!!item.spyLeverage?.forgery,topic=pendText(item)||'这件事';
+  const forms=[
+    ['经手人的口供','找到知情经手人，愿在私下交代这件事经过。'] ,
+    ['值房登记','核对了有关值房的登记，可用来对照当日的时辰与经手人。'],
+    ['旁证','找到另一处可以交叉核对的记录，能用来追问前后说法。']
+  ];
+  const [title,proof]=forms.find(([label])=>!rows.some(row=>row.title===label))||forms[0];
+  item.evidence=[...rows,{title,text:'「'+topic+'」：'+proof+(forged?'只证实相关背景，不证明伪件为真。':'')}];
+  item.evidenceReport='找到'+title+'。';
+  return true;
+}
+function collectLeverageEvidence(s,item,maidId=null,random=Math.random){
+  if(!spyLeverageRows(s).includes(item)||!eligibleForgeryTarget(s,item.spyLeverage?.npc)||
+    leverageEvidenceRows(item).length>=LEVERAGE_EVIDENCE_LIMIT||leverageEvidenceAttempts(item)>=LEVERAGE_EVIDENCE_LIMIT||item.evidenceAssignment)
+    return null;
+  const maid=maidId&&leverageEvidenceMaids(s).find(row=>row.id===maidId);
+  if(maidId&&!maid||!maid&&(!(Number(s.energy)>=LEVERAGE_EVIDENCE_COST)||courtDetained(s)))return null;
+  const n=leverageEvidenceAttempts(item)+1;
+  const chance=leverageEvidenceChance(maid?servantWisdomValue(maid.sv,maid.id):wisdomOf(s));
+  const job={roll:Math.floor(random()*100),chance};
+  item.evidenceAttempts=n;
+  if(maid){
+    item.evidenceAssignment={...job,maid:maid.id,name:maid.n.name||maid.id,due:(Number(s.turn)||0)+1};
+    item.evidenceReport='等'+item.evidenceAssignment.name+'下旬回来复命。';
+    return {queued:true};
+  }
+  s.energy-=LEVERAGE_EVIDENCE_COST;
+  return {found:resolveLeverageSearch(item,job)};
+}
+function tickLeverageEvidence(s){
+  const results=[];
+  for(const item of spyLeverageRows(s)){
+    const job=item.evidenceAssignment;
+    if(!job||!Number.isSafeInteger(job.due)||job.due>(Number(s.turn)||0))continue;
+    delete item.evidenceAssignment;
+    const available=servantRows(s).some(x=>x.id===job.maid)&&eligibleForgeryTarget(s,item.spyLeverage?.npc);
+    if(available)resolveLeverageSearch(item,job);
+    else item.evidenceReport='经手的人已无法办这趟差，未带回凭据。';
+    results.push({id:item.id,text:job.name+'回报「'+pendText(item)+'」：'+item.evidenceReport});
+  }
+  return results;
+}
+function leveragePressure(s,item){
+  const chance=leveragePressureChance(item);
+  const roll=hashStr(JSON.stringify([s.protagonist?.name,s.world?.emperor?.name,s.turn||0,item.id,'施压']))%100;
+  return {chance,pressed:roll<chance};
+}
 function spyLeverageRows(s=state){
   return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
 }
@@ -1108,7 +1220,11 @@ function migrateSpyLeverages(s){
     const id=typeof raw.id==='string'&&raw.id?raw.id:'spy-leverage-'+lead.npc+'-'+turn;
     if(seen.has(id))continue;
     seen.add(id);
-    rows.push({...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead});
+    const verified=id.startsWith('verified-')?courtIntelRows(s).find(x=>x.id===id.slice(9)&&x.closed&&x.awarded):null;
+    const evidence=Array.isArray(raw.evidence)?leverageEvidenceRows(raw):verified
+      ?verified.steps.filter(x=>verified.found.includes(x.id)).slice(0,3).map((x,i)=>({title:'已有证据 '+(i+1),text:verified.findings?.[x.id]||String(x.quote||'')}))
+      :raw.discoverySource==='御花园偶得'?[{title:'御花园亲见',text:lead.fact}]:[];
+    rows.push({...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead,evidence});
   }
   s.spyLeverages=rows;
   s.pending=old.filter(raw=>!normalizeSpyLeverage(raw?.spyLeverage));
@@ -2809,12 +2925,12 @@ function intriguePublicLoss(p,lines,roles){
   if(!impact.test(quote)||/听说|传闻|若|倘|可能|尚未|没有|还没|并未|不曾|假如/.test(quote))return '';
   return schemeSettlementRows(lines).some(row=>!row.rumor&&['npc','narr'].includes(row.who)&&row.text.includes(quote))?side:'';
 }
-function settleIntrigueImpact(p,lines,{attacker,defender},result){
+function settleIntrigueImpact(p,lines,{attacker,defender},result,power=8){
   if(result==='pending')return '';
   const side=intriguePublicLoss(p,lines,{attacker,defender});
   const id=side==='attacker'?attacker:side==='defender'?defender:'';
   if(!id||typeof applyIntrigueFearLoss!=='function')return '';
-  const lost=applyIntrigueFearLoss(state,id,8);
+  const lost=applyIntrigueFearLoss(state,id,side==='defender'?power:8);
   return lost?(id==='player'?'主控':dispName(id))+' 忌惮 −'+lost:'';
 }
 function courtRulingQuote(npc,level){
@@ -2846,8 +2962,9 @@ function applyVerifiedCourtImpact(mark){
     }
     for(const sc of state.schemes||[])if(sc.who===mark.npc&&ordinaryScheme(sc)&&!sc.done)shelveOrdinaryScheme(sc);
   }
-  n.favor=clamp01_100((Number(n.favor)||0)-[0,4,8,15][mark.level]);
-  const loss=applyIntrigueFearLoss(state,mark.npc,[0,4,12,25][mark.level]);
+  const backup=Math.max(0,Math.min(3,Number(mark.evidenceCount)||0));
+  n.favor=clamp01_100((Number(n.favor)||0)-[0,4,8,15][mark.level]-backup);
+  const loss=applyIntrigueFearLoss(state,mark.npc,[0,4,12,25][mark.level]+backup*2);
   return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':mark.level===2?' · 不再领差':' · 失了体面')+(loss?'｜忌惮 −'+loss:'');
 }
 function intrigueVerdictPrompt(intrigue){
@@ -9731,7 +9848,7 @@ function servantRecord(entry,opt){
     ...(entry.stewardSkill?{stewardSkill:true}:{}),
     ...(dowry?{dowry:true}:{}),origin:dowry?'从府中随你入宫的陪嫁侍女':entry.origin,lore:0,warn:'',mood:'',
     story:dowry?`入宫前已在你身边侍奉，最熟的是${entry.skill||'照应起居'}。她也有自己在意的人和事。`:entry.story,
-    want:entry.want,fear:entry.fear,secret:dowry?'入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。':entry.secret,
+    wisdom:servantWisdomValue({poolId:entry.id,origin:entry.origin}),want:entry.want,fear:entry.fear,secret:dowry?'入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。':entry.secret,
     voice:entry.voice,since:Number(opt.since)||0,lastTouch:null,
     lastRewardTurn:null,lastProbeTurn:null,lastReprimandTurn:null,mole:null,status:'在册',legacy:!!opt.legacy};
 }
@@ -9837,6 +9954,7 @@ function ensureServants(s){
     if(sv.skill==='守门')sv.skill='照应';
     if(sv.poolId==='sv-26'&&sv.skill==='账目')sv.skill='掌事';
     if(sv.poolId==='sv-27'&&sv.skill==='针线')sv.stewardSkill=true;
+    sv.wisdom=servantWisdomValue(sv,id);
     sv.lore=Math.max(0,Math.min(3,Math.round(Number(sv.lore)||0)));
     if(sv.mole&&typeof sv.mole!=='object')sv.mole=null;
     if(sv.status!=='已遣出')sv.status='在册';

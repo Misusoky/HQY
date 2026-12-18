@@ -432,6 +432,7 @@ const UI={
     const identity=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n.name||id)}</div>
         <div class="nd-rk">${esc(role)} · ${esc(servantJobLabel(sv))}${servantIsDowry(sv)?' · 陪嫁':''}</div></div></div>`;
     const overview=`${this.meter('好感',bond,tone(loyal),servantTier(loyal))}
+        <div class="rowline"><span class="rk">慧心</span><span class="rv">${servantWisdomValue(sv,id)}</span></div>
         ${loyal>bond?`<div class="sheet-note">掌事照应：实际忠诚 ${loyal}（+${loyal-bond}）</div>`:''}
         ${warning?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(warning)}</span></div>`:''}
         ${sv.mole&&sv.mole.known?`<div class="rowline"><span class="rk">往来</span><span class="rv">${servantMoleStopReason(id)?'旧记录：与'+esc(archivedCourtName(sv.mole.who))+'一方曾有来往，已断线':'与'+esc(archivedCourtName(sv.mole.who))+'一方有过来往'+(sv.mole.exposed?'（已记档）':'')}</span></div>`:''}`;
@@ -1181,9 +1182,9 @@ const UI={
       const {npc,fact,goal,level,forgery}=item.spyLeverage;
       const title=dispName(npc);
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
-        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':''}</span></button>`;
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">证据 ${leverageEvidenceRows(item).length}/3 · ${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':item.discoverySource?' · '+esc(item.discoverySource):''}</span></button>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">已取得的真证和伪造把柄收在这里。</div>
+    return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">眼线查实、御花园亲见、读心窥得和伪造的把柄都收在这里。读心所见可作试探，不能拿去御前定案。</div>
       <div class="setbtns"><button type="button" class="btn btn-line" onclick="UI.goSheet('伪造把柄')">伪造把柄</button></div>
       ${list||'<div class="sheet-note">暂未掌握把柄。</div>'}</div>`;
   },
@@ -1216,12 +1217,32 @@ const UI={
     wrap.hidden=!on;
     if(on)$('#intrigueGoal')?.focus();
   },
+  leverageEvidenceHtml(item,key){
+    const evidence=leverageEvidenceRows(item),left=3-leverageEvidenceAttempts(item);
+    const job=item.evidenceAssignment;
+    const locked=phase!=='FOCUS_SELECT'||!!disguiseActive(state)||!eligibleForgeryTarget(state,item.spyLeverage?.npc);
+    const canSearch=!locked&&!job&&left>0&&evidence.length<3;
+    const maidChoices=leverageEvidenceMaids(state).sort((a,b)=>servantWisdomValue(b.sv,b.id)-servantWisdomValue(a.sv,a.id));
+    const keyAttr=escAttr(key);
+    const evidenceList=evidence.map(x=>`<div class="itemrow"><span><strong>${esc(x.title)}</strong><br>${esc(x.text)}</span></div>`).join('');
+    const ask=maidChoices.map(({id,n,sv})=>`<button type="button" class="itemrow" data-key="${keyAttr}" data-maid="${escAttr(id)}" onclick="Game.gatherLeverageEvidence(this.dataset.key,this.dataset.maid)"><span>${esc(n.name||id)}</span><span class="cnt">慧心 ${servantWisdomValue(sv,id)} · ${leverageEvidenceChance(servantWisdomValue(sv,id))}%</span></button>`).join('');
+    const message=job?'已派'+job.name+'，下旬在「本旬新鲜事」听回话。':evidence.length>=3?'三条证据已齐。':left<=0?'三次查证机会已用完。':'';
+    return `<div class="sec"><div class="sec-cap">证据 ${evidence.length}/3</div>
+      ${evidenceList||'<p class="sheet-note">还没有旁证。</p>'}
+      <div class="itemrow"><span>施压成算</span><span class="cnt">${leveragePressureChance(item)}%</span></div>
+      <p class="sheet-note">证据越多，亮出时越容易让对方松口；事成后影响也更大。剩余查证机会：${left} 次。</p>
+      ${item.evidenceReport&&!job?`<p class="sheet-note">${esc(item.evidenceReport)}</p>`:''}
+      ${message?`<p class="sheet-note">${esc(message)}</p>`:''}
+      ${canSearch?`<button type="button" class="itemrow" data-key="${keyAttr}" onclick="Game.gatherLeverageEvidence(this.dataset.key)" ${courtDetained(state)||state.energy<LEVERAGE_EVIDENCE_COST?'disabled':''}><span>亲往查证 · ${LEVERAGE_EVIDENCE_COST} 精力</span><span class="cnt">${leverageEvidenceChance(wisdomOf(state))}%</span></button>
+        <details class="sec"><summary class="sheet-note">派宫人查证 · 下旬回报</summary>${ask||'<p class="sheet-note">暂无可派的宫女或姑姑。</p>'}</details>`:''}</div>`;
+  },
   sheetLeverageDetail(key){
     const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
       const {npc,fact,goal,level,forgery}=item.spyLeverage;
       return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
-        <div class="sec"><div class="sec-cap">${forgery?'伪造之物':level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
+        <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
+        ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="sec"><div class="sec-cap">这场要办成什么</div>
         ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
