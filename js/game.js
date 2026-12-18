@@ -8683,7 +8683,13 @@ const Game={
     const input=$('#apiProfNote'+i);
     if(input)input.value=note;
     if((list[i].note||'')===note)return;
-    list[i].note=note;writeApiProfiles(list);
+    const profile=list[i];profile.note=note;writeApiProfiles(list);
+    // 只更新选项文字，保留当前分配和页面里尚未保存的输入。
+    for(const id of ['routeStoryApi','routeOtherApi']){
+      const select=document.getElementById(id);
+      const option=select&&Array.from(select.options).find(row=>row.value===profile.id);
+      if(option)option.textContent=UI.apiRouteLabel(profile);
+    }
     toast(note?'备注已保存':'备注已清除');
   },
   saveApiProfile(){

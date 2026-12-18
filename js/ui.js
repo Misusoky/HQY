@@ -3340,6 +3340,9 @@ const UI={
       ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
       ${typeof DevNumbers!=='undefined'?DevNumbers.controls():''}`;
   },
+  apiRouteLabel(p){
+    return String(p.note||'').trim()||[apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ');
+  },
   paneApi(){
     const s=loadSettings();
     const profs=readApiProfiles();
@@ -3359,7 +3362,7 @@ const UI={
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
         ...(hasInk?[['@ink','笔墨']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
-        ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];
+        ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
       return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
     };
