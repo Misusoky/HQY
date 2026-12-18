@@ -487,7 +487,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:wisdomPractice|consortBonds|lifeScenes|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -1845,7 +1845,6 @@ const Game={
     Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
     state.tutorialDone=true;delete state.tutorialOpening;phase='FOCUS_SELECT';UI.goHome();UI.syncGlobalBar();
     toast('第一旬开始');
-    if(typeof ConsortBonds!=='undefined')ConsortBonds.tick();
     npcLifePrepare();
     saveXunStart();
     this._runNpcLife();
@@ -1883,7 +1882,6 @@ const Game={
     ensureXunBook(); // 本旬小结的起点快照
     UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 住处即主界面：各热区与面板直接发起
-    if(typeof ConsortBonds!=='undefined'&&!state.consortBonds&&state.tutorialDone)ConsortBonds.tick();
     this.repairSentProxyGifts();
     UI.goHome();
     UI.syncGlobalBar();
@@ -3049,13 +3047,6 @@ const Game={
     else UI.renderSheet('宫人详情',id);
     toast((n.name||id)+(job==='闲差'?'暂列闲差':unassign?'卸下'+job:'领下'+job),1800);
   },
-  servantWish(id,key){
-    const result=withDeltas(()=>servantWishAct(id,key));
-    if(result.error){toast(result.error);return}
-    UI.npcDetailOpen.set('servant|'+id+'|wish',true);
-    syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id,true);
-    if(key==='mentor')toast(result.message,2600);
-  },
   servantReward(id,amount){ // 赏银：一旬一回，好感按档加
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const cost=Number(amount)||0;
@@ -3189,7 +3180,6 @@ const Game={
     paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
-    servantWishTick();
     servantTick(); // 好感漂移、离心征兆、内库手脚、被别宫收买
     tickHiddenFormulaEffects();
     tickCourtRivalCase();
@@ -3223,7 +3213,6 @@ const Game={
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
     autoFactionSync();tickFactionApproach();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
-    if(typeof ConsortBonds!=='undefined')ConsortBonds.tick();
     npcLifePrepare();
     for(const news of tickLeverageEvidence(state))npcLifeIssue('本宫','约定/查证/'+news.id,news.text);
     tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。
@@ -3478,8 +3467,7 @@ const Game={
     $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
   },
   _runNpcLife(supplyId){
-    const plays=typeof PalaceLife!=='undefined'?PalaceLife.batch():null;
-    const prompt=npcLifePrompt()+(plays?.prompt||'');
+    const prompt=npcLifePrompt();
     const settle=rows=>{
       npcLifeStage(rows);
       phase='FOCUS_SELECT';
@@ -3494,17 +3482,15 @@ const Game={
     UI.showBusy('整理六宫近况','',false,true);
     const epoch=runEpoch;
     const messages=[
-      {role:'system',content:'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[],"lifeScenes":[]}}。自由暗流 npcLife 每旬最多两人，分场短戏 lifeScenes 按题卡另写。两栏各守名册，不互相引用。没有任务的栏留空。不替主控行动，不写未确认的公开消息。'},
+      {role:'system',content:'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进，每人一句事实，每旬最多两人。不写主控戏、不写未确认的公开消息。'},
       {role:'user',content:fmtTime()+prompt}
     ];
-    const owner=state;
-    callModel('',{messages,maxTokens:1100+240*(plays?.count||0),timeoutMs:20000,noRetry:!plays,review:plays?.review}).then(parsePayload).then(payload=>{
-      if(epoch!==runEpoch||state!==owner)return;
+    callModel('',{messages,maxTokens:1100,timeoutMs:20000,noRetry:true}).then(parsePayload).then(payload=>{
+      if(epoch!==runEpoch)return;
       UI.hideBusy();
-      plays?.accept(payload);
       settle(payload.statePatch?.npcLife);
     },err=>{
-      if(epoch!==runEpoch||state!==owner)return;
+      if(epoch!==runEpoch)return;
       console.warn('[妃嫔暗账] 本旬暂缓续写',err);
       UI.hideBusy();settle(null);
     });
@@ -3588,19 +3574,6 @@ const Game={
   },
   closePalaceNews(){
     if(this._dismissPalaceNews()&&!flushQuestQueue())this.seekPromotion();
-  },
-  hearWishFromNews(id){
-    if(phase!=='FOCUS_SELECT'||!this._shownPalaceNews?.rows.some(x=>x.kind==='心愿/回音'&&x.who===id)||
-       servantWishView(id)?.status!=='有回音'||!this._dismissPalaceNews())return;
-    gongpuPane='宫人';
-    UI.openSheet('宫谱');
-    UI.goSheet('宫人详情',id);
-    this.servantWish(id,'listen');
-  },
-  openBondsFromNews(){
-    if(phase!=='FOCUS_SELECT'||!state?.consortBonds?.current||!this._dismissPalaceNews())return;
-    gongpuPane='往来';
-    UI.openSheet('宫谱');
   },
   openPalaceNewsLetter(index){
     const shown=this._shownPalaceNews;
@@ -3890,15 +3863,9 @@ const Game={
     const conflictAsked=!!(adj.schemeFire?.length||[...adj.due,...adj.overdue].some(p=>p.esc||p.line==='敌对'));
     msg+=sceneConflictContinuity(state,opts?.whoHint,conflictAsked);
     msg+=npcSpyPrompt();
-    const plays=opts?._lifeOpening&&typeof PalaceLife!=='undefined'?PalaceLife.batch():null;
-    if(opts?._lifeOpening)msg+=npcLifePrompt()+(plays?.prompt||'');
+    if(opts?._lifeOpening)msg+=npcLifePrompt();
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
-    if(meetingWho){
-      const id=canonicalSceneWho(meetingWho);
-      msg+=npcDisclosureBrief(id);
-      const cue=typeof PalaceLife!=='undefined'&&PalaceLife.dialogue(id);
-      if(cue)msg+='\n【当事人言行依据】'+JSON.stringify(cue);
-    }
+    if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho));
     const lifeMeeting=meetingWho&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length&&!adj.fest
       ?npcLifeMeeting(canonicalSceneWho(meetingWho)):null;
     if(lifeMeeting){
@@ -3951,7 +3918,6 @@ const Game={
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:!p.hasEvent});
-      plays?.accept(p);
       finalize(p,{focus,adj,opts});
       if(adj.fest)this.recordFestivalAttendance(adj.fest);
       if(typeof Wardrobe!=='undefined'&&p.hasEvent&&p.scene){
@@ -4052,7 +4018,6 @@ const Game={
         const t=relTier(stranger);
         return `【纠正】${stranger} 与主控${t.first?'入宫后交往尚少':`只是${t.label}`}。重写完整 JSON，人物地点不变，删去请托、派差和事先探手艺，按交情寒暄或展现自己的处境。用 scene 开场，等玩家应对。`;
       }
-      return plays?.review(p0);
     };
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。
     const owner=state,used=lastUseIdx==null?null:state.inventory[lastUseIdx];
@@ -5902,11 +5867,10 @@ const Game={
         const visible=this.sceneParts(q.scene||{});
         const target=destiny?DestinyScenes.paceTarget(state,destiny,offerScene.lines):null;
         const advanced=target&&DestinyScenes.paceProgress(state,destiny,offerScene.lines,q)>=target.step;
-        const consistency=typeof PalaceLife!=='undefined'?PalaceLife.sceneIssue(canonicalSceneWho(offerScene.who)||offerScene.who,visible):'';
-        const echo=consistency||(advanced?'':scenePaceIssue(offerScene,q,visible,choice,{asked:target?!target.needsDecision:scenePaceRequested(choice)})||
-          sceneEcho(offerScene,q,visible,choice));
+        const echo=advanced?'':scenePaceIssue(offerScene,q,visible,choice,{asked:target?!target.needsDecision:scenePaceRequested(choice)})||
+          sceneEcho(offerScene,q,visible,choice);
         const handoff=destiny?DestinyScenes.paceIssue(state,destiny,offerScene.lines,q,choice):'';
-        return {echo,handoff,consistency};
+        return {echo,handoff};
       };
       let issue=diagnose(p);
       const sc0=p.scene||{},emptyResolve=sc0.state==='resolve'&&!this.sceneParts(sc0)?.length&&!sc0.line&&!p.narrative;
@@ -5929,7 +5893,7 @@ const Game={
           if(e.name==='AbortError'||emptyResolve)throw e;
         }
       }
-      if(issue.consistency||issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;}
+      if(issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;}
       lastRequest=null;
       if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
