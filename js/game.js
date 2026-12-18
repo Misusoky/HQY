@@ -541,7 +541,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
       }
       continue;
     }
-    if(/^(?:turn|fastPace|paceTrail|dressLayers|wardrobeOrders|wardrobeOwned)(?:\.|$)/.test(k))continue; // 回合数前端自管
+    if(/^(?:turn|fastPace|paceTrail|dressLayers|wardrobeOrders|wardrobeOwned|courtyardPlanting)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
     if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
@@ -3164,6 +3164,9 @@ const Game={
     fearTick(); // 忌惮：位份地板托底、久不立威自散，跨档时提示
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
+    if(typeof CourtyardPlanting!=='undefined'){
+      for(const note of CourtyardPlanting.due(state))npcLifeIssue('本宫','约定/庭院/'+note.i,note.text);
+    }
     if(typeof Wardrobe!=='undefined'){
       for(const garment of Wardrobe.deliver(state))
         npcLifeIssue('司衣坊','制衣/'+garment.id,`司衣坊送来「${garment.name}」，已收入衣橱。`);
@@ -7530,6 +7533,7 @@ const Game={
     phase='FOCUS_SELECT';
     UI.goHome();
   },
+  openCourtyardPlanting(){if(typeof CourtyardPlanting!=='undefined')CourtyardPlanting.open()},
   openTailor(){if(typeof Wardrobe!=='undefined')Wardrobe.open()},
   /* 月份例：例银＋按位份配给的手作料、厨下食料和衣料 */
   claimAllowance(){

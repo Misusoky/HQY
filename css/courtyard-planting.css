@@ -1,0 +1,14 @@
+.plant-yard {display:grid;gap:10px;padding:0 3px 16px}
+.plant-yard .sheet-note,.plant-money {margin:0}
+.plant-money {color:var(--ink-soft);font-size:.82rem}
+.plant-bed {padding:10px 12px;border-radius:13px;border:1px solid #94775552;background:#fff5e7bb}
+.plant-growing {background:linear-gradient(110deg,#e4ebd6d9,#fff5e7bb 70%)}
+.plant-ripe {background:linear-gradient(110deg,#f4e2b9df,#fff5e7bb 74%)}
+.plant-row {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:61px}
+.plant-row>div {display:grid;gap:2px}
+.plant-row small,.plant-row span,.plant-seed small {font-size:.8rem;color:var(--ink-soft)}
+.plant-row .btn {min-height:44px;min-width:80px;width:auto;flex:0 0 auto;padding:0 12px;white-space:nowrap}
+.plant-seeds {display:grid;gap:4px;margin-top:8px;padding-top:5px;border-top:1px solid #94775552}
+.plant-seed {min-height:48px;display:flex;align-items:center;text-align:left;gap:5px;padding:6px 4px}
+.plant-seed small {display:block;line-height:1.35}
+.plant-seed .cnt {white-space:nowrap;flex-shrink:0}

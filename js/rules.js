@@ -10667,7 +10667,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
   }
   if(mats.length>CRAFT_MAX_KINDS)errs.push('材料至多 '+CRAFT_MAX_KINDS+' 种');
   const kinds=[];for(const m of mats)if(!kinds.includes(m.kind))kinds.push(m.kind);
-  if(kinds.includes('花'))errs.push('花材不再用于手作；庭院种植尚未开放。');
+  if(kinds.includes('花'))errs.push('花料可赠送；部分品种另可在小厨房入菜。');
   if(kinds.length>1)errs.push('做一类东西只能用同类材料（'+kinds.join('、')+' 不能混用）');
   if(kinds.length===1&&!craftSkillValue(kinds[0]))errs.push('须先习得'+craftSkillsFor(kinds[0]).filter(k=>k!=='药理').join('或')+'才能开做');
   const total=mats.reduce((a,m)=>a+m.count,0);
@@ -12734,7 +12734,7 @@ const PLACES={
     {label:'子女',go:'enterPlace',arg:'nursery'},
     {label:'小厨房',go:'enterPlace',arg:'kitchen'},
     {label:'差事',go:'openDutyCouncil'},
-    {label:'种植',disabled:true,note:'暂未开放'}
+    {label:'种植',go:'openCourtyardPlanting'}
   ]},
   nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[]},
   kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',back:'courtyard',acts:[
