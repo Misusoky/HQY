@@ -25,6 +25,7 @@ const Fitting=(()=>{
   }
   function close(){
     owner=null;stageRequest++;
+    stopMotion();
     swatchObserver?.disconnect();
     const modal=find('.restmodal');
     modal.classList.remove('on');
@@ -57,16 +58,95 @@ const Fitting=(()=>{
   function reveal(){
     if(panel.open)find('#fitItems [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
-  let stageKey='',stageRequest=0;
+  let stageKey='',stageRequest=0,motion=null;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  function stopMotion(){
+    if(!motion)return;
+    cancelAnimationFrame(motion.frame);
+    motion.layer.remove();
+    motion.canvas.style.visibility='';
+    motion=null;
+  }
+  reduced.addEventListener?.('change',event=>{if(event.matches)stopMotion()});
+  function capture(canvas){
+    if(canvas.hidden||!panel.open||reduced.matches)return null;
+    // 临时画布按预览尺寸分配，不逐帧重做 1024 × 1536 的衣片合成。
+    const box=canvas.getBoundingClientRect();
+    const w=Math.round(Math.min(box.width,box.height*2/3,440));
+    if(w<40)return null;
+    const before=document.createElement('canvas');
+    before.width=w;before.height=Math.round(w*1.5);
+    const ctx=before.getContext('2d');
+    if(!ctx)return null;
+    ctx.drawImage(motion?.layer||canvas,0,0,before.width,before.height);
+    return before;
+  }
+  function dissolve(stage,canvas,before){
+    const layer=document.createElement('canvas'),w=before.width,h=before.height;
+    layer.width=w;layer.height=h;
+    layer.className='fit-dissolve';
+    layer.setAttribute('aria-hidden','true');
+    const ctx=layer.getContext('2d');
+    if(!ctx)return;
+    ctx.drawImage(before,0,0);
+    stage.appendChild(layer);
+    canvas.style.visibility='hidden';
+    const active=motion={canvas,layer,frame:0};
+    // 从肩线向下展开，错列圆点长大并连成整片；脸和发型始终用同一层。
+    const start=Math.max(0,Math.floor(h*277/1536)-3),spacing=7,dots=[];
+    for(let row=0,y=start;y<h+spacing;y+=spacing,row++){
+      for(let col=0,x=row%2?spacing/2:0;x<w+spacing;x+=spacing,col++){
+        const variation=((row*29+col*17)%11)/10;
+        dots.push([x,y, .55*(y-start)/(h-start)+.08*variation]);
+      }
+    }
+    const next=document.createElement('canvas');next.width=w;next.height=h;
+    next.getContext('2d').drawImage(canvas,0,0,w,h);
+    const started=performance.now();
+    const step=now=>{
+      if(motion!==active)return;
+      const t=(now-started)/380;
+      if(t>=1||!owner||reduced.matches){stopMotion();return}
+      ctx.clearRect(0,0,w,h);
+      ctx.drawImage(before,0,0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0,0,w,start);
+      for(const [x,y,delay] of dots){
+        const p=Math.min(1,(t-delay)/.35);
+        if(p<=0)continue;
+        const r=spacing*.82*p*p*(3-2*p);
+        ctx.moveTo(x+r,y);
+        ctx.arc(x,y,r,0,Math.PI*2);
+      }
+      ctx.clip();
+      ctx.clearRect(0,0,w,h);
+      ctx.drawImage(next,0,0);
+      ctx.restore();
+      active.frame=requestAnimationFrame(step);
+    };
+    active.frame=requestAnimationFrame(step);
+  }
   function preview(stage,layers){
     const key=layers.join('|');
     if(key===stageKey)return;
+    const hadStage=!!stageKey;
     stageKey=key;
     const token=++stageRequest,canvas=stage.querySelector('canvas');
     if(!canvas)return;
     const pics=[...stage.querySelectorAll('img')];
-    canvas.hidden=true;
-    pics.forEach(img=>img.style.visibility='');
+    if(!hadStage){
+      stopMotion();
+      canvas.hidden=true;
+      pics.forEach(img=>img.style.visibility='');
+    }
+    const fallback=()=>{
+      if(!owner||token!==stageRequest)return;
+      stopMotion();
+      canvas.hidden=true;
+      pics.forEach(img=>img.style.visibility='');
+      stageKey='';
+    };
     const ready=pics.map((img,i)=>{
       if(!layers[i])return Promise.resolve(null);
       if(img.complete&&img.naturalWidth)return Promise.resolve(img);
@@ -74,11 +154,14 @@ const Fitting=(()=>{
     });
     Promise.all(ready).then(([bottom,top,portrait])=>{
       if(!owner||token!==stageRequest)return;
+      const before=hadStage?capture(canvas):null;
+      stopMotion();
       const single=!layers[1];
-      if(!FitSeams.paint(canvas,{portrait,top,skirtId:layers[0],skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]}))return;
+      if(!FitSeams.paint(canvas,{portrait,top,skirtId:layers[0],skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]})){fallback();return;}
       canvas.hidden=false;
       pics.forEach(img=>img.style.visibility='hidden');
-    }).catch(()=>{if(token===stageRequest)stageKey=''});
+      if(before)dissolve(stage,canvas,before);
+    }).catch(fallback);
   }
   function render(){
     const changed=draft.full!==worn.full||draft.top!==worn.top||draft.skirt!==worn.skirt;
