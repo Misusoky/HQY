@@ -5791,7 +5791,7 @@ function sameEmperorMemory(a,b){
 function addEmperorMemory(entries,m,updateOpen=false){
   const exact=entry=>timelineTextKey(entry.text)===timelineTextKey(m.text);
   const existing=entries.find(entry=>sameEmperorMemory(entry,m))
-    ||(updateOpen&&m.type==='约定'&&!m.open?entries.find(entry=>entry.type==='约定'&&entry.open&&exact(entry)):null);
+    ||(updateOpen&&['约定','误会','分歧'].includes(m.type)&&!m.open?entries.find(entry=>entry.type===m.type&&entry.open&&exact(entry)):null);
   if(!existing){entries.push(m);return}
   const sameText=exact(existing);
   if(existing.type==='共历')existing.type=m.type;
@@ -5837,6 +5837,10 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
     trimEmperorMemories(e);
   }
   else if(field==='absence'){e.absence=(v&&typeof v==='object')?{reason:String(v.reason||v.note||'').slice(0,60),since:xunSerial(state.time)}:null;if(e.absence&&!e.absence.reason)e.absence=null}
+  else if(field==='privateMood'&&typeof v==='string'&&emperorInScene()){
+    const mood=v.trim().slice(0,90);
+    if(mood)e.privateMood=mood;else delete e.privateMood;
+  }
   else if(field==='hisState'&&typeof v==='string'){e.hisState=v.slice(0,90)}
   return majors;
 }
@@ -7495,24 +7499,24 @@ function relTier(who){
 }
 function empTier(){ // 帝的两档：明面宠爱、内里知心
   const favor=mlFavor(state||{}),inti=mlIntimacy(state||{});
-  const att=favor>=75?'盛宠：常召见、肯破例，也肯在人前护着'
-    :favor>=55?'偏宠：召见与赏赐不断，遇事愿意听一句'
-    :favor>=35?'有来有往：照例召见，赏赐不薄不厚'
-    :favor>=15?'客套：逢节有赏，平日想不起来'
-    :favor>0?'冷淡：牌子常被压着，年节也未必见一面'
-    :'未入眼：他此刻还不知道宫里有你这么个人';
-  const talk=inti>=70?'肯说私心与旧事，也听得进逆耳的话'
-    :inti>=50?'能谈旧事与心事，遇分歧会争两句'
-    :inti>=30?'可谈些旧事，仍不许你过问朝政与私心'
-    :inti>=10?'只问起居与场面，不交底'
-    :'公事公办，不谈私事';
-  return {favor,inti,attitude:att,talk};
+  const attitude=favor>=75?'盛宠，肯在人前护着':favor>=55?'偏宠，肯花心思安排相见'
+    :favor>=35?'照例召见与赏赐':favor>=15?'明面客套，少有优待':favor>0?'明面冷淡，少召见':'明面无宠，照礼数相待';
+  const stage=emperorStage(inti);
+  const talk={
+    生疏:'未必有意。若好奇，会为一句出乎意料的话多留片刻，不急着交底',
+    留意:'会在人群里留意她，想再听她说下去，找个合情的由头再见',
+    熟悉:'享受和她闲聊，可以主动分享趣事，拿两人都懂的事说笑',
+    信任:'肯让她看见疲惫和难堪，谈心事，意见不合也愿争两句',
+    亲近:'会期待她主动，敢说自己介意什么、想要什么，也会因落空而失落',
+    牵挂:'日常会惦念她，认真听她的意愿，作长远打算时给她留位置'
+  }[stage];
+  return {favor,inti,attitude,stage,talk};
 }
 function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是一见面就托账
   const w=String(who||'').trim();if(isPlaceholderWho(w))return '';
   if(typeof UI!=='undefined'&&UI.isEmperorId(w)){
     const t=empTier();
-    return `帝对你：明面宠爱 ${t.favor}（${t.attitude}）；知心 ${t.inti}（${t.talk}）。他待你的分寸就照这两条写：宠爱决定见不见、赏不赏、护不护，知心决定肯不肯谈私事；不可一见面就如知己，也不可无缘无故亲近。`;
+    return `帝对你：明面宠爱 ${t.favor}（${t.attitude}），知心「${t.stage}」（${t.talk}）。宠爱只管明面待遇，知心决定私下敢流露多少。已有共历、帝设与眼下分歧照旧，不推定两情相悦。`;
   }
   const t=relTier(w),v=t.value==null?'尚无往来':t.value;
   const seen=t.meets==null?'':(t.first?'你们这是头一回照面；':`你们此前见过 ${t.meets} 次；`);
@@ -8595,8 +8599,22 @@ function tickFamilyHouse(){
   return news.join(' · ');
 }
 // 帝设供模型把握人物，不预定主控受宠、初见或剧情结局。
+// 旧存档只在整段仍与出厂文字相同时补足相处方式，手写或改过的帝设一字不动。
+const EMPEROR_AFFECTION={
+  循礼护短:'欣赏有人当面说清自己的难处。动心后爱把闲时分给对方，邀她一同看旧案，偏盼她偶尔只为见他而来。吃味时礼数格外周全。吵过才肯承认，自己有时拿规矩挡了真话。',
+  惜才务实:'容易被专注做事的模样吸引，常留一道自己也解不开的难题等她来。吃味时偏要亲手替她做。习惯一听委屈就忙着想办法，怕她嫌他无趣，碰壁后才笨拙地坐下听她说完。',
+  笑里藏锋:'遇到敢接他玩笑又会反将一军的人便惦记，攒下趣事想先逗她笑。醋意也能说成笑话，最怕真心被当成戏言。玩笑伤人时会收声，独处才肯把那句真话重说一遍。',
+  避嫌留灯:'会为一个肯陪他静静读书的人留出身边的地方。吃醋反倒主动让路，怕一开口就成了旨意。若退让伤了人，私下肯承认想留她，等她自己选。',
+  迟来的公道:'对敢纠正他的人日渐挂心，私下会把还没拿定的事先说给她听。介意时容易把话说重，最怕她从此只肯称是。求和时会重提自己说错的那句话，改口后也等得起她的气消。',
+  好辩服输:'一场尽兴的争论比恭维更令他心动。独处爱念出书里他不服的那一段，盼她来驳。吃味时连别人的趣话都要挑错。最怕她不愿再辩，理亏肯认，想念却常绕远才说。',
+  一诺千金:'容易记挂认真对待小约定的人。亲近后会郑重地约一件微不足道的乐事，盼她也主动约他。失落时不再提下回。自己爽约先赔不是，把何时再见的决定留给她，绝不逼她应允。',
+  菀菀类卿:'相似会引他靠近，真正舍不得的却可能是眼前人与旧人不同的地方。吃味时问得极淡。若记错她的喜好，最怕她笑着迁就，笨拙地重问她本人的意思。别凭空添旧人的生平。',
+  高岭之花:'欣赏不一味迎合的人。想见她时常备好一个正经理由，等事情说完却舍不得散。吃味时忽然改用全称，怕她亲近的只是天子。若误伤了她，愿亲自登门，认错时比平日更简短。',
+  暴戾昏君:'既贪恋有人不怕他，又受不了对方不把他放在眼里。吃味嘴快，最怕温存全是惧意。想和好常先找个拙劣借口，话出口才察觉自己在求人。她的畏惧与退让都不能算作爱意。'
+};
 function emperorPreset(name,desc,temper,traits,court,people,boundary){
-  return {name,desc,text:['人格：'+temper,'特质：'+traits,'处事：'+court,'待人：'+people,'忌讳：'+boundary].join('\n')};
+  const format=person=>['人格：'+temper,'特质：'+traits,'处事：'+court,'待人：'+person,'忌讳：'+boundary].join('\n');
+  return {name,desc,legacyText:format(people),text:format(people+'私下相处：'+EMPEROR_AFFECTION[name])};
 }
 const COURT_PERSONAS=[
   emperorPreset('循礼护短','肯护人，但不愿给谁开私例。','沉稳谨慎，重礼法和先例；护短也不愿当众偏袒。','记性好，爱读律例与旧案；认准的规矩不轻改。','肯为难处补订规矩，既定规则尽量对各宫一体施行。','照顾亲近的人时不张扬；有人因此为难，愿意听明白再改。','拿私情逼他破例，或借他的照顾在外头逞势。'),
@@ -10983,7 +11001,7 @@ function buildOpeningWorld(proto,table=null){
   const addRel=(who,type,value)=>addRelRaw(who,{type,value:clamp01_100(value)});
 
   addNpc('皇帝','皇帝','',[emperor.traits],'',{
-    真实性情:emperor.traits, 在意:'旧物与“不取”；最厌被人拿命做局', 当前目标:'前朝与后宫都求一个稳', 对主控:'尚未留意'
+    当前目标:'前朝与后宫都求一个稳'
   },'听说',true,emperor.name,emperor.age);
   addRel('皇帝','宠爱',0);
 
@@ -11650,8 +11668,10 @@ function npcTasteSceneCue(s,who,line,item=null){
   if(!key||!t||npcStoryExit(s,who))return '';
   const asks=/偏好|喜好|(?:喜欢|爱|偏爱|中意|钟意).{0,4}(?:什么|哪|哪样|哪些)|(?:平日|素日|平素|往常|你).{0,6}(?:爱吃|爱喝)|(?:你|姐姐|妹妹|陛下).{0,8}(?:可|是否|会|也)?喜欢/u.test(t);
   const foodItem=item&&(item.cook||itemKindOf(item)==='food');
-  const row=npcTasteOf(s,who);
   const relevant=Object.keys(NPC_TASTE_POOLS).filter(k=>NPC_TASTE_TOPICS[k].test(t)||(k==='food'&&foodItem));
+  // 「陛下喜欢我吗」不能触发泛问喜好时的随机口味提示。
+  if(key==='@emperor'&&!relevant.length&&!/(?:喜好|偏好|喜欢什么|爱什么|中意什么)[呢么吗呀啊？?。！\s]*$/u.test(t))return '';
+  const row=npcTasteOf(s,who);
   const id=relevant.find(k=>!row.discovered.includes(k))||relevant[0]||(asks?Object.keys(row.values).find(k=>!row.discovered.includes(k))||'food':'');
   if(!id)return '';
   const value=row.values[id],known=row.discovered.includes(id);
