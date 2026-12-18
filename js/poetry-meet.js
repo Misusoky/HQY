@@ -20,11 +20,13 @@ const PoetryMeet=(()=>{
   const el=id=>document.getElementById(id);
   const turnOf=s=>Number(s?.turn)||0;
   const dateOf=s=>s?.time?xunSerial(s.time):null;
-  const held=s=>Number(s?.time?.month)>=2&&Number(s.time.month)<=12&&Number(s.time.month)%2===0&&s.time.xun==='上旬';
+  const monthOf=s=>Math.floor(dateOf(s)/2);
+  // 通常档只在月首的上旬开席；快进档用一个可玩的整月代表上下两旬。
+  const held=s=>{const t=s?.time,m=Number(t?.month);return Number.isInteger(m)&&m>=2&&m<=12&&m%2===0&&(t.xun==='上旬'||t.fastMonth===true);};
   function canEnter(s){
     if(!held(s))return false;
     const m=s.poetryMeet;
-    if(m?.v===2)return m.date!==dateOf(s);
+    if(m?.v===2&&Number.isFinite(m.date))return Math.floor(m.date/2)!==monthOf(s);
     // 旧版当天已经领取过彩头的存档，不因更新再提供第二场。
     return !(m?.turn===turnOf(s)&&m.result);
   }

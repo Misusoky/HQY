@@ -120,3 +120,26 @@ test('连续不开口每次只轮一人，换令也不抢下一句；NPC 气泡�
   assert.equal(x.save.poetryMeet.word,2);
 });
 
+test('沿真实流速跨月，通常与快进都在双数月开席，同月换流速不能二次赴会',()=>{
+  const x=fixture();
+  const game=files('js/game.js');
+  const start=game.indexOf('function advanceTime(');
+  x.evalIn(game.slice(start,game.indexOf('function sameNpcName',start)));
+  for(const fast of [false,true]){
+    x.save.time={year:1,month:1,xun:'下旬'};
+    delete x.save.poetryMeet;
+    x.evalIn('state.time=advanceTime(state.time,'+fast+')');
+    assert.equal(x.save.time.month,2);
+    assert.equal(x.save.time.xun,fast?'下旬':'上旬');
+    assert.equal(x.evalIn('PoetryMeet.canEnter(state)'),true);
+    x.evalIn('PoetryMeet.open();PoetryMeet.close()');
+    x.save.time.xun=fast?'上旬':'下旬';
+    if(!fast)x.save.time.fastMonth=true;
+    else delete x.save.time.fastMonth;
+    assert.equal(x.evalIn('PoetryMeet.canEnter(state)'),false);
+    x.save.time={year:1,month:3,xun:'下旬',fastMonth:fast};
+    assert.equal(x.evalIn('PoetryMeet.canEnter(state)'),false);
+    x.evalIn('state.time=advanceTime(state.time,'+fast+')');
+    assert.equal(x.evalIn('PoetryMeet.canEnter(state)'),true);
+  }
+});
