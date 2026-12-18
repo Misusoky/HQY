@@ -403,7 +403,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
   if(patch.emperor&&typeof patch.emperor==='object'){
-    for(const field of ['contact','intimacy','memories','absence','hisState']){
+    for(const field of ['contact','intimacy','memories','absence','hisState','privateMood']){
       const key='emperor.'+field;
       if(Object.hasOwn(patch.emperor,field)&&!Object.hasOwn(patch,key))patch[key]=patch.emperor[field];
     }
@@ -2056,6 +2056,7 @@ const Game={
     }
   },
   closeDawn(){
+    this._nightRequest?.controller.abort();
     delete state.xunDawn;
     $('#dawnModal').classList.remove('on');
     Game._chamberReport=null;
@@ -2116,18 +2117,39 @@ const Game={
     if(!opened&&(Game._pendingXunPop||Game._pregPending)){Game._pendingXunPop=false;Game._dawnPending=false;this._xunAfterDawn();}
     else if(!opened&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
   },
-  chamberOpening(where){
-    const e=(state.world&&state.world.emperor)||{};
-    const persona=String(e.persona||''),tr=String(e.traits||'');
-    let narr=/养心殿/.test(where)
-      ?'养心殿的灯只留了一盏。帝坐在榻边，听见你进来，没有立刻抬头，只把手里那卷书合上，搁在案上。'
-      :'夜漏过了三更，帝才到。他掀帘进来，身上还带着夜里的凉气，先抬手把随侍都遣了出去。';
-    let line='过来。';
-    if(/先皇后|元后|旧梦|菀菀|故人/.test(persona)){narr+='他看你的眼神有一瞬不像在看你，很快又移开了。';line='把灯挪近些。'}
-    else if(/冷|端方|高岭|寡情|清冷/.test(persona||tr)){narr+='他没有笑，只抬手示意你近前。';line='过来。'}
-    else if(/暴|昏|怒|戾|荒/.test(persona||tr)){narr+='他半靠在榻上，酒气未散，抬眼看你时像在掂量什么。';line='怕什么？过来。'}
-    else narr+='烛影晃了一下，他才开口。';
-    return {narr,line};
+  chamberOpening(where){ // 网络不可用时也能进夜话。未演出的事不当成共历。
+    const persona=emperorPersonaText(state);
+    const preset=EMP_PRESETS.find(p=>p.text===persona)?.name;
+    const last=state.emperor?.memories?.at(-1);
+    const close=mlIntimacy(state)>=50;
+    const lines={
+      菀菀类卿:'你平日爱用什么香？朕想听你自己说。',高岭之花:'坐吧。今夜不必拘礼。',暴戾昏君:'朕还不困。陪朕说几句话。',
+      循礼护短:'这里就咱们两个，礼数先搁一搁。',惜才务实:'朕有些好奇，你闲时喜欢做什么？',
+      笑里藏锋:'今夜免了问安。朕先问你，今日可好？',避嫌留灯:'灯亮不亮？若嫌晃眼，朕挪一挪。',
+      迟来的公道:'若有不顺心的事，今夜朕听你说。',好辩服输:'人说夜深宜静，朕倒想找人说话。你呢？',
+      一诺千金:'今夜有空，朕陪你坐坐。'
+    };
+    const choices=[
+      last?.open&&['分歧','误会'].includes(last.type)&&'那件事，朕还记着。你若不想谈，今夜便不谈。',
+      last?.open&&last.type==='约定'&&'那日说定的事，朕没忘。',
+      lines[preset],close?'有句话，朕想听你亲口说。今日可曾想过朕？':'今日过得可好？',
+      close?'此刻见了你，朕倒不急着睡了。':'夜深了，可倦了？'
+    ];
+    const line=choices.find(t=>t&&t!==state.emperor?.lastNightLine);
+    return {narrative:/养心殿/.test(where)?'养心殿里只留了一盏灯，帝搁下手里的书。':'帝掀帘进来，随侍都退到了外间。',
+      parts:[{who:'皇帝',type:'say',text:line}]};
+  },
+  async nightGreeting(where,signal){
+    const raw=await callModel('',{messages:chamberOpeningMessages(where),modelLane:'story',background:true,
+      noRetry:true,noStream:true,maxTokens:700,timeoutMs:18000,signal});
+    const p=parsePayload(raw);
+    const parts=this.sceneParts(p.scene)||[];
+    const speech=parts.filter(x=>x.type==='say').map(x=>x.text).join('');
+    if(!speech||speech===state.emperor?.lastNightLine||/^(?:怕什么[？?])?过来[。！]?$/u.test(speech)||
+      p.narrative.length>60||parts.map(x=>x.text).join('').length>SCENE_TEXT_LIMIT||
+      parts.some(x=>!['act','say'].includes(x.type)||x.who&&!UI.isEmperorId(x.who)))return null;
+    // 只接收帝的开场，不应用模型自带的台账、地点、选项或收尾。
+    return {narrative:p.narrative,parts:parts.map(x=>({...x,who:'皇帝'}))};
   },
   continueHeqinLine(id){
     if(phase!=='FOCUS_SELECT'||!heqinContinueLine(state,id))return;
@@ -2140,6 +2162,7 @@ const Game={
       !$('#dawnModal').classList.contains('on')||!gate?.ready)return false;
     if(!confirm('走到「弑君」结局？本档在这一夜收束。'))return false;
     if(!consumeInventoryRef(gate.item))return false;
+    this._nightRequest?.controller.abort();
     state.heqinFinale={id:'regicide',turn:state.turn};
     chronicleAdd('命途「弑君」已成：是夜帝崩，宁妃一生至此收束。');
     delete state.xunDawn;
@@ -2156,22 +2179,32 @@ const Game={
     UI.openNativePopup(dlg);
     return true;
   },
-  openChamberScene(){
-    delete state.xunDawn; // 夜账里点「入帐相见」：单独进剧情对话，演承宠夜话；不占精力、不结算本旬
-    const r=Game._chamberReport;
-    if(!r||r.kind!=='me'){this.closeDawn();return}
-    $('#dawnModal').classList.remove('on');
-    const where=r.where||'养心殿',opening=this.chamberOpening(where);
-    this.openScene({
-      eventSource:'皇帝',narrative:opening.narr,
-      scene:{state:'ongoing',who:'皇帝',line:opening.line,when:'今夜',where}
-    },{localOpening:true});
-    if(sceneCtx){
-      sceneCtx.chamber=true;sceneCtx.standalone=true;sceneCtx.chamberWhere=where; // 夜话不结算，重排操作栏隐去赠礼
-      sceneCtx.brief={kind:'chamber',question:`与${dispName(sceneCtx.who)}的这一夜：主控想从他那里得到什么（一句话、一个态度、一个承诺），他愿意给多少，分寸与后果是什么？`,stake:'',opponent:sceneCtx.who,note:'',source:''};
-      this.renderSceneOpts(sceneCtx.lastOptions);
+  async openChamberScene(){
+    const r=this._chamberReport;
+    if(!r||r.kind!=='me'||this._nightRequest?.report===r)return;
+    const where=r.where||'养心殿',save=state,epoch=runEpoch;
+    const request=this._nightRequest={report:r,controller:new AbortController()};
+    const button=$('#dawnOps .btn-primary');
+    if(button){button.disabled=true;button.textContent='入帐中…'}
+    let opening;
+    try{
+      opening=await this.nightGreeting(where,request.controller.signal);
+    }catch(e){
+      if(!request.controller.signal.aborted)console.warn('[夜话] 改用本地开场',e.message);
+    }finally{
+      if(this._nightRequest===request)this._nightRequest=null;
+      if(button){button.disabled=false;button.textContent='入帐相见'}
     }
-    Game._chamberReport=null;
+    if(request.controller.signal.aborted||epoch!==runEpoch||save!==state||this._chamberReport!==r)return;
+    opening=opening||this.chamberOpening(where);
+    delete state.xunDawn;
+    $('#dawnModal').classList.remove('on');
+    this._chamberReport=null;
+    this.openScene({
+      eventSource:'皇帝',narrative:opening.narrative,
+      scene:{state:'ongoing',who:'皇帝',parts:opening.parts,when:'今夜',where}
+    },{localOpening:true,chamberWhere:where});
+    if(state.emperor)state.emperor.lastNightLine=opening.parts.filter(x=>x.type==='say').map(x=>x.text).join('');
   },
   hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
@@ -3638,10 +3671,10 @@ const Game={
       if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；等玩家应对，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。`;
       if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
       if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
-      if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，他肯花心思，"主动记得、提前安排、破例"至少体现其一':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
+      if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，肯花心思，怎么见她看帝设和近来相处':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
       if(npcVisit)msg+=`${items||mainMiss||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
       msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、突发事件、旧事被翻上门等皆可），就此停止，不结算应对后果；';
-      if(visitHit)msg+='帝相处的正戏在这场：给足一来一往的实际内容（谈旧事、记挂着什么、破什么例），并经 statePatch["emperor.contact"] 记一句相处注记；';
+      if(visitHit)msg+='帝此番有自己的来意，可只是想同她分享一件趣事或接回上次没说完的话。由他先开口，停在她能回应的地方，等收场再记相处；';
       if(mainMiss)msg+=`并务必以 statePatch.plots 落账一条 line="主线" 的新条目（id 用 "p-" 加短标题，note 一句话写清走向，可给 dueText 期限）${meta._mainMissed?'——此前已要求开立新主线仍未落账，本轮务必落账':''}；`;
       else if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
       else msg+='玩家点「结束对话」后统一结算本旬；';
@@ -4668,6 +4701,11 @@ const Game={
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
       sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
       sceneCtx.craft=Game._plotCraft||''; // 「去办」认出的技艺：本轮起每轮提醒考较，别只在开场提一次
+    }
+    if(local?.chamberWhere){
+      sceneCtx.chamber=true;sceneCtx.standalone=true;sceneCtx.chamberWhere=local.chamberWhere;
+      sceneCtx.scheme=null;sceneCtx.banquet=null;sceneCtx.plotId='';sceneCtx.craft='';
+      sceneCtx.brief={kind:'chamber',question:'今晚他原本想怎样和她相处？听了她的话，他是顺着说下去、改变主意，还是只想相伴片刻？'};
     }
     if(local?.supplyHearing){
       sceneCtx.supplyHearing=local.supplyHearing;
@@ -5786,7 +5824,8 @@ const Game={
       const target=gift?.who||sceneCtx.wantWho||sceneCtx.who;
       msg+=npcTasteSceneCue(state,target,gift?.intentText||choice,gift?.item||pendingGift?.item);
     }
-    if(!endReq)msg+='\n【接话由玩家自选】本轮只演 NPC 与客观场面；不要替玩家写台词。options 返回空数组，不为主控生成预设接话。';
+    const social=!endReq&&emperorSocialScene(sceneCtx?.who);
+    if(!endReq)msg+=social?'\n只演帝与眼前可见的场面，不替玩家接话，options 返回空数组。':'\n【接话由玩家自选】本轮只演 NPC 与客观场面；不要替玩家写台词。options 返回空数组，不为主控生成预设接话。';
     const sharedRecord=!!taskReview&&(sceneCtx.scheme||sceneCtx.intrigue)&&msg.includes('本场完整记录（按先后）');
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
     const proxyEntries=taskReview?(state.pending||[]).filter(x=>x.proxyGift&&taskReview.some(l=>l.type==='say'&&
@@ -5803,7 +5842,7 @@ const Game={
     if(destiny)msg+=DestinyScenes.prompt(state,destiny,!!endReq,debut,sceneCtx.lines);
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     req.modelLane=endReq?'other':'story';
-    if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':'scene';
+    if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':social?'emperor':'scene';
     const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
     if(paceTurn)req.sceneBudget={retried:false};
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
@@ -6080,7 +6119,8 @@ const Game={
       :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'一次自然的回应就够；话已说完，可让场面停在这里。'}`):'';
     const banquetNote=banquet?`【宴席】本场是「${sceneCtx.banquet.name}」：席上人多，一轮里可有二三人各自开口，每人都用 who 标明、各成一只气泡；被主控问到的人（含她看向的具名或在场经手人）先回应；已经在办一件事，就不要用乐起、席将散打断，更不能根据对话轮数说宴过半。没有实事时才让席间的关系或机会自然变化。`:'';
     const asked=(sceneCtx.lines||[]).filter(l=>l.who==='npc'&&/[？?]/.test(String(l.text||''))).slice(-5).map(l=>`「${String(l.text||'').slice(0,40)}」`).join('；');
-    const askedNote=asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
+    const social=emperorSocialScene(sceneCtx.who);
+    const askedNote=asked&&social?`已经问过：${asked}。不重复追问，没答也由她。`:asked?`本场对方已经问过的问句：${asked}。无论这些问句是否已得到回答，都不得原样再问或换说法重问；对方若还缺答案，直接给出处置、条件或下一步行动。`:'';
     let handoffNote='';
     if(!sceneCtx.maid&&isServantWho(sceneCtx.who)){ // 引见/通传的宫人占着对话人：正主真到场了才提示交人
       const heard=sceneCtx.lines.map(l=>String(l.text||'')).join(' ');
@@ -6090,7 +6130,7 @@ const Game={
     const plainChoice=!/[（(【]/.test(String(choice||'')); // 老式选项只有叙述、没标动作与台词：额外交代一句，别把打算当成她说出口的话
     const parseNote=plainChoice?'这一条没有用括号标出动作、也没标明哪句是说出口的原话：按她此刻的言行演绎，NPC 只回应她实际做了、说了的，不得把她心里的打算当作已说出口的承诺来复述。':'';
     const whoNote='一轮里两人以上开口时，每段 act/say 都要标 who（含当前说话人的段），换人先写一句 narr 过场；没标 who 的台词按上一位说话人算。';
-    const awayNote=(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))
+    const awayNote=(!sceneCtx.chamber&&typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))
       ?`【帝离场】帝若在本轮起驾、离开或被引走（袍角消失、圣驾远去、摆手令退都算），场上只剩宫人、侍卫或妃嫔时，下一句起必须把 scene.who 改成留下开口的那位，台词与动作都标 who；此后未标 who 的话一律算在留下的人头上——不得再让帝开口、不得替帝安动作，也不得把宫人的话（称「陛下」、自称「奴才／奴婢」、称主控「主子／娘娘」）算成帝说的。`
       :'';
     const addressee=(function(){ // 只有当面称呼（开口叫名、转向/看向某人）才算冲另一个人说话；话里提到谁不等于跟谁说
@@ -6121,7 +6161,7 @@ const Game={
       ?`这一轮玩家是当面叫「${addressee.id}」说话：由${addressee.id}本人回应（台词标 who，并把 scene.who 改为「${addressee.id}」），当前对话人${sceneCtx.who}只作陪衬，不得代他作答。`
       :`这一轮玩家当面叫「${addressee.id}」，但这一场她还没出过场：她若就在近处（廊下、外间、同院、随行），可写她应声进来，由本人回应并把 scene.who 改为她；她若不在这一处（别宫、宫外、已回去），由当前对话人${sceneCtx.who}如实回一句不在、已回去或改日再请，不得让「${addressee.id}」凭空开口，也不得改 scene.who。`);
     const craftNote=(sceneCtx.craft&&!sceneCtx.skillVerdict)?`【考较】本场要办的事动用主控的「${sceneCtx.craft}」：她这一轮若当场动手做活、献艺或交活验看，必须在 scene 里发 skillTest（skill:"${sceneCtx.craft}"，dc 按难度取 30—70），成败由前端掷定、当场公示，你不得自写做成或做砸；只是说话、送物、跑腿则不发。`:'';
-    const relNote=relCue(sceneCtx.who);
+    const relNote=social?'照帝设与知心回应，别替她决定情意。':relCue(sceneCtx.who);
     const personaCue=npcActCue(sceneCtx.who);
     const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
     let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}${askedNote}`+this.sceneContextBlock({currentChoice:choice});
@@ -6207,12 +6247,12 @@ const Game={
     }
     if(sceneCtx.chamber&&!said){
       phase='RESOLVING';
-      this.sayNarrative('帘帐落下，烛火渐暗。你没有多话，他也没有再问。天将明时，你起身告退。');
+      this.sayNarrative('帝没有再开口。帐外的烛火渐暗。');
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
       return;
     }
     const settle=sceneCtx.chamber
-      ?'这是帝召主控侍寝的夜话，不是本旬养成重心：不结算本旬养成、不写 changes、不写数值。只写一两句收场旁白（帘帐落下、烛尽、天将明、你告退等），不写露骨过程。这一夜谈成的约定、给出的信物与值得记住的共同经历必须留痕：statePatch 只允许写 "pending"（add 列本场的新约定，remove 列已兑现的旧约原文）、"inventory.add"（他赏的东西）、"emperor.memories"（[{text,type,open}]，约定写 type="约定" 且 open=true）。'
+      ?'这是帝召主控侍寝的夜话，不是本旬养成重心：不结算本旬养成、不写 changes、不写数值。收在帐中话尽，不写离场、回程，不写露骨过程。这一夜谈成的约定、给出的信物与值得记住的共同经历必须留痕：statePatch 只允许写 "pending"（add 列本场的新约定，remove 列已兑现的旧约原文）、"inventory.add"（他赏的东西）、"emperor.memories"（[{text,type,open}]，新约定写 type="约定" 且 open=true）、"emperor.privateMood"（只记他的心绪变化）。'
       :(sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
       :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
@@ -6235,7 +6275,7 @@ const Game={
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。例：「这幅《春山图》，本宫改日送给你。」才记 give；「奴婢明日遣人给您送一匹好布。」才记 receive。「能给我一匹布么」「我得空再看看」「打算送」不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const allyVisitClose=sceneCtx.bookedAllyVisit?'本场只约定日后见'+npcLifeName(sceneCtx.bookedAllyVisit)+'；尚未相见，不写成新待办、帝宠变化或已经赴约。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -6306,7 +6346,11 @@ const Game={
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
         const sp=settlementPatch(p),patch={};
-        for(const k of ['pending','pending.add','pending.remove','inventory.add','emperor.memories'])if(sp[k]!=null)patch[k]=sp[k];
+        for(const k of ['pending','pending.add','pending.remove','inventory.add'])if(sp[k]!=null)patch[k]=sp[k];
+        for(const field of ['memories','privateMood']){
+          const key='emperor.'+field,value=sp[key]??sp.emperor?.[field];
+          if(value!=null)patch[key]=value;
+        }
         if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired()}
         syncActionState();
       }catch(e){console.warn('[夜话] 留痕失败',e)}
@@ -6987,7 +7031,7 @@ const Game={
     if(Math.random()<chance){
       const meta=ensurePlotMeta();meta.visitThisTurn=state.turn; // 本旬来客额度已用
       const where=this.homeLocation()||'本宫住处';
-      const msg=`第${xunNo()}旬：玩家递帖相邀「${name}」，对方应了（成算 ${Math.round(chance*100)}%）。${isEmp?'帝':'她'}依约来到${where}。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':who}」，scene.where 写「${where}」，narrative 只交代你在何处迎候、此人如何进门，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝应你的帖子而来：须写他为何肯来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':'她既肯应帖，就不是空坐：须带实际来意或情绪，态度按其性情、位份与交情写，不得有求必应。'}精力已由前端扣定，不得重复加减。`;
+      const msg=`第${xunNo()}旬：玩家递帖相邀「${name}」，对方应了（成算 ${Math.round(chance*100)}%）。${isEmp?'帝':'她'}依约来到${where}。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':who}」，scene.where 写「${where}」，narrative 只交代你在何处迎候、此人如何进门，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝应你的帖子而来：让他自己说出或做出一件此刻想与你分享的事，照应邀请，收场经 statePatch["emperor.contact"] 记一句相处注记。':'她既肯应帖，就不是空坐：须带实际来意或情绪，态度按其性情、位份与交情写，不得有求必应。'}精力已由前端扣定，不得重复加减。`;
       this.round1(msg,`相邀·${name}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&who,hostGuest:who,whoHint:isEmp?'皇帝':who,mode:{kind:'act',text:'相邀'+name,who:isEmp?'皇帝':who,ctx:[who,name]}});
     }else{
       UI.actResult(`相邀 · ${name}`,inviteRefusalText(who),[]); // 写好的回绝，不调模型
@@ -7047,7 +7091,7 @@ const Game={
     const who=isEmp?'帝':dispName(v.id);
     const where=this.homeLocation()||'本宫住处';
     const errand=v.reasonKind==='errand';
-    const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：须写出他为什么此刻来、记得什么或破什么例，收场经 statePatch["emperor.contact"] 记一句相处注记。':(errand?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细，也不必留出什么大用。':'她是主动登门，须有实际来意（消息、请托、试探、赔礼或结盟），不得写成恰好路过；肯不肯说、说到几分，按交情与性情来。')}来客不占精力，也不要写成主控另行出门。`;
+    const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：让他先开口，承接真实旧事、自己的兴致或心绪，不必有差事，收场经 statePatch["emperor.contact"] 记一句相处注记。':(errand?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细，也不必留出什么大用。':'她是主动登门，须有实际来意（消息、请托、试探、赔礼或结盟），不得写成恰好路过；肯不肯说、说到几分，按交情与性情来。')}来客不占精力，也不要写成主控另行出门。`;
     const play=yes=>{
       if(!yes)return;
       this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上

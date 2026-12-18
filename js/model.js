@@ -43,7 +43,20 @@ function promptItems(list,text,limit,important){
   return list.filter(it=>keep.has(it));
 }
 function emperorPersonaText(s){
-  return String(s.world?.emperor?.persona||'').split('<player>').join(String(s.protagonist?.name||'主控'));
+  const original=String(s.world?.emperor?.persona||'');
+  const preset=EMP_PRESETS.find(p=>p.legacyText===original);
+  return (preset?.text||original).split('<player>').join(String(s.protagonist?.name||'主控'));
+}
+function promptNpcHidden(s,id,n){
+  const h={};
+  for(const [k,v] of Object.entries(n.hidden||{}))h[k]=typeof v==='string'?v.slice(0,180):v;
+  if(isEmperorInSave(s,id)){
+    // 旧档的开局印象不会随关系更新。帝的近况、知心与帝设才代表本场。
+    if(h.对主控==='尚未留意')delete h.对主控;
+    if(h.在意==='旧物与“不取”；最厌被人拿命做局')delete h.在意;
+    if(s.world?.emperor?.persona)delete h.真实性情;
+  }
+  return h;
 }
 function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
@@ -153,7 +166,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // 恩宠账：普通请求留近况，帝的对话收尾另保留较早的约定与信物。
   if(s.emperor&&typeof s.emperor==='object'){
     const e=Object.assign({},s.emperor);
-    const withEmperor=emperorInScene()||UI.isEmperorId(sceneWhoHint);
+    const withEmperor=emperorInScene()||emperorOpening(focusMsg);
+    delete e.lastNightLine;delete e.privateMood; // 只在帝本人演绎与本场收尾时给，不混入普通人物、传闻或日常。
     e.memories=withEmperor?emperorRecall(e):(Array.isArray(e.memories)?e.memories.slice(-12):[]);
     delete e.activityByXun;delete e.activityV1;
     delete e.rumors; // 传闻只进相关对话，不能混进已发生的事实
@@ -183,19 +197,20 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s,exits);
-    const goalOf=(id,n)=>{if(n.lifeArc?.rev)return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
+    const goalOf=(id,n)=>{if(n.lifeArc?.rev||isEmperorInSave(s,id))return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
       const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
       const kin=familySisterBrief(id,s);
+      const emperor=isEmperorInSave(s,id),usePersona=emperor&&s.world?.emperor?.persona;
       const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
         dead:n.dead||undefined};
       if(n.dead)publicLife.health='已故';
       else if(hiddenFormulaVitality(n,id)<consortVitalityCap(n,id))publicLife.health='气血亏虚';
       if(n.known===false&&focus.has(id)){
-        const h=n.hidden&&typeof n.hidden==='object'?n.hidden:{};
+        const h=promptNpcHidden(s,id,n);
         npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction,age:n.age,known:false,
-          traits:normalizePersona((n.profile&&n.profile.traits)||[]),
+          traits:usePersona?[]:normalizePersona((n.profile&&n.profile.traits)||[]),
           trueNature:String(h.真实性情||'').slice(0,100),
           goal:goalOf(id,n)};
         continue;
@@ -203,7 +218,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       if(!focus.has(id)){ // 花名册：身份、性情、目标与最近一句，足以不穿帮，又不必每旬背完整生平
         const pr=n.profile||{};
         npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction||undefined,age:n.age,known:n.known!==false,
-          traits:normalizePersona(pr.traits),
+          traits:usePersona?[]:normalizePersona(pr.traits),
           recent:pr.recent?.length?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
           goal:goalOf(id,n)||undefined};
         continue;
@@ -230,14 +245,12 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
           }
           pr.impressions=im;
         }
+        if(emperor)delete pr.depth;
+        if(usePersona)pr.traits=[];
         c.profile=pr;
       }
       if(c.hidden&&typeof c.hidden==='object'){
-        const h={};
-        for(const k in c.hidden){
-          const v=c.hidden[k];
-          h[k]=typeof v==='string'?v.slice(0,180):v;
-        }
+        const h=promptNpcHidden(s,id,n);
         if(a?.rev)delete h.当前目标;
         c.hidden=h;
       }
@@ -339,6 +352,7 @@ const STORY_OUTPUT_CHECK={
   proxy:'到期只报一次当前结果：若已送达或原物退回，正文、状态和原话一致；按实际接手处置物品。'
 };
 function storyOutputChecklist(mode){
+  if(mode==='emperor')return '【落笔前】'+STORY_OUTPUT_CHECK.common+STORY_OUTPUT_CHECK.dialogue+'私下可因好奇、挂念或想亲近而发问。不要把她的拒绝当欲擒故纵，不套用固定情话。只交约定格式的 JSON。';
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
   return '【交卷前】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 只交约定格式的 JSON。';
 }
@@ -359,7 +373,8 @@ function buildSystem(focusMsg,kind){
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
   const compact=compactState(state,focusMsg);
   const sisterId=state.familyHouse?.sister;
-  const sys=buildStaticSystem(kind)+'\n'+NO_DIALOGUE_TICS+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg)
+  const imperial=kind!=='routine'&&emperorOpening(focusMsg);
+  const sys=buildStaticSystem(kind)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)+courtAftermathBrief(state)
@@ -369,7 +384,7 @@ function buildSystem(focusMsg,kind){
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
-    +(kind==='routine'?'':emperorPortraitBrief()+(/【恩宠账·到期】|帝主动与主控相见|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(focusMsg||''))?'\n'+EMPEROR_SCENE_ROMANCE:''))
+    +(kind==='routine'?'':emperorPortraitBrief()+(imperial?'\n'+EMPEROR_SCENE_ROMANCE+'\n'+relCue('皇帝')+emperorMoodBrief()+'\n【帝出场】他主动来时，从他自己的来意开口。若是应邀，演他怎么接她的邀请。有人在旁只露合乎礼数的一面，正事优先。':''))
     +secretsBrief() // 主控掌握的把柄：信息差经济的硬通货
     +servantFocusBrief(); // 本场若在跟自己的宫人说话，才给她的完整档案
   return sys;
@@ -380,17 +395,57 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
   if(!ps)return '';
   return '\n\n【帝设·执行】帝出场时照帝设写。选合时宜的口吻、动作或分寸自然显露，邻近轮次不反复用同一口癖或手势。帝设与随机性情冲突时，以帝设为先。';
 }
+function emperorOpening(msg){
+  return UI.isEmperorId(sceneWhoHint)||/【恩宠账·(?:到期|未了约定)】|帝主动与主控相见|帝已在本宫门外通传|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(msg||''));
+}
+function emperorMoodBrief(){
+  const mood=state.emperor?.privateMood;
+  return mood?'\n【帝上次分别后的心绪，仅供帝本人扮演】'+String(mood).slice(0,90)+'。结合如今的处境决定还在不在意。不要复述，旁人不知，不能当作双方约定或已做的事。':'';
+}
+function emperorSocialScene(who){
+  const c=sceneCtx;
+  if(!c||!UI.isEmperorId(who))return false;
+  if(c.chamber)return true;
+  if(c.banquet||c.scheme||c.intrigue||c.supplyHearing||c.investigation||c.promotion||c.pendingWork||c.plotId)return false;
+  return !c.brief||['social','encounter'].includes(c.brief.kind);
+}
 const EMPEROR_SCENE_ROMANCE=[
-'【只对戏中的皇帝：两个人的感情线】玩家自订帝设优先。先回应主控当下真正递过来的意思，再决定接住、回试、避开还是拒绝。情意靠他自己的一句话或一个选择，不靠旁白宣告、赏赐、涨宠爱或每轮亲密动作。正事先给答复，不把公事硬写成调情；主控没有示好也不替她动心。',
+'【只对戏中的皇帝】玩家帝设优先。设身处地想他此刻为什么想见她，盼她自愿给他什么，又有什么怕她看出来。未动心也可以只是好奇、不耐或心有旁骛。只演可见言行，不解释内心，不替她心动、答应或原谅。人前守礼，不擅自屏退旁人、泄露私话或假定独处。有正事先答正事。',
 '诗句、题款、礼物或反话若带言外之意：他读到内容后，至少对其中一个具体意象或意思作出反应。认得出处可顺带一提，但不能用考据或「谁题的」代替回应；不确定出处不硬认。他可以听懂却故意只答一半，也可以误会，但要让读者从他答的那半句看出他究竟接住或避开了什么。不要代主控解释原意。',
-'让他也有主动的一步：时机合适时，他可以提一件确实共有的旧事、兑现一句小约定，或说出一点自己的顾虑；没有共同旧事就用此刻的细节，不编初识之外的回忆。人前顾及位份和旁听者，私下才可能留半句真话；没有确认独处就不擅自屏退旁人或泄露私话。亲疏按知心而非宠爱：生疏时认真听完已是分量，熟悉后才自然回试，信任后才偶尔交底。不要每次靠反问、贴近或相同的小动作收尾。'
+'不必等她示好。私下可主动邀她做件小事、分她一点今日的趣味，或因她一句话打乱原先的打算。让帝设决定他怎样示爱、吃味、退缩或低头，允许失言与看错。知心决定肯露多少私心，亲疏不强行跳档。若她拒绝就停，别用权势讨回应。',
+'旧事要改变今天的选择。她上回不喜欢的照拂，他这回会怎样改？误会未解，别自动和好。只用他亲历或确知的事，分清旧约与已兑现，不编默契。没有合适旧事就接眼下。别每轮翻旧账、反问、靠近、欲言又止或靠赏赐表达。'
 ].join('\n');
+const EMPEROR_TALK_STYLE='【文风】架空盛唐口吻。帝自称朕，旁人称陛下，旁白称帝，只写你能听见、看见的事，叙述称主控为「你」。不泄暗账、系统与数值。不写内心判词、动作清单、空镜或文末感悟。说当面能说出口的话，长短随性情。短短一句也可以，不复述她的原话。';
+const EMPEROR_SOCIAL_RULES=[
+'【与她相处】先接她这一句的意思。没差事也可以有来有往。可以真想知道她的事而发问，或只说笑、逗她、坦白想念、安静相陪。依帝设和当下气氛选，别轮番照做。话到需要她回应之处就停，不替她接话。',
+'若谈到实事，已答就用，能做先做，做不到说清障碍。已问过的不换词重问，没回答也不逼问。拒绝或离开要尊重，不另生事端拖住她。计划不算已做，本场账只记新确认的事实，未接下的事不挂待办。',
+SCENE_CONTINUITY_RULE
+].join('\n');
+function emperorSettleBrief(){
+  return emperorPersonaBrief()+emperorPortraitBrief()+emperorMoodBrief()+
+    '\n【留住这一次相处】有值得延续的事，记她实际说过的短句或所做的事、他如何回应、还有什么没说开。题款记他接住的意思。勿凭空补旧事、听闻或和好。已化解的分歧、误会或兑现的约定，用原文和原 type 写 open:false。仅单方面盼望不立约。'+
+    '\n若这次相处改变了他下次想如何待她，用 statePatch["emperor.privateMood"] 留一句缘由和他的心绪或打算（90字内，只供扮演）。取代已过时的心绪，已经放下则写空串，没变化省略。别替她断定心意。'+
+    (sceneCtx.chamber?'夜话只用 emperor.memories 留共历，不写 contact、宠爱或知心。':
+      '有内容才写 emperor.contact。普通问安不涨宠爱。帝主动袒护、明显破例、兑现约定或确因她改变态度，可酌加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，不重复计夜账或互动。');
+}
 function emperorPortraitBrief(){
   const portrait=emperorPortrait(state);
   const memory=state.npcLife?.emperorMemory;
   const tree=memory&&!disguiseActive(state)?'\n【海棠旧事·帝知道】主控曾托人转达这个主意：'+memory.suggestion+'。结果：'+memory.text+' 有合适时机可以提起，不写成主控当面说过的话。':'';
   if(!portrait)return tree;
   return tree+`\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
+}
+function chamberOpeningMessages(where){
+  const w=state.world?.emperor||{},e=state.emperor||{};
+  const here=/养心殿/.test(where)?'她奉召到养心殿':'帝已来到她的住处';
+  const context={where,时日:fmtTime(),她:state.protagonist?.name,位份:state.protagonist?.rank,称呼:sceneAddress('皇帝')?.callMe,
+    帝设:emperorPersonaText(state)||w.traits,知心与宠爱:empTier(),近况:e.hisState,
+    共历:emperorRecall(e,9),上次夜话开头:e.lastNightLine};
+  return [{role:'system',content:[
+    '你在《红墙引》中扮演皇帝。只写今夜两人独处的第一句话，可配一个动作。帝自称朕。不替她说话、行动或动心，不露骨，不预演后续。只输出 JSON。',
+    EMPEROR_TALK_STYLE,EMPEROR_SCENE_ROMANCE,emperorPortraitBrief(),emperorMoodBrief(),heqinRouteBrief(state),
+    '只返回 {"narrative":"到场旁白","scene":{"state":"ongoing","parts":[{"type":"say","who":"皇帝","text":"他亲口说的话"}]}}。旁白不含对白，最多40字。动作另用 act。parts 合计最多'+SCENE_TEXT_LIMIT+'字。'
+  ].join('\n')},{role:'user',content:here+'，已是夜里，没有旁人。今夜他想同她说什么？若上次有未尽之意，先想这会怎样改变他的开口。也可以从当下的小事说起，别每次翻旧账。不要重复上次开头，不用「过来」开场，不添传召、奖赏或通传，不换地方。\n'+JSON.stringify(context)}];
 }
 function npcRumorTopics(choice){
   if(!sceneCtx||disguiseActive(state))return [];
@@ -416,7 +471,9 @@ function npcRumorTopics(choice){
     const priority=(speaker.faction&&speaker.faction===n.faction?2:0)+(context?1:0);
     return {who,rank:state.courtTable?courtLabel(n.rank,who):n.rank||'',context:context.slice(0,150),named,requested:named&&(direct||sceneCtx.maid),tracked:!!a?.rev,observed,priority};
   });
-  const requested=topics.filter(topic=>topic.requested);
+  const social=emperorSocialScene(self);
+  const requested=topics.filter(topic=>topic.requested&&(!social||!present.has(topic.who)));
+  if(social&&!requested.length&&!/宫里|宫中|六宫|听说|听闻|风声|传闻|新鲜事/.test(choice))return [];
   if(!direct&&!requested.length&&(sceneCtx.heardRumor||sceneCtx.scheme||sceneCtx.plotId||sceneCtx.promotion||sceneCtx.chamber))return [];
   const eligible=(requested.length?requested:topics).filter(topic=>!present.has(topic.who));
   if(!eligible.length)return [];
@@ -463,36 +520,36 @@ function buildSettleMessages(userMsg){
       +NPC_RUMOR_RECORD_RULES
       +'\n\n'+addressBrief(state)
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
-      +(emperorScene?emperorPersonaBrief()+emperorPortraitBrief()+
-        '\n【留住这一次相处】若有一句话、一件东西、一个分歧或一项约定值得他在下次提起，只记一条具体的 emperor.memories 或 emperor.contact。保留实际说过的措辞和来由；若他回应过题款，就记他真正接住的那层意思，别只记「受赠」。普通问安仍不加宠爱；若本场实际出现帝主动袒护、明确破例、兑现约定或因主控的言行而明显改变态度，可按分量加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，也不重复计夜账或刚结算的礼物。临别时不要临时编出一条新共历，旁人传的事也不能记成两人的共历。':'')},
+      +(emperorScene?emperorSettleBrief():'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
       '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
       +'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
 /* 对话与互动共用短版场景规则。玩家手动接话或主动用妙言，无需预生成两条候选。 */
-const SCENE_RULES=[
-'你是文字游戏《红墙引》的主持人。只演场上人物对玩家这一步的反应。只输出一个 JSON 对象。',
-NO_DIALOGUE_TICS,
-TURN_STYLE,
+function sceneRules(social){
+  return [
+social?'你正在《红墙引》中扮演皇帝。用他本人的口吻和行动与眼前的她相处。只输出一个 JSON 对象。':'你是文字游戏《红墙引》的主持人。只演场上人物对玩家这一步的反应。只输出一个 JSON 对象。',
+social?'':NO_DIALOGUE_TICS,
+social?EMPEROR_TALK_STYLE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
-'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
+social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
 '【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
 '【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
-'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
-SERVANT_SCENE_RULE,
+social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
+social?'':SERVANT_SCENE_RULE,
 SCENE_PUBLIC_CAST_RULE,
-SCENE_PROGRESS_RULES
-].join('\n');
+social?EMPEROR_SOCIAL_RULES:SCENE_PROGRESS_RULES
+].filter(Boolean).join('\n');
+}
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
 function buildSceneSystem(who,interaction=false){
   let n=(state.npcs||{})[who];
   if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
   const prof=n.profile||{};
-  const hidden={};
-  if(n.hidden&&typeof n.hidden==='object')for(const k in n.hidden){const v=n.hidden[k];hidden[k]=typeof v==='string'?v.slice(0,180):v}
+  const hidden=promptNpcHidden(state,who,n);
   const p=state.protagonist||{};
   const w=state.world||{};
   const rels=state.relationships||{};
@@ -525,8 +582,8 @@ function buildSceneSystem(who,interaction=false){
     npc:{name:dispName(who),realName:n.realName,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
-      rel:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
-      emp:(typeof UI!=='undefined'&&UI.isEmperorId(who))?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
+      rel:isEmp?undefined:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
+      emp:isEmp?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
       biography:Array.isArray(prof.biography)?prof.biography.slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
@@ -568,11 +625,12 @@ function buildSceneSystem(who,interaction=false){
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
-  return SCENE_RULES+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
+  const social=emperorSocialScene(who);
+  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
-    +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+'\n【相对帝】先接住玩家此刻的话。有合适的旧事就让他主动接起一句具体的话、兑现一个承诺，或给出今次克制的分寸；不必每轮翻旧账，也不强添通传或冲突。情意从称呼、动作、分歧与旧事的回响里生出来，亲疏按知心阶段，不替主控决定感情。传闻是主控听来的；她当面问起才回应，可印证、补出另一面或有因由地避开，他不知道她从谁处听来，除非她自己说。易容未被识破时不沿用两人的私下称呼与共历。':'')
-    +(isChamber?'　【夜话】这是帷帐里的枕边话：低语、停顿、留白，只写帐前与次日余波，不露骨；他此刻卸了帝王的壳，写他接住或躲开主控的温柔。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 沿用该处，无需重复填写，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
+    +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+emperorMoodBrief()+'\n【相对帝】照 npc.emp 的知心阶段把握私下分寸。传闻是她听来的，当面问起才回应，不知道她从谁处听来。'+(social?'':'本场按既定场合与任务行事，不用私情打断公事、抢过旁人的戏或泄露两人的秘密。'):'')
+    +(isChamber?'　【夜话】只写两人的枕边话，不露骨。不必等她温柔或有所求，也不必卸下所有戒心。听她当下的态度，允许一同沉默。地点钉死：本场始终在「'+(sceneCtx.chamberWhere||'寝殿')+'」，是你奉召去了他的寝宫、或他驾临你的住处——按开场写定的那一处，全程不换地方；scene.where 沿用该处，无需重复填写，scene.when 只写时辰推移（入夜→三更→天将明）。帝与主控谁都不中途离场：不得写"帝起身回养心殿""你告退回宫"这类过场；夜话收尾只收到帐中话尽为止，回程与"次日清晨已回本宫"由前端处理，你只写留在原处的话与沉默。':'');
 }
 
 /* ============================================================ API */
@@ -600,7 +658,7 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
 }
 function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
-  return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.kind==='event'?'story':'other');
+  return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
 }
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
@@ -627,7 +685,8 @@ async function callModel(userMsg,opts){
   const guardedMsgs=storyRequest&&exits.size?retryMessages(initial,
     '【退场名单·以存档为准】以下是已经退出新剧情的人及其别称：'+[...exits].map(([name,status])=>name+'（'+status+'）').join('、')+
     '。即使旧记录、待办或玩家仍提到，也不能再为其安排出场、说话、探望、遣人传话、施压、托事或派系动作；不续演旧事，不将其他人的言行挂到她们名下。避开退场人物，让仍在场的人谈自己的事。已发生的旧史不改写。'):initial;
-  const checkMode=opts?.storyCheck||(!opts?.messages&&['event','full'].includes(opts?.kind||'full')?'opening':'');
+  const opening=!opts?.messages&&['event','full'].includes(opts?.kind||'full');
+  const checkMode=opts?.storyCheck||(opening?(emperorOpening(userMsg)?'emperor':'opening'):'');
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
   const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
