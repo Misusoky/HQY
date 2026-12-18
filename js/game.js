@@ -3047,6 +3047,13 @@ const Game={
     else UI.renderSheet('宫人详情',id);
     toast((n.name||id)+(job==='闲差'?'暂列闲差':unassign?'卸下'+job:'领下'+job),1800);
   },
+  servantWish(id,key){
+    const result=withDeltas(()=>servantWishAct(id,key));
+    if(result.error){toast(result.error);return}
+    UI.npcDetailOpen.set('servant|'+id+'|wish',true);
+    syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id,true);
+    toast(result.message,2600);
+  },
   servantReward(id,amount){ // 赏银：一旬一回，好感按档加
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const cost=Number(amount)||0;
@@ -3180,6 +3187,7 @@ const Game={
     paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
+    servantWishTick();
     servantTick(); // 好感漂移、离心征兆、内库手脚、被别宫收买
     tickHiddenFormulaEffects();
     tickCourtRivalCase();

@@ -328,10 +328,10 @@ const UI={
     const bonus=stewardLoyaltyBonus(),warn=rows.filter(r=>servantEffectiveLoyalty(r.id,state,bonus)<SERVANT_BOND.disaffected).length,personal=servantJobCount('贴身');
     const row=r=>{
       const v=servantAffinity(r.id),loyal=servantEffectiveLoyalty(r.id,state,bonus),pill=loyal>=35?'p-good':(loyal>=SERVANT_BOND.disaffected?'p-mid':'p-bad');
-      const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人';
+      const role=SERVANT_ROLE_LABEL[r.sv.role]||'宫人',wish=servantWishView(r.id)?.status;
       return `<button class="npcrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('宫人详情',this.dataset.id)">
         ${avatarHtml(r.id,'nr-av')}
-        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(servantJobLabel(r.sv))}</span></span>
+        <span class="nr-main"><span class="nr-name">${esc(r.n.name||r.id)}</span><span class="nr-role">${esc(role)} · ${esc(servantJobLabel(r.sv))}${wish?' · '+wish:''}</span></span>
         <span class="nr-rel"><span class="relpill ${pill}">${esc(servantTier(loyal))}</span><span class="rel-v num">${v}</span></span>
       </button>`;
     };
@@ -417,6 +417,27 @@ const UI={
     return known.length?known.map(({label,value})=>`<div class="rowline"><span class="rk">${esc(label)}</span><span class="rv">${esc(value)}</span></div>`).join('')
       :'<div class="sheet-note">尚未得知。</div>';
   },
+  servantWishBody(id,view){
+    const {t,w,options,status}=view;
+    const line=text=>'<div class="sheet-note">'+esc(text)+'</div>';
+    const prose=text=>'<div style="font-size:15px;line-height:1.85;margin:10px 0">'+esc(text)+'</div>';
+    let body=prose(t.opening);
+    if(w){
+      body+=line(w.started+' · '+servantWishPath(t,w));
+      if(w.closed){
+        body+='<div class="sec-cap">'+esc(w.closed)+' · 回音</div>'+prose(w.path==='own'?t.own:t.helped)+line(w.receipt);
+        if(w.mentored)body+=line(w.mentored+' · 已学会掌事。');
+        else if(options.length)body+=line('可教一门新本事「掌事」。保留原本事，另在差事里领任。');
+      }else body+=line(status==='有回音'?'人已候着，得闲再听也无妨。':'还有 '+(w.due-state.turn)+' 回合，届时会在本旬新鲜事里捎话。');
+    }
+    const effects={teach:'下回合 · 好感 +3，慧心 +6',hire:'下回合 · 好感 +3，慧心 +3',own:'两回合后 · 好感 +5'};
+    return body+options.map(o=>{
+      const detail=[effects[o.key],o.blocked].filter(Boolean).join(' · ');
+      return `<div class="servant-acts"><button class="minibtn" style="white-space:normal;height:auto;line-height:1.6;padding:8px 12px;text-align:left"
+        data-id="${escAttr(id)}" data-choice="${o.key}" onclick="Game.servantWish(this.dataset.id,this.dataset.choice)" ${o.blocked?'disabled':''}>
+        ${esc(o.label)}${detail?'<br><span style="color:var(--ink-soft)">'+esc(detail)+'</span>':''}</button></div>`;
+    }).join('');
+  },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
     if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
@@ -424,7 +445,7 @@ const UI={
     const tone=v=>v>=35?'m-indigo':(v>=SERVANT_BOND.disaffected?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
       const foldKey='servant|'+id+'|'+key;
-      const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
+      const open=this.npcDetailOpen.get(foldKey)??(key==='overview'||(key==='wish'&&wish.status==='有回音'));
       return `<details class="sec npc-section" data-fold-key="${escAttr(foldKey)}" ${open?'open':''}
         ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
@@ -468,10 +489,12 @@ const UI={
     ].join('');
     const mem=(Array.isArray(n.memories)?n.memories:[]).slice(-6).reverse();
     const old=mem.length?`<div class="tl npc-timeline">${mem.map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div><div>${esc(m.text||'')}</div></div>`).join('')}</div>`:'<div class="sheet-note">尚无旧账。</div>';
+    const wish=servantWishView(id);
     const backLabel=this.sheetStack.at(-1)==='差事安排'?'返回差事安排':'返回宫人';
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ ${backLabel}</button><div class="npcbody">
       ${identity}
       ${section('overview','概况',overview)}
+      ${wish?section('wish','心愿 · '+esc(wish.t.title)+(wish.w?' · '+(wish.status||'已了'):''),this.servantWishBody(id,wish)):''}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
@@ -1870,6 +1893,7 @@ const UI={
       section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
       +section('敬事房',night?dawnReportHtml(night,true):'')
       +section('宫中二三事',list(palace))
+      +section('宫人心愿 · 宫谱内查看',list(entries.filter(row=>row.kind==='心愿/回音')))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');

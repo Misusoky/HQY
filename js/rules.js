@@ -5271,7 +5271,7 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
-function privateCourtNews(kind){return /^(?:眼线\/|派系\/|引荐\/未见|约定\/|暗流\/重案征兆)/.test(String(kind||''))}
+function privateCourtNews(kind){return /^(?:心愿\/|眼线\/|派系\/|引荐\/未见|约定\/|暗流\/重案征兆)/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   const id=[state.turn||0,who,kind].join('/');
@@ -10075,6 +10075,84 @@ function servantMoleOwner(){
   const cands=palaceConsortIds(state).filter(id=>id!==me&&!archivedCourtStatus(id,state)&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
   return cands.length?wlPick(cands):'';
 }
+/* 宫人心愿。只存选择和时间；未知来历的旧宫人不硬套新身世。 */
+function servantTale(sv){
+  return typeof HOUSEHOLD_TALES!=='undefined'&&Object.hasOwn(HOUSEHOLD_TALES,sv?.poolId)?HOUSEHOLD_TALES[sv.poolId]:null;
+}
+function servantWishPath(t,w){
+  return w.path==='own'?t.alone:(w.path==='hire'?'请人指点，':'')+t.together;
+}
+function servantWishContext(sv){
+  const t=servantTale(sv),w=sv?.wish;
+  if(!t||!w)return '';
+  const outcome=w.closed?(w.path==='own'?t.own:t.helped)+(w.mentored?' 后来又跟主控学会了掌事。':''):'尚未回话，请勿提前演结果。';
+  return '「'+t.title+'」'+servantWishPath(t,w)+'。'+outcome;
+}
+function servantWishView(id){
+  const sv=servantOf(id),t=servantTale(sv);
+  if(!t||!state.servantIds?.includes(id)||sv.status==='已遣出'||npcStoryExit(state,id))return null;
+  const w=sv.wish,p=state.protagonist,skills=p.skills||{},turn=Number(state.turn)||0;
+  const art=CR_SKILLNAME[t.art],ability=Number(skills[skillKeyIn(skills,t.art)])||0;
+  const options=[];
+  const add=(key,label,energy=0,silver=0,lock='')=>{
+    const blocked=lock||(phase!=='FOCUS_SELECT'?'请先结束当前旬务':
+      (Number(state.energy)||0)<energy?'精力不足':(Number(p.silver)||0)<silver?'银两不足':'');
+    options.push({key,label,energy,silver,blocked});
+  };
+  let status='';
+  if(!w){
+    status='有心愿';
+    add('teach',t.together+' · '+art+' 20 · 5 精力',5,0,ability<20?'当前'+art+' '+ability:'');
+    add('hire','请擅长'+art+'的人相助 · 5 两',0,5);
+    add('own',t.alone);
+  }else if(!w.closed){
+    if(turn<w.due)status='等回音';
+    else{
+      status='有回音';
+      add('listen','听回话 · 好感 +'+(w.path==='own'?5:3));
+    }
+  }else if(!servantJobFit(sv,'掌事')){
+    const bond=servantAffinity(id);
+    add('mentor','教理事 · 好感需 30 · 10 精力',10,0,bond<30?'当前好感 '+bond:'');
+  }
+  return {sv,t,w,options,status};
+}
+function servantWishAct(id,key){
+  const view=servantWishView(id);
+  const opt=view?.options.find(o=>o.key===key);
+  if(!opt||opt.blocked)return {error:opt?.blocked||'这一步已经办过了。'};
+  const {sv,t,w}=view,turn=Number(state.turn)||0;
+  if(opt.energy)state.energy-=opt.energy;
+  if(opt.silver)state.protagonist.silver-=opt.silver;
+  sv.lastTouch=turn;
+  if(!w){
+    sv.wish={path:key,started:fmtTime(),due:turn+(key==='own'?2:1)};
+    npcMemoryAdd(id,'心愿「'+t.title+'」：'+servantWishPath(t,sv.wish));
+    return {message:key==='own'?'隔两回合再听回音。':'下回合来听回音。'};
+  }
+  if(key==='listen'){
+    w.closed=fmtTime();
+    if(state.npcLife?.news)state.npcLife.news=state.npcLife.news.filter(row=>row.kind!=='心愿/回音'||row.who!==id);
+    const own=w.path==='own',bond=servantAffinity(id),wisdom=servantWisdomValue(sv,id);
+    const gain=setServantAffinity(id,bond+(own?5:3))-bond;
+    sv.wisdom=clamp01_100(wisdom+(own?0:w.path==='teach'?6:3));
+    w.receipt='好感 +'+gain+(sv.wisdom>wisdom?' · 慧心 +'+(sv.wisdom-wisdom):'');
+    npcMemoryAdd(id,'回音「'+t.title+'」：'+(own?t.own:t.helped));
+    return {message:w.receipt};
+  }
+  sv.stewardSkill=true;
+  w.mentored=fmtTime();
+  npcMemoryAdd(id,'心愿「'+t.title+'」之后，跟主控学会掌事，原来的本事也留着。');
+  return {message:'学会了掌事，可在差事中领任。'};
+}
+function servantWishTick(){
+  for(const {id,sv,n} of servantRows()){
+    const w=sv.wish,t=servantTale(sv);
+    if(!t||!w||w.closed||w.notified||w.due>state.turn||npcStoryExit(state,id,n))continue;
+    npcLifeIssue(id,'心愿/回音',(n.name||id)+'想当面讲讲「'+t.title+'」的下文。');
+    w.notified=true;
+  }
+}
 function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
   if(!state||!Array.isArray(state.servantIds))return [];
   state.servantMeta=state.servantMeta&&typeof state.servantMeta==='object'?state.servantMeta:{};
@@ -10169,6 +10247,7 @@ function servantFocusBrief(){
   const known=[`身份：${role}`,`差事：${servantJobLabel(sv)}`,`好感：${bond}（忠诚状态：${tier}）`];
   if(sv.lore>=1)known.push(`来历：${sv.story}`);
   if(sv.lore>=2)known.push(`所求：${sv.want}`);
+  if(sv.wish)known.push('心愿旧事：'+servantWishContext(sv));
   if(sv.lore>=3)known.push(`底细：${sv.secret}`);
   return `\n\n【本场宫人】${id}（${role}·${servantJobLabel(sv)}，好感 ${bond}／${tier}）`
     +`\n已知：${known.join('；')}`
@@ -10182,7 +10261,7 @@ function servantSceneBrief(who){
   const id=canonicalSceneWho(who)||who,bond=servantAffinity(id);
   return {name:n.name||who,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
     affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,
-    known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},
+    known:{...(sv.wish?{wish:servantWishContext(sv)}:{}),story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},
     hidden:{want:sv.want,fear:sv.fear,secret:sv.secret,voice:sv.voice},
     mole:sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?{who:sv.mole.who}:null};
 }
