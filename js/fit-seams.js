@@ -254,7 +254,7 @@ const FitSeams=(()=>{
     ctx.closePath();ctx.clip();
     ctx.drawImage(hair,0,0);ctx.restore();
   }
-  function headLayer(portrait,hair,style,makeup){
+  function classicHead(portrait,hair,style,makeup){
     const layer=document.createElement('canvas');
     layer.width=224;layer.height=277;
     const ctx=layer.getContext('2d');
@@ -284,6 +284,8 @@ const FitSeams=(()=>{
     const src=dst.slice(),stride=layer.width*4;
     for(let i=stride+4;i<dst.length-stride-4;i+=4){
       if(Math.min(src[i+3],src[i-stride+3],src[i+stride+3],src[i-1],src[i+7])<235)continue;
+      // 原图脸内透明度为 253，混搭时不能透出发式原稿上的另一层底妆。
+      dst[i+3]=255;
       for(let n=i;n<i+3;n++){
         const high=src[n]-(src[n-4]+src[n+4]+src[n-stride]+src[n+stride])/4;
         if(Math.abs(high)>3)dst[n]+=Math.max(-15,Math.min(15,high*.68));
@@ -293,13 +295,14 @@ const FitSeams=(()=>{
     if(makeup)ctx.drawImage(makeup,0,0);
     return layer;
   }
-  // 衣片从第 277 行开始。只换发妆时擦掉整个旧发髻，不用重绘衣裙。
-  function replaceHead(canvas,head){
-    const ctx=canvas.getContext('2d');
-    ctx.clearRect(400,0,head.width,head.height);
-    ctx.drawImage(head,400,0);
+  function headLayer(portrait,hair,style,makeup,color){
+    const locks=FitPortraits.has(style)?FitPortraits.project(style,hair):null;
+    const face=FitPortraits.has(color)?FitPortraits.project(color,makeup):null;
+    const base=locks&&face?null:classicHead(portrait,locks?null:hair,style,face?null:makeup);
+    return locks||face?FitPortraits.compose(portrait,base,locks,face):base;
   }
-  function paint(canvas,{portrait,head=null,top=null,skirt=null,full=null,id,skirtId=''}){
+  // head 为 null 时只保留衣片，试衣窗口另按屏幕分辨率画头部。
+  function paint(canvas,{portrait,head,top=null,skirt=null,full=null,id,skirtId=''}){
     if(!portrait||(!full&&(!top||!skirt)))return false;
     const ctx=canvas.getContext('2d');
     if(!ctx)return false;
@@ -340,9 +343,13 @@ const FitSeams=(()=>{
     }
     ctx.restore();
     if(!p)blendNape(ctx,portrait,join);
-    if(head)replaceHead(canvas,head);
-    else ctx.drawImage(portrait,0,0,W,277,0,0,W,277);
+    if(head){
+      ctx.save();
+      ctx.globalCompositeOperation='destination-over';
+      FitPortraits.draw(ctx,head,0,0,1);
+      ctx.restore();
+    }else if(head===undefined)ctx.drawImage(portrait,0,0,W,277,0,0,W,277);
     return true;
   }
-  return {paint,headLayer,replaceHead,skirtWidth,shoulderWidth};
+  return {paint,headLayer,skirtWidth,shoulderWidth};
 })();

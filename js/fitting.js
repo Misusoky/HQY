@@ -3,8 +3,8 @@ const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
   const heads={
-    hair:{original:'原发式',wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
-    makeup:{original:'原妆',xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
+    hair:{original:'原发式',...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
+    makeup:{original:'原妆',...FitPortraits.names('makeup'),xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
   };
   const headLabels={hair:'发型',makeup:'妆容'};
   const headId=(key,id)=>Object.hasOwn(heads[key],id)?id:'original';
@@ -36,7 +36,7 @@ const Fitting=(()=>{
     modal.classList.add('on');
   }
   function close(){
-    owner=null;shown=null;stageRequest++;faces.clear();
+    owner=null;shown=null;stageRequest++;sources.clear();
     cancelAnimationFrame(flight);flight=0;
     stopMotion();
     swatchObserver?.disconnect();
@@ -58,6 +58,7 @@ const Fitting=(()=>{
     const y=(h*.5-768*bodyScale)*(1-zoom)+headTop*zoom;
     ctx.clearRect(0,0,w,h);
     ctx.imageSmoothingQuality=flight?'low':'high';
+    FitPortraits.draw(ctx,shown.head,x,y,scale);
     ctx.drawImage(art,x,y,1024*scale,1536*scale);
   }
   function frameHead(animate=false){
@@ -88,7 +89,7 @@ const Fitting=(()=>{
     // 留出内框和鞋尖的距离。叠云髻从原稿第 31 行开始，横屏也不能顶到上框。
     const inset=Math.min(12,h*.06)*ratio;
     bodyScale=Math.min(width*1.1/1024,(height-2*inset)/1536);
-    nearScale=Math.min(width/286,height/420,3);
+    nearScale=Math.min(width/268,height/360,3);
     headTop=Math.max(height*.395-190*nearScale,inset-30*nearScale);
     view.width=width;view.height=height;
     frameHead();
@@ -98,33 +99,47 @@ const Fitting=(()=>{
   reduced.addEventListener?.('change',event=>{
     if(event.matches&&owner){stopMotion();frameHead()}
   });
-  // 仅保留本次打开的头像小图和当前穿着。原图加载失败时仍保留上一套完整预览。
-  const faces=new Map();
+  // 按原图复用解码结果，不为每一种发妆组合常驻一张高清画布。
+  const sources=new Map();
   function loadImage(src){
     if(!src)return Promise.resolve(null);
     const image=new Image();
     image.src=src;
     return image.decode().then(()=>image);
   }
-  function face(hair='original',makeup='original'){
-    const key=hair+'|'+makeup;
-    if(!faces.has(key)){
-      const ready=Promise.all([loadImage(url('portrait')),loadImage(hair!=='original'&&url('hair-'+hair)),
-        loadImage(makeup!=='original'&&makeupUrl(makeup))]).then(([portrait,style,color])=>
-          ({portrait,head:FitSeams.headLayer(portrait,style,hair,color)}));
-      faces.set(key,ready);
-      ready.catch(()=>{if(faces.get(key)===ready)faces.delete(key)});
+  function source(src){
+    if(!sources.has(src)){
+      const ready=loadImage(src);
+      sources.set(src,ready);
+      ready.catch(()=>{if(sources.get(src)===ready)sources.delete(src)});
     }
-    return faces.get(key);
+    return sources.get(src);
+  }
+  function asset(key,id){
+    if(!id||id==='original')return null;
+    if(FitPortraits.has(id))return source(url('portraits/'+id));
+    return source(key==='hair'?url('hair-'+id):makeupUrl(id));
+  }
+  function face(hair,makeup){
+    return Promise.all([source(url('portrait')),asset('hair',hair),asset('makeup',makeup)]);
+  }
+  function thumbnail(el,key,head){
+    const thumb=document.createElement('canvas');
+    thumb.width=260;thumb.height=260;
+    const g=thumb.getContext('2d'),scale=key==='makeup'?1.65:1;
+    g.imageSmoothingQuality='high';
+    FitPortraits.draw(g,head,130-518*scale,260-277*scale,scale);
+    el.replaceChildren(thumb);
   }
   function drawSwatch(el,key){
     const id=el.parentElement.dataset.id;
-    face(key==='hair'?id:draft.hair,key==='makeup'?id:draft.makeup).then(({head})=>{
-      if(!owner||!el.isConnected)return;
-      const thumb=document.createElement('canvas');
-      thumb.width=head.width;thumb.height=head.height;
-      thumb.getContext('2d').drawImage(head,0,0);
-      el.replaceChildren(thumb);
+    const hair=key==='hair'?id:draft.hair,makeup=key==='makeup'?id:draft.makeup;
+    face(hair,makeup).then(([portrait,style,color])=>{
+      if(!owner||!el.isConnected||el.firstChild)return;
+      if(shown?.hair===hair&&shown.makeup===makeup)return thumbnail(el,key,shown.head);
+      const head=FitSeams.headLayer(portrait,style,hair,color,makeup);
+      thumbnail(el,key,head);
+      head.width=0;
     }).catch(()=>{ /* 离线未缓存的款式仍可按名称重试。 */ });
   }
   function tab(key){
@@ -136,19 +151,19 @@ const Fitting=(()=>{
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
     find('#fitItems').setAttribute('aria-label',labels[key]||headLabels[key]);
     const list=find('#fitItems');
+    swatchObserver?.disconnect();
     if(headPart(key)){
-      swatchObserver?.disconnect();
       list.innerHTML=Object.entries(heads[key]).map(([id,name])=>
         `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span aria-hidden="true" class="fit-swatch fit-head-swatch"></span>${name}<small></small></button>`).join('');
-      list.querySelectorAll('.fit-head-swatch').forEach(el=>drawSwatch(el,key));
-      list.scrollTo(0,0);render();reveal();return;
-    }
-    list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
+    }else list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
       `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" data-garment="${id}"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
     list.scrollTo(0,0);
-    swatchObserver?.disconnect();
     const swatches=list.querySelectorAll('.fit-swatch');
-    const paint=swatch=>{swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`};
+    const paint=swatch=>{
+      if(!owner||!swatch.isConnected)return;
+      if(headPart(key))drawSwatch(swatch,key);
+      else swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`;
+    };
     if(typeof IntersectionObserver==='function'){
       swatchObserver=new IntersectionObserver((entries,observer)=>{
         for(const entry of entries)if(entry.isIntersecting){
@@ -208,17 +223,19 @@ const Fitting=(()=>{
     if(motion){stopMotion();draw()}
     if(key===shown?.key)return;
     const sameBody=shown?.body===body;
+    const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup;
     Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),loadImage(!sameBody&&!full&&url(top))])
-      .then(([{portrait,head},bottom,upper])=>{
+      .then(([[portrait,style,color],bottom,upper])=>{
         if(!owner||token!==stageRequest)return;
-        const sameHead=shown?.head===head;
-        if(sameBody)FitSeams.replaceHead(art,head);
-        else if(!ctx||!FitSeams.paint(art,{portrait,head,top:upper,skirtId:skirt,skirt:full?null:bottom,
-          full:full?bottom:null,id:full||top}))throw Error('无法合成立绘');
-        shown={key,body,head};
+        const head=sameHead?shown.head:FitSeams.headLayer(portrait,style,hair,color,makeup);
+        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
+          full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
+        shown={key,body,hair,makeup,head};
         view.hidden=false;
         if(sameHead&&!zoom&&!flight&&!headPart(part)&&!reduced.matches)dissolve();
         else draw();
+        const selected=find('#fitItems [aria-pressed=true] .fit-head-swatch');
+        if(selected&&!selected.firstChild)thumbnail(selected,part,head);
         updateState();
       }).catch(()=>{
         if(!owner||token!==stageRequest)return;
@@ -276,7 +293,7 @@ const Fitting=(()=>{
   }
   return {open,close,confirm,tab,choose(id){
       if(!owner||owner!==state)return;
-      if(headPart(part)){if(internal&&Object.hasOwn(heads[part],id)){draft[part]=id;render()}return}
+      if(headPart(part)){if(internal&&Object.hasOwn(heads[part],id)){draft[part]=id;render();reveal()}return}
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
       if(inspected!==id){inspected=id;render();return}
       if(part!=='full')draft.full=null;

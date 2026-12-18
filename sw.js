@@ -1,13 +1,14 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-258';
+const VERSION = 'hqy-259';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/fit-seams.js?v=258',
-  './js/fitting.js?v=258',
+  './js/fit-portraits.js?v=259',
+  './js/fit-seams.js?v=259',
+  './js/fitting.js?v=259',
   './assets/appearance/portrait.webp',
   ...['wanji','shuanghuan','yunji'].map(id=>'./assets/appearance/hair-'+id+'.webp'),
   ...['xingxia','haitang','dianjiang'].map(id=>'./assets/appearance/makeup-'+id+'.svg'),
@@ -39,10 +40,10 @@ const ASSETS = [
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=258',
+  './js/butterfly.js?v=259',
   './js/butterfly-save-consent.js?v=151',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=258',
+  './docs/butterfly-manual.md?v=259',
   './js/butterfly-chronicle.js?v=184',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',
