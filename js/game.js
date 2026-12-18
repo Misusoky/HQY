@@ -2947,6 +2947,48 @@ const Game={
     logXunAction('黑市采买·'+good.name);
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
   },
+  visitContinuity(who){
+    const id=canonicalSceneWho(who),npc=state.npcs?.[id],arc=npc?.lifeArc;
+    if(!isConsortNpc(id,npc)||npcStoryExit(state,id)||disguiseActive(state))return null;
+    const age=state.turn-arc?.observedTurn;
+    if(!Number.isInteger(arc?.observedTurn)||age<0||age>2)return null;
+    // 只取实际发生、在本人宫中可见的那一条，不取暗账实情、私心、私下交易或旁人的猜测。
+    const fact=npcLifeText(arc.observed,60),key=timelineTextKey(fact);
+    if(key.length<8)return null;
+    const signature=arc.observedTurn;
+    if(npc.lastVisitContinuity===signature)return null;
+    const known=[npc.lastLifeDisclosure?.text,npc.lastActivityTell?.text].some(x=>timelineTextKey(x)===key);
+    if(known)return null;
+    const tier=relTier(id).key;
+    const close=tier==='close'||tier==='ally';
+    return {id,fact,signature,close,disclosed:false};
+  },
+  visitContinuityOpening(cue){
+    if(!cue)return '';
+    const rule=cue.close?'若她愿意向这个熟人开口，可以从自己的经历带一句，点到为止。':'初识或交情尚浅时，用一个可能看得见的举动或礼数变化体现，来由由她自己保留。';
+    return '\n【接见时的近况】'+JSON.stringify({当事人:cue.id,已经发生:cue.fact})+'。只供当事人本人已经当面接见时把握反应；是否接见照通常规则，若拒见、等候或宫人通传，照原场面写。'+rule+'有别的来意就先接眼下的话；这条不另立事件、待办或求助。旁白只写能看见的事，旁人依本场已经听到或亲见的事说话。'+(cue.close?'本人若提及，按已有 npcActivity 格式留下原话。':'');
+  },
+  visitContinuityOnMeet(p){
+    const cue=p._visitContinuity,ctx=sceneCtx;
+    if(!cue||!ctx||ctx.who!==cue.id||ctx.destiny||ctx.banquet||ctx.scheme||ctx.plotId||
+        ['refused','away','waiting'].includes(String(p.visitReception||'').toLowerCase()))return false;
+    if(!ctx.lines.some(row=>row.who==='npc'&&canonicalSceneWho(row.name)===cue.id))return false;
+    const npc=state.npcs?.[cue.id];
+    if(!npc)return false;
+    npc.lastVisitContinuity=cue.signature;
+    // 既已亲口提过，不把同一素材再交给接话模型当新话题。
+    ctx.visitContinuity=p.scene?.npcActivity?null:cue;
+    return true;
+  },
+  visitContinuityReply(ctx,choice,addressed){
+    const cue=ctx?.visitContinuity;
+    if(!cue||cue.disclosed||ctx.who!==cue.id||(addressed&&addressed!==cue.id)||ctx.round>4||
+       ctx.intrigue||ctx.investigation||ctx.banquet||ctx.pendingWork||ctx.incense)return '';
+    // 接话只在玩家主动问近况或关心她眼下的反应时补题材；其余话题照常聊。
+    if(!/(?:近来|近日|最近|这几日|这些日子|可还好|还好吗|怎么了|怎么这样|怎么这般|出什么事|出了什么事|有心事|发生什么|有何事)/u.test(String(choice||'')))return '';
+    cue.disclosed=true;
+    return '\n【本人回应近况】'+JSON.stringify({当事人:cue.id,已经发生:cue.fact})+'。先回答玩家此刻问的话。'+(cue.close?'她可以据交情说一小句自己愿意说的实情，亦可含蓄带过。':'她可以确认自己眼下的状态，来由仍可按交情保留。')+'只有她本人能提；已提过的进展沿用原话，可谈影响。旁人只接自己已经听见的话，不衍生新案或请托。';
+  },
   visitNpc(who){
     if(courtDetained()){toast('禁足期间不能登门拜访');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3881,6 +3923,8 @@ const Game={
     const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
     const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
+    const visitContinuity=canLookTalk&&opts?.visitId&&!lifeMeeting&&!opts?._pendingWork?this.visitContinuity(opts.visitId):null;
+    msg+=this.visitContinuityOpening(visitContinuity);
     if(canLookTalk)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!!(opts?._pendingWork?.finalReply||opts?._pendingWork?.activeCheck)||!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
@@ -3914,6 +3958,7 @@ const Game={
       $('#cityview').classList.remove('on');
       UI.hideBusy();
       soldNotes=[];lastUseIdx=null;
+      p._visitContinuity=visitContinuity;
       p._npcLifeCandidate=lifeMeeting;
       if(p.scene?.npcLifeMeeting===true&&lifeMeeting)p._npcLifeMeeting=lifeMeeting;
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
@@ -4763,6 +4808,7 @@ const Game={
     }
     if(!sceneCtx.destiny)this.openDisplayTalk(p._displayGuest,sc.where);
     this.recordSceneActivity(sc,0,p._npcLifeCandidate||sceneCtx.lifeMeeting);
+    if(this.visitContinuityOnMeet(p))syncActionState();
     this.recordNpcRumor(sc,null,p,0);
     $('#chatview').classList.add('on');
     UI.syncGlobalBar();
@@ -6165,6 +6211,7 @@ const Game={
     const personaCue=npcActCue(sceneCtx.who);
     const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
     let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}${askedNote}`+this.sceneContextBlock({currentChoice:choice});
+    msg+=this.visitContinuityReply(sceneCtx,choice,addressee?.id);
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(addressee?.id||sceneCtx.who,incense.who)){
       msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
