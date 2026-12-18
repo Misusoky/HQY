@@ -224,11 +224,13 @@ const Fitting=(()=>{
     if(key===shown?.key)return;
     const sameBody=shown?.body===body;
     const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup;
-    Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),loadImage(!sameBody&&!full&&url(top))])
-      .then(([{portrait,makeHead},bottom,upper])=>{
+    const reference=!sameBody&&source(url(FitPose.source));
+    const blouse=!sameBody&&!full&&(top===FitPose.source?reference:loadImage(url(top)));
+    Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),blouse,reference])
+      .then(([{portrait,makeHead},bottom,upper,hands])=>{
         if(!owner||token!==stageRequest)return;
         const head=sameHead?shown.head:makeHead();
-        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
+        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head};
         view.hidden=false;

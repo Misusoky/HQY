@@ -1854,8 +1854,9 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 #fitItems button:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
 #fitItems small{font-size:12px;min-height:16px}
-.fit-swatch{grid-row:1/3;height:100%;border-radius:6px;background-repeat:no-repeat;background-size:255px auto;background-position:50% 33%}
-.fit-swatch.full{background-position:50% 39%;background-size:141px auto}
+/* 衣样只取领襟到腰线，避免露出原稿里未对位的手。 */
+.fit-swatch{grid-row:1/3;height:100%;border-radius:6px;background-repeat:no-repeat;background-size:auto 550%;background-position:50% 26%}
+.fit-swatch.full{background-position:50% 24%;background-size:auto 500%}
 .fit-swatch.skirt{background-position:50% 98%;background-size:302px auto}
 #fitting footer{gap:12px;border-top:1px solid var(--gauze-line);padding-top:7px}
 #fitting footer button{flex:1;padding-inline:0}

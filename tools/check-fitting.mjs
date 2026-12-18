@@ -25,10 +25,10 @@ try{
   });
   await page.goto(origin);
   await checkWindow(page);
-  const counts=await page.evaluate(checkLayers);
+  const {counts,handPixels}=await page.evaluate(checkLayers);
   assert.deepEqual(counts,{heads:100,full:25,separates:616});
   assert.deepEqual(errors,[]);
-  console.log('外观预览、保存及合成检查通过',counts);
+  console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
 
 async function checkWindow(page){
@@ -43,11 +43,17 @@ async function checkWindow(page){
       await swatch.locator('canvas').waitFor({state:'attached'});
     }
   };
+  const missingHands='**/appearance/wardrobe-028.webp*';
+  await page.route(missingHands,route=>route.abort());
   await page.evaluate(()=>{
     document.documentElement.dataset.theme='';
     state={turn:5,protagonist:{},dressLayers:{full:'feideng',hair:'wanji'}};
     Fitting.open();
   });
+  await page.waitForFunction(()=>document.querySelector('#fitState').textContent==='预览失败');
+  assert.ok(await view.isHidden()&&await save.isDisabled(),'共用手形未加载时不应显示带原手势的衣片');
+  await page.unroute(missingHands);
+  await page.evaluate(()=>Fitting.reset());
   await view.waitFor({state:'visible'});
   const missing='**/appearance/portraits/yuepo.webp*';
   await page.route(missing,route=>route.abort());
@@ -158,7 +164,7 @@ async function checkLayers(){
     await img.decode();
     return img;
   };
-  const portrait=await load('portrait');
+  const portrait=await load('portrait'),hands=await load(FitPose.source);
   const count={heads:0,full:0,separates:0},lips=new Set();
   const ids=['original','tinglan','taoniang','shuying','zhaodian','yuepo','fengshou'];
   const collection=Object.fromEntries(await Promise.all(ids.map(async id=>[id,await load('portraits/'+id)])));
@@ -217,10 +223,27 @@ async function checkLayers(){
   const zoom=document.createElement('canvas');
   zoom.width=154;zoom.height=14;
   const g=zoom.getContext('2d',{willReadFrequently:true}),checked=new Set();
-  function checkNeck(id,layers){
+  function checkJoints(id,layers){
     if(checked.has(id))return;
     checked.add(id);
-    FitSeams.paint(canvas,{id,portrait,head:null,...layers});
+    const hem=()=>ctx.getImageData(335,850,360,40).data;
+    FitSeams.paint(canvas,{id,portrait,head:null,full:layers.full||layers.top});
+    const before=hem();
+    // 单看衣袖，下面的裙子会遮住袖口和手腕之间的缺口。
+    FitSeams.paint(canvas,{id,portrait,hands,head:null,full:layers.full||layers.top});
+    if(!hem().every((v,i)=>v===before[i]))throw Error(id+' 校准手臂改动了衣摆');
+    for(const [x,y] of [[366,565],[660,565],[414,616],[614,620],[465,661],[570,675]]){
+      const square=ctx.getImageData(x-4,y-4,9,9).data;
+      if(square.some((v,i)=>i%4===3&&v<180))throw Error(id+' 肘腕处透底 @ '+[x,y]);
+    }
+    // 这两款旧图的掌根与反搭的指尖分别伸出新手形。露出的应是藕紫、黛色衣料。
+    if(id==='jiangxue'||id==='daishu'){
+      const [x,y]=id==='jiangxue'?[495,710]:[535,756];
+      const edge=ctx.getImageData(x,y,3,3).data;
+      for(let i=0;i<edge.length;i+=4){
+        if(edge[i]-edge[i+2]>(id==='jiangxue'?36:12))throw Error(id+' 掌缘残留旧手势');
+      }
+    }
     g.clearRect(0,0,zoom.width,zoom.height);
     g.imageSmoothingQuality='high';
     const scale=3.5,x=-496*scale,y=-277*scale;
@@ -273,15 +296,29 @@ async function checkLayers(){
     }
     return centerPleats();
   }
+  // 空白衣片只留下共用的手。透明边缘和投影随衣料混色，只比较手形内的实色像素。
+  const palms=()=>ctx.getImageData(448,648,144,136).data;
+  FitSeams.paint(canvas,{id:FitPose.source,full:empty,portrait,hands,head:null});
+  const reference=palms(),inside=[];
+  for(let i=0;i<reference.length;i+=4)if(reference[i+3]===255)inside.push(i);
+  if(inside.length<7000)throw Error('共用手形缺失 '+inside.length);
+  for(const [x,y] of [[461,679],[573,695],[517,707],[491,755],[497,768],[506,771],[521,765]]){
+    if(reference[((y-648)*144+x-448)*4+3]!==255)throw Error('腕部或指尖移位 @ '+[x,y]);
+  }
   function check(id,layers,pleats){
     const name=[id,layers.skirtId].filter(Boolean).join('/');
-    checkNeck(id,layers);
-    if(!FitSeams.paint(canvas,{id,portrait,head,...layers}))throw Error(name+' 合成失败');
+    checkJoints(id,layers);
+    if(!FitSeams.paint(canvas,{id,portrait,hands,head,...layers}))throw Error(name+' 合成失败');
     function solid(x,y,w,h,threshold=160){
       const pixels=ctx.getImageData(x,y,w,h).data;
       for(let i=3;i<pixels.length;i+=4){
         if(pixels[i]<threshold)throw Error(name+' 透底 @ '+[x+(i>>2)%w,y+Math.floor(i/4/w)]);
       }
+    }
+    const hand=palms();
+    for(const i of inside){
+      for(let c=0;c<4;c++)if(hand[i+c]!==reference[i+c])
+        throw Error(name+' 换装改变手势 @ '+[448+i/4%144,648+Math.floor(i/576)]);
     }
     solid(488,270,60,60);
     if(id==='feideng')solid(486,276,65,14);
@@ -303,5 +340,5 @@ async function checkLayers(){
     const pleats=checkSkirt(skirtId,skirt);
     for(const [id,top] of tops){check(id,{top,skirt,skirtId},pleats);count.separates++}
   }
-  return count;
+  return {counts:count,handPixels:inside.length};
 }

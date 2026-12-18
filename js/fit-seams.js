@@ -330,15 +330,21 @@ const FitSeams=(()=>{
     const base=locks?null:classicHead(portrait,hair,style);
     return FitPortraits.compose(base,locks,face,overlay);
   }
+  function dress(ctx,img,key){
+    const p=collars[key],[center,join]=napes[key]||[517,284];
+    ctx.save();
+    if(p)clipCollar(ctx,p);
+    else clipNape(ctx,join);
+    garment(ctx,img,key,518-(p?p[0]:center));
+    ctx.restore();
+  }
   // head 为 null 时只保留衣片，试衣窗口另按屏幕分辨率画头部。
-  function paint(canvas,{portrait,head,top=null,skirt=null,full=null,id,skirtId=''}){
+  function paint(canvas,{portrait,head,top=null,skirt=null,full=null,hands=null,id,skirtId=''}){
     if(!portrait||(!full&&(!top||!skirt)))return false;
     const ctx=canvas.getContext('2d');
     if(!ctx)return false;
     ctx.clearRect(0,0,W,H);
     const key=id.replace('wardrobe-',''),p=collars[key];
-    const [center,join]=napes[key]||[517,284];
-    const dx=518-(p?p[0]:center);
     if(skirt){
       const layer=drape(canvas,skirt,skirtId.replace('wardrobe-',''));
       // 绯枝左带下到 607 行仍是镂空，兰瓣的衣摆从 616 行开始露裙。
@@ -346,12 +352,9 @@ const FitSeams=(()=>{
       ctx.drawImage(layer,0,start,W,H-start,0,start,W,H-start);
     }
     if(p)neck(ctx,p[1]);
-    ctx.save();
-    if(p)clipCollar(ctx,p);
-    else clipNape(ctx,join);
-    garment(ctx,full||top,key,dx);
-    ctx.restore();
-    if(!p)FitPortraits.drawNeck(ctx,join);
+    if(hands)FitPose.draw(ctx,key,full||top,hands,dress);
+    else dress(ctx,full||top,key);
+    if(!p)FitPortraits.drawNeck(ctx,napes[key]?.[1]??284);
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
     // 仅在头像覆盖的颈内让衣片渐入，避开两侧领缘。
     if(head!==undefined){
