@@ -1,11 +1,11 @@
-/* 曲水亭：薄绢席面，短席不铺满屏，旧句多时只滚动席间记录。 */
+/* 曲水亭：薄绢席面，席面高度固定，旧句多时只滚动席间记录。 */
 #poetryMeet{
   align-items:flex-end;padding:0;background:rgba(42,34,29,.25);
 }
 #poetryMeet .poetry-card{
   box-sizing:border-box;display:flex;flex-direction:column;gap:0;
-  width:min(100%,530px);max-width:530px;height:auto;min-height:0;
-  max-height:min(80vh,660px);max-height:min(80dvh,660px);
+  width:min(100%,530px);max-width:530px;min-height:0;max-height:none;
+  height:min(80vh,660px);height:min(80dvh,660px);
   padding:0 clamp(15px,5vw,26px) calc(8px + env(safe-area-inset-bottom,0px));
   overflow:hidden;color:var(--ink);background:var(--grain),var(--card);
   border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;
@@ -14,7 +14,7 @@
 #poetryMeet.on .poetry-card{animation:poetry-rise .21s ease-out both}
 @keyframes poetry-rise{from{transform:translateY(30px);opacity:.75}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){#poetryMeet.on .poetry-card{animation:none}}
-.poetry-mast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 1px 9px;border-bottom:1px solid var(--line)}
+.poetry-mast{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 1px 9px;border-bottom:1px solid var(--line)}
 .poetry-place{font-size:12px;letter-spacing:.19em;color:var(--ink-soft)}
 .poetry-mast h2{font-size:24px;font-weight:600;line-height:1.3;letter-spacing:.12em;margin:1px 0 0}
 .poetry-mast-side{display:flex;align-items:center;gap:9px;white-space:nowrap}
@@ -23,7 +23,7 @@
   appearance:none;border:0;background:none;color:var(--ink-soft);font:inherit;font-size:14px;white-space:nowrap;
   min-height:44px;padding:5px 9px;cursor:pointer;border-radius:9px;
 }
-.poetry-body{min-height:0;flex:0 1 auto;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:9px;padding:6px 1px 10px}
+.poetry-body{min-height:0;flex:1 1 0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:9px;padding:6px 1px 10px}
 .poetry-body .msg{flex:none;animation:none;width:100%;max-width:100%;margin:0}
 .poetry-body .msg .mcol{max-width:94%;gap:3px}
 .poetry-body .msg.npc .mcol{max-width:calc(100% - 38px)}
