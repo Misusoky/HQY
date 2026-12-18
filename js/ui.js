@@ -2461,7 +2461,7 @@ const UI={
   },
   itemPickerCategory(name,key,entries){
     const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
-    const rows=entries.map(row=>{const k=itemFlags({...row.it}).bag;counts[k]=(counts[k]||0)+1;return {...row,k}});
+    const rows=entries.map(row=>{const k=itemDisplayCategory(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
     if(!this._itemPicker||this._itemPicker.name!==name||this._itemPicker.key!==key){
       const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
       this._itemPicker={name,key,tab};
@@ -2492,7 +2492,7 @@ const UI={
     const rows=[];
     inv.forEach((it,i)=>{
       if(!it?.name)return;
-      const k=itemFlags(it).bag;
+      const k=itemDisplayCategory(itemFlags(it));
       counts[k]=(counts[k]||0)+1;
       rows.push({it,i,k});
     });
@@ -2503,11 +2503,13 @@ const UI={
     }
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
+      gift:'首饰、摆件和小玩意儿，可以在对话里拿出来送人。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
       food:'吃用不耗精力，结算后回复；精力已满时不可吃用。'
     };
     const empties={
       work:'还没有修习、手作或书画的成品。',
+      gift:'还没有可送人的首饰或小玩意儿。',
       story:'还没有任务、信物或查案所得。',
       prop:'还没有道具。可以点顶栏「积分」逛商城。',
       food:'还没有吃食。',
@@ -2641,7 +2643,7 @@ const UI={
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
-    const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
+    const bagLabel=ITEM_TABS.find(([key])=>key===itemDisplayCategory(it))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
     const biasHint=it.mat?this.materialEffectHint(it.name):'';

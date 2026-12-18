@@ -599,7 +599,7 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(typeof it.equipped!=='boolean')it.equipped=true;
   return it;
 }
-const ITEM_TABS=[['work','作品'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['fabric','衣料'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
+const ITEM_TABS=[['work','作品'],['gift','礼物'],['story','剧情'],['prop','道具'],['food','食品'],['embroidery','绣物'],['fabric','衣料'],['incense','香料'],['medicine','药材'],['flower','花料'],['ingredient','食材']]; // 作品、剧情、道具、食品与五类材料
 const MAT_TABS=new Set(['embroidery','incense','medicine','flower','ingredient']);
 const ITEM_FOOD_RE=/糕|饼|酥|糖|藕|粥|羹|点心|蜜饯|果脯|葡萄干|月饼|元宵|腊八|食盒|攒盒|茶|酒|酪|粽|汤圆|馄饨|饺|包子|馒头|面食|枣泥|莲蓉|豆沙/;
 function isRemovedFabric(it){
@@ -635,6 +635,19 @@ function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   return bag;
 }
 function itemKindOf(it){return itemBagOf(it)}
+// 「礼物」是行囊展示分类，不改存档里的剧情归类、赠送资格或用途。
+function itemDisplayCategory(it){
+  const base=itemBagOf(it);
+  const kind=String(it?.kind||it?.category||'').trim();
+  const tagged=/^(?:礼物|首饰|饰品|摆件|玩意(?:儿)?|小玩意(?:儿)?)$/.test(kind);
+  if((base!=='story'&&!(tagged&&base==='food'&&!it.cook))||
+    !giftAllowed(it)||it.plotId||it.hiddenFormula||it.durable||it.heqinRelic||
+    /剧情道具|任务道具|任务物品|查案|物证|证物|线索|御前|所赐|密信/.test([kind,it.name,it.note,it.src].join(' ')))return base;
+  const name=String(it.name||'').trim();
+  const ornament=/(?:簪|钗|钏|手镯|玉镯|银镯|金镯|环佩|耳坠|耳珰|耳环|步摇|珠花|戒指|扳指|璎珞|发梳|项链|手串|玉佩|珠串)$/.test(name);
+  const curio=/^(?:木雕|竹雕)[^匣盒]*$|(?:九连环|走马灯|陀螺|拨浪鼓|泥偶|绒偶|泥哨|绣球|纸鸢|风筝|摆件)$/.test(name);
+  return tagged||ornament||curio?'gift':base;
+}
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
   if(typeof Wardrobe!=='undefined'&&isRemovedFabric(it)){
