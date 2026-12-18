@@ -1831,12 +1831,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #fitting button{min-height:40px;font-size:15px}
 #fitting button:disabled{opacity:.5}
 .fit-stage{position:relative;min-height:0;background:linear-gradient(90deg,#dfbf9952,transparent 22% 78%,#dfbf9952),#fcf5e8;box-shadow:inset 0 0 0 1px #b77e4a38}
-.fit-stage::before,.fit-stage::after{content:"";position:absolute;inset:9px;pointer-events:none;border-block:1px solid #ba935055;background:var(--gauze-sprig) right top/72px auto no-repeat}
+.fit-stage::before,.fit-stage::after{content:"";position:absolute;inset:9px;pointer-events:none;border-block:1px solid #ba935055;background:var(--gauze-sprig) right top/min(16%,72px) auto no-repeat}
 .fit-stage::after{transform:rotate(180deg);border:0}
 #fitting .rm-card{grid-template-columns:minmax(0,1fr) clamp(84px,24vw,126px)}
 #fitting header,#fitting footer,.fit-rack{grid-column:1/-1}
 .fit-stage{grid-row:2;grid-column:1;overflow:hidden;container-type:size}
-.fit-stage img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:100%;width:110%;object-fit:contain;pointer-events:none}
 .fit-rack{display:contents}
 #fitting nav{grid-row:2;grid-column:2;flex-direction:column;justify-content:center;overflow:auto;justify-content:safe center;background:var(--gauze-wash)}
 #fitting nav button{flex:0 0 auto;width:100%;height:clamp(53px,10vh,86px);position:relative;font-size:17px;letter-spacing:.15em}
@@ -1847,16 +1846,15 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #fitItems button{
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 6px;
   height:clamp(65px,10dvh,100px);padding:6px 9px;
-  border:1px solid rgba(124,76,59,.20);border-radius:12px;
-  background:rgba(255,249,239,.50);text-align:center;
+  border:1px solid var(--line);border-radius:12px;
+  background:var(--card);text-align:center;
 }
 #fitItems button[aria-pressed=true]{
-  background:rgba(156,75,59,.14);border-color:rgba(147,62,48,.36);color:var(--cinnabar);
+  background:rgba(156,75,59,.14);border-color:var(--cinnabar);color:var(--cinnabar);
 }
 #fitItems button:focus-visible{outline:2px solid var(--cinnabar);outline-offset:-3px}
 #fitItems small{font-size:12px;min-height:16px}
 .fit-swatch{grid-row:1/3;height:100%;border-radius:6px;background-repeat:no-repeat;background-size:255px auto;background-position:50% 33%}
-.fit-stage img[hidden]{display:none}
 .fit-swatch.full{background-position:50% 39%;background-size:141px auto}
 .fit-swatch.skirt{background-position:50% 98%;background-size:302px auto}
 #fitting footer{gap:12px;border-top:1px solid var(--gauze-line);padding-top:7px}
@@ -1985,13 +1983,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #artsChoices path{fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;opacity:.20}
 #artsChoices path.marked{stroke-width:8;opacity:1}
 #fitItems button{position:relative;min-height:82px}
-#fitItems .fit-info{position:absolute;inset:2px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;padding:3px 5px;border-radius:10px;color:var(--ink);background:rgba(253,241,224,.92);border:1px solid rgba(130,70,55,.25);font-size:12px;line-height:1.3}
+#fitItems .fit-info{position:absolute;inset:2px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;padding:3px 5px;border-radius:10px;color:var(--ink);background:var(--paper);border:1px solid var(--line-strong);font-size:12px;line-height:1.3}
 #fitItems .fit-info[hidden]{display:none}
 #fitItems .fit-info:not([hidden]){animation:fit-info-in .18s ease both}
 #fitItems .fit-hint{font-size:11px;color:var(--emphasis)}
 .fit-tags{display:flex;justify-content:center;gap:4px;flex-wrap:wrap}
-.fit-tags b{font-weight:500;padding:1px 4px;border:1px solid rgba(130,70,55,.24);border-radius:4px}
-[data-theme="dark"] #fitItems .fit-info{background:rgba(59,37,33,.93)}
+.fit-tags b{font-weight:500;padding:1px 4px;border:1px solid var(--line-strong);border-radius:4px}
 .wardrobe-styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .wardrobe-styles .btn{position:relative;min-width:0;min-height:44px;margin:0;border-radius:8px;box-shadow:none;font-size:14px;letter-spacing:.05em;text-indent:0;padding-inline:12px}
 .wardrobe-styles .btn[aria-pressed=true]::after{content:"";position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);width:12px;height:12px;background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none}

@@ -8,7 +8,6 @@ const Fitting=(()=>{
   };
   const headLabels={hair:'发型',makeup:'妆容'};
   const headId=(key,id)=>Object.hasOwn(heads[key],id)?id:'original';
-  const hairId=id=>id==='original'?'portrait':'hair-'+id;
   const makeupUrl=id=>'assets/appearance/makeup-'+id+'.svg';
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
@@ -21,7 +20,7 @@ const Fitting=(()=>{
   }
   function open(){
     if(!state||panel.open)return;
-    owner=state;stageKey='';
+    owner=state;stageKey='';zoom=0;view.hidden=true;
     panel.querySelectorAll('[data-fit-head]').forEach(btn=>btn.disabled=!internal);
     const saved=state.dressLayers || {};
     const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
@@ -30,51 +29,120 @@ const Fitting=(()=>{
     draft={...worn};
     tab(worn.full?'full':'top');
     panel.showModal();
-    frameHead();
+    resize();
     reveal();
     const modal=find('.restmodal');
     modal.getBoundingClientRect();
     modal.classList.add('on');
   }
   function close(){
-    owner=null;stageRequest++;
+    owner=null;shown=null;stageRequest++;faces.clear();
+    cancelAnimationFrame(flight);flight=0;
     stopMotion();
     swatchObserver?.disconnect();
     const modal=find('.restmodal');
     modal.classList.remove('on');
     Promise.allSettled(modal.getAnimations().map(a=>a.finished)).then(()=>panel.close());
   }
-  function frameHead(){
-    const stage=find('.fit-stage'),camera=find('.fit-camera');
-    if(!headPart(part))return stage.classList.remove('fit-near');
+  const stage=find('.fit-stage'),view=stage.querySelector('canvas'),ctx=view.getContext('2d');
+  const art=document.createElement('canvas');
+  art.width=1024;art.height=1536;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let zoom=0,flight=0,motion=0,bodyScale=0,nearScale=0,headTop=0;
+  // 只合成一次原稿。全身、近景、过渡都直接从原稿取景，避免放大缩小过的预览。
+  function draw(){
+    if(!shown||!ctx)return;
+    const w=view.width,h=view.height;
+    const scale=bodyScale+(nearScale-bodyScale)*zoom;
+    const x=w*.5-512*scale-6*nearScale*zoom;
+    const y=(h*.5-768*bodyScale)*(1-zoom)+headTop*zoom;
+    ctx.clearRect(0,0,w,h);
+    ctx.imageSmoothingQuality=flight?'low':'high';
+    ctx.drawImage(art,x,y,1024*scale,1536*scale);
+  }
+  function frameHead(animate=false){
+    cancelAnimationFrame(flight);flight=0;
+    const target=headPart(part)?1:0;
+    if(zoom!==target)stopMotion();
+    if(!animate||reduced.matches||!shown||zoom===target){
+      zoom=target;draw();return;
+    }
+    const start=performance.now(),from=zoom;
+    const step=now=>{
+      const t=Math.min(1,Math.max(0,(now-start)/420));
+      zoom=from+(target-from)*(1-(1-t)**3);
+      flight=t<1?requestAnimationFrame(step):0;
+      draw();
+    };
+    flight=requestAnimationFrame(step);
+  }
+  function resize(){
+    if(!owner||!panel.open)return;
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
-    // 与 object-fit: contain 的原立绘成像尺寸同步，以原稿头部中心取景。
-    const bodyHeight=Math.min(h,w*1.65);
-    const zoom=Math.min(3.45,w/(bodyHeight*0.19),h/(bodyHeight*0.24));
-    camera.style.setProperty('--fit-head-scale',String(zoom));
-    camera.style.setProperty('--fit-head-pan',((.5-160/1536)*bodyHeight*zoom-h*.105)+'px');
-    stage.classList.add('fit-near');
+    // 控制高分屏上的常驻画布开销，横竖屏切换时按新尺寸重新取景。
+    const ratio=Math.min(window.devicePixelRatio||1,3,Math.sqrt(2500000/(w*h)));
+    const width=Math.round(w*ratio),height=Math.round(h*ratio);
+    if(bodyScale&&view.width===width&&view.height===height)return;
+    stopMotion();
+    // 留出内框和鞋尖的距离。叠云髻从原稿第 31 行开始，横屏也不能顶到上框。
+    const inset=Math.min(12,h*.06)*ratio;
+    bodyScale=Math.min(width*1.1/1024,(height-2*inset)/1536);
+    nearScale=Math.min(width/286,height/420,3);
+    headTop=Math.max(height*.395-190*nearScale,inset-30*nearScale);
+    view.width=width;view.height=height;
+    frameHead();
   }
-  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(panel.open)frameHead()}).observe(find('.fit-stage'));
-  else window.addEventListener('resize',()=>{if(panel.open)frameHead()});
+  if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(stage);
+  window.addEventListener('resize',resize);
+  reduced.addEventListener?.('change',event=>{
+    if(event.matches&&owner){stopMotion();frameHead()}
+  });
+  // 仅保留本次打开的头像小图和当前穿着。原图加载失败时仍保留上一套完整预览。
+  const faces=new Map();
+  function loadImage(src){
+    if(!src)return Promise.resolve(null);
+    const image=new Image();
+    image.src=src;
+    return image.decode().then(()=>image);
+  }
+  function face(hair='original',makeup='original'){
+    const key=hair+'|'+makeup;
+    if(!faces.has(key)){
+      const ready=Promise.all([loadImage(url('portrait')),loadImage(hair!=='original'&&url('hair-'+hair)),
+        loadImage(makeup!=='original'&&makeupUrl(makeup))]).then(([portrait,style,color])=>
+          ({portrait,head:FitSeams.headLayer(portrait,style,hair,color)}));
+      faces.set(key,ready);
+      ready.catch(()=>{if(faces.get(key)===ready)faces.delete(key)});
+    }
+    return faces.get(key);
+  }
+  function drawSwatch(el,key){
+    const id=el.parentElement.dataset.id;
+    face(key==='hair'?id:draft.hair,key==='makeup'?id:draft.makeup).then(({head})=>{
+      if(!owner||!el.isConnected)return;
+      const thumb=document.createElement('canvas');
+      thumb.width=head.width;thumb.height=head.height;
+      thumb.getContext('2d').drawImage(head,0,0);
+      el.replaceChildren(thumb);
+    }).catch(()=>{ /* 离线未缓存的款式仍可按名称重试。 */ });
+  }
   function tab(key){
     if(!Object.hasOwn(groups,key)&&!(internal&&headPart(key)))return;
     inspected=null;
+    const refocus=headPart(part)!==headPart(key);
     part=key;
+    if(refocus)frameHead(true);
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
     find('#fitItems').setAttribute('aria-label',labels[key]||headLabels[key]);
     const list=find('#fitItems');
     if(headPart(key)){
       swatchObserver?.disconnect();
-      list.innerHTML=Object.entries(heads[key]).map(([id,name])=>{
-        const keyUrl=key==='hair'?url(hairId(id)):url(hairId(draft.hair||'original'));
-        const layer=key==='makeup'&&id!=='original'?`url('${makeupUrl(id)}'),`:'';
-        return `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-swatch fit-head-swatch" style="background-image:${layer}url('${keyUrl}')"></span>${name}<small></small></button>`;
-      }).join('');
-      list.scrollTo(0,0);render();frameHead();reveal();return;
+      list.innerHTML=Object.entries(heads[key]).map(([id,name])=>
+        `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span aria-hidden="true" class="fit-swatch fit-head-swatch"></span>${name}<small></small></button>`).join('');
+      list.querySelectorAll('.fit-head-swatch').forEach(el=>drawSwatch(el,key));
+      list.scrollTo(0,0);render();reveal();return;
     }
-    frameHead();
     list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
       `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" data-garment="${id}"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
     list.scrollTo(0,0);
@@ -95,60 +163,27 @@ const Fitting=(()=>{
   function reveal(){
     if(panel.open)find('#fitItems [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
-  let stageKey='',stageRequest=0,motion=null;
-  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let stageKey='',shown=null,stageRequest=0;
   function stopMotion(){
-    if(!motion)return;
-    cancelAnimationFrame(motion.frame);
-    motion.layer.remove();
-    motion.canvas.style.visibility='';
-    motion=null;
+    cancelAnimationFrame(motion);motion=0;
   }
-  reduced.addEventListener?.('change',event=>{if(event.matches)stopMotion()});
-  function capture(canvas){
-    if(canvas.hidden||!panel.open||reduced.matches)return null;
-    // 临时画布按预览尺寸分配，不逐帧重做 1024 × 1536 的衣片合成。
-    const box=canvas.getBoundingClientRect();
-    const w=Math.round(Math.min(box.width,box.height*2/3,440));
-    if(w<40)return null;
-    const before=document.createElement('canvas');
-    before.width=w;before.height=Math.round(w*1.5);
-    const ctx=before.getContext('2d');
-    if(!ctx)return null;
-    ctx.drawImage(motion?.layer||canvas,0,0,before.width,before.height);
-    return before;
-  }
-  function dissolve(stage,canvas,before){
-    const layer=document.createElement('canvas'),w=before.width,h=before.height;
-    layer.width=w;layer.height=h;
-    layer.className='fit-dissolve';
-    layer.setAttribute('aria-hidden','true');
-    const ctx=layer.getContext('2d');
-    if(!ctx)return;
-    ctx.drawImage(before,0,0);
-    stage.appendChild(layer);
-    canvas.style.visibility='hidden';
-    const active=motion={canvas,layer,frame:0};
-    // 从肩线向下展开，错列圆点长大并连成整片；脸和发型始终用同一层。
-    const start=Math.max(0,Math.floor(h*277/1536)-3),spacing=7,dots=[];
-    for(let row=0,y=start;y<h+spacing;y+=spacing,row++){
-      for(let col=0,x=row%2?spacing/2:0;x<w+spacing;x+=spacing,col++){
+  // 圆点从肩线往下扩散。只更新圆内的像素，头部不会切到低清临时画布。
+  function dissolve(){
+    const w=view.width,h=view.height,scale=bodyScale;
+    const start=h*.5-(768-277)*scale,spacing=Math.max(6,Math.round(scale*16)),dots=[];
+    const left=Math.max(0,w*.5-512*scale),end=h*.5+768*scale;
+    for(let row=0,y=start;y<end+spacing;y+=spacing,row++){
+      for(let col=0,x=left+(row%2)*spacing/2;x<w-left+spacing;x+=spacing,col++){
         const variation=((row*29+col*17)%11)/10;
-        dots.push([x,y, .55*(y-start)/(h-start)+.08*variation]);
+        dots.push([x,y, .55*(y-start)/(end-start)+.08*variation]);
       }
     }
-    const next=document.createElement('canvas');next.width=w;next.height=h;
-    next.getContext('2d').drawImage(canvas,0,0,w,h);
     const started=performance.now();
     const step=now=>{
-      if(motion!==active)return;
       const t=(now-started)/380;
-      if(t>=1||!owner||reduced.matches){stopMotion();return}
-      ctx.clearRect(0,0,w,h);
-      ctx.drawImage(before,0,0);
+      if(t>=1||reduced.matches){motion=0;draw();return}
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0,0,w,start);
       for(const [x,y,delay] of dots){
         const p=Math.min(1,(t-delay)/.35);
         if(p<=0)continue;
@@ -157,83 +192,67 @@ const Fitting=(()=>{
         ctx.arc(x,y,r,0,Math.PI*2);
       }
       ctx.clip();
-      ctx.clearRect(0,0,w,h);
-      ctx.drawImage(next,0,0);
+      draw();
       ctx.restore();
-      active.frame=requestAnimationFrame(step);
+      motion=requestAnimationFrame(step);
     };
-    active.frame=requestAnimationFrame(step);
+    motion=requestAnimationFrame(step);
   }
-  function preview(stage,layers){
-    const key=layers.join('|');
+  function preview(){
+    const {top,skirt,full,hair,makeup}=draft;
+    const body=full||top+'|'+skirt;
+    const key=[body,hair,makeup].join('|');
     if(key===stageKey)return;
-    const hadStage=!!stageKey,bodyOnly=stageKey.split('|')[2]===layers[2];
     stageKey=key;
-    const token=++stageRequest,canvas=stage.querySelector('canvas');
-    if(!canvas)return;
-    const pics=[...stage.querySelectorAll('[data-fit-layer]')];
-    if(!hadStage){
-      stopMotion();
-      canvas.hidden=true;
-      pics.forEach(img=>img.style.visibility='');
-    }
-    const fallback=()=>{
-      if(!owner||token!==stageRequest)return;
-      stopMotion();
-      canvas.hidden=true;
-      pics.forEach(img=>img.style.visibility='');
-      stageKey='';
-    };
-    const ready=pics.map((img,i)=>{
-      if(!layers[i])return Promise.resolve(null);
-      if(img.complete&&img.naturalWidth)return Promise.resolve(img);
-      return img.decode().then(()=>img);
-    });
-    Promise.all(ready).then(([bottom,top,portrait])=>{
-      if(!owner||token!==stageRequest)return;
-      const before=hadStage&&bodyOnly&&!headPart(part)?capture(canvas):null;
-      stopMotion();
-      const single=!layers[1];
-      if(!FitSeams.paint(canvas,{portrait,top,skirtId:layers[0],skirt:single?null:bottom,full:single?bottom:null,id:layers[1]||layers[0]})){fallback();return;}
-      canvas.hidden=false;
-      pics.forEach(img=>img.style.visibility='hidden');
-      if(before)dissolve(stage,canvas,before);
-    }).catch(fallback);
+    const token=++stageRequest;
+    if(motion){stopMotion();draw()}
+    if(key===shown?.key)return;
+    const sameBody=shown?.body===body;
+    Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),loadImage(!sameBody&&!full&&url(top))])
+      .then(([{portrait,head},bottom,upper])=>{
+        if(!owner||token!==stageRequest)return;
+        const sameHead=shown?.head===head;
+        if(sameBody)FitSeams.replaceHead(art,head);
+        else if(!ctx||!FitSeams.paint(art,{portrait,head,top:upper,skirtId:skirt,skirt:full?null:bottom,
+          full:full?bottom:null,id:full||top}))throw Error('无法合成立绘');
+        shown={key,body,head};
+        view.hidden=false;
+        if(sameHead&&!zoom&&!flight&&!headPart(part)&&!reduced.matches)dissolve();
+        else draw();
+        updateState();
+      }).catch(()=>{
+        if(!owner||token!==stageRequest)return;
+        stageKey='';
+        find('#fitState').textContent='预览失败';
+      });
   }
-  function render(){
+  function updateState(){
     const changed=Object.keys(draft).some(key=>draft[key]!==worn[key]);
-    const stage=find('.fit-stage');
-    stage.setAttribute('aria-label',groups.full[draft.full]||groups.top[draft.top]+'、'+groups.skirt[draft.skirt]);
-    const portrait=hairId(draft.hair||'original'),makeup=stage.querySelector('.fit-makeup');
-    const showMakeup=!!draft.makeup&&draft.makeup!=='original';
-    makeup.hidden=!showMakeup;
-    if(showMakeup&&makeup.getAttribute('src')!==makeupUrl(draft.makeup))makeup.src=makeupUrl(draft.makeup);
-    const layers=draft.full?[draft.full,null,portrait]:[draft.skirt,draft.top,portrait];
-    const pictures=stage.querySelectorAll('[data-fit-layer]');
-    layers.forEach((id,i)=>{
-      const img=pictures[i];
-      img.hidden=!id;
-      if(!id){img.removeAttribute('src');return}
-      if(img.getAttribute('src')!==url(id))img.src=url(id);
-    });
-    preview(stage,layers);
     find('#fitState').textContent=headPart(part)?(changed?'预览中':'当前外观'):(changed?'试穿中':'已穿着');
     find('footer .btn-paper').textContent=headPart(part)?'确认外观':'确认换装';
-    panel.querySelectorAll('footer button').forEach(btn=>btn.disabled=!changed);
+    find('footer button').disabled=!changed;
+    find('footer .btn-paper').disabled=!changed||shown?.key!==stageKey;
+  }
+  function render(){
+    stage.setAttribute('aria-label',[groups.full[draft.full]||groups.top[draft.top]+'、'+groups.skirt[draft.skirt],
+      heads.hair[draft.hair],heads.makeup[draft.makeup]].filter(Boolean).join('、'));
+    preview();
+    updateState();
     panel.querySelectorAll('#fitItems button').forEach(btn=>{
-      const id=btn.dataset.id, selected=id===draft[part];
+      const id=btn.dataset.id, selected=id===draft[part]&&(!draft.full||part==='full'||headPart(part));
       btn.setAttribute('aria-pressed',selected);
       if(headPart(part)){btn.querySelector('small').textContent=id===worn[part]?'当前':selected?'预览中':'';return}
       const g=Wardrobe.byId.get(id);
       const show=id===inspected, info=btn.querySelector('.fit-info');
       btn.classList.toggle('fit-inspecting',show);
-      btn.querySelector('small').textContent=id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected&&(part==='full'||!draft.full)?'试穿中':'';
+      btn.querySelector('small').textContent=id===worn[part]&&(part==='full'||!worn.full)?'已穿着':selected?'试穿中':'';
       info.hidden=!show;
       if(show)info.innerHTML=`<span class="fit-tags"><b>${g.color}</b><b>${g.style}</b></span><span>${g.description}</span><span class="fit-hint">再点试穿</span>`;
     });
   }
   function confirm(){
     if(!owner||owner!==state)return close();
+    if(shown?.key!==stageKey)return;
     const previous=state.dressLayers, previousOwned=state.wardrobeOwned, permitted=Wardrobe.owned(state);
     const garments=Object.keys(groups).map(key=>draft[key]);
     if(garments.some(id=>id&&!canWear(state,id)))return;
