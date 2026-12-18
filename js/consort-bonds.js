@@ -2,6 +2,7 @@
    每折在两个可操作的回合后结算，再隔一回合续篇。闲置、读档均不另掷。 */
 const ConsortBonds=(()=>{
   const turn=()=>Number(state.turn)||0;
+  const helpCost=8;
   const name=id=>npcLifeName(id);
   const label=v=>v>=24?'知交':v>=8?'亲近':v<=-24?'结怨':v<=-8?'疏远':'泛泛';
   const tie=(a,b)=>Number(state.npcs[a]?.lifeArc?.ties?.[b]??state.npcs[b]?.lifeArc?.ties?.[a])||0;
@@ -60,6 +61,7 @@ const ConsortBonds=(()=>{
   function result(step){return step.text+(step.afterPlay||'')}
   function decision(r,i=r.steps.length-1){
     const step=r.steps[i],d=story(r).acts[i];
+    if(step.visit)return '你帮'+name(step.visit.id)+'试了「'+d.choices[step.choice]+'」';
     if(step.choice!=null)return '你提议「'+d.choices[step.choice]+'」';
     if(!step.end)return '';
     return step.plan==null?'她们自己拿的主意':'她们自己选了「'+d.choices[step.plan]+'」';
@@ -155,19 +157,67 @@ const ConsortBonds=(()=>{
   }
   const hasSpy=id=>state.npcs[id]?.spy?.active&&state.npcs[id].spy.since<turn();
   function pairCost(a,b){return hasSpy(a)||hasSpy(b)?0:3}
+  function progress(r){
+    const wins=r.steps.filter(x=>x.visit?.ok).length;
+    const earned=r.steps.some(x=>x.visit?.merit);
+    const claimed=state.consortBonds.past.some(other=>other!==r&&other.key===r.key&&other.steps.some(x=>x.visit?.merit));
+    return {wins,earned,claimed};
+  }
+  function visitGain(id){
+    if(relIsHatred(id))return 0;
+    const extra=state.mainLine?.id==='an'&&(state.longBuff?.xun!==xunSerial(state.time)||(state.longBuff.an||0)<3);
+    return Math.max(0,Math.min(100-(relNumOf(id)??0),paceDelta(3)+Number(extra)));
+  }
+  // 在场先看试办成效。公事的结局与两位妃嫔的功过仍按原日期入账。
+  function visit(r,step){
+    const i=step.choice,id=i===0?r.a:r.b,d=act(r),title=story(r).title;
+    const {wins,earned,claimed}=progress(r);
+    const ok=i===step.truth;
+    const meets=ensureNpcMeets(state);
+    state.relationships??={};
+    if(state.npcs[id].known===false)unlockNpc(id,'初识');
+    const v=step.visit={id,ok,gain:0};
+    const result=ok?BOND_VISITS[r.key][r.steps.length-1][i+1]:fill(r,d.clues[step.truth]);
+    v.text=result;
+    if(ok){
+      const before=relNumOf(id)??0;
+      if(visitGain(id)>0){
+        relSetNum(id,Math.min(100,before+paceDelta(3)));
+        if(relNumOf(id)<100)longBuffOneGain(id);
+        v.gain=relNumOf(id)-before;
+      }
+      if(!earned&&!claimed&&wins===1){
+        const prog=rankProgOf(state);
+        prog.merit=(Number(prog.merit)||0)+1;
+        prog.meritLog=[...(prog.meritLog||[]),{xun:xunSerial(state.time),d:1,source:title}].slice(-6);
+        v.merit=true;
+        chronicleAdd('亲自促成「'+title+'」两折，晋位功绩 +1。');
+      }
+    }
+    const memo='「'+title+'」中，主控与你一起试了「'+d.choices[i]+'」。'+result;
+    npcMemoryAdd(id,memo);
+    state.npcs[id].known=true;
+    meets[id]=(Number(meets[id])||0)+1;
+    if(typeof logXunAction==='function')logXunAction('往来 · '+d.name);
+  }
   function actOn(token,key){
     const r=state.consortBonds?.current,step=r?.steps.at(-1);
     if(!step||token!==r.start+'-'+r.steps.length||step.end||step.due<=turn()||step.choice!=null||
-       !roster().includes(r.a)||!roster().includes(r.b)||!['probe','0','1'].includes(key))return;
+       !roster().includes(r.a)||!roster().includes(r.b)||!['probe','0','1','help0','help1'].includes(key))return;
     const probe=key==='probe';
     if(probe&&step.probed)return;
-    const cost=probe?pairCost(r.a,r.b):5;
+    const personal=key.startsWith('help');
+    const cost=probe?pairCost(r.a,r.b):personal?helpCost:5;
     const reason=blocked(cost);
     if(reason)return toast(reason);
+    if(personal&&typeof ensureXunBook==='function')ensureXunBook();
     state.energy-=cost;
     if(probe)step.probed=true;
-    else step.choice=Number(key);
-    refresh();
+    else{
+      step.choice=Number(key.at(-1));
+      if(personal)withDeltas(()=>visit(r,step));
+    }
+    refresh(true);
   }
   function inquire(a,b){
     const book=state.consortBonds,ids=roster();
@@ -179,11 +229,12 @@ const ConsortBonds=(()=>{
     observe(book,a,b,cost?'托人打听':'眼线回报');
     refresh();
   }
-  function refresh(){
+  function refresh(reset=false){
     const pane=$('.gongpu-split .sheet-spane'),top=pane?.scrollTop||0;
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫谱',null,true);
     const fresh=$('.gongpu-split .sheet-spane');
-    if(fresh)fresh.scrollTop=top;
+    if(fresh)fresh.scrollTop=reset?0:top;
+    if(reset&&$('#sheetBody'))$('#sheetBody').scrollTop=0;
   }
   // 只提供已发生的往事，线索、后台关系值与未上演的结局不送入场景。
   function recall(id){
@@ -193,7 +244,7 @@ const ConsortBonds=(()=>{
     if(!r)return;
     const step=r.steps.at(-1),d=act(r);
     return name(r.a)+'与'+name(r.b)+'的「'+story(r).title+'」：'+(step.end?result(step):scene(r))+
-      (step.choice==null?'':' 主控曾提议「'+d.choices[step.choice]+'」。')+(r.end||'')+(r.reunion?.text||'')+(r.reunion?.afterPlay||'');
+      (step.visit?' 主控亲自帮'+name(step.visit.id)+'试了「'+d.choices[step.choice]+'」，'+(step.visit.ok?'当场奏效。':'未能奏效。'):step.choice==null?'':' 主控曾提议「'+d.choices[step.choice]+'」。')+(r.end||'')+(r.reunion?.text||'')+(r.reunion?.afterPlay||'');
   }
-  return {tick,actOn,inquire,roster,recall,story,act,fill,blocked,pairCost,scene,result,decision};
+  return {tick,actOn,inquire,roster,recall,story,act,fill,blocked,pairCost,scene,result,decision,progress,visitGain,helpCost};
 })();

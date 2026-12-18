@@ -2067,3 +2067,29 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .cb-select select{flex:1;min-width:0;width:48%;height:38px;padding:2px 4px;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line-strong);border-radius:2px}
 .cb-wrap summary{cursor:pointer;color:var(--cinnabar);padding:8px 0}
 .cb-inquiry>.cb-pair{border-top:1px solid var(--line);padding-top:10px}
+
+/* 宫谱往来：眼前的选择与查阅分开。 */
+.cb-nav{display:flex;border-bottom:1px solid var(--line);margin:0 0 14px}
+.cb-nav button{flex:1;min-height:40px;padding:0 2px;font-size:14px;color:var(--ink-soft);border-bottom:2px solid transparent}
+.cb-nav button[aria-pressed=true]{color:var(--cinnabar);border-color:currentColor}
+.cb-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;justify-content:space-between}
+.cb-heading strong{font-size:18px;font-weight:normal;letter-spacing:.05em}
+.cb-heading small,.cb-time{font-size:12px;color:var(--ink-soft)}
+.cb-goal,.cb-reward,.cb-receipt strong{color:var(--cinnabar);font-weight:normal}
+.cb-goal{font-size:13px;line-height:1.5;margin:4px 0 10px}
+.cb-scene{margin:10px 0;line-height:1.7}
+.cb-wrap .cb-choice b{font-weight:normal;min-width:0}
+.cb-wrap .cb-choice.cb-help{background:color-mix(in srgb,var(--card) 72%,transparent);border:1px solid var(--line-strong);border-left:3px solid var(--cinnabar);border-radius:3px;padding:9px 10px;font-size:15px;color:var(--ink)}
+.cb-help small{display:block;font-size:12px;color:var(--ink-soft);margin-top:3px}
+.cb-wrap .cb-choice:disabled{opacity:.56}
+.cb-wrap .cb-choice[data-move=probe]{min-height:40px;background:transparent;box-shadow:none;border:0;border-bottom:1px dashed var(--line-strong);padding:3px 0 7px;color:var(--emphasis)}
+.cb-choice[data-move=probe] b:after{content:' ›'}
+.cb-time{margin:10px 0}
+.cb-story>details{border-top:1px solid var(--line);font-size:13px}
+.cb-receipt{border-block:1px solid var(--line-strong);padding:12px 0;margin:10px 0}
+.cb-receipt strong{font-size:17px}
+.cb-receipt div{margin-top:5px}
+.cb-reward{font-size:13px}
+.cb-wrap details>summary{min-height:40px}
+/* 当场回音已有明细，数值浮窗避开正读的句子和下一步操作。 */
+body:has(#sheet.on .cb-receipt, #sheet.on .npcbody .cb-reward) #deltas{bottom:auto;top:calc(var(--gbar-h,48px) + 8px)}

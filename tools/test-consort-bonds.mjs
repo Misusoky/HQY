@@ -114,3 +114,50 @@ test('无精力、非空闲、禁足、宫外、错误回合和冒名操作均�
   assert.equal(run('state.energy'),88);
   assert.equal(run('step().choice'),undefined);
 });
+
+test('亲自出手只结算一次，四篇十二折的两种办法都可当场看到相应回音',()=>{
+  const run=fixture();
+  for(const key of run('Object.keys(CONSORT_STORIES)'))for(const method of [0,1]){
+    run('setup();cur().key="'+key+'";state.npcMeets={};state.npcMeetsV=1;');
+    for(let i=0;i<3;i++){
+      run('step().truth='+method+';move("help'+method+'");move("help1");move("probe")');
+      const v=run('step().visit');
+      assert.equal(v.ok,true);
+      assert.equal(v.text,run('BOND_VISITS[cur().key][cur().steps.length-1]['+(method+1)+']'));
+      assert.ok(run('UI.sheetBonds()').includes(v.text));
+      assert.equal(run('state.energy'),100-8*(i+1));
+      assert.equal(run('relNumOf(step().visit.id)'),3*(i+1));
+      assert.equal(run('state.npcMeets[step().visit.id]'),i+1);
+      assert.equal(run('state.rankProg?.merit||0'),i?1:0);
+      assert.match(run('B.recall(cur().a)'),/亲自帮/);
+      run('state=JSON.parse(JSON.stringify(state));B.tick();next(2)');
+      if(i<2)run('next()');
+    }
+    assert.equal(run('state.rankProg.meritLog.length'),1);
+    assert.equal(run('state.consortBonds.past[0].award'),2);
+    run('next();cur().key="'+key+'";step().truth=0;move("help0");next(3);step().truth=0;move("help0")');
+    assert.equal(run('state.rankProg.merit'),1);
+  }
+});
+
+test('失手交代原因，托人递话不算亲办，单凭旁观不能领奖',()=>{
+  const run=fixture();
+  run('step().truth=1;move("help0")');
+  assert.equal(run('step().visit.text'),run('B.fill(cur(),B.act(cur()).clues[1])'));
+  assert.match(run('UI.sheetBonds()'),/没解开难处/);
+  assert.equal(run('relNumOf(cur().a)'),null);
+  run('next(3);move(step().truth);next(3);move("help"+step().truth);next(2)');
+  assert.equal(run('state.rankProg?.merit||0'),0);
+  assert.equal(run('state.consortBonds.past[0].award'),1);
+});
+
+test('亲自出手尊重行动条件和好感上限，旧档欠缺见面账不会凭空多见两次',()=>{
+  const run=fixture();
+  run('state.energy=7;move("help0");state.energy=30;phase="SCENE";move("help1");phase="FOCUS_SELECT";move("help2")');
+  assert.equal(run('saves'),0);
+  run('step().truth=0;move("help0")');
+  assert.equal(run('meetCountOf(cur().a)'),1);
+  run('next(3);relSetNum(cur().a,99);step().truth=0;move("help0")');
+  assert.equal(run('step().visit.gain'),1);
+  assert.equal(run('relNumOf(cur().a)'),100);
+});

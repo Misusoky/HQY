@@ -3054,7 +3054,7 @@ const Game={
     if(result.error){toast(result.error);return}
     UI.npcDetailOpen.set('servant|'+id+'|wish',true);
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id,true);
-    toast(result.message,2600);
+    if(key==='mentor')toast(result.message,2600);
   },
   servantReward(id,amount){ // 赏银：一旬一回，好感按档加
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3588,6 +3588,19 @@ const Game={
   },
   closePalaceNews(){
     if(this._dismissPalaceNews()&&!flushQuestQueue())this.seekPromotion();
+  },
+  hearWishFromNews(id){
+    if(phase!=='FOCUS_SELECT'||!this._shownPalaceNews?.rows.some(x=>x.kind==='心愿/回音'&&x.who===id)||
+       servantWishView(id)?.status!=='有回音'||!this._dismissPalaceNews())return;
+    gongpuPane='宫人';
+    UI.openSheet('宫谱');
+    UI.goSheet('宫人详情',id);
+    this.servantWish(id,'listen');
+  },
+  openBondsFromNews(){
+    if(phase!=='FOCUS_SELECT'||!state?.consortBonds?.current||!this._dismissPalaceNews())return;
+    gongpuPane='往来';
+    UI.openSheet('宫谱');
   },
   openPalaceNewsLetter(index){
     const shown=this._shownPalaceNews;

@@ -421,22 +421,21 @@ const UI={
     const {t,w,options,status}=view;
     const line=text=>'<div class="sheet-note">'+esc(text)+'</div>';
     const prose=text=>'<div style="font-size:15px;line-height:1.85;margin:10px 0">'+esc(text)+'</div>';
-    let body=prose(t.opening);
+    let body=w?'':prose(t.opening);
     if(w){
-      body+=line(w.started+' · '+servantWishPath(t,w));
+      if(!w.closed)body+=prose(servantWishPath(t,w));
       if(w.closed){
-        body+='<div class="sec-cap">'+esc(w.closed)+' · 回音</div>'+prose(w.path==='own'?t.own:t.helped)+(w.echo?prose(w.echo):'')+line(w.receipt);
+        body+=prose(w.path==='own'?t.own:t.helped)+(w.echo?prose(w.echo):'')+'<div class="cb-reward">'+esc(w.receipt)+'</div>';
         if(w.mentored)body+=line(w.mentored+' · 已学会掌事。');
-        else if(options.length)body+=line('可教一门新本事「掌事」。保留原本事，另在差事里领任。');
-      }else body+=line(status==='有回音'?'人已候着，得闲再听也无妨。':'还有 '+(w.due-state.turn)+' 回合，届时会在本旬新鲜事里捎话。');
+      }else if(status==='等回音')body+=line((w.due-state.turn)+' 回合后在「本旬新鲜事」听回话。');
     }
-    const effects={teach:'下回合 · 好感 +3，慧心 +6',hire:'下回合 · 好感 +3，慧心 +3',own:'两回合后 · 好感 +5'};
+    const effects={mentor:'学会掌事，可在差事中领任',teach:'下回合 · 好感 +3，慧心 +6',hire:'下回合 · 好感 +3，慧心 +3',own:'两回合后 · 好感 +5'};
     return body+options.map(o=>{
       const detail=[effects[o.key],o.blocked].filter(Boolean).join(' · ');
       return `<div class="servant-acts"><button class="minibtn" style="white-space:normal;height:auto;line-height:1.6;padding:8px 12px;text-align:left"
         data-id="${escAttr(id)}" data-choice="${o.key}" onclick="Game.servantWish(this.dataset.id,this.dataset.choice)" ${o.blocked?'disabled':''}>
         ${esc(o.label)}${detail?'<br><span style="color:var(--ink-soft)">'+esc(detail)+'</span>':''}</button></div>`;
-    }).join('');
+    }).join('')+(w?'<details><summary class="sheet-note">看前情</summary>'+prose(t.opening)+line(w.started+' · '+servantWishPath(t,w))+'</details>':'');
   },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
     const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
@@ -490,11 +489,14 @@ const UI={
     const mem=(Array.isArray(n.memories)?n.memories:[]).slice(-6).reverse();
     const old=mem.length?`<div class="tl npc-timeline">${mem.map(m=>`<div class="tl-item"><div class="tl-time">${esc(m.xun||'')}</div><div>${esc(m.text||'')}</div></div>`).join('')}</div>`:'<div class="sheet-note">尚无旧账。</div>';
     const wish=servantWishView(id);
+    const ready=wish&&(wish.status==='有回音'||wish.w?.closed&&wish.w.closed===fmtTime());
+    const wishSection=wish?section('wish','心愿 · '+esc(wish.t.title)+(wish.w?' · '+(wish.status||'已了'):''),this.servantWishBody(id,wish)):'';
     const backLabel=this.sheetStack.at(-1)==='差事安排'?'返回差事安排':'返回宫人';
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ ${backLabel}</button><div class="npcbody">
       ${identity}
+      ${ready?wishSection:''}
       ${section('overview','概况',overview)}
-      ${wish?section('wish','心愿 · '+esc(wish.t.title)+(wish.w?' · '+(wish.status||'已了'):''),this.servantWishBody(id,wish)):''}
+      ${ready?'':wishSection}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('job','差事',job)}
       ${section('loyalty','赏罚与查底',acts)}
@@ -1881,7 +1883,15 @@ const UI={
   showPalaceNews(entries,letters=[],night=null){
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
-    const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
+    const current=state.consortBonds?.current;
+    const present=current&&typeof ConsortBonds!=='undefined'?ConsortBonds.roster():[];
+    const invite=current&&present.includes(current.a)&&present.includes(current.b)&&entries.find(row=>row.kind==='往来/'+current.start+'/'+current.steps.length&&row.who===current.a);
+    const wishes=entries.filter(row=>row.kind==='心愿/回音').map(row=>{
+      const id=row.who,view=servantWishView(id);
+      if(view?.status!=='有回音')return '';
+      return `<div class="itemrow"><span>${esc(state.npcs[id].name||id)} · ${esc(view.t.title)}</span><button type="button" class="minibtn" data-id="${escAttr(id)}" onclick="Game.hearWishFromNews(this.dataset.id)">听回话</button></div>`;
+    }).join('');
+    const palace=entries.filter(row=>row!==invite&&!privateCourtNews(row.kind)&&!severe.includes(row));
     const introductions=entries.filter(row=>row.kind==='引荐/未见');
     const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
     const approaches=entries.filter(row=>row.kind==='派系/来意');
@@ -1892,8 +1902,9 @@ const UI={
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
       +section('敬事房',night?dawnReportHtml(night,true):'')
+      +section('六宫往来',invite?list([invite])+'<button class="btn btn-line" onclick="Game.openBondsFromNews()">'+(current.steps.at(-1).end?'看结果':current.steps.at(-1).choice!=null||ConsortBonds.blocked(0)?'看进展':'去帮忙')+'</button>':'')
       +section('宫中二三事',list(palace))
-      +section('宫人心愿 · 宫谱内查看',list(entries.filter(row=>row.kind==='心愿/回音')))
+      +section('宫人心愿',wishes)
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
     $('#palaceNewsModal').classList.add('on');
@@ -1942,6 +1953,7 @@ const UI={
     this.openSheet('子女详情');
   },
   openSheet(name,tabEl,param){
+    if(name==='宫谱')this._bondTab=null;
     if(name==='行囊')bagPaneTouched=false;
     if(name==='差事安排'){this._dutySelection=null;this._dutyReturnJob=null}
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
@@ -2228,7 +2240,7 @@ const UI={
     const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
-    const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
+    const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)}${x.source?' '+esc(x.source):''} +${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}
@@ -2985,34 +2997,67 @@ const UI={
         <div>${esc(ConsortBonds.scene(r,i))}</div>
         ${(step.probed||step.end)?'<div class="sheet-note">缘由 · '+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</div>':''}
         ${step.choice!=null||step.end?'<div class="sheet-note">'+esc(ConsortBonds.decision(r,i))+'</div>':''}
+        ${this.bondReceipt(r,step)}
         ${step.end?'<div class="tl-time">'+esc(step.end)+' · '+esc(step.label)+'</div><div>'+esc(ConsortBonds.result(step))+'</div>':''}</div>`;
     }).join('');
   },
+  bondReceipt(r,step){
+    const v=step.visit;
+    if(!v)return '';
+    const rewards=[v.gain?esc(npcLifeName(v.id))+'好感 +'+v.gain:'',v.merit?'晋位功绩 +1':''].filter(Boolean);
+    return '<div class="cb-receipt" role="status"><strong>'+(v.ok?'帮上忙了':'没解开难处')+'</strong>'+
+      (rewards.length?'<div class="cb-reward">'+rewards.join(' · ')+'</div>':'')+'<div>'+esc(v.text)+'</div></div>';
+  },
   bondCurrent(r,ids){
+    const B=ConsortBonds,book=state.consortBonds;
     if(!r||!ids.includes(r.a)||!ids.includes(r.b)){
-      const last=state.consortBonds.past.at(-1);
+      const last=book.past.at(-1);
       if(last?.end&&ids.includes(last.a)&&ids.includes(last.b)&&last.again===Number(state.turn||0)+6){
-        return '<div class="sec"><div class="sec-cap">'+ConsortBonds.story(last).title+' · 尾声</div>'+
-          this.bondPair(last.a,last.b,last.steps.at(-1).label)+esc(ConsortBonds.result(last.steps.at(-1)))+'<blockquote>'+esc(last.end)+'</blockquote></div>';
+        return '<div class="sec"><div class="sec-cap">'+B.story(last).title+' · 尾声</div>'+
+          this.bondPair(last.a,last.b,last.steps.at(-1).label)+esc(B.result(last.steps.at(-1)))+
+          '<blockquote>'+esc(last.end)+'</blockquote>'+(B.progress(last).earned?'<div class="cb-reward">你已得晋位功绩 +1</div>':'')+'</div>';
       }
-      return '<div class="sheet-note">此刻无人相约。新消息会记在本旬新鲜事里。</div>';
+      return '<div class="sheet-note">眼下没有人托你帮忙。</div>';
     }
-    const B=ConsortBonds,s=B.story(r),d=B.act(r),step=r.steps.at(-1);
+    const s=B.story(r),d=B.act(r),step=r.steps.at(-1),n=r.steps.length;
     const cost=B.pairCost(r.a,r.b),left=step.due-state.turn;
-    const edge=state.consortBonds.seen.find(x=>x.a===r.a&&x.b===r.b||x.a===r.b&&x.b===r.a);
-    const button=(key,title,c)=>`<button class="minibtn cb-choice" data-turn="${r.start}-${r.steps.length}" data-move="${key}" onclick="ConsortBonds.actOn(this.dataset.turn,this.dataset.move)" ${B.blocked(c)?'disabled':''}>${esc(title)}<span>${c?c+' 精力':'眼线 · 免费'}</span></button>`;
     const pending=!step.end&&step.choice==null;
-    return `<div class="sec cb-story"><div class="sec-cap">${s.title} · 第${'一二三'[r.steps.length-1]}折</div>
-      ${this.bondPair(r.a,r.b,edge?.label||'未明')}
-      <div class="sheet-note">${esc(npcLifeName(r.a))}想${s.aim}。</div>
-      <div class="cb-title">${d.name}</div><div>${esc(B.scene(r))}</div>
-      ${(step.probed||step.end)?'<blockquote>'+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</blockquote>':pending?button('probe','打听缘由',cost):''}
-      ${step.choice!=null||step.end?'<div class="sheet-note">'+esc(B.decision(r))+'</div>':''}
-      ${step.end?'<blockquote>'+esc(ConsortBonds.result(step))+'</blockquote><div class="sheet-note">下回合再续。</div>':
-        pending?d.choices.map((x,i)=>button(i,x,5)).join('')+'<div class="sheet-note">'+(B.blocked(5)?B.blocked(5)+'。':'')+'还有 '+left+' 回合。只可提议一次，也可让她们自己决定。</div>':
-        '<div class="sheet-note">已经递了话，'+left+' 回合后见分晓。</div>'}
-      ${r.steps.length>1?'<details><summary>前情</summary><div class="tl npc-timeline">'+this.bondHistory({...r,steps:r.steps.slice(0,-1)})+'</div></details>':''}
-    </div>`;
+    const {wins,earned,claimed}=B.progress(r);
+    const goal=earned?(step.visit?.merit?'':'已得晋位功绩 +1'):claimed||wins+s.acts.length-n+Number(pending)<2?'':(wins?'再办成 1 件':'本篇亲自办成 2 件')+'，晋位功绩 +1';
+    const button=(key,title,c,sub='')=>`<button type="button" class="cb-choice ${sub?'cb-help':'minibtn'}" data-turn="${r.start}-${n}" data-move="${key}" onclick="ConsortBonds.actOn(this.dataset.turn,this.dataset.move)" ${B.blocked(c)?'disabled':''}>
+      <b>${esc(title)}${sub?'<small>'+esc(sub)+'</small>':''}</b><span>${c?c+' 精力':'眼线免费'}</span></button>`;
+    const progress=goal?'<div class="cb-goal">'+goal+'</div>':'';
+    const heading=`<div class="cb-heading"><strong>${s.title}</strong><small>第${'一二三'[n-1]}折 · ${d.name}</small></div>`;
+    const action=(x,i)=>{
+      const id=i===0?r.a:r.b,gain=B.visitGain(id);
+      return button('help'+i,x,B.helpCost,'帮'+npcLifeName(id)+(gain?' · 办成好感 +'+gain:''));
+    };
+    const prior='<details><summary>看前情</summary><div class="tl npc-timeline">'+this.bondHistory(r)+'</div></details>';
+    let body;
+    if(pending){
+      const reason=B.blocked(B.helpCost);
+      const clue=step.probed?'<blockquote role="status">'+esc(B.fill(r,d.clues[step.truth]))+'</blockquote>':
+        button('probe',BOND_VISITS[r.key][n-1][0],cost);
+      const more=step.openingPlay||step.bridge;
+      body=`<div class="cb-scene">${esc(B.fill(r,d.scene))}</div>
+        ${clue}
+        ${d.choices.map(action).join('')}
+        ${reason?'<div class="cb-reward">'+esc(reason)+'</div>':''}
+        <div class="cb-time">还剩 ${left} 回合 · 不插手由她们自定</div>
+        <details ${reason&&!B.blocked(5)?'open':''}><summary>只托人递话</summary>${d.choices.map((x,i)=>button(i,x,5)).join('')}<div class="sheet-note">${left} 回合后看结果，不计你的功绩。</div></details>
+        ${n>1?prior:more?'<details><summary>看前情</summary>'+esc((step.bridge||'')+(step.openingPlay||''))+'</details>':''}`;
+    }else{
+      const decision='<div class="cb-scene">'+esc(B.decision(r))+'。</div>';
+      const receipt=this.bondReceipt(r,step);
+      body=decision+receipt+(step.end?
+        '<blockquote>'+esc(B.result(step))+'</blockquote><div class="cb-time">两人交情 · '+esc(step.label)+'　下回合再续</div>':
+        '<div class="cb-time">'+left+' 回合后看两人的下文</div>')+prior;
+    }
+    return '<div class="cb-story">'+heading+progress+body+'</div>';
+  },
+  bondTab(tab){
+    this._bondTab=tab;
+    UI.renderSheet('宫谱');
   },
   bondAskUpdate(){
     const a=$('#cbFirst').value,b=$('#cbSecond').value,btn=$('#cbAsk');
@@ -3031,15 +3076,19 @@ const UI={
     const visible=r=>state.npcs[r.a]&&state.npcs[r.b]&&!npcStoryExit(state,r.a)&&!npcStoryExit(state,r.b);
     const sightings=book.seen.filter(visible);
     const past=book.past.filter(visible).slice().reverse();
-    return `<div class="cb-wrap">${this.bondCurrent(book.current,ids)}
-      <div class="sec cb-inquiry"><div class="sec-cap">六宫交情</div>
-      <div class="sheet-note">只记上回探得的亲疏。点人像可看此人已知的往来。</div>
+    const active=this._bondTab||'眼前事';
+    const nav=['眼前事','查交情','往事'].map(k=>`<button type="button" aria-pressed="${active===k}" onclick="UI.bondTab('${k}')">${k}</button>`).join('');
+    return `<div class="cb-wrap"><div class="cb-nav">${nav}</div>
+      <div ${active==='眼前事'?'':'hidden'}>${this.bondCurrent(book.current,ids)}</div>
+      <div ${active==='查交情'?'':'hidden'}>
+      <div class="sec cb-inquiry">
       ${ids.length<2?'':`<div class="cb-select">${select('cbFirst',0)}${select('cbSecond',1)}</div>
       <button class="minibtn cb-choice" id="cbAsk" onclick="ConsortBonds.inquire($('#cbFirst').value,$('#cbSecond').value)">探问交情</button>`}
       ${sightings.length?sightings.map(x=>this.bondPair(x.a,x.b,x.label)+'<div class="sheet-note">'+esc(x.date)+' · '+esc(x.source)+'</div>').join(''):'<div class="sheet-note">尚未听说谁与谁交好。</div>'}</div>
-      ${past.length?'<div class="sec"><div class="sec-cap">往事</div>'+past.map(r=>`<details><summary>${ConsortBonds.story(r).title} · ${esc(npcLifeName(r.a))}与${esc(npcLifeName(r.b))}</summary>
-        <div class="tl npc-timeline">${this.bondHistory(r)}</div><blockquote>${esc(r.end||'两人已不便往来，此事搁下。')}</blockquote>${r.reunion?'<div class="tl-time">'+esc(r.reunion.date)+' · 再会</div>'+esc(r.reunion.text+(r.reunion.afterPlay||'')):''}</details>`).join('')+'</div>':''}
-      </div>`;
+      </div><div ${active==='往事'?'':'hidden'}>
+      ${past.length?'<div class="sec">'+past.map(r=>`<details><summary>${ConsortBonds.story(r).title} · ${esc(npcLifeName(r.a))}与${esc(npcLifeName(r.b))}</summary>
+        <div class="tl npc-timeline">${this.bondHistory(r)}</div><blockquote>${esc(r.end||'两人已不便往来，此事搁下。')}</blockquote>${r.reunion?'<div class="tl-time">'+esc(r.reunion.date)+' · 再会</div>'+esc(r.reunion.text+(r.reunion.afterPlay||'')):''}</details>`).join('')+'</div>':'<div class="sheet-note">尚无完结的往事。</div>'}
+      </div></div>`;
   },
   sheetRegistry(letterKey){
     const panes=['后宫','宫人','往来','派系','家族'];
@@ -3051,7 +3100,7 @@ const UI={
       gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
     return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['宫人','往来','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  setGongpuPane(p){this._bondTab=null;gongpuPane=['宫人','往来','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
   sheetFamily(visit=false,letterKey){
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
