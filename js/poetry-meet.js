@@ -56,7 +56,7 @@ const PoetryMeet=(()=>{
     const date=dateOf(s),index=Math.floor(date/4);
     const ids=Object.keys(s.npcs||{}).filter(id=>eligible(s,id,s.npcs[id]));
     const guests=ids.length?ids.slice(index%ids.length).concat(ids.slice(0,index%ids.length)).slice(0,3):[];
-    const m={v:2,date,seed:index%themes.length,word:0,lines:0,used:0,host:guests[0]||null,guests,rows:[],left:false,result:null};
+    const m={v:2,date,seed:index%themes.length,word:0,lines:0,used:0,npcTurn:0,host:guests[0]||null,guests,rows:[],left:false,result:null};
     s.poetryMeet=m;
     npcLine(m);
     return m;
@@ -65,9 +65,9 @@ const PoetryMeet=(()=>{
     const theme=themeAt(m),shown=new Set(m.rows.filter(r=>r.word===m.word&&r.counts).flatMap(r=>pieces(r.line)));
     const verse=theme.lines.find(([line])=>!pieces(line).some(x=>shown.has(x)));
     if(!verse)return;
-    const cast=[...m.guests.map(dispName),...['掌令女史','席间女史','司书女官']].slice(0,3);
-    const who=cast[(m.word+m.lines)%cast.length];
-    m.rows.push({word:m.word,who,line:verse[0],source:verse[1],counts:true});
+    const cast=[...m.guests.map(id=>({id,name:dispName(id)})),...['掌令女史','席间女史','司书女官'].map(name=>({id:null,name}))].slice(0,3);
+    const speaker=cast[m.npcTurn++%cast.length];
+    m.rows.push({word:m.word,who:speaker.name,npcId:speaker.id,line:verse[0],source:verse[1],counts:true});
     m.lines++;
   }
   function settle(s,m,completed){
@@ -93,22 +93,27 @@ const PoetryMeet=(()=>{
   }
   function advance(m){
     if(m.used>=chances){
-      while(m.lines<linesPerWord)npcLine(m);
       withDeltas(()=>settle(state,m,true));
       return;
     }
     if(m.lines>=linesPerWord){
       if(m.word+1>=themes.length){withDeltas(()=>settle(state,m,true));return;}
-      m.word++;m.lines=0;npcLine(m);
+      // 换令照常，但末句是旁人时，先把接或不接的选择交回玩家。
+      const playerEndedWord=m.rows.at(-1)?.me===true;
+      m.word++;m.lines=0;
+      if(playerEndedWord)npcLine(m);
     }
   }
   function paint(m){
     const b=el('poetryBody'),last=!!m.result;
+    const label=i=>'<div class="poetry-word"><span>令字</span><b>'+themeAt(m,i).word+'</b></div>';
     const groups=m.rows.map((r,i)=>{
-      const heading=i===0||m.rows[i-1].word!==r.word?'<div class="poetry-word"><span>令字</span><b>'+themeAt(m,r.word).word+'</b></div>':'';
+      const heading=i===0||m.rows[i-1].word!==r.word?label(r.word):'';
       const side=r.me?'me':'npc',meta=[r.me?r.score+' 分':'',r.source].filter(Boolean).join(' · ');
-      return heading+'<div class="msg '+side+'"><div class="mcol"><span class="mwho">'+esc(r.who)+'</span><div class="bubble '+side+'">'+esc(r.line)+'</div>'+(meta?'<div class="poetry-source">'+esc(meta)+'</div>':'')+'</div></div>';
+      const avatar=r.me?'':avatarHtml(r.npcId||r.who,'poetry-avatar');
+      return heading+'<div class="msg '+side+'">'+avatar+'<div class="mcol"><span class="mwho">'+esc(r.who)+'</span><div class="bubble '+side+'">'+esc(r.line)+'</div>'+(meta?'<div class="poetry-source">'+esc(meta)+'</div>':'')+'</div></div>';
     });
+    if(!last&&m.rows.at(-1)?.word!==m.word)groups.push(label(m.word));
     if(last)groups.push('<div class="poetry-summary"><strong>诗会散席</strong>'+(m.result.notes.length?'<div>'+esc(m.result.notes.join(' · '))+'</div>':'')+'</div>');
     b.innerHTML=groups.join('');
     b.scrollTop=b.scrollHeight;

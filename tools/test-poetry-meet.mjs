@@ -17,7 +17,7 @@ function fixture(){
     callModel:async (input,opts)=>{calls.push(opts);return c.respond(opts)},
     respond:async ()=>JSON.stringify({verdict:'accepted',score:92,source:'古诗',comment:'绝不能显示这句评语'}),
     courtDetained:()=>false,esc:x=>String(x).replace(/</g,'&lt;'),
-    dispName:id=>id,isConsortNpc:()=>true,mlFanActiveOf:()=>true,npcLifeRestricted:()=>false,
+    dispName:id=>id,avatarHtml:(id,cls)=>'<span class="'+cls+'" data-avatar="'+id+'"></span>',isConsortNpc:()=>true,mlFanActiveOf:()=>true,npcLifeRestricted:()=>false,
     history:[],syncActionState:()=>notices.push('saved'),withDeltas:f=>f(),
     logXunAction:()=>{},addToInventory:rows=>save.inventory.push(...rows),
     relNumOf:id=>save.relationships[id],relSetNum:(id,n)=>{save.relationships[id]=n}
@@ -89,7 +89,8 @@ test('玩家接对后旁人自动补第三句，再换令字；不用点不开�
   const x=fixture();x.evalIn('PoetryMeet.open()');
   await x.answer('海上生明月');
   const rows=x.save.poetryMeet.rows;
-  assert.deepEqual(Array.from(rows,r=>r.word),[0,0,0,1]);
+  assert.deepEqual(Array.from(rows,r=>r.word),[0,0,0]);
+  assert.equal(x.save.poetryMeet.word,1);
   assert.equal(rows[1].me,true);
   assert.equal(rows[2].me,undefined);
   assert.equal(rows[2].counts,true);
@@ -97,3 +98,25 @@ test('玩家接对后旁人自动补第三句，再换令字；不用点不开�
   assert.equal(x.calls.length,1);
   assert.equal(x.document.getElementById('poetryAnswer').placeholder,'写一句带「花」的古诗词');
 });
+test('连续不开口每次只轮一人，换令也不抢下一句；NPC 气泡显示对应头像',async()=>{
+  const x=fixture();
+  x.save.npcs={甲:{known:true},乙:{known:true},丙:{known:true}};
+  x.evalIn('PoetryMeet.open()');
+  assert.equal(x.save.poetryMeet.rows.length,1);
+  for(let i=0;i<3;i++){
+    const m=x.save.poetryMeet,n=m.rows.length;
+    x.evalIn('PoetryMeet.pass()');
+    assert.equal(m.rows.length,n+1);
+    assert.notEqual(m.rows.at(-1).npcId,m.rows.at(-2).npcId);
+    assert.equal(m.used,0);
+    assert.equal(x.document.getElementById('poetryForm').hidden,false);
+  }
+  assert.deepEqual(Array.from(x.save.poetryMeet.rows,r=>r.word),[0,0,0,1]);
+  const html=x.document.getElementById('poetryBody').innerHTML;
+  for(const who of ['甲','乙','丙'])assert.ok(html.includes('data-avatar="'+who+'"'));
+  await x.answer('春江花朝秋月夜');
+  assert.equal(x.save.poetryMeet.used,1);
+  assert.equal(x.save.poetryMeet.rows.at(-1).me,undefined);
+  assert.equal(x.save.poetryMeet.word,2);
+});
+

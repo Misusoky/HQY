@@ -26,6 +26,9 @@
 .poetry-body{min-height:0;flex:0 1 auto;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:9px;padding:6px 1px 10px}
 .poetry-body .msg{flex:none;animation:none;width:100%;max-width:100%;margin:0}
 .poetry-body .msg .mcol{max-width:94%;gap:3px}
+.poetry-body .msg.npc .mcol{max-width:calc(100% - 38px)}
+.poetry-body .poetry-avatar{box-sizing:border-box;width:29px;height:29px;flex:0 0 29px;margin-top:16px}
+.poetry-body .poetry-avatar.av-fb{display:grid;place-items:center;font-size:13px}
 .poetry-body .msg.me .mcol{align-items:flex-end}
 .poetry-body .msg.npc .mcol{align-items:flex-start}
 .poetry-body .mwho{font-size:12px;color:var(--ink-soft);padding-inline:4px}
