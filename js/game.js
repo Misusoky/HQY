@@ -3165,7 +3165,7 @@ const Game={
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
     if(typeof CourtyardPlanting!=='undefined'){
-      for(const note of CourtyardPlanting.due(state))npcLifeIssue('本宫','约定/庭院/'+note.i,note.text);
+      for(const note of CourtyardPlanting.tick(state,prevTurn))npcLifeIssue('本宫','约定/庭院/'+note.id,note.text);
     }
     if(typeof Wardrobe!=='undefined'){
       for(const garment of Wardrobe.deliver(state))

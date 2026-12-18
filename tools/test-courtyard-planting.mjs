@@ -8,41 +8,58 @@ const ctx=vm.createContext({
 });
 vm.runInContext(fs.readFileSync(new URL('../js/courtyard-planting.js',import.meta.url),'utf8')+'\nthis.garden=CourtyardPlanting;',ctx);
 const G=ctx.garden;
-const save=()=>({protagonist:{silver:10},turn:4,energy:8,inventory:[]});
-test('旧档空地、播种扣银、重种不重复扣银',()=>{
+const save=()=>({protagonist:{silver:12},turn:4,energy:55,inventory:[]});
+const next=s=>{s.turn++;return G.tick(s,s.turn-1)};
+test('内务府须手动传话，下旬到货；宫外品种不能领',()=>{
  const s=save();
- assert.equal(G.plot(s,0),null);
- assert.equal(G.change(s,'sow',0,'huangqi').ok,true);
- assert.equal(G.change(s,'sow',0,'gourd').ok,false);
- assert.equal(G.change(s,'sow',-1,'plum').ok,false);
- assert.equal(G.change(s,'sow',3,'plum').ok,false);
- assert.equal(G.change(s,'sow',1,'toString').ok,false);
- assert.equal(s.protagonist.silver,7);
+ assert.equal(next(s).length,0);
+ assert.equal(G.change(s,'sow',0,'bean').ok,false);
+ assert.equal(G.request(s,'hibiscus').ok,false);
+ assert.equal(G.request(s,'bean').ok,true);
+ assert.equal(G.request(s,'gourd').ok,false);
+ assert.equal(G.garden(s).seeds.bean,undefined);
+ assert.equal(next(s)[0].id,'seed');
+ assert.equal(G.tick(s,s.turn-1).length,0);
+ assert.equal(G.garden(s).seeds.bean,1);
+ assert.equal(s.protagonist.silver,12);
 });
-test('照料一次增产；收获一次，读档后不能重复采收',()=>{
- let s=save();G.change(s,'sow',1,'bean');
+test('每旬每畦照料只花一次 10 精力，成长到满可收',()=>{
+ let s=save();G.request(s,'bean');next(s);G.change(s,'sow',1,'bean');
+ assert.equal(G.change(s,'sow',0,'bean').ok,false);
  assert.equal(G.change(s,'harvest',1).ok,false);
  assert.equal(G.change(s,'tend',1).ok,true);
  assert.equal(G.change(s,'tend',1).ok,false);
- assert.equal(s.energy,6);
- s.turn+=2;
- assert.equal(G.due(s).length,1);
- s=JSON.parse(JSON.stringify(s));
+ assert.equal(s.energy,45);
+ next(s);s=JSON.parse(JSON.stringify(s));
+ assert.equal(G.garden(s).plots[1].progress,1);
+ assert.equal(G.change(s,'tend',1).ok,true);
+ assert.equal(s.energy,35);next(s);next(s);
  assert.equal(G.change(s,'harvest',1).ok,true);
  assert.equal(s.inventory[0].count,2);
  assert.equal(s.inventory[0].matKind,'食');
  assert.equal(G.change(s,'harvest',1).ok,false);
 });
-test('不照料也成熟，逾期仍可收；余额或精力不足不扣',()=>{
- const s=save();s.protagonist.silver=3;s.energy=1;
- assert.equal(G.change(s,'sow',2,'baishao').ok,false);
- assert.equal(s.protagonist.silver,3);
- G.change(s,'sow',2,'huangqi');
- assert.equal(G.change(s,'tend',2).ok,false);
- assert.equal(s.energy,1);
- s.turn+=4;
- assert.equal(G.due(s).length,0);
- assert.equal(G.change(s,'harvest',2).ok,true);
- assert.equal(s.inventory[0].count,1);
- assert.equal(s.inventory[0].matKind,'药');
+test('漏照料减一，零仍活，再过一旬变负枯萎',()=>{
+ const s=save();G.request(s,'huangqi');next(s);G.change(s,'sow',2,'huangqi');
+ G.change(s,'tend',2);next(s);
+ assert.equal(next(s).length,0);
+ assert.equal(G.garden(s).plots[2].progress,0);
+ assert.equal(next(s)[0].id,'wilt-2');
+ assert.equal(G.garden(s).plots[2],null);
+ assert.equal(G.request(s,'gourd').ok,true);next(s);
+ G.change(s,'sow',0,'gourd');s.energy=9;
+ assert.equal(G.change(s,'tend',0).ok,false);assert.equal(s.energy,9);
+ assert.equal(next(s)[0].id,'wilt-0');
+});
+test('从指定宫外铺子买，扣银、限量；旧版已成熟保留',()=>{
+ const s=save();
+ assert.equal(G.buy(s,'westMarket','hibiscus','1-1').ok,false);
+ assert.equal(G.buy(s,'eastMarket','hibiscus','1-1').ok,true);
+ assert.equal(G.buy(s,'eastMarket','hibiscus','1-1').ok,true);
+ assert.equal(G.buy(s,'eastMarket','hibiscus','1-1').ok,false);
+ assert.equal(s.protagonist.silver,2);
+ assert.equal(G.garden(s).seeds.hibiscus,2);
+ s.courtyardPlanting={plots:[{crop:'bean',sown:1,tended:false}]};
+ next(s);
+ assert.equal(G.change(s,'harvest',0).ok,true);
 });

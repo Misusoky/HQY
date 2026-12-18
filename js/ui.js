@@ -2864,7 +2864,7 @@ const UI={
           return `<button type="button" class="npcrow market-row" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
             <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
             <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
-        }).join('')+'</section>').join('')+'</div>';
+        }).join('')+'</section>').join('')+(typeof CourtyardPlanting==='undefined'?'':CourtyardPlanting.marketView(key))+'</div>';
   },
   sheetMarket(){
     const p=state.protagonist||{},m=state.market||{};
