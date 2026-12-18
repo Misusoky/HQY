@@ -1845,6 +1845,7 @@ const Game={
     Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
     state.tutorialDone=true;delete state.tutorialOpening;phase='FOCUS_SELECT';UI.goHome();UI.syncGlobalBar();
     toast('第一旬开始');
+    if(typeof ConsortBonds!=='undefined')ConsortBonds.tick();
     npcLifePrepare();
     saveXunStart();
     this._runNpcLife();
@@ -1882,6 +1883,7 @@ const Game={
     ensureXunBook(); // 本旬小结的起点快照
     UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 住处即主界面：各热区与面板直接发起
+    if(typeof ConsortBonds!=='undefined'&&!state.consortBonds&&state.tutorialDone)ConsortBonds.tick();
     this.repairSentProxyGifts();
     UI.goHome();
     UI.syncGlobalBar();
@@ -3221,6 +3223,7 @@ const Game={
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
     autoFactionSync();tickFactionApproach();syncFamilySisterFaction(); // 忌惮与好感到位：自动入系或自立
+    if(typeof ConsortBonds!=='undefined')ConsortBonds.tick();
     npcLifePrepare();
     for(const news of tickLeverageEvidence(state))npcLifeIssue('本宫','约定/查证/'+news.id,news.text);
     tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。

@@ -2052,3 +2052,18 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .studio-sprig[data-hue=红]{color:#a15550}.studio-sprig[data-hue=白]{color:#bdad86}.studio-sprig[data-hue=粉]{color:#b48083}
 .studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
+
+/* 宫谱 · 往来 */
+.cb-wrap{overflow-wrap:anywhere;font-size:14px;line-height:1.75}
+.cb-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(58px,1fr) minmax(0,1fr);align-items:center;gap:4px;margin:12px 0 6px}
+.cb-who{display:grid;justify-items:center;gap:4px;color:var(--ink);font-size:14px;line-height:1.35;white-space:normal}
+.cb-edge{display:flex;align-items:center;gap:4px;justify-content:center;font-size:13px;color:var(--cinnabar)}
+.cb-edge:before,.cb-edge:after{content:'';height:1px;background:var(--line-strong);flex:1}
+.cb-title{margin-top:14px;font-size:16px;color:var(--cinnabar)}
+.cb-wrap blockquote{margin:10px 0;padding:3px 0 3px 12px;border-left:2px solid var(--gold);color:var(--ink-soft)}
+.cb-wrap .cb-choice{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:auto;white-space:normal;margin:9px 0;line-height:1.5;padding:9px;font-size:13px;text-align:left}
+.cb-choice span{flex:none;color:var(--cinnabar);font-size:12px}
+.cb-select{display:flex;gap:8px;margin-top:10px}
+.cb-select select{flex:1;min-width:0;width:48%;height:38px;padding:2px 4px;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line-strong);border-radius:2px}
+.cb-wrap summary{cursor:pointer;color:var(--cinnabar);padding:8px 0}
+.cb-inquiry>.cb-pair{border-top:1px solid var(--line);padding-top:10px}

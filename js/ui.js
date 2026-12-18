@@ -2069,6 +2069,7 @@ const UI={
       const next=[...B.querySelectorAll('[data-studio-choice]')].find(el=>el.dataset.studioChoice===studioChoice);
       next?.focus({preventScroll:true});
     }
+    if((name==='宫谱'||name==='人物')&&gongpuPane==='往来'&&B.querySelector('#cbAsk'))this.bondAskUpdate();
     const nav=B.querySelector('[data-slide-tabs]');
     const tab=nav?.querySelector('button.on');
     if(tab)this.slideSheetTab(nav,tab,previous,oldNav?.scrollTop||0,keepFocus);
@@ -2966,17 +2967,91 @@ const UI={
     const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
+  bondContacts(id){
+    const seen=state.consortBonds?.seen||[];
+    return seen.filter(row=>(row.a===id||row.b===id)&&!npcStoryExit(state,row.a)&&!npcStoryExit(state,row.b)).map(row=>
+      `<div class="itemrow"><span>${esc(npcLifeName(row.a===id?row.b:row.a))} · ${esc(row.label)}</span></div>
+      <div class="sheet-note">${esc(row.date)} · ${esc(row.source)}</div>`).join('');
+  },
+  bondPair(a,b,label){
+    const person=id=>`<button class="cb-who" data-id="${escAttr(id)}" onclick="UI.goSheet('NPC详情',this.dataset.id)">${avatarHtml(id,'nr-av')}<span>${esc(npcLifeName(id))}</span></button>`;
+    return `<div class="cb-pair">${person(a)}<span class="cb-edge">${esc(label)}</span>${person(b)}</div>`;
+  },
+  bondHistory(r){
+    const s=ConsortBonds.story(r);
+    return r.steps.map((step,i)=>{
+      const d=s.acts[i];
+      return `<div class="tl-item"><div class="tl-time">${esc(step.date)} · ${d.name}</div>
+        <div>${esc(ConsortBonds.fill(r,d.scene))}</div>
+        ${(step.probed||step.end)?'<div class="sheet-note">缘由 · '+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</div>':''}
+        ${step.choice!=null?'<div>你提议「'+esc(d.choices[step.choice])+'」</div>':step.end?'<div class="sheet-note">她们自己拿的主意</div>':''}
+        ${step.end?'<div class="tl-time">'+esc(step.end)+' · '+esc(step.label)+'</div><div>'+esc(step.text)+'</div>':''}</div>`;
+    }).join('');
+  },
+  bondCurrent(r,ids){
+    if(!r||!ids.includes(r.a)||!ids.includes(r.b)){
+      const last=state.consortBonds.past.at(-1);
+      if(last?.end&&ids.includes(last.a)&&ids.includes(last.b)&&last.again===Number(state.turn||0)+6){
+        return '<div class="sec"><div class="sec-cap">'+ConsortBonds.story(last).title+' · 尾声</div>'+
+          this.bondPair(last.a,last.b,last.steps.at(-1).label)+esc(last.steps.at(-1).text)+'<blockquote>'+esc(last.end)+'</blockquote></div>';
+      }
+      return '<div class="sheet-note">此刻无人相约。新消息会记在本旬新鲜事里。</div>';
+    }
+    const B=ConsortBonds,s=B.story(r),d=B.act(r),step=r.steps.at(-1);
+    const cost=B.pairCost(r.a,r.b),left=step.due-state.turn;
+    const edge=state.consortBonds.seen.find(x=>x.a===r.a&&x.b===r.b||x.a===r.b&&x.b===r.a);
+    const button=(key,title,c)=>`<button class="minibtn cb-choice" data-turn="${r.start}-${r.steps.length}" data-move="${key}" onclick="ConsortBonds.actOn(this.dataset.turn,this.dataset.move)" ${B.blocked(c)?'disabled':''}>${esc(title)}<span>${c?c+' 精力':'眼线 · 免费'}</span></button>`;
+    const pending=!step.end&&step.choice==null;
+    return `<div class="sec cb-story"><div class="sec-cap">${s.title} · 第${'一二三'[r.steps.length-1]}折</div>
+      ${this.bondPair(r.a,r.b,edge?.label||'未明')}
+      <div class="sheet-note">${esc(npcLifeName(r.a))}想${s.aim}。</div>
+      <div class="cb-title">${d.name}</div><div>${esc(B.fill(r,d.scene))}</div>
+      ${(step.probed||step.end)?'<blockquote>'+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</blockquote>':pending?button('probe','打听缘由',cost):''}
+      ${step.choice!=null?'<div class="sheet-note">你提议「'+esc(d.choices[step.choice])+'」</div>':''}
+      ${step.end?'<blockquote>'+esc(step.text)+'</blockquote><div class="sheet-note">下回合再续。</div>':
+        pending?d.choices.map((x,i)=>button(i,x,5)).join('')+'<div class="sheet-note">'+(B.blocked(5)?B.blocked(5)+'。':'')+'还有 '+left+' 回合。只可提议一次，也可让她们自己决定。</div>':
+        '<div class="sheet-note">已经递了话，'+left+' 回合后见分晓。</div>'}
+      ${r.steps.length>1?'<details><summary>前情</summary><div class="tl npc-timeline">'+this.bondHistory({...r,steps:r.steps.slice(0,-1)})+'</div></details>':''}
+    </div>`;
+  },
+  bondAskUpdate(){
+    const a=$('#cbFirst').value,b=$('#cbSecond').value,btn=$('#cbAsk');
+    const price=ConsortBonds.pairCost(a,b);
+    const seen=state.consortBonds.seen.some(x=>x.stamp===Number(state.turn||0)&&((x.a===a&&x.b===b)||(x.a===b&&x.b===a)));
+    const reason=a===b?'需选两人':seen?'本回合已知':ConsortBonds.blocked(price);
+    btn.disabled=!!reason;
+    btn.textContent=reason||'探问交情 · '+(price?price+' 精力':'眼线免费');
+  },
+  sheetBonds(){
+    const book=state.consortBonds;
+    if(!book)return '<div class="sheet-note">下一回合开始留意各宫往来。</div>';
+    const ids=ConsortBonds.roster();
+    const select=(key,num)=>`<select id="${key}" aria-label="第${num+1}位妃嫔" onchange="UI.bondAskUpdate()">
+      ${ids.map((id,i)=>`<option value="${escAttr(id)}" ${i===num?'selected':''}>${esc(npcLifeName(id))}</option>`).join('')}</select>`;
+    const visible=r=>state.npcs[r.a]&&state.npcs[r.b]&&!npcStoryExit(state,r.a)&&!npcStoryExit(state,r.b);
+    const sightings=book.seen.filter(visible);
+    const past=book.past.filter(visible).slice().reverse();
+    return `<div class="cb-wrap">${this.bondCurrent(book.current,ids)}
+      <div class="sec cb-inquiry"><div class="sec-cap">六宫交情</div>
+      <div class="sheet-note">只记上回探得的亲疏。点人像可看此人已知的往来。</div>
+      ${ids.length<2?'':`<div class="cb-select">${select('cbFirst',0)}${select('cbSecond',1)}</div>
+      <button class="minibtn cb-choice" id="cbAsk" onclick="ConsortBonds.inquire($('#cbFirst').value,$('#cbSecond').value)">探问交情</button>`}
+      ${sightings.length?sightings.map(x=>this.bondPair(x.a,x.b,x.label)+'<div class="sheet-note">'+esc(x.date)+' · '+esc(x.source)+'</div>').join(''):'<div class="sheet-note">尚未听说谁与谁交好。</div>'}</div>
+      ${past.length?'<div class="sec"><div class="sec-cap">往事</div>'+past.map(r=>`<details><summary>${ConsortBonds.story(r).title} · ${esc(npcLifeName(r.a))}与${esc(npcLifeName(r.b))}</summary>
+        <div class="tl npc-timeline">${this.bondHistory(r)}</div><blockquote>${esc(r.end||'两人已不便往来，此事搁下。')}</blockquote>${r.reunion?'<div class="tl-time">'+esc(r.reunion.date)+' · 再会</div>'+esc(r.reunion.text):''}</details>`).join('')+'</div>':''}
+      </div>`;
+  },
   sheetRegistry(letterKey){
-    const panes=['后宫','宫人','派系','家族'];
+    const panes=['后宫','宫人','往来','派系','家族'];
     const home=String(state.world?.residence||Game.homeLocation()||'本宫').trim()||'本宫';
     const parts=home.match(/^(.+?)[ ·　]*(正殿|侧殿|配殿)$/u);
     const residence=`<span class="gongpu-home-name">${esc(parts?.[1]||home)}</span>${parts?`<span class="gongpu-home-wing">${esc(parts[2])}</span>`:''}`;
     const tabs=panes.map(k=>`<button type="button" class="${[gongpuPane===k?'on':'',k==='宫人'?'gongpu-home':''].filter(Boolean).join(' ')}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k==='宫人'?residence:k}</button>`).join('');
-    const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
+    const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='往来'?this.sheetBonds():gongpuPane==='派系'?this.sheetFactions():
       gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
     return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  setGongpuPane(p){gongpuPane=['宫人','往来','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
   sheetFamily(visit=false,letterKey){
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
@@ -3241,6 +3316,7 @@ const UI={
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
+    const contacts=!exit&&isConsortNpc(id,n)?this.bondContacts(id):'';
     const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
     const identity=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
         <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>`;
@@ -3254,6 +3330,7 @@ const UI={
       ${identity}
       ${section('overview','概况',overview)}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
+      ${contacts?section('bonds','六宫往来',contacts):''}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
       ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
