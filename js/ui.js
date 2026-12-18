@@ -425,7 +425,7 @@ const UI={
     if(w){
       body+=line(w.started+' · '+servantWishPath(t,w));
       if(w.closed){
-        body+='<div class="sec-cap">'+esc(w.closed)+' · 回音</div>'+prose(w.path==='own'?t.own:t.helped)+line(w.receipt);
+        body+='<div class="sec-cap">'+esc(w.closed)+' · 回音</div>'+prose(w.path==='own'?t.own:t.helped)+(w.echo?prose(w.echo):'')+line(w.receipt);
         if(w.mentored)body+=line(w.mentored+' · 已学会掌事。');
         else if(options.length)body+=line('可教一门新本事「掌事」。保留原本事，另在差事里领任。');
       }else body+=line(status==='有回音'?'人已候着，得闲再听也无妨。':'还有 '+(w.due-state.turn)+' 回合，届时会在本旬新鲜事里捎话。');
@@ -2982,10 +2982,10 @@ const UI={
     return r.steps.map((step,i)=>{
       const d=s.acts[i];
       return `<div class="tl-item"><div class="tl-time">${esc(step.date)} · ${d.name}</div>
-        <div>${esc(ConsortBonds.fill(r,d.scene))}</div>
+        <div>${esc(ConsortBonds.scene(r,i))}</div>
         ${(step.probed||step.end)?'<div class="sheet-note">缘由 · '+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</div>':''}
-        ${step.choice!=null?'<div>你提议「'+esc(d.choices[step.choice])+'」</div>':step.end?'<div class="sheet-note">她们自己拿的主意</div>':''}
-        ${step.end?'<div class="tl-time">'+esc(step.end)+' · '+esc(step.label)+'</div><div>'+esc(step.text)+'</div>':''}</div>`;
+        ${step.choice!=null||step.end?'<div class="sheet-note">'+esc(ConsortBonds.decision(r,i))+'</div>':''}
+        ${step.end?'<div class="tl-time">'+esc(step.end)+' · '+esc(step.label)+'</div><div>'+esc(ConsortBonds.result(step))+'</div>':''}</div>`;
     }).join('');
   },
   bondCurrent(r,ids){
@@ -2993,7 +2993,7 @@ const UI={
       const last=state.consortBonds.past.at(-1);
       if(last?.end&&ids.includes(last.a)&&ids.includes(last.b)&&last.again===Number(state.turn||0)+6){
         return '<div class="sec"><div class="sec-cap">'+ConsortBonds.story(last).title+' · 尾声</div>'+
-          this.bondPair(last.a,last.b,last.steps.at(-1).label)+esc(last.steps.at(-1).text)+'<blockquote>'+esc(last.end)+'</blockquote></div>';
+          this.bondPair(last.a,last.b,last.steps.at(-1).label)+esc(ConsortBonds.result(last.steps.at(-1)))+'<blockquote>'+esc(last.end)+'</blockquote></div>';
       }
       return '<div class="sheet-note">此刻无人相约。新消息会记在本旬新鲜事里。</div>';
     }
@@ -3005,10 +3005,10 @@ const UI={
     return `<div class="sec cb-story"><div class="sec-cap">${s.title} · 第${'一二三'[r.steps.length-1]}折</div>
       ${this.bondPair(r.a,r.b,edge?.label||'未明')}
       <div class="sheet-note">${esc(npcLifeName(r.a))}想${s.aim}。</div>
-      <div class="cb-title">${d.name}</div><div>${esc(B.fill(r,d.scene))}</div>
+      <div class="cb-title">${d.name}</div><div>${esc(B.scene(r))}</div>
       ${(step.probed||step.end)?'<blockquote>'+esc(ConsortBonds.fill(r,d.clues[step.truth]))+'</blockquote>':pending?button('probe','打听缘由',cost):''}
-      ${step.choice!=null?'<div class="sheet-note">你提议「'+esc(d.choices[step.choice])+'」</div>':''}
-      ${step.end?'<blockquote>'+esc(step.text)+'</blockquote><div class="sheet-note">下回合再续。</div>':
+      ${step.choice!=null||step.end?'<div class="sheet-note">'+esc(B.decision(r))+'</div>':''}
+      ${step.end?'<blockquote>'+esc(ConsortBonds.result(step))+'</blockquote><div class="sheet-note">下回合再续。</div>':
         pending?d.choices.map((x,i)=>button(i,x,5)).join('')+'<div class="sheet-note">'+(B.blocked(5)?B.blocked(5)+'。':'')+'还有 '+left+' 回合。只可提议一次，也可让她们自己决定。</div>':
         '<div class="sheet-note">已经递了话，'+left+' 回合后见分晓。</div>'}
       ${r.steps.length>1?'<details><summary>前情</summary><div class="tl npc-timeline">'+this.bondHistory({...r,steps:r.steps.slice(0,-1)})+'</div></details>':''}
@@ -3038,7 +3038,7 @@ const UI={
       <button class="minibtn cb-choice" id="cbAsk" onclick="ConsortBonds.inquire($('#cbFirst').value,$('#cbSecond').value)">探问交情</button>`}
       ${sightings.length?sightings.map(x=>this.bondPair(x.a,x.b,x.label)+'<div class="sheet-note">'+esc(x.date)+' · '+esc(x.source)+'</div>').join(''):'<div class="sheet-note">尚未听说谁与谁交好。</div>'}</div>
       ${past.length?'<div class="sec"><div class="sec-cap">往事</div>'+past.map(r=>`<details><summary>${ConsortBonds.story(r).title} · ${esc(npcLifeName(r.a))}与${esc(npcLifeName(r.b))}</summary>
-        <div class="tl npc-timeline">${this.bondHistory(r)}</div><blockquote>${esc(r.end||'两人已不便往来，此事搁下。')}</blockquote>${r.reunion?'<div class="tl-time">'+esc(r.reunion.date)+' · 再会</div>'+esc(r.reunion.text):''}</details>`).join('')+'</div>':''}
+        <div class="tl npc-timeline">${this.bondHistory(r)}</div><blockquote>${esc(r.end||'两人已不便往来，此事搁下。')}</blockquote>${r.reunion?'<div class="tl-time">'+esc(r.reunion.date)+' · 再会</div>'+esc(r.reunion.text+(r.reunion.afterPlay||'')):''}</details>`).join('')+'</div>':''}
       </div>`;
   },
   sheetRegistry(letterKey){

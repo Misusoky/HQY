@@ -46,23 +46,43 @@ const ConsortBonds=(()=>{
         -past.filter(r=>r.key===k).length*6-(recent.some(r=>r.key===k)?8:0);
     };
     const key=all.sort((x,y)=>score(y)-score(x)||hashStr(salt+x)-hashStr(salt+y))[0];
-    const weight=id=>Math.abs(tie(a,id))+(state.npcs[id].known===false?0:5)
+    // 亲友优先。旧敌有专长或同系才更可能被邀，不再把深仇当成深交。
+    const weight=id=>tie(a,id)/2+Math.min(12,npcSkillValue(id,CONSORT_STORIES[key].art)/5)+
+      (state.npcs[id].faction&&state.npcs[id].faction===state.npcs[a].faction?6:0)+(state.npcs[id].known===false?0:5)
       -book.past.filter(r=>samePair(r,a,id)).length*45-(recent.some(r=>r.b===id)?9:0);
     const b=ids.filter(id=>id!==a).sort((x,y)=>weight(y)-weight(x)||hashStr(a+x+salt)-hashStr(a+y+salt))[0];
     book.current={a,b,key,start:turn(),steps:[]};
   }
+  function scene(r,i=r.steps.length-1){
+    const step=r.steps[i],d=story(r).acts[i];
+    return (step.bridge||'')+fill(r,d.scene)+(step.openingPlay||'');
+  }
+  function result(step){return step.text+(step.afterPlay||'')}
+  function decision(r,i=r.steps.length-1){
+    const step=r.steps[i],d=story(r).acts[i];
+    if(step.choice!=null)return '你提议「'+d.choices[step.choice]+'」';
+    if(!step.end)return '';
+    return step.plan==null?'她们自己拿的主意':'她们自己选了「'+d.choices[step.plan]+'」';
+  }
   function open(r){
     const index=r.steps.length,shape=hashStr([r.a,r.b,r.start,r.key,index].join('/'));
     r.steps.push({date:fmtTime(),truth:(shape>>>16)%2,due:turn()+2});
-    announce(r,fill(r,act(r).scene)+'（宫谱 · 往来）');
+    const step=r.steps.at(-1);
+    if(tie(r.a,r.b)<=-8){
+      step.bridge=index===0?'两人素有嫌隙，偏偏这桩事要借两边的人手。':'上回没能解开心结，这回为把事情办完，只得再碰一次面。';
+    }
+    announce(r,scene(r)+'（宫谱 · 往来）');
   }
   function settle(book,r,step){
     const {a,b}=r;
     const inclines=id=>npcTraits(state.npcs[id]).reduce((v,t)=>v+(/温厚|圆滑|大气|细腻/.test(t)?5:/清傲|多疑|孤傲|刻薄/.test(t)?-5:0),0);
     const together=state.npcs[a].faction&&state.npcs[a].faction===state.npcs[b].faction;
-    const chance=Math.min(90,Math.max(10,52+inclines(a)+inclines(b)+tie(a,b)+(together?10:0)));
+    const rel=typeof PalaceLife!=='undefined'?PalaceLife.relation(b,a):null;
+    const history=rel?Math.round((rel.信任-45+rel.利害相合-50+rel.欠情-rel.妒意)/5):0;
+    const chance=Math.min(90,Math.max(10,52+inclines(a)+inclines(b)+tie(a,b)+history+(together?10:0)));
     const roll=hashStr([r.start,a,b,r.key,step.due,'自主'].join('/'))%100;
-    step.good=step.choice==null?roll<chance:step.choice===step.truth;
+    const chosen=step.choice??step.plan;
+    step.good=chosen==null?roll<chance:chosen===step.truth;
     step.end=fmtTime();
     const value=Math.max(-40,Math.min(40,tie(a,b)+(step.good?8:-8)));
     for(const [id,other] of [[a,b],[b,a]]){
@@ -72,7 +92,7 @@ const ConsortBonds=(()=>{
     const s=story(r),d=act(r);
     step.text=fill(r,step.good?d.good:d.bad);
     step.label=observe(book,a,b,'亲见 · '+s.title).label;
-    let text=name(a)+'与'+name(b)+'：'+step.text;
+    let text=name(a)+'与'+name(b)+'：'+(step.choice==null&&step.plan!=null?decision(r)+'。':'')+step.text;
     if(r.steps.length===s.acts.length){
       const wins=r.steps.filter(x=>x.good).length;
       r.award=Math.max(0,wins-1);
@@ -83,6 +103,13 @@ const ConsortBonds=(()=>{
       text+=r.end;
       r.again=turn()+6;
       book.past.push(r);delete book.current;
+    }
+    if(typeof PalaceLife!=='undefined'){
+      for(const [id,other] of [[a,b],[b,a]]){
+        const credit=who=>r.award===2||r.award===1&&who===a;
+        PalaceLife.remember(id,other,step.good,s.title+' · '+d.name+'，'+(step.good?'合力办成':'未能办成'),credit(id),credit(other));
+        state.npcs[id].lifeArc.mood={turn:turn(),text:step.good?'刚与同伴办成一事，略微释然':'合办受阻，仍有顾虑'};
+      }
     }
     announce(r,text);
     book.next=turn()+1;
@@ -165,8 +192,8 @@ const ConsortBonds=(()=>{
     const r=[book.current,...book.past.slice().reverse()].find(x=>x&&!x.interrupted&&(x.a===id||x.b===id)&&available(x.a)&&available(x.b));
     if(!r)return;
     const step=r.steps.at(-1),d=act(r);
-    return name(r.a)+'与'+name(r.b)+'的「'+story(r).title+'」：'+(step.text||fill(r,d.scene))+
-      (step.choice==null?'':' 主控曾提议「'+d.choices[step.choice]+'」。')+(r.end||'')+(r.reunion?.text||'');
+    return name(r.a)+'与'+name(r.b)+'的「'+story(r).title+'」：'+(step.end?result(step):scene(r))+
+      (step.choice==null?'':' 主控曾提议「'+d.choices[step.choice]+'」。')+(r.end||'')+(r.reunion?.text||'')+(r.reunion?.afterPlay||'');
   }
-  return {tick,actOn,inquire,roster,recall,story,act,fill,blocked,pairCost};
+  return {tick,actOn,inquire,roster,recall,story,act,fill,blocked,pairCost,scene,result,decision};
 })();
