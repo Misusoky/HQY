@@ -249,6 +249,7 @@ function restoreSave(p){
   cancelInFlight();
   state=next;
   history=p.history;
+  if(typeof Fitting!=='undefined')Fitting.refreshAvatars();
   safePoint=p.xunStart||cloneGameData({state,history});
 }
 function saveToSlot(i,auto){
@@ -544,7 +545,7 @@ function normalizeState(s){
   s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
   s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
-  if(!selectedPlayerAvatar(s.protagonist))delete s.protagonist.avatar;
+  delete s.protagonist.avatar; // 主角头像只从本档已穿戴的立绘生成。
   initFamilyHouse(s);
   initPalaceNotices(s);
   syncFamilySisterFaction(s);

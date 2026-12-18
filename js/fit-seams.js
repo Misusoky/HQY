@@ -339,8 +339,8 @@ const FitSeams=(()=>{
     ctx.restore();
   }
   // head 为 null 时只保留衣片，试衣窗口另按屏幕分辨率画头部。
-  function paint(canvas,{portrait,head,top=null,skirt=null,full=null,hands=null,id,skirtId=''}){
-    if(!portrait||(!full&&(!top||!skirt)))return false;
+  function paint(canvas,{portrait,head,top=null,skirt=null,full=null,hands=null,id,skirtId='',collarOnly=false}){
+    if(!portrait||(!full&&(!top||(!skirt&&!collarOnly))))return false;
     const ctx=canvas.getContext('2d');
     if(!ctx)return false;
     ctx.clearRect(0,0,W,H);
@@ -352,7 +352,13 @@ const FitSeams=(()=>{
       ctx.drawImage(layer,0,start,W,H-start,0,start,W,H-start);
     }
     if(p)neck(ctx,p[1]);
-    if(hands)FitPose.draw(ctx,key,full||top,hands,dress);
+    if(collarOnly){
+      // 与 FitPose 同样先在透明衣片上裁领，再叠在颈部上，保留领边半透明像素的取整次序。
+      const layer=document.createElement('canvas');
+      layer.width=canvas.width;layer.height=canvas.height;
+      dress(layer.getContext('2d',{willReadFrequently:true}),full||top,key);
+      ctx.drawImage(layer,0,0);
+    }else if(hands)FitPose.draw(ctx,key,full||top,hands,dress);
     else dress(ctx,full||top,key);
     if(!p)FitPortraits.drawNeck(ctx,napes[key]?.[1]??284);
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。

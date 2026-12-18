@@ -25,6 +25,7 @@ try{
   });
   await page.goto(origin);
   await checkWindow(page);
+  await checkAvatar(page);
   const {counts,handPixels}=await page.evaluate(checkLayers);
   assert.deepEqual(counts,{heads:100,full:25,separates:616});
   assert.deepEqual(errors,[]);
@@ -157,6 +158,81 @@ async function checkWindow(page){
   await page.evaluate(()=>Fitting.close());
 }
 
+async function checkAvatar(page){
+  const canvas=sel=>page.locator(sel+' canvas').first();
+  const pixels=sel=>canvas(sel).evaluate(c=>c.toDataURL());
+  const saved=()=>pixels('#portrait-test .status-avatar');
+  const waitForSave=()=>page.waitForSelector('#fitting footer .btn-paper:enabled');
+  const closed=()=>page.waitForSelector('#fitting[open]',{state:'detached'});
+  await page.evaluate(()=>{
+    Game.openCreator();
+    const old=JSON.parse(JSON.stringify(DEFAULT_SAVE));
+    old.openingRoute={id:'heqin'};
+    old.protagonist.avatar=AV(7);
+    old.avatarMap={[old.protagonist.name]:AV(4)};
+    delete old.dressLayers;
+    restoreSave({state:old,history:[]});
+    const target=document.createElement('div');
+    target.id='portrait-test';
+    target.innerHTML=UI.sheetStatus()+UI.profileCard();
+    document.body.append(target);
+  });
+  assert.equal(await page.locator('#screen-create button:has-text("随机换一张")').count(),0);
+  const base=await pixels('.cr-player-avatar');
+  assert.ok(await saved()===base&&await pixels('#portrait-test .nd-av')===base,'主角各处统一取像，和亲档也按本档穿戴');
+  assert.ok(await page.evaluate(()=>!state.protagonist.avatar&&!state.avatarMap[state.protagonist.name]));
+  assert.equal(await canvas('.cr-player-avatar').evaluate(c=>c.width===384&&c.clientWidth>48&&c.clientWidth===c.clientHeight),true);
+  await page.evaluate(()=>{Fitting.open();Fitting.tab('hair');Fitting.choose('shuying')});
+  await waitForSave();
+  assert.ok(await saved()===base,'预览期间头像不能变化');
+  await page.evaluate(()=>Fitting.close());
+  await closed();
+  assert.ok(await saved()===base,'返回不保存');
+  const wear=async (part,id)=>{
+    await page.evaluate(([part,id])=>{
+      Fitting.open();Fitting.tab(part);Fitting.choose(id);
+      if(part==='top'||part==='full')Fitting.choose(id);
+    },[part,id]);
+    await waitForSave();
+    await page.evaluate(()=>Fitting.confirm());
+    await closed();
+    return saved();
+  };
+  const hair=await wear('hair','shuying');
+  const makeup=await wear('makeup','yuepo');
+  const collar=await wear('top','wardrobe-005');
+  const full=await wear('full','feideng');
+  assert.equal(new Set([base,hair,makeup,collar,full]).size,5,'发型、妆容、上装与全身装都从立绘更新到头像');
+  assert.ok(await pixels('#portrait-test .nd-av')===full&&await pixels('.cr-player-avatar')===base,'已显示的主角档案同步更新，新档预览仍为默认搭配');
+  await page.evaluate(()=>{
+    Fitting.open();Fitting.tab('makeup');Fitting.choose('tinglan');
+  });
+  await waitForSave();
+  await page.evaluate(()=>{
+    const persist=persistCurrent;
+    try{persistCurrent=()=>false;Fitting.confirm()}finally{persistCurrent=persist}
+    Fitting.close();
+  });
+  await closed();
+  assert.ok(await saved()===full,'写入失败不更换头像');
+  const data=await page.evaluate(()=>localStorage.getItem(SV.cur));
+  assert.ok(!data.includes('data:image/'),'不把截图写进存档');
+  await page.evaluate(data=>{
+    const current=JSON.parse(data),older=JSON.parse(data);
+    older.state.dressLayers.full=null;
+    restoreSave(older);
+    restoreSave(current);
+  },data);
+  assert.ok(await saved()===full,'换档后重新合成的头像应与确认时逐像素一致');
+  await page.evaluate(data=>{
+    const older=JSON.parse(data);
+    older.state.dressLayers.full=null;
+    restoreSave(older);
+  },data);
+  assert.ok(await saved()===collar,'切回上装存档应还原该档的衣领');
+  await page.evaluate(()=>document.querySelector('#portrait-test').remove());
+}
+
 async function checkLayers(){
   const load=async id=>{
     const img=new Image();
@@ -218,6 +294,9 @@ async function checkLayers(){
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const empty=document.createElement('canvas');
   empty.width=canvas.width;empty.height=canvas.height;
+  const bust=document.createElement('canvas');
+  bust.width=1024;bust.height=400;
+  const collar=bust.getContext('2d',{willReadFrequently:true});
   const parts=part=>Wardrobe.catalog.filter(g=>g.part===part).map(g=>g.id);
   // 像试衣窗口一样分别缩放头像和衣片。先合成整图再放大会漏掉插值造成的亮线。
   const zoom=document.createElement('canvas');
@@ -231,6 +310,10 @@ async function checkLayers(){
     const before=hem();
     // 单看衣袖，下面的裙子会遮住袖口和手腕之间的缺口。
     FitSeams.paint(canvas,{id,portrait,hands,head:null,full:layers.full||layers.top});
+    FitSeams.paint(bust,{id,portrait,head:null,top:layers.full||layers.top,collarOnly:true});
+    const fromSave=collar.getImageData(330,270,376,110).data;
+    if(!ctx.getImageData(330,270,376,110).data.every((v,i)=>fromSave[i]===v))
+      throw Error(id+' 读档头像与立绘的衣领不一致');
     if(!hem().every((v,i)=>v===before[i]))throw Error(id+' 校准手臂改动了衣摆');
     for(const [x,y] of [[366,565],[660,565],[414,616],[614,620],[465,661],[570,675]]){
       const square=ctx.getImageData(x-4,y-4,9,9).data;

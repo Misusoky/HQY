@@ -799,11 +799,6 @@ function applyDossier(list){
     const heir=state.heirs?.find(h=>h&&h.name===id);
     if(heir)npc.age=heirAgeOf(heir,state.turn);
     else if(d.age!=null)npc.age=Number(d.age)||npc.age;
-    if(!npc.avatar&&state.avatarMap&&state.avatarMap[id]){npc.avatar=state.avatarMap[id];delete state.avatarMap[id]} // 同一人只留一张脸
-    const acat=avatarCatLive(state,id,npc)||avatarCatFor(state,id,npc.rank||'');
-    if(npc.avatarCat!==acat)npc.avatarCat=acat;
-    if(npc.avatar&&!avatarIsAcceptable(avatarIdOf(npc.avatar),acat,npcTraits(npc),npc.age))npc.avatar=''; // 旧映射与身份不符则重配
-    if(!npc.avatar)npc.avatar=giveAvatar(state,id,npc.rank||'',d.traits,npc.age,acat); // 新登场人物按身份与性情补一张剩余头像
     npc.fear=npcFearOf(npc,id);
     ensureNpcSkills(npc,id); // 新人物补才艺，供往后求师
     const prof=npc.profile=npc.profile||{traits:[],biography:[],impressions:{},recent:[],depth:'初识'};
@@ -812,6 +807,7 @@ function applyDossier(list){
     if(d.hidden&&typeof d.hidden==='object')npc.hidden=Object.assign(npc.hidden||{},d.hidden);
     const dt=Array.isArray(d.traits)?d.traits:(d.traits?[d.traits]:[]);
     for(const t of dt)prof.traits=addPersonaTrait(prof.traits,t);
+    syncNpcAvatar(state,id);
     if(Array.isArray(d.learned))for(const text of d.learned){
       addBiographyEntry(prof.biography,{time:fmtTime(),text:String(text),src:d.src||'亲见',doubt:d.src==='传闻'});
     }
@@ -1474,11 +1470,6 @@ const Game={
     this._dreamStart();
   },
   rollCreator(field){ // 单项重掷
-    if(field==='avatar'){
-      crRollAvatar();
-      $('.cr-player-avatar').src=cr.avatar;
-      return;
-    }
     ({name:crRollName,attrs:crRollAttrs}[field]||(()=>{}))();
     renderCreator();
   },
@@ -1558,7 +1549,7 @@ const Game={
     }
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
     this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank,
-      family:`${fam.k}：${fam.d}`,origin:cr.origin,avatar:selectedPlayerAvatar(cr),
+      family:`${fam.k}：${fam.d}`,origin:cr.origin,
       familyBackstory:story||undefined,
       openingFamilyRoster:story?this._openingRank.family:undefined,
       attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),

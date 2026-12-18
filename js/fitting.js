@@ -18,14 +18,18 @@ const Fitting=(()=>{
   function canWear(s,id){
     return Wardrobe.byId.has(id)&&(location.hostname==='dev.hongqiangyin-preview.pages.dev'||Wardrobe.owned(s).has(id));
   }
+  function equipped(s){
+    const saved=s?.dressLayers||{};
+    const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
+    const layers={top:valid('top','haitang'),skirt:valid('skirt','brocade'),full:valid('full',null)};
+    if(internal)for(const key of Object.keys(heads))layers[key]=headId(key,saved[key]);
+    return layers;
+  }
   function open(){
     if(!state||panel.open)return;
     owner=state;stageKey='';zoom=0;view.hidden=true;
     panel.querySelectorAll('[data-fit-head]').forEach(btn=>btn.disabled=!internal);
-    const saved=state.dressLayers || {};
-    const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
-    worn={top:valid('top','haitang'),skirt:valid('skirt','brocade'),full:valid('full',null)};
-    if(internal)for(const key of Object.keys(heads))worn[key]=headId(key,saved[key]);
+    worn=equipped(state);
     draft={...worn};
     tab(worn.full?'full':'top');
     panel.showModal();
@@ -115,14 +119,62 @@ const Fitting=(()=>{
     }
     return sources.get(src);
   }
-  function face(hair,makeup){
-    const style=hair&&source(url((FitPortraits.has(hair)?'portraits/':'hair-')+hair));
+  function face(hair,makeup,load=source){
+    const style=hair&&load(url((FitPortraits.has(hair)?'portraits/':'hair-')+hair));
     const color=makeup&&!FitPortraits.has(makeup)?'original':makeup;
-    const base=color&&source(url('portraits/'+color));
-    const overlay=color!==makeup?source(makeupUrl(makeup)):null;
-    return Promise.all([source(url('portrait')),style,base,overlay])
+    const base=color&&load(url('portraits/'+color));
+    const overlay=color!==makeup?load(makeupUrl(makeup)):null;
+    return Promise.all([load(url('portrait')),style,base,overlay])
       .then(([portrait,locks,skin,tint])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,color,tint)}));
   }
+  // 以双眼中点 (518,195) 定取景框。保留发顶、耳坠与领缘，不截取受屏幕尺寸影响的预览。
+  function snapshot(head,clothes){
+    const c=document.createElement('canvas');
+    c.width=c.height=384;
+    const g=c.getContext('2d'),scale=c.width/360,x=c.width/2-518*scale,y=c.height*.496-195*scale;
+    g.fillStyle='#ecdbc7';g.fillRect(0,0,c.width,c.height);
+    g.imageSmoothingQuality='high';
+    FitPortraits.draw(g,head,x,y,scale);
+    g.drawImage(clothes,0,0,1024,400,x,y,1024*scale,400*scale);
+    return c;
+  }
+  async function savedSnapshot({hair,makeup,top,full}){
+    // 读档只合成取景范围内的衣领，裙装与手势均在框外。用完释放原图。
+    const id=full||top,clothes=document.createElement('canvas');
+    clothes.width=1024;clothes.height=400;
+    const [{portrait,makeHead},upper]=await Promise.all([face(hair,makeup,loadImage),loadImage(url(id))]);
+    if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id,collarOnly:true}))throw Error('无法合成头像');
+    return snapshot(makeHead(),clothes);
+  }
+  const avatarKey=layers=>[layers.hair,layers.makeup,layers.full||layers.top].join('|');
+  let current=null,initial=null;
+  function displayAvatar(el){
+    const creator=el.hasAttribute('data-creator'),layers=equipped(creator?null:state),key=avatarKey(layers);
+    let cache=creator?initial:current;
+    if(cache?.key!==key){
+      cache={key,ready:savedSnapshot(layers)};
+      if(creator)initial=cache;else current=cache;
+    }
+    el.replaceChildren();
+    cache.ready.then(image=>{
+      if(!el.isConnected||cache!==(creator?initial:current))return;
+      const c=document.createElement('canvas');
+      c.width=image.width;c.height=image.height;
+      c.getContext('2d').drawImage(image,0,0);
+      el.replaceChildren(c);
+    }).catch(()=>{
+      if(cache===current)current=null;
+      if(cache===initial)initial=null;
+      if(el.isConnected&&!el.firstChild)el.textContent=(creator?'':state?.protagonist?.name?.[0])||'我';
+    });
+  }
+  customElements.define('hqy-avatar',class extends HTMLElement{
+    connectedCallback(){displayAvatar(this)}
+  });
+  function refreshAvatars(){
+    document.querySelectorAll('hqy-avatar:not([data-creator])').forEach(displayAvatar);
+  }
+  window.addEventListener('online',()=>document.querySelectorAll('hqy-avatar').forEach(displayAvatar));
   function thumbnail(el,key,head){
     const thumb=document.createElement('canvas');
     thumb.width=260;thumb.height=260;
@@ -290,10 +342,12 @@ const Fitting=(()=>{
         safePoint.state.dressLayers={...draft};
       }
     }
+    current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
+    refreshAvatars();
     close();
     toast(headPart(part)?'已保存外观':'已换装');
   }
-  return {open,close,confirm,tab,choose(id){
+  return {open,close,confirm,tab,refreshAvatars,choose(id){
       if(!owner||owner!==state)return;
       if(headPart(part)){if(internal&&Object.hasOwn(heads[part],id)){draft[part]=id;render();reveal()}return}
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;

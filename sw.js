@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-262';
+const VERSION = 'hqy-263';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -8,8 +8,8 @@ const ASSETS = [
   './index.html',
   './js/fit-portraits.js?v=260',
   './js/fit-pose.js?v=262',
-  './js/fit-seams.js?v=262',
-  './js/fitting.js?v=262',
+  './js/fit-seams.js?v=263',
+  './js/fitting.js?v=263',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   ...['wanji','shuanghuan','yunji'].map(id=>'./assets/appearance/hair-'+id+'.webp'),
@@ -17,7 +17,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=262',
+  './css/game.css?v=263',
   './css/fit-seams.css?v=258',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -29,10 +29,10 @@ const ASSETS = [
   './assets/ui/menu-marks/vessel.svg',
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
-  './js/content.js?v=254',
-  './js/rules.js?v=254',
+  './js/content.js?v=263',
+  './js/rules.js?v=263',
   './js/wardrobe.js?v=239',
-  './js/storage.js?v=256',
+  './js/storage.js?v=263',
   './js/model.js?v=254',
   './js/sfx.js?v=216',
   './js/ui.js?v=253',
@@ -43,10 +43,10 @@ const ASSETS = [
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=262',
+  './js/butterfly.js?v=263',
   './js/butterfly-save-consent.js?v=151',
   './js/butterfly-catalog.js?v=114',
-  './docs/butterfly-manual.md?v=262',
+  './docs/butterfly-manual.md?v=263',
   './js/butterfly-chronicle.js?v=184',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',
@@ -56,7 +56,7 @@ const ASSETS = [
   './js/studio-practice.js?v=177',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=247',
-  './js/game.js?v=254',
+  './js/game.js?v=263',
   './js/courtyard-planting.js?v=253',
   './css/courtyard-planting.css?v=250',
   './js/embroidery.js?v=69',
@@ -70,7 +70,6 @@ const ASSETS = [
   './assets/ui/bottom-tab-marks.webp?v=78',
   './assets/ui/palace-news-paper.svg',
   './assets/audio/ui/click1.wav',
-  './assets/appearance/default-avatar.webp?v=22',
   './assets/rooms/suju.jpg',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=162'),
   './assets/scenes/garden.jpg',
@@ -78,9 +77,7 @@ const ASSETS = [
   './assets/scenes/heqin-first-meeting.webp',
   './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
-  './assets/avatars/ningfei.jpg',
-  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg'),
-  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg')
+  ...Array.from({length:68},(_,i)=>i+1).filter(id=>id!==28&&id!==40).map(id=>'./assets/avatars/'+id+'.jpg')
 ];
 
 self.addEventListener('install', e => { e.waitUntil(self.skipWaiting()); });
