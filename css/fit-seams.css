@@ -1,3 +1,11 @@
 /* 试衣合成层与原立绘使用同一定位；合成失败仍显示原分层。 */
 .fit-stage canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:100%;width:110%;object-fit:contain;pointer-events:none}
 .fit-stage canvas[hidden]{display:none}
+
+/* 梳妆取景共用完整立绘。动画只平移、缩放镜头，图层之间保持同一组坐标。 */
+.fit-camera{position:absolute;inset:0;transform:translateY(0) scale(1);transition:transform .42s cubic-bezier(.21,.74,.27,1)}
+.fit-stage.fit-near .fit-camera{transform:translateY(var(--fit-head-pan,0px)) scale(var(--fit-head-scale,1))}
+.fit-stage .fit-makeup{z-index:2}
+.fit-stage .fit-makeup[hidden]{display:none}
+.fit-swatch.fit-head-swatch{background-size:144px 216px;background-position:center -5px;background-repeat:no-repeat}
+@media(prefers-reduced-motion:reduce){.fit-camera{transition:none}}

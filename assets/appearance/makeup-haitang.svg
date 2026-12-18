@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
+<defs>
+<radialGradient id="b"><stop stop-color="#c35262" stop-opacity="0.39"/><stop offset=".52" stop-color="#c35262" stop-opacity="0.215"/><stop offset="1" stop-color="#c35262" stop-opacity="0"/></radialGradient>
+<linearGradient id="l" x2="0" y2="1"><stop stop-color="#a94056" stop-opacity="0.259"/><stop offset=".55" stop-color="#a94056" stop-opacity="0.37"/><stop offset="1" stop-color="#a94056" stop-opacity="0.237"/></linearGradient>
+<linearGradient id="e" x2="0" y2="1"><stop stop-color="#a84d5f" stop-opacity="0"/><stop offset="1" stop-color="#a84d5f" stop-opacity="0.34"/></linearGradient>
+</defs>
+<ellipse cx="485" cy="214" rx="17" ry="11" fill="url(#b)" transform="rotate(18 485 214)"/>
+<ellipse cx="551" cy="214" rx="17" ry="11" fill="url(#b)" transform="rotate(-18 551 214)"/>
+<path d="M478 191Q490 178 507 190Q490 185 478 193ZM532 190Q547 178 561 191L561 193Q546 185 532 190Z" fill="url(#e)"/>
+<path d="M503 246Q508 244 514 240Q518 239 520 241Q525 238 529 241L536 246Q529 248 526 251Q520 255 514 252Q510 251 503 246Z" fill="url(#l)"/>
+</svg>
