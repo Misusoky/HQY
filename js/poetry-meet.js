@@ -105,14 +105,15 @@ const PoetryMeet=(()=>{
   function paint(m){
     const b=el('poetryBody'),last=!!m.result;
     const groups=m.rows.map((r,i)=>{
-      const heading=i===0||m.rows[i-1].word!==r.word?'<div class="poetry-word">令字 · '+themeAt(m,r.word).word+'</div>':'';
+      const heading=i===0||m.rows[i-1].word!==r.word?'<div class="poetry-word"><span>令字</span><b>'+themeAt(m,r.word).word+'</b></div>':'';
       const side=r.me?'me':'npc',meta=[r.me?r.score+' 分':'',r.source].filter(Boolean).join(' · ');
       return heading+'<div class="msg '+side+'"><div class="mcol"><span class="mwho">'+esc(r.who)+'</span><div class="bubble '+side+'">'+esc(r.line)+'</div>'+(meta?'<div class="poetry-source">'+esc(meta)+'</div>':'')+'</div></div>';
     });
     if(last)groups.push('<div class="poetry-summary"><strong>诗会散席</strong>'+(m.result.notes.length?'<div>'+esc(m.result.notes.join(' · '))+'</div>':'')+'</div>');
     b.innerHTML=groups.join('');
     b.scrollTop=b.scrollHeight;
-    el('poetryCount').textContent=last?'':('还可接句 '+(chances-m.used)+' 次');
+    el('poetryCount').textContent=last?'已散席':('余 '+(chances-m.used)+' 次');
+    el('poetryAnswer').placeholder='写一句带「'+themeAt(m).word+'」的古诗词';
     el('poetryForm').hidden=last;
     el('poetryClose').textContent=last?'返回':'离席';
   }
@@ -173,7 +174,7 @@ const PoetryMeet=(()=>{
       const counts=r.verdict==='accepted';
       m.rows.push({word:m.word,who:target.protagonist.name||'你',me:true,line,score:r.score,source:r.source,counts});m.used++;
       if(counts)m.lines++;
-      else npcLine(m);
+      if(m.lines<linesPerWord)npcLine(m);
       advance(m);
       syncActionState();box.value='';note.textContent='';paint(m);
       if(m.result)el('poetryClose').focus({preventScroll:true});

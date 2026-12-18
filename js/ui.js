@@ -3177,7 +3177,10 @@ const UI={
     if(v==='…')return `<div class="sheet-note">笺上火光一闪，${ta}的影子正在笺上聚拢……</div>`;
     const own=(state.inventory||[]).filter(x=>x.name==='读心笺').reduce((a,x)=>a+(Number(x.count)||0),0);
     const read=label=>`<button class="npcrow" style="width:100%" data-id="${escAttr(id)}" onclick="Game.readMind(this.dataset.id)"><span class="nr-name">${label}</span><span class="nr-depth">读心笺 ×1</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
-    if(v&&typeof v==='object')return `<div class="rel"><span class="rel-v" style="width:auto">${esc(v.text)}</span></div><div class="sheet-note">——读心所见，止于第 ${xunNoOf(v.turn)} 旬。</div>`+(own?read('再窥一次'):'');
+    if(v&&typeof v==='object')return `<div class="rel" style="display:block;min-width:0;overflow-wrap:anywhere;white-space:normal">「${esc(v.text)}」</div>
+      <p class="sheet-note">这是${ta}心里的话，止于第 ${xunNoOf(v.turn)} 旬。</p>
+      ${v.secret?`<p class="sheet-note" style="overflow-wrap:anywhere">${v.discovery==='leverage'?'另窥得把柄：':'另窥得一桩私事：'}${esc(v.secret)}</p>`:''}
+      ${v.discovery?`<p class="sheet-note">${v.discovery==='leverage'?'已收入「布局 → 把柄」。':v.discovery==='private'?'这桩私事不能用作把柄。':'这次只窥见心思，没有发现新的把柄。'}</p>`:''}`+(own?read('再窥一次'):'');
     if(own)return read(ta+'心底如何看待你——不可知');
     return `<div class="sheet-note">未知 · 可用读心笺查看</div>`;
   },

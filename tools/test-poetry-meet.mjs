@@ -57,7 +57,7 @@ test('NPC 先接，玩家不开口不会扣次数；三句换字、三次出声�
   assert.equal(x.save.poetryMeet.word,1);
   assert.equal(x.save.poetryMeet.rows.filter(r=>r.word===0&&r.counts).length,3);
   await x.answer('忽如一夜春风来，千树万树梨花开');
-  await x.answer('春江花朝秋月夜');
+  await x.answer('东风夜放花千树');
   assert.equal(x.calls.length,3);
   assert.equal(x.save.poetryMeet.result.score,92);
   assert.equal(x.save.poetryMeet.rows.filter(r=>r.word===1&&r.counts).length,3);
@@ -83,4 +83,17 @@ test('提前离席撤回待判，不可同一席重入，下一双月再开放',
   assert.equal(x.document.getElementById('poetryMeet').classList.contains('on'),false);
   x.save.time.month=4;
   assert.equal(x.evalIn('PoetryMeet.canEnter(state)'),true);
+});
+
+test('玩家接对后旁人自动补第三句，再换令字；不用点不开口催下一句',async()=>{
+  const x=fixture();x.evalIn('PoetryMeet.open()');
+  await x.answer('海上生明月');
+  const rows=x.save.poetryMeet.rows;
+  assert.deepEqual(Array.from(rows,r=>r.word),[0,0,0,1]);
+  assert.equal(rows[1].me,true);
+  assert.equal(rows[2].me,undefined);
+  assert.equal(rows[2].counts,true);
+  assert.equal(x.save.poetryMeet.used,1);
+  assert.equal(x.calls.length,1);
+  assert.equal(x.document.getElementById('poetryAnswer').placeholder,'写一句带「花」的古诗词');
 });

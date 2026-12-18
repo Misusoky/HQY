@@ -8530,7 +8530,7 @@ const Game={
     toast(`已典当「${it.name}」，银两变化记入旬末小结`);
     if(it.count<=0)UI.sheetBack();else UI.renderSheet('物品详情',i);
   },
-  readMind(id){ // 读心笺：耗一张，专项轻量请求生成"她此刻对主控的印象"（不占回合、不耗精力、不落档；失败退回）
+  readMind(id){ // 印象只当场给看，确实学到的隐秘单独入账。
     if(abortCtrl){toast('已有请求进行中，稍候再试');return}
     const owner=state,inv=state.inventory||[];
     const idx=inv.findIndex(it=>it.name==='读心笺'&&(Number(it.count)||0)>0);
@@ -8546,26 +8546,24 @@ const Game={
     const hist=history.slice(-14)
       .filter(h=>((h.narrative||'')+' '+(h.focus||'')+' '+(h.choice||'')).indexOf(name)>-1)
       .map(h=>`第${xunNoOf(h.turn)}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
-    const ta=npcSexOf(state,id)==='m'?'他':'她';
     const court=mindReadCourt(state,id);
-    const sys='你是文字游戏《红墙引》的主持人。这是【读心笺】查询：不推进剧情或时间，不结算，不写 statePatch。只输出 JSON：{"impression":"…"}。用第二人称“你”称主控，一两句、80字以内，只写此人此刻对你的想法。currentCourt 是此刻已结算的身份、位份和高低，优先于 hidden、履历和旧对话；旧记录只用于理解恩怨，不能用来猜现在的位份。封号不是位份。不同品级不可说平级，不得把高位写成低位或倒置尊卑。身份不能比较时不要猜。优先写一项有依据的具体心思，不必复述位份、品级或介绍第三人。';
-    const payload={who:name,currentCourt:court,hidden:npc.hidden||{},known:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentWithMe:hist,me:state.protagonist&&state.protagonist.name};
-    const msg=`请写出「${ta}此刻对主控（行文中称“你”）的印象」，人物资料如下：\n`+JSON.stringify(payload);
-    callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression'})
+    const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。impression 是被窥人物的心里原话，一两句，最多80字。说话的「我」始终是被窥人物，「你」始终是玩家主控。主控来历里写的入宫缘由、家世和经历属于主控；被窥人物的经历从自己的档案读取。被窥人物按其所知想这件事，不替主控想、不推测她未说的心思。以 currentCourt 的现位号和尊卑为准，封号不等于位份；旧记录只用来承接旧事。只说一项有依据的眼下心思，不另编隐秘。';
+    const payload={speaker:name,listener:court.player.name,currentCourt:court,speakerHidden:npc.hidden||{},speakerProfile:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentTogether:hist};
+    const msg=`请写「${name}」的心声。${name}是被窥的人，${court.player.name}才是主控。资料如下：\n`+JSON.stringify(payload);
+    const review=({impression}={})=>!impression||!mindReadPerspective(impression,court)||!mindReadRankConsistent(impression,court)
+      ?'请重写：只写被窥人物的心里原话。我是被窥的人，你是主控；不交换两人的身世、身份和想法。照现位份写。':'';
+    callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review})
       .then(raw=>{
         if(state!==owner)return;
-        let text='';
-        try{const a=raw.indexOf('{'),b=raw.lastIndexOf('}');if(b>a)text=String((JSON.parse(raw.slice(a,b+1))||{}).impression||'').trim()}catch(e){}
-        if(!text)throw new Error('模型未返回有效印象');
-        if(!mindReadRankConsistent(text,court))throw new Error('所见与当前位份不符，读心笺已退回');
-        impView[id]={text:text.slice(0,200),turn:state.turn};
-        const sec=state.secrets&&state.secrets.find(x=>x.who===id&&!x.learned); // 窥心顺带察觉一桩隐秘：读心笺的真正价值
-        if(sec){
-          secretLearn(sec.id);
-          const found=mindLeverage(state,sec);
-          impView[id].text+=`\n（窥心之际，你顺带察觉一桩${ta}的隐秘：${sec.text}）`;
-          if(found){impView[id].text+='\n已收入「布局 → 把柄」，可私下试探。';toast('获得一级把柄 · 读心笺');}
-        }
+        const {impression}=parseMindImpression(raw);
+        if(!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
+        if(!mindReadRankConsistent(impression,court))throw new Error('所见与当前位份不符，读心笺已退回');
+        const sec=mindSecretFor(state,id);
+        if(sec&&!sec.learned)secretLearn(sec.id);
+        const found=sec&&mindLeverage(state,sec);
+        impView[id]={text:impression.slice(0,200),turn:state.turn,
+          secret:sec?.text||'',discovery:found?'leverage':sec?'private':'none'};
+        if(found){toast('获得一级把柄 · 读心笺');persistCurrent();}
         syncActionState();UI.renderSheet('NPC详情',id);
       })
       .catch(e=>{

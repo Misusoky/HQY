@@ -17,7 +17,7 @@ function fixture(impression){
   run(`state={turn:13,time:{year:1,month:5,xun:'中旬'},openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃',rankEpithet:'宁'},npcs:{
     x:{name:'谢澧兰',rank:'正六品 美人',hidden:{note:'旧日尚是低位时相识'},profile:{}}},relationships:{x:2},
     inventory:[{name:'读心笺',count:2}]};
-    toast=recordNotice;syncActionState=()=>{};UI.renderSheet=()=>{};addToInventory=items=>{state.inventory[0].count+=items[0].count};`);
+    toast=recordNotice;persistCurrent=()=>true;syncActionState=()=>{};UI.renderSheet=()=>{};addToInventory=items=>{state.inventory[0].count+=items[0].count};`);
   return {run,requests,notices};
 }
 
@@ -28,7 +28,7 @@ test('实际读心请求带上当下册封及封号，并拦下截图中的错�
   assert.equal(requests.length,1);
   const [sys,user]=requests[0].messages;
   const p=JSON.parse(user.content.slice(user.content.indexOf('{')));
-  assert.match(sys.content,/优先于 hidden/);
+  assert.match(sys.content,/「我」始终是被窥人物/);
   assert.equal(p.currentCourt.player.rank,'从二品贤妃');
   assert.equal(p.currentCourt.player.epithet,'宁');
   assert.equal(p.currentCourt.player.title,'宁贤妃');
@@ -55,7 +55,7 @@ test('合理印象仍可正常显示，只扣一次，剩余读心笺可主动�
   await new Promise(setImmediate);
   assert.equal(requests.length,1);
   assert.equal(run('state.inventory[0].count'),1);
-  assert.match(run("UI.mindSection('x')"),/贤妃.*再窥一次/);
+  assert.match(run("UI.mindSection('x')"),/贤妃[\s\S]*再窥一次/);
 });
 
 test('读心笺只把明确归为把柄的隐秘入账，读档来源保留且用过不补发',async()=>{
@@ -66,7 +66,8 @@ test('读心笺只把明确归为把柄的隐秘入账，读档来源保留且�
   await new Promise(setImmediate);
   assert.equal(run("spyLeverageRows()[0].discoverySource"),'读心笺');
   assert.equal(run("spyLeverageRows()[0].spyLeverage.level"),1);
-  assert.match(run('impView.x.text'),/已收入/);
+  assert.equal(run('impView.x.discovery'),'leverage');
+  assert.match(run("UI.mindSection('x')"),/已收入/);
   run("state=JSON.parse(JSON.stringify(state));migrateSpyLeverages(state);Game.readMind('x')");
   await new Promise(setImmediate);
   assert.equal(run("spyLeverageRows().length"),1);
@@ -118,4 +119,37 @@ test('旧眼线的原证词折为已有证据，收集次数不受影响',()=>{
    migrateSpyLeverages(state);`);
  assert.equal(run("leverageEvidenceRows(state.spyLeverages[0])[0].text"),'旧档原话');
  assert.equal(run("leverageEvidenceAttempts(state.spyLeverages[0])"),0);
+});
+
+test('被窥者和玩家的角色分开，倒置的印象不显示且退笺',async()=>{
+  const {run,requests,notices}=fixture('你当她是宫外私接入来的，出身又低。');
+  run("Game.readMind('x')");
+  await new Promise(setImmediate);
+  assert.equal(run("impView.x"),null);
+  assert.equal(run("state.inventory[0].count"),2);
+  assert.match(notices.at(-1),/弄反了人物/);
+  const opts=requests[0];
+  assert.match(opts.review({impression:'你觉得她出身低。'}),/不交换/);
+  assert.equal(opts.review({impression:'我不喜你行事太张扬。'}),'');
+  const data=JSON.parse(opts.messages[1].content.split('资料如下：\n')[1]);
+  assert.equal(data.speaker,'谢澧兰');
+  assert.equal(data.listener,'闻人令仪');
+});
+test('有可用隐秘时优先给把柄；无隐秘时明说只听见心思',async()=>{
+  const {run}=fixture('我觉得你倒肯守诺。');
+  run(`state.inventory[0].count=4;state.secrets=[
+    {id:'sec1',who:'x',kind:'隐私',text:'她怕打雷。'},
+    {id:'sec2',who:'x',kind:'把柄',text:'她曾冒名领了东西。',learned:true}];
+    Game.readMind('x')`);
+  await new Promise(setImmediate);
+  assert.equal(run('impView.x.discovery'),'leverage');
+  assert.equal(run("state.secrets[0].learned"),undefined);
+  run("Game.readMind('x')");
+  await new Promise(setImmediate);
+  assert.equal(run('impView.x.discovery'),'private');
+  run("Game.readMind('x')");
+  await new Promise(setImmediate);
+  assert.equal(run('impView.x.discovery'),'none');
+  assert.equal(run("spyLeverageRows().length"),1);
+  assert.match(run("UI.mindSection('x')"),/没有发现新的把柄/);
 });

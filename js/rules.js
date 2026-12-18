@@ -1081,6 +1081,12 @@ function gardenLeverage(s,random=Math.random){
   }
   return null;
 }
+function mindSecretFor(s,id){
+  const list=(s.secrets||[]).filter(sec=>sec?.who===id&&!sec.used);
+  const receipts=new Set(Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[]);
+  const usable=eligibleForgeryTarget(s,id)?list.filter(sec=>sec.kind==='把柄'&&!receipts.has('mind:'+sec.id)):[];
+  return usable.find(sec=>!sec.learned)||usable[0]||list.find(sec=>!sec.learned)||null;
+}
 function mindLeverage(s,sec){
   if(sec?.kind!=='把柄'||sec.used||!sec.learned||!s.secrets?.includes(sec))return null;
   return discoverLeverage(s,sec.who,'读心笺','mind:'+sec.id,'窥心所见',sec.text);
@@ -1985,6 +1991,19 @@ function mindReadCourt(s,id){
     npc:{name:npc.name||id,rank:courtLabel(npcRank,id,s)||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcTitle):null},
     npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':rankScoreOf(npcTitle)<rankScoreOf(me.rank)?'低于主控':'高于主控'
   };
+}
+function parseMindImpression(raw){
+  const src=String(raw||''),a=src.indexOf('{'),b=src.lastIndexOf('}');
+  let impression='';
+  try{if(b>a)impression=JSON.parse(src.slice(a,b+1))?.impression;}catch{}
+  if(typeof impression==='string'&&impression.trim())return {impression:impression.trim()};
+  const err=new Error('没能看清对方的心思，读心笺已退回');err.invalidJson=true;throw err;
+}
+function mindReadPerspective(text,court){
+  // 开头写成「你觉得她…」是在替玩家想，不是对方的心声。只拦明确的倒置。
+  if(/^[\s「“（(]*(?:你|主控)(?:心里|暗自|一向|素来|本就|向来|却也){0,2}(?:当|觉得|以为|认定|怀疑|看不起|轻看|不信|信不过|忌惮|瞧不起|把|对)[，、\s]*(?:她|他|对方|此人)/.test(text))return false;
+  const who=String(court?.npc?.name||'').trim();
+  return !(who&&text.startsWith('你是'+who));
 }
 function mindReadRankConsistent(text,court){
   // 只拦截明确矛盾的断言，不凭“姐姐”等含糊称呼猜测，也不再请求模型。

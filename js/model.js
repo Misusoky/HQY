@@ -648,6 +648,7 @@ async function callModel(userMsg,opts){
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='miaoyan'){parseMiaoyanReply(raw);return}
     if(expect==='poetryGrade'){PoetryMeet.grade(raw);return}
+    if(expect==='impression')return parseMindImpression(raw);
     if(expect==='craft'){
       let ok=false;
       try{
