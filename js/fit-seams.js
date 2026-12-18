@@ -182,21 +182,14 @@ const FitSeams=(()=>{
     if(to<H)ctx.drawImage(img,0,to,W,H-to,0,to,W,H-to);
   }
   // 原头像在 y=277 的两缘是 x=485 和 551。先画完整颈根，再让衣领盖住它。
-  function neck(ctx,portrait,spread){
+  function neck(ctx,spread){
     ctx.save();ctx.beginPath();
     ctx.moveTo(485,277);ctx.lineTo(551,277);
     ctx.quadraticCurveTo(551,282,518+spread,287);ctx.lineTo(518+spread,340);
     ctx.lineTo(518-spread,340);ctx.lineTo(518-spread,287);
     ctx.quadraticCurveTo(485,282,485,277);
     ctx.closePath();ctx.clip();
-    // 保留下巴下的阴影，越靠近锁骨越浅。横向只在颈侧延伸。
-    ctx.drawImage(portrait,488,281,60,8,470,277,96,63);
-    for(let y=277;y<340;y++){
-      const t=(y-277)%16;
-      ctx.globalAlpha=.28*smooth((y-277)/18);
-      ctx.drawImage(portrait,490,281+Math.min(t,16-t),56,1,470,y,96,1);
-    }
-    blendNape(ctx,portrait,284);
+    FitPortraits.drawNeck(ctx);
     ctx.restore();
   }
   function clipCollar(ctx,p){
@@ -224,16 +217,6 @@ const FitSeams=(()=>{
     ctx.lineTo(481,join+2);ctx.quadraticCurveTo(485,join,485,join-2);
     ctx.closePath();ctx.clip();
   }
-  function blendNape(ctx,portrait,join){
-    ctx.save();
-    for(let y=277;y<join+18;y++){
-      const d=Math.max(0,y-join);
-      const inset=3*smooth((y-277)/10);
-      ctx.globalAlpha=1-smooth((y-283)/(join-265));
-      ctx.drawImage(portrait,485+inset,277+Math.min(11,(y-277)*.6),66-inset*2,1,485+d,y,66-d*2,1);
-    }
-    ctx.restore();
-  }
   // 发式小样本身叠有偏移的另一张脸和两副耳坠。发顶以下一律取原头像，
   // 低盘髻仅在耳后留下发髻与簪尾，不能把小样中的下颌、耳坠或颈线带进来。
   function lowBun(ctx,hair){
@@ -254,7 +237,7 @@ const FitSeams=(()=>{
     ctx.closePath();ctx.clip();
     ctx.drawImage(hair,0,0);ctx.restore();
   }
-  function classicHead(portrait,hair,style,makeup){
+  function classicHead(portrait,hair,style){
     const layer=document.createElement('canvas');
     layer.width=224;layer.height=277;
     const ctx=layer.getContext('2d');
@@ -292,14 +275,14 @@ const FitSeams=(()=>{
       }
     }
     ctx.putImageData(patch,0,0);
-    if(makeup)ctx.drawImage(makeup,0,0);
     return layer;
   }
-  function headLayer(portrait,hair,style,makeup,color){
+  function headLayer(portrait,hair,style,makeup,color,overlay){
+    if(!makeup)return classicHead(portrait,hair,style);
     const locks=FitPortraits.has(style)?FitPortraits.project(style,hair):null;
-    const face=FitPortraits.has(color)?FitPortraits.project(color,makeup):null;
-    const base=locks&&face?null:classicHead(portrait,locks?null:hair,style,face?null:makeup);
-    return locks||face?FitPortraits.compose(portrait,base,locks,face):base;
+    const face=FitPortraits.project(color,makeup);
+    const base=locks?null:classicHead(portrait,hair,style);
+    return FitPortraits.compose(base,locks,face,overlay);
   }
   // head 为 null 时只保留衣片，试衣窗口另按屏幕分辨率画头部。
   function paint(canvas,{portrait,head,top=null,skirt=null,full=null,id,skirtId=''}){
@@ -330,7 +313,7 @@ const FitSeams=(()=>{
           lift?570:620,1330,y=>shift*(1-smooth((y-850)/480)),lift);
       }
     }
-    if(p)neck(ctx,portrait,p[1]);
+    if(p)neck(ctx,p[1]);
     ctx.save();
     if(p)clipCollar(ctx,p);
     else clipNape(ctx,join);
@@ -342,7 +325,18 @@ const FitSeams=(()=>{
       for(const [x,w] of [[282,5],[738,5]])ctx.drawImage(top,x,776,w,1,x,775,w,1);
     }
     ctx.restore();
-    if(!p)blendNape(ctx,portrait,join);
+    if(!p)FitPortraits.drawNeck(ctx,join);
+    // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
+    // 仅在头像覆盖的颈内让衣片渐入，避开两侧领缘。
+    if(head!==undefined){
+      ctx.save();
+      ctx.globalCompositeOperation='destination-out';
+      for(let i=0;i<3;i++){
+        ctx.globalAlpha=1-smooth((i+.5)/3);
+        ctx.fillRect(485,277+i,66,1);
+      }
+      ctx.restore();
+    }
     if(head){
       ctx.save();
       ctx.globalCompositeOperation='destination-over';

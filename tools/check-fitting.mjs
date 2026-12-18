@@ -49,7 +49,7 @@ async function checkWindow(page){
     Fitting.open();
   });
   await view.waitFor({state:'visible'});
-  const missing='**/appearance/portraits/yuepo.webp';
+  const missing='**/appearance/portraits/yuepo.webp*';
   await page.route(missing,route=>route.abort());
   await page.click('[data-fit-head="hair"]');
   const before=await pixels();
@@ -160,9 +160,9 @@ async function checkLayers(){
   };
   const portrait=await load('portrait');
   const count={heads:0,full:0,separates:0},lips=new Set();
-  const ids=['tinglan','taoniang','shuying','zhaodian','yuepo','fengshou'];
+  const ids=['original','tinglan','taoniang','shuying','zhaodian','yuepo','fengshou'];
   const collection=Object.fromEntries(await Promise.all(ids.map(async id=>[id,await load('portraits/'+id)])));
-  const styles={original:null,...collection},colors={original:null,...collection};
+  const styles={...collection},colors={...collection};
   for(const id of ['wanji','shuanghuan','yunji'])styles[id]=await load('hair-'+id);
   for(const id of ['xingxia','haitang','dianjiang'])colors[id]=await load('makeup-'+id);
   let head;
@@ -170,37 +170,36 @@ async function checkLayers(){
   for(const [makeup,color] of Object.entries(colors)){
     let reference,eyes;
     for(const [style,hair] of Object.entries(styles)){
-      const layer=FitSeams.headLayer(portrait,hair,style,color,makeup);
-      const hd=ids.includes(style)||ids.includes(makeup);
-      if(hd&&layer.width!==780)throw Error(style+' / '+makeup+' 高清图被降采样');
+      const overlay=!ids.includes(makeup);
+      const layer=overlay?FitSeams.headLayer(portrait,hair,style,collection.original,'original',color):
+        FitSeams.headLayer(portrait,hair,style,color,makeup);
+      if(layer.width!==780)throw Error(style+' / '+makeup+' 高清图被降采样');
       const ctx=layer.getContext('2d',{willReadFrequently:true});
-      const pixels=(x,y,w,h)=>hd?ctx.getImageData((x-388)*3,y*3,w*3,h*3).data:ctx.getImageData(x-400,y,w,h).data;
+      const pixels=(x,y,w,h)=>ctx.getImageData((x-388)*3,y*3,w*3,h*3).data;
       if(!ids.includes(style)){
         // 三倍插值时，最外侧一个像素会采到脸旁的发丝。
-        const face=hd?pixels(487,195,62,82):pixels(486,195,64,82);
+        const face=pixels(487,195,62,82);
         reference??=face;
         if(!face.every((v,i)=>v===reference[i]))throw Error(style+' 改动了脸或颈部');
         const extra=pixels(576,267,6,10);
         if(extra.some((v,i)=>i%4===3&&v>90))throw Error(style+' 右耳外有重影');
       }
-      if(hd){
-        const paint=pixels(489,174,58,69);
-        eyes??=paint;
-        if(!paint.every((v,i)=>v===eyes[i]))throw Error(style+' 改动了 '+makeup+' 的眉眼');
-        const crown=pixels(434,71,168,58);
-        if(!crowns.has(style))crowns.set(style,crown);
-        const prior=crowns.get(style);
-        if(!crown.every((v,i)=>v===prior[i]))throw Error(makeup+' 改动了 '+style+' 的发髻');
-        if(pixels(489,268,58,11).some((v,i)=>i%4===3&&v<245))throw Error(style+' 颈部透底');
-        if(pixels(390,43,20,38).some((v,i)=>i%4===3&&v>30))throw Error(style+' 左上角残留绢底');
-        for(const x of [390,628]){
-          if(pixels(x,310,18,31).some((v,i)=>i%4===3&&v>30))throw Error(style+' 肩外残留原衣料');
-        }
-        if(style==='taoniang'&&pixels(471,287,8,32).some((v,i)=>i%4===3&&v<245))
-          throw Error('桃枝鬟披发在衣领上方断开');
-        if(style==='fengshou'&&pixels(582,300,60,50).some((v,i)=>i%4===3&&v>30))
-          throw Error('束锦辫发带下残留原衣料');
+      const paint=pixels(489,174,58,69);
+      eyes??=paint;
+      if(!paint.every((v,i)=>v===eyes[i]))throw Error(style+' 改动了 '+makeup+' 的眉眼');
+      const crown=pixels(434,71,168,58);
+      if(!crowns.has(style))crowns.set(style,crown);
+      const prior=crowns.get(style);
+      if(!crown.every((v,i)=>v===prior[i]))throw Error(makeup+' 改动了 '+style+' 的发髻');
+      if(pixels(489,268,58,11).some((v,i)=>i%4===3&&v<245))throw Error(style+' 颈部透底');
+      if(pixels(390,43,20,38).some((v,i)=>i%4===3&&v>30))throw Error(style+' 左上角残留绢底');
+      for(const x of [390,628]){
+        if(pixels(x,310,18,31).some((v,i)=>i%4===3&&v>30))throw Error(style+' 肩外残留原衣料');
       }
+      if(style==='taoniang'&&pixels(471,287,8,32).some((v,i)=>i%4===3&&v<245))
+        throw Error('桃枝鬟披发在衣领上方断开');
+      if(style==='fengshou'&&pixels(582,300,60,50).some((v,i)=>i%4===3&&v>30))
+        throw Error('束锦辫发带下残留原衣料');
       if(style==='original')lips.add(pixels(512,242,14,7).join());
       if(style==='taoniang'&&makeup==='shuying')head=layer;
       else layer.width=0;
@@ -212,8 +211,29 @@ async function checkLayers(){
   canvas.width=1024;canvas.height=1536;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const parts=part=>Wardrobe.catalog.filter(g=>g.part===part).map(g=>g.id);
+  // 像试衣窗口一样分别缩放头像和衣片。先合成整图再放大会漏掉插值造成的亮线。
+  const zoom=document.createElement('canvas');
+  zoom.width=154;zoom.height=14;
+  const g=zoom.getContext('2d',{willReadFrequently:true}),checked=new Set();
+  function checkNeck(id,layers){
+    if(checked.has(id))return;
+    checked.add(id);
+    FitSeams.paint(canvas,{id,portrait,head:null,...layers});
+    g.clearRect(0,0,zoom.width,zoom.height);
+    g.imageSmoothingQuality='high';
+    const scale=3.5,x=-496*scale,y=-277*scale;
+    FitPortraits.draw(g,head,x,y,scale);
+    g.drawImage(canvas,x,y,1024*scale,1536*scale);
+    const px=g.getImageData(0,0,zoom.width,zoom.height).data;
+    for(let i=zoom.width*4;i<px.length;i+=4){
+      if(px[i+3]<250)throw Error(id+' 下颌接缝处透底');
+      for(let n=0;n<3;n++)if(Math.abs(px[i+n]-px[i+n-zoom.width*4])>3)
+        throw Error(id+' 颈部出现横线 @ '+[i/4%zoom.width,Math.floor(i/4/zoom.width)]);
+    }
+  }
   function check(id,layers){
     const name=[id,layers.skirtId].filter(Boolean).join('/');
+    checkNeck(id,layers);
     if(!FitSeams.paint(canvas,{id,portrait,head,...layers}))throw Error(name+' 合成失败');
     function solid(x,y,w,h,threshold=160){
       const pixels=ctx.getImageData(x,y,w,h).data;

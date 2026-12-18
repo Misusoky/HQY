@@ -1,14 +1,15 @@
 /* 同一张试妆图分两次使用：发髻、耳饰与披发在外，眉眼唇颊在内。
    每款只下载一份原画。投影到衣橱坐标后保留 3 倍采样，近景不经全身缩略图。 */
 const FitPortraits=(()=>{
-  // 发式名、妆名、原画面部中线、眼线及下巴高度（原稿 1122 × 1402）。
+  // 发式名、妆名、面部中线、瞳心与颏尖高度、横向比例（原稿 1122 × 1402）。
   const styles={
+    original: ['原发式','原妆',574,693,1013,.247],
     tinglan:  ['玉兰髻','汀兰',566,630,966],
-    taoniang: ['桃枝鬟','桃酿',564,626,960],
-    shuying:  ['翠羽髻','疏影',566,629,966],
-    zhaodian: ['双凤髻','照殿',566,623,956],
-    yuepo:    ['珠桂髻','月魄',566,629,966],
-    fengshou: ['束锦辫','枫狩',566,626,963]
+    taoniang: ['桃枝鬟','桃酿',564,625,962],
+    shuying:  ['翠羽髻','疏影',566,623,966],
+    zhaodian: ['双凤髻','照殿',566,617,956],
+    yuepo:    ['珠桂髻','月魄',566,625,965],
+    fengshou: ['束锦辫','枫狩',566,621,962]
   };
   const has=id=>Object.hasOwn(styles,id);
   const names=part=>Object.fromEntries(Object.entries(styles).map(([id,row])=>[id,row[part==='hair'?0:1]]));
@@ -24,7 +25,7 @@ const FitPortraits=(()=>{
   // 保护面部、金饰与珠光。绸带和半披发可延至肩部，衣领交给衣片遮挡。
   function project(id,image){
     if(paper.has(image))return paper.get(image);
-    const [,,cx,eye,chin]=styles[id],sx=.238,sy=80/(chin-eye);
+    const [,,cx,eye,chin,sx=.238]=styles[id],sy=80/(chin-eye);
     const c=sheet(),g=c.getContext('2d',{willReadFrequently:true});
     g.imageSmoothingQuality='high';
     g.drawImage(image,(518-left-cx*sx)*density,(195-eye*sy)*density,
@@ -53,8 +54,8 @@ const FitPortraits=(()=>{
         if(y>112&&d<=(y<230?51:Math.max(31,Math.min(45-(y-230)*.38,39-(y-245)*.65))))continue;
         // 绢底的最暗处在纸角。用色差区分浅色花瓣、珍珠和绢底。
         const r=p[i],b=p[i+2],green=p[i+1];
-        const background=smooth((r-199)/30)*smooth((green-177)/29)*smooth((b-157)/25)
-          *(1-smooth((Math.abs(r-b-40)-12)/11))*(1-smooth((r-green-25)/9));
+        const background=smooth((r-199)/30)*smooth((green-177)/28)*smooth((b-154)/25)
+          *(1-smooth((Math.abs(r-b-42)-14)/11))*(1-smooth((r-green-27)/9));
         if(id==='tinglan'&&x>594&&y>170&&y<205){
           const petal=Math.min(((x-609)/12)**2+((y-185)/10)**2,((x-620)/7)**2+((y-197)/5)**2);
           p[i+3]*=1-background*smooth((petal-.76)/.35);
@@ -90,23 +91,54 @@ const FitPortraits=(()=>{
     g.putImageData(raw,0,0);
     return mask;
   }
-  function compose(portrait,original,hair,makeup){
+  // 下颌和衣领共用同一片颈部，避免各自缩放不同色温的皮肤。
+  // 取色按原画的颏下、颈侧和锁骨三处校准。距下颌越远，投影越浅。
+  const necks=new Map();
+  function skin(join=0){
+    if(necks.has(join))return necks.get(join);
+    const c=document.createElement('canvas');
+    c.width=96*density;c.height=82*density;
+    const g=c.getContext('2d'),raw=g.createImageData(c.width,c.height),p=raw.data;
+    for(let row=0,i=0;row<c.height;row++){
+      const y=258+(row+.5)/density;
+      for(let col=0;col<c.width;col++,i+=4){
+        const x=(col+.5)/density-48,d=Math.abs(x);
+        const jaw=275.2-.015*d*d;
+        const distance=Math.max(0,y-jaw);
+        const shade=Math.exp(-distance/17-x*x/490);
+        const side=smooth((d-25)/10)*(1-smooth((y-278)/21));
+        const light=smooth((y-276)/33);
+        p[i]=230+6*light-33*shade-26*side;
+        p[i+1]=191+10*light-47*shade-29*side;
+        p[i+2]=170+10*light-54*shade-25*side;
+        let opacity=smooth(distance/Math.min(8,277-jaw));
+        // 自带颈部的衣片从领缘向内渐隐，留出原本的绣边。
+        if(join)opacity*=1-smooth((y-join+2)/(21-17*smooth(d/33)));
+        p[i+3]=255*opacity;
+      }
+    }
+    g.putImageData(raw,0,0);
+    necks.set(join,c);
+    return c;
+  }
+  function drawNeck(ctx,join){
+    const w=join?66:96,offset=(96-w)/2;
+    ctx.drawImage(skin(join),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
+  }
+  function compose(original,hair,makeup,overlay){
     const c=sheet(),g=c.getContext('2d');
-    const paintBase=()=>g.drawImage(original,(400-left)*density,0,224*density,277*density);
-    if(makeup)g.drawImage(makeup,0,0);
-    else paintBase();
+    g.drawImage(makeup,0,0);
+    // 杏霞、海棠、点绛只叠加色彩与花钿，和原妆共用高清底图。
+    if(overlay)g.drawImage(overlay,-left*density,0,1024*density,1536*density);
     g.globalCompositeOperation='destination-in';
     g.drawImage(faceMask(),0,0);
     g.globalCompositeOperation='destination-over';
     if(hair)g.drawImage(hair,0,0);
-    else paintBase();
-    // 下颌两侧先过渡，颏尖下再收成同一圈颈根，与所有衣领重叠三行。
+    else g.drawImage(original,(400-left)*density,0,224*density,277*density);
+    // 与衣领重叠六行，画布缩放取样时也始终取到相同的肤色。
     g.globalCompositeOperation='source-over';
-    for(let row=272*density;row<280*density;row++){
-      const y=row/density;
-      g.globalAlpha=hair?smooth((y-272)/5):y>=277?1:0;
-      g.drawImage(portrait,485,y,66,1/density,(485-left)*density,row,66*density,1);
-    }
+    g.drawImage(skin(),15*density,0,66*density,25*density,
+      (485-left)*density,258*density,66*density,25*density);
     return c;
   }
   function draw(ctx,head,x,y,scale){
@@ -115,5 +147,5 @@ const FitPortraits=(()=>{
     if(!hd)ctx.drawImage(head,86,276,64,1,x+486*scale,y+276*scale,64*scale,4*scale);
     ctx.drawImage(head,x+(hd?left:400)*scale,y,(hd?width:224)*scale,(hd?height:277)*scale);
   }
-  return {has,names,project,compose,draw};
+  return {has,names,project,compose,drawNeck,draw};
 })();

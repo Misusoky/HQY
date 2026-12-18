@@ -3,15 +3,15 @@ const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
   const heads={
-    hair:{original:'原发式',...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
-    makeup:{original:'原妆',...FitPortraits.names('makeup'),xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
+    hair:{...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
+    makeup:{...FitPortraits.names('makeup'),xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
   };
   const headLabels={hair:'发型',makeup:'妆容'};
   const headId=(key,id)=>Object.hasOwn(heads[key],id)?id:'original';
   const makeupUrl=id=>'assets/appearance/makeup-'+id+'.svg';
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
-  const url=id=>'assets/appearance/'+id+'.webp'+(id==='fuqu-skirt'?'?v=178':'');
+  const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
@@ -115,13 +115,13 @@ const Fitting=(()=>{
     }
     return sources.get(src);
   }
-  function asset(key,id){
-    if(!id||id==='original')return null;
-    if(FitPortraits.has(id))return source(url('portraits/'+id));
-    return source(key==='hair'?url('hair-'+id):makeupUrl(id));
-  }
   function face(hair,makeup){
-    return Promise.all([source(url('portrait')),asset('hair',hair),asset('makeup',makeup)]);
+    const style=hair&&source(url((FitPortraits.has(hair)?'portraits/':'hair-')+hair));
+    const color=makeup&&!FitPortraits.has(makeup)?'original':makeup;
+    const base=color&&source(url('portraits/'+color));
+    const overlay=color!==makeup?source(makeupUrl(makeup)):null;
+    return Promise.all([source(url('portrait')),style,base,overlay])
+      .then(([portrait,locks,skin,tint])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,color,tint)}));
   }
   function thumbnail(el,key,head){
     const thumb=document.createElement('canvas');
@@ -134,10 +134,10 @@ const Fitting=(()=>{
   function drawSwatch(el,key){
     const id=el.parentElement.dataset.id;
     const hair=key==='hair'?id:draft.hair,makeup=key==='makeup'?id:draft.makeup;
-    face(hair,makeup).then(([portrait,style,color])=>{
+    face(hair,makeup).then(({makeHead})=>{
       if(!owner||!el.isConnected||el.firstChild)return;
       if(shown?.hair===hair&&shown.makeup===makeup)return thumbnail(el,key,shown.head);
-      const head=FitSeams.headLayer(portrait,style,hair,color,makeup);
+      const head=makeHead();
       thumbnail(el,key,head);
       head.width=0;
     }).catch(()=>{ /* 离线未缓存的款式仍可按名称重试。 */ });
@@ -225,9 +225,9 @@ const Fitting=(()=>{
     const sameBody=shown?.body===body;
     const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup;
     Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),loadImage(!sameBody&&!full&&url(top))])
-      .then(([[portrait,style,color],bottom,upper])=>{
+      .then(([{portrait,makeHead},bottom,upper])=>{
         if(!owner||token!==stageRequest)return;
-        const head=sameHead?shown.head:FitSeams.headLayer(portrait,style,hair,color,makeup);
+        const head=sameHead?shown.head:makeHead();
         if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head};

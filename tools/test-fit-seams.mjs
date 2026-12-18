@@ -2,7 +2,14 @@ import test from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const fit=vm.runInNewContext(readFileSync('js/fit-seams.js','utf8')+'\nFitSeams');
+const document={createElement:()=>({
+  getContext(){return {
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData:image=>{this.pixels=image.data}
+  }}
+})};
+const fit=vm.runInNewContext(readFileSync('js/fit-portraits.js','utf8')+'\n'+
+  readFileSync('js/fit-seams.js','utf8')+'\nFitSeams',{document});
 const fake={
   calls:[],clearRect(){this.calls=[]},drawImage(...args){this.calls.push(args)},
   save(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},closePath(){},clip(){},restore(){}
@@ -31,9 +38,27 @@ test('整衣保留原头像至下颌，不把下颌线复制到衣领',()=>{
     assert.ok(fit.paint(canvas,{id,full:'gown',portrait:'head'}));
     assert.deepEqual(fake.calls.at(-1),['head',0,0,1024,277,0,0,1024,277]);
     assert.ok(fake.calls.some(r=>r[0]==='gown'&&r[2]===450&&r[6]===450));
-    const neck=fake.calls.slice(0,-1).filter(r=>r[0]==='head');
-    assert.ok(neck.length&&neck.every(r=>r[2]>=277&&r[2]+r[4]<=290));
+    assert.ok(!fake.calls.slice(0,-1).some(r=>r[0]==='head'),'不能再拉长旧头像下的皮肤');
+    const neck=fake.calls.find(r=>r[0].pixels);
+    assert.equal(neck[6],277);
+    assert.equal(neck[4],neck[8]*3);
   }
+});
+test('杏雨桃纱衣和自带颈部的衣片共用同一段颏下肤色，颈侧保留柔和明暗',()=>{
+  const sample=id=>{
+    fit.paint(canvas,{id,full:'gown',portrait:'head'});
+    const [skin]=fake.calls.find(r=>r[0].pixels);
+    return (dx,y,channel)=>skin.pixels[4*((y-258)*3*skin.width+skin.width/2+dx*3)+channel];
+  };
+  const high=sample('wardrobe-026'),low=sample('feideng');
+  for(let x=-28;x<=28;x++)for(let y=277;y<284;y++){
+    assert.equal(high(x,y,3),255);
+    for(let i=0;i<3;i++){
+      assert.equal(high(x,y,i),low(x,y,i));
+      assert.ok(Math.abs(high(x,y+1,i)-high(x,y,i))<5);
+    }
+  }
+  assert.ok(high(0,278,1)<high(21,278,1)&&high(0,278,1)<high(0,296,1));
 });
 test('绛花交领衫单独抬腰，衣摆压裙，缺图不抹掉旧预览',()=>{
   for(const id of ['guiyue','wardrobe-005']){
