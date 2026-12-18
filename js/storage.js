@@ -56,7 +56,9 @@ const BGM_TRACKS=[
   {id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'},
   {id:3,name:'三',src:'assets/audio/bgm3.mp3'},
   {id:4,name:'四',src:'assets/audio/bgm4.m4a'},
-  {id:5,name:'五',src:'assets/audio/bgm5.m4a'}
+  {id:5,name:'五',src:'assets/audio/bgm5.m4a'},
+  {id:6,name:'六',src:'assets/audio/bgm6.m4a'},
+  {id:7,name:'七',src:'assets/audio/bgm7.m4a'}
 ];
 const BGM=(()=>{
   const FADE_MS=800,VOL=0.6;
