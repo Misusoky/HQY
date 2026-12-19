@@ -6,7 +6,11 @@ const DAY = 86_400_000, BEIJING = 8*3_600_000;
 const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
 const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY-BEIJING;
 const inkOf = cost => Math.max(0,Math.floor(cost/1000));
-const poolTotalSql = '(SELECT cost FROM trial_pool_totals WHERE id=1)';
+// Only the shared budget uses the verified provider baseline. Personal ink still
+// derives from the original per-player rows and the current day/reward rules.
+const poolTotalSql = `COALESCE(
+  (SELECT provider_micros+since_micros FROM trial_pool_reconciliation WHERE id=1),
+  (SELECT cost FROM trial_pool_totals WHERE id=1))`;
 const balanceSql = `SELECT
   COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0) AS daily,
   COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0) AS carried,
@@ -106,7 +110,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
