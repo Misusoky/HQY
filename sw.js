@@ -18,7 +18,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/brocade.webp',
   './assets/fonts/room-dressing-brush.ttf?v=162',
-  './js/trial.js?v=240',
+  './js/trial.js?v=242',
   './css/trial-survey.css?v=240',
   './css/game.css?v=284',
   './css/studio-practice.css?v=181',
