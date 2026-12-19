@@ -10,12 +10,16 @@ const fixture=()=>{
   const db=new DatabaseSync(':memory:'), statements=[];
   db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
   db.exec(poolMigration);
+  db.exec(readFileSync(new URL('./trial-call-billing.sql',import.meta.url),'utf8'));
+  const execute=(fn)=>{db.exec('BEGIN');try{const x=fn();db.exec('COMMIT');return x}catch(e){db.exec('ROLLBACK');throw e}};
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
     prepare(sql){statements.push(sql);return {bind(...args){return {
-      first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)
-    }},first:async()=>db.prepare(sql).get()}}
+      first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args),
+      apply:()=>db.prepare(sql).run(...args)
+    }},first:async()=>db.prepare(sql).get()}},
+    async batch(rows){return execute(()=>rows.map(r=>r.apply()));}
   }};
-  let calls=0,now=Date.parse('2026-12-18T18:00:00+08:00');
+  let calls=0,now=Date.parse('2026-12-18T15:00:00+08:00');
   const reply=async(url,req)=>{
     calls++;
     assert.equal(url,'https://api.deepseek.com/v1/chat/completions');
@@ -23,7 +27,7 @@ const fixture=()=>{
     const body=JSON.parse(req.body);
     assert.equal(body.model,'deepseek-flash');assert.equal(body.stream,false);
     assert.ok(body.max_tokens<=4096);assert.equal(body.tools,undefined);
-    return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:30,completion_tokens:3}});
+    return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:30,prompt_cache_hit_tokens:0,completion_tokens:3}});
   };
   const request=(action,options={})=>{
     const {key,from=origin,data,out=reply,method=data===undefined?'GET':'POST'}=options;
@@ -52,9 +56,9 @@ test('cookie resumes the same quota and key never leaves the server',async()=>{
  assert.equal((await f.request('start',{key,data:{}})).headers.get('set-cookie'),null);
  const r=await f.request('chat',{key,data});assert.equal(r.status,200);
  assert.doesNotMatch(await r.text(),/server-only-test/);
- assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,100);
+ assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,84);
  const quota=await (await f.request('status',{key})).json();
- assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_900);assert.equal(quota.ink,999);
+ assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_916);assert.equal(quota.ink,999);
 });
 test('concurrent claims stop at 100 and per-day reservations are atomic',async()=>{
  const f=fixture();
@@ -287,13 +291,12 @@ test('cached input settles at its peak discount, while caps and old spending sta
  };
  await run({prompt_tokens:18642,prompt_cache_hit_tokens:13824,completion_tokens:93},10933);
  await run({prompt_tokens:5000,completion_tokens:100,prompt_tokens_details:{cached_tokens:4001}},2959);
- await run({prompt_tokens:5000,completion_tokens:100,prompt_cache_hit_tokens:5001},10800);
- await run({prompt_tokens:5000,completion_tokens:100},10800);
- await run({prompt_tokens:26,completion_tokens:0,prompt_cache_hit_tokens:26},100);
+ await run({prompt_tokens:5000,completion_tokens:100,prompt_cache_hit_tokens:0},10800);
+ await run({prompt_tokens:26,completion_tokens:0,prompt_cache_hit_tokens:26},2);
  const reply=await f.request('status',{key}),balance=await reply.json();
- assert.equal(reply.headers.get('x-hqy-trial-accounting'),'cache-v2');
+ assert.equal(reply.headers.get('x-hqy-trial-accounting'),'metered-v3');
  assert.equal(balance.budget,1_000_000);
- assert.equal(balance.remaining,1_000_000-(700+10933+2959+10800+10800+100));
+ assert.equal(balance.remaining,1_000_000-(700+10933+2959+10800+2));
  assert.equal(f.db.prepare("select cost from trial_calls where id='preexisting'").get().cost,700);
  const before=f.db.prepare('select sum(cost) n from trial_calls').get().n;
  const bad=await f.request('chat',{key,data,out:async()=>new Response(null,{status:502})});
@@ -314,7 +317,7 @@ test('normal chat reaches the model after a single DB round trip; expired and un
  };
  const r=await f.request('chat',{key,data,out});
  assert.equal(r.status,200);
- assert.equal(f.statements.length,3);
+ assert.equal(f.statements.length,4);
  const unknown=await f.request('chat',{key:'__Host-hqy_trial='+'a'.repeat(64),data,out});
  assert.equal(unknown.status,429);
  assert.match((await unknown.json()).message,/没有可用的笔墨资格/);
@@ -399,11 +402,43 @@ test('shared pool runtime never sums the whole ledger and a missing total fails 
  const f=fixture(),key=await f.claim();
  assert.equal((await f.request('status',{key})).headers.get('x-hqy-trial-ledger'),'rolling-v1');
  assert.equal((await f.request('chat',{key,data})).status,200);
- assert.equal(f.db.prepare('SELECT cost FROM trial_pool_totals WHERE id=1').get().cost,100);
+ assert.equal(f.db.prepare('SELECT cost FROM trial_pool_totals WHERE id=1').get().cost,84);
  assert.ok(f.statements.every(s=>!/SUM\(cost\) FROM trial_calls\s*\)/i.test(s)));
  f.db.exec("DELETE FROM trial_pool_totals");
  assert.equal((await f.request('status',{key})).status,503);
  const before=f.calls();
  assert.equal((await f.request('chat',{key,data})).status,429);
  assert.equal(f.calls(),before);
+});
+
+test('DeepSeek local price bands match on weekdays, weekends and New Year',async()=>{
+ const f=fixture(),key=await f.claim();
+ const uses={prompt_tokens:1100,prompt_cache_hit_tokens:100,prompt_cache_miss_tokens:1000,completion_tokens:100};
+ const expected=[['2026-12-18T17:59:59+08:00','peak',2804000],
+  ['2026-12-18T18:00:00+08:00','off_peak',1402000],['2026-12-19T15:00:00+08:00','off_peak',1402000],
+  ['2026-12-21T12:00:00+08:00','off_peak',1402000],['2026-12-21T14:00:00+08:00','peak',2804000],
+  ['2027-01-01T14:00:00+08:00','off_peak',1402000]];
+ for(const [date,band,nano] of expected){
+  f.setTime(date);
+  assert.equal((await f.request('chat',{key,data,out:async()=>Response.json({id:'ds-test',choices:[{}],usage:uses})})).status,200);
+  const row=f.db.prepare('SELECT * FROM trial_call_billing ORDER BY rowid DESC LIMIT 1').get();
+  assert.equal(row.price_band,band);assert.equal(row.cost_nano,nano);
+  assert.equal(row.provider_id,'ds-test');assert.equal(row.uncached_input,1000);
+ }
+});
+test('known pre-admission refusal releases reservation; 400 and missing usage stay visibly unresolved',async()=>{
+ const f=fixture(),key=await f.claim();
+ const cached={prompt_tokens:1000,prompt_cache_hit_tokens:1000,completion_tokens:0};
+ for(const [status,response,outcome,expected] of [
+   [429,{error:{message:'Rate limit reached'}},'not_admitted',0],
+   [400,{error:{message:'Rejected'}},'unresolved',null],
+   [400,{error:{message:'Rejected'},usage:cached},'metered',40],
+   [200,{choices:[{}]},'unresolved',null]
+ ]){
+  const r=await f.request('chat',{key,data,out:async()=>Response.json(response,{status})});
+  assert.equal(r.status,status===200?200:502);
+  const row=f.db.prepare('SELECT b.outcome,b.cost_nano,c.cost FROM trial_call_billing b JOIN trial_calls c ON b.call_id=c.id ORDER BY b.rowid DESC LIMIT 1').get();
+  assert.equal(row.outcome,outcome);
+  if(expected===null){assert.ok(row.cost>100);assert.equal(row.cost_nano,null);}else assert.equal(row.cost,expected);
+ }
 });
