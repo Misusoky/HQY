@@ -2230,3 +2230,54 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .market-row.market-ornament .nr-role{white-space:normal;text-align:left;opacity:1}
 .market-row.market-ornament .nr-rel{flex-shrink:1;min-width:5em;white-space:normal;text-align:right}
 :root{--paper-scheme:light}:root[data-theme="dark"]{--paper-scheme:dark;--fit-thread-filter:brightness(0) invert(91%) sepia(16%) saturate(610%)}
+
+#hotspots>#hsButterfly{width:44px;height:44px;display:grid;place-items:center;gap:0;overflow:visible}
+#hsButterfly svg{width:36px;height:30px;display:block;fill:#a34838;stroke:#f9e2af;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 3px #442215b5)}
+#hsButterfly .bf-vein{fill:none;stroke:#edba91;stroke-width:1;opacity:.8}
+#hsButterfly .bf-body{fill:none;stroke:#efd8ab;stroke-width:1.5}
+#hsButterfly .bf-wing{transform-origin:24px 22px}
+#hotspots #hsButterflyDot{position:absolute;top:6px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--cinnabar);box-shadow:0 0 0 1.5px #f9efdc}
+#hsButterfly[data-flying]{pointer-events:none;z-index:4;will-change:transform,opacity}
+#hsButterfly[data-flying] #hsButterflyDot{visibility:hidden}
+.butterfly-dialog .rm-card{max-height:min(78dvh,560px);overflow:auto;}
+.butterfly-dialog #butterflyForm[hidden],.butterfly-dialog #butterflyAnswer[hidden]{display:none}
+.butterfly-body{display:grid;gap:8px}
+.butterfly-label{font-size:14px;color:var(--ink-soft)}
+.butterfly-body textarea{box-sizing:border-box;width:100%;resize:vertical;max-height:22dvh;padding:8px 10px;border:1px solid var(--line-strong);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+#butterflyAnswer{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;background:color-mix(in srgb,var(--emphasis) 8%,var(--card));border-inline-start:2px solid var(--emphasis);max-height:32dvh;overflow:auto}
+#butterflyStatus,.butterfly-points,.butterfly-data-note{font:12px/1.5 var(--sans);color:var(--ink-soft)}
+.butterfly-points{text-align:right;margin-top:4px}
+@media(prefers-reduced-motion:no-preference){
+  #hsButterfly[data-flying] .bf-wing{animation:butterfly-flutter .22s ease-in-out infinite alternate}
+  @keyframes butterfly-flutter{from{transform:scaleX(.23)}to{transform:scaleX(1)}}
+}
+
+/* 蝶笺不是旬首弹窗，只在蝶停留处留一点朱印。 */
+#hsButterflyDot[hidden],#butterflyTaskBox[hidden]{display:none}
+.butterfly-task{display:grid;gap:3px;padding:8px 10px;margin-bottom:10px;border-inline-start:2px solid var(--emphasis);background:color-mix(in srgb,var(--emphasis) 7%,var(--card));color:var(--ink)}
+.butterfly-task-kicker,#butterflyTaskMeta,.butterfly-ending-route{font:12px/1.5 var(--sans);color:var(--ink-soft);letter-spacing:.06em}
+#butterflyTaskHint{font-size:14px}
+.butterfly-data-note{margin:8px 0 1px}
+
+/* 问答方式不盖住原面板；确认页显示实际目的地和完整本次片段。 */
+.butterfly-share-toggle{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:14px}
+#butterflySaveOptions[hidden],#butterflyReview[hidden]{display:none}
+#butterflySaveChoices{border:1px solid var(--line-strong);display:grid;gap:4px;margin:0;padding:6px 9px;font-size:13px}
+#butterflySaveChoices label{display:flex;align-items:center;gap:8px;min-height:34px}
+#butterflySaveChoices label small{display:block;font-size:11px;color:var(--ink-soft)}
+.butterfly-review{background:color-mix(in srgb,var(--emphasis) 7%,var(--card));border-inline-start:2px solid var(--emphasis);margin-top:8px;padding:8px 10px;font:12px/1.45 var(--sans)}
+#butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
+#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
+
+.butterfly-dialog .rm-card,#butterflyManualDialog .rm-card{box-sizing:border-box;height:min(76dvh,555px);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+.butterfly-dialog .sheet-head,#butterflyManualDialog .sheet-head{flex:none}
+.butterfly-dialog #butterflyForm{flex:1;min-height:0;display:flex;flex-direction:column}
+.butterfly-dialog .butterfly-sheet-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 2px}
+.butterfly-dialog .butterfly-sheet-body .rm-body{max-height:none;overflow:visible;margin:0}
+.butterfly-dialog .rm-ops,.butterfly-manual-entry{flex:none}
+.butterfly-dialog .rm-ops{margin-top:7px}
+.butterfly-manual-entry{display:flex;justify-content:center;margin:4px 0 0}
+#butterflyManual{min-height:34px}
+#butterflyManualBody{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;line-height:1.65}
+#butterflyManualBody summary{cursor:pointer;padding:8px 0}
+#butterflyManualBody p{overflow-wrap:anywhere}

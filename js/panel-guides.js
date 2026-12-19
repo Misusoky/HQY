@@ -117,7 +117,7 @@ const PanelGuides=(()=>{
     编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
     查看暗流账:skip('内测只读记录，自带剧透提示'),
     fitting:tip(['@确认换装', '.fit-rack nav button'],'试穿后怎样保存？','想看还有哪些样式，可以左右滑动下面的列表。搭配满意后点「确认换装」一起保存，点「返回」会放弃这次没确认的改动。'),
-    butterflyDialog:tip(['@查玩家手册', '#butterflyManual summary'],'想知道按钮在哪儿？','不知道一个按钮在哪儿，可以展开「查玩家手册」按主题找，查手册不用积分，也不用配接口。'),
+    butterflyDialog:tip(['#butterflyTaskBox','#butterflyManual'],'每旬一张蝶笺','先看蝶笺要做什么。这一旬做到了，积分会直接到账；没做完也不受罚，下旬会换一张。想查玩法，可以点最下面的「查玩家手册」，不用积分或接口。'),
     restModal:tip(['@休息，进入下一旬', '.btn-primary'],'歇下会发生什么？','点「休息，进入下一旬」会结算这一旬，醒来按气血恢复精力。若有今天到期的事还没办，点「再撑一撑」回去，在「宫务」的「行事」里找它。'),
     shiftModal:tip(['textarea', '.rm-ops button'],'怎么用这道符？','挑一个预设或写下希望皇帝今后怎样待人，确认用符后，新设定会影响往后的相处。还没想好可以点「收符」先退出。'),
     poetryMeet:tip(['textarea', 'input', '@接令'],'轮到你怎么接？','找出这一轮的令字，在下面写一句带这个字的古诗，点「接令」。想先听别人接，可以点「不开口」。一场有三次出声机会，离席后这场就不能再进了。')
@@ -316,8 +316,9 @@ const PanelGuides=(()=>{
     chatview:{对证:hearingHelp,绘卷:chapterChat,
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
-    butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
-      附档:tip(['@问一问', 'input'],'要不要随问题附上存档？','只勾选这次愿意给模型看的资料，再点「问一问」预览。勾选还没有发出资料，每次提问都要重新确认。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
+    butterflyDialog:{初遇:skip('初遇已有回应选项'),
+      问答:tip(['#butterflyQuestion'],'想问一件事','填好接口后，在这里写下你想问的事。迷糊蝶答得出来才扣 2 积分。'),
+      附档:skip('面板已说明如何选资料'),预览:skip('发送前已显示接口及附带资料')}
   };
   tabs.子女=tabs.子女详情;
   const places={
@@ -346,7 +347,7 @@ const PanelGuides=(()=>{
     kitchen:tip('#placeActs button','在这里能做什么？','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
   };
   const except={
-    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
+    butterflyManualDialog:'手册可按主题查阅，弹窗已有返回按钮',cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
     dawnModal:'晨报',pregModal:'孕事通知',palaceNewsModal:'宫闻',questModal:'任务通知',dreamModal:'开局剧情与命途说明',actModal:'行动结果与探望叙事',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
@@ -390,7 +391,7 @@ const PanelGuides=(()=>{
   places.westMarket=tip('@逛铺子','到西市买些什么？','点「逛铺子」看各铺的吃食、饰品和材料。想听宫外的消息，点「听市井闲话」会花 10 点精力。');
   places.teahouse=tip('@听书','进茶楼歇一歇','点「听书」花 10 点精力，听半日故事，也有机会听到邻桌的闲谈。走完还可以回宫外地图再逛别处。');
   places.courtyard=tip('@小厨房','想自己做饭还是请人做？','想自己做菜，点「小厨房」再点「下厨」。想交给宫女做，先点「差事」派人管膳食，再到小厨房找她。');
-  for(const key of ['fanScrollDialog','butterflyDialog','编辑数值','查看暗流账','种植','铺子']){delete pages[key];delete tabs[key];}
+  for(const key of ['fanScrollDialog','编辑数值','查看暗流账','种植','铺子']){delete pages[key];delete tabs[key];}
   delete tabs.宫务.宫权;
   delete tabs.把柄详情;
   delete tabs.宫人详情.movement;
@@ -423,7 +424,7 @@ const PanelGuides=(()=>{
   function child(root,key){
     const one=s=>root.querySelector(s);
     if(key==='fanScrollDialog')return one('#fanScrollTitle').textContent;
-    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':!one('#butterflySaveOptions').hidden?'附档':one('#butterflyManual').open?'手册':'问答';
+    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':!one('#butterflySaveOptions').hidden?'附档':'问答';
     if(key==='chatview'){
       const menu=one('.miao-panel:not([hidden])');
       if(menu)return menu.id;

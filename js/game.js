@@ -874,7 +874,16 @@ function resetXunBook(){
   if(!state)return;
   state.xunBook={turn:state.turn,actions:[],snap:snapshotStats()};
 }
-function logXunAction(focus){
+function butterflyCredit(id,details){
+  if(typeof ButterflyTasks==='undefined'||!ButterflyTasks.settle(state,id,details))return false;
+  // 行动自己的存档照常写入；这里即时留住积分，不让刷新重领。
+  persistCurrent();
+  UI.updateStatusbar();
+  toast('蝶笺已完成，积分 +4',2400);
+  return true;
+}
+function logXunAction(focus,butterflyAction=''){
+  if(butterflyAction)butterflyCredit(butterflyAction);
   const b=ensureXunBook();if(!b)return;
   const f=String(focus||'').trim();if(!f)return;
   const last=b.actions[b.actions.length-1];
@@ -2854,6 +2863,7 @@ const Game={
   advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     this.leavePlace();
     const prevTurn=state.turn||0;
+    if(typeof ButterflyTasks!=='undefined')ButterflyTasks.checkFavor(state);
     this.endCityTrip();
     const dawn=withDeltas(()=>resolveNight(prevTurn)); // 本旬末先结敬事房这一夜：时间还停在本旬，弹出的侍寝/夜账才合时序
     const ladder=rankLadder(state); // 跨旬前把尚未用掉的晋位机会记进存档
@@ -2883,6 +2893,7 @@ const Game={
     fearTick(); // 忌惮：位份地板托底、久不立威自散，跨档时提示
     rankProgOf(state);
     resetXunBook(); // 新的一旬从零开始记账
+    if(typeof ButterflyTasks!=='undefined')ButterflyTasks.tick(state);
     if(typeof Wardrobe!=='undefined'){
       for(const garment of Wardrobe.deliver(state))
         npcLifeIssue('司衣坊','制衣/'+garment.id,`司衣坊送来「${garment.name}」，已收入衣橱。`);
@@ -3963,6 +3974,7 @@ const Game={
       if(state!==s||sceneCtx!==ctx||s.turn!==mark.turn)return;
       mark.queued=false;mark.used=true;
       const results=ensureXunBook().wardrobeSocial??=[];
+      if(visit)butterflyCredit('visit',{who:actor});
       if(results.includes(token))return;
       results.push(token);
       const before=relNumOf(key)??0;
@@ -4860,7 +4872,10 @@ const Game={
     const spoken=parts?.filter(x=>x.type==='say'||x.type==='act').map(x=>x.text).join('。')||sc.line||narr;
     // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
     if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
-    if(didApply&&kind==='gift'&&removed)grantNpcTasteGift(giftWho,gift.item);
+    if(kind==='gift'&&removed){
+      if(didApply)grantNpcTasteGift(giftWho,gift.item);
+      butterflyCredit('gift',{who:giftWho,item:gift.item});
+    }
     const giftDelta=(relNumOf(giftWho)??before)-before;
     if(kind==='gift'&&removed&&rec&&giftDelta>0)rec.giftFavorTurn=state.turn||0;
     const relLabel=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
@@ -4947,6 +4962,7 @@ const Game={
     const type=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:state.turn,name:item.name,who:giftWho,delta,type,kind:'gift',removed:true});
     logXunAction('赠礼·'+item.name);
+    butterflyCredit('gift',{who:giftWho,item});
     this.bubble('sys','',`赠礼 · 收下「${item.name}」`+(delta>0?`｜${dispName(giftWho)} ${type} +${delta}`:''));
     syncActionState();UI.updateStatusbar();
     return true;
@@ -5188,6 +5204,7 @@ const Game={
         rec.giftFavorTurn=state.turn||0;
       }
       grantNpcTasteGift(id,item);
+      butterflyCredit('gift',{who:id,item});
       const gain=(relNumOf(id)??0)-(before??0);
       const relLabel=state.relationships?.[id]?.type||(isEmperorRelKey(id)?'宠爱':'好感');
       if(gain>0)deltas.push((to||dispName(target))+' '+relLabel+' +'+gain);
@@ -5352,6 +5369,7 @@ const Game={
       if(giftProof){
         grantGiftGoodwill(who,before,{},giftProof);
         grantNpcTasteGift(who,item);
+        butterflyCredit('gift',{who,item});
       }
       const delta=(relNumOf(who)??before)-before;
       if(delta>0&&state.npcs?.[decisive])state.npcs[decisive].giftFavorTurn=state.turn||0;
@@ -6874,6 +6892,8 @@ const Game={
       else if(press)press.close();
       else UI.hideBusy();
       craftResult=item;
+      if(sewing)butterflyCredit('needle');
+      else if(incense)butterflyCredit('incense');
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
@@ -7004,6 +7024,7 @@ const Game={
       const item=await Cook.make(input,catching);
       if(state!==s)return;
       cookResult=item;
+      if(!valid.data.cook)butterflyCredit('cook');
       kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
       phase='FOCUS_SELECT';
       UI.updateStatusbar();
@@ -7207,7 +7228,7 @@ const Game={
     }
     deltas.push(made?`功课已成：${made.name}（${made.quality}）${workRes.piece?' · 入「'+(PIECE_LABELS[k]||'曲目')+'」':' · 入行囊'}`:`功课《${workRes.work.title}》 ${workRes.work.progress}／${workRes.work.need}`);
     history.push({turn:state.turn,focus:`才艺修习·${k}`,choice:'',narrative:flavor,log:`${k} +${gain}`});
-    logXunAction(`才艺修习·${k}`);
+    logXunAction(`才艺修习·${k}`,mode==='teacher'&&!accepted?'':'practice');
     syncActionState();UI.updateStatusbar();
     UI.actResult('才艺修习 · '+k,flavor,deltas);
     if(state.energy<0)setTimeout(()=>this.collapse(),600);
@@ -7581,7 +7602,7 @@ const Game={
       `你从架顶够下一册${b.name}，扉页有前人圈点。${b.desc}`
     ][Math.floor(Math.random()*3)]+(classic?' 此册只在阁内研读。':' 书仍留在阁中：可借阅持归、花银抄录，或在阁内研读。');
     history.push({turn:state.turn,focus:'藏书阁寻书',choice:'',narrative:flavor,log:`寻得${b.name}`});
-    logXunAction('藏书阁寻书');
+    logXunAction('藏书阁寻书','book');
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁',null,true);
     UI.actResult('藏书阁寻书',flavor,classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
@@ -7724,7 +7745,7 @@ const Game={
     studioResult=res;
     const focus=type==='字'?'墨妙斋·写字':'墨妙斋·作画';
     history.push({turn:state.turn,focus,choice:'',narrative:res.flavor,log:`${res.item.name}（${res.item.quality}）`});
-    logXunAction(focus);
+    logXunAction(focus,'painting');
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('墨妙斋');
   },

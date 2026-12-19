@@ -13,7 +13,9 @@ const UI={
       if(on){const h=Math.round(bar.getBoundingClientRect().height);if(h)document.documentElement.style.setProperty('--gbar-h',h+'px')}
     }
   },
-  updateStatusbar(){this.updateHomebar()}, // 状态统一由常驻顶栏呈现
+  updateStatusbar(){
+    if(typeof ButterflyTasks!=='undefined')ButterflyTasks.badge(state);
+    this.updateHomebar()}, // 状态统一由常驻顶栏呈现
   festivalUnread(fest=state?.time&&festivalOf(state.time)){
     return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
   },
