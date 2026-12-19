@@ -6,11 +6,12 @@ const DAY = 86_400_000, BEIJING = 8*3_600_000;
 const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
 const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY-BEIJING;
 const inkOf = cost => Math.max(0,Math.floor(cost/1000));
+const poolTotalSql = '(SELECT cost FROM trial_pool_totals WHERE id=1)';
 const balanceSql = `SELECT
   COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0) AS daily,
   COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0) AS carried,
   EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered,
-  COALESCE((SELECT SUM(cost) FROM trial_calls),0) AS total`;
+  ${poolTotalSql} AS total`;
 const balanceBindings = (id,today) => [id,today,LIMIT+SURVEY_REWARD,id,id];
 const personalBalance = row => Math.max(0,LIMIT-row.daily,row.carried);
 const cleanAnswer = value => typeof value==='string'?value.trim():'';
@@ -70,13 +71,14 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
       const remaining=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
+      if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
       const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
       const replenishes=now<REFILL_END;
       return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'cache-v2'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'cache-v2','x-hqy-trial-ledger':'rolling-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -89,7 +91,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const expires=now+30*DAY;
       const row=await db.prepare(`INSERT INTO trial_passes(id,created_at,expires_at)
         SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ?
-          AND COALESCE((SELECT SUM(cost) FROM trial_calls),0) < ?
+          AND ${poolTotalSql} < ?
         RETURNING id`).bind(await digest(token),now,expires,SLOTS,TOTAL).first();
       if (!row) return error('本轮共享笔墨或名额已用完。也可在设置里使用自己的接口。',429);
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
@@ -104,7 +106,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const pass=await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first();
       if(!pass)return noPass();
       const row=await db.prepare(`INSERT INTO trial_surveys(pass_id,stars,improve,wish,created_at,reward_day)
-        SELECT ?,?,?,?,?,? WHERE ?<? AND COALESCE((SELECT SUM(cost) FROM trial_calls),0) < ?
+        SELECT ?,?,?,?,?,? WHERE ?<? AND ${poolTotalSql} < ?
         ON CONFLICT(pass_id) DO NOTHING RETURNING pass_id`).bind(id,stars,improve,wish,now,today,now,REFILL_END,TOTAL).first();
       if(row)return json({submitted:true,reward:inkOf(SURVEY_REWARD)});
       if(await db.prepare('SELECT 1 FROM trial_surveys WHERE pass_id=?').bind(id).first())
@@ -136,7 +138,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
           ?-COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0),
           COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0)
         )
-        AND COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
+        AND ${poolTotalSql}+? <= ?
       RETURNING id`).bind(callId,id,reserve,now,id,now,reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL).first();
     if (!row) {
       const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${balanceSql}) a`)
