@@ -1049,8 +1049,18 @@ function guardExitedStory(p,s){
   const exits=storyExitAliases(s);
   if(!exits.size)return p;
   const named=t=>storyExitText(t,exits);
+  // 允许在世者谈论已入案的死讯、医案和遗物，仍不允许亡者出场或另遣人传话。
+  const past=chunk=>courtCurrents(s).some(c=>{
+    if(!c.inquest||!c.trail.some(r=>r.title==='薨逝'&&r.heard!=null))return false;
+    const n=s.npcs?.[c.victim];
+    const names=[c.victim,n?.name,n?.realName,npcLifeName(c.victim,s)].filter(Boolean);
+    if(!names.some(x=>chunk.includes(x))||[...exits.keys()].some(x=>chunk.includes(x)&&!names.includes(x)))return false;
+    const action=chunk.replace(/(?:太医|医官)(?:到|在|直到|三更|才|被放|得以|准许){0,5}(?:进门|进殿|入殿)/g,'');
+    return /生前|身后|薨逝|身故|死因|故去|末次|病逝|丧仪|医案|死讯|遗物|急召|一案|过世|去世/.test(chunk)&&
+      !/派|遣|传话|递话|叫我|托我|捎|来访|来见|进门|进殿|入殿|走进|开口|驾到|现身|来信|正要|明日|等你|在等|走来|复生|复活/.test(action);
+  });
   const clean=t=>named(t)?(t.match(/[^。！？!?；;\n]+[。！？!?；;]*[」』”’]?\n*|\n+/g)||[])
-    .filter(chunk=>!named(chunk)).join('').trim():t;
+    .filter(chunk=>!named(chunk)||past(chunk)).join('').trim():t;
   const list=(v,fn)=>Array.isArray(v)?v.map(fn).filter(Boolean):v;
   const eligibleRow=row=>!named(typeof row==='string'?row:JSON.stringify(row))?row:null;
   const sc=p.scene;

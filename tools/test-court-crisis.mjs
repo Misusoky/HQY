@@ -14,7 +14,8 @@ function fixture(){
   for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx);
   const run=src=>vm.runInContext(src,ctx);
   run(`state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';state.turn=9;
-    var rival=palaceConsortIds(state).find(id=>!/皇后/.test(state.npcs[id].rank));
+    // 退场用例另造一位已故的王贵妃。随机开局撞名时不能把仍在位的对手覆盖掉。
+    var rival=palaceConsortIds(state).find(id=>id!=='王贵妃'&&!/皇后/.test(state.npcs[id].rank));
     state.npcs[rival].known=true;state.npcs[rival].rank='正三品妃';state.npcs[rival].fear=45;
     state.relationships[rival]={type:'仇恨',value:-71};
     var emperor=emperorRelKeyIn(state);state.relationships[emperor].value=50;

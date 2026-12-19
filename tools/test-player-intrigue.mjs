@@ -5,9 +5,9 @@ import vm from 'node:vm';
 
 function fixture(){
   const els=new Map(),get=k=>{if(!els.has(k))els.set(k,{innerHTML:'',style:{},classList:{add(){},remove(){}}});return els.get(k)};
-  const cx=vm.createContext({navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
+  const cx=vm.createContext({navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
   const run=s=>vm.runInContext(s,cx);
-  for(const f of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(f,'utf8'),cx,{filename:f});
+  for(const f of ['js/content.js','js/rules.js','js/storage.js','js/game.js'])vm.runInContext(readFileSync(f,'utf8'),cx,{filename:f});
   run(`state={turn:6,time:{year:1,month:4,xun:'上旬'},protagonist:{name:'闻人令仪',rankEpithet:'宁'},npcs:{王贵妃:{name:'王贵妃',known:true,spy:{active:true,since:4}}},schemes:[],plots:[],pending:[]};
     Game.bubble=(_k,_n,text)=>notes.push(text);chronicleAdd=t=>notes.push(t);logXunAction=()=>{};
     syncActionState=()=>{};var deductions=[];globalThis.applyIntrigueFearLoss=(_s,id,n)=>{deductions.push([id,n]);return n};

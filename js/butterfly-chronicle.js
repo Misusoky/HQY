@@ -10,6 +10,7 @@ const ButterflyChronicle=(()=>{
     painting:{title:'纸上留春',hint:'在墨妙斋完成一幅画或一件字。'}
   };
   const endings={
+    poison:{label:'宫门深锁',text:'门只开了一条缝。一碗汤递了进来，没有食单，也没人试味。你尝到一丝苦，想敲碗唤人，手却已抬不起来。翌日，起居簿只添了一个「薨」字。那碗毒汤是谁送的，始终无人提起。'},
     tong:{label:'白首同心',text:'临去，他握住你的手，像很多年前在帘后那样。你想还有一句话没告诉他，才开口，先松开的却是你自己的手。'},
     an:{label:'长乐岁安',text:'院里有人把早饭搁在窗下。你听着瓷盏碰在木案上的轻响，心想今日不必赶着去见谁，便又闭了会儿眼。'},
     fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
@@ -77,7 +78,7 @@ const ButterflyChronicle=(()=>{
     paintTask(s);refreshBadge(s);
   }
   function eligible(s,id){
-    if(!s||!Object.hasOwn(endings,id)||s.butterflyEnd)return false;
+    if(!s||id==='poison'||!Object.hasOwn(endings,id)||s.butterflyEnd)return false;
     if(id==='regicide')return s.heqinFinale?.id==='regicide';
     return !s.heqinFinale&&s.mainLine?.id===id&&(s.mainLine.finished===true||s.mainLine.legacyFinished===true);
   }
@@ -102,15 +103,26 @@ const ButterflyChronicle=(()=>{
     const heqin=state.openingRoute?.id==='heqin';
     const $id=id=>document.getElementById(id);
     $id('butterflyEndingRoute').textContent=route.label+' · 终章';
+    const poison=id==='poison';
+    $id('butterflyWakeNext').textContent=poison?'入夜':'循蝶而去';
+    $id('butterflyWakeBody').hidden=poison||!awake;
+    $id('butterflyEndingText').hidden=!poison&&awake;
+    $id('butterflyWakeNext').hidden=awake;
+    $id('butterflyWakeExit').hidden=!awake;
+    if(poison){
+      const loss=state.npcLife?.downfall?.log?.at(-1);
+      $id('butterflyEndingTitle').textContent=awake?'最后一碗汤':'无人应门';
+      $id('butterflyEndingText').textContent=awake?route.text:
+        (loss?loss.reason+'。'+loss.warning:'御前退回了你的折子。')+
+        '你把最后一封求见的信递到阶前。往常争着来接的人，今日一个也没伸手。宫门在你身后落了锁。';
+      return;
+    }
     $id('butterflyEndingTitle').textContent=awake?'黄粱一梦':'朱蝶归来';
     $id('butterflyEndingText').textContent=route.text+' 一只朱蝶停在帘边。它还同你初见时一样。';
     $id('butterflyWakeText').textContent='朱蝶在你手背上停了一停。帘外有人唤你的旧名。你睁眼，'+
       (heqin?'案上搁着一封还未封口的信，纸上分明是母亲的字。':'案上衣裳尚未换，来接你的轿子还没到。')+
       '窗下那碗黄粱，还冒着一点热气。';
-    $id('butterflyEndingText').hidden=awake;
-    $id('butterflyWakeBody').hidden=!awake;
-    $id('butterflyWakeNext').hidden=awake;
-    $id('butterflyWakeExit').hidden=!awake;
+
   }
   function showEnding(){
     const id=state?.butterflyEnd?.id;
@@ -124,7 +136,8 @@ const ButterflyChronicle=(()=>{
     const end=state?.butterflyEnd;
     if(phase!=='DREAM_END'||!end||end.awake||!document.getElementById('butterflyEnding').open)return false;
     end.awake=true;
-    if(persistCurrent()===false){end.awake=false;return false}
+    const saved=end.id==='poison'?saveActionProgress(true):persistCurrent();
+    if(saved===false){end.awake=false;return false}
     paintEnding();
     document.getElementById('butterflyEndingTitle').focus();
     return true;

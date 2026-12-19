@@ -1,5 +1,5 @@
 // 键只取打开的页面（不是入口、人物或存档）。新增玩法在这里写「为什么来 → 怎么做 → 结果」，
-// 只读页用 skip 写明理由，同一操作的筛选项用 shared 沿用父页。同步扩展 test-intrigue-tutorial.mjs。
+// 无新内容的静态页用 skip 写明理由，同一操作的筛选项用 shared 沿用父页。同步扩展 test-intrigue-tutorial.mjs。
 const PanelGuides=(()=>{
   const skip=reason=>({skip:reason});
   const shared=reason=>({...skip(reason),shared:true});
@@ -115,7 +115,10 @@ const PanelGuides=(()=>{
     择师:tip(['button.itemrow', '.sec button', '.sheet-note'],'怎么选师傅？','选一位教得了孩子这门课的师傅，付一次束脩，往后上对应的课就有额外进益。比如想让三岁的孩子多长学识，可以请老翰林，再回去点「启蒙读书」。'),
     设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、外观或时间流速就选「通用」。拜访和绘卷里的对话需要你自己的模型接口，可以在「API设置」里填。'),
     编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
-    查看暗流账:skip('内测只读记录，自带剧透提示'),
+    查看暗流账:tip('.court-caption','这本账有剧透','这里能看六宫私下在做什么。翻账只供内测核对，不会推进案情，也不会把你还没听到的话记进人物档案。'),
+    palaceNewsModal:skip('普通旬报沿用原提示，六宫进展、死讯和失势各在首次有消息时说明'),
+    actModal:skip('普通行动结果已有文字，首次出手另讲回音'),
+    butterflyEnding:skip('只在主控失势的终章说明封档与退出'),
     fitting:tip(['@确认换装', '.fit-rack nav button'],'试穿后怎样保存？','想看还有哪些样式，可以左右滑动下面的列表。搭配满意后点「确认换装」一起保存，点「返回」会放弃这次没确认的改动。'),
     butterflyDialog:tip(['@查玩家手册', '#butterflyManual summary'],'想知道按钮在哪儿？','不知道一个按钮在哪儿，可以展开「查玩家手册」按主题找，查手册不用积分，也不用配接口。'),
     restModal:tip(['@休息，进入下一旬', '.btn-primary'],'歇下会发生什么？','点「休息，进入下一旬」会结算这一旬，醒来按气血恢复精力。若有今天到期的事还没办，点「再撑一撑」回去，在「宫务」的「行事」里找它。'),
@@ -182,7 +185,7 @@ const PanelGuides=(()=>{
   }
   function chatHelp(){
     const input=tip('#chatInput','这一场由你接话','写下想说的话或想做的动作。想请人帮忙，可以把要帮谁、怎么办一并说清楚。');
-    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
+    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation||sceneCtx?.intrigue||sceneCtx?.scheme)return input;
     return [input,
       tip('#chatDraft .go','写好再发','拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
       tip('#chatEnd','说完了怎么回去？','点「结束对话」，再点「确定结束」才会结算。看完结果点「继续」，就能接着办这旬的事。')
@@ -237,7 +240,28 @@ const PanelGuides=(()=>{
   const art=tip('@落笔','落笔前还要准备什么？','挑好式样和纸张，再选这次愿意花多少精力。题款可以自己写，也能点「帮我写一句」。最后点「落笔」，用到另收费的纸还要付银两。');
   const historyOnly=skip('只读记录，行内已有时间、结果或来源');
   const tabs={
+    'screen-main':{
+      冷宫:()=>tip(document.querySelector('#tbRank')?.closest('button'),'为什么出不了宫门？','宠爱低于 −10，你已被打入冷宫，不能外出、承宠或晋位。可在住处继续过旬。点「状态」留意忌惮，低于 0 就会终局。')
+    },
+    palaceNewsModal:{
+      六宫:tip('.court-bulletin','两宫的事，管不管都行','同一桩事沿用同一个短题。点「记下了」就进相关人物的「近来」。可以照常歇下看后续，也能去「宫务 → 行事」递话或保护证物。'),
+      死讯:tip('.court-obituary','人走了，事情还没完','死讯记在「宫谱 → 后宫 → 故人」。接下来几旬认准同一个短题，留意谁奉命查问。跟经手人熟，可去「六宫」私下打听。'),
+      败局:tip('.court-defeat','这一局输了什么？','看这次实际扣了多少。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。回住处可在「状态」核对。')
+    },
+    actModal:{出手:tip('.court-receipt','这一步办成了吗？','框内是已经发生的结果。点「好」后，去相关人物的「近来」核对这一步，过旬再看「本旬新鲜事」里谁改了主意。')},
+    butterflyEnding:{失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
+    查看暗流账:{
+      进展:[
+        tip('.court-story[open]>summary','一案从哪里看起？','点案名展开或收起。先看起事、牵涉和经手的是谁，再看最近一步。正在办的排在前面，已结的也能翻。'),
+        tip('.court-story[open] .court-path','怎样看出前因后果？','沿着旬次往下读。每一步先写幕后经过，再列公报。你递过的话、动过的证物也在里面。「预计」是下一步，仍可能改变。')
+      ],
+      私话:tip('.court-story[open] .court-private','谁知道这句话？','看人名旁的来由。「未听」还没入档，标着「可私访」就能去「六宫」问她。听过以后，这里会记下是哪一旬。'),
+      处境:tip('.court-fall .tl-item','从哪一步开始失势？','「你的处境」里最新一笔在最上方。对照败因和箭头两边的数值，就能看出哪次失手折了多少宠爱和忌惮。')
+    },
+    六宫:{打听:courtVisitHelp},
+    完整记录:{案情:tip('.court-record .tag','怎样往回查？','记录按知道消息的日期倒排。后来查实的传闻在原来的日期下订正，同时保留先前听到的话。')},
     宫务:{
+      介入:courtActionHelp,
       行事:[
         tip(['.sheet-spane section:first-child button.itemrow','.focus-section-title'],'先看看谁在等你','「要紧事」里有待办时，先点一件快到期的看详情。没事等你办，也可以自己安排。'),
         tip('#focusText','想办的事找不到按钮？','比如想多了解主位娘娘，可以在这里写“请侍女去打听主位娘娘喜欢什么点心”。写清找谁、要做什么就行。'),
@@ -257,7 +281,9 @@ const PanelGuides=(()=>{
       已结案:historyOnly,
       份例案:caseHelp
     },
+    位份:{冷宫:tip('.sec-cap','为什么没有晋位窗口？','这里只记入冷宫前的位份。牌子已撤，原先攒下的晋位机会也暂停了。回住处点「状态 → 属性」可查眼下的宠爱和忌惮。')},
     核查宫务:{
+      冷宫:tip('.sheet-note','为何不能再核账？','入冷宫后，核查权也跟着停了。即便过了下次复核的日子，也不能凭这份旧差事出门。'),
       未掌核查:skip('仅显示缺少核查权或暂扣原因，不能办理'),本月已核查:historyOnly,
       等回话:skip('明确写明回话日期与听取按钮，复核时已教过两种做法'),
       复核:[
@@ -265,14 +291,20 @@ const PanelGuides=(()=>{
         tip('@先问经手人','只剩 5 点精力也能办','点「先问经手人」花 5 点精力，下旬再来点「听经手人回话」，听完才记 1 点功绩。两种办法都占这一个月的名额。')
       ]
     },
-    状态:{属性:tip(['.sheet-spane .meter', '@属性'],'为什么精力没恢复满？','气血越接近上限，醒来能用的精力越多。掉了气血，可以从「出门」去「太医院」，点「问医求药」请脉。'),
+    状态:{
+      失势:tip('.court-standing','两项数值怎么看？','宠爱低于 −10 就会被打入冷宫。还要看上方的「忌惮」，到 0 仍能继续，跌到负数就是终章。'),
+      属性:()=>courtInExile()?[]:tip(['.sheet-spane .meter', '@属性'],'为什么精力没恢复满？','气血越接近上限，醒来能用的精力越多。掉了气血，可以从「出门」去「太医院」，点「问医求药」请脉。'),
       才艺:tip(['.sheet-pane.on .sklink', '@才艺'],'怎么练熟一首曲子？','点一门才艺看手头的功课和已经做好的作品。想把曲子练熟，回住处从「才艺修习」进同一门，找到曲目点「温习」。'),
       孕事:pregnancyHelp},
-    宫谱:{后宫:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '@后宫'],'宫谱上的人都能见吗？','点名字看交情和近况。宫谱上有名字，未必就已经相识，能直接登门的要看「六宫」里的拜访名单。'),
+    宫谱:{故人:tip('.court-departed>summary','身后事记在哪里？','点「故人」展开，再点她的名字看「近来」。人虽不能再拜访，你后来听到的查问和证词还会记到她名下。'),
+      后宫:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '@后宫'],'宫谱上的人都能见吗？','点名字看交情和近况。宫谱上有名字，未必就已经相识，能直接登门的要看「六宫」里的拜访名单。'),
       宫人:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '.sheet-snav button.on'],'怎么派差添人？','点宫人名字可以派差或赏罚。位份升了若还有空缺，点「请内务府添人」补上，再按各人的本事分派。'),
       派系:tip(['.sheet-spane .npcrow', '@派系'],'谁和谁站在一边？','想看谁和谁站在一边，先找领袖，再看你认识的成员。你和她们的交情会影响这一派对你的态度，想走近某一派，可以从拜访她们的领袖开始。'),
       家族:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@家族'],'想给家里写信？','想写信，先点一位能通家书的亲眷。家里有事找你时，也可以在这里读来信，看她们想请你做什么。')},
-    NPC详情:{overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
+    NPC详情:{
+      六宫见闻:tip('[data-section="activity"]>summary','这件事听谁说的？','在「近来」看消息从哪里来。「传闻」和「指控待核」都还没坐实。想查更早的事，展开后点「查看完整记录」。'),
+      订正:tip('.npc-correction','上回那句话有下文了','新证据会在原来那一笔下面标出日期。对照上面的新说法和下面的原传闻，就知道哪一步已经证实，哪一步还存疑。'),
+      overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
       tastes:skip('仅列已知喜好，获得方式在拜访时说明'),
       mind:tip(['[data-fold-key$="|mind"] button', '[data-fold-key$="|mind"] summary'],'读心能看到什么？','有「读心笺」时，点这一栏的读心按钮会用掉一张，看到对方此刻的想法。偶尔还能发现私事，能拿来交涉的才会记到「布局」的「把柄」里。')},
     宫人详情:{overview:shared('概况默认展开，沿用宫人档案说明'),tastes:historyOnly,lore:historyOnly,old:historyOnly,
@@ -281,7 +313,8 @@ const PanelGuides=(()=>{
       movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
     种植:Object.fromEntries(['花卉','香药','果蔬'].map(k=>[k,shared('领种与播种共用分类筛选，沿用种植页说明')])),
     差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
-    布局:{眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
+    布局:{败局:tip('@把柄','出手前先看代价','主动布局被识破，或遭人构陷未能脱身，都会扣宠爱和忌惮。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。'),
+      眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
       把柄:tip(['.sheet-spane button.itemrow', '@把柄'],'有了证据怎么办？','点一条已有的把柄，决定想让对方答应什么。还没有把柄，可以先去「情报」追查线索，慧心够高也能试着伪造，不过有被识破的风险。'),已归档:historyOnly},
     把柄详情:{派宫人查证:tip(['.sheet-spane button', 'details[open] button', '@派宫人查证'],'让谁去查？','点一位可信的宫女或姑姑出面，等下旬在「本旬新鲜事」里看回报。每条把柄只有三次查证机会，自己去查和派人去查都算，先看看谁的成算高。')},
@@ -302,7 +335,8 @@ const PanelGuides=(()=>{
       改道:tip(['details[open] button', '@改道'],'换条路会失去什么？','中途只有一次换路的机会。点想走的命途看清要放弃的进度与旧债，确认后会从新路的开头走起。')},
     子女详情:{'听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
       安排常来照看:tip(['@安排常来照看', 'details[open] button'],'以后谁陪孩子？','选一位相识、能走动的妃嫔当常客，确认人选后还要点「请来探望」才会见面。每个孩子每旬能见一次，托她来照看不会改变抚养归属。'),成长记录与属性:historyOnly},
-    设置:{存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
+    设置:{内测暗流:tip('.court-ledger-link','想看六宫背后发生了什么？','点「查看暗流账」，按案看谁先出手、谁知情、你做过什么。这里会提前看见内情，想自己查就先别打开。'),
+      存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
       通用:skip('各项有即时开关或单独入口'),返回主界面:skip('已有确认返回按钮'),
       API设置:tip('summary','第一次怎么配接口？','先展开「管理常用接口」填写模型。保存后在上方的「剧情对话」里选好要用的接口，拜访和绘卷都要用它。'),
       常用接口:[
@@ -315,6 +349,9 @@ const PanelGuides=(()=>{
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点一张图就能试梳，不用先买首饰。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
     fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
     chatview:{对证:hearingHelp,绘卷:chapterChat,
+      私访:tip('#chatInput','接着上回的事问','说出你想打听的事，或当面提醒她防着谁，点「发送」。留意她的回话和「近来」提示，去宫谱核对，下旬还能再问。'),
+      布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。对方当场识破你的布局，会同时扣宠爱和忌惮。只是没答应，未必算你败露。'),
+      发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里真有的证物或证人反驳。事情若已定案受罚，宠爱和忌惮会一起跌。'),
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
@@ -347,8 +384,8 @@ const PanelGuides=(()=>{
     kitchen:tip('#placeActs button','在这里能做什么？','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
   };
   const except={
-    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
-    dawnModal:'晨报',pregModal:'孕事通知',palaceNewsModal:'宫闻',questModal:'任务通知',dreamModal:'开局剧情与命途说明',actModal:'行动结果与探望叙事',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
+    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',
+    dawnModal:'晨报',pregModal:'孕事通知',questModal:'任务通知',dreamModal:'开局剧情与命途说明',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
   const aliases={人物:'宫谱',局面:'大事记',吩咐:'宫谱'};
@@ -358,7 +395,7 @@ const PanelGuides=(()=>{
     '种植·种子明细':'只展开查看已有种子数量，领种和选种沿用种植页说明',
     '采买锚点、材料与风格选择、换页':'同页定位或填写选项，不切换玩法'
   };
-  const registry={pages,tabs,places,except,aliases,inlineExceptions};
+  const registry={pages,tabs,places,except,aliases,inlineExceptions,courtTopics};
   // data-guide-page 标的是同一标题下互斥的页面。打开案卷不等于看过普通剧情，
   // 未掌权时的空状态也不能提前消耗真正的核查说明。
   const seen=new Set();
@@ -409,6 +446,59 @@ const PanelGuides=(()=>{
     const button=one('.dev-number-categories [aria-pressed=true],.sheet-snav button.on,.workbench-tabs button.on,.studio-tab[aria-pressed=true],.fit-rack nav [aria-pressed=true]');
     if(button)return button.dataset.pane||button.getAttribute('onclick')?.match(/\('([^']+)'/)?.[1]||button.firstChild.textContent.trim();
   }
+  // 新动作另记已读，不清空旧版教学。只根据眼前能看到的内容选步骤，不拿尚未公开的当事人作提示。
+  function knownCases(openOnly=false){
+    if(typeof courtCurrents!=='function')return [];
+    return courtCurrents().filter(c=>(c.closed==null||!openOnly&&state.turn-c.closed<=1)&&
+      c.trail.some(r=>r.notice&&r.heard!=null)).reverse();
+  }
+  // 只能指向旬报已经点过名的经手人。名单上显示本名，旬报说的是位号，两者一起讲。
+  function courtVisitHelp(root){
+    const rows=[...root.querySelectorAll('[onclick^="Game.visitNpc("]')];
+    for(const c of knownCases()){
+      const id=c.witness;
+      if(!id||c.moves?.silence||!c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(id)))continue;
+      const row=rows.find(b=>b.getAttribute('onclick')==="Game.visitNpc('"+id+"')");
+      if(!row)continue;
+      const label=npcLifeName(id),name=row.querySelector('.nr-name')?.textContent;
+      const who=name&&name!==label?label+'（'+name+'）':label;
+      const how=row.disabled?'本旬已经去过了，等下一旬再去。':'点她的名字，见到本人再问。';
+      return tip(row,'打听内情该找谁？','旬报提过'+who+'经手此事。'+how+'好感到 50、见过四回，私下才可能交底。');
+    }
+    return tip(['.sec-cap','.sheet-note'],'打听内情该找谁？','留心旬报里作过见证、经手过证物的人。找到她的名字，点一下登门。好感到 50、见过四回，私下才可能交底。');
+  }
+  function courtActionHelp(){
+    const c=knownCases(true)[0];
+    const last=c?.trail.findLast(r=>r.notice&&r.heard!=null);
+    const copy=last?.title==='争印'?'例如写「给'+npcLifeName(c.victim)+'递话，千万别在请印书上落花押」。':
+      last?.title==='封门'?'例如写「为'+npcLifeName(c.victim)+'求通行令，带太医从侧门进去」。':
+      '写清要提醒谁、劝她防什么，或要把哪份证物封好。碰过封条可能败露。';
+    return tip('#focusText','想改变这桩事？',copy+'点「安排下去」才会办。只问消息不会替你动手。');
+  }
+  function courtTopics(root,key,sub){
+    const one=s=>root.querySelector(s);
+    switch(key){
+      case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'内测暗流'];
+      case '查看暗流账':return [one('.court-story[open]')&&'进展',one('.court-story[open] .court-private')&&'私话',one('.court-fall .tl-item')&&'处境'];
+      case 'palaceNewsModal':return [one('.court-obituary')?'死讯':one('.court-bulletin')&&'六宫',one('.court-defeat')&&'败局'];
+      case 'actModal':return [one('.court-receipt')&&'出手'];
+      case '宫务':return [sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入'];
+      case '六宫':return [knownCases().length>0&&!disguiseActive(state)&&'打听'];
+      case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
+      case '布局':return [sub==='把柄'&&'败局'];
+      case 'chatview':
+        if(sub||!sceneCtx||sceneCtx.banquet||sceneCtx.investigation)return [];
+        if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难'];
+        if(!sceneCtx.courtVisit||disguiseActive(state))return [];
+        return [knownCases().some(c=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(sceneCtx.who)))&&'私访'];
+      case '宫谱':return [sub==='后宫'&&one('.court-departed')&&'故人'];
+      case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .npc-correction')&&'订正'];
+      case '完整记录':return [one('.court-record')&&'案情'];
+      case 'screen-main':return [typeof courtInExile==='function'&&courtInExile()&&'冷宫'];
+      case 'butterflyEnding':return [state?.butterflyEnd?.id==='poison'&&!state.butterflyEnd.awake&&'失势'];
+      default:return [];
+    }
+  }
   function current(){
     if(document.hidden)return;
     // 被提示、剧情或另一个面板盖住时，下面的页面尚未真正打开。
@@ -423,8 +513,12 @@ const PanelGuides=(()=>{
     const variant=root.querySelector('[data-guide-page]')?.dataset.guidePage;
     const sub=variant||child(root,key);
     const parts=entries(key,sub,!!variant);
+    const base=parts.at(-1)?.[0];
+    const topics=courtTopics(root,key,sub).filter(Boolean);
+    for(const name of topics)parts.push(...entries(key,name,true));
     if(!parts.length)return;
-    return {root,key,parts,id:parts.at(-1)[0]};
+    // 默认展开的只读折叠栏稍后也会派发 toggle，别因此打断刚开始的同一组说明。
+    return {root,key,base,parts,id:[base||key,...topics].join('|')};
   }
 
   // 只找本页实际显示的按钮。未领的份例、当旬委托等条件不成立时，省去对应步骤。
@@ -567,13 +661,13 @@ const PanelGuides=(()=>{
     const open=view.open=el('button','guide-open',key==='screen-main'?'住处说明':key==='chatview'?'说明':'本页说明');
     open.setAttribute('aria-label',key==='screen-main'?'住处说明':'重看本页说明');
     // 在入口的默认页也能重看整块玩法，切到别的子页时只重看这一页。
-    const childOnly=parts.length>1&&!introPages.has(view.id);
-    open.onclick=()=>start(view,childOnly?parts.slice(-1):parts,true);
+    const childOnly=view.base&&view.base!==key&&!introPages.has(view.base);
+    open.onclick=()=>start(view,childOnly?parts.filter(([k])=>k!==key):parts,true);
     if(head)head.insertBefore(open,head.querySelector('.sheet-close,.poetry-mast-side'));
     else root.prepend(open);
-    // 定途、读档、回家都不会自动开始住处教学。
+    // 普通住处说明只供回看。第一次失势另记，回家时只提示变化。
     open.hidden=true;
-    const fresh=parts.filter(([k])=>unread(k));
+    const fresh=parts.filter(([k])=>k!=='screen-main'&&unread(k));
     // 手机触摸切页时，容器可能先于内部控件可见。过渡结束前检查实际目标，
     // 遇到暂时被遮挡的页立即放弃，不把空白帧当作读过。
     const until=Date.now()+750;
@@ -585,7 +679,7 @@ const PanelGuides=(()=>{
         return;
       }
       open.hidden=false;
-      if(fresh.length&&key!=='screen-main')start(view,fresh);
+      if(fresh.length)start(view,fresh);
     }
     requestAnimationFrame(ready);
   }

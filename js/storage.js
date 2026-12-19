@@ -157,7 +157,10 @@ function queueActionAutosave(){
   Promise.resolve().then(()=>{
     if(queuedActionState!==owner)return;
     queuedActionState=null;
-    if(state===owner&&typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
+    if(state!==owner)return;
+    // 毒汤已经结案。即使在收场对白上刷新，也不能用旧自动档抹去这次败局。
+    if(owner.butterflyEnd?.id==='poison')saveActionProgress(true);
+    else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
 function saveActionProgress(atStart=false){
@@ -377,7 +380,7 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
-      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/')||row.who==='本宫'&&row.kind?.startsWith('暗流/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
     }
   }
@@ -577,6 +580,7 @@ function normalizeState(s){
       (s.system??={}).activeQuest=ml.finished?MAIN_LINES[ml.id].name+'·圆满':plot.title+'：'+plot.goal;
     }
   }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
+  checkCourtStanding(s);
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖

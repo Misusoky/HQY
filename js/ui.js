@@ -40,7 +40,7 @@ const UI={
       epCell.parentElement.classList.toggle('with-epithet',!!epithet);
       $('#tbEpithet').textContent=epithet||'—';
     }
-    $('#tbRank').textContent=courtLabel(rankTitle||rank)||'—';
+    $('#tbRank').textContent=courtInExile()?'冷宫':courtLabel(rankTitle||rank)||'—';
     $('#tbSilver').textContent=p.silver??'—';
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
@@ -1867,7 +1867,14 @@ const UI={
     const approaches=entries.filter(row=>row.kind==='派系/来意');
     const factionReplies=entries.filter(row=>row.kind==='派系/回音');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
-    const list=rows=>rows.length?'<ul>'+rows.map(row=>'<li>'+esc(row.text)+'</li>').join('')+'</ul>':'';
+    const newsClass=row=>row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
+      row.kind?.startsWith('暗流/败局/')?'court-defeat':'';
+    const list=rows=>rows.length?'<ul>'+rows.map(row=>{
+      const cls=newsClass(row);
+      const topic=row.current&&courtPublicSubject(courtCurrents().find(c=>c.id===row.current));
+      const lead=topic?'<b class="court-subject">'+esc(topic)+'</b>':'';
+      return (cls?'<li class="'+cls+'">':'<li>')+lead+esc(row.text)+'</li>';
+    }).join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
@@ -1905,12 +1912,12 @@ const UI={
     $('#questBtn').textContent=isNew?'记下了':'知道了';
     $('#questModal').classList.add('on');
   },
-  actResult(title,flavor,deltas){
+  actResult(title,flavor,deltas,receipt=''){
     const list=Array.isArray(deltas)?deltas.filter(Boolean):[];
     $('#actTitle').innerHTML=this.markHtml(esc(title));
     const html=esc(flavor).replace(/\n/g,'<br>')+
       (list.length?'<div class="deltas" style="margin-top:12px">'+list.map(d=>`<div class="delta"><span>${esc(d)}</span></div>`).join('')+'</div>':'')+
-      '<div class="act-note">数值变化记入旬末小结，歇下一旬时统一查看。</div>';
+      (receipt?'<div class="court-now court-receipt">'+esc(receipt)+'</div>':'<div class="act-note">数值变化记入旬末小结，歇下一旬时统一查看。</div>');
     $('#actBody').innerHTML=this.markHtml(html);
     $('#actModal').classList.add('on');
   },
@@ -2174,6 +2181,9 @@ const UI={
     const salary=monthlySalaryFor(p.rank);
     const tiMeter=(base>0)?`<div class="meter m-ink meter-constitution"><span class="meter-nm"><span class="constitution-label">体质${this.ruleInfoButton('constitution','体质与根基说明')}</span></span><span class="meter-track"><span class="meter-fill" style="width:${clamp01_100(Number(at['体质'])||0)}%"></span></span><span class="meter-v num">${esc(at['体质']??'—')}／${esc(base)}</span></div>`:'';
     const attrs=Object.entries(at).filter(([k])=>!(k==='体质'&&base>0)).map(([k,v])=>this.meter(k==='才华'?'慧心':k,v,['忌惮','外貌'].includes(k)?'m-cinnabar':'m-indigo')).join('');
+    const fall=state.npcLife?.downfall;
+    const standing=fall?.log?.length||fall?.cold||mlFavor(state)<0?
+      '<div class="itemrow court-standing"><span>宠爱</span><span class="cnt num">'+esc(mlFavor(state))+(fall?.cold?' · 冷宫':'')+'</span></div>':'';
     const stance=presenceNote(p);
     const skills=Object.entries(sk).map(([name,v])=>{
       const kk=skillPoolKeyOf(name);
@@ -2183,7 +2193,7 @@ const UI={
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
-      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
+      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${standing}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
@@ -2199,6 +2209,8 @@ const UI={
     const curText=curTitle?`${RANK_GRADE[curTitle]} ${courtLabel(curTitle)}`:(rank||'—');
     const epRow=epithet?`<div class="itemrow"><span>封号</span><span class="cnt">${esc(epithet)}</span></div>`:'';
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
+    if(courtInExile())return `<div class="sec" data-guide-page="冷宫"><div class="sec-cap">冷宫 · 已撤牌</div>${epRow}
+      <div class="itemrow"><span>原位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>`;
     if(!L.next)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
       <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
@@ -2304,6 +2316,7 @@ const UI={
   },
   sheetOfficeAudit(key){
     const office=state.palaceOffice;
+    if(office&&courtInExile())return `<div class="sec" data-guide-page="冷宫"><div class="sec-cap">份例核查权</div><p class="sheet-note">人在冷宫，核查权已停。</p></div>`;
     if(!office||office.suspended)return `<div class="sec" data-guide-page="未掌核查"><div class="sec-cap">份例核查权</div>
       <p class="sheet-note">${office?(officeUnderReview()?'核查权暂扣，可回绘卷看这一折。':'核查权暂扣，须先处理份例案。'):'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
     const audit=state.officeAudit,now=xunSerial(state.time);
@@ -3116,6 +3129,7 @@ const UI={
     const consortIds=palaceConsortIds(state).filter(id=>!household.has(id));
     const consortSet=new Set(consortIds);
     const consorts=consortIds.filter(id=>!(npcStoryExit(state,id)||exits.has(id)));
+    const departed=consortIds.filter(id=>npcStoryExit(state,id)==='已故'&&courtCurrents().some(c=>c.inquest&&c.victim===id&&c.trail.some(r=>r.title==='薨逝'&&r.heard!=null)));
     const cold=consortIds.filter(id=>(npcStoryExit(state,id)||exits.get(id))==='冷宫');
     const aliases=new Map();
     Object.entries(npcs).forEach(([id,n])=>{
@@ -3135,12 +3149,12 @@ const UI={
       if(staff.test(n?.rank||'')||staff.test(id)||staff.test(n?.name||''))others.push(id);
     }
     const row=(who,badge='')=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',badge);
-    const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
-    if(!top.length&&!consorts.length&&!others.length&&!cold.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>';
+    const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup${badge==='已故'?' court-departed':''}"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
+    if(!top.length&&!consorts.length&&!others.length&&!cold.length&&!departed.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>';
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
     const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
     return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
-      +block('妃嫔',consorts,true)+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫');
+      +block('妃嫔',consorts,true)+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
@@ -3246,14 +3260,15 @@ const UI={
   sheetNpcDetail(id){
     const n=state.npcs?.[id];
     const exit=npcStoryExit(state,id)||storyExitAliases(state).get(id);
-    if(exit==='已故')return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
+    if(exit==='已故'&&!courtCurrents().some(c=>c.inquest&&c.victim===id&&c.trail.some(r=>r.title==='薨逝'&&r.heard!=null)))
+      return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
     const rank=emperor?'皇帝':n?.topGrant?.office==='中宫'?this.npcCard(id).role:courtLabel(n?.rank,id);
     const section=(key,title,body)=>{
       const foldKey=id+'|'+key;
-      const open=this.npcDetailOpen.get(foldKey)??(key==='overview');
-      return `<details class="sec npc-section" data-fold-key="${escAttr(foldKey)}" ${open?'open':''}
+      const open=this.npcDetailOpen.get(foldKey)??(exit==='已故'?key==='activity':key==='overview');
+      return `<details class="sec npc-section" data-section="${key}" data-fold-key="${escAttr(foldKey)}" ${open?'open':''}
         ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
         <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
     };
@@ -3267,7 +3282,7 @@ const UI={
         ${isConsortNpc(id,n)?`<div class="rowline"><span class="rk">宠爱</span><span class="rv num">${clamp01_100(Number(n.favor)||0)}</span></div>`:''}</div>`:''}
         <div class="rowline"><span class="rk">性情</span><span class="rv">${esc(traits.join('、')||'尚不清楚')}</span></div>
         ${exit?'':this.npcSkillsSection(id,n)}`;
-    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody">
+    return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody" data-exit="${escAttr(exit||'')}">
       ${identity}
       ${section('overview','概况',overview)}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
@@ -3278,10 +3293,16 @@ const UI={
   npcTimelineHtml(id,full=false){
     const rows=npcActivityTimeline(id,full).map(row=>{
       const entries=row.entries;
-      const sources=[...new Set(entries.flatMap(entry=>entry.sources||[entry.source]))];
-      const tags=sources.length?sources.map(source=>`<span class="tag${source==='传闻'?' t-rumor':''}">${esc(source)}</span>`).join(' '):'<span class="tag t-rumor">未知</span>';
-      const summary=entries.map(entry=>entry.text).join(' ');
-      return `<div class="tl-item"><div class="tl-time">${esc(row.time)} ${tags}</div>${summary?`<div>${esc(summary)}</div>`:''}</div>`;
+      const body=entries.map(entry=>{
+        const tags=(entry.sources||[entry.source]).map(source=>`<span class="tag${source==='传闻'?' t-rumor':''}">${esc(source)}</span>`).join(' ');
+        const verified=entry.claim?'<span class="tag t-rumor">'+esc(entry.claim)+'</span>':
+          entry.proof?'<span class="tag">已证实</span>':'';
+        const correction=entry.corrected||entry.followed?'<div class="npc-correction">'+
+          esc(entry.corrected||entry.followed)+(entry.corrected?' 已订正':' 续闻 · 仍存疑')+
+          (entry.earlier?'<div>原传闻　'+esc(entry.earlier)+'</div>':'')+'</div>':'';
+        return '<div class="npc-fact'+(entry.storyKey?' court-record':'')+'">'+tags+verified+'<div>'+esc(entry.text)+'</div>'+correction+'</div>';
+      }).join('');
+      return '<div class="tl-item"><div class="tl-time">'+esc(row.time)+(body?'':' <span class="tag t-rumor">未知</span>')+'</div>'+body+'</div>';
     });
     return '<div class="tl npc-timeline">'+rows.join('')+'</div>';
   },
@@ -3317,6 +3338,59 @@ const UI={
     ]);
   },
   previewLedgerEnabled(){return location.hostname==='dev.hongqiangyin-preview.pages.dev'},
+  courtLedgerHtml(){
+    const cases=courtCurrents().slice().sort((a,b)=>Number(a.closed!=null)-Number(b.closed!=null)||b.trail.at(-1).turn-a.trail.at(-1).turn);
+    const loss=state.npcLife?.downfall?.log||[];
+    const count=cases.filter(c=>c.closed==null).length;
+    const title='<div class="court-caption"><span>第 '+xunNo()+' 旬 · 六宫</span><span>内测 · 幕后信息 · 只读</span></div>';
+    const name=id=>esc(npcLifeName(id)+(npcStoryExit(state,id)?'（'+npcStoryExit(state,id)+'）':''));
+    const access=(c,r)=>{
+      const t=r.tip,id=t.who;
+      if(t.heard!=null)return '第'+xunNoOf(t.heard)+'旬已听';
+      if(!npcLifeEligible(id))return '未听 · 已退场';
+      if(c.moves.silence)return '未听 · 已封口';
+      if(c.trail.findLast(beat=>beat.tip?.who===id)!==r)return '未听 · 已有下文';
+      if(state.turn-r.turn>3||c.closed!=null&&state.turn-c.closed>1)return '未听 · 已过时';
+      if(courtDetained())return '未听 · 禁足中';
+      if(state.npcs[id]?.known===false)return '未听 · 尚未相识';
+      if(npcVisitedThisXun(id))return '未听 · 本旬已拜访';
+      if(!['close','ally'].includes(relTier(id).key))return '未听 · 需亲厚';
+      return courtPrivateCue(id,'',true)?.row===r?'未听 · 可私访':'未听 · 暂不可问';
+    };
+    const story=(c,i)=>{
+      const last=c.trail.at(-1),q=c.inquest;
+      const prior=cases.find(old=>old.id===c.origin);
+      const link=prior?'<div class="court-impact">前情　「'+esc(prior.title)+'」平反后追查议储疏来路</div>':'';
+      const roles=[[c.actor,'起事'],[c.victim,q?'亡者':'牵涉'],[c.witness,'经手']].filter(([id])=>id)
+        .map(([id,role])=>'<span>'+role+' <b>'+name(id)+'</b></span>').join('');
+      const why=q?'<div class="court-impact">身故时　宠爱 '+esc(q.favor)+' · 忌惮 '+esc(q.fear)+'　'+
+        ['太医院复核','尚宫局过问','皇帝亲查'][q.level]+'</div>':'';
+      const steps=c.trail.map((r,index)=>{
+        const tip=r.tip;
+        const verified=tip&&!tip.proof&&tip.heard!=null&&c.trail.some(later=>(later.key===tip.key&&later.heard!=null)||(later.tip?.key===tip.key&&later.tip.proof&&later.tip.heard!=null));
+        const marks=r.input?'亲历':r.notice?r.heard!=null?'公报已读':'公报未读':'幕后';
+        const heard=tip?'<div class="court-private"><b>'+name(tip.who)+' · '+esc(tip.why)+'</b>'+
+          '<span>'+access(c,r)+' · '+(verified?'传闻已核实':tip.proof?'实据':'传闻')+'</span><div>「'+esc(tip.quote||tip.line)+'。」</div></div>':'';
+        const detail=r.notice&&r.fact!==r.notice?'<p class="court-public"><b>公报</b>'+esc(r.notice)+'</p>':'';
+        return '<li class="court-beat'+(index===c.trail.length-1?' latest':'')+'">'+
+          '<div class="court-when"><b>'+esc(r.title)+'</b><span>第'+xunNoOf(r.turn)+'旬 · '+esc(r.date||turnDateLabel(r.turn))+'</span><small>'+marks+'</small></div>'+
+          (r.input?'<p class="court-input">「'+esc(r.input)+'」</p>':'')+'<p>'+esc(r.fact)+'</p>'+detail+heard+'</li>';
+      }).join('');
+      const next=c.next?'<div class="court-next">预计 '+esc(turnDateLabel(c.due))+' · '+esc(c.next)+'</div>':'';
+      const path=c.trail.map(r=>esc(r.title)).join('<span aria-hidden="true"> › </span>');
+      return '<details class="court-story"'+(!i?' open':'')+'><summary><span class="court-name">'+esc(c.title)+'</span>'+
+        '<span class="court-stage">'+esc(c.closed!=null?'已结 · '+last.title:last.title)+'</span></summary>'+
+        '<div class="court-roles">'+roles+'</div>'+link+why+
+        '<div class="court-now"><div class="court-path">'+path+'</div>'+esc(last.fact)+next+'</div>'+
+        '<ol class="court-trail">'+steps+'</ol></details>';
+    };
+    const empty=state.turn<2?'入宫未久，六宫还在观望。':'尚无牵涉两宫的争端。';
+    const mine=loss.length?'<div class="sec court-fall"><div class="sec-cap">你的处境'+(courtInExile()?' · 冷宫':'')+'</div><div class="tl">'+
+      loss.slice().reverse().map(r=>'<div class="tl-item"><div class="tl-time">'+esc(r.date)+'</div>'+esc(r.reason)+
+        '<div class="court-impact">宠爱 '+esc(r.before)+' → '+esc(r.favor)+'　忌惮 '+esc(r.oldFear)+' → '+esc(r.fear)+'</div>'+esc(r.warning)+'</div>').join('')+'</div></div>':'';
+    return '<div class="court-book">'+title+(cases.length?'<div class="sec-cap">进行中 '+count+'　已结 '+(cases.length-count)+'</div>'+
+      cases.map(story).join(''):'<p class="sheet-note">'+empty+'</p>')+mine+'</div>';
+  },
   sheetPreviewLedger(){
     if(!this.previewLedgerEnabled())return '';
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回设置</button>';
@@ -3361,7 +3435,7 @@ const UI={
       ...active.evidence.map(i=>courtCrisisChecks(active)[i]?.[2]),
       turnDateLabel(active.deadline-1)?'期限：'+turnDateLabel(active.deadline-1):''].filter(Boolean):[];
     for(const row of (crisis.caseHistory||(last?[last]:[])))if(row.text)caseLines.push([row.date||turnDateLabel(row.turn),COURT_CRISIS_TYPES[row.kind]?.title,row.text,...(row.changes||[])].filter(Boolean).join(' · '));
-    return back+'<div class="sheet-note">试玩调试 · 含幕后信息 · 只读。每旬最多续写两位，其余沿用上一笔；旧档未存的内容不补编。</div>'+
+    return back+this.courtLedgerHtml()+
       '<div class="sec"><div class="sec-cap">妃嫔逐人暗账</div>'+consorts.join('')+'</div>'+
       '<div class="sec"><div class="sec-cap">本宫宫人</div>'+servants.join('')+'</div>'+
       sectionRows('针对主控的重案',caseLines)+
@@ -3381,7 +3455,7 @@ const UI={
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
-      ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
+      ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line court-ledger-link" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
       ${typeof DevNumbers!=='undefined'?DevNumbers.controls():''}`;
   },
   apiRouteLabel(p){

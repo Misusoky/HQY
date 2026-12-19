@@ -56,7 +56,9 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
 test('说明步骤有明确目标，例外有理由，同名子页按真实页面单独登记',()=>{
   for(const table of [pages,places,...Object.values(tabs)])check(table,Object.keys(table));
   check(tabs.剧情详情,['已结案','份例案']);
-  check(tabs.核查宫务,ids(ui,/data-guide-page="([^"$]+)"/g));
+  for(const [page,method] of [['核查宫务','sheetOfficeAudit'],['位份','rankPaneHtml']]){
+    check(tabs[page],ids(ui.split('  '+method+'(')[1].split('\n  },')[0],/data-guide-page="([^"$]+)"/g));
+  }
   check(tabs.fanScrollDialog,ids(read('js/fan-scroll-ui.js').match(/title\(\).textContent=.+/)[0],/[?:]'([^']+)'/g));
   check(tabs.chatview,['绘卷','对证','chatMiaoMenu','chatInter']);
   for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
@@ -64,6 +66,43 @@ test('说明步骤有明确目标，例外有理由，同名子页按真实页�
   assert.deepEqual(Array.from(tabs.核查宫务.复核,s=>s.target),['@照册纠正','@先问经手人']);
   assert.match(tabs.核查宫务.复核[0].text,/10 点精力/);
   assert.match(tabs.核查宫务.复核[1].text,/5 点精力.*下旬.*回话/);
+});
+test('暗流的新入口、消息与结果各有首次说明，旧页面已读和空态不能提前消耗',()=>{
+  const arc={trail:[]},state={turn:3};
+  const ctx={courtCurrents:()=>[arc],state,sceneCtx:null,courtDetained:()=>false,disguiseActive:()=>false};
+  const {courtTopics}=vm.runInNewContext(src+';PanelGuides',ctx);
+  const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
+  const required={设置:['内测暗流'],查看暗流账:['进展','私话','处境'],palaceNewsModal:['六宫','死讯','败局'],
+    宫务:['介入'],六宫:['打听'],actModal:['出手'],chatview:['私访','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','订正'],
+    完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
+  for(const [page,keys] of Object.entries(required)){
+    check(tabs[page],keys);
+    for(const key of keys)assert.ok(!tabs[page][key].skip,page+' / '+key+' 不可免提示');
+  }
+  assert.equal(pages.查看暗流账.target,'.court-caption');
+  assert.deepEqual(topics('查看暗流账'),[]);
+  assert.deepEqual(topics('设置','通用'),[]);
+  assert.deepEqual(topics('palaceNewsModal'),[]);
+  assert.deepEqual(topics('宫务','行事'),[]);
+  arc.trail.push({notice:'公报',about:['李贵人']});
+  assert.deepEqual(topics('六宫'),[]);
+  arc.trail[0].heard=0;
+  assert.deepEqual(topics('六宫'),['打听']);
+  assert.deepEqual(topics('宫务','行事'),['介入']);
+  assert.deepEqual(topics('宫务','差事'),[]);
+  arc.closed=3;
+  assert.deepEqual(topics('宫务','行事'),[]);
+  ctx.sceneCtx={courtVisit:true,banquet:true};
+  assert.deepEqual(topics('chatview'),[]);
+  ctx.sceneCtx.banquet=null;
+  ctx.sceneCtx.who='皇帝';
+  assert.deepEqual(topics('chatview'),[]);
+  ctx.sceneCtx.who='李贵人';
+  assert.deepEqual(topics('chatview'),['私访']);
+  state.turn=5;
+  assert.deepEqual(topics('chatview'),[]);
+  assert.deepEqual(topics('NPC详情',null,'.court-record'),['六宫见闻']);
+  assert.deepEqual(topics('NPC详情',null,'.court-record','[data-section="activity"][open] .npc-correction'),['六宫见闻','订正']);
 });
 test('孕事只按眼下能看到的内容说明，未请脉不提前报喜，有子女才引导教养',()=>{
   const state={pregnancy:null};
