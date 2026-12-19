@@ -398,7 +398,7 @@ function paceRelationshipValue(who,value){
   }
   return value;
 }
-function applyPatch(patch,castSet,chosenTitle=null){
+function applyPatch(patch,castSet,chosenTitle=null,canonicalGrant=false){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
@@ -673,10 +673,8 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
       const cur=String((state.protagonist||{}).rank||'');
       if(v===TOP_PEER||v==='正一品')continue; // 纯品级不能作为模型拟授的位号
-      const alias=courtAliasGrade(state,v);
-      // 重述正式称谓（如宁昭仪首席）不能因其中的「昭仪」误判为降位。
-      if(state.topGrant&&!alias&&!RANK_ORDER.includes(rankWithoutGrade(v)))continue;
-      const nextTitle=alias?RANK_ORDER.find(t=>RANK_GRADE[t]===alias):rankTitleOf(v);
+      // 剧情用本档对外位号；只有前端授位能按固定内部位号寻址。
+      const nextTitle=canonicalGrant?rankTitleOf(v):courtPatchRank(state,v);
       if(state.courtTable&&RANK_GRADE[nextTitle]===RANK_GRADE[rankTitleOf(cur)])continue;
       if(!nextTitle)continue;
       v=rankWithGrade(nextTitle); // 只落正式位份，模型写的合称也不混进位份字段
@@ -3523,7 +3521,7 @@ const Game={
       return true;
     }
     if(chosenTitle!==null&&!names.includes(chosenTitle))return;
-    applyPatch({'protagonist.rank':target===TOP_PEER?chosenTitle:target,rankPush:true},null,chosenTitle);
+    applyPatch({'protagonist.rank':target===TOP_PEER?'皇后':target,rankPush:true},null,chosenTitle,true);
     const after=String(state.protagonist.rank||'');
     if(rankScoreOf(after)<=rankScoreOf(before)){toast(rankBlockText(rankLadder(state))||'晋位未准');return}
     syncActionState();UI.updateStatusbar();
