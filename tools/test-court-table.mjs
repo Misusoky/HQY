@@ -18,7 +18,7 @@ function fixture(){
 
 test('检查重名、保留位号、非法人数和预留主控后的席位',()=>{
   const {run}=fixture();
-  for(const value of ["{names:['采女','采女'],cap:1}","{names:['皇帝'],cap:1}","{names:['嫔'],cap:1}","{names:['云'],cap:1.2}","{names:['云'],cap:-1}"]){
+  for(const value of ["{names:['采女','采女'],cap:1}","{names:['皇帝'],cap:1}","{names:['官女子'],cap:1}","{names:['云'],cap:1.2}","{names:['云'],cap:-1}"]){
     assert.throws(()=>run(`validateCourtTable({...defaultCourtTable(),正九品:${value}})`));
   }
   run("const table=defaultCourtTable();for(const t of Object.keys(WL_LOW_RANKS))table[RANK_GRADE[t]].cap=0;table.正七品.cap=5");
@@ -154,4 +154,43 @@ test('并列位号弹出后席位被占，不能凭旧列表越过人数限制',
     state.npcs.陆昭仪={rank:'从三品昭仪',health:'康健'};Game.chooseTopTitle(1);`);
   assert.equal(run('state.protagonist.rank'),'正四品贵嫔');
   assert.equal(run('state.courtRankChoice'),undefined);
+});
+
+test('开局表单可重排原位号，九嫔、四妃和「妃」均可挪，仍检查全表重名与保留头衔',()=>{
+  const {run}=fixture();
+  run(`const table=defaultCourtTable();
+    const old=table.从一品.names;
+    table.从一品.names=['淑妃','德妃','贤妃','妃'];
+    table.从二品.names=['良妃'];
+    table.正三品.names=old;
+    [table.从三品.names,table.正四品.names]=[table.正四品.names,table.从三品.names];
+    $('#courtCustom').checked=true;
+    $('#courtRows').children=COURT_GRADES.map(g=>({querySelectorAll:()=>[
+      {value:table[g].names.join('、')},{value:String(table[g].cap)}]}));`);
+  assert.equal(run("Game.readCourt().从一品.names.join('、')"),'淑妃、德妃、贤妃、妃');
+  assert.equal(run("Game.readCourt().正三品.names[0]"),'皇贵妃');
+  assert.equal(run("openingRankChoices(Game.readCourt()).find(x=>x.grade==='正四品').label"),'昭仪');
+  assert.throws(()=>run("table.从二品.names=['妃'];Game.readCourt()"),/重复/);
+  assert.throws(()=>run("table.正一品.names=['元妃'];table.从二品.names=['皇后'];Game.readCourt()"),/保留/);
+  assert.throws(()=>run("table.从二品.names=['官女子'];Game.readCourt()"),/保留/);
+});
+
+test('互换的默认位号不干扰前端晋位、名额俸禄、称呼和存档',()=>{
+  const run=topFixture(['皇后','元妃'],2);
+  run(`state.protagonist.rank='从二品贤妃';
+    const t=state.courtTable;
+    [t.从一品.names,t.正二品.names]=[t.正二品.names,t.从一品.names];
+    t.正二品.names.push('婕妤');
+    state.rankProg.merit=0;validateCourtTable(t);`);
+  assert.equal(run("courtPatchRank(state,'贵妃')"),'皇贵妃');
+  assert.equal(run("courtPatchRank(state,'从一品贵妃')"),'皇贵妃');
+  assert.equal(run("courtPatchRank(state,'正二品贵妃')"),'');
+  assert.equal(run("Game.seekPromotion();Game._topPick.names.join('、')"),'皇贵妃、婕妤');
+  assert.equal(run("Game.chooseTopTitle(0);state.protagonist.rank"),'正二品贵妃');
+  assert.equal(run("courtLabel(state.protagonist.rank)"),'正二品皇贵妃');
+  assert.equal(run("sceneAddress('皇帝').title"),'宁皇贵妃');
+  assert.equal(run("monthlySalaryFor(state.protagonist.rank)"),run("monthlySalaryFor('正二品贵妃')"));
+  assert.equal(run("courtCount(state,'正二品')"),1);
+  assert.equal(run("applyPatch({'protagonist.rank':'正二品皇贵妃'});state.protagonist.rank"),'正二品贵妃');
+  assert.equal(run("state=readSave(JSON.parse(JSON.stringify({format:'hqy-court-2',courtSave:{state}}))).state;courtLabel(state.protagonist.rank)"),'正二品皇贵妃');
 });

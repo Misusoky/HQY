@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=278">
+<link rel="stylesheet" href="css/game.css?v=279">
 <link rel="stylesheet" href="css/panel-guides.css?v=277">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -69,7 +69,7 @@
       <div class="cr-note" id="courtRank"></div>
       <div id="courtFields" hidden>
         <button class="minibtn" onclick="Game.resetCourt()">恢复默认</button>
-        <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，同品异称共用名额。正一品填 1 至 99，其他品级填 0 至 99，官女子不限。初封用首名；晋位时若该品有并列位号，可任选一名。</p>
+        <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，同品异称共用名额，默认位号也可以换到别的品级，同一张表内不可重名。正一品填 1 至 99，其他品级填 0 至 99，官女子不限。初封用首名；晋位时若该品有并列位号，可任选一名。</p>
         <p>开局中宫占正一品一席，有「皇后」用皇后，否则用首名。想与中宫并列，请填至少两席并另设位号。晋至正一品时，只有中宫空缺才可选「皇后」。其他位号沿用从一品份例和宫人编制，不自动掌权。</p>
         <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线及命途条件沿用原品级，设为 0 会影响达成。</p>
         <button class="minibtn" onclick="Game.courtRows(defaultCourtTable())">重填初始值</button>
@@ -647,7 +647,7 @@
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=266"></script>
-<script src="js/rules.js?v=278"></script>
+<script src="js/rules.js?v=279"></script>
 <script src="js/wardrobe.js?v=239"></script>
 <script src="js/storage.js?v=268"></script>
 <script src="js/sfx.js?v=216"></script>
@@ -676,7 +676,7 @@
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=273"></script>
+<script src="js/game.js?v=279"></script>
 <script src="js/panel-guides.js?v=277"></script>
 <script src="js/courtyard-planting.js?v=273"></script>
 </body>
