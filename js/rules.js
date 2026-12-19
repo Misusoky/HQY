@@ -1447,7 +1447,7 @@ function validateCourtTable(table){
     for(const name of names){
       if(typeof name!=='string'||!/^\p{Script=Han}{1,6}$/u.test(name))throw Error(grade+'每个名称须为 1 至 6 个汉字，分隔符前后不可空缺');
       if(seen.has(name))throw Error(grade+'「'+name+'」重复');
-      if((RANK_GRADE[name]&&RANK_GRADE[name]!==grade)||CHAMBER_BLOCK.test(name)||/皇帝|陛下|皇上|天子|圣上|皇太后|太子|娘娘|小主|中宫|宁妃|官女子|[正从][一二三四五六七八九]品/.test(name)||
+      if((name==='皇后'&&grade!=='正一品')||CHAMBER_BLOCK.test(name)||/皇帝|陛下|皇上|天子|圣上|皇太后|太子|娘娘|小主|中宫|宁妃|官女子|[正从][一二三四五六七八九]品/.test(name)||
         (/皇后/.test(name)&&name!=='皇后'))throw Error(grade+'「'+name+'」与保留头衔冲突');
       seen.add(name);
     }
@@ -1469,6 +1469,17 @@ function courtLabel(rank,id='',s=state){
 }
 function courtAliasGrade(s,rank){
   return s.courtTable&&COURT_GRADES.find(grade=>s.courtTable[grade].names.includes(rankWithoutGrade(rank)));
+}
+// 剧情回写使用本档的对外位号，前端册命使用内部位号。两者同名时也不能混用。
+function courtPatchRank(s,value){
+  const raw=String(value||'').trim(),label=rankWithoutGrade(raw);
+  if(!s?.courtTable)return rankTitleOf(raw);
+  if(label==='官女子')return /^(?:从九品\s*)?官女子$/.test(raw)?'官女子':'';
+  const grade=courtAliasGrade(s,label);
+  const explicit=raw.match(/^(?:正|从)[一二三四五六七八九]品/)?.[0];
+  const trailing=raw.match(/（((?:正|从)[一二三四五六七八九]品)）$/)?.[1];
+  if(!grade||(explicit&&explicit!==grade)||(trailing&&trailing!==grade))return '';
+  return RANK_ORDER.find(title=>RANK_GRADE[title]===grade)||'';
 }
 function courtCount(s,grade){
   const same=rank=>RANK_GRADE[rankTitleOf(rank)]===grade;
@@ -1841,7 +1852,7 @@ function consortTitleOf(name,rank,epithet='',s=state,id=''){
   if(t==='皇后')return label; // 中宫的正式称谓固定
   const prefix=String(epithet||'').trim()||(rankWithoutGrade(rank)===HEQIN_TITLE?HEQIN_EPITHET:'');
   if(prefix)return prefix+label;
-  if(t==='皇贵妃')return label; // 无独立封号的副后不冠姓
+  if(t==='皇贵妃'&&label==='皇贵妃')return label; // 改成普通位号时按一般称呼冠姓
   return (consortSurname(name)||'')+label;
 }
 function addressBrief(s){
@@ -1850,7 +1861,7 @@ function addressBrief(s){
   const title=consortTitleOf(p.name,rank,epithet,s)||String(p.name||'主控');
   const roster=s.courtTable?'【本档位号】人物索引仅用于写账，正文一律使用现称，不得自行赐号或升降。'+Object.keys(s.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id])).map(id=>id+'称'+npcLifeName(id,s)).join('；')+'。':'';
   const low=courtThreshold('贵人',s),upper=courtThreshold('嫔',s);
-  return courtTopNote(s)+roster+'【称呼·硬规则】主控位份「'+(courtLabel(rank,'',s)||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（'+low+'及以下称小主，'+upper+'及以上称娘娘；禁称「姑娘」，'+low+'及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；'+upper+'及以上对下本宫、对上臣妾，'+low+'及以下对上嫔妾、对下我。'+(high?'':'本档位份在'+upper+'以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
+  return courtTopNote(s)+roster+'【称呼·硬规则】主控位份「'+(courtLabel(rank,'',s)||'未定')+'」'+(epithet?'，独立封号「'+epithet+'」；升降位不改封号，不得拿姓替代':'')+'，当前正式称谓「'+title+'」（旧称仅用于明确回忆），宫人当面称「'+consortHonorific(rank)+'」（正五品（'+low+'）及以下称小主，从四品（'+upper+'）及以上称娘娘；禁称「姑娘」，正五品（'+low+'）及以下禁称「娘娘」）。主控对帝、太后、皇后及位份高于己者自称「'+consortSelfUp(rank)+'」，对平级、位份低于己者与宫人自称「'+consortSelfPeer(rank)+'」；同一场不改口，不混用我／嫔妾／臣妾。帝自称朕，众人当面称陛下；太后自称哀家；宫女奴婢、太监奴才、嬷嬷老奴、太医臣；从四品（'+upper+'）及以上对下本宫、对上臣妾，正五品（'+low+'）及以下对上嫔妾、对下我。'+(high?'':'本档位份在从四品（'+upper+'）以下，主控不得自称臣妾或本宫，宫人不得称她娘娘。');
 }
 function sceneAddress(who){ // 本场对话双方的确切称呼
   if(!state||!state.protagonist)return null;
