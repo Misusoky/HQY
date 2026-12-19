@@ -1,0 +1,19 @@
+/* 全身与梳妆从同一原稿按屏幕像素取景，花纹留在人物背后。 */
+.fit-stage canvas{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
+.fit-stage canvas[hidden]{display:none}
+#fitItems.fit-looks{grid-auto-columns:clamp(146px,45%,202px)}
+#fitItems.fit-looks button{grid-template-columns:minmax(0,1fr) minmax(68px,auto);grid-template-rows:1fr 1fr;gap:2px 4px;padding:6px;font-size:14px}
+#fitItems.fit-looks button>span:nth-child(2){align-self:end;white-space:nowrap}
+#fitItems.fit-looks small{align-self:start;color:var(--ink-soft)}
+#fitItems.fit-looks [aria-pressed=true] small{color:var(--cinnabar)}
+.fit-head-swatch{
+  display:grid;place-items:center;grid-row:1/3;position:relative;justify-self:center;overflow:hidden;
+  width:min(100%,clamp(68px,10dvh - 14px,84px));aspect-ratio:1;border-radius:50%;background:#ecdbc7;color:#6e4637;font-size:12px
+}
+.fit-head-swatch canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#fitItems.fit-looks #fitAsk{grid-template-columns:1fr;background:var(--gauze-wash);color:var(--emphasis)}
+#fitAsk span{align-self:end}
+#fitItems #fitAsk small{overflow-wrap:anywhere;line-height:1.3}
+@media(max-height:480px){
+  #fitItems.fit-looks{grid-auto-columns:auto}
+}
