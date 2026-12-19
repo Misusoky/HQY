@@ -18,6 +18,7 @@
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=238">
 <link rel="stylesheet" href="css/poetry-meet.css?v=238">
+<link rel="stylesheet" href="css/trial-survey.css?v=240">
 <link rel="stylesheet" href="css/studio-practice.css?v=181">
 <style>#screen-start .start-menu>.btn{margin:0}</style>
 </head>
@@ -557,7 +558,32 @@
 <script src="js/rules.js?v=238"></script>
 <script src="js/storage.js?v=235"></script>
 <script src="js/sfx.js?v=215"></script>
-<script src="js/trial.js?v=239"></script>
+
+<dialog id="trialSurveyDialog" class="rules-dialog" aria-labelledby="trialSurveyTitle">
+  <header class="trial-survey-head">
+    <h2 id="trialSurveyTitle">试玩问卷</h2>
+    <button type="button" class="trial-survey-close" aria-label="关闭问卷" onclick="Trial.surveyClose()">×</button>
+  </header>
+  <form id="trialSurveyForm" onsubmit="Trial.surveySubmit(event)">
+    <fieldset>
+      <legend>1. 总的来说你会愿意继续玩《红墙引》吗？</legend>
+      <div class="trial-survey-stars">
+        <label><input required type="radio" name="stars" value="1" aria-label="1 星"><span aria-hidden="true">1★</span></label>
+        <label><input required type="radio" name="stars" value="2" aria-label="2 星"><span aria-hidden="true">2★</span></label>
+        <label><input required type="radio" name="stars" value="3" aria-label="3 星"><span aria-hidden="true">3★</span></label>
+        <label><input required type="radio" name="stars" value="4" aria-label="4 星"><span aria-hidden="true">4★</span></label>
+        <label><input required type="radio" name="stars" value="5" aria-label="5 星"><span aria-hidden="true">5★</span></label>
+      </div>
+    </fieldset>
+    <label class="trial-survey-question" for="trialSurveyImprove">2. 你觉得红墙引目前最需要改进的地方是什么？</label>
+    <textarea id="trialSurveyImprove" name="improve" required maxlength="1200" rows="3" placeholder="没有可填「无」"></textarea>
+    <label class="trial-survey-question" for="trialSurveyWish">3. 有没有想许愿的功能？（选填）</label>
+    <textarea id="trialSurveyWish" name="wish" maxlength="1200" rows="2"></textarea>
+    <button type="submit" class="btn btn-primary">提交问卷</button>
+  </form>
+</dialog>
+
+<script src="js/trial.js?v=240"></script>
 <script src="js/model.js?v=238"></script>
 <script src="js/ui.js?v=239"></script>
 <script src="js/embroidery.js?v=93"></script>
