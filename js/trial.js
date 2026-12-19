@@ -3,7 +3,7 @@ const Trial=(()=>{
   const root=new URL('./api/trial/',location.href);
   const pref='hqy_trial_selected';
   const preferenceKey='hqy_ink_priority';
-  let snapshot=null, pending=false, latest=0, picked=false, preference=null, changing=false, fallbackNotified=false;
+  let snapshot=null, pending=false, latest=0, picked=false, preference=null, changing=false, fallbackNotified=false, surveyBusy=false;
   const selected=()=>{try{return picked||localStorage.getItem(pref)==='1'}catch{return picked}};
   const select=on=>{picked=!!on;try{if(on)localStorage.setItem(pref,'1');else localStorage.removeItem(pref)}catch{}};
   // A network failure must not silently switch an existing player to a paid personal key.
@@ -59,19 +59,50 @@ const Trial=(()=>{
       if(snapshot.poolExhausted)return '本轮共享笔墨已用完。';
       return snapshot.eligible?'从首页开新档或继续进度时，自动领取笔墨。':'本轮笔墨暂不可领取，可使用自己的接口。';
     }
-    if(!Number.isInteger(snapshot.ink)||!Number.isInteger(snapshot.inkLimit))return '暂时无法读取笔墨，请重试。';
-    return '剩余笔墨：'+snapshot.ink+' / '+snapshot.inkLimit+
+    if(!Number.isInteger(snapshot.ink))return '暂时无法读取笔墨，请重试。';
+    return '剩余笔墨：'+snapshot.ink+
       (snapshot.poolExhausted?'（本轮共享笔墨已用完）':'');
   }
   function refillText(){
     if(!snapshot?.available)return '在这里查看剩余笔墨。';
-    if(snapshot.nextRefillAt)return '每天零点（北京时间）补到 1,000 笔墨，不累积。';
+    if(snapshot.nextRefillAt)return '每天零点（北京时间）不足 1,000 时补足，已有更多则保留。';
     if(snapshot.replenishes&&!snapshot.poolExhausted)return '今天是本轮最后一次补充。';
     return '本轮不再补充笔墨。';
+  }
+  const turn=()=>typeof state==='undefined'?0:Number(state?.turn)||0;
+  const surveyReady=()=>turn()>=4&&!!snapshot?.available&&!snapshot.surveyAnswered
+    && !snapshot.poolExhausted&&!!snapshot.replenishes&&(snapshot.active||snapshot.eligible);
+  function surveyOpen(){
+    if(!surveyReady())return;
+    const form=document.getElementById('trialSurveyForm');
+    if(form){form.hidden=false;document.getElementById('trialSurveyOpen').hidden=true;form.querySelector('input')?.focus()}
+  }
+  async function surveySubmit(event){
+    event.preventDefault();
+    if(surveyBusy||!surveyReady())return;
+    const form=event.currentTarget, data=new FormData(form), b=form.querySelector('button[type="submit"]');
+    const improve=String(data.get('improve')||'').trim();
+    if(!improve){form.elements.improve.focus();toast('请填写第二题；没有的话可以填「无」。');return}
+    surveyBusy=true;b.disabled=true;
+    try{
+      if(!snapshot.active)await claim();
+      const res=await request('survey',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({turn:turn(),stars:Number(data.get('stars')),improve,wish:String(data.get('wish')||'').trim()})});
+      if(!res.ok||!res.data.submitted)throw Error(res.data.message||'暂时交不了问卷。');
+      if(snapshot)snapshot={...snapshot,surveyAnswered:true};
+      paint();form.reset();void refresh();
+      toast(res.data.reward?'问卷已提交，获赠 1,000 笔墨。':'这份问卷已经提交过了。');
+    }catch(e){toast(e.name==='AbortError'?'提交超时，请再试一次。':e.message||'暂时交不了问卷。')}
+    finally{surveyBusy=false;b.disabled=false}
   }
   function paint() {
     const d=document.getElementById('trialQuotaText');if(d)d.textContent=copy();
     const hint=document.getElementById('trialRefillText');if(hint)hint.textContent=refillText();
+    const ready=surveyReady(), box=document.getElementById('trialSurveyBox'), done=document.getElementById('trialSurveyDone');
+    if(box)box.hidden=!ready;
+    if(done)done.hidden=!snapshot?.surveyAnswered;
+    const dot=document.getElementById('trialSurveyDot');
+    if(dot)dot.hidden=!ready;
   }
   async function request(action,opts={}){
     const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),5000);
@@ -110,10 +141,27 @@ const Trial=(()=>{
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
   return {start,enter,active,usesInk,claim,refresh,priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
-    pane:()=>`<div class="sec"><div class="sec-cap">笔墨</div>
+    surveyOpen,surveySubmit,surveyReady,
+    pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
+    <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
+    <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。同一个试玩凭证只能提交一次问卷、领取一次奖励，用完也可以用自己的接口继续原档。</p>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
-    <div class="sheet-note">笔墨用完后，原档还在，也可到「API设置」用自己的接口继续。</div></div>`};
+    <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
+      <button type="button" id="trialSurveyOpen" class="btn btn-line" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button>
+      <form id="trialSurveyForm" hidden onsubmit="Trial.surveySubmit(event)">
+        <fieldset><legend>1. 总的来说你会愿意继续玩《红墙引》吗？</legend>
+          <div style="display:flex;flex-wrap:wrap;gap:.45em">${[1,2,3,4,5].map(n=>`<label><input required type="radio" name="stars" value="${n}">${n}★</label>`).join('')}</div>
+        </fieldset>
+        <p><label for="trialSurveyImprove">2. 你觉得红墙引目前最需要改进的地方是什么？</label>
+          <textarea id="trialSurveyImprove" name="improve" required maxlength="1200" rows="3" placeholder="没有可填「无」" style="width:100%;box-sizing:border-box"></textarea></p>
+        <p><label for="trialSurveyWish">3. 有没有想许愿的功能？（选填）</label>
+          <textarea id="trialSurveyWish" name="wish" maxlength="1200" rows="2" style="width:100%;box-sizing:border-box"></textarea></p>
+        <p class="sheet-note">只收集这三项回答，请勿填写个人信息或接口密钥。</p>
+        <button type="submit" class="btn btn-primary">提交问卷</button>
+      </form>
+    </section>
+    <p id="trialSurveyDone" class="sheet-note" ${snapshot?.surveyAnswered?'':'hidden'}>问卷已提交，多谢。</p></div>`}};
 })();
 function hasStoryApi(){return (typeof Trial!=='undefined'&&Trial.active())||!!loadSettings().apiKey}

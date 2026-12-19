@@ -98,7 +98,7 @@ test('normal screen grants once, shows ink, preserves saves and never takes a pe
   await Promise.all([runInContext("Trial.enter('continue')",ctx),runInContext("Trial.enter('continue')",ctx)]);
   assert.equal(starts,1);assert.equal(kept,1);
   await runInContext('Trial.refresh()',ctx);
-  assert.match(q.textContent,/剩余笔墨：632 \/ 1000/);
+  assert.match(q.textContent,/剩余笔墨：632/);
   assert.doesNotMatch(runInContext('Trial.pane()',ctx),/切版前备份|当前档|自动档/);
   assert.equal(local.get('hqy_before_standard_v1'),'old-backup');
   assert.equal(local.get('sgd_current'),current);
@@ -322,4 +322,55 @@ test('normal chat reaches the model after a single DB round trip; expired and un
  assert.match((await expired.json()).message,/没有可用的笔墨资格/);
  assert.equal(upstream,1);
  assert.equal(f.db.prepare('select count(*) n from trial_calls').get().n,1);
+});
+
+const answers={turn:4,stars:5,improve:'无',wish:'御花园多一些偶遇'};
+const remaining=async(f,key)=>(await (await f.request('status',{key})).json()).remaining;
+test('survey validates all three fields and rejects a submission before four xun',async()=>{
+ const f=fixture(),key=await f.claim();
+ for(const changes of [{turn:3},{stars:0},{stars:6},{improve:'  '},{wish:'a'.repeat(1201)}])
+   assert.equal((await f.request('survey',{key,data:{...answers,...changes}})).status,400);
+ assert.equal((await f.request('survey',{data:answers})).status,429);
+ assert.equal((await f.request('survey',{key,from:'https://example.com',data:answers})).status,403);
+ assert.equal(f.db.prepare('SELECT count(*) n FROM trial_surveys').get().n,0);
+});
+test('two submissions store one form and reward only once, including a lost-response retry',async()=>{
+ const f=fixture(),key=await f.claim();
+ assert.equal(await remaining(f,key),1_000_000);
+ const rows=await Promise.all([f.request('survey',{key,data:answers}),f.request('survey',{key,data:{...answers,wish:''}})]);
+ assert.deepEqual((await Promise.all(rows.map(r=>r.json()))).map(r=>r.reward).sort((a,b)=>a-b),[0,1000]);
+ assert.equal(await remaining(f,key),2_000_000);
+ const status=await (await f.request('status',{key})).json();
+ assert.equal(status.surveyAnswered,true);assert.equal(status.ink,2000);
+ assert.doesNotMatch(JSON.stringify(status),/御花园/);
+ assert.equal((await f.request('survey',{key})).status,403);
+});
+test('reward carries across midnight and later days only refill to the floor',async()=>{
+ const f=fixture(),key=await f.claim(), pass=f.db.prepare('SELECT id FROM trial_passes').get().id;
+ const add=(id,cost)=>f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run(id,pass,cost,f.now());
+ add('before',400_000);
+ assert.equal(await remaining(f,key),600_000);
+ assert.equal((await (await f.request('survey',{key,data:answers})).json()).reward,1000);
+ assert.equal(await remaining(f,key),1_600_000);
+ add('d0',300_000);
+ f.setTime('2026-12-19T00:00:00+08:00');
+ assert.equal(await remaining(f,key),1_300_000);
+ add('d1',100_000);
+ f.setTime('2026-12-20T00:00:00+08:00');
+ assert.equal(await remaining(f,key),1_200_000);
+ add('d2',900_000);
+ assert.equal(await remaining(f,key),300_000);
+ f.setTime('2026-12-21T00:00:00+08:00');
+ assert.equal(await remaining(f,key),1_000_000);
+});
+test('bonus can pay for calls after daily allowance is spent, without widening the shared budget',async()=>{
+ const f=fixture(),key=await f.claim(), pass=f.db.prepare('SELECT id FROM trial_passes').get().id;
+ f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run('initial',pass,999_999,f.now());
+ assert.equal((await f.request('chat',{key,data})).status,429);
+ await f.request('survey',{key,data:answers});
+ assert.equal((await f.request('chat',{key,data})).status,200);
+ f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('other',f.now(),f.now()+1);
+ f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run('shared', 'other',49_000_000,f.now());
+ assert.equal(await remaining(f,key),0);
+ assert.equal((await f.request('chat',{key,data})).status,429);
 });

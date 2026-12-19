@@ -1865,7 +1865,7 @@ const UI={
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
     (this._paneSel=this._paneSel||{})[key]=act;
-    return `<div class="sheet-split" data-split="${escAttr(key)}"><div class="sheet-snav sliding-snav" style="--selection:${panes.findIndex(p=>p.k===act)}">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${escAttr(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${escAttr(p.k)}">${p.html}</div>`).join('')}</div></div>`;
+    return `<div class="sheet-split" data-split="${escAttr(key)}"><div class="sheet-snav sliding-snav" style="--selection:${panes.findIndex(p=>p.k===act)}">${panes.map(p=>`<button class="${p.k===act?'on':''}" data-pane="${escAttr(p.k)}" onclick="UI.paneTo(this)">${esc(p.k)}${p.inkDot?`<span id="trialSurveyDot" aria-label="有新问卷" style="color:#a93a32;margin-left:.3em" ${Trial.surveyReady()?'':'hidden'}>●</span>`:''}${p.n!=null?`<span class="snav-n">${esc(p.n)}</span>`:''}</button>`).join('')}</div><div class="sheet-spane">${panes.map(p=>`<div class="sheet-pane${p.k===act?' on':''}" data-pane="${escAttr(p.k)}">${p.html}</div>`).join('')}</div></div>`;
   },
   paneTo(btn){ // 点左栏子菜单：右侧切换对应内容（不整页重渲染）
     const wrap=btn.closest('.sheet-split');if(!wrap)return;
@@ -3035,7 +3035,7 @@ const UI={
   },
   sheetSettings(){
     return this.splitPanes('settings',[
-      ...(typeof Trial==='undefined'?[]:[{k:'笔墨',html:Trial.pane()}]),
+      ...(typeof Trial==='undefined'?[]:[{k:'笔墨',html:Trial.pane(),inkDot:true}]),
       {k:'存档',html:this.paneSaves()},
       {k:'通用',html:this.paneGeneral()},
       {k:'API设置',html:this.paneApi()},
