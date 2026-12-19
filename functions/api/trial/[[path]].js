@@ -19,7 +19,12 @@ const balanceSql = `SELECT
 const balanceBindings = (id,today) => [id,today,LIMIT+SURVEY_REWARD,id,id];
 const personalBalance = row => Math.max(0,LIMIT-row.daily,row.carried);
 const cleanAnswer = value => typeof value==='string'?value.trim():'';
-const SLOTS = 100;
+// Burst protection is independent from lifetime admissions; old passes never fill it.
+const GRANT_BURST = 120, GRANT_WINDOW = 60_000;
+const MAX_EMERGENCY_SNAPSHOT = 100; // shape of the historical snapshot, not an admission cap
+const recentGrantsSql = `(SELECT COUNT(*) FROM
+  (SELECT created_at FROM trial_passes ORDER BY rowid DESC LIMIT ${GRANT_BURST})
+  WHERE created_at > ?)`;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
 // DeepSeek CN Flash list price: weekends and statutory holidays are off-peak.
@@ -67,7 +72,7 @@ function emergencyPasses(env,now){
   if(cachedEmergency?.packed===packed)return cachedEmergency.ids;
   try {
     const bytes=atob(packed);
-    if(!bytes.length||bytes.length%32||bytes.length>32*SLOTS)return null;
+    if(!bytes.length||bytes.length%32||bytes.length>32*MAX_EMERGENCY_SNAPSHOT)return null;
     const ids=new Set();
     for(let i=0;i<bytes.length;i+=32){
       ids.add(Array.from(bytes.slice(i,i+32),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(''));
@@ -136,25 +141,24 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const newGrantConfigured=paused&&typeof env.TRIAL_EMERGENCY_SIGN_KEY==='string'&&/^[a-f0-9]{64}$/.test(env.TRIAL_EMERGENCY_SIGN_KEY);
     const emergencyActive=paused&&(cachedPasses.has(id)||
       (proof&&newGrantConfigured&&await crypto.subtle.verify('HMAC',await emergencyKey(env),hexBytes(proof),proofData(token))));
-    const mayClaim=newGrantConfigured&&cachedPasses.size<SLOTS;
+    const mayClaim=newGrantConfigured;
     const pausedEntry=()=>inkUnavailable('暂缓领取新的试玩笔墨。已领过的玩家可以照常使用。');
     const bill=async (...args)=>{ if(!paused)await recordBilling(db,...args); };
     if (action==='status' && request.method==='GET') {
       if(paused)return json({available:true,active:!!emergencyActive,eligible:!emergencyActive&&mayClaim,accountingPaused:true,
         budget:null,remaining:null,ink:null,inkLimit:null,surveyAnswered:false,poolExhausted:false,
-        replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,emergencyHeaders);
+        replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,{...emergencyHeaders,'x-hqy-trial-admission':'open-v1'});
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
-      const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
       const remaining=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
       if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
       const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
       const replenishes=now<REFILL_END;
-      return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
+      return json({available:true,active,eligible:!active&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -162,19 +166,19 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       if(paused){
         if(emergencyActive)return json({active:true},200,emergencyHeaders);
         if(!mayClaim)return pausedEntry();
-        // Only first-time enrollment touches D1. Keep the existing seat cap and create
+        // Only first-time enrollment touches D1. Create
         // the regular pass now so the same cookie still works after emergency mode.
         const newToken=(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
         const signed=hexString(await crypto.subtle.sign('HMAC',await emergencyKey(env),proofData(newToken)));
         let inserted;
         try {
           inserted=await db.prepare(`INSERT INTO trial_passes(id,created_at,expires_at)
-            SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ?
-            RETURNING id`).bind(await digest(newToken),now,now+30*DAY,SLOTS).first();
+            SELECT ?,?,? WHERE ${recentGrantsSql} < ?
+            RETURNING id`).bind(await digest(newToken),now,now+30*DAY,now-GRANT_WINDOW,GRANT_BURST).first();
         } catch {
-          return error('试玩的新名额暂时领不了，请稍后再试。',503);
+          return error('暂时领不到试玩，请稍后再试。',503);
         }
-        if(!inserted)return error('本轮试玩名额已满。',429);
+        if(!inserted)return error('刚才进入试玩的人比较多，请过一分钟再试。',429);
         const res=json({active:true},200,emergencyHeaders);
         res.headers.append('set-cookie',COOKIE+'='+newToken+cookieAttrs+'; Max-Age=2592000');
         res.headers.append('set-cookie',EMERGENCY_COOKIE+'='+signed+cookieAttrs+'; Max-Age='+Math.ceil((EMERGENCY_END-now)/1000));
@@ -187,10 +191,10 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const token=raw.replaceAll('-','');
       const expires=now+30*DAY;
       const row=await db.prepare(`INSERT INTO trial_passes(id,created_at,expires_at)
-        SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ?
+        SELECT ?,?,? WHERE ${recentGrantsSql} < ?
           AND ${poolTotalSql} < ?
-        RETURNING id`).bind(await digest(token),now,expires,SLOTS,TOTAL).first();
-      if (!row) return error('本轮共享笔墨或名额已用完。也可在设置里使用自己的接口。',429);
+        RETURNING id`).bind(await digest(token),now,expires,now-GRANT_WINDOW,GRANT_BURST,TOTAL).first();
+      if (!row) return error('暂时领不到试玩笔墨，请稍后再试。也可在设置里使用自己的接口。',429);
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
     }
     if (action==='survey') {

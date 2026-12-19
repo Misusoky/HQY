@@ -61,10 +61,10 @@ test('cookie resumes the same quota and key never leaves the server',async()=>{
  const quota=await (await f.request('status',{key})).json();
  assert.equal(quota.budget,1_000_000);assert.equal(quota.remaining,999_916);assert.equal(quota.ink,999);
 });
-test('concurrent claims stop at 100 and per-day reservations are atomic',async()=>{
+test('concurrent signup bursts are bounded and per-day reservations are atomic',async()=>{
  const f=fixture();
- const results=await Promise.all(Array.from({length:110},()=>f.request('start',{data:{}})));
- assert.equal(results.filter(r=>r.status===200).length,100);
+ const results=await Promise.all(Array.from({length:130},()=>f.request('start',{data:{}})));
+ assert.equal(results.filter(r=>r.status===200).length,120);
  const key=results.find(r=>r.ok).headers.get('set-cookie').split(';')[0];
  let count=0;
  const out=async()=>{count++;return new Response(null,{status:502})};
@@ -497,7 +497,7 @@ test('temporary trial works without touching D1 for an existing pass and auto-ex
  assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,before+1);
 });
 
-test('new emergency entry keeps the 100-seat cap and authenticates its free chat without D1',async()=>{
+test('new emergency entry authenticates its free chat without D1 and has no lifetime seat cap',async()=>{
  const f=fixture(),old=await f.claim();
  const id=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(old.split('=')[1])));
  f.env.TRIAL_EMERGENCY_PASSES=id.toString('base64');
@@ -515,10 +515,22 @@ test('new emergency entry keeps the 100-seat cap and authenticates its free chat
  assert.equal((await f.request('chat',{key:cookies.join('; '),data})).status,200);
  assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,0);
  f.env.TRIAL_DB=db;
- for(let i=3;i<99;i++)f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('mock-'+i,0,0);
+ for(let i=3;i<120;i++)f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('mock-'+i,0,0);
  const final=await Promise.all([f.request('start',{data:{}}),f.request('start',{data:{}})]);
- assert.deepEqual(final.map(r=>r.status).sort(),[200,429]);
- assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_passes').get().c,100);
+ assert.deepEqual(final.map(r=>r.status),[200,200]);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_passes').get().c,122);
  f.setTime('2026-12-20T08:15:00+08:00');
  assert.equal((await (await f.request('status',{key:cookies[0]})).json()).active,true);
+});
+
+test('normal trial admits beyond 100 historical passes; burst protection is temporary',async()=>{
+ const f=fixture();
+ for(let i=0;i<150;i++)f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('old-'+i,0,0);
+ assert.equal((await (await f.request('status')).json()).eligible,true);
+ for(let i=0;i<119;i++)f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('recent-'+i,f.now(),0);
+ const outcomes=await Promise.all([f.request('start',{data:{}}),f.request('start',{data:{}})]);
+ assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,429]);
+ f.setTime(new Date(f.now()+60_001).toISOString());
+ assert.equal((await f.request('start',{data:{}})).status,200);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_passes').get().c,271);
 });
