@@ -380,10 +380,7 @@ const UI={
       if(!cooks.length)return '暂无宫女可代做';
       return (cooks.some(c=>c.specialist)?'有擅长膳食的宫女 · ':'')+(kitchenDelegatedThisTurn()?'本旬已代做':'本旬可代做一次');
     }
-    if(job==='贴身'){
-      const dress=assigned.length&&typeof Fitting!=='undefined'&&Fitting.dressingEnabled?'可梳妆 · ':'';
-      return dress+(assigned.some(r=>servantDutyQualified(r,job))?'可托递私信':'托递私信需贴身侍女忠诚达 '+SERVANT_BOND.privateMail);
-    }
+    if(job==='贴身')return assigned.some(r=>servantDutyQualified(r,job))?'可托递私信':'托递私信需贴身侍女忠诚达 '+SERVANT_BOND.privateMail;
     return '';
   },
   sheetDutyCouncil(openJob){
@@ -492,12 +489,9 @@ const UI={
   },
   gongFestivalHtml(fest){
     const serial=xunSerial(state.time),attended=state.lastFestSerial===serial,detained=courtDetained(state);
-    const look=typeof Wardrobe!=='undefined'?Wardrobe.feastLook(state,fest):null;
     return `<section class="sec"><h2 class="sec-cap focus-section-title">${esc(fest.name)}</h2>
       <div class="itemrow"><span>${esc(fest.scale)}</span><span class="cnt">${attended?'已赴宴':detained?'禁足中':'赴宴 · 忌惮 +'+paceDelta(1)}</span></div>
-      ${!attended&&!detained&&look?`<p class="sheet-note">赴宴宜穿${esc(look.allowed.join('或'))}。以全身装或上装的风格为准。衣着合宜，散席时额外加 1 点忌惮。${look.fits?'眼下这身合宜。':'可先回住处梳妆，不换也能赴宴。'}</p>`:''}
       ${attended||detained?'':`<div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.attendFestival(${serial})">赴宴</button></div>`}
-      ${attended&&phase==='FOCUS_SELECT'&&!sceneCtx&&typeof Wardrobe!=='undefined'&&Wardrobe.feastLookPending(state,serial)?`<button class="itemrow" onclick="Game.finishAttendedFeast(${serial})">已入席 · 散席结算</button>`:''}
     </section>`;
   },
   sheetGongwu(){
@@ -1812,7 +1806,6 @@ const UI={
     else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse(param);
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
     else if(name==='内务府案卷')B.innerHTML=this.sheetOfficeDocket();
-    else if(name==='司衣坊'&&typeof Wardrobe!=='undefined')B.innerHTML=Wardrobe.getView();
     else if(name==='核查宫务')B.innerHTML=this.sheetOfficeAudit(param);
     else if(name==='拜访太医')B.innerHTML='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回太医院</button>'+this.sheetVisit('医');
     else if(name==='个人脉案')B.innerHTML=this.sheetHospitalRecords();
@@ -2250,7 +2243,7 @@ const UI={
   },
   itemPickerCategory(name,key,entries){
     const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
-    const rows=entries.map(row=>{const k=itemDisplayCategory(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
+    const rows=entries.map(row=>{const k=itemFlags({...row.it}).bag;counts[k]=(counts[k]||0)+1;return {...row,k}});
     if(!this._itemPicker||this._itemPicker.name!==name||this._itemPicker.key!==key){
       const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
       this._itemPicker={name,key,tab};
@@ -2281,7 +2274,7 @@ const UI={
     const rows=[];
     inv.forEach((it,i)=>{
       if(!it?.name)return;
-      const k=itemDisplayCategory(itemFlags(it));
+      const k=itemFlags(it).bag;
       counts[k]=(counts[k]||0)+1;
       rows.push({it,i,k});
     });
@@ -2292,19 +2285,16 @@ const UI={
     }
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
-      gift:'首饰、摆件和小玩意儿可作赠礼。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
       prop:'积分商城道具集中在这里。点开详情可查看用法。',
       food:'吃食点心，吃用不耗精力，演一场后精力略复。'
     };
     const empties={
       work:'还没有修习、手作或书画的成品。',
-      gift:'还没有首饰或小玩意儿。',
       story:'还没有任务、信物或查案所得。',
       prop:'还没有道具。可以点顶栏「积分」逛商城。',
       food:'还没有吃食。',
       embroidery:'还没有绣物。',
-      fabric:'还没有衣料。',
       incense:'还没有香料。',
       medicine:'还没有药材。',
       flower:'还没有花料。',
@@ -2314,15 +2304,12 @@ const UI={
     const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
-      const ftag=bagPane==='food'?'<span class="itag on">可食</span>':
-        typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it)?'<span class="itag on">可梳妆</span>':'';
+      const ftag=bagPane==='food'?'<span class="itag on">可食</span>':'';
       const srcTag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
       const useTag=(matTab||bagPane==='prop')?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
-      const tags=bagPane==='fabric'&&typeof Wardrobe!=='undefined'?Wardrobe.tagsOf(it):null;
-      const sub=bagPane==='fabric'?(tags?tags.color:'颜色未明')
-        :bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
+      const sub=bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
         :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
         :bagPane==='story'?String(it.note||'').slice(0,22)
         :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
@@ -2404,25 +2391,10 @@ const UI={
       <div class="sec"><div class="sec-cap">空手</div>
         <button class="npcrow" onclick="Game.interConsult('')"><span class="nr-name">凭所学搭脉</span><span class="nr-depth">无医案可参 · 全看手上功夫</span></button></div>`;
   },
-  dressFromBag(i){
-    const it=state?.inventory?.[i],dialog=$('#fitting');
-    if(dialog.open||!Fitting.dressingEnabled||!dressingAllowed(it))return;
-    Fitting.open(it);
-  },
   sheetItemDetail(i){
     const it=(state.inventory||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在囊中。</div>';
     itemFlags(it);
-    if(it.bag==='fabric'&&typeof Wardrobe!=='undefined'){
-      const tags=Wardrobe.tagsOf(it);
-      return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button><div class="sec">
-        <div class="sec-cap">${esc(it.name)} ×${esc(it.count)}</div>
-        <div class="itemrow"><span>颜色</span><span class="cnt">${esc(tags?.color||'未明')}</span></div>
-        ${it.src==='御赐'?`<div class="itemrow"><span>来历</span><span class="cnt">御赐 · ${esc(it.note||'衣料')}</span></div>`:''}
-        <p class="sheet-note">出门 → 内务府 → 司衣坊</p></div>`;
-    }
-    const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
-    const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
@@ -2442,11 +2414,11 @@ const UI={
       :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
-    const bagLabel=ITEM_TABS.find(([key])=>key===itemDisplayCategory(it))?.[1]||'剧情';
+    const bagLabel=ITEM_TABS.find(([key])=>key===(it.bag||itemKindOf(it)))?.[1]||'剧情';
     const matKindLabel={绣:'绣作',香:'合香',药:'丸散',花:'花作',食:'食材',杂:'杂件'};
     const formulaMaterial=HIDDEN_FORMULAS.find(f=>f.material===it.name);
     const biasHint=it.mat?this.materialEffectHint(it.name):'';
-    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'可作为礼物赠送':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
+    const matRow=(it.mat&&!crafted)?`<div class="itemrow"><span>${it.matKind==='食'?'入菜':'手作'}</span><span class="cnt">${formulaMaterial?'隐藏方专用':it.matKind==='花'?'庭院种植尚未开放':it.matKind==='食'?'在小厨房选料下厨':`可作${esc(matKindLabel[it.matKind]||'手作')}材料，在手作面板放料`}</span></div>`:'';
     const kitchenRow=(it.mat&&it.matKind!=='食'&&typeof KITCHEN_SHARED!=='undefined'&&KITCHEN_SHARED.includes(it.name))?`<div class="itemrow"><span>入菜</span><span class="cnt">在小厨房选料下厨</span></div>`:'';
     const cookBlock=it.cook?`<div class="itemrow"><span>品质</span><span class="cnt"><span class="qbadge ${this.qualityClass(it.quality)}">${esc(it.quality||'—')}</span></span></div>
       ${it.craftValue?`<div class="itemrow"><span>估价</span><span class="cnt num">${it.dark?`残料半价 ${esc(it.craftValue)} 两`:`料钱 ${esc(it.matValue||0)} ＋ 工钱 ${esc(it.labor||0)} ＝ ${esc(it.craftValue)} 两`}</span></div>`:''}
@@ -2483,10 +2455,9 @@ const UI={
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
-      ${canDress&&!crafted&&it.description?wide('形貌',it.description):''}
-      <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
+      <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':(it.usable?'可':'不可')}</span></div>
       <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${act}${displayBtn}${pawn}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetShop(){
@@ -2657,12 +2628,12 @@ const UI={
   sheetCityMarket(key){
     const shop=CITY_MARKET_GOODS[key],silver=Number(state.protagonist?.silver)||0;
     return '<div class="market-inventory"><div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">'+esc(silver)+'</b> 两 · 买货不耗精力，每月初补货。</div></div>'+
-      cityMarketStalls(key).map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
+      shop.stalls.map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
         stall.goods.map(g=>{
           const [name,price,,type]=g,left=cityMarketStock(state,key,g);
           const short=silver<price;
           return `<button type="button" class="npcrow market-row" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
-            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='ornament'?'首饰':type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
+            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
             <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
         }).join('')+'</section>').join('')+'</div>';
   },
@@ -2672,16 +2643,14 @@ const UI={
     const row=({it,i})=>{
       const stock=Number(it.stock)||0,bias=it.mat?this.materialEffectHint(it.name):'';
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
-      const ornament=it.origin==='ornament';
-      return '<button type="button" class="npcrow market-row'+(ornament?' market-ornament':'')+'" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+      return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
-        '<span class="nr-role">'+esc(ornament&&it.desc||[it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-role">'+esc([it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
         '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
     const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
       title+' · '+list.length+' 样</div>'+list.map(row).join('')+'</section>';
-    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat&&it.origin!=='ornament');
-    const ornaments=dressingOrnaments().length?rows.filter(({it})=>it.origin==='ornament'):[];
+    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat);
     const groups=[['绣','绣料'],['香','香料'],['药','药材']].map(([key,label])=>{
       const group=materials.filter(({it})=>it.matKind===key);
       return group.length?'<div class="market-kindcap">'+label+'</div>'+group.map(row).join(''):'';
@@ -2689,16 +2658,14 @@ const UI={
     return '<div class="market-inventory"><div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
       '<div class="sheet-note">囊中银两 <b class="num">'+esc(p.silver??0)+'</b> 两 · 每月换货，本月库存不会刷新。</div></div>'+
       '<nav class="market-nav" aria-label="采买分类"><button type="button" class="craftchip" onclick="UI.marketJump(\'marketMaterial\')">手作原料</button>'+
-      (ornaments.length?'<button type="button" class="craftchip" onclick="UI.marketJump(\'marketOrnaments\')">首饰</button>':'')+
       '<button type="button" class="craftchip" onclick="UI.marketJump(\'marketFresh\')">吃食与小玩意</button></nav>'+
       '<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
       (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'+
-      (ornaments.length?section('marketOrnaments','梳妆首饰',ornaments):'')+
       section('marketFresh','吃食与小玩意',fresh)+
       (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')+'</div>';
   },
   marketJump(id){
-    if(!['marketMaterial','marketOrnaments','marketFresh'].includes(id))return;
+    if(!['marketMaterial','marketFresh'].includes(id))return;
     const target=document.getElementById(id),body=$('#sheetBody');
     if(!target||!body)return;
     const top=body.scrollTop+target.getBoundingClientRect().top-body.getBoundingClientRect().top-50;
@@ -2726,7 +2693,6 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
-      ${it.origin==='ornament'&&dressingOrnaments().length?wide('梳妆','可请贴身侍女按首饰样式搭配。'):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
@@ -3085,8 +3051,7 @@ const UI={
       <div class="setrow"><label class="sk" for="setSfx">界面音效</label><select id="setSfx" onchange="Game.setSfx(this.value==='1')"><option value="1" ${s.sfx!==false?'selected':''}>开启（按钮轻响）</option><option value="0" ${s.sfx===false?'selected':''}>关闭</option></select></div>
       <div class="sheet-note" style="margin-top:6px">选中即切换。</div></div>
       <div class="sec"><div class="sec-cap">外观</div>
-      <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
-      ${state?'<div class="setrow"><span class="sk">衣饰</span><button class="btn btn-paper" onclick="Fitting.open()">试衣</button></div>':'<div class="sheet-note">进入存档后可试衣。</div>'}</div>
+      <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div></div>
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
