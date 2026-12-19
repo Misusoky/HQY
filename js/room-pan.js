@@ -16,6 +16,11 @@ const RoomPan=(()=>{
     const floor=h-(w/ratio)*(1-ground),x=w*atX-width*.44,y=floor-height*.975;
     return {x,y,width,floor};
   }
+  // 正式和试玩沿用 v141 横景，以靠床的隔扇各自落签，和出门热区分开。
+  const dressingPoints={
+    suju:[.628,.437],qingling:[.605,.443],bisha:[.597,.442],
+    xuanlu:[.617,.443],zhuwei:[.622,.448],zixiao:[.626,.446]
+  };
   const layoutPoints={hsCraft:[.16,.77],hsOut:[.295,.40],hsCourtyard:[.316,.58],hsAllowance:[.13,.57]};
   const furniture={
     suju:{hsSkills:[.55,.652],hsMeal:[.537,.837],hsIntrigue:[.073,.70]},
@@ -26,7 +31,7 @@ const RoomPan=(()=>{
     zixiao:{hsSkills:[.51,.676],hsMeal:[.533,.850],hsIntrigue:[.038,.665]}
   };
   function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=1){
-    const point=key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
+    const point=key==='hsDressing'?dressingPoints[room]||dressingPoints.suju:key==='hsRest'?(bedPoints[room]||bedPoints.suju):((furniture[room]||furniture.suju)[key]||layoutPoints[key]);
     if(!point)return null;
     const [x,y]=point,paintHeight=canvasWidth/ratio;
     const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56)

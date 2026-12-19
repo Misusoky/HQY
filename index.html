@@ -16,7 +16,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=279">
+<link rel="stylesheet" href="css/game.css?v=284">
+<link rel="stylesheet" href="css/fit-seams.css?v=283">
 <link rel="stylesheet" href="css/poetry-meet.css?v=238">
 <link rel="stylesheet" href="css/studio-practice.css?v=181">
 <style>#screen-start .start-menu>.btn{margin:0}</style>
@@ -138,6 +139,7 @@
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
+    <button class="hs" id="hsDressing" data-x="0.73" data-y="0.44" type="button" onclick="Fitting.open()" aria-haspopup="dialog"><i></i><span>梳妆</span></button>
     <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
     <button class="hs hs-up" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
     <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
@@ -553,21 +555,49 @@
     </form>
   </section>
 </div>
-<script src="js/content.js?v=236"></script>
-<script src="js/rules.js?v=279"></script>
-<script src="js/storage.js?v=235"></script>
+<dialog id="fitting" aria-labelledby="fitTitle" oncancel="event.preventDefault();Fitting.close()">
+  <div class="restmodal menu-gauze" onclick="if(event.target===this)Fitting.close()">
+    <div class="rm-card">
+      <header><button onclick="Fitting.close()">返回</button><h2 id="fitTitle">外观</h2><span id="fitState" aria-live="polite"></span></header>
+      <div class="fit-stage" role="img">
+        <canvas aria-hidden="true" hidden></canvas>
+      </div>
+      <section class="fit-rack">
+        <nav><button onclick="Fitting.tab('top')">上装</button><button onclick="Fitting.tab('skirt')">下装</button><button onclick="Fitting.tab('full')">全身</button><button data-fit-head="hair" onclick="Fitting.tab('hair')" disabled>发型</button><button data-fit-head="makeup" onclick="Fitting.tab('makeup')" disabled>妆容</button></nav>
+        <div id="fitItems" role="group"></div>
+      </section>
+      <footer id="fitClothes"><button onclick="Fitting.reset()">恢复原搭配</button><button class="btn btn-paper" onclick="Fitting.confirm()">确认换装</button></footer>
+    </div>
+  </div>
+</dialog>
+<script>
+// 在首屏取色前识别主屏幕启动，普通 Safari 标签页不改顶栏。
+if (navigator.standalone === true ||
+    (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout','none'))) {
+  document.documentElement.classList.add('ios-home');
+}
+</script>
+<script src="js/content.js?v=283"></script>
+<script src="js/rules.js?v=283"></script>
+<script src="js/storage.js?v=283"></script>
 <script src="js/sfx.js?v=215"></script>
-<script src="js/model.js?v=238"></script>
-<script src="js/ui.js?v=235"></script>
+<script src="js/model.js?v=283"></script>
+<script src="js/ui.js?v=283"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
-<script src="js/room-pan.js?v=215"></script>
+<script src="js/room-pan.js?v=284"></script>
 <script src="js/pill-press.js?v=93"></script>
 <script src="js/go-puzzle.js?v=93"></script>
 <script src="js/cook-catch.js?v=94"></script>
 <script src="js/arts-practice.js?v=215"></script>
 <script src="js/studio-practice.js?v=181"></script>
 <script src="js/poetry-meet.js?v=238"></script>
-<script src="js/game.js?v=279"></script>
+<script src="js/wardrobe.js?v=283"></script>
+<script src="js/fit-portraits.js?v=283"></script>
+<script src="js/dressing.js?v=283"></script>
+<script src="js/fit-pose.js?v=283"></script>
+<script src="js/fit-seams.js?v=283"></script>
+<script src="js/fitting.js?v=283"></script>
+<script src="js/game.js?v=283"></script>
 </body>
 </html>
