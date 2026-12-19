@@ -1,9 +1,11 @@
 // 键只取打开的页面（不是入口、人物或存档）。新增玩法在这里写「为什么来 → 怎么做 → 结果」，
-// 只读页、筛选项和已有完整说明的步骤用 skip 写明理由。同步扩展 test-intrigue-tutorial.mjs。
+// 只读页用 skip 写明理由，同一操作的筛选项用 shared 沿用父页。同步扩展 test-intrigue-tutorial.mjs。
 const PanelGuides=(()=>{
   const skip=reason=>({skip:reason});
+  const shared=reason=>({...skip(reason),shared:true});
   // 一步只介绍一个控件。@ 后面是按钮或折叠栏的可见开头，也可用局限在当前面板内的选择器。
   const tip=(target,title,text)=>({target,title,text});
+  const manualTip=(...args)=>({...tip(...args),manualOnly:true});
   const grade=title=>typeof courtThreshold==='function'?courtThreshold(title):title;
   const pages={
     'screen-main':[
@@ -37,7 +39,7 @@ const PanelGuides=(()=>{
     核查宫务:tip('@绢料发放','这月查哪一笔？','每月只能复核一笔账，办结得 1 点功绩，可以用来晋位。比如点「绢料发放」看看两匹绢发到了哪儿，点开看不花精力。'),
     位份:tip(['@争取晋位', '.sec-cap'],'怎样才有资格晋位？','想往上晋，先挑「晋级条件」里差得最少的一项去做。满足一项就有资格呈报，多满足一项还能多晋一阶。再看下面的「晋位窗口」，能呈报时点「争取晋位」，上面没有空位就得再等。'),
     位份表:skip('按品级列出位份及名额，无操作'),
-    状态:tip('.sheet-snav button.on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
+    状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
     大事记:skip('按时间列出已发生的事，日期和内容可直接阅读'),
     命途:tip(['.destiny-req', '.sec-cap'],'怎么往下一阶走？','入宫时选的路决定了你的主线。这里能看这一阶还缺什么，先在平日里把条件凑齐，再回「绘卷」点「查看主线进度」去演这一章。日子过得再久，没演完也不会自己过章。'),
     fanScrollDialog:tip('#fanOpenChapters','选了命途，故事怎么往下走？','你在梦里选的命途就是这局的主线。点「查看主线进度」找眼下这一章，平日里结交谁、办成了什么事，都会影响你能不能开章。'),
@@ -107,7 +109,7 @@ const PanelGuides=(()=>{
     药房错旬簿:tip(['@交回更正条', '.sec button', '.sheet-note'],'怎么查明错在何处？','从下面选一种你付得起精力的查法，看清是当旬还是下旬有回音。等凭据到了，再来点「交回更正条」，院判收下后给你 6 两赏银。'),
     司衣坊:tip(['@制衣', '.workbench-tabs button', '.craftchip'],'怎样做出新衣？','选一匹衣料，按想做的衣服挑风格，再点「制衣」。颜色和风格都对得上新衣式，才会用掉这匹料和 20 两银子，下旬在「本旬新鲜事」里收衣服。'),
     马球场:tip(['@下场学骑射', '@场边观赛'],'骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力「下场学骑射」。每练满 20 点骑射，气血根基就多 1 点。只想听场边闲话就选「场边观赛」。'),
-    子女:tip(['.npcrow', '.sec button', '.sheet-note'],'孩子还小，能做什么？','点孩子的名字，看看这个年纪能做什么。还不能上课的孩子也能陪伴，常去陪她，孩子会更依赖你。'),
+    子女:tip(['.npcrow:not(:disabled)[onclick*="bond"]','@陪伴'],'孩子还小，能做什么？','在孩子的名字下方点「陪伴」，花 10 点精力就能增加孩子对你的依赖，最多到 100。等孩子满三岁，就可以点「启蒙读书」了。'),
     子女详情:tip(['@陪伴', '.sec button'],'孩子几岁能上课？','点「陪伴」花 10 点精力增进感情。孩子三岁能启蒙，四岁能习礼，五岁能健体，每次上课花 20 点精力。想让一门功课进步得更快，可以点「择师」。'),
     择师:tip(['button.itemrow', '.sec button', '.sheet-note'],'怎么选师傅？','选一位教得了孩子这门课的师傅，付一次束脩，往后上对应的课就有额外进益。比如想让三岁的孩子多长学识，可以请老翰林，再回去点「启蒙读书」。'),
     设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、外观或时间流速就选「通用」。拜访和绘卷里的对话需要你自己的模型接口，可以在「API设置」里填。'),
@@ -212,7 +214,23 @@ const PanelGuides=(()=>{
     tip('@赴宴','只想入席做客？','不接差事也能赴宴，禁足时不能去。入席后可以在「互动」里献艺，一场只能献一次，表现好还有赏。'),
     tip('@留任掌宴','往后的宴还要不要管？','本旬点「留任掌宴」，下一场就能继续安排排席。若交还尚仪局或过了这一旬还没决定，差事就交回去了。')
   ];
-  const filterOnly=skip('同一份物品清单按类筛选，交付或赠送方法由所在页面说明');
+  function pregnancyHelp(root){
+    const pane='.sheet-pane.on[data-pane="孕事"] ';
+    const child=root.querySelector(pane+'button.itemrow');
+    const steps=[];
+    // 查阅时只在点「本页说明」后讲解，不提前用掉孩子出现后的首次引导。
+    const p=state.pregnancy;
+    if(p?.confirmed){
+      steps.push(manualTip(pane+'.itemrow','离临盆还有多久？','「孕期」显示现在怀到了第几个月。看「胎象」这一行，除了太医的诊断，末尾还写着预计再过几旬临盆。'));
+    }else if(p){
+      steps.push(manualTip(pane+'.sheet-note','什么时候能知道结果？','月信迟了，还得等太医请脉才能知道缘由。下一旬太医会来，不用自己去太医院。'));
+    }else if(!child){
+      steps.push(manualTip(pane+'.sheet-note','什么时候会有记录？','太医请脉确认有孕后，这里会写明孕月、胎象和预计临盆的时间。你生下或抚养的孩子也会列在下方。'));
+    }
+    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。想和孩子亲近些，找到孩子的名字，往下看「陪伴」。'));
+    return steps;
+  }
+  const filterOnly=shared('同一份物品清单按类筛选，交付或赠送方法由所在页面说明');
   const items={work:filterOnly,gift:filterOnly,story:filterOnly,prop:filterOnly,food:filterOnly,embroidery:filterOnly,
     fabric:filterOnly,incense:filterOnly,medicine:filterOnly,flower:filterOnly,ingredient:filterOnly};
   const art=tip('@落笔','落笔前还要准备什么？','挑好式样和纸张，再选这次愿意花多少精力。题款可以自己写，也能点「帮我写一句」。最后点「落笔」，用到另收费的纸还要付银两。');
@@ -247,20 +265,20 @@ const PanelGuides=(()=>{
       ]
     },
     状态:{属性:tip(['.sheet-spane .meter', '@属性'],'为什么精力没恢复满？','气血越接近上限，醒来能用的精力越多。掉了气血，可以从「出门」去「太医院」，点「问医求药」请脉。'),
-      才艺:tip(['.sheet-spane button', '@才艺'],'怎么练熟一首曲子？','点一门才艺看手头的功课和已经做好的作品。想把曲子练熟，回住处从「才艺修习」进同一门，找到曲目点「温习」。'),
-      孕事:skip('孕月、胎象和皇嗣信息直接列出，教养在庭院内操作')},
+      才艺:tip(['.sheet-pane.on .sklink', '@才艺'],'怎么练熟一首曲子？','点一门才艺看手头的功课和已经做好的作品。想把曲子练熟，回住处从「才艺修习」进同一门，找到曲目点「温习」。'),
+      孕事:pregnancyHelp},
     宫谱:{后宫:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '@后宫'],'宫谱上的人都能见吗？','点名字看交情和近况。宫谱上有名字，未必就已经相识，能直接登门的要看「六宫」里的拜访名单。'),
       宫人:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '.sheet-snav button.on'],'怎么派差添人？','点宫人名字可以派差或赏罚。位份升了若还有空缺，点「请内务府添人」补上，再按各人的本事分派。'),
       派系:tip(['.sheet-spane .npcrow', '@派系'],'谁和谁站在一边？','想看谁和谁站在一边，先找领袖，再看你认识的成员。你和她们的交情会影响这一派对你的态度，想走近某一派，可以从拜访她们的领袖开始。'),
       家族:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@家族'],'想给家里写信？','想写信，先点一位能通家书的亲眷。家里有事找你时，也可以在这里读来信，看她们想请你做什么。')},
-    NPC详情:{overview:skip('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
+    NPC详情:{overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
       tastes:skip('仅列已知喜好，获得方式在拜访时说明'),
       mind:tip(['[data-fold-key$="|mind"] button', '[data-fold-key$="|mind"] summary'],'读心能看到什么？','有「读心笺」时，点这一栏的读心按钮会用掉一张，看到对方此刻的想法。偶尔还能发现私事，能拿来交涉的才会记到「布局」的「把柄」里。')},
-    宫人详情:{overview:historyOnly,tastes:historyOnly,lore:historyOnly,old:historyOnly,
+    宫人详情:{overview:shared('概况默认展开，沿用宫人档案说明'),tastes:historyOnly,lore:historyOnly,old:historyOnly,
       job:tip(['[data-fold-key$="|job"] button', '[data-fold-key$="|job"] summary'],'这份差事交给她？','对照她的本事和当下空缺，点想让她领的差事。一个人可以兼差，换人时先点原来那个人的「卸任」，空出名额后再派新人。'),
       loyalty:tip(['@查底', '[data-fold-key$="|loyalty"] summary'],'想知道她忠不忠心？','想笼络她，可以按手里的银两选一份赏。怀疑她替别人办事，点「查底」要花 10 点精力和 10 两银子，未必一次就查得出。'),
       movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
-    差事安排:{分配:skip('各岗位展开后共用上方的二次点选说明')},
+    差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
     布局:{眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
       把柄:tip(['.sheet-spane button.itemrow', '@把柄'],'有了证据怎么办？','点一条已有的把柄，决定想让对方答应什么。还没有把柄，可以先去「情报」追查线索，慧心够高也能试着伪造，不过有被识破的风险。'),已归档:historyOnly},
@@ -271,7 +289,7 @@ const PanelGuides=(()=>{
       fabric:tip(['.sheet-spane button', '.sheet-snav button.on'],'有了衣料去哪儿做衣裳？','记住这匹料的颜色，从住处「出门」去内务府的「司衣坊」，选料和风格配成新衣。')},
     物品:items,提交待办物品:items,
     手作:{绣:tip('.workbench-tabs .on','绣线该怎么走？','绣作时顺着虚线走针，偏得太多可以重画，满意再收针。'),香:tip('.workbench-tabs .on','怎么合香？','合香时转动三层圆盘，让断开的图案连在一起，再看制成的香适合什么时候用。'),
-      药:tip('.workbench-tabs .on','看准时机合模','做丸散时看好金色区域，力道落在里面时合模，成品的用法可以在行囊里查。'),杂:skip('杂件与手作共用选料步骤，无单独操作'),
+      药:tip('.workbench-tabs .on','看准时机合模','做丸散时看好金色区域，力道落在里面时合模，成品的用法可以在行囊里查。'),杂:shared('杂件与手作共用选料步骤，无单独操作'),
       配方:tip(['.craft-formulas button', '.craft-formulas summary'],'怎样按方制作？','按方子往下找成品，带齐这一味特殊材料、才艺和精力也够时，点成品就能做。材料不够可以出宫去黑市找。')},
     小厨房:{self:tip(['.workbench-material','#kitGo'],'先做一道家常菜','选最多六种食材，每种一份，再选要花的精力。比如选鸡脯和姜，写「想做一碗姜丝鸡汤」再点「下厨」。翻牌时找出相同的食材，菜做成才扣料，亲自做还能练烹饪。'),
       maid:tip(['[data-kitchen-maid]','.workbench-tabs .on'],'能让宫女帮忙吗？','先在庭院的「差事」里派宫女管膳食，再回来点她的名字，选好食材点「请宫女代做」。每旬只能请一次，做成会用掉食材，不花你的精力。')},
@@ -290,7 +308,7 @@ const PanelGuides=(()=>{
         tip('#btnTestDraftApi','先试一下能不能连上','点「测试填写项」，连得上再保存。测试只检查这次填写的内容，不会替你保存。'),
         tip('@仅设为当前','这次想用哪一个？','点「仅设为当前」保存这套配置。想留着以后切换，可以点「存为常用」，最多留三个。')
       ]},
-    编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,skip('同一数值表的分类筛选，保存和撤销共用')])),
+    编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点一张图就能试梳，不用先买首饰。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
     fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
@@ -351,9 +369,11 @@ const PanelGuides=(()=>{
   }
   function entries(key,sub,standalone){
     const page=key.startsWith('place/')?places[key.slice(6)]:pages[key];
+    const child=tabs[key]?.[sub];
+    // 已明确免提示的子页不挂父页的「本页说明」，也不能消耗父页已读。
+    if(child?.skip&&!child.shared)return [];
     const result=[];
     if(!standalone&&page&&!page.skip)result.push([key,page]);
-    const child=tabs[key]?.[sub];
     if(child&&!child.skip)result.push([key+'/'+sub,child]);
     return result;
   }
@@ -460,7 +480,7 @@ const PanelGuides=(()=>{
     layer.style.visibility='visible';
     // 只在高亮确实落到前台时记已读。同屏首次打开的父页与默认子页各记一笔。
     if(!view.recorded){
-      new Set(steps.map(s=>s.key)).forEach(mark);
+      new Set(steps.filter(s=>!s.manualOnly).map(s=>s.key)).forEach(mark);
       view.recorded=true;
     }
   }
@@ -505,7 +525,7 @@ const PanelGuides=(()=>{
     requestAnimationFrame(reveal);
   }
   function start(view,parts,manual=false){
-    const steps=stepsFor(view,parts);
+    const steps=stepsFor(view,parts).filter(s=>manual||!s.manualOnly);
     if(!steps.length)return;
     const layer=el('div','guide-layer');
     const spot=el('div','guide-ring');

@@ -121,6 +121,14 @@ async function run(save){
       await tap('.guide-advance');await check('01-home-'+(i+2),new RegExp(id));
     }
     await tap('.guide-prev');await close();await silent();
+    // 状态会记住左栏的选择。只查阅孕事时不自动弹，重看也不能串到父页。
+    await tap('#screen-main [data-tab="状态"]');
+    await check('状态',/属性/);await close();
+    await tap('.sheet-snav [data-pane="孕事"]');await silent();
+    await again();await check('孕事重看',/尚无身孕/);
+    assert.doesNotMatch(await $('.guide-copy').innerText(),/气血|才艺/);
+    await tap('.guide-advance');await tap('#sheet .sheet-close');
+    assert.ok(!(await keys()).includes('hqy.guide.状态/孕事'));
     await tap('#hsAllowance');await tap('#actModal button');
     assert.equal(await energy(),100);
     await tap('#hsOut');
@@ -141,6 +149,10 @@ async function run(save){
     await tap('#incidentModal button:has-text("前往应对")');
     await tour('05-chat',3);
     await close();
+    await tap('#chatTabbar [data-tab="状态"]');await silent();
+    assert.equal(await $('.sheet-snav button.on').innerText(),'孕事');
+    await again();await check('对话里重看孕事',/尚无身孕/);await close();
+    await tap('#sheet .sheet-close');await silent();
     await $('#chatInput').fill('平日爱吃什么点心？');
     await tap('#chatDraft .go');
     await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('桂花糕'));
@@ -225,6 +237,17 @@ async function run(save){
     await tap('#sheet .sheet-close');await tap('#hsScroll');await silent();await tap('#fanOpenChapters');await silent();
     assert.deepEqual((await keys()).filter(k=>!k.startsWith('hqy.guide.设置')),seen);
     assert.equal(await energy(),100);
+    await tap('#fanScrollDialog .sheet-close');
+    await page.evaluate(()=>{
+      state.heirs=[{name:'承安',gender:'皇子',age:1,raisedBy:state.protagonist.name,依赖:20}];
+    });
+    await tap('#screen-main [data-tab="状态"]');
+    if(await $('.sheet-snav button.on').innerText()!=='孕事')await tap('.sheet-snav [data-pane="孕事"]');
+    await check('有子女后首次引导',/承安/);
+    await tap('.sheet-pane.on button.itemrow');await check('子女',/陪伴/);
+    await tap('button.npcrow:has-text("陪伴")');
+    assert.equal(await energy(),90);
+    assert.ok(await page.evaluate(()=>state.heirs[0].依赖>20));
     assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     return baseline;
   }catch(e){

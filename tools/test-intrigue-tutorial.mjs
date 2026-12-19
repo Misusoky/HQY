@@ -62,6 +62,28 @@ test('说明步骤有明确目标，例外有理由，同名子页按真实页�
   assert.match(tabs.核查宫务.复核[0].text,/10 点精力/);
   assert.match(tabs.核查宫务.复核[1].text,/5 点精力.*下旬.*回话/);
 });
+test('孕事只按眼下能看到的内容说明，未请脉不提前报喜，有子女才引导教养',()=>{
+  const state={pregnancy:null};
+  const guide=vm.runInNewContext(src+';PanelGuides.tabs.状态.孕事',{state});
+  const page={querySelector:()=>null};
+  const [empty]=guide(page);
+  assert.ok(empty.manualOnly);
+  assert.match(empty.text,/孕月.*胎象/);
+  assert.doesNotMatch(empty.text,/气血|才艺/);
+  state.pregnancy={confirmed:false};
+  const [pending]=guide(page);
+  assert.ok(pending.manualOnly);
+  assert.match(pending.text,/太医.*请脉/);
+  assert.doesNotMatch(pending.text,/有孕|胎象|临盆/);
+  state.pregnancy.confirmed=true;
+  const child={};
+  const [record,action]=guide({querySelector:()=>child});
+  assert.ok(record.manualOnly);
+  assert.match(record.text,/胎象.*临盆/);
+  assert.ok(!action.manualOnly);
+  assert.equal(action.target,child);
+  assert.match(action.text,/庭院 · 子女/);
+});
 test('按实际前台页面记已读，别名、刷新和换档不重弹，手动重看只操作讲解',()=>{
   const saved=new Map();
   function browser(){
@@ -110,6 +132,7 @@ test('按实际前台页面记已读，别名、刷新和换档不重弹，手�
         title=name;tab=pane;visible=shown;backdrop=covered;button.textContent=tab;
         change();return flush();
       },
+      hasReplay(){return !!head.find('guide-open')},
       press(cls){(head.find(cls)||body.find(cls)).onclick();return flush()}
     };
   }
@@ -131,4 +154,14 @@ test('按实际前台页面记已读，别名、刷新和换档不重弹，手�
   assert.equal(browser().open('宫务','行事'),tabs.宫务.行事[0].title);
   assert.equal(browser().open('位份表',''),undefined);
   assert.ok(!saved.has('hqy.guide.位份表'));
+  const settings=browser();
+  assert.equal(settings.open('设置','通用'),undefined);
+  assert.ok(!settings.hasReplay()&&!saved.has('hqy.guide.设置'));
+  assert.equal(settings.open('设置','存档'),pages.设置.title);
+  assert.equal(settings.open('设置','通用'),undefined);
+  assert.ok(!settings.hasReplay());
+  assert.equal(settings.open('行囊','work'),pages.行囊.title);
+  settings.press('guide-close');
+  assert.equal(settings.open('行囊','story'),undefined);
+  assert.equal(settings.press('guide-open'),pages.行囊.title);
 });
