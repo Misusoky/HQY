@@ -8,17 +8,13 @@ const Fitting=(()=>{
   const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  // iOS 网页和主屏幕图标都可能遇到系统单独绘制的状态栏。
+  // 状态栏在网页外时也向系统提供与外观页相同的纸色。
   const theme=document.querySelector('meta[name="theme-color"]'),defaultColor=theme.content;
-  if('standalone' in navigator||CSS.supports('-webkit-touch-callout','none'))document.documentElement.classList.add('ios');
-  if(navigator.standalone===true)document.documentElement.classList.add('ios-standalone');
   function syncTop(){
-    theme.content=panel.open?getComputedStyle(panel).getPropertyValue('--fit-top').trim():defaultColor;
+    theme.content=panel.open?getComputedStyle(panel).getPropertyValue('--paper').trim():defaultColor;
   }
   panel.addEventListener('close',syncTop);
-  for(const query of ['(prefers-color-scheme: dark)','(orientation: portrait)']){
-    matchMedia(query).addEventListener?.('change',()=>{if(panel.open)syncTop()});
-  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(panel.open)syncTop()});
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
   let accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){

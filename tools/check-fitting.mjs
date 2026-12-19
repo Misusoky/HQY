@@ -58,28 +58,30 @@ try{
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
 
-// 系统可能盖住整个安全区，也可能把状态栏留在视口外。读网页实际绘制的首行和渐变，
-// 只验 theme-color 会漏掉“安全区为零时渐变消失”。系统图标本身仍需在真机看。
+// 从网页首行到标题两侧都应是同一种纸色，安全区内也不能有色带。系统图标仍需真机验收。
 async function checkStatusEdge(page,sat,mode){
-  const png=await page.screenshot({clip:{x:0,y:sat,width:402,height:40},scale:'css'});
-  const strips=await page.evaluate(async src=>{
+  const {width}=page.viewportSize();
+  const png=await page.screenshot({clip:{x:0,y:0,width,height:sat+42},scale:'css'});
+  const mismatch=await page.evaluate(async ({src,sat})=>{
     const image=new Image();
     image.src=src;
     await image.decode();
     const ctx=document.createElement('canvas').getContext('2d');
     ctx.canvas.width=image.width;
+    ctx.canvas.height=image.height;
+    ctx.fillStyle=document.querySelector('meta[name=theme-color]').content;
+    ctx.fillRect(0,0,1,1);
+    const paper=ctx.getImageData(0,0,1,1).data;
     ctx.drawImage(image,0,0);
-    return [5,image.width-6].map(x=>{
-      const data=ctx.getImageData(x,0,1,image.height).data;
-      return Array.from({length:image.height},(_,i)=>Array.from(data.slice(i*4,i*4+3)));
-    });
-  },'data:image/png;base64,'+png.toString('base64'));
-  const delta=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
-  for(const rows of strips){
-    assert.ok(delta(rows[0],[41,37,33])<=4,'首行与常驻顶栏同色');
-    assert.ok(rows.slice(1).every((row,i)=>delta(row,rows[i])<=15),'页眉逐行渐变，无突兀横边');
-    assert.ok(mode==='light'?rows.at(-1)[0]>210:rows.at(-1)[0]<75,'到标题处已过渡至当前主题纸色');
-  }
+    const pixels=ctx.getImageData(0,0,image.width,image.height).data;
+    for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+      if(y>sat&&x>=5&&x<image.width-5)continue; // 略过花枝与文字
+      const i=(y*image.width+x)*4;
+      if(paper.some((v,k)=>Math.abs(v-pixels[i+k])>1))return {x,y,rgb:[...pixels.slice(i,i+3)]};
+    }
+    return null;
+  },{src:'data:image/png;base64,'+png.toString('base64'),sat});
+  assert.equal(mismatch,null,mode+' 主题下安全区和页眉同色，无黑边或渐变');
 }
 
 async function checkTop(page){
@@ -90,6 +92,7 @@ async function checkTop(page){
   for(const [entry,sat] of [['browser',0],['browser',62],['safari',0],['standalone',0],['standalone',62]]){
     await page.goto(origin+'/?top='+entry+sat+'#'+entry);
     const initial=await page.locator('meta[name=theme-color]').getAttribute('content');
+    assert.equal(await page.locator('meta[name=apple-mobile-web-app-status-bar-style]').getAttribute('content'),'default');
     await page.evaluate(sat=>{
       localStorage.setItem(SET_KEY,JSON.stringify({theme:'auto',sfx:false,bgm:false}));applyTheme();
       document.documentElement.style.setProperty('--sat',sat+'px');
@@ -99,32 +102,34 @@ async function checkTop(page){
       UI.show('#screen-main');
     },sat);
     await page.waitForSelector('#globalbar:visible');
-    await page.evaluate(()=>Fitting.open());
+    assert.ok(await page.evaluate(()=>{
+      Fitting.open();
+      const paper=getComputedStyle(document.querySelector('#fitting .rm-card')).backgroundColor;
+      return ['html','body','#fitting'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===paper)&&
+        getComputedStyle(document.querySelector('#globalbar')).visibility==='hidden';
+    }),'外观打开首帧就换掉住处的深色底栏');
     await page.waitForSelector('#fitting .guide-open:visible');
     for(const mode of ['light','dark']){
       await page.emulateMedia({colorScheme:mode});
-      await page.waitForFunction(mode=>{
-        const meta=document.querySelector('meta[name=theme-color]');
-        const root=getComputedStyle(document.documentElement),norm=document.createElement('div');
-        norm.style.color=meta.content;
-        return matchMedia('(prefers-color-scheme: dark)').matches===(mode==='dark')&&
-          root.backgroundColor===norm.style.color&&getComputedStyle(document.body).backgroundColor===norm.style.color;
-      },mode);
-      assert.ok(await page.evaluate(({entry,sat})=>{
+      await page.waitForFunction(mode=>document.querySelector('meta[name=theme-color]').content===
+        (mode==='light'?'#f4eee4':'#201b18'),mode);
+      assert.ok(await page.evaluate(({mode,sat})=>{
+        const norm=document.createElement('div');
+        norm.style.color=document.querySelector('meta[name=theme-color]').content;
         const title=document.querySelector('#fitTitle').getBoundingClientRect();
-        return document.documentElement.classList.contains('ios-standalone')===(entry==='standalone')&&
+        return getComputedStyle(document.documentElement).colorScheme===mode&&
+          ['html','body','#fitting','#fitting .rm-card'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===norm.style.color)&&
           title.top>=sat&&Math.abs(title.left+title.right-innerWidth)<2&&
           getComputedStyle(document.querySelector('#globalbar')).visibility==='hidden';
-      },{entry,sat}),'外观标题避开安全区，打开本页说明入口后保持居中');
-      if(entry!=='browser')await checkStatusEdge(page,sat,mode);
-      else if(mode==='light')assert.equal(await page.locator('meta[name=theme-color]').getAttribute('content'),'#eedfd5');
+      },{mode,sat}),'视口、外观和系统取色一致，标题在安全区下方居中');
+      await checkStatusEdge(page,sat,mode);
     }
     if(entry==='standalone'&&!sat){
       await page.emulateMedia({colorScheme:'light'});
       await page.setViewportSize({width:874,height:402});
-      await page.waitForFunction(()=>document.querySelector('meta[name=theme-color]').content==='#eedfd5');
+      await page.waitForFunction(()=>document.querySelector('meta[name=theme-color]').content==='#f4eee4');
+      await checkStatusEdge(page,0,'light');
       await page.setViewportSize({width:402,height:874});
-      await page.waitForFunction(()=>document.querySelector('meta[name=theme-color]').content==='#292521');
       await checkStatusEdge(page,0,'light');
     }
     await page.click('#fitting header button:first-child');
