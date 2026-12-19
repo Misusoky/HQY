@@ -58,30 +58,41 @@ try{
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
 
-// 从网页首行到标题两侧都应是同一种纸色，安全区内也不能有色带。系统图标仍需真机验收。
-async function checkStatusEdge(page,sat,mode){
+// 只采集游戏实际渲染的像素。系统可能沿用打开外观前的底色，故进出都验。原生状态栏需真机验收。
+async function checkStatusEdge(page,sat,mode,home=false){
   const {width}=page.viewportSize();
   const png=await page.screenshot({clip:{x:0,y:0,width,height:sat+42},scale:'css'});
-  const mismatch=await page.evaluate(async ({src,sat})=>{
+  const mismatch=await page.evaluate(async ({src,sat,mode,home})=>{
     const image=new Image();
     image.src=src;
     await image.decode();
     const ctx=document.createElement('canvas').getContext('2d');
     ctx.canvas.width=image.width;
     ctx.canvas.height=image.height;
-    ctx.fillStyle=document.querySelector('meta[name=theme-color]').content;
+    ctx.fillStyle=mode==='light'?'#f4eee4':'#201b18';
     ctx.fillRect(0,0,1,1);
     const paper=ctx.getImageData(0,0,1,1).data;
     ctx.drawImage(image,0,0);
     const pixels=ctx.getImageData(0,0,image.width,image.height).data;
     for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
-      if(y>sat&&x>=5&&x<image.width-5)continue; // 略过花枝与文字
+      if((home?y>=sat:y>sat)&&x>=5&&x<image.width-5)continue; // 略过顶栏分隔线、花枝与文字
       const i=(y*image.width+x)*4;
       if(paper.some((v,k)=>Math.abs(v-pixels[i+k])>1))return {x,y,rgb:[...pixels.slice(i,i+3)]};
     }
     return null;
-  },{src:'data:image/png;base64,'+png.toString('base64'),sat});
-  assert.equal(mismatch,null,mode+' 主题下安全区和页眉同色，无黑边或渐变');
+  },{src:'data:image/png;base64,'+png.toString('base64'),sat,mode,home});
+  assert.equal(mismatch,null,(home?'住处':'外观')+'的安全区与'+mode+'纸色一致');
+}
+
+async function checkHomeBar(page,sat,mode){
+  const paper=mode==='light'?'#f4eee4':'#201b18';
+  await page.waitForFunction(color=>document.querySelector('meta[name=theme-color]').content.toLowerCase()===color,paper);
+  assert.ok(await page.evaluate(paper=>{
+    const sample=document.createElement('div');
+    sample.style.color=paper;
+    return ['html','body','#globalbar'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===sample.style.color);
+  },paper),'主屏幕版在打开外观前就使用纸色');
+  await checkStatusEdge(page,sat,mode,true);
 }
 
 async function checkTop(page){
@@ -90,6 +101,7 @@ async function checkTop(page){
     if(location.hash!=='#browser')Object.defineProperty(navigator,'standalone',{value:location.hash==='#standalone'});
   });
   for(const [entry,sat] of [['browser',0],['browser',62],['safari',0],['standalone',0],['standalone',62]]){
+    await page.emulateMedia({colorScheme:'light'});
     await page.goto(origin+'/?top='+entry+sat+'#'+entry);
     const initial=await page.locator('meta[name=theme-color]').getAttribute('content');
     assert.equal(await page.locator('meta[name=apple-mobile-web-app-status-bar-style]').getAttribute('content'),'default');
@@ -99,15 +111,17 @@ async function checkTop(page){
       localStorage.setItem('hqy.guide.fitting','1');
       localStorage.setItem('hqy.guide.fitting/top','1');
       state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';
-      UI.show('#screen-main');
+      UI.show('#screen-main');UI.updateHomebar();
     },sat);
-    await page.waitForSelector('#globalbar:visible');
+    await page.waitForSelector('#globalbar .gb-time:visible');
+    if(entry==='standalone')await checkHomeBar(page,sat,'light');
+    else assert.equal(await page.locator('#globalbar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(41, 37, 33)','浏览器保留原顶栏');
     assert.ok(await page.evaluate(()=>{
-      Fitting.open();
+      document.querySelector('#hsDressing').click();
       const paper=getComputedStyle(document.querySelector('#fitting .rm-card')).backgroundColor;
       return ['html','body','#fitting'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===paper)&&
-        getComputedStyle(document.querySelector('#globalbar')).visibility==='hidden';
-    }),'外观打开首帧就换掉住处的深色底栏');
+        getComputedStyle(document.querySelector('#globalbar .gb-time')).visibility==='hidden';
+    }),'外观打开首帧即隐藏常驻顶栏的内容');
     await page.waitForSelector('#fitting .guide-open:visible');
     for(const mode of ['light','dark']){
       await page.emulateMedia({colorScheme:mode});
@@ -120,7 +134,7 @@ async function checkTop(page){
         return getComputedStyle(document.documentElement).colorScheme===mode&&
           ['html','body','#fitting','#fitting .rm-card'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===norm.style.color)&&
           title.top>=sat&&Math.abs(title.left+title.right-innerWidth)<2&&
-          getComputedStyle(document.querySelector('#globalbar')).visibility==='hidden';
+          getComputedStyle(document.querySelector('#globalbar .gb-time')).visibility==='hidden';
       },{mode,sat}),'视口、外观和系统取色一致，标题在安全区下方居中');
       await checkStatusEdge(page,sat,mode);
     }
@@ -134,8 +148,13 @@ async function checkTop(page){
     }
     await page.click('#fitting header button:first-child');
     await page.waitForSelector('#fitting[open]',{state:'detached'});
-    await page.waitForFunction(initial=>document.querySelector('meta[name=theme-color]').content===initial,initial);
-    await page.waitForSelector('#globalbar:visible');
+    await page.waitForSelector('#globalbar .gb-time:visible');
+    if(entry==='standalone'){
+      await page.emulateMedia({colorScheme:'dark'});
+      await checkHomeBar(page,sat,'dark');
+      await page.evaluate(()=>saveSettings({...loadSettings(),theme:'light'}));
+      await checkHomeBar(page,sat,'light');
+    }else await page.waitForFunction(initial=>document.querySelector('meta[name=theme-color]').content===initial,initial);
   }
 }
 
@@ -185,6 +204,7 @@ async function checkWindow(page){
   assert.ok(hairOnly!==before,'单点直接试发');
   await page.click('[data-fit-head="makeup"]');
   await allStyles('makeup');
+  await page.click('#fitting .guide-close'); // 首次试妆的说明卡会挡住下方款式
   await applyStyle(page,'chunxing');
   await applyStyle(page,'dansha');
   assert.ok(await pixels()!==hairOnly,'妆容应即时更新');

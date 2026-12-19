@@ -8,13 +8,19 @@ const Fitting=(()=>{
   const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  // 状态栏在网页外时也向系统提供与外观页相同的纸色。
+  // 主屏幕版从封面到离开梳妆都用当前纸色，避免关闭外观时又切回启动色。
   const theme=document.querySelector('meta[name="theme-color"]'),defaultColor=theme.content;
+  const root=document.documentElement,iosHome=root.classList.contains('ios-home');
   function syncTop(){
-    theme.content=panel.open?getComputedStyle(panel).getPropertyValue('--paper').trim():defaultColor;
+    const color=iosHome||panel.open?getComputedStyle(root).getPropertyValue('--paper').trim():defaultColor;
+    if(theme.content!==color)theme.content=color;
+  }
+  if(iosHome){
+    syncTop();
+    new MutationObserver(syncTop).observe(root,{attributes:true,attributeFilter:['data-theme']});
   }
   panel.addEventListener('close',syncTop);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(panel.open)syncTop()});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',syncTop);
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
   let accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){

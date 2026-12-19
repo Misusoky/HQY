@@ -16,7 +16,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=279">
+<script>
+// 在首屏取色前识别主屏幕启动，普通 Safari 标签页不改顶栏。
+if (navigator.standalone === true ||
+    (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout','none'))) {
+  document.documentElement.classList.add('ios-home');
+}
+</script>
+<link rel="stylesheet" href="css/game.css?v=280">
 <link rel="stylesheet" href="css/panel-guides.css?v=277">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -652,13 +659,13 @@
 <script src="js/storage.js?v=268"></script>
 <script src="js/sfx.js?v=216"></script>
 <script src="js/model.js?v=264"></script>
-<script src="js/ui.js?v=273"></script>
+<script src="js/ui.js?v=280"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=274"></script>
 <script src="js/dressing.js?v=274"></script>
 <script src="js/fit-pose.js?v=262"></script>
 <script src="js/fit-seams.js?v=274"></script>
-<script src="js/fitting.js?v=278"></script>
+<script src="js/fitting.js?v=280"></script>
 <script src="js/embroidery.js?v=69"></script>
 <script src="js/cook-catch.js?v=63"></script>
 <script src="js/incense-dial.js?v=65"></script>
