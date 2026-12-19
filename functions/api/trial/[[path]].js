@@ -1,5 +1,6 @@
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
+const SURVEY_REWARD = 1_000_000;
 const TOTAL = 50_000_000; // cumulative across all days, including previous spending
 const DAY = 86_400_000, BEIJING = 8*3_600_000;
 const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
@@ -7,7 +8,12 @@ const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY
 const inkOf = cost => Math.max(0,Math.floor(cost/1000));
 const balanceSql = `SELECT
   COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0) AS daily,
+  COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0) AS carried,
+  EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered,
   COALESCE((SELECT SUM(cost) FROM trial_calls),0) AS total`;
+const balanceBindings = (id,today) => [id,today,LIMIT+SURVEY_REWARD,id,id];
+const personalBalance = row => Math.max(0,LIMIT-row.daily,row.carried);
+const cleanAnswer = value => typeof value==='string'?value.trim():'';
 const SLOTS = 100;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
@@ -35,7 +41,7 @@ const cookie = (request) => request.headers.get('cookie')?.match(/(?:^|;\s*)__Ho
 async function digest(s) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-async function read(request) {
+async function read(request, maxBytes=MAX_AFFORDABLE_BODY) {
   if (!request.body) return null;
   const reader = request.body.getReader();
   const dec = new TextDecoder('utf-8',{fatal:true});
@@ -45,7 +51,7 @@ async function read(request) {
       const {done,value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_AFFORDABLE_BODY) { await reader.cancel().catch(()=>{}); return {unaffordable:true}; }
+      if (size > maxBytes) { await reader.cancel().catch(()=>{}); return {unaffordable:true}; }
       text += dec.decode(value,{stream:true});
     }
     return {body:JSON.parse(text+dec.decode()),size};
@@ -63,12 +69,12 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
-      const remaining=await db.prepare(balanceSql).bind(id,today).first();
+      const remaining=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
       const shared=Math.max(0,TOTAL-remaining.total);
-      const left=active?Math.max(0,Math.min(LIMIT-remaining.daily,shared)):null;
+      const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
       const replenishes=now<REFILL_END;
       return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
-        budget:LIMIT,remaining:left,ink:left===null?null:inkOf(left),inkLimit:inkOf(LIMIT),
+        budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
         nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'cache-v2'});
     }
@@ -87,6 +93,23 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         RETURNING id`).bind(await digest(token),now,expires,SLOTS,TOTAL).first();
       if (!row) return error('本轮共享笔墨或名额已用完。也可在设置里使用自己的接口。',429);
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
+    }
+    if (action==='survey') {
+      if(!id)return noPass();
+      const input=await read(request,12_000);
+      const {stars,turn}=input?.body||{};
+      const improve=cleanAnswer(input?.body?.improve), wish=cleanAnswer(input?.body?.wish);
+      if(!Number.isSafeInteger(turn)||turn<4||!Number.isInteger(stars)||stars<1||stars>5||
+        !improve||improve.length>1200||wish.length>1200)return error('请完成必填题，再提交问卷。',400);
+      const pass=await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first();
+      if(!pass)return noPass();
+      const row=await db.prepare(`INSERT INTO trial_surveys(pass_id,stars,improve,wish,created_at,reward_day)
+        SELECT ?,?,?,?,?,? WHERE ?<? AND COALESCE((SELECT SUM(cost) FROM trial_calls),0) < ?
+        ON CONFLICT(pass_id) DO NOTHING RETURNING pass_id`).bind(id,stars,improve,wish,now,today,now,REFILL_END,TOTAL).first();
+      if(row)return json({submitted:true,reward:inkOf(SURVEY_REWARD)});
+      if(await db.prepare('SELECT 1 FROM trial_surveys WHERE pass_id=?').bind(id).first())
+        return json({submitted:true,reward:0});
+      return inkUnavailable('本轮问卷奖励已结束。');
     }
     if (action!=='chat') return error('没有这个试玩入口',404);
     if (!id) return noPass();
@@ -109,12 +132,15 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     // Check the active pass and both spending caps in the same atomic write.
     const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
-        AND COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0)+? <= ?
+        AND ? <= MAX(
+          ?-COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0),
+          COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0)
+        )
         AND COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
-      RETURNING id`).bind(callId,id,reserve,now,id,now,id,today,reserve,LIMIT,reserve,TOTAL).first();
+      RETURNING id`).bind(callId,id,reserve,now,id,now,reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL).first();
     if (!row) {
       const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${balanceSql}) a`)
-        .bind(id,now,id,today).first();
+        .bind(id,now,...balanceBindings(id,today)).first();
       if(!latest.active)return noPass();
       return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
     }
@@ -150,8 +176,8 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(completedCost(u,p,c),callId).run();
     }
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
-    const measured=await db.prepare(balanceSql).bind(id,today).first();
-    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(measured.daily>=LIMIT||measured.total>=TOTAL)?'1':'0'});
+    const measured=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
+    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
 }
 export const onRequest=ctx=>handleTrial(ctx);
