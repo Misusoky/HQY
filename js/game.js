@@ -48,6 +48,7 @@ let runEpoch=0;
 function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
 function cancelInFlight(){
+  if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
   runEpoch++;
   if(typeof modelControllers!=='undefined')for(const ctrl of modelControllers)ctrl.abort();
   if(abortCtrl&&!abortCtrl.signal?.aborted)abortCtrl.abort();
@@ -2293,6 +2294,13 @@ const Game={
     });
     if(key==='library')this.findHiddenFormulas();
   },
+  openPoetryMeet(){if(this._place==='qushui')PoetryMeet.open()},
+  poetryStroll(){
+    if(this._place!=='qushui'||phase!=='FOCUS_SELECT'||courtDetained()||(state.energy??0)<10)return;
+    const ctx=['曲水亭','闲逛'];
+    const msg='主控往曲水亭闲逛。写她在水边亭廊亲见的一件小事，依当日物候、在场人和实录推进；地点用曲水亭。飞花令由独立入口办理，此行只作闲逛。';
+    this.round1(msg,'曲水亭·闲逛',10,{mode:{kind:'act',text:'曲水亭闲逛',ctx}});
+  },
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     return placeKeyOfWhere(where);
   },
@@ -2355,6 +2363,7 @@ const Game={
   },
   leavePlace(){ // 事毕回住处：收起场景页；场景中触发的剧情、结果弹窗不再压在这张景上
     this._placeCloseAfterResult=false;
+    if(this._place==='qushui'&&typeof PoetryMeet!=='undefined')PoetryMeet.reset();
     if(!this._place)return;
     this._place=null;
     $('#placeview').classList.remove('on');
