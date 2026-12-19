@@ -52,10 +52,54 @@ try{
   await checkBag(page);
   await checkMarketDressing(page);
   const {counts,handPixels}=await page.evaluate(checkLayers);
-  assert.deepEqual(counts,{heads:18*18,full:25,separates:616});
+  assert.deepEqual(counts,{heads:21*21,full:25,separates:616});
+  await checkTop(page);
   assert.deepEqual(errors,[]);
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
+
+// 模拟刘海区并核对网页的背景与取色。iOS 系统时钟和信号图标留给真机验收。
+async function checkTop(page){
+  await page.setViewportSize({width:402,height:874});
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'standalone',{value:location.hash==='#standalone'});
+  });
+  for(const standalone of [false,true]){
+    await page.goto(origin+'/?top='+Number(standalone)+(standalone?'#standalone':''));
+    const initial=await page.locator('meta[name=theme-color]').getAttribute('content');
+    await page.evaluate(()=>{
+      localStorage.setItem(SET_KEY,JSON.stringify({theme:'auto',sfx:false,bgm:false}));applyTheme();
+      document.documentElement.style.setProperty('--sat','62px');
+      localStorage.setItem('hqy.guide.fitting','1');
+      localStorage.setItem('hqy.guide.fitting/top','1');
+      state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';
+      UI.show('#screen-main');
+    });
+    await page.waitForSelector('#globalbar:visible');
+    await page.evaluate(()=>Fitting.open());
+    await page.waitForSelector('#fitting .guide-open:visible');
+    for(const mode of ['light','dark']){
+      await page.emulateMedia({colorScheme:mode});
+      await page.waitForFunction(mode=>{
+        const meta=document.querySelector('meta[name=theme-color]');
+        const root=getComputedStyle(document.documentElement),norm=document.createElement('div');
+        norm.style.color=meta.content;
+        return matchMedia('(prefers-color-scheme: dark)').matches===(mode==='dark')&&
+          root.backgroundColor===norm.style.color&&getComputedStyle(document.body).backgroundColor===norm.style.color;
+      },mode);
+      assert.ok(await page.evaluate(ios=>{
+        const title=document.querySelector('#fitTitle').getBoundingClientRect();
+        return navigator.standalone===ios&&document.documentElement.classList.contains('ios-standalone')===ios&&
+          title.top>=62&&Math.abs(title.left+title.right-innerWidth)<2&&
+          getComputedStyle(document.querySelector('#globalbar')).visibility==='hidden';
+      },standalone),'外观标题避开安全区，打开本页说明入口后保持居中');
+    }
+    await page.click('#fitting header button:first-child');
+    await page.waitForSelector('#fitting[open]',{state:'detached'});
+    await page.waitForFunction(initial=>document.querySelector('meta[name=theme-color]').content===initial,initial);
+    await page.waitForSelector('#globalbar:visible');
+  }
+}
 
 async function checkWindow(page){
   const view=page.locator('.fit-stage canvas'),save=page.locator('#fitClothes .btn-paper');
@@ -67,7 +111,7 @@ async function checkWindow(page){
     document.documentElement.dataset.theme='';
     localStorage.removeItem(SET_KEY);
     state=normalizeState(buildHeqinOpening());
-    state.dressLayers={full:'feideng',hair:'wanji'};
+    state.dressLayers={full:'feideng',hair:'guiyan'};
     state.inventory=[];state.servantIds=[];
     phase='FOCUS_SELECT';captureXunStart();
     Fitting.open();
@@ -85,14 +129,14 @@ async function checkWindow(page){
   const allStyles=async part=>{
     const rows=await page.locator('#fitItems [data-id]').evaluateAll(items=>items.map(it=>it.dataset.id));
     assert.deepEqual(rows,await page.evaluate(key=>Object.keys(Dressing.heads[key]),part));
-    assert.equal(rows.length,18);
+    assert.equal(rows.length,21);
     assert.equal(await page.locator('#fitAsk').count(),0);
     assert.equal(await stageHeight(),height);
   };
   await allStyles('hair');
-  assert.equal(await page.getAttribute('#fitItems [aria-pressed=true]','data-id'),'wanji');
+  assert.equal(await page.getAttribute('#fitItems [aria-pressed=true]','data-id'),'guiyan');
   await page.evaluate(()=>{Fitting.choose('xingxia');Fitting.confirm()});
-  assert.ok(await save.isDisabled()&&await pixels()===before,'发型页忽略妆容编号');
+  assert.ok(await save.isDisabled()&&await pixels()===before,'发型页忽略旧款编号');
   await page.click('#fitItems [data-id="yuepo"]');
   await page.waitForFunction(()=>document.querySelector('#fitState').textContent==='预览失败');
   assert.ok(await save.isDisabled()&&await pixels()===before,'缺图不存，保留上一张预览');
@@ -103,11 +147,11 @@ async function checkWindow(page){
   assert.ok(hairOnly!==before,'单点直接试发');
   await page.click('[data-fit-head="makeup"]');
   await allStyles('makeup');
-  await applyStyle(page,'xingxia');
-  await applyStyle(page,'dianjiang');
+  await applyStyle(page,'chunxing');
+  await applyStyle(page,'dansha');
   assert.ok(await pixels()!==hairOnly,'妆容应即时更新');
-  assert.match(await page.getAttribute('.fit-stage','aria-label'),/珠桂髻、点绛$/);
-  assert.ok(await page.evaluate(()=>state.dressLayers.hair==='wanji'&&!state.dressLayers.makeup));
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/珠桂髻、丹砂$/);
+  assert.ok(await page.evaluate(()=>state.dressLayers.hair==='guiyan'&&!state.dressLayers.makeup));
   await page.click('#fitClothes button:first-child');
   await page.waitForFunction(img=>document.querySelector('.fit-stage canvas').toDataURL()===img,before);
   assert.ok(await save.isDisabled());
@@ -144,7 +188,7 @@ async function checkWindow(page){
   await tryOn();
   await page.waitForSelector('#fitClothes .btn-paper:enabled');
   await page.click('[data-fit-head="hair"]');
-  await applyStyle(page,'yunji');
+  await applyStyle(page,'biyi');
   await page.emulateMedia({reducedMotion:'reduce'});
   for(const [width,height] of [[844,390],[320,568],[568,320],[1440,900]]){
     await page.setViewportSize({width,height});
@@ -159,19 +203,19 @@ async function checkWindow(page){
       return !top.some((v,i)=>i%4===3&&v>20)&&g.getImageData(w/2,h*.4,1,1).data[3]>240;
     }),'最高发髻未被裁切且面部仍在取景框内');
   }
-  assert.ok(await page.evaluate(()=>state.dressLayers.full==='feideng'&&safePoint.state.dressLayers.hair==='wanji'));
+  assert.ok(await page.evaluate(()=>state.dressLayers.full==='feideng'&&safePoint.state.dressLayers.hair==='guiyan'));
   await page.setViewportSize({width:390,height:844});
   await page.click('[data-fit-head="makeup"]');
   await applyStyle(page,'hongmei');
   const mixed=await pixels();
   await save.click();
   await page.waitForSelector('#fitting[open]',{state:'detached'});
-  const expected={full:null,skirt:'brocade',top:'wardrobe-005',hair:'yunji',makeup:'hongmei'};
+  const expected={full:null,skirt:'brocade',top:'wardrobe-005',hair:'biyi',makeup:'hongmei'};
   const saves=await page.evaluate(()=>[loadCurrent(),JSON.parse(localStorage.getItem(SV.auto))].map(p=>({
     layers:p.state.dressLayers,count:p.state.inventory.length,
     hair:p.xunStart.state.dressLayers.hair,makeup:p.xunStart.state.dressLayers.makeup
   })));
-  for(const saved of saves)assert.deepEqual(saved,{layers:expected,count:0,hair:'yunji',makeup:'hongmei'});
+  for(const saved of saves)assert.deepEqual(saved,{layers:expected,count:0,hair:'biyi',makeup:'hongmei'});
   await page.evaluate(()=>{
     if(!saveToSlot(1,false)||!loadFromSlot(SV.manual(1)))throw Error('换装后手动存档无法恢复');
     Fitting.open();
@@ -190,9 +234,9 @@ async function checkWindow(page){
     }};
     restoreSave({state:old,history:[],xunStart:{state:cloneGameData(old),history:[]}});
     restoreSave(loadCurrent());
-    return [state,safePoint.state].every(s=>!s.dressLayers.ornaments&&s.dressLayers.hair==='yunji'&&
+    return [state,safePoint.state].every(s=>!s.dressLayers.ornaments&&s.dressLayers.hair==='original'&&
       s.dressLayers.makeup==='hongmei'&&JSON.stringify(s.inventory)===bag);
-  }),'旧档与旬首各退还原物一次，两种造型都保留');
+  }),'旧档与旬首各退还原物一次，下架发型恢复原发式，妆容保留');
 }
 
 async function checkAvatar(page){
@@ -338,9 +382,9 @@ async function checkBag(page){
   assert.equal(payload.part,'妆容');
   assert.equal(payload.accessory.name,'宫花一匣');
   assert.doesNotMatch(JSON.stringify(body),/不应发送|家传玉佩|长命银锁/);
-  assert.equal(payload.choices.length,17);
+  assert.equal(payload.choices.length,20);
   await page.click('[data-fit-head="hair"]');
-  assert.equal(await page.locator('#fitItems [data-id]').count(),18);
+  assert.equal(await page.locator('#fitItems [data-id]').count(),21);
   await page.evaluate(async()=>{
     const real=requestDressing;
     let finish;
@@ -373,9 +417,10 @@ async function checkMarketDressing(page){
     state.market={ym:marketKey(),version:MARKET_VERSION,items:marketFallback(marketKey()).slice(0,20)};
     await Game.openMarket();
   });
+  await page.click('.guide-close');
   await page.click('.market-nav button:has-text("首饰")');
   const pins=page.locator('#marketOrnaments button');
-  assert.equal(await pins.count(),6);
+  assert.equal(await pins.count(),7);
   assert.ok(await pins.evaluateAll(rows=>rows.every(row=>{
     const desc=row.querySelector('.nr-role');
     return desc.clientWidth>=desc.scrollWidth&&desc.clientHeight>=desc.scrollHeight;
@@ -407,7 +452,7 @@ async function checkMarketDressing(page){
 async function checkLayers(){
   const load=async id=>{
     const img=new Image();
-    img.src='assets/appearance/'+id+(id.startsWith('makeup-')?'.svg':'.webp');
+    img.src='assets/appearance/'+id+'.webp';
     await img.decode();
     return img;
   };
@@ -417,27 +462,15 @@ async function checkLayers(){
   const collection=Object.fromEntries(await Promise.all(ids.map(async id=>[id,await load('portraits/'+id)])));
   const styles={...collection},colors={...collection};
   for(const id of ids)if(FitPortraits.hairSource(id)!==id)styles[id]=await load('portraits/'+FitPortraits.hairSource(id));
-  for(const id of Object.keys(Dressing.heads.hair))if(!styles[id])styles[id]=await load('hair-'+id);
-  for(const id of Object.keys(Dressing.heads.makeup))if(!colors[id])colors[id]=await load('makeup-'+id);
   let head;
   const crowns=new Map();
   for(const [makeup,color] of Object.entries(colors)){
-    let reference,eyes,forehead,cheeks;
+    let eyes,forehead,cheeks;
     for(const [style,hair] of Object.entries(styles)){
-      const overlay=!ids.includes(makeup);
-      const layer=overlay?FitSeams.headLayer(portrait,hair,style,collection.original,'original',color):
-        FitSeams.headLayer(portrait,hair,style,color,makeup);
+      const layer=FitSeams.headLayer(portrait,hair,style,color,makeup);
       if(layer.width!==780)throw Error(style+' / '+makeup+' 高清图被降采样');
       const ctx=layer.getContext('2d',{willReadFrequently:true});
       const pixels=(x,y,w,h)=>ctx.getImageData((x-388)*3,y*3,w*3,h*3).data;
-      if(!ids.includes(style)){
-        // 三倍插值时，最外侧一个像素会采到脸旁的发丝。
-        const face=pixels(487,195,62,82);
-        reference??=face;
-        if(!face.every((v,i)=>v===reference[i]))throw Error(style+' 改动了脸或颈部');
-        const extra=pixels(576,267,6,10);
-        if(extra.some((v,i)=>i%4===3&&v>90))throw Error(style+' 右耳外有重影');
-      }
       const paint=pixels(489,174,58,69);
       eyes??=paint;
       if(!paint.every((v,i)=>v===eyes[i]))throw Error(style+' 改动了 '+makeup+' 的眉眼');
@@ -464,6 +497,12 @@ async function checkLayers(){
         throw Error('白玉莲冠透底');
       if(style==='diemeng'&&[454,572].some(x=>pixels(x,82,8,8).some((v,i)=>i%4===3&&v>30)))
         throw Error('银蝶飞仙髻双环内残留绢底');
+      if(style==='chunmian'&&[451,581].some(x=>pixels(x,108,3,2).some((v,i)=>i%4===3&&v>30)))
+        throw Error('海棠环髻双环内残留绢底');
+      if(style==='biyi'&&pixels(498,87,39,8).some((v,i)=>i%4===3&&v<245))
+        throw Error('双鱼碧玉梳透底');
+      if(style==='guiyan'&&pixels(440,112,6,4).some((v,i)=>i%4===3&&v<245))
+        throw Error('银燕透底');
       if(style==='fengshou'&&pixels(582,300,60,50).some((v,i)=>i%4===3&&v>30))
         throw Error('束锦辫发带下残留原衣料');
       if(style==='original')lips.add(pixels(512,242,14,7).join());

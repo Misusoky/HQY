@@ -19,7 +19,7 @@ function fixture(){
       npcs:{甲:maid('秋棠','贴身'),乙:maid('流萤','针线',{extraJobs:['贴身']}),
         丙:maid('小莲','闲差'),丁:maid('晚香','贴身',{status:'已遣出'}),戊:{...maid('凉月','贴身'),dead:true},
         己:maid('德安','贴身',{role:'eunuch'})},servantIds:['甲','乙','丙','丁','戊','己'],
-      dressLayers:{top:'haitang',skirt:'brocade',hair:'wanji',makeup:'xingxia'},
+      dressLayers:{top:'haitang',skirt:'brocade',hair:'guiyan',makeup:'chunxing'},
       inventory:[{name:'家传玉佩',count:2,src:'家中所赠',note:'贴身之物，不典不卖',pawnable:false,traits:['温润']},
         {name:'家传玉佩',count:1,src:'旧物',note:'另一件'},{name:'曲水银叶簪',count:1,kind:'首饰',note:'飞花令诗会彩头'}].map(itemFlags)};
     let saves=0;
@@ -50,12 +50,12 @@ test('新档自带可用饰品，和亲信物、材料、摆件、任务线索�
   ].some(it=>dressingAllowed(itemFlags({count:1,...it})))`),false);
   assert.match(run("bagPane='gift';UI.sheetItems()"),/可梳妆/);
 });
-test('两部位各十七款，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
+test('两部位各二十款，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
   const run=fixture();
   for(const part of ['hair','makeup']){
     const result=run(`Dressing.choices('${part}','original')`);
-    assert.equal(new Set(result.map(o=>o.id)).size,17);
-    assert.equal(new Set(result.map(o=>o.name)).size,17);
+    assert.equal(new Set(result.map(o=>o.id)).size,20);
+    assert.equal(new Set(result.map(o=>o.name)).size,20);
     assert.equal(result.length,run(`Object.keys(Dressing.heads.${part}).length-1`));
     for(const o of result){
       assert.ok(o.name&&o.id!=='original'&&new Set(o.keywords.split('、').filter(Boolean)).size>=8,o.name);
@@ -63,8 +63,7 @@ test('两部位各十七款，名称、关键词和原图齐全，排除原样�
       assert.equal(other.length,result.length-1);
       assert.ok(other.every(c=>c.id!==o.id));
       const source=part==='hair'?run(`FitPortraits.hairSource('${o.id}')`):o.id;
-      const file=run(`FitPortraits.has('${o.id}')`)?'portraits/'+source+'.webp':
-        part+'-'+o.id+(part==='hair'?'.webp':'.svg');
+      const file='portraits/'+source+'.webp';
       assert.ok(existsSync('assets/appearance/'+file),file);
     }
   }
@@ -84,7 +83,7 @@ test('只用在任贴身侍女，也认兼差。禁止过期引用、已离宫�
   assert.equal(run('activePersonalMaids().map(r=>r.id).join()'),'甲,乙');
   assert.equal(run('wear({...state.inventory[0]})'),false);
   for(const id of ['丙','丁','戊','己','不存在'])assert.equal(run(`wear(undefined,'${id}')`),false);
-  for(const id of ['wanji','original','haitang','__proto__',''])assert.equal(run(`Dressing.wear(state,'hair','${id}',state.inventory[0],'甲',save)`),false);
+  for(const id of ['guiyan','wanji','original','haitang','__proto__',''])assert.equal(run(`Dressing.wear(state,'hair','${id}',state.inventory[0],'甲',save)`),false);
   assert.equal(run('saves'),0);
   assert.equal(run("wear(undefined,'乙');Dressing.active(state,'hair').maid"),'流萤');
 });
@@ -93,15 +92,15 @@ test('发型与妆容各用一件，同一部位须先取消；读档后分别�
   assert.ok(run('wear()'));
   assert.equal(run('state.inventory[0].count'),1);
   assert.equal(run('state.dressLayers.hair'),'tinglan');
-  assert.equal(run('state.dressLayers.makeup'),'xingxia');
+  assert.equal(run('state.dressLayers.makeup'),'chunxing');
   assert.equal(run('wear()'),false);
   assert.equal(run('removePaint()'),false);
   assert.ok(run("paint()&&state.dressLayers.makeup==='zhuyu'&&state.dressLayers.hair==='tinglan'"));
-  assert.equal(run("Dressing.wear(state,'makeup','dianjiang',state.inventory[0],'甲',save)"),false);
+  assert.equal(run("Dressing.wear(state,'makeup','dansha',state.inventory[0],'甲',save)"),false);
   assert.equal(run("Dressing.active(state,'hair').item.name"),'家传玉佩');
   assert.equal(run("Dressing.active(state,'makeup').item.name"),'曲水银叶簪');
   assert.ok(run(`state=JSON.parse(JSON.stringify(state));takeOff()`));
-  assert.equal(run('state.dressLayers.hair'),'wanji');
+  assert.equal(run('state.dressLayers.hair'),'guiyan');
   assert.equal(run('state.dressLayers.makeup'),'zhuyu');
   assert.equal(run("Dressing.active(state,'makeup').maid"),'流萤');
   assert.equal(run('takeOff()'),false);
@@ -193,6 +192,28 @@ test('内测旧档退还单双件饰品，保留发妆、来源和数量，重�
   }
 });
 
+test('下架发妆只恢复相应栏位，保留同名上衣、仍可用的另一个部位与旧首饰',()=>{
+  const run=fixture();
+  run('Fitting.freeLooks=true');
+  for(const [key,ids] of [['hair',['wanji','shuanghuan','yunji']],['makeup',['xingxia','haitang','dianjiang']]]){
+    for(const id of ids){
+      assert.ok(run(`(()=>{
+        const s={dressLayers:{top:'haitang',hair:'tinglan',makeup:'guiyan',${key}:'${id}'},inventory:[]};
+        releaseFittingItems(s);
+        const parts=s.dressLayers;
+        return !Object.hasOwn(Dressing.heads.${key},'${id}')&&parts.top==='haitang'&&parts.${key}==='original'&&
+          (${key==='hair'?"parts.makeup==='guiyan'":"parts.hair==='tinglan'"});
+      })()`),id);
+    }
+  }
+  assert.ok(run(`state.dressLayers={top:'haitang',hair:'wanji',makeup:'haitang',
+    ornament:{part:'hair',item:{name:'杏花木簪',count:1},index:0,before:'tinglan'}};
+    releaseFittingItems(state);releaseFittingItems(state);
+    state.dressLayers.hair==='original'&&state.dressLayers.makeup==='original'&&state.inventory[0].count===1&&
+    Dressing.hint(state.inventory[0])==='杏花簇髻 · 春杏'&&Dressing.hint({name:'海棠绒花'})==='海棠环髻 · 春眠'&&
+    Dressing.hint({name:'红玛瑙如意簪'})==='如意扇髻 · 丹砂'`));
+});
+
 function ornamentFixture(){
   const run=fixture();
   run(`
@@ -207,13 +228,13 @@ function ornamentFixture(){
   `);
   return run;
 }
-test('东西市的 17 种成品覆盖全部发型与妆容。每种实购两件，分别梳妆和退还',()=>{
+test('东西市的 20 种成品覆盖全部发型与妆容。每种实购两件，分别梳妆和退还',()=>{
   const run=ornamentFixture();
-  assert.equal(run('new Set(catalog.map(o=>o.name)).size'),17);
+  assert.equal(run('new Set(catalog.map(o=>o.name)).size'),20);
   for(const part of ['hair','makeup']){
     assert.equal(run(`catalog.map(o=>o.${part}).sort().join()`),run(`Dressing.choices('${part}').map(c=>c.id).sort().join()`));
   }
-  for(let i=0;i<17;i++){
+  for(let i=0;i<20;i++){
     const name=run(`catalog[${i}].name`);
     assert.ok(run(`(()=>{
       const o=catalog[${i}],{name,city,price}=o,p=state.protagonist,was=p.silver;
@@ -237,38 +258,38 @@ test('东西市的 17 种成品覆盖全部发型与妆容。每种实购两件�
       return true;
     })()`),name);
   }
-  assert.ok(run(`Dressing.choices('hair','original',{name:catalog[0].name,crafted:true}).length===17`));
+  assert.ok(run(`Dressing.choices('hair','original',{name:catalog[0].name,crafted:true}).length===20`));
   assert.ok(run(`state.time.month++;Game._place=catalog[0].city;Game.buyCityMarket(catalog[0].city,catalog[0].name);state.inventory.length===1`));
 });
 test('宫市按月轮换、跨年连续三个月覆盖全部。旧档已售旧货不变，新货售罄不可重刷',async()=>{
   const run=ornamentFixture();
-  assert.ok(run(`marketNormalize([{kind:'食物',name:'桃枝绢花'}],'1-1').length===26&&
+  assert.ok(run(`marketNormalize([{kind:'食物',name:'桃枝绢花'}],'1-1').length===27&&
     marketNovelties([{kind:'食物',name:'桃枝绢花'}],'1-1').every(r=>r.name!=='桃枝绢花')`));
-  assert.equal(run("new Set(['1-12','2-1','2-2'].flatMap(ym=>marketOrnaments(ym).map(o=>o.name))).size"),17);
+  assert.equal(run("new Set(['1-12','2-1','2-2'].flatMap(ym=>marketOrnaments(ym).map(o=>o.name))).size"),20);
   run(`state.market={ym:'1-1',version:MARKET_VERSION,items:marketFallback('1-1').slice(0,20)};
     state.market.items[2].stock=0;const old=JSON.stringify(state.market.items);`);
   await run('Game.openMarket()');
-  assert.ok(run(`state.market.items.length===26&&JSON.stringify(state.market.items.slice(0,20))===old`));
-  assert.match(run('UI.sheetMarket()'),/梳妆首饰 · 6 样/);
-  assert.match(run('UI.sheetMarketDetail(20)'),/低盘髻 · 杏霞/);
+  assert.ok(run(`state.market.items.length===27&&JSON.stringify(state.market.items.slice(0,20))===old`));
+  assert.match(run('UI.sheetMarket()'),/梳妆首饰 · 7 样/);
+  assert.match(run('UI.sheetMarketDetail(20)'),/杏花簇髻 · 春杏/);
   run('Game.buyMarketItem(20);Game.buyMarketItem(20);Game.buyMarketItem(20)');
   await run('Game.openMarket()');
-  assert.ok(run(`state.market.items.length===26&&state.market.items[20].stock===0&&state.inventory[0].count===2&&
+  assert.ok(run(`state.market.items.length===27&&state.market.items[20].stock===0&&state.inventory[0].count===2&&
     state.inventory[0].name==='杏花木簪'&&state.protagonist.silver===2984&&dressingAllowed(state.inventory[0])`));
   assert.ok(run(`Fitting.dressingEnabled=false;marketFallback('1-1').length===20&&!UI.sheetMarket().includes('梳妆首饰')&&
     !UI.sheetCityMarket('eastMarket').includes('首饰铺')&&!ornamentGiftGuide()&&!feastOrnament(state,'great')`));
 });
-test('17 件首饰都能由人物依约送达。口头许诺不入囊，重复结算只送一次',()=>{
+test('20 件首饰都能由人物依约送达。口头许诺不入囊，重复结算只送一次',()=>{
   const run=ornamentFixture();
   run(`const promiseGift=(npc,text)=>dialogueGiftBackfill(state,{who:npc,lines:[{who:'npc',name:npc,text}]},[{type:'say',who:npc,text}]);`);
   assert.equal(run("promiseGift('沈美人','明日送你桃枝绢花可好？').length"),0);
-  for(let i=0;i<17;i++){
+  for(let i=0;i<20;i++){
     const name=run(`catalog[${i}].name`);
     assert.equal(run(`promiseGift('沈美人','明日我送你'+catalog[${i}].name+'。').length`),1,name);
   }
   assert.equal(run('state.inventory.length'),0);
   run('state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);state.turn++;dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
-  assert.ok(run(`state.inventory.length===17&&state.inventory.every(it=>it.count===1&&it.src==='沈美人赠'&&
+  assert.ok(run(`state.inventory.length===20&&state.inventory.every(it=>it.count===1&&it.src==='沈美人赠'&&
     giftAllowed(it)&&dressingAllowed(it)&&it.kind==='首饰'&&Dressing.match(it))`));
   assert.equal(run("promiseGift('皇帝','明日朕送你赤金双凤钗。').length"),1);
   assert.ok(run(`state.turn++;dialogueGiftArrivalTick();const imperial=state.inventory.at(-1);
@@ -291,6 +312,6 @@ test('节宴得体以上赏一件可梳妆的御赐首饰，优先补缺，戴�
     Math.random=()=>0;
     Game._festPerform('琴','','');Game._festPerform('琴','','');`);
   assert.match(run('messages.join()'),/御赐「赤金双凤钗」/);
-  assert.ok(run(`const prize=state.inventory.at(-1);state.inventory.length===16&&prize.count===1&&!giftAllowed(prize)&&
+  assert.ok(run(`const prize=state.inventory.at(-1);state.inventory.length===catalog.length-1&&prize.count===1&&!giftAllowed(prize)&&
     !prize.pawnable&&dressingAllowed(prize)&&itemDisplayCategory(prize)==='gift'`));
 });

@@ -35,12 +35,14 @@
   --sans:"Zhuque Fangsong","STFangsong","FangSong","仿宋","Songti SC","STSong","宋体","SimSun",serif;
   --serif:"Zhuque Fangsong","STFangsong","FangSong","仿宋","Songti SC","STSong","宋体","SimSun",serif;
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+  --fit-top:#eedfd5; --status-ink:#895f57;
   --action:#8d362d; --chrome:#292521; --chrome-ink:#fbf1df;
   --stage:min(100%, max(420px, 52dvh)); --reader:min(100%, 760px);
   --gutter:clamp(14px, 4vw, 28px);
   --gbar-h:calc(54px + var(--sat)); /* 常驻顶栏实际高度：同步脚本会按实测值覆盖 */
 }
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+  --fit-top:#2c201c; --status-ink:var(--fit-top);
   --paper:#201b18; --paper-deep:#2d2520; --card:#322b25;
   --ink:#efe7d7; --ink-soft:#a89c88;
   --cinnabar:#ed9c8a; --cinnabar-deep:#783029; --indigo:#a1bbc0; --gold:#d6b27b; --emphasis:#dfaa93;
@@ -50,6 +52,7 @@
   --line-strong:rgba(239,231,215,.3); --line-gold:rgba(200,163,92,.5);
 }}
 :root[data-theme="dark"]{
+  --fit-top:#2c201c; --status-ink:var(--fit-top);
   --paper:#201b18; --paper-deep:#2d2520; --card:#322b25;
   --ink:#efe7d7; --ink-soft:#a89c88;
   --cinnabar:#ed9c8a; --cinnabar-deep:#783029; --indigo:#a1bbc0; --gold:#d6b27b; --emphasis:#dfaa93;
@@ -1807,15 +1810,32 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   display:grid;grid-template-rows:42px minmax(0,1fr) auto 52px;gap:8px;
   width:100%;height:100%;max-height:none;max-width:none;
   border:0;border-radius:0;box-shadow:none;overflow:hidden;background:var(--paper);
-  padding:calc(12px + env(safe-area-inset-top))
+  padding:calc(12px + var(--sat))
     max(clamp(10px,3vw,24px),calc(8px + env(safe-area-inset-right)))
-    calc(10px + env(safe-area-inset-bottom))
+    calc(10px + var(--sab))
     max(clamp(10px,3vw,24px),calc(8px + env(safe-area-inset-left)));
 }
-/* 全屏试衣的纸面从安全区连续铺开，花线留在标题上方。 */
+/* Safari 在全屏弹窗后仍可能取到住处底色。让视口、页面与绢面上沿用同一色。 */
+html:has(#fitting[open]),body:has(#fitting[open]){background:var(--fit-top)}
+body:has(#fitting[open]) #globalbar{visibility:hidden}
 #fitting .rm-card::before{
   inset:0;-webkit-mask-image:none;mask-image:none;
   -webkit-backdrop-filter:none;backdrop-filter:none;
+  background:linear-gradient(var(--fit-top),transparent calc(var(--sat) + 48px)),var(--gauze-face);
+}
+/* iOS 主屏幕模式的透明状态栏固定用白字。只在有安全区时给时钟、信号下方铺一层渐淡的绛色。 */
+html.ios-standalone{
+  --status-height:min(calc(var(--sat) * 1.8),calc(var(--sat) + 26px));
+  --status-wash:linear-gradient(179deg,var(--status-ink) 10%,color-mix(in srgb,var(--status-ink) 95%,transparent) 45%,
+    color-mix(in srgb,var(--status-ink) 55%,transparent) 64%,color-mix(in srgb,var(--status-ink) 12%,transparent) 80%,transparent 90%);
+}
+.ios-standalone body:has(#fitting[open]),html.ios-standalone:has(#fitting[open]){background:var(--status-ink)}
+.ios-standalone #fitting .rm-card::before{
+  background:var(--status-wash) top/100% var(--status-height) no-repeat,var(--gauze-face);
+}
+.ios-standalone body:has(:is(#screen-start,#screen-create,#screen-court).active)::after{
+  content:"";pointer-events:none;position:fixed;inset:0 0 auto;z-index:67;
+  height:var(--status-height);background:var(--status-wash);
 }
 #fitting .rm-card::after{
   top:calc(var(--sat) + 5px);left:0;right:0;margin-inline:auto;
@@ -1826,10 +1846,16 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 @media(max-height:480px){#fitting .rm-card::after{top:calc(var(--sat) + 2px);height:10px}}
 #fitting header,#fitting footer,#fitting nav{display:flex;align-items:center;justify-content:space-between}
+#fitting header{position:relative}
 #fitting header>*{flex:1;font-size:15px}
 #fitting header button{text-align:left}
-#fitting header h2{text-align:center;font-size:21px;font-weight:400;letter-spacing:.25em}
+#fitting header button:first-child{flex:0 0 25%}
+#fitting header h2{position:absolute;left:50%;transform:translateX(-50%);padding-left:.25em;font-size:21px;font-weight:400;letter-spacing:.25em;white-space:nowrap}
 #fitState{text-align:right;color:var(--cinnabar)}
+@media(max-width:360px){
+  #fitting #fitState,#fitting header .guide-open{font-size:13px}
+  #fitting header .guide-open{padding-inline:5px 0}
+}
 #fitting button{min-height:40px;font-size:15px}
 #fitting button:disabled{opacity:.5}
 .fit-stage{position:relative;min-height:0;background:linear-gradient(90deg,#dfbf9952,transparent 22% 78%,#dfbf9952),#fcf5e8;box-shadow:inset 0 0 0 1px #b77e4a38}
@@ -1863,7 +1889,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #fitting footer{gap:12px;border-top:1px solid var(--gauze-line);padding-top:7px}
 #fitting footer button{flex:1;padding-inline:0}
 @media(max-height:480px){
-  #fitting .rm-card{grid-template-rows:36px minmax(0,1fr) 44px;grid-template-columns:minmax(0,1fr) 90px minmax(0,1fr);padding-block:calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-bottom))}
+  #fitting .rm-card{grid-template-rows:36px minmax(0,1fr) 44px;grid-template-columns:minmax(0,1fr) 90px minmax(0,1fr);padding-block:calc(6px + var(--sat)) calc(6px + var(--sab))}
   #fitItems{grid-auto-flow:row;grid-auto-columns:auto;grid-column:3;grid-row:2;grid-template-columns:1fr;align-content:safe center;overflow:auto}
 }
 

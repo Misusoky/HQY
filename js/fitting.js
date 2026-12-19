@@ -3,12 +3,20 @@ const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
   const {heads,labels:headLabels,headId}=Dressing;
-  const makeupUrl=id=>'assets/appearance/makeup-'+id+'.svg';
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
   const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
+  // iOS 从主屏幕启动时，状态栏叠在网页上。浏览器则可跟随 theme-color 取色。
+  const theme=document.querySelector('meta[name="theme-color"]'),defaultColor=theme.content;
+  const standalone=navigator.standalone===true;
+  if(standalone)document.documentElement.classList.add('ios-standalone');
+  function syncTop(){
+    theme.content=panel.open?getComputedStyle(panel).getPropertyValue(standalone?'--status-ink':'--fit-top').trim():defaultColor;
+  }
+  panel.addEventListener('close',syncTop);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(panel.open)syncTop()});
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
   let accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
@@ -31,6 +39,7 @@ const Fitting=(()=>{
     if(accessory)tab(Dressing.match(accessory)?.hair===worn.hair?'makeup':'hair');
     else tab(worn.full?'full':'top');
     panel.showModal();
+    syncTop();
     resize();
     if(accessory)find('#fitItems').scrollTo(0,0);
     else reveal();
@@ -90,7 +99,7 @@ const Fitting=(()=>{
     const width=Math.round(w*ratio),height=Math.round(h*ratio);
     if(bodyScale&&view.width===width&&view.height===height)return;
     stopMotion();
-    // 留出内框和鞋尖的距离。叠云髻从原稿第 31 行开始，横屏也不能顶到上框。
+    // 留出内框和鞋尖的距离，横屏时高髻也不能顶到上框。
     const inset=Math.min(12,h*.06)*ratio;
     bodyScale=Math.min(width*1.1/1024,(height-2*inset)/1536);
     nearScale=Math.min(width/268,height/360,3);
@@ -125,12 +134,11 @@ const Fitting=(()=>{
     return sources.get(src);
   }
   function face(hair,makeup,load=source){
-    const style=hair&&load(url(FitPortraits.has(hair)?'portraits/'+FitPortraits.hairSource(hair):'hair-'+hair));
-    const color=makeup&&!FitPortraits.has(makeup)?'original':makeup;
-    const base=color&&load(url('portraits/'+color));
-    const overlay=color!==makeup?load(makeupUrl(makeup)):null;
-    return Promise.all([load(url('portrait')),style,base,overlay])
-      .then(([portrait,locks,skin,tint])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,color,tint)}));
+    const sourceId=hair&&FitPortraits.hairSource(hair);
+    const style=sourceId&&load(url('portraits/'+sourceId));
+    const base=makeup===sourceId?style:makeup&&load(url('portraits/'+makeup));
+    return Promise.all([load(url('portrait')),style,base])
+      .then(([portrait,locks,skin])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,makeup)}));
   }
   // 以双眼中点 (518,195) 定取景框。保留发顶、耳坠与领缘，不截取受屏幕尺寸影响的预览。
   function snapshot(head,clothes){

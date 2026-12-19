@@ -1,9 +1,6 @@
 /* 发型、妆容目录，首饰配款及旧档借用记录。 */
 const Dressing=(()=>{
-  const heads={
-    hair:{...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
-    makeup:{...FitPortraits.names('makeup'),xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
-  };
+  const heads={hair:FitPortraits.names('hair'),makeup:FitPortraits.names('makeup')};
   const labels={hair:'发型',makeup:'妆容'};
   const keywords={
     hair:{
@@ -13,9 +10,6 @@ const Dressing=(()=>{
       zhaodian:'赤金、双凤、凤凰、凤纹、红宝石、金冠、对称垂珠、礼髻、华贵、庄严',
       yuepo:'珍珠、东珠、银桂、银花、珠链、珍珠发箍、月白、对称云鬓、端丽',
       fengshou:'赤缎、红绳、发带、琥珀、枫叶、横簪、细辫、高髻、利落、飒爽',
-      wanji:'素银、素簪、木簪、乌木、杏花、单簪、素面、低盘、家常、简净',
-      shuanghuan:'小金花、成对宫花、绒花、海棠、花朵、双簪、双鬟、小巧、活泼、轻盈',
-      yunji:'碧玉、翡翠、如意簪、如意纹、红玛瑙、金梳、青绿、叠云、高盘髻、端庄',
       zhuyu:'竹叶、竹节、青竹、银叶簪、青玉、水滴、细编辫、侧挽偏髻、素雅、书卷气',
       hongmei:'红梅、梅枝、腊梅、落雪、石榴石、深红、斜簪、偏髻、慵懒、疏朗',
       diemeng:'蝴蝶、双蝶、银蝶、掐丝、紫晶、琉璃、淡紫、珠串流苏、双环高髻、灵动',
@@ -23,7 +17,13 @@ const Dressing=(()=>{
       qinghe:'莲花、荷花、芙蕖、莲瓣、白玉冠、贝母、素色横簪、半披长发、清逸',
       jinling:'金铃、铃铛、绿松石、红珊瑚、金线、垂链、细辫编发、双高髻、西域、明快',
       xinghe:'星辰、星芒、蓝宝石、青金石、靛蓝、银丝、长流苏、横髻、两把头、雍容',
-      guimi:'桂花、金桂、黄绢花、杏黄、系带、绸结、琥珀珠、高绾圆髻、闲适、俏皮'
+      guimi:'桂花、金桂、黄绢花、杏黄、系带、绸结、琥珀珠、高绾圆髻、闲适、俏皮',
+      guiyan:'飞燕、燕尾、银燕、烧蓝、蓝宝石、衔珠、斜簪、单环、高髻、清俊',
+      chunxing:'杏花、木簪、乌木、蜜蜡、杏黄、金花蕊、花枝、簇花高髻、暖春、柔婉',
+      tengyan:'紫藤、藤萝、藤花、垂花、紫晶、银丝、步摇、长流苏、两侧低髻、娴静',
+      chunmian:'海棠、绒花、粉色宫花、成对、金叶、珊瑚珠、双环、对称、娇俏、轻盈',
+      biyi:'双鱼、金鱼、游鱼、水纹、碧玉、玉梳、半月梳、青玉环、螺髻、清逸',
+      dansha:'红玛瑙、如意簪、如意云头、赤金、垂珠、金链、中分、扇形、礼髻、庄重'
     },
     makeup:{
       tinglan:'白玉、羊脂玉、玉兰、素面、清润、细平眉、柔棕长睫、薄粉、淡豆沙唇',
@@ -32,9 +32,6 @@ const Dressing=(()=>{
       zhaodian:'赤金、凤凰、凤纹、红宝石、朱砂花钿、柔金眼影、正红唇、明艳、端庄',
       yuepo:'珍珠、东珠、银桂、月白、素银、冷粉、眼下双珠、细银眼线、粉莓唇、清透',
       fengshou:'琥珀、枫叶、枫红、赤缎、红绳、暖棕眼尾、浅雀斑、陶红唇、明快',
-      xingxia:'杏花、蜜蜡、黄玉、浅金、杏橘薄晕、暖杏唇、淡妆、温柔、日常',
-      haitang:'海棠、红珊瑚、蔷薇、玫瑰、玫红胭脂、双颊绯红、花瓣唇、娇艳',
-      dianjiang:'红玛瑙、石榴、朱砂、绛红、眉间小花钿、深绛唇、古典、沉静',
       zhuyu:'青竹、竹叶、银叶、青玉、碧玉、温润无瑕、茶棕上挑眼线、清淡颊色、水润茶粉唇、素雅',
       hongmei:'红梅、梅花、落雪、石榴石、酒红眼尾、单侧梅花面靥、薄红鼻尖、樱红晕唇、冷艳',
       diemeng:'蝴蝶、银蝶、紫晶、琉璃、藤紫、蝶翼眼线、长翘睫、眼下碎光、藕粉亮唇、轻灵',
@@ -42,30 +39,39 @@ const Dressing=(()=>{
       qinghe:'莲花、芙蕖、荷叶、白玉、贝母、藕粉、杏眼、细扇长睫、芙蓉颊、浅粉水光唇、清甜',
       jinling:'金铃、绿松石、珊瑚、金线、西域、描金眼尾、鼻梁雀斑、杏橘颊、朱橘唇、明快',
       xinghe:'星辰、星芒、蓝宝石、青金石、银丝、靛蓝眼线、银白珠光、眼尾星钿、桑葚唇、清冽',
-      guimi:'桂花、金桂、琥珀、蜜糖、杏黄、弯月眉、成束翘睫、梨涡、蜜杏唇、含笑'
+      guimi:'桂花、金桂、琥珀、蜜糖、杏黄、弯月眉、成束翘睫、梨涡、蜜杏唇、含笑',
+      guiyan:'飞燕、银燕、烧蓝、蓝宝石、墨色燕尾眼线、纤长眉、单颗泪痣、淡粉颊、莓红唇、清俊',
+      chunxing:'杏花、蜜蜡、黄玉、杏橘薄晕、柔弯眉、棕色翘睫、鼻尖浅雀斑、蜜杏润唇、暖春、日常',
+      tengyan:'紫藤、藤萝、紫晶、银丝、浅紫眼尾、疏长睫、眼下碎钻、冷粉颊、藕玫唇、轻柔',
+      chunmian:'海棠、绒花、珊瑚珠、落英、单瓣面靥、桃粉胭脂、长下睫、粉红花瓣唇、含笑、娇俏',
+      biyi:'双鱼、游鱼、水纹、碧玉、玉梳、远山眉、青碧眼尾、扇形长睫、淡粉颊、茶红唇、清逸',
+      dansha:'红玛瑙、如意、朱砂、描金、三瓣花钿、金珠、红金眼线、柔眉、朱红晕唇、典雅'
     }
   };
-  // 发妆共用配款表，每次只借一件给选中的部位。老三款的发型和妆名不同。
+  // 同一件首饰分开推荐发型和妆容，两项共用一份原画编号。
   const ornaments=[
-    ['杏花木簪','wanji','eastMarket',8,'乌木簪头嵌一朵蜜蜡杏花。','xingxia'],
+    ['杏花木簪','chunxing','eastMarket',8,'乌木簪头嵌一朵蜜蜡杏花。'],
     ['松石金铃钗','jinling','westMarket',16,'绿松石下悬一对金铃，走动时轻轻作响。'],
     ['曲水银叶簪','zhuyu','eastMarket',12,'银簪刻成竹节，叶尖坠着一滴露珠。'],
     ['琥珀枫叶簪','fengshou','westMarket',18,'琥珀横簪挑起两片金枫，系着一缕赤缎。'],
     ['桃枝绢花','taoniang','eastMarket',5,'薄绢揉成初开的桃花，花下垂着粉色丝带。'],
     ['白玉兰簪','tinglan','eastMarket',25,'白玉雕成一枝半开的玉兰，花瓣薄得透光。'],
-    ['海棠绒花','shuanghuan','eastMarket',6,'两朵小海棠相对，绒瓣间点着金蕊。','haitang'],
+    ['海棠绒花','chunmian','eastMarket',6,'两朵小海棠相对，绒瓣间点着金蕊。'],
     ['紫晶银蝶步摇','diemeng','westMarket',18,'掐丝银蝶衔着一串淡紫晶珠。'],
     ['银桂珍珠钗','yuepo','eastMarket',15,'细银打成桂枝，一排米珠嵌在花间。'],
-    ['红玛瑙如意簪','yunji','westMarket',28,'碧玉如意头上嵌一粒绛红玛瑙。','dianjiang'],
+    ['红玛瑙如意簪','dansha','westMarket',28,'金如意头上嵌一粒绛红玛瑙。'],
     ['赤金缠枝簪','tianxiang','eastMarket',36,'牡丹花开重瓣，赤金枝叶绕簪而上。'],
     ['红梅石榴石簪','hongmei','westMarket',16,'一枝斜梅，深红的石榴石作花瓣。'],
     ['金桂绢花','guimi','eastMarket',6,'杏黄绸结上缀一簇金桂，花心藏着琥珀珠。'],
     ['点翠孔雀步摇','shuying','westMarket',30,'孔雀翎泛着青蓝，羽梢垂下一线银珠。'],
     ['白玉莲花冠','qinghe','eastMarket',32,'白玉莲瓣层叠，冠心衬着一片贝母。'],
     ['蓝宝石星芒钗','xinghe','westMarket',38,'银丝攒出星芒，蓝宝石下垂着长流苏。'],
+    ['烧蓝银燕簪','guiyan','eastMarket',16,'银燕斜展双翅，身下坠一颗蓝珠。'],
+    ['紫藤垂花步摇','tengyan','westMarket',25,'银丝绕成藤蔓，紫晶小花垂成三串。'],
+    ['双鱼碧玉梳','biyi','eastMarket',18,'半月玉梳上，两尾金鱼逐着水纹。'],
     ['赤金双凤钗','zhaodian','westMarket',48,'双凤相向，口衔红宝石与垂珠。']
-  ].map(([name,hair,city,price,desc,makeup=hair])=>({
-    name,hair,makeup,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
+  ].map(([name,id,city,price,desc])=>({
+    name,hair:id,makeup:id,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
   }));
   const byName=new Map(ornaments.map(o=>[o.name,o]));
   function match(item){
@@ -159,11 +165,12 @@ const Dressing=(()=>{
   // 内测开放直换。按原来的退还顺序放回旧档中借出的饰品，不撤销已穿戴的款式。
   // cancel 会移除已退还的记录，重复读档或回到旬首不再增加件数。
   function releaseHeld(s){
-    if(!s?.dressLayers||!Array.isArray(s.inventory))return;
+    if(!s?.dressLayers)return;
     for(const key of Object.keys(heads)){
-      if(!active(s,key))continue;
+      // 下架款只还原本部位。「海棠」旧妆和同名上装各在自己的栏位。
+      if(!Object.hasOwn(s.dressLayers,key)&&!active(s,key))continue;
       const style=headId(key,s.dressLayers[key]);
-      cancel(s,key,()=>true);
+      if(Array.isArray(s.inventory)&&active(s,key))cancel(s,key,()=>true);
       s.dressLayers[key]=style;
     }
   }

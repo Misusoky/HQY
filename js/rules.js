@@ -12553,7 +12553,8 @@ function marketOrnaments(ym){
   if(!all.length)return [];
   const [year,month]=String(ym).split('-').map(Number);
   if(!Number.isInteger(year)||year<1||!Number.isInteger(month)||month<1||month>12)return [];
-  const count=Math.min(6,all.length),offset=((year-1)*12+month-1)*count;
+  // 连续三个月轮遍全款，跨年也从上月末尾接着排。
+  const count=Math.ceil(all.length/3),offset=((year-1)*12+month-1)*count;
   return Array.from({length:count},(_,i)=>{
     const {name,price,tier,desc}=all[(offset+i)%all.length];
     return {name,kind:'首饰',origin:'ornament',price,tier,desc,usable:false,stock:2};

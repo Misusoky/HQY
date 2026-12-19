@@ -1,6 +1,6 @@
 /* 发髻、耳饰与披发在外，眉眼唇颊在内。投影到衣橱坐标后保留 3 倍采样。 */
 const FitPortraits=(()=>{
-  // 发式名、妆名、面部中线、瞳心与颏尖高度、横向比例（原稿 1122 × 1402）。
+  // 发式名、妆名、面部中线、瞳心与颏尖高度、横向比例。坐标以各张原稿的像素为准。
   const styles={
     original: ['原发式','原妆',574,693,1013,.247],
     tinglan:  ['玉兰髻','汀兰',566,630,966],
@@ -16,9 +16,14 @@ const FitPortraits=(()=>{
     qinghe:   ['玉莲半披发','清荷',566,629,967],
     jinling:  ['金铃双髻','流火',566,629,967],
     xinghe:   ['星簪横髻','星河',565,628,966],
-    guimi:    ['桂花绾髻','桂蜜',565,628,963]
+    guimi:    ['桂花绾髻','桂蜜',565,628,963],
+    guiyan:   ['斜燕髻','归燕',541,679,1009,.245],
+    chunxing: ['杏花簇髻','春杏',565,628,967],
+    tengyan:  ['紫藤垂髻','藤烟',567,629,967],
+    chunmian: ['海棠环髻','春眠',566,629,966],
+    biyi:     ['双鱼螺髻','碧漪',542,704,1029,.245],
+    dansha:   ['如意扇髻','丹砂',538,657,1000,.236]
   };
-  const has=id=>Object.hasOwn(styles,id);
   // 三款新编发沿用原画的瞳心和颏尖坐标。只替换发层，妆面继续取旧图。
   const hairSource=id=>['zhuyu','jinling','fengshou'].includes(id)?id+'-braid':id;
   const names=part=>Object.fromEntries(Object.entries(styles).map(([id,row])=>[id,row[part==='hair'?0:1]]));
@@ -71,10 +76,20 @@ const FitPortraits=(()=>{
           (d<62&&y>218&&y<264)))continue;
         if(id==='guimi'&&(d-50)**2+(y-251)**2<11)continue;
         if(id==='zhuyu'&&Math.abs(d-50.3)<1.8&&y>243&&y<268)continue;
+        // 金鱼、赤金如意和杏花簪在发髻内。银燕腹部的亮面则有一小段探出鬓边。
+        if(id==='biyi'&&d<46&&y>75+.009*d*d&&y<112)continue;
+        if(id==='dansha'&&d<79&&y>78+.0054*d*d&&y<131)continue;
+        if(id==='chunxing'&&d<47&&y>84+.007*d*d&&y<132)continue;
+        if(id==='guiyan'&&x>437&&x<476&&y>93&&y<123)continue;
         // 绢底的最暗处在纸角。用色差区分浅色花瓣、珍珠和绢底。
         const r=p[i],b=p[i+2],green=p[i+1];
         const background=smooth((r-199)/30)*smooth((green-177)/28)*smooth((b-154)/25)
           *(1-smooth((Math.abs(r-b-paperBlue)-14)/11))*(1-smooth((r-green-paperGreen)/9));
+        if(id==='tengyan'&&x<468&&y>106&&y<194){
+          // 银丝与藤花反光偏冷，空隙里的绢底仍为暖色。
+          p[i+3]*=1-background*smooth((r-b-24)/12);
+          continue;
+        }
         if(id==='tinglan'&&x>594&&y>170&&y<205){
           const petal=Math.min(((x-609)/12)**2+((y-185)/10)**2,((x-620)/7)**2+((y-197)/5)**2);
           p[i+3]*=1-background*smooth((petal-.76)/.35);
@@ -144,16 +159,13 @@ const FitPortraits=(()=>{
     const w=join?66:96,offset=(96-w)/2;
     ctx.drawImage(skin(join),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
   }
-  function compose(original,hair,makeup,overlay){
+  function compose(hair,makeup){
     const c=sheet(),g=c.getContext('2d');
     g.drawImage(makeup,0,0);
-    // 杏霞、海棠、点绛只叠加色彩与花钿，和原妆共用高清底图。
-    if(overlay)g.drawImage(overlay,-left*density,0,1024*density,1536*density);
     g.globalCompositeOperation='destination-in';
     g.drawImage(faceMask(),0,0);
     g.globalCompositeOperation='destination-over';
-    if(hair)g.drawImage(hair,0,0);
-    else g.drawImage(original,(400-left)*density,0,224*density,277*density);
+    g.drawImage(hair,0,0);
     // 与衣领重叠六行，画布缩放取样时也始终取到相同的肤色。
     g.globalCompositeOperation='source-over';
     g.drawImage(skin(),15*density,0,66*density,25*density,
@@ -166,5 +178,5 @@ const FitPortraits=(()=>{
     if(!hd)ctx.drawImage(head,86,276,64,1,x+486*scale,y+276*scale,64*scale,4*scale);
     ctx.drawImage(head,x+(hd?left:400)*scale,y,(hd?width:224)*scale,(hd?height:277)*scale);
   }
-  return {has,names,hairSource,project,compose,drawNeck,draw};
+  return {names,hairSource,project,compose,drawNeck,draw};
 })();

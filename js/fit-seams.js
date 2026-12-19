@@ -263,51 +263,12 @@ const FitSeams=(()=>{
     ctx.lineTo(481,join+2);ctx.quadraticCurveTo(485,join,485,join-2);
     ctx.closePath();ctx.clip();
   }
-  // 发式小样本身叠有偏移的另一张脸和两副耳坠。发顶以下一律取原头像，
-  // 低盘髻仅在耳后留下发髻与簪尾，不能把小样中的下颌、耳坠或颈线带进来。
-  function lowBun(ctx,hair){
-    for(const side of [1,-1]){
-      ctx.save();
-      if(side<0){ctx.translate(1036,0);ctx.scale(-1,1)}
-      ctx.beginPath();
-      ctx.moveTo(459,214);
-      ctx.quadraticCurveTo(433,256,485,271);
-      ctx.lineTo(485,219);
-      ctx.closePath();ctx.clip();
-      ctx.drawImage(hair,437,148,30,40,443,212,57,60);
-      ctx.restore();
-    }
-    ctx.save();
-    ctx.beginPath();ctx.moveTo(578,239);ctx.lineTo(605,234.5);
-    ctx.lineTo(605,242);ctx.lineTo(594,240);ctx.lineTo(578,241);
-    ctx.closePath();ctx.clip();
-    ctx.drawImage(hair,0,0);ctx.restore();
-  }
-  function classicHead(portrait,hair,style){
+  // 未开放发妆的版本继续使用原头像。
+  function classicHead(portrait){
     const layer=document.createElement('canvas');
     layer.width=224;layer.height=277;
     const ctx=layer.getContext('2d');
-    ctx.translate(-400,0);
-    if(!hair)ctx.drawImage(portrait,0,0);
-    else{
-      if(style==='wanji')lowBun(ctx,hair);
-      // 鬓角宽度不同，在眉线上方收回原脸宽度，不能在耳边平切。
-      ctx.drawImage(hair,400,0,224,152,400,0,224,152);
-      for(let y=152;y<190;y++){
-        const t=smooth((y-152)/37);
-        const left=(style==='wanji'?2:4)*t,right=8*t;
-        ctx.drawImage(hair,400,y,64,1,400+left*2.4,y,64-left*2.4,1);
-        ctx.drawImage(hair,464,y,106,1,464,y,106,1);
-        ctx.drawImage(hair,570,y,54,1,570,y,54-right*1.8,1);
-      }
-      for(let y=160;y<190;y++){
-        ctx.globalAlpha=smooth((y-160)/26);
-        const edge=y<176?449:400;
-        ctx.drawImage(portrait,edge,y,624-edge,1,edge,y,624-edge,1);
-      }
-      ctx.globalAlpha=1;
-      ctx.drawImage(portrait,400,190,224,87,400,190,224,87);
-    }
+    ctx.drawImage(portrait,-400,0);
     // 仅增强原尺寸头部的细线，透明边沿不参与锐化，避免浅色光晕。
     const patch=ctx.getImageData(0,0,layer.width,layer.height),dst=patch.data;
     const src=dst.slice(),stride=layer.width*4;
@@ -323,12 +284,9 @@ const FitSeams=(()=>{
     ctx.putImageData(patch,0,0);
     return layer;
   }
-  function headLayer(portrait,hair,style,makeup,color,overlay){
-    if(!makeup)return classicHead(portrait,hair,style);
-    const locks=FitPortraits.has(style)?FitPortraits.project(style,hair):null;
-    const face=FitPortraits.project(color,makeup);
-    const base=locks?null:classicHead(portrait,hair,style);
-    return FitPortraits.compose(base,locks,face,overlay);
+  function headLayer(portrait,hair,style,makeup,color){
+    if(!makeup)return classicHead(portrait);
+    return FitPortraits.compose(FitPortraits.project(style,hair),FitPortraits.project(color,makeup));
   }
   function dress(ctx,img,key){
     const p=collars[key],[center,join]=napes[key]||[517,284];
