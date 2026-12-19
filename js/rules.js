@@ -5059,6 +5059,7 @@ function npcLifeSetRank(id,title,verb){
   }
   const n=state.npcs[id],a=n.lifeArc??(n.lifeArc={}),oldName=npcLifeName(id);
   n.rank=normalizeNpcRank(title);
+  syncNpcAvatar(state,id);
   UI._termState=null; // 新称谓须加入本页的专名标记缓存
   a.rankChanged=true;a.rankTurn=state.turn||0;
   for(const faction of state.factions||[])pruneFactionMembers(faction,state);
@@ -7613,8 +7614,8 @@ function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真�
   return s?s+'。':'';
 }
 /* ============================================================ 头像系统
-   「深宫群像 · 古风头像集」assets/avatars/1—57.jpg（40 未登记）。
-   48—53 为皇嗣像，54—57 为宫女像。
+   「深宫群像 · 古风头像集」assets/avatars/1—68.jpg（40 未登记）。
+   48—53 为皇嗣像，54—57 为宫女像，58—68 为新补的妃嫔、侍卫与太医像。
    AVATAR_META 是人工逐张看图后的登记：身份池、性别、适龄区间、适配／相斥性情、外观注记。
    不是按文件名猜的，也不是按性情随机撒的——换图、加图必须先看原图再改这张表。
    发像规则：先看身份、性别与年龄，再按性情挑选，优先使用同类未占用头像。
@@ -7622,31 +7623,31 @@ function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真�
 const AV=id=>'assets/avatars/'+id+'.jpg';
 const AVATAR_META={
   1:{cat:'emperor',sex:'m',age:[22,34],persona:['果决','机敏','骄矜','清傲'],avoid:['怯懦','柔婉'],note:'年轻俊朗，金冠龙袍'},
-  2:{cat:'royalMan',sex:'m',age:[18,28],persona:['温厚','谨慎','淡泊','细腻'],avoid:['骄矜','爽直'],note:'黑冠金饰，清秀温润'},
+  2:{cat:'royalMan',sex:'m',age:[18,28],persona:['温厚','谨慎','淡泊','细腻'],avoid:['骄矜','爽直'],note:'白玉金冠，清秀温润'},
   3:{cat:'dowager',sex:'f',age:[52,68],persona:['大气','淡泊','谨慎','坚忍'],avoid:['怯懦','风趣'],note:'银发金冠，年长贵妇'},
-  4:{cat:'consortHi',sex:'f',age:[26,36],persona:['果决','大气','骄矜','谨慎'],avoid:['柔婉','怯懦','风趣'],note:'凤冠端严，深色华服'},
+  4:{cat:'queen',sex:'f',age:[26,36],persona:['果决','大气','骄矜','谨慎'],avoid:['柔婉','怯懦','风趣'],note:'凤冠端严，深色华服'},
   5:{cat:'consortHi',sex:'f',age:[25,36],persona:['好胜','机敏','骄矜','果决'],avoid:['温厚','柔婉','怯懦','淡泊'],note:'金冠凌厉，红金宫装'},
   6:{cat:'consortHi',sex:'f',age:[24,34],persona:['温厚','柔婉','细腻','大气','谨慎','果决'],avoid:['骄矜','爽直'],note:'高冠垂珠，端方'},
-  7:{cat:'consort',sex:'f',age:[18,26],persona:['孤傲','清傲','淡泊','隐忍'],avoid:['爽直','好胜','骄矜','风趣'],note:'素白花冠，清冷'},
+  7:{cat:'consort',sex:'f',age:[18,26],persona:['孤傲','清傲','淡泊','隐忍'],avoid:['爽直','好胜','骄矜','风趣'],note:'青衣单朵白绢花，清冷'},
   8:{cat:'consortHi',sex:'f',age:[24,34],persona:['温厚','风趣','大气'],avoid:['孤傲','清傲','骄矜'],note:'金花冠含笑，可亲'},
-  9:{cat:'consort',sex:'f',age:[16,23],persona:['柔婉','怯懦','细腻','隐忍'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'素净纤弱'},
+  9:{cat:'consort',sex:'f',age:[16,23],persona:['柔婉','怯懦','细腻','隐忍'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'桃衣素簪，纤弱'},
   10:{cat:'consortHi',sex:'f',age:[23,33],persona:['爽直','果决','好胜','坚忍'],avoid:['温厚','柔婉','怯懦','淡泊','细腻'],note:'高金冠，深蓝宫装，眉眼飒爽'},
   11:{cat:'consortHi',sex:'f',age:[24,34],persona:['孤傲','清傲','多疑','机敏','执拗'],avoid:['温厚','柔婉','风趣','怯懦','爽直'],note:'玄色珠冠，冷厉'},
-  12:{cat:'princess',sex:'f',age:[10,14],persona:['风趣','好胜'],avoid:[],note:'粉花双髻，稚气'},
-  13:{cat:'consort',sex:'f',age:[15,20],persona:['温厚','谨慎','柔婉'],avoid:['骄矜','爽直','好胜'],note:'青衣素髻，温顺'},
-  14:{cat:'maid',sex:'f',age:[22,32],persona:['谨慎','隐忍','坚忍'],avoid:['骄矜','爽直'],note:'素蓝宫装，沉静'},
-  15:{cat:'consort',sex:'f',age:[17,25],persona:['柔婉','细腻','温厚','隐忍'],avoid:['骄矜','爽直','果决','好胜'],note:'蓝衫花钿，温婉'},
+  12:{cat:'princess',sex:'f',age:[10,14],persona:['风趣','好胜'],avoid:[],note:'粉花金饰，稚气'},
+  13:{cat:'consort',sex:'f',age:[15,20],persona:['温厚','谨慎','柔婉'],avoid:['骄矜','爽直','好胜'],note:'青衣双鬟小绢结，温顺'},
+  14:{cat:'maid',sex:'f',age:[22,32],persona:['谨慎','隐忍','坚忍'],avoid:['骄矜','爽直'],note:'单银簪蓝宫装，沉静'},
+  15:{cat:'consortMid',sex:'f',age:[17,25],persona:['柔婉','细腻','温厚','隐忍'],avoid:['骄矜','爽直','果决','好胜'],note:'蓝衫花钿，温婉'},
   16:{cat:'princess',sex:'f',age:[12,16],persona:['风趣','好胜'],avoid:[],note:'双髻粉花，活泼'},
-  17:{cat:'maid',sex:'f',age:[16,23],persona:['柔婉','细腻','怯懦','隐忍'],avoid:['爽直','果决','骄矜','好胜'],note:'粉衫纤细，柔顺'},
+  17:{cat:'maid',sex:'f',age:[16,23],persona:['柔婉','细腻','怯懦','隐忍'],avoid:['爽直','果决','骄矜','好胜'],note:'木簪粉衫，柔顺'},
   18:{cat:'matron',sex:'f',age:[30,42],persona:['谨慎','大气','坚忍'],avoid:['怯懦','风趣'],note:'素簪深衣，持重'},
-  19:{cat:'consort',sex:'f',age:[17,25],persona:['温厚','风趣','细腻'],avoid:['孤傲','清傲','骄矜'],note:'白花侧髻，柔和'},
-  20:{cat:'consort',sex:'f',age:[15,21],persona:['爽直','风趣','好胜'],avoid:['孤傲','清傲','怯懦','骄矜'],note:'双髻圆脸，娇俏'},
-  21:{cat:'consortHi',sex:'f',age:[24,34],persona:['谨慎','机敏','骄矜','大气'],avoid:['怯懦','风趣','爽直','柔婉'],note:'珠翠高髻，端庄'},
+  19:{cat:'consort',sex:'f',age:[17,25],persona:['温厚','风趣','细腻'],avoid:['孤傲','清傲','骄矜'],note:'双白花圆髻，柔和'},
+  20:{cat:'consort',sex:'f',age:[15,21],persona:['爽直','风趣','好胜'],avoid:['孤傲','清傲','怯懦','骄矜'],note:'双髻小花，娇俏'},
+  21:{cat:'consortMid',sex:'f',age:[24,34],persona:['谨慎','机敏','骄矜','大气'],avoid:['怯懦','风趣','爽直','柔婉'],note:'粉衣珠花梳，端庄'},
   22:{cat:'matron',sex:'f',age:[30,42],persona:['谨慎','孤傲','执拗'],avoid:['怯懦','风趣'],note:'素髻深衣，严肃'},
-  23:{cat:'consort',sex:'f',age:[23,32],persona:['温厚','柔婉','淡泊','细腻'],avoid:['骄矜','爽直','好胜'],note:'花簪浅衣，娴静'},
-  24:{cat:'matron',sex:'f',age:[34,46],persona:['谨慎','坚忍','执拗'],avoid:['风趣'],note:'素髻素衣，朴实'},
+  23:{cat:'consort',sex:'f',age:[23,32],persona:['温厚','柔婉','淡泊','细腻'],avoid:['骄矜','爽直','好胜'],note:'素簪浅衣，娴静'},
+  24:{cat:'matron',sex:'f',age:[42,58],persona:['谨慎','坚忍','执拗'],avoid:['风趣'],note:'灰衣高髻，面带细纹'},
   25:{cat:'princess',sex:'f',age:[12,16],persona:['风趣','好胜'],avoid:[],note:'双髻少女'},
-  26:{cat:'maid',sex:'f',age:[26,38],persona:['谨慎','淡泊','坚忍'],avoid:['骄矜','爽直'],note:'青衫素髻，沉稳'},
+  26:{cat:'maid',sex:'f',age:[26,38],persona:['谨慎','淡泊','坚忍'],avoid:['骄矜','爽直'],note:'青衫高髻，木簪沉稳'},
   27:{cat:'matron',sex:'f',age:[32,46],persona:['坚忍','执拗','淡泊'],avoid:['骄矜','风趣'],note:'圆脸素髻，敦厚'},
   28:{cat:'retired',sex:'m',age:[40,60],persona:[],avoid:[],retired:true,note:'肥硕老者，停用'},
   29:{cat:'eunuch',sex:'m',age:[16,24],persona:['谨慎','圆滑'],avoid:[],note:'青帽内侍，年轻'},
@@ -7655,54 +7656,51 @@ const AVATAR_META={
   32:{cat:'guard',sex:'m',age:[21,30],persona:['果决','坚忍','爽直'],avoid:[],note:'武冠甲胄，年轻侍卫'},
   33:{cat:'dowager',sex:'f',age:[48,64],persona:['淡泊','谨慎','坚忍'],avoid:[],note:'素髻深衣，年长妇人'},
   34:{cat:'consortHi',sex:'f',age:[38,46],persona:['温厚','大气','爽直','谨慎'],avoid:['怯懦','柔婉','清傲','骄矜'],note:'福相含笑，赤金点翠，绛紫团花'},
-  35:{cat:'consortHi',sex:'f',age:[25,33],persona:['柔婉','温厚','细腻','隐忍','谨慎'],avoid:['爽直','骄矜','果决','好胜'],note:'银珠冠白花，藕荷宫装，温软'},
-  36:{cat:'consortHi',sex:'f',age:[30,40],persona:['淡泊','孤傲','清傲','坚忍','谨慎'],avoid:['风趣','爽直','骄矜','好胜'],note:'素银冠青玉簪，墨绿立领，清冷'},
-  37:{cat:'consortHi',sex:'f',age:[23,31],persona:['骄矜','好胜','果决','多疑'],avoid:['怯懦','柔婉','温厚','淡泊','风趣'],note:'金凤衔珠，紫红织金，矜贵'},
+  35:{cat:'consortMid',sex:'f',age:[25,33],persona:['柔婉','温厚','细腻','隐忍','谨慎'],avoid:['爽直','骄矜','果决','好胜'],note:'双侧小花梳，藕荷宫装，温软'},
+  36:{cat:'consortMid',sex:'f',age:[30,40],persona:['淡泊','孤傲','清傲','坚忍','谨慎'],avoid:['风趣','爽直','骄矜','好胜'],note:'素银冠青玉簪，墨绿立领，清冷'},
+  37:{cat:'queen',sex:'f',age:[23,31],persona:['骄矜','好胜','果决','多疑'],avoid:['怯懦','柔婉','温厚','淡泊','风趣'],note:'金凤衔珠，紫红织金，矜贵'},
   38:{cat:'consort',sex:'f',age:[19,26],persona:['机敏','多疑','执拗','隐忍'],avoid:['温厚','爽直','大气','风趣','怯懦'],note:'鸦青素缎，偏髻斜簪，眼风冷'},
   39:{cat:'consort',sex:'f',age:[20,27],persona:['爽直','果决','好胜','坚忍'],avoid:['柔婉','怯懦','温厚','淡泊','细腻'],note:'枣红窄袖，红绳圆髻，飒爽'},
   41:{cat:'consort',sex:'f',age:[21,28],persona:['温厚','隐忍','谨慎','细腻'],avoid:['爽直','骄矜','好胜','果决'],note:'青蓝叠领，素簪低髻，带倦意'},
   42:{cat:'consort',sex:'f',age:[15,20],persona:['柔婉','怯懦','细腻','温厚'],avoid:['爽直','果决','骄矜','好胜','大气'],note:'双髻粉花，圆眼怯生'},
   43:{cat:'consort',sex:'f',age:[25,34],persona:['坚忍','执拗','淡泊','孤傲'],avoid:['风趣','柔婉','怯懦','骄矜','爽直'],note:'藏青素衣，辫髻银簪，目光倔'},
-  44:{cat:'emperor',sex:'m',age:[21,32],persona:['骄矜','多疑','好胜','机敏'],avoid:['温厚','怯懦','柔婉','淡泊'],note:'玄袍金龙，眉眼上挑，笑里带威'},
-  45:{cat:'emperor',sex:'m',age:[21,32],persona:['温厚','淡泊','谨慎','细腻'],avoid:['骄矜','爽直','好胜','果决'],note:'明黄龙袍，珠冠端正，神色平和'},
+  44:{cat:'emperor',sex:'m',age:[21,32],persona:['骄矜','多疑','好胜','机敏'],avoid:['温厚','怯懦','柔婉','淡泊'],note:'玄袍金龙，垂发冷峻'},
+  45:{cat:'emperor',sex:'m',age:[21,32],persona:['温厚','淡泊','谨慎','细腻'],avoid:['骄矜','爽直','好胜','果决'],note:'明黄龙袍，金冠端正，神色平和'},
   46:{cat:'emperor',sex:'m',age:[21,32],persona:['果决','机敏','清傲','坚忍'],avoid:['怯懦','柔婉','风趣','温厚'],note:'金袍云龙，眉峰凌厉，目光冷定'},
   47:{cat:'emperor',sex:'m',age:[21,32],persona:['谨慎','隐忍','淡泊','圆滑'],avoid:['爽直','骄矜','好胜','果决'],note:'玄袍金龙，珠冠素面，神色沉静'},
   48:{cat:'heir',sex:null,age:[0,1],persona:[],avoid:[],note:'象牙白襁褓，头顶胎发小束'},
   49:{cat:'princess',sex:'f',age:[6,8],persona:[],avoid:[],note:'桃衣红绢双髻，含笑'},
   50:{cat:'princess',sex:'f',age:[9,12],persona:[],avoid:[],note:'淡紫衣，双侧玉珠'},
-  51:{cat:'heir',sex:null,age:[2,5],persona:[],avoid:[],note:'杏衣青滚边，细绳束发'},
+  51:{cat:'heir',sex:null,age:[2,5],persona:[],avoid:[],note:'杏衣青滚边，头顶小髻'},
   52:{cat:'prince',sex:'m',age:[6,8],persona:[],avoid:[],note:'湖蓝衣，蓝绦束髻'},
   53:{cat:'prince',sex:'m',age:[9,12],persona:[],avoid:[],note:'深青衣，素玉束发冠'},
   54:{cat:'maid',sex:'f',age:[15,21],persona:['风趣','爽直','机敏'],avoid:['孤傲','清傲'],note:'豆绿布衫，双髻含笑'},
   55:{cat:'maid',sex:'f',age:[17,25],persona:['细腻','谨慎','温厚'],avoid:['骄矜'],note:'灰蓝交领，低髻沉静'},
   56:{cat:'maid',sex:'f',age:[17,25],persona:['机敏','圆滑','风趣'],avoid:['淡泊','怯懦'],note:'浅赭衣，偏髻，眼神灵动'},
-  57:{cat:'maid',sex:'f',age:[23,34],persona:['果决','坚忍','谨慎'],avoid:['怯懦'],note:'靛青布衫，本白领缘，神情稳重'}
+  57:{cat:'maid',sex:'f',age:[23,34],persona:['果决','坚忍','谨慎'],avoid:['怯懦'],note:'靛青布衫，本白领缘，神情稳重'},
+  58:{cat:'consort',sex:'f',age:[16,23],persona:['温厚','风趣','爽直'],avoid:['清傲','孤傲'],note:'杏衣栀子，低双环髻，含笑露梨涡'},
+  59:{cat:'consort',sex:'f',age:[19,27],persona:['谨慎','淡泊','细腻'],avoid:['爽直','风趣'],note:'水色交领，编髻木簪，眼尾小痣'},
+  60:{cat:'consort',sex:'f',age:[17,25],persona:['机敏','好胜','风趣','骄矜'],avoid:['怯懦','淡泊'],note:'柿红立领，红绦高髻，挑眉带笑'},
+  61:{cat:'consort',sex:'f',age:[18,26],persona:['柔婉','隐忍','怯懦'],avoid:['骄矜','果决'],note:'淡紫绢花，眉间有愁意'},
+  62:{cat:'consort',sex:'f',age:[26,38],persona:['大气','温厚','淡泊'],avoid:['多疑','孤傲'],note:'橄榄色交领，圆脸低髻，笑意温和'},
+  63:{cat:'consort',sex:'f',age:[21,32],persona:['果决','清傲','坚忍','执拗'],avoid:['怯懦','柔婉'],note:'深青衣素骨簪，丰眉凌厉'},
+  64:{cat:'consortMid',sex:'f',age:[18,28],persona:['温厚','柔婉','细腻'],avoid:['骄矜','好胜'],note:'粉色花梳单珠耳坠，浅绿绣领'},
+  65:{cat:'consortMid',sex:'f',age:[25,36],persona:['果决','清傲','谨慎','坚忍'],avoid:['怯懦','风趣'],note:'小玉梳，紫灰立领，神情疏冷'},
+  66:{cat:'consortMid',sex:'f',age:[19,30],persona:['机敏','骄矜','好胜','风趣'],avoid:['怯懦','孤傲'],note:'金花斜簪，绛红绣花，眼带笑意'},
+  67:{cat:'guard',sex:'m',age:[24,38],persona:['坚忍','果决','执拗'],avoid:['怯懦'],note:'红绦武冠，深蓝甲胄，浓眉严肃'},
+  68:{cat:'physician',sex:'m',age:[42,62],persona:['细腻','温厚','风趣'],avoid:['孤傲'],note:'青袍乌纱，短须含笑，眼尾细纹'}
 };
-// 幼年皇嗣由 heirPortraitId 按年龄取图，池中只登记年长时可用的头像。
-const AVATAR_POOLS={
-  emperor:[1,44,45,46,47],
-  royalMan:[2],
-  prince:[2],
-  consortHi:[4,5,6,8,10,11,21,34,35,36,37],
-  consort:[7,9,13,15,19,20,23,38,39,41,42,43],
-  dowager:[3,33],
-  matron:[18,22,24,27],
-  maid:[14,17,26,54,55,56,57],
-  eunuch:[29,30],
-  guard:[32],
-  physician:[31],
-  princess:[12,16,25]
-};
-const AVATAR_FALLBACK={emperor:[1,44,45,46,47],royalMan:[2],consortHi:[4,5,6,8,10,11,21,34,35,36,37],consort:[7,9,13,15,19,20,23,38,39,41,42,43],maid:[14,17,26,54,55,56,57],matron:[18,22,24,27],eunuch:[29,30],guard:[32],physician:[31],dowager:[3,33]};
-/* 头像只在本类池内分发；池子不够时，宁可在同类里重复一张脸，也不跨身份借图。
-   单向放宽：低位可借高位图（consort→consortHi）、宫女可借掌事图（maid→matron）；反过来不行，高位不穿低位妆。 */
-const AVATAR_GROUPS={consort:['consort','consortHi'],consortHi:['consortHi'],maid:['maid','matron'],matron:['matron']};
-const AVATAR_SEX={emperor:'m',royalMan:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',consortHi:'f',consort:'f',dowager:'f',matron:'f',maid:'f',princess:'f'};
+// 只从登记表生成发放池。幼年皇嗣另按年龄取像，成年皇子与王爷同用宗室像。
+const AVATAR_SEX={emperor:'m',royalMan:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',queen:'f',consortHi:'f',consortMid:'f',consort:'f',dowager:'f',matron:'f',maid:'f',princess:'f'};
+const AVATAR_POOLS=Object.create(null);
+for(const [key,m] of Object.entries(AVATAR_META)){
+  const id=Number(key);
+  if(!m.retired&&(id<48||id>53))(AVATAR_POOLS[m.cat]??=[]).push(id);
+}
+AVATAR_POOLS.prince=AVATAR_POOLS.royalMan;
 function hashStr(s){let h=2166136261;const t=String(s||'');for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 function usedAvatars(s){ // 存档中已被占用的头像
   const used=new Set();
-  const reserved=selectedPlayerAvatar(s.protagonist);
-  if(reserved)used.add(reserved);
   for(const id in s.npcs||{}){const n=s.npcs[id];if(n&&n.avatar)used.add(n.avatar)}
   const m=s.avatarMap||{};for(const k in m)if(m[k])used.add(m[k]);
   return used;
@@ -7719,21 +7717,40 @@ function libAvatarCat(name){ // 只有称谓、没有职司的旧档人物：按
   }catch(e){}
   return'';
 }
-function avatarClassOf(name,rank){ // 按位份/称谓归类到身份池；认不出返回 ''
-  const r=String(rank||''),n=String(name||''),both=n+r;
-  if(/皇帝|皇上|陛下|圣人|帝/.test(both))return'emperor';
-  if(/太后|太妃|太嫔/.test(both))return'dowager';
-  if(/林守拙|太医|院判|医官|名医/.test(both))return'physician';
-  if(/太监|内侍|宦官/.test(both))return'eunuch';
-  if(/侍卫|羽林|禁军|校尉/.test(both))return'guard';
-  if(/王爷|亲王|世子|郡王|皇叔/.test(both))return'royalMan';
-  if(/皇子|阿哥/.test(both))return'prince';
-  if(/皇女|公主|郡主|皇嗣|格格/.test(both))return'princess';
-  if(/掌事|姑姑|嬷嬷|女官|女史|乳母/.test(both))return'matron';
-  if(/宫女|丫鬟|丫头|侍女/.test(both))return'maid';
-  if(/皇后|皇贵妃|贵妃|贵嫔|嫔|妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子|秀女/.test(r))return/皇后|皇贵妃|贵妃|贵嫔|嫔|妃/.test(r)?'consortHi':'consort';
-  if(npcKind(n)==='妃')return/皇后|皇贵妃|贵妃|贵嫔|嫔|妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛/.test(n)?'consortHi':'consort'; // 只有称谓的旧档人物
-  return libAvatarCat(n);
+function consortAvatarCat(value,s){
+  if(!value)return '';
+  if(value===TOP_PEER)return 'consortHi';
+  if(/^(秀女|低位妃嫔|妃嫔)$/.test(value))return 'consort';
+  // 当前品级优先于旧封号。自定义位号可能含有「妃」字，不能靠子串猜品级。
+  const title=rankWithoutGrade(value);
+  const explicit=String(value).match(/(?:正|从)[一二三四五六七八九]品/)?.[0];
+  const alias=s?.courtTable&&COURT_GRADES.find(g=>s.courtTable[g]?.names?.includes(title));
+  const canonical=rankTitleOf(value);
+  if(!alias&&!canonical&&title)return ''; // 外臣也有品级，不能仅凭品级给他分妃嫔像。
+  const grade=explicit||alias||RANK_GRADE[canonical];
+  if(!grade)return '';
+  if(grade==='正一品'&&/皇后|中宫/.test(title))return 'queen';
+  if(/^(正三|[正从][一二])品$/.test(grade))return 'consortHi';
+  if(/^(从三|[正从]四)品$/.test(grade))return 'consortMid';
+  return 'consort';
+}
+function avatarRole(value){
+  if(/太后|太妃|太嫔/.test(value))return 'dowager';
+  if(/林守拙|太医|御医|院判|医官|名医/.test(value))return 'physician';
+  if(/太监|内侍|宦官|公公/.test(value))return 'eunuch';
+  if(/侍卫|羽林|禁军|校尉/.test(value))return 'guard';
+  if(/王爷|亲王|世子|郡王|皇叔/.test(value))return 'royalMan';
+  if(/皇子|阿哥/.test(value))return 'prince';
+  if(/皇女|公主|郡主|皇嗣|格格/.test(value))return 'princess';
+  if(/掌事|姑姑|嬷嬷|女官|女史|乳母/.test(value))return 'matron';
+  if(/宫女|丫鬟|丫头|侍女/.test(value))return 'maid';
+  if(/^(皇帝|皇上|陛下|圣人|帝|圣上|天子|万岁|今上|官家)$/.test(value))return 'emperor';
+  if(/^(中宫|皇后娘娘)$/.test(value))return 'queen';
+  return '';
+}
+function avatarClassOf(name,rank,s){
+  const r=String(rank||'').trim(),n=String(name||'').trim();
+  return avatarRole(r)||consortAvatarCat(r,s)||avatarRole(n)||consortAvatarCat(n,s)||libAvatarCat(n);
 }
 const heirAvatarCat=h=>/皇子|男/.test(String(h.gender||''))?'prince':'princess';
 function heirPortraitId(cat,age){
@@ -7761,23 +7778,26 @@ function avatarCatFor(s,who,rank){ // 位份/称谓之外，再看一眼存档�
     if(who&&hs.indexOf('皇子'+who+'（')>-1)return'prince';
     if(who&&hs.indexOf('皇女'+who+'（')>-1)return'princess';
   }
-  const sv=s&&s.npcs&&s.npcs[who]&&s.npcs[who].servant;
+  const npc=s?.npcs?.[who];
+  if(npc?.rank==='皇嗣'&&npc.avatarCat==='prince')return 'prince';
+  const sv=npc?.servant;
   if(sv&&sv.role==='eunuch')return'eunuch';
   if(sv&&sv.role==='matron')return'matron';
   if(sv&&sv.role==='maid')return'maid';
   const maids=(s&&s.protagonist&&Array.isArray(s.protagonist.maids))?s.protagonist.maids:[];
-  if(who&&maids.indexOf(who)>-1&&!/妃|嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女|官女子/.test(String(rank||'')))return'maid'; // 配属宫女：一律用宫人池，别落成妃嫔的脸
-  return avatarClassOf(who,rank);
+  if(who&&maids.includes(who))return 'maid';
+  return avatarClassOf(who,npc?.rank||rank,s);
 }
-function avatarIdOf(src){const m=String(src||'').match(/(\d+)\.jpg$/);return m?Number(m[1]):0}
-function npcSexOf(s,id){ // 人物性别：优先看已配头像的登记，其次按身份池推断；默认女
+function avatarIdOf(src){
+  const id=Number(String(src||'').match(/(\d+)\.jpg$/)?.[1]);
+  return id&&src===AV(id)?id:0;
+}
+function npcSexOf(s,id){ // 人物性别按当前身份推断，不能让旧档错图改掉身份
   const n=(s&&s.npcs||{})[id];
   const m=n&&n.avatar?AVATAR_META[avatarIdOf(n.avatar)]:null;
   const heir=s?.heirs?.find(h=>h&&h.name===id);
   if(heir)return AVATAR_SEX[heirAvatarCat(heir)];
-  if(m&&m.sex)return m.sex;
-  const cat=avatarCatFor(s,id,n&&(n.rank||n.name));
-  return (AVATAR_SEX[cat])||'f';
+  return AVATAR_SEX[avatarCatLive(s,id,n)]||m?.sex||'f';
 }
 function avatarMatchScore(id,traits,age){ // 性情越合、年龄越近，分越高；明确相斥扣分
   const m=AVATAR_META[id];if(!m)return-99;
@@ -7793,74 +7813,48 @@ function avatarMatchScore(id,traits,age){ // 性情越合、年龄越近，分�
   }
   return s;
 }
-function avatarPoolOf(cat,withGroup){ // 本类池（含备用）；withGroup 时并入可互通的同类池
-  const cats=withGroup?(AVATAR_GROUPS[cat]||[cat]):[cat];
-  const out=new Set();
-  for(const c of cats)for(const id of [...(AVATAR_POOLS[c]||[]),...(AVATAR_FALLBACK[c]||[])])out.add(id);
-  return [...out];
+function avatarFitsCat(id,cat){
+  const m=AVATAR_META[id];
+  return !!m&&!m.retired&&m.sex===AVATAR_SEX[cat]&&!!AVATAR_POOLS[cat]?.includes(id);
 }
-function avatarFitsCat(id,cat){ // 这张图是否本类身份可用：帝/王爷专人专图，其余只认本类池与互通类
-  if(!cat)return false;
-  if(cat==='emperor')return (AVATAR_POOLS.emperor||[]).indexOf(id)>=0;
-  if((AVATAR_POOLS[cat]||[]).indexOf(id)>=0)return true;
-  return (AVATAR_GROUPS[cat]||[]).some(c=>(AVATAR_POOLS[c]||[]).indexOf(id)>=0);
+function avatarCatLive(s,id,n){
+  const derived=avatarCatFor(s,id,n?.rank||'');
+  if(derived)return derived;
+  // 只有泛称的老档可沿用已知职司。无品级依据的妃嫔绝不根据旧图沿用华冠。
+  const old=n?.avatarCat;
+  if(!AVATAR_POOLS[old])return '';
+  return old==='queen'||old.startsWith('consort')?'consort':old;
 }
-function avatarCatLive(s,id,n){ // 在世人物的当前身份池：妃嫔随位份升降换档，其余按职司固定
-  const stored=(n&&n.avatarCat&&AVATAR_POOLS[n.avatarCat])?n.avatarCat:'';
-  const derived=avatarCatFor(s,id,(n&&n.rank)||'');
-  if(derived==='prince'||derived==='princess'||derived==='royalMan'||derived==='maid')return derived;
-  if(stored&&stored!=='consort'&&stored!=='consortHi')return stored;
-  if(derived==='consort'||derived==='consortHi')return derived;
-  return stored||derived||'consort';
-}
-function avatarPick(pool,used,traits,age,cat){ // 池内挑一张最合气质的未占用头像：先过硬条件，再比气质分
-  const avail=shuffled(pool||[]).filter(id=>!used.has(AV(id)));
-  if(!avail.length)return null;
-  const strict=avail.filter(id=>avatarIsAcceptable(id,cat,traits,age));
-  const list=strict.length?strict:avail; // 池内实在没有完全合气质的，才在同一身份池里放宽
-  let best=list[0],score=-Infinity;
-  for(const id of list){const s=avatarMatchScore(id,traits,age);if(s>score){score=s;best=id}}
-  return best;
-}
-function avatarReuse(pool,traits,age,cat){ // 人头超过可用头像：宁可在同类池里重复一张脸，也不跨身份借图
-  let list=(pool&&pool.length?pool:(AVATAR_POOLS[cat]||[])).filter(id=>avatarFitsCat(id,cat));
-  if(!list.length)list=avatarPoolOf(cat,true).filter(id=>avatarFitsCat(id,cat));
-  if(!list.length)return null;
-  const a=Number(age);
-  const aged=list.filter(id=>{const m=AVATAR_META[id];if(!m||!m.age||!Number.isFinite(a)||a<=0)return true;return a>=m.age[0]-6&&a<=m.age[1]+6});
-  const use=aged.length?aged:list;
-  let best=use[0],score=-Infinity;
-  for(const id of use){const s=avatarMatchScore(id,traits,age);if(s>score){score=s;best=id}}
-  return best;
-}
-function resolveAvatar(cat,used,traits,age,reserved){ // 本类池 → 备用池 → 同类复用 → 互通类复用；都不行就留白，绝不跨身份
+function resolveAvatar(cat,used,traits,age){
   const portrait=heirPortraitId(cat,age);
   if(portrait!=null)return portrait;
-  const pool=AVATAR_POOLS[cat]||[];
-  let id=avatarPick(pool,used,traits,age,cat);
-  if(id==null)id=avatarPick(AVATAR_FALLBACK[cat]||[],used,traits,age,cat);
-  if(id==null&&cat==='consort')id=avatarPick(avatarPoolOf(cat,true),used,traits,age,cat);
-  if(id==null)id=avatarReuse(pool.filter(id=>AV(id)!==reserved),traits,age,cat);
-  if(id==null)id=avatarReuse(avatarPoolOf(cat,true).filter(id=>AV(id)!==reserved),traits,age,cat);
-  return id;
+  const pool=shuffled(AVATAR_POOLS[cat]||[]).filter(id=>avatarFitsCat(id,cat));
+  if(!pool.length)return null;
+  // 候选集从始至终只含本档。先找未用的同档像，再放宽性情和适龄，最后才复用。
+  const free=pool.filter(id=>!used.has(AV(id)));
+  const available=free.length?free:pool;
+  const strict=available.filter(id=>avatarIsAcceptable(id,cat,traits,age));
+  const list=strict.length?strict:available;
+  let best=null,score=-Infinity;
+  for(const id of list){
+    const value=avatarMatchScore(id,traits,age);
+    if(value>score){score=value;best=id}
+  }
+  return best;
 }
-function dealAvatars(assign,used0,reserved,randomConsorts=false){ // 依池发像：先发高位，再发可共用高位头像的低位
-  const out={},used=new Set(used0||[]);
-  const scarcity={emperor:0,eunuch:1,guard:2,physician:3,prince:4,dowager:5,princess:6,matron:7,consortHi:8,consort:9,maid:10};
-  const list=assign.slice().sort((a,b)=>(scarcity[a.cat]??99)-(scarcity[b.cat]??99)); // 池小的先发，免得被占
-  for(const {who,cat,traits,age} of list){
-    const available=randomConsorts&&(cat==='consort'||cat==='consortHi')
-      ?avatarPoolOf(cat,true).filter(id=>!used.has(AV(id))&&avatarIsAcceptable(id,cat,traits,age)):[];
-    const id=available.length?pick(available):resolveAvatar(cat,used,traits,age,reserved);
+function dealAvatars(assign,used=new Set()){
+  const out=Object.create(null);
+  for(const {who,cat,traits,age} of assign){
+    const id=resolveAvatar(cat,used,traits,age);
     if(id==null)continue;
     used.add(AV(id));out[who]=AV(id);
   }
   return out;
 }
-function giveAvatar(s,who,rank,traits,age,catOverride){ // 给单个新登场人物配一张身份与性情相符的剩余头像
+function giveAvatar(s,who,rank,traits,age,catOverride){
   const heir=s?.heirs?.find(h=>h&&h.name===who);
-  const cat=heir?heirAvatarCat(heir):(catOverride||avatarCatFor(s,who,rank));
-  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn,s):age,selectedPlayerAvatar(s.protagonist));
+  const cat=avatarCatFor(s,who,rank)||catOverride;
+  const id=resolveAvatar(cat,usedAvatars(s),traits,heir?heirAgeOf(heir,s.turn,s):age);
   return id==null?'':AV(id);
 }
 function npcTraits(n){
@@ -7871,7 +7865,7 @@ function npcTraits(n){
   return [];
 }
 function avatarAgeTol(cat){ // 年龄容差：妃嫔与皇嗣贴得紧，宫人、长辈可以松一些
-  if(cat==='consort'||cat==='consortHi')return 4;
+  if(cat==='queen'||cat.startsWith('consort'))return 4;
   if(cat==='maid'||cat==='matron')return 8;
   if(cat==='dowager')return 10;
   if(cat==='princess'||cat==='prince')return 6;
@@ -7889,93 +7883,85 @@ function avatarIsAcceptable(id,cat,traits,age){ // 旧档校正：身份、性�
   if(Number.isFinite(a)&&a>0&&m.age&&tol>0&&(a<m.age[0]-tol||a>m.age[1]+tol))return false;
   return true;
 }
-function enforceAvatarRules(s){ // 已分配头像的校正：停用图、跨身份、性别错配、性情相斥、年龄悬殊
-  const reserved=selectedPlayerAvatar(s.protagonist);
-  for(const id in s.npcs||{}){
-    const n=s.npcs[id];if(!n||!n.avatar)continue;
-    const cat=avatarCatLive(s,id,n);
-    const aid=avatarIdOf(n.avatar);
-    if(n.avatar===reserved||!aid||!avatarIsAcceptable(aid,cat,npcTraits(n),n.age))n.avatar='';
-  }
-  const m=s.avatarMap||{};
-  for(const name in m){
-    const aid=avatarIdOf(m[name]);
-    const heir=s?.heirs?.find(h=>h&&h.name===name);
-    if(m[name]===reserved||!aid||!avatarIsAcceptable(aid,avatarCatFor(s,name,''),[],heir?.age))delete m[name];
+// 身份和皇嗣年龄始终是硬条件。性情不合时只在有更合适的空位时换图，避免每次读档重抽。
+function avatarBelongs(src,cat,age){
+  const id=avatarIdOf(src),child=heirPortraitId(cat,age);
+  return child==null?avatarFitsCat(id,cat):id===child;
+}
+function validateNpcAvatar(s,id,n,used){
+  const cat=avatarCatLive(s,id,n),traits=npcTraits(n);
+  const age=heirDialogueAge(s,id)??n.age;
+  const candidates=[n.avatar,s.avatarMap?.[id]];
+  n.avatarCat=cat;
+  n.avatar=candidates.find(src=>avatarBelongs(src,cat,age))||'';
+  if(s.avatarMap)delete s.avatarMap[id];
+  if(n.avatar&&cat!=='emperor'&&!avatarIsAcceptable(avatarIdOf(n.avatar),cat,traits,age)
+      &&AVATAR_POOLS[cat]?.some(i=>!used.has(AV(i))&&avatarIsAcceptable(i,cat,traits,age)))n.avatar='';
+  return {who:id,cat,traits,age};
+}
+function syncNpcAvatar(s,id){
+  const n=s.npcs?.[id];
+  if(!n)return;
+  const used=usedAvatars(s),{cat,traits,age}=validateNpcAvatar(s,id,n,used);
+  if(!n.avatar){
+    const aid=resolveAvatar(cat,used,traits,age);
+    if(aid!=null)n.avatar=AV(aid);
   }
 }
-function backfillAvatars(s){ // 旧档/缺配人物补头像：NPC 档案 → 仅知名讳者（关系簿、配属宫人）
-  s.avatarMap=s.avatarMap||{};
-  enforceAvatarRules(s);
-  const p=s.protagonist=s.protagonist||{};
-  const assign=[];
+function backfillAvatars(s){
+  const p=s.protagonist||{},map=s.avatarMap=s.avatarMap||{};
+  if(p.name)delete map[p.name];
   const byHash=(a,b)=>(hashStr(a)%997)-(hashStr(b)%997);
+  const assign=[],used=usedAvatars(s);
   for(const id of Object.keys(s.npcs||{}).sort(byHash)){
     const n=s.npcs[id];if(!n)continue;
-    if(!n.avatar&&s.avatarMap[id]){n.avatar=s.avatarMap[id];delete s.avatarMap[id]} // 同一人只留一张脸
-    const cat=avatarCatLive(s,id,n);
-    if(cat&&n.avatarCat!==cat)n.avatarCat=cat;
-    if(!n.avatar)assign.push({who:id,cat,traits:npcTraits(n),age:n.age});
+    const request=validateNpcAvatar(s,id,n,used);
+    if(!n.avatar)assign.push(request);
   }
+  // 映射只服务于没有人物档案的名字。同一人不能先后领两张图。
   const heirs=new Map((s.heirs||[]).filter(h=>h?.name).map(h=>[h.name,h]));
-  const names=[...new Set([...Object.keys(s.relationships||{}),...(Array.isArray(p.maids)?p.maids:[]),...heirs.keys()])].sort(byHash);
-  for(const name of names){
-    if(!name||name===(p.name||''))continue;
-    if(s.npcs?.[name]?.avatar)continue; // 档案里有头像就不另立映射
-    if(!s.avatarMap[name])assign.push({who:'map::'+name,cat:avatarCatFor(s,name,''),traits:[],age:heirs.get(name)?.age});
+  const names=new Set([...Object.keys(map),...Object.keys(s.relationships||{}),...(Array.isArray(p.maids)?p.maids:[]),...heirs.keys()]);
+  for(const name of [...names].sort(byHash)){
+    if(!name||name===p.name||s.npcs?.[name])continue;
+    const cat=avatarCatFor(s,name,''),h=heirs.get(name),age=h?heirAgeOf(h,s.turn,s):undefined;
+    if(avatarBelongs(map[name],cat,age))continue;
+    delete map[name];
+    if(cat)assign.push({who:'map::'+name,cat,traits:[],age});
   }
-  const dealt=dealAvatars(assign,usedAvatars(s),selectedPlayerAvatar(p));
+  const dealt=dealAvatars(assign,usedAvatars(s));
   for(const who in dealt){
-    const v=dealt[who];
-    if(who.startsWith('map::'))s.avatarMap[who.slice(5)]=v;
-    else if(s.npcs[who])s.npcs[who].avatar=v;
+    if(who.startsWith('map::'))map[who.slice(5)]=dealt[who];
+    else s.npcs[who].avatar=dealt[who];
   }
 }
-function syncAvatarsToRanks(){ // 位份升降后就地校正头像：降位不退回高位妆，晋位换上对应档
-  if(!state)return;
-  for(const id in state.npcs||{}){
-    const n=state.npcs[id];if(!n||(!n.name&&!n.avatar))continue; // 只校正真有档案或已有脸的人，不给空壳补图
-    const cat=avatarCatLive(state,id,n);
-    if(n.avatarCat!==cat)n.avatarCat=cat;
-    const aid=avatarIdOf(n.avatar);
-    if(aid&&!avatarIsAcceptable(aid,cat,npcTraits(n),n.age))n.avatar='';
-    if(!n.avatar)n.avatar=giveAvatar(state,id,n.rank||'',npcTraits(n),n.age,cat)||'';
-  }
+function syncAvatarsToRanks(){
+  if(state)backfillAvatars(state);
 }
 function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知名讳映射
   if(!who)return'';
   const npcs=state&&state.npcs||{};
   // 称谓别名：正文里写「陛下」「中宫」时，仍取对应人物的脸，不要退成姓氏占位
-  if(/^(陛下|皇上|圣人|官家|万岁|今上|帝)$/.test(String(who).trim())&&!npcs[who]){
-    const k=Object.keys(npcs).find(k=>/皇帝/.test(String((npcs[k]||{}).rank||''))||UI.isEmperorId(k));
-    if(k)who=k;
-  }else if(/^(中宫|皇后娘娘)$/.test(String(who).trim())&&!npcs[who]){
-    const k=Object.keys(npcs).find(k=>/皇后/.test(String((npcs[k]||{}).rank||''))||String(k).startsWith('皇后'));
-    if(k)who=k;
+  if(!npcs[who]){
+    const title=String(who).trim();
+    const alias=/^(皇后|中宫|皇后娘娘)$/.test(title)?'queen':avatarRole(title)==='emperor'?'emperor':'';
+    if(alias)who=Object.keys(npcs).find(k=>avatarCatLive(state,k,npcs[k])===alias)||who;
   }
-  const n=npcs[who];
-  if(n&&n.avatar)return n.avatar;
-  for(const id in npcs){const x=npcs[id];if(x&&(x.name===who||x.realName===who)&&x.avatar)return x.avatar} // 本名与称谓都能对上
-  const m=(state&&state.avatarMap)||{};
-  if(m[who])return m[who];
-  return '';
+  const id=npcs[who]?who:Object.keys(npcs).find(k=>npcs[k]?.name===who||npcs[k]?.realName===who)||who;
+  const n=npcs[id],src=n?.avatar||state?.avatarMap?.[id];
+  if(!src)return '';
+  const cat=avatarCatLive(state,id,n);
+  return avatarBelongs(src,cat,heirDialogueAge(state,id)??n?.age)?src:'';
 }
-const PLAYER_AVATAR='assets/appearance/default-avatar.webp?v=22';
-const HEQIN_AVATAR='assets/avatars/ningfei.jpg';
-const PLAYER_AVATAR_CHOICES=avatarPoolOf('consort',true).filter(id=>!AVATAR_META[id].retired).map(AV);
-function selectedPlayerAvatar(p){return PLAYER_AVATAR_CHOICES.includes(p?.avatar)?p.avatar:''}
 function playerAvatarHtml(cls,creator=false){
   return `<hqy-avatar class="av ${cls||''}" data-player-avatar${creator?' data-creator':''} role="img" aria-label="主角头像"></hqy-avatar>`;
 }
-function avatarHtml(who,cls){ // 有头像用头像；没有则以名首字作朱砂印式占位
+function avatarHtml(who,cls){
   if(who&&who===state?.protagonist?.name)return playerAvatarHtml(cls);
-  const p=state?.protagonist;
-  if(p&&who&&who===p.name){
-    const src=state.openingRoute?.id==='heqin'?HEQIN_AVATAR:(selectedPlayerAvatar(p)||PLAYER_AVATAR);
-    return `<img class="av ${cls||''}" src="${src}" alt="" decoding="async">`;
-  }
   const src=avatarOf(who);
-  if(src)return `<img class="av ${cls||''}" src="${escAttr(src)}" alt="" loading="lazy" decoding="async">`;
+  if(src){
+    const crest=[1,3,4,5,6,8,10,11,31,32,37,44,45,46,47,67,68].includes(avatarIdOf(src));
+    return `<span class="av ${cls||''} av-portrait${crest?' av-crest':''}" aria-hidden="true"><img src="${escAttr(src)}?v=288" alt="" loading="lazy" decoding="async"></span>`;
+  }
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
 }
 /* ============================================================ 捏主控（本地随机生成） */
@@ -8690,8 +8676,7 @@ function crRollAttrs(){
   syncPregRate(cr.attrs);
 }
 function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
-function crRollAvatar(){cr.avatar=pick(PLAYER_AVATAR_CHOICES.filter(src=>src!==cr.avatar))}
-function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollAvatar();crRollAttrs();crRollSkills()}
+function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -8743,7 +8728,7 @@ function renderCreator(){
   };
   $('#createBody').innerHTML=
     row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
-    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v cr-avatar-choice"><img class="av cr-player-avatar" src="${selectedPlayerAvatar(cr)||PLAYER_AVATAR}" alt="主角头像"><button type="button" class="cr-chip" onclick="Game.rollCreator('avatar')">随机换一张</button></div></div>`+
+    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v">${playerAvatarHtml('cr-player-avatar',true)}</div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
       <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）· 忌惮 ${cr.attrs['忌惮']}（家世所定）</div>
@@ -9478,6 +9463,7 @@ function servantQuotaSync(){ // 晋位后补人：只补不裁，超编留给玩
     sv.job=servantAutoJob(sv,taken,role==='matron');
     n.servant=sv;
     state.npcs[name]=n;
+    syncNpcAvatar(state,name);
     state.servantIds.push(name);
     setServantAffinity(name,servantStartingAffinity(sv));
     added.push(`${name}（${SERVANT_ROLE_LABEL[role]||'宫人'}·${sv.job}）`);
@@ -11098,6 +11084,7 @@ function buildOpeningWorld(proto,table=null){
   if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
 
   const protagonist=JSON.parse(JSON.stringify(proto));
+  delete protagonist.avatar;
   const backstory=normalizeFamilyBackstory(protagonist.familyBackstory);
   if(backstory)protagonist.familyBackstory=backstory;
   else delete protagonist.familyBackstory;
@@ -11152,11 +11139,11 @@ function buildOpeningWorld(proto,table=null){
   {const heirCat={};heirs.forEach(h=>heirCat[h.name]=heirAvatarCat(h));
    const assign=[];
    for(const id in npcs){
-     const cat=heirCat[id]||avatarCatFor(state,id,npcs[id].rank)||'consort';
+     const cat=heirCat[id]||avatarCatFor(state,id,npcs[id].rank);
      npcs[id].avatarCat=cat; // 记下发放时的身份池：皇嗣等泛称旧档回读时仍按皇子/皇女校验
      assign.push({who:id,cat,traits:npcTraits(npcs[id]),age:npcs[id].age});
    }
-   const dealt=dealAvatars(assign,usedAvatars(state),selectedPlayerAvatar(protagonist),true);
+   const dealt=dealAvatars(assign,usedAvatars(state));
    for(const id in npcs)npcs[id].avatar=dealt[id];}
 
   /* 开局隐秘：每个在册人物自带一两条秘密，是日后查证线与读心笺的交付物 */
