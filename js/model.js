@@ -689,6 +689,8 @@ async function callModel(userMsg,opts){
     modes=gatewayModes;
   }
   useRoute();
+  if(opts?.approvedEndpoint&&(trial||url!==opts.approvedEndpoint||model!==opts.approvedModel))
+    throw new Error('接口或模型已改变，请重新预览。');
   const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),typeof state==='undefined'?null:state,opts?.expect);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
   const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
@@ -758,7 +760,7 @@ async function callModel(userMsg,opts){
         if(!trial&&allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
           method:'POST',signal:ctrl.signal,
-          ...(s.profileId&&!trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
+          ...((s.profileId||opts?.approvedEndpoint)&&!trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
         });

@@ -140,6 +140,10 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function syncActionState(autosave=true){
   if(!state)return;
+  if(typeof ButterflyTasks!=='undefined'&&ButterflyTasks.checkFavor(state)){
+    persistCurrent();
+    toast('蝶笺已完成，积分 +4',2400);
+  }
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
   if(typeof Game!=='undefined')schedulePalaceNotices();

@@ -64,7 +64,7 @@ test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
 });
 
 
-test('六幅长景的盆花均贴地，正式与试玩不带迷糊蝶和绘卷',()=>{
+test('六幅长景的盆花均贴地，正式版蝶笺独立于绘卷',()=>{
   const plant=run('RoomPan.projectPlant'), project=run('RoomPan.projectProp');
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     for(const [w,h] of [[900,844],[639,568],[1200,800]]){
@@ -78,7 +78,8 @@ test('六幅长景的盆花均贴地，正式与试玩不带迷糊蝶和绘卷',
   assert.equal(plant('未知',700,780,1.11),null);
   const html=source('index.html').toString();
   assert.match(html,/id="homeRoomPlant"[^>]*begonia-perch\.webp\?v=141/);
-  assert.doesNotMatch(html,/id="hs(?:Butterfly|Scroll)"/);
+  assert.match(html,/id="hsButterfly"[^>]*onclick="ButterflyGuide.open\(\)"/);
+  assert.doesNotMatch(html,/id="hsScroll"/);
   assert.match(source('sw.js').toString(),/begonia-perch\.webp\?v=141/);
   assert.equal(source('assets/rooms/panorama/begonia-perch.webp').subarray(8,12).toString(),'WEBP');
 });
