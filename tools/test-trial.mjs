@@ -11,6 +11,7 @@ const fixture=()=>{
   db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
   db.exec(poolMigration);
   db.exec(readFileSync(new URL('./trial-call-billing.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./trial-pool-reconcile.sql',import.meta.url),'utf8'));
   const execute=(fn)=>{db.exec('BEGIN');try{const x=fn();db.exec('COMMIT');return x}catch(e){db.exec('ROLLBACK');throw e}};
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
     prepare(sql){statements.push(sql);return {bind(...args){return {
@@ -441,4 +442,31 @@ test('known pre-admission refusal releases reservation; 400 and missing usage st
   assert.equal(row.outcome,outcome);
   if(expected===null){assert.ok(row.cost>100);assert.equal(row.cost_nano,null);}else assert.equal(row.cost,expected);
  }
+});
+
+test('verified provider baseline replaces only the historical shared total, not individual ink',async()=>{
+ const f=fixture(),key=await f.claim(),id=f.db.prepare('SELECT id FROM trial_passes').get().id;
+ const n=f.now();
+ const add=f.db.prepare('INSERT INTO trial_calls VALUES (?,?,?,?)');
+ add.run('legacy-player',id,800_000,n-30*60_000);
+ f.db.exec("INSERT INTO trial_passes VALUES ('other',0,1000)");
+ add.run('legacy-other','other',48_000_000,n-30*60_000);
+ add.run('overlap','other',200_000,n-2000);
+ assert.equal((await (await f.request('status',{key})).json()).remaining,200_000);
+ const cutoff=n-10_000, provider=13_540_000;
+ f.db.prepare(`INSERT INTO trial_pool_reconciliation
+   SELECT 1,?,?,?,(SELECT COALESCE(SUM(cost),0) FROM trial_calls WHERE created_at>=?)`).run(cutoff,n,provider,cutoff);
+ const snap=()=>f.db.prepare('SELECT provider_micros,since_micros FROM trial_pool_reconciliation').get();
+ assert.equal(snap().since_micros,200_000);
+ assert.equal((await (await f.request('status',{key})).json()).remaining,200_000);
+ f.db.exec("UPDATE trial_calls SET cost=47000000 WHERE id='legacy-other'");
+ assert.equal(snap().since_micros,200_000);
+ const r=await f.request('chat',{key,data});
+ assert.equal(r.status,200);
+ assert.equal(snap().since_micros,200_084);
+ assert.equal((await (await f.request('status',{key})).json()).remaining,199_916);
+ assert.equal(f.db.prepare("SELECT cost FROM trial_calls WHERE id='legacy-player'").get().cost,800_000);
+ add.run('fill-global','other',50_000_000-provider-snap().since_micros,n);
+ assert.equal((await f.request('chat',{key,data})).status,429);
+ assert.equal((await (await f.request('status',{key})).json()).poolExhausted,true);
 });

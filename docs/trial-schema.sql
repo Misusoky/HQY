@@ -25,3 +25,5 @@ CREATE TABLE IF NOT EXISTS trial_surveys (
 -- not alter historical charges. Missing audit rows are historical or in-flight;
 -- an unresolved row is a hold, not provider-confirmed spending. Use DeepSeek
 -- export by the dedicated trial key and same time window to reconcile old totals.
+
+-- Apply tools/trial-pool-reconcile.sql before deploying the provider-baseline-aware Worker.
