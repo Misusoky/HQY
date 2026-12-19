@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-269';
+const VERSION = 'hqy-270';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -36,7 +36,7 @@ const ASSETS = [
   './js/storage.js?v=268',
   './js/model.js?v=264',
   './js/sfx.js?v=216',
-  './js/ui.js?v=268',
+  './js/ui.js?v=270',
   './js/dev-numbers.js?v=224',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=216',
@@ -44,10 +44,10 @@ const ASSETS = [
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=269',
+  './js/butterfly.js?v=270',
   './js/butterfly-save-consent.js?v=151',
   './js/butterfly-catalog.js?v=268',
-  './docs/butterfly-manual.md?v=269',
+  './docs/butterfly-manual.md?v=270',
   './js/butterfly-chronicle.js?v=184',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',
@@ -58,8 +58,8 @@ const ASSETS = [
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=247',
   './js/game.js?v=269',
-  './js/panel-guides.js?v=269',
-  './css/panel-guides.css?v=269',
+  './js/panel-guides.js?v=270',
+  './css/panel-guides.css?v=270',
   './js/courtyard-planting.js?v=253',
   './css/courtyard-planting.css?v=250',
   './js/embroidery.js?v=69',

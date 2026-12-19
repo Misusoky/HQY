@@ -2,6 +2,8 @@
 
 ## 代码结构
 
+- 新增或调整功能、面板、子页时，同步更新 `js/panel-guides.js` 的 `pages`、`places` 或 `tabs`。每步用 `tip(目标, 标题, 正文)` 指向实际可见的控件，按玩家动手顺序说明用途、条件和结果。目标可用页内选择器或以 `@` 开头的按钮文字，条件变化时用函数按当前界面生成。只读、已有充分提示的页面用 `skip(原因)` 或 `except` 登记。共用同一已读键的页面保持一致，独立子页分别记，标题相同但用途不同的内容可加 `data-guide-page`。开局不自动引导。新入口类型要补 `tools/test-intrigue-tutorial.mjs` 的路由检查。运行该测试，改交互后用 `node tools/check-panel-guides.mjs` 做手机回归（需 Playwright 与 Chromium），再实际点通新增步骤。
+
 - 在线版从 `index.html` 开始，页面结构留在 HTML，样式在 `css/game.css`，脚本按职责放在 `js/`。无需构建，静态托管时保留目录结构。内联按钮调用 `UI` 和 `Game`，脚本在同一页面共享对局状态，按 `index.html` 中的顺序加载。
 - 资源分目录：`assets/scenes/`（剧情场景底图，含御花园 `garden.jpg`、他宫殿堂 `hall.jpg`）、`assets/rooms/`（住处装潢，`suju.jpg` 为默认）、`assets/ui/`（封面 `cover.jpg`、宫城图 `map.jpg`）、`assets/audio/`（BGM）、`assets/avatars/`、`assets/icons/`、`assets/fonts/`。新图按用途归入对应目录，不要放在 `assets/` 根下。
 - PWA 离线缓存：`sw.js` 预缓存 `index.html`、样式和脚本、子集字体与常驻图。导航、样式与脚本走网络优先，字体与图片走缓存优先。页面在 `load` 后注册并发送 `postMessage({type:'precache'})`。新增页面依赖的脚本或样式时同步维护预缓存清单。**改动预缓存清单或 `assets/` 里的字体、图片时，把 `sw.js` 的 `VERSION` 加一**。

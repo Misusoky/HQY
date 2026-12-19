@@ -10,7 +10,13 @@ const {pages,tabs,places,except,aliases}=vm.runInNewContext(src+';PanelGuides');
 const ids=(s,r)=>[...s.matchAll(r)].map(m=>m[1]);
 function check(table,keys){
   assert.ok(keys.length,'没有找到入口，检查扫描规则');
-  for(const key of keys)assert.ok(Object.hasOwn(table,key)&&table[key].length>0,'缺少引导或例外 '+key);
+  for(const key of keys){
+    const entry=table[key];
+    assert.ok(Object.hasOwn(table,key)&&entry,'缺少引导或例外 '+key);
+    if(typeof entry==='function'||typeof entry==='string'||entry.skip?.trim())continue;
+    const steps=[].concat(entry);
+    assert.ok(steps.length&&steps.every(s=>s.target&&s.title?.trim()&&s.text?.trim()),'步骤缺少目标、标题或正文 '+key);
+  }
 }
 test('定途后直接进入第一旬，接续旧档并保留开局故事',()=>{
   assert.doesNotMatch(html+game,/showTutorial\(|guideSkip|guideSpot|_tutorialCapture/);
@@ -44,30 +50,85 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
   check(tabs.手作,ids(section('sheetCraft').split('kindsAvail=')[1].split('.filter')[0],/'([^']+)'/g));
   console.log('页面',Object.keys(pages).length,'场景',Object.keys(places).length,'子页',Object.values(tabs).reduce((n,x)=>n+Object.keys(x).length,0),'例外',Object.keys(except).length);
 });
-test('按前台面板记录，跨入口、刷新不重复，父页与子页独立',()=>{
+test('说明步骤有明确目标，例外有理由，同名子页按真实页面单独登记',()=>{
+  for(const table of [pages,places,...Object.values(tabs)])check(table,Object.keys(table));
+  check(tabs.剧情详情,['已结案','份例案']);
+  check(tabs.核查宫务,ids(ui,/data-guide-page="([^"$]+)"/g));
+  check(tabs.fanScrollDialog,ids(read('js/fan-scroll-ui.js').match(/title\(\).textContent=.+/)[0],/[?:]'([^']+)'/g));
+  check(tabs.chatview,['绘卷','对证','chatMiaoMenu','chatInter']);
+  for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
+  assert.ok(pages['screen-main'].some(s=>s.target==='#hsAllowance'));
+  assert.deepEqual(Array.from(tabs.核查宫务.复核,s=>s.target),['@照册纠正','@先问经手人']);
+  assert.match(tabs.核查宫务.复核[0].text,/10 点精力/);
+  assert.match(tabs.核查宫务.复核[1].text,/5 点精力.*下旬.*回话/);
+});
+test('按实际前台页面记已读，别名、刷新和换档不重弹，手动重看只操作讲解',()=>{
   const saved=new Map();
   function browser(){
-    let title='宫谱',tab='后宫',note=null,visible=false,frame,change;
-    const root={id:'sheet',getClientRects:()=>visible?[{}]:[],closest:()=>null,
-      querySelector:s=>s.includes('sheet-head')?{after(n){note=n;n.isConnected=true}}:
-        s.includes('sheet-snav')?{dataset:{pane:tab}}:null};
-    const document={body:{},addEventListener(){},querySelectorAll:()=>[],
-      querySelector:s=>s==='#sheet.on'?root:s==='#sheetTitle'?{textContent:title}:null,
-      createElement:()=>({setAttribute(){},remove(){this.isConnected=false;note=null},getClientRects:()=>[{}]})};
-    vm.runInNewContext(src,{document,localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
-      MutationObserver:class{constructor(cb){change=cb}observe(){}},requestAnimationFrame(cb){frame=cb;return 1}});
-    return (name,pane,open=true)=>{
-      title=name;tab=pane;visible=open;change();
-      while(frame){const cb=frame;frame=null;cb()}
-      return note?.textContent;
+    let title,tab,visible,backdrop=false,frame=0,change;
+    const queue=[];
+    class Node{
+      constructor(type='div'){
+        this.type=type;this.children=[];this.style={setProperty(){}};this.dataset={};
+        this.classList={contains:k=>k===this.className};this.offsetWidth=300;this.offsetHeight=140;
+      }
+      matches(){return false}
+      closest(){return null}
+      append(...nodes){this.children.push(...nodes);for(const n of nodes)if(typeof n==='object')n.isConnected=true}
+      replaceChildren(...nodes){this.children=[];this.append(...nodes)}
+      insertBefore(n){this.append(n)}
+      getClientRects(){return visible?[{}]:[]}
+      getBoundingClientRect(){return {top:300,left:22,bottom:344,right:172,width:150,height:44}}
+      getAnimations(){return []}
+      remove(){this.isConnected=false}
+      scrollIntoView(){}
+      focus(){}
+      setAttribute(){}
+      querySelector(){return null}
+      find(cls){
+        if(!this.isConnected)return;
+        if(this.className===cls)return this;
+        for(const n of this.children){const result=n.find?.(cls);if(result)return result}
+      }
+    }
+    const head=new Node(),button=new Node(),body=new Node(),root=new Node(),cover=new Node();
+    root.id='sheet';cover.id='busyModal';root.append(head,button);body.isConnected=true;
+    root.querySelector=s=>s.includes('.sheet-head')?head:tab&&s.includes('sheet-snav')?{dataset:{pane:tab}}:null;
+    root.querySelectorAll=()=>[button];
+    const document={body,addEventListener(){},querySelectorAll:()=>[],createElement:t=>new Node(t),
+      querySelector:s=>s==='#sheet.on'?root:s==='#sheetTitle'?{textContent:title}:s==='.restmodal.on[id]'&&backdrop?cover:null};
+    vm.runInNewContext(src,{document,window:{addEventListener(){}},innerWidth:390,innerHeight:844,
+      getComputedStyle:()=>({visibility:'visible'}),localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
+      MutationObserver:class{constructor(cb){change=cb}observe(){}},requestAnimationFrame(cb){queue.push(cb);return ++frame}});
+    function flush(){
+      let n=0;
+      while(queue.length){assert.ok(++n<16);queue.shift()()}
+      return body.find('guide-head')?.children[0].textContent;
+    }
+    return {
+      open(name,pane,shown=true,covered=false){
+        title=name;tab=pane;visible=shown;backdrop=covered;button.textContent=tab;
+        change();return flush();
+      },
+      press(cls){(head.find(cls)||body.find(cls)).onclick();return flush()}
     };
   }
-  const open=browser();
-  assert.equal(open('宫谱','后宫',false),undefined);
+  const b=browser();
+  assert.equal(b.open('宫谱','后宫',false),undefined);
+  assert.equal(b.open('宫谱','后宫',true,true),undefined);
   assert.equal(saved.size,0);
-  assert.equal(open('人物','后宫'),pages.宫谱+tabs.宫谱.后宫);
-  assert.equal(open('宫谱','派系'),tabs.宫谱.派系);
-  assert.equal(open('宫谱','后宫'),undefined);
-  assert.equal(browser()('宫谱','派系'),undefined);
-  assert.equal(browser()('宫谱','家族'),tabs.宫谱.家族);
+  assert.equal(b.open('人物','后宫'),pages.宫谱.title);
+  assert.deepEqual([...saved.keys()],['hqy.guide.宫谱','hqy.guide.宫谱/后宫']);
+  assert.equal(b.press('guide-advance'),tabs.宫谱.后宫.title);
+  assert.equal(b.press('guide-prev'),pages.宫谱.title);
+  assert.equal(b.press('guide-close'),undefined);
+  assert.equal(b.press('guide-open'),pages.宫谱.title);
+  assert.equal(b.open('宫谱','派系'),tabs.宫谱.派系.title);
+  assert.equal(b.open('宫谱','后宫'),undefined);
+  assert.equal(browser().open('宫谱','派系'),undefined);
+  assert.equal(browser().open('宫谱','家族'),tabs.宫谱.家族.title);
+  saved.set('hqy.guide.宫务','1');
+  assert.equal(browser().open('宫务','行事'),tabs.宫务.行事[0].title);
+  assert.equal(browser().open('位份表',''),undefined);
+  assert.ok(!saved.has('hqy.guide.位份表'));
 });
