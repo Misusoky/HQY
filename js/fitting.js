@@ -1,13 +1,8 @@
-/* 只在确认时写入当前对局。衣片使用同一张 1024 × 1536 画布。 */
+/* 衣装点确认后保存，梳妆与退回饰品单独结算。衣片使用同一张 1024 × 1536 画布。 */
 const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
-  const heads={
-    hair:{...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
-    makeup:{...FitPortraits.names('makeup'),xingxia:'杏霞',haitang:'海棠',dianjiang:'点绛'}
-  };
-  const headLabels={hair:'发型',makeup:'妆容'};
-  const headId=(key,id)=>Object.hasOwn(heads[key],id)?id:'original';
+  const {heads,labels:headLabels,headId}=Dressing;
   const makeupUrl=id=>'assets/appearance/makeup-'+id+'.svg';
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
@@ -15,8 +10,9 @@ const Fitting=(()=>{
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
+  let ornaments=[],selected=null,maid=null,pending=null,dressNote='';
   function canWear(s,id){
-    return Wardrobe.byId.has(id)&&(location.hostname==='dev.hongqiangyin-preview.pages.dev'||Wardrobe.owned(s).has(id));
+    return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
   }
   function equipped(s){
     const saved=s?.dressLayers||{};
@@ -25,13 +21,15 @@ const Fitting=(()=>{
     if(internal)for(const key of Object.keys(heads))layers[key]=headId(key,saved[key]);
     return layers;
   }
-  function open(){
+  function open(item=null){
     if(!state||panel.open)return;
     owner=state;stageKey='';zoom=0;view.hidden=true;
-    panel.querySelectorAll('[data-fit-head]').forEach(btn=>btn.disabled=!internal);
     worn=equipped(state);
     draft={...worn};
-    tab(worn.full?'full':'top');
+    if(internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)){
+      tab(Dressing.active(state)?.part||'hair');
+      selectOrnament(ornaments.indexOf(item));
+    }else tab(worn.full?'full':'top');
     panel.showModal();
     resize();
     reveal();
@@ -40,6 +38,7 @@ const Fitting=(()=>{
     modal.classList.add('on');
   }
   function close(){
+    pending?.abort();pending=null;selected=maid=null;ornaments=[];
     owner=null;shown=null;stageRequest++;sources.clear();
     cancelAnimationFrame(flight);flight=0;
     stopMotion();
@@ -183,38 +182,137 @@ const Fitting=(()=>{
     FitPortraits.draw(g,head,130-518*scale,260-277*scale,scale);
     el.replaceChildren(thumb);
   }
-  function drawSwatch(el,key){
-    const id=el.parentElement.dataset.id;
-    const hair=key==='hair'?id:draft.hair,makeup=key==='makeup'?id:draft.makeup;
-    face(hair,makeup).then(({makeHead})=>{
-      if(!owner||!el.isConnected||el.firstChild)return;
-      if(shown?.hair===hair&&shown.makeup===makeup)return thumbnail(el,key,shown.head);
-      const head=makeHead();
-      thumbnail(el,key,head);
-      head.width=0;
-    }).catch(()=>{ /* 离线未缓存的款式仍可按名称重试。 */ });
+  function showOrnaments(message='',prepared=null){
+    const list=find('#fitItems'),entry=Dressing.active(owner);
+    selected=null;dressNote=message;
+    ornaments=entry?[]:(owner.inventory||[]).filter(dressingAllowed);
+    maid=ornaments.length?wlPick(activePersonalMaids(owner)):null;
+    list.classList.toggle('fit-single',!ornaments.length);
+    if(entry){
+      const label=headLabels[entry.part],name=heads[entry.part][worn[entry.part]];
+      list.innerHTML=`<div class="fit-result"><span class="fit-head-swatch" aria-hidden="true"></span>
+        <div><b>${label} · ${name}</b><span>${esc(entry.item.name)} × 1</span></div></div>`;
+    }else{
+      list.innerHTML=ornaments.map((it,i)=>
+        `<button data-ornament="${i}" onclick="Fitting.selectOrnament(${i})"><span>${esc(it.name)}</span>
+          <small>${esc(it.note||it.description||it.src||'饰品')}</small><b>×${Number(it.count)}</b></button>`
+      ).join('')||'<p class="fit-empty">行囊中暂无可用饰品</p>';
+    }
+    list.scrollTo(0,0);
+    render(prepared);
+  }
+  function updateDressing(){
+    const entry=Dressing.active(owner),ask=find('#fitAsk');
+    const busy=!!pending;
+    find('#fitState').textContent=busy?'梳妆中':entry?'已梳妆':'行囊饰品';
+    ask.hidden=busy||!!entry;
+    ask.disabled=!selected||!maid||busy||shown?.key!==stageKey;
+    ask.textContent=maid?'请'+(maid.n.name||maid.id)+'梳妆':'请侍女梳妆';
+    find('#fitCancel').hidden=!ask.hidden;
+    const empty=!ornaments.length?'行囊 · 饰物':!maid?'暂无贴身侍女':'选一件饰品';
+    const activity=entry&&(entry.part===part?entry.maid+'为你梳妆':'请先取消当前'+headLabels[entry.part]);
+    find('#fitDressNote').textContent=dressNote||(entry?activity:busy?
+      (maid.n.name||maid.id)+'正在梳妆…':selected?selected.name+' × 1':empty);
+    panel.querySelectorAll('[data-ornament]').forEach(btn=>{
+      btn.disabled=busy||!maid;
+      btn.setAttribute('aria-pressed',ornaments[btn.dataset.ornament]===selected);
+    });
+    const swatch=find('.fit-head-swatch');
+    if(entry&&swatch&&!swatch.firstChild&&shown?.key===stageKey)thumbnail(swatch,entry.part,shown.head);
+  }
+  function canDress(){
+    return internal&&owner&&owner===state&&headPart(part)&&!pending&&!Dressing.active(owner);
+  }
+  function selectOrnament(i){
+    if(!canDress()||!maid||!ornaments[i])return;
+    selected=ornaments[i];dressNote='';
+    updateDressing();reveal();
+  }
+  function afterDressing(message,prepared){
+    // 尚未确认的衣裙只留在试穿区，头像按本档已确认的衣领先行更新。
+    worn=equipped(owner);
+    draft.hair=worn.hair;draft.makeup=worn.makeup;
+    syncActionState();
+    refreshAvatars();
+    showOrnaments(message,prepared);
+  }
+  async function dress(){
+    if(!canDress()||!selected||!maid||shown?.key!==stageKey)return;
+    const s=owner,epoch=runEpoch,turn=s.turn,item=selected,key=part,who=maid;
+    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item)&&
+      activePersonalMaids(s).some(row=>row.id===who.id);
+    if(!ready())return showOrnaments('饰品或差事已变动');
+    const controller=pending=new AbortController();
+    const live=()=>controller===pending&&s===owner&&s===state&&turn===s.turn&&epoch===runEpoch;
+    dressNote='';updateState();
+    let loading=false;
+    try{
+      const id=await requestDressing(who.n.name||who.id,headLabels[key],item,
+        Dressing.choices(key,worn[key]),controller.signal);
+      if(!live())return;
+      // 新妆必须能在当前立绘上画出，加载失败时不借物、不换像。
+      loading=true;
+      const next={...worn,[key]:id};
+      const layer=await face(next.hair,next.makeup);
+      if(!live())return;
+      const prepared=layer.makeHead();
+      if(!ready())return showOrnaments('饰品或差事已变动');
+      if(!Dressing.wear(s,key,id,item,who.id,persistCurrent)){
+        dressNote='保存失败，未更换';return;
+      }
+      pending=null;
+      afterDressing('',prepared);
+    }catch(err){
+      if(!live())return;
+      dressNote=err.noKey?'请先设置 API':err.invalidJson?'款式不符，请重试':
+        err.timeout?'请求超时，请重试':loading?'立绘未载入，请重试':'梳妆失败，请重试';
+    }finally{
+      if(pending===controller){
+        pending=null;
+        if(s!==state)close();
+        else updateState();
+      }
+    }
+  }
+  function cancelDressing(){
+    if(!owner||owner!==state||!headPart(part))return;
+    if(pending){
+      pending.abort();pending=null;dressNote='已取消梳妆';updateState();return;
+    }
+    const entry=Dressing.active(owner);
+    if(!entry)return;
+    if(!Dressing.cancel(owner,persistCurrent)){
+      dressNote='保存失败，未取消';updateState();return;
+    }
+    afterDressing(entry.item.name+'已归还');
   }
   function tab(key){
-    if(!Object.hasOwn(groups,key)&&!(internal&&headPart(key)))return;
+    if(!owner||pending||(!Object.hasOwn(groups,key)&&!(internal&&headPart(key))))return;
+    const keep=selected;
     inspected=null;
+    selected=maid=null;ornaments=[];dressNote='';
     const refocus=headPart(part)!==headPart(key);
     part=key;
     if(refocus)frameHead(true);
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
-    find('#fitItems').setAttribute('aria-label',labels[key]||headLabels[key]);
+    find('#fitClothes').hidden=headPart(key);
+    find('#fitDressing').hidden=!headPart(key);
     const list=find('#fitItems');
+    list.setAttribute('aria-label',labels[key]||headLabels[key]+' · 行囊饰品');
+    list.classList.remove('fit-single');
     swatchObserver?.disconnect();
     if(headPart(key)){
-      list.innerHTML=Object.entries(heads[key]).map(([id,name])=>
-        `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span aria-hidden="true" class="fit-swatch fit-head-swatch"></span>${name}<small></small></button>`).join('');
-    }else list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
+      showOrnaments();
+      if(keep)selectOrnament(ornaments.indexOf(keep));
+      return;
+    }
+    list.innerHTML=Object.entries(groups[key]).filter(([id])=>canWear(owner,id)).map(([id,name])=>
       `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)" aria-describedby="fit-info-${id}"><span class="fit-swatch ${key}" data-garment="${id}"></span>${name}<small></small><span class="fit-info" id="fit-info-${id}" hidden></span></button>`).join('')||'<p class="fit-empty">尚无已获得的服饰</p>';
     list.scrollTo(0,0);
     const swatches=list.querySelectorAll('.fit-swatch');
     const paint=swatch=>{
       if(!owner||!swatch.isConnected)return;
-      if(headPart(key))drawSwatch(swatch,key);
-      else swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`;
+      swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`;
     };
     if(typeof IntersectionObserver==='function'){
       swatchObserver=new IntersectionObserver((entries,observer)=>{
@@ -265,7 +363,7 @@ const Fitting=(()=>{
     };
     motion=requestAnimationFrame(step);
   }
-  function preview(){
+  function preview(prepared){
     const {top,skirt,full,hair,makeup}=draft;
     const body=full||top+'|'+skirt;
     const key=[body,hair,makeup].join('|');
@@ -281,15 +379,13 @@ const Fitting=(()=>{
     Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),blouse,reference])
       .then(([{portrait,makeHead},bottom,upper,hands])=>{
         if(!owner||token!==stageRequest)return;
-        const head=sameHead?shown.head:makeHead();
+        const head=sameHead?shown.head:prepared||makeHead();
         if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head};
         view.hidden=false;
         if(sameHead&&!zoom&&!flight&&!headPart(part)&&!reduced.matches)dissolve();
         else draw();
-        const selected=find('#fitItems [aria-pressed=true] .fit-head-swatch');
-        if(selected&&!selected.firstChild)thumbnail(selected,part,head);
         updateState();
       }).catch(()=>{
         if(!owner||token!==stageRequest)return;
@@ -298,21 +394,29 @@ const Fitting=(()=>{
       });
   }
   function updateState(){
-    const changed=Object.keys(draft).some(key=>draft[key]!==worn[key]);
-    find('#fitState').textContent=headPart(part)?(changed?'预览中':'当前外观'):(changed?'试穿中':'已穿着');
-    find('footer .btn-paper').textContent=headPart(part)?'确认外观':'确认换装';
-    find('footer button').disabled=!changed;
-    find('footer .btn-paper').disabled=!changed||shown?.key!==stageKey;
+    panel.querySelectorAll('nav button').forEach(btn=>{
+      const key=btn.dataset.fitHead;
+      btn.disabled=!!pending||!!key&&!internal;
+      if(key&&internal){
+        const small=btn.querySelector('small')||btn.appendChild(document.createElement('small'));
+        small.textContent=heads[key][draft[key]];
+      }
+    });
+    if(headPart(part))return updateDressing();
+    const changed=Object.keys(groups).some(key=>draft[key]!==worn[key]);
+    find('#fitState').textContent=changed?'试穿中':'已穿着';
+    find('#fitClothes button').disabled=!changed;
+    find('#fitClothes .btn-paper').disabled=!changed||shown?.key!==stageKey;
   }
-  function render(){
+  function render(prepared){
     stage.setAttribute('aria-label',[groups.full[draft.full]||groups.top[draft.top]+'、'+groups.skirt[draft.skirt],
       heads.hair[draft.hair],heads.makeup[draft.makeup]].filter(Boolean).join('、'));
-    preview();
+    preview(prepared);
     updateState();
+    if(headPart(part))return;
     panel.querySelectorAll('#fitItems button').forEach(btn=>{
-      const id=btn.dataset.id, selected=id===draft[part]&&(!draft.full||part==='full'||headPart(part));
+      const id=btn.dataset.id, selected=id===draft[part]&&(!draft.full||part==='full');
       btn.setAttribute('aria-pressed',selected);
-      if(headPart(part)){btn.querySelector('small').textContent=id===worn[part]?'当前':selected?'预览中':'';return}
       const g=Wardrobe.byId.get(id);
       const show=id===inspected, info=btn.querySelector('.fit-info');
       btn.classList.toggle('fit-inspecting',show);
@@ -323,12 +427,12 @@ const Fitting=(()=>{
   }
   function confirm(){
     if(!owner||owner!==state)return close();
-    if(shown?.key!==stageKey)return;
+    if(headPart(part)||pending||shown?.key!==stageKey)return;
     const previous=state.dressLayers, previousOwned=state.wardrobeOwned, permitted=Wardrobe.owned(state);
     const garments=Object.keys(groups).map(key=>draft[key]);
     if(garments.some(id=>id&&!canWear(state,id)))return;
     state.wardrobeOwned=[...permitted];
-    state.dressLayers={...draft};
+    state.dressLayers={...previous,...draft};
     if(!persistCurrent()){
       state.dressLayers=previous;
       if(previousOwned===undefined)delete state.wardrobeOwned;else state.wardrobeOwned=previousOwned;
@@ -339,21 +443,21 @@ const Fitting=(()=>{
       const savedOwned=Wardrobe.owned(safePoint.state);
       if(garments.every(id=>!id||savedOwned.has(id))){
         safePoint.state.wardrobeOwned=[...savedOwned];
-        safePoint.state.dressLayers={...draft};
+        // 回退必须同时恢复旬首的妆发与行囊。这里只同步穿戴，不把后来借用的首饰带回去。
+        safePoint.state.dressLayers={...safePoint.state.dressLayers,top:draft.top,skirt:draft.skirt,full:draft.full};
       }
     }
     current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
     refreshAvatars();
     close();
-    toast(headPart(part)?'已保存外观':'已换装');
+    toast('已换装');
   }
-  return {open,close,confirm,tab,refreshAvatars,choose(id){
-      if(!owner||owner!==state)return;
-      if(headPart(part)){if(internal&&Object.hasOwn(heads[part],id)){draft[part]=id;render();reveal()}return}
+  return {open,close,confirm,tab,refreshAvatars,dressingEnabled:internal,selectOrnament,dress,cancelDressing,choose(id){
+      if(!owner||owner!==state||headPart(part)||pending)return;
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
       if(inspected!==id){inspected=id;render();return}
       if(part!=='full')draft.full=null;
       draft[part]=id;inspected=null;render();
     },
-    reset(){draft={...worn};tab(headPart(part)?part:worn.full?'full':part==='full'?'top':part)}};
+    reset(){if(!owner||pending||headPart(part))return;draft={...worn};tab(worn.full?'full':part==='full'?'top':part)}};
 })();

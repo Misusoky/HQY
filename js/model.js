@@ -359,7 +359,7 @@ function storyOutputChecklist(mode){
 const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
-  if(expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade')return messages;
+  if(expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -655,6 +655,25 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
   if(Array.isArray(c))return c.map(x=>typeof x==='string'?x:(x&&typeof x==='object'?(typeof x.text==='string'?x.text:(typeof x.content==='string'?x.content:'')):'')).join('');
   if(c&&typeof c==='object')return typeof c.text==='string'?c.text:(typeof c.content==='string'?c.content:JSON.stringify(c));
   return '';
+}
+// 梳妆单独请求，只传当值人姓名、这件首饰的外观资料和单一部位的候选。无剧情回写。
+async function requestDressing(maid,part,item,choices,signal){
+  const accessory={name:String(item.name).slice(0,60)};
+  for(const key of ['color','material','quality','description','note','traits']){
+    if(item[key])accessory[key]=String(item[key]).slice(0,80);
+  }
+  const messages=[
+    {role:'system',content:DRESSING_PROMPT},
+    {role:'user',content:JSON.stringify({maid,part,accessory,choices})}
+  ];
+  const raw=await callModel('',{messages,expect:'dressing',modelLane:'other',signal,
+    maxTokens:512,timeoutMs:45000,noRetry:true});
+  let reply;
+  try{reply=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{}
+  if(!reply||Object.keys(reply).length!==1||!choices.some(c=>c.id===reply.id)){
+    const error=Error('未选出合适的款式');error.invalidJson=true;throw error;
+  }
+  return reply.id;
 }
 function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。

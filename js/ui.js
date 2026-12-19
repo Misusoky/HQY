@@ -381,7 +381,10 @@ const UI={
       if(!cooks.length)return '暂无宫女可代做';
       return (cooks.some(c=>c.specialist)?'有擅长膳食的宫女 · ':'')+(kitchenDelegatedThisTurn()?'本旬已代做':'本旬可代做一次');
     }
-    if(job==='贴身')return assigned.some(r=>servantDutyQualified(r,job))?'可托递私信':'托递私信需贴身侍女忠诚达 '+SERVANT_BOND.privateMail;
+    if(job==='贴身'){
+      const dress=assigned.length&&typeof Fitting!=='undefined'&&Fitting.dressingEnabled?'可梳妆 · ':'';
+      return dress+(assigned.some(r=>servantDutyQualified(r,job))?'可托递私信':'托递私信需贴身侍女忠诚达 '+SERVANT_BOND.privateMail);
+    }
     return '';
   },
   sheetDutyCouncil(openJob){
@@ -2524,7 +2527,8 @@ const UI={
     const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
-      const ftag=bagPane==='food'?'<span class="itag on">可食</span>':'';
+      const ftag=bagPane==='food'?'<span class="itag on">可食</span>':
+        typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it)?'<span class="itag on">可梳妆</span>':'';
       const srcTag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
@@ -2613,6 +2617,15 @@ const UI={
       <div class="sec"><div class="sec-cap">空手</div>
         <button class="npcrow" onclick="Game.interConsult('')"><span class="nr-name">凭所学搭脉</span><span class="nr-depth">无医案可参 · 全看手上功夫</span></button></div>`;
   },
+  dressFromBag(i){
+    const s=state,bag=s?.inventory,it=bag?.[i],dialog=$('#fitting');
+    if(dialog.open||!Fitting.dressingEnabled||!dressingAllowed(it))return;
+    // 梳妆会移出原物，避免退出后详情里的旧索引指向下一件物品。
+    dialog.addEventListener('close',()=>{
+      if(s===state&&s.inventory!==bag&&$('#sheetTitle').textContent==='物品详情')this.sheetBack();
+    },{once:true});
+    Fitting.open(it);
+  },
   sheetItemDetail(i){
     const it=(state.inventory||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在囊中。</div>';
@@ -2624,6 +2637,8 @@ const UI={
         <div class="itemrow"><span>颜色</span><span class="cnt">${esc(tags?.color||'未明')}</span></div>
         <p class="sheet-note">出门 → 内务府 → 司衣坊</p></div>`;
     }
+    const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
+    const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
@@ -2684,9 +2699,9 @@ const UI={
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
-      <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':(it.usable?'可':'不可')}</span></div>
+      <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
       <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${act}${displayBtn}${pawn}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetShop(){

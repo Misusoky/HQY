@@ -18,6 +18,8 @@ const ButterflyCatalog=(()=>{
       东西市价目:Object.values(CITY_MARKET_GOODS).map(m=>({地名:m.label,摊位:m.stalls.map(s=>({摊名:s.label,货品:s.goods.map(([名称,银两,月存量])=>({名称,银两,月存量}))}))})),
       装潢:DECOR_ROOMS.map(x=>({名称:x.name||x.title||x.id})),
       音乐:BGM_TRACKS.map(x=>x.name),
+      饰品梳妆:typeof Dressing==='undefined'?undefined:Object.fromEntries(Object.entries(Dressing.labels).map(
+        ([part,label])=>[label,Dressing.choices(part).map(c=>({款式:c.name,关键词:c.keywords}))])),
       派系门槛:{自动入系:BOND_GATE.factionJoin,自立所需好感:BOND_GATE.factionFound,瓦解实力下限:FACTION_DISSOLVE_BELOW},行囊分类:ITEM_TABS.map(([,label])=>label)
     };
   }

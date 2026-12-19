@@ -625,6 +625,18 @@ function materialBagOf(it){ // 小块布与绣线归绣物
 function isPointShopProp(it){
   return !!it&&(it.src==='商城购入'||(!it.crafted&&!it.mat&&!it.cook&&Object.hasOwn(SHOP_CATALOG,it.name)));
 }
+// 「饰物」里也有摆件、纸鸢等。梳妆只取首饰，御赐等不可送人的首饰仍能自用。
+function isOrnament(it){
+  const name=String(it?.name||'').trim();
+  return /^(?:首饰|饰品|头饰|发饰|耳饰|佩饰)$/.test(String(it?.kind||it?.category||'').trim())||
+    /(?:簪子?|钗|钏|镯子?|环佩|耳坠子?|耳珰|耳环|耳饰|步摇|珠花|绢花|绒花|宫花|头花|簪花|花钿|额钿|抹额|戒指|指环|扳指|璎珞|发梳|篦梳|发箍|发带|发冠|凤冠|花冠|项链|项圈|坠子|手链|手串|玉佩|佩玉|珠串|禁步)(?:一[匣对双副支枚])?$/.test(name);
+}
+function dressingAllowed(it){
+  if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
+    it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
+  return isOrnament(it)&&!isRemovedFabric(it)&&
+    !/剧情道具|任务道具|任务物品|查案|物证|证物|线索|密信|信物|当票|禁物|剧毒/.test([it.kind,it.category,it.name,it.note,it.src,it.traits].join(' '));
+}
 function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';
   if(!it)return bag;
@@ -633,7 +645,7 @@ function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   else if(it.crafted)bag='work';
   else if(it.mat)bag=materialBagOf(it);
   else if(it.cook||/食物|吃食/.test(String(it.kind||it.category||'')))bag='food';
-  else if(!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(String(it.name||''))&&ITEM_FOOD_RE.test(String(it.name||'')))bag='food';
+  else if(!isOrnament(it)&&!/茶具|茶盏|茶壶|茶盘|茶炉|酒器|酒盏|酒壶/.test(String(it.name||''))&&ITEM_FOOD_RE.test(String(it.name||'')))bag='food';
   it.bag=bag;
   return bag;
 }
@@ -647,12 +659,16 @@ function itemDisplayCategory(it){
     !giftAllowed(it)||it.plotId||it.hiddenFormula||it.durable||it.heqinRelic||
     /剧情道具|任务道具|任务物品|查案|物证|证物|线索|御前|所赐|密信/.test([kind,it.name,it.note,it.src].join(' ')))return base;
   const name=String(it.name||'').trim();
-  const ornament=/(?:簪|钗|钏|手镯|玉镯|银镯|金镯|环佩|耳坠|耳珰|耳环|步摇|珠花|戒指|扳指|璎珞|发梳|项链|手串|玉佩|珠串)$/.test(name);
   const curio=/^(?:木雕|竹雕)[^匣盒]*$|(?:九连环|走马灯|陀螺|拨浪鼓|泥偶|绒偶|泥哨|绣球|纸鸢|风筝|摆件)$/.test(name);
-  return tagged||ornament||curio?'gift':base;
+  return tagged||isOrnament(it)||curio?'gift':base;
 }
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
+  // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
+  const ornament=isOrnament(it)&&!CRAFT_MATERIALS[it.name];
+  if(ornament&&it.mat&&it.matKind&&it.matKind===craftInferMat(it.name,it.note)?.kind){
+    delete it.mat;delete it.matKind;delete it.matTags;delete it.matTier;
+  }
   if(typeof Wardrobe!=='undefined'&&isRemovedFabric(it)){
     const tags=Wardrobe.tagsOf(it);
     it.bag='fabric';it.kind='布料';it.matKind='衣料';it.mat=false;it.usable=false;
@@ -668,7 +684,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     if(!it.crafted&&!it.mat&&!isPointShopProp(it)&&!(it.src==='市集'&&['食物','玩意儿'].includes(it.kind))){ // 已验证的市货成品不再按名字误判原材料
       const cat=CRAFT_MATERIALS[it.name];
       if(cat){it.mat=true;it.matKind=cat.kind;it.matTier=cat.tier;it.matTags=(cat.tags||[]).slice()}
-      else{
+      else if(!ornament){
         const meta=craftInferMat(it.name,it.note);
         if(meta){it.mat=true;it.matKind=meta.kind;it.matTier=meta.tier;it.matTags=meta.tags}
       }
