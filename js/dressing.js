@@ -1,4 +1,4 @@
-/* 发型、妆容各保管一件原物。衣装仍按三层独立试穿。 */
+/* 发型、妆容目录，首饰配款及旧档借用记录。 */
 const Dressing=(()=>{
   const heads={
     hair:{...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
@@ -156,5 +156,16 @@ const Dressing=(()=>{
     else inventory[stack]={...inventory[stack],count:Number(inventory[stack].count)+1};
     return commit(s,layers,inventory,save);
   }
-  return {heads,labels,headId,choices,active,wear,cancel,ornaments,match,hint,stock};
+  // 内测开放直换。按原来的退还顺序放回旧档中借出的饰品，不撤销已穿戴的款式。
+  // cancel 会移除已退还的记录，重复读档或回到旬首不再增加件数。
+  function releaseHeld(s){
+    if(!s?.dressLayers||!Array.isArray(s.inventory))return;
+    for(const key of Object.keys(heads)){
+      if(!active(s,key))continue;
+      const style=headId(key,s.dressLayers[key]);
+      cancel(s,key,()=>true);
+      s.dressLayers[key]=style;
+    }
+  }
+  return {heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,hint,stock};
 })();

@@ -1,16 +1,16 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-267';
+const VERSION = 'hqy-268';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
   './js/fit-portraits.js?v=267',
-  './js/dressing.js?v=267',
+  './js/dressing.js?v=268',
   './js/fit-pose.js?v=262',
   './js/fit-seams.js?v=263',
-  './js/fitting.js?v=267',
+  './js/fitting.js?v=268',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   ...['wanji','shuanghuan','yunji'].map(id=>'./assets/appearance/hair-'+id+'.webp'),
@@ -19,7 +19,7 @@ const ASSETS = [
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
   './css/game.css?v=267',
-  './css/fit-seams.css?v=264',
+  './css/fit-seams.css?v=268',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
   './assets/ui/menu-marks/flower.svg',
@@ -33,10 +33,10 @@ const ASSETS = [
   './js/content.js?v=266',
   './js/rules.js?v=267',
   './js/wardrobe.js?v=239',
-  './js/storage.js?v=267',
+  './js/storage.js?v=268',
   './js/model.js?v=264',
   './js/sfx.js?v=216',
-  './js/ui.js?v=267',
+  './js/ui.js?v=268',
   './js/dev-numbers.js?v=224',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=216',
@@ -44,10 +44,10 @@ const ASSETS = [
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=77',
-  './js/butterfly.js?v=267',
+  './js/butterfly.js?v=268',
   './js/butterfly-save-consent.js?v=151',
-  './js/butterfly-catalog.js?v=267',
-  './docs/butterfly-manual.md?v=267',
+  './js/butterfly-catalog.js?v=268',
+  './docs/butterfly-manual.md?v=268',
   './js/butterfly-chronicle.js?v=184',
   './js/fan-chapter-data.js?v=151',
   './js/fan-story.js?v=151',

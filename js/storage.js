@@ -238,11 +238,19 @@ function readSave(data,allowBare=false){
   }
   return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
 }
+function releaseFittingItems(s){
+  if(typeof Fitting!=='undefined'&&Fitting.freeLooks)Dressing.releaseHeld(s);
+}
 function loadCurrent(){
-  try{return readSave(JSON.parse(localStorage.getItem(SV.cur)))}catch(e){return null}
+  try{
+    const current=readSave(JSON.parse(localStorage.getItem(SV.cur)));
+    releaseFittingItems(current.xunStart?.state);
+    return current;
+  }catch(e){return null}
 }
 function restoreSave(p){
   const next=normalizeState(p.state);
+  releaseFittingItems(p.xunStart?.state);
   removeCompletedPlotItems(next);
   syncPregRate(next.protagonist.attributes);
   localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history,xunStart:p.xunStart}));
@@ -485,6 +493,7 @@ function normalizeState(s){
     }
     if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
+  releaseFittingItems(s);
   s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&(!isRemovedFabric(it)||typeof Wardrobe!=='undefined'));
   if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory

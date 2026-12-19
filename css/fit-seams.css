@@ -1,29 +1,19 @@
 /* 全身与梳妆从同一原稿按屏幕像素取景，花纹留在人物背后。 */
 .fit-stage canvas{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
 .fit-stage canvas[hidden]{display:none}
-.fit-head-swatch{position:relative;min-width:0;overflow:hidden}
-.fit-head-swatch canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-
-/* 行囊、梳妆结果与衣样等高，换页时不挤动取景框。 */
-#fitting footer[hidden],#fitDressing button[hidden]{display:none}
-#fitDressing #fitDressNote{min-width:0;flex:1;font-size:14px;line-height:1.35;color:var(--emphasis);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#fitDressing button{max-width:54%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#fitItems.fit-single{grid-auto-columns:100%}
-#fitItems .fit-result,#fitItems.fit-single .fit-empty{
-  display:flex;min-width:0;align-items:center;justify-content:center;gap:12px;
-  height:clamp(82px,10dvh,100px);padding:5px 12px;
+#fitItems.fit-looks{grid-auto-columns:clamp(146px,45%,202px)}
+#fitItems.fit-looks button{grid-template-columns:minmax(0,1fr) minmax(68px,auto);grid-template-rows:1fr 1fr;gap:2px 4px;padding:6px;font-size:14px}
+#fitItems.fit-looks button>span:nth-child(2){align-self:end;white-space:nowrap}
+#fitItems.fit-looks small{align-self:start;color:var(--ink-soft)}
+#fitItems.fit-looks [aria-pressed=true] small{color:var(--cinnabar)}
+.fit-head-swatch{
+  display:grid;place-items:center;grid-row:1/3;position:relative;justify-self:center;overflow:hidden;
+  width:min(100%,clamp(68px,10dvh - 14px,84px));aspect-ratio:1;border-radius:50%;background:#ecdbc7;color:#6e4637;font-size:12px
 }
-#fitItems .fit-result{border-radius:12px;background:var(--card);border:1px solid var(--line-strong)}
-.fit-result .fit-head-swatch{flex:none;height:100%;aspect-ratio:1;border-radius:50%;background:#ecdbc7}
-.fit-result div{min-width:0;line-height:1.65}
-.fit-result b{color:var(--emphasis);font-weight:500;font-size:17px}
-.fit-result div span,#fitItems [data-ornament] small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--ink-soft);font-size:13px}
-#fitItems [data-ornament]{text-align:left;grid-template-rows:1fr auto;padding:8px 12px}
-#fitItems [data-ornament] span{color:var(--emphasis);line-height:1.32;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#fitItems [data-ornament] b{grid-row:1;grid-column:2;font-size:13px;font-weight:400}
-#fitItems [data-ornament] small{grid-column:1/-1}
+.fit-head-swatch canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#fitItems.fit-looks #fitAsk{grid-template-columns:1fr;background:var(--gauze-wash);color:var(--emphasis)}
+#fitAsk span{align-self:end}
+#fitItems #fitAsk small{overflow-wrap:anywhere;line-height:1.3}
 @media(max-height:480px){
-  #fitItems .fit-result{flex-direction:column;height:auto;text-align:center;gap:6px;padding:8px}
-  .fit-result .fit-head-swatch{height:auto;width:min(100%,80px)}
-  .fit-result div{max-width:100%}
+  #fitItems.fit-looks{grid-auto-columns:auto}
 }

@@ -2618,12 +2618,8 @@ const UI={
         <button class="npcrow" onclick="Game.interConsult('')"><span class="nr-name">凭所学搭脉</span><span class="nr-depth">无医案可参 · 全看手上功夫</span></button></div>`;
   },
   dressFromBag(i){
-    const s=state,bag=s?.inventory,it=bag?.[i],dialog=$('#fitting');
+    const it=state?.inventory?.[i],dialog=$('#fitting');
     if(dialog.open||!Fitting.dressingEnabled||!dressingAllowed(it))return;
-    // 梳妆会移出原物，避免退出后详情里的旧索引指向下一件物品。
-    dialog.addEventListener('close',()=>{
-      if(s===state&&s.inventory!==bag&&$('#sheetTitle').textContent==='物品详情')this.sheetBack();
-    },{once:true});
     Fitting.open(it);
   },
   sheetItemDetail(i){
@@ -2942,7 +2938,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
-      ${it.origin==='ornament'&&dressingOrnaments().length?wide('发型 · 妆容',Dressing.hint(it))+wide('梳妆','发型、妆容各用一件，取消后归还。'):''}
+      ${it.origin==='ornament'&&dressingOrnaments().length?wide('发型 · 妆容',Dressing.hint(it))+wide('梳妆','内测可直接试换所有发妆，无需购买。'):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}

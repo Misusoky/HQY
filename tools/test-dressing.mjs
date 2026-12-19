@@ -178,6 +178,21 @@ test('独立梳妆请求只带选中饰品、当值人名、单部位候选，�
   assert.ok(run("JSON.stringify(state)===original"));
 });
 
+test('内测旧档退还单双件饰品，保留发妆、来源和数量，重复迁移不增物',()=>{
+  for(const steps of ['wear();state.dressLayers.ornament=state.dressLayers.ornaments.hair;delete state.dressLayers.ornaments',
+    'wear(state.inventory[1]);paint()','paint();wear(state.inventory[1])','wear();paint(state.inventory[0])']){
+    const run=fixture();
+    run(`const bag=JSON.stringify(state.inventory);${steps};
+      const style=[state.dressLayers.hair,state.dressLayers.makeup].join();
+      const checkpoint=JSON.parse(JSON.stringify(state));
+      releaseFittingItems(state);`);
+    assert.ok(run('Dressing.active(state,"hair")'),'未开放直换的版本保留借用记录');
+    run('Fitting.freeLooks=true;releaseFittingItems(state);releaseFittingItems(state);releaseFittingItems(checkpoint)');
+    assert.ok(run(`[state,checkpoint].every(s=>JSON.stringify(s.inventory)===bag&&!s.dressLayers.ornament&&!s.dressLayers.ornaments&&
+      [s.dressLayers.hair,s.dressLayers.makeup].join()===style)`),steps);
+  }
+});
+
 function ornamentFixture(){
   const run=fixture();
   run(`
