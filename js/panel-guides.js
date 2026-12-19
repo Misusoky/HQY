@@ -50,7 +50,7 @@ const PanelGuides=(()=>{
     问诊:tip(['@凭所学搭脉', '.npcrow', '.sheet-note'],'谁替谁诊脉？','这里是你替对方诊脉。医术入门后，点一份医案，或选「凭所学搭脉」，回到对话点「发送」就会花 15 点精力诊看。自己不舒服要去太医院。'),
     节宴献艺:tip(['.itemrow', '.sheet-note'],'选哪一门上场？','还在席上时，点一门已经入门的才艺或练好的曲目就会上场，花 15 点精力，一场宴只能献一次。挑拿手的更稳，表现好能得赏，失手也会惹来议论。'),
     宫谱:tip('.sheet-snav button.on','想了解一个人？','想了解一个人再去见她，可以先在这里翻她的档案。找自己身边当差的人，点左边写着你住处名字的那一栏。'),
-    NPC详情:tip(['@近来', '.npc-section summary'],'怎么找个话头？','想和这个人打交道，可以展开「近来」找个话头。好感到 20 后，在概况里能看到对方会什么才艺，碰到你还没入门的，也许能向她求师。'),
+    NPC详情:root=>root.querySelector('.npcbody[data-exit]:not([data-exit=""])')?[]:tip(['@近来', '.npc-section summary'],'怎么找个话头？','想和这个人打交道，可以展开「近来」找个话头。好感到 20 后，在概况里能看到对方会什么才艺，碰到你还没入门的，也许能向她求师。'),
     宫人详情:tip(['@差事', '.npc-section summary'],'哪些人可以托付？','好感是她对你亲不亲，忠诚才关系到她会不会离心。打算把事交给她，可以先看所长和忠诚，再展开「差事」选岗位。'),
     完整记录:skip('人物逐旬见闻，来源和时间已有标记'),
     差事安排:tip(['.duty-section summary', 'summary'],'怎么派差？','把合适的宫人派到岗位上，她就能替你做事。比如想让人代做菜，展开膳食的差事，点一位宫人看清分工，再点同一人确认。名额满了，要先卸下原来的人。'),
@@ -127,7 +127,9 @@ const PanelGuides=(()=>{
   };
   function visitHelp(root){
     const available=[...root.querySelectorAll('[onclick^="Game.visitNpc("]:enabled')];
-    const row=available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
+    const person=courtContact(root);
+    if(person?.row.disabled)return [];
+    const row=person?.row||available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
     if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','这里只列相识的人，同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
     const name=row.querySelector('.nr-name').textContent;
     const cost=focusEnergyCost('社交拜访');
@@ -185,9 +187,10 @@ const PanelGuides=(()=>{
   }
   function chatHelp(){
     const input=tip('#chatInput','这一场由你接话','写下想说的话或想做的动作。想请人帮忙，可以把要帮谁、怎么办一并说清楚。');
-    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation||sceneCtx?.intrigue||sceneCtx?.scheme)return input;
+    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
+    const court=sceneCtx?.intrigue||sceneCtx?.scheme||courtVisitCase();
     return [input,
-      tip('#chatDraft .go','写好再发','拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
+      tip('#chatDraft .go','写好再发',court?'点「发送」才会开口。先听她如何回应，再接着问。若只是打听，写明想问的事就行。':'拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
       tip('#chatEnd','说完了怎么回去？','点「结束对话」，再点「确定结束」才会结算。看完结果点「继续」，就能接着办这旬的事。')
     ];
   }
@@ -349,7 +352,7 @@ const PanelGuides=(()=>{
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点一张图就能试梳，不用先买首饰。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
     fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
     chatview:{对证:hearingHelp,绘卷:chapterChat,
-      私访:tip('#chatInput','接着上回的事问','说出你想打听的事，或当面提醒她防着谁，点「发送」。留意她的回话和「近来」提示，去宫谱核对，下旬还能再问。'),
+      私访:courtChatHelp,
       布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。对方当场识破你的布局，会同时扣宠爱和忌惮。只是没答应，未必算你败露。'),
       发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里真有的证物或证人反驳。事情若已定案受罚，宠爱和忌惮会一起跌。'),
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
@@ -453,19 +456,43 @@ const PanelGuides=(()=>{
       c.trail.some(r=>r.notice&&r.heard!=null)).reverse();
   }
   // 只能指向旬报已经点过名的经手人。名单上显示本名，旬报说的是位号，两者一起讲。
-  function courtVisitHelp(root){
+  function courtContact(root){
+    const cases=knownCases();
+    if(!cases.length||disguiseActive(state))return;
     const rows=[...root.querySelectorAll('[onclick^="Game.visitNpc("]')];
-    for(const c of knownCases()){
+    for(const c of cases){
       const id=c.witness;
       if(!id||c.moves?.silence||!c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(id)))continue;
       const row=rows.find(b=>b.getAttribute('onclick')==="Game.visitNpc('"+id+"')");
-      if(!row)continue;
+      if(row)return {id,row};
+    }
+  }
+  function courtVisitHelp(root){
+    const person=courtContact(root);
+    if(person){
+      const {id,row}=person;
       const label=npcLifeName(id),name=row.querySelector('.nr-name')?.textContent;
       const who=name&&name!==label?label+'（'+name+'）':label;
       const how=row.disabled?'本旬已经去过了，等下一旬再去。':'点她的名字，见到本人再问。';
       return tip(row,'打听内情该找谁？','旬报提过'+who+'经手此事。'+how+'好感到 50、见过四回，私下才可能交底。');
     }
     return tip(['.sec-cap','.sheet-note'],'打听内情该找谁？','留心旬报里作过见证、经手过证物的人。找到她的名字，点一下登门。好感到 50、见过四回，私下才可能交底。');
+  }
+  function courtVisitCase(){
+    if(!sceneCtx?.courtVisit||disguiseActive(state))return;
+    return knownCases().find(c=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(sceneCtx.who)));
+  }
+  function courtChatHelp(){
+    const c=courtVisitCase();
+    const last=c?.trail.findLast(r=>r.notice&&r.heard!=null);
+    // 例句只引已读的公报或本人说过的话，不暗示证人还没交代的时辰、手令和结论。
+    const asked=c?.trail.some(r=>r.tip?.who===sceneCtx.who&&r.tip.heard!=null&&r.tip.key==='summons');
+    const line=asked?'「上回的急召，后来查到什么？」':
+      last?.title==='争印'&&sceneCtx.who===c.victim?'「姐姐，别在请印书上落花押。」':
+      c?.kind==='seal'?'「那封请印书，后来如何了？」':
+      last?.title==='封门'?'「那夜为什么不让太医进门？」':
+      last?.notice.includes('急召')||last?.notice.includes('请医')||last?.title==='过问'?'「那晚的急召，太医何时到的？」':'「上回那件事，后来如何了？」';
+    return tip('#chatInput','接着上回的事问','例如说'+line+'点「发送」后，留意她的回话和「近来」提示。可去宫谱核对，隔旬还能追问。');
   }
   function courtActionHelp(){
     const c=knownCases(true)[0];
@@ -489,8 +516,7 @@ const PanelGuides=(()=>{
       case 'chatview':
         if(sub||!sceneCtx||sceneCtx.banquet||sceneCtx.investigation)return [];
         if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难'];
-        if(!sceneCtx.courtVisit||disguiseActive(state))return [];
-        return [knownCases().some(c=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(sceneCtx.who)))&&'私访'];
+        return [courtVisitCase()&&'私访'];
       case '宫谱':return [sub==='后宫'&&one('.court-departed')&&'故人'];
       case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .npc-correction')&&'订正'];
       case '完整记录':return [one('.court-record')&&'案情'];
@@ -535,10 +561,14 @@ const PanelGuides=(()=>{
     }
   }
   function stepsFor({root},parts){
-    return parts.flatMap(([key,entry])=>{
+    const all=parts.flatMap(([key,entry])=>{
       const steps=typeof entry==='function'?entry(root):entry;
       return [].concat(steps).filter(Boolean).map(s=>({...s,key,node:locate(root,s.target)})).filter(s=>s.node);
     });
+    // 在同一输入框原来的位置讲具体案情，保留后续发送、收场步骤。避免新玩家先被请去闲聊。
+    const contextual=all.find(s=>['宫务/介入','chatview/私访','chatview/布局','chatview/发难'].includes(s.key));
+    if(!contextual||!all.some(s=>s!==contextual&&s.node===contextual.node))return all;
+    return all.filter(s=>s!==contextual).map(s=>s.node===contextual.node?contextual:s);
   }
   let active,frame;
   const el=(type,cls,text)=>{

@@ -104,6 +104,29 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   assert.deepEqual(topics('NPC详情',null,'.court-record'),['六宫见闻']);
   assert.deepEqual(topics('NPC详情',null,'.court-record','[data-section="activity"][open] .npc-correction'),['六宫见闻','订正']);
 });
+test('首次串门与私访引导只用公开称谓和已听回话，故人页不再教求师',()=>{
+  const tip={who:'高才人',key:'summons',line:'听跟诊的说，太医二更就叩过门了'};
+  const row={title:'过问',notice:'皇帝命高才人誊录口供。',about:['高才人'],tip};
+  const story={kind:'gate',witness:'高才人',trail:[row]};
+  const env={state:{turn:12},sceneCtx:{courtVisit:true,who:'高才人'},courtCurrents:()=>[story],
+    disguiseActive:()=>false,npcLifeName:id=>id,focusEnergyCost:()=>20,routedModelReady:()=>true};
+  const {pages,tabs}=vm.runInNewContext(src+';PanelGuides',env);
+  const person=(id,name)=>({getAttribute:()=>"Game.visitNpc('"+id+"')",querySelector:s=>({textContent:s==='.nr-name'?name:'从五品'})});
+  const unrelated=person('郑妃','郑灵'),witness=person('高才人','高繁枝');
+  const root={querySelectorAll:()=>[unrelated,witness]};
+  assert.equal(pages.六宫(root).filter(Boolean)[0].target,unrelated);
+  row.heard=12;
+  assert.equal(pages.六宫(root).filter(Boolean)[0].target,witness);
+  assert.equal(tabs.六宫.打听(root).target,witness);
+  assert.match(tabs.六宫.打听(root).text,/高才人（高繁枝）/);
+  assert.match(tabs.chatview.私访().text,/太医何时到/);
+  assert.doesNotMatch(tabs.chatview.私访().text,/二更|三更/);
+  assert.doesNotMatch(JSON.stringify(pages.chatview()),/点心/);
+  tip.heard=12;
+  assert.match(tabs.chatview.私访().text,/上回的急召/);
+  assert.equal(pages.NPC详情({querySelector:()=>true}).length,0);
+  assert.match(pages.NPC详情({querySelector:()=>false}).text,/求师/);
+});
 test('孕事只按眼下能看到的内容说明，未请脉不提前报喜，有子女才引导教养',()=>{
   const state={pregnancy:null};
   const guide=vm.runInNewContext(src+';PanelGuides.tabs.状态.孕事',{state});

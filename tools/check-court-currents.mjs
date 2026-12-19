@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
+const firstVisit=!!process.env.COURT_FRESH;
 const out=process.argv[2]==='--saves'&&process.argv[3];
 if(out)mkdirSync(out,{recursive:true});
 const host='https://dev.hongqiangyin-preview.pages.dev';
@@ -63,12 +64,17 @@ async function tour(name,expected,replay=false){
       const copy=document.querySelector('.guide-copy');
       const target=document.elementFromPoint((ring.left+ring.right)/2,(ring.top+ring.bottom)/2);
       const el=target?.closest('button,summary,textarea,input,.court-path,.court-private,.npc-correction,li')||target;
-      return {title:document.querySelector('.guide-head strong').innerText,
+      return {title:document.querySelector('.guide-head strong').innerText,copy:copy.innerText,
         target:el?.id+' '+(el?.innerText||'').slice(0,46),action:el?.getAttribute('onclick'),clipped:copy.scrollHeight-copy.clientHeight,
         clear:(card.bottom<=ring.top||card.top>=ring.bottom)&&card.left>=0&&card.right<=innerWidth+1&&
           card.top>=0&&card.bottom<=innerHeight+1&&!!target&&!target.closest('.panel-guide')};
     });
     assert.equal(info.title,title,name+JSON.stringify(info));
+    if(name==='追问'||name==='行事')assert.doesNotMatch(info.copy,/点心/);
+    if(name==='追问'&&title==='接着上回的事问'){
+      assert.match(info.copy,/太医何时到/);
+      assert.doesNotMatch(info.copy,/二更|三更/);
+    }
     if(name==='拜访')assert.equal(info.action,await page.evaluate(()=>"Game.visitNpc('"+courtCurrents().at(-1).witness+"')"));
     assert.ok(info.clear&&info.clipped<=1,name+JSON.stringify(info));
     if(!replay)await shot('说明-'+name+'-'+title.replace(/[，？]/g,''));
@@ -153,7 +159,7 @@ async function advance(turn,keepNews=false,rest=false){
 async function act(text,narrative,result,image){
   await api(true);
   await click('#screen-main [data-tab="宫务"]');
-  await tour('行事',['想改变这桩事？']);
+  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想改变这桩事？','写好了怎么交代？']:['想改变这桩事？']);
   await $('#focusText').fill(text);
   const count=requests.length;
   replies.push({narrative,hasEvent:false,statePatch:{npcLife:{currents:[]},'protagonist.attributes.忌惮':1},changes:[]});
@@ -176,10 +182,10 @@ async function ask(who,question,line,intervene=false){
   await click('#hsOut');
   await click('#mapview button:has-text("六宫")');
   await click('#placeActs button:has-text("往各宫拜访")');
-  await tour('拜访',['打听内情该找谁？']);
+  await tour('拜访',firstVisit?['点人名就会登门','打听内情该找谁？']:['打听内情该找谁？']);
   await click('#sheetBody [onclick*="'+who+'"]');
   await click('#incidentModal button:has-text("前往应对")');
-  await tour('追问',['接着上回的事问']);
+  await tour('追问',firstVisit?['接着上回的事问','写好再发','说完了怎么回去？']:['接着上回的事问']);
   await $('#chatInput').fill(question);
   await click('#chatDraft .go');
   await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&sceneCtx?.round>=2);
@@ -204,8 +210,8 @@ async function ask(who,question,line,intervene=false){
 try{
   await page.goto(host);
   const {w,v}=await page.evaluate(start);
-  await page.evaluate(()=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
-    localStorage.setItem('hqy.guide.'+key,'1')});
+  await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
+    if(!fresh||!['六宫','chatview','宫务','宫务/行事','NPC详情'].includes(key))localStorage.setItem('hqy.guide.'+key,'1')},firstVisit);
   await page.evaluate(()=>UI.openSheet('设置'));
   await click('.sheet-snav button:text-is("通用")');
   await tour('设置',['想看六宫背后发生了什么？']);
@@ -282,6 +288,7 @@ try{
   await click('#sheetBody summary:has-text("故人")');
   await click('#sheetBody [onclick*="'+v+'"]');
   await tour('近来',['这件事听谁说的？','上回那句话有下文了']);
+  if(firstVisit)assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.NPC详情')),null,'先看故人不会用掉第一次结交活人的说明');
   assert.match(await $('.npc-timeline').innerText(),/已订正/);
   await $('.npc-correction').evaluate(el=>el.scrollIntoView({block:'center'}));
   await checkSize();await shot('故人-近来');
