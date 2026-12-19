@@ -679,7 +679,7 @@ async function callModel(userMsg,opts){
   let trial=typeof Trial!=='undefined'&&(Trial.usesInk?.(settings,lane)??Trial.active());
   const route=typeof configuredApi==='function'?configuredApi(settings,lane):settings;
   const s=route.profileId==='@ink'?currentApiSettings(settings):route;
-  const allowPersonalFallback=trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
+  const allowPersonalFallback=!opts?.approvedEndpoint&&trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
   let url,modes,model;
   function useRoute(){
@@ -689,7 +689,7 @@ async function callModel(userMsg,opts){
     modes=gatewayModes;
   }
   useRoute();
-  if(opts?.approvedEndpoint&&(trial||url!==opts.approvedEndpoint||model!==opts.approvedModel))
+  if(opts?.approvedEndpoint&&(trial!==Boolean(opts.approvedInk)||url!==opts.approvedEndpoint||model!==opts.approvedModel))
     throw new Error('接口或模型已改变，请重新预览。');
   const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),typeof state==='undefined'?null:state,opts?.expect);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
@@ -761,6 +761,7 @@ async function callModel(userMsg,opts){
         res=await fetch(url,{
           method:'POST',signal:ctrl.signal,
           ...((s.profileId||opts?.approvedEndpoint)&&!trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
+          ...(opts?.approvedEndpoint&&trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'same-origin'}:{}),
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
         });

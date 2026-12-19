@@ -5,7 +5,7 @@ const ButterflyGuide=(()=>{
   function handbook(){
     if(!manualRequest){
       const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),7000);
-      manualRequest=fetch('./docs/butterfly-manual.md?v=290',{signal:ctrl.signal}).then(async res=>{
+      manualRequest=fetch('./docs/butterfly-manual.md?v=291',{signal:ctrl.signal}).then(async res=>{
         if(!res.ok)throw new Error('手册未载入');
         const text=await res.text();
         if(!text.startsWith('# 《红墙引》玩家手册'))throw new Error('手册格式不对');
@@ -55,51 +55,54 @@ const ButterflyGuide=(()=>{
     if(data?.status!=='answer'||!answer||answer.length>500)throw new Error('问答没有返回有效文本');
     return answer;
   }
-  let active=null,request=null,review=null;
+  let active=null,request=null;
   const el=id=>document.getElementById(id);
   const points=()=>Math.max(0,Number(state?.protagonist?.points)||0);
   function available(){return !!state?.protagonist&&phase==='FOCUS_SELECT'&&!state.tutorialOpening}
-  function options(){return Array.from(el('butterflySaveChoices').querySelectorAll?.('input:checked')||[],x=>x.value)}
-  function discardReview(){
-    review=null;
-    el('butterflyReview').hidden=true;
-    el('butterflyReviewPayload').textContent='';
-    el('butterflyReviewDestination').textContent='';
+  const noModel='请先在设置里启用笔墨，或配置自己的问答接口。';
+  function questionRoute(){
+    const settings=loadSettings(),config=configuredApi(settings,'other');
+    const ink=typeof Trial!=='undefined'&&Trial.usesInk(settings,'other');
+    return ink?{ink:true,ready:true,endpoint:Trial.endpoint(),model:'deepseek-flash',apiKey:''}:
+      {ink:false,ready:!!config.apiKey,endpoint:ButterflySaveConsent.endpoint(config.baseUrl),model:config.model,apiKey:config.apiKey};
   }
   function change(){
-    discardReview();
     el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
     update();
   }
   function questionText(){return el('butterflyQuestion').value.trim().slice(0,240)}
-  function jsonBody(question,owner,keys){
-    return JSON.stringify({提问:question,游戏信息:ButterflySaveConsent.snapshot(owner,keys)},null,2);
+  function contextBody(question,owner){
+    const data=ButterflySaveConsent.snapshot(owner,ButterflySaveConsent.defs.map(([id])=>id));
+    if(data.行囊)data.行囊=data.行囊.slice(0,36);
+    if(data.待办和命途)data.待办和命途.待办=data.待办和命途.待办.slice(0,16);
+    if(data.才艺与功课)data.才艺与功课.曲目=data.才艺与功课.曲目.slice(0,18);
+    if(data.宫谱和子女){
+      data.宫谱和子女.已相识人物=data.宫谱和子女.已相识人物.slice(0,40);
+      data.宫谱和子女.本宫子女=data.宫谱和子女.本宫子女.slice(0,20);
+    }
+    return JSON.stringify({提问:question,游戏信息:data,范围:'只含列出的游戏面板项目，列表可能为节选。'});
   }
   function approvedSame(value){
     if(!value||value.owner!==state||value.epoch!==runEpoch||!el('butterflyUseSave').checked)return false;
-    const config=configuredApi(loadSettings(),'other');
-    const keys=options();
-    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===config.model&&value.apiKey===config.apiKey&&
-      value.keys.join(',')===keys.join(',')&&value.body===jsonBody(questionText(),state,keys);
+    const route=questionRoute();
+    return route.ready&&value.ink===route.ink&&value.endpoint===route.endpoint&&value.model===route.model&&value.apiKey===route.apiKey&&
+      value.body===contextBody(questionText(),state);
   }
   function update(){
     const ready=active===state&&available()&&state.butterflyKnown===true;
-    const hasKey=!!configuredApi(loadSettings(),'other').apiKey;
-    el('butterflyPoints').textContent='答成扣 '+cost+' 积分 · 失败或答不出不扣 · 余 '+points()+' 积分';
+    const route=questionRoute();
     const contextual=!!el('butterflyUseSave').checked;
-    el('butterflySaveOptions').hidden=!contextual;
+    const destination=route.ink?'试玩笔墨服务（DeepSeek）':route.endpoint?(new URL(route.endpoint)).host:'所选问答接口';
+    el('butterflyRouteNote').textContent='提问发给'+destination+'。'+(contextual?'附当前存档的面板摘要，不附原档或聊天记录。':'只发送问题和公开手册。')+(route.ink?'问答也会使用笔墨。':'');
+    el('butterflyPoints').textContent='答成扣 '+cost+' 积分 · 失败或答不出不扣 · 余 '+points()+' 积分';
     el('butterflyUseSave').disabled=!!request;
-    el('butterflySaveChoices').disabled=!!request;
-    el('butterflyAsk').textContent=contextual?'预览本次发送':'问一问';
-    const disabled=!ready||!hasKey||!!request||points()<cost||!questionText();
     const status=el('butterflyStatus');
     if(ready&&!request&&!status.textContent){
-      status.textContent=!hasKey?'请先在设置 → API设置填写接口。':points()<cost?'积分不足。':
-        contextual&&!options().length?'请勾选本次要附上的栏目。':'';
+      status.textContent=!route.ready?noModel:points()<cost?'积分不足。':
+        contextual&&!route.endpoint?'结合存档需要 HTTPS 接口；也可以关掉它继续提问。':'';
     }
-    el('butterflyAsk').disabled=disabled||(contextual&&!options().length);
-    el('butterflySendApproved').disabled=disabled||!review;
+    el('butterflyAsk').disabled=!ready||!route.ready||!!request||points()<cost||!questionText()||(contextual&&!route.endpoint);
     el('butterflyQuestion').readOnly=!!request;
   }
   function open(){
@@ -110,13 +113,10 @@ const ButterflyGuide=(()=>{
     el('butterflyMeet').hidden=known;
     el('butterflyForm').hidden=!known;
     el('butterflyQuestion').value='';
-    el('butterflyUseSave').checked=false;
-    discardReview();
-    if(typeof ButterflySaveConsent!=='undefined')el('butterflySaveChoices').innerHTML=ButterflySaveConsent.defs.map(([id,label,desc])=>
-      `<label><input type="checkbox" value="${id}" onchange="ButterflyGuide.change()"><span><b>${label}</b><small>${desc}</small></span></label>`).join('');
+    el('butterflyUseSave').checked=true;
     el('butterflyAnswer').textContent='';
     el('butterflyAnswer').hidden=true;
-    el('butterflyStatus').textContent=known&&!configuredApi(loadSettings(),'other').apiKey?'先在设置 → API 设置填好接口，再来问我。':'';
+    el('butterflyStatus').textContent='';
     if(known)ButterflyTasks.onOpen(state);
     update();
     UI.openNativePopup(dlg);
@@ -127,7 +127,7 @@ const ButterflyGuide=(()=>{
     if(persistCurrent()===false){delete state.butterflyKnown;return}
     el('butterflyMeet').hidden=true;
     el('butterflyForm').hidden=false;
-    el('butterflyStatus').textContent=configuredApi(loadSettings(),'other').apiKey?'':'先在设置 → API 设置填好接口，再来问我。';
+    el('butterflyStatus').textContent='';
     ButterflyTasks.onOpen(state);
     update();
     // 不抢手机键盘；先把焦点放回新面板标题。
@@ -135,7 +135,7 @@ const ButterflyGuide=(()=>{
   }
   function clear(){
     const run=request;
-    request=null;active=null;discardReview();
+    request=null;active=null;
     run?.controller.abort();
   }
   function openManual(){
@@ -152,44 +152,22 @@ const ButterflyGuide=(()=>{
   }
   function readyToAsk(){
     if(!questionText()||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return false;
-    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return false}
+    if(!questionRoute().ready){el('butterflyStatus').textContent=noModel;return false}
     if(points()<cost){el('butterflyStatus').textContent='积分不足。';return false}
     return true;
   }
   function ask(){
     if(!readyToAsk())return;
     if(!el('butterflyUseSave').checked)return submit();
-    discardReview();
-    el('butterflyAnswer').hidden=true;
-    el('butterflyStatus').textContent='';
-    const keys=options(),config=configuredApi(loadSettings(),'other'),endpoint=ButterflySaveConsent.endpoint(config.baseUrl);
-    if(!endpoint){el('butterflyStatus').textContent='存档问答需要能明确确认的 HTTPS 接口地址。可关闭此选项，照常问攻略。';update();return}
-    if(!keys.length){update();return}
-    const body=jsonBody(questionText(),state,keys);
-    if(body.length>20000){el('butterflyStatus').textContent='这次选的数据太多。少选几个栏目再预览，不会发送不完整的存档。';update();return}
-    const model=config.model;
-    review={owner:state,epoch:runEpoch,keys,body,endpoint,model,apiKey:config.apiKey};
-    el('butterflyReviewDestination').textContent=endpoint+' · '+model;
-    el('butterflyReviewPayload').textContent=body;
-    el('butterflyReview').hidden=false;
-    update();
-    el('butterflyReviewTitle').focus();
-  }
-  function confirmSend(){
-    if(!readyToAsk()||!review)return;
-    if(!approvedSame(review)){
-      discardReview();update();
-      el('butterflyStatus').textContent='接口、问题或存档信息已改变，请重新预览。';
-      return;
-    }
-    const approved=review;
-    discardReview();
-    return submit(approved);
+    const route=questionRoute();
+    if(!route.endpoint)return;
+    const body=contextBody(questionText(),state);
+    return submit({owner:state,epoch:runEpoch,body,...route});
   }
   async function submit(approved){
     const question=questionText();
     if(!question||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return;
-    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return}
+    if(!questionRoute().ready){el('butterflyStatus').textContent=noModel;return}
     if(points()<cost){el('butterflyStatus').textContent='积分不足。';return}
     const run={save:state,epoch:runEpoch,controller:new AbortController()};
     request=run;
@@ -202,10 +180,10 @@ const ButterflyGuide=(()=>{
       const manual=await handbook();
       if(!current())return;
       if(approved&&!approvedSame(approved)){
-        status.textContent='接口、问题或存档信息已改变，请重新预览。';return;
+        status.textContent='接口、问题或存档内容变了，请重新提问。';return;
       }
       const raw=await callModel(question,{messages:messages(question,manual,approved),expect:'butterflyGuide',background:true,noStream:true,noRetry:true,maxTokens:1400,timeoutMs:30000,signal:run.controller.signal,
-        approvedEndpoint:approved?.endpoint,approvedModel:approved?.model});
+        approvedEndpoint:approved?.endpoint,approvedModel:approved?.model,approvedInk:approved?.ink});
       if(!current())return;
       const answer=parse(raw);
       if(answer===null){status.textContent='我没找到够准的依据。这问不扣积分。';return}
@@ -219,10 +197,10 @@ const ButterflyGuide=(()=>{
       answerEl.hidden=false;
       status.textContent='已扣 '+cost+' 积分';
     }catch(err){
-      if(current())status.textContent=err.noKey?'先在设置 → API 设置填好接口，再来问我。':'这回没问成，未扣积分。可以再问一次。';
+      if(current())status.textContent=err.noKey?noModel:err.trialError?err.message+' 本次未扣积分。':'这回没问成，未扣积分。可以再问一次。';
     }finally{
       if(request===run){request=null;if(active===state)update()}
     }
   }
-  return {open,discover,openManual,closeManual,ask,close,update,change,confirmSend,clear};
+  return {open,discover,openManual,closeManual,ask,close,update,change,clear};
 })();
