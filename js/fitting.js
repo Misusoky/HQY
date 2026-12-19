@@ -27,7 +27,7 @@ const Fitting=(()=>{
   panel.addEventListener('close',syncTop);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',syncTop);
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
-  let accessory=null,maid=null,pending=null,suggestionNote='';
+  let accessory=null,maid=null,pending=null,suggestionNote='',modelLooks=Object.create(null);
   function canWear(s,id){
     return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
   }
@@ -42,7 +42,7 @@ const Fitting=(()=>{
     if(!state||panel.open)return;
     owner=state;stageKey='';part=null;zoom=0;view.hidden=true;
     worn=equipped(state);
-    draft={...worn};
+    draft={...worn};modelLooks=Object.create(null);
     accessory=headEnabled&&item&&state.inventory?.includes(item)&&dressingAllowed(item)?item:null;
     maid=accessory?wlPick(activePersonalMaids(owner)):null;
     if(accessory)tab('hair');
@@ -213,9 +213,13 @@ const Fitting=(()=>{
   function updateSuggestion(){
     const ask=find('#fitAsk');
     if(!ask)return;
-    ask.disabled=!pending&&!maid;
-    ask.querySelector('span').textContent=pending?'取消梳妆':maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
-    ask.querySelector('small').textContent=suggestionNote||accessory.name;
+    ask.disabled=!pending&&(!maid||!accessory);
+    ask.querySelector('span').textContent=pending?'取消梳妆':!accessory?'先选饰品':maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
+    ask.querySelector('small').textContent=suggestionNote||accessory?.name||'';
+    for(const row of panel.querySelectorAll('[data-fit-accessory]')){
+      row.disabled=!!pending;
+      row.setAttribute('aria-pressed',owner?.inventory?.[Number(row.dataset.fitAccessory)]===accessory);
+    }
   }
   async function dress(){
     if(pending){stopDressing();updateState();return}
@@ -233,13 +237,35 @@ const Fitting=(()=>{
       const id=await requestDressing(who.n.name||who.id,headLabels[key],item,choices,controller.signal);
       if(!live())return;
       if(!ready()){suggestionNote='饰品或差事已变动';return}
-      choose(id);
+      if(!choices.some(row=>row.id===id)){suggestionNote='款式不符，请重试';return}
+      if(internal)choose(id);
+      else{
+        modelLooks[key]={id,item,maidId:who.id};
+        draft[key]=id;
+        suggestionNote='已试梳「'+heads[key][id]+'」，确认后保存';
+        render();reveal();
+      }
     }catch(err){
       if(live())suggestionNote=err.noKey?'请先设置 API':err.invalidJson?'款式不符，请重试':
         err.timeout?'请求超时，请重试':'梳妆失败，请重试';
     }finally{
       if(controller===pending){pending=null;updateState()}
     }
+  }
+  function selectAccessory(index){
+    if(internal||!owner||owner!==state||!headPart(part)||pending||!Number.isInteger(index))return;
+    const item=owner.inventory?.[index];
+    if(!dressingAllowed(item))return;
+    if(item!==accessory){
+      const staged=modelLooks[part];
+      if(staged&&staged.item!==item){
+        delete modelLooks[part];draft[part]=worn[part];
+      }
+      accessory=item;
+      suggestionNote='';
+    }
+    maid=wlPick(activePersonalMaids(owner))||null;
+    render();
   }
   function tab(key){
     if(!owner||(!Object.hasOwn(groups,key)&&!(headEnabled&&headPart(key))))return;
@@ -253,7 +279,13 @@ const Fitting=(()=>{
     list.setAttribute('aria-label',head?headLabels[key]:labels[key]);
     list.classList.toggle('fit-looks',head);
     swatchObserver?.disconnect();
-    if(head){
+    if(head&&!internal){
+      const rows=(owner.inventory||[]).map((item,i)=>({item,i})).filter(({item})=>dressingAllowed(item));
+      const label=key==='hair'?'发式':'妆容';
+      const ask='<button type="button" id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>';
+      list.innerHTML=rows.length?ask+rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))"><span>'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
+        '<p class="fit-empty">行囊里没有可用于梳妆的饰品。当前'+label+'：'+esc(heads[key][draft[key]])+'。</p>';
+    }else if(head){
       const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
       list.innerHTML=ask+Object.entries(heads[key]).map(([id,name])=>
         `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-head-swatch" aria-hidden="true"></span><span>${name}</span><small></small></button>`
@@ -403,6 +435,12 @@ const Fitting=(()=>{
     const garments=Object.keys(groups).map(key=>draft[key]);
     if(garments.some(id=>id&&!canWear(state,id)))return;
     if(headEnabled&&Object.keys(heads).some(key=>!Object.hasOwn(heads[key],draft[key])))return;
+    if(!internal&&Object.keys(heads).some(key=>{
+      if(draft[key]===worn[key])return false;
+      const look=modelLooks[key];
+      return !look||look.id!==draft[key]||!state.inventory?.includes(look.item)||!dressingAllowed(look.item)||
+        !activePersonalMaids(state).some(r=>r.id===look.maidId);
+    })){suggestionNote='饰品或差事已变动，请重新梳妆';updateState();return;}
     if(changedClothes)state.wardrobeOwned=[...Wardrobe.owned(state)];
     state.dressLayers={...previous,...draft};
     if(!persistCurrent()){
@@ -429,7 +467,7 @@ const Fitting=(()=>{
   function choose(id){
     if(!owner||owner!==state||typeof id!=='string')return;
     if(headPart(part)){
-      if(!headEnabled||!Object.hasOwn(heads[part],id))return;
+      if(!internal||!headEnabled||!Object.hasOwn(heads[part],id))return;
       stopDressing();
     }else{
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
@@ -440,8 +478,8 @@ const Fitting=(()=>{
   }
   function reset(){
     if(!owner)return;
-    draft={...worn};
+    draft={...worn};modelLooks=Object.create(null);
     tab(headPart(part)?part:worn.full?'full':part==='full'?'top':part);
   }
-  return {open,close,confirm,tab,refreshAvatars,dressingEnabled:headEnabled,freeLooks:headEnabled,dress,choose,reset};
+  return {open,close,confirm,tab,refreshAvatars,dressingEnabled:headEnabled,freeLooks:internal,dress,selectAccessory,choose,reset};
 })();
