@@ -247,6 +247,13 @@ const PanelGuides=(()=>{
       冷宫:()=>tip(document.querySelector('#tbRank')?.closest('button'),'为什么出不了宫门？','宠爱低于 −10，你已被打入冷宫，不能外出、承宠或晋位。可在住处继续过旬。点「状态」留意忌惮，低于 0 就会终局。')
     },
     palaceNewsModal:{
+      自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
+      施救:tip('.court-rescue','这一旬还能救人','她已病危，不能接见你。点「记下了」，在歇下前去「宫务 → 行事」写请太医去救谁。看见施救回音，再过旬看结果。'),
+      补证:tip('.court-review','悬案还有机会吗？','原物已经核过，只缺经手人署名。读完这条消息，最迟在两旬后去「宫务 → 行事」请她补证。也能先旁观，看她会不会自己改口。'),
+      私请:tip('.court-plea','东西递给谁了？','私下递给对方，还没呈到御前。收件人下旬可以让她先陈情，也能另递一份。若想让收件人先别答应，去「宫务 → 行事」写明人和物件，给她递话。'),
+      试探:tip('.court-offer','收下就算答应了吗？','还没。收下呈词，下旬才决定签不签。若想劝她先别签，在「宫务 → 行事」写明给谁递话、哪件东西。'),
+      退回:tip('.court-return','东西退回，就算完了吗？','收件人没答应，但已经知道对方所求。下旬看她会怎么用这条消息。想保住凭据，记下物件名，去「宫务 → 行事」写清如何留底。'),
+      可出手:tip('.court-route','想插手，从哪里开始？','去「六宫」私访经手人，或到「宫务 → 行事」自己写一句。同一件事可以帮不同的人。也可以照常歇下，等下一旬。'),
       六宫:tip('.court-bulletin','两宫的事，管不管都行','同一桩事沿用同一个短题。点「记下了」就进相关人物的「近来」。可以照常歇下看后续，也能去「宫务 → 行事」递话或保护证物。'),
       死讯:tip('.court-obituary','人走了，事情还没完','死讯记在「宫谱 → 后宫 → 故人」。接下来几旬认准同一个短题，留意谁奉命查问。跟经手人熟，可去「六宫」私下打听。'),
       败局:tip('.court-defeat','这一局输了什么？','看这次实际扣了多少。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。回住处可在「状态」核对。')
@@ -254,16 +261,38 @@ const PanelGuides=(()=>{
     actModal:{出手:tip('.court-receipt','这一步办成了吗？','框内是已经发生的结果。点「好」后，去相关人物的「近来」核对这一步，过旬再看「本旬新鲜事」里谁改了主意。')},
     butterflyEnding:{失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
     查看暗流账:{
+      谋划:[
+        tip('.court-story[open] .court-stakes','先看她们在争什么','点案名收起或展开，收起还能看人名和旬次。先看争端，再看经手人愿不愿作证。「预计」是下一步，两宫可能提前收手。'),
+        tip('.court-story[open] .court-step-source','这一步是谁想的？','「模型谋划」是本档想出的招，「模型起意」只取争端。「应变」接你的行动。「依局势行动」会写缘由。看「结果」知得失，「打算」仍会变。')
+      ],
       进展:[
         tip('.court-story[open]>summary','一案从哪里看起？','点案名展开或收起。先看起事、牵涉和经手的是谁，再看最近一步。正在办的排在前面，已结的也能翻。'),
         tip('.court-story[open] .court-path','怎样看出前因后果？','沿着旬次往下读。每一步先写幕后经过，再列公报。你递过的话、动过的证物也在里面。「预计」是下一步，仍可能改变。')
       ],
+      留痕:tip('.court-story[open] .court-trace','她留下了什么破绽？','一行看谁在哪旬动手，下一行看原物上的痕迹。还要看能否复核、谁肯作证。这里只供核对，想让主角知道，去「六宫」私访经手人。'),
+      裁断:tip('.court-story[open] .court-judgment','这一案凭什么定的？','看谁肯作证，凭据能否对上，再看处分和数值变化。悬案补到新证才可重审。只查实手脚，死因仍可能不明。下方公报才是宫里知道的部分。'),
       私话:tip('.court-story[open] .court-private','谁知道这句话？','看人名旁的来由。「未听」还没入档，标着「可私访」就能去「六宫」问她。听过以后，这里会记下是哪一旬。'),
       处境:tip('.court-fall .tl-item','从哪一步开始失势？','「你的处境」里最新一笔在最上方。对照败因和箭头两边的数值，就能看出哪次失手折了多少宠爱和忌惮。')
     },
-    六宫:{打听:courtVisitHelp},
+    六宫:{
+      病危:tip('[data-court-ill]','她为什么谢客？','病危时不能登门或邀她出门。要请医，赶在歇下前到「宫务 → 行事」写清请太医去救谁。已经请过就等下一旬的消息。'),
+      打听:courtVisitHelp
+    },
     完整记录:{案情:tip('.court-record .tag','怎样往回查？','记录按知道消息的日期倒排。后来查实的传闻在原来的日期下订正，同时保留先前听到的话。')},
     宫务:{
+      补证:tip('#focusText[data-court-review]','怎样让旧案重审？','写清请谁、为哪件东西补证。下方出现「补证重审」再安排，过旬看裁断。原件已毁的案子不能这样办。'),
+      验样:[
+        tip('#focusText','器物怎么留证？','写清物名和动作。花木或器物可以画样封存，由收件人签押留底。想帮另一方，也能去给当事人递话。'),
+        tip('#focusCost','先看认出了哪一步','认出「封存凭据」再点「安排下去」。等回音写明原物与验样图分开封存，过旬看谁用上了图样。')
+      ],
+      封条:[
+        tip('#focusText','已经封过，还能做什么？','你留过底，照常歇下就能等后续。要插手，可以按眼下的情形递话或请经手人作证。再动原物会露馅。'),
+        tip('#focusCost','先看看会不会失势','输入要做的事。若会破坏封条，这里会列出宠爱和忌惮的变化，提醒你是否会入冷宫或走到终章。点「安排下去」前都能改。')
+      ],
+      自由出手:[
+        tip('#focusText','自己决定怎样插手','框里的例子来自你读过的旬报。换成自己的话，写清要提醒谁、防什么，或要怎样处置那件东西。只问问不会替你动手。'),
+        tip('#focusCost','发送前先看这一行','精力旁会显示动作和物件名。若显示「未认出干预」，写清人名、物件和动作再试。点「安排下去」才会办，回音能去「近来」查。')
+      ],
       介入:courtActionHelp,
       行事:[
         tip(['.sheet-spane section:first-child button.itemrow','.focus-section-title'],'先看看谁在等你','「要紧事」里有待办时，先点一件快到期的看详情。没事等你办，也可以自己安排。'),
@@ -305,6 +334,7 @@ const PanelGuides=(()=>{
       派系:tip(['.sheet-spane .npcrow', '@派系'],'谁和谁站在一边？','想看谁和谁站在一边，先找领袖，再看你认识的成员。你和她们的交情会影响这一派对你的态度，想走近某一派，可以从拜访她们的领袖开始。'),
       家族:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@家族'],'想给家里写信？','想写信，先点一位能通家书的亲眷。家里有事找你时，也可以在这里读来信，看她们想请你做什么。')},
     NPC详情:{
+      同一桩事:tip('[data-section="activity"][open] .court-thread','这一条接的是哪件事？','物件名和旬报里的一样。只听了一面之词会标「传闻」或「指控待核」，后来证实了会在原处更新。'),
       六宫见闻:tip('[data-section="activity"]>summary','这件事听谁说的？','在「近来」看消息从哪里来。「传闻」和「指控待核」都还没坐实。想查更早的事，展开后点「查看完整记录」。'),
       订正:tip('.npc-correction','上回那句话有下文了','新证据会在原来那一笔下面标出日期。对照上面的新说法和下面的原传闻，就知道哪一步已经证实，哪一步还存疑。'),
       overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
@@ -352,6 +382,7 @@ const PanelGuides=(()=>{
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点一张图就能试梳，不用先买首饰。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
     fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
     chatview:{对证:hearingHelp,绘卷:chapterChat,
+      问证:courtChatHelp,
       私访:courtChatHelp,
       布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。对方当场识破你的布局，会同时扣宠爱和忌惮。只是没答应，未必算你败露。'),
       发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里真有的证物或证人反驳。事情若已定案受罚，宠爱和忌惮会一起跌。'),
@@ -487,6 +518,11 @@ const PanelGuides=(()=>{
     const last=c?.trail.findLast(r=>r.notice&&r.heard!=null);
     // 例句只引已读的公报或本人说过的话，不暗示证人还没交代的时辰、手令和结论。
     const asked=c?.trail.some(r=>r.tip?.who===sceneCtx.who&&r.tip.heard!=null&&r.tip.key==='summons');
+    if(c?.kind==='free'){
+      const question=c.witness===sceneCtx.who?'「你经手的'+c.item+'，有哪处不对？」':'「听说两宫为'+c.item+'起了争执，后来呢？」';
+      const next=c.closed==null?'要递话或动手，先看框下有没有动作名。「只接话」不会替你出手。':'结束后去宫谱看相关人物的「近来」，原传闻可能已有订正。';
+      return tip('#chatInput','问的是这一桩吗？','可以问'+question+'本人说出口的线索才进「近来」。'+next);
+    }
     const line=asked?'「上回的急召，后来查到什么？」':
       last?.title==='争印'&&sceneCtx.who===c.victim?'「姐姐，别在请印书上落花押。」':
       c?.kind==='seal'?'「那封请印书，后来如何了？」':
@@ -506,19 +542,20 @@ const PanelGuides=(()=>{
     const one=s=>root.querySelector(s);
     switch(key){
       case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'内测暗流'];
-      case '查看暗流账':return [one('.court-story[open]')&&'进展',one('.court-story[open] .court-private')&&'私话',one('.court-fall .tl-item')&&'处境'];
-      case 'palaceNewsModal':return [one('.court-obituary')?'死讯':one('.court-bulletin')&&'六宫',one('.court-defeat')&&'败局'];
+      case '查看暗流账':return [one('.court-story[open] .court-stakes')?'谋划':one('.court-story[open]')&&'进展',one('.court-story[open] .court-trace')&&'留痕',one('.court-story[open] .court-private')&&'私话',one('.court-story[open] .court-judgment')&&'裁断',one('.court-fall .tl-item')&&'处境'];
+      case 'palaceNewsModal':return [one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
+        one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case 'actModal':return [one('.court-receipt')&&'出手'];
-      case '宫务':return [sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入'];
-      case '六宫':return [knownCases().length>0&&!disguiseActive(state)&&'打听'];
+      case '宫务':return [sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入'];
+      case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [sub==='把柄'&&'败局'];
       case 'chatview':
         if(sub||!sceneCtx||sceneCtx.banquet||sceneCtx.investigation)return [];
         if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难'];
-        return [courtVisitCase()&&'私访'];
+        return [courtVisitCase()?.kind==='free'?'问证':courtVisitCase()&&'私访'];
       case '宫谱':return [sub==='后宫'&&one('.court-departed')&&'故人'];
-      case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .npc-correction')&&'订正'];
+      case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .court-thread')&&'同一桩事',one('[data-section="activity"][open] .npc-correction')&&'订正'];
       case '完整记录':return [one('.court-record')&&'案情'];
       case 'screen-main':return [typeof courtInExile==='function'&&courtInExile()&&'冷宫'];
       case 'butterflyEnding':return [state?.butterflyEnd?.id==='poison'&&!state.butterflyEnd.awake&&'失势'];
@@ -566,9 +603,12 @@ const PanelGuides=(()=>{
       return [].concat(steps).filter(Boolean).map(s=>({...s,key,node:locate(root,s.target)})).filter(s=>s.node);
     });
     // 在同一输入框原来的位置讲具体案情，保留后续发送、收场步骤。避免新玩家先被请去闲聊。
-    const contextual=all.find(s=>['宫务/介入','chatview/私访','chatview/布局','chatview/发难'].includes(s.key));
+    const contextual=all.find(s=>['宫务/补证','宫务/验样','宫务/封条','宫务/自由出手','宫务/介入','chatview/问证','chatview/私访','chatview/布局','chatview/发难'].includes(s.key));
     if(!contextual||!all.some(s=>s!==contextual&&s.node===contextual.node))return all;
-    return all.filter(s=>s!==contextual).map(s=>s.node===contextual.node?contextual:s);
+    const ordered=all.filter(s=>s!==contextual).map(s=>s.node===contextual.node?contextual:s);
+    const step=ordered.find(s=>s.key===contextual.key&&s.node!==contextual.node);
+    if(step){ordered.splice(ordered.indexOf(step),1);ordered.splice(ordered.indexOf(contextual)+1,0,step)}
+    return ordered;
   }
   let active,frame;
   const el=(type,cls,text)=>{

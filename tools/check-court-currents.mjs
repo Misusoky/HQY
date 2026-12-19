@@ -1,3 +1,5 @@
+import {legacyOpenings} from './legacy-court-fixtures.mjs';
+import {checkCourtPlans} from './court-plans-mobile.mjs';
 // 本地手机回归。内测域名和模型请求均由本地拦截。传 --saves DIR 可导出两份合成的验收档。
 import assert from 'node:assert/strict';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -8,7 +10,8 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const firstVisit=!!process.env.COURT_FRESH;
-const out=process.argv[2]==='--saves'&&process.argv[3];
+const plans=process.argv.includes('--plans');
+const out=process.argv.includes('--saves')&&process.argv[process.argv.indexOf('--saves')+1];
 if(out)mkdirSync(out,{recursive:true});
 const host='https://dev.hongqiangyin-preview.pages.dev';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)});
@@ -71,6 +74,9 @@ async function tour(name,expected,replay=false){
     });
     assert.equal(info.title,title,name+JSON.stringify(info));
     if(name==='追问'||name==='行事')assert.doesNotMatch(info.copy,/点心/);
+    if(name==='追问'&&title==='问的是这一桩吗？'){
+      assert.match(info.copy,/保结/);assert.doesNotMatch(info.copy,/针眼|手脚/);
+    }
     if(name==='追问'&&title==='接着上回的事问'){
       assert.match(info.copy,/太医何时到/);
       assert.doesNotMatch(info.copy,/二更|三更/);
@@ -174,7 +180,7 @@ async function act(text,narrative,result,image){
   await api(false);await click('#actModal .rm-ops button');
   await notices(); // 行事可能招来日常访客，先在门房辞客再歇下。
 }
-async function ask(who,question,line,intervene=false){
+async function ask(who,question,line,intervene=false,preview){
   await api(true);
   const count=requests.length;
   replies.push(visit(who,'你坐近些，外面还有人。'),visit(who,line),{
@@ -185,7 +191,9 @@ async function ask(who,question,line,intervene=false){
   await tour('拜访',firstVisit?['点人名就会登门','打听内情该找谁？']:['打听内情该找谁？']);
   await click('#sheetBody [onclick*="'+who+'"]');
   await click('#incidentModal button:has-text("前往应对")');
-  await tour('追问',firstVisit?['接着上回的事问','写好再发','说完了怎么回去？']:['接着上回的事问']);
+  const talk=plans?'问的是这一桩吗？':'接着上回的事问';
+  await tour('追问',firstVisit?[talk,'写好再发','说完了怎么回去？']:[talk]);
+  if(preview)await preview();
   await $('#chatInput').fill(question);
   await click('#chatDraft .go');
   await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&sceneCtx?.round>=2);
@@ -209,6 +217,7 @@ async function ask(who,question,line,intervene=false){
 }
 try{
   await page.goto(host);
+  if(!plans)await page.addScriptTag({content:legacyOpenings});
   const {w,v}=await page.evaluate(start);
   await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
     if(!fresh||!['六宫','chatview','宫务','宫务/行事','NPC详情'].includes(key))localStorage.setItem('hqy.guide.'+key,'1')},firstVisit);
@@ -219,6 +228,9 @@ try{
   await tour('空账',['这本账有剧透']);
   assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/进展')),null);
   await click('#sheet .sheet-close');
+  if(plans){
+    await checkCourtPlans({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize});
+  }else{
   await advance(1);
   await advance(2,true);
   await tour('旬报',['两宫的事，管不管都行']);
@@ -411,6 +423,7 @@ try{
   await page.waitForSelector('#butterflyEnding[open]');
   assert.match(await $('#butterflyEndingText').innerText(),/毒汤/);
   console.log('冷宫禁行、毒汤两幕和自动档终章通过');
+  }
   assert.deepEqual(errors,[]);
 } catch(e){
   console.error(await page.evaluate(()=>({phase,turn:state?.turn,lines:sceneCtx?.lines?.slice(-3),dialog:document.body.innerText.slice(-260)})));

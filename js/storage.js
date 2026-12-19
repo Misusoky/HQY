@@ -359,6 +359,40 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   }
   return Object.keys(npcs).length;
 }
+// 旧案保留原来的流程。读档只整理结构，不重新谋划、补证、发公报或执行待定的行动。
+function normalizeCourtBook(s,book){
+  if(book.currents!=null){
+    const cases=Array.isArray(book.currents)?book.currents:[];
+    book.currents=cases.filter(c=>{
+      if(!c?.id||!Array.isArray(c.trail)||!c.trail.length||!c.trail.every(r=>r&&typeof r.fact==='string'))return false;
+      if(!c.moves||typeof c.moves!=='object')c.moves={};
+      for(const r of c.trail){
+        if(!Array.isArray(r.about))r.about=[];
+        if(r.tip&&(!r.tip.line||!Array.isArray(r.tip.about)))delete r.tip;
+      }
+      if(c.kind!=='free')return true;
+      if(!c.actor||!c.victim||!c.item||!c.stake)return false;
+      if(!Array.isArray(c.edge)||c.edge.length!==2||!c.edge.every(Number.isFinite))c.edge=[0,0];
+      if(!Number.isInteger(c.limit))c.limit=c.started+5;
+      const traces=Array.isArray(c.traces)?c.traces:[];
+      c.traces=traces.filter(t=>{
+        const r=c.trail[t?.index];
+        return r?.by&&r.by===t.by&&r.against===t.target&&r.title===t.move&&r.act===t.act&&
+          ['要挟','设局','逼险'].includes(t.move)&&typeof t.sign==='string';
+      });
+      // 缺了原来那一步的存档仍能翻旧卷，但不能拿残缺凭据定罪或再触发身故。
+      if(c.closed==null&&(c.claim&&!c.traces.some(t=>t.index===c.claim.index&&t.by===c.claim.against&&t.target===c.claim.by)||
+          (c.hazard||c.inquest)&&!c.traces.some(t=>t.index===c.hazard?.index&&t.move==='逼险'&&t.by===c.hazard.by&&t.target===c.hazard.victim))){
+        c.closed=s.turn;c.next=null;c.due=null;
+      }
+      if(c.reply&&(c.closed!=null||c.reply.turn!==c.due||c.reply.revision!==c.trail.length))delete c.reply;
+      return true;
+    });
+  }
+  const d=book.deliberation;
+  if(d&&(d.turn!==s.turn||book.resolved===s.turn||!Array.isArray(d.cast)||!Array.isArray(d.pairs)||
+    !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;
+}
 function normalizeState(s){
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
@@ -382,6 +416,7 @@ function normalizeState(s){
     else{
       book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/')||row.who==='本宫'&&row.kind?.startsWith('暗流/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
+      normalizeCourtBook(s,book);
     }
   }
   ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计

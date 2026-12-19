@@ -1,3 +1,4 @@
+import {legacyOpenings} from './legacy-court-fixtures.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -18,6 +19,7 @@ function game(){
     localStorage:{getItem(){return null},setItem(k,v){this[k]=v}},$:get});
   for(const src of sources)src.runInContext(context);
   const run=code=>vm.runInContext(code,context);
+  run(legacyOpenings);
   run(`
     const consort=(name,rank,favor,fear,faction,ties={})=>({name,rank:rankWithGrade(rank),favor,fear,faction,known:true,lifeArc:{ties}});
     state={turn:0,time:{year:1,month:2,xun:'上旬'},energy:100,system:{},world:{residence:'清宁殿'},

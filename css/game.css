@@ -1133,6 +1133,26 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 /* 内测设置里的只读暗流账，沿用原菜单高度与滚动区。 */
 .court-subject{font-size:.88em;letter-spacing:.08em;color:var(--emphasis);white-space:nowrap}
 .court-subject::after{content:' · ';color:var(--gold)}
+#focusText[data-court-sealed]:not(:placeholder-shown)+#focusCost{color:var(--emphasis);font-size:14px;line-height:1.65}
+.court-tidings,.court-route{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline}
+.court-tidings{margin:2px 0 4px}
+.court-tidings b,.court-thread,.court-choice b{color:var(--emphasis)}
+.court-tidings span,.court-before,.court-route,.court-thread,.court-step-source{font-size:13px;line-height:1.6}
+.court-tidings span,.court-before{color:var(--ink-soft)}
+.court-before{margin-bottom:5px}
+.court-route{margin-top:6px;color:var(--indigo)}
+.court-thread{display:inline-block;margin-left:6px}
+.court-stakes{font-size:14px;line-height:1.65;margin:10px 0 12px}
+.court-stakes strong{display:block;font-size:17px;letter-spacing:.04em;color:var(--emphasis);margin-bottom:4px}
+.court-evidence,.court-step-source{color:var(--indigo);margin-top:5px}
+.court-trace{display:inline-block;vertical-align:top;max-width:100%;overflow-wrap:anywhere}
+.court-mark{display:block;color:var(--ink);margin:1px 0 5px}
+.court-choice .court-impact{margin-top:5px}
+.court-balance{color:var(--emphasis);margin-top:4px}
+.court-choice b{font-size:13px;letter-spacing:.12em;margin-right:8px;white-space:nowrap}
+.court-choice p{line-height:1.7}
+.court-choice+.court-public{border-top:1px dashed var(--line);margin-top:8px;padding-top:5px}
+#focusText[data-court-action]::placeholder{color:var(--ink-soft);opacity:1}
 .court-book{margin:4px 0 20px;line-height:1.65;overflow-wrap:anywhere}
 .court-caption,.court-when,.court-story>summary,.court-roles{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
 .court-caption{margin:0 0 16px;justify-content:space-between;color:var(--ink-soft);font-size:13px}
@@ -1142,6 +1162,8 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .court-story>summary::-webkit-details-marker{display:none}
 .court-story>summary:after{content:'▸';font-size:13px;color:var(--ink-soft)}
 .court-story[open]>summary:after{content:'▾'}
+.court-glance{display:block;color:var(--ink-soft);font-size:13px;line-height:1.6;letter-spacing:0;font-weight:400;margin:2px 0 6px}
+.court-story[open] .court-glance{display:none}
 .court-name{flex:1;font-size:19px;color:var(--emphasis);letter-spacing:.06em;font-weight:700}
 .court-stage{font-size:13px;color:var(--cinnabar);border:1px solid currentColor;border-radius:3px;line-height:1.45;padding:1px 6px}
 .court-roles,.court-impact{font-size:13px;color:var(--ink-soft);margin-bottom:6px}
@@ -1401,6 +1423,7 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 .chat-reply-controls{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
 .chat-reply-controls>*{flex-shrink:0}
 .chat-reply-controls>.chat-act{margin-bottom:10px}
+#courtReplyPreview{font:13px/1.5 var(--sans);color:var(--emphasis);overflow-wrap:anywhere}
 .chat-warn{font-family:var(--sans);font-size:11px;line-height:1.5;color:var(--cinnabar);background:rgba(166,58,46,.06);border:1px solid rgba(166,58,46,.25);border-radius:2px;padding:5px 10px}
 .chat-act{display:flex;gap:8px;align-items:flex-end}
 .chat-compose{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;border:1px solid var(--line-strong);border-radius:2px;background:var(--paper)}

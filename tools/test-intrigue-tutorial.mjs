@@ -72,8 +72,8 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   const ctx={courtCurrents:()=>[arc],state,sceneCtx:null,courtDetained:()=>false,disguiseActive:()=>false};
   const {courtTopics}=vm.runInNewContext(src+';PanelGuides',ctx);
   const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
-  const required={设置:['内测暗流'],查看暗流账:['进展','私话','处境'],palaceNewsModal:['六宫','死讯','败局'],
-    宫务:['介入'],六宫:['打听'],actModal:['出手'],chatview:['私访','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','订正'],
+  const required={设置:['内测暗流'],查看暗流账:['进展','谋划','留痕','私话','裁断','处境'],palaceNewsModal:['六宫','自主暗流','私请','试探','退回','可出手','补证','施救','死讯','败局'],
+    宫务:['介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['出手'],chatview:['私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
     完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
   for(const [page,keys] of Object.entries(required)){
     check(tabs[page],keys);
@@ -81,14 +81,29 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   }
   assert.equal(pages.查看暗流账.target,'.court-caption');
   assert.deepEqual(topics('查看暗流账'),[]);
+  assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-trace'),['留痕']);
+  assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-judgment'),['裁断']);
   assert.deepEqual(topics('设置','通用'),[]);
   assert.deepEqual(topics('palaceNewsModal'),[]);
   assert.deepEqual(topics('宫务','行事'),[]);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-bulletin','.court-tidings','.court-route'),['自主暗流','可出手']);
+  assert.deepEqual(topics('查看暗流账',null,'.court-story[open]','.court-story[open] .court-stakes'),['谋划']);
+  assert.deepEqual(topics('NPC详情',null,'[data-section="activity"][open] .court-thread'),['同一桩事']);
   arc.trail.push({notice:'公报',about:['李贵人']});
   assert.deepEqual(topics('六宫'),[]);
   arc.trail[0].heard=0;
   assert.deepEqual(topics('六宫'),['打听']);
   assert.deepEqual(topics('宫务','行事'),['介入']);
+  assert.deepEqual(topics('宫务','行事','#focusText[data-court-action]'),['自由出手']);
+  assert.deepEqual(topics('宫务','行事','#focusText[data-court-sealed]'),['封条']);
+  assert.deepEqual(topics('宫务','行事','#focusText[data-court-review]'),['补证']);
+  assert.deepEqual(topics('宫务','行事','#focusText[data-court-sketch]'),['验样']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-route','.court-plea'),['自主暗流','私请']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-route','.court-return'),['自主暗流','退回']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-route','.court-offer'),['自主暗流','试探']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-route','.court-review'),['自主暗流','补证']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-route','.court-rescue'),['自主暗流','施救']);
+  assert.deepEqual(topics('六宫',null,'[data-court-ill]'),['病危','打听']);
   assert.deepEqual(topics('宫务','差事'),[]);
   arc.closed=3;
   assert.deepEqual(topics('宫务','行事'),[]);
@@ -99,6 +114,8 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   assert.deepEqual(topics('chatview'),[]);
   ctx.sceneCtx.who='李贵人';
   assert.deepEqual(topics('chatview'),['私访']);
+  arc.kind='free';
+  assert.deepEqual(topics('chatview'),['问证']);
   state.turn=5;
   assert.deepEqual(topics('chatview'),[]);
   assert.deepEqual(topics('NPC详情',null,'.court-record'),['六宫见闻']);
@@ -124,6 +141,9 @@ test('首次串门与私访引导只用公开称谓和已听回话，故人页�
   assert.doesNotMatch(JSON.stringify(pages.chatview()),/点心/);
   tip.heard=12;
   assert.match(tabs.chatview.私访().text,/上回的急召/);
+  story.kind='free';story.item='白釉章盒';story.stake='禁中查封权';tip.line='未说出的密信证言';delete tip.heard;
+  assert.match(tabs.chatview.问证().text,/白釉章盒/);
+  assert.doesNotMatch(tabs.chatview.问证().text,/密信|证言/);
   assert.equal(pages.NPC详情({querySelector:()=>true}).length,0);
   assert.match(pages.NPC详情({querySelector:()=>false}).text,/求师/);
 });

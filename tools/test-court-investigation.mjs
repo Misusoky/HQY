@@ -1,3 +1,4 @@
+import {legacyOpenings} from './legacy-court-fixtures.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -8,6 +9,7 @@ function fixture(){
     document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null},setItem(k,v){this[k]=v}},$:get,notes:[]});
   const run=s=>vm.runInContext(s,ctx);
   for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx,{filename:f});
+  run(legacyOpenings);
   run(`state={turn:12,time:{year:1,month:7,xun:'上旬'},protagonist:{rank:'妃',name:'主控'},
     npcs:Object.fromEntries([['王贵妃','贵妃'],['赵妃','妃'],['李贵人','贵人'],['周答应','答应']]
       .map(([name,rank])=>[name,{name,rank,known:true}])),relationships:{},npcLife:{news:[]},schemes:[],plots:[],pending:[],factions:[]};
