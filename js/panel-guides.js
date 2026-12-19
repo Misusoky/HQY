@@ -462,21 +462,36 @@ const PanelGuides=(()=>{
     const {layer,spot,card,steps,index}=view;
     const target=steps[index].node;
     if(!target.isConnected){closeGuide(view);return}
-    const r=target.getBoundingClientRect();
-    const w=innerWidth,h=innerHeight;
-    if(!r.width||!r.height||r.bottom<=0||r.right<=0||r.top>=h||r.left>=w){
+    const r=target.getBoundingClientRect(), frame=layer.getBoundingClientRect();
+    // 顶层 dialog 与普通面板共用说明时，先统一到说明层自己的坐标。
+    // 手机地址栏、底栏与键盘只缩小可视区，不一定改变布局视口。
+    const vv=window.visualViewport;
+    const vl=vv?.offsetLeft??0, vt=vv?.offsetTop??0;
+    const l=Math.max(0,vl-frame.left), t=Math.max(0,vt-frame.top);
+    const w=Math.min(frame.width,vl+(vv?.width??innerWidth)-frame.left);
+    const h=Math.min(frame.height,vt+(vv?.height??innerHeight)-frame.top);
+    if(!r.width||!r.height||r.bottom<=frame.top+t||r.right<=frame.left+l||
+      r.top>=frame.top+h||r.left>=frame.left+w){
       closeGuide(view);return;
     }
     const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
-    const x=Math.max(3,r.left-4),y=Math.max(3,r.top-4);
-    const end=Math.min(w-3,r.right+4),bottom=Math.min(h-3,r.bottom+4);
-    Object.assign(spot.style,{left:x+'px',top:y+'px',width:end-x+'px',height:bottom-y+'px'});
-    const above=y>h-bottom||view.root.id==='sheet'&&y>card.offsetHeight+40;
-    card.style.maxHeight=Math.max(100,(above?y:h-bottom)-26)+'px';
-    const left=clamp((x+end-card.offsetWidth)/2,12,w-card.offsetWidth-12);
-    const top=above?y-card.offsetHeight-13:bottom+13;
-    card.style.left=left+'px';card.style.top=clamp(top,8,h-card.offsetHeight-8)+'px';
-    card.dataset.side=above?'above':'below';
+    const x=Math.max(l+3,r.left-frame.left-4), y=Math.max(t+3,r.top-frame.top-4);
+    const end=Math.min(w-3,r.right-frame.left+4), bottom=Math.min(h-3,r.bottom-frame.top+4);
+    Object.assign(spot.style,{left:x+'px',top:y+'px',width:Math.max(0,end-x)+'px',height:Math.max(0,bottom-y)+'px'});
+    const gap=13, margin=10, pad=12;
+    const up=y-t-gap-margin, down=h-bottom-gap-margin;
+    card.style.maxWidth=Math.max(0,w-l-2*pad)+'px';
+    card.style.maxHeight='none';
+    const natural=card.offsetHeight;
+    const above=up>=natural&&(down<natural||view.root.id==='sheet'&&y-t>natural+40)
+      ||down<natural&&up>down;
+    const available=above?up:down;
+    const detached=available<100;
+    card.style.maxHeight=Math.max(0,detached?h-t-2*margin:available)+'px';
+    const left=clamp((x+end-card.offsetWidth)/2,l+pad,w-card.offsetWidth-pad);
+    const top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;
+    card.style.left=left+'px';card.style.top=clamp(top,t+margin,h-card.offsetHeight-margin)+'px';
+    card.dataset.side=detached?'floating':above?'above':'below';
     card.style.setProperty('--point',clamp((x+end)/2-left,20,card.offsetWidth-20)+'px');
     layer.style.visibility='visible';
     // 只在高亮确实落到前台时记已读。同屏首次打开的父页与默认子页各记一笔。
@@ -617,6 +632,8 @@ const PanelGuides=(()=>{
   },true);
   document.addEventListener('scroll',()=>{if(active?.layer)schedule()},true);
   window.addEventListener('resize',schedule);
+  window.visualViewport?.addEventListener('resize',schedule);
+  window.visualViewport?.addEventListener('scroll',schedule);
   document.addEventListener('visibilitychange',schedule);
   new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','aria-pressed','inert','open']});
   schedule();

@@ -165,7 +165,24 @@ async function run(save){
     await tap('.sheet-snav button:text-is("宫权")');
     await tour('07-power',3);await close();
     await tap('#sheet .sheet-close');
-    await tap('#hsScroll');await tour('08-scroll',2);await tap('.guide-prev');
+    // 模拟手机浏览器工具栏占去屏幕底部：底部按钮仍露出，但说明卡不能画进工具栏。
+    await page.evaluate(()=>{
+      Object.defineProperty(window,'visualViewport',{configurable:true,value:Object.assign(new EventTarget(),{
+        offsetLeft:0,offsetTop:0,width:innerWidth,height:innerHeight-24
+      })});
+    });
+    // 原生底部弹层过渡时可能成为固定定位的包含块，校验同一坐标系。
+    await page.addStyleTag({content:'#fanScrollDialog[open]{transform:translateZ(0)!important}'});
+    await tap('#hsScroll');await tour('08-scroll',2);
+    const bottomGuide=await page.evaluate(()=>{
+      const tip=document.querySelector('.panel-guide').getBoundingClientRect();
+      const target=document.querySelector('#fanScrollDestiny').getBoundingClientRect();
+      const ring=document.querySelector('.guide-ring').getBoundingClientRect();
+      return {bottom:tip.bottom,limit:visualViewport.height,above:tip.bottom<=ring.top,alignment:Math.abs(ring.top-target.top)};
+    });
+    assert.ok(bottomGuide.bottom<=bottomGuide.limit-8&&bottomGuide.above&&bottomGuide.alignment<=5,JSON.stringify(bottomGuide));
+    await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
+    await tap('.guide-prev');
     await tap('#fanOpenChapters');await tour('09-locked',3);await close();
     await tap('[data-chapter="1"]');
     assert.match(await $('#fanScrollLockedBody').innerText(),/30/);
