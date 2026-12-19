@@ -16,7 +16,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=231">
+<link rel="stylesheet" href="css/game.css?v=238">
+<link rel="stylesheet" href="css/poetry-meet.css?v=238">
 <link rel="stylesheet" href="css/studio-practice.css?v=181">
 <style>#screen-start .start-menu>.btn{margin:0}</style>
 </head>
@@ -214,7 +215,8 @@
     <button class="hs" style="left:82%;top:52%" onclick="Game.mapGo('太医院')"><i></i><span>太医院</span></button>
     <button class="hs" style="left:50%;top:59%" onclick="Game.mapGo('内务府')"><i></i><span>内务府</span></button>
     <button class="hs" style="left:30%;top:71%" onclick="Game.mapGo('御花园')"><i></i><span>御花园</span></button>
-    <button class="hs" style="left:70%;top:70%" onclick="Game.mapGo('马球场')"><i></i><span>马球场</span></button>
+    <button class="hs" style="left:21%;top:17%" onclick="Game.mapGo('马球场')"><i></i><span>马球场</span></button>
+    <button class="hs" style="left:70%;top:70%" onclick="Game.mapGo('曲水亭')"><i></i><span>曲水亭</span></button>
     <button class="hs" style="left:50%;top:88%" onclick="Game.mapGo('出宫')"><i></i><span>出宫</span></button>
   </div>
   <button class="place-act map-back" onclick="Game.mapBack()">返回</button>
@@ -537,11 +539,25 @@
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
+<!-- 曲水亭诗会 -->
+<div class="restmodal" id="poetryMeet">
+  <section class="rm-card poetry-card" role="dialog" aria-modal="true" aria-labelledby="poetryTitle">
+    <header class="poetry-mast"><div><div class="poetry-place">曲水亭</div><h2 id="poetryTitle">飞花令</h2></div>
+      <div class="poetry-mast-side"><span class="poetry-count" id="poetryCount"></span><button type="button" class="poetry-exit" id="poetryClose" onclick="PoetryMeet.close()">离席</button></div></header>
+    <div class="poetry-body" id="poetryBody" role="log" aria-label="席间接诗"></div>
+    <form class="poetry-form" id="poetryForm" onsubmit="event.preventDefault();PoetryMeet.submit()">
+      <input id="poetryAnswer" type="text" aria-label="你的诗句" maxlength="80" placeholder="写一句含令字的古诗词" autocomplete="off">
+      <div class="poetry-tools"><button type="button" class="poetry-pass" id="poetryPass" onclick="PoetryMeet.pass()">不开口</button>
+        <p class="poetry-note" id="poetryNote" aria-live="polite" role="status"></p>
+        <button type="submit" class="poetry-submit" id="poetrySubmit">接令</button></div>
+    </form>
+  </section>
+</div>
 <script src="js/content.js?v=236"></script>
-<script src="js/rules.js?v=236"></script>
+<script src="js/rules.js?v=238"></script>
 <script src="js/storage.js?v=235"></script>
 <script src="js/sfx.js?v=215"></script>
-<script src="js/model.js?v=236"></script>
+<script src="js/model.js?v=238"></script>
 <script src="js/ui.js?v=235"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
@@ -551,6 +567,7 @@
 <script src="js/cook-catch.js?v=94"></script>
 <script src="js/arts-practice.js?v=215"></script>
 <script src="js/studio-practice.js?v=181"></script>
-<script src="js/game.js?v=236"></script>
+<script src="js/poetry-meet.js?v=238"></script>
+<script src="js/game.js?v=238"></script>
 </body>
 </html>

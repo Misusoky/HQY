@@ -11997,6 +11997,10 @@ const PLACES={
   garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
     {label:'闲逛',go:'gardenWalk',cost:10}
   ]},
+  qushui:{name:'曲水亭',keys:['曲水亭','飞花令诗会'],bg:'assets/scenes/qushui.webp',acts:[
+    {label:'赴飞花令诗会',go:'openPoetryMeet',show:()=>typeof PoetryMeet!=='undefined'&&PoetryMeet.canEnter(state)},
+    {label:'闲逛',go:'poetryStroll',cost:10}
+  ]},
   polo:{name:'马球场',keys:['马球场','球场','马场'],bg:'assets/scenes/polo.jpg',acts:[
     {label:'场边观赛',go:'horseWatch',cost:10},
     {label:'下场学骑射',go:'horseTrain',cost:20}
