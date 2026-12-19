@@ -101,7 +101,7 @@ const PanelGuides=(()=>{
     出宫:tip(['@打点出宫', '.sec button', '.sheet-note'],'没有腰牌能出去吗？','没腰牌也能出宫，点「打点出宫」花 15 两就能在京城逛一趟。皇帝对你的宠爱超过 50 后，可以去养心殿「求出宫腰牌」，求到后凭腰牌进出就不用花钱了。禁足或有孕时不能出宫。'),
     东市:tip('.city-stall-entry','先选一家铺子','想买糕饼就进糕饼铺，若是打算回宫种木芙蓉，可以去种子铺买种。逛完一家，返回东市还能再选别家。'),
     西市:tip('.city-stall-entry','先选一家铺子','想买吃食就进茶饮与酥点铺，想把荸荠带回庭院种，就去种子铺。逛完一家，返回西市还能再选别家。'),
-    铺子:tip('.market-row','点货品就会买下','点中货品就会按旁边的价钱扣银两，不耗精力。想看看别家卖什么，按上方的返回就能回到铺子列表。'),
+    铺子:tip('.market-row','选好货品再确认','点货品先看品名和价钱，确认购买才扣银两，不耗精力。想逛别家，按上方的返回就能回到铺子列表。'),
     黑市:tip(['button.itemrow', '.sec button'],'隐藏方的料去哪里找？','手作里发现了隐藏方却缺特别的材料，可以对着方子来这里找。看清每份的价钱再点，买完回住处，在「手作」里展开「隐藏方」制作。'),
     种植:tip(['@传话领种', '@选种', '@照料', '@采收'],'怎么种活第一畦？','还没有种子就点「传话领种」，挑一种请领，下旬送到。找块空畦点「选种」再种下，每旬花 10 点精力「照料」一次。漏一旬会退一格，低于零就枯了，长成后点「采收」收两份。'),
     太医院:tip(['@请脉看诊', '.hospital-action'],'怎样养回气血？','气血不足，下一旬醒来能用的精力也会变少。先免费「请脉看诊」，需要调养就照着药钱点「领药调养」，每旬只能领一次。有复诊的，记得在约好的日子回来。'),
@@ -346,7 +346,7 @@ const PanelGuides=(()=>{
     kitchen:tip('#placeActs button','在这里能做什么？','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
   };
   const except={
-    rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
+    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
     dawnModal:'晨报',pregModal:'孕事通知',palaceNewsModal:'宫闻',questModal:'任务通知',dreamModal:'开局剧情与命途说明',actModal:'行动结果与探望叙事',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };

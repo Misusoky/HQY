@@ -344,6 +344,16 @@ if (navigator.standalone === true ||
     <div class="rm-ops"><button class="btn btn-line" type="button" onclick="FanScrollUI.closeLocked()">知道了</button></div>
   </div>
 </dialog>
+<dialog id="cityPurchaseConfirm" class="rules-dialog menu-gauze" aria-labelledby="cityPurchaseTitle" aria-describedby="cityPurchaseQuote" oncancel="event.preventDefault();UI.closeNativePopup(this)">
+  <div class="rm-card">
+    <div class="rm-title" id="cityPurchaseTitle">确认购买</div>
+    <div class="rm-body"><p id="cityPurchaseQuote"></p></div>
+    <form method="dialog" class="rm-ops">
+      <button class="btn btn-line" value="cancel" autofocus>取消</button>
+      <button class="btn btn-primary btn-paper" value="buy">确认购买</button>
+    </form>
+  </div>
+</dialog>
 <dialog id="butterflyEndConfirm" class="rules-dialog menu-gauze" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
   <div class="rm-card">
     <div class="rm-title" id="butterflyEndConfirmTitle">此路已尽</div>
@@ -683,8 +693,8 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=282"></script>
-<script src="js/panel-guides.js?v=282"></script>
+<script src="js/game.js?v=283"></script>
+<script src="js/panel-guides.js?v=283"></script>
 <script src="js/courtyard-planting.js?v=273"></script>
 </body>
 </html>
