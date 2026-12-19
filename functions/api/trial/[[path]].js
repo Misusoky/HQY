@@ -57,6 +57,27 @@ async function recordBilling(db,callId,{outcome,at,providerId,status,usage}){
   }else await insert.run(); // Unknown provider usage stays reserved, not counted as a verified bill.
 }
 const MAX_AFFORDABLE_BODY = Math.floor((LIMIT-OUTPUT_RATE)/INPUT_RATE)-HEADROOM;
+const EMERGENCY_END = Date.parse('2026-12-20T08:15:00+08:00');
+// Encrypted Pages binding contains concatenated, already-hashed existing pass IDs.
+// This switch never issues a new pass and expires automatically.
+let cachedEmergency;
+function emergencyPasses(env,now){
+  const packed=env.TRIAL_EMERGENCY_PASSES;
+  if(now>=EMERGENCY_END||typeof packed!=='string'||!packed||packed.length>4300)return null;
+  if(cachedEmergency?.packed===packed)return cachedEmergency.ids;
+  try {
+    const bytes=atob(packed);
+    if(!bytes.length||bytes.length%32||bytes.length>32*SLOTS)return null;
+    const ids=new Set();
+    for(let i=0;i<bytes.length;i+=32){
+      ids.add(Array.from(bytes.slice(i,i+32),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(''));
+    }
+    if(ids.size!==bytes.length/32)return null;
+    cachedEmergency={packed,ids};
+    return ids;
+  } catch { return null; }
+}
+const emergencyHeaders={'x-hqy-trial-accounting':'paused-existing-passes-v1'};
 const COOKIE = '__Host-hqy_trial';
 const enc = new TextEncoder();
 const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
@@ -98,7 +119,15 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=clock(), today=dayStart(now);
     const token=cookie(request), id=token ? await digest(token) : null;
+    const cachedPasses=emergencyPasses(env,now);
+    const paused=!!cachedPasses;
+    const emergencyActive=paused&&cachedPasses.has(id);
+    const pausedEntry=()=>inkUnavailable('暂缓领取新的试玩笔墨。已领过的玩家可以照常使用。');
+    const bill=async (...args)=>{ if(!paused)await recordBilling(db,...args); };
     if (action==='status' && request.method==='GET') {
+      if(paused)return json({available:true,active:emergencyActive,eligible:false,accountingPaused:true,
+        budget:null,remaining:null,ink:null,inkLimit:null,surveyAnswered:false,poolExhausted:false,
+        replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,emergencyHeaders);
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
       const ledger=await db.prepare('SELECT COUNT(*) AS passes FROM trial_passes').first();
@@ -115,6 +144,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
+      if(paused)return emergencyActive?json({active:true},200,emergencyHeaders):pausedEntry();
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       if (pass&&pass.expires_at>now) return json({active:true});
       if (now>=REFILL_END) return depleted(now);
@@ -129,6 +159,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
     }
     if (action==='survey') {
+      if(paused)return error('问卷暂时关闭，稍后可再填写。',503);
       if(!id)return noPass();
       const input=await read(request,12_000);
       const {stars,turn}=input?.body||{};
@@ -146,7 +177,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return inkUnavailable('本轮问卷奖励已结束。');
     }
     if (action!=='chat') return error('没有这个试玩入口',404);
-    if (!id) return noPass();
+    if (!id || (paused&&!emergencyActive)) return noPass();
     const input=await read(request);
     if(input?.unaffordable)return error('这次需要携带的剧情记录超过可用笔墨，未扣笔墨。可在设置里换用自己的 API 继续原档。',429);
     if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length ||
@@ -163,6 +194,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     // Reserve at peak price before the external request. Atomic checks cover parallel turns.
     const reserve=inputReserve+maxTokens*OUTPUT_RATE;
     const callId=crypto.randomUUID();
+    if (!paused) {
     // Check the active pass and both spending caps in the same atomic write.
     const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
@@ -177,6 +209,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         .bind(id,now,...balanceBindings(id,today)).first();
       if(!latest.active)return noPass();
       return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
+    }
     }
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
@@ -201,7 +234,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
             /cloudflare|workers\.dev/.test(redirected.hostname)?'cloudflare_host':'other_host';
         } catch {}
         phase='billing';
-        await recordBilling(db,callId,{outcome:'unresolved',at:sentAt,status});
+        await bill(callId,{outcome:'unresolved',at:sentAt,status});
         return json({message:'模型接口返回了跳转，试玩已停在此步。',upstreamStatus:res.status,destination},502);
       }
       if(!res.ok){
@@ -210,16 +243,17 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         const outcome=completedCost(body?.usage,sentAt)?'metered':
           [401,402,422,429].includes(status)&&body?.error?'not_admitted':'unresolved';
         phase='billing';
-        await recordBilling(db,callId,{outcome,at:sentAt,status,usage:body?.usage,providerId:body?.id});
+        await bill(callId,{outcome,at:sentAt,status,usage:body?.usage,providerId:body?.id});
         return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:status},502);
       }
       phase='response';
       result=await res.json();
-    } catch(e) { if(phase==='billing')throw e; await recordBilling(db,callId,{outcome:'unresolved',at:sentAt,status}); const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
+    } catch(e) { if(phase==='billing')throw e; await bill(callId,{outcome:'unresolved',at:sentAt,status}); const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
     finally { clearTimeout(timeout); }
     const u=result?.usage;
-    await recordBilling(db,callId,{outcome:'metered',at:sentAt,status,usage:u,providerId:result?.id});
+    await bill(callId,{outcome:'metered',at:sentAt,status,usage:u,providerId:result?.id});
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
+    if(paused)return json({choices:result.choices,usage:u,model:MODEL},200,emergencyHeaders);
     const measured=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
     return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }

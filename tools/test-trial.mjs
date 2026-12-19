@@ -470,3 +470,29 @@ test('verified provider baseline replaces only the historical shared total, not 
  assert.equal((await f.request('chat',{key,data})).status,429);
  assert.equal((await (await f.request('status',{key})).json()).poolExhausted,true);
 });
+
+test('temporary trial works without touching D1 for an existing pass and auto-expires',async()=>{
+ const f=fixture(),key=await f.claim();
+ const id=(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key.split('=')[1])));
+ const db=f.env.TRIAL_DB, before=f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c;
+ f.env.TRIAL_EMERGENCY_PASSES=Buffer.from(id).toString('base64');
+ f.env.TRIAL_DB={prepare(){assert.fail('paused calls must not access D1')}};
+ f.setTime('2026-12-19T18:00:00+08:00');
+ const s=await f.request('status',{key});assert.equal(s.status,200);
+ assert.equal((await s.json()).accountingPaused,true);
+ const anon=await (await f.request('status')).json();assert.equal(anon.active,false);assert.equal(anon.eligible,false);
+ assert.equal((await f.request('start',{key,data:{}})).status,200);
+ assert.equal((await f.request('start',{data:{}})).status,429);
+ const fake='__Host-hqy_trial='+'c'.repeat(64);
+ assert.equal((await f.request('chat',{key:fake,data})).status,429);
+ assert.equal((await f.request('chat',{key,from:'https://outside.invalid',data})).status,403);
+ assert.equal((await f.request('survey',{key,data:{}})).status,503);
+ const chat=await f.request('chat',{key,data});assert.equal(chat.status,200);assert.equal((await chat.json()).choices[0].message.content,'好');
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,before);
+ f.env.TRIAL_DB=db;
+ f.setTime('2026-12-20T08:15:00+08:00');
+ assert.equal((await (await f.request('status',{key})).json()).accountingPaused,undefined);
+ assert.equal((await f.request('chat',{key,data})).status,200);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,before+1);
+});

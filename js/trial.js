@@ -55,6 +55,7 @@ const Trial=(()=>{
   function copy() {
     if(!snapshot)return '正在读取笔墨…';
     if(!snapshot.available)return '暂时无法读取笔墨，请重试。';
+    if(snapshot.accountingPaused)return snapshot.active?'试玩免扣笔墨，原余额保持不变。':'暂缓领取新的试玩笔墨。';
     if(!snapshot.active){
       if(snapshot.poolExhausted)return '本轮共享笔墨已用完。';
       return snapshot.eligible?'从首页开新档或继续进度时，自动领取笔墨。':'本轮笔墨暂不可领取，可使用自己的接口。';
@@ -65,6 +66,7 @@ const Trial=(()=>{
   }
   function refillText(){
     if(!snapshot?.available)return '在这里查看剩余笔墨。';
+    if(snapshot.accountingPaused)return '笔墨余额和问卷稍后恢复。';
     if(snapshot.nextRefillAt)return '每天零点（北京时间）不足 1,000 时补足，已有更多则保留。';
     if(snapshot.replenishes&&!snapshot.poolExhausted)return '今天是本轮最后一次补充。';
     return '本轮不再补充笔墨。';
