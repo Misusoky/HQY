@@ -1,0 +1,10 @@
+button.panel-guide{
+  display:block;flex:none;position:relative;z-index:2;
+  margin:3px auto 5px;width:calc(100% - 28px);min-height:36px;
+  padding:6px 32px 6px 12px;border:1px solid #af874d70;border-radius:8px;
+  background:var(--grain),var(--paper);color:var(--ink);font:inherit;
+  font-size:14px;line-height:1.45;text-align:left;cursor:pointer;
+}
+.panel-guide::after{content:'×';position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:20px}
+:is(.mapview,.placeview)>.panel-guide{position:absolute;top:calc(var(--sat,0px) + 52px);left:14px}
+#fitting .panel-guide{grid-column:1;grid-row:2;align-self:start;pointer-events:auto}
