@@ -18,11 +18,39 @@ const cleanAnswer = value => typeof value==='string'?value.trim():'';
 const SLOTS = 100;
 // Limits are budget-derived, not a smaller independent cap on game requests.
 const INPUT_RATE = 2, OUTPUT_RATE = 8, HEADROOM = 8192;
-// DeepSeek Flash cached peak input is 0.04 CNY / million tokens, or 1 micro-yuan per 25 tokens.
-function completedCost(usage,totalInput,output){
-  const seen=usage.prompt_cache_hit_tokens??usage.prompt_tokens_details?.cached_tokens;
-  const cached=Number.isSafeInteger(seen)&&seen>=0&&seen<=totalInput?seen:0;
-  return Math.max(100,(totalInput-cached)*INPUT_RATE+Math.ceil(cached/25)+output*OUTPUT_RATE);
+// DeepSeek CN Flash list price: weekends and statutory holidays are off-peak.
+// This trial stops granting at New Year; keep the calendar explicit for carried passes.
+const PRICE_CALENDAR_END = Date.parse('2027-01-31T00:00:00+08:00');
+const CN_NEW_YEAR = new Set(['2027-01-01','2027-01-02','2027-01-03']);
+function isOffPeak(now){
+  if(now >= PRICE_CALENDAR_END)return false; // Conservative once the verified window ends.
+  const bj=new Date(now+BEIJING),day=bj.getUTCDay(),hour=bj.getUTCHours();
+  return day===0||day===6||CN_NEW_YEAR.has(bj.toISOString().slice(0,10))||
+    !((hour>=9&&hour<12)||(hour>=14&&hour<18));
+}
+function completedCost(usage,at){
+  const input=usage?.prompt_tokens,output=usage?.completion_tokens;
+  const seen=usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens;
+  const miss=usage?.prompt_cache_miss_tokens;
+  if(![input,output,seen].every(Number.isSafeInteger)||input<0||output<0||seen<0||seen>input||
+    (miss!=null&&(!Number.isSafeInteger(miss)||miss!==input-seen)))return null;
+  const uncached=input-seen,offPeak=isOffPeak(at);
+  // Nanoyuan records the exact published-rate product; existing quota units are microyuan.
+  const nano=(uncached*2000+seen*40+output*8000)/(offPeak?2:1);
+  if(!Number.isSafeInteger(nano))return null;
+  return {nano,micro:Math.ceil(nano/1000),cached:seen,uncached,output,band:offPeak?'off_peak':'peak'};
+}
+async function recordBilling(db,callId,{outcome,at,providerId,status,usage}){
+  const cost=outcome==='metered'?completedCost(usage,at):null;
+  const record=cost||outcome!=='metered'?outcome:'unresolved';
+  const insert=db.prepare(`INSERT INTO trial_call_billing
+    (call_id,outcome,provider_id,provider_status,at_ms,price_band,cached_input,uncached_input,output,cost_nano)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(callId,record,typeof providerId==='string'?providerId.slice(0,160):null,
+      status??null,at,cost?.band??null,cost?.cached??null,cost?.uncached??null,cost?.output??null,
+      cost?.nano??(record==='not_admitted'?0:null));
+  if(cost||record==='not_admitted'){
+    await db.batch([db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(cost?.micro??0,callId),insert]);
+  }else await insert.run(); // Unknown provider usage stays reserved, not counted as a verified bill.
 }
 const MAX_AFFORDABLE_BODY = Math.floor((LIMIT-OUTPUT_RATE)/INPUT_RATE)-HEADROOM;
 const COOKIE = '__Host-hqy_trial';
@@ -78,7 +106,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       return json({available:true,active,eligible:(!pass||!active)&&ledger.passes<SLOTS&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'cache-v2','x-hqy-trial-ledger':'rolling-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -148,7 +176,8 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     }
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
-    let result, phase='request';
+    let result, phase='request', status;
+    const sentAt=clock();
     const ctrl=new AbortController();
     const timeout=setTimeout(()=>ctrl.abort(),55_000);
     try {
@@ -157,6 +186,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify(payload)
       });
+      status=res.status;
       if (res.status>=300 && res.status<400) {
         const location=res.headers.get('location');
         let destination='unavailable';
@@ -166,17 +196,25 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
             /(^|\.)deepseek\.com$/.test(redirected.hostname)?'deepseek_host':
             /cloudflare|workers\.dev/.test(redirected.hostname)?'cloudflare_host':'other_host';
         } catch {}
+        phase='billing';
+        await recordBilling(db,callId,{outcome:'unresolved',at:sentAt,status});
         return json({message:'模型接口返回了跳转，试玩已停在此步。',upstreamStatus:res.status,destination},502);
       }
-      if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
+      if(!res.ok){
+        let body;try{body=await res.json()}catch{}
+        // A blocked safety prompt can be an HTTP 400 and still have a bill; don't infer free.
+        const outcome=completedCost(body?.usage,sentAt)?'metered':
+          [401,402,422,429].includes(status)&&body?.error?'not_admitted':'unresolved';
+        phase='billing';
+        await recordBilling(db,callId,{outcome,at:sentAt,status,usage:body?.usage,providerId:body?.id});
+        return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:status},502);
+      }
       phase='response';
       result=await res.json();
-    } catch(e) { const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
+    } catch(e) { if(phase==='billing')throw e; await recordBilling(db,callId,{outcome:'unresolved',at:sentAt,status}); const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
     finally { clearTimeout(timeout); }
-    const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
-    if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
-      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(completedCost(u,p,c),callId).run();
-    }
+    const u=result?.usage;
+    await recordBilling(db,callId,{outcome:'metered',at:sentAt,status,usage:u,providerId:result?.id});
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
     const measured=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
     return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});

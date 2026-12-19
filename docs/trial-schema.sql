@@ -21,3 +21,7 @@ CREATE TABLE IF NOT EXISTS trial_surveys (
 );
 
 -- Before deploying the trial Worker, also apply tools/trial-pool-totals.sql.
+-- Also apply tools/trial-call-billing.sql for provider usage evidence. It does
+-- not alter historical charges. Missing audit rows are historical or in-flight;
+-- an unresolved row is a hold, not provider-confirmed spending. Use DeepSeek
+-- export by the dedicated trial key and same time window to reconcile old totals.
