@@ -372,12 +372,6 @@
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
-/* 主屏幕版可能沿用进档时的网页底色。根页面与住处顶栏从一开始就用同一张纸。 */
-:root.ios-home{--chrome:var(--paper);--chrome-ink:var(--ink);color-scheme:var(--paper-scheme)}
-:root.ios-home,.ios-home body{background:var(--paper);transition-property:none}
-.ios-home #screen-start::after{
-  content:"";position:absolute;inset:0 0 auto;height:var(--sat);background:var(--paper);pointer-events:none;
-}
 /* 全局细滚动条：面板/对话/正文滚动区统一，去掉原生粗条 */
 *{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 ::-webkit-scrollbar{width:5px;height:5px}
@@ -1193,16 +1187,6 @@ button.tstat{border:0;background:transparent;padding:0;margin:0;text-align:cente
 #globalbar .tstat label{font-size:11px;letter-spacing:.04em;color:#d1c0ab;white-space:nowrap}
 #globalbar .tstat b{font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 #globalbar .tstat.rank b{font-size:11.5px;letter-spacing:.04em;color:rgba(245,239,227,.92)}
-.ios-home #globalbar,.ios-home #globalbar *{transition-property:none}
-.ios-home #globalbar{
-  --energy-full:var(--ink);--energy-mid:var(--gold);--energy-low:var(--cinnabar);
-  border-color:var(--line-gold);
-}
-.ios-home #globalbar .tstat label{color:var(--ink-soft)}
-.ios-home #globalbar .tstat.rank b{color:var(--ink)}
-.ios-home #globalbar :is(.gb-time,.gb-settings){border-color:var(--line)}
-.ios-home #globalbar .gb-settings:active{background:var(--paper-deep)}
-.ios-home #globalbar button:focus-visible{outline-color:var(--cinnabar)}
 /* 热区 */
 .hotspots{position:absolute;inset:0;z-index:4}
 .hotspots.sleeping{pointer-events:none}
@@ -2149,7 +2133,10 @@ html:has(#fitting[open]),body:has(#fitting[open]),#fitting{
   color-scheme:var(--paper-scheme);
   transition-property:none;
 }
-/* 主屏幕版保留弹窗下的纸色，避免系统取到住处底图。 */
+/* 主屏幕版让系统跟随实际页顶。只有外观遮住信息栏时，才把它的底色也换成纸色。 */
+:root.ios-home:has(#globalbar.on):not(:has(#fitting[open])){background:var(--chrome)}
+.ios-home,.ios-home body,.ios-home #globalbar{transition-property:none}
+.ios-home body:has(#fitting[open]) #globalbar{background:var(--paper);border-color:transparent}
 :root:not(.ios-home) body:has(#fitting[open]) #globalbar,
 body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none}
 #fitting .rm-card::before{content:none}

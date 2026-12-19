@@ -44,10 +44,7 @@ const UI={
     $('#tbSilver').textContent=p.silver??'—';
     $('#tbPoints').textContent=p.points??'—';
     const e=Math.round(state.energy??ENERGY_MAX);
-    const en=$('#tbEnergy');if(en){
-      en.textContent=e+'/'+ENERGY_MAX;
-      en.style.color=e>50?'var(--energy-full,#f5efe3)':(e>20?'var(--energy-mid,#e8c98d)':'var(--energy-low,#f2b8a8)');
-    }
+    const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
   },
   sheetRoomDisplay(kind){

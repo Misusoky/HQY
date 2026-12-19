@@ -58,7 +58,7 @@ try{
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
 
-// 只采集游戏实际渲染的像素。系统可能沿用打开外观前的底色，故进出都验。原生状态栏需真机验收。
+// 分别检查住处的深色信息栏和外观页的纸色。原生状态栏需真机验收。
 async function checkStatusEdge(page,sat,mode,home=false){
   const {width}=page.viewportSize();
   const png=await page.screenshot({clip:{x:0,y:0,width,height:sat+42},scale:'css'});
@@ -69,7 +69,7 @@ async function checkStatusEdge(page,sat,mode,home=false){
     const ctx=document.createElement('canvas').getContext('2d');
     ctx.canvas.width=image.width;
     ctx.canvas.height=image.height;
-    ctx.fillStyle=mode==='light'?'#f4eee4':'#201b18';
+    ctx.fillStyle=home?'#292521':mode==='light'?'#f4eee4':'#201b18';
     ctx.fillRect(0,0,1,1);
     const paper=ctx.getImageData(0,0,1,1).data;
     ctx.drawImage(image,0,0);
@@ -81,18 +81,19 @@ async function checkStatusEdge(page,sat,mode,home=false){
     }
     return null;
   },{src:'data:image/png;base64,'+png.toString('base64'),sat,mode,home});
-  assert.equal(mismatch,null,(home?'住处':'外观')+'的安全区与'+mode+'纸色一致');
+  assert.equal(mismatch,null,home?'住处信息栏保留原深色':'外观页的安全区与'+mode+'纸色一致');
 }
 
-async function checkHomeBar(page,sat,mode){
-  const paper=mode==='light'?'#f4eee4':'#201b18';
-  await page.waitForFunction(color=>document.querySelector('meta[name=theme-color]').content.toLowerCase()===color,paper);
-  assert.ok(await page.evaluate(paper=>{
-    const sample=document.createElement('div');
-    sample.style.color=paper;
-    return ['html','body','#globalbar'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===sample.style.color);
-  },paper),'主屏幕版在打开外观前就使用纸色');
-  await checkStatusEdge(page,sat,mode,true);
+async function checkHomeBar(page,sat){
+  await page.waitForFunction(()=>document.querySelector('meta[name=theme-color]').content==='#292521');
+  assert.ok(await page.evaluate(()=>{
+    const style=s=>getComputedStyle(document.querySelector(s));
+    return ['html','body','#globalbar'].every(s=>style(s).backgroundColor==='rgb(41, 37, 33)')&&
+      style('#globalbar .gb-time').color==='rgb(251, 241, 223)'&&
+      style('#globalbar .tstat label').color==='rgb(209, 192, 171)'&&
+      style('#globalbar .gb-settings').borderLeftColor==='rgb(94, 81, 68)';
+  }),'信息栏保留深色底、浅色文字和原分隔线');
+  await checkStatusEdge(page,sat,null,true);
 }
 
 async function checkTop(page){
@@ -114,7 +115,7 @@ async function checkTop(page){
       UI.show('#screen-main');UI.updateHomebar();
     },sat);
     await page.waitForSelector('#globalbar .gb-time:visible');
-    if(entry==='standalone')await checkHomeBar(page,sat,'light');
+    if(entry==='standalone')await checkHomeBar(page,sat);
     else assert.equal(await page.locator('#globalbar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(41, 37, 33)','浏览器保留原顶栏');
     assert.ok(await page.evaluate(()=>{
       document.querySelector('#hsDressing').click();
@@ -132,6 +133,7 @@ async function checkTop(page){
         norm.style.color=document.querySelector('meta[name=theme-color]').content;
         const title=document.querySelector('#fitTitle').getBoundingClientRect();
         return getComputedStyle(document.documentElement).colorScheme===mode&&
+          (!navigator.standalone||getComputedStyle(document.querySelector('#globalbar')).backgroundColor===norm.style.color)&&
           ['html','body','#fitting','#fitting .rm-card'].every(s=>getComputedStyle(document.querySelector(s)).backgroundColor===norm.style.color)&&
           title.top>=sat&&Math.abs(title.left+title.right-innerWidth)<2&&
           getComputedStyle(document.querySelector('#globalbar .gb-time')).visibility==='hidden';
@@ -151,9 +153,9 @@ async function checkTop(page){
     await page.waitForSelector('#globalbar .gb-time:visible');
     if(entry==='standalone'){
       await page.emulateMedia({colorScheme:'dark'});
-      await checkHomeBar(page,sat,'dark');
+      await checkHomeBar(page,sat);
       await page.evaluate(()=>saveSettings({...loadSettings(),theme:'light'}));
-      await checkHomeBar(page,sat,'light');
+      await checkHomeBar(page,sat);
     }else await page.waitForFunction(initial=>document.querySelector('meta[name=theme-color]').content===initial,initial);
   }
 }

@@ -8,16 +8,20 @@ const Fitting=(()=>{
   const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  // 主屏幕版从封面到离开梳妆都用当前纸色，避免关闭外观时又切回启动色。
+  // iPhone 主屏幕版的系统栏跟随当前可见的页顶，游戏信息栏本身保留原配色。
   const theme=document.querySelector('meta[name="theme-color"]'),defaultColor=theme.content;
   const root=document.documentElement,iosHome=root.classList.contains('ios-home');
+  const gameBar=document.getElementById('globalbar');
   function syncTop(){
-    const color=iosHome||panel.open?getComputedStyle(root).getPropertyValue('--paper').trim():defaultColor;
+    const token=panel.open?'--paper':iosHome&&gameBar.classList.contains('on')?'--chrome':null;
+    const color=token?getComputedStyle(root).getPropertyValue(token).trim():defaultColor;
     if(theme.content!==color)theme.content=color;
   }
   if(iosHome){
     syncTop();
-    new MutationObserver(syncTop).observe(root,{attributes:true,attributeFilter:['data-theme']});
+    const watcher=new MutationObserver(syncTop);
+    watcher.observe(root,{attributes:true,attributeFilter:['data-theme']});
+    watcher.observe(gameBar,{attributes:true,attributeFilter:['class']});
   }
   panel.addEventListener('close',syncTop);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',syncTop);
