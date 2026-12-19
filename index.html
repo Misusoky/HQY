@@ -17,6 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=284">
+<link rel="stylesheet" href="css/panel-guides.css?v=287">
 <link rel="stylesheet" href="css/fit-seams.css?v=286">
 <link rel="stylesheet" href="css/poetry-meet.css?v=238">
 <link rel="stylesheet" href="css/studio-practice.css?v=181">
@@ -348,16 +349,6 @@
     <div class="rm-ops"><button class="btn btn-primary" onclick="Game.closePromotion()">谢恩</button></div>
   </div>
 </div>
-<!-- 新手引导：只放行当前高亮按钮，像翻页一样依次认识界面 -->
-<div class="guide-spotlight" id="guideSpot" aria-hidden="true"></div>
-<div class="guide-tip" id="guideTip" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
-  <div class="guide-kicker" id="guideKicker">宫斗系统</div>
-  <div class="guide-title" id="guideTitle">初入宫门</div>
-  <div class="guide-text" id="guideText"></div>
-  <button class="guide-skip" id="guideSkip" type="button" onclick="Game.tutorialSkip()">跳过教学</button>
-  <button class="guide-next" id="guideNext" type="button" onclick="Game.tutorialNext()">继续</button>
-  <div class="guide-count num" id="guideCount"></div>
-</div>
 <!-- 事件弹窗：剧情触发先简报"发生了什么事"，确认后再进对话界面应对 -->
 <div class="restmodal duty-intro" id="dutyIntro" aria-hidden="true">
   <div class="rm-card"><div class="rm-body">你把殿中众人叫至身前，众人依次站定，等你吩咐。</div></div>
@@ -586,10 +577,10 @@ if (navigator.standalone === true ||
 <script src="js/storage.js?v=283"></script>
 <script src="js/sfx.js?v=215"></script>
 <script src="js/model.js?v=283"></script>
-<script src="js/ui.js?v=283"></script>
+<script src="js/ui.js?v=287"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
-<script src="js/room-pan.js?v=284"></script>
+<script src="js/room-pan.js?v=287"></script>
 <script src="js/pill-press.js?v=93"></script>
 <script src="js/go-puzzle.js?v=93"></script>
 <script src="js/cook-catch.js?v=94"></script>
@@ -602,6 +593,7 @@ if (navigator.standalone === true ||
 <script src="js/fit-pose.js?v=283"></script>
 <script src="js/fit-seams.js?v=283"></script>
 <script src="js/fitting.js?v=286"></script>
-<script src="js/game.js?v=283"></script>
+<script src="js/game.js?v=287"></script>
+<script src="js/panel-guides.js?v=287"></script>
 </body>
 </html>

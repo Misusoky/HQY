@@ -665,7 +665,7 @@ const UI={
     const supply=(state.schemes||[]).find(x=>x&&x.id===p.id&&x.supply&&x.clueAt<=now);
     const destiny=p.id===DESTINY_PLOT_ID;
     const bucket=plotBucketOf(p,now);
-    if(supply)return back+`<div class="sec"><div class="nd-nm">${esc(p.title)}</div>
+    if(supply)return back+`<div class="sec" data-guide-page="${supply.done?'已结案':'份例案'}"><div class="nd-nm">${esc(p.title)}</div>
       <div class="nd-rk">${supply.done?'已结案':esc(when)}</div></div>`+this.supplyActionRows(supply,p);
     const item=destiny?'':(state.inventory||[]).find(it=>it&&Number(it.count)>0&&String(p.next||'').includes(String(it.name||'')));
     const cost=focusEnergyCost('宫务');
@@ -2089,18 +2089,18 @@ const UI={
   },
   sheetOfficeAudit(key){
     const office=state.palaceOffice;
-    if(!office||office.suspended)return `<div class="sec"><div class="sec-cap">份例核查权</div>
+    if(!office||office.suspended)return `<div class="sec" data-guide-page="未掌核查"><div class="sec-cap">份例核查权</div>
       <p class="sheet-note">${office?'核查权暂扣，须先处理份例案。':'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
     const audit=state.officeAudit,now=xunSerial(state.time);
     const open=phase==='FOCUS_SELECT'&&!disguiseActive(state);
     if(audit?.status==='waiting'){
       const ready=now>=audit.due;
-      return `<div class="sec"><div class="sec-cap">${esc(OFFICE_AUDITS[audit.key]?.title||'份例复核')}</div>
+      return `<div class="sec" data-guide-page="等回话"><div class="sec-cap">${esc(OFFICE_AUDITS[audit.key]?.title||'份例复核')}</div>
         <p class="sheet-note">${esc(audit.result)}</p>
         <div class="itemrow"><span>经手人回话</span><span class="cnt">${ready?'已可听取':esc(serialTimeText(audit.due))}</span></div>
         <div class="setbtns"><button class="btn btn-primary" onclick="Game.auditAllowance('review')" ${ready&&open?'':'disabled'}>听经手人回话</button></div></div>`;
     }
-    if(audit?.month===allowanceMonthKey())return `<div class="sec"><div class="sec-cap">本月已核查</div>
+    if(audit?.month===allowanceMonthKey())return `<div class="sec" data-guide-page="本月已核查"><div class="sec-cap">本月已核查</div>
       <p class="sheet-note">${esc(audit.result)}</p><div class="itemrow"><span>本次实绩</span><span class="cnt">功绩 +1</span></div></div>`;
     if(!Object.hasOwn(OFFICE_AUDITS,key)){
       return `<div class="sec"><div class="sec-cap">本月可复核一笔</div>${Object.entries(OFFICE_AUDITS).map(([id,issue])=>
@@ -2108,7 +2108,7 @@ const UI={
     }
     const issue=OFFICE_AUDITS[key];
     return `<button class="backbtn" onclick="UI.renderSheet('核查宫务')">◀ 返回可核查账目</button>
-      <div class="sec"><div class="sec-cap">${issue.title}</div><p class="sheet-note">${issue.issue}</p></div>
+      <div class="sec" data-guide-page="复核"><div class="sec-cap">${issue.title}</div><p class="sheet-note">${issue.issue}</p></div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.auditAllowance('correct','${key}')" ${!open||state.energy<OFFICE_AUDIT_COST?'disabled':''}>照册纠正 · ${OFFICE_AUDIT_COST} 精力</button>
         <button class="btn btn-line" onclick="Game.auditAllowance('ask','${key}')" ${!open||state.energy<OFFICE_AUDIT_ASK_COST?'disabled':''}>先问经手人 · ${OFFICE_AUDIT_ASK_COST} 精力</button></div>
       <div class="sheet-note">照册纠正可当场结清。问经手人，下旬听回话。</div>`;

@@ -1,0 +1,680 @@
+// 键只取打开的页面（不是入口、人物或存档）。新增玩法在这里写「在哪儿用、怎么做、结果是什么」，
+// 只读页用 skip 写明理由，同一操作的筛选项用 shared 沿用父页。同步扩展 test-intrigue-tutorial.mjs。
+const PanelGuides=(()=>{
+  const skip=reason=>({skip:reason});
+  const shared=reason=>({...skip(reason),shared:true});
+  // 一步只介绍一个控件。@ 后面是按钮或折叠栏的可见开头，也可用局限在当前面板内的选择器。
+  const tip=(target,title,text)=>({target,title,text});
+  const manualTip=(...args)=>({...tip(...args),manualOnly:true});
+  const grade=title=>typeof courtThreshold==='function'?courtThreshold(title):title;
+  const pages={
+    'screen-main':[
+      tip('#hsAllowance','先领这个月的份例','点这里领月俸、手作材料和食材，每月能领一次，不花精力。领完这个月的份例，按钮就会收起来。'),
+      tip('[data-tab="宫务"]','这一旬先做什么？','每旬能办多少事，要看顶栏还剩多少精力。没想好从哪儿开始，就来「宫务」看看谁在等你回话。'),
+      tip('#hsOut','出门结识宫里的人','想找人说话，点「出门」去看宫城图。比如去「六宫」登门，聊熟了可以打听对方的喜好，也有机会拜她为师。'),
+      tip('#hsScroll','接着走入宫时选的路','左右滑动屋子就能找到「绘卷」。来这里看主线还缺什么，平日里把条件凑齐，再回来亲自演这一章。'),
+      tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
+    ],
+    mapview:[
+      tip('@六宫','想认识妃嫔，从这里去','宫里的人和事分散在各处，点地名就能过去。想结交妃嫔，先点「六宫」，再选「往各宫拜访」看名单。'),
+      tip('@御花园','想随便走走','去「御花园」点「闲逛」会花 10 点精力，有机会碰见皇帝或熟人，也可能谁都没遇上。'),
+      tip('@藏书阁','想学一门才艺','到「藏书阁」点「寻书借阅」，可以找一本谱册来学。逛完按「返回」换地方，在图上再按一次就回住处。')
+    ],
+    cityview:[
+      tip('@东市','这趟出宫能逛几处？','可以多逛几处。比如先去「东市」点「逛铺子」，买完按「返回宫外地图」还能去西市，途中不用再交钱。'),
+      tip('@回宫','想办的事都办完了吗？','点「回宫」就结束这一趟，没拿到腰牌的话，下次出来还得再花银两。')
+    ],
+    六宫:visitHelp,
+    拜访太医:visitHelp,
+    宫务:tip('.sheet-snav button.on','宫里的事从哪儿办起？','有人托你办事，或是你答应了别人什么，都可以在「行事」里接着办。想请人来做客就选「邀请」，想管宴席或查账就看「宫权」。'),
+    待办详情:[
+      follow('@立为正在办理','先接下这件事','点「立为正在办理」，这件事就会移到「正在办」。接着看「下一步」写了什么，才知道接下来该找谁。'),
+      tip(['@前往办理','@选物提交','@听回话','@主动问问','@等回音','.nd-nm'],'接下来轮到谁？','轮到你就点「前往办理」，要交东西就点「选物提交」。若要等别人办，到了约定的日子再来听回话，写明会在「本旬新鲜事」回报的就等消息。')
+    ],
+    提交待办物品:tip(['#pendingItemChoice', '.sheet-snav button.on'],'交什么才算办妥？','照上面的要求从左栏找一件合适的东西，点选后再点「提交这一件」。进了对话要说清交给谁、请她做什么，对方收下才扣一件和相应的精力。'),
+    剧情详情:tip(['@去办', '.sheet-note'],'怎样才算办成？','先看期限和「下一步」，再看怎样才算办成。比如要找人作证，点「去办」后得问出她亲眼见了什么。只打过招呼就回来，事情可能还在账上，过了期限也可能吃亏。'),
+    暗流重案:tip(['@请太医稳住病势', '.sheet-note'],'先治病还是先追查？','先看最迟哪一旬要处置。已经发病时可以先「请太医稳住病势」，免得气血再掉。想追究是谁做的，还得趁期限没到按案里的线索逐项取证，稳住病势不会补回已损的气血。'),
+    内务府案卷:tip(['@份例账上的栽赃', '.sheet-note'],'查的是哪件事？','这里查的是有人冒用你名义领东西的案子。点「份例账上的栽赃」就能看证据和对证日期。若只是自己少领了一份材料，回内务府点「查本月份例」去补领。'),
+    份例簿:tip(['@领取本月份例', '@核对短发', '.sec-cap'],'这月的份例领齐了吗？','每月的银两和材料只领一回，没领过就点「领取本月份例」。领完发现少发，赶在截止日前花 5 点精力「核对短发」，能补回少的那一份，禁足时只能查，过期就领不到了。'),
+    核查宫务:tip('@绢料发放','这月查哪一笔？','每月只能复核一笔账，办结得 1 点功绩，可以用来晋位。比如点「绢料发放」看看两匹绢发到了哪儿，点开看不花精力。'),
+    位份:tip(['@争取晋位', '.sec-cap'],'怎样才有资格晋位？','「晋级条件」满足一项即可呈报。有空位、窗口开了再点「争取晋位」。册命时御赐的赏银直接入账，首饰和衣料收进行囊。'),
+    位份表:skip('按品级列出位份及名额，无操作'),
+    状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
+    大事记:skip('按时间列出已发生的事，日期和内容可直接阅读'),
+    命途:tip(['.destiny-req', '.sec-cap'],'怎么往下一阶走？','入宫时选的路决定了你的主线。这里能看这一阶还缺什么，先在平日里把条件凑齐，再回「绘卷」点「查看主线进度」去演这一章。日子过得再久，没演完也不会自己过章。'),
+    fanScrollDialog:tip('#fanOpenChapters','选了命途，故事怎么往下走？','你在梦里选的命途就是这局的主线。点「查看主线进度」找眼下这一章，平日里结交谁、办成了什么事，都会影响你能不能开章。'),
+    chatview:chatHelp,
+    物品:tip(['.sheet-spane button', '.sheet-snav button.on'],'怎么把东西递出去？','点一件东西带回对话，再写明是给人看、请她转交，还是送给她。比如写「把这盘点心送给你尝尝」，点「发送」才会递出去。只给她看或被她推回来，东西还留在行囊里。'),
+    献艺:tip(['.npcrow', '.sheet-note'],'送上一曲','选一首练过的曲子或舞段，也可以用已入门的才艺即席表演。回到对话点「发送」才会献艺，花 15 点精力。选错了就点输入框里的动作撤掉。'),
+    对弈:tip(['@空手对弈', '.npcrow', '.sheet-note'],'怎样选棋谱？','学过棋才能邀人对弈。比较胜算，点一份棋谱或「空手对弈」，回到对话点「发送」应局，花 15 点精力。熟练的棋谱能帮你提高胜算，仍有可能输。'),
+    问诊:tip(['@凭所学搭脉', '.npcrow', '.sheet-note'],'谁替谁诊脉？','这里是你替对方诊脉。医术入门后，点一份医案，或选「凭所学搭脉」，回到对话点「发送」就会花 15 点精力诊看。自己不舒服要去太医院。'),
+    节宴献艺:tip(['.itemrow', '.sheet-note'],'选哪一门上场？','还在席上时，点一门已经入门的才艺或练好的曲目就会上场，花 15 点精力，一场宴只能献一次。挑拿手的更稳，表现好能得赏，失手也会惹来议论。'),
+    宫谱:tip('.sheet-snav button.on','想了解一个人？','想了解一个人再去见她，可以先在这里翻她的档案。找自己身边当差的人，点左边写着你住处名字的那一栏。'),
+    NPC详情:tip(['@近来', '.npc-section summary'],'怎么找个话头？','想和这个人打交道，可以展开「近来」找个话头。好感到 20 后，在概况里能看到对方会什么才艺，碰到你还没入门的，也许能向她求师。'),
+    宫人详情:tip(['@差事', '.npc-section summary'],'哪些人可以托付？','好感是她对你亲不亲，忠诚才关系到她会不会离心。打算把事交给她，可以先看所长和忠诚，再展开「差事」选岗位。'),
+    完整记录:skip('人物逐旬见闻，来源和时间已有标记'),
+    差事安排:tip(['.duty-section summary', 'summary'],'怎么派差？','把合适的宫人派到岗位上，她就能替你做事。比如想让人代做菜，展开膳食的差事，点一位宫人看清分工，再点同一人确认。名额满了，要先卸下原来的人。'),
+    亲眷详情:tip(['@托人打听', '.sec button', '.nd-nm'],'怎么联系上家里？','想和家里联系，先看这位亲眷能不能通家书。若还不知道怎么联系，点「托人打听」，下一旬回来听消息，找到门路后再写信。'),
+    家中来信:skip('来信原文与返回按钮，需办理的家事另列'),
+    回府家事:tip(['button.itemrow', '.sec-cap'],'有事当面商量','回府时可以当面过问家事。先看家里有没有等你答复的事，再点对应的人或事，已经办过的可以在下面翻看。'),
+    familyCompose:tip('textarea','怎么把信递到家里？','写好正文后选递信方式。按章递信要等到下旬，已有私递门路也能托人带信。想请家里捎银子，记得在「家中请托」里选「请家中捎银」，再点「递出」，等家里回话。'),
+    布局:tip('.sheet-snav button.on','怎样抓住把柄？','想弄清谁在背后动了手脚，可以安插眼线探听消息。收到风声后去「情报」追查，拿到能让对方松口的证据，再到「把柄」里选你要她做什么。'),
+    情报详情:tip(['@去查', '.sheet-note'],'传闻怎么查实？','看清这条消息是谁传的，点「去查」找知情人。进了对话可以点「填入问法」，再点「发送」追问。比如听说有人换了席签，就问她亲眼看见谁动过，只有传闻还不能当把柄。'),
+    把柄详情:tip(['@自己定', '@布局', '.sec-cap'],'想让对方答应什么？','先选「这场要办成什么」，也可以选「自己定」写下要求，再点「布局」。开场后目标就定了，你还得在对话里亲自亮出凭据、说出条件。证据越足，越有可能让她松口。'),
+    伪造把柄:tip(['select', '@伪造', '.sec button'],'伪造有什么风险？','选好对象，挑一份慧心够用的样式，再点「伪造」。每旬只能做一件，扣掉所列精力后收进「把柄」。成色高也可能被识破，真正拿给对方看时才有败露的风险。'),
+    才艺修习:tip(['@琴', '.skillcell'],'练才艺有什么用？','会一门才艺，平日能拿来交朋友，赴宴时也能献艺。比如点「琴」，已经入门就能选练法，写着「求艺」就先去找谱或拜师。骑射和烹饪要分别去马球场和小厨房练。'),
+    才艺详情:skip('只列修为、功课与作品，练习入口已在状态和修习页说明'),
+    修习练法:[
+      tip('@独自苦练','没有谱，也没人教？','点「独自苦练」就能练一次，通常花 15 点精力。同一门练三次能做完一份功课，比如练琴会得到可以献艺的曲目。'),
+      tip('@临帖／读谱','想练得快一点','有这门的谱册可以选「临帖／读谱」。也可以请交情够、技艺又比你高的人陪练，她婉拒就按独练算。')
+    ],
+    求艺:[
+      tip('@往藏书阁寻书','先找本书自己学','点这里找这门才艺的书，借到后花 10 点精力「研读」入门。'),
+      tip(['.npcrow','.sec:last-child .sec-cap'],'想请人教你？','等好感到 20、她的这门才艺高于 50，去「宫谱」点开她的档案，花 20 点精力「求师」。她可能会先考你，答应教才有机会学会。')
+    ],
+    藏书阁:[
+      tip('[onclick="Game.libSearch()"]','每旬找一次新书','花 5 点精力「翻阅书目」，看看这次找到了什么书。'),
+      tip('details summary','展开想学的才艺','挑一本点「借阅」，一次只能借一册，旬末归还。常用的书可以花银两和精力抄下来，孤本只能留在阁里研读。'),
+      tip(['@研读','@借阅','details summary'],'借回去怎么用？','没入门就花 10 点精力「研读」，每旬只能读一本。已经会了，就趁这旬还没过，回住处点「才艺修习」，选同一门再点「临帖／读谱」。')
+    ],
+    墨妙斋:tip(['.studio-tab', '.workbench-tabs button'],'字画做好了能放哪儿？','这里做的字画会收进「行囊」的「作品」里，可以送人，也能摆在住处。学过书法或画艺，就能选相应的一项动笔。'),
+    传膳:tip(['.mealrow', '.sec button'],'精力不够了怎么办？','这旬还有事没办完，精力却快用完了，可以花银两传膳。对照菜名旁的花费和能补回的精力，点菜就会付钱吃下。每旬最多三次，精力满了就吃不下了。'),
+    手作:[
+      tip('.workbench-tabs button.on','材料能做什么？','领过月份例后，就能把材料做成礼物或自己用的东西。先选上面的一类，比如「绣作」。'),
+      tip('.workbench-material','放多少料？','同一类的料最多选四种，每种用一份。选好以后，往下挑这次想花多少精力。'),
+      tip('#craftGo','怎样开做？','灵感可以留空。材料、精力都够了再点「开做」，做成后才扣料和精力。')
+    ],
+    手作结果:skip('成品页已写明品质、用途与入囊结果'),
+    小厨房:tip(['.sheet-snav button.on', '.workbench-tabs button.on', '.craftchip'],'先备好食材','做好的菜会放进「行囊」的「食品」里，可以自己吃，也能送人。食材从每月的份例里领，不够可以点顶栏「银两」采买。'),
+    小厨房结果:skip('成菜页直接展示品质、效果和入囊结果'),
+    行囊:tip('.sheet-snav button.on','领到的东西放在哪？','领回来的材料、做好的东西和别人送的礼都收在这里。按左边的分类找，点物品看用途。想当面送人，要在对话里点「互动」，再选「物品」。'),
+    物品详情:tip(['@吃用', '.sec button', '.sec-cap'],'手里的东西怎么用？','往下滑能看到这件东西现在能做什么。比如吃食可以在精力没满时吃，补多少看「吃用」一栏。想把摆在住处的作品拿去典当，要先把陈设收起来。'),
+    陈设住处:tip(['@陈设','button.itemrow','@收起'],'给住处添点摆设','点一种陈设，再点标着「陈设」的作品就能摆上，想换下来就点「收起」。来客要是谈起这件作品，顺着话题聊一聊，有机会多得一次好感，每旬最多一次。'),
+    择人:tip(['.npcrow', '.sec button'],'想在御花园遇见谁？','点名字用掉邂逅笺，下次去「御花园」闲逛就能遇到这个人。已经选过人又改选，上次的约定会作废。'),
+    迷香:tip(['.npcrow', '.sec button'],'先看成算','点你想接近的人之前，先看她的位份和成功的机会。位份越高越难得手，用了迷魂香还有可能被发觉。'),
+    密用:tip(['.npcrow', '.sec button'],'先看清适用的人','看清这件东西能用在谁身上，再点人名。每件秘方制品的效用和限制都不同，拿不准时先回行囊读它的用法。'),
+    赠结:skip('已在选人前写明同心结的即时效果与消耗'),
+    商城:tip(['button.itemrow', '.sec button'],'积分能买什么？','做任务攒下的积分可以在这里买道具。点商品先读用法，有的随身带着就有效，有的要去指定的地方才能用。'),
+    商品详情:tip(['@购买', '.sec button'],'购买后怎么用？','点「购买」会扣掉标出的积分，把道具收进行囊。想马上用的，买完看有没有「现在就用」，这类即效道具每旬只能用一件。'),
+    采买:tip(['button.itemrow', '.sec button'],'缺了材料去哪儿买？','不用出宫也能托人添置东西。比如想做菜却少了食材，就在本月的货单里找食材，点名字看价钱和余量，买下后会收进行囊。'),
+    采买详情:skip('价格、库存及购入按钮已列明，缺钱和售罄各有提示'),
+    出宫:tip(['@打点出宫', '.sec button', '.sheet-note'],'没有腰牌能出去吗？','没腰牌也能出宫，点「打点出宫」花 15 两就能在京城逛一趟。皇帝对你的宠爱超过 50 后，可以去养心殿「求出宫腰牌」，求到后凭腰牌进出就不用花钱了。禁足或有孕时不能出宫。'),
+    东市:tip('.city-stall-entry','先选一家铺子','想买糕饼就进糕饼铺，若是打算回宫种木芙蓉，可以去种子铺买种。逛完一家，返回东市还能再选别家。'),
+    西市:tip('.city-stall-entry','先选一家铺子','想买吃食就进茶饮与酥点铺，想把荸荠带回庭院种，就去种子铺。逛完一家，返回西市还能再选别家。'),
+    铺子:tip('.market-row','点货品就会买下','点中货品就会按旁边的价钱扣银两，不耗精力。想看看别家卖什么，按上方的返回就能回到铺子列表。'),
+    黑市:tip(['button.itemrow', '.sec button'],'隐藏方的料去哪里找？','手作里发现了隐藏方却缺特别的材料，可以对着方子来这里找。看清每份的价钱再点，买完回住处，在「手作」里展开「隐藏方」制作。'),
+    种植:tip(['@传话领种', '@选种', '@照料', '@采收'],'怎么种活第一畦？','还没有种子就点「传话领种」，挑一种请领，下旬送到。找块空畦点「选种」再种下，每旬花 10 点精力「照料」一次。漏一旬会退一格，低于零就枯了，长成后点「采收」收两份。'),
+    太医院:tip(['@请脉看诊', '.hospital-action'],'怎样养回气血？','气血不足，下一旬醒来能用的精力也会变少。先免费「请脉看诊」，需要调养就照着药钱点「领药调养」，每旬只能领一次。有复诊的，记得在约好的日子回来。'),
+    翻阅妃嫔脉案:skip('已付费后的气血清单，不能在此问诊'),
+    个人脉案:skip('往次诊疗记录，无办理操作'),
+    药房错旬簿:tip(['@交回更正条', '.sec button', '.sheet-note'],'怎么查明错在何处？','从下面选一种你付得起精力的查法，看清是当旬还是下旬有回音。等凭据到了，再来点「交回更正条」，院判收下后给你 6 两赏银。'),
+    司衣坊:tip(['@制衣', '.workbench-tabs button', '.craftchip'],'怎样做出新衣？','选一匹衣料，按想做的衣服挑风格，再点「制衣」。颜色和风格都对得上新衣式，才会用掉这匹料和 20 两银子，下旬在「本旬新鲜事」里收衣服。'),
+    马球场:tip(['@下场学骑射', '@场边观赛'],'骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力「下场学骑射」。每练满 20 点骑射，气血根基就多 1 点。只想听场边闲话就选「场边观赛」。'),
+    子女:tip(['.npcrow:not(:disabled)[onclick*="bond"]','@陪伴'],'孩子还小，能做什么？','在孩子的名字下方点「陪伴」，花 10 点精力就能增加孩子对你的依赖，最多到 100。等孩子满三岁，就可以点「启蒙读书」了。'),
+    子女详情:tip(['@陪伴', '.sec button'],'孩子几岁能上课？','点「陪伴」花 10 点精力增进感情。孩子三岁能启蒙，四岁能习礼，五岁能健体，每次上课花 20 点精力。想让一门功课进步得更快，可以点「择师」。'),
+    择师:tip(['button.itemrow', '.sec button', '.sheet-note'],'怎么选师傅？','选一位教得了孩子这门课的师傅，付一次束脩，往后上对应的课就有额外进益。比如想让三岁的孩子多长学识，可以请老翰林，再回去点「启蒙读书」。'),
+    设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、外观或时间流速就选「通用」。拜访和绘卷里的对话需要你自己的模型接口，可以在「API设置」里填。'),
+    编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
+    查看暗流账:skip('内测只读记录，自带剧透提示'),
+    fitting:tip(['@确认换装', '.fit-rack nav button'],'试穿后怎样保存？','想看还有哪些样式，可以左右滑动下面的列表。搭配满意后点「确认换装」一起保存，点「返回」会放弃这次没确认的改动。'),
+    butterflyDialog:tip(['@查玩家手册', '#butterflyManual summary'],'想知道按钮在哪儿？','不知道一个按钮在哪儿，可以展开「查玩家手册」按主题找，查手册不用积分，也不用配接口。'),
+    restModal:tip(['@休息，进入下一旬', '.btn-primary'],'歇下会发生什么？','点「休息，进入下一旬」会结算这一旬，醒来按气血恢复精力。若有今天到期的事还没办，点「再撑一撑」回去，在「宫务」的「行事」里找它。'),
+    shiftModal:tip(['textarea', '.rm-ops button'],'怎么用这道符？','挑一个预设或写下希望皇帝今后怎样待人，确认用符后，新设定会影响往后的相处。还没想好可以点「收符」先退出。'),
+    poetryMeet:tip(['textarea', 'input', '@接令'],'轮到你怎么接？','找出这一轮的令字，在下面写一句带这个字的古诗，点「接令」。想先听别人接，可以点「不开口」。一场有三次出声机会，离席后这场就不能再进了。')
+  };
+  function visitHelp(root){
+    const available=[...root.querySelectorAll('[onclick^="Game.visitNpc("]:enabled')];
+    const row=available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
+    if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','这里只列相识的人，同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
+    const name=row.querySelector('.nr-name').textContent;
+    const cost=focusEnergyCost('社交拜访');
+    const setup=!routedModelReady('story');
+    return [
+      setup&&tip('.sheet-close','先有可用的模型接口',typeof Trial==='undefined'?'拜访需要模型回应。回顶栏「设置 → API设置」展开「管理常用接口」，填好再来。':'拜访需要模型回应。可以用试玩笔墨，也可以在「设置 → API设置」接自己的接口。'),
+      tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
+    ];
+  }
+  function chapterHelp(root){
+    const row=root.querySelector('[data-chapter][aria-current="step"]');
+    if(!row)return tip(['[data-chapter]','#fanScrollDestiny'],'想重温以前的故事？','点标着「回看」的章节就能读到当时的对白。旧档若只留下过章进度，会写着「无对白」。');
+    if(!row.textContent.includes('查看条件'))return tip(row,'条件够了，接下来做什么？','先读下方的「本章要事」，点「可游玩」或「继续」进对话。需要先在「设置」里配好模型，中途离开也能回来接着聊。');
+    const n=Number(row.dataset.chapter);
+    if(n>2)return tip(row,'下一章还差什么？','点「查看条件」看还差哪几件事，回「命途总览」对照这一阶的进度。等条件满足，再回来点「可游玩」开章。');
+    const who=n===1?'位份不高于'+grade('贵人'):'位份不低于'+grade('嫔');
+    return [
+      tip(row,'这一章怎么开？','点「查看条件」能看到还差什么。找一位'+who+'的妃嫔，只要她还能出场，对你的好感也到了 30，这一行就会变成「可游玩」。'),
+      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点「往各宫拜访」。'),
+      tip('.sheet-close','拜访名单里没有她呢？','收起绘卷，去「宫务」的「行事」，在「自己安排一件」里写“我想登门给某某请安”，换成她的名字再点「安排下去」。能不能见到还得看她的回应。')
+    ];
+  }
+  function authorityHelp(root){
+    const mode=auditAuthority();
+    const held=(feastJob()?.host||feastHolder())===FEAST_ME;
+    const feast=held?'往后的节宴由你经办。开宴时点「安排本场排席」就能自己挑主事，也可以交由尚仪局另派。':
+      '节宴时若有「查看排席委托」，点进去接差事，位份低也能挑人排席。谁办得好谁领功。若你已到'+grade('妃')+'位或更高，办妥后可在散席当旬选「留任掌宴」。';
+    const book=root.querySelector('[onclick="Game.goOfficeAudit()"]');
+    const pending=book?.textContent.includes('听经手人');
+    const caseLink=['@去内务府查份例案','@只想脱身'];
+    const owner='[data-guide-audit] .itemrow';
+    const steps=[
+      tip(['.sheet-spane [onclick="Game.openFestival()"]','@怎么领到宴差'],held?'掌宴后能安排什么？':'怎样争取掌宴？',feast)
+    ];
+    if(!mode){
+      if(state.palaceOffice?.suspended&&officeUnderReview()){
+        steps.push(tip('@回绘卷续谈','为什么暂时查不了账？','御前正在重议由谁经手，先回绘卷续谈第四章。明确接任并获裁定后，才能再来查账。'));
+      }else steps.push(tip(caseLink,'想接手查账，先查什么？','查账不用先掌宴。等有人冒你的名领东西，点「去内务府查份例案」。拿到副册就能自辩，想接手查账，还得找证词和传令存根，当众查实谁在背后授意。'));
+      steps.push(tip(owner,'拿到核查权有什么用？','往后每月可以选一笔账，自己纠正，或先问经手人、下旬听回话。办结能得 1 点功绩，点顶栏「位份」可以看晋位还差多少。'));
+    }else{
+      const lead=pending?'上回问过的经手人已经回话了。点这里听完才算办结，记 1 点功绩。':book?'你每月能查一笔账。点这里去内务府选一笔，自己纠正或先问经手人都行，办结得 1 点功绩，能用来晋位。':'一个月只能选一笔账。问过经手人的要等下旬听回话，已经办结的等下个月再选，办结一次记 1 点功绩。';
+      steps.unshift(tip(book||owner,pending?'听完回话才记功':'这月能查哪笔账？',lead));
+      const option=mode==='自行裁定'?'也可以自己公开复核。':mode==='盟友分担'?'有合资格的同系盟友时，还能请她联署。':'';
+      steps.push(tip(caseLink,'以后遇上份例案呢？','你可以调出本案副册、传经手人核押。凑齐副册、证词和传令存根后，可以交御前裁定。'+option));
+    }
+    return steps;
+  }
+  function chapterChat(){
+    const {route,k}=sceneCtx.destiny;
+    const hint=route==='fan'&&k===1?'例如有人被撤了座签，可以问她“原本坐在哪儿，是谁撤的签？”':'也可以先看旁人怎么办。';
+    return [
+      tip('#chatDraft .go','怎样推进这一章？','照着眼下的情形写一句话或一个动作，再点「发送」。'+hint),
+      tip(['#chatEnd','@收束本章'],'这章没办完怎么办？','点「暂离本章」再点「确定结束」，下次从目录点「继续」就能续上。有了结果就会自动收章。')
+    ];
+  }
+  function chatHelp(){
+    const input=tip('#chatInput','这一场由你接话','写下想说的话或想做的动作。想请人帮忙，可以把要帮谁、怎么办一并说清楚。');
+    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
+    return [input,
+      tip('#chatDraft .go','写好再发','拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
+      tip('#chatEnd','说完了怎么回去？','点「结束对话」，再点「确定结束」才会结算。看完结果点「继续」，就能接着办这旬的事。')
+    ];
+  }
+  function hearingHelp(){
+    const route=sceneCtx.supplyHearing.action;
+    const example=route==='expose'?'比如先指出副册押记对不上，再说经手人已经签字，最后照案卷说出传令存根指向谁，请管事查办。':
+      route==='peace'?'说清副册上的押记哪里不对、经手人能证明什么，再提出撤告的条件。':'对照副册和领用簿，说清两边的押记哪里不同，说明你没有领这份绸缎。';
+    return [
+      tip('#chatInput','怎么开口对证？',example+'说完点「发送」，只说“我没领”还不够。'),
+      tip('#chatEnd','让管事裁定','点「结束对话」再点「确定结束」，管事会根据你实际说过的话和手上的证据裁定。看完结果再点「继续」。')
+    ];
+  }
+  function follow(target,title,text){return {...tip(target,title,text),follow:true}}
+  const caseHelp=[
+    tip('@前往内务府','先到内务府查账','有人冒你的名领了绸缎。先点「前往内务府」，备好 30 点精力，就够把三份凭据都查一遍。'),
+    follow('@查库房副册','先核对两本账','花 10 点精力查副册，看看押记和领用簿对不对得上。想一路查到授意人，记得再留 20 点精力取证。'),
+    follow(['@取库房副册','@凭核查权调'],'先取副册','已经有了线索或核查权，点这里就能取副册，看看押记和领用簿对不对得上。'),
+    follow(['@传本案经手人','@请经手人作证'],'接着找经手人','请经手人核对副册、签字作证。拿到证词后可以私下谈撤告，想接手查账还要调取传令存根。'),
+    tip('@调取传令存根','别等到最后才调存根','花 10 点精力调取，下一旬才送到。最迟要在开始对证那一旬调取，送到后还得回来点「查验传令存根」。'),
+    follow('@查验传令存根','存根送到了','点这里核实签押指向谁。对证时要说清是哪几份证据证明她在背后授意。'),
+    tip('@当众对证','怎样才能接手查账？','拿到副册、经手人证词和传令存根并查验后，到了对证日期才能点这里。亲口说明三份凭据怎么指向授意人，当众查实才能接手。'),
+    tip('@提交副册','只想洗清嫌疑呢？','有副册就可以在对证时自辩，拿到证词还可以私下谈撤告。这样也能结案，只是拿不到核查权。')
+  ];
+  const feastHelp=[
+    follow(['@接下排席差事','@安排本场排席'],'想试着管一场宴？','入席前先接差事，再挑人排席。第一次可以选「请原掌席女史（熟手）主事」，她能分清两张同姓的席签。'),
+    tip('@请原掌席女史','先找人核对席签','让原掌席女史主事最稳。想让新手试试，记得「另备侧席」，再请一人作副手。漏引时有人补位就由副手领功，否则你和主事都要担责。'),
+    tip('@另备侧席','留个补救的机会','留好侧席后，再选一位愿意帮忙的人当副手，万一主事漏引了客人，副手才能补位。'),
+    tip('@赴宴','只想入席做客？','不接差事也能赴宴，禁足时不能去。入席后可以在「互动」里献艺，一场只能献一次，表现好还有赏。'),
+    tip('@留任掌宴','往后的宴还要不要管？','本旬点「留任掌宴」，下一场就能继续安排排席。若交还尚仪局或过了这一旬还没决定，差事就交回去了。')
+  ];
+  function pregnancyHelp(root){
+    const pane='.sheet-pane.on[data-pane="孕事"] ';
+    const child=root.querySelector(pane+'button.itemrow');
+    const steps=[];
+    // 查阅时只在点「本页说明」后讲解，不提前用掉孩子出现后的首次引导。
+    const p=state.pregnancy;
+    if(p?.confirmed){
+      steps.push(manualTip(pane+'.itemrow','离临盆还有多久？','「孕期」显示现在怀到了第几个月。看「胎象」这一行，除了太医的诊断，末尾还写着预计再过几旬临盆。'));
+    }else if(p){
+      steps.push(manualTip(pane+'.sheet-note','什么时候能知道结果？','月信迟了，还得等太医请脉才能知道缘由。下一旬太医会来，不用自己去太医院。'));
+    }else if(!child){
+      steps.push(manualTip(pane+'.sheet-note','什么时候会有记录？','太医请脉确认有孕后，这里会写明孕月、胎象和预计临盆的时间。你生下或抚养的孩子也会列在下方。'));
+    }
+    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。想和孩子亲近些，找到孩子的名字，往下看「陪伴」。'));
+    return steps;
+  }
+  const filterOnly=shared('同一份物品清单按类筛选，交付或赠送方法由所在页面说明');
+  const items={work:filterOnly,gift:filterOnly,story:filterOnly,prop:filterOnly,food:filterOnly,embroidery:filterOnly,
+    fabric:filterOnly,incense:filterOnly,medicine:filterOnly,flower:filterOnly,ingredient:filterOnly};
+  const art=tip('@落笔','落笔前还要准备什么？','挑好式样和纸张，再选这次愿意花多少精力。题款可以自己写，也能点「帮我写一句」。最后点「落笔」，用到另收费的纸还要付银两。');
+  const historyOnly=skip('只读记录，行内已有时间、结果或来源');
+  const tabs={
+    宫务:{
+      行事:[
+        tip(['.sheet-spane section:first-child button.itemrow','.focus-section-title'],'先看看谁在等你','「要紧事」里有待办时，先点一件快到期的看详情。没事等你办，也可以自己安排。'),
+        tip('#focusText','想办的事找不到按钮？','比如想多了解主位娘娘，可以在这里写“请侍女去打听主位娘娘喜欢什么点心”。写清找谁、要做什么就行。'),
+        tip('@安排下去','写好了怎么交代？','看一眼输入框下方要花的精力，再点「安排下去」。有的事当场有结果，有的得等人回来答复。')
+      ],
+      宫权:authorityHelp,
+      宴席:feastHelp,
+      承宠:[
+        tip('@争取','想多些机会见到皇帝？','点「争取」花 10 点精力递牌子，银两够时还会花 10 两打点，改主意也不退。歇下才知道结果，禁足、有孕或产后调养时不能承宠。'),
+        tip('@静候','想顺其自然？','选「静候」就不用打点，今晚也有机会见到皇帝。若是暂时不想见他，可以选「避宠」，日子久了可能失宠。')
+      ],
+      邀请:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@邀请'],'怎样请人来做客？','想让人到你住处来，先看名字边的成算，再点人名递帖。没被禁足、精力超过 10 点才能请，每旬只能递一次。对方应了就能见面，婉拒也要花掉 10 点精力。'),
+      装潢:tip(['.sheet-spane button', '@装潢'],'怎么换住处的样子？','点房间图就能换住处的样子，内测的六间都可以免费换。想摆上自己写的字、画的画，往下滑到「陈设住处」挑一件。'),
+      已结份例案:historyOnly
+    },
+    剧情详情:{
+      已结案:historyOnly,
+      份例案:caseHelp
+    },
+    核查宫务:{
+      未掌核查:skip('仅显示缺少核查权或暂扣原因，不能办理'),本月已核查:historyOnly,
+      等回话:skip('明确写明回话日期与听取按钮，复核时已教过两种做法'),
+      复核:[
+        tip('@照册纠正','想当场办结？','拿「绢料发放」来说，签收单写西库，账上却记成东库。点「照册纠正」花 10 点精力把库名改对，当场就能记 1 点功绩。'),
+        tip('@先问经手人','只剩 5 点精力也能办','点「先问经手人」花 5 点精力，下旬再来点「听经手人回话」，听完才记 1 点功绩。两种办法都占这一个月的名额。')
+      ]
+    },
+    状态:{属性:tip(['.sheet-spane .meter', '@属性'],'为什么精力没恢复满？','气血越接近上限，醒来能用的精力越多。掉了气血，可以从「出门」去「太医院」，点「问医求药」请脉。'),
+      才艺:tip(['.sheet-pane.on .sklink', '@才艺'],'怎么练熟一首曲子？','点一门才艺看手头的功课和已经做好的作品。想把曲子练熟，回住处从「才艺修习」进同一门，找到曲目点「温习」。'),
+      孕事:pregnancyHelp},
+    宫谱:{后宫:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '@后宫'],'宫谱上的人都能见吗？','点名字看交情和近况。宫谱上有名字，未必就已经相识，能直接登门的要看「六宫」里的拜访名单。'),
+      宫人:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '.sheet-snav button.on'],'怎么派差添人？','点宫人名字可以派差或赏罚。位份升了若还有空缺，点「请内务府添人」补上，再按各人的本事分派。'),
+      派系:tip(['.sheet-spane .npcrow', '@派系'],'谁和谁站在一边？','想看谁和谁站在一边，先找领袖，再看你认识的成员。你和她们的交情会影响这一派对你的态度，想走近某一派，可以从拜访她们的领袖开始。'),
+      家族:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@家族'],'想给家里写信？','想写信，先点一位能通家书的亲眷。家里有事找你时，也可以在这里读来信，看她们想请你做什么。')},
+    NPC详情:{overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
+      tastes:skip('仅列已知喜好，获得方式在拜访时说明'),
+      mind:tip(['[data-fold-key$="|mind"] button', '[data-fold-key$="|mind"] summary'],'读心能看到什么？','有「读心笺」时，点这一栏的读心按钮会用掉一张，看到对方此刻的想法。偶尔还能发现私事，能拿来交涉的才会记到「布局」的「把柄」里。')},
+    宫人详情:{overview:shared('概况默认展开，沿用宫人档案说明'),tastes:historyOnly,lore:historyOnly,old:historyOnly,
+      job:tip(['[data-fold-key$="|job"] button', '[data-fold-key$="|job"] summary'],'这份差事交给她？','对照她的本事和当下空缺，点想让她领的差事。一个人可以兼差，换人时先点原来那个人的「卸任」，空出名额后再派新人。'),
+      loyalty:tip(['@查底', '[data-fold-key$="|loyalty"] summary'],'想知道她忠不忠心？','想笼络她，可以按手里的银两选一份赏。怀疑她替别人办事，点「查底」要花 10 点精力和 10 两银子，未必一次就查得出。'),
+      movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
+    差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
+    布局:{眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
+      情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
+      把柄:tip(['.sheet-spane button.itemrow', '@把柄'],'有了证据怎么办？','点一条已有的把柄，决定想让对方答应什么。还没有把柄，可以先去「情报」追查线索，慧心够高也能试着伪造，不过有被识破的风险。'),已归档:historyOnly},
+    把柄详情:{派宫人查证:tip(['.sheet-spane button', 'details[open] button', '@派宫人查证'],'让谁去查？','点一位可信的宫女或姑姑出面，等下旬在「本旬新鲜事」里看回报。每条把柄只有三次查证机会，自己去查和派人去查都算，先看看谁的成算高。')},
+    行囊:{...items,
+      food:tip(['.sheet-spane button', '.sheet-snav button.on'],'想吃点东西补精力？','想补精力，点成品看「吃用」能补多少，精力没满时再用。还没下锅的原料在「食材」一栏，得先去小厨房做成菜。'),
+      gift:tip(['.sheet-spane button', '.sheet-snav button.on'],'饰物怎么戴？','点开带「可梳妆」的饰物，选发型或妆容，再请贴身侍女按饰物样式挑一款。确认换装后，饰物仍在行囊里。品阶专属首饰有固定搭配。'),
+      fabric:tip(['.sheet-spane button', '.sheet-snav button.on'],'有了衣料去哪儿做衣裳？','记住这匹料的颜色，从住处「出门」去内务府的「司衣坊」，选料和风格配成新衣。')},
+    物品:items,提交待办物品:items,
+    手作:{绣:tip('.workbench-tabs .on','绣线该怎么走？','绣作时顺着虚线走针，偏得太多可以重画，满意再收针。'),香:tip('.workbench-tabs .on','怎么合香？','合香时转动三层圆盘，让断开的图案连在一起，再看制成的香适合什么时候用。'),
+      药:tip('.workbench-tabs .on','看准时机合模','做丸散时看好金色区域，力道落在里面时合模，成品的用法可以在行囊里查。'),杂:shared('杂件与手作共用选料步骤，无单独操作'),
+      配方:tip(['.craft-formulas button', '.craft-formulas summary'],'怎样按方制作？','按方子往下找成品，带齐这一味特殊材料、才艺和精力也够时，点成品就能做。材料不够可以出宫去黑市找。')},
+    小厨房:{self:tip(['.workbench-material','#kitGo'],'先做一道家常菜','选最多六种食材，每种一份，再选要花的精力。比如选鸡脯和姜，写「想做一碗姜丝鸡汤」再点「下厨」。翻牌时找出相同的食材，菜做成才扣料，亲自做还能练烹饪。'),
+      maid:tip(['[data-kitchen-maid]','.workbench-tabs .on'],'能让宫女帮忙吗？','先在庭院的「差事」里派宫女管膳食，再回来点她的名字，选好食材点「请宫女代做」。每旬只能请一次，做成会用掉食材，不花你的精力。')},
+    墨妙斋:{字:art,画:art,新作:skip('作品已入囊，结果自带品质和去处')},
+    藏书阁:{经史子集:tip(['details[open] button', '@经史子集'],'读书也能长慧心','挑一本还没读过的书在阁里研读，可以长慧心。它和才艺书共用每旬一次的研读机会，想学新才艺的话记得把这次机会留下。'),藏书夹页:skip('仅列已经发现的配方和原料，制作另在手作')},
+    才艺详情:{作品:historyOnly},修习练法:{作品:tip(['@温习', '.piecegroup summary'],'想练熟一件作品？','挑一件点「温习」，花精力提高这一件的熟练度。想做一件新的就回上面选练法，温习不会另起功课。')},
+    命途:{章节一览:historyOnly,开局之赐与长赐:historyOnly,结案实绩:historyOnly,清册详情:historyOnly,
+      改道:tip(['details[open] button', '@改道'],'换条路会失去什么？','中途只有一次换路的机会。点想走的命途看清要放弃的进度与旧债，确认后会从新路的开头走起。')},
+    子女详情:{'听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
+      安排常来照看:tip(['@安排常来照看', 'details[open] button'],'以后谁陪孩子？','选一位相识、能走动的妃嫔当常客，确认人选后还要点「请来探望」才会见面。每个孩子每旬能见一次，托她来照看不会改变抚养归属。'),成长记录与属性:historyOnly},
+    设置:{存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
+      通用:skip('各项有即时开关或单独入口'),返回主界面:skip('已有确认返回按钮'),
+      API设置:tip('summary','第一次怎么配接口？','先展开「管理常用接口」填写模型。保存后在上方的「剧情对话」里选好要用的接口，拜访和绘卷都要用它。'),
+      常用接口:[
+        tip('#setKey','先填好三项','填服务商给你的 API Key、接口地址和模型名，地址也可以从预设里选。'),
+        tip('#btnTestDraftApi','先试一下能不能连上','点「测试填写项」，连得上再保存。测试只检查这次填写的内容，不会替你保存。'),
+        tip('@仅设为当前','这次想用哪一个？','点「仅设为当前」保存这套配置。想留着以后切换，可以点「存为常用」，最多留三个。')
+      ]},
+    编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
+    fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
+      hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点一张图就能试梳，不用先买首饰。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
+    fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
+    chatview:{对证:hearingHelp,绘卷:chapterChat,
+      chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
+      chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
+    butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
+      附档:tip(['@问一问', 'input'],'要不要随问题附上存档？','只勾选这次愿意给模型看的资料，再点「问一问」预览。勾选还没有发出资料，每次提问都要重新确认。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
+  };
+  tabs.子女=tabs.子女详情;
+  const places={
+    yangxin:tip('#placeActs button','在这里能做什么？','想和皇帝当面说话，留出 20 点精力点「求见」，他有空才会见你。若是想请他赐封号，要另点「请赐封号」。'),
+    liugong:tip('@往各宫拜访','为什么要去串门？','常来往能增进交情，以后可以请她教你才艺，有些主线也要有交好的妃嫔才能往下走。点这里看看现在能去见谁，打开名单不花精力。'),
+    library:tip('#placeActs button','在这里能做什么？','想学一门新才艺，或是独练得太慢，点「寻书借阅」找本对应的谱册。还没入门可以依书研读，已经会了就借回住处练。'),
+    studio:tip('#placeActs button','在这里能做什么？','想把练过的书画做成一件能送人的作品，点「写字作画」。若两门都还没学过，可以先去藏书阁找书入门。'),
+    hospital:tip('#placeActs button','在这里能做什么？','气血低了，歇一旬也可能恢复不满精力。点「问医求药」可以免费请脉，想找太医说话也从这里进。'),
+    palaceOffice:[
+      tip('@查本月份例','这月的份例领够了吗？','点「查本月份例」能领自己的月俸，少发的材料也从这里补领。'),
+      tip('@查办份例案','有人冒你的名领了东西？','点「查办份例案」去找证据。找齐副册、证词、传令存根，当众查实是谁授意，就有机会接管份例。'),
+      tip('@核查宫务','掌权后每月能查一笔账','接管份例后点「核查宫务」，从里面挑一笔复核，办结可以得 1 点功绩。')
+    ],
+    garden:tip('#placeActs button','在这里能做什么？','花 10 点精力「闲逛」，有机会遇到皇帝或熟人，也可能谁都没碰上。要找指定的妃嫔说话，可以返回宫城图，去「六宫」登门。'),
+    qushui:tip('#placeActs button','在这里能做什么？','双数月上旬才有「赴飞花令诗会」，接得好能得赏。平日可以花 10 点精力「闲逛」，想接诗得等开席再来。'),
+    polo:[tip('@下场学骑射','骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力下场。每练满 20 点骑射，气血根基就多 1 点。'),tip('@场边观赛','不下场也能看球','花 10 点精力在场边看看，有机会听到旁人闲谈。')],
+    eastMarket:tip('#placeActs button','在这里能做什么？','想买东西就点「逛铺子」，想听宫外的消息就花 10 点精力「听市井闲话」。这趟还想逛别处，可以点「返回宫外地图」。'),
+    westMarket:tip('#placeActs button','在这里能做什么？','点「逛铺子」可以买吃食、材料和种子。点「听市井闲话」则会花 10 点精力听听街上的消息，传闻也可能不准。'),
+    market:tip('#placeActs button','在这里能做什么？','点「逛市」要花 10 点精力，街上能听到什么、遇到谁，得看这一趟的际遇。'),
+    teahouse:tip('#placeActs button','在这里能做什么？','每月可听一次书，花 15 点精力和 5 两银子，听完加 1 点慧心，偶尔也能听到邻桌说起宫外的事。'),
+    temple:tip('#placeActs button','在这里能做什么？','想进香祈愿，点「上香」花 10 点精力走这一趟，办完还可以返回宫外地图。'),
+    family:tip('#placeActs button','在这里能做什么？','出宫才有机会回家走动。点「回府探亲」花 20 点精力见见亲眷，在宫里想联系他们，可以从「宫谱」的「家族」里写信。'),
+    blackMarket:tip('#placeActs button','在这里能做什么？','有些隐藏方要用的料在宫里买不到。点「看货」对一对方子上写的名字和价钱，看货不用付钱。'),
+    courtyard:tip('@小厨房','想自己做饭还是请人做？','庭院里能安排家里的事。想自己做菜，点「小厨房」再点「下厨」。想交给宫女做，先点「差事」派人管膳食。缺食材还可以试着自己「种植」。'),
+    nursery:tip('#placeActs button','在这里能做什么？','自己生的或由你抚养的孩子会列在这里。点名字去陪伴、上课或请人探望，孩子长大后能选的功课也会变多。'),
+    kitchen:tip('#placeActs button','在这里能做什么？','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
+  };
+  const except={
+    rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
+    dawnModal:'晨报',pregModal:'孕事通知',palaceNewsModal:'宫闻',questModal:'任务通知',dreamModal:'开局剧情与命途说明',actModal:'行动结果与探望叙事',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
+    embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
+  };
+  const aliases={人物:'宫谱',局面:'大事记',吩咐:'宫谱'};
+  const inlineExceptions={
+    '题名、后宫设定、故事、入梦':'新档必经流程保留原说明，不插入引导',
+    '规则折叠、人物名单分组、已办家事、暗流账条目':'原文说明或同类记录展示，不产生独立操作',
+    '采买锚点、材料与风格选择、换页':'同页定位或填写选项，不切换玩法'
+  };
+
+  // 两个公开版共用教程；只替换与内测不同的玩法和文案。
+  pages['screen-main']=pages['screen-main'].filter(x=>x.target!=='#hsScroll');
+  pages['screen-main'].splice(3,0,tip('#hsDressing','想换身衣裳？','向左滑动长景，在床边点「梳妆」。可以试穿已经获得的衣服，发型和妆容则要用饰品请贴身侍女搭配。'));
+  pages.宫务=tip('.sheet-snav button.on','宫里的事从哪儿办起？','有人托你办事，或是你答应了别人什么，可以在「行事」里接着办。想请人来做客就看「邀请」，想安排夜里的事就看「承宠」。');
+  pages.位份=tip(['@争取晋位','.sec-cap'],'怎样才有资格晋位？','点开位份先看这一档的晋位条件，再看席位和呈报时机。按钮亮起后才能点「争取晋位」，有同品位号可选时会先请你选定。');
+  pages.命途=tip(['.destiny-req','.sec-cap'],'怎么往下一阶走？','入宫时选的路决定这局要走向哪种结局。这里列着当前一阶的条件，平日在对话与宫务里办成相应的事，再回来看进度。');
+  for(const city of ['东市','西市'])pages[city]=tip(['.market-row','.market-section button','.sec-cap'],'看好价格再点','这里按铺子列着货品，点自己想买的一样就会按价扣银两，不耗精力。逛完按返回，走回宫外地图还可以去别处。');
+  pages.设置=tip('.sheet-snav button.on','在哪儿存档、配接口？','要留住这一步就点「存档」，想换音乐或时间流速就点「通用」。想用自己的模型玩，在「API设置」里填好接口。');
+  tabs.宫务.装潢=tip(['.decorcard','@装潢'],'怎么换住处的样子？','点房间图可以看装潢。还没解锁的先看价格，已经有的可以换。想摆上自己写的字画，往下点「陈设住处」。');
+  tabs.宫务.宴席=[
+    tip(['@赴宴','.focus-section-title'],'节宴怎么去？','节宴当旬从「宫务」点「宴席」，再点「赴宴」。禁足时不能赴宴，入席后点「互动」可以献艺，一场只上一次。'),
+    tip(['.focus-section-title','.itemrow'],'怎么挑赴宴的衣裳？','宴席页会提示宜穿哪些风格。比较的是全身装或上装，想换可以先回住处点「梳妆」。穿得合宜，散席时多得一点忌惮。')
+  ];
+  tabs.NPC详情.mind=tip(['[data-fold-key$="|mind"] button','[data-fold-key$="|mind"] summary'],'怎么用读心笺？','行囊里有「读心笺」时，展开这一栏点读心，会用掉一张，看到这个人眼下在想什么。');
+  tabs.行囊.gift=tip(['.sheet-spane button','.sheet-snav button.on'],'饰物怎么用来梳妆？','点开带「可梳妆」的饰物，再选发型或妆容。请贴身侍女按饰物挑一款，满意后点「确认换装」。饰物仍留在行囊。');
+  tabs.设置.API设置=tip('summary','第一次怎么配接口？','展开「管理常用接口」填写并测试。保存后在上面选为「剧情对话」的接口；像梳妆这样的其他用途也可以另外分配。');
+  tabs.命途.五阶一览=historyOnly;
+  except.trialSurveyDialog='问卷题目与提交按钮已直接写明操作';
+  tabs.设置.笔墨=tip(['.sheet-snav button[data-pane="笔墨"].on','.sheet-pane.on'],'笔墨怎么用？','使用试玩的模型时会用到笔墨，余额在这里看。用完可以等补充，也可以去「API设置」接上自己的接口，原来的存档不用重开。');
+  function publicDressingHelp(root,heading){
+    const steps=[];
+    const item=root.querySelector('[data-fit-accessory]');
+    if(!item)return tip(['.fit-empty','.fit-rack nav [aria-pressed=true]'],heading,'先找件能梳妆的饰品，再来配发妆。饰品可以从集市买或从赏赐、赠礼中得到。还得先在宫谱给一位宫女安排「贴身」差事，才能请她挑款。');
+    steps.push(tip(item,heading,'从横滑的列表选一件饰品。比如选一支簪，侍女就会照着簪的样式挑一款。发型和妆容分别选。'));
+    steps.push(tip('#fitAskPinned','请侍女来挑','选好的饰品写在按钮旁边。点「请侍女梳妆」，等模型挑款，满意再点「确认换装」，不会用掉这件饰品。没有贴身侍女，先去宫谱派差。'));
+    return steps;
+  }
+  tabs.fitting.hair=root=>publicDressingHelp(root,'怎么换发式？');
+  tabs.fitting.makeup=root=>publicDressingHelp(root,'怎么试新妆？');
+  places.yangxin=tip('@求见','想当面见皇帝？','留出 20 点精力再点「求见」。他有空才会见你；见到本人后点「前往应对」，才会进入对话。');
+  places.westMarket=tip('@逛铺子','到西市买些什么？','点「逛铺子」看各铺的吃食、饰品和材料。想听宫外的消息，点「听市井闲话」会花 10 点精力。');
+  places.teahouse=tip('@听书','进茶楼歇一歇','点「听书」花 10 点精力，听半日故事，也有机会听到邻桌的闲谈。走完还可以回宫外地图再逛别处。');
+  places.courtyard=tip('@小厨房','想自己做饭还是请人做？','想自己做菜，点「小厨房」再点「下厨」。想交给宫女做，先点「差事」派人管膳食，再到小厨房找她。');
+  for(const key of ['fanScrollDialog','butterflyDialog','编辑数值','查看暗流账','种植','铺子']){delete pages[key];delete tabs[key];}
+  delete tabs.宫务.宫权;
+  delete tabs.把柄详情;
+  delete tabs.宫人详情.movement;
+  delete tabs.chatview.绘卷;
+  const registry={pages,tabs,places,except,aliases,inlineExceptions};
+  // data-guide-page 标的是同一标题下互斥的页面。打开案卷不等于看过普通剧情，
+  // 未掌权时的空状态也不能提前消耗真正的核查说明。
+  const seen=new Set();
+  function unread(key){
+    if(seen.has(key))return false;
+    try{return !localStorage.getItem('hqy.guide.'+key)}catch{return true}
+  }
+  function mark(key){
+    seen.add(key);
+    try{localStorage.setItem('hqy.guide.'+key,'1')}catch{}
+  }
+  function entries(key,sub,standalone){
+    const page=key.startsWith('place/')?places[key.slice(6)]:pages[key];
+    const child=tabs[key]?.[sub];
+    // 已明确免提示的子页不挂父页的「本页说明」，也不能消耗父页已读。
+    if(child?.skip&&!child.shared)return [];
+    const result=[];
+    if(!standalone&&page&&!page.skip)result.push([key,page]);
+    if(child&&!child.skip)result.push([key+'/'+sub,child]);
+    return result;
+  }
+  if(typeof document==='undefined')return registry;
+  const find=s=>document.querySelector(s);
+  let fold;
+  function child(root,key){
+    const one=s=>root.querySelector(s);
+    if(key==='fanScrollDialog')return one('#fanScrollTitle').textContent;
+    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':!one('#butterflySaveOptions').hidden?'附档':one('#butterflyManual').open?'手册':'问答';
+    if(key==='chatview'){
+      const menu=one('.miao-panel:not([hidden])');
+      if(menu)return menu.id;
+      if(sceneCtx?.destiny)return '绘卷';
+      if(sceneCtx?.supplyHearing)return '对证';
+      return;
+    }
+    if(fold?.open&&root.contains(fold)&&fold.getClientRects().length){
+      if(fold.dataset.foldKey)return fold.dataset.foldKey.split('|').pop();
+      if(fold.matches('.craft-formulas'))return '配方';
+      if(key==='设置'&&fold.querySelector('#setKey'))return '常用接口';
+      if(fold.matches('.duty-section'))return '分配';
+      if(fold.matches('.piecegroup'))return '作品';
+      const label=fold.querySelector('summary')?.textContent.split(' · ')[0].trim();
+      if(Object.hasOwn(tabs[key]||{},label))return label;
+      if(key==='藏书阁')return fold.querySelector('.lg-name')?.textContent;
+    }
+    if(key==='墨妙斋'&&one('.craftresult'))return '新作';
+    const button=one('.dev-number-categories [aria-pressed=true],.sheet-snav button.on,.workbench-tabs button.on,.studio-tab[aria-pressed=true],.fit-rack nav [aria-pressed=true]');
+    if(button)return button.dataset.pane||button.getAttribute('onclick')?.match(/\('([^']+)'/)?.[1]||button.firstChild.textContent.trim();
+  }
+  function current(){
+    if(document.hidden)return;
+    // 被提示、剧情或另一个面板盖住时，下面的页面尚未真正打开。
+    const root=[...document.querySelectorAll('dialog[open]')].pop()||find('.restmodal.on[id]')||
+      find('#sheet.on')||find('#chatview.on')||find('#placeview.on')||find('.mapview.on')||find('#screen-main.active');
+    if(!root||root.closest('[inert],[hidden],.popup-leaving')||!root.getClientRects().length)return;
+    if(root.id==='screen-main'&&phase!=='FOCUS_SELECT')return;
+    const name=root.id==='sheet'?find('#sheetTitle').textContent:root.id;
+    const key=root.id==='placeview'?'place/'+Game._place:aliases[name]||name;
+    if(root.id==='placeview' ? !places[Game._place] : !pages[key])return;
+    if(key==='chatview'&&!root.querySelector('#chatInput,#chatEnd'))return;
+    const variant=root.querySelector('[data-guide-page]')?.dataset.guidePage;
+    const sub=variant||child(root,key);
+    const parts=entries(key,sub,!!variant);
+    if(!parts.length)return;
+    return {root,key,parts,id:parts.at(-1)[0]};
+  }
+
+  // 只找本页实际显示的按钮。未领的份例、当旬委托等条件不成立时，省去对应步骤。
+  function locate(root,target){
+    for(const sel of [].concat(target)){
+      if(typeof sel!=='string'){if(sel?.isConnected&&sel.getClientRects().length)return sel;continue}
+      const label=sel.startsWith('@')&&sel.slice(1);
+      const nodes=root.querySelectorAll(label?'button,summary':sel);
+      for(const el of nodes){
+        if(el.classList.contains('guide-open')||el.closest('.panel-guide,[hidden],[inert]'))continue;
+        if(label&&!el.textContent.trim().startsWith(label))continue;
+        if(el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden')return el;
+      }
+    }
+  }
+  function stepsFor({root},parts){
+    return parts.flatMap(([key,entry])=>{
+      const steps=typeof entry==='function'?entry(root):entry;
+      return [].concat(steps).filter(Boolean).map(s=>({...s,key,node:locate(root,s.target)})).filter(s=>s.node);
+    });
+  }
+  let active,frame;
+  const el=(type,cls,text)=>{
+    const node=document.createElement(type);
+    node.className=cls;
+    if(text)node.textContent=text;
+    if(type==='button')node.type='button';
+    return node;
+  };
+  function closeGuide(view,focus=false){
+    if(!view?.layer)return;
+    view.layer.remove();view.layer=null;
+    view.open.hidden=false;
+    if(focus)view.open.focus({preventScroll:true});
+  }
+  // 金框只描边，不截获点按。提示尽量放在目标下方，屏幕下半部的目标则优先向上放。
+  function position(view){
+    const {layer,spot,card,steps,index}=view;
+    const target=steps[index].node;
+    if(!target.isConnected){closeGuide(view);return}
+    const r=target.getBoundingClientRect(), frame=layer.getBoundingClientRect();
+    // 顶层 dialog 与普通面板共用说明时，先统一到说明层自己的坐标。
+    // 手机地址栏、底栏与键盘只缩小可视区，不一定改变布局视口。
+    const vv=window.visualViewport;
+    const vl=vv?.offsetLeft??0, vt=vv?.offsetTop??0;
+    const l=Math.max(0,vl-frame.left), t=Math.max(0,vt-frame.top);
+    const w=Math.min(frame.width,vl+(vv?.width??innerWidth)-frame.left);
+    const h=Math.min(frame.height,vt+(vv?.height??innerHeight)-frame.top);
+    if(!r.width||!r.height||r.bottom<=frame.top+t||r.right<=frame.left+l||
+      r.top>=frame.top+h||r.left>=frame.left+w){
+      closeGuide(view);return;
+    }
+    const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+    const x=Math.max(l+3,r.left-frame.left-4), y=Math.max(t+3,r.top-frame.top-4);
+    const end=Math.min(w-3,r.right-frame.left+4), bottom=Math.min(h-3,r.bottom-frame.top+4);
+    Object.assign(spot.style,{left:x+'px',top:y+'px',width:Math.max(0,end-x)+'px',height:Math.max(0,bottom-y)+'px'});
+    const gap=13, margin=10, pad=12;
+    const up=y-t-gap-margin, down=h-bottom-gap-margin;
+    card.style.maxWidth=Math.max(0,w-l-2*pad)+'px';
+    card.style.maxHeight='none';
+    const natural=card.offsetHeight;
+    const above=up>=natural&&(down<natural||view.root.id==='sheet'&&y-t>natural+40)
+      ||down<natural&&up>down;
+    const available=above?up:down;
+    const detached=available<100;
+    card.style.maxHeight=Math.max(0,detached?h-t-2*margin:available)+'px';
+    const left=clamp((x+end-card.offsetWidth)/2,l+pad,w-card.offsetWidth-pad);
+    const top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;
+    card.style.left=left+'px';card.style.top=clamp(top,t+margin,h-card.offsetHeight-margin)+'px';
+    card.dataset.side=detached?'floating':above?'above':'below';
+    card.style.setProperty('--point',clamp((x+end)/2-left,20,card.offsetWidth-20)+'px');
+    layer.style.visibility='visible';
+    // 只在高亮确实落到前台时记已读。同屏首次打开的父页与默认子页各记一笔。
+    if(!view.recorded){
+      new Set(steps.filter(s=>!s.manualOnly).map(s=>s.key)).forEach(mark);
+      view.recorded=true;
+    }
+  }
+  function showStep(view,index,focus=false){
+    const {steps,card,layer}=view;
+    const {title,text,node}=steps[index];
+    view.index=index;
+    layer.style.visibility='hidden';
+    const header=el('div','guide-head');
+    const close=el('button','guide-close','×');
+    close.setAttribute('aria-label','关闭说明');
+    close.onclick=()=>closeGuide(view,true);
+    header.append(el('strong','',title),close);
+    const body=el('p','guide-copy');
+    for(const chunk of text.split(/(「[^」]+」)/)){
+      body.append(chunk.startsWith('「')?el('b','',chunk):chunk);
+    }
+    const nav=el('div','guide-nav');
+    if(steps.length>1){
+      nav.append(el('span','guide-count',index+1+' / '+steps.length));
+      if(index){
+        const prev=el('button','guide-prev','上一步');
+        prev.onclick=()=>showStep(view,index-1,true);
+        nav.append(prev);
+      }
+    }
+    const more=index+1<steps.length;
+    const next=el('button','guide-advance',more?'下一步':'知道了');
+    next.onclick=()=>more?showStep(view,index+1,true):closeGuide(view,true);
+    nav.append(next);
+    card.replaceChildren(header,body,nav);
+    node.scrollIntoView({behavior:'instant',block:'nearest',inline:view.key==='screen-main'?'center':'nearest'});
+    // 同一帧里的重定向不点亮背景页，等菜单滑入结束再读坐标。
+    function reveal(){
+      if(active!==view||view.layer!==layer||view.index!==index||current()?.id!==view.id)return;
+      if(view.root.getAnimations().some(a=>a.playState==='running'&&a.effect.getTiming().iterations!==Infinity)){
+        requestAnimationFrame(reveal);return;
+      }
+      position(view);
+      if(focus)next.focus({preventScroll:true});
+    }
+    requestAnimationFrame(reveal);
+  }
+  function start(view,parts,manual=false){
+    const steps=stepsFor(view,parts).filter(s=>manual||!s.manualOnly);
+    if(!steps.length)return;
+    const layer=el('div','guide-layer');
+    const spot=el('div','guide-ring');
+    spot.setAttribute('aria-hidden','true');
+    const card=el('aside','panel-guide');
+    card.id='panelGuide';
+    card.setAttribute('aria-label','玩法说明');
+    card.setAttribute('aria-live','polite');
+    layer.append(spot,card);
+    // 原生对话框在顶层，其余面板有 transform，统一按视口坐标摆放。
+    (view.root.matches('dialog')?view.root:document.body).append(layer);
+    Object.assign(view,{layer,spot,card,steps,recorded:false});
+    view.open.hidden=true;
+    showStep(view,0,manual);
+  }
+  const introPages=new Set(['宫务/行事','宫谱/后宫','状态/属性','布局/眼线','设置/存档','fanScrollDialog/绘卷','小厨房/self','墨妙斋/字','手作/绣','fitting/top','butterflyDialog/问答']);
+  function mount(view){
+    const {root,key,parts}=view;
+    const head=root.querySelector('.sheet-head,.chat-head,.rm-title,.poetry-mast,#fitting header');
+    const open=view.open=el('button','guide-open',key==='screen-main'?'住处说明':key==='chatview'?'说明':'本页说明');
+    open.setAttribute('aria-label',key==='screen-main'?'住处说明':'重看本页说明');
+    // 在入口的默认页也能重看整块玩法，切到别的子页时只重看这一页。
+    const childOnly=parts.length>1&&!introPages.has(view.id);
+    open.onclick=()=>start(view,childOnly?parts.slice(-1):parts,true);
+    if(head)head.insertBefore(open,head.querySelector('.sheet-close,.poetry-mast-side'));
+    else root.prepend(open);
+    // 定途、读档、回家都不会自动开始住处教学。
+    open.hidden=true;
+    const fresh=parts.filter(([k])=>unread(k));
+    // 手机触摸切页时，容器可能先于内部控件可见。过渡结束前检查实际目标，
+    // 遇到暂时被遮挡的页立即放弃，不把空白帧当作读过。
+    const until=Date.now()+750;
+    function ready(){
+      if(active!==view||current()?.id!==view.id)return;
+      const steps=stepsFor(view,parts);
+      if(!steps.length){
+        if(Date.now()<until)requestAnimationFrame(ready);
+        return;
+      }
+      open.hidden=false;
+      if(fresh.length&&key!=='screen-main')start(view,fresh);
+    }
+    requestAnimationFrame(ready);
+  }
+  function update(){
+    if(fold&&!fold.isConnected)fold=null;
+    const view=current();
+    if(view&&view.root===active?.root&&view.id===active.id&&active.open.isConnected){
+      if(active.layer){
+        const step=active.steps[active.index];
+        if(!step.node.isConnected){
+          const replacement=locate(view.root,step.target);
+          if(!replacement){closeGuide(active);return}
+          step.node=replacement;
+        }
+        if(active.layer.style.visibility==='visible')position(active);
+      }
+      return;
+    }
+    closeGuide(active);active?.open.remove();
+    active=view;
+    if(view)mount(view);
+  }
+  function schedule(){
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;update()});
+  }
+  document.addEventListener('toggle',e=>{
+    if(e.target.matches('#sheetBody details')){
+      if(e.target.open)fold=e.target;
+      schedule();
+    }
+  },true);
+  document.addEventListener('click',e=>{
+    const view=active;
+    if(!view?.layer||view.layer.contains(e.target)||!e.target.closest('button,summary,input,select,textarea,[role="button"]'))return;
+    const step=view.steps[view.index];
+    closeGuide(view);
+    // 副册、证词等按钮是逐项出现的。只有玩家亲自办完上一步、仍在原页时才续讲。
+    if(step.follow&&step.node.contains(e.target))requestAnimationFrame(()=>{
+      if(active!==view||current()?.id!==view.id||locate(view.root,step.target))return;
+      start(view,view.parts.slice(-1));
+    });
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&active?.layer){
+      e.preventDefault();e.stopPropagation();closeGuide(active,true);
+    }
+  },true);
+  document.addEventListener('scroll',()=>{if(active?.layer)schedule()},true);
+  window.addEventListener('resize',schedule);
+  window.visualViewport?.addEventListener('resize',schedule);
+  window.visualViewport?.addEventListener('scroll',schedule);
+  document.addEventListener('visibilitychange',schedule);
+  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','aria-pressed','inert','open']});
+  schedule();
+  return registry;
+})();

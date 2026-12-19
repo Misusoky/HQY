@@ -68,9 +68,6 @@ const RoomPan=(()=>{
     ready=on;viewport.toggleAttribute('data-room-ready',on);
     layoutPlant();
     if(typeof UI!=='undefined')UI.layoutHotspots();
-    if(on&&typeof Game!=='undefined'&&document.body.classList.contains('guide-active')&&revealHotspot(Game._tutorialTarget)){
-      Game._tutorialPosition(false,true);
-    }
   }
   function init(){
     if(viewport)return;
