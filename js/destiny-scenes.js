@@ -278,7 +278,11 @@ const DestinyScenes=(()=>{
     return {goal:goal(s,ctx.k),cue:(ctx.k>5?ctx.beats[n]?.cue:table?.[ctx.k-1]?.[n])||'',ready:n===ctx.beats.length&&!!mlStageCheck(s,s.mainLine)?.all,
       complete:n===ctx.beats.length};
   }
-  const book=s=>s.mainLine.destinyBook??={contacts:{},chapters:{},rival:''};
+  function book(s){
+    const b=s.mainLine.destinyBook??={};
+    b.contacts??={};b.chapters??={};b.rival??='';
+    return b;
+  }
   function legacyRomance(b){
     const chapters=Object.values(b?.chapters||{});
     return chapters.some(c=>c.begun&&!c.romanceVersion)&&!chapters.some(c=>c.romanceVersion);
@@ -354,6 +358,7 @@ const DestinyScenes=(()=>{
     noteContacts(s);
     const b=book(s),d=card(s,k),route=s.mainLine.id;
     const c=b.chapters[k]??={begun:true,lines:[],proof:[],...(route==='tong'&&d!==legacyTong[k-1]?{romanceVersion:1}:{})};
+    c.lines??=[];c.begun=true;
     let romance='';
     if(route==='tong'&&c.romanceVersion){
       if(!Object.hasOwn(ROMANCE,b.romance))b.romance=romanceChoice(s,ruler);
@@ -395,6 +400,13 @@ const DestinyScenes=(()=>{
     Object.assign(ctx,prepared);
     review(s,ctx,c.lines);
     return {...ctx,who:cast[d.beats[c.proof.length]?.role]||ruler};
+  }
+  // 再到同一件事前，亲历人可补充自己经手的部分，裁定权仍归本章职掌。
+  function witnesses(s,ctx){
+    const old=book(s).chapters[ctx.k-1];
+    if(!old?.done||ctx.route==='tong')return [];
+    return [...new Set((old.proof||[]).map(p=>p.who))].filter(id=>
+      id!==ctx.ruler&&active(s,id)&&!Object.values(ctx.cast).includes(id)&&!npcStoryExit(s,id)).slice(0,2);
   }
   function availableFormer(s,ctx){
     return (ctx.c.actorChanges||[]).filter(x=>x.可当面回应&&active(s,x.旧人)&&favour(s,x.旧人)<0).map(x=>x.旧人);
@@ -450,7 +462,7 @@ const DestinyScenes=(()=>{
   function chapterContinuity(s,ctx,d){
     const {route,k}=ctx,b=book(s);
     const previous=b.chapters[k-1]?.facts;
-    const current=Object.fromEntries(Object.entries(b.chapters).filter(([n,c])=>Number(n)<k&&c.facts).map(([n,c])=>[n,c.facts]));
+
     const pattern=dailyOutcomes[route][k];
     const confirmed=[...(s.recentConfirmedFacts||[]),...(s.chronicle||[]).filter(x=>x?.courtStatus==='done').map(x=>x.courtNote||x.text)]
       .filter(t=>typeof t==='string'&&pattern&&utterance({text:t},pattern)).at(-1);
@@ -462,7 +474,6 @@ const DestinyScenes=(()=>{
       instructions+='说清新分工与上回撤下的荐帖有什么利害关系。谁曾具名、谁肯再领差，分别交代。 ';
     }
     if(route==='an'&&k===2&&previous?.house){
-      opening='廊边有人等你。她想问清上一回议定的出入章程，会不会妨碍两人平日走动。';
       instructions+='若她未亲历第一章，只能从亲眼所见的结果、公开安排或当面询问起话。没有传言来源就先把误会留作疑问。 ';
     }
     if(route==='fan'&&k===4){
@@ -470,9 +481,7 @@ const DestinyScenes=(()=>{
         '先前所掌的核查暂停了。案上摊着旧账和一份仍待署名的差单。':
         '核查的钥匙仍在你手中。中宫送来一份待确认的署名册。';
     }
-    if(route==='tong'&&k===2&&previous?.preference){
-      opening='御前外间候着一道回话。廊下曾说过的那件小事，这一回还有机会接上。';
-    }
+
     if(route==='tong'&&k===3&&previous?.arrangement){
       opening='茶已经沏好。他留着原来那项安排的话头，等你开口。';
     }
@@ -487,7 +496,7 @@ const DestinyScenes=(()=>{
       instructions+='前章如已撤限，今次的新变局须有自己的理由，不把已经撤掉的指令写回来。如只缩限，说明哪一条仍有效。 ';
     }
     if(already){
-      opening='旧事已有明确结果。有关的人在此碰面，只待说明这件事留下的后果及今后的做法。';
+      opening='旧事已有明确结果。'+short(already.text)+'今日经手的人来回话，照这办法办下去，另有一处为难。';
       instructions+='同一事项已在自由对话或宫务中办定：'+JSON.stringify(already)+'。从当前后果演起，先让当事人说明原处置如今如何执行，再处理留下的责任或选择。勿重新制造原来的争议。 ';
     }
     const beats=d.beats.map(x=>({...x}));
@@ -501,62 +510,115 @@ const DestinyScenes=(()=>{
         beats[0].action='说清先前接续成功的是哪场仪节，并解释眼下需要怎样的另一段补位，或怎样把那门技艺用于下一步。不要再演上一次的缺席。';
       }
     }
-    return {opening,beats,continued:!!already,continuity:instructions+(Object.keys(current).length?'此前已落账：'+JSON.stringify(current)+'。只让本人或有明确转交、公开宣告的人引用。':'')};
+    if(!already&&k===2&&route==='fan')opening='一封换人的荐帖递到了御前。来传话的女官还候在门口，帖上要换的正是她。';
+    if(!already&&k===2&&route==='tong'&&ctx.romance)opening='御前请你来小坐。旁人一到，给你添的椅子却叫人抬了出去。';
+    if(!already&&k===2&&route==='an')opening='今日有人约你到水廊，拿着一张没送进去的拜帖，想问自己以后还能不能登门。';
+    if(!already&&k===6&&route==='fan')opening='内务府送来一卷争议账。封纸上的私印模糊，领物那一行还空着。';
+    if(!already&&k===10&&route==='tong')opening='雨住得早，廊下摆着一只空盏。御前的人送来一张空帖，没写归期。';
+    if(!already&&k===9&&route==='an')opening='有人约你在园里见一面，怀里抱着一叠没送出去的拜帖。';
+    const lead=bridge(s,ctx);
+    return {opening:lead+opening,beats,continued:!!already,continuity:instructions};
   }
   function people(s){
     const b=s.mainLine.destinyBook;
     return [...new Set([...Object.values(b?.contacts||{}),b?.rival])].filter(id=>active(s,id)).map(id=>({id,name:name(s,id)}));
   }
+  // 一章只带一笔可追溯的旧事。私人原话和结果分开，换人时不继承旧人的记忆。
+  const threads={
+    fan:['坐回席间的人，往后还能把话递给谁？','人留下来，谁肯替她担一回差错？','有人肯具名，查账的钥匙又该交给谁？','有权翻账，是否也能决定用人？','轮到自己人出错，这分工还算数么？','查的是卷，荐人的情面又该怎么算？','避开了人，两处的吩咐若相撞，听谁的？','两边各有所司，受屈的人往哪里递话？','倘若有人要驳的是掌印的人呢？'],
+    tong:['旁人也在的时候，他还会如此么？','门一关上，他肯说出自己的打算么？','他听进去了多少，要看下一道吩咐。','没了口谕，两人还怎样相见？','下一次他想留人，会拿什么开口？','御前的好意到了门前，还容人推辞么？','若他有病在身呢？','这份通融落到旁人眼里，谁来担待？','没有人传话的时候，下一回谁先开口？'],
+    an:['挡得住生人，会不会也挡了旧交？','旧交有了难处，能帮到哪一步？','出了面，往后的清静还能保住么？','换一班人当值，这办法还能算数么？','若有个无处去的人来敲门呢？','照看旁人的人，自己可有去留的余地？','人手有限，旁人借道又该怎么办？','有路可走，往来会不会反成了负担？','换了生人守门，还能不能照办？']
+  };
+  const short=t=>String(t||'').trim().replace(/\s+/g,' ').replace(/^(.{54}).{3,}$/u,'$1…');
+  function memory(c){
+    if(!c)return null;
+    if(c.memory)return c.memory;
+    const last=c.proof?.at(-1);
+    const facts=c.facts||{};
+    const old=facts.seat||facts.recommendation||facts.arrangement||facts.resolution||facts.result||
+      Object.values(facts).findLast(x=>x?.who&&x.text);
+    if(!last&&!old)return null;
+    return {by:last?.who||old?.who,result:short(last?.quote||old?.text),choice:short(last?.playerQuote||old?.player),
+      action:short(last?.evidence?.[0]?.text)};
+  }
+  function recollect(s,ctx){
+    const chapters=book(s).chapters;
+    const past=[];
+    for(let k=1;k<ctx.k;k++){
+      const c=chapters[k],m=memory(c);
+      if(m&&c.done)past.push({k,...m});
+    }
+    return past;
+  }
+  function bridge(s,ctx){
+    const past=recollect(s,ctx),prev=past.at(-1);
+    if(!prev||prev.k!==ctx.k-1)return '';
+    const speaker=name(s,prev.by)||prev.by;
+    const quoted=prev.result?'「'+prev.result+'」':'';
+    if(ctx.k===2&&prev.result){
+      if(ctx.route==='fan')return (prev.action||speaker+'那日吩咐过'+quoted)+'今日的当值名册下，压着那晚的座次单。';
+      if(ctx.route==='tong'&&ctx.romance)return '一张素笺夹在请帖里，只有你在廊下听过的那句'+quoted;
+      if(ctx.route==='an')return '那夜'+speaker+'在门边说过'+quoted;
+    }
+    const earlier=past.find(m=>m.k===({fan8:5,tong10:1,an10:1})[ctx.route+ctx.k]);
+    if(earlier?.result){
+      const tie={fan:'旧分工写得分明',tong:'旧笺上留着廊下那句话',an:'头一夜守门时，曾说过这样一句话'};
+      return (prev.action||'')+tie[ctx.route]+'「'+earlier.result+'」';
+    }
+    return prev.action||speaker+'上回说过'+quoted;
+  }
+  function current(s,ctx){
+    return !!ctx&&enabled(s)&&!s.mainLine.finished&&s.mainLine.id===ctx.route&&s.mainLine.stage===ctx.k&&
+      s.mainLine.destinyBook?.chapters?.[ctx.k]===ctx.c&&!ctx.c.done;
+  }
+  function knowledge(lines){
+    const known=Object.create(null);
+    for(const row of visibleRows(lines)){
+      if(row.who&&['say','act'].includes(row.type)){
+        const person=known[row.who]??={};
+        person[row.type]=short(row.text);
+      }
+    }
+    return known;
+  }
+  function record(s,ctx,lines){
+    if(!current(s,ctx))return false;
+    ctx.c.lines=lines.filter(l=>['npc','me','narr'].includes(l.who));
+    ctx.c.known=knowledge(ctx.c.lines);
+    review(s,ctx,ctx.c.lines);
+    return true;
+  }
+  function paused(ctx){
+    const key=ctx.route+ctx.k;
+    const decision=lastDecision(visibleRows(ctx.c.lines),key);
+    const lastPlayer=ctx.c.lines.findLastIndex(l=>l.who==='me');
+    return decision?.mode==='refused'&&decision.index===lastPlayer;
+  }
+  function system(s,ctx){
+    return '你执笔《红墙引》的多人宫廷戏。用清楚、克制的古白话，一轮一至三小段。玩家只由本人扮演。'+
+      '话与动作各署实际人物 id，出入先交代来处。各人只用亲历或当面传到的消息，依自己的利害与权限办事。旁观、推辞和沉默也是选择，原话未应允的事留白，让经手人先做他有权做的部分。'+
+      '只返回 JSON {"narrative":"","scene":{"state":"ongoing","parts":[{"type":"say","who":"人物id","text":"台词"},{"type":"act","who":"人物id","text":"动作"},{"type":"narr","text":"看得见的结果"}]}}。'+
+      '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,称呼:consortHonorific(s.protagonist.rank),帝性情:s.world?.emperor?.traits});
+  }
   function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
     const {c,beats,k,cast,title,where}=ctx;
-    const story=s.mainLine.destinyBook;
-    const seen=Object.entries(story.chapters).filter(([n])=>Number(n)<k).flatMap(([n,row])=>(row.proof||[]).map(p=>({章:n,谁:p.who,原话:p.quote,玩家原话:p.playerQuote||undefined,安排:p.answer||undefined})));
-    const playedInChapter=liveLines.slice(-18).map(l=>({谁:l.who==='me'?'玩家':l.name||'旁白',原话:l.text}));
-    // 所有章节都按当前实录交棒，旧档的核收进度不用玩家重复讲一遍。
-    const heard=proofFor(s,ctx,liveLines).length;
-    const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],必须演:x.action,已演:i<heard}));
-    const next=ordered[heard];
-    const onPlayer=visibleRows(liveLines);
-    const decision=lastDecision(onPlayer,ctx.route+ctx.k);
-    const decisionNeeded=!!next&&next.关目===beats.length&&!!decisionRules[ctx.route+ctx.k];
-    const awaitingDecision=decisionNeeded&&(!decision||['unclear','refused'].includes(decision.mode));
-    const moveNow=!opening&&!end&&!!next&&onPlayer.some(row=>row.type==='player'||row.type==='playerAct');
-    const calledActor=next?name(s,next.由)||next.由:'';
-    const direction=k>5&&next?.关目===beats.length?
-      '只依此刻玩家真实说过的话或做过的事回应；不得替玩家同意。拒绝也可有后果：让当事人执行守住该拒绝的安排；若没有成立的办法，停在未完成，不硬凑关目。落实后用独立动作段写清已发生的凭据，不仅许诺。':awaitingDecision?
-      (decision?.mode==='refused'?'玩家已经拒绝，下一轮让负责的人说明拒绝之后会怎样，允许收场；不可给她记成同意，也不要劝问第二遍。':
-        '只有确实缺少会改变结果的选择，才让负责的人问一个具体问题；同一问题问过就给可执行的后果，不要再问。'):
-      '由本关负责的人接过下一步，在实际权限和可用信息内行动、答复或说明条件。若须到场，先用一句旁白交代她如何出现。';
-
-    const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx)])].map(id=>({id,称谓:name(s,id)||id,好感:favour(s,id),位份:(s.courtTable?courtLabel(s.npcs?.[id]?.rank,id,s):s.npcs?.[id]?.rank)||'皇帝',性情:s.npcs?.[id]?.profile?.traits||[],曾用称谓:s.npcs?.[id]?.name||''}));
-    const ties=Object.entries(story.contacts).filter(([role,id])=>cast[role]&&active(s,id)).map(([role,id])=>({role,id,当前可出演:cast[role]===id}));
-    const presentPlayer={位份:s.courtTable?courtLabel(s.protagonist.rank,'',s):s.protagonist.rank,授位:s.courtTable?courtTopNote(s):undefined,宠爱:mlFavor(s),知心:mlIntimacy(s),忌惮:mlAttr(s,'忌惮'),擅长:Object.entries(s.protagonist.skills||{}).filter(([,v])=>Number(v)>=40).map(([n])=>n),掌核查:!!s.palaceOffice&&!s.palaceOffice.suspended,分担人选:ctx.route==='fan'&&ctx.k===5?eligibleAllies(s):undefined};
-    const memory=(Array.isArray(s.chronicle)?s.chronicle:[]).map(x=>typeof x==='string'?x:x?.text).filter(x=>typeof x==='string'&&people.some(p=>p.称谓&&x.includes(p.称谓))).slice(-5);
-    const relations=people.map(p=>({谁:p.id,所处派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===p.id||f.members?.includes(p.id))).map(f=>({名称:f.name,立场:f.attitude,领袖:f.leader})),近来实录:(s.npcs?.[p.id]?.memories||[]).slice(-3).map(m=>String(m?.text||m||'').slice(0,120))}));
-    const knownPromises=(s.pending||[]).map(row=>({原话:pendText(row),近况:String(row?.work?.note||row?.note||'')})).filter(row=>people.some(p=>p.称谓&&(row.原话+row.近况).includes(p.称谓))).slice(-5);
-    return '\n【绘卷专场·优先于日常铺排】第 '+k+' 章「'+title+'」，地点 '+where+'。沿用当前旬日、身份、位份、物品与存档；演好本章眼前这件事，其余变化由游戏结算。把主控的言行和答复留给她。用两三处可见动作和切题对白交代进展，称谓、措辞和取舍按人物的身份与来意写。\n'+
-      '各角色实际身份：'+JSON.stringify(people)+'；角色分工：'+JSON.stringify(cast)+'；前两段交情：'+JSON.stringify(ties)+'；本章近况：'+JSON.stringify(playedInChapter)+'；旧章实录：'+JSON.stringify(seen)+'；可参照的旧事：'+JSON.stringify(memory)+'；目前局面：'+JSON.stringify(presentPlayer)+'；在场人实际派系与经历：'+JSON.stringify(relations)+'；可沿用的待办与约定（未兑现的仍是约定）：'+JSON.stringify(knownPromises)+
-      romancePrompt(s,ctx)+'\n本章按顺序：'+JSON.stringify(ordered)+
-      (ctx.continuity?'\n【本章承接】'+ctx.continuity:'')+
-      (k>5?'\n续章先由当事人提出利害，再等主控亲自回答（同意、拒绝皆照实），最后由有权者说清结果，演出对应安排已落实。到这里本轮即可停。':'')+
-      (c.actorChanges?.length?'\n【换人】'+JSON.stringify(c.actorChanges)+'。交恶者若出面，由她照现在立场拒绝或交代边界，只说亲历的事。接手人不能替旧人说自己没经历的事，可以说从哪份记录核实。':'')+
-      '\n能认的场内事实以实际对话为准；旧章没有保存的细节，新章不能编成已经发生。仅允许上述 id 的 NPC 以标明 who 的 act／say 出现，旁人只作环境，不替任何人宣布结果。若原角色退场，按本场名单中的接手人写，不得把旧人的记忆、家人或承诺移给接手人。'+
-      (end?'\n玩家主动告退。结束演绎，不许在结算轮补演关目或更改已有结果。只核查确实发生过的待办及物品，不写新数值。':
-        !next?'\n本章必要场面已有凭据。自然回应玩家，允许她改变决定。':
-        '\n【本轮交棒】下一项待核 '+next.关目+'，由 '+calledActor+'（'+next.由+'）负责：'+next.必须演+
-        (moveNow?'。先接住玩家刚说的话，最多用一句；接着必须有新信息、动作、处分或明确的下一步。'+direction:
-          '。若是开场，交代利害和对方要什么，不能假定玩家已经选好；不能还没裁定就把裁定后的状态写成既成事实。')+
-        (decisionRules[ctx.route+k]?'涉及玩家的决定，保留拒绝、犹豫、只答应一部分以及事后撤回。已有明确答复就承接；只有决定仍不明确才简短确认这一件。':'')+
-        ' 已显出的台词和动作由游戏核对，不用报 chapterBeat。返回 scene.state="ongoing" 和 options:[]。');
-  }
-  function paceTarget(s,ctx,lines){
-    const proof=proofFor(s,ctx,lines);
-    const beat=ctx.beats[proof.length];
-    if(!beat)return null;
-    const actor=ctx.cast[beat.role],key=ctx.route+ctx.k;
-    const decision=lastDecision(visibleRows(lines),key);
-    const needsDecision=proof.length===ctx.beats.length-1&&!!decisionRules[key]&&(!decision||['unclear','refused'].includes(decision.mode));
-    return {actor,action:beat.action,step:proof.length+1,needsDecision};
+    const proof=proofFor(s,ctx,liveLines);
+    const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],要办:x.action,已演:i<proof.length}));
+    const next=ordered[proof.length];
+    const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx),...witnesses(s,ctx)])].map(id=>{
+      const n=s.npcs?.[id];
+      return {id,称谓:name(s,id)||id,位份:n?.rank||(id===ctx.ruler?'皇帝':'宫人'),职掌:n?.lifeArc?.office||n?.servant?.job,
+        性情:n?.profile?.traits,交情:favour(s,id),派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===id||f.members?.includes(id))).map(f=>[f.name,f.attitude])};
+    });
+    const log=liveLines.slice(-12).map(l=>[l.who==='me'?'玩家':l.name||'旁白',l.text]);
+    return '第 '+k+' 章「'+title+'」·'+where+'。'+
+      JSON.stringify({可出场:people,分工:cast,可传话作证:witnesses(s,ctx),玩家位份:s.protagonist.rank,才艺:s.protagonist.skills,分担人选:ctx.route==='fan'?eligibleAllies(s):undefined,
+        实际分工:s.palaceOffice?.staffing,换人:c.actorChanges,旧章:recollect(s,ctx),本场已办:proof,各自亲历:c.known,近况:log})+
+      romancePrompt(s,ctx)+'\n本章按顺序：'+JSON.stringify(ordered)+ctx.continuity+
+      '\n旧章的 by 只亲知自己的 result，known 按人列出亲历片段。choice 是玩家原话或动作，pending 仍是疑问。挑一项相关结果改变当下利害或可行办法；新来的人要有消息来源。'+
+      (next?'\n【本轮交棒】下一项待核 '+next.关目+'，由 '+(name(s,next.由)||next.由)+'（'+next.由+'）负责：'+next.要办:'')+
+      (opening?'现场已显示。先由经手人带来一件具体麻烦或机会，留下玩家能插手的空隙。':
+        '接住末条玩家言行，能办的现在办。可换人、递消息、揭出代价。说定时紧跟一段独立的落实动作。真正缺玩家决定才问一次，尊重拒绝。');
   }
   function paceProgress(s,ctx,lines,p){
     const parts=p.scene?.parts||[];
@@ -564,24 +626,98 @@ const DestinyScenes=(()=>{
       {who:'npc',name:part.who,text:part.text,segments:[part.type==='act'?{act:part.text}:{text:part.text}]});
     return proofFor(s,ctx,[...lines,...appended]).length;
   }
-  function paceIssue(s,ctx,lines,p,choice){
-    if(scenePaceProtected(choice)||/告退|先回去|先离开|不要继续|不想继续|别再问|先停在这里|不参与|改日再议/.test(choice))return '';
-    const next=paceTarget(s,ctx,lines);
-    if(!next||next.needsDecision||!next.actor)return '';
-    const parts=p.scene?.parts||[];
-    if(paceProgress(s,ctx,lines,p)>=next.step)return '';
-    if(parts.some(part=>part.type==='say'&&part.who===next.actor))return ''; // 当事人已接棒，不能把新的有效铺垫当废话。
-    return '请让'+(name(s,next.actor)||next.actor)+'接手当前关目：'+next.action;
-  }
-  function waitingForSeatJudge(text){
-    if(/[？?「」『』“”]|(?:听说|心想|要是|如果|倘若|假如|方肯|才愿|莫再等|不再等|不肯等|不愿等|不想等|不等|别等|不必等|不必候|不等了|告退|就此离开|我先走|嫔妾先走|要走|走吧|敢问|可否|能否|请|替.{0,8}做主|换去|改到|就坐|原位|原席|换席|让席|撤席|末席)/.test(text))return false;
-    const speaker=/(?:我|嫔妾|臣妾|本宫|咱们)/.test(text);
-    if(!speaker)return false;
-    if(/^(?:那|好[，、 ]?)?(?:我|嫔妾|臣妾|本宫)(?:就在旁|在旁|就在这儿|在这儿|便|就|且|先)?(?:听着|等着|候着)[。！!…]*$/.test(text))return true;
-    return /(?:就|且|便|只管|仍|只|先|一道|一同|一块儿|陪.{0,15})(?:[，、 ]?)(?:在此|在这儿?|在旁|留在这里|留下|站着|站在这儿?|一同|陪着){0,3}[，、 ]?(?:等|候|听)(?:着|一会儿?|回话|上头|上首|问话|裁定|发话|示下|下文)|(?:陪.{0,12}(?:站着|站在|留下)|(?:站着|留在.{0,4}|在旁)).{0,10}(?:等|候)(?:着|一会儿?|回话|上头|上首|问话|裁定|发话|示下|下文)/.test(text);
+  // 遇到空场、原地往复时，取本章经手人自己能做的下一件事。末项仍走实录核验。
+  const moves={
+    fan:[
+      ['我的座签教人翻了。今日站着倒罢了，明日议事，谁还肯听我一句？','照原座次留席。把改签人的名字也留下。|值事人把座签摆回了原处，在改签那一栏画了个圈。'],
+      ['荐帖一准，替我递话的人就要撤走。拿我的名帖去保她，错处也就算到我头上。','这份差事谁荐谁担责，先把两份名册并排摊开。','这道荐帖收回，原经手人照旧当差。往后两班交接，各留一份底。|案头的荐帖被朱笔勾去。'],
+      ['验数算我一份。旧交若来问，我只给她看自己签过的那一页。','分工就此写定，方才应下验数的人具名，复核另派一班。|名册上多了一行小字。'],
+      ['核查得有两个人署名，日后少一匹绢，两个人都要来回话。','钥匙交给你，另派一人核数同署。|内侍捧出钥匙，交割册上落了印。'],
+      ['荐人出了错，先问荐她的人，还是问准她的人？','用人归御前裁定，荐者另留姓名。'],
+      ['卷宗封纸上有私印，领物的那页却少了一笔。我怕先把递卷的人押了。','原卷封存，另誊一份按名对查，递卷人先回去当差。|封条贴牢，副本留在案上。'],
+      ['我也在案房当差，核数可以，那枚玉扣的来历我却说不准。','两人同验一册，荐人者在此案回避。|回避一条写入差册。'],
+      ['两边都凭差单来领钥匙，开匣的时辰却差了一刻。','今日照旧分工，值事启匣，复核人关门前核对。旧单上兼领一句作废。|新差单递给值事人。'],
+      ['这封复核帖退了三回，每回都退到被问的人手里。','这封复核帖另派人受理，原经手人无权退件。|案边的女官收下复核帖。'],
+      ['这枚印一盖就结案，她连说错了一个数的机会也没有。','那笔数重算。掌印的人也须准旁人复核。|告示挂出，错数旁补了一行朱字。']
+    ],
+    tong:[
+      ['陛下在廊下歇脚。我去替你挡一挡来请安的人。','朕叫他们把茶单留下。你肯说的时候，再挑一样。|他把两只杯子倒扣，撤了催茶的人。'],
+      ['门口那把椅子是才撤的。我只看见他们搬，没听见缘故。','人前照旧请安，私下的邀帖，朕自己写。|他把一张没盖印的帖子搁在茶盏旁。'],
+      ['那回的安排，是朕自作主张。今日又有人来问要不要替你回话。','朕原怕失了体面，竟没先问你。|他把拟好的回话揉成一团。'],
+      ['方才那道口谕，又要替你回话了。','口谕收回。这一次由你亲口说。|帘外的脚步折了回来。'],
+      ['朕在门外。今夜可愿见朕？','往后有人问起，朕先问你的意思，再答旁人。'],
+      ['赏单背页是朕添上的。朕想留你用饭，却写成了差事。','附带那道安排撤了。赏单你自看，饭朕自己用。|他抹去背页的字。'],
+      ['那道口谕是朕差人传的。这灯一提，他们就敢替你开门么？','往后先通报，未允便不进。|他退到阶下，把灯留在门外。'],
+      ['原说探病，送来的却是留宿牌。','留宿牌就此撤下。今夜太医值守。|留宿牌被取下，药方压回托盘。'],
+      ['问帖只问经手人，出令的倒不用答。','发命令的是朕，责任由朕担。传话的人免罚。|问帖上的名字被划去。'],
+      ['这回来问你，朕也预备好独自走回去。','往后朕自己来问。你摇一摇头，朕便知道了。|他把传召牌放下，退到廊外。']
+    ],
+    an:[
+      ['雨声大，外头一叫门，里头就开了。方才连来人是谁都没问。','我先在门外留名，等里面回了话才进。|她退到檐下，在门簿上写了自己的名字。'],
+      ['我听说门口添了规矩，误以为你连我也不愿见了。','我收回那句你有意疏远我的话。往后我自己来问。|她当着传话人的面撕了回帖。'],
+      ['礼行到一半，接手的人病了。这一节空着，可有人能接？','这段合礼，仪节照此继续。|帘后响起下一声鼓。'],
+      ['有人要把夜间出入一概停了，连取药也得候到天明。','夜里只限无帖的访客，取药的照旧。|守门人将药房一行从禁单上勾去。'],
+      ['清点住处时，值夜的人也要换班。','值日名册可查，哪一夜谁当差都写在上头。','原宫照住，出入恢复定例，旧人照差。|换班的签子收回匣中。'],
+      ['我想借宿一夜，怕有人跟来问。若能去值房隔间，我愿去那里。','安置由她选，值房隔间留一夜。|那张安置签递给来客，她点了头，把签收进袖里。'],
+      ['我愿去试一回这份差，又怕这里缺人。','先留原差，试差由当值的人排定代班再去。|代班的时辰写进交接簿。'],
+      ['檐沟里的积水漫到了鞋面，从内院绕又得惊动你。','先绕行外廊，今日就疏沟。|路标立在廊口，扫水的人下了石阶。'],
+      ['我每回登门，你这里都得备答礼。叫我怎么好常来？','往后登门先问，不必回礼。|她把拜帖放回袖中。'],
+      ['换班的人不晓得见人先通报，只认得几张熟脸。','来客先报，里面不便就回空签，急事另递值房。|值守册挂在廊下，新旧两班各读了一遍。']
+    ]
+  };
+  function intervene(s,ctx,lines,parts){
+    const n=proofFor(s,ctx,lines).length;
+    const beat=ctx.beats[n];
+    if(!beat||ctx.continued||card(s,ctx.k)===legacyTong[ctx.k-1])return parts;
+    const actor=ctx.cast[beat.role],key=ctx.route+ctx.k;
+    const player=lines.findLast(l=>l.who==='me');
+    if(player&&(/告退|先回去|先离开|不等了/.test(player.text)||scenePaceProtected(player.text)))return parts;
+    if(!actor||(!active(s,actor)&&!isEmperorInSave(s,actor)))return parts;
+    const advanced=paceProgress(s,ctx,lines,{scene:{parts}})>n;
+    const fresh=parts.some(x=>x.who===actor&&!lines.some(l=>l.text===x.text));
+    const final=n===ctx.beats.length-1;
+    const decision=lastDecision(visibleRows(lines),key);
+    let move=moves[ctx.route][ctx.k-1][n];
+    if(final){
+      if(!player)return parts;
+      if(decisionRules[key]&&(!decision||['refused','unclear'].includes(decision.mode))){
+        // 尚未授权的事止于眼下可撤回的一步，既不假授钥匙也不替玩家应约。
+        const hold={fan4:'钥匙收回匣里，封条上只落了经手人的名。',fan5:'荐人一栏暂留空白，已有的差事仍按旧例办。',tong5:'门外的脚步退到阶下，帘子没有动。',an3:'司礼的把乐谱合上，先撤下空着的那张凳子。'}[key];
+        if(hold&&(!parts.length||decision?.mode==='refused'||parts.some(p=>p.who===actor&&outcomes[ctx.route][ctx.k-1].at(-1).test(p.text)&&!/[？?]/.test(p.text)))){
+          return [{type:'narr',text:hold}];
+        }
+        return parts;
+      }
+      if(key==='fan5'){
+        if(decision.mode==='share'&&!eligibleAllies(s).length)return parts;
+        if(decision.mode==='share')move='用人由盟友分担，各领一册，各自具名。';
+        if(decision.mode==='own')move='往后用人由你裁定，出了错先问你。';
+      }
+      if(key==='tong1'){
+        const preference=visibleRows(lines).findLast(r=>spokenDetail(r));
+        if(preference)move='你说的「'+short(preference.text).replaceAll('|','')+'」，朕记得。|他把那句话写在茶单背面，折起放进袖中。';
+        else if(lines.some(l=>l.text===move.split('|')[0]))return parts;
+      }
+    }
+    if(advanced||fresh&&!ctx.c.stalls)return parts;
+    if(parts.some(p=>p.type==='say'&&p.who!==actor&&witnesses(s,ctx).includes(p.who))&&!ctx.c.stalls)return parts;
+    if(final&&key==='tong3'&&!visibleRows(lines).some(r=>r.type==='player'&&dissent(r)))return parts;
+    if(player&&parts.length&&!ctx.c.stalls&&(/^(请|如果|若|倘)|[？?]/.test(player.text)||/心想/.test(player.text)))return parts;
+    if(final&&key==='fan8'&&s.palaceOffice?.staffing)move='人手仍照「'+s.palaceOffice.staffing+'」。'+move;
+    const [text,action]=move.split('|');
+    const result=[{type:'say',who:actor,text}];
+    if(final&&key==='an10'){
+      const first=recollect(s,ctx).find(m=>m.k===1);
+      // 只让当年守门的本人把旧规转交给新班。
+      if(first?.by===ctx.cast.low&&first.result&&active(s,first.by)){
+        result.unshift({type:'say',who:first.by,text:'那一晚，我说的是「'+first.result+'」今日也说给新班听。'});
+      }
+    }
+    if(action)result.push({type:'narr',text:action});
+    return result;
   }
   function limitPayload(p,ctx,s=state,liveLines=ctx.c.lines,ongoing=false){
-    const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx)]);
+    const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx),...witnesses(s,ctx)]);
     const sc=p.scene&&typeof p.scene==='object'?p.scene:{};
     const actor=who=>{
       if(typeof who!=='string'||!who.trim())return '';
@@ -589,38 +725,23 @@ const DestinyScenes=(()=>{
       const key=canonicalSceneWho(who);
       return allowed.has(key)?key:'';
     };
-    sc.who=actor(sc.who)||ctx.who;
     sc.where=ctx.where;
     if(Array.isArray(sc.parts)){
       sc.parts=sc.parts.flatMap(part=>{
-        if(!part||typeof part.text!=='string')return [];
+        if(!part||typeof part.text!=='string'||!part.text.trim())return [];
         if(part.type==='narr')return [{type:'narr',text:part.text}];
         if(!['act','say'].includes(part.type))return [];
         const who=actor(part.who);
         return who?[{type:part.type,who,text:part.text}]:[];
       });
     }else sc.parts=[];
-    if(ongoing&&ctx.route==='fan'&&ctx.k===1&&!ctx.continued&&proofFor(s,ctx,liveLines).length===1){
-      // 只在滞留的“留席”中兜底：玩家明确愿留下听，而回包仍只有旧当事人绕圈。
-      // 这是上首依职掌定席，不替玩家说话、担责或选边；本段照常经过可见原文核验。
-      const players=visibleRows(liveLines).filter(row=>row.type==='player');
-      const lastIndex=players.at(-1)?.index;
-      const latest=players.filter(row=>row.index===lastIndex).map(row=>row.text).join(' ');
-      const judge=ctx.cast.judge, low=ctx.cast.low;
-      const settled=judge&&(active(s,judge)||isEmperorInSave(s,judge))&&judge!==low;
-      const noHandoff=sc.parts.every(part=>!part.who||part.who===low);
-      if(settled&&noHandoff&&waitingForSeatJudge(latest)){
-        const judgeName=name(s,judge)||judge;
-        const lowName=name(s,low)||low;
-        sc.parts=[
-          {type:'narr',text:'帘子从里掀开。'+judgeName+'出来时，内侍还端着那只没交出去的托盘。'},
-          {type:'say',who:judge,text:lowName+'这边留一席，照原来的座次。签拿来我看，别叫人站在门口等。'},
-          {type:'narr',text:'内侍把原座签摆回了原处，将柱后的席签收进托盘。'}
-        ];
-        p.narrative='';
-        sc.who=judge;
-      }
+    if(!ongoing&&!liveLines.some(l=>l.who==='me')&&sc.parts.length){
+      // 开场只演出起因，不能在玩家读到第一句话前将整章办完。
+      while(sc.parts.length&&paceProgress(s,ctx,liveLines,{scene:sc})>=ctx.beats.length)sc.parts.pop();
     }
+    if(ongoing||!sc.parts.length)sc.parts=intervene(s,ctx,liveLines,sc.parts);
+    sc.who=sc.parts.findLast(x=>x.type==='say')?.who||liveLines.findLast(l=>l.who==='npc')?.name||ctx.who;
+    p.narrative='';
     delete sc.line;
     delete sc.ledger;
     sc.speakers=[...new Set(sc.parts.map(x=>x.who).filter(Boolean))];
@@ -727,7 +848,8 @@ const DestinyScenes=(()=>{
     return decision;
   }
   function utterance(row,pattern,allowQuestion=false){
-    return !!pattern&&sentences(row.text).some(text=>pattern.test(text)&&!hedged.test(text)&&
+    // 一句话中已做的事与日后打算分开核对，不把后半句的将来时套到前半句。
+    return !!pattern&&sentences(row.text).map(t=>t.split(/[，,](?=明日|改日|来日)/)[0]).some(text=>pattern.test(text)&&!hedged.test(text)&&
       (allowQuestion||!tentative.test(text)));
   }
   function seatResolution(s,ctx,rows,from,options,pattern){
@@ -778,6 +900,22 @@ const DestinyScenes=(()=>{
     }
     return proof;
   }
+  // 回答若具体沿用了玩家给出的办法，核对共同的实词，不要求双方复述同一句章程。
+  function carriesChoice(rows,row){
+    const choice=rows.findLast(r=>r.type==='player'&&r.index<row.index);
+    if(!choice||isQuoted(choice.text)||conditional.test(choice.text)||hardReject.test(choice.text)||/[？?]/.test(choice.text))return false;
+    if(!utterance(row,/先|再|就|只|照|改|从|已经|往后|以后/))return false;
+    const terms=new Set();
+    for(const [,word] of choice.text.matchAll(/(?=([一-龥]{2}))/g)){
+      if(row.text.includes(word)&&!/我|你|她|咱|这个|那个|可以|就是|知道|怎么|这样|先把|咱们|今日|以后|往后/.test(word))terms.add(word);
+    }
+    return terms.size>=2;
+  }
+  const dissent=r=>/不该|不必|不要|不能|不肯|不愿|不想|不成|不许|不接受|(?:凭什么|何必).{0,10}替我|(?:莫|别).{0,6}替我/.test(r.text)&&!isQuoted(r.text);
+  function spokenDetail(r){
+    if(r.type!=='player'||isQuoted(r.text)||conditional.test(r.text)||/[？?]|不想说|不愿说/.test(r.text))return '';
+    return r.text.match(/(?:不爱|喜欢|偏爱|惯喝|惯用|偏好|常喝|素来用|爱|喝不惯|吃不惯|怕|常去|惯常|每天|每晚)([^。，！？；]{2,16})/)?.[1]||'';
+  }
   function proofFor(s,ctx,lines){
     const rows=visibleRows(lines);
     if(ctx.k>5)return sequelProof(s,ctx,rows);
@@ -799,7 +937,7 @@ const DestinyScenes=(()=>{
         own:/自行|由你|你来|交你|(?:用人|荐人).{0,8}(?:由|归).{1,8}裁定/
       }[decision?.mode]:null;
       const seat=final&&key==='fan1'?seatResolution(s,ctx,rows,from,options,patterns[i]):null;
-      const row=final&&key==='fan1'?seat?.row:options.find(r=>(utterance(r,patterns[i],!final)||i===0&&ctx.continued&&utterance(r,dailyOutcomes[ctx.route][ctx.k]))&&(!staffing||utterance(r,staffing)));
+      const row=final&&key==='fan1'?seat?.row:options.find(r=>(utterance(r,patterns[i],!final)||final&&key==='an1'&&carriesChoice(rows,r)||i===0&&ctx.continued&&utterance(r,dailyOutcomes[ctx.route][ctx.k]))&&(!staffing||utterance(r,staffing)));
       if(!row)break;
       let playerQuote='',answer='',evidence=[];
       if(final){
@@ -825,18 +963,14 @@ const DestinyScenes=(()=>{
         evidence=[{type,who,text}];
       }
       if(final&&ctx.romance&&key==='tong1'){
-        const recollected=rows.filter(r=>r.type==='player'&&r.index<row.index).find(r=>{
-          const what=r.text.match(/(?:爱|喜欢|偏爱|惯喝|惯用|偏好|常喝|素来用)([^。，！？；]{2,16})/)?.[1];
-          return what&&!hardReject.test(r.text)&&!isQuoted(r.text)&&!/[？?]/.test(r.text)&&row.text.includes(what);
-        });
+        const recollected=rows.findLast(r=>r.index<row.index&&spokenDetail(r)&&row.text.includes(spokenDetail(r)));
         if(!recollected)break;
         playerQuote=recollected.full;
       }
       if(final&&ctx.romance&&key==='tong3'){
-        const dissent=rows.find(r=>r.type==='player'&&r.index<row.index&&
-          /不该|不必|不要|不能|不肯|不愿|不想|不成|不许|不接受|(?:凭什么|何必).{0,10}替我|(?:莫|别).{0,6}替我/.test(r.text)&&!isQuoted(r.text));
-        if(!dissent)break;
-        playerQuote=dissent.full;
+        const objection=rows.findLast(r=>r.type==='player'&&r.index<row.index&&dissent(r));
+        if(!objection)break;
+        playerQuote=objection.full;
       }
       proof.push({who:row.who,quote:row.text,type:row.type,playerQuote,answer,evidence});
       from=row.index;
@@ -844,14 +978,13 @@ const DestinyScenes=(()=>{
     return proof;
   }
   function review(s,ctx,lines){
-    if(!enabled(s)||s.mainLine.id!==ctx.route||s.mainLine.stage!==ctx.k||
-      s.mainLine.destinyBook?.chapters?.[ctx.k]!==ctx.c||ctx.c.done)return [];
+    if(!current(s,ctx))return [];
     ctx.c.proof=proofFor(s,ctx,lines);
     return ctx.c.proof;
   }
   function finish(s,ctx,lines=ctx.c.lines){
     const {c,beats,k,route,cast}=ctx,ml=s.mainLine;
-    if(review(s,ctx,lines).length!==beats.length)return false;
+    if(!current(s,ctx)||review(s,ctx,lines).length!==beats.length)return false;
     const ck=mlStageCheck(s,ml);if(!ck?.all)return false;
     if(route==='fan'&&k===2){
       const f=(s.factions||[]).find(x=>!x.player&&!x.defunct&&x.leader===cast.opponent&&!mlFanOwnFactions(s).includes(x));
@@ -872,8 +1005,17 @@ const DestinyScenes=(()=>{
     c.facts=chapterFacts(ctx);
     c.done=true;
     const result=c.proof.at(-1);
+    const known=knowledge(lines);
+    const choice=result.playerQuote||lines.findLast(l=>l.who==='me')?.text;
+    const outstanding=sentences(result.quote).flatMap(t=>t.split(/[，,]/)).find(t=>/^(?:明日|来日|改日)/.test(t));
+    const lastAction=lines.at(-1)?.who==='narr'?lines.at(-1).text:'';
+    const priorChoices=lines.filter(l=>l.who==='me'&&l.text!==choice).slice(-2).map(l=>short(l.text));
+    c.memory={by:result.who,result:short(result.quote),choice:short(choice),priorChoices,known,
+      action:short(result.evidence?.[0]?.text||lastAction),pending:short(outstanding||threads[route][k-1])};
+    delete c.known;
+    c.ending=(c.memory.action||'「'+c.memory.result+'」')+(c.memory.pending&&!outstanding?'　'+c.memory.pending:'');
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,paceTarget,paceProgress,paceIssue,limitPayload,review,finish,rememberOutside};
+  return {enabled,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
 })();

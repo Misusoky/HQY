@@ -61,7 +61,7 @@ const FanScrollUI=(()=>{
     const record=live()?state.mainLine.destinyBook?.chapters?.[page]:null;
     if(record?.done&&record.lines?.length){
       return '<h3 class="fan-scroll-heading">'+text(DestinyScenes.card(state,page).title)+'</h3><div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+
-        record.lines.map(x=>bubble(x.who==='me'?'me':x.who==='npc'?'npc':'narr',x.text,x.who==='me'?state.protagonist.name:x.name)).join('')+'</div>';
+        record.lines.map(x=>bubble(x.who==='me'?'me':x.who==='npc'?'npc':'narr',x.text,x.who==='me'?state.protagonist.name:x.name)).join('')+(record.ending?bubble('narr',record.ending):'')+'</div>';
     }
     if(live()&&!state.mainLine.fanScroll?.chapters?.[page]?.dialogue?.length)
       return '<p class="fan-scroll-prose">此章已过，旧档没有可回看的对白。</p>';
@@ -142,7 +142,7 @@ const FanScrollUI=(()=>{
       if(!ctx)return;
       const s=state,d=dialog();
       d.addEventListener('close',()=>{
-        if(state!==s||phase!=='FOCUS_SELECT')return;
+        if(state!==s||phase!=='FOCUS_SELECT'||!DestinyScenes.current(s,ctx))return;
         Game._lastAdj=null;Game._lastPlot=null;Game._pendingScheme=null;Game._lastFocus='绘卷·'+ctx.title;
         persist();
         Game.openScene({eventSource:ctx.title,narrative:'',scene:{state:'ongoing',who:ctx.who,when:fmtTime(),where:ctx.where,parts:ctx.c.lines.length?[]:[{type:'narr',text:ctx.opening}]}},{localOpening:true,destiny:ctx});

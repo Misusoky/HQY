@@ -46,7 +46,7 @@ function fixture(route='fan',stage=1) {
 
   var chapter;
   function openChapter(k=state.mainLine.stage){
-    phase='FOCUS_SELECT';
+    phase='FOCUS_SELECT';document.querySelector('#chatOpts').innerHTML='';
     FanScrollUI.open();FanScrollUI.showProgress();FanScrollUI.pickPage(k);
     chapter=sceneCtx?.destiny;
     if(!chapter)return false;
@@ -62,11 +62,11 @@ function fixture(route='fan',stage=1) {
    out.push(payload);
    if(player!==undefined)run('Game.sceneRound('+JSON.stringify(player)+')');
    else run("sendOpening()");
-   await tick();assert.equal(out.length,0);assert.equal(run('phase'),'EVENT_CHOICE');
+   await tick();assert.equal(out.length,0);assert.equal(run('phase'),run("chapter.c.done||document.querySelector('#chatOpts').innerHTML.includes('Game.sceneDone()')")?'RESOLVING':'EVENT_CHOICE');
  }
  async function end(payload={narrative:'',scene:{state:'resolve',parts:[]}}){
-   const ready=run('DestinyScenes.guide(state,sceneCtx.destiny,sceneCtx.lines).ready');
-   if(!ready)out.push(payload);run('Game.sceneEnd()');await tick();assert.equal(out.length,0);assert.ok(["RESOLVING","TURN_END"].includes(run("phase")),run("phase"));
+   if(!run('sceneCtx'))return;
+   const n=sent.length;run('Game.sceneEnd()');assert.equal(sent.length,n);await tick();assert.equal(out.length,0);assert.ok(["RESOLVING","TURN_END"].includes(run("phase")),run("phase"));
  }
  return {run,reply,end,report,sent,out};
 }
@@ -113,12 +113,12 @@ for(const [route,pages] of Object.entries(scripts)){
     assert.match(f.sent.at(-1).at(-1).content,new RegExp('第 '+k+' 章'));
     assert.match(f.sent.at(-1)[0].content,/本场信息/);
    }
-   assert.equal(f.run('state.mainLine.stage'),k);
+   assert.equal(f.run('state.mainLine.stage'),k+1);
    assert.equal(f.run('state.turn'),initial);
    if(k===2){
     f.run('reload()');
-    assert.equal(f.run('openChapter()'),true);
-    assert.equal(f.run('chapter.c.proof.length'),beats.length);
+    assert.equal(f.run('state.mainLine.destinyBook.chapters[2].proof.length'),beats.length);
+    assert.equal(f.run('state.mainLine.stage'),3);
    }
    await f.end();
    assert.equal(f.run('state.mainLine.destinyBook.chapters['+k+'].done'),true);
@@ -162,7 +162,7 @@ test('白首第五章，许进门、委婉拒绝、截取引文和后来撤回�
  for(const choice of ['我只许你进来避雨。','我愿不愿同你再续旧情，难道由你决定？','各自安好。','我从没说过我愿意继续这段关系。','我愿意继续这段关系。']){
    const f=fixture('tong',5);f.run('openChapter()');
    await f.reply(f.report(1,'皇帝','今夜可愿见朕？'));
-   await f.reply(f.report(2,'皇帝','往后避嫌，朕会先问你。',{answer:'willing',playerQuote:'我愿意继续这段关系'}),choice);
+   await f.reply(f.report(2,'皇帝',choice==='我愿意继续这段关系。'?'朕听见了。':'往后避嫌，朕会先问你。',{answer:'willing',playerQuote:'我愿意继续这段关系'}),choice);
    if(choice==='我愿意继续这段关系。'){
      f.run('reload();openChapter()');
      await f.reply(f.report(2,'皇帝','朕听明白了，这就离开。',{report:false}),'我收回方才的话。以后别来了。');
@@ -290,7 +290,7 @@ test('留席：回包让求助者打转时，上首出面定席并实际换签�
  assert.equal(f.run('chapter.c.proof[1].who'),'陈皇后');
  assert.match(f.run('chapter.c.proof[1].evidence[0].text'),/座签摆回了原处/);
  assert.equal(f.run("sceneCtx.lines.filter(x=>x.who==='me').length"),1);
- assert.equal(f.run('state.mainLine.stage'),1);
+ assert.equal(f.run('state.mainLine.stage'),2);
  await f.end();assert.equal(f.run('state.mainLine.stage'),2);
 });
 
@@ -307,15 +307,15 @@ test('留席不替明确告退的人定案；普通聊天发言头像不改互�
  assert.equal(f.run('sceneCtx.who'),'颜更衣');
 });
 
-test('白首也按已演关目换人，不能让引见人一直说；一次改答后续上',async()=>{
+test('白首也按已演关目换人，不能让引见人一直说；就地接话不重试',async()=>{
   const f=fixture('tong',1);assert.equal(f.run('openChapter()'),true);
   await f.reply(f.report(1,'颜更衣','陛下在廊下喝茶，我就在外头候着。'));
-  f.out.push(f.report(1,'颜更衣','我仍在廊下候着，陛下在喝茶。'));
-  await f.reply(f.report(2,'皇帝','方才你说爱淡茶。朕叫人换了清一些的。'),'我素来喜欢淡茶。');
-  assert.match(f.sent.at(-1).at(-1).content,/续演纠偏/);
+  const n=f.sent.length;
+  await f.reply(f.report(1,'颜更衣','我仍在廊下候着，陛下在喝茶。'),'我素来喜欢淡茶。');
+  assert.equal(f.sent.length,n+1);
   assert.equal(f.run('chapter.c.proof.length'),2);
   assert.equal(f.run('chapter.c.proof[1].who'),'皇帝');
-  assert.equal(f.run('state.mainLine.stage'),1);
+  assert.equal(f.run('state.mainLine.stage'),2);
 });
 
 test('绘卷先交代目标，当场引导，核验成立后收起输入框并可不调用模型收章',async()=>{
@@ -332,12 +332,9 @@ test('绘卷先交代目标，当场引导，核验成立后收起输入框并�
  f.run('actualOptions([])');
  assert.match(f.run("$('#chatOpts').innerHTML"),/在旁听上首定夺/);
  await f.reply(f.report(2,'陈皇后','把颜氏的座签翻回来，往后照这一席坐。',{extra:[{type:'narr',text:'值事宫人把座签翻回原处。'}]}),'请上首定夺。');
- f.run('actualOptions([])');
- assert.match(f.run("$('#chatOpts').innerHTML"),/收束本章.*还有话要说/);
+ assert.match(f.run("$('#chatOpts').innerHTML"),/继续/);
  assert.doesNotMatch(f.run("$('#chatOpts').innerHTML"),/<textarea/);
- assert.equal(f.run('state.mainLine.stage'),1);
- f.run('Game.renderSceneOpts=actualOptions;Game.keepDestinyTalking()');
- assert.match(f.run("$('#chatOpts').innerHTML"),/<textarea/);
+ assert.equal(f.run('state.mainLine.stage'),2);
  const calls=f.sent.length;
  const turn=f.run('state.turn');
  f.run('Game.finishDestinyScene();Game.finishDestinyScene()');
@@ -353,7 +350,8 @@ test('留席：复现截图，明确已坐定且依言落座，旧档续开直�
  await f.reply(f.report(1,'何常在','我这席被挪到柱后了。'));
  await f.reply(f.report(2,'陈皇后','何常在既坐定了，这席便照此例。李采女，席散后把各宫排次誊一份送到本宫案上。',{
   report:false,extra:[{type:'narr',text:'何常在依言落座，向皇后欠身。'}]}),'嫔妾只在旁听上首定夺。');
- f.run('reload();openChapter();actualOptions([])');
+ // 旧版已显示结果，尚未手动点击收束。
+ f.run('state.mainLine.stage=1;delete chapter.c.done;delete chapter.c.memory;reload();openChapter();actualOptions([])');
  assert.match(f.run("$('#chatOpts').innerHTML"),/收束本章/);
  const calls=f.sent.length;
  f.run('Game.finishDestinyScene()');
@@ -376,4 +374,56 @@ test('留席：仅有意向、坐了别人、上首未定和定后撤回都不�
     ...(cancel?[{who:'npc',name:'陈皇后',text:cancel}]:[])];
   assert.equal(f.run('DestinyScenes.review(state,chapter,'+JSON.stringify(rows)+').length'),1,JSON.stringify(rows));
  }
+});
+
+test('换档前后，第一章场上知情者、玩家原话与实做均保留，御前不能让退场人回来作证',async()=>{
+ const f=fixture('fan');
+ f.run('openChapter()');
+ await f.reply(f.report(1,'颜更衣','我的座签被人挪了。'));
+ await f.reply(f.report(2,'陈皇后','给她换一席。',{extra:[{type:'narr',text:'宫人换上一张座签。'}]}),'请留她在东首。');
+ f.run('reload();openChapter()');
+ assert.equal(f.run('chapter.k'),2);
+ const m=f.run('state.mainLine.destinyBook.chapters[1].memory');
+ assert.equal(m.choice,'请留她在东首。');
+ assert.equal(m.known.颜更衣.say,'我的座签被人挪了。');
+ assert.equal(m.known.陈皇后.say,'给她换一席。');
+ assert.equal(m.known.方嫔,undefined);
+ assert.match(f.run('chapter.opening'),/换上一张座签/);
+ const allowed=()=>f.run("(()=>{const p={scene:{parts:[{type:'say',who:'颜更衣',text:'我认得那人。'}]}};DestinyScenes.limitPayload(p,chapter);return p.scene.speakers.includes('颜更衣')})()");
+ assert.ok(allowed());f.run('state.npcs.颜更衣.dead=true');assert.ok(!allowed());
+});
+
+test('三途后五章遇空回包，逐章由在场人给出可核实的行动，完成后读档不重结',async()=>{
+ for(const route of ['fan','tong','an']){
+   const f=fixture(route,6);
+   for(let k=6;k<=10;k++){
+     assert.ok(f.run('openChapter()'));
+     const blank={narrative:'',scene:{state:'ongoing',parts:[]}};
+     await f.reply(blank);
+     assert.equal(f.run('chapter.c.proof.length'),1,route+k+' '+f.run('JSON.stringify(sceneCtx.lines)'));
+     await f.reply(blank,'（旁观）');
+     assert.equal(f.run('chapter.c.done'),true,route+k+' '+f.run('JSON.stringify(sceneCtx.lines)'));
+     assert.ok(f.run('chapter.c.memory.action'));
+     f.run('reload()');
+     assert.equal(f.run('state.mainLine.stage'),Math.min(k+1,10));
+     assert.equal(f.run('state.mainLine.finished'),k===10);
+     assert.equal(f.run('DestinyScenes.finish(state,chapter)'),false);
+   }
+ }
+});
+
+test('原场景仍在，取消请求后到达的旧回包也不能改对白或结算',async()=>{
+ const f=fixture('fan');
+ f.run('openChapter()');
+ await f.reply(f.report(1,'颜更衣','我的座签叫人撤了。'));
+ let respond;
+ f.out.push(()=>new Promise(resolve=>{respond=resolve}));
+ f.run("Game.sceneRound('我想请她坐下。')");
+ await tick();
+ assert.equal(f.run("loadCurrent().state.mainLine.destinyBook.chapters[1].lines.at(-1).text"),'我想请她坐下。');
+ f.run('cancelInFlight()');
+ respond(f.report(2,'陈皇后','照原座次留席。',{extra:[{type:'narr',text:'座签摆回了原处。'}]}));
+ await tick();
+ assert.equal(f.run('chapter.c.lines.at(-1).who'),'me');
+ assert.equal(f.run('state.mainLine.stage'),1);
 });

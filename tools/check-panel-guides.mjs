@@ -182,7 +182,7 @@ async function run(save){
     await tap('#hsScroll');await silent();await tap('#fanOpenChapters');await silent();
     assert.match(await $('[data-chapter="1"]').innerText(),/可游玩/);
     await again();await check('10-unlocked',/可游玩/);
-    replies.push(scene(actor,'席签原在这里，怎么撤了我的位置？'),scene(actor,'原是近门的那个位置。'),end());
+    replies.push(scene(actor,'席签原在这里，怎么撤了我的位置？'),scene(await page.evaluate(()=>occupyingQueen(state)||emperorSceneId()),'原是近门的那个位置。'));
     await tap('[data-chapter="1"]');
     await page.waitForSelector('#chatInput');
     await tour('11-chapter',2);await close();
@@ -194,7 +194,7 @@ async function run(save){
     assert.match(await $('[data-chapter="1"]').innerText(),/继续/);
     await tap('[data-chapter="1"]');await page.waitForSelector('#chatInput');
     assert.ok((await $('#chatBody').innerText()).includes(line));
-    await silent();replies.push(end());await finishChat();
+    await silent();await finishChat();
     await page.evaluate(()=>{state.palaceOffice={name:'份例核查',staffing:'自行裁定'}});
     await power();await silent();
     await again();await tour('12-authority',3);await close();

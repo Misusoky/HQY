@@ -1,0 +1,169 @@
+// node tools/check-destiny-mobile.mjs 需要 Playwright 和 Chromium。内测域名和模型回复均由本地拦截。
+import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {resolve,sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const {chromium}=createRequire(import.meta.url)('playwright');
+const root=fileURLToPath(new URL('../',import.meta.url));
+const host='https://dev.hongqiangyin-preview.pages.dev';
+const browser=await chromium.launch({
+  executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)
+});
+const errors=[];
+const scene=(who,line)=>({hasEvent:true,visitReception:'met',narrative:'',scene:{
+  state:'ongoing',who,where:'中宫',parts:[{type:'say',who,text:line}]},statePatch:{},changes:[]});
+const end=()=>({hasEvent:false,narrative:'你告辞回了住处。',changes:[],statePatch:{},scene:{state:'resolve',parts:[]}});
+const replies=[];
+async function routeRequest(route){
+  const url=new URL(route.request().url());
+  if(url.origin==='https://model.invalid'){
+    const item=replies.shift();
+    const content=route.request().postDataJSON().messages.at(-1).content;
+    const cast=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]).分工;
+    const reply=item&&scene(cast[item.role],item.line);
+    if(item?.extra)reply.scene.parts.push(...item.extra);
+    if(item?.lead)reply.scene.parts.unshift({type:'say',who:cast.high,text:item.lead});
+    if(!reply)errors.push('意外的模型调用');
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{
+      finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply||end())}}]}});
+  }
+  const file=resolve(root,url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1)));
+  if(url.origin!==host||!file.startsWith(resolve(root)+sep)||!existsSync(file))return route.abort();
+  return route.fulfill({path:file});
+}
+
+async function run(id,alt){
+  const page=await browser.newPage({viewport:alt?{width:360,height:720}:{width:390,height:844},
+    deviceScaleFactor:2,hasTouch:true,isMobile:true,locale:'zh-CN',serviceWorkers:'block',reducedMotion:alt?'reduce':'no-preference'});
+  // 固定只用于回归的随机序列，避免偶发来访、开局人选变化挤掉预定操作。
+  await page.addInitScript(()=>{
+    let seed=1549;
+    Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  });
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',routeRequest);
+  page.setDefaultTimeout(10000);
+  const $=s=>page.locator(s).first();
+  const tap=async s=>{await $(s).tap();await page.waitForTimeout(360)};
+  const close=()=>tap('.guide-close'),dismiss=async()=>{if(await $('.guide-close').count())await close()};
+  const silent=async()=>{await page.waitForTimeout(180);assert.equal(await $('.guide-layer').count(),0)};
+  const keys=()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('hqy.guide.')).sort());
+  async function notices(){
+    for(let i=0;i<5;i++){
+      const button=$('#palaceNewsModal.on #palaceNewsClose,#questModal.on button,#promoteModal.on .rm-ops button');
+      if(!await button.isVisible())break;
+      await button.tap();await page.waitForTimeout(420);
+    }
+  }
+  const resume=async()=>{
+    await tap('button:text-is("继续本机进度")');
+    await page.waitForTimeout(1800);await notices();
+  };
+  try{
+    await page.goto(host);
+    for(const s of ['button:text-is("开新档")','button:text-is("下一步")','button:text-is("以此档案入宫")',
+        'button:text-is("继续"):visible','button:text-is("继续"):visible','button:text-is("入梦")',
+        'button:has-text("'+({fan:'翻手为云',tong:'白首同心',an:'长乐岁安'})[id]+'")','#dreamConfirm']){
+        await tap(s);
+        await silent();
+      }
+    await page.waitForTimeout(1700);
+    await silent();
+    assert.deepEqual(await keys(),[]);
+
+    await page.evaluate(()=>{
+      saveSettings({...loadSettings(),apiKey:'local',baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false});
+      for(const who of palaceConsortIds(state)){unlockNpc(who,'初识');state.relationships[who]={type:'好感',value:65}}
+      DestinyScenes.noteContacts(state);persistCurrent();
+    });
+    const send=async text=>{
+      await $('#chatInput').fill(text);await tap('#chatDraft .go');
+      await page.waitForFunction(()=>!document.querySelector('#chatOpts .typing'));
+    };
+    const open=async(k,role,line)=>{
+      await notices();
+      await tap('#hsScroll');await dismiss();await tap('#fanOpenChapters');await dismiss();
+      if(line)replies.push({role,line});
+      await tap('[data-chapter="'+k+'"]');await page.waitForSelector('#chatInput');await dismiss();
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
+    };
+    const reload=async()=>{await page.reload();await resume()};
+    const done=async k=>{
+      await page.waitForSelector('#chatOpts button:text-is("继续")');
+      const snapshot=()=>page.evaluate(()=>[state.mainLine.stage,state.chronicle.length,state.protagonist.points,state.mainLine.destinyBook.chapters[state.mainLine.stage-1]?.memory]);
+      const before=await snapshot();
+      assert.equal(before[0],k+1);
+      assert.ok(before[3].result);
+      await page.evaluate(()=>{Game.finishDestinyScene();Game.sceneEnd()});
+      if(k===1&&alt)await reload();
+      else await tap('#chatOpts button:text-is("继续")');
+      assert.deepEqual(await snapshot(),before);
+    };
+    const [intro,choice,reply,second,answer,verdict]={
+      fan:['我的座签教人挪到柱后了。',alt?'让她坐东首，离记事的人近些。':'我先听听。',alt?'给她换一席，东首第三位。':'照原座次留席。','荐帖一准，替我传话的旧人便要撤走。','留下旧人，两班轮值。','撤了这道荐帖，原经手人照旧当差。'],
+      tong:['陛下在廊下喝茶，我去外头候着。','我喜欢'+(alt?'甜杏仁':'淡茶')+'。',alt?'朕记得你喜欢甜杏仁。尝尝这碟。':'你说喜欢淡茶，朕叫人换了一盏。','御前的请帖撤了，我只见他们抬走了椅子。','若想见我，何不亲自来问？','以后照例请安，私下朕亲自来邀。'],
+      an:['门口没人问来处，连钥匙也留在锁上。',alt?'请来客先留名。':'天黑后只从侧门递帖。',alt?'往后来客先留名，我头一个写。':'入夜只走侧门，先递帖再开门。','我误以为你连我也不愿见了。','我怕有人冒名，你自管来。','我收回你有意疏远我的话，明日亲自澄清。']
+    }[id];
+    await open(1,'low',intro);
+    if(id==='fan'&&!alt){
+      replies.push({role:'judge',line:'签背面有两行墨，后添的那行还没干。'});
+      await send(choice);
+      await tap('#chatEnd');await tap('#chatEnd');await tap('#chatOpts button:text-is("继续")');
+      await open(1);
+      assert.ok((await $('#chatBody').innerText()).includes('墨'));
+      replies.push({role:'low',line:intro});
+      await send('（静候下文）');
+    }else{
+      replies.push({role:({fan:'judge',an:'low',tong:'ruler'})[id],line:reply,
+        extra:id==='fan'?[{type:'narr',text:'宫人换上一张座签，引她坐到东首。'}]:[]});
+      await send(choice);
+    }
+    console.log(id,alt,await $('#chatBody').innerText());
+    await done(1);
+    await open(2,'high',second);
+    const body=await $('#chatBody').innerText();
+    assert.ok(body.includes(id==='fan'?(alt?'东首':'座签摆回'):reply),body);
+    if(id==='fan'){
+      replies.push({role:'opponent',line:'荐人若出了错，自有具名的人担责。',lead:'我愿拿自己的名帖作保。'});
+      await send('（旁听）');
+      const visible=await $('#chatBody').innerText();
+      assert.ok(visible.includes('名帖作保')&&visible.includes('具名的人担责'));
+      assert.equal(await page.evaluate(()=>document.querySelector('#chatAva').dataset.speaker===sceneCtx.destiny.cast.opponent),true);
+    }
+    replies.push({role:id==='an'?'high':'ruler',line:verdict});
+    await send(answer);
+    console.log(await $('#chatBody').innerText());
+    await done(2);
+    if(id==='an'&&alt){
+      // 合成旧档，保留刚才演出的头两章，移除新版记忆。后段从旧对白凭据续入。
+      await notices();
+      await page.evaluate(()=>{
+        const ml=state.mainLine;
+        for(const c of Object.values(ml.destinyBook.chapters))delete c.memory;
+        ml.stage=8;mainLineSync();persistCurrent();
+      });
+      await reload();
+      for(const [k,role,line] of [[8,'low','墙根积水到脚面，能借路么？'],[9,'high','我一登门，倒累你费心答礼。'],[10,'low','换班时，旧人说的规矩谁记得？']]){
+        await open(k,role,line);
+        const shown=await $('#chatBody').innerText();
+        if(k===9)assert.ok(shown.includes('路标'),shown);
+        if(k===10)assert.ok(shown.includes(reply)&&shown.includes('拜帖'),shown);
+        replies.push({role,line});
+        await send('（静听）');
+        await page.waitForSelector('#chatOpts button:text-is("继续")');
+        const played=await $('#chatBody').innerText();
+        if(k===10)assert.ok(played.includes('今日也说给新班听'),played);
+        console.log(k,played);
+        if(k<10)await done(k);
+        else {
+          await reload();
+          assert.equal(await page.evaluate(()=>state.mainLine.finished&&state.mainLine.stage===10),true);
+        }
+      }
+    }
+    assert.deepEqual(errors,[]);assert.deepEqual(replies,[]);
+  }finally{await page.close()}
+}
+try{for(const id of process.argv.length>2?process.argv.slice(2):['fan','tong','an'])for(const alt of process.env.ALT_ONLY?[true]:[false,true])await run(id,alt)}finally{await browser.close()}
