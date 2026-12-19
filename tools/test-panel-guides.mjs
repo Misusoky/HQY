@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const read=file=>readFileSync(file,'utf8');
+const ui=read('js/ui.js'),html=read('index.html'),game=read('js/game.js'),rules=read('js/rules.js');
+const src=read('js/panel-guides.js');
+const {pages,tabs,places,except,aliases}=vm.runInNewContext(src+';PanelGuides');
+const ids=(s,r)=>[...s.matchAll(r)].map(m=>m[1]);
+function check(table,keys){
+  assert.ok(keys.length,'没有找到入口，检查扫描规则');
+  for(const key of keys){
+    const entry=table[key];
+    assert.ok(Object.hasOwn(table,key)&&entry,'缺少引导或例外 '+key);
+    if(typeof entry==='function'||typeof entry==='string'||entry.skip?.trim())continue;
+    const steps=[].concat(entry);
+    assert.ok(steps.length&&steps.every(s=>s.target&&s.title?.trim()&&s.text?.trim()),'步骤缺少目标、标题或正文 '+key);
+  }
+}
+test('定途后直接进入第一旬，接续旧档并保留开局故事',()=>{
+  assert.doesNotMatch(html+game,/showTutorial\(|guideSkip|guideSpot|_tutorialCapture/);
+  assert.match(game,/opening.phase==='interface'\)this._afterOpening/);
+  const after=game.slice(game.indexOf('  _afterOpening(){'),game.indexOf('  startWorldGen(){'));
+  for(const key of ['unlockNpc','delete state.tutorialOpening','npcLifePrepare','saveXunStart','_runNpcLife'])assert.ok(after.includes(key));
+  assert.match(game,/phase:'story'/);
+});
+test('检查实际路由、直达入口、场景、原生窗口和弹窗',()=>{
+  const routes=ui.slice(ui.indexOf('  renderSheet('),ui.indexOf('  slideSheetTab('));
+  const names=ids(routes,/name\s*===\s*['"]([^'"]+)/g);
+  assert.ok(names.length>=45);
+  check(pages,names.map(k=>aliases[k]||k).concat(ids(rules,/const HOSPITAL_CASE=\{title:'([^']+)'/g)));
+  check(pages,ids(html+ui+game,/\b(?:goSheet|openSheet|renderSheet)\(['"]([^'"]+)/g).map(k=>aliases[k]||k));
+  check(places,ids(rules.split('const PLACES={')[1].split('\n};')[0],/^  (\w+):\{name:/gm));
+  const windows=html.match(/<(?:dialog|div)\b[^>]*>/g).filter(t=>/^<dialog|class="(?:restmodal|mapview|chatview|placeview|sheet )/.test(t));
+  check({...pages,...except,placeview:'场景按地点登记',sheet:'按实际路由登记'},windows.map(t=>t.match(/id="([^"]+)"/)?.[1]).filter(Boolean));
+});
+test('子面板独立覆盖，新增标签未登记时失败',()=>{
+  const section=name=>ui.split('  '+name+'(')[1].split('\n  },')[0];
+  for(const [key,method] of [['状态','sheetStatus'],['设置','sheetSettings']])check(tabs[key],ids(section(method),/\{k:'([^']+)'/g));
+  for(const [key,method] of [['宫务','sheetGongwu'],['布局','sheetIntrigue']])check(tabs[key],ids(section(method),/tab\('([^']+)'/g));
+  check(tabs.宫务,['宴席']);
+  check(tabs.宫谱,ids(section('sheetRegistry').split('];')[0],/'([^']+)'/g));
+  for(const key of ['行囊','提交待办物品','物品'])check(tabs[key],ids(read('js/storage.js').split('const ITEM_TABS=')[1].split(';')[0],/\['([^']+)'/g));
+  check(tabs.fitting,ids(html,/Fitting.tab\('([^']+)'/g));
+  check(tabs.命途,ids(ui,/this.destinyFold\('([^']+)'/g));
+  for(const [key,method] of [['NPC详情','sheetNpcDetail'],['宫人详情','sheetServantDetail']])check(tabs[key],ids(section(method),/section\('([^']+)'/g));
+  check(tabs.墨妙斋,ids(ui,/typeRow\('([^']+)'/g));
+  check(tabs.小厨房,ids(section('sheetKitchen').split('const tabs=')[1].split('.map')[0],/\['([^']+)'/g));
+  check(tabs.手作,ids(section('sheetCraft').split('kindsAvail=')[1].split('.filter')[0],/'([^']+)'/g));
+  console.log('页面',Object.keys(pages).length,'场景',Object.keys(places).length,'子页',Object.values(tabs).reduce((n,x)=>n+Object.keys(x).length,0),'例外',Object.keys(except).length);
+});
+test('说明步骤有明确目标，例外有理由，同名子页按真实页面单独登记',()=>{
+  for(const table of [pages,places,...Object.values(tabs)])check(table,Object.keys(table));
+  check(tabs.剧情详情,['已结案','份例案']);
+  check(tabs.核查宫务,ids(ui,/data-guide-page="([^"$]+)"/g));
+  for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
+  assert.ok(pages['screen-main'].some(s=>s.target==='#hsAllowance'));
+  assert.deepEqual(Array.from(tabs.核查宫务.复核,s=>s.target),['@照册纠正','@先问经手人']);
+  assert.match(tabs.核查宫务.复核[0].text,/10 点精力/);
+  assert.match(tabs.核查宫务.复核[1].text,/5 点精力.*下旬.*回话/);
+});
+test('孕事只按眼下能看到的内容说明，未请脉不提前报喜，有子女才引导教养',()=>{
+  const state={pregnancy:null};
+  const guide=vm.runInNewContext(src+';PanelGuides.tabs.状态.孕事',{state});
+  const page={querySelector:()=>null};
+  const [empty]=guide(page);
+  assert.ok(empty.manualOnly);
+  assert.match(empty.text,/孕月.*胎象/);
+  assert.doesNotMatch(empty.text,/气血|才艺/);
+  state.pregnancy={confirmed:false};
+  const [pending]=guide(page);
+  assert.ok(pending.manualOnly);
+  assert.match(pending.text,/太医.*请脉/);
+  assert.doesNotMatch(pending.text,/有孕|胎象|临盆/);
+  state.pregnancy.confirmed=true;
+  const child={};
+  const [record,action]=guide({querySelector:()=>child});
+  assert.ok(record.manualOnly);
+  assert.match(record.text,/胎象.*临盆/);
+  assert.ok(!action.manualOnly);
+  assert.equal(action.target,child);
+  assert.match(action.text,/庭院 · 子女/);
+});
+test('按实际前台页面记已读，别名、刷新和换档不重弹，手动重看只操作讲解',()=>{
+  const saved=new Map();
+  function browser(){
+    let title,tab,visible,backdrop=false,frame=0,change;
+    const queue=[];
+    class Node{
+      constructor(type='div'){
+        this.type=type;this.children=[];this.style={setProperty(){}};this.dataset={};
+        this.classList={contains:k=>k===this.className};this.offsetWidth=300;this.offsetHeight=140;
+      }
+      matches(){return false}
+      closest(){return null}
+      append(...nodes){this.children.push(...nodes);for(const n of nodes)if(typeof n==='object')n.isConnected=true}
+      replaceChildren(...nodes){this.children=[];this.append(...nodes)}
+      insertBefore(n){this.append(n)}
+      getClientRects(){return visible?[{}]:[]}
+      getBoundingClientRect(){return {top:300,left:22,bottom:344,right:172,width:150,height:44}}
+      getAnimations(){return []}
+      remove(){this.isConnected=false}
+      scrollIntoView(){}
+      focus(){}
+      setAttribute(){}
+      querySelector(){return null}
+      find(cls){
+        if(!this.isConnected)return;
+        if(this.className===cls)return this;
+        for(const n of this.children){const result=n.find?.(cls);if(result)return result}
+      }
+    }
+    const head=new Node(),button=new Node(),body=new Node(),root=new Node(),cover=new Node();
+    root.id='sheet';cover.id='busyModal';root.append(head,button);body.isConnected=true;
+    root.querySelector=s=>s.includes('.sheet-head')?head:tab&&s.includes('sheet-snav')?{dataset:{pane:tab}}:null;
+    root.querySelectorAll=()=>[button];
+    const document={body,addEventListener(){},querySelectorAll:()=>[],createElement:t=>new Node(t),
+      querySelector:s=>s==='#sheet.on'?root:s==='#sheetTitle'?{textContent:title}:s==='.restmodal.on[id]'&&backdrop?cover:null};
+    vm.runInNewContext(src,{document,window:{addEventListener(){}},innerWidth:390,innerHeight:844,
+      getComputedStyle:()=>({visibility:'visible'}),localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
+      MutationObserver:class{constructor(cb){change=cb}observe(){}},requestAnimationFrame(cb){queue.push(cb);return ++frame}});
+    function flush(){
+      let n=0;
+      while(queue.length){assert.ok(++n<16);queue.shift()()}
+      return body.find('guide-head')?.children[0].textContent;
+    }
+    return {
+      open(name,pane,shown=true,covered=false){
+        title=name;tab=pane;visible=shown;backdrop=covered;button.textContent=tab;
+        change();return flush();
+      },
+      hasReplay(){return !!head.find('guide-open')},
+      press(cls){(head.find(cls)||body.find(cls)).onclick();return flush()}
+    };
+  }
+  const b=browser();
+  assert.equal(b.open('宫谱','后宫',false),undefined);
+  assert.equal(b.open('宫谱','后宫',true,true),undefined);
+  assert.equal(saved.size,0);
+  assert.equal(b.open('人物','后宫'),pages.宫谱.title);
+  assert.deepEqual([...saved.keys()],['hqy.guide.宫谱','hqy.guide.宫谱/后宫']);
+  assert.equal(b.press('guide-advance'),tabs.宫谱.后宫.title);
+  assert.equal(b.press('guide-prev'),pages.宫谱.title);
+  assert.equal(b.press('guide-close'),undefined);
+  assert.equal(b.press('guide-open'),pages.宫谱.title);
+  assert.equal(b.open('宫谱','派系'),tabs.宫谱.派系.title);
+  assert.equal(b.open('宫谱','后宫'),undefined);
+  assert.equal(browser().open('宫谱','派系'),undefined);
+  assert.equal(browser().open('宫谱','家族'),tabs.宫谱.家族.title);
+  saved.set('hqy.guide.宫务','1');
+  assert.equal(browser().open('宫务','行事'),tabs.宫务.行事[0].title);
+  assert.equal(browser().open('位份表',''),undefined);
+  assert.ok(!saved.has('hqy.guide.位份表'));
+  const settings=browser();
+  assert.equal(settings.open('设置','通用'),undefined);
+  assert.ok(!settings.hasReplay()&&!saved.has('hqy.guide.设置'));
+  assert.equal(settings.open('设置','存档'),pages.设置.title);
+  assert.equal(settings.open('设置','通用'),undefined);
+  assert.ok(!settings.hasReplay());
+  assert.equal(settings.open('行囊','work'),pages.行囊.title);
+  settings.press('guide-close');
+  assert.equal(settings.open('行囊','story'),undefined);
+  assert.equal(settings.press('guide-open'),pages.行囊.title);
+});
