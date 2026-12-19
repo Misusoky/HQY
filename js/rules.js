@@ -8419,7 +8419,10 @@ function playerAvatarHtml(cls,creator=false){
 function avatarHtml(who,cls){
   if(who&&who===state?.protagonist?.name)return playerAvatarHtml(cls);
   const src=avatarOf(who);
-  if(src)return `<img class="av ${cls||''}" src="${escAttr(src)}" alt="" loading="lazy" decoding="async">`;
+  if(src){
+    const crest=[1,3,4,5,6,8,10,11,31,32,37,44,45,46,47,67,68].includes(avatarIdOf(src));
+    return `<span class="av ${cls||''} av-portrait${crest?' av-crest':''}" aria-hidden="true"><img src="${escAttr(src)}" alt="" loading="lazy" decoding="async"></span>`;
+  }
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
 }
 /* ============================================================ 捏主控（本地随机生成） */

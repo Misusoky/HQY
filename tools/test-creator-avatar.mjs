@@ -131,3 +131,13 @@ test('完整开局名册按身份发图，常规与自定义出身都不携带�
   }).flat()`);
   assert.deepEqual(Array.from(results),[]);
 });
+
+test('NPC 只拉近框内取景，保留本人的头像、大冠余量和原占位',()=>{
+  run(`state={protagonist:{name:'阿宁'},world:{emperor:{name:'陆昀'}},npcs:{
+    赵答应:{rank:'答应',avatar:AV(7)},皇帝:{rank:'皇帝',realName:'陆昀',avatar:AV(44)}
+  }}`);
+  assert.match(run("avatarHtml('赵答应','sm')"),/class="av sm av-portrait"[^>]*><img src="assets\/avatars\/7\.jpg"/);
+  assert.match(run("avatarHtml('皇帝','poetry-avatar')"),/class="av poetry-avatar av-portrait av-crest"[^>]*><img src="assets\/avatars\/44\.jpg"/);
+  assert.match(run("avatarHtml('阿宁')"),/data-player-avatar/);
+  assert.match(run("avatarHtml('访客','duty-avatar')"),/av-fb duty-avatar/);
+});

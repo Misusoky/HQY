@@ -138,11 +138,11 @@ const Fitting=(()=>{
     return Promise.all([load(url('portrait')),style,base])
       .then(([portrait,locks,skin])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,makeup)}));
   }
-  // 以双眼中点 (518,195) 定取景框。保留发顶、耳坠与领缘，不截取受屏幕尺寸影响的预览。
+  // 以双眼中点 (518,195) 定取景框。优先让小头像里的五官清楚，不截取受屏幕尺寸影响的预览。
   function snapshot(head,clothes){
     const c=document.createElement('canvas');
     c.width=c.height=384;
-    const g=c.getContext('2d'),scale=c.width/360,x=c.width/2-518*scale,y=c.height*.496-195*scale;
+    const g=c.getContext('2d'),scale=c.width/330,x=c.width/2-518*scale,y=c.height*.496-195*scale;
     g.fillStyle='#ecdbc7';g.fillRect(0,0,c.width,c.height);
     g.imageSmoothingQuality='high';
     FitPortraits.draw(g,head,x,y,scale);
