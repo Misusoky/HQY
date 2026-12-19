@@ -19,3 +19,5 @@ CREATE TABLE IF NOT EXISTS trial_surveys (
   created_at INTEGER NOT NULL,
   reward_day INTEGER NOT NULL
 );
+
+-- Before deploying the trial Worker, also apply tools/trial-pool-totals.sql.

@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs';
 const {handleTrial}=await import('data:text/javascript;base64,'+
   readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url)).toString('base64'));
 const origin='https://hongqiangyin-preview.pages.dev';
+const poolMigration=readFileSync(new URL('./trial-pool-totals.sql',import.meta.url),'utf8');
 const fixture=()=>{
   const db=new DatabaseSync(':memory:'), statements=[];
   db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
+  db.exec(poolMigration);
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
     prepare(sql){statements.push(sql);return {bind(...args){return {
       first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)
@@ -373,4 +375,35 @@ test('bonus can pay for calls after daily allowance is spent, without widening t
  f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run('shared', 'other',49_000_000,f.now());
  assert.equal(await remaining(f,key),0);
  assert.equal((await f.request('chat',{key,data})).status,429);
+});
+
+test('rollup backfills old rows once and tracks reserve, settlement, cancellation, and deletes atomically',()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../docs/trial-schema.sql',import.meta.url),'utf8'));
+  db.exec("INSERT INTO trial_passes VALUES ('p',0,999);INSERT INTO trial_calls VALUES ('old','p',300,0)");
+  db.exec(poolMigration);
+  const total=()=>db.prepare('SELECT cost FROM trial_pool_totals WHERE id=1').get().cost;
+  assert.equal(total(),300);
+  db.exec("INSERT INTO trial_calls VALUES('hold','p',900,0);");
+  assert.equal(total(),1200);
+  db.exec("UPDATE trial_calls SET cost=50 WHERE id='hold'");
+  assert.equal(total(),350);
+  db.exec(poolMigration);
+  assert.equal(total(),350);
+  db.exec("DELETE FROM trial_calls WHERE id='hold'");
+  assert.equal(total(),300);
+  assert.throws(()=>db.exec("UPDATE trial_calls SET cost=-1 WHERE id='old'"));
+  assert.equal(total(),300);
+});
+test('shared pool runtime never sums the whole ledger and a missing total fails closed',async()=>{
+ const f=fixture(),key=await f.claim();
+ assert.equal((await f.request('status',{key})).headers.get('x-hqy-trial-ledger'),'rolling-v1');
+ assert.equal((await f.request('chat',{key,data})).status,200);
+ assert.equal(f.db.prepare('SELECT cost FROM trial_pool_totals WHERE id=1').get().cost,100);
+ assert.ok(f.statements.every(s=>!/SUM\(cost\) FROM trial_calls\s*\)/i.test(s)));
+ f.db.exec("DELETE FROM trial_pool_totals");
+ assert.equal((await f.request('status',{key})).status,503);
+ const before=f.calls();
+ assert.equal((await f.request('chat',{key,data})).status,429);
+ assert.equal(f.calls(),before);
 });
