@@ -487,7 +487,7 @@ function applyPatch(patch,castSet,chosenTitle=null){
     if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
       continue}
-    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
+    if(/^(?:wisdomPractice|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket|lastTeahouseMonth)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
     if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
       const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
       continue}
@@ -2211,9 +2211,10 @@ const Game={
           rankTitleOf(state.protagonist.rank)==='皇后'?'中宫不另请封号':'';
         if(note)return `<div class="place-act" role="status">${esc(note)}</div>`;
       }
+      const tea=a.arg==='teahouse',teaBlocked=tea&&this.teahouseBlock(marketKey());
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
-      return `<button class="place-act" ${visited||short||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
+      return `<button class="place-act" ${visited||short||teaBlocked||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':tea?'<span class="pa-cost">'+esc(teaBlocked||'精力 '+TEAHOUSE_ENERGY+' · 银两 '+TEAHOUSE_FEE)+'</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
     }).join('')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
   },
   openNurseryHeir(i){
@@ -2710,10 +2711,25 @@ const Game={
     else if(visit){this.openCity();}
     else UI.renderSheet('宫谱',key);
   },
+  teahouseBlock(month){
+    if(month!==marketKey())return '月份已变，请重新选择听书';
+    if(state.lastTeahouseMonth===month)return '本月已听书';
+    if((state.energy??0)<TEAHOUSE_ENERGY)return '精力不足';
+    if((Number(state.protagonist?.silver)||0)<TEAHOUSE_FEE)return '银两不足';
+    return '';
+  },
+  settleTeahouse(month){
+    if(this.teahouseBlock(month))return null;
+    state.lastTeahouseMonth=month;
+    state.protagonist.silver-=TEAHOUSE_FEE;
+    return addWisdom(state,1);
+  },
   outing(kind){ // 办完一处，留在京城继续行程
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const o=OUTINGS[kind];if(!o||kind==='family'&&!familyResidenceAvailable(state)||!this.canEnterCityPlace()||this._place!==kind)return;
     if((state.energy??0)<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
+    const teaMonth=kind==='teahouse'?marketKey():null;
+    if(teaMonth){const reason=this.teahouseBlock(teaMonth);if(reason){toast(reason);return}}
     const house=state.familyHouse;
     const letter=kind==='family'&&house?familyLetter(house).record:null;
     if(letter&&!letter.reply&&!letter.resolved&&(state.turn||0)>=letter.letterAt){
@@ -2725,7 +2741,7 @@ const Game={
     const gate=state.outsidePalace==='pass'?'这一趟出宫时已验过御赐腰牌。':'这一趟出宫时已经打点放行；不再收费。';
     const tips={
       market:'到东市西市走一遭：看货、问价、还价、听摊贩与行人闲话。带了多少银两自己掂量；若要买什么，按实扣 protagonist.silver 并写 inventory.add，不得白拿。市井人物只作背景，不得凭空添一位与后宫有关的要紧人物；若遇见宫中旧识或某府下人，须合情理。',
-      teahouse:'寻一处茶楼坐下，听说书、听邻桌闲话。可带回一两条市井传闻（写明从谁口中听来、可能失真），与宫中在途引线有关的须自然勾连，不得让主控得到上帝视角。',
+      teahouse:'寻一处茶楼坐下，听说书、听邻桌闲话。可带回一两条市井传闻（写明从谁口中听来、可能失真），与宫中在途引线有关的须自然勾连，不得让主控得到上帝视角。茶钱与听书所得的慧心由游戏结算，本轮只写见闻和剧情。',
       temple:'往寺观上香、求签、听梵音。签文与香火只作心境与伏笔，不得写成灵验超自然；可遇见香客、尼道、捐资的官眷，言行合身份。',
       family:'回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
         +'。按主控的家世写往来，勿凭空指定其他亲属或改写家书的结果。家族援助由前端家书入口结算，本场不发家财或家族道具。'
@@ -2738,7 +2754,7 @@ const Game={
     const leadHint=hits.length?`\n【呼应引线】此行与在途引线相关：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场自然带出，能兑现的当旬兑现并回写台账；不必每条都塞进正文。`:'';
     const pendHint=phits.length?`\n【呼应待续】此行与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或问起，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
     const msg=`第${xunNo()}旬第一轮：玩家已经在宫外，现在前往${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n事毕仍在京城，回宫外街道再择去处；不要替玩家回宫，不改出宫资格，不另扣打点银两。若本旬触发剧情，停下等玩家应对；若无事，完整结算本旬。${leadHint}${pendHint}`;
-    this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),cityOuting:true,mode:{kind:'act',text:'出宫·'+o.label,ctx}});
+    this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),cityOuting:true,teaMonth,mode:{kind:'act',text:'出宫·'+o.label,ctx}});
   },
   canEnterCityPlace(){
     if(!cityTripActive(state)){toast('须先凭御赐腰牌或打点出宫');return false}
@@ -2751,7 +2767,8 @@ const Game={
   },
   buyCityMarket(key,name){
     if(phase!=='FOCUS_SELECT'||key!==this._place||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
-    const shop=CITY_MARKET_GOODS[key],good=cityMarketStalls(key).flatMap(s=>s.goods).find(g=>g[0]===name);
+    const shop=CITY_MARKET_GOODS[key],stalls=cityMarketStalls(key);
+    const index=stalls.findIndex(s=>s.goods.some(g=>g[0]===name)),good=stalls[index]?.goods.find(g=>g[0]===name);
     if(!good)return;
     const [item,price,,type]=good,p=state.protagonist;
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
@@ -2770,7 +2787,7 @@ const Game={
       ...(food?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[item])}:{}),
       ...(material?{mat:true,matKind:material.kind,matTier:material.tier,matTags:material.tags.slice()}:{})}]);
     logXunAction(shop.label+'采买·'+item);
-    syncActionState();UI.updateStatusbar();UI.renderSheet(shop.label,null,true);
+    syncActionState();UI.updateStatusbar();UI.refreshCityStall(key,index);
     toast('已购「'+item+'」，支银 '+price+' 两');
   },
   buyBlackMarket(id){
@@ -3730,6 +3747,26 @@ const Game={
     if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)msg+=dialogueTaskPrompt(taskEntries,noScene);
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId});
     const settle=p=>settleAtXun(()=>{
+      if(opts?.teaMonth){
+        const gain=this.settleTeahouse(opts.teaMonth);
+        if(gain===null){phase='FOCUS_SELECT';UI.hideBusy();this.renderPlaceActs();toast(this.teahouseBlock(opts.teaMonth));return}
+        const patch=p.statePatch;
+        if(patch&&typeof patch==='object'){
+          for(const k of ['energy','lastTeahouseMonth','protagonist.silver','protagonist.attributes.才华','protagonist.attributes.慧心'])delete patch[k];
+          const keepWisdom=attrs=>{
+            if(!attrs||typeof attrs!=='object'||Array.isArray(attrs))return;
+            const {才华,慧心,...rest}=attrs;
+            return rest;
+          };
+          if(Object.hasOwn(patch,'protagonist.attributes'))patch['protagonist.attributes']=keepWisdom(patch['protagonist.attributes'])||{};
+          if(Object.hasOwn(patch,'protagonist')&&patch.protagonist&&typeof patch.protagonist==='object'){
+            const {silver,attributes,...rest}=patch.protagonist;
+            const attrs=keepWisdom(attributes);
+            patch.protagonist=attrs?{...rest,attributes:attrs}:rest;
+          }
+        }
+        opts.teaDeltas=['银两 −'+TEAHOUSE_FEE,'精力 −'+TEAHOUSE_ENERGY,...(gain?['慧心 +'+gain]:[])];
+      }
       if(opts?.incense){
         this.spendIncense();
         p._incense=opts.incense;
@@ -3837,11 +3874,12 @@ const Game={
       state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0)); // 用尽即从行囊除名，别留一行「已典出」
       syncActionState();UI.updateStatusbar();
       if(state.energy<0){this.collapse();return}
+      if(opts?.teaDeltas){this.renderPlaceActs();if(p.hasEvent)UI.flashDeltas(opts.teaDeltas)}
       if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){if(adj.fest)p._fest=adj.fest;this.showIncident(p,{atHome:!!opts?.hostGuest})} // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
-        UI.actResult(focus,filterText(p.narrative),gardenFind?['获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts&&opts.foodDeltas)||[]); // 待续归局面页，不在结果弹窗重复
+        UI.actResult(focus,filterText(p.narrative),gardenFind?['获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||[])); // 待续归局面页，不在结果弹窗重复
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
@@ -3864,6 +3902,7 @@ const Game={
     const owner=state,used=lastUseIdx==null?null:state.inventory[lastUseIdx];
     const request={type:'r1',run:()=>{
       if(state!==owner)return;
+      if(opts?.teaMonth){const reason=this.teahouseBlock(opts.teaMonth);if(reason){phase='FOCUS_SELECT';this.renderPlaceActs();toast(reason);return}}
       if(used&&lastUseIdx==null){
         const i=state.inventory.indexOf(used);
         if(i<0||used.count<=0){this.errBackHome();return}

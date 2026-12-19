@@ -122,7 +122,7 @@ const CourtyardPlanting=(()=>{
   function act(action,i,id){if(canPlant())commit(state,()=>change(state,action,i,id),()=>{selected=-1;render()});}
   function buySeed(key,id){
     if(phase!=='FOCUS_SELECT'||Game._place!==key||!Game.canEnterCityPlace())return;
-    commit(state,()=>buy(state,key,id,marketKey()),()=>UI.renderSheet(CITY_MARKET_GOODS[key].label,null,true));
+    commit(state,()=>buy(state,key,id,marketKey()),()=>UI.refreshCityStall(key,-1));
   }
   function marketView(key){
     const rows=shopRows(key),g=garden(state),ym=marketKey();
@@ -152,5 +152,5 @@ const CourtyardPlanting=(()=>{
     }).join('');
     return '<div class="plant-yard"><p class="sheet-note">每畦每旬可照料一次，耗 10 精力，长势加一格。过旬未照料减一格，低于零就枯萎。长成以后可随时收。</p>'+supply+plots+'</div>';
   }
-  return {garden,request,buy,change,tick,open,choose,selectRequest,sendRequest,act,view,buySeed,marketView};
+  return {garden,request,buy,change,tick,open,choose,selectRequest,sendRequest,act,view,buySeed,marketView,hasMarketSeeds:key=>shopRows(key).length>0};
 })();

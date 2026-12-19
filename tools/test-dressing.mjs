@@ -219,7 +219,8 @@ test('东西市的 17 种成品覆盖全部发型与妆容。每种实购两件�
       const o=catalog[${i}],{name,city,price}=o,p=state.protagonist,was=p.silver;
       const buy=()=>Game.buyCityMarket(city,name);
       Game._place=city==='eastMarket'?'westMarket':'eastMarket';buy();
-      if(state.inventory.length||!UI.sheetCityMarket(city).includes(Dressing.hint(o)))return false;
+      const list=UI.sheetCityMarket(city),stall=UI.sheetCityStall(city,2);
+      if(state.inventory.length||list.includes(name)||!stall.includes(name)||!stall.includes(o.desc)||stall.includes(Dressing.hint(o)))return false;
       Game._place=city;buy();buy();buy();
       const it=state.inventory[0];
       if(it?.count!==2||it.kind!=='首饰'||!dressingAllowed(it)||it.mat||it.usable||!giftAllowed(it)||

@@ -1798,7 +1798,7 @@ const UI={
     const delegated=kitSel.mode==='maid';
     const cooks=Cook.maidCooks(),done=Cook.delegatedThisTurn();
     const tabs=[['self','亲自下厨'],['maid','宫女代做']].map(([id,label])=>`<button class="craftchip${(delegated?id==='maid':id==='self')?' on':''}" aria-pressed="${delegated?id==='maid':id==='self'}" onclick="Game.kitMode('${id}')">${label}</button>`).join('');
-    const maidChoices=cooks.map(c=>`<button class="craftchip${kitSel.maidId===c.id?' on':''}" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)">${esc(c.name)}${c.specialist?' · 擅膳食':''}</button>`).join('');
+    const maidChoices=cooks.map(c=>`<button type="button" class="studio-swatch workbench-maid" aria-pressed="${kitSel.maidId===c.id}" data-kitchen-maid="${escAttr(c.id)}" onclick="Game.kitMaid(this.dataset.kitchenMaid)"><span class="studio-swatch-title">${esc(c.name)}${c.specialist?' · 擅膳食':''}</span>${kitSel.maidId===c.id?'<span class="studio-seal" aria-hidden="true"></span>':''}</button>`).join('');
     const v=Cook.validate(Game.kitInput());
     const errs=v.errors;
     const canGo=v.ok;
@@ -1964,7 +1964,7 @@ const UI={
     if(title.dataset){
       const marks={
         flower:['状态','位份','位份表','子女','子女详情','亲眷详情','NPC详情','妃嫔详情','宫人详情','迷糊蝶'],
-        bag:['行囊','物品','物品详情','商城','商品详情','采买','采买详情','东市','西市','黑市','提交待办物品'],
+        bag:['行囊','物品','物品详情','商城','商品详情','采买','采买详情','东市','西市','铺子','黑市','提交待办物品'],
         book:['宫谱','人物','藏书阁','大事记','绘卷','命途','完整记录','家中来信','内务府案卷','份例簿','剧情详情'],
         lantern:['宫务','待办详情','情报详情','布局','差事安排','核查宫务','宴席','暗流重案','查看暗流账','设置'],
         fan:['手作','手作结果','墨妙斋','才艺修习','才艺详情','修习练法','献艺','对弈','求艺','节宴献艺','外观','陈设住处'],
@@ -2013,6 +2013,7 @@ const UI={
     else if(name==='采买详情')B.innerHTML=this.sheetMarketDetail(param);
     else if(name==='出宫')B.innerHTML=this.sheetOuting();
     else if(name==='东市'||name==='西市')B.innerHTML=this.sheetCityMarket(name==='东市'?'eastMarket':'westMarket');
+    else if(name==='铺子'){this._cityStall=param;B.innerHTML=this.sheetCityStall(param?.key,param?.index);}
     else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
     else if(name==='种植'&&typeof CourtyardPlanting!=='undefined')B.innerHTML=CourtyardPlanting.view();
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
@@ -2867,16 +2868,33 @@ const UI={
       ${rows||'<div class="sheet-note">眼下没有可选的妃嫔。</div>'}</div>`;
   },
   sheetCityMarket(key){
-    const shop=CITY_MARKET_GOODS[key],silver=Number(state.protagonist?.silver)||0;
-    return '<div class="market-inventory"><div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">'+esc(silver)+'</b> 两 · 买货不耗精力，每月初补货。</div></div>'+
-      cityMarketStalls(key).map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
-        stall.goods.map(g=>{
-          const [name,price,,type]=g,left=cityMarketStock(state,key,g);
-          const short=silver<price;
-          return `<button type="button" class="npcrow market-row${type==='ornament'?' market-ornament':''}" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
-            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='ornament'?esc(Dressing.hint({name})):type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
-            <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
-        }).join('')+'</section>').join('')+(typeof CourtyardPlanting==='undefined'?'':CourtyardPlanting.marketView(key))+'</div>';
+    const rows=cityMarketStalls(key).map((stall,index)=>[stall.label,index]);
+    if(typeof CourtyardPlanting!=='undefined'&&CourtyardPlanting.hasMarketSeeds(key))rows.push(['种子铺',-1]);
+    return '<div class="market-inventory"><div class="sec market-section">'+rows.map(([label,index])=>
+      `<button type="button" class="itemrow city-stall-entry" onclick="UI.goSheet('铺子',{key:'${key}',index:${index}})"><span>${esc(label)}</span><span class="go">›</span></button>`
+    ).join('')+'</div></div>';
+  },
+  refreshCityStall(key,index){
+    if($('#sheetTitle')?.textContent==='铺子'&&this._cityStall?.key===key&&this._cityStall.index===index)
+      this.renderSheet('铺子',this._cityStall,true);
+  },
+  sheetCityStall(key,index){
+    const shop=CITY_MARKET_GOODS[key];
+    if(!shop)return '';
+    const silver=Number(state.protagonist?.silver)||0;
+    const stall=cityMarketStalls(key)[index];
+    const intro=`<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回${esc(shop.label)}</button>
+      <div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">${esc(silver)}</b> 两 · 买货不耗精力，每月初补货。</div></div>`;
+    if(index===-1&&typeof CourtyardPlanting!=='undefined')return '<div class="market-inventory">'+intro+CourtyardPlanting.marketView(key)+'</div>';
+    if(!stall)return '';
+    return '<div class="market-inventory">'+intro+'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
+      stall.goods.map(g=>{
+        const [name,price,,type]=g,left=cityMarketStock(state,key,g),short=silver<price;
+        const detail=type==='ornament'?(Dressing.stock(name)?.description||'首饰'):type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物';
+        return `<button type="button" class="npcrow market-row${type==='ornament'?' market-ornament':''}" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
+          <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${esc(detail)}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
+          <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
+      }).join('')+'</section></div>';
   },
   sheetMarket(){
     const p=state.protagonist||{},m=state.market||{};
