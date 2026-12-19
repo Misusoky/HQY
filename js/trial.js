@@ -144,7 +144,7 @@ const Trial=(()=>{
     surveyOpen,surveySubmit,surveyReady,
     pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
-    <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。问卷奖励每人只领一次，用完也可以用自己的接口继续原档。</p>
+    <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。同一个试玩凭证只能提交一次问卷、领取一次奖励，用完也可以用自己的接口继续原档。</p>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
