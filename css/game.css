@@ -2269,10 +2269,12 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 #butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
 #butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
 
-.butterfly-dialog .rm-card,#butterflyManualDialog .rm-card{box-sizing:border-box;height:min(76dvh,555px);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+.butterfly-dialog .rm-card,#butterflyManualDialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}
+.butterfly-dialog .rm-card{height:auto;max-height:min(76dvh,555px)}
+#butterflyManualDialog .rm-card{height:min(76dvh,555px);max-height:none}
 .butterfly-dialog .sheet-head,#butterflyManualDialog .sheet-head{flex:none}
-.butterfly-dialog #butterflyForm{flex:1;min-height:0;display:flex;flex-direction:column}
-.butterfly-dialog .butterfly-sheet-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 2px}
+.butterfly-dialog #butterflyForm{flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+.butterfly-dialog .butterfly-sheet-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 2px}
 .butterfly-dialog .butterfly-sheet-body .rm-body{max-height:none;overflow:visible;margin:0}
 .butterfly-dialog .rm-ops,.butterfly-manual-entry{flex:none}
 .butterfly-dialog .rm-ops{margin-top:7px}
