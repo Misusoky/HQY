@@ -1300,12 +1300,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .paper-workbench .workbench-tabs .craftchip[aria-pressed=true]::after{
   content:"";position:absolute;inset-inline:4px;bottom:5px;height:2px;border-radius:70% 35%;background:currentColor;
 }
-.paper-workbench .workbench-maids .craftchip{
-  min-height:44px;border-color:var(--line);background:transparent;padding-inline:9px;
+.paper-workbench .workbench-maid{
+  min-height:44px;min-width:52px;display:flex;align-items:center;padding-inline:11px 16px;
 }
-.paper-workbench .workbench-maids .craftchip.on{
-  border-color:var(--line-strong);color:var(--ink);background:var(--card);box-shadow:inset 2px 0 var(--cinnabar);
-}
+.paper-workbench .workbench-maid::before{display:none}
+.paper-workbench .workbench-maid[aria-pressed=true] .studio-swatch-title{padding-inline-end:14px}
 /* 比墨妙斋的纸样更密，仍共用纸纹和选中小标。 */
 .paper-workbench .studio-section{margin:0 0 17px}
 .workbench-materials{grid-template-columns:repeat(2,minmax(0,1fr))}

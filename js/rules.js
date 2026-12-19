@@ -12717,11 +12717,12 @@ function hasPalacePass(){
 }
 function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}
 function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
+const TEAHOUSE_ENERGY=15, TEAHOUSE_FEE=5;
 const OUTINGS={
   market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
   eastMarket:{label:'东市',cost:10},
   westMarket:{label:'西市',cost:10},
-  teahouse:{label:'茶楼听书',cost:10,desc:'一壶茶，听半日闲话与传闻'},
+  teahouse:{label:'茶楼听书',cost:TEAHOUSE_ENERGY,desc:'每月一次，五两茶钱，听书长慧心'},
   temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
   family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
 };
@@ -12771,7 +12772,7 @@ const PLACES={
     {label:'逛市',go:'outing',arg:'market',cost:10}
   ]},
   teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',back:'city',acts:[
-    {label:'听书',go:'outing',arg:'teahouse',cost:10}
+    {label:'听书',go:'outing',arg:'teahouse',cost:TEAHOUSE_ENERGY}
   ]},
   temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',back:'city',acts:[
     {label:'上香',go:'outing',arg:'temple',cost:10}

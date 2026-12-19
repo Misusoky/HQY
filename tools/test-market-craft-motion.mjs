@@ -81,8 +81,8 @@ test('东市西市真正独立，成交不耗精力，不能跨摊买、透支�
   const {run}=fixture();
   run("state.energy=18; state.outsidePalace='pass'; Game._place='eastMarket';");
   assert.match(readFileSync('index.html','utf8'),/cityGo\('eastMarket'\)[^]*cityGo\('westMarket'\)/);
-  assert.match(run("UI.sheetCityMarket('eastMarket')"),/桂花糕[^]*甜口/);
-  assert.doesNotMatch(run("UI.sheetCityMarket('eastMarket')"),/梅子汤/);
+  assert.match(run("UI.sheetCityStall('eastMarket',0)"),/桂花糕[^]*甜口/);
+  assert.doesNotMatch(run("UI.sheetCityStall('eastMarket',0)"),/梅子汤/);
   run("Game.buyCityMarket('westMarket','梅子汤'); Game.buyCityMarket('eastMarket','梅子汤');");
   assert.equal(run('state.protagonist.silver'),999);
   run("for(let i=0;i<4;i++)Game.buyCityMarket('eastMarket','桂花糕');");
@@ -91,7 +91,7 @@ test('东市西市真正独立，成交不耗精力，不能跨摊买、透支�
   assert.equal(run("npcTasteFoodMatches(state.inventory[0],'甜口')"),true);
   assert.equal(run('state.protagonist.silver'),981);
   assert.equal(run('state.energy'),18);
-  assert.match(run("UI.sheetCityMarket('eastMarket')"),/桂花糕[^]*售罄/);
+  assert.match(run("UI.sheetCityStall('eastMarket',0)"),/桂花糕[^]*售罄/);
   run("state=JSON.parse(JSON.stringify(state)); Game.buyCityMarket('eastMarket','桂花糕');");
   assert.equal(run('state.inventory[0].count'),3);
   run("state.time.month++; Game.buyCityMarket('eastMarket','桂花糕'); Game.buyCityMarket('eastMarket','秋水绫');");
@@ -104,6 +104,18 @@ test('东市西市真正独立，成交不耗精力，不能跨摊买、透支�
   assert.equal(run("state.inventory.find(x=>x.name==='杏仁酪').quality"),'精巧');
   assert.equal(run("Object.hasOwn(compactState(state),'cityMarket')"),false);
 });
+test('逛铺子先选店，标签不掺杂货品；购入后保留铺子及滚动位置',()=>{
+  const {run}=fixture();
+  run("state.outsidePalace='pass'; Game._place='eastMarket';");
+  const menu=run("UI.sheetCityMarket('eastMarket')");
+  assert.match(menu,/糕饼铺[^]*布庄与杂货铺/);
+  assert.doesNotMatch(menu,/桂花糕|竹雕小猫/);
+  assert.doesNotMatch(run("UI.sheetCityStall('eastMarket',0)"),/竹雕小猫/);
+  assert.match(run("UI.sheetCityStall('eastMarket',1)"),/竹雕小猫/);
+  assert.match(run("UI.sheetCityStall('eastMarket',0)"),/返回东市/);
+  run("let refreshed; UI.refreshCityStall=(...args)=>refreshed=args.join(); Game.buyCityMarket('eastMarket','秋水绫');");
+  assert.equal(run('refreshed'),'eastMarket,1');
+});
 test('厨房与宫市都能给成品加统一口味标签；黑暗料理、材料和无标签同名物不匹配',()=>{
   const {run,c}=fixture();
   c.raw='{"name":"玉露小盏","quality":"寻常","tasteTags":["清甜","任意","茶香","清甜"],"traits":["清润"]}';
@@ -115,4 +127,23 @@ test('厨房与宫市都能给成品加统一口味标签；黑暗料理、材�
   run("state.market={ym:marketKey(),items:marketNovelties([{name:'葱花小饼',kind:'食物',tier:'精巧',tasteTags:['咸鲜']}],marketKey())}; Game.buyMarketItem(0);");
   assert.equal(run("state.inventory[0].quality"),'精巧');
   assert.equal(run("npcTasteFoodMatches(state.inventory[0],'咸鲜')"),true);
+});
+
+test('听书按年月锁次，存档后不重领，资源不足不扣',()=>{
+  const {run}=fixture();
+  run("state.protagonist.attributes={才华:60};state.protagonist.silver=7;state.energy=14;state.outsidePalace='pass';Game._place='teahouse';");
+  assert.equal(run("Game.settleTeahouse(marketKey())"),null);
+  run("state.energy=15;state.protagonist.silver=4;");
+  assert.equal(run("Game.settleTeahouse(marketKey())"),null);
+  run("state.protagonist.silver=7;let cost,month;Game.round1=(_m,_f,c,o)=>{cost=c;month=o.teaMonth};UI.closeSheet=()=>{};Game.outing('teahouse');");
+  assert.equal(run('cost'),15);
+  assert.equal(run("Game.settleTeahouse(month)"),1);
+  assert.equal(run("state.protagonist.silver+'|'+wisdomOf(state)+'|'+state.lastTeahouseMonth"),'2|61|1-3');
+  run("state=JSON.parse(JSON.stringify(state));state.energy=50;state.protagonist.silver=20;");
+  assert.equal(run("Game.settleTeahouse(marketKey())"),null);
+  assert.equal(run("Game.teahouseBlock(marketKey())"),'本月已听书');
+  run("state.time.month++;");
+  assert.equal(run("Game.settleTeahouse(month)"),null);
+  assert.equal(run("Game.settleTeahouse(marketKey())"),1);
+  assert.equal(run("state.protagonist.silver+'|'+wisdomOf(state)"),'15|62');
 });
