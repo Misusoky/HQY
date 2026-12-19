@@ -244,6 +244,16 @@
     <div class="place-acts" id="placeActs"></div>
   </div>
 </div>
+<dialog id="cityPurchaseConfirm" class="rules-dialog menu-gauze" aria-labelledby="cityPurchaseTitle" aria-describedby="cityPurchaseQuote" oncancel="event.preventDefault();UI.closeNativePopup(this)">
+  <div class="rm-card">
+    <div class="rm-title" id="cityPurchaseTitle">确认购买</div>
+    <div class="rm-body"><p id="cityPurchaseQuote"></p></div>
+    <form method="dialog" class="rm-ops">
+      <button class="btn btn-line" value="cancel" autofocus>取消</button>
+      <button class="btn btn-primary btn-paper" value="buy">确认购买</button>
+    </form>
+  </div>
+</dialog>
 <dialog id="rulesDialog" class="rules-dialog menu-gauze" aria-labelledby="rulesDialogTitle">
   <div class="rm-card">
     <div class="rm-title" id="rulesDialogTitle"></div>
@@ -593,7 +603,7 @@ if (navigator.standalone === true ||
 <script src="js/fit-pose.js?v=283"></script>
 <script src="js/fit-seams.js?v=283"></script>
 <script src="js/fitting.js?v=286"></script>
-<script src="js/game.js?v=288"></script>
-<script src="js/panel-guides.js?v=287"></script>
+<script src="js/game.js?v=289"></script>
+<script src="js/panel-guides.js?v=289"></script>
 </body>
 </html>

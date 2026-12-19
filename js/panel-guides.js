@@ -346,7 +346,7 @@ const PanelGuides=(()=>{
     kitchen:tip('#placeActs button','在这里能做什么？','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
   };
   const except={
-    rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
+    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',fanScrollLocked:'未解锁条件',butterflyEndConfirm:'结局确认',butterflyEnding:'结局',
     dawnModal:'晨报',pregModal:'孕事通知',palaceNewsModal:'宫闻',questModal:'任务通知',dreamModal:'开局剧情与命途说明',actModal:'行动结果与探望叙事',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
@@ -363,7 +363,7 @@ const PanelGuides=(()=>{
   pages.宫务=tip('.sheet-snav button.on','宫里的事从哪儿办起？','有人托你办事，或是你答应了别人什么，可以在「行事」里接着办。想请人来做客就看「邀请」，想安排夜里的事就看「承宠」。');
   pages.位份=tip(['@争取晋位','.sec-cap'],'怎样才有资格晋位？','点开位份先看这一档的晋位条件，再看席位和呈报时机。按钮亮起后才能点「争取晋位」，有同品位号可选时会先请你选定。');
   pages.命途=tip(['.destiny-req','.sec-cap'],'怎么往下一阶走？','入宫时选的路决定这局要走向哪种结局。这里列着当前一阶的条件，平日在对话与宫务里办成相应的事，再回来看进度。');
-  for(const city of ['东市','西市'])pages[city]=tip(['.market-row','.market-section button','.sec-cap'],'看好价格再点','这里按铺子列着货品，点自己想买的一样就会按价扣银两，不耗精力。逛完按返回，走回宫外地图还可以去别处。');
+  for(const city of ['东市','西市'])pages[city]=tip(['.market-row','.market-section button','.sec-cap'],'看好价格再点','这里按铺子列着货品，点想买的先看品名和价钱，确认才扣银两，不耗精力。逛完按返回，走回宫外地图还可以去别处。');
   pages.设置=tip('.sheet-snav button.on','在哪儿存档、配接口？','要留住这一步就点「存档」，想换音乐或时间流速就点「通用」。想用自己的模型玩，在「API设置」里填好接口。');
   tabs.宫务.装潢=tip(['.decorcard','@装潢'],'怎么换住处的样子？','点房间图可以看装潢。还没解锁的先看价格，已经有的可以换。想摆上自己写的字画，往下点「陈设住处」。');
   tabs.宫务.宴席=[
