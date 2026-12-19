@@ -211,11 +211,19 @@ const Fitting=(()=>{
     pending=null;suggestionNote='';
   }
   function updateSuggestion(){
-    const ask=find('#fitAsk');
-    if(!ask)return;
+    const ask=internal?find('#fitAsk'):find('#fitAskPinned');
+    if(!ask||!headPart(part))return;
     ask.disabled=!pending&&(!maid||!accessory);
-    ask.querySelector('span').textContent=pending?'取消梳妆':!accessory?'先选饰品':maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
-    ask.querySelector('small').textContent=suggestionNote||accessory?.name||'';
+    const title=pending?'取消梳妆':!accessory?'请侍女梳妆':maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
+    if(internal){
+      ask.querySelector('span').textContent=title;
+      ask.querySelector('small').textContent=suggestionNote||accessory?.name||'';
+    }else{
+      ask.textContent=title;
+      find('#fitAccessoryName').textContent=accessory?.name||'先选一件饰品';
+      find('#fitAskResult').textContent=suggestionNote;
+      find('#fitAskResult').hidden=!suggestionNote;
+    }
     for(const row of panel.querySelectorAll('[data-fit-accessory]')){
       row.disabled=!!pending;
       row.setAttribute('aria-pressed',owner?.inventory?.[Number(row.dataset.fitAccessory)]===accessory);
@@ -243,7 +251,7 @@ const Fitting=(()=>{
         modelLooks[key]={id,item,maidId:who.id};
         draft[key]=id;
         suggestionNote='已试梳「'+heads[key][id]+'」，确认后保存';
-        render();reveal();
+        render();
       }
     }catch(err){
       if(live())suggestionNote=err.noKey?'请先设置 API':err.invalidJson?'款式不符，请重试':
@@ -273,6 +281,11 @@ const Fitting=(()=>{
     inspected=null;
     const head=headPart(key),refocus=headPart(part)!==head;
     part=key;
+    const actionBar=find('#fitAskBar');
+    if(actionBar){
+      actionBar.hidden=internal||!head;
+      find('.rm-card').classList.toggle('fit-with-ask',!actionBar.hidden);
+    }
     if(refocus)frameHead(true);
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
     const list=find('#fitItems');
@@ -282,8 +295,7 @@ const Fitting=(()=>{
     if(head&&!internal){
       const rows=(owner.inventory||[]).map((item,i)=>({item,i})).filter(({item})=>dressingAllowed(item));
       const label=key==='hair'?'发式':'妆容';
-      const ask='<button type="button" id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>';
-      list.innerHTML=rows.length?ask+rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))"><span>'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
+      list.innerHTML=rows.length?rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))"><span>'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
         '<p class="fit-empty">行囊里没有可用于梳妆的饰品。当前'+label+'：'+esc(heads[key][draft[key]])+'。</p>';
     }else if(head){
       const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
