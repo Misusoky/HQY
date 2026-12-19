@@ -643,6 +643,8 @@ function isOrnament(it){
 function dressingAllowed(it){
   if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
     it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
+  const gift=rankGiftOf(it);
+  if(gift)return typeof Dressing!=='undefined'&&Dressing.heads.hair[gift.hair]===gift.style;
   return isOrnament(it)&&!isRemovedFabric(it)&&
     !/剧情道具|任务道具|任务物品|查案|物证|证物|线索|密信|信物|当票|禁物|剧毒/.test([it.kind,it.category,it.name,it.note,it.src,it.traits].join(' '));
 }
@@ -662,6 +664,7 @@ function itemKindOf(it){return itemBagOf(it)}
 // 「礼物」是行囊展示分类，不改存档里的剧情归类、赠送资格或用途。
 function itemDisplayCategory(it){
   const base=itemBagOf(it);
+  if(rankGiftOf(it))return 'gift';
   // 御赐首饰同样列在「饰物」，只开放自用，转赠仍由 giftAllowed 判定。
   if(base==='story'&&dressingOrnaments().length&&Dressing.match(it)&&dressingAllowed(it))return 'gift';
   const kind=String(it?.kind||it?.category||'').trim();
@@ -675,8 +678,13 @@ function itemDisplayCategory(it){
 }
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
+  if(rankGiftOf(it)){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=isOrnament(it)&&!CRAFT_MATERIALS[it.name];
+  if(ornament&&!it.description&&typeof Dressing!=='undefined'){
+    const piece=Dressing.match(it);
+    if(piece)it.description=piece.desc;
+  }
   if(ornament&&/御赐/.test([it.src,it.note,it.name].join(' ')))it.pawnable=false;
   if(ornament&&it.mat&&it.matKind&&it.matKind===craftInferMat(it.name,it.note)?.kind){
     delete it.mat;delete it.matKind;delete it.matTags;delete it.matTier;
@@ -766,11 +774,13 @@ function isStudioInventoryEcho(it,s,fromModel=false){
   // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
   return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
 }
-function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||(typeof Wardrobe==='undefined'&&isRemovedFabric(raw))||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
+    // 晋位赏赐只从本地册命发出，防止剧情回声重发、扣走或冒用专属首饰。
+    if(fromModel&&(raw.rankGift||Object.values(RANK_GIFTS).some(g=>g.name===raw.name||raw.note==='晋位 · '+g.grade)))continue;
     if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
@@ -791,6 +801,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }
     if(key>=0){
       const ex=state.inventory[key];
+      if(fromModel&&ex.src==='御赐'&&ex.bag==='fabric'&&String(ex.note).startsWith('晋位 · '))continue;
       ex.count=(Number(ex.count)||0)+it.count;
       if(it.count>0&&it.note)ex.note=it.note;
       if(typeof raw.usable==='boolean')ex.usable=raw.usable;
@@ -799,7 +810,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }else if(it.count>0){
       state.inventory.push(it);
     }
-    if(it.count>0)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
+    if(it.count>0&&!announced)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);

@@ -1553,6 +1553,36 @@ const COURT_GRADES=[...new Set(Object.values(RANK_GRADE))].slice(1).reverse();
 // 非中宫的正一品只存品级。位号另存于本档，绝不拿「元妃」「昭仪首席」做子串判级。
 const TOP_PEER='正一品·同阶';
 RANK_GRADE[TOP_PEER]='正一品';
+// 品阶只认册命落定后的内部位份。九嫔、四妃和自拟同品异称各自共用同品的一套。
+// 这批首饰独立于市集、节宴和人情赠礼的货单，且只指定发式。
+const RANK_GIFTS=Object.fromEntries([
+  ['从九品','tingcao','汀草髻','灯心草纹木簪','灰褐','棉布','乌木簪尾刻着三茎灯心草，木纹里透出一线浅褐。','把发尾贴着后颈挽成扁髻，簪尾从左耳后露出一点。'],
+  ['正九品','chuyu','初雨髻','雨滴青瓷簪','青瓷','素绢','一滴青釉凝在簪头，映着光，仿佛还要往下落。','两鬓各向里拧半转，发尾在右耳后盘成一滴初雨。'],
+  ['从八品','maiqiu','麦秋髻','麦穗黄杨梳','蜜杏','素绢','黄杨木梳背弯着一穗麦子，粒粒都磨得圆润。','顶发略松，在脑后横卷成髻，向左斜插一穗金黄。'],
+  ['正八品','xiecao','撷草髻','茜草绢结发带','烟粉','棉布','茜色窄绢打成双叶结，叶尖藏在发圈里。','两股头发在耳后回环相扣，绢带从小环里穿过，结在鬓边。'],
+  ['从七品','luzhou','芦洲髻','芦叶素银簪','烟蓝','棉布','两片银芦叶一长一短，细细錾出叶脉。','分发偏梳，左鬓斜挽成一弯细月，两片银叶贴着髻边。'],
+  ['正七品','xiaoshan','小山髻','黛竹折扇梳','黛青','素绢','五根黛竹扇骨托着一道淡淡的远山。','两鬓蓬松，顶发拢成一座低低的小山，山脚斜露半面扇。'],
+  ['从六品','songluo','松萝髻','松子碧玉钗','松绿','素绢','一对碧玉松子依偎在钗头，一颗还留着褐色的玉皮。','两股发束向右缠绕，外松内紧，钗头的松子压在髻心。'],
+  ['正六品','tangli','棠梨髻','梨蕊绢花簪','杏粉','罗','两朵梨花以薄绢叠成，浅杏花蕊从半掩的花瓣里探出来。','两鬓轻轻向上拂，长环偏向一侧，环下藏着一瓣梨花。'],
+  ['从五品','shujian','书简髻','兰笺雕漆篦','茶棕','罗','栗红漆篦一角微翘，篦背描着一笔金兰。','鬓边收得齐整，三道发卷由低到高，层层叠起如书页。'],
+  ['正五品','shuangzhi','双枝髻','栀子白玉钗','月白','绫','白玉栀子一花一苞，叶尖借了玉里的一抹青。','鬓发向内合拢，一高一低，远看像朵将开的栀子。'],
+  ['从四品','zhulu','珠露髻','含露银丝花钿','烟粉','绫','银丝绕作一弯花枝，三颗米珠错落如露。','正中挽圆髻，留一束细发缠在髻底，簪花处恰好露出三点珠光。'],
+  ['正四品','dieyun','叠云髻','云脚珍珠步摇','藕紫','绫','鎏金云脚下垂着两串米珠，一长一短。','两重卧髻上下相错，步摇沿左鬓垂落，恰似云下细雨。'],
+  ['从三品','qiyun','栖云髻','白鹭衔珠钗','烟蓝','绫','银鹭曲颈衔着一颗明珠，翅羽间隐约透出湖蓝。','高髻微斜，末梢折回一道长钩，白鹭沿那道弧线低头衔珠。'],
+  ['正三品','jinying','金英髻','金菊琥珀梳','蜜杏','锦','金梳正中一朵秋菊，细瓣攒着蜜色琥珀。','长发向后翻折成三瓣，金梳横托在花瓣下。'],
+  ['从二品','yuzhang','玉嶂髻','青玉山水冠','青瓷','锦','青玉镂成叠嶂，一轮金月藏在两峰之间。','三道发髻直立如峰，左高右低，恰与冠上山势相连。'],
+  ['正二品','yingri','映日髻','石榴金累丝钗','绛红','绫','金丝攒成榴花，红宝石作籽，枝梢垂一束金粟。','两股发束向上分卷成花萼，在根处相扣，一枝榴花斜倚其上。'],
+  ['从一品','jinghong','惊鸿髻','鸿雁点翠步摇','黛青','锦','两只翠羽鸿雁相向展翅，各垂一枚水滴东珠。','双鬓向两侧舒展，髻心后翻，雁翅沿着发际轻轻扬起。'],
+  ['正一品','huating','华庭髻','日月合璧金冠','月白','缎','金云托起红宝石圆日与白玉弦月，冠侧各垂三列东珠。','中髻高圆，两侧各压一道横髻，冠上日月端端落在眉心正上方。']
+].map(([grade,hair,style,name,color,fabric,desc,look])=>[grade,{grade,hair,style,name,color,fabric,desc,look}]));
+function rankGiftOf(item){
+  const gift=RANK_GIFTS[item?.rankGift];
+  return gift?.hair&&gift.name===item.name&&item.src==='御赐'&&!item.crafted?gift:null;
+}
+function rankOrnament(gift,occasion){
+  return {name:gift.name,rankGift:gift.grade,kind:'首饰',count:1,description:gift.desc,
+    src:'御赐',note:occasion+' · '+gift.grade,usable:false,pawnable:false};
+}
 function courtThreshold(title,s=state){
   return s?.courtTable?.[RANK_GRADE[title]]?.names.join('、')||title;
 }
@@ -1877,6 +1907,7 @@ function rankBrief(s){
   const lines=[`\n【晋位·${courtLabel(L.cur,'',st)}】
 已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
   lines.push('子嗣每实际用于一次晋位，下次门槛增加一位；未晋成或没有靠它多晋，不增加门槛。');
+  lines.push('晋位御赐由册命时自动发放，不在剧情里另发首饰、衣料或赏银，不重复写入行囊和银两。');
   if(st.courtTable)lines.push(courtTopNote(st));
   else if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
   if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
@@ -11694,6 +11725,8 @@ function buildOpeningWorld(proto,table=null){
     {name:'宫花一匣',count:1,note:'入宫时内务府所发',pawnable:true,usable:false,src:'内务府'}
   ];
   if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
+  // 从九品是最低品，无法由晋位取得。初封官女子只随册给簪，不另发银两和衣料。
+  if(rankTitleOf(proto.rank)==='官女子')inventory.push(rankOrnament(RANK_GIFTS.从九品,'初封'));
 
   const protagonist=JSON.parse(JSON.stringify(proto));
   delete protagonist.avatar;
@@ -12558,7 +12591,7 @@ let studioResult=null;
    前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
    请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（香料/药品）收入手作料。 */
 const MARKET_VERSION=2;
-// 只在已开放梳妆的版本出首饰。货单和赏赐、礼约都读同一套配款。
+// 只在已开放梳妆的版本出首饰。货单、节宴和礼约共用普通首饰目录。
 function dressingOrnaments(){
   return typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&typeof Dressing!=='undefined'?Dressing.ornaments:[];
 }
@@ -12587,7 +12620,7 @@ function feastOrnament(s,tier){
 function ornamentGiftGuide(){
   const names=marketOrnaments(marketKey()).map(it=>it.name);
   if(!names.length)return '';
-  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，用原名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 为首饰，写明来历，御赐的 src 写御赐。\n';
+  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 为首饰，写明来历，御赐的 src 写御赐。\n';
 }
 const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};

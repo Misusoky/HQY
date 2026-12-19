@@ -1,4 +1,4 @@
-/* 发型、妆容目录，首饰配款及旧档借用记录。 */
+/* 发型、妆容目录，首饰目录及旧档借用记录。 */
 const Dressing=(()=>{
   const heads={hair:FitPortraits.names('hair'),makeup:FitPortraits.names('makeup')};
   const labels={hair:'发型',makeup:'妆容'};
@@ -48,39 +48,34 @@ const Dressing=(()=>{
       dansha:'红玛瑙、如意、朱砂、描金、三瓣花钿、金珠、红金眼线、柔眉、朱红晕唇、典雅'
     }
   };
-  // 同一件首饰分开推荐发型和妆容，两项共用一份原画编号。
+  // 普通首饰只登记物件和流通信息，发型和妆容由贴身侍女各自挑选。
   const ornaments=[
-    ['杏花木簪','chunxing','eastMarket',8,'乌木簪头嵌一朵蜜蜡杏花。'],
-    ['松石金铃钗','jinling','westMarket',16,'绿松石下悬一对金铃，走动时轻轻作响。'],
-    ['曲水银叶簪','zhuyu','eastMarket',12,'银簪刻成竹节，叶尖坠着一滴露珠。'],
-    ['琥珀枫叶簪','fengshou','westMarket',18,'琥珀横簪挑起两片金枫，系着一缕赤缎。'],
-    ['桃枝绢花','taoniang','eastMarket',5,'薄绢揉成初开的桃花，花下垂着粉色丝带。'],
-    ['白玉兰簪','tinglan','eastMarket',25,'白玉雕成一枝半开的玉兰，花瓣薄得透光。'],
-    ['海棠绒花','chunmian','eastMarket',6,'两朵小海棠相对，绒瓣间点着金蕊。'],
-    ['紫晶银蝶步摇','diemeng','westMarket',18,'掐丝银蝶衔着一串淡紫晶珠。'],
-    ['银桂珍珠钗','yuepo','eastMarket',15,'细银打成桂枝，一排米珠嵌在花间。'],
-    ['红玛瑙如意簪','dansha','westMarket',28,'金如意头上嵌一粒绛红玛瑙。'],
-    ['赤金缠枝簪','tianxiang','eastMarket',36,'牡丹花开重瓣，赤金枝叶绕簪而上。'],
-    ['红梅石榴石簪','hongmei','westMarket',16,'一枝斜梅，深红的石榴石作花瓣。'],
-    ['金桂绢花','guimi','eastMarket',6,'杏黄绸结上缀一簇金桂，花心藏着琥珀珠。'],
-    ['点翠孔雀步摇','shuying','westMarket',30,'孔雀翎泛着青蓝，羽梢垂下一线银珠。'],
-    ['白玉莲花冠','qinghe','eastMarket',32,'白玉莲瓣层叠，冠心衬着一片贝母。'],
-    ['蓝宝石星芒钗','xinghe','westMarket',38,'银丝攒出星芒，蓝宝石下垂着长流苏。'],
-    ['烧蓝银燕簪','guiyan','eastMarket',16,'银燕斜展双翅，身下坠一颗蓝珠。'],
-    ['紫藤垂花步摇','tengyan','westMarket',25,'银丝绕成藤蔓，紫晶小花垂成三串。'],
-    ['双鱼碧玉梳','biyi','eastMarket',18,'半月玉梳上，两尾金鱼逐着水纹。'],
-    ['赤金双凤钗','zhaodian','westMarket',48,'双凤相向，口衔红宝石与垂珠。']
-  ].map(([name,id,city,price,desc])=>({
-    name,hair:id,makeup:id,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
+    ['杏花木簪','eastMarket',8,'乌木簪头嵌一朵蜜蜡杏花。'],
+    ['松石金铃钗','westMarket',16,'绿松石下悬一对金铃，走动时轻轻作响。'],
+    ['曲水银叶簪','eastMarket',12,'银簪刻成竹节，叶尖坠着一滴露珠。'],
+    ['琥珀枫叶簪','westMarket',18,'琥珀横簪挑起两片金枫，系着一缕赤缎。'],
+    ['桃枝绢花','eastMarket',5,'薄绢揉成初开的桃花，花下垂着粉色丝带。'],
+    ['白玉兰簪','eastMarket',25,'白玉雕成一枝半开的玉兰，花瓣薄得透光。'],
+    ['海棠绒花','eastMarket',6,'两朵小海棠相对，绒瓣间点着金蕊。'],
+    ['紫晶银蝶步摇','westMarket',18,'掐丝银蝶衔着一串淡紫晶珠。'],
+    ['银桂珍珠钗','eastMarket',15,'细银打成桂枝，一排米珠嵌在花间。'],
+    ['红玛瑙如意簪','westMarket',28,'金如意头上嵌一粒绛红玛瑙。'],
+    ['赤金缠枝簪','eastMarket',36,'牡丹花开重瓣，赤金枝叶绕簪而上。'],
+    ['红梅石榴石簪','westMarket',16,'一枝斜梅，深红的石榴石作花瓣。'],
+    ['金桂绢花','eastMarket',6,'杏黄绸结上缀一簇金桂，花心藏着琥珀珠。'],
+    ['点翠孔雀步摇','westMarket',30,'孔雀翎泛着青蓝，羽梢垂下一线银珠。'],
+    ['白玉莲花冠','eastMarket',32,'白玉莲瓣层叠，冠心衬着一片贝母。'],
+    ['蓝宝石星芒钗','westMarket',38,'银丝攒出星芒，蓝宝石下垂着长流苏。'],
+    ['烧蓝银燕簪','eastMarket',16,'银燕斜展双翅，身下坠一颗蓝珠。'],
+    ['紫藤垂花步摇','westMarket',25,'银丝绕成藤蔓，紫晶小花垂成三串。'],
+    ['双鱼碧玉梳','eastMarket',18,'半月玉梳上，两尾金鱼逐着水纹。'],
+    ['赤金双凤钗','westMarket',48,'双凤相向，口衔红宝石与垂珠。']
+  ].map(([name,city,price,desc])=>({
+    name,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
   }));
   const byName=new Map(ornaments.map(o=>[o.name,o]));
   function match(item){
-    return item&&!item.crafted?byName.get(item.name):undefined;
-  }
-  function hint(item,part){
-    const o=match(item);
-    if(!o)return '';
-    return part?heads[part][o[part]]:heads.hair[o.hair]+' · '+heads.makeup[o.makeup];
+    return item&&!item.crafted?rankGiftOf(item)||byName.get(item.name):undefined;
   }
   function stock(name){
     const o=byName.get(name);
@@ -91,8 +86,10 @@ const Dressing=(()=>{
   }
   function choices(part,worn,item){
     if(!Object.hasOwn(heads,part))return [];
-    const target=match(item)?.[part];
-    return Object.entries(keywords[part]).filter(([id])=>id!==worn&&(!target||id===target))
+    const gift=rankGiftOf(item);
+    if(gift)return part==='hair'&&gift.hair!==worn&&heads.hair[gift.hair]===gift.style
+      ?[{id:gift.hair,name:gift.style}]:[];
+    return Object.entries(keywords[part]).filter(([id])=>id!==worn)
       .map(([id,keywords])=>({id,name:heads[part][id],keywords}));
   }
   function active(s,part){
@@ -174,5 +171,5 @@ const Dressing=(()=>{
       s.dressLayers[key]=style;
     }
   }
-  return {heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,hint,stock};
+  return {heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock};
 })();

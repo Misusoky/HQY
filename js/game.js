@@ -398,7 +398,22 @@ function paceRelationshipValue(who,value){
   }
   return value;
 }
-function applyPatch(patch,castSet,chosenTitle=null,canonicalGrant=false){
+// 只在位份真正升高时结算一次。复位仍赐衣料和银子，已在囊中的专属首饰不再重发。
+function grantPromotionGifts(rank,localGrant){
+  const gift=RANK_GIFTS[RANK_GRADE[rankTitleOf(rank)]];
+  const silver=monthlySalaryFor(rank);
+  const cloth={name:gift.color+gift.fabric+'一匹',count:1,unit:'匹',kind:'布料',bag:'fabric',
+    fabricColor:gift.color,fabricTexture:gift.fabric,src:'御赐',note:'晋位 · '+gift.grade,usable:false,pawnable:false};
+  if(!Array.isArray(state.inventory))state.inventory=[];
+  const held=state.inventory.some(it=>rankGiftOf(it)===gift&&it.count>0);
+  const items=held?[cloth]:[rankOrnament(gift,'晋位'),cloth];
+  addToInventory(items,{announced:!!localGrant});
+  state.protagonist.silver=(Number(state.protagonist.silver)||0)+silver;
+  const list=items.map(it=>it.name).concat('白银'+silver+'两');
+  chronicleAdd('晋位御赐 · '+courtLabel(rank)+'，赐'+list.join('、')+'。');
+  if(localGrant)localGrant.gifts={ornament:held?null:gift.name,cloth:cloth.name,silver};
+}
+function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
@@ -674,7 +689,7 @@ function applyPatch(patch,castSet,chosenTitle=null,canonicalGrant=false){
       const cur=String((state.protagonist||{}).rank||'');
       if(v===TOP_PEER||v==='正一品')continue; // 纯品级不能作为模型拟授的位号
       // 剧情用本档对外位号；只有前端授位能按固定内部位号寻址。
-      const nextTitle=canonicalGrant?rankTitleOf(v):courtPatchRank(state,v);
+      const nextTitle=localGrant?rankTitleOf(v):courtPatchRank(state,v);
       if(state.courtTable&&RANK_GRADE[nextTitle]===RANK_GRADE[rankTitleOf(cur)])continue;
       if(!nextTitle)continue;
       v=rankWithGrade(nextTitle); // 只落正式位份，模型写的合称也不混进位份字段
@@ -753,7 +768,8 @@ function applyPatch(patch,castSet,chosenTitle=null,canonicalGrant=false){
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);
         noteFamilyPromotion(v);
         chronicleAdd(`晋位：${oldLabel||'—'} → ${courtLabel(v)}`);
-        toast(`晋位：${courtLabel(v)}`,3600);
+        grantPromotionGifts(v,localGrant);
+        if(!localGrant)toast(`晋位：${courtLabel(v)}`,3600);
       }
     }
     if(/\.rank$/.test(k))rankChanged=true;
@@ -3587,14 +3603,15 @@ const Game={
       return true;
     }
     if(chosenTitle!==null&&!names.includes(chosenTitle))return;
-    applyPatch({'protagonist.rank':target===TOP_PEER?'皇后':target,rankPush:true},null,chosenTitle,true);
+    const grant={};
+    applyPatch({'protagonist.rank':target===TOP_PEER?'皇后':target,rankPush:true},null,chosenTitle,grant);
     const after=String(state.protagonist.rank||'');
     if(rankScoreOf(after)<=rankScoreOf(before)){toast(rankBlockText(rankLadder(state))||'晋位未准');return}
     syncActionState();UI.updateStatusbar();
-    this.showPromotion(after,before);
+    this.showPromotion(after,grant.gifts);
     return true;
   },
-  showPromotion(after,before){ // 册命弹窗：只写诏书与位份，不再演对话
+  showPromotion(after,gifts){ // 只展示此次实际入账的御赐，谢恩或重绘均不再发放。
     const p=state&&state.protagonist||{};
     const name=esc(p.name||'');
     const {epithet}=protagonistRankParts(state);
@@ -3607,7 +3624,11 @@ const Game={
       <p>奉天承运，皇帝诏曰：</p>
       <p>朕惟内职之重，所以佐内治、昭淑德也。尔${name}，秉心柔嘉，持身谨恪，侍朕左右，动合礼度。今循旧典，${after===TOP_PEER?'授尔':'册尔为'}<em>${esc(courtLabel(after))}</em>${retained}。</p>
       <p>尔其祗承恩命，益懋谦恭，毋恃宠而骄，毋越礼而行，以副朕眷怀。钦此。</p>
-    </div><div class="promote-rank">晋位为 <em>${esc(courtLabel(after))}</em>${title?` · ${esc(title)}`:''}</div>`);
+    </div><div class="promote-rank">晋位为 <em>${esc(courtLabel(after))}</em>${title?` · ${esc(title)}`:''}</div>
+    ${gifts?`<div class="promote-gifts"><strong>御赐</strong><div>
+      ${gifts.ornament?`<div>${esc(gifts.ornament)}</div>`:''}
+      <span>${esc(gifts.cloth)}</span><span>白银${gifts.silver}两</span>
+    </div></div>`:''}`);
     $('#promoteModal').classList.add('on');
   },
   closePromotion(){

@@ -1010,11 +1010,24 @@ body.guide-active #toast{z-index:99}
 .xunsum .xs-none{font-size:13px;line-height:1.85;color:var(--ink-soft)}
 .act-note{font-size:11px;color:var(--ink-soft);line-height:1.7;margin-top:12px;padding-top:8px;border-top:1px dashed var(--line)}
 .promote-card .rm-body{text-align:center}
+#promoteBody:not(:has(.promote-gifts)){max-height:52vh}
+body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:row;justify-content:center;gap:1em;padding-block:4px}
 .promote-edict{text-align:justify;line-height:2;font-size:14px;color:var(--ink)}
 .promote-edict p+p{margin-top:10px}
 .promote-edict em{font-weight:700}
 .promote-rank{margin-top:18px;font-size:13px;color:var(--ink-soft);letter-spacing:.06em}
 .promote-rank em{font-size:19px;font-weight:700;letter-spacing:.08em}
+.promote-gifts{display:flex;align-items:center;justify-content:center;gap:14px;text-align:left;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:14px;line-height:1.8}
+.promote-gifts strong{flex:none;color:var(--emphasis);letter-spacing:.12em;padding-right:14px;border-right:1px solid var(--line)}
+.promote-gifts span{display:inline-block;font-size:13px}
+.promote-gifts span+span{margin-left:1em}
+.rank-gift p{line-height:1.9;font-size:14px;text-align:justify}
+.rank-gift .btn{margin-top:14px;width:100%}
+@media(max-height:660px){
+  .promote-edict{line-height:1.7}
+  .promote-edict p+p,.promote-rank,.promote-gifts{margin-top:6px}
+  .promote-gifts{padding-top:6px}
+}
 .rm-ops{display:flex;gap:10px;flex:none}
 .rm-ops .btn{flex:1;min-height:44px;font-size:14px}
 .restmodal:not(#dreamModal) .rm-ops>.btn-primary:only-child{flex:0 1 auto;width:auto;min-width:7em;margin-inline-start:auto;padding-inline:11px}

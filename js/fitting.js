@@ -43,8 +43,11 @@ const Fitting=(()=>{
     worn=equipped(state);
     draft={...worn};
     accessory=internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)?item:null;
+    // 只有品阶专属首饰直接试梳固定发式，不调选款接口，也不覆盖妆面。
+    const fixed=rankGiftOf(accessory);
+    if(fixed){draft.hair=fixed.hair;accessory=null}
     maid=accessory?wlPick(activePersonalMaids(owner)):null;
-    if(accessory)tab(Dressing.match(accessory)?.hair===worn.hair?'makeup':'hair');
+    if(fixed||accessory)tab('hair');
     else tab(worn.full?'full':'top');
     panel.showModal();
     syncTop();
@@ -212,11 +215,9 @@ const Fitting=(()=>{
   function updateSuggestion(){
     const ask=find('#fitAsk');
     if(!ask)return;
-    const style=Dressing.hint(accessory,part);
-    const same=Dressing.match(accessory)?.[part]===draft[part];
-    ask.disabled=!pending&&(!maid||same);
-    ask.querySelector('span').textContent=pending?'取消梳妆':same?'已选'+style:maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
-    ask.querySelector('small').textContent=suggestionNote||accessory.name+(style?' · '+style:'');
+    ask.disabled=!pending&&!maid;
+    ask.querySelector('span').textContent=pending?'取消梳妆':maid?'请'+(maid.n.name||maid.id)+'梳妆':'暂无贴身侍女';
+    ask.querySelector('small').textContent=suggestionNote||accessory.name;
   }
   async function dress(){
     if(pending){stopDressing();updateState();return}

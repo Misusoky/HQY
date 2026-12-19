@@ -2507,13 +2507,13 @@ const UI={
     }
     const notes={
       work:'绣作、书法和画作可以陈设在住处。',
-      gift:'首饰、摆件和小玩意儿，可以在对话里拿出来送人。',
+      gift:'首饰、摆件和小玩意儿可作赠礼，御赐之物只供自用。',
       story:'信物、文书、御赐、符物与查案线索，多半不可典卖。',
       food:'吃用不耗精力，结算后回复；精力已满时不可吃用。'
     };
     const empties={
       work:'还没有修习、手作或书画的成品。',
-      gift:'还没有可送人的首饰或小玩意儿。',
+      gift:'还没有首饰或小玩意儿。',
       story:'还没有任务、信物或查案所得。',
       prop:'还没有道具。可以点顶栏「积分」逛商城。',
       food:'还没有吃食。',
@@ -2530,7 +2530,7 @@ const UI={
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
       const ftag=bagPane==='food'?'<span class="itag on">可食</span>':
         typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it)?'<span class="itag on">可梳妆</span>':'';
-      const srcTag=bagPane==='story'?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
+      const srcTag=bagPane==='story'||rankGiftOf(it)?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
       const useTag=(matTab||bagPane==='prop')?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
@@ -2632,10 +2632,16 @@ const UI={
       return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button><div class="sec">
         <div class="sec-cap">${esc(it.name)} ×${esc(it.count)}</div>
         <div class="itemrow"><span>颜色</span><span class="cnt">${esc(tags?.color||'未明')}</span></div>
+        ${it.src==='御赐'?`<div class="itemrow"><span>来历</span><span class="cnt">御赐 · ${esc(it.note||'衣料')}</span></div>`:''}
         <p class="sheet-note">出门 → 内务府 → 司衣坊</p></div>`;
     }
+    const gift=rankGiftOf(it);
     const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
     const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
+    if(gift)return `<div class="sec rank-gift">
+      <div class="sec-cap">${esc(gift.name)}</div><p>${esc(gift.desc)}</p>
+      <div class="itemrow"><span>御赐</span><span class="cnt">${esc(it.note)}</span></div>
+      ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
@@ -2696,7 +2702,7 @@ const UI={
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
-      ${canDress&&Dressing.hint(it)?wide('发型 · 妆容',Dressing.hint(it)):''}
+      ${canDress&&!crafted&&it.description?wide('形貌',it.description):''}
       <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
       <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
@@ -2902,10 +2908,10 @@ const UI={
     const row=({it,i})=>{
       const stock=Number(it.stock)||0,bias=it.mat?this.materialEffectHint(it.name):'';
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
-      const pair=it.origin==='ornament'?Dressing.hint(it):'';
-      return '<button type="button" class="npcrow market-row'+(pair?' market-ornament':'')+'" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+      const ornament=it.origin==='ornament';
+      return '<button type="button" class="npcrow market-row'+(ornament?' market-ornament':'')+'" onclick="UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
-        '<span class="nr-role">'+esc(pair||[it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-role">'+esc(ornament&&it.desc||[it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
         '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
     const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
@@ -2956,7 +2962,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
-      ${it.origin==='ornament'&&dressingOrnaments().length?wide('发型 · 妆容',Dressing.hint(it))+wide('梳妆','内测可直接试换所有发妆，无需购买。'):''}
+      ${it.origin==='ornament'&&dressingOrnaments().length?wide('梳妆','可请贴身侍女按首饰样式搭配。内测可直接试换，无需购买。'):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}

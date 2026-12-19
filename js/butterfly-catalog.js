@@ -19,8 +19,11 @@ const ButterflyCatalog=(()=>{
       装潢:DECOR_ROOMS.map(x=>({名称:x.name||x.title||x.id})),
       音乐:BGM_TRACKS.map(x=>x.name),
       发型妆容可直接试换:typeof Fitting!=='undefined'&&Fitting.freeLooks,
+      品阶御赐:Object.values(RANK_GIFTS).map(g=>({品阶:g.grade,饰品:g.name,
+        衣料:g.grade==='从九品'?undefined:g.color+g.fabric+'一匹'})),
+      普通梳妆首饰:dressingOrnaments().map(o=>o.name),
       饰品梳妆:typeof Dressing==='undefined'?undefined:Object.fromEntries(Object.entries(Dressing.labels).map(
-        ([part,label])=>[label,Dressing.choices(part).map(c=>({款式:c.name,对应首饰:dressingOrnaments().find(o=>o[part]===c.id)?.name,关键词:c.keywords}))])),
+        ([part,label])=>[label,Dressing.choices(part).map(c=>({款式:c.name,关键词:c.keywords}))])),
       派系门槛:{自动入系:BOND_GATE.factionJoin,自立所需好感:BOND_GATE.factionFound,瓦解实力下限:FACTION_DISSOLVE_BELOW},行囊分类:ITEM_TABS.map(([,label])=>label)
     };
   }

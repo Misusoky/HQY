@@ -481,32 +481,37 @@ async function checkMarketDressing(page){
   await page.click('.market-nav button:has-text("首饰")');
   const pins=page.locator('#marketOrnaments button');
   assert.equal(await pins.count(),7);
+  assert.doesNotMatch(await page.textContent('#marketOrnaments'),/金铃双髻|流火|发型 · 妆容/);
   assert.ok(await pins.evaluateAll(rows=>rows.every(row=>{
     const desc=row.querySelector('.nr-role');
     return desc.clientWidth>=desc.scrollWidth&&desc.clientHeight>=desc.scrollHeight;
   })));
   await pins.filter({hasText:'松石金铃钗'}).click();
-  assert.match(await page.textContent('#sheetBody'),/金铃双髻 · 流火/);
+  assert.match(await page.textContent('#sheetBody'),/绿松石下悬一对金铃/);
+  assert.doesNotMatch(await page.textContent('#sheetBody'),/金铃双髻|流火|发型 · 妆容/);
   assert.match(await page.textContent('#sheetBody'),/无需购买/);
   await page.click('#sheetBody button[onclick*="buyMarketItem"]');
   await page.evaluate(()=>{UI.closeSheet();Fitting.open(state.inventory.find(it=>it.name==='松石金铃钗'))});
-  assert.match(await page.textContent('#fitAsk'),/松石金铃钗 · 金铃双髻/);
-  replyId='zhuyu';
-  await page.evaluate(()=>Fitting.dress());
-  assert.ok(await page.isDisabled('#fitClothes .btn-paper'),'忽略与指定饰品不匹配的建议');
-  replyId='jinling';
-  for(const part of ['hair','makeup']){
+  assert.equal(await page.textContent('#fitAsk small'),'松石金铃钗');
+  // 同一普通首饰的两次发型推荐可以不同，妆容独立推荐，绝不传品阶专属款。
+  for(const [part,id,total] of [['hair','jinling',20],['hair','zhuyu',19],['makeup','yuepo',20]]){
+    replyId=id;
     await page.click('[data-fit-head="'+part+'"]');
     await page.click('#fitAsk');
+    await page.waitForSelector('#fitItems [data-id="'+id+'"][aria-pressed=true]');
     await page.waitForSelector('#fitClothes .btn-paper:enabled');
     const payload=JSON.parse(requests.at(-1).messages[1].content);
-    assert.deepEqual(payload.choices.map(c=>c.name),[part==='hair'?'金铃双髻':'流火']);
-    assert.equal(await page.getAttribute('#fitItems [aria-pressed=true]','data-id'),'jinling');
+    assert.equal(payload.choices.length,total);
+    assert.equal(payload.accessory.name,'松石金铃钗');
+    assert.match(payload.accessory.description,/绿松石/);
+    assert.ok(!payload.choices.some(c=>c.id==='huating'||c.id==='shuangzhi'));
+    assert.equal(await page.textContent('#fitAsk small'),'松石金铃钗');
+    assert.ok(await page.isEnabled('#fitAsk'));
   }
   await page.click('#fitClothes .btn-paper');
   await page.waitForSelector('#fitting[open]',{state:'detached'});
   assert.ok(await page.evaluate(()=>state.inventory.find(it=>it.name==='松石金铃钗').count===1&&
-    state.dressLayers.hair==='jinling'&&state.dressLayers.makeup==='jinling'));
+    state.dressLayers.hair==='zhuyu'&&state.dressLayers.makeup==='yuepo'));
 }
 
 async function checkLayers(){
