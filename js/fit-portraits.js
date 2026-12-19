@@ -9,7 +9,15 @@ const FitPortraits=(()=>{
     shuying:  ['翠羽髻','疏影',566,623,966],
     zhaodian: ['双凤髻','照殿',566,617,956],
     yuepo:    ['珠桂髻','月魄',566,625,965],
-    fengshou: ['束锦辫','枫狩',566,621,962]
+    fengshou: ['束锦辫','枫狩',566,621,962],
+    zhuyu:    ['竹叶辫髻','竹雨',566,630,967],
+    hongmei:  ['红梅偏髻','绛雪',566,629,967],
+    diemeng:  ['银蝶飞仙髻','蝶梦',566,630,967],
+    tianxiang:['牡丹云髻','天香',565,623,966],
+    qinghe:   ['玉莲半披发','清荷',566,629,967],
+    jinling:  ['金铃双髻','流火',566,629,967],
+    xinghe:   ['星簪横髻','星河',565,628,966],
+    guimi:    ['桂花绾髻','桂蜜',565,628,963]
   };
   const has=id=>Object.hasOwn(styles,id);
   const names=part=>Object.fromEntries(Object.entries(styles).map(([id,row])=>[id,row[part==='hair'?0:1]]));
@@ -31,8 +39,9 @@ const FitPortraits=(()=>{
     g.drawImage(image,(518-left-cx*sx)*density,(195-eye*sy)*density,
       image.naturalWidth*sx*density,image.naturalHeight*sy*density);
     const raw=g.getImageData(0,0,c.width,c.height),p=raw.data;
-    // 桃枝鬟原稿从颈侧到披肩的发束依次长约 7 至 36 行，只取绣领以上的部分。
-    const tail=id==='taoniang'?p.slice(4*277*density*c.width,4*314*density*c.width):null;
+    // 桃枝鬟和玉莲半披发从颈侧到披肩可用的发束逐渐变长，只取绣领以上的部分。
+    const drift=id==='qinghe' ? .06 : id==='taoniang' ? .19 : 0;
+    const tail=drift?p.slice(4*277*density*c.width,4*314*density*c.width):null;
     for(let row=0,i=0;row<c.height;row++){
       const y=row/density;
       for(let col=0;col<c.width;col++,i+=4){
@@ -43,7 +52,7 @@ const FitPortraits=(()=>{
             // 沿发丝方向延伸到新衣肩线下，不把原画两侧的衣袖带过去。
             const spread=smooth((d-40)/38),dy=row-277*density;
             const sy=Math.floor(dy*(.08+.35*spread));
-            const sx=col-Math.round(Math.sign(x-518)*dy*.19*spread);
+            const sx=col-Math.round(Math.sign(x-518)*dy*drift*spread);
             const j=4*(sy*c.width+sx);
             p[i]=tail[j];p[i+1]=tail[j+1];p[i+2]=tail[j+2];p[i+3]=tail[j+3];
           }else if(!(id==='fengshou'&&x>582&&y<300)){
@@ -52,6 +61,13 @@ const FitPortraits=(()=>{
           }
         }
         if(y>112&&d<=(y<230?51:Math.max(31,Math.min(45-(y-230)*.38,39-(y-245)*.65))))continue;
+        // 白玉横簪、莲瓣和耳坠的反光接近绢色。只保护饰物内部，双环和流苏之间仍留空。
+        if(id==='qinghe'&&(
+          (d<23&&y>75&&y<112)||(d<28.5&&y>80&&y<95-(d-23)*1.5)||
+          (d<42.6&&Math.abs(y-91.3)<1.6)||
+          (d<62&&y>218&&y<264)))continue;
+        if(id==='guimi'&&(d-50)**2+(y-251)**2<11)continue;
+        if(id==='zhuyu'&&Math.abs(d-50.3)<1.8&&y>243&&y<268)continue;
         // 绢底的最暗处在纸角。用色差区分浅色花瓣、珍珠和绢底。
         const r=p[i],b=p[i+2],green=p[i+1];
         const background=smooth((r-199)/30)*smooth((green-177)/28)*smooth((b-154)/25)

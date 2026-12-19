@@ -4,7 +4,7 @@
    ============================================================ */
 @font-face{
   font-family:"Zhuque Fangsong";
-  src:url("../assets/fonts/zhuque-fangsong-subset.woff2") format("woff2"); /* 子集：GB2312 一级汉字＋本作文案用字，4.47MB→1.46MB；缺字回落系统宋体 */
+  src:url("../assets/fonts/zhuque-fangsong-subset.woff2?v=266") format("woff2"); /* 子集：GB2312 一级汉字＋本作文案用字，4.47MB→1.46MB；缺字回落系统宋体 */
   font-weight:400;font-style:normal;font-display:swap;
 }
 @font-face{

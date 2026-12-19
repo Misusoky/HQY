@@ -43,7 +43,7 @@ try{
   await checkAvatar(page);
   await checkBag(page);
   const {counts,handPixels}=await page.evaluate(checkLayers);
-  assert.deepEqual(counts,{heads:100,full:25,separates:616});
+  assert.deepEqual(counts,{heads:18*18,full:25,separates:616});
   assert.deepEqual(errors,[]);
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
@@ -90,7 +90,8 @@ async function checkWindow(page){
   assert.equal(payload.part,'发型');
   assert.equal(payload.accessory.name,'家传玉佩');
   assert.doesNotMatch(JSON.stringify(body),/不应发送|宫花一匣|长命银锁/);
-  assert.equal(payload.choices.length,8);
+  assert.equal(payload.choices.length,16);
+  assert.match(payload.choices.find(c=>c.name==='竹叶辫髻').keywords,/银叶簪/);
   assert.ok(await pixels()===before&&await page.evaluate(()=>!Dressing.active(state,'hair')&&state.inventory[0].name==='家传玉佩'),'缺图不换发、不移物');
   await page.unroute(missing);
   await page.click('#fitAsk');
@@ -292,6 +293,17 @@ async function checkAvatar(page){
   await page.click('[data-fit-head="hair"]');
   await page.click('#fitCancel');
   assert.ok(await saved()===base,'取消梳妆后恢复原头像');
+  await applyStyle(page,'diemeng');
+  const loops=await saved();
+  await page.click('[data-fit-head="makeup"]');
+  await applyStyle(page,'hongmei');
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/银蝶飞仙髻、绛雪$/);
+  assert.equal(new Set([base,loops,await saved()]).size,3,'新发髻和不同原画的梅花面饰都应更新头像');
+  await page.click('#fitCancel');
+  assert.ok(await saved()===loops,'去掉梅花面饰后保留银蝶发髻');
+  await page.click('[data-fit-head="hair"]');
+  await page.click('#fitCancel');
+  assert.ok(await saved()===base);
   await page.click('[data-fit-head="makeup"]');
   await applyStyle(page,'yuepo');
   const makeup=await saved();
@@ -392,15 +404,15 @@ async function checkLayers(){
   };
   const portrait=await load('portrait'),hands=await load(FitPose.source);
   const count={heads:0,full:0,separates:0},lips=new Set();
-  const ids=['original','tinglan','taoniang','shuying','zhaodian','yuepo','fengshou'];
+  const ids=Object.keys(FitPortraits.names('hair'));
   const collection=Object.fromEntries(await Promise.all(ids.map(async id=>[id,await load('portraits/'+id)])));
   const styles={...collection},colors={...collection};
-  for(const id of ['wanji','shuanghuan','yunji'])styles[id]=await load('hair-'+id);
-  for(const id of ['xingxia','haitang','dianjiang'])colors[id]=await load('makeup-'+id);
+  for(const id of Object.keys(Dressing.heads.hair))if(!styles[id])styles[id]=await load('hair-'+id);
+  for(const id of Object.keys(Dressing.heads.makeup))if(!colors[id])colors[id]=await load('makeup-'+id);
   let head;
   const crowns=new Map();
   for(const [makeup,color] of Object.entries(colors)){
-    let reference,eyes;
+    let reference,eyes,forehead,cheeks;
     for(const [style,hair] of Object.entries(styles)){
       const overlay=!ids.includes(makeup);
       const layer=overlay?FitSeams.headLayer(portrait,hair,style,collection.original,'original',color):
@@ -419,6 +431,10 @@ async function checkLayers(){
       const paint=pixels(489,174,58,69);
       eyes??=paint;
       if(!paint.every((v,i)=>v===eyes[i]))throw Error(style+' 改动了 '+makeup+' 的眉眼');
+      const flower=pixels(508,155,20,17),details=pixels(475,189,86,23);
+      forehead??=flower;cheeks??=details;
+      if(!flower.every((v,i)=>v===forehead[i])||!details.every((v,i)=>v===cheeks[i]))
+        throw Error(style+' 改动了 '+makeup+' 的眉心、眼尾或面饰');
       const crown=pixels(434,71,168,58);
       if(!crowns.has(style))crowns.set(style,crown);
       const prior=crowns.get(style);
@@ -428,8 +444,14 @@ async function checkLayers(){
       for(const x of [390,628]){
         if(pixels(x,310,18,31).some((v,i)=>i%4===3&&v>30))throw Error(style+' 肩外残留原衣料');
       }
-      if(style==='taoniang'&&pixels(471,287,8,32).some((v,i)=>i%4===3&&v<245))
-        throw Error('桃枝鬟披发在衣领上方断开');
+      if(style==='taoniang'||style==='qinghe'){
+        for(const x of [471,557])if(pixels(x,287,8,32).some((v,i)=>i%4===3&&v<245))
+          throw Error(style+' 披发在衣领上方断开');
+      }
+      if(style==='qinghe'&&pixels(502,82,32,12).some((v,i)=>i%4===3&&v<245))
+        throw Error('白玉莲冠透底');
+      if(style==='diemeng'&&[454,572].some(x=>pixels(x,82,8,8).some((v,i)=>i%4===3&&v>30)))
+        throw Error('银蝶飞仙髻双环内残留绢底');
       if(style==='fengshou'&&pixels(582,300,60,50).some((v,i)=>i%4===3&&v>30))
         throw Error('束锦辫发带下残留原衣料');
       if(style==='original')lips.add(pixels(512,242,14,7).join());
@@ -438,7 +460,7 @@ async function checkLayers(){
       count.heads++;
     }
   }
-  if(lips.size!==10)throw Error('十款唇色未分别渲染');
+  if(lips.size!==Object.keys(colors).length)throw Error('不同妆容未分别渲染唇色');
   const canvas=document.createElement('canvas');
   canvas.width=1024;canvas.height=1536;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});

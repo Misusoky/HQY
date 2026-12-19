@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -50,14 +50,31 @@ test('新档自带可用饰品，和亲信物、材料、摆件、任务线索�
   ].some(it=>dressingAllowed(itemFlags({count:1,...it})))`),false);
   assert.match(run("bagPane='gift';UI.sheetItems()"),/可梳妆/);
 });
-test('两部位各九款，排除原样和旧档当前款，每项都有真实图片对应的名称与关键词',()=>{
+test('两部位各十七款，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
   const run=fixture();
   for(const part of ['hair','makeup']){
     const result=run(`Dressing.choices('${part}','original')`);
-    assert.equal(new Set(result.map(o=>o.id)).size,9);
+    assert.equal(new Set(result.map(o=>o.id)).size,17);
+    assert.equal(new Set(result.map(o=>o.name)).size,17);
+    assert.equal(result.length,run(`Object.keys(Dressing.heads.${part}).length-1`));
     for(const o of result){
-      assert.ok(o.name&&o.id!=='original'&&o.keywords.split('、').length>=4);
-      assert.equal(run(`Dressing.choices('${part}','${o.id}').length`),8);
+      assert.ok(o.name&&o.id!=='original'&&new Set(o.keywords.split('、').filter(Boolean)).size>=8,o.name);
+      const other=run(`Dressing.choices('${part}','${o.id}')`);
+      assert.equal(other.length,result.length-1);
+      assert.ok(other.every(c=>c.id!==o.id));
+      const file=run(`FitPortraits.has('${o.id}')`)?'portraits/'+o.id+'.webp':
+        part+'-'+o.id+(part==='hair'?'.webp':'.svg');
+      assert.ok(existsSync('assets/appearance/'+file),file);
+    }
+  }
+});
+test('银叶、银蝶、银桂能凭纹样区分，两部位各自给出对应的发饰和妆面特征',()=>{
+  const run=fixture();
+  for(const [tag,hair,makeup] of [['银叶','编辫','茶棕'],['银蝶','双环','蝶翼'],['银桂','珍珠发箍','眼下双珠']]){
+    for(const part of ['hair','makeup']){
+      const hits=run(`Dressing.choices('${part}').filter(c=>c.keywords.includes('${tag}'))`);
+      assert.equal(hits.length,1,tag);
+      assert.ok(hits[0].keywords.includes(part==='hair'?hair:makeup));
     }
   }
 });
@@ -145,6 +162,9 @@ test('独立梳妆请求只带选中饰品、当值人名、单部位候选，�
     callModel=async(_,opts)=>{req=opts;return reply};
     const match=raw=>{reply=raw;return requestDressing('流萤','妆容',state.inventory[0],Dressing.choices('makeup'),{})};`);
   assert.equal(await run(`match('{"id":"tinglan"}')`),'tinglan');
+  assert.equal(await run(`match('{"id":"diemeng"}')`),'diemeng');
+  assert.match(run('req.messages[1].content'),/蝶梦.*紫晶.*蝶翼眼线/);
+  assert.doesNotMatch(run('req.messages[1].content'),/银蝶飞仙髻|双环高髻/);
   assert.equal(run("req.modelLane"),'other');
   assert.equal(run("req.expect"),'dressing');
   const sent=run("JSON.stringify(familyBackstoryContext(req.messages,state,req.expect))");
