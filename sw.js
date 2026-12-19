@@ -1,18 +1,18 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-285';
+const VERSION = 'hqy-286';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './css/fit-seams.css?v=283',
+  './css/fit-seams.css?v=286',
   './js/wardrobe.js?v=283',
   './js/fit-portraits.js?v=283',
   './js/dressing.js?v=283',
   './js/fit-pose.js?v=283',
   './js/fit-seams.js?v=283',
-  './js/fitting.js?v=285',
+  './js/fitting.js?v=286',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',

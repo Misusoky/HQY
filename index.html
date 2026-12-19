@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
 <link rel="stylesheet" href="css/game.css?v=284">
-<link rel="stylesheet" href="css/fit-seams.css?v=283">
+<link rel="stylesheet" href="css/fit-seams.css?v=286">
 <link rel="stylesheet" href="css/poetry-meet.css?v=238">
 <link rel="stylesheet" href="css/studio-practice.css?v=181">
 <style>#screen-start .start-menu>.btn{margin:0}</style>
@@ -566,6 +566,10 @@
         <nav><button onclick="Fitting.tab('top')">上装</button><button onclick="Fitting.tab('skirt')">下装</button><button onclick="Fitting.tab('full')">全身</button><button data-fit-head="hair" onclick="Fitting.tab('hair')" disabled>发型</button><button data-fit-head="makeup" onclick="Fitting.tab('makeup')" disabled>妆容</button></nav>
         <div id="fitItems" role="group"></div>
       </section>
+      <div class="fit-askbar" id="fitAskBar" hidden>
+        <div class="fit-ask-label" aria-live="polite"><span id="fitAccessoryName"></span><small id="fitAskResult" hidden></small></div>
+        <button type="button" class="btn btn-paper" id="fitAskPinned" onclick="Fitting.dress()">请侍女梳妆</button>
+      </div>
       <footer id="fitClothes"><button onclick="Fitting.reset()">恢复原搭配</button><button class="btn btn-paper" onclick="Fitting.confirm()">确认换装</button></footer>
     </div>
   </div>
@@ -597,7 +601,7 @@ if (navigator.standalone === true ||
 <script src="js/dressing.js?v=283"></script>
 <script src="js/fit-pose.js?v=283"></script>
 <script src="js/fit-seams.js?v=283"></script>
-<script src="js/fitting.js?v=285"></script>
+<script src="js/fitting.js?v=286"></script>
 <script src="js/game.js?v=283"></script>
 </body>
 </html>
