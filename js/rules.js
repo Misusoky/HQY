@@ -4453,11 +4453,12 @@ const DIALOGUE_GIFT_FUTURE=/明日|改日|下(?:一)?次|下回|来旬|再见(?:
 const DIALOGUE_GIFT_RENDITION=/(?:转述|听说|听闻|据说|提起|学着说|替.{0,4}传话|不敢应|不能答应|还没答应|没说要|不是要|不(?:用|必|想|肯|会|再)[^。！？]{0,8}(?:送|给)|不送|不给|作罢|算了|撤回|能否|可否|要不要|有空|得空|尽量|看情况|兴许|或许|也许|打算|想要|想送|想给|准备送|托你|替我|帮我|劳你|请你|可好|行不行)/;
 const DIALOGUE_GIFT_NO=/[？?]|^若|若是|若有|倘|要是|如有|得空|有空|未必|恐怕|再说|试试|看能否|可否|愿不愿|能否|想要|想送|不(?:送|赠|给|必|敢|能)|请.{0,3}(?:送|给)/;
 function ordinaryDialogueGiftNames(){
-  return [...CRAFT_RESTOCK_POOL,...MARKET_FALLBACK.map(g=>g.name),
+  return [...CRAFT_RESTOCK_POOL,...MARKET_FALLBACK.map(g=>g.name),...dressingOrnaments().map(o=>o.name),
     ...Object.values(CITY_MARKET_GOODS).flatMap(shop=>shop.stalls.flatMap(stall=>stall.goods.map(g=>g[0])))];
 }
 function dialogueGiftStock(text){
   const name=String(text||'').trim();
+  if(dressingOrnaments().length&&Dressing.match({name}))return Dressing.stock(name);
   if(/^(?:好布|好料子|上等布料|一匹好布|好绢|素绢|素绢一匹|素缎|素缎一匹|罗缎|罗缎一匹)$/.test(name)){
     const cloth=/素缎/.test(name)?'素缎':/罗缎/.test(name)?'罗缎':'素绢';
     return {name:'上等'+cloth,mat:true,matKind:'绣',matTier:2,matTags:['布帛'],usable:false};
@@ -4612,7 +4613,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
             const raw=p.statePatch?.['inventory.add'];
             if(raw!=null)p.statePatch['inventory.add']=(Array.isArray(raw)?raw:[raw]).filter(it=>
               ![g.item,stock.name].includes(typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name));
-            craftPushItemTo(s,{...stock,count:1,src:npcLifeName(g.npc,s)+'赠',note:'应先前约定送来。'});
+            deliverDialogueGift(s,g.npc,stock);
             s.npcs[g.npc].lastDialogueGift=turn;
           }
         }else if(v.result!=='failed'||proof.who!==g.npc||!/不送了|不会送|不再送|不收|不能收|作罢|取回|收回|不作数/.test(proof.quote))continue;
@@ -5029,6 +5030,16 @@ function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
   }
   return out;
 }
+function deliverDialogueGift(s,id,stock){
+  const item={...stock,count:1,src:npcLifeName(id,s)+'赠',note:'应先前约定送来。'};
+  if(stock.kind==='首饰'){
+    const imperial=isEmperorInSave(s,id);
+    item.src=imperial?'御赐':item.src;
+    item.note=item.src+' · 依约送来';
+    item.pawnable=!imperial;
+  }
+  craftPushItemTo(s,item);
+}
 function dialogueGiftArrivalTick(){
   const turn=state.turn||0;
   for(const row of (state.pending||[]).slice()){
@@ -5043,7 +5054,7 @@ function dialogueGiftArrivalTick(){
     }
     const n=state.npcs[g.npc];
     n.lastDialogueGift=turn;
-    craftPushItemTo(state,{...stock,count:1,src:name+'赠',note:'应先前约定送来。'});
+    deliverDialogueGift(state,g.npc,stock);
     state.dialogueTaskClosed=[...(state.dialogueTaskClosed||[]),{topic:pendText(row),npc:g.npc,turn}].slice(-20);
     npcLifeIssue(g.npc,'约定/送到',name+'依约差人送来「'+stock.name+'」×1，已入行囊。');
   }
@@ -12533,6 +12544,36 @@ let studioResult=null;
    前端只收 name/kind/tier/desc 等词条，价码与存货按品相带宽本地定死，经济与节奏不失衡；
    请求失败时退回内置兜底货单，保证每月都有市可逛。净材料（香料/药品）收入手作料。 */
 const MARKET_VERSION=2;
+// 只在已开放梳妆的版本出首饰。货单和赏赐、礼约都读同一套配款。
+function dressingOrnaments(){
+  return typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&typeof Dressing!=='undefined'?Dressing.ornaments:[];
+}
+function marketOrnaments(ym){
+  const all=dressingOrnaments();
+  if(!all.length)return [];
+  const [year,month]=String(ym).split('-').map(Number);
+  if(!Number.isInteger(year)||year<1||!Number.isInteger(month)||month<1||month>12)return [];
+  const count=Math.min(6,all.length),offset=((year-1)*12+month-1)*count;
+  return Array.from({length:count},(_,i)=>{
+    const {name,price,tier,desc}=all[(offset+i)%all.length];
+    return {name,kind:'首饰',origin:'ornament',price,tier,desc,usable:false,stock:2};
+  });
+}
+function feastOrnament(s,tier){
+  if(tier!=='good'&&tier!=='great')return;
+  const pool=dressingOrnaments().filter(o=>tier==='great'||o.tier!=='珍罕');
+  if(!pool.length)return;
+  const owned=new Set((s.inventory||[]).filter(dressingAllowed).map(it=>it.name));
+  for(const key of ['hair','makeup'])owned.add(Dressing.active(s,key)?.item.name);
+  const missing=pool.filter(o=>!owned.has(o.name));
+  return wlPick(missing.length?missing:pool);
+}
+// 只给送礼相关的场景提示当月的首饰名称，不替人物作出赠送决定。
+function ornamentGiftGuide(){
+  const names=marketOrnaments(marketKey()).map(it=>it.name);
+  if(!names.length)return '';
+  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，用原名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 为首饰，写明来历，御赐的 src 写御赐。\n';
+}
 const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};
 const MARKET_TIER_STOCK={'寻常':3,'精巧':2,'珍罕':1};
@@ -12592,6 +12633,7 @@ function marketMaterials(ym,scope=''){
 function marketNovelties(raw,ym){
   const generated=[],seen=new Set(),counts={食物:0,玩意儿:0};let rare=false;
   const blocked=new Set(['易容膏','出宫腰牌','迷魂香',...HIDDEN_FORMULAS.flatMap(f=>[f.material,...f.products.map(p=>p.name)])]);
+  for(const o of dressingOrnaments())blocked.add(o.name);
   const sortList=Array.isArray(raw)?raw:[];
   for(const row of sortList){
     if(!row||!MARKET_NOVEL_KINDS.includes(row.kind)||counts[row.kind]>=3)continue;
@@ -12621,7 +12663,7 @@ function marketNovelties(raw,ym){
   return generated;
 }
 function marketNormalize(list,ym,scope=''){
-  return [...marketMaterials(ym,scope),...marketNovelties(list,ym)];
+  return [...marketMaterials(ym,scope),...marketNovelties(list,ym),...marketOrnaments(ym)];
 }
 function marketFallback(ym,scope=''){return marketNormalize([],ym,scope)}
 function marketCarryStock(rows,previous){
@@ -12657,6 +12699,11 @@ const CITY_MARKET_GOODS={
     {label:'香铺与小玩意',goods:[['雪茶香芯',10,2,'mat'],['松脂香饼',5,3,'mat'],['九连环',9,2,'curio'],['纸走马灯',9,2,'curio']]}
   ]}
 };
+function cityMarketStalls(key){
+  const stalls=CITY_MARKET_GOODS[key].stalls;
+  const goods=dressingOrnaments().filter(o=>o.city===key).map(o=>[o.name,o.price,2,'ornament']);
+  return goods.length?[...stalls,{label:'首饰铺',goods}]:stalls;
+}
 function cityMarketStock(s,key,good){
   const month=s?.cityMarket?.ym===marketKey()?s.cityMarket.sold:null;
   const n=Number(month?.[key]?.[good[0]])||0;

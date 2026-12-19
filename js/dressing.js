@@ -12,16 +12,16 @@ const Dressing=(()=>{
       shuying:'点翠、孔雀翎、羽毛、孔雀蓝、蓝绿、银丝步摇、珠穗、偏高髻、清冷',
       zhaodian:'赤金、双凤、凤凰、凤纹、红宝石、金冠、对称垂珠、礼髻、华贵、庄严',
       yuepo:'珍珠、东珠、银桂、银花、珠链、珍珠发箍、月白、对称云鬓、端丽',
-      fengshou:'赤缎、红绳、发带、琥珀、金箍、横簪、束辫、高髻、利落、飒爽',
-      wanji:'素银、素簪、木簪、乌木、单簪、素面、低盘、家常、简净',
-      shuanghuan:'小金花、成对宫花、绒花、花朵、双簪、双鬟、小巧、活泼、轻盈',
-      yunji:'碧玉、翡翠、如意簪、如意纹、金梳、青绿、叠云、高盘髻、端庄',
-      zhuyu:'竹叶、竹节、青竹、银叶簪、青玉、缠枝银丝、水滴、编辫盘髻、素雅、书卷气',
+      fengshou:'赤缎、红绳、发带、琥珀、枫叶、横簪、细辫、高髻、利落、飒爽',
+      wanji:'素银、素簪、木簪、乌木、杏花、单簪、素面、低盘、家常、简净',
+      shuanghuan:'小金花、成对宫花、绒花、海棠、花朵、双簪、双鬟、小巧、活泼、轻盈',
+      yunji:'碧玉、翡翠、如意簪、如意纹、红玛瑙、金梳、青绿、叠云、高盘髻、端庄',
+      zhuyu:'竹叶、竹节、青竹、银叶簪、青玉、水滴、细编辫、侧挽偏髻、素雅、书卷气',
       hongmei:'红梅、梅枝、腊梅、落雪、石榴石、深红、斜簪、偏髻、慵懒、疏朗',
       diemeng:'蝴蝶、双蝶、银蝶、掐丝、紫晶、琉璃、淡紫、珠串流苏、双环高髻、灵动',
       tianxiang:'牡丹、芍药、重瓣宫花、赤金缠枝、金叶、米珠、红宝石、步摇、云髻、富丽',
       qinghe:'莲花、荷花、芙蕖、莲瓣、白玉冠、贝母、素色横簪、半披长发、清逸',
-      jinling:'金铃、铃铛、绿松石、红珊瑚、金线、额链、编发、双低髻、西域、明快',
+      jinling:'金铃、铃铛、绿松石、红珊瑚、金线、垂链、细辫编发、双高髻、西域、明快',
       xinghe:'星辰、星芒、蓝宝石、青金石、靛蓝、银丝、长流苏、横髻、两把头、雍容',
       guimi:'桂花、金桂、黄绢花、杏黄、系带、绸结、琥珀珠、高绾圆髻、闲适、俏皮'
     },
@@ -45,12 +45,48 @@ const Dressing=(()=>{
       guimi:'桂花、金桂、琥珀、蜜糖、杏黄、弯月眉、成束翘睫、梨涡、蜜杏唇、含笑'
     }
   };
+  // 发妆共用配款表，每次只借一件给选中的部位。老三款的发型和妆名不同。
+  const ornaments=[
+    ['杏花木簪','wanji','eastMarket',8,'乌木簪头嵌一朵蜜蜡杏花。','xingxia'],
+    ['松石金铃钗','jinling','westMarket',16,'绿松石下悬一对金铃，走动时轻轻作响。'],
+    ['曲水银叶簪','zhuyu','eastMarket',12,'银簪刻成竹节，叶尖坠着一滴露珠。'],
+    ['琥珀枫叶簪','fengshou','westMarket',18,'琥珀横簪挑起两片金枫，系着一缕赤缎。'],
+    ['桃枝绢花','taoniang','eastMarket',5,'薄绢揉成初开的桃花，花下垂着粉色丝带。'],
+    ['白玉兰簪','tinglan','eastMarket',25,'白玉雕成一枝半开的玉兰，花瓣薄得透光。'],
+    ['海棠绒花','shuanghuan','eastMarket',6,'两朵小海棠相对，绒瓣间点着金蕊。','haitang'],
+    ['紫晶银蝶步摇','diemeng','westMarket',18,'掐丝银蝶衔着一串淡紫晶珠。'],
+    ['银桂珍珠钗','yuepo','eastMarket',15,'细银打成桂枝，一排米珠嵌在花间。'],
+    ['红玛瑙如意簪','yunji','westMarket',28,'碧玉如意头上嵌一粒绛红玛瑙。','dianjiang'],
+    ['赤金缠枝簪','tianxiang','eastMarket',36,'牡丹花开重瓣，赤金枝叶绕簪而上。'],
+    ['红梅石榴石簪','hongmei','westMarket',16,'一枝斜梅，深红的石榴石作花瓣。'],
+    ['金桂绢花','guimi','eastMarket',6,'杏黄绸结上缀一簇金桂，花心藏着琥珀珠。'],
+    ['点翠孔雀步摇','shuying','westMarket',30,'孔雀翎泛着青蓝，羽梢垂下一线银珠。'],
+    ['白玉莲花冠','qinghe','eastMarket',32,'白玉莲瓣层叠，冠心衬着一片贝母。'],
+    ['蓝宝石星芒钗','xinghe','westMarket',38,'银丝攒出星芒，蓝宝石下垂着长流苏。'],
+    ['赤金双凤钗','zhaodian','westMarket',48,'双凤相向，口衔红宝石与垂珠。']
+  ].map(([name,hair,city,price,desc,makeup=hair])=>({
+    name,hair,makeup,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
+  }));
+  const byName=new Map(ornaments.map(o=>[o.name,o]));
+  function match(item){
+    return item&&!item.crafted?byName.get(item.name):undefined;
+  }
+  function hint(item,part){
+    const o=match(item);
+    if(!o)return '';
+    return part?heads[part][o[part]]:heads.hair[o.hair]+' · '+heads.makeup[o.makeup];
+  }
+  function stock(name){
+    const o=byName.get(name);
+    return o&&{name,kind:'首饰',quality:o.tier,description:o.desc,usable:false};
+  }
   function headId(part,id){
     return typeof id==='string'&&Object.hasOwn(heads[part],id)?id:'original';
   }
-  function choices(part,worn){
+  function choices(part,worn,item){
     if(!Object.hasOwn(heads,part))return [];
-    return Object.entries(keywords[part]).filter(([id])=>id!==worn)
+    const target=match(item)?.[part];
+    return Object.entries(keywords[part]).filter(([id])=>id!==worn&&(!target||id===target))
       .map(([id,keywords])=>({id,name:heads[part][id],keywords}));
   }
   function active(s,part){
@@ -100,7 +136,7 @@ const Dressing=(()=>{
     if(index<0||active(s,part)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
     const maid=activePersonalMaids(s).find(row=>row.id===maidId);
     const before=headId(part,s.dressLayers?.[part]);
-    if(!maid||!choices(part,before).some(c=>c.id===id))return false;
+    if(!maid||!choices(part,before,item).some(c=>c.id===id))return false;
     const inventory=s.inventory.slice();
     if(Number(item.count)===1)inventory.splice(index,1);
     else inventory[index]={...item,count:Number(item.count)-1};
@@ -120,5 +156,5 @@ const Dressing=(()=>{
     else inventory[stack]={...inventory[stack],count:Number(inventory[stack].count)+1};
     return commit(s,layers,inventory,save);
   }
-  return {heads,labels,headId,choices,active,wear,cancel};
+  return {heads,labels,headId,choices,active,wear,cancel,ornaments,match,hint,stock};
 })();

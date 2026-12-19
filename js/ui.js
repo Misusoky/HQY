@@ -2699,6 +2699,7 @@ const UI={
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
+      ${canDress&&Dressing.hint(it)?wide('发型 · 妆容',Dressing.hint(it)):''}
       <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
       <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
@@ -2872,12 +2873,12 @@ const UI={
   sheetCityMarket(key){
     const shop=CITY_MARKET_GOODS[key],silver=Number(state.protagonist?.silver)||0;
     return '<div class="market-inventory"><div class="market-intro"><div class="sheet-note">囊中银两 <b class="num">'+esc(silver)+'</b> 两 · 买货不耗精力，每月初补货。</div></div>'+
-      shop.stalls.map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
+      cityMarketStalls(key).map(stall=>'<section class="sec market-section"><div class="sec-cap">'+esc(stall.label)+'</div>'+
         stall.goods.map(g=>{
           const [name,price,,type]=g,left=cityMarketStock(state,key,g);
           const short=silver<price;
-          return `<button type="button" class="npcrow market-row" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
-            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
+          return `<button type="button" class="npcrow market-row${type==='ornament'?' market-ornament':''}" ${!left||short?'disabled':''} onclick="Game.buyCityMarket('${key}','${name}')">
+            <span class="nr-main"><span class="nr-name">${esc(name)}</span><span class="nr-role">${type==='ornament'?esc(Dressing.hint({name})):type==='fine'?'食物 · 精巧':type==='mat'?'手作原料':type==='curio'?'小玩意':'食物'}${FOOD_TASTE_PRESET[name]?.length?' · '+esc(FOOD_TASTE_PRESET[name].join(' · ')):''}</span></span>
             <span class="nr-rel num">${!left?'售罄':price+' 两 · 余 '+left+(short?' · 银两不足':'')}</span></button>`;
         }).join('')+'</section>').join('')+(typeof CourtyardPlanting==='undefined'?'':CourtyardPlanting.marketView(key))+'</div>';
   },
@@ -2887,14 +2888,16 @@ const UI={
     const row=({it,i})=>{
       const stock=Number(it.stock)||0,bias=it.mat?this.materialEffectHint(it.name):'';
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
-      return '<button type="button" class="npcrow market-row" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+      const pair=it.origin==='ornament'?Dressing.hint(it):'';
+      return '<button type="button" class="npcrow market-row'+(pair?' market-ornament':'')+'" onclick="UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
-        '<span class="nr-role">'+esc([it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
+        '<span class="nr-role">'+esc(pair||[it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
         '<span class="nr-rel num">'+esc(label)+'</span></button>';
     };
     const section=(id,title,list)=>'<section class="sec market-section" id="'+id+'"><div class="sec-cap">'+
       title+' · '+list.length+' 样</div>'+list.map(row).join('')+'</section>';
-    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat);
+    const materials=rows.filter(({it})=>it.mat),fresh=rows.filter(({it})=>!it.mat&&it.origin!=='ornament');
+    const ornaments=dressingOrnaments().length?rows.filter(({it})=>it.origin==='ornament'):[];
     const groups=[['绣','绣料'],['香','香料'],['药','药材']].map(([key,label])=>{
       const group=materials.filter(({it})=>it.matKind===key);
       return group.length?'<div class="market-kindcap">'+label+'</div>'+group.map(row).join(''):'';
@@ -2902,14 +2905,16 @@ const UI={
     return '<div class="market-inventory"><div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
       '<div class="sheet-note">囊中银两 <b class="num">'+esc(p.silver??0)+'</b> 两 · 每月换货，本月库存不会刷新。</div></div>'+
       '<nav class="market-nav" aria-label="采买分类"><button type="button" class="craftchip" onclick="UI.marketJump(\'marketMaterial\')">手作原料</button>'+
+      (ornaments.length?'<button type="button" class="craftchip" onclick="UI.marketJump(\'marketOrnaments\')">首饰</button>':'')+
       '<button type="button" class="craftchip" onclick="UI.marketJump(\'marketFresh\')">吃食与小玩意</button></nav>'+
       '<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
       (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'+
+      (ornaments.length?section('marketOrnaments','梳妆首饰',ornaments):'')+
       section('marketFresh','吃食与小玩意',fresh)+
       (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')+'</div>';
   },
   marketJump(id){
-    if(!['marketMaterial','marketFresh'].includes(id))return;
+    if(!['marketMaterial','marketOrnaments','marketFresh'].includes(id))return;
     const target=document.getElementById(id),body=$('#sheetBody');
     if(!target||!body)return;
     const top=body.scrollTop+target.getBoundingClientRect().top-body.getBoundingClientRect().top-50;
@@ -2937,6 +2942,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
+      ${it.origin==='ornament'&&dressingOrnaments().length?wide('发型 · 妆容',Dressing.hint(it))+wide('梳妆','发型、妆容各用一件，取消后归还。'):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}

@@ -1165,8 +1165,11 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 
 /* The shared sheet body provides one touch scroll area for the full monthly list. */
 .market-intro .sheet-note{margin:0}
-.market-nav{position:sticky;top:-12px;z-index:2;display:flex;gap:8px;padding:9px 0;background:transparent;border-bottom:0}
-.market-nav .craftchip{min-height:36px}
+.market-nav{position:sticky;top:-12px;z-index:2;display:flex;gap:8px;margin-inline:calc(-1 * var(--gutter));padding:9px var(--gutter);background:var(--gauze-paper,var(--paper))}
+.market-nav .craftchip{min-height:36px;flex:auto;padding-inline:clamp(6px,2.5vw,12px)}
+.market-row.market-ornament .nr-main{flex-direction:column;gap:3px;align-items:flex-start}
+.market-row.market-ornament .nr-role{white-space:normal;text-align:left;opacity:1}
+.market-row.market-ornament .nr-rel{flex-shrink:1;min-width:5em;white-space:normal;text-align:right}
 .market-section .market-kindcap{padding:8px 1px 4px;color:var(--ink-soft);font-size:12px;letter-spacing:.08em}
 .market-row .nr-main{flex:1;min-width:0}
 .market-row .nr-rel{flex:none;white-space:nowrap}

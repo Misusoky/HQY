@@ -1,5 +1,4 @@
-/* 同一张试妆图分两次使用：发髻、耳饰与披发在外，眉眼唇颊在内。
-   每款只下载一份原画。投影到衣橱坐标后保留 3 倍采样，近景不经全身缩略图。 */
+/* 发髻、耳饰与披发在外，眉眼唇颊在内。投影到衣橱坐标后保留 3 倍采样。 */
 const FitPortraits=(()=>{
   // 发式名、妆名、面部中线、瞳心与颏尖高度、横向比例（原稿 1122 × 1402）。
   const styles={
@@ -20,6 +19,8 @@ const FitPortraits=(()=>{
     guimi:    ['桂花绾髻','桂蜜',565,628,963]
   };
   const has=id=>Object.hasOwn(styles,id);
+  // 三款新编发沿用原画的瞳心和颏尖坐标。只替换发层，妆面继续取旧图。
+  const hairSource=id=>['zhuyu','jinling','fengshou'].includes(id)?id+'-braid':id;
   const names=part=>Object.fromEntries(Object.entries(styles).map(([id,row])=>[id,row[part==='hair'?0:1]]));
   const density=3,left=388,width=260,height=360;
   const paper=new WeakMap();
@@ -41,6 +42,8 @@ const FitPortraits=(()=>{
     const raw=g.getImageData(0,0,c.width,c.height),p=raw.data;
     // 桃枝鬟和玉莲半披发从颈侧到披肩可用的发束逐渐变长，只取绣领以上的部分。
     const drift=id==='qinghe' ? .06 : id==='taoniang' ? .19 : 0;
+    // 金铃双髻的绢底更暖，沿用偏白的阈值会在发顶留下方形底纹。
+    const paperBlue=id==='jinling'?47:42,paperGreen=id==='jinling'?33:27;
     const tail=drift?p.slice(4*277*density*c.width,4*314*density*c.width):null;
     for(let row=0,i=0;row<c.height;row++){
       const y=row/density;
@@ -71,7 +74,7 @@ const FitPortraits=(()=>{
         // 绢底的最暗处在纸角。用色差区分浅色花瓣、珍珠和绢底。
         const r=p[i],b=p[i+2],green=p[i+1];
         const background=smooth((r-199)/30)*smooth((green-177)/28)*smooth((b-154)/25)
-          *(1-smooth((Math.abs(r-b-42)-14)/11))*(1-smooth((r-green-27)/9));
+          *(1-smooth((Math.abs(r-b-paperBlue)-14)/11))*(1-smooth((r-green-paperGreen)/9));
         if(id==='tinglan'&&x>594&&y>170&&y<205){
           const petal=Math.min(((x-609)/12)**2+((y-185)/10)**2,((x-620)/7)**2+((y-197)/5)**2);
           p[i+3]*=1-background*smooth((petal-.76)/.35);
@@ -163,5 +166,5 @@ const FitPortraits=(()=>{
     if(!hd)ctx.drawImage(head,86,276,64,1,x+486*scale,y+276*scale,64*scale,4*scale);
     ctx.drawImage(head,x+(hd?left:400)*scale,y,(hd?width:224)*scale,(hd?height:277)*scale);
   }
-  return {has,names,project,compose,drawNeck,draw};
+  return {has,names,hairSource,project,compose,drawNeck,draw};
 })();

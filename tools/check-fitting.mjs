@@ -42,6 +42,7 @@ try{
   await checkWindow(page);
   await checkAvatar(page);
   await checkBag(page);
+  await checkMarketDressing(page);
   const {counts,handPixels}=await page.evaluate(checkLayers);
   assert.deepEqual(counts,{heads:18*18,full:25,separates:616});
   assert.deepEqual(errors,[]);
@@ -395,6 +396,46 @@ async function checkBag(page){
   await page.evaluate(()=>UI.closeSheet());
 }
 
+async function checkMarketDressing(page){
+  await page.setViewportSize({width:320,height:568});
+  await page.evaluate(async()=>{
+    const s=buildHeqinOpening();
+    s.protagonist.silver=200;s.inventory=[];s.time={...s.time,year:1,month:1};
+    restoreSave({state:s,history:[]});phase='FOCUS_SELECT';
+    state.market={ym:marketKey(),version:MARKET_VERSION,items:marketFallback(marketKey()).slice(0,20)};
+    await Game.openMarket();
+  });
+  await page.click('.market-nav button:has-text("首饰")');
+  const pins=page.locator('#marketOrnaments button');
+  assert.equal(await pins.count(),6);
+  assert.ok(await pins.evaluateAll(rows=>rows.every(row=>{
+    const desc=row.querySelector('.nr-role');
+    return desc.clientWidth>=desc.scrollWidth&&desc.clientHeight>=desc.scrollHeight;
+  })));
+  await pins.filter({hasText:'松石金铃钗'}).click();
+  assert.match(await page.textContent('#sheetBody'),/金铃双髻 · 流火/);
+  for(let i=0;i<2;i++)await page.click('#sheetBody button[onclick*="buyMarketItem"]');
+  await page.evaluate(()=>{UI.closeSheet();Fitting.open();Fitting.tab('hair')});
+  assert.match(await page.textContent('#fitItems'),/金铃双髻 · 宫市/);
+  replyId='zhuyu';
+  await page.click('[data-ornament="0"]');
+  await page.click('#fitAsk');
+  await page.waitForFunction(()=>document.querySelector('#fitDressNote').textContent.includes('款式不符'));
+  assert.equal(await page.evaluate(()=>state.inventory.find(it=>it.name==='松石金铃钗').count),2);
+  for(const part of ['hair','makeup']){
+    await page.click('[data-fit-head="'+part+'"]');
+    await applyStyle(page,'jinling');
+    const payload=JSON.parse(requests.at(-1).messages[1].content);
+    assert.deepEqual(payload.choices.map(c=>c.name),[part==='hair'?'金铃双髻':'流火']);
+  }
+  assert.ok(await page.evaluate(()=>!state.inventory.some(i=>i.name==='松石金铃钗')));
+  await page.click('#fitCancel');
+  await page.click('[data-fit-head="hair"]');
+  await page.click('#fitCancel');
+  assert.equal(await page.evaluate(()=>state.inventory.find(it=>it.name==='松石金铃钗').count),2);
+  await page.click('#fitting header button');
+}
+
 async function checkLayers(){
   const load=async id=>{
     const img=new Image();
@@ -407,6 +448,7 @@ async function checkLayers(){
   const ids=Object.keys(FitPortraits.names('hair'));
   const collection=Object.fromEntries(await Promise.all(ids.map(async id=>[id,await load('portraits/'+id)])));
   const styles={...collection},colors={...collection};
+  for(const id of ids)if(FitPortraits.hairSource(id)!==id)styles[id]=await load('portraits/'+FitPortraits.hairSource(id));
   for(const id of Object.keys(Dressing.heads.hair))if(!styles[id])styles[id]=await load('hair-'+id);
   for(const id of Object.keys(Dressing.heads.makeup))if(!colors[id])colors[id]=await load('makeup-'+id);
   let head;
@@ -441,6 +483,8 @@ async function checkLayers(){
       if(!crown.every((v,i)=>v===prior[i]))throw Error(makeup+' 改动了 '+style+' 的发髻');
       if(pixels(489,268,58,11).some((v,i)=>i%4===3&&v<245))throw Error(style+' 颈部透底');
       if(pixels(390,43,20,38).some((v,i)=>i%4===3&&v>30))throw Error(style+' 左上角残留绢底');
+      if(style==='jinling'&&pixels(391,48,254,22).some((v,i)=>i%4===3&&v>15))
+        throw Error('金铃双髻发顶残留绢底');
       for(const x of [390,628]){
         if(pixels(x,310,18,31).some((v,i)=>i%4===3&&v>30))throw Error(style+' 肩外残留原衣料');
       }

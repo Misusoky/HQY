@@ -653,6 +653,8 @@ function itemKindOf(it){return itemBagOf(it)}
 // 「礼物」是行囊展示分类，不改存档里的剧情归类、赠送资格或用途。
 function itemDisplayCategory(it){
   const base=itemBagOf(it);
+  // 御赐首饰同样列在「饰物」，只开放自用，转赠仍由 giftAllowed 判定。
+  if(base==='story'&&dressingOrnaments().length&&Dressing.match(it)&&dressingAllowed(it))return 'gift';
   const kind=String(it?.kind||it?.category||'').trim();
   const tagged=/^(?:礼物|首饰|饰品|摆件|玩意(?:儿)?|小玩意(?:儿)?)$/.test(kind);
   if((base!=='story'&&!(tagged&&base==='food'&&!it.cook))||
@@ -666,6 +668,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   if(!it)return it;
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=isOrnament(it)&&!CRAFT_MATERIALS[it.name];
+  if(ornament&&/御赐/.test([it.src,it.note,it.name].join(' ')))it.pawnable=false;
   if(ornament&&it.mat&&it.matKind&&it.matKind===craftInferMat(it.name,it.note)?.kind){
     delete it.mat;delete it.matKind;delete it.matTags;delete it.matTier;
   }
@@ -762,7 +765,9 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
-    const it=itemFlags(Object.assign({count:1,note:''},raw));
+    const jewelry=fromModel&&dressingOrnaments().length&&Dressing.match(raw)&&dressingAllowed({count:1,...raw});
+    const it=itemFlags(jewelry?{...raw,...Dressing.stock(raw.name),count:1,note:[raw.src,raw.note].filter(Boolean).join(' · ')||'赠礼'}:
+      Object.assign({count:1,note:''},raw));
     delete it.displayed;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';

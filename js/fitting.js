@@ -27,7 +27,8 @@ const Fitting=(()=>{
     worn=equipped(state);
     draft={...worn};
     if(internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)){
-      tab(Object.keys(heads).find(key=>!Dressing.active(state,key))||'hair');
+      const free=Object.keys(heads).filter(key=>!Dressing.active(state,key));
+      tab(free.find(key=>!alreadyWorn(item,key))||free[0]||'hair');
       selectOrnament(ornaments.indexOf(item));
     }else tab(worn.full?'full':'top');
     panel.showModal();
@@ -119,7 +120,7 @@ const Fitting=(()=>{
     return sources.get(src);
   }
   function face(hair,makeup,load=source){
-    const style=hair&&load(url((FitPortraits.has(hair)?'portraits/':'hair-')+hair));
+    const style=hair&&load(url(FitPortraits.has(hair)?'portraits/'+FitPortraits.hairSource(hair):'hair-'+hair));
     const color=makeup&&!FitPortraits.has(makeup)?'original':makeup;
     const base=color&&load(url('portraits/'+color));
     const overlay=color!==makeup?load(makeupUrl(makeup)):null;
@@ -182,6 +183,17 @@ const Fitting=(()=>{
     FitPortraits.draw(g,head,130-518*scale,260-277*scale,scale);
     el.replaceChildren(thumb);
   }
+  function alreadyWorn(item,key){
+    return Dressing.match(item)?.[key]===worn[key];
+  }
+  function ornamentNote(it){
+    const name=Dressing.hint(it,part);
+    if(!name)return it.note||it.description||it.src||'饰品';
+    if(alreadyWorn(it,part))return '已是'+name;
+    const source=it.src==='市集'?(it.note?.match(/^[东西]市/)?.[0]||'宫市'):
+      it.note==='飞花令诗会彩头'?'诗会':it.src||it.note;
+    return source?name+' · '+source:name;
+  }
   function showOrnaments(message='',prepared=null){
     const list=find('#fitItems'),entry=Dressing.active(owner,part);
     selected=null;dressNote=message;
@@ -194,8 +206,8 @@ const Fitting=(()=>{
         <div><b>${label} · ${name}</b><span>${esc(entry.item.name)} × 1</span></div></div>`;
     }else{
       list.innerHTML=ornaments.map((it,i)=>
-        `<button data-ornament="${i}" onclick="Fitting.selectOrnament(${i})"><span>${esc(it.name)}</span>
-          <small>${esc(it.note||it.description||it.src||'饰品')}</small><b>×${Number(it.count)}</b></button>`
+        `<button data-ornament="${i}" title="${escAttr(it.note||it.src||it.name)}" onclick="Fitting.selectOrnament(${i})"><span>${esc(it.name)}</span>
+          <small>${esc(ornamentNote(it))}</small><b>×${Number(it.count)}</b></button>`
       ).join('')||'<p class="fit-empty">行囊中暂无可用饰品</p>';
     }
     list.scrollTo(0,0);
@@ -213,7 +225,7 @@ const Fitting=(()=>{
     find('#fitDressNote').textContent=dressNote||(entry?entry.maid+'为你梳妆':busy?
       (maid.n.name||maid.id)+'正在梳妆…':selected?selected.name+' × 1':empty);
     panel.querySelectorAll('[data-ornament]').forEach(btn=>{
-      btn.disabled=busy||!maid;
+      btn.disabled=busy||!maid||alreadyWorn(ornaments[btn.dataset.ornament],part);
       btn.setAttribute('aria-pressed',ornaments[btn.dataset.ornament]===selected);
     });
     const swatch=find('.fit-head-swatch');
@@ -224,6 +236,7 @@ const Fitting=(()=>{
   }
   function selectOrnament(i){
     if(!canDress()||!maid||!ornaments[i])return;
+    if(alreadyWorn(ornaments[i],part))return;
     selected=ornaments[i];dressNote='';
     updateDressing();reveal();
   }
@@ -247,7 +260,7 @@ const Fitting=(()=>{
     let loading=false;
     try{
       const id=await requestDressing(who.n.name||who.id,headLabels[key],item,
-        Dressing.choices(key,worn[key]),controller.signal);
+        Dressing.choices(key,worn[key],item),controller.signal);
       if(!live())return;
       // 新妆必须能在当前立绘上画出，加载失败时不借物、不换像。
       loading=true;
