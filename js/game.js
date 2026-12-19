@@ -2779,15 +2779,8 @@ const Game={
     if(phase!=='FOCUS_SELECT'||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
     UI.openSheet(CITY_MARKET_GOODS[key].label);
   },
-  async buyCityMarket(key,name){
-    if(phase!=='FOCUS_SELECT'||key!==this._place||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
-    const shop=CITY_MARKET_GOODS[key],stalls=cityMarketStalls(key);
-    const index=stalls.findIndex(s=>s.goods.some(g=>g[0]===name)),good=stalls[index]?.goods.find(g=>g[0]===name);
-    if(!good)return;
-    const [item,price,,type]=good,p=state.protagonist;
-    if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
-    if((Number(p.silver)||0)<price){toast('银两不足');return}
-    const ym=marketKey(),saved=state,epoch=runEpoch;
+  async confirmCityPurchase(key,item,price,ym){
+    const saved=state,epoch=runEpoch;
     const dialog=$('#cityPurchaseConfirm');
     if(dialog.open)return;
     dialog.returnValue='';
@@ -2796,8 +2789,19 @@ const Game={
       dialog.addEventListener('close',()=>resolve(dialog.returnValue==='buy'),{once:true});
       UI.openNativePopup(dialog);
     });
-    if(!confirmed||state!==saved||runEpoch!==epoch||phase!=='FOCUS_SELECT'
-        ||this._place!==key||marketKey()!==ym||!this.canEnterCityPlace())return;
+    return confirmed&&state===saved&&runEpoch===epoch&&phase==='FOCUS_SELECT'
+      &&this._place===key&&marketKey()===ym&&this.canEnterCityPlace();
+  },
+  async buyCityMarket(key,name){
+    if(phase!=='FOCUS_SELECT'||key!==this._place||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
+    const shop=CITY_MARKET_GOODS[key],stalls=cityMarketStalls(key);
+    const index=stalls.findIndex(s=>s.goods.some(g=>g[0]===name)),good=stalls[index]?.goods.find(g=>g[0]===name);
+    if(!good)return;
+    const [item,price,,type]=good,p=state.protagonist;
+    if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
+    if((Number(p.silver)||0)<price){toast('银两不足');return}
+    const ym=marketKey();
+    if(!await this.confirmCityPurchase(key,item,price,ym))return;
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
     if((Number(p.silver)||0)<price){toast('银两不足');return}
     ensureXunBook();

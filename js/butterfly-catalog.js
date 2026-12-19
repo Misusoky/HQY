@@ -15,6 +15,7 @@ const ButterflyCatalog=(()=>{
       经史子集:LIB_CLASSICS.map(b=>({书:b.name,分类:b.category})),
       积分商城目录:Object.entries(SHOP_CATALOG).map(([名称,x])=>({名称,积分:x.cost,用途:x.fx,入口:x.usage})),
       黑市货名:BLACK_MARKET_GOODS.map(g=>({货名:g.name,银两:g.price})),
+      庭院种植:typeof CourtyardPlanting==='undefined'?undefined:CourtyardPlanting.catalog(),
       东西市价目:Object.entries(CITY_MARKET_GOODS).map(([key,m])=>({地名:m.label,摊位:cityMarketStalls(key).map(s=>({摊名:s.label,货品:s.goods.map(([名称,银两,月存量])=>({名称,银两,月存量}))}))})),
       装潢:DECOR_ROOMS.map(x=>({名称:x.name||x.title||x.id})),
       音乐:BGM_TRACKS.map(x=>x.name),

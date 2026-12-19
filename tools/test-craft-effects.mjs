@@ -23,7 +23,7 @@ test('同一手作品名与效用独立，绣作不加效用；新色料进份�
   assert.equal(run("craftAssignOutcome({category:'药'},state,()=>.1,()=>0).craftFx"),'recovery');
   run("state.inventory=[{name:'海棠枝',mat:true,matKind:'花',count:1}];");
   assert.equal(run("Craft.materials().length"),0);
-  assert.match(run("Craft.validate({materials:[{name:'海棠枝',count:1}],energy:20}).errors.join(' ')"),/花材不再用于手作/);
+  assert.match(run("Craft.validate({materials:[{name:'海棠枝',count:1}],energy:20}).errors.join(' ')"),/花料可赠送.*小厨房入菜/);
   assert.ok(run('CRAFT_RESTOCK_POOL.length>25 && Object.keys(CRAFT_MATERIALS).length>65'));
   assert.ok(run("rollAllowanceMaterials(35).every(m=>CRAFT_MATERIALS[m.name].kind!=='花')"));
 });
@@ -60,14 +60,14 @@ test('代送须本人真实接受且用过，才加气血一次；未服、旁�
   }
   assert.equal(run("craftRecoveryEligible('赵美人')"),false);
 });
-test('气血低于零才身故，零不退场；种植按钮不可触发',()=>{
+test('气血低于零才身故，零不退场；庭院种植已开放',()=>{
   const run=fixture();
   run("state.npcs.王贵妃.formulaVitality=-1; state.npcs.赵美人.formulaVitality=0; state.npcs.赵美人.formulaVitalityMax=65; tickHiddenFormulaEffects();tickHiddenFormulaEffects();");
   assert.equal(run("npcStoryExit(state,'王贵妃')"),'已故');
   assert.equal(run("npcStoryExit(state,'赵美人')"),'');
   assert.equal(run("state.npcLife.courtAftermath.names.length"),1);
   run("Game._place='courtyard';Game.renderPlaceActs()");
-  assert.match(run("$('#placeActs').innerHTML"),/disabled[^>]*><span>种植<\/span>[^]*暂未开放/);
+  assert.match(run("$('#placeActs').innerHTML"),/<button class="place-act"\s+onclick="Game\.placeAct\(\d+\)"><span>种植<\/span><\/button>/);
 });
 
 test('点整张材料卡选一份，盖选印并显示预计余量；点回取消，不先扣行囊',()=>{

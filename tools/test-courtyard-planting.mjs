@@ -63,3 +63,61 @@ test('从指定宫外铺子买，扣银、限量；旧版已成熟保留',()=>{
  next(s);
  assert.equal(G.change(s,'harvest',0).ok,true);
 });
+
+test('按领种和两市实际列表逐种播种，读档采收后均可用于标明的用途',()=>{
+  const c=vm.createContext({
+    document:{documentElement:{dataset:{}},addEventListener(){},querySelector(){return null}},
+    window:{addEventListener(){}},location:{search:''},localStorage:{getItem(){return null}},navigator:{}
+  });
+  for(const name of ['content','rules','storage','courtyard-planting']){
+    vm.runInContext(fs.readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8'),c);
+  }
+  const run=code=>vm.runInContext(code,c);
+  run(`const state={turn:4,energy:100,inventory:[],protagonist:{silver:50}},phase='FOCUS_SELECT',
+    Game={_place:'courtyard'},UI={renderSheet(){}};CourtyardPlanting.selectRequest();`);
+  const garden=run('CourtyardPlanting');
+  const sources=[
+    ['',Array.from(garden.view().matchAll(/sendRequest\('([^']+)'/g),m=>m[1])],
+    ...['eastMarket','westMarket'].map(key=>[key,Array.from(garden.marketView(key).matchAll(/buySeed\('[^']+','([^']+)'/g),m=>m[1])])
+  ];
+  assert.deepEqual(sources.map(([,ids])=>ids.length),[12,6,6]);
+  assert.equal(new Set(sources.flatMap(([,ids])=>ids)).size,24);
+  const harvests=new Set(),flowers=[],edible=[];
+  for(const [key,ids] of sources)for(const id of ids){
+    let s=save();
+    if(key){
+      assert.equal(garden.request(s,id).ok,false,id);
+      assert.ok(garden.buy(s,key,id,'1-1').ok,id);
+    }else{
+      assert.ok(garden.request(s,id).ok,id);
+      s.turn++;garden.tick(s,s.turn-1);
+    }
+    assert.ok(garden.change(s,'sow',1,id).ok,id);
+    let turns=0;
+    do{
+      assert.ok(garden.change(s,'tend',1).ok,id);
+      turns++;s.turn++;garden.tick(s,s.turn-1);
+      s=JSON.parse(JSON.stringify(s));
+    }while(!garden.change(s,'harvest',1).ok);
+    const [item]=s.inventory;
+    assert.equal(item.count,2,id);
+    assert.equal(item.bag,({花:'flower',药:'medicine',香:'incense',食:'ingredient'})[item.matKind],id);
+    assert.ok(run(`kitchenMetaOf('${item.name}')||CRAFT_MATERIALS['${item.name}']`),id);
+    const info=garden.catalog().find(row=>row.收成===item.name);
+    assert.equal(info.照料次数,turns,id);
+    assert.equal(info.银两||0,12-s.protagonist.silver,id);
+    harvests.add(item.name);
+    c.item=item;
+    run('state.inventory=[item]');
+    if(item.matKind==='花'){
+      flowers.push(item.name);
+      assert.ok(run('giftAllowed(item)'),id);
+      if(run('kitchenMaterialsInBag().length'))edible.push(item.name);
+    }
+    assert.equal(run('kitchenMaterialsInBag().length===1'),/入菜|下厨/.test(info.用途),id);
+    assert.equal(run('craftMaterialsInBag().length===1'),/合香|制药/.test(info.用途),id);
+  }
+  assert.equal(harvests.size,24);
+  assert.equal(flowers.length,12);
+  assert.deepEqual(edible.sort(),['白菊','干桂花','荷花瓣','干茉莉','忍冬'].sort());
+});

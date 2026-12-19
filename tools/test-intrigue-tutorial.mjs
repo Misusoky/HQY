@@ -39,6 +39,9 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
   const section=name=>ui.split('  '+name+'(')[1].split('\n  },')[0];
   for(const [key,method] of [['状态','sheetStatus'],['设置','sheetSettings']])check(tabs[key],ids(section(method),/\{k:'([^']+)'/g));
   for(const [key,method] of [['宫务','sheetGongwu'],['布局','sheetIntrigue']])check(tabs[key],ids(section(method),/tab\('([^']+)'/g));
+  const planting=read('js/courtyard-planting.js');
+  check(pages,ids(planting,/\b(?:openSheet|renderSheet)\(['"]([^'"]+)/g));
+  check(tabs.种植,ids(planting.split('const groups={')[1].split('}')[0],/([^,:]+):/g));
   check(tabs.宫务,['宴席']);
   check(tabs.宫谱,ids(section('sheetRegistry').split('];')[0],/'([^']+)'/g));
   for(const key of ['行囊','提交待办物品','物品'])check(tabs[key],ids(read('js/storage.js').split('const ITEM_TABS=')[1].split(';')[0],/\['([^']+)'/g));

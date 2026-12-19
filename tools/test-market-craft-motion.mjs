@@ -3,13 +3,16 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 function fixture(){
-  const get=()=>({classList:{add(){},remove(){},toggle(){}}});
+  const dialog=new EventTarget(),quote={};
+  const get=id=>id==='#cityPurchaseConfirm'?dialog:id==='#cityPurchaseQuote'?quote:({classList:{add(){},remove(){},toggle(){}}});
   const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},window:{addEventListener(){}},
     navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
   for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),c);
   const run=code=>vm.runInContext(code,c);
   run("state={time:{era:'元朔',year:1,month:3,xun:'上旬'},turn:4,inventory:[],protagonist:{name:'林绮',silver:999},npcs:{}};phase='FOCUS_SELECT'; syncActionState=()=>{};logXunAction=()=>{};ensureXunBook=()=>{}; toast=()=>{}; UI.showBusy=UI.hideBusy=UI.updateStatusbar=UI.renderSheet=UI.openSheet=()=>{};");
-  return {run,c};
+  c.confirm=()=>{dialog.returnValue='buy';dialog.dispatchEvent(new Event('close'))};
+  run("UI.openNativePopup=confirm");
+  return {run,c,dialog,quote};
 }
 test('常用料仍有机会；偏向只提高概率，重复放同一味不会刷概率',()=>{
   const {run}=fixture();
@@ -77,34 +80,37 @@ test('淡入和墨色不延迟游戏状态；减少动态效果时立即切换�
   assert.match(css,/\.sheet-body\{[^}]*overflow-y:auto/);
 });
 
-test('东市西市真正独立，成交不耗精力，不能跨摊买、透支或重开刷库存',()=>{
+test('东市西市真正独立，成交不耗精力，不能跨摊买、透支或重开刷库存',async()=>{
   const {run}=fixture();
   run("state.energy=18; state.outsidePalace='pass'; Game._place='eastMarket';");
   assert.match(readFileSync('index.html','utf8'),/cityGo\('eastMarket'\)[^]*cityGo\('westMarket'\)/);
   assert.match(run("UI.sheetCityStall('eastMarket',0)"),/桂花糕[^]*甜口/);
   assert.doesNotMatch(run("UI.sheetCityStall('eastMarket',0)"),/梅子汤/);
-  run("Game.buyCityMarket('westMarket','梅子汤'); Game.buyCityMarket('eastMarket','梅子汤');");
+  await run("Game.buyCityMarket('westMarket','梅子汤');");
+  await run("Game.buyCityMarket('eastMarket','梅子汤');");
   assert.equal(run('state.protagonist.silver'),999);
-  run("for(let i=0;i<4;i++)Game.buyCityMarket('eastMarket','桂花糕');");
+  for(let i=0;i<4;i++)await run("Game.buyCityMarket('eastMarket','桂花糕');");
   assert.equal(run('state.inventory[0].count'),3);
   assert.equal(run('state.inventory[0].bag'),'food');
   assert.equal(run("npcTasteFoodMatches(state.inventory[0],'甜口')"),true);
   assert.equal(run('state.protagonist.silver'),981);
   assert.equal(run('state.energy'),18);
   assert.match(run("UI.sheetCityStall('eastMarket',0)"),/桂花糕[^]*售罄/);
-  run("state=JSON.parse(JSON.stringify(state)); Game.buyCityMarket('eastMarket','桂花糕');");
+  await run("state=JSON.parse(JSON.stringify(state)); Game.buyCityMarket('eastMarket','桂花糕');");
   assert.equal(run('state.inventory[0].count'),3);
-  run("state.time.month++; Game.buyCityMarket('eastMarket','桂花糕'); Game.buyCityMarket('eastMarket','秋水绫');");
+  await run("state.time.month++; Game.buyCityMarket('eastMarket','桂花糕');");
+  await run("Game.buyCityMarket('eastMarket','秋水绫');");
   assert.equal(run('state.inventory[0].count'),4);
   assert.equal(run("state.inventory.find(x=>x.name==='秋水绫').matKind"),'绣');
-  run("Game._place='westMarket'; state.protagonist.silver=1; Game.buyCityMarket('westMarket','杏仁酪');");
+  await run("Game._place='westMarket'; state.protagonist.silver=1; Game.buyCityMarket('westMarket','杏仁酪');");
   assert.equal(run('state.protagonist.silver'),1);
-  run("state.protagonist.silver=80; Game.buyCityMarket('westMarket','杏仁酪'); delete state.outsidePalace; Game.buyCityMarket('westMarket','梅子汤');");
+  await run("state.protagonist.silver=80; Game.buyCityMarket('westMarket','杏仁酪');");
+  await run("delete state.outsidePalace; Game.buyCityMarket('westMarket','梅子汤');");
   assert.equal(run('state.protagonist.silver'),70);
   assert.equal(run("state.inventory.find(x=>x.name==='杏仁酪').quality"),'精巧');
   assert.equal(run("Object.hasOwn(compactState(state),'cityMarket')"),false);
 });
-test('逛铺子先选店，标签不掺杂货品；购入后保留铺子及滚动位置',()=>{
+test('逛铺子先选店，标签不掺杂货品；购入后保留铺子及滚动位置',async()=>{
   const {run}=fixture();
   run("state.outsidePalace='pass'; Game._place='eastMarket';");
   const menu=run("UI.sheetCityMarket('eastMarket')");
@@ -113,7 +119,7 @@ test('逛铺子先选店，标签不掺杂货品；购入后保留铺子及滚�
   assert.doesNotMatch(run("UI.sheetCityStall('eastMarket',0)"),/竹雕小猫/);
   assert.match(run("UI.sheetCityStall('eastMarket',1)"),/竹雕小猫/);
   assert.match(run("UI.sheetCityStall('eastMarket',0)"),/返回东市/);
-  run("let refreshed; UI.refreshCityStall=(...args)=>refreshed=args.join(); Game.buyCityMarket('eastMarket','秋水绫');");
+  await run("let refreshed; UI.refreshCityStall=(...args)=>refreshed=args.join(); Game.buyCityMarket('eastMarket','秋水绫');");
   assert.equal(run('refreshed'),'eastMarket,1');
 });
 test('厨房与宫市都能给成品加统一口味标签；黑暗料理、材料和无标签同名物不匹配',()=>{
@@ -146,4 +152,26 @@ test('听书按年月锁次，存档后不重领，资源不足不扣',()=>{
   assert.equal(run("Game.settleTeahouse(month)"),null);
   assert.equal(run("Game.settleTeahouse(marketKey())"),1);
   assert.equal(run("state.protagonist.silver+'|'+wisdomOf(state)"),'15|62');
+});
+
+test('种子铺先确认品名和银两，取消、换月、换档和写入失败均不成交',async()=>{
+  const {run,c,dialog,quote}=fixture();
+  vm.runInContext(readFileSync('js/courtyard-planting.js','utf8'),c);
+  run(`state.outsidePalace='pass';Game._place='eastMarket';UI.openNativePopup=()=>{};
+    persistCurrent=()=>true;const buy=()=>CourtyardPlanting.buySeed('eastMarket','jasmine');`);
+  for(const [decision,change] of [['cancel',''],['buy','state.time.month++'],['buy','state=JSON.parse(JSON.stringify(state))'],
+    ['buy','runEpoch++'],['buy','persistCurrent=()=>false']]){
+    const pending=run('buy()');
+    assert.match(quote.textContent,/6 两.*茉莉种子/);
+    assert.equal(run('state.protagonist.silver'),999);
+    run(change);
+    dialog.returnValue=decision;dialog.dispatchEvent(new Event('close'));
+    await pending;
+    assert.equal(run('state.protagonist.silver'),999);
+    assert.equal(run('state.courtyardPlanting'),undefined);
+  }
+  await run('persistCurrent=()=>true;UI.openNativePopup=confirm;buy()');
+  assert.equal(run('state.protagonist.silver'),993);
+  assert.equal(run('state.courtyardPlanting.seeds.jasmine'),1);
+  assert.equal(run('state.courtyardPlanting.market.sold.jasmine'),1);
 });

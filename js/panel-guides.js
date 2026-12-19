@@ -103,7 +103,7 @@ const PanelGuides=(()=>{
     西市:tip('.city-stall-entry','先选一家铺子','想买吃食就进茶饮与酥点铺，想把荸荠带回庭院种，就去种子铺。逛完一家，返回西市还能再选别家。'),
     铺子:tip('.market-row','选好货品再确认','点货品先看品名和价钱，确认购买才扣银两，不耗精力。想逛别家，按上方的返回就能回到铺子列表。'),
     黑市:tip(['button.itemrow', '.sec button'],'隐藏方的料去哪里找？','手作里发现了隐藏方却缺特别的材料，可以对着方子来这里找。看清每份的价钱再点，买完回住处，在「手作」里展开「隐藏方」制作。'),
-    种植:tip(['@传话领种', '@选种', '@照料', '@采收'],'怎么种活第一畦？','还没有种子就点「传话领种」，挑一种请领，下旬送到。找块空畦点「选种」再种下，每旬花 10 点精力「照料」一次。漏一旬会退一格，低于零就枯了，长成后点「采收」收两份。'),
+    种植:tip(['@传话领种', '@选种', '@照料', '@采收'],'怎么种活第一畦？','「传话领种」每旬可领一份，下旬送到。空畦点「选种」，品种多时按花卉、香药、果蔬挑选。种下当旬起，每旬花 10 精力照料一次。长成后点「采收」得两份。'),
     太医院:tip(['@请脉看诊', '.hospital-action'],'怎样养回气血？','气血不足，下一旬醒来能用的精力也会变少。先免费「请脉看诊」，需要调养就照着药钱点「领药调养」，每旬只能领一次。有复诊的，记得在约好的日子回来。'),
     翻阅妃嫔脉案:skip('已付费后的气血清单，不能在此问诊'),
     个人脉案:skip('往次诊疗记录，无办理操作'),
@@ -279,6 +279,7 @@ const PanelGuides=(()=>{
       job:tip(['[data-fold-key$="|job"] button', '[data-fold-key$="|job"] summary'],'这份差事交给她？','对照她的本事和当下空缺，点想让她领的差事。一个人可以兼差，换人时先点原来那个人的「卸任」，空出名额后再派新人。'),
       loyalty:tip(['@查底', '[data-fold-key$="|loyalty"] summary'],'想知道她忠不忠心？','想笼络她，可以按手里的银两选一份赏。怀疑她替别人办事，点「查底」要花 10 点精力和 10 两银子，未必一次就查得出。'),
       movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
+    种植:Object.fromEntries(['花卉','香药','果蔬'].map(k=>[k,shared('领种与播种共用分类筛选，沿用种植页说明')])),
     差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
     布局:{眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
@@ -354,6 +355,7 @@ const PanelGuides=(()=>{
   const inlineExceptions={
     '题名、后宫设定、故事、入梦':'新档必经流程保留原说明，不插入引导',
     '规则折叠、人物名单分组、已办家事、暗流账条目':'原文说明或同类记录展示，不产生独立操作',
+    '种植·种子明细':'只展开查看已有种子数量，领种和选种沿用种植页说明',
     '采买锚点、材料与风格选择、换页':'同页定位或填写选项，不切换玩法'
   };
   const registry={pages,tabs,places,except,aliases,inlineExceptions};
@@ -402,6 +404,7 @@ const PanelGuides=(()=>{
       if(Object.hasOwn(tabs[key]||{},label))return label;
       if(key==='藏书阁')return fold.querySelector('.lg-name')?.textContent;
     }
+    if(key==='种植')return one('.plant-filters [aria-pressed=true]')?.dataset.group;
     if(key==='墨妙斋'&&one('.craftresult'))return '新作';
     const button=one('.dev-number-categories [aria-pressed=true],.sheet-snav button.on,.workbench-tabs button.on,.studio-tab[aria-pressed=true],.fit-rack nav [aria-pressed=true]');
     if(button)return button.dataset.pane||button.getAttribute('onclick')?.match(/\('([^']+)'/)?.[1]||button.firstChild.textContent.trim();

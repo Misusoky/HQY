@@ -228,20 +228,21 @@ function ornamentFixture(){
   `);
   return run;
 }
-test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同一组候选中分别挑选和退还',()=>{
+test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同一组候选中分别挑选和退还',async()=>{
   const run=ornamentFixture();
+  run("Game.confirmCityPurchase=async()=>true");
   assert.equal(run('new Set(catalog.map(o=>o.name)).size'),20);
   assert.ok(run("catalog.every(o=>!Object.hasOwn(o,'hair')&&!Object.hasOwn(o,'makeup'))"));
   run("const showsPair=html=>html.includes('发型 · 妆容')||Dressing.choices('hair').some(c=>html.includes(c.name))");
   for(let i=0;i<20;i++){
     const name=run(`catalog[${i}].name`);
-    assert.ok(run(`(()=>{
+    assert.ok(await run(`(async()=>{
       const o=catalog[${i}],{name,city,price}=o,p=state.protagonist,was=p.silver;
       const buy=()=>Game.buyCityMarket(city,name);
-      Game._place=city==='eastMarket'?'westMarket':'eastMarket';buy();
+      Game._place=city==='eastMarket'?'westMarket':'eastMarket';await buy();
       const list=UI.sheetCityMarket(city),stall=UI.sheetCityStall(city,2);
       if(state.inventory.length||list.includes(name)||!stall.includes(name)||!stall.includes(o.desc)||showsPair(stall))return false;
-      Game._place=city;buy();buy();buy();
+      Game._place=city;await buy();await buy();await buy();
       const it=state.inventory[0];
       if(it?.count!==2||it.kind!=='首饰'||!dressingAllowed(it)||it.mat||it.usable||!giftAllowed(it)||
         itemDisplayCategory(it)!=='gift'||pawnPrice(it)>price||was-p.silver!==price*2||!UI.sheetItemDetail(0).includes(o.desc)||showsPair(UI.sheetItemDetail(0)))return false;
@@ -257,7 +258,8 @@ test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同�
     })()`),name);
   }
   assert.ok(run(`Dressing.choices('hair','original',{name:catalog[0].name,crafted:true}).length===20`));
-  assert.ok(run(`state.time.month++;Game._place=catalog[0].city;Game.buyCityMarket(catalog[0].city,catalog[0].name);state.inventory.length===1`));
+  await run(`state.time.month++;Game._place=catalog[0].city;Game.buyCityMarket(catalog[0].city,catalog[0].name)`);
+  assert.equal(run('state.inventory.length'),1);
 });
 test('宫市按月轮换、跨年连续三个月覆盖全部。旧档已售旧货不变，新货售罄不可重刷',async()=>{
   const run=ornamentFixture();
