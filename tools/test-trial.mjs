@@ -496,3 +496,29 @@ test('temporary trial works without touching D1 for an existing pass and auto-ex
  assert.equal((await f.request('chat',{key,data})).status,200);
  assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,before+1);
 });
+
+test('new emergency entry keeps the 100-seat cap and authenticates its free chat without D1',async()=>{
+ const f=fixture(),old=await f.claim();
+ const id=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(old.split('=')[1])));
+ f.env.TRIAL_EMERGENCY_PASSES=id.toString('base64');
+ f.env.TRIAL_EMERGENCY_SIGN_KEY='1'.repeat(64);
+ f.setTime('2026-12-19T18:00:00+08:00');
+ assert.equal((await (await f.request('status')).json()).eligible,true);
+ const results=await Promise.all([f.request('start',{data:{}}),f.request('start',{data:{}})]);
+ assert.ok(results.every(r=>r.status===200));
+ const cookies=results[0].headers.getSetCookie().map(s=>s.split(';')[0]);
+ assert.equal(cookies.length,2);
+ const db=f.env.TRIAL_DB;
+ f.env.TRIAL_DB={prepare(){assert.fail('new signed emergency pass must not recheck D1')}};
+ assert.equal((await f.request('chat',{key:cookies[0],data})).status,429);
+ assert.equal((await f.request('chat',{key:cookies[0]+'; '+cookies[1].replace(/=[a-f0-9]+$/,'='+'b'.repeat(64)),data})).status,429);
+ assert.equal((await f.request('chat',{key:cookies.join('; '),data})).status,200);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_calls').get().c,0);
+ f.env.TRIAL_DB=db;
+ for(let i=3;i<99;i++)f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('mock-'+i,0,0);
+ const final=await Promise.all([f.request('start',{data:{}}),f.request('start',{data:{}})]);
+ assert.deepEqual(final.map(r=>r.status).sort(),[200,429]);
+ assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_passes').get().c,100);
+ f.setTime('2026-12-20T08:15:00+08:00');
+ assert.equal((await (await f.request('status',{key:cookies[0]})).json()).active,true);
+});

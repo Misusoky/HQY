@@ -55,7 +55,7 @@ const Trial=(()=>{
   function copy() {
     if(!snapshot)return '正在读取笔墨…';
     if(!snapshot.available)return '暂时无法读取笔墨，请重试。';
-    if(snapshot.accountingPaused)return snapshot.active?'试玩免扣笔墨，原余额保持不变。':'暂缓领取新的试玩笔墨。';
+    if(snapshot.accountingPaused)return snapshot.active?'试玩免扣笔墨，原余额保持不变。':(snapshot.eligible?'开新档或继续进度时，可以领试玩并免扣笔墨。':'本轮试玩暂不可领取。');
     if(!snapshot.active){
       if(snapshot.poolExhausted)return '本轮共享笔墨已用完。';
       return snapshot.eligible?'从首页开新档或继续进度时，自动领取笔墨。':'本轮笔墨暂不可领取，可使用自己的接口。';

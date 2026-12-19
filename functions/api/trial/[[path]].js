@@ -79,6 +79,17 @@ function emergencyPasses(env,now){
 }
 const emergencyHeaders={'x-hqy-trial-accounting':'paused-existing-passes-v1'};
 const COOKIE = '__Host-hqy_trial';
+const EMERGENCY_COOKIE = '__Host-hqy_trial_proof';
+const hexBytes = s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+const hexString = a=>Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('');
+function emergencyKey(env){
+  const hex=env.TRIAL_EMERGENCY_SIGN_KEY;
+  if(typeof hex!=='string'||!/^[a-f0-9]{64}$/.test(hex))return null;
+  return crypto.subtle.importKey('raw',hexBytes(hex),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+const proofData = token => enc.encode('hqy-emergency-pass:'+EMERGENCY_END+':'+token);
+const proofCookie = request => request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_trial_proof=([a-f0-9]{64})(?:;|$)/)?.[1];
+const cookieAttrs = '; Path=/; HttpOnly; Secure; SameSite=Strict';
 const enc = new TextEncoder();
 const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
   status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}
@@ -121,11 +132,15 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const token=cookie(request), id=token ? await digest(token) : null;
     const cachedPasses=emergencyPasses(env,now);
     const paused=!!cachedPasses;
-    const emergencyActive=paused&&cachedPasses.has(id);
+    const proof=paused&&token?proofCookie(request):null;
+    const newGrantConfigured=paused&&typeof env.TRIAL_EMERGENCY_SIGN_KEY==='string'&&/^[a-f0-9]{64}$/.test(env.TRIAL_EMERGENCY_SIGN_KEY);
+    const emergencyActive=paused&&(cachedPasses.has(id)||
+      (proof&&newGrantConfigured&&await crypto.subtle.verify('HMAC',await emergencyKey(env),hexBytes(proof),proofData(token))));
+    const mayClaim=newGrantConfigured&&cachedPasses.size<SLOTS;
     const pausedEntry=()=>inkUnavailable('暂缓领取新的试玩笔墨。已领过的玩家可以照常使用。');
     const bill=async (...args)=>{ if(!paused)await recordBilling(db,...args); };
     if (action==='status' && request.method==='GET') {
-      if(paused)return json({available:true,active:emergencyActive,eligible:false,accountingPaused:true,
+      if(paused)return json({available:true,active:!!emergencyActive,eligible:!emergencyActive&&mayClaim,accountingPaused:true,
         budget:null,remaining:null,ink:null,inkLimit:null,surveyAnswered:false,poolExhausted:false,
         replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,emergencyHeaders);
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
@@ -144,7 +159,27 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
-      if(paused)return emergencyActive?json({active:true},200,emergencyHeaders):pausedEntry();
+      if(paused){
+        if(emergencyActive)return json({active:true},200,emergencyHeaders);
+        if(!mayClaim)return pausedEntry();
+        // Only first-time enrollment touches D1. Keep the existing seat cap and create
+        // the regular pass now so the same cookie still works after emergency mode.
+        const newToken=(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
+        const signed=hexString(await crypto.subtle.sign('HMAC',await emergencyKey(env),proofData(newToken)));
+        let inserted;
+        try {
+          inserted=await db.prepare(`INSERT INTO trial_passes(id,created_at,expires_at)
+            SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ?
+            RETURNING id`).bind(await digest(newToken),now,now+30*DAY,SLOTS).first();
+        } catch {
+          return error('试玩的新名额暂时领不了，请稍后再试。',503);
+        }
+        if(!inserted)return error('本轮试玩名额已满。',429);
+        const res=json({active:true},200,emergencyHeaders);
+        res.headers.append('set-cookie',COOKIE+'='+newToken+cookieAttrs+'; Max-Age=2592000');
+        res.headers.append('set-cookie',EMERGENCY_COOKIE+'='+signed+cookieAttrs+'; Max-Age='+Math.ceil((EMERGENCY_END-now)/1000));
+        return res;
+      }
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       if (pass&&pass.expires_at>now) return json({active:true});
       if (now>=REFILL_END) return depleted(now);
