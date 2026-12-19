@@ -1823,15 +1823,29 @@ body:has(#fitting[open]) #globalbar{visibility:hidden}
   -webkit-backdrop-filter:none;backdrop-filter:none;
   background:linear-gradient(var(--fit-top),transparent calc(var(--sat) + 48px)),var(--gauze-face);
 }
-/* iOS 主屏幕模式的透明状态栏固定用白字。只在有安全区时给时钟、信号下方铺一层渐淡的绛色。 */
+/* 状态栏可能在网页外（安全区为零），也可能盖住整个安全区。
+   两种情况都从安全区下沿接住常驻栏底色，在可见页眉中渐淡。 */
+@media (orientation:portrait){
+  :root.ios{--fit-top:var(--chrome)}
+  .ios #fitting .rm-card{
+    padding-top:calc(var(--sat) + 22px);
+    background:linear-gradient(var(--fit-top) var(--sat),var(--paper) calc(var(--sat) + 36px));
+  }
+  .ios #fitting .rm-card::before{
+    background:linear-gradient(var(--fit-top) var(--sat),
+      color-mix(in srgb,var(--fit-top) 83%,var(--status-ink)) calc(var(--sat) + 5px),
+      color-mix(in srgb,var(--status-ink) 91%,transparent) calc(var(--sat) + 14px),
+      color-mix(in srgb,var(--status-ink) 31%,transparent) calc(var(--sat) + 24px),
+      color-mix(in srgb,var(--status-ink) 6%,transparent) calc(var(--sat) + 31px),
+      transparent calc(var(--sat) + 39px)),var(--gauze-face);
+  }
+  .ios #fitting .rm-card::after{filter:brightness(0) invert(91%) sepia(16%) saturate(610%);opacity:.74}
+}
+/* 主屏幕模式下，开局各页给透明状态栏的白字留深色衬底。 */
 html.ios-standalone{
   --status-height:min(calc(var(--sat) * 1.8),calc(var(--sat) + 26px));
   --status-wash:linear-gradient(179deg,var(--status-ink) 10%,color-mix(in srgb,var(--status-ink) 95%,transparent) 45%,
     color-mix(in srgb,var(--status-ink) 55%,transparent) 64%,color-mix(in srgb,var(--status-ink) 12%,transparent) 80%,transparent 90%);
-}
-.ios-standalone body:has(#fitting[open]),html.ios-standalone:has(#fitting[open]){background:var(--status-ink)}
-.ios-standalone #fitting .rm-card::before{
-  background:var(--status-wash) top/100% var(--status-height) no-repeat,var(--gauze-face);
 }
 .ios-standalone body:has(:is(#screen-start,#screen-create,#screen-court).active)::after{
   content:"";pointer-events:none;position:fixed;inset:0 0 auto;z-index:67;

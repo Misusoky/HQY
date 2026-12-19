@@ -8,15 +8,17 @@ const Fitting=(()=>{
   const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
-  // iOS 从主屏幕启动时，状态栏叠在网页上。浏览器则可跟随 theme-color 取色。
+  // iOS 网页和主屏幕图标都可能遇到系统单独绘制的状态栏。
   const theme=document.querySelector('meta[name="theme-color"]'),defaultColor=theme.content;
-  const standalone=navigator.standalone===true;
-  if(standalone)document.documentElement.classList.add('ios-standalone');
+  if('standalone' in navigator||CSS.supports('-webkit-touch-callout','none'))document.documentElement.classList.add('ios');
+  if(navigator.standalone===true)document.documentElement.classList.add('ios-standalone');
   function syncTop(){
-    theme.content=panel.open?getComputedStyle(panel).getPropertyValue(standalone?'--status-ink':'--fit-top').trim():defaultColor;
+    theme.content=panel.open?getComputedStyle(panel).getPropertyValue('--fit-top').trim():defaultColor;
   }
   panel.addEventListener('close',syncTop);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(panel.open)syncTop()});
+  for(const query of ['(prefers-color-scheme: dark)','(orientation: portrait)']){
+    matchMedia(query).addEventListener?.('change',()=>{if(panel.open)syncTop()});
+  }
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
   let accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
