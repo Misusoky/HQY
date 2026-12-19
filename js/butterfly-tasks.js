@@ -12,6 +12,8 @@ const ButterflyTasks=(()=>{
     gift:['恰合心意','送一份合对方口味的吃食，要等本人收下才算。'],
     visit:['盛装相访','穿一件合{who}喜好的衣裳去拜访她，见到本人方算完成。']
   };
+  const byTurn=(v)=>Number.isInteger(v)&&v>=0;
+  function valid(t,now){return !!(t&&Object.hasOwn(entries,t.id)&&byTurn(t.issued)&&t.issued<=now)}
   const order=['favor','practice','gift','cook','visit','book','needle','incense','painting'];
   function residents(s){
     return Object.keys(s.npcs||{}).filter(id=>{
@@ -29,7 +31,7 @@ const ButterflyTasks=(()=>{
   }
   function checkFavor(s){
     const t=active(s);
-    return !!(t?.id==='favor'&&!t.done&&t.issued===s.turn&&residents(s).some(id=>{
+    return !!(t?.id==='favor'&&!t.done&&residents(s).some(id=>{
       const r=s.relationships?.[s===state?giftRelationKey(id):id];
       return (!r?.type||r.type==='好感')&&Number(r?.value??r??0)>=20;
     })&&award(s,t));
@@ -48,7 +50,11 @@ const ButterflyTasks=(()=>{
   function tick(s){
     if(!s?.butterflyKnown||!s.protagonist||s.butterflyEnd||s.heqinFinale)return false;
     const now=Number(s.turn)||0,old=s.butterflyTask;
-    if(old&&Object.hasOwn(entries,old.id)&&old.issued===now)return false;
+    if(valid(old,now)){
+      // 未完成的蝶笺留存；以实际完成旬为准，而不是领到它的那一旬。
+      const finished=byTurn(old.completed)?Math.max(old.completed,old.issued):old.issued;
+      if(!old.done||now<=finished)return false;
+    }
     if(old?.id==='favor'&&old.done)s.butterflyFavorAwarded=true;
     const people=residents(s), targets=visitTargets(s,people);
     const fits=id=>{
@@ -70,7 +76,7 @@ const ButterflyTasks=(()=>{
   }
   function active(s){
     const t=s?.butterflyTask;
-    return s?.butterflyKnown&&!s.butterflyEnd&&!s.heqinFinale&&t?.issued===s.turn&&Object.hasOwn(entries,t?.id)?t:null;
+    return s?.butterflyKnown&&!s.butterflyEnd&&!s.heqinFinale&&valid(t,Number(s.turn)||0)?t:null;
   }
   function settle(s,id,details={}){
     const t=active(s);
@@ -90,7 +96,7 @@ const ButterflyTasks=(()=>{
     el('butterflyTaskName').textContent=row[0];
     const known=t.target?knownNpcTastes(s,t.target).filter(p=>p.id==='color'||p.id==='style').map(p=>p.value):[];
     el('butterflyTaskHint').textContent=row[1].replace('{who}',t.target?dispName(t.target):'')+(known.length?'（已知喜好：'+known.join('、')+'）':'');
-    el('butterflyTaskMeta').textContent=t.done?'本旬已完成 · 已得 '+reward+' 积分':'仅限本旬 · 完成得 '+reward+' 积分';
+    el('butterflyTaskMeta').textContent=t.done?'已得 '+reward+' 积分 · 下旬换新蝶笺':'未完成会留到下旬 · 完成得 '+reward+' 积分';
   }
   function onOpen(s){
     const changed=tick(s), t=active(s);

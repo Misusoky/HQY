@@ -332,19 +332,9 @@
         <output id="butterflyAnswer" aria-live="polite" hidden></output>
         <div id="butterflyStatus" role="status"></div>
       </div>
-      <div class="butterfly-data-note">问答使用你设置的模型 API，默认只发问题和公开手册。</div>
+      <div class="butterfly-data-note" id="butterflyRouteNote"></div>
       <label class="butterfly-share-toggle"><input id="butterflyUseSave" type="checkbox" onchange="ButterflyGuide.change()">结合当前存档回答</label>
-      <div id="butterflySaveOptions" hidden>
-        <fieldset id="butterflySaveChoices"><legend>选择这次要附上的游戏信息</legend></fieldset>
-        <p class="butterfly-data-note">只使用你勾选的面板字段。不附完整存档、家书、对话历史或其他档位。</p>
-      </div>
       <div class="butterfly-points" id="butterflyPoints"></div>
-      <div id="butterflyReview" class="butterfly-review" hidden>
-        <strong id="butterflyReviewTitle" tabindex="-1">确认本次发送</strong>
-        <div>接收接口</div><div id="butterflyReviewDestination"></div>
-        <pre id="butterflyReviewPayload" tabindex="0" aria-label="本次发送的问题和存档资料"></pre>
-        <button type="button" class="btn btn-primary btn-paper" id="butterflySendApproved" onclick="ButterflyGuide.confirmSend()">确认发送并提问</button>
-      </div>
       </div>
       <div class="rm-ops"><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
       <div class="butterfly-manual-entry"><button type="button" id="butterflyManual" class="minibtn" aria-haspopup="dialog" onclick="ButterflyGuide.openManual()">查玩家手册 · 免费</button></div>
@@ -662,7 +652,7 @@ if (navigator.standalone === true ||
 </dialog>
 
 <script src="js/trial.js?v=242"></script>
-<script src="js/model.js?v=290"></script>
+<script src="js/model.js?v=291"></script>
 <script src="js/ui.js?v=290"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
@@ -680,9 +670,9 @@ if (navigator.standalone === true ||
 <script src="js/fit-seams.js?v=283"></script>
 <script src="js/fitting.js?v=286"></script>
 <script src="js/butterfly-save-consent.js?v=290"></script>
-<script src="js/butterfly-tasks.js?v=290"></script>
-<script src="js/butterfly.js?v=290"></script>
+<script src="js/butterfly-tasks.js?v=291"></script>
+<script src="js/butterfly.js?v=291"></script>
 <script src="js/game.js?v=290"></script>
-<script src="js/panel-guides.js?v=290"></script>
+<script src="js/panel-guides.js?v=291"></script>
 </body>
 </html>

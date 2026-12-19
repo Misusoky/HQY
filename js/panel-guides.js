@@ -117,7 +117,7 @@ const PanelGuides=(()=>{
     编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
     查看暗流账:skip('内测只读记录，自带剧透提示'),
     fitting:tip(['@确认换装', '.fit-rack nav button'],'试穿后怎样保存？','想看还有哪些样式，可以左右滑动下面的列表。搭配满意后点「确认换装」一起保存，点「返回」会放弃这次没确认的改动。'),
-    butterflyDialog:tip(['#butterflyTaskBox','#butterflyManual'],'每旬一张蝶笺','先看蝶笺要做什么。这一旬做到了，积分会直接到账；没做完也不受罚，下旬会换一张。想查玩法，可以点最下面的「查玩家手册」，不用积分或接口。'),
+    butterflyDialog:tip(['#butterflyTaskBox','#butterflyManual'],'做完这张，再换下一张','先看蝶笺要做什么，做成后积分会直接到账，到下一旬再换新的。没做完的会一直留着。想查玩法，可以点最下面的「查玩家手册」，不用积分或接口。'),
     restModal:tip(['@休息，进入下一旬', '.btn-primary'],'歇下会发生什么？','点「休息，进入下一旬」会结算这一旬，醒来按气血恢复精力。若有今天到期的事还没办，点「再撑一撑」回去，在「宫务」的「行事」里找它。'),
     shiftModal:tip(['textarea', '.rm-ops button'],'怎么用这道符？','挑一个预设或写下希望皇帝今后怎样待人，确认用符后，新设定会影响往后的相处。还没想好可以点「收符」先退出。'),
     poetryMeet:tip(['textarea', 'input', '@接令'],'轮到你怎么接？','找出这一轮的令字，在下面写一句带这个字的古诗，点「接令」。想先听别人接，可以点「不开口」。一场有三次出声机会，离席后这场就不能再进了。')
@@ -317,8 +317,7 @@ const PanelGuides=(()=>{
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇已有回应选项'),
-      问答:tip(['#butterflyQuestion'],'想问一件事','填好接口后，在这里写下你想问的事。迷糊蝶答得出来才扣 2 积分。'),
-      附档:skip('面板已说明如何选资料'),预览:skip('发送前已显示接口及附带资料')}
+      问答:tip(['#butterflyQuestion'],'想问一件事','在这里写下你想问的事，可以用试玩笔墨或自己的接口。默认会参考存档的面板摘要，关掉「结合当前存档回答」就只问通用玩法。答得出来才扣 2 积分。')}
   };
   tabs.子女=tabs.子女详情;
   const places={
@@ -424,7 +423,7 @@ const PanelGuides=(()=>{
   function child(root,key){
     const one=s=>root.querySelector(s);
     if(key==='fanScrollDialog')return one('#fanScrollTitle').textContent;
-    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':!one('#butterflySaveOptions').hidden?'附档':'问答';
+    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':'问答';
     if(key==='chatview'){
       const menu=one('.miao-panel:not([hidden])');
       if(menu)return menu.id;

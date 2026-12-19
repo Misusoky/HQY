@@ -17,11 +17,14 @@ function fixture(){
   const tasks=vm.runInContext(source+'\nButterflyTasks',context);
   return {state,tasks};
 }
-test('旬内固定，翻旬换笺；好感看妃嫔，20 刚好达标，只给一次',()=>{
+test('未完成跨旬原样保留，完成后到下一旬才换笺',()=>{
   const {state:s,tasks:t}=fixture();
   assert(t.tick(s));
   assert.equal(s.butterflyTask.id,'favor');
   assert.equal(t.checkFavor(s),false);
+  s.turn+=3;
+  assert.equal(t.tick(s),false);
+  assert.equal(s.butterflyTask.issued,1);
   s.relationships.甲.value=20;
   assert(t.checkFavor(s));
   assert.equal(s.protagonist.points,14);
@@ -32,11 +35,10 @@ test('旬内固定，翻旬换笺；好感看妃嫔，20 刚好达标，只给�
   assert.equal(s.butterflyTask.id,'practice');
   assert.equal(t.tick(s),false);
 });
-test('礼物口味及拜访对象必须吻合，旧任务和已完成的任务不会重复兑分',()=>{
+test('礼物和拜访跨旬仍可办，奖励只给一次',()=>{
   const {state:s,tasks:t}=fixture();
   s.butterflyTask={id:'gift',issued:s.turn-1};
-  assert.equal(t.settle(s,'gift',{who:'甲',item:{tags:['甜口']}}),false);
-  s.butterflyTask.issued=s.turn;
+  assert.equal(t.tick(s),false);
   assert.equal(t.settle(s,'gift',{who:'甲',item:{tags:['咸鲜']}}),false);
   assert(t.settle(s,'gift',{who:'甲',item:{tags:['甜口']}}));
   assert.equal(t.settle(s,'gift',{who:'甲',item:{tags:['甜口']}}),false);
@@ -45,4 +47,17 @@ test('礼物口味及拜访对象必须吻合，旧任务和已完成的任务�
   assert.equal(t.settle(s,'visit',{who:'乙'}),false);
   assert(t.settle(s,'visit',{who:'甲'}));
   assert.equal(s.protagonist.points,18);
+});
+
+test('兼容老档已完成和未完成的蝶笺，未完成不能被重抽',()=>{
+  const {state:s,tasks:t}=fixture();
+  s.turn=9;
+  s.butterflyTask={id:'practice',issued:5,seen:true,done:false};
+  assert.equal(t.tick(s),false);
+  assert(t.settle(s,'practice'));
+  assert.equal(t.tick(s),false);
+  s.turn++;
+  assert(t.tick(s));
+  s.butterflyTask={id:'cook',issued:4,done:true};
+  assert(t.tick(s));
 });
