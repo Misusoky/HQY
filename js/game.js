@@ -1636,24 +1636,25 @@ const Game={
     }
     const buff=applyOpeningBuff(id);
     if(buff)chronicleAdd(buff);
-    state.tutorialDone=false;
-    state.tutorialOpening={phase:'interface'}; // 中途刷新时从界面教学重新开始，不能绕过新手引导
-    persistCurrent();
     toast('命途已定：'+MAIN_LINES[id].name+'·'+MAIN_LINES[id].sub+(buff?'；'+buff.replace(/^开局之赐：/,''):''),4200);
     this._afterOpening();
   },
-  _afterOpening(){ // 命途定下后直接进入界面教学，不再插入档案与文字弹窗
+  _afterOpening(){ // 也接续旧档的 interface 阶段，保留人物解锁、首旬存档和宫廷活动。
     phase='FOCUS_SELECT';
-
+    state.tutorialDone=true;
+    delete state.tutorialOpening;
     UI.goHome();
     UI.updateStatusbar();
     UI.syncGlobalBar();
     document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
     const old=Game._tutorialSteps||[];
     for(const st of old)for(const name of (st.unlock||[]))unlockNpc(name,st.depth||'初识');
-    if(!state.market||state.market.ym!==marketKey())state.market={ym:marketKey(),items:marketFallback(marketKey(),state.protagonist?.name),demo:true}; // 教学点银两时立即展示采买页，不在此处等接口
+    if(!state.market||state.market.ym!==marketKey())state.market={ym:marketKey(),items:marketFallback(marketKey(),state.protagonist?.name),demo:true};
+    Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
+    npcLifePrepare();
+    saveXunStart();
     persistCurrent();
-    this.showTutorial();
+    this._runNpcLife();
   },
   startWorldGen(){ // 本地世界书库随机开局：不调模型，瞬时组装
     if(!this._createdProtagonist){this.openCreator();return}
@@ -1671,7 +1672,7 @@ const Game={
         state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
         state.tutorialOpening={phase:'story',pages:built.storyPages||[]}; // 开场未读完便刷新时，仍回到剧情
         history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:'选秀入宫，迷糊蝶引路'}];
-        Game._openingOptions=null; // 教学结束后由玩家自由安排，不再弹首旬四选一
+        Game._openingOptions=null; // 定途后由玩家自由安排，不再弹首旬四选一
         Game._tutorialSteps=built.tutorial;
         Game._openingStoryPages=built.storyPages||[];
         UI.hideBusy();
@@ -1680,7 +1681,7 @@ const Game={
         UI.renderTurnCard({narrative:built.text,haremNews:built.news,changes:built.changes,todo:built.todo,hasEvent:true},{focus:'入宫'});
         persistCurrent();
         captureXunStart();
-        this._dreamStart(); // 入梦定途：三条路直接摆出，选定后再进档案与引导
+        this._dreamStart(); // 入梦定途：三条路直接摆出，选定后开始第一旬
       }catch(e){
         UI.hideBusy();
         this.handleCallErr(e);
@@ -1688,158 +1689,6 @@ const Game={
     },600);
   },
   /* 强制引导：只能点当前高亮的按钮，打开后只能退出，然后继续下一页 */
-  showTutorial(){
-    Game._tutorialSteps=this._tutorialPlan();
-    const steps=Game._tutorialSteps;
-    Game._tutorialIndex=0;
-    Game._tutorialStage='open';
-    document.body.classList.add('guide-active');
-    if(!Game._guideCapture){Game._guideCapture=e=>Game._tutorialCapture(e);document.addEventListener('click',Game._guideCapture,true)}
-    if(!Game._guideTransitionEnd){
-      Game._guideTransitionEnd=e=>{
-        if(e.propertyName!=='transform'||!e.target.closest||!e.target.closest('#sheet'))return;
-        const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-        Game._tutorialPosition(!Game._tutorialTargetOf(now),true);
-      };
-      document.addEventListener('transitionend',Game._guideTransitionEnd,true);
-    }
-    window.addEventListener('resize',Game._guideReposition||(Game._guideReposition=()=>Game._tutorialPosition(!Game._tutorialTarget,true)));
-    this.renderTutorial();
-  },
-  _tutorialPlan(){
-    // 页面里有不止一个“收起”按钮；只高亮当前通用面板里的那个，
-    // 避免教学误把藏在背后的旧按钮当成目标。
-    const sheetClose='#sheet .sheet-close';
-    return [
-      {title:'迷糊蝶',text:'命途已定。\n\n朱蝶只对你一人现身。命途分为十章，完成子任务可得积分，在商城换道具。教学结束后，可以滑到住处右侧，点花枝旁的朱蝶问路。',info:true,next:'认识界面'},
-      {selector:'#globalbar .gb-time',title:'时间与大事记',text:'这里记着当前的年月与旬次。\n请点它，查看剧情大事记。',close:sheetClose},
-      {selector:'#globalbar .tstat.rank',title:'位份',text:'点开位份，可查看下一步晋位还缺什么，以及册封的时机。',close:sheetClose},
-      {title:'精力',text:'顶栏的精力，是你每旬的气力。做事皆要耗费精力——修习、出门、办宫务，件件都从这里面扣。\n精力一旦低于 0，人会当场晕倒，还要扣损体质。请小主时刻留意这个数字；乏了不必硬撑，回住处「歇下一旬」，精力自然回满。',info:true,next:'继续'},
-      {selector:'#globalbar button[onclick="Game.openMarket()"]',title:'银两',text:'银两用于宫中采买、打点与日常用度。\n点一下，看看本月可采买的东西。',close:sheetClose},
-      {selector:'#globalbar button[onclick="Game.openShop()"]',title:'积分商城',text:'积分来自完成任务。商城中的道具能帮你打听人心、化解危机，也能改变一些重要选择。',close:sheetClose},
-      {selector:'#globalbar .gb-settings',title:'设置',text:'这里可以保存、读取、设置模型接口，也可回到封面。',close:sheetClose},
-      {title:'在住处走走',text:'住处是一张长景。在房间画面上向左滑，可以看到琴案、食盒和床榻；向右滑回正间。画面可以停在任意位置，钮签就在对应的陈设旁。',info:true,next:'看看房中陈设'},
-      {selector:'#hsCraft',title:'手作',text:'可用手头的布料、绣线、香料与花材制作物品。\n请点开看一眼。',close:sheetClose},
-      {selector:'#hsIntrigue',title:'布局',text:'住处最左边，书桌上就是「布局」。点开看看。\n眼线：花银两安插，未败露时每三旬带回情报。\n情报：点「去查」，查实后才可能拿到把柄。\n把柄：选一条发起布局，成败看你当场怎么应对。',close:sheetClose},
-      {selector:'#hsSkills',title:'才艺修习',text:'琴案旁是「才艺修习」。从琴棋书画到医术香道，都可在此精进。修习会消耗精力。',close:sheetClose},
-      {selector:'#hsMeal',title:'传膳',text:'床榻左前方的食盒旁是「传膳」。传膳不消耗精力，可以补回气力，每旬次数有限。',close:sheetClose},
-      {selector:'#hsOut',title:'宫城图',text:'从这里出门，可往六宫、御花园、藏书阁等处。\n去处很多，往后留给你自己探索。',close:'#mapview .map-back'},
-      {selector:'#hsCourtyard',title:'庭院',text:'庭院通往小厨房与子女房。宫外也另有回府、市集与寺观，都留待你日后探索。',close:'#placeActs .place-act:last-child'},
-      {selector:'#hsRest',title:'歇下一旬',text:'往右滑到床榻旁，就能歇下一旬。歇下会结束当前一旬，精力在新一旬恢复。\n这次只看一眼，点「再撑一撑」返回。',close:'#restModal .btn-line',delay:1450},
-      {selector:'#screen-main>.tabbar .tab[data-tab="状态"]',title:'状态',text:'查看你的属性、才艺、住处、身体状况与皇嗣。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="行囊"]',title:'行囊',text:'查看和使用所有物品。食物、材料、作品与系统道具都收在这里。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫谱"]',title:'宫谱',text:'左栏可切换后宫、住处名册、派系与家族；本宫宫人的差事与好感也可在此查看。',close:sheetClose},
-      {selector:'#screen-main>.tabbar .tab[data-tab="宫务"]',title:'宫务',text:'要紧事与没有独立按钮的行动都收在「行事」里；承宠打算、邀请、宫权和装潢也在各栏；本宫宫人请到「宫谱」的住处名册查看。眼线、情报和把柄请到住处的「布局」查看。',close:sheetClose},
-      {title:'第一旬',text:'宫门已在身后合上，你的日子从此自己做主。\n\n新手教学到此结束。不再有四个现成选项替你安排开局——请直接在房间中选择第一旬要做的事。',info:true,next:'开始第一旬',finish:true}
-    ];
-  },
-  _tutorialTargetOf(st){ // 当前这一步只放行哪一个按钮：讲解步（info）不设按钮，交给「继续」
-    st=st||{};
-    if(Game._tutorialStage==='close')return st.close||null;
-    return st.info?null:(st.selector||null);
-  },
-  renderTutorial(){
-    const steps=Game._tutorialSteps||[],i=Game._tutorialIndex||0,st=steps[i];if(!st)return;
-    if(Game._tutorialStage==='close'&&!st.close)Game._tutorialStage='open'; // 没有返回目标，就别进「请返回」这一层
-    const close=Game._tutorialStage==='close';
-    const tip=$('#guideTip');
-    tip.classList.toggle('hint',close);
-    $('#guideKicker').textContent=close?'':'迷糊蝶';
-    $('#guideTitle').textContent=close?'':st.title;
-    $('#guideText').textContent=close?'请点击返回':st.text;
-    $('#guideCount').textContent=close?'':`${i+1} / ${steps.length}`;
-    const btn=$('#guideNext'),info=!!st.info&&!close;
-    $('#guideTip').classList.toggle('has-next',info);btn.textContent=st.next||'继续';
-    Game._tutorialTarget=Game._tutorialTargetOf(st);
-    if(typeof RoomPan!=='undefined'){
-      RoomPan.revealHotspot(Game._tutorialTarget);
-      if(st.finish)RoomPan.resetView();
-    }
-    Game._tutorialPosition(!Game._tutorialTarget);
-    // 面板有 0.28 秒的滑入动画；等它停稳后再量一次位置，
-    // 否则手机上高亮框会记住动画途中的坐标，落在“收起”按钮下方。
-    clearTimeout(Game._guideSettleTimer);
-    Game._guideSettleTimer=setTimeout(()=>{
-      if(!document.body.classList.contains('guide-active'))return;
-      const now=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-      Game._tutorialPosition(!Game._tutorialTargetOf(now),true);
-    },340);
-    UI.syncGlobalBar();
-
-  },
-  tutorialNext(){
-    const st=(Game._tutorialSteps||[])[Game._tutorialIndex||0];
-    if(st&&st.finish){this._tutorialFinish();return}
-    Game._tutorialIndex++;
-    Game._tutorialStage='open';
-    this.renderTutorial();
-  },
-  tutorialSkip(){ // 跳过整段界面教学，直接落到第一旬
-    this._tutorialFinish();
-  },
-  _tutorialCapture(e){
-    if(!document.body.classList.contains('guide-active'))return;
-    if(e.target.closest('#guideNext')||e.target.closest('#guideSkip'))return;
-    const sel=Game._tutorialTarget,target=sel&&document.querySelector(sel);
-    if(!target||!e.target.closest(sel)){e.preventDefault();e.stopPropagation();return}
-    if(Game._tutorialStage==='open'){
-      Game._tutorialStage='wait';
-      const st=Game._tutorialSteps[Game._tutorialIndex]||{};
-      setTimeout(()=>{Game._tutorialStage='close';Game.renderTutorial()},Number(st.delay)||90);
-    }else if(Game._tutorialStage==='close'){
-      Game._tutorialStage='wait';
-      setTimeout(()=>{Game._tutorialIndex++;Game._tutorialStage='open';Game.renderTutorial()},100);
-    }
-  },
-  _tutorialPosition(center,settled){ // settled：面板滑停后重量的那一次，才允许落框
-    const tip=$('#guideTip'),spot=$('#guideSpot');if(!tip||!spot)return;
-    tip.classList.toggle('centered',!!center);
-    if(center){ // 居中卡片：必须清掉上一步留下的 transform:none，否则 50% 定位没有 -50% 的回拉，会整块偏向右边
-      spot.classList.remove('on');tip.classList.add('on');
-      tip.style.left='';tip.style.top='';tip.style.transform='';return;
-    }
-    const el=Game._tutorialTarget&&document.querySelector(Game._tutorialTarget);
-    if(!el){setTimeout(()=>Game._tutorialPosition(false,settled),120);return}
-    const hint=Game._tutorialStage==='close';
-    const inSheet=!!(el.closest&&el.closest('#sheet'));
-    if(hint&&inSheet&&!settled){ // 面板还在往上滑：按钮位置一直在动，等滑停再画框，免得框子先落到半途又飘回来
-      spot.classList.remove('on');tip.classList.remove('on');return;
-    }
-    const r=el.getBoundingClientRect(),pad=7;
-    if(!r.width&&!r.height){ // 目标此刻不可见：不画框（画了只能落在左上角），卡片居中
-      spot.classList.remove('on');tip.classList.add('on','centered');
-      tip.style.left='';tip.style.top='';tip.style.transform='';return;
-    }
-    spot.classList.add('on');tip.classList.add('on');
-    spot.style.left=Math.max(4,r.left-pad)+'px';spot.style.top=Math.max(4,r.top-pad)+'px';
-    spot.style.width=Math.min(innerWidth-8,r.width+pad*2)+'px';spot.style.height=Math.min(innerHeight-8,r.height+pad*2)+'px';
-    tip.style.transform='none';
-    requestAnimationFrame(()=>{
-      const w=tip.offsetWidth,h=tip.offsetHeight;
-      let left=Math.max(14,Math.min(innerWidth-w-14,r.left+r.width/2-w/2));
-      let top=r.bottom+16;
-      if(hint){ // 返回提示贴在高亮按钮上方，尽量不压住面板内容
-        left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2));
-        top=r.top-h-10;
-        if(top<8)top=Math.min(innerHeight-h-8,r.bottom+10);
-      }else if(top+h>innerHeight-12)top=Math.max(12,r.top-h-16);
-      tip.style.left=left+'px';tip.style.top=top+'px';
-    });
-  },
-  _tutorialFinish(){
-    document.body.classList.remove('guide-active');
-    $('#guideTip').classList.remove('on','centered','has-next','hint');$('#guideSpot').classList.remove('on');
-    if(Game._guideCapture){document.removeEventListener('click',Game._guideCapture,true);Game._guideCapture=null}
-    if(Game._guideTransitionEnd){document.removeEventListener('transitionend',Game._guideTransitionEnd,true);Game._guideTransitionEnd=null}
-    if(Game._guideReposition){window.removeEventListener('resize',Game._guideReposition);Game._guideReposition=null}
-    clearTimeout(Game._guideSettleTimer);Game._guideSettleTimer=null;
-    Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
-    state.tutorialDone=true;delete state.tutorialOpening;phase='FOCUS_SELECT';UI.goHome();UI.syncGlobalBar();
-    toast('第一旬开始');
-    npcLifePrepare();
-    saveXunStart();
-    this._runNpcLife();
-  },
   /* 进入主界面 */
   enterMain(skipNotices=false){
     UI._focusDraft=null;
