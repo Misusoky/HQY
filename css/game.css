@@ -2281,3 +2281,6 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 #butterflyManualBody{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;line-height:1.65}
 #butterflyManualBody summary{cursor:pointer;padding:8px 0}
 #butterflyManualBody p{overflow-wrap:anywhere}
+
+/* 标题仅作原生弹窗落焦点；实际可操作控件的键盘焦点提示保留。 */
+#butterflyTitle:focus,#butterflyManualTitle:focus{outline:none}
