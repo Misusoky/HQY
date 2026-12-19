@@ -25,7 +25,9 @@ function fixture(){
     let saves=0;
     const save=()=>{saves++;return true},fail=()=>false,original=JSON.stringify(state);
     const wear=(item=state.inventory[0],id='甲',persist=save)=>Dressing.wear(state,'hair','tinglan',item,id,persist);
-    const takeOff=(persist=save)=>Dressing.cancel(state,persist);
+    const paint=(item=state.inventory.at(-1),persist=save)=>Dressing.wear(state,'makeup','yuepo',item,'乙',persist);
+    const takeOff=(persist=save)=>Dressing.cancel(state,'hair',persist);
+    const removePaint=(persist=save)=>Dressing.cancel(state,'makeup',persist);
   `);
   return run;
 }
@@ -66,21 +68,61 @@ test('只用在任贴身侍女，也认兼差。禁止过期引用、已离宫�
   for(const id of ['丙','丁','戊','己','不存在'])assert.equal(run(`wear(undefined,'${id}')`),false);
   for(const id of ['wanji','original','haitang','__proto__',''])assert.equal(run(`Dressing.wear(state,'hair','${id}',state.inventory[0],'甲',save)`),false);
   assert.equal(run('saves'),0);
-  assert.equal(run("wear(undefined,'乙');Dressing.active(state).maid"),'流萤');
+  assert.equal(run("wear(undefined,'乙');Dressing.active(state,'hair').maid"),'流萤');
 });
-test('发型妆容共用一件，切档后退还同一件，旧妆、备注、不可典卖标记与叠堆数均还原',()=>{
+test('发型与妆容各用一件，同一部位须先取消；读档后分别取下，另一项不变',()=>{
   const run=fixture();
   assert.ok(run('wear()'));
   assert.equal(run('state.inventory[0].count'),1);
   assert.equal(run('state.dressLayers.hair'),'tinglan');
   assert.equal(run('state.dressLayers.makeup'),'xingxia');
   assert.equal(run('wear()'),false);
-  assert.equal(run("Dressing.wear(state,'makeup','yuepo',state.inventory[2],'甲',save)"),false);
+  assert.equal(run('removePaint()'),false);
+  assert.ok(run("paint()&&state.dressLayers.makeup==='yuepo'&&state.dressLayers.hair==='tinglan'"));
+  assert.equal(run("Dressing.wear(state,'makeup','dianjiang',state.inventory[0],'甲',save)"),false);
+  assert.equal(run("Dressing.active(state,'hair').item.name"),'家传玉佩');
+  assert.equal(run("Dressing.active(state,'makeup').item.name"),'曲水银叶簪');
   assert.ok(run(`state=JSON.parse(JSON.stringify(state));takeOff()`));
+  assert.equal(run('state.dressLayers.hair'),'wanji');
+  assert.equal(run('state.dressLayers.makeup'),'yuepo');
+  assert.equal(run("Dressing.active(state,'makeup').maid"),'流萤');
   assert.equal(run('takeOff()'),false);
+  assert.ok(run('removePaint()'));
   assert.equal(run('JSON.stringify(state)===original'),true);
-  assert.equal(run('saves'),2);
+  assert.equal(run('saves'),4);
   assert.equal(run('acquiredThisTurn.length'),0);
+});
+test('同款两件可分给发妆，只有一件时不能重复占用；换妆不消耗第二件发饰',()=>{
+  const run=fixture();
+  assert.ok(run('const ref=state.inventory[0];wear(ref)&&!paint(ref)&&paint(state.inventory[0])'));
+  assert.ok(run("state.inventory.every(it=>it.src!=='家中所赠')"));
+  assert.ok(run("removePaint()&&state.inventory[0].count===1&&state.dressLayers.hair==='tinglan'"));
+  assert.ok(run('paint()&&removePaint()&&takeOff()&&JSON.stringify(state)===original'));
+  assert.ok(run('const one=state.inventory[2];paint(one)&&!wear(one)&&removePaint()&&JSON.stringify(state)===original'));
+});
+test('两件独立饰品任意顺序佩戴和归还，库存件数和位置不变',()=>{
+  const run=fixture();
+  for(const wear of ['wear(state.inventory[1])&&paint()','paint()&&wear(state.inventory[1])']){
+    for(const cancel of ['takeOff()&&removePaint()','removePaint()&&takeOff()']){
+      assert.ok(run(wear));
+      assert.ok(run(cancel));
+      assert.ok(run('JSON.stringify(state)===original'));
+    }
+  }
+});
+test('单件旧档只在原部位生效，另一部位可立即梳妆，旧记录不重扣也不重退',()=>{
+  const run=fixture();
+  for(const part of ['hair','makeup']){
+    const hair=part==='hair';
+    assert.ok(run(hair?'wear()':'paint()'));
+    run(`state.dressLayers.ornament=state.dressLayers.ornaments.${part};
+      delete state.dressLayers.ornaments;state=JSON.parse(JSON.stringify(state))`);
+    assert.ok(run(`Dressing.active(state,'${part}')&&!Dressing.active(state,'${hair?'makeup':'hair'}')`));
+    assert.ok(run(hair?'!wear()&&paint()':'!paint()&&wear()'));
+    assert.ok(run("!state.dressLayers.ornament&&state.inventory[0].count===1&&state.inventory.length===2"));
+    assert.ok(run(hair?'removePaint()&&takeOff()':'takeOff()&&removePaint()'));
+    assert.ok(run('!takeOff()&&!removePaint()&&JSON.stringify(state)===original'));
+  }
 });
 test('只有一件时从所有行囊用途移出，撤差后仍可取消。新到同名异物不能吞掉原物',()=>{
   const run=fixture();
@@ -93,6 +135,8 @@ test('梳妆和归还落盘失败都不改当前搭配、行囊引用或件数',
   const run=fixture();
   assert.ok(run("const ref=state.inventory[0];delete state.dressLayers;!wear(ref,'甲',fail)&&ref===state.inventory[0]&&!Object.hasOwn(state,'dressLayers')"));
   assert.ok(run("wear(ref);const active=JSON.stringify(state),row=state.inventory[0];!takeOff(fail)&&state.inventory[0]===row&&JSON.stringify(state)===active"));
+  assert.ok(run('!paint(undefined,fail)&&JSON.stringify(state)===active'));
+  assert.ok(run('paint();const both=JSON.stringify(state);!removePaint(fail)&&!takeOff(fail)&&JSON.stringify(state)===both&&removePaint()'));
   assert.ok(run('takeOff()&&state.inventory[0].count===2'));
 });
 test('独立梳妆请求只带选中饰品、当值人名、单部位候选，接口不能指定多款或附带剧情结算',async()=>{

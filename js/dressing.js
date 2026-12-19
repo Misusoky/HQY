@@ -1,4 +1,4 @@
-/* 发型和妆容共用一件饰品。只在本档 dressLayers 下保存这件原物，衣装仍按三层独立试穿。 */
+/* 发型、妆容各保管一件原物。衣装仍按三层独立试穿。 */
 const Dressing=(()=>{
   const heads={
     hair:{...FitPortraits.names('hair'),wanji:'低盘髻',shuanghuan:'双鬟髻',yunji:'叠云髻'},
@@ -37,9 +37,34 @@ const Dressing=(()=>{
     return Object.entries(keywords[part]).filter(([id])=>id!==worn)
       .map(([id,keywords])=>({id,name:heads[part][id],keywords}));
   }
-  function active(s){
-    const entry=s?.dressLayers?.ornament;
-    return entry?.item?.name&&Object.hasOwn(heads,entry.part)?entry:null;
+  function active(s,part){
+    if(!Object.hasOwn(heads,part))return null;
+    const layers=s?.dressLayers;
+    // 上一版的单件记录已从背包扣过，只认领到原部位。读档和旬首回退都无需再扣。
+    const entry=layers?.ornaments?.[part]??layers?.ornament;
+    return entry?.part===part&&entry.item?.name?entry:null;
+  }
+  function changePart(s,part,id,entry){
+    const layers={...s.dressLayers,[part]:id},ornaments={};
+    for(const key of Object.keys(heads)){
+      const held=key===part?entry:active(s,key);
+      if(held)ornaments[key]=held;
+    }
+    delete layers.ornament;
+    if(Object.keys(ornaments).length)layers.ornaments=ornaments;
+    else delete layers.ornaments;
+    return layers;
+  }
+  // 同名异物按来历、备注、可否典卖等完整信息区分，手作独立存放。
+  function sameStack(item,it){
+    return !item.crafted&&it?.name===item.name&&Number(it.count)>0&&
+      Object.keys(it).length===Object.keys(item).length&&
+      Object.keys(item).every(k=>k==='count'||JSON.stringify(it[k])===JSON.stringify(item[k]));
+  }
+  // 两件饰品都离开行囊时，记下另一件腾出的位置，先后取下都能回到原位。
+  function vacantIndex(s,part){
+    const other=active(s,part==='hair'?'makeup':'hair');
+    return other&&!s.inventory.some(it=>sameStack(other.item,it))?other.index:Infinity;
   }
   // 先生成下一份衣装和库存。写盘失败时还原对象引用，其他面板仍能找到原来的物品。
   function commit(s,layers,inventory,save){
@@ -56,29 +81,26 @@ const Dressing=(()=>{
   }
   function wear(s,part,id,item,maidId,save){
     const index=s.inventory?.indexOf(item)??-1;
-    if(index<0||active(s)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
+    if(index<0||active(s,part)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
     const maid=activePersonalMaids(s).find(row=>row.id===maidId);
     const before=headId(part,s.dressLayers?.[part]);
     if(!maid||!choices(part,before).some(c=>c.id===id))return false;
     const inventory=s.inventory.slice();
     if(Number(item.count)===1)inventory.splice(index,1);
     else inventory[index]={...item,count:Number(item.count)-1};
-    const ornament={part,before,maid:maid.n.name||maid.id,index,item:{...item,count:1}};
-    return commit(s,{...s.dressLayers,[part]:id,ornament},inventory,save);
+    const position=index>=vacantIndex(s,part)?index+1:index;
+    const ornament={part,before,maid:maid.n.name||maid.id,index:position,item:{...item,count:1}};
+    return commit(s,changePart(s,part,id,ornament),inventory,save);
   }
-  function cancel(s,save){
-    const entry=active(s);
+  function cancel(s,part,save){
+    const entry=active(s,part);
     if(!entry)return false;
-    const {part,before,index,item}=entry;
-    const layers={...s.dressLayers,[part]:headId(part,before)};
-    delete layers.ornament;
+    const {before,index,item}=entry;
+    const layers=changePart(s,part,headId(part,before),null);
     const inventory=(s.inventory||[]).slice();
-    // 同名但来历、备注、可否典卖不同的物件分开存。手作独立入囊，退回不弹「新获得」。
-    const same=it=>!item.crafted&&it.name===item.name&&Number(it.count)>0&&
-      Object.keys(it).length===Object.keys(item).length&&
-      Object.keys(item).every(k=>k==='count'||JSON.stringify(it[k])===JSON.stringify(item[k]));
-    const stack=same(inventory[index]||{})?index:inventory.findIndex(same);
-    if(stack<0)inventory.splice(Math.max(0,index||0),0,{...item,count:1});
+    const position=index>vacantIndex(s,part)?index-1:index;
+    const stack=sameStack(item,inventory[position])?position:inventory.findIndex(it=>sameStack(item,it));
+    if(stack<0)inventory.splice(Math.max(0,position||0),0,{...item,count:1});
     else inventory[stack]={...inventory[stack],count:Number(inventory[stack].count)+1};
     return commit(s,layers,inventory,save);
   }

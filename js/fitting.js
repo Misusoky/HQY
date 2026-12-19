@@ -27,7 +27,7 @@ const Fitting=(()=>{
     worn=equipped(state);
     draft={...worn};
     if(internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)){
-      tab(Dressing.active(state)?.part||'hair');
+      tab(Object.keys(heads).find(key=>!Dressing.active(state,key))||'hair');
       selectOrnament(ornaments.indexOf(item));
     }else tab(worn.full?'full':'top');
     panel.showModal();
@@ -183,7 +183,7 @@ const Fitting=(()=>{
     el.replaceChildren(thumb);
   }
   function showOrnaments(message='',prepared=null){
-    const list=find('#fitItems'),entry=Dressing.active(owner);
+    const list=find('#fitItems'),entry=Dressing.active(owner,part);
     selected=null;dressNote=message;
     ornaments=entry?[]:(owner.inventory||[]).filter(dressingAllowed);
     maid=ornaments.length?wlPick(activePersonalMaids(owner)):null;
@@ -202,7 +202,7 @@ const Fitting=(()=>{
     render(prepared);
   }
   function updateDressing(){
-    const entry=Dressing.active(owner),ask=find('#fitAsk');
+    const entry=Dressing.active(owner,part),ask=find('#fitAsk');
     const busy=!!pending;
     find('#fitState').textContent=busy?'梳妆中':entry?'已梳妆':'行囊饰品';
     ask.hidden=busy||!!entry;
@@ -210,8 +210,7 @@ const Fitting=(()=>{
     ask.textContent=maid?'请'+(maid.n.name||maid.id)+'梳妆':'请侍女梳妆';
     find('#fitCancel').hidden=!ask.hidden;
     const empty=!ornaments.length?'行囊 · 饰物':!maid?'暂无贴身侍女':'选一件饰品';
-    const activity=entry&&(entry.part===part?entry.maid+'为你梳妆':'请先取消当前'+headLabels[entry.part]);
-    find('#fitDressNote').textContent=dressNote||(entry?activity:busy?
+    find('#fitDressNote').textContent=dressNote||(entry?entry.maid+'为你梳妆':busy?
       (maid.n.name||maid.id)+'正在梳妆…':selected?selected.name+' × 1':empty);
     panel.querySelectorAll('[data-ornament]').forEach(btn=>{
       btn.disabled=busy||!maid;
@@ -221,7 +220,7 @@ const Fitting=(()=>{
     if(entry&&swatch&&!swatch.firstChild&&shown?.key===stageKey)thumbnail(swatch,entry.part,shown.head);
   }
   function canDress(){
-    return internal&&owner&&owner===state&&headPart(part)&&!pending&&!Dressing.active(owner);
+    return internal&&owner&&owner===state&&headPart(part)&&!pending&&!Dressing.active(owner,part);
   }
   function selectOrnament(i){
     if(!canDress()||!maid||!ornaments[i])return;
@@ -279,9 +278,9 @@ const Fitting=(()=>{
     if(pending){
       pending.abort();pending=null;dressNote='已取消梳妆';updateState();return;
     }
-    const entry=Dressing.active(owner);
+    const entry=Dressing.active(owner,part);
     if(!entry)return;
-    if(!Dressing.cancel(owner,persistCurrent)){
+    if(!Dressing.cancel(owner,part,persistCurrent)){
       dressNote='保存失败，未取消';updateState();return;
     }
     afterDressing(entry.item.name+'已归还');

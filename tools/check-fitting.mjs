@@ -17,7 +17,8 @@ async function applyStyle(page,id){
   await page.click('#fitItems [data-ornament="0"]');
   await page.click('#fitAsk');
   await page.waitForSelector('.fit-result canvas');
-  assert.equal(await page.evaluate(()=>state.dressLayers[state.dressLayers.ornament.part]),id);
+  const part=await page.getAttribute('[data-fit-head][aria-pressed=true]','data-fit-head');
+  assert.equal(await page.evaluate(key=>Dressing.active(state,key)&&state.dressLayers[key],part),id);
 }
 const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)
@@ -90,24 +91,33 @@ async function checkWindow(page){
   assert.equal(payload.accessory.name,'家传玉佩');
   assert.doesNotMatch(JSON.stringify(body),/不应发送|宫花一匣|长命银锁/);
   assert.equal(payload.choices.length,8);
-  assert.ok(await pixels()===before&&await page.evaluate(()=>!Dressing.active(state)&&state.inventory[0].name==='家传玉佩'),'缺图不换发、不移物');
+  assert.ok(await pixels()===before&&await page.evaluate(()=>!Dressing.active(state,'hair')&&state.inventory[0].name==='家传玉佩'),'缺图不换发、不移物');
   await page.unroute(missing);
   await page.click('#fitAsk');
   await page.waitForSelector('.fit-result canvas');
   assert.ok(await pixels()!==before,'换发式应更新主图');
   assert.equal(await stageHeight(),height);
-  await page.click('[data-fit-head="makeup"]');
   assert.ok(await page.isHidden('#fitAsk')&&await page.isVisible('#fitCancel'));
   await page.evaluate(()=>{Fitting.selectOrnament(1);Fitting.dress();Fitting.reset()});
   assert.equal(requests.length,2);
   assert.ok(await page.evaluate(()=>!state.inventory.some(it=>it.name==='家传玉佩')&&state.dressLayers.hair==='yuepo'));
+  const hairOnly=await pixels();
+  await page.click('[data-fit-head="makeup"]');
+  assert.ok(await page.isVisible('#fitAsk')&&await page.isHidden('#fitCancel'));
+  assert.doesNotMatch(await page.textContent('#fitItems'),/家传玉佩|发型/);
+  await applyStyle(page,'dianjiang');
+  assert.ok(await pixels()!==hairOnly,'妆容应即时更新');
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/珠桂髻、点绛$/);
+  assert.match(await page.textContent('.fit-result'),/妆容 · 点绛.*宫花一匣/);
+  await page.click('#fitCancel');
+  await page.waitForFunction(img=>document.querySelector('.fit-stage canvas').toDataURL()===img,hairOnly);
+  assert.ok(await page.evaluate(()=>!state.inventory.some(it=>it.name==='家传玉佩')&&state.inventory.some(it=>it.name==='宫花一匣')));
+  await page.click('[data-fit-head="hair"]');
+  assert.match(await page.textContent('.fit-result'),/发型 · 珠桂髻.*家传玉佩/);
   await page.click('#fitCancel');
   await page.waitForFunction(img=>document.querySelector('.fit-stage canvas').toDataURL()===img,before);
   assert.ok(await page.evaluate(()=>state.inventory[0].name==='家传玉佩'&&state.inventory[0].count===1));
-  await applyStyle(page,'dianjiang');
-  assert.ok(await pixels()!==before,'妆容应即时更新');
-  await page.click('#fitCancel');
-  await page.waitForFunction(img=>document.querySelector('.fit-stage canvas').toDataURL()===img,before);
+  await page.click('[data-fit-head="makeup"]');
   await page.evaluate(async()=>{
     const real=requestDressing;
     let finish;
@@ -126,7 +136,7 @@ async function checkWindow(page){
     }finally{requestDressing=real}
   });
   await page.waitForSelector('#fitting[open]',{state:'detached'});
-  assert.ok(await page.evaluate(()=>!Dressing.active(state)&&state.inventory[0].count===1),'取消和退出后迟到的回包不能生效');
+  assert.ok(await page.evaluate(()=>!state.dressLayers.ornaments&&state.inventory[0].count===1),'取消和退出后迟到的回包不能生效');
   await page.evaluate(()=>Fitting.open());
   await view.waitFor({state:'visible'});
   await page.evaluate(()=>Fitting.tab('top'));
@@ -171,21 +181,28 @@ async function checkWindow(page){
     }),'最高发髻未被裁切且面部仍在取景框内');
   }
   // 梳妆不顺带保存未确认的衣服，确认换装也不能覆盖本次饰品记录或旬首库存。
-  assert.ok(await page.evaluate(()=>state.dressLayers.full==='feideng'&&!safePoint.state.dressLayers.ornament));
+  assert.ok(await page.evaluate(()=>state.dressLayers.full==='feideng'&&!safePoint.state.dressLayers.ornaments));
   await page.click('nav button[onclick*="top"]');
   await save.click();
   await page.waitForSelector('#fitting[open]',{state:'detached'});
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem(SV.cur)).state.dressLayers);
-  assert.deepEqual({...saved,ornament:undefined},{full:null,skirt:'brocade',top:'wardrobe-005',hair:'yunji',makeup:'original',ornament:undefined});
-  assert.equal(saved.ornament.item.name,'家传玉佩');
+  const {ornaments,...outfitSaved}=saved;
+  assert.deepEqual(outfitSaved,{full:null,skirt:'brocade',top:'wardrobe-005',hair:'yunji',makeup:'original'});
+  assert.equal(ornaments.hair.item.name,'家传玉佩');
   await page.setViewportSize({width:390,height:844});
-  await page.evaluate(()=>Fitting.open());
+  await page.evaluate(()=>{
+    // 模拟上一版只保存一件饰品的档。在妆容页直接使用第二件。
+    const old=loadCurrent();
+    const dress=old.state.dressLayers;
+    dress.ornament=dress.ornaments.hair;delete dress.ornaments;
+    restoreSave(old);Fitting.open();
+  });
   await view.waitFor({state:'visible'});
   await page.click('[data-fit-head="hair"]');
-  await page.click('#fitCancel');
+  assert.match(await page.textContent('.fit-result'),/发型 · 叠云髻.*家传玉佩/);
   await page.click('[data-fit-head="makeup"]');
   await applyStyle(page,'zhaodian');
-  assert.match(await page.getAttribute('.fit-stage','aria-label'),/低盘髻、照殿$/);
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/叠云髻、照殿$/);
   const mixed=await pixels();
   await page.evaluate(()=>{Fitting.close();saveToSlot(1,false)});
   await page.waitForSelector('#fitting[open]',{state:'detached'});
@@ -199,13 +216,20 @@ async function checkWindow(page){
   assert.equal(await page.locator('#fitItems [data-ornament]').count(),0);
   assert.ok(await page.evaluate(()=>{
     const auto=JSON.parse(localStorage.getItem(SV.auto));
-    return state.dressLayers.ornament.item.name==='家传玉佩'&&auto.state.dressLayers.ornament.item.name==='家传玉佩'&&
-      !auto.state.inventory.some(it=>it.name==='家传玉佩')&&!safePoint.state.dressLayers.ornament&&safePoint.state.inventory[0].name==='家传玉佩';
+    return [state,auto.state].every(s=>!s.dressLayers.ornament&&s.dressLayers.ornaments.hair.item.name==='家传玉佩'&&
+      s.dressLayers.ornaments.makeup.item.name==='宫花一匣'&&!s.inventory.some(it=>['家传玉佩','宫花一匣'].includes(it.name)))&&
+      !safePoint.state.dressLayers.ornaments&&safePoint.state.inventory[0].name==='家传玉佩';
   }));
   await page.evaluate(()=>{state.servantIds=[];localStorage.removeItem(SET_KEY)});
+  await page.click('[data-fit-head="hair"]');
   await page.click('#fitCancel');
   assert.match(await page.textContent('#fitDressNote'),/已归还/);
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/低盘髻、照殿$/);
   assert.ok(await page.isDisabled('#fitAsk')&&await page.evaluate(()=>state.inventory.filter(it=>it.name==='家传玉佩').length===1));
+  await page.click('[data-fit-head="makeup"]');
+  assert.match(await page.textContent('.fit-result'),/妆容 · 照殿.*宫花一匣/);
+  await page.click('#fitCancel');
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/低盘髻、原妆$/);
   await page.click('[data-fit-head="hair"]');
   assert.match(await page.textContent('#fitDressNote'),/暂无贴身侍女/);
   await page.evaluate(()=>{state.inventory=[];Fitting.tab('makeup')});
@@ -259,6 +283,13 @@ async function checkAvatar(page){
   await page.evaluate(()=>{Fitting.open();Fitting.tab('hair')});
   await applyStyle(page,'shuying');
   const hair=await saved();
+  await page.click('[data-fit-head="makeup"]');
+  await applyStyle(page,'yuepo');
+  const both=await saved();
+  assert.ok(both!==hair&&both!==base,'同一头像同时显示选中的发型和妆容');
+  await page.click('#fitCancel');
+  assert.ok(await saved()===hair,'卸妆后头像应逐像素还原到仅梳发时');
+  await page.click('[data-fit-head="hair"]');
   await page.click('#fitCancel');
   assert.ok(await saved()===base,'取消梳妆后恢复原头像');
   await page.click('[data-fit-head="makeup"]');
@@ -314,7 +345,7 @@ async function checkBag(page){
   replyId='shuanghuan';
   await page.click('#fitAsk');
   await page.waitForFunction(()=>document.querySelector('#fitDressNote').textContent.includes('款式不符'));
-  assert.ok(await page.evaluate(()=>!Dressing.active(state)&&state.inventory.some(it=>it.name==='宫花一匣')));
+  assert.ok(await page.evaluate(()=>!Dressing.active(state,'makeup')&&state.inventory.some(it=>it.name==='宫花一匣')));
   replyId='taoniang';
   await page.evaluate(async()=>{
     const save=persistCurrent;
@@ -327,10 +358,27 @@ async function checkBag(page){
   await page.click('#fitting header button');
   await page.waitForFunction(()=>document.querySelector('#sheetTitle').textContent==='行囊');
   assert.doesNotMatch(await page.textContent('#sheetBody'),/宫花一匣/);
-  await page.evaluate(()=>{UI.closeSheet();Fitting.open();Fitting.tab('hair')});
-  assert.match(await page.textContent('#fitDressNote'),/先取消/);
+  await page.locator('#sheetBody button.npcrow').filter({hasText:'家传玉佩'}).click();
+  await page.click('#sheetBody button[onclick*="dressFromBag"]');
+  assert.equal(await page.getAttribute('[data-fit-head][aria-pressed=true]','data-fit-head'),'hair');
+  assert.match(await page.textContent('#fitItems [aria-pressed=true]'),/家传玉佩/);
+  replyId='tinglan';
+  await page.click('#fitAsk');
+  await page.waitForSelector('.fit-result canvas');
+  assert.match(await page.getAttribute('.fit-stage','aria-label'),/玉兰髻、桃酿$/);
+  await page.click('[data-fit-head="makeup"]');
+  assert.match(await page.textContent('.fit-result'),/妆容 · 桃酿.*宫花一匣/);
   await page.click('#fitCancel');
-  await page.evaluate(()=>{Fitting.close();UI.openSheet('行囊');UI.setBagPane('gift')});
+  await page.click('#fitting header button');
+  await page.waitForFunction(()=>document.querySelector('#sheetTitle').textContent==='行囊');
+  await page.locator('#sheetBody button.npcrow').filter({hasText:'宫花一匣'}).click();
+  await page.click('#sheetBody button[onclick*="dressFromBag"]');
+  assert.equal(await page.getAttribute('[data-fit-head][aria-pressed=true]','data-fit-head'),'makeup');
+  assert.match(await page.textContent('#fitItems [aria-pressed=true]'),/宫花一匣/);
+  await page.click('[data-fit-head="hair"]');
+  await page.click('#fitCancel');
+  await page.click('#fitting header button');
+  await page.waitForFunction(()=>document.querySelector('#sheetTitle').textContent==='行囊');
   assert.equal(await page.locator('#sheetBody button.npcrow').filter({hasText:'宫花一匣'}).count(),1);
   await page.evaluate(()=>UI.closeSheet());
 }
