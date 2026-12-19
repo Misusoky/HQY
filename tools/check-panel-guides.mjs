@@ -54,11 +54,14 @@ async function run(save){
       const ring=document.querySelector('.guide-ring').getBoundingClientRect();
       const tip=document.querySelector('.panel-guide').getBoundingClientRect();
       const copy=document.querySelector('.guide-copy');
+      const vv=window.visualViewport;
+      const left=vv?.offsetLeft??0,top=vv?.offsetTop??0;
+      const right=left+(vv?.width??innerWidth),bottom=top+(vv?.height??innerHeight);
       const hit=document.elementFromPoint((ring.left+ring.right)/2,(ring.top+ring.bottom)/2);
       const item=hit?.closest('button,summary,input,textarea,select,.itemrow')||hit;
       return {title:document.querySelector('.guide-head strong').innerText,text:copy.innerText,
         target:item?.id+' '+item?.innerText,clipped:copy.scrollHeight-copy.clientHeight,
-        clear:(tip.bottom<=ring.top||tip.top>=ring.bottom)&&tip.left>=0&&tip.right<=innerWidth&&tip.top>=0&&tip.bottom<=innerHeight};
+        clear:(tip.bottom<=ring.top||tip.top>=ring.bottom)&&tip.left>=left&&tip.right<=right&&tip.top>=top&&tip.bottom<=bottom};
     });
     assert.ok(info.clear&&info.clipped<=1,name+JSON.stringify(info));
     if(expected)assert.match(info.target,expected,name);
@@ -181,14 +184,18 @@ async function run(save){
       return {bottom:tip.bottom,limit:visualViewport.height,above:tip.bottom<=ring.top,alignment:Math.abs(ring.top-target.top)};
     });
     assert.ok(bottomGuide.bottom<=bottomGuide.limit-8&&bottomGuide.above&&bottomGuide.alignment<=5,JSON.stringify(bottomGuide));
-    await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
     await tap('.guide-prev');
     await tap('#fanOpenChapters');await tour('09-locked',3);await close();
     await tap('[data-chapter="1"]');
     assert.match(await $('#fanScrollLockedBody').innerText(),/30/);
+    assert.ok(await $('#fanScrollLocked .rm-card').evaluate(el=>{
+      const r=el.getBoundingClientRect(),vv=window.visualViewport;
+      return r.top>=vv.offsetTop&&r.bottom<=vv.offsetTop+vv.height;
+    }),'查看条件子弹窗须完整落在手机可视范围内');
     await tap('#fanScrollLocked button');
     await silent();
     await tap('#fanScrollDialog .sheet-close');
+    await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
     // 仅准备后期条件，目录判定、实际对话、续章与查账结算仍走游戏。
     const actor=await page.evaluate(()=>{
       const id=palaceConsortIds(state).find(id=>rankScoreOf(state.npcs[id].rank)<=rankScoreOf('贵人')&&!npcStoryExit(state,id));
