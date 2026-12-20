@@ -6,7 +6,8 @@ const Trial=(()=>{
   const hex=/^[a-f0-9]{64}$/;
   const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
   const put=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch{}};
-  let snapshot=null,queue=0,noticePending=false;
+  let snapshot=null,queue=0,noticePending=false,lastDebit='';
+  const fmtUnits=n=>String(Number((n/1000).toFixed(3)));
   const credentials=()=>hex.test(read(key)??'')?{'Authorization':'Bearer '+read(key)}:{};
   const isLinked=()=>hex.test(read(key)??'')&&snapshot?.needsLink!==true;
   const active=()=>isLinked()&&read(pref)==='1';
@@ -72,12 +73,13 @@ const Trial=(()=>{
     if(snapshot.needsLink===true||!isLinked())return '连接后，使用同一浏览器在试玩站领取的额度。';
     if(!snapshot.active)return '笔墨连接已失效，请重新连接。';
     if(snapshot.poolExhausted)return '本轮共享笔墨已用完，自配接口照常可用。';
-    return Number.isInteger(snapshot.ink)?'剩余笔墨：'+snapshot.ink:'暂时读不到余额。';
+    return Number.isSafeInteger(snapshot.remaining)?'剩余笔墨：'+fmtUnits(snapshot.remaining):Number.isInteger(snapshot.ink)?'剩余笔墨：'+snapshot.ink:'暂时读不到余额。';
   }
   function paint(){
     const g=id=>document.getElementById(id);
     const menu=g('btnFormalInk');if(menu)menu.hidden=!snapshot?.available||snapshot.active===true;
     const line=g('formalInkBalance');if(line)line.textContent=copy();
+    const recent=g('formalInkLastDebit');if(recent){recent.hidden=!lastDebit;recent.textContent=lastDebit}
     const btn=g('formalInkLink');if(btn)btn.hidden=!snapshot?.available||snapshot.active===true;
     const switchRow=g('formalInkSwitchRow');if(switchRow)switchRow.hidden=!snapshot?.active;
     const toggle=g('formalInkSwitch');if(toggle)toggle.checked=active();
@@ -100,9 +102,16 @@ const Trial=(()=>{
     if(sequence===queue){snapshot=next;paint()}
     return snapshot;
   }
-  async function settle(actionId,inkReceipt){
+  async function settle(actionId,inkReceipt,type){
     for(let i=0;i<2;i++){
-      try{const r=await request('settle',{actionId,inkReceipt},true);if(r.ok||r.status<500)break}catch{}
+      try{
+        const r=await request('settle',{actionId,inkReceipt},true);
+        if(r.ok&&r.data.settled&&typeof r.data.inkCharge==='number'){
+          lastDebit='上次消耗：'+(type==='songyan'?'松烟墨':'徽墨')+' '+r.data.inkCharge+' 笔';
+          paint();
+        }
+        if(r.ok||r.status<500)break;
+      }catch{}
     }
     void refresh();
   }
@@ -127,7 +136,7 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',async()=>{await finishLink();await refresh()});
   function pane(){
     Promise.resolve().then(refresh);
-    return `<div class="sec"><div class="sec-cap">共享笔墨</div><p id="formalInkBalance" class="sheet-note" aria-live="polite">${copy()}</p>
+    return `<div class="sec"><div class="sec-cap">共享笔墨</div><p id="formalInkBalance" class="sheet-note" aria-live="polite">${copy()}</p><p class="sheet-note" id="formalInkLastDebit" aria-live="polite" ${lastDebit?'':'hidden'}>${lastDebit}</p>
       <p class="sheet-note">两站共用余额和问卷奖励；两站的存档各自保留。</p>
       <button type="button" class="btn btn-line" id="formalInkLink" ${!snapshot?.available||snapshot.active?'hidden':''} onclick="Trial.startLink()">连接共享笔墨</button>
       <p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>

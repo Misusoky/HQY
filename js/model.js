@@ -902,7 +902,7 @@ async function callModel(userMsg,opts){
       const payload=validate(raw);
       const correction=canRetry&&opts?.review?.(payload);
       if(!correction){
-        if(trial&&actionId&&receipt)void Trial.settle?.(actionId,receipt);
+        if(trial&&actionId&&receipt)void Trial.settle?.(actionId,receipt,Trial.routeType?.(settings,lane)||'hui');
         return raw;
       }
       messages=retryMessages(baseMsgs,correction);
