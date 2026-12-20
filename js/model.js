@@ -680,12 +680,12 @@ async function callModel(userMsg,opts){
   const actionId=trial?globalThis.crypto?.randomUUID?.():null;
   let receipt=null;
   const route=typeof configuredApi==='function'?configuredApi(settings,lane):settings;
-  const s=['@ink','@ink-hui','@ink-songyan'].includes(route.profileId)?currentApiSettings(settings):route;
+  const s=route.profileId==='@ink'?currentApiSettings(settings):route;
   const allowPersonalFallback=!opts?.approvedEndpoint&&trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
   let url,modes,model;
   function useRoute(){
-    model=trial?(Trial.routeModel?.(settings,lane)||'deepseek-flash'):s.model||'deepseek-chat';
+    model=trial?(Trial.routeModel?.()||'deepseek-flash'):s.model||'deepseek-chat';
     url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
     if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
     modes=gatewayModes;
@@ -759,7 +759,7 @@ async function callModel(userMsg,opts){
       let res;
       // 只有 400/422 明确不接受参数时才去掉它。同一轮不重开计时器，后续请求沿用兼容格式。
       for(;;){
-        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial?{inkType:Trial.routeType?.(settings,lane)||'hui'}:{}),...(trial&&actionId?{actionId}:{})};
+        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial&&actionId?{actionId}:{})};
         if(modes.format)body.response_format={type:'json_object'};
         if(!trial&&allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
