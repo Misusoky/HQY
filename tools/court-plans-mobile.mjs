@@ -33,7 +33,7 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   const news=await $('#palaceNewsBody .court-free').innerText();
   assert.match(news,/朱绫保结/);assert.match(news,/北军遗孤/);
   assert.doesNotMatch(news,/针眼|逃将|军中旧部/);
-  await tour('新旬报',['这一桩，认准物件名','想插手，从哪里开始？']);
+  await tour('新旬报',['这一桩，认准物件名','谁想做什么，办成了吗？','想插手，从哪里开始？']);
   await checkSize();await shot('自由暗流-第一旬');
   const first=await snapshot('自由暗流-未读');
   assert.equal((await fact()).length,0);
@@ -41,7 +41,7 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   await page.evaluate(()=>UI.openSheet('设置'));
   await click('.sheet-snav button:text-is("通用")');
   await click('button:text-is("查看暗流账")');
-  const help=['先看她们在争什么','这一步是谁想的？','她留下了什么破绽？','谁知道这句话？'];
+  const help=['先看她们在争什么','这一步是谁想的？','这段旬报是谁写的？','她留下了什么破绽？','谁知道这句话？'];
   await tour('谋划',help);
   await click('#sheet .guide-open');await tour('谋划',['这本账有剧透',...help],true);
   assert.match(await $('.court-book').innerText(),/模型谋划/);
@@ -301,4 +301,72 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   assert.match(await $('#focusText').getAttribute('placeholder'),/云纹保结.*封存/);
   assert.equal(requests.length,10);await checkSize();
   console.log('私请被当场退回只提示留底，不再劝人去拦签');
+}
+
+// 同一份回包测试签和不签，另测缺稿与只肯帮腔。旧玩家只补实际见到的新说明。
+export async function checkCourtDispatch({page,click,$,tour,notices,api,requests,replies,shot,checkSize}){
+  const plan={pair:1,move:'结盟',stake:'何贵人的织户出身能否瞒住满宫人',item:'旧织户名簿',
+    why:'怕连累正在求官的兄长',act:'登门请李更衣替自己作保，答应替她母亲求医',sign:'名簿末页有三道细小的折痕',
+    news:'唐贵妃要查旧织户名簿，问上头的织户是不是何贵人的父亲。何贵人不愿让人知道自己的出身，坚称只是同名，便请经手名簿的李更衣替她担保。',
+    ifSigned:'李更衣签字为何贵人作保。若查出簿上写的正是何父，李更衣也得出面解释。',
+    ifRefused:'李更衣怕被牵连，拒绝替何贵人担保。何贵人只好另找人帮忙。'};
+  await page.evaluate(()=>{
+    for(const key of ['palaceNewsModal/自主暗流','palaceNewsModal/可出手','查看暗流账/谋划','查看暗流账/私话'])
+      localStorage.setItem('hqy.guide.'+key,'1');
+  });
+  const start=await page.evaluate(()=>JSON.stringify(state));
+  for(const branch of ['作保','拒绝','缺稿','声援']){
+    const count=requests.length;
+    await api(true);
+    const voice=branch==='声援';
+    const draft=voice?{...plan,act:'请李更衣替自己说话，私下许她日后同掌藏书楼',
+      news:'唐贵妃说旧织户名簿上写的是何贵人的父亲。何贵人说是同名，便请经手名簿的李更衣替她说话。'}:
+      branch==='缺稿'?{...plan,news:'',ifSigned:''}:plan;
+    replies.push({narrative:'',statePatch:{courtPlan:draft}});
+    await page.evaluate(({start,branch})=>{
+      state=JSON.parse(start);state.turn=2;
+      const [a,b,w]=courtContenders();
+      for(const [id,name] of [[a,'何贵人'],[b,'唐贵妃'],[w,'李更衣']]){
+        state.npcs[id].name=name;
+        state.npcs[id].lifeArc={rankTurn:1};
+      }
+      for(const id of courtContenders())(state.npcs[id].lifeArc??={}).rankTurn=1;
+      state.npcLife={turn:2,news:[],slots:[],deliberation:{turn:2,roll:branch==='拒绝'?99:0,cast:[a,b,w],
+        pairs:[{a,b,w,score:30,moves:['结盟'],reason:'唐贵妃要核对何贵人的出身。'}]}};
+      Game._runNpcLife();
+    },{start,branch});
+    await page.waitForSelector('#palaceNewsModal.on');
+    await page.waitForTimeout(240);
+    assert.equal(requests.length,count+1);
+    assert.match(requests.at(-1),/news.*ifSigned.*ifRefused/s);
+    assert.doesNotMatch(requests.at(-1),/同名|折痕|母亲求医/);
+    if(voice)await tour('帮腔',['肯帮腔，算答应了什么？']);
+    else await tour('名簿',['谁想做什么，办成了吗？','签字作保，要担什么？']);
+    const account=$('#palaceNewsModal .court-account');
+    const text=await account.textContent();
+    assert.doesNotMatch(text,/两宫请|名下押|兄长|求医|折痕/);
+    if(voice){
+      assert.match(text,/同名.*李更衣当众替何贵人说了话，却没有签字担保/);
+      assert.doesNotMatch(text,/同掌|藏书楼|出面解释|签字为何贵人/);
+      assert.equal(await $('#palaceNewsModal .court-guarantee').count(),0);
+    }else if(branch!=='缺稿')assert.equal(text,plan.news+(branch==='作保'?plan.ifSigned:plan.ifRefused));
+    else assert.match(text,/唐贵妃若想查个明白.*李更衣.*签了字.*解释/);
+    assert.equal(await account.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+    assert.ok(await page.evaluate(()=>courtCurrents()[0].trail[0].heard==null));
+    await shot('名簿-'+branch);
+    await click('#palaceNewsClose');
+    await notices();
+    assert.deepEqual(await page.evaluate(()=>{
+      const c=courtCurrents()[0],key=c.id+'/0';
+      return [c.actor,c.victim,c.witness].map(id=>Object.values(state.npcs[id].activityByXun).flat().filter(t=>t.storyKey===key).map(t=>t.text));
+    }),[[text],[text],[text]]);
+    await page.evaluate(()=>UI.openSheet('查看暗流账'));
+    await page.waitForTimeout(220);
+    await tour('公报稿源',['这段旬报是谁写的？']);
+    assert.match(await $('.court-news-source').innerText(),voice?/模型写来由/:branch==='缺稿'?/据实简述/:/模型撰写/);
+    assert.equal(requests.length,count+1);
+    await checkSize();
+    await click('#sheet .sheet-close');
+    console.log(branch,'一次请求，公报和三人近来一致');
+  }
 }

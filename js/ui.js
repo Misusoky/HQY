@@ -1883,12 +1883,17 @@ const UI={
     const options=[who&&'经手 · '+who,label&&'行事 · '+label].filter(Boolean);
     const request=['试探','私请'].includes(step?.title)?
       (step.success?step.title==='试探'?' court-offer':' court-plea':' court-return'):'';
-    const cap='<div class="court-tidings'+request+'"><b>'+esc(c.item)+'</b>'+
-      (row.beat?'<span>'+esc(c.stake)+'</span>':'')+'</div>';
-    const last=prior?.impact||prior?.notice||prior?.fact||'';
+    const cap='<div class="court-tidings'+request+'"><b>'+esc(c.item)+'</b></div>';
+    // 上回只摘已读的公开结果或自己的回音。暗账里记的动机、作证顾虑、扣减不能带进来。
+    const last=prior?.notice?.slice(prior.breakAt||0)||(prior?.input?prior.fact:'')||'';
     const before=last&&last!==row.text?'<div class="court-before">上回　'+esc(last.length>72?last.split(/[。！？]/).filter(Boolean)[0]+'。':last)+'</div>':'';
+    const bond=step?.success&&['结盟','策反'].includes(step.title)?(step.spokenSupport?' court-support':' court-guarantee'):'';
+    const split=step?.breakAt;
+    const hint=label&&lead.example?' data-court-example="'+escAttr(lead.example)+'"':'';
+    const body='<div class="court-account'+bond+'"'+hint+'>'+(split?esc(row.text.slice(0,split))+
+      '<div class="court-reply">'+esc(row.text.slice(split))+'</div>':esc(row.text))+'</div>';
     const guide=options.length?'<div class="court-route'+(lead?.review?' court-review':label&&lead?.hurt&&!c.moves.rescue?' court-rescue':'')+'">'+options.map(x=>'<span>'+esc(x)+'</span>').join('')+'</div>':'';
-    return cap+before+'<div>'+esc(row.text)+'</div>'+guide;
+    return cap+before+body+guide;
   },
   courtStepHtml(c,r){
     const part=(key,t)=>t?'<p><b>'+key+'</b>'+esc(t)+'</p>':'';
@@ -1907,7 +1912,7 @@ const UI={
   courtStakesHtml(c,name){
     const edge=c.edge[0]-c.edge[1],leader=edge>0?c.actor:c.victim;
     const balance=Math.abs(edge)<2?'两宫相持':name(leader)+'暂占上风';
-    const seat=c.ally&&courtHandler(c)?name(c.witness)+'为'+name(c.ally)+'作保':'';
+    const seat=c.ally&&courtHandler(c)?name(c.witness)+'替'+name(c.ally)+(c.spokenSupport?'说话':'作保'):'';
     const live=c.closed==null;
     const text=live&&!c.inquest&&!c.hazard&&!c.claim?balance+'　'+seat:'';
     const proofs=c.traces.map(t=>{
@@ -3450,7 +3455,8 @@ const UI={
         const marks=r.input?'亲历':r.notice?r.heard!=null?'公报已读':'公报未读':'幕后';
         const heard=tip?'<div class="court-private"><b>'+name(tip.who)+' · '+esc(tip.why)+'</b>'+
           '<span>'+access(c,r)+' · '+(verified?'传闻已核实':tip.proof?'实据':'传闻')+'</span><div>「'+esc(tip.quote||tip.line)+'。」</div></div>':'';
-        const detail=r.notice&&r.fact!==r.notice&&!(r.by&&r.impact===r.notice)?'<p class="court-public"><b>公报</b>'+esc(r.notice)+'</p>':'';
+        const origin=free&&r.notice?'<span class="court-news-source">旬报 · '+esc(r.report||'据实简述')+'</span>':'';
+        const detail=origin+(r.notice&&r.fact!==r.notice&&!(r.by&&r.impact===r.notice)?'<p class="court-public"><b>公报</b>'+esc(r.notice)+'</p>':'');
         return '<li class="court-beat'+(index===c.trail.length-1?' latest':'')+'">'+
           '<div class="court-when"><b>'+(r.by?name(r.by)+' · ':'')+esc(r.title)+'</b><span>第'+xunNoOf(r.turn)+'旬 · '+esc(r.date||turnDateLabel(r.turn))+'</span><small>'+marks+'</small></div>'+
           (r.input?'<p class="court-input">「'+esc(r.input)+'」</p>':'')+this.courtStepHtml(c,r)+detail+heard+'</li>';

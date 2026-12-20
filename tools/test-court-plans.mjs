@@ -284,7 +284,7 @@ test('短笺占用三旬一次的预算，接口失败不重发；借旬首或�
   assert.ok(r('calls[0].noRetry&&calls[0].privateLife'));
   assert.ok(r('calls[0].maxTokens<=520&&calls[0].timeoutMs<=20000'));
   assert.match(r('calls[0].messages.at(-1).content'),/左方出手，右方承受/);
-  assert.match(r('calls[0].messages.at(-1).content'),/"courtPlan":\{"stake":"","pair":"","why":"","move":"","act":"","item":/);
+  assert.match(r('calls[0].messages.at(-1).content'),/"courtPlan":\{"stake":"","item":"","pair":"","move":"","news":"","why":"","act":/);
   assert.doesNotMatch(r('calls[0].messages.at(-1).content'),/疏月|镜湖轩|北仓雪案/);
   assert.equal(r('latest().trail.length'),1);
   assert.equal(r('latest().trail[0].fallback'),'未取得回话');
@@ -886,7 +886,7 @@ test('可行手段按当旬偏好排列。重复读提示不改候选或重掷�
     const check=()=>checkCourtPlan(plan,d);
     const prompt=courtPlanPrompt(d);
   `);
-  assert.match(r('prompt'),/祁妃对葛贵人.*设局、结盟、要挟、争取/);
+  assert.match(r('prompt'),/祁妃对葛贵人.*设局、结盟找桑嫔、要挟找桑嫔、争取/);
   assert.equal(r('prompt'),r('courtPlanPrompt(d)'));
   assert.equal(r('original'),r('JSON.stringify(d)'));
   assert.doesNotMatch(r('pair.reason'),/刚晋/);
@@ -1356,4 +1356,430 @@ test('两宫最近能争的几样东西都争过，另有合适的人时先给�
     npcLifeBook().currents=[{item:A+'的请见帖'},{item:'女学保结'},{item:B+'的荐书'}].map((q,i)=>({...q,closed:17+i,trail:[{title:'设局'}]}));`);
   assert.equal(r('decide().pair.a'),r('W'));
   assert.ok(r('!courtCurrents().some(c=>c.item===decide().item)'));
+});
+
+// 同一个问题可由双方提出不同主张。合成回包只在测试里出现，游戏内没有这桩案子。
+const registerPlan=String.raw`
+  state.npcs[A].name='何贵人';state.npcs[B].name='唐贵妃';state.npcs[W].name='李更衣';
+  for(const id of [A,B,W])state.npcs[id].lifeArc.rankTurn=1;
+  const proposal={...ally,item:'旧织户名簿',stake:'何贵人的织户出身能否瞒住满宫人',
+    act:'带着名簿去请李更衣为自己作保，许诺事后替她弟弟谋差',why:'家中旧债尚未还清',seen:'',
+    sign:'名簿末页的细绳断了一股',next:'另找县衙讨要家书',
+    news:'唐贵妃要核对何贵人入宫时填的家世，何贵人不愿让人翻出自己的出身。李更衣经手过旧织户名簿，何贵人便请她替自己担保。',
+    ifSigned:'李更衣签了字，为何贵人的说法担保。日后若有出入，李更衣也得出面解释。',
+    ifRefused:'李更衣怕被牵连，拒绝替何贵人担保。何贵人得另找人替她说话。'};
+  const draft=(plan=proposal,roll=0,ch='旬首')=>{
+    prepare();const prompt=courtPlanRequest(ch);
+    state.npcLife.deliberation.roll=roll;
+    npcLifeStage([],shortCourtPlan(plan));npcLifeResolve();
+    return latest().trail.at(-1);
+  };
+  const broadcast=()=>npcLifeReadyNews().find(row=>row.current===latest().id);
+`;
+test('名簿一案，同一回包两种答复只取真实的一种，旬报、纪事、读档和三人近来一致',()=>{
+  for(const roll of [0,99]){
+    const r=game();r(registerPlan);
+    const row=r('draft(proposal,'+roll+')');
+    const text=r('proposal.news+proposal.'+(roll?'ifRefused':'ifSigned'));
+    assert.equal(row.source,'谋划');
+    assert.equal(row.report,'模型撰写');
+    assert.equal(row.notice,text);
+    assert.equal(r('broadcast().text'),text);
+    assert.equal(r('state.chronicle.at(-1).text'),text);
+    assert.equal(r('!!latest().ally'),!roll);
+    assert.equal(r('courtPublicEcho()'),'');
+    assert.ok(!r('JSON.stringify(state).includes(proposal.'+(roll?'ifSigned':'ifRefused')+')'));
+    r('refresh();UI.showPalaceNews(npcLifeReadyNews());UI.sheetPreviewLedger()');
+    const html=r('$("#palaceNewsBody").innerHTML');
+    assert.match(html,/旧织户名簿/);
+    assert.equal(html.includes('court-guarantee'),!roll);
+    assert.equal(html.includes('李更衣签了字'),!roll);
+    assert.doesNotMatch(html,/签了字。若出事|两宫请|名下押|替她弟弟|家中旧债|细绳|县衙/);
+    assert.match(r('UI.sheetPreviewLedger()'),/旬报 · 模型撰写/);
+    assert.equal(r('facts(A).length+facts(B).length+facts(W).length'),0);
+    r('read();read();refresh()');
+    for(const who of ['A','B','W']){
+      assert.equal(r('facts('+who+').length'),1);
+      assert.equal(r('facts('+who+')[0].text'),text);
+    }
+    assert.equal(r('npcLifeReadyNews().length'),0);
+    assert.ok(r('courtPublicEcho()').includes(text));
+    assert.equal(r('openCourtLead().w'),r('W'));
+  }
+});
+test('稿子不能重判或公开私约，来由和结尾分别回退，模型写出相反分支也不会换动作',()=>{
+  const cases=[
+    {news:'何贵人与唐贵妃两宫请李更衣经手旧织户名簿，何贵人让她担保。'},
+    {news:'唐贵妃要求查验旧织户名簿，何贵人请李更衣担保，许诺给她弟弟谋差。'},
+    {news:'何贵人和唐贵妃想核对旧织户名簿，何贵人请李更衣担保。名簿末页的细绳断了一股。'},
+    {news:'何贵人要请李更衣为旧织户名簿作保，唐贵妃出面，桑贵人代签。'},
+    {news:'何贵人要瞒住出身，唐贵妃请李更衣为她担保，旧织户名簿由她收存。'},
+    {ifSigned:'李更衣拒签，何贵人被打入冷宫。'},
+    {ifSigned:'李更衣签了字，替唐贵妃担保，何贵人日后也得负责。'},
+    {ifSigned:'李更衣签字为何贵人作保，已查实指控，唐贵妃也须解释。'},
+    {ifSigned:'<div>李更衣签字为何贵人作保。</div>'},
+    {news:{why:'绕过报文'},ifSigned:Array(90).fill('签字')},
+  ];
+  for(const extra of cases){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,...'+JSON.stringify(extra)+'})');
+    assert.equal(row.title,'结盟');
+    assert.equal(row.success,true);
+    assert.equal(r('latest().ally'),r('A'));
+    assert.notEqual(row.report,'模型撰写',JSON.stringify(extra));
+    assert.match(row.notice,/李更衣签了字/);
+    assert.doesNotMatch(row.notice,/两宫请|桑贵人|弟弟|唐贵妃担保|冷宫|拒签|唐贵妃请|细绳|已查实|绕过报文|div/);
+  }
+});
+test('无稿、旧档与旧句中所谓的「双方请托」只按经手与作保说明，不补口供或重复结算',()=>{
+  const r=game();r(registerPlan);
+  r('draft({...proposal,news:null,ifSigned:null,ifRefused:null})');
+  const fresh=r('broadcast().text');
+  assert.match(fresh,/何贵人不想让人知道自己的出身。唐贵妃若想查个明白.*旧织户名簿.*李更衣.*担保.*李更衣也得出面解释/);
+  assert.match(fresh,/何贵人请李更衣担保自己所报的家世属实/);
+  assert.doesNotMatch(fresh,/两宫请|名下押|作证|自己的织户出身/);
+  const tie=r('courtTie(A,W)');
+  r(`const t=latest().trail[0];
+    delete t.breakAt;delete t.report;
+    t.impact='李更衣在何贵人名下押了自己的名字。若出事，两人都得回话。';
+    t.fact='这是原有行动。'+t.impact;
+    t.notice=broadcast().text=state.chronicle.at(-1).text='何贵人与唐贵妃争的是「'+proposal.stake+'」。两宫请李更衣经手旧织户名簿。'+t.impact;
+    refresh();refresh();`);
+  assert.equal(r('broadcast().text'),fresh);
+  assert.equal(r('state.chronicle.at(-1).text'),fresh);
+  assert.doesNotMatch(r('UI.sheetPreviewLedger()'),/两宫请|名下押/);
+  assert.equal(r('facts().length'),0);
+  assert.equal(r('latest().trail.length'),1);
+  assert.equal(r('courtTie(A,W)'),tie);
+  r('read();refresh()');
+  assert.equal(r('facts()[0].text'),fresh);
+});
+test('拒绝作保时，物件上的旁观描述不能暗示已经签字，未选的回音也不能混入对白或其他补丁',()=>{
+  const r=game();r(registerPlan);
+  const row=r(`prepare();courtPlanRequest('旬首');
+    const plan={...proposal,seen:'旧织户名簿上何贵人与李更衣的署名已经并列'};
+    const posted=parsePayload(JSON.stringify({narrative:proposal.ifSigned+'有人叩门。',scene:{
+      who:'宫女',parts:[{type:'say',who:'宫女',text:proposal.news.split('。')[0]}]},
+      statePatch:{courtPlan:plan,log:proposal.ifRefused}}));
+    state.npcLife.deliberation.roll=99;npcLifeStage([],posted._courtPlan);npcLifeResolve();latest().trail[0];`);
+  assert.doesNotMatch(r('JSON.stringify(posted)'),/名簿|签了字|担保|家世/);
+  assert.equal(r('posted.narrative'),'有人叩门。');
+  assert.doesNotMatch(row.notice,/并列|签了字/);
+  assert.equal(row.seen,'');
+  assert.equal(row.notice,r('proposal.news+proposal.ifRefused'));
+});
+test('没有新请求只用原有旬首或近况撰写调查公报，草稿不会预写入卷，确认为同案才更新',()=>{
+  const r=game();
+  r('state.npcs[W].faction="";live();step();prepare()');
+  assert.equal(r('latest().trail.at(-1).title'),'过问');
+  const original=r('latest().trail.at(-1).notice');
+  const prompt=r(`const oldBudget=state.npcLife.lastCourtSolo;const before=npcLifeReadyNews().at(-1);
+     const noTask=courtPlanRequest('短笺');courtPlanRequest('近况')`);
+  assert.equal(r('noTask'),'');
+  assert.equal(r('state.npcLife.lastCourtSolo'),r('oldBudget'));
+  assert.match(prompt,/同写本旬新鲜事.*courtPlan/);
+  assert.ok(prompt.includes(original));
+  assert.doesNotMatch(prompt,/针孔|逃军|宴仪协理|想挽回|旧部之力|同系，怕牵连/);
+  assert.equal(r('courtPlanRequest("旬首")'),'');
+  r(`const report=npcLifeName(B)+'猝逝，皇帝亲自过问，命人封存医案和赤缎保结。桑嫔经手过这份保结，也被传去问话。';
+    const v=parsePrivateLife(JSON.stringify({statePatch:{courtPlan:{news:report}}}));
+    npcLifeStage([],v.courtPlan);`);
+  assert.equal(r('before.text'),original);
+  r('refresh();npcLifeResolve();npcLifeResolve()');
+  assert.equal(r('latest().trail.at(-1).notice'),r('report'));
+  assert.equal(r('latest().trail.at(-1).report'),'模型撰写');
+  assert.equal(r('latest().trail.at(-1).fact'),original);
+  assert.equal(r('state.chronicle.filter(x=>x.text===report).length'),1);
+  assert.equal(r('state.chronicle.filter(x=>x.text===before.text).length'),0);
+  assert.equal(r('npcLifeReadyNews().at(-1).text'),r('report'));
+  assert.equal(r('!!latest().trail.at(-1).heard'),false);
+  assert.equal(r('state.npcLife.newsDraft'),undefined);
+  r('read();read()');
+  assert.equal(r('facts().filter(x=>x.text===report).length'),1);
+});
+test('推测死因、编造供词、偷看经手人的留痕、切换到另一案，都不能改公报',()=>{
+  for(const extra of ['死因已查明。','祁妃害死了葛贵人。','赤缎背面有两道针孔。','桑嫔已经指认凶手。','她被打入冷宫。','皇帝下旨让人立刻行刑。','']){
+    const r=game();r('state.npcs[W].faction="";live();step();prepare();courtPlanRequest("旬首")');
+    const original=r('latest().trail.at(-1).notice');
+    const text='皇帝过问'+r('npcLifeName(B)')+'的死讯，医案与赤缎保结已经封存。桑嫔被叫去问话。'+extra;
+    r('npcLifeStage([],{news:'+JSON.stringify(text)+'});'+(!extra?'state.npcLife.newsDraft.current="other";':'')+'npcLifeResolve()');
+    assert.equal(r('latest().trail.at(-1).notice'),original,text);
+    assert.equal(r('npcLifeReadyNews().at(-1).text'),original);
+    assert.equal(r('latest().inquest.step'),1);
+  }
+});
+test('行动写反，经手人替对手签字不会被当成与出手人结盟',()=>{
+  const r=game();r(registerPlan);
+  const row=r('draft({...proposal,act:"请李更衣与唐贵妃联名担保"},40)');
+  assert.equal(row.source,'局势');
+  assert.match(row.fallback,/经手人/);
+  assert.doesNotMatch(row.notice,/与唐贵妃联名/);
+});
+test('收件不等于联名，签名不等于定罪。两人联手、虚构答复、反向请托和出价不能抢进来由',()=>{
+  for(const phrase of ['何贵人与唐贵妃请李更衣签字','何贵人与李更衣联手拒交副本','唐贵妃托人请李更衣担保','李更衣不肯签字','李更衣未允','李更衣替何贵人作保','李更衣当场签字','李更衣拒签','何贵人家中旧债尚未还清']){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,news:proposal.news+'+JSON.stringify(phrase)+'},99)');
+    assert.equal(row.success,false);
+    assert.equal(row.report,'模型写答复',phrase);
+    assert.ok(!row.notice.includes(phrase));
+    assert.ok(row.notice.endsWith(r('proposal.ifRefused')));
+    assert.ok(!r('latest().ally'));
+  }
+  for(const act of ['请李更衣签署名簿封存之约','请李更衣签字保密，锁好名簿','请李更衣代为封存旧织户名簿副本，不许外传','请李更衣替自己作伪证','请李更衣替唐贵妃作保']){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,act:'+JSON.stringify(act)+',news:"唐贵妃要查旧织户名簿，何贵人想借李更衣的保状保住兄长的功名。"})');
+    assert.equal(row.source,'局势');
+    assert.equal(row.report,'据实简述');
+    assert.doesNotMatch(row.notice,/功名|封存旧织户|作伪证|县衙/);
+  }
+});
+test('涉及故意设局时只播明面上的争执。未出示的证据、经手人私话和后手留在暗账',()=>{
+  const r=game();
+  const row=r(`const news='祁妃要凭赤缎保结重新核对北军遗孤的名册。葛贵人不愿让刚进学的孩子再受盘问。';
+    step({...base,news},false)`);
+  assert.equal(row.report,'模型写来由');
+  assert.ok(row.notice.startsWith(r('news')));
+  assert.match(row.notice,/赤缎保结由桑嫔经手。兵部递回赤缎保结.*葛贵人的说法/);
+  assert.doesNotMatch(row.notice,/宴仪协理|逃军|针孔|撤名|逼她|设局/);
+  assert.equal(r('facts().length'),0);
+  r('read();refresh()');
+  assert.equal(r('facts()[0].text'),row.notice);
+  assert.ok(r('ask()'));
+  const copy=game();
+  const other=copy('step({...base,news:"祁妃要查赤缎保结，葛贵人想护着北军遗孤。赤缎背面有两道针孔。"})');
+  assert.doesNotMatch(other.notice,/针孔/);
+  assert.deepEqual(Array.from(copy('latest().edge')),Array.from(r('latest().edge')));
+  assert.equal(copy('latest().traces[0].sign'),r('latest().traces[0].sign'));
+});
+test('主动留底后同一次行事里带回的新稿隔旬才登，不会漏掉玩家留的副本',()=>{
+  const r=game();
+  r(`step(base);
+    const move=planCourtMove('把赤缎保结封好，别让人动了手脚');
+    const draft=courtReplyDraft(move);
+    const news='葛贵人想查清赤缎保结怎么会和名册对不上，便要求核对原件。';
+    const p=courtActionPayload(JSON.stringify({narrative:'值房当面贴好封条。'+news,statePatch:{courtPlan:{...answer,news}}}),move);
+    commitCourtMove(move);keepCourtReply(draft,p._courtPlan);`);
+  assert.equal(r('p.narrative'),'值房当面贴好封条。');
+  assert.ok(!r('JSON.stringify([facts(),state.chronicle,UI.sheetPreviewLedger()]).includes(news)'));
+  r('refresh();prepare()');
+  assert.equal(r('courtPlanRequest("旬首")'),'');
+  r('npcLifeStage(null);npcLifeResolve()');
+  const row=r('latest().trail.at(-1)');
+  assert.equal(row.channel,'应变');
+  assert.equal(row.report,'模型写来由');
+  const updated=r('news.replace(B,npcLifeName(B))');
+  assert.notEqual(updated,r('news'));
+  assert.ok(row.notice.startsWith(updated));
+  assert.match(row.notice,/你封存的副本/);
+  assert.equal(r('JSON.stringify(facts())').includes(updated),false);
+  r('read()');
+  assert.ok(r('JSON.stringify(facts())').includes(updated));
+});
+test('失势和冷宫只改写查验过程，受处分人、所为、处罚和存疑死因原样附后',()=>{
+  for(const death of [false,true]){
+    const r=game();
+    r((death?'state.npcs[W].faction="";live();step();step();step();step();':'step(base);step(answer);step(appeal);')+
+      'prepare();const current=latest().trail.at(-1),locked=current.notice.slice(current.breakAt),original=current.notice,task=courtPlanRequest("近况")');
+    assert.equal(r('current.title'),death?'冷宫':'失势');
+    assert.match(r('task'),/游戏会另附处置/);
+    assert.ok(!r('task.includes(locked)'));
+    const news=death?'桑嫔先前交出的记档与她的署名证词相合。复验赤缎保结时，赤缎背面有两道针孔。':
+      '桑嫔当面指认，交出了当日的收件记录。核对赤缎保结时，赤缎背面有两道针孔。';
+    r('const news='+JSON.stringify(news));
+    for(const extra of ['祁妃奉旨迁入冷宫。','桑嫔因此领了赏，已被封妃。','死因已查明。','两份证据对不上。']){
+      assert.equal(r('courtSettledText(latest(),current,news+'+JSON.stringify(extra)+')'),'',extra);
+    }
+    r('npcLifeStage([],{news});npcLifeResolve()');
+    assert.equal(r('current.report'),'模型写查验经过');
+    assert.equal(r('current.breakAt'),news.length);
+    assert.equal(r('current.notice'),news+r('locked'));
+    assert.match(r('locked'),death?/祁妃曾.*逼葛.*奉旨迁入冷宫.*死因仍未查明/:/祁妃曾.*葛.*被撤牌三旬/);
+    assert.equal(r('npcLifeReadyNews().at(-1).text'),r('current.notice'));
+    assert.equal(r('state.chronicle.filter(e=>e.text===current.notice).length'),1);
+    assert.equal(r('latest().guilty'),r('A'));
+    r('read();refresh()');
+    assert.equal(r('facts(A).filter(x=>x.text===current.notice).length'),1);
+  }
+});
+test('御前是物名里的两个字。实际递给对手求她联名，仍要过旬再答，不提前宣布御前受理',()=>{
+  for(const label of ['争取','结盟']){
+    const r=game();r(offer);
+    const row=r(`step({...invitation,move:'${label}',item:'御前奏折草稿',act:'亲递御前奏折草稿，请祁妃联名保举旧部遗孤入学',
+      news:'葛贵人想保住旧部遗孤的学籍，祁妃却不肯独自担责。葛贵人请祁妃在御前奏折草稿上联名。',
+      ifSigned:'桑嫔签字替葛贵人担保，若有不实也得负责。'})`);
+    assert.equal(row.title,'试探');
+    assert.equal(row.source,'谋划');
+    assert.equal(row.report,'模型写来由');
+    assert.match(row.notice,/保住旧部遗孤的学籍.*收下了呈词.*下旬才肯给准话/);
+    assert.doesNotMatch(row.notice,/先陈情|桑嫔签字|已经联名/);
+    assert.ok(!r('latest().ally||latest().firstSpeaker'));
+  }
+});
+test('答复点名由签字人负责。半句拒签不添新线索，涉及假署名的传闻不能从隔旬拜访问出来',()=>{
+  const r=game();r(registerPlan);
+  const row=r('draft({...proposal,ifSigned:"李更衣签字为何贵人担保。若名簿与何贵人的话不符，她也得出面解释。"})');
+  assert.match(row.notice,/若名簿与何贵人的话不符，李更衣也得出面解释。/);
+  const f=game();f(registerPlan);
+  const denied=f('draft({...proposal,ifRefused:"李更衣怕受牵连，拒绝签字，封面却留下一道笔痕。",sign:"李更衣在名簿末尾亲自署名"},99)');
+  assert.match(denied.notice,/李更衣怕受牵连，拒绝签字。唐贵妃/);
+  assert.doesNotMatch(denied.notice,/笔痕|署名/);
+  const h=game();h(registerPlan);
+  const withClaim=h('draft({...proposal,news:"唐贵妃说必须查清何贵人的出身，何贵人不肯交出旧织户名簿。",ifRefused:"李更衣怕牵连母家，拒绝签字并称名簿已存旧档。"},99)');
+  assert.match(withClaim.notice,/必须查清.*李更衣怕牵连母家，拒绝签字。唐贵妃/);
+  assert.doesNotMatch(withClaim.notice,/已存旧档/);
+  assert.equal(denied.tip,undefined);
+  f('read();refresh()');
+  assert.ok(!f('courtPrivateCue(W,"旧织户名簿后来怎么样了？")'));
+  for(const text of ['李更衣签字替何贵人担保。若有差错，何贵人也得解释。','李更衣签字替何贵人担保。若有差错，唐贵妃也得负责。']){
+    const g=game();g(registerPlan);
+    assert.match(g('draft({...proposal,ifSigned:'+JSON.stringify(text)+'})').notice,/李更衣也得出面解释/);
+  }
+});
+test('公报和档案必须对上死者、被问话的人与调查进度，不能互换身份或捏造查案的官署',()=>{
+  const r=game();r('state.npcs[W].faction="";live();step();prepare()');
+  const dead=r('npcLifeName(B)');
+  for(const text of [
+    '皇帝过问桑嫔的死讯，命人封存医案和赤缎保结。'+dead+'也被传去问话。',
+    '皇帝过问'+dead+'的死讯，命宫册司封存医案和赤缎保结。桑嫔被传问话。',
+    '皇帝没有过问'+dead+'的死讯，医案和赤缎保结已封存。桑嫔被传问话。',
+    '皇帝过问'+dead+'的死讯，命人封存医案和赤缎保结。桑嫔未被传去问话。',
+    '皇帝过问'+dead+'的死讯，命人封存医案和赤缎保结。桑嫔被传问话，当天已经定罪。'
+  ])assert.equal(r('courtSettledText(latest(),latest().trail.at(-1),'+JSON.stringify(text)+')'),'',text);
+});
+test('联名邀请不能提前答应或拒绝，模型的题目和播报也不得夹带批复',()=>{
+  for(const phrase of ['祁妃不肯，怕受牵连','祁妃不肯签字','祁妃一口答应','祁妃拒收','祁妃说皇后批过这份呈词']){
+    const r=game();r(offer);
+    const row=r('step({...invitation,news:"葛贵人要用赤缎保结保举旧部遗孤入学，'+phrase+'。"},false)');
+    assert.equal(row.title,'试探');
+    assert.equal(row.report,'据实简述',phrase);
+    assert.equal(row.success,true);
+    assert.match(row.notice,/收下了呈词.*下旬才肯给准话/);
+    assert.ok(!row.notice.includes(phrase));
+    assert.match(r('read();openCourtLead().example'),/给祁妃递话.*先别签/);
+  }
+  for(const stake of ['何贵人想保住门第，李更衣已经签字','唐贵妃要求查旧织户，皇后已批准','何贵人和唐贵妃已经联手保住名簿']){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,stake:'+JSON.stringify(stake)+'})');
+    assert.notEqual(r('latest().stake'),stake);
+    assert.ok(!row.notice.includes(stake));
+    assert.equal(row.source,'局势');
+  }
+});
+test('旬报里举的例子读完确实能做，困在冷宫时不再教人外出留底',()=>{
+  const r=game();r(registerPlan);
+  const row=r('draft()');
+  const html=r('UI.courtNewsLine(broadcast(),latest())');
+  const example=html.match(/data-court-example="([^"]+)"/)?.[1];
+  assert.match(example,/旧织户名簿封存，留一份副本/);
+  assert.ok(!row.heard);
+  assert.equal(r('facts().length'),0);
+  r('state.npcLife.downfall={cold:true}');
+  assert.doesNotMatch(r('UI.courtNewsLine(broadcast(),latest())'),/data-court-example|行事 · 可留底/);
+  r('delete state.npcLife.downfall;read()');
+  assert.equal(r('planCourtMove('+JSON.stringify(example)+').key'),'protect');
+});
+
+test('追查时调来的出入记录不能改成证词有出入，也不能撤销已留的署名',()=>{
+  const r=game();
+  r('state.npcs[W].faction="";live();step();step();step();prepare()');
+  const dead=r('npcLifeName(B)');
+  const progress='皇帝调来了'+dead+'病发当日的出入记录。桑嫔终于肯签字作证。';
+  const rewrite=text=>r('courtSettledText(latest(),latest().trail.at(-1),'+JSON.stringify(text)+')');
+  assert.equal(r('latest().inquest.signed'),r('W'));
+  assert.doesNotMatch(r('courtPlanRequest("近况")'),/赤缎保结/);
+  assert.equal(rewrite(progress),progress);
+  assert.equal(rewrite('复验赤缎保结后，'+progress),'');
+  assert.equal(rewrite(progress.replace('出入记录','供词，发现有出入')),'');
+  assert.equal(rewrite(progress.replace('终于肯','拒绝')),'');
+});
+test('愿意帮腔也能影响局面，但不会替经手人签字。读档、案卷、作证顾虑、当众裁断都用同一说法',()=>{
+  for(const roll of [0,99]){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,act:"请李更衣替自己说话，私下许她同掌藏书楼"},'+roll+')');
+    assert.equal(row.source,'谋划');
+    assert.equal(row.spokenSupport,true);
+    assert.doesNotMatch(row.notice,/同掌|藏书楼|出面解释|签了字|请她替自己担保/);
+    assert.equal(r('!!latest().ally'),!roll);
+    const html=r('UI.courtNewsLine(broadcast(),latest())');
+    assert.doesNotMatch(html,/court-guarantee/);
+    assert.equal(html.includes('court-support'),!roll);
+    if(roll){assert.match(row.notice,/没肯替何贵人说话/);continue}
+    assert.match(row.notice,/李更衣当众替何贵人说了话，却没有签字担保/);
+    r('read();refresh()');
+    assert.ok(r('latest().spokenSupport'));
+    assert.equal(r('facts(W)[0].text'),row.notice);
+    assert.match(r('latest().next'),/替何贵人说话/);
+    assert.match(r('courtWitnessChoice(latest(),{by:A,target:B,holder:W}).why'),/说过话/);
+    assert.doesNotMatch(r('UI.sheetPreviewLedger()'),/李更衣为.{0,8}作保|押了名/);
+    r('settleCourtPlan(latest())');
+    assert.match(r('latest().trail.at(-1).notice'),/李更衣替何贵人说了话/);
+    assert.doesNotMatch(r('latest().trail.at(-1).notice'),/作保|签字/);
+  }
+});
+
+test('查家世只公布双方诉求。不能替本人认底、杜撰名簿内容，结案时也不把旧案由当成核实结果',()=>{
+  for(const sentence of ['何贵人说“我母家本是织户”。','旧织户名簿上无何家记录。','李更衣签字为证，证明她母家非织户。']){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,news:proposal.news+'+JSON.stringify(sentence)+'})');
+    assert.equal(row.report,'模型写答复');
+    assert.match(row.notice,/核对李更衣经手的旧织户名簿.*李更衣签了字/);
+    assert.doesNotMatch(row.notice,/织户出身|非织户|本是织户|无何家记录|签字为证/);
+    assert.match(r('latest().stake'),/织户出身/);
+    r('read();settleCourtPlan(latest());read();refresh()');
+    assert.doesNotMatch(r('JSON.stringify(facts(W))'),/织户出身|非织户|本是织户|无何家记录/);
+  }
+});
+
+test('联名文书虽提到御前，实际相求和已经送到御前仍由收件人区分',()=>{
+  for(const delivered of [false,true]){
+    const r=game();r(offer);
+    const line=delivered?'将赤缎保结递至御前，请先听她陈情':'亲递御前文书，求祁妃联名担保旧部遗孤入学';
+    const row=r('step({...invitation,move:"争取",act:'+JSON.stringify(line)+'},false)');
+    assert.equal(row.title,delivered?'争取':'试探');
+    assert.equal(!!r('latest().firstSpeaker'),delivered);
+    assert.match(row.notice,delivered?/先陈情/:/下旬才肯给准话/);
+  }
+});
+
+test('经手人不能自己威胁自己，也不能凭一次索要原件编出作保的帖子',()=>{
+  const r=game();r(registerPlan);
+  const bad=r('draft({...proposal,move:"要挟",act:"李更衣当众写信，逼李更衣交出旧织户名簿副本"})');
+  assert.match(bad.fallback,/出手人不符/);
+  assert.doesNotMatch(bad.fact,/逼李更衣交出/);
+  for(const roll of [0,99]){
+    const g=game();g(registerPlan);
+    const good=g('draft({...proposal,move:"要挟",act:"写信逼李更衣交出旧织户名簿副本",news:"何贵人想拿回旧织户名簿，唐贵妃要求留着核对。"},'+roll+')');
+    assert.equal(good.title,'要挟');
+    assert.equal(good.source,'谋划');
+    assert.doesNotMatch(good.notice,/担保|作保|签字|写信逼/);
+    assert.match(good.notice,roll?/收件记录交给了唐贵妃.*复验/:/李更衣不肯再替唐贵妃说明.*来历/);
+  }
+});
+
+test('请她共署仍是邀约，未获答复不能登出已经会签的备稿',()=>{
+  const r=game();r(offer);
+  const row=r('step({...invitation,act:"将赤缎保结递至祁妃案前，轻声请她共署",seen:"赤缎保结上两人已经共署",news:"葛贵人想请祁妃用赤缎保结替遗孤担保，双方已经会签。"},false)');
+  assert.equal(row.source,'谋划');
+  assert.equal(row.title,'试探');
+  assert.doesNotMatch(row.notice,/已.*[共会][署签]/);
+  assert.match(row.notice,/下旬才肯给准话/);
+});
+
+test('来由已交代亲手把联名文书送给谁，答复只接收退结果，不像又送了第二份',()=>{
+  for(const roll of [0,99]){
+    const r=game();r(offer);
+    const news='葛贵人把赤缎保结送给祁妃，请她联名保举旧部遗孤入学。';
+    const row=r('prepare();state.npcLife.deliberation.roll='+roll+';staged({...invitation,news:'+JSON.stringify(news)+'});latest().trail[0]');
+    assert.ok(row.notice.startsWith(news));
+    assert.doesNotMatch(row.notice,/把联名的呈词递给/);
+    assert.match(row.notice,roll?/退了回来/:/收下了呈词.*下旬才肯给准话/);
+    assert.match(row.impact,/把联名的呈词递给/);
+  }
+});
+
+test('公开题目里已经点名谁在求援，缺稿时不会让她也去争着给自己说情',()=>{
+  const r=game();
+  const row=r('step({...base,stake:"谁能在御前替葛贵人说情",news:"祁妃伪造了赤缎保结，想要栽赃葛贵人。"},false)');
+  assert.match(row.notice,/葛贵人想找人在御前替自己说情。祁妃却想拦下这件事/);
+  assert.doesNotMatch(row.notice,/争下这个机会|伪造|栽赃/);
 });

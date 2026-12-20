@@ -255,6 +255,7 @@ async function run(save){
     await tap('#sheet .sheet-close');await tap('#placeActs button:last-child');await tap('#mapview .map-back');
     await page.evaluate(v=>localStorage.setItem('sgd_slot_1',v),baseline);
     await tap('#globalbar .gb-settings');await dismiss();
+    await tap('.sheet-snav button:text-is("存档")');await dismiss();
     await tap('button[onclick*="loadSlot"][onclick*="slot_1"]');
     await page.waitForTimeout(800);
     await power();await silent();

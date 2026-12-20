@@ -3407,7 +3407,7 @@ const Game={
     const epoch=runEpoch;
     const messages=[
       {role:'system',content:prompt?'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进。只交本旬的事，不写主控戏。'+
-        (plan?'另将本旬六宫谋划放入同一个 statePatch。':''):COURT_PLAN_SYSTEM},
+        (plan?'另将所需的 courtPlan 放入同一个 statePatch。':''):COURT_PLAN_SYSTEM},
       {role:'user',content:fmtTime()+prompt+plan}
     ];
     callModel('',{messages,maxTokens:prompt?1100:520,timeoutMs:20000,noRetry:true,privateLife:true,expect:'privateLife'}).then(parsePrivateLife).then(patch=>{

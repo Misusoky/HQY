@@ -389,6 +389,24 @@ function normalizeCourtBook(s,book){
       return true;
     });
   }
+  // 早期稿把「经手」误写成共同委托。只订正排队待看的原句，不改已读记录或重掷结果。
+  for(const entry of book.news||[]){
+    if(!entry.current||entry.beat!==0||!entry.text?.includes('两宫请'))continue;
+    const c=book.currents?.find(c=>c.id===entry.current&&c.kind==='free');
+    const r=c?.trail[0];
+    if(!r?.by||r.report||r.heard!=null||!c.witness||!r.impact||r.notice!==entry.text)continue;
+    const a=npcLifeName(r.by,s),b=npcLifeName(r.against,s),w=npcLifeName(c.witness,s);
+    const start=a+'与'+b+'争的是「'+c.stake+'」。两宫请'+w+'经手'+c.item+'。';
+    if(!entry.text.startsWith(start))continue;
+    const lead=courtPublicOpening(c,r.title,a,b,w);
+    let end=entry.text.slice(start.length);
+    if(r.title==='结盟'&&typeof r.success==='boolean'){
+      const impact=courtBondResult(a,b,w,r.title,r.success);
+      if(r.fact.endsWith(r.impact))r.fact=r.fact.slice(0,-r.impact.length)+impact;
+      r.impact=end=impact;
+    }
+    updateCourtBulletin(s,entry,r,lead+end,'据实简述',lead.length);
+  }
   const d=book.deliberation;
   if(d&&(d.turn!==s.turn||book.resolved===s.turn||!Array.isArray(d.cast)||!Array.isArray(d.pairs)||
     !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;

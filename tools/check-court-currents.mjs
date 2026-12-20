@@ -1,5 +1,5 @@
 import {legacyOpenings} from './legacy-court-fixtures.mjs';
-import {checkCourtPlans} from './court-plans-mobile.mjs';
+import {checkCourtPlans,checkCourtDispatch} from './court-plans-mobile.mjs';
 // 本地手机回归。内测域名和模型请求均由本地拦截。传 --saves DIR 可导出两份合成的验收档。
 import assert from 'node:assert/strict';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -10,7 +10,8 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const firstVisit=!!process.env.COURT_FRESH;
-const plans=process.argv.includes('--plans');
+const dispatch=process.argv.includes('--dispatch');
+const plans=dispatch||process.argv.includes('--plans');
 const out=process.argv.includes('--saves')&&process.argv[process.argv.indexOf('--saves')+1];
 if(out)mkdirSync(out,{recursive:true});
 const host='https://dev.hongqiangyin-preview.pages.dev';
@@ -21,8 +22,11 @@ const page=await browser.newPage({viewport:process.env.COURT_NARROW?{width:320,h
 page.setDefaultTimeout(6500);
 page.on('pageerror',e=>errors.push(e.message));
 page.on('dialog',d=>d.accept());
+let inkAvailable=false;
 await page.route('**/*',route=>{
   const url=new URL(route.request().url());
+  if(dispatch&&url.origin===host&&url.pathname==='/api/trial/status')return route.fulfill({json:{
+    available:inkAvailable,eligible:true,active:false,enabledInkTypes:inkAvailable?['hui','songyan']:[]}});
   if(url.origin==='https://model.invalid'){
     requests.push(route.request().postDataJSON().messages.map(m=>m.content).join('\n'));
     const answer=replies.shift();
@@ -73,6 +77,7 @@ async function tour(name,expected,replay=false){
           card.top>=0&&card.bottom<=innerHeight+1&&!!target&&!target.closest('.panel-guide')};
     });
     assert.equal(info.title,title,name+JSON.stringify(info));
+    if(name==='名簿'&&title.startsWith('谁想做'))assert.match(info.copy,/宫务.*行事.*旧织户名簿.*留一份副本/);
     if(name==='追问'||name==='行事')assert.doesNotMatch(info.copy,/点心/);
     if(name==='追问'&&title==='问的是这一桩吗？'){
       assert.match(info.copy,/保结/);assert.doesNotMatch(info.copy,/针眼|手脚/);
@@ -222,6 +227,14 @@ try{
   await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
     if(!fresh||!['六宫','chatview','宫务','宫务/行事','NPC详情'].includes(key))localStorage.setItem('hqy.guide.'+key,'1')},firstVisit);
   await page.evaluate(()=>UI.openSheet('设置'));
+  if(dispatch){
+    await tour('笔墨',['写旬报会多用一次吗？']);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.设置/选墨')),null);
+    inkAvailable=true;
+    await click('#sheet button:text-is("刷新次数")');
+    await tour('选墨',['这次用哪种墨？']);
+    assert.equal(await page.evaluate(()=>Trial.active()),false);
+  }
   await click('.sheet-snav button:text-is("通用")');
   await tour('设置',['想看六宫背后发生了什么？']);
   await click('button:text-is("查看暗流账")');
@@ -229,7 +242,7 @@ try{
   assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/进展')),null);
   await click('#sheet .sheet-close');
   if(plans){
-    await checkCourtPlans({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize});
+    await (dispatch?checkCourtDispatch:checkCourtPlans)({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize});
   }else{
   await advance(1);
   await advance(2,true);

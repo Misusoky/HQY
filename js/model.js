@@ -1167,7 +1167,7 @@ function separateCourtPlan(p){
   const book=typeof state==='undefined'?null:state?.npcLife;
   // 同一回包里的帝宠、记忆等是另一条写入路径。幕后角色没有到场，不让它给提案提前结算。
   const offstage=new Set();
-  const live=book?.currents?.find(c=>c.kind==='free'&&c.closed==null);
+  const live=book?.currents?.find(c=>c.kind==='free'&&(c.closed==null||c.id===book.newsDraft?.current));
   const address=id=>{
     if(!id||typeof id!=='string')return;
     const name=typeof state!=='undefined'&&state?.npcs?.[id];
@@ -1185,10 +1185,13 @@ function separateCourtPlan(p){
   const key=t=>String(t??'').replace(/[^\p{L}\p{N}]/gu,'');
   for(const r of proposals.slice(0,4)){
     if(!r||typeof r!=='object')continue;
-    for(const k of ['why','act','next','sign','seen','stake','item']){
+    for(const k of ['why','act','next','sign','seen','stake','item','news','ifSigned','ifRefused']){
       if(typeof r[k]!=='string'||known.has(r.item)&&['item','stake'].includes(k))continue;
       const s=key(r[k]);
       if(s.length>=(k==='item'?2:5))words.push(s);
+      if(['news','ifSigned','ifRefused'].includes(k)){
+        for(const line of r[k].split(/[。！？!?\n]/))if(key(line).length>=5)words.push(key(line));
+      }
     }
   }
   if(offstage.size){

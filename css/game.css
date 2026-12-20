@@ -1161,6 +1161,8 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .court-tidings span,.court-before,.court-route,.court-thread,.court-step-source{font-size:13px;line-height:1.6}
 .court-tidings span,.court-before{color:var(--ink-soft)}
 .court-before{margin-bottom:5px}
+.court-reply{margin-top:.35em}
+.court-news-source{display:block;margin-top:.55em;color:var(--indigo);font-size:13px;line-height:1.6}
 .court-route{margin-top:6px;color:var(--indigo)}
 .court-thread{display:inline-block;margin-left:6px}
 .court-stakes{font-size:14px;line-height:1.65;margin:10px 0 12px}
