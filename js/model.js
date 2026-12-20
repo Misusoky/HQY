@@ -1325,17 +1325,48 @@ function separateCourtPlan(p){
     }
   }
 }
+// 有的模型填完一栏又原样抄了一遍空格子。JSON.parse 会把刚写完的句子吃掉。
+// 只去掉紧跟同名实值的空串。其余完整字符串逐个跳过，不能把对白里的引号当成字段，
+// 也不替谋划、结算等其他字段挑选版本。还原的句子照常核对当事人、实作和已知事实。
+function journalOmitBlankCopies(raw){
+  if(typeof raw!=='string'||!/"(?:私心|经过|回话)"\s*:\s*"\s*"/.test(raw))return raw;
+  return raw.replace(/("(?:私心|经过|回话)")(\s*:\s*"(?:[^"\\]|\\.)+")(?:\s*,\s*\1\s*:\s*"\s*")+|"(?:[^"\\]|\\.)*"/g,
+    (whole,label,value)=>label?label+value:whole);
+}
 // 只有无正文的精简请求可兼容省略外壳。只取两类提案，其他字段即使存在也没有结算入口。
 function parsePrivateLife(raw){
-  const {p}=parseModelObject(raw);
+  const journal=typeof npcJournalEnabled==='function'&&npcJournalEnabled();
+  const {p}=parseModelObject(journal?journalOmitBlankCopies(raw):raw);
   const patch=p.statePatch||p;
   const plan=patch.courtPlan||p.courtPlan||((patch.who&&patch.target||patch.pair)&&patch.move?patch:null);
   // 合写偶尔把整张名册放在 statePatch 旁边。只认一张，不合并两处，也不接受多出来的数值改动。
-  const life=patch.npcLife??(typeof npcJournalEnabled==='function'&&npcJournalEnabled()?p.npcLife:undefined);
+  const life=patch.npcLife??(journal?p.npcLife:undefined);
   const scoped={statePatch:{courtPlan:plan,npcLife:life}};
   separateCourtPlan(scoped);
-  const known=guardExitedStory(scoped,typeof state==='undefined'?null:state);
-  return {npcLife:known.statePatch?.npcLife,courtPlan:plan};
+  const s=typeof state==='undefined'?null:state;
+  const rows=scoped.statePatch?.npcLife,omitted=new Map();
+  if(journal&&life&&typeof life==='object'&&!Array.isArray(life)){
+    // 经手人不能在近况里透露未决提案，私话也不能让故人重新出场。两栏分开查，
+    // 并把退稿原因留给用量统计，不能一概说模型没写。
+    const exits=storyExitAliases(s);
+    for(const name of Object.keys(life)){
+      const row=rows?.[name];
+      if(!Object.hasOwn(rows||{},name)||row!==life[name]&&typeof row?.回话==='string'&&Object.keys(row).length===1)
+        omitted.set(name,'与待判的行动重合');
+      if(!row||!exits.size||typeof row.回话!=='string')continue;
+      const {回话,...rest}=row;
+      if(storyExitText(回话,exits))rows[name]=rest;
+      else if(storyExitText(JSON.stringify(rest),exits)){
+        rows[name]={回话};
+        omitted.set(name,'与在场人物或事实不符');
+      }
+    }
+  }
+  const table=guardExitedStory(scoped,s).statePatch?.npcLife;
+  if(journal&&rows&&rows!==table&&typeof rows==='object'&&!Array.isArray(rows)){
+    for(const name of Object.keys(rows))if(!Object.hasOwn(table||{},name))omitted.set(name,'与在场人物或事实不符');
+  }
+  return {npcLife:table,courtPlan:plan,...(omitted.size?{omitted}:{})};
 }
 function parsePayload(raw){
   const {p,fail}=parseModelObject(raw);

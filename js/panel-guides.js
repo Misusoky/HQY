@@ -278,7 +278,7 @@ const PanelGuides=(()=>{
       分量:tip('.journal-counsel>summary','这句话有多少分量？','点开看当时的好感、忌惮和实际变化。她后来捎回的话也会列在这里。劝住一人，另一人仍有自己的打算。去「你的处境」能对照自己说过的话。'),
       选人:tip('.journal-picker','先挑一个人','点名字从六宫里选人，或点两边的箭头换人。选「你的处境」能回看自己哪次失手、付了什么代价。'),
       逐旬:tip('.journal-day .tl-time','从哪一旬读起？','最近的事在最上面。往下翻找前因。标「模型续写」的段落，写的是她那一旬的打算、行动和得失。'),
-      同旬:tip('.journal-jump','她们怎么碰到一起的？','点这段下面的人名，跳到对方的同一旬。再点原来的人名，就能回来。想插手可以去「六宫」拜访，或在「宫务 → 行事」写下行动。'),
+      同旬交情:tip('.journal-jump','她们怎么碰到一起的？','点人名跳到对方的同一旬，再点回来。「交好」「结怨」只标在交情有变化的两人之间。想插手，去「六宫」拜访或在「宫务 → 行事」写下行动。'),
       核对:tip('.journal-more:not(.journal-counsel)>summary','想看得更细？','点开这一行，看看她当时的打算。若有公报、证物或能打听的私话，也会列在对应的旬次下面。「预计」的事还有变数。'),
       缺稿:tip('.journal-usage[open] .journal-gap','怎么少了几个人？','没写完、重复或与事实不符的先留空。「与待判的行动重合」说明这一步还要看结果。递话和证据照常起作用。下回歇下会接着写，不用重试。'),
       续写中:tip('.journal-writing','上旬还没写完','可以先去做别的。写完后这里会显示合写的人数和用量。'),
@@ -572,7 +572,7 @@ const PanelGuides=(()=>{
         sub==='笔墨'&&one('#routeOtherApi')&&one('#trialQuotaText')&&'续写接口'];
       case 'restModal':return [one('.journal-rest')&&'六宫合写'];
       case '查看暗流账':return [one('.journal-picker')&&'选人',one('.journal-writing')&&'续写中',one('.journal-usage>summary')&&'用量',one('.journal-usage[open] .journal-gap')&&'缺稿',
-        one('.journal-day .tl-time')&&'逐旬',one('.journal-jump')&&'同旬',one('.journal-more:not(.journal-counsel)>summary')&&'核对',one('.journal-counsel>summary')&&'分量',
+        one('.journal-day .tl-time')&&'逐旬',one('.journal-jump')&&'同旬交情',one('.journal-more:not(.journal-counsel)>summary')&&'核对',one('.journal-counsel>summary')&&'分量',
         one('.journal-more[open] .court-step-source')&&'谋划',one('.journal-more[open] .court-news-source')&&'旬报来源',
         one('.journal-more[open] .court-trace')&&'留痕',one('.journal-more[open] .court-private')&&'私话',
         one('.journal-more[open] .court-judgment')&&'裁断',one('.court-fall')&&'失手'];

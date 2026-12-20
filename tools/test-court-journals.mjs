@@ -664,7 +664,7 @@ test('省去称谓和修饰语的重述也不能算新一步。真的改口、�
   assert.equal(run("npcJournalRepeats(A,prior,'祁妃转头向葛贵人哭诉求援，葛贵人终于改口，收下了她的家书。')"),false);
   assert.equal(run("npcJournalRepeats(A,prior,'祁妃失望至极，亲手把母亲留下的婚书还给了媒人。')"),false);
 });
-test('谋划用人名对准双方，不能用经手人或出手人自己的名字调包。退回动作也不制造罪证',async()=>{
+test('谋划选中一行仍须按人名对准双方，不能用经手人或出手人自己的名字调包。退回动作也不制造罪证',async()=>{
   const {run,requests}=game();
   run('var job=beginNpcJournal()');
   requests[0].reply(all);
@@ -672,13 +672,14 @@ test('谋划用人名对准双方，不能用经手人或出手人自己的名�
   assert.ok(run("d.pairs.length"));
   const text=requests[1].data.messages.at(-1).content;
   const prompt=JSON.parse(text.split('\n').at(-1)).statePatch;
-  assert.match(text,/前情，已经结束.*此刻的处境.*六宫谋划.*who.*target/s);
+  assert.match(text,/前情，已经结束.*此刻的处境.*六宫谋划.*pair选一行.*第一人出招.*出手人全称.*物件名/s);
   assert.equal(text.split(pair.经过).length,2);
-  assert.equal(prompt.courtPlan.who,'');
-  assert.equal(prompt.courtPlan.target,'');
-  assert.equal(prompt.courtPlan.pair,undefined);
+  assert.equal(prompt.courtPlan.pair,'');
+  assert.equal(prompt.courtPlan.move,'');
+  assert.equal(prompt.courtPlan.who,undefined);
+  assert.equal(prompt.courtPlan.target,undefined);
   assert.match(run("courtPlanPrompt({...d,pairs:[{a:A,b:B,w:W,moves:['结盟','设局']}]},null,false,true)"),
-    /祁妃 → 葛贵人，经手人桑嫔.*结盟找桑嫔、设局/);
+    /1[.] 祁妃对葛贵人，经手人桑嫔.*可选 结盟、设局/);
   run('const battle={...'+JSON.stringify(plan)+',who:A,target:B};delete battle.pair;const list={pairs:[{a:A,b:B,w:W,moves:["设局"]}]}');
   const prep=t=>'checkCourtPlan({...battle,act:'+JSON.stringify(t)+'},list,null)';
   assert.equal(run(prep('祁妃仿对手笔迹，在赤缎保结上写入逃将的名字。')+'.reject'),undefined);
@@ -712,6 +713,29 @@ test('合写名册放在提案外层也要逐人验收。内外两张名册不�
   assert.equal(run('state.protagonist.attributes.忌惮'),22);
   raw.statePatch.npcLife={葛贵人:{私心:pair.葛贵人,经过:pair.经过}};
   assert.equal(run('Object.keys(parsePrivateLife('+JSON.stringify(JSON.stringify(raw))+').npcLife).join()'),'葛贵人');
+});
+test('合写后又抄了一次空栏，保留原句逐条验收。不能改对白、跨人借话、挽回空提案或绕过处分核对',async()=>{
+  const {run,requests,settled}=game({ink:true});
+  const say='她答「这两个字是 "经过":"来信","经过":""。」';
+  const raw='{"statePatch":{"courtPlan":{"act":"抢先递状","act":""},"npcLife":{'+
+    '"桑嫔":{"私心":"'+single.桑嫔+'","私心":" ","经过":"'+single.经过+'","经过":"","经过":""},'+
+    '"葛贵人":{"私心":'+JSON.stringify(say)+',"经过":"葛贵人获封贵妃，皇帝下诏褒奖。","经过":""},'+
+    '"祁妃":{"私心":"家里答应了这门亲事。","经过":""}}}}';
+  const decode='parsePrivateLife('+JSON.stringify(raw)+')';
+  const result=run(decode);
+  assert.equal(result.npcLife.桑嫔.经过,single.经过);
+  assert.equal(result.npcLife.桑嫔.私心,single.桑嫔);
+  assert.equal(result.npcLife.葛贵人.私心,say);
+  assert.equal(result.npcLife.祁妃.经过,'');
+  assert.equal(result.courtPlan.act,'');
+  assert.equal(run('journalOmitBlankCopies(\'{"回话":"前一句","回话":"改后一句"}\')'),'{"回话":"前一句","回话":"改后一句"}');
+  assert.equal(game({hostname:'hongqiangyin.pages.dev'}).run(decode+'.npcLife.桑嫔.经过'),'');
+  run('var job=beginNpcJournal()');
+  requests[0].reply(raw);await run('job.promise');run('advance()');
+  assert.equal(run('state.npcLife.journalStat.count'),1);
+  assert.equal(run('state.npcLife.journals[0].rows[0].text'),single.经过);
+  assert.equal(requests.length,1);
+  assert.equal(settled.length,1);
 });
 test('近况没有写清人物，合格的私话仍在，按一次实际采用结算。私话不替另一人留下记录',async()=>{
   const {run,requests,settled}=game({ink:true});
@@ -793,4 +817,120 @@ test('听闻后退避和暂时搁置不能凑数，真的拒绝、退回东西�
     桑嫔:['她认定不能再护短','桑嫔把兄长的请托书退回去，默默退去。']
   });`);
   assert.deepEqual(json('checked.map(x=>x.who)'),['桑嫔']);
+});
+
+test('交东西不等于栽赃，神色不能拿来作证。实物留图，实物的收件簿仍可誊抄',()=>{
+  const {run}=game();
+  run(`const proposal=${JSON.stringify(plan)},d={pairs:[{a:A,b:B,w:W,moves:['设局']}]};
+    const handoff=checkCourtPlan({...proposal,act:'祁妃把保结塞给桑嫔，请她当众查验。'},d);
+    const trick=checkCourtPlan({...proposal,act:'祁妃将葛贵人的假签押塞给桑嫔，请她送去查验。',sign:'桑嫔指尖微颤，祁妃眼角泛起冷笑。'},d);
+    const fine=checkCourtPlan({...proposal,sign:'封边里藏有一排旧针眼'},d);`);
+  assert.match(run('handoff.reject'),/交接/);
+  assert.equal(run('trick.reject'),undefined);
+  assert.equal(run('trick.sign'),'');
+  assert.equal(run('fine.sign'),'封边里藏有一排旧针眼');
+  assert.equal(run("courtProofCopy({item:'半块染油酥饼'})"),'验样图');
+  assert.equal(run("courtProofCopy({item:'送饼名簿'})"),'副本');
+});
+test('保举可以被当面退回，妃嫔不会直接给旧部授官或发落朝臣',()=>{
+  const {run,json}=game();
+  run(`const allowed=npcJournalRows(npcJournalRequest(3),{
+    祁妃:['她想保举兄长','祁妃递了荐书，兄长即刻获得虚衔。'],
+    葛贵人:['担心旧部连累母亲','葛贵人呈交旧部名单，旧部即刻离京去职。'],
+    桑嫔:['想为兄长谋出路','桑嫔替兄长求职，祁妃当面退回荐书。']
+  });`);
+  assert.deepEqual(json('allowed.map(x=>x.who)'),['桑嫔']);
+});
+test('歇下只带牵挂的题目，过滤同义的泛泛心愿。幕后的细节不能出现在名册或公报里',()=>{
+  const {run}=game();
+  run(`state.secrets=[
+      {who:A,text:'有人动过祁妃的生辰帖，压在药柜下。'},
+      {who:A,text:'祁妃与太医在三更时私下见面。'},
+      {who:A,text:'兄长谋了官职。',used:true}];
+    state.npcs[A].hidden={当前目标:'熬出资历'};
+    state.npcs[A].arc='眼下的心思：护住母家的前程，还没寻着由头';
+    const story=npcJournalRequest(8);
+    const brief=story.people.find(p=>p.id===A).line;`);
+  assert.match(run('brief'),/牵挂 生辰帖、太医.*护住母家的前程/);
+  assert.doesNotMatch(run('story.messages.at(-1).content'),/三更|药柜|有人动过|官职|熬出资历|还没寻着由头/);
+  assert.equal(run('npcLifeReadyNews().length'),0);
+  assert.equal(run('state.secrets.some(x=>x.learned)'),false);
+});
+
+test('过夜删掉前一行，旧行号仍跟原人。另一位经手人、改了主意或多出的裁定不能代原案结算',()=>{
+  const {run}=game();
+  run(`const first={a:B,b:A,w:W,moves:['设局']},second={a:A,b:B,w:W,moves:['设局']};
+    const draft={people:[A,B,W].map(id=>({id,name:npcLifeName(id)})),docket:{turn:2,pairs:[first,second]}};
+    const propose=(pair,extra={})=>{
+      const d=state.npcLife.deliberation={turn:2,pairs:[pair]};
+      const attached=npcJournalPlan(draft,{...${JSON.stringify(plan)},pair:2,...extra});
+      return attached?checkCourtPlan(d.proposal,d):null;
+    };`);
+  assert.equal(run('propose(second).pair.a'),'祁妃');
+  assert.equal(run('propose(second).pair.b'),'葛贵人');
+  assert.equal(run("propose({...second,w:'另一人'})"),null);
+  assert.equal(run("propose(second,{target:W}).reject"),'当事人不合');
+  assert.equal(run('propose(second,{result:"成功"}).reject'),'越权裁定');
+  assert.equal(run('draft.people[0].stale=true;propose(second)'),null);
+});
+test('她先婉拒一人，再向另一人求助。第三人能看见交集，读档后依然只给真正交手的两人记旧怨',async()=>{
+  const {run,requests,json}=game();
+  run('var job=beginNpcJournal()');
+  requests[0].reply({npcLife:{
+    祁妃:{私心:'她得保住妹妹亲自选婿的机会。',经过:'祁妃当面婉拒桑嫔的试探，转身寻葛贵人替妹妹说情。'}
+  }});
+  await run('job.promise');run('advance()');
+  assert.deepEqual(json('[courtTie(A,W),courtTie(W,A),courtTie(A,B),courtTie(B,W)]'),[-8,-8,-11,0]);
+  run('const lines=()=>[A,W,B].map(id=>npcJournalSide(state.npcLife.journals[0].rows[0],id))');
+  assert.deepEqual(json('lines().map(x=>[x.other,x.tie])'),[['桑嫔','结怨'],['祁妃','结怨'],['祁妃',null]]);
+  assert.match(run('pageFor(A)'),/桑嫔 · 结怨/);
+  assert.doesNotMatch(run('pageFor(B)'),/结怨/);
+  const copy=json('state.npcLife.journals');
+  run('normalizeNpcJournals(state,state.npcLife)');
+  assert.deepEqual(json('state.npcLife.journals'),copy);
+  assert.deepEqual(json('[courtTie(A,W),courtTie(A,B)]'),[-8,-11]);
+  run("state.npcLife.journals[0].rows[0].tieWith='退场者';normalizeNpcJournals(state,state.npcLife)");
+  assert.equal(run("lines().some(x=>x.tie)"),false);
+  assert.equal(run("npcJournalRows(npcJournalRequest(23),{祁妃:['护着这份交情','祁妃拒绝告发葛贵人，退回了状纸。']})[0].tie"),undefined);
+});
+test('只看见别人递信不算自己出手。真拦下信件和当面退回则能接着往下写',()=>{
+  const {run,json}=game();
+  run(`const kept=npcJournalRows(npcJournalRequest(89),{
+    祁妃:['她不肯得罪贵人','祁妃在廊下驻足，亲眼看见宫人偷偷传递家书，心中默记未动。'],
+    葛贵人:['不想连累母家','葛贵人见到有人递送密信，一言不发，扯住来人将信退回。'],
+    桑嫔:['想控制尚宫局','桑嫔当众命人把祁妃列入重点考察组，暂停一切活动。']
+  });`);
+  assert.deepEqual(json('kept.map(x=>x.who)'),['葛贵人']);
+});
+test('退场人物不能复活。有效的回话和当事人本人的近况分开审，退稿归明缘由，不计漏写',async()=>{
+  const {run,requests}=game();
+  run("state.world.dowager=null;state.protagonist.attributes.忌惮=2;commitCourtCounsel(planCourtCounsel('你同葛贵人各退一步吧。',A));var job=beginNpcJournal()");
+  requests[0].reply({courtPlan:plan,npcLife:{
+    祁妃:{私心:'不想连累兄长',经过:'祁妃亲自去向太后求情。',回话:'我自有分寸，不必劳烦。'},
+    葛贵人:{私心:'她想保护妹妹',经过:plan.act},
+    桑嫔:{私心:single.桑嫔,经过:single.经过,回话:'太后劝我依你。'}
+  }});
+  await run('job.promise');
+  assert.equal(run('job.patch.npcLife[W].回话'),undefined);
+  assert.equal(run('job.patch.npcLife[A].经过'),undefined);
+  run('advance()');
+  assert.equal(run('state.npcLife.journalStat.count'),1);
+  assert.equal(run('state.npcLife.journalStat.answers'),1);
+  assert.equal(run('state.npcLife.journalStat.reasons["与在场人物或事实不符"]'),1);
+  assert.equal(run('state.npcLife.journalStat.reasons["与待判的行动重合"]'),1);
+  assert.doesNotMatch(run('JSON.stringify(state.npcLife.journals)'),/太后|逃军/);
+});
+test('当面不听劝，合写不能在第三人前替她允诺让路。自己的回绝和对手主动退让分别保留',async()=>{
+  const {run,requests}=game();
+  run("state.protagonist.attributes.忌惮=2;commitCourtCounsel(planCourtCounsel('你与葛贵人各退一步吧。',A));var job=beginNpcJournal()");
+  requests[0].reply({npcLife:{
+    祁妃:{私心:'不愿损害自己的清誉',回话:'我自有分寸，不必你替我做主。',经过:'当众向桑嫔提及葛贵人劳苦却遭冷遇，并直言祁妃愿让路以全大局。'},
+    葛贵人:{私心:'怕耽搁妹妹的亲事',经过:'葛贵人愿意退一步，当面把庚帖交还祁妃。'}
+  }});
+  await run('job.promise');run('advance()');
+  assert.equal(run('state.npcLife.journalStat.count'),1);
+  assert.equal(run('state.npcLife.journalStat.reasons["与当场回应不符"]'),1);
+  assert.equal(run('state.npcLife.journals[0].rows[0].who'),'葛贵人');
+  assert.equal(run('state.npcLife.counsels[0].later'),'我自有分寸，不必你替我做主');
+  assert.equal(run('courtDeclinedTruce(state.npcLife.counsels[0],"祁妃说她不愿退让。")'),false);
 });

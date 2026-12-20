@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,v,w}){
   const {a,b,names}=await page.evaluate(({v,w})=>{
+    localStorage.setItem('hqy.guide.查看暗流账/同旬','1'); // 读过旧版交集说明的存档
     state.emperor.absence={reason:'巡幸在外',since:xunSerial(state.time)};
     state.protagonist.attributes.忌惮=2;
     state.relationships[v].value=15;

@@ -404,7 +404,11 @@ function normalizeNpcJournals(s,book){
         const ids=r.guests.filter(id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&id!==r.who&&id!==r.partner);
         if(ids.length)clean.guests=[...new Set(ids)].slice(0,3);
       }
-      if((clean.partner||clean.guests?.length===1)&&['交好','结怨'].includes(r.tie))clean.tie=r.tie;
+      if(['交好','结怨'].includes(r.tie)){
+        if(!clean.partner&&r.tieWith&&clean.guests?.includes(r.tieWith)){
+          clean.tieWith=r.tieWith;clean.tie=r.tie;
+        }else if(!r.tieWith&&(clean.partner||clean.guests?.length===1))clean.tie=r.tie;
+      }
       rows.push(clean);
       used.add(r.who);
       if(r.partner)used.add(r.partner);
