@@ -5935,7 +5935,7 @@ const Game={
     if(isTalk&&typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),req.modelLane))
       req.inkAction=newTrialInkAction();
     if(paceTurn)req.sceneBudget={retried:false};
-    if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
+    if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf),paceTurn&&!destiny&&!move&&!courtCue?choice:undefined)},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
       {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
       {role:'user',content:msg}
