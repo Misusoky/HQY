@@ -259,10 +259,17 @@ const UI={
     $('#errModal').classList.add('on');
   },
   /* 旬首安排 */
-  courtDraftLabel(value,listener=''){
+  courtDraftLabel(value,listener='',speechOnly=false){
     const text=value.trim();
     if(!text)return '';
-    const lead=openCourtLead(),move=lead&&planCourtMove(text,listener);
+    const lead=speechOnly?null:openCourtLead(),move=lead?planCourtMove(text,listener):null;
+    const counsel=planCourtCounsel(text,listener,move);
+    if(counsel?.kind){
+      const what=move?.key?courtActionTitle(move.key):counsel.kind;
+      const target=counsel.rival&&({劝和:'与',激将:'对',请援:'替'})[counsel.kind];
+      const about=target?target+npcLifeName(counsel.rival)+(counsel.kind==='请援'?'说情':''):'';
+      return what+' · '+npcLifeName(counsel.who)+about+(move?.c?.item?' · '+move.c.item:'')+'，听不听要看交情和你的忌惮';
+    }
     if(move?.c.kind==='free'&&move.key==='exposed'){
       const favor=mlFavor(state),fear=mlAttr(state,'忌惮');
       const after=favor-COURT_SEAL_LOSS.favor,left=fear-COURT_SEAL_LOSS.fear;
@@ -296,7 +303,7 @@ const UI={
     return `<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
-        <div id="focusCost" class="sheet-note" aria-live="polite">${this.focusCostLabel(value)}</div>
+        <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.customFocus()">安排下去</button></div>
       </section>${this.questCaseArchiveHtml()}`;
   },
@@ -1927,13 +1934,14 @@ const UI={
       part('所求',r.why)+part('出手',r.act)+part('结果',r.impact)+part('打算',r.intent)+
       '<div class="court-impact">'+esc(info)+'</div></div>';
   },
-  courtStakesHtml(c,name){
+  courtStakesHtml(c,name,r){
     const edge=c.edge[0]-c.edge[1],leader=edge>0?c.actor:c.victim;
     const balance=Math.abs(edge)<2?'两宫相持':name(leader)+'暂占上风';
     const seat=c.ally&&courtHandler(c)?name(c.witness)+'替'+name(c.ally)+(c.spokenSupport?'说话':'作保'):'';
-    const live=c.closed==null;
+    const latest=c.trail.at(-1)===r;
+    const live=latest&&c.closed==null;
     const text=live&&!c.inquest&&!c.hazard&&!c.claim?balance+'　'+seat:'';
-    const proofs=c.traces.map(t=>{
+    const proofs=c.traces.filter(t=>c.trail[t.index]===r).map(t=>{
       const status=c.moves.destroy||t.lost?'失证':c.moves.protect&&c.protectedAt>=t.index?'你已封存':t.checked?'已核过原物':'尚待复核';
       return '<span class="court-trace">第'+xunNoOf(c.trail[t.index].turn)+'旬　'+name(t.by)+' · '+esc(t.move)+'　'+status+
         '<span class="court-mark">留痕　'+esc(t.sign)+'</span></span>';
@@ -1943,17 +1951,18 @@ const UI={
       const stance=courtWitnessChoice(c,active);
       proofs.push(name(active.holder)+(stance.who?'愿意作证':'不肯作证')+'　'+esc(stance.why));
     }
-    if(c.held&&!c.reopened&&!c.reconsidered&&c.trail.at(-1).title==='悬案'){
+    if(latest&&c.held&&!c.reopened&&!c.reconsidered&&c.trail.at(-1).title==='悬案'){
       const w=name(c.witness);
       const question=courtReviewable(c,true)?'你还能劝'+w+'补证，最迟第'+xunNoOf(c.closed+2)+'旬':
         courtReviewable(c)?w+'如今肯署名，原告有机会重审':'原物已核，仍缺'+w+'的证词';
       proofs.push(question);
     }
     const found=proofs.length?'<div class="court-evidence">'+proofs.join('<br>')+'</div>':'';
-    return '<div class="court-stakes"><strong>'+esc(c.stake)+'</strong><div>'+esc(c.reason)+'</div>'+
+    return '<div class="court-stakes">'+(r===c.trail[0]?'<strong>'+esc(c.stake)+'</strong><div>'+esc(c.reason)+'</div>':'')+
       (text?'<div class="court-balance">'+text+'</div>':'')+found+'</div>';
   },
   showPalaceNews(entries,letters=[],night=null){
+    const echoes=entries.filter(row=>row.kind?.startsWith('递话/'));
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
     const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
@@ -1962,7 +1971,7 @@ const UI={
     const approaches=entries.filter(row=>row.kind==='派系/来意');
     const factionReplies=entries.filter(row=>row.kind==='派系/回音');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
-    const newsClass=row=>row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
+    const newsClass=row=>row.kind==='六宫/当众'?'journal-public':row.kind?.startsWith('递话/')?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
       row.kind?.startsWith('暗流/败局/')?'court-defeat':'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>{
       const cls=newsClass(row);
@@ -1976,6 +1985,7 @@ const UI={
     $('#palaceNewsBody').innerHTML=this.markHtml(
       section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
       +section('敬事房',night?dawnReportHtml(night,true):'')
+      +section('你的言行有了回音',list(echoes))
       +section('宫中二三事',list(palace))
       +section('家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
       +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
@@ -2009,12 +2019,12 @@ const UI={
     $('#questBtn').textContent=isNew?'记下了':'知道了';
     $('#questModal').classList.add('on');
   },
-  actResult(title,flavor,deltas,receipt=''){
+  actResult(title,flavor,deltas,receipt='',discussion=false){
     const list=Array.isArray(deltas)?deltas.filter(Boolean):[];
     $('#actTitle').innerHTML=this.markHtml(esc(title));
     const html=esc(flavor).replace(/\n/g,'<br>')+
       (list.length?'<div class="deltas" style="margin-top:12px">'+list.map(d=>`<div class="delta"><span>${esc(d)}</span></div>`).join('')+'</div>':'')+
-      (receipt?'<div class="court-now court-receipt">'+esc(receipt)+'</div>':'<div class="act-note">数值变化记入旬末小结，歇下一旬时统一查看。</div>');
+      (receipt?'<div class="court-now court-receipt'+(discussion?' court-discussion':'')+'">'+esc(receipt)+'</div>':'<div class="act-note">数值变化记入旬末小结，歇下一旬时统一查看。</div>');
     $('#actBody').innerHTML=this.markHtml(html);
     $('#actModal').classList.add('on');
   },
@@ -2146,7 +2156,7 @@ const UI={
     else if(name==='布局')B.innerHTML=this.sheetIntrigue();
     else if(name==='设置')B.innerHTML=this.sheetSettings();
     else if(name==='编辑数值')B.innerHTML=typeof DevNumbers!=='undefined'?DevNumbers.panel():'';
-    else if(name==='查看暗流账')B.innerHTML=this.sheetPreviewLedger();
+    else if(name==='查看暗流账')B.innerHTML=this.sheetPreviewLedger(param);
     this.markNames(B);
     B.scrollTop=scrollTop;
     if(studioChoice){
@@ -3437,116 +3447,240 @@ const UI={
         <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
     ]);
   },
-  previewLedgerEnabled(){return location.hostname==='dev.hongqiangyin-preview.pages.dev'},
-  courtLedgerHtml(){
-    const cases=courtCurrents().slice().sort((a,b)=>Number(a.closed!=null)-Number(b.closed!=null)||b.trail.at(-1).turn-a.trail.at(-1).turn);
-    const loss=state.npcLife?.downfall?.log||[];
-    const count=cases.filter(c=>c.closed==null).length;
-    const title='<div class="court-caption"><span>第 '+xunNo()+' 旬 · 六宫</span><span>内测 · 幕后信息 · 只读</span></div>';
-    const name=id=>esc(npcLifeName(id)+(npcStoryExit(state,id)?'（'+npcStoryExit(state,id)+'）':''));
-    const access=(c,r)=>{
-      const t=r.tip,id=t.who;
-      if(t.heard!=null)return '第'+xunNoOf(t.heard)+'旬已听';
-      if(!npcLifeEligible(id))return '未听 · 已退场';
-      if(c.moves.silence)return '未听 · 已封口';
-      if(c.trail.findLast(beat=>beat.tip?.who===id)!==r)return '未听 · 已有下文';
-      if(state.turn-r.turn>3||c.closed!=null&&state.turn-c.closed>1)return '未听 · 已过时';
-      if(courtDetained())return '未听 · 禁足中';
-      if(state.npcs[id]?.known===false)return '未听 · 尚未相识';
-      if(npcVisitedThisXun(id))return '未听 · 本旬已拜访';
-      if(!['close','ally'].includes(relTier(id).key))return '未听 · 需亲厚';
-      return courtPrivateCue(id,'',true)?.row===r?'未听 · 可私访':'未听 · 暂不可问';
-    };
-    const story=(c,i)=>{
-      const last=c.trail.at(-1),q=c.inquest;
-      const prior=cases.find(old=>old.id===c.origin);
-      const free=c.kind==='free';
-      const link=prior?'<div class="court-impact">前情　「'+esc(prior.title)+'」'+(free?esc(prior.trail.at(-1).title):'平反后追查议储疏来路')+'</div>':'';
-      const dead=q&&(c.deceased||c.victim);
-      const roles=[[c.actor,dead===c.actor?'亡者':'起事'],[c.victim,dead===c.victim?'亡者':'牵涉'],[c.witness,'经手']].filter(([id])=>id)
-        .map(([id,role])=>'<span>'+role+' <b>'+name(id)+'</b></span>').join('');
-      const why=q?'<div class="court-impact">身故时　宠爱 '+esc(q.favor)+' · 忌惮 '+esc(q.fear)+'　'+
-        ['太医院复核','尚宫局过问','皇帝亲查'][q.level]+'</div>':'';
-      const steps=c.trail.map((r,index)=>{
-        const tip=r.tip;
-        const verified=tip&&!tip.proof&&tip.heard!=null&&c.trail.some(later=>((later.key===tip.key||later.proofKey===tip.key)&&later.heard!=null)||(later.tip?.key===tip.key&&later.tip.proof&&later.tip.heard!=null));
-        const marks=r.input?'亲历':r.notice?r.heard!=null?'公报已读':'公报未读':'幕后';
-        const heard=tip?'<div class="court-private"><b>'+name(tip.who)+' · '+esc(tip.why)+'</b>'+
-          '<span>'+access(c,r)+' · '+(verified?'传闻已核实':tip.proof?'实据':'传闻')+'</span><div>「'+esc(tip.quote||tip.line)+'。」</div></div>':'';
-        const origin=free&&r.notice?'<span class="court-news-source">旬报 · '+esc(r.report||'据实简述')+'</span>':'';
-        const detail=origin+(r.notice&&r.fact!==r.notice&&!(r.by&&r.impact===r.notice)?'<p class="court-public"><b>公报</b>'+esc(r.notice)+'</p>':'');
-        return '<li class="court-beat'+(index===c.trail.length-1?' latest':'')+'">'+
-          '<div class="court-when"><b>'+(r.by?name(r.by)+' · ':'')+esc(r.title)+'</b><span>第'+xunNoOf(r.turn)+'旬 · '+esc(r.date||turnDateLabel(r.turn))+'</span><small>'+marks+'</small></div>'+
-          (r.input?'<p class="court-input">「'+esc(r.input)+'」</p>':'')+this.courtStepHtml(c,r)+detail+heard+'</li>';
-      }).join('');
-      const clock=free&&!q&&!c.claim&&!c.hazard&&c.closed==null?'　如无新变，第'+xunNoOf(c.limit)+'旬交御前裁断':'';
-      const next=c.next?'<div class="court-next">预计 '+esc(turnDateLabel(c.due))+' · '+esc(c.next)+clock+'</div>':'';
-      const path=c.trail.map(r=>esc(r.verdict==='指控重审'&&r.input?'你补证':r.title)).join('<span aria-hidden="true"> › </span>');
-      const glance=free?'<span class="court-glance">'+name(c.actor)+'、'+name(c.victim)+'<br>第'+xunNoOf(c.started)+'旬起 · 第'+xunNoOf(last.turn)+'旬'+(c.closed!=null?'结':'有新事')+'</span>':'';
-      return '<details class="court-story"'+(!i?' open':'')+'><summary><span class="court-name">'+esc(c.title)+glance+'</span>'+
-        '<span class="court-stage">'+esc(c.closed!=null?'已结 · '+last.title:last.title)+'</span></summary>'+
-        '<div class="court-roles">'+roles+'</div>'+link+why+(free?this.courtStakesHtml(c,name):'')+
-        '<div class="court-now"><div class="court-path">'+path+'</div>'+esc(last.impact||last.fact)+next+'</div>'+
-        '<ol class="court-trail">'+steps+'</ol></details>';
-    };
-    const empty=state.turn<2?'入宫未久，六宫还在观望。':'尚无牵涉两宫的争端。';
-    const mine=loss.length?'<div class="sec court-fall"><div class="sec-cap">你的处境'+(courtInExile()?' · 冷宫':'')+'</div><div class="tl">'+
-      loss.slice().reverse().map(r=>'<div class="tl-item"><div class="tl-time">'+esc(r.date)+'</div>'+esc(r.reason)+
-        '<div class="court-impact">宠爱 '+esc(r.before)+' → '+esc(r.favor)+'　忌惮 '+esc(r.oldFear)+' → '+esc(r.fear)+'</div>'+esc(r.warning)+'</div>').join('')+'</div></div>':'';
-    return '<div class="court-book">'+title+(cases.length?'<div class="sec-cap">进行中 '+count+'　已结 '+(cases.length-count)+'</div>'+
-      cases.map(story).join(''):'<p class="sheet-note">'+empty+'</p>')+mine+'</div>';
+  previewLedgerEnabled(){return npcJournalEnabled()},
+  journalName(id){
+    if(id==='@me')return '你的处境';
+    const exit=npcStoryExit(state,id);
+    return npcLifeName(id)+(exit?'（'+exit+'）':'');
   },
-  sheetPreviewLedger(){
+  journalCast(){
+    const consorts=Object.keys(state.npcs||{}).filter(id=>isConsortNpc(id,state.npcs[id]));
+    return [...consorts.filter(id=>!npcStoryExit(state,id)),...consorts.filter(id=>npcStoryExit(state,id)),
+      '@me',...servantRows().map(s=>s.id)];
+  },
+  journalGo(id,turn){
+    if(!this.previewLedgerEnabled()||!state||!this.journalCast().includes(id))return;
+    const selected=turn==null?null:Number(turn);
+    this.renderSheet('查看暗流账',{id,turn:selected});
+    const row=Number.isInteger(selected)&&$('#sheetBody [data-journal-turn="'+selected+'"]');
+    if(row){
+      row.scrollIntoView({block:'center'});
+      row.focus({preventScroll:true});
+    }else $('#journalPerson')?.focus({preventScroll:true});
+  },
+  refreshJournal(){
+    const body=$('#sheetBody'),writing=body?.querySelector?.('.journal-writing');
+    if(!writing||!$('#sheet')?.classList.contains('on')||$('#sheetTitle').textContent!=='查看暗流账')return;
+    const id=$('#journalPerson').value,focus=body.querySelector('.journal-day.is-linked');
+    const active=focus?Number(focus.dataset.journalTurn):null;
+    const timeline=body.querySelector('.journal-content');
+    const anchor=[...timeline.querySelectorAll('.journal-day')].find(el=>el.getBoundingClientRect().bottom>body.getBoundingClientRect().top);
+    const top=anchor?.getBoundingClientRect().top;
+    const folds=Array.from(timeline.querySelectorAll('.journal-more[open]'),el=>[el.parentElement.dataset.journalTurn,
+      Array.from(el.parentElement.querySelectorAll('.journal-more')).indexOf(el)]);
+    writing.outerHTML=this.journalUsage();
+    timeline.innerHTML=this.journalTimeline(id,this.journalCast(),active);
+    const day=turn=>timeline.querySelector('[data-journal-turn="'+turn+'"]');
+    for(const [turn,index] of folds){
+      const el=day(turn)?.querySelectorAll('.journal-more')[index];
+      if(el)el.open=true;
+    }
+    const next=anchor&&day(anchor.dataset.journalTurn);
+    if(next&&body.scrollTop>0)body.scrollTop+=next.getBoundingClientRect().top-top;
+  },
+  journalAccess(c,r){
+    const t=r.tip,id=t.who;
+    if(t.heard!=null)return '第'+xunNoOf(t.heard)+'旬已听';
+    if(!npcLifeEligible(id))return '未听 · 已退场';
+    if(c.moves.silence)return '未听 · 已封口';
+    if(c.trail.findLast(beat=>beat.tip?.who===id)!==r)return '未听 · 已有下文';
+    if(state.turn-r.turn>3||c.closed!=null&&state.turn-c.closed>1)return '未听 · 已过时';
+    if(courtDetained())return '未听 · 禁足中';
+    if(state.npcs[id]?.known===false)return '未听 · 尚未相识';
+    if(npcVisitedThisXun(id))return '未听 · 本旬已拜访';
+    if(!['close','ally'].includes(relTier(id).key))return '未听 · 需亲厚';
+    return courtPrivateCue(id,'',true)?.row===r?'未听 · 可私访':'未听 · 暂不可问';
+  },
+  journalRecord(c,r){
+    const name=id=>esc(this.journalName(id)),tip=r.tip;
+    const verified=tip&&!tip.proof&&tip.heard!=null&&c.trail.some(later=>
+      ((later.key===tip.key||later.proofKey===tip.key)&&later.heard!=null)||(later.tip?.key===tip.key&&later.tip.proof&&later.tip.heard!=null));
+    const heard=tip?'<div class="court-private"><b>'+name(tip.who)+' · '+esc(tip.why)+'</b>'+
+      '<span>'+this.journalAccess(c,r)+' · '+(verified?'传闻已核实':tip.proof?'实据':'传闻')+'</span><div>「'+esc(tip.quote||tip.line)+'。」</div></div>':'';
+    const prior=c.trail[0]===r&&courtCurrents().find(old=>old.id===c.origin);
+    const cleared=prior?.kind==='seal'&&c.kind==='gate'&&prior.victim===c.victim&&prior.trail.at(-1)?.title==='失势';
+    const link=prior?'<div>前情　'+(cleared?name(c.victim)+'平反后追查议储疏的来路。':esc(prior.trail.at(-1).fact))+'</div>':'';
+    const q=c.inquest,why=q&&r.title==='薨逝'?'<div>身故时　宠爱 '+esc(q.favor)+' · 忌惮 '+esc(q.fear)+'　'+
+      ['太医院复核','尚宫局过问','皇帝亲查'][q.level]+'</div>':'';
+    const notice=r.notice?'<div class="court-public"><b>'+(r.heard!=null?'公报已读':'公报未读')+'</b>'+
+      (c.kind==='free'?'<span class="court-news-source">旬报 · '+esc(r.report||'据实简述')+'</span>':'')+
+      (r.notice!==r.fact?'<div>'+esc(r.notice)+'</div>':'')+'</div>':'';
+    const next=c.next&&r===c.trail.at(-1)?'<div>预计 '+esc(turnDateLabel(c.due))+' · '+esc(c.next)+'</div>':'';
+    const proof=c.kind==='free'?this.courtStakesHtml(c,name,r):'';
+    const detail=link+why+(r.by||r.ruling?this.courtStepHtml(c,r):'')+proof+next+notice+heard;
+    const flag=tip&&this.journalAccess(c,r).endsWith('可私访')?' · 可私访'+name(tip.who):'';
+    return detail?'<details class="journal-more"><summary>核对经过'+(r.title?' · '+esc(r.title):'')+flag+'</summary>'+detail+'</details>':'';
+  },
+  journalUsage(){
+    const b=state.npcLife,s=b?.journalStat,p=b?.journalPending;
+    if(p)return '<div class="journal-writing" role="status">第'+xunNoOf(p.turn)+'旬 · 正在续写 '+p.size+' 人</div>';
+    if(!s)return '';
+    const valid=n=>Number.isFinite(n)&&n>=0;
+    const tokens=[valid(s.input)&&'输入 '+s.input,valid(s.output)&&'输出 '+s.output,valid(s.cached)&&'缓存命中 '+s.cached].filter(Boolean);
+    const info=[s.answers&&'另收回话 '+s.answers+' 人',tokens.length?tokens.join(' · ')+' token':'接口未报用量',valid(s.seconds)&&'用时 '+s.seconds+' 秒'].filter(Boolean);
+    const count=s.count+' / '+s.size+' 人';
+    const reasons=Object.entries(s.reasons||{}).map(([reason,n])=>esc(reason)+' '+n+' 人').join('，');
+    const issue=({超时:'没等到回话',截断:'回话没写完',未取得回话:'没收到回话',读档中断:'读档时中断',已再过旬:'没赶上过旬'})[s.missed];
+    return '<details class="journal-usage"><summary>第'+xunNoOf(s.turn)+'旬 · '+(s.missed?esc(issue||s.missed):'合写 '+count)+
+      (valid(s.ink)?' · '+s.ink+' 笔墨':' · 用量')+'</summary><div>'+info.join('　')+'</div>'+
+      (s.count<s.size?'<div class="journal-gap">'+(reasons||'缺了 '+(s.size-s.count)+' 人的近况')+'。已发生的事照算。</div>':'')+'</details>';
+  },
+  journalTimeline(id,cast,selected){
+    const n=state.npcs[id],a=n?.lifeArc||{},me=id==='@me',now=state.turn||0;
+    const days=new Map(),byDate=new Map();
+    for(let i=now;i>=0;i--)byDate.set(paceSerialAtTurn(state,i),i);
+    const add=(turn,text,others=[],detail='',kind='')=>{
+      if(!text)return;
+      turn=Number.isInteger(turn)?turn:-1;
+      if(turn>now)return;
+      if(!days.has(turn))days.set(turn,{seen:new Set(),lines:[],with:new Set(),details:[]});
+      const day=days.get(turn),key=timelineTextKey(text);
+      if(!day.seen.has(key)){
+        const source=kind==='journal-prose'?'<span class="journal-origin">模型续写</span>':'';
+        day.lines.push('<p'+(kind?' class="'+kind+'"':'')+'>'+source+esc(text)+'</p>');
+      }
+      day.seen.add(key);
+      for(const who of others)if(who&&who!==id&&cast.includes(who))day.with.add(who);
+      if(detail)day.details.push(detail);
+    };
+    // 老档的另一面只有对方看得见的那段经过。没有经过时不放一个跳向空白日期的入口。
+    for(const owner of cast){
+      if(owner===id||owner==='@me')continue;
+      for(const row of state.npcs[owner]?.lifeArc?.ledger||[]){
+        if(!row.observed||!row.others?.includes(id))continue;
+        add(row.turn??byDate.get(npcActivitySerial(row.date)),row.observed,[owner,...row.others],'','journal-cross');
+      }
+    }
+    for(const row of a.ledger||[]){
+      const notes=[row.goal&&'当时所求　'+row.goal,row.observed&&row.observed!==row.fact&&'宫中所见　'+row.observed,
+        row.next&&'当时打算　'+row.next,row.meeting&&row.meeting!==row.observed&&'会面　'+row.meeting].filter(Boolean);
+      add(row.turn??byDate.get(npcActivitySerial(row.date)),row.fact,row.observed?row.others:[],
+        notes.length?'<details class="journal-more"><summary>当时的打算与见闻</summary>'+notes.map(t=>'<div>'+esc(t)+'</div>').join('')+'</details>':'');
+    }
+    for(const fact of [...(a.facts||[]),...npcLifeFixedResults(id)]){
+      if(!a.ledger?.some(x=>x.fact===fact))add(null,fact);
+    }
+    for(const c of courtCurrents()){
+      for(const r of c.trail){
+        const people=npcJournalPeople(c,r);
+        if(r.input)people.push('@me');
+        if(!people.includes(id))continue;
+        // 旧档把经手人的第一人称证词接在覆核经过前。翻到故人页也须看得出是谁核验的。
+        const quote=r.tip?.line&&r.fact.startsWith(r.tip.line+'。');
+        const text=r.input?'你写下「'+r.input+'」。'+r.fact:quote?
+          this.journalName(r.tip.who)+'说「'+r.tip.line+'。」'+r.fact.slice(r.tip.line.length+1):r.fact;
+        add(r.turn,text,people,this.journalRecord(c,r),r.input?'journal-player':'');
+      }
+    }
+    for(const r of state.npcLife?.counsels||[]){
+      if(r.applied||!me&&(r.who!==id||r.failed))continue;
+      const text=(r.face?'你对'+this.journalName(r.who)+'说「'+r.input+'」':courtCounselIntro(r))+'　'+r.report;
+      const changes=[r.tie&&r.rival?this.journalName(r.who)+'对'+this.journalName(r.rival)+(r.tie>0?(r.kind==='请援'?'增进情分 ':'缓和 '):'加深敌意 ')+Math.abs(r.tie):'',
+        r.edge?(r.kind==='请援'?this.journalName(r.rival):'她')+'在争执中多了 '+r.edge+' 分底气':''].filter(Boolean);
+      const data='当时她对你的好感 '+r.favor+'，你的忌惮 '+r.fear+'。'+(r.superseded?'你后来改了主意，按最后一次结算。':changes.join('，'));
+      const detail='<details class="journal-more journal-counsel"><summary>'+esc(r.kind)+' · '+(r.failed?'没递到':['没听进去','半信半疑','听进去了'][r.level])+'</summary>'+
+        '<div>'+esc(data)+'</div>'+(r.answer?'<div>当时她答「'+esc(r.answer)+'」</div>':'')+
+        (r.later?'<div>后来捎话「'+esc(r.later)+'」</div>':'')+'</details>';
+      add(r.turn,text,r.failed?[]:[r.who,'@me'],detail,'journal-player');
+    }
+    for(const page of state.npcLife?.journals||[]){
+      if(page.turn>now)continue;
+      const parts=page.rows.map(r=>npcJournalSide(r,id)).filter(Boolean).sort((a,b)=>Number(b.own)-Number(a.own));
+      for(const part of parts){
+        add(page.turn,part.why+part.text,part.others,'',part.own?'journal-prose':'journal-cross');
+        const day=days.get(page.turn);
+        if(part.tie)(day.ties??=new Map()).set(part.other,part.tie);
+        day.date=page.date;
+      }
+    }
+    // 只借用已经入档的其它见闻。传闻有原出处，不能借内测视角改作事实。
+    for(const [serial,entries] of Object.entries(n?.activityByXun||{})){
+      if(!Array.isArray(entries))continue;
+      for(const e of entries){
+        if(!e?.text||e.storyKey)continue;
+        const turn=byDate.get(Number(serial));
+        if(days.get(turn)?.lines.some(line=>line.includes(esc(e.text))))continue;
+        add(turn,(e.source==='传闻'?'传闻　':e.source?e.source+'　':'')+e.text,[],'','journal-heard');
+      }
+    }
+    const crisis=state.courtCrisis||{},active=crisis.active;
+    if(active&&[active.actor,active.insider].includes(id)){
+      const others=[active.actor,active.insider].filter(Boolean),type=COURT_CRISIS_TYPES[active.kind];
+      add(active.started,[archivedCourtName(active.actor),active.cause,type.warning,active.insider&&'内应是'+active.insider+'。'].filter(Boolean).join(' '),others);
+      if(active.heard)add(active.hearing,[type.hearing,active.insiderNotice,...active.evidence.map(i=>courtCrisisChecks(active)[i]?.[2])].filter(Boolean).join(' '),others);
+    }
+    for(const row of crisis.caseHistory||(crisis.last?[crisis.last]:[])){
+      const others=[row.actor,row.insider];
+      if(row.text&&(me||others.includes(id)))add(row.turn,[row.text,...(row.changes||[])].join(' '),others);
+    }
+    for(const x of state.schemes||[]){
+      if(!x||!(x.who===id||x.insider===id||me&&(!x.who||!cast.includes(x.who))))continue;
+      const body=[x.methodName||x.aim,x.stage,x.note,x.fire,
+        Number.isFinite(x.fireAt)&&'发难在'+serialTimeText(x.fireAt),x.insider&&'内应是'+x.insider].filter(Boolean).join(' · ');
+      add(x.turn??byDate.get(x.since),body,[x.who,x.insider],x.clues?.length?'<details class="journal-more"><summary>可能留下的线索</summary>'+x.clues.map(esc).join('。')+'</details>':'');
+    }
+    for(const who of servantRows()){
+      for(const x of servantMovementRows(who.id)){
+        if(id===who.id||x.owner===id)add(x.turn,servantMovementText(x,state,who.sv.mole?.who),[who.id,x.owner]);
+      }
+    }
+    const old=state.npcLife?.rivalCase;
+    if(old){
+      const ids=[old.victim,old.suspect,...(old.witnesses||[])].filter(Boolean);
+      if(ids.includes(id))add(old.started,'旧档记下了'+ids.map(x=>this.journalName(x)).join('、')+'之间的纠葛。',ids);
+    }
+    if(me)for(const r of state.npcLife?.downfall?.log||[]){
+      add(r.turn,r.reason+'。'+r.warning+' 宠爱 '+r.before+' → '+r.favor+'　忌惮 '+r.oldFear+' → '+r.fear,[],'','court-fall');
+    }
+    const items=[...days].sort(([a],[b])=>b-a).map(([turn,day])=>{
+      const date=turn<0?'旧档 · 未存日期':'第'+xunNoOf(turn)+'旬　'+(day.date||(turn===now?fmtTime():serialTimeText(paceSerialAtTurn(state,turn))));
+      const focus=turn===selected;
+      const links=[...day.with].map(who=>'<button type="button" class="minibtn journal-jump" data-id="'+escAttr(who)+
+        '" data-turn="'+turn+'" onclick="UI.journalGo(this.dataset.id,this.dataset.turn)">'+esc(this.journalName(who))+(day.ties?.has(who)?' · '+esc(day.ties.get(who)):'')+' ›</button>');
+      const join=links.length?'<div class="journal-links">'+links.join('')+'</div>':'';
+      return '<div class="tl-item journal-day'+(focus?' is-linked':'')+'" data-journal-turn="'+turn+'" tabindex="-1">'+
+        '<div class="tl-time">'+esc((focus?this.journalName(id)+' · ':'')+date)+'</div>'+day.lines.join('')+join+day.details.join('')+'</div>';
+    });
+    const empty=me?'还没有牵连到你的事。':n?.servant?'尚无动静。':npcStoryExit(state,id)?'旧档未留下经过。':
+      state.npcLife?.journalPending?'上旬还在续写，先去忙别的也无妨。':'还没有她的近况。歇下一旬后再来翻看。';
+    return items.length?'<div class="tl npc-timeline journal-days">'+items.join('')+'</div>':'<div class="sheet-note">'+empty+'</div>';
+  },
+  sheetPreviewLedger(view={}){
     if(!this.previewLedgerEnabled())return '';
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回设置</button>';
     if(!state)return back+'<div class="sheet-note">进一个存档再看暗流账。</div>';
-    const section=(name,lines)=>'<div class="sec"><div class="sec-cap">'+name+'</div>'+
-      (lines.length?lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join(''):'<div class="sheet-note">暂无</div>')+'</div>';
-    const crisis=state.courtCrisis||{},active=crisis.active,last=crisis.last,h=state.playerIllness;
-    const statusNames={rivalry:'争斗中',aftermath:'事后调查',cancelled:'已取消',closed:'已结案',resolved:'已结案',open:'调查中'};
-    const current=new Set(state.npcLife?.slots||[]);
-    const sectionRows=(name,items)=>items.length?section(name,items):'';
-    const card=(name,lines)=>'<details class="libgroup"><summary>'+esc(name)+'</summary>'+
-      lines.map(line=>'<div class="sheet-note">'+esc(line)+'</div>').join('')+'</details>';
-    const schemes=(state.schemes||[]).filter(Boolean).map(x=>card((archivedCourtName(x.who)||'未明')+' · '+(x.methodName||x.aim||'暗流'),[
-      x.stage,Number.isFinite(x.fireAt)?'发难：'+serialTimeText(x.fireAt):'',
-      x.fire?'企图：'+x.fire:'',...(Array.isArray(x.clues)?x.clues.map(line=>'预设线索：'+line):[]),x.note,x.insider?'曾涉及内应：'+x.insider:''
-    ].filter(Boolean)));
-    const consorts=Object.entries(state.npcs||{}).filter(([id,n])=>isConsortNpc(id,n)).map(([id,n])=>{
-      const a=n.lifeArc||{},fixed=npcLifeFixed(a.fixed),older=(a.facts||[]).filter(f=>!a.ledger?.some(row=>row.fact===f));
-      const lines=[
-        npcStoryExit(state,id,n)||courtLabel(n.rank,id)||'在册',
-        a.ledger?.some(row=>row.turn===state.turn)?'本旬已续写':current.has(id)?(state.npcLife?.resolved===state.turn?'本旬未写入新进展':'本旬排入续写'):'本旬未排入续写',
-        fixed?'固定暗流：'+fixed.topic:a.topic?'自由暗流：'+a.topic:'',
-        a.goal?'眼下所求：'+a.goal:'',
-        a.next?'接下来：'+a.next+(a.due!=null?'（预计 '+(turnDateLabel(a.due)||'后续')+'）':''):'',
-        ...older.map(f=>'旧档记录（未存日期）：'+f),
-        ...(a.ledger||[]).map(row=>[row.date||(row.turn==null?'旧档记录（未存日期）':turnDateLabel(row.turn)),row.fact,row.goal&&row.goal!==a.goal?'当时所求：'+row.goal:'',row.observed&&row.observed!==row.fact?'宫中所见：'+row.observed:'',row.others?.length?'牵涉：'+row.others.map(n=>archivedCourtName(n)).join('、'):'',row.next?'后续：'+row.next:'',row.meeting?'会面：'+row.meeting:''].filter(Boolean).join(' · ')),
-        ...npcLifeFixedResults(id).filter(text=>!older.includes(text)&&!a.ledger?.some(row=>row.fact===text)).map(text=>'结局：'+text),
-        ...(!older.length&&!a.ledger?.length?['还没有续写入账。']:[])
-      ].filter(Boolean);
-      return card(archivedCourtName(id),lines);
-    });
-    const servants=servantRows().map(({id,n,sv})=>card(n.name||id,[
-      '差事：'+servantJobLabel(sv),
-      sv.mole?'曾被'+archivedCourtName(sv.mole.who)+'收买（'+(servantMoleStopReason(id)?'已断线：'+servantMoleStopReason(id):sv.mole.known?'已察觉':'未察觉')+'）':'无收买记录',
-      ...(active?.insider===id?['牵涉重案：'+COURT_CRISIS_TYPES[active.kind].title]:[]),
-      ...servantMovementRows(id).map(x=>(x.date||turnDateLabel(x.turn)||'旧档')+' · '+x.kind+'：'+servantMovementText(x,state,sv.mole?.who))
-    ]));
-    const other=state.npcLife?.rivalCase;
-    const caseLines=active?[COURT_CRISIS_TYPES[active.kind].title+' · 主谋：'+archivedCourtName(active.actor),
-      active.insider?'内应：'+active.insider:'',active.cause,COURT_CRISIS_TYPES[active.kind].warning,
-      active.heard?COURT_CRISIS_TYPES[active.kind].hearing:'',active.insiderNotice,
-      ...active.evidence.map(i=>courtCrisisChecks(active)[i]?.[2]),
-      turnDateLabel(active.deadline-1)?'期限：'+turnDateLabel(active.deadline-1):''].filter(Boolean):[];
-    for(const row of (crisis.caseHistory||(last?[last]:[])))if(row.text)caseLines.push([row.date||turnDateLabel(row.turn),COURT_CRISIS_TYPES[row.kind]?.title,row.text,...(row.changes||[])].filter(Boolean).join(' · '));
-    return back+this.courtLedgerHtml()+
-      '<div class="sec"><div class="sec-cap">妃嫔逐人暗账</div>'+consorts.join('')+'</div>'+
-      '<div class="sec"><div class="sec-cap">本宫宫人</div>'+servants.join('')+'</div>'+
-      sectionRows('针对主控的重案',caseLines)+
-      (schemes.length?'<div class="sec"><div class="sec-cap">其他暗流与结案</div>'+schemes.join('')+'</div>':'')+
-      sectionRows('六宫旧案',other?[statusNames[other.stage]||'有记录','涉事：'+[other.victim,other.suspect,...(other.witnesses||[])].filter(Boolean).map(n=>archivedCourtName(n)).join('、')]:[])+
-      sectionRows('主控近况',[h?.active?.label].filter(Boolean));
+    const cast=this.journalCast(),last=courtCurrents().at(-1),first=state.npcLife?.journals?.at(-1)?.rows[0];
+    const recentLoss=state.npcLife?.downfall?.log?.at(-1);
+    const involved=state.npcLife?.counsels?.findLast(r=>!r.failed&&!r.applied&&r.turn>=state.turn-1);
+    const latest=state.npcLife?.journals?.at(-1);
+    const shared=latest?.turn===state.turn-1&&latest.rows.find(r=>r.tie||r.partner||r.guests?.length);
+    const featured=[view?.id,recentLoss?.turn===state.turn&&'@me',last?.inquest&&last.closed==null&&(last.deceased||last.victim),
+      involved?.who,shared?.who,first?.who,last?.inquest&&(last.deceased||last.victim),last?.actor,last?.victim,courtCrisisActive()?.actor,
+      ...cast.filter(id=>state.npcs[id]?.lifeArc?.ledger?.length),cast[0]].find(w=>cast.includes(w));
+    const n=state.npcs[featured],i=cast.indexOf(featured);
+    const label=featured==='@me'?'你的处境':npcSexOf(state,featured)==='m'?'他近来':'她近来';
+    const nav=(step,word,sign)=>'<button type="button" aria-label="'+word+'" data-id="'+escAttr(cast[(i+step+cast.length)%cast.length])+
+      '" onclick="UI.journalGo(this.dataset.id)"'+(cast.length===1?' disabled':'')+'>'+sign+'</button>';
+    const options=cast.map(k=>'<option value="'+escAttr(k)+'"'+(k===featured?' selected':'')+'>'+esc(this.journalName(k))+'</option>').join('');
+    const identity=n?.servant?[servantJobLabel(n.servant),n.servant.mole&&'曾被'+archivedCourtName(n.servant.mole.who)+'收买'+
+      (servantMoleStopReason(featured)?'（已断线）':n.servant.mole.known?'（已察觉）':'')]:
+      n?[n.realName!==npcLifeName(featured)&&n.realName,n.faction,n.lifeArc?.office,...npcTraits(n).slice(0,2)]:
+        [state.protagonist?.name,courtInExile()&&'冷宫',state.playerIllness?.active?.label];
+    return back+'<div class="court-book"><div class="court-caption"><span>第 '+xunNo()+' 旬 · 六宫</span><span>内测 · 幕后信息 · 只读</span></div>'+
+      '<div class="journal-picker">'+nav(-1,'上一人','‹')+'<select aria-label="选择人物" id="journalPerson" onchange="UI.journalGo(this.value)">'+options+
+      '</select>'+nav(1,'下一人','›')+'</div><div class="journal-identity">'+esc(identity.filter(Boolean).join(' · '))+'</div>'+
+      '<div class="journal-heading"><div class="sec-cap">'+label+'</div>'+this.journalUsage()+'</div>'+
+      '<div class="journal-content">'+this.journalTimeline(featured,cast,view?.turn)+'</div></div>';
   },
   paneGeneral(){
     const s=loadSettings();

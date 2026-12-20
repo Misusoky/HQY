@@ -75,8 +75,8 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   const ctx={courtCurrents:()=>[arc],state,sceneCtx:null,courtDetained:()=>false,disguiseActive:()=>false};
   const {courtTopics}=vm.runInNewContext(src+';PanelGuides',ctx);
   const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
-  const required={设置:['内测暗流','笔墨余额','选墨'],查看暗流账:['进展','谋划','旬报来源','留痕','私话','裁断','处境'],palaceNewsModal:['六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
-    宫务:['介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['出手'],chatview:['私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
+  const required={设置:['按人翻账','笔墨余额','选墨','续写接口'],restModal:['六宫合写'],查看暗流账:['分量','缺稿','选人','逐旬','同旬','续写中','用量','核对','谋划','旬报来源','留痕','私话','裁断','失手'],palaceNewsModal:['言行回音','当众','六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
+    宫务:['捎话','介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['递话','出手'],chatview:['言行','私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
     完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
   for(const [page,keys] of Object.entries(required)){
     check(tabs[page],keys);
@@ -84,22 +84,37 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   }
   assert.equal(pages.查看暗流账.target,'.court-caption');
   assert.deepEqual(topics('查看暗流账'),[]);
-  assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-trace'),['留痕']);
-  assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-judgment'),['裁断']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-picker'),['选人']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-writing'),['续写中']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-gap'),[]);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-usage[open] .journal-gap'),['缺稿']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-usage>summary','.journal-day .tl-time','.journal-jump','.journal-more:not(.journal-counsel)>summary'),['用量','逐旬','同旬','核对']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-more .court-trace','.journal-more .court-judgment'),[]);
+  assert.deepEqual(topics('查看暗流账',null,'.court-fall'),['失手']);
+  assert.deepEqual(topics('restModal'),[]);
+  assert.deepEqual(topics('restModal',null,'.journal-rest'),['六宫合写']);
+  assert.deepEqual(topics('设置','通用','.court-ledger-link'),['按人翻账']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-more[open] .court-trace'),['留痕']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-more[open] .court-judgment'),['裁断']);
   assert.deepEqual(topics('设置','通用'),[]);
   assert.deepEqual(topics('设置','笔墨'),[]);
-  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','#devInkUse:enabled'),['笔墨余额']);
-  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','input[data-dev-ink]:enabled','#devInkUse:enabled'),['笔墨余额','选墨']);
+  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','#routeOtherApi'),['笔墨余额','续写接口']);
+  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','#devInkUse:enabled'),['笔墨余额','选墨']);
   assert.match(tabs.设置.笔墨余额.text,/刷新笔墨.*用量.*旬报.*计入/);
-  assert.deepEqual(topics('设置','笔墨','input[data-dev-ink]:enabled','#devInkUse:enabled'),['选墨']);
+  assert.deepEqual(topics('设置','笔墨','#devInkUse:enabled'),['选墨']);
   assert.deepEqual(topics('palaceNewsModal'),[]);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-echo'),['言行回音']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-echo','.journal-public'),['言行回音','当众']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-counsel>summary'),['分量']);
+  assert.deepEqual(topics('actModal',null,'.court-discussion','.court-receipt'),['递话']);
+  assert.deepEqual(topics('宫务','行事','#focusCost[data-counsel]'),['捎话']);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-account'),['旬报因果']);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-support'),['旬报因果','声援']);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-guarantee'),['旬报因果','作保']);
-  assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-news-source'),['旬报来源']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-more[open] .court-news-source'),['旬报来源']);
   assert.deepEqual(topics('宫务','行事'),[]);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-bulletin','.court-tidings','.court-route'),['自主暗流','可出手']);
-  assert.deepEqual(topics('查看暗流账',null,'.court-story[open]','.court-story[open] .court-stakes'),['谋划']);
+  assert.deepEqual(topics('查看暗流账',null,'.journal-more[open]','.journal-more[open] .court-step-source'),['谋划']);
   assert.deepEqual(topics('NPC详情',null,'[data-section="activity"][open] .court-thread'),['同一桩事']);
   arc.trail.push({notice:'公报',about:['李贵人']});
   assert.deepEqual(topics('六宫'),[]);

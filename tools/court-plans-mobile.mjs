@@ -11,8 +11,17 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
       state.npcs[id].fear=36;
     }
     state.npcLife.lastCourtSolo=-4;
+    // 只固定本次成功掷值，让未核实的证物能留到下旬。名单与结算都走游戏本身。
+    const prepare=npcLifePrepare;
+    npcLifePrepare=function(...args){
+      const b=prepare(...args);
+      if(b.deliberation?.turn===2)b.deliberation.roll=0;
+      npcLifePrepare=prepare;
+      return b;
+    };
   });
   const act={pair:1,move:'设局',stake:'北军遗孤能否免于连坐',item:'朱绫保结',
+    news:'裴贵嫔想凭朱绫保结替北军遗孤求情，免他们跟着父辈受罚。冯昭仪要先逐个核清孩子的姓名，怕有人混进名册。',
     why:'军中旧部只认能替遗孤担保的人',act:'仿对手笔迹，在保结末页补上了逃将的名字',
     seen:'朱绫保结被退了回来，兵部请两宫各交一份原册',sign:'朱绫边有三排针眼，落款却压在最里一排',next:'让对手自己撤回担保'};
   await api(true);
@@ -32,6 +41,7 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   assert.ok(!proof,'测试档须先有传闻');
   const news=await $('#palaceNewsBody .court-free').innerText();
   assert.match(news,/朱绫保结/);assert.match(news,/北军遗孤/);
+  assert.match(news,/跟着父辈受罚.*逐个核清孩子的姓名/s);
   assert.doesNotMatch(news,/针眼|逃将|军中旧部/);
   await tour('新旬报',['这一桩，认准物件名','谁想做什么，办成了吗？','想插手，从哪里开始？']);
   await checkSize();await shot('自由暗流-第一旬');
@@ -41,9 +51,12 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   await page.evaluate(()=>UI.openSheet('设置'));
   await click('.sheet-snav button:text-is("通用")');
   await click('button:text-is("查看暗流账")');
-  const help=['先看她们在争什么','这一步是谁想的？','这段旬报是谁写的？','她留下了什么破绽？','谁知道这句话？'];
+  const ledger=['合写花了多少？','从哪一旬读起？','她们怎么碰到一起的？','想看得更细？'];
+  await tour('人物经历',ledger);
+  await click('.journal-more:has(.court-trace) > summary');
+  const help=['这一步是谁想的？','这段旬报是谁写的？','她留下了什么破绽？','谁知道这句话？'];
   await tour('谋划',help);
-  await click('#sheet .guide-open');await tour('谋划',['这本账有剧透',...help],true);
+  await click('#sheet .guide-open');await tour('谋划',['这本账有剧透','先挑一个人',...ledger,...help],true);
   assert.match(await $('.court-book').innerText(),/模型谋划/);
   assert.match(await $('.court-trace').innerText(),/尚待复核[\s\S]*留痕[\s\S]*三排针眼/);
   await $('.court-caption').evaluate(el=>el.closest('#sheetBody').scrollTop=0);
@@ -69,7 +82,7 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   await api(true);
   await click('#screen-main [data-tab="宫务"]');
   const guide=['自己决定怎样插手','发送前先看这一行'];
-  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你',...guide,'写好了怎么交代？']:guide);
+  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你',...guide,'写好了怎么交代？','不登门也能劝她']:[...guide,'不登门也能劝她']);
   const before=await story();
   const energy=()=>page.evaluate(()=>state.energy);
   const budget=await energy();
@@ -147,6 +160,7 @@ export async function checkCourtPlans({page,click,$,snapshot,restore,tour,firstV
   assert.ok(c.closed);assert.ok(!c.trail.some(r=>r.input));
   assert.equal(c.trail.at(-1).title,'失势');
   await page.evaluate(()=>UI.openSheet('查看暗流账'));
+  await click('.journal-more:has(.court-judgment)>summary');
   await tour('裁断',['这一案凭什么定的？']);
   assert.match(await $('.court-judgment').innerText(),/人证[\s\S]*裁断[\s\S]*处分[\s\S]*宠爱[\s\S]*忌惮/);
   await $('.court-judgment').evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -362,6 +376,8 @@ export async function checkCourtDispatch({page,click,$,tour,notices,api,requests
     }),[[text],[text],[text]]);
     await page.evaluate(()=>UI.openSheet('查看暗流账'));
     await page.waitForTimeout(220);
+    await tour('人物经历',['从哪一旬读起？','她们怎么碰到一起的？','想看得更细？']);
+    await click('.journal-more:has(.court-news-source)>summary');
     await tour('公报稿源',['这段旬报是谁写的？']);
     assert.match(await $('.court-news-source').innerText(),voice?/模型写来由/:branch==='缺稿'?/据实简述/:/模型撰写/);
     assert.equal(requests.length,count+1);

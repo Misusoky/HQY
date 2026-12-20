@@ -1,3 +1,4 @@
+import {checkCourtJournals} from './court-journals-mobile.mjs';
 import {legacyOpenings} from './legacy-court-fixtures.mjs';
 import {checkCourtPlans,checkCourtDispatch} from './court-plans-mobile.mjs';
 // 本地手机回归。内测域名和模型请求均由本地拦截。传 --saves DIR 可导出两份合成的验收档。
@@ -11,7 +12,8 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const firstVisit=!!process.env.COURT_FRESH;
 const dispatch=process.argv.includes('--dispatch');
-const plans=dispatch||process.argv.includes('--plans');
+const journals=process.argv.includes('--journals');
+const plans=dispatch||journals||process.argv.includes('--plans');
 const out=process.argv.includes('--saves')&&process.argv[process.argv.indexOf('--saves')+1];
 if(out)mkdirSync(out,{recursive:true});
 const host='https://dev.hongqiangyin-preview.pages.dev';
@@ -30,6 +32,7 @@ await page.route('**/*',route=>{
   if(url.origin==='https://model.invalid'){
     requests.push(route.request().postDataJSON().messages.map(m=>m.content).join('\n'));
     const answer=replies.shift();
+    if(typeof answer==='function')return answer(route);
     if(!answer)errors.push('意外的叙事请求');
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{finish_reason:'stop',
       message:{role:'assistant',content:JSON.stringify(answer||{})}}]}});
@@ -70,7 +73,7 @@ async function tour(name,expected,replay=false){
       const card=document.querySelector('.panel-guide').getBoundingClientRect();
       const copy=document.querySelector('.guide-copy');
       const target=document.elementFromPoint((ring.left+ring.right)/2,(ring.top+ring.bottom)/2);
-      const el=target?.closest('button,summary,textarea,input,.court-path,.court-private,.npc-correction,li')||target;
+      const el=target?.closest('button,summary,textarea,input,.journal-day,.court-private,.npc-correction,li')||target;
       return {title:document.querySelector('.guide-head strong').innerText,copy:copy.innerText,
         target:el?.id+' '+(el?.innerText||'').slice(0,46),action:el?.getAttribute('onclick'),clipped:copy.scrollHeight-copy.clientHeight,
         clear:(card.bottom<=ring.top||card.top>=ring.bottom)&&card.left>=0&&card.right<=innerWidth+1&&
@@ -96,7 +99,7 @@ async function tour(name,expected,replay=false){
   assert.equal(requests.length,count);
   console.log('说明',name,expected.length,replay?'手动重看':'已验');
 }
-const checkSize=async()=>assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.court-book,.court-story,.court-beat,.npc-fact')]
+const checkSize=async()=>assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.court-book,.journal-day,.journal-picker,.journal-links,.npc-fact')]
   .every(el=>el.scrollWidth<=el.clientWidth+1)));
 const start=()=>{
   const seedRandom=()=>{let seed=1549;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)};
@@ -170,7 +173,7 @@ async function advance(turn,keepNews=false,rest=false){
 async function act(text,narrative,result,image){
   await api(true);
   await click('#screen-main [data-tab="宫务"]');
-  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想改变这桩事？','写好了怎么交代？']:['想改变这桩事？']);
+  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想改变这桩事？','写好了怎么交代？','不登门也能劝她']:['想改变这桩事？','不登门也能劝她']);
   await $('#focusText').fill(text);
   const count=requests.length;
   replies.push({narrative,hasEvent:false,statePatch:{npcLife:{currents:[]},'protagonist.attributes.忌惮':1},changes:[]});
@@ -197,7 +200,7 @@ async function ask(who,question,line,intervene=false,preview){
   await click('#sheetBody [onclick*="'+who+'"]');
   await click('#incidentModal button:has-text("前往应对")');
   const talk=plans?'问的是这一桩吗？':'接着上回的事问';
-  await tour('追问',firstVisit?[talk,'写好再发','说完了怎么回去？']:[talk]);
+  await tour('追问',firstVisit?[talk,'写好再发','说完了怎么回去？','你说的话也算数']:[talk,'你说的话也算数']);
   if(preview)await preview();
   await $('#chatInput').fill(question);
   await click('#chatDraft .go');
@@ -227,28 +230,30 @@ try{
   await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','设置/笔墨','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
     if(!fresh||!['六宫','chatview','宫务','宫务/行事','NPC详情'].includes(key))localStorage.setItem('hqy.guide.'+key,'1')},firstVisit);
   await page.evaluate(()=>UI.openSheet('设置'));
+  await tour('笔墨余额',['笔墨是怎么扣的？','谁来续写六宫？']);
   if(dispatch){
-    await tour('笔墨余额',['写旬报怎样算笔墨？']);
     assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.设置/选墨')),null);
     const info='#sheet button[aria-controls="devInkInfo"]';
     assert.equal(await $('#devInkInfo').isVisible(),false);
     await click(info);
-    assert.match(await $('#devInkInfo').innerText(),/共用同一份余额/);
-    await click(info);
+    assert.match(await $('#devInkInfo').innerText(),/每段成功生成按实际用量/);
+    await click('#devInkClose');
     assert.equal(await $('#devInkInfo').isVisible(),false);
     inkAvailable=true;
     await click('#sheet button:text-is("刷新笔墨")');
-    await tour('选墨',['这次用哪种墨？']);
+    await tour('选墨',['怎么领笔墨？']);
     assert.match(await $('#trialQuotaText').innerText(),/978.*1000/);
     assert.equal(await page.evaluate(()=>Trial.active()),false);
   }
   await click('.sheet-snav button:text-is("通用")');
   await tour('设置',['想看六宫背后发生了什么？']);
   await click('button:text-is("查看暗流账")');
-  await tour('空账',['这本账有剧透']);
-  assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/进展')),null);
+  await tour('空账',['这本账有剧透','先挑一个人']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/逐旬')),null);
   await click('#sheet .sheet-close');
-  if(plans){
+  if(journals){
+    await checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,v,w});
+  }else if(plans){
     await (dispatch?checkCourtDispatch:checkCourtPlans)({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize});
   }else{
   await advance(1);
@@ -265,12 +270,17 @@ try{
   await page.evaluate(()=>UI.openSheet('设置'));
   await click('.sheet-snav button:text-is("通用")');
   await click('button:text-is("查看暗流账")');
-  const ledger=['一案从哪里看起？','怎样看出前因后果？','谁知道这句话？'];
-  await tour('案情',ledger);
+  const ledger=['从哪一旬读起？','她们怎么碰到一起的？','想看得更细？'];
+  await tour('按人翻账',ledger);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/私话')),null);
+  await click('.journal-more:has(.court-private) > summary');
+  await tour('私话',['谁知道这句话？']);
   await click('#sheet .guide-open');
-  await tour('案情',['这本账有剧透',...ledger],true);
+  await tour('按人翻账',['这本账有剧透','先挑一个人',...ledger,'谁知道这句话？'],true);
   await $('.court-caption').evaluate(el=>el.closest('#sheetBody').scrollTop=0);
-  assert.match(await $('.court-book').innerText(),/结盟.*告发.*反击.*失势/);
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.journal-day')].map(el=>Number(el.dataset.journalTurn))),
+    await page.evaluate(()=>[...new Set(courtCurrents()[0].trail.filter(r=>npcJournalPeople(courtCurrents()[0],r).includes(document.querySelector('#journalPerson').value)).map(r=>r.turn))].reverse()));
+  assert.match(await $('.journal-day').innerText(),/撤牌|撤去|停牌/);
   await checkSize();await shot('请印书-失势');
   await click('#sheet .sheet-close');
   for(let t=7;t<=10;t++)await advance(t);
@@ -295,8 +305,8 @@ try{
   if(out){
     await page.evaluate(()=>UI.openSheet('查看暗流账'));
     await page.waitForTimeout(260);
-    assert.match(await $('.court-story').innerText(),/可私访/);
-    await $('.court-story .court-beat.latest').evaluate(el=>el.scrollIntoView({block:'end'}));
+    assert.match(await $('.journal-days').innerText(),/可私访/);
+    await $('.journal-day').evaluate(el=>el.scrollIntoView({block:'end'}));
     await shot('宫门案-可私访');
     await click('#sheet .sheet-close');
     assert.equal((await clue()).length,0);
@@ -332,7 +342,7 @@ try{
   await page.evaluate(()=>UI.openSheet('查看暗流账'));
   await page.waitForTimeout(250);
   await checkSize();await shot('宫门案-处分');
-  await $('.court-story .court-beat.latest').evaluate(el=>el.scrollIntoView({block:'end'}));
+  await $('.journal-day').evaluate(el=>el.scrollIntoView({block:'end'}));
   await shot('宫门案-追查');
   await click('#sheet .sheet-close');
   console.log('高宠身故后隔旬私访，读档取证及故人档案断言通过');

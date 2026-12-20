@@ -879,7 +879,7 @@ async function callModel(userMsg,opts){
   let usageTotal=null;
   const send=async messages=>{
     if(opts?.signal?.aborted)throw abortedError();
-    let inkReceipt=null;
+    let inkReceipt=null,inkCharge;
     const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
     modelControllers.add(ctrl);
     const forwardAbort=()=>ctrl.abort();
@@ -918,6 +918,7 @@ async function callModel(userMsg,opts){
         if(Array.isArray(obj)){for(const x of obj)takeObj(x);return}
         if(obj.error){const em=obj.error.message||obj.error.code||JSON.stringify(obj.error);throw new Error('接口返回错误：'+em)}
         if(inkAction&&typeof obj.inkReceipt==='string'&&obj.inkReceipt)inkReceipt=obj.inkReceipt;
+        if(inkAction&&Number.isFinite(obj.inkCharge)&&obj.inkCharge>0)inkCharge=obj.inkCharge;
         if(obj.usage)usage=obj.usage;
         else if(obj.usageMetadata&&!usage)usage={prompt_tokens:obj.usageMetadata.promptTokenCount,completion_tokens:obj.usageMetadata.candidatesTokenCount,cached_tokens:obj.usageMetadata.cachedContentTokenCount,thought_tokens:obj.usageMetadata.thoughtsTokenCount};
         if(obj.model)respModel=obj.model;
@@ -979,6 +980,13 @@ async function callModel(userMsg,opts){
         }
       }
       if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
+      if(opts?.onUsage){
+        // 后台合写单独记录这次回包的实报数，不覆盖设置里前台的「上次请求」。
+        const c=usage?.billing_usage?.claude_usage;
+        const valid=n=>Number.isSafeInteger(n)&&n>=0?n:undefined;
+        opts.onUsage({input:valid(c?c.input_tokens+(c.cache_creation_input_tokens||0)+(c.cache_read_input_tokens||0):usage?.prompt_tokens),
+          output:valid(c?c.output_tokens:usage?.completion_tokens),cached:valid(c?.cache_read_input_tokens??usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens),ink:inkCharge});
+      }
       if(usage&&!opts?.background){ // 耗时与 token 用量：用于判断慢在输入还是输出
         const u=usage;
         const sec=(Date.now()-started)/1000;
@@ -1300,6 +1308,19 @@ function separateCourtPlan(p){
       if(obj===p&&['scene','statePatch'].includes(k))continue;
       if(Array.isArray(v))obj[k]=v.filter(row=>!copied(row));
       else if(typeof v==='string'&&copied(v))obj[k]=clean(v);
+      else if(k==='npcLife'&&v&&typeof v==='object'){
+        const safe=[];
+        for(const [name,row] of Object.entries(v)){
+          if(!copied(row))safe.push([name,row]);
+          // 同一人捎来的私话单独验收。不能让泄露提案的经过吞掉合规的回话，反过来也一样。
+          else if(row&&typeof row.回话==='string'){
+            const {回话,...rest}=row;
+            if(!copied(rest))safe.push([name,rest]);
+            else if(!copied(回话))safe.push([name,{回话}]);
+          }
+        }
+        obj[k]=Object.fromEntries(safe);
+      }
       else if(v&&typeof v==='object'&&copied(v))delete obj[k];
     }
   }
@@ -1308,8 +1329,10 @@ function separateCourtPlan(p){
 function parsePrivateLife(raw){
   const {p}=parseModelObject(raw);
   const patch=p.statePatch||p;
-  const plan=patch.courtPlan||((patch.who&&patch.target||patch.pair)&&patch.move?patch:null);
-  const scoped={statePatch:{courtPlan:plan,npcLife:patch.npcLife}};
+  const plan=patch.courtPlan||p.courtPlan||((patch.who&&patch.target||patch.pair)&&patch.move?patch:null);
+  // 合写偶尔把整张名册放在 statePatch 旁边。只认一张，不合并两处，也不接受多出来的数值改动。
+  const life=patch.npcLife??(typeof npcJournalEnabled==='function'&&npcJournalEnabled()?p.npcLife:undefined);
+  const scoped={statePatch:{courtPlan:plan,npcLife:life}};
   separateCourtPlan(scoped);
   const known=guardExitedStory(scoped,typeof state==='undefined'?null:state);
   return {npcLife:known.statePatch?.npcLife,courtPlan:plan};

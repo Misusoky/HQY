@@ -359,6 +359,83 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   }
   return Object.keys(npcs).length;
 }
+// 续写只存已核收的句子。请求、原始回包和笔墨凭单都不进档，读档也不重算人物交情。
+function normalizeNpcJournals(s,book){
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  const turn=s.turn||0;
+  if(book.counsels!=null){
+    // 未读回音按序号指回原话。清理坏项时也要同步索引，绝不把别人的答复挪给她。
+    const index=new Map(),safe=[];
+    for(const [i,r] of (Array.isArray(book.counsels)?book.counsels:[]).entries()){
+      if(!valid(r?.turn)||r.turn>turn||typeof r.who!=='string'||!Object.hasOwn(s.npcs,r.who)||
+         ![0,1,2].includes(r.level)||typeof r.input!=='string'||r.input.length>180||!r.input||
+         typeof r.report!=='string'||!r.report||r.report.length>480||typeof r.kind!=='string'||r.kind.length>10)continue;
+      if(!r.applied&&(!Number.isFinite(r.favor)||!Number.isFinite(r.fear)||!COURT_COUNSEL_KINDS.includes(r.kind)))continue;
+      if(r.rival&&!Object.hasOwn(s.npcs,r.rival))delete r.rival;
+      if(r.edge!=null&&![1,2].includes(r.edge))delete r.edge;
+      if(r.tie!=null&&(!Number.isFinite(r.tie)||Math.abs(r.tie)>8))delete r.tie;
+      if(r.answer!=null&&(typeof r.answer!=='string'||r.answer.length>50))delete r.answer;
+      if(r.later!=null&&(typeof r.later!=='string'||r.later.length>36||r.failed||r.applied||r.superseded))delete r.later;
+      index.set(i,safe.length);
+      safe.push(r);
+    }
+    book.counsels=safe;
+    book.news=book.news.filter(row=>{
+      if(!row.kind?.startsWith('递话/'))return true;
+      const target=index.get(row.counsel);
+      if(target==null||safe[target].who!==row.who)return false;
+      row.counsel=target;
+      return true;
+    });
+  }
+  const pages=[],seen=new Set();
+  for(const page of Array.isArray(book.journals)?book.journals:[]){
+    if(!valid(page?.turn)||page.turn>=turn||seen.has(page.turn)||!Array.isArray(page.rows))continue;
+    seen.add(page.turn);
+    const used=new Set(),rows=[];
+    const person=id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&!used.has(id);
+    const sentence=t=>typeof t==='string'&&t.length<=120;
+    for(const r of page.rows){
+      if(!person(r?.who)||!sentence(r.why)||!sentence(r.text)||!r.text||
+        r.partner&&(!person(r.partner)||r.who===r.partner||!sentence(r.motive)))continue;
+      const clean={who:r.who,why:r.why,text:r.text};
+      if(r.partner){clean.partner=r.partner;clean.motive=r.motive}
+      if(Array.isArray(r.guests)){
+        const ids=r.guests.filter(id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&id!==r.who&&id!==r.partner);
+        if(ids.length)clean.guests=[...new Set(ids)].slice(0,3);
+      }
+      if((clean.partner||clean.guests?.length===1)&&['交好','结怨'].includes(r.tie))clean.tie=r.tie;
+      rows.push(clean);
+      used.add(r.who);
+      if(r.partner)used.add(r.partner);
+    }
+    const date=typeof page.date==='string'?page.date.slice(0,28):'';
+    const saved={turn:page.turn,date,rows,size:valid(page.size)?Math.max(page.size,used.size):used.size};
+    if(page.names&&typeof page.names==='object'){
+      const ids=new Set(rows.flatMap(r=>[r.who,r.partner,...(r.guests||[])].filter(Boolean)));
+      const names=Object.entries(page.names).filter(([id,t])=>ids.has(id)&&typeof t==='string'&&t.length>1&&t.length<=32);
+      if(names.length)saved.names=Object.fromEntries(names);
+    }
+    pages.push(saved);
+  }
+  if(book.journals!=null)book.journals=pages.sort((a,b)=>a.turn-b.turn);
+  if(book.journalTurn!==turn)delete book.journalTurn;
+  const pending=book.journalPending;
+  if(pending&&book.journalTurn===turn&&pending.turn===turn-1&&valid(pending.size)&&!seen.has(pending.turn))
+    book.journalPending={turn:pending.turn,size:pending.size};
+  else delete book.journalPending;
+  const q=book.journalStat;
+  if(!q||!valid(q.turn)||q.turn>=turn||!valid(q.count)||!valid(q.size)||q.count>q.size)delete book.journalStat;
+  else{
+    const stat={turn:q.turn,count:q.count,size:q.size};
+    if(valid(q.answers)&&q.answers>0&&q.answers<=q.size)stat.answers=q.answers;
+    for(const k of ['input','output','cached','ink','seconds'])if(Number.isFinite(q[k])&&q[k]>=0)stat[k]=q[k];
+    if(typeof q.missed==='string')stat.missed=q.missed.slice(0,24);
+    if(q.reasons&&typeof q.reasons==='object')stat.reasons=Object.fromEntries(Object.entries(q.reasons)
+      .filter(([k,v])=>k.length<18&&valid(v)&&v>0&&v<=stat.size-stat.count).slice(0,8));
+    book.journalStat=stat;
+  }
+}
 // 旧案保留原来的流程。读档只整理结构，不重新谋划、补证、发公报或执行待定的行动。
 function normalizeCourtBook(s,book){
   if(book.currents!=null){
@@ -435,6 +512,7 @@ function normalizeState(s){
       book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/')||row.who==='本宫'&&row.kind?.startsWith('暗流/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
       normalizeCourtBook(s,book);
+      normalizeNpcJournals(s,book);
     }
   }
   ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计
