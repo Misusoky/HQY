@@ -57,7 +57,7 @@ const Trial=(()=>{
     if(active())return;
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
   }
-  function priorityPane(){return '<p class="sheet-note">内置笔墨使用松烟墨，也可在「笔墨」页分别指定自配接口。</p>';}
+  function priorityPane(){return '<p class="sheet-note">可以在「笔墨」页分别指定内置笔墨或自配接口。</p>';}
   let infoTrigger=null;
   function showInfo(button){
     const info=document.getElementById('devInkInfo');
@@ -77,7 +77,7 @@ const Trial=(()=>{
     if(!snapshot||(snapshot.nextRefillAt&&Date.now()>=snapshot.nextRefillAt))void refresh();
     const info='<style>#devInkClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style><dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" tabindex="-1" autofocus style="font-size:15px;outline:none">笔墨说明</strong><button type="button" id="devInkClose" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
-      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 内置笔墨默认使用松烟墨；等 12 秒还没回话时，会自动换备用接口。只按最终采用的一次回复扣笔墨。</p>'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 使用笔墨时，等 12 秒还没回话会自动换备用接口。只按最终采用的一次回复扣笔墨。</p>'+
       '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用完了怎么办？</strong> 每段成功生成按实际用量扣 1～24 笔墨，缓存命中扣得更少。失败不扣，为修复格式而重生成也不重复扣。每天北京时间零点补到 1000，不是每天再加 1000。</p>'+
       '<p class="sheet-note" style="margin:0"><strong>想用自己的接口？</strong> 先去「API设置」添加并存为常用，再回笔墨页分配「剧情对话」和「其他用途」。指定过的就按分工走，用自己的接口不扣这里的笔墨。</p></dialog>';
     return '<div class="sec"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'+

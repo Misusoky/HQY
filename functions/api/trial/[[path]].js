@@ -134,7 +134,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     if(b.inkType!=null&&!['hui','songyan'].includes(b.inkType))return err('内测笔墨类型无效。',400);
     const ink=keys.songyan?'songyan':'hui'; // 兼容旧页面请求，内置优先松烟墨
     const messages=b.messages.map(({role,content})=>({role,content}));
-    if(ink==='songyan'&&messages.at(-1).role!=='user')return err('松烟墨这次无法接话，未扣内测笔墨。',400);
+    if(ink==='songyan'&&messages.at(-1).role!=='user')return err('这次笔墨未能接话，未扣内测笔墨。',400);
     const ping=legacy&&messages.length===1&&messages[0].role==='user'&&messages[0].content==='ping'&&b.max_tokens===1;
     const max_tokens=ping?4:Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
     const reserve=(requestBody.size+HEADROOM)*2+max_tokens*8;

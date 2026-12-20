@@ -3562,7 +3562,7 @@ const UI={
       const saved=selectedApiProfile(s,lane);
       const selected=hasInk&&['@ink-hui','@ink-songyan'].includes(saved)?'@ink':saved;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨（松烟墨）','songyan']]:[]),
+        ...(hasInk?[['@ink','笔墨','songyan']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
