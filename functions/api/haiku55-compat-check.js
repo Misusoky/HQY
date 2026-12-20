@@ -1,4 +1,4 @@
-const until=1797740909947;
+const until=1797741104413;
 const digest='6570d6e6ad1b657b33d0ed9737d246f7c0b3e0a1936d3e8a351921196e40d380';
 const no=()=>new Response(null,{status:404});
 const json=(obj,status=200)=>Response.json(obj,{status,headers:{'cache-control':'no-store'}});
@@ -21,7 +21,7 @@ export async function onRequest({request,env}){
  if(!Array.isArray(b.messages)||!b.messages.length||b.messages.length>60||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m.content!=='string')||JSON.stringify(b.messages).length>95000)return json({error:'shape'},400);
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),45000),t=Date.now();
  try{
- const u=await fetch('https://ddtnew.com/v1/chat/completions',{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'claude-haiku-5-5',messages:b.messages.map(({role,content})=>({role,content})),temperature:.75,max_tokens:Math.min(2200,Math.max(64,Number(b.max_tokens)||1800)),stream:false})});
+ const u=await fetch('https://ddtnew.com/v1/chat/completions',{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'claude-haiku-5-5',messages:b.messages.map(({role,content})=>({role,content})),max_tokens:Math.min(2200,Math.max(64,Number(b.max_tokens)||1800)),stream:false})});
  const h={'cache-control':'no-store','content-type':'application/json','x-hqy-upstream-ms':String(Date.now()-t)};
  if(!u.ok){
  let e;try{const out=await u.json();e=out?.error||out}catch{}

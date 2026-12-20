@@ -1,1 +1,1 @@
-{"version":1,"include":["/api/trial/*","/api/haiku55-group-check"],"exclude":[]}
+{"version":1,"include":["/api/trial/*","/api/haiku55-compat-check"],"exclude":[]}
