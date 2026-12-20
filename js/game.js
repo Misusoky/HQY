@@ -4315,6 +4315,36 @@ const Game={
     if(tail)out.push({type:last===0?'plain':'narr',text:tail});
     return out.filter(s=>s.text&&!/^[\s。，、；：！？…—·'"“”‘’「」『』()（）]+$/.test(s.text)); // 纯标点不成段
   },
+  // 圆括号在 NPC 气泡中标动作。去掉模型多包的一层，只拆有配对依据的片段；
+  // 台词原有的引语（如「把（甲）收好」）不按动作解释。
+  splitNpcAction(text,depth=0){
+    text=String(text||'').trim();
+    if(!text||depth>=6)return null;
+    const out=[],quotes={'「':'」','『':'』','“':'”','"':'"'};
+    let quote='',level=0,start=0,last=0,matched=false;
+    const add=(type,value)=>{
+      const t=value.trim();
+      if(t&&!/^[\s。，、；：！？…—·()（）]+$/.test(t))out.push({type,text:t});
+    };
+    for(let i=0;i<text.length;i++){
+      const c=text[i];
+      if(quote){if(c===quote)quote='';continue}
+      if(quotes[c]){quote=quotes[c];continue}
+      if(c==='（'||c==='('){if(!level)start=i;level++;continue}
+      if(c!=='）'&&c!==')'||!level)continue;
+      if(--level)continue;
+      matched=true;
+      add('say',text.slice(last,start));
+      const inner=text.slice(start+1,i).trim();
+      const split=/^[（(]/.test(inner)?this.splitNpcAction(inner,depth+1):null;
+      if(split)out.push(...split);
+      else add('act',inner);
+      last=i+1;
+    }
+    if(!matched)return null;
+    add('say',text.slice(last));
+    return out;
+  },
   sceneParts(sc){ // API 语义分段：scene.parts=[{type:"narr"|"act"|"say"|"quote",text,who?}]
     let arr=sc&&sc.parts;
     if(typeof arr==='string'){try{arr=JSON.parse(arr)}catch(e){arr=null}}
@@ -4332,21 +4362,31 @@ const Game={
     const SELF_SAY_RE=/本官|本宫|本座|臣妾|妾身|奴婢|奴才|老奴|微臣|小人|朕|寡人/; // 自称：这段话只可能出自人物口中
     const REPORT_RE=/说|道|问|答|称|听|见|传|信|纸|写|嘱咐|吩咐|告诉|回禀|来报|传闻/; // 转述口吻：话是别人带到的，不是本人在说
     const fixParenQuote=t=>String(t||'').replace(/(低声道|回道|问道|答道|叹道|笑道|说道|传的话|说是|嘱咐|叮嘱|写着|写道|言道|说|问|答|言)）([^（）]{1,40}?)（/g,'$1「$2」'); // 模型拿圆括号当引号（说是）…（）：界面把圆括号当动作渲染，先洗回「」
-    for(const p of arr){
-      if(p==null)continue;
+    const typeOf=p=>String(p?.type||p?.t||p?.role||'').trim().toLowerCase();
+    const sayTags=['say','dialog','dialogue','npc','speech','character','char','台词','对白'];
+    const actTags=['act','action','gesture','manner','动作','神态','举止'];
+    const expanded=arr.filter(p=>p!=null).flatMap(p=>{
+      const raw=typeOf(p);
+      if(!sayTags.includes(raw)&&!actTags.includes(raw))return [p];
+      const split=this.splitNpcAction(filterText(pick(p)));
+      if(!split?.length)return [p];
+      return split.map(({type,text})=>({...p,type,text,who:p.who||p.speaker||p.name||(arr.length===1?sc.speaker:''),
+        _inferredSpeech:actTags.includes(raw)&&type==='say'}));
+    });
+    for(const p of expanded){
       let text=filterText(pick(p)).trim();
       if(!text||/^[\s。，、；：！？…—·'"“”‘’「」『』()（）]+$/.test(text))continue;
       text=fixParenQuote(text);
       const raw=String(p.type||p.t||p.role||'').trim().toLowerCase();
       const isQuote=['quote','quoted','cite','citation','refer','references','引用','转述','引述'].includes(raw);
-      const isSay=['say','dialog','dialogue','npc','speech','character','char','台词','对白'].includes(raw);
-      const isAct=['act','action','gesture','manner','动作','神态','举止'].includes(raw);
+      const isSay=sayTags.includes(raw);
+      const isAct=actTags.includes(raw);
       if(isSay||isQuote)text=fixEmperorMention(text); // 台词里提天子称“陛下”，不写“帝”
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
       const alias=(isSay||isAct)&&(p.speaker||p.name);
       let who=String(p.who||alias||(isSay&&arr.length===1&&sc.speaker)||'').trim();
       if((isSay||isAct)&&who&&(/^(?:你|主控|玩家|player|user|me)$/i.test(who)||who===state?.protagonist?.name))continue;
-      const unverified=!isSay||(!who&&Array.isArray(sc.speakers)&&sc.speakers.length>1)||
+      const unverified=!isSay||p._inferredSpeech||(!who&&Array.isArray(sc.speakers)&&sc.speakers.length>1)||
         (who&&isPlaceholderWho(who))||
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
       if(type==='act'){ // 模型常把主控/旁人的整段叙事塞进 act：以「你」起句、或通篇第二人称叙述（还带着叙事动作）的，其实是旁白
@@ -4585,16 +4625,13 @@ const Game={
         }
         return acts;
       });
-      // 旧回包常在未加引号的对白前加括号动作。仅恢复能确认的本人喜好句，不把动作和转述送去记账。
-      if(raw.length===1&&raw[0].type==='plain'){
-        const acts=[];let tail=raw[0].text,m;
-        while((m=tail.match(/^[（(]([^）)]+)[）)]\s*/u))){
-          acts.push({type:'narr',text:m[1]});
-          tail=tail.slice(m[0].length).trim();
-        }
-        const direct=/^(?:我|本宫|臣妾|嫔妾|妾身|奴婢|奴才|朕|哀家)[^。！？]{0,14}(?:喜欢|最爱|偏爱|钟意|中意|爱吃|口味|吃得)/u.test(line);
-        const proved=trusted&&tail&&Object.entries(NPC_TASTE_POOLS).some(([kind,pool])=>pool.some(value=>npcTasteSpeechTerms(kind,value).some(term=>tail.includes(term))&&npcTasteDisclosure([tail],kind,value)));
-        if(direct||proved)raw.splice(0,1,...acts,{type:'dialog',text:tail});
+      // 旧回包的同一行也可能无引号地交替写动作与台词。
+      if((infant==null||infant>=2)&&raw.length===1&&raw[0].type==='plain'){
+        const split=this.splitNpcAction(raw[0].text);
+        if(split)raw.splice(0,1,...split.map(row=>({type:row.type==='say'?'dialog':'narr',text:row.text})));
+        else if(/^(?:我|本宫|臣妾|嫔妾|妾身|奴婢|奴才|朕|哀家)[^。！？]{0,14}(?:喜欢|最爱|偏爱|钟意|中意|爱吃|口味|吃得)/u.test(line)||
+          (trusted&&Object.entries(NPC_TASTE_POOLS).some(([kind,pool])=>pool.some(value=>npcTasteSpeechTerms(kind,value).some(term=>line.includes(term))&&npcTasteDisclosure([line],kind,value)))))
+          raw[0].type='dialog';
       }
       const segs=raw.map(seg=>seg.type==='dialog'?{text:completeNpcSpeech(trimNpcSpeech(sceneNpcSpeech(speaker,fixEmperorMention(seg.text)),said))}:{act:seg.text})
         .filter(seg=>seg.act||seg.text);

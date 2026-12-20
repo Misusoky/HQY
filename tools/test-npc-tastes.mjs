@@ -304,3 +304,30 @@ test('胃口说法不将转述、玩笑、猜测、反问或纯否定当作本�
   assert.equal(run('sys().length'),0);
   assert.equal(run('knownNpcTastes(state,servantId).length'),0);
 });
+
+test('何贵人截图：只给两段动作加单层括号，两句台词照常显示',()=>{
+  const run=fixture();
+  const mixed='（（指尖依然沾着花泥，眼神在你脸上停留了一瞬，似乎在衡量什么。））说得不错。宫里花事不少，可留意的人却寥寥。（（转身去了花架，取过一个白瓷花瓶，里头已倒了清水。）这个拿去用，省得你再费事）';
+  for(const path of ['say','act','legacy']){
+    run(`sceneCtx={who:npcId,lines:[]};$('#chatBody').children=[];
+      const entry=${JSON.stringify({type:path,who:'',text:mixed})};
+      if(entry.type==='legacy')Game.sayLine(entry.text,npcId);
+      else Game.sayParts(Game.sceneParts({who:npcId,parts:[entry]}));`.replace('const entry','var entry'));
+    const chunks=JSON.parse(run(`JSON.stringify($('#chatBody').children[0].children[0].children[1].children.map(
+      el=>({act:el.className==='b-act',text:el.textContent??el.text})))`));
+    assert.deepEqual(chunks.map(c=>c.act),[true,false,true,false],path);
+    assert.match(chunks[0].text,/^（指尖.*什么）$/);
+    assert.match(chunks[1].text,/^说得不错。.*寥寥。$/);
+    assert.match(chunks[2].text,/^（转身.*清水）$/);
+    assert.match(chunks[3].text,/^这个拿去用，省得你再费事。$/);
+  }
+});
+
+test('转述中的括号原样保留，动作或从错误动作字段猜出的台词不自动认作本人喜好',()=>{
+  const run=fixture();
+  assert.equal(run(`Game.sceneParts({who:servantId,parts:[{type:'say',who:servantId,text:'纸上写着「把（甲）交来」。'}]})[0].text`),'纸上写着「把（甲）交来」。');
+  run(`const word=pref.values.food;
+    Game.sayParts(Game.sceneParts({who:servantId,parts:[{type:'act',who:servantId,text:'（（她想了想。）奴婢打小最喜欢'+word+'。）'}]}));
+    Game.sayLine('（（她想，奴婢最喜欢'+word+'。））',servantId);`);
+  assert.equal(run('sys().length'),0);
+});
