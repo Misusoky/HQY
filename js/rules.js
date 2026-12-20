@@ -1826,6 +1826,50 @@ function mindReadCourt(s,id){
     npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':rankScoreOf(npcTitle)<rankScoreOf(me.rank)?'低于主控':'高于主控'
   };
 }
+function parseMindImpression(raw){
+  const src=String(raw||''),a=src.indexOf('{'),b=src.lastIndexOf('}');
+  let impression='';
+  try{if(b>a)impression=JSON.parse(src.slice(a,b+1))?.impression;}catch{}
+  if(typeof impression==='string'&&impression.trim())return {impression:impression.trim()};
+  const err=new Error('没能看清对方的心思，读心笺已退回');err.invalidJson=true;throw err;
+}
+function mindReadPerspective(text,court){
+  // 开头写成「你觉得她…」是在替玩家想，不是对方的心声。只拦明确的倒置。
+  if(/^[\s「“（(]*(?:你|主控)(?:心里|暗自|一向|素来|本就|向来|却也){0,2}(?:当|觉得|以为|认定|怀疑|看不起|轻看|不信|信不过|忌惮|瞧不起|把|对)[，、\s]*(?:她|他|对方|此人)/.test(text))return false;
+  const who=String(court?.npc?.name||'').trim();
+  return !(who&&text.startsWith('你是'+who));
+}
+// 家世以原始人物档案为准，不把拜访中的劝慰或传闻变成对方的出身。
+function mindReadOrigins(s,id){
+  const person=s.npcs?.[id]||{},player=s.protagonist||{};
+  const records=Array.isArray(person.profile?.biography)?person.profile.biography:[];
+  const row=records.map(b=>String(b?.text||b||'').trim()).find(t=>/^(?:今岁选秀入宫[，、]\s*)?出身/.test(t));
+  const own=String(row||'').replace(/^(?:今岁选秀入宫[，、]\s*)?出身[：:]?\s*/,'').split(/[，。；、]/)[0]
+    .replace(/(?:出身|之家|人家|门第|之女)$/,'').trim().slice(0,20);
+  const pFamily=[player.family,player.origin,player.familyBackstory].filter(Boolean);
+  return {speaker:own.length>=2?own:'',player:[player.family,player.origin].filter(Boolean).join('；').slice(0,120),
+    shared:own.length>=2&&pFamily.some(t=>String(t).includes(own))};
+}
+function mindReadOriginConsistent(text,origins,court){
+  const own=origins?.speaker;
+  if(!own)return true;
+  const line=String(text||'').trim().replace(/^[「『“]|[」』”]$/g,'').trim();
+  const mask=line.replace(/「[^」]*」|『[^』]*』|“[^”]*”/g,'　');
+  const escRE=v=>String(v||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const origin=escRE(own);
+  // 「织户出身，却偏要……」省去了是谁，重写时让心声落到明确的人。
+  const descriptor='(?:出身(?:于)?(?:是)?'+origin+'|'+origin+'(?:出身|之家|之女|人家|门第))';
+  const ambiguous=new RegExp('(?:^|[。！？；])\\s*'+descriptor+'(?:[，、。！？；]|$)');
+  if(ambiguous.test(mask))return false;
+  if(origins.shared)return true;
+  const names=['你','主控',court?.player?.name,court?.player?.title].filter(Boolean).map(escRE).join('|');
+  const owner='(?:'+names+')';
+  const join='(?:原本|原来|原是|本是|也是|同是|也是个|又是|是|本就|也|同|的|乃|自幼|都|竟|来自|生于|偏是|却是|不过|只是|无非|区区|个|一个|那位|家中|母家|娘家|一介){0,7}';
+  const mismatch=new RegExp(owner+join+'(?:'+descriptor+'|'+origin+'(?=[，。；、！？的]|$))');
+  const reversed=new RegExp(descriptor+'(?:的那位|的)?[，、\\s]*(?:原来|原|就|正|竟|也)?是'+owner);
+  const shared=new RegExp('(?:你我|我和你|你和我|我与你|你与我|我俩|咱俩|我们)(?:两人|二人|原来|原本|皆|都|也|同|是|为){0,6}'+descriptor);
+  return !mismatch.test(mask)&&!reversed.test(mask)&&!shared.test(mask);
+}
 function mindReadRankConsistent(text,court){
   // 只拦截明确矛盾的断言，不凭“姐姐”等含糊称呼猜测，也不再请求模型。
   const peer=/(?:你(?:与|和|同|跟)我|我(?:与|和|同|跟)你|你我|我俩|咱俩|我们(?:二人|俩)?)[，、 ]*(?:既|原|本|也|尚|如今|现在|今日|仍|俱|都|皆|同|是|为|居|属|身在|分属){0,8}(低位|高位|平级|同级|同阶|同品(?:级)?|位份相当|位分相当|品级相同|一样的位[份分])/;
