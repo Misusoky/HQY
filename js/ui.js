@@ -3405,6 +3405,7 @@ const UI={
   },
   sheetSettings(){
     return this.splitPanes('settings',[
+      ...(typeof Trial!=='undefined'&&Trial.scope?[{k:'笔墨',html:Trial.pane()}]:[]),
       {k:'存档',html:this.paneSaves()},
       {k:'通用',html:this.paneGeneral()},
       {k:'API设置',html:this.paneApi()},
@@ -3560,13 +3561,13 @@ const UI={
       </div>`;}).join(''):'';
     const options=lane=>{
       const selected=selectedApiProfile(s,lane);
-      const hasInk=typeof Trial!=='undefined'&&typeof Trial.usesInk==='function';
+      const hasInk=typeof Trial!=='undefined'&&Trial.scope;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨']]:[]),
+        ...(hasInk?[['@ink','笔墨（跟随笔墨页）'],['@ink-hui','徽墨','hui'],['@ink-songyan','松烟墨','songyan']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
-      return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
+      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+(Trial.enabled(ink)?'':' disabled'):''}>${esc(label)}</option>`).join('');
     };
     return `<div class="api-config">
       <div class="api-fields" oninput="Game.clearApiTest()">
@@ -3601,7 +3602,7 @@ const UI={
         <button class="btn btn-ghost" onclick="Game.clearAll()">清空本地全部数据</button>
       </details>
       </div>
-      ${typeof Trial!=='undefined'&&Trial.priorityPane?Trial.priorityPane():''}`;
+      ${typeof Trial!=='undefined'&&Trial.scope?Trial.priorityPane():''}`;
   }
 };
 /* 主角档案卡（新开局确认） */

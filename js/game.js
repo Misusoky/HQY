@@ -1258,7 +1258,7 @@ const HEQIN_FAMILY_PRESET=[
 ].join('\n');
 
 function routedModelReady(lane){
-  if(typeof Trial!=='undefined'&&Trial.active())return true;
+  if(typeof Trial!=='undefined'&&Trial.usesInk(loadSettings(),lane))return true;
   return !!configuredApi(loadSettings(),lane).apiKey;
 }
 
@@ -8744,7 +8744,8 @@ const Game={
     if(!['story','other'].includes(lane))return;
     const key=lane==='story'?'storyApiProfile':'otherApiProfile';
     let s=loadSettings();
-    if(id==='@ink'){
+    const ink=['@ink','@ink-hui','@ink-songyan'].includes(id);
+    if(ink){
       if(typeof Trial==='undefined'||!Trial.claim)return;
       if(select)select.disabled=true;
       const original=selectedApiProfile(s,lane);
@@ -8752,7 +8753,7 @@ const Game={
         if(select)select.value=original;toast(e.name==='AbortError'?'暂时连不上笔墨服务。':e.message||'暂时领不到笔墨。');return;
       }finally{if(select)select.disabled=false}
     }
-    if(id&&id!=='@legacy'&&id!=='@ink'&&!apiProfilesIn(s).some(p=>p.id===id))return;
+    if(id&&id!=='@legacy'&&!ink&&!apiProfilesIn(s).some(p=>p.id===id))return;
     if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
     s[key]=id;
     saveSettings(s);
@@ -8819,7 +8820,7 @@ const Game={
   },
   testApi(lane='story'){
     const settings=loadSettings(),ink=lane!=='draft'&&typeof Trial!=='undefined'&&Trial.usesInk?.(settings,lane);
-    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?'deepseek-flash':s.model,label=
+    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?Trial.routeModel(settings,lane):s.model,label=
       (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
     const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;
@@ -8834,8 +8835,9 @@ const Game={
     return fetch(ink?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',signal:controller.signal,redirect:'error',
       headers:{'Content-Type':'application/json',...(ink?{}:{'Authorization':'Bearer '+s.apiKey})},
-      body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
+      body:JSON.stringify({model,...(ink?{inkType:Trial.routeType(settings,lane)}:{}),messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
+      if(ink)void Trial.refresh();
       const ms=Date.now()-t0;
       const txt=await r.text();
       let j=null;try{j=JSON.parse(txt)}catch(e){}

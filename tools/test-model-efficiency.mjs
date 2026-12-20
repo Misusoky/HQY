@@ -308,12 +308,17 @@ test('剧情开场与接话走主模型，其他走辅助模型，留空沿用�
 test('试玩继续走统一入口；带存档的迷糊蝶确认只认可其他用途模型',async()=>{
   const {run,settings,ask,calls,replies}=fixture();
   settings.otherModel='support';
-  run("globalThis.Trial={active:()=>true,endpoint:()=>'/api/trial-chat',token:()=>'trial',applyResult(){},acceptMeta(){},noteResponse(){}}");
+  run("globalThis.Trial={usesInk:()=>true,routeType:(_,lane)=>lane==='other'?'hui':'songyan',routeModel:(_,lane)=>lane==='other'?'deepseek-flash':'claude-haiku-5-5',endpoint:()=>'/api/trial-chat',refresh(){}}");
   replies.push('{"narrative":"已处理。"}');
   await ask({storyCheck:'settle'});
-  assert.equal(calls.at(-1).model,'sample');
+  assert.equal(calls.at(-1).model,'deepseek-flash');
+  assert.equal(calls.at(-1).inkType,'hui');
   assert.equal(run('lastApiStat.lane'),'trial');
-  run("Trial.active=()=>false;globalThis.ButterflySaveConsent={endpoint:()=> 'https://invalid.example/v1/chat/completions'}");
+  replies.push('{"narrative":"已开场。"}');
+  await ask({kind:'event'});
+  assert.equal(calls.at(-1).model,'claude-haiku-5-5');
+  assert.equal(calls.at(-1).inkType,'songyan');
+  run("Trial.usesInk=()=>false;globalThis.ButterflySaveConsent={endpoint:()=> 'https://invalid.example/v1/chat/completions'}");
   const opts={expect:'butterflyGuide',approvedEndpoint:'https://invalid.example/v1/chat/completions'};
   await assert.rejects(ask({...opts,approvedModel:'sample'}),/重新确认/);
   replies.push('{"status":"answer","answer":"看宫谱。"}');

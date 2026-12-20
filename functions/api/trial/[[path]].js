@@ -1,112 +1,92 @@
-const MODEL = 'deepseek-flash';
-const LIMIT = 1_000_000; // millionths of CNY, not client-facing credit
-const TOTAL = 30 * LIMIT;
-const SLOTS = 30;
-const MAX_BODY = 110_000;
-const MAX_OUT = 2800;
-const COOKIE = '__Host-hqy_trial';
-const enc = new TextEncoder();
-const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{
-  status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}
-});
-const error = (message,status) => json({message},status);
-const exhausted = () => error('本轮试玩额度已用完。原档仍在，可在设置里换成自己的 API 继续。',429);
-const cookie = (request) => request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_trial=([a-f0-9]{64})(?:;|$)/)?.[1];
-async function digest(s) {
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+/* Isolated dev playtest: bounded generation attempts, not public ink or a currency ledger. */
+const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
+const SLOTS=4, PER_PASS=20, TOTAL=60, TTL=3*86400_000, MAX_BODY=140_000;
+const URLS={hui:'https://api.deepseek.com/v1/chat/completions',songyan:'https://ddtnew.com/v1/chat/completions'};
+const MODELS={hui:'deepseek-flash',songyan:'claude-haiku-5-5'};
+const enc=new TextEncoder();
+const json=(x,status=200,headers={})=>Response.json(x,{status,headers:{'cache-control':'no-store',...headers}});
+const err=(message,status,code)=>json({message,...(code?{code}:{})},status);
+const noInk=()=>err('内测试用次数已用完，或尚未领取。原档还在，可继续使用自己的 API。',429,'ink_unavailable');
+const key=v=>typeof v==='string'&&/^[!-~]+$/.test(v.trim())?v.trim():'';
+const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+const totalSql='(SELECT COUNT(*) FROM dev_ink_calls)';
+const passSql='(SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=?)';
+const idSafe=x=>typeof x==='string'&&/^[a-zA-Z0-9_.-]{1,110}$/.test(x)?x:null;
+function usageOf(u){
+  const c=u?.billing_usage?.claude_usage;
+  return c?{input:int(c.input_tokens),output:int(c.output_tokens),read:int(c.cache_read_input_tokens),write:int(c.cache_creation_input_tokens)}:
+    {input:int(u?.prompt_tokens),output:int(u?.completion_tokens),read:int(u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens),write:int(u?.prompt_tokens_details?.cache_write_tokens)};
 }
-async function read(request) {
-  if (!request.body) return null;
-  const reader = request.body.getReader();
-  const dec = new TextDecoder('utf-8',{fatal:true});
-  let size = 0, text = '';
-  try {
-    for (;;) {
-      const {done,value} = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BODY) { await reader.cancel(); return null; }
-      text += dec.decode(value,{stream:true});
-    }
-    return {body:JSON.parse(text+dec.decode()),size};
-  } catch { return null; }
+async function read(request){
+  const reader=request.body?.getReader();
+  if(!reader)return null;
+  const dec=new TextDecoder('utf-8',{fatal:true});let n=0,s='';
+  try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return null} s+=dec.decode(p.value,{stream:true});}return JSON.parse(s+dec.decode())}catch{return null}
 }
-export async function handleTrial({request,env},upstream=(...args)=>fetch(...args)) {
-  try {
-    if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
-        env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
-    const apiKey=String(env.DEEPSEEK_API_KEY).trim();
-    if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
-    const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=Date.now();
-    const token=cookie(request), id=token ? await digest(token) : null;
-    const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
-    if (action==='status' && request.method==='GET') {
-      await db.prepare('SELECT id FROM trial_passes LIMIT 1').first();
-      return json({available:true,active:!!pass&&pass.expires_at>now});
+async function digest(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function invoke(upstream,{ink,model,key,body,ms=38_000}){
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),ms);
+  try{
+    const r=await upstream(URLS[ink],{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({...body,model})});
+    if(r.status>=300&&r.status<400)return {status:r.status,outcome:'unknown'};
+    let data=null;try{data=await r.json()}catch{}
+    const providerId=idSafe(data?.id)||idSafe(r.headers.get('x-request-id'))||idSafe(r.headers.get('new-api-request-id'));
+    const code=String(data?.error?.code||'');
+    // Narrow pre-admission failures only. Rate limits, timeout, format errors and missing usage never trigger a second charge.
+    const unavailable=!r.ok&&!data?.usage&&([400,404,503].includes(r.status))&&['model_not_found','no_available_channel','no_channel_available','channel_not_found'].includes(code);
+    return {status:r.status,data,providerId,outcome:r.ok&&Array.isArray(data?.choices)?'generated':unavailable?'not_admitted':'unknown'};
+  }catch{return {status:502,outcome:ctrl.signal.aborted?'timeout':'unknown'}}finally{clearTimeout(timer)}
+}
+export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clock=()=>Date.now()){
+  const url=new URL(request.url),db=env.TRIAL_DB;
+  if(url.hostname!==HOST||!db)return json({available:false},503);
+  const keys={hui:key(env.DEEPSEEK_API_KEY),songyan:key(env.DDTOKENS_API_KEY)};
+  const enabledInkTypes=Object.keys(keys).filter(x=>keys[x]);
+  if(!enabledInkTypes.length)return json({available:false},503);
+  const action=url.pathname.split('/').at(-1),now=clock();
+  const token=request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_dev_ink=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const id=token?await digest(token):null;
+  try{
+    if(action==='status'&&request.method==='GET'){
+      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?) AS seats`).bind(id,now,id,now).first();
+      if(!row||!Number.isSafeInteger(row.total))return json({available:false},503);
+      const pool=Math.max(0,TOTAL-row.total);
+      return json({available:true,enabledInkTypes,devTest:true,active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
+        testRemaining:row.active?Math.max(0,Math.min(PER_PASS-row.used,pool)):null,testLimit:PER_PASS,poolExhausted:pool===0,ink:null,inkLimit:null});
     }
-    if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
-        !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
-    if (action==='start') {
-      if (pass) return pass.expires_at>now ? json({active:true}) : exhausted();
-      const raw=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
-      const expires=now+30*86400_000;
-      const row=await db.prepare('INSERT INTO trial_passes(id,created_at,expires_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM trial_passes) < ? RETURNING id')
-        .bind(await digest(raw),now,expires,SLOTS).first();
-      if (!row) return error('本轮试玩名额已领完。你仍可填写自己的 API 开始。',429);
-      return json({active:true},200,{'set-cookie':COOKIE+'='+raw+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
+    if(request.method!=='POST'||request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return err('请求无效',403);
+    if(action==='start'){
+      if(id&&await db.prepare('SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?').bind(id,now).first())return json({active:true});
+      const pass=(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
+      const row=await db.prepare(`INSERT INTO dev_ink_passes(id,expires_at) SELECT ?,? WHERE
+       (SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?)<? AND ${totalSql}<? RETURNING id`).bind(await digest(pass),now+TTL,now,SLOTS,TOTAL).first();
+      if(!row)return noInk();
+      return json({active:true},200,{'set-cookie':COOKIE+'='+pass+'; Path=/; Max-Age='+TTL/1000+'; HttpOnly; Secure; SameSite=Strict'});
     }
-    if (action!=='chat') return error('没有这个试玩入口',404);
-    if (!pass || pass.expires_at<=now) return exhausted();
-    const input=await read(request);
-    if (!input || !Array.isArray(input.body?.messages) || !input.body.messages.length || input.body.messages.length>96 ||
-        input.body.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))
-      return error('这次对话太长或格式不支持，请缩短对话，或换用自己的 API。',400);
-    const messages=input.body.messages.map(({role,content})=>({role,content}));
-    const maxTokens=Math.min(MAX_OUT,Math.max(64,Math.trunc(Number(input.body.max_tokens)||1800)));
-    // Conservative reservation at current published peak price: CNY 2/M input, 8/M output.
-    // UTF-8 bytes plus protocol headroom; unknown outcomes keep the reservation.
-    const reserve=(input.size+8192)*2+maxTokens*8;
+    if(action!=='chat')return err('没有这个试玩入口',404);
+    if(!id)return noInk();
+    const b=await read(request);
+    if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未消耗内测次数。',400);
+    const ink=b.inkType??'hui';
+    if(!enabledInkTypes.includes(ink))return err('所选笔墨暂未开放，请在设置换一种。',400);
+    const messages=b.messages.map(({role,content})=>({role,content}));
+    if(ink==='songyan'&&messages.at(-1).role!=='user')return err('松烟墨这次无法接话，未消耗内测次数。',400);
     const callId=crypto.randomUUID();
-    const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
-      SELECT ?,?,?,? WHERE
-        COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=?),0)+? <= ? AND
-        COALESCE((SELECT SUM(cost) FROM trial_calls),0)+? <= ?
-      RETURNING id`).bind(callId,id,reserve,now,id,reserve,LIMIT,reserve,TOTAL).first();
-    if (!row) return exhausted();
-    const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
-    if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
-    let result, phase='request';
-    const ctrl=new AbortController();
-    const timeout=setTimeout(()=>ctrl.abort(),55_000);
-    try {
-      const res=await upstream('https://api.deepseek.com/v1/chat/completions',{
-        method:'POST',redirect:'manual',signal:ctrl.signal,
-        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
-        body:JSON.stringify(payload)
-      });
-      if (res.status>=300 && res.status<400) {
-        const location=res.headers.get('location');
-        let destination='unavailable';
-        try {
-          const redirected=new URL(location,'https://api.deepseek.com');
-          destination=redirected.hostname==='api.deepseek.com'?'same_host':
-            /(^|\.)deepseek\.com$/.test(redirected.hostname)?'deepseek_host':
-            /cloudflare|workers\.dev/.test(redirected.hostname)?'cloudflare_host':'other_host';
-        } catch {}
-        return json({message:'模型接口返回了跳转，试玩已停在此步。',upstreamStatus:res.status,destination},502);
-      }
-      if (!res.ok) return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:res.status},502);
-      phase='response';
-      result=await res.json();
-    } catch(e) { const detail=String(e?.message||''); const cause=/redirect/i.test(detail)?'redirect':/ByteString|invalid header|invalid character/i.test(detail)?'key_format':/invocation|this reference/i.test(detail)?'invocation':/DNS|resolve/i.test(detail)?'dns':/TLS|certificate|SSL/i.test(detail)?'tls':/connection|socket|reset/i.test(detail)?'connection':/subrequest|egress|outbound/i.test(detail)?'egress':/internal/i.test(detail)?'internal':'network'; return json({message:'模型暂时没有回应，请稍后再试。',upstreamStatus:ctrl.signal.aborted?'timeout':phase==='response'?'invalid_response':cause},502); }
-    finally { clearTimeout(timeout); }
-    const u=result?.usage, p=u?.prompt_tokens, c=u?.completion_tokens;
-    if (Number.isSafeInteger(p)&&p>=0&&Number.isSafeInteger(c)&&c>=0) {
-      await db.prepare('UPDATE trial_calls SET cost=? WHERE id=?').bind(Math.max(100,p*2+c*8),callId).run();
+    const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at)
+       SELECT ?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}<? AND ${totalSql}<? RETURNING id`).bind(callId,id,ink,now,id,now,id,PER_PASS,TOTAL).first();
+    if(!row)return noInk();
+    const max_tokens=Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
+    const core={messages,max_tokens,stream:false};
+    if(ink==='hui'){core.temperature=.75;core.thinking={type:'disabled'};if(b.response_format?.type==='json_object')core.response_format={type:'json_object'}}
+    let model=MODELS[ink], res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
+    if(ink==='songyan'&&res.outcome==='not_admitted'){
+      model='claude-haiku-4-5';
+      res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
     }
-    if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
-    const measured=await db.prepare('SELECT COALESCE(SUM(cost),0) AS cost FROM trial_calls WHERE pass_id=?').bind(id).first();
-    return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':measured?.cost>=LIMIT?'1':'0'});
-  } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
+    const u=usageOf(res.data?.usage);
+    try{await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=? WHERE id=?').bind(res.outcome,model,res.providerId??null,u.input,u.output,u.read,u.write,callId).run()}catch{/* The admitted attempt remains held if usage cannot be written. */}
+    if(res.outcome!=='generated')return err('所选笔墨暂未回应。可手动换另一种墨继续。',502);
+    return json({choices:res.data.choices,usage:res.data.usage,model});
+  }catch{return err('内测笔墨暂时不可用，原档不受影响。',503)}
 }
 export const onRequest=ctx=>handleTrial(ctx);

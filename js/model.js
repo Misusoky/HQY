@@ -729,12 +729,13 @@ function modelLaneFor(opts){
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const settings=loadSettings(),lane=modelLaneFor(opts);
-  const trial=typeof Trial!=='undefined'&&Trial.active();
+  const trial=typeof Trial!=='undefined'&&Trial.usesInk(settings,lane);
+  const inkType=trial?Trial.routeType(settings,lane):null;
   if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
   const s=trial?settings:configuredApi(settings,lane);
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
   const approvedEndpoint=opts?.approvedEndpoint;
-  const model=trial?configuredModel(settings,'story')||DEFAULT_SETTINGS.model:s.model;
+  const model=trial?Trial.routeModel(settings,lane):s.model;
   if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
     opts.approvedModel!==model))throw new Error('接口或模型已变更，请重新确认');
   const initial=opts?.privateLife&&opts.messages?opts.messages:familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),
@@ -811,16 +812,17 @@ async function callModel(userMsg,opts){
       let res;
       // 只有 400/422 明确不接受参数时才去掉它。同一轮不重开计时器，后续请求沿用兼容格式。
       for(;;){
-        const body={model,messages,temperature:0.75,max_tokens:maxTokens};
+        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial?{inkType}:{})};
         if(modes.format)body.response_format={type:'json_object'};
         if(allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
-          ...(approvedEndpoint||s.profileId?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
+          ...(trial?{redirect:'error',credentials:'same-origin'}:approvedEndpoint||s.profileId?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
           method:'POST',signal:ctrl.signal,
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:JSON.stringify(body)
         });
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
+        if(trial)void Trial.refresh();
         if(res.ok)break;
         const text=(await res.text()).slice(0,300);
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
