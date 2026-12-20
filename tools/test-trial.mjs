@@ -98,9 +98,9 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  assert.equal(f.calls.length,1);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
- const values=new Map(),els=[];const ctx=vm.createContext({
+ const values=new Map(),els=[],info={hidden:true}, button={setAttribute(k,v){this[k]=v}};const ctx=vm.createContext({button,
   location:{hostname:'dev.hongqiangyin-preview.pages.dev',href:origin+'/'},
-  document:{addEventListener(){},getElementById(){},querySelectorAll:()=>els},
+  document:{addEventListener(){},getElementById(id){return id==='devInkInfo'?info:null},querySelectorAll:()=>els},
   localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},
   configuredApi:(s,lane)=>({profileId:s[lane]||''}), URL,AbortController,setTimeout,clearTimeout,navigator:{},fetch:async()=>Response.json({available:true,active:true,eligible:false,enabledInkTypes:['hui','songyan'],ink:973,inkLimit:1000}),
  });
@@ -113,6 +113,12 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  values.set('hqy_dev_ink_on','1');
  assert.equal(vm.runInContext("Trial.usesInk({story:'personal-profile'},'story')",ctx),false);
  assert.equal(vm.runInContext("Trial.usesInk({other:'@ink-songyan'},'other')",ctx),true);
- assert.match(vm.runInContext('Trial.pane()',ctx),/已指定的用途以 API 分工为准/);
+ assert.match(vm.runInContext('Trial.pane()',ctx),/指定过的就按分工走/);
  assert.match(vm.runInContext('Trial.pane()',ctx),/剩余笔墨：973 \/ 1000/);
+ const markup=vm.runInContext('Trial.pane()',ctx);
+ assert.match(markup,/aria-expanded="false" aria-controls="devInkInfo"/);
+ assert.match(markup,/id="devInkInfo" hidden/);
+ assert.match(markup,/不是每天再加 1000/);
+ vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.hidden,false);assert.equal(button['aria-expanded'],'true');
+ vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.hidden,true);assert.equal(button['aria-expanded'],'false');
 });

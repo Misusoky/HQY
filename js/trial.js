@@ -65,22 +65,30 @@ const Trial=(()=>{
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
   }
   function priorityPane(){return '<p class="sheet-note">默认用哪种墨、是否优先用墨，可以在「笔墨」页调整。</p>';}
+  function showInfo(button){
+    const info=document.getElementById('devInkInfo');
+    if(!info)return;
+    info.hidden=!info.hidden;
+    button.setAttribute('aria-expanded',String(!info.hidden));
+  }
   function pane(){
     if(!snapshot||(snapshot.nextRefillAt&&Date.now()>=snapshot.nextRefillAt))void refresh();
-    const rows=Object.keys(models).map(x=>{
-      const detail=x==='hui'?'默认选项，沿用原来的剧情体验。':'文风凝练、消耗相对较少、响应稍慢。';
-      return '<label style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)">'+
-       '<input type="radio" style="flex:none;width:18px;height:18px;accent-color:var(--cinnabar)" name="devInkType" value="'+x+'" data-dev-ink="'+x+'" onchange="Trial.choose(this.value)"'+(defaultType()===x?' checked':'')+(enabled(x)?'':' disabled')+'>'+
-       '<span style="display:grid;min-width:0;gap:3px"><span class="sk">'+names[x]+' <small data-dev-ink-off="'+x+'"'+(enabled(x)?' hidden':'')+'>暂不可用</small></span><small class="sv">'+detail+'</small></span></label>';
-    }).join('');
-    return '<div class="sec"><div class="sec-cap">笔墨</div>'+
-      '<div class="sheet-note" id="trialQuotaText" aria-live="polite">'+statusText()+'</div>'+rows+
-      '<p class="sheet-note">可以在 API 界面调整不同类型笔墨的分工。已指定的用途以 API 分工为准；选「笔墨（跟随笔墨页）」才用这里的默认。</p>'+
-      '<p class="sheet-note">内测笔墨每天按北京时间补至 1000，与公开试玩分开记账。</p>'+
+    const rows=Object.keys(models).map(x=>
+      '<label style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)">'+
+      '<input type="radio" style="flex:none;width:18px;height:18px;accent-color:var(--cinnabar)" name="devInkType" value="'+x+'" data-dev-ink="'+x+'" onchange="Trial.choose(this.value)"'+(defaultType()===x?' checked':'')+(enabled(x)?'':' disabled')+'>'+
+      '<span class="sk">'+names[x]+' <small data-dev-ink-off="'+x+'"'+(enabled(x)?' hidden':'')+'>暂不可用</small></span></label>').join('');
+    const info='<div id="devInkInfo" hidden style="margin:2px 0 12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px">'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 生成对白或剧情会用到笔墨。徽墨是默认选项，松烟墨的对白偏简练，可能要多等一会儿。两种墨共用同一份余额，换墨不会多领一份。</p>'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用完了怎么办？</strong> 每天北京时间零点补到 1000，不是每天再加 1000。也可以去「设置 → API设置」使用自己的接口，这样不会扣这里的笔墨。</p>'+
+      '<p class="sheet-note" style="margin:0"><strong>想让两种墨做不同的事？</strong> 去「API设置 → 接口分工」，可以分别给剧情对话和其他用途选墨。指定过的就按分工走；选「笔墨（跟随笔墨页）」才用这里的默认。</p></div>';
+    return '<div class="sec"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'+
+      '<div class="sec-cap" style="flex:1;margin:0">笔墨</div>'+
+      '<button type="button" class="btn btn-ghost" aria-label="笔墨说明" aria-expanded="false" aria-controls="devInkInfo" onclick="Trial.showInfo(this)" style="display:grid;place-items:center;width:36px;height:36px;min-width:36px;padding:0"><span aria-hidden="true" style="display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:600 italic 12px/1 Georgia,serif">i</span></button></div>'+info+
+      '<div class="sheet-note" id="trialQuotaText" aria-live="polite" style="margin:0 0 5px">'+statusText()+'</div>'+rows+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       '<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button></div></div>';
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);
-  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,priorityPane,toggle,choose,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
+  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,priorityPane,toggle,choose,showInfo,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
 })();
 function hasStoryApi(){const s=loadSettings();return Trial.usesInk(s,'story')||!!configuredApi(s,'story').apiKey}
