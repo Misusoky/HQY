@@ -1,3 +1,4 @@
+import {routeTrial} from '../../_lib/trial-route.mjs';
 /* Isolated dev ink ledger, never shared with the public trial or provider billing. */
 const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
 const SLOTS=4, DAILY=1_000_000, TOTAL=6_000_000, DAY=86400_000, TTL=3*DAY, MAX_BODY=140_000;
@@ -22,8 +23,6 @@ function meteredCost(u,when,ink){
   const nano=((total-cached)*2000+cached*40+output*8000)/(isOffPeak(when)?2:1);
   return Number.isSafeInteger(nano)?Math.ceil(nano/1000):null;
 }
-const URLS={hui:'https://api.deepseek.com/v1/chat/completions',songyan:'https://ddtnew.com/v1/chat/completions'};
-const MODELS={hui:'deepseek-flash',songyan:'claude-haiku-5-5'};
 const enc=new TextEncoder();
 const json=(x,status=200,headers={})=>Response.json(x,{status,headers:{'cache-control':'no-store',...headers}});
 const err=(message,status,code)=>json({message,...(code?{code}:{})},status);
@@ -59,7 +58,6 @@ async function settleInk(db,pass,act,receipt,now){
   const other=await db.prepare("SELECT charge FROM dev_ink_calls WHERE id=? AND outcome='billed'").bind(bill).first();
   return other?json({settled:true,inkCharge:other.charge/1000}):noInk();
 }
-const idSafe=x=>typeof x==='string'&&/^[a-zA-Z0-9_.-]{1,110}$/.test(x)?x:null;
 function usageOf(u){
   const c=u?.billing_usage?.claude_usage;
   return c?{input:int(c.input_tokens),output:int(c.output_tokens),read:int(c.cache_read_input_tokens),write:int(c.cache_creation_input_tokens)}:
@@ -72,27 +70,6 @@ async function read(request){
   try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return null} s+=dec.decode(p.value,{stream:true});}return {size:n,body:JSON.parse(s+dec.decode())}}catch{return null}
 }
 async function digest(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function invoke(upstream,{ink,model,key,body,ms=38_000}){
-  if(ms<=0)return {status:502,outcome:'timeout'};
-  const ctrl=new AbortController();
-  let timer;
-  const timeout=new Promise(resolve=>{timer=setTimeout(()=>{resolve({status:502,outcome:'timeout'});ctrl.abort()},ms)});
-  const work=(async()=>{
-    try{
-      const r=await upstream(URLS[ink],{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({...body,model})});
-      if(r.status>=300&&r.status<400)return {status:r.status,outcome:'unknown'};
-      let data=null;try{data=await r.json()}catch{}
-      if(ctrl.signal.aborted)return {status:502,outcome:'timeout'};
-      const providerId=idSafe(data?.id)||idSafe(r.headers.get('x-request-id'))||idSafe(r.headers.get('new-api-request-id'));
-      const code=String(data?.error?.code||'');
-      const unavailable=!r.ok&&!data?.usage&&([400,404,503].includes(r.status))&&['model_not_found','no_available_channel','no_channel_available','channel_not_found'].includes(code);
-      const content=data?.choices?.[0]?.message?.content;
-      const generated=r.ok&&(typeof content==='string'?!!content.trim():Array.isArray(content)&&content.some(x=>typeof x?.text==='string'&&x.text.trim()));
-      return {status:r.status,data,providerId,outcome:generated?'generated':unavailable?'not_admitted':'unknown'};
-    }catch{return {status:502,outcome:ctrl.signal.aborted?'timeout':'unknown'}}
-  })();
-  try{return await Promise.race([timeout,work])}finally{clearTimeout(timer)}
-}
 export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clock=()=>Date.now(),{haikuMs=12_000,deepSeekMs=25_000}={}){
   const url=new URL(request.url),db=env.TRIAL_DB;
   if(url.hostname!==HOST||!db)return json({available:false},503);
@@ -138,7 +115,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     const ping=legacy&&messages.length===1&&messages[0].role==='user'&&messages[0].content==='ping'&&b.max_tokens===1;
     const max_tokens=ping?4:Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
     const reserve=(requestBody.size+HEADROOM)*2+max_tokens*8;
-    const safetyReserve=reserve*(ink==='songyan'&&keys.hui?2:1);
+    const safetyReserve=reserve*(ink==='songyan'?(keys.hui?3:2):1);
     const receipt=crypto.randomUUID(),callId='try:'+act+':'+receipt,bill='bill:'+id+':'+act;
     const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
        SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}<? AND ${passSafetySql}+?<=? AND ${totalSql}+?<=?
@@ -152,23 +129,17 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     }
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};
-    const cutoff=Date.now()+haikuMs;
-    let routedInk=ink,model=MODELS[ink],res=await invoke(upstream,{ink,model,key:keys[ink],body:ink==='hui'?deepSeekBody:core,ms:ink==='hui'?deepSeekMs:Math.max(0,cutoff-Date.now())});
-    if(ink==='songyan'&&res.outcome==='not_admitted'){
-      model='claude-haiku-4-5';
-      res=await invoke(upstream,{ink,model,key:keys[ink],body:core,ms:Math.max(0,cutoff-Date.now())});
-    }
-    const safetyCost=(r,kind)=>{const amt=meteredCost(r.data?.usage,now,kind);return amt!==null?Math.min(reserve,amt):r.outcome==='not_admitted'?0:reserve};
-    let providerCost=0;
-    if(ink==='songyan'&&(res.outcome==='not_admitted'||res.outcome==='timeout')&&keys.hui){
-      providerCost=safetyCost(res,'songyan'); // An aborted Haiku call could still be billed upstream.
-      routedInk='hui';model=MODELS.hui;
-      res=await invoke(upstream,{ink:routedInk,model,key:keys.hui,body:deepSeekBody,ms:deepSeekMs});
-    }
-    providerCost+=safetyCost(res,routedInk);
+    const res=await routeTrial({upstream,relayKey:keys.songyan,deepSeekKey:keys.hui,relayBody:core,deepSeekBody,
+      relayMs:haikuMs,officialMs:deepSeekMs,wallClock:clock});
+    const final=res.attempts.at(-1), model=res.model||final?.model||null;
+    const providerCost=res.attempts.reduce((sum,a)=>{
+      const kind=a.model==='deepseek-flash'?'hui':'songyan';
+      const amt=meteredCost(a.usage,a.startedAt,kind);
+      return sum+(amt!==null?Math.min(reserve,amt):a.outcome==='not_admitted'?0:reserve);
+    },0);
     const u=usageOf(res.data?.usage),quote=res.outcome==='generated'&&!ping?playerQuote(res.data?.usage):0;
     await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?')
-      .bind(res.outcome==='generated'?'ready:'+quote:res.outcome,model,res.providerId??null,u.input,u.output,u.read,u.write,providerCost,callId).run();
+      .bind(res.outcome==='generated'?'ready:'+quote:final?.outcome||'unknown',model,final?.providerId??null,u.input,u.output,u.read,u.write,providerCost,callId).run();
     if(res.outcome!=='generated')return err('笔墨暂未回应，未扣笔墨。可以稍后重试，或在 API 设置使用自己的接口。',502);
     if(legacy){const accepted=await settleInk(db,id,act,receipt,clock());if(!accepted.ok)return accepted}
     return json({choices:res.data.choices,usage:res.data.usage,model,inkReceipt:receipt,inkCharge:quote/1000});

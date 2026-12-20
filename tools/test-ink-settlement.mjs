@@ -2,8 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
-const path=new URL('../functions/api/trial/[[path]].js',import.meta.url);
-const handler=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path)).toString('base64'));
+const handler=await import('../functions/api/trial/[[path]].js');
 const schema=fs.readFileSync(new URL('../docs/dev-ink-schema.sql',import.meta.url),'utf8');
 const ORIGIN='https://dev.hongqiangyin-preview.pages.dev';
 const body={inkType:'songyan',messages:[{role:'user',content:'hello'}]};
@@ -35,7 +34,7 @@ test('Haiku deadline aborts its own request and charges only selected DeepSeek r
  const f=await fixture(),act=crypto.randomUUID();
  f.behavior((b,signal)=>b.model.startsWith('claude')?new Promise(()=>signal.addEventListener('abort',()=>f.markAborted())):reply(14386,328,10000));
  const r=await f.get(act);assert.equal(r.model,'deepseek-flash');assert.equal(r.inkCharge,4.177);assert.equal(f.aborted,true);
- assert.deepEqual(f.calls,['claude-haiku-5-5','deepseek-flash']);
+ assert.deepEqual(f.calls,['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
  assert.equal((await f.status()).remaining,1000000);
  assert.equal((await f.settle(act,r)).inkCharge,4.177);assert.equal((await f.status()).remaining,995823);
  const provider=f.db.prepare("SELECT charge FROM dev_ink_calls WHERE outcome LIKE 'ready:%'").get();

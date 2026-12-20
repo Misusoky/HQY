@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const src=fs.readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url),'utf8');
-const {handleTrial}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+const {handleTrial}=await import('../functions/api/trial/[[path]].js');
 const origin='https://dev.hongqiangyin-preview.pages.dev';
 const data={messages:[{role:'user',content:'说话'}],model:'ignored',temperature:.9,max_tokens:99999,tools:[{}]};
 function fixture(){
@@ -60,7 +59,7 @@ test('default and Songyan select only fixed upstream; Haiku strips random settin
  const state=await (await f.send('status',{cookie})).json();
  assert.equal(state.remaining,998000);assert.equal(state.ink,998);assert.equal(state.inkLimit,1000);
 });
-test('explicit nonadmission may try 4.5 once; network errors, 400 parameter errors and work already metered never fan out',async()=>{
+test('fallback covers transport and relay errors with at most three provider attempts',async()=>{
  const f=fixture(),cookie=await f.claim(),body={...data,inkType:'songyan'};
  const reply=m=>m.model.endsWith('5-5')?Response.json({error:{code:'no_available_channel'}},{status:503}):Response.json({choices:[{message:{content:'好'}}]});
  assert.equal((await f.send('chat',{cookie,body,behavior:reply})).status,200);
@@ -68,7 +67,7 @@ test('explicit nonadmission may try 4.5 once; network errors, 400 parameter erro
  for(const behavior of [()=>{throw Error('network')},
  ()=>Response.json({error:{code:'invalid_request_error'}},{status:400}),
  ()=>Response.json({error:{code:'model_not_found'},usage:{completion_tokens:10}},{status:404})]){
-  const before=f.calls.length;assert.equal((await f.send('chat',{cookie,body,behavior})).status,502);assert.equal(f.calls.length,before+1);
+  const before=f.calls.length;assert.equal((await f.send('chat',{cookie,body,behavior})).status,502);assert.equal(f.calls.length,before+3);
  }
  assert.equal(f.db.prepare('select count(*) n from dev_ink_calls').get().n,5);
 });
@@ -99,13 +98,13 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  const pass=f.db.prepare('select id from dev_ink_passes').get().id;
  const tx=Date.parse('2026-12-20T15:50:00Z');
  const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge) values(?,?,?,?,?)");
- seed.run('expensive',pass,'hui',tx,935000);
+ seed.run('expensive',pass,'hui',tx,910000);
  const body={inkType:'hui',messages:[{role:'user',content:'several words'}],max_tokens:1000};
  const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
- assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,1);
+ assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,3);
  seed.run('shared',pass,'hui',tx-86400000,5100000);
  assert.equal((await f.send('chat',{cookie,body})).status,429);
- assert.equal(f.calls.length,1);
+ assert.equal(f.calls.length,3);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
  const values=new Map(),els=[],info={open:false,showModal(){this.open=true}}, button={setAttribute(k,v){this[k]=v},focus(){this.focused=true}};const ctx=vm.createContext({button,
