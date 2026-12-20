@@ -8176,6 +8176,8 @@ const Game={
     if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
     s[key]=id;
     saveSettings(s);
+    const status=$('#apiRouteStatus');
+    if(status)status.textContent=UI.apiRouteStatus(s);
     this.clearApiTest(); // 两个下拉项即时保存；不打断正在填写的常用接口。
   },
   clearApiTest(){
@@ -8185,7 +8187,7 @@ const Game={
   saveSettingsFromUI(){
     if(typeof Trial!=='undefined'&&this.apiFields().apiKey)Trial.stop();
     saveSettings({...loadSettings(),...this.apiFields()});
-    this.clearApiTest();
+    UI.renderSheet('设置');
     toast('设置已保存');
   },
   applyApiProfile(i){
@@ -8235,6 +8237,9 @@ const Game={
       (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
     const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;
+    // 测试结果紧跟触发按钮，分工折叠后不占填写区。
+    const trigger=lane==='draft'?'#btnTestDraftApi':lane==='other'?'#btnTestOtherApi':'#btnTestApi';
+    $(trigger).parentElement.after(res);
     if(!s.apiKey&&!ink){res.style.display='block';res.style.background='var(--delta-up)';res.style.color='var(--cinnabar)';res.textContent=s.missing?'✕ 所选接口已删除，请重新分配':'✕ 尚未填写 API Key';return}
     res.style.display='block';res.style.background='var(--paper-deep)';res.style.color='var(--ink-soft)';res.textContent='正在测试'+label+'：'+model+' …';
     buttons.forEach(button=>button.disabled=true);

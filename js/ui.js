@@ -3093,6 +3093,10 @@ const UI={
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
   },
+  apiRouteStatus(s){
+    if(configuredApi(s,'story').missing||configuredApi(s,'other').missing)return '需重选';
+    return selectedApiProfile(s,'story')||selectedApiProfile(s,'other')?'已指定':'默认';
+  },
   paneApi(){
     const s=loadSettings();
     const profs=readApiProfiles();
@@ -3116,26 +3120,39 @@ const UI={
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
       return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
     };
-    return `<div class="sec"><div class="sec-cap">接口分工</div>
-      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
-      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
-      <div id="apiTestRes" role="status" style="display:none;margin-top:8px;font-size:13px"></div></div>
-      <details class="sec" oninput="Game.clearApiTest()"><summary>管理常用接口 · ${profs.length}/3</summary>
-      <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${escAttr(s.apiKey)}"></div>
-      <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0;Game.clearApiTest()">
-        <option value="">选择服务商</option>
-        <option value="https://api.deepseek.com/v1">DeepSeek</option>
-        <option value="https://api.siliconflow.cn/v1">硅基流动</option>
-        <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
-      </select></div>
-      <div class="setrow"><span class="sk">接口地址</span><input id="setBase" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}"></div>
-      <div class="setrow"><label class="sk" for="setModel">模型</label><input id="setModel" placeholder="deepseek-chat" value="${escAttr(s.model)}"></div>
-      <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.saveApiProfile()">存为常用</button><button class="btn btn-line" onclick="Game.saveSettingsFromUI()">仅设为当前</button><button class="btn btn-line" id="btnTestDraftApi" onclick="Game.testApi('draft')">测试填写项</button></div>
-      ${profHtml}
+    return `<div class="api-config">
+      <div class="api-fields" oninput="Game.clearApiTest()">
+        <label for="setKey">API Key</label>
+        <input id="setKey" type="password" autocomplete="off" placeholder="sk-…" value="${escAttr(s.apiKey)}">
+        <div class="api-address"><label for="setBase">接口地址</label>
+          <select id="setApiPreset" aria-label="地址预设" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0;Game.clearApiTest()">
+            <option value="">地址预设</option>
+            <option value="https://api.deepseek.com/v1">DeepSeek</option>
+            <option value="https://api.siliconflow.cn/v1">硅基流动</option>
+            <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
+          </select>
+        </div>
+        <input id="setBase" type="url" spellcheck="false" placeholder="https://api.deepseek.com/v1" value="${escAttr(s.baseUrl)}">
+        <label for="setModel">模型</label>
+        <input id="setModel" autocapitalize="off" spellcheck="false" placeholder="deepseek-chat" value="${escAttr(s.model)}">
+        <div class="api-actions">
+          <button id="btnTestDraftApi" onclick="Game.testApi('draft')">测试</button>
+          <button class="btn btn-line" onclick="Game.saveApiProfile()">存为常用</button>
+          <button class="btn btn-primary btn-paper" onclick="Game.saveSettingsFromUI()">保存当前</button>
+        </div>
+        <div id="apiTestRes" role="status" style="display:none"></div>
+      </div>
+      ${profs.length?`<details class="api-fold"><summary>常用接口<small>${profs.length}/${API_PROFILES_MAX}</small></summary>${profHtml}</details>`:''}
+      <details class="api-fold">
+        <summary>接口分工<small id="apiRouteStatus">${this.apiRouteStatus(s)}</small></summary>
+        <div class="api-route"><label for="routeStoryApi">剧情对话</label><select id="routeStoryApi" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
+        <div class="api-route"><label for="routeOtherApi">其他用途</label><select id="routeOtherApi" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
       </details>
-      <div class="sec"><div class="sec-cap">数据</div>
-      <div class="setbtns"><button class="btn btn-line" onclick="Game.clearAll()">清空本地全部数据</button></div>
-      <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div></div>
+      <details class="api-fold"><summary>本地数据</summary>
+        <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div>
+        <button class="btn btn-ghost" onclick="Game.clearAll()">清空本地全部数据</button>
+      </details>
+      </div>
       ${typeof Trial!=='undefined'&&Trial.priorityPane?Trial.priorityPane():''}`;
   }
 };

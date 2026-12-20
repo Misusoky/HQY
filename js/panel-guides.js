@@ -130,7 +130,7 @@ const PanelGuides=(()=>{
     const cost=focusEnergyCost('社交拜访');
     const setup=!routedModelReady('story');
     return [
-      setup&&tip('.sheet-close','先有可用的模型接口',typeof Trial==='undefined'?'拜访需要模型回应。回顶栏「设置 → API设置」展开「管理常用接口」，填好再来。':'拜访需要模型回应。可以用试玩笔墨，也可以在「设置 → API设置」接自己的接口。'),
+      setup&&tip('.sheet-close','先有可用的模型接口',typeof Trial==='undefined'?'拜访需要模型回应。回顶栏「设置 → API设置」填好接口再来。':'拜访需要模型回应。可以用试玩笔墨，也可以在「设置 → API设置」接自己的接口。'),
       tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
     ];
   }
@@ -303,11 +303,11 @@ const PanelGuides=(()=>{
       安排常来照看:tip(['@安排常来照看', 'details[open] button'],'以后谁陪孩子？','选一位相识、能走动的妃嫔当常客，确认人选后还要点「请来探望」才会见面。每个孩子每旬能见一次，托她来照看不会改变抚养归属。'),成长记录与属性:historyOnly},
     设置:{存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
       通用:skip('各项有即时开关或单独入口'),返回主界面:skip('已有确认返回按钮'),
-      API设置:tip('summary','第一次怎么配接口？','先展开「管理常用接口」填写模型。保存后在上方的「剧情对话」里选好要用的接口，拜访和绘卷都要用它。'),
-      常用接口:[
+      API设置:[
         tip('#setKey','先填好三项','填服务商给你的 API Key、接口地址和模型名，地址也可以从预设里选。'),
-        tip('#btnTestDraftApi','先试一下能不能连上','点「测试填写项」，连得上再保存。测试只检查这次填写的内容，不会替你保存。'),
-        tip('@仅设为当前','这次想用哪一个？','点「仅设为当前」保存这套配置。想留着以后切换，可以点「存为常用」，最多留三个。')
+        tip('#btnTestDraftApi','先试一下能不能连上','点「测试」检查填写的接口，连得上再保存。'),
+        tip('@保存当前','保存接口','「保存当前」会更新当前接口。「存为常用」还能留一份方便切换，最多留三个。'),
+        tip('#apiRouteStatus','不同用途怎么选接口？','在「接口分工」里可以为剧情对话和其他用途分别指定常用接口。已指定的接口优先于当前填写的配置。')
       ]},
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
@@ -372,7 +372,6 @@ const PanelGuides=(()=>{
   ];
   tabs.NPC详情.mind=tip(['[data-fold-key$="|mind"] button','[data-fold-key$="|mind"] summary'],'怎么用读心笺？','行囊里有「读心笺」时，展开这一栏点读心，会用掉一张，看到这个人眼下在想什么。');
   tabs.行囊.gift=tip(['.sheet-spane button','.sheet-snav button.on'],'饰物怎么用来梳妆？','点开带「可梳妆」的饰物，再选发型或妆容。请贴身侍女按饰物挑一款，满意后点「确认换装」。饰物仍留在行囊。');
-  tabs.设置.API设置=tip('summary','第一次怎么配接口？','展开「管理常用接口」填写并测试。保存后在上面选为「剧情对话」的接口；像梳妆这样的其他用途也可以另外分配。');
   tabs.命途.五阶一览=historyOnly;
   except.trialSurveyDialog='问卷题目与提交按钮已直接写明操作';
   tabs.设置.笔墨=tip(['.sheet-snav button[data-pane="笔墨"].on','.sheet-pane.on'],'笔墨怎么用？','使用试玩的模型时会用到笔墨，余额在这里看。用完可以等补充，也可以去「API设置」接上自己的接口，原来的存档不用重开。');
@@ -434,7 +433,6 @@ const PanelGuides=(()=>{
     if(fold?.open&&root.contains(fold)&&fold.getClientRects().length){
       if(fold.dataset.foldKey)return fold.dataset.foldKey.split('|').pop();
       if(fold.matches('.craft-formulas'))return '配方';
-      if(key==='设置'&&fold.querySelector('#setKey'))return '常用接口';
       if(fold.matches('.duty-section'))return '分配';
       if(fold.matches('.piecegroup'))return '作品';
       const label=fold.querySelector('summary')?.textContent.split(' · ')[0].trim();
