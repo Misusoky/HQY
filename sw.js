@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-308';
+const VERSION = 'hqy-313';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -37,7 +37,7 @@ const ASSETS = [
   './css/poetry-meet.css?v=238',
   './js/poetry-meet.js?v=238',
   './assets/scenes/qushui.webp',
-  './js/game.js?v=307',
+  './js/game.js?v=313',
   './js/butterfly.js?v=307',
   './js/butterfly-tasks.js?v=291',
   './js/butterfly-save-consent.js?v=290',
