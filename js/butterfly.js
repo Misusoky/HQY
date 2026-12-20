@@ -63,7 +63,7 @@ const ButterflyGuide=(()=>{
   function questionRoute(){
     const settings=loadSettings(),config=configuredApi(settings,'other');
     const ink=typeof Trial!=='undefined'&&Trial.usesInk(settings,'other');
-    return ink?{ink:true,ready:true,endpoint:Trial.endpoint(),model:'deepseek-flash',apiKey:''}:
+    return ink?{ink:true,ready:true,endpoint:Trial.endpoint(),model:Trial.routeModel?.()||'deepseek-flash',apiKey:''}:
       {ink:false,ready:!!config.apiKey,endpoint:ButterflySaveConsent.endpoint(config.baseUrl),model:config.model,apiKey:config.apiKey};
   }
   function change(){

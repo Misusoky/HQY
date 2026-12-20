@@ -374,6 +374,7 @@ const PanelGuides=(()=>{
   tabs.行囊.gift=tip(['.sheet-spane button','.sheet-snav button.on'],'饰物怎么用来梳妆？','点开带「可梳妆」的饰物，再选发型或妆容。请贴身侍女按饰物挑一款，满意后点「确认换装」。饰物仍留在行囊。');
   tabs.设置.API设置=tip('summary','第一次怎么配接口？','展开「管理常用接口」填写并测试。保存后在上面选为「剧情对话」的接口；像梳妆这样的其他用途也可以另外分配。');
   tabs.命途.五阶一览=historyOnly;
+  except.trialInkNotice='一次性版本公告，知道了即可关闭';
   except.trialSurveyDialog='问卷题目与提交按钮已直接写明操作';
   tabs.设置.笔墨=tip(['.sheet-snav button[data-pane="笔墨"].on','.sheet-pane.on'],'笔墨怎么用？','使用试玩的模型时会用到笔墨，余额在这里看。用完可以等补充，也可以去「API设置」接上自己的接口，原来的存档不用重开。');
   function publicDressingHelp(root,heading){

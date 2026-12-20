@@ -29,6 +29,7 @@
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
   <div class="start-menu" style="display:grid;gap:8px;width:min(300px,80vw)">
+    <button id="btnFormalInk" type="button" class="btn btn-line" hidden onclick="Trial.startLink()">连接共享笔墨</button>
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
     <button class="btn btn-line" onclick="Game.askNewGame()">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
@@ -623,8 +624,40 @@ if (navigator.standalone === true ||
 <script src="js/rules.js?v=304"></script>
 <script src="js/storage.js?v=290"></script>
 <script src="js/sfx.js?v=215"></script>
-<script src="js/model.js?v=291"></script>
-<script src="js/ui.js?v=290"></script>
+<dialog id="trialInkNotice" class="rules-dialog" aria-labelledby="trialInkNoticeTitle">
+  <header class="trial-survey-head"><h2 id="trialInkNoticeTitle">试玩笔墨更新</h2></header>
+  <p>试玩笔墨换了新的剧情模型，文风比之前更细腻，也更凝练。生成有时会多等一会儿，不过同样一份笔墨，通常可以多玩几段剧情。</p>
+  <p>如果哪段剧情卡住了，或你觉得新文风哪里不对劲，欢迎来告诉我。</p>
+  <form method="dialog"><button type="submit" class="btn btn-primary">知道了</button></form>
+</dialog>
+
+<dialog id="trialSurveyDialog" class="rules-dialog" aria-labelledby="trialSurveyTitle">
+  <header class="trial-survey-head">
+    <h2 id="trialSurveyTitle">试玩问卷</h2>
+    <button type="button" class="trial-survey-close" aria-label="关闭问卷" onclick="Trial.surveyClose()">×</button>
+  </header>
+  <form id="trialSurveyForm" onsubmit="Trial.surveySubmit(event)">
+    <fieldset>
+      <legend>1. 总的来说你会愿意继续玩《红墙引》吗？</legend>
+      <div class="trial-survey-stars">
+        <label><input required type="radio" name="stars" value="1" aria-label="1 星"><span aria-hidden="true">1★</span></label>
+        <label><input required type="radio" name="stars" value="2" aria-label="2 星"><span aria-hidden="true">2★</span></label>
+        <label><input required type="radio" name="stars" value="3" aria-label="3 星"><span aria-hidden="true">3★</span></label>
+        <label><input required type="radio" name="stars" value="4" aria-label="4 星"><span aria-hidden="true">4★</span></label>
+        <label><input required type="radio" name="stars" value="5" aria-label="5 星"><span aria-hidden="true">5★</span></label>
+      </div>
+    </fieldset>
+    <label class="trial-survey-question" for="trialSurveyImprove">2. 你觉得红墙引目前最需要改进的地方是什么？</label>
+    <textarea id="trialSurveyImprove" name="improve" required maxlength="1200" rows="3" placeholder="没有可填「无」"></textarea>
+    <label class="trial-survey-question" for="trialSurveyWish">3. 有没有想许愿的功能？（选填）</label>
+    <textarea id="trialSurveyWish" name="wish" maxlength="1200" rows="2"></textarea>
+    <button type="submit" class="btn btn-primary">提交问卷</button>
+  </form>
+</dialog>
+
+<script src="js/formal-ink.js?v=306"></script>
+<script src="js/model.js?v=306"></script>
+<script src="js/ui.js?v=306"></script>
 <script src="js/embroidery.js?v=93"></script>
 <script src="js/incense-dial.js?v=93"></script>
 <script src="js/room-pan.js?v=287"></script>
@@ -642,8 +675,8 @@ if (navigator.standalone === true ||
 <script src="js/fitting.js?v=286"></script>
 <script src="js/butterfly-save-consent.js?v=290"></script>
 <script src="js/butterfly-tasks.js?v=291"></script>
-<script src="js/butterfly.js?v=292"></script>
-<script src="js/game.js?v=290"></script>
-<script src="js/panel-guides.js?v=292"></script>
+<script src="js/butterfly.js?v=306"></script>
+<script src="js/game.js?v=306"></script>
+<script src="js/panel-guides.js?v=306"></script>
 </body>
 </html>

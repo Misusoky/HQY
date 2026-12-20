@@ -8231,7 +8231,7 @@ const Game={
   },
   testApi(lane='story'){
     const settings=loadSettings(),ink=lane!=='draft'&&typeof Trial!=='undefined'&&Trial.usesInk?.(settings,lane);
-    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?'deepseek-flash':s.model,label=
+    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?(Trial.routeModel?.()||'笔墨'):s.model,label=
       (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
     const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;
@@ -8242,7 +8242,7 @@ const Game={
     const timer=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT);
     return fetch(ink?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',signal:controller.signal,redirect:'error',
-      headers:{'Content-Type':'application/json',...(ink?{}:{'Authorization':'Bearer '+s.apiKey})},
+      headers:{'Content-Type':'application/json',...(ink?(Trial.credentials?.()||{}):{'Authorization':'Bearer '+s.apiKey})},
       body:JSON.stringify({model,messages:[{role:'user',content:'ping'}],max_tokens:1})
     }).then(async r=>{
       const ms=Date.now()-t0;
