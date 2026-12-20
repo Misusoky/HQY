@@ -70,6 +70,7 @@ const Trial=(()=>{
     const info=document.getElementById('devInkInfo');
     if(!info||info.open)return;
     info.showModal();
+    info.querySelector?.('#devInkInfoTitle')?.focus({preventScroll:true});
     infoTrigger=button;
     button.setAttribute('aria-expanded','true');
   }
@@ -85,8 +86,8 @@ const Trial=(()=>{
       '<label style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)">'+
       '<input type="radio" style="flex:none;width:18px;height:18px;accent-color:var(--cinnabar)" name="devInkType" value="'+x+'" data-dev-ink="'+x+'" onchange="Trial.choose(this.value)"'+(defaultType()===x?' checked':'')+(enabled(x)?'':' disabled')+'>'+
       '<span class="sk">'+names[x]+' <small data-dev-ink-off="'+x+'"'+(enabled(x)?' hidden':'')+'>暂不可用</small></span></label>').join('');
-    const info='<dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" style="font-size:15px">笔墨说明</strong><button type="button" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
+    const info='<style>#devInkClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style><dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" tabindex="-1" autofocus style="font-size:15px;outline:none">笔墨说明</strong><button type="button" id="devInkClose" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
       '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 生成对白或剧情会用到笔墨。徽墨是默认选项，松烟墨的对白偏简练，可能要多等一会儿。两种墨共用同一份余额，换墨不会多领一份。</p>'+
       '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用完了怎么办？</strong> 每天北京时间零点补到 1000，不是每天再加 1000。也可以去「设置 → API设置」使用自己的接口，这样不会扣这里的笔墨。</p>'+
       '<p class="sheet-note" style="margin:0"><strong>想让两种墨做不同的事？</strong> 去「API设置 → 接口分工」，可以分别给剧情对话和其他用途选墨。指定过的就按分工走；选「笔墨（跟随笔墨页）」才用这里的默认。</p></dialog>';

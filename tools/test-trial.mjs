@@ -119,6 +119,8 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  assert.match(markup,/aria-expanded="false" aria-controls="devInkInfo"/);
  assert.match(markup,/<dialog id="devInkInfo" aria-labelledby=/);
  assert.match(markup,/aria-haspopup="dialog"/);
+ assert.match(markup,/id="devInkInfoTitle" tabindex="-1" autofocus/);
+ assert.match(markup,/#devInkClose:focus-visible\{outline:none;text-decoration:underline/);
  assert.doesNotMatch(markup,/class="btn btn-ghost" aria-label="笔墨说明"/);
  assert.match(markup,/不是每天再加 1000/);
  vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.open,true);assert.equal(button['aria-expanded'],'true');
