@@ -3149,7 +3149,8 @@ function normalizeSpyLeverage(raw){
   const model=raw.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===raw.forgery.template);
   if(raw.forgery&&!model)return null;
   return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:model?model.level:([1,2,3].includes(raw.level)?raw.level:0),
-    goal:model?COURT_LEVERAGE_GOALS[model.level]:typeof raw.goal==='string'?raw.goal.trim().slice(0,48):'',
+    goal:typeof raw.goal==='string'&&raw.goal.trim()?raw.goal.trim().slice(0,64):model?COURT_LEVERAGE_GOALS[model.level]:'',
+    ...(LEVERAGE_NEW_GOALS.has(raw.goalKind)?{goalKind:raw.goalKind}:{}),
     ...(model?{forgery:{template:model.id,quality:clamp01_100(Number(raw.forgery.quality)||0)}}:{})};
 }
 const LEVERAGE_EVIDENCE_LIMIT=3,LEVERAGE_EVIDENCE_COST=8;
@@ -3165,7 +3166,50 @@ function servantWisdomValue(sv,id=''){
   return 35+hashStr(String(sv?.poolId||id||sv?.origin||'宫人'))%46;
 }
 function leverageEvidenceChance(wisdom){return Math.min(95,25+Math.floor(clamp01_100(Number(wisdom)||0)*0.7))}
-function leveragePressureChance(item){return 35+15*leverageEvidenceRows(item).length}
+const LEVERAGE_TOPICS={
+  favor:/御前|召见|召幸|圣眷|御赐|恩宠|承宠|侍寝|御书房|敬事房|截宠|御用/,
+  standing:/当众|瞒报|冒名|舆论|作伪|指控|出身|失职|越权|撤差|份例|账目|私递|宫禁|贿|构陷/,
+  work:/信|经手|私递|宫人|差事|放人|调派|归还|交付|账|首饰|原件|引荐|抄|帮|托|登记|花帖|花签|匣/
+};
+function leverageOverlap(a,b){ // 只认具体文字重合，不把「这件事」「她答应」当成证据或结果
+  const strip=t=>String(t||'').replace(/((想让|要求|让她|叫她|帮自己|帮我|这件事|这场|这就|已经|把柄|证据|我知道|请你|你曾|曾经|当场|那个|那件|这件|我手里|做的事|亲自)|[\p{P}\s])/gu,' ');
+  const left=strip(a),right=strip(b);
+  return left.split(' ').some(chunk=>{
+    for(let i=0;i+2<chunk.length;i++)if(right.includes(chunk.slice(i,i+3)))return true;
+    return false;
+  });
+}
+function leveragePressureChance(item,spec){
+  const lever=item?.spyLeverage||{},rows=leverageEvidenceRows(item);
+  const base=35+15*rows.length;
+  if(!spec)return base; // 旧档与既有引用
+  const fact=[lever.fact,...rows.map(r=>r.text)].join('；');
+  const kind=spec.id;
+  const fit=kind==='favor'?(LEVERAGE_TOPICS.favor.test(fact)?15:-24):
+    kind==='fear'?(LEVERAGE_TOPICS.standing.test(fact)?12:-6):
+    kind==='help'||kind==='custom'?(leverageOverlap(spec.text,fact)?12:LEVERAGE_TOPICS.work.test(fact)?2:-8):0;
+  const provenance=lever.forgery?Math.floor((lever.forgery.quality-60)/5):
+    item.discoverySource==='读心笺'?-8:item.discoverySource==='御花园偶得'?3:0;
+  return Math.max(10,Math.min(95,base+fit+provenance));
+}
+function leverageInPlay(mark,lines){
+  if(!mark)return {shown:0,offered:false};
+  const words=(lines||[]).filter(r=>r.who==='me').map(r=>r.text);
+  const npc=state?.npcs?.[mark.npc],names=[mark.npc,npc?.name,npc?.realName].filter(x=>x&&x.length>=2);
+  const omitNames=value=>names.reduce((text,name)=>text.split(name).join(' '),String(value||''));
+  const evidence=(mark.evidence||[]).filter(e=>words.some(w=>String(e.title||'').length>=4&&!/^已有证据/.test(e.title)&&String(w).includes(e.title)||leverageOverlap(omitNames(e.text),omitNames(w))));
+  const fact=words.some(w=>leverageOverlap(omitNames(mark.fact),omitNames(w)));
+  const offered=words.some(w=>mark.goalKind==='favor'?/宠爱|御前|侍寝|召见|圣眷|承宠|争宠|恩宠/.test(w):
+    mark.goalKind==='fear'?/忌惮|体面|名声|收手|撤回|改口|担保|作保|差事/.test(w):
+    leverageOverlap(mark.goalText||mark.goal,w));
+  return {shown:Math.min(3,evidence.length+Number(fact)),offered};
+}
+function leverageScenePressure(mark,lines){
+  if(!mark?.pressure)return null;
+  const {shown,offered}=leverageInPlay(mark,lines);
+  const chance=Math.max(10,Math.min(95,mark.pressure.chance+(shown?Math.min(12,shown*4):0)+(offered?5:-8)));
+  return {...mark.pressure,shown,offered,chance,pressed:Number.isInteger(mark.pressure.roll)?mark.pressure.roll<chance:mark.pressure.pressed};
+}
 function leverageEvidenceMaids(s){
   const busy=new Set(spyLeverageRows(s).map(row=>row.evidenceAssignment?.maid).filter(Boolean));
   return servantRows(s).filter(({id,sv})=>['maid','matron'].includes(sv.role)&&!busy.has(id));
@@ -3218,10 +3262,10 @@ function tickLeverageEvidence(s){
   }
   return results;
 }
-function leveragePressure(s,item){
-  const chance=leveragePressureChance(item);
+function leveragePressure(s,item,spec){
+  const chance=leveragePressureChance(item,spec);
   const roll=hashStr(JSON.stringify([s.protagonist?.name,s.world?.emperor?.name,s.turn||0,item.id,'施压']))%100;
-  return {chance,pressed:roll<chance};
+  return {chance,roll,pressed:roll<chance};
 }
 function spyLeverageRows(s=state){
   return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
@@ -5027,7 +5071,78 @@ const INTRIGUE_GOAL_CHOICES=[
   {title:'给她点难堪',rule:'目标是在有旁人在场时让她失了面子：她确实当众道歉、改口，或因被逼得无话可答而退席。私下发火、脸色难看、普通离开都不算。'},
   {title:'逼她当面让一步',rule:'目标是让她就这件事实际让步：此刻撤回、交还、放人或叫停正在做的事。私下让步也算，只说改日商量不算。'}
 ];
-function intrigueGoalRule(goal){return INTRIGUE_GOAL_CHOICES.find(choice=>choice.title===goal)?.rule||''}
+const LEVERAGE_NEW_GOALS=new Set(['fear','favor','help','custom']);
+const LEVERAGE_GOAL_PRESETS={
+  fear:'让她少几分忌惮',
+  favor:'让她少几分宠爱',
+  help:'让她帮自己办件事',
+  custom:'自定义'
+};
+const LEVERAGE_GOAL_RULES={
+  fear:'让她实际失去一份威势，例如在场人撤了担保、差事或支持，或她当众认错改口。只是不高兴不算；落多少由前端依证据和真实结果结算。',
+  favor:'本场有权者明确下令撤回她的召见、侍寝机会或御赐恩典，且当场生效才算；她自己答应以后少争宠，或传话说皇帝不高兴，都不算。数值由前端结算。',
+  help:'要办的事以下面写定的这一件为准。对方得在本场实际办成；只说帮忙、答应改日再做、派人去办但未办妥都不算。',
+  custom:'只验这场写定的具体结果，当场实际发生才算。改变身份、移交物件、处罚或新任务仍受游戏既有权限与玩法限制。'
+};
+function leverageGoalSpec(item,selected){
+  const previous=String(item?.spyLeverage?.goal||'').trim();
+  if(selected&&typeof selected==='object'){
+    const id=String(selected.id||'');
+    if(id==='former'&&previous)return {id:item.spyLeverage.goalKind||'former',goal:previous,text:previous.replace(/^请她办事：/,'')};
+    if(LEVERAGE_NEW_GOALS.has(id)){
+      const text=String(selected.text||'').trim().slice(0,48);
+      if((id==='help'||id==='custom')&&text.length<4)return null;
+      return {id,text,goal:id==='help'?'请她办事：'+text:id==='custom'?text:LEVERAGE_GOAL_PRESETS[id]};
+    }
+    const oldIndex=id==='0'||id==='1'?Number(id):-1;
+    const old=INTRIGUE_GOAL_CHOICES[oldIndex];
+    return old?{id:'legacy',goal:old.title,text:old.title}:null;
+  }
+  const goal=String(selected||previous).trim().slice(0,64);
+  return goal.length>=4?{id:'legacy',goal,text:goal}:null;
+}
+function intrigueGoalRule(goal,kind){return LEVERAGE_GOAL_RULES[kind]||INTRIGUE_GOAL_CHOICES.find(choice=>choice.title===goal)?.rule||''}
+function leverageGoalWin(p,played,mark){
+  if(p?.schemeOutcome!=='win'||!LEVERAGE_NEW_GOALS.has(mark.goalKind))return false;
+  const excerpt=String(p.schemeEvidence||'').trim();
+  if(excerpt.length<6||excerpt.length>160||!testimonyCommitted(excerpt)||/听说|传闻|假如|如果|改日|明日|下旬|答应|愿意|拟|暂且|考虑|或许/.test(excerpt))return false;
+  const cards=leverageInPlay(mark,played);
+  if(!cards.shown||!cards.offered)return false;
+  const name=dispName(mark.npc);
+  return schemeSettlementRows(played).some(row=>{
+    if(row.rumor||!['npc','narr'].includes(row.who)||!String(row.text||'').includes(excerpt))return false;
+    const prefix=row.text.slice(0,row.text.indexOf(excerpt)).split(/[。！？；]/).at(-1)||'';
+    if(/听闻|转述|听说|传闻|并未|不曾|尚未|若|如果|想要|打算/.test(prefix))return false;
+    if(mark.goalKind==='favor'){
+      if(mark.forgery)return false;
+      return row.who==='npc'&&sameNpcName(row.name,mark.judge)&&excerpt.includes(name)&&
+        /(?:撤回|撤了|免了|停了|取消|收回|不必再).{0,24}(?:召见|侍寝|承宠|名帖|赏赐|御赐|传召)/.test(excerpt);
+    }
+    if(mark.goalKind==='fear'){
+      return (row.who==='narr'||sameNpcName(row.name,mark.npc))&&excerpt.includes(name)&&
+        (INTRIGUE_PUBLIC_EMBARRASSMENT.test(excerpt)||/(?:撤回|撤了|不再).{0,18}(?:作保|担保|支持|撑腰|差事|职权)/.test(excerpt));
+    }
+    if(/降位|贬为|冷宫|赐死|晋封|晋位|册封/.test(excerpt))return false;
+    return (row.who==='npc'&&sameNpcName(row.name,mark.npc)||row.who==='narr'&&excerpt.includes(name))&&
+      leverageOverlap(mark.goalText||mark.goal,excerpt)&&
+      /已|当场|亲手|就此|随即|径直|收回|撤回|撕了|递给|交给|送到|归还|还给|放了|改了|付清|请来了|认下|准了|留了/.test(excerpt);
+  });
+}
+function applyLeverageGoalWin(mark){
+  const n=state.npcs?.[mark.npc];
+  if(!n)return '';
+  const power=3+Math.min(3,Number(mark.evidenceCount)||0);
+  if(mark.goalKind==='fear'){
+    const lost=applyIntrigueFearLoss(state,mark.npc,power);
+    return lost?dispName(mark.npc)+' 忌惮 −'+lost:'';
+  }
+  if(mark.goalKind==='favor'){
+    const before=Number(n.favor)||0;
+    n.favor=Math.max(0,before-power);
+    return before>n.favor?dispName(mark.npc)+' 宠爱 −'+(before-n.favor):'';
+  }
+  return '';
+}
 const INTRIGUE_PUBLIC_EMBARRASSMENT=/(?:当众|当着[^。！？；]{1,14}(?:的面|面前)|在[^。！？；]{1,12}面前)[^。！？；]{0,20}(?:认错|赔礼|道歉|改口|收回了方才[^。！？；]{0,8}话)|(?:被问得|被驳得|逼得)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,16}(?:众目睽睽下退席|当众退席|在众人面前退席)|(?:当众|在众人面前)[^。！？；]{0,15}(?:无话可答|答不上来|哑口无言)[^。！？；]{0,15}(?:退席|拂袖而去|离席)/;
 function contextualSchemeDefuse(lines,scheme){
   if(!scheme?.who)return false;
@@ -5138,10 +5253,11 @@ function applyVerifiedCourtImpact(mark){
   return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':mark.level===2?' · 不再领差':' · 失了体面')+(loss?'｜忌惮 −'+loss:'');
 }
 function intrigueVerdictPrompt(intrigue){
+  if(intrigue?.forgery&&LEVERAGE_NEW_GOALS.has(intrigue.goalKind))return '伪件实际亮出后才能谈成败；败露需当场查实。按固定目标「'+intrigue.goal+'」核对实际结果。'+intrigueGoalRule(intrigue.goal,intrigue.goalKind)+'伪件不是真证，不作降位、定罪、撤差的直接凭据。';
   if(intrigue?.forgery)return '这是伪造的材料，不是已查证的罪证。未亮出不能胜也不能败。亮出后，明确拆穿须引用当场对这一件材料的核验；只有怀疑时不算败露。一级看是否当众让目标失了体面；二级只认皇帝亲口指名、正式收回差事。有结果才结算，不在散场临时加裁断。';
   if(intrigue?.courtRuling)return '只有'+intrigue.judge+'当场指名、正式下令，且处置达成本场目标，才可写 win 并引用实际台词。主控本人已被揭穿或受罚才用 lose。允诺再查或私下同情不算。';
   return intrigue
-    ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
+    ? '这是主控主动布局，攻方是主控，守方是「'+dispName(intrigue.npc)+'」。本场固定目标是「'+intrigue.goal+'」。win 只在该目标已经做到时用，不能换目标。'+(intrigueGoalRule(intrigue.goal,intrigue.goalKind)||'不认仅答应改日再议。')+'draw 是目标已被挡下；lose 是主控遭反咬并实际受损（能当场查实主控在布局也用 lose）；未解决用 pending。'
     : '这是 NPC 对主控发难，攻方是对手，守方是主控。win 是前文已经查实或有人承认她的布置；defuse 是明确撤回指控或处分；draw 是明确拦下眼前的一步；lose 是对方得手，处罚或损失已经执行；其余用 pending。';
 }
 function shelveOrdinaryScheme(sc,at=xunSerial(state.time)){

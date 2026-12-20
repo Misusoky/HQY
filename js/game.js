@@ -5700,12 +5700,12 @@ const Game={
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
-    const forgedBrief=forged?`\n【主动布局·伪造】目标：${forged.goal}。主控拿在手里的伪件是${forged.fact}，成色 ${forged.forgery.quality}／100。真相仅主持人知道。主控尚未实际亮出这件东西时，谁也不能认出、揭穿或接受，不能代主控提它；只有她亮出后才演判断。成色越高越不容易仅凭外观识破，把说辞能否自洽与对方能否指出具体矛盾写进对话。怀疑不算查实、不要替伪件补真证。若确已查实为假，在当场一句完整台词或旁白说清查明${forged.forgeryName}是伪造的；否则不写自己知道它是假的。一级不可让人丢位份；二级只有皇帝当场指名下令收回现有差事，才真正达成。始终不让伪件变成三级罪证或直接导致冷宫、降位。\n`:'';
-    const leverage=sceneCtx.intrigue,pressure=leverage?.pressure;
-    const leverageBrief=pressure?`\n【证据与施压】以下只给主持人。筹码：${(leverage.evidence||[]).map(x=>x.title+'：'+x.text).join('；')||'没有另外取得的佐证'}。只在玩家亲口提出相应材料后，剧中人物才知道。玩家若确实亮出与目标有关的材料，${pressure.pressed?'对方此刻较愿让步，有权限的人愿依材料往下办':'对方会追问一处关键疑点；玩家若补足或另有实在筹码可改变结果'}。把握只影响反应；是否办成仍看双方当场做了什么。佐证不能让伪件成真、不能把窥心或亲见升格为御前案。\n`:'';
+    const forgedBrief=forged?`\n【主动布局·伪造】目标：${forged.goal}。主控拿在手里的伪件是${forged.fact}，成色 ${forged.forgery.quality}／100。真相仅主持人知道。主控尚未实际亮出这件东西时，谁也不能认出、揭穿或接受，不能代主控提它；只有她亮出后才演判断。成色越高越不容易仅凭外观识破，把说辞能否自洽与对方能否指出具体矛盾写进对话。怀疑不算查实、不要替伪件补真证。若确已查实为假，在当场一句完整台词或旁白说清查明${forged.forgeryName}是伪造的；否则不写自己知道它是假的。一级不可让人丢位份；旧案的二级正式问责仍要皇帝当场指名撤差。${intrigueGoalRule(forged.goal,forged.goalKind)}始终不让伪件变成三级罪证或直接导致冷宫、降位。\n`:'';
+    const leverage=sceneCtx.intrigue,pressure=leverageScenePressure(leverage,currentChoice&&rows.at(-1)?.text!==currentChoice?[...rows,{who:'me',text:currentChoice}]:rows);
+    const leverageBrief=pressure?`\n【证据与施压】以下只给主持人。筹码：${(leverage.evidence||[]).map(x=>x.title+'：'+x.text).join('；')||'没有另外取得的佐证'}。只在玩家亲口提出相应材料后，剧中人物才知道。玩家若确实亮出与目标有关的材料，${pressure.pressed?'对方此刻较愿让步，有权限的人愿依材料往下办':'对方会追问一处关键疑点；玩家若补足或另有实在筹码可改变结果'}。${pressure.shown?'玩家已提及可对应的材料；照已说过的内容接下去。':'玩家还没有说出可对应的材料，先按普通交涉回应。'}把握只影响反应；是否办成仍看双方当场做了什么。佐证不能让伪件成真、不能把窥心或亲见升格为御前案。\n`:'';
     return (forged?forgedBrief:sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
-          :intrigueGoalRule(sceneCtx.intrigue.goal))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
+          :intrigueGoalRule(sceneCtx.intrigue.goal,sceneCtx.intrigue.goalKind))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +leverageBrief
       +(!review&&/赏赐|赏我|相赠|送我|送你|赠礼|回礼|礼物|首饰|簪|步摇|绢花|梳妆/.test(currentChoice||'')?ornamentGiftGuide():'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
@@ -6813,24 +6813,28 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
-    const goal=lever.goal||String(goalValue||'').trim().slice(0,48);
-    if(goal.length<4){toast('先选一个目标，或写清这场想办成什么');return}
+    const spec=leverageGoalSpec(item,goalValue);
+    if(!spec){toast('先选一个目的，要自定或请她办事时，写清具体要办成什么');return}
+    if(spec.id==='favor'&&lever.forgery){toast('伪造的把柄不能直接用来折她的宠爱');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
-    const level=lever.level||0,judge=level>=2?emperorSceneId():'';
-    const name=dispName(npc),inPublic=!judge&&goal===INTRIGUE_GOAL_CHOICES[0].title;
+    const {goal,id:goalKind,text:goalText}=spec,level=lever.level||0;
+    const formal=level>=2&&goal===COURT_LEVERAGE_GOALS[level];
+    const judge=formal||goalKind==='favor'?emperorSceneId():'';
+    const name=dispName(npc),inPublic=goalKind==='fear'||goal===INTRIGUE_GOAL_CHOICES[0].title;
     const where=judge?'御书房':inPublic?'御花园':'宫道';
     const entry=judge?'你获准入御书房陈情。证据尚未呈出，陛下等你开口。':
       inPublic?`你在御花园遇见${name}，两旁还有随侍的宫人。`:`你在宫道上与${name}照面。`;
     const forged=lever.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===lever.forgery.template&&t.level===level);
     if(lever.forgery&&!forged)return;
     const evidence=leverageEvidenceRows(item);
-    const mark={key,npc,goal,fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item),level,judge,courtRuling:judge&&!forged?courtRulingQuote(npc,level):'',
+    const mark={key,npc,goal,goalKind,goalText,fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
     UI.closeSheet();
     // 只在本地摆场景，不代写 NPC 台词、玩家接话、证人证词或结果；玩家第一招才请求模型。
     this.openScene({hasEvent:true,eventSource:judge||npc,scene:{who:judge||npc,state:'ongoing',when:fmtTime(),where,parts:[{type:'narr',text:entry}]},options:[],changes:[],statePatch:{}},{intrigue:mark,localOpening:true});
-    lever.goal=goal;item.touch=state.turn||0;
+    lever.goal=goal;if(LEVERAGE_NEW_GOALS.has(goalKind))lever.goalKind=goalKind;else delete lever.goalKind;
+    item.touch=state.turn||0;UI._leverageDraft=null;
     syncActionState();
   },
   finishPlayerIntrigue(p,played){
@@ -6841,13 +6845,16 @@ const Game={
     const after=at<0?[]:played.slice(at);
     const exposed=mark.forgery&&forgeryWasExposed(mark,played);
     const exposedInCourt=mark.courtRuling&&!mark.forgery&&schemeSettlementResult(p,played,mark)==='lose';
-    const r=at<0?'pending':exposed||exposedInCourt?'lose':mark.forgery&&mark.level===2
+    const customGoal=LEVERAGE_NEW_GOALS.has(mark.goalKind);
+    const legacy=schemeSettlementResult(p,after,mark);
+    const chosen=()=>leverageGoalWin(p,after,mark)?'win':legacy==='win'?'pending':legacy;
+    const r=at<0?'pending':exposed||exposedInCourt?'lose':mark.forgery&&mark.level===2&&!customGoal&&(mark.formal??true)
       ?(verifiedCourtRuling(mark,after)?'win':schemeSettlementResult(p,after,mark)==='draw'?'draw':'pending')
-      :mark.courtRuling?(verifiedCourtRuling(mark,played)?'win':'pending'):schemeSettlementResult(p,after,mark);
+      :mark.courtRuling?(verifiedCourtRuling(mark,played)?'win':'pending'):customGoal?chosen():legacy;
     const label=exposed?'伪造败露':r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
     const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
     if(r==='pending'){
-      item.note=text?'这场没定论。'+text:'这场未定论；把柄与目标保留。';
+      item.note=text?'这场没定论。'+text:'这场未定论；把柄保留，下次可以重定目的。';
       item.touch=state.turn||0;
     }else{
       state.spyLeverages=spyLeverageRows().filter(row=>row!==item);
@@ -6855,7 +6862,8 @@ const Game={
     }
     const loss=r==='lose'?courtDefeat(label+'，在'+dispName(mark.npc)+'一案中失了信',mark.level>=2?12:8,
       exposed&&mark.level===2?12:exposed||intriguePublicLoss(p,played,{attacker:'player',defender:mark.npc})==='attacker'?8:4):
-      mark.level&&r==='win'?applyVerifiedCourtImpact(mark):
+      customGoal&&r==='win'?applyLeverageGoalWin(mark):
+      mark.level&&r==='win'&&((mark.formal??true)||mark.level===1&&mark.goal===COURT_LEVERAGE_GOALS[1])?applyVerifiedCourtImpact(mark):
       r==='win'&&mark.evidenceCount&&!mark.level
         ?settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r,8+2*mark.evidenceCount)
         :settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);

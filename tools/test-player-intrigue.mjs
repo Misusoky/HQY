@@ -95,17 +95,87 @@ test('给她点难堪只按实际当众落了面子结算，不把私下发火�
   assert.match(run('intrigueVerdictPrompt(sceneCtx.intrigue)'),/私下发火.*不算/);
 });
 
-test('旧布局固定目标照旧，新布局能选预设、也能选自己定',()=>{
+test('把柄详情总能另定目的，成算在证据上方',()=>{
   const {run,get}=fixture();
   run(readFileSync('js/ui.js','utf8'));
   seedOldLeverage(run);
   run('var lead=spyLeverageRows()[0]');
-  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/给她点难堪[\s\S]*逼她当面让一步[\s\S]*自己定/);
-  get('input[name="intrigueGoalChoice"]:checked').value='0';
-  assert.equal(run('UI.pendingIntrigueGoal()'),'给她点难堪');
-  get('input[name="intrigueGoalChoice"]:checked').value='custom';
+  const html=run("UI.sheetLeverageDetail(pendingKey(lead))");
+  assert.match(html,/施压成算[\s\S]*让她少几分忌惮[\s\S]*让她少几分宠爱[\s\S]*让她帮自己办件事[\s\S]*自定义[\s\S]*证据 0\/3/);
+  assert.equal((html.match(/施压成算/g)||[]).length,1);
+  get('#intrigueGoalChoice').value='0';
+  assert.equal(run('leverageGoalSpec(lead,UI.pendingIntrigueGoal()).goal'),'给她点难堪');
+  get('#intrigueGoalChoice').value='custom';
   get('#intrigueGoal').value='让她把那封信还给我';
-  assert.equal(run('UI.pendingIntrigueGoal()'),'让她把那封信还给我');
+  assert.equal(run('leverageGoalSpec(lead,UI.pendingIntrigueGoal()).goal'),'让她把那封信还给我');
   run("lead.spyLeverage.goal='之前选的目标'");
-  assert.doesNotMatch(run("UI.sheetLeverageDetail(pendingKey(lead))"),/type="radio"/);
+  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/沿用原目的：之前选的目标[\s\S]*自定义/);
+});
+
+test('成算区分把柄和目标的关联，旁证加成，真正亮证和出价才改变场上反应',()=>{
+  const {run}=fixture();seedOldLeverage(run);
+  run(`var card=spyLeverageRows()[0],wish={id:'favor',text:''};
+    var irrelevant=leveragePressureChance(card,wish);
+    card.spyLeverage.fact='王贵妃调换御前进献的簿册，原簿可查';
+    var fit=leveragePressureChance(card,wish);
+    card.evidence=[{title:'值房登记',text:'御前进献的簿册记着她更换时辰'}];
+    var more=leveragePressureChance(card,wish);
+    var mark={npc:'王贵妃',goalKind:'favor',goal:'让她少几分宠爱',fact:card.spyLeverage.fact,evidence:card.evidence,pressure:{chance:more,roll:50}};
+    var silence=leverageScenePressure(mark,[{who:'npc',text:'御前进献的簿册不在了'}]);
+    var pressure=leverageScenePressure(mark,[{who:'me',text:'我亲眼见王贵妃调换御前进献的簿册，求陛下撤回御前召见。'}]);`);
+  assert.ok(run('more>fit&&fit>irrelevant'));
+  assert.equal(run('silence.shown'),0);
+  assert.equal(run("leverageInPlay(mark,[{who:'me',text:'王贵妃，王贵妃。'}]).shown"),0);
+  assert.ok(run('pressure.shown>0&&pressure.offered&&pressure.chance>silence.chance'));
+});
+
+test('宠爱只认皇帝当场对她撤回恩典，未亮证和改日不算，结算只扣一次',()=>{
+  const {run}=fixture();seedOldLeverage(run);
+  run(`var item=spyLeverageRows()[0];state.npcs.王贵妃.favor=30;
+    var mark={key:pendingKey(item),npc:'王贵妃',judge:'皇帝',goalKind:'favor',goal:'让她少几分宠爱',
+      evidenceCount:2,fact:'王贵妃调换御前进献的簿册'};
+    var proof='王贵妃的事已有实据，朕撤回今日的御前召见。';
+    var petition={who:'me',text:'王贵妃调换御前进献的簿册，请陛下撤回召见。'};
+    var p={schemeOutcome:'win',schemeEvidence:proof};
+    var played=[petition,{who:'npc',name:'皇帝',text:proof}];
+    sceneCtx={intrigue:mark,lines:played};`);
+  assert.equal(run('leverageGoalWin(p,played.slice(1),mark)'),false);
+  assert.equal(run("leverageGoalWin(p,[petition,{who:'npc',name:'王贵妃',text:proof}],mark)"),false);
+  assert.equal(run('leverageGoalWin(p,played,mark)'),true);
+  run('Game.finishPlayerIntrigue(p,played);Game.finishPlayerIntrigue(p,played);');
+  assert.equal(run('state.npcs.王贵妃.favor'),25);
+  assert.equal(run('deductions.length'),0);
+  assert.equal(run('spyLeverageRows().length'),0);
+});
+
+test('办事目标必须具体，真实归还才算；隔天答应和旁人代答不算',()=>{
+  const {run}=fixture();seedOldLeverage(run);
+  run(`var item=spyLeverageRows()[0],mark={npc:'王贵妃',goalKind:'help',goalText:'还给我御前的花帖',fact:'你知道她把御前的花帖换了名签'};
+    var me={who:'me',text:'你把御前的花帖换了名签。还给我御前的花帖。'};
+    var proof='王贵妃把御前的花帖还给了你。';
+    var later='王贵妃答应明日把御前的花帖还给我。';`);
+  assert.equal(run("leverageGoalSpec(item,{id:'help',text:''})"),null);
+  assert.equal(run("leverageGoalWin({schemeOutcome:'win',schemeEvidence:proof},[me,{who:'narr',text:proof}],mark)"),true);
+  assert.equal(run("leverageGoalWin({schemeOutcome:'win',schemeEvidence:later},[me,{who:'narr',text:later}],mark)"),false);
+  assert.equal(run("leverageGoalWin({schemeOutcome:'win',schemeEvidence:proof},[me,{who:'npc',name:'别人',text:proof}],mark)"),false);
+  assert.equal(run("normalizeSpyLeverage({...item.spyLeverage,goalKind:'custom',goal:'请她在司衣坊撤回这道指控'}).goalKind"),'custom');
+});
+
+test('已有目的也能重新开一场，减少忌惮只在实录坐实后影响对应妃嫔',()=>{
+  const {run}=fixture();seedOldLeverage(run);
+  run(`var item=spyLeverageRows()[0];item.spyLeverage.goal='让她在这件事上让一步';
+    item.spyLeverage.fact='王贵妃私递宫中原信给外人';
+    phase='FOCUS_SELECT';npcLifeEligible=()=>true;globalThis.loadSettings=()=>({apiKey:'mock'});
+    UI.closeSheet=()=>{};Game.openScene=(p,local)=>{sceneCtx={intrigue:local.intrigue,who:p.scene.who,lines:[]};};
+    Game.pendingIntrigue(pendingKey(item),{id:'fear',text:''});
+    var proof='王贵妃当着席上众人的面向你赔礼。';
+    var me={who:'me',text:'你私递宫中原信给外人，眼下应当当众改口，还我清白。'};
+    var win={schemeOutcome:'win',schemeEvidence:proof};
+    var played=[me,{who:'narr',text:proof}];`);
+  assert.equal(run('sceneCtx.intrigue.goal'),'让她少几分忌惮');
+  assert.equal(run('item.spyLeverage.goalKind'),'fear');
+  assert.equal(run("leverageGoalWin(win,[{who:'narr',text:proof}],sceneCtx.intrigue)"),false);
+  run('Game.finishPlayerIntrigue(win,played);');
+  assert.equal(run('JSON.stringify(deductions)'),JSON.stringify([['王贵妃',3]]));
+  assert.equal(run('spyLeverageRows().length'),0);
 });

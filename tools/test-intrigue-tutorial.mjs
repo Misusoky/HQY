@@ -273,3 +273,9 @@ test('旬报说明只用当前这一则公开可办的行动，不替换成别�
   assert.match(guide().text,/近来/);
   assert.doesNotMatch(guide().text,/宫务|行事|递话|原稿/);
 });
+
+test('把柄详情的首次说明定位到目的和成算',()=>{
+  const guides=readFileSync('js/panel-guides.js','utf8');
+  assert.match(guides,/把柄详情:tip\('\[data-leverage-goals\]'/);
+  assert.match(guides,/施压成算.*旁证.*亲自亮证/);
+});

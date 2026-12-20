@@ -1198,7 +1198,7 @@ const UI={
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
-      const {npc,fact,goal,level,forgery}=item.spyLeverage;
+      const {npc,fact,level,forgery}=item.spyLeverage;
       const title=dispName(npc);
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">证据 ${leverageEvidenceRows(item).length}/3 · ${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':item.discoverySource?' · '+esc(item.discoverySource):''}</span></button>`;
@@ -1226,15 +1226,39 @@ const UI={
         <button type="button" class="btn btn-primary btn-paper" ${used||!targets.length||wisdom<FORGED_LEVERAGE_TIERS[1].wisdom?'disabled':''} onclick="Game.submitForgedLeverage()">伪造</button>
       </div>`;
   },
-  pendingIntrigueGoal(){ // 只读当下选择；开场前不写进待办
-    const value=$('input[name="intrigueGoalChoice"]:checked')?.value;
-    return value==='custom'?$('#intrigueGoal')?.value||'':INTRIGUE_GOAL_CHOICES[Number(value)]?.title||'';
+  pendingIntrigueGoal(){
+    const id=$('#intrigueGoalChoice')?.value;
+    return {id,text:id==='custom'||id==='help'?$('#intrigueGoal')?.value||'':''};
   },
-  toggleIntrigueCustom(on){
-    const wrap=$('#intrigueCustom');
-    if(!wrap)return;
-    wrap.hidden=!on;
-    if(on)$('#intrigueGoal')?.focus();
+  updateLeverageGoal(key,focus=false){
+    const selected=this.pendingIntrigueGoal();
+    const item=spyLeverageByKey(key),wrap=$('#intrigueCustom'),input=$('#intrigueGoal'),hint=$('#intrigueChance');
+    if(!item||!wrap||!input||!hint)return;
+    const needsText=selected.id==='custom'||selected.id==='help';
+    wrap.hidden=!needsText;
+    if(focus&&needsText){input.placeholder=selected.id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控';input.focus()}
+    this._leverageDraft={owner:state,key,id:selected.id,text:input.value};
+    const spec=leverageGoalSpec(item,selected);
+    hint.textContent=spec?leveragePressureChance(item,spec)+'%':'定好目的后显示';
+  },
+  leverageGoalHtml(item,key){
+    const goal=item.spyLeverage.goal;
+    const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
+    const id=draft?.id||(goal?'former':'');
+    const text=draft?.text||'';
+    const choices=[...(goal?[['former','沿用原目的：'+goal]]:[]),...Object.entries(LEVERAGE_GOAL_PRESETS),
+      ...INTRIGUE_GOAL_CHOICES.map((x,i)=>[String(i),x.title])];
+    const spec=leverageGoalSpec(item,{id,text}),needsText=id==='help'||id==='custom';
+    return `<div class="sec"><div class="sec-cap" data-leverage-goals>这场要办成什么</div>
+      <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?leveragePressureChance(item,spec)+'%':'定好目的后显示'}</span></div>
+      <p class="sheet-note">这是开场前的估计，看把柄是否切中目的，也看有几条旁证。进场后，要看你怎么亮证、谈条件。</p>
+      <select id="intrigueGoalChoice" class="inp" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
+        <option value="" disabled ${!id?'selected':''}>选择目的</option>
+        ${choices.map(([value,label])=>`<option value="${value}" ${value==='favor'&&item.spyLeverage.forgery?'disabled':''} ${id===value?'selected':''}>${esc(label+(value==='favor'&&item.spyLeverage.forgery?'（伪件不可用）':''))}</option>`).join('')}
+      </select>
+      <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
+       value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
+      <p class="sheet-note">点「布局」后，这场的目的就定了。若没办成，下次仍能改。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
     const evidence=leverageEvidenceRows(item),left=3-leverageEvidenceAttempts(item);
@@ -1248,7 +1272,6 @@ const UI={
     const message=job?'已派'+job.name+'，下旬在「本旬新鲜事」听回话。':evidence.length>=3?'三条证据已齐。':left<=0?'三次查证机会已用完。':'';
     return `<div class="sec"><div class="sec-cap">证据 ${evidence.length}/3</div>
       ${evidenceList||'<p class="sheet-note">还没有旁证。</p>'}
-      <div class="itemrow"><span>施压成算</span><span class="cnt">${leveragePressureChance(item)}%</span></div>
       <p class="sheet-note">证据越多，亮出时越容易让对方松口；事成后影响也更大。剩余查证机会：${left} 次。</p>
       ${item.evidenceReport&&!job?`<p class="sheet-note">${esc(item.evidenceReport)}</p>`:''}
       ${message?`<p class="sheet-note">${esc(message)}</p>`:''}
@@ -1258,17 +1281,12 @@ const UI={
   sheetLeverageDetail(key){
     const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
-      const {npc,fact,goal,level,forgery}=item.spyLeverage;
+      const {npc,fact,level,forgery}=item.spyLeverage;
       return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
         <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
+        ${this.leverageGoalHtml(item,key)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
-        <div class="sec"><div class="sec-cap">这场要办成什么</div>
-        ${goal?`<div class="sheet-note">${esc(goal)}</div>`:`
-          ${INTRIGUE_GOAL_CHOICES.map((choice,i)=>`<label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="${i}" onchange="UI.toggleIntrigueCustom(false)"><span>${esc(choice.title)}</span></label>`).join('')}
-          <label class="itemrow" style="justify-content:flex-start;gap:.6em"><input name="intrigueGoalChoice" type="radio" style="accent-color:var(--cinnabar)" value="custom" onchange="UI.toggleIntrigueCustom(true)"><span>自己定</span></label>
-          <div id="intrigueCustom" hidden><input id="intrigueGoal" class="inp" aria-label="自定布局目标" maxlength="48" placeholder="例如：让她撤回对晚晴的指控"></div>`}
-        <div class="sheet-note">开场后目标固定；只定目标，不替你亮把柄。</div></div>
         <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
   },
