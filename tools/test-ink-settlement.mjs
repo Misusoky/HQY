@@ -50,7 +50,7 @@ test('legacy failed call and free connection ping do not debit; large accepted a
  assert.equal((await f.status()).remaining,1000000);
  f.behavior(()=>reply(120000,2500));
  const act=crypto.randomUUID(),r=await f.get(act);
- assert.equal(r.inkCharge,24);assert.equal((await f.settle(act,r)).inkCharge,24);
+ assert.equal(r.inkCharge,19.2);assert.equal((await f.settle(act,r)).inkCharge,19.2);
 });
 test('never settle a receipt owned by another action or debit the wrong Beijing day',async()=>{
  const f=await fixture(),act=crypto.randomUUID(),r=await f.get(act);

@@ -3555,18 +3555,18 @@ const UI={
   async changeInkApiRoute(lane,select){
     await Game.assignApiProfile(lane,select.value,select);
     const current=selectedApiProfile(loadSettings(),lane);
-    select.value=['@ink-hui','@ink-songyan'].includes(current)?'@ink':current;
+    select.value=current==='@ink'?'@ink-hui':current;
   },
   apiRouteRows(s,profs,hasInk=false){
     const options=lane=>{
       const saved=selectedApiProfile(s,lane);
-      const selected=hasInk&&['@ink-hui','@ink-songyan'].includes(saved)?'@ink':saved;
+      const selected=hasInk&&saved==='@ink'?'@ink-hui':saved;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨','songyan']]:[]),
+        ...(hasInk?[['@ink-hui','徽墨','hui'],['@ink-songyan','松烟墨','songyan']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
-      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+((Trial.enabled(ink)||Trial.enabled('hui'))?'':' disabled'):''}>${esc(label)}</option>`).join('');
+      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+(Trial.enabled(ink)?'':' disabled'):''}>${esc(label)}</option>`).join('');
     };
     return `
         <div class="api-route"><label for="routeStoryApi">剧情对话</label><select id="routeStoryApi" onchange="${hasInk?"UI.changeInkApiRoute('story',this)":"Game.assignApiProfile('story',this.value,this)"}">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>

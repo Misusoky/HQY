@@ -1,3 +1,4 @@
+import {inkQuote} from '../../_lib/ink-tariff.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
 /* Isolated dev ink ledger, never shared with the public trial or provider billing. */
 const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
@@ -34,14 +35,6 @@ const totalSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE outcome!='
 const passSafetySql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome!='billed'),0)";
 const passSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome IN ('billed','generated')),0)";
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
-function playerQuote(u){
-  const c=u?.billing_usage?.claude_usage;
-  const total=c?(c.input_tokens??NaN)+(c.cache_creation_input_tokens??0)+(c.cache_read_input_tokens??0):u?.prompt_tokens;
-  const read=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0;
-  const output=c?c.output_tokens:u?.completion_tokens;
-  if([total,read,output].some(v=>int(v)===null)||read>total||!total&&!output)return 0;
-  return Math.min(24_000,Math.max(1000,Math.ceil((total-read)*.5+read*.1+output*3)));
-}
 async function settleInk(db,pass,act,receipt,now){
   const bill='bill:'+pass+':'+act,attempt='try:'+act+':'+receipt;
   // Same-action retries can produce multiple candidates, but only one debit can be inserted.
@@ -109,7 +102,8 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     if(!act)return err('这次剧情编号无效，未扣笔墨。',400);
     if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未扣内测笔墨。',400);
     if(b.inkType!=null&&!['hui','songyan'].includes(b.inkType))return err('内测笔墨类型无效。',400);
-    const ink=keys.songyan?'songyan':'hui'; // 兼容旧页面请求，内置优先松烟墨
+    const pick=b.inkType==='songyan'?'songyan':'hui';
+    const ink=keys[pick]?pick:keys.hui?'hui':'songyan';
     const messages=b.messages.map(({role,content})=>({role,content}));
     if(ink==='songyan'&&messages.at(-1).role!=='user')return err('这次笔墨未能接话，未扣内测笔墨。',400);
     const ping=legacy&&messages.length===1&&messages[0].role==='user'&&messages[0].content==='ping'&&b.max_tokens===1;
@@ -129,7 +123,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     }
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};
-    const res=await routeTrial({upstream,relayKey:keys.songyan,deepSeekKey:keys.hui,relayBody:core,deepSeekBody,
+    const res=await routeTrial({upstream,relayKey:ink==='songyan'?keys.songyan:'',deepSeekKey:keys.hui,relayBody:core,deepSeekBody,
       relayMs:haikuMs,officialMs:deepSeekMs,wallClock:clock});
     const final=res.attempts.at(-1), model=res.model||final?.model||null;
     const providerCost=res.attempts.reduce((sum,a)=>{
@@ -137,7 +131,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       const amt=meteredCost(a.usage,a.startedAt,kind);
       return sum+(amt!==null?Math.min(reserve,amt):a.outcome==='not_admitted'?0:reserve);
     },0);
-    const u=usageOf(res.data?.usage),quote=res.outcome==='generated'&&!ping?playerQuote(res.data?.usage):0;
+    const u=usageOf(res.data?.usage),quote=res.outcome==='generated'&&!ping?inkQuote(res.data?.usage,pick):0;
     await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?')
       .bind(res.outcome==='generated'?'ready:'+quote:final?.outcome||'unknown',model,final?.providerId??null,u.input,u.output,u.read,u.write,providerCost,callId).run();
     if(res.outcome!=='generated')return err('笔墨暂未回应，未扣笔墨。可以稍后重试，或在 API 设置使用自己的接口。',502);

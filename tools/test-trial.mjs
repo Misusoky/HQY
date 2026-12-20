@@ -51,13 +51,13 @@ test('default and Songyan select only fixed upstream; Haiku strips random settin
   assert.equal(r.status,200);assert.doesNotMatch(await r.text(),/secret/);
  }
  assert.deepEqual(f.calls.map(c=>[c.url,c.b.model,c.key,c.redirect]),[
- ['https://ddtnew.com/v1/chat/completions','claude-haiku-5-5','Bearer song-secret','manual'],
+ ['https://api.deepseek.com/v1/chat/completions','deepseek-flash','Bearer hui-secret','manual'],
  ['https://ddtnew.com/v1/chat/completions','claude-haiku-5-5','Bearer song-secret','manual']]);
  const req=f.calls[1].b;assert.equal(req.temperature,undefined);assert.equal(req.tools,undefined);assert.equal(req.max_tokens,2300);
  const row=f.db.prepare("SELECT * FROM dev_ink_calls WHERE ink_type='songyan'").get();
  assert.equal(row.input_tokens,200);assert.equal(row.output_tokens,40);assert.equal(row.cache_read,100);assert.equal(row.outcome,'ready:1000');
  const state=await (await f.send('status',{cookie})).json();
- assert.equal(state.remaining,998000);assert.equal(state.ink,998);assert.equal(state.inkLimit,1000);
+ assert.equal(state.remaining,997750);assert.equal(state.ink,997);assert.equal(state.inkLimit,1000);
 });
 test('fallback covers transport and relay errors with at most three provider attempts',async()=>{
  const f=fixture(),cookie=await f.claim(),body={...data,inkType:'songyan'};
@@ -74,7 +74,7 @@ test('fallback covers transport and relay errors with at most three provider att
 test('DeepSeek backs up two explicitly unavailable Haiku routes, with one player debit',async()=>{
  const f=fixture(),cookie=await f.claim();
  const behavior=b=>b.model.startsWith('claude')?Response.json({error:{code:'no_available_channel'}},{status:503}):Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:300,prompt_cache_hit_tokens:100,prompt_cache_miss_tokens:200,completion_tokens:40}});
- const res=await f.send('chat',{cookie,body:{...data,inkType:'hui',response_format:{type:'json_object'}},behavior});
+ const res=await f.send('chat',{cookie,body:{...data,inkType:'songyan',response_format:{type:'json_object'}},behavior});
  assert.equal(res.status,200);assert.equal((await res.json()).model,'deepseek-flash');
  assert.deepEqual(f.calls.map(x=>x.b.model),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
  assert.equal(f.calls[2].b.response_format.type,'json_object');
@@ -99,7 +99,7 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  const tx=Date.parse('2026-12-20T15:50:00Z');
  const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge) values(?,?,?,?,?)");
  seed.run('expensive',pass,'hui',tx,910000);
- const body={inkType:'hui',messages:[{role:'user',content:'several words'}],max_tokens:1000};
+ const body={inkType:'songyan',messages:[{role:'user',content:'several words'}],max_tokens:1000};
  const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
  assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,3);
  seed.run('shared',pass,'hui',tx-86400000,5100000);
@@ -115,9 +115,9 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  });
  vm.runInContext(fs.readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
  await vm.runInContext('Trial.refresh()',ctx);
- assert.equal(vm.runInContext("Trial.routeType({},'story')",ctx),'songyan');
- assert.equal(vm.runInContext("Trial.routeModel({},'story')",ctx),'claude-haiku-5-5');
- assert.equal(vm.runInContext("Trial.routeType({other:'@ink-hui'},'other')",ctx),'songyan');
+ assert.equal(vm.runInContext("Trial.routeType({},'story')",ctx),'hui');
+ assert.equal(vm.runInContext("Trial.routeModel({},'story')",ctx),'deepseek-flash');
+ assert.equal(vm.runInContext("Trial.routeType({other:'@ink-hui'},'other')",ctx),'hui');
  assert.match(vm.runInContext('Trial.pane()',ctx),/id="devInkUse"[^>]*>优先使用笔墨/);
  values.set('hqy_dev_ink_on','1');
  assert.equal(vm.runInContext("Trial.usesInk({},'story')",ctx),true);
@@ -129,7 +129,9 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  assert.match(markup,/模型分工|先去「API设置」/);
  assert.doesNotMatch(markup,/devInkUse|关闭优先使用/);
  assert.match(markup,/刷新笔墨/);
- assert.doesNotMatch(markup,/data-dev-ink|徽墨/);
+ assert.doesNotMatch(markup,/data-dev-ink/);
+ assert.match(markup,/徽墨[\s\S]*松烟墨[\s\S]*模型分工/);
+ assert.equal(vm.runInContext("Trial.routeType({other:'@ink-songyan'},'other')",ctx),'songyan');
  assert.match(markup,/aria-expanded="false" aria-controls="devInkInfo"/);
  assert.match(markup,/<dialog id="devInkInfo" aria-labelledby=/);
  assert.match(markup,/aria-haspopup="dialog"/);

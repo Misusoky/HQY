@@ -1,7 +1,7 @@
 /* 内测笔墨和自配接口分开保存。不读、不改公开试玩余额。 */
 const Trial=(()=>{
   const root=new URL('./api/trial/',location.href), scope=location.hostname==='dev.hongqiangyin-preview.pages.dev';
-  const aliases=new Set(['@ink','@ink-hui','@ink-songyan']); // 旧设的内置墨统一迁至松烟墨
+  const aliases=new Set(['@ink','@ink-hui','@ink-songyan']); // 旧的通用笔墨跟随默认徽墨。
   const selectedKey='hqy_dev_ink_on';
   const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
   const write=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch{}};
@@ -10,14 +10,14 @@ const Trial=(()=>{
   const active=()=>scope&&(selected??(read(selectedKey)==='1'));
   const select=on=>{selected=on;write(selectedKey,on?'1':null);paint()};
   const profile=(s,lane)=>configuredApi(s,lane).profileId||'';
-  const routeType=()=>'songyan';
-  const routeModel=()=>'claude-haiku-5-5';
+  const routeType=(s,lane)=>profile(s,lane)==='@ink-songyan'?'songyan':'hui';
+  const routeModel=(s,lane)=>routeType(s,lane)==='songyan'?'claude-haiku-5-5':'deepseek-flash';
   function usesInk(s,lane){if(!scope)return false;const id=profile(s,lane);return aliases.has(id)||(!id&&active())}
   function statusText(){
     if(!snapshot)return '正在读取内测笔墨…';
     if(!enabled('songyan')&&!enabled('hui'))return '内测笔墨暂不可用，自配接口不受影响。';
     if(!snapshot.active)return snapshot.eligible?'尚未领取内测名额。':'内测名额暂不可领。';
-    return Number.isSafeInteger(snapshot.ink)?'剩余笔墨：'+snapshot.ink+' / '+snapshot.inkLimit:'暂时读不到内测笔墨。';
+    return Number.isSafeInteger(snapshot.ink)?'剩余笔墨：'+(Number.isSafeInteger(snapshot.remaining)?Number((snapshot.remaining/1000).toFixed(3)):snapshot.ink)+' / '+snapshot.inkLimit:'暂时读不到内测笔墨。';
   }
   const canToggle=()=>snapshot?.available&&(snapshot.active||snapshot.eligible);
   const toggleText=()=>snapshot?.active?'优先使用笔墨':'领取并使用笔墨';
@@ -25,7 +25,7 @@ const Trial=(()=>{
     const get=id=>document.getElementById(id);
     const status=get('trialQuotaText');if(status)status.textContent=statusText();
     const action=get('devInkUse');if(action){if(active())action.remove();else{action.disabled=!canToggle();action.textContent=toggleText()}}
-    for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType)&&!enabled('hui');
+    for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType);
   }
   async function request(action,post=false){
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8500);
@@ -77,13 +77,14 @@ const Trial=(()=>{
     if(!snapshot||(snapshot.nextRefillAt&&Date.now()>=snapshot.nextRefillAt))void refresh();
     const info='<style>#devInkClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style><dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" tabindex="-1" autofocus style="font-size:15px;outline:none">笔墨说明</strong><button type="button" id="devInkClose" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
-      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 使用笔墨时，等 12 秒还没回话会自动换备用接口。只按最终采用的一次回复扣笔墨。</p>'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 松烟墨两条线路共等 12 秒还没回话，会改用徽墨备用，但仍按松烟墨扣费。</p>'+
       '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用完了怎么办？</strong> 每段成功生成按实际用量扣 1～24 笔墨，缓存命中扣得更少。失败不扣，为修复格式而重生成也不重复扣。每天北京时间零点补到 1000，不是每天再加 1000。</p>'+
       '<p class="sheet-note" style="margin:0"><strong>想用自己的接口？</strong> 先去「API设置」添加并存为常用，再回笔墨页分配「剧情对话」和「其他用途」。指定过的就按分工走，用自己的接口不扣这里的笔墨。</p></dialog>';
     return '<div class="sec"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'+
       '<div class="sec-cap" style="flex:1;margin:0">笔墨</div>'+
       '<button type="button" aria-label="笔墨说明" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkInfo" onclick="Trial.showInfo(this)" style="display:grid;place-items:center;width:36px;height:36px;min-width:36px;padding:0;appearance:none;border:0;border-radius:50%;background:transparent;color:var(--ink);box-shadow:none;cursor:pointer"><span aria-hidden="true" style="display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:600 italic 12px/1 Georgia,serif">i</span></button></div>'+info+
       '<div class="sheet-note" id="trialQuotaText" aria-live="polite" style="margin:0 0 5px">'+statusText()+'</div>'+
+      '<p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div></div>'+routes;
   }
