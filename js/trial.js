@@ -2,16 +2,19 @@
 const Trial=(()=>{
   const root=new URL('./api/trial/',location.href);
   const noticeSeen='hqy_trial_ink_update_20261220';
-  let showed=false;
-  function maybeShowNotice(){
-    if(showed||!snapshot?.inkV2||snapshot.poolExhausted)return;
+  let showed=false,noticePending=false;
+  async function maybeShowNotice(){
+    if(showed||noticePending||!snapshot?.inkV2||!snapshot.active||snapshot.poolExhausted)return;
     try{if(localStorage.getItem(noticeSeen)==='1')return}catch{}
     const d=document.getElementById('trialInkNotice');
     if(!d||d.open||typeof d.showModal!=='function')return;
+    noticePending=true;
     try{
-      d.showModal();showed=true;
-      try{localStorage.setItem(noticeSeen,'1')}catch{}
-    }catch{}
+      const r=await request('notice',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!r.ok)return;
+      if(r.data.show)d.showModal();
+      showed=true;try{localStorage.setItem(noticeSeen,'1')}catch{}
+    }catch{}finally{noticePending=false}
   }
   async function settle(actionId,inkReceipt){
     const body=JSON.stringify({actionId,inkReceipt});

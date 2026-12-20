@@ -586,21 +586,21 @@ test('v2 Beijing refill and survey credit use settled ink and preserve old rows'
 test('one-time announcement waits for activation and stays dismissed across reload',async()=>{
   const {createContext,runInContext}=await import('node:vm');
   const source=readFileSync(new URL('../js/trial.js',import.meta.url),'utf8');
-  let openCount=0,enabled=false;
+  let openCount=0,enabled=false,shown=false;
   const storage=new Map();
   const reload=()=>{
     const dialog={open:false,showModal(){this.open=true;openCount++}};
     const ctx=createContext({URL,AbortController,setTimeout,clearTimeout,
       location:{href:origin+'/'},document:{addEventListener(){},getElementById:id=>id==='trialInkNotice'?dialog:null},
       localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
-      fetch:async()=>Response.json({available:true,inkV2:enabled,active:true,ink:500})});
+      fetch:async url=>{if(new URL(url).pathname.endsWith('/notice')){const show=!shown;shown=true;return Response.json({show})} return Response.json({available:true,inkV2:enabled,active:true,ink:500})}});
     runInContext(source,ctx);
     return ()=>runInContext('Trial.refresh()',ctx);
   };
   await reload()();assert.equal(openCount,0);
   enabled=true;
   const active=reload();
-  await active();await active();await reload()();
+  await active();await new Promise(r=>setImmediate(r));await active();await reload()();
   assert.equal(openCount,1);
 });
 test('disabled rollout preserves DeepSeek for normal players and limits the new path to the pilot pass',async()=>{

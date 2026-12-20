@@ -1,3 +1,4 @@
+import {bridgeRequest,FORMAL} from '../../_lib/ink-bridge.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
@@ -159,14 +160,14 @@ async function read(request, maxBytes=MAX_AFFORDABLE_BODY) {
     return {body:JSON.parse(text+dec.decode()),size};
   } catch { return null; }
 }
-export async function handleTrial({request,env},upstream=(...args)=>fetch(...args), clock=()=>Date.now(),routing={}) {
+export async function handleTrial({request,env,linkedFormalPass},upstream=(...args)=>fetch(...args), clock=()=>Date.now(),routing={}) {
   try {
     if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
         env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
     const apiKey=String(env.DEEPSEEK_API_KEY).trim();
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=clock(), today=dayStart(now);
-    const token=cookie(request), id=token ? await digest(token) : null;
+    const token=cookie(request), id=linkedFormalPass||(token ? await digest(token) : null);
     const cachedPasses=emergencyPasses(env,now);
     const paused=!!cachedPasses;
     // Fail closed to the old route until the production smoke test has passed.
@@ -196,12 +197,12 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       const shared=Math.max(0,TOTAL-remaining.total);
       const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
       const replenishes=now<REFILL_END;
-      return json({available:true,inkV2:metered,active,eligible:!active&&shared>0&&replenishes,
+      return json({available:true,inkV2:metered,sharedNotice:true,active,eligible:!active&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
         nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-admission':'open-v1'});
     }
-    if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
+    if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
       if(paused){
@@ -255,6 +256,13 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
       if(await db.prepare('SELECT 1 FROM trial_surveys WHERE pass_id=?').bind(id).first())
         return json({submitted:true,reward:0});
       return inkUnavailable('本轮问卷奖励已结束。');
+    }
+    if(action==='notice'){
+      if(!metered||!id)return json({show:false});
+      const won=await db.prepare(`INSERT INTO trial_ink_notice_seen(pass_id,opened_at)
+        SELECT id,? FROM trial_passes WHERE id=? AND expires_at>?
+        ON CONFLICT(pass_id) DO NOTHING RETURNING pass_id`).bind(now,id,now).first();
+      return json({show:!!won});
     }
     if(action==='settle'&&useLedger&&id){
       const packet=(await read(request,512))?.body;
@@ -383,4 +391,4 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
 }
-export const onRequest=ctx=>handleTrial(ctx);
+export const onRequest=ctx=>bridgeRequest(ctx,handleTrial);
