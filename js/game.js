@@ -318,25 +318,28 @@ function settledPaceChanges(changes,before){
     return delta?[(rel?dispName(canonicalSceneWho(rel[1].trim())||rel[1].trim())+' '+rel[2]:label)+' '+(delta>0?'+':'−')+Math.abs(delta)+(m[3]||'')]:[];
   });
 }
-function giftLooksFriendly(payload,text){
-  if(payload.giftReception==='unwelcome'||/勉强|碍于|只为礼数|嫌弃|推托|谢绝|冷笑|不(?:怎么|大|太)?喜欢/.test(text))return false;
-  // 有具体示好时不被模型笼统的 polite 标签覆盖；只有例行拜谢则不算。
-  if(/喜欢|欣然|正合心意|笑着接|笑盈盈|笑出声|回头.{0,18}给.{0,6}送|这份心意[^。！？]{0,12}记|(?:沾|讨)[^。！？]{0,8}的光(?:也好|便好|都好)/.test(text))return true;
-  return payload.giftReception==='warm'||(!payload.giftReception&&/费心|谢过/.test(text));
-}
-function grantGiftGoodwill(who,before,payload,spoken){
+function grantGiftGoodwill(who){ // 每件真正确认的赠礼各结一次；口味单独加成
+  const key=npcTasteKey(state,who),before=relNumOf(who)??0;
+  const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
+  if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
+  withDeltas(()=>{
+    if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
+    relSetNum(who,Math.min(cap,before+paceDelta(1)));
+    longBuffAfterGains({[who]:before});
+  });
+  const delta=(relNumOf(who)??before)-before;
   const rec=state.npcs?.[canonicalSceneWho(who)||who];
-  if(!rec||isEmperorRelKey(who)||relIsHatred(who)||before==null||before>=100
-      ||rec.giftFavorTurn===(state.turn||0)||!giftLooksFriendly(payload,spoken))return;
-  withDeltas(()=>{relSetNum(who,Math.min(100,before+paceDelta(1)));longBuffAfterGains({[who]:before});});
+  if(rec&&delta>0)rec.giftFavorTurn=state.turn||0;
+  return delta;
 }
 function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，偏好本身不在这里解锁
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
-  if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=100)return 0;
+  const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
+  if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
   const taste=npcTasteOf(state,who);
   if(!npcTasteFoodMatches(item,taste?.values.food))return 0;
   const bonus=['精巧','珍品','绝品'].includes(item.quality)?2:1;
-  const delta=Math.min(heqinFavorCap(state),before+paceDelta(bonus))-before;
+  const delta=Math.min(cap,before+paceDelta(bonus))-before;
   if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
   relSetNum(who,before+delta);
   return delta;
@@ -5270,9 +5273,9 @@ const Game={
     }
     const giftWho=giftRelationKey(gift?.who||sceneCtx.who);
     const before=relNumOf(giftWho)??0;
-    let didApply=false;
     try{
       const patch=proxy||mismatch?{}:giftRelationshipPatch(p.statePatch||{},giftWho);
+      if(kind==='gift')for(const k of Object.keys(patch))if(k==='relationships'||k.startsWith('relationships.'))delete patch[k];
       // 扣件只走前端。保留对方实际给出的其他新物件，不接受同物返还或负数扣件。
       for(const k of Object.keys(patch)){
         if(k==='inventory.add'){
@@ -5280,16 +5283,11 @@ const Game={
         }else if(/^inventory(?:\.|$)/.test(k))delete patch[k];
       }
       applyPatch(patch,castSetOf(p));
-      didApply=true;
       if(!proxy&&!mismatch)applyDossier(p.dossier);
     }catch(e){console.warn('[赠礼] 结算失败',e)}
-    const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
-    const spoken=recipients.filter(x=>!x.who||sameNpcName(x.who,gift.who)).map(x=>x.text).join('。')||sc.line||narr;
-    // 一次真实、受欢迎的收礼若漏回写，补一笔，不替模型再加一次，也不把例行客套当示好。
-    if(didApply&&kind==='gift'&&removed&&(relNumOf(giftWho)??0)===before)grantGiftGoodwill(giftWho,before,p,spoken);
-    const tasteBonus=didApply&&kind==='gift'&&removed?grantNpcTasteGift(giftWho,gift.item):0;
+    if(kind==='gift'&&removed)grantGiftGoodwill(giftWho);
+    const tasteBonus=kind==='gift'&&removed?grantNpcTasteGift(giftWho,gift.item):0;
     const giftDelta=(relNumOf(giftWho)??before)-before;
-    if(kind==='gift'&&removed&&rec&&giftDelta>0)rec.giftFavorTurn=state.turn||0;
     const relLabel=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
     flushAcquired(); // 赠礼当场入囊的东西当场报，不攒到下一次结算
     sceneCtx.giftBusy=false;
@@ -5366,11 +5364,9 @@ const Game={
     sceneCtx.pendingGift=null;
     const giftWho=giftRelationKey(who);
     const before=relNumOf(giftWho)??0;
-    const rec=state.npcs?.[canonicalSceneWho(giftWho)||giftWho];
-    grantGiftGoodwill(giftWho,before,{giftReception:verified?verdict.reception:undefined},response);
+    grantGiftGoodwill(giftWho);
     const tasteBonus=grantNpcTasteGift(giftWho,item);
     const delta=(relNumOf(giftWho)??before)-before;
-    if(rec&&delta>0)rec.giftFavorTurn=state.turn||0;
     const type=state.relationships?.[giftWho]?.type||(isEmperorRelKey(giftWho)?'宠爱':'好感');
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:state.turn,name:item.name,who:giftWho,delta,type,kind:'gift',removed:true});
     logXunAction('赠礼·'+item.name);
@@ -5456,7 +5452,7 @@ const Game={
     let seq=1;
     while(state.pending.some(x=>x.id==='proxy-gift-'+now+'-'+seq))seq++;
     const item={id:'proxy-gift-'+now+'-'+seq,t:'托'+carrier+'送「'+name+'」给'+person,touch:now,staleMiss:0,createdTurn:now,
-      proxyGift:{carrier:offer.who,target,item:{...it,count:1}},
+      proxyGift:{carrier:offer.who,target,item:{...it,count:1},gift:!/(?:看看|一看|过目|瞧瞧|端详|借阅|还给|归还)/.test(offer.intent||'')},
       work:{status:'waiting',note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+1}};
     state.pending.push(item);
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:now,name,who:offer.who,delta:0,type:'好感',kind:'hand',removed:true,proxy:true,item:it,target});
@@ -5607,17 +5603,12 @@ const Game={
       state.inventory.push(itemFlags({...item,count:1}));
       deltas.push('「'+item.name+'」原物回到行囊');
     }else{
-      const id=giftRelationKey(target), rec=state.npcs?.[target], before=relNumOf(id);
-      const receiptText=sceneProof?.text||text;
-      const warmth=/喜欢|费心|多谢|谢过|欣然|正合心意|笑着接|笑盈盈|这份心意.{0,8}记/.test(receiptText)&&!/碍于|勉强|只为礼数|嫌弃|冷笑/.test(receiptText);
-      if(v.reception==='warm'&&warmth&&rec&&!isEmperorRelKey(id)&&!relIsHatred(id)&&before!=null&&before<100&&rec.giftFavorTurn!==(state.turn||0)){
-        withDeltas(()=>{relSetNum(id,Math.min(100,before+paceDelta(1)));longBuffAfterGains({[id]:before});});
-        rec.giftFavorTurn=state.turn||0;
-      }
-      grantNpcTasteGift(id,item);
+      const id=giftRelationKey(target),before=relNumOf(id);
+      if(!quiet&&offer.gift!==false)grantGiftGoodwill(id);
+      const tasteBonus=!quiet&&offer.gift!==false?grantNpcTasteGift(id,item):0;
       const gain=(relNumOf(id)??0)-(before??0);
       const relLabel=state.relationships?.[id]?.type||(isEmperorRelKey(id)?'宠爱':'好感');
-      if(gain>0)deltas.push((to||dispName(target))+' '+relLabel+' +'+gain);
+      if(gain>0)deltas.push((to||dispName(target))+' '+relLabel+' +'+gain+(tasteBonus?'（合口味 +'+tasteBonus+'）':''));
       deltas.unshift((to||dispName(target))+'已收下「'+item.name+'」');
       if(craftRecoveryUsed(offer,narrative,(id,line)=>this.proxyReceiptName(id,line))){
         const gain=applyCraftRecovery(target);
@@ -5795,17 +5786,14 @@ const Game={
       already.add(item.name);
       if(ctx.pendingGift?.item===item)ctx.pendingGift=null;
       const who=giftRelationKey(decisive),before=relNumOf(who)??0;
-      if(giftProof){
-        grantGiftGoodwill(who,before,{},giftProof);
-        grantNpcTasteGift(who,item);
-      }
+      if(giftProof)grantGiftGoodwill(who);
+      const tasteBonus=giftProof?grantNpcTasteGift(who,item):0;
       const delta=(relNumOf(who)??before)-before;
-      if(delta>0&&state.npcs?.[decisive])state.npcs[decisive].giftFavorTurn=state.turn||0;
       const type=state.relationships?.[who]?.type||(isEmperorRelKey(who)?'宠爱':'好感');
       (ctx.gifts??=[]).push({name:item.name,who,kind:giftProof?'gift':'hand',removed:true,delta,type,reviewed:true});
       out.push({name:item.name,who:decisive});
       this.bubble('sys','',giftProof?`赠礼 · ${dispName(who)}收下「${item.name}」`+
-        (delta?`｜${type} +${delta}`:`｜${type}未变`):`物品已转手 · ${dispName(decisive)}带走「${item.name}」×1`);
+        (delta?`｜${type} +${delta}${tasteBonus?'（合口味 +'+tasteBonus+'）':''}`:`｜${type}未变`):`物品已转手 · ${dispName(decisive)}带走「${item.name}」×1`);
       logXunAction('物品转手·'+item.name);
     }
     // 同一物品不能由回包再扣或凭空补回；没确认转手则丢弃模型自报的负库存。
@@ -7019,9 +7007,10 @@ const Game={
       }
       state.energy=Math.max(0,(Number(state.energy)||0)-cost);
       const giftRecipient=delivery&&item.dialogueGift?.direction==='give'?giftRelationKey(item.dialogueGift.npc):'';
+      const giftGain=giftRecipient?grantGiftGoodwill(giftRecipient):0;
       const tasteBonus=giftRecipient?grantNpcTasteGift(giftRecipient,it):0;
       const giftLabel=giftRecipient&&(state.relationships?.[giftRecipient]?.type||(isEmperorRelKey(giftRecipient)?'宠爱':'好感'));
-      const summary=[delivery?'已交付「'+it.name+'」×1':'',cost?'精力 −'+cost:'',tasteBonus?dispName(giftRecipient)+' '+giftLabel+' +'+tasteBonus:''].filter(Boolean).join(' · ');
+      const summary=[delivery?'已交付「'+it.name+'」×1':'',cost?'精力 −'+cost:'',(giftGain||tasteBonus)?dispName(giftRecipient)+' '+giftLabel+' +'+(giftGain+tasteBonus)+(tasteBonus?'（合口味 +'+tasteBonus+'）':''):''].filter(Boolean).join(' · ');
       if(summary){
         if(!Array.isArray(payload.changes))payload.changes=[];
         payload.changes.push(summary);

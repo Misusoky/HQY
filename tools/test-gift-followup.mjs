@@ -59,7 +59,7 @@ test('从物品选中只需一次；真正收进袖中时只结算原件一次�
   await reply(accept('say','谢美人','这幅字我收下了。'),"Game.sceneRound('去吧。')");
   assert.equal(run('state.inventory.length'),1);
   assert.equal(run('actions.filter(x=>x.startsWith(\'赠礼\')).length'),1);
-  assert.equal(run('state.relationships.谢美人.value'),30);
+  assert.equal(run('state.relationships.谢美人.value'),31);
 });
 test('赞字、否定和旁人代答不扣；受礼人明确拒收后也不凭后话扣件',async()=>{
   const {reply,run}=fixture();
@@ -338,7 +338,7 @@ test('代送到期只复命一次：真没送到则退原物并关待办，不�
   assert.match(run('messages.at(-1)'),/未成，原物退回/);
 });
 
-test('合口味的食品实际受赠后另加 1～2，展示、非食品、未收与单纯交付不触发',()=>{
+test('合口味的食品实际受赠后另加 1～2，展示、未收、单纯交付不加；普通礼仍加基础分',()=>{
   const {run}=fixture();
   run(`const choice=npcTasteOf(state,'谢美人').values.food;
     const hand=(outcome,{name='名字无关的点心',tasteTags=[choice],cook=true,quality='寻常',...rest}={})=>{
@@ -347,12 +347,12 @@ test('合口味的食品实际受赠后另加 1～2，展示、非食品、未�
   for(const k of ['show','gift_retained','delivered'])run('hand('+JSON.stringify(k)+')');
   assert.equal(run("relNumOf('谢美人')"),30);
   run("hand('gifted',{name:choice+'酥饼',tasteTags:[],quality:'珍品'});hand('gifted',{cook:false,crafted:true,name:'桂花图·'+choice});");
-  assert.equal(run("relNumOf('谢美人')"),30);
+  assert.equal(run("relNumOf('谢美人')"),32);
   run("hand('gifted')");
-  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.equal(run("relNumOf('谢美人')"),34);
   run("hand('gifted',{quality:'精巧'})");
-  assert.equal(run("relNumOf('谢美人')"),33);
-  assert.match(run('messages.at(-1)'),/好感 \+2/);
+  assert.equal(run("relNumOf('谢美人')"),37);
+  assert.match(run('messages.at(-1)'),/好感 \+3（合口味 \+2）/);
   assert.equal(run("knownNpcTastes(state,'谢美人').length"),0);
   run("relSetNum('谢美人',99);hand('gifted',{quality:'珍品'})");
   assert.equal(run("relNumOf('谢美人')"),100);
@@ -364,17 +364,17 @@ test('几轮后收礼与代送确认均只在真实收下时给原收礼人偏�
   await reply(open,"Game.giftItem(0,'这份点心送给你。')");
   assert.equal(run("relNumOf('谢美人')"),30);
   await reply(accept('say','谢美人','这份点心我收下了。'),"Game.sceneRound('你收着便好。')");
-  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.equal(run("relNumOf('谢美人')"),32);
   run(`UI.actResult=()=>{};state.pending=[];
     const delivery={t:'送点心',proxyGift:{carrier:'王贵妃',target:'谢美人',item:{name:food,kind:'食物',src:'市集',tasteTags:[taste],quality:'精巧',count:1}}};
     state.pending.push(delivery);`);
   assert.equal(run("Game.finishProxyGift(delivery,{status:'pending',narrative:'只是经手，尚未送达。'})"),false);
-  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.equal(run("relNumOf('谢美人')"),32);
   assert.equal(run("Game.finishProxyGift(delivery,{status:'received',quote:'谢美人收下了',narrative:food+'谢美人收下了。'})"),true);
-  assert.equal(run("relNumOf('谢美人')"),33);
+  assert.equal(run("relNumOf('谢美人')"),35);
   assert.equal(run("relNumOf('王贵妃')"),10);
   assert.equal(run("Game.finishProxyGift(delivery,{status:'received',quote:'谢美人收下了',narrative:food+'谢美人收下了。'})"),false);
-  assert.equal(run("relNumOf('谢美人')"),33);
+  assert.equal(run("relNumOf('谢美人')"),35);
 });
 
 test('食盒代送回归：接过并说这就送去，顺口问带不带话，仍只扣一份并挂待复命',async()=>{
@@ -416,7 +416,7 @@ test('仅旁人收下而字段误写 gifted 不扣物、不奖原对象，不重
   assert.equal(run('requests.length'),1);
 });
 
-test('南枝先收粉蒸鸭后收酸梅凉糕：基础好感已用掉，合口味仍另加并计入赠礼合计',async()=>{
+test('南枝先收粉蒸鸭后收酸梅凉糕：同旬两件各加基础好感，合口味另加并计入赠礼合计',async()=>{
   const {reply,run}=fixture();
   run(`state.npcs['南枝']={name:'南枝',servant:{status:'当差'}};
     state.relationships['南枝']={type:'好感',value:30};
@@ -432,10 +432,10 @@ test('南枝先收粉蒸鸭后收酸梅凉糕：基础好感已用掉，合口�
   assert.equal(run("relNumOf('南枝')"),31);
   assert.equal(run("state.npcs['南枝'].giftFavorTurn"),5);
   await reply(acceptGift('酸梅凉糕','酸梅凉糕……奴婢正馋这个呢。','polite'),"phase='EVENT_CHOICE';Game.giftItem(0,'这个也赏你。')");
-  assert.equal(run("relNumOf('南枝')"),32);
+  assert.equal(run("relNumOf('南枝')"),33);
   assert.equal(run('state.inventory.length'),0);
-  assert.match(run('messages.at(-1)'),/酸梅凉糕.*南枝 好感 \+1（合口味 \+1）/);
-  assert.equal(run("sceneCtx.gifts.reduce((n,g)=>n+g.delta,0)"),2);
+  assert.match(run('messages.at(-1)'),/酸梅凉糕.*南枝 好感 \+2（合口味 \+1）/);
+  assert.equal(run("sceneCtx.gifts.reduce((n,g)=>n+g.delta,0)"),3);
   assert.equal(run("npcTasteFoodMatches({kind:'食物',tasteTags:['甜口']},'酸甜')"),false);
   assert.equal(run("npcTasteFoodMatches({cook:true,dark:true,traits:['酸甜']},'甜口')"),false);
 });
@@ -455,7 +455,7 @@ test('柳姑姑先推辞两轮，再接过食盒说「老奴就领了」，漏�
   const received='（柳姑姑看他一眼，这才伸手把食盒接过去，掀开一角嗅了嗅）既这么说，老奴就领了。小主往后有什么差事，只管吩咐，老奴嘴严，手也稳。';
   await reply(reaction(received),"Game.sceneRound('姑姑说得对，重油重盐确实不惯。那这笋尖糟鹅正合您口味。')");
   assert.equal(run('sceneCtx.pendingGift===null&&original.count===1'),true);
-  assert.equal(run("relNumOf('谢美人')"),31);
+  assert.equal(run("relNumOf('谢美人')"),32);
   assert.match(run('messages.at(-1)'),/赠礼 · 收下「笋尖糟鹅」/);
   await reply(reaction(received),"Game.sceneRound('姑姑且用着。')");
   assert.equal(run('original.count'),1);
@@ -499,4 +499,20 @@ test('结束对话才显示收下，也结算已选礼；最后一句告辞不�
   "Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
   assert.equal(run('state.inventory.length===1&&state.inventory[0]===sameTitle'),true);
   assert.match(run('messages.join(" ")'),/赠礼 · 收下「笋尖糟鹅」/);
+});
+test('截图对照：春韶已收松子酥，合口味绕过同旬基础分限制',async()=>{
+ const check=async(food,amount)=>{
+ const {run,reply}=fixture();
+ run(`state.npcs['春韶']={name:'春韶',servant:{status:'当差'},giftFavorTurn:5};
+ state.relationships['春韶']={type:'好感',value:30};
+ npcTasteOf(state,'春韶').values.food=${JSON.stringify(food)};
+ sceneCtx.who='春韶';sceneCtx.maid=true;sceneCtx.cast=['春韶'];
+ state.inventory=[{name:'松子酥',kind:'食物',src:'市集',count:1,quality:'精巧'}];`);
+ await reply({itemOutcome:'gifted',giftReception:'polite',scene:{state:'ongoing',who:'春韶',parts:[{type:'say',who:'春韶',text:'奴婢收下了，也不知这家做的是什么风味。'}]}},"Game.giftItem(0,'这个松子酥赏给你。')");
+ assert.equal(run('state.inventory.length'),0);
+ assert.equal(run("relNumOf('春韶')"),30+amount);
+ assert.equal(run("sceneCtx.gifts[0].delta"),amount);
+ };
+ await check('酥脆',3);
+ await check('甜口',1);
 });

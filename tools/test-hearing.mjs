@@ -311,7 +311,6 @@ test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈�
   assert.equal(run("relNumOf('晚晴')"),12);
   run("const rude={gardenRapport:'strained',statePatch:{'relationships.晚晴.value':10}};settleGardenRapport(rude,sceneCtx);applyPatch(rude.statePatch)");
   assert.equal(run("relNumOf('晚晴')"),10);
-  assert.equal(run("giftLooksFriendly({giftReception:'polite'},'多谢')"),false);
 });
 
 test('物品只预填拿出，发送时用玩家编辑后的原文',()=>{
