@@ -135,7 +135,7 @@ const PanelGuides=(()=>{
     const cost=focusEnergyCost('社交拜访');
     const setup=!routedModelReady('story');
     return [
-      setup&&tip('.sheet-close','先配好对话用的接口','拜访需要模型回应。先点「收起」，在顶栏「设置」里选「API设置」，展开「管理常用接口」填好再回来。'),
+      setup&&tip('.sheet-close','先配好对话用的接口','拜访需要模型回应。先点「收起」，在顶栏「设置」里选「API设置」，填好接口再回来。'),
       tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
     ];
   }
@@ -372,11 +372,14 @@ const PanelGuides=(()=>{
     设置:{内测暗流:tip('.court-ledger-link','想看六宫背后发生了什么？','点「查看暗流账」，按案看谁先出手、谁知情、你做过什么。这里会提前看见内情，想自己查就先别打开。'),
       存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
       通用:skip('各项有即时开关或单独入口'),返回主界面:skip('已有确认返回按钮'),
-      API设置:tip('summary','第一次怎么配接口？','先展开「管理常用接口」填写模型。保存后在上方的「剧情对话」里选好要用的接口，拜访和绘卷都要用它。'),
-      常用接口:[
+      常用接口:tip('.api-profile-head input','怎么认出常用接口？','给接口加上备注，分配用途时就能按备注选择。'),
+      接口分工:tip('#routeStoryApi','剧情用哪个接口？','选好即生效。其他用途可以跟随剧情对话，也可以单独选。'),
+      本地数据:skip('版本与清空操作已直接标明'),
+      API设置:[
         tip('#setKey','先填好三项','填服务商给你的 API Key、接口地址和模型名，地址也可以从预设里选。'),
-        tip('#btnTestDraftApi','先试一下能不能连上','点「测试填写项」，连得上再保存。测试只检查这次填写的内容，不会替你保存。'),
-        tip('@仅设为当前','这次想用哪一个？','点「仅设为当前」保存这套配置。想留着以后切换，可以点「存为常用」，最多留三个。')
+        tip('#btnTestDraftApi','先试一下能不能连上','点「测试」检查填写的接口，连得上再保存。'),
+        tip('@保存当前','保存接口','「保存当前」会更新当前接口。「存为常用」还能留一份方便切换，最多留三个。'),
+        tip('#apiRouteStatus','不同用途怎么选接口？','在「接口分工」里可以为剧情对话和其他用途分别指定常用接口。已指定的接口优先于当前填写的配置。')
       ]},
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
@@ -469,7 +472,7 @@ const PanelGuides=(()=>{
     if(fold?.open&&root.contains(fold)&&fold.getClientRects().length){
       if(fold.dataset.foldKey)return fold.dataset.foldKey.split('|').pop();
       if(fold.matches('.craft-formulas'))return '配方';
-      if(key==='设置'&&fold.querySelector('#setKey'))return '常用接口';
+      if(key==='设置'&&fold.matches('.api-fold'))return fold.querySelector('summary').firstChild.textContent;
       if(fold.matches('.duty-section'))return '分配';
       if(fold.matches('.piecegroup'))return '作品';
       const label=fold.querySelector('summary')?.textContent.split(' · ')[0].trim();

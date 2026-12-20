@@ -1048,6 +1048,27 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .setrow input:focus{border-color:var(--gold)}
 .setbtns{display:flex;gap:10px;margin-top:16px}
 .setbtns .btn{min-height:46px;font-size:15px;letter-spacing:.1em;text-indent:.1em}
+.api-config{font-size:14px}
+.api-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:6px 0 14px}
+.api-fields label,.api-route label{color:var(--ink-soft)}
+.api-fields input,.api-route select{width:100%;min-width:0;height:40px;padding:0 9px;background:var(--card);border:1px solid var(--line-strong);border-radius:2px;font-size:16px}
+.api-fields input{margin-bottom:5px}
+.api-address,.api-fold summary{display:flex;align-items:center;justify-content:space-between}
+#setApiPreset{font-size:13px;color:var(--emphasis);border:0;background:transparent;min-height:30px;margin:-5px 0;cursor:pointer}
+.api-actions{display:grid;grid-template-columns:3fr 5fr 5fr;gap:7px;margin-top:4px}
+.api-actions .btn,.api-fold .btn{min-height:40px;font-size:14px;letter-spacing:0;text-indent:0}
+.api-actions .btn-primary,#btnTestDraftApi{color:var(--emphasis);font-weight:700}
+#apiTestRes{font-size:13px;line-height:1.55;padding:6px 9px;margin:6px 0;overflow-wrap:anywhere}
+.api-fold{border-top:1px solid var(--line)}
+.api-fold summary{min-height:46px;cursor:pointer;list-style:none;gap:10px;letter-spacing:.05em}
+.api-fold summary::-webkit-details-marker{display:none}
+.api-fold small{margin-left:auto;color:var(--ink-soft);font-size:12px}
+.api-fold summary::after{content:"";width:6px;height:6px;border:solid var(--ink-soft);border-width:0 1px 1px 0;transform:rotate(45deg);margin:0 4px 4px 0}
+.api-fold[open] summary::after{transform:rotate(225deg);margin-top:6px}
+.api-fold .sheet-note{margin:0 0 8px}
+.api-route{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin-bottom:12px}
+.api-route label{grid-column:1/-1}
+.api-route select{font-size:14px}
 .servant-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .servant-acts .minibtn{flex:1 1 auto;min-width:88px}
 .duty-summary{cursor:pointer}
