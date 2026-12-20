@@ -677,13 +677,15 @@ async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const settings=loadSettings(),lane=modelLaneFor(opts);
   let trial=typeof Trial!=='undefined'&&(Trial.usesInk?.(settings,lane)??Trial.active());
+  const actionId=trial?globalThis.crypto?.randomUUID?.():null;
+  let receipt=null;
   const route=typeof configuredApi==='function'?configuredApi(settings,lane):settings;
   const s=route.profileId==='@ink'?currentApiSettings(settings):route;
   const allowPersonalFallback=!opts?.approvedEndpoint&&trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
   let url,modes,model;
   function useRoute(){
-    model=trial?'deepseek-flash':s.model||'deepseek-chat';
+    model=trial?(Trial.routeModel?.()||'deepseek-flash'):s.model||'deepseek-chat';
     url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
     if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
     modes=gatewayModes;
@@ -701,7 +703,8 @@ async function callModel(userMsg,opts){
   const checkMode=opts?.storyCheck||(opening?(emperorOpening(userMsg)?'emperor':'opening'):'');
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
-  const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
+  const baseTimeout=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
+  const timeoutMs=trial?Math.max(45_000,baseTimeout):baseTimeout;
   const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
@@ -750,12 +753,13 @@ async function callModel(userMsg,opts){
     const forwardAbort=()=>ctrl.abort();
     opts?.signal?.addEventListener('abort',forwardAbort,{once:true});
     let timedOut=false;
+    receipt=null;
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     try{
       let res;
       // 只有 400/422 明确不接受参数时才去掉它。同一轮不重开计时器，后续请求沿用兼容格式。
       for(;;){
-        const body={model,messages,temperature:0.75,max_tokens:maxTokens};
+        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial&&actionId?{actionId}:{})};
         if(modes.format)body.response_format={type:'json_object'};
         if(!trial&&allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
@@ -790,6 +794,7 @@ async function callModel(userMsg,opts){
         if(!obj||typeof obj!=='object')return;
         if(Array.isArray(obj)){for(const x of obj)takeObj(x);return}
         if(obj.error){const em=obj.error.message||obj.error.code||JSON.stringify(obj.error);throw new Error('接口返回错误：'+em)}
+        if(trial&&typeof obj.inkReceipt==='string')receipt=obj.inkReceipt;
         if(obj.usage)usage=obj.usage;
         else if(obj.usageMetadata&&!usage)usage={prompt_tokens:obj.usageMetadata.promptTokenCount,completion_tokens:obj.usageMetadata.candidatesTokenCount,cached_tokens:obj.usageMetadata.cachedContentTokenCount,thought_tokens:obj.usageMetadata.thoughtsTokenCount};
         if(obj.model)respModel=obj.model;
@@ -896,7 +901,10 @@ async function callModel(userMsg,opts){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
       const payload=validate(raw);
       const correction=canRetry&&opts?.review?.(payload);
-      if(!correction)return raw;
+      if(!correction){
+        if(trial&&actionId&&receipt)void Trial.settle?.(actionId,receipt);
+        return raw;
+      }
       messages=retryMessages(baseMsgs,correction);
     }catch(e){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();

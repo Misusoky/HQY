@@ -8231,7 +8231,7 @@ const Game={
   },
   testApi(lane='story'){
     const settings=loadSettings(),ink=lane!=='draft'&&typeof Trial!=='undefined'&&Trial.usesInk?.(settings,lane);
-    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?'deepseek-flash':s.model,label=
+    const s=lane==='draft'?this.apiFields():configuredApi(settings,lane),model=ink?(Trial.routeModel?.()||'deepseek-flash'):s.model,label=
       (lane==='draft'?'当前填写':lane==='other'?'其他用途':'剧情对话')+(ink?'（笔墨）':'');
     const res=$('#apiTestRes'),buttons=[$('#btnTestApi'),$('#btnTestOtherApi'),$('#btnTestDraftApi')].filter(Boolean);
     if(buttons.some(button=>button.disabled))return;

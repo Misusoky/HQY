@@ -1,3 +1,4 @@
+import {routeTrial} from '../../_lib/trial-route.mjs';
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
 const SURVEY_REWARD = 1_000_000;
@@ -8,14 +9,19 @@ const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY
 const inkOf = cost => Math.max(0,Math.floor(cost/1000));
 // Only the shared budget uses the verified provider baseline. Personal ink still
 // derives from the original per-player rows and the current day/reward rules.
-const poolTotalSql = `COALESCE(
+const poolTotal = `COALESCE(
   (SELECT provider_micros+since_micros FROM trial_pool_reconciliation WHERE id=1),
   (SELECT cost FROM trial_pool_totals WHERE id=1))`;
-const balanceSql = `SELECT
-  COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0) AS daily,
-  COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0) AS carried,
+const uuid = x => typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
+// For v2, trial_calls.cost remains the player debit. The singleton adjusts the
+// old shared rollup by the difference between provider holds and settled debits.
+const dailySql='SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=? AND c.created_at>=?';
+const earnedSql='SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id';
+const balanceSql=pool=>`SELECT
+  COALESCE((${dailySql}),0) AS daily,
+  COALESCE((${earnedSql}),0) AS carried,
   EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered,
-  ${poolTotalSql} AS total`;
+  ${pool} AS total`;
 const balanceBindings = (id,today) => [id,today,LIMIT+SURVEY_REWARD,id,id];
 const personalBalance = row => Math.max(0,LIMIT-row.daily,row.carried);
 const cleanAnswer = value => typeof value==='string'?value.trim():'';
@@ -48,6 +54,32 @@ function completedCost(usage,at){
   const nano=(uncached*2000+seen*40+output*8000)/(offPeak?2:1);
   if(!Number.isSafeInteger(nano))return null;
   return {nano,micro:Math.ceil(nano/1000),cached:seen,uncached,output,band:offPeak?'off_peak':'peak'};
+}
+function relayUsage(u){
+  const c=u?.billing_usage?.claude_usage;
+  if(c){
+    const cached=c.cache_read_input_tokens??0;
+    return {prompt_tokens:(c.input_tokens??NaN)+(c.cache_creation_input_tokens??0)+cached,
+      prompt_cache_hit_tokens:cached,completion_tokens:c.output_tokens};
+  }
+  return {prompt_tokens:u?.prompt_tokens,completion_tokens:u?.completion_tokens,
+    prompt_cache_hit_tokens:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0};
+}
+function playerQuote(u){
+  const {prompt_tokens:i,prompt_cache_hit_tokens:c,completion_tokens:o}=u||{};
+  if([i,c,o].some(x=>!Number.isSafeInteger(x)||x<0)||c>i||(!i&&!o))return 0;
+  return Math.min(24000,Math.max(1000,Math.ceil(((i-c)*5+c+o*30)/10)));
+}
+async function settleReceipt(db,id,actionId,receipt,now){
+  const found=()=>db.prepare('SELECT quote FROM trial_ink_receipts WHERE pass_id=? AND action_id=? AND settled=1').bind(id,actionId).first();
+  const existing=await found();
+  if(existing)return json({settled:true,inkCharge:existing.quote/1000});
+  const settled=await db.prepare(`UPDATE OR IGNORE trial_ink_receipts SET settled=1
+    WHERE call_id=? AND pass_id=? AND action_id=? AND quote>0 AND created_at>=?
+    AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts r2 WHERE r2.pass_id=? AND r2.action_id=? AND r2.settled=1)
+    RETURNING quote`).bind(receipt,id,actionId,now-600_000,id,actionId).first();
+  const winner=settled||await found();
+  return winner?json({settled:true,inkCharge:winner.quote/1000}):error('这次笔墨回执已失效。',409);
 }
 async function recordBilling(db,callId,{outcome,at,providerId,status,usage}){
   const cost=outcome==='metered'?completedCost(usage,at):null;
@@ -127,7 +159,7 @@ async function read(request, maxBytes=MAX_AFFORDABLE_BODY) {
     return {body:JSON.parse(text+dec.decode()),size};
   } catch { return null; }
 }
-export async function handleTrial({request,env},upstream=(...args)=>fetch(...args), clock=()=>Date.now()) {
+export async function handleTrial({request,env},upstream=(...args)=>fetch(...args), clock=()=>Date.now(),routing={}) {
   try {
     if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
         env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
@@ -137,6 +169,15 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const token=cookie(request), id=token ? await digest(token) : null;
     const cachedPasses=emergencyPasses(env,now);
     const paused=!!cachedPasses;
+    // Fail closed to the old route until the production smoke test has passed.
+    let rollout=null;
+    if(!paused && /^[!-~]+$/.test(String(env.DDTOKENS_API_KEY??'').trim())){
+      try{rollout=await db.prepare('SELECT enabled, pilot=? AS is_pilot FROM trial_ink_rollout WHERE id=1').bind(id).first()}catch{}
+    }
+    const useLedger=!!rollout;
+    const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1);
+    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0))`:poolTotal;
+    const selectBalance=balanceSql(poolTotalSql);
     const proof=paused&&token?proofCookie(request):null;
     const newGrantConfigured=paused&&typeof env.TRIAL_EMERGENCY_SIGN_KEY==='string'&&/^[a-f0-9]{64}$/.test(env.TRIAL_EMERGENCY_SIGN_KEY);
     const emergencyActive=paused&&(cachedPasses.has(id)||
@@ -150,12 +191,12 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,{...emergencyHeaders,'x-hqy-trial-admission':'open-v1'});
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
-      const remaining=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
+      const remaining=await db.prepare(selectBalance).bind(...balanceBindings(id,today)).first();
       if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
       const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
       const replenishes=now<REFILL_END;
-      return json({available:true,active,eligible:!active&&shared>0&&replenishes,
+      return json({available:true,inkV2:metered,active,eligible:!active&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0,replenishes,
         nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-admission':'open-v1'});
@@ -215,6 +256,11 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
         return json({submitted:true,reward:0});
       return inkUnavailable('本轮问卷奖励已结束。');
     }
+    if(action==='settle'&&useLedger&&id){
+      const packet=(await read(request,512))?.body;
+      const act=uuid(packet?.actionId),receipt=uuid(packet?.inkReceipt);
+      return act&&receipt?settleReceipt(db,id,act,receipt,now):error('笔墨回执无效。',400);
+    }
     if (action!=='chat') return error('没有这个试玩入口',404);
     if (!id || (paused&&!emergencyActive)) return noPass();
     const input=await read(request);
@@ -231,20 +277,33 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     const maxTokens=Math.min(desired,Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
     if(maxTokens<1)return depleted(now);
     // Reserve at peak price before the external request. Atomic checks cover parallel turns.
-    const reserve=inputReserve+maxTokens*OUTPUT_RATE;
+    const providerUnit=inputReserve+maxTokens*OUTPUT_RATE;
+    const reserve=metered?providerUnit*3:providerUnit;
+    const actionId=metered?(input.body.actionId==null?crypto.randomUUID():uuid(input.body.actionId)):null;
+    if(metered&&!actionId)return error('这次请求编号不对。',400);
     const callId=crypto.randomUUID();
     if (!paused) {
     // Check the active pass and both spending caps in the same atomic write.
-    const row=await db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
+    const admission=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
-        AND ? <= MAX(
-          ?-COALESCE((SELECT SUM(cost) FROM trial_calls WHERE pass_id=? AND created_at>=?),0),
-          COALESCE((SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id),0)
+        AND ? ${metered?`+ 24000*(SELECT COUNT(*) FROM trial_ink_receipts r
+          WHERE r.pass_id=trial_passes.id AND r.created_at>=${now-600_000} AND r.settled=0
+          AND (r.quote>0 OR r.attempts='[]')
+          AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`:''} <= MAX(
+          ?-COALESCE((${dailySql}),0),
+          COALESCE((${earnedSql}),0)
         )
         AND ${poolTotalSql}+? <= ?
-      RETURNING id`).bind(callId,id,reserve,now,id,now,reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL).first();
+      RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,metered?24_000:reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL);
+    let row;
+    if(metered){
+      const receipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
+        SELECT id,?,?,?,0,? FROM trial_calls WHERE id=?`).bind(id,actionId,now,reserve,callId);
+      [row]=await db.batch([admission,receipt]);
+      row=row?.results?.[0];
+    }else row=await admission.first();
     if (!row) {
-      const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${balanceSql}) a`)
+      const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${selectBalance}) a`)
         .bind(id,now,...balanceBindings(id,today)).first();
       if(!latest.active)return noPass();
       return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
@@ -252,6 +311,33 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     }
     const payload={model:MODEL,messages,max_tokens:maxTokens,temperature:0.75,stream:false,thinking:{type:'disabled'}};
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
+    if(metered){
+      const relayBody={messages,max_tokens:maxTokens,stream:false};
+      const outcome=await routeTrial({...routing,upstream,wallClock:clock,relayKey:env.DDTOKENS_API_KEY,deepSeekKey:apiKey,
+        relayBody,deepSeekBody:payload});
+      let reserveUsed=0;
+      const attempts=outcome.attempts.map(a=>{
+        const official=a.model===MODEL;
+        const normalized=official?a.usage:relayUsage(a.usage);
+        const cost=completedCost(normalized,a.startedAt);
+        // DeepSeek is priced at its published schedule. For the relay, actual prices
+        // come from the provider invoice; retain a conservative estimated budget hold.
+        const held=official&&cost?cost.micro:a.outcome==='not_admitted'?0:cost?
+          Math.ceil(((cost.uncached*2)+(cost.cached*.04)+(cost.output*8))):
+          providerUnit;
+        reserveUsed+=held;
+        return {model:a.model,status:a.status??null,id:a.providerId??null,at:a.startedAt,outcome:a.outcome,hold:held,
+          quotedAtKnownRate:!!(official&&cost),input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
+      });
+      const u=outcome.data?.usage;
+      const charge=outcome.outcome==='generated'?playerQuote(relayUsage(u)):0;
+      // Keep all provider holds, including abandoned attempts, out of personal balances.
+      await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=? WHERE call_id=?')
+        .bind(JSON.stringify(attempts),charge,reserveUsed,callId).run();
+      if(outcome.outcome!=='generated')return error('模型暂时没有回应，这次不扣笔墨。请稍后再试。',502);
+      if(!input.body.actionId&&charge)await settleReceipt(db,id,actionId,callId,clock());
+      return json({choices:outcome.data.choices,usage:u,model:outcome.model,...(charge?{inkReceipt:callId,inkCharge:charge/1000}:{})});
+    }
     let result, phase='request', status;
     const sentAt=clock();
     const ctrl=new AbortController();
@@ -293,7 +379,7 @@ export async function handleTrial({request,env},upstream=(...args)=>fetch(...arg
     await bill(callId,{outcome:'metered',at:sentAt,status,usage:u,providerId:result?.id});
     if (!Array.isArray(result?.choices)) return error('模型暂时没有回应，请稍后再试。',502);
     if(paused)return json({choices:result.choices,usage:u,model:MODEL},200,emergencyHeaders);
-    const measured=await db.prepare(balanceSql).bind(...balanceBindings(id,today)).first();
+    const measured=await db.prepare(selectBalance).bind(...balanceBindings(id,today)).first();
     return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
 }

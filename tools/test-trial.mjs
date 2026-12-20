@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-const {handleTrial}=await import('data:text/javascript;base64,'+
-  readFileSync(new URL('../functions/api/trial/[[path]].js',import.meta.url)).toString('base64'));
+const {handleTrial}=await import('../functions/api/trial/[[path]].js');
 const origin='https://hongqiangyin-preview.pages.dev';
 const poolMigration=readFileSync(new URL('./trial-pool-totals.sql',import.meta.url),'utf8');
 const fixture=()=>{
@@ -12,11 +11,13 @@ const fixture=()=>{
   db.exec(poolMigration);
   db.exec(readFileSync(new URL('./trial-call-billing.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('./trial-pool-reconcile.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./trial-ink-migration.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./trial-ink-rollout.sql',import.meta.url),'utf8'));
   const execute=(fn)=>{db.exec('BEGIN');try{const x=fn();db.exec('COMMIT');return x}catch(e){db.exec('ROLLBACK');throw e}};
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
     prepare(sql){statements.push(sql);return {bind(...args){return {
       first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args),
-      apply:()=>db.prepare(sql).run(...args)
+      apply:()=>({results:db.prepare(sql).all(...args)})
     }},first:async()=>db.prepare(sql).get()}},
     async batch(rows){return execute(()=>rows.map(r=>r.apply()));}
   }};
@@ -36,7 +37,7 @@ const fixture=()=>{
     if(key)headers.cookie=key;
     return handleTrial({request:new Request(origin+'/api/trial/'+action,{
       method,headers,...(data===undefined?{}:{body:JSON.stringify(data)})
-    }),env},out,()=>now);
+    }),env},out,()=>now,options.routing);
   };
   const claim=async()=>{const r=await request('start',{data:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
   return {db,env,request,claim,statements,calls:()=>calls,now:()=>now,setTime:value=>{now=Date.parse(value)}};
@@ -533,4 +534,82 @@ test('normal trial admits beyond 100 historical passes; burst protection is temp
  f.setTime(new Date(f.now()+60_001).toISOString());
  assert.equal((await f.request('start',{data:{}})).status,200);
  assert.equal(f.db.prepare('SELECT count(*) AS c FROM trial_passes').get().c,271);
+});
+const enableV2 = f => {f.env.DDTOKENS_API_KEY='relay-test';f.db.exec('UPDATE trial_ink_rollout SET enabled=1');return f;};
+const identifier='83e350e1-d8cb-4bc7-8bc1-59d4b005f1b2';
+const sendNew={...data,actionId:identifier};
+const v2reply=(usage={prompt_tokens:4000,completion_tokens:100})=>Response.json({choices:[{message:{content:'好'}}],usage});
+test('v2 ordered fallback with a historical balance; successful debit settles exactly once',async()=>{
+  const f=enableV2(fixture()),key=await f.claim();
+  f.db.prepare('insert into trial_calls values(?,?,?,?)').run('older',f.db.prepare('select id from trial_passes').get().id,2000,f.now());
+  const seen=[];
+  const out=async(_,req)=>{
+    const {model}=JSON.parse(req.body);seen.push(model);
+    return seen.length===1?new Response('upstream 502',{status:502}):v2reply();
+  };
+  const chat=await f.request('chat',{key,data:sendNew,out});
+  assert.equal(chat.status,200,await chat.clone().text());const body=await chat.json();
+  assert.deepEqual(seen,['claude-haiku-5-5','claude-haiku-4-5']);assert.equal(body.inkCharge,2.3);
+  const remaining=async()=>(await (await f.request('status',{key})).json()).remaining;
+  assert.equal(await remaining(),998000);
+  const another=await (await f.request('chat',{key,data:sendNew,out})).json();
+  const a={actionId:identifier,inkReceipt:body.inkReceipt},b={...a,inkReceipt:another.inkReceipt};
+  const results=await Promise.all([a,b,a].map(data=>f.request('settle',{key,data})));
+  assert.ok(results.every(r=>r.ok));assert.equal(await remaining(),995700);
+  assert.equal(f.db.prepare('select count(*) n from trial_ink_receipts where settled=1').get().n,1);
+  const hold=f.db.prepare("select hold from trial_ink_receipts where call_id=?").get(body.inkReceipt).hold;
+  assert.ok(hold>2300);
+});
+test('v2 all-provider failure does not take personal ink; without action id old client still charges on success',async()=>{
+  const f=enableV2(fixture()),key=await f.claim(),calls=[];
+  const chat=await f.request('chat',{key,data:sendNew,out:async(_,req)=>{
+    calls.push(JSON.parse(req.body).model);return new Response(null,{status:502});
+  }});
+  assert.equal(chat.status,502,await chat.clone().text());
+  assert.deepEqual(calls,['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
+  const remaining=async()=>(await (await f.request('status',{key})).json()).remaining;
+  assert.equal(await remaining(),1000000);
+  const legacy=await f.request('chat',{key,data,out:async()=>v2reply()});
+  assert.equal(legacy.status,200,await legacy.clone().text());assert.equal(await remaining(),997700);
+});
+test('v2 Beijing refill and survey credit use settled ink and preserve old rows',async()=>{
+  const f=enableV2(fixture()),key=await f.claim();
+  const survey=await f.request('survey',{key,data:{stars:5,turn:4,improve:'无',wish:''}});
+  assert.equal(survey.status,200,await survey.clone().text());
+  const payload=await (await f.request('chat',{key,data:sendNew,out:async()=>v2reply()})).json();
+  await f.request('settle',{key,data:{actionId:identifier,inkReceipt:payload.inkReceipt}});
+  f.setTime('2027-01-01T00:00:05+08:00');
+  const status=await (await f.request('status',{key})).json();
+  assert.equal(status.remaining,1997700);assert.equal(status.replenishes,false);
+  assert.equal(status.nextRefillAt,null);assert.equal(status.surveyAnswered,true);
+});
+test('one-time announcement waits for activation and stays dismissed across reload',async()=>{
+  const {createContext,runInContext}=await import('node:vm');
+  const source=readFileSync(new URL('../js/trial.js',import.meta.url),'utf8');
+  let openCount=0,enabled=false;
+  const storage=new Map();
+  const reload=()=>{
+    const dialog={open:false,showModal(){this.open=true;openCount++}};
+    const ctx=createContext({URL,AbortController,setTimeout,clearTimeout,
+      location:{href:origin+'/'},document:{addEventListener(){},getElementById:id=>id==='trialInkNotice'?dialog:null},
+      localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+      fetch:async()=>Response.json({available:true,inkV2:enabled,active:true,ink:500})});
+    runInContext(source,ctx);
+    return ()=>runInContext('Trial.refresh()',ctx);
+  };
+  await reload()();assert.equal(openCount,0);
+  enabled=true;
+  const active=reload();
+  await active();await active();await reload()();
+  assert.equal(openCount,1);
+});
+test('disabled rollout preserves DeepSeek for normal players and limits the new path to the pilot pass',async()=>{
+  const f=fixture(); f.env.DDTOKENS_API_KEY='relay-test';
+  const pass=await f.claim(), neighbor=await f.claim();
+  const raw=pass.split('=')[1];
+  const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))).toString('hex');
+  f.db.prepare('update trial_ink_rollout set pilot=? where id=1').run(digest);
+  assert.equal((await (await f.request('status',{key:pass})).json()).inkV2,true);
+  assert.equal((await (await f.request('status',{key:neighbor})).json()).inkV2,false);
+  assert.equal((await f.request('chat',{key:neighbor,data:sendNew})).status,200);
 });

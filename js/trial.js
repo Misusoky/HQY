@@ -1,6 +1,28 @@
 /* Only included in the public edition. Trial credentials and balances are server-side. */
 const Trial=(()=>{
   const root=new URL('./api/trial/',location.href);
+  const noticeSeen='hqy_trial_ink_update_20261220';
+  let showed=false;
+  function maybeShowNotice(){
+    if(showed||!snapshot?.inkV2||snapshot.poolExhausted)return;
+    try{if(localStorage.getItem(noticeSeen)==='1')return}catch{}
+    const d=document.getElementById('trialInkNotice');
+    if(!d||d.open||typeof d.showModal!=='function')return;
+    try{
+      d.showModal();showed=true;
+      try{localStorage.setItem(noticeSeen,'1')}catch{}
+    }catch{}
+  }
+  async function settle(actionId,inkReceipt){
+    const body=JSON.stringify({actionId,inkReceipt});
+    for(let i=0;i<2;i++){
+      try{
+        const r=await request('settle',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body});
+        if(r.ok||r.data?.message)break;
+      }catch{}
+    }
+    void refresh();
+  }
   const pref='hqy_trial_selected';
   const preferenceKey='hqy_ink_priority';
   let snapshot=null, pending=false, latest=0, picked=false, preference=null, changing=false, fallbackNotified=false, surveyBusy=false;
@@ -127,7 +149,7 @@ const Trial=(()=>{
       const r=await request('status');
       if(seq===latest)snapshot=r.ok?r.data:{available:false};
     }catch{if(seq===latest)snapshot={available:false}}
-    if(seq===latest)paint();
+    if(seq===latest){paint();maybeShowNotice()}
     return snapshot;
   }
   async function enter(mode){
@@ -150,7 +172,7 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,usesInk,claim,refresh,priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
+  return {start,enter,active,usesInk,claim,refresh,settle,routeModel:()=>snapshot?.inkV2?'笔墨':'deepseek-flash',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
     surveyOpen,surveyClose,surveySubmit,surveyReady,
     pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
@@ -158,6 +180,8 @@ const Trial=(()=>{
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
+    ${typeof UI!=='undefined'&&UI.paneApiAssignments?UI.paneApiAssignments(true):''}
+    ${priorityPane()}
     <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
       <button type="button" id="trialSurveyOpen" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialSurveyDialog" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button>
     </section>

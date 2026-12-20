@@ -3093,6 +3093,22 @@ const UI={
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
       <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>`;
   },
+  paneApiAssignments(hasInk){
+    const s=loadSettings(),profs=readApiProfiles();
+    const options=lane=>{
+      const selected=selectedApiProfile(s,lane);
+      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk?[['@ink','笔墨']]:[]),
+        ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
+        ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];
+      if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
+      return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
+    };
+    return `<div class="sec"><div class="sec-cap">接口分工</div>
+      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
+      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
+      <div id="apiTestRes" role="status" style="display:none;margin-top:8px;font-size:13px"></div></div>`;
+  },
   paneApi(){
     const s=loadSettings();
     const profs=readApiProfiles();
@@ -3106,20 +3122,7 @@ const UI={
         </div>
         <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${active?'disabled':''}>${active?'使用中':'使用'}</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
       </div>`;}).join(''):'';
-    const options=lane=>{
-      const selected=selectedApiProfile(s,lane);
-      const hasInk=typeof Trial!=='undefined'&&typeof Trial.usesInk==='function';
-      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨']]:[]),
-        ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
-        ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];
-      if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
-      return items.map(([id,label])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}>${esc(label)}</option>`).join('');
-    };
-    return `<div class="sec"><div class="sec-cap">接口分工</div>
-      <div class="setrow"><label class="sk" for="routeStoryApi">剧情对话</label><select id="routeStoryApi" style="min-width:0" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
-      <div class="setrow"><label class="sk" for="routeOtherApi">其他用途</label><select id="routeOtherApi" style="min-width:0" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
-      <div id="apiTestRes" role="status" style="display:none;margin-top:8px;font-size:13px"></div></div>
+    return `${typeof Trial==='undefined'?this.paneApiAssignments(false):''}
       <details class="sec" oninput="Game.clearApiTest()"><summary>管理常用接口 · ${profs.length}/3</summary>
       <div class="setrow"><span class="sk">API Key</span><input id="setKey" type="password" placeholder="sk-…" value="${escAttr(s.apiKey)}"></div>
       <div class="setrow"><label class="sk" for="setApiPreset">地址预设</label><select id="setApiPreset" onchange="if(this.value) $('#setBase').value=this.value;this.selectedIndex=0;Game.clearApiTest()">
@@ -3136,7 +3139,8 @@ const UI={
       <div class="sec"><div class="sec-cap">数据</div>
       <div class="setbtns"><button class="btn btn-line" onclick="Game.clearAll()">清空本地全部数据</button></div>
       <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div></div>
-      ${typeof Trial!=='undefined'&&Trial.priorityPane?Trial.priorityPane():''}`;
+      ${typeof Trial==='undefined'?'':'<p class="sheet-note">剧情对话和其他用途的接口，可在「笔墨」页分别选择和测试。</p>'}
+      `;
   }
 };
 /* 主角档案卡（新开局确认） */
