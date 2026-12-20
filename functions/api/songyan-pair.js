@@ -69,7 +69,7 @@ export async function onRequest({request,env}){
  if(request.method==='GET'&&!auth){
   if(u.searchParams.has('js'))return resp('const PROVIDER='+JSON.stringify(PROVIDER)+',BODY='+JSON.stringify(BODY)+';const safeId='+safeId.toString()+';'+requestCheck.toString()+';('+browserMain.toString()+')();',{'content-type':'text/javascript; charset=utf-8'});
   const nonce=crypto.randomUUID().replace(/-/g,'');
-  const script='const PROVIDER='+JSON.stringify(PROVIDER)+',BODY='+JSON.stringify(BODY)+';const safeId='+safeId.toString()+';'+requestCheck.toString()+';('+browserMain.toString()+')();';
+  const script='const __name=(fn)=>fn;const PROVIDER='+JSON.stringify(PROVIDER)+',BODY='+JSON.stringify(BODY)+';const safeId='+safeId.toString()+';'+requestCheck.toString()+';('+browserMain.toString()+')();';
   const html=PAGE.replace('<script src="?js"></script>','<script nonce="'+nonce+'">'+script+'</script>');
   return resp(html,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self' https://ddtnew.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
  }
