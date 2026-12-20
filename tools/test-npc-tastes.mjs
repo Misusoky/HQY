@@ -256,3 +256,25 @@ test('旧回包同一行写动作与自述，喜好从说出来的句子学，�
   assert.equal(run('sys().length'),1);
   assert.equal(run("knownNpcTastes(state,npcId)[0].value"),'石榴红');
 });
+
+test('素心：拒绝太甜的栗子后，带铺垫的本人回答只记酸甜，不把拒绝当作喜欢',()=>{
+  const run=fixture();
+  run(`pref.values={food:'甜口',color:'月白',style:'素净'};
+    Game.saySceneLine({who:servantId,line:'（素心垂眸看着那碟栗子）奴婢谢小主赏。只是这栗子甜腻，奴婢平日里倒不大爱吃这个味儿，恐辜负了小主的心意。'});
+    sceneCtx.lines.push({who:'me',text:'那你喜欢吃什么味儿的？'});
+    const line='（素心垂下眼睫，顺势将那碟糖霜栗子往案角轻轻推了推）奴婢打小嘴刁，平素倒更偏爱些酸甜口儿的蜜饯果子，嫌这甜栗子腻嗓子，让小主见笑了。';
+    Game.saySceneLine({who:servantId,line});
+    Game.sayParts(Game.sceneParts({who:servantId,parts:[{type:'say',text:line}]}));`);
+  assert.equal(run('sys().length'),1);
+  assert.match(run('sys()[0]'),/已得知.+喜欢酸甜（口味）/);
+  assert.match(run('UI.sheetServantDetail(servantId)'),/酸甜/);
+  assert.equal(run("knownNpcTastes(normalizeState(JSON.parse(localStorage.getItem(SV.cur)).state),servantId)[0].value"),'酸甜');
+});
+
+test('接着第一人称铺垫说日常喜好也能主动入档，但不认转述、他人、否定和猜测',()=>{
+  const run=fixture();
+  run(`for(const line of ['奴婢常替小主传话，平素偏爱些酸甜口的蜜饯。','奴婢记得姐姐早些年，平素最爱酸甜口。','奴婢读了她的信，平素偏爱酸甜口。','奴婢打小嘴刁，平素其实并不偏爱酸甜。','奴婢从小挑嘴，兴许平日更爱酸甜吧。','奴婢打小挑嘴，向来更爱吃酸甜的，是吗？'])Game.bubble('npc',servantId,line);`);
+  assert.equal(run('sys().length'),0);
+  run("Game.bubble('npc',servantId,'奴婢从小舌头挑，往常更钟意一些咸鲜的小菜。')");
+  assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'咸鲜');
+});

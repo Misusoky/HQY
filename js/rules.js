@@ -14164,8 +14164,12 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const me='(?:我|朕|寡人|本宫|臣妾|嫔妾|妾身|奴婢|奴才|老身|哀家|老奴|妾|臣|卑职|小的)';
   const habit='(?:自个儿|自己|平日里?|平常|素日里?|一向|素来|从小|自小|自幼|从幼时|向来|平素|往常|也|就|还|最|倒|更|尤其|一贯|呀|呢|偏|只|总|是|挺|真|很|颇|比较|格外|个人|心里|啊|嘛|么|可|这些年|打小|对|、|，|\\s){0,8}';
   const positive='(?:喜欢|喜爱|偏爱|偏好|钟爱|钟意|中意|爱|喜)';
-  const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这一口|这口|这种|一点|、|，|\\s){0,5}';
+  const object='(?:吃|喝|用|穿|看|的是|的就是|的|着|那种|那一口|那口|这一口|这口|这种|一些|一点|些|、|，|\\s){0,5}';
   const explicit=new RegExp('(?:^|[，、：:；\\s])'+me+'[，、：:…—\\s]*'+habit+positive+object+term,'u');
+  // 自称后的短句若先交代口味如何形成，再以「平素／向来…」续说喜好，仍是同一个人在自述。
+  const selfLead=new RegExp('^'+me+'[，、：:…—\\s]*[^，,。！？；：:]{2,24}[，,]\\s*','u');
+  const selfTail=new RegExp('^(?:平日里?|平常|素日里?|平素|往常|一向|素来|向来|从小|打小|自小|自幼)'+habit+positive+object+term,'u');
+  const shiftSubject=/(?:她|他|他们|她们|旁人|别人|人家|有人|咱们|我们|你|您|娘娘|小主|陛下|皇后|太后|嬷嬷|姐姐|妹妹|母亲|父亲|我家|姊妹|姑姑|主子|姑娘|说|讲|问|答|听|见|看|知道|晓得|告诉|记得|觉得|认为|伺候|替)/u;
   const implicit=new RegExp('^(?:说起来|倒是|其实|嗯|唔|是|嗯嗯)?[，、\\s]*'+habit+positive+object+term,'u');
   const direct=new RegExp('(?:^|[，、：:；\\s])'+me+'[，、：:…—\\s]*'+habit+(id==='food'
     ?'(?:的?口味(?:一向|向来|素来|平日)?(?:偏|是|喜)?|偏(?:好|向)?|惯(?:吃|喝)|(?:吃|喝)得|可吃得惯)'+term
@@ -14199,7 +14203,9 @@ function npcTasteDisclosure(speech,id,value,asked=''){
       if(!part||/[？?]/.test(sentence)||blocked.test(part)||!terms.some(x=>part.includes(x)))return false;
       if(id==='food'&&/衣裳|颜色|花样|绣样|香气|画风|妆容|穿戴|香粉|的性子|的人/.test(part))return false;
       if(id==='color'&&value==='藕粉'&&/吃|喝|羹|冲|甜|碗/.test(part))return false;
-      return explicit.test(part)||direct.test(part)||reversed.test(part)||named.test(part)||suits.test(part)||prefers.test(part)||
+      const lead=part.match(selfLead)?.[0]||'';
+      const continuedSelf=lead&&!shiftSubject.test(lead.replace(new RegExp('^'+me,'u'),''))&&selfTail.test(part.slice(lead.length));
+      return continuedSelf||explicit.test(part)||direct.test(part)||reversed.test(part)||named.test(part)||suits.test(part)||prefers.test(part)||
         (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }
