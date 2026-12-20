@@ -10,10 +10,11 @@ const Trial=(()=>{
   const credentials=()=>hex.test(read(key)??'')?{'Authorization':'Bearer '+read(key)}:{};
   const isLinked=()=>hex.test(read(key)??'')&&snapshot?.needsLink!==true;
   const active=()=>isLinked()&&read(pref)==='1';
-  const routeModel=()=>'笔墨';
+  const routeType=(s,lane)=>configuredApi(s,lane).profileId==='@ink-songyan'?'songyan':'hui';
+  const routeModel=(s,lane)=>routeType(s,lane)==='songyan'?'松烟墨':'徽墨';
   function usesInk(s,lane){
     const id=configuredApi(s,lane).profileId||'';
-    return id==='@ink'||!id&&active();
+    return ['@ink','@ink-hui','@ink-songyan'].includes(id)||!id&&active();
   }
   const endpoint=()=>new URL('chat',root).href;
   const err='暂时连不上共享笔墨，可稍后重试或继续用自己的接口。';
@@ -86,7 +87,7 @@ const Trial=(()=>{
     if(snapshot?.inkV2&&!snapshot.poolExhausted&&snapshot.active&&notice&&!notice.open&&!noticePending&&!read(seen)){
       noticePending=true;
       void request('notice',{}).then(r=>{
-        if(!r.ok)return;
+        if(!r.ok||r.data.pending)return;
         if(r.data.show)notice.showModal();
         put(seen,'1');
       }).catch(()=>{}).finally(()=>{noticePending=false});
@@ -129,13 +130,12 @@ const Trial=(()=>{
     return `<div class="sec"><div class="sec-cap">共享笔墨</div><p id="formalInkBalance" class="sheet-note" aria-live="polite">${copy()}</p>
       <p class="sheet-note">两站共用余额和问卷奖励；两站的存档各自保留。</p>
       <button type="button" class="btn btn-line" id="formalInkLink" ${!snapshot?.available||snapshot.active?'hidden':''} onclick="Trial.startLink()">连接共享笔墨</button>
-      <label class="setrow" id="formalInkSwitchRow" for="formalInkSwitch" ${snapshot?.active?'':'hidden'}><span class="sk">未分配用途优先用笔墨</span>
-      <input type="checkbox" role="switch" id="formalInkSwitch" ${active()?'checked':''} onchange="Trial.setPriority(this)"></label>
+      <p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>
       <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
         <button type="button" class="btn btn-line" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button></section>
       <p id="trialSurveyDone" class="sheet-note" ${snapshot?.surveyAnswered?'':'hidden'}>已提交问卷，两站不重复领取。</p>
       ${typeof UI!=='undefined'?UI.paneApiAssignments(true):''}</div>`;
   }
-  return {endpoint,routeModel,active,usesInk,claim,refresh,settle,credentials,startLink,pane,setPriority,surveyOpen,surveyClose,surveySubmit,
+  return {endpoint,routeModel,routeType,active,usesInk,claim,refresh,settle,credentials,startLink,pane,setPriority,surveyOpen,surveyClose,surveySubmit,
     stop:()=>{},prefersInk:()=>false};
 })();
