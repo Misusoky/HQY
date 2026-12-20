@@ -22,8 +22,8 @@ const Trial=(()=>{
     if(!snapshot.active)return snapshot.eligible?'尚未领取内测名额。':'内测名额暂不可领。';
     return Number.isSafeInteger(snapshot.ink)?'剩余笔墨：'+snapshot.ink+' / '+snapshot.inkLimit:'暂时读不到内测笔墨。';
   }
-  const canToggle=()=>active()||(snapshot?.available&&(snapshot.active||snapshot.eligible));
-  const toggleText=()=>active()?'关闭优先使用':snapshot?.active?'优先使用笔墨':'领取并使用笔墨';
+  const canToggle=()=>snapshot?.available&&(snapshot.active||snapshot.eligible);
+  const toggleText=()=>snapshot?.active?'优先使用笔墨':'领取并使用笔墨';
   function paint(){
     const get=id=>document.getElementById(id);
     const status=get('trialQuotaText');if(status)status.textContent=statusText();
@@ -31,7 +31,7 @@ const Trial=(()=>{
       const x=radio.dataset.devInk;radio.disabled=!enabled(x);radio.checked=defaultType()===x;
     }
     for(const badge of document.querySelectorAll('[data-dev-ink-off]'))badge.hidden=enabled(badge.dataset.devInkOff);
-    const action=get('devInkUse');if(action){action.disabled=!canToggle();action.textContent=toggleText()}
+    const action=get('devInkUse');if(action){if(active())action.remove();else{action.disabled=!canToggle();action.textContent=toggleText()}}
     for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType);
   }
   async function request(action,post=false){
@@ -61,7 +61,7 @@ const Trial=(()=>{
     return pending;
   }
   async function toggle(button){
-    if(active()){select(false);toast('已关闭优先使用笔墨。API 页单独指定的分工不变。');return}
+    if(active())return;
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
   }
   function priorityPane(){return '<p class="sheet-note">默认用哪种墨、是否优先用墨，可以在「笔墨」页调整。</p>';}
@@ -96,7 +96,7 @@ const Trial=(()=>{
       '<button type="button" aria-label="笔墨说明" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkInfo" onclick="Trial.showInfo(this)" style="display:grid;place-items:center;width:36px;height:36px;min-width:36px;padding:0;appearance:none;border:0;border-radius:50%;background:transparent;color:var(--ink);box-shadow:none;cursor:pointer"><span aria-hidden="true" style="display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:600 italic 12px/1 Georgia,serif">i</span></button></div>'+info+
       '<div class="sheet-note" id="trialQuotaText" aria-live="polite" style="margin:0 0 5px">'+statusText()+'</div>'+rows+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
-      '<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button></div></div>';
+      (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div></div>';
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);
   return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,priorityPane,toggle,choose,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
