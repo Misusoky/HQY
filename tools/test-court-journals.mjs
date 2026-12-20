@@ -673,6 +673,7 @@ test('谋划选中一行仍须按人名对准双方，不能用经手人或出�
   const text=requests[1].data.messages.at(-1).content;
   const prompt=JSON.parse(text.split('\n').at(-1)).statePatch;
   assert.match(text,/前情，已经结束.*此刻的处境.*六宫谋划.*pair选一行.*第一人出招.*出手人全称.*物件名/s);
+  assert.match(text,/courtPlan各栏只能写这一行的妃嫔.*act开头照抄本行第一位出手人全称/);
   assert.equal(text.split(pair.经过).length,2);
   assert.equal(prompt.courtPlan.pair,'');
   assert.equal(prompt.courtPlan.move,'');
@@ -933,4 +934,141 @@ test('当面不听劝，合写不能在第三人前替她允诺让路。自己�
   assert.equal(run('state.npcLife.journals[0].rows[0].who'),'葛贵人');
   assert.equal(run('state.npcLife.counsels[0].later'),'我自有分寸，不必你替我做主');
   assert.equal(run('courtDeclinedTruce(state.npcLife.counsels[0],"祁妃说她不愿退让。")'),false);
+});
+
+test('同一份合写里，下一人的两栏错放进上一人名下。只按歇下时的名册拆开，逐人审查且只结一次笔墨',async()=>{
+  const {run,requests,settled,json}=game({ink:true});
+  run("commitCourtCounsel(planCourtCounsel('我给你撑腰。',W));var job=beginNpcJournal()");
+  requests[0].reply({npcLife:{
+    祁妃:{私心:'她怕父亲擅改妹妹亲事',经过:'祁妃把媒人拦在宫门外，退回了两家的庚帖。',
+      葛贵人:{私心:'怕耽误兄长前程',经过:'葛贵人请皇上直接给兄长授官，皇上当即应允并赐婚。',
+        桑嫔:{私心:single.桑嫔,经过:single.经过,回话:'有你撑腰，我放心多了。'}}}
+  }});
+  await run('job.promise');
+  assert.deepEqual(json('Object.keys(job.patch.npcLife)'),['祁妃','葛贵人','桑嫔']);
+  assert.equal(run('job.patch.npcLife[A][B]'),undefined);
+  run('advance()');
+  assert.equal(requests.length,1);
+  assert.equal(settled.length,1);
+  assert.deepEqual(json('state.npcLife.journals.at(-1).rows.map(r=>r.who)'),['祁妃','桑嫔']);
+  assert.equal(run('state.npcLife.journalStat.answers'),1);
+  assert.equal(run('state.npcLife.journalStat.count'),2);
+  assert.doesNotMatch(run('pageFor(A)'),/有你撑腰，我放心多了|父亲托人送来|赐婚/);
+  assert.match(run('pageFor(W)'),/父亲托人送来/);
+});
+
+test('错层名册不吸收另一份补丁、他人的私话、局外人和重复名字。同名优先保留原行',()=>{
+  const {run,json}=game();
+  run(`
+    const list=npcJournalRequest(8).people;
+    const block={私心:'她怕连累母家',经过:'葛贵人把订亲的文书还了回去。'};
+    const inside={私心:'不想再欠人情',经过:'祁妃收回请托书当面撕毁。',葛贵人:{...block,回话:'我的话不可外传。'}};
+    const split=map=>parsePrivateLife(JSON.stringify({npcLife:map}),list).npcLife;
+    const direct=split({祁妃:inside,葛贵人:block});
+    const extra=split({祁妃:{...inside,statePatch:{桑嫔:block},局外人:{...block,桑嫔:block}},葛贵人:block});
+  `);
+  assert.deepEqual(json('direct[B]'),json('block'));
+  assert.equal(run("direct[A][B]"),undefined);
+  assert.equal(run("extra[W]"),undefined);
+  assert.equal(run("extra.局外人"),undefined);
+  assert.equal(run("split({祁妃:{...inside,桑嫔:{回话:'我会出面。'}}})[W]"),undefined);
+  assert.equal(run("split({祁妃:{私心:'尚未想定',葛贵人:block}})[B]"),undefined);
+  assert.equal(run("parsePrivateLife(JSON.stringify({npcLife:{祁妃:inside}})).npcLife[B]"),undefined);
+  assert.equal(run("journalSeparateRows({祁妃:inside},[{name:A}])[B]"),undefined);
+  run("location.hostname='hongqiangyin.pages.dev'");
+  assert.equal(run("split({祁妃:inside})[B]"),undefined);
+});
+test('只说联名或婉拒了对方的提议也要等成败。经手人的私话、另一次退亲和无关人的作保不受影响',()=>{
+  const {run,json}=game();
+  run(`
+    const d=npcJournalRequest(13);
+    d.docket={pairs:[{a:A,b:B,w:W}]};
+    const next={pair:1,move:'结盟',item:'县学具结书',act:'葛贵人想请桑嫔联名向御前递交保书。'};
+    const raw={葛贵人:{私心:'要看清盟友',经过:'葛贵人邀桑嫔共议，请她联名替兄长作保。',
+      桑嫔:{私心:'怕牵连自身',经过:'桑嫔婉拒了葛贵人的提议，称还要再想一想。',回话:'你放心，我会留心。'}}};
+    const p=parsePrivateLife(JSON.stringify({npcLife:raw,courtPlan:next}),d.people);
+    const omitted=new Map(),attempt=npcJournalRows(d,p.npcLife,omitted,p.courtPlan);
+    const tryLine=(who,t)=>npcJournalRows(d,{[who]:['她要保住兄长前程',t]},new Map(),next);
+  `);
+  assert.equal(run("attempt.length"),0);
+  assert.deepEqual(json('[omitted.get(B),omitted.get(W)]'),['与待判的行动重合','与待判的行动重合']);
+  assert.equal(run('p.npcLife[W].回话'),'你放心，我会留心。');
+  assert.equal(run("tryLine(W,'桑嫔婉拒了葛贵人来替兄长提亲的媒人，退回了生辰帖。').length"),1);
+  assert.equal(run("tryLine(B,'葛贵人答应为手下女史作保，递交保书。').length"),1);
+});
+test('无名栏只接同场人的当面反应，整段照常核验。不能安给主角、换人、复活故人或另行授官',()=>{
+  const {run,json}=game();
+  run(`
+    const list=npcJournalRequest(17);
+    state.world.dowager=null;
+    const note=t=>parsePrivateLife(JSON.stringify({npcLife:{祁妃:{私心:'她得护着自己的妹妹',经过:'祁妃去找葛贵人退亲。','':t}}}),list.people);
+    const approved=t=>npcJournalRows(list,note(t).npcLife);
+  `);
+  const good='葛贵人收了庚帖，当着祁妃的面把它交还媒人。';
+  assert.deepEqual(json("approved('"+good+"').map(r=>r.text)"),['祁妃去找葛贵人退亲。'+good]);
+  assert.equal(run("note('"+good+"').npcLife[A].回话"),undefined);
+  assert.equal(run("note('').npcLife[A].经过"),'祁妃去找葛贵人退亲。');
+  for(const unsafe of ['桑嫔收下庚帖。','葛贵人答应了桑嫔的请求，帮她退亲。','我替你去说情。','葛贵人请太后出面传话。','葛贵人当场应允并直接授官。']){
+    assert.equal(run('approved('+JSON.stringify(unsafe)+').length'),0,unsafe);
+  }
+});
+test('亲自去请人可以入账，跟在后头的擅自答复不能入账，也不能用她点头作证',()=>{
+  const {run,json}=game();
+  run(`
+    const d={pairs:[{a:A,b:B,w:W,reason:'她们原有旧怨',moves:['争取','结盟']}]};
+    const ask='祁妃向桑嫔出示密折，请她替兄长说情';
+    const go=(suffix,sign)=>checkCourtPlan({pair:1,move:'争取',why:'为保住兄长的前程',
+      stake:'能否保住兄长的差事',item:'前朝密折副本',act:ask+suffix,
+      seen:'密折收在桑嫔袖中，桑嫔点头应允作保。',sign},d,null);
+  `);
+  for(const tail of ['，桑嫔犹豫后点头应允担保。','。她听后拒绝签字。','，桑嫔当即签了字。','，经手人不肯替她说话。']){
+    const move=json('go('+JSON.stringify(tail)+',"桑嫔在折角轻点，默许借名引火上身之策。")');
+    assert.equal(move.reject,undefined);
+    assert.equal(move.act,'向桑嫔出示密折，请她替兄长说情');
+    assert.equal(move.sign,'');
+    assert.doesNotMatch(move.seen,/点头|担保/);
+  }
+  const valid=json("go('，她若不肯，便取回折子。','折角留下了两枚并排的针孔。')");
+  assert.match(valid.act,/若不肯/);
+  assert.match(valid.sign,/针孔/);
+});
+test('同一份密折换称副本也要等结果。动机不能把父亲的官位写给母亲，仍可为母家求情',()=>{
+  const {run}=game();
+  run(`
+    const d=npcJournalRequest(12);
+    state.npcs[A].profile.biography=[{text:'出身父任县令，官微人熟'}];
+    d.docket={pairs:[{a:A,b:B,w:W,reason:'两宫向来不和',moves:['争取']}]};
+    const plea={pair:1,move:'争取',stake:'谁能保住家中长辈的差事',item:'前朝密折副本',act:'祁妃向桑嫔出示密折，请她替家中长辈说情'};
+    const trial=why=>checkCourtPlan({...plea,why},d.docket,null);
+    const words=t=>npcJournalRows(d,{祁妃:['她要保住父亲的差事',t]},new Map(),plea);
+  `);
+  assert.equal(run("trial('葛贵人需稳住东宫的地位').why"),'两宫向来不和');
+  assert.equal(run("trial('葛贵人若先开口，兄长就要受累').why"),'葛贵人若先开口，兄长就要受累');
+  assert.equal(run("trial('急着要保母亲官位').why"),'两宫向来不和');
+  assert.equal(run("trial('她为母家高堂担忧').why"),'她为母家高堂担忧');
+  assert.equal(run("words('祁妃向桑嫔求助，请她协助传递密折。').length"),0);
+  assert.equal(run("words('祁妃收回桑嫔送来的家书副本，托人交还父亲。').length"),1);
+});
+test('求援接上当旬的公开下文。肯说情的人可以到时没开口，主角还不知道她受谁要挟',()=>{
+  const {run}=struggle();
+  run(`const aid=planCourtCounsel('请桑嫔替葛贵人说情。');commitCourtCounsel(aid);
+    const rec=state.npcLife.counsels.at(-1),nextTurn=state.turn+1;
+    const after=(title,notice,by=A,success=true,spokenSupport=false)=>{
+      c.trail.push({title,turn:nextTurn,notice,by,success,spokenSupport,against:B,
+        fact:'祁妃暗地里恐吓桑嫔',tip:'祁妃扣人作要挟'});
+      const line=courtCounselFollow(rec,c,nextTurn);
+      c.trail.pop();
+      return line;
+    };`);
+  const quiet=run("after('要挟','桑嫔不肯再替葛贵人说明赤缎保结的来历。')");
+  assert.match(quiet,/来历.*没再替葛贵人开口/);
+  assert.doesNotMatch(quiet,/祁妃|恐吓|要挟|扣人/);
+  assert.equal(run("after('要挟','有人不肯作证。')"),'');
+  assert.equal(run("after('要挟','桑嫔不肯替祁妃作证。')"),'');
+  assert.match(run("after('要挟','桑嫔没有改口，把最初的收件记录交给了葛贵人。',A,false)"),/交给了葛贵人.*复验/);
+  assert.match(run("after('结盟','桑嫔签了字，愿意为葛贵人的说法作保。',B)"),/请她签字作保，她签了/);
+  assert.match(run("after('策反','桑嫔怕被牵连，拒绝替葛贵人担保。',B,false)"),/没肯落笔/);
+  assert.match(run("after('结盟','桑嫔当众替葛贵人说了话，却没有签字担保。',B,true,true)"),/说了话，没有签字/);
+  assert.equal(run("after('结盟','桑嫔接受了别人的请求。',B)"),'');
+  assert.equal(run("after('结盟','葛贵人见了桑嫔。',B)"),'');
 });

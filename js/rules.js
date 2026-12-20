@@ -1383,9 +1383,9 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
   const shape=JSON.stringify(courtPlanShape(!!c));
   if(journal)return '\n【六宫谋划】另拟一招，尚未发生，不写进任何人的经过。'+
     (c||history.length||context.避开旧题和开手?.length?'\n已定前情 '+JSON.stringify(context):'')+'\n'+rows.join('\n')+
-    '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。move只填同行一个二字招名。'+
+    '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。courtPlan各栏只能写这一行的妃嫔，不许从别行借人。move只填同行一个二字招名。'+
     (c?'续上文，沿用原物。':'stake填一句带“谁”或“能否”的问句，具体到亲人、前程或差事。item填关键实物名，2至10字。')+
-    'why说明她为何着急。act以出手人全称开头，写她这就对谁做什么，写全人名，不能写成败。'+actions+
+    'why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
     '。seen写物件变化，sign是原物上能复验的痕迹，next写失手怎么办。各限20字。'+
     'news只报公开分歧。两句白话，写全双方称谓和物件名，第一人想凭它办什么，第二人有何顾虑。此时尚未出手。'+(bond?COURT_NEWS_BOND:'');
   return (solo?'':'\n')+COURT_PLAN_RULES+(journal?'':'\n'+d.cast.map(id=>courtPortrait(id,!c)).join('\n'))+
@@ -1506,6 +1506,18 @@ function checkCourtPlan(raw,d,c){
   // 只在交给规则时统一称呼，免得「请她共署」被当成闲话，或「已经会签」提前当成答复。
   let act=phrasing(raw.act,84).replace(/共署名?|合署名?|会签/g,'联名').replace(/联名联名/g,'联名');
   for(const subject of [pair.a,npcLifeName(pair.a),'她','我'])if(act.startsWith(subject))act=act.slice(subject.length);
+  // 回包有时在完整请求后紧接着替收件人答复。只留下前面可独立核验的请求。
+  if(npcJournalEnabled()&&['争取','试探','结盟','策反','要挟'].includes(move)){
+    const others=[...cast.slice(1).map(id=>npcLifeName(id)),'对方','经手人','她'];
+    for(const cut of act.matchAll(/[，,。；;]/g)){
+      const head=act.slice(0,cut.index),reply=act.slice(cut.index+1).trimStart();
+      const name=others.find(n=>reply.startsWith(n));
+      if(!name||!/请|求|邀|托|劝|逼/.test(head))continue;
+      if(/^(?:犹豫(?:了片刻|后)?|当即|当场|已(?:经)?|终于|一口|随即|只得|便|却|听罢|听后|欣然){0,3}(?:答应|应允|应下|允诺|同意|回绝|拒绝|婉拒|签了|签下|当众签字|愿意|点头|摇头|拒签|不肯)/.test(reply.slice(name.length))){
+        act=head;break;
+      }
+    }
+  }
   // 引用册中确已发生的晋位可以成为动机，未发生的册命仍不可写。
   let motive=why.replace(/(?:若|倘|恐|怕|担心|唯恐|一旦|若是|害怕)(?:会|自己|从此|因此)?失势/g,'担心处境不保');
   for(const id of cast)if(recentCourtPromotion(state.npcs[id].lifeArc)){
@@ -1521,7 +1533,14 @@ function checkCourtPlan(raw,d,c){
   const family=courtBirthFamily(pair.a),otherFamily=courtBirthFamily(pair.b).slice(2);
   const wrongFamily=otherFamily.endsWith('氏')&&family.endsWith('氏')&&!family.endsWith(otherFamily.slice(-2))&&
     motive.includes('母家'+otherFamily)&&![npcLifeName(pair.b),'对方','对手'].some(n=>motive.includes(n+'母家')||motive.includes(n+'的母家'));
-  const grounded=!!motive&&(wrongFamily||COURT_PLAN_FORBIDDEN.test(motive)||NPC_LIFE_OFFSTAGE.test(motive)||courtForeignName(motive,cast));
+  // 名册写明父亲在任时，不能把他的官位安给母亲。「母家」仍可指娘家。
+  const wrongParent=npcJournalEnabled()&&/^出身父任/.test(family)&&/(?:母亲|生母)(?:的)?(?:官职|官位|官阶|仕途)/.test(motive);
+  // 对方的处境可能是诱因，但她自己的愿望不能直接安到出手人的名下。
+  const otherAim=npcJournalEnabled()&&!motive.includes(npcLifeName(pair.a))&&cast.slice(1).some(id=>{
+    const n=npcLifeName(id);
+    return motive.startsWith(n)&&/^(?:急于|只想|想要|需要?|必须|盼着|一心|打算|想借|想保|非得)/.test(motive.slice(n.length));
+  });
+  const grounded=!!motive&&(wrongFamily||wrongParent||otherAim||COURT_PLAN_FORBIDDEN.test(motive)||NPC_LIFE_OFFSTAGE.test(motive)||courtForeignName(motive,cast));
   if(grounded){
     const t=c&&courtEvidence(c,pair.b);
     why=c?(t?npcLifeName(pair.b)+'已留下'+t.move+'的破绽':'两宫仍在争「'+c.stake+'」'):pair.reason;
@@ -1659,6 +1678,7 @@ function checkCourtPlan(raw,d,c){
   const secret=['设局','要挟','毁证','逼险'].includes(move);
   // 见闻和后手是附加信息。删去越界的整句，不能拿推测当成证据，也不丢掉仍合法的动作。
   const safe=line=>line.length>=5&&!COURT_PLAN_PRIVATE.test(line)&&!COURT_PASSIVE.test(line)&&
+    !(npcJournalEnabled()&&/默许|应允|点头|摇头|暗流涌动/.test(line))&&
     !COURT_PLAN_FORBIDDEN.test(line)&&!NPC_LIFE_OFFSTAGE.test(line)&&!courtForeignName(line,cast)&&!courtKinMismatch(line,pair.a,cast)&&
     !/以致|证明|可见|毫无|似为|疑为|疑是|疑似|似是|据说|听说|传言|听人说|怕是|恐怕|大概|未必|足见|大约|或许|推测|猜测|已(?:核|验|获|成|经|签|准|同意)|无误|实为|指向|可疑|所为|笔迹.*一致|同谋|成了|杀人|毒杀|受贿|罪名|主谋|强迫|栽赃|作假|做假|造假|篡改|冒名|嫁祸|伪签|伪造|假冒|调包|勒索|灭口|恐吓|吩咐/.test(line);
   const glimpse=phrasing(raw.seen,72);
@@ -1680,7 +1700,7 @@ function checkCourtPlan(raw,d,c){
       !act.includes(item)&&!act.includes(item.slice(-2))&&!act.includes(item.slice(0,2))&&act.length+item.length<=78)
     act+='，拿'+item+'作佐证';
   // 经手人能在下旬复验的是物件或记录。神色、语气和当时的一次手抖不能拿去定罪。
-  const reaction=npcJournalEnabled()&&/眼神|眼色|目光|神色|表情|神情|皱纹|脸色|脸红|冷笑|嘴角|语气|声调|眼角|指尖.{0,5}颤|手(?:指|腕)?.{0,3}(?:抖|颤)|面色|面露|垂眸|低眉|不敢抬头/.test(sign);
+  const reaction=npcJournalEnabled()&&/点头|摇头|默许|轻点|应允|眼神|眼色|目光|神色|表情|神情|皱纹|脸色|脸红|冷笑|嘴角|语气|声调|眼角|指尖.{0,5}颤|手(?:指|腕)?.{0,3}(?:抖|颤)|面色|面露|垂眸|低眉|不敢抬头/.test(marks);
   return {pair,move,stake,item,why,grounded,act,collateral,approach,spokenSupport,seen:publicScene,
     news:raw.news,ifSigned:raw.ifSigned,ifRefused:raw.ifRefused,
     sign:!reaction&&sign.length<=40&&safe(sign)&&!courtPlanSame(act,sign)&&!courtPlanSame(publicScene,sign)&&
@@ -3101,6 +3121,20 @@ function courtCounselFollow(r,c,turn){
   if(r.applied&&r.act==='protect')return '往后即使有人动手，也有留底可对验。';
   const step=c?.trail.findLast(x=>x.turn===turn&&x.notice);
   if(step&&step.notice.includes(npcLifeName(r.who))){
+    // 说情、说明来历和签保书分开算。只接当旬已公开的行动，不能从要挟的真相里
+    // 透露谁动了手。经手人也可能在听了主角的话后，遇上别的事再改口。
+    if(r.kind==='请援'&&r.who===c.witness&&r.rival&&step.notice.includes(npcLifeName(r.rival))){
+      const who=npcLifeName(r.who),helped=npcLifeName(r.rival);
+      if(step.notice.includes(who+'不肯再替'+helped+'说明'))
+        return '后来问起'+(step.notice.includes(c.item)?c.item+'的':'')+'来历，她'+(r.level?'却没再':'仍没')+'替'+helped+'开口。';
+      if(step.notice.includes(who+'没有改口，把最初的收件记录交给了'+helped))
+        return '后来她把最初的收件记录交给了'+helped+'，这下有了复验的凭据。';
+      if(step.by===r.rival&&['结盟','策反'].includes(step.title)&&typeof step.success==='boolean'){
+        if(step.spokenSupport&&/说了话|说话|开口|声援|帮腔/.test(step.notice))return step.success?'后来她替'+helped+'说了话，没有签字。':'后来'+helped+'请她出面，她没肯开口。';
+        if(!step.spokenSupport&&/签字|签了|具结|作保|联名|担保|署名|落笔/.test(step.notice))
+          return '后来'+helped+'请她签字作保，她'+(step.success?'签了。':'没肯落笔。');
+      }
+    }
     if(step.title==='议和'&&r.kind==='劝和'&&r.level)return '这旬两人果然握手言和。';
     if(step.title==='退让'&&step.by===r.who&&r.kind==='劝和'&&r.level)return '这旬她让出了面陈的机会。';
     // 已公开的出手可以接到回音里，私下设局的人名不能从后台补出。
@@ -8083,7 +8117,7 @@ const JOURNAL_HARM=/(?:毒药|假药|次品).{0,12}(?:皇子|公主|皇女|孩�
 const JOURNAL_RULING=/新得的赏赐|领到.{0,6}赏赐|获.{0,3}赏赐|放逐|贬谪|发配|抄斩|问斩|流徙|充军|判罪|下狱|赦免|问罪|废黜|斩首|连坐|处以|处刑|行刑|处死|判死|杖打|罚跪|罚银|禁闭|软禁|逐出宫|打发出宫|没入官|被逐|革职|罢免|失宠|得宠|削去.{0,4}封号|撤销.{0,4}官职|查封|落罪|已退位/;
 const JOURNAL_DEATH=/自尽|自缢|殒命|毙命|暴亡|丧生|病逝|病死|遇害|惨死|已故|被害死|已亡|仙逝/;
 // 求情和保举可以自己开口，不能在个人近况里授官、把朝臣发落出京。
-const JOURNAL_OFFICE=/离京去职|辞官归乡|被(?:迫)?(?:免去|卸去|辞去|撤去|革去|褫夺).{0,6}(?:差事|职务|官职|官位|爵位)|(?:获封|获授|受封|得封|授予|获赐|获得|得到).{0,4}(?:虚衔|官职|爵位|封地|品阶)|(?:下令|即刻|当即|从此|就此)(?:发配|去职|罢黜|免职|赐爵|授官|封爵)/;
+const JOURNAL_OFFICE=/离京去职|辞官归乡|被(?:迫)?(?:免去|卸去|辞去|撤去|革去|褫夺).{0,6}(?:差事|职务|官职|官位|爵位)|(?:获封|获授|受封|得封|授予|获赐|获得|得到).{0,4}(?:虚衔|官职|爵位|封地|品阶)|(?:下令|即刻|当即|从此|就此|直接|当场|当众|亲自)(?:发配|去职|罢黜|免职|赐爵|授官|封爵)/;
 const JOURNAL_CONFESSION=/罪行|(?:招认|承认|坦白).{0,15}(?:参与|陷害|害人|犯罪|勾结|谋害|下毒|栽赃|偷窃|私通|欺君)/;
 // “满周岁”不能安在尚未周岁的孩子身上。只有名册能对上的亲子、养子才可写出年龄。
 function npcJournalChildMismatch(text,cast){
@@ -8117,8 +8151,24 @@ function npcJournalReserved(draft,proposal){
   const c=d.id&&courtCurrents().find(x=>x.id===d.id);
   const key=timelineTextKey(c?.item||p.item||'');
   if(key.length<2)return;
-  const cast=[pair.a,pair.b,pair.w||c?.witness].filter(Boolean);
-  return {cast,short:key.slice(-2)};
+  const holder=pair.w||c?.witness;
+  const cast=[pair.a,pair.b,holder].filter(Boolean);
+  const bond=['结盟','策反'].includes(p.move)||/作保|担保|联名|联署|背书/.test(p.act);
+  // 写「密折副本」时也要认得「密折」。只有「副本」两字，不能认作同一件东西。
+  const base=key.replace(/(?:原件|副本|抄本|拓本|存根)$/,'');
+  return {cast,short:(base.length>=2?base:key).slice(-2),bond:bond?holder:null,act:p.act||''};
+}
+// 一封待判的联名请求，有时在另一人的近况里只剩“婉拒了某人的提议”。
+// 须是同一经手人和涉事者。没有明确说作保时，还要原提案里同时点到这两人。
+function npcJournalOverlaps(reserved,cast,action){
+  if(!reserved)return false;
+  const shared=cast.filter(id=>reserved.cast.includes(id));
+  if(shared.length<2)return false;
+  if(timelineTextKey(action).includes(reserved.short))return true;
+  if(!shared.includes(reserved.bond))return false;
+  if(/作保|担保|联名|具结|署名|签保书|签保状|联署/.test(action))return true;
+  return /(?:拒|回绝|应下|答应|应允).{0,8}(?:提议|提请|所请)/.test(action)&&
+    shared.every(id=>reserved.act.includes(npcLifeName(id)));
 }
 // 每条只存一份。两人合写时有两句不同的内情；单人篇提到旁人时，往对方那页只接经过。
 // 同旬两个人各写对方，合并看她们的往来，不能把一次争执结算两回。
@@ -8165,7 +8215,7 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
       action=action.replace(/她(?!们)/,a.name);
     if((partner||guests.length)&&!action.includes(a.name)||partner&&!action.includes(partner.name))continue;
     const all=why+action+other;
-    if(reserved&&timelineTextKey(action).includes(reserved.short)&&cast.filter(id=>reserved.cast.includes(id)).length>=2){
+    if(npcJournalOverlaps(reserved,cast,action)){
       skip('与待判的行动重合');continue;
     }
     // 心思里可以惦记另一个人。她没有参与眼前的行动，不能因此成为知情者或跟着改变交情。

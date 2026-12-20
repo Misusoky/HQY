@@ -248,7 +248,7 @@ const PanelGuides=(()=>{
     },
     palaceNewsModal:{
       当众:tip('.journal-public','当众发生了什么？','这里只写旁人看得见的经过。点「记下了」，当事人的「近来」会记下这一旬。想知道她为什么这样做，可以去六宫找她聊聊。'),
-      言行回音:tip('.court-echo','上旬的话管用了吗？','这里单独回给你。先看你做了什么、对方听了几分，再对照宫中公开的进展。没听进去也会写明。点「记下了」，再去当事人的「近来」回看。'),
+      言行下文:tip('.court-echo','上旬的话管用了吗？','先看她当时听了几分，再看后来做了什么。肯私下说情，未必肯签字。没听进去也会告诉你。点「记下了」，去当事人的「近来」回看。'),
       自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
       旬报因果:root=>{
         const example=root.querySelector('.court-account')?.dataset?.courtExample;
@@ -280,7 +280,7 @@ const PanelGuides=(()=>{
       逐旬:tip('.journal-day .tl-time','从哪一旬读起？','最近的事在最上面。往下翻找前因。标「模型续写」的段落，写的是她那一旬的打算、行动和得失。'),
       同旬交情:tip('.journal-jump','她们怎么碰到一起的？','点人名跳到对方的同一旬，再点回来。「交好」「结怨」只标在交情有变化的两人之间。想插手，去「六宫」拜访或在「宫务 → 行事」写下行动。'),
       核对:tip('.journal-more:not(.journal-counsel)>summary','想看得更细？','点开这一行，看看她当时的打算。若有公报、证物或能打听的私话，也会列在对应的旬次下面。「预计」的事还有变数。'),
-      缺稿:tip('.journal-usage[open] .journal-gap','怎么少了几个人？','没写完、重复或与事实不符的先留空。「与待判的行动重合」说明这一步还要看结果。递话和证据照常起作用。下回歇下会接着写，不用重试。'),
+      逐人核对:tip('.journal-usage[open] .journal-gap','怎么少了几个人？','每人分开核对。没写完、重复或说不通的先留空。「与待判的行动重合」是说事情还没定，譬如请人作保，要等她真的签了才算。递话和证据仍算数，下旬接着写。'),
       续写中:tip('.journal-writing','上旬还没写完','可以先去做别的。写完后这里会显示合写的人数和用量。'),
       用量:tip('.journal-usage>summary','合写花了多少？','前一个数是写进账的人数，后一个是请模型写的人数。点开看用量、耗时和少写的原因。私下捎来的回话单独核对，收到了会另记人数。缺的先留空，不会再发一遍。'),
       旬报来源:tip('.journal-more[open] .court-news-source','这段旬报是谁写的？','出招和写旬报分开记。「模型撰写」指整段。只写了来由、答复或查验经过，会单独标明。「据实简述」由游戏按实情补齐。翻账不算听说。'),
@@ -571,12 +571,12 @@ const PanelGuides=(()=>{
         sub==='笔墨'&&one('#trialQuotaText')&&'笔墨余额',sub==='笔墨'&&one('#devInkUse:enabled')&&'选墨',
         sub==='笔墨'&&one('#routeOtherApi')&&one('#trialQuotaText')&&'续写接口'];
       case 'restModal':return [one('.journal-rest')&&'六宫合写'];
-      case '查看暗流账':return [one('.journal-picker')&&'选人',one('.journal-writing')&&'续写中',one('.journal-usage>summary')&&'用量',one('.journal-usage[open] .journal-gap')&&'缺稿',
+      case '查看暗流账':return [one('.journal-picker')&&'选人',one('.journal-writing')&&'续写中',one('.journal-usage>summary')&&'用量',one('.journal-usage[open] .journal-gap')&&'逐人核对',
         one('.journal-day .tl-time')&&'逐旬',one('.journal-jump')&&'同旬交情',one('.journal-more:not(.journal-counsel)>summary')&&'核对',one('.journal-counsel>summary')&&'分量',
         one('.journal-more[open] .court-step-source')&&'谋划',one('.journal-more[open] .court-news-source')&&'旬报来源',
         one('.journal-more[open] .court-trace')&&'留痕',one('.journal-more[open] .court-private')&&'私话',
         one('.journal-more[open] .court-judgment')&&'裁断',one('.court-fall')&&'失手'];
-      case 'palaceNewsModal':return [one('.court-echo')&&'言行回音',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
+      case 'palaceNewsModal':return [one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];

@@ -1333,14 +1333,47 @@ function journalOmitBlankCopies(raw){
   return raw.replace(/("(?:私心|经过|回话)")(\s*:\s*"(?:[^"\\]|\\.)+")(?:\s*,\s*\1\s*:\s*"\s*")+|"(?:[^"\\]|\\.)*"/g,
     (whole,label,value)=>label?label+value:whole);
 }
+// 有的模型把下一人的两栏写进上一人名下，一路嵌到底。只拆歇下时点过名、
+// 各自有完整两栏的条目。优先保留外层原稿，不合并同名人的私心、经过和回话。
+function journalSeparateRows(life,people){
+  if(!people?.length||!life||typeof life!=='object'||Array.isArray(life))return life;
+  const names=new Set(people.map(p=>p.name));
+  const roster=[...names];
+  const table={...life},pending=Object.keys(life).filter(k=>names.has(k));
+  const labelled=row=>typeof row?.私心==='string'&&typeof row?.经过==='string';
+  for(const name of pending){
+    const row=table[name];
+    if(!labelled(row))continue;
+    // 有的模型将对方的反应另写在无名栏。只能接回刚才点明的同一个人，
+    // 与前句一起核验。既不把它当作给主角的回话，也不允许它多带进一个人。
+    if(typeof row['']==='string'){
+      const tail=row[''].trim();
+      if(!tail||roster.some(n=>tail.startsWith(n)&&row.经过.includes(n))&&
+        !roster.some(n=>n!==name&&tail.includes(n)&&!row.经过.includes(n))){
+        table[name]={...row};
+        delete table[name][''];
+        if(tail)table[name].经过+=(/[。！？；]$/.test(row.经过)?'':'。')+tail;
+      }
+    }
+    for(const [next,body] of Object.entries(row)){
+      if(!names.has(next)||!labelled(body))continue;
+      if(table[name]===row)table[name]={...row};
+      delete table[name][next];
+      if(Object.hasOwn(table,next))continue;
+      table[next]=body;
+      pending.push(next);
+    }
+  }
+  return table;
+}
 // 只有无正文的精简请求可兼容省略外壳。只取两类提案，其他字段即使存在也没有结算入口。
-function parsePrivateLife(raw){
+function parsePrivateLife(raw,people){
   const journal=typeof npcJournalEnabled==='function'&&npcJournalEnabled();
   const {p}=parseModelObject(journal?journalOmitBlankCopies(raw):raw);
   const patch=p.statePatch||p;
   const plan=patch.courtPlan||p.courtPlan||((patch.who&&patch.target||patch.pair)&&patch.move?patch:null);
   // 合写偶尔把整张名册放在 statePatch 旁边。只认一张，不合并两处，也不接受多出来的数值改动。
-  const life=patch.npcLife??(journal?p.npcLife:undefined);
+  const life=journal?journalSeparateRows(patch.npcLife??p.npcLife,people):patch.npcLife;
   const scoped={statePatch:{courtPlan:plan,npcLife:life}};
   separateCourtPlan(scoped);
   const s=typeof state==='undefined'?null:state;

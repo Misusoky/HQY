@@ -1288,7 +1288,7 @@ function beginNpcJournal(){
     inkAction,onUsage:stats=>{job.stat=stats}};
   job.promise=callModel('',opts).then(raw=>{
     if(journalJob(turn)!==job)return;
-    job.patch=parsePrivateLife(raw);
+    job.patch=parsePrivateLife(raw,draft.people);
     if(inkAction)job.raw=raw;
   }).catch(err=>{
     job.missed=err?.timeout?'超时':err?.truncated?'截断':'未取得回话';
