@@ -119,7 +119,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     if(!row){
       const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used`)
         .bind(id,now,id,today).first();
-      return check?.active&&check.used<DAILY?err('内测模型暂时繁忙，已结算余额不变。请稍后重试。',429,'ink_safety_busy'):noInk();
+      return check?.active&&check.used<DAILY?err('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',429,'ink_safety_busy'):noInk();
     }
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};
