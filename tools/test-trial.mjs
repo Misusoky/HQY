@@ -98,7 +98,7 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  assert.equal(f.calls.length,1);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
- const values=new Map(),els=[],info={hidden:true}, button={setAttribute(k,v){this[k]=v}};const ctx=vm.createContext({button,
+ const values=new Map(),els=[],info={open:false,showModal(){this.open=true}}, button={setAttribute(k,v){this[k]=v},focus(){this.focused=true}};const ctx=vm.createContext({button,
   location:{hostname:'dev.hongqiangyin-preview.pages.dev',href:origin+'/'},
   document:{addEventListener(){},getElementById(id){return id==='devInkInfo'?info:null},querySelectorAll:()=>els},
   localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},
@@ -117,8 +117,10 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  assert.match(vm.runInContext('Trial.pane()',ctx),/剩余笔墨：973 \/ 1000/);
  const markup=vm.runInContext('Trial.pane()',ctx);
  assert.match(markup,/aria-expanded="false" aria-controls="devInkInfo"/);
- assert.match(markup,/id="devInkInfo" hidden/);
+ assert.match(markup,/<dialog id="devInkInfo" aria-labelledby=/);
+ assert.match(markup,/aria-haspopup="dialog"/);
+ assert.doesNotMatch(markup,/class="btn btn-ghost" aria-label="笔墨说明"/);
  assert.match(markup,/不是每天再加 1000/);
- vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.hidden,false);assert.equal(button['aria-expanded'],'true');
- vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.hidden,true);assert.equal(button['aria-expanded'],'false');
+ vm.runInContext('Trial.showInfo(button)',ctx);assert.equal(info.open,true);assert.equal(button['aria-expanded'],'true');
+ info.open=false;vm.runInContext('Trial.infoClosed()',ctx);assert.equal(button.focused,true);assert.equal(button['aria-expanded'],'false');
 });
