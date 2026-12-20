@@ -2,7 +2,7 @@
   "version": 1,
   "include": [
     "/api/trial/*",
-    "/api/songyan-alt-check"
+    "/api/songyan-haiku-check"
   ],
   "exclude": []
 }
