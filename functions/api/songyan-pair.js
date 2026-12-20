@@ -21,7 +21,7 @@ async function requestCheck(key,fetcher=(...a)=>fetch(...a)){
 function browserMain(){
  const $=s=>document.getElementById(s),token=location.hash.slice(1), run=$('run'),same=$('same'),entry=$('entry'),info=$('info'),out=$('out');
  const claim=/^[a-f0-9]{64}$/.test(token);
- if(claim)history.replaceState(null,'',location.pathname);
+ if(claim)try{history.replaceState(null,'',location.pathname)}catch{}
  let profile=null;
  try{
   const settings=JSON.parse(localStorage.getItem('sgd_settings')||'{}'),id=settings.storyApiProfile||'';
@@ -37,7 +37,11 @@ function browserMain(){
  same.onchange=dis;entry.oninput=dis;
  const send=method=>fetch(location.pathname,{method,credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
  if(!claim)info.textContent='需要从小砚发的完整测试链接打开。';
- else send('GET').then(r=>r.json()).then(j=>{ready=j.ready===true&&j.binding===true;info.textContent=ready?'两路各发一次，不会自动重试。':'内测测试令牌还没配置好。';dis();}).catch(()=>{info.textContent='测试链接已失效或内测暂不可用。';});
+ else {
+  let pending=true;
+  const startupTimeout=setTimeout(()=>{if(pending){info.textContent='内测连通检查还没回来；先不用填令牌，可从测试链接重新打开。';}},8000);
+  send('GET').then(r=>r.json()).then(j=>{ready=j.ready===true&&j.binding===true;info.textContent=ready?'两路各发一次，不会自动重试。':'内测测试令牌还没配置好。';dis();}).catch(()=>{info.textContent='测试链接已失效或内测暂不可用。';}).finally(()=>{pending=false;clearTimeout(startupTimeout);});
+ }
  const fmt=(name,v)=>{
   const stamp=new Date(v.at||Date.now()).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
   return name+'｜'+stamp+'｜'+(v.ok?'成功':(v.error||'未成功'))+'｜'+(v.status?'HTTP '+v.status:'无上游状态')+(Number.isFinite(v.ms)?'｜'+(v.ms/1000).toFixed(1)+' 秒':'')+(v.responseId?'｜编号 '+v.responseId:'');
@@ -64,7 +68,10 @@ export async function onRequest({request,env}){
  const auth=request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
  if(request.method==='GET'&&!auth){
   if(u.searchParams.has('js'))return resp('const PROVIDER='+JSON.stringify(PROVIDER)+',BODY='+JSON.stringify(BODY)+';const safeId='+safeId.toString()+';'+requestCheck.toString()+';('+browserMain.toString()+')();',{'content-type':'text/javascript; charset=utf-8'});
-  return resp(PAGE,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://ddtnew.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+  const nonce=crypto.randomUUID().replace(/-/g,'');
+  const script='const PROVIDER='+JSON.stringify(PROVIDER)+',BODY='+JSON.stringify(BODY)+';const safeId='+safeId.toString()+';'+requestCheck.toString()+';('+browserMain.toString()+')();';
+  const html=PAGE.replace('<script src="?js"></script>','<script nonce="'+nonce+'">'+script+'</script>');
+  return resp(html,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; connect-src 'self' https://ddtnew.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
  }
  if(!auth)return notFound();
  const sum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(auth))),x=>x.toString(16).padStart(2,'0')).join('');
