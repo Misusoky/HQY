@@ -589,18 +589,24 @@ test('one-time announcement waits for activation and stays dismissed across relo
   let openCount=0,enabled=false,shown=false;
   const storage=new Map();
   const reload=()=>{
-    const dialog={open:false,showModal(){this.open=true;openCount++}};
+    const dialog={open:false,showModal(){this.open=true;openCount++},close(){this.open=false}};
     const ctx=createContext({URL,AbortController,setTimeout,clearTimeout,
       location:{href:origin+'/'},document:{addEventListener(){},getElementById:id=>id==='trialInkNotice'?dialog:null},
       localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
       fetch:async url=>{if(new URL(url).pathname.endsWith('/notice')){const show=!shown;shown=true;return Response.json({show})} return Response.json({available:true,inkV2:enabled,active:true,ink:500})}});
     runInContext(source,ctx);
-    return ()=>runInContext('Trial.refresh()',ctx);
+    const refresh=()=>runInContext('Trial.refresh()',ctx);
+    refresh.dialog=dialog;refresh.close=()=>runInContext('Trial.closeInkNotice()',ctx);
+    return refresh;
   };
   await reload()();assert.equal(openCount,0);
   enabled=true;
   const active=reload();
-  await active();await new Promise(r=>setImmediate(r));await active();await reload()();
+  await active();await new Promise(r=>setImmediate(r));
+  assert.equal(active.dialog.open,true);
+  active.close();assert.equal(active.dialog.open,false);
+  await active();await reload()();
+  assert.equal(active.dialog.open,false);
   assert.equal(openCount,1);
 });
 test('disabled rollout preserves DeepSeek for normal players and limits the new path to the pilot pass',async()=>{
@@ -624,4 +630,15 @@ test('same usage: 徽墨 is 25% more, 松烟墨 keeps its rate if both relay mod
   const backup=await (await f.request('chat',{key,data:{...sendNew,actionId:crypto.randomUUID()},out:provider})).json();
   assert.equal(backup.model,'deepseek-flash');assert.equal(backup.inkCharge,2.3);
   assert.deepEqual(calls.slice(1),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
+});
+
+
+test('announcement has an opaque card and a dedicated close button inside the dialog',()=>{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../css/game.css',import.meta.url),'utf8');
+  const notice=html.match(/<dialog id="trialInkNotice"[\s\S]*?<\/dialog>/)?.[0];
+  assert.match(notice,/class="rm-card ink-notice-card"/);
+  assert.match(notice,/<button type="button"[^>]*Trial.closeInkNotice\(\)/);
+  assert.doesNotMatch(notice,/method="dialog"/);
+  assert.match(css,/#trialInkNotice \.ink-notice-card\{background:var\(--paper,#f5ecdc\)/);
 });

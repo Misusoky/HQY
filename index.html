@@ -16,7 +16,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=293">
+<link rel="stylesheet" href="css/game.css?v=311">
 <link rel="stylesheet" href="css/panel-guides.css?v=287">
 <link rel="stylesheet" href="css/fit-seams.css?v=286">
 <link rel="stylesheet" href="css/poetry-meet.css?v=238">
@@ -626,10 +626,14 @@ if (navigator.standalone === true ||
 <script src="js/sfx.js?v=215"></script>
 
 <dialog id="trialInkNotice" class="rules-dialog" aria-labelledby="trialInkNoticeTitle">
-  <header class="trial-survey-head"><h2 id="trialInkNoticeTitle">试玩笔墨更新</h2></header>
-  <p>现在可以在「设置 → 笔墨」里给剧情对话和其他用途选墨。徽墨还是原来的快线路；松烟墨回话稍慢，文风更凝练，也更省笔墨。两种墨共用同一份余额。</p>
-  <p>如果哪段剧情卡住了，或你觉得新文风哪里不对劲，欢迎来告诉我。</p>
-  <form method="dialog"><button type="submit" class="btn btn-primary">知道了</button></form>
+  <div class="rm-card ink-notice-card">
+    <div id="trialInkNoticeTitle" class="rm-title">试玩笔墨更新</div>
+    <div class="rm-body">
+      <p>现在可以在「设置 → 笔墨」里给剧情对话和其他用途选墨。徽墨还是原来的快线路；松烟墨回话稍慢，文风更凝练，也更省笔墨。两种墨共用同一份余额。</p>
+      <p>如果哪段剧情卡住了，或你觉得新文风哪里不对劲，欢迎来告诉我。</p>
+    </div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" onclick="Trial.closeInkNotice()" autofocus>知道了</button></div>
+  </div>
 </dialog>
 
 <dialog id="trialSurveyDialog" class="rules-dialog" aria-labelledby="trialSurveyTitle">

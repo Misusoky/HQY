@@ -960,6 +960,10 @@ body.guide-active #toast{z-index:99}
 #palaceNewsBody li+li{border-top:1px solid var(--line)}
 .rules-dialog{margin:auto;padding:0;border:0;background:transparent;color:var(--ink);width:min(400px,calc(100% - 24px));max-width:none}
 .rules-dialog::backdrop{background:var(--scrim)}
+#trialInkNotice .ink-notice-card{background:var(--paper,#f5ecdc);box-sizing:border-box;width:100%}
+#trialInkNotice .rm-body{max-height:min(52vh,24rem);overflow:auto;line-height:1.65;overflow-wrap:anywhere}
+#trialInkNotice .rm-ops button{min-height:44px}
+
 .family-compose{display:grid;gap:10px}
 .family-compose label{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .family-compose select{min-width:0;font:inherit;color:var(--ink);background:var(--paper);padding:6px;border:1px solid var(--line)}

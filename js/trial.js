@@ -12,9 +12,16 @@ const Trial=(()=>{
     try{
       const r=await request('notice',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if(!r.ok||r.data.pending)return;
-      if(r.data.show)d.showModal();
+      if(r.data.show){
+        if(typeof UI!=='undefined'&&UI.openNativePopup)UI.openNativePopup(d);
+        else d.showModal();
+      }
       showed=true;try{localStorage.setItem(noticeSeen,'1')}catch{}
     }catch{}finally{noticePending=false}
+  }
+  function closeInkNotice(){
+    const dialog=document.getElementById('trialInkNotice');
+    if(dialog?.open&&typeof dialog.close==='function')dialog.close();
   }
   async function settle(actionId,inkReceipt,type){
     const body=JSON.stringify({actionId,inkReceipt});
@@ -180,7 +187,7 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,usesInk,claim,refresh,settle,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
+  return {start,enter,active,usesInk,claim,refresh,settle,closeInkNotice,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
     surveyOpen,surveyClose,surveySubmit,surveyReady,
     pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
