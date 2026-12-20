@@ -591,7 +591,50 @@ social?EMPEROR_SOCIAL_RULES:SCENE_PROGRESS_RULES
 ].filter(Boolean).join('\n');
 }
 const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
-function buildSceneSystem(who,interaction=false){
+// 只用于普通妃嫔接话；筛的是发给模型的副本，不改宫中账册或本场实录。
+function visitContextScope(s,scene,who,choice,interaction){
+  if(choice===undefined||interaction||!scene||scene.who!==who||
+      (scene.brief&&!['social','encounter'].includes(scene.brief.kind))||
+      ['chamber','banquet','scheme','intrigue','supplyHearing','investigation','promotion','pendingWork',
+       'plotId','destiny','lifeMeeting','courtVisit','courtMove','maid','incense','wantWho','craft',
+       'skillVerdict'].some(k=>scene[k]))return null;
+  const n=s.npcs?.[who];
+  if(!n||!isConsortRankTitle(rankTitleOf(n.rank))||/^(皇后|太后|皇帝)$/.test(rankTitleOf(n.rank)))return null;
+  const exits=storyExitAliases(s),aliases=new Map();
+  for(const [id,npc] of Object.entries(s.npcs||{})){
+    if(!npc)continue;
+    for(const raw of [id,npc.name,npc.realName,(s.courtTable||npc.lifeArc?.rankChanged)?npcLifeName(id,s):'']){
+      const name=String(raw||'').trim();
+      if(name.length<2)continue;
+      if(!aliases.has(name))aliases.set(name,new Set());
+      aliases.get(name).add(id);
+    }
+  }
+  // 优先认完整现称／旧称，避免「梁贤妃」也被简称「贤妃」误认成另一个人。
+  const terms=[...aliases].sort(([a],[b])=>b.length-a.length);
+  const ids=(...values)=>{
+    const found=new Set();
+    for(const value of values.flat(Infinity)){
+      if(typeof value!=='string')continue;
+      let rest=value;
+      for(const [name,names] of terms){
+        if(!rest.includes(name))continue;
+        for(const id of names)found.add(id);
+        rest=rest.replaceAll(name,'　');
+      }
+    }
+    return found;
+  };
+  const focus=ids(choice,scene.cast||[],(scene.lines||[]).slice(-6).map(r=>[r.name,r.text]));
+  focus.add(who);
+  for(const id of focus)if(exits.has(id))focus.delete(id);
+  const matches=(...values)=>[...ids(...values)].some(id=>focus.has(id));
+  return {matches,keep:(...values)=>{
+    const named=ids(...values);
+    return !named.size||[...named].some(id=>focus.has(id));
+  }};
+}
+function buildSceneSystem(who,interaction=false,choice){
   let n=(state.npcs||{})[who];
   if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
   n=n||{};
@@ -620,6 +663,11 @@ function buildSceneSystem(who,interaction=false){
     .filter(x=>x.visits.length||x.memories.length||Number(x.affinity)>0)
     .sort((a,b)=>b.visits.length-a.visits.length||Number(b.affinity)-Number(a.affinity)).slice(0,8)
     .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
+  const scope=visitContextScope(state,sceneCtx,who,choice,interaction);
+  const keep=(...values)=>!scope||scope.keep(...values);
+  const strainedTies=scope?Object.entries(n.lifeArc?.ties||{}).filter(([id,value])=>
+    Number(value)<0&&state.npcs?.[id]&&!npcStoryExit(state,id)).sort((a,b)=>Number(a[1])-Number(b[1]))
+    .slice(0,4).map(([id])=>dispName(id)):[];
   const payload={
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(isChamber?(sceneCtx.chamberWhere||'寝殿'):sceneCtx?.banquet?undefined:state.location),
@@ -634,7 +682,7 @@ function buildSceneSystem(who,interaction=false){
       biography:Array.isArray(prof.biography)?prof.biography.slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
-    activePlots:(state.plots||[]).filter(x=>x.stage==='进行中').slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
+    activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&keep(x.who,x.actor,x.title,x.note,x.next)).slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
     npcSelf:(typeof sceneServantSelf==='function')?sceneServantSelf(who)||undefined:undefined, // 本场双方的确切称呼（callMe/iCall/mySelf）
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历
@@ -646,11 +694,11 @@ function buildSceneSystem(who,interaction=false){
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
-    recentFacts:(state.recentConfirmedFacts||[]).slice(-8),
+    recentFacts:(state.recentConfirmedFacts||[]).filter(x=>keep(x)).slice(-8),
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
-      pending:(state.pending||[]).slice(-6).map(x=>{
+      pending:(state.pending||[]).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(-6).map(x=>{
         const t=pendText(x);if(!t)return '';
         const d=x.work||x;
         return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWaitLabel(x.work.due)}）`:t;
@@ -658,7 +706,7 @@ function buildSceneSystem(who,interaction=false){
       npcMemories:(!isEmp&&!isChamber&&n.memories&&n.memories.length)?n.memories.slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&!isChamber&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       items:relItems,
-      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.slice(-5):[])
+      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>keep(h?.log||h?.focus)).slice(-5):[])
         .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
       rumorsAboutNpc:!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
       emperor:(isEmp||isChamber)?{
@@ -673,7 +721,8 @@ function buildSceneSystem(who,interaction=false){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   const social=emperorSocialScene(who);
-  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
+  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope)+NPC_RUMOR_RECORD_RULES
+    +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
     +(isEmp?emperorPortraitBrief()+'\n'+EMPEROR_SCENE_ROMANCE+emperorMoodBrief()+'\n【相对帝】照 npc.emp 的知心阶段把握私下分寸。传闻是她听来的，当面问起才回应，不知道她从谁处听来。'+(social?'':'本场按既定场合与任务行事，不用私情打断公事、抢过旁人的戏或泄露两人的秘密。'):'')

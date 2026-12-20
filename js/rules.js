@@ -2582,13 +2582,15 @@ function hearCourtCue(cue,lines){
   }
   return false;
 }
-function courtPublicEcho(s=state){
-  const heard=courtCurrents(s).flatMap(c=>c.trail.filter(r=>r.notice&&r.heard!=null&&s.turn-r.turn<=2));
+function courtPublicEcho(s=state,scope=null){
+  const heard=courtCurrents(s).flatMap(c=>c.trail.filter(r=>r.notice&&r.heard!=null&&
+    (scope?scope.matches(c.actor,c.victim,r.about||[],r.notice):s.turn-r.turn<=2)));
+  if(scope)heard.sort((a,b)=>(Number(a.turn)||0)-(Number(b.turn)||0));
   if(!heard.length)return '';
   const sick=courtCurrents(s).find(c=>c.kind==='free'&&c.hazard&&!c.inquest&&c.closed==null&&
     c.trail.some(r=>r.title==='逼险'&&r.heard!=null));
   const caution=sick?npcLifeName(sick.hazard.victim,s)+'还在病危中，此刻不能会客、赴宴或受召。':'';
-  return '\n【六宫已闻】'+heard.slice(-2).map(r=>r.notice).join('')+caution+'只在本场相关时承接，勿添供词、定罪或另立待办。退场者只可追述。';
+  return '\n【六宫已闻】'+[...new Set(heard.slice(scope?-4:-2).map(r=>r.notice))].join('')+caution+'只在本场相关时承接，勿添供词、定罪或另立待办。退场者只可追述。';
 }
 // 只读本次实际送出的自由行动。先裁定能触到谁、哪件东西；生成失败或放弃请求不落账。
 function courtSubjectMention(c,text){
@@ -9841,9 +9843,9 @@ function courtAftermathActive(s=state){
   const m=s?.npcLife?.courtAftermath;
   return m&&(s.turn||0)<=m.until?m:null;
 }
-function courtAftermathBrief(s=state){
-  const m=courtAftermathActive(s);if(!m)return courtCasePublicBrief(s)+courtPublicEcho(s);
-  return courtPublicEcho(s)+'\n【六宫猝逝余波】'+m.names.join('、')+'猝然身故，宫中正在料理后事，太医奉命复核。此事已公开，死因没有定论。按亲疏和立场来写：旧交可以哀伤，旧部怕没有去处，旁人暂敛锋芒。只有与本轮相关时带出，不把每场都写成查案，更不能凭先前口角、传闻或后台数据就认定主控是凶手。';
+function courtAftermathBrief(s=state,scope=null){
+  const m=courtAftermathActive(s);if(!m)return courtCasePublicBrief(s)+courtPublicEcho(s,scope);
+  return courtPublicEcho(s,scope)+'\n【六宫猝逝余波】'+m.names.join('、')+'猝然身故，宫中正在料理后事，太医奉命复核。此事已公开，死因没有定论。按亲疏和立场来写：旧交可以哀伤，旧部怕没有去处，旁人暂敛锋芒。只有与本轮相关时带出，不把每场都写成查案，更不能凭先前口角、传闻或后台数据就认定主控是凶手。';
 }
 function recordCourtDeath(id,story){
   if(courtCurrents().some(c=>c.inquest&&(c.deceased||c.victim)===id))return;
