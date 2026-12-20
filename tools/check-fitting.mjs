@@ -187,7 +187,7 @@ async function checkWindow(page){
   const before=await pixels();
   const allStyles=async part=>{
     const rows=await page.locator('#fitItems [data-id]').evaluateAll(items=>items.map(it=>it.dataset.id));
-    assert.deepEqual(rows,await page.evaluate(key=>Object.keys(Dressing.heads[key]),part));
+    assert.deepEqual(rows,await page.evaluate(key=>Object.keys(FitPortraits.names(key)),part));
     assert.equal(rows.length,21);
     assert.equal(await page.locator('#fitAsk').count(),0);
     assert.equal(await stageHeight(),height);
@@ -395,7 +395,7 @@ async function checkCatalog(page){
   });
   for(const part of ['hair','makeup']){
     await page.click('[data-fit-head="'+part+'"]');
-    const ids=await page.evaluate(key=>Object.keys(Dressing.heads[key]),part);
+    const ids=await page.evaluate(key=>Object.keys(FitPortraits.names(key)),part);
     for(const id of ids){
       const button=page.locator('#fitItems [data-id="'+id+'"]');
       await button.click();
@@ -528,7 +528,7 @@ async function checkLayers(){
   const styles={...collection},colors={...collection};
   for(const id of ids)if(FitPortraits.hairSource(id)!==id)styles[id]=await load('portraits/'+FitPortraits.hairSource(id));
   let head;
-  const crowns=new Map();
+  const crowns=new Map(),temples=new Map();
   for(const [makeup,color] of Object.entries(colors)){
     let eyes,forehead,cheeks;
     for(const [style,hair] of Object.entries(styles)){
@@ -543,6 +543,13 @@ async function checkLayers(){
       forehead??=flower;cheeks??=details;
       if(!flower.every((v,i)=>v===forehead[i])||!details.every((v,i)=>v===cheeks[i]))
         throw Error(style+' 改动了 '+makeup+' 的眉心、眼尾或面饰');
+      // 额角在眉弓之上，内侧让开花钿。换妆不能带进原稿的碎发。
+      for(const x of [483,546]){
+        const key=style+x,edge=pixels(x,151,7,14);
+        if(!temples.has(key))temples.set(key,edge);
+        const source=temples.get(key);
+        if(!edge.every((v,i)=>v===source[i]))throw Error(makeup+' 改动了 '+style+' 的额角');
+      }
       const crown=pixels(434,71,168,58);
       if(!crowns.has(style))crowns.set(style,crown);
       const prior=crowns.get(style);

@@ -68,6 +68,16 @@ const FitPortraits=(()=>{
             p[i+3]*=1-smooth((y-277)/11);
           }
         }
+        // 只校正主控脸部的暖色皮肤，沿下颌收窄。避开发丝、深色五官和高饱和妆饰。
+        if(y>135&&y<278&&d<54){
+          const edge=Math.min(54,54-.58*Math.max(0,y-228));
+          const warm=smooth((p[i]-151)/64)*smooth((p[i+2]-90)/62)
+            *smooth((p[i+1]-p[i+2]-3)/15)*(1-smooth((p[i]-p[i+1]-49)/28));
+          const amount=warm*smooth((edge-d)/5)*smooth((y-135)/11);
+          p[i]-=2*amount;
+          p[i+1]+=3*amount;
+          p[i+2]+=11*amount;
+        }
         if(y>112&&d<=(y<230?51:Math.max(31,Math.min(45-(y-230)*.38,39-(y-245)*.65))))continue;
         // 白玉横簪、莲瓣和耳坠的反光接近绢色。只保护饰物内部，双环和流苏之间仍留空。
         if(id==='qinghe'&&(
@@ -109,7 +119,7 @@ const FitPortraits=(()=>{
     if(mask)return mask;
     mask=sheet();
     const g=mask.getContext('2d');
-    const path=[[142,18],[152,36],[168,46],[184,50],[214,50],[234,44],[250,37],[266,22]];
+    const path=[[142,14],[156,19],[163,23],[174,40],[178,48],[189,50],[214,50],[234,44],[250,37],[266,22]];
     const raw=g.createImageData(mask.width,mask.height);
     for(let row=142*density,j=1;row<266*density;row++){
       const y=row/density;
@@ -142,9 +152,9 @@ const FitPortraits=(()=>{
         const shade=Math.exp(-distance/17-x*x/490);
         const side=smooth((d-25)/10)*(1-smooth((y-278)/21));
         const light=smooth((y-276)/33);
-        p[i]=230+6*light-33*shade-26*side;
-        p[i+1]=191+10*light-47*shade-29*side;
-        p[i+2]=170+10*light-54*shade-25*side;
+        p[i]=228+6*light-33*shade-26*side;
+        p[i+1]=194+10*light-47*shade-29*side;
+        p[i+2]=181+10*light-54*shade-25*side;
         let opacity=smooth(distance/Math.min(8,277-jaw));
         // 自带颈部的衣片从领缘向内渐隐，留出原本的绣边。
         if(join)opacity*=1-smooth((y-join+2)/(21-17*smooth(d/33)));
@@ -179,9 +189,51 @@ const FitPortraits=(()=>{
     paper.set(layer,c);
     return c;
   }
+  // 原画不是独立妆片。额边直接沿用所选发式，眉梢处另分出跨过眉毛的细发。
+  // 在同一行两旁找亮度参照，只取两侧都更亮、上下延续的窄暗线，排除横向眉线。
+  const wisps=new WeakMap();
+  const stripX=77*density,stripY=146*density,stripW=106*density,stripH=69*density;
+  function strands(layer){
+    if(wisps.has(layer))return wisps.get(layer);
+    const pixels=layer.getContext('2d').getImageData(stripX,stripY,stripW,stripH).data;
+    const dark=new Uint8ClampedArray(stripW*stripH),lines=new Uint8ClampedArray(dark.length);
+    for(let j=0;j<dark.length;j++){
+      const d=Math.abs(j%stripW/density-53),y=Math.floor(j/stripW)/density+146;
+      if(d<18||d>49||(y>=189&&d<40))continue;
+      const i=j*4+1;
+      const l=Math.max(pixels[i-8],pixels[i-12],pixels[i-16],pixels[i-24],pixels[i-32]);
+      const r=Math.max(pixels[i+8],pixels[i+12],pixels[i+16],pixels[i+24],pixels[i+32]);
+      // 发际外侧底色较深，眉弓以上从额心向两侧延展，抹去成束的短发根。
+      const inner=i+(j%stripW<stripW/2?40:-40);
+      const base=Math.min(l,r);
+      const fill=Math.max(base,pixels[inner],pixels[inner+(inner>i?12:-12)]);
+      dark[j]=base+(fill-base)*smooth((177-y)/3)-pixels[i];
+    }
+    const nearby=j=>Math.max(dark[j-1],dark[j],dark[j+1]);
+    for(let j=2*stripW;j<dark.length-2*stripW;j++){
+      const vertical=Math.min(dark[j],nearby(j-2*stripW),nearby(j+2*stripW));
+      lines[j]=j<30*density*stripW?dark[j]:.75*dark[j]+.25*vertical;
+    }
+    wisps.set(layer,lines);
+    return lines;
+  }
+  function matchHairline(g,hair,makeup){
+    const old=strands(makeup),current=strands(hair);
+    const region=g.getImageData(stripX,stripY,stripW,stripH);
+    for(let j=0;j<old.length;j++){
+      const d=Math.abs(j%stripW/density-53);
+      const y=146+Math.floor(j/stripW)/density;
+      // 眼尾、面饰和眉心不能随换发变化。
+      const edge=y>=189?smooth((d-43)/3):Math.max(smooth((d-29)/3),smooth((174-y)/4));
+      const change=old[j]-current[j]*edge;
+      if(change)for(let k=0;k<3;k++)region.data[j*4+k]+=change;
+    }
+    g.putImageData(region,stripX,stripY);
+  }
   function compose(hair,makeup){
     const c=sheet(),g=c.getContext('2d');
     g.drawImage(makeup,0,0);
+    matchHairline(g,hair,makeup);
     g.globalCompositeOperation='destination-in';
     g.drawImage(faceMask(),0,0);
     g.globalCompositeOperation='destination-over';
