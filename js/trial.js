@@ -17,10 +17,10 @@ const Trial=(()=>{
   function usesInk(s,lane){if(!scope)return false;const id=profile(s,lane);return id==='@ink'||!!aliases[id]||(!id&&active())}
   function choose(value){if(enabled(value)){draftType=value;write(typeKey,draftType)}paint()}
   function statusText(){
-    if(!snapshot)return '正在读取内测名额…';
+    if(!snapshot)return '正在读取内测笔墨…';
     if(snapshot.available!==true)return '内测笔墨暂不可用，自配接口不受影响。';
     if(!snapshot.active)return snapshot.eligible?'尚未领取内测名额。':'内测名额暂不可领。';
-    return Number.isSafeInteger(snapshot.testRemaining)?'本轮剩余 '+snapshot.testRemaining+' 次生成':'暂时读不到内测次数。';
+    return Number.isSafeInteger(snapshot.ink)?'剩余笔墨：'+snapshot.ink+' / '+snapshot.inkLimit:'暂时读不到内测笔墨。';
   }
   const canToggle=()=>active()||(snapshot?.available&&(snapshot.active||snapshot.eligible));
   const toggleText=()=>active()?'关闭优先使用':snapshot?.active?'优先使用笔墨':'领取并使用笔墨';
@@ -66,7 +66,7 @@ const Trial=(()=>{
   }
   function priorityPane(){return '<p class="sheet-note">默认用哪种墨、是否优先用墨，可以在「笔墨」页调整。</p>';}
   function pane(){
-    if(!snapshot)void refresh();
+    if(!snapshot||(snapshot.nextRefillAt&&Date.now()>=snapshot.nextRefillAt))void refresh();
     const rows=Object.keys(models).map(x=>{
       const detail=x==='hui'?'默认选项，沿用原来的剧情体验。':'文风凝练、消耗相对较少、响应稍慢。';
       return '<label style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)">'+
@@ -75,9 +75,9 @@ const Trial=(()=>{
     }).join('');
     return '<div class="sec"><div class="sec-cap">笔墨</div>'+
       '<div class="sheet-note" id="trialQuotaText" aria-live="polite">'+statusText()+'</div>'+rows+
-      '<p class="sheet-note">可以在 API 界面调整不同类型笔墨的分工</p>'+
-      '<p class="sheet-note">这里按内测生成次数计算，不扣公开试玩的笔墨。</p>'+
-      '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新次数</button>'+
+      '<p class="sheet-note">可以在 API 界面调整不同类型笔墨的分工。已指定的用途以 API 分工为准；选「笔墨（跟随笔墨页）」才用这里的默认。</p>'+
+      '<p class="sheet-note">内测笔墨每天按北京时间补至 1000，与公开试玩分开记账。</p>'+
+      '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       '<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button></div></div>';
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);

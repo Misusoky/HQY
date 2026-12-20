@@ -13,17 +13,17 @@ function fixture(){
  const env={DEEPSEEK_API_KEY:'hui-secret',DDTOKENS_API_KEY:'song-secret',TRIAL_DB:{prepare(s){
    return {bind(...a){return {first:async()=>db.prepare(s).get(...a),run:async()=>db.prepare(s).run(...a)}}};
  }}};
- const calls=[];
+ const calls=[];let now=Date.parse('2026-12-20T15:50:00Z');
  const send=(action,{base=origin,cookie,body,from=origin,behavior}={})=>handleTrial({
    env,request:new Request(base+'/api/trial/'+action,body===undefined?{headers:cookie?{cookie}:{}}:
      {method:'POST',headers:{origin:from,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)})
  },async(url,opts)=>{
    const b=JSON.parse(opts.body);
    calls.push({url,b,key:opts.headers.Authorization,redirect:opts.redirect});
-   return behavior?behavior(b):Response.json({id:'synthetic123',choices:[{message:{content:'好'}}],usage:{prompt_tokens:300,completion_tokens:40,output_tokens:0,billing_usage:{claude_usage:{input_tokens:200,output_tokens:40,cache_read_input_tokens:100,cache_creation_input_tokens:0}}}});
- });
+   return behavior?behavior(b):Response.json({id:'synthetic123',choices:[{message:{content:'好'}}],usage:{prompt_tokens:300,prompt_cache_hit_tokens:100,completion_tokens:40,output_tokens:0,billing_usage:{claude_usage:{input_tokens:200,output_tokens:40,cache_read_input_tokens:100,cache_creation_input_tokens:0}}}});
+ },()=>now);
  const claim=async()=>{const r=await send('start',{body:{}});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
- return {db,env,calls,send,claim};
+ return {db,env,calls,send,claim,advance:ms=>{now+=ms}};
 }
 test('only exact dev host; cross-origin and unadmitted calls never reach providers',async()=>{
  const f=fixture();
@@ -57,7 +57,7 @@ test('default and Songyan select only fixed upstream; Haiku strips random settin
  const row=f.db.prepare("SELECT * FROM dev_ink_calls WHERE ink_type='songyan'").get();
  assert.equal(row.input_tokens,200);assert.equal(row.output_tokens,40);assert.equal(row.cache_read,100);assert.equal(row.outcome,'generated');
  const state=await (await f.send('status',{cookie})).json();
- assert.equal(state.testRemaining,18);assert.equal(state.ink,null);
+ assert.equal(state.remaining,999276);assert.equal(state.ink,999);assert.equal(state.inkLimit,1000);
 });
 test('explicit nonadmission may try 4.5 once; timeout, 400 parameter errors and work already metered never retry',async()=>{
  const f=fixture(),cookie=await f.claim(),body={...data,inkType:'songyan'};
@@ -71,23 +71,38 @@ test('explicit nonadmission may try 4.5 once; timeout, 400 parameter errors and 
  }
  assert.equal(f.db.prepare('select count(*) n from dev_ink_calls').get().n,4);
 });
-test('four independent seats, 20 attempts per seat, shared test hard cap is atomic',async()=>{
+test('keeps seats but no request-count cap; both flavors share balance and replenish at midnight in Beijing',async()=>{
  const f=fixture();
  const issued=await Promise.all(Array.from({length:8},()=>f.send('start',{body:{}})));
  const seats=issued.filter(x=>x.ok).map(x=>x.headers.get('set-cookie').split(';')[0]);
  assert.equal(seats.length,4);
- const waves=await Promise.all(Array.from({length:23},()=>f.send('chat',{cookie:seats[0],body:data})));
- assert.equal(waves.filter(x=>x.ok).length,20);
- const rest=await Promise.all(seats.slice(1).flatMap(cookie=>Array.from({length:20},()=>f.send('chat',{cookie,body:data}))));
- assert.equal(rest.filter(x=>x.ok).length,40);
- assert.equal(f.calls.length,60);
+ const start=await (await f.send('status',{cookie:seats[0]})).json();
+ assert.equal(start.ink,1000);assert.equal(start.devMetered,true);
+ for(let i=0;i<25;i++)assert.equal((await f.send('chat',{cookie:seats[0],body:{...data,inkType:i%2?'hui':'songyan'}})).status,200);
+ const after=await (await f.send('status',{cookie:seats[0]})).json();assert.ok(after.ink<1000);assert.equal(f.calls.length,25);
+ assert.equal((await (await f.send('status',{cookie:seats[1]})).json()).ink,1000);
+ f.advance(11*60_000);
+ assert.equal((await (await f.send('status',{cookie:seats[0]})).json()).ink,1000);
+});
+test('atomic reserve won’t send a second expensive uncertain request or spend beyond the shared budget',async()=>{
+ const f=fixture(),cookie=await f.claim();
+ const pass=f.db.prepare('select id from dev_ink_passes').get().id;
+ const tx=Date.parse('2026-12-20T15:50:00Z');
+ const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge) values(?,?,?,?,?)");
+ seed.run('expensive',pass,'hui',tx,965000);
+ const body={inkType:'hui',messages:[{role:'user',content:'several words'}],max_tokens:1000};
+ const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
+ assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,1);
+ seed.run('shared',pass,'hui',tx-86400000,5100000);
+ assert.equal((await f.send('chat',{cookie,body})).status,429);
+ assert.equal(f.calls.length,1);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
  const values=new Map(),els=[];const ctx=vm.createContext({
   location:{hostname:'dev.hongqiangyin-preview.pages.dev',href:origin+'/'},
   document:{addEventListener(){},getElementById(){},querySelectorAll:()=>els},
   localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},
-  configuredApi:(s,lane)=>({profileId:s[lane]||''}), URL,AbortController,setTimeout,clearTimeout,navigator:{},fetch:async()=>Response.json({available:true,active:true,eligible:false,enabledInkTypes:['hui','songyan'],testRemaining:18}),
+  configuredApi:(s,lane)=>({profileId:s[lane]||''}), URL,AbortController,setTimeout,clearTimeout,navigator:{},fetch:async()=>Response.json({available:true,active:true,eligible:false,enabledInkTypes:['hui','songyan'],ink:973,inkLimit:1000}),
  });
  vm.runInContext(fs.readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
  await vm.runInContext('Trial.refresh()',ctx);
@@ -98,6 +113,6 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  values.set('hqy_dev_ink_on','1');
  assert.equal(vm.runInContext("Trial.usesInk({story:'personal-profile'},'story')",ctx),false);
  assert.equal(vm.runInContext("Trial.usesInk({other:'@ink-songyan'},'other')",ctx),true);
- assert.match(vm.runInContext('Trial.pane()',ctx),/可以在 API 界面调整不同类型笔墨的分工/);
- assert.match(vm.runInContext('Trial.pane()',ctx),/本轮剩余 18 次生成/);
+ assert.match(vm.runInContext('Trial.pane()',ctx),/已指定的用途以 API 分工为准/);
+ assert.match(vm.runInContext('Trial.pane()',ctx),/剩余笔墨：973 \/ 1000/);
 });

@@ -1,16 +1,37 @@
-/* Isolated dev playtest: bounded generation attempts, not public ink or a currency ledger. */
+/* Isolated dev ink ledger, never shared with the public trial or provider billing. */
 const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
-const SLOTS=4, PER_PASS=20, TOTAL=60, TTL=3*86400_000, MAX_BODY=140_000;
+const SLOTS=4, DAILY=1_000_000, TOTAL=6_000_000, DAY=86400_000, TTL=3*DAY, MAX_BODY=140_000;
+const BEIJING=8*3_600_000, HEADROOM=8192;
+const PRICE_CALENDAR_END=Date.parse('2027-01-31T00:00:00+08:00');
+const CN_NEW_YEAR=new Set(['2027-01-01','2027-01-02','2027-01-03']);
+const dayStart=now=>Math.floor((now+BEIJING)/DAY)*DAY-BEIJING;
+const inkOf=n=>Math.max(0,Math.floor(n/1000));
+function isOffPeak(now){
+  if(now>=PRICE_CALENDAR_END)return false;
+  const bj=new Date(now+BEIJING),day=bj.getUTCDay(),hour=bj.getUTCHours();
+  return day===0||day===6||CN_NEW_YEAR.has(bj.toISOString().slice(0,10))||!((hour>=9&&hour<12)||(hour>=14&&hour<18));
+}
+function meteredCost(u,when,ink){
+  const c=u?.billing_usage?.claude_usage;
+  const total=c?(c.input_tokens??NaN)+(c.cache_creation_input_tokens??0)+(c.cache_read_input_tokens??0):u?.prompt_tokens;
+  const cached=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??(ink==='songyan'?0:null);
+  const output=c?c.output_tokens:u?.completion_tokens;
+  if([total,cached,output].some(v=>!Number.isSafeInteger(v)||v<0)||cached>total)return null;
+  const miss=u?.prompt_cache_miss_tokens;
+  if(ink==='hui'&&miss!=null&&(!Number.isSafeInteger(miss)||miss!==total-cached))return null;
+  const nano=((total-cached)*2000+cached*40+output*8000)/(isOffPeak(when)?2:1);
+  return Number.isSafeInteger(nano)?Math.ceil(nano/1000):null;
+}
 const URLS={hui:'https://api.deepseek.com/v1/chat/completions',songyan:'https://ddtnew.com/v1/chat/completions'};
 const MODELS={hui:'deepseek-flash',songyan:'claude-haiku-5-5'};
 const enc=new TextEncoder();
 const json=(x,status=200,headers={})=>Response.json(x,{status,headers:{'cache-control':'no-store',...headers}});
 const err=(message,status,code)=>json({message,...(code?{code}:{})},status);
-const noInk=()=>err('内测试用次数已用完，或尚未领取。原档还在，可继续使用自己的 API。',429,'ink_unavailable');
+const noInk=()=>err('内测笔墨不足，或尚未领取。原档还在，可继续使用自己的 API。',429,'ink_unavailable');
 const key=v=>typeof v==='string'&&/^[!-~]+$/.test(v.trim())?v.trim():'';
 const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
-const totalSql='(SELECT COUNT(*) FROM dev_ink_calls)';
-const passSql='(SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=?)';
+const totalSql='COALESCE((SELECT SUM(charge) FROM dev_ink_calls),0)';
+const passSql='COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=?),0)';
 const idSafe=x=>typeof x==='string'&&/^[a-zA-Z0-9_.-]{1,110}$/.test(x)?x:null;
 function usageOf(u){
   const c=u?.billing_usage?.claude_usage;
@@ -21,7 +42,7 @@ async function read(request){
   const reader=request.body?.getReader();
   if(!reader)return null;
   const dec=new TextDecoder('utf-8',{fatal:true});let n=0,s='';
-  try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return null} s+=dec.decode(p.value,{stream:true});}return JSON.parse(s+dec.decode())}catch{return null}
+  try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return null} s+=dec.decode(p.value,{stream:true});}return {size:n,body:JSON.parse(s+dec.decode())}}catch{return null}
 }
 async function digest(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
 async function invoke(upstream,{ink,model,key,body,ms=38_000}){
@@ -43,16 +64,17 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
   const keys={hui:key(env.DEEPSEEK_API_KEY),songyan:key(env.DDTOKENS_API_KEY)};
   const enabledInkTypes=Object.keys(keys).filter(x=>keys[x]);
   if(!enabledInkTypes.length)return json({available:false},503);
-  const action=url.pathname.split('/').at(-1),now=clock();
+  const action=url.pathname.split('/').at(-1),now=clock(),today=dayStart(now);
   const token=request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_dev_ink=([a-f0-9]{64})(?:;|$)/)?.[1];
   const id=token?await digest(token):null;
   try{
     if(action==='status'&&request.method==='GET'){
-      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?) AS seats`).bind(id,now,id,now).first();
+      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?) AS seats`).bind(id,now,id,today,now).first();
       if(!row||!Number.isSafeInteger(row.total))return json({available:false},503);
       const pool=Math.max(0,TOTAL-row.total);
-      return json({available:true,enabledInkTypes,devTest:true,active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
-        testRemaining:row.active?Math.max(0,Math.min(PER_PASS-row.used,pool)):null,testLimit:PER_PASS,poolExhausted:pool===0,ink:null,inkLimit:null});
+      const remaining=row.active?Math.max(0,Math.min(DAILY-row.used,pool)):null;
+      return json({available:true,enabledInkTypes,devMetered:true,active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
+        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:inkOf(DAILY),poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
     }
     if(request.method!=='POST'||request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return err('请求无效',403);
     if(action==='start'){
@@ -65,17 +87,19 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     }
     if(action!=='chat')return err('没有这个试玩入口',404);
     if(!id)return noInk();
-    const b=await read(request);
-    if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未消耗内测次数。',400);
+    const requestBody=await read(request),b=requestBody?.body;
+    if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未扣内测笔墨。',400);
     const ink=b.inkType??'hui';
     if(!enabledInkTypes.includes(ink))return err('所选笔墨暂未开放，请在设置换一种。',400);
     const messages=b.messages.map(({role,content})=>({role,content}));
-    if(ink==='songyan'&&messages.at(-1).role!=='user')return err('松烟墨这次无法接话，未消耗内测次数。',400);
-    const callId=crypto.randomUUID();
-    const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at)
-       SELECT ?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}<? AND ${totalSql}<? RETURNING id`).bind(callId,id,ink,now,id,now,id,PER_PASS,TOTAL).first();
-    if(!row)return noInk();
+    if(ink==='songyan'&&messages.at(-1).role!=='user')return err('松烟墨这次无法接话，未扣内测笔墨。',400);
     const max_tokens=Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
+    const reserve=(requestBody.size+HEADROOM)*2+max_tokens*8;
+    const callId=crypto.randomUUID();
+    const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
+       SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}+?<=? AND ${totalSql}+?<=? RETURNING id`)
+      .bind(callId,id,ink,now,reserve,id,now,id,today,reserve,DAILY,reserve,TOTAL).first();
+    if(!row)return noInk();
     const core={messages,max_tokens,stream:false};
     if(ink==='hui'){core.temperature=.75;core.thinking={type:'disabled'};if(b.response_format?.type==='json_object')core.response_format={type:'json_object'}}
     let model=MODELS[ink], res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
@@ -84,7 +108,10 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
     }
     const u=usageOf(res.data?.usage);
-    try{await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=? WHERE id=?').bind(res.outcome,model,res.providerId??null,u.input,u.output,u.read,u.write,callId).run()}catch{/* The admitted attempt remains held if usage cannot be written. */}
+    // Internal games use the same usage scale for both models; future retail discounts and actual DDTokens charges are separate.
+    const amount=meteredCost(res.data?.usage,now,ink);
+    const charge=amount!==null?Math.min(reserve,amount):res.outcome==='not_admitted'?0:reserve;
+    try{await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?').bind(res.outcome,model,res.providerId??null,u.input,u.output,u.read,u.write,charge,callId).run()}catch{/* An unverified outcome keeps the reservation. */}
     if(res.outcome!=='generated')return err('所选笔墨暂未回应。可手动换另一种墨继续。',502);
     return json({choices:res.data.choices,usage:res.data.usage,model});
   }catch{return err('内测笔墨暂时不可用，原档不受影响。',503)}
