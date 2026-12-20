@@ -1,1 +1,8 @@
-{"version":1,"include":["/api/trial/*"],"exclude":[]}
+{
+  "version": 1,
+  "include": [
+    "/api/trial/*",
+    "/api/haiku-dialogue-check"
+  ],
+  "exclude": []
+}
