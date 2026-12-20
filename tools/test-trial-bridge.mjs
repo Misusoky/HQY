@@ -58,7 +58,7 @@ test('one-use code is verifier-bound; formal and trial share spent ink and surve
  const formal=(action,body)=>f.send(action,{origin:FORMAL,headers,body});
  const trial=(action,body)=>f.send(action,{headers:{cookie},body});
  const winners=await Promise.all([formal('notice',{}),trial('notice',{})]);
- assert.deepEqual((await Promise.all(winners.map(r=>r.json()))).map(r=>r.show).sort(),[false,true]);
+ assert.deepEqual((await Promise.all(winners.map(r=>r.json()))).map(r=>r.show),[false,true]);
  const survey={stars:5,turn:4,improve:'无',wish:''};
  assert.equal((await (await formal('survey',survey)).json()).reward,1000);
  assert.equal((await (await trial('survey',survey)).json()).reward,0);

@@ -254,7 +254,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       return inkUnavailable('本轮问卷奖励已结束。');
     }
     if(action==='notice'){
-      if(!metered||!id)return json({show:false});
+      if(!metered||!id||linkedFormalPass)return json({show:false});
       if(rollout.enabled!==1)return json({show:false,pending:true});
       const won=await db.prepare(`INSERT INTO trial_ink_notice_seen(pass_id,opened_at)
         SELECT id,? FROM trial_passes WHERE id=? AND expires_at>?

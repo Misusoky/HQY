@@ -268,17 +268,17 @@ test('笔墨可只分给一路；另一条明确分配的接口不会被全局�
  await play('story');await play('other');
  assert.deepEqual(calls.splice(0),[
   ['story.example','Bearer story-fixture','custom-story'],
-  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']
+  ['hongqiangyin-preview.pages.dev',undefined,'徽墨']
  ]);
  settings.storyApiProfile='@ink';settings.otherApiProfile='aux-saved';
  prefs.set('hqy_ink_priority','0');await play('story');await play('other');
  assert.deepEqual(calls.splice(0),[
-  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash'],
+  ['hongqiangyin-preview.pages.dev',undefined,'徽墨'],
   ['aux.example','Bearer aux-fixture','custom-aux']
  ]);
  settings.otherApiProfile='';
  await play('other');
- assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']);
+ assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'徽墨']);
 });
 
 test('cached input settles at its peak discount, while caps and old spending stay unchanged',async()=>{
