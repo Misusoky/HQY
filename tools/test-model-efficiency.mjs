@@ -286,3 +286,47 @@ test('妙言生成中手写接话会立即停掉旧请求，手写内容保留�
   assert.equal(run('editor.value'),'这茶香得很。');
   assert.equal(calls.length,2);
 });
+
+test('梁贤妃普通接话保留同场人物、相关暗流与旧约，不带无关人物账和未揭晓内情',t=>{
+  const {run}=fixture();
+  run(`Object.assign(state.npcs,{
+    梁贤妃:{name:'梁贤妃',realName:'梁清和',rank:'贤妃',known:true,profile:{traits:['谨慎']},lifeArc:{ties:{周才人:-12}},memories:[{text:'你曾借她一册琴谱'}]},
+    周才人:{name:'周才人',realName:'周惜玉',rank:'才人',known:true},
+    陆美人:{name:'陆美人',rank:'美人',known:true}
+  });
+  sceneCtx={who:'梁贤妃',lines:[],cast:['梁贤妃'],brief:{kind:'social'}};
+  history=[{turn:76,log:'陆美人昨夜抄了书'}, {turn:77,log:'梁清和亲自归还琴谱'}];
+  state.pending=[{text:'陆美人来取绣样'},{text:'梁清和约你明日试琴'},{text:'无经手人：备好茶'}];
+  state.recentConfirmedFacts=['陆美人换了一支簪','梁清和把琴谱交给周才人'];
+  state.npcLife={currents:[
+    {actor:'周才人',victim:'梁贤妃',trail:[
+      {turn:78,date:'上旬',heard:79,notice:'周才人把试琴的名单退了回来，两宫起了争执。',fact:'未公开的底细'},
+      {turn:79,notice:'未展示的公报'},
+      {turn:79,tip:{heard:79,who:'冯嫔',line:'不能给外人的私话'}}
+    ]},
+    {actor:'陆美人',victim:'冯嫔',trail:[{turn:79,heard:79,notice:'陆美人托冯嫔修书。'}]}
+  ]};
+  const saved=JSON.stringify({state,history,sceneCtx});`);
+  const scoped=run("buildSceneSystem('梁贤妃',false,'娘娘今日可想听琴？')");
+  assert.match(scoped,/两宫起了争执/);
+  assert.match(scoped,/她与周才人目前有芥蒂/);
+  run(`state.pending.push(...Array.from({length:6},(_,i)=>({text:'陆美人的第'+i+'桩私事：'+'琐事细节'.repeat(25)}))); `);
+  const before=run("buildSceneSystem('梁贤妃')");
+  const after=run("buildSceneSystem('梁贤妃',false,'娘娘今日可想听琴？')");
+  t.diagnostic('同一合成长档，模型系统提示 '+before.length+' → '+after.length+' 字符');
+  assert.ok(after.length<before.length);
+  run('state.pending.splice(-6);');
+  assert.match(scoped,/你曾借她一册琴谱|你曾借她一册琴譜/);
+  assert.match(scoped,/梁清和约你明日试琴/);
+  assert.match(scoped,/无经手人：备好茶/);
+  assert.match(scoped,/梁清和亲自归还琴谱/);
+  assert.doesNotMatch(scoped,/陆美人|未公开的底细|未展示的公报|不能给外人的私话/);
+  assert.match(run("buildSceneSystem('梁贤妃',false,'陆美人那边呢？')"),/陆美人来取绣样/);
+  assert.match(run("buildSceneSystem('梁贤妃',true,'拿出礼物')"),/陆美人来取绣样/);
+  for(const key of ['destiny','investigation','plotId','lifeMeeting','courtMove','banquet']){
+    const unscoped=run(`sceneCtx[${JSON.stringify(key)}]=true;{
+      const result=buildSceneSystem('梁贤妃',false,'今日可想听琴？');delete sceneCtx[${JSON.stringify(key)}];result;}`);
+    assert.match(unscoped,/陆美人来取绣样/);
+  }
+  assert.equal(run('saved===JSON.stringify({state,history,sceneCtx})'),true);
+});
