@@ -3566,14 +3566,15 @@ const UI={
         <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${active?'disabled':''}>${active?'使用中':'使用'}</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
       </div>`;}).join(''):'';
     const options=lane=>{
-      const selected=selectedApiProfile(s,lane);
       const hasInk=typeof Trial!=='undefined'&&Trial.scope;
+      const saved=selectedApiProfile(s,lane);
+      const selected=hasInk&&['@ink-hui','@ink-songyan'].includes(saved)?'@ink':saved;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨（跟随笔墨页）'],['@ink-hui','徽墨','hui'],['@ink-songyan','松烟墨','songyan']]:[]),
+        ...(hasInk?[['@ink','笔墨（松烟墨）','songyan']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
       if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
-      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+(Trial.enabled(ink)?'':' disabled'):''}>${esc(label)}</option>`).join('');
+      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+((Trial.enabled(ink)||Trial.enabled('hui'))?'':' disabled'):''}>${esc(label)}</option>`).join('');
     };
     return `<div class="api-config">
       <div class="api-fields" oninput="Game.clearApiTest()">

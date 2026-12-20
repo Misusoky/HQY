@@ -89,8 +89,8 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     if(!id)return noInk();
     const requestBody=await read(request),b=requestBody?.body;
     if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未扣内测笔墨。',400);
-    const ink=b.inkType??'hui';
-    if(!enabledInkTypes.includes(ink))return err('所选笔墨暂未开放，请在设置换一种。',400);
+    if(b.inkType!=null&&!['hui','songyan'].includes(b.inkType))return err('内测笔墨类型无效。',400);
+    const ink=keys.songyan?'songyan':'hui'; // 兼容旧页面请求，内置优先松烟墨
     const messages=b.messages.map(({role,content})=>({role,content}));
     if(ink==='songyan'&&messages.at(-1).role!=='user')return err('松烟墨这次无法接话，未扣内测笔墨。',400);
     const max_tokens=Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
@@ -101,18 +101,22 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       .bind(callId,id,ink,now,reserve,id,now,id,today,reserve,DAILY,reserve,TOTAL).first();
     if(!row)return noInk();
     const core={messages,max_tokens,stream:false};
-    if(ink==='hui'){core.temperature=.75;core.thinking={type:'disabled'};if(b.response_format?.type==='json_object')core.response_format={type:'json_object'}}
-    let model=MODELS[ink], res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
+    const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};
+    let routedInk=ink,model=MODELS[ink],res=await invoke(upstream,{ink,model,key:keys[ink],body:ink==='hui'?deepSeekBody:core});
     if(ink==='songyan'&&res.outcome==='not_admitted'){
       model='claude-haiku-4-5';
       res=await invoke(upstream,{ink,model,key:keys[ink],body:core});
     }
+    if(ink==='songyan'&&res.outcome==='not_admitted'&&keys.hui){
+      routedInk='hui';model=MODELS.hui;
+      res=await invoke(upstream,{ink:routedInk,model,key:keys.hui,body:deepSeekBody});
+    }
     const u=usageOf(res.data?.usage);
     // Internal games use the same usage scale for both models; future retail discounts and actual DDTokens charges are separate.
-    const amount=meteredCost(res.data?.usage,now,ink);
+    const amount=meteredCost(res.data?.usage,now,routedInk);
     const charge=amount!==null?Math.min(reserve,amount):res.outcome==='not_admitted'?0:reserve;
     try{await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?').bind(res.outcome,model,res.providerId??null,u.input,u.output,u.read,u.write,charge,callId).run()}catch{/* An unverified outcome keeps the reservation. */}
-    if(res.outcome!=='generated')return err('所选笔墨暂未回应。可手动换另一种墨继续。',502);
+    if(res.outcome!=='generated')return err('笔墨暂未回应。可以稍后重试，或在 API 设置使用自己的接口。',502);
     return json({choices:res.data.choices,usage:res.data.usage,model});
   }catch{return err('内测笔墨暂时不可用，原档不受影响。',503)}
 }

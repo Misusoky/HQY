@@ -37,7 +37,8 @@ test('status advertises only configured ink; unknown flavor and wrong Haiku endi
  assert.deepEqual((await (await f.send('status',{cookie})).json()).enabledInkTypes,['hui','songyan']);
  delete f.env.DDTOKENS_API_KEY;
  assert.deepEqual((await (await f.send('status',{cookie})).json()).enabledInkTypes,['hui']);
- assert.equal((await f.send('chat',{cookie,body:{...data,inkType:'songyan'}})).status,400);
+ assert.equal((await f.send('chat',{cookie,body:{...data,inkType:'songyan'}})).status,200);
+ assert.equal(f.calls.pop().b.model,'deepseek-flash');
  f.env.DDTOKENS_API_KEY='song-secret';
  for(const body of [{...data,inkType:'https://other.invalid'},{...data,inkType:'songyan',messages:[{role:'assistant',content:'x'}]}])
    assert.equal((await f.send('chat',{cookie,body})).status,400);
@@ -51,7 +52,7 @@ test('default and Songyan select only fixed upstream; Haiku strips random settin
   assert.equal(r.status,200);assert.doesNotMatch(await r.text(),/secret/);
  }
  assert.deepEqual(f.calls.map(c=>[c.url,c.b.model,c.key,c.redirect]),[
- ['https://api.deepseek.com/v1/chat/completions','deepseek-flash','Bearer hui-secret','manual'],
+ ['https://ddtnew.com/v1/chat/completions','claude-haiku-5-5','Bearer song-secret','manual'],
  ['https://ddtnew.com/v1/chat/completions','claude-haiku-5-5','Bearer song-secret','manual']]);
  const req=f.calls[1].b;assert.equal(req.temperature,undefined);assert.equal(req.tools,undefined);assert.equal(req.max_tokens,2300);
  const row=f.db.prepare("SELECT * FROM dev_ink_calls WHERE ink_type='songyan'").get();
@@ -71,7 +72,16 @@ test('explicit nonadmission may try 4.5 once; timeout, 400 parameter errors and 
  }
  assert.equal(f.db.prepare('select count(*) n from dev_ink_calls').get().n,4);
 });
-test('keeps seats but no request-count cap; both flavors share balance and replenish at midnight in Beijing',async()=>{
+test('DeepSeek backs up two explicitly unavailable Haiku routes, with one ledger row',async()=>{
+ const f=fixture(),cookie=await f.claim();
+ const behavior=b=>b.model.startsWith('claude')?Response.json({error:{code:'no_available_channel'}},{status:503}):Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:300,prompt_cache_hit_tokens:100,prompt_cache_miss_tokens:200,completion_tokens:40}});
+ const res=await f.send('chat',{cookie,body:{...data,inkType:'hui',response_format:{type:'json_object'}},behavior});
+ assert.equal(res.status,200);assert.equal((await res.json()).model,'deepseek-flash');
+ assert.deepEqual(f.calls.map(x=>x.b.model),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
+ assert.equal(f.calls[2].b.response_format.type,'json_object');
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM dev_ink_calls').get().n,1);
+});
+test('keeps seats but no request-count cap; old selectors use the same balance and reset at Beijing midnight',async()=>{
  const f=fixture();
  const issued=await Promise.all(Array.from({length:8},()=>f.send('start',{body:{}})));
  const seats=issued.filter(x=>x.ok).map(x=>x.headers.get('set-cookie').split(';')[0]);
@@ -106,10 +116,9 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  });
  vm.runInContext(fs.readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
  await vm.runInContext('Trial.refresh()',ctx);
- assert.equal(vm.runInContext("Trial.routeType({},'story')",ctx),'hui');
- vm.runInContext("Trial.choose('songyan')",ctx);
+ assert.equal(vm.runInContext("Trial.routeType({},'story')",ctx),'songyan');
  assert.equal(vm.runInContext("Trial.routeModel({},'story')",ctx),'claude-haiku-5-5');
- assert.equal(vm.runInContext("Trial.routeType({other:'@ink-hui'},'other')",ctx),'hui');
+ assert.equal(vm.runInContext("Trial.routeType({other:'@ink-hui'},'other')",ctx),'songyan');
  assert.match(vm.runInContext('Trial.pane()',ctx),/id="devInkUse"[^>]*>优先使用笔墨/);
  values.set('hqy_dev_ink_on','1');
  assert.equal(vm.runInContext("Trial.usesInk({},'story')",ctx),true);
@@ -120,6 +129,7 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  const markup=vm.runInContext('Trial.pane()',ctx);
  assert.doesNotMatch(markup,/devInkUse|关闭优先使用/);
  assert.match(markup,/刷新笔墨/);
+ assert.doesNotMatch(markup,/data-dev-ink|徽墨/);
  assert.match(markup,/aria-expanded="false" aria-controls="devInkInfo"/);
  assert.match(markup,/<dialog id="devInkInfo" aria-labelledby=/);
  assert.match(markup,/aria-haspopup="dialog"/);
