@@ -26,7 +26,7 @@ let inkAvailable=false;
 await page.route('**/*',route=>{
   const url=new URL(route.request().url());
   if(dispatch&&url.origin===host&&url.pathname==='/api/trial/status')return route.fulfill({json:{
-    available:inkAvailable,eligible:true,active:false,enabledInkTypes:inkAvailable?['hui','songyan']:[]}});
+    available:inkAvailable,eligible:true,active:inkAvailable,ink:978,inkLimit:1000,enabledInkTypes:inkAvailable?['hui','songyan']:[]}});
   if(url.origin==='https://model.invalid'){
     requests.push(route.request().postDataJSON().messages.map(m=>m.content).join('\n'));
     const answer=replies.shift();
@@ -224,15 +224,22 @@ try{
   await page.goto(host);
   if(!plans)await page.addScriptTag({content:legacyOpenings});
   const {w,v}=await page.evaluate(start);
-  await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
+  await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','设置/笔墨','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
     if(!fresh||!['六宫','chatview','宫务','宫务/行事','NPC详情'].includes(key))localStorage.setItem('hqy.guide.'+key,'1')},firstVisit);
   await page.evaluate(()=>UI.openSheet('设置'));
   if(dispatch){
-    await tour('笔墨',['写旬报会多用一次吗？']);
+    await tour('笔墨余额',['写旬报怎样算笔墨？']);
     assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.设置/选墨')),null);
+    const info='#sheet button[aria-controls="devInkInfo"]';
+    assert.equal(await $('#devInkInfo').isVisible(),false);
+    await click(info);
+    assert.match(await $('#devInkInfo').innerText(),/共用同一份余额/);
+    await click(info);
+    assert.equal(await $('#devInkInfo').isVisible(),false);
     inkAvailable=true;
-    await click('#sheet button:text-is("刷新次数")');
+    await click('#sheet button:text-is("刷新笔墨")');
     await tour('选墨',['这次用哪种墨？']);
+    assert.match(await $('#trialQuotaText').innerText(),/978.*1000/);
     assert.equal(await page.evaluate(()=>Trial.active()),false);
   }
   await click('.sheet-snav button:text-is("通用")');

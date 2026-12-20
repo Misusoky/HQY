@@ -284,7 +284,7 @@ test('短笺占用三旬一次的预算，接口失败不重发；借旬首或�
   assert.ok(r('calls[0].noRetry&&calls[0].privateLife'));
   assert.ok(r('calls[0].maxTokens<=520&&calls[0].timeoutMs<=20000'));
   assert.match(r('calls[0].messages.at(-1).content'),/左方出手，右方承受/);
-  assert.match(r('calls[0].messages.at(-1).content'),/"courtPlan":\{"stake":"","item":"","pair":"","move":"","news":"","why":"","act":/);
+  assert.match(r('calls[0].messages.at(-1).content'),/"courtPlan":\{"pair":"","stake":"","item":"","news":"","move":"","why":"","act":/);
   assert.doesNotMatch(r('calls[0].messages.at(-1).content'),/疏月|镜湖轩|北仓雪案/);
   assert.equal(r('latest().trail.length'),1);
   assert.equal(r('latest().trail[0].fallback'),'未取得回话');
@@ -1782,4 +1782,87 @@ test('公开题目里已经点名谁在求援，缺稿时不会让她也去争�
   const row=r('step({...base,stake:"谁能在御前替葛贵人说情",news:"祁妃伪造了赤缎保结，想要栽赃葛贵人。"},false)');
   assert.match(row.notice,/葛贵人想找人在御前替自己说情。祁妃却想拦下这件事/);
   assert.doesNotMatch(row.notice,/争下这个机会|伪造|栽赃/);
+});
+
+test('公报要对上是哪一方在瞒家世、哪一方在查，不能把猜想写成身世或亲属关系',()=>{
+  for(const news of [
+    '何贵人要追查唐贵妃的出身，唐贵妃想瞒住自己的家世。何贵人请李更衣担保。',
+    '唐贵妃生怕自己的家世被人知晓，何贵人想核对旧织户名簿。',
+    '何贵人想瞒住出身，唐贵妃要查旧织户名簿。唐贵妃希望李更衣替何贵人作保。',
+    '何贵人想请唐贵妃共谋，一起隐瞒家世。旧织户名簿由李更衣经手。',
+    '何贵人想瞒住出身，唐贵妃要查旧织户名簿。李更衣是何贵人的亲妹妹。',
+    '何贵人想要瞒住自己是织户之女一事，唐贵妃则要翻出旧织户名簿。',
+    '何贵人本是织户出身，她想瞒住家世。唐贵妃执意要查旧织户名簿。',
+    '唐贵妃要查何贵人母家是织户，何贵人不愿公开出身，坚持由李更衣经手名簿不外泄。',
+    '唐贵妃要查何贵人母家织户出身，何贵人不愿公开出身，只让李更衣经手名簿。',
+    '何贵人说要查旧账，怕泄露出身。唐贵妃说要核实旧织户名簿，确认何贵人来历不明。',
+    '唐贵妃想对照旧织户名簿，何贵人却想瞒住自己是商户之女。'
+  ]){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,news:'+JSON.stringify(news)+'})');
+    assert.equal(row.report,'模型写答复',news);
+    assert.match(row.notice,/何贵人不想让人知道自己的出身。唐贵妃若想查个明白.*何贵人请李更衣担保/);
+    assert.ok(row.notice.endsWith(r('proposal.ifSigned')));
+    r('read();refresh()');
+    assert.ok(!r('JSON.stringify(facts(A))').includes(news));
+    assert.equal(r('latest().ally'),r('A'));
+  }
+});
+
+test('问名簿能查明什么、谁怀疑谁，仍可以原样报道。交换两人立场只看本案的题目',()=>{
+  for(const news of [
+    '何贵人要李更衣当众为自己作保，唐贵妃却说旧织户名簿能查明何贵人的出身。',
+    '唐贵妃要查何贵人的出身，何贵人便请李更衣替她担保。旧织户名簿由李更衣经手。',
+    '唐贵妃想知道名簿上的织户是不是何贵人的父亲。何贵人不愿公开家世，便请经手旧织户名簿的李更衣作保。'
+  ]){
+    const r=game();r(registerPlan);
+    const row=r('draft({...proposal,news:'+JSON.stringify(news)+'})');
+    assert.equal(row.notice,news+r('proposal.ifSigned'),news);
+  }
+  const r=game();r(registerPlan);
+  const row=r("draft({...proposal,stake:'唐贵妃的家世能否保密',news:'唐贵妃要查何贵人的出身，何贵人便请李更衣替她担保。旧织户名簿由李更衣经手。'})");
+  assert.match(row.notice,/唐贵妃不想让人知道自己的家世。何贵人若想查个明白/);
+});
+
+test('出手人过问另一方的门第，无稿时不会请经手人担保她自己的家世',()=>{
+  const r=game();r(registerPlan);
+  const row=r("draft({...proposal,stake:'何贵人能否查出唐贵妃的家世',news:''})");
+  assert.match(row.notice,/何贵人请李更衣替自己的说法作保/);
+  assert.doesNotMatch(row.notice,/所报的家世属实/);
+});
+
+test('要人替她说话，求助者和收件人不会颠倒。能独立成立的请求可保留，收件人心中的顾虑不随公报发出',()=>{
+  for(const topic of ['谁能在御前替她说话','谁能在御前为葛贵人说情']){
+    const r=game();r(offer);
+    const row=r('step({...invitation,stake:'+JSON.stringify(topic)+'},false)');
+    assert.match(row.notice,/葛贵人想找人在御前[为替]自己说[话情]，便去请祁妃帮忙/);
+  }
+  const lead='葛贵人想请祁妃联名递上赤缎保结，保举遗孤入学';
+  for(const concern of ['；祁妃忌被问起母家，怕牵连，不愿出面。','，却恐祁妃趁机排挤，暗中提防。']){
+    const r=game();r(offer);
+    const row=r('step({...invitation,news:'+JSON.stringify(lead+concern)+'},false)');
+    assert.ok(row.notice.startsWith(lead+'。'));
+    assert.equal(row.report,'模型写来由');
+    assert.match(row.notice,/祁妃收下了呈词/);
+    assert.doesNotMatch(row.notice,/母家|不愿出面|排挤|提防/);
+    const bad=game();bad(offer);
+    const wrong=bad('step({...invitation,news:'+JSON.stringify(lead+'，祁妃一口答应'+concern)+'},false)');
+    assert.equal(wrong.report,'据实简述');
+  }
+});
+
+test('先点名争执，再写暗招。同一件东西可用简称，不放过借此另谋的私心',()=>{
+  const r=game();r(offer);
+  const prompt=r('prepare();courtPlanRequest("旬首")');
+  assert.match(prompt,/"pair":""[^}]*"news":"","move":""/);
+  assert.match(prompt,/公开的分歧.*顾虑[\s\S]*只交游戏.*move只填/);
+  const act='将联名短笺送至祁妃殿前，实请其联名签署';
+  const news='祁妃想用联名短笺替母家求一件事；葛贵人欲借此笺登门求靠山';
+  const step=(copy)=>{const play=game();play(offer);
+    return play('step({...invitation,item:"联名短笺",act:'+JSON.stringify(act)+',news:'+JSON.stringify(copy)+'},false)')};
+  const trimmed=step(news+'，却恐祁妃借机排挤，暗中忌惮。');
+  assert.ok(trimmed.notice.startsWith(news+'。'));
+  assert.doesNotMatch(trimmed.notice,/忌惮|排挤/);
+  assert.equal(step(news.replace('借此笺','借此')).report,'据实简述');
+  assert.equal(step(news+'，暗中另找人动手。').report,'据实简述');
 });

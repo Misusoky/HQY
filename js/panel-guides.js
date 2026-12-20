@@ -113,7 +113,7 @@ const PanelGuides=(()=>{
     子女:tip(['.npcrow:not(:disabled)[onclick*="bond"]','@陪伴'],'孩子还小，能做什么？','在孩子的名字下方点「陪伴」，花 10 点精力就能增加孩子对你的依赖，最多到 100。等孩子满三岁，就可以点「启蒙读书」了。'),
     子女详情:tip(['@陪伴', '.sec button'],'孩子几岁能上课？','点「陪伴」花 10 点精力增进感情。孩子三岁能启蒙，四岁能习礼，五岁能健体，每次上课花 20 点精力。想让一门功课进步得更快，可以点「择师」。'),
     择师:tip(['button.itemrow', '.sec button', '.sheet-note'],'怎么选师傅？','选一位教得了孩子这门课的师傅，付一次束脩，往后上对应的课就有额外进益。比如想让三岁的孩子多长学识，可以请老翰林，再回去点「启蒙读书」。'),
-    设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、外观或时间流速就选「通用」。自配模型去「API设置」。看到「笔墨」时，也可以先查查能用几次。'),
+    设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、外观或时间流速就选「通用」。自配模型去「API设置」。看到「笔墨」时，也可以先看内测余额。'),
     编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
     查看暗流账:tip('.court-caption','这本账有剧透','这里能看六宫私下在做什么。翻账只供内测核对，不会推进案情，也不会把你还没听到的话记进人物档案。'),
     palaceNewsModal:skip('普通旬报沿用原提示，六宫进展、死讯和失势各在首次有消息时说明'),
@@ -250,7 +250,7 @@ const PanelGuides=(()=>{
       自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
       旬报因果:root=>{
         const example=root.querySelector('.court-account')?.dataset?.courtExample;
-        return tip('.court-account','谁想做什么，办成了吗？','先看双方各求什么，再看这回谁碰了壁。经手只说明她接触过这件东西。'+
+        return tip('.court-account','谁想做什么，办成了吗？','先看各人所求，再看谁办成了。「要查」还没查实。「经手」只说明她接触过这件东西。'+
           (example?'想插手，点「记下了」，再去「宫务 → 行事」写「'+example+'」。':'点「记下了」后，能在相关人物的「近来」回看。'));
       },
       声援:tip('.court-support','肯帮腔，算答应了什么？','她肯替人说话，受助的一方就多了个帮手。她还没签字担保。要让她当面作证，可以先去「六宫」拜访，听听她的顾虑。'),
@@ -378,7 +378,8 @@ const PanelGuides=(()=>{
     子女详情:{'听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
       安排常来照看:tip(['@安排常来照看', 'details[open] button'],'以后谁陪孩子？','选一位相识、能走动的妃嫔当常客，确认人选后还要点「请来探望」才会见面。每个孩子每旬能见一次，托她来照看不会改变抚养归属。'),成长记录与属性:historyOnly},
     设置:{内测暗流:tip('.court-ledger-link','想看六宫背后发生了什么？','点「查看暗流账」，按案看谁先出手、谁知情、你做过什么。这里会提前看见内情，想自己查就先别打开。'),
-      笔墨:tip('@刷新次数','写旬报会多用一次吗？','点「刷新次数」看内测名额和本轮剩余次数。六宫旬报随当次剧情或谋划一起写，不另扣一次。笔墨不可用时，可去「API设置」自配接口。'),
+      笔墨:shared('沿用设置页入口说明。新旧玩家都按余额和可用的选墨按钮分别提示。'),
+      笔墨余额:tip('button[aria-controls="devInkInfo"]','写旬报怎样算笔墨？','点这里看用法，点「刷新笔墨」查余额。两种墨按用量扣，共用余额，每天补至 1000。六宫旬报随剧情或谋划一起写，字数计入这次用量。'),
       选墨:tip('#devInkUse:enabled','这次用哪种墨？','先选可用的徽墨或松烟墨。这里可以领取名额、开启或关闭优先使用。想给某类对话单独选墨或接口，去「API设置」里的「接口分工」。单独指定的分工优先。'),
       存档:tip(['@存入当前进度','@覆盖','@存档'],'想留住这一步？','想留住眼下这一步，找个空的手动档点「存入当前进度」。自动档会随行动和对话收场更新，想重来这一旬则找旬首记录。读别的档之前，先把现在的进度存好。'),
       通用:skip('各项有即时开关或单独入口'),返回主界面:skip('已有确认返回按钮'),
@@ -556,7 +557,7 @@ const PanelGuides=(()=>{
     const one=s=>root.querySelector(s);
     switch(key){
       case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'内测暗流',
-        sub==='笔墨'&&one('input[data-dev-ink]:enabled')&&one('#devInkUse:enabled')&&'选墨'];
+        sub==='笔墨'&&one('#trialQuotaText')&&'笔墨余额',sub==='笔墨'&&one('input[data-dev-ink]:enabled')&&one('#devInkUse:enabled')&&'选墨'];
       case '查看暗流账':return [one('.court-story[open] .court-stakes')?'谋划':one('.court-story[open]')&&'进展',one('.court-story[open] .court-news-source')&&'旬报来源',one('.court-story[open] .court-trace')&&'留痕',one('.court-story[open] .court-private')&&'私话',one('.court-story[open] .court-judgment')&&'裁断',one('.court-fall .tl-item')&&'处境'];
       case 'palaceNewsModal':return [one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',

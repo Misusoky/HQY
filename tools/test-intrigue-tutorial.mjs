@@ -75,7 +75,7 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   const ctx={courtCurrents:()=>[arc],state,sceneCtx:null,courtDetained:()=>false,disguiseActive:()=>false};
   const {courtTopics}=vm.runInNewContext(src+';PanelGuides',ctx);
   const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
-  const required={设置:['内测暗流','笔墨','选墨'],查看暗流账:['进展','谋划','旬报来源','留痕','私话','裁断','处境'],palaceNewsModal:['六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
+  const required={设置:['内测暗流','笔墨余额','选墨'],查看暗流账:['进展','谋划','旬报来源','留痕','私话','裁断','处境'],palaceNewsModal:['六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
     宫务:['介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['出手'],chatview:['私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
     完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
   for(const [page,keys] of Object.entries(required)){
@@ -88,7 +88,9 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   assert.deepEqual(topics('查看暗流账',null,'.court-story[open] .court-judgment'),['裁断']);
   assert.deepEqual(topics('设置','通用'),[]);
   assert.deepEqual(topics('设置','笔墨'),[]);
-  assert.deepEqual(topics('设置','笔墨','#devInkUse:enabled'),[]);
+  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','#devInkUse:enabled'),['笔墨余额']);
+  assert.deepEqual(topics('设置','笔墨','#trialQuotaText','input[data-dev-ink]:enabled','#devInkUse:enabled'),['笔墨余额','选墨']);
+  assert.match(tabs.设置.笔墨余额.text,/刷新笔墨.*用量.*旬报.*计入/);
   assert.deepEqual(topics('设置','笔墨','input[data-dev-ink]:enabled','#devInkUse:enabled'),['选墨']);
   assert.deepEqual(topics('palaceNewsModal'),[]);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-account'),['旬报因果']);
@@ -265,6 +267,7 @@ test('旬报说明只用当前这一则公开可办的行动，不替换成别�
   const guide=example=>explain({querySelector:sel=>sel==='.court-account'?{dataset:{courtExample:example}}:null});
   const step=guide('给冯嫔递话，先别签原稿的联名呈词');
   assert.equal(step.target,'.court-account');
+  assert.match(step.text,/要查.*还没查实.*经手.*接触过/);
   assert.match(step.text,/记下了.*宫务.*行事.*给冯嫔递话.*原稿/);
   assert.doesNotMatch(step.text,/何贵人|名簿/);
   assert.match(guide().text,/近来/);

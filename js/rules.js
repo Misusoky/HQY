@@ -1356,15 +1356,16 @@ function courtPlanPrompt(d,afterMove,solo=false){
   // 起意先争事，再挑人和手段，最后落到物件。不给默认行号，也不让最显眼的才艺代替人物处境。
   // 短笺给完整外壳，混写时只补一个字段，不能盖掉原本的剧情请求。
   const bond=moves.includes('结盟')||moves.includes('策反');
-  const shape='{'+(c?'':'"stake":"","item":"",')+'"pair":"","move":"","news":"","why":"","act":"","seen":"","sign":"","next":""}';
+  // 先选涉事的人、写明面上的争执，再谋划暗招，减少把尚未查出的做法写进旬报的情况。
+  const shape='{"pair":"",'+(c?'':'"stake":"","item":"",')+'"news":"","move":"","why":"","act":"","seen":"","sign":"","next":""}';
   return (solo?'':'\n')+COURT_PLAN_RULES+'\n'+d.cast.map(id=>courtPortrait(id,!c)).join('\n')+
     '\n前情 '+JSON.stringify(context)+'\n选一行，左方出手，右方承受。方括号里任选一招\n'+rows.join('\n')+
     '\n'+(solo?'只填一个JSON对象 {"narrative":"","statePatch":{"courtPlan":'+shape+'}}':
       '仅向原回包的 statePatch 增加 courtPlan 对象 '+shape+'。绝不能透露给主控或写入旁白、对白、人物近况和其余字段。')+
     '\n'+(c?'只续原事和物件。':
       'stake用一句带“谁”或“能否”的问句，写明哪件差事、谁的家人或前程受影响，限22字。item填相关实物短名，2至10字。')+
-    'pair填行号，move只填二字招名。'+COURT_NEWS_RULES+
-    '\n【只交游戏】why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
+    'pair填行号。'+COURT_NEWS_RULES+
+    '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
     '。seen只写旁人能看见的物件变化。sign是可复验的细节，next是失手后怎么办。各一句短话。'+
     (bond?'\n'+COURT_NEWS_BOND:'')+
     (afterMove?'\n这招是对刚才插手的回应，留到下一旬才可能发生。眼前场景只演主控这一步，绝不可提前说出反应。':'');
@@ -1447,7 +1448,7 @@ function checkCourtPlan(raw,d,c){
   if(!c)for(const id of [pair.a,pair.b]){
     // 只保留「是否公开出身」这项争议，不把附带的家世细节写成已经查实。
     const who=npcLifeName(id);
-    if(stake.startsWith(who+'能否保住')&&/^(?:能否保住)(?:母家|娘家|家世|身世|出身|门第)[^，。]{0,5}?(?:秘密|隐秘)(?:，|$)/.test(stake.slice(who.length))&&
+    if(stake.startsWith(who+'能否保住')&&/^(?:能否保住)(?:母家|娘家|家世|身世|出身|门第)[^，。]{0,5}?(?:秘密|隐秘|不被查出)(?:，|$)/.test(stake.slice(who.length))&&
       /出身|家世|身世|来历|门第/.test(pair.reason||''))stake=who+'的出身能否保密';
   }
   if(!c&&COURT_PLAN_PRIVATE.test(stake)){
@@ -1836,21 +1837,25 @@ function updateCourtBulletin(s,entry,step,text,report,split){
 function courtBondRequest(c,move,a,w,includeItem,spokenSupport){
   const source=includeItem?c.item+'由'+w+'经手。':'';
   if(spokenSupport)return source+a+'请'+w+'出面替自己说句话。';
+  const topic=c.stake.startsWith(a)&&courtConcealedTopic(courtPublicStake(c),a);
   const ask=move==='策反'?'改为自己作保。':
-    c.stake.startsWith(a)&&/出身|家世|门第/.test(c.stake)?'担保自己所报的家世属实。':'替自己的说法作保。';
+    /出身|家世|门第|身世/.test(topic)?'担保自己所报的家世属实。':'替自己的说法作保。';
   return source+a+'请'+w+ask;
 }
 // 案由可含当事人想隐瞒的家世。公报只说有人要求查验，不能把她想瞒的答案当成已证实的事。
 function courtPublicStake(c){
   return c.stake.replace(/的[^的，。？]{1,12}(出身|家世|身世|门第|来历)(?=能否(?:继续|一直)?(?:瞒|保密|隐瞒|不被人知道)|(?:不得|不可|不能)(?:被)?(?:泄露|外传|查|暴露))/g,'的$1');
 }
+function courtConcealedTopic(stake,side){
+  const phrase=side?stake.slice(side.length).replace(/^的/,''):'';
+  return phrase.match(/^([^，。？]{1,18}?)(?:能否(?:继续|一直)?(?:瞒|保密|隐瞒|不被人知道)|(?:不得|不可|不能)(?:被)?(?:暴露|泄露|外传|查证|查))/)?.[1]||
+    phrase.match(/^能否保(?:全|住)(?:母家|娘家)?(?:的)?(出身|家世|身世|门第)$/)?.[1];
+}
 function courtPublicOpening(c,move,a,b,w,spokenSupport){
   const item=c.item,stake=courtPublicStake(c);
   const offer=move==='试探'||move==='私请';
   const side=[a,b].find(id=>stake.startsWith(id));
-  const phrase=side?stake.slice(side.length).replace(/^的/,''):'';
-  const topic=phrase.match(/^([^，。？]{1,18}?)(?:能否(?:继续|一直)?(?:瞒|保密|隐瞒|不被人知道)|(?:不得|不可|不能)(?:被)?(?:暴露|泄露|外传|查证|查))/)?.[1]||
-    phrase.match(/^能否保(?:全|住)(?:母家|娘家)?(?:的)?(出身|家世|身世|门第)$/)?.[1];
+  const topic=courtConcealedTopic(stake,side);
   const aim=stake.match(/^谁(?:来|能|可以|有资格)(.+)$/)?.[1];
   const office=stake.match(/^(.+)由谁主持$/)?.[1];
   // 为一方求援时，她是受助的人，不能说她也要争着给自己说情。
@@ -1859,6 +1864,9 @@ function courtPublicOpening(c,move,a,b,w,spokenSupport){
   if(topic){
     const other=side===a?b:a;
     lead=side+'不想让人知道自己的'+topic+'。'+other+'若想查个明白，得先核对'+(w?w+'经手的':'')+item+'。';
+  }else if(offer&&aim&&(beneficiary===a||!beneficiary&&/(?:为|替)她(?:说|求|辩)/.test(aim))){
+    const favor=aim.replace('替'+a,'替自己').replace('为'+a,'为自己').replace(/(为|替)她/,'$1自己');
+    lead=a+'想找人'+favor+'，便去请'+b+'帮忙。';
   }else if(beneficiary&&!offer&&['设局','要挟'].includes(move)){
     const other=beneficiary===a?b:a;
     lead=beneficiary+'想找人'+aim.replace(beneficiary,'自己')+'。'+other+'却想拦下这件事。';
@@ -1886,7 +1894,28 @@ const COURT_NEWS_PREMATURE=/(?:已(?:经)?|当场|当即|终于|一口)(?:签|�
 const COURT_NEWS_WRONG=/(?:两宫|两人|二人|双方|一同|共同|一道|一起|联手)(?:一同|共同|都|一起|联手)?(?:要求|委托|请|找|命|让|托|交由)|名下押|押了.{0,4}名字|押名|左方|右方|上文|胜方|败方|当事人[甲乙]|(?:如果|若是)?(?:成功|失败|得手|受阻)(?:时|后|则|了)|赢得|败北|局势|胜算|导致|概率|办理进度|核心|证据链|(?:达成|结成)(?:联盟|协议)|恩宠|宠爱.{0,3}[加减升降]|忌惮.{0,3}[加减升降]|死因已明|认定|落罪|得官|获封|获赐|革职|赐婚|获罪|奉旨|重罚|责罚|准奏|准了|贬黜|恩准|已任命|宣布|证实|铁证|罪名成立|人证物证俱全/;
 // 句尾混入第二个处置，或把一句“未查明”接成断案，不论前几句是否合格都退回。
 const COURT_NEWS_EDICT=/下旨|圣旨|奉诏|诏令|判决|行刑|处决|满门|抄家|收押|关押|严惩|杖刑|流放|处刑|丧命|灭口|赐[婚死封]|赐予|封赏|罚没|停职|免职|夺职|夺爵|降为|贬入|入狱|下狱|处斩|获准[出进]宫|掌权|当堂定|结案|结了案|封妃|不再追查|无需再查/;
-const COURT_NEWS_SECRET=/隐匿|相逼|却不知|已藏|可证|掩.{0,6}之罪|秘密|暗地|暗里|暗害|偷偷|私相|许诺|事成|交换条件|好处|交易|筹码|贿赂|行贿|利诱|威逼|胁迫|杀害|谋害|冒签|篡改|冒充|调包|栽赃|嫁祸|做了手脚|仿写|仿造|造假|捏造|陷害|动了手脚|心里|心中|内心|心想|盘算|心知|怕她|想借机/;
+const COURT_NEWS_SECRET=/忌被问|隐匿|相逼|却不知|已藏|可证|掩.{0,6}之罪|秘密|暗地|暗里|暗害|偷偷|私相|许诺|事成|交换条件|好处|交易|筹码|贿赂|行贿|利诱|威逼|胁迫|杀害|谋害|冒签|篡改|冒充|调包|栽赃|嫁祸|做了手脚|仿写|仿造|造假|捏造|陷害|动了手脚|心里|心中|内心|心想|盘算|心知|怕她|想借机/;
+// 主张可以说，双方所求和谁正被查不能对调。物件的名字即使带着家世线索，也不等于验出了身世。
+function courtNewsChangesIdentity(text,c,cast){
+  const stake=courtPublicStake(c),[a,b,w]=cast.map(id=>npcLifeName(id));
+  const side=[a,b].find(name=>name&&stake.startsWith(name));
+  const concealed=side&&courtConcealedTopic(stake,side);
+  // 甲指案由中不愿公开身世的人，不一定是这一次出手的人。
+  let roles=text.replaceAll(c.item,'凭据').replaceAll(side===b?b:a,'甲').replaceAll(side===b?a:b,'乙');
+  if(w)roles=roles.replaceAll(w,'丙');
+  // 知情和签字都不是凭空添加亲属的依据。
+  if(/[甲乙丙](?:原本|原来|本|原)?(?:是|系|乃|就是)[甲乙丙]的?(?:同胞|亲|堂|表|嫡|庶)?(?:妹|姐|母亲|姑母|姨母|女儿|侄女|外甥女)/.test(roles))return true;
+  if(!concealed||!/出身|家世|身世|门第|来历/.test(concealed))return false;
+  for(const part of roles.split(/[，。；！？]/)){
+    if(/甲[^甲乙丙]{0,8}(?:查|查清|查明|查验|核对|核查|追问|打听|揭穿)乙的?(?:出身|家世|身世|门第|来历)/.test(part)||
+      /乙[^甲乙丙]{0,7}(?:瞒|不愿公开|不肯公开|不想公开|不想让人知道|怕|担心)[^甲乙丙]{0,6}(?:出身|家世|身世|门第|来历)/.test(part))return true;
+    // 可以问「册上那人是不是她的父亲」，不能把答案或另一种出身当作已知。
+    if(/是否|是不是|究竟|到底|有没有|何人|并非|不是/.test(part))continue;
+    if(/(?:[甲乙丙她]|自己|母家|娘家)(?:原本|原来|本就|本|原|竟|实|就|其实|果真|确|当真)?(?:是|系|乃|原为|本为|出自|出身于).{0,12}(?:出身|之女|的女儿|人家|之家|一族|[农军商奴织匠]户)/.test(part)||
+       /(?:母家|娘家|自己|[甲乙丙她])的?[^甲乙丙]{1,4}户出身|(?:断定|确认)甲的?(?:出身|身世|家世|来历)不明/.test(part))return true;
+  }
+  return false;
+}
 function courtPublicDraft(raw,c,p,max){
   let text=courtPlanLine(raw,max);
   if(!text)return '';
@@ -1904,9 +1933,12 @@ function courtPublicDraft(raw,c,p,max){
     for(const old of ['刚晋位','刚刚晋位','刚晋了位','晋位后','新晋位分','新晋位份'])
       checked=checked.replaceAll(name+old,name+'新晋');
   }
-  if(text.length<6||COURT_NEWS_WRONG.test(text)||COURT_NEWS_EDICT.test(text)||COURT_NEWS_SECRET.test(text)||COURT_PLAN_PRIVATE.test(text)||
+  // 「借此笺」复指上文已点名的文书。单说「借此」透露私下的用意，仍要拦下。
+  const unit=c.item.at(-1),at=text.indexOf(c.item);
+  const plain=at>=0&&/[笺信帖册簿折书契]/.test(unit)?text.slice(0,at)+text.slice(at).replaceAll('借此'+unit,'借这'+unit):text;
+  if(text.length<6||COURT_NEWS_WRONG.test(text)||COURT_NEWS_EDICT.test(text)||COURT_NEWS_SECRET.test(text)||COURT_PLAN_PRIVATE.test(plain)||
      COURT_PLAN_FORBIDDEN.test(checked.replaceAll('下旬',''))||NPC_LIFE_OFFSTAGE.test(text)||
-     courtForeignName(text,cast)||courtKinMismatch(text,p.pair.a,cast)||/[a-zA-Z@#*_]|[：:]/.test(text))return '';
+     courtForeignName(text,cast)||courtKinMismatch(text,p.pair.a,cast)||courtNewsChangesIdentity(text,c,cast)||/[a-zA-Z@#*_]|[：:]/.test(text))return '';
   // 允许「两边各自怎么说」。不能自编当事人的认底对白，也不能替尚未查验的册簿宣布答案。
   if(/[「‘“"]我|自认|亲口承认|坦承|供认|(?:母家|娘家|出身|家世|身世|门第|生父|生母)(?:本是|本为|原为|确系|原系|实乃|其实是|就是|确实是|确是|实为)/.test(text))return '';
   for(const sentence of text.split(/[。！？；]/)){
@@ -1926,13 +1958,20 @@ function courtPublicDraft(raw,c,p,max){
   return /[？?]$/.test(text)?text:text+'。';
 }
 function courtPublicLeadText(c,p,move,a,b,w,first){
-  const text=courtPublicDraft(p.news,c,p,94);
+  // 递帖后的私虑偶尔和公开请求连在一起。只保留私虑前完整的邀约，仍逐项核对人物、物件和进度。
+  const offer=move==='试探'||move==='私请';
+  let raw=p.news;
+  if(offer&&typeof raw==='string'){
+    const start=raw.search(/[。；，](?:却恐|暗自担心|心里|心中|[^，。；]{2,6}忌被问)/);
+    if(start>0&&/请|递|送|求|联名|共署/.test(raw.slice(0,start)))raw=raw.slice(0,start);
+  }
+  const text=courtPublicDraft(raw,c,p,94);
   // 略称、职位和争议本身都可用来核对是哪件事。只说“二人不和”不算交代缘由。
   const subject=c.stake.replaceAll(a,'').replaceAll(b,'').replace(/谁能|能否|如何|是否|谁来|两人|两宫/g,'');
   const linked=text.includes(c.item)||c.item.length>=3&&text.includes(c.item.slice(-2))||
     Array.from({length:Math.max(0,subject.length-1)},(_,i)=>subject.slice(i,i+2)).some(k=>text.includes(k));
   // 「要查清」是当众的要求，「查清了」却是已经有结论。两者不可混写。
-  const events=text.replace(/(?:想|要求|要|请|欲|求|为|能否|希望|打算|须|需|务必|坚持)(?:查明|查清|查出|查到)/g,'');
+  const events=text.replace(/(?:想|要求|要|请|欲|求|为|能否|希望|打算|须|需|务必|坚持|可以|能|足以|用来)(?:查明|查清|查出|查到)/g,'');
   if(!text||!text.includes(a)||first&&!text.includes(b)||!linked||COURT_NEWS_PREMATURE.test(text)||
     !/要|想|盼|请|查|争|愿|求|保|肯|抢|让|护|怕|推|呈|须|为|不许|不认|质疑|拦|主张|认为|坚持|反对|打算|力荐|不服|不允|不同意|不让|不信|担心|急着|求见|另议|指控|拿出|索回|核对/.test(text)||
     /对簿|争的是「|按下不表|已经|终于|当场签|签了|已签|愿意为|答应了|同意了|拒绝了|拒交|退回了|未允|已允|允诺|联名作保|已同意|已署|答应替|已联名|决定支持|改了口|得以|如愿|失去资格|查出|查清|查到|揭开|核实了|查获|当场抓|已查|查明|证据确凿|凶手|病危|昏倒|救治|封存了|已被|逼得|逼她|真凶|御前裁定/.test(events))return '';
@@ -1949,10 +1988,10 @@ function courtPublicLeadText(c,p,move,a,b,w,first){
          /丙(?:便|就|也|已|当场|点头|愿意|愿|肯|不愿|拒绝|不肯|拒)(?:替|为|给|签|联|署|作保|担保)/.test(part))return '';
     }
     // 乙可以要求查账，不能变成邀丙署名的人，丙也不能反过来请甲作保。
-    if(/乙[^，。；甲丙]{0,6}(?:请|邀|求|找|托|让|命|要)[^，。；甲乙]{0,10}丙|丙(?:又|来|反)?(?:请|邀|求|找|托|让|命)甲|甲(?:又|来|反)?(?:请|邀|求|找|托|让|命)乙|(?:替|给|为|帮)乙.{0,6}(?:签字|担保|作保|联名)/.test(roles))return '';
+    if(/乙[^，。；甲丙]{0,6}(?:请|邀|求|找|托|让|命|要|希望|盼|劝)[^，。；甲乙]{0,10}丙|丙(?:想|又|来|反|希望|打算|要){0,2}(?:请|邀|求|找|托|让|命)甲|甲(?:想|又|来|反|希望|打算|要){0,2}(?:请|邀|求|找|托|让|命)乙|(?:替|给|为|帮)乙.{0,6}(?:签字|担保|作保|联名)/.test(roles))return '';
   }
   // 递到手还没有轮到收件人表态。「不肯独自担责」交代顾虑，「不肯签」却抢答了。
-  if(['私请','试探'].includes(move)&&
+  if(offer&&
     /御前已|面圣|已呈|亲呈|递交御前|上呈御前|帝前|圣上已|收下|拒收|退回|拒签|拒绝|回绝|婉拒|应允|答应|同意|(?:不肯|不愿|不允|不答应|拒|愿意|肯了)(?:[，。；！？]|签|联|署|替|帮|出面|应下|相助)/.test(text))return '';
   if(move==='争取'&&/联名|同署|联署|请托|代呈/.test(text))return '';
   if(['退让','翻案','取证','告发'].includes(move)&&/翻案了|补署|已验|被查|撤了|撤回了|撤下了|签字|作证|已交|已呈|主谋|坐实|说谎|承认/.test(text))return '';
