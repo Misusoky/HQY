@@ -3291,6 +3291,9 @@ const RANK_GIFTS=Object.fromEntries([
   ['从一品','jinghong','惊鸿髻','鸿雁点翠步摇','黛青','锦','两只翠羽鸿雁相向展翅，各垂一枚水滴东珠。','双鬓向两侧舒展，髻心后翻，雁翅沿着发际轻轻扬起。'],
   ['正一品','huating','华庭髻','日月合璧金冠','月白','缎','金云托起红宝石圆日与白玉弦月，冠侧各垂三列东珠。','中髻高圆，两侧各压一道横髻，冠上日月端端落在眉心正上方。']
 ].map(([grade,hair,style,name,color,fabric,desc,look])=>[grade,{grade,hair,style,name,color,fabric,desc,look}]));
+// 只索引存档内码，显示位号、封号和 DIY 别名不参与配发。
+const giftByRank=new Map(Object.entries(RANK_GRADE).flatMap(([id,grade])=>
+  [[id,RANK_GIFTS[grade]],[rankWithGrade(id),RANK_GIFTS[grade]]]));
 function rankGiftOf(item){
   const gift=RANK_GIFTS[item?.rankGift];
   return gift?.hair&&gift.name===item.name&&item.src==='御赐'&&!item.crafted?gift:null;
@@ -13566,7 +13569,8 @@ function buildOpeningWorld(proto,table=null){
   ];
   if(/勋贵|宗室/.test(proto.family||''))inventory.push({name:'赤金缠枝簪',count:1,note:'家里压箱底的体面',pawnable:true,usable:false,src:'家中所赠'});
   // 从九品是最低品，无法由晋位取得。初封官女子只随册给簪，不另发银两和衣料。
-  if(rankTitleOf(proto.rank)==='官女子')inventory.push(rankOrnament(RANK_GIFTS.从九品,'初封'));
+  const initialGift=giftByRank.get(rankWithoutGrade(proto.rank));
+  if(initialGift===RANK_GIFTS.从九品)inventory.push(rankOrnament(initialGift,'初封'));
 
   const protagonist=JSON.parse(JSON.stringify(proto));
   delete protagonist.avatar;

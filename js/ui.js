@@ -2725,9 +2725,10 @@ const UI={
     const gift=rankGiftOf(it);
     const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
     const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
-    if(gift)return `<div class="sec rank-gift">
+    if(gift)return `<div class="sec rank-gift"${canDress?' data-guide-page="御赐试梳"':''}>
       <div class="sec-cap">${esc(gift.name)}</div><p>${esc(gift.desc)}</p>
       <div class="itemrow"><span>御赐</span><span class="cnt">${esc(it.note)}</span></div>
+      ${canDress?'<p>专属发式 · '+esc(gift.style)+'。'+esc(gift.look)+'</p>':''}
       ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';

@@ -830,7 +830,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&rankGiftOf(o)===rankGiftOf(it)&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
     if(key<0&&it.count<0){
       key=state.inventory.findIndex(o=>o.name===it.name&&o.plotId===it.plotId);
       if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具
@@ -840,6 +840,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }
     if(key>=0){
       const ex=state.inventory[key];
+      if(rankGiftOf(ex))continue;
       if(fromModel&&ex.src==='御赐'&&ex.bag==='fabric'&&String(ex.note).startsWith('晋位 · '))continue;
       ex.count=(Number(ex.count)||0)+it.count;
       if(it.count>0&&it.note)ex.note=it.note;

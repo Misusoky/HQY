@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
@@ -87,7 +87,7 @@ test('所有可晋品阶实际册命，御赐与诏书、大事记、行囊、�
         acquiredThisTurn.length===0&&message.includes('御赐')&&!message.includes(g.style)&&
         [g.name,cloth.name,'白银'+silver+'两'].every(x=>message.includes(x)&&record.includes(x))&&
         !record.includes(g.style)&&UI.sheetItemDetail(state.inventory.indexOf(prize())).includes(g.desc)&&
-        !UI.sheetItemDetail(state.inventory.indexOf(prize())).includes(g.style);
+        UI.sheetItemDetail(state.inventory.indexOf(prize())).includes(g.style)&&Dressing.available(state,g.hair);
     })()`),grade);
     const snapshot=run('balance()');
     run('Game.closePromotion();Game.closePromotion();Game.seekPromotion()');
@@ -171,4 +171,28 @@ test('最低品初封仅赐簪，不改起始银两，旧档读写不追发',()=
   assert.equal(run('state.inventory.filter(x=>x.src==="御赐").length'),1);
   run('state.inventory=state.inventory.filter(x=>!x.rankGift);state=normalizeState(JSON.parse(JSON.stringify(state)))');
   assert.equal(run('prize()'),undefined);
+});
+
+test('御赐原画随实物解锁，同名普通物不合堆，读档不扣物，公开入口保持关闭',()=>{
+  const run=fixture();
+  for(const g of run('Object.values(RANK_GIFTS)')){
+    assert.ok(existsSync('assets/appearance/portraits/'+g.hair+'.webp'),g.style);
+    assert.ok(run(`(()=>{
+      const g=RANK_GIFTS['${g.grade}'],item=rankOrnament(g,'晋位');
+      if(Dressing.heads.hair[g.hair]!==g.style||Dressing.heads.makeup[g.hair])return false;
+      state.inventory=[{name:g.name,note:item.note,count:1}];
+      if(Dressing.available(state,g.hair))return false;
+      addToInventory([item,item]);
+      if(state.inventory.length!==2||!Dressing.available(state,g.hair))return false;
+      state.dressLayers={hair:g.hair,makeup:'tinglan'};
+      state=normalizeState(JSON.parse(JSON.stringify(state)));
+      const i=state.inventory.findIndex(it=>rankGiftOf(it)===g);
+      if(i<0||state.inventory[i].count!==1||state.dressLayers.hair!==g.hair||
+        state.dressLayers.makeup!=='tinglan'||!UI.sheetItemDetail(i).includes('dressFromBag'))return false;
+      Fitting.dressingEnabled=false;
+      const publicView=UI.sheetItemDetail(i);
+      Fitting.dressingEnabled=true;
+      return !publicView.includes('dressFromBag')&&!publicView.includes(g.style);
+    })()`),g.style);
+  }
 });

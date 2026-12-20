@@ -1,6 +1,12 @@
 /* 发型、妆容目录，首饰目录及旧档借用记录。 */
 const Dressing=(()=>{
   const heads={hair:FitPortraits.names('hair'),makeup:FitPortraits.names('makeup')};
+  const exclusive=new Map(Object.values(RANK_GIFTS).map(g=>[g.hair,g]));
+  for(const [id,gift] of exclusive)heads.hair[id]=gift.style;
+  function available(s,id){
+    const gift=exclusive.get(id);
+    return !gift||!!s?.inventory?.some(it=>rankGiftOf(it)===gift&&dressingAllowed(it));
+  }
   const labels={hair:'发型',makeup:'妆容'};
   const keywords={
     hair:{
@@ -136,7 +142,7 @@ const Dressing=(()=>{
   }
   function wear(s,part,id,item,maidId,save){
     const index=s.inventory?.indexOf(item)??-1;
-    if(index<0||active(s,part)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
+    if(index<0||rankGiftOf(item)||active(s,part)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
     const maid=activePersonalMaids(s).find(row=>row.id===maidId);
     const before=headId(part,s.dressLayers?.[part]);
     if(!maid||!choices(part,before,item).some(c=>c.id===id))return false;
@@ -171,5 +177,5 @@ const Dressing=(()=>{
       s.dressLayers[key]=style;
     }
   }
-  return {heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock};
+  return {exclusive,available,heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock};
 })();

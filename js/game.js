@@ -403,7 +403,7 @@ function paceRelationshipValue(who,value){
 }
 // 只在位份真正升高时结算一次。复位仍赐衣料和银子，已在囊中的专属首饰不再重发。
 function grantPromotionGifts(rank,localGrant){
-  const gift=RANK_GIFTS[RANK_GRADE[rankTitleOf(rank)]];
+  const gift=giftByRank.get(rank);
   const silver=monthlySalaryFor(rank);
   const cloth={name:gift.color+gift.fabric+'一匹',count:1,unit:'匹',kind:'布料',bag:'fabric',
     fabricColor:gift.color,fabricTexture:gift.fabric,src:'御赐',note:'晋位 · '+gift.grade,usable:false,pawnable:false};

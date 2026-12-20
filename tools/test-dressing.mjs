@@ -50,13 +50,13 @@ test('新档自带可用饰品，和亲信物、材料、摆件、任务线索�
   ].some(it=>dressingAllowed(itemFlags({count:1,...it})))`),false);
   assert.match(run("bagPane='gift';UI.sheetItems()"),/可梳妆/);
 });
-test('两部位各二十款，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
+test('两部位各二十款普通推荐，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
   const run=fixture();
   for(const part of ['hair','makeup']){
     const result=run(`Dressing.choices('${part}','original')`);
     assert.equal(new Set(result.map(o=>o.id)).size,20);
     assert.equal(new Set(result.map(o=>o.name)).size,20);
-    assert.equal(result.length,run(`Object.keys(Dressing.heads.${part}).length-1`));
+    assert.equal(result.length,run(`Object.keys(Dressing.heads.${part}).filter(id=>!Dressing.exclusive.has(id)).length-1`));
     for(const o of result){
       assert.ok(o.name&&o.id!=='original'&&new Set(o.keywords.split('、').filter(Boolean)).size>=8,o.name);
       const other=run(`Dressing.choices('${part}','${o.id}')`);

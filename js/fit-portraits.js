@@ -159,6 +159,26 @@ const FitPortraits=(()=>{
     const w=join?66:96,offset=(96-w)/2;
     ctx.drawImage(skin(join),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
   }
+  // 专属发片的源框为原立绘 (180,-100,780,660)，与原发共用瞳心、下颌和颈线。
+  function crowned(layer,original){
+    if(paper.has(layer))return paper.get(layer);
+    const c=sheet(),g=c.getContext('2d');
+    const [,,cx,eye,chin,sx]=styles.original,sy=80/(chin-eye);
+    g.drawImage(project('original',original),0,0);
+    g.save();
+    g.setTransform(sx*density,0,0,sy*density,(518-left-cx*sx)*density,(195-eye*sy)*density);
+    // 切掉原髻与左侧垂玉，发片下缘渐隐在原发际以内。
+    g.clearRect(0,-150,1122,545);
+    g.save();g.beginPath();
+    g.moveTo(0,390);g.lineTo(349,390);
+    g.bezierCurveTo(258,452,259,533,248,609);
+    g.lineTo(236,638);g.lineTo(0,638);g.closePath();g.clip();
+    g.clearRect(0,390,350,250);g.restore();
+    g.drawImage(layer,180,-100);
+    g.restore();
+    paper.set(layer,c);
+    return c;
+  }
   function compose(hair,makeup){
     const c=sheet(),g=c.getContext('2d');
     g.drawImage(makeup,0,0);
@@ -178,5 +198,5 @@ const FitPortraits=(()=>{
     if(!hd)ctx.drawImage(head,86,276,64,1,x+486*scale,y+276*scale,64*scale,4*scale);
     ctx.drawImage(head,x+(hd?left:400)*scale,y,(hd?width:224)*scale,(hd?height:277)*scale);
   }
-  return {names,hairSource,project,compose,drawNeck,draw};
+  return {names,hairSource,project,crowned,compose,drawNeck,draw};
 })();

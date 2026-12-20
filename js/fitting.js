@@ -35,6 +35,7 @@ const Fitting=(()=>{
     const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
     const layers={top:valid('top','haitang'),skirt:valid('skirt','brocade'),full:valid('full',null)};
     if(internal)for(const key of Object.keys(heads))layers[key]=headId(key,saved[key]);
+    if(internal&&!Dressing.available(s,layers.hair))layers.hair='original';
     return layers;
   }
   function open(item=null){
@@ -148,6 +149,12 @@ const Fitting=(()=>{
     const sourceId=hair&&FitPortraits.hairSource(hair);
     const style=sourceId&&load(url('portraits/'+sourceId));
     const base=makeup===sourceId?style:makeup&&load(url('portraits/'+makeup));
+    if(Dressing.exclusive.has(hair)){
+      const original=makeup==='original'?base:load(url('portraits/original'));
+      return Promise.all([load(url('portrait')),style,base,original]).then(([portrait,locks,skin,source])=>({
+        portrait,makeHead:()=>FitPortraits.compose(FitPortraits.crowned(locks,source),FitPortraits.project(makeup,skin))
+      }));
+    }
     return Promise.all([load(url('portrait')),style,base])
       .then(([portrait,locks,skin])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,makeup)}));
   }
@@ -257,7 +264,7 @@ const Fitting=(()=>{
     swatchObserver?.disconnect();
     if(head){
       const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
-      list.innerHTML=ask+Object.entries(heads[key]).map(([id,name])=>
+      list.innerHTML=ask+Object.entries(heads[key]).filter(([id])=>Dressing.available(owner,id)).map(([id,name])=>
         `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-head-swatch" aria-hidden="true"></span><span>${name}</span><small></small></button>`
       ).join('');
     }else{
@@ -405,6 +412,7 @@ const Fitting=(()=>{
     const garments=Object.keys(groups).map(key=>draft[key]);
     if(garments.some(id=>id&&!canWear(state,id)))return;
     if(internal&&Object.keys(heads).some(key=>!Object.hasOwn(heads[key],draft[key])))return;
+    if(internal&&!Dressing.available(state,draft.hair))return;
     if(changedClothes)state.wardrobeOwned=[...Wardrobe.owned(state)];
     state.dressLayers={...previous,...draft};
     if(!persistCurrent()){
@@ -421,7 +429,7 @@ const Fitting=(()=>{
         safePoint.state.dressLayers={...safePoint.state.dressLayers,top:draft.top,skirt:draft.skirt,full:draft.full};
       }
       // 内测发妆不依赖旬首是否已经拥有这件衣服，也不复制本旬新取得的物品。
-      if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:draft.hair,makeup:draft.makeup};
+      if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:Dressing.available(safePoint.state,draft.hair)?draft.hair:safePoint.state.dressLayers?.hair,makeup:draft.makeup};
     }
     current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
     refreshAvatars();
@@ -431,7 +439,7 @@ const Fitting=(()=>{
   function choose(id){
     if(!owner||owner!==state||typeof id!=='string')return;
     if(headPart(part)){
-      if(!internal||!Object.hasOwn(heads[part],id))return;
+      if(!internal||!Object.hasOwn(heads[part],id)||!Dressing.available(owner,id))return;
       stopDressing();
     }else{
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
