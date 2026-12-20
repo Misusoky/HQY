@@ -14586,6 +14586,10 @@ function npcTasteDisclosure(speech,id,value,asked=''){
   const short=new RegExp('^(?:嗯[，、]?|要说(?:颜色|口味|式样)[，、]?)?(?:还是|自然是|就|偏|是)?'+term+
     '(?:色的|色|的|些|一点|这口|这一味|的点心|的花样)?(?:呀|啊|呢|罢)?[。！!]*$','u');
   const suits=new RegExp('^'+term+'(?:色|的)?(?:点心|吃食|衣裳|花样|式样|颜色|这一味)?[，、]?(?:最|正|才|更)?合'+me+'的?(?:口味|胃口|心意|眼缘)','u');
+  // 「酸酸甜甜的东西，才最对奴婢的胃口」也是第一人称明确自述。
+  const palate=id==='food'&&new RegExp('^'+term+'(?:口儿?|味儿?|的(?:东西|点心|吃食|小菜|果子|蜜饯|口味|味道)?)?[，、\\s]*(?:才|倒|正)?(?:最|更|真|正)?(?:对|合)'+me+'的?(?:胃口|口味)(?:呢|呀|啊|罢了)?[。！!]*$','u');
+  // 先否认玩家的猜测，再说真正喜欢什么。否定前半句与被转述的话都不作证据。
+  const correction=id==='food'&&new RegExp('^'+me+'(?:哪儿|哪里|哪)(?:是|会|就)?(?:喜欢|爱|中意)(?:吃|喝)?[^—。！!？?]{1,24}[—–]{1,2}(?:说起来|说实话|其实)[，、：:]\\s*','u');
   const prefers=new RegExp('^'+me+'[，、\\s]*'+habit+
     (id==='food'?'(?:更?合口的是|最吃|最吃得惯|图的就是|口味(?:还是|更|带点|偏向)|更合胃口的是)'
     :id==='color'?'(?:挑衣裳(?:总|常|多)选|选料(?:总|常|多)挑|看着最顺眼的是|最常穿|平时多穿|还是更中意)'
@@ -14596,7 +14600,8 @@ function npcTasteDisclosure(speech,id,value,asked=''){
     .replace(/（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"/gu,q=>terms.includes(q.slice(1,-1))?q.slice(1,-1):'')
     .split(/(?<=[。！？；!?;])/u).some(sentence=>{
       // “我喜欢清淡，不爱油腻”只看前半句；不能把否定后面的词当喜好。
-      const part=sentence.trim().replace(/^(?:(?:不瞒(?:您|你|娘娘|小主)|说起来|说实话|要我说)[，、：:]\s*)+/u,'')
+      const cleaned=sentence.trim();
+      const part=(correction?cleaned.replace(correction,''):cleaned).replace(/^(?:(?:不瞒(?:您|你|娘娘|小主)|说起来|说实话|要我说)[，、：:]\s*)+/u,'')
         .replace(answerLead,'')
         .replace(quietAside,'')
         .split(/[，,](?:倒是|可|却)?不(?:爱|喜欢|喜吃|喜穿)/u,1)[0]
@@ -14606,7 +14611,7 @@ function npcTasteDisclosure(speech,id,value,asked=''){
       if(id==='color'&&value==='藕粉'&&/吃|喝|羹|冲|甜|碗/.test(part))return false;
       const lead=part.match(selfLead)?.[0]||'';
       const continuedSelf=lead&&!shiftSubject.test(lead.replace(new RegExp('^'+me,'u'),''))&&selfTail.test(part.slice(lead.length));
-      return continuedSelf||explicit.test(part)||direct.test(part)||reversed.test(part)||named.test(part)||suits.test(part)||prefers.test(part)||
+      return continuedSelf||explicit.test(part)||direct.test(part)||reversed.test(part)||named.test(part)||suits.test(part)||(palate&&palate.test(part))||prefers.test(part)||
         (asked===id&&(implicit.test(part)||short.test(part)));
     }));
 }

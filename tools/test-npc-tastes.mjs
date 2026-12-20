@@ -278,3 +278,29 @@ test('接着第一人称铺垫说日常喜好也能主动入档，但不认转�
   run("Game.bubble('npc',servantId,'奴婢从小舌头挑，往常更钟意一些咸鲜的小菜。')");
   assert.equal(run("knownNpcTastes(state,servantId).map(x=>x.value).join('/')"),'咸鲜');
 });
+
+test('素心实机：否认甜口后说酸酸甜甜最对胃口，当场只记酸甜，读档保留',()=>{
+  const run=fixture();
+  run(`pref.values={food:'甜口',color:'月白',style:'素净'};
+    sceneCtx.lines.push({who:'me',text:'（笑）所以你就是喜欢吃甜的啦？'});
+    const line='小主这是在逗奴婢呢。（眼角眉梢都松了松）奴婢哪儿是喜欢吃甜的——说起来，酸酸甜甜的东西，才最对奴婢的胃口。';
+    Game.saySceneLine({who:servantId,line});
+    Game.sayParts(Game.sceneParts({who:servantId,parts:[{type:'say',text:line}]}));`);
+  assert.equal(run('sys().length'),1);
+  assert.match(run('sys()[0]'),/喜欢酸甜（口味）$/);
+  assert.match(run('UI.sheetServantDetail(servantId)'),/喜好[\s\S]*酸甜/);
+  assert.equal(run("knownNpcTastes(normalizeState(JSON.parse(localStorage.getItem(SV.cur)).state),servantId)[0].value"),'酸甜');
+});
+test('胃口说法不将转述、玩笑、猜测、反问或纯否定当作本人喜好',()=>{
+  const run=fixture();
+  run(`for(const line of [
+    '奴婢哪儿是喜欢吃甜的。',
+    '她说，酸酸甜甜的东西，才最对奴婢的胃口。',
+    '酸酸甜甜的东西，才最对小主的胃口。',
+    '酸酸甜甜的东西，才最对奴婢的胃口吗？',
+    '那要是酸酸甜甜的东西才最对奴婢的胃口呢？',
+    '奴婢哪儿是喜欢吃甜的——说起来，酸甜的东西也许才对奴婢的胃口。'
+  ])Game.bubble('npc',servantId,line);`);
+  assert.equal(run('sys().length'),0);
+  assert.equal(run('knownNpcTastes(state,servantId).length'),0);
+});
