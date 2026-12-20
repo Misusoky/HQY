@@ -1,3 +1,4 @@
+import {inkQuote} from '../../_lib/ink-tariff.mjs';
 import {bridgeRequest,FORMAL} from '../../_lib/ink-bridge.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
 const MODEL = 'deepseek-flash';
@@ -65,11 +66,6 @@ function relayUsage(u){
   }
   return {prompt_tokens:u?.prompt_tokens,completion_tokens:u?.completion_tokens,
     prompt_cache_hit_tokens:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0};
-}
-function playerQuote(u){
-  const {prompt_tokens:i,prompt_cache_hit_tokens:c,completion_tokens:o}=u||{};
-  if([i,c,o].some(x=>!Number.isSafeInteger(x)||x<0)||c>i||(!i&&!o))return 0;
-  return Math.min(24000,Math.max(1000,Math.ceil(((i-c)*5+c+o*30)/10)));
 }
 async function settleReceipt(db,id,actionId,receipt,now){
   const found=()=>db.prepare('SELECT quote FROM trial_ink_receipts WHERE pass_id=? AND action_id=? AND settled=1').bind(id,actionId).first();
@@ -176,7 +172,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       try{rollout=await db.prepare('SELECT enabled, pilot=? AS is_pilot FROM trial_ink_rollout WHERE id=1').bind(id).first()}catch{}
     }
     const useLedger=!!rollout;
-    const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1);
+    const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1||!!linkedFormalPass);
     const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0))`:poolTotal;
     const selectBalance=balanceSql(poolTotalSql);
     const proof=paused&&token?proofCookie(request):null;
@@ -259,6 +255,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     }
     if(action==='notice'){
       if(!metered||!id)return json({show:false});
+      if(rollout.enabled!==1)return json({show:false,pending:true});
       const won=await db.prepare(`INSERT INTO trial_ink_notice_seen(pass_id,opened_at)
         SELECT id,? FROM trial_passes WHERE id=? AND expires_at>?
         ON CONFLICT(pass_id) DO NOTHING RETURNING pass_id`).bind(now,id,now).first();
@@ -285,8 +282,11 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const maxTokens=Math.min(desired,Math.floor((LIMIT-inputReserve)/OUTPUT_RATE));
     if(maxTokens<1)return depleted(now);
     // Reserve at peak price before the external request. Atomic checks cover parallel turns.
+    const prefer=input.body.inkType==='songyan'?'songyan':'hui';
+    if(metered&&input.body.inkType!=null&&!['hui','songyan'].includes(input.body.inkType))
+      return error('请选择可用的笔墨。',400);
     const providerUnit=inputReserve+maxTokens*OUTPUT_RATE;
-    const reserve=metered?providerUnit*3:providerUnit;
+    const reserve=metered&&prefer==='songyan'?providerUnit*3:providerUnit;
     const actionId=metered?(input.body.actionId==null?crypto.randomUUID():uuid(input.body.actionId)):null;
     if(metered&&!actionId)return error('这次请求编号不对。',400);
     const callId=crypto.randomUUID();
@@ -321,7 +321,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
     if(metered){
       const relayBody={messages,max_tokens:maxTokens,stream:false};
-      const outcome=await routeTrial({...routing,upstream,wallClock:clock,relayKey:env.DDTOKENS_API_KEY,deepSeekKey:apiKey,
+      const outcome=await routeTrial({...routing,upstream,wallClock:clock,relayKey:prefer==='songyan'?env.DDTOKENS_API_KEY:'',deepSeekKey:apiKey,
         relayBody,deepSeekBody:payload});
       let reserveUsed=0;
       const attempts=outcome.attempts.map(a=>{
@@ -338,7 +338,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
           quotedAtKnownRate:!!(official&&cost),input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
       });
       const u=outcome.data?.usage;
-      const charge=outcome.outcome==='generated'?playerQuote(relayUsage(u)):0;
+      const charge=outcome.outcome==='generated'?inkQuote(u,prefer):0;
       // Keep all provider holds, including abandoned attempts, out of personal balances.
       await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=? WHERE call_id=?')
         .bind(JSON.stringify(attempts),charge,reserveUsed,callId).run();

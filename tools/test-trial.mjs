@@ -268,17 +268,17 @@ test('笔墨可只分给一路；另一条明确分配的接口不会被全局�
  await play('story');await play('other');
  assert.deepEqual(calls.splice(0),[
   ['story.example','Bearer story-fixture','custom-story'],
-  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']
+  ['hongqiangyin-preview.pages.dev',undefined,'徽墨']
  ]);
  settings.storyApiProfile='@ink';settings.otherApiProfile='aux-saved';
  prefs.set('hqy_ink_priority','0');await play('story');await play('other');
  assert.deepEqual(calls.splice(0),[
-  ['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash'],
+  ['hongqiangyin-preview.pages.dev',undefined,'徽墨'],
   ['aux.example','Bearer aux-fixture','custom-aux']
  ]);
  settings.otherApiProfile='';
  await play('other');
- assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'deepseek-flash']);
+ assert.deepEqual(calls.at(-1),['hongqiangyin-preview.pages.dev',undefined,'徽墨']);
 });
 
 test('cached input settles at its peak discount, while caps and old spending stay unchanged',async()=>{
@@ -537,7 +537,7 @@ test('normal trial admits beyond 100 historical passes; burst protection is temp
 });
 const enableV2 = f => {f.env.DDTOKENS_API_KEY='relay-test';f.db.exec('UPDATE trial_ink_rollout SET enabled=1');return f;};
 const identifier='83e350e1-d8cb-4bc7-8bc1-59d4b005f1b2';
-const sendNew={...data,actionId:identifier};
+const sendNew={...data,actionId:identifier,inkType:'songyan'};
 const v2reply=(usage={prompt_tokens:4000,completion_tokens:100})=>Response.json({choices:[{message:{content:'好'}}],usage});
 test('v2 ordered fallback with a historical balance; successful debit settles exactly once',async()=>{
   const f=enableV2(fixture()),key=await f.claim();
@@ -570,7 +570,7 @@ test('v2 all-provider failure does not take personal ink; without action id old 
   const remaining=async()=>(await (await f.request('status',{key})).json()).remaining;
   assert.equal(await remaining(),1000000);
   const legacy=await f.request('chat',{key,data,out:async()=>v2reply()});
-  assert.equal(legacy.status,200,await legacy.clone().text());assert.equal(await remaining(),997700);
+  assert.equal(legacy.status,200,await legacy.clone().text());assert.equal(await remaining(),997125);
 });
 test('v2 Beijing refill and survey credit use settled ink and preserve old rows',async()=>{
   const f=enableV2(fixture()),key=await f.claim();
@@ -612,4 +612,16 @@ test('disabled rollout preserves DeepSeek for normal players and limits the new 
   assert.equal((await (await f.request('status',{key:pass})).json()).inkV2,true);
   assert.equal((await (await f.request('status',{key:neighbor})).json()).inkV2,false);
   assert.equal((await f.request('chat',{key:neighbor,data:sendNew})).status,200);
+});
+test('same usage: 徽墨 is 25% more, 松烟墨 keeps its rate if both relay models fail',async()=>{
+  const f=enableV2(fixture()),key=await f.claim(),calls=[];
+  const provider=async(_,req)=>{
+    const {model}=JSON.parse(req.body);calls.push(model);
+    return model.startsWith('claude')?new Response('failed',{status:502}):v2reply({prompt_tokens:4000,prompt_cache_hit_tokens:0,completion_tokens:100});
+  };
+  const hui=await (await f.request('chat',{key,data:{...sendNew,inkType:'hui'},out:provider})).json();
+  assert.deepEqual(calls,['deepseek-flash']);assert.equal(hui.inkCharge,2.875);
+  const backup=await (await f.request('chat',{key,data:{...sendNew,actionId:crypto.randomUUID()},out:provider})).json();
+  assert.equal(backup.model,'deepseek-flash');assert.equal(backup.inkCharge,2.3);
+  assert.deepEqual(calls.slice(1),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
 });

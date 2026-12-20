@@ -11,7 +11,7 @@ const Trial=(()=>{
     noticePending=true;
     try{
       const r=await request('notice',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-      if(!r.ok)return;
+      if(!r.ok||r.data.pending)return;
       if(r.data.show)d.showModal();
       showed=true;try{localStorage.setItem(noticeSeen,'1')}catch{}
     }catch{}finally{noticePending=false}
@@ -37,7 +37,7 @@ const Trial=(()=>{
   function configuredHere(s,lane){return typeof configuredApi==='function'?configuredApi(s,lane):s}
   function usesInk(s,lane){
     const route=configuredHere(s,lane);
-    return route.profileId==='@ink'||(!route.profileId&&active());
+    return ['@ink','@ink-hui','@ink-songyan'].includes(route.profileId)||(!route.profileId&&active());
   }
   function savePriority(on){
     preference=on?'1':'0';
@@ -175,16 +175,16 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,usesInk,claim,refresh,settle,routeModel:()=>snapshot?.inkV2?'笔墨':'deepseek-flash',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
+  return {start,enter,active,usesInk,claim,refresh,settle,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
     surveyOpen,surveyClose,surveySubmit,surveyReady,
     pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
     <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。同一个试玩凭证只能提交一次问卷、领取一次奖励，用完也可以用自己的接口继续原档。</p>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
+    <p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
     ${typeof UI!=='undefined'&&UI.paneApiAssignments?UI.paneApiAssignments(true):''}
-    ${priorityPane()}
     <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
       <button type="button" id="trialSurveyOpen" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialSurveyDialog" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button>
     </section>
