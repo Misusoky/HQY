@@ -3410,7 +3410,7 @@ const UI={
   },
   sheetSettings(){
     return this.splitPanes('settings',[
-      ...(typeof Trial!=='undefined'&&Trial.scope?[{k:'笔墨',html:Trial.pane()}]:[]),
+      ...(typeof Trial!=='undefined'&&Trial.scope?[{k:'笔墨',html:Trial.pane(this.inkApiRoutingPane())}]:[]),
       {k:'存档',html:this.paneSaves()},
       {k:'通用',html:this.paneGeneral()},
       {k:'API设置',html:this.paneApi()},
@@ -3552,6 +3552,34 @@ const UI={
     if(configuredApi(s,'story').missing||configuredApi(s,'other').missing)return '需重选';
     return selectedApiProfile(s,'story')||selectedApiProfile(s,'other')?'已指定':'默认';
   },
+  async changeInkApiRoute(lane,select){
+    await Game.assignApiProfile(lane,select.value,select);
+    const current=selectedApiProfile(loadSettings(),lane);
+    select.value=['@ink-hui','@ink-songyan'].includes(current)?'@ink':current;
+  },
+  apiRouteRows(s,profs,hasInk=false){
+    const options=lane=>{
+      const saved=selectedApiProfile(s,lane);
+      const selected=hasInk&&['@ink-hui','@ink-songyan'].includes(saved)?'@ink':saved;
+      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk?[['@ink','笔墨（松烟墨）','songyan']]:[]),
+        ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
+        ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
+      if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
+      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+((Trial.enabled(ink)||Trial.enabled('hui'))?'':' disabled'):''}>${esc(label)}</option>`).join('');
+    };
+    return `
+        <div class="api-route"><label for="routeStoryApi">剧情对话</label><select id="routeStoryApi" onchange="${hasInk?"UI.changeInkApiRoute('story',this)":"Game.assignApiProfile('story',this.value,this)"}">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
+        <div class="api-route"><label for="routeOtherApi">其他用途</label><select id="routeOtherApi" onchange="${hasInk?"UI.changeInkApiRoute('other',this)":"Game.assignApiProfile('other',this.value,this)"}">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
+    `.trimStart();
+  },
+  inkApiRoutingPane(){
+    return `<div class="sec" style="margin-top:14px">
+      <div class="sec-cap">模型分工</div>
+      ${this.apiRouteRows(loadSettings(),readApiProfiles(),true)}
+      <div class="sheet-note">自配接口可在「API设置」添加并存为常用。</div>
+    </div>`;
+  },
   paneApi(){
     const s=loadSettings();
     const profs=readApiProfiles();
@@ -3565,17 +3593,6 @@ const UI={
         </div>
         <div class="sl-ops"><button onclick="Game.applyApiProfile(${i})" ${active?'disabled':''}>${active?'使用中':'使用'}</button><button class="danger" onclick="Game.deleteApiProfile(${i})">删除</button></div>
       </div>`;}).join(''):'';
-    const options=lane=>{
-      const hasInk=typeof Trial!=='undefined'&&Trial.scope;
-      const saved=selectedApiProfile(s,lane);
-      const selected=hasInk&&['@ink-hui','@ink-songyan'].includes(saved)?'@ink':saved;
-      const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
-        ...(hasInk?[['@ink','笔墨（松烟墨）','songyan']]:[]),
-        ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
-        ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
-      if(selected&&!items.some(([id])=>id===selected))items.push([selected,'原接口已删除，请重选']);
-      return items.map(([id,label,ink])=>`<option value="${escAttr(id)}"${id===selected?' selected':''}${ink?' data-ink-type="'+ink+'"'+((Trial.enabled(ink)||Trial.enabled('hui'))?'':' disabled'):''}>${esc(label)}</option>`).join('');
-    };
     return `<div class="api-config">
       <div class="api-fields" oninput="Game.clearApiTest()">
         <label for="setKey">API Key</label>
@@ -3599,11 +3616,9 @@ const UI={
         <div id="apiTestRes" role="status" style="display:none"></div>
       </div>
       ${profs.length?`<details class="api-fold"><summary>常用接口<small>${profs.length}/${API_PROFILES_MAX}</small></summary>${profHtml}</details>`:''}
-      <details class="api-fold">
+      ${typeof Trial!=='undefined'&&Trial.scope?'':`<details class="api-fold">
         <summary>接口分工<small id="apiRouteStatus">${this.apiRouteStatus(s)}</small></summary>
-        <div class="api-route"><label for="routeStoryApi">剧情对话</label><select id="routeStoryApi" onchange="Game.assignApiProfile('story',this.value,this)">${options('story')}</select><button class="minibtn" id="btnTestApi" onclick="Game.testApi('story')">测试</button></div>
-        <div class="api-route"><label for="routeOtherApi">其他用途</label><select id="routeOtherApi" onchange="Game.assignApiProfile('other',this.value,this)">${options('other')}</select><button class="minibtn" id="btnTestOtherApi" onclick="Game.testApi('other')">测试</button></div>
-      </details>
+${this.apiRouteRows(s,profs)}      </details>`}
       <details class="api-fold"><summary>本地数据</summary>
         <div class="sheet-note">Key 只保存在本机浏览器。版本 ${BUILD}。</div>
         <button class="btn btn-ghost" onclick="Game.clearAll()">清空本地全部数据</button>

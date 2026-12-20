@@ -8,7 +8,8 @@ function fixture(){
   const calls=[],replies=[],targets=[];
   const settings={apiKey:'offline',baseUrl:'https://invalid.example/v1',model:'sample',stream:false};
   const ctx=vm.createContext({
-    AbortController,TextDecoder,console:{info(){},warn(){}},setTimeout(){},clearTimeout,
+    crypto:{randomUUID:()=> '12345678-1234-4123-8123-123456789abc'},
+    URL,AbortController,TextDecoder,console:{info(){},warn(){}},setTimeout(){},clearTimeout,
     document:{documentElement:{dataset:{}},addEventListener(){}},window:{addEventListener(){}},
     navigator:{},location:{search:''},localStorage:{getItem:()=>JSON.stringify(settings)},
     fetch:async(url,opts)=>{
@@ -377,4 +378,41 @@ test('下拉即保存；改备注不改分工；另一路留空明确跟随剧�
   result.join(',')`);
  assert.equal(values,'two,one,two');
  assert.doesNotMatch(run('UI.paneApi()'),/setOtherModel|两者共用/);
+});
+
+test('内测计费只结通过的那次，自动修复和重复确认共用行动号',async()=>{
+  const {run,ask,calls,replies,targets}=fixture();
+  run(`globalThis.Trial={scope:true,usesInk:()=>true,routeType:()=> 'songyan',routeModel:()=> 'haiku',
+    endpoint:()=> 'https://dev.example/api/trial/chat',refresh:async()=>null};`);
+  const valid=JSON.stringify({narrative:'听见鸟鸣。',hasEvent:false,options:[],statePatch:{log:'在树下小坐'}});
+  const gateway=(text,receipt)=>Response.json({choices:[{message:{content:text},finish_reason:'stop'}],inkReceipt:receipt});
+  replies.push(gateway('不是合法 JSON','discarded'),gateway(valid,'accepted'),Response.json({settled:true}));
+  assert.equal(await ask({}),valid);
+  assert.deepEqual(targets.map(x=>String(x.url)),['https://dev.example/api/trial/chat','https://dev.example/api/trial/chat','https://dev.example/api/trial/settle']);
+  assert.ok(calls[0].actionId);assert.equal(calls[0].actionId,calls[1].actionId);
+  assert.deepEqual(calls[2],{actionId:calls[0].actionId,inkReceipt:'accepted'});
+});
+
+test('内测剧情纠偏可以选定上屏回包后结账；旧候选、失败和自配接口不产生结账请求',async()=>{
+  const {run,calls,replies,targets}=fixture();
+  run(`globalThis.Trial={scope:true,usesInk:()=>true,routeType:()=> 'songyan',routeModel:()=> 'haiku',
+    endpoint:()=> 'https://dev.example/api/trial/chat',refresh:async()=>null};
+    globalThis.inkTestAction=newTrialInkAction()`);
+  const a=JSON.stringify({narrative:'旧候选。',hasEvent:false,options:[],statePatch:{log:'旧'}});
+  const b=JSON.stringify({narrative:'新候选。',hasEvent:false,options:[],statePatch:{log:'新'}});
+  const gateway=(text,receipt)=>Response.json({choices:[{message:{content:text},finish_reason:'stop'}],inkReceipt:receipt});
+  replies.push(gateway(a,'old'),gateway(b,'new'));
+  await run(`callModel('',{messages:[{role:'user',content:'对话'}],inkAction:inkTestAction})`);
+  await run(`callModel('',{messages:[{role:'user',content:'修正'}],inkAction:inkTestAction})`);
+  assert.equal(calls.length,2);
+  replies.push(Response.json({settled:true}));
+  await run(`settleTrialInk(inkTestAction,${JSON.stringify(b)})`);
+  await run(`settleTrialInk(inkTestAction,${JSON.stringify(a)})`);
+  assert.equal(calls.length,3);assert.equal(calls[2].inkReceipt,'new');
+  replies.push(Response.json({message:'请求失败'},{status:502}));
+  await assert.rejects(run(`callModel('',{messages:[{role:'user',content:'对话'}]})`),/请求失败/);
+  run(`Trial.usesInk=()=>false`);
+  replies.push(a);
+  await run(`callModel('',{messages:[{role:'user',content:'另一个接口'}]})`);
+  assert.equal(calls.length,5);assert.ok(!calls[4].actionId);assert.match(String(targets[4].url),/invalid.example/);
 });

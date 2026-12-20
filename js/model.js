@@ -726,11 +726,38 @@ function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
   return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
 }
+function newTrialInkAction(){
+  const id=globalThis.crypto?.randomUUID?.();
+  return id?{id,receipts:new Map(),posted:false}:null;
+}
+function settleTrialInk(action,raw){
+  if(!action||action.posted)return;
+  const inkReceipt=action.receipts.get(raw);
+  if(!inkReceipt)return;
+  action.posted=true;
+  action.receipts.clear();
+  const body=JSON.stringify({actionId:action.id,inkReceipt});
+  const send=async()=>{
+    for(let i=0;i<2;i++){
+      const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),5000);
+      try{
+        const r=await fetch(new URL('settle',Trial.endpoint()),{
+          method:'POST',credentials:'same-origin',redirect:'error',keepalive:true,
+          headers:{'Content-Type':'application/json'},body,signal:ctrl.signal
+        });
+        if(r.ok||r.status<500)break;
+      }catch{}finally{clearTimeout(timer)}
+    }
+    void Trial.refresh();
+  };
+  return send();
+}
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const settings=loadSettings(),lane=modelLaneFor(opts);
   const trial=typeof Trial!=='undefined'&&Trial.usesInk(settings,lane);
   const inkType=trial?Trial.routeType(settings,lane):null;
+  const inkAction=trial&&Trial.scope?(opts?.inkAction||newTrialInkAction()):null;
   if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
   const s=trial?settings:configuredApi(settings,lane);
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
@@ -756,7 +783,8 @@ async function callModel(userMsg,opts){
   const checkMode=opts?.storyCheck||(opening?(emperorOpening(userMsg)?'emperor':'opening'):'');
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
-  const timeoutMs=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
+  const configuredTimeout=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
+  const timeoutMs=trial?Math.max(45_000,configuredTimeout):configuredTimeout;
   const allowStream=!trial&&s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
@@ -802,6 +830,7 @@ async function callModel(userMsg,opts){
   let usageTotal=null;
   const send=async messages=>{
     if(opts?.signal?.aborted)throw abortedError();
+    let inkReceipt=null;
     const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
     modelControllers.add(ctrl);
     const forwardAbort=()=>ctrl.abort();
@@ -812,7 +841,7 @@ async function callModel(userMsg,opts){
       let res;
       // 只有 400/422 明确不接受参数时才去掉它。同一轮不重开计时器，后续请求沿用兼容格式。
       for(;;){
-        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial?{inkType}:{})};
+        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial?{inkType}:{}),...(inkAction?{actionId:inkAction.id}:{})};
         if(modes.format)body.response_format={type:'json_object'};
         if(allowStream&&modes.stream)body.stream=true;
         res=await fetch(url,{
@@ -822,7 +851,7 @@ async function callModel(userMsg,opts){
           body:JSON.stringify(body)
         });
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
-        if(trial)void Trial.refresh();
+        if(trial&&(!inkAction||!res.ok))void Trial.refresh();
         if(res.ok)break;
         const text=(await res.text()).slice(0,300);
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
@@ -839,6 +868,7 @@ async function callModel(userMsg,opts){
         if(!obj||typeof obj!=='object')return;
         if(Array.isArray(obj)){for(const x of obj)takeObj(x);return}
         if(obj.error){const em=obj.error.message||obj.error.code||JSON.stringify(obj.error);throw new Error('接口返回错误：'+em)}
+        if(inkAction&&typeof obj.inkReceipt==='string'&&obj.inkReceipt)inkReceipt=obj.inkReceipt;
         if(obj.usage)usage=obj.usage;
         else if(obj.usageMetadata&&!usage)usage={prompt_tokens:obj.usageMetadata.promptTokenCount,completion_tokens:obj.usageMetadata.candidatesTokenCount,cached_tokens:obj.usageMetadata.cachedContentTokenCount,thought_tokens:obj.usageMetadata.thoughtsTokenCount};
         if(obj.model)respModel=obj.model;
@@ -920,6 +950,7 @@ async function callModel(userMsg,opts){
         err.empty=true;err.raw='';err.detail=`模型：${respModel||s.model||'—'}${finish?`｜finish_reason：${finish}`:''}`;
         throw err;
       }
+      if(inkAction&&inkReceipt)inkAction.receipts.set(content,inkReceipt);
       return content;
     }catch(e){
       if(timedOut){const err=new Error(`请求超时（${Math.round(timeoutMs/1000)} 秒），请重试或换更快的模型`);err.timeout=true;throw err}
@@ -945,7 +976,10 @@ async function callModel(userMsg,opts){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
       const payload=validate(raw);
       const correction=canRetry&&opts?.review?.(payload);
-      if(!correction)return raw;
+      if(!correction){
+        if(inkAction&&!opts?.inkAction)void settleTrialInk(inkAction,raw);
+        return raw;
+      }
       if(opts?.sceneBudget)opts.sceneBudget.retried=true;
       messages=retryMessages(baseMsgs,correction);
     }catch(e){

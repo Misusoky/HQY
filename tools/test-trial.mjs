@@ -56,11 +56,11 @@ test('default and Songyan select only fixed upstream; Haiku strips random settin
  ['https://ddtnew.com/v1/chat/completions','claude-haiku-5-5','Bearer song-secret','manual']]);
  const req=f.calls[1].b;assert.equal(req.temperature,undefined);assert.equal(req.tools,undefined);assert.equal(req.max_tokens,2300);
  const row=f.db.prepare("SELECT * FROM dev_ink_calls WHERE ink_type='songyan'").get();
- assert.equal(row.input_tokens,200);assert.equal(row.output_tokens,40);assert.equal(row.cache_read,100);assert.equal(row.outcome,'generated');
+ assert.equal(row.input_tokens,200);assert.equal(row.output_tokens,40);assert.equal(row.cache_read,100);assert.equal(row.outcome,'ready:1000');
  const state=await (await f.send('status',{cookie})).json();
- assert.equal(state.remaining,999276);assert.equal(state.ink,999);assert.equal(state.inkLimit,1000);
+ assert.equal(state.remaining,998000);assert.equal(state.ink,998);assert.equal(state.inkLimit,1000);
 });
-test('explicit nonadmission may try 4.5 once; timeout, 400 parameter errors and work already metered never retry',async()=>{
+test('explicit nonadmission may try 4.5 once; network errors, 400 parameter errors and work already metered never fan out',async()=>{
  const f=fixture(),cookie=await f.claim(),body={...data,inkType:'songyan'};
  const reply=m=>m.model.endsWith('5-5')?Response.json({error:{code:'no_available_channel'}},{status:503}):Response.json({choices:[{message:{content:'好'}}]});
  assert.equal((await f.send('chat',{cookie,body,behavior:reply})).status,200);
@@ -70,16 +70,16 @@ test('explicit nonadmission may try 4.5 once; timeout, 400 parameter errors and 
  ()=>Response.json({error:{code:'model_not_found'},usage:{completion_tokens:10}},{status:404})]){
   const before=f.calls.length;assert.equal((await f.send('chat',{cookie,body,behavior})).status,502);assert.equal(f.calls.length,before+1);
  }
- assert.equal(f.db.prepare('select count(*) n from dev_ink_calls').get().n,4);
+ assert.equal(f.db.prepare('select count(*) n from dev_ink_calls').get().n,5);
 });
-test('DeepSeek backs up two explicitly unavailable Haiku routes, with one ledger row',async()=>{
+test('DeepSeek backs up two explicitly unavailable Haiku routes, with one player debit',async()=>{
  const f=fixture(),cookie=await f.claim();
  const behavior=b=>b.model.startsWith('claude')?Response.json({error:{code:'no_available_channel'}},{status:503}):Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:300,prompt_cache_hit_tokens:100,prompt_cache_miss_tokens:200,completion_tokens:40}});
  const res=await f.send('chat',{cookie,body:{...data,inkType:'hui',response_format:{type:'json_object'}},behavior});
  assert.equal(res.status,200);assert.equal((await res.json()).model,'deepseek-flash');
  assert.deepEqual(f.calls.map(x=>x.b.model),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
  assert.equal(f.calls[2].b.response_format.type,'json_object');
- assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM dev_ink_calls').get().n,1);
+ assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM dev_ink_calls WHERE outcome='billed'").get().n,1);
 });
 test('keeps seats but no request-count cap; old selectors use the same balance and reset at Beijing midnight',async()=>{
  const f=fixture();
@@ -99,7 +99,7 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  const pass=f.db.prepare('select id from dev_ink_passes').get().id;
  const tx=Date.parse('2026-12-20T15:50:00Z');
  const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge) values(?,?,?,?,?)");
- seed.run('expensive',pass,'hui',tx,965000);
+ seed.run('expensive',pass,'hui',tx,935000);
  const body={inkType:'hui',messages:[{role:'user',content:'several words'}],max_tokens:1000};
  const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
  assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,1);
@@ -126,7 +126,8 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  assert.equal(vm.runInContext("Trial.usesInk({other:'@ink-songyan'},'other')",ctx),true);
  assert.match(vm.runInContext('Trial.pane()',ctx),/指定过的就按分工走/);
  assert.match(vm.runInContext('Trial.pane()',ctx),/剩余笔墨：973 \/ 1000/);
- const markup=vm.runInContext('Trial.pane()',ctx);
+ const markup=vm.runInContext("Trial.pane('<section aria-label=模型分工></section>')",ctx);
+ assert.match(markup,/模型分工|先去「API设置」/);
  assert.doesNotMatch(markup,/devInkUse|关闭优先使用/);
  assert.match(markup,/刷新笔墨/);
  assert.doesNotMatch(markup,/data-dev-ink|徽墨/);

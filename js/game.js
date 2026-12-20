@@ -5894,6 +5894,9 @@ const Game={
     req.modelLane=endReq?'other':'story';
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':social?'emperor':'scene';
     const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
+    // 内容纠偏可能另外调用一次模型：选定真正要上屏的那份后再结一次账。
+    if(isTalk&&typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),req.modelLane))
+      req.inkAction=newTrialInkAction();
     if(paceTurn)req.sceneBudget={retried:false};
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf))},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -5911,7 +5914,7 @@ const Game={
         }
         return p;
       };
-      let p=normalize(parsePayload(raw)),paceHeld=false;
+      let p=normalize(parsePayload(raw)),paceHeld=false,acceptedInkReply=raw;
       const diagnose=q=>{
         if(!paceTurn)return {echo:'',handoff:''};
         const visible=this.sceneParts(q.scene||{});
@@ -5933,14 +5936,15 @@ const Game={
           const candidate=normalize(parsePayload(fixed)),next=diagnose(candidate);
           const cs=candidate.scene||{};
           if((this.sceneParts(cs)?.length||cs.line||candidate.narrative)&&!next.echo&&(!next.handoff||issue.echo||emptyResolve)){
-            p=candidate;issue=next;
+            p=candidate;issue=next;acceptedInkReply=fixed;
           }
         }catch(e){
           if(sceneCtx!==offerScene||lastRequest!==request)return;
           if(e.name==='AbortError'||emptyResolve)throw e;
         }
       }
-      if(issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;}
+      if(issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;acceptedInkReply=null;}
+      if(req.inkAction&&acceptedInkReply)void settleTrialInk(req.inkAction,acceptedInkReply);
       lastRequest=null;
       if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
