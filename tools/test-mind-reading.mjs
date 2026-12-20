@@ -153,3 +153,32 @@ test('有可用隐秘时优先给把柄；无隐秘时明说只听见心思',asy
   assert.equal(run("spyLeverageRows().length"),1);
   assert.match(run("UI.mindSection('x')"),/没有发现新的把柄/);
 });
+
+test('读心不把她的出身写给来劝慰的主控，错稿不显示、不消耗读心笺',async()=>{
+  const wrong='织户出身，却偏要做这副不借门第的清淡模样。我这西配殿的花枝，她怕是还没看明白。';
+  const {run,requests,notices}=fixture(wrong);
+  run(`state.protagonist.family='官员：父任五品刺史';
+    state.npcs.x.profile.biography=[{text:'今岁选秀入宫，出身织户出身'}];
+    Game.readMind('x');`);
+  await new Promise(setImmediate);
+  const req=requests[0],payload=JSON.parse(req.messages[1].content.split('资料如下：\n')[1]);
+  assert.deepEqual(payload.origins,{speaker:'织户',player:'官员：父任五品刺史'});
+  assert.match(req.review({impression:wrong}),/不交换身世/);
+  assert.match(req.review({impression:'你也是织户出身，何必来劝我。'}),/不交换身世/);
+  assert.equal(req.review({impression:'我本是织户出身，她肯来宽慰我，倒有几分真心。'}),'');
+  assert.equal(req.review({impression:'你劝我不必在意门第，我倒愿听这一回。'}),'');
+  assert.ok(req.strictReview);
+  assert.equal(run('state.inventory[0].count'),2);
+  assert.equal(run('impView.x'),null);
+  assert.match(notices.at(-1),/读心笺已退回/);
+});
+
+test('已有相同家世时可承接；不同档案不拿共历或转述替换原设定',()=>{
+  const {run}=fixture('');
+  run(`state.npcs.x.profile.biography=[{text:'出身医家出身，略通药理'}];
+    state.protagonist.familyBackstory='我自幼长在医家，入宫时方与她相识。';`);
+  assert.equal(run(`mindReadOriginConsistent('你我同是医家出身。',mindReadOrigins(state,'x'),mindReadCourt(state,'x'))`),true);
+  assert.equal(run(`delete state.protagonist.familyBackstory;
+    mindReadOriginConsistent('你我同是医家出身。',mindReadOrigins(state,'x'),mindReadCourt(state,'x'))`),false);
+  assert.equal(run(`mindReadOriginConsistent('你说「我虽是医家出身也无妨」，我记下了。',mindReadOrigins(state,'x'),mindReadCourt(state,'x'))`),true);
+});

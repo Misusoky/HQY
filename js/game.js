@@ -8693,16 +8693,18 @@ const Game={
       .filter(h=>((h.narrative||'')+' '+(h.focus||'')+' '+(h.choice||'')).indexOf(name)>-1)
       .map(h=>`第${xunNoOf(h.turn)}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
     const court=mindReadCourt(state,id);
-    const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。impression 是被窥人物的心里原话，一两句，最多80字。说话的「我」始终是被窥人物，「你」始终是玩家主控。主控来历里写的入宫缘由、家世和经历属于主控；被窥人物的经历从自己的档案读取。被窥人物按其所知想这件事，不替主控想、不推测她未说的心思。以 currentCourt 的现位号和尊卑为准，封号不等于位份；旧记录只用来承接旧事。只说一项有依据的眼下心思，不另编隐秘。';
-    const payload={speaker:name,listener:court.player.name,currentCourt:court,speakerHidden:npc.hidden||{},speakerProfile:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentTogether:hist};
+    const origins=mindReadOrigins(state,id);
+    const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。用被窥人物本人一两句心里话，最多80字。「我」始终是被窥人物，「你」始终是玩家主控。origins.speaker 是我自己的家世，origins.player 是你自己的家世；空白就从关系和眼下见闻写。碰到身世，写清「我」或具体是谁。来劝我的人不因此有了我的来历；旧对话记录是相处经过，不是两人家谱。以 currentCourt 的现位号和尊卑为准，优先于 hidden 类资料（speakerHidden）和旧履历；封号不等于位份。只说一项有依据的心思。';
+    const payload={speaker:name,listener:court.player.name,currentCourt:court,origins:{speaker:origins.speaker,player:origins.player},speakerHidden:npc.hidden||{},
+      speakerProfile:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentTogether:hist};
     const msg=`请写「${name}」的心声。${name}是被窥的人，${court.player.name}才是主控。资料如下：\n`+JSON.stringify(payload);
-    const review=({impression}={})=>!impression||!mindReadPerspective(impression,court)||!mindReadRankConsistent(impression,court)
-      ?'请重写：只写被窥人物的心里原话。我是被窥的人，你是主控；不交换两人的身世、身份和想法。照现位份写。':'';
-    callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review})
+    const review=({impression}={})=>!impression||!mindReadPerspective(impression,court)||!mindReadOriginConsistent(impression,origins,court)||!mindReadRankConsistent(impression,court)
+      ?'请重写：只写被窥人物的心里原话。「我」是被窥者，「你」是主控。不交换身世、身份和想法。若不能确定谁的家世，改写她对这次来访或劝慰的反应。':'';
+    callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review,strictReview:true})
       .then(raw=>{
         if(state!==owner)return;
         const {impression}=parseMindImpression(raw);
-        if(!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
+        if(!mindReadOriginConsistent(impression,origins,court)||!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
         if(!mindReadRankConsistent(impression,court))throw new Error('所见与当前位份不符，读心笺已退回');
         const sec=mindSecretFor(state,id);
         if(sec&&!sec.learned)secretLearn(sec.id);

@@ -460,3 +460,17 @@ test('梁贤妃普通接话保留同场人物、相关暗流与旧约，不带�
   }
   assert.equal(run('saved===JSON.stringify({state,history,sceneCtx})'),true);
 });
+
+test('窥心纠正只重试一次；仍串写的回包不会交回游戏',async()=>{
+  const {ask,calls,replies}=fixture();
+  const wrong=JSON.stringify({impression:'你是织户出身。'});
+  const okay=JSON.stringify({impression:'我记得你今日来劝我。'});
+  const opts={expect:'impression',strictReview:true,review:({impression})=>impression.startsWith('你是')?'分清两人的身世。':''};
+  replies.push(wrong,wrong);
+  await assert.rejects(ask(opts),/读心笺已退回/);
+  assert.equal(calls.length,2);
+  assert.match(calls[1].messages.at(-1).content,/分清两人的身世/);
+  replies.push(wrong,okay);
+  assert.equal(await ask(opts),okay);
+  assert.equal(calls.length,4);
+});
