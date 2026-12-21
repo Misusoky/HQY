@@ -850,6 +850,53 @@ function isMajorTurn(patch,payload){
 }
 /* 侍女问话等旬中插话：本旬养成不在此结算。模型若仍写了才艺/属性成长，剔除键与对应变化条目 */
 const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|慧心|忌惮|体质|孕率)\s*[+＋\-－]/;
+// 对话收场只认已经发生、且数额吻合的银两交付；份例、买卖等按钮各自结账。
+const SCENE_SILVER_LEDGER_RE=/^(?:[【〔\[]\s*)?(?:银两|银钱|银子|余额|月俸|月例|份例|例银)\s*(?:[】〕\]]\s*)?(?:[：:]?\s*(?:[+＋\-－−]|增加|减少|到账|入账|发放|领取|扣除))/;
+function sceneSilverAmount(raw){
+  const simple={'零':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+  if(/^\d{1,4}$/.test(raw))return Number(raw);
+  if(Object.hasOwn(simple,raw))return simple[raw];
+  const tens=/^([一二两三四五六七八九]?)十([一二三四五六七八九]?)$/.exec(raw);
+  return tens?(simple[tens[1]]||1)*10+(simple[tens[2]]||0):NaN;
+}
+function sceneSilverDeltaMatches(lines,delta){
+  if(!Number.isInteger(delta)||!delta)return false;
+  const amount='([0-9零一二两三四五六七八九十]{1,4})\\s*两(?:银[两子钱]?)?';
+  const receive=new RegExp('(?:你(?:已|当场|便|随即)?(?:收下|接过|领到)|(?:(?:赏给|递给|交给|塞给|还给|给了)你|赏了你))\\s*'+amount);
+  const pay=new RegExp('你(?:已|当场|便|随即)?(?:付了|付给[^，,。]{1,12}|交了|递出|递给[^，,。]{1,12})\\s*'+amount);
+  const witnessed=new Set();
+  for(const row of lines||[]){
+    if(!row||row.rumor||!['npc','narr'].includes(row.who))continue;
+    for(const clause of String(row.text||'').split(/[。！？!?；;\n]/)){
+      if(/月俸|月例|份例|例银|未|不|没|尚|若|如若|如果|倘|打算|答应|许诺|日后|改日|明[日天]|次[日旬]|下[月旬]|回头|届时|本来|原先|上[旬月]|前[日旬]|昨日|听说|听闻|问道|退回/.test(clause))continue;
+      // NPC 台词只接受已交付的动作或明确直指玩家的给付，不能把闲聊提到的金额划进余额。
+      for(const [sign,pattern] of [[1,receive],[-1,pay]]){
+        const match=pattern.exec(clause);
+        if(match){const n=sceneSilverAmount(match[1]);if(n>0)witnessed.add(sign*n);}
+      }
+    }
+  }
+  return witnessed.size===1&&witnessed.has(delta);
+}
+function guardSceneSilver(p,lines,balance){
+  const patch=p?.statePatch;
+  let accepted=false;
+  if(patch&&typeof patch==='object'&&!Array.isArray(patch)){
+    const nested=patch.protagonist;
+    const dotted=Object.hasOwn(patch,'protagonist.silver');
+    const proposed=dotted?patch['protagonist.silver']:nested?.silver;
+    const agrees=!dotted||!Object.hasOwn(nested||{},'silver')||nested.silver===proposed;
+    if(nested&&typeof nested==='object'&&!Array.isArray(nested)&&Object.hasOwn(nested,'silver')){
+      const {silver,...rest}=nested;patch.protagonist=rest;
+    }
+    for(const key of Object.keys(patch))if(/^protagonist\.silver(?:\.|$)/.test(key))delete patch[key];
+    accepted=agrees&&Number.isSafeInteger(proposed)&&proposed>=0&&sceneSilverDeltaMatches(lines,proposed-balance);
+    if(accepted)patch['protagonist.silver']=proposed;
+  }
+  // 银两提示由真实数值差生成，收场文案不另报一笔。
+  if(Array.isArray(p?.changes))p.changes=p.changes.filter(change=>!SCENE_SILVER_LEDGER_RE.test(String(change).trim()));
+  return accepted;
+}
 function stripStandaloneGrowth(p){
   if(!p)return p;
   const patch=(p.statePatch&&typeof p.statePatch==='object'&&!Array.isArray(p.statePatch))?p.statePatch:{};
@@ -6527,7 +6574,7 @@ const Game={
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。例：「这幅《春山图》，本宫改日送给你。」才记 give；「奴婢明日遣人给您送一匹好布。」才记 receive。「能给我一匹布么」「我得空再看看」「打算送」不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const allyVisitClose=sceneCtx.bookedAllyVisit?'本场只约定日后见'+npcLifeName(sceneCtx.bookedAllyVisit)+'；尚未相见，不写成新待办、帝宠变化或已经赴约。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；银两只记刚才已经演过、向主控明确交付或由主控实际付给他人的金额；月俸和份例另由领份例登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -6574,6 +6621,7 @@ const Game={
       })};
     }
     if(sceneCtx&&sceneCtx.standalone)p=stripStandaloneGrowth(p); // 旬中问话不结算本旬养成，兜底剔除模型硬塞的才艺/属性成长
+    if(sceneCtx)guardSceneSilver(p,sceneCtx.lines,Number(state?.protagonist?.silver)||0);
     const firstNewLine=sceneCtx?.lines.length||0;
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
