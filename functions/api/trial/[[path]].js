@@ -84,7 +84,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       const redeemed=demo&&row.active?(await db.prepare(`SELECT ${demoBalanceSql('?')} AS current`).bind(id,id).first()).current:0;
       const remaining=row.active?Math.max(0,DAILY-row.used)+redeemed:null; // provider reserves can pause generation, not shrink the player's balance
       return json({available:true,enabledInkTypes,devMetered:true,billingVersion:'actual-v1',active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
-        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:inkOf(DAILY+redeemed),redeemEnabled:demo,redeemedInk:redeemed/1000,poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
+        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:demo?null:inkOf(DAILY),redeemEnabled:demo,redeemedInk:redeemed/1000,poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
     }
     if(request.method!=='POST'||request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return err('请求无效',403);
     if(action==='start'){
@@ -130,9 +130,9 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
        AND (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?)<2 RETURNING id`)
       .bind(callId,id,ink,now,safetyReserve,id,now,id,today,DAILY,id,today,safetyReserve,DAILY,safetyReserve,TOTAL,bill,id,'try:'+act+':*').first();
     if(!row){
-      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used`)
-        .bind(id,now,id,today).first();
-      return check?.active&&check.used<DAILY?err('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',429,'ink_safety_busy'):noInk();
+      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,${demo?demoBalanceSql('?'):0} AS redeemed`)
+        .bind(id,now,id,today,...(demo?[id,id]:[])).first();
+      return check?.active&&check.used<DAILY+check.redeemed?err('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',429,'ink_safety_busy'):noInk();
     }
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};

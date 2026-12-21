@@ -82,6 +82,7 @@ test('dev redemption provisions 1000 test ink atomically and a second browser ca
    const status=await f.status();
    assert.equal(status.remaining,2000000);
    assert.equal(status.redeemedInk,1000);
+   assert.equal(status.inkLimit,null);
    assert.equal(f.calls.length,0);
    const ledger=f.db.prepare('SELECT pass_id FROM dev_ink_code_redemptions WHERE digest=?').get(digest);
    const clock=Date.parse('2026-12-20T15:59:00Z');
@@ -91,5 +92,16 @@ test('dev redemption provisions 1000 test ink atomically and a second browser ca
    assert.equal((await f.status()).redeemedInk,999.75);
    f.advance(2*60_000);
    assert.equal((await f.status()).remaining,1999750);
+   for(let i=0;i<2;i++){
+     const another='HQYDEV'+crypto.randomUUID().replaceAll('-','').toUpperCase();
+     const hash=createHash('sha256').update('hqy-dev-redeem-v1:'+another).digest('hex');
+     demoCodeSet.add(hash);
+     try{assert.equal((await f.req('redeem',{code:another})).status,200)}
+     finally{demoCodeSet.delete(hash)}
+   }
+   const stacked=await f.status();
+   assert.equal(stacked.remaining,3999750);
+   assert.equal(stacked.redeemedInk,2999.75);
+   assert.equal(stacked.inkLimit,null);
  } finally {demoCodeSet.delete(digest)}
 });
