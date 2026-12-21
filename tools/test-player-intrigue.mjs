@@ -103,13 +103,12 @@ test('把柄详情总能另定目的，成算在证据上方',()=>{
   const html=run("UI.sheetLeverageDetail(pendingKey(lead))");
   assert.match(html,/施压成算[\s\S]*让她少几分忌惮[\s\S]*让她少几分宠爱[\s\S]*让她帮自己办件事[\s\S]*自定义[\s\S]*证据 0\/3/);
   assert.equal((html.match(/施压成算/g)||[]).length,1);
-  get('#intrigueGoalChoice').value='0';
-  assert.equal(run('leverageGoalSpec(lead,UI.pendingIntrigueGoal()).goal'),'给她点难堪');
+  assert.doesNotMatch(html,/沿用原目的|给她点难堪|逼她当面让一步/);
   get('#intrigueGoalChoice').value='custom';
   get('#intrigueGoal').value='让她把那封信还给我';
   assert.equal(run('leverageGoalSpec(lead,UI.pendingIntrigueGoal()).goal'),'让她把那封信还给我');
   run("lead.spyLeverage.goal='之前选的目标'");
-  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/沿用原目的：之前选的目标[\s\S]*自定义/);
+  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/上次目的：之前选的目标[\s\S]*自定义/);
 });
 
 test('成算区分把柄和目标的关联，旁证加成，真正亮证和出价才改变场上反应',()=>{

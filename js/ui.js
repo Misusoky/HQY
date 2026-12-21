@@ -1205,7 +1205,7 @@ const UI={
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
-      const {npc,fact,level,forgery}=item.spyLeverage;
+      const {npc,fact,goal,level,forgery}=item.spyLeverage;
       const title=dispName(npc);
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">证据 ${leverageEvidenceRows(item).length}/3 · ${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':item.discoverySource?' · '+esc(item.discoverySource):''}</span></button>`;
@@ -1251,14 +1251,14 @@ const UI={
   leverageGoalHtml(item,key){
     const goal=item.spyLeverage.goal;
     const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
-    const id=draft?.id||(goal?'former':'');
+    const id=draft?.id||'';
     const text=draft?.text||'';
-    const choices=[...(goal?[['former','沿用原目的：'+goal]]:[]),...Object.entries(LEVERAGE_GOAL_PRESETS),
-      ...INTRIGUE_GOAL_CHOICES.map((x,i)=>[String(i),x.title])];
+    const choices=Object.entries(LEVERAGE_GOAL_PRESETS);
     const spec=leverageGoalSpec(item,{id,text}),needsText=id==='help'||id==='custom';
     return `<div class="sec"><div class="sec-cap" data-leverage-goals>这场要办成什么</div>
       <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?leveragePressureChance(item,spec)+'%':'定好目的后显示'}</span></div>
       <p class="sheet-note">这是开场前的估计，看把柄是否切中目的，也看有几条旁证。进场后，要看你怎么亮证、谈条件。</p>
+      ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
       <select id="intrigueGoalChoice" class="inp" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
         <option value="" disabled ${!id?'selected':''}>选择目的</option>
         ${choices.map(([value,label])=>`<option value="${value}" ${value==='favor'&&item.spyLeverage.forgery?'disabled':''} ${id===value?'selected':''}>${esc(label+(value==='favor'&&item.spyLeverage.forgery?'（伪件不可用）':''))}</option>`).join('')}
