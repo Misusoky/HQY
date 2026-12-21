@@ -1,16 +1,16 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-315';
+const VERSION = 'hqy-322';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
   './css/panel-guides.css?v=287',
-  './js/panel-guides.js?v=303',
+  './js/panel-guides.js?v=322',
   './css/fit-seams.css?v=286',
   './js/wardrobe.js?v=283',
-  './js/fit-portraits.js?v=283',
+  './js/fit-portraits.js?v=322',
   './js/dressing.js?v=283',
   './js/fit-pose.js?v=283',
   './js/fit-seams.js?v=283',
@@ -29,7 +29,7 @@ const ASSETS = [
   './js/storage.js?v=307',
   './js/model.js?v=315',
   './js/sfx.js?v=215',
-  './js/ui.js?v303',
+  './js/ui.js?v=322',
   './js/room-pan.js?v=287',
   './js/pill-press.js?v=93',
   './js/go-puzzle.js?v=93',

@@ -342,7 +342,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       // Keep all provider holds, including abandoned attempts, out of personal balances.
       await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=? WHERE call_id=?')
         .bind(JSON.stringify(attempts),charge,reserveUsed,callId).run();
-      if(outcome.outcome!=='generated')return error('模型暂时没有回应，这次不扣笔墨。请稍后再试。',502);
+      if(outcome.outcome!=='generated')return error('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',502);
       if(!input.body.actionId&&charge)await settleReceipt(db,id,actionId,callId,clock());
       return json({choices:outcome.data.choices,usage:u,model:outcome.model,...(charge?{inkReceipt:callId,inkCharge:charge/1000}:{})});
     }
