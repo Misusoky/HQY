@@ -13,6 +13,7 @@ const fixture=()=>{
   db.exec(readFileSync(new URL('./trial-pool-reconcile.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('./trial-ink-migration.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('./trial-ink-rollout.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./trial-balance-index.sql',import.meta.url),'utf8'));
   const execute=(fn)=>{db.exec('BEGIN');try{const x=fn();db.exec('COMMIT');return x}catch(e){db.exec('ROLLBACK');throw e}};
   const env={TRIAL_ENABLED:'1',DEEPSEEK_API_KEY:'server-only-test',TRIAL_DB:{
     prepare(sql){statements.push(sql);return {bind(...args){return {
@@ -740,18 +741,21 @@ test('a new browser can redeem paid ink after free admission ended, without crea
 test('paid entry remains hidden until enabled and uses the existing settings pane',async()=>{
  const {createContext,runInContext}=await import('node:vm');
  const messages=[],requests=[];
- let enabled=false,quota=0;
+ let enabled=false,quota=0,statusReads=0;
  const ctx=createContext({URL,location:{href:origin+'/'},document:{addEventListener(){},getElementById(){return null}},
     localStorage:{getItem(){return null},setItem(){}},AbortController,setTimeout,clearTimeout,
     toast:x=>messages.push(x),fetch:async(url,opts)=>{
-      if(url.pathname.endsWith('/status'))return Response.json({available:true,active:true,redemptionOpen:enabled,recoveryAvailable:enabled,purchasedInk:quota,ink:quota});
+      if(url.pathname.endsWith('/status')){statusReads++;return Response.json({available:true,active:true,redemptionOpen:enabled,recoveryAvailable:enabled,purchasedInk:quota,ink:quota})}
       requests.push([url.pathname,JSON.parse(opts.body)]);quota=1000;
       return Response.json({redeemed:true,amount:1000});
     }});
  runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
- await runInContext('Trial.refresh()',ctx);
+ await runInContext('Promise.all([Trial.refresh(),Trial.refresh()])',ctx);
  assert.match(runInContext('Trial.pane()',ctx),/id="trialPaidRedeem" hidden/);
- enabled=true;await runInContext('Trial.refresh()',ctx);
+ await runInContext('Trial.refresh()',ctx);
+ assert.equal(statusReads,1,'overlapping and repeated passive renders use the same status');
+ enabled=true;await runInContext('Trial.refresh(true)',ctx);
+ assert.equal(statusReads,2,'manual refresh bypasses the passive cache');
  const openMarkup=runInContext('Trial.pane()',ctx);
  assert.match(openMarkup,/id="trialPaidRedeem" >/);
  assert.match(openMarkup,/<dialog id="trialPaidRedeemDialog" aria-labelledby="trialPaidRedeemTitle"/);
@@ -767,4 +771,25 @@ test('paid entry remains hidden until enabled and uses the existing settings pan
  await runInContext('Trial.redeemSubmit(ev)',ctx);
  assert.deepEqual(requests,[['/api/trial/redeem',{code}]]);
  assert.equal(reset,true);assert.equal(button.disabled,false);assert.match(messages[0],/1,?000/);
+ assert.equal(statusReads,3,'successful redemption immediately reads the updated balance');
+});
+
+test('status uses date-range indexes and does not read wallet history after rejected admission',async()=>{
+ const f=fixture(),key=await f.claim();
+ const id=f.db.prepare('SELECT id FROM trial_passes').get().id;
+ const lastMidnight=Date.parse('2026-12-18T00:00:00+08:00');
+ const add=f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)');
+ for(let i=0;i<1000;i++)add.run('old-'+i,id,10,lastMidnight-1000-i);
+ for(let i=0;i<100;i++)add.run('zero-'+i,id,0,lastMidnight+i);
+ add.run('today',id,200000,lastMidnight+200);
+ f.db.prepare("INSERT INTO trial_surveys VALUES(?,5,'x','',?,?)").run(id,f.now(),lastMidnight);
+ f.statements.length=0;
+ assert.equal((await (await f.request('status',{key})).json()).remaining,1800000);
+ const query=f.statements.find(s=>s.includes('AS daily'));
+ const plan=f.db.prepare('EXPLAIN QUERY PLAN '+query).all(id,lastMidnight,2000000,id,id).map(x=>x.detail);
+ assert.equal(plan.filter(s=>/trial_calls_billable_by_pass_date.*created_at>/.test(s)).length,2,plan.join('\n'));
+ f.db.prepare('UPDATE trial_passes SET expires_at=?').run(f.now());
+ f.statements.length=0;
+ await f.request('chat',{key,data,out:()=>assert.fail('expired pass reached model')});
+ assert.doesNotMatch(f.statements.at(-1),/SUM\(c\.cost\)/);
 });

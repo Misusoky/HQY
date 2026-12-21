@@ -35,10 +35,11 @@ const Trial=(()=>{
         if(r.ok||r.data?.message)break;
       }catch{}
     }
-    void refresh();
+    void refresh(true);
   }
   const pref='hqy_trial_selected';
   const preferenceKey='hqy_ink_priority';
+  let statusInFlight=null, statusAt=-Infinity;
   let snapshot=null, pending=false, latest=0, picked=false, preference=null, changing=false, fallbackNotified=false, surveyBusy=false;
   const selected=()=>{try{return picked||localStorage.getItem(pref)==='1'}catch{return picked}};
   const select=on=>{picked=!!on;try{if(on)localStorage.setItem(pref,'1');else localStorage.removeItem(pref)}catch{}};
@@ -59,12 +60,12 @@ const Trial=(()=>{
     if(!fallbackNotified){fallbackNotified=true;toast('这次笔墨不足，改用你自己的接口。')}
   }
   async function acquire(){
-    const current=await refresh();
+    const current=await refresh(true);
     if(current?.active)return;
     if(current?.available&&!current.eligible)throw Error(copy());
     const r=await request('start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     if(!r.ok||!r.data.active)throw Error(r.data.message||'暂时领不到笔墨。');
-    void refresh();
+    void refresh(true);
   }
   function claim(){
     return typeof navigator!=='undefined'&&navigator.locks?.request?navigator.locks.request('hqy-ink-claim',acquire):acquire();
@@ -136,7 +137,7 @@ const Trial=(()=>{
         body:JSON.stringify({turn:turn(),stars:Number(data.get('stars')),improve,wish:String(data.get('wish')||'').trim()})});
       if(!res.ok||!res.data.submitted)throw Error(res.data.message||'暂时交不了问卷。');
       if(snapshot)snapshot={...snapshot,surveyAnswered:true};
-      surveyClose();paint();form.reset();void refresh();
+      surveyClose();paint();form.reset();void refresh(true);
       toast(res.data.reward?'问卷已提交，获赠 1,000 笔墨。':'这份问卷已经提交过了。');
     }catch(e){toast(e.name==='AbortError'?'提交超时，请再试一次。':e.message||'暂时交不了问卷。')}
     finally{surveyBusy=false;b.disabled=false}
@@ -174,7 +175,7 @@ const Trial=(()=>{
       const response=await request('redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
       if(!response.ok||!response.data?.redeemed)throw Error(response.data?.message||'暂时无法兑换，请稍后再试。');
       form.reset();redeemClose();
-      await refresh();
+      await refresh(true);
       toast('已兑换 '+response.data.amount+' 笔墨。');
     }catch(e){
       const message=e.name==='AbortError'?'请求超时，请先查看余额再重试。':e.message||'兑换失败。';
@@ -204,7 +205,7 @@ const Trial=(()=>{
       const r=await request('ink-recover',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({code:String(form.elements.recovery.value||'').trim()})});
       if(!r.ok||!r.data.recovered)throw Error(r.data.message||'暂时不能找回笔墨。');
-      form.reset();await refresh();toast('已找回剩余笔墨。请保存新的找回码。');
+      form.reset();await refresh(true);toast('已找回剩余笔墨。请保存新的找回码。');
     }catch(e){toast(e.name==='AbortError'?'请求超时，请先查看余额。':e.message||'暂时不能找回笔墨。')}
     finally{button.disabled=false}
   }
@@ -231,14 +232,25 @@ const Trial=(()=>{
       return {ok:r.ok,data:await r.json()};
     }finally{clearTimeout(timer)}
   }
-  async function refresh(){
+  function refresh(force=false){
+    if(!force){
+      if(statusInFlight)return statusInFlight;
+      if(snapshot?.available&&Date.now()-statusAt<3000){paint();return Promise.resolve(snapshot)}
+    }
     const seq=++latest;
-    try {
-      const r=await request('status');
-      if(seq===latest)snapshot=r.ok?r.data:{available:false};
-    }catch{if(seq===latest)snapshot={available:false}}
-    if(seq===latest){paint();maybeShowNotice()}
-    return snapshot;
+    const run=(async()=>{
+      try {
+        const r=await request('status');
+        if(seq===latest){snapshot=r.ok?r.data:{available:false};statusAt=Date.now()}
+      }catch{if(seq===latest)snapshot={available:false}}
+      if(seq===latest){paint();maybeShowNotice()}
+      else if(statusInFlight)return statusInFlight;
+      return snapshot;
+    })();
+    statusInFlight=run;
+    const clear=()=>{if(statusInFlight===run)statusInFlight=null};
+    void run.then(clear,clear);
+    return run;
   }
   async function enter(mode){
     if(pending)return;
@@ -269,7 +281,7 @@ const Trial=(()=>{
     <p id="trialInkLastDebit" class="sheet-note" aria-live="polite" ${lastDebit?'':'hidden'}>${lastDebit}</p>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
     <p class="sheet-note"><strong>徽墨：</strong>回话更快，行文直白，叙述偏长；同等用量多扣约四分之一。<br><strong>松烟墨：</strong>回话稍慢，文风凝练灵动；同等用量更省。</p>
-    <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
+    <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh(true)">查看最新笔墨</button></div>
     <div id="trialPaidRedeem" ${snapshot?.redemptionOpen?'':'hidden'}>
       <div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialPaidRedeemDialog" aria-expanded="false" onclick="Trial.redeemOpen(this)">兑换笔墨</button></div>
       <style>#trialPaidRedeemTitle:focus{outline:none}#trialPaidRedeemClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style>

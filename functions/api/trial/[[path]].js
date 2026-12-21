@@ -19,8 +19,8 @@ const uuid = x => typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]
 // For v2, trial_calls.cost remains the player debit. The singleton adjusts the
 // old shared rollup by the difference between provider holds and settled debits.
 const freeOnly=paid=>paid?' AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=c.id)':'';
-const dailySql=paid=>`SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=? AND c.created_at>=?${freeOnly(paid)}`;
-const earnedSql=paid=>`SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day${freeOnly(paid)} WHERE s.pass_id=? GROUP BY s.pass_id`;
+const dailySql=paid=>`SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=? AND c.created_at>=? AND c.cost<>0${freeOnly(paid)}`;
+const earnedSql=paid=>`SELECT ? - COALESCE((SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=s.pass_id AND c.created_at>=s.reward_day AND c.cost<>0${freeOnly(paid)}),0) FROM trial_surveys s WHERE s.pass_id=?`;
 const balanceSql=(pool,paid)=>`SELECT
   COALESCE((${dailySql(paid)}),0) AS daily,
   COALESCE((${earnedSql(paid)}),0) AS carried,
@@ -195,7 +195,10 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         replenishes:false,nextRefillAt:null,resumesAt:EMERGENCY_END},200,{...emergencyHeaders,'x-hqy-trial-admission':'open-v1'});
       const pass=id ? await db.prepare('SELECT id, expires_at FROM trial_passes WHERE id=?').bind(id).first() : null;
       const active=!!pass&&pass.expires_at>now;
-      const remaining=await db.prepare(selectBalance).bind(...balanceBindings(id,today)).first();
+      const freeBalance=active&&!paidOnly;
+      const remaining=freeBalance
+        ? await db.prepare(selectBalance).bind(...balanceBindings(id,today)).first()
+        : await db.prepare(`SELECT ${poolTotalSql} AS total, EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered`).bind(id).first();
       if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
       const purchased=active&&!linkedFormalPass?await paidBalance():0;
@@ -334,14 +337,14 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const admission=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
         AND ? ${metered?`+ 24000*(SELECT COUNT(*) FROM trial_ink_receipts r
-          WHERE r.pass_id=trial_passes.id AND r.created_at>=${now-600_000} AND r.settled=0
+          WHERE r.pass_id=trial_passes.id AND r.created_at>=? AND r.settled=0
           AND (r.quote>0 OR r.attempts='[]') ${paid?'AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=r.call_id)':''}
           AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`:''} <= MAX(
           ?-COALESCE((${dailySql(paid)}),0),
           COALESCE((${earnedSql(paid)}),0)
         )
         AND ${poolTotalSql}+? <= ?
-      RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,metered?24_000:reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL);
+      RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,metered?24_000:reserve,...(metered?[now-600_000]:[]),LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL);
     let row;
     if(metered&&!paidOnly){
       const receipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
@@ -369,8 +372,8 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       row=paidReserved?{id:callId}:null;
     }
     if (!row) {
-      const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${selectBalance}) a`)
-        .bind(id,now,...balanceBindings(id,today)).first();
+      const latest=await db.prepare(`SELECT ${poolTotalSql} AS total, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active`)
+        .bind(id,now).first();
       if(!latest.active)return noPass();
       return TOTAL-latest.total<reserve?poolEmpty():depleted(now);
     }
