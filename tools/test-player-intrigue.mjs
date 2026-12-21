@@ -178,3 +178,48 @@ test('已有目的也能重新开一场，减少忌惮只在实录坐实后影�
   assert.equal(run('JSON.stringify(deductions)'),JSON.stringify([['王贵妃',3]]));
   assert.equal(run('spyLeverageRows().length'),0);
 });
+
+test('构思弹窗不开场，不调用模型；换句保留玩家文字，确认后只带入私下打算',()=>{
+  const {run,get}=fixture();seedOldLeverage(run);
+  get('#intriguePlanText').focus=()=>{};
+  run(`var lead=spyLeverageRows()[0];phase='FOCUS_SELECT';npcLifeEligible=()=>true;
+    globalThis.loadSettings=()=>({apiKey:'mock'});UI.closeSheet=()=>{};
+    UI.openNativePopup=d=>{d.open=true};UI.closeNativePopup=d=>{d.open=false;Game.clearIntriguePlan()};
+    globalThis.callModel=()=>{throw new Error('打开弹窗或换示例不该调模型')};
+    Game.openScene=(p,opts)=>notes.push({p,opts});
+    Game.openIntriguePlan(pendingKey(lead),{id:'favor',text:''});`);
+  assert.match(get('#intriguePlanGoal').textContent,/少几分宠爱/);
+  assert.match(get('#intriguePlanExample').textContent,/御前/);
+  assert.equal(run('notes.length'),0);
+  assert.equal(run('lead.spyLeverage.goal'),'');
+  get('#intriguePlanText').value='到御前出示原簿，再请陛下裁断。';
+  const first=get('#intriguePlanExample').textContent;
+  run('Game.cycleIntriguePlan()');
+  assert.notEqual(get('#intriguePlanExample').textContent,first);
+  assert.equal(get('#intriguePlanText').value,'到御前出示原簿，再请陛下裁断。');
+  run('Game.confirmIntriguePlan()');
+  assert.equal(get('#intriguePlanDialog').open,false);
+  assert.equal(run('JSON.stringify(notes.map(x=>x.opts.intrigue.privatePlan))'),'["到御前出示原簿，再请陛下裁断。"]');
+  assert.doesNotMatch(run('JSON.stringify(notes[0].p.scene.parts)'),/出示原簿/);
+  assert.equal(run('lead.spyLeverage.goalKind'),'favor');
+});
+
+test('构思草稿走其他用途，模型回包不覆盖后来输入，也不替玩家布局',async()=>{
+  const {run,get}=fixture();seedOldLeverage(run);
+  run(`var lead=spyLeverageRows()[0];phase='FOCUS_SELECT';
+    const valid=()=>true;globalThis.loadSettings=()=>({apiKey:'mock'});
+    UI.openNativePopup=d=>{d.open=true};
+    globalThis.watchDraftEditor=()=>({controller:null,release(){}});
+    globalThis.parseMiaoyanReply=x=>x;
+    globalThis.callModel=(msg,opts)=>{notes.push({msg,lane:opts.modelLane});return new Promise(r=>globalThis.resolveDraft=r)};
+    Game.openIntriguePlan(pendingKey(lead),{id:'fear',text:''});`);
+  const first=run('Game.suggestIntriguePlan()');
+  assert.equal(run('notes[0].lane'),'other');
+  assert.match(run('notes[0].msg'),/让她少几分忌惮/);
+  get('#intriguePlanText').value='我自己改好的一句。';
+  run("resolveDraft('我去找当时在场的宫人核实。')");
+  await first;
+  assert.equal(get('#intriguePlanText').value,'我自己改好的一句。');
+  assert.equal(run('lead.spyLeverage.goal'),'');
+  assert.equal(get('#intriguePlanSuggest').disabled,false);
+});

@@ -1294,7 +1294,7 @@ const UI={
         ${this.leverageGoalHtml(item,key)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
-        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} onclick="Game.pendingIntrigue('${key}',UI.pendingIntrigueGoal())">布局</button></div>
+        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} data-key="${escAttr(key)}" onclick="Game.openIntriguePlan(this.dataset.key,UI.pendingIntrigueGoal())">布局</button></div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
   },
   sheetPendingDetail(key){

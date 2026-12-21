@@ -5932,6 +5932,7 @@ const Game={
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal,sceneCtx.intrigue.goalKind))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +leverageBrief
+      +(leverage?.privatePlan?'\n【仅主持人可见的玩家打算】'+leverage.privatePlan+'。这是她准备做的事。等玩家亲自开口或亮证，才写相应反应与后果。\n':'')
       +(!review&&/赏赐|赏我|相赠|送我|送你|赠礼|回礼|礼物|首饰|簪|步摇|绢花|梳妆/.test(currentChoice||'')?ornamentGiftGuide():'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +earlier
@@ -7022,7 +7023,85 @@ const Game={
     UI.renderSheet('把柄详情',key,true);
     toast(item.evidenceReport);
   },
-  pendingIntrigue(key,goalValue){
+  openIntriguePlan(key,selection){
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const item=spyLeverageByKey(key),spec=leverageGoalSpec(item,selection),dialog=$('#intriguePlanDialog');
+    if(!item||!spec){toast('先定好这场想办成什么');return}
+    if(spec.id==='favor'&&item.spyLeverage.forgery){toast('伪造的把柄不能直接用来折她的宠爱');return}
+    if(!dialog||dialog.open)return;
+    const samples={
+      favor:['到御前呈出可核对的证据，请陛下撤回她眼前的一项恩典。','先请陛下对照两处实情；若当场查实，再请他改掉已经定下的安排。'],
+      fear:['等亲见过此事的人也在场，点明证据，请替她作保的人当面表态。','在能作证的人面前亮出把柄，请她收回先前的话。'],
+      help:['先说清要她办什么，再择一处与此事有关的证据谈条件。','请她当场把事情办妥；若她推托，再拿出手中材料。'],
+      custom:['先问她如何解释这条线索，再开出一个当场能兑现的条件。','在人证能开口的时候提出要求，等她真正做了再收手。']
+    }[spec.id];
+    if(!samples)return;
+    this._intriguePlan={owner:state,item,key,spec,selection:{...selection},samples,index:0};
+    $('#intriguePlanGoal').textContent='目的：'+spec.goal;
+    const editor=$('#intriguePlanText');
+    editor.value='';
+    $('#intriguePlanSuggest').disabled=false;
+    $('#intriguePlanStatus').textContent='';
+    this.showIntriguePlanExample();
+    UI.openNativePopup(dialog);
+  },
+  showIntriguePlanExample(){
+    const d=this._intriguePlan;if(!d)return;
+    $('#intriguePlanExample').textContent='例如：'+d.samples[d.index];
+    $('#intriguePlanText').placeholder=d.samples[d.index];
+  },
+  cycleIntriguePlan(){
+    const d=this._intriguePlan;if(!d)return;
+    d.index=(d.index+1)%d.samples.length;this.showIntriguePlanExample();
+  },
+  useIntriguePlanExample(){
+    const d=this._intriguePlan;if(!d)return;
+    const editor=$('#intriguePlanText');
+    // Don't replace a plan the player already wrote.
+    if(editor.value.trim()){toast('输入框已有内容，可以接着改，或清空后用示例。');return}
+    editor.value=d.samples[d.index];editor.focus();
+  },
+  clearIntriguePlan(){
+    const d=this._intriguePlan;if(!d||$('#intriguePlanDialog')?.open)return;
+    d.controller?.abort();this._intriguePlan=null;
+  },
+  closeIntriguePlan(){
+    const d=this._intriguePlan;if(d)d.controller?.abort();
+    const dialog=$('#intriguePlanDialog');if(dialog?.open)UI.closeNativePopup(dialog);
+  },
+  confirmIntriguePlan(){
+    const d=this._intriguePlan,editor=$('#intriguePlanText');
+    if(!d||state!==d.owner||spyLeverageByKey(d.key)!==d.item){this.closeIntriguePlan();return}
+    const plan=String(editor?.value||'').trim().slice(0,140);
+    if(plan.length<4){toast('写一句你打算怎么做，也可以先用示例。');editor?.focus();return}
+    if(this.pendingIntrigue(d.key,d.selection,plan))this.closeIntriguePlan();
+  },
+  async suggestIntriguePlan(){
+    const d=this._intriguePlan,editor=$('#intriguePlanText');
+    if(!d||!editor||d.controller||state!==d.owner)return;
+    if(!routedModelReady('other')){toast('还没设置用于其他用途的接口。');return}
+    const original=editor.value,btn=$('#intriguePlanSuggest'),status=$('#intriguePlanStatus');
+    const {controller,release}=watchDraftEditor(editor);
+    d.controller=controller||{abort(){}};
+    const active=()=>this._intriguePlan===d&&state===d.owner&&$('#intriguePlanDialog')?.open;
+    btn.disabled=true;status.textContent='正在构思…';
+    const system='为古风宫廷文字游戏写一两句可修改的玩家行动计划。用我字开头，交代找谁、什么时候亮哪条已知材料、请对方当场做什么，写成打算，不宣告结果。按已选目的构思，人物、旁证及差事从给出的资料中取。要减少宠爱就争取由御前撤回一项已存在的恩典；要减少忌惮就让当事人或见证者做一件表明威势减弱的事。没有确定的细节就留待当场核实，计划 12 至 110 字。只返回 JSON：{"reply":"计划"}。';
+    const request=JSON.stringify({目的:d.spec.goal,对象:dispName(d.item.spyLeverage.npc),把柄:d.item.spyLeverage.fact,
+      旁证:leverageEvidenceRows(d.item).map(x=>x.text),参考方向:d.samples[d.index],玩家原稿:original.slice(0,140)});
+    try{
+      const raw=await callModel(request,{modelLane:'other',signal:controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
+        messages:[{role:'system',content:system},{role:'user',content:request}]});
+      if(!active()||editor.value!==original||controller?.signal.aborted)return;
+      const text=parseMiaoyanReply(raw);
+      if(!text||text.length<8||text.length>140){status.textContent='这句不太合适。可用示例，或再试一次。';return}
+      editor.value=text;status.textContent='草稿已填好，可以接着改。';
+    }catch(e){if(active()&&e.name!=='AbortError')status.textContent='这次没写成。可以换一句示例，或自己写。'}
+    finally{
+      release();d.controller=null;
+      if(active()){btn.disabled=false;if(status.textContent==='正在构思…')status.textContent=''}
+    }
+  },
+  pendingIntrigue(key,goalValue,privatePlan=''){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
@@ -7040,7 +7119,7 @@ const Game={
     const forged=lever.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===lever.forgery.template&&t.level===level);
     if(lever.forgery&&!forged)return;
     const evidence=leverageEvidenceRows(item);
-    const mark={key,npc,goal,goalKind,goalText,fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
+    const mark={key,npc,goal,goalKind,goalText,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
     UI.closeSheet();
@@ -7048,7 +7127,7 @@ const Game={
     this.openScene({hasEvent:true,eventSource:judge||npc,scene:{who:judge||npc,state:'ongoing',when:fmtTime(),where,parts:[{type:'narr',text:entry}]},options:[],changes:[],statePatch:{}},{intrigue:mark,localOpening:true});
     lever.goal=goal;if(LEVERAGE_NEW_GOALS.has(goalKind))lever.goalKind=goalKind;else delete lever.goalKind;
     item.touch=state.turn||0;UI._leverageDraft=null;
-    syncActionState();
+    syncActionState();return true;
   },
   finishPlayerIntrigue(p,played){
     const mark=sceneCtx?.intrigue;if(!mark||mark.settled)return;
