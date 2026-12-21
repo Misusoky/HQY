@@ -303,6 +303,12 @@ const DestinyScenes=(()=>{
   const rank=(s,id)=>rankScoreOf(s.npcs?.[id]?.rank);
   const name=(s,id)=>id?npcLifeName(id,s):'';
   const consorts=s=>palaceConsortIds(s).filter(id=>active(s,id));
+  const realAttendant=(s,id)=>!!s.npcs?.[id]?.servant&&['maid','matron','eunuch'].includes(s.npcs[id].servant.role)&&
+    s.npcs[id].servant.status!=='已遣出'&&active(s,id);
+  const archiveOffice=(s,id)=>/案房|文卷|卷宗|核查|典册|账册/.test(String(s.npcs?.[id]?.lifeArc?.office||''));
+  const courtSubstitutes=new Set(['low','high','attendant','opponent']);
+  const actualIdentity=(s,id,lookups)=>isEmperorInSave(s,id)?'皇帝':lookups.consorts.has(id)?'妃嫔':lookups.staff.has(id)?'宫人':'具名人物';
+  const roleLookups=s=>({consorts:new Set(consorts(s)),staff:new Set((s.servantIds||[]).filter(id=>realAttendant(s,id)))});
   const high=(s,id)=>rank(s,id)>=rankScoreOf('嫔');
   const eligible=(s,wantHigh)=>consorts(s).filter(id=>high(s,id)===wantHigh&&favour(s,id)>=threshold);
   const eligibleAllies=s=>{
@@ -373,7 +379,7 @@ const DestinyScenes=(()=>{
     const roles={
       low:choose('low',eligible(s,false),ruler),
       high:choose('high',route==='fan'&&k===3?eligibleAllies(s):eligible(s,true),ruler),
-      attendant:choose('attendant',(s.servantIds||[]).filter(id=>active(s,id)&&s.npcs[id]?.servant?.status!=='已遣出'),choose('high',eligible(s,true),ruler)),
+      attendant:choose('attendant',(s.servantIds||[]).filter(id=>realAttendant(s,id)),choose('high',eligible(s,true),ruler)),
       judge,ruler,opponent:b.rival||(route==='an'?judge:ruler)
     };
     const cast=Object.fromEntries([...new Set(d.beats.map(x=>x.role))].map(role=>[role,roles[role]]));
@@ -510,7 +516,7 @@ const DestinyScenes=(()=>{
         beats[0].action='说清先前接续成功的是哪场仪节，并解释眼下需要怎样的另一段补位，或怎样把那门技艺用于下一步。不要再演上一次的缺席。';
       }
     }
-    if(!already&&k===2&&route==='fan')opening='一封换人的荐帖递到了御前。来传话的女官还候在门口，帖上要换的正是她。';
+    if(!already&&k===2&&route==='fan')opening='一封换人的荐帖递到了御前。值事宫人把当班名册同荐帖并排放下，上头少了几个本该当差的名字。';
     if(!already&&k===2&&route==='tong'&&ctx.romance)opening='御前请你来小坐。旁人一到，给你添的椅子却叫人抬了出去。';
     if(!already&&k===2&&route==='an')opening='今日有人约你到水廊，拿着一张没送进去的拜帖，想问自己以后还能不能登门。';
     if(!already&&k===6&&route==='fan')opening='内务府送来一卷争议账。封纸上的私印模糊，领物那一行还空着。';
@@ -596,21 +602,28 @@ const DestinyScenes=(()=>{
   }
   function system(s,ctx){
     return '你执笔《红墙引》的多人宫廷戏。用清楚、克制的古白话，一轮一至三小段。玩家只由本人扮演。'+
-      '话与动作各署实际人物 id，出入先交代来处。各人只用亲历或当面传到的消息，依自己的利害与权限办事。旁观、推辞和沉默也是选择，原话未应允的事留白，让经手人先做他有权做的部分。'+
+      '话与动作各署实际人物 id，出入先交代来处。皇帝以御前身份发话，妃嫔按位份交往，宫人按名册中的差事办事；旁白叙述主控时称「你」。有人代为说明时，交代所见、呈报或册据，以原本的身份开口。各人只用亲历或当面传到的消息，依自己的利害与权限办事。旁观、推辞和沉默也是选择，原话未应允的事留白，让经手人先做他有权做的部分。'+
       '只返回 JSON {"narrative":"","scene":{"state":"ongoing","parts":[{"type":"say","who":"人物id","text":"台词"},{"type":"act","who":"人物id","text":"动作"},{"type":"narr","text":"看得见的结果"}]}}。'+
-      '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,称呼:consortHonorific(s.protagonist.rank),帝性情:s.world?.emperor?.traits});
+      '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,宫人称呼:consortHonorific(s.protagonist.rank),帝性情:s.world?.emperor?.traits});
   }
   function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
     const {c,beats,k,cast,title,where}=ctx;
     const proof=proofFor(s,ctx,liveLines);
-    const ordered=beats.map((x,i)=>({关目:i+1,由:cast[x.role],要办:x.action,已演:i<proof.length}));
+    const identities=roleLookups(s);
+    const ordered=beats.map((x,i)=>{
+      const id=cast[x.role],backup=identityMove(s,ctx,i);
+      const instruction=backup
+        ?'此人以自己的身份接话，以下是他有权说明或办理的本关内容：'+backup.split('|')[0]
+        :x.action;
+      return {关目:i+1,由:id,身份:actualIdentity(s,id,identities),要办:instruction,已演:i<proof.length};
+    });
     const next=ordered[proof.length];
     const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx),...witnesses(s,ctx)])].map(id=>{
       const n=s.npcs?.[id];
-      return {id,称谓:name(s,id)||id,位份:n?.rank||(id===ctx.ruler?'皇帝':'宫人'),职掌:n?.lifeArc?.office||n?.servant?.job,
+      return {id,称谓:name(s,id)||id,身份:actualIdentity(s,id,identities),位份:n?.rank||(id===ctx.ruler?'皇帝':'宫人'),职掌:n?.lifeArc?.office||n?.servant?.job,
         性情:n?.profile?.traits,交情:favour(s,id),派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===id||f.members?.includes(id))).map(f=>[f.name,f.attitude])};
     });
-    const log=liveLines.slice(-12).map(l=>[l.who==='me'?'玩家':l.name||'旁白',l.text]);
+    const log=liveLines.slice(-12).filter(l=>l.who!=='npc'||!roleMismatch(s,ctx,l.name,'say',l.text,identities)).map(l=>[l.who==='me'?'玩家':l.name||'旁白',l.text]);
     return '第 '+k+' 章「'+title+'」·'+where+'。'+
       JSON.stringify({可出场:people,分工:cast,可传话作证:witnesses(s,ctx),玩家位份:s.protagonist.rank,才艺:s.protagonist.skills,分担人选:ctx.route==='fan'?eligibleAllies(s):undefined,
         实际分工:s.palaceOffice?.staffing,换人:c.actorChanges,旧章:recollect(s,ctx),本场已办:proof,各自亲历:c.known,近况:log})+
@@ -665,10 +678,61 @@ const DestinyScenes=(()=>{
       ['换班的人不晓得见人先通报，只认得几张熟脸。','来客先报，里面不便就回空签，急事另递值房。|值守册挂在廊下，新旧两班各读了一遍。']
     ]
   };
+  const rulerReport={
+    fan1:['朕方才看过名册，原来那一席的座签被人挪过。先把改签的人和缘由说清。'],
+    fan2:['这份荐帖准下去，原经手的人就要撤走。朕要先听谁能担这差事，再决定名册如何改。','荐谁，出了错就问谁。朕先听两份当值名册有什么不同。'],
+    fan3:['眼下验数还少一人具名。朕先把要担的责说清，看谁有资格接下。'],
+    fan6:['封纸上有私印，领物那一页却少了一笔。先留原卷，免得问到递卷的人便算结案。'],
+    fan7:['这份荐帖上有两人。先让他们各说自己能办的事，朕凭同一条核查办法看。'],
+    fan8:['两边拿的是两份差单，却来领同一串钥匙。朕先把各自接到的吩咐核对清楚。'],
+    fan9:['这份复核帖三次退回原经手人。朕要给递帖的人另留一个能说清理由的去处。'],
+    tong1:['朕在廊下避了这一阵雨。既碰见了，你若不赶着回去，便坐一会儿。'],
+    tong2:['门口那把椅子是照朕的吩咐撤的。旁人到了，朕又把席位挪远了些。'],
+    tong8:['朕原叫他们按探病备茶，那张留宿牌却送到了案上。探望由你自己定。'],
+    an1:['朕听守门人说，雨声一大，门内没问清来人就开了门。','门禁照这一条办：访客先在门外留名，由里面的人回话再开门。|值守人在门簿上补记了问名和通报的办法。'],
+    an2:['那张拜帖夹了旁人的议论，送帖的人误会你有意疏远。朕拿来给你看。','就照她送来的回帖，把误传收回。以后她若登门，先由本人问过。|退回的帖子上已划去那句误传。'],
+    an4:['有人拿夜间门禁来问朕，说连往药房去也想一并停了。先听清他们凭的是什么。'],
+    an5:[null,'值日名册可查。朕让人把经手名字翻给你看，哪一班当差由册子作证。'],
+    an6:['门外有人递了借宿的信，说她怕原住处的人追来，愿先去值房隔间避一夜。朕让值守的人先问清她的意思。'],
+    an7:['这是当值处送来的试差荐帖。先问名册上的人愿不愿领差，再看原处由谁接手。'],
+    an8:['还伞的人刚递了话，墙根那道檐沟积水漫过了路。朕来看看外廊可否暂借。'],
+    an9:['邻宫送回一叠拜帖，附了话：每次登门都得备答礼，她过意不去。','往后登门先问，不必回礼；彼此不便时，凭空签回话。|值事宫人把附礼的拜帖收回匣中。'],
+    an10:['交班的人送来了值守册。门口那一班肯认旧人的脸，换了新手，来客该怎么通报却还没写。']
+  };
+  function identityMove(s,ctx,n){
+    const role=ctx.beats[n]?.role,id=ctx.cast[role],key=ctx.route+ctx.k;
+    if(!id)return '';
+    if(isEmperorInSave(s,id)&&courtSubstitutes.has(role)){
+      if(ctx.title==='夹在折子里'&&n===0)return '案角这张纸不是内侍经手的。既到了御前，朕听你亲口说。';
+      if(ctx.title==='灯下不见客'&&n===0)return '朕让门口值事暂且退开。有一桩私事，想当面问你。';
+      return rulerReport[key]?.[n]||'';
+    }
+    if(key==='fan7'&&n===0&&!archiveOffice(s,id))return '这份荐帖上有我的名字。数目我愿同她对一遍，牵扯到自己的那一项，请另找人核对。';
+    if(key==='an7'&&n===0&&!realAttendant(s,id))return '这份荐帖提了试差。先问在岗的人愿不愿去，两边说好了代班，再定交接。';
+    return '';
+  }
+  function unquoted(text){
+    return String(text||'').replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|"[^"]*"|（[^）]*）|\([^)]*\)/g,' ');
+  }
+  function roleMismatch(s,ctx,id,type,text,identities){
+    const role=actualIdentity(s,id,identities),own=unquoted(text).trim();
+    if(type==='say'){
+      // A quotation can contain a servant's words without turning the current speaker into a servant.
+      const self=mark=>new RegExp('(?:^|[。！？；：，、,:]\\s*)(?:'+mark+')').test(own);
+      if(role==='妃嫔'&&self('奴婢|奴才|朕'))return true;
+      if(role==='皇帝'&&(self('奴婢|奴才|臣妾|嫔妾|本宫')||
+        /(?:我|朕).{0,7}(?:想借宿|愿借宿|来借宿|愿去试.{0,5}差|也在案房当差)|陛下也在.{0,5}廊下/.test(own)))return true;
+      if(role==='宫人'&&self('朕|本宫(?!的|门|院|里|外|内|这边|此处)|臣妾|嫔妾'))return true;
+      // Retelling an imperial decision is allowed; claiming to issue one is not.
+      if(id!==ctx.ruler&&id!==ctx.cast.judge&&/^(?:(?:本宫|我|臣妾|嫔妾)[，、 ]*)?(?:(?:这就|当场|今日|亲自|现下|立即|当即|就)[， ]*)?(?:下旨|传本宫旨意|裁定将|下令将|着将).{0,30}(?:降位|冷宫|赐死|宫权|拘押)/.test(own))return true;
+    }
+    if((ctx.route==='fan'&&ctx.k===7||role==='皇帝')&&!archiveOffice(s,id)&&/(?:我|朕|本宫).{0,7}在案房.{0,4}当差/.test(own))return true;
+    return false;
+  }
   function intervene(s,ctx,lines,parts){
     const n=proofFor(s,ctx,lines).length;
-    const beat=ctx.beats[n];
-    if(!beat||ctx.continued||card(s,ctx.k)===legacyTong[ctx.k-1])return parts;
+    const beat=ctx.beats[n],safe=identityMove(s,ctx,n);
+    if(!beat||((ctx.continued||card(s,ctx.k)===legacyTong[ctx.k-1])&&!safe))return parts;
     const actor=ctx.cast[beat.role],key=ctx.route+ctx.k;
     const player=lines.findLast(l=>l.who==='me');
     if(player&&(/告退|先回去|先离开|不等了/.test(player.text)||scenePaceProtected(player.text)))return parts;
@@ -677,7 +741,7 @@ const DestinyScenes=(()=>{
     const fresh=parts.some(x=>x.who===actor&&!lines.some(l=>l.text===x.text));
     const final=n===ctx.beats.length-1;
     const decision=lastDecision(visibleRows(lines),key);
-    let move=moves[ctx.route][ctx.k-1][n];
+    let move=safe||moves[ctx.route][ctx.k-1][n];
     if(final){
       if(!player)return parts;
       if(decisionRules[key]&&(!decision||['refused','unclear'].includes(decision.mode))){
@@ -709,7 +773,7 @@ const DestinyScenes=(()=>{
     if(final&&key==='an10'){
       const first=recollect(s,ctx).find(m=>m.k===1);
       // 只让当年守门的本人把旧规转交给新班。
-      if(first?.by===ctx.cast.low&&first.result&&active(s,first.by)){
+      if(first?.by===ctx.cast.low&&first.result&&!isEmperorInSave(s,first.by)&&active(s,first.by)){
         result.unshift({type:'say',who:first.by,text:'那一晚，我说的是「'+first.result+'」今日也说给新班听。'});
       }
     }
@@ -726,18 +790,27 @@ const DestinyScenes=(()=>{
       return allowed.has(key)?key:'';
     };
     sc.where=ctx.where;
+    const identities=roleLookups(s);
     const rain=ctx.route==='tong'&&ctx.k===1&&ctx.title==='偷闲';
     const companion=rain&&ctx.cast.low!==ctx.ruler?ctx.cast.low:'';
-    let wrongRole=false;
+    if(rain&&!companion&&!proofFor(s,ctx,liveLines).length){
+      sc.parts=(Array.isArray(sc.parts)?sc.parts:[]).filter(part=>
+        !(part?.type==='say'&&actor(part.who)===ctx.ruler&&/陛下也在|奴婢|奴才|你们且坐/.test(part.text||'')));
+    }
+    let wrongRole=false,badCastSpeaker=false;
     if(Array.isArray(sc.parts)){
       sc.parts=sc.parts.flatMap(part=>{
         if(!part||typeof part.text!=='string'||!part.text.trim())return [];
-        const fromNarrator=text=>rain?text.replace(/「[^」]*」|“[^”]*”|小主/g,m=>m==='小主'?'你':m):text;
+        const fromNarrator=text=>text.replace(/「[^」]*」|『[^』]*』|“[^”]*”|(?:两位|三位|几位|各位|别宫的|那位)小主|小主们|小主/g,m=>m==='小主'?'你':m);
         if(part.type==='narr')return [{type:'narr',text:fromNarrator(part.text)}];
         if(!['act','say'].includes(part.type))return [];
         const who=actor(part.who);
-        if(companion&&who===companion&&/奴婢|奴才|(?:退|到|在|去).{0,10}(?:廊外|门外|帘外|廊下)?(?:候着|候命|听候差遣)|(?:替|为)(?:您|小主|陛下).{0,6}通传/.test(part.text)){
-          wrongRole=true;return [];
+        const wrong=roleMismatch(s,ctx,who,part.type,part.text,identities);
+        const serving=companion&&who===companion&&/(?:退|到|在|去).{0,10}(?:廊外|门外|帘外|廊下)?(?:候命|听候差遣)|(?:替|为)(?:您|小主|陛下).{0,6}通传/.test(unquoted(part.text));
+        if(wrong||serving){
+          if(who===companion)wrongRole=true;
+          if(Object.values(ctx.cast).includes(who))badCastSpeaker=true;
+          return [];
         }
         return who?[{type:part.type,who,text:part.type==='act'?fromNarrator(part.text):part.text}]:[];
       });
@@ -751,7 +824,7 @@ const DestinyScenes=(()=>{
       // 开场只演出起因，不能在玩家读到第一句话前将整章办完。
       while(sc.parts.length&&paceProgress(s,ctx,liveLines,{scene:sc})>=ctx.beats.length)sc.parts.pop();
     }
-    if(ongoing||!sc.parts.length)sc.parts=intervene(s,ctx,liveLines,sc.parts);
+    if(ongoing||!sc.parts.length||badCastSpeaker)sc.parts=intervene(s,ctx,liveLines,sc.parts);
     sc.who=sc.parts.findLast(x=>x.type==='say')?.who||liveLines.findLast(l=>l.who==='npc')?.name||ctx.who;
     p.narrative='';
     delete sc.line;

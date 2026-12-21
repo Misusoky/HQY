@@ -199,7 +199,7 @@ test('偷闲引路的是在册妃嫔，串成宫女时更换该段而不是冒�
  const result=JSON.parse(run(`state.relationships.颜更衣.value=32;DestinyScenes.noteContacts(state);
    const rain=DestinyScenes.opener(state,1,'皇帝');
    const p={scene:{parts:[
-     {type:'say',who:'颜更衣',text:'奴婢带您来赏雨。奴婢先退到廊外候着。'},
+     {type:'say',who:'颜更衣',text:'（颜更衣福了一福）董答应，奴婢带您来赏雨。奴婢先退到廊外候着。'},
      {type:'act',who:'皇帝',text:'目光在小主身上停了一停'},
      {type:'say',who:'皇帝',text:'来得正好。坐。'}
    ]}};
@@ -210,4 +210,81 @@ test('偷闲引路的是在册妃嫔，串成宫女时更换该段而不是冒�
  assert.match(result.parts[0].text,/陛下也在廊下/);
  assert.equal(result.parts[1].text,'目光在你身上停了一停');
  assert.equal(result.parts[2].text,'来得正好。坐。');
+});
+
+test('偷闲旧档一时没有交好的妃嫔，皇帝以自己的话接场',()=>{
+  const run=fixture('tong');
+  const result=JSON.parse(run(`state.mainLine.destinyBook={chapters:{1:{begun:true,romanceVersion:1,lines:[],proof:[]}}};
+    const ctx=DestinyScenes.opener(state,1,'皇帝');
+    const p={scene:{parts:[{type:'say',who:'皇帝',text:'陛下也在廊下，我去看花，你们且坐。'}]}};
+    DestinyScenes.limitPayload(p,ctx,state);
+    JSON.stringify({low:ctx.cast.low,parts:p.scene.parts})`));
+  assert.equal(result.low,'皇帝');
+  assert.equal(result.parts[0].who,'皇帝');
+  assert.match(result.parts[0].text,/朕在廊下/);
+  assert.doesNotMatch(result.parts[0].text,/陛下也在|你们且坐/);
+});
+
+test('旧档缺人时，三条绘卷改由实际角色转述或主事，并仍按实录推进',()=>{
+ const cases=[
+   ['fan',1,'low',/座签/,/我的座签/],['fan',2,'high',/荐帖/,/替我递话/],
+   ['fan',6,'high',/封纸/,/我怕先把/],['fan',7,'high',/荐帖/,/我也在案房/],
+   ['fan',8,'opponent',/钥匙/,/我管钥匙/],['fan',9,'high',/复核帖/,/我退回/],
+   ['tong',1,'low',/御前/,/陛下也在|你们且坐/],['tong',2,'high',/门口/,/我只看见/],
+   ['tong',8,'high',/留宿牌/,/我在替陛下/],['an',1,'low',/门/,/我才来/],
+   ['an',2,'high',/误会/,/我误会你/],['an',6,'low',/借宿/,/我想借宿|我愿去那里/],
+   ['an',7,'attendant',/荐帖/,/我愿去试/],['an',8,'low',/积水/,/漫到了鞋面/],
+   ['an',9,'high',/拜帖/,/我每回登门/],['an',10,'low',/值守册/,/我一直守门/]
+ ];
+ for(const [route,k,role,correct,wrong] of cases){
+   const run=fixture(route);
+   const data=JSON.parse(run(`state.mainLine.stage=${k};
+     state.servantIds=['颜更衣']; // stale list: consort is not a servant
+     state.mainLine.destinyBook={chapters:{${k}:{begun:true,lines:[],proof:[]}}};
+     const ctx=DestinyScenes.opener(state,${k},'皇帝');
+     const p={scene:{parts:[]}};
+     DestinyScenes.limitPayload(p,ctx,state);
+     const rows=p.scene.parts.map(x=>({who:'npc',name:x.who,text:x.text}));
+     JSON.stringify({quote:p.scene.parts[0]?.text,speaker:ctx.cast.${role},proof:DestinyScenes.review(state,ctx,rows).length})`));
+   assert.equal(data.speaker,'皇帝',route+k);
+   assert.match(data.quote,correct,route+k);
+   assert.doesNotMatch(data.quote,wrong,route+k);
+   assert.equal(data.proof,1,route+k+' 应认实际开口的起因');
+ }
+});
+
+test('同伴可以转述宫人原话，直接冒用身份或当场夺权才拦下',()=>{
+ const run=fixture('tong');
+ const data=JSON.parse(run(`state.mainLine.stage=2;state.relationships.方嫔.value=36;DestinyScenes.noteContacts(state);
+   const ctx=DestinyScenes.opener(state,2,'皇帝');
+   const p={scene:{parts:[
+     {type:'say',who:'方嫔',text:'奴婢亲眼看见椅子撤了，奴婢去廊下候命。'},
+     {type:'say',who:'方嫔',text:'本宫这就下旨把她打入冷宫。'},
+     {type:'say',who:'方嫔',text:'值事说：「奴婢把小主的椅子挪开了。」我在门口碰见她。'},
+     {type:'act',who:'方嫔',text:'她望向小主，又看一眼坐着的两位小主'}
+   ]}};
+   DestinyScenes.limitPayload(p,ctx,state);
+   JSON.stringify({parts:p.scene.parts,prompt:DestinyScenes.prompt(state,ctx,false,true)})`));
+ const lines=data.parts.map(x=>x.text).join('\n');
+ assert.doesNotMatch(lines,/亲眼看见椅子撤了|打入冷宫/);
+ assert.match(lines,/「奴婢把小主的椅子挪开了。」/);
+ assert.match(lines,/望向你.*两位小主/);
+ assert.match(data.prompt,/"身份":"妃嫔"/);
+});
+
+test('举亲之嫌的候选妃嫔不需要凭空在案房当差，放她一程认真实宫人',()=>{
+ const fan=fixture('fan');
+ const result=JSON.parse(fan(`state.mainLine.stage=7;state.relationships.方嫔.value=38;
+   const ctx=DestinyScenes.opener(state,7,'皇帝');
+   const p={scene:{parts:[{type:'say',who:'方嫔',text:'我也在案房当差，玉扣当场查过。'}]}};
+   DestinyScenes.limitPayload(p,ctx,state);
+   JSON.stringify({parts:p.scene.parts,prompt:DestinyScenes.prompt(state,ctx,false,true)})`));
+ assert.equal(result.parts[0].who,'方嫔');
+ assert.match(result.parts[0].text,/荐帖/);
+ assert.doesNotMatch(result.parts[0].text,/案房当差/);
+ assert.match(result.prompt,/牵扯到自己的那一项/);
+ const an=fixture('an');
+ assert.equal(an(`state.mainLine.stage=7;state.servantIds=['颜更衣','丁香'];
+   state.npcs.丁香={name:'丁香',rank:'宫女',servant:{role:'maid',status:'在岗'}};
+   DestinyScenes.opener(state,7,'皇帝').cast.attendant`),'丁香');
 });
