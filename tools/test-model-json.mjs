@@ -8,6 +8,7 @@ function fixture(replies=[]){
   const ctx=vm.createContext({
     runEpoch:0,abortCtrl:null,AbortController,setTimeout,clearTimeout,
     console:{info(){}},
+    configuredApi:settings=>settings,
     loadSettings:()=>({apiKey:'fake',baseUrl:'https://invalid.example',stream:false}),
     fetch:async(_url,opts)=>{
       calls.push(JSON.parse(opts.body));
@@ -50,20 +51,20 @@ test('不猜缺少的字段分隔与上游已报的截断；明确关闭重试�
   await assert.rejects(call('',opts),e=>e.truncated===true);
   assert.equal(calls.length,2);
 });
-test('指定场景的负面提示在已有上下文和输出协议之后发送，不混入其他场景',async()=>{
+test('指定场景的核对提示接在本轮协议之后，不混入其他场景',async()=>{
   for(const [mode,positive,negative] of [
-    ['scene',/只一句[\s\S]*章程|章程[\s\S]*只一句/,/不顺延/],
-    ['settle',/整场原话[\s\S]*已有待办/,/证词/],
-    ['intel',/已查结果[\s\S]*明确无凭/,/收件人/],
-    ['proxy',/原物退回[\s\S]*不顺延/,/章程/]
+    ['scene',/旧事沿用已有进度[\s\S]*问一个具体问题/,/原物退回/],
+    ['settle',/整场原话[\s\S]*旧待办/,/新证词/],
+    ['intel',/已查结果[\s\S]*确实无凭/,/原物退回/],
+    ['proxy',/原物退回[\s\S]*按实际接手处置/,/问一个具体问题/]
   ]){
     const {call,calls}=fixture([{content:'{"narrative":"完整回包"}',finish:'stop'}]);
     await call('',{storyCheck:mode,messages:[{role:'system',content:'既有要求'},{role:'user',content:'本轮场景与既有 JSON 协议'}]});
     const sent=calls[0].messages.at(-1).content;
-    assert.match(sent,/^本轮场景与既有 JSON 协议\n【交卷前·不要这样写】/);
+    assert.match(sent,/^本轮场景与既有 JSON 协议\n【交卷前】/);
     assert.match(sent,positive);
     assert.doesNotMatch(sent,negative);
-    assert.match(sent,/不输出核对过程。$/);
+    assert.match(sent,/只交约定格式的 JSON。$/);
   }
 });
 
@@ -82,4 +83,15 @@ test('普通接话的截断、空白与内容纠偏共用一次额外请求',asy
   await assert.rejects(call('',{messages:[{role:'user',content:'继续'}],sceneBudget}),e=>e.empty);
   assert.equal(calls.length,2);
   assert.equal(sceneBudget.retried,true);
+});
+
+test('布局结果模式只接收前端既定结果对应的短剧情',async()=>{
+ const good=JSON.stringify({status:'failure',reply:'她听完，把那张札记推回了案边，没有让步。'});
+ const wrong=JSON.stringify({status:'success',reply:'她当场把那件事办了，领着旁人一同离去。'});
+ const messages=[{role:'user',content:'省略无关背景，只写已定的结果'}];
+ const mock=fixture([{content:good,finish:'stop'},{content:wrong,finish:'stop'}]);
+ const opts={messages,expect:'layoutResult',layoutStatus:'failure',noRetry:true};
+ assert.equal(await mock.call('',opts),good);
+ await assert.rejects(mock.call('',opts),/既有布局结果/);
+ assert.equal(mock.calls.length,2);
 });

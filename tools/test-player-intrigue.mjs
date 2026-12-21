@@ -230,3 +230,72 @@ test('构思草稿走其他用途，模型回包不覆盖后来输入，也不�
   assert.equal(run('lead.spyLeverage.goal'),'');
   assert.equal(get('#intriguePlanSuggest').disabled,false);
 });
+
+test('新版布局只按成色与证据结一次，命中失败都进暗流账，重进不能重抽',()=>{
+ const {run}=fixture();seedOldLeverage(run);
+ run(`state.npcs.王贵妃.favor=35;
+   var item=spyLeverageRows()[0],wish=leverageGoalSpec(item,{id:'favor'});
+   var low=layoutOdds(item);
+   item.spyLeverage.quality=90;
+   var high=layoutOdds(item);
+   item.evidence=[{title:'值房登记',text:'不可显示的密记'}];
+   var withEvidence=layoutOdds(item);
+   for(let i=0;i<10000;i++){item.id='test-hit-'+i;
+     if(hashStr('布局:'+JSON.stringify([state.protagonist.name,state.world?.emperor?.name,item.id,item.createdTurn]))%100<withEvidence)break}
+   var receipt=resolveLeverageLayout(state,item,wish);
+   var duplicate=resolveLeverageLayout(state,item,wish);
+   var persisted=JSON.parse(JSON.stringify(state));
+   normalizeLayoutResults(persisted);
+   var first=receipt;
+   state.spyLeverages=[{id:'next',createdTurn:8,spyLeverage:{npc:'王贵妃',fact:'原案',quality:20}}];
+   var secondItem=state.spyLeverages[0];
+   for(let i=0;i<10000;i++){secondItem.id='test-miss-'+i;
+     if(hashStr('布局:'+JSON.stringify([state.protagonist.name,state.world?.emperor?.name,secondItem.id,secondItem.createdTurn]))%100>=layoutOdds(secondItem))break}
+   var missed=resolveLeverageLayout(state,secondItem,leverageGoalSpec(secondItem,{id:'fear'}));
+ `);
+ assert.ok(run('withEvidence>high&&high>low'));
+ assert.equal(run('first.status'),'success');
+ assert.equal(run('duplicate'),null);
+ assert.equal(run('persisted.layoutResults[0].status'),'success');
+ assert.match(run('first.effect'),/宠爱 −5/);
+ assert.equal(run('state.npcs.王贵妃.favor'),30);
+ assert.equal(run('missed.status'),'failure');
+ assert.equal(run('state.layoutResults.length'),2);
+ assert.equal(run('spyLeverageRows().length'),0);
+ assert.match(run('sceneReplyArchive(state,"王贵妃")[0].text'),/未能办成/);
+});
+
+test('新布局输入仍可自定；证据只展标题，直接结算按钮不再启动聊天',()=>{
+ const {run}=fixture();
+ run(readFileSync('js/ui.js','utf8'));seedOldLeverage(run);
+ run(`var item=spyLeverageRows()[0]; item.evidence=[{title:'值房登记',text:'此处不要把原文直接展开'}]`);
+ const markup=run('UI.sheetLeverageDetail(pendingKey(item))');
+ assert.match(markup,/证据 1\/3[\s\S]*值房登记/);
+ assert.doesNotMatch(markup,/此处不要把原文直接展开|openIntriguePlan/);
+ assert.match(markup,/Game\.settleLeverageNow/);
+ assert.match(markup,/自定义/);
+});
+
+test('模型等在结算之后，只能润色剧情；反写胜负或状态不生效',async()=>{
+ const {run,get}=fixture();seedOldLeverage(run);
+ run(readFileSync('js/model.js','utf8'));
+ assert.throws(()=>run(`parseLayoutStory('{"status":"success","reply":"模型试图说她已经办成了这件事。"}','failure')`));
+ assert.match(run(`parseLayoutStory('{"status":"failure","reply":"她把信推回案边，说自己不会改主意。"}','failure')`),/不会改主意/);
+ get('#layoutResultDialog').dataset={};
+ run(`var item=spyLeverageRows()[0];phase='FOCUS_SELECT';npcLifeEligible=()=>true;
+   globalThis.loadSettings=()=>({apiKey:'mock'});
+   courtDetained=()=>false;disguiseActive=()=>false;
+   UI.closeSheet=()=>{};UI.openNativePopup=d=>{d.open=true};
+   saveActionProgress=()=>{notes.push('saved');return true};
+   globalThis.callModel=(request,opts)=>{notes.push({request,lane:opts.modelLane});return new Promise(r=>globalThis.resolveScene=r)};
+   var wait=Game.settleLeverageNow(pendingKey(item),{id:'custom',text:'让她撤回对晚晴的指控'});`);
+ assert.equal(run('spyLeverageRows().length'),0);
+ assert.equal(run('state.layoutResults.length'),1);
+ assert.match(run('JSON.stringify(notes)'),/saved.*"lane":"story"/);
+ const before=get('#layoutResultStory').textContent;
+ run(`resolveScene(JSON.stringify({status:state.layoutResults[0].status==='success'?'failure':'success',reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}}))`);
+ await run('wait');
+ assert.equal(get('#layoutResultStory').textContent,before);
+ assert.notEqual(run('state.silver'),999);
+ assert.equal(run('state.layoutResults.length'),1);
+});

@@ -436,6 +436,20 @@ if (navigator.standalone === true ||
   </div>
 </dialog>
 
+<dialog id="layoutResultDialog" class="rules-dialog menu-gauze" aria-labelledby="layoutResultTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="layoutResultTitle" tabindex="-1" autofocus>布局结果</div>
+    <div class="rm-body">
+      <p id="layoutResultStory" style="white-space:pre-line"></p>
+      <p id="layoutResultEffect"></p>
+      <p class="sheet-note" id="layoutResultStatus" aria-live="polite"></p>
+    </div>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" onclick="UI.closeNativePopup(this.closest('dialog'))">收起</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
@@ -686,13 +700,13 @@ if (navigator.standalone === true ||
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
 <script src="js/content.js?v=319"></script>
-<script src="js/rules.js?v=320"></script>
+<script src="js/rules.js?v=338"></script>
 <script src="js/wardrobe.js?v=239"></script>
-<script src="js/storage.js?v=330"></script>
+<script src="js/storage.js?v=338"></script>
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=320"></script>
-<script src="js/ui.js?v=337"></script>
+<script src="js/model.js?v=338"></script>
+<script src="js/ui.js?v=338"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=298"></script>
 <script src="js/dressing.js?v=289"></script>
@@ -716,7 +730,7 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=335"></script>
+<script src="js/game.js?v=338"></script>
 <script src="js/panel-guides.js?v=320"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>

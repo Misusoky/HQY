@@ -493,6 +493,7 @@ function normalizeCourtBook(s,book){
     !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;
 }
 function normalizeState(s){
+  normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
   normalizeProtagonistRank(s);

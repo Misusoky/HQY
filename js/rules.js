@@ -3570,14 +3570,39 @@ function eligibleForgeryTarget(s,id){
   const n=s?.npcs?.[id];
   return !!n&&n.known!==false&&isConsortNpc(id,n)&&mlFanActiveOf(s,id,n);
 }
-function forgedLeverageMake(s,id,templateId){
-  const t=FORGED_LEVERAGE_TEMPLATES.find(x=>x.id===templateId),tier=t&&FORGED_LEVERAGE_TIERS[t.level];
-  const turn=Number(s?.turn)||0;
-  if(!tier||!eligibleForgeryTarget(s,id)||wisdomOf(s)<tier.wisdom||!(s.energy>=tier.cost)||s.lastForgeryTurn===turn)return null;
+const FORGED_LEVERAGE_TITLE_MAX=18,FORGED_LEVERAGE_TEXT_MAX=220,FORGED_LEVERAGE_TEXT_MIN=8;
+function forgedLeverageText(text){
+  return typeof text==='string'?text.replace(/[\x00-\x08\x0B-\x1F\x7F]/g,' ').replace(/\s+/g,' ').trim():'';
+}
+function forgedLeverageTitle(title){
+  return forgedLeverageText(title).replace(/[「」『』“”"'。！？；：，、,.!?;:<>]/g,'').trim().slice(0,FORGED_LEVERAGE_TITLE_MAX);
+}
+function forgedLeverageIdentity(lever){
+  const f=lever?.forgery;
+  if(!f)return null;
+  if(f.template==='freeform'){
+    const title=forgedLeverageTitle(f.title);
+    return [1,2].includes(lever.level)&&title?{title,level:lever.level}:null;
+  }
+  return FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===f.template)||null;
+}
+function forgedLeverageCanMake(s,id,level){
+  const tier=[1,2].includes(level)?FORGED_LEVERAGE_TIERS[level]:null;
+  return !!tier&&eligibleForgeryTarget(s,id)&&wisdomOf(s)>=tier.wisdom&&s.energy>=tier.cost&&s.lastForgeryTurn!==(Number(s.turn)||0);
+}
+function forgedLeverageMake(s,id,design){
+  const free=!!design&&typeof design==='object';
+  const t=!free&&FORGED_LEVERAGE_TEMPLATES.find(x=>x.id===design);
+  const level=free?design.level:t?.level;
+  if(!forgedLeverageCanMake(s,id,level))return null;
+  const tier=FORGED_LEVERAGE_TIERS[level],turn=Number(s.turn)||0;
+  const text=free?forgedLeverageText(design.text):t.claim;
+  if(free&&(text.length<FORGED_LEVERAGE_TEXT_MIN||text.length>FORGED_LEVERAGE_TEXT_MAX))return null;
+  const title=free?(forgedLeverageTitle(design.title)||text.match(/赏花帖|回话帖|值房回条|名册|账页|花帖|书信|回条|脉案|纸条|札记|传令|字据|名签|信封/)?.[0]||'伪造札记'):t.title;
   const quality=Math.min(100,50+3*(wisdomOf(s)-tier.wisdom));
-  const name='「'+t.title+'」';
-  const item={id:'forge-'+turn,t:t.title,createdTurn:turn,touch:turn,
-    spyLeverage:{npc:id,fact:name+'：'+t.claim,goal:COURT_LEVERAGE_GOALS[t.level],level:t.level,forgery:{template:t.id,quality}}};
+  const forgery=free?{template:'freeform',title,text,quality}:{template:t.id,quality};
+  const item={id:'forge-'+turn,t:title,createdTurn:turn,touch:turn,
+    spyLeverage:{npc:id,fact:'「'+title+'」：'+text,goal:COURT_LEVERAGE_GOALS[level],level,forgery}};
   s.lastForgeryTurn=turn;
   s.energy-=tier.cost;
   (s.spyLeverages??=[]).push(item);
@@ -3601,12 +3626,17 @@ function forgeryWasExposed(mark,lines){
 }
 function normalizeSpyLeverage(raw){
   if(!raw||typeof raw.npc!=='string'||typeof raw.fact!=='string'||!raw.npc.trim()||!raw.fact.trim())return null;
-  const model=raw.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===raw.forgery.template);
+  const model=forgedLeverageIdentity(raw);
   if(raw.forgery&&!model)return null;
-  return {npc:raw.npc.trim(),fact:raw.fact.trim().slice(0,400),level:model?model.level:([1,2,3].includes(raw.level)?raw.level:0),
+  const free=model&&raw.forgery.template==='freeform';
+  const text=free?forgedLeverageText(raw.forgery.text):'';
+  if(free&&(text.length<FORGED_LEVERAGE_TEXT_MIN||text.length>FORGED_LEVERAGE_TEXT_MAX))return null;
+  const quality=model?clamp01_100(Number(raw.forgery.quality)||0):0;
+  const forgery=free?{template:'freeform',title:model.title,text,quality}:model?{template:model.id,quality}:null;
+  return {npc:raw.npc.trim(),fact:free?'「'+model.title+'」：'+text:raw.fact.trim().slice(0,400),level:model?model.level:([1,2,3].includes(raw.level)?raw.level:0),
     goal:typeof raw.goal==='string'&&raw.goal.trim()?raw.goal.trim().slice(0,64):model?COURT_LEVERAGE_GOALS[model.level]:'',
     ...(LEVERAGE_NEW_GOALS.has(raw.goalKind)?{goalKind:raw.goalKind}:{}),
-    ...(model?{forgery:{template:model.id,quality:clamp01_100(Number(raw.forgery.quality)||0)}}:{})};
+    ...(forgery?{forgery}:{})};
 }
 const LEVERAGE_EVIDENCE_LIMIT=3,LEVERAGE_EVIDENCE_COST=8;
 function leverageEvidenceRows(item){
@@ -3646,6 +3676,94 @@ function leveragePressureChance(item,spec){
   const provenance=lever.forgery?Math.floor((lever.forgery.quality-60)/5):
     item.discoverySource==='读心笺'?-8:item.discoverySource==='御花园偶得'?3:0;
   return Math.max(10,Math.min(95,base+fit+provenance));
+}
+const LAYOUT_RESULT_KINDS=new Set(['success','failure','exposed']);
+function layoutQuality(item){
+  const lever=item?.spyLeverage||{};
+  const quality=lever.forgery?.quality??lever.quality;
+  return Number.isFinite(quality)?clamp01_100(Math.round(quality)):
+    lever.forgery?55:[56,63,73,84][Number(lever.level)||0]||56;
+}
+function layoutOdds(item){
+  return Math.max(12,Math.min(95,Math.round(15+layoutQuality(item)*.7+11*leverageEvidenceRows(item).length)));
+}
+function layoutEffectKind(spec){
+  if(spec?.id==='favor')return '宠爱';
+  if(spec?.id==='fear')return '忌惮';
+  if(spec?.id==='custom'){
+    const text=String(spec.text||'');
+    if(/(?:减少|降低|削去|少几分|失去|压一压).{0,8}(?:宠爱|圣眷)|(?:宠爱|圣眷).{0,5}(?:降低|减少)/.test(text))return '宠爱';
+    if(/(?:减少|降低|少几分|削弱).{0,8}(?:忌惮|威势)|忌惮.{0,5}(?:降低|减少)/.test(text))return '忌惮';
+    if(/(?:增加|多|添|涨).{0,6}好感|缓和关系|重修于好|愿意亲近|好感.{0,6}(?:增加|提高|回升)/.test(text))return '好感+';
+    if(/(?:减少|少|降低).{0,6}好感|疏远我|好感.{0,6}(?:减少|降低|下降)/.test(text))return '好感-';
+  }
+  return '剧情';
+}
+function layoutResultRows(s){
+  return Array.isArray(s?.layoutResults)?s.layoutResults:[];
+}
+function normalizeLayoutResults(s){
+  if(!Array.isArray(s.layoutResults)){delete s.layoutResults;return}
+  const seen=new Set();
+  s.layoutResults=s.layoutResults.filter(r=>{
+    if(!r||typeof r.id!=='string'||r.id.length>120||!r.id||seen.has(r.id)||typeof r.target!=='string'||
+      !r.target||r.target.length>80||typeof r.summary!=='string'||!r.summary||!LAYOUT_RESULT_KINDS.has(r.status)||
+      !Number.isSafeInteger(r.turn)||r.turn<0)return false;
+    seen.add(r.id);return true;
+  }).slice(-60).map(r=>({...r,goal:String(r.goal||'').slice(0,96),summary:r.summary.slice(0,160),
+    effect:String(r.effect||'').slice(0,80),story:String(r.story||'').slice(0,420)}));
+}
+function layoutRelationChange(s,target,delta){
+  const rs=s.relationships??={};
+  const old=rs[target];
+  // Convert to a signed attitude, then retain the game’s ordinary storage convention.
+  const raw=Number(typeof old==='object'?old?.value:old)||0;
+  const before=old?.type==='仇恨'?-Math.abs(raw):raw;
+  const after=Math.max(-100,Math.min(100,before+delta));
+  if(before!==after)rs[target]={...(old&&typeof old==='object'?old:{}),type:after<=-20||old?.type==='仇恨'&&after<0?'仇恨':'好感',value:after};
+  return after-before;
+}
+function resolveLeverageLayout(s,item,spec){
+  const lever=item?.spyLeverage,target=lever?.npc,n=s?.npcs?.[target];
+  if(!n||!item.id||!LEVERAGE_NEW_GOALS.has(spec?.id)||!spyLeverageRows(s).includes(item)||n.dead)return null;
+  const id='布局-'+item.id;
+  if(layoutResultRows(s).some(r=>r.id===id))return null;
+  const chance=layoutOdds(item),quality=layoutQuality(item),count=leverageEvidenceRows(item).length;
+  const seed=JSON.stringify([s.protagonist?.name,s.world?.emperor?.name,item.id,item.createdTurn??null]);
+  const won=hashStr('布局:'+seed)%100<chance;
+  const exposed=!won&&!!lever.forgery&&hashStr('败露:'+seed)%100<Math.max(8,42-Math.floor(quality/2)-count*3);
+  const status=won?'success':exposed?'exposed':'failure';
+  const title=won?'布局得手':exposed?'伪造败露':'布局未成';
+  const name=(s===state?dispName(target):n.name)||target;
+  const kind=layoutEffectKind(spec);
+  const power=3+count+Number(quality>=80);
+  let effect='数值未变';
+  if(won){
+    if(kind==='忌惮'){
+      const loss=applyIntrigueFearLoss(s,target,power);
+      effect=loss?'忌惮 −'+loss:'忌惮已为 0';
+    }else if(kind==='宠爱'){
+      const before=Math.max(0,Number(n.favor)||0);
+      n.favor=Math.max(0,before-power);
+      effect=before>n.favor?'宠爱 −'+(before-n.favor):'宠爱已为 0';
+    }else if(kind==='好感+'||kind==='好感-'){
+      const delta=layoutRelationChange(s,target,kind==='好感+'?power:-power);
+      effect=delta?'好感 '+(delta>0?'+':'−')+Math.abs(delta):'好感未再变化';
+    }else{
+      effect='剧情已有进展';
+    }
+  }else if(exposed){
+    const delta=layoutRelationChange(s,target,-4);
+    if(delta)effect='好感 −'+Math.abs(delta);
+  }
+  const summary=won?name+'一事已办成：'+spec.goal+'。':
+    exposed?name+'当场识破了伪件，'+spec.goal+'未能办成。':
+    name+'没有让步，'+spec.goal+'未能办成。';
+  const receipt={id,target,name,title,turn:Number(s.turn)||0,goal:spec.goal,status,chance,quality,evidenceCount:count,effect,summary,story:''};
+  // Consume immediately and save the result before generating any flavor text.
+  s.spyLeverages=spyLeverageRows(s).filter(x=>x!==item);
+  s.layoutResults=[...layoutResultRows(s),receipt].slice(-60);
+  return receipt;
 }
 function leverageInPlay(mark,lines){
   if(!mark)return {shown:0,offered:false};
@@ -9278,12 +9396,13 @@ function saveNpcActivity(archive,serial,text,source){
 function sceneReplyArchive(s,who){
   const target=/^(?:皇帝|帝|陛下)$/.test(who)?s?.emperor:s?.npcs?.[who];
   if(!target||target.known===false)return [];
+  const layout=layoutResultRows(s).filter(r=>r.target===who).slice(-2).reverse().map(r=>({source:'亲见',text:r.summary.slice(0,80)}));
   const now=s.time?xunSerial(s.time):Infinity;
   const rows=Object.entries(target.activityByXun||{}).filter(([n,row])=>Number(n)<=now&&Array.isArray(row))
     .sort(([a],[b])=>Number(b)-Number(a)).flatMap(([,row])=>row.slice().reverse());
   // 暗流里的私话只随许可的经手人提示发出，不能随全员的可见近况转给别宫。
-  return rows.filter(x=>x&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
-    .map(x=>({source:x.source,text:String(x.text).slice(0,80)}));
+  return [...layout,...rows.filter(x=>x&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
+    .map(x=>({source:x.source,text:String(x.text).slice(0,80)}))].slice(0,6);
 }
 function sceneReplyEvidence(s,scene){
   const history=scene?.lines||[];

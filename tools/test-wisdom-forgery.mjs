@@ -120,3 +120,106 @@ test('二级伪件要亮出以后才认当场皇命，不会送人进冷宫',()=
  assert.equal(run('state.npcs.王贵妃.courtOfficeBar'),true);
  assert.equal(run('state.npcs.王贵妃.status'),undefined);
 });
+
+function forgeForm(get,{target='王贵妃',tier='1',title='来客回条',text='一页值房回条，声称王贵妃临席改了原定座次。'}={}){
+ const form=get('#forgeLeverageForm'),button={disabled:false},status={textContent:''};
+ form.isConnected=true;
+ form.elements={target:{value:target},forgeTier:{value:tier},title:{value:title},text:{value:text}};
+ form.querySelector=id=>({'#forgeDraftSuggest':button,'#forgeDraftStatus':status})[id]||null;
+ get('#sheet').classList.contains=k=>k==='on';
+ return {form,button,status};
+}
+
+test('伪造把柄是可用键盘提交的原生表单，只选对象与两个等级，内容可编辑',()=>{
+ const {run}=fixture();
+ run('addWisdom(state,1)');
+ let html=run('UI.sheetForgeLeverage()');
+ assert.match(html,/<form\b[^>]*onsubmit="event.preventDefault\(\);Game.submitForgedLeverage\(this\)"/);
+ assert.match(html,/<select id="forgeTarget" name="target" class="leverage-goal-choice" required/);
+ assert.match(html,/<label[^>]*for="forgeTarget"/);
+ assert.match(html,/<fieldset[^>]*><legend[^>]*>把柄等级<\/legend>/);
+ assert.deepEqual([...html.matchAll(/<input type="radio" name="forgeTier" value="(\d)"/g)].map(m=>m[1]),['1','2']);
+ assert.match(html,/name="forgeTier" value="2" required disabled/);
+ assert.doesNotMatch(html,/name="forgeTier" value="1" required disabled/);
+ assert.doesNotMatch(html,/席前闲话|赏花帖风波|撤换随侍的传令|私改排演的回条|郑美人/);
+ assert.match(html,/<textarea id="forgeText" name="text"[^>]* required minlength="8" maxlength="220"/);
+ assert.match(html,/<button type="button" id="forgeDraftSuggest"[^>]*>AI 帮我写/);
+ assert.match(html,/<button type="submit"[^>]*>伪造<\/button>/);
+ run('addWisdom(state,10);state.energy=15');
+ html=run('UI.sheetForgeLeverage()');
+ assert.match(html,/name="forgeTier" value="2" required disabled/);
+ assert.match(html,/精力 −20 · 精力不足/);
+ run('state.lastForgeryTurn=state.turn');
+ assert.match(run('UI.sheetForgeLeverage()'),/<button type="submit"[^>]* disabled>伪造<\/button>/);
+});
+
+test('自定伪造：验证目标、慧心、精力、长度和同旬次数，存取档保留标题、内容、级别、成色',()=>{
+ const {run,get}=fixture();
+ const {form,status}=forgeForm(get);
+ run('UI.sheetBack=()=>{};Game.submitForgedLeverage()');
+ assert.match(status.textContent,/慧心/);
+ assert.equal(run('state.energy'),100);
+ run('addWisdom(state,11);state.energy=19');
+ form.elements.forgeTier.value='2';
+ run('Game.submitForgedLeverage()');
+ assert.equal(run('state.energy'),19);
+ run('state.energy=100');
+ form.elements.target.value='郑美人';
+ run('Game.submitForgedLeverage()');
+ assert.equal(run('spyLeverageRows().length'),0);
+ form.elements.target.value='王贵妃';form.elements.text.value='空';
+ run('Game.submitForgedLeverage()');
+ assert.match(status.textContent,/8 至 220/);
+ assert.equal(run('state.energy'),100);
+ form.elements.text.value='一页值房回条，声称有人假传王贵妃的口令挪走当值宫人。';
+ form.elements.title.value='「值房回条。」';
+ run('Game.submitForgedLeverage();var created=spyLeverageRows()[0];');
+ assert.equal(run('state.energy'),80);
+ assert.equal(run('created.t'),'值房回条');
+ assert.equal(run('created.spyLeverage.level'),2);
+ assert.equal(run('created.spyLeverage.forgery.quality'),50);
+ assert.equal(run('created.spyLeverage.forgery.template'),'freeform');
+ assert.equal(run('created.spyLeverage.fact'),'「值房回条」：一页值房回条，声称有人假传王贵妃的口令挪走当值宫人。');
+ assert.equal(run('created.spyLeverage.forgery.text'),form.elements.text.value);
+ run('Game.submitForgedLeverage();state=normalizeState(JSON.parse(JSON.stringify(state)))');
+ assert.equal(run('spyLeverageRows().length'),1);
+ assert.deepEqual(JSON.parse(run('JSON.stringify(spyLeverageRows()[0].spyLeverage)')),JSON.parse(run('JSON.stringify(created.spyLeverage)')));
+ assert.equal(run('forgedLeverageIdentity(spyLeverageRows()[0].spyLeverage).title'),'值房回条');
+ assert.equal(run('normalizeSpyLeverage({...created.spyLeverage,level:3})'),null);
+ assert.match(run('UI.gongLeveragesHtml()'),/值房回条.*二级 · 伪造/s);
+});
+
+test('AI 只拟可编辑草稿，走其他用途，换对象、编辑或离开后丢弃旧回包',async()=>{
+ const {run,get}=fixture();
+ const {form,button,status}=forgeForm(get,{title:'',text:''});
+ run(`addWisdom(state,11);var requests=[],queue=[];
+   globalThis.loadSettings=()=>({apiKey:'mock'});
+   globalThis.callModel=(msg,opts)=>{requests.push({msg,lane:opts.modelLane});return new Promise(resolve=>queue.push(resolve))};`);
+ let draft=run("Game.suggestForgedLeverage($('#forgeLeverageForm'))");
+ assert.equal(run('requests[0].lane'),'other');assert.equal(button.disabled,true);
+ assert.match(run('requests[0].msg'),/王贵妃.*级别":1/);
+ form.elements.text.value='玩家正在自己写这件伪证。';
+ run("Game.forgeLeverageDraftChanged($('#forgeLeverageForm'));queue.shift()(JSON.stringify({reply:'这是一份从来未出现过的旧草稿。'}))");
+ await draft;
+ assert.equal(form.elements.text.value,'玩家正在自己写这件伪证。');
+ assert.equal(button.disabled,false);
+ draft=run("Game.suggestForgedLeverage($('#forgeLeverageForm'))");
+ form.elements.target.value='郑美人';
+ run("queue.shift()(JSON.stringify({reply:'这是一份不该填给其他对象的草稿。'}))");
+ await draft;
+ assert.equal(form.elements.text.value,'玩家正在自己写这件伪证。');
+ form.elements.target.value='王贵妃';
+ draft=run("Game.suggestForgedLeverage($('#forgeLeverageForm'))");
+ form.isConnected=false;
+ run("queue.shift()(JSON.stringify({reply:'离开之后这段话不该再被写入。'}))");
+ await draft;
+ assert.equal(form.elements.text.value,'玩家正在自己写这件伪证。');
+ form.isConnected=true;
+ draft=run("Game.suggestForgedLeverage($('#forgeLeverageForm'))");
+ run("queue.shift()(JSON.stringify({reply:'一页值房回条，声称她把宫宴的座签调换过。'}))");
+ await draft;
+ assert.equal(form.elements.text.value,'一页值房回条，声称她把宫宴的座签调换过。');
+ assert.match(status.textContent,/可以接着改/);
+ assert.equal(run('state.energy'),100);
+ assert.equal(run('spyLeverageRows().length'),0);
+});

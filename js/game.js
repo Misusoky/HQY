@@ -6996,12 +6996,62 @@ const Game={
       phase='EVENT_CHOICE';this.renderSceneOpts([]);this.handleCallErr(e);
     }
   },
-  submitForgedLeverage(){
-    if(!state||phase!=='FOCUS_SELECT')return;
-    const npc=$('#forgeTarget')?.value,kind=$('input[name="forgeTemplate"]:checked')?.value;
-    if(!npc||!kind){toast('先选一位妃嫔和一种把柄');return}
-    const item=forgedLeverageMake(state,npc,kind);
-    if(!item){toast('当下不能伪造：请查看慧心、精力和本旬次数。');return}
+  forgedLeverageFields(form){
+    const fields=form?.elements;
+    return {npc:fields?.target?.value||'',level:Number(fields?.forgeTier?.value||0),
+      title:fields?.title?.value||'',text:fields?.text?.value||''};
+  },
+  forgeLeverageDraftChanged(form){
+    const fields=form?.querySelector('#forgeDraftFields');
+    if(fields)fields.hidden=![1,2].includes(this.forgedLeverageFields(form).level);
+    const draft=this._forgedLeverageDraft;
+    if(draft?.form===form){
+      this._forgedLeverageDraft=null;draft.controller?.abort();
+      const button=form.querySelector('#forgeDraftSuggest'),status=form.querySelector('#forgeDraftStatus');
+      if(button)button.disabled=false;
+      if(status)status.textContent='';
+    }
+  },
+  async suggestForgedLeverage(form){
+    if(!state||phase!=='FOCUS_SELECT'||!form?.isConnected)return;
+    const fields=this.forgedLeverageFields(form),owner=state,turn=state.turn;
+    const button=form.querySelector('#forgeDraftSuggest'),status=form.querySelector('#forgeDraftStatus');
+    if(!button||!status||this._forgedLeverageDraft?.form===form)return;
+    if(!forgedLeverageCanMake(state,fields.npc,fields.level)){status.textContent='先选一位妃嫔和当前能制作的等级。';return}
+    if(!routedModelReady('other')){status.textContent='还没设置用于其他用途的接口，也可以自己写。';return}
+    this._forgedLeverageDraft?.controller?.abort();
+    const draft={form,controller:typeof AbortController==='function'?new AbortController():null};
+    this._forgedLeverageDraft=draft;button.disabled=true;status.textContent='正在拟稿…';
+    const active=()=>this._forgedLeverageDraft===draft&&form.isConnected&&$('#forgeLeverageForm')===form&&
+      $('#sheet')?.classList.contains('on')&&state===owner&&state.turn===turn&&phase==='FOCUS_SELECT';
+    const system='为古风宫廷文字游戏写一件虚构的伪造把柄草稿，用一小段写清这件物件是什么、它指称谁做了什么。只写叙事材料，不写制作手法，不宣告查实、定罪或处罚。按所选等级写：一级围绕席间私话或一件尴尬小事；二级可涉及宫中经手差事或值房记录。沿用玩家已写明的对象和已有想法。注意这是玩家可编辑的伪证，不是真相。用古白话，30 至 100 字，只返回 JSON：{"reply":"草稿"}。';
+    const request=JSON.stringify({对象:dispName(fields.npc),级别:fields.level,名称:forgedLeverageTitle(fields.title),玩家原稿:forgedLeverageText(fields.text).slice(0,FORGED_LEVERAGE_TEXT_MAX)});
+    try{
+      const raw=await callModel(request,{modelLane:'other',signal:draft.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
+        messages:[{role:'system',content:system},{role:'user',content:request}]});
+      if(!active()||draft.controller?.signal.aborted||JSON.stringify(this.forgedLeverageFields(form))!==JSON.stringify(fields)||!forgedLeverageCanMake(state,fields.npc,fields.level))return;
+      const text=forgedLeverageText(parseMiaoyanReply(raw));
+      if(text.length<FORGED_LEVERAGE_TEXT_MIN||text.length>FORGED_LEVERAGE_TEXT_MAX){status.textContent='这次没写成，你可以自己写或再试。';return}
+      form.elements.text.value=text;status.textContent='草稿已填入，可以接着改。';
+    }catch(e){
+      if(active()&&e?.name!=='AbortError')status.textContent='这次没写成，你可以自己写或再试。';
+    }finally{
+      if(this._forgedLeverageDraft===draft){
+        if(active()){button.disabled=false;if(status.textContent==='正在拟稿…')status.textContent=''}
+        this._forgedLeverageDraft=null;
+      }
+    }
+  },
+  submitForgedLeverage(form=$('#forgeLeverageForm')){
+    if(!state||phase!=='FOCUS_SELECT'||!form)return;
+    const {npc,level,title,text}=this.forgedLeverageFields(form),body=forgedLeverageText(text);
+    const status=form.querySelector('#forgeDraftStatus');
+    const error=message=>{if(status)status.textContent=message;else toast(message)};
+    if(!npc||![1,2].includes(level)){error('先选一位妃嫔和把柄等级。');return}
+    if(body.length<FORGED_LEVERAGE_TEXT_MIN||body.length>FORGED_LEVERAGE_TEXT_MAX){error('把柄内容须为 '+FORGED_LEVERAGE_TEXT_MIN+' 至 '+FORGED_LEVERAGE_TEXT_MAX+' 字。');return}
+    const item=forgedLeverageMake(state,npc,{level,title,text:body});
+    if(!item){error('眼下不能伪造，请核对对象、慧心、精力和本旬次数。');return}
+    this.forgeLeverageDraftChanged(form);
     logXunAction('伪造把柄');
     syncActionState();UI.updateStatusbar();UI.sheetBack();
     toast('伪造把柄已收入「布局 · 把柄」');
@@ -7022,6 +7072,55 @@ const Game={
     syncActionState();persistCurrent();UI.updateStatusbar();
     UI.renderSheet('把柄详情',key,true);
     toast(item.evidenceReport);
+  },
+  async settleLeverageNow(key,selection){
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return null}
+    const owner=state,item=spyLeverageByKey(key),lever=item?.spyLeverage;
+    if(!lever||!npcLifeEligible(lever.npc,state.npcs?.[lever.npc])){toast('此人已不便见面，这条把柄不能再用。');return null}
+    const spec=leverageGoalSpec(item,selection);
+    if(!spec||!LEVERAGE_NEW_GOALS.has(spec.id)){toast('先选目的；自拟或请人办事时，写清想办成什么。');return null}
+    if(courtDetained(state)||disguiseActive(state)){toast('眼下不便当面布局。');return null}
+    const material={把柄:lever.fact,是伪件:!!lever.forgery,证据:leverageEvidenceRows(item).map(({title})=>title)};
+    const result=resolveLeverageLayout(owner,item,spec);
+    if(!result)return null;
+    result.story=result.status==='success'
+      ?(result.effect==='剧情已有进展'?result.summary:result.name+'听完你手里的材料，终于在这件事上让了一步。')
+      :result.status==='exposed'?result.name+'把伪件推回案边，指着其中的破绽。话没再谈下去。':
+        result.name+'听罢合上手中的纸。你要她办的事，她没有应下。';
+    this._lastFocus='布局·'+result.name;
+    chronicleAdd(result.title+' · '+result.summary+' '+result.effect);
+    logXunAction('布局·'+result.name);
+    UI._leverageDraft=null;
+    syncActionState(false);
+    saveActionProgress();
+    UI.updateStatusbar();
+    UI.closeSheet();
+    const dialog=$('#layoutResultDialog');
+    if(dialog){
+      dialog.dataset.resultId=result.id;
+      $('#layoutResultTitle').textContent=result.title;
+      $('#layoutResultEffect').textContent=result.effect;
+      $('#layoutResultStory').textContent=result.story;
+      $('#layoutResultStatus').textContent='已记入暗流账。';
+      UI.openNativePopup(dialog);
+    }
+    if(!routedModelReady('story'))return result;
+    const onScreen=()=>state===owner&&dialog?.open&&dialog.dataset.resultId===result.id;
+    if(onScreen())$('#layoutResultStatus').textContent='结果已记入暗流账，正在铺排这段经过…';
+    const system='你给虚构宫廷游戏写一段已结算的短剧情。前端已决定成败和数值。请用 60 至 180 字写当场动作与一两句台词，照着已决定的状态和目的，不替主控许诺。失败只写未办成，败露才写识破伪件；伪造材料是当场使用的道具，不是被证实的真相。人物以名册身份称呼。写发生过的动作，不新增处罚、封赏、死亡、未经确认的差事或改变数值。只返回 JSON：{"status":"照抄传入的结果代码","reply":"短剧情"}。';
+    const request=JSON.stringify({结果代码:result.status,人物:result.name,目的:result.goal,固定结果:result.summary,数值:result.effect,材料:material});
+    try{
+      const raw=await callModel(request,{modelLane:'story',expect:'layoutResult',layoutStatus:result.status,noRetry:true,noStream:true,background:true,timeoutMs:20000,maxTokens:650,
+        messages:[{role:'system',content:system},{role:'user',content:request}]});
+      const story=parseLayoutStory(raw,result.status);
+      if(state===owner&&layoutResultRows(owner).includes(result)){
+        result.story=story;
+        if(phase==='FOCUS_SELECT')saveActionProgress();
+        if(onScreen())$('#layoutResultStory').textContent=story;
+      }
+    }catch{/* The local scene remains usable; the settled result is never retried or changed. */}
+    finally{if(onScreen())$('#layoutResultStatus').textContent='已记入暗流账。'}
+    return result;
   },
   openIntriguePlan(key,selection){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -7117,8 +7216,8 @@ const Game={
     const where=judge?'御书房':inPublic?'御花园':'宫道';
     const entry=judge?'你获准入御书房陈情。证据尚未呈出，陛下等你开口。':
       inPublic?`你在御花园遇见${name}，两旁还有随侍的宫人。`:`你在宫道上与${name}照面。`;
-    const forged=lever.forgery&&FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===lever.forgery.template&&t.level===level);
-    if(lever.forgery&&!forged)return;
+    const forged=lever.forgery&&forgedLeverageIdentity(lever);
+    if(lever.forgery&&(!forged||forged.level!==level))return;
     const evidence=leverageEvidenceRows(item);
     const mark={key,npc,goal,goalKind,goalText,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};

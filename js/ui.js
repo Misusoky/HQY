@@ -1219,19 +1219,30 @@ const UI={
     const targets=Object.keys(state.npcs||{}).filter(id=>eligibleForgeryTarget(state,id))
       .sort((a,b)=>rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
     const used=state.lastForgeryTurn===(Number(state.turn)||0);
-    const select=`<select id="forgeTarget" class="inp" aria-label="布局对象">
-      <option value="">选择对象</option>${targets.map(id=>`<option value="${escAttr(id)}">${esc(dispName(id))}</option>`).join('')}</select>`;
-    const rows=FORGED_LEVERAGE_TEMPLATES.map(t=>{
-      const tier=FORGED_LEVERAGE_TIERS[t.level],locked=wisdom<tier.wisdom;
-      return `<label class="itemrow"><span><input type="radio" name="forgeTemplate" value="${t.id}" ${locked?'disabled':''}> ${esc(t.title)}</span>
-        <span class="cnt">${t.level===1?'一级':'二级'} · 慧心 ${tier.wisdom} · 精力 −${tier.cost}${locked?' · 未解锁':''}</span></label>`;
+    const unavailable=used||!targets.length||wisdom<FORGED_LEVERAGE_TIERS[1].wisdom||state.energy<FORGED_LEVERAGE_TIERS[1].cost;
+    const rows=[1,2].map(level=>{
+      const tier=FORGED_LEVERAGE_TIERS[level],locked=wisdom<tier.wisdom,tooTired=state.energy<tier.cost;
+      const name=level===1?'一级':'二级';
+      return `<label class="itemrow"><span><input type="radio" name="forgeTier" value="${level}" required ${unavailable||locked||tooTired?'disabled':''}> ${name}</span>
+        <span class="cnt">慧心 ${tier.wisdom} · 精力 −${tier.cost}${locked?' · 未解锁':tooTired?' · 精力不足':''}</span></label>`;
     }).join('');
     return `<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>
-      <div class="sec"><div class="sec-cap">伪造把柄</div><div class="itemrow"><span>慧心</span><span class="cnt">${wisdom}</span></div>
-        ${select}${rows}
-        <div class="sheet-note">${used?'本旬已伪造过一件。':'伪造之物不会被记为真证。亮出后才有败露风险。'}</div>
-        <button type="button" class="btn btn-primary btn-paper" ${used||!targets.length||wisdom<FORGED_LEVERAGE_TIERS[1].wisdom?'disabled':''} onclick="Game.submitForgedLeverage()">伪造</button>
-      </div>`;
+      <form class="sec" id="forgeLeverageForm" onsubmit="event.preventDefault();Game.submitForgedLeverage(this)" oninput="Game.forgeLeverageDraftChanged(this)" onchange="Game.forgeLeverageDraftChanged(this)">
+        <div class="sec-cap">伪造把柄</div><div class="itemrow"><span>慧心</span><span class="cnt">${wisdom}</span></div>
+        <label class="sheet-note" for="forgeTarget">伪造对象</label>
+        <div class="leverage-goal-select"><select id="forgeTarget" name="target" class="leverage-goal-choice" required ${unavailable?'disabled':''}>
+          <option value="" disabled selected>选择对象</option>${targets.map(id=>`<option value="${escAttr(id)}">${esc(dispName(id))}</option>`).join('')}</select></div>
+        <fieldset style="border:0;margin:0;padding:0;min-width:0"><legend class="sheet-note">把柄等级</legend>${rows}</fieldset>
+        <div id="forgeDraftFields" hidden>
+        <label class="sheet-note" for="forgeText">把柄内容</label>
+        <textarea id="forgeText" name="text" class="craftinsp" rows="4" style="font-size:16px" required minlength="${FORGED_LEVERAGE_TEXT_MIN}" maxlength="${FORGED_LEVERAGE_TEXT_MAX}"
+          placeholder="写下你伪造的物件和它声称发生的事。" ${unavailable?'disabled':''}></textarea>
+        <div class="workshop-draft-tools"><button type="button" id="forgeDraftSuggest" class="chat-tool" onclick="Game.suggestForgedLeverage(this.form)" ${unavailable?'disabled':''}>AI 帮我写</button>
+          <span id="forgeDraftStatus" class="sheet-note" role="status"></span></div>
+        </div>
+        <div class="sheet-note">${used?'本旬已伪造过一件。':'伪件用于布局时有败露风险，不能当作真证。'}</div>
+        <button type="submit" class="btn btn-primary btn-paper" ${unavailable?'disabled':''}>伪造</button>
+      </form>`;
   },
   pendingIntrigueGoal(){
     const id=$('#intrigueGoalChoice')?.value;
@@ -1246,7 +1257,7 @@ const UI={
     if(focus&&needsText){input.placeholder=selected.id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控';input.focus()}
     this._leverageDraft={owner:state,key,id:selected.id,text:input.value};
     const spec=leverageGoalSpec(item,selected);
-    hint.textContent=spec?leveragePressureChance(item,spec)+'%':'定好目的后显示';
+    hint.textContent=spec?layoutOdds(item)+'%':'定好目的后显示';
   },
   leverageGoalHtml(item,key){
     const goal=item.spyLeverage.goal;
@@ -1259,15 +1270,15 @@ const UI={
       <div class="leverage-goal-select">
         <select id="intrigueGoalChoice" class="leverage-goal-choice" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
           <option value="" disabled ${!id?'selected':''}>选择目的</option>
-          ${choices.map(([value,label])=>`<option value="${value}" ${value==='favor'&&item.spyLeverage.forgery?'disabled':''} ${id===value?'selected':''}>${esc(label+(value==='favor'&&item.spyLeverage.forgery?'（伪件不可用）':''))}</option>`).join('')}
+          ${choices.map(([value,label])=>`<option value="${value}" ${id===value?'selected':''}>${esc(label)}</option>`).join('')}
         </select>
       </div>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
        value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
-      <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?leveragePressureChance(item,spec)+'%':'定好目的后显示'}</span></div>
-      <p class="sheet-note">这是开场前的估计，看把柄是否切中目的，也看有几条旁证。进场后，要看你怎么亮证、谈条件。</p>
+      <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?layoutOdds(item)+'%':'定好目的后显示'}</span></div>
+      <p class="sheet-note">把柄的成色和证据数量决定成算。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
-      <p class="sheet-note">点「布局」后，这场的目的就定了。若没办成，下次仍能改。</p></div>`;
+      <p class="sheet-note">点「布局」即结算，这条把柄只能用一次。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
     const evidence=leverageEvidenceRows(item),left=3-leverageEvidenceAttempts(item);
@@ -1276,13 +1287,12 @@ const UI={
     const canSearch=!locked&&!job&&left>0&&evidence.length<3;
     const maidChoices=leverageEvidenceMaids(state).sort((a,b)=>servantWisdomValue(b.sv,b.id)-servantWisdomValue(a.sv,a.id));
     const keyAttr=escAttr(key);
-    const evidenceList=evidence.map(x=>`<div class="itemrow"><span><strong>${esc(x.title)}</strong><br>${esc(x.text)}</span></div>`).join('');
+    const evidenceList=evidence.map(x=>`<div class="itemrow"><span>${esc(x.title)}</span></div>`).join('');
     const ask=maidChoices.map(({id,n,sv})=>`<button type="button" class="itemrow" data-key="${keyAttr}" data-maid="${escAttr(id)}" onclick="Game.gatherLeverageEvidence(this.dataset.key,this.dataset.maid)"><span>${esc(n.name||id)}</span><span class="cnt">慧心 ${servantWisdomValue(sv,id)} · ${leverageEvidenceChance(servantWisdomValue(sv,id))}%</span></button>`).join('');
     const message=job?'已派'+job.name+'，下旬在「本旬新鲜事」听回话。':evidence.length>=3?'三条证据已齐。':left<=0?'三次查证机会已用完。':'';
     return `<div class="sec"><div class="sec-cap">证据 ${evidence.length}/3</div>
       ${evidenceList||'<p class="sheet-note">还没有旁证。</p>'}
-      <p class="sheet-note">证据越多，亮出时越容易让对方松口；事成后影响也更大。剩余查证机会：${left} 次。</p>
-      ${item.evidenceReport&&!job?`<p class="sheet-note">${esc(item.evidenceReport)}</p>`:''}
+
       ${message?`<p class="sheet-note">${esc(message)}</p>`:''}
       ${canSearch?`<button type="button" class="itemrow" data-key="${keyAttr}" onclick="Game.gatherLeverageEvidence(this.dataset.key)" ${courtDetained(state)||state.energy<LEVERAGE_EVIDENCE_COST?'disabled':''}><span>亲往查证 · ${LEVERAGE_EVIDENCE_COST} 精力</span><span class="cnt">${leverageEvidenceChance(wisdomOf(state))}%</span></button>
         <details class="sec"><summary class="sheet-note">派宫人查证 · 下旬回报</summary>${ask||'<p class="sheet-note">暂无可派的宫女或姑姑。</p>'}</details>`:''}</div>`;
@@ -1296,7 +1306,7 @@ const UI={
         ${this.leverageGoalHtml(item,key)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
-        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} data-key="${escAttr(key)}" onclick="Game.openIntriguePlan(this.dataset.key,UI.pendingIntrigueGoal())">布局</button></div>
+        <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} data-key="${escAttr(key)}" onclick="Game.settleLeverageNow(this.dataset.key,UI.pendingIntrigueGoal())">布局</button></div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
   },
   sheetPendingDetail(key){
@@ -3624,6 +3634,10 @@ const UI={
     for(const row of crisis.caseHistory||(crisis.last?[crisis.last]:[])){
       const others=[row.actor,row.insider];
       if(row.text&&(me||others.includes(id)))add(row.turn,[row.text,...(row.changes||[])].join(' '),others);
+    }
+    for(const result of layoutResultRows(state)){
+      if(me||result.target===id)add(result.turn,result.title+' · '+result.summary+' '+result.effect,[result.target,'@me'],
+        result.story?'<details class="journal-more"><summary>当时经过</summary>'+esc(result.story)+'</details>':'','journal-prose');
     }
     for(const x of state.schemes||[]){
       if(!x||!(x.who===id||x.insider===id||me&&(!x.who||!cast.includes(x.who))))continue;
