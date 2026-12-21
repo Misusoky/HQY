@@ -804,6 +804,24 @@ dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
 .itemrow{display:flex;align-items:center;gap:10px;min-height:38px;font-size:14px;border-bottom:1px solid var(--line)}
 .itemrow:last-child{border-bottom:0}
 .itemrow .cnt{margin-left:auto;font-size:13px;color:var(--ink-soft)}
+/* 布局目的仍用原生下拉；外观沿用薄纸底和细边，替换系统灰色胶囊。 */
+.leverage-goal-select{position:relative;margin:0 0 8px}
+.leverage-goal-choice{
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;display:block;width:100%;min-width:0;
+  min-height:44px;border:1px solid var(--line-strong);border-radius:2px;
+  padding:7px 34px 7px 10px;background:var(--card);color:var(--ink);
+  font:inherit;font-size:16px;cursor:pointer;text-overflow:ellipsis;
+}
+.leverage-goal-select::after{
+  content:"";position:absolute;right:14px;top:50%;width:8px;height:8px;
+  border-right:1px solid var(--ink-soft);border-bottom:1px solid var(--ink-soft);
+  transform:translateY(-70%) rotate(45deg);pointer-events:none;
+}
+.leverage-goal-choice:focus-visible{outline:2px solid var(--ink-soft);outline-offset:2px}
+@media(forced-colors:active){
+  .leverage-goal-choice{appearance:auto;-webkit-appearance:auto}
+  .leverage-goal-select::after{display:none}
+}
 .rk-ok{color:var(--cinnabar)}
 button.itemrow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer}
 button.itemrow:last-child{border-bottom:0}

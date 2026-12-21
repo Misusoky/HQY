@@ -95,20 +95,27 @@ test('给她点难堪只按实际当众落了面子结算，不把私下发火�
   assert.match(run('intrigueVerdictPrompt(sceneCtx.intrigue)'),/私下发火.*不算/);
 });
 
-test('把柄详情总能另定目的，成算在证据上方',()=>{
+test('把柄详情先选目的，成算在目的和证据之间',()=>{
   const {run,get}=fixture();
   run(readFileSync('js/ui.js','utf8'));
   seedOldLeverage(run);
   run('var lead=spyLeverageRows()[0]');
   const html=run("UI.sheetLeverageDetail(pendingKey(lead))");
-  assert.match(html,/施压成算[\s\S]*让她少几分忌惮[\s\S]*让她少几分宠爱[\s\S]*让她帮自己办件事[\s\S]*自定义[\s\S]*证据 0\/3/);
+  const selector=html.match(/<select id="intrigueGoalChoice"[^>]*>[\s\S]*?<\/select>/)?.[0];
+  assert.ok(selector);
+  assert.match(selector,/class="leverage-goal-choice" aria-label="选布局目的"/);
+  assert.deepEqual([...selector.matchAll(/<option value="([^"]*)"/g)].map(m=>m[1]),['','fear','favor','help','custom']);
+  assert.match(html,/让她少几分忌惮[\s\S]*让她少几分宠爱[\s\S]*让她帮自己办件事[\s\S]*自定义[\s\S]*施压成算[\s\S]*证据 0\/3/);
+  const css=readFileSync('css/game.css','utf8');
+  assert.match(css,/\.leverage-goal-choice\{[^}]*-webkit-appearance:none[^}]*border-radius:2px[^}]*background:var\(--card\)/);
+  assert.match(css,/\.leverage-goal-choice:focus-visible\{outline:2px solid/);
   assert.equal((html.match(/施压成算/g)||[]).length,1);
   assert.doesNotMatch(html,/沿用原目的|给她点难堪|逼她当面让一步/);
   get('#intrigueGoalChoice').value='custom';
   get('#intrigueGoal').value='让她把那封信还给我';
   assert.equal(run('leverageGoalSpec(lead,UI.pendingIntrigueGoal()).goal'),'让她把那封信还给我');
   run("lead.spyLeverage.goal='之前选的目标'");
-  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/上次目的：之前选的目标[\s\S]*自定义/);
+  assert.match(run("UI.sheetLeverageDetail(pendingKey(lead))"),/自定义[\s\S]*上次目的：之前选的目标/);
 });
 
 test('成算区分把柄和目标的关联，旁证加成，真正亮证和出价才改变场上反应',()=>{

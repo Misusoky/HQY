@@ -1256,15 +1256,17 @@ const UI={
     const choices=Object.entries(LEVERAGE_GOAL_PRESETS);
     const spec=leverageGoalSpec(item,{id,text}),needsText=id==='help'||id==='custom';
     return `<div class="sec"><div class="sec-cap" data-leverage-goals>这场要办成什么</div>
+      <div class="leverage-goal-select">
+        <select id="intrigueGoalChoice" class="leverage-goal-choice" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
+          <option value="" disabled ${!id?'selected':''}>选择目的</option>
+          ${choices.map(([value,label])=>`<option value="${value}" ${value==='favor'&&item.spyLeverage.forgery?'disabled':''} ${id===value?'selected':''}>${esc(label+(value==='favor'&&item.spyLeverage.forgery?'（伪件不可用）':''))}</option>`).join('')}
+        </select>
+      </div>
+      <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
+       value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
       <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?leveragePressureChance(item,spec)+'%':'定好目的后显示'}</span></div>
       <p class="sheet-note">这是开场前的估计，看把柄是否切中目的，也看有几条旁证。进场后，要看你怎么亮证、谈条件。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
-      <select id="intrigueGoalChoice" class="inp" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
-        <option value="" disabled ${!id?'selected':''}>选择目的</option>
-        ${choices.map(([value,label])=>`<option value="${value}" ${value==='favor'&&item.spyLeverage.forgery?'disabled':''} ${id===value?'selected':''}>${esc(label+(value==='favor'&&item.spyLeverage.forgery?'（伪件不可用）':''))}</option>`).join('')}
-      </select>
-      <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
-       value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
       <p class="sheet-note">点「布局」后，这场的目的就定了。若没办成，下次仍能改。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
