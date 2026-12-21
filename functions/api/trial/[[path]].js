@@ -1,6 +1,7 @@
 import {inkQuote} from '../../_lib/ink-tariff.mjs';
 import {bridgeRequest,FORMAL} from '../../_lib/ink-bridge.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
+import {paidInkConfig,paidBalanceSql,paidHoldSql,redeemPaidInk,issueInkRecovery,recoverInk} from '../../_lib/paid-ink.mjs';
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
 const SURVEY_REWARD = 1_000_000;
@@ -17,11 +18,12 @@ const poolTotal = `COALESCE(
 const uuid = x => typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
 // For v2, trial_calls.cost remains the player debit. The singleton adjusts the
 // old shared rollup by the difference between provider holds and settled debits.
-const dailySql='SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=? AND c.created_at>=?';
-const earnedSql='SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day WHERE s.pass_id=? GROUP BY s.pass_id';
-const balanceSql=pool=>`SELECT
-  COALESCE((${dailySql}),0) AS daily,
-  COALESCE((${earnedSql}),0) AS carried,
+const freeOnly=paid=>paid?' AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=c.id)':'';
+const dailySql=paid=>`SELECT SUM(c.cost) FROM trial_calls c WHERE c.pass_id=? AND c.created_at>=?${freeOnly(paid)}`;
+const earnedSql=paid=>`SELECT ? - COALESCE(SUM(c.cost),0) FROM trial_surveys s LEFT JOIN trial_calls c ON s.pass_id=c.pass_id AND c.created_at>=s.reward_day${freeOnly(paid)} WHERE s.pass_id=? GROUP BY s.pass_id`;
+const balanceSql=(pool,paid)=>`SELECT
+  COALESCE((${dailySql(paid)}),0) AS daily,
+  COALESCE((${earnedSql(paid)}),0) AS carried,
   EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered,
   ${pool} AS total`;
 const balanceBindings = (id,today) => [id,today,LIMIT+SURVEY_REWARD,id,id];
@@ -173,8 +175,13 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     }
     const useLedger=!!rollout;
     const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1||!!linkedFormalPass);
-    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0))`:poolTotal;
-    const selectBalance=balanceSql(poolTotalSql);
+    const paid=useLedger?await paidInkConfig(db):null;
+    const redemptionOpen=!linkedFormalPass&&useLedger&&rollout.enabled===1&&!paused&&paid?.enabled===1&&paid.provider_cap>0;
+    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''})`:poolTotal;
+    const selectBalance=balanceSql(poolTotalSql,paid);
+    const paidOnly=paid&&id?!!(await db.prepare('SELECT pass_id FROM trial_paid_ink_only_passes WHERE pass_id=?').bind(id).first()):false;
+
+    const paidBalance=async()=>paid&&id?(await db.prepare(`SELECT ${paidBalanceSql('?')} AS balance`).bind(id,id).first()).balance:0;
     const proof=paused&&token?proofCookie(request):null;
     const newGrantConfigured=paused&&typeof env.TRIAL_EMERGENCY_SIGN_KEY==='string'&&/^[a-f0-9]{64}$/.test(env.TRIAL_EMERGENCY_SIGN_KEY);
     const emergencyActive=paused&&(cachedPasses.has(id)||
@@ -191,11 +198,13 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       const remaining=await db.prepare(selectBalance).bind(...balanceBindings(id,today)).first();
       if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
-      const left=active?Math.max(0,Math.min(personalBalance(remaining),shared)):null;
+      const purchased=active&&!linkedFormalPass?await paidBalance():0;
+      const left=active?(paidOnly?0:Math.max(0,Math.min(personalBalance(remaining),shared)))+purchased:null;
       const replenishes=now<REFILL_END;
       return json({available:true,inkV2:metered,sharedNotice:true,active,eligible:!active&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
-        poolExhausted:shared===0,replenishes,
+        poolExhausted:shared===0&&purchased===0,replenishes,
+        ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
         nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
@@ -235,7 +244,36 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       if (!row) return error('暂时领不到试玩笔墨，请稍后再试。也可在设置里使用自己的接口。',429);
       return json({active:true},200,{'set-cookie':COOKIE+'='+token+'; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'});
     }
+    if(action==='ink-recovery-new'){
+      if(paused||!paid?.provider_cap||!id)return error('暂时不能生成找回码。',503);
+      const recoveryKey=await issueInkRecovery(db,id,now);
+      return recoveryKey?json({recoveryKey}):error('此浏览器没有可找回的已购笔墨。',409);
+    }
+    if(action==='ink-recover'){
+      if(paused||!paid?.provider_cap)return error('暂时不能找回笔墨。',503);
+      const input=(await read(request,512))?.body;
+      const pass=id?await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first():null;
+      if(!pass&&linkedFormalPass)return error('请前往试玩站找回笔墨。',401);
+      const recoveryToken=pass?null:(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
+      const destination=pass?.id??await digest(recoveryToken);
+      const won=await recoverInk(db,destination,input?.code,now,!!recoveryToken);
+      return won?json({recovered:true},200,recoveryToken?{'set-cookie':COOKIE+'='+recoveryToken+cookieAttrs+'; Max-Age=2592000'}:{})
+        :error('找回码无效、已用过，或原来的笔墨正在结算。',409);
+    }
+    if(action==='redeem'){
+      if(!redemptionOpen)return error('兑换暂未开放。',503);
+      const pass=id?await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first():null;
+      if(!pass&&linkedFormalPass)return error('笔墨凭证未连接或已失效。',401);
+      const packet=(await read(request,512))?.body;
+      const newToken=pass?null:(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
+      const destination=pass?.id??await digest(newToken);
+      const receipt=await redeemPaidInk(db,destination,packet?.code,now,!!newToken);
+      return receipt?json({redeemed:true,amount:receipt.amount/1000},200,newToken?
+        {'set-cookie':COOKIE+'='+newToken+cookieAttrs+'; Max-Age=2592000'}:{})
+        :error('兑换码无效或已使用。',409);
+    }
     if (action==='survey') {
+      if(paidOnly)return error('此浏览器没有可用的试玩问卷资格。',401);
       if(paused)return error('问卷暂时关闭，稍后可再填写。',503);
       if(!id)return noPass();
       const input=await read(request,12_000);
@@ -290,26 +328,46 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const actionId=metered?(input.body.actionId==null?crypto.randomUUID():uuid(input.body.actionId)):null;
     if(metered&&!actionId)return error('这次请求编号不对。',400);
     const callId=crypto.randomUUID();
+    let paidReserved=0;
     if (!paused) {
     // Check the active pass and both spending caps in the same atomic write.
     const admission=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
         AND ? ${metered?`+ 24000*(SELECT COUNT(*) FROM trial_ink_receipts r
           WHERE r.pass_id=trial_passes.id AND r.created_at>=${now-600_000} AND r.settled=0
-          AND (r.quote>0 OR r.attempts='[]')
+          AND (r.quote>0 OR r.attempts='[]') ${paid?'AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=r.call_id)':''}
           AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`:''} <= MAX(
-          ?-COALESCE((${dailySql}),0),
-          COALESCE((${earnedSql}),0)
+          ?-COALESCE((${dailySql(paid)}),0),
+          COALESCE((${earnedSql(paid)}),0)
         )
         AND ${poolTotalSql}+? <= ?
       RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,metered?24_000:reserve,LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL);
     let row;
-    if(metered){
+    if(metered&&!paidOnly){
       const receipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
         SELECT id,?,?,?,0,? FROM trial_calls WHERE id=?`).bind(id,actionId,now,reserve,callId);
       [row]=await db.batch([admission,receipt]);
       row=row?.results?.[0];
-    }else row=await admission.first();
+    }else if(!paidOnly)row=await admission.first();
+    if(!row&&!linkedFormalPass&&metered&&paid?.provider_cap>0){
+      // Paid work never consumes the free pool. One unsettled paid action per pass.
+      // Reserve the provider worst-case estimate and at most the remaining paid ink.
+      const start=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
+        SELECT ?,p.id,0,? FROM trial_passes p
+        WHERE p.id=? AND p.expires_at>? AND ${paidBalanceSql('p.id')}>0
+        AND ${paidHoldSql}+? <= (SELECT provider_cap FROM trial_paid_ink_config WHERE id=1)
+        AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls d JOIN trial_ink_receipts r ON r.call_id=d.call_id
+          WHERE d.pass_id=p.id AND r.settled=0 AND r.created_at>=? AND (r.quote>0 OR r.attempts='[]')
+          AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`)
+        .bind(callId,now,id,now,reserve,now-600_000);
+      const classify=db.prepare(`INSERT INTO trial_paid_ink_calls(call_id,pass_id,reserved)
+        SELECT c.id,c.pass_id,MIN(24000,${paidBalanceSql('c.pass_id')}) FROM trial_calls c WHERE c.id=? RETURNING reserved`).bind(callId);
+      const addReceipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
+        SELECT call_id,pass_id,?,?,0,? FROM trial_paid_ink_calls WHERE call_id=?`).bind(actionId,now,reserve,callId);
+      const [,credit]=await db.batch([start,classify,addReceipt]);
+      paidReserved=credit?.results?.[0]?.reserved??0;
+      row=paidReserved?{id:callId}:null;
+    }
     if (!row) {
       const latest=await db.prepare(`SELECT a.*, EXISTS(SELECT 1 FROM trial_passes WHERE id=? AND expires_at>?) AS active FROM (${selectBalance}) a`)
         .bind(id,now,...balanceBindings(id,today)).first();
@@ -338,7 +396,8 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
           quotedAtKnownRate:!!(official&&cost),input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
       });
       const u=outcome.data?.usage;
-      const charge=outcome.outcome==='generated'?inkQuote(u,prefer):0;
+      const quote=outcome.outcome==='generated'?inkQuote(u,prefer):0;
+      const charge=paidReserved?Math.min(paidReserved,quote):quote;
       // Keep all provider holds, including abandoned attempts, out of personal balances.
       await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=? WHERE call_id=?')
         .bind(JSON.stringify(attempts),charge,reserveUsed,callId).run();

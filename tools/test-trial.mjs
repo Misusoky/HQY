@@ -642,3 +642,126 @@ test('announcement has an opaque card and a dedicated close button inside the di
   assert.doesNotMatch(notice,/method="dialog"/);
   assert.match(css,/#trialInkNotice \.ink-notice-card\{background:var\(--paper,#f5ecdc\)/);
 });
+
+async function paidFixture(){
+ const f=fixture();
+ f.db.exec(readFileSync(new URL('./trial-paid-ink.sql',import.meta.url),'utf8'));
+ f.env.DDTOKENS_API_KEY='relay-test';
+ f.db.prepare('update trial_ink_rollout set enabled=1 where id=1').run();
+ f.db.prepare('update trial_paid_ink_config set enabled=1,provider_cap=50000000 where id=1').run();
+ const {digestInkCode}=await import('../functions/_lib/paid-ink.mjs');
+ const seed=async(code,amount=1000000,revoked=0)=>f.db.prepare('insert into trial_paid_ink_codes(digest,added_at,amount,revoked) values(?,?,?,?)')
+   .run(await digestInkCode(code),f.now(),amount,revoked);
+ return {...f,seed};
+}
+test('paid ink redemption is enabled explicitly, value is server-sourced and cannot be redeemed twice',async()=>{
+ const f=await paidFixture(),a=await f.claim(),b=await f.claim();
+ const code='HQY'+'AB'.repeat(16), bad='HQY'+'CD'.repeat(16);
+ await f.seed(code,3000000);await f.seed(bad,1000000,1);
+ f.db.prepare('update trial_paid_ink_config set enabled=0 where id=1').run();
+ assert.equal((await f.request('redeem',{key:a,data:{code}})).status,503);
+ f.db.prepare('update trial_paid_ink_config set enabled=1 where id=1').run();
+ assert.equal((await f.request('redeem',{key:a,from:'https://outside.invalid',data:{code}})).status,403);
+ assert.equal((await f.request('redeem',{data:{code:'invalid'}})).status,409);
+ assert.equal((await f.request('redeem',{key:a,data:{code:bad}})).status,409);
+ const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+ const codeBits=Array.from(Buffer.from(code.slice(3),'hex'),x=>x.toString(2).padStart(8,'0')).join('')+'00';
+ const short=codeBits.match(/.{5}/g).map(x=>alphabet[parseInt(x,2)]).join('');
+ const attempts=await Promise.all([a,b].map((key,i)=>f.request('redeem',{key,data:{code:i===0?short.toLowerCase():code,amount:999999}})));
+ assert.deepEqual(attempts.map(x=>x.status).sort(),[200,409]);
+ assert.equal((await attempts.find(x=>x.ok).json()).amount,3000);
+ const balances=await Promise.all([a,b].map(async key=>(await (await f.request('status',{key})).json()).purchasedInk));
+ assert.deepEqual(balances.sort((a,b)=>a-b),[0,3000]);
+ assert.equal(f.calls(),0);
+});
+test('paid ink works when trial pool is out, and only settles once',async()=>{
+ const f=await paidFixture(), key=await f.claim(), code='HQY'+'EF'.repeat(16);
+ await f.seed(code);assert.equal((await f.request('redeem',{key,data:{code}})).status,200);
+ const state=()=>f.request('status',{key}).then(x=>x.json());
+ assert.equal((await state()).purchasedInk,1000);
+ assert.equal((await state()).remaining,2000000);
+ // Exercise free-first before exhausting the free pool.
+ const free=await f.request('chat',{key,data:{...data,actionId:crypto.randomUUID()}});
+ assert.equal(free.status,200);
+ assert.equal(f.db.prepare('select count(*) n from trial_paid_ink_calls').get().n,0);
+ f.db.prepare('update trial_pool_totals set cost=50000000 where id=1').run();
+ const actionId=crypto.randomUUID();
+ const gen=await f.request('chat',{key,data:{...data,actionId}});
+ assert.equal(gen.status,200);const body=await gen.json();assert.ok(body.inkReceipt);
+ assert.equal((await state()).purchasedInk,1000);
+ const args={key,data:{actionId,inkReceipt:body.inkReceipt}};
+ assert.equal((await f.request('settle',args)).status,200);
+ assert.equal((await f.request('settle',args)).status,200);
+ const s=await state();
+ assert.equal(s.purchasedInk,998.75);
+ assert.equal(s.remaining,998750);
+ assert.equal(s.poolExhausted,false);
+ f.setTime('2026-12-19T15:00:00+08:00');
+ assert.equal((await state()).purchasedInk,998.75);
+});
+test('paid provider budget and pending reservation protect sends; rejected or failed requests do not debit paid ink',async()=>{
+ const f=await paidFixture(), key=await f.claim(), code='HQY'+'01'.repeat(16);
+ await f.seed(code);await f.request('redeem',{key,data:{code}});
+ f.db.prepare('update trial_pool_totals set cost=50000000 where id=1').run();
+ f.db.prepare('update trial_paid_ink_config set provider_cap=1 where id=1').run();
+ const opts={key,data:{...data,actionId:crypto.randomUUID()}};
+ assert.equal((await f.request('chat',opts)).status,429);
+ assert.equal(f.calls(),0);
+ f.db.prepare('update trial_paid_ink_config set provider_cap=50000000 where id=1').run();
+ const first=await f.request('chat',opts);assert.equal(first.status,200);
+ assert.equal((await f.request('chat',{key,data:{...data,actionId:crypto.randomUUID()}})).status,429);
+ const s=await (await f.request('status',{key})).json();assert.equal(s.purchasedInk,1000);
+});
+
+test('a new browser can redeem paid ink after free admission ended, without creating free ink; recovery moves only the remaining entitlement',async()=>{
+ const f=await paidFixture(),code='HQY'+'22'.repeat(16);
+ await f.seed(code);
+ f.setTime('2027-01-02T15:00:00+08:00');
+ assert.equal((await f.request('start',{data:{}})).status,429);
+ const first=await f.request('redeem',{data:{code}});assert.equal(first.status,200);
+ const getKey=x=>x.headers.get('set-cookie').split(';')[0];
+ const a=getKey(first), status=key=>f.request('status',{key}).then(x=>x.json());
+ assert.equal((await status(a)).remaining,1000000);
+ const turn=crypto.randomUUID();
+ const reply=await (await f.request('chat',{key:a,data:{...data,actionId:turn}})).json();
+ assert.ok(reply.inkReceipt);
+ const key=(await (await f.request('ink-recovery-new',{key:a,data:{}})).json()).recoveryKey;
+ assert.ok(key);
+ assert.equal((await f.request('ink-recover',{data:{code:key}})).status,409,'cannot move an unsettled wallet');
+ assert.equal((await f.request('settle',{key:a,data:{actionId:turn,inkReceipt:reply.inkReceipt}})).status,200);
+ const moved=await Promise.all([1,2].map(()=>f.request('ink-recover',{data:{code:key}})));
+ assert.deepEqual(moved.map(x=>x.status).sort(),[200,409]);
+ assert.equal((await status(a)).remaining,0);
+ const b=getKey(moved.find(x=>x.ok));
+ assert.equal((await status(b)).remaining,998750);
+ assert.equal((await f.request('redeem',{key:b,data:{code}})).status,409,'recovery cannot restore a redeemed code');
+});
+
+test('paid entry remains hidden until enabled and uses the existing settings pane',async()=>{
+ const {createContext,runInContext}=await import('node:vm');
+ const messages=[],requests=[];
+ let enabled=false,quota=0;
+ const ctx=createContext({URL,location:{href:origin+'/'},document:{addEventListener(){},getElementById(){return null}},
+    localStorage:{getItem(){return null},setItem(){}},AbortController,setTimeout,clearTimeout,
+    toast:x=>messages.push(x),fetch:async(url,opts)=>{
+      if(url.pathname.endsWith('/status'))return Response.json({available:true,active:true,redemptionOpen:enabled,recoveryAvailable:enabled,purchasedInk:quota,ink:quota});
+      requests.push([url.pathname,JSON.parse(opts.body)]);quota=1000;
+      return Response.json({redeemed:true,amount:1000});
+    }});
+ runInContext(readFileSync(new URL('../js/trial.js',import.meta.url),'utf8'),ctx);
+ await runInContext('Trial.refresh()',ctx);
+ assert.match(runInContext('Trial.pane()',ctx),/id="trialPaidRedeem" hidden/);
+ enabled=true;await runInContext('Trial.refresh()',ctx);
+ const openMarkup=runInContext('Trial.pane()',ctx);
+ assert.match(openMarkup,/id="trialPaidRedeem" >/);
+ assert.match(openMarkup,/<dialog id="trialPaidRedeemDialog" aria-labelledby="trialPaidRedeemTitle"/);
+ assert.match(openMarkup,/1 元 = 1000 笔墨/);
+ assert.doesNotMatch(openMarkup,/trialPaidBalance|<details id="trialPaidRedeem"/);
+ assert.match(openMarkup,/行文直白，叙述偏长/);
+ assert.match(openMarkup,/文风凝练灵动/);
+ const code='HQY'+'CA'.repeat(16), button={disabled:false};
+ let reset=false;ctx.ev={preventDefault(){},currentTarget:{elements:{code:{value:code}},querySelector:s=>s.startsWith('button')?button:null,reset(){reset=true}}};
+ await runInContext('Trial.redeemSubmit(ev)',ctx);
+ assert.deepEqual(requests,[['/api/trial/redeem',{code}]]);
+ assert.equal(reset,true);assert.equal(button.disabled,false);assert.match(messages[0],/1,?000/);
+});

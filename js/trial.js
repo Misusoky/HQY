@@ -141,10 +141,80 @@ const Trial=(()=>{
     }catch(e){toast(e.name==='AbortError'?'提交超时，请再试一次。':e.message||'暂时交不了问卷。')}
     finally{surveyBusy=false;b.disabled=false}
   }
+  let redeemTrigger=null;
+  function redeemOpen(button){
+    const dialog=document.getElementById('trialPaidRedeemDialog');
+    if(!dialog||dialog.open||!snapshot?.redemptionOpen)return;
+    const note=dialog.querySelector('#trialPaidRedeemFeedback');if(note)note.textContent='';
+    if(typeof UI!=='undefined'&&UI.openNativePopup)UI.openNativePopup(dialog);
+    else dialog.showModal();
+    redeemTrigger=button;button.setAttribute('aria-expanded','true');
+  }
+  function redeemClose(){
+    const dialog=document.getElementById('trialPaidRedeemDialog');
+    if(!dialog?.open)return;
+    if(typeof UI!=='undefined'&&UI.closeNativePopup)UI.closeNativePopup(dialog);
+    else dialog.close();
+  }
+  function redeemClosed(){
+    const button=redeemTrigger;redeemTrigger=null;
+    button?.setAttribute('aria-expanded','false');button?.focus?.({preventScroll:true});
+  }
+  let redeemBusy=false;
+  async function redeemSubmit(event){
+    event.preventDefault();
+    const form=event.currentTarget, field=form.elements.code, button=form.querySelector('button[type="submit"]');
+    if(redeemBusy||!snapshot?.redemptionOpen)return;
+    const code=String(field.value||'').trim();
+    if(!code){field.focus();return}
+    redeemBusy=true;button.disabled=true;
+    const note=form.querySelector('#trialPaidRedeemFeedback');if(note)note.textContent='';
+    try{
+      const response=await request('redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+      if(!response.ok||!response.data?.redeemed)throw Error(response.data?.message||'暂时无法兑换，请稍后再试。');
+      form.reset();redeemClose();
+      await refresh();
+      toast('已兑换 '+response.data.amount+' 笔墨。');
+    }catch(e){
+      const message=e.name==='AbortError'?'请求超时，请先查看余额再重试。':e.message||'兑换失败。';
+      if(note&&document.getElementById('trialPaidRedeemDialog')?.open)note.textContent=message;
+      else toast(message);
+    }
+    finally{redeemBusy=false;button.disabled=false}
+  }
+  async function createRecovery(button){
+    if(button.disabled||!(snapshot?.purchasedInk>0))return;
+    button.disabled=true;
+    try{
+      const r=await request('ink-recovery-new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!r.ok||!r.data.recoveryKey)throw Error(r.data.message||'暂时不能生成找回码。');
+      const out=document.getElementById('trialRecoveryResult');
+      if(out){out.hidden=false;out.textContent=r.data.recoveryKey;}
+      toast('请私下保存新的找回码。旧找回码已失效。');
+    }catch(e){toast(e.message||'暂时不能生成找回码。')}
+    finally{button.disabled=false}
+  }
+  async function recoverSubmit(event){
+    event.preventDefault();
+    const form=event.currentTarget,button=form.querySelector('button[type="submit"]');
+    if(button.disabled||!snapshot?.recoveryAvailable)return;
+    button.disabled=true;
+    try{
+      const r=await request('ink-recover',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({code:String(form.elements.recovery.value||'').trim()})});
+      if(!r.ok||!r.data.recovered)throw Error(r.data.message||'暂时不能找回笔墨。');
+      form.reset();await refresh();toast('已找回剩余笔墨。请保存新的找回码。');
+    }catch(e){toast(e.name==='AbortError'?'请求超时，请先查看余额。':e.message||'暂时不能找回笔墨。')}
+    finally{button.disabled=false}
+  }
   function paint() {
     const d=document.getElementById('trialQuotaText');if(d)d.textContent=copy();
     const recent=document.getElementById('trialInkLastDebit');if(recent){recent.hidden=!lastDebit;recent.textContent=lastDebit}
     const hint=document.getElementById('trialRefillText');if(hint)hint.textContent=refillText();
+    const redeem=document.getElementById('trialPaidRedeem');
+    if(redeem)redeem.hidden=!snapshot?.redemptionOpen;
+    const recover=document.getElementById('trialPaidRecover');if(recover)recover.hidden=!snapshot?.recoveryAvailable;
+    const save=document.getElementById('trialPaidSaveRecovery');if(save)save.hidden=!(snapshot?.purchasedInk>0);
     const ready=surveyReady(), box=document.getElementById('trialSurveyBox'), done=document.getElementById('trialSurveyDone');
     if(box)box.hidden=!ready;
     if(done)done.hidden=!snapshot?.surveyAnswered;
@@ -154,7 +224,9 @@ const Trial=(()=>{
   async function request(action,opts={}){
     const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),5000);
     try{
-      const r=await fetch(new URL(action,root),{cache:'no-store',credentials:'same-origin',...opts,signal:ctrl.signal});
+      const url=new URL(action,root);
+      if(action==='status')url.searchParams.set('_',Date.now()+'-'+latest);
+      const r=await fetch(url,{cache:'no-store',credentials:'same-origin',...opts,signal:ctrl.signal});
       return {ok:r.ok,data:await r.json()};
     }finally{clearTimeout(timer)}
   }
@@ -188,15 +260,46 @@ const Trial=(()=>{
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
   return {start,enter,active,usesInk,claim,refresh,settle,closeInkNotice,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
-    surveyOpen,surveyClose,surveySubmit,surveyReady,
+    surveyOpen,surveyClose,surveySubmit,surveyReady,redeemOpen,redeemClose,redeemClosed,redeemSubmit,createRecovery,recoverSubmit,
     pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
     <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。同一个试玩凭证只能提交一次问卷、领取一次奖励，用完也可以用自己的接口继续原档。</p>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
     <p id="trialInkLastDebit" class="sheet-note" aria-live="polite" ${lastDebit?'':'hidden'}>${lastDebit}</p>
     <div class="sheet-note" id="trialRefillText">${refillText()}</div>
-    <p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>
+    <p class="sheet-note"><strong>徽墨：</strong>回话更快，行文直白，叙述偏长；同等用量多扣约四分之一。<br><strong>松烟墨：</strong>回话稍慢，文风凝练灵动；同等用量更省。</p>
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
+    <div id="trialPaidRedeem" ${snapshot?.redemptionOpen?'':'hidden'}>
+      <div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialPaidRedeemDialog" aria-expanded="false" onclick="Trial.redeemOpen(this)">兑换笔墨</button></div>
+      <dialog id="trialPaidRedeemDialog" aria-labelledby="trialPaidRedeemTitle" onclose="Trial.redeemClosed()"
+        style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px">
+          <strong id="trialPaidRedeemTitle">笔墨补给包</strong>
+          <button type="button" autofocus aria-label="关闭兑换笔墨" onclick="Trial.redeemClose()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button>
+        </div>
+        <p class="sheet-note">1 元 = 1000 笔墨。补给包只补充笔墨，不解锁玩法。</p>
+        <form onsubmit="Trial.redeemSubmit(event)">
+          <label for="trialPaidCode" style="display:block;margin-bottom:6px">兑换码</label>
+          <input id="trialPaidCode" name="code" type="text" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false" required style="width:100%;box-sizing:border-box;font-size:16px;min-height:40px">
+          <p id="trialPaidRedeemFeedback" role="alert"></p>
+          <div class="setbtns"><button type="submit" class="btn btn-line" style="width:100%">确认兑换</button></div>
+          <p class="sheet-note">每个码只可兑换一次。请用平时游玩的浏览器兑换，并保存找回码。</p>
+        </form>
+      </dialog>
+    </div>
+    <details id="trialPaidRecover" ${snapshot?.recoveryAvailable?'':'hidden'}>
+      <summary>找回已购笔墨</summary>
+      <div class="sec">
+        <button type="button" class="btn btn-line" id="trialPaidSaveRecovery" ${snapshot?.purchasedInk>0?'':'hidden'} onclick="Trial.createRecovery(this)">生成新的找回码</button>
+        <output id="trialRecoveryResult" class="sheet-note" aria-live="polite" hidden></output>
+        <p class="sheet-note">换设备或清理浏览器前，请私下保存找回码。找回只转移已购笔墨，不转移存档。</p>
+        <form onsubmit="Trial.recoverSubmit(event)">
+          <label for="trialRecoveryCode">找回码</label>
+          <input id="trialRecoveryCode" name="recovery" maxlength="65" autocomplete="off" spellcheck="false" required>
+          <div class="setbtns"><button type="submit" class="btn btn-line">找回笔墨</button></div>
+        </form>
+      </div>
+    </details>
     ${typeof UI!=='undefined'&&UI.paneApiAssignments?UI.paneApiAssignments(true):''}
     <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
       <button type="button" id="trialSurveyOpen" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialSurveyDialog" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button>
