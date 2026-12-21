@@ -148,6 +148,9 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  assert.match(redeemMarkup,/class="btn btn-line"[^>]*>刷新笔墨[\s\S]*class="btn btn-line"[^>]*>兑换笔墨/);
  assert.match(redeemMarkup,/<dialog id="devInkRedeemDialog" aria-labelledby="devInkRedeemTitle"/);
  assert.doesNotMatch(redeemMarkup,/兑换笔墨剩余|<details/);
+ assert.match(redeemMarkup,/id="devInkRedeemTitle" tabindex="-1" autofocus/);
+ assert.match(redeemMarkup,/#devInkRedeemClose:focus-visible\{outline:none;text-decoration:underline/);
+ assert.doesNotMatch(redeemMarkup,/<button[^>]+autofocus[^>]+关闭兑换笔墨/);
  vm.runInContext('Trial.showRedeem(button)',ctx);
  assert.equal(redeemDialog.open,true);assert.equal(button['aria-expanded'],'true');
  redeemDialog.open=false;vm.runInContext('Trial.redeemClosed()',ctx);

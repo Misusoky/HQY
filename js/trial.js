@@ -67,6 +67,7 @@ const Trial=(()=>{
     const feedback=dialog.querySelector('#devInkRedeemFeedback');
     if(feedback)feedback.textContent='';
     dialog.showModal();
+    dialog.querySelector?.('#devInkRedeemTitle')?.focus({preventScroll:true});
     redeemTrigger=button;
     button.setAttribute('aria-expanded','true');
   }
@@ -130,8 +131,9 @@ const Trial=(()=>{
       (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div>'+
       '<div id="devRedeemInk"'+(snapshot?.redeemEnabled?'':' hidden')+'>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkRedeemDialog" onclick="Trial.showRedeem(this)">兑换笔墨</button></div>'+
+      '<style>#devInkRedeemTitle:focus{outline:none}#devInkRedeemClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style>'+
       '<dialog id="devInkRedeemDialog" aria-labelledby="devInkRedeemTitle" onclose="Trial.redeemClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px"><strong id="devInkRedeemTitle" style="font-size:16px">兑换笔墨</strong><button type="button" autofocus aria-label="关闭兑换笔墨" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button></div>'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px"><strong id="devInkRedeemTitle" tabindex="-1" autofocus style="font-size:16px">兑换笔墨</strong><button type="button" id="devInkRedeemClose" aria-label="关闭兑换笔墨" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button></div>'+
       '<form id="devInkRedeemForm" onsubmit="Trial.redeem(event)"><label for="devInkCode" style="display:block;margin-bottom:6px">内测兑换码</label>'+
       '<input id="devInkCode" name="code" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false" required style="width:100%;box-sizing:border-box;font-size:16px;min-height:40px">'+
       '<p id="devInkRedeemFeedback" role="alert" style="margin:7px 0 0;color:var(--ink);min-height:0"></p>'+
