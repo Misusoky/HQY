@@ -148,6 +148,7 @@ const Trial=(()=>{
     const note=dialog.querySelector('#trialPaidRedeemFeedback');if(note)note.textContent='';
     if(typeof UI!=='undefined'&&UI.openNativePopup)UI.openNativePopup(dialog);
     else dialog.showModal();
+    dialog.querySelector?.('#trialPaidRedeemTitle')?.focus({preventScroll:true});
     redeemTrigger=button;button.setAttribute('aria-expanded','true');
   }
   function redeemClose(){
@@ -271,11 +272,12 @@ const Trial=(()=>{
     <div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">查看最新笔墨</button></div>
     <div id="trialPaidRedeem" ${snapshot?.redemptionOpen?'':'hidden'}>
       <div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialPaidRedeemDialog" aria-expanded="false" onclick="Trial.redeemOpen(this)">兑换笔墨</button></div>
+      <style>#trialPaidRedeemTitle:focus{outline:none}#trialPaidRedeemClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style>
       <dialog id="trialPaidRedeemDialog" aria-labelledby="trialPaidRedeemTitle" onclose="Trial.redeemClosed()"
         style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px">
-          <strong id="trialPaidRedeemTitle">笔墨补给包</strong>
-          <button type="button" autofocus aria-label="关闭兑换笔墨" onclick="Trial.redeemClose()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button>
+          <strong id="trialPaidRedeemTitle" tabindex="-1" autofocus>笔墨补给包</strong>
+          <button type="button" id="trialPaidRedeemClose" aria-label="关闭兑换笔墨" onclick="Trial.redeemClose()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button>
         </div>
         <p class="sheet-note">1 元 = 1000 笔墨。补给包只补充笔墨，不解锁玩法。</p>
         <form onsubmit="Trial.redeemSubmit(event)">

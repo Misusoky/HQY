@@ -757,6 +757,9 @@ test('paid entry remains hidden until enabled and uses the existing settings pan
  assert.match(openMarkup,/<dialog id="trialPaidRedeemDialog" aria-labelledby="trialPaidRedeemTitle"/);
  assert.match(openMarkup,/1 元 = 1000 笔墨/);
  assert.doesNotMatch(openMarkup,/trialPaidBalance|<details id="trialPaidRedeem"/);
+ assert.match(openMarkup,/id="trialPaidRedeemTitle" tabindex="-1" autofocus/);
+ assert.match(openMarkup,/#trialPaidRedeemClose:focus-visible\{outline:none;text-decoration:underline/);
+ assert.doesNotMatch(openMarkup,/<button[^>]+autofocus[^>]+关闭兑换笔墨/);
  assert.match(openMarkup,/行文直白，叙述偏长/);
  assert.match(openMarkup,/文风凝练灵动/);
  const code='HQY'+'CA'.repeat(16), button={disabled:false};
