@@ -107,10 +107,10 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  assert.equal(f.calls.length,3);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
- let redemptionPreview=false;const redeemForm={hidden:true,elements:{code:{focus(){this.focused=true}}}};
+ let redemptionPreview=false;const redeemDialog={open:false,showModal(){this.open=true},querySelector(){return null}};
  const values=new Map(),els=[],info={open:false,showModal(){this.open=true}}, button={setAttribute(k,v){this[k]=v},focus(){this.focused=true}};const ctx=vm.createContext({button,
   location:{hostname:'dev.hongqiangyin-preview.pages.dev',href:origin+'/'},
-  document:{addEventListener(){},getElementById(id){return id==='devInkInfo'?info:id==='devInkRedeemForm'?redeemForm:null},querySelectorAll:()=>els},
+  document:{addEventListener(){},getElementById(id){return id==='devInkInfo'?info:id==='devInkRedeemDialog'?redeemDialog:null},querySelectorAll:()=>els},
   localStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},
   configuredApi:(s,lane)=>({profileId:s[lane]||''}), URL,AbortController,setTimeout,clearTimeout,navigator:{},fetch:async()=>Response.json({available:true,active:true,eligible:false,enabledInkTypes:['hui','songyan'],ink:973,inkLimit:1000,...(redemptionPreview?{redeemEnabled:true,remaining:1994825,ink:1994,redeemedInk:1000}:{} )}),
  });
@@ -146,8 +146,10 @@ test('frontend: single saved choice; dedicated profile overrides defaults; expli
  const redeemMarkup=vm.runInContext('Trial.pane()',ctx);
  assert.match(redeemMarkup,/剩余笔墨：1994.825<\/div>/);
  assert.match(redeemMarkup,/class="btn btn-line"[^>]*>刷新笔墨[\s\S]*class="btn btn-line"[^>]*>兑换笔墨/);
- assert.match(redeemMarkup,/id="devInkRedeemForm" class="sec" hidden/);
- vm.runInContext('Trial.toggleRedeem(button)',ctx);
- assert.equal(redeemForm.hidden,false);assert.equal(redeemForm.elements.code.focused,true);assert.equal(button['aria-expanded'],'true');
- vm.runInContext('Trial.toggleRedeem(button)',ctx);assert.equal(redeemForm.hidden,true);
+ assert.match(redeemMarkup,/<dialog id="devInkRedeemDialog" aria-labelledby="devInkRedeemTitle"/);
+ assert.doesNotMatch(redeemMarkup,/兑换笔墨剩余|<details/);
+ vm.runInContext('Trial.showRedeem(button)',ctx);
+ assert.equal(redeemDialog.open,true);assert.equal(button['aria-expanded'],'true');
+ redeemDialog.open=false;vm.runInContext('Trial.redeemClosed()',ctx);
+ assert.equal(button['aria-expanded'],'false');assert.equal(button.focused,true);
 });

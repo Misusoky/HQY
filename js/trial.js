@@ -25,7 +25,6 @@ const Trial=(()=>{
     const get=id=>document.getElementById(id);
     const status=get('trialQuotaText');if(status)status.textContent=statusText();
     const entry=get('devRedeemInk');if(entry)entry.hidden=!snapshot?.redeemEnabled;
-    const extra=get('devRedeemedInk');if(extra){extra.hidden=!(snapshot?.redeemedInk>0);extra.textContent=extra.hidden?'':'兑换笔墨剩余：'+snapshot.redeemedInk;}
     const action=get('devInkUse');if(action){if(active())action.remove();else{action.disabled=!canToggle();action.textContent=toggleText()}}
     for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType);
   }
@@ -61,12 +60,21 @@ const Trial=(()=>{
     if(active())return;
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
   }
-  function toggleRedeem(button){
-    const form=document.getElementById('devInkRedeemForm');
-    if(!form||!snapshot?.redeemEnabled)return;
-    form.hidden=!form.hidden;
-    button.setAttribute('aria-expanded',String(!form.hidden));
-    if(!form.hidden)form.elements.code.focus();
+  let redeemTrigger=null;
+  function showRedeem(button){
+    const dialog=document.getElementById('devInkRedeemDialog');
+    if(!dialog||dialog.open||!snapshot?.redeemEnabled)return;
+    const feedback=dialog.querySelector('#devInkRedeemFeedback');
+    if(feedback)feedback.textContent='';
+    dialog.showModal();
+    redeemTrigger=button;
+    button.setAttribute('aria-expanded','true');
+  }
+  function redeemClosed(){
+    const button=redeemTrigger;
+    redeemTrigger=null;
+    button?.setAttribute('aria-expanded','false');
+    button?.focus?.({preventScroll:true});
   }
   async function redeem(event){
     event.preventDefault();
@@ -75,11 +83,19 @@ const Trial=(()=>{
     const code=String(f.elements.code.value||'').trim();
     if(!code)return;
     b.disabled=true;
+    const feedback=f.querySelector('#devInkRedeemFeedback');
+    if(feedback)feedback.textContent='';
     try{
       const r=await request('redeem',true,{code});
       if(!r.ok||!r.data.redeemed)throw Error(r.data.message||'兑换暂不可用。');
-      f.reset();await refresh();toast('已兑换 '+r.data.amount+' 笔墨。');
-    }catch(e){toast(e.name==='AbortError'?'请求超时，请先查看余额再重试。':e.message||'兑换失败。')}
+      f.reset();
+      f.closest('dialog')?.close();
+      await refresh();toast('已兑换 '+r.data.amount+' 笔墨。');
+    }catch(e){
+      const message=e.name==='AbortError'?'请求超时，请先查看余额再重试。':e.message||'兑换失败。';
+      if(feedback&&f.closest('dialog')?.open)feedback.textContent=message;
+      else toast(message);
+    }
     finally{b.disabled=false}
   }
   function priorityPane(){return '<p class="sheet-note">可以在「笔墨」页分别指定内置笔墨或自配接口。</p>';}
@@ -113,14 +129,16 @@ const Trial=(()=>{
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div>'+
       '<div id="devRedeemInk"'+(snapshot?.redeemEnabled?'':' hidden')+'>'+
-      '<div class="setbtns"><button type="button" class="btn btn-line" aria-expanded="false" aria-controls="devInkRedeemForm" onclick="Trial.toggleRedeem(this)">兑换笔墨</button></div>'+
-      '<p id="devRedeemedInk" class="sheet-note" aria-live="polite"'+(snapshot?.redeemedInk>0?'':' hidden')+'>'+(snapshot?.redeemedInk>0?'兑换笔墨剩余：'+snapshot.redeemedInk:'')+'</p>'+
-      '<form id="devInkRedeemForm" class="sec" hidden onsubmit="Trial.redeem(event)"><label for="devInkCode">内测兑换码</label>'+
-      '<input id="devInkCode" name="code" maxlength="60" autocomplete="off" spellcheck="false" required>'+
-      '<div class="setbtns"><button type="submit" class="btn btn-line">确认兑换</button></div>'+
-      '<p class="sheet-note">仅限内测，不用于正式或试玩；内测凭证保留 3 天。</p></form></div></div>'+routes;
+      '<div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkRedeemDialog" onclick="Trial.showRedeem(this)">兑换笔墨</button></div>'+
+      '<dialog id="devInkRedeemDialog" aria-labelledby="devInkRedeemTitle" onclose="Trial.redeemClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px"><strong id="devInkRedeemTitle" style="font-size:16px">兑换笔墨</strong><button type="button" autofocus aria-label="关闭兑换笔墨" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:36px;height:36px;color:var(--ink);font-size:23px;cursor:pointer">×</button></div>'+
+      '<form id="devInkRedeemForm" onsubmit="Trial.redeem(event)"><label for="devInkCode" style="display:block;margin-bottom:6px">内测兑换码</label>'+
+      '<input id="devInkCode" name="code" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false" required style="width:100%;box-sizing:border-box;font-size:16px;min-height:40px">'+
+      '<p id="devInkRedeemFeedback" role="alert" style="margin:7px 0 0;color:var(--ink);min-height:0"></p>'+
+      '<div class="setbtns"><button type="submit" class="btn btn-line" style="width:100%">确认兑换</button></div>'+
+      '<p class="sheet-note">仅限内测，不用于正式或试玩；内测凭证保留 3 天。</p></form></dialog></div></div>'+routes;
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);
-  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,redeem,toggleRedeem,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
+  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,redeem,showRedeem,redeemClosed,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
 })();
 function hasStoryApi(){const s=loadSettings();return Trial.usesInk(s,'story')||!!configuredApi(s,'story').apiKey}
