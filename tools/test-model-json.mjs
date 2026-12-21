@@ -95,3 +95,22 @@ test('布局结果模式只接收前端既定结果对应的短剧情',async()=>
  await assert.rejects(mock.call('',opts),/既有布局结果/);
  assert.equal(mock.calls.length,2);
 });
+
+test('来访提示区分宾主与位次，明确却之不恭是在收礼',()=>{
+ const c=vm.createContext({console,setTimeout(){},clearTimeout(){},document:{addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem(){return null}}});
+ for(const f of ['content','rules','storage','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),c);
+ const out=JSON.parse(vm.runInContext(`crRollAttrs();state=buildOpeningWorld({name:'邢霜',rank:'美人',rankEpithet:'邢',attributes:cr.attrs,skills:{}}).state;
+   state.npcs.谢嫔={rank:'嫔',name:'谢嫔',known:true};
+   state.npcs.李常在={rank:'常在',name:'李常在',known:true};
+   state.npcs.纪美人={rank:'美人',name:'纪美人',known:true};
+   JSON.stringify({high:visitCourtesyBrief(state,'谢嫔'),low:visitCourtesyBrief(state,'李常在'),equal:visitCourtesyBrief(state,'纪美人'),
+     gift:visitorGiftReadingBrief('谢嫔娘娘客气了，这果子嫔妾便却之不恭了。'),
+     review:visitorGiftReadingBrief('',[{who:'npc',text:'带来了一匣时令果子。'},{who:'me',text:'嫔妾便却之不恭了。'}]),
+     noGift:visitorGiftReadingBrief('外面雨停了吗？',[{who:'npc',text:'廊下积着水。'}])})`,c));
+ assert.match(out.high,/谢嫔在上位[\s\S]*美人向谢嫔行/);
+ assert.match(out.low,/李常在在下位[\s\S]*先向.*美人见礼/);
+ assert.match(out.equal,/平辈相见/);
+ assert.match(out.gift,/「却之不恭」[\s\S]*是在客气地接受/);
+ assert.match(out.review,/最后确实发生的动作/);
+ assert.equal(out.noGift,'');
+});

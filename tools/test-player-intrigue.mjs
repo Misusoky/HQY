@@ -259,10 +259,22 @@ test('新版布局只按成色与证据结一次，命中失败都进暗流账�
  assert.equal(run('persisted.layoutResults[0].status'),'success');
  assert.match(run('first.effect'),/宠爱 −5/);
  assert.equal(run('state.npcs.王贵妃.favor'),30);
+ assert.match(run('first.effect'),/好感 −4/);
  assert.equal(run('missed.status'),'failure');
+ assert.equal(run('missed.effect'),'好感 −4');
+ assert.equal(run('state.relationships.王贵妃.value'),-8);
  assert.equal(run('state.layoutResults.length'),2);
  assert.equal(run('spyLeverageRows().length'),0);
  assert.match(run('sceneReplyArchive(state,"王贵妃")[0].text'),/未能办成/);
+ run(`state.spyLeverages=[{id:'fake',createdTurn:9,spyLeverage:{npc:'王贵妃',fact:'伪造的值房回条',forgery:{quality:20}}}];
+   var fake=state.spyLeverages[0];
+   for(let i=0;i<10000;i++){fake.id='test-exposed-'+i;
+     var seed=JSON.stringify([state.protagonist.name,state.world?.emperor?.name,fake.id,fake.createdTurn]);
+     if(hashStr('布局:'+seed)%100>=layoutOdds(fake)&&hashStr('败露:'+seed)%100<32)break}
+   var caught=resolveLeverageLayout(state,fake,leverageGoalSpec(fake,{id:'fear'}));`);
+ assert.equal(run('caught.status'),'exposed');
+ assert.equal(run('caught.effect'),'好感 −4');
+ assert.equal(run('state.relationships.王贵妃.value'),-12);
 });
 
 test('新布局输入仍可自定；证据只展标题，直接结算按钮不再启动聊天',()=>{
@@ -281,7 +293,7 @@ test('模型等在结算之后，只能润色剧情；反写胜负或状态不�
  run(readFileSync('js/model.js','utf8'));
  assert.throws(()=>run(`parseLayoutStory('{"status":"success","reply":"模型试图说她已经办成了这件事。"}','failure')`));
  assert.match(run(`parseLayoutStory('{"status":"failure","reply":"她把信推回案边，说自己不会改主意。"}','failure')`),/不会改主意/);
- get('#layoutResultDialog').dataset={};
+ get('#layoutResultDialog').dataset={};get('#layoutResultDialog').isConnected=true;
  run(`var item=spyLeverageRows()[0];phase='FOCUS_SELECT';npcLifeEligible=()=>true;
    globalThis.loadSettings=()=>({apiKey:'mock'});
    courtDetained=()=>false;disguiseActive=()=>false;
@@ -292,10 +304,40 @@ test('模型等在结算之后，只能润色剧情；反写胜负或状态不�
  assert.equal(run('spyLeverageRows().length'),0);
  assert.equal(run('state.layoutResults.length'),1);
  assert.match(run('JSON.stringify(notes)'),/saved.*"lane":"story"/);
- const before=get('#layoutResultStory').textContent;
+ const before=run('state.layoutResults[0].story');
+ assert.equal(get('#layoutResultStory').textContent,'');
  run(`resolveScene(JSON.stringify({status:state.layoutResults[0].status==='success'?'failure':'success',reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}}))`);
  await run('wait');
  assert.equal(get('#layoutResultStory').textContent,before);
  assert.notEqual(run('state.silver'),999);
  assert.equal(run('state.layoutResults.length'),1);
+});
+
+test('亲查入册和宫人复命都立即进入施压成算，消息未回不先加分',()=>{
+ const {run}=fixture();
+ run(readFileSync('js/ui.js','utf8'));
+ seedOldLeverage(run);
+ run(`var item=spyLeverageRows()[0];
+   state.npcs.王贵妃.rank='贵妃';state.energy=90;state.protagonist.attributes={'慧心':100};
+   var before=layoutOdds(item);
+   var initial=UI.leverageGoalHtml(item,pendingKey(item));
+   var inPerson=collectLeverageEvidence(state,item,null,()=>0);
+   var after=layoutOdds(item);
+   var afterHtml=UI.leverageGoalHtml(item,pendingKey(item));
+   state.npcs.春韶={name:'春韶',rank:'宫女',known:true,servant:{role:'maid',wisdom:90,status:'在岗'}};
+   state.servantIds=['春韶'];
+   var assigned=collectLeverageEvidence(state,item,'春韶',()=>0);
+   var waiting=layoutOdds(item);
+   tickLeverageEvidence(state);var stillWaiting=layoutOdds(item);
+   state.turn++;tickLeverageEvidence(state);var returned=layoutOdds(item);
+   var afterMaid=UI.leverageGoalHtml(item,pendingKey(item));`);
+ assert.equal(run('inPerson.found'),true);
+ assert.equal(run('after-before'),11);
+ assert.match(run('initial'),new RegExp('id="intrigueChance"[^>]*>'+run('before')+'%'));
+ assert.match(run('afterHtml'),new RegExp('id="intrigueChance"[^>]*>'+run('after')+'%'));
+ assert.equal(run('assigned.queued'),true);
+ assert.equal(run('waiting'),run('after'));
+ assert.equal(run('stillWaiting'),run('after'));
+ assert.equal(run('returned-after'),11);
+ assert.match(run('afterMaid'),new RegExp('id="intrigueChance"[^>]*>'+run('returned')+'%'));
 });

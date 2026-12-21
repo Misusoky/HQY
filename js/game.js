@@ -49,6 +49,7 @@ function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
 function cancelInFlight(){
   runEpoch++;
+  Game.cancelLayoutResultReveal();
   for(const job of npcJournalJobs.values())job.ctrl.abort();
   npcJournalJobs.clear();
   if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
@@ -3938,7 +3939,8 @@ const Game={
       UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc(SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target)}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
     }
     sceneWhoHint=(opts&&opts.whoHint)||null; // 每次行动重置：只有拜访类行动才带兜底说话人
-    if(opts&&opts.whoHint)msg+=relOpeningNote(opts.whoHint); // 交情不到的人：不得先开口请主控帮忙
+    if(opts&&opts.whoHint)msg+=relOpeningNote(opts.whoHint);
+    if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
     if(gear.length)msg+='\n随身物：'+gear.map(x=>x.name).join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
@@ -6488,7 +6490,7 @@ const Game={
     }
     sceneCtx.allyVisitOffer=allyVisitOffer(state,sceneCtx,choice);
     msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
-    this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
+    this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+visitorGiftReadingBrief(choice,sceneCtx.lines)+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
   confirmSceneEnd(button){
     if(phase!=='EVENT_CHOICE'||!sceneCtx||button!==$('#chatEnd'))return;
@@ -6583,7 +6585,7 @@ const Game={
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
 【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
-    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+visitorGiftReadingBrief('',sceneCtx.lines)+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';
@@ -7073,9 +7075,17 @@ const Game={
     UI.renderSheet('把柄详情',key,true);
     toast(item.evidenceReport);
   },
+  cancelLayoutResultReveal(){
+    const job=this._layoutResultReveal;
+    if(!job)return;
+    this._layoutResultReveal=null;
+    job.controller?.abort();
+    job.dialog.removeEventListener?.('close',job.closed);
+    if(job.dialog.open&&job.dialog.isConnected)UI.closeNativePopup(job.dialog);
+  },
   async settleLeverageNow(key,selection){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return null}
-    const owner=state,item=spyLeverageByKey(key),lever=item?.spyLeverage;
+    const owner=state,epoch=runEpoch,item=spyLeverageByKey(key),lever=item?.spyLeverage;
     if(!lever||!npcLifeEligible(lever.npc,state.npcs?.[lever.npc])){toast('此人已不便见面，这条把柄不能再用。');return null}
     const spec=leverageGoalSpec(item,selection);
     if(!spec||!LEVERAGE_NEW_GOALS.has(spec.id)){toast('先选目的；自拟或请人办事时，写清想办成什么。');return null}
@@ -7092,34 +7102,75 @@ const Game={
     logXunAction('布局·'+result.name);
     UI._leverageDraft=null;
     syncActionState(false);
-    saveActionProgress();
-    UI.updateStatusbar();
+    const saved=saveActionProgress();
     UI.closeSheet();
-    const dialog=$('#layoutResultDialog');
-    if(dialog){
-      dialog.dataset.resultId=result.id;
-      $('#layoutResultTitle').textContent=result.title;
-      $('#layoutResultEffect').textContent=result.effect;
-      $('#layoutResultStory').textContent=result.story;
-      $('#layoutResultStatus').textContent='已记入暗流账。';
-      UI.openNativePopup(dialog);
+    if(state!==owner||runEpoch!==epoch||phase!=='FOCUS_SELECT')return result;
+    const dialog=$('#layoutResultDialog'),title=$('#layoutResultTitle'),effect=$('#layoutResultEffect'),
+      storyNode=$('#layoutResultStory'),status=$('#layoutResultStatus');
+    if(!dialog?.isConnected||!title||!effect||!storyNode||!status){
+      UI.updateStatusbar();
+      return result;
     }
-    if(!routedModelReady('story'))return result;
-    const onScreen=()=>state===owner&&dialog?.open&&dialog.dataset.resultId===result.id;
-    if(onScreen())$('#layoutResultStatus').textContent='结果已记入暗流账，正在铺排这段经过…';
+    // One owned dialog opens per layout. A late reply cannot open or populate a
+    // dismissed modal, a different save, or a newly started layout.
+    const previous=this._layoutResultReveal;
+    if(previous){
+      previous.controller?.abort();
+      previous.dialog.removeEventListener?.('close',previous.closed);
+    }
+    const job={dialog,controller:null,closed:null,revealed:false};
+    this._layoutResultReveal=job;
+    const belongs=()=>state===owner&&runEpoch===epoch&&layoutResultRows(owner).includes(result);
+    const current=()=>this._layoutResultReveal===job;
+    const canReveal=()=>current()&&belongs()&&phase==='FOCUS_SELECT'&&dialog.isConnected&&dialog.open&&
+      !dialog.classList?.contains?.('popup-leaving');
+    job.closed=()=>{
+      if(!current()||dialog.open)return;
+      this._layoutResultReveal=null;
+      job.controller?.abort();
+      if(!job.revealed&&belongs()&&phase==='FOCUS_SELECT')UI.updateStatusbar();
+    };
+    dialog.addEventListener?.('close',job.closed,{once:true});
+    const reveal=()=>{
+      if(job.revealed)return;
+      job.revealed=true;
+      title.textContent=result.title;
+      storyNode.textContent=result.story;
+      effect.textContent=result.effect;
+      storyNode.hidden=false;
+      effect.hidden=false;
+      status.textContent=saved?'已记入暗流账。':'已记入暗流账；自动存档未完成。';
+      UI.updateStatusbar();
+    };
+    let modelReady=false;
+    if(saved)try{modelReady=routedModelReady('story')}catch{/* The saved fallback is complete. */}
+    if(!modelReady){
+      reveal();
+      if(!dialog.open)UI.openNativePopup(dialog);
+      return result;
+    }
+    title.textContent='正在铺排';
+    storyNode.hidden=true;storyNode.textContent='';
+    effect.hidden=true;effect.textContent='';
+    status.textContent='正在铺排这一段经过……';
+    if(!dialog.open)UI.openNativePopup(dialog);
+    job.controller=typeof AbortController==='function'?new AbortController():null;
     const system='你给虚构宫廷游戏写一段已结算的短剧情。前端已决定成败和数值。请用 60 至 180 字写当场动作与一两句台词，照着已决定的状态和目的，不替主控许诺。失败只写未办成，败露才写识破伪件；伪造材料是当场使用的道具，不是被证实的真相。人物以名册身份称呼。写发生过的动作，不新增处罚、封赏、死亡、未经确认的差事或改变数值。只返回 JSON：{"status":"照抄传入的结果代码","reply":"短剧情"}。';
     const request=JSON.stringify({结果代码:result.status,人物:result.name,目的:result.goal,固定结果:result.summary,数值:result.effect,材料:material});
     try{
       const raw=await callModel(request,{modelLane:'story',expect:'layoutResult',layoutStatus:result.status,noRetry:true,noStream:true,background:true,timeoutMs:20000,maxTokens:650,
-        messages:[{role:'system',content:system},{role:'user',content:request}]});
+        signal:job.controller?.signal,messages:[{role:'system',content:system},{role:'user',content:request}]});
       const story=parseLayoutStory(raw,result.status);
-      if(state===owner&&layoutResultRows(owner).includes(result)){
+      if(canReveal()){
         result.story=story;
-        if(phase==='FOCUS_SELECT')saveActionProgress();
-        if(onScreen())$('#layoutResultStory').textContent=story;
+        saveActionProgress();
       }
-    }catch{/* The local scene remains usable; the settled result is never retried or changed. */}
-    finally{if(onScreen())$('#layoutResultStatus').textContent='已记入暗流账。'}
+    }catch{/* The already saved local result supplies the complete fallback. */}
+    finally{
+      job.controller=null;
+      if(canReveal())reveal();
+      else if(current()&&(!belongs()||phase!=='FOCUS_SELECT'||!dialog.isConnected))this.cancelLayoutResultReveal();
+    }
     return result;
   },
   openIntriguePlan(key,selection){

@@ -1256,8 +1256,7 @@ const UI={
     wrap.hidden=!needsText;
     if(focus&&needsText){input.placeholder=selected.id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控';input.focus()}
     this._leverageDraft={owner:state,key,id:selected.id,text:input.value};
-    const spec=leverageGoalSpec(item,selected);
-    hint.textContent=spec?layoutOdds(item)+'%':'定好目的后显示';
+    hint.textContent=layoutOdds(item)+'%';
   },
   leverageGoalHtml(item,key){
     const goal=item.spyLeverage.goal;
@@ -1265,7 +1264,7 @@ const UI={
     const id=draft?.id||'';
     const text=draft?.text||'';
     const choices=Object.entries(LEVERAGE_GOAL_PRESETS);
-    const spec=leverageGoalSpec(item,{id,text}),needsText=id==='help'||id==='custom';
+    const needsText=id==='help'||id==='custom';
     return `<div class="sec"><div class="sec-cap" data-leverage-goals>这场要办成什么</div>
       <div class="leverage-goal-select">
         <select id="intrigueGoalChoice" class="leverage-goal-choice" aria-label="选布局目的" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key,true)">
@@ -1275,10 +1274,10 @@ const UI={
       </div>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
        value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
-      <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${spec?layoutOdds(item)+'%':'定好目的后显示'}</span></div>
-      <p class="sheet-note">把柄的成色和证据数量决定成算。</p>
+      <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${layoutOdds(item)}%</span></div>
+      <p class="sheet-note">成色越好、证据越多，成算越高。每条已入册的证据 +11 个百分点，最高 95%。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
-      <p class="sheet-note">点「布局」即结算，这条把柄只能用一次。</p></div>`;
+      <p class="sheet-note">点「布局」即结算；把柄只用一次，无论成败都会损伤好感。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
     const evidence=leverageEvidenceRows(item),left=3-leverageEvidenceAttempts(item);

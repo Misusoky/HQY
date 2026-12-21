@@ -3694,7 +3694,7 @@ function layoutEffectKind(spec){
     const text=String(spec.text||'');
     if(/(?:减少|降低|削去|少几分|失去|压一压).{0,8}(?:宠爱|圣眷)|(?:宠爱|圣眷).{0,5}(?:降低|减少)/.test(text))return '宠爱';
     if(/(?:减少|降低|少几分|削弱).{0,8}(?:忌惮|威势)|忌惮.{0,5}(?:降低|减少)/.test(text))return '忌惮';
-    if(/(?:增加|多|添|涨).{0,6}好感|缓和关系|重修于好|愿意亲近|好感.{0,6}(?:增加|提高|回升)/.test(text))return '好感+';
+    if(/(?:增加|多|添|涨).{0,6}好感|缓和关系|重修于好|愿意亲近|好感.{0,6}(?:增加|提高|回升)/.test(text))return '剧情';
     if(/(?:减少|少|降低).{0,6}好感|疏远我|好感.{0,6}(?:减少|降低|下降)/.test(text))return '好感-';
   }
   return '剧情';
@@ -3746,16 +3746,13 @@ function resolveLeverageLayout(s,item,spec){
       const before=Math.max(0,Number(n.favor)||0);
       n.favor=Math.max(0,before-power);
       effect=before>n.favor?'宠爱 −'+(before-n.favor):'宠爱已为 0';
-    }else if(kind==='好感+'||kind==='好感-'){
-      const delta=layoutRelationChange(s,target,kind==='好感+'?power:-power);
-      effect=delta?'好感 '+(delta>0?'+':'−')+Math.abs(delta):'好感未再变化';
-    }else{
+    }else if(kind!=='好感-'){
       effect='剧情已有进展';
     }
-  }else if(exposed){
-    const delta=layoutRelationChange(s,target,-4);
-    if(delta)effect='好感 −'+Math.abs(delta);
   }
+  const loss=-layoutRelationChange(s,target,-4);
+  const goodwill=loss?'好感 −'+loss:'好感已到下限';
+  effect=effect==='数值未变'?goodwill:effect+' · '+goodwill;
   const summary=won?name+'一事已办成：'+spec.goal+'。':
     exposed?name+'当场识破了伪件，'+spec.goal+'未能办成。':
     name+'没有让步，'+spec.goal+'未能办成。';
@@ -4750,6 +4747,25 @@ function addressBrief(s,who=''){
   const a=who&&typeof state!=='undefined'&&s===state?sceneAddress(who):null;
   const meeting=a?'【这次见面】对方称主控：'+a.callMe+'；主控称对方：'+a.iCall+'。'+(a.亲称?a.亲称+'。':''):'';
   return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，自称奴婢、奴才或老奴。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting;
+}
+function visitCourtesyBrief(s,guest){
+  const n=s?.npcs?.[guest];
+  if(!n||!isConsortNpc(guest,n))return '';
+  const host=consortTitleOf(s.protagonist?.name,s.protagonist?.rank,s.protagonist?.rankEpithet,s)||'主控';
+  const name=npcLifeName(guest,s)||guest;
+  const a=rankScoreOf(n.rank),b=rankScoreOf(s.protagonist?.rank);
+  const equal=a===b||s.courtTable&&RANK_GRADE[rankTitleOf(n.rank)]===RANK_GRADE[rankTitleOf(s.protagonist?.rank)];
+  const greeting=equal?'两人平辈相见，各问一声安好，各依自己的交情说话。':
+    a>b?name+'在上位，来认门、送礼时以颔首或温言招呼；正式请安是'+host+'向'+name+'行。主控本人决定怎样行礼。':
+      name+'在下位，到门时先向'+host+'见礼，再说自己的来意；主控本人决定如何回应。';
+  return '\n【本次来访的礼数】'+greeting+'进的是主控的住处，宾主与位次各按各的：作客的一方照自己的位次见礼，也可以主动把来意说清。';
+}
+function visitorGiftReadingBrief(choice,lines=[]){
+  const now=String(choice||'');
+  const around=lines.slice(-18).map(l=>String(l?.text||'')).join(' ');
+  if(!/却之不恭|受之有愧|恭敬不如从命/.test(now+' '+around)&&
+    !/(?:带来|捎来|送上|送给|带着|赠|收下|谢领|收礼|奉上).{0,16}(?:礼|果|匣|盒|物|绢|帖|珠|茶)|(?:礼物|礼匣|果匣|果子).{0,12}(?:收|送|留下|带回)/.test(around))return '';
+  return '\n【当面送物】先按原话定是收、谢绝，还是尚未答复，再写递到谁手里、最后物件留在哪里。主控当面说「却之不恭」「恭敬不如从命」是在客气地接受；「受之有愧」表达客气和不敢当，是否收下看她接着说了什么、做了什么。若她已接受，来客顺着收礼往下说；若她明确谢绝，来客按场上礼数接回或交代留置。单纯道谢保留原状态。承接已经演出的交付和归属，收场按最后确实发生的动作交代。';
 }
 function sceneAddress(who){ // 按这一位的当前位号、品级和交情给具体用语
   if(!state?.protagonist)return null;
