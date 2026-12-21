@@ -9017,7 +9017,7 @@ const Game={
         if(select)select.value=original;toast(e.name==='AbortError'?'暂时连不上笔墨服务。':e.message||'暂时领不到笔墨。');return;
       }finally{if(select)select.disabled=false}
     }
-    if(id&&id!=='@legacy'&&!ink&&!apiProfilesIn(s).some(p=>p.id===id))return;
+    if(id&&id!=='@legacy'&&id!=='@current'&&!ink&&!apiProfilesIn(s).some(p=>p.id===id))return;
     if(id==='@legacy'&&(lane!=='other'||!String(s.otherModel||'').trim()))return;
     s[key]=id;
     saveSettings(s);

@@ -3714,6 +3714,7 @@ const UI={
       const saved=selectedApiProfile(s,lane);
       const selected=hasInk&&saved==='@ink'?'@ink-hui':saved;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk||lane==='other'?[['@current','当前接口']]:[]),
         ...(hasInk?[['@ink-hui','徽墨','hui'],['@ink-songyan','松烟墨','songyan']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,this.apiRouteLabel(p)])];
