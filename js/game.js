@@ -8260,7 +8260,8 @@ const Game={
   },
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
-    if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
+    const pane=p||($('#busyModal')?.classList?.contains?.('on')?'返回主界面':'');
+    if(pane)(UI._paneSel||={}).settings=pane==='API'?'API设置':pane;
     UI.openSheet('设置');
     if(typeof Trial!=='undefined')void Trial.refresh();
   },
