@@ -24,13 +24,15 @@ const Trial=(()=>{
   function paint(){
     const get=id=>document.getElementById(id);
     const status=get('trialQuotaText');if(status)status.textContent=statusText();
+    const entry=get('devRedeemInk');if(entry)entry.hidden=!snapshot?.redeemEnabled;
+    const extra=get('devRedeemedInk');if(extra){extra.hidden=!(snapshot?.redeemedInk>0);extra.textContent=extra.hidden?'':'兑换笔墨剩余：'+snapshot.redeemedInk;}
     const action=get('devInkUse');if(action){if(active())action.remove();else{action.disabled=!canToggle();action.textContent=toggleText()}}
     for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType);
   }
-  async function request(action,post=false){
+  async function request(action,post=false,data={}){
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8500);
     const options={cache:'no-store',redirect:'error',credentials:'same-origin',signal:ctrl.signal};
-    if(post)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(post)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     try{const r=await fetch(new URL(action,root),options);return {ok:r.ok,data:await r.json()}}
     finally{clearTimeout(timer)}
   }
@@ -56,6 +58,20 @@ const Trial=(()=>{
   async function toggle(button){
     if(active())return;
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
+  }
+  async function redeem(event){
+    event.preventDefault();
+    const f=event.currentTarget,b=f.querySelector('button[type="submit"]');
+    if(b.disabled||!snapshot?.redeemEnabled)return;
+    const code=String(f.elements.code.value||'').trim();
+    if(!code)return;
+    b.disabled=true;
+    try{
+      const r=await request('redeem',true,{code});
+      if(!r.ok||!r.data.redeemed)throw Error(r.data.message||'兑换暂不可用。');
+      f.reset();await refresh();toast('已兑换 '+r.data.amount+' 笔墨。');
+    }catch(e){toast(e.name==='AbortError'?'请求超时，请先查看余额再重试。':e.message||'兑换失败。')}
+    finally{b.disabled=false}
   }
   function priorityPane(){return '<p class="sheet-note">可以在「笔墨」页分别指定内置笔墨或自配接口。</p>';}
   let infoTrigger=null;
@@ -86,9 +102,14 @@ const Trial=(()=>{
       '<div class="sheet-note" id="trialQuotaText" aria-live="polite" style="margin:0 0 5px">'+statusText()+'</div>'+
       '<p class="sheet-note"><strong>徽墨：</strong>回话更快，同等用量多扣约四分之一。<br><strong>松烟墨：</strong>文风更凝练，回话稍慢，同等用量更省。</p>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
-      (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div></div>'+routes;
+      (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div><p id="devRedeemedInk" class="sheet-note" aria-live="polite" hidden></p>'+
+      '<details id="devRedeemInk"'+(snapshot?.redeemEnabled?'':' hidden')+'><summary>兑换笔墨</summary>'+
+      '<form class="sec" onsubmit="Trial.redeem(event)"><label for="devInkCode">内测兑换码</label>'+
+      '<input id="devInkCode" name="code" maxlength="60" autocomplete="off" spellcheck="false" required>'+
+      '<div class="setbtns"><button type="submit" class="btn btn-line">确认兑换</button></div>'+
+      '<p class="sheet-note">仅限内测，不用于正式或试玩；内测凭证保留 3 天。</p></form></details></div>'+routes;
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);
-  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
+  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,redeem,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
 })();
 function hasStoryApi(){const s=loadSettings();return Trial.usesInk(s,'story')||!!configuredApi(s,'story').apiKey}

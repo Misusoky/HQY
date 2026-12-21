@@ -1,0 +1,56 @@
+import {demoCodeSet} from './dev-ink-code-list.mjs';
+const checks=new WeakMap();
+const DEMO_TTL=3*86400000;
+const schema=[
+ `CREATE TABLE IF NOT EXISTS dev_ink_redemption_sessions(pass_id TEXT PRIMARY KEY NOT NULL REFERENCES dev_ink_passes(id))`,
+ `CREATE TABLE IF NOT EXISTS dev_ink_code_redemptions(
+   digest TEXT PRIMARY KEY NOT NULL,pass_id TEXT NOT NULL REFERENCES dev_ink_passes(id),
+   redeemed_at INTEGER NOT NULL,amount INTEGER NOT NULL CHECK(amount=1000000))`,
+ `CREATE INDEX IF NOT EXISTS dev_ink_code_redemptions_pass ON dev_ink_code_redemptions(pass_id)`,
+ `CREATE TABLE IF NOT EXISTS dev_ink_code_debits(
+   bill_id TEXT PRIMARY KEY NOT NULL REFERENCES dev_ink_calls(id),
+   pass_id TEXT NOT NULL REFERENCES dev_ink_passes(id),amount INTEGER NOT NULL CHECK(amount>0))`,
+ `CREATE INDEX IF NOT EXISTS dev_ink_code_debits_pass ON dev_ink_code_debits(pass_id)`,
+ `CREATE TRIGGER IF NOT EXISTS dev_ink_code_debit_after_bill AFTER INSERT ON dev_ink_calls WHEN NEW.outcome='billed'
+   AND EXISTS(SELECT 1 FROM dev_ink_code_redemptions WHERE pass_id=NEW.pass_id)
+   BEGIN INSERT INTO dev_ink_code_debits(bill_id,pass_id,amount)
+     SELECT NEW.id,NEW.pass_id,amt FROM (SELECT MAX(0,NEW.charge-MAX(0,1000000-COALESCE(
+       (SELECT SUM(c.charge-COALESCE(d.amount,0)) FROM dev_ink_calls c
+        LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
+        WHERE c.id<>NEW.id AND c.pass_id=NEW.pass_id AND c.outcome IN('billed','generated')
+        AND c.created_at>=NEW.created_at-((NEW.created_at+28800000)%86400000)),0))) AS amt)
+     WHERE amt>0; END`
+];
+export function ensureDevInkCodes(db){
+  if(checks.has(db))return checks.get(db);
+  const result=(async()=>{try{
+    for(const sql of schema)await db.prepare(sql).bind().run();
+    return true;
+  }catch{checks.delete(db);return false}})();
+  checks.set(db,result);return result;
+}
+export const demoBalanceSql=id=>`MAX(0,COALESCE((SELECT SUM(amount) FROM dev_ink_code_redemptions WHERE pass_id=${id}),0)
+  -COALESCE((SELECT SUM(amount) FROM dev_ink_code_debits WHERE pass_id=${id}),0))`;
+export async function redeemDevInk(db,id,input,now){
+ const code=typeof input==='string'&&input.length<=60?input.trim().toUpperCase().replaceAll('-',''):'';
+ if(!/^HQYDEV[A-F0-9]{32}$/.test(code))return {invalid:true};
+ const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('hqy-dev-redeem-v1:'+code)));
+ const hash=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');
+ if(!demoCodeSet.has(hash))return {invalid:true};
+ const pass=id?await db.prepare('SELECT id FROM dev_ink_passes WHERE id=? AND expires_at>?').bind(id,now).first():null;
+ const token=pass?null:(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
+ const target=pass?.id??Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),v=>v.toString(16).padStart(2,'0')).join('');
+ const apply=db.prepare(`INSERT INTO dev_ink_code_redemptions(digest,pass_id,redeemed_at,amount)
+   SELECT ?,id,?,1000000 FROM dev_ink_passes WHERE id=? AND expires_at>?
+   ON CONFLICT(digest) DO NOTHING RETURNING amount`).bind(hash,now,target,now);
+ if(token){
+   const session=db.prepare(`INSERT INTO dev_ink_passes(id,expires_at) SELECT ?,?
+     WHERE NOT EXISTS(SELECT 1 FROM dev_ink_code_redemptions WHERE digest=?)`).bind(target,now+DEMO_TTL,hash);
+   const isolate=db.prepare('INSERT INTO dev_ink_redemption_sessions(pass_id) SELECT id FROM dev_ink_passes WHERE id=?').bind(target);
+   const [,,receipt]=await db.batch([session,isolate,apply]);
+   if(receipt?.results?.[0])return {amount:receipt.results[0].amount,token};
+ }else{
+   const changed=await apply.first();if(changed)return {amount:changed.amount};
+ }
+ return {used:true};
+}

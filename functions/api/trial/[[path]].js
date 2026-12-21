@@ -1,5 +1,6 @@
 import {inkQuote} from '../../_lib/ink-tariff.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
+import {ensureDevInkCodes,demoBalanceSql,redeemDevInk} from '../../_lib/dev-ink-redeem.mjs';
 /* Isolated dev ink ledger, never shared with the public trial or provider billing. */
 const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
 const SLOTS=4, DAILY=1_000_000, TOTAL=6_000_000, DAY=86400_000, TTL=3*DAY, MAX_BODY=140_000;
@@ -33,9 +34,10 @@ const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 // User debits and provider safety reserves deliberately never share a sum.
 const totalSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE outcome!='billed'),0)";
 const passSafetySql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome!='billed'),0)";
-const passSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome IN ('billed','generated')),0)";
+const passSql=(demo=false)=>demo?`COALESCE((SELECT SUM(c.charge-COALESCE(d.amount,0)) FROM dev_ink_calls c LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
+ WHERE c.pass_id=? AND c.created_at>=? AND c.outcome IN ('billed','generated')),0)`:"COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome IN ('billed','generated')),0)";
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
-async function settleInk(db,pass,act,receipt,now){
+async function settleInk(db,pass,act,receipt,now,demo){
   const bill='bill:'+pass+':'+act,attempt='try:'+act+':'+receipt;
   // Same-action retries can produce multiple candidates, but only one debit can be inserted.
   const existing=await db.prepare("SELECT charge FROM dev_ink_calls WHERE id=? AND pass_id=? AND outcome='billed'").bind(bill,pass).first();
@@ -44,7 +46,7 @@ async function settleInk(db,pass,act,receipt,now){
   if(!from||from.created_at<now-RECEIPT_TTL||!/^ready:[0-9]+$/.test(from.outcome))return err('这次笔墨回执已失效，未扣笔墨。',409,'receipt_invalid');
   const cost=Number(from.outcome.slice(6));
   const inserted=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,outcome,charge)
-    SELECT ?,?,?,?,'billed',? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}+?<=?
+    SELECT ?,?,?,?,'billed',? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}+?<=?+${demo?demoBalanceSql("dev_ink_passes.id"):0}
     ON CONFLICT(id) DO NOTHING RETURNING charge`)
     .bind(bill,pass,from.ink_type,from.created_at,cost,pass,now,pass,dayStart(from.created_at),cost,DAILY).first();
   if(inserted)return json({settled:true,inkCharge:inserted.charge/1000});
@@ -73,29 +75,40 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
   const token=request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-hqy_dev_ink=([a-f0-9]{64})(?:;|$)/)?.[1];
   const id=token?await digest(token):null;
   try{
+    const demo=await ensureDevInkCodes(db);
+    const regularSeats=demo?' AND NOT EXISTS(SELECT 1 FROM dev_ink_redemption_sessions rs WHERE rs.pass_id=dev_ink_passes.id)':'';
     if(action==='status'&&request.method==='GET'){
-      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?) AS seats`).bind(id,now,id,today,now).first();
+      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats}) AS seats`).bind(id,now,id,today,now).first();
       if(!row||!Number.isSafeInteger(row.total))return json({available:false},503);
       const pool=Math.max(0,TOTAL-row.total);
-      const remaining=row.active?Math.max(0,DAILY-row.used):null; // provider reserves can pause generation, not shrink the player's balance
+      const redeemed=demo&&row.active?(await db.prepare(`SELECT ${demoBalanceSql('?')} AS current`).bind(id,id).first()).current:0;
+      const remaining=row.active?Math.max(0,DAILY-row.used)+redeemed:null; // provider reserves can pause generation, not shrink the player's balance
       return json({available:true,enabledInkTypes,devMetered:true,billingVersion:'actual-v1',active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
-        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:inkOf(DAILY),poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
+        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:inkOf(DAILY+redeemed),redeemEnabled:demo,redeemedInk:redeemed/1000,poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
     }
     if(request.method!=='POST'||request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return err('请求无效',403);
     if(action==='start'){
       if(id&&await db.prepare('SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?').bind(id,now).first())return json({active:true});
       const pass=(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
       const row=await db.prepare(`INSERT INTO dev_ink_passes(id,expires_at) SELECT ?,? WHERE
-       (SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?)<? AND ${totalSql}<? RETURNING id`).bind(await digest(pass),now+TTL,now,SLOTS,TOTAL).first();
+       (SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats})<? AND ${totalSql}<? RETURNING id`).bind(await digest(pass),now+TTL,now,SLOTS,TOTAL).first();
       if(!row)return noInk();
       return json({active:true},200,{'set-cookie':COOKIE+'='+pass+'; Path=/; Max-Age='+TTL/1000+'; HttpOnly; Secure; SameSite=Strict'});
+    }
+    if(action==='redeem'){
+      if(!demo)return err('兑换暂不可用。',503);
+      const packet=(await read(request))?.body;
+      const result=await redeemDevInk(db,id,packet?.code,now);
+      if(result.amount)return json({redeemed:true,amount:result.amount/1000},200,result.token?{'set-cookie':COOKIE+'='+result.token+'; Path=/; Max-Age='+TTL/1000+'; HttpOnly; Secure; SameSite=Strict'}:{});
+      if(result.used)return err('这个兑换码已经用过。',409);
+      return err('这不是有效的内测兑换码。',400);
     }
     if(action!=='chat'&&action!=='settle')return err('没有这个试玩入口',404);
     if(!id)return noInk();
     const requestBody=await read(request),b=requestBody?.body;
     if(action==='settle'){
       const act=uuid(b?.actionId),receipt=uuid(b?.inkReceipt);
-      return act&&receipt?await settleInk(db,id,act,receipt,now):err('笔墨回执无效。',400);
+      return act&&receipt?await settleInk(db,id,act,receipt,now,demo):err('笔墨回执无效。',400);
     }
     const legacy=b?.actionId==null;
     const act=legacy?crypto.randomUUID():uuid(b.actionId);
@@ -112,12 +125,12 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     const safetyReserve=reserve*(ink==='songyan'?(keys.hui?3:2):1);
     const receipt=crypto.randomUUID(),callId='try:'+act+':'+receipt,bill='bill:'+id+':'+act;
     const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
-       SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql}<? AND ${passSafetySql}+?<=? AND ${totalSql}+?<=?
+       SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}<?+${demo?demoBalanceSql('dev_ink_passes.id'):0} AND ${passSafetySql}+?<=? AND ${totalSql}+?<=?
        AND NOT EXISTS(SELECT 1 FROM dev_ink_calls WHERE id=?)
        AND (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?)<2 RETURNING id`)
       .bind(callId,id,ink,now,safetyReserve,id,now,id,today,DAILY,id,today,safetyReserve,DAILY,safetyReserve,TOTAL,bill,id,'try:'+act+':*').first();
     if(!row){
-      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql} AS used`)
+      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used`)
         .bind(id,now,id,today).first();
       return check?.active&&check.used<DAILY?err('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',429,'ink_safety_busy'):noInk();
     }
@@ -135,7 +148,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?')
       .bind(res.outcome==='generated'?'ready:'+quote:final?.outcome||'unknown',model,final?.providerId??null,u.input,u.output,u.read,u.write,providerCost,callId).run();
     if(res.outcome!=='generated')return err('笔墨暂未回应，未扣笔墨。可以稍后重试，或在 API 设置使用自己的接口。',502);
-    if(legacy){const accepted=await settleInk(db,id,act,receipt,clock());if(!accepted.ok)return accepted}
+    if(legacy){const accepted=await settleInk(db,id,act,receipt,clock(),demo);if(!accepted.ok)return accepted}
     return json({choices:res.data.choices,usage:res.data.usage,model,inkReceipt:receipt,inkCharge:quote/1000});
   }catch{return err('内测笔墨暂时不可用，原档不受影响。',503)}
 }

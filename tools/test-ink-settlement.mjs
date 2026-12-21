@@ -9,7 +9,8 @@ const body={inkType:'songyan',messages:[{role:'user',content:'hello'}]};
 function reply(input,output,cache=0){return Response.json({choices:[{message:{content:'{"ok":true}'}}],usage:{prompt_tokens:input,completion_tokens:output,prompt_cache_hit_tokens:cache}})}
 async function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(schema);
- const env={TRIAL_DB:{prepare:q=>({bind:(...x)=>({first:async()=>db.prepare(q).get(...x),run:async()=>db.prepare(q).run(...x)})})},DEEPSEEK_API_KEY:'test-deepseek',DDTOKENS_API_KEY:'test-haiku'};
+ const env={TRIAL_DB:{prepare:q=>({bind:(...x)=>({first:async()=>db.prepare(q).get(...x),run:async()=>db.prepare(q).run(...x),apply:()=>({results:db.prepare(q).all(...x)})})}),
+ batch:async q=>{db.exec('BEGIN');try{const out=q.map(x=>x.apply());db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}},DEEPSEEK_API_KEY:'test-deepseek',DDTOKENS_API_KEY:'test-haiku'};
  let cookie,behavior,calls=[],aborted=false,now=Date.parse('2026-12-20T15:59:00Z');
  const req=(route,body)=>handler.handleTrial({env,request:new Request(ORIGIN+'/api/trial/'+route,body?{method:'POST',body:JSON.stringify(body),headers:{origin:ORIGIN,'content-type':'application/json',...(cookie?{cookie}:{})}}:{headers:{cookie:cookie||''}})},async(_url,opts)=>{
     const b=JSON.parse(opts.body); calls.push(b.model);
@@ -19,7 +20,7 @@ async function fixture(){
  const get=async act=>await (await req('chat',{...body,actionId:act})).json();
  const settle=async(act,r)=>await (await req('settle',{actionId:act,inkReceipt:r.inkReceipt})).json();
  cookie=(await req('start',{})).headers.get('set-cookie').split(';')[0];
- return {db,req,status,get,settle,calls,behavior(f){behavior=f},markAborted(){aborted=true},get aborted(){return aborted},advance(ms){now+=ms}};
+ return {db,req,status,get,settle,calls,clearCookie(){cookie=undefined},useCookie(v){cookie=v},behavior(f){behavior=f},markAborted(){aborted=true},get aborted(){return aborted},advance(ms){now+=ms}};
 }
 test('actual charge varies; only one accepted repair result debits; status excludes provider holds',async()=>{
  const f=await fixture(),act=crypto.randomUUID(),r=await f.get(act);
@@ -57,4 +58,32 @@ test('never settle a receipt owned by another action or debit the wrong Beijing 
  assert.equal((await f.req('settle',{actionId:crypto.randomUUID(),inkReceipt:r.inkReceipt})).status,409);
  f.advance(2*60_000);
  assert.equal((await f.settle(act,r)).inkCharge,8.177);assert.equal((await f.status()).remaining,1000000);
+});
+
+test('dev redemption provisions 1000 test ink atomically and a second browser cannot reuse the code',async()=>{
+ const f=await fixture(),{demoCodeSet}=await import('../functions/_lib/dev-ink-code-list.mjs');
+ const {createHash}=await import('node:crypto');
+ const code='HQYDEV-'+crypto.randomUUID().replaceAll('-','').toUpperCase();
+ const digest=createHash('sha256').update('hqy-dev-redeem-v1:'+code.replaceAll('-','')).digest('hex');
+ demoCodeSet.add(digest);
+ try {
+   f.clearCookie();
+   const tries=await Promise.all([f.req('redeem',{code}),f.req('redeem',{code})]);
+   assert.deepEqual(tries.map(x=>x.status).sort(),[200,409]);
+   const success=tries.find(x=>x.ok);
+   assert.equal((await success.json()).amount,1000);
+   f.useCookie(success.headers.get('set-cookie').split(';')[0]);
+   const status=await f.status();
+   assert.equal(status.remaining,2000000);
+   assert.equal(status.redeemedInk,1000);
+   assert.equal(f.calls.length,0);
+   const ledger=f.db.prepare('SELECT pass_id FROM dev_ink_code_redemptions WHERE digest=?').get(digest);
+   const clock=Date.parse('2026-12-20T15:59:00Z');
+   const b=f.db.prepare("INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,outcome,charge) VALUES(?,?,'hui',?,'billed',?)");
+   b.run('fixture-free',ledger.pass_id,clock,999000);
+   b.run('fixture-split',ledger.pass_id,clock,1250);
+   assert.equal((await f.status()).redeemedInk,999.75);
+   f.advance(2*60_000);
+   assert.equal((await f.status()).remaining,1999750);
+ } finally {demoCodeSet.delete(digest)}
 });
