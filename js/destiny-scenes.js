@@ -168,7 +168,7 @@ const DestinyScenes=(()=>{
   };
   scripts.tong=[
     chapter('偷闲','御花园','廊外下过一阵雨，擦过的石凳还泛着潮气。宫人端了两盏茶来，没有照例报谁的名号。',[
-      beat('low','交好的妃嫔带主控来这处清静地，遇到帝在廊下小坐。她识趣退到可通传的位置，由帝接过话头；若她已退场，由帝自己开口。'),
+      beat('low','交好的妃嫔以自己的名义邀主控到廊下看雨，在那里遇见皇帝。她同主控是各有位份的宫中旧识，见驾后自行告辞，另有去处；候命和通传由当值宫人负责。她已离场时，由皇帝自己开口。'),
       beat('ruler','换过茶或有人来回话以后，他主动记起玩家亲口说的一件寻常偏好，随手做了件小事让她察觉他记住了。只能用她确实说过的原话；不要凭空设她爱什么。')]),
     chapter('偏心','养心殿','门还开着，外头有人等一道回话。方才离你很近的那把椅子，如今让值事的人挪开了。',[
       beat('high','交好的高位妃嫔按本档关系说清她亲眼看到的一件邀请、座位或差使变动，不擅自替帝解释。若戏从试探起，她可以不高兴被利用。'),
@@ -641,7 +641,7 @@ const DestinyScenes=(()=>{
       ['这枚印一盖就结案，她连说错了一个数的机会也没有。','那笔数重算。掌印的人也须准旁人复核。|告示挂出，错数旁补了一行朱字。']
     ],
     tong:[
-      ['陛下在廊下歇脚。我去替你挡一挡来请安的人。','朕叫他们把茶单留下。你肯说的时候，再挑一样。|他把两只杯子倒扣，撤了催茶的人。'],
+      ['雨歇之前，这儿倒还清静。陛下也在廊下，我去看一眼刚开的荷花，你们且坐。','朕叫他们把茶单留下。你肯说的时候，再挑一样。|他把两只杯子倒扣，撤了催茶的人。'],
       ['门口那把椅子是才撤的。我只看见他们搬，没听见缘故。','人前照旧请安，私下的邀帖，朕自己写。|他把一张没盖印的帖子搁在茶盏旁。'],
       ['那回的安排，是朕自作主张。今日又有人来问要不要替你回话。','朕原怕失了体面，竟没先问你。|他把拟好的回话揉成一团。'],
       ['方才那道口谕，又要替你回话了。','口谕收回。这一次由你亲口说。|帘外的脚步折了回来。'],
@@ -726,15 +726,27 @@ const DestinyScenes=(()=>{
       return allowed.has(key)?key:'';
     };
     sc.where=ctx.where;
+    const rain=ctx.route==='tong'&&ctx.k===1&&ctx.title==='偷闲';
+    const companion=rain&&ctx.cast.low!==ctx.ruler?ctx.cast.low:'';
+    let wrongRole=false;
     if(Array.isArray(sc.parts)){
       sc.parts=sc.parts.flatMap(part=>{
         if(!part||typeof part.text!=='string'||!part.text.trim())return [];
-        if(part.type==='narr')return [{type:'narr',text:part.text}];
+        const fromNarrator=text=>rain?text.replace(/「[^」]*」|“[^”]*”|小主/g,m=>m==='小主'?'你':m):text;
+        if(part.type==='narr')return [{type:'narr',text:fromNarrator(part.text)}];
         if(!['act','say'].includes(part.type))return [];
         const who=actor(part.who);
-        return who?[{type:part.type,who,text:part.text}]:[];
+        if(companion&&who===companion&&/奴婢|奴才|(?:退|到|在|去).{0,10}(?:廊外|门外|帘外|廊下)?(?:候着|候命|听候差遣)|(?:替|为)(?:您|小主|陛下).{0,6}通传/.test(part.text)){
+          wrongRole=true;return [];
+        }
+        return who?[{type:part.type,who,text:part.type==='act'?fromNarrator(part.text):part.text}]:[];
       });
     }else sc.parts=[];
+    if(wrongRole&&!proofFor(s,ctx,liveLines).length&&active(s,companion)){
+      // Repair this opening beat with her own invitation, before the emperor's valid lines.
+      sc.parts=sc.parts.filter(part=>part.who!==companion);
+      sc.parts.unshift({type:'say',who:companion,text:moves.tong[0][0]});
+    }
     if(!ongoing&&!liveLines.some(l=>l.who==='me')&&sc.parts.length){
       // 开场只演出起因，不能在玩家读到第一句话前将整章办完。
       while(sc.parts.length&&paceProgress(s,ctx,liveLines,{scene:sc})>=ctx.beats.length)sc.parts.pop();

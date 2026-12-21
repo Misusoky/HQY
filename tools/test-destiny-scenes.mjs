@@ -193,3 +193,21 @@ test('旧五章圆满只迁移一次，保留结局及旧对白；新和亲不�
  assert.equal(run('heqinFinaleStatus(state)'),null);
  assert.equal(run('heqinContinueLine(state,"tong")'),false);
 });
+
+test('偷闲引路的是在册妃嫔，串成宫女时更换该段而不是冒充通传',()=>{
+ const run=fixture('tong');
+ const result=JSON.parse(run(`state.relationships.颜更衣.value=32;DestinyScenes.noteContacts(state);
+   const rain=DestinyScenes.opener(state,1,'皇帝');
+   const p={scene:{parts:[
+     {type:'say',who:'颜更衣',text:'奴婢带您来赏雨。奴婢先退到廊外候着。'},
+     {type:'act',who:'皇帝',text:'目光在小主身上停了一停'},
+     {type:'say',who:'皇帝',text:'来得正好。坐。'}
+   ]}};
+   DestinyScenes.limitPayload(p,rain,state);
+   JSON.stringify({parts:p.scene.parts,prompt:DestinyScenes.prompt(state,rain,false,true)})`));
+ assert.match(result.prompt,/以自己的名义邀主控/);
+ assert.deepEqual(result.parts.map(p=>p.who),['颜更衣','皇帝','皇帝']);
+ assert.match(result.parts[0].text,/陛下也在廊下/);
+ assert.equal(result.parts[1].text,'目光在你身上停了一停');
+ assert.equal(result.parts[2].text,'来得正好。坐。');
+});
