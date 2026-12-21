@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=337">
+<link rel="stylesheet" href="css/game.css?v=341">
 <link rel="stylesheet" href="css/panel-guides.css?v=277">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -445,6 +445,7 @@ if (navigator.standalone === true ||
       <p class="sheet-note" id="layoutResultStatus" aria-live="polite"></p>
     </div>
     <div class="rm-ops">
+      <button type="button" id="layoutWaitSettings" class="btn btn-paper" hidden onclick="Game.openLayoutWaitSettings()">设置</button>
       <button type="button" class="btn btn-line" onclick="UI.closeNativePopup(this.closest('dialog'))">收起</button>
     </div>
   </div>
@@ -706,7 +707,7 @@ if (navigator.standalone === true ||
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
 <script src="js/model.js?v=338"></script>
-<script src="js/ui.js?v=339"></script>
+<script src="js/ui.js?v=341"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=298"></script>
 <script src="js/dressing.js?v=289"></script>
@@ -730,7 +731,7 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=340"></script>
+<script src="js/game.js?v=341"></script>
 <script src="js/panel-guides.js?v=320"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>

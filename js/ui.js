@@ -239,6 +239,10 @@ const UI={
     if(brief)overlay.classList.add('busy-brief');
     else overlay.classList.remove('busy-brief');
     overlay.classList.add('on');
+    const locked=this._busyTopButtons??=new Set();
+    for(const button of $('#globalbar')?.querySelectorAll?.('button:not(.gb-settings)')||[]){
+      if(!button.inert){button.inert=true;locked.add(button)}
+    }
     // 启动计时器
     clearInterval(this._busyTimer);this._busyTimer=null;
     if(elapsed&&!brief){
@@ -251,6 +255,8 @@ const UI={
   hideBusy(){
     $('#busyModal').classList.remove('on');
     $('#busyModal').classList.remove('busy-brief');
+    for(const button of this._busyTopButtons||[])button.inert=false;
+    this._busyTopButtons?.clear();
     if(this._busyTimer){clearInterval(this._busyTimer);this._busyTimer=null}
   },
   errCard(msg,raw){ // 错误弹窗（原地呈现，可重试/去设置）
@@ -2086,6 +2092,7 @@ const UI={
     const previous=oldMarker?.getBoundingClientRect();
     const keepFocus=oldNav?.contains(document.activeElement);
     title.textContent=name;
+    $('#sheet')?.classList?.toggle?.('settings-sheet',name==='设置');
     if(title.dataset){
       const marks={
         flower:['状态','位份','位份表','子女','子女详情','亲眷详情','NPC详情','妃嫔详情','宫人详情','迷糊蝶'],

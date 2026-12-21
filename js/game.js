@@ -7075,6 +7075,12 @@ const Game={
     UI.renderSheet('把柄详情',key,true);
     toast(item.evidenceReport);
   },
+  openLayoutWaitSettings(){
+    if(!this._layoutResultReveal||this._layoutResultReveal.revealed)return;
+    this.cancelLayoutResultReveal(); // 结果已存，不再等剧情润色。
+    UI.updateStatusbar();
+    this.openSettings('返回主界面');
+  },
   cancelLayoutResultReveal(){
     const job=this._layoutResultReveal;
     if(!job)return;
@@ -7139,6 +7145,7 @@ const Game={
       effect.textContent=result.effect;
       storyNode.hidden=false;
       effect.hidden=false;
+      const escape=$('#layoutWaitSettings');if(escape)escape.hidden=true;
       status.textContent=saved?'已记入暗流账。':'已记入暗流账；自动存档未完成。';
       UI.updateStatusbar();
     };
@@ -7153,6 +7160,7 @@ const Game={
     storyNode.hidden=true;storyNode.textContent='';
     effect.hidden=true;effect.textContent='';
     status.textContent='正在铺排这一段经过……';
+    const escape=$('#layoutWaitSettings');if(escape)escape.hidden=false;
     if(!dialog.open)UI.openNativePopup(dialog);
     job.controller=typeof AbortController==='function'?new AbortController():null;
     const system='你给虚构宫廷游戏写一段已结算的短剧情。前端已决定成败和数值。请用 60 至 180 字写当场动作与一两句台词，照着已决定的状态和目的，不替主控许诺。失败只写未办成，败露才写识破伪件；伪造材料是当场使用的道具，不是被证实的真相。人物以名册身份称呼。写发生过的动作，不新增处罚、封赏、死亡、未经确认的差事或改变数值。只返回 JSON：{"status":"照抄传入的结果代码","reply":"短剧情"}。';
@@ -9227,7 +9235,8 @@ const Game={
   },
   openSettings(p){
     if(phase==='PROFILE'){toast('请先确认档案');return}
-    if(p)(UI._paneSel||={}).settings=p==='API'?'API设置':p;
+    const pane=p||($('#busyModal')?.classList?.contains?.('on')?'返回主界面':'');
+    if(pane)(UI._paneSel||={}).settings=pane==='API'?'API设置':pane;
     UI.openSheet('设置');
   },
   apiFields(){
