@@ -33,7 +33,9 @@ const Trial=(()=>{
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8500);
     const options={cache:'no-store',redirect:'error',credentials:'same-origin',signal:ctrl.signal};
     if(post)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    try{const r=await fetch(new URL(action,root),options);return {ok:r.ok,data:await r.json()}}
+    const url=new URL(action,root);
+    if(action==='status')url.searchParams.set('_',String(Date.now())+'-'+sequence);
+    try{const r=await fetch(url,options);return {ok:r.ok,data:await r.json()}}
     finally{clearTimeout(timer)}
   }
   async function refresh(){
