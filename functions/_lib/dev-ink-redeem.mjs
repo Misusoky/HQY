@@ -31,9 +31,28 @@ export function ensureDevInkCodes(db){
 }
 export const demoBalanceSql=id=>`MAX(0,COALESCE((SELECT SUM(amount) FROM dev_ink_code_redemptions WHERE pass_id=${id}),0)
   -COALESCE((SELECT SUM(amount) FROM dev_ink_code_debits WHERE pass_id=${id}),0))`;
-export async function redeemDevInk(db,id,input,now){
+const shortAlphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function canonicalDevInk(input){
  const code=typeof input==='string'&&input.length<=60?input.trim().toUpperCase().replaceAll('-',''):'';
- if(!/^HQYDEV[A-F0-9]{32}$/.test(code))return {invalid:true};
+ if(/^HQYDEV[A-F0-9]{32}$/.test(code))return code;
+ if(code.length!==26)return '';
+ let out='',carry=0,bits=0;
+ for(const char of code){
+   const value=shortAlphabet.indexOf(char);
+   if(value<0)return '';
+   carry=(carry<<5)|value;
+   bits+=5;
+   if(bits>=8){
+     bits-=8;
+     out+=(carry>>bits).toString(16).padStart(2,'0');
+     carry&=(1<<bits)-1;
+   }
+ }
+ return out.length===32&&carry===0?'HQYDEV'+out.toUpperCase():'';
+}
+export async function redeemDevInk(db,id,input,now){
+ const code=canonicalDevInk(input);
+ if(!code)return {invalid:true};
  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('hqy-dev-redeem-v1:'+code)));
  const hash=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');
  if(!demoCodeSet.has(hash))return {invalid:true};

@@ -68,7 +68,13 @@ test('dev redemption provisions 1000 test ink atomically and a second browser ca
  demoCodeSet.add(digest);
  try {
    f.clearCookie();
-   const tries=await Promise.all([f.req('redeem',{code}),f.req('redeem',{code})]);
+   const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+   const oldBits=Array.from(Buffer.from(code.slice(7),'hex'),x=>x.toString(2).padStart(8,'0')).join('')+'00';
+   const short=oldBits.match(/.{5}/g).map(x=>alphabet[parseInt(x,2)]).join('');
+   assert.equal(short.length,26);
+   const invalid=short.slice(0,-1)+alphabet[alphabet.indexOf(short.at(-1))+1];
+   assert.ok(!(await f.req('redeem',{code:invalid})).ok);
+   const tries=await Promise.all([f.req('redeem',{code:short.toLowerCase()}),f.req('redeem',{code})]);
    assert.deepEqual(tries.map(x=>x.status).sort(),[200,409]);
    const success=tries.find(x=>x.ok);
    assert.equal((await success.json()).amount,1000);
