@@ -415,10 +415,11 @@ if (navigator.standalone === true ||
   </div>
 </dialog>
 <dialog id="intriguePlanDialog" class="rules-dialog menu-gauze" aria-labelledby="intriguePlanTitle" onclose="Game.clearIntriguePlan()">
-  <div class="sec">
-    <div class="sec-cap" id="intriguePlanTitle">请构思你的布局</div>
+  <div class="rm-card">
+    <div class="rm-title" id="intriguePlanTitle" tabindex="-1" autofocus>请构思你的布局</div>
+    <div class="rm-body">
     <p class="sheet-note" id="intriguePlanGoal"></p>
-    <textarea id="intriguePlanText" aria-label="你的布局" class="inp" maxlength="140" rows="4" aria-describedby="intriguePlanHint" autofocus></textarea>
+    <textarea id="intriguePlanText" aria-label="你的布局" class="inp" maxlength="140" rows="4" aria-describedby="intriguePlanHint" style="font-size:16px;resize:vertical"></textarea>
     <p class="sheet-note" id="intriguePlanHint">这里只写打算。进场后，亮证、开条件都由你自己决定。</p>
     <p class="sheet-note" id="intriguePlanExample" aria-live="polite"></p>
     <div class="setbtns">
@@ -427,7 +428,8 @@ if (navigator.standalone === true ||
       <button type="button" class="chat-tool" id="intriguePlanSuggest" onclick="Game.suggestIntriguePlan()">AI 帮我写</button>
     </div>
     <p class="sheet-note" id="intriguePlanStatus" aria-live="polite"></p>
-    <div class="setbtns">
+    </div>
+    <div class="rm-ops">
       <button type="button" class="btn btn-line" onclick="Game.closeIntriguePlan()">返回</button>
       <button type="button" class="btn btn-primary" onclick="Game.confirmIntriguePlan()">开始布局</button>
     </div>
@@ -714,7 +716,7 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=334"></script>
+<script src="js/game.js?v=335"></script>
 <script src="js/panel-guides.js?v=320"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>

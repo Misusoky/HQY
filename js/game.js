@@ -7073,13 +7073,14 @@ const Game={
     const d=this._intriguePlan,editor=$('#intriguePlanText');
     if(!d||state!==d.owner||spyLeverageByKey(d.key)!==d.item){this.closeIntriguePlan();return}
     const plan=String(editor?.value||'').trim().slice(0,140);
-    if(plan.length<4){toast('写一句你打算怎么做，也可以先用示例。');editor?.focus();return}
+    if(plan.length<4){$('#intriguePlanStatus').textContent='写一句你打算怎么做，也可以先用示例。';editor?.focus();return}
+    if(!routedModelReady('story')){$('#intriguePlanStatus').textContent='还没设置剧情对话接口。';return}
     if(this.pendingIntrigue(d.key,d.selection,plan))this.closeIntriguePlan();
   },
   async suggestIntriguePlan(){
     const d=this._intriguePlan,editor=$('#intriguePlanText');
     if(!d||!editor||d.controller||state!==d.owner)return;
-    if(!routedModelReady('other')){toast('还没设置用于其他用途的接口。');return}
+    if(!routedModelReady('other')){$('#intriguePlanStatus').textContent='还没设置用于其他用途的接口。';return}
     const original=editor.value,btn=$('#intriguePlanSuggest'),status=$('#intriguePlanStatus');
     const {controller,release}=watchDraftEditor(editor);
     d.controller=controller||{abort(){}};
