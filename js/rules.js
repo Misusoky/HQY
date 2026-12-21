@@ -4760,13 +4760,7 @@ function visitCourtesyBrief(s,guest){
       name+'在下位，到门时先向'+host+'见礼，再说自己的来意；主控本人决定如何回应。';
   return '\n【本次来访的礼数】'+greeting+'进的是主控的住处，宾主与位次各按各的：作客的一方照自己的位次见礼，也可以主动把来意说清。';
 }
-function visitorGiftReadingBrief(choice,lines=[]){
-  const now=String(choice||'');
-  const around=lines.slice(-18).map(l=>String(l?.text||'')).join(' ');
-  if(!/却之不恭|受之有愧|恭敬不如从命/.test(now+' '+around)&&
-    !/(?:带来|捎来|送上|送给|带着|赠|收下|谢领|收礼|奉上).{0,16}(?:礼|果|匣|盒|物|绢|帖|珠|茶)|(?:礼物|礼匣|果匣|果子).{0,12}(?:收|送|留下|带回)/.test(around))return '';
-  return '\n【当面送物】先按原话定是收、谢绝，还是尚未答复，再写递到谁手里、最后物件留在哪里。主控当面说「却之不恭」「恭敬不如从命」是在客气地接受；「受之有愧」表达客气和不敢当，是否收下看她接着说了什么、做了什么。若她已接受，来客顺着收礼往下说；若她明确谢绝，来客按场上礼数接回或交代留置。单纯道谢保留原状态。承接已经演出的交付和归属，收场按最后确实发生的动作交代。';
-}
+const SCENE_GIFT_CONTINUITY='\n【送物与受礼】按当事人完整的言行理解礼貌措辞，分清接受、谢绝与尚未答复。承接已经表明的态度和已经发生的动作，以最后明确的交接为准；交接未定时，物件沿用原先的持有状态。';
 function sceneAddress(who){ // 按这一位的当前位号、品级和交情给具体用语
   if(!state?.protagonist)return null;
   const id=canonicalSceneWho(who)||who;

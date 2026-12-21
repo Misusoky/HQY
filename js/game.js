@@ -6490,7 +6490,7 @@ const Game={
     }
     sceneCtx.allyVisitOffer=allyVisitOffer(state,sceneCtx,choice);
     msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
-    this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+visitorGiftReadingBrief(choice,sceneCtx.lines)+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
+    this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+SCENE_GIFT_CONTINUITY+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
   confirmSceneEnd(button){
     if(phase!=='EVENT_CHOICE'||!sceneCtx||button!==$('#chatEnd'))return;
@@ -6585,7 +6585,7 @@ const Game={
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
 【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
-    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+visitorGiftReadingBrief('',sceneCtx.lines)+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+SCENE_GIFT_CONTINUITY+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     phase='RESOLVING';
