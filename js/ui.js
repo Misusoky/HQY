@@ -3099,6 +3099,7 @@ const UI={
       const raw=selectedApiProfile(s,lane);
       const selected=hasInk&&raw==='@ink'?'@ink-hui':raw;
       const items=[['',lane==='story'?(hasInk?'默认（按笔墨开关）':'当前接口'):'跟随剧情对话'],
+        ...(hasInk||lane==='other'?[['@current','当前接口']]:[]),
         ...(hasInk?[['@ink-hui','徽墨'],['@ink-songyan','松烟墨']]:[]),
         ...(lane==='other'&&String(s.otherModel||'').trim()?[['@legacy','原其他模型 · '+s.otherModel]]:[]),
         ...profs.map(p=>[p.id,[p.note?.trim()||apiHostOf(p.baseUrl),p.model||DEFAULT_SETTINGS.model].join(' · ')])];

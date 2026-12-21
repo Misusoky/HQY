@@ -16,7 +16,7 @@ function configuredApi(s,lane='story'){
   const id=selectedApiProfile(s,lane);
   if(lane==='other'&&!id)return configuredApi(s,'story');
   if(['@ink','@ink-hui','@ink-songyan'].includes(id))return {apiKey:'',baseUrl:'',model:id==='@ink-songyan'?'claude-haiku-5-5':'deepseek-flash',stream:false,profileId:id};
-  const profile=id&&id!=='@legacy'?apiProfilesIn(s).find(p=>p.id===id):s;
+  const profile=id&&id!=='@legacy'&&id!=='@current'?apiProfilesIn(s).find(p=>p.id===id):s;
   if(!profile)return {apiKey:'',model:'',baseUrl:'',missing:true,profileId:id};
   return {apiKey:String(profile.apiKey||'').trim(),baseUrl:String(profile.baseUrl||DEFAULT_SETTINGS.baseUrl).trim(),
     model:String(id==='@legacy'?s.otherModel:profile.model||'').trim()||DEFAULT_SETTINGS.model,
