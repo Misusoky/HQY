@@ -98,8 +98,10 @@ test('三级把柄不是判决：只有御前本人正式裁断才改变 NPC 状
     Game.finishPlayerIntrigue(verdict,[{who:'npc',name:'赵妃',text:quote}]);`);
   assert.equal(run('state.npcs.王贵妃.status'),undefined);
   assert.equal(run('spyLeverageRows().length'),1);
-  run("mark.settled=false;Game.finishPlayerIntrigue(verdict,[{who:'npc',name:judge,text:quote}]);");
+  run("state.npcs.王贵妃.fear=63;state.npcs.王贵妃.favor=41;mark.settled=false;Game.finishPlayerIntrigue(verdict,[{who:'npc',name:judge,text:quote}]);");
   assert.equal(run('state.npcs.王贵妃.status'),'冷宫幽禁');
+  assert.equal(run('state.npcs.王贵妃.fear'),63);
+  assert.equal(run('state.npcs.王贵妃.favor'),41);
   assert.equal(run('spyLeverageRows().length'),0);
 });
 test('试玩原话回归：交信与稍后读到的内容可以分开，不必复述底本',async()=>{

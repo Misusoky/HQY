@@ -306,7 +306,7 @@ const UI={
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return `<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
@@ -652,10 +652,86 @@ const UI={
       :this.sheetFocus();
     return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('行事','行事')}${tab('承宠','承宠')}${tab('邀请','邀请')}${tab('宫权','宫权')}${tab('装潢','装潢')}${festTab}</div><div class="sheet-spane">${body}</div></div>`;
   },
+  layoutEvidenceHtml({response:r,id}){
+    const c=LAYOUT_RULES,rows=leverageEvidenceRows(r),leads=RESPONSE_CASES[r.kind].leads;
+    const locked=phase!=='FOCUS_SELECT'||disguiseActive(state)||state.energy<c.searchCost;
+    const buttons=rows.length>=c.proofLimit||r.evidenceAttempts>=c.proofLimit?'':leads.map(([route,title],i)=>{
+      if(r.checked?.includes(i)||rows.some(e=>e.title===title))return '';
+      return `<button type="button" class="itemrow" data-case="${escAttr(id)}" ${locked?'disabled':''}
+        onclick="Game.checkLayoutEvidence(this.dataset.case,${i})">
+        <span>${esc(route)}</span><span class="cnt">${layoutSearchChance(state,i===0)}% · ${c.searchCost} 精力</span></button>`;
+    }).join('');
+    return `<div class="case-evidence"><strong>证据 · ${rows.length}</strong>${rows.length?'　'+rows.map(e=>esc(e.title)).join('、'):''}</div>
+      ${r.evidenceReport?`<div class="sheet-note" role="status">${esc(r.evidenceReport)}</div>`:''}
+      ${buttons?`<div class="sheet-note">查证每处限一次，每份实证最多 +${c.proof} 个百分点。</div>${buttons}`:''}`;
+  },
+  layoutLossText(d){
+    return d.label+' −'+d.amount+(d.loss<d.amount?'（眼下最多扣 '+d.loss+'）':'');
+  },
+  responseHtml(brief=false){
+    const sc=pendingResponse();
+    if(!sc)return '';
+    const r=sc.response,d=RESPONSE_CASES[r.kind],odds=responseOdds(sc),guard=responseProtected(state,sc);
+    const cost=responseDamage(state,sc);
+    if(!cost)return '<section class="sec layout-case">'+esc(d.title)+' · 涉及的人已不在，此案旬末撤回，无损失。</section>';
+    const title=`<div class="case-head"><strong>${esc(d.title)} · ${['','一','二','三'][sc.severity]}级</strong><span>应对成算 ${odds.counter}%</span></div>`;
+    const risk=`<div class="case-risk">${sc.severity===3?'重案 · ':''}失手代价 · ${esc(LAYOUT_GOALS[r.purpose])}　<span>${esc(this.layoutLossText(cost))}</span>${guard&&cost.loss?'（'+esc(guard)+'可抵挡，生效后耗去一件）':''}</div>`;
+    if(brief)return `<section class="sec layout-case">${title}${risk}<div class="sheet-note">歇下即结案。还可返回宫务查证，或拜访求助。</div></section>`;
+    const aid=responseAidRows(sc),c=LAYOUT_RULES;
+    const overflow=odds.baseCounter+odds.guard+odds.proof+odds.aid-odds.counter;
+    const details=aid.map(a=>esc(a.name)+' · '+esc(a.role)+(a.delta?'（+'+a.delta+'）':'')).join('、');
+    const actor=responseAccuser(sc),history=responseHistory(sc),tier=layoutTier(sc.severity);
+    return `<section class="sec layout-case">
+      <h2 class="sec-cap focus-section-title">待应对 · 本旬末截止</h2>
+      ${title}<div class="case-meter" aria-hidden="true"><i style="width:${odds.counter}%"></i></div>
+      <div>${esc(d.claim)}</div><div class="sheet-note">幕后人${r.identified?' · ':''}${esc(actor)}${r.identified?'（已核实递状人）':''}</div>
+      ${history?'<div class="sheet-note">'+esc(history)+'</div>':''}${risk}
+      <div class="sheet-note">反制成功，主控忌惮 +${tier.gain}，发难者忌惮 −${tier.gain}。对方得手时，发难者忌惮 +${tier.gain}。</div>
+      <div class="sheet-note">本身 ${odds.baseCounter}%${odds.guard?(r.bellUsed?' · 耳报铃已示警，耗去一件 +':' · 预备 +')+odds.guard:''} · 查证 +${odds.proof} · 援助 +${odds.aid}<br>
+      ${overflow?'已达 '+odds.counter+'% 上限，超出 '+overflow+' 点。':'随才华、忌惮和位份变化，最高 '+(100-c.min)+'%。'}歇下时按最终成算结案。</div>
+      ${this.layoutEvidenceHtml(sc)}
+      <div class="case-evidence"><strong>求助</strong>${details?'　'+details:''}</div>
+      <div class="sheet-note">拜访相识的人，或到「宫谱」点住处名找当值宫人问话，再点「求助」。每人限一次，援助合计至多 +${c.aidLimit}。</div>
+    </section>`;
+  },
+  caseHelpHtml(who){
+    if(!who)return '';
+    const sc=pendingResponse(),a=responseAidRows(sc).find(x=>sameSchemeActor(state,x.id,who));
+    const odds=responseOdds(sc),label=a?a.role:odds.aid>=LAYOUT_RULES.aidLimit?'援助已足':'求助';
+    return `<div class="chat-tools case-ask"><span id="caseAskOdds" aria-live="polite">${esc(RESPONSE_CASES[sc.response.kind].title)} · 成算 ${odds.counter}%</span>
+      <button type="button" class="chat-tool" id="caseAsk" data-case="${escAttr(sc.id)}" onclick="Game.askCaseHelp(this.dataset.case)"
+        ${a||odds.aid>=LAYOUT_RULES.aidLimit?'disabled':''}>${esc(label)}</button></div>`;
+  },
+  layoutLedgerHtml(){
+    const active=pendingResponse();
+    const pending=active?`<section class="sec"><div class="sec-cap">本旬待应对</div>
+      ${esc(RESPONSE_CASES[active.response.kind].claim)}<div class="sheet-note">幕后人 · ${esc(responseAccuser(active))}　请在宫务查证。</div></section>`:'';
+    const records=[...layoutResultRows(state),...(state.schemes||[]).map(sc=>sc.receipt).filter(Boolean)]
+      .reverse().sort((a,b)=>b.turn-a.turn);
+    // 旧暗流只摘已读公报，绝不读案底、私下证词或未公开的参与人。
+    const book=state.npcLife||{};
+    const notices=[...(book.fixedResults||[]),...(book.currents||[]).flatMap(c=>c.trail||[])]
+      .filter(row=>row?.heard!=null&&row.notice).sort((a,b)=>b.turn-a.turn);
+    const bulletin=notices.length?'<section class="sec"><div class="sec-cap">宫中暗流 · 已阅公报</div>'+
+      notices.map(row=>'<p>'+esc(row.notice)+'</p>').join('')+'</section>':'';
+    return pending+'<section class="sec"><div class="sec-cap">结案记录</div>'+
+      (records.map(r=>`<details class="case-record"><summary>第 ${xunNoOf(r.turn)} 旬 · ${esc(r.title)} · ${esc(r.claim?r.goal:r.name)}</summary>
+        ${r.claim?'<p>'+esc(r.claim)+'</p>':''}<p>${esc(r.summary)}</p>
+        ${r.purpose&&LAYOUT_GOALS[r.purpose]?'<div class="sheet-note">所图 · '+esc(LAYOUT_GOALS[r.purpose])+'</div>':''}
+        <div class="sheet-note">${r.dialogue?'当面交锋':(r.claim?'应对':'布局')+'成算 '+Number(r.chance)+'%'} · 证据 ${r.evidence?.length||r.evidenceCount||0}${r.evidence?.length?' · '+esc(r.evidence.join('、')):''}
+        ${r.claim?'<br>求助 · '+esc(r.aid?.join('、')||'未求助'):''}</div>
+        <p>${esc(r.story||'')}</p><div class="case-risk">${esc(r.effect)}</div></details>`).join('')||'<div class="sheet-note">尚无结案记录。</div>')+'</section>'+bulletin;
+  },
+  layoutGoalPreview(item,selection){
+    const spec=leverageGoalSpec(item,selection);
+    if(!spec)return !selection.id?'选定目的后可查看得手的效果。':selection.id==='bond'?'请选一位相识的盟友。':'写下想办成的事后，可在这里查看得手的效果。';
+    const l=item.spyLeverage,d=layoutDamage(state,l.npc,l.level,spec);
+    return '得手　主控忌惮 +'+layoutTier(l.level).gain+'，'+(d?this.layoutLossText(d):'只记所求之事，不扣对方属性。');
+  },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
-    const body=intriguePane==='情报'?this.courtIntelHtml():intriguePane==='把柄'?this.gongLeveragesHtml():this.gongSpiesHtml();
-    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('眼线')}${tab('情报')}${tab('把柄')}</div><div class="sheet-spane">${body}</div></div>`;
+    const body=intriguePane==='暗流账'?this.layoutLedgerHtml():intriguePane==='情报'?this.courtIntelHtml():intriguePane==='把柄'?this.gongLeveragesHtml():this.gongSpiesHtml();
+    return `<div class="sheet-split"><div class="sheet-snav" data-slide-tabs>${tab('眼线')}${tab('情报')}${tab('把柄')}${tab('暗流账')}</div><div class="sheet-spane">${body}</div></div>`;
   },
   gongSpiesHtml(){
     const silver=Number(state.protagonist.silver)||0;
@@ -1211,10 +1287,12 @@ const UI={
   gongLeveragesHtml(){
     const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
-      const {npc,fact,goal,level,forgery}=item.spyLeverage;
+      const {npc,goal,level,forgery}=item.spyLeverage;
       const title=dispName(npc);
+      const evidence=leverageEvidenceRows(item);
+      const subject=!level&&!evidence.length?item.spyLeverage.fact.slice(0,32):item.t||forgery?.title||'把柄';
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
-        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(fact)}</span><span class="cnt">证据 ${leverageEvidenceRows(item).length}/3 · ${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':item.discoverySource?' · '+esc(item.discoverySource):''}</span></button>`;
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(title)}</strong><br>${esc(subject)}</span><span class="cnt">证据 ${evidence.length}/${LEVERAGE_EVIDENCE_LIMIT} · ${level?['','一级','二级','三级'][level]:goal?'可续演':'查看'}${forgery?' · 伪造':item.discoverySource?' · '+esc(item.discoverySource):''}</span></button>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">把柄 · ${items.length}</div><div class="sheet-note">眼线查实、御花园亲见、读心窥得和伪造的把柄都收在这里。读心所见可作试探，不能拿去御前定案。</div>
       <div class="setbtns"><button type="button" class="btn btn-line" onclick="UI.goSheet('伪造把柄')">伪造把柄</button></div>
@@ -1252,6 +1330,7 @@ const UI={
   },
   pendingIntrigueGoal(){
     const id=$('#intrigueGoalChoice')?.value;
+    if(id==='bond')return {id,ally:$('#layoutAlly')?.value||''};
     return {id,text:id==='custom'||id==='help'?$('#intrigueGoal')?.value||'':''};
   },
   updateLeverageGoal(key,focus=false){
@@ -1261,7 +1340,10 @@ const UI={
     const needsText=selected.id==='custom'||selected.id==='help';
     wrap.hidden=!needsText;
     if(focus&&needsText){input.placeholder=selected.id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控';input.focus()}
-    this._leverageDraft={owner:state,key,id:selected.id,text:input.value};
+    const picker=$('#layoutAllyLabel'),preview=$('#layoutPreview');
+    if(picker)picker.hidden=selected.id!=='bond';
+    if(preview)preview.textContent=this.layoutGoalPreview(item,selected);
+    this._leverageDraft={owner:state,key,id:selected.id,text:input.value,ally:selected.ally};
     hint.textContent=layoutOdds(item)+'%';
   },
   leverageGoalHtml(item,key){
@@ -1269,7 +1351,8 @@ const UI={
     const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
     const id=draft?.id||'';
     const text=draft?.text||'';
-    const choices=Object.entries(LEVERAGE_GOAL_PRESETS);
+    const allies=layoutAllies(state,item.spyLeverage.npc,'player'),tier=layoutTier(item.spyLeverage.level);
+    const choices=Object.entries(LEVERAGE_GOAL_PRESETS).filter(([k])=>k!=='bond'||allies.length);
     const needsText=id==='help'||id==='custom';
     return `<div class="sec"><div class="sec-cap" data-leverage-goals>这场要办成什么</div>
       <div class="leverage-goal-select">
@@ -1278,24 +1361,31 @@ const UI={
           ${choices.map(([value,label])=>`<option value="${value}" ${id===value?'selected':''}>${esc(label)}</option>`).join('')}
         </select>
       </div>
+      <label class="sheet-note" id="layoutAllyLabel" ${id==='bond'?'':'hidden'}>离间谁
+        <span class="leverage-goal-select"><select id="layoutAlly" class="leverage-goal-choice" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key)">
+          <option value="">${allies.length?'选择同派相识之人':'尚无合适人选'}</option>
+          ${allies.map(k=>`<option value="${escAttr(k)}" ${draft?.ally===k?'selected':''}>${esc(npcLifeName(k))}</option>`).join('')}
+        </select></span>
+      </label>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
        value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
       <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${layoutOdds(item)}%</span></div>
-      <p class="sheet-note">成色越好、证据越多，成算越高。每条已入册的证据 +11 个百分点，最高 95%。</p>
+      <div class="case-risk" id="layoutPreview" role="status">${esc(this.layoutGoalPreview(item,{id,text,ally:draft?.ally}))}</div>
+      <p class="sheet-note">对方的才华、位份与忌惮会影响成算。每条不同的旁证 +${LAYOUT_RULES.proof} 个百分点，最高 ${100-LAYOUT_RULES.min}%。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
-      <p class="sheet-note">点「布局」即结算；把柄只用一次，无论成败都会损伤好感。</p></div>`;
+      <p class="sheet-note">被反制时，对方忌惮 +${tier.gain}，主控忌惮 −${tier.gain}。点「布局」即结算，成败都消耗把柄，对方对你的好感 −${LAYOUT_RULES.goodwill}。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
-    const evidence=leverageEvidenceRows(item),left=3-leverageEvidenceAttempts(item);
+    const evidence=leverageEvidenceRows(item),left=LEVERAGE_EVIDENCE_LIMIT-leverageEvidenceAttempts(item);
     const job=item.evidenceAssignment;
     const locked=phase!=='FOCUS_SELECT'||!!disguiseActive(state)||!eligibleForgeryTarget(state,item.spyLeverage?.npc);
-    const canSearch=!locked&&!job&&left>0&&evidence.length<3;
+    const canSearch=!locked&&!job&&left>0&&evidence.length<LEVERAGE_EVIDENCE_LIMIT;
     const maidChoices=leverageEvidenceMaids(state).sort((a,b)=>servantWisdomValue(b.sv,b.id)-servantWisdomValue(a.sv,a.id));
     const keyAttr=escAttr(key);
     const evidenceList=evidence.map(x=>`<div class="itemrow"><span>${esc(x.title)}</span></div>`).join('');
     const ask=maidChoices.map(({id,n,sv})=>`<button type="button" class="itemrow" data-key="${keyAttr}" data-maid="${escAttr(id)}" onclick="Game.gatherLeverageEvidence(this.dataset.key,this.dataset.maid)"><span>${esc(n.name||id)}</span><span class="cnt">慧心 ${servantWisdomValue(sv,id)} · ${leverageEvidenceChance(servantWisdomValue(sv,id))}%</span></button>`).join('');
-    const message=job?'已派'+job.name+'，下旬在「本旬新鲜事」听回话。':evidence.length>=3?'三条证据已齐。':left<=0?'三次查证机会已用完。':'';
-    return `<div class="sec"><div class="sec-cap">证据 ${evidence.length}/3</div>
+    const message=job?'已派'+job.name+'，下旬在「本旬新鲜事」听回话。':evidence.length>=LEVERAGE_EVIDENCE_LIMIT?'证据已齐。':left<=0?'本案查证机会已用完。':'';
+    return `<div class="sec"><div class="sec-cap">证据 ${evidence.length}/${LEVERAGE_EVIDENCE_LIMIT}</div>
       ${evidenceList||'<p class="sheet-note">还没有旁证。</p>'}
 
       ${message?`<p class="sheet-note">${esc(message)}</p>`:''}
@@ -1981,6 +2071,7 @@ const UI={
   showPalaceNews(entries,letters=[],night=null){
     const echoes=entries.filter(row=>row.kind?.startsWith('递话/'));
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
+    const warnings=entries.filter(row=>row.kind==='暗流/待应对');
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
     const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
     const introductions=entries.filter(row=>row.kind==='引荐/未见');
@@ -2000,7 +2091,7 @@ const UI={
     }).join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
-      section('暗流',list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
+      section('暗流',list(warnings)+list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
       +section('敬事房',night?dawnReportHtml(night,true):'')
       +section('你的言行有了回音',list(echoes))
       +section('宫中二三事',list(palace))
@@ -2073,6 +2164,9 @@ const UI={
     if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
+    if(state?.layoutReveal&&phase==='FOCUS_SELECT'&&!Game._layoutJob){
+      Game.revealLayoutResult(layoutReceipt(state,state.layoutReveal.id));return;
+    }
     const fromSupply=Game._xunSupply;
     Game._xunSupply=false;
     if(fromSupply){if(!flushQuestQueue()&&!Game._endXunOpening())Game.seekPromotion();}
@@ -3646,7 +3740,16 @@ const UI={
         result.story?'<details class="journal-more"><summary>当时经过</summary>'+esc(result.story)+'</details>':'','journal-prose');
     }
     for(const x of state.schemes||[]){
-      if(!x||!(x.who===id||x.insider===id||me&&(!x.who||!cast.includes(x.who))))continue;
+      if(x?.response){
+        const r=x.receipt,identified=x.response.identified;
+        if(r&&(me||identified&&x.who===id)){
+          const details=[r.claim,...(r.evidence||[]),...(r.aid||[]),r.story].filter(Boolean);
+          add(r.turn,r.summary+' '+r.effect,identified?[x.who,'@me']:['@me'],
+            '<details class="journal-more"><summary>当时经过</summary>'+details.map(esc).join('。')+'</details>','journal-prose');
+        }
+        continue;
+      }
+      if(!x||ordinaryScheme(x)&&!x.done||!(x.who===id||x.insider===id||me&&(!x.who||!cast.includes(x.who))))continue;
       const body=[x.methodName||x.aim,x.stage,x.note,x.fire,
         Number.isFinite(x.fireAt)&&'发难在'+serialTimeText(x.fireAt),x.insider&&'内应是'+x.insider].filter(Boolean).join(' · ');
       add(x.turn??byDate.get(x.since),body,[x.who,x.insider],x.clues?.length?'<details class="journal-more"><summary>可能留下的线索</summary>'+x.clues.map(esc).join('。')+'</details>':'');

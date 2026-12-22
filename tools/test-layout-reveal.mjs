@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 function fixture(){
   const els=new Map(),get=k=>{if(!els.has(k))els.set(k,{innerHTML:'',style:{},classList:{add(){},remove(){}}});return els.get(k)};
-  const cx=vm.createContext({navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
+  const cx=vm.createContext({navigator:{},AbortController,setTimeout(){},clearTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
   const run=s=>vm.runInContext(s,cx);
   for(const f of ['js/content.js','js/rules.js','js/storage.js','js/game.js'])vm.runInContext(readFileSync(f,'utf8'),cx,{filename:f});
   run(`state={turn:6,time:{year:1,month:4,xun:'上旬'},protagonist:{name:'闻人令仪',rankEpithet:'宁'},npcs:{王贵妃:{name:'王贵妃',known:true,spy:{active:true,since:4}}},schemes:[],plots:[],pending:[]};
@@ -56,14 +56,14 @@ test('等铺排时只开一次遮罩、不露胜负；模型返回后完整结�
  assert.equal(f.get('#layoutResultEffect').hidden,true);
  assert.equal(f.run("notes.includes('statusbar')"),false);
  const reply='她将手上的信缓缓折好，抬眼朝你望来，帐里只剩茶声。';
- f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,reply})) +')');
+ f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,target:local.name,reply})) +')');
  await done;
  assert.equal(f.get('#layoutResultTitle').textContent,local.title);
- assert.equal(f.get('#layoutResultStory').textContent,reply);
+ assert.equal(f.get('#layoutResultStory').textContent,reply+local.story);
  assert.equal(f.get('#layoutResultEffect').textContent,local.effect);
  assert.equal(f.get('#layoutResultStory').hidden,false);
  assert.equal(f.get('#layoutResultEffect').hidden,false);
- assert.equal(f.result().story,reply);
+ assert.equal(f.result().story,reply+local.story);
  assert.equal(f.openings().length,1);
  assert.equal(f.run("notes.filter(n=>n==='saved').length"),2);
 });
@@ -98,7 +98,7 @@ test('取消、切档、离开当旬焦点或弹窗卸载，晚回包不重开�
   if(kind==='new-phase')f.run("phase='EVENT_CHOICE'");
   if(kind==='disconnected')f.dialog.isConnected=false;
   const reply='一阵风从窗边吹来，这是一条不应当回写的篇章。';
-  f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,reply}))+')');
+  f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,target:local.name,reply}))+')');
   const receipt=await done;
   assert.equal(receipt.story,local.story);
   assert.equal(f.openings().length,1);

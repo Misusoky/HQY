@@ -60,7 +60,9 @@ const PanelGuides=(()=>{
     familyCompose:tip('textarea','怎么把信递到家里？','写好正文后选递信方式。按章递信要等到下旬，已有私递门路也能托人带信。想请家里捎银子，记得在「家中请托」里选「请家中捎银」，再点「递出」，等家里回话。'),
     布局:tip('.sheet-snav button.on','怎样抓住把柄？','想弄清谁在背后动了手脚，可以安插眼线探听消息。收到风声后去「情报」追查，拿到能让对方松口的证据，再到「把柄」里选你要她做什么。'),
     情报详情:tip(['@去查', '.sheet-note'],'传闻怎么查实？','看清这条消息是谁传的，点「去查」找知情人。进了对话可以点「填入问法」，再点「发送」追问。比如听说有人换了席签，就问她亲眼看见谁动过，只有传闻还不能当把柄。'),
-    把柄详情:tip('[data-leverage-goals]','这场想办成什么？','先选目的；请她办事或选「自定义」时，要写清具体的事。上方的「施压成算」会随目的和旁证变动。点「布局」后，得由你亲自亮证、谈条件；只把证据握在手里，不算出招。'),
+    把柄详情:tip('[data-leverage-goals]','这场想办成什么？','先选目的，看得手的效果和被反制的代价。请托或自定义时要写清具体的事。亲查或等宫人带回旁证，可提高施压成算。点「布局」立即结案，成败都消耗把柄。'),
+    intriguePlanDialog:skip('旧档构思窗口已有目的、示例与确认说明'),
+    layoutResultDialog:skip('完整结案回执只读，等候时可直接查看结果或打开设置'),
     伪造把柄:tip(['select', '@伪造', '.sec button'],'伪造有什么风险？','选好对象，挑一份慧心够用的样式，再点「伪造」。每旬只能做一件，扣掉所列精力后收进「把柄」。成色高也可能被识破，真正拿给对方看时才有败露的风险。'),
     才艺修习:tip(['@琴', '.skillcell'],'练才艺有什么用？','会一门才艺，平日能拿来交朋友，赴宴时也能献艺。比如点「琴」，已经入门就能选练法，写着「求艺」就先去找谱或拜师。骑射和烹饪要分别去马球场和小厨房练。'),
     才艺详情:skip('只列修为、功课与作品，练习入口已在状态和修习页说明'),
@@ -296,6 +298,7 @@ const PanelGuides=(()=>{
     },
     完整记录:{案情:tip('.court-record .tag','怎样往回查？','记录按知道消息的日期倒排。后来查实的传闻在原来的日期下订正，同时保留先前听到的话。')},
     宫务:{
+      待应对:tip('.layout-case .case-head','这一旬怎么应对？','先看失手的代价。在下面点一处查证，或拜访相识的人求助。歇下时会按最终成算结案。'),
       捎话:tip('#focusCost[data-counsel]','不登门也能劝她','写「给某人递话」，换成她的称谓，再写你想说的话。可以劝和、相助、激将或示警，也能请她替旁人说情。看清这行认出的人和意思，再点「安排下去」。'),
       补证:tip('#focusText[data-court-review]','怎样让旧案重审？','写清请谁、为哪件东西补证。下方出现「补证重审」再安排，过旬看裁断。原件已毁的案子不能这样办。'),
       验样:[
@@ -312,7 +315,7 @@ const PanelGuides=(()=>{
       ],
       介入:courtActionHelp,
       行事:[
-        tip(['.sheet-spane section:first-child button.itemrow','.focus-section-title'],'先看看谁在等你','「要紧事」里有待办时，先点一件快到期的看详情。没事等你办，也可以自己安排。'),
+        tip(['.sheet-spane section:first-child button.itemrow','.focus-section-title'],'先看看谁在等你','有「待应对」时，本旬内可查证，拜访或找当值宫人问话时可求助。歇下就结案，记录在「布局」的「暗流账」。其他待办在「要紧事」里。'),
         tip('#focusText','想办的事找不到按钮？','比如想多了解主位娘娘，可以在这里写“请侍女去打听主位娘娘喜欢什么点心”。写清找谁、要做什么就行。'),
         tip('@安排下去','写好了怎么交代？','看一眼输入框下方要花的精力，再点「安排下去」。有的事当场有结果，有的得等人回来答复。')
       ],
@@ -363,9 +366,10 @@ const PanelGuides=(()=>{
       movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
     种植:Object.fromEntries(['花卉','香药','果蔬'].map(k=>[k,shared('领种与播种共用分类筛选，沿用种植页说明')])),
     差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
-    布局:{败局:tip('@把柄','出手前先看代价','主动布局被识破，或遭人构陷未能脱身，都会扣宠爱和忌惮。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。'),
+    布局:{败局:tip('@把柄','出手前先看代价','被反制时，你失去同级忌惮，对方立威。成败都消耗把柄，对方对你的好感减 1。有人向你发难时，到「宫务」查看这一旬可能损失哪一项。'),
       眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
+      暗流账:tip(['.case-record summary','@暗流账'],'查一查这桩旧案','点开一条结案记录，核对指控、已得的证据、求助和实际后果。没查出是谁递的状子，账上仍记未明。'),
       把柄:tip(['.sheet-spane button.itemrow', '@把柄'],'有了证据怎么办？','点一条已有的把柄，决定想让对方答应什么。还没有把柄，可以先去「情报」追查线索，慧心够高也能试着伪造，不过有被识破的风险。'),已归档:historyOnly},
     把柄详情:{派宫人查证:tip(['.sheet-spane button', 'details[open] button', '@派宫人查证'],'让谁去查？','点一位可信的宫女或姑姑出面，等下旬在「本旬新鲜事」里看回报。每条把柄只有三次查证机会，自己去查和派人去查都算，先看看谁的成算高。')},
     物品详情:{御赐试梳:tip('.rank-gift button','御赐首饰怎么戴？','点「梳妆」直接试梳这件首饰的专属发式，妆容不变。点「确认换装」后，在换装的「发型」里可再选。首饰一直留在行囊里。')},
@@ -408,10 +412,11 @@ const PanelGuides=(()=>{
     fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
     chatview:{对证:hearingHelp,绘卷:chapterChat,
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
+      求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),
       问证:courtChatHelp,
       私访:courtChatHelp,
-      布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。对方当场识破你的布局，会同时扣宠爱和忌惮。只是没答应，未必算你败露。'),
-      发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里真有的证物或证人反驳。事情若已定案受罚，宠爱和忌惮会一起跌。'),
+      布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。被反制时会失去同级忌惮，没定论时仍保留把柄。'),
+      发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里的证物或证人反驳。寻常发难可在宫务查证，歇下时再定胜负。'),
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
@@ -580,7 +585,7 @@ const PanelGuides=(()=>{
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
-      case '宫务':return [sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
+      case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [sub==='把柄'&&'败局'];
@@ -589,7 +594,7 @@ const PanelGuides=(()=>{
         const speak=one('#chatDraft[data-counsel]')&&'言行';
         if(sub||sceneCtx.banquet||sceneCtx.investigation)return [speak];
         if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难',speak];
-        return [courtVisitCase()?.kind==='free'?'问证':courtVisitCase()&&'私访',speak];
+        return [one('#caseAsk')&&'求助',courtVisitCase()?.kind==='free'?'问证':courtVisitCase()&&'私访',speak];
       }
       case '宫谱':return [sub==='后宫'&&one('.court-departed')&&'故人'];
       case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .court-thread')&&'同一桩事',one('[data-section="activity"][open] .npc-correction')&&'订正'];

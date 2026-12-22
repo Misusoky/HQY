@@ -163,8 +163,8 @@ function queueActionAutosave(){
     else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
-function saveActionProgress(atStart=false){
-  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT')))return false;
+function saveActionProgress(atStart=false,confirmedAid=false){
+  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT'&&!(confirmedAid&&phase==='EVENT_CHOICE'))))return false;
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
   const checkpoint=!atStart&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
   try{
@@ -492,6 +492,50 @@ function normalizeCourtBook(s,book){
   if(d&&(d.turn!==s.turn||book.resolved===s.turn||!Array.isArray(d.cast)||!Array.isArray(d.pairs)||
     !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;
 }
+function normalizeLayoutBook(s){
+  const seen=new Set();
+  const textRows=rows=>Array.isArray(rows)?rows.filter(t=>typeof t==='string'&&t.trim()):[];
+  for(const result of layoutResultRows(s)){
+    result.evidence=textRows(result.evidence);
+    seen.add(result.id);
+  }
+  let active=false;
+  // 合并过的旧备份中可能同时有同一案的待办副本和回执，优先保留回执。
+  const closedIds=new Set(s.schemes.filter(sc=>sc?.response&&sc.receipt?.id===sc.id).map(sc=>sc.id));
+  s.schemes=s.schemes.filter(sc=>{
+    if(!sc||typeof sc!=='object')return false;
+    if(!ordinaryScheme(sc)||!sc.response)return true;
+    const r=sc.response;
+    if(!Object.hasOwn(RESPONSE_CASES,r.kind)||!sc.id||seen.has(sc.id))return false;
+    if(closedIds.has(sc.id)&&sc.receipt?.id!==sc.id)return false;
+    seen.add(sc.id);
+    sc.severity=layoutLevel(sc.severity);
+    if(!Number.isInteger(sc.firedTurn))sc.firedTurn=s.turn;
+    r.evidence=leverageEvidenceRows(r);
+    r.aid=Array.isArray(r.aid)?responseAidRows(sc,s):[];
+    r.checked=Array.isArray(r.checked)?[...new Set(r.checked.filter(i=>[0,1,2].includes(i)))]:[];
+    if(sc.receipt){
+      sc.done=true;sc.stage='已了';
+      sc.receipt.evidence=textRows(sc.receipt.evidence);
+      sc.receipt.aid=textRows(sc.receipt.aid);
+    }
+    else if(!sc.done){
+      if(active)return false;
+      // 旧档待办按原案由补目的，沿用当时锁定的人。已结回执永不按新表重算。
+      if(!Object.hasOwn(RESPONSE_PURPOSES,r.purpose))r.purpose=RESPONSE_CASES[r.kind].purpose;
+      sc.stage='发难';
+      active=true;
+    }
+    return true;
+  });
+  const reveal=s.layoutReveal;
+  if(reveal){
+    const receipt=layoutReceipt(s,reveal.id);
+    if(!receipt||receipt.turn!==s.turn||reveal.turn!==s.turn)delete s.layoutReveal;
+    else reveal.advance=s.schemes.some(sc=>sc.receipt===receipt);
+  }
+}
+
 function normalizeState(s){
   normalizeLayoutResults(s);
   normalizeTopGrant(s);
@@ -540,6 +584,8 @@ function normalizeState(s){
   }
   s.time=s.time||{era:'元朔',year:1,month:3,xun:'上旬'};
   if(!s.plotLedgerV1){migratePlotLedger(s);s.plotLedgerV1=true} // 一次性迁移须先于 pending 归一：此时剧情类条目还是字符串，模式才匹配得上；归一后再迁永远命中不了
+  if(!Array.isArray(s.schemes))s.schemes=[];
+  normalizeLayoutBook(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
@@ -682,7 +728,6 @@ function normalizeState(s){
     s.plotMeta.seenMain=vis.filter(p=>p.stage==='进行中').map(p=>p.id);
     s.plotMeta.ackedMain=vis.filter(p=>p.stage!=='进行中').map(p=>p.id);
   }
-  if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
   delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果

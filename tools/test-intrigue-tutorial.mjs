@@ -295,5 +295,11 @@ test('旬报说明只用当前这一则公开可办的行动，不替换成别�
 test('把柄详情的首次说明定位到目的和成算',()=>{
   const guides=readFileSync('js/panel-guides.js','utf8');
   assert.match(guides,/把柄详情:tip\('\[data-leverage-goals\]'/);
-  assert.match(guides,/施压成算.*旁证.*亲自亮证/);
+  assert.match(guides,/旁证.*施压成算.*立即结案/);
+  check(tabs.宫务,['待应对']);
+  check(tabs.chatview,['求助']);
+  check(tabs.布局,['暗流账']);
+  assert.match(ui,/id="caseAsk".*Game\.askCaseHelp/);
+  assert.match(ui,/Game\.checkLayoutEvidence/);
+  assert.match(ui,/tab\('暗流账'\)/);
 });

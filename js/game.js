@@ -53,6 +53,11 @@ function cancelInFlight(){
   for(const job of npcJournalJobs.values())job.ctrl.abort();
   npcJournalJobs.clear();
   if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
+  if(Game._askingCase){
+    Game._askingCase.controller.abort();Game._askingCase=null;
+    const options=document.getElementById?.('chatOpts');
+    if(options)options.inert=false;
+  }
   if(typeof modelControllers!=='undefined')for(const ctrl of modelControllers)ctrl.abort();
   if(abortCtrl&&!abortCtrl.signal?.aborted)abortCtrl.abort();
   abortCtrl=null;
@@ -565,7 +570,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(/^(?:turn|fastPace|paceTrail|dressLayers|wardrobeOrders|wardrobeOwned|courtyardPlanting)(?:\.|$)/.test(k))continue; // 回合数前端自管
     if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
     if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
-    if(/^(?:palaceOffice|feastOffice|schemes|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
+    if(/^(?:palaceOffice|feastOffice|schemes|schemeMeta|layoutReveal|layoutResults|spyLeverages|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
     if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
     if(k==='studio'||k.startsWith('studio.'))continue; // 墨妙斋已经本地结算，模型不能重写作品账
     if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
@@ -575,7 +580,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       const wasActive={}; // 只认「本来就是进行中、这一轮被模型改成已兑现」的条目：新立的、重复发来的都不算任务完成
       for(const p of (state.plots||[]))if(p&&p.id)wasActive[p.id]=p.stage==='进行中';
       const edits=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      state.plots=mergePlots(state.plots,edits.filter(p=>!(state.schemes||[]).some(sc=>sc.supply&&sc.id===p?.id)),xunSerial(state.time));
+      state.plots=mergePlots(state.plots,edits.filter(p=>!(state.schemes||[]).some(sc=>sc.id&&(sc.id===p?.id||sc.id===p?.schemeId))),xunSerial(state.time));
       try{checkPlotNotices()}catch(e){console.warn('[任务] 发布提示失败',e)} // 新立的任务：弹窗说明办成条件（排队，空闲才弹）
       const doneNow=[];
       for(const p of (state.plots||[]))if(p&&p.id&&wasActive[p.id]&&p.stage==='已兑现')doneNow.push({id:p.id,title:p.title||p.id});
@@ -601,7 +606,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       continue}
     if(k==='schemeExpose'){ // 玩家查实了暗流征兆：降难度、把图谋推到明处
       const raw=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||sc.stage==='已了')continue;
+      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||ordinaryScheme(sc)||sc.stage==='已了')continue;
         if(!sc.exposed){sc.exposed=true;sc.fireAt=Math.max(sc.fireAt,(sc.fireAt||0)+1);sc.note='布置已被看破一部分';}
         const pl=(state.plots||[]).find(p=>p.id===sc.id);if(pl){pl.title=sc.who+'的图谋';pl.note='已察觉：'+(sc.clues[0]||'有些不对');}
         majors.push('暗流败露');
@@ -609,7 +614,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       continue}
     if(k==='schemeDefuse'){ // 抢在发难前按住：直接结一条化解
       const raw=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||sc.stage==='已了')continue;
+      for(const x of raw){if(!x||!x.id)continue;const sc=(state.schemes||[]).find(y=>y&&y.id===String(x.id));if(!sc||sc.supply||ordinaryScheme(sc)||sc.stage==='已了')continue;
         majors.push(...applySchemeOutcome(sc,'defuse'));
       }
       continue}
@@ -1904,6 +1909,7 @@ const Game={
     UI.syncGlobalBar();
 
     if(typeof ButterflyChronicle!=='undefined'&&ButterflyChronicle.showEnding())return;
+    if(state.layoutReveal){this.revealLayoutResult(layoutReceipt(state,state.layoutReveal.id));return}
     if(this.showHeqinFinale())return;
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn?.kind==='me'){
@@ -1996,7 +2002,7 @@ const Game={
     return gain;
   },
   setGongPane(p){if(!['行事','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
-  setIntriguePane(p){if(!['眼线','情报','把柄'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
+  setIntriguePane(p){if(!['眼线','情报','把柄','暗流账'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
   hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const terms=npcSpyTerms(id);
@@ -3064,7 +3070,7 @@ const Game={
     {const sv=servantOf(name);if(sv)sv.lastTouch=state.turn;}
     const home=this.homeLocation()||'本宫住处'; // 旧档实在认不出住处时，宁可写得笼统，也不沿用园中地点
     state.location=home;
-    this.openScene({eventSource:name,narrative:'',scene:{state:'ongoing',who:name,line:greet,when:fmtTime(),where:home}},{localOpening:true});
+    this.openScene({eventSource:name,narrative:'',scene:{state:'ongoing',who:name,line:greet,when:fmtTime(),where:home}},{localOpening:true,visitId:name});
     if(sceneCtx){
       sceneCtx.local=true;sceneCtx.standalone=true;sceneCtx.maid=true; // 本地开场：一言未发即结束不结算；问话想聊多久聊多久，只有玩家点「结束对话」才收场
       sceneCtx.logged=true;
@@ -3218,8 +3224,174 @@ const Game={
     else phase='DREAM_END';
     return true;
   },
-  nextTurn(){if(this.showCourtEnding())return;settleAtXun(()=>UI.withSceneMotion('ink',()=>this.advanceXun()))},
-  advanceXun(){ // 休息，进入下一旬：旬数+1，按气血恢复精力，日历按当前流速推进
+  checkLayoutEvidence(id,index){
+    if(phase!=='FOCUS_SELECT'||state.layoutReveal||disguiseActive(state))return;
+    const item=pendingResponse();
+    if(!item||item.id!==id||!collectLayoutEvidence(state,item,index))return;
+    logXunAction('查证·'+RESPONSE_CASES[item.response.kind].title);
+    syncActionState(false);saveActionProgress();UI.updateStatusbar();
+    UI.renderSheet('宫务',null,true);
+  },
+  responseVisitor(){
+    const ctx=sceneCtx,sc=pendingResponse();
+    if(!ctx||!sc||sc.firedTurn!==state.turn||!responseDamage(state,sc)||ctx.scheme||ctx.intrigue||ctx.banquet||ctx.investigation||
+      ctx.supplyHearing||ctx.chamber||disguiseActive(state))return '';
+    const id=factionNpcKey(state,ctx.visitId);
+    return id&&sameSchemeActor(state,id,ctx.who)&&!npcStoryExit(state,id)?id:'';
+  },
+  async askCaseHelp(id){
+    if(phase!=='EVENT_CHOICE'||this._askingCase)return;
+    const who=this.responseVisitor(),sc=pendingResponse(),ctx=sceneCtx,owner=state,epoch=runEpoch;
+    if(!who||sc?.id!==id)return;
+    const a=askResponseAid(owner,sc,who);
+    if(!a)return;
+    const d=RESPONSE_CASES[sc.response.kind],odds=responseOdds(sc);
+    const line='为「'+d.title+'」一事向你求助。';
+    logXunAction('求助·'+a.name);
+    syncActionState(false);
+    const saved=saveActionProgress(false,true);
+    const job=this._askingCase={controller:new AbortController()};
+    const button=$('#caseAsk'),options=$('#chatOpts'),draft=$('#chatInput')?.value;
+    if($('#caseAskOdds'))$('#caseAskOdds').textContent=d.title+' · 成算 '+odds.counter+'%';
+    if(button){button.disabled=true;button.textContent='听回话…'}
+    if(options)options.inert=true;
+    let gesture='';
+    try{
+      if(saved&&routedModelReady('story')){
+        gesture=await requestLayoutStory(owner,{status:a.points?'help':'decline',target:a.name,
+          summary:line+'对方已经决定'+a.role+'。'},job.controller.signal);
+      }
+    }catch{/* 未拿到合规的表态时，完整的本地答复已就绪。 */}
+    finally{
+      job.controller.abort();
+      if(this._askingCase===job){
+        this._askingCase=null;
+        if(options)options.inert=false;
+      }
+    }
+    if(state!==owner||runEpoch!==epoch||sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sc!==pendingResponse())return;
+    this.bubble('me','',line);
+    ctx.lines.push({who:'me',text:line,layoutHelp:sc.id});
+    if(gesture)this.bubble('narr','',gesture);
+    this.bubble('npc',a.name,a.speech);
+    ctx.lines.push({who:'npc',name:a.name,text:a.speech,layoutHelp:sc.id});
+    this.bubble('sys','',a.role+' · 应对成算 '+odds.counter+'%'+(a.delta?'（+'+a.delta+' 个百分点）':a.points?'（成算已到上限）':'（未变）'));
+    this.renderSceneOpts(ctx.lastOptions);
+    if(draft&&$('#chatInput'))$('#chatInput').value=draft;
+  },
+  settleLeverageNow(key,selection){
+    if(phase!=='FOCUS_SELECT'||state.layoutReveal)return;
+    const item=spyLeverageByKey(key),npc=item?.spyLeverage?.npc;
+    if(!npc||!npcLifeEligible(npc)){toast('此人已不便见面。');return}
+    if(courtDetained(state)||disguiseActive(state)){toast('眼下不便布局。');return}
+    const snapshot=statSnapshot(),result=resolveLeverageLayout(state,item,selection);
+    if(!result){toast(selection?.id==='bond'?'请选择在册的盟友。':'请选目的，自拟或请托至少写四个字。');return}
+    this._lastFocus='布局·'+result.name;
+    logXunAction(this._lastFocus);
+    UI._leverageDraft=null;
+    UI.closeSheet();
+    return this.saveLayoutResult(result,false,snapshot);
+  },
+  saveLayoutResult(result,advance,snapshot){
+    // 先同时写入原旬数值、完整兜底文案与未读回执。刷新只重显，不再判胜负。
+    state.layoutReveal={id:result.id,turn:state.turn,advance};
+    phase='FOCUS_SELECT';
+    syncActionState(false);
+    const saved=saveActionProgress();
+    return this.revealLayoutResult(result,saved,saved,snapshot);
+  },
+  openLayoutWaitSettings(){
+    if(!this._layoutJob||this._layoutJob.ready)return;
+    this.cancelLayoutResultReveal();
+    this.openSettings('返回主界面');
+  },
+  cancelLayoutResultReveal(){
+    const job=this._layoutJob;
+    if(!job)return;
+    this._layoutJob=null;
+    job.controller.abort();
+    job.dialog.removeEventListener?.('close',job.closed);
+    if(job.dialog.open&&job.dialog.isConnected)job.dialog.close();
+  },
+  async revealLayoutResult(result,generate=false,saved=true,snapshot=null){
+    if(this._layoutJob||!result)return;
+    const owner=state,epoch=runEpoch,mark=owner.layoutReveal;
+    const dialog=$('#layoutResultDialog'),title=$('#layoutResultTitle'),effect=$('#layoutResultEffect'),
+      story=$('#layoutResultStory'),status=$('#layoutResultStatus'),summary=$('#layoutResultSummary'),
+      button=$('#layoutResultDone'),settings=$('#layoutWaitSettings');
+    if(!dialog?.isConnected||!mark||mark.id!==result.id)return result;
+    const job=this._layoutJob={dialog,controller:new AbortController(),ready:false};
+    const live=()=>state===owner&&runEpoch===epoch&&this._layoutJob===job&&owner.layoutReveal===mark&&
+      phase==='FOCUS_SELECT'&&dialog.isConnected&&!dialog.classList?.contains?.('popup-leaving');
+    job.closed=()=>{
+      if(dialog.open||job!==this._layoutJob)return;
+      this.cancelLayoutResultReveal();
+    };
+    dialog.addEventListener?.('close',job.closed,{once:true});
+    let waiting=false;
+    try{
+      if(generate&&result.status!=='withdrawn'&&routedModelReady('story')){
+        waiting=true;
+        title.textContent='正在铺排';
+        for(const node of [story,effect,summary]){node.hidden=true;node.textContent=''}
+        status.textContent='正在铺排这一段经过……';
+        button.textContent='直接看结果';settings.hidden=false;
+        if(!dialog.open)UI.openNativePopup(dialog);
+        const text=await requestLayoutStory(owner,{status:result.status,target:mark.advance?'主控':result.name,
+          summary:result.summary,effect:result.effect,evidence:result.evidence},job.controller.signal);
+        if(live()&&dialog.open&&!job.skip){
+          result.story=text+result.story;
+          saved=saveActionProgress();
+        }
+      }
+    }catch{/* 本地判词、后果和完整经过已随回执落档。 */}
+    finally{job.controller.abort()}
+    if(!live()||waiting&&!dialog.open){
+      if(job===this._layoutJob)this.cancelLayoutResultReveal();
+      return result;
+    }
+    job.ready=true;
+    title.textContent=result.title;
+    summary.textContent=result.summary;
+    story.textContent=result.story;
+    effect.textContent=result.effect;
+    for(const node of [story,effect,summary])node.hidden=false;
+    const goal=LAYOUT_GOALS[result.purpose];
+    status.textContent=(goal?'所图 · '+goal+'　':'')+(mark.advance?'应对':'布局')+'成算 '+Number(result.chance)+'% · 已记入暗流账'+
+      (saved?'':' · 自动存档未完成');
+    button.textContent=mark.advance?'进入下一旬':'知道了';
+    settings.hidden=true;
+    UI.updateStatusbar();
+    if(!dialog.open)UI.openNativePopup(dialog);
+    if(snapshot)UI.flashDeltas?.(statDeltaList(snapshot));
+    return result;
+  },
+  finishLayoutResult(){
+    const job=this._layoutJob,mark=state?.layoutReveal;
+    if(!job||!mark)return;
+    if(!job.ready){
+      job.skip=true;job.controller.abort();
+      return;
+    }
+    this._layoutJob=null;
+    job.dialog.removeEventListener?.('close',job.closed);
+    delete state.layoutReveal;
+    const dialog=$('#layoutResultDialog');
+    if(dialog?.open)dialog.close();
+    if(mark.advance&&mark.turn===state.turn)this.nextTurn();
+    else{saveActionProgress();this._endXunOpening()}
+  },
+  nextTurn(){
+    if(!state||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
+    return settleAtXun(()=>UI.withSceneMotion('ink',()=>this.advanceXun()));
+  },
+  advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
+    if(state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
+    const sc=pendingResponse();
+    if(sc){
+      const snapshot=statSnapshot(),result=resolveResponse(sc);
+      if(result)return this.saveLayoutResult(result,true,snapshot);
+    }
     this.leavePlace();
     if(this.showCourtEnding())return;
     const journal=confirmNpcJournal();
@@ -3285,6 +3457,8 @@ const Game={
       if(journal.ready)finishNpcJournal();
     }
     for(const news of tickLeverageEvidence(state))npcLifeIssue('本宫','约定/查证/'+news.id,news.text);
+    this.tickOpeningSchemes(); // 人选、案号和预警都随旬首一起保存
+    if(this.showCourtEnding())return;
     tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。
     syncActionState();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
@@ -3692,16 +3866,19 @@ const Game={
     body.scrollTop=shown.scrollTop||0;
     body.querySelectorAll?.('button[onclick^="Game.openPalaceNewsLetter"]')[index]?.focus({preventScroll:true});
   },
+  tickOpeningSchemes(){
+    const schemeNotes=schemeTick();
+    for(const n of schemeNotes){
+      UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc((SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target))}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
+    }
+  },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!state||phase!=='FOCUS_SELECT')return;
     if(Game._questOpen){Game._pendingXunPop=true;return;} // 主线弹窗未关：旬首处置等它关完再走
     if(state.npcLife?.turn!==state.turn){npcLifePrepare();syncActionState()}
     if(state.openingWoo&&!state.openingWoo.done&&xunSerial(state.time)>Number(state.openingWoo.until))delete state.openingWoo; // 头一个月过去，没人来便不再补
-    const schemeNotes=schemeTick(); // 暗流账：结上旬未应对的旧账、起新图谋（态度已在其中按真动作校正）
+    if(state.schemeMeta?.tickTurn!==state.turn){this.tickOpeningSchemes();syncActionState()}
     if(this.showCourtEnding())return;
-    for(const n of schemeNotes){
-      UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc((SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target))}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
-    }
     const supply=(state.schemes||[]).find(sc=>sc.supply&&!sc.done&&xunSerial(state.time)>=sc.fireAt&&!sc.supply.opened);
     if(supply){
       supply.supply.opened=true;
@@ -3898,7 +4075,7 @@ const Game={
     const journal=beginNpcJournal();
     const title=$('#restTitle');if(title)title.textContent='歇下一旬';
     const body=$('#restBody');
-    if(body)body.innerHTML=xunSummaryHtml()+(journal?
+    if(body)body.innerHTML=UI.responseHtml(true)+xunSummaryHtml()+(journal?
       '<div class="sheet-note journal-rest">六宫近况 · '+journal.draft.people.length+' 人合写一回'+(journal.ink?' · 过旬采用后计笔墨':' · 自配接口按请求计费')+'</div>':'');
     $('#dim').classList.add('on');
     $('#hotspots').classList.add('sleeping');
@@ -3933,11 +4110,6 @@ const Game={
     if(opts?.visitId&&courtInPeril(npcVisitKey(opts.visitId))){toast('病危谢客，眼下不能登门');return}
     if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
-    const schemeNotes=schemeTick(); // 暗流账：每旬只跑一次；旬首已跑过则此处为空
-    if(this.showCourtEnding())return;
-    for(const n of schemeNotes){
-      UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc(SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target)}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
-    }
     sceneWhoHint=(opts&&opts.whoHint)||null; // 每次行动重置：只有拜访类行动才带兜底说话人
     if(opts&&opts.whoHint)msg+=relOpeningNote(opts.whoHint);
     if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
@@ -3992,7 +4164,7 @@ const Game={
     const reqKind=noScene?'routine':'event';
     const taskEntries=dialogueTaskEntries(state,{who:opts?.whoHint||opts?.mode?.who,pendingWork:opts?._pendingWork},opts?.mode?.text);
     if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)msg+=dialogueTaskPrompt(taskEntries,noScene);
-    if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId});
+    if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId})+layoutWitnessBrief(state,opts.visitId);
     const shortAction=courtMove&&courtActionRequest(courtMove,planTask,opts,adj,taskEntries,spyPrompt);
     const settle=p=>settleAtXun(()=>{
       if(opts?.teaMonth){
@@ -4071,6 +4243,7 @@ const Game={
         p._wardrobeSocial=adj.fest?(look?.fits?{kind:'feast',fest:adj.fest.id,turn:state.turn}:null)
           :opts?.visitId?{kind:'visit',who:opts.visitId,turn:state.turn}:null;
       }
+      p._visitId=opts?.visitId||'';
       p._pendingWork=(opts&&opts._pendingWork)||null;
       if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
@@ -4873,6 +5046,7 @@ const Game={
     sceneCtx.courtVisit=p._courtVisit===true;
     sceneCtx.banquet=p._fest||null; // 本场是照常过的节宴：群聊场，不锁单一对话人（由结算时按本轮裁决打标）
     sceneCtx.wardrobeSocial=p._wardrobeSocial||null;
+    sceneCtx.visitId=local?.visitId||p._visitId||'';
     if(!local?.destiny&&!sceneCtx.banquet&&state&&state.npcMeets&&sceneCtx.who&&!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))){ // 会面账：亲疏档位据此封顶（宴席上人来人往，不算单独会面）
       state.npcMeets[sceneCtx.who]=(Number(state.npcMeets[sceneCtx.who])||0)+1;
     }
@@ -5128,7 +5302,7 @@ const Game={
     const showDraft=sceneCtx?.courtVisit&&!sceneCtx.wantWho&&openCourtLead()||npcJournalEnabled()&&sceneCtx;
     const courtDraft=showDraft?'<div id="courtReplyPreview" role="status" hidden></div>':'';
     const chapterHint=guide?'<div class="chat-warn">'+esc(guide.complete?'这场戏已演到结果，但当前还不满足过章条件。可以先离开，稍后续上。':guide.cue)+'</div>':'';
-    box.innerHTML=chapterHint+warn+intelPrompt+forgedPrompt+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
+    box.innerHTML=chapterHint+warn+intelPrompt+forgedPrompt+(UI.caseHelpHtml?.(this.responseVisitor())||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
       `<div class="chat-act" id="chatDraft"${npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
     if(guide)$('#chatEnd').textContent='暂离本章';
@@ -5364,6 +5538,7 @@ const Game={
     hint.hidden=!label;
   },
   sceneCustom(){
+    if(this._askingCase)return;
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     const inp=$('#chatInput');
     if(sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
@@ -6511,7 +6686,8 @@ const Game={
     button.textContent=sceneCtx?.destiny?(DestinyScenes.guide(state,sceneCtx.destiny,sceneCtx.lines).ready?'收束本章':'暂离本章'):'结束对话';
     return true;
   },
-  sceneEnd({walkthrough=false}={}){ // 玩家主动结束或已明确走入下一处：对方应声简短收尾，统一结算（不耗精力）；本地开场且一言未发则不调 API、不结算
+  sceneEnd({walkthrough=false}={}){
+    if(this._askingCase)return;
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     sceneCtx.miaoyan?.controller?.abort();
     if(sceneCtx.investigation)return this.finishCourtIntel();
@@ -6532,7 +6708,12 @@ const Game={
     const byeAct=sceneCtx.banquet?'（宴罢，起身告退）':'（结束对话）';
     if(walkthrough)sceneCtx.endingAtThreshold=true;
     else{this.bubble('me','',byeAct);this.recordLine('me',byeAct)}
-    const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct);
+    const said=sceneCtx.lines.some(l=>l.who==='me'&&l.text!==byeAct&&!l.layoutHelp);
+    if(!said&&sceneCtx.lines.some(l=>l.layoutHelp)){
+      // 只求助就离开时，表态已经落档，不再让对话收尾请求重判一遍。
+      this.sceneDone();
+      return;
+    }
     if(sceneCtx.intrigue&&!said){
       phase='RESOLVING';
       this.bubble('sys','','尚未出招，把柄仍在「布局 · 把柄」。');
@@ -6568,7 +6749,8 @@ const Game={
     const schemeAsk=isIntrigue?[
       '【布局／暗流统一收场】看整场，不掷骰，点「结束对话」本身不是行动。旁观、离场、封匣退走、放话或约改日谈都不构成胜负。不替玩家补动作。',
       intrigueVerdictPrompt(sceneCtx.intrigue),
-      '非 pending 时在顶层写 schemeEvidence，逐字摘录一段足以支持结果的现场 NPC 台词或旁白（6–160 字）。必须引收场前已经演过的实据，可补 schemeContext 引用上一句的对象，让「我收回」承接已经说清的指控；不能临时补证、替人让步。真正没结论就用 pending，保留旧事。lose 须明确引出主控本人被识破或受损的原话。另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。宠爱、忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。',
+      '非 pending 时在顶层写 schemeEvidence，逐字摘录一段足以支持结果的现场 NPC 台词或旁白（6–160 字）。必须引收场前已经演过的实据，可补 schemeContext 引用上一句的对象，让「我收回」承接已经说清的指控；不能临时补证、替人让步。真正没结论就用 pending，保留旧事。lose 须明确引出主控本人被识破或受损的原话。'+
+        (sceneCtx.intrigue?'主控布局的目的、数值和处分由游戏按原目标处理。不另判失势，不写数值变动。':'另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。'),
       '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({type:r.who,who:r.name,rumor:r.rumor||undefined,text:r.text})))
     ].join('\n'):'';
     const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
@@ -7068,118 +7250,14 @@ const Game={
     if(phase!=='FOCUS_SELECT'||disguiseActive(state))return;
     const item=spyLeverageByKey(key);
     if(!item)return;
+    const before=layoutOdds(item);
     const result=collectLeverageEvidence(state,item,maid);
     if(!result){toast('眼下不能再查：请查看剩余机会、精力和派遣状态');return}
     logXunAction(maid?'派人查证':'亲往查证');
     syncActionState();persistCurrent();UI.updateStatusbar();
     UI.renderSheet('把柄详情',key,true);
-    toast(item.evidenceReport);
-  },
-  openLayoutWaitSettings(){
-    if(!this._layoutResultReveal||this._layoutResultReveal.revealed)return;
-    this.cancelLayoutResultReveal(); // 结果已存，不再等剧情润色。
-    UI.updateStatusbar();
-    this.openSettings('返回主界面');
-  },
-  cancelLayoutResultReveal(){
-    const job=this._layoutResultReveal;
-    if(!job)return;
-    this._layoutResultReveal=null;
-    job.controller?.abort();
-    job.dialog.removeEventListener?.('close',job.closed);
-    if(job.dialog.open&&job.dialog.isConnected)UI.closeNativePopup(job.dialog);
-  },
-  async settleLeverageNow(key,selection){
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return null}
-    const owner=state,epoch=runEpoch,item=spyLeverageByKey(key),lever=item?.spyLeverage;
-    if(!lever||!npcLifeEligible(lever.npc,state.npcs?.[lever.npc])){toast('此人已不便见面，这条把柄不能再用。');return null}
-    const spec=leverageGoalSpec(item,selection);
-    if(!spec||!LEVERAGE_NEW_GOALS.has(spec.id)){toast('先选目的；自拟或请人办事时，写清想办成什么。');return null}
-    if(courtDetained(state)||disguiseActive(state)){toast('眼下不便当面布局。');return null}
-    const material={把柄:lever.fact,是伪件:!!lever.forgery,证据:leverageEvidenceRows(item).map(({title})=>title)};
-    const result=resolveLeverageLayout(owner,item,spec);
-    if(!result)return null;
-    result.story=result.status==='success'
-      ?(result.effect==='剧情已有进展'?result.summary:result.name+'听完你手里的材料，终于在这件事上让了一步。')
-      :result.status==='exposed'?result.name+'把伪件推回案边，指着其中的破绽。话没再谈下去。':
-        result.name+'听罢合上手中的纸。你要她办的事，她没有应下。';
-    this._lastFocus='布局·'+result.name;
-    chronicleAdd(result.title+' · '+result.summary+' '+result.effect);
-    logXunAction('布局·'+result.name);
-    UI._leverageDraft=null;
-    syncActionState(false);
-    const saved=saveActionProgress();
-    UI.closeSheet();
-    if(state!==owner||runEpoch!==epoch||phase!=='FOCUS_SELECT')return result;
-    const dialog=$('#layoutResultDialog'),title=$('#layoutResultTitle'),effect=$('#layoutResultEffect'),
-      storyNode=$('#layoutResultStory'),status=$('#layoutResultStatus');
-    if(!dialog?.isConnected||!title||!effect||!storyNode||!status){
-      UI.updateStatusbar();
-      return result;
-    }
-    // One owned dialog opens per layout. A late reply cannot open or populate a
-    // dismissed modal, a different save, or a newly started layout.
-    const previous=this._layoutResultReveal;
-    if(previous){
-      previous.controller?.abort();
-      previous.dialog.removeEventListener?.('close',previous.closed);
-    }
-    const job={dialog,controller:null,closed:null,revealed:false};
-    this._layoutResultReveal=job;
-    const belongs=()=>state===owner&&runEpoch===epoch&&layoutResultRows(owner).includes(result);
-    const current=()=>this._layoutResultReveal===job;
-    const canReveal=()=>current()&&belongs()&&phase==='FOCUS_SELECT'&&dialog.isConnected&&dialog.open&&
-      !dialog.classList?.contains?.('popup-leaving');
-    job.closed=()=>{
-      if(!current()||dialog.open)return;
-      this._layoutResultReveal=null;
-      job.controller?.abort();
-      if(!job.revealed&&belongs()&&phase==='FOCUS_SELECT')UI.updateStatusbar();
-    };
-    dialog.addEventListener?.('close',job.closed,{once:true});
-    const reveal=()=>{
-      if(job.revealed)return;
-      job.revealed=true;
-      title.textContent=result.title;
-      storyNode.textContent=result.story;
-      effect.textContent=result.effect;
-      storyNode.hidden=false;
-      effect.hidden=false;
-      const escape=$('#layoutWaitSettings');if(escape)escape.hidden=true;
-      status.textContent=saved?'已记入暗流账。':'已记入暗流账；自动存档未完成。';
-      UI.updateStatusbar();
-    };
-    let modelReady=false;
-    if(saved)try{modelReady=routedModelReady('story')}catch{/* The saved fallback is complete. */}
-    if(!modelReady){
-      reveal();
-      if(!dialog.open)UI.openNativePopup(dialog);
-      return result;
-    }
-    title.textContent='正在铺排';
-    storyNode.hidden=true;storyNode.textContent='';
-    effect.hidden=true;effect.textContent='';
-    status.textContent='正在铺排这一段经过……';
-    const escape=$('#layoutWaitSettings');if(escape)escape.hidden=false;
-    if(!dialog.open)UI.openNativePopup(dialog);
-    job.controller=typeof AbortController==='function'?new AbortController():null;
-    const system='你给虚构宫廷游戏写一段已结算的短剧情。前端已决定成败和数值。请用 60 至 180 字写当场动作与一两句台词，照着已决定的状态和目的，不替主控许诺。失败只写未办成，败露才写识破伪件；伪造材料是当场使用的道具，不是被证实的真相。人物以名册身份称呼。写发生过的动作，不新增处罚、封赏、死亡、未经确认的差事或改变数值。只返回 JSON：{"status":"照抄传入的结果代码","reply":"短剧情"}。';
-    const request=JSON.stringify({结果代码:result.status,人物:result.name,目的:result.goal,固定结果:result.summary,数值:result.effect,材料:material});
-    try{
-      const raw=await callModel(request,{modelLane:'story',expect:'layoutResult',layoutStatus:result.status,noRetry:true,noStream:true,background:true,timeoutMs:20000,maxTokens:650,
-        signal:job.controller?.signal,messages:[{role:'system',content:system},{role:'user',content:request}]});
-      const story=parseLayoutStory(raw,result.status);
-      if(canReveal()){
-        result.story=story;
-        saveActionProgress();
-      }
-    }catch{/* The already saved local result supplies the complete fallback. */}
-    finally{
-      job.controller=null;
-      if(canReveal())reveal();
-      else if(current()&&(!belongs()||phase!=='FOCUS_SELECT'||!dialog.isConnected))this.cancelLayoutResultReveal();
-    }
-    return result;
+    const delta=layoutOdds(item)-before;
+    toast(item.evidenceReport+(result.found?(delta?' 成算 +'+delta+' 个百分点':' 成算已达上限'):''));
   },
   openIntriguePlan(key,selection){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -7303,23 +7381,34 @@ const Game={
       ?(verifiedCourtRuling(mark,after)?'win':schemeSettlementResult(p,after,mark)==='draw'?'draw':'pending')
       :mark.courtRuling?(verifiedCourtRuling(mark,played)?'win':'pending'):customGoal?chosen():legacy;
     const label=exposed?'伪造败露':r==='win'?'布局得手':r==='lose'?'布局被反击':r==='draw'||r==='defuse'?'布局被挡下':'布局未了';
-    const text=String((r==='pending'?p.narrative:p.schemeEvidence)||'').trim().slice(0,100);
+    const quote=String(p.schemeEvidence||'').trim();
+    const witnessed=quote&&played.some(row=>!row.rumor&&['npc','narr'].includes(row.who)&&String(row.text||'').includes(quote));
+    const text=String((r==='pending'?p.narrative:witnessed?quote:'')||'').trim().slice(0,100);
+    const name=dispName(mark.npc),effects=[];
     if(r==='pending'){
       item.note=text?'这场没定论。'+text:'这场未定论；把柄保留，下次可以重定目的。';
       item.touch=state.turn||0;
     }else{
-      state.spyLeverages=spyLeverageRows().filter(row=>row!==item);
-      chronicleAdd(label+' · '+dispName(mark.npc)+'：'+mark.goal+(text?'。'+text:''));
+      // 旧档的当面交锋只认已经演出的实证和御前裁断，未定胜负不消耗。
+      const id='布局-'+item.id,goal=dialogueLayoutGoal(mark),level=layoutLevel(mark.level||item.spyLeverage.level);
+      if(layoutReceipt(state,id))return;
+      withDeltas(()=>{
+        effects.push(...settleLayoutEffects(state,{attacker:'player',level,won:r==='win',target:mark.npc,goal}));
+        if(r==='win'&&['office','exile'].includes(goal.purpose)){
+          const ruling=applyCourtDisposition(mark);
+          if(ruling)effects.push(ruling);
+        }
+      });
+      const summary=name+' · '+mark.goal+'，'+label+'。';
+      recordLeverageResult(state,item,{id,target:mark.npc,judge:mark.judge||'',name,title:label,
+        level,turn:state.turn||0,goal:mark.goal,purpose:goal.purpose,dialogue:true,
+        status:exposed?'exposed':r==='win'?'success':'failure',evidence:leverageEvidenceRows(item).map(e=>e.title),
+        effect:effects.join(' · '),summary,story:text});
+      chronicleAdd(label+' · '+name+'：'+mark.goal+(text?'。'+text:''));
     }
-    const loss=r==='lose'?courtDefeat(label+'，在'+dispName(mark.npc)+'一案中失了信',mark.level>=2?12:8,
-      exposed&&mark.level===2?12:exposed||intriguePublicLoss(p,played,{attacker:'player',defender:mark.npc})==='attacker'?8:4):
-      customGoal&&r==='win'?applyLeverageGoalWin(mark):
-      mark.level&&r==='win'&&((mark.formal??true)||mark.level===1&&mark.goal===COURT_LEVERAGE_GOALS[1])?applyVerifiedCourtImpact(mark):
-      r==='win'&&mark.evidenceCount&&!mark.level
-        ?settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r,8+2*mark.evidenceCount)
-        :settleIntrigueImpact(p,sceneCtx.lines,{attacker:'player',defender:mark.npc},r);
-    this.bubble('sys','',label+(loss?'｜'+loss:''));
-    logXunAction('布局·'+dispName(mark.npc)+' · '+label);
+    this.bubble('sys','',label);
+    if(effects.length)this.bubble('sys','',effects.join(' · '));
+    logXunAction('布局·'+name+' · '+label);
     UI.updateStatusbar();syncActionState();
   },
   dropSpyLeverage(key){

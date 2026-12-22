@@ -320,19 +320,26 @@ test('没有活证人时不得借她的口定罪，案中人退场或有孕也�
   assert.equal(other('state.npcs.王贵妃.favor'),55);
 });
 
-test('防守失利的一旬只扣一次，快进与帝王本名不把负值归零，收场改口不能抢先定罪',()=>{
+test('旧档过期的发难先给整旬，快进与帝王本名仍只按预告追银一次，收场改口不能定罪',()=>{
   const r=game();
   r(`state.world.emperor={name:'萧承安'};delete state.relationships.皇帝;
-    state.relationships.萧承安={type:'宠爱',value:0};state.fastPace=true;
+    state.relationships.萧承安={type:'宠爱',value:-5};state.fastPace=true;state.protagonist.silver=40;
     state.schemes.push({id:'miss',who:'王贵妃',methodName:'冒领',stage:'发难',target:'财物',severity:1,firedTurn:0});
     state.turn=1;schemeTick();schemeTick()`);
+  assert.equal(r('pendingResponse().id'),'miss');
+  assert.equal(r('pendingResponse().firedTurn'),1);
+  assert.equal(r('state.protagonist.silver'),40);
+  assert.equal(r('state.npcLife.news.filter(x=>x.kind==="暗流/待应对").length'),1);
+  r('const incoming=pendingResponse();layoutRoll=()=>({won:true,roll:0});resolveResponse(incoming);resolveResponse(incoming)');
+  assert.equal(r('state.protagonist.silver'),36);
   assert.equal(r('mlFavor(state)'),-5);
-  assert.equal(r('state.protagonist.attributes.忌惮'),18);
-  assert.equal(r('state.npcLife.downfall.log.length'),1);
-  assert.equal(r('state.npcLife.news.filter(x=>x.kind.startsWith("暗流/败局/")).length'),1);
+  assert.equal(r('state.protagonist.attributes.忌惮'),20);
+  assert.equal(r('state.npcs.王贵妃.fear'),84);
   r('state=normalizeState(JSON.parse(JSON.stringify(state)))');
   assert.equal(r('mlFavor(state)'),-5);
-  assert.equal(r('state.npcLife.news.filter(x=>x.kind.startsWith("暗流/败局/")).length'),1);
+  assert.equal(r('state.protagonist.silver'),36);
+  assert.equal(r('layoutReceipt(state,"miss").effect'),'发难者忌惮 +2 · 银两 −4');
+  assert.equal(r('pendingResponse()'),undefined);
   assert.equal(r('schemeSettlementResult({schemeOutcome:"lose",schemeEvidence:"管事当场揭穿你在布局",narrative:"管事当场揭穿你在布局"},[],{npc:"王贵妃"})'),'pending');
 });
 
@@ -343,12 +350,15 @@ test('主动布局确被当面揭穿，只结算一次；真实把柄也会被�
     sceneCtx={who:'王贵妃',intrigue:{key:pendingKey(item),...item.spyLeverage},lines:[{who:'npc',name:'王贵妃',text:proof}]};
     Game.bubble=(_kind,_n,text)=>notes.push(text);UI.updateStatusbar=()=>{};logXunAction=()=>{};
     for(let i=0;i<2;i++)Game.finishPlayerIntrigue({schemeOutcome:'lose',schemeEvidence:proof},sceneCtx.lines);`);
-  assert.equal(r('mlFavor(state)'),2);
-  assert.equal(r('state.protagonist.attributes.忌惮'),16);
+  assert.equal(r('mlFavor(state)'),10);
+  assert.equal(r('state.protagonist.attributes.忌惮'),18);
+  assert.equal(r('state.npcs.王贵妃.fear'),84);
+  assert.equal(r('state.relationships.王贵妃.value'),-1);
   assert.equal(r('spyLeverageRows().length'),0);
-  assert.equal(r('state.npcLife.downfall.log.length'),1);
-  assert.match(r('notes[0]'),/布局被反击.*宠爱 −8.*忌惮 −4/);
-  assert.match(r('courtCrisisAftermath()'),/近日主控失势/);
+  assert.equal(r('state.layoutResults.length'),1);
+  assert.equal(r('state.layoutResults[0].effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+  assert.match(r('notes.join(" ")'),/布局被反击.*忌惮 −2/);
+  assert.doesNotMatch(r('courtCrisisAftermath()'),/近日主控失势/);
   r('go(3)');
   assert.doesNotMatch(r('courtCrisisAftermath()'),/近日主控失势/);
 });

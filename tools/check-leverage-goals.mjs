@@ -9,6 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'
 try{
   for(const width of [360,390]){
     const page=await browser.newPage({viewport:{width,height:780},isMobile:true,hasTouch:true,serviceWorkers:'block',locale:'zh-CN'});
+    page.setDefaultTimeout(5500);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>{
@@ -18,13 +19,16 @@ try{
     });
     await page.goto(origin,{waitUntil:'domcontentloaded'});
     await page.evaluate(()=>{
+      for(const k of ['screen-main','把柄详情','把柄详情/派宫人查证'])localStorage.setItem('hqy.guide.'+k,'1');
       state=normalizeState(buildHeqinOpening());
       const npc=Object.keys(state.npcs).find(id=>npcLifeEligible(id,state.npcs[id]));
       const item={id:'goal-mobile',t:'值房旧信',createdTurn:state.turn,discoverySource:'读心笺',
         spyLeverage:{npc,level:1,goal:'让她在这件事上让一步',fact:'何贵人私递御前的信，信封还留在值房。'},
         evidence:[{title:'值房登记',text:'御前的信在值房验过'}]};
-      state.spyLeverages=[item];phase='FOCUS_SELECT';
-      UI.goSheet('把柄详情',pendingKey(item));
+      Object.assign(state.npcs[npc],{known:true,fear:45,favor:40});
+      state.spyLeverages=[item];phase='FOCUS_SELECT';Game.enterMain(true);
+      routedModelReady=()=>false;
+      UI.openSheet('把柄详情',null,pendingKey(item));
     });
     const form=page.locator('[data-leverage-goals]'),chance=page.locator('#intrigueChance');
     await form.waitFor({state:'visible'});
@@ -36,22 +40,33 @@ try{
       const other=[...document.querySelectorAll('.sec-cap')].find(x=>x.textContent.startsWith('证据 '));
       return !!other&&!!(e.compareDocumentPosition(other)&Node.DOCUMENT_POSITION_FOLLOWING);
     }),true);
-    await page.getByLabel('选布局目的').selectOption('favor');
-    const favor=await chance.innerText();
-    await page.getByLabel('选布局目的').selectOption('fear');
-    assert.notEqual(await chance.innerText(),favor);
-    await page.getByLabel('选布局目的').selectOption('help');
+    const select=page.getByLabel('选布局目的'),preview=page.locator('#layoutPreview');
+    // 同一份把柄切换目的只变后果，成算取决于证据和双方情况。
+    const odds=await chance.innerText();
+    for(const [purpose,loss] of [['favor',/宠爱 −2/],['fear',/忌惮 −2/],['silver',/银两 −4/],['health',/体质 −2/]]){
+      await select.selectOption(purpose);
+      assert.equal(await chance.innerText(),odds);
+      assert.match(await preview.innerText(),loss);
+      assert.equal((await preview.innerText()).match(/−/g)?.length,1);
+    }
+    await select.selectOption('help');
     const input=page.getByRole('textbox',{name:'写明布局目的'});
     assert.ok(await input.isVisible());
-    assert.match(await chance.innerText(),/定好目的/);
+    assert.match(await preview.innerText(),/写下想办成的事/);
     await input.fill('取回御前的信');
-    assert.match(await chance.innerText(),/%/);
-    await page.evaluate(()=>{window.mobileOpening=null;Game.pendingIntrigue=(key,spec)=>{window.mobileOpening={key,spec}}});
+    assert.match(await preview.innerText(),/不扣对方属性/);
+    assert.equal(await chance.innerText(),odds);
     await page.getByRole('button',{name:'布局',exact:true}).last().click();
-    assert.deepEqual((await page.evaluate(()=>window.mobileOpening)).spec,{id:'help',text:'取回御前的信'});
+    await page.locator('#layoutResultDialog[open]').waitFor();
+    assert.equal(await page.locator('#layoutWaitSettings').isVisible(),false);
+    const result=await page.evaluate(()=>state.layoutResults.at(-1));
+    assert.equal(result.goal,'请她办事：取回御前的信');
+    assert.equal(result.purpose,'story');
+    assert.equal(result.chance+'%',odds);
+    assert.doesNotMatch(result.effect,/宠爱|银两|体质/);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);
-    console.log(width+'px：旧目标可改，成算同步，提交取得具体目的');
+    console.log(width+'px：旧目标可改，同一把柄切换目的只变一项预告，请托按原目的结案');
     await page.close();
   }
 }finally{await browser.close()}

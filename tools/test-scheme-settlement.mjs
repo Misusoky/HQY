@@ -103,14 +103,16 @@ test('同一人另用本名也必须等冷却；命途暗流暂未定论仍保�
   assert.equal(run('adjudicateSchemes(xunSerial(state.time)+2).fire.length'),1);
 });
 
-test('同旬两条到了，只有实际交给本场的一条进入强制戏，不吞掉另一条',()=>{
+test('同旬两条旧暗流到期，只将一条转入宫务，另一条等下一旬，无强制戏',()=>{
   const {run}=fixture();
   run(`guardOn=()=>false;schemeHostReluctant=()=>false;sc.firedTurn=null;
+    state.protagonist={attributes:{忌惮:15}};state.npcs={王贵妃:{name:'王贵妃'},周嫔:{name:'周嫔'}};
     const sc2={...sc,id:'s2',who:'周嫔'};
-    state.schemes.push(sc2);`);
-  assert.equal(run("adjudicateSchemes(xunSerial(state.time)).fire.map(s=>s.id).join(',')"),'s1');
+    state.schemes.push(sc2);schemeTick();schemeTick();`);
+  assert.equal(run("adjudicateSchemes(xunSerial(state.time)).fire.length"),0);
+  assert.equal(run("pendingResponse().id"),'s1');
   assert.equal(run('sc2.firedTurn'),null);
-  assert.equal(run("sc.firedTurn=state.turn;adjudicateSchemes(xunSerial(state.time)).fire.map(s=>s.id).join(',')"),'s2');
+  assert.equal(run("resolveResponse(sc);state.turn++;schemeTick();pendingResponse().id"),'s2');
 });
 test('现场回应「嫔妾收回」可承接前一句指控，旁人和将来式不可代撤',()=>{
   const {run}=fixture();

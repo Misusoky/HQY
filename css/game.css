@@ -829,6 +829,22 @@ button.itemrow .go{flex:none;margin-left:8px;font-size:11px;color:var(--gold);le
 button.itemrow>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-note{margin-top:18px;font-size:12px;color:var(--ink-soft);line-height:1.7}
+#layoutResultDialog [hidden]{display:none}
+.layout-case,.case-record{line-height:1.7;overflow-wrap:anywhere}
+.case-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px}
+.case-head strong,.case-head span,.case-risk{color:var(--cinnabar)}
+.case-meter{height:4px;margin:7px 0 11px;background:var(--line)}
+.case-meter i{height:100%;background:var(--cinnabar);display:block}
+.layout-case .sheet-note,.case-record .sheet-note,#layoutResultBody .sheet-note{margin-top:5px}
+.case-risk{margin:6px 0;font-size:14px;line-height:1.6}
+.case-risk>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+.case-evidence,.case-record{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.layout-case button.itemrow>span:first-child,.layout-case button.itemrow .cnt{white-space:normal}
+.case-record summary{cursor:pointer}
+.case-record p{margin:8px 0}
+.case-ask{align-items:center;font-size:14px;color:var(--cinnabar)}
+.case-ask span{flex:1}
+.case-ask .chat-tool{flex:none;min-width:72px;color:inherit}
 .hospital-summary,.hospital-record{padding:12px 14px;border:1px solid var(--line);border-radius:2px;background:var(--card)}
 .hospital-heading,.hospital-action{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
 .hospital-summary .meter-track{height:5px;margin-top:9px}

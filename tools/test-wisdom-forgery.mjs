@@ -102,7 +102,9 @@ test('假把柄没亮出不结算；只有现场明确拆穿才反噬一次',()=
  run(`mark.settled=false;var found={who:'npc',name:'王贵妃',text:'本宫当场查明「席前闲话」是伪造的。'};
   Game.finishPlayerIntrigue({schemeOutcome:'pending'},[draft,found]);Game.finishPlayerIntrigue({schemeOutcome:'pending'},[draft,found]);`);
  assert.equal(run('spyLeverageRows().length'),0);
- assert.equal(run('state.protagonist.attributes.忌惮'),22);
+ assert.equal(run('state.protagonist.attributes.忌惮'),28);
+ assert.equal(run('state.npcs.王贵妃.fear'),28);
+ assert.equal(run('state.relationships.王贵妃.value'),-1);
  assert.equal(run('state.npcs.王贵妃.favor'),50);
 });
 
@@ -118,6 +120,9 @@ test('二级伪件要亮出以后才认当场皇命，不会送人进冷宫',()=
  run('mark.settled=false;Game.finishPlayerIntrigue({},[draft,order])');
  assert.equal(run('spyLeverageRows().length'),0);
  assert.equal(run('state.npcs.王贵妃.courtOfficeBar'),true);
+ assert.equal(run('state.npcs.王贵妃.fear'),26);
+ assert.equal(run('state.npcs.王贵妃.favor'),50);
+ assert.equal(run('state.protagonist.attributes.忌惮'),33);
  assert.equal(run('state.npcs.王贵妃.status'),undefined);
 });
 

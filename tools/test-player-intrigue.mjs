@@ -5,12 +5,13 @@ import vm from 'node:vm';
 
 function fixture(){
   const els=new Map(),get=k=>{if(!els.has(k))els.set(k,{innerHTML:'',style:{},classList:{add(){},remove(){}}});return els.get(k)};
-  const cx=vm.createContext({navigator:{},setTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
+  const cx=vm.createContext({navigator:{},AbortController,setTimeout(){},clearTimeout(){},window:{addEventListener(){}},location:{search:'',protocol:'file:'},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},localStorage:{getItem(){return null}},$:get,UI:{updateStatusbar(){},isEmperorId:()=>false},console,notes:[]});
   const run=s=>vm.runInContext(s,cx);
   for(const f of ['js/content.js','js/rules.js','js/storage.js','js/game.js'])vm.runInContext(readFileSync(f,'utf8'),cx,{filename:f});
   run(`state={turn:6,time:{year:1,month:4,xun:'上旬'},protagonist:{name:'闻人令仪',rankEpithet:'宁'},npcs:{王贵妃:{name:'王贵妃',known:true,spy:{active:true,since:4}}},schemes:[],plots:[],pending:[]};
     Game.bubble=(_k,_n,text)=>notes.push(text);chronicleAdd=t=>notes.push(t);logXunAction=()=>{};
-    syncActionState=()=>{};var deductions=[];globalThis.applyIntrigueFearLoss=(_s,id,n)=>{deductions.push([id,n]);return n};
+    syncActionState=()=>{};var deductions=[],deltas=[];UI.flashDeltas=rows=>deltas.push(rows);
+    globalThis.applyIntrigueFearLoss=(_s,id,n)=>{deductions.push([id,n]);return n};
   `);
   return {run,get};
 }
@@ -34,7 +35,7 @@ test('玩家主动布局私下办成只结原把柄，不掉派系实力',()=>{
   assert.equal(run('deductions.length'),0);
   assert.ok(run("notes.some(x=>x==='布局得手')"));
 });
-test('没有真让步仍未了，更新原条并固定目标；反击牵涉公开失势才扣忌惮',()=>{
+test('没有真让步仍未了，反击按原等级结算一次，公开失势不再叠扣',()=>{
   const {run}=fixture();putLead(run);
   run(`var quit='王贵妃只说改日再议';sceneCtx.lines=[{who:'npc',text:quit}];
     Game.finishPlayerIntrigue({schemeOutcome:'win',schemeEvidence:quit,narrative:quit},sceneCtx.lines);`);
@@ -42,13 +43,18 @@ test('没有真让步仍未了，更新原条并固定目标；反击牵涉公�
   assert.equal(run('spyLeverageRows()[0].spyLeverage.goal'),goal);
   assert.match(run('spyLeverageRows()[0].note'),/没定论/);
   assert.equal(run('deductions.length'),0);
-  run(`sceneCtx.intrigue.settled=false;var proof='管事当场揭穿你在布局';var impact='皇后不再替你作保';
+  run(`state.protagonist.attributes={忌惮:20};state.npcs.王贵妃.fear=35;
+    sceneCtx.intrigue.settled=false;var proof='管事当场揭穿你在布局';var impact='皇后不再替你作保';
     sceneCtx.lines=[{who:'npc',text:proof},{who:'narr',text:impact}];
     Game.finishPlayerIntrigue({schemeOutcome:'lose',schemeEvidence:proof,schemeImpactSide:'attacker',schemeImpactEvidence:impact},sceneCtx.lines);`);
   assert.equal(run('spyLeverageRows().length'),0);
-  assert.equal(run('JSON.stringify(deductions)'),JSON.stringify([['player',8]]));
+  assert.equal(run('deductions.length'),0);
+  assert.equal(run('state.protagonist.attributes.忌惮'),18);
+  assert.equal(run("deltas.length===1&&deltas[0].includes('忌惮 −2')"),true);
+  assert.equal(run('state.npcs.王贵妃.fear'),37);
+  assert.equal(run('state.relationships.王贵妃.value'),-1);
 });
-test('NPC 发难和玩家布局用同一公开失势判断：不能替证据中未指名的另一方扣分',()=>{
+test('原命途场景仍按公开失势判断，不能替证据中未指名的另一方扣分',()=>{
   const {run}=fixture();
   run(`var label='皇后不再替王贵妃作保';var rows=[{who:'narr',text:label}];
     var proof={schemeImpactSide:'attacker',schemeImpactEvidence:label};var roles={attacker:'王贵妃',defender:'player'};`);
@@ -104,7 +110,7 @@ test('把柄详情先选目的，成算在目的和证据之间',()=>{
   const selector=html.match(/<select id="intrigueGoalChoice"[^>]*>[\s\S]*?<\/select>/)?.[0];
   assert.ok(selector);
   assert.match(selector,/class="leverage-goal-choice" aria-label="选布局目的"/);
-  assert.deepEqual([...selector.matchAll(/<option value="([^"]*)"/g)].map(m=>m[1]),['','fear','favor','help','custom']);
+  assert.deepEqual([...selector.matchAll(/<option value="([^"]*)"/g)].map(m=>m[1]),['','fear','favor','silver','health','help','custom']);
   assert.match(html,/让她少几分忌惮[\s\S]*让她少几分宠爱[\s\S]*让她帮自己办件事[\s\S]*自定义[\s\S]*施压成算[\s\S]*证据 0\/3/);
   const css=readFileSync('css/game.css','utf8');
   assert.match(css,/\.leverage-goal-choice\{[^}]*-webkit-appearance:none[^}]*border-radius:2px[^}]*background:var\(--card\)/);
@@ -149,7 +155,8 @@ test('宠爱只认皇帝当场对她撤回恩典，未亮证和改日不算，�
   assert.equal(run("leverageGoalWin(p,[petition,{who:'npc',name:'王贵妃',text:proof}],mark)"),false);
   assert.equal(run('leverageGoalWin(p,played,mark)'),true);
   run('Game.finishPlayerIntrigue(p,played);Game.finishPlayerIntrigue(p,played);');
-  assert.equal(run('state.npcs.王贵妃.favor'),25);
+  assert.equal(run('state.npcs.王贵妃.favor'),28);
+  assert.equal(run('state.relationships.王贵妃.value'),-1);
   assert.equal(run('deductions.length'),0);
   assert.equal(run('spyLeverageRows().length'),0);
 });
@@ -170,7 +177,7 @@ test('办事目标必须具体，真实归还才算；隔天答应和旁人代�
 test('已有目的也能重新开一场，减少忌惮只在实录坐实后影响对应妃嫔',()=>{
   const {run}=fixture();seedOldLeverage(run);
   run(`var item=spyLeverageRows()[0];item.spyLeverage.goal='让她在这件事上让一步';
-    item.spyLeverage.fact='王贵妃私递宫中原信给外人';
+    item.spyLeverage.fact='王贵妃私递宫中原信给外人';state.npcs.王贵妃.fear=36;state.protagonist.attributes={忌惮:20};
     phase='FOCUS_SELECT';npcLifeEligible=()=>true;globalThis.loadSettings=()=>({apiKey:'mock'});
     UI.closeSheet=()=>{};Game.openScene=(p,local)=>{sceneCtx={intrigue:local.intrigue,who:p.scene.who,lines:[]};};
     Game.pendingIntrigue(pendingKey(item),{id:'fear',text:''});
@@ -182,7 +189,9 @@ test('已有目的也能重新开一场，减少忌惮只在实录坐实后影�
   assert.equal(run('item.spyLeverage.goalKind'),'fear');
   assert.equal(run("leverageGoalWin(win,[{who:'narr',text:proof}],sceneCtx.intrigue)"),false);
   run('Game.finishPlayerIntrigue(win,played);');
-  assert.equal(run('JSON.stringify(deductions)'),JSON.stringify([['王贵妃',3]]));
+  assert.equal(run('deductions.length'),0);
+  assert.equal(run('state.npcs.王贵妃.fear'),34);
+  assert.equal(run('state.protagonist.attributes.忌惮'),22);
   assert.equal(run('spyLeverageRows().length'),0);
 });
 
@@ -231,9 +240,9 @@ test('构思草稿走其他用途，模型回包不覆盖后来输入，也不�
   assert.equal(get('#intriguePlanSuggest').disabled,false);
 });
 
-test('新版布局只按成色与证据结一次，命中失败都进暗流账，重进不能重抽',()=>{
+test('新版布局按成色、证据与守方状态结一次，命中失败都进暗流账，重进不能重抽',()=>{
  const {run}=fixture();seedOldLeverage(run);
- run(`state.npcs.王贵妃.favor=35;
+ run(`state.npcs.王贵妃.favor=35;state.npcs.王贵妃.fear=36;state.protagonist.attributes={忌惮:20};
    var item=spyLeverageRows()[0],wish=leverageGoalSpec(item,{id:'favor'});
    var low=layoutOdds(item);
    item.spyLeverage.quality=90;
@@ -257,12 +266,12 @@ test('新版布局只按成色与证据结一次，命中失败都进暗流账�
  assert.equal(run('first.status'),'success');
  assert.equal(run('duplicate'),null);
  assert.equal(run('persisted.layoutResults[0].status'),'success');
- assert.match(run('first.effect'),/宠爱 −5/);
- assert.equal(run('state.npcs.王贵妃.favor'),30);
- assert.match(run('first.effect'),/好感 −4/);
+ assert.equal(run('first.effect'),'主控忌惮 +2 · 王贵妃宠爱 −2 · 对主控好感 −1');
+ assert.equal(run('state.npcs.王贵妃.favor'),33);
+ assert.equal(run('persisted.npcs.王贵妃.fear'),36);
  assert.equal(run('missed.status'),'failure');
- assert.equal(run('missed.effect'),'好感 −4');
- assert.equal(run('state.relationships.王贵妃.value'),-8);
+ assert.equal(run('missed.effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+ assert.equal(run('state.relationships.王贵妃.value'),-2);
  assert.equal(run('state.layoutResults.length'),2);
  assert.equal(run('spyLeverageRows().length'),0);
  assert.match(run('sceneReplyArchive(state,"王贵妃")[0].text'),/未能办成/);
@@ -273,8 +282,8 @@ test('新版布局只按成色与证据结一次，命中失败都进暗流账�
      if(hashStr('布局:'+seed)%100>=layoutOdds(fake)&&hashStr('败露:'+seed)%100<32)break}
    var caught=resolveLeverageLayout(state,fake,leverageGoalSpec(fake,{id:'fear'}));`);
  assert.equal(run('caught.status'),'exposed');
- assert.equal(run('caught.effect'),'好感 −4');
- assert.equal(run('state.relationships.王贵妃.value'),-12);
+ assert.equal(run('caught.effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+ assert.equal(run('state.relationships.王贵妃.value'),-3);
 });
 
 test('新布局输入仍可自定；证据只展标题，直接结算按钮不再启动聊天',()=>{

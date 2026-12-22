@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=341">
+<link rel="stylesheet" href="css/game.css?v=342">
 <link rel="stylesheet" href="css/panel-guides.css?v=277">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -436,17 +436,18 @@ if (navigator.standalone === true ||
   </div>
 </dialog>
 
-<dialog id="layoutResultDialog" class="rules-dialog menu-gauze" aria-labelledby="layoutResultTitle">
+<dialog id="layoutResultDialog" class="rules-dialog menu-gauze" oncancel="event.preventDefault();Game.finishLayoutResult()" aria-labelledby="layoutResultTitle">
   <div class="rm-card">
     <div class="rm-title" id="layoutResultTitle" tabindex="-1" autofocus>布局结果</div>
-    <div class="rm-body">
+    <div class="rm-body" id="layoutResultBody">
+      <p id="layoutResultSummary"></p>
       <p id="layoutResultStory" style="white-space:pre-line"></p>
-      <p id="layoutResultEffect"></p>
+      <p class="case-risk" id="layoutResultEffect"></p>
       <p class="sheet-note" id="layoutResultStatus" aria-live="polite"></p>
     </div>
     <div class="rm-ops">
       <button type="button" id="layoutWaitSettings" class="btn btn-paper" hidden onclick="Game.openLayoutWaitSettings()">设置</button>
-      <button type="button" class="btn btn-line" onclick="UI.closeNativePopup(this.closest('dialog'))">收起</button>
+      <button type="button" id="layoutResultDone" class="btn btn-primary btn-paper" onclick="Game.finishLayoutResult()">知道了</button>
     </div>
   </div>
 </dialog>
@@ -700,14 +701,14 @@ if (navigator.standalone === true ||
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
-<script src="js/content.js?v=319"></script>
-<script src="js/rules.js?v=340"></script>
+<script src="js/content.js?v=342"></script>
+<script src="js/rules.js?v=342"></script>
 <script src="js/wardrobe.js?v=239"></script>
-<script src="js/storage.js?v=338"></script>
+<script src="js/storage.js?v=342"></script>
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=338"></script>
-<script src="js/ui.js?v=341"></script>
+<script src="js/model.js?v=342"></script>
+<script src="js/ui.js?v=342"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=298"></script>
 <script src="js/dressing.js?v=289"></script>
@@ -722,7 +723,7 @@ if (navigator.standalone === true ||
 <script src="js/go-puzzle.js?v=77"></script>
 <script src="js/butterfly-catalog.js?v=284"></script>
 <script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=320"></script>
+<script src="js/butterfly.js?v=342"></script>
 <script src="js/butterfly-chronicle.js?v=285"></script>
 <script src="js/fan-chapter-data.js?v=151"></script>
 <script src="js/fan-story.js?v=151"></script>
@@ -731,8 +732,8 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=341"></script>
-<script src="js/panel-guides.js?v=320"></script>
+<script src="js/game.js?v=342"></script>
+<script src="js/panel-guides.js?v=342"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>
 </html>
