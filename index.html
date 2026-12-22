@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=343">
+<link rel="stylesheet" href="css/game.css?v=344">
 <link rel="stylesheet" href="css/panel-guides.css?v=277">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -37,7 +37,7 @@ if (navigator.standalone === true ||
 <!-- ① 开局页：主菜单（继续 / 开新档 / 设置） -->
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
-  <div style="width:min(300px,80vw)">
+  <div class="home-woven-actions">
     <button id="btnContinue" class="btn btn-primary" onclick="Game.continueGame()">继续本机进度</button>
     <button class="btn btn-line" onclick="Game.askNewGame()">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings('API')">设置</button>
