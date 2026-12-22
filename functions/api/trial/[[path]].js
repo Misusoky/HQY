@@ -17,7 +17,7 @@ function isOffPeak(now){
 function meteredCost(u,when,ink){
   const c=u?.billing_usage?.claude_usage;
   const total=c?(c.input_tokens??NaN)+(c.cache_creation_input_tokens??0)+(c.cache_read_input_tokens??0):u?.prompt_tokens;
-  const cached=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??(ink==='songyan'?0:null);
+  const cached=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0;
   const output=c?c.output_tokens:u?.completion_tokens;
   if([total,cached,output].some(v=>!Number.isSafeInteger(v)||v<0)||cached>total)return null;
   const miss=u?.prompt_cache_miss_tokens;
@@ -29,6 +29,17 @@ const enc=new TextEncoder();
 const json=(x,status=200,headers={})=>Response.json(x,{status,headers:{'cache-control':'no-store',...headers}});
 const err=(message,status,code)=>json({message,...(code?{code}:{})},status);
 const noInk=()=>err('内测笔墨不足，或尚未领取。原档还在，可继续使用自己的 API。',429,'ink_unavailable');
+// Report only the stage, class and status. Provider messages may contain game text or credentials.
+const upstreamFailure={
+  timeout:'上游生成超时',network_error:'笔墨服务与上游连接中断',invalid_response:'上游返回的格式无法读取',
+  filtered:'上游没有放行这段内容',empty:'上游没有返回正文',context_limit:'本场内容超出上游的上下文限制',
+  not_admitted:'上游暂时没有可用线路',upstream_error:'上游接口出错',unavailable:'上游线路不可用'
+};
+function providerFailure(res){
+  const last=res.attempts.at(-1),type=last?.outcome||'unavailable';
+  const status=last?.status>=400?'（HTTP '+last.status+'）':'';
+  return err((upstreamFailure[type]||'上游生成失败')+status+'，未扣笔墨。',502,type==='upstream_error'?type:'upstream_'+type);
+}
 const key=v=>typeof v==='string'&&/^[!-~]+$/.test(v.trim())?v.trim():'';
 const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 // User debits and provider safety reserves deliberately never share a sum.
@@ -62,7 +73,7 @@ async function read(request){
   const reader=request.body?.getReader();
   if(!reader)return null;
   const dec=new TextDecoder('utf-8',{fatal:true});let n=0,s='';
-  try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return null} s+=dec.decode(p.value,{stream:true});}return {size:n,body:JSON.parse(s+dec.decode())}}catch{return null}
+  try{for(;;){const p=await reader.read();if(p.done)break;n+=p.value.byteLength;if(n>MAX_BODY){await reader.cancel();return {tooLarge:true}} s+=dec.decode(p.value,{stream:true});}return {size:n,body:JSON.parse(s+dec.decode())}}catch{return null}
 }
 async function digest(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
 export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clock=()=>Date.now(),{haikuMs=12_000,deepSeekMs=25_000}={}){
@@ -106,6 +117,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     if(action!=='chat'&&action!=='settle')return err('没有这个试玩入口',404);
     if(!id)return noInk();
     const requestBody=await read(request),b=requestBody?.body;
+    if(requestBody?.tooLarge)return err('本场内容过长，未送往上游，未扣笔墨。',413,'ink_body_limit');
     if(action==='settle'){
       const act=uuid(b?.actionId),receipt=uuid(b?.inkReceipt);
       return act&&receipt?await settleInk(db,id,act,receipt,now,demo):err('笔墨回执无效。',400);
@@ -113,43 +125,71 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     const legacy=b?.actionId==null;
     const act=legacy?crypto.randomUUID():uuid(b.actionId);
     if(!act)return err('这次剧情编号无效，未扣笔墨。',400);
-    if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未扣内测笔墨。',400);
+    if(!Array.isArray(b?.messages)||!b.messages.length||b.messages.length>80||b.messages.some(m=>!['system','user','assistant'].includes(m?.role)||typeof m?.content!=='string'))return err('这次剧情请求的格式不对，未扣内测笔墨。',400,'ink_request_format');
     if(b.inkType!=null&&!['hui','songyan'].includes(b.inkType))return err('内测笔墨类型无效。',400);
     const pick=b.inkType==='songyan'?'songyan':'hui';
     const ink=keys[pick]?pick:keys.hui?'hui':'songyan';
-    const messages=b.messages.map(({role,content})=>({role,content}));
+    // 空白历史在部分接口会被拒绝。合并连续的同角色记录，不改本轮内容和角色顺序。
+    const messages=[];
+    for(const {role,content} of b.messages){
+      if(!content.trim())continue;
+      const last=messages.at(-1);
+      if(last?.role===role)last.content+='\n'+content;
+      else messages.push({role,content});
+    }
+    if(!messages.length)return err('本次请求没有正文，未扣笔墨。',400,'ink_request_format');
     if(ink==='songyan'&&messages.at(-1).role!=='user')return err('这次笔墨未能接话，未扣内测笔墨。',400);
     const ping=legacy&&messages.length===1&&messages[0].role==='user'&&messages[0].content==='ping'&&b.max_tokens===1;
     const max_tokens=ping?4:Math.min(2300,Math.max(64,Math.trunc(Number(b.max_tokens)||1800)));
-    const reserve=(requestBody.size+HEADROOM)*2+max_tokens*8;
-    const safetyReserve=reserve*(ink==='songyan'?(keys.hui?3:2):1);
+    // UTF-8 bytes bound input token count. Keep a margin for message framing, not JSON escaping or client metadata.
+    const inputBytes=messages.reduce((n,m)=>n+enc.encode(m.content).length,0);
+    const reserve=(inputBytes+HEADROOM)*2+max_tokens*8;
+    const routes=ink==='songyan'?(keys.hui?3:2):1;
     const receipt=crypto.randomUUID(),callId='try:'+act+':'+receipt,bill='bill:'+id+':'+act;
+    // Reserve just the first provider. Concurrent calls must also leave room for the in-flight relay.
+    const heldSql="EXISTS(SELECT 1 FROM dev_ink_calls WHERE pass_id=? AND outcome='held' AND created_at>=?)";
     const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
-       SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}<?+${demo?demoBalanceSql('dev_ink_passes.id'):0} AND ${passSafetySql}+?<=? AND ${totalSql}+?<=?
+       SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}<?+${demo?demoBalanceSql('dev_ink_passes.id'):0}
+       AND ${passSafetySql} + CASE WHEN ${heldSql} THEN ? ELSE ? END <= ? AND ${totalSql}+?<=?
        AND NOT EXISTS(SELECT 1 FROM dev_ink_calls WHERE id=?)
        AND (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?)<2 RETURNING id`)
-      .bind(callId,id,ink,now,safetyReserve,id,now,id,today,DAILY,id,today,safetyReserve,DAILY,safetyReserve,TOTAL,bill,id,'try:'+act+':*').first();
+      .bind(callId,id,ink,now,reserve,id,now,id,today,DAILY,id,today,id,now-45_000,reserve*routes,reserve,DAILY,reserve,TOTAL,bill,id,'try:'+act+':*').first();
+    const safetyError=()=>err('上游可用额度暂不足以承接这段剧情，未扣笔墨。可稍后再试或使用自配接口。',429,'ink_safety_busy');
     if(!row){
-      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,${demo?demoBalanceSql('?'):0} AS redeemed`)
-        .bind(id,now,id,today,...(demo?[id,id]:[])).first();
-      return check?.active&&check.used<DAILY+check.redeemed?err('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',429,'ink_safety_busy'):noInk();
+      const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,
+        ${passSql(demo)} AS used,${demo?demoBalanceSql('?'):0} AS redeemed,
+        EXISTS(SELECT 1 FROM dev_ink_calls WHERE id=?) AS billed,
+        (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?) AS tries`)
+        .bind(id,now,id,today,...(demo?[id,id]:[]),bill,id,'try:'+act+':*').first();
+      if(check?.billed)return err('该行动已结过笔墨，未重复扣费。',429,'ink_already_settled');
+      if(check?.tries>=2)return err('本次生成和纠错机会已用完，未扣笔墨。',429,'ink_attempt_limit');
+      return check?.active&&check.used<DAILY+check.redeemed?safetyError():noInk();
     }
+    const costOf=attempts=>attempts.reduce((sum,a)=>{
+      const amt=meteredCost(a.usage,a.startedAt,a.model==='deepseek-flash'?'hui':'songyan');
+      return sum+(amt!==null?Math.min(reserve,amt):a.outcome==='not_admitted'||a.outcome==='context_limit'?0:reserve);
+    },0);
+    // Retain the full estimate for unknown costs (including a timeout). A backup can only start
+    // when the old hold can be atomically replaced within BOTH the daily and global ceilings.
+    const reserveAttempt=async attempts=>{
+      const hold=costOf(attempts)+reserve;
+      return !!await db.prepare(`UPDATE dev_ink_calls SET charge=? WHERE id=? AND pass_id=? AND outcome='held'
+        AND ${passSafetySql}-charge+?<=? AND ${totalSql}-charge+?<=? RETURNING id`)
+        .bind(hold,callId,id,id,today,hold,DAILY,hold,TOTAL).first();
+    };
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};
     const res=await routeTrial({upstream,relayKey:ink==='songyan'?keys.songyan:'',deepSeekKey:keys.hui,relayBody:core,deepSeekBody,
-      relayMs:haikuMs,officialMs:deepSeekMs,wallClock:clock});
+      relayMs:haikuMs,officialMs:deepSeekMs,wallClock:clock,reserveAttempt});
     const final=res.attempts.at(-1), model=res.model||final?.model||null;
-    const providerCost=res.attempts.reduce((sum,a)=>{
-      const kind=a.model==='deepseek-flash'?'hui':'songyan';
-      const amt=meteredCost(a.usage,a.startedAt,kind);
-      return sum+(amt!==null?Math.min(reserve,amt):a.outcome==='not_admitted'?0:reserve);
-    },0);
+    const providerCost=costOf(res.attempts);
     const u=usageOf(res.data?.usage),quote=res.outcome==='generated'&&!ping?inkQuote(res.data?.usage,pick):0;
     await db.prepare('UPDATE dev_ink_calls SET outcome=?,model=?,provider_id=?,input_tokens=?,output_tokens=?,cache_read=?,cache_write=?,charge=? WHERE id=?')
       .bind(res.outcome==='generated'?'ready:'+quote:final?.outcome||'unknown',model,final?.providerId??null,u.input,u.output,u.read,u.write,providerCost,callId).run();
-    if(res.outcome!=='generated')return err('笔墨暂未回应，未扣笔墨。可以稍后重试，或在 API 设置使用自己的接口。',502);
+    if(res.outcome==='budget')return safetyError();
+    if(res.outcome!=='generated')return providerFailure(res);
     if(legacy){const accepted=await settleInk(db,id,act,receipt,clock(),demo);if(!accepted.ok)return accepted}
     return json({choices:res.data.choices,usage:res.data.usage,model,inkReceipt:receipt,inkCharge:quote/1000});
-  }catch{return err('内测笔墨暂时不可用，原档不受影响。',503)}
+  }catch{return err('内测笔墨服务暂不可用，原档不受影响。',503,'ink_service_error')}
 }
 export const onRequest=ctx=>handleTrial(ctx);

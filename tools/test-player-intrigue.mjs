@@ -250,7 +250,7 @@ test('新版布局按成色、证据与守方状态结一次，命中失败都�
    item.evidence=[{title:'值房登记',text:'不可显示的密记'}];
    var withEvidence=layoutOdds(item);
    for(let i=0;i<10000;i++){item.id='test-hit-'+i;
-     if(hashStr('布局:'+JSON.stringify([state.protagonist.name,state.world?.emperor?.name,item.id,item.createdTurn]))%100<withEvidence)break}
+     if(layoutRoll(state,item.id,item.createdTurn,withEvidence).won)break}
    var receipt=resolveLeverageLayout(state,item,wish);
    var duplicate=resolveLeverageLayout(state,item,wish);
    var persisted=JSON.parse(JSON.stringify(state));
@@ -259,7 +259,7 @@ test('新版布局按成色、证据与守方状态结一次，命中失败都�
    state.spyLeverages=[{id:'next',createdTurn:8,spyLeverage:{npc:'王贵妃',fact:'原案',quality:20}}];
    var secondItem=state.spyLeverages[0];
    for(let i=0;i<10000;i++){secondItem.id='test-miss-'+i;
-     if(hashStr('布局:'+JSON.stringify([state.protagonist.name,state.world?.emperor?.name,secondItem.id,secondItem.createdTurn]))%100>=layoutOdds(secondItem))break}
+     if(!layoutRoll(state,secondItem.id,secondItem.createdTurn,layoutOdds(secondItem)).won)break}
    var missed=resolveLeverageLayout(state,secondItem,leverageGoalSpec(secondItem,{id:'fear'}));
  `);
  assert.ok(run('withEvidence>high&&high>low'));
@@ -278,8 +278,8 @@ test('新版布局按成色、证据与守方状态结一次，命中失败都�
  run(`state.spyLeverages=[{id:'fake',createdTurn:9,spyLeverage:{npc:'王贵妃',fact:'伪造的值房回条',forgery:{quality:20}}}];
    var fake=state.spyLeverages[0];
    for(let i=0;i<10000;i++){fake.id='test-exposed-'+i;
-     var seed=JSON.stringify([state.protagonist.name,state.world?.emperor?.name,fake.id,fake.createdTurn]);
-     if(hashStr('布局:'+seed)%100>=layoutOdds(fake)&&hashStr('败露:'+seed)%100<32)break}
+     var seed=layoutSeed(state,fake.id,fake.createdTurn);
+     if(!layoutRoll(state,fake.id,fake.createdTurn,layoutOdds(fake)).won&&layoutPercent(seed,'败露')<32)break}
    var caught=resolveLeverageLayout(state,fake,leverageGoalSpec(fake,{id:'fear'}));`);
  assert.equal(run('caught.status'),'exposed');
  assert.equal(run('caught.effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');

@@ -716,7 +716,7 @@ const UI={
       notices.map(row=>'<p>'+esc(row.notice)+'</p>').join('')+'</section>':'';
     return pending+'<section class="sec"><div class="sec-cap">结案记录</div>'+
       (records.map(r=>`<details class="case-record"><summary>第 ${xunNoOf(r.turn)} 旬 · ${esc(r.title)} · ${esc(r.claim?r.goal:r.name)}</summary>
-        ${r.claim?'<p>'+esc(r.claim)+'</p>':''}<p>${esc(r.summary)}</p>
+        ${r.claim||r.leverage?'<p>'+esc(r.claim||r.leverage)+'</p>':''}<p>${esc(r.summary)}</p>
         ${r.purpose&&LAYOUT_GOALS[r.purpose]?'<div class="sheet-note">所图 · '+esc(LAYOUT_GOALS[r.purpose])+'</div>':''}
         <div class="sheet-note">${r.dialogue?'当面交锋':(r.claim?'应对':'布局')+'成算 '+Number(r.chance)+'%'} · 证据 ${r.evidence?.length||r.evidenceCount||0}${r.evidence?.length?' · '+esc(r.evidence.join('、')):''}
         ${r.claim?'<br>求助 · '+esc(r.aid?.join('、')||'未求助'):''}</div>

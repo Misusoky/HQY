@@ -105,3 +105,72 @@ test('dev redemption provisions 1000 test ink atomically and a second browser ca
    assert.equal(stacked.inkLimit,null);
  } finally {demoCodeSet.delete(digest)}
 });
+
+function pressure(f,used=890000){
+  const pass=f.db.prepare('SELECT id FROM dev_ink_passes').get().id,now=Date.parse('2026-12-20T15:59:00Z');
+  f.db.prepare('INSERT INTO dev_ink_code_redemptions VALUES(?,?,?,?)').run('test',pass,now,1_000_000);
+  const add=f.db.prepare("INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,outcome,charge) VALUES(?,?,'hui',?,?,?)");
+  add.run('past',pass,now,'ready:1000',used);
+  add.run('bill:past',pass,now,'billed',80_000);
+}
+const longScene=inkType=>({inkType,actionId:crypto.randomUUID(),max_tokens:1100,messages:[
+  {role:'system',content:'宫'.repeat(7500)},{role:'user',content:'上旬'},
+  {role:'assistant',content:' '},{role:'user',content:'拜访'.repeat(1700)}
+]});
+test('1920 笔墨仍可接住实际长度的登门请求，两墨均只为已发的线路占额，未上屏不扣',async()=>{
+  for(const ink of ['hui','songyan']){
+    const f=await fixture();pressure(f);
+    const scene=longScene(ink);
+    let input;f.behavior(b=>{input=b;return Response.json({choices:[{message:{content:'{"narrative":"茶已温好。"}'}}],
+      usage:{prompt_tokens:9000,completion_tokens:200}})});
+    assert.equal((await f.status()).ink,1920);
+    const r=await f.req('chat',scene),data=await r.json();
+    assert.equal(r.status,200);assert.equal(f.calls.length,1);
+    assert.equal(input.messages.length,2);
+    assert.equal(input.messages[1].content,'上旬\n'+'拜访'.repeat(1700));
+    assert.equal((await f.status()).ink,1920);
+    assert.equal(f.db.prepare("SELECT charge FROM dev_ink_calls WHERE id LIKE 'try:%'").get().charge,9800);
+    const [a,b]=await Promise.all([f.settle(scene.actionId,data),f.settle(scene.actionId,data)]);
+    assert.equal(a.settled,true);assert.deepEqual(a,b);
+    assert.equal((await f.status()).remaining,1920000-Math.round(a.inkCharge*1000));
+    const extra=await f.req('chat',scene);
+    assert.equal((await extra.json()).code,'ink_already_settled');assert.equal(f.calls.length,1);
+  }
+});
+test('接力须逐跳原子续占。确认未受理可转线，未知用量不能挤穿安全额度',async()=>{
+  for(const known of [false,true]){
+    const f=await fixture();pressure(f);
+    const scene=longScene('songyan');
+    f.behavior(()=>f.calls.length>1?reply(10000,300):known?
+      Response.json({error:{code:'model_not_found'}},{status:404}):new Response(null,{status:502}));
+    const r=await f.req('chat',scene);
+    assert.equal(r.status,known?200:429);
+    assert.equal(f.calls.length,known?2:1);
+    if(!known)assert.equal((await r.json()).code,'ink_safety_busy');
+    assert.equal((await f.status()).ink,1920);
+    assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=1_000_000);
+  }
+});
+test('区分请求过长、上游超时、HTTP 异常、空白、格式、内容与上下文限制，不暴露上游原文',async()=>{
+  const cases=[
+    [null,'ink_body_limit',413,'青'.repeat(48000)],
+    [null,'ink_request_format',400,' '],
+    [()=>new Promise(()=>{}),'upstream_timeout'],
+    [()=>{throw Error('private-error')},'upstream_network_error'],
+    [()=>new Response('private-error',{status:504}),'upstream_error'],
+    [()=>new Response('private-error'),'upstream_invalid_response'],
+    [()=>Response.json({choices:[{message:{content:' '}}]}),'upstream_empty'],
+    [()=>Response.json({choices:[{finish_reason:'content_filter'}]}),'upstream_filtered'],
+    [()=>Response.json({error:{message:'private-error',code:'context_length_exceeded'}},{status:400}),'upstream_context_limit']
+  ];
+  for(const [upstream,code,status=502,text='待办'] of cases){
+    const f=await fixture();
+    if(upstream)f.behavior(upstream);
+    const r=await f.req('chat',{inkType:'hui',actionId:crypto.randomUUID(),messages:[{role:'user',content:text}]});
+    const data=await r.json();
+    assert.equal(r.status,status);assert.equal(data.code,code);
+    assert.equal(f.calls.length,upstream?1:0);
+    assert.doesNotMatch(JSON.stringify(data),/private-error|Bearer|test-deepseek/);
+    assert.equal((await f.status()).remaining,1_000_000);
+  }
+});

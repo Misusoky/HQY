@@ -841,7 +841,7 @@ button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellips
 .case-evidence,.case-record{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .layout-case button.itemrow>span:first-child,.layout-case button.itemrow .cnt{white-space:normal}
 .case-record summary{cursor:pointer}
-.case-record p{margin:8px 0}
+.case-record p{margin:8px 0;white-space:pre-line}
 .case-ask{align-items:center;font-size:14px;color:var(--cinnabar)}
 .case-ask span{flex:1}
 .case-ask .chat-tool{flex:none;min-width:72px;color:inherit}

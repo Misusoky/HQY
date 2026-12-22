@@ -26,7 +26,7 @@ async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
       status=response.status;
       providerId=safeId(response.headers.get('x-request-id')??response.headers.get('new-api-request-id'));
       if(status>=300&&status<400)return result('unavailable');
-      let body;try{body=await response.json()}catch{return result('invalid_response')}
+      let body;try{body=JSON.parse(await response.text())}catch{return result(response.ok?'invalid_response':'upstream_error')}
       if(ctrl.signal.aborted)return result('timeout');
       providerId=safeId(body?.id)??providerId;
       usage=body?.usage;
@@ -34,8 +34,13 @@ async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
       const choice=body?.choices?.[0];
       if(filterCodes.has(code)||choice?.finish_reason==='content_filter'||choice?.message?.refusal)
         return result('filtered');
-      if(!response.ok)return result(!usage&&unavailableCodes.has(code)?'not_admitted':'upstream_error');
+      if(!response.ok||body?.error){
+        if(!usage&&unavailableCodes.has(code))return result('not_admitted');
+        if(code==='context_length_exceeded'||code==='input_too_long')return result('context_limit');
+        return result('upstream_error');
+      }
       const content=choice?.message?.content;
+      if(typeof content==='string'&&!content.trim())return result('empty');
       if((typeof content==='string'&&content.trim())||(Array.isArray(content)&&
         content.some(part=>typeof part?.text==='string'&&part.text.trim())))
         return result('generated',body);
@@ -47,14 +52,17 @@ async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
 
 /** Run at most one request to each model. Provider-attempt metadata is for server accounting only. */
 export async function routeTrial({ upstream, relayKey, deepSeekKey, relayBody, deepSeekBody,
-  relayMs=12_000, reserve45Ms=3_000, officialMs=25_000, monotonic=on, wallClock=Date.now }){
+  relayMs=12_000, reserve45Ms=3_000, officialMs=25_000, reserveAttempt, monotonic=on, wallClock=Date.now }){
   const relay=key(relayKey), official=key(deepSeekKey), attempts=[];
   const cutoff=monotonic()+relayMs;
   const take=async(model,secret,url,payload,ms)=>{
+    if(!secret||ms<=0)return null;
+    // Only the attempt about to start needs a new hold. A failed reserve is terminal.
+    if(attempts.length&&reserveAttempt&&!await reserveAttempt(attempts))return {outcome:'budget',attempts};
     const item=await attempt(upstream,model,secret,url,payload,ms,wallClock);
     if(item){const {data,...meta}=item;attempts.push(meta);
       if(item.outcome==='generated')return {outcome:'generated',model,data,attempts};
-      if(item.outcome==='filtered')return {outcome:'filtered',model,attempts};
+      if(item.outcome==='filtered'||item.outcome==='context_limit')return {outcome:item.outcome,model,attempts};
     }
     return null;
   };

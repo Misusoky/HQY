@@ -55,15 +55,21 @@ test('等铺排时只开一次遮罩、不露胜负；模型返回后完整结�
  assert.equal(f.get('#layoutResultStory').hidden,true);
  assert.equal(f.get('#layoutResultEffect').hidden,true);
  assert.equal(f.run("notes.includes('statusbar')"),false);
- const reply='她将手上的信缓缓折好，抬眼朝你望来，帐里只剩茶声。';
- f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,target:local.name,reply})) +')');
+ const won=local.status==='success';
+ const paragraphs={opening:'殿中茶还热着，你把王贵妃托宋嬷嬷替她妹妹留任一节缓缓说了。',
+   exchange:'「妹妹的事归妹妹，怎的牵扯起晚晴了？」她挑起眉梢。你只问：「私下递话，究竟合不合规矩？」',
+   turn:won?'她若再拿规矩压晚晴，便得先把自己递话的缘故交代清楚。她端着茶，半晌没沾唇。':'她把两桩事拆开，追问晚晴那日到底做了什么。你只能重提她妹妹，话已失了先机。',
+   ending:won?'王贵妃终于点头，撤回了对晚晴的指控。':'她始终不肯撤回对晚晴的指控。'};
+ const reply=Object.values(paragraphs).join('\n');
+ f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,target:local.name,purpose:'story',...paragraphs})) +')');
  await done;
  assert.equal(f.get('#layoutResultTitle').textContent,local.title);
- assert.equal(f.get('#layoutResultStory').textContent,reply+local.story);
+ assert.equal(f.get('#layoutResultStory').textContent,reply);
  assert.equal(f.get('#layoutResultEffect').textContent,local.effect);
  assert.equal(f.get('#layoutResultStory').hidden,false);
  assert.equal(f.get('#layoutResultEffect').hidden,false);
- assert.equal(f.result().story,reply+local.story);
+ assert.equal(f.result().story,reply);
+ assert.doesNotMatch(reply,/合上手里的纸|叫人送客/);
  assert.equal(f.openings().length,1);
  assert.equal(f.run("notes.filter(n=>n==='saved').length"),2);
 });

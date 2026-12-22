@@ -75,11 +75,18 @@ function saveXunStart(){
   captureXunStart();
   saveActionProgress(true);
 }
+function storyInk(lane,previous){
+  if(typeof Trial==='undefined'||!Trial.scope||!Trial.usesInk(loadSettings(),lane))return null;
+  // 纠错共用本次行动。两份候选都作废时没有可结算的账，手动重试才开启新行动。
+  if(previous&&!previous.posted&&previous.sent<2)return previous;
+  return newTrialInkAction();
+}
 function settleAtXun(action){
   try{return action()}catch(e){
     console.error('[结算] 已中断',e);
     Game.escapeStuck();
     toast('结算出错，已退回本旬起点',4200);
+    return false;
   }
 }
 function refundSummary(from,to){
@@ -3259,7 +3266,7 @@ const Game={
     try{
       if(saved&&routedModelReady('story')){
         gesture=await requestLayoutStory(owner,{status:a.points?'help':'decline',target:a.name,
-          summary:line+'对方已经决定'+a.role+'。'},job.controller.signal);
+          summary:line+'对方已经决定'+a.role+'。'},job);
       }
     }catch{/* 未拿到合规的表态时，完整的本地答复已就绪。 */}
     finally{
@@ -3272,7 +3279,10 @@ const Game={
     if(state!==owner||runEpoch!==epoch||sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sc!==pendingResponse())return;
     this.bubble('me','',line);
     ctx.lines.push({who:'me',text:line,layoutHelp:sc.id});
-    if(gesture)this.bubble('narr','',gesture);
+    if(gesture){
+      this.bubble('narr','',gesture);
+      if(job.inkAction)void settleTrialInk(job.inkAction,job.raw);
+    }
     this.bubble('npc',a.name,a.speech);
     ctx.lines.push({who:'npc',name:a.name,text:a.speech,layoutHelp:sc.id});
     this.bubble('sys','',a.role+' · 应对成算 '+odds.counter+'%'+(a.delta?'（+'+a.delta+' 个百分点）':a.points?'（成算已到上限）':'（未变）'));
@@ -3330,18 +3340,22 @@ const Game={
     dialog.addEventListener?.('close',job.closed,{once:true});
     let waiting=false;
     try{
-      if(generate&&result.status!=='withdrawn'&&routedModelReady('story')){
+      const draft=layoutDrafts.get(result);
+      layoutDrafts.delete(result);
+      if(generate&&draft&&routedModelReady('story')){
         waiting=true;
         title.textContent='正在铺排';
         for(const node of [story,effect,summary]){node.hidden=true;node.textContent=''}
         status.textContent='正在铺排这一段经过……';
         button.textContent='直接看结果';settings.hidden=false;
         if(!dialog.open)UI.openNativePopup(dialog);
-        const text=await requestLayoutStory(owner,{status:result.status,target:mark.advance?'主控':result.name,
-          summary:result.summary,effect:result.effect,evidence:result.evidence},job.controller.signal);
+        const text=await requestLayoutStory(owner,draft,job);
         if(live()&&dialog.open&&!job.skip){
-          result.story=text+result.story;
+          const fallback=result.story;
+          result.story=text;
           saved=saveActionProgress();
+          if(!saved)result.story=fallback;
+          else if(job.inkAction)void settleTrialInk(job.inkAction,job.raw);
         }
       }
     }catch{/* 本地判词、后果和完整经过已随回执落档。 */}
@@ -4344,8 +4358,11 @@ const Game={
     };
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。
     const owner=state,used=lastUseIdx==null?null:state.inventory[lastUseIdx];
+    const openingForm=adj.fest?'banquet':
+      (opts?.visitId||opts?._pendingWork)&&!adj.schemeFire?.length&&!adj.mainPub&&!adj.needMain&&!adj.empDue&&!adj.due?.length&&!adj.overdue?.length?'appointment':'';
+    const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId?'visit':'';
     const request={type:'r1',run:()=>{
-      if(state!==owner)return;
+      if(state!==owner||request.accepted||request.busy)return;
       if(opts?.teaMonth){const reason=this.teahouseBlock(opts.teaMonth);if(reason){phase='FOCUS_SELECT';this.renderPlaceActs();toast(reason);return}}
       if(used&&lastUseIdx==null){
         const i=state.inventory.indexOf(used);
@@ -4353,16 +4370,21 @@ const Game={
         lastUseIdx=i;used.count--;
       }
       phase='NARRATING';UI.showBusy('铺排中','正在铺排本旬剧情……',true);
-      lastRequest=request;
-      callModel(msg,shortAction||{kind:reqKind,review,planTask}).then(raw=>{
+      lastRequest=request;request.busy=true;
+      const job=shortAction||{kind:reqKind,review,planTask,openingForm};
+      const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
+      callModel(msg,{...job,inkAction,storyAction}).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
-        const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw);
+        const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
         if(adj.gardenMeet&&this._gardenMeetMissed(p,adj.gardenMeet))this._ensureGardenMeet(p,adj.gardenMeet);
-        if(settle(p)!==false&&lastRequest===request)lastRequest=null;
+        if(settle(p)===false||state!==owner)return;
+        request.accepted=true;
+        if(lastRequest===request)lastRequest=null;
+        if(inkAction&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)void settleTrialInk(inkAction,raw);
       }).catch(e=>{
         if(e.name==='AbortError'||lastRequest!==request)return;
         UI.hideBusy();this.handleCallErr(e);
-      });
+      }).finally(()=>{request.busy=false});
     }};
     request.run();
   },
@@ -6279,7 +6301,7 @@ const Game={
     if(events.length)syncActionState();
     return events;
   },
-  requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
+  requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
     const originalMsg=msg; // 失败后从原话重试，交物清单和待办审查只附一次
     sceneCtx?.miaoyan?.controller?.abort();
@@ -6338,8 +6360,9 @@ const Game={
     if(!sceneCtx?.supplyHearing)req.storyCheck=endReq?'settle':social?'emperor':'scene';
     const isTalk=compact&&!gift&&!perf&&!endReq&&sceneCtx;
     // 内容纠偏可能另外调用一次模型：选定真正要上屏的那份后再结一次账。
-    if(isTalk&&typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),req.modelLane))
-      req.inkAction=newTrialInkAction();
+    const owner=state,epoch=runEpoch;
+    req.inkAction=request.inkAction=storyInk(req.modelLane,retryInk);
+    if(!sceneCtx?.supplyHearing)req.storyAction=endReq?'close':isTalk?'talk':'';
     if(paceTurn)req.sceneBudget={retried:false};
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf),paceTurn&&!destiny&&!move&&!courtCue?choice:undefined)},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
@@ -6357,7 +6380,8 @@ const Game={
         }
         return p;
       };
-      let p=normalize(parsePayload(raw)),paceHeld=false,acceptedInkReply=raw;
+      const parseScene=text=>normalize(parsePayload(text,req.inkAction&&req.storyAction));
+      let p=parseScene(raw),paceHeld=false,acceptedInkReply=raw;
       const diagnose=q=>{
         if(!paceTurn)return {echo:'',handoff:''};
         const visible=this.sceneParts(q.scene||{});
@@ -6368,7 +6392,7 @@ const Game={
       let issue=diagnose(p);
       const sc0=p.scene||{},emptyResolve=sc0.state==='resolve'&&!this.sceneParts(sc0)?.length&&!sc0.line&&!p.narrative;
       // 格式修复和内容纠偏共用一次追加请求；先核原回包，较好的结果才替换它。
-      if(isTalk&&!offerScene.resolveRetried&&!req.sceneBudget?.retried&&(emptyResolve||issue.echo||issue.handoff)){
+      if(isTalk&&!offerScene.resolveRetried&&!req.sceneBudget?.retried&&!(req.inkAction?.sent>=2)&&(emptyResolve||issue.echo||issue.handoff)){
         offerScene.resolveRetried=true;
         if(req.sceneBudget)req.sceneBudget.retried=true;
         const note='【续演纠偏】'+(issue.handoff||issue.echo||'玩家没有结束对话。')+
@@ -6376,7 +6400,7 @@ const Game={
         try{
           const fixed=await callModel(msg+'\n'+note,{...req,noRetry:true,messages:retryMessages(req.messages,note)});
           if(sceneCtx!==offerScene||lastRequest!==request)return;
-          const candidate=normalize(parsePayload(fixed)),next=diagnose(candidate);
+          const candidate=parseScene(fixed),next=diagnose(candidate);
           const cs=candidate.scene||{};
           if((this.sceneParts(cs)?.length||cs.line||candidate.narrative)&&!next.echo&&(!next.handoff||issue.echo||emptyResolve)){
             p=candidate;issue=next;acceptedInkReply=fixed;
@@ -6387,14 +6411,19 @@ const Game={
         }
       }
       if(issue.echo&&!scenePaceEffect(p)){p=scenePaceHold();paceHeld=true;acceptedInkReply=null;}
-      if(req.inkAction&&acceptedInkReply)void settleTrialInk(req.inkAction,acceptedInkReply);
-      lastRequest=null;
+      // 被舍弃的草稿、本地兜底、已切档或中断的结算都不确认扣费。
+      const accept=()=>{
+        if(state!==owner||epoch!==runEpoch||lastRequest!==request)return;
+        lastRequest=null;
+        if(req.inkAction&&acceptedInkReply&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)
+          void settleTrialInk(req.inkAction,acceptedInkReply);
+      };
       if(sceneCtx?.banquet)guardBanquetCast(p);
       const sc=p.scene||{};
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
-      if(endReq){settleAtXun(()=>{
+      if(endReq){if(settleAtXun(()=>{
         if(!p._exitBlocked)keepCourtReply(replyDraft,p._courtPlan);
         if(sceneCtx?.endingAtThreshold){
           // 这回请求只结旧场。忽略模型编出的新场台词、旁白、展示用变化和未见证的交物。
@@ -6413,19 +6442,19 @@ const Game={
           this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{review:taskReview});
         }
         this._sceneResolve(p);
-      });return} // 只有玩家点「结束对话」才结算收场
-      if(gift){settleAtXun(()=>{
+      })!==false)accept();return} // 只有玩家点「结束对话」才结算收场
+      if(gift){if(settleAtXun(()=>{
         const first=offerScene.lines.length;
         this._giftResolve(p,gift);
         if(!p._exitBlocked&&sceneCtx===offerScene)this.showCounsel(counsel,first,sc);
         if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
-      });return}
-      if(perf){settleAtXun(()=>{
+      })!==false)accept();return}
+      if(perf){if(settleAtXun(()=>{
         const first=offerScene.lines.length;
         this._perfResolve(p,perf);
         if(!p._exitBlocked&&sceneCtx===offerScene)this.showCounsel(counsel,first,sc);
         if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
-      });return}
+      })!==false)accept();return}
       phase='EVENT_CHOICE';
       const talk=[sceneCtx?.displayTalk].find(t=>t?.reply===choice);
       if(talk&&(parts?.length||narr||sc.line))talk.answered=true;
@@ -6502,8 +6531,10 @@ const Game={
       if(!paceHeld&&!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
       this.renderSceneOpts(sopts);
       this.scrollChatEnd();
+      if(!hasText&&!sopts.length)acceptedInkReply=null;
+      accept();
     }).catch(e=>{
-      if(e.name==='AbortError'||sceneCtx!==offerScene||(lastRequest&&lastRequest!==request))return;
+      if(e.name==='AbortError'||state!==owner||epoch!==runEpoch||sceneCtx!==offerScene||lastRequest!==request)return;
       this.chatBusy(false);
       if(gift&&sceneCtx)sceneCtx.giftBusy=false; // 赠礼未成：礼物不曾扣下，原样留在囊中
       if(perf&&sceneCtx)sceneCtx.perfBusy=false; // 献艺未成：精力不曾扣下
@@ -7485,29 +7516,36 @@ const Game={
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
       _pendingWork:{key,text,note,next,cost,delivery,finalReply:listening,activeCheck}});
   },
-  async requestFinalPendingReply(msg,focus,opts){
+  async requestFinalPendingReply(msg,focus,opts,retryInk=null){
     const act=opts._pendingWork,item=pendingByKey(act.key),origin=state,turn=state.turn;
     if(!item?.work||item.work.due==null||item.work.due>turn)return;
-    lastRequest={type:'r1',msg,focus,cost:0,opts};
+    const inkAction=storyInk('other',retryInk);
+    const request=lastRequest={type:'r1',msg,focus,cost:0,opts,run:()=>{
+      if(state===origin&&state.turn===turn&&pendingByKey(act.key)===item)
+        return this.requestFinalPendingReply(msg,focus,opts,inkAction);
+    }};
     phase='NARRATING';UI.showBusy('听回话','正在听取回话……',true);
     try{
-      const raw=await callModel(msg,{messages:finalPendingReplyMessages(msg)});
+      const raw=await callModel(msg,{messages:finalPendingReplyMessages(msg),inkAction,storyAction:'pending'});
+      if(lastRequest!==request)return;
       if(state!==origin||state.turn!==turn||phase!=='NARRATING'||pendingByKey(act.key)!==item)return;
-      const payload=parsePayload(raw);
+      const payload=parsePayload(raw,inkAction&&'pending');
       if(payload.pendingOutcome)payload.pendingOutcome={status:payload.pendingOutcome.status,success:payload.pendingOutcome.success};
       const result=finalPendingReply(act,item,payload);
       UI.hideBusy();
       if(!result.unresolved){
-        settleAtXun(()=>{
+        if(settleAtXun(()=>{
           this.settlePendingResult({narrative:payload.narrative},{...act,checkedReply:result,cost:0});
           logXunAction(focus);syncActionState();UI.updateStatusbar();
-        });
+        })===false)return;
       }
       if(phase!=='NARRATING')return;
       this.backHome();
       this._placeCloseAfterResult=false;
       UI.actResult(focus,result.unresolved?result.note:filterText(payload.narrative),[]);
-    }catch(e){if(state===origin&&state.turn===turn&&phase==='NARRATING'){UI.hideBusy();this.handleCallErr(e)}}
+      lastRequest=null;
+      if(inkAction&&!result.unresolved)void settleTrialInk(inkAction,raw);
+    }catch(e){if(state===origin&&state.turn===turn&&lastRequest===request&&phase==='NARRATING'){UI.hideBusy();this.handleCallErr(e)}}
   },
   answerFactionApproach(accept){
     if(phase!=='FOCUS_SELECT')return;
@@ -7736,7 +7774,7 @@ const Game={
   handleCallErr(e){
     if(e.name==='AbortError')return;
     if(lastUseIdx!=null){const it=(state.inventory||[])[lastUseIdx];if(it){it.count=(Number(it.count)||0)+1;syncActionState()}lastUseIdx=null} // 使用失败，件数回滚
-    if(e.trialError){UI.errCard(e.message,null);return}
+    if(e.trialError){UI.errCard(e.message,e.detail);return}
     if(e.noKey){UI.errCard('尚未填写 API Key',null);return}
     if(e.empty){UI.errCard('生成失败：模型连续返回空内容（接口 JSON 模式偶发，已自动重试）',e.detail||'');return}
     UI.errCard('生成失败：'+e.message,[e.detail,e.raw].filter(Boolean).join('\n'));
@@ -7747,7 +7785,7 @@ const Game={
     lastRequest=null;
     if(r.run)r.run();
     else if(r.type==='r1')this.round1(r.msg,r.focus,r.cost,r.opts);
-    else if(r.type==='sc')this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf);
+    else if(r.type==='sc')this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf,r.inkAction);
     else if(r.type==='intel'&&sceneCtx===r.ctx)this.requestCourtIntel(r.choice);
     else if(r.type==='craft')this.craftRun(r.input);
     else if(r.type==='cook'&&this._place==='kitchen')this.kitRun(r.input);

@@ -474,3 +474,65 @@ test('窥心纠正只重试一次；仍串写的回包不会交回游戏',async(
   assert.equal(await ask(opts),okay);
   assert.equal(calls.length,4);
 });
+
+test('两种墨的拜访、接话、收场、赴宴、待办都接受已有正文的变体，仍拒绝空结果和单独数值',async()=>{
+  const line='请坐，这盏是桂花茶。',who='冯嫔';
+  const shapes=[
+    ['visit',{scene:{who,state:'ongoing',parts:[{type:'say',who,dialogue:line}]}}],
+    ['talk',{scene:{who,state:'ongoing',line}}],
+    ['close',{statePatch:{log:'在桂宫饮茶作别。'}}],
+    ['banquet',{scene:{who,state:'ongoing',parts:JSON.stringify([{role:'npc',who,speech:line}])}}],
+    ['pending',{pendingOutcome:{status:'done',note:'太医诊过脉，嘱本月静养。',success:true}}]
+  ];
+  for(const ink of ['hui','songyan']){
+    const {run,ask,replies,calls}=fixture();
+    run(`globalThis.Trial={scope:true,usesInk:()=>true,routeType:()=>'${ink}',routeModel:()=>'fixture',
+      endpoint:()=> 'https://dev.example/api/trial/chat',refresh:async()=>null}`);
+    for(const [storyAction,body] of shapes){
+      const content=JSON.stringify(body);
+      const action=run('newTrialInkAction()');
+      replies.push(Response.json({choices:[{message:{content},finish_reason:'stop'}],inkReceipt:storyAction}));
+      const result=await ask({storyAction,inkAction:action});
+      assert.equal(result,content);assert.equal(action.receipts.get(result),storyAction);
+      assert.equal(calls.at(-1).inkType,ink);
+      const normalized=run('parsePayload('+JSON.stringify(result)+',"'+storyAction+'")');
+      if(storyAction==='pending')assert.equal(normalized.narrative,body.pendingOutcome.note);
+      else if(storyAction!=='close')assert.equal(normalized.hasEvent,true);
+      assert.equal(action.posted,false);
+    }
+    assert.equal(calls.length,5);
+    const finished={scene:{state:'resolve'},changes:[],statePatch:{}};
+    const read=body=>run('parsePayload('+JSON.stringify(JSON.stringify(body))+',"close")');
+    assert.equal(read(finished).narrative,'');
+    assert.equal(read({...finished,narrative:''}).narrative,'');
+    assert.throws(()=>read({...finished,scene:{state:'ongoing'}}));
+    assert.throws(()=>read({scene:finished.scene}));
+    for(const [kind,p] of [['talk',{}],['close',{statePatch:{'protagonist.silver':80}}],['close',{changes:['银两 +80']}],
+      ['pending',{pendingOutcome:{status:'done'}}],['banquet',{hasEvent:true,narrative:'空席。'}]]){
+      assert.throws(()=>run('parsePayload('+JSON.stringify(JSON.stringify(p))+',"'+kind+'")'));
+    }
+    assert.throws(()=>run(`parsePayload('{"statePatch":{"log":"未落盘"}','close')`),/未闭合/);
+  }
+});
+
+test('笔墨遇 HTTP 或缺回执立即停下，格式不符只纠正一次，截断才恢复本场原输出预算',async()=>{
+  const {run,ask,calls,replies}=fixture();
+  run(`globalThis.Trial={scope:true,usesInk:()=>true,routeType:()=> 'songyan',routeModel:()=> 'haiku',
+    endpoint:()=> 'https://dev.example/api/trial/chat',refresh:async()=>null};`);
+  const trial=()=>ask({inkAction:run('newTrialInkAction()'),storyAction:'visit',openingForm:'appointment',maxTokens:2100});
+  const reply=(text,finish_reason,inkReceipt)=>Response.json({choices:[{message:{content:text},finish_reason}],inkReceipt});
+  const text=JSON.stringify({narrative:'你来桂宫问安。',hasEvent:false});
+  replies.push(Response.json({code:'upstream_timeout',message:'上游生成超时，未扣笔墨。'},{status:502}));
+  await assert.rejects(trial(),e=>e.status===502&&/松烟墨.+502.+upstream_timeout/.test(e.detail));
+  assert.equal(calls.length,1);
+  replies.push(reply(text,'stop'));await assert.rejects(trial(),/回执/);
+  assert.equal(calls.length,2);
+  replies.push(reply('{}','stop','bad-1'),reply('{}','stop','bad-2'));
+  await assert.rejects(trial(),e=>/剧情校验/.test(e.detail));assert.equal(calls.length,4);
+  assert.deepEqual(calls.slice(-2).map(x=>x.max_tokens),[1100,1100]);
+  replies.push(reply('{"narrative":"','length','short'),reply(text,'stop','complete'));
+  assert.equal(await trial(),text);
+  assert.deepEqual(calls.slice(-2).map(x=>x.max_tokens),[1100,2100]);
+  assert.equal(calls[4].actionId,calls[5].actionId);
+  assert.equal(calls.length,6);
+});
