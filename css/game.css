@@ -769,6 +769,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:flex-start;gap:clamp(4px,2vw,10px);padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
 /* 签条式标题：按菜单类别使用低饱和小画标。 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
+.sheet-title[tabindex="-1"]:focus{outline:none}
 .sheet-title::before{
   content:"";width:17px;height:17px;flex:none;
   background:var(--sheet-title-art,url('../assets/ui/menu-marks/flower.svg')) center/contain no-repeat;
@@ -779,8 +780,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
 .sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
 #sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
-.sheet-close{font-size:18px;font-weight:700;color:var(--ink-soft);letter-spacing:.1em;min-width:48px;min-height:44px;padding:0 6px;margin-inline-start:auto;border-radius:3px;box-shadow:0 2px 6px transparent;transition:box-shadow .18s ease,color .18s ease}
-.sheet-close:active{box-shadow:0 2px 7px rgba(88,51,40,.24);color:var(--ink)}
+.sheet-close{font-size:18px;font-weight:700;color:var(--ink-soft);letter-spacing:.1em;min-width:48px;min-height:44px;padding:0 6px;margin-inline-start:auto;transition:color .14s ease}
+.sheet-close:is(:active,:focus-visible){color:var(--cinnabar)}
+.sheet-close:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
 /* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
 .skill-sheet-enter{overflow-x:hidden}
@@ -2934,6 +2936,12 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .fan-chapter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--gauze-line);text-align:left}
 .fan-chapter-row small,.fan-cast small{font-size:12px;color:var(--ink-soft)}
 .fan-chapter-row[aria-current] small{color:var(--emphasis);font-weight:600}
+.butterfly-manual-entry{display:flex;justify-content:center;margin:8px 0 0}
+button#butterflyManual{min-height:36px;padding:4px 8px;background:none;border:0;border-radius:0;box-shadow:none;transform:none;filter:none;font:14px/1.5 var(--serif);color:var(--emphasis);text-shadow:none}
+button#butterflyManual:is(:active,:focus-visible){color:var(--cinnabar);outline:none;text-decoration:underline;text-underline-offset:3px}
+details#butterflyManual{border:0}
+details#butterflyManual>summary{color:var(--emphasis)}
+details#butterflyManual>summary:active{color:var(--cinnabar)}
 #butterflyManualBody{max-height:32dvh;overflow:auto;overscroll-behavior:contain;font-size:14px;line-height:1.65}
 #butterflyManualBody summary{cursor:pointer;padding:10px 0;border-bottom:1px solid var(--gauze-line)}
 #butterflyManualBody p{margin:.6em 0;overflow-wrap:anywhere}
