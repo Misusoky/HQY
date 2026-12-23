@@ -9,9 +9,9 @@ const PanelGuides=(()=>{
   const grade=title=>typeof courtThreshold==='function'?courtThreshold(title):title;
   const pages={
     'screen-main':[
-      tip('#hsAllowance','先领这个月的份例','点这里领月俸、手作材料和食材，每月能领一次，不花精力。领完这个月的份例，按钮就会收起来。'),
+      tip('#hsAllowance','先领这个月的份例','点绛红色的「领取份例」，就能领月俸、手作材料和食材。每月能领一次，不花精力，领完这枚签就会收起来。'),
       tip('[data-tab="宫务"]','这一旬先做什么？','每旬能办多少事，要看顶栏还剩多少精力。没想好从哪儿开始，就来「宫务」看看谁在等你回话。'),
-      tip('#hsOut','出门结识宫里的人','想找人说话，点「出门」去看宫城图。比如去「六宫」登门，聊熟了可以打听对方的喜好，也有机会拜她为师。'),
+      tip('#hsOut','出门结识宫里的人','点门边竖着的「出门」签去看宫城图。比如去「六宫」登门，聊熟了可以打听对方的喜好，也有机会拜她为师。'),
       tip('#hsScroll','接着走入宫时选的路','左右滑动屋子就能找到「绘卷」。来这里看主线还缺什么，平日里把条件凑齐，再回来亲自演这一章。'),
       tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
     ],
@@ -50,7 +50,14 @@ const PanelGuides=(()=>{
     问诊:tip(['@凭所学搭脉', '.npcrow', '.sheet-note'],'谁替谁诊脉？','这里是你替对方诊脉。医术入门后，点一份医案，或选「凭所学搭脉」，回到对话点「发送」就会花 15 点精力诊看。自己不舒服要去太医院。'),
     节宴献艺:tip(['.itemrow', '.sheet-note'],'选哪一门上场？','还在席上时，点一门已经入门的才艺或练好的曲目就会上场，花 15 点精力，一场宴只能献一次。挑拿手的更稳，表现好能得赏，失手也会惹来议论。'),
     宫谱:tip('.sheet-snav button.on','想了解一个人？','想了解一个人再去见她，可以先在这里翻她的档案。找自己身边当差的人，点左边写着你住处名字的那一栏。'),
-    NPC详情:root=>root.querySelector('.npcbody[data-exit]:not([data-exit=""])')?[]:tip(['@近来', '.npc-section summary'],'怎么找个话头？','想和这个人打交道，可以展开「近来」找个话头。好感到 20 后，在概况里能看到对方会什么才艺，碰到你还没入门的，也许能向她求师。'),
+    NPC详情:root=>{
+      if(root.querySelector('.npcbody[data-exit]:not([data-exit=""])'))return [];
+      const bond=typeof SKILL_INTEL_BOND==='number'?SKILL_INTEL_BOND:20;
+      const overview=tip('[data-section="overview"]>summary','对方擅长什么？','在「概况」里看你们的交情。相识后，好感到 '+bond+' 就能看对方的才艺。若有「求师」，先看要花多少精力。');
+      const recent=root.querySelector('[data-section="activity"]>summary');
+      if(!recent)return overview;
+      return [overview,tip('[data-section="activity"]>summary','怎么找个话头？','展开「'+recent.textContent.trim()+'」，看看对方最近遇到了什么事。想往前翻，可以点「查看完整记录」。')];
+    },
     宫人详情:tip(['@差事', '.npc-section summary'],'哪些人可以托付？','好感是她对你亲不亲，忠诚才关系到她会不会离心。打算把事交给她，可以先看所长和忠诚，再展开「差事」选岗位。'),
     完整记录:skip('人物逐旬见闻，来源和时间已有标记'),
     差事安排:tip(['.duty-section summary', 'summary'],'怎么派差？','把合适的宫人派到岗位上，她就能替你做事。比如想让人代做菜，展开膳食的差事，点一位宫人看清分工，再点同一人确认。名额满了，要先卸下原来的人。'),
@@ -188,7 +195,7 @@ const PanelGuides=(()=>{
     ];
   }
   function chatHelp(){
-    const input=tip('#chatInput','这一场由你接话','写下想说的话或想做的动作。想请人帮忙，可以把要帮谁、怎么办一并说清楚。');
+    const input=tip('#chatInput','这一场由你接话','括号里是动作。你可以写一句话，也可以写一个动作。想请人帮忙，就说清要帮谁、怎么办。');
     if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
     const court=sceneCtx?.intrigue||sceneCtx?.scheme||courtVisitCase();
     return [input,
@@ -453,7 +460,7 @@ const PanelGuides=(()=>{
     dawnModal:'晨报',pregModal:'孕事通知',questModal:'任务通知',dreamModal:'开局剧情与命途说明',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
-  const aliases={人物:'宫谱',局面:'大事记',吩咐:'宫谱'};
+  const aliases={人物:'宫谱',人物详情:'NPC详情',局面:'大事记',吩咐:'宫谱'};
   const inlineExceptions={
     '题名、后宫设定、故事、入梦':'新档必经流程保留原说明，不插入引导',
     '规则折叠、人物名单分组、已办家事、暗流账条目':'原文说明或同类记录展示，不产生独立操作',
@@ -698,7 +705,13 @@ const PanelGuides=(()=>{
     const detached=available<100;
     card.style.maxHeight=Math.max(0,detached?h-t-2*margin:available)+'px';
     const left=clamp((x+end-card.offsetWidth)/2,l+pad,w-card.offsetWidth-pad);
-    const top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;
+    let top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;
+    // 竖屏的分类栏和衣样在确认键上方，提示放到立绘上，金框仍指向原按钮。
+    if(view.key==='fitting'&&above&&!detached&&target.closest('#fitClothes')){
+      const rack=view.root.querySelector('.fit-rack nav').getBoundingClientRect();
+      const clear=rack.top-frame.top-card.offsetHeight-gap;
+      if(clear>=t+margin)top=Math.min(top,clear);
+    }
     card.style.left=left+'px';card.style.top=clamp(top,t+margin,h-card.offsetHeight-margin)+'px';
     card.dataset.side=detached?'floating':above?'above':'below';
     card.style.setProperty('--point',clamp((x+end)/2-left,20,card.offsetWidth-20)+'px');

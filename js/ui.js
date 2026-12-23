@@ -31,20 +31,34 @@ const UI={
     if(!state||!state.protagonist)return;
     const p=state.protagonist;
     const t=state.time||{};
-    $('#tbEra').textContent=(t.era||'')+(t.year?' '+t.year+' 年':'');
-    $('#tbXun').textContent=fmtTime().replace(/^.*?年/,'');
+    const home=$('#homeName');
+    if(home)home.textContent=Game.homeLocation()||'住处';
+    // 封号、位份和金额独立排版，不让长名字挤掉相邻的栏位。
+    const write=(id,value,limit=4)=>{
+      const cell=$(id);
+      const text=String(value??'—');
+      cell.textContent=text;
+      cell.classList.toggle('compact',text.length>limit);
+      cell.classList.toggle('long',text.length>limit+1);
+    };
+    write('#tbEra',(t.era||'')+(t.year?toCN(t.year)+'年':''));
+    write('#tbXun',fmtTime().replace(/^.*?年·?/,''));
     const {epithet,title:rankTitle,rank}=protagonistRankParts(state);
     const epCell=$('#tbEpithetStat');
     if(epCell){
       epCell.hidden=!epithet;
       epCell.parentElement.classList.toggle('with-epithet',!!epithet);
-      $('#tbEpithet').textContent=epithet||'—';
+      write('#tbEpithet',epithet||'—',2);
     }
-    $('#tbRank').textContent=courtInExile()?'冷宫':courtLabel(rankTitle||rank)||'—';
-    $('#tbSilver').textContent=p.silver??'—';
-    $('#tbPoints').textContent=p.points??'—';
+    write('#tbRank',courtInExile()?'冷宫':courtLabel(rankTitle||rank)||'—',2);
+    write('#tbSilver',p.silver);
+    write('#tbPoints',p.points);
     const e=Math.round(state.energy??ENERGY_MAX);
-    const en=$('#tbEnergy');if(en){en.textContent=e+'/'+ENERGY_MAX;en.style.color=e>50?'#f5efe3':(e>20?'#e8c98d':'#f2b8a8')}
+    const en=$('#tbEnergy');
+    if(en){
+      en.innerHTML=e+'<small>/'+ENERGY_MAX+'</small>';
+      en.style.color=e>50?'#fffbf4':(e>20?'#f4d9a7':'#ffbfac');
+    }
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
   },
   sheetRoomDisplay(kind){
@@ -65,18 +79,31 @@ const UI={
     const ox=(cw-dw)/2,oy=ch-dh; // 锚定底部
     const tb=document.querySelector('#globalbar');
     if(tb&&tb.classList.contains('on')){const h=Math.round(tb.getBoundingClientRect().height);if(h)document.documentElement.style.setProperty('--gbar-h',h+'px')}
-    const minY=(tb?tb.offsetHeight:54)+16;
+    const barHeight=tb?tb.offsetHeight:54;
     const nav=document.querySelector('#screen-main .tabbar');
     const navTop=nav?nav.getBoundingClientRect().top:ch-66; // 页签实际顶边：随底部安全区浮动
     // 先统一读取尺寸。边量边写位置会让浏览器为每个按钮重新排版。
     const positions=Array.from(document.querySelectorAll('#hotspots .hs'),el=>{
       const anchor=typeof RoomPan!=='undefined'?RoomPan.hotspotAnchor(el.id):null;
-      const px=anchor?.x??Math.min(Math.max(ox+parseFloat(el.dataset.x)*dw,58),cw-58);
+      const halfW=el.offsetWidth/2;
+      const px=anchor?Math.max(anchor.x,halfW+5):Math.min(Math.max(ox+parseFloat(el.dataset.x)*dw,58),cw-58);
       const halfH=(el.offsetHeight||54)/2;
+      const minY=barHeight+(anchor?halfH+6:16);
       const floor=anchor||el.classList.contains('hs-up')?navTop-12-halfH:ch-158; // 标签在上的键须整体停在页签上方
       const py=Math.min(Math.max(anchor?.y??(oy+parseFloat(el.dataset.y)*dh),minY),floor);
-      return {el,px,py};
+      return {el,px,py,halfW,halfH,anchor};
     });
+    // 按实际签宽留缝。短屏裁掉了部分门楣，顶栏下的几个入口要彼此让开。
+    const sign=Object.fromEntries(positions.filter(p=>p.anchor).map(p=>[p.el.id,p]));
+    const beside=(left,right)=>{
+      if(left&&right&&Math.abs(left.py-right.py)<left.halfH+right.halfH+4)
+        right.px=Math.max(right.px,left.px+left.halfW+right.halfW+6);
+    };
+    beside(sign.hsScroll,sign.hsRest);
+    beside(sign.hsDressing,sign.hsButterfly);
+    for(const [upper,lower] of [[sign.hsOut,sign.hsCourtyard],[sign.hsDressing,sign.hsScroll]]){
+      if(upper&&lower)lower.py=Math.max(lower.py,upper.py+upper.halfH+lower.halfH+4);
+    }
     for(const {el,px,py} of positions){
       el.style.left=px+'px';
       el.style.top=py+'px';
@@ -911,7 +938,7 @@ const UI={
     const tail=String(p.id)===DESTINY_PLOT_ID?'不设期限':(p.dueText||(p.latest!=null?'有期限':'缓图'));
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
-    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt">${cnt}</span><span class="go">详情›</span></button>`;
+    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">详情›</span></button>`;
   },
   sheetCourtCrisis(){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1461,7 +1488,9 @@ const UI={
       const action=locked?`UI.goSheet('求艺','${k}')`:`UI.pickSkill('${k}')`;
       const val=key?Number(sk[key])||0:0;
       return `<button class="skillcell${locked?' lock':''}" onclick="${action}">
-        <span>${k}</span><span class="num">${locked?'求艺 · 未入门':`${val}<span class="sk-lv">${SKILL_LEVEL(val)}</span>`}</span></button>`;
+        <span class="skill-stamp" aria-hidden="true" data-glyph="${escAttr(k[0])}"></span>
+        <span class="sk-name">${k}</span>${locked?'<span class="sk-lv">求艺 · 未入门</span>':
+          `<span class="num">${val}</span><span class="sk-lv">${SKILL_LEVEL(val)}</span>`}</button>`;
     }).join('');
     return `<div class="skillgrid">${cells}</div>`;
   },
@@ -1835,6 +1864,10 @@ const UI={
     </div>`;
   },
   materialEffectHint(name){return craftMaterialBias(name)==='recovery'?craftMaterialHint(name):''},
+  ingredientIcon(name){
+    const pos=typeof CookCatch!=='undefined'&&CookCatch.iconPosition?.(name);
+    return pos?`<span class="catch-icon" aria-hidden="true" style="background-position:${pos}"></span>`:'';
+  },
   materialPickCard(m,selected,limit,kitchen=false){
     const sel=Object.hasOwn(selected,m.name);
     const left=Math.max(0,m.count-(sel?1:0));
@@ -1842,6 +1875,7 @@ const UI={
     const disabled=!sel&&Object.keys(selected).length>=limit;
     return `<button type="button" class="studio-swatch workbench-material" aria-pressed="${sel}" ${disabled?'disabled':''} data-craft-material="${escAttr(m.name)}" onclick="Game.${kitchen?'kitMat':'craftMat'}(this.dataset.craftMaterial)">
       <span class="studio-swatch-title">${esc(m.name)}</span><span class="studio-swatch-desc">余 ${left} 份${bias?' · '+esc(bias):''}</span>
+      ${kitchen?this.ingredientIcon(m.name):''}
       ${sel?'<span class="studio-seal" aria-hidden="true"></span>':''}
     </button>`;
   },
@@ -2185,7 +2219,7 @@ const UI={
     const oldMarker=oldNav?.querySelector('.sheet-tab-marker');
     const previous=oldMarker?.getBoundingClientRect();
     const keepFocus=oldNav?.contains(document.activeElement);
-    title.textContent=name;
+    title.textContent=name==='NPC详情'?'人物详情':name;
     $('#sheet')?.classList?.toggle?.('settings-sheet',name==='设置');
     if(title.dataset){
       const marks={
@@ -2302,7 +2336,7 @@ const UI={
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
     if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
     const previousPage=$('#sheetTitle').textContent;
-    this.sheetStack.push(previousPage);
+    this.sheetStack.push(previousPage==='人物详情'?'NPC详情':previousPage);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
     this.renderSheet(name,param);
     if(previousPage==='才艺修习'&&(name==='修习练法'||name==='求艺')){
@@ -2412,12 +2446,16 @@ const UI={
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
-      {k:'属性',html:`<div class="sec">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}${standing}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
+      {k:'属性',html:`<div class="sec status-attributes"><div class="status-meters">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}</div>${standing}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
     panes.push({k:'孕事',html:this.nightLedgerHtml()});
-    const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}<span>${esc(p.name||'主角')}</span></div>`;
+    const {epithet,title,rank}=protagonistRankParts(state);
+    const home=Game.homeLocation();
+    const caption=courtInExile()?'冷宫':[epithet,courtLabel(title||rank),home].filter(Boolean).join(' · ');
+    const portrait=`<div class="status-portrait">${avatarHtml(p.name,'status-avatar')}
+      <div><div class="status-caption">${esc(caption)}</div><div class="status-name">${esc(p.name||'主角')}</div></div></div>`;
     return portrait+this.splitPanes('状态',panes);
   },
   rankPaneHtml(){ // 晋位：四项实绩满足一项即可呈报，每多一项多晋一阶
@@ -2774,7 +2812,13 @@ const UI={
         :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
         :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
-      return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})"><span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>${qtag}${ctag}${ftag}${srcTag}${durableTag}${useTag}<span class="nr-rel num">${count}</span></button>`;
+      const stamp=String(it.name).match(/[一-鿿]/)?.[0]||'物';
+      const labels=qtag+ctag+ftag+srcTag+durableTag+useTag;
+      return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})">
+        <span class="item-stamp" aria-hidden="true" data-glyph="${escAttr(stamp)}">${it.matKind==='食'?this.ingredientIcon(it.name):''}</span>
+        <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}
+          ${labels?`<span class="item-labels">${labels}</span>`:''}</span>
+        <span class="nr-rel num">${count}</span></button>`;
     }));
     return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
       ${notes[bagPane]?`<div class="sheet-note" style="margin:16px 0 6px">${esc(notes[bagPane])}</div>`:''}`
@@ -3203,17 +3247,21 @@ const UI={
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>
       <div class="sheet-note" style="margin-top:10px">${it.mat?'入手作料。':'入行囊。'}</div>`;
   },
-  relBadge(who){
+  relInfo(who){
     const r=(state.relationships||{})[who];
     const isObj=r&&typeof r==='object';
     const val=isObj?r.value:r;
     const num=(typeof val==='number')?val:null;
     if(isObj&&r.type==='仇恨'){ // 仇恨值是敌意深浅，不能拿好感档位读成"往来密切"
       const tag=num==null?'宿怨':(num>=50?'积怨已深':(num>=20?'有嫌隙':(num>0?'不睦':'有隙')));
-      return `<span class="relpill p-bad">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
+      return {tag,cls:'p-bad',num,label:'仇恨'};
     }
     const cls=num==null?'p-mid':(num>=50?'p-good':(num>0?'p-mid':'p-bad'));
     const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
+    return {tag,cls,num,label:isObj&&r.type==='好感'?'好感':'关系'};
+  },
+  relBadge(who,info=this.relInfo(who)){
+    const {tag,cls,num}=info;
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
   sheetRegistry(letterKey){
@@ -3494,12 +3542,21 @@ const UI={
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
-    const identity=`<div class="nd-head">${avatarHtml(id,'nd-av')}<div><div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-        <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div></div></div>`;
+    const bond=this.relInfo(id);
+    const showBond=bond.num!=null&&!exit;
+    const identity=`<div class="nd-head npc-portrait">
+        <div class="portrait-sprig" aria-hidden="true"></div>${avatarHtml(id,'nd-av')}
+        <div class="portrait-caption">
+          <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div>
+          <div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
+          ${showBond?`<div class="portrait-bond ${bond.cls}">${esc(bond.tag)}</div>`:''}
+        </div></div>`;
     const overview=`${exit?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(exit)}</span></div>`: ''}
-        <div class="rowline"><span class="rk">关系</span><span class="rv npc-detail-bond">${this.relBadge(id)}</span></div>
+        <div class="npc-metrics${showBond?' with-bond':''}">
+        <div class="rowline"><span class="rk">${showBond?bond.label:'关系'}</span><span class="rv npc-detail-bond">${this.relBadge(id,bond)}</span></div>
         ${n?`<div class="npc-detail-stats"><div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>
         ${isConsortNpc(id,n)?`<div class="rowline"><span class="rk">宠爱</span><span class="rv num">${clamp01_100(Number(n.favor)||0)}</span></div>`:''}</div>`:''}
+        </div>
         <div class="rowline"><span class="rk">性情</span><span class="rv">${esc(traits.join('、')||'尚不清楚')}</span></div>
         ${exit?'':this.npcSkillsSection(id,n)}`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody" data-exit="${escAttr(exit||'')}">

@@ -4491,6 +4491,8 @@ const Game={
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;
+    const heading=$('#chatTitle');
+    if(heading)heading.textContent=String(where||'').trim()||'剧情对话';
     let file=this.placeBgOf(where);
     if(!file&&this._place!=='liugong')file=PLACES[this._place]?.bg; // 人在某处场景页：沿用该处（六宫是宫道，不算场地）
     if(!file){ // 没写去处：与妃嫔相见按她的宫室，与皇嗣相见按子女房

@@ -177,6 +177,17 @@ test('首次串门与私访引导只用公开称谓和已听回话，故人页�
   assert.equal(pages.NPC详情({querySelector:()=>true}).length,0);
   assert.match(pages.NPC详情({querySelector:()=>false}).text,/求师/);
 });
+test('人物详情沿用已有的说明记录，金框指向当前人物的近来栏',()=>{
+  assert.equal(aliases.人物详情,'NPC详情');
+  for(const label of ['她近来','他近来']){
+    const target='[data-section="activity"]>summary';
+    const [first,step]=pages[aliases.人物详情]({querySelector:s=>s===target?{textContent:label}:null});
+    assert.equal(first.target,'[data-section="overview"]>summary');
+    assert.match(first.text,/求师/);
+    assert.equal(step.target,target);
+    assert.ok(step.text.includes('「'+label+'」'));
+  }
+});
 test('孕事只按眼下能看到的内容说明，未请脉不提前报喜，有子女才引导教养',()=>{
   const state={pregnancy:null};
   const guide=vm.runInNewContext(src+';PanelGuides.tabs.状态.孕事',{state});

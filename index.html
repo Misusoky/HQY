@@ -23,8 +23,8 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=345">
-<link rel="stylesheet" href="css/panel-guides.css?v=277">
+<link rel="stylesheet" href="css/game.css?v=346">
+<link rel="stylesheet" href="css/panel-guides.css?v=346">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
 <link rel="stylesheet" href="css/courtyard-planting.css?v=284">
@@ -162,6 +162,8 @@ if (navigator.standalone === true ||
   </div>
     </div>
   </div>
+  <div class="home-banner"><span id="homeName"></span><i aria-hidden="true"></i></div>
+  <div class="home-distance" aria-hidden="true"></div>
   <div id="dim"></div>
   <nav class="tabbar">
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
@@ -247,7 +249,7 @@ if (navigator.standalone === true ||
     <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('eastMarket')"><i></i><span>东市</span></button>
     <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
     <button class="hs" style="left:56%;top:71%" onclick="Game.cityGo('teahouse')"><i></i><span>茶楼</span></button>
-    <button class="hs" style="left:91%;top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
+    <button class="hs" style="left:min(91%,calc(100% - 36px));top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
     <button id="cityFamily" class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
     <button class="hs" style="left:82%;top:85%" onclick="Game.cityGo('blackMarket')"><i></i><span>黑市</span></button>
   </div>
@@ -708,7 +710,7 @@ if (navigator.standalone === true ||
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
 <script src="js/model.js?v=343"></script>
-<script src="js/ui.js?v=343"></script>
+<script src="js/ui.js?v=346"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=298"></script>
 <script src="js/dressing.js?v=289"></script>
@@ -716,7 +718,7 @@ if (navigator.standalone === true ||
 <script src="js/fit-seams.js?v=274"></script>
 <script src="js/fitting.js?v=289"></script>
 <script src="js/embroidery.js?v=69"></script>
-<script src="js/cook-catch.js?v=63"></script>
+<script src="js/cook-catch.js?v=346"></script>
 <script src="js/incense-dial.js?v=65"></script>
 <script src="js/room-pan.js?v=216"></script>
 <script src="js/pill-press.js?v=75"></script>
@@ -732,8 +734,8 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=343"></script>
-<script src="js/panel-guides.js?v=343"></script>
+<script src="js/game.js?v=346"></script>
+<script src="js/panel-guides.js?v=346"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>
 </html>

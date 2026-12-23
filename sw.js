@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-345';
+const VERSION = 'hqy-346';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -16,7 +16,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=345',
+  './css/game.css?v=346',
   './css/fit-seams.css?v=268',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -35,7 +35,7 @@ const ASSETS = [
   './js/trial.js?v=331',
   './js/model.js?v=343',
   './js/sfx.js?v=216',
-  './js/ui.js?v=343',
+  './js/ui.js?v=346',
   './js/dev-numbers.js?v=224',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=216',
@@ -56,13 +56,13 @@ const ASSETS = [
   './js/studio-practice.js?v=177',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=247',
-  './js/game.js?v=343',
-  './js/panel-guides.js?v=343',
-  './css/panel-guides.css?v=277',
+  './js/game.js?v=346',
+  './js/panel-guides.js?v=346',
+  './css/panel-guides.css?v=346',
   './js/courtyard-planting.js?v=284',
   './css/courtyard-planting.css?v=284',
   './js/embroidery.js?v=69',
-  './js/cook-catch.js?v=63',
+  './js/cook-catch.js?v=346',
   './js/incense-dial.js?v=65',
   './assets/ui/kitchen/ingredients.webp',
   './manifest.webmanifest?v=276',
@@ -70,7 +70,18 @@ const ASSETS = [
   './assets/fonts/map-brush-labels.ttf?v=4',
   './assets/ui/cover.jpg',
   './assets/ui/home-courtyard-v344.webp',
-  './assets/ui/bottom-tab-marks.webp?v=78',
+  './assets/ui/start-path-background.webp?v=346',
+  './assets/ui/menu-marks/tab-mirror.svg?v=346',
+  './assets/ui/menu-marks/tab-pouch.svg?v=346',
+  './assets/ui/menu-marks/tab-register.svg?v=346',
+  './assets/ui/menu-marks/tab-hall.svg?v=346',
+  './assets/ui/menu-marks/pendant.svg?v=346',
+  './assets/ui/menu-marks/settings.svg?v=346',
+  './assets/ui/menu-marks/help.svg?v=346',
+  './assets/ui/menu-marks/brush.svg?v=346',
+  './assets/ui/menu-marks/hand-fan.svg?v=346',
+  './assets/ui/menu-marks/corner.svg?v=346',
+  './assets/fonts/silk-brush.woff2?v=346',
   './assets/ui/palace-news-paper.svg',
   './assets/audio/ui/click1.wav',
   './assets/rooms/suju.jpg',

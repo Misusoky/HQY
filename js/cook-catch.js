@@ -39,10 +39,13 @@ const CookCatch=(()=>{
     function unlock(){if(first===null&&second===null)locked=false}
     return {cells,found,matched,flip,hideMismatch,unlock,get locked(){return locked}};
   }
-  function icon(node,name){
+  function iconPosition(name){
     const i=indexes.get(name);
+    return i==null?'':`${(i%8)*100/7}% ${Math.floor(i/8)*25}%`;
+  }
+  function icon(node,name){
     node.className='catch-icon';
-    node.style.backgroundPosition=`${(i%8)*100/7}% ${Math.floor(i/8)*25}%`;
+    node.style.backgroundPosition=iconPosition(name);
     node.setAttribute('aria-hidden','true');
   }
   let exitTimer;
@@ -130,5 +133,5 @@ const CookCatch=(()=>{
     modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
     return {result,signal:request.signal,close};
   }
-  return {names,makeDeck,makeBoard,open};
+  return {names,makeDeck,makeBoard,iconPosition,open};
 })();
