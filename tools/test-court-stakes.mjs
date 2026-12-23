@@ -15,7 +15,7 @@ function fixture(){
     window:{addEventListener(){}},setTimeout(){},clearTimeout(){},
     localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)}});
   const run=code=>vm.runInContext(code,ctx);
-  for(const key of ['content','rules','storage','model','ui','game']){
+  for(const key of ['content','rules','social-visits','storage','model','ui','game']){
     const file='js/'+key+'.js';
     vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
   }
@@ -709,4 +709,21 @@ test('同样图帝宠，口信与曲功分别有具体质疑，求助承接证�
   assert.equal(run('plain===LAYOUT_ROUTES.favor'),true);
   assert.ok(run('r.summary.includes(context)&&!r.story.includes(context)'));
   assert.match(run('r.story'),/柳贵人.*申辩.*交班牌/);
+});
+
+test('同旬有约又对她布局，失约与主动布局各落一次，回访不冒充新案或增加实损',()=>{
+  const {run,val}=fixture();
+  run(`state.relationships[A].value=32;
+    state.socialVisits=[{turn:state.turn,who:A,from:'npc',kind:'tea',status:'booked'}];
+    layoutRoll=()=>({won:true,roll:0});Math.random=()=>0;
+    const row=pressure(A,'赴约',2);
+    restore();const first=SocialVisits.expire(state);
+    restore();const second=SocialVisits.expire(state);
+    step();layoutReactionsAtDawn(state);layoutReactionsAtDawn(state);
+    const visitor=SocialVisits.rebuke(state);`);
+  assert.deepEqual(val('[first.length,second.length,layoutRelation(state,A).value,row.bondAfter,row.loss]'),[1,0,27,31,3]);
+  assert.equal(run('layoutGrudge(state,A).points'),3);
+  assert.equal(run('visitor.reasonKind'),'social-rebuke');
+  assert.equal(run('state.npcLife.news.filter(x=>x.kind.startsWith("暗流/回音/")).length'),1);
+  assert.equal(run('pendingResponse()??null'),null);
 });
