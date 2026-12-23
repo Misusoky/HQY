@@ -116,7 +116,7 @@ test('选名、取消、满额和驳回不发；换位号后仍按本档实际�
   assert.equal(run('prize().name'),'雨滴青瓷簪');
   assert.equal(run('state.protagonist.silver'),114);
   run(`advance();state.inventory=[];state.protagonist.rank='从一品皇贵妃';
-    table.正一品={names:['皇后','元妃'],cap:2};state.npcs.后={rank:'正一品皇后'};
+    state.rankProg.merit=3; table.正一品={names:['皇后','元妃'],cap:2};state.npcs.后={rank:'正一品皇后'};
     Game.seekPromotion();Game.chooseTopTitle(0)`);
   assert.equal(run('state.protagonist.rank'),run('TOP_PEER'));
   assert.equal(run('prize().name'),'日月合璧金冠');
@@ -140,7 +140,7 @@ test('旧档跳级与破格只发落点。重载、降位、剧情仿造或索�
   assert.equal(run('state.protagonist.silver'),120);
   assert.equal(run('state.inventory.filter(x=>x.rankGift).length'),1);
   assert.equal(run('state.inventory.find(it=>it.bag==="fabric").count'),1);
-  run(`advance();state.time.month=9;state.protagonist.attributes.忌惮=99;Game.seekPromotion()`);
+  run(`advance();state.time.month=9;state.protagonist.attributes.忌惮=99;state.rankProg.merit=1;Game.seekPromotion()`);
   assert.equal(run('state.protagonist.silver'),140);
   assert.equal(run('prize().count'),1);
   assert.equal(run('state.inventory.find(it=>it.bag==="fabric").count'),2);

@@ -5218,14 +5218,23 @@ function rankScoreOf(rank){
    （PROMOTION_RUNGS 台阶，答应→美人→贵人→嫔…）；need 固定 1，留着只为沿用旧结构。
    资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
 const RANK_GATE=[
-  {max:3, need:1, favor:35, fear:18, merit:1},   // 官女子—选侍
-  {max:7, need:1, favor:50, fear:30, merit:1},   // 答应—美人
-  {max:9, need:1, favor:58, fear:40, merit:1},   // 才人、贵人
-  {max:11,need:1, favor:64, fear:48, merit:2},   // 嫔、贵嫔
-  {max:21,need:1, favor:70, fear:56, merit:2},   // 九嫔—妃
-  {max:27,need:1, favor:76, fear:66, merit:3},   // 四妃—皇贵妃
-  {max:99,need:1, favor:999,fear:999,merit:99}
+  {max:3, need:1, favor:35, merit:1},   // 官女子—选侍
+  {max:7, need:1, favor:50, merit:1},   // 答应—美人
+  {max:9, need:1, favor:58, merit:1},   // 才人、贵人
+  {max:11,need:1, favor:64, merit:2},   // 嫔、贵嫔
+  {max:21,need:1, favor:70, merit:2},   // 九嫔—妃
+  {max:27,need:1, favor:76, merit:3},   // 四妃—皇贵妃
+  {max:99,need:1, favor:999,merit:99}
 ];
+// 按品级逐级提高晋位所需威势；已经与册命一同结算的威势不重复计作新功。
+const RANK_FEAR_GATES=[18,22,26,30,34,38,42,46,50,54,57,60,68,75,82,90,96,999];
+function rankFearNeed(rank,base){
+  const grade=RANK_GRADE[RANK_ORDER[rankScoreOf(rank)]];
+  const index=['从九品',...COURT_GRADES.slice().reverse()].indexOf(grade);
+  const need=RANK_FEAR_GATES[Math.max(0,index)];
+  if(!Number.isFinite(base))return need;
+  return Math.max(need,base>=100?101:Math.min(100,Math.round(base)+6));
+}
 const FEAR_FLOOR=[[28,78],[27,70],[22,56],[12,44],[10,32],[8,22],[4,12]]; // 位份自带的威势地板：位越高，人越掂量
 /* 晋位窗口：一年四个，季末（三、六、九、腊月）下旬。资足不等于当旬就升，要等窗口；
    帝意偶动（宠爱高、知心不浅）或大功可破格一次。 */
@@ -5320,7 +5329,7 @@ function rankLadder(s,{ignoreHeir=false}={}){
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
   const items=[
     {k:'宠爱',label:'宠爱',have:mlFavor(st),need:gate.favor},
-    {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:gate.fear},
+    {k:'忌惮',label:'忌惮',have:Math.round(Number(at['忌惮'])||0),need:rankFearNeed(cur,prog.fearAfterPromotion)},
     {k:'子嗣',label:'子嗣',have:heirSeatCount(st),need:heirAidSpent(prog)+1,excluded:ignoreHeir},
     {k:'功绩',label:'功绩',have:Math.round(Number(prog.merit)||0),need:gate.merit}
   ].map(x=>(x.ok=!x.excluded&&x.have>=x.need,x));
@@ -5378,7 +5387,7 @@ function rankBrief(s){
   const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
   const lines=[`\n【晋位·${courtLabel(L.cur,'',st)}】
 已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
-  lines.push('子嗣每实际用于一次晋位，下次门槛增加一位；未晋成或没有靠它多晋，不增加门槛。');
+  lines.push('忌惮门槛随品级上升，晋位后需积攒新的威势；子嗣每实际用于一次晋位，下次门槛增加一位。');
   lines.push('晋位御赐由册命时自动发放，不在剧情里另发首饰、衣料或赏银，不重复写入行囊和银两。');
   if(st.courtTable)lines.push(courtTopNote(st));
   else if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
@@ -10739,7 +10748,7 @@ function npcLifeRankReview(){
     const gate=RANK_GATE.find(g=>i<=g.max);
     const favor=Number(n.favor)||0,fear=npcFearOf(n,id);
     const credits=(a.credits||[]).filter(entry=>entry.turn<turn&&turn-entry.turn<=24);
-    const met=Number(favor>=gate.favor)+Number(fear>=gate.fear)+
+    const met=Number(favor>=gate.favor)+Number(fear>=rankFearNeed(n.rank,a.fearAfterPromotion))+
       Number(n.child===true||n.lifeArc?.pregnancy?.confirmed===true)+Number(credits.length>=gate.merit);
     // 与主控共用四项门槛与晋阶表；后位另议，普通册命不抢已占的专属位。
     const occupied=title=>state.courtTable?!courtVacant(state,title):['贵妃','皇贵妃'].includes(title)&&(rankTitleOf(state.protagonist?.rank)===title||
@@ -10764,6 +10773,7 @@ function npcLifeSetRank(id,title,verb){
   n.rank=normalizeNpcRank(title);
   syncNpcAvatar(state,id);
   UI._termState=null; // 新称谓须加入本页的专名标记缓存
+  if(verb==='晋')a.fearAfterPromotion=npcFearOf(n,id);
   a.rankChanged=true;a.rankTurn=state.turn||0;a.rankVerb=verb;a.previousTitle=oldName;
   for(const faction of state.factions||[])pruneFactionMembers(faction,state);
   const newName=npcLifeName(id);

@@ -1023,7 +1023,7 @@ button.itemrow .go{flex:none;margin-left:8px;font-size:11px;color:var(--gold);le
 button.itemrow>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.itemrow .cnt{flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-note{margin-top:18px;font-size:12px;color:var(--ink-soft);line-height:1.7}
-#layoutResultDialog [hidden]{display:none}
+#layoutResultDialog [hidden],#layoutResultDialog .rm-ops:has(>#layoutResultDone[hidden]){display:none}
 .layout-case,.case-record{line-height:1.7;overflow-wrap:anywhere}
 .case-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px}
 .case-head strong,.case-head span,.case-risk{color:var(--cinnabar)}
@@ -2123,6 +2123,8 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .sheet-body .bag-nav+.sheet-spane .nr-role{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.55}
 .sheet-body .npcrow:has(>.item-stamp) .nr-rel{max-width:none;font-size:15px;color:var(--emphasis);gap:3px}
 .sheet-body .npcrow:has(>.item-stamp) .nr-rel::after{content:"›";font-size:17px;color:var(--gold)}
+.item-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%;min-width:0}
+.item-title-row .nr-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .item-labels{display:flex;gap:4px;flex-wrap:wrap}
 .item-labels .itag{max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:11px;line-height:1.55;letter-spacing:.04em}
 .item-stamp,.skill-stamp{
@@ -2220,10 +2222,10 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
 
-/* The shared sheet body provides one touch scroll area for the full monthly list. */
 .market-intro .sheet-note{margin:0}
-.market-nav{position:sticky;top:-12px;z-index:2;display:flex;gap:8px;margin-inline:calc(-1 * var(--gutter));padding:9px var(--gutter);background:var(--gauze-paper,var(--paper))}
-.market-nav .craftchip{min-height:36px;flex:auto;padding-inline:clamp(6px,2.5vw,12px)}
+[data-split="采买"] .market-row .nr-main{flex-direction:column;align-items:flex-start;gap:3px}
+[data-split="采买"] .market-row .nr-role{white-space:normal;overflow-wrap:anywhere;text-align:left}
+[data-split="采买"] .market-row .nr-rel{max-width:42%;white-space:normal;text-align:right}
 .market-row.market-ornament .nr-main{flex-direction:column;gap:3px;align-items:flex-start}
 .market-row.market-ornament .nr-role{white-space:normal;text-align:left;opacity:1}
 .market-row.market-ornament .nr-rel{flex-shrink:1;min-width:5em;white-space:normal;text-align:right}

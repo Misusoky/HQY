@@ -48,7 +48,7 @@ test('新档自带可用饰品，和亲信物、材料、摆件、任务线索�
     {name:'敛息佩',src:'商城购入',kind:'首饰'},{name:'银钗',durable:true},{name:'当票：玉佩'},
     {name:'香丸',hiddenFormula:true},{name:'首饰图样'},{name:'簪子',src:'任务物品'}
   ].some(it=>dressingAllowed(itemFlags({count:1,...it})))`),false);
-  assert.match(run("bagPane='gift';UI.sheetItems()"),/可梳妆/);
+  assert.match(run("bagPane='gift';UI.sheetItems()"),/class="item-title-row"><span class="nr-name">[^<]+<\/span><span class="itag on">可梳妆<\/span>/);
 });
 test('两部位各二十款普通推荐，名称、关键词和原图齐全，排除原样和已穿戴款',()=>{
   const run=fixture();

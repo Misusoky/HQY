@@ -918,23 +918,20 @@ test('内测按人翻账与公开暗流账都只写已确认的递状人，不�
   assert.doesNotMatch(run('book(friend)'),/私扣份例/);
 });
 
-test('等待判词时进设置，返回读取已落档的完整经过，迟到结果与再次换旬不重扣',async()=>{
+test('等待判词期间只能等待，完整结果展示后才能进入下一旬且只扣一次',async()=>{
   const {run,value,get}=fixture();
-  run(`schemeTick();routedModelReady=()=>true;var release,opened;
-    UI.openSheet=name=>{opened=name};callModel=()=>new Promise(resolve=>release=resolve)`);
+  run(`schemeTick();routedModelReady=()=>true;var release;
+    requestLayoutStory=()=>new Promise((resolve,reject)=>release=()=>reject(new Error('timeout')))`);
   const pending=run('Game.nextTurn()');
-  assert.equal(get('#layoutWaitSettings').hidden,false);
-  run('Game.openLayoutWaitSettings()');
-  assert.equal(run('opened'),'设置');
-  assert.equal(get('#layoutResultDialog').open,false);
-  run('closeRealSheet()');
+  assert.equal(get('#layoutResultDone').hidden,true);
+  run('Game.finishLayoutResult()');
   assert.equal(get('#layoutResultDialog').open,true);
-  assert.equal(get('#layoutWaitSettings').hidden,true);
-  const html=resultText(get);
-  assert.match(html,/反制未成/);
-  run(`release(JSON.stringify({status:'failure',target:'主控',reply:'烛火忽然一颤。'}))`);
+  assert.equal(run('Game._layoutJob.controller.signal.aborted'),false);
+  assert.equal(run('state.turn'),3);
+  run('release()');
   await pending;
-  assert.equal(resultText(get),html);
+  assert.equal(get('#layoutResultDone').hidden,false);
+  assert.match(resultText(get),/反制未成/);
   assert.deepEqual(value('stats()'),[20,111,70,-36]);
   await run('Game.nextTurn()');
   assert.equal(run('state.turn'),3);

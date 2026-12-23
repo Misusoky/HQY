@@ -58,7 +58,7 @@ try{
     assert.equal(await chance.innerText(),odds);
     await page.getByRole('button',{name:'布局',exact:true}).last().click();
     await page.locator('#layoutResultDialog[open]').waitFor();
-    assert.equal(await page.locator('#layoutWaitSettings').isVisible(),false);
+    assert.equal(await page.locator('#layoutResultDone').isVisible(),true);
     const result=await page.evaluate(()=>state.layoutResults.at(-1));
     assert.equal(result.goal,'请她办事：取回御前的信');
     assert.equal(result.purpose,'story');

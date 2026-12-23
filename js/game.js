@@ -409,14 +409,18 @@ function relInCast(who,castSet){
   return false;
 }
 let _relBlockedGains=[]; // 本补丁里被拦下的「不在场却涨好感」，供 finalize 过滤变化条
-function paceRelationshipValue(who,value){
-  const old=relNumOf(who);
-  if(!fastPace(state)||old==null)return value; // 初识建档不是行动加减值
-  const upper=isEmperorRelKey(who)?heqinFavorCap(state):100;
-  const clamp=n=>Math.max(isEmperorRelKey(who)?Math.min(0,old):-100,Math.min(upper,paceValue(old,n)));
+function paceRelationshipValue(who,value,baseline=relNumOf(who)){
+  const old=Number.isFinite(baseline)?baseline:0;
+  const emperor=isEmperorRelKey(who),upper=emperor?heqinFavorCap(state):100;
+  if(emperor&&!fastPace(state))return value;
+  const clamp=n=>{
+    const delta=n-old;
+    const change=emperor?delta:Math.max(-10,Math.min(10,delta));
+    return Math.max(emperor?Math.min(0,old):-100,Math.min(upper,old+paceDelta(change)));
+  };
   if(typeof value==='number'&&Number.isFinite(value))return clamp(value);
   if(value&&typeof value==='object'&&typeof value.value==='number'&&Number.isFinite(value.value)){
-    if(value.type==='仇恨'&&!relIsHatred(who))return value; // 改立场不是加减分
+    if(value.type==='仇恨'&&!relIsHatred(who))return {...value,value:Math.max(0,Math.min(10,value.value))};
     return {...value,value:clamp(value.value)};
   }
   return value;
@@ -663,7 +667,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         }
       }
       if(!mm||mm[2]==='value'){
-        v=paceRelationshipValue(who,v);
+        v=paceRelationshipValue(who,v,buffBefore[who]??0);
         const nv=Number(v&&typeof v==='object'?v.value:v);
         if(Number.isFinite(nv)&&nv>(relValueOf(who)??0)&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
           _relBlockedGains.push(who);continue;
@@ -674,7 +678,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='relationships'&&v&&typeof v==='object'&&!Array.isArray(v)){ // 整表回写：逐人筛，只留下降、在场与帝
       const keep={};
       for(const name in v){
-        const who=canonicalSceneWho(name)||name,rv=paceRelationshipValue(who,v[name]);
+        const who=canonicalSceneWho(name)||name,rv=paceRelationshipValue(who,v[name],buffBefore[who]??0);
         if(['__proto__','constructor','prototype'].includes(who))continue;
         const nv=rv&&typeof rv==='object'?Number(rv.value):Number(rv);
         const cur=(state.relationships||{})[who];
@@ -791,6 +795,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         if(heirAid){prog.heirAidSpent=heirAidSpent(prog)+1;delete prog.heirAidUsed;}
         const at=state.protagonist.attributes||(state.protagonist.attributes={});
         at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+(ni>=12?3:2));
+        prog.fearAfterPromotion=at['忌惮'];
         prog.merit=Math.max(0,(Number(prog.merit)||0)-1);
         noteFamilyPromotion(v);
         chronicleAdd(`晋位：${oldLabel||'—'} → ${courtLabel(v)}`);
@@ -1236,7 +1241,7 @@ function finalize(payload,meta){
     }
     const beforePatch=statSnapshot();
     const majors=applyPatch(settlementPatch(payload,pendingAct),castSetOf(payload));
-    if(fastPace(state))payload.changes=settledPaceChanges(payload.changes,beforePatch);
+    payload.changes=settledPaceChanges(payload.changes,beforePatch);
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice(payload.statePatch?.npcLifeChoice);
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);
@@ -3360,11 +3365,6 @@ const Game={
     const saved=saveActionProgress();
     return this.revealLayoutResult(result,saved,saved,snapshot);
   },
-  openLayoutWaitSettings(){
-    if(!this._layoutJob||this._layoutJob.ready)return;
-    this.cancelLayoutResultReveal();
-    this.openSettings('返回主界面');
-  },
   cancelLayoutResultReveal(){
     const job=this._layoutJob;
     if(!job)return;
@@ -3378,7 +3378,7 @@ const Game={
     const owner=state,epoch=runEpoch,mark=owner.layoutReveal;
     const dialog=$('#layoutResultDialog'),title=$('#layoutResultTitle'),effect=$('#layoutResultEffect'),
       story=$('#layoutResultStory'),status=$('#layoutResultStatus'),summary=$('#layoutResultSummary'),
-      button=$('#layoutResultDone'),settings=$('#layoutWaitSettings');
+      button=$('#layoutResultDone');
     if(!dialog?.isConnected||!mark||mark.id!==result.id)return result;
     const job=this._layoutJob={dialog,controller:new AbortController(),ready:false};
     const live=()=>state===owner&&runEpoch===epoch&&this._layoutJob===job&&owner.layoutReveal===mark&&
@@ -3398,10 +3398,10 @@ const Game={
         title.textContent='正在铺排';
         for(const node of [story,effect,summary]){node.hidden=true;node.textContent=''}
         status.textContent='正在铺排这一段经过……';
-        button.textContent='直接看结果';settings.hidden=false;
+        button.hidden=true;
         if(!dialog.open)UI.openNativePopup(dialog);
         const text=await requestLayoutStory(owner,draft,job);
-        if(live()&&dialog.open&&!job.skip){
+        if(live()&&dialog.open){
           const fallback=result.story;
           result.story=text;
           result.storyMeta=origin('model');
@@ -3413,7 +3413,7 @@ const Game={
     }catch(e){
       // 不记录回包、提示词、密钥或网络回执。只在原档记录采用来源，方便复核未采纳的环节。
       if(live()&&waiting&&dialog.open){
-        const reason=job.skip?'跳过':e?.timeout?'超时':e?.truncated?'截断':e?.empty?'空白':
+        const reason=e?.timeout?'超时':e?.truncated?'截断':e?.empty?'空白':
           e?.layoutReason|| (e?.invalidJson?'格式未通过':e?.name==='AbortError'?'已中断':e?.cors?'连接失败':'接口未完成');
         result.storyMeta=origin('local',reason);
         saved=saveActionProgress();
@@ -3433,7 +3433,7 @@ const Game={
     status.textContent=(goal?'所图 · '+goal+'　':'')+(mark.advance?'应对':'布局')+'成算 '+Number(result.chance)+'% · 已记入暗流账'+
       (saved?'':' · 自动存档未完成');
     button.textContent=mark.advance?'进入下一旬':'知道了';
-    settings.hidden=true;
+    button.hidden=false;
     UI.updateStatusbar();
     if(!dialog.open)UI.openNativePopup(dialog);
     if(snapshot)UI.flashDeltas?.(statDeltaList(snapshot));
@@ -3442,10 +3442,7 @@ const Game={
   finishLayoutResult(){
     const job=this._layoutJob,mark=state?.layoutReveal;
     if(!job||!mark)return;
-    if(!job.ready){
-      job.skip=true;job.controller.abort();
-      return;
-    }
+    if(!job.ready)return;
     this._layoutJob=null;
     job.dialog.removeEventListener?.('close',job.closed);
     delete state.layoutReveal;

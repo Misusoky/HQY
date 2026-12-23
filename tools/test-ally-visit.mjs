@@ -101,7 +101,7 @@ test('清淡相见不加宠；同派盟友可推荐；达到玩家晋位门槛�
   assert.equal(run("state.npcs.闻采女.rank"),'采女');
   assert.match(run("npcLifeReadyNews().find(r=>r.kind==='引荐/相见').text"),/宠爱 未变/);
   const second=fixture();
-  second.run("acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
+  second.run("state.npcs.闻采女.fear=22;acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
   assert.equal(second.run("rankTitleOf(state.npcs.闻采女.rank)"),'答应');
   assert.equal(second.run("npcLifeReadyNews().filter(r=>r.kind==='位份').length"),1);
 });
@@ -157,7 +157,7 @@ test('旁人代答、条件句和撤回的礼约不建待办；不从模型领�
 });
 test('无引荐、无私账剧情的非盟友也按忌惮和宠爱季末晋位',()=>{
   const {run}=fixture();
-  run("state.npcs.沈美人.fear=32;state.npcs.沈美人.favor=10;npcLifeRankReview();");
+  run("state.npcs.沈美人.fear=46;state.npcs.沈美人.favor=10;npcLifeRankReview();");
   assert.equal(run("rankTitleOf(state.npcs.沈美人.rank)"),'美人');
   run("state.time.xun='下旬';npcLifeRankReview();");
   assert.equal(run("rankTitleOf(state.npcs.沈美人.rank)"),'贵人');

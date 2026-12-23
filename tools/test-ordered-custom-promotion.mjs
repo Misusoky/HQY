@@ -57,7 +57,7 @@ test('所有启用的品级各占一阶，普通档保留旧晋位顺序',()=>{
 });
 test('从一品可正常晋正一品异称；中宫在位时不出现皇后选项',()=>{
   const {run}=fixture();
-  run(`state.protagonist.rank='从一品皇贵妃';state.protagonist.attributes.忌惮=70;
+  run(`state.protagonist.rank='从一品皇贵妃';state.protagonist.attributes.忌惮=96;
     state.npcs.中宫={rank:'正一品皇后',topGrant:{name:'皇后',office:'中宫'}};
     state.courtTable.正一品.names=['皇后','元仪'];state.courtTable.正一品.cap=2;`);
   assert.equal(run('promotionResult(rankLadder(state))'),run('TOP_PEER'));
@@ -103,7 +103,7 @@ test('满额、没选同品位号不消耗；封到相同品级用不到子嗣�
   assert.equal(run('Game.seekPromotion()'),true);assert.equal(run('state.rankProg.heirAidSpent'),undefined);
   run('Game.chooseTopTitle(0)');assert.equal(run('state.rankProg.heirAidSpent'),1);
   const top=fixture().run;
-  top(`state.protagonist.rank='从一品皇贵妃';state.protagonist.attributes.忌惮=70;
+  top(`state.protagonist.rank='从一品皇贵妃';state.protagonist.attributes.忌惮=96;
     state.pregnancy={confirmed:true};state.courtTable.正一品.names=['皇后','元仪'];state.courtTable.正一品.cap=2;`);
   assert.equal(top('Game.seekPromotion()'),true);top('Game.chooseTopTitle(1)');
   assert.equal(top('state.topGrant.name'),'元仪');
@@ -120,4 +120,22 @@ test('从九品到正四品起始忌惮每品增加，同品异称相同，读�
   assert.equal(run("low.protagonist.attributes['忌惮']"),5);
   assert.equal(run("high.protagonist.attributes['忌惮']"),38);
   assert.equal(run("state.protagonist.attributes['忌惮']"),11);
+});
+
+test('各品级初封威势不能直接晋位，正四品43点距离60门槛尚远',()=>{
+  const {run}=fixture();
+  assert.equal(run("RANK_ORDER.slice(0,12).every(r=>openingFearByRank(r)+5<rankFearNeed(r))"),true);
+  run("state.protagonist.rank='正四品贵嫔';state.protagonist.attributes.忌惮=43");
+  assert.equal(run("rankLadder(state).items[1].need"),60);
+  assert.equal(run("rankLadder(state).items[1].ok"),false);
+});
+test('已用于晋位的威势不在下一个窗口重复晋位，继续立威后可晋',()=>{
+  const {run}=fixture();
+  run("state.protagonist.attributes.忌惮=35;Game.seekPromotion()");
+  assert.equal(run("state.rankProg.fearAfterPromotion"),37);
+  run("state.turn=11;state.time.month=6;state=JSON.parse(JSON.stringify(state))");
+  assert.equal(run("rankLadder(state).items[1].need"),43);
+  assert.equal(run("rankLadder(state).items[1].ok"),false);
+  run("state.protagonist.attributes.忌惮=43");
+  assert.equal(run("rankLadder(state).items[1].ok"),true);
 });

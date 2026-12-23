@@ -60,7 +60,11 @@ test('一月只发一次模型请求，旧货库存不返还，食品归位，�
   assert.equal(run('requests'),1);
   const markup=run('UI.sheetMarket()');
   assert.match(markup,/手作原料 · 15 样/); assert.match(markup,/吃食与小玩意 · 5 样/);
-  assert.match(markup,/marketJump/);
+  assert.match(markup,/data-split="采买"/);
+  assert.match(markup,/data-pane="手作原料" onclick="UI.paneTo/);
+  assert.match(markup,/data-pane="吃食杂物" onclick="UI.paneTo/);
+  run("UI._paneSel.采买='吃食杂物'");
+  assert.match(run("UI.sheetMarket()"),/class="sheet-pane on" data-pane="吃食杂物"/);
   assert.equal(run("itemFlags({src:'市集',name:'江南饼子',kind:'食物'}).bag"),'food');
   assert.equal(run("itemFlags({src:'市集',name:'手工香饼',kind:'玩意儿'}).mat"),undefined);
 });

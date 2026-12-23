@@ -2370,7 +2370,7 @@ const UI={
     if(name==='编辑数值'&&(typeof DevNumbers==='undefined'||!DevNumbers.supported()))return;
     if(name==='查看暗流账'&&!this.previewLedgerEnabled())return;
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='采买详情')this._marketListScroll=$('#sheetBody').scrollTop;
+    if(name==='采买详情')this._marketListScroll={body:$('#sheetBody').scrollTop,pane:$('#sheetBody .sheet-spane')?.scrollTop||0};
     const previousPage=$('#sheetTitle').textContent;
     this.sheetStack.push(previousPage==='人物详情'?'NPC详情':previousPage);
     if(name==='物品'||name==='提交待办物品')this._itemPicker=null;
@@ -2379,7 +2379,7 @@ const UI={
       $('#sheetBody').classList.add('skill-sheet-enter');
     }
   },
-  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev,prev==='差事安排'?this._dutyReturnJob:undefined);if(prev==='采买')$('#sheetBody').scrollTop=this._marketListScroll||0;}else this.closeSheet()},
+  sheetBack(){const prev=this.sheetStack.pop();if(prev){this.renderSheet(prev,prev==='差事安排'?this._dutyReturnJob:undefined);if(prev==='采买'){const scroll=this._marketListScroll||{};$('#sheetBody').scrollTop=scroll.body||0;const pane=$('#sheetBody .sheet-spane');if(pane)pane.scrollTop=scroll.pane||0;}}else this.closeSheet()},
   splitPanes(key,panes){ // 左栏子菜单＋右侧分栏内容；key 记忆上次选中的子菜单
     const sel=(this._paneSel||{})[key];
     const act=panes.some(p=>p.k===sel)?sel:panes[0].k;
@@ -2509,7 +2509,7 @@ const UI={
       <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
-    const items=L.items.map(x=>okRow(x.label,x.have,x.need,x.ok)).join('');
+    const items=L.items.map(x=>okRow(x.label,x.have,x.k==='忌惮'&&x.need>100?'另择晋资':x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
     const logs=(rankProgOf(state).meritLog||[]).slice(-3);
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
@@ -2524,7 +2524,7 @@ const UI={
         <div class="sheet-note">一年四窗：三月、六月、九月、腊月下旬。资足而窗未开，只可造势：递话、备礼、托人说项、摸清谁掌名单。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">上一版把位份写高了，已被驳回；这一笔要落在「谁压了、卡在哪」上。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮、慧心看属性；子嗣计亲生或抚养的子女及已确认的身孕。子嗣每帮你晋位一次，下次就要多一位；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
+      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮随品级提高门槛，晋位后须再积攒威势；子嗣计亲生或抚养的子女及已确认的身孕。子嗣每帮你晋位一次，下次就要多一位；功绩靠查清旧案、救驾、家族立功、诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
@@ -2863,10 +2863,11 @@ const UI={
         :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       const stamp=String(it.name).match(/[一-鿿]/)?.[0]||'物';
-      const labels=qtag+ctag+ftag+srcTag+durableTag+useTag;
+      const dressTag=ftag.includes('可梳妆')?ftag:'';
+      const labels=qtag+ctag+(dressTag?'':ftag)+srcTag+durableTag+useTag;
       return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})">
         <span class="item-stamp" aria-hidden="true" data-glyph="${escAttr(stamp)}">${it.matKind==='食'?this.ingredientIcon(it.name):''}</span>
-        <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}
+        <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}
           ${labels?`<span class="item-labels">${labels}</span>`:''}</span>
         <span class="nr-rel num">${count}</span></button>`;
     }));
@@ -3249,24 +3250,16 @@ const UI={
       const group=materials.filter(({it})=>it.matKind===key);
       return group.length?'<div class="market-kindcap">'+label+'</div>'+group.map(row).join(''):'';
     }).join('');
-    return '<div class="market-inventory"><div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
+    const panes=[
+      {k:'手作原料',html:'<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
+        (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'},
+      ...(ornaments.length?[{k:'首饰',html:section('marketOrnaments','梳妆首饰',ornaments)}]:[]),
+      {k:'吃食杂物',html:section('marketFresh','吃食与小玩意',fresh)+
+        (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')}
+    ];
+    return '<div class="market-intro"><div class="sec-cap">宫市 · 宫人采买</div>'+
       '<div class="sheet-note">囊中银两 <b class="num">'+esc(p.silver??0)+'</b> 两 · 每月换货，本月库存不会刷新。</div></div>'+
-      '<nav class="market-nav" aria-label="采买分类"><button type="button" class="craftchip" onclick="UI.marketJump(\'marketMaterial\')">手作原料</button>'+
-      (ornaments.length?'<button type="button" class="craftchip" onclick="UI.marketJump(\'marketOrnaments\')">首饰</button>':'')+
-      '<button type="button" class="craftchip" onclick="UI.marketJump(\'marketFresh\')">吃食与小玩意</button></nav>'+
-      '<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
-      (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'+
-      (ornaments.length?section('marketOrnaments','梳妆首饰',ornaments):'')+
-      section('marketFresh','吃食与小玩意',fresh)+
-      (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')+'</div>';
-  },
-  marketJump(id){
-    if(!['marketMaterial','marketOrnaments','marketFresh'].includes(id))return;
-    const target=document.getElementById(id),body=$('#sheetBody');
-    if(!target||!body)return;
-    const top=body.scrollTop+target.getBoundingClientRect().top-body.getBoundingClientRect().top-50;
-    if(typeof body.scrollTo==='function')body.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-    else body.scrollTop=top;
+      this.splitPanes('采买',panes);
   },
   sheetMarketDetail(i){
     const m=state.market;

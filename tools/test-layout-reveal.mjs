@@ -54,6 +54,9 @@ test('等铺排时只开一次遮罩、不露胜负；模型返回后完整结�
  assert.deepEqual(f.openings(),[['正在铺排','','']]);
  assert.equal(f.get('#layoutResultStory').hidden,true);
  assert.equal(f.get('#layoutResultEffect').hidden,true);
+ assert.equal(f.get('#layoutResultDone').hidden,true);
+ f.run('Game.finishLayoutResult()');
+ assert.equal(f.run('Game._layoutJob.controller.signal.aborted'),false);
  assert.equal(f.run("notes.includes('statusbar')"),false);
  const won=local.status==='success';
  const paragraphs={opening:'殿中茶还热着，你把王贵妃托宋嬷嬷替她妹妹留任一节缓缓说了。',
@@ -68,6 +71,7 @@ test('等铺排时只开一次遮罩、不露胜负；模型返回后完整结�
  assert.equal(f.get('#layoutResultEffect').textContent,local.effect);
  assert.equal(f.get('#layoutResultStory').hidden,false);
  assert.equal(f.get('#layoutResultEffect').hidden,false);
+ assert.equal(f.get('#layoutResultDone').hidden,false);
  assert.equal(f.result().story,reply);
  assert.doesNotMatch(reply,/合上手里的纸|叫人送客/);
  assert.equal(f.openings().length,1);

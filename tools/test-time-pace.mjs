@@ -131,3 +131,16 @@ test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心�
     assert.equal(run("displayed.find(x=>x.includes('已含额外进益'))?.split('+').at(-1)"),solved?String(multiplier):undefined);
   }
 });
+
+test('模型回写异常大幅好感时按单次交情上限结算，整表和点路径共用起始值',()=>{
+  for(const fast of [false,true]){
+    const run=fixture();
+    run(`state.fastPace=${fast}; applyPatch({relationships:{王贵妃:{value:78}},
+      'relationships.王贵妃.value':99},new Set(['王贵妃']))`);
+    assert.equal(run("relNumOf('王贵妃')"),fast?60:50);
+    run("applyPatch({'relationships.王贵妃.value':-100},new Set(['王贵妃']))");
+    assert.equal(run("relNumOf('王贵妃')"),40);
+    run("applyPatch({'relationships.赵嫔.value':99},new Set(['王贵妃']))");
+    assert.equal(run("relNumOf('赵嫔')"),40);
+  }
+});
