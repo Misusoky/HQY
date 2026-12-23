@@ -1049,7 +1049,7 @@ const SCENE_PARTS_RULES = [
 /* 开场与逐轮对话都由玩家自填，旧回复仍按原上限读入。 */
 const SCENE_REPLY_MAX_CHARS=36;
 const SCENE_REPLY_PAIR_RULE='每项动作、台词、括号和标点合计最多 '+SCENE_REPLY_MAX_CHARS+' 字。';
-const SCENE_CONTINUITY_RULE='【时地与在场】沿用上一笔已呈现的时间、地点与在场人。确实到别处时，写一笔经过并更新 scene.where；时辰实际推进才写 scene.when。委托他人外出时，各人按实际所在行动。给在场者发言；需要新人物出场时，先写其实际到场。';
+const SCENE_CONTINUITY_RULE='【时地与在场】沿用上一笔已呈现的时间、地点与在场人。确实到别处时，写一笔经过并更新 scene.where；时辰实际推进才写 scene.when。委托他人外出时，各人按实际所在行动。给实际在场者发言，宫人和皇嗣按名册中所属宫室、亲生或抚养关系行动。需要新人物出场时先写实际到场。旧事取存档中已确认的经历、原话及来源；没有相应记录就从眼前起新话头。主控自己的输入已由界面呈现，不在返回的台词中重复。';
 // Few-shot examples illustrate a decision, not interchangeable plot templates.
 const SCENE_DRAMATIC_FOCUS='【戏从人起】先定来人为何而来、她敢做哪一步。寻常寒暄可以只聊眼前；有正事，就从她自己的难处、欲求或共同约定开口。礼数写在称谓、座次、谁先开口和谁肯让步上。';
 const SCENE_MODULE = [

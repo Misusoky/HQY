@@ -537,6 +537,7 @@ function normalizeLayoutBook(s){
 }
 
 function normalizeState(s){
+  if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
   normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
@@ -762,6 +763,7 @@ function normalizeState(s){
     }
   }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
   checkCourtStanding(s);
+  residenceNormalize(s);
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖

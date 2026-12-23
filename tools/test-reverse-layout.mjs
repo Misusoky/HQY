@@ -270,15 +270,15 @@ test('主动布局与反向布局共用成色、证据、判定、得手增益�
 test('先存再调，整段展示。回包夹带改判、数值、错人或嵌入补丁一律不用',async()=>{
   const {run,value,get}=fixture();
   run(`schemeTick();routedModelReady=()=>true;
-    var release,asked,atRequest,flags;
-    callModel=(q,opts)=>{asked=q;atRequest=loadCurrent().state;
+    var release,asked,atRequest,flags,attempts=0;
+    callModel=(q,opts)=>{if(++attempts>1)return Promise.resolve('{}');asked=q;atRequest=loadCurrent().state;
       flags=[opts.noStream,opts.noRetry,opts.modelLane];
       return new Promise(resolve=>{release=resolve})}`);
   const pending=run('Game.nextTurn()');
   assert.equal(run('atRequest.protagonist.silver'),111);
   assert.equal(run('atRequest.schemes[0].receipt.status'),'failure');
   assert.ok(run('atRequest.schemes[0].receipt.story.length')>15);
-  assert.deepEqual(value('flags'),[true,false,'story']);
+  assert.deepEqual(value('flags'),[true,true,'story']);
   assert.doesNotMatch(run('asked'),/王贵妃|王玉容|私账/);
   assert.doesNotMatch(resultText(get),/反制未成|−4|未明/);
   run('release(JSON.stringify({status:"success",target:actor,reply:"她得胜了。",statePatch:{"protagonist.silver":3000}}))');

@@ -136,3 +136,40 @@ test('拒绝替彩线案作证不挂账；无诏命且来人退下可移除相�
   assert.equal(run("out.pending.remove[0].id"),'ribbon');
   assert.equal(run("out.pending.remove.length"),1);
 });
+
+test('真实裁决已经在场演出，收尾丢失标签或误标未定也不会翻案',()=>{
+  const {run}=fixture();
+  run(`var ruling={who:'npc',name:'皇帝',text:'王贵妃伪造证词，罪证确凿。'};
+    var confession={who:'npc',name:'管事',text:'管事当众承认，奉王贵妃之命调包了步摇。'};
+    var unsound={schemeOutcome:'pending'};`);
+  assert.equal(run('schemeSettlementResult(unsound,[ruling],null,sc)'),'win');
+  assert.equal(run('schemeSettlementResult(unsound,[confession],null,sc)'),'win');
+  assert.equal(run('schemeSettlementResult(unsound,[{...ruling,who:"me"}],null,sc)'),'pending');
+  assert.equal(run('schemeSettlementResult(unsound,[{...ruling,name:"宫人"}],null,sc)'),'pending');
+  assert.equal(run('schemeSettlementResult(unsound,[{...ruling,text:"若王贵妃伪造证词，罪证确凿再定罪。"}],null,sc)'),'pending');
+  assert.equal(run('schemeSettlementResult(unsound,[{...ruling,text:"朕查明你诬陷王贵妃，罪证确凿。"}],null,sc)'),'pending');
+  run('sceneCtx.lines=[ruling];Game._sceneResolve({...unsound,narrative:"帝示意散去。"})');
+  assert.equal(run('sc.result'),'win');
+  assert.equal(run('state.plots[0].stage'),'已兑现');
+});
+
+test('状态处分不能冒充胜负，场景中传闻和请示不等于颁旨',()=>{
+  const {run}=fixture();
+  assert.equal(run('schemeContradictorySanction({scene:{parts:[{type:"say",who:"皇帝",text:"朕命王贵妃降为嫔。"}]}})'),true);
+  assert.equal(run('schemeContradictorySanction({narrative:"她听说王贵妃已被赐死。"})'),false);
+  assert.equal(run('schemeContradictorySanction({scene:{parts:[{type:"quote",text:"朕命王贵妃降为嫔。"}]}})'),false);
+  assert.equal(run('schemeSettlementResult({schemeOutcome:"lose",schemeEvidence:"王贵妃当场被罚俸三个月"},[{who:"narr",text:"王贵妃当场被罚俸三个月"}],null,sc)'),'pending');
+});
+
+test('当众确认的胜负实际结算威势，只扣正确一方且用现有规则',()=>{
+  const {run}=fixture();
+  run(`state.protagonist={attributes:{忌惮:30}};
+    state.npcs.王贵妃={name:'王贵妃',rank:'贵妃',fear:50};
+    var lines=[{who:'npc',name:'皇帝',text:'王贵妃伪造证词，罪证确凿。'}];
+    var result=schemeSettlementResult({schemeOutcome:'pending'},lines,null,sc);
+    var change=settleIntrigueImpact({},lines,{attacker:'王贵妃',defender:'player',verifiedPublicLoss:schemeVisibleVerdict(lines,sc).publicLoss},result);`);
+  assert.equal(run('result'),'win');
+  assert.equal(run('state.npcs.王贵妃.fear'),42);
+  assert.equal(run('state.protagonist.attributes.忌惮'),30);
+  assert.match(run('change'),/王贵妃 忌惮 −8/);
+});

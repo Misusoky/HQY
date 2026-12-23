@@ -16,7 +16,7 @@ const PanelGuides=(()=>{
       tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
     ],
     mapview:[
-      tip('@六宫','想认识妃嫔，从这里去','宫里的人和事分散在各处，点地名就能过去。想结交妃嫔，先点「六宫」，再选「往各宫拜访」看名单。'),
+      tip('@六宫','想认识妃嫔，从这里去','宫里的人和事分散在各处，点地名就能过去。想结交妃嫔，先点「六宫」，再点宫殿名，查看住户。'),
       tip('@御花园','想随便走走','去「御花园」点「闲逛」会花 10 点精力，有机会碰见皇帝或熟人，也可能谁都没遇上。'),
       tip('@藏书阁','想学一门才艺','到「藏书阁」点「寻书借阅」，可以找一本谱册来学。逛完按「返回」换地方，在图上再按一次就回住处。')
     ],
@@ -139,7 +139,7 @@ const PanelGuides=(()=>{
     const person=courtContact(root);
     if(person?.row.disabled)return [];
     const row=person?.row||available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
-    if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','这里只列相识的人，同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
+    if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','此宫没有可拜访的妃嫔。同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
     const name=row.querySelector('.nr-name').textContent;
     const cost=focusEnergyCost('社交拜访');
     const setup=!routedModelReady('story');
@@ -157,7 +157,7 @@ const PanelGuides=(()=>{
     const who=n===1?'位份不高于'+grade('贵人'):'位份不低于'+grade('嫔');
     return [
       tip(row,'这一章怎么开？','点「查看条件」能看到还差什么。找一位'+who+'的妃嫔，只要她还能出场，对你的好感也到了 30，这一行就会变成「可游玩」。'),
-      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点「往各宫拜访」。'),
+      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点宫殿名查看住户。'),
       tip('.sheet-close','拜访名单里没有她呢？','收起绘卷，去「宫务」的「行事」，在「自己安排一件」里写“我想登门给某某请安”，换成她的名字再点「安排下去」。能不能见到还得看她的回应。')
     ];
   }
@@ -253,11 +253,16 @@ const PanelGuides=(()=>{
   const art=tip('@落笔','落笔前还要准备什么？','挑好式样和纸张，再选这次愿意花多少精力。题款可以自己写，也能点「帮我写一句」。最后点「落笔」，用到另收费的纸还要付银两。');
   const historyOnly=skip('只读记录，行内已有时间、结果或来源');
   const tabs={
+    待办详情:{
+      邀帖:tip('@应约','收到邀帖','应了就在本旬约定相见；婉辞不会留下约定。'),
+      赴约:[tip('@赴约','本旬须赴约','本旬歇下前可随时来赴约；答应却未赴约，对方会不悦，甚至前来询问。'),tip(['@梳妆','.nd-rk'],'赴约前理妆','可以换好衣裳再从宫务回来赴约。若请人到住处小聚，还可从行囊选最多四样吃食；真正相见才用掉。')]
+    },
     'screen-main':{
       冷宫:()=>tip(document.querySelector('#tbRank')?.closest('button'),'为什么出不了宫门？','宠爱低于 −10，你已被打入冷宫，不能外出、承宠或晋位。可在住处继续过旬。点「状态」留意忌惮，低于 0 就会终局。')
     },
     palaceNewsModal:{
       当众:tip('.journal-public','当众发生了什么？','这里只写旁人看得见的经过。点「记下了」，当事人的「近来」会记下这一旬。想知道她为什么这样做，可以去六宫找她聊聊。'),
+      布局回音:tip('.layout-echo','她打算怎么收场？','受损后她可能来修好、避让，也可能先忍着。接连得罪她，或碰上争宠、争差事，旧怨可能再起。到「布局 → 暗流账」回看。若有发难，本旬去宫务查证，拜访时可求助。'),
       言行下文:tip('.court-echo','上旬的话管用了吗？','先看她当时听了几分，再看后来做了什么。肯私下说情，未必肯签字。没听进去也会告诉你。点「记下了」，去当事人的「近来」回看。'),
       自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
       旬报因果:root=>{
@@ -307,7 +312,7 @@ const PanelGuides=(()=>{
     完整记录:{案情:tip('.court-record .tag','怎样往回查？','记录按知道消息的日期倒排。后来查实的传闻在原来的日期下订正，同时保留先前听到的话。')},
     宫务:{
       六宫纷争:tip('.layout-case [data-side]','这一回替谁说话？','声援一方花 8 精力，能帮她争个先，也会得罪另一方。每桩只能选一次。对方日后未必肯帮忙，也可能寻机还击。想旁观就不点。'),
-      待应对:tip('.layout-case .case-head','这一旬怎么应对？','先看失手的代价。往下查证或拜访求助，查清递状人后可对照旧事。歇下时按最终成算结案。'),
+      待应对:tip('.layout-case .case-head','这一旬怎么应对？','先看这次争什么、失手会怎样。往下查证或拜访求助，拿到凭据和援助再看成算。查清递状人后可对照旧事。歇下结案，到「暗流账」回看。'),
       捎话:tip('#focusCost[data-counsel]','不登门也能劝她','写「给某人递话」，换成她的称谓，再写你想说的话。可以劝和、相助、激将或示警，也能请她替旁人说情。看清这行认出的人和意思，再点「安排下去」。'),
       补证:tip('#focusText[data-court-review]','怎样让旧案重审？','写清请谁、为哪件东西补证。下方出现「补证重审」再安排，过旬看裁断。原件已毁的案子不能这样办。'),
       验样:[
@@ -334,7 +339,8 @@ const PanelGuides=(()=>{
         tip('@争取','想多些机会见到皇帝？','点「争取」花 10 点精力递牌子，银两够时还会花 10 两打点，改主意也不退。歇下才知道结果，禁足、有孕或产后调养时不能承宠。'),
         tip('@静候','想顺其自然？','选「静候」就不用打点，今晚也有机会见到皇帝。若是暂时不想见他，可以选「避宠」，日子久了可能失宠。')
       ],
-      邀请:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@邀请'],'怎样请人来做客？','想让人到你住处来，先看名字边的成算，再点人名递帖。没被禁足、精力超过 10 点才能请，每旬只能递一次。对方应了就能见面，婉拒也要花掉 10 点精力。'),
+      邀请:tip(['.sheet-spane .npcrow', '@邀请'],'怎样递帖相邀？','选好活动、看成算，再点人名递帖。'),
+      交游邀约:[tip('.social-kinds','挑一处相聚','赏花去御花园，品茶去曲水亭，小聚在住处。每旬可递一帖，花 10 点精力。'),tip('.sheet-spane .npcrow','应了帖就有约','看成算后点人名递帖。若对方应了，到宫务的「行事 · 待办」查看约定，本旬内赴约。')],
       装潢:tip(['.sheet-spane button', '@装潢'],'怎么换住处的样子？','点房间图就能换住处的样子，内测的六间都可以免费换。想摆上自己写的字、画的画，往下滑到「陈设住处」挑一件。'),
       已结份例案:historyOnly
     },
@@ -434,7 +440,7 @@ const PanelGuides=(()=>{
   tabs.子女=tabs.子女详情;
   const places={
     yangxin:tip('#placeActs button','在这里能做什么？','想和皇帝当面说话，留出 20 点精力点「求见」，他有空才会见你。若是想请他赐封号，要另点「请赐封号」。'),
-    liugong:tip('@往各宫拜访','为什么要去串门？','常来往能增进交情，以后可以请她教你才艺，有些主线也要有交好的妃嫔才能往下走。点这里看看现在能去见谁，打开名单不花精力。'),
+    liugong:tip('#placeActs .palace-act[data-visitable="yes"]','这一宫住着谁？','点宫殿名可查看住户和所在的殿室。再点妃嫔才能实际拜访；查看名册不花精力。'),
     library:tip('#placeActs button','在这里能做什么？','想学一门新才艺，或是独练得太慢，点「寻书借阅」找本对应的谱册。还没入门可以依书研读，已经会了就借回住处练。'),
     studio:tip('#placeActs button','在这里能做什么？','想把练过的书画做成一件能送人的作品，点「写字作画」。若两门都还没学过，可以先去藏书阁找书入门。'),
     hospital:tip('#placeActs button','在这里能做什么？','气血低了，歇一旬也可能恢复不满精力。点「问医求药」可以免费请脉，想找太医说话也从这里进。'),
@@ -590,7 +596,7 @@ const PanelGuides=(()=>{
         one('.journal-more[open] .court-step-source')&&'谋划',one('.journal-more[open] .court-news-source')&&'旬报来源',
         one('.journal-more[open] .court-trace')&&'留痕',one('.journal-more[open] .court-private')&&'私话',
         one('.journal-more[open] .court-judgment')&&'裁断',one('.court-fall')&&'失手'];
-      case 'palaceNewsModal':return [one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
+      case 'palaceNewsModal':return [one('.layout-echo')&&'布局回音',one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];

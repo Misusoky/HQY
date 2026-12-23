@@ -45,7 +45,8 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
   const planting=read('js/courtyard-planting.js');
   check(pages,ids(planting,/\b(?:openSheet|renderSheet)\(['"]([^'"]+)/g));
   check(tabs.种植,ids(planting.split('const groups={')[1].split('}')[0],/([^,:]+):/g));
-  check(tabs.宫务,['宴席']);
+  check(tabs.宫务,['宴席','交游邀约']);
+  check(tabs.待办详情,['邀帖','赴约']);
   check(tabs.宫谱,ids(section('sheetRegistry').split('];')[0],/'([^']+)'/g));
   for(const key of ['行囊','提交待办物品','物品'])check(tabs[key],ids(read('js/storage.js').split('const ITEM_TABS=')[1].split(';')[0],/\['([^']+)'/g));
   check(tabs.fitting,ids(html,/Fitting.tab\('([^']+)'/g));
@@ -75,7 +76,7 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   const ctx={courtCurrents:()=>[arc],state,sceneCtx:null,courtDetained:()=>false,disguiseActive:()=>false};
   const {courtTopics}=vm.runInNewContext(src+';PanelGuides',ctx);
   const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
-  const required={设置:['按人翻账','笔墨余额','选墨','续写接口'],restModal:['六宫合写'],查看暗流账:['分量','逐人核对','选人','逐旬','同旬交情','续写中','用量','核对','谋划','旬报来源','留痕','私话','裁断','失手'],palaceNewsModal:['言行下文','当众','六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
+  const required={设置:['按人翻账','笔墨余额','选墨','续写接口'],restModal:['六宫合写'],查看暗流账:['分量','逐人核对','选人','逐旬','同旬交情','续写中','用量','核对','谋划','旬报来源','留痕','私话','裁断','失手'],palaceNewsModal:['布局回音','言行下文','当众','六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
     宫务:['捎话','介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['递话','出手'],chatview:['言行','私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
     完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
   for(const [page,keys] of Object.entries(required)){
@@ -106,6 +107,9 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   assert.match(tabs.设置.笔墨余额.text,/刷新笔墨.*用量.*旬报.*计入/);
   assert.deepEqual(topics('设置','笔墨','#devInkUse:enabled'),['选墨']);
   assert.deepEqual(topics('palaceNewsModal'),[]);
+  assert.deepEqual(topics('palaceNewsModal',null,'.layout-echo'),['布局回音']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.layout-echo','.court-echo'),['布局回音','言行下文']);
+  assert.match(tabs.palaceNewsModal.布局回音.text,/旧怨.*暗流账.*宫务查证.*求助/);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-echo'),['言行下文']);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-echo','.journal-public'),['言行下文','当众']);
   assert.deepEqual(topics('查看暗流账',null,'.journal-counsel>summary'),['分量']);

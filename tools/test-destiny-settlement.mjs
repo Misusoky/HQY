@@ -433,7 +433,7 @@ test('原场景仍在，取消请求后到达的旧回包也不能改对白或�
 for(const change of ['stable','dead','hostile','demoted']){
  test('执柄之途 · 目录进场与逐章重载 '+change,async()=>{
    const f=fixture('fan',1,true),r=f.run;
-   r('state.factions[0].player=true;state.relationships.方嫔.value=95');
+   r('state.factions[0].player=true;state.relationships.方嫔.value=95;reload()');
    for(let k=1;k<=10;k++){
      assert.ok(r('openChapter()'),k+' '+r('JSON.stringify(mlStageCheck(state,state.mainLine).reqs)'));
      if(k===6){

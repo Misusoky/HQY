@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+function fixture(rank='贵人'){
+  const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},
+    navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+  for(const name of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+name+'.js','utf8'),c,{filename:'js/'+name+'.js'});
+  c.rank=rank;
+  const run=code=>vm.runInContext(code,c);
+  run(`state={world:{residence:'玉堂殿侧殿',mainPalace:'玉堂殿',mainConsort:'王贵妃',emperor:{name:'萧景'},dowager:{title:'太后'},factionLeaders:[{name:'玉堂殿一系',leader:'王贵妃'}]},
+    time:{era:'承光',year:1,month:4,xun:'上旬'},turn:5,location:'玉堂殿侧殿',protagonist:{name:'邢霜',rank,attributes:{}},
+    npcs:{王贵妃:{name:'王贵妃',rank:'贵妃'},陈皇后:{name:'陈皇后',rank:'皇后'},柳贵人:{name:'柳贵人',rank:'贵人'}},
+    relationships:{},chronicle:[],recentConfirmedFacts:[],pending:[],inventory:[]};
+    phase='FOCUS_SELECT';syncActionState=()=>{};UI.updateStatusbar=()=>{};Game.bubble=()=>{};
+    const normalize=()=>residenceNormalize(state);normalize();
+    const grant=(speaker,quote,palace,wait=0,kind='assign',target='player')=>residenceDialogue(state,
+      {residenceMove:{target,palace,kind,wait,speaker,source:'say',quote}},[{type:'say',who:speaker,text:quote}]);
+    `);
+  return {run};
+}
+test('晋位与旧档补分配：空置正殿、不抢原主位、读档不重复或把外出地点当住处',()=>{
+  const {run}=fixture();
+  assert.equal(run('Game.homeLocation()'),'玉堂殿侧殿');
+  assert.equal(run('state.npcs.王贵妃.residence'),'玉堂殿正殿');
+  run("state.protagonist.rank='嫔';state.location='御花园';normalize()");
+  assert.match(run('Game.homeLocation()'),/正殿$/);
+  assert.notEqual(run('state.world.mainPalace'),'玉堂殿');
+  assert.equal(run('state.location'),'御花园');
+  assert.equal(run('state.world.mainConsort'),'');
+  const n=run('state.chronicle.length'),home=run('Game.homeLocation()');
+  run("state=JSON.parse(JSON.stringify(state));normalize();state.protagonist.rank='皇贵妃';normalize()");
+  assert.equal(run('state.chronicle.length'),n);
+  assert.equal(run('Game.homeLocation()'),home);
+  run("state.npcs.陈皇后.dead=true;state.protagonist.rank='皇后';normalize()");
+  assert.equal(run('Game.homeLocation()'),'椒房殿正殿');
+});
+test('已有高位旧存档直接迁宫，低位与宫人不可占正殿',()=>{
+  const {run}=fixture('皇贵妃');
+  assert.match(run('Game.homeLocation()'),/正殿$/);
+  assert.equal(run('residenceOccupants(state,state.world.mainPalace).join()'),'player');
+  assert.equal(run('state.npcs.柳贵人.residence.endsWith("侧殿")'),true);
+});
+test('真实有权者赐居和迁宫共用同一状态；禁止重记、空话、越权、占用的正殿',()=>{
+  const {run}=fixture('嫔');
+  run("var p=residenceOptions(state,'player').find(x=>x!==state.world.mainPalace)");
+  const home=run('Game.homeLocation()');
+  assert.equal(run("grant('柳贵人','我准你迁居'+p+'。',p)"),'');
+  assert.equal(run("grant('皇帝','朕考虑给你安排'+p+'。',p)"),'');
+  assert.equal(run("grant('皇帝','朕准你迁往玉堂殿。','玉堂殿')"),'');
+  assert.equal(run('Game.homeLocation()'),home);
+  assert.match(run("grant('陈皇后','本宫准你迁居'+p+'。',p)"),/迁居/);
+  assert.equal(run('Game.homeLocation()'),run('p+"正殿"'));
+  assert.equal(run("grant('陈皇后','本宫准你迁居'+p+'。',p)"),'');
+});
+test('新建宫室等到约期，为原定对象办理，刷新与重试不重复',()=>{
+  const {run}=fixture('嫔');
+  const home=run('Game.homeLocation()');
+  assert.match(run("grant('皇帝','朕命内务府新建明华宫给你居住，两旬后搬入。','明华宫',2,'build')"),/获准迁往/);
+  assert.equal(run('Game.homeLocation()'),home);
+  assert.equal(run('state.world.residenceOrders[0].due'),7);
+  assert.match(run('UI.sheetGongwu()'),/迁居明华宫/);
+  run("state.turn=6;residenceTick(state)");
+  assert.equal(run('Game.homeLocation()'),home);
+  run("state=JSON.parse(JSON.stringify(state));normalize();state.turn=7;residenceTick(state)");
+  assert.equal(run('Game.homeLocation()'),'明华宫正殿');
+  const n=run('state.chronicle.length');
+  run("residenceTick(state);normalize()");
+  assert.equal(run('state.chronicle.length'),n);
+  assert.equal(run('state.world.residenceOrders.length'),0);
+});
+test('受命对象是另一妃嫔时只改她的住处；转述和玩家自述不落为上谕',()=>{
+  const {run}=fixture('嫔');
+  const home=run('Game.homeLocation()');
+  run("var palace=residenceOptions(state,'柳贵人').find(x=>x!=='玉堂殿')");
+  assert.match(run("grant('皇帝','朕准柳贵人迁往'+palace+'侧殿。',palace,0,'assign','柳贵人')"),/柳贵人/);
+  assert.equal(run('Game.homeLocation()'),home);
+  assert.equal(run('state.npcs.柳贵人.residence'),run('palace+"侧殿"'));
+  assert.equal(run(`residenceDialogue(state,{residenceMove:{target:'player',palace,kind:'assign',wait:0,speaker:'皇帝',source:'say',quote:'朕准你迁往'+palace+'。'}},[{type:'player',text:'朕准你迁往'+palace+'。'}])`),'');
+});
+test('初封达到主位与普通低位的新档，宫室只各占一个；和亲正殿保留',()=>{
+  const {run}=fixture();
+  const high=run(`buildOpeningWorld({name:'顾宁',age:18,rank:'嫔',family:'书香门第',origin:'京城',attributes:{体质:60,才华:55,外貌:60,忌惮:0},constitutionBase:60,skills:{书:25},silver:80,points:100,health:'康健',maids:[]}).state`);
+  assert.match(high.world.residence,/正殿$/);
+  assert.equal(high.world.mainConsort,'');
+  assert.equal(Object.values(high.npcs).filter(n=>n.residence===high.world.residence).length,0);
+  run('state=buildHeqinOpening();normalize()');
+  assert.match(run('Game.homeLocation()'),/正殿$/);
+  assert.equal(run('state.world.mainConsort'),'');
+});
+
+test('六宫名册按宫殿实时列人，迁出后原宫不再保留住户',()=>{
+  const {run}=fixture();
+  assert.match(run("UI.sheetPalaceResidence('玉堂殿')"),/王贵妃.*正殿/);
+  assert.match(run("UI.sheetPalaceResidence('玉堂殿')"),/你的住处/);
+  run("var vacant=residenceOptions(state,'王贵妃').find(x=>x!=='玉堂殿');grant('皇帝','朕准王贵妃迁往'+vacant+'。',vacant,0,'assign','王贵妃')");
+  assert.doesNotMatch(run("UI.sheetPalaceResidence('玉堂殿')"),/王贵妃/);
+  assert.match(run("UI.sheetPalaceResidence(vacant)"),/王贵妃.*正殿/);
+  assert.match(run('UI.sheetPalaceResidence()'),/玉堂殿/);
+});
+test('已录入的旧委办按原授权结案，可实际迁宫，不从回话凭空造新承诺',()=>{
+  const {run}=fixture('嫔');
+  run(`var item={dialogueTask:{actor:'npc',npc:'皇帝'},work:{note:'朕命内务府新建明华宫给你居住。',due:5}};
+    var reply={residenceMove:{target:'player',palace:'明华宫',kind:'build',wait:2,speaker:'皇帝',source:'say',quote:item.work.note}};
+    var done={status:'done',success:true};`);
+  assert.match(run('residencePendingPrompt(state,item)'),/原待办保存的授权本人原话/);
+  assert.equal(run('residencePendingComplete(state,item,reply,{status:"done",success:false})'),'');
+  assert.match(run('residencePendingComplete(state,item,reply,done)'),/迁居明华宫正殿/);
+  assert.equal(run('Game.homeLocation()'),'明华宫正殿');
+  assert.equal(run('state.world.residenceOrders.length'),0);
+});
+test('有权者撤回尚未迁居的安排，工期结束也不搬',()=>{
+  const {run}=fixture('嫔');
+  const before=run('Game.homeLocation()');
+  run("grant('皇帝','朕命内务府新建明华宫给你居住，两旬后搬入。','明华宫',2,'build')");
+  assert.match(run("grant('皇帝','朕撤销迁往明华宫的安排。','明华宫',0,'cancel')"),/已撤回/);
+  run("state.turn=8;residenceTick(state)");
+  assert.equal(run('Game.homeLocation()'),before);
+  assert.equal(run('state.world.residenceOrders.length'),0);
+});
+
+test('普通模型回写不能跳过宫室分配机制直接换住处',()=>{
+  const {run}=fixture();
+  run(`state=normalizeState(buildHeqinOpening());UI.updateStatusbar=()=>{};UI.flashDeltas=()=>{};toast=()=>{};
+    var before=state.world.residence;
+    applyPatch({'world.residence':'长信宫正殿','world.mainPalace':'长信宫',world:{residence:'椒房殿正殿',mainConsort:'假的',residenceOrders:[]}});
+  `);
+  assert.equal(run('state.world.residence'),run('before'));
+  assert.notEqual(run('state.world.mainConsort'),'假的');
+});
+
+test('相邻请求与有权者准许共同证明迁宫，准旨不依赖模型另填字段',()=>{
+  const {run}=fixture('美人');
+  run(`var target='桂宫', old=state.world.residence, before=state.chronicle.length;
+    var words=[{type:'player',text:'嫔妾在'+state.world.mainPalace+'住得拥挤，想请旨搬去'+target+'侧殿静养，可否恩准？'},
+      {type:'say',who:'皇帝',text:target+'侧殿？朕记得那处空着。'},
+      {type:'narr',text:'他略顿了顿。'},
+      {type:'say',who:'皇帝',text:'只是搬去了，就更要好生守分寸。朕准了。'}];`);
+  assert.match(run('residenceDialogue(state,{},words)'),/桂宫侧殿/);
+  assert.equal(run('state.world.residence'),'桂宫侧殿');
+  assert.equal(run('state.chronicle.length'),run('before+1'));
+  assert.equal(run('residenceDialogue(state,{},words)'),'');
+  assert.equal(run('state.chronicle.length'),run('before+1'));
+});
+
+test('未明确授权、条件未满足、他人转述与玩家自行请求均不迁宫',()=>{
+  const {run}=fixture('美人');
+  run(`var old=state.world.residence;
+    var request={type:'player',text:'嫔妾想迁往桂宫侧殿。'};
+    var claim=text=>residenceDialogue(state,{},[request,{type:'say',who:'皇帝',text}]);`);
+  for(const t of ['朕考虑考虑。','朕命内务府去看看桂宫。','等你把事办完，朕再准。','不准。','听说太后准了。','朕准了？','你若有功，便准你搬去桂宫。']){
+    assert.equal(run('claim('+JSON.stringify(t)+')'),'');
+    assert.equal(run('state.world.residence'),run('old'));
+  }
+  assert.equal(run("residenceDialogue(state,{},[request,{type:'quote',who:'皇帝',text:'朕准了。'}])"),'');
+  assert.equal(run("residenceDialogue(state,{},[request,{type:'say',who:'柳贵人',text:'本宫准了。'}])"),'');
+});
+
+test('迁居指令归一到现场审核，普通补丁和旧档不能留下一条待执行指令',()=>{
+  const {run}=fixture('美人');
+  run(`var quote='朕准你搬去桂宫侧殿。',draft={target:'player',palace:'桂宫侧殿',kind:'assign',wait:0,source:'say',speaker:'皇帝',quote};
+    var response=parsePayload(JSON.stringify({narrative:'',statePatch:{residenceMove:draft}}));`);
+  assert.equal(run('response.statePatch.residenceMove'),undefined);
+  assert.equal(run('response.residenceMove.palace'),'桂宫侧殿');
+  assert.match(run("residenceDialogue(state,response,[{type:'say',who:'皇帝',text:quote}])"),/桂宫侧殿/);
+  run("applyPatch({residenceMove:draft});state.residenceMove=draft;normalize()");
+  assert.equal(run('state.residenceMove'),undefined);
+  assert.equal(run('state.world.residence'),'桂宫侧殿');
+});
+
+test('直接说迁某宫、搬至某殿或移居某宫与简短准旨同样落实，参观并非赐居',()=>{
+  for(const form of ['迁','迁往','搬去','移居']){
+    const {run}=fixture('嫔');
+    run(`var p=residenceOptions(state,'player').find(x=>x!==state.world.mainPalace);
+      var request={type:'player',text:'请陛下准臣妾'+${JSON.stringify(form)}+p+'正殿。'};
+      var grantText='朕准了。内务府那边朕会交代，'+p+'正殿按嫔位规制备妥。';`);
+    assert.match(run("residenceDialogue(state,{},[request,{type:'say',who:'皇帝',text:grantText}])"),/迁居/);
+    assert.equal(run('Game.homeLocation()'),run('p+"正殿"'));
+  }
+  const {run}=fixture('嫔');
+  assert.equal(run("residenceDialogue(state,{},[{type:'player',text:'请陛下准臣妾去桂宫看花。'},{type:'say',who:'皇帝',text:'朕准了。'}])"),'');
+});
