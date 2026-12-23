@@ -8900,7 +8900,7 @@ function renderCreator(){
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v">${playerAvatarHtml('cr-player-avatar',true)}</div></div>`+
     `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
-      <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）· 忌惮 ${cr.attrs['忌惮']}（家世所定）</div>
+      <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）</div>
     </div></div>`+
     `<div class="cr-row"><span class="cr-k">才艺</span><div class="cr-v">
       <div class="cr-skills num">${ART_SKILLS.map(skillStep).join('')}</div>

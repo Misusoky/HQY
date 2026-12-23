@@ -41,7 +41,8 @@ test('十份随机身世都是未婚秀女可用的四栏档案，和亲身份�
   const presets=JSON.parse(run('JSON.stringify(FAMILY_ORIGIN_PRESETS)'));
   assert.equal(new Set(presets).size,10);
   for(const draft of presets){
-    assert.deepEqual(draft.split('\n').map(x=>x.split('：')[0]),['门第','家中','性情与所长','入宫']);
+    assert.deepEqual(draft.split('\n').map(x=>x.split('：')[0]),['门第','家中','性情','入宫']);
+    assert.doesNotMatch(draft.split('\n')[2],/擅针线|擅琴|会骑马|工小楷|识常用药材|懂调养|听得懂乡音|擅算用度|会画花鸟/);
     assert.match(draft,/入宫：未婚，按例参选。$/);
     assert.doesNotMatch(draft,/婆母|夫家|守寡|不拘旧婚|我早年|和亲/);
     assert.ok(draft.length<=300);
