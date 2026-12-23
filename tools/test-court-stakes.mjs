@@ -877,3 +877,36 @@ test('持伪件败露后被还击，已查明才接上旧案，不能暗示旧�
   assert.doesNotMatch(run('known.story'),/王府来信/);
   assert.equal(run('layoutDrafts.get(known).facts.前案.伪造已被识破'),true);
 });
+test('九类案由的胜负理由跟着实查的内容走，没查、查空和旧档同题异文不借新证断案',()=>{
+  const {run,val}=fixture();
+  run(`const hearings=[];
+    for(const [kind,d] of Object.entries(RESPONSE_CASES)){
+      const sc={id:'质问-'+kind,stage:'布子',who:A,method:kind,severity:2,clues:[]};
+      state.schemes.push(sc);openResponse(sc);
+      const snapshot=JSON.stringify(state),index=d.dispute.lead;
+      const [,title,text]=d.leads[index];
+      for(const got of ['没查','查空','旧文','实证'])for(const defended of [true,false]){
+        state=JSON.parse(snapshot);
+        const pending=pendingResponse(),reply=pending.response;
+        if(got!=='没查')reply.checked=[index];
+        if(got==='实证'||got==='旧文')reply.evidence=[{id:'check-'+index,title,text:got==='实证'?text:'只看清了日期'}];
+        layoutRoll=()=>({won:!defended,roll:defended?99:0});
+        const result=resolveResponse(pending),f=layoutDrafts.get(result).facts;
+        const actual=got==='实证'?d.dispute:d;
+        hearings.push({kind,got,story:result.story,reason:f.转折依据,want:defended?actual.defense:actual.weakness,
+          title,text,has:f.证据.length,disclosed:f.对手});
+      }
+      step();
+    }`);
+  const rows=val('hearings');
+  assert.equal(rows.length,9*4*2);
+  for(const row of rows){
+    assert.equal(row.reason,row.want,row.kind);
+    assert.ok(row.story.includes(row.reason));
+    assert.equal(row.disclosed,'未明');
+    assert.equal(row.has,['旧文','实证'].includes(row.got)?1:0);
+    assert.equal(row.story.includes(row.title),!!row.has);
+    assert.equal(row.story.includes(row.text),row.got==='实证');
+    assert.doesNotMatch(row.story,/两份曲谱|席次在你到场前|换班的人并未接到|[！？]。| undefined/);
+  }
+});
