@@ -72,6 +72,36 @@ const Fitting=(()=>{
   const stage=find('.fit-stage'),view=stage.querySelector('canvas'),ctx=view.getContext('2d');
   const art=document.createElement('canvas');
   art.width=1024;art.height=1536;
+  const collar=document.createElement("canvas");
+  collar.width=1024;collar.height=400;
+  // 只在衣片切换时做一次亮度反卷积。头像独立绘制，原图、存档头像均不经过这里。
+  // 上下两行留作采样余量。原稿布面 alpha 常为 253，跳过透明边、平涂区及强反差轮廓，避免白边和噪点。
+  function refineFabric(){
+    const g=art.getContext('2d'),w=art.width,start=278;
+    const patch=g.getImageData(0,start,w,art.height-start);
+    const data=patch.data,n=data.length/4,light=new Uint8Array(n);
+    for(let i=0,j=0;i<n;i++,j+=4){
+      light[i]=(54*data[j]+183*data[j+1]+19*data[j+2]+128)>>8;
+    }
+    for(let i=2*w;i<n-2*w;i++){
+      const j=i*4;
+      if(data[j+3]<245||i%w<2||i%w>=w-2)continue;
+      let sum=0,low=255,high=0;
+      for(let k=i-2*w;k<=i+2*w;k+=w){
+        if(data[4*k-5]<245||data[4*k+11]<245||data[4*k+3]<245||
+           data[4*k-1]<245||data[4*k+7]<245){sum=-1;break}
+        const a=light[k-2],b=light[k-1],c=light[k],d=light[k+1],e=light[k+2];
+        low=Math.min(low,a,b,c,d,e);high=Math.max(high,a,b,c,d,e);
+        sum+=(a+4*b+6*c+4*d+e)*(k===i?6:Math.abs(k-i)===w?4:1);
+      }
+      const range=high-low;
+      if(sum<0||range<8||range>=150)continue;
+      const gain=Math.min(.85,(range-8)/24,(150-range)/60);
+      const delta=Math.round(Math.max(-10,low-light[i],Math.min(10,high-light[i],(light[i]-sum/256)*gain)));
+      data[j]+=delta;data[j+1]+=delta;data[j+2]+=delta;
+    }
+    g.putImageData(patch,0,start);
+  }
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   let zoom=0,flight=0,motion=0,bodyScale=0,nearScale=0,headTop=0;
   // 只合成一次原稿。全身、近景、过渡都直接从原稿取景，避免放大缩小过的预览。
@@ -357,6 +387,12 @@ const Fitting=(()=>{
         const head=sameHead?shown.head:makeHead();
         if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
+        if(!sameBody){
+          const original=collar.getContext("2d");
+          original.clearRect(0,0,1024,400);
+          original.drawImage(art,0,0);
+          refineFabric();
+        }
         shown={key,body,hair,makeup,head};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
         if(swatch&&!swatch.firstElementChild)thumbnail(swatch,part,head);
@@ -431,7 +467,7 @@ const Fitting=(()=>{
       // 内测发妆不依赖旬首是否已经拥有这件衣服，也不复制本旬新取得的物品。
       if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:Dressing.available(safePoint.state,draft.hair)?draft.hair:safePoint.state.dressLayers?.hair,makeup:draft.makeup};
     }
-    current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
+    current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,collar))};
     refreshAvatars();
     close();
     toast('已换装');
