@@ -1311,9 +1311,8 @@ const UI={
       .map(o=>`<div class="itemrow"><span>迁居${esc(o.palace)}</span><span class="cnt">${esc(turnDateLabel(o.due)||'按期办理')}</span></div>`).join('');
     const doing=crisisRow+rowsOf('urgent')+doingPend+residenceRows+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
-    return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
+    return group('待办',doing+socialRows+appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +(giftReplies?group('听回话',giftReplies):'')
-      +group('待办',socialRows+appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
   questCaseArchiveHtml(){
