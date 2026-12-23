@@ -85,6 +85,10 @@ const Fitting=(()=>{
     ctx.imageSmoothingQuality=flight?'low':'high';
     FitPortraits.draw(ctx,shown.head,x,y,scale);
     ctx.drawImage(art,x,y,1024*scale,1536*scale);
+    // 绯霞斜披衣的领内无手位变形。近景直接取二倍图，避开颈缝与透明外缘。
+    if(shown.detail&&scale>1&&zoom){
+      ctx.drawImage(shown.detail,832,640,400,420,x+416*scale,y+320*scale,200*scale,210*scale);
+    }
   }
   function frameHead(animate=false){
     cancelAnimationFrame(flight);flight=0;
@@ -351,13 +355,26 @@ const Fitting=(()=>{
     const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup;
     const reference=!sameBody&&source(url(FitPose.source));
     const blouse=!sameBody&&!full&&(top===FitPose.source?reference:loadImage(url(top)));
-    Promise.all([face(hair,makeup),loadImage(!sameBody&&url(full||skirt)),blouse,reference])
+    // 列表和存档头像仍取原图，仅实际试穿时按需解码。旧离线缓存缺图时回退。
+    const garment=sameBody?null:internal&&full==='feideng'
+      ?source(url('feideng-hd')).catch(()=>loadImage(url(full)))
+      :loadImage(url(full||skirt));
+    Promise.all([face(hair,makeup),garment,blouse,reference])
       .then(([{portrait,makeHead},bottom,upper,hands])=>{
         if(!owner||token!==stageRequest)return;
         const head=sameHead?shown.head:makeHead();
+        const detail=sameBody?shown.detail:full==='feideng'&&bottom.naturalWidth===2048?bottom:null;
+        if(detail&&!sameBody){
+          // 原拼接和手位使用 1024 × 1536 坐标，不改变其他衣片的合成路径。
+          bottom=document.createElement('canvas');
+          bottom.width=art.width;bottom.height=art.height;
+          const g=bottom.getContext('2d');
+          g.imageSmoothingQuality='high';
+          g.drawImage(detail,0,0,bottom.width,bottom.height);
+        }
         if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
-        shown={key,body,hair,makeup,head};
+        shown={key,body,hair,makeup,head,detail};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
         if(swatch&&!swatch.firstElementChild)thumbnail(swatch,part,head);
         view.hidden=false;
@@ -431,7 +448,8 @@ const Fitting=(()=>{
       // 内测发妆不依赖旬首是否已经拥有这件衣服，也不复制本旬新取得的物品。
       if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:Dressing.available(safePoint.state,draft.hair)?draft.hair:safePoint.state.dressLayers?.hair,makeup:draft.makeup};
     }
-    current={key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
+    // 细绘图只用于试穿，确认后和重新读档共用原头像合成。
+    current=shown.detail?null:{key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
     refreshAvatars();
     close();
     toast('已换装');
