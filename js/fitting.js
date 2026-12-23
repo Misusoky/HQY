@@ -46,7 +46,7 @@ const Fitting=(()=>{
     draft={...worn};modelLooks=Object.create(null);
     accessory=headEnabled&&item&&state.inventory?.includes(item)&&dressingAllowed(item)?item:null;
     maid=accessory?wlPick(activePersonalMaids(owner)):null;
-    if(accessory)tab('hair');
+    if(accessory)tab(Dressing.partOf(accessory));
     else tab(worn.full?'full':'top');
     panel.showModal();
     syncTop();
@@ -228,7 +228,7 @@ const Fitting=(()=>{
       ask.querySelector('small').textContent=suggestionNote||accessory?.name||'';
     }else{
       ask.textContent=title;
-      find('#fitAccessoryName').textContent=accessory?.name||'先选一件饰品';
+      find('#fitAccessoryName').textContent=accessory?.name||(part==='hair'?'先选一件发饰':'先选一件妆品');
       find('#fitAskResult').textContent=suggestionNote;
       find('#fitAskResult').hidden=!suggestionNote;
     }
@@ -241,7 +241,7 @@ const Fitting=(()=>{
     if(pending){stopDressing();updateState();return}
     if(!headEnabled||!owner||owner!==state||!headPart(part)||!accessory||!maid)return;
     const s=owner,key=part,epoch=runEpoch,turn=s.turn,item=accessory,who=maid;
-    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item)&&activePersonalMaids(s).some(r=>r.id===who.id);
+    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item,key)&&activePersonalMaids(s).some(r=>r.id===who.id);
     if(!ready()){suggestionNote='饰品或差事已变动';updateSuggestion();return}
     const choices=Dressing.choices(key,draft[key],item);
     if(!choices.length)return;
@@ -272,7 +272,7 @@ const Fitting=(()=>{
   function selectAccessory(index){
     if(internal||!owner||owner!==state||!headPart(part)||pending||!Number.isInteger(index))return;
     const item=owner.inventory?.[index];
-    if(!dressingAllowed(item))return;
+    if(!dressingAllowed(item,part))return;
     if(item!==accessory){
       const staged=modelLooks[part];
       if(staged&&staged.item!==item){
@@ -290,6 +290,12 @@ const Fitting=(()=>{
     inspected=null;
     const head=headPart(key),refocus=headPart(part)!==head;
     part=key;
+    if(head){
+      const staged=modelLooks[key]?.item;
+      if(staged&&owner.inventory?.includes(staged)&&dressingAllowed(staged,key))accessory=staged;
+      else if(!dressingAllowed(accessory,key))accessory=null;
+      maid=accessory?wlPick(activePersonalMaids(owner))||null:null;
+    }
     const actionBar=find('#fitAskBar');
     if(actionBar){
       actionBar.hidden=internal||!head;
@@ -302,10 +308,10 @@ const Fitting=(()=>{
     list.classList.toggle('fit-looks',head);
     swatchObserver?.disconnect();
     if(head&&!internal){
-      const rows=(owner.inventory||[]).map((item,i)=>({item,i})).filter(({item})=>dressingAllowed(item));
+      const rows=(owner.inventory||[]).map((item,i)=>({item,i})).filter(({item})=>dressingAllowed(item,key));
       const label=key==='hair'?'发式':'妆容';
       list.innerHTML=rows.length?rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))"><span>'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
-        '<p class="fit-empty">行囊里没有可用于梳妆的饰品。当前'+label+'：'+esc(heads[key][draft[key]])+'。</p>';
+        '<p class="fit-empty">行囊里暂无'+(key==='hair'?'发饰':'妆品')+'。当前'+label+'：'+esc(heads[key][draft[key]])+'。</p>';
     }else if(head){
       const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
       list.innerHTML=ask+Object.entries(heads[key]).map(([id,name])=>
@@ -463,7 +469,7 @@ const Fitting=(()=>{
     if(!internal&&Object.keys(heads).some(key=>{
       if(draft[key]===worn[key])return false;
       const look=modelLooks[key];
-      return !look||look.id!==draft[key]||!state.inventory?.includes(look.item)||!dressingAllowed(look.item)||
+      return !look||look.id!==draft[key]||!state.inventory?.includes(look.item)||!dressingAllowed(look.item,key)||
         !activePersonalMaids(state).some(r=>r.id===look.maidId);
     })){suggestionNote='饰品或差事已变动，请重新梳妆';updateState();return;}
     if(changedClothes)state.wardrobeOwned=[...Wardrobe.owned(state)];
