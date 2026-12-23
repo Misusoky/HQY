@@ -236,7 +236,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
         ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-tariff-v5','x-hqy-trial-admission':'open-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-relay-v6','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -420,7 +420,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       const attempts=outcome.attempts.map(a=>{
         const {hold,costBasis,cost}=providerAttemptCost(a,providerUnit);
         reserveUsed+=hold;
-        return {model:a.model,status:a.status??null,id:a.providerId??null,at:a.startedAt,outcome:a.outcome,hold,costBasis,
+        return {model:a.model,status:a.status??null,id:a.providerId??null,at:a.startedAt,elapsedMs:a.elapsedMs,outcome:a.outcome,hold,costBasis,
           quotedAtKnownRate:costBasis==='official_usage',input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
       });
       const u=outcome.data?.usage;

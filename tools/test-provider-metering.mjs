@@ -63,15 +63,15 @@ test('official cache info may be absent; measured usage uses uncached allowance,
  assert.equal(out.status,200);const r=receipt(f);assert.equal(r.hold,2800);
  assert.equal(JSON.parse(r.attempts)[0].costBasis,'usage_estimate');
 });
-test('two relay timeouts followed by official success are estimated at modest amounts; one selected player debit',async()=>{
+test('relay timeout followed directly by official success is estimated at modest cost; one selected player debit',async()=>{
  const f=fixture();enable(f);f.env.DDTOKENS_API_KEY='fake';f.setTime('2026-12-23T10:03:00+08:00');const key=await f.claim();
  let sent=0;const upstream=async(url,opt)=>{sent++;if(url.includes('deepseek'))return replyUsage(cacheUsage);
    return new Promise((_,rej)=>opt.signal.addEventListener('abort',()=>rej(new Error('abort')),{once:true}));};
  const out=await f.request('chat',{key,data:{...payload,inkType:'songyan'},out:upstream,routing:{relayMs:18,reserve45Ms:7,officialMs:50}});
- assert.equal(out.status,200);assert.equal(sent,3);
+ assert.equal(out.status,200);assert.equal(sent,2);
  const r=receipt(f),a=JSON.parse(r.attempts);
- assert.equal(a.length,3);assert.equal(a[0].costBasis,'usage_missing_estimate');assert.equal(a[1].costBasis,'usage_missing_estimate');
- assert.equal(a[0].hold,3000);assert.equal(a[1].hold,3000);assert.equal(a[2].hold,1036);assert.equal(r.hold,7036);
+ assert.equal(a.length,2);assert.equal(a[0].costBasis,'usage_missing_estimate');assert.equal(a[1].costBasis,'official_usage');assert.ok(a[0].elapsedMs>=12);
+ assert.equal(a[0].hold,3000);assert.equal(a[1].hold,1036);assert.equal(r.hold,4036);
  assert.equal(r.settled,1);assert.equal(r.quote,1917);assert.equal(f.db.prepare('select sum(cost) cost from trial_calls').get().cost,1917);
 });
 test('three failed attempts never charge player; explicit official no-admission costs zero',async()=>{

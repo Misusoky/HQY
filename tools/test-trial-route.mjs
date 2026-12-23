@@ -47,16 +47,31 @@ for(const [label,err,expected] of [
     assert.deepEqual(r.attempts.map(a=>a.outcome),[expected,expected,'generated']);
   });
 }
-test('slow primary leaves 4.5 a bounded window, and both are aborted before official fallback',async()=>{
-  const f=fixture([stall,stall,good],{relayMs:75,reserve45Ms:30}),r=await f.run();
+test('slow primary uses full relay budget, then switches directly to official',async()=>{
+  const f=fixture([stall,null,good],{relayMs:75,reserve45Ms:30}),r=await f.run();
+  assert.equal(r.model,modelNames[2]);assert.deepEqual(names(f),[modelNames[0],modelNames[2]]);
+  assert.ok(f.seen[0].signal.aborted);
+  assert.deepEqual(r.attempts.map(a=>a.outcome),['timeout','generated']);
+  assert.ok(r.attempts[0].elapsedMs>=60);
+});
+test('5.5 can finish inside the full window, beyond the former backup split',async()=>{
+  const f=fixture([()=>new Promise(resolve=>setTimeout(()=>resolve(good()),180))],{relayMs:260,reserve45Ms:120}),r=await f.run();
+  assert.equal(r.model,modelNames[0]);assert.deepEqual(names(f),[modelNames[0]]);
+  assert.ok(r.attempts[0].elapsedMs>=160);
+});
+test('late explicit error skips a backup with too little time',async()=>{
+  const f=fixture([()=>new Promise(resolve=>setTimeout(()=>resolve(noChannel()),180)),null,good],{relayMs:260,reserve45Ms:120}),r=await f.run();
+  assert.equal(r.model,modelNames[2]);assert.deepEqual(names(f),[modelNames[0],modelNames[2]]);
+});
+test('early rejection can try 4.5 for the remainder of the same total window',async()=>{
+  const f=fixture([noChannel,stall,good],{relayMs:90,reserve45Ms:30}),r=await f.run();
   assert.equal(r.model,modelNames[2]);assert.deepEqual(names(f),modelNames);
-  assert.ok(f.seen[0].signal.aborted);assert.ok(f.seen[1].signal.aborted);
-  assert.deepEqual(r.attempts.map(a=>a.outcome),['timeout','timeout','generated']);
+  assert.ok(f.seen[1].signal.aborted);assert.equal(r.attempts[1].outcome,'timeout');
 });
 test('deadline also covers a hanging response body',async()=>{
-  const f=fixture([()=>new Response(new ReadableStream({start(){}})),good],
+  const f=fixture([()=>new Response(new ReadableStream({start(){}})),null,good],
     {relayMs:75,reserve45Ms:25}),r=await f.run();
-  assert.equal(r.model,modelNames[1]);assert.ok(f.seen[0].signal.aborted);
+  assert.equal(r.model,modelNames[2]);assert.ok(f.seen[0].signal.aborted);assert.deepEqual(names(f),[modelNames[0],modelNames[2]]);
 });
 test('three failures have no selected response to debit',async()=>{
   const f=fixture([noChannel,noChannel,()=>Response.json({id:'server_err',error:{message:'broken'}},{status:500})]),r=await f.run();
