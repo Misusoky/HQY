@@ -370,7 +370,7 @@ const UI={
   },
   inviteHtml(){
     const kind=Object.hasOwn(SocialVisits.kinds,Game._socialKind)?Game._socialKind:'home';
-    const used=state.inviteTurn===state.turn,low=(state.energy??0)<=INVITE_ENERGY;
+    const used=state.inviteTurn===state.turn,low=(state.energy??0)<INVITE_ENERGY;
     const options=Object.entries(SocialVisits.kinds).map(([k,v])=>`<button class="btn btn-line" aria-pressed="${kind===k}" onclick="Game.chooseSocialKind('${k}')">${v.label}</button>`).join('');
     const rows=inviteCandidates().filter(c=>kind==='home'||c.kind!=='emperor').map(c=>{
       const pct=Math.round(SocialVisits.chance(c.id,kind)*100);
