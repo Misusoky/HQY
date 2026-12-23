@@ -14,16 +14,33 @@ function isOffPeak(now){
   const bj=new Date(now+BEIJING),day=bj.getUTCDay(),hour=bj.getUTCHours();
   return day===0||day===6||CN_NEW_YEAR.has(bj.toISOString().slice(0,10))||!((hour>=9&&hour<12)||(hour>=14&&hour<18));
 }
-function meteredCost(u,when,ink){
-  const c=u?.billing_usage?.claude_usage;
+function meteredCost(a){
+  const u=a.usage,official=a.model==='deepseek-flash',c=official?null:u?.billing_usage?.claude_usage;
   const total=c?(c.input_tokens??NaN)+(c.cache_creation_input_tokens??0)+(c.cache_read_input_tokens??0):u?.prompt_tokens;
-  const cached=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0;
+  const miss=official?u?.prompt_cache_miss_tokens:undefined;
+  const cached=c?c.cache_read_input_tokens??0:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??
+    (Number.isSafeInteger(miss)&&Number.isSafeInteger(total)?total-miss:0);
   const output=c?c.output_tokens:u?.completion_tokens;
   if([total,cached,output].some(v=>!Number.isSafeInteger(v)||v<0)||cached>total)return null;
-  const miss=u?.prompt_cache_miss_tokens;
-  if(ink==='hui'&&miss!=null&&(!Number.isSafeInteger(miss)||miss!==total-cached))return null;
-  const nano=((total-cached)*2000+cached*40+output*8000)/(isOffPeak(when)?2:1);
+  if(miss!=null&&(!Number.isSafeInteger(miss)||miss!==total-cached))return null;
+  const nano=((total-cached)*2000+cached*40+output*8000)/(official&&isOffPeak(a.startedAt)?2:1);
   return Number.isSafeInteger(nano)?Math.ceil(nano/1000):null;
+}
+export function devProviderAttemptCost(a,reserve){
+  const cost=meteredCost(a);
+  if(cost!==null)return cost;
+  if(a.outcome==='not_admitted'||a.outcome==='context_limit')return 0;
+  const average=a.model==='deepseek-flash'?4200:3000;
+  return Math.min(reserve,Math.max(average,Math.ceil(reserve*.03)));
+}
+const sweepAt=new WeakMap();
+async function settleInterrupted(db,now){
+  const last=sweepAt.get(db)??0;
+  if(now>=last&&now-last<60_000)return;
+  sweepAt.set(db,now);
+  await db.prepare(`UPDATE dev_ink_calls SET outcome='interrupted',charge=MIN(charge,MAX(10000,CAST((charge+19)/20 AS INTEGER)))
+    WHERE id IN(SELECT id FROM dev_ink_calls WHERE outcome='held' AND created_at<? ORDER BY created_at LIMIT 50)`)
+    .bind(now-600_000).run();
 }
 const enc=new TextEncoder();
 const json=(x,status=200,headers={})=>Response.json(x,{status,headers:{'cache-control':'no-store',...headers}});
@@ -44,7 +61,6 @@ const key=v=>typeof v==='string'&&/^[!-~]+$/.test(v.trim())?v.trim():'';
 const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 // User debits and provider safety reserves deliberately never share a sum.
 const totalSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE outcome!='billed'),0)";
-const passSafetySql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome!='billed'),0)";
 const passSql=(demo=false)=>demo?`COALESCE((SELECT SUM(c.charge-COALESCE(d.amount,0)) FROM dev_ink_calls c LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
  WHERE c.pass_id=? AND c.created_at>=? AND c.outcome IN ('billed','generated')),0)`:"COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome IN ('billed','generated')),0)";
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
@@ -87,6 +103,7 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
   const id=token?await digest(token):null;
   try{
     const demo=await ensureDevInkCodes(db);
+    await settleInterrupted(db,now);
     const regularSeats=demo?' AND NOT EXISTS(SELECT 1 FROM dev_ink_redemption_sessions rs WHERE rs.pass_id=dev_ink_passes.id)':'';
     if(action==='status'&&request.method==='GET'){
       const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats}) AS seats`).bind(id,now,id,today,now).first();
@@ -144,16 +161,14 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     // UTF-8 bytes bound input token count. Keep a margin for message framing, not JSON escaping or client metadata.
     const inputBytes=messages.reduce((n,m)=>n+enc.encode(m.content).length,0);
     const reserve=(inputBytes+HEADROOM)*2+max_tokens*8;
-    const routes=ink==='songyan'?(keys.hui?3:2):1;
     const receipt=crypto.randomUUID(),callId='try:'+act+':'+receipt,bill='bill:'+id+':'+act;
-    // Reserve just the first provider. Concurrent calls must also leave room for the in-flight relay.
-    const heldSql="EXISTS(SELECT 1 FROM dev_ink_calls WHERE pass_id=? AND outcome='held' AND created_at>=?)";
+    // The shared cost ceiling protects all in-flight calls; player credit is checked separately.
     const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
        SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}<?+${demo?demoBalanceSql('dev_ink_passes.id'):0}
-       AND ${passSafetySql} + CASE WHEN ${heldSql} THEN ? ELSE ? END <= ? AND ${totalSql}+?<=?
+       AND ${totalSql}+?<=?
        AND NOT EXISTS(SELECT 1 FROM dev_ink_calls WHERE id=?)
        AND (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?)<2 RETURNING id`)
-      .bind(callId,id,ink,now,reserve,id,now,id,today,DAILY,id,today,id,now-45_000,reserve*routes,reserve,DAILY,reserve,TOTAL,bill,id,'try:'+act+':*').first();
+      .bind(callId,id,ink,now,reserve,id,now,id,today,DAILY,reserve,TOTAL,bill,id,'try:'+act+':*').first();
     const safetyError=()=>err('上游可用额度暂不足以承接这段剧情，未扣笔墨。可稍后再试或使用自配接口。',429,'ink_safety_busy');
     if(!row){
       const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,
@@ -165,17 +180,13 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       if(check?.tries>=2)return err('本次生成和纠错机会已用完，未扣笔墨。',429,'ink_attempt_limit');
       return check?.active&&check.used<DAILY+check.redeemed?safetyError():noInk();
     }
-    const costOf=attempts=>attempts.reduce((sum,a)=>{
-      const amt=meteredCost(a.usage,a.startedAt,a.model==='deepseek-flash'?'hui':'songyan');
-      return sum+(amt!==null?Math.min(reserve,amt):a.outcome==='not_admitted'||a.outcome==='context_limit'?0:reserve);
-    },0);
-    // Retain the full estimate for unknown costs (including a timeout). A backup can only start
-    // when the old hold can be atomically replaced within BOTH the daily and global ceilings.
+    const costOf=attempts=>attempts.reduce((sum,a)=>sum+devProviderAttemptCost(a,reserve),0);
+    // Each fallback reserves the next call against the shared ceiling before sending it.
     const reserveAttempt=async attempts=>{
       const hold=costOf(attempts)+reserve;
       return !!await db.prepare(`UPDATE dev_ink_calls SET charge=? WHERE id=? AND pass_id=? AND outcome='held'
-        AND ${passSafetySql}-charge+?<=? AND ${totalSql}-charge+?<=? RETURNING id`)
-        .bind(hold,callId,id,id,today,hold,DAILY,hold,TOTAL).first();
+        AND ${totalSql}-charge+?<=? RETURNING id`)
+        .bind(hold,callId,id,hold,TOTAL).first();
     };
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};

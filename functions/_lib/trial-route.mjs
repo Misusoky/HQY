@@ -9,9 +9,9 @@ const on=()=>performance.now();
 
 async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
   if(!secret||ms<=0)return null;
-  const startedAt=wallClock(), ctrl=new AbortController();
+  const startedAt=wallClock(), startedMonotonic=on(), ctrl=new AbortController();
   let timer,status,providerId,usage;
-  const result=(outcome,data)=>({model,startedAt,status,providerId,usage,outcome,...(data?{data}:{})});
+  const result=(outcome,data)=>({model,startedAt,elapsedMs:Math.max(0,Math.round(on()-startedMonotonic)),status,providerId,usage,outcome,...(data?{data}:{})});
   const cutoff=new Promise(resolve=>{
     timer=setTimeout(()=>{
       resolve(result('timeout'));
@@ -35,8 +35,8 @@ async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
       if(filterCodes.has(code)||choice?.finish_reason==='content_filter'||choice?.message?.refusal)
         return result('filtered');
       if(!response.ok||body?.error){
-        if(!usage&&unavailableCodes.has(code))return result('not_admitted');
         if(code==='context_length_exceeded'||code==='input_too_long')return result('context_limit');
+        if(!usage&&(unavailableCodes.has(code)||(model===DEEPSEEK&&[401,402,422,429].includes(status)&&!!body?.error)))return result('not_admitted');
         return result('upstream_error');
       }
       const content=choice?.message?.content;
@@ -68,10 +68,13 @@ export async function routeTrial({ upstream, relayKey, deepSeekKey, relayBody, d
   };
   if(relay){
     const shares=reserve45Ms>0&&reserve45Ms<relayMs?reserve45Ms:relayMs/4;
-    const primary=await take(HAIKU55,relay,DDAPI,relayBody,Math.max(0,cutoff-monotonic()-shares));
+    const primary=await take(HAIKU55,relay,DDAPI,relayBody,Math.max(0,cutoff-monotonic()));
     if(primary)return primary;
-    const backup=await take(HAIKU45,relay,DDAPI,relayBody,Math.max(0,cutoff-monotonic()));
-    if(backup)return backup;
+    const remaining=cutoff-monotonic();
+    if(attempts.at(-1)?.outcome!=='timeout'&&remaining>=shares){
+      const backup=await take(HAIKU45,relay,DDAPI,relayBody,remaining);
+      if(backup)return backup;
+    }
   }
   return await take(DEEPSEEK,official,OFFICIAL,deepSeekBody,officialMs)??{outcome:'failed',attempts};
 }

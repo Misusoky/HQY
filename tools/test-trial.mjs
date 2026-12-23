@@ -97,11 +97,12 @@ test('atomic reserve won’t send a second expensive uncertain request or spend 
  const f=fixture(),cookie=await f.claim();
  const pass=f.db.prepare('select id from dev_ink_passes').get().id;
  const tx=Date.parse('2026-12-20T15:50:00Z');
- const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge) values(?,?,?,?,?)");
- seed.run('expensive',pass,'hui',tx,910000);
+ const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge,outcome) values(?,?,?,?,?,'ready:1000')");
+ seed.run('expensive',pass,'hui',tx,5966000);
  const body={inkType:'songyan',messages:[{role:'user',content:'several words'}],max_tokens:1000};
  const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
  assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,3);
+ assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=6_000_000);
  seed.run('shared',pass,'hui',tx-86400000,5100000);
  assert.equal((await f.send('chat',{cookie,body})).status,429);
  assert.equal(f.calls.length,3);

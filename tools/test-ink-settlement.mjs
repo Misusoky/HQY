@@ -35,11 +35,11 @@ test('Haiku deadline aborts its own request and charges only selected DeepSeek r
  const f=await fixture(),act=crypto.randomUUID();
  f.behavior((b,signal)=>b.model.startsWith('claude')?new Promise(()=>signal.addEventListener('abort',()=>f.markAborted())):reply(14386,328,10000));
  const r=await f.get(act);assert.equal(r.model,'deepseek-flash');assert.equal(r.inkCharge,4.177);assert.equal(f.aborted,true);
- assert.deepEqual(f.calls,['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
+ assert.deepEqual(f.calls,['claude-haiku-5-5','deepseek-flash']);
  assert.equal((await f.status()).remaining,1000000);
  assert.equal((await f.settle(act,r)).inkCharge,4.177);assert.equal((await f.status()).remaining,995823);
  const provider=f.db.prepare("SELECT charge FROM dev_ink_calls WHERE outcome LIKE 'ready:%'").get();
- assert.ok(provider.charge>16_000,'unknown Haiku upstream cost remains budgeted');
+ assert.equal(provider.charge,8898,'one estimated relay attempt plus the metered DeepSeek winner');
 });
 test('legacy failed call and free connection ping do not debit; large accepted action has a cap',async()=>{
  const f=await fixture(),prev=f.db.prepare("SELECT SUM(charge) AS n FROM dev_ink_calls WHERE outcome!='billed'").get().n;
@@ -119,7 +119,7 @@ const longScene=inkType=>({inkType,actionId:crypto.randomUUID(),max_tokens:1100,
 ]});
 test('1920 笔墨仍可接住实际长度的登门请求，两墨均只为已发的线路占额，未上屏不扣',async()=>{
   for(const ink of ['hui','songyan']){
-    const f=await fixture();pressure(f);
+    const f=await fixture();pressure(f,914807);
     const scene=longScene(ink);
     let input;f.behavior(b=>{input=b;return Response.json({choices:[{message:{content:'{"narrative":"茶已温好。"}'}}],
       usage:{prompt_tokens:9000,completion_tokens:200}})});
@@ -129,7 +129,7 @@ test('1920 笔墨仍可接住实际长度的登门请求，两墨均只为已发
     assert.equal(input.messages.length,2);
     assert.equal(input.messages[1].content,'上旬\n'+'拜访'.repeat(1700));
     assert.equal((await f.status()).ink,1920);
-    assert.equal(f.db.prepare("SELECT charge FROM dev_ink_calls WHERE id LIKE 'try:%'").get().charge,9800);
+    assert.equal(f.db.prepare("SELECT charge FROM dev_ink_calls WHERE id LIKE 'try:%'").get().charge,ink==='hui'?9800:19600);
     const [a,b]=await Promise.all([f.settle(scene.actionId,data),f.settle(scene.actionId,data)]);
     assert.equal(a.settled,true);assert.deepEqual(a,b);
     assert.equal((await f.status()).remaining,1920000-Math.round(a.inkCharge*1000));
@@ -139,7 +139,7 @@ test('1920 笔墨仍可接住实际长度的登门请求，两墨均只为已发
 });
 test('接力须逐跳原子续占。确认未受理可转线，未知用量不能挤穿安全额度',async()=>{
   for(const known of [false,true]){
-    const f=await fixture();pressure(f);
+    const f=await fixture();pressure(f,5_908_000);
     const scene=longScene('songyan');
     f.behavior(()=>f.calls.length>1?reply(10000,300):known?
       Response.json({error:{code:'model_not_found'}},{status:404}):new Response(null,{status:502}));
@@ -148,7 +148,7 @@ test('接力须逐跳原子续占。确认未受理可转线，未知用量不�
     assert.equal(f.calls.length,known?2:1);
     if(!known)assert.equal((await r.json()).code,'ink_safety_busy');
     assert.equal((await f.status()).ink,1920);
-    assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=1_000_000);
+    assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=6_000_000);
   }
 });
 test('区分请求过长、上游超时、HTTP 异常、空白、格式、内容与上下文限制，不暴露上游原文',async()=>{
@@ -173,4 +173,50 @@ test('区分请求过长、上游超时、HTTP 异常、空白、格式、内容
     assert.doesNotMatch(JSON.stringify(data),/private-error|Bearer|test-deepseek/);
     assert.equal((await f.status()).remaining,1_000_000);
   }
+});
+
+test('实测过高的旧安全账不拦下一次正常长剧情，未知成本按有限估算入账',async()=>{
+  const f=await fixture();pressure(f,914807);
+  f.behavior(b=>b.model.startsWith('claude')?new Response(null,{status:502}):reply(10000,200,8000));
+  const scene=longScene('songyan');
+  const r=await f.req('chat',scene);
+  assert.equal(r.status,200);
+  const data=await r.json();assert.equal(data.model,'deepseek-flash');
+  assert.deepEqual(f.calls,['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
+  assert.equal(f.db.prepare("SELECT charge FROM dev_ink_calls WHERE id LIKE 'try:%'").get().charge,8960);
+  assert.equal((await f.status()).ink,1920);
+  const a=await f.settle(scene.actionId,data);assert.equal(a.settled,true);
+  assert.equal((await f.status()).remaining,1920000-Math.round(a.inkCharge*1000));
+});
+test('陈旧未完成的占额会回落为成本估算，进行中的请求和用户余额原样保留',async()=>{
+  const f=await fixture(),id=f.db.prepare('SELECT id FROM dev_ink_passes').get().id,now=Date.parse('2026-12-20T15:59:00Z');
+  const insert=f.db.prepare("INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge) VALUES(?,?,'songyan',?,?)");
+  insert.run('stale',id,now-601000,200000);
+  insert.run('fresh',id,now+59000,200000);
+  f.advance(61000);
+  assert.equal((await f.status()).remaining,1000000);
+  assert.deepEqual({...f.db.prepare("SELECT outcome,charge FROM dev_ink_calls WHERE id='stale'").get()},{outcome:'interrupted',charge:10000});
+  assert.deepEqual({...f.db.prepare("SELECT outcome,charge FROM dev_ink_calls WHERE id='fresh'").get()},{outcome:'held',charge:200000});
+});
+test('官方实际用量、缓存与中转估算采用当前计费口径',()=>{
+  const {devProviderAttemptCost:cost}=handler;
+  const now=Date.parse('2026-12-23T05:45:00Z'),usage={prompt_tokens:10000,prompt_cache_miss_tokens:2000,completion_tokens:200};
+  assert.equal(cost({model:'deepseek-flash',startedAt:now,usage,outcome:'generated'},100000),2960);
+  assert.equal(cost({model:'claude-haiku-5-5',startedAt:now,usage:{billing_usage:{claude_usage:{input_tokens:2000,cache_read_input_tokens:8000,output_tokens:200}}},outcome:'generated'},100000),5920);
+  assert.equal(cost({model:'claude-haiku-5-5',outcome:'timeout',startedAt:now},100000),3000);
+  assert.equal(cost({model:'deepseek-flash',outcome:'timeout',startedAt:now},100000),4200);
+});
+
+test('松烟首选在旧切换时间后、总时限内回包时直接采用',async()=>{
+  const {routeTrial}=await import('../functions/_lib/trial-route.mjs');
+  const calls=[];
+  const result=await routeTrial({upstream:async(_url,opts)=>{
+    const model=JSON.parse(opts.body).model;
+    calls.push(model);
+    if(model==='claude-haiku-5-5')await new Promise(r=>setTimeout(r,75));
+    return reply(1000,100);
+  },relayKey:'relay',deepSeekKey:'deepseek',relayBody:{},deepSeekBody:{},relayMs:120,reserve45Ms:60});
+  assert.equal(result.outcome,'generated');
+  assert.equal(result.model,'claude-haiku-5-5');
+  assert.deepEqual(calls,['claude-haiku-5-5']);
 });
