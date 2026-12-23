@@ -719,6 +719,78 @@ const DestinyScenes=(()=>{
     ).join('');
   }
   // 规则编号只描述语义类别。越权决定、代人发言须整场退回；未证实的叙述只可按完整句剔除。
+  // 署名在上游核对。此处按本章的真实行动建立可引用的事实，不把选项、玩家设想或未知项当事实。
+  function reactionScope(ctx,b,locked){
+    const norm=t=>t.trim().replace(/[。！？!?]+$/,'').replace(/已经|已然/g,'已');
+    const known=new Set();
+    for(const fact of [b.title,b.object,locked?.起手,locked?.确定后果]){
+      if(!fact)continue;
+      for(const part of [fact,...fact.split(/[，。；]/)]){
+        if(norm(part).length>=4&&!/[「」“”！？?]/.test(part))known.add(norm(part));
+      }
+    }
+    return {ctx,b,locked,known:t=>known.has(norm(t))};
+  }
+  // 先区分叙述、提出问题与否认。语气只作用于自己的分句，不跨转折或另一项行为。
+  function reactionMode(part,spoken,question){
+    if(!spoken||/[「」“”『』"]/.test(part))return 'assert';
+    if(/(?:必定|必是|确是|果然|分明|就是|难道不是|岂非|不是.*吗)/.test(part))return 'assert';
+    if(/^(?:我|妾身|臣妾|嫔妾|本宫|朕|此事|眼下|如今)?(?:并未|未曾|从未|没有|没能|不能|不敢|不曾|尚无|并无|未见|不知|无从|岂敢|何曾|怎敢|没|未)/.test(part))return 'deny';
+    if(/^(?:我|妾身|臣妾|嫔妾|本宫|朕)?(?:只怕|担心|怕的是|唯恐|唯怕)(?:被|会被|受人|有人要|日后|万一|无人|没人|没有|找不到)/.test(part))return 'concern';
+    if(question&&/(?:谁|何人|如何|为何|凭什么|凭何|哪里|何处|何来|怎|岂能|岂可|可否|是否|可曾|有没有|能否|可有|吗|么|呢|几时|哪一)/.test(part))return 'ask';
+    return 'assert';
+  }
+  const reactionRules=[
+    ['F01',/幕后|指使|授意|主谋|收买|下毒|栽赃|真凶|密令|奉.{0,8}之命/],
+    ['F02',/新证|物证|证据|证物|证人|人证|证词|作证|亲见|目睹|亲眼见|亲眼看见了|亲耳听到了|另有.{0,5}(?:证|密信)|(?:找到了?|搜出|查获|交出|拿出|呈上).{0,8}(?:信|凭据|字据|口供|密函)/],
+    ['F03',/定罪|认罪|册封|赐死|降位|晋位|褫夺|掌印|打入冷宫|(?:任命|授权|赐予|接掌|接管|掌管|执掌|准许|准予|下旨|传旨|懿旨|圣旨)|(?:由|归).{1,6}(?:掌管|核查|接手|裁决|做主)/],
+    ['F04',/(?:你|您|娘娘|小主).{0,5}(?:点头|摇头|应声|答道|说道|承诺|签了|落押)/],
+    ['F05',/答应|应下|同意|允了|拒绝|不允|准了|驳回|接受|许下|作保|交权|接印|联署|结盟|允诺|应了|批了|答允|应允/],
+    ['F06',/作废|不准|依你|准奏|撤差|当场交|收回|退还|改判|另判|结案|判定|罚俸|扣去|改为|改由/]
+  ];
+  function reactionReview(scope,row,unit){
+    const {ctx,b,locked}=scope,spoken=row.type==='say',{who}=row;
+    if(/银两|\d+两|[+-]\d|(?:好感|忌惮).{0,3}(?:升|降|加|减|增|扣|涨|跌|[0-9一二三四五六七八九十])/.test(unit))return {error:'F00'};
+    if(!spoken&&/(?:答道|说道|回道|说要|命人|改口|认下|准许|应下|开口道|宣旨|裁定|拒绝)/.test(unit))return {error:'N'};
+    const clauses=unit.split(/[，,；;：:]|(?:但是|不过|然而|而是|却|仍然|反倒|偏要|转而|还要|又有|随后|于是|所以|并且|但)/).map(t=>t.trim()).filter(Boolean);
+    const remaining=[];
+    for(const [i,part] of clauses.entries()){
+      const mode=reactionMode(part,spoken,i===clauses.length-1&&/[？?]$/.test(unit));
+      const affirmed=mode==='assert'||/(?:已经|已然|既然|亲口|说过|听说|听闻|明明|竟然|照样|也能|也可|仍要|另有|又|仍|还得)/.test(part);
+      const claim=spoken?cloudClaim(part):part;
+      const other=b.present.some(x=>x.id!==who&&part.includes(x.称谓));
+      const named=other||/(?:是|由|奉)(?:她|他|你|您|皇后|陛下|太后)|(?:她|他|皇后|陛下|太后)(?:亲口|亲自|已|曾|的)/.test(part);
+      // 真实结果可以照实提及。不能用一条相符的事实给后面另加的决定背书。
+      if(scope.known(part)&&!/[「」“”]/.test(part))continue;
+      if(spoken&&other&&/(?:吩咐|命令|承认|亲口|交代|传旨|答应|说过|承诺)/.test(part))return {error:'Q'};
+      if(ctx.k===1){
+        if(/(?:我|臣妾|妾身|嫔妾).{0,8}(?:没有|没被|并未|并非|不是)(?!看|听|见|亲|瞧).{0,6}(?:撤|挪|席|签)|替.{0,8}(?:看|守|拿|保管|收).{0,5}(?:签|席|座|风|着)|怕风|风.{0,4}(?:吹|掀)|(?:你|您|娘娘|小主|旁人|他人)的?(?:席签|座签|席位|座位)|(?:我|妾身|臣妾|嫔妾).{0,5}(?:早来|来早|已有座)|谁也没撤/.test(claim)||
+          who!==ctx.cast.low&&/(?:我|本宫|朕)的.{0,2}(?:签|座|席)/.test(part))return {error:'S'};
+        const seat=locked?.席位;
+        const targets=[['原席',/原席|原位|坐回原处/],['后排',/后排|后席/],['同席',/同席|同坐/],['未入席',/留在帘外|不得入席/]];
+        const positions=targets.filter(([,re])=>re.test(part));
+        const placement=/添座|落座|入座|另排|换上.{0,6}[座席]签|坐到|坐回|领.{0,4}入席|换一席|改坐|(?:让|叫|把|请|令|命).{0,4}(?:她|你|人|娘娘|小主)(?:挪到|移到|改到)|(?:挪到|移到|改到).{0,5}(?:席|座|排|位|首)|另换|不许入内|准.{0,4}入席/.test(part);
+        const conflicts=positions.some(([v])=>v!==seat)&&(affirmed||placement);
+        if(conflicts||positions.length&&/(?:不许|不可|不得回|撤掉|另换|不能回)/.test(part)||
+          placement&&(!positions.length||/另排|改坐|挪到|移到|改到|另换/.test(part)))return {error:'S'};
+      }
+      if(ctx.k===2&&/报复|挟怨|故意|有意撤|撤了.{0,4}(?:妃|嫔|娘娘|小主)|换回|调回|两班同时轮换/.test(part)&&affirmed)return {error:'R'};
+      const risks=reactionRules.filter(([,pattern])=>pattern.test(part));
+      if(risks.length){
+        // 否认与开放式求证只能消解一个风险，不能替具体第三人发言或捎带另一项决定。
+        const [id]=risks[0];
+        // 反问里夹带既成事实、实物出示、转述或新的执行命令，不能由句末问号抵消。
+        const embedded=/(?:亲自|这份|那份|这位|那位|搜出|查获|带来|取出|拿出|呈上|找到了|已[经有将把为]|了[吗么吧？?])/.test(part);
+        const decision=/^(?:本宫|朕|我)?(?:不准|不允|不答应|拒绝|准了|改判|改由)|(?:就此|当场|从今|即刻)|(?:新证|证人|物证).{0,5}(?:到场|在此|就在|已到|到了)/.test(part);
+        if(affirmed||named||decision||embedded||risks.length!==1||id==='F04'||mode==='concern'&&!['F01','F02'].includes(id))return {error:id};
+        continue;
+      }
+      // 宾语是未知项的开放询问不等于目击或指认。其余内容照常送入断言核验。
+      const openSubject=mode==='ask'&&!affirmed&&!named&&/^(?:请问|敢问|究竟|到底)?(?:是)?(?:谁|何人)/.test(part);
+      remaining.push(openSubject?claim.replace(/吩咐的|下令的|亲眼看见|亲耳听见/,'求证'):claim);
+    }
+    return {claim:remaining.join('，')};
+  }
   const claimRules=[
     {id:'C01',hard:true,pattern:/准予|应允|朕准|本宫准|答允|不答应|不接受|不肯答应|我愿意|我愿为|我同意|我拒绝/},
     {id:'C02',hard:true,pattern:/亲口吩咐|吩咐的|下令的|命我|让人撤|受人之托/},
@@ -727,7 +799,8 @@ const DestinyScenes=(()=>{
     {id:'C05',pattern:/已经|已然|即刻|从此|往后便/}
   ];
   // 先检查原始的所有署名和职权，再审句。只保留原句，不切逗号、不拼接引文或因果链。
-  function reviewCloudClaims(rows,b,locked){
+  function reviewCloudClaims(rows,b,locked,ctx){
+    const scope=reactionScope(ctx,b,locked);
     const facts=[b.title,b.subject,b.object,b.pressure,b.handler,locked?.起手].filter(Boolean);
     const canonical=s=>s.replace(/[，。！？、：；\s]/g,'').replace(/已经|已然/g,'已');
     const context=facts.map(canonical);
@@ -739,7 +812,8 @@ const DestinyScenes=(()=>{
       const kept=[];
       for(const [j,unit] of units.entries()){
         const sentence=unit.trim();
-        const claim=row.type==='say'?cloudClaim(sentence):sentence;
+        const {claim,error}=reactionReview(scope,row,sentence);
+        if(error)return {error:error+'-'+(i+1)+'-'+(j+1)};
         const matches=claimRules.filter(rule=>rule.pattern.test(claim));
         const hard=matches.find(rule=>rule.hard);
         const code=rule=>rule.id+'.'+(i+1)+'.'+(j+1);
@@ -872,20 +946,11 @@ const DestinyScenes=(()=>{
         if(!who||labels.some(x=>cloudActor(s,ctx,b,x)!==who))return reject('人物署名');
         if(roleMismatch(s,ctx,who,type,text,people)||locked&&who!==locked.回应人)return reject('人物错位');
       }
-      // 过章和奖惩只读行动记录。未经证实的授意、领受、处分不能借旁白写成既成事实。
-      if(/奉.{0,8}(?:密令|之命)|幕后|指使|授意|主谋|收买|下毒|栽赃|定罪|真凶|认罪|册封|赐死|降位|晋位|褫夺|掌印|打入冷宫|银两|\d+两|好感|忌惮|[+-]\d|新证|另有.{0,5}(?:证|密信)|(?:已|便|当即|就此|我|本宫|朕).{0,5}(?:答应|应下|同意|允了|拒绝|不允|准了|驳回|接受|许下|作保|交权|接印|联署|结盟)|(?:你|您|娘娘|小主).{0,5}(?:点头|摇头|应声|答道|说道|承诺|签了|落押)/.test(text))return reject('事实或权限','F');
       if(offstage.some(n=>text.includes(n)))return reject('场外人物');
       if(who&&who!==ctx.ruler&&/朕|寡人/.test(text))return reject('事实或权限','E');
-      if(type==='say'&&b.present.some(x=>x.id!==who&&text.includes(x.称谓)&&/(?:吩咐|命令|承认|亲口|交代|传旨|答应|说过|承诺)/.test(text)))return reject('事实或权限','Q');
-      if(type!=='say'&&/(?:答道|说道|回道|说要|命人|改口|认下|准许|应下|开口道|宣旨|裁定|拒绝)/.test(text))return reject('事实或权限','N');
-      if(locked&&/(?:同意|接受|答应|允诺|拒绝|作废|不准|决不|不肯|依你|准奏|应了|应允|允了|批了|撤差|当场交|收回|退还|改判|另判|结案|判定|罚俸|扣去)/.test(text))return reject('事实或权限','V');
-      const claim=type==='say'?cloudClaim(text):text;
-      if(ctx.k===1&&(/(?:我|臣妾|妾身|嫔妾).{0,8}(?:没有|没被|并未|并非|不是).{0,6}(?:撤|挪|席|签)|替.{0,8}(?:看|守|拿|保管|收)|怕风|风.{0,4}(?:吹|掀)|(?:你|您|娘娘|小主|旁人|他人)的?(?:席签|座签|席位|座位)|(?:我|妾身|臣妾|嫔妾).{0,5}(?:早来|来早|已有座)|原席|后排|添座|落座|入座|另排|换上.{0,6}[座席]签|坐到|坐回|领.{0,4}入席|换一席|谁也没撤/.test(claim)||
-        who!==ctx.cast.low&&/(?:我|本宫|朕)的.{0,2}(?:签|座|席)/.test(text)))return reject('事实或权限','S');
-      if(ctx.k===2&&/报复|挟怨|故意|有意撤|撤了.{0,4}(?:妃|嫔|娘娘|小主)|换回|调回|两班同时轮换/.test(text))return reject('事实或权限','R');
       out.push(type==='narr'?{type,text}:{type,who,text});
     }
-    const checked=reviewCloudClaims(out,b,locked);
+    const checked=reviewCloudClaims(out,b,locked,ctx);
     if(checked.error)return reject('事实或权限',checked.error);
     if(checked.removed&&ctx.shape)ctx.shape+='-'+checked.removed;
     return checked.rows;
@@ -927,7 +992,7 @@ const DestinyScenes=(()=>{
     const responder=a.facts.assignment?.who||({1:['judge','press'].includes(id)?v.cast.judge:v.cast.low,
       2:id==='relay'?v.cast.high:v.cast.low,3:v.cast.high,4:v.cast.judge,5:v.cast.ruler,6:v.cast.high,
       7:v.cast.opponent,8:v.cast.high||v.cast.opponent,9:v.cast.ruler,10:v.cast.ruler})[ctx.k];
-    const locked={行动:a.label,起手:start,回应人:responder||null,实际应对:reply,确定后果:a.result};
+    const locked={行动:a.label,起手:start,回应人:responder||null,实际应对:reply,确定后果:a.result,席位:a.facts.seat};
     return {v,a,b,locked,msg:cloudPrompt(s,ctx,v,b,ctx.c.lines,locked),local:[{who:'narr',text:start},{who:'narr',text:reply}]};
   }
   function cloudShow(s,ctx,plan,p){

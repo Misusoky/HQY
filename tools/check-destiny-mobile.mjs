@@ -48,7 +48,7 @@ async function routeRequest(route){
     if(item?.lead)reply.scene.parts.unshift({type:'say',who:cast.high,text:item.lead});
     if(!reply)errors.push('意外的模型调用');
     if(reply&&data.章==='空席'&&!item.extra){
-      if(decision)reply.scene={speaker:decision.回应人,line:'（翻看席册）这一节可要看仔细了。'};
+      if(decision){delete reply.scene;Object.assign(reply,{who:decision.回应人,say:'原席还空着，谁能为这张签作证？'});}
       else reply.scene.parts=JSON.stringify([{role:'对白',name:cast[item.role],utterance:item.line}]);
     }
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{...(ink?{inkReceipt:'mock-'+body.actionId}:{}),choices:[{
@@ -172,6 +172,7 @@ async function run(id,alt){
         console.log('未采纳后重试本人回话，不重复记录玩家问题');
       }
       const requests=inkRequests.size;
+      if(useInk)assert.equal(settled.size,requests-(alt?1:0),'开场与交涉回执');
       await tap('.cloud-actions button:'+(alt?'last':'first')+'-child');
       assert.match(await $('#chatOpts').innerText(),/再问清利害/);
       assert.equal(await page.evaluate(()=>state.mainLine.stage),1);
@@ -185,6 +186,8 @@ async function run(id,alt){
       assert.equal(await page.evaluate(()=>state.mainLine.stage),1);
       console.log('第一章读档后',await $('.cloud-actions').innerText());
       await tap('.cloud-actions button:text-is("当面争回原席")');
+      await page.waitForSelector('#chatOpts button:text-is("继续")');
+      assert.match(await $('#chatBody').innerText(),/谁能为这张签作证/);
       await done(1);
       await notices();await tap('#hsScroll');await dismiss();
       const count=inkRequests.size;
@@ -207,6 +210,8 @@ async function run(id,alt){
         await open(k,'narr','案头的单据摊了开来。');
         for(let j=0;j<2;j++){await tap(".cloud-actions button:first-child");assert.equal(await page.evaluate(()=>state.mainLine.stage),Number(await page.evaluate(()=>sceneCtx.destiny.k)));}
         await tap('.cloud-actions button:text-is("'+label+'")');
+        await page.waitForSelector('#chatOpts button:text-is("继续")');
+        assert.match(await $("#chatBody").innerText(),/这一节可要看仔细了|捧着册子的手往前送了送/);
         if(k<10)await done(k);
         else {
           await reload();

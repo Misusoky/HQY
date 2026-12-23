@@ -886,3 +886,63 @@ test('不能拿其他人一句话替掉本人失实回答，也不能挪用残�
  assert.equal(r('state.mainLine.stage'),1);
  assert.doesNotMatch(r('JSON.stringify(chapter.c.lines)'),/这里说话/);
 });
+test('O1s 结章按原席、后排、同席、帘外和改差单分别验真，整场只交付一次',async()=>{
+ for(const [choice,seat,say] of [
+   ['press','原席','没有证据，岂能定罪？她坐回原处。'],
+   ['move','同席','我只怕被栽赃。究竟是谁吩咐的？'],
+   ['judge','后排','上首在后排添了座。谁能为这张签作证？'],
+   ['move','同席','妾没有亲眼看见是谁撤的座。同席会不会太挤？'],
+   ['private','未入席','殿内并未添座。我不敢断言幕后是谁。'],
+   ['list',null,'两班同时轮换，未见单独撤差的凭据。谁愿意作保？'],
+   ['book',null,'不知是谁授意的。我并未答应作保。']
+ ]){
+   const f=routedFixture('fan','@ink-songyan'),r=f.run;
+   if(!seat)r("state.mainLine.destinyBook.chapters[1]={done:true,roles:{low:'颜更衣'},facts:{seat:'后排',help:'颜更衣'}};state.mainLine.stage=2");
+   r("openChapter();Game.bubble=(...args)=>(globalThis.shown??=[]).push(args)");
+   const who=r("DestinyScenes.cloudPlan(state,chapter,'"+choice+"').locked.回应人");
+   let release;
+   if(choice==='press')f.out.push(closingWire('{"say":','length'));
+   f.out.push(()=>new Promise(res=>{release=res}));
+   const end=r("Game.finishDestinyScene('"+choice+"')");
+   await tick();
+   assert.equal(r('globalThis.shown?.length||0'),0);
+   assert.equal(r('settled().length'),0);
+   release({who,say});await end;await tick();
+   assert.equal(r('settled().length'),1,choice+' '+r('chapter.shape'));
+   assert.equal(r('new Set(chats().map(x=>x.body.actionId)).size'),1);
+   assert.equal(r('shown.filter(x=>x[0]==="sys").length'),1);
+   if(seat)assert.equal(r('chapter.c.facts.seat'),seat);
+   r('reload()');
+   assert.equal(r('state.mainLine.stage'),seat?2:3);
+   assert.equal(r('state.mainLine.destinyBook.chapters['+(seat?1:2)+'].lines.map(x=>x.text)').filter(x=>x===say).length,1);
+ }
+});
+test('O1s 否认与追问不能夹带改判、伪证、越权或替他人决定，保留本地判词且匿名拒收',async()=>{
+ for(const [choice,say,wrong] of [
+   ['judge','没有证据，岂能定罪？她坐回原处。'],
+   ['press','上首在后排添了座。谁能为这张签作证？'],
+   ['press','我没有看清是谁，但我找到了新证据。'],
+   ['press','我没有证据也能定罪。'],
+   ['press','我已带来证人，你还想问谁？'],
+   ['press','是谁授意的？从今日起由我掌印。'],
+   ['press','谁说是她授意的？'],
+   ['press','她已答应作保。'],
+   ['press','谁能作证？',true],
+   ['press','谁能作证？你点头应下了。'],
+   ['private','原席还空着，叫她坐回原席。'],
+   ['move','是她指使的。'],
+   ['press','把她挪到柱后。'],
+   ['press','本宫的忌惮增加两点。'],
+   ['book','两班同时轮换，日子合旧例。']
+ ]){
+   const f=routedFixture('fan','@ink-songyan'),r=f.run;
+   if(choice==='book')r("state.mainLine.destinyBook.chapters[1]={done:true,roles:{low:'颜更衣'},facts:{seat:'后排',help:'颜更衣'}};state.mainLine.stage=2");
+   r('openChapter()');
+   const who=wrong?'颜更衣':r("DestinyScenes.cloudPlan(state,chapter,'"+choice+"').locked.回应人");
+   f.out.push({who,say});await r("Game.finishDestinyScene('"+choice+"')");await tick();
+   assert.equal(r('settled().length'),0,say);
+   assert.equal(r('state.mainLine.stage'),choice==='book'?3:2);
+   assert.match(r('chapter.shape'),wrong?/^O1s$/:/^O1s-[A-Z0-9-]+$/);
+   assert.ok(!r('chapter.c.lines.map(x=>x.text)').includes(say));
+ }
+});
