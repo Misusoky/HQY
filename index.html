@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=346">
+<link rel="stylesheet" href="css/game.css?v=347">
 <link rel="stylesheet" href="css/panel-guides.css?v=346">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=268">
@@ -674,7 +674,10 @@ if (navigator.standalone === true ||
   <div class="rm-card" style="text-align:center">
     <div class="rm-title" id="busyTitle">铺排中<span class="busy-dots"><i>·</i><i>·</i><i>·</i></span></div>
     <div class="rm-body" id="busyBody" style="text-align:center">正在铺排……</div>
-    <div id="busyPoem" style="margin-top:14px"></div>
+    <div id="busyPoem" style="margin-top:14px">
+      <div id="busyPoemText" aria-live="polite"></div>
+      <button type="button" class="busy-poem-change" onclick="UI.nextBusyPoem()">换一句</button>
+    </div>
     <div id="busyElapsed" style="margin-top:10px;font-size:12px;color:var(--ink-soft);font-family:var(--sans)">已等候 0 秒</div>
   </div>
 </div>
@@ -710,7 +713,7 @@ if (navigator.standalone === true ||
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
 <script src="js/model.js?v=343"></script>
-<script src="js/ui.js?v=346"></script>
+<script src="js/ui.js?v=347"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=298"></script>
 <script src="js/dressing.js?v=289"></script>

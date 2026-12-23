@@ -48,3 +48,35 @@ test('遮罩、设置按钮、设置页按层级排列，确认返回沿用既�
   assert.match(ui,/onclick="location.reload\(\)">确认返回/);
   assert.match(html,/gb-settings" type="button" onclick="Game.openSettings\(\)">设置/);
 });
+
+test('换一句只更换本地诗句和出处，不重启铺排或计时',()=>{
+  const poem={innerHTML:''},elapsed={style:{},textContent:''};
+  const busy={classList:new Set()};
+  busy.classList.remove=busy.classList.delete.bind(busy.classList);
+  busy.classList.contains=busy.classList.has.bind(busy.classList);
+  const env=vm.createContext({
+    $:s=>({'#busyModal':busy,'#busyPoemText':poem,'#busyElapsed':elapsed}[s]),
+    esc:s=>s,document:{hidden:false},clearInterval(){},setInterval:()=>({}),Math:Object.create(Math)
+  });
+  const content=readFileSync('js/content.js','utf8');
+  vm.runInContext(content.slice(content.indexOf('const BUSY_POEMS'),content.indexOf('/* 宫人人物库')),env);
+  vm.runInContext('Math.random=()=>0',env);
+  vm.runInContext('var UI={'+ui.slice(ui.indexOf('  showBusy('),ui.indexOf('  errCard('))+'};',env);
+  const run=s=>vm.runInContext(s,env);
+  run("UI.showBusy('铺排中','正在铺排……');var timer=UI._busyTimer");
+  const first=poem.innerHTML;
+  run('UI.nextBusyPoem()');
+  assert.notEqual(poem.innerHTML,first);
+  assert.ok(run('UI._busyTimer===timer'));
+  assert.ok(run('BUSY_POEMS[_lastBusyPoem].every(x=> x && typeof x==="string")'));
+  assert.ok(poem.innerHTML.includes(run('BUSY_POEMS[_lastBusyPoem][0]')));
+  assert.ok(poem.innerHTML.includes(run('BUSY_POEMS[_lastBusyPoem][1]')));
+  assert.ok(poem.innerHTML.includes(run('BUSY_POEMS[_lastBusyPoem][2]')));
+  assert.ok(poem.innerHTML.includes(run('BUSY_POEMS[_lastBusyPoem][3]')));
+  run('UI.hideBusy()');const closed=poem.innerHTML;run('UI.nextBusyPoem()');
+  assert.equal(poem.innerHTML,closed);
+  run("UI.showBusy('整理六宫近况','',false,true);UI.nextBusyPoem()");
+  assert.equal(poem.innerHTML,'');
+  assert.match(html,/class="busy-poem-change" onclick="UI.nextBusyPoem\(\)">换一句<\/button>/);
+  assert.match(css,/\.busy-poem-change\{[^}]*background:none;border:0;box-shadow:none/);
+});

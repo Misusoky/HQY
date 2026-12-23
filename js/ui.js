@@ -257,7 +257,7 @@ const UI={
       ${this.deltaHtml(payload.changes)}${todo}</article>`);
   },
   showBusy(title,body,elapsed=true,brief=false){ // 例行近况用窄状态条，其他剧情仍用铺排窗
-    const t=$('#busyTitle'),b=$('#busyBody'),e=$('#busyElapsed'),p=$('#busyPoem');
+    const t=$('#busyTitle'),b=$('#busyBody'),e=$('#busyElapsed'),p=$('#busyPoemText');
     if(t)t.innerHTML=title+'<span class="busy-dots"><i>·</i><i>·</i><i>·</i></span>';
     if(b)b.innerHTML=body;
     if(e)e.style.display=elapsed?'':'none';
@@ -278,6 +278,11 @@ const UI={
       tick();
       this._busyTimer=setInterval(tick,1000);
     }
+  },
+  nextBusyPoem(){
+    const overlay=$('#busyModal'),p=$('#busyPoemText');
+    if(!p||!overlay?.classList.contains('on')||overlay.classList.contains('busy-brief'))return;
+    p.innerHTML=busyPoemHtml();
   },
   hideBusy(){
     $('#busyModal').classList.remove('on');
