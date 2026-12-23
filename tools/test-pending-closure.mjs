@@ -218,3 +218,36 @@ test('宫务行事可渲染在办药房案，查完后不再挂在正在办',()=
   run("state.hospital.case.stage='closed'");
   assert.doesNotMatch(run('UI.sheetGongwu()'), /药房错旬簿/);
 });
+
+test('没有约定回话日期的旧档与新委办也有到期日，不会无限刷新',()=>{
+  const {run}=fixture('慎刑司查问案底');
+  run(`item.dialogueTask={actor:'npc',npc:'皇帝'};item.createdTurn=1;
+    item.work.note='审讯录自会送来';item.work.next='等慎刑司呈报';
+    state.pending=normalizePending(state.pending,state.turn);`);
+  assert.equal(run('state.pending[0].work.due'),3);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/听回话/);
+  run(`state.npcs.皇帝={name:'皇帝'};state.pending=[];
+    var newPromise='朕命慎刑司查清，届时遣人送回话。';
+    var newTask={op:'add',actor:'npc',topic:'慎刑司查问案底',npc:'皇帝',next:'等慎刑司呈报',
+      source:'say',speaker:'皇帝',quote:newPromise};
+    settleDialogueTasks(state,{taskUpdates:[newTask]},[],[{type:'say',who:'皇帝',text:newPromise}],{who:'皇帝'});
+    var row=state.pending[0];`);
+  assert.equal(run('row.work.due'),7);
+  run(`state.turn=6;var update='慎刑司尚在核查，稍后让人回话。';
+    settleDialogueTasks(state,{taskUpdates:[{...newTask,id:'T1',op:'update',quote:update}]},
+      [{ref:'T1',row}],[{type:'say',who:'皇帝',text:update}],{who:'皇帝'});`);
+  assert.equal(run('row.work.due'),7);
+});
+
+test('到期反复拖延不会冒充结案成功，不续期、不重复扣精力',()=>{
+  const {run,apply}=fixture('慎刑司查问案底');
+  const waiting={narrative:'慎刑司正在核验，御前自会批示。',pendingOutcome:{status:'done',success:true}};
+  apply(structuredClone(waiting),'item.work.due=5;act.finalReply=true;act.cost=0');
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('item.work.replyMisses'),1);
+  assert.equal(run('normalizePending(state.pending,5)[0].work.replyMisses'),1);
+  apply(structuredClone(waiting),'act.finalReply=true;act.cost=0');
+  assert.equal(run('state.pending.length'),0);
+  assert.match(run('logs.at(-1)'),/未成.*未得到确切答复/);
+  assert.equal(run('state.energy'),100);
+});

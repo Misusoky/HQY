@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" viewBox="0 0 100 100" fill="none" stroke="#987453" stroke-linejoin="round" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<g id="curl" stroke-width="1.6">
+<path d="M1 21Q3.2 7 13.7 6.8c7.8-.15 5.8 5 3.3 5-2.2 0-3.2-4.7.3-7.6 2.7-2.2 6-2.8 11-3M3.6 13q1.3-7 8-11C10 7 7 10 3.6 13Z"/>
+</g>
+</defs>
+<use href="#curl"/>
+<use href="#curl" transform="rotate(180 50 50)"/>
+</svg>

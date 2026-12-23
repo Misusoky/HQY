@@ -24,7 +24,7 @@ test('和亲旧档拆封号，已晋位存档恢复封号且不动当前位份',
   assert.equal(run(`state={openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃'},npcs:{}};
     normalizeProtagonistRank(state);
     [state.protagonist.rankEpithet,state.protagonist.rank,sceneAddress('皇后').callMe].join('|')`),'宁|从二品贤妃|宁贤妃');
-  assert.match(run('addressBrief(state)'),/封号「宁」.*当前正式称谓「宁贤妃」/);
+  assert.match(run('addressBrief(state)'),/主控现称「宁贤妃」.*升降沿用封号「宁」/);
 });
 
 test('晋升及降位都不接受模型夹带的封号，合称不混入位份',()=>{
@@ -33,7 +33,7 @@ test('晋升及降位都不接受模型夹带的封号，合称不混入位份',
     state={openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'正三品宁妃'},turn:12,time:{},npcs:{},relationships:{}};
     normalizeProtagonistRank(state);
     statSnapshot=()=>({at:{}});relSnapshotNum=()=>({});disguiseActive=()=>null;
-    rankLadder=()=>({canPush:true,windowSerial:10});promotionResult=()=>'贤妃';
+    rankLadder=()=>({canPush:true,windowSerial:10,items:[]});promotionResult=()=>'贤妃';
     noteFamilyPromotion=()=>{};chronicleAdd=()=>{};toast=()=>{};removeCompletedPlotItems=()=>{};
     servantQuotaSync=()=>{};syncAvatarsToRanks=()=>{};longBuffAfterGains=()=>{};
     applyPatch({protagonist:{rank:'宁贤妃',rankEpithet:'假'},'protagonist.rankEpithet':''});
@@ -107,4 +107,20 @@ test('旧档用人物状态或关系备注记载先皇后已故时，读档保�
     assert.equal(run('state.protagonist.salary'),`每月${run("monthlySalaryFor('皇后')")}两，月初份例领取`,death);
     assert.equal(run("state.protagonist.rank='从一品皇贵妃';rankLadder(state).next"),'皇后',death);
   }
+});
+
+test('养心殿御答只结算一次，拒绝不赐号，次旬准赐不晋位',()=>{
+  const {run}=fixture();
+  run(`state={turn:1,energy:80,protagonist:{rank:'正五品贵人'},npcs:{}};
+    phase='FOCUS_SELECT';Game._place='yangxin';courtDetained=disguiseActive=()=>false;
+    syncActionState=chronicleAdd=UI.updateStatusbar=Game.renderPlaceActs=()=>{};
+    chamberFavor=()=>50;Game.askEpithet();Game.askEpithet()`);
+  assert.equal(run('state.energy'),60);
+  assert.equal(run('state.protagonist.rankEpithet'),undefined);
+  assert.match(run('state.epithetPetition.reply'),/容后/);
+  run('state.turn++;chamberFavor=()=>51;Game.askEpithet();Game.askEpithet()');
+  assert.match(run('state.epithetPetition.reply'),/准了/);
+  assert.equal(run('state.protagonist.rank'),'正五品贵人');
+  assert.equal(run('state.turn++;Game.askEpithet();state.energy'),40);
+  assert.equal(run('state.protagonist.rankEpithet.length'),1);
 });

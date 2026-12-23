@@ -90,6 +90,34 @@ test('设置用左栏四项，流速只在通用，旧的 API 快捷入口仍能
   assert.doesNotMatch(run('UI.paneGeneral()'), /id="setPace"/);
 });
 
+test('旬首精力：每缺一点气血扣五点，满血、超根基和上限边界不乱扣',()=>{
+  const run=fixture();
+  assert.equal(run('xunVitalityEnergyPenalty(state)'),25);
+  for(const [hp,base,expected] of [[54,55,5],[55,55,0],[56,55,0],[35,55,100],[0,55,100],[100,105,0],[54,0,0],[null,55,0]]){
+    const s={protagonist:{constitutionBase:base,attributes:{体质:hp}}};
+    assert.equal(run('xunVitalityEnergyPenalty('+JSON.stringify(s)+')'),expected);
+  }
+});
+test('跨旬先结气血变化再扣恢复，快进不把每点五精力翻倍',()=>{
+  const run=fixture();
+  run(`
+    Game.leavePlace=Game.endCityTrip=()=>{};Game._xunAfterDawn=()=>{};
+    UI.goHome=()=>{};xunMainQuestCheck=()=>{};
+    resolveNight=()=>null;prepareFeast=settleFeast=()=>{};
+    expireAllowanceShortfall=()=>false;
+    tickNpcSpies=servantTick=tickHiddenFormulaEffects=tickCourtRivalCase=npcLifePregnancyTick=()=>{};
+    annualConsortIntake=()=>null;fearTick=resetXunBook=courtCrisisTick=()=>{};
+    tickFamilyHouse=refreshShop=factionTick=factionRivalryTick=autoFactionSync=tickFactionApproach=syncFamilySisterFaction=npcLifePrepare=tickHeirRites=()=>{};
+    tickPlayerIllness=(s)=>{s.protagonist.attributes.体质-=2};
+    state.fastPace=true;
+    Game.advanceXun();
+  `);
+  assert.equal(run('state.protagonist.attributes.体质'),48);
+  assert.equal(run('state.energy'),65);
+  assert.equal(run('loadCurrent().state.energy'),65);
+});
+
+
 test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心与精力',()=>{
   for(const skill of ['琴','书'])for(const fast of [false,true])for(const solved of [true,false]){
     const run=fixture();
@@ -101,5 +129,18 @@ test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心�
     assert.equal(run('wisdomOf(state)'),61);
     assert.equal(run('state.energy'),run("90-focusEnergyCost('才艺修习')"));
     assert.equal(run("displayed.find(x=>x.includes('已含额外进益'))?.split('+').at(-1)"),solved?String(multiplier):undefined);
+  }
+});
+
+test('模型回写异常大幅好感时按单次交情上限结算，整表和点路径共用起始值',()=>{
+  for(const fast of [false,true]){
+    const run=fixture();
+    run(`state.fastPace=${fast}; applyPatch({relationships:{王贵妃:{value:78}},
+      'relationships.王贵妃.value':99},new Set(['王贵妃']))`);
+    assert.equal(run("relNumOf('王贵妃')"),fast?60:50);
+    run("applyPatch({'relationships.王贵妃.value':-100},new Set(['王贵妃']))");
+    assert.equal(run("relNumOf('王贵妃')"),40);
+    run("applyPatch({'relationships.赵嫔.value':99},new Set(['王贵妃']))");
+    assert.equal(run("relNumOf('赵嫔')"),40);
   }
 });
