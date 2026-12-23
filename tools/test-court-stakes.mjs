@@ -727,3 +727,25 @@ test('同旬有约又对她布局，失约与主动布局各落一次，回访�
   assert.equal(run('state.npcLife.news.filter(x=>x.kind.startsWith("暗流/回音/")).length'),1);
   assert.equal(run('pendingResponse()??null'),null);
 });
+
+test('递状人未明时不接受不冠姓的晋位称谓，也不能把代呈者写成递状人',()=>{
+  const {run}=fixture();
+  run(`state.npcs[W].rank=rankWithGrade('皇贵妃');state.npcs[W].lifeArc.rankChanged=true;
+    const sc={id:'值房争端',stage:'布子',who:W,method:'duty',severity:2,clues:[]};
+    state.schemes.push(sc);openResponse(sc);
+    state.relationships[B].value=48;
+    collectLayoutEvidence(state,sc,0);askResponseAid(state,sc,B);
+    layoutRoll=()=>({won:false,roll:91});
+    const r=resolveResponse(sc),m=layoutDrafts.get(r);
+    const parse=words=>parseLayoutStory(JSON.stringify({status:m.status,target:m.target,purpose:m.purpose,
+      story:'值房有人递状，说你私换当值。你让人把交班牌翻过来，将上头的时辰逐字念了一遍。「牌发下去的时候，我可曾遣人到值房？」柳贵人替你递上了申辩。'+words,
+      ending:'值房收回问帖，往后传差，众人仍照旧应声。'}),m,state);`);
+  assert.equal(run('npcLifeName(W)'),'皇贵妃');
+  assert.doesNotMatch(run('JSON.stringify(m)'),/皇贵妃|陈妃/);
+  assert.match(run('parse("她把申辩递了，随即退到廊下。")'),/柳贵人/);
+  for(const line of ['原是皇贵妃递的状。','原来是陈妃递的状。','原是柳贵人递的状。','柳贵人才是幕后之人。']){
+    assert.throws(()=>run('parse('+JSON.stringify(line)+')'),/案卷内/);
+  }
+  run('m.facts.对手=layoutPerson(state,W)');
+  assert.match(run('parse("皇贵妃递的状，也该由她来答这一问。")'),/皇贵妃/);
+});

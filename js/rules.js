@@ -4036,7 +4036,11 @@ const LAYOUT_RULES={
     base:5,scoreDivisor:6,grievance:9,retaliation:17,material:20,envy:5,crowd:2,max:46,closeFavor:8,
     event:7,contest:3,minimum:12,advantage:15,heavy:4},
   reaction:{avoidGap:22,seekBond:24,seekAid:9,avoidAid:-12,proxyBond:10,proxyAdvantage:12,
-    memory:20,cap:6,repair:12,wait:2,rankCap:8,bold:16,gentle:18,wary:12,pressure:7,minimum:6,feud:60,maximum:90},
+    memory:20,cap:6,repair:12,wait:2,rankCap:8,pressure:7,
+    peace:{base:18,close:35,aligned:24,gentle:15,bold:10,harm:4,repeated:24},
+    proxy:{base:42,wary:19,bold:12,hostile:18,hurt:9},
+    attack:{base:28,conflict:9,bold:16,gentle:18,wary:12,hostile:20,powerCap:18,aligned:15,minimum:6,feud:60,maximum:90},
+    hold:{ordinary:20,wary:40,repeated:10,weak:50}},
   rivalry:{fresh:6,sameRank:3,closeFavor:12,minFavor:10,highFavor:45,contender:25,publicGap:8,
     moveCost:8,friend:18,edge:2,gratitude:2,slight:1,aid:8},
   talentBase:60,talentStep:5,talentMax:110,fearStep:8,rankStep:6
@@ -4319,32 +4323,36 @@ function layoutReaction(s,receipt){
   const inclined=value>=c.seekBond||aligned&&value>=0;
   // 同盟和旧交更愿修好，但反复受损或确有切身利益时也会重新权衡。
   if(inclined&&!hate&&!hostile){
-    const peace=18+(value>=BOND_GATE.factionOutreach?35:0)+(aligned?24:0)+(gentle?15:0)
-      -(bold?10:0)-4*points-(rows.length>1?24:0);
+    const p=c.peace;
+    const peace=p.base+(value>=BOND_GATE.factionOutreach?p.close:0)+(aligned?p.aligned:0)+(gentle?p.gentle:0)
+      -(bold?p.bold:0)-p.harm*points-(rows.length>1?p.repeated:0);
     if(!points||roll<peace)return '拉拢';
   }
   const weak=power<=-c.avoidGap||schemeHostReluctant(s,id)&&!(points&&power>=0);
   if((weak||wary&&power<10)&&layoutRival(s,id)){
-    const backer=layoutPatron(s,id);
-    if(backer&&roll<42+(wary?19:0)+(bold?12:0)+(hostile||hate?18:0)+(points?9:0)){
+    const backer=layoutPatron(s,id),p=c.proxy;
+    const proxy=p.base+(wary?p.wary:0)+(bold?p.bold:0)+(hostile||hate?p.hostile:0)+(points?p.hurt:0);
+    if(backer&&roll<proxy){
       receipt.backer=backer;
       return '借势';
     }
   }
   if(weak&&value>-55){
-    if(points&&wary&&power>-2*c.avoidGap&&roll<50)return '隐忍';
+    if(points&&wary&&power>-2*c.avoidGap&&roll<c.hold.weak)return '隐忍';
     return inclined?'拉拢':'避让';
   }
   // 用独立的点数比较出手意愿，避免让刚好错过修好的人必然选同一条路。
   const stake=rows.at(-1)?.purpose;
   const conflict=stake==='favor'?mlFavor(s)>0&&n.favor>0:stake==='fear'||stake==='bond';
-  const chance=28+c.pressure*points+(conflict?9:0)+(bold?c.bold:0)-(wary?c.wary:0)
-    -(gentle?c.gentle:0)+(hostile||hate?20:0)+Math.max(-18,Math.min(18,power/2))-value/2-(aligned?15:0);
-  const floor=(hostile||hate)&&power>=0?c.feud:c.minimum;
-  const ready=Math.max(floor,Math.min(c.maximum,chance));
+  const a=c.attack,hold=c.hold;
+  const chance=a.base+c.pressure*points+(conflict?a.conflict:0)+(bold?a.bold:0)-(wary?a.wary:0)
+    -(gentle?a.gentle:0)+(hostile||hate?a.hostile:0)+Math.max(-a.powerCap,Math.min(a.powerCap,power/2))
+    -value/2-(aligned?a.aligned:0);
+  const floor=(hostile||hate)&&power>=0?a.feud:a.minimum;
+  const ready=Math.max(floor,Math.min(a.maximum,chance));
   const choice=layoutPercent(seed,'出手');
   if(choice<ready)return '还击';
-  if(points&&choice<ready+(wary?40:20)+(rows.length>1?10:0))return '隐忍';
+  if(points&&choice<ready+(wary?hold.wary:hold.ordinary)+(rows.length>1?hold.repeated:0))return '隐忍';
   return value>=-4&&(inclined||wary||power>=0)?'拉拢':'避让';
 }
 // 这些回音是玩家看得见的行为。没有公开动机、借谁的手或下一步的胜负。
@@ -4365,7 +4373,7 @@ function layoutReactionsAtDawn(s){
     }[r.purpose]||['上回相谈的事','上回谁听见了那番话','日后有事，先叫人来同我说'];
     const topic={allotment:'份例的事',rumor:'宫门往来的事',frame:'那件东西的来历',steal:'御前的事',
       divide:'两宫的往来',medicine:'调养的事',seat:'席次',music:'那支曲子',duty:'当值的安排'}[responseKind(r.leverage)];
-    const [interest,probe,offer]=topic?[topic,'上回是谁先提起'+topic+'的','下回再问起'+topic+'，咱们当面把话说清楚']:subject;
+    const [interest,probe,offer]=topic?[topic,'上回是谁先向你提起'+topic,'下回再问起'+topic+'，咱们当面把话说清楚']:subject;
     const via=style.bold?'送来的话很直':style.wary?'让人隔着帘子传了一句':'捎来一句话';
     // 不能出面的日子仍给看得见的回音。不能泄露禁足内情，更不能让她违禁去调人查事。
     const silent=!layoutRival(s,id);

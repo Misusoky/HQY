@@ -1202,13 +1202,19 @@ const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“�
 function layoutCastMismatch(text,f,s){
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
   const material=[f.把柄,f.所求,...(f.证据||[]).map(e=>e.核得)].join(' ');
+  // 能在正文出现，不等于能换成递状人。先核实案内人物所做的事，再屏蔽允许的称呼。
+  const assertions=f.指控?layoutAssertions(text):'';
+  const wrongAccuser=name=>name!==f.对手?.称呼&&assertions.includes(name)&&
+    assertions.split(name).slice(1).some(after=>/^(?:娘娘)?(?:先前|原来|原|亲自|才|正|就|竟|却|曾|差人|命人|是){0,4}(?:递(?:上|来|的|了|过)?(?:这份|那份|一纸)?状(?!人|者)|主使|幕后之人|递状人(?:[。！”，」]|$))/u.test(after));
+  if(names.some(wrongAccuser))return true;
   let other=text;
   for(const name of names.sort((a,b)=>b.length-a.length))other=other.replaceAll(name,'');
   for(const [id,n] of Object.entries(s?.npcs||{})){
     if(f.场所==='御前'&&isEmperorInSave(s,id))continue;
-    for(const name of [id,n?.name,n?.realName]){
+    // 名册键常常还是初封位号。皇贵妃这类不冠姓的现称尤其不能只靠姓氏匹配。
+    for(const name of new Set([id,n?.name,n?.realName,npcLifeName(id,s),n?.lifeArc?.previousTitle])){
       if(!name||name.length<2||!other.includes(name))continue;
-      if(!material.includes(name))return true;
+      if(!material.includes(name)||wrongAccuser(name))return true;
       other=other.replaceAll(name,'');
     }
   }
