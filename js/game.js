@@ -5413,10 +5413,25 @@ const Game={
     if(chapter?.cloud&&guide.options.length){
       const actions=document.createElement('div');
       actions.className='cloud-actions';
-      for(const a of guide.options){
+      const q=DestinyScenes.inquiry(state,chapter);
+      const hint=box.querySelector('.chat-warn');
+      hint.textContent=(q.done?'落定本章 · ':q.cue+' · ')+guide.cue;
+      for(const a of q.done?guide.options:q.items){
         const btn=document.createElement('button');
         btn.className='minibtn';btn.textContent=a.label;
-        btn.onclick=()=>{if(sceneCtx?.destiny===chapter)this.finishDestinyScene(a.id)};
+        btn.onclick=()=>{
+          if(sceneCtx?.destiny!==chapter||phase!=='EVENT_CHOICE'||!btn.isConnected||!DestinyScenes.current(state,chapter))return;
+          const now=DestinyScenes.inquiry(state,chapter);
+          if(q.key!==now.key||q.done!==now.done||q.first!==now.first)return this.renderSceneOpts([]);
+          if(q.done)return this.finishDestinyScene(a.id);
+          chapter.c.inquiry={key:q.key,first:q.first??a.i,second:q.first==null?null:a.i};
+          for(const line of [{who:'me',text:a.label},{who:'narr',text:a.reply}]){
+            this.bubble(line.who,'',line.text);sceneCtx.lines.push(line);
+          }
+          DestinyScenes.record(state,chapter,sceneCtx.lines);
+          if(!persistCurrent())toast('未能保存问答，请先备份存档。');
+          this.renderSceneOpts([]);this.scrollChatEnd();
+        };
         actions.appendChild(btn);
       }
       box.querySelector('.chat-warn').after(actions);

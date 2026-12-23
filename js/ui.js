@@ -1096,7 +1096,7 @@ const UI={
   destinyFold(cap,body){ // 命途页的折叠栏：默认收起，只把本阶与终局留在明面上
     return `<details class="sec destiny-fold"><summary class="sec-cap">${cap}<span class="fold"></span></summary>${body}</details>`;
   },
-  sheetDestiny(){ // 命途总览：终局与本阶固定可见，接口／五阶／赏赐／改道／清册折叠
+  sheetDestiny(inside=false,chapters=''){ // 命途总览：终局与本阶固定可见，接口／五阶／赏赐／改道／清册折叠
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const ml=state&&state.mainLine;
     if(!ml){
@@ -1134,13 +1134,19 @@ const UI={
       def.longBuff?`<div class="sheet-note">${esc(def.longBuff)}</div>`:''
     ].filter(Boolean).join('');
     const fanActive=ml.id==='fan'&&!ml.finished;
-    const fanSec=fanActive?this.fanDestinySec():'';
-    const fanProgress=fanActive&&(!chaptered||ml.stage<=5)?(chaptered||authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
+    const fanSec=fanActive&&!chaptered?this.fanDestinySec():'';
+    const fanProgress=!chaptered&&fanActive&&(!chaptered||ml.stage<=5)?(chaptered||authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
     const authoredScroll=(chaptered&&(!fanActive||ml.stage>5)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
     const stateNote=ml.finished
       ?`<div class="sheet-note">此路已走到头：${esc(ml.cloudEnding||def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
       :ml.legacyFinished?`<div class="sheet-note">旧章已经圆满。可以继续绘卷续章，也可以按旧章收束。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束旧章</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
+    if(chaptered&&typeof FanScrollUI!=='undefined'){
+      if(!inside)return FanScrollUI.directory(ml);
+      return stateNote.replace('ButterflyChronicle.requestEnd()', 'FanScrollUI.close();ButterflyChronicle.requestEnd()')+
+        chapters+(buffBody?this.destinyFold('开局之赐与长赐',buffBody):'')+
+        (switchBody?this.destinyFold('改道',switchBody):'')+this.heqinDestinyHtml();
+    }
     return back+`<div class="sec destiny-head">
         <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / ${def.stages.length} 阶</span></div>
         <div class="meter m-gold"><span class="meter-nm">命途</span><span class="meter-track"><span class="meter-fill" style="width:${ml.finished?100:pct}%"></span></span><span class="meter-v num">${ml.finished?'圆满':pct+'%'}</span></div>
@@ -2213,6 +2219,10 @@ const UI={
     this.openSheet('子女详情');
   },
   openSheet(name,tabEl,param){
+    if(name==='命途'&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'&&destinyChapterMode(state)){
+      if($('#sheet').classList.contains('on'))this.closeSheet();
+      return FanScrollUI.open();
+    }
     if(name==='行囊')bagPaneTouched=false;
     if(name==='差事安排'){this._dutySelection=null;this._dutyReturnJob=null}
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
@@ -2243,6 +2253,10 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    if(name==='命途'&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'&&destinyChapterMode(state)){
+      if($('#sheet').classList.contains('on'))this.closeSheet();
+      return FanScrollUI.open();
+    }
     if(typeof Game!=='undefined')Game._workshopDraft?.abort();
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
     if(name==='局面')name='大事记';

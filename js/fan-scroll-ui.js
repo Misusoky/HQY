@@ -1,6 +1,6 @@
 /* 绘卷目录与锁定提示。新章走通常的剧情气泡，旧档固定对白只供回看。 */
 const FanScrollUI=(()=>{
-  let page=0,mode='home',owner=null;
+  let page=0,mode='directory',owner=null;
   const dialog=()=>document.getElementById('fanScrollDialog');
   const locked=()=>document.getElementById('fanScrollLocked');
   const body=()=>document.getElementById('fanScrollBody');
@@ -41,6 +41,22 @@ const FanScrollUI=(()=>{
   }
   function directory(ml){
     if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
+    if(live()){
+      const def=MAIN_LINES[ml.id],k=ml.stage,v=DestinyScenes.view(state,k);
+      const button=n=>'data-chapter="'+n+'" onclick="FanScrollUI.pickPage('+n+')"';
+      const current=ml.finished?'':'<section class="scroll-now"><h3>第 '+k+' 章 · '+text(v.heading)+'</h3><p>'+text(v.goal)+'</p>'+
+        (v.available?'<button class="btn btn-primary btn-paper" aria-current="step" '+button(k)+'>'+(v.started?'继续':'开始')+'本章</button>':
+          '<div class="scroll-need" aria-current="step" data-chapter="'+k+'"><strong>还需</strong>'+v.reasons.map(r=>'<p>'+text(r)+'</p>').join('')+'</div>')+'</section>';
+      const previous=[],future=[];
+      def.stages.forEach((_,i)=>{
+        const n=i+1,c=DestinyScenes.view(state,n);
+        if(c.completed)previous.push('<button class="fan-chapter-row" '+button(n)+(hasReplay(ml,n)?'':' disabled')+'><span>第 '+n+' 章 · '+text(c.heading)+'</span><small>'+(hasReplay(ml,n)?'回看 ›':'无对白')+'</small></button>');
+        else if(n>k)future.push('<div class="itemrow"><span>第 '+n+' 章</span><span class="cnt">'+text(c.reasons[1]||'完成上一章')+'</span></div>');
+      });
+      const fold=(label,html)=>html?UI.destinyFold(label,html):'';
+      return '<div class="fan-scroll-progress"><strong>'+text(def.name)+'</strong><span>'+(ml.finished?'已圆满':'共 '+def.stages.length+' 章')+'</span></div>'+
+        current+UI.sheetDestiny(true,fold('往章回看',previous.reverse().join(''))+fold('后续章节',future.join('')));
+    }
     if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
     return summary(ml)+(live()?'<p class="sheet-note">绘卷是你主动开启的命途主线。章节有要办的事，办成才推进命途；和日常聊天一样自由回话，没办完也能回来续。</p>':'')+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
       const n=i+1,v=live()?DestinyScenes.view(state,n):FanScroll.chapter(state,n);
@@ -79,12 +95,11 @@ const FanScrollUI=(()=>{
   }
   function render(){
     const ml=state?.mainLine;
-    title().textContent=mode==='scene'?'剧情对话':mode==='directory'?'查看主线进度':'绘卷';
-    document.getElementById('fanScrollBack').hidden=mode==='home';
-    document.getElementById('fanScrollDestiny').hidden=mode==='scene';
+    title().textContent=mode==='scene'?'剧情对话':'绘卷';
+    document.getElementById('fanScrollBack').hidden=mode!=='scene';
+    document.getElementById('fanScrollDestiny').hidden=true;
     dialog().classList.toggle('fan-scroll-scene',mode==='scene');
-    const html=mode==='scene'?scene():mode==='directory'?directory(ml):
-      summary(ml)+'<div class="fan-scroll-options"><button class="btn btn-primary btn-paper" id="fanOpenChapters" type="button" onclick="FanScrollUI.showProgress()">查看主线进度</button></div>';
+    const html=mode==='scene'?scene():directory(ml);
     body().innerHTML=UI.markHtml(html);
   }
   function persist(){
@@ -92,16 +107,16 @@ const FanScrollUI=(()=>{
   }
   function open(){
     if(!state||phase!=='FOCUS_SELECT')return;
-    owner=state;page=0;mode='home';
+    owner=state;page=0;mode='directory';
     if(live())DestinyScenes.noteContacts(state);
     else if(canRead()&&FanScroll.seed(state))persist();
-    render();UI.openNativePopup(dialog());top();
+    render();if(!dialog().open)UI.openNativePopup(dialog());top();
   }
   function close(){
     if(locked()?.open)UI.closeNativePopup(locked());
     const d=dialog();
     if(!d?.open)return;
-    if(state===owner&&document.getElementById('sheet')?.classList.contains('on')&&document.getElementById('sheetTitle')?.textContent==='命途')UI.renderSheet('命途',null,true);
+
     UI.closeNativePopup(d);
   }
   function openViaSheet(name,param){
@@ -110,7 +125,7 @@ const FanScrollUI=(()=>{
     dialog().addEventListener('close',()=>{if(state===s)UI.openSheet(name,null,param);},{once:true});
     close();
   }
-  function destiny(){openViaSheet('命途');}
+  function destiny(){showProgress();}
   function person(id){
     if((live()?DestinyScenes.people(state):FanScroll.people(state)).some(x=>x.id===id))openViaSheet('NPC详情',id);
   }
@@ -120,7 +135,7 @@ const FanScrollUI=(()=>{
   }
   function back(){
     if(mode==='scene'){showProgress();return;}
-    mode='home';page=0;render();top();
+    mode='directory';page=0;render();top();
   }
   function lockNotice(info){
     const message=document.getElementById('fanScrollLockedBody');
@@ -184,5 +199,5 @@ const FanScrollUI=(()=>{
     if(!result?.ok){lockNotice({reasons:[result?.reason||'局面变了，这一步暂时走不通。']});return;}
     render();top(true);
   }
-  return {open,close,act,pickPage,destiny,showProgress,back,person,closeLocked};
+  return {directory,open,close,act,pickPage,destiny,showProgress,back,person,closeLocked};
 })();

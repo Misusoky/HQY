@@ -41,8 +41,8 @@ const PanelGuides=(()=>{
     位份表:skip('按品级列出位份及名额，无操作'),
     状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
     大事记:skip('按时间列出已发生的事，日期和内容可直接阅读'),
-    命途:tip(['.destiny-req', '.sec-cap'],'怎么往下一阶走？','入宫时选的路决定了你的主线。这里能看这一阶还缺什么，先在平日里把条件凑齐，再回「绘卷」点「查看主线进度」去演这一章。日子过得再久，没演完也不会自己过章。'),
-    fanScrollDialog:tip('#fanOpenChapters','选了命途，故事怎么往下走？','你在梦里选的命途就是这局的主线。点「查看主线进度」找眼下这一章，平日里结交谁、办成了什么事，都会影响你能不能开章。'),
+    命途:tip(['.destiny-req', '.sec-cap'],'怎么往下一阶走？','入宫时选的路决定了你的主线。这里能看这一阶还缺什么，先在平日里把条件凑齐，再回「绘卷」看当前章去演这一章。日子过得再久，没演完也不会自己过章。'),
+    fanScrollDialog:tip('.fan-scroll-progress','命途与绘卷','这里能接着演当前章，也能回看已过章节。'),
     chatview:chatHelp,
     物品:tip(['.sheet-spane button', '.sheet-snav button.on'],'怎么把东西递出去？','点一件东西带回对话，再写明是给人看、请她转交，还是送给她。比如写「把这盘点心送给你尝尝」，点「发送」才会递出去。只给她看或被她推回来，东西还留在行囊里。'),
     献艺:tip(['.npcrow', '.sheet-note'],'送上一曲','选一首练过的曲子或舞段，也可以用已入门的才艺即席表演。回到对话点「发送」才会献艺，花 15 点精力。选错了就点输入框里的动作撤掉。'),
@@ -149,17 +149,10 @@ const PanelGuides=(()=>{
     ];
   }
   function chapterHelp(root){
-    const row=root.querySelector('[data-chapter][aria-current="step"]');
-    if(!row)return tip(['[data-chapter]','#fanScrollDestiny'],'想重温以前的故事？','点标着「回看」的章节就能读到当时的对白。旧档若只留下过章进度，会写着「无对白」。');
-    if(!row.textContent.includes('查看条件'))return tip(row,'条件够了，接下来做什么？','先读下方的「本章要事」，点「可游玩」或「继续」进对话。开场和续聊都用设置里的「剧情对话」。内测可选笔墨或个人接口，使用笔墨不用填 API Key。');
-    const n=Number(row.dataset.chapter);
-    if(n>2)return tip(row,'下一章还差什么？','点「查看条件」看还差哪几件事，回「命途总览」对照这一阶的进度。等条件满足，再回来点「可游玩」开章。');
-    const who=n===1?'位份不高于'+grade('贵人'):'位份不低于'+grade('嫔');
-    return [
-      tip(row,'这一章怎么开？','点「查看条件」能看到还差什么。找一位'+who+'的妃嫔，只要她还能出场，对你的好感也到了 30，这一行就会变成「可游玩」。'),
-      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点宫殿名查看住户。'),
-      tip('.sheet-close','拜访名单里没有她呢？','收起绘卷，去「宫务」的「行事」，在「自己安排一件」里写“我想登门给某某请安”，换成她的名字再点「安排下去」。能不能见到还得看她的回应。')
-    ];
+    const row=root.querySelector('[aria-current="step"]');
+    if(!row)return tip('.fan-scroll-progress','怎样重温？','展开往章回看，点章节重读当时的对白。');
+    return row.tagName==='BUTTON'?tip(row,'怎样接着演？','点开始本章或继续本章。可自由回话，也可暂离再回来。'):
+      tip(row,'怎样开章？','先在日常达成列出的条件，再回绘卷。要找人可以去宫谱查看位份和交情。');
   }
   function authorityHelp(root){
     const mode=auditAuthority();
@@ -187,7 +180,7 @@ const PanelGuides=(()=>{
     return steps;
   }
   function chapterChat(){
-    if(sceneCtx.destiny.cloud)return [tip(".chat-warn","怎样落定这桩事？","先自由问话，再点行动。办事结果当场定下，等交锋演完再点继续。绘卷可回看经过，顶栏时间可查大事记。"),tip("#chatEnd","想先查证？","暂离本章，去宫务办案、拜访求助，歇下后回绘卷核对裁决。")];
+    if(sceneCtx.destiny.cloud)return [tip(".chat-warn","怎样落定这桩事？","先选要问的事，再追问利害。随时可自由回话。标出「落定本章」后再选行动，等演完点继续。绘卷可回看经过，顶栏时间可查大事记。"),tip("#chatEnd","想先查证？","暂离本章，去宫务办案、拜访求助，歇下后回绘卷核对裁决。")];
     const {route,k}=sceneCtx.destiny;
     const hint=route==='fan'&&k===1?'例如有人被撤了座签，可以问她“原本坐在哪儿，是谁撤的签？”':'也可以先看旁人怎么办。';
     return [
@@ -424,7 +417,7 @@ const PanelGuides=(()=>{
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点图试梳。普通发式可自由选，御赐发式随专属首饰解锁。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
-    fanScrollDialog:{绘卷:tip('#fanScrollDestiny','忘了这条路要做什么？','点「命途总览」能对照这一阶的目标和进度。等条件满足，还要回来亲自演完这一章，光过日子不会自动过章。'),查看主线进度:chapterHelp,剧情对话:skip('已过章节重放原文，当前章另进对话界面')},
+    fanScrollDialog:{绘卷:chapterHelp,剧情对话:skip('回看已过章节')},
     chatview:{对证:hearingHelp,绘卷:chapterChat,
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
       求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),

@@ -669,6 +669,32 @@ const DestinyScenes=(()=>{
     }
     return out;
   }
+  // 问答不写入证据或判词。人事、原卷或职掌变动时保留旧对白，重新核问。
+  function inquiry(s,d){
+    const v=cloudView(s,d),b=cloudScene(s,d,v,d.c.lines);
+    const key=JSON.stringify([v.cast,v.condition,v.file,v.authority,v.loyal,v.options.map(a=>a.id),b.present]);
+    const old=d.c.inquiry,first=old?.key===key?old.first:null;
+    if(!v.options.length||first!=null&&old.second!=null)return {key,done:true};
+    const questions=[
+      b.owner?[
+        ['问她在帘外听见了什么',b.owner+'攥住袖口：「来时我还认得自己的签。刚要进去，他便把签翻了个面，只说册上没我的座。」'],
+        ['请引座人出示座次','引座宫人将册子横过来：「签还在，可这行已经空了。小的不敢凭一张签领人进去。」'],
+        ['问她愿不愿当众争席',b.owner+'看了一眼帘内：「我想进去。若要对质，我自己说。只是……别叫人说是您逼着他们挪座。」'],
+        ['问谁能准她入席','引座宫人侧身让出通往上首的路：「得请'+b.authority+'发话。若要照原签安座，席上少不得有人要问缘故。」']
+      ]:null,
+      [['看旧班交接','旧班指给你看划去的名字：「领物有交割，替人捎的话，可没处写。」'],['问新班肯接什么','新班只肯照单领物：「私下递来的话，出了岔子算谁的？」'],['问怎样辨明轮换','值房摊开两册：「要看是不是只撤一人，得连另一班的日子一起看。」'],['问能否另留回音','经手人翻到交接簿末尾：「若肯落字，下一班就不能推说没见过。」']],
+      [['问保结保谁',b.pressure],['分看两份保结',b.steps[1]],['问出错谁到场','值房答道：「保谁的班，谁就得随经手人一道来说明白。」'],['问可否只担一回','经手人点着空处：「不肯长保，就把哪一日、哪一班写明。」']],
+      [['核对卷号',b.steps[0]],['听取指控',v.scene],['问哪些能作凭据',b.steps[1]],['核对处置进度',b.steps[2]]],
+      [['问旧班为何不交印',b.steps[0]+'「交了印，旧账若有差池，还追不追我们？」'],['看交割单',b.steps[2]],['问核查的界限','内侍答道：「副册供核对，要撤谁的差，还得另呈。」'],['听御前的条件',b.steps[1]]],
+      [['看库门内的实物',b.steps[0]],['核对保结',b.steps[1]],['问能否留下原物',b.steps[2]],['追问领讫时辰','掌库人摇头：「押字能认，几时出的库，还得另查。」']],
+      [['看封口',b.steps[0]],['问证物能证明什么',b.steps[1]],['问能否单验','值房腾出案面：「先看断口，合得上再问来路。」'],['问是否必须做交易',b.other?'对方把存根攥紧了。只验手里的封纸，便不必先许下人情。':'无人出面议价，能核的仍只有留下的封纸。']],
+      [['听阶下请命',b.steps[0]],['请掌册人唱名',b.steps[1]],['问谁肯担重发之责',b.steps[2]],['问若照旧册散席呢',b.pressure]],
+      [['听御前问话',b.steps[1]],['分看两栏',b.steps[0]],['问具名的代价','皇帝道：「押了字，往后朕再问这笔账，你就不能只推给旧班。」'],['查谁尚能担事',v.condition||b.steps[2]]],
+      [['查看交割单',b.steps[0]],['问联署',b.steps[1]],['问复核的分寸',b.steps[2]+'「两人意见不合，听谁的？」'],['问归权后怎么办','内侍答道：「若交还，此后便由接印的人核册。」']]
+    ][d.k-1]||[['看空签',b.steps[0]],['看席面',b.steps[1]],['问如何处置','引座人请示：「还要留这张签么？」'],['核问来由',b.unknown]];
+    const ids=first==null?[0,1]:first===0?[2,3]:[3,2];
+    return {key,first,done:false,cue:first==null?'先问明经过':'再问清利害',items:ids.map(i=>({i,label:questions[i][0],reply:questions[i][1]}))};
+  }
   function cloudPlan(s,ctx,id){
     const v=cloudView(s,ctx),a=v.options.find(x=>x.id===id);
     if(!a||!mlStageCheck(s,s.mainLine).all)return null;
@@ -695,6 +721,7 @@ const DestinyScenes=(()=>{
     if(!a)return false;
     const {c,k}=ctx,f=a.facts;
     if(f.pause){
+      delete c.inquiry;
       if(c.deferred!==s.turn){
         c.deferred=s.turn;
 
@@ -1571,5 +1598,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
+  return {enabled,inquiry,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
 })();

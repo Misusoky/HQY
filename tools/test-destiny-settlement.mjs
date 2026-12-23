@@ -246,7 +246,7 @@ test('白首帝设否定掌控不误判，旧关目在日常结算不跳章，�
  for(const route of ['fan','tong','an']){
    const h=fixture(route);
    h.run("state=buildHeqinOpening();startMainLine("+JSON.stringify(route)+",true);phase='FOCUS_SELECT';FanScrollUI.open();FanScrollUI.showProgress();FanScrollUI.pickPage(1)");
-   assert.match(h.run("document.getElementById('fanScrollBody').innerHTML"),/第 1 \/ 10 阶/);
+   assert.match(h.run("document.getElementById('fanScrollBody').innerHTML"),/共 10 章/);
    assert.doesNotMatch(h.run("document.getElementById('fanScrollBody').innerHTML"),/暂未开放/);
    assert.equal(h.run('sceneCtx'),null);
  }
@@ -324,8 +324,8 @@ test('绘卷先交代目标，当场引导，核验成立后收起输入框并�
  const f=fixture('fan',1);
  f.run("phase='FOCUS_SELECT';FanScrollUI.open();FanScrollUI.showProgress()");
  const directory=f.run("document.getElementById('fanScrollBody').innerHTML");
- assert.match(directory,/你主动开启的命途主线/);
- assert.match(directory,/本章要事：替被撤席的人争取实际的位置/);
+ assert.match(directory,/开始本章/);
+ assert.match(directory,/替被撤席的人争取实际的位置/);
  assert.doesNotMatch(directory,/本章要事：处理荐帖/);
  assert.equal(f.run('openChapter()'),true);
  f.run('actualOptions([])');

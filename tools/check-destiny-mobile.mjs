@@ -109,7 +109,7 @@ async function run(id,alt){
     };
     const open=async(k,role,line)=>{
       await notices();
-      await tap('#hsScroll');await dismiss();await tap('#fanOpenChapters');await dismiss();
+      await tap('#hsScroll');await dismiss();
       if(line)replies.push({role,line});
       await tap('[data-chapter="'+k+'"]');await page.waitForSelector('#chatInput');await dismiss();
       assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
@@ -146,6 +146,7 @@ async function run(id,alt){
       await send(choice);
     }
     if(id==='fan'){
+        for(let j=0;j<2;j++){await tap(".cloud-actions button:first-child");assert.equal(await page.evaluate(()=>state.mainLine.stage),Number(await page.evaluate(()=>sceneCtx.destiny.k)));}
       await tap('.cloud-actions button:text-is("当面争回原席")');
       await done(1);
       await page.evaluate(()=>{
@@ -157,6 +158,7 @@ async function run(id,alt){
       for(const [i,label] of choices.entries()){
         const k=i+2;
         await open(k,'narr','案头的单据摊了开来。');
+        for(let j=0;j<2;j++){await tap(".cloud-actions button:first-child");assert.equal(await page.evaluate(()=>state.mainLine.stage),Number(await page.evaluate(()=>sceneCtx.destiny.k)));}
         await tap('.cloud-actions button:text-is("'+label+'")');
         if(k<10)await done(k);
         else {

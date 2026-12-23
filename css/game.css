@@ -3264,3 +3264,12 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
 .cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
+
+/* 绘卷 · 当前章 */
+.scroll-now{padding:14px 0 18px;border-bottom:1px solid var(--gauze-line)}
+.scroll-now h3{font-size:20px;color:var(--emphasis);margin:0}
+.scroll-now p{line-height:1.7;margin:8px 0 12px}
+.scroll-now .btn{width:100%;min-height:44px}
+.scroll-need{border-left:2px solid var(--emphasis);padding-left:12px}
+.scroll-need p{margin:3px 0}
+.fan-scroll-body .destiny-fold summary{min-height:42px;display:flex;align-items:center}
