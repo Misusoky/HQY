@@ -284,6 +284,29 @@ const Fitting=(()=>{
     maid=wlPick(activePersonalMaids(owner))||null;
     render();
   }
+  // 随身用品缩略图按物件形制取样，保持发饰与妆品各自的图案。
+  function accessoryPreview(item){
+    const n=item.name||'',maker=/银|雪|白玉|珍珠/.test(n)?'#b4b3ae':/木|绢|绒/.test(n)?'#92725a':'#aa8550';
+    const tint=/紫/.test(n)?'#a49aaa':/桃|海棠|宫花/.test(n)?'#c89692':/红|梅|珊瑚/.test(n)?'#a65451':/翠|碧|松石|竹|孔雀/.test(n)?'#739c8b':/蓝|星|燕/.test(n)?'#859cac':/玉兰|白玉|莲|珍珠/.test(n)?'#e3d9c4':'#d0a66d';
+    const petal=(x,y,s=1)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${tint}" stroke="#765951" stroke-width=".85"><path d="M0 0C-10-3-11-10-5-12C-1-13 0-9 0-7C2-14 9-13 11-8C13-4 6-1 4 0C12 0 14 6 9 9C5 13 1 6 0 3C-3 12-10 12-12 5C-13 1-6-2 0 0Z"/><circle r="2.3" fill="#c6a16b" stroke="#8c6b44"/></g>`;
+    let body='';
+    if(Dressing.partOf(item)==='makeup'){
+      const rouge=/胭脂|口脂|唇脂/.test(n),brow=/黛/.test(n);
+      body=brow?'<path d="M12 47Q25 40 45 17L51 20Q32 42 18 51Z" fill="#545858"/><path d="M45 17l5-5 5 4-4 4Z" fill="#a78a5b"/><ellipse cx="21" cy="44" rx="11" ry="5" fill="#7b7873"/><ellipse cx="21" cy="41" rx="11" ry="4" fill="#555756"/>':
+        `<ellipse cx="32" cy="47" rx="21" ry="9" fill="#bdad95"/><path d="M11 34v13c0 11 42 11 42 0V34" fill="#e2d6bc"/><ellipse cx="32" cy="34" rx="21" ry="9" fill="#c7ad84"/><ellipse cx="32" cy="33" rx="17" ry="6" fill="${rouge?'#a95058':'#f0e6d5'}"/><path d="M11 44Q32 52 53 44" fill="none" stroke="#a78a5b"/><ellipse cx="42" cy="19" rx="17" ry="7" fill="#cfbd9a"/><path d="M25 19Q42 25 59 19" fill="none" stroke="#947755"/>`;
+    }else if(/梳|篦/.test(n)){
+      body=`<path d="M8 24Q32 2 56 24L51 39Q32 29 13 39Z" fill="${tint}" stroke="#7c8071"/><path d="M15 36v12m5-14v17m5-18v20m5-20v21m5-21v20m5-19v18m5-16v14m5-13v10" fill="none" stroke="${tint}" stroke-width="3" stroke-linecap="round"/><path d="M15 25Q32 12 49 25M20 25q6-8 12 0q6 8 12 0" fill="none" stroke="#d7c19a" stroke-width="1.5"/>`;
+    }else if(/冠/.test(n)){
+      body=`<path d="M8 43Q11 21 18 28L24 16 32 8 40 16 46 28Q53 21 56 43Q32 54 8 43Z" fill="${maker}" stroke="#806747"/><path d="M13 42Q32 24 51 42M18 33Q32 16 46 33" fill="none" stroke="#e0c9a1" stroke-width="2"/>${petal(32,28,.8)}<ellipse cx="32" cy="44" rx="5" ry="3" fill="${tint}"/>`;
+    }else if(/宫花|绢花|绒花|一匣/.test(n)){
+      body=`<path d="M12 40Q24 32 40 23L52 15" fill="none" stroke="#82765b" stroke-width="2"/><path d="M20 40Q9 29 17 27Q27 27 29 33M32 33Q41 40 46 32Q40 28 35 31" fill="#8c9778" stroke="#65765a"/>${petal(24,28,1.2)}${petal(43,22,.85)}${petal(35,41,.78)}`;
+    }else{
+      const pendant=/步摇|钗|铃|流苏/.test(n);
+      const motif=/蝶/.test(n)?`<path d="M29 21Q15 4 12 15Q7 30 29 27Q13 32 21 41Q28 42 32 24Q40 41 49 36Q53 27 35 24Q56 15 48 8Q39 6 32 23Z" fill="${tint}" stroke="${maker}" stroke-width="1.4"/>`:/燕|凤|孔雀/.test(n)?`<path d="M18 26Q32 12 45 11L41 20 53 18 43 28 32 32 25 26 15 34Z" fill="${tint}" stroke="${maker}" stroke-width="1.4"/><circle cx="43" cy="17" r="1.2" fill="#614f47"/>`:/星|如意/.test(n)?`<path d="M31 8L35 19 47 20 38 27 42 38 31 31 21 38 24 27 15 20 27 19Z" fill="${tint}" stroke="${maker}" stroke-width="1.4"/>`:petal(33,20,1);
+      body=`<path d="M43 10L14 53 9 57 12 49 38 7Z" fill="${maker}" stroke="#886e56" stroke-width=".7"/><path d="M40 22Q45 35 52 42" fill="none" stroke="${maker}" stroke-width="1.3"/>${motif}${pendant?`<path d="M33 28v20m8-19 5 17m-21-17-4 16" stroke="${maker}" fill="none" stroke-width="1.2"/><ellipse cx="33" cy="51" rx="2.8" ry="4" fill="${tint}"/><ellipse cx="46" cy="48" rx="2.6" ry="3.6" fill="${tint}"/><ellipse cx="21" cy="47" rx="2.6" ry="3.6" fill="${tint}"/>`:''}`;
+    }
+    return '<span class="fit-accessory-thumb" aria-hidden="true"><svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'+body+'</svg></span>';
+  }
   function tab(key){
     if(!owner||(!Object.hasOwn(groups,key)&&!(headEnabled&&headPart(key))))return;
     stopDressing();
@@ -310,7 +333,7 @@ const Fitting=(()=>{
     if(head&&!internal){
       const rows=(owner.inventory||[]).map((item,i)=>({item,i})).filter(({item})=>dressingAllowed(item,key));
       const label=key==='hair'?'发式':'妆容';
-      list.innerHTML=rows.length?rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))"><span>'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
+      list.innerHTML=rows.length?rows.map(({item,i})=>'<button type="button" data-fit-accessory="'+i+'" onclick="Fitting.selectAccessory(Number(this.dataset.fitAccessory))">'+accessoryPreview(item)+'<span class="fit-accessory-title">'+esc(item.name)+'</span><small>×'+esc(item.count)+'</small></button>').join(''):
         '<p class="fit-empty">行囊里暂无'+(key==='hair'?'发饰':'妆品')+'。当前'+label+'：'+esc(heads[key][draft[key]])+'。</p>';
     }else if(head){
       const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
