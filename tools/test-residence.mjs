@@ -167,3 +167,16 @@ test('迁居指令归一到现场审核，普通补丁和旧档不能留下一�
   assert.equal(run('state.residenceMove'),undefined);
   assert.equal(run('state.world.residence'),'桂宫侧殿');
 });
+
+test('直接说迁某宫、搬至某殿或移居某宫与简短准旨同样落实，参观并非赐居',()=>{
+  for(const form of ['迁','迁往','搬去','移居']){
+    const {run}=fixture('嫔');
+    run(`var p=residenceOptions(state,'player').find(x=>x!==state.world.mainPalace);
+      var request={type:'player',text:'请陛下准臣妾'+${JSON.stringify(form)}+p+'正殿。'};
+      var grantText='朕准了。内务府那边朕会交代，'+p+'正殿按嫔位规制备妥。';`);
+    assert.match(run("residenceDialogue(state,{},[request,{type:'say',who:'皇帝',text:grantText}])"),/迁居/);
+    assert.equal(run('Game.homeLocation()'),run('p+"正殿"'));
+  }
+  const {run}=fixture('嫔');
+  assert.equal(run("residenceDialogue(state,{},[{type:'player',text:'请陛下准臣妾去桂宫看花。'},{type:'say',who:'皇帝',text:'朕准了。'}])"),'');
+});

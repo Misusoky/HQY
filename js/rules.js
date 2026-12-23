@@ -5091,28 +5091,29 @@ function residenceSpokenGrant(s,rows){
   const refused=/(?:不准|不许|不肯|不愿|暂缓|再议|再考虑|尚未|未定|不必|收回|撤销|取消|作罢|听说|传闻)/;
   const conditional=/(?:若|倘|如果|要是|假如|只要|等你)[^。！？]*?(?:才|再|便|就|方|准|许)/;
   const approved=/(?:朕|哀家|本宫)(?:这便|今日|已经|这就|便|就|也)?(?:准|许|允|同意|赐|拨)[^。！？]{0,25}|(?:准了|许了|允了|应允|同意|依你|就这么办|照此办理)(?:[。！；]|$)/;
+  const sites=residencePalaces(s);
+  const destinations=source=>sites.filter(palace=>source.split(/[。！？；，]/).some(line=>{
+    const at=line.indexOf(palace);if(at<0)return false;
+    const before=line.slice(0,at);
+    return /(?:迁(?:往|至|入|去|到)?|搬(?:去|到|往|迁|入)|移居(?:至|到)?|住(?:去|在|进|入|到)|赐居(?:于)?|赐(?:给你)?|拨(?:给你)?|安排(?:你去)?)[^宫殿阁轩]{0,5}$/.test(before);
+  }));
+  const housingIntent=source=>housing.test(source)||destinations(source).length>0;
   let request='',speaker='',reply='',found=null;
   const decide=()=>{
     if(!speaker||!reply||refused.test(reply)||conditional.test(reply))return;
     const yes=reply.split(/(?<=[。！？；])/).find(t=>!/[？?]/.test(t)&&approved.test(t));
     if(!yes)return;
     const combined=reply+' '+request;
-    if(!housing.test(combined))return;
-    const sites=residencePalaces(s);
-    const destinations=source=>sites.filter(palace=>source.split(/[。！？；，]/).some(line=>{
-      const at=line.indexOf(palace);if(at<0)return false;
-      const before=line.slice(0,at);
-      return /(?:迁(?:往|至|入|去|到)?|搬(?:去|到|往|迁|入)|移居(?:至|到)?|住(?:去|在|进|入|到)|赐居(?:于)?|赐(?:给你)?|拨(?:给你)?|安排(?:你去)?)[^宫殿阁轩]{0,5}$/.test(before);
-    }));
+    if(!housingIntent(combined))return;
     const directed=destinations(reply).length?destinations(reply):destinations(request);
     const named=directed.length?directed:sites.filter(x=>combined.includes(x));
     if(named.length!==1)return;
     const palace=named[0];
     // 玩家自己请求赐居；第三人的迁居须由明确点名的结构化指令核对。
-    const askingSelf=/(?:嫔妾|臣妾|妾身|我|主控).{0,30}(?:想|请|愿|求|迁|搬|住)/.test(request)&&housing.test(request);
-    const directSelf=/(?:准|许|赐|拨|给|命)[^。！？]{0,12}(?:你|小主|娘娘)/.test(reply)&&housing.test(reply);
+    const askingSelf=/(?:嫔妾|臣妾|妾身|我|主控).{0,30}(?:想|请|愿|求|迁|搬|移居|住|赐居)/.test(request)&&housingIntent(request);
+    const directSelf=/(?:准|许|赐|拨|给|命)[^。！？]{0,12}(?:你|小主|娘娘)/.test(reply)&&housingIntent(reply);
     if(!askingSelf&&!directSelf&&!/(?:你|小主|娘娘).{0,12}(?:迁居|迁宫|搬迁|住入|搬去|居住)/.test(reply))return;
-    if(request&&housing.test(request)&&!request.includes(palace)&&!reply.includes(palace))return;
+    if(request&&housingIntent(request)&&!request.includes(palace)&&!reply.includes(palace))return;
     const requestOther=Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName,npcLifeName(id,s)].filter(x=>x&&x.length>=2).some(x=>new RegExp('(?:请|让|给|命|准)'+x+'(?:迁|搬|住)').test(request)));
     if(requestOther)return;
     const wait=pendingWaitFromText(reply)||(/下[一]?旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入)/.test(reply)?1:0);
@@ -5125,7 +5126,7 @@ function residenceSpokenGrant(s,rows){
     if(!residenceAuthority(s,id)){decide();speaker='';reply='';continue}
     if(id!==speaker){decide();speaker=id;reply=''}
     reply+=String(r.text||'');
-    if(refused.test(reply)&&housing.test(reply+' '+request))found=null;
+    if(refused.test(reply)&&housingIntent(reply+' '+request))found=null;
   }
   decide();return found;
 }
@@ -6388,11 +6389,11 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor,withoutProof,withoutAi
     !reverse?route[won?'success':'failure']+'。':
     won?d.purpose===r.purpose?d.cleared:'这一问终究没有落在你身上，指控撤了。':
       d.purpose===r.purpose?d.upheld:RESPONSE_PURPOSES[r.purpose].upheld;
-  const facts={方向:reverse?'你应对发难':'你主动布局',轻重:['','一级','二级','三级'][receipt.level],你:{身份:courtLabel(s.protagonist?.rank,'',s),有孕:s.pregnancy?.confirmed||undefined},
+  const facts={方向:reverse?'你应对发难':'你主动布局',轻重:['','一级','二级','三级'][receipt.level],你:{身份:courtLabel(s.protagonist?.rank,'',s),姓名:s.protagonist?.name,对上自称:consortSelfUp(s.protagonist?.rank),对平辈及下位自称:consortSelfPeer(s.protagonist?.rank),有孕:s.pregnancy?.confirmed||undefined},
     对手:id?layoutPerson(s,id):'未明',牵涉盟友:ally,
     递话者:contact?layoutPerson(s,contact):undefined,
     案由:reverse?d.title:undefined,指控:reverse?d.claim:undefined,把柄:sceneNameNow(receipt.leverage,s),
-    材料性质:item.spyLeverage?.forgery?(exposed?'伪件已被识破':'伪件未被识破，不可写成真事'):undefined,
+    发生日期:fmtTime(s.time),即时数值变化:receipt.effect,材料性质:item.spyLeverage?.forgery?(exposed?'伪件已被识破':'伪件未被识破，不可写成真事'):undefined,
     证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),所为:a.role})),
     旧事:layoutKnownPast(s,id),关联:previous||undefined,
     前案:prior?{当时称呼:prior.name,把柄:sceneNameNow(prior.leverage,s),所求:sceneNameNow(prior.goal,s),结果:prior.title,

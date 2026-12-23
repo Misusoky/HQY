@@ -306,6 +306,10 @@ test('主动案容许反问、按段或整场落笔、以动作收场，实罚�
   for(const fix of [
     '{scene,ending:"御前待她如常，圣眷未减。"}',
     '{scene,ending:"反倒是你失宠了。"}',
+    '{scene:[...scene,"你低声道：「奴婢只是照实禀告。」"],ending}',
+    '{scene,ending:"她的圣眷终于淡了，从此再也回不来了。"}',
+    '{scene,ending:"三日后，御前已经少召沈常在。"}',
+
     '{scene:[...scene,"内务府当即追缴了沈常在的份银。"],ending}',
     '{scene:[...scene,"沈常在被罚禁足，所求准了。"],ending}',
     '{scene,ending,changes:{favor:-10}}','{scene,ending,target:B}','{scene,ending,status:"failure"}'
