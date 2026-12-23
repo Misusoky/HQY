@@ -409,3 +409,84 @@ test('已撤回、未应承、照旧和实际处置分开核对，全句仍要�
   assert.equal(run("judge('她的圣眷并未减少，御前待她如常。','success','favor')"),false);
   assert.equal(run("judge('圣眷未减的是她，失宠的反倒是你。','success','favor')"),false);
 });
+
+test('同职援手可以并列或倒装，不能把商量、听说、没有递上写成两人都代呈',()=>{
+  const {run}=fixture();
+  run(`const sc={id:'合递',stage:'布子',who:A,method:'duty',severity:2,clues:[]};
+    state.schemes.push(sc);openResponse(sc);
+    state.relationships[B].value=49;state.relationships[W].value=49;
+    collectLayoutEvidence(state,sc,0);askResponseAid(state,sc,B);askResponseAid(state,sc,W);
+    layoutRoll=()=>({won:false,roll:89});
+    const r=resolveResponse(sc),m=layoutDrafts.get(r);
+    const parse=words=>parseLayoutStory(JSON.stringify({status:m.status,target:m.target,purpose:m.purpose,
+      scene:'值房接了问帖，指你私换当值。有人问起，你怎么偏要让自己熟识的人当差？'+words+
+        '交班牌上明列着交接的时辰。你指着那处道：「发牌时，难道我已经遣人来了？」',
+      ending:'值房收回问帖，往后传差，众人仍照旧应声。'}),m,state);`);
+  assert.equal(run('m.facts.援助.map(a=>a.所为).join()'),'代递申辩,代递申辩');
+  for(const words of ['柳贵人和陈妃一道递上申辩。','陈妃、柳贵人先后把你的申辩递进值房。',
+    '代呈申辩的是柳贵人和陈妃。','柳贵人替你代呈。陈妃也把申辩送到了。',
+    '柳贵人接过你的申辩，转身便送了进去。陈妃把辩状递了上去。']){
+    assert.ok(run('parse('+JSON.stringify(words)+')').includes(words));
+  }
+  for(const words of ['柳贵人同陈妃商量，陈妃一人代呈了申辩。','陈妃递了申辩，柳贵人却没能递上申辩。',
+    '柳贵人看过申辩。陈妃递上了申辩。','陈妃与柳贵人都未曾递上那份申辩。','柳贵人和陈妃商议作保。',
+    '柳贵人递了申辩。陈妃接过申辩却没能递进值房。']){
+    assert.throws(()=>run('parse('+JSON.stringify(words)+')'),/如何代递申辩/,words);
+  }
+  assert.match(run('r.story'),/柳贵人、陈妃.*申辩/);
+  assert.equal(run('r.story.split("申辩").length-1'),1);
+  assert.equal(run('r.aid.length'),2);
+  assert.equal(run('m.facts.对手'),'未明');
+  assert.doesNotMatch(run('r.story'),/沈常在|递状者当面|问来问去/);
+  run('m.facts.援助[1].所为="出面作保"');
+  assert.throws(()=>run('parse("柳贵人和陈妃一起代呈申辩。")'),/如何/);
+  assert.throws(()=>run('parse("陈妃为你递上申辩，柳贵人代为作保。")'),/如何/);
+  assert.match(run('parse("陈妃出面作保。柳贵人代呈申辩。")'),/出面作保/);
+});
+
+test('本地补叙从各案争点起笔，沿用既定事实和裁决，不补出没查到的线索',()=>{
+  const {run,val}=fixture();
+  run(`const readings=[];
+    for(const [kind,d] of Object.entries(RESPONSE_CASES)){
+      const sc={id:'争点-'+kind,stage:'布子',who:A,method:kind,severity:1,clues:[]};
+      state.schemes.push(sc);openResponse(sc);
+      collectLayoutEvidence(state,sc,0);
+      layoutRoll=()=>({won:readings.length%2===1,roll:55});
+      const r=resolveResponse(sc),m=layoutDrafts.get(r);
+      readings.push({kind,story:r.story,head:r.story.split(/[。！？]/)[0],proof:d.leads[0][1],
+        unknown:d.leads.slice(1).map(l=>l[1]),ruling:m.facts.落点,title:d.title,turn:m.facts.转折依据});
+      step();
+    }`);
+  const stories=val('readings');
+  assert.equal(new Set(stories.map(r=>r.head)).size,stories.length);
+  for(const r of stories){
+    assert.ok(r.story.includes(r.title)&&r.story.includes(r.turn)&&r.story.includes(r.proof),r.kind);
+    assert.ok(r.story.endsWith(r.ruling),r.kind);
+    assert.doesNotMatch(r.story,/沈常在|undefined|问来问去|再对着原话一问/);
+    assert.ok(r.unknown.every(n=>!r.story.includes(n)));
+  }
+});
+
+test('主动案的本地经过随目的、已知性情与证据变化，落点和存档始终取同一张回执',()=>{
+  const {run,val}=fixture();
+  run(`const rows=[];
+    for(const [purpose,trait] of [['favor','好胜'],['silver','谨慎'],['health','温厚'],['fear','好胜']]){
+      state.npcs[A].profile.traits=[trait];
+      layoutRoll=()=>({won:true,roll:5});
+      const r=pressure(A,'试案-'+purpose,1,purpose),m=layoutDrafts.get(r);
+      rows.push([r.story,r.effect,r.id,m.facts.落点,r.purpose]);
+      step();
+    }`);
+  const rows=val('rows');
+  assert.equal(new Set(rows.map(r=>r[0].split('。')[0])).size,4);
+  assert.match(rows[0][0],/御前.*沈常在[\s\S]*便反问/);
+  assert.match(rows[1][0],/内务府[\s\S]*拣了最要紧的一句/);
+  assert.match(rows[2][0],/太医院[\s\S]*轻声问/);
+  assert.match(rows[3][0],/众人.*沈常在/);
+  for(const [story,effect,id,ending] of rows){
+    assert.ok(story.endsWith(ending));
+    assert.match(story,/合谱[\s\S]*乐署旧谱.*仍依旧腔/);
+    assert.doesNotMatch(story,/undefined|NaN/);
+    assert.deepEqual(val('state.layoutResults.filter(r=>r.id==='+JSON.stringify(id)+').map(r=>[r.story,r.effect])'),[[story,effect]]);
+  }
+});

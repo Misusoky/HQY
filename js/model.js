@@ -1239,25 +1239,42 @@ function layoutMatchesFact(fact,text){
 const LAYOUT_HELP_ACTION={
   据实作证:/作证|见证|证言|证词|亲见|亲眼|经手|所见|证实|当值|亲历|亲手|亲耳/,
   出面作保:/作保|担保|具保|保结|联署|押上|担下|愿.{0,5}担/,
-  代递申辩:/申辩|辩词|陈情|代呈|代奏|辩白|分说|呈词|辩状/,
+  代递申辩:/代呈|代奏|(?:递|呈|送|转交).{0,7}(?:申辩|辩词|陈情|辩白|呈词|辩状)|(?:申辩|辩词|陈情|辩白|呈词|辩状).{0,12}?(?:递|呈|送|转交)|(?:替|为)你(?:陈情|分说|辩白)/,
   帮忙递话:/(?:递|捎|带|传|转|回).{0,4}(?:话|口信|消息)|知会/
 };
-function layoutAidMatches(text,a,all){
-  const act=LAYOUT_HELP_ACTION[a.所为];
-  if(!act)return false;
-  // 证人先出场、下一句接她的原话也成立。到下一位援手即截断，不能互借动作。
-  const lines=text.split(a.称呼);
-  const acted=part=>{
-    const match=act.exec(part);
-    return !!match&&!/(?:拒绝|不曾|没有|不愿|不肯|未能|未曾|未肯|不敢|否认|并未).{0,8}$/.test(part.slice(0,match.index));
-  };
-  return lines.slice(1).some((line,i)=>{
-    const before=lines[i].split(/[。！？\n]/).at(-1);
-    if(/的(?:正|却|就)?是$/.test(before)&&acted(before)&&!all.some(x=>before.includes(x.称呼)))return true;
-    let part=line.split(/[。！？\n]/).slice(0,2).join('。');
-    for(const other of all)if(other!==a)part=part.split(other.称呼)[0];
-    return acted(part);
-  });
+function layoutMissingAid(text,all){
+  if(!all.length)return;
+  // 只用案内援手切分主语。同一件事可以两人并列，换人、换职责或另起动作都须重新核实。
+  const mentions=[],groups=[],heard=new Set();
+  for(const aid of all){
+    const name=aid.称呼;
+    if(!name)return aid;
+    for(let at=text.indexOf(name);at>=0;at=text.indexOf(name,at+name.length))
+      mentions.push({at,end:at+name.length,aid});
+  }
+  for(const {at,end,aid} of mentions.sort((a,b)=>a.at-b.at||b.end-a.end)){
+    const last=groups.at(-1);
+    if(last&&at<last.end)continue;
+    if(last&&last.role===aid.所为&&/^(?:、|和|与|同|及|以及|跟)$/.test(text.slice(last.end,at).trim())){
+      last.members.push(aid);last.end=end;
+    }else groups.push({at,end,role:aid.所为,members:[aid]});
+  }
+  for(const [i,g] of groups.entries()){
+    const act=LAYOUT_HELP_ACTION[g.role];
+    if(!act)continue;
+    const performed=part=>part.split(/[；。！？\n]/).some(line=>{
+      const hit=act.exec(line);
+      if(!hit)return false;
+      // 先提辩词再写没能递上，同样不算代呈；前一句的否定不管后面的动作。
+      const clause=line.slice(0,hit.index).split(/[，,]/).at(-1)+hit[0];
+      return !/(?:拒绝|不曾|没[有能肯]?|不愿|不肯|未[能曾肯]?|不敢|否认)[^，,]{0,12}$/.test(clause);
+    });
+    const before=text.slice(groups[i-1]?.end||0,g.at).split(/[。！？\n]/).at(-1);
+    const after=text.slice(g.end,groups[i+1]?.at).split(/[。！？\n]/).slice(0,2).join('。');
+    if(performed(after)||/的(?:正|却|就)?是$/.test(before)&&performed(before))
+      for(const member of g.members)heard.add(member);
+  }
+  return all.find(a=>!heard.has(a));
 }
 // 核对的是受影响的一方和后果的方向。不同目的共享“没办成”，败方的损失不能被写给赢家。
 const LAYOUT_OUTCOME={
@@ -1391,7 +1408,8 @@ function parseLayoutStory(raw,mark,s){
   stage='所求不合';
   if(mark.purpose==='story'&&!layoutMatchesFact(f.所求,text)&&!text.includes(f.所求.replace(/^请她办事：/,'').replace(/^让她/,'')))fail('说清本次具体所求');
   stage='援助未写清';
-  for(const a of f.援助)if(!layoutAidMatches(text,a,f.援助))fail('须写明'+a.称呼+'如何'+a.所为+'，不能代换证人');
+  const missing=layoutMissingAid(text,f.援助);
+  if(missing)fail('须写明'+missing.称呼+'如何'+missing.所为+'，不能代换证人');
   stage='后果不合';
   if(!layoutEndingMatches(end,mark,f,text))fail('结尾必须与裁定的对象及后果一致：'+f.落点);
   return text;

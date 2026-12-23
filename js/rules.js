@@ -5388,46 +5388,55 @@ function schemeActorLastScene(s,who,except){
 // 每条查证只公开查处，得手后才写证名。末条能把递状人与人证对上。
 const RESPONSE_CASES={
   allotment:{question:'账上拨足的份银，到了每个人手里可还足数',defense:'钱是在哪一手短的，状上说不分明',weakness:'领出与实发之间还有一段空白',
+    scene:'算盘打到末一档，指尖按着珠子，迟迟没拨下去。',answer:'你请人别忙着合总数，先说短的是哪一宫、哪一份。',
     title:'私扣份例',claim:'有人指你在发放月例时扣下了宫人的份银。',target:'财物',purpose:'silver',jobs:['掌事','贴身'],
     cleared:'内务府收回了追缴份银的条子，吩咐照旧发放月例。',upheld:'内务府仍按原议，从你的私银里追缴这笔份银。',
     topic:/份例|炭火|月例|份银|账目|库银|克扣|交割|绸缎/,
     leads:[['对照收支','交割簿','各宫领出的总数与当日拨银数相合'],['核查签收','领银花押','领银人押在足额一栏，旁边并无短支的注记'],['追查递状人','递状人签押的来函','来函签押足以认出递状人，所指短银却未分到各户']]},
   rumor:{venue:'宫门',question:'宫门放行的文书里，可曾夹过私信',defense:'要说私递，先得说清这信是怎样过的宫门',weakness:'文书能循例出宫，夹带之嫌便没能尽消',
+    scene:'有人把手往宫门外一指。门槛不过几寸高，一封信要出去却得过好几道手。',answer:'你请人从最后一道门往回问，哪一处见过那封私信？',
     title:'私递外信',claim:'有人指你越过宫门，私下向外臣递信。',target:'名声',purpose:'fear',jobs:['守门','贴身'],
     cleared:'宫门的值守领命撤下查问的帖子，递信一事就此作罢。',upheld:'查问的帖子传了出去。你再吩咐差事，底下人已有些怠慢。',
     topic:/书信|外臣|门禁|私递|私通|送信/,
     leads:[['核对出入','宫门值簿','当班只记了循例进出的文书'],['勘验笔迹','旧信拓本','旧信收笔的顿挫与受疑的字迹不合'],['追查送信人','送信人的具结','具结说清了谁来追问，却没有亲见交信']]},
   frame:{venue:'库房',question:'领物用的那一方印，究竟经过谁的手',defense:'单凭一方印，指不到用印的人',weakness:'问帖咬住用印一节，谁能动这方印仍没有说通',
+    scene:'头一问是印，第二问是人。问到第三回，那两件事竟混作了一件。',answer:'你伸出手，在案上虚按了一下。认得印样的人，未必见过按印的那只手。',
     title:'冒领宫物',claim:'库房送来问帖，指你冒用别宫印记领了器物。',target:'位份',purpose:'fear',jobs:['掌事','针线'],
     cleared:'库房把问帖缴了回去，领用宫物的账上没记你的名字。',upheld:'库房把过失记在了你名下。再去传话时，管事的已敢叫你的人候在门外。',
     topic:/栽赃|构陷|冒领|印记|伪件|伪造|首饰|簪|库房/,
     leads:[['点验库房','库房留底','器物领单上留的是别宫的字号'],['核验印鉴','封匣印样','印样边上一处浅缺和领单所钤不同'],['追查领物人','领物人的具结','领物人指认了递状者，却说领物时没见你的面']]},
   steal:{question:'召见的先后，是谁借了御前的名头去改',defense:'传到末了的话，不能倒算成你开头传的那一句',weakness:'召见的先后确受质疑，传令这一节又说不清楚',
+    scene:'「传话，还是传旨？」只差一个字，满屋的人都抬了头。',answer:'你请人把口谕逐字复述，只听里面有没有那个「先」字。',
     title:'假传御意',claim:'有人指你假传御前口谕，擅改召见次序。',target:'恩宠',purpose:'favor',jobs:['守门','掌事'],
     cleared:'御前来人收起问帖，传话说不再追究。',upheld:'御前只传来一句申斥。此后提及你时，先前的亲近也淡了些。',
     topic:/御前|侍寝|宠爱|召见|截宠|承宠/,
     leads:[['核对时辰','敬事房时簿','更换次序时你尚未接到召见的传话'],['查验传令','御前传令底稿','原话只定了时辰，并未指明谁先入内'],['追查传话人','传话人签押的口供','传话人认出递状者，未听见你亲口传令']]},
   divide:{question:'传到两宫的那句话，究竟是不是你的原意',defense:'转过几道口的话，哪里还能全算在你头上',weakness:'话一出口便有了两样解法，辩解听来更像回护',
+    scene:'来回传的分明是同一句话，重音挪了一个字，听着便像在挑唆。',answer:'你请两边各从上一句讲起，别只截下最刺耳的几个字。',
     title:'搬弄是非',claim:'有人指你借旁人的名头，在两宫之间挑拨生事。',target:'盟友',purpose:'bond',jobs:['贴身','守门'],
     cleared:'两宫收回了问话的帖子，那几句传言也就此止住。',upheld:'话传到两宫，往日肯信你的人也生出了疑心。',
     topic:/离间|挑拨|盟友|作保|失信|退盟/,
     leads:[['核实往来','两宫往来帖','两宫的称谓与礼数仍照从前'],['查对原话','当日回帖','原句前面尚有一句劝和的话'],['追查传言','传话人的具结','传话人说得出递状者，却说那句话已经转了几道口']]},
   medicine:{question:'抄方上那几味药，到底是谁做的主',defense:'抄写的出入，不能作你擅改的凭据',weakness:'原方怎样落到抄方上，紧要的那一步没能说清',
+    scene:'药气还没散，问话已从病情转到了方子上。',answer:'你只问改了哪一味，又是谁亲耳听见你吩咐改的。',
     title:'擅改药方',claim:'有人拿着一份抄方，指你擅改药食。',target:'子嗣',purpose:'health',jobs:['膳食','贴身'],
     cleared:'太医院收回了抄方，原先的调养照旧。',upheld:'药食调养因这桩指控耽搁了几日，你的气色也差了些。',
     topic:/药|病|脉案|补汤|胎|有孕/,
     leads:[['复核药方','太医院原方','原方有医嘱在先，容许随脉象斟酌用量'],['比对药材','药房封样','封样里的药味仍合原方'],['追查抄方人','抄方人的具结','抄方人认出递状者，称有几行是事后补抄']]},
   seat:{venue:'尚仪局',question:'席位挪到御前，是谁授意的',defense:'席次在你到场前已改过，不能凭落座就说是你授意',weakness:'引座时无人能说清，偏是你的席次向前挪了',
+    scene:'席散了，那一席离御座究竟有几步，倒比开宴时还要紧。',answer:'你不争座次的远近，只请人把挪席和入座分个先后。',
     title:'私挪宴席',claim:'尚仪局接了异议，指你借换席的机会，挤占靠近御前的席位。',target:'恩宠',purpose:'favor',jobs:['掌事','守门'],
     cleared:'尚仪局撤下问话，御前没再追究席次。',upheld:'席次的争论传到御前，问安时等来的只是一句淡淡的答复。',
     topic:/席次|换席|挪席|席签|宴次|撤席/,
     leads:[['寻领座的宫人','引座口供','领座时照的是改过的席次，并没接过你的传话'],['查席签','旧席签','席签重穿过绦子，改动在开宴之前'],['追查异议','掌席女史的记档','女史记着前来递话的人，却没有记下谁改的席次']]},
   music:{venue:'乐署',question:'曲末那一段改腔，究竟是谁的心思',defense:'台上唱的是旧调，不能凭曲名相同便认定你冒功',weakness:'曲末的变化传到了御前，谁先改的腔却始终没人说得清',
+    scene:'曲子哼到最后一句便断了。谁也没肯先把那个过门唱完。',answer:'你请人把前后两种唱法各哼一遍，听清究竟改在何处。',
     title:'冒领曲功',claim:'乐署传来质问，指你把旁人改过的曲调说成自己的，借此邀宠。',target:'恩宠',purpose:'favor',jobs:['传话','贴身'],
     cleared:'乐署收起两份曲谱，御前不再过问改腔的出处。',upheld:'御前听罢，未再夸那句改腔，待你的语气也转淡了。',
     topic:/献曲|曲调|改腔|曲谱|歌谱/,
     leads:[['校对旧谱','旧谱残页','旧谱末尾已有这句过门，调子原有数种唱法'],['问排曲时辰','乐署排曲簿','定下唱法时，你并不在排曲的人里'],['追问传曲人','传曲人口供','传曲人辨出了递话者，却没听见你自称改曲']]},
   duty:{venue:'值房',question:'两班宫人对调，是奉谁的吩咐',defense:'值房有临时替班之例，换班的人并未接到你点名的吩咐',weakness:'正好换上了与你相熟的人，临时替班的缘由没能说清',
+    scene:'一班人退下，另一班接手。轮到你答话时，问的偏是两班人擦肩的那一刻。',answer:'你把「相熟」二字搁在一边，只问是谁先提的换班。',
     title:'私换当值',claim:'有人指你越过值房，把相熟的宫人换到要紧的差事上。',target:'名声',purpose:'fear',jobs:['掌事','守门'],
     cleared:'值房撤了这道问话。再传差事时，众人仍如常应声。',upheld:'值房把换班的过失记在你这里。日后你吩咐的事，底下先要问过管事才肯动。',
     topic:/换班|当值|调差|轮值|排班/,
@@ -5957,44 +5966,66 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
   const mark={status:receipt.status,target:reverse?'主控':receipt.name,purpose:receipt.purpose,
     effect:receipt.effect,facts};
   layoutDrafts.set(receipt,mark);
-  receipt.story=localLayoutStory(mark);
+  receipt.story=localLayoutStory(mark,d);
 }
-function localLayoutStory(mark){
+function localLayoutAid(aid){
+  // 合写同一份差事，仍逐一留名。不能把递话写成亲见，也不能把婉拒者补进来。
+  const groups=new Map();
+  for(const a of aid){
+    if(!groups.has(a.所为))groups.set(a.所为,[]);
+    groups.get(a.所为).push(a.称呼);
+  }
+  return Array.from(groups,([role,names])=>{
+    const several=names.length>1;
+    const action={据实作证:(several?'各自':'')+'把经手的那一段据实说了',
+      出面作保:(several?'一同':'当面')+'为你作保',
+      代递申辩:(several?'先后':'')+'替你递上了申辩',
+      帮忙递话:(several?'都':'')+'替你把话带到'}[role];
+    return names.join('、')+(action||role)+'。';
+  }).join('');
+}
+function localLayoutStory(mark,d){
   const f=mark.facts,won=mark.status==='success',opponent=f.对手.称呼,ally=f.牵涉盟友?.称呼;
   const trim=t=>String(t).replace(/[。！？\s]+$/,'');
   const proof=f.证据.map((e,i)=>{
-    // 亲查材料的题签已在把柄里交代过，正文不再逐条念一遍题签。
     const finding=trim(e.核得).replace(/^「[^」]+」：/,'');
     const title='「'+e.题名+'」';
-    if(!finding||finding.length>70)return '你取出'+title+'供人对照';
-    return (i===0?'你请人当面核过':i===1?'再看':'还有')+title+'，'+finding;
+    if(!finding||finding.length>70)return '你引了'+title+'供人对照';
+    return (i===0?'你举出':i===1?'再看':'至于')+title+'，'+finding;
   }).join('。');
   if(f.指控){
-    // 关联已经展示在案情摘要里。正文只接上能认出的那件旧事，不替对手断定动机。
+    // 当事人未明时不替她发言。与旧案的联系只写主控亲历过的那一步。
     const earlier=trim(f.前案?.把柄||'');
-    const echo=earlier?'上回是你追着'+(f.递话者?.称呼||'她')+'问，提的正是那句「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」。今日被问的倒成了你。':'';
-    const start=(opponent?opponent+'递来的问帖在'+f.场所+'摊开':'问帖递到'+f.场所+'，递状人的名姓一时无从核实')+'，指你「'+f.案由+'」。'+
-      (ally?'这话也传到了'+ally+'耳中。':'')+echo+'问来问去，总绕不开一句：「'+f.争点+'？」';
-    const witnesses=f.援助.map(a=>a.称呼+({据实作证:'把经手的那一段据实说了',出面作保:'当面为你作保',
-      代递申辩:'把你的申辩递了上去',帮忙递话:'替你把话带到'}[a.所为]||a.所为)).join('，');
-    const hearing=(proof?proof+'。':'')+(witnesses?witnesses+'。':'');
-    const turn=won?(hearing?'再对着原话一问，':'你请人把指控从头说一遍，听出了关节：')+f.转折依据+'。':
-      (hearing?'可问到末了，':'你独自答了几回，')+f.转折依据+'。';
-    return [start,hearing+turn,f.落点].join('\n');
+    const echo=earlier?'上回是你追着'+(f.递话者?.称呼||'她')+'问，提的正是那句「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」。今日被问的倒成了你。':
+      f.关联?.startsWith('你记得，')&&f.关联.length<=80?'你想起不久前的事。'+f.关联.slice(4):'';
+    const charge=opponent?opponent+'递状到'+f.场所+'，指你「'+f.案由+'」。':
+      '告你「'+f.案由+'」的问帖递到了'+f.场所+'，递状人却还没查明。';
+    const start=d.scene+charge+(ally?'这话也传到了'+ally+'耳中。':'')+echo;
+    const hearing='「'+f.争点+'？」'+d.answer+(proof?proof+'。':'')+localLayoutAid(f.援助);
+    const turn=won?f.转折依据:'可是，'+f.转折依据;
+    return [start,hearing,turn+'。'+f.落点].join('\n');
   }
   const subject=trim(f.把柄);
-  const opening=(ally?'你借两宫往来的工夫，向'+ally:'你在'+f.场所)+'提起'+opponent+'的事。'+
-    (f.材料性质?'你递上的伪件写的是':'')+(subject.length<=200?subject:subject.slice(0,198)+'……')+'。';
-  const stake=mark.purpose==='story'?'你随即开了口，所求的是「'+trim(f.所求).replace(/^请她办事：/,'')+'」。':
-    {favor:'你挑这个时候开口，正要叫御前对她生出几分疑心。',silver:'你请内务府把这笔账算在她名下。',
-      bond:'你有意让'+ally+'听清每一个字。',health:'只要能拖住她，这几日的调养便难免受扰。',
-      fear:'她往日说一不二，你偏选在众人面前发问。'}[mark.purpose];
-  const answer=proof?proof+'。':'';
+  const opening={
+    favor:'御前话头刚转到'+opponent+'身上，你便提起一件事。',
+    silver:'内务府还等着拨发份银。你请他们先缓一缓，说要问'+opponent+'一桩事。',
+    bond:'趁着两宫走动，你当着'+ally+'的面提起'+opponent+'。你要让她亲耳听清楚。',
+    health:'太医院问话的工夫越久，'+opponent+'调养的工夫就越少。你拣在这时候开了口。',
+    fear:'众人都在等'+opponent+'发话。你偏在这时候站了出来。',
+    story:'人都退了，你才向'+opponent+'提起那桩事。'
+  }[mark.purpose];
+  const stake=mark.purpose==='story'?'你趁势开口，所求的是「'+trim(f.所求).replace(/^请她办事：/,'')+'」。':
+    mark.purpose==='silver'?'你请内务府从她的份银里抵还。':'';
+  const detail=(f.材料性质?'你递上的伪件写的是':'')+(subject.length<=200?subject:subject.slice(0,198)+'……')+'。';
   const route=LAYOUT_ROUTES[mark.purpose];
-  const turn=mark.status==='exposed'?opponent+'听到一半便打断了你。她拣出伪件上的破绽，再问来历，你已接不上话。':
-    opponent+'反问：「'+f.争点+'？」'+(proof?(won?'你就着方才核对的细节追问。':'凭据对得上，分量却还不够。'):
-      won?'':'你手里没有旁证可再追问。')+(won?route.press:route.parry);
-  return [opening+stake,answer+turn,f.落点].join('\n');
+  const manner=layoutDisposition({profile:{traits:f.对手.性情}});
+  const challenge=manner.bold?'不等你说完便反问':manner.wary?'听罢，拣了最要紧的一句问你':
+    manner.gentle?'静了一会儿，轻声问':f.对手.与你==='亲厚'?'望了你许久，终于开口':'反问';
+  const objections=opponent+challenge+'：「'+f.争点+'？」';
+  const answer=proof?proof+'。'+(won?'':'凭据对得上，分量却还不够。'):won?'':'你手里没有旁证可再追问。';
+  const turn=mark.status==='exposed'?opponent+'听到一半便打断了你。'+(proof?proof+'。':'')+
+    '她拣出伪件上的破绽，再问来历，你已接不上话。':objections+answer+(won?route.press:route.parry);
+  return [opening+detail+stake,turn,f.落点].join('\n');
 }
 
 function resolveResponse(sc){
