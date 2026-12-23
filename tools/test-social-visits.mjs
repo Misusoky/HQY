@@ -33,7 +33,7 @@ test('发帖先按数值和近况判定，仅落待办；不立即调模型',()=
  run("state.npcs.冯常在.lifeArc={postpartumUntil:8}");
  assert.ok(run("SocialVisits.chance('冯常在','home')")<healthy);
  run("Game.inviteNpc('冯常在','home')");
- assert.equal(run('calls.length'),0);assert.equal(run('state.energy'),70);assert.equal(run('book().status'),'booked');
+ assert.equal(run('calls.length'),0);assert.equal(run('state.energy'),75);assert.equal(run('book().status'),'booked');
  assert.match(run('SocialVisits.ledger(state)'),/与冯常在之约.*本旬赴约/);
  assert.match(run('UI.sheetPendingDetail(book().id)'),/备食 · 0\/4.*赴约/s);
  run("Game.inviteNpc('陆美人','garden')");assert.equal(run('SocialVisits.pending(state).length'),1);
@@ -97,4 +97,30 @@ test('宫务的待布局红点持久到案结，与宴席红点独立',()=>{
  assert.equal(run("badges['data-response-pending']"),true);
  assert.match(run("badges['aria-label']"),/待应对的布局/);
  run('pendingResponse=()=>null;UI.syncFestivalBadge()');assert.equal(run("badges['data-response-pending']"),false);
+});
+
+test('好感零也可正常相邀；亲近更容易、结怨不应约、近况不重复压低成算',()=>{
+  const run=fixture();
+  run("state.protagonist.rank='美人';state.relationships.陆美人.value=0");
+  const neutral=run("SocialVisits.chance('陆美人','garden')");
+  assert.ok(neutral>=0.4&&neutral<=0.55);
+  run("state.relationships.陆美人.value=30");
+  const familiar=run("SocialVisits.chance('陆美人','tea')");
+  assert.ok(familiar>neutral&&familiar>=0.6);
+  run("state.relationships.陆美人.value=70");
+  assert.ok(run("SocialVisits.chance('陆美人','home')")>=0.8);
+  run("state.npcs.陆美人.lifeArc={postpartumUntil:8,pregnancy:{due:5}};state.npcs.陆美人.note='忙';");
+  assert.ok(run("SocialVisits.chance('陆美人','home')")>=0.6);
+  run("state.relationships.陆美人.value=-25");
+  assert.equal(run("SocialVisits.chance('陆美人','home')"),0);
+  run("state.relationships.陆美人.value=30;state.npcs.陆美人.status='禁足'");
+  assert.equal(run("SocialVisits.chance('陆美人','garden')"),0);
+});
+test('恰有五点精力可发一帖，四点不可递',()=>{
+  const run=fixture();
+  run("state.energy=4;Game.inviteNpc('冯常在','garden')");
+  assert.equal(run('state.energy'),4);
+  run("state.energy=5;Game.inviteNpc('冯常在','garden')");
+  assert.equal(run('state.energy'),0);
+  assert.equal(run('book().status'),'booked');
 });

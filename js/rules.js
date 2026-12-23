@@ -12499,8 +12499,7 @@ const ECHO_MISS_MAX=2;       // 同一引线连续被散步/拜访呼应 N 次�
 const ECHO_LEAD_TOTAL=3;     // 同一引线被呼应的总次数硬上限（无论有无回写）：到顶不再主动提示——防"每次改个说法"无限续命、散步永远撞同一件事
 const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池
 const EMPEROR_VISIT_OVERDUE=0.65; // 恩宠账逾期（距上次相处超过每N旬上限）：他主动来/召的概率大增——宠爱须兑现成动静，不兑现则无感
-const INVITE_ENERGY=10;                   // 递帖相邀的精力开销：成与不成都要耗
-const INVITE_RATE=0.9;                    // 相邀成算乘区：好感（帝看恩宠）÷100×0.9
+const INVITE_ENERGY=5;                   // 递帖相邀的精力开销：成与不成都要耗
 function emperorVisitChance(favor){ // 帝主动相见的成算：恩宠越高越常来
   return Math.max(0.05,Math.min(0.45,0.06+(Number(favor)||0)*0.0035));
 }
@@ -12588,11 +12587,13 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
   return null;
 }
 function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
-function inviteChance(who){ // 相邀成算由好感及贴身侍女递帖的可靠程度决定
+function inviteChance(who){
   const msg=Math.min(0.06,activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length*0.03);
-  if(UI.isEmperorId(who))return Math.max(0.03,Math.min(0.95,mlFavor(state)/100*INVITE_RATE+msg));
-  if(relTier(who).key==='feud')return 0;
-  return Math.max(0.02,Math.min(0.95,(Number(relValueOf(who))||0)/100*INVITE_RATE+msg));
+  if(UI.isEmperorId(who))return Math.max(0.08,Math.min(0.95,0.16+mlFavor(state)*0.0075+msg));
+  const relation=relTier(who);
+  if(relation.key==='feud')return 0;
+  const bond=Number(relation.value)||0;
+  return Math.max(0.05,Math.min(0.95,0.45+bond*0.006+msg-(bond<0?0.12:0)));
 }
 function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结怨者不列）
   const out=[{id:emperorKey(),kind:'emperor',name:'皇帝'}];

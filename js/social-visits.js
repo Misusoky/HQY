@@ -25,15 +25,16 @@ const SocialVisits=(()=>{
     if(!available(state,who)||pending(state).some(r=>r.who===who))return 0;
     let c=inviteChance(who);
     if(UI.isEmperorId(who))return kind==='home'?c:0;
-    const n=state.npcs[who],a=n.lifeArc||{};
-    // 近况的身体状态、宫务和此前相处的结果共同影响应约。
-    if((a.postpartumUntil||0)>turn(state))c*=0.55;
-    if(a.pregnancy&&a.pregnancy.due<=turn(state)+2)c*=0.65;
-    if(npcVisitedThisXun(who))c*=0.7;
-    if(/养病|抱恙|守丧|忙|病/.test(String(n.status||'')+String(n.note||'')))c*=0.6;
-    if(kind==='home'&&rankGapToMe(who)>=3)c*=0.65;
-    if(kind!=='home'&&rankGapToMe(who)>=3)c*=0.85;
-    return Math.max(0,Math.min(.95,c));
+    if(!c)return 0;
+    const n=state.npcs[who],a=n.lifeArc||{},gap=Math.max(0,rankGapToMe(who));
+    // 身子不便、宫务忙碌与位份礼数各有影响，同一近况只扣一次。
+    const health=Math.max((a.postpartumUntil||0)>turn(state)?0.18:0,
+      a.pregnancy&&a.pregnancy.due<=turn(state)+2?0.12:0,
+      /养病|抱恙|守丧|忙|病/.test(String(n.status||'')+String(n.note||''))?0.10:0);
+    const etiquette=gap>=3?(kind==='home'?Math.min(0.18,0.06+0.02*(gap-3)):Math.min(0.10,0.04+0.01*(gap-3))):0;
+    c-=health+etiquette+(npcVisitedThisXun(who)?0.06:0)+(kind==='home'?0.04:0);
+    return Math.max(relTier(who).key==='cold'?0.05:0.20,Math.min(.95,c));
+
   }
   function add(s,who,from,kind,status){
     if(!Object.hasOwn(kinds,kind)||!['npc','player'].includes(from)||!available(s,who))return null;
@@ -54,7 +55,7 @@ const SocialVisits=(()=>{
     if(!inviteCandidates().some(c=>c.id===who)||!Object.hasOwn(kinds,kind)||!available(state,who)||
       pending(state).some(r=>r.who===who)||(UI.isEmperorId(who)&&kind!=='home')){toast('此人眼下不便赴约');return}
     if(state.inviteTurn===state.turn){toast('本旬的帖子已经递过了');return}
-    if((state.energy??0)<=INVITE_ENERGY){toast('精力不足');return}
+    if((state.energy??0)<INVITE_ENERGY){toast('精力不足');return}
     const probability=chance(who,kind);
     ensureXunBook();state.energy-=INVITE_ENERGY;state.inviteTurn=state.turn;
     logXunAction('相邀·'+name(who));
