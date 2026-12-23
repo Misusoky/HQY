@@ -16,7 +16,7 @@ const PanelGuides=(()=>{
       tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
     ],
     mapview:[
-      tip('@六宫','想认识妃嫔，从这里去','宫里的人和事分散在各处，点地名就能过去。想结交妃嫔，先点「六宫」，再选「往各宫拜访」看名单。'),
+      tip('@六宫','想认识妃嫔，从这里去','宫里的人和事分散在各处，点地名就能过去。想结交妃嫔，先点「六宫」，再点宫殿名，查看住户。'),
       tip('@御花园','想随便走走','去「御花园」点「闲逛」会花 10 点精力，有机会碰见皇帝或熟人，也可能谁都没遇上。'),
       tip('@藏书阁','想学一门才艺','到「藏书阁」点「寻书借阅」，可以找一本谱册来学。逛完按「返回」换地方，在图上再按一次就回住处。')
     ],
@@ -139,7 +139,7 @@ const PanelGuides=(()=>{
     const person=courtContact(root);
     if(person?.row.disabled)return [];
     const row=person?.row||available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
-    if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','这里只列相识的人，同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
+    if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','此宫没有可拜访的妃嫔。同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
     const name=row.querySelector('.nr-name').textContent;
     const cost=focusEnergyCost('社交拜访');
     const setup=!routedModelReady('story');
@@ -157,7 +157,7 @@ const PanelGuides=(()=>{
     const who=n===1?'位份不高于'+grade('贵人'):'位份不低于'+grade('嫔');
     return [
       tip(row,'这一章怎么开？','点「查看条件」能看到还差什么。找一位'+who+'的妃嫔，只要她还能出场，对你的好感也到了 30，这一行就会变成「可游玩」。'),
-      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点「往各宫拜访」。'),
+      tip('#fanScrollDestiny','怎么找到合适的人？','从「命途总览」能查进度。要找人，先回住处去「宫谱」看位份，再从「出门」去「六宫」点宫殿名查看住户。'),
       tip('.sheet-close','拜访名单里没有她呢？','收起绘卷，去「宫务」的「行事」，在「自己安排一件」里写“我想登门给某某请安”，换成她的名字再点「安排下去」。能不能见到还得看她的回应。')
     ];
   }
@@ -440,7 +440,7 @@ const PanelGuides=(()=>{
   tabs.子女=tabs.子女详情;
   const places={
     yangxin:tip('#placeActs button','在这里能做什么？','想和皇帝当面说话，留出 20 点精力点「求见」，他有空才会见你。若是想请他赐封号，要另点「请赐封号」。'),
-    liugong:tip('@往各宫拜访','为什么要去串门？','常来往能增进交情，以后可以请她教你才艺，有些主线也要有交好的妃嫔才能往下走。点这里看看现在能去见谁，打开名单不花精力。'),
+    liugong:tip('#placeActs .palace-act[data-visitable="yes"]','这一宫住着谁？','点宫殿名可查看住户和所在的殿室。再点妃嫔才能实际拜访；查看名册不花精力。'),
     library:tip('#placeActs button','在这里能做什么？','想学一门新才艺，或是独练得太慢，点「寻书借阅」找本对应的谱册。还没入门可以依书研读，已经会了就借回住处练。'),
     studio:tip('#placeActs button','在这里能做什么？','想把练过的书画做成一件能送人的作品，点「写字作画」。若两门都还没学过，可以先去藏书阁找书入门。'),
     hospital:tip('#placeActs button','在这里能做什么？','气血低了，歇一旬也可能恢复不满精力。点「问医求药」可以免费请脉，想找太医说话也从这里进。'),

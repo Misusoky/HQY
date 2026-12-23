@@ -1301,7 +1301,9 @@ const UI={
     const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
       (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
     const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state):'';
-    const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
+    const residenceRows=(state.world?.residenceOrders||[]).filter(o=>o.target==='player')
+      .map(o=>`<div class="itemrow"><span>迁居${esc(o.palace)}</span><span class="cnt">${esc(turnDateLabel(o.due)||'按期办理')}</span></div>`).join('');
+    const doing=crisisRow+rowsOf('urgent')+doingPend+residenceRows+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +(giftReplies?group('听回话',giftReplies):'')
@@ -2311,7 +2313,7 @@ const UI={
     else if(name==='黑市')B.innerHTML=this.sheetBlackMarket();
     else if(name==='种植'&&typeof CourtyardPlanting!=='undefined')B.innerHTML=CourtyardPlanting.view();
     else if(name==='大事记')B.innerHTML=this.sheetChronicle();
-    else if(name==='六宫')B.innerHTML=this.sheetVisit('妃');
+    else if(name==='六宫')B.innerHTML=this.sheetPalaceResidence(param);
     else if(name==='太医院')B.innerHTML=this.sheetHospital();
     else if(name==='翻阅妃嫔脉案')B.innerHTML=this.sheetConsortPulse(param);
     else if(name==='份例簿')B.innerHTML=this.sheetAllowanceRegister();
@@ -2710,6 +2712,20 @@ const UI={
       turn<c.due?`<div class="itemrow"><span>${route.label}</span><span class="cnt">${esc(serialTimeText(xunSerial(state.time)+c.due-turn))}有回音</span></div>`:
       this.hospitalActionRow('交回更正条',`赏银 ${HOSPITAL_CASE.reward} 两`,'closeCase',disabled,true);
     return back+progress+`<p class="hospital-note">${turn>=c.due?esc(proof):clue}</p>${result}</div>`;
+  },
+  sheetPalaceResidence(palace){
+    const locations=residencePalaces(state);
+    if(!locations.includes(palace))return '<div class="sec"><div class="sec-cap">各宫</div>'+
+      locations.map(name=>`<button class="itemrow" data-palace="${escAttr(name)}" onclick="UI.renderSheet('六宫',this.dataset.palace)"><span>${esc(name)}</span><span class="cnt">${residenceResidents(state,name).length||'空置'}</span><span class="go">详情 ›</span></button>`).join('')+'</div>';
+    const residents=residenceResidents(state,palace),dg=disguiseActive(state);
+    const rows=residents.map(r=>{
+      if(r.id==='player')return `<div class="itemrow"><span>你的住处</span><span class="cnt">${esc(r.hall)}</span></div>`;
+      const card=this.npcCard(r.id);
+      const unavailable=dg&&(r.id===dg.who||r.id===dg.name)?'不便拜访':courtInPeril(npcVisitKey(r.id))?'病危谢客':npcVisitedThisXun(r.id)?'本旬已拜访':'';
+      return `<button class="npcrow palace-resident" ${unavailable?'disabled':''}${unavailable==='病危谢客'?' data-court-ill':''} onclick="Game.visitNpc('${esc(r.id)}')"><span class="nr-main"><span class="nr-name">${esc(card.name)}</span><span class="nr-role">${esc(card.role||courtLabel(r.rank,r.id,state))}</span></span><span class="nr-rel">${esc(r.hall)} · ${esc(unavailable||'拜访 ›')}</span></button>`;
+    }).join('');
+    return `<button class="backbtn" onclick="UI.renderSheet('六宫')">◀ 各宫</button><div class="sec"><div class="sec-cap">${esc(palace)} · 宫室名册</div>
+      ${rows||'<div class="sheet-note">此宫暂无妃嫔居住。</div>'}</div>${residents.some(r=>r.id!=='player')?'<div class="sheet-note">拜访耗精力 '+focusEnergyCost('社交拜访')+'，每人每旬一次。</div>':''}`;
   },
   sheetVisit(kind){ // 出门拜访：kind='妃'（六宫）/'医'（太医院）/缺省=全部相识
     const npcs=state.npcs||{};

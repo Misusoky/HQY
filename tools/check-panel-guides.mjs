@@ -137,9 +137,9 @@ async function run(save){
     await tap('#hsOut');
     await tour('02-map',3);
     await tap('.guide-prev');await tap('.guide-prev');await tap('#mapview button:has-text("六宫")');
-    await check('03-palace',/往各宫拜访/);
+    await check('03-palace',/宫|殿|阁|轩/);
     await page.evaluate(()=>saveSettings({...loadSettings(),apiKey:'local',baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false}));
-    await tap('#placeActs button:has-text("往各宫拜访")');
+    await tap('#placeActs .palace-act[data-visitable="yes"]');
     await check('04-visit',/品/);
     const who=await page.evaluate(()=>{
       const r=document.querySelector('.guide-ring').getBoundingClientRect();
@@ -250,7 +250,7 @@ async function run(save){
     assert.deepEqual(await keys(),seen);
     await tap('#hsOut');await silent();
     await tap('#mapview button:has-text("六宫")');await silent();
-    await tap('#placeActs button:has-text("往各宫拜访")');await silent();
+    await tap('#placeActs .palace-act[data-visitable="yes"]');await silent();
     await again();await check('15-replay',/品/);await close();
     await tap('#sheet .sheet-close');await tap('#placeActs button:last-child');await tap('#mapview .map-back');
     await page.evaluate(v=>localStorage.setItem('sgd_slot_1',v),baseline);

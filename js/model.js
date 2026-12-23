@@ -703,7 +703,7 @@ function buildSceneSystem(who,interaction=false,choice){
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
     protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
-    npc:{name:dispName(who),realName:n.realName,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,residence:n.residence||undefined,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:isEmp?undefined:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),

@@ -2,7 +2,7 @@
 const ButterflyCatalog=(()=>{
   // 静态规则用玩家手册；会随版本改的数值、按钮和表格尽量从游戏定义读取。
   function catalog(){
-    const places=Object.values(PLACES).map(p=>({地点:p.name,行动:p.acts.map(a=>({按钮:a.label,精力:a.cost,未开放:a.disabled||undefined,
+    const places=Object.values(PLACES).map(p=>({地点:p.name,行动:p.name==='六宫'?residencePalaces(typeof state==='undefined'?null:state).map(宫名=>({按钮:宫名,精力:0,条件:'点宫名查看住户，再点妃嫔拜访'})):p.acts.map(a=>({按钮:a.label,精力:a.cost,未开放:a.disabled||undefined,
       条件:a.label==='求出宫腰牌'?'宠爱严格大于50、没有腰牌':undefined}))}));
     const rank=RANK_ORDER.map(r=>({位份:r,品级:RANK_GRADE[r],月例银两:monthlySalaryFor(r)}));
     const main=MAIN_LINE_IDS.map(id=>({命途:MAIN_LINES[id].name,阶段:MAIN_LINES[id].stages.map(x=>x.title),圆满条件:MAIN_LINES[id].win}));

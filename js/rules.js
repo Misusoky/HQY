@@ -4958,6 +4958,203 @@ function courtLower(s,title){
   return RANK_ORDER.slice(0,RANK_ORDER.indexOf(title)).filter(t=>RANK_GRADE[t]!==grade&&courtVacant(s,t))
     .filter(t=>RANK_ORDER.find(x=>RANK_GRADE[x]===RANK_GRADE[t])===t).at(-1)||'官女子';
 }
+/* 宫室名册与迁居。所有实际迁宫统一由此更新住处；剧情只提交经过核实的授权。 */
+function residencePalaces(s){
+  return [...new Set([...WORLD_LIB.palaces.map(p=>p.name),...(Array.isArray(s?.world?.extraPalaces)?s.world.extraPalaces:[])
+    .filter(p=>typeof p==='string'&&/^[\u3400-\u9fff]{2,10}[宫殿阁轩]$/.test(p))])];
+}
+function residenceParts(s,text){
+  const raw=String(text||'').trim();
+  const palace=residencePalaces(s).find(p=>raw===p||['正殿','侧殿','配殿'].some(h=>raw===p+h));
+  return palace?{palace,hall:raw.slice(palace.length)||'正殿'}:null;
+}
+function residenceRankHall(rank){
+  return rankScoreOf(rank)>=rankScoreOf('嫔')?'正殿':rankScoreOf(rank)===rankScoreOf('官女子')?'配殿':'侧殿';
+}
+function residenceIsQueen(rank){return rankTitleOf(rank)==='皇后'}
+function residenceRank(s,id){return id==='player'?s.protagonist?.rank:s.npcs?.[id]?.rank}
+function residenceOf(s,id){return id==='player'?s.world?.residence:s.npcs?.[id]?.residence}
+function residenceLiving(s,id){return id==='player'?!courtInExile(s):!!s.npcs?.[id]&&(isConsortNpc(id,s.npcs[id])||s.npcs[id].rank===TOP_PEER)&&!npcStoryExit(s,id)}
+function residenceOccupants(s,palace,except=''){
+  return ['player',...Object.keys(s.npcs||{})].filter(id=>id!==except&&residenceLiving(s,id)&&
+    residenceParts(s,residenceOf(s,id))?.palace===palace&&residenceParts(s,residenceOf(s,id))?.hall==='正殿');
+}
+function residenceResidents(s,palace){
+  return ['player',...Object.keys(s.npcs||{})].filter(id=>residenceLiving(s,id)).map(id=>({
+    id,...(residenceParts(s,residenceOf(s,id))||{}),name:id==='player'?'你':npcLifeName(id,s),rank:residenceRank(s,id)
+  })).filter(r=>r.palace===palace).sort((a,b)=>Number(b.hall==='正殿')-Number(a.hall==='正殿')||rankScoreOf(b.rank)-rankScoreOf(a.rank));
+}
+function residenceEligible(s,id,palace,{build=false}={}){
+  if(!residenceLiving(s,id)||!palace)return false;
+  if(!residencePalaces(s).includes(palace)&&!build)return false;
+  const rank=residenceRank(s,id),queen=residenceIsQueen(rank);
+  if(queen!== (palace==='椒房殿'))return false;
+  return residenceRankHall(rank)!=='正殿'||residenceOccupants(s,palace,id).length===0;
+}
+function residenceOptions(s,id){
+  const rank=residenceRank(s,id);
+  const available=residencePalaces(s).filter(p=>residenceEligible(s,id,p));
+  if(residenceRankHall(rank)==='正殿')return available.filter(p=>!(s.world?.residenceOrders||[]).some(o=>o.target!==id&&o.palace===p));
+  const hosted=available.filter(p=>residenceOccupants(s,p,id).length);
+  return hosted.length?hosted:available;
+}
+function residenceWrite(s,id,palace,hall){
+  const destination=palace+hall;
+  if(id==='player'){
+    const w=s.world,old=w.residence||'';
+    w.residence=destination;w.mainPalace=palace;
+    w.mainConsort=hall==='正殿'?'':residenceOccupants(s,palace,id)[0]||'';
+    if(!s.location||!old||s.location===old)s.location=destination;
+  }else s.npcs[id].residence=destination;
+  return destination;
+}
+function residenceRecord(s,text){
+  const at=s.time?fmtTime(s.time):'';
+  (s.chronicle??=[]).push({time:at,text});
+  s.chronicle=s.chronicle.slice(-160);
+  s.recentConfirmedFacts=[...(s.recentConfirmedFacts||[]),text].slice(-30);
+}
+function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true}={}){
+  if(!s.world||!residenceEligible(s,id,palace,{build}))return '';
+  if((s.world.residenceOrders||[]).some(o=>o.target!==id&&o.palace===palace&&residenceRankHall(residenceRank(s,id))==='正殿'))return '';
+  if(build&&!residencePalaces(s).includes(palace)){
+    if(!/^[\u3400-\u9fff]{2,10}[宫殿阁轩]$/.test(palace))return '';
+    (s.world.extraPalaces??=[]).push(palace);
+  }
+  const from=residenceOf(s,id)||'',hall=residenceRankHall(residenceRank(s,id));
+  if(from===palace+hall)return '';
+  const to=residenceWrite(s,id,palace,hall),name=id==='player'?'你':npcLifeName(id,s);
+  const text=reason+'：'+name+(from?'由'+from:'')+'迁居'+to+'。';
+  if(record)residenceRecord(s,text);
+  return text;
+}
+function residenceNormalize(s){
+  const w=s?.world;
+  if(!w||!s.protagonist||!w.residence&&!w.mainPalace)return;
+  if(!w.residence&&w.mainPalace)w.residence=w.mainPalace+(/官女子/.test(s.protagonist.rank||'')?'配殿':'侧殿');
+  w.extraPalaces=residencePalaces(s).filter(p=>!WORLD_LIB.palaces.some(x=>x.name===p));
+  w.residenceOrders=(Array.isArray(w.residenceOrders)?w.residenceOrders:[]).filter(o=>o&&typeof o.target==='string'&&
+    typeof o.palace==='string'&&Number.isInteger(o.due)&&residenceLiving(s,o.target));
+  w.residenceHistory=(Array.isArray(w.residenceHistory)?w.residenceHistory:[]).filter(x=>typeof x==='string').slice(-40);
+  const ids=Object.keys(s.npcs||{}).filter(id=>residenceLiving(s,id));
+  // 首次迁移旧档：先认已有住处及可知的本宫主位、派系宫室，缺失才补配。
+  if(!w.residenceRegistry){
+    for(const id of ids){
+      const n=s.npcs[id];if(residenceParts(s,n.residence)||residenceRankHall(n.rank)!=='正殿')continue;
+      const f=(w.factionLeaders||[]).find(x=>x.leader===id);
+      const hinted=residenceIsQueen(n.rank)?'椒房殿':id===w.mainConsort?w.mainPalace:String(f?.name||'').replace(/一系$/,'');
+      const p=hinted&&residenceEligible(s,id,hinted)?hinted:residenceOptions(s,id)[0];
+      if(p)residenceWrite(s,id,p,'正殿');
+    }
+    w.residenceRegistry=true;
+  }
+  for(const id of ids){
+    const n=s.npcs[id],a=residenceParts(s,n.residence),hall=residenceRankHall(n.rank);
+    if(a&&a.hall===hall&&residenceEligible(s,id,a.palace))continue;
+    const p=a&&residenceEligible(s,id,a.palace)?a.palace:residenceOptions(s,id)[0];
+    if(p){if(a)residenceApply(s,id,p,{reason:'按位份分配宫室'});else residenceWrite(s,id,p,hall);}
+  }
+  // 旧档以及晋位、降位均经过相同分配规则；冷宫由原有处分机制管理。
+  return residenceSyncRank(s);
+}
+function residenceSyncRank(s){
+  if(!s?.world?.residence||!residenceLiving(s,'player'))return '';
+  const current=residenceParts(s,s.world.residence),hall=residenceRankHall(s.protagonist?.rank);
+  if(!current)return '';
+  if(!residenceIsQueen(s.protagonist?.rank)&&(s.world.residenceOrders||[]).some(o=>o.target==='player'&&residenceEligible(s,'player',o.palace,{build:!!o.build})))return '';
+  if(current.hall===hall&&residenceEligible(s,'player',current.palace)){
+    s.world.mainPalace=current.palace;
+    s.world.mainConsort=hall==='正殿'?'':residenceOccupants(s,current.palace,'player')[0]||'';
+    return '';
+  }
+  const p=residenceEligible(s,'player',current.palace)?current.palace:residenceOptions(s,'player')[0];
+  return p?residenceApply(s,'player',p,{reason:'按位份分配宫室'}):'';
+}
+function residenceAuthority(s,who){
+  return !!who&&!npcStoryExit(s,who)&&(isEmperorInSave(s,who)||isDowagerOf(s,who)&&!dowagerUnavailable(s)||occupyingQueen(s)===who);
+}
+function residenceDialoguePrompt(s,who){
+  if(!s?.world?.residence)return '';
+  const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
+  if(who&&!authority)return '';
+  const available=residenceOptions(s,'player').filter(x=>residenceParts(s,s.world.residence)?.palace!==x);
+  const planned=(s.world.residenceOrders||[]).find(o=>o.target==='player');
+  return '\n【宫室与迁居】主控现住'+s.world.residence+'；可分配宫室：'+(available.join('、')||'暂无')+'。'+
+    (planned?'已定迁往'+planned.palace+'，约'+turnDateLabel(planned.due,s)+'办理。':'')+
+    '真实迁居由游戏核定。帝、太后或中宫有权正式赐居；只有现场明确授意才输出顶层 residenceMove:{target:"player 或在册妃嫔",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"say",speaker:"有权者原称",quote:"现场完整原句"}。新建宫室须帝明确准建，已择名则写该名并给工期。明确撤销已定迁居用 cancel。只询问、提议、未准或传闻不填；正文写授意和工期，实际迁居以游戏回执为准。勿直接改 world、人物住所或把尚未迁居写成已经入住。';
+}
+function residenceDialogue(s,p,rows,{completed=false}={}){
+  const v=p?.residenceMove,w=s?.world;
+  if(!w?.residence||!v||typeof v!=='object'||!['assign','build','cancel'].includes(v.kind))return '';
+  const target=v.target==='player'||v.target===s.protagonist?.name?'player':factionNpcKey(s,v.target);
+  const speaker=factionNpcKey(s,v.speaker)||canonicalSceneWho(v.speaker)||v.speaker;
+  if(!target||!residenceLiving(s,target)||!residenceAuthority(s,speaker)||v.kind==='build'&&!isEmperorInSave(s,speaker))return '';
+  const proof=dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},rows);
+  if(!proof||proof.type!=='say'||!sameNpcName(proof.who,speaker))return '';
+  const quote=proof.quote;
+  if(/[？?]|若|倘|如果|要是|以后再议|再想|暂缓|不准|不肯|不许|不必|不会|不愿|尚未|未定|考虑|听说|传闻/.test(quote))return '';
+  const palace=String(v.palace||'').trim();
+  const named=palace&&quote.includes(palace);
+  const housing=/(?:宫室|住处|新宫|一宫|正殿|侧殿|配殿|独院|殿宇|宫殿|寝殿|迁居|迁宫|搬迁)/.test(quote)||named;
+  if(!housing||!/(?:准|许|赐|给|拨|分|迁|搬|置|安排|建|修|住|入|撤销|取消|作罢)/.test(quote))return '';
+  if(target!=='player'&&![target,s.npcs[target]?.name,s.npcs[target]?.realName,npcLifeName(target,s)].filter(Boolean).some(n=>quote.includes(n)))return '';
+  if(v.kind==='cancel'){
+    const order=(w.residenceOrders||[]).find(o=>o.target===target);
+    if(!order||!(quote.includes(order.palace)||/迁居|迁宫|新宫|住处/.test(quote))||!/撤销|取消|作罢|收回/.test(quote))return '';
+    w.residenceOrders=w.residenceOrders.filter(o=>o!==order);
+    const text='原定迁往'+order.palace+'的安排已撤回。';
+    residenceRecord(s,text);return text;
+  }
+  if(palace&&!named)return '';
+  const build=v.kind==='build'&&palace&&!residencePalaces(s).includes(palace);
+  if(build&&!/建|修|起造/.test(quote))return '';
+  const selected=palace||residenceOptions(s,target).find(p=>residenceParts(s,residenceOf(s,target))?.palace!==p);
+  if(!selected||!residenceEligible(s,target,selected,{build:!!build}))return '';
+  if((w.residenceOrders||[]).some(o=>o.target!==target&&o.palace===selected&&residenceRankHall(residenceRank(s,target))==='正殿'))return '';
+  const key=[s.turn||0,target,speaker,quote].join('|');
+  if(w.residenceHistory?.includes(key))return '';
+  if((w.residenceOrders||[]).some(o=>o.target===target))return '';
+  if(residenceOf(s,target)===selected+residenceRankHall(residenceRank(s,target))){
+    w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
+    return (target==='player'?'你':npcLifeName(target,s))+'已居'+residenceOf(s,target)+'。';
+  }
+  const wait=completed?0:Math.max(v.kind==='build'||/(?:下旬|下一旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入))/.test(quote)?1:0,Math.min(3,Math.round(Number(v.wait)||0)));
+  // 未来的安排始终写入同一订单，直至到期自动迁居；不交给通用待办重新生成。
+  w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
+  if(!wait)return residenceApply(s,target,selected,{reason:'赐居',build:!!build});
+  (w.residenceOrders??=[]).push({target,palace:selected,due:(s.turn||0)+wait,build:!!build});
+  const text=(target==='player'?'你':npcLifeName(target,s))+'获准迁往'+selected+'，'+turnDateLabel((s.turn||0)+wait,s)+'办理。';
+  residenceRecord(s,text);return text;
+}
+function residencePendingPrompt(s,item){
+  const actor=item?.dialogueTask?.npc;
+  if(!actor||!residenceAuthority(s,actor)||!item?.work?.note)return '';
+  return residenceDialoguePrompt(s,actor)+'\n若这件到期委办本来就是已获准的迁居，且本次明确办妥，仍使用同一 residenceMove 契约，quote 必须取自上方原待办保存的授权本人原话，不另造上谕。只回具体办理结果，不提前写已经入住。其他委办不填 residenceMove。';
+}
+function residencePendingComplete(s,item,p,result){
+  if(!p?.residenceMove||!result||result.status!=='done'||result.success!==true)return '';
+  const actor=item?.dialogueTask?.npc,note=item?.work?.note;
+  if(!actor||!note||!residenceAuthority(s,actor)||!sameNpcName(actor,p.residenceMove.speaker))return '';
+  return residenceDialogue(s,p,[{type:'say',who:actor,text:note}],{completed:true});
+}
+function residenceTick(s){
+  if(!s?.world)return [];
+  const w=s.world,out=[];
+  const auto=residenceNormalize(s);if(auto)out.push(auto);
+  for(const o of [...(w.residenceOrders||[])]){
+    if(o.due>(s.turn||0))continue;
+    w.residenceOrders=w.residenceOrders.filter(x=>x!==o);
+    const text=residenceApply(s,o.target,o.palace,{build:!!o.build,reason:'迁宫'});
+    if(text)out.push(text);
+    else if(residenceOf(s,o.target)!==o.palace+residenceRankHall(residenceRank(s,o.target))){
+      const msg='原定迁往'+o.palace+'的安排因位份或宫室归属变动未能办理。';
+      residenceRecord(s,msg);out.push(msg);
+    }
+  }
+  const rank=residenceSyncRank(s);if(rank)out.push(rank);
+  return out;
+}
+
 function rankWithGrade(title){return title===TOP_PEER?title:(RANK_GRADE[title]||'')+title}
 function rankScoreOf(rank){
   if(rank===TOP_PEER)return RANK_ORDER.length-1;
@@ -14270,7 +14467,7 @@ function scenePaceRequested(choice){
 }
 function scenePaceEffect(p){
   const sc=p?.scene||{};
-  return !!(sc.skillTest||sc.npcRumor||p?.giftFollowup||p?.proxyTransfer||p?.allyVisit||p?.taskUpdates?.length||
+  return !!(sc.skillTest||sc.npcRumor||p?.giftFollowup||p?.proxyTransfer||p?.allyVisit||p?.residenceMove||p?.taskUpdates?.length||
     p?.changes?.length||Object.keys(p?.statePatch||{}).length);
 }
 function scenePaceText(s){
@@ -16566,8 +16763,10 @@ function buildOpeningWorld(proto,table=null){
   /* 主控居所：选一位非皇后的高位主位 */
   const mainCandidates=consorts.filter(c=>!c.isQueen&&WL_HIGH_RANKS[c.short]);
   const main=wlPick(mainCandidates);
-  const hall=/官女子/.test(proto.rank||'')?'配殿':'侧殿';
-  const location=main.palace.name+hall;
+  const hall=residenceRankHall(proto.rank);
+  const ownPalace=hall==='正殿'?restPalaces[palaceIdx]:null;
+  const homePalace=ownPalace||main.palace;
+  const location=homePalace.name+(ownPalace?'正殿':hall==='正殿'?'侧殿':hall);
 
   /* 皇嗣 */
   const maxConsortAge=Math.max(...consorts.map(c=>c.age));
@@ -16620,7 +16819,8 @@ function buildOpeningWorld(proto,table=null){
   for(const c of consorts){
     addNpc(c.name,c.rank,c.faction,c.traits,c.family,c.hidden,c.isQueen?'听说':'初识',c.isQueen,c.realName,c.age);
     const np=npcs[c.name];
-    if(np){ // 帝与妃嫔各有一笔账：帝宠、旧事、眼下的事
+    if(np){ // 帝与妃嫔各有一笔账
+      np.residence=c.palace.name+(c.mainName?'侧殿':'正殿'); // 帝宠、旧事、眼下的事
       if(table&&c.isQueen){
         const names=table.正一品.names;
         np.topGrant={name:names.includes('皇后')?'皇后':names[0],office:'中宫'};
@@ -16704,24 +16904,24 @@ function buildOpeningWorld(proto,table=null){
       emperor, dowager: dowager?{title:dowager.title, family:dowager.family, personality:dowager.personality, health:dowager.health, stance:dowager.stance}:null,
       factions:factions.map(f=>f.name),
       factionLeaders:factions.map(f=>({name:f.name, leader:f.leader, stance:f.stance, goal:f.goal})),
-      mainConsort:main.name, mainPalace:main.palace.name, residence:location,
+      mainConsort:ownPalace?'':main.name, mainPalace:homePalace.name, residence:location,residenceRegistry:true,
       heirs:heirs.length?heirs.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣',
       keyServants:[eunuch.name,guard.name,headMaid.name,physician.name]
     },
     protagonist, npcs, servantIds:servantSeeds.map(s=>s.name), servantMeta:{affinityUnified:true},
     relationships:rels, npcMeets:Object.fromEntries(servantSeeds.filter(row=>row.sv.dowry).map(row=>[row.name,6])), npcMeetsV:1, // 陪嫁入宫前已相熟，其他人的新档会面账从零起
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
-    inventory, items:{}, pending:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
+    inventory, items:{}, pending:ownPalace?[]:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
     chronicle:[{time:fmtTime(time),text:`${backstory?'入宫':'选秀入宫'}，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
     plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
     npcGoalCards:{
-      [main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`,
+      ...(ownPalace?{}:{[main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`}),
       '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁${backstory?'入宫':'选秀'}的新人里有没有可留意者`,
       ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先试探新入宫的低位妃嫔`}:{})
     },
     recentConfirmedFacts:[
-      `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}，主位${openingName(main.name)}`,
+      `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}${ownPalace?'': '，主位'+openingName(main.name)}`,
       `当今帝${emperor.name}${emperor.traits?'，'+emperor.traits:''}`,
       `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
       '迷糊蝶入梦引路，命途待定'
@@ -16764,13 +16964,13 @@ function buildOpeningWorld(proto,table=null){
   const factionLine=factions.length?factions.map(f=>f.name).join('、')+'各有各的往来':'六宫表面和气';
   const paras=[
     `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁${emperor.traits?'，'+emperor.traits:''}。`,
-    `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}，居${location}，主位${openingName(main.name)}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
-    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。主位${openingName(main.name)}遣人传话，说今日不必过去，明日晨起再叙。你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
-    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。侧殿不大，一榻一几，窗下摆着一盆半开的兰。${maidFlavor}`,
+    `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
+    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。${ownPalace?'内务府遣人交割新赐宫室。':'主位'+openingName(main.name)+'遣人传话，说今日不必过去，明日晨起再叙。'}你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
+    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。${ownPalace?'正殿陈设清雅，窗下摆着一盆半开的兰。':'侧殿不大，一榻一几，窗下摆着一盆半开的兰。'}${maidFlavor}`,
     `廊下落着最后一线天光。一只朱蝶绕过你的袖口，飞在前头，到了殿门才肯停。领路的宫人从它身旁走过，眼皮也没抬。`,
     closing
   ];
-  if(backstory)paras[1]=`${era}${eraYear}年三月初，你以${courtLabel(protagonist.rank,'',state)}的位份入宫，居${location}，主位${openingName(main.name)}。${main.palace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。\n\n${backstory}`;
+  if(backstory)paras[1]=`${era}${eraYear}年三月初，你以${courtLabel(protagonist.rank,'',state)}的位份入宫，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。\n\n${backstory}`;
   const text=paras.join('\n\n');
   const storyPages=[
     {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},
@@ -16789,7 +16989,7 @@ function buildOpeningWorld(proto,table=null){
       text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。它带你去看三条命途，由你选定一条：十章，每章有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
-      text:`从这一旬起，没有现成的路。你可以先熟悉住处、去给主位${openingName(main.name)}请安、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
+      text:`从这一旬起，没有现成的路。你可以先熟悉住处${ownPalace?'':'、去给主位'+openingName(main.name)+'请安'}、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
       unlock:[]}
   ];
 
@@ -16802,7 +17002,7 @@ function buildOpeningWorld(proto,table=null){
   const topSkill=Object.keys(protagonist.skills||{})[0];
   const options=[
     '往御花园散步，认一认宫中路径',
-    `去给主位${openingName(main.name)}请安`,
+    ownPalace?'往中宫请安':`去给主位${openingName(main.name)}请安`,
     '认一认身边宫人，理清宫务',
     topSkill?`闭门修习才艺·${topSkill}`:'闭门修习才艺·读书习字'
   ];
@@ -16810,7 +17010,7 @@ function buildOpeningWorld(proto,table=null){
   return {
     state, text, tutorial, storyPages,
     news,
-    todo:[`向主位${openingName(main.name)}请安`],
+    todo:ownPalace?[]:[`向主位${openingName(main.name)}请安`],
     options
   };
 }
@@ -16844,7 +17044,7 @@ function buildHeqinOpening(table=null,emperorPersona=''){
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]},table).state;
   const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
-  const hall=WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
+  const hall=residenceParts(s,s.world.residence)?.hall==='正殿'?s.world.mainPalace:WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
   s.location=hall+'正殿';
   Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
   const grantedTitle=HEQIN_EPITHET+courtLabel('妃','',s);
@@ -17862,9 +18062,7 @@ const PLACES={
     {label:'请赐封号',go:'askEpithet',cost:20},
     {label:'求出宫腰牌',go:'askPalacePass',cost:20,show:()=>chamberFavor()>50&&!hasPalacePass()}
   ]},
-  liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[
-    {label:'往各宫拜访',go:'openPlaceSheet',arg:'六宫'}
-  ]},
+  liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[]},
   library:{name:'藏书阁',keys:['藏书阁','书阁'],bg:'assets/scenes/library.jpg',acts:[
     {label:'寻书借阅',go:'openPlaceSheet',arg:'藏书阁'}
   ]},
