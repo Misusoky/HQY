@@ -1064,10 +1064,11 @@ const DestinyScenes=(()=>{
         if(type==='narr')return [{type,text}];
         return ['say','act'].includes(type)&&allowed.has(who)&&!roleMismatch(s,ctx,who,type,text,identities)?[{type,who,text}]:[];
       }).slice(0,3);
-      if(!parts.length)parts.push({type:'narr',text:ongoing?'一时没有回音。':'四下一静，等你开口。'});
+      const accepted=parts.length>0;
+      if(!accepted)parts.push({type:'narr',text:ongoing?'一时没有回音。':'四下一静，等你开口。'});
       for(const key of Object.keys(p))delete p[key];
       Object.assign(p,{scene:{state:'ongoing',where:ctx.where,who:Object.values(v.cast)[0]||'',speakers:[...allowed].filter(id=>parts.some(x=>x.who===id)),parts},statePatch:{},changes:[],options:[],todo:[],narrative:''});
-      return;
+      return accepted;
     }
     const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx),...witnesses(s,ctx)]);
     const sc=p.scene&&typeof p.scene==='object'?p.scene:{};
@@ -1103,6 +1104,8 @@ const DestinyScenes=(()=>{
         return who?[{type:part.type,who,text:part.type==='act'?fromNarrator(part.text):part.text}]:[];
       });
     }else sc.parts=[];
+    // 只采纳实际留在气泡里的模型段落。纠偏和本地补演不产生笔墨回执。
+    const generated=new Set(sc.parts);
     if(wrongRole&&!proofFor(s,ctx,liveLines).length&&active(s,companion)){
       // Repair this opening beat with her own invitation, before the emperor's valid lines.
       sc.parts=sc.parts.filter(part=>part.who!==companion);
@@ -1123,6 +1126,7 @@ const DestinyScenes=(()=>{
     p.scene=sc;
     p.statePatch={};p.changes=[];p.options=[];p.todo=[];
     delete p.mainBeat;delete p.chapterBeat;delete p.dossier;
+    return sc.parts.some(part=>generated.has(part));
   }
   // 用已经显示的段落核对关目。玩家改口后重新核对，以服从玩家最后明确作出的决定。
   const outcomes={

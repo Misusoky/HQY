@@ -16,17 +16,35 @@ const scene=(who,line)=>({hasEvent:true,visitReception:'met',narrative:'',scene:
   state:'ongoing',who,where:'中宫',parts:[{type:'say',who,text:line}]},statePatch:{},changes:[]});
 const end=()=>({hasEvent:false,narrative:'你告辞回了住处。',changes:[],statePatch:{},scene:{state:'resolve',parts:[]}});
 const replies=[];
+const useInk=!!process.env.INK_SCROLL;
+const inkRequests=new Set(),settled=new Set();
 async function routeRequest(route){
   const url=new URL(route.request().url());
-  if(url.origin==='https://model.invalid'){
+  const ink=url.origin===host&&url.pathname==='/api/trial/chat';
+  if(useInk&&url.origin===host&&url.pathname==='/api/trial/status')
+    return route.fulfill({json:{active:true,available:true,enabledInkTypes:['songyan','hui'],ink:1898,remaining:1898324}});
+  if(useInk&&url.origin===host&&url.pathname==='/api/trial/settle'){
+    const {actionId,inkReceipt}=route.request().postDataJSON();
+    if(!inkRequests.has(actionId)||inkReceipt!=='mock-'+actionId||settled.has(actionId))errors.push('回执不匹配');
+    settled.add(actionId);
+    return route.fulfill({json:{ok:true}});
+  }
+  if(ink||url.origin==='https://model.invalid'){
+    const body=route.request().postDataJSON();
+    if(ink!==useInk)errors.push('剧情走错接口');
+    if(ink){
+      if(body.inkType!=='songyan'||!body.actionId||route.request().headers().authorization)errors.push('松烟墨路由错误');
+      inkRequests.add(body.actionId);
+    }
     const item=replies.shift();
     const content=route.request().postDataJSON().messages.at(-1).content;
     const cast=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]).分工;
     const reply=item&&scene(cast[item.role],item.line);
+    if(item?.role==='narr')reply.scene.parts=[{type:'narr',text:item.line}];
     if(item?.extra)reply.scene.parts.push(...item.extra);
     if(item?.lead)reply.scene.parts.unshift({type:'say',who:cast.high,text:item.lead});
     if(!reply)errors.push('意外的模型调用');
-    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{...(ink?{inkReceipt:'mock-'+body.actionId}:{}),choices:[{
       finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply||end())}}]}});
   }
   const file=resolve(root,url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1)));
@@ -77,6 +95,10 @@ async function run(id,alt){
       saveSettings({...loadSettings(),apiKey:'local',baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false});
       for(const who of palaceConsortIds(state)){unlockNpc(who,'初识');state.relationships[who]={type:'好感',value:65}}
       DestinyScenes.noteContacts(state);persistCurrent();
+    });
+    if(useInk)await page.evaluate(()=>{
+      saveSettings({...loadSettings(),apiKey:'',storyApiProfile:'@ink-songyan',otherApiProfile:''});
+      state.turn=45;persistCurrent();
     });
     const send=async text=>{
       await $('#chatInput').fill(text);await tap('#chatDraft .go');
@@ -131,7 +153,7 @@ async function run(id,alt){
       const choices=['改走交接簿','互保两班','撤回干预','具结逐笔呈报','核押查库','独验纸缝','凭证重发','自担错漏',alt?'主动归权':'独掌复核'];
       for(const [i,label] of choices.entries()){
         const k=i+2;
-        await open(k,'high','请看眼前的单据。');
+        await open(k,'narr','案头的单据摊了开来。');
         await tap('.cloud-actions button:text-is("'+label+'")');
         if(k<10)await done(k);
         else {
@@ -139,6 +161,7 @@ async function run(id,alt){
           assert.equal(await page.evaluate(()=>state.mainLine.finished),true);
         }
       }
+      if(useInk)assert.ok(settled.size>=10&&settled.size===inkRequests.size,settled.size+'/'+inkRequests.size);
       console.log('执柄十章与读档通过',alt);
       assert.deepEqual(errors,[]);assert.deepEqual(replies,[]);
       return;

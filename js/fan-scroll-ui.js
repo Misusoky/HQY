@@ -124,7 +124,7 @@ const FanScrollUI=(()=>{
   }
   function lockNotice(info){
     const message=document.getElementById('fanScrollLockedBody');
-    document.getElementById('fanScrollLockedTitle').textContent=info.needsApi?'尚未设置接口':'章节尚未解锁';
+    document.getElementById('fanScrollLockedTitle').textContent=info.needsApi?'剧情对话接口不可用':'章节尚未解锁';
     message.replaceChildren(...(info.reasons||[]).map(r=>{
       const p=document.createElement('p');p.textContent=r;return p;
     }));
@@ -137,7 +137,14 @@ const FanScrollUI=(()=>{
       const v=DestinyScenes.view(state,n);if(!v)return;
       if(!v.completed&&!v.available){lockNotice(v);return;}
       if(v.completed){page=n;mode='scene';render();top();return;}
-      if(!loadSettings().apiKey){lockNotice({needsApi:true,reasons:['绘卷需要调用你在设置中配置的模型。请先填写 API Key。']});return;}
+      if(!routedModelReady('story')){
+        const api=configuredApi(loadSettings(),'story');
+        const reason=api.missing?'剧情对话所选的常用接口已删除，请在设置中重新分配。':
+          api.profileId?.startsWith('@ink')?'本站不能使用所选笔墨，请为剧情对话分配个人接口。':
+          '剧情对话尚未配置密钥。请在设置中填写个人接口的 API Key'+
+          (typeof Trial!=='undefined'&&Trial.scope?'，或到「笔墨」为「剧情对话」选择徽墨或松烟墨。':'。');
+        lockNotice({needsApi:true,reasons:[reason]});return;
+      }
       const ctx=DestinyScenes.opener(state,n,emperorSceneId());
       if(!ctx)return;
       const s=state,d=dialog();

@@ -6,10 +6,10 @@ const files=['content','rules','storage','model','ui','fan-chapter-data','fan-st
 const src=files.map(f=>[f,readFileSync('js/'+f+'.js','utf8')]);
 const tick=()=>new Promise(r=>setImmediate(r));
 function fixture(route='fan',stage=1,ordinary=false) {
- const node={innerHTML:'',style:{},classList:{add(){},remove(){},contains(){return false},toggle(){}},focus(){},replaceChildren(){}};
+ const node={innerHTML:'',style:{},classList:{add(){},remove(){},contains(){return false},toggle(){}},focus(){},remove(){},replaceChildren(...children){this.children=children}};
  const nodes=new Map(), store=new Map(), sent=[], out=[];
  const get=k=>{if(!nodes.has(k))nodes.set(k,{...node});return nodes.get(k)};
- const ctx=vm.createContext({console,window:{addEventListener(){}},document:{querySelector:get,querySelectorAll:()=>[],createElement:()=>({...node}),getElementById:get,addEventListener(){},documentElement:{dataset:{}}},location:{search:''},navigator:{},
+ const ctx=vm.createContext({console,URL,crypto,window:{addEventListener(){}},document:{querySelector:get,querySelectorAll:()=>[],createElement:()=>({...node}),getElementById:get,addEventListener(){},documentElement:{dataset:{}}},location:new URL('https://dev.hongqiangyin-preview.pages.dev/'),navigator:{},
  localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},setTimeout,clearTimeout,AbortController,queueMicrotask,
  sent,out, fetch:async (url,opts)=>{
    assert.equal(url,'https://fixture.invalid/v1/chat/completions');
@@ -520,4 +520,106 @@ test('旧敌退场不继承私证，无核查权可归权或留待再议',()=>{
  assert.equal(r('state.mainLine.finished'),true);
  assert.ok(!r('auditAuthority()'));
  assert.match(r('state.mainLine.cloudEnding'),/归权/);
+});
+
+function routedFixture(route,profile,settings={}){
+ const f=fixture(route,1,true);
+ f.run(readFileSync('js/trial.js','utf8'));
+ f.run(`state.turn=45;
+ const config=${JSON.stringify({apiKey:'',otherApiProfile:'',storyApiProfile:profile,...settings})};
+ loadSettings=()=>config;
+ const posts=[],failures=[];
+ Game.handleCallErr=e=>failures.push(e.message);
+ fetch=async(url,opts)=>{
+   url=String(url);
+   if(url.includes('/api/trial/status'))return {ok:true,json:async()=>({active:true,available:true,enabledInkTypes:['hui','songyan'],remaining:1898324,ink:1898})};
+   const body=JSON.parse(opts.body);
+   posts.push({url,body,auth:opts.headers.Authorization});
+   if(url.endsWith('/settle'))return {ok:true,status:200};
+   const data=out.shift();
+   const result=typeof data==='function'?await data():data;
+   return {ok:!result.error,status:result.error?429:200,headers:{get:()=> 'application/json'},
+     text:async()=>JSON.stringify(result.error?{message:result.error}:{inkReceipt:'receipt-'+body.actionId,
+     choices:[{message:{content:JSON.stringify(result)}}]})};
+ };
+ const settled=()=>posts.filter(p=>p.url.endsWith('/settle'));
+ const chats=()=>posts.filter(p=>!p.url.endsWith('/settle'));
+ `);
+ return f;
+}
+for(const route of ['fan','tong','an'])for(const profile of ['@ink-songyan','@ink-hui','@ink','@current','saved']){
+ test('绘卷目录、开场、旧档续聊按剧情分工 '+route+' '+profile,async()=>{
+   const ink=profile.startsWith('@ink');
+   const f=routedFixture(route,profile,{otherApiProfile:ink?'saved':'@ink-songyan',
+     apiKey:profile==='@current'?'current-test':'',baseUrl:'https://current.invalid/v1',model:'current',
+     apiProfiles:[{id:'saved',baseUrl:'https://saved.invalid/v1',apiKey:'saved-test',model:'saved'}]});
+   const r=f.run;
+   assert.ok(r('openChapter()'));
+   const who=r('chapter.who');
+   await f.reply(f.report(1,who,'我刚才看见有人进来了。'));
+   r('reload();openChapter()');
+   assert.equal(r('chats().length'),1);
+   await f.reply(f.report(1,who,'我又问了一遍，是值房来送信的人。'),'方才是谁？');
+   assert.equal(r('failures.join()'),'');
+   assert.equal(r('chats().length'),2);
+   if(ink){
+     const type=profile==='@ink-songyan'?'songyan':'hui';
+     assert.ok(r(`chats().every(p=>p.url==='https://dev.hongqiangyin-preview.pages.dev/api/trial/chat'&&!p.auth&&p.body.inkType==='${type}')`));
+     assert.equal(r('settled().length'),2);
+     assert.ok(r("chats().every(p=>settled().some(q=>q.body.actionId===p.body.actionId&&q.body.inkReceipt==='receipt-'+p.body.actionId))"));
+   }else{
+     const key=profile==='@current'?'current':'saved';
+     assert.ok(r(`chats().every(p=>p.url==='https://${key}.invalid/v1/chat/completions'&&p.auth==='Bearer ${key}-test'&&!p.body.actionId&&!p.body.inkType)`));
+     assert.equal(r('settled().length'),0);
+   }
+ });
+}
+test('绘卷旧档优先笔墨，失效的配置不得改用另一用途或主密钥',async()=>{
+ const f=routedFixture('fan','');
+ f.run("localStorage.setItem('hqy_dev_ink_on','1');openChapter()");
+ await f.reply(f.report(1,'颜更衣','我还没进去。'));
+ assert.equal(f.run('chats()[0].body.inkType'),'hui');
+ for(const profile of ['deleted','@current']){
+   const h=routedFixture('an',profile,{apiKey:profile==='deleted'?'not-for-use':'',otherApiProfile:'@ink-songyan'});
+   h.run("localStorage.setItem('hqy_dev_ink_on','1');openChapter()");
+   assert.equal(h.run('posts.length'),0);
+   assert.equal(h.run('sceneCtx'),null);
+   assert.match(h.run("document.getElementById('fanScrollLockedTitle').textContent"),/剧情对话接口不可用/);
+   assert.match(h.run("document.getElementById('fanScrollLockedBody').children[0].textContent"),profile==='deleted'?/已删除/:/密钥/);
+ }
+});
+test('绘卷笔墨仅采纳在场者有效回包，余额错误、空白、局部替演、切档不结算',async()=>{
+ for(const route of ['fan','tong','an']){
+   const f=routedFixture(route,'@ink-songyan'),r=f.run;
+   r('openChapter()');
+   await f.reply({error:'笔墨余额不足。'});
+   assert.match(r('failures[0]'),/余额不足/);
+   await f.reply({narrative:'',scene:{parts:[]}},'谁在门口？');
+   await f.reply(f.report(1,'不在场的人','我亲自来过。'),'我再问了一声。');
+   let release;
+   f.out.push(()=>new Promise(resolve=>{release=resolve}));
+   r("Game.sceneRound('你还在吗？')");
+   await tick();
+   r('reload()');
+   release(f.report(1,'颜更衣','是我。'));
+   await tick();
+   assert.equal(r('settled().length'),0);
+ }
+});
+
+test('绘卷请求被取消后不结算，改走已分配的个人接口不带笔墨回执',async()=>{
+ const f=routedFixture('fan','@ink-songyan',{apiKey:'private-test',baseUrl:'https://private.invalid/v1'});
+ const r=f.run;
+ r('openChapter()');
+ let release;
+ f.out.push(()=>new Promise(resolve=>{release=resolve}));
+ r('sendOpening()');await tick();
+ r("cancelInFlight();config.storyApiProfile='@current'");
+ release(f.report(1,'颜更衣','迟到的回复。'));await tick();
+ assert.equal(r('settled().length'),0);
+ r("phase='EVENT_CHOICE'");
+ await f.reply(f.report(1,'颜更衣','请看手上的签。'),'你拿的什么？');
+ assert.equal(r('chats()[1].url'),'https://private.invalid/v1/chat/completions');
+ assert.equal(r('chats()[1].body.actionId'),undefined);
+ assert.equal(r('settled().length'),0);
 });

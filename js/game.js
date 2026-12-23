@@ -5381,11 +5381,12 @@ const Game={
     try{
       const counsel=!d.cloud&&!opening&&this.sceneCounsel(ctx);
       const msg=DestinyScenes.prompt(owner,d,false,opening,ctx.lines)+courtCounselBrief(counsel);
-      const raw=await callModel(msg,{modelLane:'story',noRetry:true,messages:[
+      const inkAction=storyInk('story');
+      const raw=await callModel(msg,{modelLane:'story',inkAction,storyAction:'talk',noRetry:true,messages:[
         {role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:msg}]});
       if(!valid()||lastRequest!==req||phase!=='RESOLVING')return;
-      const p=parsePayload(raw);
-      DestinyScenes.limitPayload(p,d,owner,ctx.lines,!opening);
+      const p=parsePayload(raw,inkAction?'talk':'');
+      const accepted=DestinyScenes.limitPayload(p,d,owner,ctx.lines,!opening);
       const {parts,speakers}=p.scene;
       this.noteCast(speakers);
       const first=ctx.lines.length;
@@ -5393,7 +5394,9 @@ const Game={
       this.showCounsel(counsel,first,p.scene);
       const spoken=ctx.lines.slice(first).findLast(l=>l.who==='npc'&&l.segments?.some(seg=>seg.text));
       if(spoken)ctx.who=spoken.name;
-      DestinyScenes.record(owner,d,ctx.lines);
+      const recorded=DestinyScenes.record(owner,d,ctx.lines);
+      if(inkAction&&accepted&&recorded&&ctx.lines.length>first&&valid()&&lastRequest===req)
+        void settleTrialInk(inkAction,raw);
       d.c.stalls=opening||d.c.proof.length>before?0:(d.c.stalls||0)+1;
       lastRequest=null;
       phase='EVENT_CHOICE';
@@ -5407,6 +5410,10 @@ const Game={
       if(lastRequest!==req)return;
       phase='EVENT_CHOICE';
       this.renderSceneOpts([]);
+      if(e.noKey||e.empty){
+        UI.errCard(e.noKey?e.message:'剧情对话没有返回内容，请重试。',e.detail||'');
+        return;
+      }
       this.handleCallErr(e);
     }
   },

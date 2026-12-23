@@ -151,7 +151,7 @@ const PanelGuides=(()=>{
   function chapterHelp(root){
     const row=root.querySelector('[data-chapter][aria-current="step"]');
     if(!row)return tip(['[data-chapter]','#fanScrollDestiny'],'想重温以前的故事？','点标着「回看」的章节就能读到当时的对白。旧档若只留下过章进度，会写着「无对白」。');
-    if(!row.textContent.includes('查看条件'))return tip(row,'条件够了，接下来做什么？','先读下方的「本章要事」，点「可游玩」或「继续」进对话。需要先在「设置」里配好模型，中途离开也能回来接着聊。');
+    if(!row.textContent.includes('查看条件'))return tip(row,'条件够了，接下来做什么？','先读下方的「本章要事」，点「可游玩」或「继续」进对话。开场和续聊都用设置里的「剧情对话」。内测可选笔墨或个人接口，使用笔墨不用填 API Key。');
     const n=Number(row.dataset.chapter);
     if(n>2)return tip(row,'下一章还差什么？','点「查看条件」看还差哪几件事，回「命途总览」对照这一阶的进度。等条件满足，再回来点「可游玩」开章。');
     const who=n===1?'位份不高于'+grade('贵人'):'位份不低于'+grade('嫔');
