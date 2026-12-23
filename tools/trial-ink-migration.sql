@@ -28,3 +28,20 @@ END;
 CREATE TRIGGER IF NOT EXISTS trial_ink_pool_remove AFTER DELETE ON trial_ink_receipts BEGIN
   UPDATE trial_ink_pool SET adjustment=adjustment-OLD.hold+OLD.quote*OLD.settled WHERE id=1;
 END;
+
+-- Reconcile the shared trial pool against independently observed provider invoices.
+-- One non-overlapping Beijing day per provider; raw receipts and player charges are unchanged.
+CREATE TABLE IF NOT EXISTS trial_pool_invoice_reconciliation (
+  provider TEXT NOT NULL,
+  day_start_ms INTEGER NOT NULL CHECK ((day_start_ms + 28800000) % 86400000 = 0),
+  observed_ms INTEGER NOT NULL CHECK (observed_ms >= day_start_ms + 86400000),
+  held_micros INTEGER NOT NULL CHECK (held_micros >= 0),
+  billed_upper_micros INTEGER NOT NULL CHECK (billed_upper_micros >= 0),
+  credit_micros INTEGER NOT NULL CHECK (credit_micros = MAX(held_micros - billed_upper_micros, 0)),
+  evidence TEXT NOT NULL,
+  PRIMARY KEY(provider, day_start_ms)
+);
+-- Insert only after the provider invoice is verified; compute held_micros from finalized
+-- free-trial attempts for the same day and provider, excluding paid calls.
+-- A provider-wide bill (including other sites) can be used as a conservative upper
+-- bound; do not zero ambiguous attempts or overwrite this row on a retry.

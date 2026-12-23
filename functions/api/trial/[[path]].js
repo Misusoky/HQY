@@ -177,7 +177,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1||!!linkedFormalPass);
     const paid=useLedger?await paidInkConfig(db):null;
     const redemptionOpen=!linkedFormalPass&&useLedger&&rollout.enabled===1&&!paused&&paid?.enabled===1&&paid.provider_cap>0;
-    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''})`:poolTotal;
+    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''}-COALESCE((SELECT SUM(credit_micros) FROM trial_pool_invoice_reconciliation),0))`:poolTotal;
     const selectBalance=balanceSql(poolTotalSql,paid);
     const paidOnly=paid&&id?!!(await db.prepare('SELECT pass_id FROM trial_paid_ink_only_passes WHERE pass_id=?').bind(id).first()):false;
 
@@ -208,7 +208,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
         ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-total100','x-hqy-trial-admission':'open-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-invoice-credit','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
