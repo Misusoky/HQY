@@ -158,11 +158,14 @@ function queueActionAutosave(){
   Promise.resolve().then(()=>{
     if(queuedActionState!==owner)return;
     queuedActionState=null;
-    if(state===owner&&typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
+    if(state!==owner)return;
+    // 毒汤已经结案。即使在收场对白上刷新，也不能用旧自动档抹去这次败局。
+    if(owner.butterflyEnd?.id==='poison')saveActionProgress(true);
+    else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
-function saveActionProgress(atStart=false){
-  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT')))return false;
+function saveActionProgress(atStart=false,confirmedAid=false){
+  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT'&&!(confirmedAid&&phase==='EVENT_CHOICE'))))return false;
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
   const checkpoint=!atStart&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
   try{
@@ -183,6 +186,16 @@ function saveActionProgress(atStart=false){
 function palaceNoticeStorageKey(s){
   const legacy=JSON.stringify([s?.openingRoute?.id||'normal',s?.protagonist?.name||'',s?.world?.dynasty||'']);
   return 'hqy_palace_notices_v2:'+(s?.noticeRunId||legacy);
+}
+function butterflyGreetingEligible(s){
+  if(!s?.protagonist||s.butterflyGreetingHandled||s.butterflyKnown||s.tutorialOpening||s.butterflyEnd||s.heqinFinale)return false;
+  try{return localStorage.getItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s))!=='1'}
+  catch(e){return true}
+}
+function rememberButterflyGreeting(s){
+  s.butterflyGreetingHandled=true;
+  // 与存档空间分开，回滚或重读旧备份也不会再次播放。不落盘其他游戏变动。
+  try{localStorage.setItem('hqy_butterfly_greet:'+palaceNoticeStorageKey(s),'1')}catch(e){}
 }
 function palaceNoticeReceipts(s){
   if(!s)return [];
@@ -347,7 +360,186 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   }
   return Object.keys(npcs).length;
 }
+// 续写只存已核收的句子。请求、原始回包和笔墨凭单都不进档，读档也不重算人物交情。
+function normalizeNpcJournals(s,book){
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  const turn=s.turn||0;
+  if(book.counsels!=null){
+    // 未读回音按序号指回原话。清理坏项时也要同步索引，绝不把别人的答复挪给她。
+    const index=new Map(),safe=[];
+    for(const [i,r] of (Array.isArray(book.counsels)?book.counsels:[]).entries()){
+      if(!valid(r?.turn)||r.turn>turn||typeof r.who!=='string'||!Object.hasOwn(s.npcs,r.who)||
+         ![0,1,2].includes(r.level)||typeof r.input!=='string'||r.input.length>180||!r.input||
+         typeof r.report!=='string'||!r.report||r.report.length>480||typeof r.kind!=='string'||r.kind.length>10)continue;
+      if(!r.applied&&(!Number.isFinite(r.favor)||!Number.isFinite(r.fear)||!COURT_COUNSEL_KINDS.includes(r.kind)))continue;
+      if(r.rival&&!Object.hasOwn(s.npcs,r.rival))delete r.rival;
+      if(r.edge!=null&&![1,2].includes(r.edge))delete r.edge;
+      if(r.tie!=null&&(!Number.isFinite(r.tie)||Math.abs(r.tie)>8))delete r.tie;
+      if(r.answer!=null&&(typeof r.answer!=='string'||r.answer.length>50))delete r.answer;
+      if(r.later!=null&&(typeof r.later!=='string'||r.later.length>36||r.failed||r.applied||r.superseded))delete r.later;
+      index.set(i,safe.length);
+      safe.push(r);
+    }
+    book.counsels=safe;
+    book.news=book.news.filter(row=>{
+      if(!row.kind?.startsWith('递话/'))return true;
+      const target=index.get(row.counsel);
+      if(target==null||safe[target].who!==row.who)return false;
+      row.counsel=target;
+      return true;
+    });
+  }
+  const pages=[],seen=new Set();
+  for(const page of Array.isArray(book.journals)?book.journals:[]){
+    if(!valid(page?.turn)||page.turn>=turn||seen.has(page.turn)||!Array.isArray(page.rows))continue;
+    seen.add(page.turn);
+    const used=new Set(),rows=[];
+    const person=id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&!used.has(id);
+    const sentence=t=>typeof t==='string'&&t.length<=120;
+    for(const r of page.rows){
+      if(!person(r?.who)||!sentence(r.why)||!sentence(r.text)||!r.text||
+        r.partner&&(!person(r.partner)||r.who===r.partner||!sentence(r.motive)))continue;
+      const clean={who:r.who,why:r.why,text:r.text};
+      if(r.partner){clean.partner=r.partner;clean.motive=r.motive}
+      if(Array.isArray(r.guests)){
+        const ids=r.guests.filter(id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&id!==r.who&&id!==r.partner);
+        if(ids.length)clean.guests=[...new Set(ids)].slice(0,3);
+      }
+      if(['交好','结怨'].includes(r.tie)){
+        if(!clean.partner&&r.tieWith&&clean.guests?.includes(r.tieWith)){
+          clean.tieWith=r.tieWith;clean.tie=r.tie;
+        }else if(!r.tieWith&&(clean.partner||clean.guests?.length===1))clean.tie=r.tie;
+      }
+      rows.push(clean);
+      used.add(r.who);
+      if(r.partner)used.add(r.partner);
+    }
+    const date=typeof page.date==='string'?page.date.slice(0,28):'';
+    const saved={turn:page.turn,date,rows,size:valid(page.size)?Math.max(page.size,used.size):used.size};
+    if(page.names&&typeof page.names==='object'){
+      const ids=new Set(rows.flatMap(r=>[r.who,r.partner,...(r.guests||[])].filter(Boolean)));
+      const names=Object.entries(page.names).filter(([id,t])=>ids.has(id)&&typeof t==='string'&&t.length>1&&t.length<=32);
+      if(names.length)saved.names=Object.fromEntries(names);
+    }
+    pages.push(saved);
+  }
+  if(book.journals!=null)book.journals=pages.sort((a,b)=>a.turn-b.turn);
+  if(book.journalTurn!==turn)delete book.journalTurn;
+  const pending=book.journalPending;
+  if(pending&&book.journalTurn===turn&&pending.turn===turn-1&&valid(pending.size)&&!seen.has(pending.turn))
+    book.journalPending={turn:pending.turn,size:pending.size};
+  else delete book.journalPending;
+  const q=book.journalStat;
+  if(!q||!valid(q.turn)||q.turn>=turn||!valid(q.count)||!valid(q.size)||q.count>q.size)delete book.journalStat;
+  else{
+    const stat={turn:q.turn,count:q.count,size:q.size};
+    if(valid(q.answers)&&q.answers>0&&q.answers<=q.size)stat.answers=q.answers;
+    for(const k of ['input','output','cached','ink','seconds'])if(Number.isFinite(q[k])&&q[k]>=0)stat[k]=q[k];
+    if(typeof q.missed==='string')stat.missed=q.missed.slice(0,24);
+    if(q.reasons&&typeof q.reasons==='object')stat.reasons=Object.fromEntries(Object.entries(q.reasons)
+      .filter(([k,v])=>k.length<18&&valid(v)&&v>0&&v<=stat.size-stat.count).slice(0,8));
+    book.journalStat=stat;
+  }
+}
+// 旧案保留原来的流程。读档只整理结构，不重新谋划、补证、发公报或执行待定的行动。
+function normalizeCourtBook(s,book){
+  if(book.currents!=null){
+    const cases=Array.isArray(book.currents)?book.currents:[];
+    book.currents=cases.filter(c=>{
+      if(!c?.id||!Array.isArray(c.trail)||!c.trail.length||!c.trail.every(r=>r&&typeof r.fact==='string'))return false;
+      if(!c.moves||typeof c.moves!=='object')c.moves={};
+      for(const r of c.trail){
+        if(!Array.isArray(r.about))r.about=[];
+        if(r.tip&&(!r.tip.line||!Array.isArray(r.tip.about)))delete r.tip;
+      }
+      if(c.kind!=='free')return true;
+      if(!c.actor||!c.victim||!c.item||!c.stake)return false;
+      if(!Array.isArray(c.edge)||c.edge.length!==2||!c.edge.every(Number.isFinite))c.edge=[0,0];
+      if(!Number.isInteger(c.limit))c.limit=c.started+5;
+      const traces=Array.isArray(c.traces)?c.traces:[];
+      c.traces=traces.filter(t=>{
+        const r=c.trail[t?.index];
+        return r?.by&&r.by===t.by&&r.against===t.target&&r.title===t.move&&r.act===t.act&&
+          ['要挟','设局','逼险'].includes(t.move)&&typeof t.sign==='string';
+      });
+      // 缺了原来那一步的存档仍能翻旧卷，但不能拿残缺凭据定罪或再触发身故。
+      if(c.closed==null&&(c.claim&&!c.traces.some(t=>t.index===c.claim.index&&t.by===c.claim.against&&t.target===c.claim.by)||
+          (c.hazard||c.inquest)&&!c.traces.some(t=>t.index===c.hazard?.index&&t.move==='逼险'&&t.by===c.hazard.by&&t.target===c.hazard.victim))){
+        c.closed=s.turn;c.next=null;c.due=null;
+      }
+      if(c.reply&&(c.closed!=null||c.reply.turn!==c.due||c.reply.revision!==c.trail.length))delete c.reply;
+      return true;
+    });
+  }
+  // 早期稿把「经手」误写成共同委托。只订正排队待看的原句，不改已读记录或重掷结果。
+  for(const entry of book.news||[]){
+    if(!entry.current||entry.beat!==0||!entry.text?.includes('两宫请'))continue;
+    const c=book.currents?.find(c=>c.id===entry.current&&c.kind==='free');
+    const r=c?.trail[0];
+    if(!r?.by||r.report||r.heard!=null||!c.witness||!r.impact||r.notice!==entry.text)continue;
+    const a=npcLifeName(r.by,s),b=npcLifeName(r.against,s),w=npcLifeName(c.witness,s);
+    const start=a+'与'+b+'争的是「'+c.stake+'」。两宫请'+w+'经手'+c.item+'。';
+    if(!entry.text.startsWith(start))continue;
+    const lead=courtPublicOpening(c,r.title,a,b,w);
+    let end=entry.text.slice(start.length);
+    if(r.title==='结盟'&&typeof r.success==='boolean'){
+      const impact=courtBondResult(a,b,w,r.title,r.success);
+      if(r.fact.endsWith(r.impact))r.fact=r.fact.slice(0,-r.impact.length)+impact;
+      r.impact=end=impact;
+    }
+    updateCourtBulletin(s,entry,r,lead+end,'据实简述',lead.length);
+  }
+  const d=book.deliberation;
+  if(d&&(d.turn!==s.turn||book.resolved===s.turn||!Array.isArray(d.cast)||!Array.isArray(d.pairs)||
+    !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;
+}
+function normalizeLayoutBook(s){
+  const seen=new Set();
+  const textRows=rows=>Array.isArray(rows)?rows.filter(t=>typeof t==='string'&&t.trim()):[];
+  for(const result of layoutResultRows(s)){
+    result.evidence=textRows(result.evidence);
+    seen.add(result.id);
+  }
+  let active=false;
+  // 合并过的旧备份中可能同时有同一案的待办副本和回执，优先保留回执。
+  const closedIds=new Set(s.schemes.filter(sc=>sc?.response&&sc.receipt?.id===sc.id).map(sc=>sc.id));
+  s.schemes=s.schemes.filter(sc=>{
+    if(!sc||typeof sc!=='object')return false;
+    if(!ordinaryScheme(sc)||!sc.response)return true;
+    const r=sc.response;
+    if(!Object.hasOwn(RESPONSE_CASES,r.kind)||!sc.id||seen.has(sc.id))return false;
+    if(closedIds.has(sc.id)&&sc.receipt?.id!==sc.id)return false;
+    seen.add(sc.id);
+    sc.severity=layoutLevel(sc.severity);
+    if(!Number.isInteger(sc.firedTurn))sc.firedTurn=s.turn;
+    r.evidence=leverageEvidenceRows(r);
+    r.aid=Array.isArray(r.aid)?responseAidRows(sc,s):[];
+    r.checked=Array.isArray(r.checked)?[...new Set(r.checked.filter(i=>[0,1,2].includes(i)))]:[];
+    if(sc.receipt){
+      sc.done=true;sc.stage='已了';
+      sc.receipt.evidence=textRows(sc.receipt.evidence);
+      sc.receipt.aid=textRows(sc.receipt.aid);
+    }
+    else if(!sc.done){
+      if(active)return false;
+      // 旧档待办按原案由补目的，沿用当时锁定的人。已结回执永不按新表重算。
+      if(!Object.hasOwn(RESPONSE_PURPOSES,r.purpose))r.purpose=RESPONSE_CASES[r.kind].purpose;
+      sc.stage='发难';
+      active=true;
+    }
+    return true;
+  });
+  const reveal=s.layoutReveal;
+  if(reveal){
+    const receipt=layoutReceipt(s,reveal.id);
+    if(!receipt||receipt.turn!==s.turn||reveal.turn!==s.turn)delete s.layoutReveal;
+    else reveal.advance=s.schemes.some(sc=>sc.receipt===receipt);
+  }
+}
+
 function normalizeState(s){
+  if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
+  normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
   normalizeProtagonistRank(s);
@@ -368,8 +560,10 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
-      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.who==='司衣坊'&&row.kind?.startsWith('制衣/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/')||row.who==='本宫'&&row.kind?.startsWith('暗流/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
+      normalizeCourtBook(s,book);
+      normalizeNpcJournals(s,book);
     }
   }
   ensureNpcMeets(s); // 会面账：旧档按既有好感折回次数，新档从零计
@@ -392,6 +586,8 @@ function normalizeState(s){
   }
   s.time=s.time||{era:'元朔',year:1,month:3,xun:'上旬'};
   if(!s.plotLedgerV1){migratePlotLedger(s);s.plotLedgerV1=true} // 一次性迁移须先于 pending 归一：此时剧情类条目还是字符串，模式才匹配得上；归一后再迁永远命中不了
+  if(!Array.isArray(s.schemes))s.schemes=[];
+  normalizeLayoutBook(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
@@ -517,7 +713,7 @@ function normalizeState(s){
   }
   if(s.mainLine&&typeof s.mainLine==='object'&&MAIN_LINES[s.mainLine.id]){ // 命途：字段补齐，坏档不至于卡死
     const m=s.mainLine;
-    m.stage=Math.max(1,Math.min(5,Number(m.stage)||1));
+    m.stage=Math.max(1,Math.min(MAIN_LINES[m.id]?.stages.length||5,Number(m.stage)||1));
     m.beats=(m.beats&&typeof m.beats==='object')?m.beats:{};
     ['rankBase','maxRank','startAt','fails','debt'].forEach(k=>{m[k]=Number(m[k])||0});
     ['fireOpen','switched','finished'].forEach(k=>{m[k]=!!m[k]});
@@ -534,7 +730,6 @@ function normalizeState(s){
     s.plotMeta.seenMain=vis.filter(p=>p.stage==='进行中').map(p=>p.id);
     s.plotMeta.ackedMain=vis.filter(p=>p.stage!=='进行中').map(p=>p.id);
   }
-  if(!Array.isArray(s.schemes))s.schemes=[]; // 暗流账：旧档从空账开始，头几旬由前端按关系与位份起念
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
   delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果
@@ -555,6 +750,9 @@ function normalizeState(s){
   backfillAvatars(s);
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
+
+  checkCourtStanding(s);
+  residenceNormalize(s);
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖
@@ -621,6 +819,8 @@ function isOrnament(it){
 function dressingAllowed(it){
   if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
     it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
+  const gift=rankGiftOf(it);
+  if(gift)return typeof Dressing!=='undefined'&&Dressing.heads.hair[gift.hair]===gift.style;
   return isOrnament(it)&&!isRemovedFabric(it)&&
     !/剧情道具|任务道具|任务物品|查案|物证|证物|线索|密信|信物|当票|禁物|剧毒/.test([it.kind,it.category,it.name,it.note,it.src,it.traits].join(' '));
 }
@@ -640,6 +840,7 @@ function itemKindOf(it){return itemBagOf(it)}
 // 「礼物」是行囊展示分类，不改存档里的剧情归类、赠送资格或用途。
 function itemDisplayCategory(it){
   const base=itemBagOf(it);
+  if(rankGiftOf(it))return 'gift';
   // 御赐首饰同样列在「饰物」，只开放自用，转赠仍由 giftAllowed 判定。
   if(base==='story'&&dressingOrnaments().length&&Dressing.match(it)&&dressingAllowed(it))return 'gift';
   const kind=String(it?.kind||it?.category||'').trim();
@@ -653,6 +854,7 @@ function itemDisplayCategory(it){
 }
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
+  if(rankGiftOf(it)){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=isOrnament(it)&&!CRAFT_MATERIALS[it.name];
   if(ornament&&!it.description&&typeof Dressing!=='undefined'){
@@ -699,7 +901,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   it.bag=itemBagOf(it);
   return it;
 }
-let acquiredThisTurn=[]; // 新得之物：入库即提示获得的物品名，不攒到下一旬
+let acquiredThisTurn=[]; // 新得之物：入库即显示名称，不攒到下一旬
 let _acqTimer=null;
 function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
   if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}
@@ -748,11 +950,13 @@ function isStudioInventoryEcho(it,s,fromModel=false){
   // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
   return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
 }
-function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
     if(!raw||!raw.name||(typeof Wardrobe==='undefined'&&isRemovedFabric(raw))||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
+    // 晋位赏赐只从本地册命发出，防止剧情回声重发、扣走或冒用专属首饰。
+    if(fromModel&&(raw.rankGift||Object.values(RANK_GIFTS).some(g=>g.name===raw.name||raw.note==='晋位 · '+g.grade)))continue;
     if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
@@ -763,7 +967,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&o.plotId===it.plotId&&(!isOrnament(it)||o.src===it.src)&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
+    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&rankGiftOf(o)===rankGiftOf(it)&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
     if(key<0&&it.count<0){
       key=state.inventory.findIndex(o=>o.name===it.name&&o.plotId===it.plotId);
       if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具
@@ -773,6 +977,8 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }
     if(key>=0){
       const ex=state.inventory[key];
+      if(rankGiftOf(ex))continue;
+      if(fromModel&&ex.src==='御赐'&&ex.bag==='fabric'&&String(ex.note).startsWith('晋位 · '))continue;
       ex.count=(Number(ex.count)||0)+it.count;
       if(it.count>0&&it.note)ex.note=it.note;
       if(typeof raw.usable==='boolean')ex.usable=raw.usable;
@@ -781,7 +987,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }else if(it.count>0){
       state.inventory.push(it);
     }
-    if(it.count>0)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
+    if(it.count>0&&!announced)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);

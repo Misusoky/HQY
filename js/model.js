@@ -3,7 +3,7 @@
 const MAX_OUTPUT_TOKENS=4096;   // 单次输出上限：正文 + JSON 结算；取主流模型的通用上限，留足余量避免 JSON 被截断
 const MODEL_RETRY_LIMIT=1;     // 同一轮的空白、截断、格式和剧情纠正共用一次重新生成
 const modelControllers=new Set(); // 含后台草稿。读档或脱困时也要停止网络请求。
-let gatewayModes=null;         // 只记本页当前接口明确拒绝的可选参数，不存密钥
+const gatewayModes=new Map(); // 本页按接口和模型分别记兼容性，不存密钥
 const REQUEST_TIMEOUT=120000;   // 单次请求超时（毫秒），超时立即报错而不是一直转圈
 const HISTORY_FULL_TURNS=3;     // 送入上下文的完整近旬数，更早的只送一句摘要
 const HISTORY_NOTES=8;          // 更早的承接看大事记、在办任务和人物记忆，不逐旬重发
@@ -58,9 +58,10 @@ function promptNpcHidden(s,id,n){
   }
   return h;
 }
-function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
+function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
+  const retain=rows=>recall?rows.filter(recall.keep):rows;
   const out={};
   for(const k of ['time','location','lastNode','energy','world','protagonist','system','mainLine','palaceOffice']){
     if(s[k]!==undefined)out[k]=s[k];
@@ -73,6 +74,9 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.world={...s.world};
     if(Array.isArray(s.heirs))delete out.world.heirs;
     if(Array.isArray(s.factions))delete out.world.factionLeaders;
+  }
+  if(s.feastOffice&&typeof state!=='undefined'&&s===state)out.掌宴=feastBrief();
+  if(s.mainLine?.fanScroll||s.mainLine?.destinyBook){out.mainLine={...s.mainLine};delete out.mainLine.fanScroll;delete out.mainLine.destinyBook;
   }
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
@@ -98,11 +102,11 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
       delete out.topGrant;
       if(s.rankProg)out.rankProg={...s.rankProg,lastRank:out.protagonist.rank};
     }
-    delete out.protagonist.familyBackstory;
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
     delete out.protagonist.wardrobeFabrics;
     delete out.protagonist.wardrobe;
+    delete out.protagonist.familyBackstory; // 统一随叙事请求附送，不重复塞入存档摘要。
   }
   const text=String(focusMsg||'');
   if(Array.isArray(s.inventory)){
@@ -146,17 +150,18 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   }
   // 剧情台账：进行中的全留，已结的只留最近 5 条（内部旬号不送：模型只会照抄出错的数字）
   if(Array.isArray(s.plots)){
-    const eligible=s.plots.filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
-    const done=eligible.filter(p=>p.stage!=='进行中').slice(-5);
+    const privateCases=new Set((s.schemes||[]).filter(ordinaryScheme).map(sc=>sc.id).filter(Boolean));
+    const eligible=s.plots.filter(p=>!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
+    const done=retain(eligible.filter(p=>p.stage!=='进行中')).slice(-5);
     out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const c=Object.assign({},p,{note:String(p.note||'').slice(0,100),next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24)});
       delete c.earliest;delete c.latest;delete c.touch;delete c.staleMiss;delete c.echo;delete c.echoMiss;delete c.echoTotal;
       return c;
     });
   }
-  // 暗流账：只送在途图谋，够模型写出征兆与发难
+  // 普通发难整案留在本地。命途与宫权专案保留原场景所需的信息。
   if(Array.isArray(s.schemes)){
-    out.schemes=s.schemes.filter(sc=>sc&&sc.stage!=='已了'&&!exits.has(sc.who)).slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
+    out.schemes=s.schemes.filter(sc=>sc&&!ordinaryScheme(sc)&&sc.stage!=='已了'&&!exits.has(sc.who)).slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
       stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80),
       insider:sc.insider?String(((s.npcs||{})[sc.insider]||{}).name||sc.insider):undefined}));
   }
@@ -178,8 +183,8 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     out.bedchamber={last:b.last||null,log:Array.isArray(b.log)?b.log.slice(-6).map(x=>({turn:x.turn,time:x.time,kind:x.kind,who:x.who,rank:x.rank||'',note:String(x.note||'').slice(0,40),favor:x.favor||0,intent:x.intent||'',paid:!!x.paid})):[]};
   }
   out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
-    confirmed:!!s.pregnancy.confirmed,envy:(Array.isArray(s.pregnancy.envy)?s.pregnancy.envy.slice(0,4):[])}:null;
-  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,health:h.health,
+    confirmed:!!s.pregnancy.confirmed}:null;
+  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,raisedBy:h.raisedBy||undefined,health:h.health,
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
@@ -190,7 +195,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
     return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
       wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
   }).filter(Boolean);
-  if(Array.isArray(s.chronicle))out.chronicle=s.chronicle.slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
+  if(Array.isArray(s.chronicle))out.chronicle=retain(s.chronicle).slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s,exits);
@@ -216,22 +221,25 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         const pr=n.profile||{};
         npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction||undefined,age:n.age,known:n.known!==false,
           traits:usePersona?[]:normalizePersona(pr.traits),
-          recent:pr.recent?.length?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
+          recent:pr.recent?.length&&(!recall||recall.keep(pr.recent.at(-1)))?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
           goal:goalOf(id,n)||undefined};
         continue;
       }
       const c=Object.assign({},n,publicLife);
-      if(Array.isArray(n.memories))c.memories=n.memories.slice(-4);
+      if(s.courtTable)c.rank=courtLabel(n.rank,id,s);
+
+      if(Array.isArray(n.memories))c.memories=retain(n.memories).slice(-4);
       if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
-      c.visibleActivity=sceneReplyArchive(s,id);
+      c.visibleActivity=sceneReplyArchive(s,id,recall);
       if(a?.rev)c.arc=a.observed||'';
+      if(recall&&!recall.keep(c.arc))delete c.arc;
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
-        if(Array.isArray(pr.biography))pr.biography=pr.biography.slice(-5);
-        if(Array.isArray(pr.recent))pr.recent=pr.recent.slice(-2);
+        if(Array.isArray(pr.biography))pr.biography=retain(pr.biography).slice(-5);
+        if(Array.isArray(pr.recent))pr.recent=retain(pr.recent).slice(-2);
         if(pr.impressions&&typeof pr.impressions==='object'){
           const im={};
           for(const who in pr.impressions){
@@ -249,7 +257,6 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
         if(a?.rev)delete h.当前目标;
         c.hidden=h;
       }
-      if(s.courtTable&&n.rank)c.rank=courtLabel(n.rank,id,s);
       npcs[id]=c;
     }
     out.npcs=npcs;
@@ -258,7 +265,7 @@ function compactState(s,focusMsg){ // 只压缩送入模型的那一份，localS
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
     out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant&&!npcStoryExit(s,id,n)?servantSummary(id,n,s):null}).filter(Boolean);
   }
-  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=s.recentConfirmedFacts.slice(-12);
+  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(s.recentConfirmedFacts).slice(-12);
   return out;
 }
 /* 提示词按回合类型裁剪：本旬不可能出戏的回合，不带场景契约、帝线、派系、暗流、手作那些用不上的规则。
@@ -269,6 +276,10 @@ const TURN_MODULES=['TURN_CORE','TURN_STYLE','TURN_CAST','PLOTS_MODULE','SKILL_M
 const PROMPT_MODULES={
   full:['NPC_MODULE','SECRETS_MODULE','SERVANT_MODULE','ENERGY_MODULE','PLOTS_MODULE','MAIN_LINE_MODULE','SCHEME_MODULE','FACTION_MODULE','FESTIVAL_MODULE','EMPEROR_MODULE','EMPEROR_PERSONA_MODULE','CHAMBER_MODULE','SCENE_MODULE','SKILL_MODULE','CRAFT_MODULE','COOKING_MODULE','STUDIO_MODULE','GIFT_MODULE','PERFORM_MODULE','PERSONA_MODULE','PERSONA_ACT_MODULE','LENGTH_MODULE','PRESENCE_MODULE','PLAY_UI_MODULE','TERSE_MODULE'],
   routine:[...TURN_MODULES,'PERSONA_MODULE','PLAY_UI_MODULE'],
+  courtAction:['COURT_ACTION_MODULE','TURN_STYLE'],
+  // 明确的登门、赴宴和待办已有各自的指令，勿让无关的发难、命途与开场争夺同一份回包。
+  appointment:['TURN_CORE','TURN_STYLE','TURN_CAST','PLOTS_MODULE','TURN_COURT','SCENE_MODULE'],
+  banquet:['TURN_CORE','TURN_STYLE','TURN_CAST','TURN_COURT','FESTIVAL_MODULE','SCENE_MODULE'],
   event:[...TURN_MODULES,'PERSONA_MODULE','PLAY_UI_MODULE','TURN_COURT','TURN_EVENT','SCHEME_MODULE','FESTIVAL_MODULE','SCENE_MODULE'],
   settle:[...TURN_MODULES,'TURN_COURT','SCENE_SETTLE_RULES','SCENE_PARTS_RULES']
 };
@@ -276,7 +287,7 @@ const ROUTINE_LOCK='\n\n【本轮无戏】前端已裁定本旬没有剧情：�
 let _staticCache={}; // 每套静态提示词各拼一次：同类回合逐字节一致，前缀缓存才命中
 let _modMap=null;
 function promptModules(){
-  if(!_modMap)_modMap={TURN_CORE,TURN_STYLE,TURN_CAST,TURN_COURT,TURN_EVENT,SCENE_PARTS_RULES,NPC_MODULE,SECRETS_MODULE,SERVANT_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE,TERSE_MODULE};
+  if(!_modMap)_modMap={TURN_CORE,TURN_STYLE,COURT_ACTION_MODULE,TURN_CAST,TURN_COURT,TURN_EVENT,SCENE_PARTS_RULES,NPC_MODULE,SECRETS_MODULE,SERVANT_MODULE,ENERGY_MODULE,PLOTS_MODULE,MAIN_LINE_MODULE,SCHEME_MODULE,FACTION_MODULE,FESTIVAL_MODULE,EMPEROR_MODULE,EMPEROR_PERSONA_MODULE,CHAMBER_MODULE,SCENE_MODULE,SCENE_SETTLE_RULES,SKILL_MODULE,CRAFT_MODULE,COOKING_MODULE,STUDIO_MODULE,GIFT_MODULE,PERFORM_MODULE,PERSONA_MODULE,PERSONA_ACT_MODULE,LENGTH_MODULE,PRESENCE_MODULE,PLAY_UI_MODULE,TERSE_MODULE};
   return _modMap;
 }
 function buildStaticSystem(kind){
@@ -294,7 +305,7 @@ function buildStaticSystem(kind){
   return _staticCache[kind];
 }
 function secretsBrief(){ // 主控掌握的把柄：随每旬请求附上，是对话里的硬通货
-  const known=((state&&state.secrets)||[]).filter(s=>s.learned);
+  const known=((state&&state.secrets)||[]).filter(s=>s.learned&&playerOwnSecret(s));
   if(!known.length)return '';
   const rows=known.filter(s=>!s.used).map(s=>`${s.id}（${s.who}·${s.kind}）：${s.text}`);
   const used=known.filter(s=>s.used).length;
@@ -320,8 +331,14 @@ function heqinRouteBrief(s){
     '任何场合都不重演初拟、重呈或逼问「照办还是改」，不再发同名新任务。新来信仍照常处理；没有新来信、实际变故或玩家询问，不主动拿家书开话头。';
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:r.prologueSeen?'\n已发生的大婚夜：'+HEQIN_OPENING_FACT:'\n大婚夜尚未落幕，不提前补写。');
 }
-function chronicleContinuity(s,focus='',who=''){
-  const entries=Array.isArray(s?.chronicle)?s.chronicle:[];
+function scenePlayerWordBrief(s,who){
+  if(!who)return '';
+  const spoken=scenePlayerWordRecall(s,who,typeof history==='undefined'?[]:history);
+  return '\n【此人听到过的主控原话】'+JSON.stringify(spoken)+'。只有已确认的共同经历或这些原话，才能写成以前她亲口对本人说过的话；没有对应记录就谈眼下。';
+}
+function chronicleContinuity(s,focus='',who='',recall=null){
+  const all=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const entries=recall?all.filter(recall.keep):all;
   const log=heqinSecret(s)?entries.filter(e=>!heqinCharterTask(e?.text||e,s)&&!/(?:雁国议和|两国和约|母亲的信，径送)/.test(String(e?.text||e))):entries;
   const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
   const seen=new Set(),related=[],major=[];
@@ -338,24 +355,24 @@ function chronicleContinuity(s,focus='',who=''){
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
   return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词落点】先找出玩家已经定下的选择、答过的事与此刻的新话题。NPC 只补一个新答复、决定或动作。主控把差事交出去，承办的人可领命或直说无权，不要求主控再允一次；拒饮之后，可以收走杯盏，也可以冷下脸，别追问她为何不饮。只示范处理方式，不照搬情节和措辞。角色的敌意可以落在行动或明确异议上。';
-const DIALOGUE_STYLE_CHECK='【台词负面清单】删掉「只一句／只问一句／就问一句」「是……还是……」「不是……而是……」这些习惯句式，改用人物自己的判断、下一步或短答。玩家已明确拒绝、答过、委托别人决定或换了话题，不要追问动机、列两种猜测、换个说法重问，也不要硬把旧事拉回来。除非缺一个会决定下一步的具体事实且现场无法自行核实，才问那一件。';
+const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。每轮写一点新的行动、事实或关系变化。';
+const DIALOGUE_STYLE_CHECK='【核对对白】台词直接给出人物的态度、答复或下一步。答过的沿用，谢绝的转写对方如何处理，委托的由经手人接手，换题就接新话。只有缺一项决定下一步的事实，且现场无法核实时，问一个具体问题。';
 const STORY_OUTPUT_CHECK={
-  common:'别把熟悉的动作、同一意思或已答过的问题换词重说；可直接答、拒绝、行动或收束。对话按本段 who 的身份自称，不把主控自称塞进宫人台词；引述另用 quote。',
-  dialogue:'别把已呈交或获准的章程写成初拟、重呈或新待办。没有新事由、不被问及，就不拿旧章程开场。',
-  settle:'别只看末句：先对照整场原话与已有待办，明确承诺或结果才新建、更新或完成原条；无变化就不改，不把没问出结果写成办结。别把信使接手当收件人收下；未明确接手不扣物、不立代送待办，已记账不重复。',
-  intel:'别用「再打听」「再等一旬」搪塞已明确问起的已查结果；经办人据底本当场说新证词、明确无凭，或点出确实缺什么。不编证词、不改原信是否到手、不让被查人突然出场。',
-  proxy:'到期只报一次实际结果。别把受托当送达，别把已经领收写成悬而未决；送达或原物退回，正文、状态和逐字引文必须一致，不顺延、不重复扣物。'
+  common:'本轮从上一轮结果接起；who、发言和自称一致。本人话语用 say，引文用 quote，客观经过用 narr。',
+  dialogue:'旧事沿用已有进度；玩家追问、有新证据或状态确有变化时，才写这一处的后续。',
+  settle:'先对照整场原话和旧待办。明确的承诺记到经手人，完成、拒绝或退回按实际结果更新；尚未得到答复就标待回。接手与送达分开记，物品流转按实际发生的一次核账。',
+  intel:'经办人按证词底本直答已查结果：给可核实的新证词、说明确实无凭，或点出缺项。人物出场和物件去向沿用实录。',
+  proxy:'到期只报一次当前结果：若已送达或原物退回，正文、状态和原话一致；按实际接手处置物品。'
 };
 function storyOutputChecklist(mode){
   if(mode==='emperor')return '【落笔前】'+STORY_OUTPUT_CHECK.common+STORY_OUTPUT_CHECK.dialogue+'私下可因好奇、挂念或想亲近而发问。不要把她的拒绝当欲擒故纵，不套用固定情话。只交约定格式的 JSON。';
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
-  return '【交卷前·不要这样写】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 核对后只交约定格式的 JSON，不输出核对过程。';
+  return '【交卷前】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 只交约定格式的 JSON。';
 }
-const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。按实际演绎推进新人物、任务和选择；资料本身不自动新增人物、触发任务或替玩家作决定。';
+const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
-  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing')return messages;
+  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -364,19 +381,36 @@ function familyBackstoryContext(messages,save,expect='payload'){
   else out[i]={...out[i],content:String(out[i].content)+'\n'+FAMILY_BACKSTORY_RULES};
   return out;
 }
-function buildSystem(focusMsg,kind){
+function openingState(s,msg,kind,recall=null){
+  const out=compactState(s,msg,recall);
+  if(!['appointment','banquet'].includes(kind))return out;
+  // 不在场者仅留身份，避免将陌生人的私事、近期暗账和整本行囊带上桌。
+  const ids=npcFocusIds(msg,s);
+  for(const [id,n] of Object.entries(out.npcs||{})){
+    if(ids.has(id)||isEmperorInSave(s,id))continue;
+    const {name,rank,faction,known,office}=n;
+    out.npcs[id]={name,rank,faction,known,office};
+  }
+  if(out.plots)out.plots=out.plots.filter(p=>p.stage==='进行中'||msg.includes(p.id)||p.who&&ids.has(p.who));
+  if(out.inventory)out.inventory=out.inventory.filter(it=>it.plotId||msg.includes(it.name));
+  if(!emperorOpening(msg)&&kind!=='banquet')delete out.emperor;
+  delete out.craft;delete out.repertoire;
+  return out;
+}
+function buildSystem(focusMsg,kind,recall=null){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
-  const compact=compactState(state,focusMsg);
+  const compact=openingState(state,focusMsg,kind,recall);
   const sisterId=state.familyHouse?.sister;
   const imperial=kind!=='routine'&&emperorOpening(focusMsg);
-  const sys=buildStaticSystem(kind)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg)
+  const sys=buildStaticSystem(kind)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg,'',recall)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
-    +dowagerContinuityBrief(state)+courtAftermathBrief(state)
-    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
+    +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall)
+    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES+'\n【旧事与见闻】人物名册、交情数值、暗账和当前计划只能说明眼下处境。过去与主控的具体谈话、见过的人、约定和动作，以本档可见记录中的明确内容为准；没有记录就视为首次谈及。宫人归属和皇嗣抚养者按名册而非所在地点判断。')
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
-    +'\n\n'+addressBrief(state) // 称呼系统：位份决定小主/娘娘、嫔妾/臣妾，随位份变动
+    +'\n\n'+addressBrief(state,['event','appointment','banquet'].includes(kind)&&typeof sceneWhoHint!=='undefined'?sceneWhoHint:'')
+    +(kind==='routine'?'':scenePlayerWordBrief(state,typeof sceneWhoHint!=='undefined'&&sceneWhoHint||imperial&&'皇帝'))
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
@@ -483,16 +517,19 @@ function npcRumorPrompt(topics){
     who,rank,requested,background:context,
     alreadyHeard:(npcRumorArchive(who)?.rumors||[]).slice(-4).map(r=>r.text)
   }));
-  return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段，例如谁连续几天来取琴谱；不念出幕后动机、密谋、把柄或帝的私事，也不把计划写成已经发生。没有合适的近况时可以没有消息。'
+  return '\n【旁人口中的近况】requested 为真是玩家点名打听的人，优先直答此人；闲谈也可在有由头时顺口提一件。先接玩家当轮言行，时机、亲疏或知情范围不合适就略过。background 是主持人的暗账，不是说话人知道的事实。只写这个人按身份、交情和在场环境可能亲眼见到或从具体渠道听来的片段；把计划、传闻和已发生的事分清，背景暗账只供主持人参考。没有合适的消息就留空。'
     +'用近况入册规则记下本轮实际说到的见闻。下方人物供话题参考，谁开口仍按现场来。alreadyHeard 给主持人去重，不代表说话人知道玩家听过。只作闲谈，不为此增减好感或立任务。\n'
     +JSON.stringify(context);
 }
 function buildMessages(userMsg,opts){
   const noHistory=typeof opts==='boolean'?opts:!!(opts&&opts.noHistory); // 兼容旧的布尔调用（noHistory）
   const kind=(opts&&typeof opts==='object'&&opts.kind)||'full';
-  const msgs=[{role:'system',content:buildSystem(userMsg,kind)}];
+  const recall=opts?.storyAction==='visit'?settledCourtContext(state):null;
+  const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall)}];
   if(!noHistory){
-    const recent=history.slice(-HISTORY_FULL_TURNS),old=history.slice(-HISTORY_FULL_TURNS-HISTORY_NOTES,-HISTORY_FULL_TURNS);
+    const window=history.slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
+    const past=recall?window.filter(h=>[h.log,h.narrative,h.focus,h.choice].every(recall.keep)):window;
+    const recent=past.slice(-HISTORY_FULL_TURNS),old=past.slice(0,-HISTORY_FULL_TURNS);
     if(old.length){ // 更早的旬合并成一段摘要，避免几十条 messages 反复携带
       msgs.push({role:'user',content:'既往旬摘要（供承接，不必复述）：\n'+old.map(h=>`第${xunNoOf(h.turn)}旬：${String(h.log||'(平静的一旬)').slice(0,100)}`).join('\n')});
     }
@@ -501,14 +538,60 @@ function buildMessages(userMsg,opts){
       msgs.push({role:'assistant',content:String(h.narrative||'').slice(0,NARRATIVE_LIMIT)});
     }
   }
-  msgs.push({role:'user',content:String(userMsg)+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'});
+  // 后台人选不参与当前场景的焦点判定，不因这一步扩大人物档案。
+  msgs.push({role:'user',content:String(userMsg)+(opts?.planTask||'')+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'});
   return msgs;
+}
+// 只有已明确的独立吩咐走短请求。会面、交涉与在办的差事沿用原来的场景和待办规则。
+function courtActionRequest(move,planTask,opts,adj,tasks,spy){
+  if(move?.c.kind!=='free'||!opts?.freeAction||!['protect','destroy','exposed','warn','rescue'].includes(move.key)||
+      opts.forceScene||opts._xunPop||opts._lifeOpening||opts.whoHint||opts._pendingWork||opts.leadIds?.length||
+      opts.pendTexts?.length||tasks?.length||adj?.schemeClue?.length||spy||
+      /拜访|拜见|上门|登门|亲临|去找|去见|前往|召见|面见|面呈|求见|面圣|当面|对质|亲口|传召|叫来|请来.{0,7}问|会一会|商量|逼问|问话|盘问|当众|谈谈|说服|劝说|审问|质问|献上|赏赐|送礼|拿出把柄|作证|补证|封口|给钱|银两|接着|然后|顺便|此外|再去|再请|另请/.test(move.input.replaceAll(move.c.item,'这件东西')))return;
+  const c=move.c,p=state.protagonist,last=c.trail.findLast(r=>r.notice&&r.heard!=null);
+  if(!last)return;
+  const risk=move.key==='rescue'?'只到救治开始，病中人不能说话，不交代生死。':
+    move.key==='warn'?'只到警信送达，不透露收信人此后的决定。':'';
+  const here=[fmtTime(),p.rank,state.location||state.world?.residence].filter(Boolean).join('　');
+  const user=here+'\n【已读公报】'+last.notice+'\n【你的行动】'+JSON.stringify(move.input)+
+    '\n【本轮行动已判】'+move.fact+risk+(planTask||'')+'\n只交同一个 JSON，写眼下的一幕。';
+  return {kind:'event',maxTokens:planTask?680:260,
+    messages:[{role:'system',content:buildStaticSystem('courtAction')},{role:'user',content:user}]};
+}
+// 短行动的旁白不能自行添出一条可追查的线索，或把给下一招看的案底说漏。
+// 按句去掉越界内容。全部去掉时，回音仍显示刚才真正做成的事，不再为此请求一次。
+function courtActionNarrative(text,move){
+  if(!text)return '';
+  if(move.key==='rescue'&&/转危为安|已(?:无|脱离)危险|脱险|保住.{0,4}命|醒了|醒来|苏醒|救活|气绝|殒命|没救|不治|薨|断气|死因|身故|身亡|去世/.test(text))return '';
+  const c=move.c;
+  const heard=timelineTextKey(c.trail.flatMap(r=>[r.heard!=null&&(r.notice||r.input&&r.fact),r.tip?.heard!=null&&r.tip.line]).filter(Boolean).join('。'));
+  const hidden=[...c.traces.map(t=>t.sign),...c.trail.flatMap(r=>[r.act,r.why,r.intent])]
+    .filter(Boolean).map(t=>timelineTextKey(t)).filter(t=>t.length>=5&&!heard.includes(t));
+  const extra=/疑似|似为|疑为|似是曾|似有.{0,4}痕|蹊跷|异样|破绽|可疑|墨痕(?!未干|尚湿)|血迹|血指|渗血|流血|血染|受伤|微裂|裂纹|刮痕|划痕|新添的字|笔迹.{0,5}(?:不同|不符|相同)|又发现|竟发现|意外发现|另藏|露出.{0,4}(?:暗记|暗号|夹层|密信)|查明|查实|坐实|真凶|凶手|真相|下旨|冷宫|撤牌|受罚|降位|认罪|招认|获罪|(?:无人|无一人|没有人)(?:知|发现|察觉)|已成约|当场结盟|天衣无缝|灭口|大功告成|宠爱|忌惮|下旬|声势[零一二三四五六七八九十\d]|courtPlan/;
+  // 有时模型在动作末尾擅自判定「无人察觉」，或往封面上添了签押。可保留此前已经写完的动作。
+  text=text.replace(/[，,](?:(?:竟|所幸|却|四下|好在|依旧)*(?:无人|无一人|没有人)(?:知|发现|察觉)|(?:封皮|封口|落款|纸角|册页|背面)(?:上|处)?(?:有|留有|竟|多出|盖着|朱押|新添))[^。！？!?\n]*(?=[。！？!?]|\n|$)/g,'');
+  return text.split(/(?<=[。！？!?\n])/).filter(line=>{
+    if(extra.test(line))return false;
+    if(move.key==='protect'&&/被毁|烧毁|撕毁|焚尽|没能(?:封存|保住)|封存失败/.test(line))return false;
+    if(move.key==='destroy'&&/完好无损|原样退还|原封不动|未能毁/.test(line))return false;
+    if(move.key==='warn'&&/当即答应|已经联名|当场决裂|断绝往来|撕毁呈词/.test(line))return false;
+    const story=timelineTextKey(line);
+    return !hidden.some(fact=>story.includes(fact)||story.length>=6&&courtPlanSame(story,fact));
+  }).join('').trim();
+}
+// 合写只收眼前经过与一份未决打算。夹带的场面、任务或奖惩没有结算入口。
+function courtActionPayload(raw,move){
+  const p=parsePayload(raw);
+  const out={hasEvent:false,narrative:courtActionNarrative(p.narrative,move),changes:[],options:[],todo:[],dossier:[],statePatch:{}};
+  if(p._exitBlocked)out._exitBlocked=true;
+  else if(p._courtPlan)Object.defineProperty(out,'_courtPlan',{value:p._courtPlan,configurable:true});
+  return out;
 }
 /* 结算只看本场实况，侍寝时才加夜话规则。 */
 function buildSettleSystem(){
-  return buildStaticSystem('settle')+(sceneCtx?.chamber?'\n\n'+CHAMBER_MODULE:'');
+  return buildStaticSystem('settle')+'\n本轮不开新事件、不续演对白、不提供选项。' +(sceneCtx?.chamber?'\n\n'+CHAMBER_MODULE:'');
 }
-function buildSettleMessages(userMsg){
+function buildSettleMessages(userMsg,planTask=''){
   const emperorScene=emperorInScene();
   return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)+chronicleContinuity(state,userMsg,sceneCtx?.who)
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state,userMsg))+secretsBrief()
@@ -520,19 +603,20 @@ function buildSettleMessages(userMsg){
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?.fixed?
       '\n【固定暗流】照现场收束，选择及后续由游戏结算。勿另立剧情账、编写结局或代主控选择。':sceneCtx?.lifeMeeting?
       '\n【这一场与她自己的事相遇】若主控确实插手并改变了这一步，statePatch.npcLifeChoice 写一条 {npc,fact,next,wait,others,observed,effect,with,office,basis}（npc 必须是'+sceneCtx.lifeMeeting.npc+'）。fact 只写刚刚演出的改变，observed 只写外人看得见的事，next 是新的下一步（事情已了结则空）。effect 可省略，允许 '+NPC_LIFE_EFFECTS.join('／')+'；与谁交好或结怨写入 others 和 with（在册妃嫔），得差仅用 '+NPC_LIFE_OFFICES.join('／')+'。得差、立功、呈报过失须在 basis 说清任命、成果或实据。主控光问问、不插手，或没演出改变，一律不写。别替她作主，不写晋降、处分、孕事。':'')
-      +'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
+      +planTask+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'}];
 }
 /* 对话与互动共用短版场景规则。玩家手动接话或主动用妙言，无需预生成两条候选。 */
 function sceneRules(social){
   return [
 social?'你正在《红墙引》中扮演皇帝。用他本人的口吻和行动与眼前的她相处。只输出一个 JSON 对象。':'你是文字游戏《红墙引》的主持人。只演场上人物对玩家这一步的反应。只输出一个 JSON 对象。',
+social?'':NO_DIALOGUE_TICS,
 social?EMPEROR_TALK_STYLE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
-'【称呼】按 address.callMe 称主控，iCall、mySelf、peerSelf 仅供主控。宫人依 npcSelf，自称奴婢／奴才／老奴，太医臣、帝朕、太后哀家。嫔及以上对上臣妾、对下本宫，贵人及以下对上嫔妾、对下我，低于嫔不称娘娘。不得新造妃嫔姓名或位份。派系名不作地点。',
-'【旧事】soFar 中约定、旧物、npcMemories 和帝的共历照旧承接，不重订重赠。涉及才提，不推翻旧账。leverage 是主控掌握的把柄，真的抖出或交易须演明。传闻未证实，不能代角色知情。',
-social?'':'【推进】有 brief 按具体事推进。问到已知的事就给实质答复或明确说出障碍和可查处，不编禁忌旧案。scheme 依局势、双方性情、选择与准备演出实际后果，胜负留到收场。闲谈可以只让关系有变化。话尽可收，玩家续问可直答或婉拒，不另起疑案。',
+'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
+social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,
 SCENE_PUBLIC_CAST_RULE,
 social?EMPEROR_SOCIAL_RULES:SCENE_PROGRESS_RULES
@@ -544,7 +628,7 @@ function visitContextScope(s,scene,who,choice,interaction){
   if(choice===undefined||interaction||!scene||scene.who!==who||
       (scene.brief&&!['social','encounter'].includes(scene.brief.kind))||
       ['chamber','banquet','scheme','intrigue','supplyHearing','investigation','promotion','pendingWork',
-       'plotId','destiny','lifeMeeting','courtVisit','courtMove','maid','incense','wantWho','craft',
+       'plotId','destiny','lifeMeeting','courtMove','maid','incense','wantWho','craft',
        'skillVerdict'].some(k=>scene[k]))return null;
   const n=s.npcs?.[who];
   if(!n||!isConsortRankTitle(rankTitleOf(n.rank))||/^(皇后|太后|皇帝)$/.test(rankTitleOf(n.rank)))return null;
@@ -582,18 +666,9 @@ function visitContextScope(s,scene,who,choice,interaction){
     return !named.size||[...named].some(id=>focus.has(id));
   }};
 }
-// 正式站和试玩站没有独立暗流账入口；兼容已有存档，只承接已阅公报。
-function visitPublicCourtEcho(s,scope){
-  if(!scope||!Array.isArray(s.npcLife?.currents))return '';
-  const rows=s.npcLife.currents.flatMap(c=>(c.trail||[]).filter(r=>r.notice&&r.heard!=null&&
-    scope.matches(c.actor,c.victim,r.about||[],r.notice))).sort((a,b)=>(Number(a.turn)||0)-(Number(b.turn)||0));
-  const lines=[...new Set(rows.slice(-4).map(r=>String(r.notice).slice(0,160)))];
-  return lines.length?'\n【相关公报】'+lines.join('；')+'。依人物实际知情范围承接，传闻与指控保留原来的口径。':'';
-}
 function buildSceneSystem(who,interaction=false,choice){
-  let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
-  n=n||{};
+  who=canonicalSceneWho(who)||who;
+  const n=state.npcs?.[who]||{};
   const prof=n.profile||{};
   const hidden=promptNpcHidden(state,who,n);
   const p=state.protagonist||{};
@@ -620,7 +695,10 @@ function buildSceneSystem(who,interaction=false,choice){
     .sort((a,b)=>b.visits.length-a.visits.length||Number(b.affinity)-Number(a.affinity)).slice(0,8)
     .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
   const scope=visitContextScope(state,sceneCtx,who,choice,interaction);
-  const keep=(...values)=>!scope||scope.keep(...values);
+  const recall=sceneCtx?.courtVisit||sceneCtx?.envoy||scope?settledCourtContext(state,choice):null;
+  const keep=(...values)=>(!scope||scope.keep(...values))&&(!recall||values.every(recall.keep));
+  const prior=rows=>recall?rows.filter(recall.keep):rows;
+  const arc=n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||'';
   const strainedTies=scope?Object.entries(n.lifeArc?.ties||{}).filter(([id,value])=>
     Number(value)<0&&state.npcs?.[id]&&!npcStoryExit(state,id)).sort((a,b)=>Number(a[1])-Number(b[1]))
     .slice(0,4).map(([id])=>dispName(id)):[];
@@ -630,13 +708,13 @@ function buildSceneSystem(who,interaction=false,choice){
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
     protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
-    npc:{name:dispName(who),realName:n.realName,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
+    npc:{name:dispName(who),realName:n.realName,residence:n.residence||undefined,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:isEmp?undefined:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
-      emp:isEmp?empTier():null,arc:String(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
-      biography:Array.isArray(prof.biography)?prof.biography.slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
-      recent:Array.isArray(prof.recent)?prof.recent.slice(-2):[]},
+      emp:isEmp?empTier():null,arc:recall&&!recall.keep(arc)?'':String(arc),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
+      biography:Array.isArray(prof.biography)?prior(prof.biography).slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
+      recent:Array.isArray(prof.recent)?prior(prof.recent).slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&keep(x.who,x.actor,x.title,x.note,x.next)).slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
@@ -651,7 +729,7 @@ function buildSceneSystem(who,interaction=false,choice){
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
     recentFacts:(state.recentConfirmedFacts||[]).filter(x=>keep(x)).slice(-8),
-    visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who),
+    visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who,recall),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
       pending:(state.pending||[]).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(-6).map(x=>{
@@ -659,12 +737,12 @@ function buildSceneSystem(who,interaction=false,choice){
         const d=x.work||x;
         return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWaitLabel(x.work.due)}）`:t;
       }).filter(Boolean), // 在办的也带上进展：同一件事接着办，不另开一条
-      npcMemories:(!isEmp&&!isChamber&&n.memories&&n.memories.length)?n.memories.slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
+      npcMemories:(!isEmp&&!isChamber&&n.memories&&n.memories.length)?prior(n.memories).slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&!isChamber&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       items:relItems,
       recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>keep(h?.log||h?.focus)).slice(-5):[])
         .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
-      rumorsAboutNpc:!isEmp?(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
+      rumorsAboutNpc:!isEmp?prior(npcRumorArchive(who)?.rumors||[]).slice(-3).map(r=>r.text):[],
       emperor:(isEmp||isChamber)?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
         rumors:(em.rumors||[]).slice(-6),
@@ -672,13 +750,13 @@ function buildSceneSystem(who,interaction=false,choice){
         absence:em.absence?String(em.absence.reason||'').slice(0,40):null
       }:null
     },
-    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished)return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
+    destiny:(function(){const ml=state.mainLine;if(!ml||ml.finished||destinyChapterMode(state))return null;const def=MAIN_LINES[ml.id];if(!def)return null;const st=def.stages[ml.stage-1];if(!st)return null;
       return {route:def.name,sub:def.sub,stage:ml.stage,title:st.title,goal:st.goal,beat:{id:st.beat.id,text:st.beat.text},slots:st.slots}})()
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   const social=emperorSocialScene(who);
-  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))))+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state)+NPC_RUMOR_RECORD_RULES
-    +visitPublicCourtEcho(state,scope)
+  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
+    +layoutWitnessBrief(state,who,recall)+scenePlayerWordBrief(state,who)
     +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
@@ -729,31 +807,47 @@ async function requestDressing(maid,part,item,choices,signal){
   return reply.id;
 }
 function modelLaneFor(opts){
+  // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
   return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
+}
+function newTrialInkAction(){
+  const id=globalThis.crypto?.randomUUID?.();
+  return id?{id,receipts:new Map(),posted:false,sent:0,type:null}:null;
+}
+function settleTrialInk(action,raw){
+  if(!action||action.posted)return;
+  const receipt=action.receipts.get(raw);if(!receipt)return;
+  action.posted=true;action.receipts.clear();
+  return Trial.settle(action.id,receipt,action.type||'hui');
 }
 async function callModel(userMsg,opts){
   const epoch=runEpoch,started=Date.now();
   const settings=loadSettings(),lane=modelLaneFor(opts);
-  let trial=typeof Trial!=='undefined'&&(Trial.usesInk?.(settings,lane)??Trial.active());
-  const actionId=trial?globalThis.crypto?.randomUUID?.():null;
-  let receipt=null;
-  const route=typeof configuredApi==='function'?configuredApi(settings,lane):settings;
+  let trial=typeof Trial!=='undefined'&&Trial.usesInk(settings,lane);
+  const inkType=trial?Trial.routeType(settings,lane):null;
+  let inkAction=trial?(opts?.inkAction||newTrialInkAction()):null;
+  if(trial&&!inkAction)throw new Error('当前浏览器无法创建笔墨回执，未发起请求。');
+  if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
+  const route=configuredApi(settings,lane);
   const s=['@ink','@ink-hui','@ink-songyan'].includes(route.profileId)?currentApiSettings(settings):route;
   const allowPersonalFallback=!opts?.approvedEndpoint&&trial&&!!s.apiKey&&Trial.prefersInk?.()===true;
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
-  let url,modes,model;
-  function useRoute(){
-    model=trial?(Trial.routeModel?.(settings,lane)||'deepseek-flash'):s.model||'deepseek-chat';
-    url=trial?Trial.endpoint():s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
-    if(gatewayModes?.url!==url||gatewayModes?.model!==model)gatewayModes={url,model,stream:true,format:true};
-    modes=gatewayModes;
+  const approvedEndpoint=opts?.approvedEndpoint;
+  let model=trial?Trial.routeModel(settings,lane):s.model;
+  if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
+    opts.approvedModel!==model))throw new Error('接口或模型已变更，请重新确认');
+  const scoped=trial&&opts?.openingForm;
+  const initial=opts?.privateLife&&opts.messages?opts.messages:familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,scoped?{...opts,kind:scoped}:opts),
+    typeof state==='undefined'?null:state,opts?.expect);
+  let url=trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
+  const modeKey=JSON.stringify([url,model]);
+  if(!trial&&!approvedEndpoint&&!gatewayModes.has(modeKey)){
+    if(gatewayModes.size>=8)gatewayModes.delete(gatewayModes.keys().next().value);
+    gatewayModes.set(modeKey,{stream:true,format:true});
   }
-  useRoute();
-  if(opts?.approvedEndpoint&&(trial!==Boolean(opts.approvedInk)||url!==opts.approvedEndpoint||model!==opts.approvedModel))
-    throw new Error('接口或模型已改变，请重新预览。');
-  const initial=familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,opts),typeof state==='undefined'?null:state,opts?.expect);
+  let modes=trial||approvedEndpoint?{stream:true,format:true}:gatewayModes.get(modeKey);
   const exits=storyExitAliases(typeof state==='undefined'?null:state);
-  const storyRequest=['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
+  const storyRequest=!opts?.privateLife&&['payload','sceneItem','sceneReplies','courtIntel'].includes(opts?.expect||'payload');
   const guardedMsgs=storyRequest&&exits.size?retryMessages(initial,
     '【退场名单·以存档为准】以下是已经退出新剧情的人及其别称：'+[...exits].map(([name,status])=>name+'（'+status+'）').join('、')+
     '。即使旧记录、待办或玩家仍提到，也不能再为其安排出场、说话、探望、遣人传话、施压、托事或派系动作；不续演旧事，不将其他人的言行挂到她们名下。避开退场人物，让仍在场的人谈自己的事。已发生的旧史不改写。'):initial;
@@ -761,9 +855,12 @@ async function callModel(userMsg,opts){
   const checkMode=opts?.storyCheck||(opening?(emperorOpening(userMsg)?'emperor':'opening'):'');
   const baseMsgs=checkMode?retryMessages(guardedMsgs,storyOutputChecklist(checkMode)):guardedMsgs;
   const maxTokens=(opts&&opts.maxTokens)||MAX_OUTPUT_TOKENS;
-  const baseTimeout=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
-  const timeoutMs=trial?Math.max(45_000,baseTimeout):baseTimeout;
-  const allowStream=s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
+  // 字数由各场的输出约定决定。只在上游明确报告截断时恢复原预算。
+  const initialBudget=scoped?1100:opts?.storyCheck==='settle'?1700:['scene','emperor'].includes(opts?.storyCheck)?1000:maxTokens;
+  let outputBudget=trial?Math.min(maxTokens,initialBudget):maxTokens;
+  const configuredTimeout=(opts&&opts.timeoutMs)||REQUEST_TIMEOUT;
+  const timeoutMs=trial?Math.max(45_000,configuredTimeout):configuredTimeout;
+  const allowStream=!trial&&s.stream!==false&&!(opts&&opts.noStream); // 设置里可关闭，兼容不支持 SSE 的网关
   const expect=(opts&&opts.expect)||'payload';
   const validate=raw=>{ // 只校验，不改写；解析后的字段洗净由调用方再做一次
     if(expect==='sceneItem'){
@@ -776,9 +873,13 @@ async function callModel(userMsg,opts){
       return;
     }
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
-    if(expect==='payload')return parsePayload(raw);
+    if(expect==='privateLife')return parsePrivateLife(raw);
+    if(expect==='payload'){
+      return parsePayload(raw,trial?opts?.storyAction:'');
+    }
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}
     if(expect==='miaoyan'){parseMiaoyanReply(raw);return}
+    if(expect==='layoutResult'){parseLayoutStory(raw,opts.layoutMark||opts.layoutStatus,opts.layoutMark?state:null);return}
     if(expect==='poetryGrade'){PoetryMeet.grade(raw);return}
     if(expect==='impression')return parseMindImpression(raw);
     if(expect==='craft'){
@@ -805,43 +906,56 @@ async function callModel(userMsg,opts){
     }
   };
   let usageTotal=null;
+  let trace='';
   const send=async messages=>{
     if(opts?.signal?.aborted)throw abortedError();
+    let inkReceipt=null,inkCharge;
     const ctrl=new AbortController();if(!opts?.background)abortCtrl=ctrl;
     modelControllers.add(ctrl);
     const forwardAbort=()=>ctrl.abort();
     opts?.signal?.addEventListener('abort',forwardAbort,{once:true});
     let timedOut=false;
-    receipt=null;
     const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},timeoutMs);
     try{
       let res;
       // 只有 400/422 明确不接受参数时才去掉它。同一轮不重开计时器，后续请求沿用兼容格式。
       for(;;){
-        const body={model,messages,temperature:0.75,max_tokens:maxTokens,...(trial?{inkType:Trial.routeType?.(settings,lane)||'hui'}:{}),...(trial&&actionId?{actionId}:{})};
+        const body={model,messages,temperature:0.75,max_tokens:outputBudget,...(trial?{inkType}:{}),...(inkAction?{actionId:inkAction.id}:{})};
         if(modes.format)body.response_format={type:'json_object'};
-        if(!trial&&allowStream&&modes.stream)body.stream=true;
+        if(allowStream&&modes.stream)body.stream=true;
+        const encoded=JSON.stringify(body);
+        if(inkAction)inkAction.sent++;
+        // 只诊断本轮大小与停在哪一步，不记录请求正文、密钥、回执或存档。
+        if(trial){
+          const size=typeof TextEncoder==='function'?new TextEncoder().encode(encoded).length+' B':encoded.length+' 字符';
+          trace=[inkType==='hui'?'徽墨':'松烟墨',opts?.storyAction||expect,messages.length+' 段',size].join(' · ');
+        }
         res=await fetch(url,{
+          ...(trial?{redirect:'error',credentials:'same-origin',referrerPolicy:'no-referrer'}:approvedEndpoint||s.profileId?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
           method:'POST',signal:ctrl.signal,
-          ...((s.profileId||opts?.approvedEndpoint)&&!trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'omit'}:{}),
-          ...(opts?.approvedEndpoint&&trial?{redirect:'error',referrerPolicy:'no-referrer',credentials:'same-origin'}:{}),
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
-          body:JSON.stringify(body)
+          body:encoded
         });
+        if(trial)trace+=' · HTTP '+res.status;
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
+        if(trial&&(!inkAction||!res.ok))void Trial.refresh();
         if(res.ok)break;
         const text=(await res.text()).slice(0,300);
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
         if(trial){
-          let msg='暂时无法使用笔墨，可稍后重试，或在设置里使用自己的接口。';
-          let failure;try{failure=JSON.parse(text);msg=failure.message||msg}catch{}
-          // Only switch when our own server explicitly rejected before any model call.
-          if(allowPersonalFallback&&Trial.prefersInk?.()===true&&res.status===429&&failure?.code==='ink_unavailable'){
-            trial=false;useRoute();Trial.notePersonalFallback?.();continue;
+          let data;try{data=JSON.parse(text)}catch{}
+          if(allowPersonalFallback&&Trial.prefersInk?.()===true&&res.status===429&&data?.code==='ink_unavailable'){
+            trial=false;inkAction=null;model=s.model;url=s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
+            const key=JSON.stringify([url,model]);
+            if(!gatewayModes.has(key))gatewayModes.set(key,{stream:true,format:true});
+            modes=gatewayModes.get(key);Trial.notePersonalFallback?.();continue;
           }
-          const err=new Error(msg);err.trialError=true;throw err;
+          const e=new Error(data?.message||'笔墨服务返回异常，未扣笔墨。');
+          e.trialError=true;e.code=data?.code||'ink_gateway';e.status=res.status;
+          e.detail=trace+' · '+e.code;
+          throw e;
         }
-        if(res.status===400||res.status===422){
+        if(!approvedEndpoint&&(res.status===400||res.status===422)){
           if(body.response_format&&/response_format|json_object|json mode/i.test(text)){modes.format=false;continue}
           if(body.stream&&/\bstream(?:ing)?\b|event-stream/i.test(text)){modes.stream=false;continue}
         }
@@ -853,7 +967,8 @@ async function callModel(userMsg,opts){
         if(!obj||typeof obj!=='object')return;
         if(Array.isArray(obj)){for(const x of obj)takeObj(x);return}
         if(obj.error){const em=obj.error.message||obj.error.code||JSON.stringify(obj.error);throw new Error('接口返回错误：'+em)}
-        if(trial&&typeof obj.inkReceipt==='string')receipt=obj.inkReceipt;
+        if(inkAction&&typeof obj.inkReceipt==='string'&&obj.inkReceipt)inkReceipt=obj.inkReceipt;
+        if(inkAction&&Number.isFinite(obj.inkCharge)&&obj.inkCharge>0)inkCharge=obj.inkCharge;
         if(obj.usage)usage=obj.usage;
         else if(obj.usageMetadata&&!usage)usage={prompt_tokens:obj.usageMetadata.promptTokenCount,completion_tokens:obj.usageMetadata.candidatesTokenCount,cached_tokens:obj.usageMetadata.cachedContentTokenCount,thought_tokens:obj.usageMetadata.thoughtsTokenCount};
         if(obj.model)respModel=obj.model;
@@ -915,6 +1030,13 @@ async function callModel(userMsg,opts){
         }
       }
       if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
+      if(opts?.onUsage){
+        // 后台合写单独记录这次回包的实报数，不覆盖设置里前台的「上次请求」。
+        const c=usage?.billing_usage?.claude_usage;
+        const valid=n=>Number.isSafeInteger(n)&&n>=0?n:undefined;
+        opts.onUsage({input:valid(c?c.input_tokens+(c.cache_creation_input_tokens||0)+(c.cache_read_input_tokens||0):usage?.prompt_tokens),
+          output:valid(c?c.output_tokens:usage?.completion_tokens),cached:valid(c?.cache_read_input_tokens??usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens),ink:inkCharge});
+      }
       if(usage&&!opts?.background){ // 耗时与 token 用量：用于判断慢在输入还是输出
         const u=usage;
         const sec=(Date.now()-started)/1000;
@@ -923,7 +1045,7 @@ async function callModel(userMsg,opts){
         const thinkTok=u.thought_tokens??((u.completion_tokens_details&&u.completion_tokens_details.reasoning_tokens)??null);
         const sum=(key,n)=>n==null?usageTotal?.[key]??null:(usageTotal?.[key]||0)+Number(n);
         usageTotal={in:sum('in',u.prompt_tokens),out:sum('out',u.completion_tokens),cache:sum('cache',cacheTok),think:sum('think',thinkTok)};
-        lastApiStat={sec,...usageTotal,model:respModel||model,at:Date.now()};
+        lastApiStat={sec,...usageTotal,model:respModel||model,lane:trial?'trial':lane,at:Date.now()};
         console.info(`[API] ${sec.toFixed(1)}s  prompt ${u.prompt_tokens??'?'} / completion ${u.completion_tokens??'?'} tokens`
           +(cacheTok!=null?` / cache hit ${cacheTok}`:'')+(thinkTok!=null?` / thinking ${thinkTok}`:''));
       }
@@ -935,6 +1057,8 @@ async function callModel(userMsg,opts){
         err.empty=true;err.raw='';err.detail=`模型：${respModel||s.model||'—'}${finish?`｜finish_reason：${finish}`:''}`;
         throw err;
       }
+      if(inkAction&&!inkReceipt)throw new Error('缺少本次笔墨的生成回执，未结算。');
+      if(inkAction){inkAction.type=inkType;inkAction.receipts.set(content,inkReceipt);}
       return content;
     }catch(e){
       if(timedOut){const err=new Error(`请求超时（${Math.round(timeoutMs/1000)} 秒），请重试或换更快的模型`);err.timeout=true;throw err}
@@ -954,21 +1078,31 @@ async function callModel(userMsg,opts){
   let messages=baseMsgs;
   for(let attempt=0;;attempt++){
     if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
-    const canRetry=!opts?.noRetry&&attempt<MODEL_RETRY_LIMIT;
+    const canRetry=!opts?.noRetry&&attempt<MODEL_RETRY_LIMIT&&!(inkAction?.sent>=1);
     try{
+      opts?.onAttempt?.(attempt+1);
       const raw=await send(messages);
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
       const payload=validate(raw);
       const correction=(canRetry||opts?.strictReview)&&opts?.review?.(payload);
-      if(correction&&!canRetry)throw new Error('这次所见弄反了人物或位份，读心笺已退回');
+      if(correction&&!canRetry)throw new Error(opts?.reviewError||'这次所见弄反了人物或位份，读心笺已退回');
       if(!correction){
-        if(trial&&actionId&&receipt)void Trial.settle?.(actionId,receipt,Trial.routeType?.(settings,lane)||'hui');
+        if(inkAction&&!opts?.inkAction)void settleTrialInk(inkAction,raw);
         return raw;
       }
+      if(opts?.sceneBudget)opts.sceneBudget.retried=true;
       messages=retryMessages(baseMsgs,correction);
     }catch(e){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
-      if(!canRetry||(!e.truncated&&!e.empty&&!e.invalidJson))throw e;
+      if(!canRetry||(!e.truncated&&!e.empty&&!e.invalidJson)){
+        if(trial&&!e.trialError){
+          const stage=e.timeout?'前端超时':e.cors?'连接失败':e.truncated?'输出截断':e.empty?'空正文':e.invalidJson?'剧情校验':'接口回包';
+          e.detail=[trace,stage,e.detail].filter(Boolean).join(' · ');
+        }
+        throw e;
+      }
+      if(opts?.sceneBudget)opts.sceneBudget.retried=true;
+      if(e.truncated)outputBudget=maxTokens;
       messages=e.truncated?appendBudgetNote(baseMsgs,expect):appendJsonHint(baseMsgs,e.empty,e);
     }
   }
@@ -1057,6 +1191,299 @@ function parseModelObject(raw){
   }
   return {p,fail};
 }
+// 分开校验「求助时的神态」和「已判案件的完整经过」。两者都不能走通用剧情的补丁入口。
+const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。
+只回一个 JSON 对象，五个字段各写一次，值均为字符串。status、target、purpose 分别原样复制案卷里的结果代码、对象、目的。scene 写起因、攻防与转折，可分段。ending 接着写处置落到谁身上，写出一个看得见的后果。
+正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，明确区分指控、伪件上的说法、已查明的事实、以及最终裁定；伪件没被识破也只代表当场未拆穿。双方各自的断言须有明确说话人或归属，不以全知旁白坐实任何未证之事。每份证据都以案卷中的完整题名入戏，紧接一句它核得什么、如何改变争点；逐份写，不能合称几份凭据。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
+以发生日期为这一场的时间，写到本次处置当场落实为止。结尾按落点和即时数值变化的方向与幅度演出，用一次眼下的可逆变化收笔，不预告此后数日或将来、也不把小幅影响写成永久后果。可自拟现场动作与对白；主控用第二人称叙述，其对白按案卷给出的位份及对象使用自称。正文不抄数值或面板。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
+function layoutCastMismatch(text,f,s){
+  const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
+  const material=[f.把柄,f.所求,f.前案?.把柄,f.前案?.当时称呼,...(f.证据||[]).map(e=>e.核得)].filter(Boolean).join(' ');
+  // 能在正文出现，不等于能换成递状人。先核实案内人物所做的事，再屏蔽允许的称呼。
+  const assertions=f.指控?layoutAssertions(text):'';
+  const wrongAccuser=name=>name!==f.对手?.称呼&&assertions.includes(name)&&
+    assertions.split(name).slice(1).some(after=>/^(?:娘娘)?(?:先前|原来|原|亲自|才|正|就|竟|却|曾|差人|命人|是){0,4}(?:递(?:上|来|的|了|过)?(?:这份|那份|一纸)?状(?!人|者)|主使|幕后之人|递状人(?:[。！”，」]|$))/u.test(after));
+  if(names.some(wrongAccuser))return true;
+  let other=text;
+  for(const name of names.sort((a,b)=>b.length-a.length))other=other.replaceAll(name,'');
+  for(const [id,n] of Object.entries(s?.npcs||{})){
+    if(f.场所==='御前'&&isEmperorInSave(s,id))continue;
+    // 名册键常常还是初封位号。皇贵妃这类不冠姓的现称尤其不能只靠姓氏匹配。
+    for(const name of new Set([id,n?.name,n?.realName,npcLifeName(id,s),n?.lifeArc?.previousTitle])){
+      if(!name||name.length<2||!other.includes(name))continue;
+      if(!material.includes(name)||wrongAccuser(name))return true;
+      other=other.replaceAll(name,'');
+    }
+  }
+  if(f.场所==='御前')other=other.replaceAll('皇帝','');
+  if(s&&s===state&&courtForeignName(other,[]))return true;
+  if(f.对手==='未明'&&/(?:幕后(?:之人|人)?|主使|指使者|递状人|递状的)(?:原来|果然|竟然|就|正)?(?:是|乃|出自|为|系)(?!谁|何人|何处|哪|未明)|(?:供出|查明|指认出|查清了)(?:了|真正的)?(?:幕后|主使|递状人)/.test(text))return true;
+  // 允许在案材料再次出示，不能借转折凭空取得另一份物证。
+  const evidence=(f.证据||[]).map(e=>e.题名).join(' ');
+  for(const part of other.split(/[。！？\n]/)){
+    if(/(?:另有|又有|忽有|新添).{0,6}(?:人证|证人|物证|供状|作证)/.test(part))return true;
+    const added=part.match(/(?:呈上|取出|拿出|亮出|递来|搜出|查出)(?:了|来)?(?:另|又|新|一).{0,6}?(密信|证词|字据|账簿|账册|信件|供状|口供|凭证|手谕|证人)/);
+    if(added&&!(material+evidence).includes(added[1]))return true;
+  }
+  return false;
+}
+// 只比较案卷里的信息锚点，不把段数、标点、指定结尾词当作剧情事实。
+function layoutMatchesFact(fact,text){
+  const a=timelineTextKey(fact),b=timelineTextKey(text);
+  if(!a||!b)return false;
+  if(b.includes(a)||leverageOverlap(fact,text))return true;
+  const hit=new Set();
+  for(let i=0;i<a.length-1;i++){
+    const pair=a.slice(i,i+2);
+    if(b.includes(pair)&&!/(?:你我|你们|她们|那时|事情|当日|有人|一个|时候|这事)/.test(pair))hit.add(pair);
+  }
+  return hit.size>=2;
+}
+const LAYOUT_HELP_ACTION={
+  据实作证:/作证|见证|证言|证词|亲见|亲眼|经手|所见|证实|当值|亲历|亲手|亲耳/,
+  出面作保:/作保|担保|具保|保结|联署|押上|担下|愿.{0,5}担/,
+  代递申辩:/代呈|代奏|(?:递|呈|送|转交).{0,7}(?:申辩|辩词|陈情|辩白|呈词|辩状)|(?:申辩|辩词|陈情|辩白|呈词|辩状).{0,12}?(?:递|呈|送|转交)|(?:替|为)你(?:陈情|分说|辩白)/,
+  帮忙递话:/(?:递|捎|带|传|转|回).{0,4}(?:话|口信|消息)|知会/
+};
+function layoutMissingAid(text,all){
+  if(!all.length)return;
+  // 只用案内援手切分主语。同一件事可以两人并列，换人、换职责或另起动作都须重新核实。
+  const mentions=[],groups=[],heard=new Set();
+  for(const aid of all){
+    const name=aid.称呼;
+    if(!name)return aid;
+    for(let at=text.indexOf(name);at>=0;at=text.indexOf(name,at+name.length))
+      mentions.push({at,end:at+name.length,aid});
+  }
+  for(const {at,end,aid} of mentions.sort((a,b)=>a.at-b.at||b.end-a.end)){
+    const last=groups.at(-1);
+    if(last&&at<last.end)continue;
+    if(last&&last.role===aid.所为&&/^(?:、|和|与|同|及|以及|跟)$/.test(text.slice(last.end,at).trim())){
+      last.members.push(aid);last.end=end;
+    }else groups.push({at,end,role:aid.所为,members:[aid]});
+  }
+  for(const [i,g] of groups.entries()){
+    const act=LAYOUT_HELP_ACTION[g.role];
+    if(!act)continue;
+    const performed=part=>part.split(/[；。！？\n]/).some(line=>{
+      const hit=act.exec(line);
+      if(!hit)return false;
+      // 先提辩词再写没能递上，同样不算代呈；前一句的否定不管后面的动作。
+      const clause=line.slice(0,hit.index).split(/[，,]/).at(-1)+hit[0];
+      return !/(?:拒绝|不曾|没[有能肯]?|不愿|不肯|未[能曾肯]?|不敢|否认)[^，,]{0,12}$/.test(clause);
+    });
+    const before=text.slice(groups[i-1]?.end||0,g.at).split(/[。！？\n]/).at(-1);
+    const after=text.slice(g.end,groups[i+1]?.at).split(/[。！？\n]/).slice(0,2).join('。');
+    if(performed(after)||/的(?:正|却|就)?是$/.test(before)&&performed(before))
+      for(const member of g.members)heard.add(member);
+  }
+  return all.find(a=>!heard.has(a));
+}
+// 核对的是受影响的一方和后果的方向。不同目的共享“没办成”，败方的损失不能被写给赢家。
+const LAYOUT_OUTCOME={
+  favor:/(?:圣眷|恩宠|宠爱|传召|召见).{0,6}(?:薄|淡|疏|少|减|远)|失宠|冷落|申斥/,
+  silver:/追缴|罚银|赔补|实扣|扣[去下除了回]|缴回|抵还|(?:银|钱|俸).{0,6}(?:减|少|扣)/,
+  fear:/怠慢|威势.{0,3}减|轻慢|推诿|不再听命|阳奉阴违/,
+  health:/虚弱|憔悴|气色.{0,3}差|病倒|伤了.{0,3}(?:身|元气)/,
+  bond:/隔阂|生分|嫌隙|断交|离心/,
+  story:/应下|答应|照办|点头|应允|允了/
+};
+const LAYOUT_UNCHANGED=/(?:待[你她]|圣眷|宠爱|封赏|往来|交情|银钱|月银|份银|月例|调养|气色|威势|差事|吩咐|一切|一应|传召|召见).{0,5}(?:照旧|如常|一如往常|未减|不变)|(?:指控|所求|追缴|申斥|问帖|状子|此事).{0,5}(?:作罢|落空|撤[下销回]|收回)|不予追究|不再追究|不了了之/;
+// 辩词中以假设、疑问提到的处罚不是既成事实。宣读旨意仍按实际陈述校验。
+function layoutAssertions(text){
+  return text.replace(/「[^」]*」|“[^”]*”|『[^』]*』/gu,q=>
+    /^(?:若|倘|假如|要是|莫非|岂|难道|若是)|[？?]$/u.test(q.slice(1,-1).trim())?'':q);
+}
+// 同一项处置可以被提出、被否决，也可以确实执行。否定只管眼前这一项，不能让后面的实罚跟着消失。
+function layoutDispositionDenied(line,action){
+  const left=line.slice(0,action.index),right=line.slice(action.index+action[0].length);
+  if(/(?:未|不曾|并无|没有).{0,2}(?:减|少|薄|疏|淡|扣)/.test(action[0])||
+      /(?:未|没|没有|不曾|不予|无须|免于|未曾|不必|不肯|并无|无需|并未|不再|拒绝)(?:再|能|肯|被|有|受到)?$/.test(left))return true;
+  return /(?:收回|撤[下销回]|驳回|划去)(?:了)?(?:[这那原一]?[张道份纸条])?$/.test(left)||
+    /^[^，；。]{0,8}?(?:作废|作罢|撤[下销回]|驳回|收回)/.test(right);
+}
+// 地点、案由与刑罚不是一回事；只把叙事中宣告或执行的额外处置当作越界。
+function layoutExtraDisposition(text,f,purpose){
+  let assertions=layoutAssertions(text);
+  const source=[f.把柄,f.指控,f.前案?.把柄,...(f.证据||[]).map(e=>e.核得)].filter(Boolean);
+  const paragraphs=assertions.split(/(?<=[。！？；\n])/);
+  assertions=paragraphs.map(line=>{
+    if(/(?:当即|当场|奉旨|下旨|判定|裁定|处以|被罚|责令|遂|终究)[^。！？]{0,40}/.test(line))return line;
+    if(!/案卷|札记|字据|指控|指称|指她|指你|声称|传言|旧案|上回|所写|写的是|写着|写了|引述|记载|口供|凭证/.test(line))return line;
+    for(const material of source)for(const clause of material.split(/[。！？；，]/).filter(x=>x.length>=6))line=line.replaceAll(clause,'');
+    return line;
+  }).join('');
+  if(purpose==='favor')assertions=assertions.replaceAll('失宠','');
+  if(purpose==='silver')assertions=assertions.replaceAll('罚银','');
+  for(const line of assertions.split(/[。！？；\n]/)){
+    if(!line.trim())continue;
+    // 只授权实际既定后果，不能判额外处罚；场所本身可以在案情中出现。
+    const actual=/(?:打入|罚入|贬入|关入|押入|送进|迁入|发往|发配|幽禁于|罚.{0,4}(?:去|入|住))冷宫|(?:奉旨|下旨|当即|遂|已|判|被罚|罚其|命她|令她|命你|令你).{0,12}(?:禁足|降位|赐死|杖责|撤牌)|(?:禁足|降位|赐死|杖责|撤牌)(?:了|三|一|半|即日|为)/.test(line);
+    if(actual||JOURNAL_RULING.test(line)||/禁足|降位|赐死|杖责|撤牌|[加扣另]罚/.test(line))return true;
+  }
+  return false;
+}
+// 只核对明确归属于主控的发言，以及已执行的当场后果。
+function layoutSceneScope(text,end,f){
+  const hero=f.你;
+  if(hero?.对上自称){
+    for(const spoken of text.matchAll(/(?:^|[。！？；，\n])你[^。！？；，「“]{0,18}(?:道|说|答|问|辩|回)[：:]?[「“]([^」”]+)[」”]/gu)){
+      if(/^(?:奴婢|奴才|老奴|朕|哀家|臣)(?:[，。\s]|(?!妾))/u.test(spoken[1].trim()))return false;
+    }
+  }
+  // 永久与数日后不是这一场的已定结果；台词中的假设另由裁定核对。
+  const ending=layoutAssertions(end);
+  return !/(?:从此|自此|永远|再也|此生|终身|一辈子)[^。！？；]{0,15}(?:不能|不再|回不来|不可|不得|再不|失宠|断绝)|(?:次日|翌日|[一二三四五六七八九十数几]+日后|下[一]?旬)[，：、]/u.test(ending);
+}
+function layoutEndingMatches(end,mark,f,text){
+  if(mark.status==='exposed'&&!/伪|假|破绽|识破/.test(text))return false;
+  const applied=(f.指控?mark.status==='failure':mark.status==='success')&&!f.挡险&&!f.已到下限;
+  if(f.挡险&&!text.includes(f.挡险))return false;
+  if(!end||!LAYOUT_OUTCOME[mark.purpose])return false;
+  const prior=layoutAssertions(text.slice(0,text.length-end.length));
+  const decisions=prior.split(/[；。！？\n]/).filter(line=>
+    /(?:当即|已(?:经|然)?|遂|终究|下旨|裁定|认定|判定|奉旨|当场宣|从此|自此)/.test(line)&&
+    !/(?:若|倘|尚未|还未|担心|据说|上回|旧案|那年|曾经)/.test(line));
+  const resolved=[...decisions,layoutAssertions(end)].join('\n');
+  if(f.指控&&(mark.status==='success'?/指控(?:遂|已|终)?(?:坐实|成立)|过失记在你/.test(resolved):
+      /(?:指控|问帖|状子).{0,5}(?:不成立|不实|撤下|撤回|驳回)|洗清.{0,5}嫌疑/.test(resolved)))return false;
+  // 先用案卷本身对照另一种判决。即使另一种收尾没直说“处罚”，也不能照搬到本案。
+  const d=f.指控&&Object.values(RESPONSE_CASES).find(x=>x.claim===f.指控&&x.purpose===mark.purpose);
+  const opposite=!f.指控?LAYOUT_ROUTES[mark.purpose]?.[applied?'failure':'success']:
+    applied?d?.cleared:d?.upheld||RESPONSE_PURPOSES[mark.purpose]?.upheld;
+  if(opposite&&timelineTextKey(resolved).includes(timelineTextKey(opposite)))return false;
+  // 三项结构化裁定已严格核对。像“只唤位号，再不叫小字”这样的含蓄收笔无需命中词表。
+  // 有明写的处置时，逐句检查方向、对象和有无加罚；否定和假设不能算成既成处置。
+  for(const line of resolved.split(/[，,；。！？\n]/)){
+    if(applied&&(LAYOUT_UNCHANGED.test(line)||mark.purpose==='story'&&/不肯|回绝|拒绝/.test(line)))return false;
+    for(const [purpose,pattern] of Object.entries(LAYOUT_OUTCOME)){
+      if(purpose==='story'&&mark.purpose!==purpose)continue;
+      // 帝前疏远的称呼和语气不等于两宫交恶。只有另一方也出现，才能据此判作离间。
+      if(purpose==='bond'&&mark.purpose!==purpose&&!/两宫|她们|两人之间|盟友|断交/.test(line))continue;
+      for(const action of line.matchAll(new RegExp(pattern.source,'gu'))){
+        if(layoutDispositionDenied(line,action)){
+          if(applied&&purpose===mark.purpose)return false;
+          continue;
+        }
+        if(!applied||purpose!==mark.purpose)return false;
+        if(['bond','story'].includes(purpose))continue;
+        const before=line.slice(0,action.index),after=line.slice(action.index+action[0].length);
+        const target=f.指控?'你':mark.target,wrong=f.指控?f.对手.称呼:'你';
+        const object=after.replace(/^(?:了|的(?:却|反倒|竟)?是)/,'');
+        if(object.startsWith(target)||!f.指控&&object.startsWith('她'))continue;
+        if(wrong&&object.startsWith(wrong)||f.指控&&object.startsWith('她'))return false;
+        if(wrong&&before.lastIndexOf(wrong)>Math.max(before.lastIndexOf(target),f.指控?-1:before.lastIndexOf('她')))return false;
+        if(f.指控&&before.includes('她')&&!before.includes('你'))return false;
+      }
+    }
+  }
+  return true;
+}
+function layoutProse(p,fail){
+  const fields=Object.keys(p).filter(k=>!['status','target','purpose'].includes(k));
+  const split=val=>Array.isArray(val)&&val.every(x=>typeof x==='string')?val.join('\n'):typeof val==='string'?val:'';
+  let body;
+  if(fields.length===4&&['opening','exchange','turn','ending'].every(k=>fields.includes(k)&&split(p[k]).trim()))
+    body=[p.opening,p.exchange,p.turn].map(split).join('\n');
+  else if(fields.every(k=>['story','scene','reply','narrative','ending'].includes(k))&&fields.filter(k=>k!=='ending').length===1)
+    body=split(p.scene??p.story??p.reply??p.narrative);
+  if(!body?.trim())fail('只写案卷要求的三项代码和交锋正文、落点，不加其他字段');
+  const prose=body.trim(),ending=split(p.ending).trim(),text=[prose,ending].filter(Boolean).join('\n');
+  const end=ending||prose.split(/(?<=[。！？\n])/).filter(x=>x.trim().length>1).at(-1)||'';
+  if('ending' in p&&!ending||text.length<82||text.length>630||!/[。！？…!?][」”’）]?$/u.test(text))fail('写完整的交锋、转折及结局，合计约二三百字');
+  return {text,end};
+}
+function parseLayoutStory(raw,mark,s){
+  const {p,fail:invalid}=parseModelObject(raw);
+  let stage='对象或裁决';
+  const fail=reason=>{
+    try{invalid(reason)}catch(e){e.layoutReason=stage;throw e}
+  };
+  if(typeof mark==='string'){
+    if(p.status!==mark||!['success','failure','exposed'].includes(mark)||typeof p.reply!=='string')fail('剧情须沿用既有布局结果');
+    const story=filterText(p.reply).trim();
+    if(story.length<12||story.length>420)fail('布局剧情正文长度不合适');
+    return story;
+  }
+  if(!p||p.status!==mark.status||p.target!==mark.target)fail('对象和结果代码必须照抄');
+  if(['help','decline'].includes(mark.status)){
+    if(typeof p.reply!=='string'||Object.keys(p).length!==3||!/^.{4,44}。$/u.test(p.reply)||
+      !/眉|眼|目光|语气|声音|指尖|神色|唇|袖|嗓音/.test(p.reply)||
+      /[「」“”{}<>]|答应|拒绝|作证|作保|承诺|改由|旁人|拒不|递交|不肯/.test(p.reply)||
+      layoutCastMismatch(p.reply,{},s))fail('只写说话时的神态');
+    return p.reply;
+  }
+  const f=mark.facts;
+  if(!f||p.purpose!==mark.purpose)fail('目的须沿用案卷');
+  stage='正文不完整';
+  const proseParts=layoutProse(p,fail);
+  const text=sceneNameNow(proseParts.text,s),end=sceneNameNow(proseParts.end,s);
+  stage='人物或处置越界';
+  // 旧档编号、原有时辰和案中物品数量可以保留；属性、罚金、补丁和另行处罚不进正文。
+  const prose=f.证据.reduce((out,e)=>out.replaceAll(e.题名,'凭据'),text);
+  if(/[{}<>]|statePatch|[+−%％]|[零一二三四五六七八九十百千万\d０-９]+两(?:银|[。！])|(?:忌惮|体质|银两|宠爱|好感|成算).{0,3}[零一二三四五六七八九十百千万\d０-９]+(?:两|点|成|级)/.test(prose))
+    fail('只写可见经过，删掉数字结算、面板字段和新增处罚');
+  if(layoutCastMismatch(text,f,s)||layoutExtraDisposition(text,f,mark.purpose))
+    fail('只用案卷内的称呼、凭据及既定后果，不能添人、添证或追加处罚');
+  if(f.对手.称呼&&!text.includes(f.对手.称呼)||f.牵涉盟友&&!text.includes(f.牵涉盟友.称呼))
+    fail('用现称写出已知对手与涉案盟友，不调换两人');
+  stage='案由或途径不合';
+  const fact=String(f.把柄||'').replaceAll(f.对手.称呼||'','');
+  if(!(f.指控?layoutMatchesFact(f.案由,text)||layoutMatchesFact(f.指控,text):layoutMatchesFact(fact,text)))
+    fail('写出指控或把柄中一件具体的事');
+  if(mark.purpose==='favor'&&!/御前|圣眷|帝|圣上|陛下|皇上|召见|传召|御案|养心殿/.test(text))
+    fail('写明此事怎样传到御前并影响圣眷');
+  stage='证据未写清';
+  for(const e of f.证据){
+    const detail=timelineTextKey(e.核得);
+    const content=timelineTextKey(text);
+    const specific=detail.length>=4&&Array.from({length:detail.length-3},(_,i)=>detail.slice(i,i+4)).some(part=>content.includes(part));
+    if(!specific&&!layoutMatchesFact(e.题名,text))fail('交锋中须写到「'+e.题名+'」或它核实的具体细节');
+  }
+  stage='所求不合';
+  if(mark.purpose==='story'&&!layoutMatchesFact(f.所求,text)&&!text.includes(f.所求.replace(/^请她办事：/,'').replace(/^让她/,'')))fail('说清本次具体所求');
+  stage='援助未写清';
+  const missing=layoutMissingAid(text,f.援助);
+  if(missing)fail('须写明'+missing.称呼+'如何'+missing.所为+'，不能代换证人');
+  stage='后果不合';
+  if(!layoutSceneScope(text,end,f)||!layoutEndingMatches(end,mark,f,text))fail('结尾必须与裁定的对象及后果一致：'+f.落点);
+  return text;
+}
+async function requestLayoutStory(s,mark,job){
+  const signal=job.controller.signal,help=['help','decline'].includes(mark.status);
+  const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回一个 JSON 对象，三个字段各写一次。status、target 分别原样复制结果代码、对象，reply 写一句神态。':LAYOUT_SCENE_PROMPT;
+  const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:mark.effect,已定事实:mark.facts||mark.summary,逐份证据题名:mark.facts?.证据?.map(e=>e.题名),在场援助:mark.facts?.援助?.map(a=>a.称呼+'：'+a.所为)});
+  const timeoutMs=LAYOUT_RULES.timeout,inkAction=job.inkAction=storyInk('story');
+  const deadline=Date.now()+timeoutMs;
+  const messages=[{role:'system',content:system},{role:'user',content:request}];
+  job.started=Date.now();
+  let timer;
+  const cutoff=new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Object.assign(Error('布局文案超时'),{timeout:true})),timeoutMs);
+  });
+  const aborted=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(abortedError()),{once:true}));
+  try{
+    for(let attempt=1;attempt<=2;attempt++){
+      job.attempts=attempt;
+      const remaining=deadline-Date.now();
+      const note=job.correction;
+      const opts={modelLane:'story',expect:'layoutResult',layoutMark:mark,inkAction,noRetry:true,noStream:true,background:true,
+        timeoutMs:remaining,maxTokens:help?220:1150,signal,messages:note?retryMessages(messages,note):messages};
+      try{
+        const raw=await Promise.race([aborted,callModel(request,opts),cutoff]);
+        const text=parseLayoutStory(raw,mark,s);
+        job.raw=raw;
+        return text;
+      }catch(e){
+        // 只纠正未采纳的格式或内容；同一已定案卷、同一笔墨行动、同一总时限。
+        if(help||attempt!==1||signal.aborted||!e.invalidJson||deadline-Date.now()<12000||(inkAction?.sent||0)>=2)throw e;
+        job.correction='【复核】请针对以下校验要求重新写整场，不改变卷内材料及裁决：'+String(e.message||'按案卷字段完整返回').slice(0,200)+'。';
+      }
+    }
+  }finally{clearTimeout(timer)}
+
+}
+
 function parseMiaoyanReply(raw){
   const {p,fail}=parseModelObject(raw);
   if(typeof p.reply!=='string'||!p.reply.trim()||/[\r\n]/.test(p.reply.trim()))fail('妙言 JSON 须返回一条回复');
@@ -1116,8 +1543,18 @@ function guardExitedStory(p,s){
   const exits=storyExitAliases(s);
   if(!exits.size)return p;
   const named=t=>storyExitText(t,exits);
+  // 允许在世者谈论已入案的死讯、医案和遗物，仍不允许亡者出场或另遣人传话。
+  const past=chunk=>courtCurrents(s).some(c=>{
+    if(!c.inquest||!c.trail.some(r=>r.title==='薨逝'&&r.heard!=null))return false;
+    const victim=c.deceased||c.victim,n=s.npcs?.[victim];
+    const names=[victim,n?.name,n?.realName,npcLifeName(victim,s)].filter(Boolean);
+    if(!names.some(x=>chunk.includes(x))||[...exits.keys()].some(x=>chunk.includes(x)&&!names.includes(x)))return false;
+    const action=chunk.replace(/(?:太医|医官)(?:到|在|直到|三更|才|被放|得以|准许){0,5}(?:进门|进殿|入殿)/g,'');
+    return /生前|身后|薨逝|身故|死因|故去|末次|病逝|丧仪|医案|死讯|遗物|急召|一案|过世|去世/.test(chunk)&&
+      !/派|遣|传话|递话|叫我|托我|捎|来访|来见|进门|进殿|入殿|走进|开口|驾到|现身|来信|正要|明日|等你|在等|走来|复生|复活/.test(action);
+  });
   const clean=t=>named(t)?(t.match(/[^。！？!?；;\n]+[。！？!?；;]*[」』”’]?\n*|\n+/g)||[])
-    .filter(chunk=>!named(chunk)).join('').trim():t;
+    .filter(chunk=>!named(chunk)||past(chunk)).join('').trim():t;
   const list=(v,fn)=>Array.isArray(v)?v.map(fn).filter(Boolean):v;
   const eligibleRow=row=>!named(typeof row==='string'?row:JSON.stringify(row))?row:null;
   const sc=p.scene;
@@ -1156,8 +1593,194 @@ function guardExitedStory(p,s){
   }
   return p;
 }
-function parsePayload(raw){
+// 同一次回包里，未裁定的私谋既不是正文也不是通用补丁。阻止模型把同一句
+// 同时复制进旁白、对白、人物记忆或另一路待办。已公开的物名仍可在当面谈话中提及。
+function separateCourtPlan(p){
+  delete p._courtPlan;
+  const plan=p.statePatch?.courtPlan||p.courtPlan;
+  if(!plan)return;
+  if(p.statePatch)delete p.statePatch.courtPlan;
+  delete p.courtPlan;
+  Object.defineProperty(p,'_courtPlan',{value:plan,configurable:true});
+  const proposals=Array.isArray(plan)?plan.slice():[plan];
+  if(proposals.length===1&&proposals[0]&&typeof proposals[0]==='object'){
+    const ids=Object.keys(proposals[0]);
+    if(ids.length===1&&/^[1-4]$/.test(ids[0]))proposals[0]=proposals[0][ids[0]];
+  }
+  const words=[];
+  const book=typeof state==='undefined'?null:state?.npcLife;
+  // 同一回包里的帝宠、记忆等是另一条写入路径。幕后角色没有到场，不让它给提案提前结算。
+  const offstage=new Set();
+  const live=book?.currents?.find(c=>c.kind==='free'&&(c.closed==null||c.id===book.newsDraft?.current));
+  const address=id=>{
+    if(!id||typeof id!=='string')return;
+    const name=typeof state!=='undefined'&&state?.npcs?.[id];
+    const names=[id,name?.name,name?.realName,name&&typeof npcLifeName==='function'&&npcLifeName(id)].filter(Boolean);
+    if(names.includes(p.scene?.who))return;
+    for(const s of names)offstage.add(s);
+  };
+  for(const r of proposals.slice(0,4)){
+    if(!r||typeof r!=='object')continue;
+    const pair=book?.deliberation?.pairs?.[Number(r.pair)-1];
+    for(const id of [pair?.a,pair?.b,pair?.w,r.who,r.target,live?.actor,live?.victim,live?.witness])address(id);
+  }
+  const known=new Set((book?.currents||[])
+    .filter(c=>c.trail?.some(r=>r.notice&&r.heard!=null)).map(c=>c.item));
+  const key=t=>String(t??'').replace(/[^\p{L}\p{N}]/gu,'');
+  for(const r of proposals.slice(0,4)){
+    if(!r||typeof r!=='object')continue;
+    for(const k of ['why','act','next','sign','seen','stake','item','news','ifSigned','ifRefused']){
+      if(typeof r[k]!=='string'||known.has(r.item)&&['item','stake'].includes(k))continue;
+      const s=key(r[k]);
+      if(s.length>=(k==='item'?2:5))words.push(s);
+      if(['news','ifSigned','ifRefused'].includes(k)){
+        for(const line of r[k].split(/[。！？!?\n]/))if(key(line).length>=5)words.push(key(line));
+      }
+    }
+  }
+  if(offstage.size){
+    for(const k of ['emperorFavor','npcArc','npcMemory','emperorStory']){
+      const table=p.statePatch?.[k];
+      if(!table||typeof table!=='object')continue;
+      for(const id of Object.keys(table))if(offstage.has(id))delete table[id];
+      if(!Object.keys(table).length)delete p.statePatch[k];
+    }
+    if(Array.isArray(p.dossier))p.dossier=p.dossier.filter(r=>![r?.who,r?.name,r?.id,r?.npc].some(id=>offstage.has(id)));
+    if(Array.isArray(p.changes))p.changes=p.changes.filter(t=>!/宠爱|忌惮|帝宠|位份/.test(t)||![...offstage].some(n=>String(t).includes(n)));
+  }
+  if(!words.length)return;
+  const copied=v=>{
+    const text=key(typeof v==='string'?v:JSON.stringify(v));
+    return words.some(s=>text.includes(s));
+  };
+  const clean=t=>t.split(/(?<=[。！？!?\n])/).filter(line=>!copied(line)).join('');
+  for(const obj of [p,p.scene,p.statePatch]){
+    if(!obj||typeof obj!=='object')continue;
+    for(const [k,v] of Object.entries(obj)){
+      if(obj===p&&['scene','statePatch'].includes(k))continue;
+      if(Array.isArray(v))obj[k]=v.filter(row=>!copied(row));
+      else if(typeof v==='string'&&copied(v))obj[k]=clean(v);
+      else if(k==='npcLife'&&v&&typeof v==='object'){
+        const safe=[];
+        for(const [name,row] of Object.entries(v)){
+          if(!copied(row))safe.push([name,row]);
+          // 同一人捎来的私话单独验收。不能让泄露提案的经过吞掉合规的回话，反过来也一样。
+          else if(row&&typeof row.回话==='string'){
+            const {回话,...rest}=row;
+            if(!copied(rest))safe.push([name,rest]);
+            else if(!copied(回话))safe.push([name,{回话}]);
+          }
+        }
+        obj[k]=Object.fromEntries(safe);
+      }
+      else if(v&&typeof v==='object'&&copied(v))delete obj[k];
+    }
+  }
+}
+// 有的模型填完一栏又原样抄了一遍空格子。JSON.parse 会把刚写完的句子吃掉。
+// 只去掉紧跟同名实值的空串。其余完整字符串逐个跳过，不能把对白里的引号当成字段，
+// 也不替谋划、结算等其他字段挑选版本。还原的句子照常核对当事人、实作和已知事实。
+function journalOmitBlankCopies(raw){
+  if(typeof raw!=='string'||!/"(?:私心|经过|回话)"\s*:\s*"\s*"/.test(raw))return raw;
+  return raw.replace(/("(?:私心|经过|回话)")(\s*:\s*"(?:[^"\\]|\\.)+")(?:\s*,\s*\1\s*:\s*"\s*")+|"(?:[^"\\]|\\.)*"/g,
+    (whole,label,value)=>label?label+value:whole);
+}
+// 有的模型把下一人的两栏写进上一人名下，一路嵌到底。只拆歇下时点过名、
+// 各自有完整两栏的条目。优先保留外层原稿，不合并同名人的私心、经过和回话。
+function journalSeparateRows(life,people){
+  if(!people?.length||!life||typeof life!=='object'||Array.isArray(life))return life;
+  const names=new Set(people.map(p=>p.name));
+  const roster=[...names];
+  const table={...life},pending=Object.keys(life).filter(k=>names.has(k));
+  const labelled=row=>typeof row?.私心==='string'&&typeof row?.经过==='string';
+  for(const name of pending){
+    const row=table[name];
+    if(!labelled(row))continue;
+    // 有的模型将对方的反应另写在无名栏。只能接回刚才点明的同一个人，
+    // 与前句一起核验。既不把它当作给主角的回话，也不允许它多带进一个人。
+    if(typeof row['']==='string'){
+      const tail=row[''].trim();
+      if(!tail||roster.some(n=>tail.startsWith(n)&&row.经过.includes(n))&&
+        !roster.some(n=>n!==name&&tail.includes(n)&&!row.经过.includes(n))){
+        table[name]={...row};
+        delete table[name][''];
+        if(tail)table[name].经过+=(/[。！？；]$/.test(row.经过)?'':'。')+tail;
+      }
+    }
+    for(const [next,body] of Object.entries(row)){
+      if(!names.has(next)||!labelled(body))continue;
+      if(table[name]===row)table[name]={...row};
+      delete table[name][next];
+      if(Object.hasOwn(table,next))continue;
+      table[next]=body;
+      pending.push(next);
+    }
+  }
+  return table;
+}
+// 只有无正文的精简请求可兼容省略外壳。只取两类提案，其他字段即使存在也没有结算入口。
+function parsePrivateLife(raw,people){
+  const journal=typeof npcJournalEnabled==='function'&&npcJournalEnabled();
+  const {p}=parseModelObject(journal?journalOmitBlankCopies(raw):raw);
+  const patch=p.statePatch||p;
+  const plan=patch.courtPlan||p.courtPlan||((patch.who&&patch.target||patch.pair)&&patch.move?patch:null);
+  // 合写偶尔把整张名册放在 statePatch 旁边。只认一张，不合并两处，也不接受多出来的数值改动。
+  const life=journal?journalSeparateRows(patch.npcLife??p.npcLife,people):patch.npcLife;
+  const scoped={statePatch:{courtPlan:plan,npcLife:life}};
+  separateCourtPlan(scoped);
+  const s=typeof state==='undefined'?null:state;
+  const rows=scoped.statePatch?.npcLife,omitted=new Map();
+  if(journal&&life&&typeof life==='object'&&!Array.isArray(life)){
+    // 经手人不能在近况里透露未决提案，私话也不能让故人重新出场。两栏分开查，
+    // 并把退稿原因留给用量统计，不能一概说模型没写。
+    const exits=storyExitAliases(s);
+    for(const name of Object.keys(life)){
+      const row=rows?.[name];
+      if(!Object.hasOwn(rows||{},name)||row!==life[name]&&typeof row?.回话==='string'&&Object.keys(row).length===1)
+        omitted.set(name,'与待判的行动重合');
+      if(!row||!exits.size||typeof row.回话!=='string')continue;
+      const {回话,...rest}=row;
+      if(storyExitText(回话,exits))rows[name]=rest;
+      else if(storyExitText(JSON.stringify(rest),exits)){
+        rows[name]={回话};
+        omitted.set(name,'与在场人物或事实不符');
+      }
+    }
+  }
+  const table=guardExitedStory(scoped,s).statePatch?.npcLife;
+  if(journal&&rows&&rows!==table&&typeof rows==='object'&&!Array.isArray(rows)){
+    for(const name of Object.keys(rows))if(!Object.hasOwn(table||{},name))omitted.set(name,'与在场人物或事实不符');
+  }
+  return {npcLife:table,courtPlan:plan,...(omitted.size?{omitted}:{})};
+}
+function inkStoryShape(p,form,fail){
+  // 和气泡实际显示共用分段规则，避免拒掉已有台词、只省略空旁白的回包。
+  const sc=p.scene;
+  const parts=sc&&(typeof Game!=='undefined'&&Game.sceneParts?Game.sceneParts(sc):Array.isArray(sc.parts)?sc.parts:null);
+  const line=typeof sc?.line==='string'&&sc.line.trim();
+  const scene=!!(line||parts?.some(x=>typeof x?.text==='string'&&x.text.trim()));
+  const outcome=p.pendingOutcome;
+  const reply=['waiting','progress','done'].includes(outcome?.status)&&typeof outcome.note==='string'&&outcome.note.trim();
+  const log=p.statePatch?.log;
+  // SCENE_SETTLE_RULES 允许已经当面道别的场景没有收尾旁白，仍须明确结场且给出两栏结算。
+  const resolved=sc?.state==='resolve'&&Array.isArray(p.changes)&&p.statePatch&&
+    typeof p.statePatch==='object'&&!Array.isArray(p.statePatch);
+  const closed=form==='close'&&(resolved||typeof log==='string'&&log.trim()||reply);
+  if((form==='pending'||form==='close')&&reply&&!scene&&!(typeof p.narrative==='string'&&p.narrative.trim()))
+    p.narrative=reply;
+  if((scene||closed)&&p.narrative==null)p.narrative='';
+  if(scene&&form!=='close'&&p.hasEvent===undefined)p.hasEvent=true;
+  if(form==='banquet'&&(!scene||!p.hasEvent))fail('宴席须写入席场景和在场者的第一轮台词');
+  if(!scene&&!closed&&!(typeof p.narrative==='string'&&p.narrative.trim()))
+    fail('本场缺少可显示的经过或有效答复');
+}
+function parsePayload(raw,inkForm=''){
   const {p,fail}=parseModelObject(raw);
+  if(!p||typeof p!=='object'||Array.isArray(p))fail('剧情须返回一个 JSON 对象');
+  if(p.scene&&typeof p.scene==='string'&&/^\s*\{/.test(p.scene)){
+    try{p.scene=JSON.parse(p.scene)}catch(e){try{p.scene=JSON.parse(repairJsonText(p.scene))}catch(e2){}}
+  }
+  if(inkForm)inkStoryShape(p,inkForm,fail);
   // 已有当面台词或动作时可省略空旁白。截断的对象仍由上面的解析器拒绝，不能猜补结算。
   if(p.scene?.state==='ongoing'&&Array.isArray(p.scene.parts)&&p.scene.parts.some(part=>
     ['act','say'].includes(part?.type)&&typeof part.text==='string'&&part.text.trim())){
@@ -1174,20 +1797,24 @@ function parsePayload(raw){
   p.todo=asList(p.todo).map(x=>pendText(x).trim()).filter(Boolean);
   p.options=asList(p.options).map(asOption);
   if(p.eventSource!=null&&typeof p.eventSource!=='string')p.eventSource=asText(p.eventSource);
-  if(typeof p.scene==='string'&&/^\s*\{/.test(p.scene)){ // scene 被整个塞成 JSON 字符串：解开再用，别把原文当台词显示
-    try{p.scene=JSON.parse(p.scene)}catch(e){try{p.scene=JSON.parse(repairJsonText(p.scene))}catch(e2){}}
-  }
   if(p.scene!=null&&(typeof p.scene!=='object'||Array.isArray(p.scene)))p.scene={line:asText(p.scene)};
   if(p.scene){
-    if(p.scene.line!=null&&typeof p.scene.line!=='string')p.scene.line=asText(p.scene.line);
-    if(p.scene.who!=null&&typeof p.scene.who!=='string')p.scene.who=asText(p.scene.who);
-    if(p.scene.where!=null&&typeof p.scene.where!=='string')p.scene.where=asText(p.scene.where);
-    if(p.scene.when!=null&&typeof p.scene.when!=='string')p.scene.when=asText(p.scene.when);
+    for(const field of ['line','who','where','when']){
+      if(p.scene[field]!=null)p.scene[field]=asText(p.scene[field]);
+    }
     if(p.scene.options!=null)p.scene.options=asList(p.scene.options).map(asOption); // 字符串/单对象也不能留到 .map
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
+  // Model effects are commands, not persistent state. Normalize the common nested form before the witnessed-action gate.
+  if(p.statePatch&&Object.hasOwn(p.statePatch,'residenceMove')){
+    if(p.residenceMove==null)p.residenceMove=p.statePatch.residenceMove;
+    delete p.statePatch.residenceMove;
+  }
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   if(p.mainBeat!=null)p.mainBeat=String(p.mainBeat).trim();
-  return guardExitedStory(p,typeof state==='undefined'?null:state);
+  separateCourtPlan(p);
+  const result=guardExitedStory(p,typeof state==='undefined'?null:state);
+  if(inkForm&&result._exitBlocked)fail('请核对本场人物，已退场者不能再出场');
+  return result;
 }

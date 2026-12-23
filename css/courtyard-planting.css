@@ -1,0 +1,42 @@
+.plant-yard{display:grid;gap:8px;line-height:1.45}
+.plant-yard .sheet-note{margin:0 3px}
+.plant-bed{
+  padding:8px 12px;border-radius:8px;border:1px solid var(--line);
+  background:color-mix(in srgb,var(--card) 78%,transparent)
+}
+.plant-growing{background:linear-gradient(105deg,color-mix(in srgb,var(--card) 81%,#84a267),var(--card) 85%)}
+.plant-ripe{background:linear-gradient(105deg,color-mix(in srgb,var(--card) 72%,#dcab4e),var(--card) 85%)}
+.plant-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.plant-row>div{display:grid;gap:2px;min-width:0}
+.plant-row span,.plant-stock,.plant-seed small{font-size:13px;color:var(--ink-soft)}
+.plant-row small{display:inline-block;color:var(--gold);font-size:14px;margin-right:12px;font-weight:400}
+.plant-stock summary{font-size:15px;color:var(--ink);cursor:pointer}
+.plant-stock[open]{line-height:1.65}
+.plant-row .btn{min-height:44px;min-width:80px;width:auto;flex:none;padding:0 10px;white-space:nowrap;letter-spacing:.05em}
+.plant-picker{margin-top:8px;border-top:1px solid var(--line)}
+.plant-filters{display:flex;border-bottom:1px solid var(--line)}
+.plant-filters button{flex:1;min-height:42px;font-size:15px;letter-spacing:.1em;color:var(--ink-soft)}
+.plant-filters [aria-pressed=true]{color:var(--cinnabar);box-shadow:inset 0 -2px currentColor}
+.plant-seeds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.plant-seed:not([hidden]){
+  display:grid;grid-template-columns:1fr auto;gap:2px;align-items:baseline;
+  padding:6px 8px;min-height:50px;text-align:left;line-height:1.35;
+  background:var(--card);border:1px solid var(--line);border-radius:4px
+}
+.plant-seed span{font-size:13px;overflow-wrap:anywhere}
+.plant-seed b{font-size:16px}
+.plant-seed em{font-size:12px;color:var(--cinnabar)}
+.plant-seed small{grid-column:1/-1}
+.plant-seed:active,.plant-seed:focus-visible{border-color:var(--gold);background:var(--paper-deep)}
+.plant-market .nr-main{flex-direction:column;gap:2px}
+.plant-market .nr-role{font-size:13px;letter-spacing:0;white-space:normal;opacity:1}
+.plant-market .nr-rel{max-width:7em;white-space:normal;text-align:right}
+@media(max-width:360px){
+  .plant-bed{padding-inline:8px}
+  .plant-seed:not([hidden]){padding-inline:4px}
+  .plant-seed small,.plant-market .nr-role{font-size:12px}
+  .plant-row .btn{padding-inline:6px;letter-spacing:0}
+}
+@media(min-width:560px){
+  .plant-seeds{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

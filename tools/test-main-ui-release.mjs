@@ -9,5 +9,5 @@ test('菜单资源、长景与小游戏入口齐备；浏览器和 PWA 使用同
     assert.ok(link,file);assert.ok(worker.includes(link),link);assert.ok(existsSync(file));
   }
   for(const id of ['suju','qingling','bisha','xuanlu','zhuwei','zixiao'])assert.ok(existsSync('assets/rooms/panorama/'+id+'-meal-table.webp'));
-  for(const art of ['bottom-tab-marks.webp','haitang-folded-sprig.webp'])assert.ok(css.includes(art)&&worker.includes(art)&&existsSync('assets/ui/'+art));
+  for(const art of ['home-courtyard-v344.webp','haitang-folded-sprig.webp'])assert.ok(css.includes(art)&&worker.includes(art)&&existsSync('assets/ui/'+art));
 });

@@ -1,51 +1,60 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-364';
+const VERSION = 'hqy-374';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './css/panel-guides.css?v=287',
-  './js/panel-guides.js?v=322',
-  './css/fit-seams.css?v=286',
-  './js/wardrobe.js?v=283',
-  './js/fit-portraits.js?v=322',
-  './js/dressing.js?v=283',
-  './js/fit-pose.js?v=283',
-  './js/fit-seams.js?v=283',
-  './js/fitting.js?v=286',
+  './assets/fonts/silk-brush.woff2?v=346',
+  './assets/ui/start-path-background.webp?v=346',
+  './assets/ui/home-courtyard-v344.webp?v=344',
+  './css/game.css?v=371',
+  './css/panel-guides.css?v=370',
+  './css/poetry-meet.css?v=370',
+  './css/fit-seams.css?v=370',
+  './css/courtyard-planting.css?v=370',
+  './css/dance-practice.css?v=370',
+  './css/garden-apothecary.css?v=370',
+  './css/studio-practice.css?v=370',
+  './js/content.js?v=370',
+  './js/rules.js?v=370',
+  './js/wardrobe.js?v=370',
+  './js/social-visits.js?v=370',
+  './js/storage.js?v=370',
+  './js/sfx.js?v=370',
+  './js/trial.js?v331-d1',
+  './css/trial-survey.css?v=240',
+  './js/model.js?v=370',
+  './js/ui.js?v=374',
+  './js/fit-portraits.js?v=370',
+  './js/dressing.js?v=370',
+  './js/fit-pose.js?v=370',
+  './js/fit-seams.js?v=370',
+  './js/fitting.js?v=370',
+  './js/embroidery.js?v=370',
+  './js/cook-catch.js?v=370',
+  './js/incense-dial.js?v=370',
+  './js/room-pan.js?v=370',
+  './js/pill-press.js?v=370',
+  './js/go-puzzle.js?v=370',
+  './js/butterfly-save-consent.js?v=370',
+  './js/butterfly-tasks.js?v=370',
+  './js/butterfly.js?v=370',
+  './js/arts-practice.js?v=370',
+  './js/studio-practice.js?v=370',
+  './js/poetry-meet.js?v=370',
+  './js/game.js?v=370',
+  './js/panel-guides.js?v=370',
+  './js/courtyard-planting.js?v=370',
+
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',
   './assets/appearance/brocade.webp',
   './assets/fonts/room-dressing-brush.ttf?v=162',
-  './js/trial.js?v331-d1',
-  './css/trial-survey.css?v=240',
-  './css/game.css?v=341',
-  './css/studio-practice.css?v=181',
-  './js/content.js?v=283',
-  './js/rules.js?v=363',
-  './js/storage.js?v=330',
-  './js/model.js?v=315',
-  './js/sfx.js?v=215',
-  './js/ui.js?v=341',
-  './js/room-pan.js?v=287',
-  './js/pill-press.js?v=93',
-  './js/go-puzzle.js?v=93',
-  './js/arts-practice.js?v=215',
-  './js/studio-practice.js?v=181',
-  './css/poetry-meet.css?v=238',
-  './js/poetry-meet.js?v=238',
   './assets/scenes/qushui.webp',
-  './js/game.js?v=364',
-  './js/butterfly.js?v303',
-  './js/butterfly-tasks.js?v=291',
-  './js/butterfly-save-consent.js?v=290',
   './docs/butterfly-manual.md?v=292',
-  './js/cook-catch.js?v=94',
-  './js/embroidery.js?v=93',
-  './js/incense-dial.js?v=93',
   './manifest.webmanifest',
   './assets/fonts/zhuque-fangsong-subset.woff2',
   './assets/fonts/map-brush-labels.ttf?v=4',
@@ -106,6 +115,7 @@ async function precache() {
       try {
         if (await cache.match(path)) continue;
         const url = new URL(path, self.location.href);
+  if (url.pathname.startsWith('/api/trial/')) return;
         await cache.add(new Request(url, artFetchOptions(url)));
       } catch (err) { complete = false; } // 单件失败不拖累其余，下次启动可继续补齐
     }
@@ -123,7 +133,6 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.pathname.startsWith('/api/trial/')) return;
   if (url.origin !== self.location.origin) return; // 模型接口等跨域请求一律放行，不掺和
   if (req.mode === 'navigate') { e.respondWith(navigate(req)); return; }
   if (req.destination === 'script' || req.destination === 'style') {

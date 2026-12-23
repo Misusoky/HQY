@@ -6,30 +6,39 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<link rel="preload" href="assets/fonts/zhuque-fangsong-subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/zhuque-fangsong-subset.woff2?v=266" as="font" type="font/woff2" crossorigin>
 <title>红墙引</title>
 <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/icon-180.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest?v=276">
 <meta name="theme-color" content="#F4EEE4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="红墙引">
-<link rel="stylesheet" href="css/game.css?v=341">
-<link rel="stylesheet" href="css/panel-guides.css?v=287">
-<link rel="stylesheet" href="css/fit-seams.css?v=286">
-<link rel="stylesheet" href="css/poetry-meet.css?v=238">
+<script>
+// 在首屏取色前识别主屏幕启动，普通 Safari 标签页不改顶栏。
+if (navigator.standalone === true ||
+    (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout','none'))) {
+  document.documentElement.classList.add('ios-home');
+}
+</script>
+<link rel="stylesheet" href="css/game.css?v=371">
+<link rel="stylesheet" href="css/panel-guides.css?v=370">
+<link rel="stylesheet" href="css/poetry-meet.css?v=370">
+<link rel="stylesheet" href="css/fit-seams.css?v=370">
+<link rel="stylesheet" href="css/courtyard-planting.css?v=370">
+<link rel="stylesheet" href="css/dance-practice.css?v=370">
+<link rel="stylesheet" href="css/garden-apothecary.css?v=370">
+<link rel="stylesheet" href="css/studio-practice.css?v=370">
 <link rel="stylesheet" href="css/trial-survey.css?v=240">
-<link rel="stylesheet" href="css/studio-practice.css?v=181">
-<style>#screen-start .start-menu>.btn{margin:0}</style>
 </head>
 <body>
 
 <!-- ① 开局页：主菜单（继续 / 开新档 / 设置） -->
 <!-- 禁止在开局页底部添加版本号、build、字体、素材、署名等任何说明小字（用户要求，永久生效） -->
 <section id="screen-start" class="screen active">
-  <div class="start-menu" style="display:grid;gap:8px;width:min(300px,80vw)">
+  <div class="home-woven-actions">
     <button id="btnContinue" class="btn btn-primary" onclick="Trial.enter('continue')">继续本机进度</button>
     <button id="btnNewGame" class="btn btn-line" onclick="Trial.enter('new')">开新档</button>
     <button class="btn btn-ghost" onclick="Game.openSettings()">设置</button>
@@ -134,25 +143,28 @@
   <div id="homePan" class="home-pan" tabindex="0" role="region" aria-label="住处长景，可自由左右滑动">
     <div class="home-room-canvas" id="homeRoomCanvas">
       <div class="homebg"></div>
-      <div class="home-panorama-art" id="homeRoomPanorama" aria-hidden="true"><img id="homeRoomPlant" class="home-room-plant" src="assets/rooms/panorama/begonia-perch.webp?v=141" alt="" hidden></div>
+      <div class="home-panorama-art" id="homeRoomPanorama" aria-hidden="true"><img id="homeRoomPlant" class="home-room-plant" src="assets/rooms/panorama/suju-perch.webp?v=162" alt="" hidden></div>
       <div class="hotspots" id="hotspots">
     <button class="hs" id="hsAllowance" data-x="0.15" data-y="0.62" onclick="Game.claimAllowance()" style="display:none"><i></i><span>领取份例<b class="hs-dot"></b></span></button>
     <button class="hs" id="hsIntrigue" data-x="0.11" data-y="0.54" onclick="UI.openSheet('布局')"><i></i><span>布局</span></button>
-    <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
-    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
-    <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs hs-butterfly" id="hsButterfly" data-x="0.70" data-y="0.20" type="button" onclick="ButterflyGuide.open()" aria-label="迷糊蝶" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 48 40">
       <g class="bf-wing bf-left"><path d="M24 23C18 12 6 6 4 10c-3 6 3 15 13 15-7 0-8 5-5 8 3 4 10 0 12-8Z"/><path class="bf-vein" d="M8 13c6 1 11 5 15 10m-8 7 8-5"/></g>
       <g class="bf-wing bf-right"><path d="M24 23C30 12 42 6 44 10c3 6-3 15-13 15 7 0 8 5 5 8-3 4-10 0-12-8Z"/><path class="bf-vein" d="M40 13c-6 1-11 5-15 10m8 7-8-5"/></g>
       <path class="bf-body" d="M24 27v-9m0 1-3-6m3 6 3-6"/>
     </svg><b class="hs-dot" id="hsButterflyDot" aria-hidden="true" hidden></b></button>
-    <button class="hs" id="hsDressing" data-x="0.73" data-y="0.44" type="button" onclick="Fitting.open()" aria-haspopup="dialog"><i></i><span>梳妆</span></button>
+    <button class="hs" id="hsDressing" data-x="0.62" data-y="0.38" type="button" onclick="Fitting.open()" aria-haspopup="dialog"><i></i><span>梳妆</span></button>
+    
+    <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
+    <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
+    <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
     <button class="hs" id="hsSkills" data-x="0.90" data-y="0.60" onclick="Game.openSkills()"><i></i><span>才艺修习</span></button>
     <button class="hs hs-up" id="hsMeal" data-x="0.93" data-y="0.80" onclick="Game.openMeal()"><i></i><span>传膳</span></button>
     <button class="hs hs-up" id="hsRest" data-x="0.20" data-y="0.92" onclick="Game.restFlow()"><i></i><span>歇下一旬</span></button>
   </div>
     </div>
   </div>
+  <div class="home-banner"><span id="homeName"></span><i aria-hidden="true"></i></div>
+  <div class="home-distance" aria-hidden="true"></div>
   <div id="dim"></div>
   <nav class="tabbar">
     <button class="tab" data-tab="状态" onclick="UI.openSheet('状态',this)" aria-label="状态">
@@ -238,10 +250,11 @@
     <button class="hs" style="left:18%;top:52%" onclick="Game.cityGo('eastMarket')"><i></i><span>东市</span></button>
     <button class="hs" style="left:85%;top:53%" onclick="Game.cityGo('westMarket')"><i></i><span>西市</span></button>
     <button class="hs" style="left:56%;top:71%" onclick="Game.cityGo('teahouse')"><i></i><span>茶楼</span></button>
-    <button class="hs" style="left:91%;top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
+    <button class="hs" style="left:min(91%,calc(100% - 36px));top:29%" onclick="Game.cityGo('temple')"><i></i><span>寺观</span></button>
     <button id="cityFamily" class="hs" style="left:21%;top:86%" onclick="Game.cityGo('family')"><i></i><span>回府</span></button>
     <button class="hs" style="left:82%;top:85%" onclick="Game.cityGo('blackMarket')"><i></i><span>黑市</span></button>
-  </div>
+  
+</div>
 </div>
 <!-- 场景页：点目的地先进景，再择行事 -->
 <div class="placeview" id="placeview">
@@ -250,16 +263,6 @@
     <div class="place-acts" id="placeActs"></div>
   </div>
 </div>
-<dialog id="cityPurchaseConfirm" class="rules-dialog menu-gauze" aria-labelledby="cityPurchaseTitle" aria-describedby="cityPurchaseQuote" oncancel="event.preventDefault();UI.closeNativePopup(this)">
-  <div class="rm-card">
-    <div class="rm-title" id="cityPurchaseTitle">确认购买</div>
-    <div class="rm-body"><p id="cityPurchaseQuote"></p></div>
-    <form method="dialog" class="rm-ops">
-      <button class="btn btn-line" value="cancel" autofocus>取消</button>
-      <button class="btn btn-primary btn-paper" value="buy">确认购买</button>
-    </form>
-  </div>
-</dialog>
 <dialog id="rulesDialog" class="rules-dialog menu-gauze" aria-labelledby="rulesDialogTitle">
   <div class="rm-card">
     <div class="rm-title" id="rulesDialogTitle"></div>
@@ -267,10 +270,29 @@
     <form method="dialog" class="rm-ops"><button class="btn btn-primary" autofocus>知道了</button></form>
   </div>
 </dialog>
+<dialog id="fitting" aria-labelledby="fitTitle" oncancel="event.preventDefault();Fitting.close()">
+  <div class="restmodal menu-gauze" onclick="if(event.target===this)Fitting.close()">
+    <div class="rm-card">
+      <header><button onclick="Fitting.close()">返回</button><h2 id="fitTitle">外观</h2><span id="fitState" aria-live="polite"></span></header>
+      <div class="fit-stage" role="img">
+        <canvas aria-hidden="true" hidden></canvas>
+      </div>
+      <section class="fit-rack">
+        <nav><button onclick="Fitting.tab('top')">上装</button><button onclick="Fitting.tab('skirt')">下装</button><button onclick="Fitting.tab('full')">全身</button><button data-fit-head="hair" onclick="Fitting.tab('hair')" disabled>发型</button><button data-fit-head="makeup" onclick="Fitting.tab('makeup')" disabled>妆容</button></nav>
+        <div id="fitItems" role="group"></div>
+      </section>
+      <div class="fit-askbar" id="fitAskBar" hidden>
+        <div class="fit-ask-label" aria-live="polite"><span id="fitAccessoryName"></span><small id="fitAskResult" hidden></small></div>
+        <button type="button" class="btn btn-paper" id="fitAskPinned" onclick="Fitting.dress()">请侍女梳妆</button>
+      </div>
+      <footer id="fitClothes"><button onclick="Fitting.reset()">恢复原搭配</button><button class="btn btn-paper" onclick="Fitting.confirm()">确认换装</button></footer>
+    </div>
+  </div>
+</dialog>
 <div class="restmodal menu-gauze" id="restModal">
   <div class="rm-card">
     <div class="rm-title" id="restTitle">歇下一旬</div>
-    <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，精力尽复，醒来又是新的一旬。</div>
+    <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，醒来又是新的一旬。</div>
     <div class="rm-ops"><button class="btn btn-line" onclick="Game.dismissRest()">再撑一撑</button><button class="btn btn-primary btn-paper" onclick="Game.restNow()">休息，进入下一旬</button></div>
   </div>
 </div>
@@ -310,9 +332,23 @@
     <div class="rm-body"><p>天还没亮，丧钟先响了。帘外跪了一地的人，谁也不敢抬头。</p>
     <p>你想起入宫那夜的信。那时你摸着印角的缺口，怕自己一开口，就会叫出一声母亲。</p>
     <p>如今钟响过第二遍，你轻轻叫了一声。殿里没有人应。</p></div>
-    <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="Game.leaveHeqinFinale()">回到标题</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary" onclick="ButterflyChronicle.enterEnding('regicide')">循蝶而去</button></div>
   </div>
 </dialog>
+
+
+<dialog id="cityPurchaseConfirm" class="rules-dialog menu-gauze" aria-labelledby="cityPurchaseTitle" aria-describedby="cityPurchaseQuote" oncancel="event.preventDefault();UI.closeNativePopup(this)">
+  <div class="rm-card">
+    <div class="rm-title" id="cityPurchaseTitle">确认购买</div>
+    <div class="rm-body"><p id="cityPurchaseQuote"></p></div>
+    <form method="dialog" class="rm-ops">
+      <button class="btn btn-line" value="cancel" autofocus>取消</button>
+      <button class="btn btn-primary btn-paper" value="buy">确认购买</button>
+    </form>
+  </div>
+</dialog>
+
+
 <dialog id="butterflyDialog" class="rules-dialog butterfly-dialog menu-gauze" aria-labelledby="butterflyTitle" oncancel="event.preventDefault();ButterflyGuide.close()">
   <div class="rm-card">
     <div class="sheet-head"><div class="sheet-title" id="butterflyTitle" tabindex="-1">迷糊蝶</div><button class="sheet-close" type="button" onclick="ButterflyGuide.close()">收起</button></div>
@@ -335,7 +371,7 @@
       <div class="butterfly-points" id="butterflyPoints"></div>
       </div>
       <div class="rm-ops"><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
-      <div class="butterfly-manual-entry"><button type="button" id="butterflyManual" class="minibtn" aria-haspopup="dialog" onclick="ButterflyGuide.openManual()">查玩家手册 · 免费</button></div>
+      <div class="butterfly-manual-entry"><button type="button" id="butterflyManual" aria-haspopup="dialog" onclick="ButterflyGuide.openManual()">查玩家手册 · 免费</button></div>
     </form>
   </div>
 </dialog>
@@ -345,6 +381,43 @@
     <div id="butterflyManualBody" class="rm-body" aria-live="polite"></div>
   </div>
 </dialog>
+<dialog id="intriguePlanDialog" class="rules-dialog menu-gauze" aria-labelledby="intriguePlanTitle" onclose="Game.clearIntriguePlan()">
+  <div class="rm-card">
+    <div class="rm-title" id="intriguePlanTitle" tabindex="-1" autofocus>请构思你的布局</div>
+    <div class="rm-body">
+    <p class="sheet-note" id="intriguePlanGoal"></p>
+    <textarea id="intriguePlanText" aria-label="你的布局" class="inp" maxlength="140" rows="4" aria-describedby="intriguePlanHint" style="font-size:16px;resize:vertical"></textarea>
+    <p class="sheet-note" id="intriguePlanHint">这里只写打算。进场后，亮证、开条件都由你自己决定。</p>
+    <p class="sheet-note" id="intriguePlanExample" aria-live="polite"></p>
+    <div class="setbtns">
+      <button type="button" class="chat-tool" onclick="Game.cycleIntriguePlan()">换一句</button>
+      <button type="button" class="chat-tool" onclick="Game.useIntriguePlanExample()">用这句</button>
+      <button type="button" class="chat-tool" id="intriguePlanSuggest" onclick="Game.suggestIntriguePlan()">AI 帮我写</button>
+    </div>
+    <p class="sheet-note" id="intriguePlanStatus" aria-live="polite"></p>
+    </div>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" onclick="Game.closeIntriguePlan()">返回</button>
+      <button type="button" class="btn btn-primary" onclick="Game.confirmIntriguePlan()">开始布局</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="layoutResultDialog" class="rules-dialog menu-gauze" oncancel="event.preventDefault();Game.finishLayoutResult()" aria-labelledby="layoutResultTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="layoutResultTitle" tabindex="-1" autofocus>布局结果</div>
+    <div class="rm-body" id="layoutResultBody">
+      <p id="layoutResultSummary"></p>
+      <p id="layoutResultStory" style="white-space:pre-line"></p>
+      <p class="case-risk" id="layoutResultEffect"></p>
+      <p class="sheet-note" id="layoutResultStatus" aria-live="polite"></p>
+    </div>
+    <div class="rm-ops">
+      <button type="button" id="layoutResultDone" class="btn btn-primary btn-paper" onclick="Game.finishLayoutResult()">知道了</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
@@ -376,7 +449,7 @@
 <div class="restmodal" id="dreamModal">
   <div class="rm-card">
     <div class="rm-title" id="dreamTitle">入梦</div>
-    <div class="rm-body" id="dreamBody" style="max-height:56vh;overflow:auto"></div>
+    <div class="rm-body" id="dreamBody"></div>
     <div class="rm-ops" id="dreamOps" style="flex-direction:column"></div>
     <div id="dreamStep" style="text-align:center;font-size:12px;color:var(--ink-soft);font-family:var(--sans);margin-top:8px"></div>
   </div>
@@ -393,7 +466,7 @@
 <div class="restmodal" id="promoteModal">
   <div class="rm-card promote-card">
     <div class="rm-title" id="promoteTitle">册命</div>
-    <div class="rm-body" id="promoteBody" style="max-height:52vh;overflow:auto"></div>
+    <div class="rm-body" id="promoteBody"></div>
     <div class="rm-ops"><button class="btn btn-primary" onclick="Game.closePromotion()">谢恩</button></div>
   </div>
 </div>
@@ -565,21 +638,14 @@
   <div class="rm-card" style="text-align:center">
     <div class="rm-title" id="busyTitle">铺排中<span class="busy-dots"><i>·</i><i>·</i><i>·</i></span></div>
     <div class="rm-body" id="busyBody" style="text-align:center">正在铺排……</div>
-    <div id="busyPoem" style="margin-top:14px"></div>
+    <div id="busyPoem" style="margin-top:14px">
+      <div id="busyPoemText" aria-live="polite"></div>
+      <button type="button" class="busy-poem-change" onclick="UI.nextBusyPoem()">换一句</button>
+    </div>
     <div id="busyElapsed" style="margin-top:10px;font-size:12px;color:var(--ink-soft);font-family:var(--sans)">已等候 0 秒</div>
   </div>
 </div>
 <!-- 整衣评语：品衣结果 -->
-<!-- 错误弹窗 -->
-<div class="restmodal" id="errModal">
-  <div class="rm-card">
-    <div class="rm-title" id="errTitle">出了岔子</div>
-    <div class="rm-body" id="errBody" style="max-height:44vh;overflow:auto"></div>
-    <div class="rm-ops"><button class="btn btn-line" onclick="Game.errBackHome()">回主界面</button><button class="btn btn-line" onclick="$('#errModal').classList.remove('on');Game.openSettings('API')">去设置</button><button class="btn btn-primary" onclick="Game.errRetry()">重试</button></div>
-  </div>
-</div>
-
-<!-- 脚本共享当前对局，按此顺序加载。 -->
 <!-- 曲水亭诗会 -->
 <div class="restmodal" id="poetryMeet">
   <section class="rm-card poetry-card" role="dialog" aria-modal="true" aria-labelledby="poetryTitle">
@@ -594,37 +660,16 @@
     </form>
   </section>
 </div>
-<dialog id="fitting" aria-labelledby="fitTitle" oncancel="event.preventDefault();Fitting.close()">
-  <div class="restmodal menu-gauze" onclick="if(event.target===this)Fitting.close()">
-    <div class="rm-card">
-      <header><button onclick="Fitting.close()">返回</button><h2 id="fitTitle">外观</h2><span id="fitState" aria-live="polite"></span></header>
-      <div class="fit-stage" role="img">
-        <canvas aria-hidden="true" hidden></canvas>
-      </div>
-      <section class="fit-rack">
-        <nav><button onclick="Fitting.tab('top')">上装</button><button onclick="Fitting.tab('skirt')">下装</button><button onclick="Fitting.tab('full')">全身</button><button data-fit-head="hair" onclick="Fitting.tab('hair')" disabled>发型</button><button data-fit-head="makeup" onclick="Fitting.tab('makeup')" disabled>妆容</button></nav>
-        <div id="fitItems" role="group"></div>
-      </section>
-      <div class="fit-askbar" id="fitAskBar" hidden>
-        <div class="fit-ask-label" aria-live="polite"><span id="fitAccessoryName"></span><small id="fitAskResult" hidden></small></div>
-        <button type="button" class="btn btn-paper" id="fitAskPinned" onclick="Fitting.dress()">请侍女梳妆</button>
-      </div>
-      <footer id="fitClothes"><button onclick="Fitting.reset()">恢复原搭配</button><button class="btn btn-paper" onclick="Fitting.confirm()">确认换装</button></footer>
-    </div>
+<!-- 错误弹窗 -->
+<div class="restmodal" id="errModal">
+  <div class="rm-card">
+    <div class="rm-title" id="errTitle">出了岔子</div>
+    <div class="rm-body" id="errBody" style="max-height:44vh;overflow:auto"></div>
+    <div class="rm-ops"><button class="btn btn-line" onclick="Game.errBackHome()">回主界面</button><button class="btn btn-line" onclick="$('#errModal').classList.remove('on');Game.openSettings('API')">去设置</button><button class="btn btn-primary" onclick="Game.errRetry()">重试</button></div>
   </div>
-</dialog>
-<script>
-// 在首屏取色前识别主屏幕启动，普通 Safari 标签页不改顶栏。
-if (navigator.standalone === true ||
-    (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout','none'))) {
-  document.documentElement.classList.add('ios-home');
-}
-</script>
-<script src="js/content.js?v=283"></script>
-<script src="js/rules.js?v=363"></script>
-<script src="js/storage.js?v=330"></script>
-<script src="js/sfx.js?v=215"></script>
+</div>
 
+<!-- 脚本共享当前对局，按此顺序加载。 -->
 <dialog id="trialInkNotice" class="rules-dialog" aria-labelledby="trialInkNoticeTitle">
   <div class="rm-card ink-notice-card">
     <div id="trialInkNoticeTitle" class="rm-title">试玩笔墨更新</div>
@@ -635,7 +680,6 @@ if (navigator.standalone === true ||
     <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" onclick="Trial.closeInkNotice()" autofocus>知道了</button></div>
   </div>
 </dialog>
-
 <dialog id="trialSurveyDialog" class="rules-dialog" aria-labelledby="trialSurveyTitle">
   <header class="trial-survey-head">
     <h2 id="trialSurveyTitle">试玩问卷</h2>
@@ -659,29 +703,34 @@ if (navigator.standalone === true ||
     <button type="submit" class="btn btn-primary">提交问卷</button>
   </form>
 </dialog>
-
+<script src="js/content.js?v=370"></script>
+<script src="js/rules.js?v=370"></script>
+<script src="js/wardrobe.js?v=370"></script>
+<script src="js/social-visits.js?v=370"></script>
+<script src="js/storage.js?v=370"></script>
+<script src="js/sfx.js?v=370"></script>
 <script src="js/trial.js?v331-d1"></script>
-<script src="js/model.js?v=315"></script>
-<script src="js/ui.js?v=341"></script>
-<script src="js/embroidery.js?v=93"></script>
-<script src="js/incense-dial.js?v=93"></script>
-<script src="js/room-pan.js?v=287"></script>
-<script src="js/pill-press.js?v=93"></script>
-<script src="js/go-puzzle.js?v=93"></script>
-<script src="js/cook-catch.js?v=94"></script>
-<script src="js/arts-practice.js?v=215"></script>
-<script src="js/studio-practice.js?v=181"></script>
-<script src="js/poetry-meet.js?v=238"></script>
-<script src="js/wardrobe.js?v=283"></script>
-<script src="js/fit-portraits.js?v=322"></script>
-<script src="js/dressing.js?v=283"></script>
-<script src="js/fit-pose.js?v=283"></script>
-<script src="js/fit-seams.js?v=283"></script>
-<script src="js/fitting.js?v=286"></script>
-<script src="js/butterfly-save-consent.js?v=290"></script>
-<script src="js/butterfly-tasks.js?v=291"></script>
-<script src="js/butterfly.js?v303"></script>
-<script src="js/game.js?v=364"></script>
-<script src="js/panel-guides.js?v=322"></script>
+<script src="js/model.js?v=370"></script>
+<script src="js/ui.js?v=374"></script>
+<script src="js/fit-portraits.js?v=370"></script>
+<script src="js/dressing.js?v=370"></script>
+<script src="js/fit-pose.js?v=370"></script>
+<script src="js/fit-seams.js?v=370"></script>
+<script src="js/fitting.js?v=370"></script>
+<script src="js/embroidery.js?v=370"></script>
+<script src="js/cook-catch.js?v=370"></script>
+<script src="js/incense-dial.js?v=370"></script>
+<script src="js/room-pan.js?v=370"></script>
+<script src="js/pill-press.js?v=370"></script>
+<script src="js/go-puzzle.js?v=370"></script>
+<script src="js/butterfly-save-consent.js?v=370"></script>
+<script src="js/butterfly-tasks.js?v=370"></script>
+<script src="js/butterfly.js?v=370"></script>
+<script src="js/arts-practice.js?v=370"></script>
+<script src="js/studio-practice.js?v=370"></script>
+<script src="js/poetry-meet.js?v=370"></script>
+<script src="js/game.js?v=370"></script>
+<script src="js/panel-guides.js?v=370"></script>
+<script src="js/courtyard-planting.js?v=370"></script>
 </body>
 </html>
