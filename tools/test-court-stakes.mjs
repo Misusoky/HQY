@@ -806,3 +806,74 @@ test('同姓同位不会借走别人的交情，结怨、初见封顶和使者�
   assert.doesNotMatch(run("relCue('来使')"),/66|沈贵嫔|沈容/);
   assert.equal(run("relOpeningNote('皇帝')"),'');
 });
+
+test('结案只按原来的判定点解释证据与援助。两者缺一不可、成算封顶、败局分别处理',()=>{
+  const {run,val}=fixture();
+  run(`const basis=(roll,chance,noProof,noAid,status='success')=>
+    layoutDecisiveActions({roll,chance,status},noProof,noAid)||[]`);
+  assert.deepEqual(val('basis(68,76,54,67)'),['证据','援助']);
+  assert.deepEqual(val('basis(67,76,54,67)'),['证据','援助']);
+  assert.deepEqual(val('basis(59,76,54,67)'),['证据']);
+  assert.deepEqual(val('basis(49,51,51,42)'),['援助']);
+  assert.deepEqual(val('basis(70,88,72,90)'),[]);
+  assert.deepEqual(val('basis(87,88,72,90)'),['证据']);
+  assert.deepEqual(val("basis(76,76,54,67,'failure')"),[]);
+  assert.deepEqual(val('basis(4,10,undefined,undefined)'),[]);
+});
+
+test('值房案靠代呈和交班牌才过关。旧档回执、正文和案卷一并核对，援助不冒充证词',()=>{
+  const {run,val}=fixture();
+  run(`restore();
+    const sc={id:'当值',stage:'布子',who:W,method:'duty',severity:2,clues:[]};
+    state.schemes.push(sc);openResponse(sc);
+    collectLayoutEvidence(state,sc,0);state.relationships[B].value=45;
+    const proofOnly=responseOdds(sc),speaker=askResponseAid(state,sc,B);
+    const both=responseOdds(sc);let rollCount=0;
+    layoutRoll=()=>{rollCount++;return {won:false,roll:99-proofOnly.counter}};
+    const receipt=resolveResponse(sc),facts=layoutDrafts.get(receipt).facts;
+    const before=JSON.stringify(state.protagonist.attributes);restore();
+    const repeat=resolveResponse(state.schemes.find(x=>x.id==='当值'));`);
+  assert.equal(run('speaker.role'),'代递申辩');
+  assert.equal(run('receipt.roll'),run('proofOnly.counter'));
+  assert.equal(run('receipt.chance'),run('both.counter'));
+  assert.deepEqual(val('facts.胜负所系'),['证据','援助']);
+  assert.match(run('receipt.story'),/柳贵人.*申辩.*交班牌.*逐句/);
+  assert.doesNotMatch(run('receipt.story'),/柳贵人.{0,10}(亲眼|作证|具结)/);
+  assert.equal(run('repeat'),null);
+  assert.equal(run('rollCount'),1);
+  assert.equal(run("state.schemes.find(x=>x.id==='当值').receipt.story"),run('receipt.story'));
+  assert.equal(run('JSON.stringify(state.protagonist.attributes)'),run('before'));
+});
+
+test('主动案的证据作用取扣减前的守方实力，不因对手失势而改写经过',()=>{
+  const {run,val}=fixture();
+  run(`state.npcs[B].fear=48;
+    const item={id:'别册',createdTurn:state.turn,spyLeverage:{npc:B,level:1,fact:'她越过值房，擅自动了当值名册。'},
+      evidence:[{title:'交班牌',text:'换班前已经填好了两个名字'}]};
+    state.spyLeverages.push(item);
+    const prior=layoutOdds(item,state,0);
+    let count=0;layoutRoll=()=>{count++;return {won:true,roll:prior}};
+    const r=resolveLeverageLayout(state,item,{id:'fear'});
+    const after=layoutOdds(item,state,0),facts=layoutDrafts.get(r).facts;`);
+  assert.ok(run('after>prior'));
+  assert.deepEqual(val('facts.胜负所系'),['证据']);
+  assert.equal(run('r.roll'),run('prior'));
+  assert.equal(run('count'),1);
+  assert.match(run('r.story'),/各执一词.*交班牌/);
+});
+
+test('持伪件败露后被还击，已查明才接上旧案，不能暗示旧指控属实',()=>{
+  const {run}=fixture();
+  run(`const prior={id:'伪证前案',turn:state.turn-1,target:W,name:W,status:'exposed',title:'伪造败露',
+      leverage:'她私下把王府来信送到乐署。',goal:'让她少几分宠爱',purpose:'favor',reaction:'还击'};
+    state.layoutResults.push(prior);
+    const sc={id:'伪证回击',stage:'布子',who:W,method:'duty',severity:2,clues:[]};
+    state.schemes.push(sc);openResponse(sc,{source:{id:prior.id,type:'还击',ref:'layout:'+prior.id}});
+    const snap=JSON.stringify(state),unknown=resolveResponse(sc);
+    state=JSON.parse(snap);pendingResponse().response.identified=true;
+    const known=resolveResponse(pendingResponse());`);
+  assert.doesNotMatch(run('unknown.story+JSON.stringify(layoutDrafts.get(unknown).facts)'),/伪件|伪造败露|陈妃|王府来信/);
+  assert.match(run('known.story'),/伪件已被识破/);
+  assert.doesNotMatch(run('known.story'),/王府来信/);
+  assert.equal(run('layoutDrafts.get(known).facts.前案.伪造已被识破'),true);
+});

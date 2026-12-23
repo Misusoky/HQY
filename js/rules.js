@@ -4095,10 +4095,9 @@ function layoutContest(s,{defender,quality,evidence,hasLeverage,actions=0}){
   const chance=limit(base-actions);
   return {strength,talent,standing,chance,counter:100-chance,baseCounter:100-base};
 }
-function layoutOdds(item,s=state){
+function layoutOdds(item,s=state,evidence=leverageEvidenceRows(item).length){
   const l=item.spyLeverage;
-  return layoutContest(s,{defender:l.npc,quality:layoutQuality(l),
-    evidence:leverageEvidenceRows(item).length,hasLeverage:!l.forgery}).chance;
+  return layoutContest(s,{defender:l.npc,quality:layoutQuality(l),evidence,hasLeverage:!l.forgery}).chance;
 }
 function layoutRoll(s,id,created,chance,seed=layoutSeed(s,id,created)){
   const roll=layoutPercent(seed,'布局');
@@ -4421,8 +4420,10 @@ function resolveLeverageLayout(s,item,selection){
   const summary=name+' · '+spec.goal+(won?'，此事已办成。':exposed?'，伪件被识破，所求未成。':'，未能办成。');
   const receipt={id,target,name,title,level,turn:Number(s.turn)||0,goal:spec.goal,purpose:spec.purpose,ally:spec.ally||null,status,chance,roll,quality,
     leverage:lever.fact,evidenceCount:count,evidence:leverageEvidenceRows(item).map(x=>x.title),summary};
+  // 要在扣掉对方威势之前比较，结案后再算会把刚发生的损失当成原有优势。
+  const withoutProof=won&&count?layoutOdds(item,s,0):chance;
   receipt.effect=settleLayoutEffects(s,{attacker:'player',level,won,goal:spec,target,receipt}).join(' · ');
-  prepareLayoutStory(s,receipt,item,{atFloor:receipt.loss===0});
+  prepareLayoutStory(s,receipt,item,{atFloor:receipt.loss===0,withoutProof});
   return recordLeverageResult(s,item,receipt);
 }
 
@@ -6270,7 +6271,15 @@ function layoutKnownPast(s,id){
   return [...news,...prior,...heard].filter(p=>s.turn-p.turn<=LAYOUT_RULES.historyTurns)
     .sort((a,b)=>b.turn-a.turn).slice(0,2).map(p=>String(p.line).slice(0,180));
 }
-function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
+// 沿用同一判定点，只有拿掉整类行动就会落败，才把它写作扭转胜负的关键。
+function layoutDecisiveActions(receipt,withoutProof,withoutAid){
+  if(receipt.status!=='success'||!(receipt.roll<receipt.chance))return;
+  const keys=[];
+  if(Number.isFinite(withoutProof)&&receipt.roll>=withoutProof)keys.push('证据');
+  if(Number.isFinite(withoutAid)&&receipt.roll>=withoutAid)keys.push('援助');
+  return keys.length?keys:undefined;
+}
+function prepareLayoutStory(s,receipt,item,{guard,atFloor,withoutProof,withoutAid}={}){
   const r=item.response,reverse=!!r,d=reverse&&RESPONSE_CASES[r.kind];
   const route=layoutHearing(receipt.purpose,receipt.leverage),id=reverse?r.identified?item.who:null:receipt.target;
   const aid=reverse?responseAidRows(item,s).filter(a=>LAYOUT_RULES.aid.includes(a.points)):[];
@@ -6300,18 +6309,19 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
     证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),所为:a.role})),
     旧事:layoutKnownPast(s,id),关联:previous||undefined,
     前案:prior?{当时称呼:prior.name,把柄:sceneNameNow(prior.leverage,s),所求:sceneNameNow(prior.goal,s),结果:prior.title,
-      先前回音:prior.echo?.text,契机:r.source.occasion?.context}:undefined,
+      伪造已被识破:prior.status==='exposed'||undefined,先前回音:prior.echo?.text,契机:r.source.occasion?.context}:undefined,
     场所:reverse&&d.purpose===r.purpose&&d.venue||route.venue,
     途径:reverse?'由递状人的指控引发查问，'+(d.purpose===r.purpose?'所争的是'+LAYOUT_GOALS[r.purpose]:route.way):route.way,
     争点:reverse?d.question:route.challenge,所求:reverse?LAYOUT_GOALS[r.purpose]:receipt.goal,
-    裁定:receipt.title,转折依据:reason,落点:ruling,挡险:protectedLoss||undefined,已到下限:spared||undefined};
+    裁定:receipt.title,转折依据:reason,胜负所系:layoutDecisiveActions(receipt,withoutProof,withoutAid),
+    落点:ruling,挡险:protectedLoss||undefined,已到下限:spared||undefined};
   // 切断所有回指，核对正文时也只准使用明面上的称呼。
   const mark={status:receipt.status,target:reverse?'主控':receipt.name,purpose:receipt.purpose,
     effect:receipt.effect,facts};
   layoutDrafts.set(receipt,mark);
   receipt.story=localLayoutStory(mark,d);
 }
-function localLayoutAid(aid,proof){
+function localLayoutAid(aid,proof,decisive){
   // 合写同一份差事，仍逐一留名。不能把递话写成亲见，也不能把婉拒者补进来。
   const groups=new Map();
   for(const a of aid){
@@ -6324,27 +6334,35 @@ function localLayoutAid(aid,proof){
       出面作保:(several?'一同':'当面')+'为你作保',
       代递申辩:(several?'先后':'')+'替你递上申辩'+(proof?'，请将「'+proof.题名+'」与状上的话一处看':''),
       帮忙递话:(several?'都':'')+'替你把话带到'}[role];
-    return names.join('、')+(action||role)+'。';
-  }).join('');
+    const line=names.join('、')+(action||role)+'。';
+    if(!decisive||groups.size>1)return line;
+    return line+({据实作证:'问话的人原还咬着「一面之词」不放，这回却接不上了。',
+      出面作保:'有人肯把自己的名声也押上，再问时，口气就变了。',
+      代递申辩:'那张问帖原要收走，这才又摊开，逐句同你的申辩核对。',
+      帮忙递话:'差点只听了一边的话就定了案。你这番分说总算赶上了。'}[role]||'');
+  }).join('')+(decisive&&groups.size>1?'若只凭你的话，这一问就要作结。几处回话一到，问帖又摊开了。':'');
 }
 function localLayoutStory(mark,d){
   const f=mark.facts,won=mark.status==='success',opponent=f.对手.称呼,ally=f.牵涉盟友?.称呼;
   const trim=t=>String(t).replace(/[。！？\s]+$/,'');
+  const proofMatters=f.胜负所系?.includes('证据'),aidMatters=f.胜负所系?.includes('援助');
   const proof=f.证据.map((e,i)=>{
     const finding=trim(e.核得).replace(/^「[^」]+」：/,'');
     const title='「'+e.题名+'」';
     if(!finding||finding.length>70)return '你引了'+title+'供人对照';
-    return (i===0?'你举出':i===1?'再看':'至于')+title+'，'+finding;
+    return (i===0?(proofMatters?'两边各执一词。你这才举出':'你举出'):i===1?'再看':'至于')+title+'，'+finding;
   }).join('。');
   if(f.指控){
     // 当事人未明时不替她发言。与旧案的联系只写主控亲历过的那一步。
     const earlier=trim(f.前案?.把柄||'');
     // 公开的契机已在同屏案摘中。正文只补两次问话怎样对调，不再照抄案摘。
-    const echo=earlier?'上回是你追着'+(f.递话者?.称呼||'她')+'问，提的正是那句「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」。今日被问的倒成了你。':'';
+    const priorName=f.递话者?.称呼||'她';
+    const echo=!earlier?'':f.前案.伪造已被识破?'上回你拿去质问'+priorName+'的伪件已被识破。这回轮到你答话了。':
+      '上回是你拿「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」这桩事追问'+priorName+'。今日轮到你答话。';
     const charge=opponent?opponent+'递状到'+f.场所+'，指你「'+f.案由+'」。':
       '告你「'+f.案由+'」的问帖递到了'+f.场所+'，递状人却还没查明。';
     const start=d.scene+charge+(ally?'这话也传到了'+ally+'耳中。':'')+echo;
-    const hearing='「'+f.争点+'？」'+d.answer+(proof?proof+'。':'')+localLayoutAid(f.援助,f.证据[0]);
+    const hearing='「'+f.争点+'？」'+d.answer+(proof?proof+'。':'')+localLayoutAid(f.援助,f.证据[0],aidMatters);
     const turn=won?f.转折依据:'可是，'+f.转折依据;
     return [start,hearing,turn+'。'+f.落点].join('\n');
   }
@@ -6389,7 +6407,12 @@ function resolveResponse(sc){
   const receipt={id:sc.id,title,turn:state.turn,level:sc.severity,status,roll:99-roll,chance:odds.counter,
     claim:d.claim,goal:d.title,purpose:r.purpose,ally:r.ally||null,accuser,evidence,aid,effect:effects.join(' · '),summary};
   if(withdrawn)receipt.story='递来的状子已经撤回，这件事不再追究。';
-  else prepareLayoutStory(state,receipt,sc,{guard,atFloor:!damage.loss});
+  else {
+    // 用截顶前的各项贡献。直接从最高成算减去援助，会错把溢出的部分也算成必需。
+    const base=odds.baseCounter+odds.guard;
+    prepareLayoutStory(state,receipt,sc,{guard,atFloor:!damage.loss,
+      withoutProof:base+odds.aid,withoutAid:base+odds.proof});
+  }
   sc.done=true;sc.stage='已了';sc.resolvedTurn=state.turn;sc.result=withdrawn?'stood-down':won?'lose':'win';
   // 回执从主控视角记点数和成算，仍然只用原来那一次判定。
   sc.receipt=receipt;
