@@ -623,3 +623,71 @@ test('绘卷请求被取消后不结算，改走已分配的个人接口不带�
  assert.equal(r('chats()[1].body.actionId'),undefined);
  assert.equal(r('settled().length'),0);
 });
+
+test('空席明确受损者、经手人及主持，拒收看签、反串和无据指认',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r('openChapter()');
+ assert.match(r('chapter.opening'),/颜更衣.*引座宫人.*原座已撤.*陈皇后/);
+ await f.reply(f.report(1,'颜更衣','娘娘，席签压着，是怕风掀了去么？'));
+ await f.reply(f.report(1,'颜更衣','席签是尚仪局按册排的，妾身不过早来了几步，替娘娘看着，免得风大吹跑了。'),'你的席位怎么被撤了？是谁吩咐的？');
+ assert.equal(r('settled().length'),0);
+ assert.match(r('chapter.c.lines.at(-1).text'),/我的座/);
+ assert.equal(r('chapter.c.lines[0].who'),'narr');
+ assert.ok(!r("chapter.c.lines.some(l=>l.text.includes('怕风')||l.text.includes('替娘娘'))"));
+ const prompt=r('chats().at(-1).body.messages.at(-1).content');
+ assert.match(prompt,/颜更衣本人的席签/);
+ assert.match(prompt,/陈皇后掌席次裁定/);
+ assert.match(prompt,/均无实证/);
+ for(const [who,text] of [['陈皇后','我的席签让人撤了。'],['颜更衣','是罗贵妃吩咐的。'],['颜更衣','你已答应替我作保。']]){
+   await f.reply(f.report(1,who,text),'再说清些。');
+   assert.ok(!r('chapter.c.lines.some(l=>l.text==='+JSON.stringify(text)+')'));
+ }
+ assert.equal(r('settled().length'),0);
+});
+test('先存裁定，拦连点，行动成功后只展示、记账一次，重载能回看',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r("openChapter();Game.bubble=(...args)=>(globalThis.shown??=[]).push(args)");
+ let release;
+ f.out.push(()=>new Promise(resolve=>{release=resolve}));
+ const end=r("Game.finishDestinyScene('judge')");
+ await tick();
+ r("Game.finishDestinyScene('move')");
+ assert.equal(r('chats().length'),1);
+ assert.equal(r('loadCurrent().state.mainLine.stage'),2);
+ assert.equal(r('chapter.c.facts.seat'),'后排');
+ assert.equal(r('globalThis.shown?.length||0'),0);
+ assert.match(r('chats()[0].body.messages.at(-1).content'),/已定行动.*呈请上首裁定.*后排/);
+ release({narrative:'',scene:{parts:[{type:'act',who:'陈皇后',text:'拿起签来看了看。'},{type:'say',who:'陈皇后',text:'前排若再添一案，岂不堵住了路？'}]},statePatch:{protagonist:{rank:'皇后'}}});
+ await end;await tick();
+ assert.equal(r('settled().length'),1);
+ assert.equal(r('shown.filter(x=>x[0]==="sys").length'),1);
+ assert.equal(r('state.protagonist.rank'),'妃');
+ r('reload()');
+ assert.match(r('state.mainLine.destinyBook.chapters[1].lines.map(l=>l.text).join("")'),/捧到陈皇后.*拿起签.*堵住.*添案/);
+ assert.equal(r('chats().length'),1);
+});
+test('错位与失败的演出退回本地完整经过，不扣墨，原卷与选择保持不动',async()=>{
+ for(const item of [{error:'不可用'},...['我已答应了。','我拒绝。','幕后是罗贵妃。','这是皇后授意的。'].map(text=>({scene:{parts:[{type:'narr',text:'经手人翻了一页。'},{type:'say',who:'颜更衣',text}]}}))]){
+   const f=routedFixture('fan','@ink-hui'),r=f.run;
+   r("state.mainLine.destinyBook.chapters[1]={done:true,roles:{low:'颜更衣'},facts:{seat:'后排',help:'颜更衣'}};state.mainLine.stage=2;openChapter()");
+   f.out.push(item);
+   await r("Game.finishDestinyScene('list')");await tick();
+   assert.equal(r('settled().length'),0);
+   assert.equal(r('state.mainLine.stage'),3);
+   assert.match(r('chapter.c.lines.map(x=>x.text).join("")'),/名册并排.*追问旧例.*旁人的名字/);
+   assert.equal(r('chapter.c.facts.regular'),true);
+ }
+});
+test('演出途中读档，旧回包不再补写判词，不重复扣墨',async()=>{
+ const f=routedFixture('fan','@ink-hui'),r=f.run;
+ r('openChapter()');
+ let release;f.out.push(()=>new Promise(resolve=>{release=resolve}));
+ const end=r("Game.finishDestinyScene('press')");await tick();
+ r('reload()');
+ const original=r('JSON.stringify(state.mainLine.destinyBook.chapters[1])');
+ release({scene:{parts:[{type:'narr',text:'席间人抬起头来。'},{type:'say',who:'陈皇后',text:'请看。'}]}});
+ await end;
+ assert.equal(r('JSON.stringify(state.mainLine.destinyBook.chapters[1])'),original);
+ assert.equal(r('settled().length'),0);
+ assert.equal(r('state.mainLine.stage'),2);
+});

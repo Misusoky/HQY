@@ -5079,7 +5079,7 @@ const Game={
     phase='EVENT_CHOICE';
     const sc=p.scene||{};
     if(!local?.destiny&&!p._fest)guardScenePresence(p);
-    const parts0=this.sceneParts(sc);
+    const parts0=local?.destiny?.cloud?sc.parts:this.sceneParts(sc);
     let who0=sceneSpeaker(p,sc);
     // 通报人不是对手：主控自己的宫女只负责通报，来使接手本场（标题、头像、气泡一起换）
     const outsider=!sceneEnvoy(p)&&sceneOutsiderOf(parts0,p.narrative,who0);
@@ -5417,18 +5417,54 @@ const Game={
       this.handleCallErr(e);
     }
   },
-  finishDestinyScene(action){
-    const ctx=sceneCtx,d=ctx?.destiny;
-    if(phase!=='EVENT_CHOICE'||!DestinyScenes.current(state,d))return;
-    DestinyScenes.record(state,d,ctx.lines);
+  async finishDestinyScene(action){
+    const ctx=sceneCtx,d=ctx?.destiny,owner=state,epoch=runEpoch;
+    if(phase!=='EVENT_CHOICE'||!DestinyScenes.current(owner,d))return;
+    DestinyScenes.record(owner,d,ctx.lines);
+    const plan=d.cloud&&action?DestinyScenes.cloudPlan(owner,d,action):null;
+    if(d.cloud&&action&&!plan){
+      this.renderSceneOpts([]);
+      toast('眼下情形有变，请先核对还能办的事。');
+      return;
+    }
     lastRequest=null;
     phase='RESOLVING';
     let passed;
-    if(d.cloud)withDeltas(()=>{passed=DestinyScenes.decide(state,d,action)});
-    else passed=DestinyScenes.guide(state,d).ready&&DestinyScenes.finish(state,d);
+    if(d.cloud)withDeltas(()=>{passed=DestinyScenes.decide(owner,d,action)});
+    else passed=DestinyScenes.guide(owner,d).ready&&DestinyScenes.finish(owner,d);
     if(passed)mainLineAfterSettle(d);
     else d.c.stalls=0;
-    persistCurrent();
+    if(plan&&(passed||plan.a.facts.pause)){
+      // 先持久化完整经过。请求期间重载只见已经落定的交割，不重发、不再办一次。
+      const start=d.c.lines.length;
+      d.c.lines.push(...plan.local);
+      const saved=persistCurrent();
+      const token=lastRequest={cloudClose:true};
+      const valid=()=>state===owner&&epoch===runEpoch&&sceneCtx===ctx&&lastRequest===token&&
+        phase==='RESOLVING'&&owner.mainLine?.destinyBook?.chapters?.[d.k]===d.c;
+      this.chatBusy(true);
+      let rendered=null,raw,inkAction;
+      if(saved)try{
+        inkAction=storyInk('story');
+        raw=await callModel(plan.msg,{modelLane:'story',storyAction:'talk',inkAction,noRetry:true,maxTokens:850,
+          messages:[{role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:plan.msg}]});
+        if(!valid())return;
+        rendered=DestinyScenes.cloudShow(owner,d,plan,parsePayload(raw,inkAction?'talk':''));
+      }catch{
+        // 错误或超时均保留已经存好的经过，不走重试入口。
+      }
+      if(!valid())return;
+      if(rendered){
+        d.c.lines.splice(start,plan.local.length,...rendered);
+        persistCurrent();
+      }
+      for(const line of rendered||plan.local){
+        this.bubble(line.who,line.name||'',line.text,line.segments,[]);
+        ctx.lines.push(line);
+      }
+      if(rendered&&inkAction)void settleTrialInk(inkAction,raw);
+      lastRequest=null;
+    }else persistCurrent();
     this.bubble('sys','',passed?'「'+d.title+'」卷终 · '+d.c.ending:'「'+d.title+'」暂歇 · 已记下这一场，回绘卷可接着说。');
     $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
     this.scrollChatEnd();

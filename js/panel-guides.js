@@ -187,7 +187,7 @@ const PanelGuides=(()=>{
     return steps;
   }
   function chapterChat(){
-    if(sceneCtx.destiny.cloud)return [tip(".chat-warn","怎样落定这桩事？","可自由回话。点下方行动才会办事并收章，结果在绘卷回看和顶栏时间的大事记里。"),tip("#chatEnd","想先查证？","暂离本章，去宫务办案、拜访求助，歇下后回绘卷核对裁决。")];
+    if(sceneCtx.destiny.cloud)return [tip(".chat-warn","怎样落定这桩事？","先自由问话，再点行动。办事结果当场定下，等交锋演完再点继续。绘卷可回看经过，顶栏时间可查大事记。"),tip("#chatEnd","想先查证？","暂离本章，去宫务办案、拜访求助，歇下后回绘卷核对裁决。")];
     const {route,k}=sceneCtx.destiny;
     const hint=route==='fan'&&k===1?'例如有人被撤了座签，可以问她“原本坐在哪儿，是谁撤的签？”':'也可以先看旁人怎么办。';
     return [

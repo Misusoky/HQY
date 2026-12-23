@@ -36,11 +36,14 @@ async function routeRequest(route){
       if(body.inkType!=='songyan'||!body.actionId||route.request().headers().authorization)errors.push('松烟墨路由错误');
       inkRequests.add(body.actionId);
     }
-    const item=replies.shift();
+
     const content=route.request().postDataJSON().messages.at(-1).content;
-    const cast=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]).分工;
+    const data=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]);
+    const cast=data.分工,decision=data.已定行动;
+    const item=decision?{role:'narr',line:'案前静了片刻，纸角微微卷起。'}:replies.shift();
     const reply=item&&scene(cast[item.role],item.line);
     if(item?.role==='narr')reply.scene.parts=[{type:'narr',text:item.line}];
+    if(decision)reply.scene.parts.push(decision.回应人?{type:'say',who:decision.回应人,text:'这一节可要看仔细了。'}:{type:'narr',text:'捧着册子的手往前送了送。'});
     if(item?.extra)reply.scene.parts.push(...item.extra);
     if(item?.lead)reply.scene.parts.unshift({type:'say',who:cast.high,text:item.lead});
     if(!reply)errors.push('意外的模型调用');
@@ -161,7 +164,7 @@ async function run(id,alt){
           assert.equal(await page.evaluate(()=>state.mainLine.finished),true);
         }
       }
-      if(useInk)assert.ok(settled.size>=10&&settled.size===inkRequests.size,settled.size+'/'+inkRequests.size);
+      if(useInk)assert.ok(settled.size>=20&&settled.size===inkRequests.size,settled.size+'/'+inkRequests.size);
       console.log('执柄十章与读档通过',alt);
       assert.deepEqual(errors,[]);assert.deepEqual(replies,[]);
       return;
