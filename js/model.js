@@ -1194,9 +1194,9 @@ function parseModelObject(raw){
   return {p,fail};
 }
 // 分开校验「求助时的神态」和「已判案件的完整经过」。两者都不能走通用剧情的补丁入口。
-const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。只回 JSON：
-{"status":"照抄结果代码","target":"照抄对象","purpose":"照抄目的","scene":"起因、攻防与转折，可分段","ending":"处置落到谁身上，写出一个看得见的后果。"}
-合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，指控不等于事实。逐份写到所带证据或核得的细节。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
+const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。
+只回一个 JSON 对象，五个字段各写一次，值均为字符串。status、target、purpose 分别原样复制案卷里的结果代码、对象、目的。scene 写起因、攻防与转折，可分段。ending 接着写处置落到谁身上，写出一个看得见的后果。
+正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，指控不等于事实。逐份写到所带证据或核得的细节。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
 结尾按落点演出，不抄数值，不写面板。可自拟现场动作与对白。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
 function layoutCastMismatch(text,f,s){
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
@@ -1422,7 +1422,7 @@ function parseLayoutStory(raw,mark,s){
 }
 async function requestLayoutStory(s,mark,job){
   const signal=job.controller.signal,help=['help','decline'].includes(mark.status);
-  const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回 JSON {"status":"照抄结果代码","target":"照抄对象","reply":"一句神态。"}。':LAYOUT_SCENE_PROMPT;
+  const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回一个 JSON 对象，三个字段各写一次。status、target 分别原样复制结果代码、对象，reply 写一句神态。':LAYOUT_SCENE_PROMPT;
   const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:mark.effect,已定事实:mark.facts||mark.summary});
   // 松烟转官线最多 12s + 25s。沿用笔墨每次请求的 45s 预算，纠错只在原行动内重置一次。
   const timeoutMs=LAYOUT_RULES.timeout,inkAction=job.inkAction=storyInk('story');
