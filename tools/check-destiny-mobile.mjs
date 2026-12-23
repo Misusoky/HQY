@@ -156,6 +156,15 @@ async function run(id,alt){
     }
     if(id==='fan'){
       assert.doesNotMatch(await $('#chatBody').innerText(),/引她坐到东首/);
+      if(alt){
+        await page.waitForSelector('#retryCloudReply');
+        const before=await page.evaluate(()=>sceneCtx.lines.filter(l=>l.who==='me').length);
+        replies.push({role:'low',line:'妾身并未亲眼看见。只瞧见托盘里的签。'});
+        await tap('#retryCloudReply');
+        await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('只瞧见托盘里的签'));
+        assert.equal(await page.evaluate(()=>sceneCtx.lines.filter(l=>l.who==='me').length),before);
+        console.log('未采纳后重试本人回话，不重复记录玩家问题');
+      }
       const requests=inkRequests.size;
       await tap('.cloud-actions button:'+(alt?'last':'first')+'-child');
       assert.match(await $('#chatOpts').innerText(),/再问清利害/);

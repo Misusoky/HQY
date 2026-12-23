@@ -635,7 +635,8 @@ test('空席明确受损者、经手人及主持，拒收看签、反串和无�
  await f.reply(f.report(1,'颜更衣','娘娘，席签压着，是怕风掀了去么？'));
  await f.reply(f.report(1,'颜更衣','席签是尚仪局按册排的，妾身不过早来了几步，替娘娘看着，免得风大吹跑了。'),'你的席位怎么被撤了？是谁吩咐的？');
  assert.equal(r('settled().length'),0);
- assert.match(r('chapter.c.lines.at(-1).text'),/我的座/);
+ assert.equal(r('chapter.c.lines.at(-1).who'),'me');
+ assert.ok(r('chapter.retryReply'));
  assert.equal(r('chapter.c.lines[0].who'),'narr');
  assert.ok(!r("chapter.c.lines.some(l=>l.text.includes('怕风')||l.text.includes('替娘娘'))"));
  const prompt=r('chats().at(-1).body.messages.at(-1).content');
@@ -694,4 +695,29 @@ test('演出途中读档，旧回包不再补写判词，不重复扣墨',async(
  assert.equal(r('JSON.stringify(state.mainLine.destinyBook.chapters[1])'),original);
  assert.equal(r('settled().length'),0);
  assert.equal(r('state.mainLine.stage'),2);
+});
+
+test('执柄问答按唯一现称归档，否定见闻不作实证，单句回应不添旁白',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r("state.npcs.颜更衣.name='裴贵人';openChapter()");
+ await f.reply({scene:{state:'ongoing',parts:[{type:'say',who:'裴贵人',text:'帘子一落就不让我进了。'}]}});
+ assert.equal(r('settled().length'),1);
+ const n=r('chapter.c.lines.length');
+ await f.reply({scene:{state:'ongoing',parts:[{type:'dialogue',speaker:'裴贵人',content:'我没有亲眼看见。到门口时，签就压在下头了。'}]}},'裴贵人莫慌，若由你自己说，你可有亲眼看见是谁收去了席签？');
+ assert.equal(r('settled().length'),2);
+ assert.match(r('chats().at(-1).body.messages.at(-1).content'),/点名":"颜更衣/);
+ assert.equal(r('chapter.c.lines.length'),n+2);
+ assert.match(r('chapter.c.lines.at(-1).text'),/没有亲眼看见/);
+ assert.equal(r('state.mainLine.stage'),1);
+ for(const [speaker,text] of [['陈皇后','我不知情。'],['颜更衣','我亲眼看见是她。'],['颜更衣','我没有亲眼看见，是皇后授意的。']]){
+   await f.reply(f.report(1,speaker,text),'裴贵人，亲眼见过么？');
+   assert.equal(r('chapter.c.lines.at(-1).who'),'me');
+   assert.ok(r('chapter.retryReply'));
+ }
+ assert.equal(r('settled().length'),2);
+ f.out.push({scene:{state:'ongoing',parts:[{type:'say',who:'陈皇后',text:'册上空着，原来那张签给我瞧瞧。'}]}});
+ await r("Game.finishDestinyScene('press')");await tick();
+ assert.equal(r('settled().length'),3);
+ assert.equal(r('state.mainLine.stage'),2);
+ assert.match(r("chapter.c.lines.map(l=>l.text).join('')"),/那张签给我瞧瞧/);
 });

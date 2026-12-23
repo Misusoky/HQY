@@ -5424,6 +5424,7 @@ const Game={
           const now=DestinyScenes.inquiry(state,chapter);
           if(q.key!==now.key||q.done!==now.done||q.first!==now.first)return this.renderSceneOpts([]);
           if(q.done)return this.finishDestinyScene(a.id);
+          delete chapter.retryReply;
           chapter.c.inquiry={key:q.key,first:q.first??a.i,second:q.first==null?null:a.i};
           for(const line of [{who:'me',text:a.label},{who:'narr',text:a.reply}]){
             this.bubble(line.who,'',line.text);sceneCtx.lines.push(line);
@@ -5436,12 +5437,24 @@ const Game={
       }
       box.querySelector('.chat-warn').after(actions);
     }
+    if(chapter?.cloud&&chapter.retryReply){
+      const retry=chapter.retryReply,btn=document.createElement('button');
+      btn.className='minibtn';btn.id='retryCloudReply';
+      btn.textContent='未采纳（'+chapter.rejection+'） · 重试'+(retry.opening?'开场':'这句');
+      btn.onclick=()=>{
+        if(phase!=='EVENT_CHOICE'||sceneCtx?.destiny!==chapter||chapter.retryReply!==retry)return;
+        delete chapter.retryReply;
+        this.playDestiny(retry.choice);
+      };
+      box.querySelector('.chat-warn').appendChild(btn);
+    }
     if(guide)$('#chatEnd').textContent='暂离本章';
     this.renderActChip();
   },
   async playDestiny(choice){
     const ctx=sceneCtx,d=ctx.destiny,owner=state,epoch=runEpoch;
     if(!DestinyScenes.current(owner,d))return;
+    delete d.retryReply;
     const opening=choice==='（绘卷开场）'&&!ctx.lines.some(l=>l.who==='me');
     const req={run:()=>{if(valid()&&phase==='EVENT_CHOICE')this.playDestiny(choice)}};
     const valid=()=>epoch===runEpoch&&state===owner&&sceneCtx===ctx&&DestinyScenes.current(owner,d);
@@ -5459,6 +5472,10 @@ const Game={
       if(!valid()||lastRequest!==req||phase!=='RESOLVING')return;
       const p=parsePayload(raw,inkAction?'talk':'');
       const accepted=DestinyScenes.limitPayload(p,d,owner,ctx.lines,!opening);
+      if(d.cloud&&!accepted){
+        d.retryReply={choice,opening};
+        console.info('绘卷',d.k,opening?'开场':'交涉',d.rejection);
+      }
       const {parts,speakers}=p.scene;
       this.noteCast(speakers);
       const first=ctx.lines.length;
@@ -5516,16 +5533,21 @@ const Game={
         phase==='RESOLVING'&&owner.mainLine?.destinyBook?.chapters?.[d.k]===d.c;
       this.chatBusy(true);
       let rendered=null,raw,inkAction;
+      d.rejection=saved?'人物变化':'未能存档';
       if(saved)try{
         inkAction=storyInk('story');
         raw=await callModel(plan.msg,{modelLane:'story',storyAction:'talk',inkAction,noRetry:true,maxTokens:850,
           messages:[{role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:plan.msg}]});
         if(!valid())return;
         rendered=DestinyScenes.cloudShow(owner,d,plan,parsePayload(raw,inkAction?'talk':''));
-      }catch{
-        // 错误或超时均保留已经存好的经过，不走重试入口。
+      }catch(e){
+        d.rejection=e.invalidJson?'回包格式':e.empty?'空回复':'请求未完成';
       }
       if(!valid())return;
+      if(!rendered){
+        console.info('绘卷',d.k,'收章',d.rejection);
+        toast('采用本地经过 · '+d.rejection);
+      }
       if(rendered){
         d.c.lines.splice(start,plan.local.length,...rendered);
         persistCurrent();
