@@ -18,10 +18,11 @@ const UI={
     return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
   },
   syncFestivalBadge(){
-    const unread=this.festivalUnread();
+    const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state);
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
       button.toggleAttribute('data-festival-unread',unread);
-      button.setAttribute('aria-label',unread?'宫务，有未查看的宴席':'宫务');
+      button.toggleAttribute('data-response-pending',response);
+      button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(unread?'，有未查看的宴席':''));
     }
   },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
@@ -367,15 +368,16 @@ const UI={
       ${rows||'<div class="sheet-note">你还没有可献的才艺——先去「才艺修习」入门一门。</div>'}
       <div class="setbtns"><button class="btn btn-line" onclick="${phase==='EVENT_CHOICE'?'UI.closeSheet()':'UI.openSheet(\'宫务\')'}">${phase==='EVENT_CHOICE'?'返回':'返回宫务'}</button></div></div>`;
   },
-  inviteHtml(){ // 宫务·行事：递帖相邀
-    const used=state.inviteTurn===state.turn;
-    const low=(state.energy??0)<=INVITE_ENERGY;
-    const rows=inviteCandidates().map(c=>{
-      const pct=Math.round(inviteChance(c.id)*100);
-      const off=used||low;
-      return `<button class="npcrow"${off?' disabled style="opacity:.45"':''} data-id="${escAttr(c.id)}" onclick="Game.inviteNpc(this.dataset.id)"><span class="nr-name">${esc(dispName(c.id))}</span><span class="nr-depth">成算 ${pct}% · 精力 ${INVITE_ENERGY}</span></button>`;
+  inviteHtml(){
+    const kind=Object.hasOwn(SocialVisits.kinds,Game._socialKind)?Game._socialKind:'home';
+    const used=state.inviteTurn===state.turn,low=(state.energy??0)<=INVITE_ENERGY;
+    const options=Object.entries(SocialVisits.kinds).map(([k,v])=>`<button class="btn btn-line" aria-pressed="${kind===k}" onclick="Game.chooseSocialKind('${k}')">${v.label}</button>`).join('');
+    const rows=inviteCandidates().filter(c=>kind==='home'||c.kind!=='emperor').map(c=>{
+      const pct=Math.round(SocialVisits.chance(c.id,kind)*100);
+      const off=used||low||pct===0;
+      return `<button class="npcrow"${off?' disabled style="opacity:.45"':''} data-id="${escAttr(c.id)}" onclick="Game.inviteNpc(this.dataset.id,'${kind}')"><span class="nr-name">${esc(dispName(c.id))}</span><span class="nr-depth">成算 ${pct}% · 精力 ${INVITE_ENERGY}</span></button>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">递帖相邀</div>
+    return `<div class="sec" data-guide-page="交游邀约"><div class="sec-cap">递帖相邀</div><div class="setbtns social-kinds">${options}</div>
       <div class="sheet-note" style="margin:0 0 6px">耗 ${INVITE_ENERGY} 精力 · 一旬一回。${used?'<br>本旬已递过。':(low?'<br>精力不足。':'')}</div>
       ${rows||'<div class="sheet-note">眼下没有可递帖的人。</div>'}</div>`;
   },
@@ -1298,11 +1300,12 @@ const UI={
     const penalty=courtCrisisEffect();
     const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
       (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
+    const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state):'';
     const doing=crisisRow+rowsOf('urgent')+doingPend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('正在办',doing||'<div class="sheet-note">暂无在办的事。</div>')
       +(giftReplies?group('听回话',giftReplies):'')
-      +group('待办',appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
+      +group('待办',socialRows+appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
   questCaseArchiveHtml(){
@@ -1460,6 +1463,7 @@ const UI={
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
   },
   sheetPendingDetail(key){
+    if(typeof SocialVisits!=='undefined'&&String(key||'').startsWith('social-'))return SocialVisits.details(SocialVisits.get(state,key));
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(key==='faction-approach'){
       const offer=currentFactionApproach();
@@ -2211,7 +2215,7 @@ const UI={
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='宫务'&&gongPane==='宴席'&&this.festivalUnread())gongPane='行事'; // 上回的页签不替本旬新宴席消红点
+    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');

@@ -11,7 +11,7 @@ function fixture(){
   },addEventListener(){},documentElement:{dataset:{}}};
   const ctx=vm.createContext({document:doc,window:{addEventListener(){}},location:{search:''},
     localStorage:{getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)},navigator:{},queueMicrotask(){},setTimeout(){},clearTimeout(){}});
-  for(const f of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx);
+  for(const f of ['content','rules','social-visits','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx);
   const run=src=>vm.runInContext(src,ctx);
   run(`state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';state.turn=9;
     // 退场用例另造一位已故的王贵妃。随机开局撞名时不能把仍在位的对手覆盖掉。

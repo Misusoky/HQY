@@ -537,6 +537,7 @@ function normalizeLayoutBook(s){
 }
 
 function normalizeState(s){
+  if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
   normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);

@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+function fixture(){
+  const c=vm.createContext({console,document:{documentElement:{dataset:{}},querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){}},
+    window:{addEventListener(){}},location:{search:''},navigator:{},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){}});
+  const run=x=>vm.runInContext(x,c);
+  for(const f of ['content','rules','wardrobe','social-visits','storage','model','ui','game'])
+    vm.runInContext(readFileSync('js/'+f+'.js','utf8'),c,{filename:f});
+  run(`
+    state={turn:4,time:{era:'景和',year:1,month:3,xun:'上旬'},energy:80,world:{residence:'长信宫侧殿',emperor:{name:'周明'}},emperor:{},
+      protagonist:{name:'谢明珠',rank:'贵人',attributes:{忌惮:20}},
+      npcs:{冯常在:{name:'冯常在',realName:'冯兰',rank:'常在',known:true,location:'春和殿',profile:{traits:['好胜']}},陆美人:{name:'陆美人',rank:'美人',known:true,palace:'绮云宫'}},
+      relationships:{冯常在:{type:'好感',value:65},陆美人:{type:'好感',value:40}},
+      dressLayers:{top:'wardrobe-001',skirt:'jiangxiu-skirt'},inventory:['松子酥','绿豆糕','桂花茶','栗子羹','杏仁饼'].map(name=>({name,kind:'食物',count:2})),
+      pending:[],plots:[],factions:[],npcLife:{news:[]},plotMeta:{},xunBook:{turn:4,snap:{},actions:[]}};
+    phase='FOCUS_SELECT';
+    const calls=[],notices=[],rng=[];
+    Math.random=()=>rng.shift()??0;
+    toast=t=>notices.push(t);syncActionState=()=>{};persistCurrent=()=>true;
+    UI.renderSheet=()=>{};UI.closeSheet=()=>{};UI.updateStatusbar=()=>{};UI.actResult=(...args)=>notices.push(args);
+    UI.flashDeltas=()=>{};logXunAction=()=>{};ensureXunBook=()=>state.xunBook;
+    Game.round1=(...args)=>calls.push(args); Game.homeLocation=()=>state.world.residence;
+    Game.offerGateVisit=(who,cb,opts)=>{globalThis.gate={who,cb,opts};return true}
+    const book=()=>SocialVisits.pending(state)[0]; const offer=()=>SocialVisits.offer({id:'陆美人',kind:'consort',reasonKind:'familiar'},()=>{});
+  `);
+  return run;
+}
+test('发帖先按数值和近况判定，仅落待办；不立即调模型',()=>{
+ const run=fixture();
+ const healthy=run("SocialVisits.chance('冯常在','home')");
+ run("state.npcs.冯常在.lifeArc={postpartumUntil:8}");
+ assert.ok(run("SocialVisits.chance('冯常在','home')")<healthy);
+ run("Game.inviteNpc('冯常在','home')");
+ assert.equal(run('calls.length'),0);assert.equal(run('state.energy'),70);assert.equal(run('book().status'),'booked');
+ assert.match(run('SocialVisits.ledger(state)'),/与冯常在之约.*本旬赴约/);
+ assert.match(run('UI.sheetPendingDetail(book().id)'),/备食 · 0\/4.*赴约/s);
+ run("Game.inviteNpc('陆美人','garden')");assert.equal(run('SocialVisits.pending(state).length'),1);
+});
+test('婉拒不产生赴约待办，不调用模型',()=>{
+ const run=fixture();run("rng.push(.99);Game.inviteNpc('冯常在','garden')");
+ assert.equal(run('state.socialVisits[0].status'),'declined');assert.equal(run('SocialVisits.pending(state).length'),0);assert.equal(run('calls.length'),0);
+});
+test('NPC递帖的地点与答复一致：应约、婉辞、读档、本人赴约',()=>{
+ const run=fixture();run('offer()');
+ assert.equal(run('book().status'),'offered');assert.equal(run('calls.length'),0);
+ assert.match(run('gate.opts.text'),/陆美人.*约/);
+ run('gate.cb(true)');assert.equal(run('book().status'),'booked');
+ run('state=JSON.parse(JSON.stringify(state));SocialVisits.normalize(state)');
+ assert.match(run('UI.sheetPendingDetail(book().id)'),/与陆美人之约/);
+ run('SocialVisits.attend(book().id)');assert.equal(run('calls.length'),1);
+ assert.match(run('calls[0][0]'),/御花园.*赏花/);
+ assert.equal(run('calls[0][3].socialAppointment.who'),'陆美人');
+ assert.equal(run('book().status'),'booked'); // 直到真实开场被接纳
+ assert.equal(run('SocialVisits.commit(calls[0][3].socialAppointment)'),true);
+ assert.equal(run('SocialVisits.commit(calls[0][3].socialAppointment)'),false);
+ const second=fixture();second('offer();gate.cb(false)');
+ assert.equal(second('SocialVisits.pending(state).length'),0);
+ assert.equal(second("relNumOf('陆美人')"),40);
+});
+test('住处小聚最多四道、预备不扣、开场成功只消耗一次，重载保留',()=>{
+ const run=fixture();run("Game.inviteNpc('冯常在','home');for(let i=0;i<5;i++)SocialVisits.toggleFood(book().id,i)");
+ assert.equal(run('book().food.length'),4);assert.equal(run('state.inventory.map(x=>x.count).join()'),'2,2,2,2,2');
+ assert.match(run('UI.sheetPendingDetail(book().id)'),/备食 · 4\/4/);
+ run('state=JSON.parse(JSON.stringify(state));SocialVisits.normalize(state);SocialVisits.attend(book().id)');
+ assert.match(run('calls[0][0]'),/松子酥、绿豆糕、桂花茶、栗子羹/);
+ assert.doesNotMatch(run('calls[0][0]'),/杏仁饼/);
+ assert.equal(run('state.inventory.map(x=>x.count).join()'),'2,2,2,2,2');
+ run('SocialVisits.commit(calls[0][3].socialAppointment);SocialVisits.commit(calls[0][3].socialAppointment)');
+ assert.equal(run('state.inventory.map(x=>x.count).join()'),'1,1,1,1,2');
+ assert.equal(run('state.socialVisits[0].served.length'),4);
+});
+test('物品已另用不得凭空上菜，重新核对后才赴约',()=>{
+ const run=fixture();run("Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);state.inventory.shift();SocialVisits.attend(book().id)");
+ assert.equal(run('calls.length'),0);assert.equal(run('book().food.length'),0);
+ run('SocialVisits.attend(book().id)');assert.equal(run('calls.length'),1);
+});
+test('当旬末失约只扣一次好感，性格决定幅度并留下可触发的回访',()=>{
+ const run=fixture();run("Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);SocialVisits.expire(state);SocialVisits.expire(state)");
+ assert.equal(run("relNumOf('冯常在')"),61);
+ assert.equal(run('state.inventory[0].count'),2);
+ assert.equal(run('SocialVisits.pending(state).length'),0);
+ run('state.turn++;');assert.match(run('SocialVisits.rebuke(state).reason'),/失了她的.*之约/);
+ run('SocialVisits.markRebuke(SocialVisits.rebuke(state))');assert.equal(run('SocialVisits.rebuke(state)'),null);
+});
+test('未答复、已赴约或当事人故去不当成失约扣分',()=>{
+ const run=fixture();run('offer();SocialVisits.expire(state)');
+ assert.equal(run("relNumOf('陆美人')"),40);
+ const r2=fixture();r2("Game.inviteNpc('冯常在','tea');SocialVisits.attend(book().id);SocialVisits.commit(calls[0][3].socialAppointment);SocialVisits.expire(state)");
+ assert.equal(r2("relNumOf('冯常在')"),65);
+ const r3=fixture();r3("Game.inviteNpc('冯常在','garden');state.npcs.冯常在.dead=true;SocialVisits.expire(state)");
+ assert.equal(r3("relNumOf('冯常在')"),65);
+});
+test('宫务的待布局红点持久到案结，与宴席红点独立',()=>{
+ const run=fixture();run(`const badges={};document.querySelectorAll=()=>[{toggleAttribute:(k,v)=>badges[k]=v,setAttribute:(k,v)=>badges[k]=v}];pendingResponse=()=>({});UI.syncFestivalBadge()`);
+ assert.equal(run("badges['data-response-pending']"),true);
+ assert.match(run("badges['aria-label']"),/待应对的布局/);
+ run('pendingResponse=()=>null;UI.syncFestivalBadge()');assert.equal(run("badges['data-response-pending']"),false);
+});

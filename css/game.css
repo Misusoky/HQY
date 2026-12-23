@@ -730,6 +730,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
 .tab[data-festival-unread] .festival-tab-dot{display:block}
+.tab[data-response-pending] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
@@ -1275,6 +1276,8 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .setrow input:focus{border-color:var(--gold)}
 .setbtns{display:flex;gap:10px;margin-top:16px}
 .setbtns .btn{min-height:46px;font-size:15px;letter-spacing:.1em;text-indent:.1em}
+.social-kinds{margin:8px 0;gap:6px}.social-kinds .btn{flex:1;min-width:0;padding-inline:5px;letter-spacing:0;text-indent:0}
+.social-kinds .btn[aria-pressed=true]{background:var(--gauze-wash);color:var(--cinnabar);border-color:var(--line-strong)}
 .api-config{font-size:14px}
 .api-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:6px 0 14px}
 .api-fields label,.api-route label{color:var(--ink-soft)}
