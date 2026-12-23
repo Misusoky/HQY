@@ -606,6 +606,21 @@ async function checkLayers(){
     // 单看衣袖，下面的裙子会遮住袖口和手腕之间的缺口。
     FitSeams.paint(canvas,{id,portrait,hands,head:null,full:layers.full||layers.top});
     FitSeams.paint(bust,{id,portrait,head:null,top:layers.full||layers.top,collarOnly:true});
+    // 原图对中后的颈缘。只查连通外轮廓，不能用固定宽度的颈条截掉衣角。
+    const dx={'wardrobe-001':4,'wardrobe-003':4,'wardrobe-033':5,'wardrobe-034':6,
+      'wardrobe-042':6,'wardrobe-043':4,'wardrobe-045':4,'wardrobe-046':5,'wardrobe-047':4}[id];
+    if(dx!==undefined){
+      const raw=empty.getContext('2d');
+      raw.clearRect(0,0,1024,400);
+      raw.drawImage(layers.full||layers.top,dx,0);
+      const ref=raw.getImageData(450,282,136,10).data,actual=ctx.getImageData(450,282,136,10).data;
+      raw.clearRect(0,0,1024,1536);
+      for(let i=3;i<ref.length;i+=4){
+        const x=450+(i>>2)%136;
+        if(x>=487&&x<549)continue;
+        if(Math.abs(actual[i]-ref[i])>2)throw Error(id+' 颈缘与衣片不符 @ '+[x,282+Math.floor(i/544)]);
+      }
+    }
     const fromSave=collar.getImageData(330,270,376,110).data;
     if(!ctx.getImageData(330,270,376,110).data.every((v,i)=>fromSave[i]===v))
       throw Error(id+' 读档头像与立绘的衣领不一致');
