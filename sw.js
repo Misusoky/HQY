@@ -10,7 +10,7 @@ const ASSETS = [
   './js/dressing.js?v=289',
   './js/fit-pose.js?v=262',
   './js/fit-seams.js?v=274',
-  './js/fitting.js?v=289',
+  './js/fitting.js?v=353',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',
