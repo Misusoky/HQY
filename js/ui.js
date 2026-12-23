@@ -1481,7 +1481,7 @@ const UI={
     const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
     const otherHandles=item.dialogueTask?.actor==='npc'||item.dialogueGift?.direction==='receive';
     const cost=work?.due==null&&!otherHandles?focusEnergyCost('宫务'):0;
-    const status=!work?'待办':waiting?pendingWaitLabel(work.due):
+    const status=!work?'待办':waiting?pendingWaitLabel(work.due):work.due!=null&&!automatic?'可听回话':
       (item.dialogueTask||item.dialogueGift)?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
     const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';

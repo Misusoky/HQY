@@ -1015,6 +1015,18 @@ function xunSummaryHtml(){
     (diffs.length?diffs.map(d=>`<div class="xs-row">· ${esc(d)}</div>`).join(''):'<div class="xs-none">本旬无数值变化。</div>')+
     '</div>';
 }
+function schemeSceneOutcomeGuide(){
+  return '\n【暗流交锋】判定本案的是现场已经明确的证据、当事人承认或有权者裁定。若本轮已演出决定性结果，就在顶层同时写 schemeOutcome 和 schemeEvidence（本轮真实台词或旁白的连续原文），后续必须承接既成结果。若仍在交锋则写 pending。涉及妃嫔位份、生死或出宫等身份变化，只有游戏已确认的本人状态才可作为既成事实；本场胜负用案件的查明、撤回、裁决和公开失势表现，不能擅自颁布或演完身份处分。';
+}
+function schemeContradictorySanction(payload){
+  const scene=payload?.scene||{};
+  const text=[payload?.narrative,scene.line,...(Array.isArray(scene.parts)?scene.parts.filter(x=>!/(?:quote|rumor|引用|传闻)/i.test(x?.type||'')).map(x=>x?.text):[])].filter(Boolean);
+  // Formal status changes are implemented by the game, not by free dialogue.
+  const penalty=/(?:赐死|处死|处决|杖毙|打入冷宫|发落冷宫|废为|贬为|降(?:位|品|为)|贬位|降[一二两三四五1-5]级|褫夺封号|废去位份)/;
+  return text.some(block=>String(block).split(/(?<=[。！？；])/).some(line=>penalty.test(line)&&
+    !/[？?]|若|倘|如果|要是|听说|传闻|不至于|并未|没有|不必|不能|不肯|不得|是否|或许|恐怕|请求|提议|考虑|请陛下|请皇后/.test(line)&&
+    /(?:朕|哀家|本宫).{0,24}(?:着|命|令|即日起|旨意|决定|就|便)|(?:旨|诏|已|当场|即刻|即日|从今|奉命|下令|宣布|裁定)|(?:赐死|处死|杖毙|处决)了/.test(line)));
+}
 // 待办目标与叙事用同一份证据：只在已经演出的终局上补办结，不能替模型完成实际交物。
 function pendingClosureFromStory(act,item,payload,result,played=[]){
   if(act.delivery||result?.status==='done'||result?.success===false)return '';
@@ -1053,7 +1065,7 @@ function pendingClosureGuide(){
 }
 const FINAL_REPLY_UNRESOLVED=/尚无(?:定论|回话|答复)|尚未(?:决定|收到|答复|送达|办妥)|还(?:没|未)(?:决定|收到|答复|送达|办妥)|(?:再|仍|且|只得|须|需|还要)(?:等|候|想想|考虑)|(?:下旬|下一旬|改日|过几日|稍后|明日).{0,12}(?:回话|答复|复命|再(?:来问|议|报|通知))|继续追问/;
 function pendingReplyInconclusive(text){
-  return /^(?:已?办妥(?:了)?|未成|办成了|已结案|未获准|已办结)[。！\s]*$/.test(text||'')||FINAL_REPLY_UNRESOLVED.test(text||'')||/没(?:有)?(?:问到|得到|收到)明确|没有(?:新|确切)(?:消息|进展|结果)|(?:暂无|仍无|没有|未能确认)(?:明确)?(?:结果|定论|进展|回音|回话|答复)|无(?:明确|确切)(?:结果|进展|消息|答复)|还(?:在办|在查|得等)|没(?:有)?办成[，。；！\s]*就此结案|(?:^|[，。])(?:差事|此事|这事)(?:未成|办结)[。！\s]*$/.test(text||'');
+  return /(?:仍|还|尚|正在|正逐一|正按).{0,10}(?:审理|审讯|审查|核验|核对|查证|调查)|(?:届时|日后|自会|随后).{0,12}(?:回话|回音|呈报|批示|复命)/.test(text||'')||/^(?:已?办妥(?:了)?|未成|办成了|已结案|未获准|已办结)[。！\s]*$/.test(text||'')||FINAL_REPLY_UNRESOLVED.test(text||'')||/没(?:有)?(?:问到|得到|收到)明确|没有(?:新|确切)(?:消息|进展|结果)|(?:暂无|仍无|没有|未能确认)(?:明确)?(?:结果|定论|进展|回音|回话|答复)|无(?:明确|确切)(?:结果|进展|消息|答复)|还(?:在办|在查|得等)|没(?:有)?办成[，。；！\s]*就此结案|(?:^|[，。])(?:差事|此事|这事)(?:未成|办结)[。！\s]*$/.test(text||'');
 }
 function activePendingReply(act,item,payload){
   const out=payload.pendingOutcome||{};
@@ -1078,11 +1090,16 @@ function finalPendingReply(act,item,payload,played=[]){
   if(proof)return {status:'done',success:true,note:proof};
   const note=npcLifeText(out.note||payload.narrative||'',120);
   if(out.status==='done'&&typeof out.success==='boolean'&&note&&String(payload.narrative||'').trim()&&!pendingReplyInconclusive(note)&&!pendingReplyInconclusive(payload.narrative))return {status:'done',success:out.success,note};
-  return {unresolved:true,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
+  const story=String(payload.narrative||'').trim();
+  const incomplete=story.length>=6&&(['waiting','progress'].includes(out.status)||pendingReplyInconclusive(story));
+  if(incomplete&&(item.work?.replyMisses||0)>=1&&!dialogueTaskManaged(item)){
+    return {status:'done',success:false,note:'两次到期问询仍未得到确切答复，本次委办未成。',noReply:true};
+  }
+  return {unresolved:true,missed:incomplete,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
 }
 function finalPendingReplyMessages(msg){
   return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
-用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
+用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
 只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true}}。没办成用布尔值 false；正文已经是结果，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。`},
     {role:'user',content:msg}];
 }
@@ -3970,7 +3987,7 @@ const Game={
       let msg=`第${xunNo()}旬旬首：`;
       if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），等玩家应对；了结、改写期限或作废都须回写 statePatch.plots。`;
       if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
-      if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；等玩家应对，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。`;
+      if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；等玩家应对，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${schemeSceneOutcomeGuide()}`;
       if(mainMiss)msg+=`${items?'同场处置（了结旧事时引出新线头）——':''}剧情账中已无进行中的主线：这不等于必须发一条。若确有从当前处境与既有伏笔自然长出的线头（位份、子嗣、母族、承诺、新敌），可顺势开立；没有就空着，不要为了补槽位硬编名字与期限。若发布，标题须与 goal 说同一件事，dueText 只写真实期限或不写，earliest/latest 不要写数字。`;
       if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
       if(visitHit&&!emperorAtGate)msg+=`${items||mainMiss?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣高德全接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，肯花心思，怎么见她看帝设和近来相处':'经高德全传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
@@ -4382,6 +4399,7 @@ const Game={
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
     const review=p0=>{
+      if(adj.schemeFire?.length&&schemeContradictorySanction(p0))return schemeSceneOutcomeGuide();
       if(opts?.socialAppointment&&(p0.scene?.state!=='ongoing'||this._gardenMeetMissed(p0,opts.whoHint)))return '【纠正】此场是已应下的交游约定，请让约定的本人亲口说话，scene.state=ongoing，停在玩家能够回应的地方。';
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
       const noEvent=((this._eventMandated(adj)&&!(adj.mainPub&&newMainIn))||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&(!p0.hasEvent||adj.fest&&!p0.scene); // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
@@ -4414,7 +4432,7 @@ const Game={
       lastRequest=request;request.busy=true;
       const job=shortAction||{kind:reqKind,review,planTask,openingForm};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      callModel(msg,{...job,inkAction,storyAction}).then(raw=>{
+      callModel(msg,{...job,inkAction,storyAction,strictReview:!!adj.schemeFire?.length,reviewError:"这次暗流铺排未能和实际剧情状态一致，请重试。" }).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
         const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
@@ -6405,6 +6423,10 @@ const Game={
       msg+=npcTasteSceneCue(state,target,gift?.intentText||choice,gift?.item||pendingGift?.item);
     }
     const social=!endReq&&emperorSocialScene(sceneCtx?.who);
+    if(sceneCtx?.scheme&&!sceneCtx?.intrigue){
+      msg+=schemeSceneOutcomeGuide();
+      if(sceneCtx.schemeRuling)msg+='\n本场已核实裁决：'+JSON.stringify(sceneCtx.schemeRuling)+'。承接此结果。';
+    }
     if(!endReq)msg+=social?'\n只演帝与眼前可见的场面，不替玩家接话，options 返回空数组。':'\n【接话由玩家自选】本轮只演 NPC 与客观场面；不要替玩家写台词。options 返回空数组，不为主控生成预设接话。';
     const sharedRecord=!!taskReview&&(sceneCtx.scheme||sceneCtx.intrigue)&&msg.includes('本场完整记录（按先后）');
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice);
@@ -6436,6 +6458,18 @@ const Game={
     ];
     else if(endReq)req.messages=buildSettleMessages(msg,replyDraft?.prompt); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
     else if(noHistory)req.noHistory=true; // 收尾轮保留完整提示词，只省历史正文
+    // 对方有实际回应就显示，错误的收场标记不能导致整轮重发或提前结算。
+    if(sceneCtx?.scheme&&!sceneCtx?.intrigue){
+      req.strictReview=true;
+      req.reviewError='这次裁决未能和实际剧情状态一致，请重试。';
+    }
+    if(!endReq&&!gift&&!perf||req.strictReview)req.review=p=>{
+      if(req.strictReview&&schemeContradictorySanction(p))return '【裁决校验】保留真实案件的证据与胜负，按当前角色身份写裁判与公开失势；不要自行宣布或执行位份、生死或出宫变化。';
+
+      if(!endReq&&p.scene?.state==='resolve'&&!this.sceneParts(p.scene)?.length&&!p.scene.line?.trim()){
+        return '【纠正】玩家尚未结束对话。scene.state 写 "ongoing"，在 scene.parts 中直接回应玩家的言行，暂不结算。';
+      }
+    };
     callModel(msg,req).then(async raw=>{
       if(sceneCtx!==offerScene||lastRequest!==request)return;
       const normalize=p=>{
@@ -6568,6 +6602,12 @@ const Game={
       }
       else if(sc.line)this.saySceneLine(sc);
       else if(narr)this.sayNarrative(p.narrative,true);
+      if(sceneCtx?.scheme&&!sceneCtx.intrigue){
+        const proven=schemeSettlementResult(p,sceneCtx.lines,null,sceneCtx.scheme);
+        const visible=schemeVisibleVerdict(sceneCtx.lines,sceneCtx.scheme);
+        const quote=visible?.result===proven?visible.quote:p.schemeEvidence;
+        if(proven!=='pending'&&quote&&schemeSettlementResult({schemeOutcome:proven,schemeEvidence:quote},sceneCtx.lines,null,sceneCtx.scheme)===proven)sceneCtx.schemeRuling={result:proven,quote};
+      }
       if(incenseAnswer&&sceneCtx?.incense===incenseAnswer&&sceneCtx.lines.slice(firstNewLine).some(l=>l.who==='npc'&&sameNpcName(l.name||sceneCtx.who,incenseAnswer.who))){
         if(--incenseAnswer.remaining<=0){
           sceneCtx.incense=null;
@@ -6964,7 +7004,11 @@ const Game={
     if(sceneCtx?.scheme||sceneCtx?.courtMove)keepCourtSettlement(p);
     if(sceneCtx&&sceneCtx.scheme&&!sceneCtx.schemeDone){
       const sc=sceneCtx.scheme;
-      const result=schemeSettlementResult(p,sceneCtx.lines.slice(0,firstNewLine),null,sc);
+      const played=sceneCtx.lines.slice(0,firstNewLine);
+      const receipt=sceneCtx.schemeRuling;
+      const settled=schemeSettlementResult(p,played,null,sc);
+      const earlier=receipt?.quote?schemeSettlementResult({schemeOutcome:receipt.result,schemeEvidence:receipt.quote},played,null,sc):'pending';
+      const result=settled==='pending'?earlier:settled;
       p.schemeOutcome=result;
       const patch=p.statePatch||{};
       if(patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots]).filter(row=>row&&String(row.id)!==String(sc.id)&&String(row.schemeId)!==String(sc.id));
@@ -6978,7 +7022,8 @@ const Game={
         resolveSchemeByModel(sc,result);
         p.changes=changes.concat([`暗流结果：${schemeOutcomeText(result)}`]);
       }
-      publicSchemeImpact={lines:sceneCtx.lines,result,attacker:canonicalSceneWho(sc.who)||sc.who,defender:'player'};
+      publicSchemeImpact={lines:sceneCtx.lines,result,attacker:canonicalSceneWho(sc.who)||sc.who,defender:'player',
+        verifiedPublicLoss:!!schemeVisibleVerdict(played,sc)?.publicLoss};
       sceneCtx.schemeDone=true;
       const actor=canonicalSceneWho(sc.who);
       if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(sc.result||result)}。`,'亲见');
@@ -7614,6 +7659,10 @@ const Game={
       if(payload.pendingOutcome)payload.pendingOutcome={status:payload.pendingOutcome.status,success:payload.pendingOutcome.success};
       const result=finalPendingReply(act,item,payload);
       UI.hideBusy();
+      if(result.unresolved&&result.missed){
+        item.work.replyMisses=(item.work.replyMisses||0)+1;
+        syncActionState();
+      }
       if(!result.unresolved){
         if(settleAtXun(()=>{
           this.settlePendingResult({narrative:payload.narrative},{...act,checkedReply:result,cost:0});
@@ -7623,9 +7672,9 @@ const Game={
       if(phase!=='NARRATING')return;
       this.backHome();
       this._placeCloseAfterResult=false;
-      UI.actResult(focus,result.unresolved?result.note:filterText(payload.narrative),[]);
+      UI.actResult(focus,result.unresolved||result.noReply?result.note:filterText(payload.narrative),[]);
       lastRequest=null;
-      if(inkAction&&!result.unresolved)void settleTrialInk(inkAction,raw);
+      if(inkAction&&!result.unresolved&&!result.noReply)void settleTrialInk(inkAction,raw);
     }catch(e){if(state===origin&&state.turn===turn&&lastRequest===request&&phase==='NARRATING'){UI.hideBusy();this.handleCallErr(e)}}
   },
   answerFactionApproach(accept){
@@ -7669,6 +7718,7 @@ const Game={
       payload.pendingOutcome=result;
     }
     if(result?.unresolved){
+      if(result.missed&&act.finalReply)item.work.replyMisses=(item.work.replyMisses||0)+1;
       if(sceneCtx)this.bubble('sys','',result.note);
       else toast(result.note,3500);
       return;

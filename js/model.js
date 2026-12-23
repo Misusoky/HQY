@@ -1088,7 +1088,7 @@ async function callModel(userMsg,opts){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
       const payload=validate(raw);
       const correction=(canRetry||opts?.strictReview)&&opts?.review?.(payload);
-      if(correction&&!canRetry)throw new Error('这次所见弄反了人物或位份，读心笺已退回');
+      if(correction&&!canRetry)throw new Error(opts?.reviewError||'这次所见弄反了人物或位份，读心笺已退回');
       if(!correction){
         if(inkAction&&!opts?.inkAction)void settleTrialInk(inkAction,raw);
         return raw;

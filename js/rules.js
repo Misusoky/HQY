@@ -4493,11 +4493,19 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       ...(x.work&&typeof x.work==='object'?{work:{
         note:String(x.work.note||'').slice(0,120),next:String(x.work.next||'').slice(0,90),
         due:Number.isInteger(x.work.due)?x.work.due:null,
+        ...(Number.isInteger(x.work.replyMisses)&&x.work.replyMisses>0?{replyMisses:x.work.replyMisses}:{}),
         ...(normalizePendingDelivery(x.work.delivery)!==undefined?{delivery:normalizePendingDelivery(x.work.delivery)}:{})
       }}:{})
     });
   }
-  return [...rows.values()];
+  const result=[...rows.values()];
+  for(const row of result){
+    if(row.work&&row.dialogueTask?.actor==='npc'&&!dialogueTaskManaged(row)&&row.work.due==null){
+      // A promise to report back has a due date even if the NPC gave none.
+      row.work.due=Math.min(turn,(row.createdTurn??row.touch??turn)+2);
+    }
+  }
+  return result;
 }
 function pendingDelta(patch){
   const list=x=>x==null?[]:Array.isArray(x)?x.slice():[x];
@@ -7066,6 +7074,37 @@ function contextualSchemeDefuse(lines,scheme){
   }
   return dropped;
 }
+// A verdict is evidence in the played scene, not a fresh choice made at the farewell.
+function schemeVisibleVerdict(lines,scheme){
+  if(!scheme?.who)return null;
+  const id=canonicalSceneWho(scheme.who)||scheme.who;
+  const npc=state?.npcs?.[id]||{};
+  const names=[scheme.who,id,npc.name,npc.realName].filter(Boolean);
+  const ref=t=>names.some(n=>{
+    const i=t.indexOf(n);if(i<0)return false;
+    const before=t.slice(Math.max(0,i-8),i),after=t.slice(i+n.length);
+    // The named target must be the wrongdoer, not the victim of an accusation.
+    return !/(?:诬陷|陷害|栽赃给|嫁祸给|构陷|污蔑|诬告)$/.test(before)&&
+      !/^(?:被(?:人|你|她|旁人)?(?:诬陷|陷害|栽赃|构陷|冤枉|污蔑)|遭|受害|受了冤|所受的冤|揭发|举报|告发|指证|查明了你)/.test(after);
+  });
+  const rows=schemeSettlementRows(lines).filter(r=>['npc','narr'].includes(r.who)&&!r.rumor);
+  for(const row of [...rows].reverse()){
+    const authority=row.who==='npc'&&(isEmperorInSave(state,row.name)||/皇后|太后/.test(row.name||''));
+    const self=row.who==='npc'&&sameNpcName(row.name,scheme.who);
+    const pieces=String(row.text||'').split(/(?<=[。！？；])/);
+    for(const quote of [...pieces].reverse()){
+      const text=quote.trim();
+      if(text.length<6||text.length>160||/[？?]|听说|听闻|据说|传闻|若|倘|如果|要是|可能|并未|尚未|没有|不曾|难说|待查|再议|不一定/.test(text))continue;
+      const proven=schemeSettlementResult({schemeOutcome:'win',schemeEvidence:text},[row],null,null,true)==='win';
+      if(proven&&(ref(text)||self&&/(?:我|本宫|嫔妾|臣妾).{0,16}(?:承认|做手脚|伪造|调包|陷害|栽赃|授意|指使)/.test(text)))return {result:'win',quote:text,publicLoss:/当众|众人面前|众目睽睽/.test(text)};
+      // Only the actual judge or witnessed narration can establish a formal finding against the case's opponent.
+      const adjudicator=authority||row.who==='narr'&&/皇帝|陛下|皇后|太后|御前|奉旨/.test(text);
+      if(adjudicator&&ref(text)&&/(?:罪证确凿|证据确凿|罪行属实|所告不实|指控不实|确系|确是|已查明|查实|查明|证实|定案|定罪|有罪)/.test(text)&&
+          /(?:构陷|陷害|诬告|诬陷|栽赃|欺瞒|伪造|调包|造假|有罪|罪证确凿|罪行属实|定罪|处分|降位|降为|贬为|赐死|处死|收回差事|撤去差事)/.test(text))return {result:'win',quote:text,publicLoss:true};
+    }
+  }
+  return null;
+}
 // 处分、被收走的东西或被揭穿的计策必须明确落在主控身上。“你揭穿了她”不能反判。
 function playerLossEvidence(quote){
   const name=state?.protagonist?.name;
@@ -7076,8 +7115,9 @@ function playerLossEvidence(quote){
   const punished=/你(?:当众|当场|当面|因此|已|，)*(?:被|遭|受|奉旨|按旨)(?:皇帝|皇后|太后|陛下|当场|当众|当面|即刻|下旨|下令|了|，)*(?:降位|贬位|禁足|罚俸|逐出)|(?:降位|贬位|禁足|罚俸|逐出)了?你(?!的|身边|宫里)|(?:罚|将|把|命|令|着)你(?:当场|即刻|就此|立即|回宫|回殿|降|受|被|在[^，。]{1,5})*(?:降位|贬位|禁足|罚俸|逐出)|罚了?你[一二三四五六七八九十半两数0-9]+个?月的?(?:俸禄|月俸|俸银)/;
   return exposed.test(text)||confiscated.test(text)||punished.test(text);
 }
-function schemeSettlementResult(p,lines,intrigue=null,scheme=null){
-  const contextual=!intrigue&&contextualSchemeDefuse(lines,scheme)?'defuse':'pending';
+function schemeSettlementResult(p,lines,intrigue=null,scheme=null,skipVisible=false){
+  const visible=!skipVisible&&!intrigue&&scheme?schemeVisibleVerdict(lines,scheme):null;
+  const contextual=visible?.result||(!intrigue&&contextualSchemeDefuse(lines,scheme)?'defuse':'pending');
   const result=String(p?.schemeOutcome||'').toLowerCase();
   const quote=typeof p?.schemeEvidence==='string'?p.schemeEvidence.trim():'';
   if(!/^(win|draw|lose|defuse)$/.test(result)||quote.length<6||quote.length>160)return contextual;
@@ -7101,7 +7141,7 @@ function schemeSettlementResult(p,lines,intrigue=null,scheme=null){
     const lead=text.slice(0,at).split(/[。！？；]/).at(-1)||'';
     return !/(?:听说|听闻|传闻|并未|不曾|尚未|还没|不是|没有|不能|若|倘|如果|要是|等查|待查|须先)/.test(lead);
   });
-  return qualifying?result:contextual;
+  return qualifying?(visible&&result!=='lose'?visible.result:result):contextual;
 }
 function intriguePublicLoss(p,lines,roles){
   const side=p?.schemeImpactSide,quote=typeof p?.schemeImpactEvidence==='string'?p.schemeImpactEvidence.trim():'';
@@ -7115,9 +7155,9 @@ function intriguePublicLoss(p,lines,roles){
   if(!impact.test(quote)||/听说|传闻|若|倘|可能|尚未|没有|还没|并未|不曾|假如/.test(quote))return '';
   return schemeSettlementRows(lines).some(row=>!row.rumor&&['npc','narr'].includes(row.who)&&row.text.includes(quote))?side:'';
 }
-function settleIntrigueImpact(p,lines,{attacker,defender},result,power=8){
+function settleIntrigueImpact(p,lines,{attacker,defender,verifiedPublicLoss},result,power=8){
   if(result==='pending')return '';
-  const side=intriguePublicLoss(p,lines,{attacker,defender});
+  const side=result==='win'&&verifiedPublicLoss?'attacker':intriguePublicLoss(p,lines,{attacker,defender});
   const id=side==='attacker'?attacker:side==='defender'?defender:'';
   if(!id||typeof applyIntrigueFearLoss!=='function'||id==='player'&&result!=='lose')return '';
   const lost=applyIntrigueFearLoss(state,id,side==='defender'?power:8);
@@ -8822,7 +8862,8 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const span=count?{'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6}[count[1]]||Number(count[1]):null;
     const wait=explicit??(actor==='npc'&&/(?:下旬|下一旬)/.test(proof.quote)?1:
       actor==='npc'&&span===v.wait?span:null);
-    const due=wait!=null?turn+wait:actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work.due:null;
+    const priorDue=actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work?.due:null;
+    const due=actor==='npc'?(priorDue!=null?Math.min(priorDue,wait!=null?turn+wait:priorDue):turn+(wait??2)):null;
     let row=existing;
     if(row?.work?.due!=null&&row.work.due<=turn&&actor==='npc'&&wait!=null){
       s.pending=s.pending.filter(x=>x!==row);
