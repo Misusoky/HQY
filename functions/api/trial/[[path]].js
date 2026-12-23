@@ -5,7 +5,7 @@ import {paidInkConfig,paidBalanceSql,paidHoldSql,redeemPaidInk,issueInkRecovery,
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
 const SURVEY_REWARD = 1_000_000;
-const TOTAL = 70_000_000; // cumulative; Wynn approved +20 CNY free-trial budget on Dec 22 Beijing time
+const TOTAL = 72_000_000; // cumulative; Wynn approved a small +2 CNY emergency allowance on Dec 23 Beijing time
 const DAY = 86_400_000, BEIJING = 8*3_600_000;
 const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
 const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY-BEIJING;
@@ -208,7 +208,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
         ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261222','x-hqy-trial-admission':'open-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-emergency2','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
