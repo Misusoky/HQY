@@ -3,10 +3,11 @@ CREATE TABLE IF NOT EXISTS trial_ink_receipts (
   pass_id TEXT NOT NULL REFERENCES trial_passes(id),
   action_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  quote INTEGER NOT NULL CHECK (quote BETWEEN 0 AND 24000),
+  quote INTEGER NOT NULL CHECK (quote>=0),
   hold INTEGER NOT NULL CHECK (hold>=0),
   settled INTEGER NOT NULL DEFAULT 0 CHECK (settled IN (0,1)),
-  attempts TEXT NOT NULL DEFAULT '[]'
+  attempts TEXT NOT NULL DEFAULT '[]',
+  reserved INTEGER NOT NULL DEFAULT 24000 CHECK (reserved>=0)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS trial_ink_settled_action
   ON trial_ink_receipts(pass_id,action_id) WHERE settled=1;

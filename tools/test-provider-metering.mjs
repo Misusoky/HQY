@@ -72,7 +72,7 @@ test('two relay timeouts followed by official success are estimated at modest am
  const r=receipt(f),a=JSON.parse(r.attempts);
  assert.equal(a.length,3);assert.equal(a[0].costBasis,'usage_missing_estimate');assert.equal(a[1].costBasis,'usage_missing_estimate');
  assert.equal(a[0].hold,3000);assert.equal(a[1].hold,3000);assert.equal(a[2].hold,1036);assert.equal(r.hold,7036);
- assert.equal(r.settled,1);assert.equal(r.quote,1000);assert.equal(f.db.prepare('select sum(cost) cost from trial_calls').get().cost,1000);
+ assert.equal(r.settled,1);assert.equal(r.quote,1917);assert.equal(f.db.prepare('select sum(cost) cost from trial_calls').get().cost,1917);
 });
 test('three failed attempts never charge player; explicit official no-admission costs zero',async()=>{
  const f=fixture();enable(f);f.env.DDTOKENS_API_KEY='fake';f.setTime('2026-12-23T10:04:00+08:00');const key=await f.claim();
@@ -85,7 +85,7 @@ test('successful Haiku usage (including native cache creation and reads) is esti
  const u={billing_usage:{claude_usage:{input_tokens:100,cache_creation_input_tokens:50,cache_read_input_tokens:900,output_tokens:100}}};
  const out=await f.request('chat',{key,data:{...payload,inkType:'songyan'},out:async()=>replyUsage(u)});
  assert.equal(out.status,200);const r=receipt(f),a=JSON.parse(r.attempts)[0];assert.equal(r.hold,1136);assert.equal(a.quotedAtKnownRate,false);assert.equal(a.costBasis,'usage_estimate');
- assert.equal(r.quote,1000);
+ assert.equal(r.quote,2102);
 });
 test('interrupted reservation is reduced once after ten minutes; live pending work remains reserved',async()=>{
  const f=fixture();enable(f);f.setTime('2026-12-23T14:00:00+08:00');const key=await f.claim();
@@ -126,4 +126,12 @@ test('historical repricing is idempotent and preserves reconciled day and player
  assert.equal(f.db.prepare("select hold from trial_ink_receipts where call_id='b'").get().hold,101200);
  assert.equal(f.db.prepare('select sum(cost) total from trial_calls').get().total,2000);
  f.db.exec(sql);assert.equal(f.db.prepare("select hold from trial_ink_receipts where call_id='a'").get().hold,4200);
+});
+
+test('a usable response without usage is charged only the successful attempt estimate',async()=>{
+ const f=fixture();enable(f);const key=await f.claim();
+ const res=await f.request('chat',{key,data:{...payload,inkType:'hui'},out:async()=>Response.json({choices:[{message:{content:'好'}}]})});
+ assert.equal(res.status,200);const r=receipt(f);
+ assert.equal(r.hold,4200);assert.equal(r.quote,9713);
+ assert.equal(r.settled,1);
 });

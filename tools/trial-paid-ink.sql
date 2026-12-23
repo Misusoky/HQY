@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS trial_paid_ink_codes_pass ON trial_paid_ink_codes(pas
 CREATE TABLE IF NOT EXISTS trial_paid_ink_calls (
   call_id TEXT PRIMARY KEY REFERENCES trial_calls(id) ON DELETE RESTRICT,
   pass_id TEXT NOT NULL REFERENCES trial_passes(id),
-  reserved INTEGER NOT NULL CHECK(reserved BETWEEN 1 AND 24000)
+  reserved INTEGER NOT NULL CHECK(reserved>0)
 );
 CREATE INDEX IF NOT EXISTS trial_paid_ink_calls_pass ON trial_paid_ink_calls(pass_id);
 CREATE TABLE IF NOT EXISTS trial_paid_ink_recoveries (

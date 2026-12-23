@@ -297,7 +297,7 @@ test('cached input settles at its peak discount, while caps and old spending sta
  await run({prompt_tokens:5000,completion_tokens:100,prompt_cache_hit_tokens:0},10800);
  await run({prompt_tokens:26,completion_tokens:0,prompt_cache_hit_tokens:26},2);
  const reply=await f.request('status',{key}),balance=await reply.json();
- assert.equal(reply.headers.get('x-hqy-trial-accounting'),'metered-v3');
+ assert.equal(reply.headers.get('x-hqy-trial-accounting'),'metered-v4');
  assert.equal(balance.budget,1_000_000);
  assert.equal(balance.remaining,1_000_000-(700+10933+2959+10800+2));
  assert.equal(f.db.prepare("select cost from trial_calls where id='preexisting'").get().cost,700);
@@ -550,13 +550,13 @@ test('v2 ordered fallback with a historical balance; successful debit settles ex
   };
   const chat=await f.request('chat',{key,data:sendNew,out});
   assert.equal(chat.status,200,await chat.clone().text());const body=await chat.json();
-  assert.deepEqual(seen,['claude-haiku-5-5','claude-haiku-4-5']);assert.equal(body.inkCharge,2.3);
+  assert.deepEqual(seen,['claude-haiku-5-5','claude-haiku-4-5']);assert.equal(body.inkCharge,16.28);
   const remaining=async()=>(await (await f.request('status',{key})).json()).remaining;
   assert.equal(await remaining(),998000);
   const another=await (await f.request('chat',{key,data:sendNew,out})).json();
   const a={actionId:identifier,inkReceipt:body.inkReceipt},b={...a,inkReceipt:another.inkReceipt};
   const results=await Promise.all([a,b,a].map(data=>f.request('settle',{key,data})));
-  assert.ok(results.every(r=>r.ok));assert.equal(await remaining(),995700);
+  assert.ok(results.every(r=>r.ok));assert.equal(await remaining(),981720);
   assert.equal(f.db.prepare('select count(*) n from trial_ink_receipts where settled=1').get().n,1);
   const hold=f.db.prepare("select hold from trial_ink_receipts where call_id=?").get(body.inkReceipt).hold;
   assert.ok(hold>2300);
@@ -571,7 +571,7 @@ test('v2 all-provider failure does not take personal ink; without action id old 
   const remaining=async()=>(await (await f.request('status',{key})).json()).remaining;
   assert.equal(await remaining(),1000000);
   const legacy=await f.request('chat',{key,data,out:async()=>v2reply()});
-  assert.equal(legacy.status,200,await legacy.clone().text());assert.equal(await remaining(),997125);
+  assert.equal(legacy.status,200,await legacy.clone().text());assert.equal(await remaining(),979650);
 });
 test('v2 Beijing refill and survey credit use settled ink and preserve old rows',async()=>{
   const f=enableV2(fixture()),key=await f.claim();
@@ -581,7 +581,7 @@ test('v2 Beijing refill and survey credit use settled ink and preserve old rows'
   await f.request('settle',{key,data:{actionId:identifier,inkReceipt:payload.inkReceipt}});
   f.setTime('2027-01-01T00:00:05+08:00');
   const status=await (await f.request('status',{key})).json();
-  assert.equal(status.remaining,1997700);assert.equal(status.replenishes,false);
+  assert.equal(status.remaining,1983720);assert.equal(status.replenishes,false);
   assert.equal(status.nextRefillAt,null);assert.equal(status.surveyAnswered,true);
 });
 test('one-time announcement waits for activation and stays dismissed across reload',async()=>{
@@ -627,9 +627,9 @@ test('same usage: 徽墨 is 25% more, 松烟墨 keeps its rate if both relay mod
     return model.startsWith('claude')?new Response('failed',{status:502}):v2reply({prompt_tokens:4000,prompt_cache_hit_tokens:0,completion_tokens:100});
   };
   const hui=await (await f.request('chat',{key,data:{...sendNew,inkType:'hui'},out:provider})).json();
-  assert.deepEqual(calls,['deepseek-flash']);assert.equal(hui.inkCharge,2.875);
+  assert.deepEqual(calls,['deepseek-flash']);assert.equal(hui.inkCharge,20.35);
   const backup=await (await f.request('chat',{key,data:{...sendNew,actionId:crypto.randomUUID()},out:provider})).json();
-  assert.equal(backup.model,'deepseek-flash');assert.equal(backup.inkCharge,2.3);
+  assert.equal(backup.model,'deepseek-flash');assert.equal(backup.inkCharge,16.28);
   assert.deepEqual(calls.slice(1),['claude-haiku-5-5','claude-haiku-4-5','deepseek-flash']);
 });
 
@@ -804,4 +804,45 @@ test('the shared cap preserves existing personal quotas and prior spend',async()
  assert.equal(f.db.prepare("select cost from trial_calls where id='pre-topup'").get().cost,49_903_915);
  f.db.prepare('insert into trial_calls values(?,?,?,?)').run('future-spend','other-pass',50_096_085,0);
  assert.equal((await (await f.request('status',{key})).json()).poolExhausted,true);
+});
+
+test('cost tariff prices long replies beyond the previous receipt limit with the selected ink ratio',async()=>{
+ const f=enableV2(fixture()),key=await f.claim();
+ const out=()=>v2reply({prompt_tokens:20_000,prompt_cache_hit_tokens:4_000,completion_tokens:1_000});
+ const payload={messages:[{role:'user',content:'甲'.repeat(12_000)}],max_tokens:2000};
+ const responses=[];
+ for(const inkType of ['songyan','hui']){
+   const actionId=crypto.randomUUID();
+   const res=await f.request('chat',{key,data:{...payload,inkType,actionId},out});
+   assert.equal(res.status,200,await res.clone().text());const body=await res.json();
+   assert.ok(body.inkCharge>24);
+   assert.equal((await f.request('settle',{key,data:{actionId,inkReceipt:body.inkReceipt}})).status,200);
+   responses.push(body.inkCharge);
+ }
+ assert.equal(responses[0],74.296);assert.equal(responses[1],92.87);
+ assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,167166);
+});
+test('two free requests reserve actual available balance, and failed requests release it',async()=>{
+ const f=enableV2(fixture()),key=await f.claim(),id=f.db.prepare('select id from trial_passes').get().id;
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('past',id,995000,f.now());
+ const out=()=>v2reply({prompt_tokens:4000,completion_tokens:100});
+ const a=crypto.randomUUID(),b=crypto.randomUUID();
+ const res=await f.request('chat',{key,data:{...sendNew,actionId:a},out});
+ assert.equal(res.status,200);const body=await res.json();assert.equal(body.inkCharge,5);
+ assert.equal((await f.request('chat',{key,data:{...sendNew,actionId:b},out})).status,429);
+ await f.request('settle',{key,data:{actionId:a,inkReceipt:body.inkReceipt}});
+ assert.equal((await (await f.request('status',{key})).json()).remaining,0);
+ assert.equal(f.db.prepare("select cost from trial_calls where id='past'").get().cost,995000);
+});
+test('paid long reply can charge over 24 ink, without changing free pool or prior redeemed balance',async()=>{
+ const f=await paidFixture(),key=await f.claim(),code='HQY'+'3A'.repeat(16);
+ await f.seed(code);await f.request('redeem',{key,data:{code}});
+ f.db.prepare('update trial_pool_totals set cost=100000000 where id=1').run();
+ const actionId=crypto.randomUUID();
+ const response=await f.request('chat',{key,data:{messages:[{role:'user',content:'甲'.repeat(12_000)}],max_tokens:2000,inkType:'hui',actionId},out:()=>v2reply({prompt_tokens:20_000,prompt_cache_hit_tokens:4_000,completion_tokens:1_000})});
+ assert.equal(response.status,200,await response.clone().text());const r=await response.json();assert.equal(r.inkCharge,92.87);
+ assert.equal((await (await f.request('status',{key})).json()).purchasedInk,1000);
+ for(let i=0;i<2;i++)assert.equal((await f.request('settle',{key,data:{actionId,inkReceipt:r.inkReceipt}})).status,200);
+ assert.equal((await (await f.request('status',{key})).json()).purchasedInk,907.13);
+ assert.equal(f.db.prepare("select count(*) n from trial_paid_ink_calls").get().n,1);
 });

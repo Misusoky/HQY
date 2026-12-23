@@ -1,4 +1,4 @@
-import {inkQuote} from '../../_lib/ink-tariff.mjs';
+import {inkQuote,inkReservation} from '../../_lib/ink-tariff.mjs';
 import {bridgeRequest,FORMAL} from '../../_lib/ink-bridge.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
 import {paidInkConfig,paidBalanceSql,paidHoldSql,redeemPaidInk,issueInkRecovery,recoverInk} from '../../_lib/paid-ink.mjs';
@@ -236,7 +236,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
         ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-metering-v4','x-hqy-trial-admission':'open-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-tariff-v5','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -360,26 +360,29 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const actionId=metered?(input.body.actionId==null?crypto.randomUUID():uuid(input.body.actionId)):null;
     if(metered&&!actionId)return error('这次请求编号不对。',400);
     const callId=crypto.randomUUID();
-    let paidReserved=0;
+    let reservedInk=0,paidReserved=0;
+    const personalReserve=inkReservation(providerUnit,prefer);
     if (!paused) {
-    // Check the active pass and both spending caps in the same atomic write.
+    const availableFree=`MAX(?-COALESCE((${dailySql(paid)}),0),COALESCE((${earnedSql(paid)}),0))`;
+    const availableArgs=[LIMIT,id,today,LIMIT+SURVEY_REWARD,id];
+    const pendingFree=`COALESCE((SELECT SUM(r.reserved) FROM trial_ink_receipts r
+      WHERE r.pass_id=? AND r.created_at>=? AND r.settled=0
+      AND (r.quote>0 OR r.attempts='[]') ${paid?'AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=r.call_id)':''}
+      AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1)),0)`;
+    const pendingArgs=[id,now-600_000];
     const admission=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
       SELECT ?,?,?,? FROM trial_passes WHERE id=? AND expires_at>?
-        AND ? ${metered?`+ 24000*(SELECT COUNT(*) FROM trial_ink_receipts r
-          WHERE r.pass_id=trial_passes.id AND r.created_at>=? AND r.settled=0
-          AND (r.quote>0 OR r.attempts='[]') ${paid?'AND NOT EXISTS(SELECT 1 FROM trial_paid_ink_calls pc WHERE pc.call_id=r.call_id)':''}
-          AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`:''} <= MAX(
-          ?-COALESCE((${dailySql(paid)}),0),
-          COALESCE((${earnedSql(paid)}),0)
-        )
+        AND ${availableFree}${metered?`-${pendingFree}`:''} >= ?
         AND ${poolTotalSql}+? <= ?
-      RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,metered?24_000:reserve,...(metered?[now-600_000]:[]),LIMIT,id,today,LIMIT+SURVEY_REWARD,id,reserve,TOTAL);
+      RETURNING id`).bind(callId,id,metered?0:reserve,now,id,now,...availableArgs,...(metered?pendingArgs:[]),metered?1:reserve,reserve,TOTAL);
     let row;
     if(metered&&!paidOnly){
-      const receipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
-        SELECT id,?,?,?,0,? FROM trial_calls WHERE id=?`).bind(id,actionId,now,reserve,callId);
-      [row]=await db.batch([admission,receipt]);
-      row=row?.results?.[0];
+      const receipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold,reserved)
+        SELECT id,?,?,?,0,?,MIN(?,MAX(0,${availableFree}-${pendingFree})) FROM trial_calls WHERE id=? RETURNING reserved`)
+        .bind(id,actionId,now,reserve,personalReserve,...availableArgs,...pendingArgs,callId);
+      const [admitted,r]=await db.batch([admission,receipt]);
+      row=admitted?.results?.[0];
+      reservedInk=r?.results?.[0]?.reserved??0;
     }else if(!paidOnly)row=await admission.first();
     if(!row&&!linkedFormalPass&&metered&&paid?.provider_cap>0){
       // Paid work never consumes the free pool. One unsettled paid action per pass.
@@ -393,9 +396,9 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
           AND NOT EXISTS(SELECT 1 FROM trial_ink_receipts done WHERE done.pass_id=r.pass_id AND done.action_id=r.action_id AND done.settled=1))`)
         .bind(callId,now,id,now,reserve,now-600_000);
       const classify=db.prepare(`INSERT INTO trial_paid_ink_calls(call_id,pass_id,reserved)
-        SELECT c.id,c.pass_id,MIN(24000,${paidBalanceSql('c.pass_id')}) FROM trial_calls c WHERE c.id=? RETURNING reserved`).bind(callId);
-      const addReceipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold)
-        SELECT call_id,pass_id,?,?,0,? FROM trial_paid_ink_calls WHERE call_id=?`).bind(actionId,now,reserve,callId);
+        SELECT c.id,c.pass_id,MIN(?,${paidBalanceSql('c.pass_id')}) FROM trial_calls c WHERE c.id=? RETURNING reserved`).bind(personalReserve,callId);
+      const addReceipt=db.prepare(`INSERT INTO trial_ink_receipts(call_id,pass_id,action_id,created_at,quote,hold,reserved)
+        SELECT call_id,pass_id,?,?,0,?,reserved FROM trial_paid_ink_calls WHERE call_id=?`).bind(actionId,now,reserve,callId);
       const [,credit]=await db.batch([start,classify,addReceipt]);
       paidReserved=credit?.results?.[0]?.reserved??0;
       row=paidReserved?{id:callId}:null;
@@ -421,11 +424,11 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
           quotedAtKnownRate:costBasis==='official_usage',input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
       });
       const u=outcome.data?.usage;
-      const quote=outcome.outcome==='generated'?inkQuote(u,prefer):0;
-      const charge=paidReserved?Math.min(paidReserved,quote):quote;
+      const quote=outcome.outcome==='generated'?(inkQuote(u,prefer)||inkReservation(attempts.at(-1)?.hold??0,prefer)):0;
+      const charge=Math.min(paidReserved||reservedInk,quote);
       // Keep all provider holds, including abandoned attempts, out of personal balances.
-      await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=? WHERE call_id=?')
-        .bind(JSON.stringify(attempts),charge,reserveUsed,callId).run();
+      await db.prepare('UPDATE trial_ink_receipts SET attempts=?,quote=?,hold=?,reserved=? WHERE call_id=?')
+        .bind(JSON.stringify(attempts),charge,reserveUsed,charge,callId).run();
       if(outcome.outcome!=='generated')return error('刚刚还在研墨，这次没扣笔墨。点「重试」继续聊吧～',502);
       if(!input.body.actionId&&charge)await settleReceipt(db,id,actionId,callId,clock());
       return json({choices:outcome.data.choices,usage:u,model:outcome.model,...(charge?{inkReceipt:callId,inkCharge:charge/1000}:{})});

@@ -65,11 +65,11 @@ test('one-use code is verifier-bound; formal and trial share spent ink and surve
  const actionId=crypto.randomUUID();
  const chat=await formal('chat',{actionId,inkType:'songyan',messages:[{role:'user',content:'请讲一个场景。'}],max_tokens:150});
  assert.equal(chat.status,200,await chat.clone().text());
- const {inkReceipt,inkCharge}=await chat.json();assert.equal(inkCharge,2.3);
+ const {inkReceipt,inkCharge}=await chat.json();assert.equal(inkCharge,16.28);
  assert.equal((await (await trial('status')).json()).remaining,2000000);
  const settle=await formal('settle',{actionId,inkReceipt});assert.equal(settle.status,200,await settle.clone().text());
- assert.equal((await (await formal('status')).json()).remaining,1997700);
- assert.equal((await (await trial('status')).json()).remaining,1997700);
+ assert.equal((await (await formal('status')).json()).remaining,1983720);
+ assert.equal((await (await trial('status')).json()).remaining,1983720);
  const notFormal=await f.send('chat',{origin:'https://other.invalid',headers,body:{messages:[{role:'user',content:'x'}]}});
  assert.equal(notFormal.status,403);assert.equal(notFormal.headers.get('access-control-allow-origin'),null);
 });
@@ -84,6 +84,6 @@ test('formal can compare the two inks while public trial remains on the original
  const body={actionId:crypto.randomUUID(),messages:[{role:'user',content:'短手作'}],max_tokens:150};
  const hui=await (await form('chat',{...body,inkType:'hui'})).json();
  const song=await (await form('chat',{...body,actionId:crypto.randomUUID(),inkType:'songyan'})).json();
- assert.equal(hui.inkCharge,2.875);assert.equal(song.inkCharge,2.3);
+ assert.equal(hui.inkCharge,20.35);assert.equal(song.inkCharge,16.28);
  assert.equal((await (await form('notice',{})).json()).show,false);
 });
