@@ -262,6 +262,7 @@ const PanelGuides=(()=>{
     },
     palaceNewsModal:{
       当众:tip('.journal-public','当众发生了什么？','这里只写旁人看得见的经过。点「记下了」，当事人的「近来」会记下这一旬。想知道她为什么这样做，可以去六宫找她聊聊。'),
+      布局回音:tip('.layout-echo','她打算怎么收场？','受损后她可能来修好、避让，也可能先忍着。接连得罪她，或碰上争宠、争差事，旧怨可能再起。到「布局 → 暗流账」回看。若有发难，本旬去宫务查证，拜访时可求助。'),
       言行下文:tip('.court-echo','上旬的话管用了吗？','先看她当时听了几分，再看后来做了什么。肯私下说情，未必肯签字。没听进去也会告诉你。点「记下了」，去当事人的「近来」回看。'),
       自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
       旬报因果:root=>{
@@ -595,7 +596,7 @@ const PanelGuides=(()=>{
         one('.journal-more[open] .court-step-source')&&'谋划',one('.journal-more[open] .court-news-source')&&'旬报来源',
         one('.journal-more[open] .court-trace')&&'留痕',one('.journal-more[open] .court-private')&&'私话',
         one('.journal-more[open] .court-judgment')&&'裁断',one('.court-fall')&&'失手'];
-      case 'palaceNewsModal':return [one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
+      case 'palaceNewsModal':return [one('.layout-echo')&&'布局回音',one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];

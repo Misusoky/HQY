@@ -1198,7 +1198,7 @@ function parseModelObject(raw){
 const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。只回 JSON：
 {"status":"照抄结果代码","target":"照抄对象","purpose":"照抄目的","scene":"起因、攻防与转折，可分段","ending":"处置落到谁身上，写出一个看得见的后果。"}
 合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，指控不等于事实。逐份写到所带证据或核得的细节。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。旧事只作一笔回声。
-结尾按落点演出，不抄数值，不写面板。可自拟现场动作与对白。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。`;
+结尾按落点演出，不抄数值，不写面板。可自拟现场动作与对白。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
 function layoutCastMismatch(text,f,s){
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
   const material=[f.把柄,f.所求,...(f.证据||[]).map(e=>e.核得)].join(' ');
@@ -1380,7 +1380,8 @@ function parseLayoutStory(raw,mark,s){
   const f=mark.facts;
   if(!f||p.purpose!==mark.purpose)fail('目的须沿用案卷');
   stage='正文不完整';
-  const {text,end}=layoutProse(p,fail);
+  const proseParts=layoutProse(p,fail);
+  const text=sceneNameNow(proseParts.text,s),end=sceneNameNow(proseParts.end,s);
   stage='人物或处置越界';
   // 旧档编号、原有时辰和案中物品数量可以保留；属性、罚金、补丁和另行处罚不进正文。
   const prose=f.证据.reduce((out,e)=>out.replaceAll(e.题名,'凭据'),text);

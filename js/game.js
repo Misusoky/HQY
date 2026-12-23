@@ -769,6 +769,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     }
     const rankBefore=(k==='protagonist.rank')?String(((state.protagonist||{}).rank)||''):'';
     const oldLabel=rankBefore?courtLabel(rankBefore):'';
+    const oldAddress=rankBefore?consortTitleOf(state.protagonist.name,rankBefore,protagonistRankParts(state).epithet,state):'';
     setPath(state,k,v);
     if(k==='protagonist.rank'){
       if(grant)state.topGrant=grant;
@@ -782,6 +783,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       prog.block='';prog.lastPush=state.turn;delete prog.lastDenied;
       prog.break=0;prog.breakNote=''; // 破格口子用过即收
       prog.rankChangedTurn=state.turn;
+      prog.previousTitle=oldAddress;
       delete prog.deferredWindow;
       if(promotionWindow!==null)prog.usedWindow=promotionWindow;
       if(ni>oi){ // 晋位：威势随位份起，功绩折一件
@@ -7501,18 +7503,19 @@ const Game={
       // 旧档的当面交锋只认已经演出的实证和御前裁断，未定胜负不消耗。
       const id='布局-'+item.id,goal=dialogueLayoutGoal(mark),level=layoutLevel(mark.level||item.spyLeverage.level);
       if(layoutReceipt(state,id))return;
+      const receipt={id,target:mark.npc,judge:mark.judge||'',name,title:label,
+        level,turn:state.turn||0,goal:mark.goal,purpose:goal.purpose,dialogue:true,
+        status:exposed?'exposed':r==='win'?'success':'failure',evidence:leverageEvidenceRows(item).map(e=>e.title),story:text};
       withDeltas(()=>{
-        effects.push(...settleLayoutEffects(state,{attacker:'player',level,won:r==='win',target:mark.npc,goal}));
+        effects.push(...settleLayoutEffects(state,{attacker:'player',level,won:r==='win',target:mark.npc,goal,receipt}));
         if(r==='win'&&['office','exile'].includes(goal.purpose)){
           const ruling=applyCourtDisposition(mark);
           if(ruling)effects.push(ruling);
         }
       });
-      const summary=name+' · '+mark.goal+'，'+label+'。';
-      recordLeverageResult(state,item,{id,target:mark.npc,judge:mark.judge||'',name,title:label,
-        level,turn:state.turn||0,goal:mark.goal,purpose:goal.purpose,dialogue:true,
-        status:exposed?'exposed':r==='win'?'success':'failure',evidence:leverageEvidenceRows(item).map(e=>e.title),
-        effect:effects.join(' · '),summary,story:text});
+      receipt.summary=name+' · '+mark.goal+'，'+label+'。';
+      receipt.effect=effects.join(' · ');
+      recordLeverageResult(state,item,receipt);
       chronicleAdd(label+' · '+name+'：'+mark.goal+(text?'。'+text:''));
     }
     this.bubble('sys','',label);

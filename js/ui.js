@@ -2146,7 +2146,8 @@ const UI={
     const approaches=entries.filter(row=>row.kind==='派系/来意');
     const factionReplies=entries.filter(row=>row.kind==='派系/回音');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
-    const newsClass=row=>row.kind==='六宫/当众'?'journal-public':echoes.includes(row)?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
+    const newsClass=row=>row.kind==='六宫/当众'?'journal-public':row.kind?.startsWith('暗流/回音/')?'layout-echo':
+      echoes.includes(row)?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
       row.kind?.startsWith('暗流/败局/')?'court-defeat':'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>{
       const cls=newsClass(row);

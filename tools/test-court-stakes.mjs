@@ -490,3 +490,223 @@ test('主动案的本地经过随目的、已知性情与证据变化，落点�
     assert.deepEqual(val('state.layoutResults.filter(r=>r.id==='+JSON.stringify(id)+').map(r=>[r.story,r.effect])'),[[story,effect]]);
   }
 });
+
+test('布局只存实际扣减。到下限、办人情、旧档缺失金额均不凭空积怨',()=>{
+  const {run,val}=fixture();
+  run(`layoutRoll=()=>({won:true,roll:0});
+    state.npcs[W].favor=1;
+    const first=pressure(W,'小损',3),empty=pressure(W,'见底',2),fine=pressure(W,'罚银',1,'silver');
+    const old={...first,id:'旧册',reaction:'拉拢'};
+    delete old.loss;delete old.bondAfter;
+    state.layoutResults.push(old);
+    restore();`);
+  assert.deepEqual(val('state.layoutResults.map(r=>[r.loss,layoutInjury(r)])'),[[1,1],[0,0],[4,2],[null,0]]);
+  assert.equal(run('layoutInjury({...first,purpose:"story"})'),0);
+  assert.equal(run('layoutGrudge(state,W).points'),3);
+  assert.equal(run('layoutGrudge(state,A).points'),0);
+  assert.equal(run('responseSource(state,W)'),null);
+  assert.equal(run('state.turn+=13;layoutGrudge(state,W).points'),1.5);
+  assert.equal(run('state.turn+=8;layoutGrudge(state,W).points'),0);
+});
+
+test('同样是有交情的高位对手，性情、实损、实力和修好各自能改变决定',()=>{
+  const {run,val}=fixture();
+  run(`state.protagonist.rank='嫔';state.relationships.皇帝.value=68;
+    const tally=(traits,loss,fear=82,bond=31)=>{
+      state.npcs[W].profile.traits=traits;state.npcs[W].fear=fear;state.relationships[W].value=bond;
+      state.protagonist.attributes.忌惮=55;
+      const counts={};
+      for(let i=0;i<300;i++){
+        const r={id:'布局-'+i,status:'success',turn:state.turn,target:W,purpose:'favor',loss,level:3};
+        const a=layoutReaction(state,r);
+        if(layoutReaction(state,r)!==a)throw Error('重读抽到了别的反应');
+        counts[a]=(counts[a]||0)+1;
+      }
+      return counts;
+    };
+    const bold=tally(['好胜','果决'],3),quiet=tally(['隐忍','温和'],3),light=tally(['好胜','果决'],1);
+    const weak=tally(['温和'],3,1,4),close=tally(['隐忍','温和'],3,82,70);`);
+  assert.deepEqual(val("tally(['好胜'],0)"),{拉拢:300});
+  assert.ok(run('bold.还击>quiet.还击&&bold.还击>light.还击&&bold.还击<300'));
+  assert.ok(run('quiet.隐忍>bold.隐忍&&close.拉拢>quiet.拉拢'));
+  assert.equal(run('weak.避让'),300);
+});
+
+test('隐忍等新契机。原卷先限定主事人，证实身份才接上前案，重复换旬不另结',()=>{
+  const {run,val}=fixture();
+  run(`state.turn=46;state.protagonist.rank='嫔';state.protagonist.attributes.忌惮=55;
+    state.relationships.皇帝.value=70;state.relationships[W].value=32;
+    state.npcs[W].profile.traits=['隐忍','谨慎'];
+    const id=Array.from({length:100},(_,i)=>'曲案'+i).find(x=>layoutReaction(state,
+      {id:'布局-'+x,status:'success',turn:46,target:W,purpose:'favor',level:2,loss:3})==='隐忍');
+    layoutRoll=()=>({won:true,roll:0});
+    const prior=pressure(W,id,2);step();layoutReactionsAtDawn(state);restore();
+    const echo=state.npcLife.news.find(x=>x.kind.startsWith('暗流/回音/'));
+    const waiting=responseCandidate(state,W);step();step();
+    const quiet=responseCandidate(state,W);
+    state.rankProg.rankChangedTurn=state.turn-1;
+    const snapshot=JSON.stringify(state);
+    state.relationships[W].value=48;
+    const settled=responseCandidate(state,W);
+    state=JSON.parse(snapshot);const host=responseCandidate(state,W);
+    const method=chooseResponseMethod(state,host),sc=spawnScheme(state,W,method);
+    openResponse(sc,host);
+    const hidden=UI.responseHtml(),before=JSON.stringify(state);
+    const secret=layoutDrafts.get(resolveResponse(sc));
+    state=JSON.parse(before);const offered=pendingResponse();
+    offered.response.identified=true;
+    const visible=UI.responseHtml(),receipt=resolveResponse(offered),facts=layoutDrafts.get(receipt).facts;
+    const after=JSON.stringify(state.protagonist.attributes);
+    restore();resolveResponse(state.schemes[0]);step();
+    const answer=layoutWitnessBrief(state,W);`);
+  assert.equal(run('prior.reaction'),'隐忍');
+  assert.match(run('echo.text'),/那支曲子.*记下/);
+  assert.equal(run('waiting||quiet||settled'),null);
+  assert.equal(run('host.source.occasion.type'),'位次');
+  assert.equal(run("method.id"),'music');
+  assert.doesNotMatch(run('hidden+JSON.stringify(secret)'),/陈妃|合谱|曲案|还击|隐忍/);
+  assert.match(run('visible'),/陈妃.*得了手.*换了位份/s);
+  assert.equal(run('facts.前案.把柄'),run('prior.leverage'));
+  assert.equal(run('facts.前案.先前回音'),run('echo.text'));
+  assert.match(run('answer'),/此案已结/);
+  assert.doesNotMatch(run('answer'),/把不满按下/);
+  assert.deepEqual(val('state.protagonist.attributes'),val('JSON.parse(after)'));
+  assert.equal(run('responseSource(state,W)'),null);
+  assert.equal(run('state.layoutResults[0].usedAgainstPlayer'),true);
+});
+
+
+test('连损两次可以合为一笔还击，重手看实力，收案后不能剥开重用',()=>{
+  const {run,val}=fixture();
+  run(`state.turn=40;state.protagonist.rank='嫔';state.relationships[W]={type:'好感',value:-25};
+    layoutRoll=()=>({won:true,roll:0});
+    pressure(W,'头一回');step();
+    const one=responseCandidate(state,W);
+    pressure(W,'第二回');step();restore();
+    const two=responseCandidate(state,W),level=h=>responseLevel(state,{severity:2},h.source,h);
+    const blocked=level({...two,power:-30}),armed=responseLevel(state,{severity:1},{level:3},{...two,power:-30});
+    const grades=[level(one),level(two),blocked,armed];
+    const sc=spawnScheme(state,W,chooseResponseMethod(state,two));openResponse(sc,two);
+    const again=level(two);resolveResponse(sc);restore();step();`);
+  assert.deepEqual(val('[one.harm,two.harm,grades,again]'),[2,4,[2,3,1,3],2]);
+  assert.deepEqual(val('state.layoutResults.map(x=>x.usedAgainstPlayer)'),[true,true]);
+  assert.equal(run('layoutGrudge(state,W).points'),0);
+  assert.equal(run('responseSource(state,W)'),null);
+  assert.equal(run('schemeHosts(state).some(x=>x.who===W)'),false);
+});
+
+test('高位争宠有具体利害才出手。好感不是永久豁免，稳定盟友、停战和无宠新人仍受保护',()=>{
+  const {run}=fixture();
+  run(`state.turn=48;state.protagonist.rank='嫔';state.protagonist.attributes.忌惮=55;
+    state.relationships.皇帝.value=80;state.relationships[W].value=32;state.rankProg.rankChangedTurn=state.turn-2;
+    const host=responseCandidate(state,W),m=chooseResponseMethod(state,host);
+    state.factions=[{name:'东苑',leader:W,members:[],attitude:'盟友'}];
+    const allied=responseCandidate(state,W);
+    state.factions[0].attitude='敌对';state.factions[0].supplyTruce=true;
+    const truce=responseCandidate(state,W);
+    state.factions[0].supplyTruce=false;state.factions[0].attitude='压制';
+    state.protagonist.rank='答应';state.relationships.皇帝.value=3;delete state.rankProg.rankChangedTurn;
+    const low=responseCandidate(state,W);`);
+  assert.equal(run('host.source.type'),'位次');
+  assert.equal(run('m.id'),'duty');
+  assert.ok(run('!allied&&!truce&&!low'));
+});
+
+test('同一个人对主控有好感，遇到本派主事便会退却。当事人不作援手，换名不能重复求助',()=>{
+  const {run,val}=fixture();
+  run(`state.factions=[{name:'东苑',leader:W,members:[B],attitude:'观望'}];
+    state.relationships[B].value=47;
+    const sc=spawnScheme(state,A,{id:'duty',name:'私换当值',clues:[]});openResponse(sc);
+    const ask=who=>responseAidOffer(state,{...sc,who},B);
+    const own=ask(W),other=ask(A),self=ask(B),before=responseOdds(sc).counter;
+    const success=askResponseAid(state,sc,B),duplicate=askResponseAid(state,sc,'柳瑶');
+    const after=responseOdds(sc).counter;restore();`);
+  assert.deepEqual(val('[own.points,other.points,self.points,success.delta,after-before]'),[0,9,0,9,9]);
+  assert.equal(run('duplicate'),null);
+  assert.equal(run('responseOdds(pendingResponse()).counter'),run('after'));
+});
+
+test('晋降后的当面称谓用现称，旧引文、回执和别人正在用的位号不替换',()=>{
+  const {run,val}=fixture();
+  run(`state.rankProg.previousTitle='裴常在';
+    const old=state.npcs[A].name;
+    npcLifeSetRank(A,'贵人','晋');
+    const former=npcLifeName(A);
+    npcLifeSetRank(A,'嫔','晋');
+    const label=npcLifeName(A);
+    const p={narrative:former+'走来。',scene:{who:A,parts:[
+      {type:'say',who:A,text:'裴常在，你请坐。'},
+      {type:'quote',who:A,text:'那时还是'+former+'。'}]}};
+    const record={id:'旧事',target:A,name:former,summary:former+'的回话。'};
+    state.layoutResults.push(record);guardScenePresence(p);
+    const kept=sceneNameNow('当年还是'+former+'。');
+    state.npcs[B].name=former;
+    const clash=sceneNameNow(former+'到了。');`);
+  assert.equal(run('p.narrative'),run("label+'走来。'"));
+  assert.equal(run('p.scene.parts[0].text'),'裴美人，你请坐。');
+  assert.equal(run('p.scene.parts[1].text'),run("'那时还是'+former+'。'"));
+  assert.deepEqual(val('[record.name,state.npcs[A].name,kept,clash]'),val("[former,old,'当年还是'+former+'。',former+'到了。']"));
+});
+
+test('同一次有孕不能独自支撑多人轮番发难，另有实证时照常入选',()=>{
+  const {run}=fixture();
+  run(`state.pregnancy={confirmed:true,confirmTurn:20,envy:[B,W]};
+    state.relationships.皇帝.value=5;state.npcs[B].favor=0;
+    state.relationships[B].value=-6;layoutIncidentalLoss(state,B,0,-6);
+    const first=responseCandidate(state,W);
+    const sc=spawnScheme(state,W,chooseResponseMethod(state,first));
+    openResponse(sc,first);resolveResponse(sc);restore();
+    for(let t=0;t<7;t++)step();
+    const again=responseCandidate(state,B);
+    state.pregnancy=null;
+    const afterBirth=responseCandidate(state,B);
+    state.relationships[B].value=-14;
+    const actual=responseCandidate(state,B);
+    state.relationships[B].value=-6;
+    state.secrets=[{id:'新账',kind:'把柄',who:'主控',holder:B,level:2,text:'内务府交割与份例不合'}];
+    const fresh=responseCandidate(state,B);`);
+  assert.equal(run('first.interest'),'pregnant:20');
+  assert.equal(run('again'),null);
+  assert.equal(run('afterBirth'),null);
+  assert.ok(run('actual'));
+  assert.equal(run('fresh.source.id'),'新账');
+  assert.equal(run('chooseResponseMethod(state,fresh).id'),'allotment');
+});
+
+test('真正报喜后保留原有交恶数额，读档仍能区分喜讯附带的损失与真正旧怨',()=>{
+  const {run,val}=fixture();
+  run(`state.relationships[B].value=0;state.relationships[A].value=-8;
+    state.npcs[B].profile.traits=['好胜'];state.pregnancy={confirmTurn:25};Math.random=()=>0.5;
+    const result=confirmPregnancy();
+    const second=confirmPregnancy();
+    restore();`);
+  assert.equal(run('second'),null);
+  assert.equal(run("result.envy.find(x=>x.who===B).drop"),5);
+  assert.deepEqual(val('[state.relationships[B].value,state.schemeMeta.incidentalBonds[B]]'),[-5,-5]);
+  assert.equal(run('state.relationships[A].value'),-13);
+  assert.equal(run('state.schemeMeta.incidentalBonds[A]'),undefined);
+});
+
+test('同样图帝宠，口信与曲功分别有具体质疑，求助承接证据，案摘不在正文再念',()=>{
+  const {run}=fixture();
+  run(`layoutRoll=()=>({won:true,roll:0});
+    const music=pressure(W,'曲功');
+    const row={id:'信',t:'口信',createdTurn:state.turn,spyLeverage:{npc:A,level:1,fact:'她叫人扣下召见的口信，自己先去御前回话。'},
+      evidence:[{title:'值房交接簿',text:'她宫里收到口信，过了一刻才放人走'}]};
+    state.spyLeverages.push(row);
+    const delay=resolveLeverageLayout(state,row,{id:'favor'});
+    const plain=layoutHearing('favor','她在御前递了口信。');
+    step();
+    const context='你刚换了位份，两宫当差的人也在看风向。';
+    const sc={id:'新班',stage:'布子',who:W,method:'duty',severity:2,clues:[]};
+    state.schemes.push(sc);
+    openResponse(sc,{source:{type:'位次',stake:true,context,kind:'duty'}});
+    collectLayoutEvidence(state,sc,0);state.relationships[B].value=45;
+    askResponseAid(state,sc,B);
+    const r=resolveResponse(sc);`);
+  assert.match(run('music.story'),/功劳.*御前/);
+  assert.match(run('delay.story'),/接到口信.*先后次序/);
+  assert.equal(run('plain===LAYOUT_ROUTES.favor'),true);
+  assert.ok(run('r.summary.includes(context)&&!r.story.includes(context)'));
+  assert.match(run('r.story'),/柳贵人.*申辩.*交班牌/);
+});
