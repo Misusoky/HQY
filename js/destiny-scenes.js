@@ -273,6 +273,10 @@ const DestinyScenes=(()=>{
     ['先听他说起你们确实谈过的旧事。','愿不愿彼此一心，由你自己说。']
   ];
   function guide(s,ctx,lines=ctx.c.lines){
+    if(ctx.cloud){
+      const {cue,options}=cloudView(s,ctx);
+      return {cue,options,ready:false};
+    }
     const n=review(s,ctx,lines).length;
     const table=card(s,ctx.k)===legacyTong[ctx.k-1]?legacyCues:cues[ctx.route];
     return {goal:goal(s,ctx.k),cue:(ctx.k>5?ctx.beats[n]?.cue:table?.[ctx.k-1]?.[n])||'',ready:n===ctx.beats.length&&!!mlStageCheck(s,s.mainLine)?.all,
@@ -287,8 +291,264 @@ const DestinyScenes=(()=>{
     const chapters=Object.values(b?.chapters||{});
     return chapters.some(c=>c.begun&&!c.romanceVersion)&&!chapters.some(c=>c.romanceVersion);
   }
+  // 执柄之途。旧章仍用原题回看。新章只认本地执行的动作和宫务回执。
+  const trust=(s,id)=>layoutRelation(s,id).value;
+  const cloud=s=>fanScrollEnabled(s);
+  const scroll=[
+    ['空席','中宫','替帘外的人定下去处。','帘子才掀起一角便又落下。她已簪好满头珠翠，席签却压在托盘底下。再往前一步，就是能向御前递话的头一排。'],
+    ['风从何处来','值房','查明改差的来由，或另保一条递话的路。','一纸改差单送到。昨夜还能代领物件、递话入内的人，今日已不在班上。'],
+    ['同舟','中宫','定下谁出面保人，谁为轮值具结。','两份保结并排摊开。一份保住递话的人，一份要你替另一班当值的人担下错漏。'],
+    ['翻案','值房','核对指控。正式发难在宫务办理，结案后回来。','值房追问，先前过问人手，是循例陈情，还是挟私干预宫务？'],
+    ['朱印','养心殿','定下份例核查由谁经手。','御案边摆着两匣朱砂。管事把交割单折起一角，露出尚未填名的核查一栏。'],
+    ['最亲近的那个人','内务府','查找失踪的份例，决定谁来担责。','领讫的押记齐全，库门里却还压着一包无人来取的冬衣。'],
+    ['旧敌递刀','内务府','辨明存根能证明什么，再谈交换。','封包上只剩半截纸角。要对清去处，还得核过另一半存根。'],
+    ['六宫失色','中宫','先让缺衣的人领到冬衣。','节宴未开，几位宫人捧着空托盘跪在阶下。名册上都已领讫，阶下却有人只穿着单衣。'],
+    ['御前两难','养心殿','交代发放经过，议定今后谁负责。','御前将领衣簿推回来。末页有两栏，一栏列经手，一栏列担责。'],
+    ['翻手为云','养心殿','交代同伴与异议者的去处，定下印信归属。','朝见将散，案上还留着一张空白交割单。往后遇上错发，谁能开库复查，谁又能驳回？']
+  ].map(([title,where,goal,opening])=>({title,where,goal,opening,beats:[beat('low',opening),beat('judge',goal)]}));
+  function caseRows(s){
+    return (s.schemes||[]).filter(x=>x?.id&&(x.supply&&(x.clueShown||x.done)||x.response&&['seat','duty','allotment'].includes(x.response.kind)));
+  }
+  function caseView(x){
+    if(!x)return null;
+    const r=x.receipt;
+    return {id:x.id,title:x.response?RESPONSE_CASES[x.response.kind].title:'份例旧案',level:x.severity,
+      turn:x.firedTurn,done:!!x.done,result:x.result,verdict:r?.summary|| (x.done?schemeOutcomeText(x.result):'待办'),
+      evidence:r?.evidence||(x.response?leverageEvidenceRows(x.response).map(e=>e.title):
+        ['ledger','witness','order'].flatMap((key,i)=>x.supply[key]?[['副册','证词','存根'][i]]:[])),
+      aid:r?.aid||x.response?.aid?.map(a=>a.name||a.role)||[]};
+  }
+  function bindCase(s,c){
+    if(c.caseId)return;
+    const rows=caseRows(s),last=book(s).chapters[3];
+    let x=rows.find(x=>!x.done&&x.response)||rows.find(x=>!x.done)||
+      rows.findLast(x=>x.done&&(x.id===last?.facts?.caseId||x.resolvedTurn>=(book(s).chapters[1]?.beganTurn??s.turn)));
+    // 不抢占别案，不绕过现有主事资格、保护期、冷却与案由限制。
+    const meta=schemeMetaOf(),gap=LAYOUT_RULES.opening.gap,now=xunSerial(s.time);
+    if(!x&&!(s.schemes||[]).some(a=>!a.done)&&!courtCrisisActive(s)&&!guardOn('敛息佩')&&
+        s.turn>=(ensurePlotMeta().graceTurn||0)&&s.turn-(meta.lastResponseTurn??-99)>=gap&&now-(meta.lastSpawn??-99)>=gap){
+      const host=schemeHosts(s).find(h=>h.who===c.roles.enemy&&(!h.source||h.source.kind==='duty'));
+      const method=host&&chooseResponseMethod(s,{...host,source:host.source||{kind:'duty'}});
+      if(method){
+        x=spawnScheme(s,host.who,method);
+        if(x&&openResponse(x,host)){meta.lastSpawn=now;meta.lastResponseTurn=s.turn}
+      }
+    }
+    if(x){c.caseId=x.id;c.snapshot=caseView(x)}
+  }
+  function cloudOpen(s,k,c,ruler){
+    const b=book(s),prev=i=>b.chapters[i],d=scroll[k-1];
+    const friend=(slot,ids)=>ids.includes(b.contacts[slot])?b.contacts[slot]:ids[0];
+    const ally=prev(3)?.facts?.assignment?.who;
+    c.beganTurn??=s.turn;
+    c.roles??={low:k===1?c.cast?.low||friend('low',eligible(s,false)):prev(1)?.roles?.low||prev(1)?.cast?.low,
+      high:k===3?eligibleAllies(s)[0]:k===2?friend('high',eligible(s,true)):ally,
+      other:k===3?eligibleAllies(s)[1]:null,
+      enemy:prev(1)?.roles?.enemy||b.rival||rivalCandidates(s,b,'fan')[0]||consorts(s).find(id=>trust(s,id)<0&&!mlFanOwnSet(s).has(id))};
+    if(k===4){
+      bindCase(s,c);
+      const linked=caseRows(s).find(x=>x.id===c.caseId);
+      if(linked)c.snapshot=caseView(linked);
+    }
+    if(k===7&&!Object.hasOwn(c.roles,'trader')){
+      const {low,enemy}=c.roles;
+      c.roles.trader=active(s,enemy)&&trust(s,enemy)<0?enemy:
+        prev(1)?.facts?.seat==='未入席'&&active(s,low)?low:null;
+    }
+    const ctx={route:'fan',cloud:true,k,c,ruler,...d};
+    const v=cloudView(s,ctx);
+    // 旧档未完场只补当前局势。已经显示的台词仍留在原来的人名下。
+    if(c.lines.length&&c.lastScene!==v.scene){
+      c.lines.push({who:'narr',text:'眼下　'+v.scene});
+    }
+    c.lastScene=v.scene;
+    ctx.cast=v.cast;ctx.who=Object.values(v.cast)[0]||ruler;
+    ctx.opening=[prev(k-1)?.memory?.result||prev(k-1)?.ending,v.scene].filter(Boolean).join('　');
+    return ctx;
+  }
+  function cloudView(s,ctx){
+    const {c,k,ruler}=ctx,b=book(s),past=i=>b.chapters[i]?.facts||{};
+    const {low,high:h,other,enemy}=c.roles,alive=id=>consorts(s).includes(id);
+    const lowHere=alive(low),enemyHere=alive(enemy),here=alive(h);
+    const ally=here&&eligibleAllies(s).includes(h),pact=past(3).pledge;
+    const loyal=ally&&(pact==='作证'||pact==='递保书'&&k<=5)&&!past(6).split&&!past(9).split;
+    const witness=loyal&&past(6).witness,authority=auditAuthority(s);
+    const absent=h&&!here,hostile=here&&trust(s,h)<0;
+    const rankOK=mlRankNow(s)>=rankScoreOf('妃')&&!fanHostileFactions(s).length;
+    const cases=caseRows(s),linked=c.caseId||past(4).caseId;
+    const file=caseView(cases.find(x=>x.id===linked))||c.snapshot||past(4).file;
+    const recent=cases.filter(x=>x.id!==linked&&(!x.done||x.resolvedTurn>=(b.chapters[k-1]?.beganTurn??s.turn))).map(caseView);
+    const proof=!!(file?.done&&file.evidence?.length||past(6).checked||past(7).verified);
+    const judge=alive(occupyingQueen(s))?occupyingQueen(s):ruler;
+    const cast={},options=[];
+    const add=(id,label,result,facts={},when=true)=>{if(when)options.push({id,label,result,facts})};
+    const offer=(role,id)=>{if(alive(id))cast[role]=id};
+    const prior=b.chapters[k-1],thread=prior?.memory?.pending||prior?.ending;
+    let scene=scroll[k-1].opening,pending=scroll[k]?.goal||'';
+    const duty=enemyHere&&s.npcs[enemy].lifeArc?.office;
+    const clerk=duty&&/当值|轮值|领物|份例|核查|发放/.test(duty)?duty:'';
+    const backedBefore=!!(past(2).relay&&active(s,past(2).relay)&&trust(s,past(2).relay)>=threshold);
+    const knownLoss=past(4).lost||file?.result==='lose'||past(4).unresolved;
+    const canHold=!courtInExile(s)&&!courtDetained(s)&&!officeUnderReview(s)&&
+      !(s.schemes||[]).some(x=>!x.done&&x.supply?.penalty);
+    const strength=rankOK&&canHold&&(loyal||proof||file?.result==='win'||!!authority);
+    switch(k){
+      case 1:{
+        if(lowHere)offer('low',low);
+        cast.judge=judge;
+        const fit=lowHere&&!high(s,low)&&trust(s,low)>=threshold;
+        if(!fit)scene='席签还在。原先候席的人如今已不宜照旧入座，只余这张空席待处置。';
+        const harmed=enemyHere&&s.feastOffice?.holder===enemy?enemy:null;
+        add('press','当面争回原席','上首命人翻正座签，她坐回原处。原拟补席的人没能入席。',{seat:'原席',help:low,harmed,advocate:'主控'},fit);
+        add('move','请她坐我身边','你让出半席，她挨着你坐下，递话须先经过你。',{seat:'同席',help:low,advocate:'主控'},fit);
+        add('judge','呈请上首裁定',fit?'上首在后排添了座，隔着两桌才看得见御前。':'上首命人收回空签。',{seat:fit?'后排':'撤席',help:fit?low:null,advocate:judge});
+        add('private','帘外另作安顿','你把一份席面留在帘外，殿内并未添座。',{seat:'未入席',help:fit?low:null,advocate:'主控'});
+        pending='值房要重排领物递话的班次。';break;
+      }
+      case 2:{
+        offer('high',h);offer('low',low);
+        const old=cases.findLast(x=>x.response?.kind==='duty');
+        const known=old?.response.identified&&old.response.evidence?.length;
+        scene+=(lowHere&&past(1).help?'受你照拂的'+name(s,low)+'如今得自己跑一趟。':'新旧班次须重新交接。')+
+          (clerk?'现任'+clerk+'要收拢经手的人。':'新班要将两处领物合在一路，是否另有用心尚不清楚。');
+        add('list','对看两班名册',old?'名册牵着私换当值的案子，仍照原卷查办。':'两班同时轮换，日子合旧例，未见单独撤差的凭据。',{caseId:old?.id,regular:!old});
+        add('appeal','附证申复','你将异议附回原卷，等值房照卷办理。',{caseId:old?.id},!!known&&!old.done);
+        add('relay','托熟人递话','她答应代递一回，旧班没有调回。',{relay:h},here&&trust(s,h)>=threshold&&high(s,h));
+        add('book','改走交接簿','另立一页签领，领物须留下手押。',{register:true});
+        pending='两班都想找人出面保结。';break;
+      }
+      case 3:{
+        offer('high',h);offer('other',other);
+        if(!ally)scene+='原先约你的人如今担不起这桩差事。';
+        add('join','互保两班','你为轮值具结，她许下有争议时出面作证。',{assignment:{who:h},pledge:'作证'},ally);
+        add('once','只担这一次','你只核当日名单，她只答应在御前递一次保书。',{assignment:{who:h},pledge:'递保书'},ally);
+        add('other','另请同系具结','另一位同系接下联署，原议作罢。',{assignment:{who:other},pledge:'作证'},eligibleAllies(s).includes(other));
+        add('no','各自担责','保结分开收存，往后各自答辩。',{split:true});break;
+      }
+      case 4:{
+        cast.judge=judge;
+        if(file&&!file.done){
+          pending=cases.find(x=>x.id===linked)?.supply?'暂离本章，去宫务核对份例案的证据与对证期限。':'暂离本章，去宫务查证、拜访求助，本旬歇下后回看裁决。';
+          if(!cases.some(x=>x.id===linked))add('lost','注明缺卷','原卷已不可查，未作定罪。',{unresolved:true});
+          break;
+        }
+        if(file)add('receipt','核收原案裁决',file.verdict,{file,caseId:linked,lost:file.result==='lose'});
+        else{
+          add('explain','当面交清保结','轮值照旧，御前准你列席交割。',{explained:true},loyal||backedBefore||!!past(2).regular||!!past(2).register);
+          add('yield','撤回干预','你退回保结，交割时须另具担保。',{lost:true});
+        }
+        break;
+      }
+      case 5:{
+        cast.ruler=ruler;
+        const backed=!knownLoss||proof||loyal;
+        scene+=knownLoss?'上回未能自明，若无人担保，便须逐笔呈报。':'';
+        if(loyal)scene+=pact==='递保书'?'约定的保书送到了。':'同系愿为这次交割具结。';
+        add('own','独领核查','御前交出核查印，旧班交还副册，今后由你复核。',{office:'自行裁定'},canHold&&backed);
+        add('joint','两人联署','你与同系共领副册，撤差须两人联署。',{office:'盟友分担',support:h},canHold&&loyal&&pact==='作证');
+        add('bond','具结逐笔呈报','你以逐笔上呈为条件领下副册，裁断仍归御前。',{office:'御前裁定',debt:true},canHold);
+        add('pass','暂不领印','印留御前，旧班照旧当值。',{office:null});
+        pending='交割单里有一笔领讫的冬衣。';break;
+      }
+      case 6:{
+        offer('high',h);
+        const candid=loyal&&trust(s,h)>=BOND_GATE.factionAlliance;
+        scene+=authority?'你手里的核查册也有同样的押记。':'值房只送来抄件，正册仍留御前。';
+        scene+=absent?'故人已退场，保结还在，同系却无人肯认这一笔。':hostile?'旧日同伴退回保结，当面拒绝担责。':candid?'她先把押记指给你看，请你连她的人一同查。':loyal?'她想先保住经手人，不肯在押记上具名。':ally&&pact==='递保书'?'当日只约定递一封保书，今日须另寻人证。':'值房将无人认领的旧单送了回来。';
+        add('check',authority?'核押查库':'请值房核押','封绳未拆，押记却早了一日。能确认先签后发，尚不能认定是谁授意。',{checked:true,witness:candid});
+        add('shield','先护经手人','你压下追问，代为担保，错单仍在。',{debt:true,witness:candid},loyal);
+        add('wait','封存待查','冬衣另封，等有人交回存根。',{sealed:true});
+        add('split','退回保结','你把责任退回原班，联署就此中止。',{split:true},!!h);break;
+      }
+      case 7:{
+        const trader=alive(c.roles.trader)&&(c.roles.trader!==enemy||trust(s,enemy)<0)?c.roles.trader:null;
+        offer('opponent',trader);
+        scene+=trader?name(s,trader)+'拿着半张存根，想换一次免于追问。':'没有人来换条件，只有封包可供覆验。';
+        add('deal','免问来路','收下半张存根，欠下不追问来路的承诺。',{trader,debt:true,verified:!!past(6).checked},!!trader);
+        add('verify','独验纸缝',past(6).checked||past(6).sealed?'纸缝相合，确是同一包。存根只证明发放有误。':'封包已经转手，凭纸角不能断定经手人。',{verified:!!(past(6).checked||past(6).sealed)});
+        add('divide','请同系分头具结','两份供述分开收存，没人再肯替递刀人担保。',{divided:true},!!trader&&!!(s.factions||[]).find(f=>!f.defunct&&f.leader===trader&&f.members?.some(id=>id!==trader&&alive(id))));
+        add('no','不受私证','存根未收入，照原有凭据办。',{});break;
+      }
+      case 8:{
+        if(witness)offer('high',h);
+        if(clerk)offer('opponent',enemy);
+        if(past(7).trader&&active(s,past(7).trader)&&past(7).debt)scene+='交出存根的人请你守约，不要当众追问来路。';
+        if(past(7).divided)scene+='两份具结各执一词，须分开核对。';
+        if(past(6).debt)scene+='上回你作的保如今成了阶下人追问的凭据。';
+        scene+=(witness?'联署人当众指出早签的日期。':'无人肯在阶下具结。')+(clerk?'掌差者坚持按旧册发放。':'');
+        add('send','凭证重发','核过封包，缺衣者当场领回，错签另存待议。',{rescued:true},!!authority&&!!(past(6).checked||past(7).verified));
+        add('help','联署领衣','证人领人核押，衣物发下，今后须会同复核。',{rescued:true,office:authority?'盟友分担':undefined,support:h},!!witness);
+        add('stop','撤席清点','宴席中止，名册移交御前，原班暂失核发之权。阶下有人质疑你的安排。',{office:null,crisis:true});break;
+      }
+      case 9:{
+        cast.ruler=ruler;
+        add('pass',authority?'交权求稳':'请御前接管',authority?'你交还核查权，日后由御前派人经手。':'核查权仍留御前，原班重排。',{office:null});
+        add('cut','撤去联署','联署撤下，错签交查，你独自担起核查。',{office:'自行裁定',split:true},!!(strength&&loyal&&past(6).checked));
+        add('share','分担经手','御前准两人共核，往后不得独断。',{office:'盟友分担',support:h},canHold&&loyal);
+        add('bear','自担错漏','御前留你经手，逐笔备查。',{office:'御前裁定',debt:true},strength);
+        break;
+      }
+      case 10:{
+        cast.ruler=ruler;
+        scene+=(loyal?'同伴请你留下联署的位置。':'联署一栏空着。')+(enemyHere&&trust(s,enemy)<0?'旧日对手递来免究的呈文。':'');
+        add('sole','独掌复核','独掌。你收起核查印，错单须经你复核，未明之事仍不追罪。',{office:'自行裁定'},!!(authority&&strength&&past(8).rescued&&loyal&&!past(7).debt));
+        add('share','分权共治','共治。两处各存一册，往后联署才可撤差。',{office:'盟友分担',support:h},!!(authority&&loyal&&canHold));
+        add('return',authority?'主动归权':'确认归权',authority?'归权。交割单填上御前二字，核查印不再留在你手里。':'归权。你确认今后核查仍由御前经手。',{office:null});
+        add('recover','凭联署复职','共治。新保书获准，两人重领副册，互相复核。',{office:'盟友分担',support:h},!authority&&loyal&&!!proof&&canHold&&rankOK&&c.deferred<s.turn);
+        add('alone','保位止争','旧盟已散。你保留现有位份，往后的局面还可另行经营。',{fracture:true},!loyal&&rankOK);
+        add('later','暂缓朝议','保留现状，待局势有变再议。',{pause:true});
+      }
+    }
+    if(k===4&&file)scene='案上摊开的是「'+file.title+'」原卷。'+
+      (file.done?file.verdict:(cases.find(x=>x.id===linked)?.response?'本旬尚可查证或求助。':'查核仍未完结。'));
+    const condition=k<4?'':absent?'旧盟友已退场':hostile?'旧盟友交恶':h&&!ally&&k>3?'旧约无人履行':loyal?'同系仍在':'';
+    const cue=[k===4&&!options.length?pending:ctx.goal,condition,k===4&&file&&file.title+'·'+file.verdict].filter(Boolean).join('　');
+    return {scene,thread,pending,options,cast,condition,file,recent,cue,authority,loyal};
+  }
+  function decide(s,ctx,id){
+    if(!ctx?.cloud||!current(s,ctx)||!mlStageCheck(s,s.mainLine).all)return false;
+    const v=cloudView(s,ctx),a=v.options.find(x=>x.id===id);
+    if(!a)return false;
+    const {c,k}=ctx,f=a.facts;
+    if(f.pause){
+      if(c.deferred!==s.turn){
+        c.deferred=s.turn;
+        c.lines.push({who:'narr',text:a.result});
+        chronicleAdd('绘卷「'+ctx.title+'」'+a.label+'，'+a.result);
+      }
+      return false;
+    }
+    if(f.office===null)delete s.palaceOffice;
+    else if(f.office)s.palaceOffice={...s.palaceOffice,name:'份例核查',staffing:f.office,suspended:false,delegated:f.office!=='自行裁定'};
+    else if((f.split||!v.loyal)&&k>=6&&auditAuthority(s)==='盟友分担'){
+      Object.assign(s.palaceOffice,{staffing:'御前裁定',delegated:true});
+    }
+    const ties=LAYOUT_RULES.rivalry;
+    if(f.help)layoutRelationChange(s,f.help,ties.gratitude);
+    if(f.harmed)layoutRelationChange(s,f.harmed,-ties.slight);
+    if(f.crisis)changeIntrigueFear(s,'player',-ties.slight);
+    if(f.split&&active(s,c.roles.high))layoutRelationChange(s,c.roles.high,-ties.slight);
+    if(f.support&&active(s,f.support))npcMemoryAdd(f.support,a.result);
+    if(f.trader&&active(s,f.trader))npcMemoryAdd(f.trader,a.result);
+    if(f.help)npcMemoryAdd(f.help,'宫宴受你照拂，'+a.result);
+    if(f.harmed)npcMemoryAdd(f.harmed,'掌席时原先的安排被你当众改了。');
+    if(f.assignment)npcMemoryAdd(f.assignment.who,a.result);
+    if(f.split&&active(s,c.roles.high))npcMemoryAdd(c.roles.high,a.result);
+    if(f.help||f.harmed||f.split)for(const group of s.factions||[])recalcFactionAttitude(group);
+    c.facts={...f,goal:ctx.goal,action:id,choice:a.label,result:a.result,cast:v.cast,caseId:f.caseId||v.file?.id||v.recent.at(-1)?.id,
+      file:v.file,events:v.recent,authority:auditAuthority(s),pending:v.pending,turn:s.turn};
+    c.memory={result:a.result,choice:a.label,pending:v.pending};
+    c.ending=a.label+' · '+a.result;
+    c.done=true;
+    if(k===10)s.mainLine.cloudEnding=a.result;
+    chronicleAdd('绘卷「'+ctx.title+'」'+c.ending);
+    return true;
+  }
+
   function card(s,k){
     if(!enabled(s))return null;
+    const record=s.mainLine.destinyBook?.chapters?.[k];
+    if(cloud(s)&&(record?.roles||!record?.done&&k>=s.mainLine.stage))return scroll[k-1];
     if(k>5)return DestinyExpansion[s.mainLine.id][k-6]||null;
     const b=s.mainLine.destinyBook,c=b?.chapters?.[k];
     const table=s.mainLine.id==='tong'&&(c?.begun&&!c.romanceVersion||legacyRomance(b))?legacyTong:scripts[s.mainLine.id];
@@ -299,7 +559,7 @@ const DestinyScenes=(()=>{
     return d?d.goal|| (d===legacyTong[k-1]?['让他记住你亲口提起的一件小事。','听他谈一件不便当众开口的私事。','对他的打算说出你的看法。','看他肯不肯为前一次决定承担代价。','由你决定还愿不愿彼此一心。'][k-1]:goals[s.mainLine.id][k-1]):'';
   }
   const active=(s,id)=>!!s.npcs?.[id]&&mlFanActiveOf(s,id,s.npcs[id]);
-  const favour=(s,id)=>{const r=s.relationships?.[id];return (r?.type==='仇恨'?-1:1)*(Number(r?.value??r)||0)};
+  const favour=(s,id)=>{if(cloud(s))return trust(s,id);const r=s.relationships?.[id];return (r?.type==='仇恨'?-1:1)*(Number(r?.value??r)||0)};
   const rank=(s,id)=>rankScoreOf(s.npcs?.[id]?.rank);
   const name=(s,id)=>id?npcLifeName(id,s):'';
   const consorts=s=>palaceConsortIds(s).filter(id=>active(s,id));
@@ -333,6 +593,7 @@ const DestinyScenes=(()=>{
         text:'任一仍可出场的'+kind+'妃嫔好感达到 30'+(ok?' ✓':'')}];
     }
     const route=s.mainLine.id;
+    if(cloud(s)&&[4,5].includes(k))return reqs.filter(x=>x.label!=='份例核查权');
     if(route==='fan'&&k===4)return reqs.filter(x=>x.label!=='份例核查权'||b?.chapters?.[k]?.done);
     if(route==='fan'&&k===3)return reqs.map(x=>x.label!=='从五品及以上盟友'?x:{
       ...x,have:eligibleAllies(s).length,ok:eligibleAllies(s).length>0,
@@ -365,6 +626,10 @@ const DestinyScenes=(()=>{
     const b=book(s),d=card(s,k),route=s.mainLine.id;
     const c=b.chapters[k]??={begun:true,lines:[],proof:[],...(route==='tong'&&d!==legacyTong[k-1]?{romanceVersion:1}:{})};
     c.lines??=[];c.begun=true;
+    if(cloud(s)){
+      c.proof??=[];
+      return cloudOpen(s,k,c,ruler);
+    }
     let romance='';
     if(route==='tong'&&c.romanceVersion){
       if(!Object.hasOwn(ROMANCE,b.romance))b.romance=romanceChoice(s,ruler);
@@ -595,6 +860,7 @@ const DestinyScenes=(()=>{
     return true;
   }
   function paused(ctx){
+    if(ctx.cloud)return false;
     const key=ctx.route+ctx.k;
     const decision=lastDecision(visibleRows(ctx.c.lines),key);
     const lastPlayer=ctx.c.lines.findLastIndex(l=>l.who==='me');
@@ -607,6 +873,14 @@ const DestinyScenes=(()=>{
       '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,宫人称呼:consortHonorific(s.protagonist.rank),帝性情:s.world?.emperor?.traits});
   }
   function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
+    if(ctx.cloud){
+      const v=cloudView(s,ctx);
+      const actors=Object.values(v.cast).map(id=>({id,称谓:name(s,id),位份:s.npcs?.[id]?.rank,职掌:s.npcs?.[id]?.lifeArc?.office,态度:trust(s,id)<0?'交恶':'依旧事'}));
+      return '只演眼前冲突与对方的回应，每轮推进一个具体动作。无人出场只写物件旁白。旧事仅供衔接，人物只谈亲历。不得替玩家选择、宣判、增添证物、变更职权或重复开场。\n'+JSON.stringify({
+        可出场:actors,分工:v.cast,章:ctx.title,眼前:v.scene,旧事:Object.entries(book(s).chapters).filter(([i,c])=>i<ctx.k&&c.done).map(([章,c])=>({章,决定:c.memory?.choice,结果:c.memory?.result||c.ending})),未了:v.thread,
+        已知案卷:v.file,同期:v.recent,同盟:v.condition,实际核查:v.authority,可商议:v.options.map(a=>a.label),
+        实录:liveLines.slice(-12).map(({who,name,text})=>({who,name,text}))});
+    }
     const {c,beats,k,cast,title,where}=ctx;
     const proof=proofFor(s,ctx,liveLines);
     const identities=roleLookups(s);
@@ -781,6 +1055,20 @@ const DestinyScenes=(()=>{
     return result;
   }
   function limitPayload(p,ctx,s=state,liveLines=ctx.c.lines,ongoing=false){
+    if(ctx.cloud){
+      const v=cloudView(s,ctx),allowed=new Set(Object.values(v.cast)),identities=roleLookups(s),exits=storyExitAliases(s);
+      const parts=(Array.isArray(p.scene?.parts)?p.scene.parts:[]).flatMap(row=>{
+        if(!row||typeof row.text!=='string'||!row.text.trim())return [];
+        const {type,text,who}=row;
+        if(storyExitText(text,exits))return [];
+        if(type==='narr')return [{type,text}];
+        return ['say','act'].includes(type)&&allowed.has(who)&&!roleMismatch(s,ctx,who,type,text,identities)?[{type,who,text}]:[];
+      }).slice(0,3);
+      if(!parts.length)parts.push({type:'narr',text:ongoing?'一时没有回音。':'四下一静，等你开口。'});
+      for(const key of Object.keys(p))delete p[key];
+      Object.assign(p,{scene:{state:'ongoing',where:ctx.where,who:Object.values(v.cast)[0]||'',speakers:[...allowed].filter(id=>parts.some(x=>x.who===id)),parts},statePatch:{},changes:[],options:[],todo:[],narrative:''});
+      return;
+    }
     const allowed=new Set([...Object.values(ctx.cast).filter(id=>active(s,id)||isEmperorInSave(s,id)),...availableFormer(s,ctx),...witnesses(s,ctx)]);
     const sc=p.scene&&typeof p.scene==='object'?p.scene:{};
     const actor=who=>{
@@ -1063,11 +1351,13 @@ const DestinyScenes=(()=>{
     return proof;
   }
   function review(s,ctx,lines){
+    if(ctx.cloud)return [];
     if(!current(s,ctx))return [];
     ctx.c.proof=proofFor(s,ctx,lines);
     return ctx.c.proof;
   }
   function finish(s,ctx,lines=ctx.c.lines){
+    if(ctx.cloud)return false;
     const {c,beats,k,route,cast}=ctx,ml=s.mainLine;
     if(!current(s,ctx)||review(s,ctx,lines).length!==beats.length)return false;
     const ck=mlStageCheck(s,ml);if(!ck?.all)return false;
@@ -1102,5 +1392,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
+  return {enabled,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
 })();

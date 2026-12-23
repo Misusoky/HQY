@@ -314,3 +314,12 @@ test('把柄详情的首次说明定位到目的和成算',()=>{
   assert.match(ui,/Game\.checkLayoutEvidence/);
   assert.match(ui,/tab\('暗流账'\)/);
 });
+
+test('执柄行动提示沿用绘卷入口，先交代行动、再告诉玩家如何回宫务',()=>{
+ const chapter=vm.runInNewContext(src+';PanelGuides.tabs.chatview.绘卷',{sceneCtx:{destiny:{cloud:true}}});
+ const [first,next]=chapter();
+ assert.equal(first.target,'.chat-warn');
+ assert.match(first.text,/大事记/);
+ assert.equal(next.target,'#chatEnd');
+ assert.match(next.text,/宫务/);
+});

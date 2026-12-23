@@ -5353,6 +5353,17 @@ const Game={
     box.innerHTML=chapterHint+warn+intelPrompt+forgedPrompt+(UI.caseHelpHtml?.(this.responseVisitor())||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
       `<div class="chat-act" id="chatDraft"${npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
+    if(chapter?.cloud&&guide.options.length){
+      const actions=document.createElement('div');
+      actions.className='cloud-actions';
+      for(const a of guide.options){
+        const btn=document.createElement('button');
+        btn.className='minibtn';btn.textContent=a.label;
+        btn.onclick=()=>{if(sceneCtx?.destiny===chapter)this.finishDestinyScene(a.id)};
+        actions.appendChild(btn);
+      }
+      box.querySelector('.chat-warn').after(actions);
+    }
     if(guide)$('#chatEnd').textContent='暂离本章';
     this.renderActChip();
   },
@@ -5368,7 +5379,7 @@ const Game={
     DestinyScenes.record(owner,d,ctx.lines);
     persistCurrent();
     try{
-      const counsel=!opening&&this.sceneCounsel(ctx);
+      const counsel=!d.cloud&&!opening&&this.sceneCounsel(ctx);
       const msg=DestinyScenes.prompt(owner,d,false,opening,ctx.lines)+courtCounselBrief(counsel);
       const raw=await callModel(msg,{modelLane:'story',noRetry:true,messages:[
         {role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:msg}]});
@@ -5399,13 +5410,15 @@ const Game={
       this.handleCallErr(e);
     }
   },
-  finishDestinyScene(){
+  finishDestinyScene(action){
     const ctx=sceneCtx,d=ctx?.destiny;
     if(phase!=='EVENT_CHOICE'||!DestinyScenes.current(state,d))return;
     DestinyScenes.record(state,d,ctx.lines);
     lastRequest=null;
     phase='RESOLVING';
-    const passed=DestinyScenes.guide(state,d).ready&&DestinyScenes.finish(state,d);
+    let passed;
+    if(d.cloud)withDeltas(()=>{passed=DestinyScenes.decide(state,d,action)});
+    else passed=DestinyScenes.guide(state,d).ready&&DestinyScenes.finish(state,d);
     if(passed)mainLineAfterSettle(d);
     else d.c.stalls=0;
     persistCurrent();

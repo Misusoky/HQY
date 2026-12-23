@@ -118,7 +118,7 @@ const ButterflyChronicle=(()=>{
       return;
     }
     $id('butterflyEndingTitle').textContent=awake?'黄粱一梦':'朱蝶归来';
-    $id('butterflyEndingText').textContent=route.text+' 一只朱蝶停在帘边。它还同你初见时一样。';
+    $id('butterflyEndingText').textContent=(id==='fan'&&state.mainLine?.cloudEnding||route.text)+' 一只朱蝶停在帘边。它还同你初见时一样。';
     $id('butterflyWakeText').textContent='朱蝶在你手背上停了一停。帘外有人唤你的旧名。你睁眼，'+
       (heqin?'案上搁着一封还未封口的信，纸上分明是母亲的字。':'案上衣裳尚未换，来接你的轿子还没到。')+
       '窗下那碗黄粱，还冒着一点热气。';

@@ -6570,6 +6570,8 @@ function fanSupplyHost(s){
   if((destinyChapterMode(s)&&(ml.stage<=4||ml.stage>=6))||(!destinyChapterMode(s)&&fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok))))return '';
   if(ml.stage===1&&check.beatDone)return '';
   if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
+  // 执柄之途在御前交割核查权，无须为旧门槛另派一宗栽赃。
+  if(destinyChapterMode(s)&&fanScrollEnabled(s))return '';
   const rival=fanHostileFactions(s)[0];
   if(rival)return rival.leader;
   if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone)))return '';
@@ -8155,11 +8157,11 @@ function mainLineSync(){
   const chapter=destinyChapterMode(state)?DestinyScenes.card(state,ml.stage):null;
   p.title=c.def.name+'·'+(chapter?.title||c.st.title);
   p.goal=chapter?DestinyScenes.goal(state,ml.stage):c.st.goal;
-  if(chapter)(state.system??={}).activeQuest=ml.finished?c.def.name+'·圆满':p.title+'：'+p.goal;
+  if(chapter)(state.system??={}).activeQuest=ml.finished?c.def.name+(ml.cloudEnding?'·卷终':'·圆满'):p.title+'：'+p.goal;
   p.earliest=ml.startAt||null;p.latest=null; // 命途不设期限：剧情账里只记起于，不挂限期
   p.dueText='';
   p.stage=ml.finished?'已兑现':'进行中';
-  if(ml.finished){p.note='此路已走到头：'+c.def.finale}
+  if(ml.finished){p.note='此路已走到头：'+(ml.cloudEnding||c.def.finale)}
   else{
     const gaps=c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,''));
     p.note='第'+ml.stage+'阶：'+(c.beatDone?'关目已成，':'关目待办，')+(gaps.length?'还差 '+gaps.join('、'):c.beatDone?'本阶条件齐备':'门槛已足，只差关目')+(ml.fails?'；已记债 '+ml.fails+'/2':'');
@@ -8350,8 +8352,8 @@ function mainLineAdvance(){
     ml.finished=true;ml.finishedAt=now;ml.beats={};
     if(heqinSecret(state))state.heqinCompletedLines=heqinCompletedLines(state);
     mainLineSync();
-    const p=mainLinePlot();p.stage='已兑现';p.note='此路已走到头：'+def.finale;
-    queueQuest({kind:'done',id:'p-destiny-final',title:def.name+'·此路已尽',goal:def.finale,note:'终局条件达成；要不要就此收束，由你决定',dueText:''});
+    const p=mainLinePlot();p.stage='已兑现';p.note='此路已走到头：'+(ml.cloudEnding||def.finale);
+    queueQuest({kind:'done',id:'p-destiny-final',title:def.name+'·此路已尽',goal:ml.cloudEnding||def.finale,note:'终局条件达成；要不要就此收束，由你决定',dueText:''});
     return true;
   }
   ml.stage++;
@@ -8427,7 +8429,7 @@ function mainLineBrief(){
   const ml=state&&state.mainLine;if(!ml)return '';
   const def=MAIN_LINES[ml.id];if(!def)return '';
   const st=def.stages[ml.stage-1];if(!st)return '';
-  if(ml.finished)return '\n【命途·'+def.name+'】终局条件已达成（'+def.finale+'）。玩家若选择收束，可进入结局篇；不主动收束则照常过日子。';
+  if(ml.finished)return '\n【命途·'+def.name+'】终局条件已达成（'+(ml.cloudEnding||def.finale)+'）。玩家若选择收束，可进入结局篇；不主动收束则照常过日子。';
   const c=mlStageCheck(state,ml);
   const gaps=c?c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,'')):[];
   if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')){
@@ -17776,6 +17778,8 @@ function officeEvidenceActions(sc){
   if(mode==='自行裁定')actions.openCase='公开复核 · 撤经手人';
   if(mode==='盟友分担'){
     const ally=state.mainLine?.destinyBook?.chapters?.[3]?.facts?.assignment?.who;
+    if(state.mainLine?.destinyBook?.chapters?.[3]?.roles&&
+      (layoutRelation(state,ally).value<BOND_GATE.destinyAlly||rankScoreOf(state.npcs?.[ally]?.rank)<rankScoreOf('才人')))return actions;
     if(ally&&state.npcs?.[ally]&&mlFanActiveOf(state,ally,state.npcs[ally])&&
        mlFanOwnFactions(state).some(f=>f.leader===ally||f.members?.includes(ally)))
       actions.jointCase='会同'+dispName(ally)+'复核 · 联署撤差';

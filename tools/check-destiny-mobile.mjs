@@ -120,18 +120,34 @@ async function run(id,alt){
         extra:id==='fan'?[{type:'narr',text:'宫人换上一张座签，引她坐到东首。'}]:[]});
       await send(choice);
     }
+    if(id==='fan'){
+      await tap('.cloud-actions button:text-is("当面争回原席")');
+      await done(1);
+      await page.evaluate(()=>{
+        state.protagonist.rank='妃';state.protagonist.attributes.忌惮=90;
+        state.factions=[{player:true,leader:state.protagonist.name,members:palaceConsortIds(state),attitude:'盟友'}];
+        persistCurrent();
+      });
+      const choices=['改走交接簿','互保两班','撤回干预','具结逐笔呈报','核押查库','独验纸缝','凭证重发','自担错漏',alt?'主动归权':'独掌复核'];
+      for(const [i,label] of choices.entries()){
+        const k=i+2;
+        await open(k,'high','请看眼前的单据。');
+        await tap('.cloud-actions button:text-is("'+label+'")');
+        if(k<10)await done(k);
+        else {
+          await reload();
+          assert.equal(await page.evaluate(()=>state.mainLine.finished),true);
+        }
+      }
+      console.log('执柄十章与读档通过',alt);
+      assert.deepEqual(errors,[]);assert.deepEqual(replies,[]);
+      return;
+    }
     console.log(id,alt,await $('#chatBody').innerText());
     await done(1);
     await open(2,'high',second);
     const body=await $('#chatBody').innerText();
-    assert.ok(body.includes(id==='fan'?(alt?'东首':'座签摆回'):reply),body);
-    if(id==='fan'){
-      replies.push({role:'opponent',line:'荐人若出了错，自有具名的人担责。',lead:'我愿拿自己的名帖作保。'});
-      await send('（旁听）');
-      const visible=await $('#chatBody').innerText();
-      assert.ok(visible.includes('名帖作保')&&visible.includes('具名的人担责'));
-      assert.equal(await page.evaluate(()=>document.querySelector('#chatAva').dataset.speaker===sceneCtx.destiny.cast.opponent),true);
-    }
+    assert.ok(body.includes(reply),body);
     replies.push({role:id==='an'?'high':'ruler',line:verdict});
     await send(answer);
     console.log(await $('#chatBody').innerText());

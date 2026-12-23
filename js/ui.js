@@ -1136,7 +1136,7 @@ const UI={
     const fanProgress=fanActive&&(!chaptered||ml.stage<=5)?(chaptered||authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
     const authoredScroll=(chaptered&&(!fanActive||ml.stage>5)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
     const stateNote=ml.finished
-      ?`<div class="sheet-note">此路已走到头：${esc(def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
+      ?`<div class="sheet-note">此路已走到头：${esc(ml.cloudEnding||def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
       :ml.legacyFinished?`<div class="sheet-note">旧章已经圆满。可以继续绘卷续章，也可以按旧章收束。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束旧章</button></div>`
       :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
     return back+`<div class="sec destiny-head">

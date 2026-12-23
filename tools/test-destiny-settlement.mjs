@@ -5,7 +5,7 @@ import test from 'node:test';
 const files=['content','rules','storage','model','ui','fan-chapter-data','fan-story','destiny-scenes','game','fan-scroll-ui'];
 const src=files.map(f=>[f,readFileSync('js/'+f+'.js','utf8')]);
 const tick=()=>new Promise(r=>setImmediate(r));
-function fixture(route='fan',stage=1) {
+function fixture(route='fan',stage=1,ordinary=false) {
  const node={innerHTML:'',style:{},classList:{add(){},remove(){},contains(){return false},toggle(){}},focus(){},replaceChildren(){}};
  const nodes=new Map(), store=new Map(), sent=[], out=[];
  const get=k=>{if(!nodes.has(k))nodes.set(k,{...node});return nodes.get(k)};
@@ -54,6 +54,8 @@ function fixture(route='fan',stage=1) {
   }
   function reload(){persistCurrent();restoreSave(loadCurrent());sceneCtx=null;phase='FOCUS_SELECT'}
   `);
+ // 旧五章与续章的台词核验在和亲档保留。
+ if(route==="fan"&&!ordinary)run("state.openingRoute={id:'heqin',unifiedDestiny:true}");
  function report(step,who,text,opts={}){
   const {answer='',playerQuote='',type='say',quote=text,report=true,extra=[]}=opts;
   return {narrative:'',scene:{state:'ongoing',who,parts:[{type,who,text},...extra]},...(report?{chapterBeat:{step,who,quote,answer,playerQuote}}:{})};
@@ -426,4 +428,96 @@ test('原场景仍在，取消请求后到达的旧回包也不能改对白或�
  await tick();
  assert.equal(f.run('chapter.c.lines.at(-1).who'),'me');
  assert.equal(f.run('state.mainLine.stage'),1);
+});
+
+for(const change of ['stable','dead','hostile','demoted']){
+ test('执柄之途 · 目录进场与逐章重载 '+change,async()=>{
+   const f=fixture('fan',1,true),r=f.run;
+   r('state.factions[0].player=true;state.relationships.方嫔.value=95');
+   for(let k=1;k<=10;k++){
+     assert.ok(r('openChapter()'),k+' '+r('JSON.stringify(mlStageCheck(state,state.mainLine).reqs)'));
+     if(k===6){
+       if(change==='dead')r('state.npcs.方嫔.dead=true');
+       if(change==='hostile')r("state.relationships.方嫔={type:'仇恨',value:80}");
+       if(change==='demoted')r("state.npcs.方嫔.rank='更衣'");
+       r('reload();openChapter()');
+       if(change==='dead')assert.ok(!r('chapter.cast.high'));
+     }
+     await f.reply({narrative:'',scene:{state:'ongoing',parts:[{type:'say',who:'路人',text:'全数定罪'}]},statePatch:{protagonist:{rank:'皇后'}}});
+     assert.equal(r('state.protagonist.rank'),'妃');
+     assert.ok(!r('chapter.c.done'));
+     const ids=r('DestinyScenes.guide(state,chapter).options.map(a=>a.id)');
+     const id=['press','book','join','yield','bond','check','verify','send','bear',change==='stable'?'sole':'alone'][k-1];
+     assert.ok(ids.includes(id),change+k+' '+ids);
+     r('Game.finishDestinyScene('+JSON.stringify(id)+')');
+     assert.equal(r('chapter.c.done'),true);
+     if(k===6)assert.equal(r('chapter.c.facts.witness'),change==='stable');
+     const n=r('state.chronicle.length');
+     r("Game.finishDestinyScene('press');reload()");
+     assert.equal(r('state.chronicle.length'),n);
+     assert.equal(r('state.mainLine.stage'),Math.min(k+1,10));
+   }
+   assert.ok(r('state.mainLine.finished'));
+ });
+}
+
+test('翻案只随原卷，重载保留证据与旬限，裁决只扣一次',async()=>{
+ const f=fixture('fan',4,true),r=f.run;
+ r(`state.schemes=[{id:'old',who:'罗贵妃',method:'duty',stage:'布子',severity:1,clues:[]}];
+ openResponse(state.schemes[0]);collectLayoutEvidence(state,pendingResponse(),0);
+ state.schemes.push({id:'other',done:true,method:'seat',response:{kind:'seat'},result:'win',resolvedTurn:state.turn});
+ openChapter()`);
+ assert.equal(r('chapter.c.caseId'),'old');
+ assert.equal(r('DestinyScenes.guide(state,chapter).options.length'),0);
+ const before=r('JSON.stringify([pendingResponse().firedTurn,pendingResponse().response.checked,state.energy])');
+ r('reload();openChapter()');
+ assert.equal(r('JSON.stringify([pendingResponse().firedTurn,pendingResponse().response.checked,state.energy])'),before);
+ r('resolveResponse(pendingResponse());reload();openChapter()');
+ const stats=r('JSON.stringify([state.protagonist.attributes,state.schemes[0].receipt])');
+ r("Game.finishDestinyScene('receipt');reload()");
+ assert.equal(r('state.mainLine.stage'),5);
+ assert.equal(r('JSON.stringify([state.protagonist.attributes,state.schemes[0].receipt])'),stats);
+ assert.equal(r('state.schemes.length'),2);
+});
+test('旧档仅续未完章，退场后重算出场人，伪造裁决不能过章',async()=>{
+ const f=fixture('fan',6,true),r=f.run;
+ r(`state.mainLine.destinyBook.chapters={3:{done:true,facts:{assignment:{who:'方嫔'}}},5:{done:true,ending:'保留旧文'}};
+ reload();openChapter();state.npcs.方嫔.dead=true`);
+ await f.reply({...f.report(1,'方嫔','本宫亲自交代'),statePatch:{silver:1000}});
+ assert.ok(!r("chapter.c.lines.some(x=>x.name==='方嫔')"));
+ assert.equal(r('state.mainLine.destinyBook.chapters[5].ending'),'保留旧文');
+ assert.equal(r('DestinyScenes.decide(state,chapter,"sole")'),false);
+});
+test('绘卷发难转宫务，败诉后仍可凭新条件接印，不重扣',()=>{
+ const f=fixture('fan',4,true),r=f.run;
+ r(`state.turn=40;state.schemeMeta={lastSpawn:-99};state.plotMeta.graceTurn=0;
+ state.relationships.罗贵妃.value=-90;state.npcs.罗贵妃.fear=100;
+ state.mainLine.destinyBook.chapters[1]={done:true,roles:{enemy:'罗贵妃'},beganTurn:35};
+ openChapter()`);
+ assert.equal(r("pendingResponse()?.response.kind"),'duty',r('JSON.stringify(schemeHosts(state))'));
+ r(`const originalRoll=layoutRoll;
+ layoutRoll=()=>({roll:0,won:true});
+ resolveResponse(pendingResponse());layoutRoll=originalRoll;reload();openChapter();
+ Game.finishDestinyScene('receipt');reload();openChapter()`);
+ assert.equal(r('chapter.k'),5);
+ assert.equal(r('state.mainLine.destinyBook.chapters[4].facts.lost'),true);
+ assert.equal(r('state.schemes.length'),1);
+ assert.ok(!r("DestinyScenes.guide(state,chapter).options.some(x=>x.id==='own')"));
+ r("Game.finishDestinyScene('bond')");
+ assert.equal(r('auditAuthority()'),'御前裁定');
+});
+test('旧敌退场不继承私证，无核查权可归权或留待再议',()=>{
+ const f=fixture('fan',7,true),r=f.run;
+ r('openChapter();state.npcs.罗贵妃.dead=true;reload();openChapter()');
+ assert.equal(r("DestinyScenes.guide(state,chapter).options.some(x=>x.id==='deal')"),false);
+ r("Game.finishDestinyScene('verify');reload();openChapter()");
+ const before=r('state.protagonist.attributes.忌惮');
+ r("Game.finishDestinyScene('stop');reload();openChapter()");
+ assert.ok(r('state.protagonist.attributes.忌惮')<before);
+ r("Game.finishDestinyScene('pass');reload();openChapter();Game.finishDestinyScene('later');reload()");
+ assert.equal(r('state.mainLine.finished'),false);
+ r("openChapter();Game.finishDestinyScene('return');reload()");
+ assert.equal(r('state.mainLine.finished'),true);
+ assert.ok(!r('auditAuthority()'));
+ assert.match(r('state.mainLine.cloudEnding'),/归权/);
 });

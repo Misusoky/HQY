@@ -16,6 +16,8 @@ function fixture(route){
       '方嫔':{type:'好感',value:29},'罗贵妃':{type:'仇恨',value:15}};
     state.factions=[];state.chronicle=[];startMainLine(${JSON.stringify(route)},true);
   `);
+  // 旧台词核验继续覆盖保留原剧本的和亲档，新版普通档见 test-destiny-settlement。
+  if(route==="fan")run("state.openingRoute={id:'heqin',unifiedDestiny:true}");
   return run;
 }
 test('三条各十章对话也对和亲身世开放；不卡固定人物，首个达到30的演员锁定',()=>{

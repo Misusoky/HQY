@@ -187,6 +187,7 @@ const PanelGuides=(()=>{
     return steps;
   }
   function chapterChat(){
+    if(sceneCtx.destiny.cloud)return [tip(".chat-warn","怎样落定这桩事？","可自由回话。点下方行动才会办事并收章，结果在绘卷回看和顶栏时间的大事记里。"),tip("#chatEnd","想先查证？","暂离本章，去宫务办案、拜访求助，歇下后回绘卷核对裁决。")];
     const {route,k}=sceneCtx.destiny;
     const hint=route==='fan'&&k===1?'例如有人被撤了座签，可以问她“原本坐在哪儿，是谁撤的签？”':'也可以先看旁人怎么办。';
     return [
@@ -600,6 +601,7 @@ const PanelGuides=(()=>{
       case 'chatview':{
         if(!sceneCtx||sub&&sub!=='对证'&&sub!=='绘卷')return [];
         const speak=one('#chatDraft[data-counsel]')&&'言行';
+        if(sceneCtx.destiny?.cloud)return ['执柄行动',speak];
         if(sub||sceneCtx.banquet||sceneCtx.investigation)return [speak];
         if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难',speak];
         return [one('#caseAsk')&&'求助',courtVisitCase()?.kind==='free'?'问证':courtVisitCase()&&'私访',speak];

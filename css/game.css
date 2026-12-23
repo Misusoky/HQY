@@ -3258,3 +3258,4 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .studio-sprig[data-hue=红]{color:#a15550}.studio-sprig[data-hue=白]{color:#bdad86}.studio-sprig[data-hue=粉]{color:#b48083}
 .studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
+.cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
