@@ -4187,7 +4187,7 @@ const Game={
     if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
     sceneWhoHint=(opts&&opts.whoHint)||null; // 每次行动重置：只有拜访类行动才带兜底说话人
-    if(opts&&opts.whoHint)msg+=relOpeningNote(opts.whoHint);
+    if(opts?.whoHint)msg+=relOpeningNote(opts.visitId||opts.whoHint);
     if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);

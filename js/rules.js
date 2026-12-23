@@ -13107,9 +13107,9 @@ function npcActCue(who){ // 本场对方的性情→言行提示：让模型照�
     const em=((state||{}).world||{}).emperor||{};
     return em.traits?`此人（帝）的性情：${em.traits}。他的反应须照此推出；同一句话换个性情的帝，结果应当不同。`:'';
   }
-  const tr=npcTraitsOf(w),act=personaActText(tr);
+  const id=canonicalSceneWho(w)||w,tr=npcTraitsOf(id),act=personaActText(tr);
   if(!tr.length)return '';
-  return `此人（${w}）的性情：${tr.join('、')}。${act}。本轮的反应必须能从这些性情推出；若不看标签也能猜出是她，才算写对。`;
+  return `此人（${dispName(id)}）的性情：${tr.join('、')}。${act}。本轮的反应必须能从这些性情推出；若不看标签也能猜出是她，才算写对。`;
 }
 /* 亲疏档位：好感/仇恨决定她肯跟你说到什么份上。低亲疏只会试探与客套，不会一见面就托账托银。 */
 const REL_TIERS=[
@@ -13156,7 +13156,8 @@ function relTier(who){
   const v=raw==null?0:raw; // 没有账＝尚无往来，按初识算；0 也是初识，不是有隙
   const meets=meetCountOf(who);
   if((r&&typeof r==='object'&&r.type==='仇恨')||v<=-20){
-    return {key:'feud',label:'结怨',value:raw,meets,first:false,allow:REL_TIERS[0].allow,deny:REL_TIERS[0].deny};
+    // 少量旧档按正数记仇恨的深浅。提示里的好感与求援判定同向，不改写原账。
+    return {key:'feud',label:'结怨',value:raw==null?null:-Math.abs(raw),meets,first:false,allow:REL_TIERS[0].allow,deny:REL_TIERS[0].deny};
   }
   let t=REL_TIERS.find(x=>v>=x.min&&v<=x.max)||REL_TIERS[2];
   // 交情靠见面攒：好感数字再高，见过一两回的也到不了相熟以上
@@ -13188,20 +13189,23 @@ function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是�
     const t=empTier();
     return `帝对你：明面宠爱 ${t.favor}（${t.attitude}），知心「${t.stage}」（${t.talk}）。宠爱只管明面待遇，知心决定私下敢流露多少。已有共历、帝设与眼下分歧照旧，不推定两情相悦。`;
   }
-  const t=relTier(w),v=t.value==null?'尚无往来':t.value;
+  const id=canonicalSceneWho(w)||w,t=relTier(id),v=t.value==null?'尚无往来':t.value;
   const seen=t.meets==null?'':(t.first?'入宫后的会面记录尚少；':`入宫后已有 ${t.meets} 次会面记录；`);
   const low=t.key==='new'||t.key==='cold'||t.key==='feud';
   const tail=low
     ?'交情不到时，她要办的事只露在动作与神色里（东西断了、人慌了、话到一半咽回去），搭不搭手由玩家自己提；她不得先开口请主控帮忙，不得把手里的活计往你眼前一递，也不得先问你会不会写字、针线、认不认路、认不认得人，再顺势把差事派给你。真要托事，须先有上命、共同利益、把柄或人情作由头。'
     :'托事仍须有由头（上命、共同利益、把柄或人情），不是想到什么就使唤你；她不会一见面就熟络到没有分寸。';
-  return `此人（${w}）与主控：${t.label}（好感 ${v}）。${seen}分寸：${t.allow}。${t.deny?`不可：${t.deny}。`:''}${tail}`;
+  return `此人（${dispName(id)}）与主控：${t.label}（好感 ${v}）。${seen}分寸：${t.allow}。${t.deny?`不可：${t.deny}。`:''}${tail}`;
 }
 function relOpeningNote(who){ // 开场轮的单句约束：拜访、偶遇写在哪一段，够模型看
   const w=String(who||'').trim();if(isPlaceholderWho(w))return '';
   if(typeof UI!=='undefined'&&UI.isEmperorId(w))return '';
-  const t=relTier(w);
-  if(!(t.key==='new'||t.key==='cold'||t.key==='feud'))return '';
-  return `\n【交情】${w}与主控${t.first?'入宫后交往尚少':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
+  // 拜访开场可能传来现称，本人接话和求援均按同一名册键读交情、会面账。
+  const id=canonicalSceneWho(w)||w,label=dispName(id),t=relTier(id);
+  if(!(t.key==='new'||t.key==='cold'||t.key==='feud')){
+    return label===id?'':`\n【交情】${label}与主控${t.label}（好感 ${t.value}${t.meets==null?'':'，已见 '+t.meets+' 次'}）。${t.allow}。`;
+  }
+  return `\n【交情】${label}与主控${t.first?'入宫后交往尚少':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
 }
 function personaActText(traits){
   const ps=normalizePersona(traits||[]).map(t=>PERSONA_ACT[t]).filter(Boolean);

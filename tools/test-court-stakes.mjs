@@ -749,3 +749,60 @@ test('递状人未明时不接受不冠姓的晋位称谓，也不能把代呈�
   run('m.facts.对手=layoutPerson(state,W)');
   assert.match(run('parse("皇贵妃递的状，也该由她来答这一问。")'),/皇贵妃/);
 });
+
+test('拜访求援从名册认人：晋降改称后开场、接话、成算仍认同一笔交情',()=>{
+  const {run,val}=fixture();
+  run(`state.npcs[A].lifeArc.rankChanged=true;
+    state.relationships[A].value=49;state.npcMeets={[A]:2};state.npcMeetsV=1;
+    const sc={id:'recall',who:W,method:'seat',stage:'布子',severity:1,clues:[]};
+    state.schemes.push(sc);openResponse(sc);
+    const promote=rank=>{
+      state.npcs[A].rank=normalizeNpcRank(rank);
+      const label=dispName(A);
+      sceneCtx={visitId:npcVisitKey(label),who:canonicalSceneWho(label),courtVisit:true,cast:[A],lines:[],meta:{}};
+      return label;
+    };
+    const label=promote('贵嫔'),intro=relOpeningNote(label);
+    const before=responseOdds(sc).counter;
+    const offer=responseAidOffer(state,sc,Game.responseVisitor());
+    const reply=buildSceneSystem(label,false,'上回的茶还好么？');`);
+  assert.notEqual(run('label'),run('A'));
+  assert.equal(run('intro'),run('relOpeningNote(A)'));
+  assert.match(run('intro'),/沈贵嫔.*相熟.*49/);
+  assert.doesNotMatch(run('intro'),/尚无往来|沈常在/);
+  assert.equal(run('reply'),run("buildSceneSystem(A,false,'上回的茶还好么？')"));
+  assert.match(run('reply'),/"label":"相熟","value":49/);
+  assert.match(run('relCue(A)'),/沈贵嫔.*相熟.*49.*2 次/);
+  assert.match(run('npcActCue(A)'),/沈贵嫔.*好胜/);
+  assert.equal(run('relCue("沈容")'),run('relCue(A)'));
+  assert.equal(run('offer.id'),run('A'));
+  assert.ok(run('offer.points')>0);
+  run(`const received=askResponseAid(state,sc,Game.responseVisitor());
+    const after=responseOdds(sc).counter;const nextLabel=promote('美人');`);
+  assert.equal(run('after-before'),run('received.points'));
+  assert.equal(run('Game.responseVisitor()'),run('A'));
+  assert.equal(run('askResponseAid(state,sc,Game.responseVisitor())'),null);
+  assert.match(run('relOpeningNote(nextLabel)'),/沈美人.*相熟.*49/);
+  assert.deepEqual(val('state.npcMeets'),{'沈常在':2});
+  assert.equal(run('sc.response.aid.length'),1);
+  assert.equal(run('state.relationships[label]'),undefined);
+});
+
+test('同姓同位不会借走别人的交情，结怨、初见封顶和使者谢客照旧',()=>{
+  const {run}=fixture();
+  run(`state.npcs[A].lifeArc.rankChanged=true;state.npcs[A].rank=normalizeNpcRank('贵嫔');
+    const other='沈贵嫔';state.npcs[other]=person(other,'沈瑜','贵嫔',24,20,['温厚']);
+    state.relationships[other]={type:'好感',value:66};state.relationships[A]={type:'仇恨',value:18};
+    state.npcMeets={[A]:5,[other]:1};
+    const sc={id:'rival',who:W,method:'seat',stage:'布子',severity:1,clues:[]};
+    state.schemes.push(sc);openResponse(sc);`);
+  assert.equal(run('dispName(A)'),'沈容');
+  assert.match(run('relOpeningNote(dispName(A))'),/沈容.*结怨.*好感 -18/);
+  assert.equal(run('relTier(A).value'),run('layoutRelation(state,A).value'));
+  assert.equal(run('state.relationships[A].value'),18);
+  assert.match(run('relOpeningNote(other)'),/沈贵嫔.*交往尚少.*66/);
+  assert.equal(run('responseAidOffer(state,sc,A).points'),0);
+  assert.equal(run("sceneCtx={visitId:other,who:'来使',envoy:{from:other}};Game.responseVisitor()"),'');
+  assert.doesNotMatch(run("relCue('来使')"),/66|沈贵嫔|沈容/);
+  assert.equal(run("relOpeningNote('皇帝')"),'');
+});

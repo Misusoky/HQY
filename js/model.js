@@ -661,9 +661,8 @@ function visitContextScope(s,scene,who,choice,interaction){
   }};
 }
 function buildSceneSystem(who,interaction=false,choice){
-  let n=(state.npcs||{})[who];
-  if(!n)for(const id in (state.npcs||{})){const x=state.npcs[id];if(x&&(x.name===who||x.realName===who||((state.courtTable||x.lifeArc?.rankChanged)&&npcLifeName(id,state)===who))){n=x;break}} // 真名/称谓两种写法都能对上
-  n=n||{};
+  who=canonicalSceneWho(who)||who;
+  const n=state.npcs?.[who]||{};
   const prof=n.profile||{};
   const hidden=promptNpcHidden(state,who,n);
   const p=state.protagonist||{};
