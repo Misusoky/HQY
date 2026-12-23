@@ -5725,8 +5725,24 @@ const RESPONSE_CASES={
     title:'私换当值',claim:'有人指你越过值房，把相熟的宫人换到要紧的差事上。',target:'名声',purpose:'fear',jobs:['掌事','守门'],
     cleared:'值房撤了这道问话。再传差事时，众人仍如常应声。',upheld:'值房把换班的过失记在你这里。日后你吩咐的事，底下先要问过管事才肯动。',
     topic:/换班|当值|调差|轮值|排班/,
-    leads:[['查交班时辰','交班牌','发牌时你尚未遣人到值房'],['对照旧例','轮值旧册','两班历来可以互代，此前也有同样的替班'],['找经手人','值房具结','经手人记得是谁来问，却没见过你亲自点人']]}
+    leads:[['查交班时辰','交班牌','发牌时你尚未遣人到值房'],['对照旧例','轮值旧册','两班历来可以互代，此前也有同样的替班'],['找经手人','值房具结','经手人记得是谁来问，却没见过你亲自点人']]},
+  // 改位后争的是谁先受礼，得召后争的是谁叫人散去。只有这两种新契机或相符的把柄才能引出，不能绕过同类冷却。
+  precedence:{family:'duty',venue:'尚仪局',question:'问安时那一礼，该由谁先受',defense:'有人向你行礼，还不足以断定是你抢了班次',weakness:'受礼时没让开这半步，终究叫人疑你有意越次',
+    dispute:{lead:1,defense:'两列各有自己的起首。站在这一列的头里，怎会越到另一列前面去？',weakness:'分列虽有旧例，两列碰在一处时该怎样相让，旧例上却没这一笔'},
+    scene:'尚仪局问得细，连你站定时，鞋尖朝的哪边都要问。',answer:'你请人照问安时的班次站一回，看当时行礼的人朝着哪一列。',
+    title:'越次受礼',claim:'有人指你仗着位份，在问安时越过前列，抢先受了旁人的礼。',target:'名声',purpose:'fear',jobs:['掌事','贴身'],
+    cleared:'尚仪局撤回了异议。次日问安，见你过来，众人仍照礼相迎。',upheld:'尚仪局记下了越次的过失。再排班次，宫人听了你的吩咐，还要回头看管事的眼色。',
+    topic:/越次受礼|抢先受礼|争问安班次/,
+    leads:[['认站位','问安班图','你所站的一列与前列分在廊柱两侧'],['询分班旧例','尚仪旧例','两列各有领班，行礼时各依本列先后'],['找导引宫人','引班宫人的具结','引班人辨出告状的人，却没听你催谁先行礼']]},
+  dismissal:{family:'steal',venue:'御前',question:'候见的人先散了，可是你叫她们走的',defense:'你得了召见，旁人散去，两件事接在一处，作不得你赶人的凭据',weakness:'有人听了传话便走，你得以独自近前，那句话从何处来却没有说清',
+    dispute:{lead:0,defense:'你把两头时辰一对。灯都撤了，才有人去迎你，如何说是你进门后催人离开？',weakness:'人是没到门前，话却可以先到。门外那句催人走的话，始终寻不见来处'},
+    scene:'廊下几盏灯依次摆开。问起灯撤了几盏，人人记得，问起谁说可以走了，竟都往门口看。',answer:'你只追问了一件事，撤去候见的灯时，迎你的人动身了没有？',
+    title:'阻人候见',claim:'有人说你借着御前召见，擅自传话，叫其余候见的人都先回去。',target:'恩宠',purpose:'favor',jobs:['守门','掌事'],
+    cleared:'御前听完便把这道问话搁下，再传你时仍照往常。',upheld:'问话递到御前。此后传你进去，才说了几句话便催你退下。',
+    topic:/阻人候见|赶散候见|擅散候见/,
+    leads:[['对撤灯时辰','廊下灯簿','撤灯在先，奉命迎你的人出门在后'],['问候见规矩','值门条规','撤了候见的灯，等在外面的人可以自行散去'],['找掌灯人','掌灯人口供','掌灯人认得递状者，没听见你叫人离开']]}
 };
+function responseFamily(kind){return RESPONSE_CASES[kind]?.family||kind}
 function responseKind(text){
   const keys=Object.keys(RESPONSE_CASES);
   return keys.find(k=>String(text||'').includes(RESPONSE_CASES[k].title))||
@@ -5777,18 +5793,24 @@ function sharedLayoutInterest(s,id){
   const prior=(s.schemes||[]).filter(sc=>sc?.response&&sc.result!=='stood-down');
   const open=ref=>!prior.some(sc=>sc.response.source?.ref===ref||sc.response.source?.occasion?.ref===ref);
   const make=(type,key,kind,context,at)=>({type,ref:'stake:'+key,kind,context,stake:true,at});
+  const approach=(kind,alternative)=>{
+    const last=prior.findLast(sc=>responseFamily(sc.response.kind)===kind);
+    return last?.response.kind===kind&&turn-last.firedTurn<=LAYOUT_RULES.opening.interestGap?alternative:kind;
+  };
   const feast=s.feastOffice?.last;
   if(feast&&feast.host===FEAST_ME&&Number.isInteger(feast.serial)&&xunSerial(s.time)-feast.serial<=config.fresh&&
       xunSerial(s.time)>feast.serial&&(feast.second===id||n.lifeArc?.office==='宴仪协理'||leader&&rivalry)&&
       open('stake:宴差'+feast.serial))
     return make('掌宴','宴差'+feast.serial,'seat','你才主持过节宴，席面上的安排经了你的手。',turn-(xunSerial(s.time)-feast.serial));
   const rankTurn=s.rankProg?.rankChangedTurn;
-  if(recent(rankTurn)&&(challenged||(peer||rivalry&&leader)&&(bold||seeks||rivalry))&&open('stake:改位'+rankTurn))
-    return make('位次','改位'+rankTurn,'duty','你刚换了位份，两宫当差的人也在看风向。',rankTurn);
+  if(recent(rankTurn)&&(challenged||(peer||rivalry&&leader)&&(bold||seeks||rivalry))&&open('stake:改位'+rankTurn)){
+    const kind=approach('duty','precedence');
+    return make('位次','改位'+rankTurn,kind,kind==='precedence'?'你才换了位份，问安的先后也成了众人留意的事。':'你刚换了位份，两宫当差的人也在看风向。',rankTurn);
+  }
   const night=s.bedchamber?.log?.findLast(r=>r.kind==='me'&&recent(r.turn));
   if(night&&(challenged||peer&&contest||seeks&&contest||leader&&favor>=40&&(rivalry||bold))&&
       open('stake:召见'+night.turn)&&!prior.some(sc=>(sc.response.source?.type==='争召'||sc.response.source?.occasion?.type==='争召')&&turn-sc.firedTurn<config.publicGap))
-    return make('争召','召见'+night.turn,'steal','你近日刚得过召见。',night.turn);
+    return make('争召','召见'+night.turn,approach('steal','dismissal'),'你近日刚得过召见。',night.turn);
   // 两宫的宠爱及位次确实挨得近，或主控的圣眷已影响具名领袖，才有切身的竞争。
   const key='争宠'+rankTitleOf(me.rank);
   if((challenged||contest&&(peer||seeks||leader&&favor>=40)&&(bold||wary||seeks||rivalry||peer))&&open('stake:'+key))
@@ -6051,7 +6073,7 @@ function chooseResponseMethod(s,host){
     if(k==='medicine'&&!s.pregnancy?.confirmed&&source?.kind!==k&&purpose!=='health')return false;
     if(k==='seat'&&source?.kind!==k&&!(s.lastFestSerial!=null&&xunSerial(s.time)-s.lastFestSerial<=LAYOUT_RULES.rivalry.fresh))return false;
     for(const sc of s.schemes||[]){
-      if(!sc||sc.result==='stood-down'||(sc.response?.kind||sc.method)!==k)continue;
+      if(!sc||sc.result==='stood-down'||responseFamily(sc.response?.kind||sc.method)!==responseFamily(k))continue;
       if(!sc.done||s.turn-(sc.firedTurn??sc.resolvedTurn)<(k==='frame'||k==='rumor'?c.seriousGap:c.kindGap))return false;
       if(sameSchemeActor(s,host.who,sc.who)&&!source?.ref)return false;
     }
@@ -6073,7 +6095,7 @@ function chooseResponseMethod(s,host){
       const compete=favor>0&&(Math.abs(n.favor-favor)<=c.closeFavor||/好胜|骄矜/.test(String(n.profile?.traits)));
       natural=compete?'favor':ownHeir||n.lifeArc?.pregnancy?'fear':'health';
     }
-    const pool=kinds.filter(k=>RESPONSE_CASES[k].purpose===natural&&available(k));
+    const pool=kinds.filter(k=>!RESPONSE_CASES[k].family&&RESPONSE_CASES[k].purpose===natural&&available(k));
     if(!pool.length)return null;
     kind=pool[Math.floor(layoutDraw(layoutSeed(s,host.who,s.turn),'案由',pool.length))];
   }

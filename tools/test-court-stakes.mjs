@@ -369,7 +369,7 @@ test('递状人未明也能认出自己替盟友说过话；对手和私人动�
   assert.match(run('known'),/沈常在/);
 });
 
-test('案卷生成的三十种落点都能通过，反向处置不能靠对的结果代码蒙混过关',()=>{
+test('案卷生成的三十四种落点都能通过，反向处置不能靠对的结果代码蒙混过关',()=>{
   const {run,val}=fixture();
   run(`const crossings=[];
   for(const d of Object.values(RESPONSE_CASES)){
@@ -387,7 +387,7 @@ test('案卷生成的三十种落点都能通过，反向处置不能靠对的�
       crossings.push([purpose,status,layoutEndingMatches(f.落点,mark,f,f.落点),layoutEndingMatches(other,mark,f,other)]);
     }
   }`);
-  assert.equal(run('crossings.length'),30);
+  assert.equal(run('crossings.length'),34);
   assert.deepEqual(val('crossings.filter(x=>!x[2]||x[3])'),[]);
 });
 
@@ -877,7 +877,7 @@ test('持伪件败露后被还击，已查明才接上旧案，不能暗示旧�
   assert.doesNotMatch(run('known.story'),/王府来信/);
   assert.equal(run('layoutDrafts.get(known).facts.前案.伪造已被识破'),true);
 });
-test('九类案由的胜负理由跟着实查的内容走，没查、查空和旧档同题异文不借新证断案',()=>{
+test('各案的胜负理由跟着实查的内容走，没查、查空和旧档同题异文不借新证断案',()=>{
   const {run,val}=fixture();
   run(`const hearings=[];
     for(const [kind,d] of Object.entries(RESPONSE_CASES)){
@@ -899,7 +899,7 @@ test('九类案由的胜负理由跟着实查的内容走，没查、查空和�
       step();
     }`);
   const rows=val('hearings');
-  assert.equal(rows.length,9*4*2);
+  assert.equal(rows.length,11*4*2);
   for(const row of rows){
     assert.equal(row.reason,row.want,row.kind);
     assert.ok(row.story.includes(row.reason));
@@ -909,4 +909,64 @@ test('九类案由的胜负理由跟着实查的内容走，没查、查空和�
     assert.equal(row.story.includes(row.text),row.got==='实证');
     assert.doesNotMatch(row.story,/两份曲谱|席次在你到场前|换班的人并未接到|[！？]。| undefined/);
   }
+});
+test('新改位、得召会接上新的争点，原类共用冷却且同一由头不能再立案',()=>{
+  for(const [type,base,next] of [['位次','duty','precedence'],['争召','steal','dismissal']]){
+    const {run}=fixture();
+    run(`state.turn=56;state.protagonist.rank='嫔';state.protagonist.attributes.忌惮=55;
+      state.relationships.皇帝.value=80;state.relationships[W].value=32;
+      const type='${type}',base='${base}',variant='${next}';
+      const newEvent=()=>{if(type==='位次')state.rankProg.rankChangedTurn=state.turn-1;
+        else state.bedchamber={log:[{kind:'me',turn:state.turn-1}]};};
+      newEvent();
+      const first=sharedLayoutInterest(state,W);
+      const last={id:'前次问话',done:true,stage:'已了',who:A,firedTurn:state.turn-9,method:base,
+        response:{kind:base,source:{type,kind:base,ref:'stake:旧事'}}};
+      state.schemes.push(last);
+      const candidate=()=>responseCandidate(state,W),choose=()=>chooseResponseMethod(state,candidate());
+      const early=candidate(),stillBlocked=choose();
+      last.firedTurn--;
+      const host=candidate(),method=chooseResponseMethod(state,host),sc=spawnScheme(state,W,method);
+      openResponse(sc,host);collectLayoutEvidence(state,sc,0);
+      const before=JSON.stringify([pendingResponse().response,responseOdds(sc)]);
+      restore();
+      const kept=JSON.stringify([pendingResponse().response,responseOdds(pendingResponse())])===before;
+      const result=resolveResponse(pendingResponse()),facts=layoutDrafts.get(result).facts;
+      const spent=sharedLayoutInterest(state,B);
+      state.turn+=9;newEvent();
+      const after=sharedLayoutInterest(state,W);
+      const reverseBlocked=chooseResponseMethod(state,{who:W,source:after,intent:host.intent});
+      state.turn++;const available=chooseResponseMethod(state,{who:W,source:after,intent:host.intent});
+    `);
+    assert.equal(run('first.kind'),base);
+    assert.equal(run('early.source.kind'),next);
+    assert.equal(run('stillBlocked'),null);
+    assert.equal(run('method.id'),next);
+    assert.equal(run('kept'),true);
+    assert.equal(run('facts.对手'),'未明');
+    assert.equal(run('result.goal'),run('RESPONSE_CASES[variant].title'));
+    assert.ok(run('facts.关联===host.source.context&&facts.证据[0].题名===RESPONSE_CASES[variant].leads[0][1]'));
+    assert.ok(run('result.story.includes(result.goal)&&!result.story.includes(RESPONSE_CASES[base].title)'));
+    assert.ok(run('!spent||spent.ref!==first.ref'));
+    assert.equal(run('after.kind'),base);
+    assert.equal(run('reverseBlocked'),null);
+    assert.equal(run('available.id'),base);
+  }
+});
+
+test('争宠、积怨不凭空捏造召见或换位。手中实据明确指认时按原件开案',()=>{
+  const {run}=fixture();
+  run(`const guesses=new Set();
+    for(let i=0;i<80;i++){
+      state.turn++;
+      for(const purpose of ['favor','fear'])
+        guesses.add(chooseResponseMethod(state,{who:W,intent:{purpose}})?.id);
+    }
+    const supported=['precedence','dismissal'].map(kind=>{
+      state.secrets=[{id:'据',holder:W,who:'player',kind:'把柄',level:2,text:RESPONSE_CASES[kind].title}];
+      const source=responseSource(state,W);
+      return chooseResponseMethod(state,{who:W,source})?.id;
+    });`);
+  assert.equal(run("guesses.has('precedence')||guesses.has('dismissal')"),false);
+  assert.equal(run('supported.join()'),'precedence,dismissal');
 });
