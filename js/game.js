@@ -510,7 +510,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       const {heirs,residence,mainPalace,mainConsort,extraPalaces,residenceRegistry,residenceOrders,residenceHistory,...world}=patch[key];
       patch[key]=world;
     }
-    if(/^world\.(?:residence|mainPalace|mainConsort|extraPalaces|residenceRegistry|residenceOrders|residenceHistory)(?:\.|$)/.test(k))continue;
+    if(/^world\.(?:residence|mainPalace|mainConsort|extraPalaces|residenceRegistry|residenceOrders|residenceHistory)(?:\.|$)|^residenceMove(?:\.|$)/.test(k))continue;
     if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute|chronicle)(?:\.|$)|^protagonist\.(?:family|origin|familyBackstory)(?:\.|$)/.test(k))continue;
     if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理

@@ -1802,6 +1802,11 @@ function parsePayload(raw,inkForm=''){
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
+  // Model effects are commands, not persistent state. Normalize the common nested form before the witnessed-action gate.
+  if(p.statePatch&&Object.hasOwn(p.statePatch,'residenceMove')){
+    if(p.residenceMove==null)p.residenceMove=p.statePatch.residenceMove;
+    delete p.statePatch.residenceMove;
+  }
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   if(p.mainBeat!=null)p.mainBeat=String(p.mainBeat).trim();
   separateCourtPlan(p);

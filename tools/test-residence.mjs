@@ -155,3 +155,15 @@ test('未明确授权、条件未满足、他人转述与玩家自行请求均�
   assert.equal(run("residenceDialogue(state,{},[request,{type:'quote',who:'皇帝',text:'朕准了。'}])"),'');
   assert.equal(run("residenceDialogue(state,{},[request,{type:'say',who:'柳贵人',text:'本宫准了。'}])"),'');
 });
+
+test('迁居指令归一到现场审核，普通补丁和旧档不能留下一条待执行指令',()=>{
+  const {run}=fixture('美人');
+  run(`var quote='朕准你搬去桂宫侧殿。',draft={target:'player',palace:'桂宫侧殿',kind:'assign',wait:0,source:'say',speaker:'皇帝',quote};
+    var response=parsePayload(JSON.stringify({narrative:'',statePatch:{residenceMove:draft}}));`);
+  assert.equal(run('response.statePatch.residenceMove'),undefined);
+  assert.equal(run('response.residenceMove.palace'),'桂宫侧殿');
+  assert.match(run("residenceDialogue(state,response,[{type:'say',who:'皇帝',text:quote}])"),/桂宫侧殿/);
+  run("applyPatch({residenceMove:draft});state.residenceMove=draft;normalize()");
+  assert.equal(run('state.residenceMove'),undefined);
+  assert.equal(run('state.world.residence'),'桂宫侧殿');
+});

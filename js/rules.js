@@ -5030,6 +5030,7 @@ function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true}={}
   return text;
 }
 function residenceNormalize(s){
+  if(s)delete s.residenceMove; // 未核验的旧回包只是指令，不是已生效的赐居。
   const w=s?.world;
   if(!w||!s.protagonist||!w.residence&&!w.mainPalace)return;
   if(!w.residence&&w.mainPalace)w.residence=w.mainPalace+(/官女子/.test(s.protagonist.rank||'')?'配殿':'侧殿');
@@ -5140,7 +5141,8 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
   if(!proof||proof.type!=='say'||!sameNpcName(proof.who,speaker))return '';
   const quote=proof.quote;
   if(/[？?]|若|倘|如果|要是|以后再议|再想|暂缓|不准|不肯|不许|不必|不会|不愿|尚未|未定|考虑|听说|传闻/.test(quote))return '';
-  const palace=String(v.palace||'').trim();
+  const requested=String(v.palace||'').trim();
+  const palace=residenceParts(s,requested)?.palace||requested;
   const named=palace&&(quote.includes(palace)||v.spoken&&inferred===v);
   const housing=/(?:宫室|住处|新宫|一宫|正殿|侧殿|配殿|独院|殿宇|宫殿|寝殿|迁居|迁宫|搬迁)/.test(quote)||named;
   if(!housing||!v.spoken&&!/(?:准|许|赐|给|拨|分|迁|搬|置|安排|建|修|住|入|撤销|取消|作罢)/.test(quote))return '';
