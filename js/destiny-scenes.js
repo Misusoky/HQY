@@ -653,7 +653,7 @@ const DestinyScenes=(()=>{
     const task=(locked?'【行动已锁定】只演回应人对起手的顾虑或追问，不复述实际应对或后果，不改变决定。':
       '【交涉中】开场从切身处境提出请求。已有玩家问话时先直接回答，点名谁就由谁答。只能说自己目睹的事，未知就坦言不知。不得执行玩家提议或替任何人作决定。')+
       '只返回 JSON，结构为 '+JSON.stringify({narrative:'',scene:{state:'ongoing',parts:[req]}})+
-      (speaker?'。who 照抄存档 id。只写本人台词，不用引号，不加说话人的名字。可另附同一人一段 act 动作。':'。没有回应人，只写眼前的经手过程。');
+      (speaker?'。who 照抄存档 id。只写本人台词，不用引号，不加说话人的名字。可另附同一人一段 act 动作。台词与动作合计不超过 80 字。':'。没有回应人，只写眼前的经手过程。');
     return task+'只写现场所见，退场者、台下人和幕后人不出场。谁的物件、谁受损、谁经手不可互换。未知处明确不知道。不得替玩家回答、添加证据或改变人事。\n'+JSON.stringify({
       可出场:b.present,分工:v.cast,本轮问话:!locked&&lines.at(-1)?.who==="me"?lines.at(-1).text:undefined,点名:asked,章:ctx.title,眼前:b.title,当事人:b.subject,物件归属:b.object,权限:b.handler,所求:ctx.goal,利害:b.pressure,未知:b.unknown,
       交涉阶段:locked?undefined:(inquiry(s,ctx).cue||"等候决定"),本轮进展:locked?undefined:b.step,已定行动:locked,旧事:Object.entries(book(s).chapters).filter(([i,c])=>i<ctx.k&&c.done).map(([章,c])=>({章,决定:c.memory?.choice,结果:c.memory?.result||c.ending})),未了:v.thread,
@@ -661,15 +661,93 @@ const DestinyScenes=(()=>{
       实录:lines.slice(-10).map(({who,name,text})=>({who,name,text}))});
   }
   // 人物、物件和裁定均与当前阵容比对。模型只能填过程，不能让第三人代答或改写承诺。
+  // 只转换绘卷的展示字段。不能用日常的猜人、换角、删段逻辑修补署名。
+  const kinds=new Map([
+    ['say','say dialog dialogue npc speech character char 台词 对白'],
+    ['act','act action gesture manner 动作 神态 举止'],
+    ['narr','narr narration narrative narrator 旁白 叙述']
+  ].flatMap(([type,aliases])=>aliases.split(' ').map(key=>[key,type])));
+  const words=['text','content','line','dialogue','dialog','speech','words','utterance'];
+  function cloudPayload(raw,form,ctx){
+    // 诊断码只含固定结构标记、段数与失败位置，不取任意字段名、署名或正文。
+    ctx.shape='J';
+    const decode=v=>{
+      if(typeof v!=='string')return v;
+      const t=v.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+      if(!/^[\[{"]/.test(t))return v;
+      try{return JSON.parse(t)}catch{return v}
+    };
+    let input=decode(raw);
+    if(typeof input==='string')input=parseModelObject(input).p;
+    let wrapped='';
+    for(let i=0;i<2&&input&&!input.scene&&!input.parts;i++){
+      const values=['narrative','content','text','output','message'].map(k=>decode(input[k]))
+        .filter(x=>x&&typeof x==='object'&&(x.scene||x.parts||x.content));
+      if(values.length!==1)break;
+      input=values[0];wrapped='W';
+    }
+    const obj=decode(input?.scene??input);
+    const sc=Array.isArray(obj)?{parts:obj}:obj||{};
+    const source=Array.isArray(obj)?'A':sc.parts!=null?(typeof sc.parts==='string'?'S':'P'):sc.line!=null?'L':input?.narrative?'D':'O';
+    let list=decode(sc.parts);
+    if(list==null){
+      if(sc.line!=null)list=[{type:'say',text:sc.line}];
+      else if(sc.type||sc.t||sc.role||sc.say||sc.act||sc.narr||sc.dialogue)list=[sc];
+      else list=[];
+    }else if(!Array.isArray(list))list=[list];
+    const base=wrapped+source+Math.min(99,list.length);
+    const bad=code=>{
+      ctx.shape=base+code;
+      // 不采纳半份演出，交给原来的未采纳与原句重试流程。
+      return {scene:{parts:[]},_badShape:true};
+    };
+    if(!list.length||list.length>12)return bad('N');
+    const parts=[];
+    const present=val=>val!=null&&val!=='';
+    const actors=row=>[row.who,row.speaker,row.name].filter(present);
+    const shared=actors(sc);
+    if(!shared.length&&Array.isArray(sc.speakers)&&sc.speakers.length===1)shared.push(sc.speakers[0]);
+    const multi=Array.isArray(sc.speakers)&&sc.speakers.length>1;
+    let marks='';
+    for(const [i,item] of list.entries()){
+      const row=typeof item==='string'?{type:'say',text:item}:item;
+      if(!row||typeof row!=='object'||Array.isArray(row))return bad('R'+i);
+      const tag=String(row.type||row.t||row.role||'').trim().toLowerCase();
+      const type=kinds.get(tag);
+      const short=['narr','act','say'].filter(k=>present(row[k]));
+      const values=[...new Set(words.map(k=>row[k]).filter(present))];
+      if(!type&&tag||(!short.length&&!type&&!row.dialogue))return bad('T'+i);
+      if(values.length>1||short.length&&values.length)return bad('V'+i);
+      if(short.length&&type&&short.some(k=>k!==type))return bad('C'+i);
+      const lines=short.length?Object.keys(row).filter(k=>short.includes(k)).map(k=>[k,row[k]]):[[type||'say',values[0]]];
+      const own=actors(row);
+      for(const [kind,value] of lines){
+        if(typeof value!=='string'||!value.trim()||value.length>160)return bad('B'+i);
+        const labels=own.length?own:kind==='narr'||multi?[]:shared;
+        const [who,speaker,name]=labels;
+        const text=value.trim();
+        const split=kind==='say'&&Game.splitNpcAction(text);
+        for(const part of split||[{type:kind,text}]){
+          marks+=part.type[0];
+          parts.push({...part,who,speaker,name});
+        }
+      }
+    }
+    ctx.shape=base+marks.slice(0,12);
+    if(parts.length>12||parts.reduce((n,p)=>n+p.text.length,0)>480)return bad('M');
+    // 串接通用回包校验，计费仍以请求返回的原文匹配回执。
+    return parsePayload(JSON.stringify({narrative:'',scene:{state:'ongoing',parts}}),form);
+  }
   function cloudParts(s,ctx,p,b,locked){
     ctx.rejection='';
-    const reject=reason=>{ctx.rejection=reason;return []};
+    const reject=(reason,code)=>{ctx.rejection=reason;if(code&&ctx.shape)ctx.shape+='-'+code;return []};
     const ids=new Set(b.present.map(x=>x.id)),exits=storyExitAliases(s),people=roleLookups(s);
     let parts=p.scene?.parts;
     if(typeof parts==='string')try{parts=JSON.parse(parts)}catch{return reject('分段格式')}
     if(parts?.type)parts=[parts];
+    if(p._badShape)return reject('分段格式');
     if(p._exitBlocked)return reject('退场人物');
-    if(!Array.isArray(parts)||!parts.length||parts.length>3)return reject('分段格式');
+    if(!Array.isArray(parts)||!parts.length||parts.length>12)return reject('分段格式');
     const out=[];
     const offstage=Object.keys(s.npcs||{}).filter(id=>!ids.has(id)).flatMap(id=>[id,s.npcs[id]?.realName,name(s,id)]).filter(n=>n&&n.length>1);
     for(const row of parts){
@@ -692,18 +770,18 @@ const DestinyScenes=(()=>{
         if(roleMismatch(s,ctx,who,type,text,people)||locked&&who!==locked.回应人)return reject('人物错位');
       }
       // 过章和奖惩只读行动记录。未经证实的授意、领受、处分不能借旁白写成既成事实。
-      if(/奉.{0,8}(?:密令|之命)|幕后|指使|授意|主谋|收买|下毒|栽赃|定罪|真凶|认罪|册封|赐死|降位|晋位|褫夺|掌印|打入冷宫|银两|\d+两|好感|忌惮|[+-]\d|新证|另有.{0,5}(?:证|密信)|(?:已|便|当即|就此|我|本宫|朕).{0,5}(?:答应|应下|同意|允了|拒绝|不允|准了|驳回|接受|许下|作保|交权|接印|联署|结盟)|(?:你|您|娘娘|小主).{0,5}(?:点头|摇头|应声|答道|说道|承诺|签了|落押)/.test(text))return reject('事实或权限');
+      if(/奉.{0,8}(?:密令|之命)|幕后|指使|授意|主谋|收买|下毒|栽赃|定罪|真凶|认罪|册封|赐死|降位|晋位|褫夺|掌印|打入冷宫|银两|\d+两|好感|忌惮|[+-]\d|新证|另有.{0,5}(?:证|密信)|(?:已|便|当即|就此|我|本宫|朕).{0,5}(?:答应|应下|同意|允了|拒绝|不允|准了|驳回|接受|许下|作保|交权|接印|联署|结盟)|(?:你|您|娘娘|小主).{0,5}(?:点头|摇头|应声|答道|说道|承诺|签了|落押)/.test(text))return reject('事实或权限','F');
       if(offstage.some(n=>text.includes(n)))return reject('场外人物');
-      if(who&&who!==ctx.ruler&&/朕|寡人/.test(text))return reject('事实或权限');
-      if(type==='say'&&b.present.some(x=>x.id!==who&&text.includes(x.称谓)&&/(?:吩咐|命令|承认|亲口|交代|传旨|答应|说过|承诺)/.test(text)))return reject('事实或权限');
-      if(type!=='say'&&/(?:答道|说道|回道|说要|命人|改口|认下|准许|应下|开口道|宣旨|裁定|拒绝)/.test(text))return reject('事实或权限');
-      if(locked&&/(?:同意|接受|答应|允诺|拒绝|作废|不准|决不|不肯|依你|准奏|应了|应允|允了|批了|撤差|当场交|收回|退还|改判|另判|结案|判定|罚俸|扣去)/.test(text))return reject('事实或权限');
+      if(who&&who!==ctx.ruler&&/朕|寡人/.test(text))return reject('事实或权限','E');
+      if(type==='say'&&b.present.some(x=>x.id!==who&&text.includes(x.称谓)&&/(?:吩咐|命令|承认|亲口|交代|传旨|答应|说过|承诺)/.test(text)))return reject('事实或权限','Q');
+      if(type!=='say'&&/(?:答道|说道|回道|说要|命人|改口|认下|准许|应下|开口道|宣旨|裁定|拒绝)/.test(text))return reject('事实或权限','N');
+      if(locked&&/(?:同意|接受|答应|允诺|拒绝|作废|不准|决不|不肯|依你|准奏|应了|应允|允了|批了|撤差|当场交|收回|退还|改判|另判|结案|判定|罚俸|扣去)/.test(text))return reject('事实或权限','V');
       // 仅识别完整的第一人称否定见闻分句。保留其余分句逐项核对，绝不去掉宾语或指控。
       const claim=type==='say'?text.replace(/(^|[，。；！？])(?:我|妾身|臣妾|嫔妾|本宫|朕)?(?:没有|没|并未|未曾|不曾|未)(?:亲眼看见|亲耳听见|看见|瞧见|听见)(?=[，。；！？]|$)/g,'$1未见'):text;
       if(ctx.k===1&&(/(?:我|臣妾|妾身|嫔妾).{0,8}(?:没有|没被|并未|并非|不是).{0,6}(?:撤|挪|席|签)|替.{0,8}(?:看|守|拿|保管|收)|怕风|风.{0,4}(?:吹|掀)|(?:你|您|娘娘|小主|旁人|他人)的?(?:席签|座签|席位|座位)|(?:我|妾身|臣妾|嫔妾).{0,5}(?:早来|来早|已有座)|原席|后排|添座|落座|入座|另排|换上.{0,6}[座席]签|坐到|坐回|领.{0,4}入席|换一席|谁也没撤/.test(claim)||
-        who!==ctx.cast.low&&/(?:我|本宫|朕)的.{0,2}(?:签|座|席)/.test(text)))return reject('事实或权限');
-      if(ctx.k===2&&/报复|挟怨|故意|有意撤|撤了.{0,4}(?:妃|嫔|娘娘|小主)|换回|调回|两班同时轮换/.test(text))return reject('事实或权限');
-      if(/(?:已经|已然|准予|应允|即刻|从此|往后便|朕准|本宫准|果然是|查明|证实|坐实|确是|确系|必是|一定是|亲眼看见|亲耳听见|亲口吩咐|吩咐的|下令的|命我|让人撤|受人之托|答允|不答应|不接受|不肯答应|我愿意|我愿为|我同意|我拒绝)/.test(claim))return reject('事实或权限');
+        who!==ctx.cast.low&&/(?:我|本宫|朕)的.{0,2}(?:签|座|席)/.test(text)))return reject('事实或权限','S');
+      if(ctx.k===2&&/报复|挟怨|故意|有意撤|撤了.{0,4}(?:妃|嫔|娘娘|小主)|换回|调回|两班同时轮换/.test(text))return reject('事实或权限','R');
+      if(/(?:已经|已然|准予|应允|即刻|从此|往后便|朕准|本宫准|果然是|查明|证实|坐实|确是|确系|必是|一定是|亲眼看见|亲耳听见|亲口吩咐|吩咐的|下令的|命我|让人撤|受人之托|答允|不答应|不接受|不肯答应|我愿意|我愿为|我同意|我拒绝)/.test(claim))return reject('事实或权限','C');
       out.push(type==='narr'?{type,text}:{type,who,text});
     }
     return out;
@@ -1649,5 +1727,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,inquiry,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
+  return {enabled,inquiry,cloudPayload,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
 })();

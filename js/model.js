@@ -889,6 +889,7 @@ async function callModel(userMsg,opts){
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='privateLife')return parsePrivateLife(raw);
     if(expect==='payload'){
+      if(opts?.cloudScene)return DestinyScenes.cloudPayload(raw,trial?opts.storyAction:'',opts.cloudScene);
       return parsePayload(raw,trial?opts?.storyAction:'');
     }
     if(expect==='sceneReplies'){parseSceneReplies(raw);return}

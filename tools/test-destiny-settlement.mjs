@@ -721,3 +721,43 @@ test('执柄问答按唯一现称归档，否定见闻不作实证，单句回�
  assert.equal(r('state.mainLine.stage'),2);
  assert.match(r("chapter.c.lines.map(l=>l.text).join('')"),/那张签给我瞧瞧/);
 });
+
+test('执柄共用日常分段别名、单人整句、四段动作、转义及中转包装，原回执只结一次',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r('openChapter()');
+ const who='颜更衣',line='我只瞧见托盘下露出一角。';
+ const samples=[
+   {scene:{who,line:'（她低头）'+line}},
+   {scene:{parts:JSON.stringify([{role:'台词',speaker:who,utterance:line}])}},
+   {scene:{speakers:[who],parts:[{t:'gesture',content:'瞧了瞧门边。'},{role:'对白',words:'还在帘外。'},{type:'narr',text:'帘子垂下。'},{type:'dialog',dialogue:line}]}},
+   {narrative:'```json\n'+JSON.stringify({scene:{who,parts:[{act:'抬起手。',say:line}]}})+'\n```'},
+   {message:{content:JSON.stringify({scene:JSON.stringify({who,parts:[line]})})}},
+   {parts:[{type:'npc',who,speech:line,text:line}]}
+ ];
+ for(const [i,item] of samples.entries()){
+   await f.reply(item,i?'颜更衣，你见到什么？':undefined);
+   assert.equal(r('settled().length'),i+1,r('chapter.shape'));
+   assert.match(r('chapter.c.lines.at(-1).text'),/只瞧见托盘/);
+   assert.equal(r('state.mainLine.stage'),1);
+ }
+ assert.equal(r('chats().length'),samples.length);
+ assert.ok(r('settled().every((s,i)=>s.body.actionId===chats()[i].body.actionId)'));
+});
+test('执柄不从无署名、坏段、冲突署名及越权发言拼接出可扣墨的半份回复，诊断不含原文',async()=>{
+ const f=routedFixture('fan','@ink-hui'),r=f.run;
+ r('openChapter()');
+ const good={type:'say',who:'颜更衣',text:'帘里还看不清。'};
+ for(const [i,scene] of [
+   {line:'谁能认得我？'},
+   {parts:[good,{type:'secret-name',text:'secret-value'}]},
+   {parts:[{...good,name:'陈皇后'}]},
+   {parts:[good,{type:'say',who:'颜更衣',text:'我已答应。'}]},
+   {parts:[{...good,content:'另一种回答'}]},
+   {parts:Array(13).fill(good)}
+ ].entries()){
+   await f.reply({scene},i?'颜更衣，如何？':undefined);
+   assert.equal(r('settled().length'),0);
+   assert.match(r('chapter.shape'),/^[A-Za-z0-9-]{1,21}$/);
+   assert.doesNotMatch(r('JSON.stringify(chapter.c.lines)'),/帘里还看不清|secret/);
+ }
+});

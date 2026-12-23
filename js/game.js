@@ -5440,7 +5440,7 @@ const Game={
     if(chapter?.cloud&&chapter.retryReply){
       const retry=chapter.retryReply,btn=document.createElement('button');
       btn.className='minibtn';btn.id='retryCloudReply';
-      btn.textContent='未采纳（'+chapter.rejection+'） · 重试'+(retry.opening?'开场':'这句');
+      btn.textContent='未采纳（'+chapter.rejection+' '+(chapter.shape||'')+'） · 重试'+(retry.opening?'开场':'这句');
       btn.onclick=()=>{
         if(phase!=='EVENT_CHOICE'||sceneCtx?.destiny!==chapter||chapter.retryReply!==retry)return;
         delete chapter.retryReply;
@@ -5467,14 +5467,14 @@ const Game={
       const counsel=!d.cloud&&!opening&&this.sceneCounsel(ctx);
       const msg=DestinyScenes.prompt(owner,d,false,opening,ctx.lines)+courtCounselBrief(counsel);
       const inkAction=storyInk('story');
-      const raw=await callModel(msg,{modelLane:'story',inkAction,storyAction:'talk',noRetry:true,messages:[
+      const raw=await callModel(msg,{modelLane:'story',inkAction,storyAction:'talk',cloudScene:d.cloud?d:null,noRetry:true,messages:[
         {role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:msg}]});
       if(!valid()||lastRequest!==req||phase!=='RESOLVING')return;
-      const p=parsePayload(raw,inkAction?'talk':'');
+      const p=d.cloud?DestinyScenes.cloudPayload(raw,inkAction?'talk':'',d):parsePayload(raw,inkAction?'talk':'');
       const accepted=DestinyScenes.limitPayload(p,d,owner,ctx.lines,!opening);
       if(d.cloud&&!accepted){
         d.retryReply={choice,opening};
-        console.info('绘卷',d.k,opening?'开场':'交涉',d.rejection);
+        console.info('绘卷',d.k,opening?'开场':'交涉',d.rejection,d.shape);
       }
       const {parts,speakers}=p.scene;
       this.noteCast(speakers);
@@ -5533,20 +5533,20 @@ const Game={
         phase==='RESOLVING'&&owner.mainLine?.destinyBook?.chapters?.[d.k]===d.c;
       this.chatBusy(true);
       let rendered=null,raw,inkAction;
-      d.rejection=saved?'人物变化':'未能存档';
+      d.shape='';d.rejection=saved?'人物变化':'未能存档';
       if(saved)try{
         inkAction=storyInk('story');
-        raw=await callModel(plan.msg,{modelLane:'story',storyAction:'talk',inkAction,noRetry:true,maxTokens:850,
+        raw=await callModel(plan.msg,{modelLane:'story',storyAction:'talk',cloudScene:d.cloud?d:null,inkAction,noRetry:true,maxTokens:850,
           messages:[{role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:plan.msg}]});
         if(!valid())return;
-        rendered=DestinyScenes.cloudShow(owner,d,plan,parsePayload(raw,inkAction?'talk':''));
+        rendered=DestinyScenes.cloudShow(owner,d,plan,DestinyScenes.cloudPayload(raw,inkAction?'talk':'',d));
       }catch(e){
-        d.rejection=e.invalidJson?'回包格式':e.empty?'空回复':'请求未完成';
+        d.rejection=e.truncated?'回包截断':e.invalidJson?'回包格式':e.empty?'空回复':'请求未完成';
       }
       if(!valid())return;
       if(!rendered){
-        console.info('绘卷',d.k,'收章',d.rejection);
-        toast('采用本地经过 · '+d.rejection);
+        console.info('绘卷',d.k,'收章',d.rejection,d.shape);
+        toast('采用本地经过 · '+d.rejection+' '+(d.shape||''));
       }
       if(rendered){
         d.c.lines.splice(start,plan.local.length,...rendered);

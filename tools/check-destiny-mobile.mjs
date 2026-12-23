@@ -47,6 +47,10 @@ async function routeRequest(route){
     if(item?.extra)reply.scene.parts.push(...item.extra);
     if(item?.lead)reply.scene.parts.unshift({type:'say',who:cast.high,text:item.lead});
     if(!reply)errors.push('意外的模型调用');
+    if(reply&&data.章==='空席'&&!item.extra){
+      if(decision)reply.scene={speaker:decision.回应人,line:'（翻看席册）这一节可要看仔细了。'};
+      else reply.scene.parts=JSON.stringify([{role:'对白',name:cast[item.role],utterance:item.line}]);
+    }
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{...(ink?{inkReceipt:'mock-'+body.actionId}:{}),choices:[{
       finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply||end())}}]}});
   }
