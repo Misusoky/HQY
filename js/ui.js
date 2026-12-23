@@ -338,7 +338,7 @@ const UI={
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
@@ -700,6 +700,26 @@ const UI={
   layoutLossText(d){
     return d.label+' −'+d.amount+(d.loss<d.amount?'（眼下最多扣 '+d.loss+'）':'');
   },
+  courtStakeCard(){
+    const lead=openCourtLead(),c=lead?.c;
+    if(!c)return '';
+    const done=c.trail.findLast(r=>r.move==='sponsor'&&r.turn===state.turn&&r.effect);
+    const title='<h2 class="sec-cap focus-section-title">六宫纷争 · '+esc(c.item)+'</h2>';
+    if(done){
+      const {cost,gain,loss,edge}=done.effect;
+      return '<section class="sec layout-case">'+title+esc(done.fact)+'<div class="sheet-note">精力 −'+cost+' · '+
+        esc(npcLifeName(done.recipient))+' 声势 +'+edge+'，好感 +'+gain+' · '+esc(npcLifeName(done.opposed))+' 好感 '+loss+'</div></section>';
+    }
+    const offer=courtStakeOffer(c);
+    if(!offer)return '';
+    const {edge,gratitude,slight,moveCost}=LAYOUT_RULES.rivalry;
+    const action=who=>`<button type="button" class="itemrow" data-case="${escAttr(c.id)}" data-side="${escAttr(who)}"
+      onclick="Game.takeCourtSide(this.dataset.case,this.dataset.side,${state.turn},${offer.revision})"
+      ${phase==='FOCUS_SELECT'&&state.energy>=moveCost?'':'disabled'}><span>替${esc(npcLifeName(who))}说话</span><span class="cnt">精力 ${moveCost}</span></button>`;
+    return `<section class="sec layout-case">${title}<div>${esc(sceneNameNow(offer.last.notice))}</div>
+      <div class="sheet-note">${esc(offer.reason)}。声援一方，助她声势 +${edge}、好感 +${gratitude}，另一方好感 −${slight}。此事限一次，也可旁观。</div>
+      ${offer.actors.map(action).join('')}</section>`;
+  },
   responseHtml(brief=false){
     const sc=pendingResponse();
     if(!sc)return '';
@@ -752,7 +772,10 @@ const UI={
         ${r.purpose&&LAYOUT_GOALS[r.purpose]?'<div class="sheet-note">所图 · '+esc(LAYOUT_GOALS[r.purpose])+'</div>':''}
         <div class="sheet-note">${r.dialogue?'当面交锋':(r.claim?'应对':'布局')+'成算 '+Number(r.chance)+'%'} · 证据 ${r.evidence?.length||r.evidenceCount||0}${r.evidence?.length?' · '+esc(r.evidence.join('、')):''}
         ${r.claim?'<br>求助 · '+esc(r.aid?.join('、')||'未求助'):''}</div>
-        <p>${esc(r.story||'')}</p><div class="case-risk">${esc(r.effect)}</div></details>`).join('')||'<div class="sheet-note">尚无结案记录。</div>')+'</section>'+bulletin;
+        ${r.storyMeta?'<div class="sheet-note">正文 · '+(r.storyMeta.source==='model'?'模型演绎':'本地补叙')+
+          (r.storyMeta.reason?' · '+esc(r.storyMeta.reason):'')+(r.storyMeta.attempts>1?' · 已纠错':'')+'</div>':''}
+        <p>${esc(r.story||'')}</p><div class="case-risk">${esc(r.effect)}</div>
+        ${r.echo?.text?'<p>第 '+xunNoOf(r.echo.turn)+' 旬 · '+esc(r.echo.text)+'</p>':''}</details>`).join('')||'<div class="sheet-note">尚无结案记录。</div>')+'</section>'+bulletin;
   },
   layoutGoalPreview(item,selection){
     const spec=leverageGoalSpec(item,selection);
@@ -2051,12 +2074,13 @@ const UI={
     const lead=publicCourtLead(c,step);
     const who=lead?.w?npcLifeName(lead.w):'';
     const label=lead?.label&&!courtDetained()&&!disguiseActive(state)?lead.label:'';
-    const options=[who&&'经手 · '+who,label&&'行事 · '+label].filter(Boolean);
+    const options=[who&&'经手 · '+who,label&&'行事 · '+label,courtStakeOffer(c,step)&&'宫务 · 可声援'].filter(Boolean);
     const request=['试探','私请'].includes(step?.title)?
       (step.success?step.title==='试探'?' court-offer':' court-plea':' court-return'):'';
     const cap='<div class="court-tidings'+request+'"><b>'+esc(c.item)+'</b></div>';
     // 上回只摘已读的公开结果或自己的回音。暗账里记的动机、作证顾虑、扣减不能带进来。
-    const last=prior?.notice?.slice(prior.breakAt||0)||(prior?.input?prior.fact:'')||'';
+    const echoed=prior?.move==='sponsor'&&state.npcLife?.counsels?.some(r=>r.caseId===c.id&&r.act==='sponsor'&&r.echo===state.turn);
+    const last=prior?.notice?.slice(prior.breakAt||0)||(prior?.input&&!echoed?prior.fact:'')||'';
     const before=last&&last!==row.text?'<div class="court-before">上回　'+esc(last.length>72?last.split(/[。！？]/).filter(Boolean)[0]+'。':last)+'</div>':'';
     const bond=step?.success&&['结盟','策反'].includes(step.title)?(step.spokenSupport?' court-support':' court-guarantee'):'';
     const split=step?.breakAt;
@@ -2108,7 +2132,7 @@ const UI={
       (text?'<div class="court-balance">'+text+'</div>':'')+found+'</div>';
   },
   showPalaceNews(entries,letters=[],night=null){
-    const echoes=entries.filter(row=>row.kind?.startsWith('递话/'));
+    const echoes=entries.filter(row=>row.kind?.startsWith('递话/')||row.kind?.startsWith('暗流/回音/'));
     const spies=entries.filter(row=>row.kind?.startsWith('眼线/'));
     const warnings=entries.filter(row=>row.kind==='暗流/待应对');
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
@@ -2118,7 +2142,7 @@ const UI={
     const approaches=entries.filter(row=>row.kind==='派系/来意');
     const factionReplies=entries.filter(row=>row.kind==='派系/回音');
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
-    const newsClass=row=>row.kind==='六宫/当众'?'journal-public':row.kind?.startsWith('递话/')?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
+    const newsClass=row=>row.kind==='六宫/当众'?'journal-public':echoes.includes(row)?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
       row.kind?.startsWith('暗流/败局/')?'court-defeat':'';
     const list=rows=>rows.length?'<ul>'+rows.map(row=>{
       const cls=newsClass(row);

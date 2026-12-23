@@ -1,0 +1,370 @@
+// node --test tools/test-court-stakes.mjs。只用隔离的旬账和回包，不访问玩家存档、接口或余额。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+
+function fixture(){
+  const store=new Map(),el=new Map();
+  const get=k=>{
+    if(!el.has(k))el.set(k,{style:{},dataset:{},classList:{add(){},remove(){},contains(){return false}}});
+    return el.get(k);
+  };
+  const ctx=vm.createContext({AbortController,console,crypto,navigator:{},location:{protocol:'https:',hostname:'dev.hongqiangyin-preview.pages.dev',search:''},
+    document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[],getElementById:get},
+    window:{addEventListener(){}},setTimeout(){},clearTimeout(){},
+    localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)}});
+  const run=code=>vm.runInContext(code,ctx);
+  for(const key of ['content','rules','storage','model','ui','game']){
+    const file='js/'+key+'.js';
+    vm.runInContext(readFileSync(file,'utf8'),ctx,{filename:file});
+  }
+  run(`
+    state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));phase='FOCUS_SELECT';history=[];
+    const A='沈常在',B='柳贵人',W='陈妃';
+    const person=(name,realName,rank,fear,favor,traits)=>({name,realName,rank:normalizeNpcRank(rank),known:true,fear,favor,profile:{traits},lifeArc:{ties:{}},memories:[]});
+    state.npcs={[A]:person(A,'沈容','常在',35,28,['好胜']),[B]:person(B,'柳瑶','贵人',45,50,['刚直']),[W]:person(W,'陈瑾','妃',72,65,['果决'])};
+    state.protagonist.name='裴棠';state.protagonist.rank='美人';state.protagonist.silver=120;
+    state.protagonist.attributes={才华:68,忌惮:36,体质:68};
+    state.relationships={皇帝:{type:'宠爱',value:30},[A]:{type:'好感',value:4},[B]:{type:'好感',value:6},[W]:{type:'好感',value:8}};
+    state.noticeRunId='闲庭';state.turn=25;state.time={era:'景和',year:2,month:1,xun:'下旬'};state.energy=100;
+    state.factions=[];state.pending=[];state.plots=[];state.schemes=[];state.schemeMeta={tickTurn:-1,lastSpawn:-99};
+    state.plotMeta={graceTurn:3};state.npcLife={news:[]};state.secrets=[];state.inventory=[];state.chronicle=[];
+    state.pregnancy=null;state.mainLine=null;state.courtCrisis={};state.layoutResults=[];state.spyLeverages=[];
+    toast=()=>{};UI.updateStatusbar=UI.flashDeltas=()=>{};schedulePalaceNotices=()=>{};
+    const action=(actor,move='设局',item='排曲次册',stake='谁能在宫宴领席献曲')=>{
+      const pair={a:actor,b:actor===A?B:A,w:W,moves:[move],preference:{[move]:10}};
+      const d={turn:state.turn,pairs:[pair],cast:[A,B,W]};
+      return courtLocalPlan(d,null,'未取得回话',{pair,item,stake});
+    };
+    const launch=(p,roll=5)=>{
+      const c=courtOpenPlan({turn:state.turn},p);
+      courtMoveOutcome(c,p,roll);
+      return c;
+    };
+    const read=c=>hearCourtBeat(c,c.trail.findLast(t=>t.notice),'宫中公报');
+    const step=()=>{state.turn++;state.time=advanceTime(state.time);state.energy=100};
+    const restore=()=>{state=normalizeState(JSON.parse(JSON.stringify(state)))};
+    const pressure=(npc,id='合谱',level=1,goal='favor')=>{
+      const row={id,t:'合谱',createdTurn:state.turn,spyLeverage:{npc,level,fact:npc+'把两人合谱说成自己一人改腔。'},
+        evidence:[{title:'乐署旧谱',text:'朱笔写着仍依旧腔'}]};
+      state.spyLeverages.push(row);
+      return resolveLeverageLayout(state,row,{id:goal});
+    };
+  `);
+  return {run,val:code=>JSON.parse(run('JSON.stringify('+code+')'))};
+}
+
+test('使者送茶，转述和提到御前不让本人入场、领援助或改私交，亲自进殿方可交接',()=>{
+  const {run,val}=fixture();
+  run(`sceneWhoHint=A;
+    const p={narrative:'沈常在派了贴身宫女送茶，问的是宴上的席位。',scene:{who:A,speakers:[A],parts:[
+      {type:'say',who:A,text:'奴婢奉命来问，这盏茶摆在哪个席位？'},
+      {type:'quote',who:A,text:'御前问起时，切莫说错了席次。'}]}};
+    guardScenePresence(p);
+    const envoy=sceneEnvoy(p),speaker=sceneSpeaker(p,p.scene);
+    sceneCtx={who:speaker,envoy,visitId:A,cast:[],lines:[]};Game.noteCast([A],p.narrative);
+    const cast=castSetOf(p),speech={scene:{who:A,parts:[{type:'say',who:A,text:'奴婢回去照实禀报。'}]}};
+    const falseReply={scene:{who:A,parts:[{type:'say',who:A,text:'本宫自然是坐头一席。'}]}};
+    const direct={narrative:'沈常在这才掀帘进来。',scene:{who:A,parts:[{type:'say',who:A,text:'这盏茶是我的。'}]}};
+    const fresh={id:'fresh',who:W,method:'seat',stage:'布子',severity:1,clues:[]};
+    state.schemes.push(fresh);openResponse(fresh);`);
+  assert.equal(run('envoy.from'),run('A'));
+  assert.match(run('speaker'),/宫女/);
+  assert.equal(run('p.scene.parts[1].who'),run('A'));
+  assert.equal(run('p.scene.parts[0].who'),run('speaker'));
+  assert.deepEqual(val('sceneCtx.cast'),[run('speaker')]);
+  assert.equal(run('relInCast(A,cast)'),false);
+  assert.equal(run('Game.responseVisitor()'),'');
+  assert.equal(run("applySceneHandoff([{type:'say',text:'御前问话。'}],'她把御笔放下。',speaker)"),'');
+  assert.equal(run('guardScenePresence(speech,sceneCtx)'),'');
+  assert.equal(run('speech.scene.who'),run('speaker'));
+  assert.match(run('guardScenePresence(falseReply,sceneCtx)'),/本人不在场/);
+  assert.match(run("guardScenePresence({narrative:'沈常在抬眼看着你。'},sceneCtx)"),/本人不在场/);
+  assert.equal(run('guardScenePresence(direct,sceneCtx)'),'');
+  assert.match(run("guardScenePresence({...direct,narrative:'她正等沈常在进来。'},sceneCtx)"),/本人不在场/);
+  assert.equal(run("sceneEnvoy({scene:{who:B,parts:[{type:'say',who:B,text:'听说昨日沈常在派宫女送茶。'}]}})"),null);
+  assert.equal(run("sceneEnvoy({narrative:'沈常在身边的宫女捧茶而来。',scene:{who:'宫女',line:'奴婢奉命带话。'}}).from"),run('A'));
+});
+
+test('只更正新场景的现称，历史原文、引语和人物索引都保留',()=>{
+  const {run}=fixture();
+  run(`state.npcs[A].rank='嫔';state.npcs[A].lifeArc.rankChanged=true;
+    const p={narrative:'沈常在走来。',scene:{who:A,parts:[
+      {type:'say',who:B,text:'方才沈常在也问过。'},
+      {type:'quote',who:A,text:'我当年还叫沈常在。'}]}};
+    const label=npcLifeName(A);guardScenePresence(p)`);
+  assert.notEqual(run('label'),run('A'));
+  assert.equal(run('p.narrative'),run("label+'走来。'"));
+  assert.equal(run('p.scene.parts[0].text'),run("'方才'+label+'也问过。'"));
+  assert.match(run('p.scene.parts[1].text'),/沈常在/);
+  assert.equal(run('canonicalSceneWho(label)'),run('A'));
+  assert.equal(run("state.npcs[A].rank='更衣';sceneNameNow('见了沈常在。')"),run("'见了'+npcLifeName(A)+'。'"));
+});
+
+test('拜访带 courtVisit，已结公报、旧引线与历史摘要不因人名重复喂给模型，追问只给公开结论',()=>{
+  const {run}=fixture();
+  run(`const c=launch(action(A,'争取','七夕席签','谁能在七夕领席'));read(c);
+    courtBeat(c,'占先','案内另记旧札。',null,'七夕席签一案已经办结，柳贵人不再撤席。',[A,B]);read(c);
+    const topic='七夕撤席之争';
+    state.plots.push({id:'done',title:topic,who:B,note:'只存旧事',stage:'已兑现'});
+    state.npcs[B].memories.push({turn:24,text:topic+'明日查问。'},{turn:23,text:'七夕撤席的事还没说定。'});
+    state.recentConfirmedFacts=[B+'取走七夕席签。',B+'递来一枚新绣样。'];
+    state.chronicle.push({courtTopic:'seats',courtStatus:'closed',text:'「七夕撤席之争」已办结。'});
+    history=[{turn:24,focus:topic,log:topic,narrative:'七夕席签已经说过。'}];
+    sceneCtx={who:B,courtVisit:true,brief:{kind:'social'},lines:[],cast:[B]};
+    const before=JSON.stringify([state,history]);
+    const opening=JSON.stringify(buildMessages('拜访'+B,{kind:'appointment',storyAction:'visit'}));
+    const tea=buildSceneSystem(B,false,'绣样好看吗？'),ask=buildSceneSystem(B,false,'七夕席签后来怎么了？');`);
+  assert.doesNotMatch(run('opening'),/七夕席签|七夕撤席之争|只存旧事/);
+  assert.doesNotMatch(run('tea'),/七夕席签|七夕撤席之争|只存旧事/);
+  assert.match(run('tea'),/新绣样/);
+  assert.doesNotMatch(run('opening+tea'),/撤席的事还没说定/);
+  const short=run("buildSceneSystem(B,false,'七夕撤席后来如何了？')");
+  assert.match(short,/七夕撤席之争」已办结/);
+  assert.doesNotMatch(short,/明日查问|撤席的事还没说定/);
+  assert.match(run('ask'),/柳贵人不再撤席/);
+  assert.doesNotMatch(run('ask'),/案内另记|先陈情的机会/);
+  assert.ok(run('before===JSON.stringify([state,history])'));
+});
+
+test('静态争宠要有实力相近的对手，一项利害不会被整宫接力消耗，真实召见、掌宴和换位可以开新题',()=>{
+  const {run}=fixture();
+  run(`state.npcs[B].favor=85;state.npcs[W].favor=90;
+    const detail={};responsePlan(state,detail);
+    const host=responseCandidate(state,A),move=chooseResponseMethod(state,host);
+    const sc=spawnScheme(state,A,move);openResponse(sc,host);resolveResponse(sc);
+    const first=sc.response.source;restore();
+    for(let i=0;i<15;i++)step();`);
+  assert.equal(run('first.type'),'争宠');
+  assert.equal(run('host.intent.purpose'),'favor');
+  assert.ok(run("detail.candidates.some(c=>c.reason==='无切身利害')"));
+  assert.ok(run('detail.risk>0&&detail.risk<=LAYOUT_RULES.opening.max'));
+  assert.equal(run('responseCandidate(state,A)'),null);
+  assert.equal(run("state.npcs[B].favor=26;sharedLayoutInterest(state,B)"),null);
+  assert.equal(run("state.bedchamber={log:[{kind:'me',turn:state.turn-1}]};sharedLayoutInterest(state,A).type"),'争召');
+  assert.equal(run("state.rankProg={rankChangedTurn:state.turn-2};sharedLayoutInterest(state,A).type"),'位次');
+  assert.equal(run("state.feastOffice={last:{host:FEAST_ME,second:A,serial:xunSerial(state.time)-1}};sharedLayoutInterest(state,A).kind"),'seat');
+  assert.equal(run("state.turn=4;sharedLayoutInterest(state,A)"),null);
+});
+
+test('低位借势要有靠山，旧档往来、冷却和回音只认一次，未核实前不能点出两人',()=>{
+  const {run}=fixture();
+  run(`state.protagonist.rank='妃';state.protagonist.attributes.忌惮=76;
+    state.npcs[A].fear=12;state.npcs[A].profile.traits=['多疑','好胜'];
+    state.npcs[W].fear=89;state.npcs[W].rank=normalizeNpcRank('贵妃');
+    state.relationships[A].value=-25;
+    const none=layoutPatron(state,A);
+    state.factions=[{name:'西庭',leader:W,members:[A],power:65}];
+    state.npcs[A].faction=state.npcs[W].faction='西庭';
+    const who=layoutPatron(state,A);
+    let i=0;
+    while(layoutPercent(layoutSeed(state,'布局-合谱'+i,state.turn),'态度')>=50)i++;
+    const r=pressure(A,'合谱'+i);
+    step();layoutReactionsAtDawn(state);layoutReactionsAtDawn(state);
+    restore();
+    const host=responseCandidate(state,W),method=chooseResponseMethod(state,host);
+    const sc=spawnScheme(state,W,method);openResponse(sc,host);
+    const warning=UI.responseHtml(),post=state.npcLife.news.filter(x=>x.kind.startsWith('暗流/回音/'));
+    const hidden=JSON.parse(JSON.stringify(state));
+    UI.markHtml=html=>html;
+    $('#palaceNewsClose').focus=()=>{};
+    UI.showPalaceNews(npcLifeReadyNews());
+    const shown=$('#palaceNewsBody').innerHTML;
+    sc.response.identified=true;
+    const doc=layoutDrafts.get(resolveResponse(sc)).facts;
+    const used=state.layoutResults[0].usedAgainstPlayer;`);
+  assert.equal(run('none'),undefined);
+  assert.equal(run('who'),run('W'));
+  assert.equal(run("r.reaction"),'借势');
+  assert.equal(run("post.length"),1);
+  assert.doesNotMatch(run('post[0].text'),/陈妃|借势/);
+  assert.match(run('shown'),/你的言行有了回音/);
+  assert.equal(run('shown.split(post[0].text).length'),2);
+  assert.equal(run("shown.includes('陈妃')||!privateCourtNews(post[0].kind)"),false);
+  assert.ok(run("shown.includes('本旬结束前')"));
+  assert.equal(run("host.source.origin"),run('A'));
+  assert.doesNotMatch(run('warning'),/沈常在|陈妃|借势|合谱/);
+  assert.match(run("doc.关联"),/沈常在/);
+  assert.equal(run("doc.递话者.称呼"),run('A'));
+  assert.equal(run('doc.对手.称呼'),run('W'));
+  assert.equal(run('doc.前案.把柄'),run('r.leverage'));
+  assert.equal(run('used'),true);
+  assert.ok(run('step();!responseSource(state,W)'));
+  assert.ok(run("schemeActorLastScene(state,A)===state.turn-1"));
+  assert.doesNotMatch(run("state=hidden;JSON.stringify(layoutDrafts.get(resolveResponse(pendingResponse())))"),/沈常在|陈妃|借势|合谱/);
+});
+
+test('六宫公报有人情牵连才给声援。未读、精力不足、旧页面、重复点击及读档都不多记',()=>{
+  const {run,val}=fixture();
+  run(`const c=launch(action(A,'争取'));const title=c.id;
+    const side=(who=B,version=1)=>takeCourtSide(title,who,state.turn,version);
+    const empty=UI.courtStakeCard();
+    read(c);const noTie=UI.courtStakeCard();
+    state.relationships[B].value=20;
+    const card=UI.courtStakeCard(),edge=c.edge[1],before=c.trail.length;
+    state.energy=7;const short=side();state.energy=100;
+    const outsider=side(W),stale=side(A,0);
+    const report=side(B),again=side(A,c.trail.length);
+    const cNow=()=>courtCurrents().at(-1);
+    const display=UI.courtStakeCard();
+    const onNext={who:W,response:{kind:'duty',aid:[]}};
+    const aid=responseAidOffer(state,onNext,B).points;
+    const involved=()=>[A,B,W].map(id=>state.relationships[id]);
+    const paid=JSON.stringify([state.energy,involved(),c.edge,c.trail.length]);
+    restore();
+    const reload=side(B,cNow().trail.length);
+    const now=JSON.stringify([state.energy,involved(),cNow().edge,cNow().trail.length]);`);
+  assert.equal(run('empty+noTie'),'');
+  assert.match(run('card'),/替沈常在说话[\s\S]*替柳贵人说话/);
+  assert.doesNotMatch(run('card'),/主使|原始|真凶|局势|抢在柳贵人之前/);
+  assert.deepEqual(val('[short,outsider,stale,again,reload]'),[null,null,null,null,null]);
+  assert.equal(run('cNow().edge[1]-edge'),2);
+  assert.equal(run('cNow().moves.sponsor'),run('B'));
+  assert.deepEqual(val('[state.energy,layoutRelation(state,A).value,layoutRelation(state,B).value,cNow().trail.length-before]'),[92,3,22,1]);
+  assert.equal(run('aid'),5);
+  assert.match(run("display"),/柳贵人 声势 \+2/);
+  assert.ok(run("cNow().traces.length===0&&cNow().due===state.turn+1"));
+  assert.equal(run('paid'),run('now'));
+  assert.equal(run("step();courtResponseSource(state,A).type"),'插手');
+  assert.equal(run("courtResponseSource(state,A).ally"),run('B'));
+  assert.equal(run('courtResponseSource(state,B)'),null);
+  assert.ok(run("state.npcs[A].memories.some(m=>m.text===report.fact)"));
+});
+
+test('六宫暗流同样的角色也有不同招法、破绽和核验方式，不借已结旧案伪造重审',()=>{
+  const {run,val}=fixture();
+  run(`const tags=[],signs=[],checks=[];
+    for(let i=0;i<5;i++){
+      const p=action(A,'设局','第'+i+'次当值名册','谁来举荐当值的宫人');
+      const c=launch(p);
+      tags.push(c.traces[0].tactic);signs.push(c.traces[0].sign);checks.push(c.traces[0].check);
+      c.closed=state.turn;step();
+    }
+    const old=courtCurrents().at(-1);
+    const pair={a:B,b:A,origin:old.id,w:W};
+    const changed=old.trail[0].act.replaceAll(B,A).replaceAll(old.item,'祝仪礼单');
+    Math.random=()=>{throw Error('读取题目不能重掷')};
+    const again=courtInterest(pair);`);
+  assert.equal(new Set(val('tags')).size,5);
+  assert.equal(new Set(val('signs')).size,5);
+  assert.ok(val('checks').every(Boolean));
+  assert.doesNotMatch(run('JSON.stringify(courtCurrents())'),/此事由我一人作主/);
+  assert.equal(run("courtRepeatsMove(null,pair,'设局',changed,'祝仪礼单')"),true);
+  assert.doesNotMatch(run('again.item+again.stake'),/重审|翻案/);
+  assert.equal(run("state.npcs[A].lifeArc.office='苑囿照料';courtInterest(pair).item"),'进花铜牌');
+  assert.equal(run("state.npcs[A].lifeArc.office='女学讲授';courtInterest(pair).item"),'试讲名册');
+});
+
+test('一次献曲之争查实只失去这次机会。缺凭据不罚，短期再犯才撤牌',()=>{
+  const {run,val}=fixture();
+  run(`state.npcs[A].lifeArc.office='宴仪协理';
+    function rule(missing){
+      const c=launch(action(A)),t=c.traces[0];t.checked=true;
+      if(missing)c.moves.destroy=true;else c.moves.testify=true;
+      courtVerdict(c,t);read(c);step();return c;
+    }
+    const notGuilty=rule(true),minor=rule(false);
+    const before=[state.npcs[A].fear,state.npcs[B].favor,state.npcs[A].lifeArc.office];
+    const second=rule(false);`);
+  assert.equal(run("notGuilty.trail.at(-1).title"),'悬案');
+  assert.equal(run('minor.leader'),run('B'));
+  assert.deepEqual(val('before'),[32,53,'宴仪协理']);
+  assert.match(run("minor.trail.at(-1).notice"),/名签被摘下/);
+  assert.doesNotMatch(run("minor.trail.at(-1).notice"),/撤牌|冷宫/);
+  assert.equal(run("second.trail.at(-1).title"),'失势');
+  assert.match(run("second.trail.at(-1).notice"),/撤牌三旬/);
+});
+
+test('直接引语留给主人，送话的宫女不会自称本宫。主人的现称不另记一人',()=>{
+  const {run}=fixture();
+  run(`state.npcs[A].rank=rankWithGrade('嫔');state.npcs[A].lifeArc.rankChanged=true;
+    const p={narrative:'沈常在遣宫女来送茶。',scene:{who:A,line:'本宫的席次为何空着？'}};
+    guardScenePresence(p);guardScenePresence(p);
+    const e=sceneEnvoy(p);`);
+  assert.equal(run('e.from'),run('A'));
+  assert.match(run('p.scene.who'),/宫女/);
+  assert.equal(run('p.scene.parts[0].type'),'quote');
+  assert.equal(run('p.scene.parts[0].who'),run('A'));
+  assert.equal(run('p.scene.line'),undefined);
+  assert.equal(run('relInCast(A,castSetOf(p))'),false);
+});
+
+test('主动案容许反问、按段或整场落笔、以动作收场，实罚、调换对象或反转结果不能藏在中段',()=>{
+  const {run}=fixture();
+  run(`layoutRoll=()=>({won:true,roll:31});
+    const r=pressure(A),mark=layoutDrafts.get(r);
+    const scene=['御前点到新腔，你只问沈常在，两人合谱，怎么说成了自己一人改腔？',
+      '她没接那句，只道：「若凭一支朱笔就能问罪，这满殿怕是没几个清白的。」',
+      '乐署旧谱摊开。你将「仍依旧腔」念了两遍，第二遍念得格外慢。沈常在抬手去掩，偏把那一行衬得愈发醒目。'];
+    const ending='帝照旧叫人取来曲谱，唤她时却舍了小字，生生分分叫了声沈常在。';
+    const opening={status:r.status,target:r.name,purpose:r.purpose};
+    const parse=p=>parseLayoutStory(JSON.stringify({...opening,...p}),mark,state);`);
+  assert.match(run('parse({scene,ending})'),/若凭一支朱笔/);
+  assert.match(run('parse({narrative:[...scene,ending].join("")})'),/旧腔/);
+  assert.match(run('parse({story:scene.join(""),ending})'),/小字/);
+  for(const fix of [
+    '{scene,ending:"御前待她如常，圣眷未减。"}',
+    '{scene,ending:"反倒是你失宠了。"}',
+    '{scene:[...scene,"内务府当即追缴了沈常在的份银。"],ending}',
+    '{scene:[...scene,"沈常在被罚禁足，所求准了。"],ending}',
+    '{scene,ending,changes:{favor:-10}}','{scene,ending,target:B}','{scene,ending,status:"failure"}'
+  ])assert.throws(()=>run('parse('+fix+')'),undefined,fix);
+  assert.equal(run("state.npcs[A].favor"),26);
+  assert.equal(run("state.layoutResults.length"),1);
+});
+
+test('反制成功与失败都只认案内当事人。两名援手要分别说清所为，交代次序可以换',()=>{
+  const {run}=fixture();
+  run(`function draft(won){
+     const sc={id:'脚银'+state.turn,stage:'布子',who:A,method:'allotment',severity:2,clues:[]};
+     state.schemes.push(sc);openResponse(sc);
+     state.relationships[B].value=49;state.relationships[W].value=69;
+     collectLayoutEvidence(state,sc,0);askResponseAid(state,sc,B);askResponseAid(state,sc,W);
+     layoutRoll=()=>({won,roll:won?15:87});
+     const mark=layoutDrafts.get(resolveResponse(sc));step();
+     return mark;
+    }
+    const win=draft(false),loss=draft(true);
+    const scene='内务府传来问帖，说这一回你私扣份例。你却请人先念交割簿的末行。「总数没有出入，分到各处可就难说了。」话还没说完，陈妃先开了口，愿替你担保。将你的申辩递上去的正是柳贵人。';
+    const clear='你请人说出短了哪一份，那边却再问不出一字。问帖收回，份银照旧。';
+    const fine='可那一个总数说不清分发的经过。内务府追缴了你的份银。';
+    const parse=(m,body,ending)=>parseLayoutStory(JSON.stringify({status:m.status,target:m.target,purpose:m.purpose,scene:body,ending}),m,state);`);
+  assert.equal(run("win.facts.对手"),'未明');
+  assert.equal(run("win.facts.援助.length"),2);
+  assert.match(run('parse(win,scene,clear)'),/问帖收回/);
+  assert.match(run('parse(loss,scene,fine)'),/追缴/);
+  for(const args of ['win,scene,fine','loss,scene,clear',
+    'win,scene.replace("陈妃","旁人"),clear','win,scene.replace("申辩","请帖"),clear',
+    'win,scene+"递状的正是沈常在。",clear','win,scene+"又有一人忽然赶来作证。",clear',
+    'win,scene+"御前已认定指控坐实。",clear'
+  ])assert.throws(()=>run('parse('+args+')'),undefined,args);
+});
+
+test('单有高宠位差至多二级。有旧怨、内应或实据才下重手，保留旧案等级与三级冷却',()=>{
+  const {run}=fixture();
+  run(`const sc={who:W,severity:3};
+    const stake={type:'争召',stake:true},host={who:W},strong={...host,escalate:true};
+    const grade=(src,entry)=>responseLevel(state,sc,src,entry);`);
+  assert.equal(run("grade(stake,host)"),2);
+  assert.equal(run("grade(stake,strong)"),3);
+  assert.equal(run("grade({type:'把柄',level:3},host)"),3);
+  assert.equal(run("grade(undefined,null)"),3);
+  assert.equal(run("sc.insider='当值宫人';grade(stake,host)"),3);
+  assert.equal(run("state.schemeMeta.lastHighTurn=state.turn-7;grade(stake,host)"),2);
+  assert.equal(run("step();grade(stake,host)"),3);
+  assert.equal(run("state.turn=4;grade(stake,strong)"),1);
+});
+
+test('递状人未明也能认出自己替盟友说过话；对手和私人动机仍留在案底',()=>{
+  const {run}=fixture();
+  run(`state.relationships[B].value=55;
+    const c=launch(action(A,'争取'));read(c);takeCourtSide(c.id,B,state.turn,c.trail.length);step();
+    const source=courtResponseSource(state,A);
+    const sc={who:A,response:{source,ally:B}};
+    const seen=responseHistory(sc);
+    sc.response.identified=true;const known=responseHistory(sc);`);
+  assert.match(run('seen'),/第26旬曾当众替柳贵人说过话/);
+  assert.doesNotMatch(run('seen'),/沈常在|报复|还击|递状/);
+  assert.match(run('known'),/沈常在/);
+});

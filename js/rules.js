@@ -923,8 +923,8 @@ function tickSealContest(c){
           '铺里只认替'+a+'裱过纸。请印书的底稿没了，'+v+'的干政罪也无从坐实。御前封存协理印，两宫都落了空。',[actor,victim]);
         return;
       }
-      const repeat=(state.npcs[actor].lifeArc?.censures||[]).some(x=>state.turn-x.turn<=12);
-      const cold=repeat&&courtTie(actor,victim)<=-30;
+      const prior=courtPriorCensures(actor),repeat=prior.length>0;
+      const cold=prior.some(x=>!x.minor)&&courtTie(actor,victim)<=-30;
       const loss=courtPunish(c,actor,cold);
       courtBeat(c,'失势',a+'换页构陷，经底稿和亲笔收据互证。'+(repeat?'此前已有处分。':'')+loss+'。',null,
         '裱铺掌柜认出了'+a+'的手书。纸只写了半句，「留押，换首三页」。'+v+'洗清干政之罪。'+a+'因构陷'+(cold?'再犯，打入冷宫。':'被撤牌三旬，所领宫务一并交还。'),[actor,victim]);
@@ -1360,7 +1360,8 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     已发生:c.trail.slice(-3).map(r=>r.by?[npcLifeName(r.by),r.title,r.act,r.impact]:r.fact.slice(-80)),
     留痕:c.traces.slice(-2).map(t=>[npcLifeName(t.by),t.move,t.lost||c.moves.destroy?'已毁':t.checked?'已核':'未核',t.sign]),
     上次打算未必能成:c.trail.findLast(r=>r.intent)?.intent,余下步数:d.review?1:c.limit-d.turn-Number(!!afterMove)
-  }:{旧怨来由:history.length?history:undefined,避开旧题和开手:courtCurrents().slice(-4).map(x=>[x.title,x.trail[0].title])};
+  }:{旧怨来由:history.length?history:undefined,避开旧题和开手:courtCurrents().slice(-4).map(x=>[x.title,x.trail[0].title,
+      x.traces?.at(-1)?.act?.slice(0,24),x.trail.at(-1).title].filter(Boolean))};
   // 小模型容易只读第一项。同一轮用已存的偏好排顺序，不再掷点，也不中途改动合法选项。
   const ordered=d.pairs.map(p=>p.moves.slice().sort((a,b)=>(p.preference?.[b]||0)-(p.preference?.[a]||0)));
   const rows=d.pairs.map((p,i)=>{
@@ -1384,7 +1385,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
   if(journal)return '\n【六宫谋划】另拟一招，尚未发生，不写进任何人的经过。'+
     (c||history.length||context.避开旧题和开手?.length?'\n已定前情 '+JSON.stringify(context):'')+'\n'+rows.join('\n')+
     '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。courtPlan各栏只能写这一行的妃嫔，不许从别行借人。move只填同行一个二字招名。'+
-    (c?'续上文，沿用原物。':'stake填一句带“谁”或“能否”的问句，具体到亲人、前程或差事。item填关键实物名，2至10字。')+
+    (c?'续上文，沿用原物。':'从本人的差事、亲历或所求找新利害和手段，同样的过程不能换名再演。stake填带“谁”或“能否”的问句。item填关键实物名，2至10字。')+
     'why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
     '。seen写物件变化，sign是原物上能复验的痕迹，next写失手怎么办。各限20字。'+
     'news只报公开分歧。两句白话，写全双方称谓和物件名，第一人想凭它办什么，第二人有何顾虑。此时尚未出手。'+(bond?COURT_NEWS_BOND:'');
@@ -1393,7 +1394,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     '\n'+(solo?'只填一个JSON对象 {"narrative":"","statePatch":{"courtPlan":'+shape+'}}':
       '仅向原回包的 statePatch 增加 courtPlan 对象 '+shape+'。绝不能透露给主控或写入旁白、对白、人物近况和其余字段。')+
     '\n'+(c?'只续原事和物件。':
-      'stake用一句带“谁”或“能否”的问句，写明哪件差事、谁的家人或前程受影响，限22字。item填相关实物短名，2至10字。')+
+      '凭本人差事、亲历或旧怨另选手段，不能只换称谓和物件。stake用一句带“谁”或“能否”的问句，写明哪件差事、谁的家人或前程受影响，限22字。item填相关实物短名，2至10字。')+
     'pair填行号。'+COURT_NEWS_RULES+
     '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
     '。seen只写旁人能看见的物件变化。sign是可复验的细节，next是失手后怎么办。各一句短话。'+
@@ -1575,6 +1576,7 @@ function checkCourtPlan(raw,d,c){
     /只(?:是|在|去)?(?:观察|打听|问|看|听|试探)|^(?:打听|揣摩|询问是否|试探是否|等她|等他|旁观|观察|静听|守候|探听)|等待|伺机|未曾|并未|尚无|仍在等|没有(?:真的|把|将|递|呈|送|交|出手|动手|落笔|落款|发出|付诸)|只说要|嘴上说|又(?:缩回手|缩手|收了回去|收了起来|收回成命)|终究没|始终没|临时作罢|等到|或可|拟将|不敢|不便|暂不|按下|且慢|慢慢来|暂且|观其|再等等|静待|择机|先不|假如|若是|有意|正考虑|盘算着|再决定|看情况|再说|留心|暂无|一动不动/.test(act))
     return noMove('没有实作');
   if(!COURT_METHODS[move].test(act))return noMove('手段与所为不合');
+  if(courtRepeatsMove(c,pair,move,act,item))return noMove('别宫近期用过这套手段');
   // 递给经手人查验也常写成“塞给”。单是交接，不能让对手背上被栽赃的后果。
   if(npcJournalEnabled()&&move==='设局'&&/塞给/.test(act)&&
      !COURT_METHODS.设局.test(act.replaceAll('塞给','')))
@@ -1711,15 +1713,22 @@ function checkCourtPlan(raw,d,c){
 // 回包未落地时，仍用同一套行动与结算规则。所争的机会取自本档，不另抽故事卡。
 function courtInterest(p){
   const a=state.npcs[p.a],b=state.npcs[p.b],older=courtCurrents().slice(-5);
-  const last=p.origin&&courtCurrents().find(c=>c.id===p.origin);
   const options=[];
   const add=(stake,item,priority=1)=>options.push({stake,item,priority});
   const ambition=a.lifeArc?.goal||a.hidden?.当前目标||state.npcGoalCards?.[p.a]||'';
-  if(last&&last.closed!=null&&!last.moves.destroy&&last.trail.at(-1).title!=='议和'&&!last.origin)
-    add('是否重审《'+last.title+'》的旧事',npcLifeName(p.a)+'的翻案书',3);
+  // 重审只走 courtReviewable 的旧卷。输过一场可以结怨，但不另造一份翻案书。
   for(const id of [p.b,p.a]){
     const office=state.npcs[id].lifeArc?.office;
-    if(office)add(office+'由谁主持',office+'荐书',2);
+    const job={
+      宫人教习:['谁能举荐新学成的宫人去御前当值','试值名册'],
+      宴仪协理:['谁能在下一场宫宴领席献曲','排曲次册'],
+      苑囿照料:['谁能把亲自养的头一盆花送去御前','进花铜牌'],
+      宫册校勘:['谁来复核各宫轮值的次序','当值更簿'],
+      祝仪筹备:['谁能在祝仪上领头献礼','献礼次序图'],
+      女学讲授:['谁能替女学举荐下一位师傅','试讲名册']
+    }[office];
+    if(job)add(...job,2);
+    else if(office)add(office+'由谁主持',office+'荐书',2);
     for(const heir of courtChildren(id)){
       const age=heirAgeOf(heir);
       if(age<heirTeacherAge(HEIR_TEACHERS.scholar)||age>=18)continue;
@@ -1728,18 +1737,38 @@ function courtInterest(p){
     }
   }
   const faction=a.faction||b.faction,house=npcLifeName(p.b);
+  // 从当事人的实际处境另找争点。这里不更换已定的掌宴人、班表或寝召。
+  if(a.lifeArc?.office&&b.lifeArc?.office&&a.lifeArc.office!==b.lifeArc.office)
+    add('两处差事撞期，谁能先借到当值的人手','借班对牌');
+  const inReach=[a,b].some(n=>n.known&&n.profile?.traits?.length);
+  if(inReach&&state.time?.month){
+    const soon=festivalSoon(state.time);
+    if(soon&&xunSerial(soon.time)-xunSerial(state.time)>=3&&xunSerial(soon.time)-xunSerial(state.time)<=6)
+      add(soon.fest.name+'前由谁先挑进献的花样','花样绢本');
+    const diff=rankScoreOf(a.rank)-rankScoreOf(b.rank);
+    if(Math.abs(diff)<=3&&a.favor>0&&b.favor>0)
+      add('两宫请安同到，往后由谁先到帘前回话','请安次序单');
+    if(Math.abs(diff)>=6&&courtTie(p.a,p.b)<0)
+      add('低位请托须经谁的手转呈御前','转呈腰牌');
+  }
   if(faction){
     const desire=(state.factions||[]).find(f=>!f.defunct&&f.name===faction)?.goal||'';
     if(/外|家|族|亲/.test(desire+ambition))add(faction+'母家入宫的资格',faction+'命妇名册',/母家|家人|族人|父兄/.test(ambition)?2:1);
     if(/子|储|养|嗣|学/.test(desire+ambition))add('谁能替'+faction+'举荐女学师傅',faction+'保举状');
     add('谁能代表'+faction+'在御前议事',faction+'联名帖',p.seeking?2:1);
   }
+  if(recentCourtPromotion(b.lifeArc))add('谁来主持'+house+'晋位后的贺礼','贺仪礼单',2);
+  if(Number(b.favor)>=40&&b.favor-(Number(a.favor)||0)>=15&&
+      [a,b].some(n=>Object.entries(n.skills||{}).some(([skill,v])=>/琴|曲|歌|乐|箫|笛/.test(skill)&&Number(v)>=20)))
+    add('谁能在御前试新曲','点曲牙牌',1);
   if(/银|钱|财|家/.test(ambition))add('谁来核查'+house+'宫中的开支',house+'宫中总账');
   add('谁来替'+house+'掌管宫务',house+'的荐书',0);
   add('谁可以在御前代两宫陈情',npcLifeName(p.a)+'的请见帖',p.seeking?2:0);
   // 名字换了也可能还在反复争同一件事。备选项仍须出自这两宫，先让近期没反复争过的机会排在前面。
   const fresh=options.filter(t=>!older.some(x=>x.item===t.item||x.stake===t.stake));
-  const candidates=fresh.length?fresh:options.filter(t=>!older.slice(-2).some(x=>x.item===t.item));
+  const sameUse=t=>older.slice(-2).some(x=>x.item&&x.item.endsWith(t.item.slice(-3)));
+  const distinct=fresh.filter(t=>!sameUse(t));
+  const candidates=distinct.length?distinct:fresh.length?fresh:options.filter(t=>!older.slice(-2).some(x=>x.item===t.item));
   const similar=t=>older.filter(x=>x.item?.endsWith(t.item.slice(-3))).length;
   const prior=courtCurrents().slice(-18);
   const use=t=>Math.max(0,similar(t)-1)*3+prior.filter(x=>x.item===t.item).length;
@@ -1761,6 +1790,90 @@ function courtNeedsDrawing(c){
   return /[株盆柄枚盏只串缕锭瓷钗镯锁壶杯扇盅铃坠箫瓶绣袍枕帕绸绢绫鞋衫牌盘簪玉佩帘笛梳镜环匣棋箧琴钥花兰梅菊茶香冠膏丸剂]|药粉|药散|扳指|印信|虎符|金印|残棋|发带|耳坠|手串|腰带|御赐.*剑/.test(item);
 }
 function courtProofCopy(c){return courtNeedsDrawing(c)?'验样图':'副本'}
+// 用排期已存的偏好选招。物件决定能动什么手脚，经手人才有可能发现那一处破绽。
+// 这里的依据、破绽、核对方式是同一件事。公报只写当时看得见的影响。
+function courtLocalTrick(pair,item,stake,target){
+  const physical=courtNeedsDrawing({item});
+  const traits=npcTraits(state.npcs[pair.a]).join('');
+  const family=/举荐|荐师|教习|名册|名簿|宫人|保举|联名|师傅|学籍/.test(stake+item);
+  const rush=/宴|献|进见|请见|当值|召|时辰|问安|门禁|祝|礼|陈情|轮值/.test(stake+item);
+  const bold=/果决|强势|好胜|骄矜/.test(traits);
+  const methods=[];
+  const add=(key,fit,act,sign,dispute,check)=>methods.push({key,fit,act,sign,dispute,check});
+  if(!physical&&family)add('跨名',4,
+    '把'+item+'里'+target+'举荐的名字移到备选一栏，拿正选的空缺替自己说项',
+    '备选栏的纸比正页厚一层，夹缝里露出半个正字',
+    target+'报的人没排进正选。她指着空出来的一格，问为何宁肯空着也要另选。',
+    '将正选、备选两栏的留底叠在一处，逐行挑出挪了位置的人名');
+  if(rush)add('改期',4,
+    '调换'+item+'外标明时辰的签，叫'+target+'按旧时辰来，好落她一个误期',
+    '封签写在午后，收件戳却落在同日巳时',
+    '点到'+target+'时人还没来。等她赶到，应她出面的那一场已经散了。',
+    '按当日更次排好递送记录，把签上的时辰和收件戳逐一核过');
+  if(physical)add('易匣',3,
+    '把'+item+'装进小了一寸的旧匣，扣上'+target+'的宫签，叫人以为她保管不周',
+    '匣沿有一道新压痕，原样图上却没有',
+    item+'呈上去时匣盖合不拢。众人循着宫签问到'+target+'跟前，她却说送出时好好的。',
+    '照收存时画的样图量过匣口，又把原物放回去试了一回');
+  if(!physical)add('抽页',bold?3:2,
+    '把'+target+'附在'+item+'后的说明折进封套夹底，只递了对她不利的上半截',
+    '封套夹底多出一道折边，缺的半页正卡在缝里',
+    target+'请人把下半截也念出来。经手处翻到封底，竟再没有一页了。',
+    '拆开封套，重新按页码把交来时的留底与原件排在一起');
+  add('截递',bold?1:3,
+    '将'+item+'混在退件里原路送回，声称'+target+'自己撤了先前的请求',
+    '退件的编号压在收件戳下，先退后收，次序颠倒',
+    target+'等了许久也不见答复，打听之下才知，东西竟已循退件送回。',
+    '按收退两处的戳记找齐当日的编号，依次排定交接先后');
+  add('错封',2,
+    '换掉'+item+'外的封绳，指称'+target+'交来时封口已经松了',
+    '原封用双股绳，眼下两道穿孔里却只过了一股',
+    target+'才说从未拆封，眼前的封绳便松了。众人都等她说个明白。',
+    '对着封口的穿孔重走一遍绳路，照原状留样');
+  // 不同宫、不同物件，只要做法相同也计入近期使用。
+  const recent=courtCurrents().slice(-5).flatMap(c=>c.traces||[]).map(t=>t.tactic);
+  const order=Object.values(pair.preference||{}).reduce((x,v)=>x+(Number(v)||0),0);
+  const score=(m,i)=>m.fit*10-(recent.lastIndexOf(m.key)+1)*60+(order+i)%methods.length;
+  return methods.map((m,i)=>({...m,score:score(m,i)})).sort((a,b)=>b.score-a.score)[0];
+}
+// 低位无权罚上位长跪。能用的筹码来自经手人的差事、既有担保和物件的去向。
+function courtPressure(c,pair,move,item,target,handler){
+  const higher=id=>rankScoreOf(state.npcs[id]?.rank)>rankScoreOf(state.npcs[pair.a]?.rank);
+  if(move==='逼险'){
+    const season=marketSeason(state.time?.month);
+    if(higher(pair.b)||season==='冬'||season==='夏'){
+      const weather=season==='冬'?'寒风里':season==='夏'?'烈日下':'空廊里';
+      return {key:'误传',act:'假传复验'+item+'的地点有变，诱'+target+'独自在'+weather+'久候',
+        sign:'传话签上改了地点，留在值房的底签却从未改动',check:'将传到两宫的地点同值房底签逐字核过'};
+    }
+    return {key:'罚跪',act:'假借传问'+item+'的名义，逼'+target+'在殿外长跪对质',
+      sign:'传问的时辰比登记时早了整整两个时辰',check:'把叫人来问话的时辰同收件的时辰对了一遍'};
+  }
+  if(move!=='要挟')return null;
+  const recent=courtCurrents().slice(-4).flatMap(x=>x.traces||[]).filter(t=>t.move===move).at(-1)?.tactic;
+  if(c?.ally===pair.b)return {key:'逼退',act:'拿'+item+'上的经手记号要挟'+handler+'，若不撤回对'+target+'的支持，就说她早已偏袒一方',
+    sign:'经手记号落在两宫起争执之前，旁注却硬说是事后补签',check:'按次序排开两宫递件的底签，核实最初经手的日子'};
+  if((higher(pair.w)||courtNeedsDrawing({item}))&&recent!=='推责')return {key:'推责',
+    act:'将'+item+'的封套扣在手里，暗示'+handler+'若肯缄口，便不追究封存不全的过失',
+    sign:'封套的交接栏空着，里头的物件却已签收',check:'把封套的交接栏和原物签收的押记并排核过'};
+  if(recent!=='冒责')return {key:'冒责',act:'把'+item+'迟送的责任推给'+handler+'，逼她改口，才肯交出按时送达的底签',
+    sign:'底签的时辰在限期以内，退回的批注却写着逾时',check:'核实原来的送达时辰，又把退回的批注读给经手人听'};
+  return {key:'扣物',act:'扣下'+item+'，逼'+handler+'替自己作保，否则便告她收存不善',
+    sign:'收条上有交件的印，取回的一栏却让人刮薄了一层',check:'把收条迎着光照了照，核对取回一栏的印痕'};
+}
+function courtMethodText(act,item,cast){
+  let line=String(act||'').replaceAll(item,'某物');
+  for(const id of cast.filter(Boolean))for(const label of [npcLifeName(id),id,state.npcs[id]?.realName])
+    if(label)line=line.replaceAll(label,'某人');
+  return line.replace(/对方|对手|经手人/g,'某人');
+}
+function courtRepeatsMove(c,pair,move,act,item){
+  if(!['设局','要挟','逼险'].includes(move))return false;
+  const line=courtMethodText(act,item,[pair.a,pair.b,pair.w]);
+  if(timelineTextKey(line).length<10)return false;
+  return courtCurrents().filter(x=>x!==c).slice(-4).some(x=>x.trail?.some(r=>r.title===move&&r.act&&
+    courtPlanSame(line,courtMethodText(r.act,x.item,[x.actor,x.victim,x.witness]))));
+}
 function courtLocalPlan(d,c,reason,subject){
   // 有人手里的证据将要被毁、盟友转向、对方接受了主控的警信，都会改变各招的价值。
   let best;
@@ -1768,7 +1881,11 @@ function courtLocalPlan(d,c,reason,subject){
   const recent=courtCurrents().filter(x=>x!==c).slice(-2);
   for(const p of subject?[subject.pair]:d.pairs){
     const interest=c||subject||courtInterest(p);
-    const reused=!c&&!subject&&courtCurrents().slice(-3).some(old=>old.item===interest.item);
+    const prior=!c&&!subject?courtCurrents().slice(-3):[];
+    // 排期已给近期出场者降权。这里仅对两宫轮流拿自家物件开新题的情形再作取舍，避免把旧怨也压没。
+    const recentParty=id=>prior.some(x=>x.item?.includes(npcLifeName(id)));
+    const reused=prior.some(old=>old.item===interest.item);
+    const overused=recentParty(p.a)&&recentParty(p.b)&&!recentCourtPromotion(state.npcs[p.b]?.lifeArc);
     const n=state.npcs[p.a],bold=/骄矜|强势|好胜|执拗|果决/.test(npcTraits(n).join(''));
     const feud=courtTie(p.a,p.b),proof=c&&courtEvidence(c,p.b),own=c&&courtEvidence(c,p.a);
     const delta=c?c.edge[courtSide(c,p.a)]-c.edge[courtSide(c,p.b)]:0;
@@ -1791,9 +1908,10 @@ function courtLocalPlan(d,c,reason,subject){
       const contingent=/若|一旦|如被|倘|失手|不成|失败/.test(idea);
       const follow=!!idea&&(!contingent||!previous.success||own?.checked)&&move!=='逼险'&&!!COURT_METHODS[move]?.test(idea);
       const repeat=!c&&recent.some(x=>x.trail[0]?.title===move);
+      const used=['设局','要挟'].includes(move)&&recent.some(x=>x.traces?.some(t=>t.move===move));
       const caution=!c&&move==='设局'&&n.courtOfficeBar;
       const value=motive+courtCounselWeight(c,p.a,move)+weights[move]+(p.score||0)/2+(p.preference?.[move]??0)-
-        (repeat?24:0)-(caution?28:0)-(reused?55:0)+(c?.moves.testify&&move==='告发'?20:0)+(follow?15:0);
+        (repeat?24:used?10:0)-(caution?28:0)-(reused?55:overused?32:0)+(c?.moves.testify&&move==='告发'?20:0)+(follow?15:0);
       if(!best||value>best.value)best={pair:p,move,value,follow,interest};
     }
   }
@@ -1812,7 +1930,8 @@ function courtLocalPlan(d,c,reason,subject){
     approached?target+'先亮了底，正好抢在她之前把'+item+'的来历说清':
     c?.firstSpeaker===pair.b?target+'已经先见了皇帝，得找一个能驳回她说法的凭据':
     c?(lead?'眼下还占着上风，得把有关'+item+'的说法坐实':'再不争取，御前就只会听到'+target+'的一面之词'):'要抢在'+target+'之前左右「'+stake+'」的结果';
-  const missing=c?.moves.destroy,solid=courtNeedsDrawing(c);
+  const missing=c?.moves.destroy,solid=courtNeedsDrawing(c||{item});
+  const trick=move==='设局'?courtLocalTrick(pair,item,stake,target):courtPressure(c,pair,move,item,target,handler);
   const act={
     试探:'在呈词上先签了字，空出一栏，随'+item+'一并递给'+target+'，请她也签字',
     争取:missing?'将自己记得的经过写成呈词，恳请御前一并听取两宫的陈述':c?.firstSpeaker?'把'+item+'的来历逐条写明，请同'+target+'的呈词放在一处对读':
@@ -1820,18 +1939,16 @@ function courtLocalPlan(d,c,reason,subject){
     结盟:missing?'登门请'+handler+'在呈词上签字作保，答应来日共担问话':c?.trail.some(r=>r.title==='结盟')?'请'+handler+'另写一张保状，答应只要她肯联名，日后若被追问便一同作证':
       '带上'+item+'的收条登门，许诺若能面圣就带'+handler+'同去，请她联名',
     策反:'向'+handler+'许诺，出了事由自己担责，劝她'+(c?.spokenSupport?'别再替'+target+'说话，改为自己作保':'撤回给'+target+'的担保，改为自己签字'),
-    设局:'仿了'+target+'的笔迹，在'+item+'的收条上添了一句「此事由我一人作主」',
-    要挟:'扣下'+item+'，逼'+handler+'替自己作保，否则便告她收存不善',
-    取证:'调出'+item+'最初登记的存样，逐处比对，'+(solid?'当面绘下异样':'另留一份抄件'),
+    设局:trick?.act,要挟:trick?.act,逼险:trick?.act,
+    取证:t?.check||'调出'+item+'最初登记的存样，逐处比对，'+(solid?'当面绘下异样':'另留一份抄件'),
     告发:'带上'+item+'的存样面圣，请按收件记录传人核对',
     毁证:'派人'+(solid?'取走':'抽走')+item+'，想抹去自己经手的痕迹',
     翻案:'带着'+handler+'再赴御前，请重验封存的'+item,
     退让:courtPrivatePlea(c)?'交还'+item+'，把先行陈情的机会让给'+target:d.review?'将那份旧状收回，答应不再请人重查':'撤下自己递的呈词，把出面的机会留给'+target,
     议和:c&&courtInvitation(c)?'在空着的一栏补上自己的名字，和'+target+'共同上呈':(missing?'':('交还'+item+'，'))+'请两宫撤回各自的呈词，免得再牵连旁人',
-    逼险:'假借传问'+item+'的名义，逼'+target+'在殿外长跪对质'
   }[move];
-  const sign=move==='设局'?'收条上多了一行字，正挤在花押旁边':move==='要挟'?'同一张收条上盖了两次不同时辰的印':move==='逼险'?'传问的时辰比登记时早了整整两个时辰':'';
-  return {pair,stake,item,move,why,act,seen:'',next:'',sign,local:reason,adopted:!!subject,follow:best.follow};
+  const sign=trick?.sign||'';
+  return {pair,stake,item,move,why,act,seen:'',next:'',sign,trick,local:reason,adopted:!!subject,follow:best.follow};
 }
 function courtVoice(c,id){
   const n=state.npcs[id],i=courtSide(c,id);
@@ -1839,10 +1956,15 @@ function courtVoice(c,id){
   return Math.round(power)+(n.lifeArc?.office?5:0)+(c.ally===id?11:0)+
     (c.moves.warn===id&&!c.warnUsed?16:0)+c.edge[i]*3;
 }
+function courtAllegation(t){
+  // 递状时仍是指控，痕迹和经手供述到对验后才可公开。
+  return ({逼险:'借查问之名害人',要挟:'威逼经手人改口',设局:'动了手脚，意图陷人于过'})[t.move]||'有意阻挠查验';
+}
 function courtTrace(c,p){
   const {a:by,b:target}=p.pair;
   const handler=courtHandler(c);
   const row={by,target,move:p.move,index:c.trail.length,turn:state.turn,act:p.act,holder:handler,collateral:p.collateral,
+    tactic:p.trick?.key,check:p.trick?.check,
     sign:p.sign||(p.move==='逼险'?'传问的记录比收件时辰早了一截':p.move==='要挟'?'原先的收条还在，作保的名字已经划掉':'收件时留过底，和后来呈上的有一处不同')};
   c.traces.push(row);
   return row;
@@ -2202,10 +2324,11 @@ function courtMoveOutcome(c,p,roll){
     tip=courtCaseTip(c,old,true);
     impact=c.moves.protect&&c.protectedAt>=old.index?
       a+'取来你封存的'+copy+'，对着'+c.item+'核过一遍，收件处也在验单上盖了印。':
+      old.check?a+old.check+'，留下了可供复验的'+copy+'。':
       a+'把'+c.item+'和收件时的记档对了一遍，留下了可供复验的'+copy+'。';
   }else if(move==='告发'){
     c.claim={index:old.index,by:id,against:rival};
-    impact=a+'当面告'+b+'曾'+old.move+'。御前只收下呈词，限下旬对验'+c.item+'。';
+    impact=a+'呈词指'+b+courtAllegation(old)+'。御前只收下呈词，限下旬对验'+c.item+'。';
   }else if(move==='议和'||move==='退让'){
     if(move==='议和'){
       changeCourtTie(id,rival,18);
@@ -2234,13 +2357,13 @@ function courtMoveOutcome(c,p,roll){
         c.hazard={by:id,victim:rival,index:trace.index};
         const scene=/长跪|罚跪|跪/.test(p.act)?'跪得太久，起身时昏了过去':
           /雪|受冻|封冻|受寒|寒风/.test(p.act)?'受了寒，身上烧得滚烫':
-          /烈日|曝晒/.test(p.act)?'在日头下昏倒了':'在争执中病势骤急';
+          /烈日|曝晒/.test(p.act)?'在日头下昏倒了':/久候/.test(p.act)?'等到天黑，起身时一头栽倒':'在争执中病势骤急';
         impact=b+scene+'。再拖过这一旬，恐怕就救不回来了。';
       }else if(move==='要挟'){
         if(c.ally===rival){c.ally=null;delete c.spokenSupport}
         changeCourtTie(handler,id,-10);
         impact=w+'不肯再替'+b+'说明'+c.item+'的来历。'+b+'只好另找人替她说话。';
-      }else impact=b+'的说法和'+c.item+'对不上了。她请人再验，却被挡在了门外。';
+      }else impact=p.trick?.dispute||b+'的说法和'+c.item+'对不上了。她请人再验，却被挡在了门外。';
     }else{
       trace.checked=true;
       gain(rival,2);
@@ -2362,8 +2485,38 @@ function courtWitnessChoice(c,t){
   return loyalty.withheld?no(loyalty.withheld):yes('手里有最初的记档，也愿意出面');
 }
 function courtTestifies(c,t){return courtWitnessChoice(c,t).who||''}
+// 抢一次出面、轮值、献艺的机会，初犯只撤这一次的请求。危及人身、身籍、钱粮及重犯仍走原处分。
+function courtOpportunity(c){
+  const text=c.stake||'';
+  if(/身世|出身|保命|学籍|储|御医|军|钱粮|亏空|账目|印信|死|谋害|毒|罪|病|药|冷宫/.test(text+c.item))return '';
+  if(/挑进献的花样/.test(text))return '挑样';
+  if(/借到当值的人手/.test(text))return '借班';
+  if(/请安同到/.test(text))return '班次';
+  if(/转呈御前/.test(text))return '转呈';
+  if(/领席|献曲|选曲|试新曲|献艺|献礼|宴仪|献舞|进花|盆花/.test(text))return '呈献';
+  if(/母家入宫|命妇入宫/.test(text))return '省亲';
+  if(/面陈|陈情|进见|议事|先见/.test(text))return '进言';
+  if(/荐|教习|试讲|轮值|当值|主持|照料|校勘/.test(text))return '推举';
+  return '';
+}
+function courtOpportunityResult(c,first,other){
+  return {
+    挑样:first+'先挑定花样，等轮到'+other+'，案上只剩旁人挑过的几幅了。',
+    借班:'换班的人先往'+first+'那里报到，'+other+'只得把自己的差事往后挪。',
+    班次:'再到帘前，两边才要开口，里头先唤了'+first+'。'+other+'收住话，退后了半步。',
+    转呈:'请托的帖子从'+other+'那里收回，这一回交由'+first+'转呈。',
+    呈献:other+'的名签被摘下，'+first+'的名字留在了头一位。',
+    省亲:'宫门送回的准入名册上，只有'+first+'所荐的命妇获准进宫，'+other+'所请未准。',
+    进言:'传话的人折回门外，只请'+first+'先进去回话，'+other+'没能同去。',
+    推举:other+'递的名单被发还。轮到商议人选时，先听'+first+'的主张。'
+  }[courtOpportunity(c)]||first+'的呈词留在了御案上，'+other+'的却被发还。';
+}
 // 当场留下的原物和独立的经手证词（或事先封存的副本）缺一不可。
 // 不能用模型新造的口供给旧案补证，也不能把同一条传闻反复相加。
+// 初次争差失手只记驳回。再犯可撤牌，只有已有重处分才按屡犯考虑冷宫。
+function courtPriorCensures(who){
+  return (state.npcs[who].lifeArc?.censures||[]).filter(x=>x&&state.turn>=x.turn&&state.turn-x.turn<=12);
+}
 function courtVerdict(c,t,death=false){
   const choice=courtWitnessChoice(c,t),w=choice.who,m=c.moves;
   const testimony=t.holder?npcLifeName(t.holder)+(w?'出面作证':'未作证')+'。'+choice.why+'。':'';
@@ -2387,19 +2540,27 @@ function courtVerdict(c,t,death=false){
     courtBeat(c,'悬案',testimony+text,null,text,about,{testimony,ruling:why+'。',impact:text,verdict:'指控未坐实'});
     return;
   }
-  const repeat=state.npcs[t.by].lifeArc?.censures?.some(x=>state.turn-x.turn<=12);
-  const cold=death&&t.move==='逼险'||repeat&&courtTie(t.by,t.target)<=-24;
-  const penalty=courtPunish(c,t.by,cold);
+  const prior=courtPriorCensures(t.by),repeat=prior.length>0;
+  const cold=death&&t.move==='逼险'||prior.some(x=>!x.minor)&&courtTie(t.by,t.target)<=-24;
+  const minor=!death&&!repeat&&!c.reopened&&t.move==='设局'&&courtOpportunity(c)&&
+    !c.traces.some(x=>x.by===t.by&&x.move!=='设局')&&!/诬告|谋害|死罪|毒|重伤|私通|纵火|偷盗/.test(t.act);
+  let penalty;
+  if(minor){
+    c.leader=t.target;
+    const arc=state.npcs[t.by].lifeArc??={};
+    arc.censures=[...(arc.censures||[]),{arc:c.id,turn:state.turn,minor:true}].slice(-4);
+    penalty='本次所请被驳回。'+rewardCourtPosition(t.target,t.by).replace(/。$/,'');
+  }else penalty=courtPunish(c,t.by,cold);
   const old=repeat?'此前已有处分，':'';
   const target=npcLifeName(t.target);
   const deed=t.act.replaceAll('对方',target).replaceAll('对手',target).replace(/逼她(?=在|去|冒|跪|到|赴|赶|带|前往)/,'逼'+target);
-  const verdict=name+'曾'+deed+'，'+old+(cold?'奉旨迁入冷宫。':'被撤牌三旬，不得再领宫务。')+unknown;
+  const verdict=name+'曾'+deed+'，'+old+(minor?'这回的请求被驳回。'+courtOpportunityResult(c,target,name):cold?'奉旨迁入冷宫。':'被撤牌三旬，不得再领宫务。')+unknown;
   const text=basis+'。复验'+c.item+'，'+t.sign+'。'+verdict;
   c.guilty=t.by;
   const ruling=(copy?'封存的'+reference:'收件记档与当面证词')+'和原件互相印证，查实了'+name+'曾'+t.move+'。'+
     (cold&&death?'人在逼迫之下出事，按重案论处。':cold?'短期内再犯，且积怨已深，从重论处。':'')+unknown;
   const impact=name+'因'+t.move+'受处分。'+penalty+'。'+unknown;
-  courtBeat(c,cold?'冷宫':'失势',testimony+ruling+penalty+'。',null,text,about,
+  courtBeat(c,minor?'驳回':cold?'冷宫':'失势',testimony+ruling+penalty+'。',null,text,about,
     {testimony,ruling,penalty,impact,proofKey:'trace-'+t.index,confirmed:finding+'。',verdict:'指控已查实',breakAt:text.length-verdict.length});
 }
 function settleCourtPlan(c){
@@ -2409,7 +2570,7 @@ function settleCourtPlan(c){
   }
   const trace=c.traces.findLast(t=>!t.lost&&(t.checked||c.moves.protect&&c.protectedAt>=t.index));
   if(trace&&!c.moves.destroy){
-    const text=npcLifeName(trace.target)+'把'+c.item+(c.moves.protect?'和你留下的'+courtProofCopy(c):'')+'呈到了御前，指'+npcLifeName(trace.by)+'曾经'+trace.move+'。御前要验过原件，再听经手人作证。';
+    const text=npcLifeName(trace.target)+'把'+c.item+(c.moves.protect?'和你留下的'+courtProofCopy(c):'')+'呈到了御前，指'+npcLifeName(trace.by)+courtAllegation(trace)+'。御前要验过原件，再听经手人作证。';
     c.claim={index:trace.index,by:trace.target,against:trace.by};
     courtBeat(c,'告发',text,'对验'+c.item+'与证词',text,[trace.target,trace.by]);
     return;
@@ -2419,7 +2580,7 @@ function settleCourtPlan(c){
   const name=npcLifeName(top),b=npcLifeName(other);
   const why=c.moves.destroy?'你动过的'+c.item+'无法对验。':c.moves.silence?'经手人始终没能出面。':'';
   const text=why+'「'+courtPublicStake(c)+'」有了回音。'+(tie?'两宫都没能说服对方。御前退回了两边的呈词。':
-    (c.ally===top&&courtHandler(c)?npcLifeName(c.witness)+'替'+name+(c.spokenSupport?'说了话，':'签字担保，'):'')+name+'的呈词留在了御案上，'+b+'的却被发还。');
+    (c.ally===top&&courtHandler(c)?npcLifeName(c.witness)+'替'+name+(c.spokenSupport?'说了话。':'签字担保。'):'')+courtOpportunityResult(c,name,b));
   if(!tie)c.leader=top;
   const effect=tie?'':rewardCourtPosition(top,other);
   courtBeat(c,tie?'相持而散':'占先',text+effect,null,text,[top,other,c.ally===top&&courtHandler(c)]);
@@ -2665,15 +2826,55 @@ function hearCourtCue(cue,lines){
   }
   return false;
 }
-function courtPublicEcho(s=state,scope=null){
-  const heard=courtCurrents(s).flatMap(c=>c.trail.filter(r=>r.notice&&r.heard!=null&&
+// 只筛选喂给这场会面的副本。结案经过留在账上，不能因同一人在场就把所有旧公报再演一次。
+function settledCourtContext(s,focus=''){
+  const asked=timelineTextKey(typeof focus==='string'?focus:focus?.text||'');
+  const muted=new Set(),closed=new Set(),open=new Set(),subjects=new Map(),askedConclusions=new Set();
+  // 宫务标题可以带「之争」「一案」，当面常只提争点。去掉题尾后须仍有四字，避免吞掉同名节宴。
+  const terms=words=>words.map(timelineTextKey).filter(k=>k.length>=3).flatMap(k=>{
+    const key=k.replace(/(?:之争|一案|一事|之事)$/u,'');
+    return key!==k&&key.length>=4?[k,key]:[k];
+  });
+  const mentions=words=>terms(words).some(k=>asked.includes(k));
+  for(const c of courtCurrents(s)){
+    const words=terms([c.item,c.stake,c.title]);
+    if(c.closed==null){for(const w of words)open.add(w);continue}
+    if(c.id)closed.add(c.id);
+    // 主控可以回问自己听过的事，这时只给公开的最后进展。
+    subjects.set(c,mentions(words));
+    for(const w of words)muted.add(w);
+  }
+  for(const p of s.plots||[]){
+    const keys=terms([p?.title]);
+    if(p?.stage==='进行中')for(const key of keys)open.add(key);
+    else if(p?.stage==='已兑现')for(const key of keys)muted.add(key);
+  }
+  for(const e of s.chronicle||[]){
+    if(!e?.courtTopic||!['done','closed'].includes(e.courtStatus))continue;
+    const keys=terms([String(e.text||'').match(/「([^」]+)」/)?.[1]]);
+    for(const key of keys)muted.add(key);
+    if(mentions(keys))askedConclusions.add(e);
+  }
+  for(const k of open)muted.delete(k);
+  function keep(row){
+    if(!row||askedConclusions.has(row))return true;
+    if(row.storyKey&&[...closed].some(id=>String(row.storyKey).startsWith(id+'/')))return false;
+    const line=typeof row==='string'?row:row.text||row.log||row.title||row.note||'';
+    const key=timelineTextKey(line);
+    for(const word of muted)if(key.includes(word))return false;
+    return true;
+  }
+  return {keep,mentions,heard:(c,r)=>c.closed==null||subjects.get(c)&&r===c.trail.findLast(x=>x.notice&&x.heard!=null)};
+}
+function courtPublicEcho(s=state,scope=null,recall=null){
+  const heard=courtCurrents(s).flatMap(c=>c.trail.filter(r=>r.notice&&r.heard!=null&&(!recall||recall.heard(c,r))&&
     (scope?scope.matches(c.actor,c.victim,r.about||[],r.notice):s.turn-r.turn<=2)));
   if(scope)heard.sort((a,b)=>(Number(a.turn)||0)-(Number(b.turn)||0));
   if(!heard.length)return '';
   const sick=courtCurrents(s).find(c=>c.kind==='free'&&c.hazard&&!c.inquest&&c.closed==null&&
     c.trail.some(r=>r.title==='逼险'&&r.heard!=null));
   const caution=sick?npcLifeName(sick.hazard.victim,s)+'还在病危中，此刻不能会客、赴宴或受召。':'';
-  return '\n【六宫已闻】'+[...new Set(heard.slice(scope?-4:-2).map(r=>r.notice))].join('')+caution+'只在本场相关时承接，勿添供词、定罪或另立待办。退场者只可追述。';
+  return '\n【六宫已闻】'+[...new Set(heard.slice(scope?-4:-2).map(r=>sceneNameNow(r.notice,s)))].join('')+caution+'只在本场相关时承接，勿添供词、定罪或另立待办。退场者只可追述。';
 }
 // 只读本次实际送出的自由行动。先裁定能触到谁、哪件东西；生成失败或放弃请求不落账。
 function courtSubjectMention(c,text){
@@ -2725,6 +2926,52 @@ function openCourtLead(){
   const row=c?.trail.findLast(r=>r.notice&&r.heard!=null);
   const lead=publicCourtLead(c,row);
   if(lead)return {c,...lead};
+}
+// 公开替一方说话只会改变两宫的声势、往来和后续态度，不算作证。两人的名字都在公报上才有选择。
+function courtStakeOffer(c,reading=null){
+  if(!c||c.kind!=='free'||c.closed!=null||c.reopened||c.claim||c.hazard||c.inquest||c.moves.sponsor||
+    c.due<=state.turn||state.butterflyEnd||courtDetained()||disguiseActive(state))return;
+  const last=c.trail.findLast(r=>r.notice);
+  if(!last||last!==reading&&last.heard==null)return;
+  const actors=[c.actor,c.victim],mine=protagonistFactionOf(state),cfg=LAYOUT_RULES.rivalry;
+  const named=id=>c.trail.some(r=>r.notice&&(r.heard!=null||r===reading)&&r.about?.includes(id));
+  if(!actors.every(id=>named(id)&&courtAvailable(id)))return;
+  const connection=id=>{
+    const name=npcLifeName(id),r=layoutRelation(state,id).value;
+    if(state.familyHouse?.sister===id)return name+'与你同出一门';
+    if(mine&&mine===supplyFaction(state,id))return name+'与你同系';
+    if(recentLayoutReaction(state,id))return '你刚同'+name+'交过手';
+    if((state.schemes||[]).some(sc=>sc?.response&&state.turn-sc.firedTurn<=cfg.fresh&&
+        (sc.who===id&&sc.response.identified||responseAidRows(sc).some(a=>a.id===id&&a.points>0))))return name+'与你此前的案子有牵连';
+    if(r>=cfg.friend)return name+'与你素有往来';
+    if(r<=-cfg.friend)return name+'与你有过节';
+  };
+  const reason=actors.map(connection).find(Boolean)||named(c.witness)&&connection(c.witness);
+  if(!reason)return;
+  return {c,actors,reason,last,revision:c.trail.length};
+}
+function takeCourtSide(caseId,who,turn,revision){
+  const offer=courtStakeOffer(courtCurrents().find(x=>x.id===caseId));
+  const cost=LAYOUT_RULES.rivalry.moveCost;
+  if(!offer||turn!==state.turn||revision!==offer.revision||!offer.actors.includes(who)||!(state.energy>=cost))return;
+  const {c}=offer,other=courtOpponent(c,who);
+  const input='为'+npcLifeName(who)+'说话';
+  const name=npcLifeName(who),opposed=npcLifeName(other);
+  const appeal=offer.last.by===who?'你当众替'+name+'说话，请众人别只凭'+opposed+'的一面之词下断语。':
+    '你替'+name+'说了句公道话，请人把她的说法同'+opposed+'的放在一处听。';
+  const fact='为「'+c.item+'」，'+appeal;
+  const before=relSnapshotNum();
+  const row=commitCourtMove({c,turn,beats:revision,key:'sponsor',who,input,fact});
+  if(!row)return;
+  state.energy-=cost;
+  const rule=LAYOUT_RULES.rivalry;
+  const gain=layoutRelationChange(state,who,rule.gratitude),loss=layoutRelationChange(state,other,-rule.slight);
+  longBuffAfterGains(before);
+  for(const id of [who,other])npcMemoryAdd(id,fact);
+  const receipt=c.trail.at(-1);
+  receipt.opposed=other;
+  receipt.effect={cost,gain,loss,edge:rule.edge};
+  return receipt;
 }
 function planFreeCourtMove(c,line,listener,names,delivery,keep,move){
   const {actor,victim,witness,moves:m,inquest:q}=c;
@@ -2791,6 +3038,10 @@ function planFreeCourtMove(c,line,listener,names,delivery,keep,move){
         '你替'+c.item+'留了底，请收件的人签押，原件与副本分开封存。');
 }
 function adjustCourtPosition(c,key,who){
+  if(key==='sponsor'){
+    c.moves.sponsor=who;
+    c.edge[courtSide(c,who)]+=LAYOUT_RULES.rivalry.edge;
+  }
   if(key==='warn'){
     c.moves.warn=who;
     c.edge[courtSide(c,who)]++;
@@ -3184,7 +3435,8 @@ function courtCounselNews(book){
     const c=r.caseId&&courtCurrents().find(x=>x.id===r.caseId);
     const start='上旬'+(r.subject?'为「'+r.subject+'」的事，':'，')+courtCounselIntro(r)+'。';
     const result=courtCounselFollow(r,c,turn);
-    const entry=npcLifeIssue(r.who,'递话/'+i,start+courtCounselEcho(r,result)+result);
+    const recap=r.act==='sponsor'?'上旬你为「'+r.subject+'」的事替'+npcLifeName(r.who)+'说了话。':start+courtCounselEcho(r,result);
+    const entry=npcLifeIssue(r.who,'递话/'+i,recap+result);
     if(entry){
       entry.counsel=i;r.echo=turn;
       const row=result&&book.journals?.at(-1)?.rows.find(x=>npcJournalOwners(x).includes(r.who)&&result==='后来，'+x.text);
@@ -3275,7 +3527,7 @@ function planCourtMove(text,listener=''){
 // 预览与实际败露用同一份代价，读提示不执行处分。
 const COURT_SEAL_LOSS={favor:8,fear:5};
 function courtActionTitle(key){
-  return ({warn:'递话示警',protect:'封存凭据',destroy:'毁去凭据',silence:'拦下证人',rescue:'请医救人',testify:'劝人作证',review:'补证重审',exposed:'事机败露'})[key]||'行事';
+  return ({sponsor:'出面声援',warn:'递话示警',protect:'封存凭据',destroy:'毁去凭据',silence:'拦下证人',rescue:'请医救人',testify:'劝人作证',review:'补证重审',exposed:'事机败露'})[key]||'行事';
 }
 function courtMoveBrief(move){
   return move?'\n【本轮行动已判】'+move.fact+'只写眼前经过和回应。上面的行事回写规则让位，本次结果由游戏单列，不复述结果，不用补丁改数值、物品、人物或新立案件，不推演下一旬。':'';
@@ -3719,9 +3971,9 @@ function resolveLeverageSearch(item,job){
   }
   const forged=!!item.spyLeverage?.forgery,topic=pendText(item)||'这件事';
   const forms=[
-    ['经手人的口供','找到知情经手人，愿在私下交代这件事经过。'] ,
-    ['值房登记','核对了有关值房的登记，可用来对照当日的时辰与经手人。'],
-    ['旁证','找到另一处可以交叉核对的记录，能用来追问前后说法。']
+    ['经手人的口供','经手人只肯私下说明原委，不愿在人前露面。'],
+    ['值房登记','当日谁经手、什么时辰交班，簿上都有记录。'],
+    ['旁证','另有一处记录可以拿来比对，前后两番说辞须得对得上。']
   ];
   const [title,proof]=forms.find(([label])=>!rows.some(row=>row.title===label))||forms[0];
   item.evidence=[...rows,{title,text:'「'+topic+'」：'+proof+(forged?'只证实相关背景，不证明伪件为真。':'')}];
@@ -3779,10 +4031,11 @@ const LAYOUT_RULES={
   assistance:{thresholds:[25,40,60],relevant:22,aligned:15,opposition:-25,hostile:-20,pressure:-10},
   exposure:{min:8,base:42,qualityStep:2,proof:3},
   silverPerPoint:2,goodwill:1,statMax:100,bondMin:-100,tieMin:-40,healthMin:1,
-  noviceTurns:6,highGap:8,historyTurns:12,timeout:15000,recordLimit:60,
+  noviceTurns:6,highGap:8,historyTurns:12,timeout:45000,recordLimit:60,
   opening:{gap:3,actorGap:7,kindGap:10,seriousGap:12,interestGap:18,spillWindow:5,
     base:5,scoreDivisor:6,grievance:9,retaliation:17,material:20,envy:5,crowd:2,max:46,closeFavor:8},
-  reaction:{avoidGap:22,seekBond:24,seekAid:9,avoidAid:-12},
+  reaction:{avoidGap:22,seekBond:24,seekAid:9,avoidAid:-12,proxyBond:10,proxyAdvantage:12},
+  rivalry:{fresh:6,sameRank:3,closeFavor:12,minFavor:10,publicGap:8,moveCost:8,friend:18,edge:2,gratitude:2,slight:1,aid:8},
   talentBase:60,talentStep:5,talentMax:110,fearStep:8,rankStep:6
 };
 const LEVERAGE_EVIDENCE_LIMIT=LAYOUT_RULES.proofLimit,LEVERAGE_EVIDENCE_COST=LAYOUT_RULES.searchCost;
@@ -3979,19 +4232,94 @@ function settleLayoutEffects(s,{attacker,target,level,won,goal,known=false,prote
   return effects;
 }
 function layoutResultRows(s){return Array.isArray(s?.layoutResults)?s.layoutResults:[]}
-// 只在亲历者的下次相遇使用。态度不等于当场已承诺作保、交物或另行处罚。
+// 对手只在结案时选一次应对。弱者借势要有真实的盟友，盟友也须有利可图。
+function layoutRival(s,id){
+  const n=s.npcs?.[id];
+  return n&&isConsortNpc(id,n)&&!npcStoryExit(s,id)&&rankTitleOf(n.rank)!=='皇后'&&!n.topGrant&&
+    !/幽禁|禁足|病重/.test(n.status||'')&&!(n.lifeArc?.penaltyUntil>s.turn)&&!courtInPeril(id,s)&&
+    !supplyFaction(s,id)?.supplyTruce;
+}
+function layoutDisposition(n){
+  const traits=npcTraits(n).join(' ');
+  return {bold:/好胜|执拗|骄矜|果决|强势|刚烈|锋芒/.test(traits),
+    wary:/多疑|谨慎|圆滑|城府|机敏|精明/.test(traits),gentle:/怯懦|淡泊|温厚|宽厚|心软|温和/.test(traits)};
+}
+function layoutPatron(s,id){
+  const n=s.npcs[id],f=supplyFaction(s,id),rule=LAYOUT_RULES.reaction;
+  const ally=protagonistFactionOf(s);
+  let best=0,backer;
+  for(const [who,other] of Object.entries(s.npcs||{})){
+    if(who===id||!layoutRival(s,who)||schemeHostReluctant(s,who))continue;
+    const group=supplyFaction(s,who),bond=layoutRelation(s,who).value;
+    if(bond>=rule.seekBond||group&&(group===ally||group.attitude==='盟友'))continue;
+    const tie=Math.min(Number(n.lifeArc?.ties?.[who])||0,Number(other.lifeArc?.ties?.[id])||0);
+    const kin=f&&f===group;
+    if(tie<0||(!kin&&tie<rule.proxyBond))continue;
+    const power=npcFearOf(other,who)-npcFearOf(n,id)+2*(rankScoreOf(other.rank)-rankScoreOf(n.rank));
+    if(power<rule.proxyAdvantage||npcFearOf(other,who)+rule.avoidGap<Number(s.protagonist?.attributes?.忌惮))continue;
+    const lead=kin&&group.leader===who;
+    if(!lead&&tie<rule.proxyBond&&!(bond<0||group?.attitude==='敌对'))continue;
+    const score=power+tie+(lead?16:0)-bond;
+    if(score>best){backer=who;best=score}
+  }
+  return backer;
+}
 function layoutReaction(s,receipt){
   const id=factionNpcKey(s,receipt.judge||receipt.target),n=s.npcs?.[id];
   if(!n||!isConsortNpc(id,n))return '';
-  const rel=layoutRelation(s,id),bond=rel.value,f=supplyFaction(s,id),rule=LAYOUT_RULES.reaction;
-  const traits=String(n.profile?.traits||'');
+  const bond=layoutRelation(s,id).value,f=supplyFaction(s,id),rule=LAYOUT_RULES.reaction;
+  const {bold,wary,gentle}=layoutDisposition(n);
   const gap=npcFearOf(n,id)-(s.protagonist?.attributes?.忌惮||0)
     +2*(rankScoreOf(n.rank)-rankScoreOf(s.protagonist?.rank));
+  const exposed=receipt.status==='exposed';
   const inclined=bond>=rule.seekBond||f&&(f.attitude==='盟友'||f===protagonistFactionOf(s));
-  if(receipt.status!=='exposed'&&inclined&&bond>=0)return '拉拢';
-  if(gap<=-rule.avoidGap&&bond>-55||/怯懦|淡泊/.test(traits)&&bond>=0)return '避让';
-  if(receipt.status==='exposed'||bond<0||f?.attitude==='敌对'||gap>0||/好胜|执拗|骄矜/.test(traits))return '还击';
-  return receipt.status==='success'?'避让':'拉拢';
+  if(!exposed&&inclined&&bond>=0)return '拉拢';
+  const hostile=bond<=-20||f?.attitude==='敌对';
+  const roll=layoutPercent(layoutSeed(s,receipt.id,receipt.turn),'态度');
+  const hurt=receipt.status==='success'&&receipt.purpose!=='story';
+  const weak=gap<=-rule.avoidGap||schemeHostReluctant(s,id);
+  if((weak||wary&&gap<10)&&!exposed&&layoutRival(s,id)){
+    const backer=layoutPatron(s,id);
+    if(backer&&roll<42+(wary?19:0)+(bold?12:0)+(hostile?18:0)+(hurt?9:0)){
+      receipt.backer=backer;
+      return '借势';
+    }
+  }
+  if(exposed||hostile&&gap>=0)return '还击';
+  if(weak&&bond>-55)return gap>-2*rule.avoidGap&&wary&&bond>=0&&roll<25?'拉拢':'避让';
+  const chance=46+(hurt?14:0)+(bold?18:0)-(gentle?22:0)+(hostile?21:0)
+    +Math.round(Math.max(-20,Math.min(20,gap/2)))-Math.round(bond/2);
+  if(roll<Math.min(91,chance))return '还击';
+  return bond>=-4&&(wary||gap>=0||roll>85)?'拉拢':'避让';
+}
+// 这些回音是玩家看得见的行为。没有公开动机、借谁的手或下一步的胜负。
+function layoutReactionsAtDawn(s){
+  for(const r of layoutResultRows(s)){
+    if(!r.reaction||r.echo||r.turn!==s.turn-1)continue;
+    if(layoutResultRows(s).findLast(x=>x.turn===r.turn&&(x.judge||x.target)===(r.judge||r.target))!==r)continue;
+    const id=factionNpcKey(s,r.judge||r.target);
+    if(!layoutRival(s,id))continue;
+    const who=npcLifeName(id,s),won=r.status==='success',style=layoutDisposition(s.npcs[id]);
+    const subject={
+      favor:['御前的事','召见的次序','御前再问起那一节，别让传话的人挑开咱们'],
+      silver:['银钱的出入','当日经手的银钱','来日两边先对过账，也免得互相猜疑'],
+      fear:['当众传下的吩咐','是谁先把话传到众人跟前','两边的吩咐总要留几分余地'],
+      health:['问安的时辰','那一日来回问话的时辰','下回若为问安的事耽搁，只管叫我替你分说'],
+      bond:['两宫的往还','两宫来往的口信','旁人传的话未必准，还是咱们自己讲清楚好']
+    }[r.purpose]||['上回相谈的事','上回谁听见了那番话','日后有事，先叫人来同我说'];
+    const [interest,probe,offer]=subject;
+    const via=style.bold?'送来的话很直':style.wary?'让人隔着帘子传了一句':'捎来一句话';
+    const line={
+      拉拢:who+via+'：「'+(won?'上回那一着，我认了。':'上回那些话，往后谁也别再提了。')+offer+'。」',
+      避让:who+'交代了值房，凡是'+interest+'都照例回话。传到你这里的也只有一句：「'+
+        (style.gentle?'别叫我们主子为难了。':'往后请从公处递进来。')+'」',
+      还击:who+'让人到你宫门前打听'+probe+'。'+(style.bold?'来人报了主子的名号，把要问的话留在了门上。':'问事的人只说是对旧例，一听要留下姓名便走了。'),
+      借势:who+'没亲自出面。她那边过来传话的却多说了半句：「'+interest+'，我们主子已托人问去了。」'
+    }[r.reaction];
+    if(!line)continue;
+    r.echo={turn:s.turn,text:line};
+    npcLifeIssue(id,'暗流/回音/'+r.id,line);
+  }
 }
 function recentLayoutReaction(s,id){
   const turn=Number(s.turn)||0;
@@ -5021,11 +5349,11 @@ function schemeHostReluctant(s,who){
   return gap>=4&&fear>=65&&!backing&&!desperate; // 有靠山或死仇可以冒险，但演绎仍须守当面的礼数
 
 }
-function sceneConflictContinuity(s,who='',authorized=false){
+function sceneConflictContinuity(s,who='',authorized=false,recall=null){
   const aid=who?schemeHostReluctant(s,who):false;
-  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现'&&!p.schemeId).slice(-5)
+  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现'&&!p.schemeId&&(!recall||recall.mentions([p.title]))).slice(-5)
     .map(p=>[p.title,p.note].filter(Boolean).join('：').slice(0,120));
-  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&!sc.response&&sc.result!=='stood-down'&&sc.firedTurn!=null)
+  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&!sc.response&&sc.result!=='stood-down'&&sc.firedTurn!=null&&(!recall||recall.mentions([sc.methodName,sc.aim])))
     .slice(-4).map(sc=>[sc.who,sc.methodName||sc.aim,sc.method==='accounts'?'旧份例争端':''].filter(Boolean).join('·'));
   return '\n【冲突连续性】旧案不换个人再演一遍。若提已发生的发难，须承认上次结果；只有现场已给出的新证据或具体新利害才可推进，不得捏造。'+
     (authorized?'本场可演前端指定的那件冲突，但不能把已处理过的文书、扣信、对份例换个角色当新案。必要时用同一类手段的全新事件。':
@@ -5051,7 +5379,7 @@ function cancelExitedSchemeActor(sc){
 function schemeActorLastScene(s,who,except){
   let last=-Infinity;
   for(const other of s.schemes||[]){
-    if(other===except||!ordinaryScheme(other)||!sameSchemeActor(s,who,other.who))continue;
+    if(other===except||!ordinaryScheme(other)||!sameSchemeActor(s,who,other.who)&&other.response?.source?.origin!==who)continue;
     const t=other.firedTurn??other.resolvedTurn;
     if(t!=null&&other.result!=='stood-down'&&Number.isFinite(Number(t)))last=Math.max(last,Number(t));
   }
@@ -5088,7 +5416,22 @@ const RESPONSE_CASES={
     title:'擅改药方',claim:'有人拿着一份抄方，指你擅改药食。',target:'子嗣',purpose:'health',jobs:['膳食','贴身'],
     cleared:'太医院收回了抄方，原先的调养照旧。',upheld:'药食调养因这桩指控耽搁了几日，你的气色也差了些。',
     topic:/药|病|脉案|补汤|胎|有孕/,
-    leads:[['复核药方','太医院原方','原方有医嘱在先，容许随脉象斟酌用量'],['比对药材','药房封样','封样里的药味仍合原方'],['追查抄方人','抄方人的具结','抄方人认出递状者，称有几行是事后补抄']]}
+    leads:[['复核药方','太医院原方','原方有医嘱在先，容许随脉象斟酌用量'],['比对药材','药房封样','封样里的药味仍合原方'],['追查抄方人','抄方人的具结','抄方人认出递状者，称有几行是事后补抄']]},
+  seat:{venue:'尚仪局',question:'席位挪到御前，是谁授意的',defense:'席次在你到场前已改过，不能凭落座就说是你授意',weakness:'引座时无人能说清，偏是你的席次向前挪了',
+    title:'私挪宴席',claim:'尚仪局接了异议，指你借换席的机会，挤占靠近御前的席位。',target:'恩宠',purpose:'favor',jobs:['掌事','守门'],
+    cleared:'尚仪局撤下问话，御前没再追究席次。',upheld:'席次的争论传到御前，问安时等来的只是一句淡淡的答复。',
+    topic:/席次|换席|挪席|席签|宴次|撤席/,
+    leads:[['寻领座的宫人','引座口供','领座时照的是改过的席次，并没接过你的传话'],['查席签','旧席签','席签重穿过绦子，改动在开宴之前'],['追查异议','掌席女史的记档','女史记着前来递话的人，却没有记下谁改的席次']]},
+  music:{venue:'乐署',question:'曲末那一段改腔，究竟是谁的心思',defense:'台上唱的是旧调，不能凭曲名相同便认定你冒功',weakness:'曲末的变化传到了御前，谁先改的腔却始终没人说得清',
+    title:'冒领曲功',claim:'乐署传来质问，指你把旁人改过的曲调说成自己的，借此邀宠。',target:'恩宠',purpose:'favor',jobs:['传话','贴身'],
+    cleared:'乐署收起两份曲谱，御前不再过问改腔的出处。',upheld:'御前听罢，未再夸那句改腔，待你的语气也转淡了。',
+    topic:/献曲|曲调|改腔|曲谱|歌谱/,
+    leads:[['校对旧谱','旧谱残页','旧谱末尾已有这句过门，调子原有数种唱法'],['问排曲时辰','乐署排曲簿','定下唱法时，你并不在排曲的人里'],['追问传曲人','传曲人口供','传曲人辨出了递话者，却没听见你自称改曲']]},
+  duty:{venue:'值房',question:'两班宫人对调，是奉谁的吩咐',defense:'值房有临时替班之例，换班的人并未接到你点名的吩咐',weakness:'正好换上了与你相熟的人，临时替班的缘由没能说清',
+    title:'私换当值',claim:'有人指你越过值房，把相熟的宫人换到要紧的差事上。',target:'名声',purpose:'fear',jobs:['掌事','守门'],
+    cleared:'值房撤了这道问话。再传差事时，众人仍如常应声。',upheld:'值房把换班的过失记在你这里。日后你吩咐的事，底下先要问过管事才肯动。',
+    topic:/换班|当值|调差|轮值|排班/,
+    leads:[['查交班时辰','交班牌','交班牌发下时，你尚未遣人到值房'],['对照旧例','轮值旧册','两班历来可以互代，此前也有同样的替班'],['找经手人','值房具结','经手人记得是谁来问，却没见过你亲自点人']]}
 };
 function responseKind(text){
   return Object.keys(RESPONSE_CASES).find(k=>RESPONSE_CASES[k].topic.test(text||''));
@@ -5101,6 +5444,11 @@ function courtResponseSource(s,id){
   for(const c of courtCurrents(s).slice().reverse()){
     const seen=(c.trail||[]).filter(t=>t?.heard!=null&&t.turn<s.turn&&s.turn-t.turn<=LAYOUT_RULES.opening.spillWindow);
     if(!seen.length)continue;
+    const slight=seen.findLast(t=>t.move==='sponsor'&&t.opposed===id);
+    if(slight&&(layoutRelation(s,id).value<0||c.leader===slight.recipient||layoutDisposition(s.npcs[id]).bold)){
+      const ally=layoutAllies(s,'player',id).includes(slight.recipient)?slight.recipient:null;
+      return {type:'插手',id:c.id,ref:'sponsor:'+c.id,ally,kind:ally?'divide':responseKind(c.stake)||'duty',context:slight.fact};
+    }
     const opposed=seen.findLast(t=>t.recipient===id&&['silence','exposed'].includes(t.move));
     if(opposed)return {type:'插手',id:c.id,ref:'move:'+c.id+':'+opposed.turn,kind:'divide',
       context:opposed.fact};
@@ -5110,6 +5458,46 @@ function courtResponseSource(s,id){
     if(ally&&layoutRelation(s,id).value<0&&layoutAllies(s,'player',id).includes(ally.against))
       return {type:'牵连',id:c.id,ref:'court:'+c.id,kind:'divide',ally:ally.against,context:ally.notice};
   }
+  return null;
+}
+// 一件公开的利害只给一人用。新召见、改位或掌宴能改变竞争，静态差距不会自行刷新。
+function sharedLayoutInterest(s,id){
+  const config=LAYOUT_RULES.rivalry,turn=s.turn||0,n=s.npcs[id],me=s.protagonist;
+  if(turn<LAYOUT_RULES.noviceTurns||!n||!me)return null;
+  const f=supplyFaction(s,id),mine=protagonistFactionOf(s);
+  const rivalry=f&&(f.attitude==='压制'||f.attitude==='敌对'||mine&&mine!==f);
+  const {bold,wary}=layoutDisposition(n);
+  const aim=n.lifeArc?.goal||n.hidden?.当前目标||s.npcGoalCards?.[id]||'';
+  const seeks=/争.{0,4}圣心|守住.*位份|争宠|站稳脚跟|不被人踩|锋芒/.test(aim);
+  const standing=rankScoreOf(n.rank)-rankScoreOf(me.rank);
+  const peer=Math.abs(standing)<=config.sameRank;
+  const favor=mlFavor(s),other=Number(n.favor)||0;
+  const contest=favor>=config.minFavor&&other>0&&Math.abs(other-favor)<=config.closeFavor;
+  const leader=!!(f&&f.leader===id);
+  const recent=t=>Number.isInteger(t)&&turn>t&&turn-t<=config.fresh;
+  const prior=(s.schemes||[]).filter(sc=>sc?.response&&sc.result!=='stood-down');
+  const open=ref=>!prior.some(sc=>sc.response.source?.ref===ref);
+  const make=(type,key,kind,context)=>({type,ref:'stake:'+key,kind,context,stake:true});
+  const feast=s.feastOffice?.last;
+  if(feast&&feast.host===FEAST_ME&&Number.isInteger(feast.serial)&&xunSerial(s.time)-feast.serial<=config.fresh&&
+      xunSerial(s.time)>feast.serial&&(feast.second===id||n.lifeArc?.office==='宴仪协理'||leader&&rivalry)&&
+      open('stake:宴差'+feast.serial))
+    return make('掌宴','宴差'+feast.serial,'seat','你才主持过节宴，席面上的安排经了你的手。');
+  const rankTurn=s.rankProg?.rankChangedTurn;
+  if(recent(rankTurn)&&(peer||rivalry&&leader)&&(bold||seeks||rivalry)&&open('stake:改位'+rankTurn))
+    return make('位次','改位'+rankTurn,'duty','你刚换了位份，两宫当差的人也在看风向。');
+  const night=s.bedchamber?.log?.findLast(r=>r.kind==='me'&&recent(r.turn));
+  if(night&&(peer&&contest||seeks&&contest||leader&&favor>=40&&(rivalry||bold))&&
+      open('stake:召见'+night.turn)&&!prior.some(sc=>sc.response.source?.type==='争召'&&turn-sc.firedTurn<config.publicGap))
+    return make('争召','召见'+night.turn,'steal','你近日刚得过召见。');
+  // 两宫的宠爱及位次确实挨得近，或主控的圣眷已影响具名领袖，才有切身的竞争。
+  const key='争宠'+rankTitleOf(me.rank);
+  if(contest&&(peer||seeks||leader&&favor>=40)&&(bold||wary||seeks||rivalry||peer)&&open('stake:'+key))
+    return make('争宠',key,null,'你们在御前的分量相近。');
+  const influence='宫权'+(mine?.name||rankTitleOf(me.rank));
+  if(leader&&(rivalry||favor>=45&&other>0&&favor>=other-8)&&
+      (seeks||bold||rivalry||/扶持自己人/.test(aim))&&open('stake:'+influence))
+    return make('争势',influence,'duty',mine&&mine!==f?'两宫各有所属，谁能在宫中说得上话，牵着两边的体面。':'你在御前渐有分量，两宫同在争取当差人的信服。');
   return null;
 }
 function responseSource(s,who){
@@ -5131,6 +5519,12 @@ function responseSource(s,who){
   if(prior&&(!prior.reaction||prior.reaction==='还击')&&!prior.usedAgainstPlayer&&
       fresh('layout:'+prior.id)&&!previous.some(sc=>sc.response.source?.id===prior.id))
     return {type:'还击',id:prior.id,ref:'layout:'+prior.id,kind:responseKind(prior.goal+' '+(prior.leverage||''))};
+  const behind=layoutResultRows(s).findLast(r=>r.reaction==='借势'&&matches(r.backer)&&!r.usedAgainstPlayer&&
+    recent(r.turn)&&r.turn<turn&&layoutRival(s,r.judge||r.target)&&
+    turn-schemeActorLastScene(s,r.judge||r.target)>=LAYOUT_RULES.opening.actorGap&&
+    r===recentLayoutReaction(s,r.judge||r.target)&&layoutPatron(s,r.judge||r.target)===actor);
+  if(behind)return {type:'借势',id:behind.id,ref:'layout:'+behind.id,origin:behind.judge||behind.target,
+    kind:responseKind(behind.leverage)||null};
   const court=courtResponseSource(s,actor);
   if(court&&fresh(court.ref))return court;
   const clash=(s.plots||[]).findLast(p=>p&&!p.schemeId&&p.stage==='进行中'&&(p.line==='敌对'||p.esc)&&
@@ -5157,77 +5551,122 @@ function responseSource(s,who){
 // 只回顾主控本人经历过的事，不把关联推断成已经坐实的动机。
 function responseHistory(sc,s=state){
   const r=sc.response,source=r.source;
-  if(!r.identified||!source)return '';
+  if(!source)return '';
+  if(!r.identified){
+    // 本人经历过的公开事件可以串起来，不能借案中私账倒推出递状人或断言谁要报复。
+    if(source.stake&&['争召','掌宴','位次'].includes(source.type))return source.context||'';
+    if(source.type==='插手'&&r.ally&&r.ally===source.ally){
+      const c=courtCurrents(s).find(c=>c.id===source.id);
+      const support=c?.trail?.find(t=>t.move==='sponsor'&&t.recipient===r.ally&&t.heard!=null);
+      if(support)return '你在第'+xunNoOf(support.turn)+'旬曾当众替'+npcLifeName(r.ally,s)+'说过话。';
+    }
+    return '';
+  }
   if(source.type==='眼线')return '你安插在此人身边的眼线曾经败露。';
   if(source.type==='伪件')return '先前你向此人出示过伪件，当时便被识破。';
-  if(source.type==='旧怨')return source.context||'';
-  if(['牵连','插手','争端'].includes(source.type)&&source.context)return '你记得，'+String(source.context).replaceAll('主控','你');
+  if(source.type==='旧怨'||source.stake)return source.context||'';
+  if(source.type==='借势'&&source.origin){
+    const past=layoutResultRows(s).find(x=>x.id===source.id);
+    if(past)return '经手人还认出，递状前来找过她的正是'+npcLifeName(source.origin,s)+'。你先前曾对那位布局，想要「'+past.goal+'」。';
+  }
+  if(['牵连','插手','争端'].includes(source.type)&&source.context)return '你记得，'+sceneNameNow(String(source.context).replaceAll('主控','你'),s);
   if(source.type==='还击'){
     const past=layoutResultRows(s).find(x=>x.id===source.id);
     if(past)return '你先前曾对她布局，想要「'+past.goal+'」，那次'+(past.status==='success'?'得了手':'未能如愿')+'。';
   }
   return '';
 }
-function responseLevel(s,sc,source){
+function responseLevel(s,sc,source,host=null){
   const turn=Number(s.turn)||0;
   if(turn<LAYOUT_RULES.noviceTurns)return 1;
   const level=Math.max(layoutLevel(sc.severity),layoutLevel(source?.level));
   const last=s.schemeMeta?.lastHighTurn??-99;
-  return level===3&&turn-last<LAYOUT_RULES.highGap?2:level;
+  if(level<3)return level;
+  if(turn-last<LAYOUT_RULES.highGap)return 2;
+  // 位高且得宠会招人争先，但不足以单独令对手下重手。旧档排定的案和实际把柄仍按原级。
+  if(host&&!sc.insider&&!host.escalate&&(!source||source.stake))return 2;
+  return level;
 }
-function responseCandidate(s,who){
+function responseCandidate(s,who,detail){
   const id=factionNpcKey(s,who)||who,n=s.npcs?.[id];
-  if(!n||!isConsortNpc(id,n)||npcStoryExit(s,id)||/皇后|太后|皇帝/.test(id+(n.rank||'')))return null;
+  const skip=reason=>{if(detail)detail.reason=reason;return null};
+  if(!layoutRival(s,id))return skip('身份、退场、禁足或停战');
   const f=supplyFaction(s,id);
-  if(f?.supplyTruce||schemeHostReluctant(s,id)||/幽禁|禁足|病重/.test(n.status||''))return null;
-  const {value,r}=layoutRelation(s,id),source=responseSource(s,id),intent=npcLayoutPurpose(s,id);
+  const {value,r}=layoutRelation(s,id),intent=npcLayoutPurpose(s,id);
   const envy=!!(s.pregnancy?.confirmed&&s.pregnancy.envy?.some(x=>sameSchemeActor(s,id,x?.who||x)));
   const hostile=f?.attitude==='敌对'||n.stance==='敌对',hate=r?.type==='仇恨';
   const close=value>=30||f?.attitude==='盟友'||f&&f===protagonistFactionOf(s);
-  if(close&&value>=0&&!['伪件','还击'].includes(source?.type))return null;
   const stance=recentLayoutReaction(s,id)?.reaction;
-  if((stance==='避让'||stance==='拉拢')&&!['把柄','眼线','伪件','插手','还击'].includes(source?.type))return null;
-  if(!source&&!hate&&!envy&&!hostile&&!intent?.directed&&value>=0)return null;
   const gap=npcFearOf(n,id)-(Number(s.protagonist?.attributes?.忌惮)||0);
   const rank=rankScoreOf(n.rank)-rankScoreOf(s.protagonist?.rank);
-  const motive=(hate?32:0)+Math.max(0,14-value)+(envy?18:0)+(hostile?15:0)+(intent?.directed?16:intent?8:0)+
-    (source?.level?40:source?24:0);
-  const score=motive+gap*.65+Math.max(-12,Math.min(12,rank));
-  if(score<12)return null;
-  // 同一胎、同一份静态敌意不能隔几旬反复兑现。新作为、未了争端和新实据另算。
+  if(detail)Object.assign(detail,{value,stance,gap,rank,envy,hostile});
+  let source=responseSource(s,id);
+  if(schemeHostReluctant(s,id)&&!(source?.level&&(value<0||hostile)))return skip('位差与威势');
+  if(close&&value>=0&&!['伪件','还击'].includes(source?.type))return skip('亲厚或同盟');
+  if(['避让','拉拢','借势'].includes(stance)&&!['把柄','眼线','伪件','插手','还击'].includes(source?.type))
+    return skip('已选择'+stance);
+  const previous=(s.schemes||[]).filter(sc=>sc?.response&&sc.result!=='stood-down'&&sameSchemeActor(s,id,sc.who));
   const interest=envy?'pregnant:'+(s.pregnancy.confirmTurn??'old'):
     [hate?'怨':hostile?'敌':'争',intent?.purpose||'',f?.name||'',Math.floor(Math.max(0,-value)/30)].join(':');
-  if(!source&&(s.schemes||[]).some(sc=>sc?.response&&sameSchemeActor(s,id,sc.who)&&
-    (sc.response.interest===interest||s.turn-sc.firedTurn<LAYOUT_RULES.opening.interestGap)))return null;
-  return {who,score,source,envy,interest,intent:source?.ally?{purpose:'bond',named:[source.ally]}:intent};
+  const spent=previous.some(sc=>sc.response.interest===interest||s.turn-sc.firedTurn<LAYOUT_RULES.opening.interestGap);
+  if(!source&&(spent||!envy&&!hate&&!hostile&&!intent?.directed&&value>=0)){
+    const shared=sharedLayoutInterest(s,id);
+    // 不把同一胎、同一位份下静止的宠爱差距或一次结案重新当作新事件。
+    if(!shared||previous.length&&['争宠','争势'].includes(shared.type))
+      return skip(spent?'旧因已用':'无切身利害');
+    source=shared;
+  }
+  const motive=(hate?32:0)+Math.max(0,14-value)+(envy?18:0)+(hostile?15:0)+(intent?.directed?16:intent?8:0)+
+    (source?.level?40:source?24:0);
+  const backing=source?.type==='借势'?10:0;
+  const score=motive+gap*.65+Math.max(-12,Math.min(12,rank))+backing;
+  if(detail)Object.assign(detail,{source:source?.type||interest,score});
+  if(score<12)return skip('动机不足以冒险');
+  const stakeGoal=source?.stake?{purpose:source.kind?RESPONSE_CASES[source.kind].purpose:'favor',named:[]}:null;
+  const escalate=!!(hate||hostile||value<=-20||intent?.directed||envy&&
+    (n.child||n.lifeArc?.pregnancy||(s.heirs||[]).some(h=>h&&(h.mother===id||h.raisedBy===id))));
+  if(detail)detail.escalate=escalate;
+  return {who:layoutRelation(s,id).key,score,source,envy,interest,escalate,intent:source?.ally?{purpose:'bond',named:[source.ally]}:stakeGoal||intent};
 }
-function schemeHosts(s){
-  const out=[],seen=new Set();
-  for(const who of [...Object.keys(s.relationships||{}),...Object.keys(s.npcs||{})]){
-    const id=factionNpcKey(s,who)||who;
-    if(seen.has(id))continue;
-    seen.add(id);
+// trace 只供离线复核，绝不落盘或进入剧情请求。
+function schemeHosts(s,trace){
+  const out=[];
+  for(const [id,n] of Object.entries(s.npcs||{})){
+    if(!isConsortNpc(id,n))continue;
+    const row=trace?{id}:null;
+    if(row)trace.push(row);
     const last=schemeActorLastScene(s,id);
-    const active=(s.schemes||[]).some(sc=>sc&&!sc.done&&sameSchemeActor(s,id,sc.who));
-    const prior=(s.schemes||[]).some(sc=>sc?.response&&sameSchemeActor(s,id,sc.who));
-    if(active||(s.turn||0)-last<(prior?LAYOUT_RULES.opening.actorGap:SCHEME_ACTOR_COOLDOWN))continue;
-    const host=responseCandidate(s,who);
+    const active=(s.schemes||[]).some(sc=>sc&&!sc.done&&(sameSchemeActor(s,id,sc.who)||sc.response?.source?.origin===id));
+    const prior=(s.schemes||[]).some(sc=>sc?.response&&(sameSchemeActor(s,id,sc.who)||sc.response.source?.origin===id));
+    if(active||(s.turn||0)-last<(prior?LAYOUT_RULES.opening.actorGap:SCHEME_ACTOR_COOLDOWN)){
+      if(row)row.reason=active?'在案':'人物冷却';
+      continue;
+    }
+    const host=responseCandidate(s,id,row);
     if(host)out.push(host);
   }
   return out.sort((a,b)=>b.score-a.score);
 }
 function openingRisk(host){
   const c=LAYOUT_RULES.opening;
-  const incentive=host.source?.level?c.material:host.source?.type==='还击'?c.retaliation:host.source?c.grievance:0;
+  const incentive=host.source?.level?c.material:['还击','借势'].includes(host.source?.type)?c.retaliation:
+    host.source?.stake?3:host.source?c.grievance:0;
   return Math.min(c.max,c.base+Math.round(host.score/c.scoreDivisor)+incentive+(host.envy?c.envy:0));
 }
-function responsePlan(s){
+function responsePlan(s,trace){
   const c=LAYOUT_RULES.opening,seed=layoutSeed(s,'旬首',s.turn);
-  const plans=schemeHosts(s).map(host=>({host,method:chooseResponseMethod(s,host),weight:openingRisk(host)})).filter(p=>p.method);
+  if(trace)trace.candidates=[];
+  const plans=schemeHosts(s,trace?.candidates).map(host=>{
+    const method=chooseResponseMethod(s,host),weight=openingRisk(host);
+    if(trace)Object.assign(trace.candidates.find(row=>row.id===factionNpcKey(s,host.who)),method?{method:method.id,weight}:{reason:'案由冷却或后果不适用'});
+    return {host,method,weight};
+  }).filter(p=>p.method);
   if(!plans.length)return;
   // 全宫一次机会。人多只小幅抬高风险，不逐人投到必有一人成功。
   const risk=Math.min(c.max,Math.max(...plans.map(p=>p.weight))+Math.min(3,plans.length-1)*c.crowd);
-  if(layoutDraw(seed,'发难')>=risk)return;
+  const roll=layoutDraw(seed,'发难');
+  if(trace)Object.assign(trace,{roll,risk});
+  if(roll>=risk)return;
   let ticket=layoutDraw(seed,'人选',plans.reduce((v,p)=>v+p.weight*p.weight,0));
   return plans.find(p=>(ticket-=p.weight*p.weight)<0);
 }
@@ -5254,8 +5693,8 @@ function responseGoal(s,who,kind,intent){
   if(purpose==='bond'){
     // 明确点名时不可改挑另一位亲近者。身份含混或指定者已退场则不立案。
     const allies=layoutAllies(s,'player',factionNpcKey(s,who)||who);
-    if(intent?.named.length>1)return null;
-    const ally=intent?.named[0]||allies[0];
+    if(intent?.named?.length>1)return null;
+    const ally=intent?.named?.[0]||allies[0];
     return allies.includes(ally)?{purpose,ally}:null;
   }
   if(purpose==='favor'){
@@ -5271,6 +5710,7 @@ function chooseResponseMethod(s,host){
     const goal=responseGoal(s,host.who,k,intent);
     if(!goal||!layoutDamage(s,'player',1,goal)?.loss)return false;
     if(k==='medicine'&&!s.pregnancy?.confirmed&&source?.kind!==k&&purpose!=='health')return false;
+    if(k==='seat'&&source?.kind!==k&&!(s.lastFestSerial!=null&&xunSerial(s.time)-s.lastFestSerial<=LAYOUT_RULES.rivalry.fresh))return false;
     for(const sc of s.schemes||[]){
       if(!sc||sc.result==='stood-down'||(sc.response?.kind||sc.method)!==k)continue;
       if(!sc.done||s.turn-(sc.firedTurn??sc.resolvedTurn)<(k==='frame'||k==='rumor'?c.seriousGap:c.kindGap))return false;
@@ -5282,7 +5722,8 @@ function chooseResponseMethod(s,host){
   // 有实据的案子不能为绕过冷却换个无关罪名。没有合适的切入点就不出手。
   let kind=source?.kind;
   if(!kind){
-    let natural=purpose||'fear';
+    const former=['还击','借势'].includes(source?.type)&&layoutResultRows(s).find(r=>r.id===source.id);
+    let natural=purpose||(former&&former.purpose!=='story'&&former.purpose)||'fear';
     if(host.envy&&!purpose){
       const id=factionNpcKey(s,host.who)||host.who,n=s.npcs[id],emperor=emperorRelKeyIn(s);
       const ownHeir=(s.heirs||[]).some(h=>h&&(h.mother===id||h.raisedBy===id));
@@ -5291,7 +5732,7 @@ function chooseResponseMethod(s,host){
       const compete=favor>0&&(Math.abs(n.favor-favor)<=c.closeFavor||/好胜|骄矜/.test(String(n.profile?.traits)));
       natural=compete?'favor':ownHeir||n.lifeArc?.pregnancy?'fear':'health';
     }
-    const pool=kinds.filter(k=>available(k)&&(!natural||RESPONSE_CASES[k].purpose===natural));
+    const pool=kinds.filter(k=>RESPONSE_CASES[k].purpose===natural&&available(k));
     if(!pool.length)return null;
     kind=pool[Math.floor(layoutDraw(layoutSeed(s,host.who,s.turn),'案由',pool.length))];
   }
@@ -5310,7 +5751,7 @@ function openResponse(sc,host=null){
   if(!goal){standDownScheme(sc);return}
   // 兼容已排队的旧案。案由不符的把柄既不消耗，也不算强度。
   const source=origin?.kind&&origin.kind!==kind?null:origin;
-  const level=responseLevel(s,sc,source);
+  const level=responseLevel(s,sc,source,host);
   if(level===3)schemeMetaOf().lastHighTurn=turn;
   const r=sc.response={kind,source,interest:host?.interest,...goal,aid:[],evidence:[],checked:[],prepared:!!sc.exposed};
   // 能直接挡险时留着耳报铃。读档只恢复已记下的示警，不再消耗。
@@ -5319,7 +5760,7 @@ function openResponse(sc,host=null){
   sc.id||='sc-'+now+'-'+s.schemes.indexOf(sc);
   // 开案只固定种子，才华、名望与查证等到旬末再代入。改名也不会改点数。
   r.seed=layoutSeed(s,sc.id,turn);
-  if(['伪件','还击'].includes(source?.type)){
+  if(['伪件','还击','借势'].includes(source?.type)){
     const prior=layoutResultRows(s).find(x=>x.id===source.id);
     if(prior)prior.usedAgainstPlayer=true;
   }
@@ -5351,7 +5792,7 @@ function responseAidOffer(s,sc,who){
   if(!n||npcStoryExit(s,id)||n.servant?.status==='已遣出'||responseAidRows(sc,s).some(a=>sameSchemeActor(s,a.id,id)))return null;
   const f=supplyFaction(s,id),actorFaction=supplyFaction(s,sc.who);
   const aligned=f&&(f===protagonistFactionOf(s)||f.attitude==='盟友');
-  const involved=sameSchemeActor(s,sc.who,id)||id===sc.insider;
+  const involved=sameSchemeActor(s,sc.who,id)||id===sc.insider||r.source?.origin===id;
   const duty=n.servant&&RESPONSE_CASES[r.kind].jobs.some(j=>servantHasJob(n.servant,j));
   const relevant=duty||id===r.ally||(r.kind==='medicine'||r.purpose==='health')&&/太医|医官|院判/.test(n.rank)||
     (r.kind==='steal'||r.purpose==='favor')&&id===emperorRelKeyIn(s)||
@@ -5361,8 +5802,11 @@ function responseAidOffer(s,sc,who){
   const stance=aligned?rules.aligned:f&&actorFaction===f?rules.opposition:
     f?.attitude==='敌对'||n.stance==='敌对'?rules.hostile:f?.attitude==='压制'?rules.pressure:0;
   const intent=recentLayoutReaction(s,id)?.reaction;
-  const attitude=intent==='拉拢'?LAYOUT_RULES.reaction.seekAid:intent==='避让'?LAYOUT_RULES.reaction.avoidAid:0;
-  const score=bond+stance+attitude+(relevant?rules.relevant:0);
+  const attitude=intent==='拉拢'?LAYOUT_RULES.reaction.seekAid:intent?LAYOUT_RULES.reaction.avoidAid:0;
+  const support=courtCurrents(s).flatMap(c=>c.trail||[]).findLast(t=>t.move==='sponsor'&&t.heard!=null&&
+    s.turn>=t.turn&&s.turn-t.turn<=LAYOUT_RULES.rivalry.fresh&&(t.recipient===id||t.opposed===id));
+  const returnFavor=support?(support.recipient===id?1:-1)*LAYOUT_RULES.rivalry.aid:0;
+  const score=bond+stance+attitude+returnFavor+(relevant?rules.relevant:0);
   const tier=involved||bond<0||score<low?-1:score>=high||relevant&&score>=medium?2:score>=medium?1:0;
   const points=LAYOUT_RULES.aid[tier]||0;
   const role=!points?'婉拒':relevant?'据实作证':tier===2?'出面作保':tier===1?'代递申辩':'帮忙递话';
@@ -5399,7 +5843,8 @@ function collectLayoutEvidence(s,item,index){
   r.evidenceAttempts=(r.evidenceAttempts||0)+1;
   if(found){
     const title=lead[1];
-    r.evidence=[...rows,{id:'check-'+index,title,text:lead[2]}];
+    const link=index===2&&r.source?.type==='借势'&&r.source.origin?'，另认出递状之前曾来递话的'+npcLifeName(r.source.origin,s):'';
+    r.evidence=[...rows,{id:'check-'+index,title,text:lead[2]+link}];
     if(index===2)r.identified=true;
   }
   const delta=odds()-before;
@@ -5422,15 +5867,6 @@ function responseAccuser(sc,s=state){
 // 只把主控已知的材料交给写手。原始案卷、人物私账、随机种子、行动参数都不进请求。
 // 回执先带可直接阅读的故事落盘。临时材料随本次生成释放，读档不重发请求。
 const layoutDrafts=new WeakMap();
-// 叙事核对用短语只约束动作的方向。写手自行决定如何起手、交锋和转折。
-const LAYOUT_AID_WORDS={据实作证:['作证','证言','经手','亲见'],出面作保:['作保','担保','具保'],
-  代递申辩:['申辩','陈情','代呈'],帮忙递话:['传话','捎话','带话','递话']};
-const LAYOUT_END_WORDS={
-  favor:['冷了','冷淡','转淡','疏远','申斥'],silver:['追缴','扣去','扣了','抵了','缴回'],
-  fear:['怠慢','迟了','推脱','威势大减','轻慢'],health:['误了','耽搁','虚弱','憔悴','气色差'],
-  bond:['疏远','隔阂','生分','疑心','嫌隙'],story:['应下','答应','照办','办妥','点头','如愿']
-};
-const LAYOUT_STOP_WORDS=['照旧','如常','一如往常','未减','撤下','收回','作罢','落空','未能','不肯'];
 const LAYOUT_ROUTES={
   favor:{venue:'御前',way:'趁御前问话递上此事，争的是圣心',
     challenge:'一桩传闻，凭什么就能累及御前的信任',
@@ -5473,7 +5909,8 @@ function layoutKnownPast(s,id){
   if(!id)return [];
   // 只摘与当事人有关的已阅公报、本人经手的布局和查明来人的旧案。
   const news=[...(s.npcLife?.fixedResults||[]),...courtCurrents(s).flatMap(c=>c.trail||[])]
-    .filter(t=>t?.heard!=null&&typeof t.notice==='string'&&t.notice.includes(npcLifeName(id,s)))
+    .filter(t=>t?.heard!=null&&typeof t.notice==='string'&&t.notice&&
+      (t.about?.includes(id)||t.notice.includes(npcLifeName(id,s))))
     .map(t=>({turn:t.turn,line:t.notice}));
   const prior=layoutResultRows(s).filter(r=>sameSchemeActor(s,id,r.judge||r.target))
     .map(r=>({turn:r.turn,line:[r.leverage,r.summary].filter(Boolean).join(' ')}));
@@ -5486,12 +5923,13 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
   const r=item.response,reverse=!!r,d=reverse&&RESPONSE_CASES[r.kind];
   const route=LAYOUT_ROUTES[receipt.purpose],id=reverse?r.identified?item.who:null:receipt.target;
   const aid=reverse?responseAidRows(item,s).filter(a=>LAYOUT_RULES.aid.includes(a.points)):[];
-  const evidence=leverageEvidenceRows(r||item).map(e=>({题名:e.title,核得:e.text}));
+  const evidence=leverageEvidenceRows(r||item).map(e=>({题名:e.title,核得:sceneNameNow(e.text,s)}));
   const won=receipt.status==='success',exposed=receipt.status==='exposed';
   const ally=receipt.ally?layoutPerson(s,receipt.ally):undefined;
   const previous=reverse?responseHistory(item,s):'';
-  const prior=id&&r?.source?.type==='还击'&&layoutResultRows(s).find(x=>
-    x.id===r.source.id&&sameSchemeActor(s,id,x.judge||x.target));
+  const contact=id&&r?.source?.type==='借势'&&s.npcs?.[r.source.origin]?r.source.origin:null;
+  const prior=id&&['还击','借势'].includes(r?.source?.type)&&layoutResultRows(s).find(x=>
+    x.id===r.source.id&&sameSchemeActor(s,contact||id,x.judge||x.target));
   const protectedLoss=reverse&&!won&&guard;
   const succeeded=reverse?!won:won;
   const spared=succeeded&&atFloor;
@@ -5503,17 +5941,18 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
     !reverse?route[won?'success':'failure']+'。':
     won?d.purpose===r.purpose?d.cleared:'这一问终究没有落在你身上，指控撤了。':
       d.purpose===r.purpose?d.upheld:RESPONSE_PURPOSES[r.purpose].upheld;
-  const ending=protectedLoss?['挡下','免去','抵了']:spared?['未再','无从','不再']:succeeded?LAYOUT_END_WORDS[receipt.purpose]:LAYOUT_STOP_WORDS;
   const facts={方向:reverse?'你应对发难':'你主动布局',轻重:['','一级','二级','三级'][receipt.level],你:{身份:s.protagonist?.rank,有孕:s.pregnancy?.confirmed||undefined},
     对手:id?layoutPerson(s,id):'未明',牵涉盟友:ally,
-    案由:reverse?d.title:undefined,指控:reverse?d.claim:undefined,把柄:receipt.leverage,
+    递话者:contact?layoutPerson(s,contact):undefined,
+    案由:reverse?d.title:undefined,指控:reverse?d.claim:undefined,把柄:sceneNameNow(receipt.leverage,s),
     材料性质:item.spyLeverage?.forgery?(exposed?'伪件已被识破':'伪件未被识破，不可写成真事'):undefined,
-    证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),称呼:a.name,所为:a.role,动作词:LAYOUT_AID_WORDS[a.role]})),
+    证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),所为:a.role})),
     旧事:layoutKnownPast(s,id),关联:previous||undefined,
     前案:prior?{当时称呼:prior.name,把柄:prior.leverage,所求:prior.goal,结果:prior.title}:undefined,
-    场所:reverse&&d.purpose===r.purpose&&d.venue||route.venue,途径:route.way,
+    场所:reverse&&d.purpose===r.purpose&&d.venue||route.venue,
+    途径:reverse?'由递状人的指控引发查问，'+(d.purpose===r.purpose?'所争的是'+LAYOUT_GOALS[r.purpose]:route.way):route.way,
     争点:reverse?d.question:route.challenge,所求:reverse?LAYOUT_GOALS[r.purpose]:receipt.goal,
-    裁定:receipt.title,转折依据:reason,落点:ruling,结尾词:ending,挡险:protectedLoss||undefined,已到下限:spared||undefined};
+    裁定:receipt.title,转折依据:reason,落点:ruling,挡险:protectedLoss||undefined,已到下限:spared||undefined};
   // 切断所有回指，核对正文时也只准使用明面上的称呼。
   const mark={status:receipt.status,target:reverse?'主控':receipt.name,purpose:receipt.purpose,
     effect:receipt.effect,facts};
@@ -5523,19 +5962,22 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor}={}){
 function localLayoutStory(mark){
   const f=mark.facts,won=mark.status==='success',opponent=f.对手.称呼,ally=f.牵涉盟友?.称呼;
   const trim=t=>String(t).replace(/[。！？\s]+$/,'');
-  const proof=f.证据.map(e=>{
-    const finding=trim(e.核得);
-    return '「'+e.题名+'」'+(finding.length>70?'可供对照':'记得分明，'+finding);
-  }).join('；');
+  const proof=f.证据.map((e,i)=>{
+    // 亲查材料的题签已在把柄里交代过，正文不再逐条念一遍题签。
+    const finding=trim(e.核得).replace(/^「[^」]+」：/,'');
+    const title='「'+e.题名+'」';
+    if(!finding||finding.length>70)return '你取出'+title+'供人对照';
+    return (i===0?'你请人当面核过':i===1?'再看':'还有')+title+'，'+finding;
+  }).join('。');
   if(f.指控){
     // 关联已经展示在案情摘要里。正文只接上能认出的那件旧事，不替对手断定动机。
     const earlier=trim(f.前案?.把柄||'');
-    const echo=earlier?'上回是你追着她问，提的正是那句「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」。今日被问的倒成了你。':'';
+    const echo=earlier?'上回是你追着'+(f.递话者?.称呼||'她')+'问，提的正是那句「'+(earlier.length>70?earlier.slice(0,68)+'……':earlier)+'」。今日被问的倒成了你。':'';
     const start=(opponent?opponent+'递来的问帖在'+f.场所+'摊开':'问帖递到'+f.场所+'，递状人的名姓一时无从核实')+'，指你「'+f.案由+'」。'+
       (ally?'这话也传到了'+ally+'耳中。':'')+echo+'问来问去，总绕不开一句：「'+f.争点+'？」';
     const witnesses=f.援助.map(a=>a.称呼+({据实作证:'把经手的那一段据实说了',出面作保:'当面为你作保',
       代递申辩:'把你的申辩递了上去',帮忙递话:'替你把话带到'}[a.所为]||a.所为)).join('，');
-    const hearing=(proof?'你请人当面核过。'+proof+'。':'')+(witnesses?witnesses+'。':'');
+    const hearing=(proof?proof+'。':'')+(witnesses?witnesses+'。':'');
     const turn=won?(hearing?'再对着原话一问，':'你请人把指控从头说一遍，听出了关节：')+f.转折依据+'。':
       (hearing?'可问到末了，':'你独自答了几回，')+f.转折依据+'。';
     return [start,hearing+turn,f.落点].join('\n');
@@ -5547,7 +5989,7 @@ function localLayoutStory(mark){
     {favor:'你挑这个时候开口，正要叫御前对她生出几分疑心。',silver:'你请内务府把这笔账算在她名下。',
       bond:'你有意让'+ally+'听清每一个字。',health:'只要能拖住她，这几日的调养便难免受扰。',
       fear:'她往日说一不二，你偏选在众人面前发问。'}[mark.purpose];
-  const answer=proof?'你随即出示凭据。'+proof+'。':'';
+  const answer=proof?proof+'。':'';
   const route=LAYOUT_ROUTES[mark.purpose];
   const turn=mark.status==='exposed'?opponent+'听到一半便打断了你。她拣出伪件上的破绽，再问来历，你已接不上话。':
     opponent+'反问：「'+f.争点+'？」'+(proof?(won?'你就着方才核对的细节追问。':'凭据对得上，分量却还不够。'):
@@ -5586,7 +6028,7 @@ function resolveResponse(sc){
 function layoutReceipt(s,id){
   return id&&(layoutResultRows(s).find(r=>r.id===id)||s.schemes?.find(sc=>sc.id===id)?.receipt);
 }
-function layoutWitnessBrief(s,who){
+function layoutWitnessBrief(s,who,recall=null){
   const id=factionNpcKey(s,who);
   if(!id)return '';
   const rows=[];
@@ -5594,15 +6036,18 @@ function layoutWitnessBrief(s,who){
     if(!sc?.response)continue;
     const r=sc.response,a=responseAidRows(sc,s).find(a=>a.id===id);
     const attack=sc.who===id&&r.identified;
-    if(!a&&!attack)continue;
+    if(!a&&!attack||!RESPONSE_CASES[r.kind])continue;
+    if(recall&&sc.receipt&&!recall.mentions([RESPONSE_CASES[r.kind].title]))continue;
     rows.push('「'+RESPONSE_CASES[r.kind].title+'」是指控。'+(a?'此人被主控当面求助，已'+a.role+'。':'')+
       (attack?'主控已核实是此人递状。':'')+(sc.receipt&&attack?'此案已结，'+sc.receipt.title+'。':''));
   }
-  for(const r of layoutResultRows(s))if((r.judge||r.target)===id)rows.push((r.leverage?'当时所指为「'+String(r.leverage).slice(0,128).replace(/[。！？\s]+$/,'')+'」。':'')+r.summary);
+  for(const r of layoutResultRows(s))if((r.judge||r.target)===id&&(!recall||s.turn-r.turn<=1||recall.mentions([r.goal,r.leverage])))rows.push((r.leverage?'当时所指为「'+String(r.leverage).slice(0,128).replace(/[。！？\s]+$/,'')+'」。':'')+r.summary);
   const prior=recentLayoutReaction(s,id);
   if(prior){
     const attitude={拉拢:'想借眼下的事修好，可以主动留个话头，试探对方是否肯往来',避让:'忌惮前事，少交底，能推开的请求便客气推开',
+      借势:'只肯说有人替她过问，不说是谁，没听到的话不替旁人转述',
       还击:'对此事仍有芥蒂，先摸清来意，未有新事不能再发难'};
+    if(prior.echo?.text&&s.turn-prior.echo.turn<=2)rows.push('她已经做过：'+sceneNameNow(prior.echo.text,s));
     if(attitude[prior.reaction])rows.push('上回「'+prior.goal+'」之后，她'+attitude[prior.reaction]+'。只借言行表现，不直述打算，也不凭空许诺。');
   }
   return rows.length?'\n【此人亲历】'+rows.slice(-3).join(' ')+'只承接上述事实，不补幕后、其他证人或处罚，不重判或另改数值。':'';
@@ -6012,6 +6457,7 @@ function schemeTick(){ // 仅在旬首调用，写入旬首快照后同旬不再
   const meta=schemeMetaOf(),turn=Number(state.turn)||0,now=xunSerial(state.time);
   if(meta.tickTurn===turn)return [];
   meta.tickTurn=turn;
+  layoutReactionsAtDawn(state);
   const notes=[],queued=[];
   for(const sc of state.schemes||[]){
     if(!sc||sc.stage==='已了'||sc.done||sc.response||cancelExitedSchemeActor(sc))continue;
@@ -9424,7 +9870,7 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
-function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|约定\/|暗流\/(?:重案征兆|待应对))/.test(String(kind||''))}
+function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|约定\/|暗流\/(?:重案征兆|待应对|回音\/))/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   book.news??=[];
@@ -9573,7 +10019,7 @@ function courtSettledPrompt(book,channel){
   const c=entry&&courtCurrents().find(c=>c.id===entry.current&&c.kind==='free');
   const r=c?.trail[entry.beat];
   if(!r||r.report||r.heard!=null||r.turn!==state.turn||r.notice!==entry.text||r.by)return '';
-  const locked=r.title==='失势'||r.title==='冷宫';
+  const locked=r.title==='失势'||r.title==='冷宫'||r.title==='驳回';
   if(locked&&!r.breakAt)return '';
   book.newsDraft={turn:state.turn,id:entry.id,current:c.id,beat:entry.beat,text:r.notice};
   // 只附上本次公开信息，避免把两次取证混在一起。
@@ -9585,7 +10031,7 @@ function courtSettledPrompt(book,channel){
 }
 function courtSettledText(c,r,raw){
   const text=courtPlanLine(raw,140);
-  const loss=r.title==='失势'||r.title==='冷宫';
+  const loss=r.title==='失势'||r.title==='冷宫'||r.title==='驳回';
   const fact=loss?r.notice.slice(0,r.breakAt):r.notice,cast=[c.actor,c.victim,c.witness].filter(Boolean);
   if(!text||fact.includes(c.item)!==text.includes(c.item)||COURT_NEWS_WRONG.test(text)||COURT_NEWS_EDICT.test(text)||courtForeignName(text,cast)||
     /[a-zA-Z_@]|玩家|系统|主控|幕后|暗中|凶手|真凶|主使|杀害|毒|谋害|害死|致死|死于|死在|死因是|畏罪|自尽|赐死|病逝|查明了死因|死因已|获罪|无罪|平反|另案|拟将|明日|下旬/.test(text))return '';
@@ -9834,17 +10280,18 @@ function npcLifePregnancyTick(){
     npcLifeIssue(id,'皇嗣',npcLifeName(id)+'平安诞下'+gender+name+'。',name);
   }
 }
-function npcLifeMeeting(id){
+function npcLifeMeeting(id,recall=null){
   const n=state.npcs?.[id],a=n?.lifeArc;
   if(!a?.meeting||a.due<=state.turn||disguiseActive(state)||(n.lastLifeDisclosure&&n.lastLifeDisclosure.rev===a.rev))return null;
   const observed=npcLifeObservation(n);
+  if(recall&&!a.fixed&&(!recall.keep(a.meeting)||!recall.keep(observed)))return null;
   return observed?{npc:id,rev:a.rev,opening:a.meeting,observed,fixed:a.fixed,
     ...(a.journalAt===a.observedTurn?{journal:true}:{})}:null;
 }
-function npcDisclosureBrief(id){
+function npcDisclosureBrief(id,recall=null){
   const ledger=state.npcs?.[id]?.activityByXun;
   const known=Object.entries(ledger||{}).sort(([a],[b])=>Number(b)-Number(a)).slice(0,3)
-    .flatMap(([,rows])=>Array.isArray(rows)?rows.filter(x=>x?.source==='亲见'&&!x.storyKey).map(x=>x.text):[]).slice(0,3);
+    .flatMap(([,rows])=>Array.isArray(rows)?rows.filter(x=>x?.source==='亲见'&&!x.storyKey&&(!recall||recall.keep(x))).map(x=>x.text):[]).slice(0,3);
   return (known.length?`\n【已听过的近况】${known.join('；')}。除非玩家追问，不要再当作新消息重讲。`:'')+
     '\n人物若亲口说出自己最近办的一件具体事，可在 scene.npcActivity 写 {"who":"说话人","text":"一句事实摘要","quote":"本轮此人亲口说出的原句片段"}。寒暄、设想、传闻、旧闻不要填。';
 }
@@ -10117,15 +10564,15 @@ function saveNpcActivity(archive,serial,text,source){
   log[serial]=[...row,{text:summary,source}];
   return true;
 }
-function sceneReplyArchive(s,who){
+function sceneReplyArchive(s,who,recall=null){
   const target=/^(?:皇帝|帝|陛下)$/.test(who)?s?.emperor:s?.npcs?.[who];
   if(!target||target.known===false)return [];
-  const layout=layoutResultRows(s).filter(r=>(r.judge||r.target)===who).slice(-2).reverse().map(r=>({source:'亲见',text:r.summary.slice(0,80)}));
+  const layout=layoutResultRows(s).filter(r=>(r.judge||r.target)===who&&(!recall||s.turn===r.turn||recall.mentions([r.goal,r.leverage]))).slice(-2).reverse().map(r=>({source:'亲见',text:r.summary.slice(0,80)}));
   const now=s.time?xunSerial(s.time):Infinity;
   const rows=Object.entries(target.activityByXun||{}).filter(([n,row])=>Number(n)<=now&&Array.isArray(row))
     .sort(([a],[b])=>Number(b)-Number(a)).flatMap(([,row])=>row.slice().reverse());
   // 暗流里的私话只随许可的经手人提示发出，不能随全员的可见近况转给别宫。
-  return [...layout,...rows.filter(x=>x&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
+  return [...layout,...rows.filter(x=>x&&(!recall||recall.keep(x))&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
     .map(x=>({source:x.source,text:String(x.text).slice(0,80)}))].slice(0,6);
 }
 function sceneReplyEvidence(s,scene){
@@ -11872,9 +12319,9 @@ function courtAftermathActive(s=state){
   const m=s?.npcLife?.courtAftermath;
   return m&&(s.turn||0)<=m.until?m:null;
 }
-function courtAftermathBrief(s=state,scope=null){
-  const m=courtAftermathActive(s);if(!m)return courtCasePublicBrief(s)+courtPublicEcho(s,scope);
-  return courtPublicEcho(s,scope)+'\n【六宫猝逝余波】'+m.names.join('、')+'猝然身故，宫中正在料理后事，太医奉命复核。此事已公开，死因没有定论。按亲疏和立场来写：旧交可以哀伤，旧部怕没有去处，旁人暂敛锋芒。只有与本轮相关时带出，不把每场都写成查案，更不能凭先前口角、传闻或后台数据就认定主控是凶手。';
+function courtAftermathBrief(s=state,scope=null,recall=null){
+  const m=courtAftermathActive(s);if(!m)return courtCasePublicBrief(s)+courtPublicEcho(s,scope,recall);
+  return courtPublicEcho(s,scope,recall)+'\n【六宫猝逝余波】'+m.names.join('、')+'猝然身故，宫中正在料理后事，太医奉命复核。此事已公开，死因没有定论。按亲疏和立场来写：旧交可以哀伤，旧部怕没有去处，旁人暂敛锋芒。只有与本轮相关时带出，不把每场都写成查案，更不能凭先前口角、传闻或后台数据就认定主控是凶手。';
 }
 function recordCourtDeath(id,story){
   if(courtCurrents().some(c=>c.inquest&&(c.deceased||c.victim)===id))return;
@@ -16319,8 +16766,111 @@ function sceneActPronoun(who,part){
   if(!male)return text;
   return text.replace(/^([（(]?\s*)她(?!们)/,'$1他');
 }
+// 到场、遣使和引话分开。姓名只用来找存档键，叙事和称呼用当前位号。
+function sceneNameNow(text,s=state){
+  if(!text||typeof text!=='string')return text;
+  for(const [id,n] of Object.entries(s.npcs||{})){
+    if(!(n?.lifeArc?.rankChanged||s.courtTable)||!isConsortNpc(id,n))continue;
+    const label=npcLifeName(id,s);
+    for(const from of [id,n.name]){
+      if(from&&from!==label&&from!==n.realName&&from.length>=2&&text.includes(from)&&!label.includes(from))
+        text=text.replaceAll(from,label);
+    }
+  }
+  return text;
+}
+function scenePresentHere(id,stage,entrance=false){
+  if(!id||!stage)return false;
+  const plain=String(stage).replace(/「[^」]*」|“[^”]*”|『[^』]*』/gu,'');
+  if(entrance)return whoNamesOf(id).some(name=>plain.split(name).slice(1).some((rest,i)=>
+    !/(?:等|等到|要是|倘若|如果|若|盼|请|去叫|昨日|说起|听说)[，、 ]*$/u.test(plain.split(name)[i])&&
+    /^(?:本人|亲自|这才|这时|也|已|正|忽然|随后|从[^，。！？]{1,9}|掀帘|缓步|款步|一同|刚|闻声|随即|自[^，。！？]{1,9})*(?:进殿|入殿|进来|入内|进了|进门|走进|走了进|走来|现身|到场|来到|赶到|到了门|赶来|进屋)/.test(rest)));
+  return whoNamesOf(id).some(name=>plain.split(name).slice(1).some(rest=>
+    /^(?:本人|亲自|这才|这时|也|已|正在?|就|忽然|随后|从[^，。！？]{1,9}|掀帘|缓步|款步|微微|一同|刚|闻声|随即|自[^，。！？]{1,9})*(?:进殿|入殿|进来|入内|进了|进门|走进|走了进|走来|现身|到场|来到|在场|落座|坐在|站在|上前|在旁|在座|行礼|起身|开口|应声|迎了出来|抬眼|向你|答道|开了口|笑道|抬手|递来|端起|握住|看着你)/.test(rest)));
+}
+function sceneStageText(p){
+  return [p?.narrative,...(Array.isArray(p?.scene?.parts)?p.scene.parts:[])
+    .filter(x=>['narr','narration','旁白'].includes(x?.type||x?.t)).map(x=>x.text)].filter(Boolean).join(' ');
+}
+function sceneEnvoy(p){
+  if(!p?.scene||p._fest||p._promotion)return null;
+  const sc=p.scene,parts=Array.isArray(sc.parts)?sc.parts:[];
+  const speech=[sc.line,...parts.filter(x=>x?.type==='say').map(x=>x.text)].join(' ');
+  const stage=sceneStageText(p);
+  // 转述的旧闻不能把正在说话的妃嫔变成使者。只认当场经过，或使者本人的自陈。
+  const plain=t=>String(t||'').replace(/「[^」]*」|“[^”]*”|『[^』]*』/gu,'');
+  const servant=/奴婢|奴才|我家主子|奉命/.test(plain(speech))||isServantWho(sc.who);
+  const material=[stage,...parts.filter(x=>x?.type==='act').map(x=>x.text),servant?speech:''].map(plain).join(' ');
+  if(!/(?:派|遣|托|打发|身边|宫里|宫中|命|叫|差|奉|替|传话|捎话|带话|让奴)/.test(material))return null;
+  for(const [id,n] of Object.entries(state.npcs||{})){
+    if(!isConsortNpc(id,n)||npcStoryExit(state,id)||scenePresentHere(id,stage))continue;
+    for(const name of whoNamesOf(id)){
+      const at=material.indexOf(name);
+      if(at<0)continue;
+      const left=material.slice(Math.max(0,at-12),at),right=material.slice(at+name.length,at+name.length+32);
+      if(/(?:听说|上回|从前|昨日|那日|提起|记得|传闻|前些日子)[^。！？]*$/.test(left))continue;
+      const sent=right.match(/^(?:宫里|宫中|殿里|身边|手下|亲自|又|特意|便|的|正|才|已|刚)*(?:差|叫|让|派|遣|命|托|使|打发)(?:了|来|人|身边|自己|贴身|一名|个|一位|小|的|宫里|心腹|过来|当值)*(宫女|宫人|内侍|太监|侍女|嬷嬷|姑姑|奴婢|奴才)/);
+      const maid=right.match(/^(?:身边|宫里|宫中|殿里|门下|的)(?:的|当值|掌事|小|一名|那名|贴身|大)*(宫女|宫人|内侍|太监|侍女|嬷嬷|姑姑)/);
+      const speaks=/奉$|替$|代$/.test(left)&&/^(?:之命|的意思|的吩咐|的命|来|传|送|带|问|递)/.test(right);
+      if(!sent&&!maid&&!speaks&&!(servant&&/^(?:差|打发|派|托|遣)(?:了|来)?人/.test(right)))continue;
+      if(!servant&&parts.some(x=>x?.type==='say'&&isConsortNpc(canonicalSceneWho(x.who),state.npcs[x.who])&&canonicalSceneWho(x.who)!==id))continue;
+      const role=sent?.[1]||maid?.[1]||(/奴才/.test(speech)?'内侍':'宫女');
+      const explicit=[...parts.filter(x=>['act','say'].includes(x?.type)).map(x=>x.who),sc.who]
+        .find(w=>!isPlaceholderWho(w)&&isServantWho(w)&&!isConsortNpc(w,state.npcs[w]));
+      return {from:id,who:explicit||'传话'+({奴婢:'宫女',奴才:'内侍',太监:'内侍'}[role]||role)};
+    }
+  }
+  return null;
+}
+function sceneEnvoyBrief(scene){
+  const e=scene?.envoy;
+  if(!e)return '';
+  const sender=dispName(e.from);
+  return '\n【当场】说话的是'+e.who+'，奉'+sender+'之命来。'+sender+'本人不在场。来人只知交代给自己的话和眼前所见，只能代为转达。转引原话用 quote 标原主。此刻不替原主表态、承诺或结算私交。';
+}
+function guardScenePresence(p,ctx){
+  if(!p||ctx?.banquet||ctx?.destiny||p._fest)return '';
+  const sc=p.scene;
+  if(typeof p.narrative==='string')p.narrative=sceneNameNow(p.narrative);
+  if(!sc)return ctx?.envoy&&scenePresentHere(ctx.envoy.from,p.narrative)?sceneEnvoyBrief(ctx):'';
+  if(sc.parts&&(!Array.isArray(sc.parts)||sc.parts.some(x=>x&&!x.type||x?.type&&!x.text))&&
+      typeof Game!=='undefined'&&Game.sceneParts){
+    const normalized=Game.sceneParts(sc);
+    if(normalized?.length)sc.parts=normalized;
+  }
+  const parts=Array.isArray(sc.parts)?sc.parts:[];
+  if(typeof sc.line==='string')sc.line=sceneNameNow(sc.line);
+  for(const x of parts)if(x&&x.type!=='quote'&&typeof x.text==='string')x.text=sceneNameNow(x.text);
+  const e=ctx?ctx.envoy:sceneEnvoy(p);
+  if(!e)return '';
+  const isSender=w=>w&&(canonicalSceneWho(w)||w)===e.from;
+  // 有本人入场的明文，且真有她自己的台词，才算当面交接。
+  if(ctx&&scenePresentHere(e.from,sceneStageText(p),true)&&
+    (parts.some(x=>x?.type==='say'&&isSender(x.who))||!parts.length&&sc.line&&isSender(sc.who)))return '';
+  const onStage=parts.filter(x=>['act','say'].includes(x?.type));
+  const speech=[sc.line,...onStage.filter(x=>x.type==='say').map(x=>x.text)].join(' ').replace(/「[^」]*」|“[^”]*”/g,'');
+  if(ctx&&(/本宫|嫔妾|臣妾/.test(speech)||scenePresentHere(e.from,sceneStageText(p))||
+      onStage.some(x=>x?.type==='act'&&scenePresentHere(e.from,x.text))||
+      (isSender(sc.who)||onStage.some(x=>isSender(x.who)))&&!/奴婢|奴才|我家|主子|回禀|转告|原话/.test(speech)))
+    return sceneEnvoyBrief(ctx);
+  // 开场已明写遣使，却把主人的原话标成 say 时，只作引语。续聊须走上面的在场校验。
+  if(!ctx&&/本宫|嫔妾|臣妾/.test(speech)){
+    const quote=text=>({type:'quote',who:e.from,text});
+    if(sc.line&&!parts.some(x=>x.type==='say')){
+      parts.push(quote(sc.line));sc.parts=parts;delete sc.line;
+    }
+    for(const x of parts)if(x?.type==='say'&&/本宫|嫔妾|臣妾/.test(x.text)&&
+      (isSender(x.who)||!x.who||isPlaceholderWho(x.who)))Object.assign(x,quote(x.text));
+  }
+  sc.who=e.who;
+  if(Array.isArray(sc.speakers))sc.speakers=sc.speakers.filter(w=>!isSender(w));
+  for(const x of onStage)if(isSender(x.who)||isPlaceholderWho(x.who))x.who=e.who;
+  return '';
+}
 function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「…」时，先认 parts 里的 say.who／拜访对象，再从叙述里认人
   const retired=storyExitAliases(state);
+  const envoy=sceneEnvoy(p);
+  if(envoy)return envoy.who;
   const raw=String((sc&&sc.who)||(p&&p.eventSource)||'').trim();
   if(!isPlaceholderWho(raw)&&!retired.has(raw))return raw;
   const parts=Array.isArray(sc&&sc.parts)?sc.parts:[];
@@ -16329,11 +16879,11 @@ function sceneSpeaker(p,sc){ // 定对话对方：模型漏写 who 或写成「�
   if(partWho.length===1)return partWho[0];
   if(!isPlaceholderWho(sceneWhoHint)&&!retired.has(sceneWhoHint))return sceneWhoHint; // 主动拜访：拜访对象比叙述里被提及的人更可靠
   if(partWho.length>1)return partWho[0]; // 一轮里几个人都开了口：认最先开口的那个
-  const line=[String((sc&&sc.line)||''),...parts.map(x=>String((x&&x.text)||x||'')),String((p&&p.narrative)||'')].join(' ');
+  const line=sceneStageText(p);
   const npcs=(state&&state.npcs)||{},proto=String((state&&state.protagonist&&state.protagonist.name)||'');
   let best='',bestHits=0,tie=false;
   for(const id in npcs){
-    if(!id||id===proto||npcStoryExit(state,id,npcs[id]))continue;
+    if(!id||id===proto||npcStoryExit(state,id,npcs[id])||!scenePresentHere(id,line))continue;
     const n=npcs[id]||{};let hits=0;
     for(const nm of [id,n.name,n.realName]){const s=String(nm||'').trim();if(s.length<2||s===proto)continue;const c=line.split(s).length-1;if(c>hits)hits=c}
     if(!hits)continue;
@@ -16366,11 +16916,12 @@ function sceneHandoffTarget(parts,narr,cur){ // 该不该把对话人交回正�
   const says=(parts||[]).filter(p=>p&&p.type==='say').map(p=>String(p.text||'')).join(' ');
   const acts=(parts||[]).filter(p=>p&&p.type==='act').map(p=>String(p.text||'')).join(' ');
   const narrs=(parts||[]).filter(p=>p&&p.type==='narr').map(p=>String(p.text||'')).join(' ');
-  const strayEmp=(parts||[]).some(p=>p&&p.type==='say'&&/朕|寡人/.test(String(p.text||''))&&!isEmpId(p.who)); // 只有帝自称，却挂在旁人名下
+  const strayEmp=(parts||[]).some(p=>p&&p.type==='say'&&/朕|寡人/.test(String(p.text||'').replace(/「[^」]*」|“[^”]*”/gu,''))&&!isEmpId(p.who)); // 只有帝自称，却挂在旁人名下
   if(strayEmp)return emperorSceneId();
   if(!isServantWho(curW))return '';
   const scene=String(narr||'')+' '+narrs+' '+acts;
-  const presence=/御案|御笔|御前|御览|御座|龙颜|龙袍|天子/.test(scene)||/(^|[。！？；\s])(陛下|皇上|圣上)[，,]/.test(says); // 「上首」是座次、「御书房／御膳房」是地方：都不等于帝在场
+  const presence=[emperorSceneId(),'天子','圣上','皇上','陛下'].some(w=>scenePresentHere(w,scene))&&
+    !/奴婢|奴才|老奴|小的/.test(says); // 提到御前、御笔或转引口谕都不能交人
   return presence?emperorSceneId():'';
 }
 function whoNamesOf(id){ // 一个人物的三种叫法：存档键、官称、本名
@@ -16429,6 +16980,7 @@ function applySceneHandoff(parts,narr,cur){ // 交人：未标 who 的台词归�
     }
     return away;
   }
+  if(typeof sceneCtx!=='undefined'&&sceneCtx?.envoy)return '';
   const to=sceneHandoffTarget(parts,narr,cur);
   if(!to)return '';
   const curName=String(cur||'');
