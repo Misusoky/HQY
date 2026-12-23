@@ -825,5 +825,64 @@ test('否定见闻与问句不充当指认，括号内本人对白和动作分�
  assert.ok(!r("chapter.c.lines.at(-1).segments.some(s=>s.act?.includes('妾身'))"));
  await f.reply(f.report(1,'颜更衣','我没见过来人，但我亲耳听见她认了。'),'再问来由。');
  assert.equal(r('settled().length'),2);
- assert.match(r('chapter.shape'),/-C$/);
+ assert.match(r('chapter.shape'),/-C03\.1\.1$/);
+});
+
+test('分段校验只扣一次，独立回答保留，坏句及依赖结论均不进回看',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r('openChapter()');
+ await f.reply(f.report(1,'颜更衣','我没看清来人。一定是有人挡着。因此得去找她。',{extra:[{type:'act',who:'颜更衣',text:'垂下眼。'}]}));
+ assert.equal(r('settled().length'),1);
+ assert.match(r('chapter.c.lines.at(-1).text'),/没看清/);
+ assert.doesNotMatch(r('chapter.c.lines.at(-1).text'),/挡着|因此/);
+ await f.reply(f.report(1,'颜更衣','我亲眼看见她递了纸条。',{extra:[{type:'act',who:'颜更衣',text:'垂下眼，您能陪我去问么？'}]}),'颜更衣，怎么了？');
+ assert.equal(r('settled().length'),2);
+ assert.match(r('chapter.c.lines.at(-1).text'),/您能陪我去问么？/);
+ assert.ok(r("chapter.c.lines.at(-1).segments.every(x=>!x.act?.includes('？'))"));
+ assert.doesNotMatch(r("chapter.c.lines.map(x=>x.text).join('')"),/递了纸条/);
+ r('reload();openChapter()');
+ assert.doesNotMatch(r("JSON.stringify(chapter.c)"),/C03|挡着|递了纸条|因此得去/);
+ assert.equal(r('settled().length'),2);
+});
+test('未证实内容不能留下半句、单独动作或代裁，诊断精确到段和句',async()=>{
+ const f=routedFixture('fan','@ink-hui'),r=f.run;
+ r('openChapter()');
+ const who='颜更衣';
+ for(const [i,[text,code]] of [
+   ['我一定是看错了，所以才在这里。','C04.1.1'],
+   ['我没有看清。我愿意替你担保。','C01.1.2'],
+   ['我已等了许久。是她下令的。','C02.1.2'],
+   ['已经查过了。因此就是她。','C05.1.1'],
+   ['我亲耳听见了。','C03.1.1']
+ ].entries()){
+   await f.reply(f.report(1,who,text,{extra:[{type:'act',who,text:'低头。'}]}),i?'你听说了什么？':undefined);
+   assert.equal(r('chapter.shape'),'P2sa-'+code);
+   assert.equal(r('settled().length'),0);
+   assert.equal(r('state.mainLine.stage'),1);
+ }
+});
+test('已定裁决只采纳独立疑问，不让附带推论改判，保留原档进度与回执',async()=>{
+ for(const [k,choice] of [[1,'judge'],[2,'list']]){
+   const f=routedFixture('fan','@ink-songyan'),r=f.run;
+   if(k===2)r("state.mainLine.destinyBook.chapters[1]={done:true,roles:{low:'颜更衣'},facts:{seat:'后排',help:'颜更衣'}};state.mainLine.stage=2");
+   r("openChapter()");
+   const speaker=r("DestinyScenes.cloudPlan(state,chapter,'"+choice+"').locked.回应人");
+   f.out.push({who:speaker,say:'你还记得当时的时辰吗？已经查清了。'});
+   await r("Game.finishDestinyScene('"+choice+"')");await tick();
+   assert.equal(r('settled().length'),1);
+   assert.equal(r('state.mainLine.stage'),k+1);
+   assert.match(r("chapter.c.lines.map(l=>l.text).join('')"),/记得当时的时辰/);
+   assert.doesNotMatch(r("chapter.c.lines.map(l=>l.text).join('')"),/已经查清/);
+   assert.match(r('chats()[0].body.messages.at(-1).content'),/实际应对和确定后果由游戏稍后展示/);
+ }
+});
+test('不能拿其他人一句话替掉本人失实回答，也不能挪用残缺的引用',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r('openChapter()');
+ await f.reply(f.report(1,'颜更衣','我亲耳听见有人认下了。',{extra:[{type:'say',who:'陈皇后',text:'你愿到这里说话吗？'}]}));
+ assert.equal(r('settled().length'),0);
+ await f.reply(f.report(1,'颜更衣','我听说「一定是这样。你愿到这里说话吗？」'),'颜更衣，再说说。');
+ assert.equal(r('settled().length'),0);
+ assert.equal(r('state.mainLine.stage'),1);
+ assert.doesNotMatch(r('JSON.stringify(chapter.c.lines)'),/这里说话/);
 });

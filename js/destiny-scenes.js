@@ -652,7 +652,7 @@ const DestinyScenes=(()=>{
     const req=speaker?{type:'say',who:speaker,text:'此人亲口说的一句话'}:{type:'narr',text:'眼前可见的动作'};
     if(locked){
       const shape=speaker?{who:speaker,say:'一句顾虑或追问'}:{narr:'经手动作'};
-      return '【行动已锁定】只填起手与实际应对之间的一句话，至多四十字。不得代判、另许条件、增添事实或复述结局。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
+      return '【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
         可出场:b.present.filter(x=>x.id===speaker),章:ctx.title,当事人:b.subject,物件归属:b.object,未知:b.unknown,权限:b.handler,
         同盟:v.condition,已定行动:locked});
     }
@@ -687,11 +687,20 @@ const DestinyScenes=(()=>{
       if(beat.type==='say'){push('say',beat.text);continue}
       const body=beat.text.replace(/^[（(]([\s\S]*)[）)]$/,'$1');
       // 只有明确以本人身份开口的部分才归入对白。转述他人不能改换说话人。
-      for(const clause of body.split(/(?<=[。！？；])(?=[^」”』])/)){
+      for(const clause of body.split(/(?<=[。！？!?；])(?=[^」”』！？!?])/)){
         const direct=clause.match(/^(.*?)(?:低声|轻声|小声|迟疑地)?(?:问道|说道|答道|回道|道|说|问)?[：:]?[「“『]([^」”』]+)[」”』][。！？]?$/);
         const self=/(?:^|[，：、,]\s*)(?=(?:我|臣妾|妾身|嫔妾|本宫|朕|奴婢|奴才|妾|(?:小主|娘娘|陛下)[，！、]))/;
-        if(direct&&self.test(direct[2])&&!/(?:听|传|转述|学着|复述|有人|旁人|人家|记得)/.test(direct[1])){
+        const question=t=>/[？?]$/.test(t.trim());
+        if(direct&&(self.test(direct[2])||question(direct[2]))&&!/(?:听|传|转述|学着|复述|有人|旁人|人家|记得)/.test(direct[1])){
           push('act',direct[1]);push('say',direct[2]);continue;
+        }
+        if(question(clause)&&!/[「」『』“”"]/.test(clause)){
+          // 带显式说话边界的动作留在动作栏。没有标明动作的完整问句直接作台词。
+          const boundary=clause.match(/^(.+?)(?:[：:]|[，,](?=你|您|谁|何|怎|哪|可|能|是否|为何))(.+[？?])$/);
+          if(boundary&&!self.test(boundary[1])){
+            push('act',boundary[1]);push('say',boundary[2]);
+          }else push('say',clause);
+          continue;
         }
         const m=clause.match(self);
         if(!m){push('act',clause);continue}
@@ -708,6 +717,60 @@ const DestinyScenes=(()=>{
       .replace(/(未曾|并未|从未|不曾|没有|未能|没能|不敢|没|未)(?:曾|能|得以)?(?:亲眼看见|亲耳听见|听见|看见|瞧见|证实|查明|坐实)/g,'未见')
       .replace(/(?:可曾|是否|有没有|能否|可有)(?:亲眼看见|亲耳听见|证实|查明|坐实)/g,'可知')
     ).join('');
+  }
+  // 规则编号只描述语义类别。越权决定、代人发言须整场退回；未证实的叙述只可按完整句剔除。
+  const claimRules=[
+    {id:'C01',hard:true,pattern:/准予|应允|朕准|本宫准|答允|不答应|不接受|不肯答应|我愿意|我愿为|我同意|我拒绝/},
+    {id:'C02',hard:true,pattern:/亲口吩咐|吩咐的|下令的|命我|让人撤|受人之托/},
+    {id:'C03',pattern:/亲眼看见|亲耳听见/},
+    {id:'C04',pattern:/果然是|查明|证实|坐实|确是|确系|必是|一定是/},
+    {id:'C05',pattern:/已经|已然|即刻|从此|往后便/}
+  ];
+  // 先检查原始的所有署名和职权，再审句。只保留原句，不切逗号、不拼接引文或因果链。
+  function reviewCloudClaims(rows,b,locked){
+    const facts=[b.title,b.subject,b.object,b.pressure,b.handler,locked?.起手].filter(Boolean);
+    const canonical=s=>s.replace(/[，。！？、：；\s]/g,'').replace(/已经|已然/g,'已');
+    const context=facts.map(canonical);
+    const result=[];
+    let removed='',dependent=false;
+    for(const [i,row] of rows.entries()){
+      const quoted=/[「」『』“”"（）()]/.test(row.text);
+      const units=quoted?[row.text]:row.text.split(/(?<=[。！？!?])(?![。！？!?])/).filter(Boolean);
+      const kept=[];
+      for(const [j,unit] of units.entries()){
+        const sentence=unit.trim();
+        const claim=row.type==='say'?cloudClaim(sentence):sentence;
+        const matches=claimRules.filter(rule=>rule.pattern.test(claim));
+        const hard=matches.find(rule=>rule.hard);
+        const code=rule=>rule.id+'.'+(i+1)+'.'+(j+1);
+        if(hard)return {error:code(hard)};
+        // 时间词本身不证明已经办成；仅放行与本场既有事实逐字相符的陈述。
+        const grounded=matches.length===1&&matches[0].id==='C05'&&canonical(sentence).length>=4&&
+          context.some(f=>f.includes(canonical(sentence)));
+        if(matches.length&&!grounded){
+          removed ||= code(matches[0]);
+          dependent=true;
+          continue;
+        }
+        // 被删句可能是后文的前提。只有独立提问或重新明确主语的完整话可恢复。
+        if(dependent){
+          const fresh=/^(?:我|臣妾|妾身|嫔妾|本宫|朕|请|敢问|劳烦|能否|可否|谁|何人)/.test(sentence)||
+            /[？?]$/.test(sentence)&&/^(?:你|您|哪|怎|为何)/.test(sentence);
+          if(!fresh||sentence.length<5||/^(?:我|臣妾|妾身|嫔妾|本宫|朕)?(?:因此|所以|便|就|才|也|却|只好|这才|既然|于是|为此|那就|故而)/.test(sentence))continue;
+          dependent=false;
+        }
+        kept.push(unit);
+      }
+      if(kept.length)result.push({...row,text:kept.join('').trim()});
+    }
+    if(removed){
+      // 只有可独立交付的同一人答话才可计入。动作、应声、连接残句不能替代回答。
+      const speech=result.filter(r=>r.type==='say');
+      const expected=locked?.回应人;
+      if(!speech.some(r=>(!expected||r.who===expected)&&r.text.replace(/[^\u3400-\u9fff]/g,'').length>=4&&/[。！？!?]$/.test(r.text)))return {error:removed};
+      if(new Set(rows.map(x=>x.who).filter(Boolean)).size>1)return {error:removed};
+    }
+    return {rows:result,removed};
   }
   function cloudPayload(raw,form,ctx){
     // 诊断码只含固定结构标记、段数与失败位置，不取任意字段名、署名或正文。
@@ -820,10 +883,12 @@ const DestinyScenes=(()=>{
       if(ctx.k===1&&(/(?:我|臣妾|妾身|嫔妾).{0,8}(?:没有|没被|并未|并非|不是).{0,6}(?:撤|挪|席|签)|替.{0,8}(?:看|守|拿|保管|收)|怕风|风.{0,4}(?:吹|掀)|(?:你|您|娘娘|小主|旁人|他人)的?(?:席签|座签|席位|座位)|(?:我|妾身|臣妾|嫔妾).{0,5}(?:早来|来早|已有座)|原席|后排|添座|落座|入座|另排|换上.{0,6}[座席]签|坐到|坐回|领.{0,4}入席|换一席|谁也没撤/.test(claim)||
         who!==ctx.cast.low&&/(?:我|本宫|朕)的.{0,2}(?:签|座|席)/.test(text)))return reject('事实或权限','S');
       if(ctx.k===2&&/报复|挟怨|故意|有意撤|撤了.{0,4}(?:妃|嫔|娘娘|小主)|换回|调回|两班同时轮换/.test(text))return reject('事实或权限','R');
-      if(/(?:已经|已然|准予|应允|即刻|从此|往后便|朕准|本宫准|果然是|查明|证实|坐实|确是|确系|必是|一定是|亲眼看见|亲耳听见|亲口吩咐|吩咐的|下令的|命我|让人撤|受人之托|答允|不答应|不接受|不肯答应|我愿意|我愿为|我同意|我拒绝)/.test(claim))return reject('事实或权限','C');
       out.push(type==='narr'?{type,text}:{type,who,text});
     }
-    return out;
+    const checked=reviewCloudClaims(out,b,locked);
+    if(checked.error)return reject('事实或权限',checked.error);
+    if(checked.removed&&ctx.shape)ctx.shape+='-'+checked.removed;
+    return checked.rows;
   }
   // 问答不写入证据或判词。人事、原卷或职掌变动时保留旧对白，重新核问。
   function inquiry(s,d){

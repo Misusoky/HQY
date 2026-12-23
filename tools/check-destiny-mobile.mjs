@@ -163,10 +163,12 @@ async function run(id,alt){
       if(alt){
         await page.waitForSelector('#retryCloudReply');
         const before=await page.evaluate(()=>sceneCtx.lines.filter(l=>l.who==='me').length);
-        replies.push({role:'low',line:'妾身并未亲眼看见。只瞧见托盘里的签。'});
+        replies.push({role:'low',line:'妾身并未亲眼看见。只瞧见托盘里的签。（望向门前。你可知是谁让撤的？）'});
         await tap('#retryCloudReply');
         await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('只瞧见托盘里的签'));
         assert.equal(await page.evaluate(()=>sceneCtx.lines.filter(l=>l.who==='me').length),before);
+        assert.ok(await page.evaluate(()=>sceneCtx.lines.at(-1).segments.some(row=>row.text?.includes('你可知是谁让撤的？'))));
+        assert.ok(await page.evaluate(()=>sceneCtx.lines.at(-1).segments.every(row=>!row.act?.includes('？'))));
         console.log('未采纳后重试本人回话，不重复记录玩家问题');
       }
       const requests=inkRequests.size;
