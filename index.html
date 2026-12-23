@@ -88,7 +88,7 @@
           <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
           <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
         </div>
-        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、家中、性情与所长、入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、家中、性情、入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
         <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
         <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">拟定初封和家谱</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>
@@ -681,7 +681,7 @@ if (navigator.standalone === true ||
 <script src="js/butterfly-save-consent.js?v=290"></script>
 <script src="js/butterfly-tasks.js?v=291"></script>
 <script src="js/butterfly.js?v303"></script>
-<script src="js/game.js?v=341"></script>
+<script src="js/game.js?v=364"></script>
 <script src="js/panel-guides.js?v=322"></script>
 </body>
 </html>
