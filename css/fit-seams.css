@@ -17,3 +17,35 @@
 @media(max-height:480px){
   #fitItems.fit-looks{grid-auto-columns:auto}
 }
+
+/* 衣架行高独立于物品数量；空栏与满栏保持同一画框。 */
+#fitting{--fit-rack-h:clamp(90px,calc(10dvh + 10px),110px);--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
+#fitting .rm-card{grid-template-rows:42px minmax(0,1fr) var(--fit-rack-h) 52px}
+#fitItems{min-height:0;align-content:start}
+#fitItems .fit-empty{grid-column:1/-1;align-self:center;white-space:normal;width:max-content;max-width:100%;font-size:13px}
+#fitting nav button[aria-pressed=true]{background:var(--gauze-wash);color:var(--cinnabar);box-shadow:none}
+#fitting nav button[aria-pressed=true]::after{content:"";position:absolute;inset-inline-end:5px;top:50%;transform:translateY(-50%);width:10px;height:10px;background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none}
+#fitItems.fit-looks button[data-fit-accessory]{grid-template-columns:58px minmax(0,1fr);grid-template-rows:1fr 1fr;gap:1px 8px;padding:6px 9px;text-indent:0;letter-spacing:0;text-align:center}
+#fitItems.fit-looks button[data-fit-accessory] .fit-accessory-thumb{grid-row:1/3;grid-column:1;align-self:center;display:grid;place-items:center;width:58px;height:58px;background:color-mix(in srgb,var(--paper-deep) 65%,transparent);border-radius:5px}
+.fit-accessory-thumb svg{display:block;width:54px;height:54px}
+#fitItems.fit-looks button[data-fit-accessory] .fit-accessory-title{grid-column:2;grid-row:1;align-self:end;white-space:normal;line-height:1.25;font-size:14px;overflow-wrap:anywhere}
+#fitItems.fit-looks button[data-fit-accessory] small{grid-column:2;grid-row:2;align-self:start;line-height:1.4;font-size:12px}
+#fitting .fit-askbar[hidden]{display:none}
+#fitting .fit-askbar{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:10px;min-width:0}
+#fitting .fit-askbar .fit-ask-label{flex:1;min-width:0;font-size:13px;line-height:1.35;overflow-wrap:anywhere;color:var(--ink-soft)}
+#fitting .fit-askbar small:not([hidden]){display:block;color:var(--emphasis);font-size:11px}
+#fitting .fit-askbar button{flex:0 0 52%;min-width:0}
+#fitting .rm-card.fit-with-ask{grid-template-rows:42px minmax(0,1fr) var(--fit-rack-h) 54px 52px}
+@media(min-height:610px) and (max-aspect-ratio:4/5){
+  #fitting .rm-card{grid-template-rows:42px minmax(0,1fr) 52px var(--fit-rack-h) 52px}
+  #fitting .rm-card.fit-with-ask{grid-template-rows:42px minmax(0,1fr) 52px var(--fit-rack-h) 54px 52px}
+  #fitting .fit-askbar{grid-row:5}
+  #fitting nav button[aria-pressed=true]{box-shadow:none}
+  #fitting nav button[aria-pressed=true]::after{inset-inline-end:2px;width:8px;height:8px}
+}
+@media(max-height:480px){
+  #fitting .rm-card{grid-template-rows:36px minmax(0,1fr) 44px}
+  #fitting .rm-card.fit-with-ask{grid-template-rows:36px minmax(0,1fr) 44px 44px}
+  #fitting .fit-askbar{grid-row:3}
+  #fitting .fit-empty{width:auto}
+}
