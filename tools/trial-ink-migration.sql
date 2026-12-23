@@ -45,3 +45,5 @@ CREATE TABLE IF NOT EXISTS trial_pool_invoice_reconciliation (
 -- free-trial attempts for the same day and provider, excluding paid calls.
 -- A provider-wide bill (including other sites) can be used as a conservative upper
 -- bound; do not zero ambiguous attempts or overwrite this row on a retry.
+
+CREATE INDEX IF NOT EXISTS trial_ink_interrupted ON trial_ink_receipts(created_at) WHERE attempts='[]' AND settled=0 AND quote=0;

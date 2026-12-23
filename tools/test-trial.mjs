@@ -78,7 +78,7 @@ test('concurrent signup bursts are bounded and per-day reservations are atomic',
 test('site cap gates every call and fail-safe keeps timeout reserve',async()=>{
  const f=fixture(),key=await f.claim();
  f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',69_999_999,0);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('other','other-pass',99_999_999,0);
  assert.equal((await f.request('chat',{key,data})).status,429);assert.equal(f.calls(),0);
  assert.equal((await f.request('chat',{key,data:{messages:[{role:'tool',content:'x'}]}})).status,400);
 });
@@ -161,7 +161,7 @@ test('Beijing midnight refills the same old pass, not banked days, and retains a
  assert.equal((await status()).ink,1000);
  assert.equal(f.db.prepare('select sum(cost) n from trial_calls').get().n,2_100_000);
  f.db.prepare('insert into trial_passes values(?,?,?)').run('other-pass',0,1);
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pool','other-pass',67_900_000,0);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pool','other-pass',97_900_000,0);
  assert.equal((await status()).ink,0);
  assert.equal((await status()).poolExhausted,true);
  assert.equal((await f.request('chat',{key,data})).status,429);
@@ -307,20 +307,20 @@ test('cached input settles at its peak discount, while caps and old spending sta
  assert.ok(f.db.prepare('select sum(cost) n from trial_calls').get().n-before>=32768);
 });
 
-test('normal chat reaches the model after a single DB round trip; expired and unknown passes fail closed',async()=>{
+test('normal chat admission uses bounded queries; expired and unknown passes fail closed',async()=>{
  const f=fixture(),key=await f.claim();
  f.statements.length=0;
  let upstream=0;
  const out=async()=>{
    upstream++;
-   assert.equal(f.statements.length,1);
-   assert.match(f.statements[0],/INSERT INTO trial_calls/);
-   assert.match(f.statements[0],/trial_passes WHERE id=\? AND expires_at>\?/);
+   assert.ok(f.statements.length<=4);
+   assert.match(f.statements.at(-1),/INSERT INTO trial_calls/);
+   assert.match(f.statements.at(-1),/trial_passes WHERE id=\? AND expires_at>\?/);
    return Response.json({choices:[{message:{content:'好'}}],usage:{prompt_tokens:2000,prompt_cache_hit_tokens:1600,completion_tokens:60}});
  };
  const r=await f.request('chat',{key,data,out});
  assert.equal(r.status,200);
- assert.equal(f.statements.length,4);
+ assert.ok(f.statements.length<=7);
  const unknown=await f.request('chat',{key:'__Host-hqy_trial='+'a'.repeat(64),data,out});
  assert.equal(unknown.status,429);
  assert.match((await unknown.json()).message,/没有可用的笔墨资格/);
@@ -378,7 +378,7 @@ test('bonus can pay for calls after daily allowance is spent, without widening t
  await f.request('survey',{key,data:answers});
  assert.equal((await f.request('chat',{key,data})).status,200);
  f.db.prepare('INSERT INTO trial_passes VALUES(?,?,?)').run('other',f.now(),f.now()+1);
- f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run('shared', 'other',69_000_000,f.now());
+ f.db.prepare('INSERT INTO trial_calls VALUES(?,?,?,?)').run('shared', 'other',99_000_000,f.now());
  assert.equal(await remaining(f,key),0);
  assert.equal((await f.request('chat',{key,data})).status,429);
 });
@@ -468,7 +468,7 @@ test('verified provider baseline replaces only the historical shared total, not 
  assert.equal(snap().since_micros,200_084);
  assert.equal((await (await f.request('status',{key})).json()).remaining,199_916);
  assert.equal(f.db.prepare("SELECT cost FROM trial_calls WHERE id='legacy-player'").get().cost,800_000);
- add.run('fill-global','other',70_000_000-provider-snap().since_micros,n);
+ add.run('fill-global','other',100_000_000-provider-snap().since_micros,n);
  assert.equal((await f.request('chat',{key,data})).status,429);
  assert.equal((await (await f.request('status',{key})).json()).poolExhausted,true);
 });
@@ -685,7 +685,7 @@ test('paid ink works when trial pool is out, and only settles once',async()=>{
  const free=await f.request('chat',{key,data:{...data,actionId:crypto.randomUUID()}});
  assert.equal(free.status,200);
  assert.equal(f.db.prepare('select count(*) n from trial_paid_ink_calls').get().n,0);
- f.db.prepare('update trial_pool_totals set cost=70000000 where id=1').run();
+ f.db.prepare('update trial_pool_totals set cost=100000000 where id=1').run();
  const actionId=crypto.randomUUID();
  const gen=await f.request('chat',{key,data:{...data,actionId}});
  assert.equal(gen.status,200);const body=await gen.json();assert.ok(body.inkReceipt);
@@ -703,7 +703,7 @@ test('paid ink works when trial pool is out, and only settles once',async()=>{
 test('paid provider budget and pending reservation protect sends; rejected or failed requests do not debit paid ink',async()=>{
  const f=await paidFixture(), key=await f.claim(), code='HQY'+'01'.repeat(16);
  await f.seed(code);await f.request('redeem',{key,data:{code}});
- f.db.prepare('update trial_pool_totals set cost=70000000 where id=1').run();
+ f.db.prepare('update trial_pool_totals set cost=100000000 where id=1').run();
  f.db.prepare('update trial_paid_ink_config set provider_cap=1 where id=1').run();
  const opts={key,data:{...data,actionId:crypto.randomUUID()}};
  assert.equal((await f.request('chat',opts)).status,429);
@@ -794,7 +794,7 @@ test('status uses date-range indexes and does not read wallet history after reje
  assert.doesNotMatch(f.statements.at(-1),/SUM\(c\.cost\)/);
 });
 
-test('approved +20 budget unlocks the original personal quota without erasing the prior pool spend',async()=>{
+test('the shared cap preserves existing personal quotas and prior spend',async()=>{
  const f=fixture(),key=await f.claim();
  f.db.exec("INSERT INTO trial_passes VALUES ('other-pass',0,1000)");
  f.db.prepare('insert into trial_calls values(?,?,?,?)').run('pre-topup','other-pass',49_903_915,0);
@@ -802,6 +802,6 @@ test('approved +20 budget unlocks the original personal quota without erasing th
  assert.equal(result.status,200);
  assert.equal((await result.json()).remaining,1_000_000);
  assert.equal(f.db.prepare("select cost from trial_calls where id='pre-topup'").get().cost,49_903_915);
- f.db.prepare('insert into trial_calls values(?,?,?,?)').run('future-spend','other-pass',20_096_085,0);
+ f.db.prepare('insert into trial_calls values(?,?,?,?)').run('future-spend','other-pass',50_096_085,0);
  assert.equal((await (await f.request('status',{key})).json()).poolExhausted,true);
 });

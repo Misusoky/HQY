@@ -34,7 +34,10 @@ async function attempt(fetcher,model,secret,url,payload,ms,wallClock){
       const choice=body?.choices?.[0];
       if(filterCodes.has(code)||choice?.finish_reason==='content_filter'||choice?.message?.refusal)
         return result('filtered');
-      if(!response.ok)return result(!usage&&unavailableCodes.has(code)?'not_admitted':'upstream_error');
+      if(!response.ok){
+        const denied=!usage&&(unavailableCodes.has(code)||(model===DEEPSEEK&&[401,402,422,429].includes(status)&&!!body?.error));
+        return result(denied?'not_admitted':'upstream_error');
+      }
       const content=choice?.message?.content;
       if((typeof content==='string'&&content.trim())||(Array.isArray(content)&&
         content.some(part=>typeof part?.text==='string'&&part.text.trim())))

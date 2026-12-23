@@ -5,7 +5,7 @@ import {paidInkConfig,paidBalanceSql,paidHoldSql,redeemPaidInk,issueInkRecovery,
 const MODEL = 'deepseek-flash';
 const LIMIT = 1_000_000; // 1,000 笔墨; storage is in millionths of CNY
 const SURVEY_REWARD = 1_000_000;
-const TOTAL = 100_000_000; // cumulative; Wynn approved raising total free-trial budget ceiling to 100 CNY on Dec 23 Beijing time
+const TOTAL = 100_000_000; // cumulative shared budget, in microyuan
 const DAY = 86_400_000, BEIJING = 8*3_600_000;
 const REFILL_END = Date.parse('2027-01-01T00:00:00+08:00');
 const dayStart = now => Math.floor((Math.min(now,REFILL_END-1)+BEIJING)/DAY)*DAY-BEIJING;
@@ -49,15 +49,16 @@ function isOffPeak(now){
 }
 function completedCost(usage,at){
   const input=usage?.prompt_tokens,output=usage?.completion_tokens;
-  const seen=usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens;
   const miss=usage?.prompt_cache_miss_tokens;
+  const reported=usage?.prompt_cache_hit_tokens??usage?.prompt_tokens_details?.cached_tokens;
+  const seen=reported??(Number.isSafeInteger(input)&&Number.isSafeInteger(miss)?input-miss:0);
   if(![input,output,seen].every(Number.isSafeInteger)||input<0||output<0||seen<0||seen>input||
     (miss!=null&&(!Number.isSafeInteger(miss)||miss!==input-seen)))return null;
   const uncached=input-seen,offPeak=isOffPeak(at);
   // Nanoyuan records the exact published-rate product; existing quota units are microyuan.
   const nano=(uncached*2000+seen*40+output*8000)/(offPeak?2:1);
   if(!Number.isSafeInteger(nano))return null;
-  return {nano,micro:Math.ceil(nano/1000),cached:seen,uncached,output,band:offPeak?'off_peak':'peak'};
+  return {nano,micro:Math.ceil(nano/1000),cached:seen,uncached,output,cacheKnown:reported!=null||miss!=null,band:offPeak?'off_peak':'peak'};
 }
 function relayUsage(u){
   const c=u?.billing_usage?.claude_usage;
@@ -68,6 +69,30 @@ function relayUsage(u){
   }
   return {prompt_tokens:u?.prompt_tokens,completion_tokens:u?.completion_tokens,
     prompt_cache_hit_tokens:u?.prompt_cache_hit_tokens??u?.prompt_tokens_details?.cached_tokens??0};
+}
+// Estimated relay prices are calibrated against the provider's observed invoices.
+const RELAY_UNKNOWN_MICROS=3000, DIRECT_UNKNOWN_MICROS=4200;
+function providerAttemptCost(a, ceiling){
+  const official=a.model===MODEL;
+  const normalized=official?a.usage:relayUsage(a.usage);
+  const cost=completedCost(normalized,a.startedAt);
+  if(cost){
+    return {hold:official?cost.micro:Math.ceil(cost.uncached*2+cost.cached*.04+cost.output*8),
+      costBasis:official&&cost.cacheKnown?'official_usage':'usage_estimate',cost};
+  }
+  if(a.outcome==='not_admitted')return {hold:0,costBasis:'not_admitted',cost:null};
+  const average=official?DIRECT_UNKNOWN_MICROS:RELAY_UNKNOWN_MICROS;
+  return {hold:Math.min(ceiling,Math.max(average,Math.ceil(ceiling*.03))),costBasis:'usage_missing_estimate',cost:null};
+}
+let lastSweepAt=0;
+async function settleInterrupted(db,now){
+  if(now>=lastSweepAt&&now-lastSweepAt<60_000)return;
+  lastSweepAt=now;
+  const estimate='MIN(hold,MAX(10000,CAST((hold+19)/20 AS INTEGER)))';
+  await db.prepare(`UPDATE trial_ink_receipts SET hold=${estimate},
+    attempts=json_array(json_object('model',NULL,'outcome','interrupted','at',created_at,'hold',${estimate},'costBasis','interrupted_estimate'))
+    WHERE call_id IN(SELECT call_id FROM trial_ink_receipts WHERE attempts='[]' AND created_at<? AND settled=0 AND quote=0 ORDER BY created_at LIMIT 50)`)
+    .bind(now-600_000).run();
 }
 async function settleReceipt(db,id,actionId,receipt,now){
   const found=()=>db.prepare('SELECT quote FROM trial_ink_receipts WHERE pass_id=? AND action_id=? AND settled=1').bind(id,actionId).first();
@@ -170,14 +195,17 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     const paused=!!cachedPasses;
     // Fail closed to the old route until the production smoke test has passed.
     let rollout=null;
-    if(!paused && /^[!-~]+$/.test(String(env.DDTOKENS_API_KEY??'').trim())){
-      try{rollout=await db.prepare('SELECT enabled, pilot=? AS is_pilot FROM trial_ink_rollout WHERE id=1').bind(id).first()}catch{}
+    if(!paused){
+      rollout=await db.prepare('SELECT enabled, pilot=? AS is_pilot FROM trial_ink_rollout WHERE id=1').bind(id).first();
     }
     const useLedger=!!rollout;
+    if(useLedger&&id&&(action==='status'||action==='chat')){
+      try{await settleInterrupted(db,now)}catch{lastSweepAt=now}
+    }
     const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1||!!linkedFormalPass);
     const paid=useLedger?await paidInkConfig(db):null;
     const redemptionOpen=!linkedFormalPass&&useLedger&&rollout.enabled===1&&!paused&&paid?.enabled===1&&paid.provider_cap>0;
-    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''}-COALESCE((SELECT SUM(credit_micros) FROM trial_pool_invoice_reconciliation),0))`:poolTotal;
+    const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''}-COALESCE((SELECT SUM(credit_micros-MAX(billed_upper_micros-held_micros,0)) FROM trial_pool_invoice_reconciliation),0))`:poolTotal;
     const selectBalance=balanceSql(poolTotalSql,paid);
     const paidOnly=paid&&id?!!(await db.prepare('SELECT pass_id FROM trial_paid_ink_only_passes WHERE pass_id=?').bind(id).first()):false;
 
@@ -208,7 +236,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
         ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
-        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v3','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-invoice-credit','x-hqy-trial-admission':'open-v1'});
+        nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-metering-v4','x-hqy-trial-admission':'open-v1'});
     }
     if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
@@ -327,7 +355,8 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     if(metered&&input.body.inkType!=null&&!['hui','songyan'].includes(input.body.inkType))
       return error('请选择可用的笔墨。',400);
     const providerUnit=inputReserve+maxTokens*OUTPUT_RATE;
-    const reserve=metered&&prefer==='songyan'?providerUnit*3:providerUnit;
+    const relayEnabled=metered&&prefer==='songyan'&&/^[!-~]+$/.test(String(env.DDTOKENS_API_KEY??'').trim());
+    const reserve=relayEnabled?providerUnit*3:providerUnit;
     const actionId=metered?(input.body.actionId==null?crypto.randomUUID():uuid(input.body.actionId)):null;
     if(metered&&!actionId)return error('这次请求编号不对。',400);
     const callId=crypto.randomUUID();
@@ -382,21 +411,14 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     if (input.body.response_format?.type==='json_object') payload.response_format={type:'json_object'};
     if(metered){
       const relayBody={messages,max_tokens:maxTokens,stream:false};
-      const outcome=await routeTrial({...routing,upstream,wallClock:clock,relayKey:prefer==='songyan'?env.DDTOKENS_API_KEY:'',deepSeekKey:apiKey,
+      const outcome=await routeTrial({...routing,upstream,wallClock:clock,relayKey:relayEnabled?env.DDTOKENS_API_KEY:'',deepSeekKey:apiKey,
         relayBody,deepSeekBody:payload});
       let reserveUsed=0;
       const attempts=outcome.attempts.map(a=>{
-        const official=a.model===MODEL;
-        const normalized=official?a.usage:relayUsage(a.usage);
-        const cost=completedCost(normalized,a.startedAt);
-        // DeepSeek is priced at its published schedule. For the relay, actual prices
-        // come from the provider invoice; retain a conservative estimated budget hold.
-        const held=official&&cost?cost.micro:a.outcome==='not_admitted'?0:cost?
-          Math.ceil(((cost.uncached*2)+(cost.cached*.04)+(cost.output*8))):
-          providerUnit;
-        reserveUsed+=held;
-        return {model:a.model,status:a.status??null,id:a.providerId??null,at:a.startedAt,outcome:a.outcome,hold:held,
-          quotedAtKnownRate:!!(official&&cost),input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
+        const {hold,costBasis,cost}=providerAttemptCost(a,providerUnit);
+        reserveUsed+=hold;
+        return {model:a.model,status:a.status??null,id:a.providerId??null,at:a.startedAt,outcome:a.outcome,hold,costBasis,
+          quotedAtKnownRate:costBasis==='official_usage',input:cost?.uncached??null,cache:cost?.cached??null,output:cost?.output??null};
       });
       const u=outcome.data?.usage;
       const quote=outcome.outcome==='generated'?inkQuote(u,prefer):0;
