@@ -75,23 +75,38 @@ const Dressing=(()=>{
     ['烧蓝银燕簪','eastMarket',16,'银燕斜展双翅，身下坠一颗蓝珠。'],
     ['紫藤垂花步摇','westMarket',25,'银丝绕成藤蔓，紫晶小花垂成三串。'],
     ['双鱼碧玉梳','eastMarket',18,'半月玉梳上，两尾金鱼逐着水纹。'],
-    ['赤金双凤钗','westMarket',48,'双凤相向，口衔红宝石与垂珠。']
-  ].map(([name,city,price,desc])=>({
-    name,city,price,desc,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
+    ['赤金双凤钗','westMarket',48,'双凤相向，口衔红宝石与垂珠。'],
+    ['桃花胭脂','eastMarket',5,'将花色轻轻晕在两颊。','makeup'],
+    ['绛红口脂','westMarket',6,'唇上点绛，色泽鲜润。','makeup'],
+    ['螺子黛','westMarket',8,'蘸少许清水描成细眉。','makeup'],
+    ['茉莉妆粉','eastMarket',5,'轻扑面上，薄而清透。','makeup']
+  ].map(([name,city,price,desc,part='hair'])=>({
+    name,city,price,desc,part,tier:price<=6?'寻常':price<=18?'精巧':'珍罕'
   }));
   const byName=new Map(ornaments.map(o=>[o.name,o]));
+  function partOf(item){
+    if(!item?.name)return null;
+    if(rankGiftOf(item))return 'hair';
+    const name=String(item.name).trim(),known=byName.get(name);
+    if(known)return known.part;
+    const kind=String(item.kind||item.category||'').trim();
+    if(/玉佩|佩玉|禁步|腰佩|手镯|戒指|指环|扳指|项链|项圈|手链|手串|环佩|耳坠|耳环|耳珰/.test(name))return null;
+    if(/(?:胭脂|口脂|唇脂|妆粉|水粉|面脂|眉黛|螺子黛|黛粉|额黄|花钿|面靥)(?:一[盒匣枚支瓶罐])?$/.test(name)||/^(?:妆品|化妆品|妆容用品)$/.test(kind))return 'makeup';
+    if(/(?:簪子?|钗|步摇|珠花|绢花|绒花|宫花|头花|簪花|抹额|发梳|篦梳|玉梳|发箍|发带|发冠|凤冠|花冠)(?:一[匣对双副支枚])?$/.test(name)||/^(?:头饰|发饰)$/.test(kind))return 'hair';
+    return null;
+  }
   function match(item){
     return item&&!item.crafted?rankGiftOf(item)||byName.get(item.name):undefined;
   }
   function stock(name){
     const o=byName.get(name);
-    return o&&{name,kind:'首饰',quality:o.tier,description:o.desc,usable:false};
+    return o&&{name,kind:o.part==='makeup'?'妆品':'首饰',quality:o.tier,description:o.desc,usable:false};
   }
   function headId(part,id){
     return typeof id==='string'&&Object.hasOwn(heads[part],id)?id:'original';
   }
   function choices(part,worn,item){
-    if(!Object.hasOwn(heads,part))return [];
+    if(!Object.hasOwn(heads,part)||partOf(item)!==part)return [];
     const gift=rankGiftOf(item);
     if(gift)return part==='hair'&&gift.hair!==worn&&heads.hair[gift.hair]===gift.style
       ?[{id:gift.hair,name:gift.style}]:[];
@@ -142,7 +157,7 @@ const Dressing=(()=>{
   }
   function wear(s,part,id,item,maidId,save){
     const index=s.inventory?.indexOf(item)??-1;
-    if(index<0||rankGiftOf(item)||active(s,part)||!dressingAllowed(item)||!Object.hasOwn(heads,part))return false;
+    if(index<0||rankGiftOf(item)||active(s,part)||!dressingAllowed(item,part)||!Object.hasOwn(heads,part))return false;
     const maid=activePersonalMaids(s).find(row=>row.id===maidId);
     const before=headId(part,s.dressLayers?.[part]);
     if(!maid||!choices(part,before,item).some(c=>c.id===id))return false;
@@ -177,5 +192,5 @@ const Dressing=(()=>{
       s.dressLayers[key]=style;
     }
   }
-  return {exclusive,available,heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock};
+  return {exclusive,available,heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock,partOf};
 })();

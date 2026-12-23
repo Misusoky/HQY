@@ -3245,7 +3245,7 @@ const UI={
     const panes=[
       {k:'手作原料',html:'<section class="sec market-section" id="marketMaterial"><div class="sec-cap">手作原料 · '+materials.length+' 样</div>'+
         (groups||'<div class="sheet-note">本月原料尚未到。</div>')+'</section>'},
-      ...(ornaments.length?[{k:'首饰',html:section('marketOrnaments','梳妆首饰',ornaments)}]:[]),
+      ...(ornaments.length?[{k:'梳妆用品',html:section('marketOrnaments','发饰与妆品',ornaments)}]:[]),
       {k:'吃食杂物',html:section('marketFresh','吃食与小玩意',fresh)+
         (fresh.some(({it})=>it.origin==='standby')?'<div class="sheet-note">新鲜货未凑齐的部分，由市集常备货补上。</div>':'')}
     ];
@@ -3274,7 +3274,7 @@ const UI={
       <div class="itemrow"><span>市价</span><span class="cnt num">${esc(it.price)} 两</span></div>
       <div class="itemrow"><span>存货</span><span class="cnt num">${stock>0?'×'+stock:'售罄'}</span></div>
       ${it.desc?wide('看相',it.desc):''}
-      ${it.origin==='ornament'&&dressingOrnaments().length?wide('梳妆','可请贴身侍女按首饰样式搭配。内测可直接试换，无需购买。'):''}
+      ${it.origin==='ornament'&&dressingOrnaments().length?wide('梳妆','可请贴身侍女按用品的类别搭配发型或妆容。'):''}
       ${foodTasteTags({...it,src:'市集'}).length?wide('口味',foodTasteTags({...it,src:'市集'}).join(' · ')):''}
       ${it.mat&&this.materialEffectHint(it.name)?wide('成品倾向',this.materialEffectHint(it.name)+'，只影响概率'):' '}
       ${craftEffectDescription(it)?wide('效用',craftEffectDescription(it)):''}
