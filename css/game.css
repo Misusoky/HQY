@@ -766,7 +766,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   filter:drop-shadow(0 .4px .6px #f3d1a240);
 }
 .tabbar::before{content:""}
-.sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
+.sheet-head{position:relative;flex:none;display:flex;align-items:center;justify-content:flex-start;gap:clamp(4px,2vw,10px);padding:0 var(--gutter) 5px;border-bottom:1px solid var(--line)}
 /* 签条式标题：按菜单类别使用低饱和小画标。 */
 .sheet-title{display:flex;align-items:center;gap:9px;font-size:21px;line-height:1.35;letter-spacing:.06em}
 .sheet-title::before{
@@ -779,7 +779,8 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
 .sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
 #sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
-.sheet-close{font-size:14px;color:var(--ink-soft);letter-spacing:.1em;min-width:44px;min-height:44px;padding:0 4px}
+.sheet-close{font-size:18px;font-weight:700;color:var(--ink-soft);letter-spacing:.1em;min-width:48px;min-height:44px;padding:0 6px;margin-inline-start:auto;border-radius:3px;box-shadow:0 2px 6px transparent;transition:box-shadow .18s ease,color .18s ease}
+.sheet-close:active{box-shadow:0 2px 7px rgba(88,51,40,.24);color:var(--ink)}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--gutter) 24px;-webkit-overflow-scrolling:touch}
 /* 选中一门才艺时，只让新内容从右滑入，面板和标题不跳动。 */
 .skill-sheet-enter{overflow-x:hidden}
@@ -2070,7 +2071,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 /* 红纱、海棠缀线和金结滑动沿用原菜单。题签和右栏内容另排。 */
 .sheet-head .sheet-title{font:23px/1.25 var(--brush);overflow-wrap:anywhere;min-width:0}
 .sheet-head .sheet-close,.sheet-head .guide-open{flex:none}
-.sheet-head .sheet-close{font-size:15px}
+.sheet-head .sheet-close{font-size:18px;font-weight:700}
 .sheet-body .sec-cap:not(.heir-name){
   font-size:16px;line-height:1.55;color:var(--emphasis);letter-spacing:.065em;
 }

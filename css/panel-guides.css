@@ -4,7 +4,8 @@
   white-space:nowrap;cursor:pointer;pointer-events:auto;
 }
 .guide-open[hidden]{display:none}
-.sheet-head .guide-open,.poetry-mast .guide-open{margin-inline:auto 8px}
+.sheet-head .guide-open{margin-inline:0}
+.poetry-mast .guide-open{margin-inline:auto 8px}
 .sheet-head .sheet-title{min-width:0}
 /* 地图上用墨字，实景上用浅字。只在字后轻轻衬色，保留整块触控范围。 */
 :where(#screen-main,.mapview,.placeview)>.guide-open{
@@ -83,7 +84,6 @@
   .guide-layer{font-size:15px;line-height:1.45}
   .guide-head{font-size:16px}
   .panel-guide{padding:9px 12px 7px}
-  .sheet-head .guide-open{margin-inline:auto 3px}
 }
 @media(prefers-reduced-motion:no-preference){
   .guide-layer{animation:guide-enter .16s ease-out}
