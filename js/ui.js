@@ -1269,7 +1269,7 @@ const UI={
     const pStale=(adj.pendStale||[]).map(x=>pendText(x));
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
-    const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(pendText(item))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
+    const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(sceneNameNow(pendText(item),state))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
     const giftReplies=incomingGifts.map(x=>pendingRow(x,pendingWaitLabel(x.work.due)||'等对方')).join('');
@@ -1475,7 +1475,7 @@ const UI={
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     if(feastDutyPending(item))return back+`<div class="sec"><div class="sec-cap">${esc(item.t)}</div><p class="sheet-note">宫务 · 宴席，散席时核验。</p></div>`;
-    if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">按日程行礼</div></div>
+    if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">按日程行礼</div></div>
       <div class="sec"><div class="sec-cap">礼仪日程</div><div class="sheet-note">${esc(item.work?.note||'')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.work?.next||'')}</div></div>
       <div class="sheet-note">礼成后见于「本旬新鲜事」和大事记，不用催办。</div>`;
@@ -1489,7 +1489,7 @@ const UI={
     const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
-    return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div><div class="nd-rk">${status}</div></div>
+    return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${status}</div></div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}

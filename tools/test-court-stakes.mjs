@@ -970,3 +970,68 @@ test('争宠、积怨不凭空捏造召见或换位。手中实据明确指认�
   assert.equal(run("guesses.has('precedence')||guesses.has('dismissal')"),false);
   assert.equal(run('supported.join()'),'precedence,dismissal');
 });
+
+test('把柄涉及冷宫等处所仍可正常演绎，实质追加处分仍被拒绝',()=>{
+  const {run}=fixture();
+  run(`layoutRoll=()=>({won:true,roll:31});
+    const r=pressure(A),mark=layoutDrafts.get(r);
+    mark.facts.把柄='沈常在遣人将一幅画送去冷宫。';
+    const scene='你在御前摊开札记，道沈常在遣人将一幅画送去冷宫，沈常在答说此事有由头。你拿出乐署旧谱，说朱笔写着仍依旧腔。沈常在垂眼，不肯答后一句。';
+    const ending='帝再唤沈常在时，语气已不似从前亲近。';
+    const parse=words=>parseLayoutStory(JSON.stringify({status:mark.status,target:mark.target,purpose:mark.purpose,scene:words,ending}),mark,state);`);
+  assert.match(run('parse(scene)'),/送去冷宫/);
+  assert.throws(()=>run('parse(scene+"帝当场将沈常在打入冷宫。")'));
+  assert.throws(()=>run('parse(scene+"帝下旨罚她去冷宫。")'));
+});
+
+test('真实拜访对象开口时使用名册身份，不延续上一场的帝；主控别名不得被识作 NPC',()=>{
+  const {run}=fixture();
+  run(`var p={hasEvent:true,eventSource:'皇帝',scene:{state:'ongoing',who:'皇帝',parts:[{type:'say',who:A,text:'美人来了。'}]}};
+    Game.recoverVisitOpening(p,A);`);
+  assert.equal(run('p.scene.who'),run('A'));
+  assert.equal(run('p.eventSource'),run('A'));
+  run(`sceneCtx={who:A,lines:[{who:'me',text:'嫔妾今日来请安。'}]};
+    var alias=consortTitleOf(state.protagonist.name,state.protagonist.rank,'',state);
+    var parts=Game.sceneParts({who:A,parts:[
+      {type:'say',who:alias,text:'嫔妾今日来请安。'},
+      {type:'say',who:'裴',text:'嫔妾今日来请安。'},
+      {type:'say',who:A,text:'你有心了。'},
+      {type:'quote',who:alias,text:'嫔妾今日来请安。'}]});`);
+  assert.equal(run('parts.filter(x=>x.type==="say").length'),1);
+  assert.equal(run('parts.find(x=>x.type==="say").who'),run('A'));
+  assert.equal(run('parts.some(x=>x.type==="quote")'),true);
+});
+
+test('结案不采纳的第一份回包可在同一行动内纠正一次，最终仅留有效回包',async()=>{
+  const {run}=fixture();
+  run(`layoutRoll=()=>({won:true,roll:31});const r=pressure(A),mark=layoutDrafts.get(r);
+    const good=JSON.stringify({status:mark.status,target:mark.target,purpose:mark.purpose,
+      scene:'御前点到新腔，你问沈常在，两人合谱，怎说成自己一人改腔？你翻开乐署旧谱，朱笔写着仍依旧腔。沈常在欲辩，目光落在旧谱上。你请她亲口辨明哪处改过，她翻过一页，终究没有接话。',ending:'帝再唤沈常在时，语气已疏远。'});
+    const job={controller:new AbortController()};var calls=[];
+    storyInk=()=>({id:'same',sent:0});
+    callModel=async (req,opts)=>{opts.inkAction.sent++; calls.push(opts);
+      if(calls.length===1){const e=new Error('每份证据须写清');e.invalidJson=true;throw e}
+      return good;
+    };`);
+  assert.match(await run('requestLayoutStory(state,mark,job)'),/乐署旧谱/);
+  assert.equal(run('calls.length'),2);
+  assert.equal(run('calls[0].inkAction===calls[1].inkAction'),true);
+  assert.equal(run('job.raw===good'),true);
+  assert.match(run('calls[1].messages.at(-1).content'),/每份证据须写清/);
+});
+
+test('会面原话只随实际听话人送回，晋位、帝的别称及不在场者分开',()=>{
+  const {run}=fixture();
+  run(`const spoken=scenePlayerWords({lines:[
+    {who:'me',listener:A,text:'（行礼）嫔妾想看旧谱。'},
+    {who:'npc',name:A,text:'请坐。'},
+    {who:'me',listener:'皇帝',text:'请陛下过目。'},
+    {who:'me',listener:A,text:'（结束对话）'}]});
+    history=[{turn:state.turn,playerWords:spoken}];`);
+  assert.equal(run('scenePlayerWordRecall(state,A,history).length'),1);
+  assert.equal(run('scenePlayerWordRecall(state,B,history).length'),0);
+  assert.match(run('scenePlayerWordBrief(state,"帝")'),/请陛下过目/);
+  assert.doesNotMatch(run('scenePlayerWordBrief(state,"帝")'),/旧谱/);
+  assert.equal(run('forgedDraftDateFits({time:{era:"淳熙"}},"残页：永安二年八月，某宫登记。")'),false);
+  assert.equal(run('forgedDraftDateFits({time:{era:"淳熙"}},"残页：淳熙八年三月，某宫登记。")'),true);
+});

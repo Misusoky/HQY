@@ -128,3 +128,30 @@ test('普通模型回写不能跳过宫室分配机制直接换住处',()=>{
   assert.equal(run('state.world.residence'),run('before'));
   assert.notEqual(run('state.world.mainConsort'),'假的');
 });
+
+test('相邻请求与有权者准许共同证明迁宫，准旨不依赖模型另填字段',()=>{
+  const {run}=fixture('美人');
+  run(`var target='桂宫', old=state.world.residence, before=state.chronicle.length;
+    var words=[{type:'player',text:'嫔妾在'+state.world.mainPalace+'住得拥挤，想请旨搬去'+target+'侧殿静养，可否恩准？'},
+      {type:'say',who:'皇帝',text:target+'侧殿？朕记得那处空着。'},
+      {type:'narr',text:'他略顿了顿。'},
+      {type:'say',who:'皇帝',text:'只是搬去了，就更要好生守分寸。朕准了。'}];`);
+  assert.match(run('residenceDialogue(state,{},words)'),/桂宫侧殿/);
+  assert.equal(run('state.world.residence'),'桂宫侧殿');
+  assert.equal(run('state.chronicle.length'),run('before+1'));
+  assert.equal(run('residenceDialogue(state,{},words)'),'');
+  assert.equal(run('state.chronicle.length'),run('before+1'));
+});
+
+test('未明确授权、条件未满足、他人转述与玩家自行请求均不迁宫',()=>{
+  const {run}=fixture('美人');
+  run(`var old=state.world.residence;
+    var request={type:'player',text:'嫔妾想迁往桂宫侧殿。'};
+    var claim=text=>residenceDialogue(state,{},[request,{type:'say',who:'皇帝',text}]);`);
+  for(const t of ['朕考虑考虑。','朕命内务府去看看桂宫。','等你把事办完，朕再准。','不准。','听说太后准了。','朕准了？','你若有功，便准你搬去桂宫。']){
+    assert.equal(run('claim('+JSON.stringify(t)+')'),'');
+    assert.equal(run('state.world.residence'),run('old'));
+  }
+  assert.equal(run("residenceDialogue(state,{},[request,{type:'quote',who:'皇帝',text:'朕准了。'}])"),'');
+  assert.equal(run("residenceDialogue(state,{},[request,{type:'say',who:'柳贵人',text:'本宫准了。'}])"),'');
+});

@@ -1288,7 +1288,7 @@ function finalize(payload,meta){
       if(t)chronicleAdd(t);
     }
     state.lastNode=summary||`${fmtTime()} · ${meta.focus||meta.choice||'本旬行事'}`; // 自动档摘要用这句，不沿用开局的旧节点
-    history.push({turn:state.turn,focus:meta.focus||'',choice:meta.choice||'',narrative:filterText(payload.narrative),log:summary});
+    history.push({turn:state.turn,focus:meta.focus||'',choice:meta.choice||'',narrative:filterText(payload.narrative),log:summary,...(meta.playerWords?.length?{playerWords:meta.playerWords}:{})});
     if(history.length>HISTORY_CAP)history.splice(0,history.length-HISTORY_CAP);
     try{
       UI.renderTurnCard(payload,meta);
@@ -3076,7 +3076,10 @@ const Game={
     const parts=this.sceneParts(sc)||[];
     const onStage=parts.some(x=>(x.type==='say'||x.type==='act')&&(canonicalSceneWho(x.who)||x.who||target)===who);
     // A correctly formed scene can include a gatekeeper; keep its words and don't reroute the cast.
-    if(p.hasEvent&&sc&&sc.state!=='resolve'&&(sc.line||parts.length))return;
+    if(p.hasEvent&&sc&&sc.state!=='resolve'&&(sc.line||parts.length)){
+      if(parts.some(x=>x.type==='say'&&canonicalSceneWho(x.who)===who)){sc.who=who;p.eventSource=who}
+      return;
+    }
     const narrative=String(p.narrative||'');
     const plain=narrative.replace(/「[^」]*」|『[^』]*』|“[^”]*”/gu,'');
     const denied=/(?:不肯|不愿|不便|未曾|没能|未能|拒绝|谢绝)(?:再)?(?:见你|接见|相见|见客|让你入内)|闭门谢客|今日不见客|(?:人|她|娘娘|主子)不在(?:宫中|殿内|此处)|请你(?:回去|改日再来)|让你(?:在殿外候着|改日再来)/u.test(plain);
@@ -4679,8 +4682,7 @@ const Game={
     if(!target||!who)return;
     const id=canonicalSceneWho(who)||who;
     const label=dispName(id)||id;
-    if(target.dataset&&target.dataset.speaker===id)return;
-    target.innerHTML=avatarHtml(id);
+    if(!target.dataset||target.dataset.speaker!==id)target.innerHTML=avatarHtml(id);
     if(target.dataset)target.dataset.speaker=id;
     target.setAttribute?.('aria-label','当前发言：'+label);
     target.title=label;
@@ -4835,7 +4837,9 @@ const Game={
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
       const alias=(isSay||isAct)&&(p.speaker||p.name);
       let who=String(p.who||alias||(isSay&&arr.length===1&&sc.speaker)||'').trim();
-      if((isSay||isAct)&&who&&(/^(?:你|主控|玩家|player|user|me)$/i.test(who)||who===state?.protagonist?.name))continue;
+      const playerNames=scenePlayerAliases(state);
+      const lastPlayer=sceneCtx?.lines?.findLast(x=>x.who==='me');
+      if(!isQuote&&((isSay||isAct)&&playerNames.has(who)||lastPlayer&&timelineTextKey(text)===timelineTextKey(lastPlayer.text)))continue;
       const unverified=!isSay||p._inferredSpeech||(!who&&Array.isArray(sc.speakers)&&sc.speakers.length>1)||
         (who&&isPlaceholderWho(who))||
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
@@ -5095,7 +5099,7 @@ const Game={
       }
     }
   },
-  recordLine(who,text){if(sceneCtx&&text)sceneCtx.lines.push({who,text:String(text)})},
+  recordLine(who,text){if(sceneCtx&&text)sceneCtx.lines.push({who,text:String(text),...(who==='me'?{listener:canonicalSceneWho(sceneCtx.wantWho||sceneCtx.who)||sceneCtx.who}:{})})},
   chatBusy(on){
     const box=$('#chatOpts');
     if(on){ // 等回话时只给一串点：此刻还没定是谁开口，先把头像与名字省掉，免得挂错人
@@ -5205,6 +5209,7 @@ const Game={
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
     this.noteCast([...(Array.isArray(sc.speakers)?sc.speakers:[]),...(parts||[]).filter(x=>['act','say'].includes(x.type)).map(x=>x.who)].filter(Boolean),sceneStageText(p));
     this.setChatBg(sc.where||(state&&state.location)); // 场景淡底图：本场有去处就铺，自行行事的对话仍留白
+    const header=$('#chatAva');if(header?.dataset)delete header.dataset.speaker;
     this.setChatSpeaker(sceneCtx.who);
     const body=$('#chatBody');body.innerHTML='';
     this.sceneMeta(sc,parts,true);
@@ -6380,9 +6385,10 @@ const Game={
     if(!fromParts.length&&scene.line){
       for(const part of this.splitSpeech(scene.line))if(part.type==='dialog')rows.push({type:'say',who:scene.who||ctx?.who,text:part.text});
     }
-    const residenceNote=p._exitBlocked?'':residenceDialogue(state,p,review||rows);
+    const residenceRows=review||(ctx?this.dialogueReviewRows(ctx):rows);
+    const residenceNote=p._exitBlocked?'':residenceDialogue(state,p,residenceRows.length?residenceRows:rows);
     if(residenceNote){
-      if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>v.quote!==p.residenceMove?.quote||!sameNpcName(v.speaker,p.residenceMove?.speaker));
+      if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>!/迁宫|迁居|赐居|搬迁|修建宫室/.test(String(v.topic||'')+' '+String(v.next||''))||!residenceAuthority(state,canonicalSceneWho(v.speaker)||v.speaker));
       if(ctx)this.bubble('sys','',residenceNote);
       else (p.changes??=[]).push(residenceNote);
       syncActionState();UI.updateStatusbar();
@@ -7065,7 +7071,7 @@ const Game={
       row.gain+=g.delta;
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
-    finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj});
+    finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj,playerWords:scenePlayerWords(sceneCtx)});
     if(sceneCtx?.banquet){
       if(feastJob()){
         this.bubble('sys','',settleFeast());
@@ -7389,15 +7395,19 @@ const Game={
     this._forgedLeverageDraft=draft;button.disabled=true;status.textContent='正在拟稿…';
     const active=()=>this._forgedLeverageDraft===draft&&form.isConnected&&$('#forgeLeverageForm')===form&&
       $('#sheet')?.classList.contains('on')&&state===owner&&state.turn===turn&&phase==='FOCUS_SELECT';
-    const system='为古风宫廷文字游戏写一件虚构的伪造把柄草稿，用一小段写清这件物件是什么、它指称谁做了什么。只写叙事材料，不写制作手法，不宣告查实、定罪或处罚。按所选等级写：一级围绕席间私话或一件尴尬小事；二级可涉及宫中经手差事或值房记录。沿用玩家已写明的对象和已有想法。注意这是玩家可编辑的伪证，不是真相。用古白话，30 至 100 字，只返回 JSON：{"reply":"草稿"}。';
-    const request=JSON.stringify({对象:dispName(fields.npc),级别:fields.level,名称:forgedLeverageTitle(fields.title),玩家原稿:forgedLeverageText(fields.text).slice(0,FORGED_LEVERAGE_TEXT_MAX)});
+    const system='为古风宫廷文字游戏写一件虚构的伪造把柄草稿，用一小段写清这件物件是什么、它指称谁做了什么。只写叙事材料，不写制作手法，不宣告查实、定罪或处罚。按所选等级写：一级围绕席间私话或一件尴尬小事；二级可涉及宫中经手差事或值房记录。用案卷给出的本档年号、时日、宫室与人名。只用与本档相合的日期；若未定日期，写近日或某次，不另造年号。沿用玩家已写明的对象和已有想法。伪证内容是指称而不是真相。用古白话，30 至 100 字，只返回 JSON：{"reply":"草稿"}。';
+    const request=JSON.stringify({本档时日:fmtTime(),现住处:residenceOf(state,fields.npc),宫室:residencePalaces(state),对象:dispName(fields.npc),级别:fields.level,名称:forgedLeverageTitle(fields.title),玩家原稿:forgedLeverageText(fields.text).slice(0,FORGED_LEVERAGE_TEXT_MAX)});
     try{
-      const raw=await callModel(request,{modelLane:'other',signal:draft.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
+      const inkAction=storyInk('other');
+      const raw=await callModel(request,{modelLane:'other',inkAction,signal:draft.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
         messages:[{role:'system',content:system},{role:'user',content:request}]});
       if(!active()||draft.controller?.signal.aborted||JSON.stringify(this.forgedLeverageFields(form))!==JSON.stringify(fields)||!forgedLeverageCanMake(state,fields.npc,fields.level))return;
       const text=forgedLeverageText(parseMiaoyanReply(raw));
+      // Date references must belong to this saved world; reject a standalone invented reign rather than editing the player's draft.
+      if(!forgedDraftDateFits(owner,text)){status.textContent='拟稿时日与本档不合，可以重试或自行撰写。';return}
       if(text.length<FORGED_LEVERAGE_TEXT_MIN||text.length>FORGED_LEVERAGE_TEXT_MAX){status.textContent='这次没写成，你可以自己写或再试。';return}
       form.elements.text.value=text;status.textContent='草稿已填入，可以接着改。';
+      if(inkAction)void settleTrialInk(inkAction,raw);
     }catch(e){
       if(active()&&e?.name!=='AbortError')status.textContent='这次没写成，你可以自己写或再试。';
     }finally{

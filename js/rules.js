@@ -5078,26 +5078,72 @@ function residenceDialoguePrompt(s,who){
   if(!s?.world?.residence)return '';
   const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
   if(who&&!authority)return '';
-  const available=residenceOptions(s,'player').filter(x=>residenceParts(s,s.world.residence)?.palace!==x);
+  const available=residencePalaces(s).filter(x=>residenceEligible(s,'player',x)&&residenceParts(s,s.world.residence)?.palace!==x);
   const planned=(s.world.residenceOrders||[]).find(o=>o.target==='player');
   return '\n【宫室与迁居】主控现住'+s.world.residence+'；可分配宫室：'+(available.join('、')||'暂无')+'。'+
     (planned?'已定迁往'+planned.palace+'，约'+turnDateLabel(planned.due,s)+'办理。':'')+
-    '真实迁居由游戏核定。帝、太后或中宫有权正式赐居；只有现场明确授意才输出顶层 residenceMove:{target:"player 或在册妃嫔",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"say",speaker:"有权者原称",quote:"现场完整原句"}。新建宫室须帝明确准建，已择名则写该名并给工期。明确撤销已定迁居用 cancel。只询问、提议、未准或传闻不填；正文写授意和工期，实际迁居以游戏回执为准。勿直接改 world、人物住所或把尚未迁居写成已经入住。';
+    '真实迁居由游戏核定。帝、太后或中宫有权正式赐居；现场明确授意时当轮同步输出顶层 residenceMove:{target:"player 或在册妃嫔",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"say",speaker:"有权者原称",quote:"有权者明确授权的完整原句"}。若本人答复简短，目的地和对象可由紧邻的玩家请求确定。新建宫室须帝明确准建，已择名则写该名并给工期。明确撤销已定迁居用 cancel。只询问、提议、未准或传闻不填；正文写授意和工期，实际迁居以游戏回执为准。勿直接改 world、人物住所或把尚未迁居写成已经入住。';
+}
+// 只从本场实际发言恢复授权。简短准许与紧邻的明确请求属于同一决定。
+function residenceSpokenGrant(s,rows){
+  const housing=/(?:迁居|迁宫|搬(?:去|到|往|迁|入)|移居|赐居|住(?:去|在|进|入|到)|修建|新建|建(?:一|座|宫)|宫室|住处)/;
+  const refused=/(?:不准|不许|不肯|不愿|暂缓|再议|再考虑|尚未|未定|不必|收回|撤销|取消|作罢|听说|传闻)/;
+  const conditional=/(?:若|倘|如果|要是|假如|只要|等你)[^。！？]*?(?:才|再|便|就|方|准|许)/;
+  const approved=/(?:朕|哀家|本宫)(?:这便|今日|已经|这就|便|就|也)?(?:准|许|允|同意|赐|拨)[^。！？]{0,25}|(?:准了|许了|允了|应允|同意|依你|就这么办|照此办理)(?:[。！；]|$)/;
+  let request='',speaker='',reply='',found=null;
+  const decide=()=>{
+    if(!speaker||!reply||refused.test(reply)||conditional.test(reply))return;
+    const yes=reply.split(/(?<=[。！？；])/).find(t=>!/[？?]/.test(t)&&approved.test(t));
+    if(!yes)return;
+    const combined=reply+' '+request;
+    if(!housing.test(combined))return;
+    const sites=residencePalaces(s);
+    const destinations=source=>sites.filter(palace=>source.split(/[。！？；，]/).some(line=>{
+      const at=line.indexOf(palace);if(at<0)return false;
+      const before=line.slice(0,at);
+      return /(?:迁(?:往|至|入|去|到)?|搬(?:去|到|往|迁|入)|移居(?:至|到)?|住(?:去|在|进|入|到)|赐居(?:于)?|赐(?:给你)?|拨(?:给你)?|安排(?:你去)?)[^宫殿阁轩]{0,5}$/.test(before);
+    }));
+    const directed=destinations(reply).length?destinations(reply):destinations(request);
+    const named=directed.length?directed:sites.filter(x=>combined.includes(x));
+    if(named.length!==1)return;
+    const palace=named[0];
+    // 玩家自己请求赐居；第三人的迁居须由明确点名的结构化指令核对。
+    const askingSelf=/(?:嫔妾|臣妾|妾身|我|主控).{0,30}(?:想|请|愿|求|迁|搬|住)/.test(request)&&housing.test(request);
+    const directSelf=/(?:准|许|赐|拨|给|命)[^。！？]{0,12}(?:你|小主|娘娘)/.test(reply)&&housing.test(reply);
+    if(!askingSelf&&!directSelf&&!/(?:你|小主|娘娘).{0,12}(?:迁居|迁宫|搬迁|住入|搬去|居住)/.test(reply))return;
+    if(request&&housing.test(request)&&!request.includes(palace)&&!reply.includes(palace))return;
+    const requestOther=Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName,npcLifeName(id,s)].filter(x=>x&&x.length>=2).some(x=>new RegExp('(?:请|让|给|命|准)'+x+'(?:迁|搬|住)').test(request)));
+    if(requestOther)return;
+    const wait=pendingWaitFromText(reply)||(/下[一]?旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入)/.test(reply)?1:0);
+    found={target:'player',palace,kind:'assign',wait,speaker,source:'say',quote:yes.trim(),spoken:true};
+  };
+  for(const r of rows||[]){
+    if(r.type==='player'){decide();request=String(r.text||'');speaker='';reply='';continue}
+    if(r.type!=='say')continue;
+    const id=factionNpcKey(s,r.who)||canonicalSceneWho(r.who)||r.who;
+    if(!residenceAuthority(s,id)){decide();speaker='';reply='';continue}
+    if(id!==speaker){decide();speaker=id;reply=''}
+    reply+=String(r.text||'');
+    if(refused.test(reply)&&housing.test(reply+' '+request))found=null;
+  }
+  decide();return found;
 }
 function residenceDialogue(s,p,rows,{completed=false}={}){
-  const v=p?.residenceMove,w=s?.world;
+  const proposed=p?.residenceMove,w=s?.world;
+  const inferred=completed?null:residenceSpokenGrant(s,rows);
+  const v=inferred&&(!proposed||proposed.kind==='assign'&&proposed.target==='player')?inferred:proposed&&{...proposed,spoken:false};
   if(!w?.residence||!v||typeof v!=='object'||!['assign','build','cancel'].includes(v.kind))return '';
   const target=v.target==='player'||v.target===s.protagonist?.name?'player':factionNpcKey(s,v.target);
   const speaker=factionNpcKey(s,v.speaker)||canonicalSceneWho(v.speaker)||v.speaker;
   if(!target||!residenceLiving(s,target)||!residenceAuthority(s,speaker)||v.kind==='build'&&!isEmperorInSave(s,speaker))return '';
-  const proof=dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},rows);
+  const proof=v.spoken&&inferred===v?{type:'say',who:speaker,quote:v.quote}:dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},rows);
   if(!proof||proof.type!=='say'||!sameNpcName(proof.who,speaker))return '';
   const quote=proof.quote;
   if(/[？?]|若|倘|如果|要是|以后再议|再想|暂缓|不准|不肯|不许|不必|不会|不愿|尚未|未定|考虑|听说|传闻/.test(quote))return '';
   const palace=String(v.palace||'').trim();
-  const named=palace&&quote.includes(palace);
+  const named=palace&&(quote.includes(palace)||v.spoken&&inferred===v);
   const housing=/(?:宫室|住处|新宫|一宫|正殿|侧殿|配殿|独院|殿宇|宫殿|寝殿|迁居|迁宫|搬迁)/.test(quote)||named;
-  if(!housing||!/(?:准|许|赐|给|拨|分|迁|搬|置|安排|建|修|住|入|撤销|取消|作罢)/.test(quote))return '';
+  if(!housing||!v.spoken&&!/(?:准|许|赐|给|拨|分|迁|搬|置|安排|建|修|住|入|撤销|取消|作罢)/.test(quote))return '';
   if(target!=='player'&&![target,s.npcs[target]?.name,s.npcs[target]?.realName,npcLifeName(target,s)].filter(Boolean).some(n=>quote.includes(n)))return '';
   if(v.kind==='cancel'){
     const order=(w.residenceOrders||[]).find(o=>o.target===target);
@@ -5112,8 +5158,9 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
   const selected=palace||residenceOptions(s,target).find(p=>residenceParts(s,residenceOf(s,target))?.palace!==p);
   if(!selected||!residenceEligible(s,target,selected,{build:!!build}))return '';
   if((w.residenceOrders||[]).some(o=>o.target!==target&&o.palace===selected&&residenceRankHall(residenceRank(s,target))==='正殿'))return '';
-  const key=[s.turn||0,target,speaker,quote].join('|');
-  if(w.residenceHistory?.includes(key))return '';
+  const oldKey=[s.turn||0,target,speaker,quote].join('|');
+  const key=[s.turn||0,target,speaker,selected,v.kind,quote].join('|');
+  if(w.residenceHistory?.includes(key)||w.residenceHistory?.includes(oldKey))return '';
   if((w.residenceOrders||[]).some(o=>o.target===target))return '';
   if(residenceOf(s,target)===selected+residenceRankHall(residenceRank(s,target))){
     w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
@@ -17794,6 +17841,36 @@ function npcTasteSceneCue(s,who,line,item=null){
     '不改写这项喜好，不代替该人发言，不凭喜好自动决定收礼或加数值。';
 }
 
+// 主控的姓氏、姓名和现称是同一人，不能作为 NPC 发言者回显玩家输入。
+function forgedDraftDateFits(s,text){
+  const era=s?.time?.era;if(!era)return true;
+  // A formal era-year date is usually written at a record's start or after punctuation.
+  // Generic relative dates and numerals without an era remain available.
+  const years=String(text||'').matchAll(/(?:^|[：:。；，、\s《「])([\u3400-\u9fff]{2,4})(?:元|[一二三四五六七八九十百]+|\d+)年(?=[正二三四五六七八九十腊冬闰\d年月，。；、:：])/g);
+  for(const m of years)if(m[1]!==era&&!/^(?:入宫|入府|本朝|在宫|在籍|宫中|往前|此前|去年|今年|前朝|先帝)$/.test(m[1]))return false;
+  return true;
+}
+// 原话随既有会面记录保存，按当时听话人取回，不用关系值推测玩家说过什么。
+function scenePlayerWords(ctx){
+  return (ctx?.lines||[]).filter(l=>l.who==='me'&&l.listener&&l.text&&!l.layoutHelp)
+    .map(l=>({who:l.listener,text:String(l.text).replace(/（[^）]*）|\([^)]*\)/g,'').trim().slice(0,180)}))
+    .filter(l=>l.text).slice(-6);
+}
+function scenePlayerWordRecall(s,who,records){
+  if(!who||!s)return [];
+  const key=factionNpcKey(s,who)||canonicalSceneWho(who)||who;
+  const same=w=>isEmperorInSave(s,key)&&isEmperorInSave(s,w)||(factionNpcKey(s,w)||canonicalSceneWho(w)||w)===key;
+  return (Array.isArray(records)?records:[]).slice(-36).flatMap(row=>(row.playerWords||[]).filter(x=>x?.text&&same(x.who))
+    .map(x=>({turn:xunNoOf(row.turn),text:String(x.text).slice(0,180)}))).slice(-8);
+}
+function scenePlayerAliases(s){
+  const p=s?.protagonist;if(!p)return new Set();
+  const {rank,epithet}=protagonistRankParts(s);
+  const surname=consortSurname(p.name),title=consortTitleOf(p.name,rank,epithet,s);
+  const names=['你','主控','玩家','player','user','me',p.name,title,s.rankProg?.previousTitle];
+  if(surname&&!Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName].includes(surname)))names.push(surname);
+  return new Set(names.filter(Boolean));
+}
 function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册的人物并归一到称谓 id；认不出返回 ''
   const w=String(who||'').trim();
   if(isPlaceholderWho(w))return '';

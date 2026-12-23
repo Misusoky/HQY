@@ -184,7 +184,7 @@ function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一
   }
   out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
     confirmed:!!s.pregnancy.confirmed}:null;
-  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,health:h.health,
+  if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,raisedBy:h.raisedBy||undefined,health:h.health,
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
@@ -331,6 +331,11 @@ function heqinRouteBrief(s){
     '任何场合都不重演初拟、重呈或逼问「照办还是改」，不再发同名新任务。新来信仍照常处理；没有新来信、实际变故或玩家询问，不主动拿家书开话头。';
   return '\n\n'+HEQIN_ROUTE_PROMPT+(reply?'\n已发生的首场选择：'+reply.label+'。'+reply.result:r.prologueSeen?'\n已发生的大婚夜：'+HEQIN_OPENING_FACT:'\n大婚夜尚未落幕，不提前补写。');
 }
+function scenePlayerWordBrief(s,who){
+  if(!who)return '';
+  const spoken=scenePlayerWordRecall(s,who,typeof history==='undefined'?[]:history);
+  return '\n【此人听到过的主控原话】'+JSON.stringify(spoken)+'。只有已确认的共同经历或这些原话，才能写成以前她亲口对本人说过的话；没有对应记录就谈眼下。';
+}
 function chronicleContinuity(s,focus='',who='',recall=null){
   const all=Array.isArray(s?.chronicle)?s.chronicle:[];
   const entries=recall?all.filter(recall.keep):all;
@@ -402,9 +407,10 @@ function buildSystem(focusMsg,kind,recall=null){
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall)
-    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
+    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES+'\n【旧事与见闻】人物名册、交情数值、暗账和当前计划只能说明眼下处境。过去与主控的具体谈话、见过的人、约定和动作，以本档可见记录中的明确内容为准；没有记录就视为首次谈及。宫人归属和皇嗣抚养者按名册而非所在地点判断。')
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
     +'\n\n'+addressBrief(state,['event','appointment','banquet'].includes(kind)&&typeof sceneWhoHint!=='undefined'?sceneWhoHint:'')
+    +(kind==='routine'?'':scenePlayerWordBrief(state,typeof sceneWhoHint!=='undefined'&&sceneWhoHint||imperial&&'皇帝'))
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
     +emperorPersonaBrief() // 帝设：每旬给一句执行要求，避免被长存档稀释
@@ -750,7 +756,7 @@ function buildSceneSystem(who,interaction=false,choice){
   };
   const social=emperorSocialScene(who);
   return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+(isChamber?'':'\n'+SCENE_SKILL_TEST_RULE))+heqinRouteBrief(state)+chronicleContinuity(state,(sceneCtx?.lines||[]).slice(-4).map(l=>l.text).join(' '),who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
-    +layoutWitnessBrief(state,who,recall)
+    +layoutWitnessBrief(state,who,recall)+scenePlayerWordBrief(state,who)
     +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(payload.soFar.rumorsAboutNpc.length?'\n【他人转述】rumorsAboutNpc 是玩家听过的未证实见闻。玩家当面提起时，眼前的人可以确认、澄清或回避；此人不知道她从哪里听来，除非她自己说。':'')
@@ -1196,11 +1202,11 @@ function parseModelObject(raw){
 // 分开校验「求助时的神态」和「已判案件的完整经过」。两者都不能走通用剧情的补丁入口。
 const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。
 只回一个 JSON 对象，五个字段各写一次，值均为字符串。status、target、purpose 分别原样复制案卷里的结果代码、对象、目的。scene 写起因、攻防与转折，可分段。ending 接着写处置落到谁身上，写出一个看得见的后果。
-正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，指控不等于事实。逐份写到所带证据或核得的细节。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
+正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，指控不等于事实。每份证据都以案卷中的完整题名入戏，紧接一句它核得什么、如何改变争点；逐份写，不能合称几份凭据。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
 结尾按落点演出，不抄数值，不写面板。可自拟现场动作与对白。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
 function layoutCastMismatch(text,f,s){
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
-  const material=[f.把柄,f.所求,...(f.证据||[]).map(e=>e.核得)].join(' ');
+  const material=[f.把柄,f.所求,f.前案?.把柄,f.前案?.当时称呼,...(f.证据||[]).map(e=>e.核得)].filter(Boolean).join(' ');
   // 能在正文出现，不等于能换成递状人。先核实案内人物所做的事，再屏蔽允许的称呼。
   const assertions=f.指控?layoutAssertions(text):'';
   const wrongAccuser=name=>name!==f.对手?.称呼&&assertions.includes(name)&&
@@ -1304,6 +1310,27 @@ function layoutDispositionDenied(line,action){
   return /(?:收回|撤[下销回]|驳回|划去)(?:了)?(?:[这那原一]?[张道份纸条])?$/.test(left)||
     /^[^，；。]{0,8}?(?:作废|作罢|撤[下销回]|驳回|收回)/.test(right);
 }
+// 地点、案由与刑罚不是一回事；只把叙事中宣告或执行的额外处置当作越界。
+function layoutExtraDisposition(text,f,purpose){
+  let assertions=layoutAssertions(text);
+  const source=[f.把柄,f.指控,f.前案?.把柄,...(f.证据||[]).map(e=>e.核得)].filter(Boolean);
+  const paragraphs=assertions.split(/(?<=[。！？；\n])/);
+  assertions=paragraphs.map(line=>{
+    if(/(?:当即|当场|奉旨|下旨|判定|裁定|处以|被罚|责令|遂|终究)[^。！？]{0,40}/.test(line))return line;
+    if(!/案卷|札记|字据|指控|指称|指她|指你|声称|传言|旧案|上回|所写|写的是|写着|写了|引述|记载|口供|凭证/.test(line))return line;
+    for(const material of source)for(const clause of material.split(/[。！？；，]/).filter(x=>x.length>=6))line=line.replaceAll(clause,'');
+    return line;
+  }).join('');
+  if(purpose==='favor')assertions=assertions.replaceAll('失宠','');
+  if(purpose==='silver')assertions=assertions.replaceAll('罚银','');
+  for(const line of assertions.split(/[。！？；\n]/)){
+    if(!line.trim())continue;
+    // 只授权实际既定后果，不能判额外处罚；场所本身可以在案情中出现。
+    const actual=/(?:打入|罚入|贬入|关入|押入|送进|迁入|发往|发配|幽禁于|罚.{0,4}(?:去|入|住))冷宫|(?:奉旨|下旨|当即|遂|已|判|被罚|罚其|命她|令她|命你|令你).{0,12}(?:禁足|降位|赐死|杖责|撤牌)|(?:禁足|降位|赐死|杖责|撤牌)(?:了|三|一|半|即日|为)/.test(line);
+    if(actual||JOURNAL_RULING.test(line)||/禁足|降位|赐死|杖责|撤牌|[加扣另]罚/.test(line))return true;
+  }
+  return false;
+}
 function layoutEndingMatches(end,mark,f,text){
   if(mark.status==='exposed'&&!/伪|假|破绽|识破/.test(text))return false;
   const applied=(f.指控?mark.status==='failure':mark.status==='success')&&!f.挡险&&!f.已到下限;
@@ -1392,9 +1419,7 @@ function parseLayoutStory(raw,mark,s){
   const prose=f.证据.reduce((out,e)=>out.replaceAll(e.题名,'凭据'),text);
   if(/[{}<>]|statePatch|[+−%％]|[零一二三四五六七八九十百千万\d０-９]+两(?:银|[。！])|(?:忌惮|体质|银两|宠爱|好感|成算).{0,3}[零一二三四五六七八九十百千万\d０-９]+(?:两|点|成|级)/.test(prose))
     fail('只写可见经过，删掉数字结算、面板字段和新增处罚');
-  const facts=layoutAssertions(text);
-  const sanctions=mark.purpose==='favor'?facts.replaceAll('失宠',''):mark.purpose==='silver'?facts.replaceAll('罚银',''):facts;
-  if(layoutCastMismatch(text,f,s)||JOURNAL_RULING.test(sanctions)||/禁足|冷宫|降位|[加扣另]罚|赐死|杖责|撤牌/.test(sanctions))
+  if(layoutCastMismatch(text,f,s)||layoutExtraDisposition(text,f,mark.purpose))
     fail('只用案卷内的称呼、凭据及既定后果，不能添人、添证或追加处罚');
   if(f.对手.称呼&&!text.includes(f.对手.称呼)||f.牵涉盟友&&!text.includes(f.牵涉盟友.称呼))
     fail('用现称写出已知对手与涉案盟友，不调换两人');
@@ -1423,30 +1448,36 @@ function parseLayoutStory(raw,mark,s){
 async function requestLayoutStory(s,mark,job){
   const signal=job.controller.signal,help=['help','decline'].includes(mark.status);
   const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回一个 JSON 对象，三个字段各写一次。status、target 分别原样复制结果代码、对象，reply 写一句神态。':LAYOUT_SCENE_PROMPT;
-  const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:mark.effect,已定事实:mark.facts||mark.summary});
-  // 松烟转官线最多 12s + 25s。沿用笔墨每次请求的 45s 预算，纠错只在原行动内重置一次。
+  const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:mark.effect,已定事实:mark.facts||mark.summary,逐份证据题名:mark.facts?.证据?.map(e=>e.题名),在场援助:mark.facts?.援助?.map(a=>a.称呼+'：'+a.所为)});
   const timeoutMs=LAYOUT_RULES.timeout,inkAction=job.inkAction=storyInk('story');
-  let timer;
+  const deadline=Date.now()+timeoutMs;
+  const messages=[{role:'system',content:system},{role:'user',content:request}];
   job.started=Date.now();
+  let timer;
   const cutoff=new Promise((_,reject)=>{
-    job.begin=attempt=>{
-      job.attempts=attempt;
-      clearTimeout(timer);
-      timer=setTimeout(()=>reject(Object.assign(Error('布局文案超时'),{timeout:true})),timeoutMs);
-    };
-    job.begin(1);
+    timer=setTimeout(()=>reject(Object.assign(Error('布局文案超时'),{timeout:true})),timeoutMs);
   });
+  const aborted=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(abortedError()),{once:true}));
   try{
-    const raw=await Promise.race([
-      new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(abortedError()),{once:true})),
-      callModel(request,{modelLane:'story',expect:'layoutResult',layoutMark:mark,inkAction,noRetry:help,noStream:true,background:true,
-        timeoutMs,onAttempt:job.begin,maxTokens:help?220:1150,signal,messages:[{role:'system',content:system},{role:'user',content:request}]}),
-      cutoff
-    ]);
-    const text=parseLayoutStory(raw,mark,s);
-    job.raw=raw;
-    return text;
+    for(let attempt=1;attempt<=2;attempt++){
+      job.attempts=attempt;
+      const remaining=deadline-Date.now();
+      const note=job.correction;
+      const opts={modelLane:'story',expect:'layoutResult',layoutMark:mark,inkAction,noRetry:true,noStream:true,background:true,
+        timeoutMs:remaining,maxTokens:help?220:1150,signal,messages:note?retryMessages(messages,note):messages};
+      try{
+        const raw=await Promise.race([aborted,callModel(request,opts),cutoff]);
+        const text=parseLayoutStory(raw,mark,s);
+        job.raw=raw;
+        return text;
+      }catch(e){
+        // 只纠正未采纳的格式或内容；同一已定案卷、同一笔墨行动、同一总时限。
+        if(help||attempt!==1||signal.aborted||!e.invalidJson||deadline-Date.now()<12000||(inkAction?.sent||0)>=2)throw e;
+        job.correction='【复核】请针对以下校验要求重新写整场，不改变卷内材料及裁决：'+String(e.message||'按案卷字段完整返回').slice(0,200)+'。';
+      }
+    }
   }finally{clearTimeout(timer)}
+
 }
 
 function parseMiaoyanReply(raw){
