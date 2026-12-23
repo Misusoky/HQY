@@ -1934,8 +1934,6 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chat-tool:is([aria-expanded=true],:active){border-color:var(--line-gold);color:var(--cinnabar)}
 .chat-tool[aria-expanded=true]{box-shadow:inset 0 -2px var(--cinnabar)}
 .chat-tool:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
-#chatEnd{background:transparent}
-#chatEnd.confirming{border-color:var(--cinnabar);background:color-mix(in srgb,var(--paper-deep) 86%,var(--cinnabar));color:var(--ink);box-shadow:inset 0 -2px var(--cinnabar)}
 .chat-opts:has(.miao-panel){overflow:visible}
 .miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:min(100%,244px);padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),color-mix(in srgb,var(--card) 97%,transparent);box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
 .inter-panel{inset-inline-start:clamp(0px,calc((100% + 8px) / 3),calc(100% - 244px))}
@@ -1968,7 +1966,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chatview .chat-act textarea::placeholder{color:var(--ink-soft);opacity:.94}
 .chatview .chat-act .go{min-height:60px;min-width:68px;font-size:18px}
 .chatview .chat-tools:has(>#chatEnd){align-items:center;gap:0}
-.chatview :is(#chatInterTrigger,#chatMiaoTrigger,#chatEnd:not(.confirming)){
+.chatview :is(#chatInterTrigger,#chatMiaoTrigger,#chatEnd){
   background:none;border-color:transparent;color:var(--emphasis);padding:0 5px;letter-spacing:.065em;
   flex:0 1 auto;font-size:16px;white-space:nowrap;
 }
@@ -1986,8 +1984,8 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 }
 :is(#chatInterTrigger,#chatMiaoTrigger)[aria-expanded=true]::after{transform:translateY(-2px) rotate(135deg)}
 .chatview #chatInterTrigger{margin-left:6px;border-image:linear-gradient(transparent 26%,var(--line-gold) 27% 73%,transparent 74%) 1;border-width:0 0 0 1px;padding-left:12px}
-.chatview #chatEnd:not(.confirming),.chatview #chatEnd.confirming{margin-left:auto;color:var(--ink-soft);font-size:14px}
-.chatview #chatEnd.confirming{color:var(--cinnabar);flex:0 1 auto;padding-inline:10px}
+.chatview #chatEnd{margin-left:auto;color:var(--ink-soft);font-size:14px}
+.chatview #chatEnd.confirming{color:var(--cinnabar)}
 .chatview .miao-panel{border-radius:12px 3px;padding:8px;border-color:var(--line-gold);box-shadow:0 4px 18px #36191321}
 .chatview .inter-panel{inset-inline-start:clamp(0px,90px,100% - 244px)}
 .chatview .miao-panel .chat-tool{border-radius:7px 2px;border-color:var(--line);font-size:15px}
