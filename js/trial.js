@@ -260,9 +260,12 @@ const Trial=(()=>{
     try{
       const settings=loadSettings();
       const routes=['story','other'].map(lane=>configuredHere(settings,lane));
-      if(!active()&&!routes.some(x=>x.apiKey||x.profileId)){
-        try{await claim();select(true)}
-        catch(e){toast(e?.name==='AbortError'?'暂时连不上笔墨服务，稍后可重试。':e?.message||'暂时领不到笔墨。')}
+      if(!routes.some(x=>x.apiKey||x.profileId)){
+        const current=await refresh();
+        if(!active()||(current?.available&&!current.active&&current.eligible)){
+          try{await claim();select(true)}
+          catch(e){toast(e?.name==='AbortError'?'暂时连不上笔墨服务，稍后可重试。':e?.message||'暂时领不到笔墨。')}
+        }
       }
       // Do not block reading an existing save or the normal opening if the grant service fails.
       if(mode==='continue')await Game.continueGame();
