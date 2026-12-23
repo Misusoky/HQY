@@ -482,7 +482,11 @@ test('翻案只随原卷，重载保留证据与旬限，裁决只扣一次',asy
 test('旧档仅续未完章，退场后重算出场人，伪造裁决不能过章',async()=>{
  const f=fixture('fan',6,true),r=f.run;
  r(`state.mainLine.destinyBook.chapters={3:{done:true,facts:{assignment:{who:'方嫔'}}},5:{done:true,ending:'保留旧文'}};
- reload();openChapter();state.npcs.方嫔.dead=true`);
+ reload();openChapter();
+ chapter.c.inquiry={key:DestinyScenes.inquiry(state,chapter).key,first:0,second:2};
+ state.npcs.方嫔.dead=true`);
+ assert.equal(r('DestinyScenes.inquiry(state,chapter).done'),false);
+ assert.doesNotMatch(r('JSON.stringify(DestinyScenes.inquiry(state,chapter).items)'),/方嫔/);
  await f.reply({...f.report(1,'方嫔','本宫亲自交代'),statePatch:{silver:1000}});
  assert.ok(!r("chapter.c.lines.some(x=>x.name==='方嫔')"));
  assert.equal(r('state.mainLine.destinyBook.chapters[5].ending'),'保留旧文');
@@ -638,7 +642,7 @@ test('空席明确受损者、经手人及主持，拒收看签、反串和无�
  assert.match(prompt,/颜更衣本人的席签/);
  assert.match(prompt,/陈皇后掌席次裁定/);
  assert.match(prompt,/均无实证/);
- for(const [who,text] of [['陈皇后','我的席签让人撤了。'],['颜更衣','是罗贵妃吩咐的。'],['颜更衣','你已答应替我作保。']]){
+ for(const [who,text] of [['陈皇后','我的席签让人撤了。'],['陈皇后','宫人换上一张座签，引她坐到东首。'],['颜更衣','是罗贵妃吩咐的。'],['颜更衣','你已答应替我作保。']]){
    await f.reply(f.report(1,who,text),'再说清些。');
    assert.ok(!r('chapter.c.lines.some(l=>l.text==='+JSON.stringify(text)+')'));
  }

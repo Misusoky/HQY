@@ -97,7 +97,6 @@ const FanScrollUI=(()=>{
     const ml=state?.mainLine;
     title().textContent=mode==='scene'?'剧情对话':'绘卷';
     document.getElementById('fanScrollBack').hidden=mode!=='scene';
-    document.getElementById('fanScrollDestiny').hidden=true;
     dialog().classList.toggle('fan-scroll-scene',mode==='scene');
     const html=mode==='scene'?scene():directory(ml);
     body().innerHTML=UI.markHtml(html);
@@ -107,6 +106,8 @@ const FanScrollUI=(()=>{
   }
   function open(){
     if(!state||phase!=='FOCUS_SELECT')return;
+    if(!state.mainLine)return UI.openSheet('命途');
+    if(document.getElementById('sheet')?.classList?.contains('on'))UI.closeSheet();
     owner=state;page=0;mode='directory';
     if(live())DestinyScenes.noteContacts(state);
     else if(canRead()&&FanScroll.seed(state))persist();

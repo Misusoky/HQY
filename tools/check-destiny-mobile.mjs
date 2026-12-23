@@ -110,6 +110,15 @@ async function run(id,alt){
     const open=async(k,role,line)=>{
       await notices();
       await tap('#hsScroll');await dismiss();
+      if(k===1&&id==='fan'&&line){
+        assert.equal(await page.locator('dialog[open]').count(),1);
+        const original=await $('#fanScrollBody').innerText();
+        await page.screenshot({path:'/tmp/scroll-'+alt+'.png'});
+        await tap('#fanScrollDialog .sheet-close');
+        await page.evaluate(()=>UI.openSheet('命途'));await page.waitForTimeout(400);
+        assert.equal(await $('#fanScrollBody').innerText(),original);
+        assert.equal(await $('#sheet.on').count(),0);
+      }
       if(line)replies.push({role,line});
       await tap('[data-chapter="'+k+'"]');await page.waitForSelector('#chatInput');await dismiss();
       assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
@@ -146,9 +155,32 @@ async function run(id,alt){
       await send(choice);
     }
     if(id==='fan'){
-        for(let j=0;j<2;j++){await tap(".cloud-actions button:first-child");assert.equal(await page.evaluate(()=>state.mainLine.stage),Number(await page.evaluate(()=>sceneCtx.destiny.k)));}
+      assert.doesNotMatch(await $('#chatBody').innerText(),/引她坐到东首/);
+      const requests=inkRequests.size;
+      await tap('.cloud-actions button:'+(alt?'last':'first')+'-child');
+      assert.match(await $('#chatOpts').innerText(),/再问清利害/);
+      assert.equal(await page.evaluate(()=>state.mainLine.stage),1);
+      await page.screenshot({path:'/tmp/inquiry-'+alt+'.png'});
+      await tap('#chatEnd');await tap('#chatEnd');await tap('#chatOpts button:text-is("继续")');
+      await reload();await open(1);
+      assert.match(await $('#chatOpts').innerText(),/再问清利害/);
+      await tap('.cloud-actions button:first-child');
+      assert.equal(inkRequests.size,requests);
+      assert.match(await $('#chatOpts').innerText(),/落定本章/);
+      assert.equal(await page.evaluate(()=>state.mainLine.stage),1);
+      console.log('第一章读档后',await $('.cloud-actions').innerText());
       await tap('.cloud-actions button:text-is("当面争回原席")');
       await done(1);
+      await notices();await tap('#hsScroll');await dismiss();
+      const count=inkRequests.size;
+      await tap('#fanScrollBody summary:text-is("往章回看")');
+      await tap('[data-chapter="1"]');
+      assert.match(await $('#fanScrollBody').innerText(),/原处/);
+      await tap('#fanScrollBack');
+      assert.equal(await $('#fanScrollBody [aria-current]').getAttribute('data-chapter'),'2');
+      assert.equal(inkRequests.size,count);
+      await tap('#fanScrollDialog .sheet-close');
+      console.log('往章回看返回第二章，不调用模型');
       await page.evaluate(()=>{
         state.protagonist.rank='妃';state.protagonist.attributes.忌惮=90;
         state.factions=[{player:true,leader:state.protagonist.name,members:palaceConsortIds(state),attitude:'盟友'}];
@@ -166,7 +198,7 @@ async function run(id,alt){
           assert.equal(await page.evaluate(()=>state.mainLine.finished),true);
         }
       }
-      if(useInk)assert.ok(settled.size>=20&&settled.size===inkRequests.size,settled.size+'/'+inkRequests.size);
+      if(useInk)assert.ok(settled.size>=20&&settled.size===inkRequests.size-(alt?1:0),settled.size+'/'+inkRequests.size);
       console.log('执柄十章与读档通过',alt);
       assert.deepEqual(errors,[]);assert.deepEqual(replies,[]);
       return;

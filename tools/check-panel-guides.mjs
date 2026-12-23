@@ -177,23 +177,9 @@ async function run(save){
     // 原生底部弹层过渡时可能成为固定定位的包含块，校验同一坐标系。
     await page.addStyleTag({content:'#fanScrollDialog[open]{transform:translateZ(0)!important}'});
     await tap('#hsScroll');await tour('08-scroll',2);
-    const bottomGuide=await page.evaluate(()=>{
-      const tip=document.querySelector('.panel-guide').getBoundingClientRect();
-      const target=document.querySelector('#fanScrollDestiny').getBoundingClientRect();
-      const ring=document.querySelector('.guide-ring').getBoundingClientRect();
-      return {bottom:tip.bottom,limit:visualViewport.height,above:tip.bottom<=ring.top,alignment:Math.abs(ring.top-target.top)};
-    });
-    assert.ok(bottomGuide.bottom<=bottomGuide.limit-8&&bottomGuide.above&&bottomGuide.alignment<=5,JSON.stringify(bottomGuide));
-    await tap('.guide-prev');
-    await tap('#fanOpenChapters');await tour('09-locked',3);await close();
-    await tap('[data-chapter="1"]');
-    assert.match(await $('#fanScrollLockedBody').innerText(),/30/);
-    assert.ok(await $('#fanScrollLocked .rm-card').evaluate(el=>{
-      const r=el.getBoundingClientRect(),vv=window.visualViewport;
-      return r.top>=vv.offsetTop&&r.bottom<=vv.offsetTop+vv.height;
-    }),'查看条件子弹窗须完整落在手机可视范围内');
-    await tap('#fanScrollLocked button');
-    await silent();
+    await close();
+    assert.match(await $('.scroll-need').innerText(),/30/);
+    assert.equal(await $('dialog[open]').count(),1);
     await tap('#fanScrollDialog .sheet-close');
     await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
     // 仅准备后期条件，目录判定、实际对话、续章与查账结算仍走游戏。
@@ -203,9 +189,9 @@ async function run(save){
       return id;
     });
     assert.ok(actor);
-    await tap('#hsScroll');await silent();await tap('#fanOpenChapters');await silent();
-    assert.match(await $('[data-chapter="1"]').innerText(),/可游玩/);
-    await again();await check('10-unlocked',/可游玩/);
+    await tap('#hsScroll');await silent();await silent();
+    assert.match(await $('[data-chapter="1"]').innerText(),/开始本章/);
+    await again();await tap('.guide-advance');await check('10-unlocked',/开始本章/);
     replies.push(scene(actor,'席签原在这里，怎么撤了我的位置？'),scene(await page.evaluate(()=>occupyingQueen(state)||emperorSceneId()),'原是近门的那个位置。'));
     await tap('[data-chapter="1"]');
     await page.waitForSelector('#chatInput');
@@ -214,7 +200,7 @@ async function run(save){
     await $('#chatInput').fill(line);await tap('#chatDraft .go');
     await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('近门的那个位置'));
     await finishChat();
-    await tap('#hsScroll');await tap('#fanOpenChapters');
+    await tap('#hsScroll');
     assert.match(await $('[data-chapter="1"]').innerText(),/继续/);
     await tap('[data-chapter="1"]');await page.waitForSelector('#chatInput');
     assert.ok((await $('#chatBody').innerText()).includes(line));
@@ -259,7 +245,7 @@ async function run(save){
     await tap('button[onclick*="loadSlot"][onclick*="slot_1"]');
     await page.waitForTimeout(800);
     await power();await silent();
-    await tap('#sheet .sheet-close');await tap('#hsScroll');await silent();await tap('#fanOpenChapters');await silent();
+    await tap('#sheet .sheet-close');await tap('#hsScroll');await silent();await silent();
     assert.deepEqual((await keys()).filter(k=>!k.startsWith('hqy.guide.设置')),seen);
     assert.equal(await energy(),100);
     await tap('#fanScrollDialog .sheet-close');
