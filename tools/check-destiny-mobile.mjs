@@ -39,7 +39,7 @@ async function routeRequest(route){
 
     const content=route.request().postDataJSON().messages.at(-1).content;
     const data=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]);
-    const cast=data.分工,decision=data.已定行动;
+    const cast=data.分工||{},decision=data.已定行动;
     const item=decision?{role:'narr',line:'案前静了片刻，纸角微微卷起。'}:replies.shift();
     const reply=item&&scene(cast[item.role],item.line);
     if(item?.role==='narr')reply.scene.parts=[{type:'narr',text:item.line}];

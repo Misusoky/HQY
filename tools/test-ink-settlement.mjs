@@ -220,3 +220,19 @@ test('松烟首选在旧切换时间后、总时限内回包时直接采用',asy
   assert.equal(result.model,'claude-haiku-5-5');
   assert.deepEqual(calls,['claude-haiku-5-5']);
 });
+test('绘卷预算在中转封顶 2300，保留截断标记，同一行动只结完整一份',async()=>{
+ const f=await fixture(),act=crypto.randomUUID(),wire=[];
+ f.behavior(b=>{
+   wire.push([b.max_tokens,b.stream]);
+   const cut=wire.length===1;
+   return Response.json({choices:[{message:{content:cut?'{"say":"':'{"who":"甲","say":"请看这里。"}'},finish_reason:cut?'length':'stop'}],usage:{prompt_tokens:1000,completion_tokens:cut?2300:40}});
+ });
+ const call=async max_tokens=>(await f.req('chat',{...body,actionId:act,max_tokens,stream:true})).json();
+ const first=await call(2300),second=await call(4096);
+ assert.deepEqual(wire,[[2300,false],[2300,false]]);
+ assert.equal(first.choices[0].finish_reason,'length');
+ assert.equal(second.choices[0].finish_reason,'stop');
+ assert.equal((await f.status()).remaining,1000000);
+ assert.equal((await f.settle(act,second)).inkCharge,second.inkCharge);
+ assert.equal((await f.status()).remaining,1000000-Math.round(second.inkCharge*1000));
+});

@@ -542,6 +542,7 @@ function routedFixture(route,profile,settings={}){
    if(url.endsWith('/settle'))return {ok:true,status:200};
    const data=out.shift();
    const result=typeof data==='function'?await data():data;
+   if(result.wire)return {ok:true,status:200,headers:{get:()=> 'text/plain'},text:async()=>result.wire};
    return {ok:!result.error,status:result.error?429:200,headers:{get:()=> 'application/json'},
      text:async()=>JSON.stringify(result.error?{message:result.error}:{inkReceipt:'receipt-'+body.actionId,
      choices:[{message:{content:JSON.stringify(result)}}]})};
@@ -760,4 +761,69 @@ test('执柄不从无署名、坏段、冲突署名及越权发言拼接出可�
    assert.match(r('chapter.shape'),/^[A-Za-z0-9-]{1,21}$/);
    assert.doesNotMatch(r('JSON.stringify(chapter.c.lines)'),/帘里还看不清|secret/);
  }
+});
+
+function closingWire(content,finish_reason,inkReceipt='first',sse=false){
+ const row={choices:[{message:{content},finish_reason}],inkReceipt};
+ return {wire:sse?'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\ndata: '+JSON.stringify({choices:[{finish_reason}]})+'\n\ndata: [DONE]\n':JSON.stringify(row)};
+}
+test('收章补写只在落盘后沿用同一笔墨行动，只核销完整候选，重载不再结算',async()=>{
+ for(const reason of ['length','max_tokens','stop']){
+  const f=routedFixture('fan','@ink-songyan'),r=f.run;
+  r('openChapter()');
+  let persisted;
+  f.out.push(closingWire('{"who":"陈皇后","say":"未完',reason),()=>{
+    persisted=r('JSON.stringify([loadCurrent().state.mainLine.stage,state.chronicle,state.relationships])');
+    return closingWire(JSON.stringify({who:'陈皇后',say:'为何要把册子藏起来？'}),'stop','second');
+  });
+  await r("Game.finishDestinyScene('press')");await tick();
+  assert.equal(r('chats().length'),2);
+  assert.equal(r('chats()[0].body.actionId'),r('chats()[1].body.actionId'));
+  assert.ok(r('chats().every(x=>x.body.max_tokens===2300)'));
+  assert.equal(r('settled().length'),1);
+  assert.equal(r('settled()[0].body.inkReceipt'),'second');
+  assert.match(r("chapter.c.lines.map(l=>l.text).join('')"),/藏起来/);
+  assert.doesNotMatch(r("chapter.c.lines.map(l=>l.text).join('')"),/未完/);
+  assert.equal(r('JSON.stringify([state.mainLine.stage,state.chronicle,state.relationships])'),persisted);
+  r('reload()');assert.equal(r('state.mainLine.stage'),2);assert.equal(r('chats().length'),2);
+ }
+});
+test('两次截断保留原判，无结算，读档取消未发出的补写',async()=>{
+ for(const cancel of [false,true]){
+  const f=routedFixture('fan','@ink-hui'),r=f.run;
+  r("state.mainLine.stage=2;openChapter()");
+  f.out.push(()=>{if(cancel)r('reload()');return closingWire('{"scene":','length')},closingWire('{"scene":','length'));
+  await r("Game.finishDestinyScene('list')");await tick();
+  assert.equal(r('chats().length'),cancel?1:2);
+  assert.equal(r('settled().length'),0);
+  assert.equal(r('state.mainLine.stage'),3);
+  assert.match(r("state.mainLine.destinyBook.chapters[2].lines.map(l=>l.text).join('')"),/名册并排/);
+ }
+});
+test('完整 JSON 在预算边界仍核对署名，个人 SSE 截断不擅自重发',async()=>{
+ for(const mode of ['ok','wrong','sse','cut']){
+  const ink=['ok','wrong'].includes(mode);
+  const f=routedFixture('fan',ink?'@ink-hui':'@current',{apiKey:'fixture',baseUrl:'https://mine.invalid',model:'fixture',stream:true}),r=f.run;
+  r('openChapter()');
+  const content=mode==='cut'?'{"say":':JSON.stringify({who:mode==='wrong'?'颜更衣':'陈皇后',say:'先请掌册人出来。'});
+  f.out.push(closingWire(content,'length','first',!ink));
+  await r("Game.finishDestinyScene('judge')");await tick();
+  assert.equal(r('chats().length'),1);
+  assert.equal(r('settled().length'),mode==='ok'?1:0);
+  assert.equal(r("chapter.c.lines.some(l=>l.text.includes('先请掌册人'))"),['ok','sse'].includes(mode));
+ }
+});
+test('否定见闻与问句不充当指认，括号内本人对白和动作分栏，其他分句仍查',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r('openChapter()');
+ await f.reply(f.report(1,'颜更衣','此事可曾查明？',{extra:[{type:'act',who:'颜更衣',text:'垂下眼，妾身未曾亲耳听见那番话。'}]}));
+ assert.equal(r('settled().length'),1);
+ assert.equal(r("chapter.c.lines.at(-1).segments.find(s=>s.act).act"),'垂下眼');
+ assert.ok(r("chapter.c.lines.at(-1).segments.some(s=>s.text?.includes('未曾亲耳听见'))"));
+ await f.reply(f.report(1,'颜更衣','我没有亲眼看见来人。（妾身只认得那张纸。）'),'你见过她么？');
+ assert.equal(r('settled().length'),2);
+ assert.ok(!r("chapter.c.lines.at(-1).segments.some(s=>s.act?.includes('妾身'))"));
+ await f.reply(f.report(1,'颜更衣','我没见过来人，但我亲耳听见她认了。'),'再问来由。');
+ assert.equal(r('settled().length'),2);
+ assert.match(r('chapter.shape'),/-C$/);
 });

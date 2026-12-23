@@ -1058,7 +1058,16 @@ async function callModel(userMsg,opts){
         console.info(`[API] ${sec.toFixed(1)}s  prompt ${u.prompt_tokens??'?'} / completion ${u.completion_tokens??'?'} tokens`
           +(cacheTok!=null?` / cache hit ${cacheTok}`:'')+(thinkTok!=null?` / thinking ${thinkTok}`:''));
       }
-      if(/^(?:length|max_tokens)$/i.test(finish)){ // 网关明确报告截断，由外层精简重试
+      // 个别网关在恰好用尽预算时仍交付完整对象。仅绘卷收章允许严格闭合的整包继续走人物与事实校验。
+      const capped=/^(?:length|max_tokens)$/i.test(finish);
+      let complete=false;
+      if(capped&&opts?.cloudClose){
+        try{
+          const full=JSON.parse(content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));
+          complete=!!full&&typeof full==='object'&&!Array.isArray(full);
+        }catch{}
+      }
+      if(capped&&!complete){
         const err=new Error('输出达到长度上限被截断，JSON 未闭合');err.raw=content;err.truncated=true;throw err;
       }
       if(!String(content).trim()){ // JSON 模式会把无法识别的输出替换成空格：这是接口已知问题，自动重试

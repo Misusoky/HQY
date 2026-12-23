@@ -5536,8 +5536,19 @@ const Game={
       d.shape='';d.rejection=saved?'人物变化':'未能存档';
       if(saved)try{
         inkAction=storyInk('story');
-        raw=await callModel(plan.msg,{modelLane:'story',storyAction:'talk',cloudScene:d.cloud?d:null,inkAction,noRetry:true,maxTokens:850,
-          messages:[{role:'system',content:DestinyScenes.system(owner,d)},{role:'user',content:plan.msg}]});
+        const system=DestinyScenes.system(owner,d);
+        // 与中转的 2300 token 上限对齐。只在真截断时补一次，同一行动、同一裁决，原样匹配最终回执。
+        for(let attempt=0;attempt<2;attempt++){
+          const prompt=attempt?'上次输出未闭合。请重新生成完整短句，仅返回指定的 JSON 对象。\n'+plan.msg:plan.msg;
+          try{
+            raw=await callModel(prompt,{modelLane:'story',storyAction:'talk',cloudScene:d,cloudClose:true,inkAction,noRetry:true,maxTokens:2300,
+              messages:[{role:'system',content:system},{role:'user',content:prompt}]});
+            break;
+          }catch(e){
+            if(!valid())return;
+            if(attempt||!e.truncated||!inkAction||inkAction.sent!==1||storyInk('story',inkAction)!==inkAction)throw e;
+          }
+        }
         if(!valid())return;
         rendered=DestinyScenes.cloudShow(owner,d,plan,DestinyScenes.cloudPayload(raw,inkAction?'talk':'',d));
       }catch(e){
