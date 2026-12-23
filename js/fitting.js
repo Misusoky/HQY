@@ -48,7 +48,7 @@ const Fitting=(()=>{
     const fixed=rankGiftOf(accessory);
     if(fixed){draft.hair=fixed.hair;accessory=null}
     maid=accessory?wlPick(activePersonalMaids(owner)):null;
-    if(fixed||accessory)tab('hair');
+    if(fixed||accessory)tab(fixed?'hair':Dressing.partOf(accessory));
     else tab(worn.full?'full':'top');
     panel.showModal();
     syncTop();
@@ -234,7 +234,7 @@ const Fitting=(()=>{
     if(pending){stopDressing();updateState();return}
     if(!internal||!owner||owner!==state||!headPart(part)||!accessory||!maid)return;
     const s=owner,key=part,epoch=runEpoch,turn=s.turn,item=accessory,who=maid;
-    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item)&&activePersonalMaids(s).some(r=>r.id===who.id);
+    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item,key)&&activePersonalMaids(s).some(r=>r.id===who.id);
     if(!ready()){suggestionNote='饰品或差事已变动';updateSuggestion();return}
     const choices=Dressing.choices(key,draft[key],item);
     if(!choices.length)return;
@@ -260,6 +260,7 @@ const Fitting=(()=>{
     inspected=null;
     const head=headPart(key),refocus=headPart(part)!==head;
     part=key;
+    if(head&&accessory&&!dressingAllowed(accessory,key))accessory=null;
     if(refocus)frameHead(true);
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
     const list=find('#fitItems');

@@ -827,12 +827,14 @@ function isOrnament(it){
   return /^(?:首饰|饰品|头饰|发饰|耳饰|佩饰)$/.test(String(it?.kind||it?.category||'').trim())||
     /(?:簪子?|钗|钏|镯子?|环佩|耳坠子?|耳珰|耳环|耳饰|步摇|珠花|绢花|绒花|宫花|头花|簪花|花钿|额钿|抹额|戒指|指环|扳指|璎珞|发梳|篦梳|发箍|发带|发冠|凤冠|花冠|项链|项圈|坠子|手链|手串|玉佩|佩玉|珠串|禁步)(?:一[匣对双副支枚])?$/.test(name);
 }
-function dressingAllowed(it){
+function dressingAllowed(it,part){
   if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
     it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
   const gift=rankGiftOf(it);
-  if(gift)return typeof Dressing!=='undefined'&&Dressing.heads.hair[gift.hair]===gift.style;
-  return isOrnament(it)&&!isRemovedFabric(it)&&
+  const target=typeof Dressing!=='undefined'?Dressing.partOf(it):null;
+  const restricted=part==='hair'||part==='makeup';
+  if(gift)return (!restricted||part==='hair')&&target==='hair'&&Dressing.heads.hair[gift.hair]===gift.style;
+  return !!target&&(!restricted||part===target)&&!isRemovedFabric(it)&&
     !/剧情道具|任务道具|任务物品|查案|物证|证物|线索|密信|信物|当票|禁物|剧毒/.test([it.kind,it.category,it.name,it.note,it.src,it.traits].join(' '));
 }
 function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
@@ -853,7 +855,7 @@ function itemDisplayCategory(it){
   const base=itemBagOf(it);
   if(rankGiftOf(it))return 'gift';
   // 御赐首饰同样列在「饰物」，只开放自用，转赠仍由 giftAllowed 判定。
-  if(base==='story'&&dressingOrnaments().length&&Dressing.match(it)&&dressingAllowed(it))return 'gift';
+  if(base==='story'&&dressingOrnaments().length&&dressingAllowed(it))return 'gift';
   const kind=String(it?.kind||it?.category||'').trim();
   const tagged=/^(?:礼物|首饰|饰品|摆件|玩意(?:儿)?|小玩意(?:儿)?)$/.test(kind);
   if((base!=='story'&&!(tagged&&base==='food'&&!it.cook))||
@@ -867,7 +869,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   if(!it)return it;
   if(rankGiftOf(it)){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
-  const ornament=isOrnament(it)&&!CRAFT_MATERIALS[it.name];
+  const ornament=(isOrnament(it)||(typeof Dressing!=='undefined'&&Dressing.partOf(it)==='makeup'))&&!CRAFT_MATERIALS[it.name];
   if(ornament&&!it.description&&typeof Dressing!=='undefined'){
     const piece=Dressing.match(it);
     if(piece)it.description=piece.desc;

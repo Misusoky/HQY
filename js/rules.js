@@ -18037,12 +18037,14 @@ function marketOrnaments(ym){
   if(!all.length)return [];
   const [year,month]=String(ym).split('-').map(Number);
   if(!Number.isInteger(year)||year<1||!Number.isInteger(month)||month<1||month>12)return [];
-  // 连续三个月轮遍全款，跨年也从上月末尾接着排。
-  const count=Math.ceil(all.length/3),offset=((year-1)*12+month-1)*count;
-  return Array.from({length:count},(_,i)=>{
-    const {name,price,tier,desc}=all[(offset+i)%all.length];
-    return {name,kind:'首饰',origin:'ornament',price,tier,desc,usable:false,stock:2};
-  });
+  const pick=(rows,count)=>{
+    if(!rows.length)return [];
+    const offset=((year-1)*12+month-1)*count;
+    return Array.from({length:Math.min(count,rows.length)},(_,i)=>rows[(offset+i)%rows.length]);
+  };
+  const hair=all.filter(o=>o.part==='hair'),makeup=all.filter(o=>o.part==='makeup');
+  return [...pick(hair,Math.ceil(hair.length/3)),...pick(makeup,2)].map(({name,price,tier,desc,part})=>
+    ({name,kind:part==='makeup'?'妆品':'首饰',origin:'ornament',price,tier,desc,usable:false,stock:2}));
 }
 function feastOrnament(s,tier){
   if(tier!=='good'&&tier!=='great')return;
@@ -18057,7 +18059,7 @@ function feastOrnament(s,tier){
 function ornamentGiftGuide(){
   const names=marketOrnaments(marketKey()).map(it=>it.name);
   if(!names.length)return '';
-  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 为首饰，写明来历，御赐的 src 写御赐。\n';
+  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 按实际物件写首饰或妆品，写明来历，御赐的 src 写御赐。\n';
 }
 const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};
@@ -18187,7 +18189,7 @@ const CITY_MARKET_GOODS={
 function cityMarketStalls(key){
   const stalls=CITY_MARKET_GOODS[key].stalls;
   const goods=dressingOrnaments().filter(o=>o.city===key).map(o=>[o.name,o.price,2,'ornament']);
-  return goods.length?[...stalls,{label:'首饰铺',goods}]:stalls;
+  return goods.length?[...stalls,{label:'妆奁铺',goods}]:stalls;
 }
 function cityMarketStock(s,key,good){
   const month=s?.cityMarket?.ym===marketKey()?s.cityMarket.sold:null;

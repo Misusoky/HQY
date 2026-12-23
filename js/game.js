@@ -8125,10 +8125,10 @@ const Game={
     const ym=marketKey();
     if(state.market?.ym===ym&&state.market.version===MARKET_VERSION&&Array.isArray(state.market.items)){
       // 已开过这月宫市的旧档只补首饰页，原价与已售数量都不变。
-      if(!state.market.items.some(it=>it.origin==='ornament')){
-        const extra=marketOrnaments(ym);
-        if(extra.length){state.market.items.push(...extra);syncActionState()}
-      }
+      const haveAccessories=state.market.items.some(it=>it.origin==='ornament');
+      const haveMakeup=state.market.items.some(it=>it.origin==='ornament'&&Dressing.partOf(it)==='makeup');
+      const extra=marketOrnaments(ym).filter(it=>!haveAccessories||(!haveMakeup&&Dressing.partOf(it)==='makeup'));
+      if(extra.length){state.market.items.push(...extra);syncActionState()}
       UI.openSheet('采买');return;
     }
     if(this._marketRequest)return;
