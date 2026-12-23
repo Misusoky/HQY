@@ -368,3 +368,44 @@ test('递状人未明也能认出自己替盟友说过话；对手和私人动�
   assert.doesNotMatch(run('seen'),/沈常在|报复|还击|递状/);
   assert.match(run('known'),/沈常在/);
 });
+
+test('案卷生成的三十种落点都能通过，反向处置不能靠对的结果代码蒙混过关',()=>{
+  const {run,val}=fixture();
+  run(`const crossings=[];
+  for(const d of Object.values(RESPONSE_CASES)){
+    for(const ok of [true,false]){
+      const mark={status:ok?'success':'failure',purpose:d.purpose,target:'主控'};
+      const f={指控:d.claim,对手:'未明',落点:ok?d.cleared:d.upheld};
+      const other=ok?d.upheld:d.cleared;
+      crossings.push([d.title,mark.status,layoutEndingMatches(f.落点,mark,f,f.落点),layoutEndingMatches(other,mark,f,other)]);
+    }
+  }
+  for(const [purpose,route] of Object.entries(LAYOUT_ROUTES)){
+    for(const status of ['success','failure']){
+      const mark={status,purpose,target:A},f={对手:{称呼:A},落点:route[status]+'。'};
+      const other=route[status==='success'?'failure':'success']+'。';
+      crossings.push([purpose,status,layoutEndingMatches(f.落点,mark,f,f.落点),layoutEndingMatches(other,mark,f,other)]);
+    }
+  }`);
+  assert.equal(run('crossings.length'),30);
+  assert.deepEqual(val('crossings.filter(x=>!x[2]||x[3])'),[]);
+});
+
+test('已撤回、未应承、照旧和实际处置分开核对，全句仍要检查后面的处置',()=>{
+  const {run}=fixture();
+  run(`function judge(t,status,purpose='silver'){
+      const f=purpose==='silver'?{指控:RESPONSE_CASES.allotment.claim,对手:'未明'}:{对手:{称呼:A}};
+      return layoutEndingMatches(t,{status,purpose,target:f.指控?'主控':A},f,t);
+    }`);
+  for(const text of ['问过交割簿，追缴的批条就此作废。','内务府撤下了那张追缴的签子。','不再追缴你的份银。']){
+    assert.equal(run(`judge('${text}','success')`),true,text);
+    assert.equal(run(`judge('${text}','failure')`),false,text);
+  }
+  assert.equal(run("judge('原先追缴的条子撤回了，内务府却另从你的份银中实扣了一笔。','success')"),false);
+  assert.equal(run("judge('她没肯应下这门请托。','failure','story')"),true);
+  assert.equal(run("judge('她没肯应下这门请托。','success','story')"),false);
+  assert.equal(run("judge('她没肯应下，临走却又答应照办。','failure','story')"),false);
+  assert.equal(run("judge('她的圣眷并未减少，御前待她如常。','failure','favor')"),true);
+  assert.equal(run("judge('她的圣眷并未减少，御前待她如常。','success','favor')"),false);
+  assert.equal(run("judge('圣眷未减的是她，失宠的反倒是你。','success','favor')"),false);
+});

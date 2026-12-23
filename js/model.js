@@ -1274,6 +1274,14 @@ function layoutAssertions(text){
   return text.replace(/「[^」]*」|“[^”]*”|『[^』]*』/gu,q=>
     /^(?:若|倘|假如|要是|莫非|岂|难道|若是)|[？?]$/u.test(q.slice(1,-1).trim())?'':q);
 }
+// 同一项处置可以被提出、被否决，也可以确实执行。否定只管眼前这一项，不能让后面的实罚跟着消失。
+function layoutDispositionDenied(line,action){
+  const left=line.slice(0,action.index),right=line.slice(action.index+action[0].length);
+  if(/(?:未|不曾|并无|没有).{0,2}(?:减|少|薄|疏|淡|扣)/.test(action[0])||
+      /(?:未|没|没有|不曾|不予|无须|免于|未曾|不必|不肯|并无|无需|并未|不再|拒绝)(?:再|能|肯|被|有|受到)?$/.test(left))return true;
+  return /(?:收回|撤[下销回]|驳回|划去)(?:了)?(?:[这那原一]?[张道份纸条])?$/.test(left)||
+    /^[^，；。]{0,8}?(?:作废|作罢|撤[下销回]|驳回|收回)/.test(right);
+}
 function layoutEndingMatches(end,mark,f,text){
   if(mark.status==='exposed'&&!/伪|假|破绽|识破/.test(text))return false;
   const applied=(f.指控?mark.status==='failure':mark.status==='success')&&!f.挡险&&!f.已到下限;
@@ -1286,27 +1294,34 @@ function layoutEndingMatches(end,mark,f,text){
   const resolved=[...decisions,layoutAssertions(end)].join('\n');
   if(f.指控&&(mark.status==='success'?/指控(?:遂|已|终)?(?:坐实|成立)|过失记在你/.test(resolved):
       /(?:指控|问帖|状子).{0,5}(?:不成立|不实|撤下|撤回|驳回)|洗清.{0,5}嫌疑/.test(resolved)))return false;
+  // 先用案卷本身对照另一种判决。即使另一种收尾没直说“处罚”，也不能照搬到本案。
+  const d=f.指控&&Object.values(RESPONSE_CASES).find(x=>x.claim===f.指控&&x.purpose===mark.purpose);
+  const opposite=!f.指控?LAYOUT_ROUTES[mark.purpose]?.[applied?'failure':'success']:
+    applied?d?.cleared:d?.upheld||RESPONSE_PURPOSES[mark.purpose]?.upheld;
+  if(opposite&&timelineTextKey(resolved).includes(timelineTextKey(opposite)))return false;
   // 三项结构化裁定已严格核对。像“只唤位号，再不叫小字”这样的含蓄收笔无需命中词表。
   // 有明写的处置时，逐句检查方向、对象和有无加罚；否定和假设不能算成既成处置。
-  for(const line of resolved.split(/[；。！？\n]/)){
+  for(const line of resolved.split(/[，,；。！？\n]/)){
     if(applied&&(LAYOUT_UNCHANGED.test(line)||mark.purpose==='story'&&/不肯|回绝|拒绝/.test(line)))return false;
     for(const [purpose,pattern] of Object.entries(LAYOUT_OUTCOME)){
       if(purpose==='story'&&mark.purpose!==purpose)continue;
       // 帝前疏远的称呼和语气不等于两宫交恶。只有另一方也出现，才能据此判作离间。
       if(purpose==='bond'&&mark.purpose!==purpose&&!/两宫|她们|两人之间|盟友|断交/.test(line))continue;
-      const action=pattern.exec(line);
-      if(!action)continue;
-      const before=line.slice(0,action.index);
-      if(/(?:未|不曾|并无|没有).{0,2}(?:减|少|薄|疏|淡|扣)/.test(action[0])||
-        /(?:未|没|没有|不曾|不予|无须|免于|未曾|不必|不肯|并无|无需|并未|不再)(?:再|能|被|有|受到)?$/.test(before)){
-        if(applied&&purpose===mark.purpose)return false;
-        continue;
+      for(const action of line.matchAll(new RegExp(pattern.source,'gu'))){
+        if(layoutDispositionDenied(line,action)){
+          if(applied&&purpose===mark.purpose)return false;
+          continue;
+        }
+        if(!applied||purpose!==mark.purpose)return false;
+        if(['bond','story'].includes(purpose))continue;
+        const before=line.slice(0,action.index),after=line.slice(action.index+action[0].length);
+        const target=f.指控?'你':mark.target,wrong=f.指控?f.对手.称呼:'你';
+        const object=after.replace(/^(?:了|的(?:却|反倒|竟)?是)/,'');
+        if(object.startsWith(target)||!f.指控&&object.startsWith('她'))continue;
+        if(wrong&&object.startsWith(wrong)||f.指控&&object.startsWith('她'))return false;
+        if(wrong&&before.lastIndexOf(wrong)>Math.max(before.lastIndexOf(target),f.指控?-1:before.lastIndexOf('她')))return false;
+        if(f.指控&&before.includes('她')&&!before.includes('你'))return false;
       }
-      if(!applied||purpose!==mark.purpose)return false;
-      if(['bond','story'].includes(purpose))continue;
-      const target=f.指控?'你':mark.target,wrong=f.指控?f.对手.称呼:'你';
-      if(wrong&&before.lastIndexOf(wrong)>Math.max(before.lastIndexOf(target),f.指控?-1:before.lastIndexOf('她')))return false;
-      if(f.指控&&before.includes('她')&&!before.includes('你'))return false;
     }
   }
   return true;
