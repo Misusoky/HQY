@@ -584,3 +584,13 @@ test('只展示半句或寒暄不能凭模型的标记把NPC暗账写成玩家�
   assert.equal(run("state.npcs.冯嫔.lastActivityTell.text"),'「湖色的纱少了两匹」');
   assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
  });
+
+ test('本人谈到近况时，未回传活动字段也可从实说片段留痕',()=>{
+  const {run}=fixture();
+  run(`const fact='冯嫔验看尚衣局交割名册，发现少了两匹湖色纱，又请女史核对。';
+    state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'清单已呈掌事',due:state.turn+2,rev:1,journalAt:state.turn};
+    sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[{who:'npc',name:'冯嫔',text:'前些日子清点入夏衣料，竟发现少了两匹湖色纱。'}],round:1,lifeCandidate:npcLifeMeeting('冯嫔'),lifeMeeting:null};syncActionState=()=>{};
+    Game.recordSceneActivity({},0,sceneCtx.lifeCandidate);`);
+  assert.match(run("state.npcs.冯嫔.lastActivityTell.text"),/少了两匹湖色纱/);
+  assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
+ });

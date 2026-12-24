@@ -18551,11 +18551,11 @@ function sceneNpcSelfSpeech(who,text){
   }
   const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
   return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/[^。！？；;\n]+/gu,clause=>{
-    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)/u.test(clause)&&
-      !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)/u.test(clause))return clause;
+    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause)&&
+      !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause))return clause;
     // 自称由当前说话人决定；引话、动作、宫室及复数人称保留原义。
-    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴/.test(words)?before+proper:all);
-    return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴婢|奴才|老奴|我/gu,(self,offset,source)=>{
+    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴/.test(words)?before+proper:all);
+    return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴[婢才妾嫔]|老奴|我/gu,(self,offset,source)=>{
       const before=source.slice(0,offset),after=source.slice(offset+self.length);
       // 普通代词只在独立起句处判断；正式自称也可作宾语。宫室所指、复数与固定称谓保留。
       if(self==='我'&&(before&&!/[，,、：:\s……—]$/u.test(before)||/^(?:们|俩|等[人辈]|辈|方|国|军|朝|家人|家|族)/u.test(after)))return self;

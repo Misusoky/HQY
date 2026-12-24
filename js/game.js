@@ -4394,8 +4394,8 @@ const Game={
     if(opts?._lifeOpening)msg+=npcLifePrompt();
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
     if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho),recall);
-    const lifeMeeting=meetingWho&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length&&!adj.fest
-      ?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
+    const lifeCandidate=meetingWho&&!adj.fest?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
+    const lifeMeeting=!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
     const priorityCue=npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
     if(lifeMeeting&&!priorityCue){
       const fixed=npcLifeFixed(lifeMeeting.fixed);
@@ -4492,7 +4492,7 @@ const Game={
         p._counsel=commitCourtCounsel(counsel,[],null,{missed,delivered:p.narrative});
         if(p._counsel&&p.hasEvent)p.narrative=[p.narrative,p._counsel].filter(Boolean).join('\n');
       }
-      p._npcLifeCandidate=visitCue?null:lifeMeeting;
+      p._npcLifeCandidate=visitCue?null:lifeCandidate;
       if(p.scene?.npcLifeMeeting===true&&p._npcLifeCandidate)p._npcLifeMeeting=lifeMeeting;
       if(opts?.visitId&&p.scene&&residenceOf(state,opts.visitId)){
         const expected=residenceOf(state,opts.visitId);
@@ -5482,35 +5482,31 @@ const Game={
     const who=canonicalSceneWho(report?.who)||meeting?.npc;
     const npc=state.npcs?.[who];
     if(!npc)return;
-    const said=sceneCtx.lines.slice(since).filter(line=>line.who==='npc'&&canonicalSceneWho(line.name)===who)
-      .map(line=>timelineTextKey(line.text));
+    const spoken=sceneCtx.lines.slice(since).filter(line=>line.who==='npc'&&canonicalSceneWho(line.name)===who).map(line=>String(line.text||''));
+    const said=spoken.map(timelineTextKey);
     if(!said.length)return;
     const quote=timelineTextKey(report?.quote);
     const validReport=quote.length>=6&&said.some(line=>line.includes(quote));
     const observed=meeting?.npc===who?meeting.observed:null;
     const key=timelineTextKey(observed?.text);
-    const matches=key.length>=8&&said.some(line=>{
-      for(let i=0;i<=key.length-8;i++)if(line.includes(key.slice(i,i+8)))return true;
+    const full=key.length>=8&&said.some(line=>line.includes(key));
+    // 有人先说来由、后说进展时，只存确实说到的片段，不把完整后台事实提前公开。
+    const currentTopic=spoken.flatMap(line=>line.replace(/（[^）]*）|\([^)]*\)/gu,'').split(/[。！？；]/u)).map(line=>line.trim()).filter(Boolean).find(line=>{
+      const normalized=timelineTextKey(line);
+      if(normalized.length<8||key.length<8)return false;
+      for(let i=0;i<=key.length-6;i++)if(normalized.includes(key.slice(i,i+6)))return true;
       return false;
     });
-    // 群像续写的一段常有两人的行动。只听到半句时不能整段入档，寒暄也不能把幕后变成亲见。
-    const journal=meeting?.journal&&observed;
-    const showed=observed&&matches;
+    const heard=validReport?npcLifeText(report.quote,100):currentTopic?npcLifeText(currentTopic,100):'';
     const reported=validReport&&timelineTextKey(report.text);
-    let fact=validReport?reported&&said.some(line=>line.includes(reported))?npcLifeText(report.text,80):npcLifeText(report.quote,80):showed?observed.text:'';
-    if(showed&&!said.some(line=>line.includes(key))&&!validReport)fact='';
-    if(journal){
-      const full=key&&said.some(line=>line.includes(key));
-      fact=full?observed.text:validReport?'「'+npcLifeText(report.quote,80)+'」':'';
-    }
+    const fact=full?observed.text:heard?(validReport&&reported&&said.some(line=>line.includes(reported))?npcLifeText(report.text,80):'「'+npcLifeText(heard,80)+'」'):'';
     if(!fact)return;
     const known=npc.lastLifeDisclosure;
-    if(showed&&known?.rev===meeting.rev&&timelineTextKey(known.text)===timelineTextKey(fact))return;
-    const fresh=recordNpcActivity(who,fact,'亲见',showed?observed.serial:xunSerial(state.time));
-    const quoted=validReport?npcLifeText(report.quote,100):said.find(line=>key&&line.includes(key))||'';
-    npc.lastActivityTell={text:fact,quote:quoted};
-    if(showed)npc.lastLifeDisclosure={rev:meeting.rev,text:fact,quote:quoted};
-    if(fresh||showed||validReport){syncActionState()}
+    if(full&&known?.rev===meeting.rev&&timelineTextKey(known.text)===timelineTextKey(fact))return;
+    const fresh=recordNpcActivity(who,fact,'亲见',full?observed.serial:xunSerial(state.time));
+    npc.lastActivityTell={text:fact,quote:heard||fact};
+    if(full)npc.lastLifeDisclosure={rev:meeting.rev,text:fact,quote:heard||fact};
+    if(fresh||full||validReport){syncActionState()}
   },
   openDisplayTalk(guest,where){
     if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
