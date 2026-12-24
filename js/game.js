@@ -50,6 +50,8 @@ function abortedError(){const e=new Error('已中止本次生成');e.name='Abort
 function cancelInFlight(){
   runEpoch++;
   Game.cancelLayoutResultReveal();
+  const spyDialog=document.getElementById?.('spyInvestigationDialog');
+  if(spyDialog?.open)spyDialog.close();
   for(const job of npcJournalJobs.values())job.ctrl.abort();
   npcJournalJobs.clear();
   if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
@@ -3059,6 +3061,12 @@ const Game={
     logXunAction('黑市采买·'+good.name);
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
   },
+  visitPalaceStaff(id){
+    const person=palaceStaffInfo(state,id);
+    if(!person||!person.public&&!state.npcs?.[id]?.known&&layoutRelation(state,id).r==null||phase!=='FOCUS_SELECT'||courtDetained()||npcVisitedThisXun(id))return;
+    if(Number(state.energy)<focusEnergyCost('社交拜访')){toast('精力不足');return}
+    this.enterPlace(person.place);this.visitNpc(id);
+  },
   visitNpc(who){
     if(courtDetained()){toast('禁足期间不能登门拜访');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3072,13 +3080,23 @@ const Game={
     UI.closeSheet();
     const visitId=npcVisitKey(who);
     const npc=dispName(visitId);
-    const hits=matchLeads(whoNamesOf(who));
-    const phits=matchPending([who,npc]);
-    const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const room=residenceOf(state,visitId);
-    const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。${room?'名册中此人居于'+room+'；此次应到她的实际住处。':''}依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。${leadHint}${pendHint}`;
-    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean),ids:hits.map(p=>p.id)}});
+    const staff=palaceStaffInfo(state,visitId),room=residenceOf(state,visitId)||staff?.where;
+    const staffVisit=staff||palaceStaffFearDefault(state.npcs[visitId])!=null;
+    const arrival=staffVisit?'玩家前往当值处见「'+npc+'」。'+(room?'此人平日在'+room+'一带当差；地点写当前当值处。':'')+'依宫廷礼制，妃嫔是主位，宫人是当差之人：按职分上前行礼、听候问话。尊重御前及各处当值规矩；若正在办差或不在，可说明实情另候，不以宫人个人准许为见面资格。':'玩家主动出门拜访「'+npc+'」。'+(room?'名册中此人居于'+room+'；此次应到她的实际住处。':'')+'依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。';
+    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成实际拜访的本人，不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
+    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean)}});
+  },
+  visitOpeningCastIssue(p,who){
+    const expected=canonicalSceneWho(who)||who,sc=p?.scene;
+    if(!sc||!expected||!p.hasEvent)return '';
+    const parts=this.sceneParts(sc)||[];
+    const ids=[sc.who,...parts.filter(x=>['act','say'].includes(x.type)).map(x=>x.who)].filter(w=>w&&!isPlaceholderWho(w));
+    const unrelated=ids.find(w=>{
+      const id=canonicalSceneWho(w)||w;
+      return id!==expected&&!isServantWho(id)&&!palaceStaffInfo(state,id);
+    });
+    if(unrelated)return '【相见人物】此次普通会面是与'+dispName(expected)+'，只有本人和当场引见的宫人参与。请重新演绎，scene.who及每段 act/say 的 who 对应实际行动者。提及的其他人物只作谈资或引语，不作在场人物。';
+    return '';
   },
   recoverVisitOpening(p,who){
     if(!p||p._exitBlocked||!who||npcStoryExit(state,who))return;
@@ -4200,13 +4218,23 @@ const Game={
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
     if(gear.length)msg+='\n随身物：'+gear.map(x=>x.name).join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
-    const adj=adjudicatePlots(opts&&opts.skipDice,(opts&&opts.mode)||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
+    const ordinaryVisitRequested=!!(opts?.visitId||opts?.socialAppointment||opts?.meetWho||opts?.displayGuest)&&
+      !opts?._npcLifeVisitor&&!opts?._pendingWork&&!opts?._schemePop&&!opts?._mainPubPop;
+    const mode=opts?.mode;
+    const adj=adjudicatePlots(opts&&opts.skipDice,mode&&ordinaryVisitRequested?{...mode,casualVisit:true}:mode||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
     if(opts&&opts.meetWho)adj.gardenMeet=opts.meetWho; // 御花园偶遇命中：本轮必须触发与这个人的 scene 事件
     for(const sc of (adj.schemeFire||[]))if(sc.firedTurn==null)sc.firedTurn=state.turn; // 发难已交给本轮：同旬不再重复强弹，下一旬没应对才结账
     for(const sc of (adj.schemeClue||[]))sc.clueShown=true;
     Game._lastAdj=adj;Game._lastFocus=focus; // 供剧情场景收尾与纪事摘要
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
+    const namedVisit=!!(opts?.visitId||opts?.socialAppointment||opts?._pendingWork||opts?.meetWho||opts?.displayGuest||
+      opts?.whoHint||opts?._npcLifeVisitor||opts?.freeAction||opts?.mode?.kind==='act'||opts?.mode?.kind==='fest');
+    const primaryEvent=!!(adj.mainPub||adj.needMain||adj.due?.length||adj.overdue?.length||adj.stale?.length||
+      adj.pendStale?.length||adj.schemeFire?.length||adj.fest||adj.gardenMeet||adj.empDue);
+    const factionAgenda=factionOpeningAgenda(state,adj.factionNow&&!namedVisit&&!primaryEvent);
+    adj.factionNow=!!factionAgenda;
+    if(factionAgenda)msg+=factionAgenda;
     const bigEvent=!!(adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
@@ -4219,13 +4247,19 @@ const Game={
     if(opts?._lifeOpening)msg+=npcLifePrompt();
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
     if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho),recall);
-    const lifeMeeting=meetingWho&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length&&!adj.fest
-      ?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
-    const priorityCue=npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
+    const lifeCandidate=meetingWho&&!adj.fest?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
+    const ordinaryVisit=ordinaryVisitRequested&&!adj.fest&&
+      !adj.due.length&&!adj.overdue.length&&!adj.schemeFire.length;
+    const shareNews=!ordinaryVisit||ordinaryVisitNews(state,canonicalSceneWho(meetingWho));
+    if(ordinaryVisit)msg+='\n【寻常相见】这是普通交游，先从眼前环境、礼数与对方此刻的兴致接话。'+
+      (shareNews?'对方若真有想分享的事，可以自然谈起一件；先给主控回应的空间。':'开场只作自然寒暄，等主控开口；近况与旧事留到话题实际涉及的时候。')+
+      '已做过的准备以玩家实际选择为准，直接从相见写起；先把一件事说完，等待主控接话。';
+    const lifeMeeting=shareNews&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
+    const priorityCue=shareNews&&npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
     if(lifeMeeting&&!priorityCue){
       const fixed=npcLifeFixed(lifeMeeting.fixed);
       if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
-      msg+=`\n【相遇·对方的近况】如果当场见人且地点与时机合得上，围绕此人已在做的事展开：${lifeMeeting.opening}。来访者也可以顺势提一嘴，按亲疏决定透露多少。允许玩家问或自己提议帮忙，也允许只打个招呼；别因主控在场就预定结局。只有真演了这件事才在 scene.npcLifeMeeting 写 true。情况不合就照常照面，勿另编一桩案子。`;
+      msg+=npcLifeMeetingBrief(lifeMeeting);
     }
     const guestScent=!adj.fest?craftGuestScent(opts?.hostGuest):null;
     if(guestScent)msg+='\n【待客香】只有'+dispName(guestScent.guest)+'确已进了主控住处、当面相见，才在本轮由本人开口提及'+guestScent.toneName+'的香气。'+
@@ -4235,7 +4269,7 @@ const Game={
     const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
     const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
-    const visitCue=canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
+    const visitCue=shareNews&&canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
     const writing=opts?.freeAction&&!bigEvent?opts.mode.text:'';
     const attempt=writing?planCourtMove(writing):null;
     const counsel=writing?planCourtCounsel(writing,'',attempt):null;
@@ -4317,7 +4351,8 @@ const Game={
         p._counsel=commitCourtCounsel(counsel,[],null,{missed,delivered:p.narrative});
         if(p._counsel&&p.hasEvent)p.narrative=[p.narrative,p._counsel].filter(Boolean).join('\n');
       }
-      p._npcLifeCandidate=visitCue?null:lifeMeeting;
+      p._ordinaryVisit=ordinaryVisit;
+      p._npcLifeCandidate=visitCue?null:lifeCandidate;
       if(p.scene?.npcLifeMeeting===true&&p._npcLifeCandidate)p._npcLifeMeeting=lifeMeeting;
       if(opts?.visitId&&p.scene&&residenceOf(state,opts.visitId)){
         const expected=residenceOf(state,opts.visitId);
@@ -4424,7 +4459,9 @@ const Game={
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
+    const visitCastWho=ordinaryVisit&&!adj.empDue&&(opts?.visitId||opts?.socialAppointment&&meetingWho||opts?.meetWho||opts?.displayGuest);
     const review=p0=>{
+      if(visitCastWho){const issue=this.visitOpeningCastIssue(p0,visitCastWho);if(issue)return issue}
       if(adj.schemeFire?.length&&schemeContradictorySanction(p0))return schemeSceneOutcomeGuide();
       if(opts?.socialAppointment&&(p0.scene?.state!=='ongoing'||this._gardenMeetMissed(p0,opts.whoHint)))return '【纠正】此场是已应下的交游约定，请让约定的本人亲口说话，scene.state=ongoing，停在玩家能够回应的地方。';
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
@@ -4458,7 +4495,7 @@ const Game={
       lastRequest=request;request.busy=true;
       const job=shortAction||{kind:reqKind,review,planTask,openingForm};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      callModel(msg,{...job,inkAction,storyAction,strictReview:!!adj.schemeFire?.length,reviewError:"这次暗流铺排未能和实际剧情状态一致，请重试。" }).then(raw=>{
+      callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
         const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
@@ -4915,42 +4952,8 @@ const Game={
   sayParts(parts,who,closing=false){ // 按 API 给的语义段渲染：act 与 say 并入同一只对方气泡，quote 走转述，narr 走完全旁白
     const fallback=who||(sceneCtx?sceneCtx.who:'');
     const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
-    const plan=(parts&&Array.isArray(parts.speakers))?parts.speakers.map(w=>canonicalSceneWho(String(w||'').trim())||String(w||'').trim()).filter(Boolean):[];
     parts=(Array.isArray(parts)?parts:[]).map(p=>Object.assign({},p)).filter(p=>
       !(['say','quote'].includes(p.type)&&p.who&&!heirMaySay(state,p.who,p.text)));
-    // 帝的自称是硬标记：一段里出现「朕／寡人」，无论模型把它标在谁名下（或没标），都归帝。
-    // 模型常把帝的插话接在宫人那段后面又不写 who，只往回认就会并进宫人气泡里。
-    // 若同一段前半截是对主控说的话（小主／主子／娘娘…），先在最近一个句末断开，前半还给原说话人。
-    {
-      const empKey=chamberFavorKey();
-      const out=[];
-      for(const p of parts){
-        if(!p||(p.type!=='say'&&p.type!=='act')||!/朕|寡人/.test(String(p.text||''))){out.push(p);continue}
-        const raw=String(p.who||'').trim();
-        if(raw&&UI.isEmperorId(canonicalSceneWho(raw)||raw)){out.push(p);continue}
-        const t=String(p.text||''),head=t.slice(0,t.search(/朕|寡人/));
-        if(/小主|主子|娘娘|殿下/.test(head)){
-          const cut=Math.max(head.lastIndexOf('。'),head.lastIndexOf('！'),head.lastIndexOf('？'),head.lastIndexOf('」'));
-          if(cut>=0){
-            out.push(Object.assign({},p,{text:t.slice(0,cut+1)}));
-            out.push({type:'say',who:empKey,text:t.slice(cut+1)});
-            continue;
-          }
-        }
-        out.push(Object.assign({},p,{who:empKey}));
-      }
-      parts=out;
-      // 帝开口前的那个动作（「他由人搀着起身」）若没标人，跟着下一句帝的话归帝，别留在宫人气泡里
-      for(let i=0;i<parts.length;i++){
-        const p=parts[i];
-        if(!p||p.type!=='act'||p.who)continue;
-        if(!/他|帝|陛下|圣驾/.test(String(p.text||'')))continue;
-        const nx=parts[i+1];
-        if(!nx||nx.type!=='say')continue;
-        const nw=String(nx.who||'').trim();
-        if(/朕|寡人/.test(String(nx.text||''))||(nw&&UI.isEmperorId(canonicalSceneWho(nw)||nw)))p.who=nw||empKey;
-      }
-    }
     // 没标 who 的段认人：
     // 台词是当前说话人接着说的，只往回认；若往后认，上一句就会被挂到下一位名下，同一只气泡里混进两个人的话。
     // 动作默认也算当前说话人的；只有这条动作点名了后面那位（「（赵贵妃从廊那头过来）」），才算是对方的过场。
@@ -4970,16 +4973,6 @@ const Game={
       }
       if(!pick)for(let j=i-1;j>=0;j--){const q=parts[j];if(!q||q.type==='narr'||q.type==='quote')break;if(q.who){pick=q.who;break}}
       if(pick)p.who=pick;
-    }
-    // 反向认人之后：宫人腔的台词落在帝名下（「奴才遵旨」接在帝的话后面），交给本轮在场的宫人
-    if(plan.length)for(const p of parts){
-      if(!p||p.type!=='say'||!p.who)continue;
-      const t=String(p.text||'');
-      if(/朕|寡人/.test(t)||!/奴婢|奴才|老奴|小的|咱家/.test(t))continue;
-      const w=canonicalSceneWho(p.who)||p.who;
-      if(!UI.isEmperorId(w))continue;
-      const sv=plan.map(x=>canonicalSceneWho(x)||x).find(x=>isServantWho(x));
-      if(sv)p.who=sv;
     }
     let group=[],groupWho='';
     const baseWho=who||(sceneCtx?sceneCtx.who:'')||fallback; // 没标 who 的段归此刻的对话人
@@ -5155,6 +5148,8 @@ const Game={
     const adj0=Game._lastAdj||{};
     sceneCtx.promotion=!!p._promotion;
     sceneCtx.envoy=sceneEnvoy(p);
+    sceneCtx.ordinaryVisit=p._ordinaryVisit===true;
+    sceneCtx.lifeCandidate=sceneCtx.envoy?null:p._npcLifeCandidate||null;
     sceneCtx.lifeMeeting=sceneCtx.envoy?null:p._npcLifeMeeting||null;
     sceneCtx.courtVisit=p._courtVisit===true;
     sceneCtx.banquet=p._fest||null; // 本场是照常过的节宴：群聊场，不锁单一对话人（由结算时按本轮裁决打标）
@@ -5298,35 +5293,31 @@ const Game={
     const who=canonicalSceneWho(report?.who)||meeting?.npc;
     const npc=state.npcs?.[who];
     if(!npc)return;
-    const said=sceneCtx.lines.slice(since).filter(line=>line.who==='npc'&&canonicalSceneWho(line.name)===who)
-      .map(line=>timelineTextKey(line.text));
+    const spoken=sceneCtx.lines.slice(since).filter(line=>line.who==='npc'&&canonicalSceneWho(line.name)===who).map(line=>String(line.text||''));
+    const said=spoken.map(timelineTextKey);
     if(!said.length)return;
     const quote=timelineTextKey(report?.quote);
     const validReport=quote.length>=6&&said.some(line=>line.includes(quote));
     const observed=meeting?.npc===who?meeting.observed:null;
     const key=timelineTextKey(observed?.text);
-    const matches=key.length>=8&&said.some(line=>{
-      for(let i=0;i<=key.length-8;i++)if(line.includes(key.slice(i,i+8)))return true;
+    const full=key.length>=8&&said.some(line=>line.includes(key));
+    // 有人先说来由、后说进展时，只存确实说到的片段，不把完整后台事实提前公开。
+    const currentTopic=spoken.flatMap(line=>line.replace(/（[^）]*）|\([^)]*\)/gu,'').split(/[。！？；]/u)).map(line=>line.trim()).filter(Boolean).find(line=>{
+      const normalized=timelineTextKey(line);
+      if(normalized.length<8||key.length<8)return false;
+      for(let i=0;i<=key.length-6;i++)if(normalized.includes(key.slice(i,i+6)))return true;
       return false;
     });
-    // 群像续写的一段常有两人的行动。只听到半句时不能整段入档，寒暄也不能把幕后变成亲见。
-    const journal=meeting?.journal&&observed;
-    const showed=observed&&(journal?matches:sc?.npcLifeMeeting===true||matches||validReport);
-    let fact=validReport?npcLifeText(report.text,80):showed?observed.text:'';
-    if(journal){
-      const full=key&&said.some(line=>line.includes(key));
-      const told=validReport&&timelineTextKey(report.text);
-      fact=full?observed.text:told&&said.some(line=>line.includes(told))?fact:
-        validReport&&matches&&key.includes(quote)?'「'+npcLifeText(report.quote,80)+'」':'';
-    }
+    const heard=validReport?npcLifeText(report.quote,100):currentTopic?npcLifeText(currentTopic,100):'';
+    const reported=validReport&&timelineTextKey(report.text);
+    const fact=full?observed.text:heard?(validReport&&reported&&said.some(line=>line.includes(reported))?npcLifeText(report.text,80):'「'+npcLifeText(heard,80)+'」'):'';
     if(!fact)return;
     const known=npc.lastLifeDisclosure;
-    if(showed&&known?.rev===meeting.rev&&timelineTextKey(known.text)===timelineTextKey(fact))return;
-    const fresh=recordNpcActivity(who,fact,'亲见',showed?observed.serial:xunSerial(state.time));
-    const quoted=validReport?npcLifeText(report.quote,100):said.find(line=>key&&line.includes(key))||'';
-    npc.lastActivityTell={text:fact,quote:quoted};
-    if(showed)npc.lastLifeDisclosure={rev:meeting.rev,text:fact,quote:quoted};
-    if(fresh||showed||validReport){syncActionState()}
+    if(full&&known?.rev===meeting.rev&&timelineTextKey(known.text)===timelineTextKey(fact))return;
+    const fresh=recordNpcActivity(who,fact,'亲见',full?observed.serial:xunSerial(state.time));
+    npc.lastActivityTell={text:fact,quote:heard||fact};
+    if(full)npc.lastLifeDisclosure={rev:meeting.rev,text:fact,quote:heard||fact};
+    if(fresh||full||validReport){syncActionState()}
   },
   openDisplayTalk(guest,where){
     if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
@@ -6269,8 +6260,8 @@ const Game={
     const recent=rows.slice(Math.max(0,end-(withEmperor?32:10)),end);
     // 结算另附逐句实况，只补充其中没有的转述、传闻和系统提示。保留时间、地点、本场账与判定。
     const earlier=includeHistory&&!review?sceneEarlierExchanges(rows.slice(0,end),withEmperor?32:10):'';
-    const context=!includeHistory?[]:review?recent.filter(l=>l.rumor||l.who==='quote'||l.who==='sys'||l.who==='npc'&&!l.name):recent;
-    const lines=context.map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
+    const context=!includeHistory?[]:review?recent.filter(l=>l.layoutHelp||l.rumor||l.who==='quote'||l.who==='sys'||l.who==='npc'&&!l.name):recent;
+    const lines=context.map(l=>`${l.layoutHelp?'已结算求助 · ':''}${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
@@ -6301,7 +6292,7 @@ const Game={
   },
   sceneItemReviewRows(ctx){
     // 全场复核只看已经展示的动作、台词和旁白，不采用转述或收场新写的证词。
-    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor)});
+    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor&&!row.layoutHelp)});
   },
   sceneItemCandidates(ctx,rows){
     if(!rows?.length)return [];
@@ -6701,7 +6692,7 @@ const Game={
           if(this.showCourtEnding())return;
         }
       }
-      this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
+      this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeCandidate||sceneCtx?.lifeMeeting);
       this.resolvePendingGift(p,pendingGift,firstNewLine,choice);
       if(visitOffer){
         let visit=acceptAllyVisit(state,visitOffer,p.allyVisit,parts);
@@ -7052,7 +7043,7 @@ const Game={
         this.bubble('sys','',state.openingRoute.letterRulesApproved?'大事记：雁国家书递送章程已获准施行。':'大事记：雁国家书递送章程已呈交，不必再拟。');
       }
     }
-    this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeMeeting);
+    this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeCandidate||sceneCtx?.lifeMeeting);
     this.recordNpcRumor(p.scene,sceneCtx?.rumorTopics,p,firstNewLine);
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{
@@ -7236,16 +7227,52 @@ const Game={
     if(!input||!question||input.value.trim())return;
     input.value=question;
   },
+  async resolveSpyIntel(row){
+    if(phase!=='FOCUS_SELECT'||!routedModelReady('story')){toast('请先结束当前旬务并设置模型接口。');return}
+    const owner=state,epoch=runEpoch,result=settleSpyInvestigation(row);
+    if(!result){toast('这条线索暂时无法追查');return}
+    syncActionState();saveActionProgress();
+    const dialog=$('#spyInvestigationDialog'),title=$('#spyInvestigationTitle'),story=$('#spyInvestigationStory'),
+      effect=$('#spyInvestigationEffect'),status=$('#spyInvestigationStatus'),done=$('#spyInvestigationDone');
+    UI.closeSheet();
+    phase='RESOLVING';
+    title.textContent='正在暗查';story.hidden=true;effect.hidden=true;done.hidden=true;
+    status.textContent='正在整理查证结果……';
+    UI.openNativePopup(dialog);
+    const live=()=>state===owner&&runEpoch===epoch&&phase==='RESOLVING'&&dialog.open;
+    const inkAction=storyInk('story');
+    const request=JSON.stringify({对象:dispName(row.suspect),情报:row.report,经办人:result.contact,判定:result.outcome,已核材料:result.facts});
+    let raw=null,accepted=false;
+    try{
+      raw=await callModel(request,{modelLane:'story',expect:'spyInvestigation',spyOutcome:result.outcome,inkAction,noRetry:true,noStream:true,timeoutMs:45000,maxTokens:480,messages:[
+        {role:'system',content:'为古风宫廷游戏写一段暗查后的调查结果，约80至160字，直接以旁白叙述。按已定判定和已核材料写：leverage 为查出可用把柄，cleared 为查清但不足以作为把柄，unproven 为未查实。尚未核实的传闻仍为传闻。只使用提供的人物、材料和结论，不增添新的事实、证据、处置或数值。返回 JSON 对象，outcome 原样复制判定，story 写完整结果。'},
+        {role:'user',content:request}
+      ]});
+      if(live()){result.story=parseSpyInvestigation(raw,result.outcome);accepted=true;}
+    }catch(e){}
+    if(!live())return;
+    phase='FOCUS_SELECT';syncActionState();
+    if(saveActionProgress()&&accepted&&inkAction)void settleTrialInk(inkAction,raw);
+    title.textContent='查证结果';story.textContent=result.story;effect.textContent=result.summary;
+    status.textContent='查证成算 '+result.chance+'%';story.hidden=false;effect.hidden=false;done.hidden=false;
+    UI.updateStatusbar();
+  },
+  finishSpyInvestigation(){
+    const dialog=$('#spyInvestigationDialog');
+    if(!$('#spyInvestigationDone').hidden)UI.closeNativePopup(dialog);
+  },
   openCourtIntel(id,stepId){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
+    const row=courtIntelById(id);
+    if(row?.source==='spy')return this.resolveSpyIntel(row);
+    const step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
-    const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
+    const who=step.who,where='御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
     this.openScene({eventSource:who,scene:{who,state:'ongoing',when:fmtTime(),where,
-      parts:[{type:'narr',text:privateSpy?'你在内室单独唤来'+name+'。此事还未惊动被查的人。':'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
+      parts:[{type:'narr',text:'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
       {investigation:{id,stepId},localOpening:true});
   },
   readCourtLetter(id){
