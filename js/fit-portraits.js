@@ -138,8 +138,9 @@ const FitPortraits=(()=>{
   // 下颌和衣领共用同一片颈部，避免各自缩放不同色温的皮肤。
   // 取色按原画的颏下、颈侧和锁骨三处校准。距下颌越远，投影越浅。
   const necks=new Map();
-  function skin(join=0){
-    if(necks.has(join))return necks.get(join);
+  function skin(join=0,fitted=false){
+    const key=fitted?-join:join;
+    if(necks.has(key))return necks.get(key);
     const c=document.createElement('canvas');
     c.width=96*density;c.height=82*density;
     const g=c.getContext('2d'),raw=g.createImageData(c.width,c.height),p=raw.data;
@@ -157,17 +158,32 @@ const FitPortraits=(()=>{
         p[i+2]=181+10*light-54*shade-25*side;
         let opacity=smooth(distance/Math.min(8,277-jaw));
         // 自带颈部的衣片从领缘向内渐隐，留出原本的绣边。
-        if(join)opacity*=1-smooth((y-join+2)/(21-17*smooth(d/33)));
+        if(join){
+          if(fitted){
+            const edge=smooth((d-23)/10);
+            opacity*=1-smooth((y-join+2)/(21-14*smooth(d/33)));
+            opacity*=1-edge*smooth((y-278)/(join>=288?9:4));
+          }else opacity*=1-smooth((y-join+2)/(21-17*smooth(d/33)));
+        }
         p[i+3]=255*opacity;
       }
     }
     g.putImageData(raw,0,0);
-    necks.set(join,c);
+    necks.set(key,c);
     return c;
   }
-  function drawNeck(ctx,join){
-    const w=join?66:96,offset=(96-w)/2;
-    ctx.drawImage(skin(join),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
+  function drawNeck(ctx,join,fitted=false){
+    const w=join&&!fitted?66:96,offset=(96-w)/2;
+    ctx.drawImage(skin(join,fitted),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
+  }
+  function shadeNape(ctx){
+    ctx.save();
+    ctx.globalCompositeOperation='source-atop';
+    ctx.beginPath();ctx.moveTo(85,262);
+    ctx.quadraticCurveTo(118,293,151,262);ctx.lineTo(151,277);ctx.lineTo(85,277);
+    ctx.closePath();ctx.clip();
+    ctx.drawImage(skin(),0,0,96*density,19*density,70,258,96,19);
+    ctx.restore();
   }
   // 专属发片的源框为原立绘 (180,-100,780,660)，与原发共用瞳心、下颌和颈线。
   function crowned(layer,original){
@@ -250,5 +266,5 @@ const FitPortraits=(()=>{
     if(!hd)ctx.drawImage(head,86,276,64,1,x+486*scale,y+276*scale,64*scale,4*scale);
     ctx.drawImage(head,x+(hd?left:400)*scale,y,(hd?width:224)*scale,(hd?height:277)*scale);
   }
-  return {names,hairSource,project,crowned,compose,drawNeck,draw};
+  return {names,hairSource,project,crowned,compose,drawNeck,shadeNape,draw};
 })();
