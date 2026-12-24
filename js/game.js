@@ -964,6 +964,14 @@ function guardSceneSilver(p,lines,balance){
 function guardDialoguePatch(p,ctx){
   if(ctx?.scheme||ctx?.intrigue||ctx?.promotion||ctx?.destiny||ctx?.supplyHearing||ctx?.investigation)return;
   const patch=p?.statePatch;
+  const introductions=allyVisitCandidates(state,ctx).filter(id=>id===p.allyVisit?.target);
+  if(ctx?.allyIntroductionSettled&&!introductions.includes(ctx.allyIntroductionSettled))introductions.push(ctx.allyIntroductionSettled);
+  if(introductions.length&&patch){
+    if(patch.emperorFavor&&typeof patch.emperorFavor==='object')
+      patch.emperorFavor=Object.fromEntries(Object.entries(patch.emperorFavor).filter(([name])=>!introductions.includes(canonicalSceneWho(name))));
+    for(const key of Object.keys(patch))
+      if(key.startsWith('emperorFavor.')&&introductions.includes(canonicalSceneWho(key.slice(13))))delete patch[key];
+  }
   // 同一笔钱的好感只从收据发出。不能另从关系整表、点路径、宫人心绪领第二份。
   const paid=new Set(ctx?.silverParties||[]);
   for(const fact of Array.isArray(p?.dialogueFacts)?p.dialogueFacts:[]){
@@ -6799,7 +6807,7 @@ const Game={
     if(itemReview.length)msg+=this.sceneItemReviewPrompt(itemReview);
     const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,taskReview?taskReview.map(x=>x.text).join('。'):choice):[];
     const pendingGift=!endReq&&!gift&&!perf&&msg.includes('【待收赠礼】')?sceneCtx?.pendingGift:null;
-    const visitOffer=!endReq&&!gift&&!perf&&msg.includes('【引荐】')?sceneCtx?.allyVisitOffer:null;
+    const visitCandidates=!endReq&&!gift&&!perf?allyVisitCandidates(state,sceneCtx):[];
     const rumorTopics=compact?sceneCtx?.rumorTopics:null;
     const freeTurn=compact&&!gift&&!perf&&!endReq&&offerScene&&!offerScene.scheme&&!offerScene.intrigue&&
       !offerScene.investigation&&!offerScene.supplyHearing&&!offerScene.banquet&&!offerScene.destiny&&
@@ -7032,20 +7040,11 @@ const Game={
       }
       this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeCandidate||sceneCtx?.lifeMeeting);
       this.resolvePendingGift(p,pendingGift,firstNewLine,choice);
-      if(visitOffer){
-        let visit=acceptAllyVisit(state,visitOffer,p.allyVisit,parts);
-        // 只兜明确说出的到期承诺，不生成台词；追问/多轮仍要求模型指明引荐对象。
-        if(!p.allyVisit&&visitOffer.round===sceneCtx.round){
-          const when=turnDateLabel((state.turn||0)+1,state);
-          const spoken=(parts||[]).filter(part=>part.type==='say'&&isEmperorInSave(state,part.who));
-          if(spoken.length===1&&spoken[0].text.includes(when)){
-            visit=acceptAllyVisit(state,visitOffer,{target:visitOffer.id,quote:spoken[0].text},parts);
-          }
-        }
+      if(visitCandidates.length){
+        const visit=acceptAllyVisit(state,offerScene,p.allyVisit,parts,visitCandidates);
         if(visit){
-          sceneCtx.allyVisitOffer=null;
-          sceneCtx.bookedAllyVisit=visit.id;
-          this.bubble('sys','','引荐已记下 · '+turnDateLabel(visit.due,state)+'见'+npcLifeName(visit.id));
+          const deltas=[visit.favor?'宠爱 +'+visit.favor:'',visit.fear?'忌惮 +'+visit.fear:''].filter(Boolean);
+          this.bubble('sys','','御前引荐 · '+npcLifeName(visit.id)+(deltas.length?'（'+deltas.join('，')+'）':''));
         }
       }
       if(taskEnabled){
@@ -7222,8 +7221,7 @@ const Game={
       msg+=`
 【待收赠礼】主控先前明确赠给「${dispName(offer.who)}」的「${offer.item.name}」尚未收下，仍在行囊；不必再选取。只在本轮话题确实承接这件礼时处理，不替主控再次递出，也不要催对方收。受礼人自己明确表示留下这件礼，或实际把它收好并留在身边，才在顶层写 giftFollowup:{"status":"accepted","quote":"逐字引用受礼人本轮实际呈现的完整收礼话语或动作","reception":"warm|polite|unwelcome"}。引用所在的 scene.parts 必须标明受礼人本人是谁。没有确实收下就不写 accepted：看过、碰到、暂拿着、客套、表示以后再收，都不算。明确退回或谢绝写 refused、引用该人本轮原话或动作；主控亲自撤回写 withdrawn、引用其本轮原话。不相关或仍待答就省略。reception 按本人当场反应判：明确喜欢、主动示好、愿留作纪念属 warm；仅依礼说谢属 polite；明显勉强或嫌弃属 unwelcome。不要写行囊或好感数值。`;
     }
-    sceneCtx.allyVisitOffer=allyVisitOffer(state,sceneCtx,choice);
-    msg+=allyVisitPrompt(state,sceneCtx.allyVisitOffer);
+    msg+=allyVisitPrompt(state,allyVisitCandidates(state,sceneCtx));
     this.requestScene(msg+(banquet?feastBrief():'')+delegationNote+caseNote+SCENE_GIFT_CONTINUITY+(h?'':rumorNote+npcDisclosureBrief(sceneCtx.who,sceneCtx.courtVisit?settledCourtContext(state,choice):null)),choice,MAX_OUTPUT_TOKENS,true,true); // 收礼确认可立即落账；全场仍由玩家主动结束
   },
   confirmSceneEnd(button){
@@ -7317,9 +7315,8 @@ const Game={
     const promiseMentioned=(sceneCtx.lines||[]).some(l=>!l.rumor&&['me','npc'].includes(l.who)&&DIALOGUE_GIFT_VERB.test(l.text)&&DIALOGUE_GIFT_FUTURE.test(l.text));
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
-    const allyVisitClose=sceneCtx.bookedAllyVisit?'本场只约定日后见'+npcLifeName(sceneCtx.bookedAllyVisit)+'；尚未相见，不写成新待办、帝宠变化或已经赴约。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}${allyVisitClose}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
@@ -7349,13 +7346,6 @@ const Game={
         const d=pendingDelta(patch.pending);d.add=d.add.filter(x=>!duplicate(x));patch.pending=d;
       }
       if(patch['pending.add']!=null)patch['pending.add']=(Array.isArray(patch['pending.add'])?patch['pending.add']:[patch['pending.add']]).filter(x=>!duplicate(x));
-    }
-    const allyId=sceneCtx?.bookedAllyVisit||sceneCtx?.allyVisitOffer?.id;
-    if(allyId&&p.statePatch){
-      const patch=p.statePatch;
-      if(patch.emperorFavor&&typeof patch.emperorFavor==='object')
-        for(const name of Object.keys(patch.emperorFavor))if(canonicalSceneWho(name)===allyId)delete patch.emperorFavor[name];
-      for(const key of Object.keys(patch))if(key.startsWith('emperorFavor.')&&canonicalSceneWho(key.slice(13))===allyId)delete patch[key];
     }
     const trackedGifts=new Set([sceneCtx?.pendingGift?.item?.name,...(sceneCtx?.gifts||[]).filter(g=>g.removed).map(g=>g.name)].filter(Boolean));
     if(trackedGifts.size&&p.statePatch?.['inventory.add']!=null){

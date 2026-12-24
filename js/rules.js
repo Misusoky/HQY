@@ -10600,66 +10600,36 @@ function allyVisitNames(s,id){
   return [...new Set([id,n.name,n.realName,npcLifeName(id,s),...(s.familyHouse?.sister===id?['族妹','堂妹']:[])])]
     .filter(name=>typeof name==='string'&&name.length>=2);
 }
-const ALLY_VISIT_ACTION=/(?:看[看望她一]|去看|探望|见[见她一面]|一见|召见|去她|瞧[瞧她一]|去.{0,10}(?:坐坐|用茶|说话)|叫.{0,10}(?:来|到))/;
-function allyVisitTarget(s,text){
-  // 只从玩家说出的台词找已知盟友；括号里没说出口的盘算不算请托。
-  const speech=String(text||'').replace(/（[^）]*）|\([^)]*\)/g,'');
-  if(!ALLY_VISIT_ACTION.test(speech)||
-    !/请|求|盼|希望|劳烦|不妨|愿不愿|能否|可否|肯不肯|可愿|要不要|有空|得空|多去/.test(speech)||
-    /(?:不必|不要|不用|别|不许|不想让).{0,4}(?:去看|去见|探望|召见)|收回/.test(speech))return '';
-  const ids=Object.keys(s.npcs||{}).filter(id=>allyVisitEligible(s,id)&&allyVisitNames(s,id).some(name=>speech.includes(name)));
-  return ids.length===1?ids[0]:'';
-}
-function allyVisitOffer(s,scene,choice){
-  if(!scene||!isEmperorInSave(s,scene.who))return null;
-  const id=allyVisitTarget(s,choice);
-  if(id)return {id,round:scene.round};
-  const prior=scene.allyVisitOffer;
-  if(!prior||scene.round-prior.round>2||!allyVisitEligible(s,prior.id))return null;
-  if(/不必|不要|不用|算了|别去|收回|改说|另一件/.test(choice))return null;
-  return prior;
-}
 function allyVisitPending(s=state){
   return (s.pending||[]).find(item=>item.allyVisit&&Number.isInteger(item.work?.due));
 }
-function allyVisitPrompt(s,offer){
-  if(!offer)return '';
-  const id=offer.id,name=npcLifeName(id,s),book=s.npcLife;
-  const next=turnDateLabel((s.turn||0)+1,s),pending=allyVisitPending(s);
-  if(pending?.allyVisit===id)return '\n【引荐】已约好在'+turnDateLabel(pending.work.due,s)+'去见'+name+'，同一件事不重约。';
-  if(pending)return '\n【引荐】已有一桩待赴的引荐，眼下不再应第二桩；可说明御前暂排不开。';
-  if((book?.allyVisitAfter??0)>(s.turn||0))return '\n【引荐】最近刚议过一次引荐；若玩家再提，这一轮不能承诺另排探望。';
-  return '\n【引荐】玩家向皇帝提请日间见「'+name+'」（在册键 '+JSON.stringify(id)+'）。她不是当场说话人。不必强行答应；只在玩家仍在谈这桩请托时接话，婉拒、观望也可。皇帝若明确承诺，在 scene.parts 用 who="皇帝" 的 say 说出会在'+next+'亲自去看她或召她相见，同时顶层加 allyVisit:{"target":'+JSON.stringify(id)+',"quote":"逐字摘录这一句完整承诺"}。例如：「朕答应你，'+next+'去看看她。」配相同的 quote；「朕知道了」「得空再说」「若是得空，朕再去」都不算，不写字段。不要替她答话、抢演见面、许诺侍寝或直接加宠、晋位。';
+function allyVisitCandidates(s,scene){
+  if(!scene||!isEmperorInSave(s,scene.who)||s.emperor?.absence||
+     scene.scheme||scene.intrigue||scene.investigation||scene.supplyHearing||scene.destiny)return [];
+  return Object.keys(s.npcs||{}).filter(id=>allyVisitEligible(s,id)&&!npcLifeRestricted(s.npcs[id]));
 }
-function acceptAllyVisit(s,offer,data,parts){
-  if(!offer||!data||data.target!==offer.id||!allyVisitEligible(s,offer.id)||s.emperor?.absence)return null;
-  const q=typeof data.quote==='string'?data.quote.trim():'';
-  if(q.length<7||q.length>140||!ALLY_VISIT_ACTION.test(q)||
-    /[？?]|得空|有空|再说|再议|未必|不一定|不去|不会|或许|也许|若|倘|要是|视情|看情况|不宜|恐怕|不能|不便|改日|来日|哪天|明日|今日|今夜|今晚|明晚|侍寝|翻牌/.test(q)||
-    !/(?:朕.{0,28}(?:会|就|定|答应|去|召)|下旬|[月][上下]旬|下一旬)/.test(q))return null;
-  const due=(s.turn||0)+1;
-  const dated=q.match(/(?:明年|今年)?(?:正月|冬月|腊月|[一二三四五六七八九十]+月)[上下]旬/g)||[];
-  if(dated.some(date=>date.replace(/^今年/,'')!==turnDateLabel(due,s)))return null;
-  if(/下旬/.test(q)&&!dated.length&&!turnDateLabel(due,s).endsWith('下旬'))return null;
-  const names=allyVisitNames(s,offer.id);
-  if(!names.some(name=>q.includes(name))&&!/她|你那位|这个人/.test(q))return null;
-  if(!(parts||[]).some(p=>{
-    if(p?.type!=='say'||!isEmperorInSave(s,p.who))return false;
-    const line=String(p.text||'');
-    const hit=line.indexOf(q);
-    if(hit<0)return false;
-    // 不允许从「若得空，朕就去……」这类附条件的完整台词截掉前半冒充承诺。
-    const before=line.slice(0,hit).split(/[。！!？?；;]/).at(-1);
-    const after=line.slice(hit+q.length).split(/[。！!？?；;]/)[0];
-    return !/若|倘|要是|得空|有空|未必|不一定|再议|罢了|不算|算了|不能|只怕|恐怕/.test(before+after)
-      &&!/^\s*[，,、：:]*\s*(?:但|不过|只是|可若)/.test(after);
-  }))return null;
-  const book=npcLifeBook(s),turn=s.turn||0;
-  if(allyVisitPending(s)||(book.allyVisitAfter??0)>turn)return null;
-  const id=offer.id,name=npcLifeName(id,s);
-  (s.pending??=[]).push({id:'ally-visit-'+turn+'-'+id,t:'御前引荐 · '+name,
-    touch:turn,createdTurn:turn,allyVisit:id,work:{due,note:'皇帝已应下相见。',next:'等御前相见后的回话。'}});
-  return {id,due};
+function allyVisitPrompt(s,ids){
+  if(!ids.length)return '';
+  if(allyVisitPending(s)||(s.npcLife?.allyVisitAfter??0)>(s.turn||0))return '\n【御前引荐】近来已有引荐，若玩家又提起，皇帝可说眼下不再另议。';
+  const candidates=ids.map(id=>({id,names:allyVisitNames(s,id)}));
+  return '\n【御前引荐】可引荐的人：'+JSON.stringify(candidates)+
+    '。结合本轮主控台词与本场前文理解她是否确实向皇帝引荐其中一人；单纯提及、转述或心里盘算不算。对象不清可问，不替主控决断。由皇帝按情境决定是否应下，可以拒绝或观望。皇帝当面明确答应时，完整写在本轮 scene.parts 的本人 say，并在顶层填 allyVisit:{status:"accepted",target:"上表对应的 id",quote:"逐字引用皇帝这条完整台词"}。看完整一轮的实际答话；还要日后再议、有条件尚未满足、客套、答别的事、拒绝或后面又收回的，省略 allyVisit。只演索引指向的引荐，不写宠爱、忌惮或位份数值，不演她已受召、侍寝或晋位。';
+}
+function acceptAllyVisit(s,scene,data,parts,allowed){
+  const id=data?.target;
+  if(data?.status!=='accepted'||typeof id!=='string'||!allowed?.includes(id)||!allyVisitCandidates(s,scene).includes(id)||allyVisitPending(s))return null;
+  const turn=s.turn||0,prev=s.npcLife;
+  if((prev?.allyVisitAfter??0)>turn||scene.allyIntroductionSettled)return null;
+  const spoken=(parts||[]).filter(row=>row?.type==='say'&&isEmperorInSave(s,row.who));
+  const quote=typeof data.quote==='string'?data.quote.trim():'';
+  const exact=spoken.findLastIndex(row=>String(row.text??'').trim()===quote);
+  if(exact<0||quote.length<2||quote.length>220)return null;
+  const book=npcLifeBook(s),n=s.npcs[id],favor=clamp01_100(Number(n.favor)||0),fear=npcFearOf(n,id);
+  scene.allyIntroductionSettled=id;
+  book.allyVisitAfter=turn+3;
+  n.favor=clamp01_100(favor+2);n.fear=clamp01_100(fear+1);
+  recalcFactionPower(s);
+  return {id,favor:n.favor-favor,fear:n.fear-fear};
 }
 function npcLifeAllyVisitTick(){
   const book=npcLifeBook(),row=allyVisitPending(),turn=state.turn||0;

@@ -51,71 +51,57 @@ function fixture({realContext=false}={}){
     assert.equal(ctx.modelError,undefined);
   }};
 }
-test('自由对话承诺写入游戏排期：跨旬才结算，消息进入合并弹窗且只发一次',async()=>{
+const audience=(quote,report,who='皇帝',type='say')=>({
+  scene:{who:'皇帝',state:'ongoing',parts:[{type,who,text:quote}]},
+  ...(report?{allyVisit:report}:{})
+});
+test('御前自由对话按皇帝实际应允立即结算、保存后不重复或再赴约',async()=>{
   const {run,turn}=fixture();
-  const quote='朕答应你，三月下旬去看看她。';
-  await turn('求陛下多去看看我的族妹。',{scene:{who:'皇帝',state:'ongoing',parts:[{type:'say',who:'皇帝',text:quote}]},
-    allyVisit:{target:'闻采女',quote}});
-  assert.match(run('reqs[0].msg'),/引荐.*闻采女.*三月下旬/);
-  assert.match(run('messages.at(-1)'),/引荐已记下.*三月下旬见闻采女/);
-  assert.equal(run('state.npcs.闻采女.favor'),32);
-  assert.equal(run('allyVisitPending()?.work.due'),5);
-  assert.equal(run('state.npcLife.news.length'),0);
-  assert.match(run("UI.sheetPendingDetail(pendingKey(allyVisitPending()))"),/三月下旬有回音.*等回音/s);
-  run('state.pending=normalizePending(state.pending,state.turn);applyPendingPatch({remove:[{id:allyVisitPending().id}]});');
-  assert.equal(run('allyVisitPending()?.allyVisit'),'闻采女');
-  run('state=JSON.parse(JSON.stringify(state));next();npcLifePrepare();npcLifeAllyVisitTick();');
-  assert.equal(run('allyVisitPending()'),undefined);
-  assert.equal(run('state.npcs.闻采女.favor'),36);
-  assert.equal(run('state.npcs.闻采女.fear'),18);
+  const quote='朕点这个头，闻采女这名字记下了。';
+  const report={status:'accepted',target:'闻采女',quote};
+  const reply={...audience(quote,report),statePatch:{emperorFavor:{闻采女:99}}};
+  await turn('论办事的仔细，我倒想到若宁。她值得陛下多留意一分。',reply);
+  assert.match(run('reqs[0].msg'),/御前引荐.*闻采女/);
+  assert.match(run('messages.at(-1)'),/闻采女.*宠爱 \+2.*忌惮 \+1/);
+  assert.equal(run('state.npcs.闻采女.favor'),34);
+  assert.equal(run('state.npcs.闻采女.fear'),17);
   assert.equal(run('state.relationships.皇帝.value'),52);
-  assert.equal(run("npcLifeReadyNews().filter(r=>r.kind==='引荐/相见').length"),1);
-  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/皇帝依约见了闻采女.*宠爱 \+4.*忌惮 \+2/);
-  assert.equal(run('acceptAllyVisit(state,offer,payload(),[say()])'),null);
+  assert.equal(run('allyVisitPending()'),undefined);
+  assert.equal(run('sceneCtx.allyIntroductionSettled'),'闻采女');
+  run(`const closeReply={statePatch:{emperorFavor:{闻采女:99,沈美人:3},'emperorFavor.闻采女':99}}; guardDialoguePatch(closeReply,sceneCtx); applyPatch(closeReply.statePatch,new Set(['皇帝','闻采女','沈美人']));`);
+  assert.equal(run('state.npcs.闻采女.favor'),34);
+  assert.equal(run('state.npcs.沈美人.favor'),3);
+  run('state=JSON.parse(JSON.stringify(state));');
+  await turn('臣妾仍想荐若宁。',reply);
+  assert.equal(run('state.npcs.闻采女.favor'),34);
+  assert.equal(run('state.npcs.闻采女.fear'),17);
 });
-test('推托、假引用、重复、日期冲突、旁人代答都不会排探望',()=>{
-  const {run}=fixture();
-  assert.equal(run("allyVisitTarget(state,'她上旬去看看我族妹了。')"),'');
-  assert.equal(run("allyVisitTarget(state,'（想请陛下去看看族妹。）')"),'');
-  assert.equal(run("allyVisitTarget(state,'请陛下不要去看看我的族妹。')"),'');
-  assert.equal(run("allyVisitTarget(state,'请陛下去见一见沈美人。')"),'');
-  assert.equal(run("allyVisitOffer(state,{who:'沈美人',round:1},request)"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload('朕知道了。'),[say('朕知道了。')])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say('若是得空，'+oath)])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say(oath,'皇帝','quote')])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say(oath,'沈美人')])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload('朕四月上旬去看看她。'),[say('朕四月上旬去看看她。')])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(undefined,'沈美人'),[say()])"),null);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say()]).due"),5);
-  assert.equal(run("acceptAllyVisit(state,offer,payload(),[say()])"),null);
-});
-test('皇帝失约会交代：无到访、无帝宠、无晋位资格',()=>{
-  const {run}=fixture();
-  run("acceptAllyVisit(state,offer,payload(),[say()]);state.emperor.absence={reason:'巡幸'};next();npcLifeRankReview();");
+test('未应下、只引用半句、旁人代答、未具资格与主控独白均不入账',async()=>{
+  const {run,turn}=fixture();
+  const q='朕知道了，让她明儿来。';
+  const report={status:'accepted',target:'闻采女',quote:q};
+  for(const reply of [
+    audience(q,null),audience(q,report,'沈美人'),audience(q,report,'皇帝','quote'),
+    audience('若是得空，'+q,report),
+    audience('若是得空，'+q,{...report,status:'deferred',quote:'若是得空，'+q}),
+    audience(q,{...report,target:'沈美人'})
+  ])await turn('臣妾想荐若宁。',reply);
   assert.equal(run('state.npcs.闻采女.favor'),32);
   assert.equal(run('state.npcs.闻采女.fear'),16);
-  assert.equal(run('state.npcs.闻采女.lifeArc?.allyVisitTurn'),undefined);
-  assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/私下递话.*未能成行.*未结算宠爱/);
-});
-test('清淡相见不加宠；同派盟友可推荐；达到玩家晋位门槛才在季末晋位',()=>{
-  const {run}=fixture();
-  assert.equal(run("state.factions=[{player:true,leader:'闻人令仪',members:['沈美人']}];allyVisitTarget(state,'求陛下召见沈美人。')"),'沈美人');
-  run("state.npcs.闻采女.profile.traits=['淡泊'];acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
+  run('sceneCtx.who="沈美人";');
+  await turn('臣妾想荐若宁。',audience(q,report));
   assert.equal(run('state.npcs.闻采女.favor'),32);
-  assert.equal(run("state.npcs.闻采女.rank"),'采女');
-  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='引荐/相见').text"),/宠爱 未变/);
-  const second=fixture();
-  second.run("state.npcs.闻采女.fear=22;acceptAllyVisit(state,offer,payload(),[say()]);next();npcLifeRankReview();");
-  assert.equal(second.run("rankTitleOf(state.npcs.闻采女.rank)"),'答应');
-  assert.equal(second.run("npcLifeReadyNews().filter(r=>r.kind==='位份').length"),1);
 });
-test('同一轮有明确日期和无条件应允时，模型漏字段也不丢约；同一轮的推托仍不安排',async()=>{
+test('旧档已安排的引荐照常完成，但新引荐不抢占或叠加',async()=>{
   const {run,turn}=fixture();
-  const reply=text=>({scene:{who:'皇帝',state:'ongoing',parts:[{type:'say',who:'皇帝',text}]}});
-  await turn('求陛下多去看看我的族妹。',reply('若得空，朕三月下旬去看看她。'));
+  run(`state.pending=[{id:'ally-visit-4-闻采女',t:'御前引荐 · 闻采女',allyVisit:'闻采女',work:{due:5}}];`);
+  const quote='就依你，此事朕应下了。';
+  await turn('臣妾想荐若宁。',audience(quote,{status:'accepted',target:'闻采女',quote}));
+  assert.equal(run('state.npcs.闻采女.favor'),32);
+  run('next();npcLifeAllyVisitTick();');
+  assert.equal(run('state.npcs.闻采女.favor'),36);
+  assert.equal(run('state.npcs.闻采女.fear'),18);
   assert.equal(run('allyVisitPending()'),undefined);
-  await turn('求陛下多去看看我的族妹。',reply('朕三月下旬去看看她。'));
-  assert.equal(run('allyVisitPending()?.work.due'),5);
 });
 test('一诺一单：NPC答应送布先排回音，到期收下只入一件；玩家许诺留待自行交物',()=>{
   const {run}=fixture();
