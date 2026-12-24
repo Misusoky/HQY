@@ -335,13 +335,13 @@ function settledPaceChanges(changes,before){
     return delta?[(rel?dispName(canonicalSceneWho(rel[1].trim())||rel[1].trim())+' '+rel[2]:label)+' '+(delta>0?'+':'−')+Math.abs(delta)+(m[3]||'')]:[];
   });
 }
-function grantGiftGoodwill(who){ // 每件真正确认的赠礼各结一次；口味单独加成
+function grantGiftGoodwill(who,base=1){ // 每件真正确认的赠礼各结一次；口味单独加成
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
   const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
   if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
   withDeltas(()=>{
     if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
-    relSetNum(who,Math.min(cap,before+paceDelta(1)));
+    relSetNum(who,Math.min(cap,before+paceDelta(base)));
     longBuffAfterGains({[who]:before});
   });
   const delta=(relNumOf(who)??before)-before;
@@ -380,6 +380,27 @@ function settleGardenRapport(payload,scene){
   delete patch['relationships.'+who+'.value'];
   patch['relationships.'+who+'.value']=Math.max(before+1,Number.isFinite(proposed)?proposed:before);
   payload.statePatch=patch;
+}
+function settleStaffRapport(payload,scene,before){
+  if(!scene?.visitId||scene.scheme||scene.intrigue||scene.pendingWork||scene.promotion||scene.investigation||disguiseActive(state))return 0;
+  const who=canonicalSceneWho(scene.visitId);
+  if(!palaceStaffInfo(state,who)||!dialogueFriendly(state,who)||relIsHatred(who))return 0;
+  const n=state.npcs[who],old=before.rels[who]??0,now=relNumOf(who)??0;
+  if(n.staffRapportTurn===state.turn||now<old||now>=100)return 0;
+  // 与本人确实一问一答才算社交；单纯打开、告退、只交银两或托办不算闲谈。
+  const rows=scene.lines||[];
+  const talked=rows.some((l,i)=>l.who==='me'&&!l.layoutHelp&&canonicalSceneWho(l.listener||scene.who)===who&&
+    !SILVER_UNIT.test(l.text)&&!/^（(?:结束|告辞|散席|宴罢)/.test(l.text)&&
+    String(l.text||'').replace(/[（(][^）)]*[）)]/g,'').trim().length>=2&&
+    rows.slice(i+1).some(r=>r.who==='npc'&&canonicalSceneWho(r.name)===who&&!r.rumor&&String(r.text||'').replace(/[（(][^）)]*[）)]/g,'').trim()));
+  if(!talked)return 0;
+  n.staffRapportTurn=state.turn;
+  if(now>old)return 0;
+  const next=Math.min(100,now+paceDelta(1));
+  withDeltas(()=>{relSetNum(who,next);longBuffAfterGains({[who]:now})});
+  const gain=(relNumOf(who)??now)-now;
+  if(gain)(payload.changes??=[]).push(dispName(who)+' 好感 +'+gain);
+  return gain;
 }
 function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、对话对象、拜访／自拟行动点名的人
   const out=new Set();
@@ -1306,6 +1327,7 @@ function finalize(payload,meta){
     const beforePatch=statSnapshot();
     const majors=applyPatch(settlementPatch(payload,pendingAct),castSetOf(payload));
     payload.changes=settledPaceChanges(payload.changes,beforePatch);
+    if(meta?.choice==='剧情应对')settleStaffRapport(payload,sceneCtx,beforePatch);
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice(payload.statePatch?.npcLifeChoice);
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);

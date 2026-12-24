@@ -681,3 +681,33 @@ test('旧档重复求助待办按承办人、案由和援助收据清理，其�
   assert.equal(run("settledResponseAidTask(state,'方嫔',title+'递话','我会去递话。')"),true);
   assert.equal(run("settledResponseAidTask(state,'方嫔',title+'查领物簿','我会去查。')"),false);
 });
+test('外宫宫人收下赏银，金额分档增加好感，收场不重扣，拒收不扣款',()=>{
+  for(const [amount,gain] of [[1,1],[5,2],[20,5],[50,8]]){
+    const run=fixture();
+    run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};
+      sceneCtx.who='刘公公';player('（递给刘公公${amount}两银子）公公辛苦，收着。');act('双手接过银子，收进袖中。','刘公公');say('奴才谢娘娘赏赐。','刘公公');audit();audit()`);
+    assert.equal(run('state.protagonist.silver'),100-amount);
+    assert.equal(run('relNumOf("刘公公")'),gain);
+    assert.equal(run('state.dialogueReceipts.length'),1);
+  }
+  const run=fixture();
+  run(`state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who='刘公公';
+    player('赏你五两银子。');act('将银子原路推回。','刘公公');say('奴才不收。','刘公公');audit()`);
+  assert.equal(run('state.protagonist.silver'),20);
+  assert.equal(run('relNumOf("刘公公")'),null);
+});
+test('拜访宫人闲谈至少增好感一次，已增不叠加，离开无对话及负向反馈不加',()=>{
+  const run=fixture();
+  run(`state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who=sceneCtx.visitId='刘公公';
+   player('近日当值可辛苦？');say('劳娘娘惦记，奴才忙得过来。','刘公公');
+   const close={changes:[]};const snap=statSnapshot()`);
+  assert.equal(run('settleStaffRapport(close,sceneCtx,snap)'),1);
+  assert.equal(run('relNumOf("刘公公")'),1);
+  assert.equal(run('settleStaffRapport(close,sceneCtx,snap)'),0);
+  run('state.turn++;sceneCtx.lines=[];player("（结束对话）")');
+  assert.equal(run('settleStaffRapport(close,sceneCtx,statSnapshot())'),0);
+  run('sceneCtx.lines=[];player("近日当值可辛苦？");say("劳娘娘惦记。","刘公公");const b=statSnapshot();relSetNum("刘公公",3)');
+  assert.equal(run('settleStaffRapport(close,sceneCtx,b)'),0);
+  run('state.turn++;const c=statSnapshot();relSetNum("刘公公",2)');
+  assert.equal(run('settleStaffRapport(close,sceneCtx,c)'),0);
+});

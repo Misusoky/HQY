@@ -7840,6 +7840,9 @@ function legacyNpcFearDefault(n,id){
   // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
   return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
 }
+function palaceStaffSilverGain(amount){
+  return !Number.isSafeInteger(amount)||amount<=0?0:amount>=50?8:amount>=20?5:amount>=5?2:1;
+}
 function palaceStaffFearDefault(n){
   const rank=String(n?.rank||'').trim();
   // 宫中威势按实际官职与掌事范围定档；本宫差使与御前、六宫的职权有别。
@@ -9147,6 +9150,7 @@ function dialogueFactPrompt(s,ctx,review=false){
   const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
     '顶层 dialogueFacts 数组，无事省略。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
+    (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
     '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
     '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
@@ -9487,7 +9491,7 @@ function silverReceived(s,g){
   let gain=0;
   if(g.payer==='player'&&g.gift){
     gain=servantOf(g.target,s)&&servantRewardGain(g.amount)?
-      applyServantReward(s,g.target,g.amount):grantGiftGoodwill(giftRelationKey(g.target));
+      applyServantReward(s,g.target,g.amount):grantGiftGoodwill(giftRelationKey(g.target),palaceStaffInfo(s,g.target)?palaceStaffSilverGain(g.amount):1);
   }
   return silverRouteText(s,g)+'，已收下。'+(gain?(isEmperorRelKey(g.target)?'宠爱':'好感')+' +'+gain:'');
 }
