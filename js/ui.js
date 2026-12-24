@@ -3300,16 +3300,30 @@ const UI={
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
   sheetRegistry(letterKey){
-    const panes=['后宫','宫人','派系','家族'];
+    const panes=['后宫','皇嗣','宫人','派系','家族'];
     const home=String(state.world?.residence||Game.homeLocation()||'本宫').trim()||'本宫';
     const parts=home.match(/^(.+?)[ ·　]*(正殿|侧殿|配殿)$/u);
     const residence=`<span class="gongpu-home-name">${esc(parts?.[1]||home)}</span>${parts?`<span class="gongpu-home-wing">${esc(parts[2])}</span>`:''}`;
     const tabs=panes.map(k=>`<button type="button" class="${[gongpuPane===k?'on':'',k==='宫人'?'gongpu-home':''].filter(Boolean).join(' ')}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k==='宫人'?residence:k}</button>`).join('');
     const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
-      gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
+      gongpuPane==='家族'?this.sheetFamily(false,letterKey):gongpuPane==='皇嗣'?this.sheetHeirRegistry():this.sheetNpcs();
     return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  setGongpuPane(p){gongpuPane=['皇嗣','宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  sheetHeirRegistry(){
+    const heirs=Array.isArray(state.heirs)?state.heirs.filter(h=>h?.name):[];
+    const me=state.protagonist?.name;
+    const parent=id=>id===me&&me?me+'（你）':id?dispName(String(id)):'未载';
+    const rows=heirs.map(h=>{
+      const age=heirAgeOf(h,state.turn,state);
+      const deceased=h.dead||h.alive===false||npcStoryExit(state,h.name)==='已故';
+      const ageLabel=age<1?'未满周岁':age+'岁';
+      const mother='生母：'+parent(h.mother);
+      const raised=h.raisedBy&&h.raisedBy!==h.mother?' · 抚养：'+parent(h.raisedBy):'';
+      return `<div class="npcrow"><span class="nr-main"><span class="nr-name">${esc(h.name)} · ${esc(h.gender||'皇嗣')}</span><span class="nr-role">${esc(mother+raised)}</span></span><span class="nr-rel">${esc(ageLabel+(deceased?' · 已故':''))}</span></div>`;
+    }).join('');
+    return `<div class="sec"><div class="sec-cap">皇嗣 · ${heirs.length} 人</div>${rows||'<div class="sheet-note">宫中尚无皇嗣。</div>'}</div>`;
+  },
   sheetFamily(visit=false,letterKey){
     const h=state.familyHouse;
     const nav=visit?'<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>':'';
