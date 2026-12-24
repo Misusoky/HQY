@@ -9260,6 +9260,16 @@ function settleIncomingGifts(s,ctx,rows,facts){
     if(!linked.length&&!hand&&r.type!=='say')continue;
     const explicitObjects=hand||r.type==='say'&&/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)/.test(t)?
       dialogueNamedGiftObjects(t):[];
+    // 交物动作没有量词时，用受礼人接手时确切说出的物件名消解指代。
+    // 名字须已出现在送礼人的实际交物动作里，不能由玩家单方面请求或凭空宣称。
+    if(hand&&!explicitObjects.length){
+      const accepted=rows.slice(i+1).find(x=>x.type==='player');
+      if(accepted&&(!accepted.listener||canonicalSceneWho(accepted.listener)===npc)&&
+        dialogueGiftResponse(accepted.text)==='accepted'){
+        const shared=dialogueNamedGiftObjects(accepted.text).filter(n=>t.includes(n));
+        if(shared.length===1)explicitObjects.push(shared[0]);
+      }
+    }
     const names=[...items].filter(name=>t.includes(name));
     if(!names.length&&explicitObjects.length===1)names.push(explicitObjects[0]);
     if(!names.length){
