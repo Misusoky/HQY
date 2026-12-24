@@ -9137,7 +9137,9 @@ function dialogueGiftAnswer(s,row,accept){
 }
 const FACT_TENTATIVE=/[？?]|倘|若|如果|要是|不妨|考虑|暂缓|或许|打算|听说|据说|传闻|尚未|还没|未曾|并未|不曾|曾经|先前|上回|上次|昨日|早已|已经给过/;
 const FACT_LATER=/下次|下回|来旬|明日|明天|稍后|回头|下旬|下月|改日|日后|届时|过几|将要|将会|再派|待.{0,10}再/;
-const GIFT_HAND=/递(?:出|上|来|过|给|向|到)|捧(?:上|来|给|到)|奉(?:上|给)|呈(?:上|给)|交(?:到|给|在)|放(?:在|进|到)|塞(?:入|进|给|到)|送(?:到|上|来|给)|搁(?:在|到)|授予|赏给|赐给/;
+const GIFT_HAND=/递(?:了)?(?:出|上|来|过|给|向|到)|捧(?:了)?(?:上|来|给|到)|奉(?:了)?(?:上|给)|呈(?:了)?(?:上|给)|交(?:了)?(?:到|给|在)|放(?:了)?(?:在|进|到)|塞(?:了)?(?:入|进|给|到)|送(?:了)?(?:到|上|来|给)|搁(?:了)?(?:在|到)|授予|赏给|赐给/;
+// 实物进入本人随身收纳处，属于已经接手，而非单纯口头应允。
+const DIALOGUE_CUSTODY=/(?:[入进](?:了)?(?:自己(?:的)?|贴身(?:的)?|随身(?:的)?)?(?:袖|怀|衣襟|荷包|钱囊|钱袋|袖匣|掌心|手中|手里)|贴身(?:收|藏|放))/;
 const GIFT_TAKE=/揣进|拢入|纳进|接在手|收入袖|收下|收了|收好|收着|领受|领下|接过|接了|接下|收进|收入|纳入|纳下|笑纳|受了|受下/;
 const GIFT_DECLINE=/谢绝|婉拒|拒收|不(?:能|敢|必|肯|要|用|愿|便|好意思)?(?:再)?(?:收|接|受|领|送|给)|退回|退还|推回|送回|拿回|带回|留着自用|免了|使不得/;
 const GIFT_CANCEL=/收回|撤回|取回|拿回|不送|不给|作罢|作废|不作数/;
@@ -9162,7 +9164,7 @@ function dialogueDeliveryRows(s,ctx,rows){
     .map(canonicalSceneWho).filter(Boolean));
   return rows.map((r,i)=>{
     if(r.type!=='narr'||!GIFT_HAND.test(r.text)&&!GIFT_TAKE.test(r.text)&&
-      !/(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(r.text)||
+      !DIALOGUE_CUSTODY.test(r.text)||
       /[“「"？?]|听说|据说|据报|传闻|说起|转述|吩咐|命令|让|似乎|仿佛|曾经|此前/.test(r.text))return r;
     let actors=[...cast].filter(id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName,npcLifeName(id,s)]
       .some(n=>n&&n.length>=2&&r.text.startsWith(n)));
@@ -9454,13 +9456,13 @@ function silverAccepted(row,g,fact,reply){
       /贴身|随身|在手|手[中里]|掌心|携.{0,10}(?:离|去|走)|揣|揽入|藏|纳[入进]|系在.{0,6}腰/.test(line))return true;
     const action=line.split(/[，,]/).find(t=>!FACT_LATER.test(t)&&!FACT_TENTATIVE.test(t)&&
       !/(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)/.test(t)&&
-      (GIFT_TAKE.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
+      (GIFT_TAKE.test(t)||DIALOGUE_CUSTODY.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
     if(!action||FACT_LATER.test(action))return false;
     const held=/收下|收了|收妥|收起|收好|收着|领受|领下|笑纳|领了|受下|(?:收|揣|放|装|藏|拢|纳|塞)[入进].{0,10}(?:袖|袋|怀|包|囊|匣)|贴身(?:收|藏|放)/.test(line);
     const bare=/^(?:我|本宫|奴婢|奴才|老奴|朕|臣妾|他|她|便|已|已经|双手|伸手|躬身|俯身|低头|亲手|当即|恭敬|郑重|小心|地|\s)*(?:收下|收好|接过|接了|接住|接到手|领受|收妥|收了|收起)(?:了|来|去|赏|在手中)?[，,。！!\s]*$/.test(action);
     if(!SILVER_OBJECT.test(line)&&!SILVER_UNIT.test(line)&&!bare)return false;
     if(row.type==='say')return /(?:我|本宫|奴婢|奴才|老奴|臣妾|朕|在下|臣).{0,18}(?:已.{0,8}(?:收|接|领)|(?:收下|接过|领受|收妥|收好|领下|收)[了啦])/.test(line);
-    return held||GIFT_TAKE.test(action)||
+    return held||GIFT_TAKE.test(action)||DIALOGUE_CUSTODY.test(action)&&SILVER_OBJECT.test(line)||
       /接住|接到手|捧过|拿过/.test(action);
   });
 }
