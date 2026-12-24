@@ -53,7 +53,7 @@ const UI={
       write('#tbEpithet',epithet||'—',2);
     }
     write('#tbRank',courtInExile()?'冷宫':courtLabel(rankTitle||rank)||'—',2);
-    write('#tbSilver',p.silver);
+    write('#tbSilver',roundSilver(p.silver));
     write('#tbPoints',p.points);
     const e=Math.round(state.energy??ENERGY_MAX);
     const en=$('#tbEnergy');

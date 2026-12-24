@@ -142,6 +142,7 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function syncActionState(autosave=true){
   if(!state)return;
+  if(Number.isFinite(state.protagonist?.silver))state.protagonist.silver=roundSilver(state.protagonist.silver);
   if(typeof DestinyScenes!=='undefined')DestinyScenes.noteContacts(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);

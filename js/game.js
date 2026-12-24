@@ -327,7 +327,7 @@ function settledPaceChanges(changes,before){
     if(rel){const who=canonicalSceneWho(rel[1].trim())||rel[1].trim();
       if(Object.hasOwn(after.rels,who)||Object.hasOwn(before.rels,who))
         delta=(after.rels[who]??0)-(before.rels[who]??0);}
-    else if(label==='银两')delta=after.silver-before.silver;
+    else if(label==='银两')delta=roundSilver(after.silver-before.silver);
     else if(label==='积分')delta=after.points-before.points;
     else if(Object.hasOwn(after.at,attr)||Object.hasOwn(before.at,attr))delta=(Number(after.at[attr])||0)-(Number(before.at[attr])||0);
     else if(Object.hasOwn(after.skills,label)||Object.hasOwn(before.skills,label))delta=(Number(after.skills[label])||0)-(Number(before.skills[label])||0);
@@ -905,14 +905,22 @@ const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|�
 const SCENE_SILVER_LEDGER_RE=/^(?:[【〔\[]\s*)?(?:银两|银钱|银子|余额|月俸|月例|份例|例银)\s*(?:[】〕\]]\s*)?(?:[：:]?\s*(?:[+＋\-－−]|增加|减少|到账|入账|发放|领取|扣除))/;
 function sceneSilverAmount(raw){
   const simple={'零':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
-  if(/^\d{1,4}$/.test(raw))return Number(raw);
+  raw=String(raw||'').normalize('NFKC').trim();
+  if(raw==='半')return 0.5;
+  if(/^\d{1,8}(?:\.\d{1,2})?$/.test(raw))return Number(raw);
+  const decimal=/^([零一二两三四五六七八九十百千万]+)点([零一二三四五六七八九]{1,2})$/.exec(raw);
+  if(decimal){const whole=sceneSilverAmount(decimal[1]),fraction=Number('0.'+[...decimal[2]].map(ch=>simple[ch]).join(''));return roundSilver(whole+fraction)}
   if(Object.hasOwn(simple,raw))return simple[raw];
   const tens=/^([一二两三四五六七八九]?)十([一二三四五六七八九]?)$/.exec(raw);
-  return tens?(simple[tens[1]]||1)*10+(simple[tens[2]]||0):NaN;
+  if(tens)return (simple[tens[1]]||1)*10+(simple[tens[2]]||0);
+  if(!/^[一二两三四五六七八九千百十零]+$/.test(raw)||!/[千百]/.test(raw))return NaN;
+  const unit={千:1000,百:100,十:10};let total=0,digit=0,last=10000;
+  for(const ch of raw){if(Object.hasOwn(simple,ch)){digit=simple[ch];continue}if(!unit[ch]||unit[ch]>=last)return NaN;total+=(digit||1)*unit[ch];digit=0;last=unit[ch]}
+  return total+digit;
 }
 function sceneSilverDeltaMatches(lines,delta){
-  if(!Number.isInteger(delta)||!delta)return false;
-  const amount='([0-9零一二两三四五六七八九十]{1,4})\\s*两(?:银[两子钱]?)?';
+  delta=roundSilver(delta);if(!silverAmountValid(Math.abs(delta)))return false;
+  const amount='([0-9零一二两三四五六七八九十百千万点.半]+)\\s*两(?:半)?(?:银[两子钱]?)?';
   const receive=new RegExp('(?:你(?:已|当场|便|随即)?(?:收下|接过|领到)|(?:(?:赏给|递给|交给|塞给|还给|给了)你|赏了你))\\s*'+amount);
   const pay=new RegExp('你(?:已|当场|便|随即)?(?:付了|付给[^，,。]{1,12}|交了|递出|递给[^，,。]{1,12})\\s*'+amount);
   const witnessed=new Set();
@@ -923,7 +931,7 @@ function sceneSilverDeltaMatches(lines,delta){
       // NPC 台词只接受已交付的动作或明确直指玩家的给付，不能把闲聊提到的金额划进余额。
       for(const [sign,pattern] of [[1,receive],[-1,pay]]){
         const match=pattern.exec(clause);
-        if(match){const n=sceneSilverAmount(match[1]);if(n>0)witnessed.add(sign*n);}
+        if(match){const n=dialogueAmount(match[0]);if(silverAmountValid(n))witnessed.add(sign*n);}
       }
     }
   }
@@ -941,7 +949,7 @@ function guardSceneSilver(p,lines,balance){
       const {silver,...rest}=nested;patch.protagonist=rest;
     }
     for(const key of Object.keys(patch))if(/^protagonist\.silver(?:\.|$)/.test(key))delete patch[key];
-    accepted=agrees&&Number.isSafeInteger(proposed)&&proposed>=0&&sceneSilverDeltaMatches(lines,proposed-balance);
+    accepted=agrees&&(proposed===0||silverAmountValid(proposed))&&proposed>=0&&sceneSilverDeltaMatches(lines,proposed-balance);
     if(accepted)patch['protagonist.silver']=proposed;
   }
   // 银两提示由真实数值差生成，收场文案不另报一笔。
@@ -9413,7 +9421,7 @@ const Game={
     const p=state.protagonist,cost=b.copy||0;
     if((Number(p.silver)||0)<cost){toast('银两不够抄录之资');return}
     if((state.energy??0)<10){toast('精力不足，抄不动了');return}
-    p.silver=Math.max(0,Math.round((Number(p.silver)||0)-cost));
+    p.silver=Math.max(0,roundSilver((Number(p.silver)||0)-cost));
     state.energy=Math.max(0,Math.round(state.energy-10));
     L.owned.push(id);
     const flavor=`你研墨铺纸，把${b.name}逐字逐页抄了下来。灯花爆了又剪，抄毕甩甩手腕——这册书往后就是你的了。`;
@@ -9508,7 +9516,7 @@ const Game={
     const p=state.protagonist, cost=paper.cost;
     if(cost>(Number(p.silver)||0)){toast(`银两不足：${paper.name}需 ${cost} 两`);return}
     ensureXunBook();
-    if(cost>0)p.silver=Math.round((Number(p.silver)||0)-cost);
+    if(cost>0)p.silver=roundSilver((Number(p.silver)||0)-cost);
     state.energy=Math.max(0,Math.round((state.energy??0)-studioSel.energy));
     stu.made=(Number(stu.made)||0)+1;
     const res=studioMake(state,{type,form:studioSel.form,paper:paper.id,energy:studioSel.energy,title:studioSel.title});

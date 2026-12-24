@@ -727,3 +727,22 @@ test('普通赏银事前判定，模型未收时由真实收受动作承接并�
   assert.equal(run('staffRewardOffer(state,sceneCtx,"我赏你一百两银子。")'),null);
   assert.equal(run('staffRewardOffer(state,sceneCtx,"（递给刘公公五两银子）请替我去查案。")'),null);
 });
+test('非整数赏银按分记账，支持小数与半两；拒绝超精度，读档代递不丢零头',()=>{
+  for(const [text,amount,gain] of [['半两',.5,1],['3.75两',3.75,1],['三点五两',3.5,1],['七两半',7.5,2],['23.5两',23.5,5]]){
+    const run=fixture();
+    run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who='刘公公';
+      const choice='（递给刘公公${text}银子）赏你吃茶。';player(choice);const offer=staffRewardOffer(state,sceneCtx,choice);
+      const p=staffRewardResponse({scene:{state:'ongoing',who:'刘公公',parts:[{type:'say',who:'刘公公',text:'奴才不敢。'}]}},offer,state);
+      for(const r of p.scene.parts){if(r.type==='act')act(r.text,r.who);else say(r.text,r.who)}audit();audit();`);
+    assert.equal(run('offer.amount'),amount,text);
+    assert.equal(run('state.protagonist.silver'),100-amount,text);
+    assert.equal(run('relNumOf("刘公公")'),gain,text);
+  }
+  const run=silverFixture();
+  run(`state.protagonist.silver=20;player('（将三点五两银子递给晚晴）替我转交给方嫔。');act('双手接过银子。','晚晴');audit();reload();advance()`);
+  assert.equal(run('state.protagonist.silver'),16.5);
+  assert.equal(run('state.pending[0].proxyGift.amount'),3.5);
+  assert.equal(run("report('returned','方嫔未收下，三点五两银子原数退回。')"),true);
+  assert.equal(run('state.protagonist.silver'),20);
+  assert.equal(run('moveDialogueSilver(state,"player","",0.001)'),false);
+});

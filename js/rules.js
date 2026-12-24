@@ -4482,7 +4482,7 @@ function normalizeProxyGift(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
   const {carrier,target,item}=value;
   if(value.amount!=null){
-    if(typeof value.payer!=='string'||!value.payer||value.payer===target||!Number.isSafeInteger(value.amount)||value.amount<=0||!carrier||!target||
+    if(typeof value.payer!=='string'||!value.payer||value.payer===target||!silverAmountValid(value.amount)||!carrier||!target||
       typeof carrier!=='string'||typeof target!=='string'||target===carrier)return null;
     return {kind:'silver',direction:'pay',payer:value.payer,carrier,target,amount:value.amount,gift:value.gift===true};
   }
@@ -7335,7 +7335,7 @@ function _schemeAttr(name,delta){
 function _schemeSilver(delta){
   const p=state.protagonist;if(!p)return '';
   const before=Number(p.silver)||0;
-  p.silver=Math.max(0,Math.round(before+delta));
+  p.silver=Math.max(0,roundSilver(before+delta));
   const d=p.silver-before;
   return d?`银两 ${d>0?'+':''}${d}`:'';
 }
@@ -7840,8 +7840,12 @@ function legacyNpcFearDefault(n,id){
   // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
   return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
 }
+function roundSilver(value){return Math.round(Number(value)*100)/100}
+function silverAmountValid(value){
+  return typeof value==='number'&&Number.isFinite(value)&&value>0&&Number.isSafeInteger(Math.round(value*100))&&Math.abs(value*100-Math.round(value*100))<1e-6;
+}
 function palaceStaffSilverGain(amount){
-  return !Number.isSafeInteger(amount)||amount<=0?0:amount>=50?8:amount>=20?5:amount>=5?2:1;
+  return !silverAmountValid(amount)?0:amount>=50?8:amount>=20?5:amount>=5?2:1;
 }
 function palaceStaffFearDefault(n){
   const rank=String(n?.rank||'').trim();
@@ -8893,7 +8897,7 @@ function statDeltaList(b){
     const type=(v&&typeof v==='object'&&v.type)||'好感';
     out.push(`${dispName(who)} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
   }
-  const dS=(Number(p.silver)||0)-b.silver,dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
+  const dS=roundSilver((Number(p.silver)||0)-b.silver),dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
   if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
   if(dP)out.push(`积分 ${dP>0?'+':'−'}${Math.abs(dP)}`);
   return out;
@@ -9151,7 +9155,7 @@ function dialogueFactPrompt(s,ctx,review=false){
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
     '顶层 dialogueFacts 数组，无事省略。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
     (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
-    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两填 amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
     '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
@@ -9452,12 +9456,13 @@ function settleIncomingGifts(s,ctx,rows,facts){
 }
 // 银两与实物共用代送待办。经手时款项离开出资人的账，既不算经手人私银，也不算收礼人所得。
 function dialogueAmount(text,{singleInstruction=false}={}){
-  const matches=[...String(text||'').normalize('NFKC').matchAll(/([-负0-9零一二两三四五六七八九十百千万点.]+)\s*两(?![日天旬年次趟件份])/g)];
-  if(matches.length===1)return sceneSilverAmount(matches[0][1]);
+  const matches=[...String(text||'').normalize('NFKC').matchAll(/([-负0-9零一二两三四五六七八九十百千万点.半]+)\s*两(?![日天旬年次趟件份])(半)?/g)];
+  const value=m=>{const base=sceneSilverAmount(m[1]);return m[2]&&Number.isInteger(base)?base+0.5:m[2]?NaN:base};
+  if(matches.length===1)return value(matches[0]);
   // 同一轮既口头交代又描写递银动作，重复的数额属于同一笔。并列、追加和分拆给付仍需各自明确。
   if(singleInstruction&&matches.length>1&&!/(?:另|再|又|各|分别|加上|合计|共计|总共|两笔|两份|一并|一半|剩下)/.test(text)){
-    const amounts=matches.map(m=>sceneSilverAmount(m[1]));
-    if(amounts.every(a=>Number.isSafeInteger(a)&&a>0&&a===amounts[0])&&
+    const amounts=matches.map(value);
+    if(amounts.every(a=>silverAmountValid(a)&&a===amounts[0])&&
        /[（(][^）)]*(?:取|拿|递|交|捧|放|奉|赏|给)[^）)]*[）)]/.test(text))return amounts[0];
   }
   return NaN;
@@ -9470,15 +9475,15 @@ function dialogueSilverBalance(s,id){
   return n.silver??(isConsortNpc(id,n)||residenceAuthority(s,id)?monthlySalaryFor(n.rank):0);
 }
 function moveDialogueSilver(s,from,to,amount){
-  if(!Number.isSafeInteger(amount)||amount<=0||from===to)return false;
+  if(!silverAmountValid(amount)||from===to)return false;
   const updates=[];
   for(const [id,delta] of [[from,-amount],[to,amount]]){
     if(!id)continue; // 代送在途的金额只保存在待办里
     const person=id==='player'?s.protagonist:s.npcs?.[id];
     if(!person)return false;
-    const balance=dialogueSilverBalance(s,id);
-    if(!Number.isSafeInteger(balance)||!Number.isSafeInteger(balance+delta)||balance+delta<0)return false;
-    updates.push([person,balance+delta]);
+    const balance=dialogueSilverBalance(s,id),cents=Math.round(balance*100),next=cents+Math.round(delta*100);
+    if(!Number.isSafeInteger(cents)||!Number.isSafeInteger(next)||next<0)return false;
+    updates.push([person,next/100]);
   }
   withDeltas(()=>{for(const [person,value] of updates)person.silver=value});
   return true;
@@ -9531,7 +9536,7 @@ function settleSilverReport(s,entry,text,status,finalReply=false,personal=false)
   const note=received?silverReceived(s,g):silverRouteText(s,g)+'，未成，原银已退回'+silverRouteName(s,g.payer)+'。';
   return dialogueReceipt(s,{...g,kind:'silver',npc:g.carrier,stage:received?'done':'returned'},note);
 }
-const SILVER_UNIT=/[0-9０-９零一二两三四五六七八九十百千万点.]\s*两(?![日天旬年次趟件份])/;
+const SILVER_UNIT=/[0-9０-９零一二两三四五六七八九十百千万点.半]\s*两(?![日天旬年次趟件份])/;
 const SILVER_OBJECT=/银|钱|赏赐|赏封|荷包|钱囊|钱袋|锦囊|袋子|赏钱/;
 const SILVER_PROXY=/转交|转送|转呈|代送|代交|代递|代转|捎|带给|送去|送到|送往|送给|交到|递给|交给/;
 const SILVER_GIVE=/递|交|给|付|赏|赠|送|塞|分|捎|转|奉|收下|拿去|拿着|放在/;
@@ -9576,7 +9581,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
     if(FACT_TENTATIVE.test(t)||GIFT_HAND.test(t)&&!SILVER_OBJECT.test(t)&&!/递过去|递过来|交给[他她你]/.test(t))break;
     parts.unshift(t);
   }
-  if(at<0||!Number.isSafeInteger(amount)||amount<=0||confirmedAmounts.some(n=>n!==amount))return null;
+  if(at<0||!silverAmountValid(amount)||confirmedAmounts.some(n=>n!==amount))return null;
   // 金额在追问后才给出时，允许沿用紧邻的明确托付。
   const previous=rows.slice(0,at).findLast(x=>x.type==='player');
   if(previous&&(!previous.listener||canonicalSceneWho(previous.listener)===npc)&&
@@ -9718,7 +9723,7 @@ function settleSilverRows(s,ctx,rows,facts){
       notes.push(report);continue;
     }
     const amount=SILVER_UNIT.test(q)?dialogueAmount(q):g?.amount??(fact?.payer&&fact.payer!=='player'?fact.amount:null);
-    if(!Number.isSafeInteger(amount)||amount<=0)continue;
+    if(!silverAmountValid(amount))continue;
     if(g){
       trackSilverParties(ctx,npc,g.target);
       if(amount!==g.amount)continue;
@@ -9763,7 +9768,7 @@ function settleSilverRows(s,ctx,rows,facts){
 }
 // 承诺只保留不可由回话改写的标的，办理时重验余额、权限和资格。
 function dialogueEffect(v){
-  if(v?.kind==='silver'&&Number.isSafeInteger(v.amount)&&v.amount>0&&v.target==='player'&&!v.carrier&&v.direction!=='pay'){
+  if(v?.kind==='silver'&&silverAmountValid(v.amount)&&v.target==='player'&&!v.carrier&&v.direction!=='pay'){
     const payer=v.npc?canonicalSceneWho(v.payer||v.npc):typeof v.payer==='string'?v.payer:'';
     if(payer&&(!v.npc||payer===canonicalSceneWho(v.npc)))return {kind:'silver',amount:v.amount,payer,carrier:'',target:'player',direction:'receive'};
   }
@@ -9981,7 +9986,7 @@ function bindDialogueEvidence(p,rows){
   if(Array.isArray(p.dialogueFacts))p.dialogueFacts=p.dialogueFacts.map(bind).filter(Boolean).map(f=>{
     if(!f.npc&&f.speaker)f.npc=f.speaker;
     if(f.kind==='matter'&&!f.target)f.target='player';
-    if(f.kind==='silver'&&typeof f.amount==='string')f.amount=sceneSilverAmount(f.amount.trim().replace(/两(?:银子?)?$/,''));
+    if(f.kind==='silver'&&typeof f.amount==='string'){const raw=f.amount.trim();f.amount=SILVER_UNIT.test(raw)?dialogueAmount(raw):sceneSilverAmount(raw)}
     return f;
   });
 }
