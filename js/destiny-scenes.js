@@ -718,13 +718,13 @@ const DestinyScenes=(()=>{
   function cloudPrompt(s,ctx,v,b,lines,locked){
     const asked=locked?null:cloudAddress(b,lines);
     const people=b.present.map(x=>({...x,...courtSpeaker(s,x.id)}));
-    const archive=b.docket?.done?'原案只供核对，可照录案卷中列出的事实短句。案内人不因此到场，不替他们说话、行动或追加证词。':'';
+    const archive=b.docket?.done?'原案只供核对。谈原案时可称「原卷」「递状人」，引用姓名及证据时沿用案卷中的可引用事实或可提及材料原词。案内人不因此到场，不替他们说话、行动或追加证词。':'';
 
     const speaker=locked?locked.回应人:asked||b.present.find(x=>x.称谓===b.subject)?.id||b.present[0]?.id;
     const req=speaker?{type:'say',who:speaker,text:'此人亲口说的一句话'}:{type:'narr',text:'眼前可见的动作'};
     if(locked){
       const shape=speaker?{who:speaker,say:'一句顾虑或追问'}:{narr:'经手动作'};
-      return archive+'【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
+      return archive+'【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。对主控直接用你、您或合乎位份的当面称呼。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
         可出场:people.filter(x=>x.id===speaker),在场不发言:people.filter(x=>x.id!==speaker),章:ctx.title,当事人:b.subject,物件归属:b.object,未知:b.unknown,权限:b.handler,
         同盟:v.condition,已知案卷:v.path?.file,已定行动:locked});
     }
@@ -1030,9 +1030,18 @@ const DestinyScenes=(()=>{
       }
       const docket=b.docket;
       let check=text;
+      // 在场人物当面称呼主控不等于把主控当成场外发言人。只消去句首独立呼语，保留后续断言。
+      if(type==='say'){
+        const title=courtPlayer(s).现称;
+        for(const call of [title+'娘娘',title+'小主',title]){
+          if(title&&check.startsWith(call)&&/^[，,、：:\s！!]/.test(check.slice(call.length))){
+            check=check.slice(call.length).replace(/^[，,、：:\s！!]+/,'');break;
+          }
+        }
+      }
       if(docket?.done&&docket.record){
         if(type==='say'){
-          check=text.split(/([，,；;。！？!?：:])/).map(part=>docketClause(part,docket)?'卷内记载':part).join('');
+          check=check.split(/([，,；;。！？!?：:])/).map(part=>docketClause(part,docket)?'卷内记载':part).join('');
           for(const title of [...docket.evidence,...docket.record.可提及]){
             check=check.replaceAll('「'+title+'」','卷内材料').replaceAll('“'+title+'”','卷内材料').replaceAll(title,'卷内材料');
           }

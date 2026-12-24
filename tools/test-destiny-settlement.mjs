@@ -1077,6 +1077,10 @@ test('核收可引用原案递状和援助，场外人不能发言、换角或�
  const evaluateScene=(say,who=receiptPlan.locked.回应人)=>DestinyScenes.cloudShow(state,chapter,receiptPlan,DestinyScenes.cloudPayload(JSON.stringify({who,say}),'talk',chapter));`);
  assert.throws(()=>r("evaluateScene('我愿意受罚。','董秋水')"),/缺少可显示/);
  assert.ok(r("evaluateScene('递状人是罗贵妃，方嫔出面作保。交班牌可核过了？')"),r('chapter.shape')+' '+r('JSON.stringify(receiptPlan.locked)'));
+ const playerTitle=r("consortTitleOf(state.protagonist.name,state.protagonist.rank,state.protagonist.epithet||'',state)");
+ assert.ok(r('evaluateScene('+JSON.stringify(playerTitle+'，交班牌可核过了？')+')'),r('chapter.shape'));
+ assert.equal(r('evaluateScene('+JSON.stringify(playerTitle+'已经认罪。')+')'),null);
+
  for(const [message,actor] of [['方嫔说：「我来作保。」'],['方嫔出面作保，又呈上新的证据。'],['递状人是方嫔。'],['方嫔出面作保。','方嫔'],['值房具结上写了什么？'],['罗贵妃上前答话。'],['贺才人也来了。']]) assert.equal(r('evaluateScene(...'+JSON.stringify(actor?[message,actor]:[message])+')'),null,message);
  const before=r('JSON.stringify(state.schemes[0].receipt)');
  f.out.push({who:r('receiptPlan.locked.回应人'),say:'递状人是罗贵妃，方嫔出面作保。轮值旧册可带来了？'});
