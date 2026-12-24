@@ -9374,9 +9374,16 @@ function settleIncomingGifts(s,ctx,rows,facts){
   return notes;
 }
 // 银两与实物共用代送待办。经手时款项离开出资人的账，既不算经手人私银，也不算收礼人所得。
-function dialogueAmount(text){
+function dialogueAmount(text,{singleInstruction=false}={}){
   const matches=[...String(text||'').normalize('NFKC').matchAll(/([-负0-9零一二两三四五六七八九十百千万点.]+)\s*两(?![日天旬年次趟件份])/g)];
-  return matches.length===1?sceneSilverAmount(matches[0][1]):NaN;
+  if(matches.length===1)return sceneSilverAmount(matches[0][1]);
+  // 同一轮既口头交代又描写递银动作，重复的数额属于同一笔。并列、追加和分拆给付仍需各自明确。
+  if(singleInstruction&&matches.length>1&&!/(?:另|再|又|各|分别|加上|合计|共计|总共|两笔|两份|一并|一半|剩下)/.test(text)){
+    const amounts=matches.map(m=>sceneSilverAmount(m[1]));
+    if(amounts.every(a=>Number.isSafeInteger(a)&&a>0&&a===amounts[0])&&
+       /[（(][^）)]*(?:取|拿|递|交|捧|放|奉|赏|给)[^）)]*[）)]/.test(text))return amounts[0];
+  }
+  return NaN;
 }
 function dialogueSilverBalance(s,id){
   if(id==='player')return s.protagonist?.silver??0;
@@ -9474,7 +9481,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
     if(SILVER_CANCEL.test(t))break;
     if(SILVER_UNIT.test(t)){
       if(FACT_TENTATIVE.test(t)||FACT_LATER.test(t)||/未付|没给|不曾|不肯|不给|打算|想要|可否|索要|价钱|记得|给我|还我|交给我|给本宫|你(?:自己|自个儿)?出|你的(?:钱|银)|自掏|代我垫/.test(t))break;
-      at=j;amount=dialogueAmount(t);parts.unshift(t);
+      at=j;amount=dialogueAmount(t,{singleInstruction:true});parts.unshift(t);
       break;
     }
     if(FACT_TENTATIVE.test(t)||GIFT_HAND.test(t)&&!SILVER_OBJECT.test(t)&&!/递过去|递过来|交给[他她你]/.test(t))break;
@@ -9580,7 +9587,7 @@ function settleSilverRows(s,ctx,rows,facts){
     let g=dialogueSilverInstruction(s,rows,i,npc,null);
     if(g&&fact&&(fact.payer&&fact.payer!=='player'||fact.amount!=null&&fact.amount!==g.amount||
       fact.target&&canonicalSceneWho(fact.target)!==g.target||
-      fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))fact=undefined;
+      fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))continue;
     const original=dialogueSilverReportRow(s,ctx,npc,q,i);
     const report=settleSpokenSilverReport(s,original,npc,q,fact);
     if(report){

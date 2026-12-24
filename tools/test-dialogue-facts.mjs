@@ -607,3 +607,16 @@ test('模型可从分散的交接凭据核实持有，单有行号、错误金�
     assert.equal(run('state.protagonist.silver'),balance,text);
   }
 });
+
+test('口头赏银与同轮实际递银重复数额只结算一笔，明确追加或不同数额须分开',()=>{
+  const run=household();
+  run(`turnTalk('晚晴，你这几日办事得力，赏你五两银子。（亲手取出五两银子递给晚晴）收下吧。',[part('act','晚晴先是一怔，双手接过银子，指尖在银边停了停'),part('say','娘娘抬举奴婢，不打紧的差事，倒叫娘娘破费了。'),part('act','她把银子收进袖里，抬眼道'),part('say','娘娘这几日夜里睡得可好？奴婢瞧灯油添得勤。')]);closeTalk();closeTalk();`);
+  assert.equal(run('state.protagonist.silver'),15);
+  assert.equal(run('servantAffinity("晚晴")'),22);
+  assert.equal(run('state.dialogueReceipts.length'),1);
+  for(const words of ['赏你三两银子。（另取三两银子递给晚晴）','赏你三两银子。（取出五两银子递给晚晴）']){
+    const other=household();
+    other(`turnTalk(${JSON.stringify(words)},[part('act','双手接过银子。')]);closeTalk();`);
+    assert.equal(other('state.protagonist.silver'),20);
+  }
+});
