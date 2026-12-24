@@ -115,3 +115,12 @@ test('自拟位号被用于自称时按本人实际品级校正，第三人称�
  run("state.courtTable.正八品.names=['奉仪']");
  assert.equal(run("sceneNpcSpeech('周蘅','奉仪愿意效劳。')"),'嫔妾愿意效劳。');
 });
+test('侍卫与其他宫人按官职自称，身份不依赖人物头像或姓名',()=>{
+ const {run}=fixture();
+ run("state.npcs.沈拓={name:'沈拓',rank:'侍卫总领'};state.npcs.李医官={name:'李医官',rank:'太医'};state.protagonist.rank='昭容'");
+ assert.equal(run("npcSelfToPlayer(state,'沈拓')"),'卑职');
+ assert.equal(run("sceneAddress('沈拓')['对方自称']"),'卑职');
+ assert.equal(run("sceneNpcSpeech('沈拓','娘娘厚赐，奴婢心领。值守是奴婢分内之事，银子奴婢收下。')"),'娘娘厚赐，卑职心领。值守是卑职分内之事，银子卑职收下。');
+ assert.equal(run("sceneNpcSpeech('沈拓','她说：「奴婢知道了。」')"),'她说：「奴婢知道了。」');
+ assert.equal(run("sceneNpcSpeech('春桃','卑职替您传话。')"),'奴婢替您传话。');
+});

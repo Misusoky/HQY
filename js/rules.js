@@ -5533,8 +5533,9 @@ function npcSelfToPlayer(s,id){
   if(!n)return '';
   if(isEmperorInSave(s,id))return '朕';
   if(/太后/.test(n.rank||'')||/太后/.test(id))return '哀家';
-  return {maid:'奴婢',eunuch:'奴才',matron:'老奴'}[n.servant?.role]||
-    (isConsortNpc(id,n)?consortSelfBetween(s,n.rank,s.protagonist?.rank):/太医|医官|院判/.test(n.rank||'')?'臣':'');
+  const staffRole=n.servant?.role||avatarRole(String(n.rank||''));
+  const staffSelf={maid:'奴婢',eunuch:'奴才',matron:'老奴',guard:'卑职',physician:'臣'}[staffRole];
+  return staffSelf||(isConsortNpc(id,n)?consortSelfBetween(s,n.rank,s.protagonist?.rank):'');
 }
 
 function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0,1):''}
@@ -5645,7 +5646,7 @@ function addressBrief(s,who='',speech=false){
   const self=a&&npcSelfToPlayer(s,canonicalSceneWho(who)||who);
   const meeting=a?'【这次见面】对方称主控：'+a.callMe+'；主控称对方：'+a.iCall+'；主控自称：'+a.mySelf+(self?'；对方自称：'+self:'')+'。'+(a.亲称?a.亲称+'。':''):'',
     voices=speech&&!a?Object.keys(s.npcs||{}).map(id=>{const self=npcSelfToPlayer(s,id);return self?npcLifeName(id,s)+'＝'+self:''}).filter(Boolean):[];
-  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，自称奴婢、奴才或老奴。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
+  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，按职分自称：宫女奴婢、内侍奴才、嬷嬷老奴、侍卫卑职、太医臣。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
 }
 function visitCourtesyBrief(s,guest){
   const n=s?.npcs?.[guest];
@@ -5679,7 +5680,7 @@ function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前�
   if(emp){callMe='人前称「'+title+'」，私下可称名或「你」';iCall='陛下'}
   else if(isDowager){callMe=title;iCall='太后娘娘'}
   else if(isQueen){callMe=title;iCall=courtLabel('皇后',id,state)+'娘娘'}
-  else if(servant){callMe=consortHonorific(rank);iCall='按宫女名字／公公／嬷嬷相称'}
+  else if(servant){callMe=consortHonorific(rank);iCall=npcSelfToPlayer(state,id)==='卑职'?named+'或按职衔相称':'按本人名字或职衔相称'}
   else if(consort){
     callMe=meHigh&&addressIsHighRank(rank)?title+'娘娘':title;
     iCall=npcHigh&&addressIsHighRank(npcRank)?named+'娘娘':named;
@@ -5687,7 +5688,7 @@ function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前�
   const intimate=consort&&!isQueen&&rankTitleOf(rank)!=='皇后'&&['close','ally'].includes(relTier(id).key);
   return {protagonistRank:courtLabel(rank),callMe,iCall,mySelf:consortSelfBetween(state,rank,npcRank,emp||isQueen||isDowager),
     peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title,
-    ...(consort?{对方自称:npcSelfToPlayer(state,id)}:{}),
+    ...((consort||servant)&&npcSelfToPlayer(state,id)?{对方自称:npcSelfToPlayer(state,id)}:{}),
     ...(intimate?{亲称:'两人私下可按彼此已知的长幼或旧例叫姐姐、妹妹，人前按现位号'}:{})};
 }
 /* 名册纪律：妃嫔名册只由前端生成（开局、每年新人、册封），模型不得临时添人。
@@ -9154,9 +9155,9 @@ function dialogueFactPrompt(s,ctx,review=false){
   const held=(s.pending||[]).filter(r=>r.proxyGift?.amount&&[r.proxyGift.carrier,r.proxyGift.target,r.proxyGift.payer].includes(who)).map(r=>silverRouteText(s,r.proxyGift));
   const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
-    '顶层 dialogueFacts 数组，无事省略。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
+    '顶层 dialogueFacts 数组，无事填 []。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
     (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
-    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两填 amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
     '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
@@ -9540,8 +9541,6 @@ function settleSilverReport(s,entry,text,status,finalReply=false,personal=false)
 const SILVER_UNIT=/[0-9０-９零一二两三四五六七八九十百千万点.半]\s*两(?![日天旬年次趟件份])/;
 const SILVER_OBJECT=/银|钱|赏赐|赏封|荷包|钱囊|钱袋|锦囊|袋子|赏钱/;
 const SILVER_PROXY=/转交|转送|转呈|代送|代交|代递|代转|捎|带给|送去|送到|送往|送给|交到|递给|交给/;
-const SILVER_GIVE=/递|交|给|付|赏|赠|送|塞|分|捎|转|奉|收下|拿去|拿着|放在/;
-const SILVER_CANCEL=/收回|作罢|改日再|不用了|不必了|取消|改口|撤回|先别|且慢|不(?:再|必|用|要)?(?:给|交|递|转|送|付|收)|退还|退回|拿回/;
 function dialogueSilverTask(ctx,text,npc=''){
   if(!ctx?.silverParties?.length||npc&&!ctx.silverParties.includes(npc))return false;
   return (SILVER_OBJECT.test(text)||SILVER_UNIT.test(text))&&
@@ -9549,82 +9548,39 @@ function dialogueSilverTask(ctx,text,npc=''){
 }
 // 回溯同一笔给付。受领人无需复述金额，但数额、去向和付款意愿必须来自出资人自己。
 // 另一笔金额、换人、撤回、拒绝和新的交物会截断关联，不拿旧对话或模型字段填补缺口。
-function silverCurrentInstruction(text){
-  const str=String(text||'');
-  // 明确交付之后附带的拒收退回条件，只约束下一步转交，不否定已经发生的交手。
-  const match=str.match(/^(.*[。；;）)])\s*(?:他|她|对方|那边|收受人|[^。；，,！？]{1,8})(?:若|如若|如果|倘若|倘)(?:是)?(?:不收|拒收|推辞|谢绝|不肯收)[，,]?(?:就|便|则)?(?:原数|原样|原封|全数)?(?:带回|退回|退还|拿回|捧回|奉还|送回)(?:来|去|给我|给本宫)?[。！!\s]*$/s);
-  if(!match||!SILVER_UNIT.test(match[1])||!SILVER_PROXY.test(match[1])||!SILVER_GIVE.test(match[1]))return str;
-  return match[1];
+function silverFactQuote(row,quote){
+  if(typeof quote!=='string'||!quote.trim()||!row)return false;
+  const key=dialogueQuoteKey, q=key(quote), text=key(row.text);
+  const shown=row.type==='say'?key(sceneNpcSpeech(row.who,quote)):q;
+  return !!q&&(text.includes(q)||text.includes(shown));
 }
-function dialogueSilverInstruction(s,rows,i,npc,fact){
-  let at=-1,amount,parts=[],confirmedAmounts=[];
-  for(let j=i-1;j>=0;j--){
-    const row=rows[j],t=row.type==='player'?silverCurrentInstruction(row.text):row.text;
-    if(row.type!=='player'){
-      if(['act','say'].includes(row.type)&&(canonicalSceneWho(row.who)!==npc||
-        dialogueRefusal(t)&&!/[?？]/.test(t)))break;
-      continue;
-    }
-    if(row.listener&&canonicalSceneWho(row.listener)!==npc)break;
-    // 核对已交代的钱款不另立指令；新的给付或撤回应截断原关联。
-    if(/[？?]/.test(t)&&/(?:点|数|清点|收妥|收好|收到了|在手|手上|手里|几两|多少|齐全|妥当)/.test(t)&&
-      !/(?:别|不|勿|莫).{0,4}(?:给|交|递|转|送|付|收)|收回|退回|改为|改成|换成|另给|再给|多给|少给/.test(t)&&
-      !Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t))){
-      if(SILVER_UNIT.test(t))confirmedAmounts.push(dialogueAmount(t));
-      continue;
-    }
-    if(SILVER_CANCEL.test(t))break;
-    if(SILVER_UNIT.test(t)){
-      if(FACT_TENTATIVE.test(t)||FACT_LATER.test(t)||/未付|没给|不曾|不肯|不给|打算|想要|可否|索要|价钱|记得|给我|还我|交给我|给本宫|你(?:自己|自个儿)?出|你的(?:钱|银)|自掏|代我垫/.test(t))break;
-      at=j;amount=dialogueAmount(t,{singleInstruction:true});parts.unshift(t);
-      break;
-    }
-    if(FACT_TENTATIVE.test(t)||GIFT_HAND.test(t)&&!SILVER_OBJECT.test(t)&&!/递过去|递过来|交给[他她你]/.test(t))break;
-    parts.unshift(t);
+function settleModelSilver(s,ctx,rows,facts){
+  const notes=[],turn=s.turn||0;
+  for(const f of facts){
+    if(f?.kind!=='silver'||f.payer!=='player'||!['done','working'].includes(f.stage)||
+      typeof f.gift!=='boolean'||!silverAmountValid(f.amount))continue;
+    const npc=canonicalSceneWho(f.npc),target=canonicalSceneWho(f.target),carrier=f.carrier?canonicalSceneWho(f.carrier):'';
+    if(!dialogueActorAvailable(s,npc)||!dialogueActorAvailable(s,target)||
+      (carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done'))continue;
+    if(carrier&&!servantRows(s).some(x=>x.id===carrier)&&!s.protagonist?.maids?.includes(carrier)&&
+      !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend))continue;
+    const i=rows.findLastIndex((r,j)=>['act','say'].includes(r.type)&&r.type===f.source&&canonicalSceneWho(r.who)===npc&&
+      (!f.line||f.line==='L'+(j+1))&&silverFactQuote(r,f.quote));
+    if(i<0)continue;
+    const j=f.basis?Number(f.basis.slice(1))-1:rows.findLastIndex((r,j)=>j<i&&r.type==='player'&&silverFactQuote(r,f.basisQuote));
+    const basis=rows[j];
+    if(j<0||j>=i||basis?.type!=='player'||basis.listener&&canonicalSceneWho(basis.listener)!==npc)continue;
+    // 只核对可追溯的本人原话、账款上限、实际人物和重复回执。交付的语义由模型给出。
+    const explicit=dialogueAmount(basis.text,{singleInstruction:true});
+    if(Number.isFinite(explicit)&&explicit!==f.amount)continue;
+    const amount=f.amount,g={kind:'silver',direction:'pay',payer:'player',carrier,target,amount,gift:f.gift};
+    if((s.pending||[]).some(x=>x.proxyGift?.amount===amount&&x.proxyGift.target===target)||
+       (s.dialogueReceipts||[]).some(x=>x.kind==='silver'&&x.turn===turn&&x.payer==='player'&&x.target===target&&x.amount===amount))continue;
+    if(!carrier&&g.gift&&servantRewardGain(amount)&&servantOf(target,s)?.lastRewardTurn===turn)continue;
+    const note=carrier?bookSilverDelivery(s,g):moveDialogueSilver(s,'player',target,amount)?silverReceived(s,g):'';
+    if(note){trackSilverParties(ctx,npc,target);notes.push(dialogueReceipt(s,{...g,npc,stage:f.stage},note))}
   }
-  if(at<0||!silverAmountValid(amount)||confirmedAmounts.some(n=>n!==amount))return null;
-  // 金额在追问后才给出时，允许沿用紧邻的明确托付。
-  const previous=rows.slice(0,at).findLast(x=>x.type==='player');
-  if(previous&&(!previous.listener||canonicalSceneWho(previous.listener)===npc)&&
-     !SILVER_UNIT.test(previous.text)&&SILVER_PROXY.test(previous.text)&&SILVER_OBJECT.test(previous.text)&&
-     !FACT_TENTATIVE.test(previous.text)&&!SILVER_CANCEL.test(previous.text)&&
-     (!SILVER_GIVE.test(parts[0])||/这笔|这些|给[他她]|递过|交给你/.test(parts[0])))parts.unshift(previous.text);
-  const text=parts.join('。');
-  if(!SILVER_GIVE.test(text)||/你(?:来|去)?付|借我|给我[拿取]|向.*讨|需要|要花|已(?:经)?[给送付]|给过|收过|上旬|前日|[?？]/.test(text))return null;
-  const others=Object.keys(s.npcs||{}).filter(id=>id!==npc&&Game.proxyReceiptName(id,text));
-  if(others.length>1)return null;
-  const proxy=/转交|转送|转呈|代送|代交|代递|代转|捎|带给|送去|送到|送往/.test(text)||
-    /(?:替|帮|代|为)(?:我|本宫|朕|我家).{0,16}(?:交|送|给|递)/.test(text)||
-    /给[他她]/.test(text.replace(/（[^）]*）|\([^)]*\)/g,''))||
-    others.length&&(SILVER_PROXY.test(text)||/给|送|赏/.test(text));
-  if(proxy&&!others.length||others.length&&!proxy)return null;
-  const target=proxy?others[0]:npc,carrier=proxy?npc:'';
-  if(!dialogueActorAvailable(s,target)||!dialogueFriendly(s,target)||carrier&&(!dialogueFriendly(s,carrier)||
-    !servantRows(s).some(x=>x.id===carrier)&&!s.protagonist?.maids?.includes(carrier)&&
-    !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend)))return null;
-  if(fact?.basis&&Number(fact.basis.slice(1))-1!==at&&!parts.includes(rows[Number(fact.basis.slice(1))-1]?.text))return null;
-  const gift=!/采买|买|代付|还债|欠|还款|归还|借|工钱|费用|诊金|支付|付给|付了|花销|办事用|置办/.test(text);
-  return {kind:'silver',direction:'pay',payer:'player',carrier,target,amount,gift};
-}
-function staffRewardOffer(s,ctx,choice){
-  if(!ctx||ctx.scheme||ctx.intrigue||ctx.promotion||ctx.pendingWork||ctx.investigation||ctx.supplyHearing||ctx.banquet||ctx.destiny)return null;
-  const id=canonicalSceneWho(ctx.wantWho||ctx.who);
-  if(!palaceStaffInfo(s,id)||!dialogueFriendly(s,id))return null;
-  const g=dialogueSilverInstruction(s,[{type:'player',text:String(choice||''),listener:id}],1,id,null);
-  if(!g?.gift||g.carrier||g.target!==id||dialogueSilverBalance(s,'player')<g.amount)return null;
-  // 有附带请托或条件的交涉仍交由实际情节判定。
-  if(/(?:替|帮|烦|劳|托|请|求).{0,12}(?:办|做|问|查|递|送|传|瞒|说情|通融)|(?:条件|交换|只要|务必|不许|保密)/.test(choice))return null;
-  if((s.dialogueReceipts||[]).some(r=>r.kind==='silver'&&r.turn===s.turn&&r.payer==='player'&&r.target===id&&r.amount===g.amount))return null;
-  return g;
-}
-function staffRewardResponse(p,g,s){
-  if(!g||p?._exitBlocked)return p;
-  const rows=(Game.sceneParts(p?.scene)||[]).filter(r=>['act','say'].includes(r.type)&&canonicalSceneWho(r.who||p.scene.who)===g.target);
-  const reply=rows.map(r=>r.text).join('。');
-  if(rows.some(r=>silverAccepted(r,g,null,reply)))return p;
-  const title=consortHonorific(s.protagonist?.rank);
-  const speech=npcSelfToPlayer(s,g.target)||sceneServantSelf(g.target)||'';
-  return {scene:{state:'ongoing',who:g.target,parts:[{type:'act',who:g.target,text:'双手接过'+g.amount+'两赏银，妥帖收下。'},{type:'say',who:g.target,text:speech+'多谢'+title+'赏赐。'}]},narrative:'',changes:[],statePatch:{},options:[]};
+  return notes;
 }
 function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
@@ -9643,9 +9599,9 @@ function silverAccepted(row,g,fact,reply){
       (GIFT_TAKE.test(t)||DIALOGUE_CUSTODY.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
     if(!action||FACT_LATER.test(action))return false;
     const held=/收下|收了|收妥|收起|收好|收着|领受|领下|笑纳|领了|受下|(?:收|揣|放|装|藏|拢|纳|塞)[入进].{0,10}(?:袖|袋|怀|包|囊|匣)|贴身(?:收|藏|放)/.test(line);
-    const bare=/^(?:我|本宫|奴婢|奴才|老奴|朕|臣妾|他|她|便|已|已经|双手|伸手|躬身|俯身|低头|亲手|当即|恭敬|郑重|小心|地|\s)*(?:收下|收好|接过|接了|接住|接到手|领受|收妥|收了|收起)(?:了|来|去|赏|在手中)?[，,。！!\s]*$/.test(action);
+    const bare=/^(?:我|本宫|奴婢|奴才|老奴|卑职|下官|朕|臣妾|他|她|便|已|已经|双手|伸手|躬身|俯身|低头|亲手|当即|恭敬|郑重|小心|地|\s)*(?:收下|收好|接过|接了|接住|接到手|领受|收妥|收了|收起)(?:了|来|去|赏|在手中)?[，,。！!\s]*$/.test(action);
     if(!SILVER_OBJECT.test(line)&&!SILVER_UNIT.test(line)&&!bare)return false;
-    if(row.type==='say')return /(?:我|本宫|奴婢|奴才|老奴|臣妾|朕|在下|臣).{0,18}(?:已.{0,8}(?:收|接|领)|(?:收下|接过|领受|收妥|收好|领下|收)[了啦])/.test(line);
+    if(row.type==='say')return /(?:我|本宫|奴婢|奴才|老奴|卑职|下官|臣妾|朕|在下|臣).{0,18}(?:已.{0,8}(?:收|接|领)|(?:收下|接过|领受|收妥|收好|领下|收)[了啦])/.test(line);
     return held||GIFT_TAKE.test(action)||DIALOGUE_CUSTODY.test(action)&&SILVER_OBJECT.test(line)||
       /接住|接到手|捧过|拿过/.test(action);
   });
@@ -9705,7 +9661,7 @@ function linkedSilverReturn(s,entry,rows,i,npc,fact){
   return settleSilverReport(s,entry,q,'returned');
 }
 function settleSilverRows(s,ctx,rows,facts){
-  const notes=[],turn=s.turn||0;
+  const notes=settleModelSilver(s,ctx,rows,facts),turn=s.turn||0;
   if(!rows.some(r=>SILVER_UNIT.test(r.text))&&!s.pending?.some(x=>x.proxyGift?.amount))return notes;
   for(const [i,r] of rows.entries()){
     if(!['say','act'].includes(r.type))continue;
@@ -9713,10 +9669,8 @@ function settleSilverRows(s,ctx,rows,facts){
     if(!dialogueActorAvailable(s,npc))continue;
     let fact=facts.find(f=>f?.kind==='silver'&&(!f.line||f.line==='L'+(i+1))&&canonicalSceneWho(f.npc)===npc&&
       dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
-    let g=dialogueSilverInstruction(s,rows,i,npc,null);
-    if(g&&fact&&(fact.payer&&fact.payer!=='player'||fact.amount!=null&&fact.amount!==g.amount||
-      fact.target&&canonicalSceneWho(fact.target)!==g.target||
-      fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))continue;
+    let g=null;
+    if(fact?.payer==='player'&&['done','working'].includes(fact.stage)&&(fact.basisQuote||fact.basis))continue;
     const original=dialogueSilverReportRow(s,ctx,npc,q,i);
     const report=settleSpokenSilverReport(s,original,npc,q,fact)||linkedSilverReturn(s,original,rows,i,npc,fact);
     if(report){
@@ -9974,7 +9928,7 @@ function bindDialogueEvidence(p,rows){
       }
       out.source=r.type;
       if(!v.quote)out.quote=r.text;
-      else if(!dialogueTaskProof(out,[r],2))return null;
+      else if(v.kind==='silver'?!silverFactQuote(r,v.quote):!dialogueTaskProof(out,[r],2))return null;
       if(v.basis!=null){
         const j=index(v.basis),b=rows[j];
         if(j>=i||b?.type!=='player'||who&&b.listener&&canonicalSceneWho(b.listener)!==who)return null;
@@ -18591,7 +18545,7 @@ function sceneServantSelf(who){
   if(!id||id===state?.protagonist?.name)return '';
   const npc=state?.npcs?.[id];
   const role=npc?.servant?.role||avatarClassOf(npc?.realName||npc?.name||id,npc?.rank||'');
-  return {maid:'奴婢',eunuch:'奴才',matron:'老奴'}[role]||'';
+  return {maid:'奴婢',eunuch:'奴才',matron:'老奴',guard:'卑职',physician:'臣'}[role]||'';
 }
 function sceneServantSpeech(who,text){
   if(!text.includes('本宫'))return text;
@@ -18617,12 +18571,12 @@ function sceneNpcSelfSpeech(who,text){
   const bareRank=titles.length?new RegExp('(^|[，,、：:\\s……—])('+titles.map(title=>title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?=[这那不没未已自要会能愿也却只今明便就可应须还替来去送拿取带转递办回知晓听记领在先受有无怕想肯敢求谢请照看等见说问给读写留答感认信让恕许得]|$)','gu'):null;
   const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
   return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/[^。！？；;\n]+/gu,clause=>{
-    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause)&&
-      !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause))return clause;
+    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下|我)/u.test(clause)&&
+      !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下|我)/u.test(clause))return clause;
     if(bareRank&&['臣妾','嫔妾'].includes(proper))clause=clause.replace(bareRank,(_,lead)=>lead+proper);
     // 自称由当前说话人决定；引话、动作、宫室及复数人称保留原义。
-    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴/.test(words)?before+proper:all);
-    return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴[婢才妾嫔]|老奴|我/gu,(self,offset,source)=>{
+    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下/.test(words)?before+proper:all);
+    return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴[婢才妾嫔]|老奴|卑职|下官|在下|我/gu,(self,offset,source)=>{
       const before=source.slice(0,offset),after=source.slice(offset+self.length);
       // 普通代词只在独立起句处判断；正式自称也可作宾语。宫室所指、复数与固定称谓保留。
       if(self==='我'&&(before&&!/[，,、：:\s……—]$/u.test(before)||/^(?:们|俩|等[人辈]|辈|方|国|军|朝|家人|家|族)/u.test(after)))return self;

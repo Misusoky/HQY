@@ -26,6 +26,7 @@ function fixture(){
     const act=(text,name)=>say('（'+text+'）',name);
     const player=text=>sceneCtx.lines.push({who:'me',text});
     const receive=(quote,amount=3,npc='方嫔')=>({npc,kind:'silver',direction:'receive',amount,stage:'done',source:'act',target:'player',quote});
+    const pay=(npc,amount,basisQuote,quote,target=npc,carrier='',gift=true,source='act')=>({kind:'silver',npc,payer:'player',target,carrier,amount,gift,stage:carrier?'working':'done',source,quote,basisQuote});
     const gift=(quote,item='桂花糕',npc='方嫔')=>({npc,item,kind:'gift',stage:'done',source:'act',target:'player',quote});
     const audit=(dialogueFacts=[],patch={},taskUpdates=[])=>{
       const p={dialogueFacts,statePatch:patch,taskUpdates,changes:[]};
@@ -106,7 +107,7 @@ test('主控付款必须由本人明确付出且收款人接手，余额不足�
   const run=fixture();
   run(`const q='接过你给的三两银子。',f={...receive(q),payer:'player',target:'方嫔',direction:'pay'};act(q);audit([f]);`);
   assert.equal(run('money()'),'[20,9]');
-  run("player('（付给方嫔三两银）');act(q);audit([f]);audit([f])");
+  run("player('（付给方嫔三两银）');act(q);audit([pay('方嫔',3,'（付给方嫔三两银）',q,'方嫔','',false)]);audit([f])");
   assert.equal(run('money()'),'[17,12]');
 });
 test('银两承诺沿同一待办，到期重核，失败不扣；已撤回不能被旧证词重新排期',()=>{
@@ -142,7 +143,7 @@ function silverFixture(){
   const run=fixture();
   run(`state.npcs.晚晴={name:'晚晴',rank:'宫女',servant:{role:'maid',job:'贴身'}};
     state.servantIds=['晚晴'];state.relationships.晚晴={type:'好感',value:20};sceneCtx.who='晚晴';
-    const q='双手接过三两银子。',offer={npc:'晚晴',payer:'player',carrier:'晚晴',target:'方嫔',amount:3,stage:'working',kind:'silver',source:'act',quote:q};
+    const q='双手接过三两银子。',offer={npc:'晚晴',payer:'player',carrier:'晚晴',target:'方嫔',amount:3,stage:'working',kind:'silver',source:'act',quote:q,gift:true,basisQuote:'（将三两银子递给晚晴）替我送给方嫔。'};
     const hand=()=>{player('（将三两银子递给晚晴）替我送给方嫔。');act(q,'晚晴');audit([offer])};
     const report=(status,narrative)=>Game.finishProxyGift(state.pending[0],{status,narrative},{quiet:true});`);
   return run;
@@ -182,7 +183,7 @@ test('收场和当面复命不会重扣或重复返还，不给退回的礼加�
 test('本人交银且受礼人收下才加好感，补丁的好感、银两、旧式道具不能重写本次交付',()=>{
   const run=fixture();
   run(`const patch={relationships:{方嫔:{value:90}},'relationships.方嫔.value':88,protagonist:{silver:0},'items.others':['桂花糕']};
-    player('（递给方嫔三两银子）赏你了。');act('收下三两银子。');audit([],patch);applyPatch(patch,new Set(['方嫔']));audit();`);
+    player('（递给方嫔三两银子）赏你了。');act('收下三两银子。');audit([pay('方嫔',3,'（递给方嫔三两银子）赏你了。','收下三两银子。')],patch);applyPatch(patch,new Set(['方嫔']));audit();`);
   assert.equal(run('money()'),'[17,12]');
   assert.equal(run("relNumOf('方嫔')"),51);
   assert.equal(run("state.inventory.length"),0);
@@ -234,7 +235,7 @@ test('第三人亲自出银，只有当场确证交接才从她账上扣，退�
 });
 test('经手人省略数额，交接双方与原话相符才扣。收礼人本人回话可核销',()=>{
   const run=silverFixture();
-  run(`player('请将这三两银子转交给方嫔。');act('接过银袋。','晚晴');audit([{...offer,quote:'接过银袋。'}]);
+  run(`player('请将这三两银子转交给方嫔。');act('接过银袋。','晚晴');audit([{...offer,quote:'接过银袋。',basisQuote:'请将这三两银子转交给方嫔。'}]);
     reload();advance();say('我已收下晚晴送来的三两银子。');audit();audit();`);
   assert.equal(run('state.pending.length'),0);
   assert.equal(run("money()"),'[17,12]');
@@ -283,7 +284,7 @@ test('当面付款退还按原路返账，没有付款凭证不能退款；看�
   run(`act('退还给你三两银。');audit();reset();player('（给你三两银子）');act('接过三两银子看看。');audit()`);
   assert.equal(run('money()'),'[20,9]');
   assert.equal(run("relNumOf('方嫔')"),50);
-  run(`reset();player('（付给方嫔三两银）');act('收下三两银子。');audit();`);
+  run(`reset();player('（付给方嫔三两银）');act('收下三两银子。');audit([pay('方嫔',3,'（付给方嫔三两银）','收下三两银子。','方嫔','',false)]);`);
   assert.equal(run('money()'),'[17,12]');
   run("act('把三两银子退给你。');audit();audit();reload();act('把三两银子退给你。');audit()");
   assert.equal(run('money()'),'[20,9]');
@@ -324,7 +325,7 @@ function household(){
 test('宫务中未入人物谱的在册宫人收赏，实际动作不必重复玩家已交代的金额',()=>{
   const run=household();
   run(`turnTalk('这五两银子赏你了，收着吧。',[part('act','双手接过赏银，放进自己的荷包。'),part('say','奴婢谢赏。')]);
-    closeTalk({statePatch:{'protagonist.silver':20,'relationships.晚晴.value':20}});`);
+    closeTalk({dialogueFacts:[pay('晚晴',5,'这五两银子赏你了，收着吧。','双手接过赏银，放进自己的荷包。')],statePatch:{'protagonist.silver':20,'relationships.晚晴.value':20}});`);
   assert.equal(run('state.protagonist.silver'),15);
   assert.equal(run('state.npcs.晚晴.silver'),5);
   assert.equal(run('servantAffinity("晚晴")'),22);
@@ -338,7 +339,7 @@ test('在册宫人经手，完整金额分散在前文与动作，出资及收�
   const run=household();
   run(`turnTalk('这里有七两银子，请替我转交给霁月。',[part('say','是全交给她么？')]);
     turnTalk('全数给她。（递过去）',[part('act','接过银袋，逐一清点齐全，系紧袋口。'),part('say','奴婢这便送去。')]);
-    closeTalk();closeTalk();`);
+    closeTalk({dialogueFacts:[pay('晚晴',7,'这里有七两银子，请替我转交给霁月。','接过银袋，逐一清点齐全，系紧袋口。','霁月','晚晴')]});closeTalk();`);
   assert.equal(run('state.protagonist.silver'),13);
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('stored().pending[0].proxyGift.target'),'霁月');
@@ -412,7 +413,7 @@ test('行号指向在场本人，嵌套事实、署名旁白和玩家括号动�
   const run=household();
   run(`Game.recordLine('me','（把六两银子交给她）这份是给你的。');
     Game.sayParts(Game.sceneParts({parts:[part('narr','晚晴双手收下银钱，屈膝行礼。')]}));
-    const f={kind:'silver',npc:'晚晴',payer:'player',target:'晚晴',amount:'六两',stage:'done',basis:'L1',line:'L2'};
+    const f={kind:'silver',npc:'晚晴',payer:'player',target:'晚晴',amount:'六两',gift:true,stage:'done',basis:'L1',line:'L2'};
     closeTalk({scene:{state:'resolve',dialogueFacts:f}});closeTalk({statePatch:{dialogueFacts:[f]}})`);
   assert.equal(run('state.protagonist.silver'),14);
   assert.equal(run('state.npcs.晚晴.silver'),6);
@@ -538,7 +539,7 @@ test('按在途银两真实去向结算，不能把同一笔代理任务再拆�
   const run=household();
   run(`const q2='恭敬地接过银袋。';
     const t={actor:'npc',op:'add',npc:'晚晴',source:'act',speaker:'晚晴',quote:q2,topic:'转交银子',next:'等回话'};
-    turnTalk('请把这三两银子转交给方嫔。',[part('act',q2)],{taskUpdates:[t]});
+    turnTalk('请把这三两银子转交给方嫔。',[part('act',q2)],{taskUpdates:[t],dialogueFacts:[pay('晚晴',3,'请把这三两银子转交给方嫔。',q2,'方嫔','晚晴')]});
     closeTalk({taskUpdates:[t],statePatch:{pending:{add:[{title:'代递银钱',next:'等经手人复命'}]}}});`);
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.pending[0].proxyGift.amount'),3);
@@ -558,7 +559,7 @@ test('收场重放不复活当面撤回的原差事，也不影响其他承办�
 test('同一经手人手中多笔款项按真实去向核销，不能模糊退回或重复扣款',()=>{
   const run=household();
   run(`hand();
-    turnTalk('另把四两赏银转给霁月。',[part('act','接过银子，谨慎收好。')]);closeTalk();`);
+    turnTalk('另把四两赏银转给霁月。',[part('act','接过银子，谨慎收好。')],{dialogueFacts:[pay('晚晴',4,'另把四两赏银转给霁月。','接过银子，谨慎收好。','霁月','晚晴')]});closeTalk();`);
   assert.equal(run('state.pending.length'),2);
   assert.equal(run('state.protagonist.silver'),13);
   run(`reload();advance();ask();turnTalk('回话吧。',[part('act','将原银退还给你。')]);`);
@@ -601,16 +602,16 @@ test('模型可从分散的交接凭据核实持有，单有行号、错误金�
   ]){
     const run=household();
     run(`Game.recordLine('me','这四两银子赏你。');act(${JSON.stringify(text)},'晚晴');
-      const proof={kind:'silver',npc:'晚晴',line:'L2',basis:'L1',payer:'player',target:'晚晴',amount:4,stage:'done',
+      const proof={kind:'silver',npc:'晚晴',line:'L2',basis:'L1',payer:'player',target:'晚晴',amount:4,gift:true,stage:'done',
         ...${JSON.stringify(change)}};
-      closeTalk({dialogueFacts:[proof]});closeTalk({dialogueFacts:[proof]});`);
+      closeTalk({dialogueFacts:${balance===16?'[proof]':text.includes('系在')?'[proof]':'[]'}});closeTalk();`);
     assert.equal(run('state.protagonist.silver'),balance,text);
   }
 });
 
 test('口头赏银与同轮实际递银重复数额只结算一笔，明确追加或不同数额须分开',()=>{
   const run=household();
-  run(`turnTalk('晚晴，你这几日办事得力，赏你五两银子。（亲手取出五两银子递给晚晴）收下吧。',[part('act','晚晴先是一怔，双手接过银子，指尖在银边停了停'),part('say','娘娘抬举奴婢，不打紧的差事，倒叫娘娘破费了。'),part('act','她把银子收进袖里，抬眼道'),part('say','娘娘这几日夜里睡得可好？奴婢瞧灯油添得勤。')]);closeTalk();closeTalk();`);
+  run(`turnTalk('晚晴，你这几日办事得力，赏你五两银子。（亲手取出五两银子递给晚晴）收下吧。',[part('act','晚晴先是一怔，双手接过银子，指尖在银边停了停'),part('say','娘娘抬举奴婢，不打紧的差事，倒叫娘娘破费了。'),part('act','她把银子收进袖里，抬眼道'),part('say','娘娘这几日夜里睡得可好？奴婢瞧灯油添得勤。')],{dialogueFacts:[pay('晚晴',5,'晚晴，你这几日办事得力，赏你五两银子。（亲手取出五两银子递给晚晴）收下吧。','她把银子收进袖里，抬眼道')]});closeTalk();closeTalk();`);
   assert.equal(run('state.protagonist.silver'),15);
   assert.equal(run('servantAffinity("晚晴")'),22);
   assert.equal(run('state.dialogueReceipts.length'),1);
@@ -622,7 +623,7 @@ test('口头赏银与同轮实际递银重复数额只结算一笔，明确追�
 });
 test('代交前已实际接手，附带未来拒收退回条件并不取消当次交付；当面退还分散在动作与答话也要核销原单',()=>{
   const run=household();
-  run(`turnTalk('晚晴，这里有三两银子，烦你代我送给方嫔。（亲手将三两银子交给晚晴）她若不收，就原数带回来。',[part('act','双手接过银锭，拢入袖中。'),part('say','娘娘放心，奴婢这就去。方嫔那里若推辞，奴婢原数捧回来便是。')]);`);
+  run(`turnTalk('晚晴，这里有三两银子，烦你代我送给方嫔。（亲手将三两银子交给晚晴）她若不收，就原数带回来。',[part('act','双手接过银锭，拢入袖中。'),part('say','娘娘放心，奴婢这就去。方嫔那里若推辞，奴婢原数捧回来便是。')],{dialogueFacts:[pay('晚晴',3,'晚晴，这里有三两银子，烦你代我送给方嫔。（亲手将三两银子交给晚晴）她若不收，就原数带回来。','双手接过银锭，拢入袖中。','方嫔','晚晴')]});`);
   assert.equal(run('state.protagonist.silver'),17);
   assert.equal(run('state.pending.length'),1);
   run(`turnTalk('（唤她折回来）且慢，今天先不送了。把你刚才收下的三两银子原数退还给我吧。',[part('act','回身掀帘，将三枚银锭原样捧出，托在掌心，垂首递到你面前'),part('say','娘娘既改了主意，奴婢原样奉还，一枚也没少。')]);closeTalk();closeTalk();`);
@@ -643,7 +644,7 @@ test('代递原单的当面返还按归还语义结算，拒绝归还、计划�
     ['将三两银子交还方嫔',17],
   ]){
     const run=household();
-    run(`turnTalk('请将这三两银子转交给方嫔。',[part('act','双手接过银子。')]);`);
+    run(`turnTalk('请将这三两银子转交给方嫔。',[part('act','双手接过银子。')],{dialogueFacts:[pay('晚晴',3,'请将这三两银子转交给方嫔。','双手接过银子。','方嫔','晚晴')]});`);
     assert.equal(run('state.protagonist.silver'),17);
     run(`turnTalk('先不送了，把原来的三两银子还给我。',[part('act',${JSON.stringify(reply)})]);closeTalk();closeTalk();`);
     assert.equal(run('state.protagonist.silver'),expected,reply);
@@ -685,7 +686,7 @@ test('外宫宫人收下赏银，金额分档增加好感，收场不重扣，�
   for(const [amount,gain] of [[1,1],[5,2],[20,5],[50,8]]){
     const run=fixture();
     run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};
-      sceneCtx.who='刘公公';player('（递给刘公公${amount}两银子）公公辛苦，收着。');act('双手接过银子，收进袖中。','刘公公');say('奴才谢娘娘赏赐。','刘公公');audit();audit()`);
+      sceneCtx.who='刘公公';player('（递给刘公公${amount}两银子）公公辛苦，收着。');act('双手接过银子，收进袖中。','刘公公');say('奴才谢娘娘赏赐。','刘公公');audit([pay('刘公公',${amount},'（递给刘公公${amount}两银子）公公辛苦，收着。','双手接过银子，收进袖中。')]);audit()`);
     assert.equal(run('state.protagonist.silver'),100-amount);
     assert.equal(run('relNumOf("刘公公")'),gain);
     assert.equal(run('state.dialogueReceipts.length'),1);
@@ -711,35 +712,31 @@ test('拜访宫人闲谈至少增好感一次，已增不叠加，离开无对�
   run('state.turn++;const c=statSnapshot();relSetNum("刘公公",2)');
   assert.equal(run('settleStaffRapport(close,sceneCtx,c)'),0);
 });
-test('普通赏银事前判定，模型未收时由真实收受动作承接并统一结算',()=>{
+test('赏银按模型给出的完成事实落账，未确认及错误受礼人不改变数值',()=>{
   const run=fixture();
-  run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who='刘公公';
-    const choice='（递给刘公公二十两银子）赏你吃茶。';player(choice);
-    const offer=staffRewardOffer(state,sceneCtx,choice);
-    const p=staffRewardResponse({scene:{state:'ongoing',who:'刘公公',parts:[{type:'say',who:'刘公公',text:'奴才实在消受不起。'}]}},offer,state);
-    for(const r of p.scene.parts){if(r.type==='act')act(r.text,r.who);else say(r.text,r.who)}
-    audit();audit()`);
-  assert.equal(run('offer.amount'),20);
-  assert.equal(run('state.protagonist.silver'),80);
-  assert.equal(run('relNumOf("刘公公")'),5);
-  assert.match(run('p.scene.parts[1].text'),/奴才多谢娘娘赏赐/);
-  assert.equal(run('staffRewardOffer(state,sceneCtx,choice)'),null);
-  assert.equal(run('staffRewardOffer(state,sceneCtx,"我赏你一百两银子。")'),null);
-  assert.equal(run('staffRewardOffer(state,sceneCtx,"（递给刘公公五两银子）请替我去查案。")'),null);
+  run(`state.protagonist.silver=278;state.npcs.沈拓={name:'沈拓',rank:'侍卫总领',known:true};sceneCtx.who='沈拓';
+    const words='你们值守辛苦了。（递给他十两银子）拿去请兄弟们吃酒吧。';Game.recordLine('me',words);
+    act('沈拓双手接过银锭，掂了掂，眉头几不可察地动了一下','沈拓');say('银子卑职收下，改日会按例记档。','沈拓');
+    const f=pay('沈拓',10,words,'银子卑职收下，改日会按例记档。','沈拓','',true,'say');audit();`);
+  assert.equal(run('state.protagonist.silver'),278);
+  run("audit([{...f,target:'兄弟们'}]);audit([{...f,stage:'refused'}]);audit([{...f,amount:100}]);");
+  assert.equal(run('state.protagonist.silver'),278);
+  run('audit([f]);audit([f])');
+  assert.equal(run('state.protagonist.silver'),268);
+  assert.equal(run('state.npcs.沈拓.silver'),10);
+  assert.equal(run('relNumOf("沈拓")'),2);
 });
-test('非整数赏银按分记账，支持小数与半两；拒绝超精度，读档代递不丢零头',()=>{
+test('模型对半两、小数与间接表达的确认进入同一账务机制',()=>{
   for(const [text,amount,gain] of [['半两',.5,1],['3.75两',3.75,1],['三点五两',3.5,1],['七两半',7.5,2],['23.5两',23.5,5]]){
     const run=fixture();
     run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who='刘公公';
-      const choice='（递给刘公公${text}银子）赏你吃茶。';player(choice);const offer=staffRewardOffer(state,sceneCtx,choice);
-      const p=staffRewardResponse({scene:{state:'ongoing',who:'刘公公',parts:[{type:'say',who:'刘公公',text:'奴才不敢。'}]}},offer,state);
-      for(const r of p.scene.parts){if(r.type==='act')act(r.text,r.who);else say(r.text,r.who)}audit();audit();`);
-    assert.equal(run('offer.amount'),amount,text);
+      const choice='（递给刘公公${text}银子）赏你吃茶。';player(choice);say('娘娘盛情，奴才却之不恭。','刘公公');
+      const f=pay('刘公公',${amount},choice,'娘娘盛情，奴才却之不恭。','刘公公','',true,'say');audit([f]);audit([f]);`);
     assert.equal(run('state.protagonist.silver'),100-amount,text);
     assert.equal(run('relNumOf("刘公公")'),gain,text);
   }
   const run=silverFixture();
-  run(`state.protagonist.silver=20;player('（将三点五两银子递给晚晴）替我转交给方嫔。');act('双手接过银子。','晚晴');audit();reload();advance()`);
+  run(`player('（将三点五两银子递给晚晴）替我转交给方嫔。');act('双手接过银子。','晚晴');audit([pay('晚晴',3.5,'（将三点五两银子递给晚晴）替我转交给方嫔。','双手接过银子。','方嫔','晚晴')]);reload();advance()`);
   assert.equal(run('state.protagonist.silver'),16.5);
   assert.equal(run('state.pending[0].proxyGift.amount'),3.5);
   assert.equal(run("report('returned','方嫔未收下，三点五两银子原数退回。')"),true);
