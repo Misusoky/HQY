@@ -23,7 +23,7 @@ const FitSeams=(()=>{
   };
   // 自带颈部的衣片只接合皮肤，不重画交领。中线按颈根取，不能按画布中点取。
   const napes={
-    '001':[514,284], '003':[514,300], '033':[513,288], '034':[512,290],
+    '001':[514,300], '003':[514,300], '033':[513,288], '034':[512,290],
     '042':[512,289], '043':[514,284], '045':[514,284], '046':[513,282],
     '047':[514,285], xingxue:[516,284], daishu:[516,288], yutang:[516,284],
     chunjian:[518,290], feideng:[518,290], wuting:[518,290]
@@ -258,7 +258,7 @@ const FitSeams=(()=>{
   // 原稿对中后首行连续皮肤的左、右边界和行号。宽领的绲边在皮肤外，
   // 例如 046 的白缘从 x=484 起，不能把它当作颈宽或裁掉。
   const roots={
-    '001':[482,554,281], '003':[485,551,281], '045':[482,554,281],
+    '001':[485,551,281], '003':[485,551,281], '045':[482,554,281],
     '033':[486,551,281], '034':[486,551,282], '042':[484,552,282],
     '043':[484,552,282], '046':[486,551,281], '047':[484,552,282],
     chunjian:[484,552,281], feideng:[484,552,281], wuting:[484,552,281],
@@ -287,10 +287,7 @@ const FitSeams=(()=>{
   // 每个控制点为原画的行、左右外轮廓、两侧向内的位移。
   // 领角和肩线分开校准，只在接缝局部取样，前襟和下颌保持原位。
   const contours={
-    '001':[
-      [277,485,551,0,0],[281,484.9,551.1,1.5,1.5],[284,484,552,2.1,2.1],
-      [286,482,554,2,2],[288,477,559,0,0]
-    ],
+    '001':[[277,485,551,0,0],[283,485,551,0,0],[288,485,551,0,0]],
     '045':[
       [277,485,551,0,0],[281,484.9,551.1,1.5,1.5],[284,484.2,551.8,2.3,2.3],
       [288,482,554,3.2,3.2],[293,478.4,557.6,1.6,1.6],[299,470,566,0,0]
@@ -402,10 +399,54 @@ const FitSeams=(()=>{
   }
   function dress(ctx,img,key){
     const p=collars[key],center=napes[key]?.[0]??517;
+    if(p && p[1]>35){
+      const layer=document.createElement('canvas');layer.width=W;layer.height=H;
+      const g=layer.getContext('2d');
+      g.save();clipCollar(g,p);garment(g,img,key,518-p[0]);g.restore();
+      const factor=35/p[1];
+      for(let y=270;y<321;y++){
+        const q=factor+(1-factor)*smooth((y-281)/40);
+        const width=W*q;const left=518-518*q;
+        ctx.drawImage(layer,0,y,W,1,left,y,width,1);
+      }
+      ctx.drawImage(layer,0,321,W,H-321,0,321,W,H-321);
+      return;
+    }
     ctx.save();
     if(p)clipCollar(ctx,p);
     garment(ctx,img,key,518-(p?p[0]:center));
     ctx.restore();
+  }
+  // 衣片自带的露肤仅调和从颈根连续相接的皮肤区域，领缘及织物保留原像素。
+  const naturalSkin=new Set(['yuelan','yanshui','xuezhu','xingxue','daishu','qiushui','shuangting','guiyue','chunjian','feideng','wuting','yutang','haitang','zhideng','jiangxue','fuqu','jiangxiu','043','033','046']);
+  let skinGuide=null;
+  function blendSkin(ctx,key){
+    if(!naturalSkin.has(key)||!ctx.getImageData)return;
+    if(!skinGuide){
+      const c=document.createElement('canvas');c.width=W;c.height=340;
+      const g=c.getContext('2d');FitPortraits.drawNeck(g);
+      skinGuide=g.getImageData(470,277,96,63).data;
+    }
+    const data=ctx.getImageData(470,277,96,63),pix=data.data;
+    const isSkin=i=>pix[i+3]>160&&pix[i]>160&&pix[i+1]>110&&pix[i+2]>85&&pix[i]-pix[i+1]>=26&&pix[i]-pix[i+1]<=58&&pix[i+1]-pix[i+2]>=8&&pix[i+1]-pix[i+2]<=32;
+    let lastLeft=14,lastRight=82,miss=0;
+    for(let y=4;y<63;y++){
+      const at=x=>4*(y*96+x);
+      let center=-1;
+      for(let d=0;d<7&&center<0;d++)for(const x of [48-d,48+d])if(isSkin(at(x))){center=x;break;}
+      if(center<0){if(++miss>=2)break;continue;}
+      miss=0;let l=center,r=center;
+      while(l>Math.max(7,lastLeft-2)&&isSkin(at(l-1)))l--;
+      while(r<Math.min(89,lastRight+2)&&isSkin(at(r+1)))r++;
+      lastLeft=l;lastRight=r;
+      if(r-l<2)continue;
+      for(let x=l;x<=r;x++){
+        const i=at(x);
+        const f=.92*smooth((x-l+1)/3)*smooth((r-x+1)/3)*smooth((y-4)/5);
+        for(let c=0;c<3;c++)pix[i+c]=Math.round(pix[i+c]*(1-f)+skinGuide[i+c]*f);
+      }
+    }
+    ctx.putImageData(data,470,277);
   }
   // head 为 null 时只保留衣片，试衣窗口另按屏幕分辨率画头部。
   function paint(canvas,{portrait,head,top=null,skirt=null,full=null,hands=null,id,skirtId='',collarOnly=false}){
@@ -420,7 +461,7 @@ const FitSeams=(()=>{
       const start=610;
       ctx.drawImage(layer,0,start,W,H-start,0,start,W,H-start);
     }
-    if(p)neck(ctx,p[1]);
+    if(p)neck(ctx,Math.min(35,p[1]));
     else bridge(ctx,key);
     if(collarOnly){
       // 与 FitPose 同样先在透明衣片上裁领，再叠在颈部上，保留领边半透明像素的取整次序。
@@ -438,6 +479,7 @@ const FitSeams=(()=>{
       ctx.restore();
     }
     fitEdge(ctx,key);
+    blendSkin(ctx,key);
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
     // 仅在头像覆盖的颈内让衣片渐入，避开两侧领缘。
     if(head!==undefined){
@@ -459,3 +501,4 @@ const FitSeams=(()=>{
   }
   return {paint,headLayer};
 })();
+
