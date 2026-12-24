@@ -2187,6 +2187,18 @@ const UI={
       $('#questModal').classList.add('on');
       return;
     }
+    if(scrollNoticeStage(q)&&destinyChapterMode(state)){
+      const info=DestinyScenes.chapterNotice(state);
+      if(info){
+        Game._questNotice={...q,title:MAIN_LINES[state.mainLine.id].name+' · '+info.title,goal:info.goal,note:info.tip};
+        $('#questTitle').textContent=q.id==='p-destiny-switch'?'绘卷 · 改道':'绘卷 · '+MAIN_LINES[state.mainLine.id].name;
+        $('#questBody').innerHTML=this.markHtml('<div class="sec"><div class="nd-nm">'+esc(info.title)+'</div><p>'+esc(info.goal)+'</p>'+
+          (info.need?'<p>还需　'+esc(info.need)+'</p>':'')+'<div class="sheet-note">'+esc(info.tip)+'</div></div>');
+        $('#questBtn').textContent='记下了';
+        $('#questModal').classList.add('on');
+        return;
+      }
+    }
     const isNew=q.kind==='new',main=q.line==='主线';
     $('#questTitle').textContent=isNew?'宫斗系统 · 要紧事':'宫斗系统 · 要紧事了结';
     const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;

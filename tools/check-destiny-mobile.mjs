@@ -40,6 +40,8 @@ async function routeRequest(route){
     const content=route.request().postDataJSON().messages.at(-1).content;
     const data=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]);
     const cast=data.分工||{},decision=data.已定行动;
+    if(!body.messages.some(m=>m.role==='system'&&m.content.includes('"现称"')))errors.push('缺主控现称');
+    if(data.可出场.some(x=>!x.当面称主控||!x.宫中身份||!x.位份||!x.交情))errors.push('缺人物礼数 '+data.章);
     const item=decision?{role:'narr',line:'案前静了片刻，纸角微微卷起。'}:replies.shift();
     const reply=item&&scene(cast[item.role],item.line);
     if(item?.role==='narr')reply.scene.parts=[{type:'narr',text:item.line}];
@@ -79,6 +81,11 @@ async function run(id,alt){
     for(let i=0;i<5;i++){
       const button=$('#palaceNewsModal.on #palaceNewsClose,#questModal.on button,#promoteModal.on .rm-ops button');
       if(!await button.isVisible())break;
+      if(await $('#questModal.on').count()&&await page.evaluate(()=>scrollNoticeStage(Game._questNotice))){
+        const label=await $('#questTitle').innerText(),tip=await $('#questBody').innerText();
+        assert.match(label,/绘卷/);assert.match(tip,/绘卷/);assert.doesNotMatch(tip,/宫务 · 行事/);
+        console.log('章节提醒',tip.split('\n')[0]);
+      }
       await button.tap();await page.waitForTimeout(420);
     }
   }

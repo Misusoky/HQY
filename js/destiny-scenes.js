@@ -274,8 +274,8 @@ const DestinyScenes=(()=>{
   ];
   function guide(s,ctx,lines=ctx.c.lines){
     if(ctx.cloud){
-      const {cue,options}=cloudView(s,ctx);
-      return {cue,options,ready:false};
+      const {cue,options,path}=cloudView(s,ctx);
+      return {cue,options,direction:path?.direction,ready:false};
     }
     const n=review(s,ctx,lines).length;
     const table=card(s,ctx.k)===legacyTong[ctx.k-1]?legacyCues:cues[ctx.route];
@@ -298,7 +298,7 @@ const DestinyScenes=(()=>{
     ['空席','中宫','替被撤席的人争取座次，或另作安顿。','帘子才掀起一角便又落下。她已簪好满头珠翠，席签却压在托盘底下。再往前一步，就是能向御前递话的头一排。'],
     ['风从何处来','值房','查明改差的来由，或另保一条递话的路。','一纸改差单送到。昨夜还能代领物件、递话入内的人，今日已不在班上。'],
     ['同舟','中宫','定下谁出面保人，谁为轮值具结。','两份保结并排摊开。一份保住递话的人，一份要你替另一班当值的人担下错漏。'],
-    ['翻案','值房','核对指控。正式发难在宫务办理，结案后回来。','值房追问，先前过问人手，是循例陈情，还是挟私干预宫务？'],
+    ['翻案','值房','核对指控，交代保结的来由。','值房追问，先前过问人手，是循例陈情，还是挟私干预宫务？'],
     ['朱印','养心殿','定下份例核查由谁经手。','御案边摆着两匣朱砂。管事把交割单折起一角，露出尚未填名的核查一栏。'],
     ['最亲近的那个人','内务府','查找失踪的份例，决定谁来担责。','领讫的押记齐全，库门里却还压着一包无人来取的冬衣。'],
     ['旧敌递刀','内务府','辨明存根能证明什么，再谈交换。','封包上只剩半截纸角。要对清去处，还得核过另一半存根。'],
@@ -313,25 +313,62 @@ const DestinyScenes=(()=>{
     if(!x)return null;
     const r=x.receipt;
     return {id:x.id,title:x.response?RESPONSE_CASES[x.response.kind].title:'份例旧案',level:x.severity,
-      turn:x.firedTurn,done:!!x.done,result:x.result,verdict:r?.summary|| (x.done?schemeOutcomeText(x.result):'待办'),
+      turn:x.firedTurn,done:!!(x.done||r?.summary),result:x.result,verdict:r?.summary|| (x.done?schemeOutcomeText(x.result):'待办'),
       evidence:r?.evidence||(x.response?leverageEvidenceRows(x.response).map(e=>e.title):
         ['ledger','witness','order'].flatMap((key,i)=>x.supply[key]?[['副册','证词','存根'][i]]:[])),
       aid:r?.aid||x.response?.aid?.map(a=>a.name||a.role)||[]};
   }
+  // 提醒与实际开章共用选案顺序。这里只读现卷，不触发开章、建案或延期。
+  function existingCase(s,c){
+    const rows=caseRows(s),chapters=s.mainLine?.destinyBook?.chapters||{},last=chapters[3];
+    const id=c?.caseId||c?.snapshot?.id;
+    if(id)return rows.find(x=>x.id===id);
+    return rows.find(x=>!x.done&&x.response)||rows.find(x=>!x.done)||
+      rows.findLast(x=>x.done&&(x.id===last?.facts?.caseId||x.resolvedTurn>=(chapters[1]?.beganTurn??s.turn)));
+  }
+  function caseDirection(s,x){
+    if(!x||x.done||x.receipt)return '';
+    if(x.response&&pendingResponse(s)===x){
+      if(!responseDamage(s,x))return '此案已无可追究的损失，旬末撤案后回绘卷。';
+      if(x.firedTurn!==s.turn)return '到「宫务 · 行事」查看「待应对」，待旬末裁决后回绘卷。';
+      return '本旬到「宫务 · 行事」的「待应对」查证，或拜访相识的人求助。歇下结案后回绘卷核收。';
+    }
+    if(x.supply&&courtInExile(s))return '眼下无法前往内务府，留意份例案期限，结案后回绘卷。';
+    if(x.supply&&x.clueAt<=xunSerial(s.time))return '到「内务府」查看在办份例案，核对证据与期限，结案后回绘卷。';
+    return '原卷尚待处理，待裁决后回绘卷。';
+  }
+  function appealPath(s,c,x){
+    const id=c?.caseId||c?.snapshot?.id;
+    const file=caseView(x)||(c?.snapshot?.id===id&&c?.snapshot?.done?c.snapshot:null);
+    if(file?.done)return {file,goal:'核收「'+file.title+'」原案裁决，不再另判。'};
+    if(file)return {file,goal:'「'+file.title+'」尚未结案。',direction:caseDirection(s,x)};
+    if(id)return {missing:true,goal:'原卷已不可查，核对卷号后注明缺卷。'};
+    const chapters=s.mainLine.destinyBook?.chapters||{},a=chapters[2]?.facts||{},p=chapters[3]?.facts||{};
+    const h=c?.roles?.high||p.assignment?.who;
+    const supported=h&&eligibleAllies(s).includes(h)&&['作证','递保书'].includes(p.pledge)&&!chapters[6]?.facts?.split&&!chapters[9]?.facts?.split;
+    const explain=!!(supported||a.register||a.regular||a.relay&&active(s,a.relay)&&trust(s,a.relay)>=threshold);
+    return {explain,goal:explain?'当面说明过问轮值的缘由，或撤回干预。':'眼下无人担保，可先撤回干预。'};
+  }
+  function chapterNotice(s){
+    const ml=s.mainLine,k=ml.stage,v=view(s,k);
+    if(!v||v.completed)return null;
+    const tip=v.direction||('到「住处 · 绘卷」'+(!v.available?'查看未满足的条件。':v.started?'继续本章。':'开始本章。'));
+    return {title:'第 '+k+' 章 · '+v.heading,goal:v.goal,need:v.reasons.join('、'),tip};
+  }
   function bindCase(s,c){
+    if(!c.caseId&&c.snapshot?.id)c.caseId=c.snapshot.id;
     if(c.caseId)return;
-    const rows=caseRows(s),last=book(s).chapters[3];
-    let x=rows.find(x=>!x.done&&x.response)||rows.find(x=>!x.done)||
-      rows.findLast(x=>x.done&&(x.id===last?.facts?.caseId||x.resolvedTurn>=(book(s).chapters[1]?.beganTurn??s.turn)));
+    let x=existingCase(s,c);
     // 不抢占别案，不绕过现有主事资格、保护期、冷却与案由限制。
     const meta=schemeMetaOf(),gap=LAYOUT_RULES.opening.gap,now=xunSerial(s.time);
-    if(!x&&!(s.schemes||[]).some(a=>!a.done)&&!courtCrisisActive(s)&&!guardOn('敛息佩')&&
+    if(!x&&!c.lastScene&&!c.lines?.length&&!(s.schemes||[]).some(a=>!a.done)&&!courtCrisisActive(s)&&!guardOn('敛息佩')&&
         s.turn>=(ensurePlotMeta().graceTurn||0)&&s.turn-(meta.lastResponseTurn??-99)>=gap&&now-(meta.lastSpawn??-99)>=gap){
       const host=schemeHosts(s).find(h=>h.who===c.roles.enemy&&(!h.source||h.source.kind==='duty'));
       const method=host&&chooseResponseMethod(s,{...host,source:host.source||{kind:'duty'}});
       if(method){
         x=spawnScheme(s,host.who,method);
         if(x&&openResponse(x,host)){meta.lastSpawn=now;meta.lastResponseTurn=s.turn}
+        else x=null;
       }
     }
     if(x){c.caseId=x.id;c.snapshot=caseView(x)}
@@ -355,7 +392,7 @@ const DestinyScenes=(()=>{
       c.roles.trader=active(s,enemy)&&trust(s,enemy)<0?enemy:
         prev(1)?.facts?.seat==='未入席'&&active(s,low)?low:null;
     }
-    const ctx={route:'fan',cloud:true,k,c,ruler,...d};
+    const ctx={route:'fan',cloud:true,k,c,ruler,...d,goal:goal(s,k)};
     const v=cloudView(s,ctx),brief=cloudScene(s,ctx,v,c.lines);
     v.scene=brief.title+'　'+brief.pressure;
     // 旧档未完场只补当前局势。已经显示的台词仍留在原来的人名下。
@@ -377,18 +414,19 @@ const DestinyScenes=(()=>{
     const absent=h&&!here,hostile=here&&trust(s,h)<0;
     const rankOK=mlRankNow(s)>=rankScoreOf('妃')&&!fanHostileFactions(s).length;
     const cases=caseRows(s),linked=c.caseId||past(4).caseId;
-    const file=caseView(cases.find(x=>x.id===linked))||c.snapshot||past(4).file;
+    const live=cases.find(x=>x.id===linked);
+    const path=k===4?appealPath(s,c,live):null;
+    const file=path?path.file:caseView(live)||c.snapshot||past(4).file;
     const recent=cases.filter(x=>x.id!==linked&&(!x.done||x.resolvedTurn>=(b.chapters[k-1]?.beganTurn??s.turn))).map(caseView);
     const proof=!!(file?.done&&file.evidence?.length||past(6).checked||past(7).verified);
     const judge=alive(occupyingQueen(s))?occupyingQueen(s):ruler;
     const cast={},options=[];
     const add=(id,label,result,facts={},when=true)=>{if(when)options.push({id,label,result,facts})};
     const offer=(role,id)=>{if(alive(id))cast[role]=id};
-    const prior=b.chapters[k-1],thread=prior?.memory?.pending||prior?.ending;
+    const prior=b.chapters[k-1],thread=path?path.goal:prior?.memory?.pending||prior?.ending;
     let scene=scroll[k-1].opening,pending=scroll[k]?.goal||'';
     const duty=enemyHere&&s.npcs[enemy].lifeArc?.office;
     const clerk=duty&&/当值|轮值|领物|份例|核查|发放/.test(duty)?duty:'';
-    const backedBefore=!!(past(2).relay&&active(s,past(2).relay)&&trust(s,past(2).relay)>=threshold);
     const knownLoss=past(4).lost||file?.result==='lose'||past(4).unresolved;
     const canHold=!courtInExile(s)&&!courtDetained(s)&&!officeUnderReview(s)&&
       !(s.schemes||[]).some(x=>!x.done&&x.supply?.penalty);
@@ -431,14 +469,15 @@ const DestinyScenes=(()=>{
       case 4:{
         cast.judge=judge;
         scene=name(s,judge)+'当面听取陈情。'+scene;
-        if(file&&!file.done){
-          pending=cases.find(x=>x.id===linked)?.supply?'暂离本章，去宫务核对份例案的证据与对证期限。':'暂离本章，去宫务查证、拜访求助，本旬歇下后回看裁决。';
-          if(!cases.some(x=>x.id===linked))add('lost','注明缺卷','原卷已不可查，未作定罪。',{unresolved:true});
+        if(path.missing){
+          scene='掌卷人按卷号查了两遍，收录里没有那一卷。';
+          add('lost','注明缺卷','原卷已不可查，未作定罪。',{caseId:linked,unresolved:true});
           break;
         }
+        if(file&&!file.done){pending=path.direction;break}
         if(file)add('receipt','核收原案裁决',file.verdict,{file,caseId:linked,lost:file.result==='lose'});
         else{
-          add('explain','当面交清保结','轮值照旧，御前准你列席交割。',{explained:true},loyal||backedBefore||!!past(2).regular||!!past(2).register);
+          add('explain','当面交清保结','轮值照旧，御前准你列席交割。',{explained:true},path.explain);
           add('yield','撤回干预','你退回保结，交割时须另具担保。',{lost:true});
         }
         break;
@@ -505,10 +544,10 @@ const DestinyScenes=(()=>{
       }
     }
     if(k===4&&file)scene=name(s,judge)+'面前的案上摊开的是「'+file.title+'」原卷。'+
-      (file.done?file.verdict:(cases.find(x=>x.id===linked)?.response?'本旬尚可查证或求助。':'查核仍未完结。'));
+      (file.done?file.verdict:'查核仍未完结。');
     const condition=k<4?'':absent?'旧盟友已退场':hostile?'旧盟友交恶':h&&!ally&&k>3?'旧约无人履行':loyal?'同系仍在':'';
-    const cue=[k===4&&!options.length?pending:ctx.goal,condition,k===4&&file&&file.title+'·'+file.verdict].filter(Boolean).join('　');
-    return {scene,thread,pending,options,cast,condition,file,recent,cue,authority,loyal};
+    const cue=[path?.goal||ctx.goal,path?.direction&&'暂离本章。'+path.direction,condition,path?.file?.done&&file.verdict].filter(Boolean).join('　');
+    return {scene,thread,pending,options,cast,condition,file,recent,cue,authority,loyal,path};
   }
   // 一份当前事实同时供开场、接话和收章使用。只给在场人分配台词，不把案卷的幕后人当作证人。
   function cloudScene(s,ctx,v,lines){
@@ -533,9 +572,11 @@ const DestinyScenes=(()=>{
       ()=>brief(high||'递交保结的当值人','两张保结，一张保递话人，一张担轮值错漏','具名者只能担自己的保结','尚未应允的互保不生效',
         offer?high+'要你先保另一班，才肯为递话的人出面。':'无人能照原议担保，须另议责任。',
         [offer?high+'按住保结的一角，先问若轮值有误，谁去值房答话。':'两张保结上都还缺一个名字。','经手人把两张纸分开，问保的是这一回，还是往后的轮值也算。','案前只留了一支笔。轮到出面作证时，口头的交情抵不了具名。']),
-      ()=>brief('你被问及干预宫务',file?file.title+'原卷':'先前过问人手的保结',authority+'核看，宫务照原卷办理','未明的递状者、未验过的证据不得指认',
+      ()=>v.path.missing?brief('掌卷人查不到旧卷','留存的卷号',authority+'只核对缺卷记录','案情和判词均无从核实',
+        '卷号还在，原件却不在。不能拿旁案抵数。',['值房核过卷号，原件不在。','原卷不在，不能补写证词。','掌卷人留下空栏，只等注明所缺。']):
+        brief('你被问及干预宫务',file?file.title+'原卷':'先前过问人手的保结',file?authority+'核看，照原卷办理':authority+'只听当面陈情，本场没有案卷','未明的递状者、未验过的证据不得指认',
         file?.done?'决定已经落在原卷上，今日只核收。':'过问人手与私换当值，须分开答复。',
-        [file?'值房依卷号把原卷呈上，案头并未另起一份。':'值房将先前人手的安排逐条念来，请你说明过问的缘由。',file?.evidence?.length?'经办人只念已入卷的「'+file.evidence.join('、')+'」。':'经办人将可核的记载与道听途说分开，不肯把传闻当证词。',file?.done?'掌卷人指向末页，只待核对原批。':'问话停在经手这一节，尚无人能凭一面之词定案。']),
+        [file?'值房依卷号把原卷呈上，案头并未另起一份。':'值房将先前人手的安排逐条念来，请你说明过问的缘由。',file?.evidence?.length?'经办人只念已入卷的「'+file.evidence.join('、')+'」。':'经办人将可核的记载与道听途说分开，不肯把传闻当证词。',file?.done?'掌卷人指向末页，只待核对原批。':'值房只问当日过手的名册，换班一事还须另说。']),
       ()=>brief('你与待交割的旧班','份例核查印和副册',authority+'定交割，核查不等于册封','尚未交割，不能预授职掌',
         '拿到副册，是否也能独自撤差？',['旧班捧着印匣跪下，却不肯先松手。','皇帝将副册放在印匣旁，问若查出错漏，由谁担责。','内侍把交割单展开，领册与裁断各占一栏。']),
       ()=>brief(high||'原班经手人','已押领讫却仍在库里的冬衣',v.authority?'你现掌核查，权限为'+v.authority:'值房保管正册，你只能请核','谁授意、是否故意、是否背叛均未查明',
@@ -555,7 +596,7 @@ const DestinyScenes=(()=>{
     const title=k===1&&owner?owner+'已梳妆停当，却被引座宫人拦在帘外。她本人的席签压在托盘底下，原座已撤。'+authority+'在上首听事。':v.scene;
     const present=Object.entries(cast).map(([role,id])=>({role,id,称谓:who(id),位份:id===ctx.ruler?'皇帝':s.npcs[id]?.rank,
       身份:({low:k===1?'遭撤席的本人，非替主控看签':'受调班影响者',high:({2:'可请托的熟人',3:'提出条件的同系',6:'旧约当事人',8:'在场证人'})[k],judge:'主持',ruler:'御前裁决者',other:'另一名可具结者',opponent:k===7?'持证求交易者':'坚持照旧册的掌差者'})[role],
-      职掌:s.npcs[id]?.lifeArc?.office,态度:trust(s,id)<0?'交恶':v.condition}));
+      职掌:s.npcs[id]?.lifeArc?.office,态度:trust(s,id)<0?'交恶':role==='high'?v.condition:''}));
     return {...scene,title,present,step,owner,authority,low,high,other};
   }
 
@@ -646,22 +687,41 @@ const DestinyScenes=(()=>{
     const ids=new Set(people.map(x=>x.id));
     return ids.size===1?people[0].id:null;
   }
+  // 每轮重新取现称。存档键只用于署名，章内的分工不代替人物身份。
+  function courtPlayer(s){
+    const {rank,epithet}=protagonistRankParts(s),姓名=s.protagonist.name;
+    return {姓名,身份:rankTitleOf(rank)==='皇后'?'中宫':'后宫妃嫔',位份:courtLabel(rank,'',s),现称:consortTitleOf(姓名,rank,epithet,s),宫人当面称:consortHonorific(rank)};
+  }
+  function courtSpeaker(s,id){
+    const n=s.npcs?.[id],emperor=isEmperorInSave(s,id),servant=n?.servant;
+    const a=s===state?sceneAddress(id,{currentRankOnly:true}):null;
+    const relation=layoutRelation(s,id);
+    const emperorTie=emperor&&s===state?empTier():null;
+    const self=emperor?'朕':/太后/.test(n?.rank)?'哀家':servant&&s===state?sceneServantSelf(id):a?.对方自称;
+    return {宫中身份:emperor?'皇帝':servant?'宫人':isConsortNpc(id,n)?'妃嫔':n?.rank||'在册人物',
+      位份:emperor?'皇帝':courtLabel(n?.rank,id,s)||servant?.job||'宫人',
+      当面称主控:a?.callMe,本人自称:self,主控称其:a?.iCall,主控对其自称:a?.mySelf,
+      交情:emperorTie?[emperorTie.attitude,emperorTie.stage].join('，'):s===state?relTier(relation.key).label:relation.value,
+      派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===id||f.members?.includes(id))).map(f=>[f.name,f.attitude])};
+  }
+  const courtesy='按可出场表中本人的当面称呼和自称说话，交情只影响语气。人前用现称，存档键仅供署名。';
   function cloudPrompt(s,ctx,v,b,lines,locked){
     const asked=locked?null:cloudAddress(b,lines);
+    const people=b.present.map(x=>({...x,...courtSpeaker(s,x.id)}));
     const speaker=locked?locked.回应人:asked||b.present.find(x=>x.称谓===b.subject)?.id||b.present[0]?.id;
     const req=speaker?{type:'say',who:speaker,text:'此人亲口说的一句话'}:{type:'narr',text:'眼前可见的动作'};
     if(locked){
       const shape=speaker?{who:speaker,say:'一句顾虑或追问'}:{narr:'经手动作'};
       return '【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
-        可出场:b.present.filter(x=>x.id===speaker),章:ctx.title,当事人:b.subject,物件归属:b.object,未知:b.unknown,权限:b.handler,
-        同盟:v.condition,已定行动:locked});
+        可出场:people.filter(x=>x.id===speaker),在场不发言:people.filter(x=>x.id!==speaker),章:ctx.title,当事人:b.subject,物件归属:b.object,未知:b.unknown,权限:b.handler,
+        同盟:v.condition,已知案卷:v.path?.file,已定行动:locked});
     }
     const task=
       '【交涉中】开场从切身处境提出请求。已有玩家问话时先直接回答，点名谁就由谁答。只能说自己目睹的事，未知就坦言不知。不得执行玩家提议或替任何人作决定。'+
       '只返回 JSON，结构为 '+JSON.stringify({narrative:'',scene:{state:'ongoing',parts:[req]}})+
       (speaker?'。who 照抄存档 id。只写本人台词，不用引号，不加说话人的名字。可另附同一人一段 act 动作，动作只写可见举止，不含对白或内心话。台词与动作合计不超过 80 字。':'。没有回应人，只写眼前的经手过程。');
     return task+'只写现场所见，退场者、台下人和幕后人不出场。谁的物件、谁受损、谁经手不可互换。未知处明确不知道。不得替玩家回答、添加证据或改变人事。\n'+JSON.stringify({
-      可出场:b.present,分工:v.cast,本轮问话:!locked&&lines.at(-1)?.who==="me"?lines.at(-1).text:undefined,点名:asked,章:ctx.title,眼前:b.title,当事人:b.subject,物件归属:b.object,权限:b.handler,所求:ctx.goal,利害:b.pressure,未知:b.unknown,
+      可出场:people,分工:v.cast,本轮问话:!locked&&lines.at(-1)?.who==="me"?lines.at(-1).text:undefined,点名:asked,章:ctx.title,眼前:b.title,当事人:b.subject,物件归属:b.object,权限:b.handler,所求:v.path?.goal||ctx.goal,利害:b.pressure,未知:b.unknown,
       交涉阶段:locked?undefined:(inquiry(s,ctx).cue||"等候决定"),本轮进展:locked?undefined:b.step,已定行动:locked,旧事:Object.entries(book(s).chapters).filter(([i,c])=>i<ctx.k&&c.done).map(([章,c])=>({章,决定:c.memory?.choice,结果:c.memory?.result||c.ending})),未了:v.thread,
       已知案卷:v.file,同期:v.recent,同盟:v.condition,实际核查:v.authority,可商议:locked?undefined:v.options.map(a=>a.label),
       实录:lines.slice(-10).map(({who,name,text})=>({who,name,text}))});
@@ -970,7 +1030,7 @@ const DestinyScenes=(()=>{
       ]:null,
       [['看旧班交接','旧班指给你看划去的名字：「领物有交割，替人捎的话，可没处写。」'],['问新班肯接什么','新班只肯照单领物：「私下递来的话，出了岔子算谁的？」'],['问怎样辨明轮换','值房摊开两册：「要看是不是只撤一人，得连另一班的日子一起看。」'],['问能否另留回音','经手人翻到交接簿末尾：「若肯落字，下一班就不能推说没见过。」']],
       [['问保结保谁',b.pressure],['分看两份保结',b.steps[1]],['问出错谁到场','值房答道：「保谁的班，谁就得随经手人一道来说明白。」'],['问可否只担一回','经手人点着空处：「不肯长保，就把哪一日、哪一班写明。」']],
-      [['核对卷号',b.steps[0]],['听取指控',v.scene],['问哪些能作凭据',b.steps[1]],['核对处置进度',b.steps[2]]],
+      [[v.file||v.path?.missing?'核对卷号':'核对保结',b.steps[0]],[v.path?.missing?'问原件去向':v.file?.done?'听原批':'听取指控',v.scene],['问哪些能作凭据',b.steps[1]],['核对处置进度',b.steps[2]]],
       [['问旧班为何不交印',b.steps[0]+'「交了印，旧账若有差池，还追不追我们？」'],['看交割单',b.steps[2]],['问核查的界限','内侍答道：「副册供核对，要撤谁的差，还得另呈。」'],['听御前的条件',b.steps[1]]],
       [['看库门内的实物',b.steps[0]],['核对保结',b.steps[1]],['问能否留下原物',b.steps[2]],['追问领讫时辰','掌库人摇头：「押字能认，几时出的库，还得另查。」']],
       [['看封口',b.steps[0]],['问证物能证明什么',b.steps[1]],['问能否单验','值房腾出案面：「先看断口，合得上再问来路。」'],['问是否必须做交易',b.other?'对方把存根攥紧了。只验手里的封纸，便不必先许下人情。':'无人出面议价，能核的仍只有留下的封纸。']],
@@ -1058,6 +1118,10 @@ const DestinyScenes=(()=>{
     return table[k-1]||null;
   }
   function goal(s,k){
+    if(cloud(s)&&k===4&&s.mainLine.stage===4&&!s.mainLine.finished){
+      const c=s.mainLine.destinyBook?.chapters?.[k];
+      return appealPath(s,c,existingCase(s,c)).goal;
+    }
     const d=card(s,k);
     return d?d.goal|| (d===legacyTong[k-1]?['让他记住你亲口提起的一件小事。','听他谈一件不便当众开口的私事。','对他的打算说出你的看法。','看他肯不肯为前一次决定承担代价。','由你决定还愿不愿彼此一心。'][k-1]:goals[s.mainLine.id][k-1]):'';
   }
@@ -1114,7 +1178,8 @@ const DestinyScenes=(()=>{
     const completed=ml.finished||k<ml.stage;
     const check=mlStageCheck(s,{...ml,stage:k});
     const reasons=[...(k>ml.stage&&!ml.finished?['先演完前一章。']:[]),...check.reqs.filter(r=>!r.ok).map(r=>r.text)];
-    return {heading:d.title,goal:goal(s,k),available:!completed&&k===ml.stage&&!reasons.length,completed,started:!!c?.begun,reasons,lines:c?.lines||[]};
+    const path=cloud(s)&&k===4&&k===ml.stage&&!completed?appealPath(s,c,existingCase(s,c)):null;
+    return {heading:d.title,goal:path?.goal||goal(s,k),direction:path?.direction,available:!completed&&k===ml.stage&&!reasons.length,completed,started:!!c?.begun,reasons,lines:c?.lines||[]};
   }
   function rivalCandidates(s,b,route){
     const pool=consorts(s).filter(id=>!Object.values(b.contacts).includes(id)&&!mlFanOwnSet(s).has(id));
@@ -1370,11 +1435,11 @@ const DestinyScenes=(()=>{
     return decision?.mode==='refused'&&decision.index===lastPlayer;
   }
   function system(s,ctx){
-    if(ctx.cloud)return '你在《红墙引》扮演当场人物。依照本轮指定的 JSON 结构写短句，人物 id 和称谓以可出场表为准。实录只作对话背景，玩家的猜测不能作证。只写有权说的话，不复述游戏的判词、进展或未知项，不添加事实、处分和数值。'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,位份:s.protagonist.rank,帝性情:s.world?.emperor?.traits});
-    return '你执笔《红墙引》的多人宫廷戏。用清楚、克制的古白话，一轮一至三小段。玩家只由本人扮演。'+
+    if(ctx.cloud)return courtesy+'你在《红墙引》扮演当场人物。依照本轮指定的 JSON 结构写短句，人物 id 和称谓以可出场表为准。实录只作对话背景，玩家的猜测不能作证。只写有权说的话，不复述游戏的判词、进展或未知项，不添加事实、处分和数值。'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:courtPlayer(s),帝性情:s.world?.emperor?.traits});
+    return courtesy+'你执笔《红墙引》的多人宫廷戏。用清楚、克制的古白话，一轮一至三小段。玩家只由本人扮演。'+
       '话与动作各署实际人物 id，出入先交代来处。皇帝以御前身份发话，妃嫔按位份交往，宫人按名册中的差事办事；旁白叙述主控时称「你」。有人代为说明时，交代所见、呈报或册据，以原本的身份开口。各人只用亲历或当面传到的消息，依自己的利害与权限办事。旁观、推辞和沉默也是选择，原话未应允的事留白，让经手人先做他有权做的部分。'+
       '只返回 JSON {"narrative":"","scene":{"state":"ongoing","parts":[{"type":"say","who":"人物id","text":"台词"},{"type":"act","who":"人物id","text":"动作"},{"type":"narr","text":"看得见的结果"}]}}。'+
-      '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:s.protagonist.name,宫人称呼:consortHonorific(s.protagonist.rank),帝性情:s.world?.emperor?.traits});
+      '【本场信息】'+JSON.stringify({时日:fmtTime(),地点:ctx.where,主控:courtPlayer(s),帝性情:s.world?.emperor?.traits});
   }
   function prompt(s,ctx,end,opening,liveLines=ctx.c.lines){
     if(ctx.cloud){
@@ -1394,8 +1459,8 @@ const DestinyScenes=(()=>{
     const next=ordered[proof.length];
     const people=[...new Set([...Object.values(cast),...availableFormer(s,ctx),...witnesses(s,ctx)])].map(id=>{
       const n=s.npcs?.[id];
-      return {id,称谓:name(s,id)||id,身份:actualIdentity(s,id,identities),位份:n?.rank||(id===ctx.ruler?'皇帝':'宫人'),职掌:n?.lifeArc?.office||n?.servant?.job,
-        性情:n?.profile?.traits,交情:favour(s,id),派系:(s.factions||[]).filter(f=>!f.defunct&&(f.leader===id||f.members?.includes(id))).map(f=>[f.name,f.attitude])};
+      return {id,称谓:name(s,id)||id,身份:actualIdentity(s,id,identities),...courtSpeaker(s,id),职掌:n?.lifeArc?.office||n?.servant?.job,
+        性情:n?.profile?.traits,交情值:favour(s,id)};
     });
     const log=liveLines.slice(-12).filter(l=>l.who!=='npc'||!roleMismatch(s,ctx,l.name,'say',l.text,identities)).map(l=>[l.who==='me'?'玩家':l.name||'旁白',l.text]);
     return '第 '+k+' 章「'+title+'」·'+where+'。'+
@@ -1896,5 +1961,5 @@ const DestinyScenes=(()=>{
     chronicleAdd('绘卷「'+ctx.title+'」：'+(name(s,result.who)||result.who)+'道：「'+result.quote.replace(/[「」]/g,'')+'」');
     return true;
   }
-  return {enabled,inquiry,cloudPayload,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
+  return {enabled,chapterNotice,inquiry,cloudPayload,cloudPlan,cloudShow,decide,migrate,card,goal,guide,view,people,noteContacts,reqOverride,opener,prompt,current,record,paused,system,limitPayload,review,finish,rememberOutside};
 })();

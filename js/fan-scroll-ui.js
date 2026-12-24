@@ -44,7 +44,7 @@ const FanScrollUI=(()=>{
     if(live()){
       const def=MAIN_LINES[ml.id],k=ml.stage,v=DestinyScenes.view(state,k);
       const button=n=>'data-chapter="'+n+'" onclick="FanScrollUI.pickPage('+n+')"';
-      const current=ml.finished?'':'<section class="scroll-now"><h3>第 '+k+' 章 · '+text(v.heading)+'</h3><p>'+text(v.goal)+'</p>'+
+      const current=ml.finished?'':'<section class="scroll-now"><h3>第 '+k+' 章 · '+text(v.heading)+'</h3><p>'+text(v.goal)+'</p>'+(v.direction?'<p>'+text(v.direction)+'</p>':'')+
         (v.available?'<button class="btn btn-primary btn-paper" aria-current="step" '+button(k)+'>'+(v.started?'继续':'开始')+'本章</button>':
           '<div class="scroll-need" aria-current="step" data-chapter="'+k+'"><strong>还需</strong>'+v.reasons.map(r=>'<p>'+text(r)+'</p>').join('')+'</div>')+'</section>';
       const previous=[],future=[];

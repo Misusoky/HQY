@@ -433,7 +433,7 @@ test('原场景仍在，取消请求后到达的旧回包也不能改对白或�
 for(const change of ['stable','dead','hostile','demoted']){
  test('执柄之途 · 目录进场与逐章重载 '+change,async()=>{
    const f=fixture('fan',1,true),r=f.run;
-   r('state.factions[0].player=true;state.relationships.方嫔.value=95;reload()');
+   r('state.world.factionLeaders=[];state.factions[0].player=true;state.relationships.方嫔.value=95;reload()');
    for(let k=1;k<=10;k++){
      assert.ok(r('openChapter()'),k+' '+r('JSON.stringify(mlStageCheck(state,state.mainLine).reqs)'));
      if(k===6){
@@ -944,5 +944,123 @@ test('O1s 否认与追问不能夹带改判、伪证、越权或替他人决定�
    assert.equal(r('state.mainLine.stage'),choice==='book'?3:2);
    assert.match(r('chapter.shape'),wrong?/^O1s$/:/^O1s-[A-Z0-9-]+$/);
    assert.ok(!r('chapter.c.lines.map(x=>x.text)').includes(say));
+ }
+});
+
+test('交涉开场、自由对白、结案逐轮读主控封号与双方礼数，改位后不沿用上一轮',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r("state.mainLine.stage=2;state.mainLine.destinyBook.chapters[1]={done:true,roles:{low:'颜更衣'},facts:{seat:'原席',help:'颜更衣'}};openChapter()");
+ await f.reply(f.report(2,'颜更衣','这张改差单是给我的。'));
+ r("state.protagonist.rankEpithet='昭';state.npcs.颜更衣.rank='贵妃';state.npcs.颜更衣.lifeArc={rankChanged:true};state.relationships.颜更衣={type:'仇恨',value:30}");
+ await f.reply(f.report(2,'颜更衣','值房没有交代缘由。'),'为何改差？');
+ f.out.push({who:'颜更衣',say:'交接簿要留在哪里？'});
+ await r("Game.finishDestinyScene('book')");await tick();
+ const calls=r('chats().map(c=>c.body.messages)');
+ assert.equal(calls.length,3);
+ for(const [i,ms] of calls.entries()){
+   const system=ms.find(x=>x.role==='system').content,content=ms.at(-1).content;
+   const data=JSON.parse(content.slice(content.indexOf('{"可出场"')).split('\n')[0]);
+   const actor=data.可出场.find(x=>x.id==='颜更衣');
+   assert.match(system,/"身份":"后宫妃嫔"/);
+   assert.ok(system.includes('"现称":"'+(i?'昭妃':'董妃')+'"'),system);
+   assert.equal(actor.宫中身份,'妃嫔');
+   assert.equal(actor.当面称主控,i?'昭妃':'董妃娘娘');
+   assert.equal(actor.本人自称,i?'本宫':'嫔妾');
+   assert.equal(actor.主控对其自称,i?'臣妾':'本宫');
+   if(i)assert.equal(actor.交情,'结怨');
+   assert.doesNotMatch(system+content,/沈大人|请大人/);
+ }
+});
+test('三途十章均从绘卷提醒，缺条件如实展示，不造案不重发，旧档仍认已读',()=>{
+ for(const route of ['fan','tong','an']){
+   const r=fixture(route,1,true).run;
+   r("phase='FOCUS_SELECT';Game._questQueue=[];state.schemes=[];state.factions=[]");
+   for(let k=1;k<=10;k++){
+     r("state.mainLine.stage="+k+";mainLineSync();var q={kind:'new',id:'p-destiny-"+k+"',title:'旧题',goal:'过时'}");
+     assert.ok(r('queueQuest(q)'));
+     assert.equal(r('queueQuest(q)'),false);
+     r("flushQuestQueue()");
+     assert.match(r("$('#questTitle').textContent"),/绘卷/);
+     const html=r("$('#questBody').innerHTML");
+     assert.ok(html.includes(r('DestinyScenes.card(state,state.mainLine.stage).title')));
+     assert.match(html,/住处 · 绘卷/);assert.doesNotMatch(html,/宫务 · 行事|旧题|过时/);
+     if(!r('mlStageCheck(state,state.mainLine).all'))assert.match(html,/还需/);
+     r("markQuestNotice(Game._questNotice);Game._questNotice=null;Game._questOpen=false");
+     assert.equal(r('queueQuest(q)'),false);
+   }
+   assert.equal(r('state.schemes.length'),0);
+   r('reload()');assert.equal(r('queueQuest(q)'),false);
+ }
+});
+test('翻案提醒跟随已锁原卷、期限与裁决，队列不保留已过章或改道前的目标',()=>{
+ const r=fixture('fan',4,true).run;
+ r("state.schemes=[{id:'d',who:'罗贵妃',method:'duty',stage:'布子',severity:1,clues:[]}];openResponse(state.schemes[0]);var info=()=>DestinyScenes.chapterNotice(state).tip");
+ const before=r('JSON.stringify(state.schemes)');
+ assert.match(r('info()'),/宫务 · 行事.*待应对/);
+ assert.equal(r('JSON.stringify(state.schemes)'),before);
+ r("state.schemes.push({id:'s',supply:{},clueShown:true,clueAt:0});state.mainLine.destinyBook.chapters[4]={caseId:'s',begun:true}");
+ assert.match(r('info()'),/内务府.*份例案/);
+ r("state.schemes[1].done=true");
+ assert.match(r('info()'),/绘卷.*继续/);
+ r("phase='FOCUS_SELECT';Game._questQueue=[];queueQuest({kind:'new',id:'p-destiny-4'});state.mainLine.stage=5");
+ assert.equal(r('flushQuestQueue()'),false);
+ r("queueQuest({kind:'new',id:'p-destiny-5'});mainLineSwitch('an');flushQuestQueue()");
+ assert.equal(r("Game._questNotice.id"),'p-destiny-switch');
+ assert.match(r("$('#questTitle').textContent"),/绘卷.*改道/);
+});
+test('和亲旧档按封号称呼，旧名中的皇后不覆盖降位，御前与宫人按身份自称',()=>{
+ const r=fixture('fan').run;
+ r("state.protagonist.rankEpithet='宁';state.protagonist.rank='贤妃';openChapter()");
+ assert.match(r("DestinyScenes.system(state,chapter)"),/宁贤妃/);
+ const roster=()=>{
+   const prompt=r('DestinyScenes.prompt(state,chapter,false,true)');
+   return JSON.parse(prompt.slice(prompt.indexOf('{"可出场"')).split('\n')[0]).可出场;
+ };
+ assert.ok(roster().some(x=>x.当面称主控==='宁贤妃娘娘'));
+ r("state.npcs.陈皇后.rank='更衣';state.npcs.陈皇后.lifeArc={rankChanged:true};chapter.cast.judge='陈皇后';chapter.cast.ruler='皇帝';state.npcs.许姑姑={rank:'掌事姑姑',servant:{role:'matron'}};chapter.cast.helper='许姑姑'");
+ const people=roster();
+ assert.equal(people.find(x=>x.id==='陈皇后').当面称主控,'宁贤妃娘娘');
+ assert.equal(people.find(x=>x.id==='皇帝').本人自称,'朕');
+ assert.equal(people.find(x=>x.id==='许姑姑').本人自称,'老奴');
+});
+
+test('翻案缺卷不串案不补造证人，只有已存裁决才能核收，结案演出按实落档',async()=>{
+ for(const mode of ['lost','receipt','explain','yield']){
+   const f=routedFixture('fan','@ink-songyan'),r=f.run;
+   r(`state.mainLine.stage=4;state.mainLine.destinyBook.chapters={
+     2:{done:true,facts:{register:true}},3:{done:true,facts:{pledge:'递保书',assignment:{who:'方嫔'}}}};
+     state.schemes=[];state.plotMeta.graceTurn=99;state.factions[0].player=true;state.world.factionLeaders=[];reload();`);
+   if(mode==='lost')r(`state.mainLine.destinyBook.chapters[4]={begun:true,caseId:'missing',lines:[]};
+     state.schemes.push({id:'separate',method:'seat',done:true,result:'win',response:{kind:'seat'},resolvedTurn:state.turn});reload()`);
+   if(mode==='receipt'){
+     r(`state.schemes=[{id:'old',who:'罗贵妃',method:'duty',stage:'布子',severity:1,clues:[]}];
+       openResponse(state.schemes[0]);openChapter()`);
+     const before=r('JSON.stringify(state.schemes)');
+     assert.equal(r("DestinyScenes.decide(state,chapter,'receipt')"),false);
+     assert.equal(r("DestinyScenes.decide(state,chapter,'explain')"),false);
+     assert.equal(r('JSON.stringify(state.schemes)'),before);
+     assert.match(r('DestinyScenes.guide(state,chapter).direction'),/拜访.*求助.*歇下/);
+     r("collectLayoutEvidence(state,pendingResponse(),0);askResponseAid(state,pendingResponse(),'方嫔');reload();openChapter()");
+     assert.equal(r('pendingResponse().response.aid.length'),1);
+     r("resolveResponse(pendingResponse());reload()");
+   }
+   assert.ok(r('openChapter()'));
+   const prompt=r("DestinyScenes.prompt(state,chapter,false,true)");
+   if(mode==='lost'){
+     assert.match(prompt,/注明缺卷/);
+     assert.doesNotMatch(prompt,/把原卷呈上|尚可查证|核收原案裁决/);
+   }else if(mode==='receipt'){
+     assert.match(prompt,/核收原案裁决/);
+     assert.ok(prompt.includes(r('state.schemes[0].receipt.summary')));
+   }else assert.doesNotMatch(prompt,/宫务照原卷办理|去宫务|正式发难在宫务/);
+   const before=r('JSON.stringify([state.schemes,state.energy,state.protagonist.attributes])');
+   const speaker=r("DestinyScenes.cloudPlan(state,chapter,'"+mode+"').locked.回应人");
+   f.out.push({who:speaker,say:'当日经手的是哪一班？'});
+   await r("Game.finishDestinyScene('"+mode+"')");await tick();
+   assert.equal(r('settled().length'),1,mode+' '+r('chapter.shape'));
+   r('reload()');
+   assert.equal(r('state.mainLine.stage'),5);
+   assert.equal(r('state.mainLine.destinyBook.chapters[4].facts.action'),mode);
+   assert.equal(r('JSON.stringify([state.schemes,state.energy,state.protagonist.attributes])'),before);
  }
 });

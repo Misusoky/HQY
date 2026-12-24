@@ -5611,13 +5611,13 @@ function visitCourtesyBrief(s,guest){
   return '\n【本次来访的礼数】'+greeting+'进的是主控的住处，宾主与位次各按各的：作客的一方照自己的位次见礼，也可以主动把来意说清。';
 }
 const SCENE_GIFT_CONTINUITY='\n【送物与受礼】按当事人完整的言行理解礼貌措辞，分清接受、谢绝与尚未答复。承接已经表明的态度和已经发生的动作，以最后明确的交接为准；交接未定时，物件沿用原先的持有状态。';
-function sceneAddress(who){ // 按这一位的当前位号、品级和交情给具体用语
+function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前位号、品级和交情给具体用语
   if(!state?.protagonist)return null;
   const id=canonicalSceneWho(who)||who;
   const p=state.protagonist,{rank,epithet}=protagonistRankParts(state);
   const npc=state.npcs?.[id]||{},npcRank=String(npc.rank||'');
   const emp=typeof UI!=='undefined'&&UI.isEmperorId?.(id);
-  const isQueen=/皇后/.test(id)||/皇后/.test(npcRank);
+  const isQueen=/皇后/.test(npcRank)||(!currentRankOnly||!npcRank)&&/皇后/.test(id);
   const isDowager=/太后/.test(id)||/太后/.test(npcRank);
   const servant=isServantWho(id)||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
   const peer=state.courtTable&&rankTitleOf(npcRank)&&RANK_GRADE[rankTitleOf(npcRank)]===RANK_GRADE[rankTitleOf(rank)];
@@ -10898,9 +10898,19 @@ function schedulePalaceNotices(){
     checkPlotNotices();
   });
 }
+// 章节提醒沿用原收讫键。排队期间若已改道、过章或收卷，不再弹出旧章。
+function scrollNoticeStage(q){
+  const m=q?.kind==='new'&&/^p-destiny-(\d+|switch)$/.exec(q.id);
+  return m?(m[1]==='switch'?1:Number(m[1])):0;
+}
+function currentScrollNotice(q){
+  const k=scrollNoticeStage(q),ml=state?.mainLine;
+  return !k||!!(ml&&!ml.finished&&k===Number(ml.stage)&&(!q.scrollRoute||ml.id===q.scrollRoute));
+}
 function queueQuest(q){
   if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
-  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue:[];
+  if(scrollNoticeStage(q)&&state?.mainLine)q={...q,scrollRoute:state.mainLine.id};
+  Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue.filter(currentScrollNotice):[];
   if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
   if(Game._questQueue.some(x=>x.kind===q.kind&&x.id===q.id))return false;
   Game._questQueue.push(q);return true;
@@ -10927,7 +10937,7 @@ function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依�
   const queue=Array.isArray(Game._questQueue)?Game._questQueue:[];
   const receipts=new Set(palaceNoticeReceipts(state));
   const current=new Set(palaceExtraNotices(state).map(q=>q.id));
-  Game._questQueue=queue.filter(q=>!receipts.has(palaceQuestReceipt(q))
+  Game._questQueue=queue.filter(q=>currentScrollNotice(q)&&!receipts.has(palaceQuestReceipt(q))
     &&(!['todo','reply'].includes(q.kind)||current.has(q.id)));
   if(!Game._questQueue.length){Game._questWait?.disconnect();Game._questWait=null;return false;}
   const blockers=[...document.querySelectorAll('.restmodal, dialog, #chatview, #mapview, #cityview, #sheet')];
