@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-385';
+const VERSION = 'hqy-386';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -26,12 +26,12 @@ const ASSETS = [
   './js/trial.js?v=376',
   './css/trial-survey.css?v=240',
   './js/model.js?v=370',
-  './js/ui.js?v=383',
-  './js/fit-portraits.js?v=385',
+  './js/ui.js?v=386',
+  './js/fit-portraits.js?v=386',
   './js/dressing.js?v=377',
   './js/fit-pose.js?v=370',
-  './js/fit-seams.js?v=385',
-  './js/fitting.js?v=385',
+  './js/fit-seams.js?v=386',
+  './js/fitting.js?v=386',
   './js/embroidery.js?v=370',
   './js/cook-catch.js?v=370',
   './js/incense-dial.js?v=370',

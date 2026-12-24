@@ -55,7 +55,7 @@ const FitPortraits=(()=>{
       for(let col=0;col<c.width;col++,i+=4){
         if(!p[i+3])continue;
         const x=left+col/density,d=Math.abs(x-518);
-        if(y>=277&&!(y<280&&d<33)){
+        if(y>=277&&!(y<280&&d<31)){
           if(tail&&d>=32){
             // 沿发丝方向延伸到新衣肩线下，不把原画两侧的衣袖带过去。
             const spread=smooth((d-40)/38),dy=row-277*density;
@@ -138,8 +138,8 @@ const FitPortraits=(()=>{
   // 下颌和衣领共用同一片颈部，避免各自缩放不同色温的皮肤。
   // 取色按原画的颏下、颈侧和锁骨三处校准。距下颌越远，投影越浅。
   const necks=new Map();
-  function skin(join=0,fitted=false){
-    const key=fitted?-join:join;
+  function skin(join=0,wide=false){
+    const key=wide?-join:join;
     if(necks.has(key))return necks.get(key);
     const c=document.createElement('canvas');
     c.width=96*density;c.height=82*density;
@@ -159,11 +159,11 @@ const FitPortraits=(()=>{
         let opacity=smooth(distance/Math.min(8,277-jaw));
         // 自带颈部的衣片从领缘向内渐隐，留出原本的绣边。
         if(join){
-          if(fitted){
-            const edge=smooth((d-23)/10);
-            opacity*=1-smooth((y-join+2)/(21-14*smooth(d/33)));
-            opacity*=1-edge*smooth((y-278)/(join>=288?9:4));
-          }else opacity*=1-smooth((y-join+2)/(21-17*smooth(d/33)));
+          const edge=smooth((d-23)/10);
+          opacity*=1-smooth((y-join+2)/(21-14*smooth(d/33)));
+          // 靠近衣领越早让出原画，白里襟、金边和颈侧勾线都留在原层。
+          // 宽颈原图到 285 行才碰到领角，先接上两侧皮肤，再退到原领内。
+          opacity*=1-edge*smooth(wide?(y-281)/4:(y-278)/(join>=288?9:4));
         }
         p[i+3]=255*opacity;
       }
@@ -172,10 +172,10 @@ const FitPortraits=(()=>{
     necks.set(key,c);
     return c;
   }
-  function drawNeck(ctx,join,fitted=false){
-    const w=join&&!fitted?66:96,offset=(96-w)/2;
-    ctx.drawImage(skin(join,fitted),offset*density,19*density,w*density,63*density,470+offset,277,w,63);
+  function drawNeck(ctx,join,wide){
+    ctx.drawImage(skin(join,wide),0,19*density,96*density,63*density,470,277,96,63);
   }
+  // 旧头像在第 277 行截断。只在下颌线以下的颈侧渐入同一份颈部纹理。
   function shadeNape(ctx){
     ctx.save();
     ctx.globalCompositeOperation='source-atop';
@@ -256,8 +256,11 @@ const FitPortraits=(()=>{
     g.drawImage(hair,0,0);
     // 与衣领重叠六行，画布缩放取样时也始终取到相同的肤色。
     g.globalCompositeOperation='source-over';
-    g.drawImage(skin(),15*density,0,66*density,25*density,
-      (485-left)*density,258*density,66*density,25*density);
+    g.drawImage(skin(),15*density,0,66*density,19*density,
+      (485-left)*density,258*density,66*density,19*density);
+    // 颈侧交给衣片，只有中央继续向下重叠。保留外侧的垂发和耳坠。
+    g.drawImage(skin(),17*density,19*density,62*density,6*density,
+      (487-left)*density,277*density,62*density,6*density);
     return c;
   }
   function draw(ctx,head,x,y,scale){
@@ -268,3 +271,4 @@ const FitPortraits=(()=>{
   }
   return {names,hairSource,project,crowned,compose,drawNeck,shadeNape,draw};
 })();
+
