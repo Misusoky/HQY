@@ -180,3 +180,21 @@ test('直接说迁某宫、搬至某殿或移居某宫与简短准旨同样落�
   const {run}=fixture('嫔');
   assert.equal(run("residenceDialogue(state,{},[{type:'player',text:'请陛下准臣妾去桂宫看花。'},{type:'say',who:'皇帝',text:'朕准了。'}])"),'');
 });
+
+test('收场通过行号复核迁居，授权者记住安排和到期实际结果',()=>{
+  const {run}=fixture('嫔');
+  run(`var chosen=residenceOptions(state,'player').find(x=>x!==state.world.mainPalace);
+    var lines=[{who:'me',listener:'陈皇后',text:'臣妾恭听。'},
+      {who:'npc',name:'陈皇后',text:'本宫准你下旬搬入'+chosen+'。'}];
+    sceneCtx={who:'陈皇后',lines};
+    var close=()=>{const p=parsePayload(JSON.stringify({narrative:'',scene:{residenceMove:{
+       kind:'assign',speaker:'陈皇后',line:'L2',basis:'L1',palace:chosen,target:'player',wait:1}}}));
+      Game.dialogueTaskResult(p,[],'',sceneCtx,{review:Game.sceneItemReviewRows(sceneCtx)})};
+    close();close();`);
+  assert.equal(run('state.world.residenceOrders.length'),1);
+  assert.match(run('state.npcs.陈皇后.memories[0].text'),/获准迁往/);
+  run('state=JSON.parse(JSON.stringify(state));state.turn++;residenceTick(state);residenceTick(state)');
+  assert.equal(run('Game.homeLocation()'),run('chosen+"正殿"'));
+  assert.match(run('state.npcs.陈皇后.memories.at(-1).text'),/迁居/);
+  assert.equal(run('state.npcs.陈皇后.memories.length'),2);
+});

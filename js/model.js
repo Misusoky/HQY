@@ -1872,14 +1872,16 @@ function parsePayload(raw,inkForm=''){
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
-  // Model effects are commands, not persistent state. Normalize the common nested form before the witnessed-action gate.
-  if(p.statePatch&&Object.hasOwn(p.statePatch,'dialogueFacts')){
-    if(p.dialogueFacts==null)p.dialogueFacts=p.statePatch.dialogueFacts;
-    delete p.statePatch.dialogueFacts;
-  }
-  if(p.statePatch&&Object.hasOwn(p.statePatch,'residenceMove')){
-    if(p.residenceMove==null)p.residenceMove=p.statePatch.residenceMove;
-    delete p.statePatch.residenceMove;
+  // 这些是待核的提案。兼容单对象及误放在场景、补丁内的回包，不让它们成为存档字段。
+  for(const key of ['dialogueFacts','taskUpdates','dialogueGifts','residenceMove']){
+    for(const obj of [p,p.scene,p.statePatch]){
+      if(!obj||!Object.hasOwn(obj,key))continue;
+      const raw=obj[key];
+      if(obj!==p)delete obj[key];
+      if(obj!==p&&p[key]!=null&&(!Array.isArray(p[key])||p[key].length))continue;
+      if(key==='residenceMove')p[key]=raw;
+      else p[key]=asList(raw).filter(x=>x&&typeof x==='object'&&!Array.isArray(x));
+    }
   }
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   if(p.mainBeat!=null)p.mainBeat=String(p.mainBeat).trim();

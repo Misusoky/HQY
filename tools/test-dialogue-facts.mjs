@@ -21,7 +21,7 @@ function fixture(){
     const reset=()=>{sceneCtx={who:'方嫔',cast:['方嫔','沈美人'],lines:[],standalone:true}};
     reset();phase='EVENT_CHOICE';
     UI.updateStatusbar=UI.flashDeltas=UI.sheetBack=schedulePalaceNotices=toast=logXunAction=()=>{};
-    const notices=[];Game.bubble=(who,name,text)=>notices.push(text);
+    Game.quoteBubble=()=>{};const notices=[];Game.bubble=(who,name,text)=>notices.push(text);
     const say=(text,name='方嫔')=>sceneCtx.lines.push({who:'npc',name,text});
     const act=(text,name)=>say('（'+text+'）',name);
     const player=text=>sceneCtx.lines.push({who:'me',text});
@@ -288,4 +288,322 @@ test('当面付款退还按原路返账，没有付款凭证不能退款；看�
   run("act('把三两银子退给你。');audit();audit();reload();act('把三两银子退给你。');audit()");
   assert.equal(run('money()'),'[20,9]');
   assert.equal(run("relNumOf('方嫔')"),50);
+});
+
+// 宫务里能直接问话的在册宫人，人物谱可能尚未解锁。合成回包走生产解析、分段、记行、核验与自动存档。
+function household(){
+  const run=silverFixture();
+  run(`
+    state.npcs.方嫔.rank=rankWithGrade('嫔');
+    state.npcs.晚晴.known=false;
+    state.npcs.晚晴.servant.status='在册';
+    state.npcs.霁月={name:'霁月',known:false,rank:'宫女',servant:{role:'maid',status:'在册'}};
+    state.servantIds.push('霁月');
+    state.relationships.霁月={type:'好感',value:30};
+    const ask=()=>{sceneCtx={who:'晚晴',cast:['晚晴'],maid:true,standalone:true,lines:[]}};
+    const part=(type,text,who='晚晴')=>({type,text,who});
+    const turnTalk=(choice,parts,extra={})=>{
+      Game.recordLine('me',choice);
+      const p=parsePayload(JSON.stringify({scene:{state:'ongoing',who:'晚晴',parts},...extra}),'talk');
+      Game.sayParts(Game.sceneParts(p.scene));
+      Game.dialogueTaskResult(p,dialogueTaskEntries(state,sceneCtx),choice,sceneCtx);
+      return p;
+    };
+    const closeTalk=(extra={})=>{
+      const p=parsePayload(JSON.stringify({scene:{state:'resolve',who:'晚晴'},changes:[],statePatch:{},...extra}),'close');
+      Game.dialogueTaskResult(p,dialogueTaskEntries(state,sceneCtx),'',sceneCtx,{review:Game.sceneItemReviewRows(sceneCtx)});
+      applyPatch(p.statePatch);
+      return p;
+    };
+    const stored=()=>JSON.parse(localStorage.getItem(SV.auto)).state;
+    ask();
+  `);
+  return run;
+}
+
+test('宫务中未入人物谱的在册宫人收赏，实际动作不必重复玩家已交代的金额',()=>{
+  const run=household();
+  run(`turnTalk('这五两银子赏你了，收着吧。',[part('act','双手接过赏银，放进自己的荷包。'),part('say','奴婢谢赏。')]);
+    closeTalk({statePatch:{'protagonist.silver':20,'relationships.晚晴.value':20}});`);
+  assert.equal(run('state.protagonist.silver'),15);
+  assert.equal(run('state.npcs.晚晴.silver'),5);
+  assert.equal(run('servantAffinity("晚晴")'),22);
+  assert.equal(run('state.npcs.晚晴.known'),false);
+  assert.equal(run('stored().dialogueReceipts.length'),1);
+  assert.equal(run('stored().relationships.晚晴.value'),22);
+  assert.match(run('state.npcs.晚晴.memories.at(-1).text'),/5两/);
+});
+
+test('在册宫人经手，完整金额分散在前文与动作，出资及收受不得串账',()=>{
+  const run=household();
+  run(`turnTalk('这里有七两银子，请替我转交给霁月。',[part('say','是全交给她么？')]);
+    turnTalk('全数给她。（递过去）',[part('act','接过银袋，逐一清点齐全，系紧袋口。'),part('say','奴婢这便送去。')]);
+    closeTalk();closeTalk();`);
+  assert.equal(run('state.protagonist.silver'),13);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('stored().pending[0].proxyGift.target'),'霁月');
+  assert.equal(run('stored().pending[0].proxyGift.amount'),7);
+  assert.equal(run('servantAffinity("晚晴")+servantAffinity("霁月")'),50);
+  run('reload();advance()');
+  assert.equal(run("report('received','霁月当面收下七两银子。')"),true);
+  assert.equal(run('state.npcs.霁月.silver'),7);
+  assert.equal(run('servantAffinity("晚晴")'),20);
+  assert.ok(run('servantAffinity("霁月")>30'));
+});
+
+test('宫人承领一般差事，约期和行动拆成多句，收尾漏报也有待办',()=>{
+  const run=household();
+  run(`turnTalk('你去库房核对上月领用的灯油，回来向我回话。',[
+    part('act','屈膝领命。'),part('say','奴婢这就去。下旬回来复命。')]);
+    closeTalk({statePatch:{log:'宫人已经承下差事。'}});`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('stored().pending[0].work.due'),5);
+  assert.equal(run('state.pending[0].dialogueTask.npc'),'晚晴');
+  assert.match(run('pendText(state.pending[0])'),/灯油/);
+  assert.match(run('state.npcs.晚晴.memories.at(-1).text'),/灯油/);
+});
+
+test('即使字段齐全，宫人承办和普通复命也不受人物谱或物件代递限制',()=>{
+  const run=household();
+  run(`const reply='奴婢定去查清账册，三月下旬回来复命。';
+    turnTalk('去查账。',[part('say',reply)],{taskUpdates:[{npc:'晚晴',actor:'npc',op:'add',
+      speaker:'晚晴',source:'say',quote:reply,topic:'查账册',next:'查明后复命'}]});`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+});
+
+test('离线回包从请求到收场写档，收场只补记一次，继续按钮前可读回',async()=>{
+  const run=household();
+  run(`
+    state.energy=90;sceneCtx.round=1;sceneCtx.lastOptions=[];
+    Game.chatBusy=Game.scrollChatEnd=Game.renderSceneOpts=Game.sceneMeta=Game.recordSceneActivity=()=>{};
+    Game.recordNpcRumor=()=>false;UI.renderTurnCard=()=>{};
+    const input=[],errors=[];
+    Game.handleCallErr=e=>errors.push(e.stack);
+    callModel=(msg,opts)=>{input.push(msg);return Promise.resolve(JSON.stringify(offline.shift()))};
+    const task='等我问过铺子的人，三月下旬给你个准信。';
+    const offline=[
+      {scene:{who:'晚晴',state:'ongoing',parts:[part('say',task)]}},
+      {narrative:'',changes:[],scene:{state:'resolve',who:'晚晴'},
+        statePatch:{log:'已经有人去打听了。',taskUpdates:{op:'add',topic:'铺子何时开门',actor:'npc',npc:'晚晴',
+          next:'等回话',line:'L2',basis:'L1'}}}
+    ];
+    const send=(choice,end=false)=>{
+      if(!end)Game.recordLine('me',choice);
+      Game.requestScene('合成回包离线核验',choice,undefined,undefined,undefined,end);
+    };
+    send('铺子什么时候开门？');
+  `);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(run('errors.join()'),'');
+  assert.equal(run('state.pending.length'),0);
+  run("send('（结束对话）',true)");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(run('errors.join()'),'');
+  assert.equal(run('input.length'),2);
+  assert.match(run('input.at(-1)'),/"line":"L1".*铺子什么时候开门.*"line":"L2"/);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('stored().pending[0].work.due'),5);
+  assert.equal(run('stored().taskUpdates'),undefined);
+  assert.match(run('stored().npcs.晚晴.memories.at(-1).text'),/铺子/);
+});
+
+test('行号指向在场本人，嵌套事实、署名旁白和玩家括号动作可共同核实',()=>{
+  const run=household();
+  run(`Game.recordLine('me','（把六两银子交给她）这份是给你的。');
+    Game.sayParts(Game.sceneParts({parts:[part('narr','晚晴双手收下银钱，屈膝行礼。')]}));
+    const f={kind:'silver',npc:'晚晴',payer:'player',target:'晚晴',amount:'六两',stage:'done',basis:'L1',line:'L2'};
+    closeTalk({scene:{state:'resolve',dialogueFacts:f}});closeTalk({statePatch:{dialogueFacts:[f]}})`);
+  assert.equal(run('state.protagonist.silver'),14);
+  assert.equal(run('state.npcs.晚晴.silver'),6);
+  assert.equal(run('state.dialogueReceipts.length'),1);
+  assert.equal(run('servantAffinity("晚晴")'),21);
+});
+
+test('对话提议、与本人无关的动作、否认、取消、改数、过目及不具资格都不能出账',()=>{
+  for(const code of [
+    "turnTalk('我改日赏你四两。',[part('act','双手收下银子。')])",
+    "turnTalk('赏你四两。',[part('act','把茶碗收下。')])",
+    "turnTalk('赏你四两。',[part('act','接过银钱看看。'),part('say','奴婢不能收。')])",
+    "turnTalk('赏你四两。',[part('act','收下六两。')])",
+    "turnTalk('赏你四两。',[part('quote','我已收下银钱。','霁月')])",
+    "turnTalk('赏你四两。',[part('act','霁月把银钱收下。','霁月')])",
+    "turnTalk('赏你四两。',[part('narr','晚晴听说霁月早已收下银钱。')])",
+    "turnTalk('赏你四两。',[part('say','奴婢尚未收下。')])",
+    "turnTalk('赏你四两。',[part('say','那便等候。')]);turnTalk('先别收了。',[part('act','收下银钱。')])",
+    "turnTalk('这是三两还是四两？',[part('act','收下银钱。')])",
+    "turnTalk('请替我将这四两转交给不在册的人。',[part('act','收下银子。')])",
+    "state.npcs.晚晴.servant.status='已遣出';turnTalk('赏你四两。',[part('act','收下银钱。')])",
+    "state.servantIds=[];turnTalk('赏你四两。',[part('act','收下银钱。')])",
+    "state.relationships.晚晴.type='仇恨';turnTalk('赏你四两。',[part('act','收下银钱。')])"
+  ]){
+    const run=household();
+    run(code+";closeTalk()");
+    assert.equal(run('state.protagonist.silver'),20,code);
+    assert.equal(run('state.pending.length'),0,code);
+    assert.equal(run('relNumOf("晚晴")'),20,code);
+  }
+});
+
+test('经手人复命可承接已扣款的唯一原单，错人、改数、代为签收或含混回话不能退款或销账',()=>{
+  const run=household();
+  run(`hand();reload();advance();
+    const row=state.pending[0];
+    const hear=(narrative,status='received')=>Game.finishProxyGift(row,{status,narrative},{finalReply:true,quiet:true});`);
+  for(const msg of ['方嫔亲手收下了四两银钱。','沈美人亲手收下银子。','奴婢替方嫔收下银钱。','方嫔明日才会收下银子。','银子还在奴婢手上。']){
+    assert.equal(run('hear('+JSON.stringify(msg)+')'),false,msg);
+  }
+  assert.equal(run('money()'),'[17,9]');
+  assert.equal(run("hear('方嫔已经把这笔银钱收好了。')"),true);
+  assert.equal(run('money()'),'[17,12]');
+  assert.equal(run("hear('方嫔已经把这笔银钱收好了。')"),false);
+  assert.equal(run("relNumOf('方嫔')"),51);
+  assert.match(run('state.npcs.方嫔.memories.at(-1).text'),/3两/);
+});
+
+test('原银带回只返一次，问旧账不重复付银。',()=>{
+  const run=household();
+  run(`hand();reload();advance();ask();
+    turnTalk('先前那笔钱送到了吗？',[part('say','方嫔没有收，原银已带回。')]);
+    closeTalk();reload();ask();
+    turnTalk('上回交给你转给方嫔的三两银，已经退回了吧？',[part('say','是，银子已退回。')]);closeTalk();`);
+  assert.equal(run('money()'),'[20,9]');
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.dialogueReceipts.length'),2);
+  assert.equal(run("relNumOf('方嫔')"),50);
+});
+
+test('委办分句承诺在读档后按原期限听回话，结案和人物记忆只记一次',()=>{
+  const run=household();
+  run(`state.energy=90;turnTalk('替我去打听库门的轮值，三月下旬来报。',[part('say','遵命。')]);
+    closeTalk();state=normalizeState(stored());`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].work.due'),5);
+  run(`sceneCtx=null;advance();
+    const work=state.pending[0];
+    const request={key:pendingKey(work),text:pendText(work),finalReply:true,cost:0};
+    const outcome='库房已经核过轮值簿，今夜轮到西班守门。';
+    const answer={pendingOutcome:{status:'done',success:true,note:outcome},narrative:outcome,changes:[]};
+    Game.applyPendingOutcome(request,answer);Game.applyPendingOutcome(request,answer);`);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.晚晴.memories.filter(x=>x.text.includes("西班守门")).length'),1);
+  assert.equal(run('state.dialogueTaskClosed.length'),1);
+});
+
+test('拒办、转述、设想与收尾自编事实不能变成委办',()=>{
+  for(const response of ['我若得空，下旬来回话。','我办不到，这事作罢。','我再想想吧。','听说她应下了。','下旬再议吧。','让我去查吗？']){
+    const run=household();
+    run(`turnTalk('去查库门轮值。',[part('say',${JSON.stringify(response)})]);
+      closeTalk({narrative:'宫人应下了。',taskUpdates:[{op:'add',actor:'npc',npc:'晚晴',speaker:'晚晴',topic:'查库门轮值',next:'去办',line:'L9'}]})`);
+    assert.equal(run('state.pending.length'),0,response);
+  }
+});
+
+test('在册宫人先展示再递出同一件东西，主控现实接过才记收礼和库存',()=>{
+  const run=household();
+  run(`turnTalk('你带来了什么？',[part('act','从篮中取出桂花糕。'),part('say','这份桂花糕是送给您的。'),part('act','双手递到你面前。')]);`);
+  assert.equal(run('state.inventory.length'),0);
+  run(`turnTalk('（双手接过）多谢。',[part('say','您喜欢就好。')]);
+    closeTalk({statePatch:{'inventory.add':[{name:'桂花糕',count:4}]}});closeTalk();`);
+  assert.equal(run('state.inventory[0].count'),1);
+  assert.equal(run('state.dialogueReceipts[0].sender'),'晚晴');
+  assert.equal(run('state.dialogueReceipts[0].stage'),'done');
+  assert.equal(run('stored().inventory[0].count'),1);
+});
+
+test('主控无法替人允赠，拒绝、含糊邀约、借看和有主物品都不发放',()=>{
+  for(const reply of ['我不能送给你。','改日有空再议吧。','这只是给你看看的。','我替旁人送去。']){
+    const run=household();
+    run(`turnTalk('请把桂花糕送给我。',[part('say',${JSON.stringify(reply)})]);
+      Game.recordLine('me','（接过桂花糕）');closeTalk({dialogueFacts:[{line:'L2',basis:'L1',item:'桂花糕',
+        kind:'gift',npc:'晚晴',target:'player',stage:'done'}]})`);
+    assert.equal(run('state.inventory.length+state.pending.length'),0,reply);
+  }
+});
+
+test('同一事项只有一个出资人，实物和银两不能凭伪造的行号或补丁冒领',()=>{
+  const run=household();
+  run(`turnTalk('我只来听一句回话。',[part('say','奴婢明白了。')]);
+    const fact={kind:'silver',npc:'晚晴',source:'act',payer:'player',target:'晚晴',stage:'done',amount:4};
+    const result=closeTalk({statePatch:{'protagonist.silver':16,'npcs.晚晴.silver':4,
+      dialogueFacts:[{...fact,line:'L2'},{...fact,line:'L1'},{...fact,line:'L3'}],
+      'inventory.add':[{name:'桂花糕',count:6}]}});`);
+  assert.equal(run('result.dialogueFacts.length'),0);
+  assert.equal(run('state.protagonist.silver'),20);
+  assert.equal(run('state.npcs.晚晴.silver'),undefined);
+  assert.equal(run('state.inventory.length'),0);
+});
+
+test('按在途银两真实去向结算，不能把同一笔代理任务再拆成普通委办',()=>{
+  const run=household();
+  run(`const q2='恭敬地接过银袋。';
+    const t={actor:'npc',op:'add',npc:'晚晴',source:'act',speaker:'晚晴',quote:q2,topic:'转交银子',next:'等回话'};
+    turnTalk('请把这三两银子转交给方嫔。',[part('act',q2)],{taskUpdates:[t]});
+    closeTalk({taskUpdates:[t],statePatch:{pending:{add:[{title:'代递银钱',next:'等经手人复命'}]}}});`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].proxyGift.amount'),3);
+});
+
+test('收场重放不复活当面撤回的原差事，也不影响其他承办人的事项',()=>{
+  const run=household();
+  run(`state.pending.push({t:'核验库房名册',id:'other',work:{due:8},dialogueTask:{npc:'霁月',actor:'npc'}});
+    turnTalk('请你去库房核验名册，回来禀报。',[part('say','奴婢领命，下旬回话。')]);
+    turnTalk('那件事作罢，不用去了。',[part('say','奴婢明白。')]);closeTalk();closeTalk();`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.pending[0].id'),'other');
+  assert.equal(run('state.dialogueTaskClosed.length'),1);
+  assert.equal(run('stored().pending.length'),1);
+});
+
+test('同一经手人手中多笔款项按真实去向核销，不能模糊退回或重复扣款',()=>{
+  const run=household();
+  run(`hand();
+    turnTalk('另把四两赏银转给霁月。',[part('act','接过银子，谨慎收好。')]);closeTalk();`);
+  assert.equal(run('state.pending.length'),2);
+  assert.equal(run('state.protagonist.silver'),13);
+  run(`reload();advance();ask();turnTalk('回话吧。',[part('act','将原银退还给你。')]);`);
+  assert.equal(run('state.pending.length'),2);
+  run(`turnTalk('哪一笔？',[part('act','将三两原银退还给你。')]);closeTalk();`);
+  assert.equal(run('state.pending.length'),1);
+  assert.equal(run('state.protagonist.silver'),16);
+  assert.equal(run('state.pending[0].proxyGift.amount'),4);
+  run(`turnTalk('另一笔呢？',[part('say','霁月已经收下银钱。')]);closeTalk();`);
+  assert.equal(run('state.protagonist.silver'),16);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.霁月.silver'),4);
+  assert.equal(run('servantAffinity("霁月")'),31);
+});
+
+test('读档不复放旧提案，履约和后续询问共用同一在途账',()=>{
+  const run=household();
+  run(`state.energy=88;hand();
+    const save=stored();save.dialogueFacts=[offer];save.taskUpdates=[{op:'add',npc:'晚晴'}];
+    state=normalizeState(save);ask();turnTalk('方嫔可曾收下三两银钱？',[part('say','方嫔尚未收下三两银子。')]);closeTalk();`);
+  assert.equal(run('state.dialogueFacts||state.taskUpdates'),undefined);
+  assert.equal(run('money()'),'[17,9]');
+  assert.equal(run('state.pending.length'),1);
+  run(`advance();turnTalk('有回话么？',[part('say','方嫔当面把原银收下了。')]);closeTalk();`);
+  assert.equal(run('money()'),'[17,12]');
+  run(`state=normalizeState(stored());ask();turnTalk('那三两银子已经交给方嫔了么？',[part('say','方嫔已收下三两银子。')]);closeTalk();`);
+  assert.equal(run('money()'),'[17,12]');
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("relNumOf('方嫔')"),51);
+});
+
+test('模型可从分散的交接凭据核实持有，单有行号、错误金额和口头致谢均不算签收',()=>{
+  for(const [text,change,balance] of [
+    ['将那包银钱系在腰间。',{},16],
+    ['将那包银钱系在腰间。',{amount:8},20],
+    ['将那包银钱系在腰间。',{line:'L3'},20],
+    ['将那包银钱系在腰间。',{basis:0},20],
+    ['只是看了看银钱。',{},20],
+    ['躬身道谢。',{},20]
+  ]){
+    const run=household();
+    run(`Game.recordLine('me','这四两银子赏你。');act(${JSON.stringify(text)},'晚晴');
+      const proof={kind:'silver',npc:'晚晴',line:'L2',basis:'L1',payer:'player',target:'晚晴',amount:4,stage:'done',
+        ...${JSON.stringify(change)}};
+      closeTalk({dialogueFacts:[proof]});closeTalk({dialogueFacts:[proof]});`);
+    assert.equal(run('state.protagonist.silver'),balance,text);
+  }
 });
