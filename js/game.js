@@ -4375,6 +4375,13 @@ const Game={
     Game._lastAdj=adj;Game._lastFocus=focus; // 供剧情场景收尾与纪事摘要
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
+    const namedVisit=!!(opts?.visitId||opts?.socialAppointment||opts?._pendingWork||opts?.meetWho||opts?.displayGuest||
+      opts?.whoHint||opts?._npcLifeVisitor||opts?.freeAction||opts?.mode?.kind==='act'||opts?.mode?.kind==='fest');
+    const primaryEvent=!!(adj.mainPub||adj.needMain||adj.due?.length||adj.overdue?.length||adj.stale?.length||
+      adj.pendStale?.length||adj.schemeFire?.length||adj.fest||adj.gardenMeet||adj.empDue);
+    const factionAgenda=factionOpeningAgenda(state,adj.factionNow&&!namedVisit&&!primaryEvent);
+    adj.factionNow=!!factionAgenda;
+    if(factionAgenda)msg+=factionAgenda;
     const bigEvent=!!(adj.mainPub||adj.needMain||(adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
@@ -4393,7 +4400,7 @@ const Game={
     if(lifeMeeting&&!priorityCue){
       const fixed=npcLifeFixed(lifeMeeting.fixed);
       if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
-      msg+=`\n【相遇·对方的近况】如果当场见人且地点与时机合得上，围绕此人已在做的事展开：${lifeMeeting.opening}。来访者也可以顺势提一嘴，按亲疏决定透露多少。允许玩家问或自己提议帮忙，也允许只打个招呼；别因主控在场就预定结局。只有真演了这件事才在 scene.npcLifeMeeting 写 true。情况不合就照常照面，勿另编一桩案子。`;
+      msg+=npcLifeMeetingBrief(lifeMeeting);
     }
     const guestScent=!adj.fest?craftGuestScent(opts?.hostGuest):null;
     if(guestScent)msg+='\n【待客香】只有'+dispName(guestScent.guest)+'确已进了主控住处、当面相见，才在本轮由本人开口提及'+guestScent.toneName+'的香气。'+
@@ -5487,8 +5494,10 @@ const Game={
     });
     // 群像续写的一段常有两人的行动。只听到半句时不能整段入档，寒暄也不能把幕后变成亲见。
     const journal=meeting?.journal&&observed;
-    const showed=observed&&(journal?matches:sc?.npcLifeMeeting===true||matches||validReport);
-    let fact=validReport?npcLifeText(report.text,80):showed?observed.text:'';
+    const showed=observed&&matches;
+    const reported=validReport&&timelineTextKey(report.text);
+    let fact=validReport?reported&&said.some(line=>line.includes(reported))?npcLifeText(report.text,80):npcLifeText(report.quote,80):showed?observed.text:'';
+    if(showed&&!said.some(line=>line.includes(key))&&!validReport)fact='';
     if(journal){
       const full=key&&said.some(line=>line.includes(key));
       const told=validReport&&timelineTextKey(report.text);

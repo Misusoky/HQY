@@ -2759,7 +2759,7 @@ function courtCueBrief(cue,opening=false){
     '，别说出疑犯或未公开的人名。':'';
   const topic=c.kind==='free'?'「'+c.item+'」'+(c.inquest?'涉及的身后事':''):npcLifeName(c.victim)+(c.inquest?'的身后事':c.kind==='gate'?'求医受阻':'的请印书');
   return '\n【私下见闻】'+npcLifeName(t.who)+'因'+t.why+'才知道这件事，和'+topic+'有关。'+
-    (previous?'上次本人已对主控说过「'+previous+'」，只接下文。':'')+
+    (previous?'上次本人已对主控说过「'+previous+'」，只接下文。':'本人若首次提起，先解释这件事的由来和她如何知道，再说具体见闻。')+
     (opening?'确实私下接见时，可先流露这一桩心事。等候、拒见或有旁人在时一字不提。':'若主控打听此事，本人直接回应。')+
     '提及时由本人用 say 说出「'+t.line+'」，前后语气按性情写。'+(t.proof?'只证实这一点。':'保留传闻语气。')+
     reluctance+'不能推知其余内情或断定死因，不另报 npcRumor、npcActivity 或待办。';
@@ -8193,6 +8193,13 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   return f;
 }
 
+function factionOpeningAgenda(s,allowed){
+  if(!allowed)return '';
+  const f=(s?.factions||[]).find(f=>!f.defunct&&f.step&&f.stepNow!=null&&Number(f.stepNow)===xunSerial(s.time));
+  if(!f||!f.leader||npcStoryExit(s,f.leader))return '';
+  return '\n【本轮派系来意】'+npcLifeName(factionNpcKey(s,f.leader)||f.leader,s)+'打算：'+f.step+
+    '。这一安排尚未发生；若本轮演这件事，从主控能够亲历或当面听见的第一步开始，交代来人、事情与物件的由来，停在玩家可以应对的地方。';
+}
 function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一步、这一步要落到谁身上；本旬已有主戏时各派只留痕迹
   if(!state||!Array.isArray(state.factions)||!state.factions.length)return '';
   const live=state.factions.filter(f=>!f.defunct);
@@ -11801,6 +11808,22 @@ function npcLifePregnancyTick(){
     npcLifeCredit(a,'诞育皇嗣','birth-'+turn);
     npcLifeIssue(id,'皇嗣',npcLifeName(id)+'平安诞下'+gender+name+'。',name);
   }
+}
+function playerKnowsNpcFact(id,fact,s=state){
+  const key=timelineTextKey(fact);
+  if(!key)return false;
+  const n=s?.npcs?.[id],rows=Object.values(n?.activityByXun||{}).flatMap(list=>Array.isArray(list)?list:[]);
+  return rows.some(r=>NPC_ACTIVITY_SOURCES.includes(r?.source)&&timelineTextKey(r.text).includes(key))||
+    (s?.recentConfirmedFacts||[]).some(text=>timelineTextKey(text).includes(key));
+}
+function npcLifeMeetingBrief(meeting){
+  if(!meeting)return '';
+  const known=playerKnowsNpcFact(meeting.npc,meeting.observed?.text),name=npcLifeName(meeting.npc);
+  return '\n【相遇·'+name+'的近况】'+(known?'玩家已收到这件事的消息：':'这是此人经历过的事，玩家此前未收到这段经过：')+
+    String(meeting.observed?.text||meeting.opening)+'。'+
+    (meeting.opening!==meeting.observed?.text?'此刻可谈的后续：'+meeting.opening+'。':'')+
+    (known?'初次提及这件事时简短带出完整来由。':'若她愿意主动说起，先交代事情如何发生、人物与物件及她为何要谈，再说眼下的进展。')+
+    '依此人的处境和亲疏自然开口，给玩家可回应的内容。本人没有见到或只寒暄时，照常相见即可；现场确实谈了这件事才写 scene.npcLifeMeeting=true。';
 }
 function npcLifeMeeting(id,recall=null){
   const n=state.npcs?.[id],a=n?.lifeArc;

@@ -536,3 +536,39 @@ test('笔墨遇 HTTP 或缺回执立即停下，格式不符只纠正一次，�
   assert.equal(calls[4].actionId,calls[5].actionId);
   assert.equal(calls.length,6);
 });
+
+test('普通会面不把派系安排与未读消息当成共同经历；只有授权场景能演新计划',()=>{
+  const {run}=fixture();
+  run(`state.factions=[{name:'西宫',leader:'冯嫔',stance:'主和',goal:'结交',members:['冯嫔'],step:'安排人去扣住画室的掌灯宫女',notes:[{xun:'上旬',text:'安排人去扣住画室的掌灯宫女'}],stepNow:xunSerial(state.time)}];
+    state.chronicle=[{text:'已呈交的竹签',time:'上旬'},{text:'尚未听闻的另一份账册已呈交',time:'本旬'}];
+    state.npcLife={news:[{text:'尚未听闻的另一份账册已呈交'}]};
+    sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[],round:1};`);
+  const opening=run("buildSystem('赴冯嫔之约','appointment')");
+  assert.doesNotMatch(opening,/安排人去扣住画室|尚未听闻的另一份账册/);
+  assert.match(opening,/已呈交的竹签/);
+  assert.match(opening,/第一次引入一件具体事.*交代发生了什么/);
+  assert.match(run("buildSceneSystem('冯嫔')"),/玩家表示不知情.*先补足/);
+  assert.equal(run("factionOpeningAgenda(state,false)"),'');
+  assert.match(run("factionOpeningAgenda(state,true)"),/安排人去扣住画室.*尚未发生/);
+});
+test('NPC已做的事与玩家已知事实分开，第一次见面要有来由，已闻后可接着说',()=>{
+  const {run}=fixture();
+  run(`const fact='冯嫔亲自验过两宫交割的绢料名册，写下核对结果。';
+    state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'核对结果交给了掌事',due:state.turn+1,rev:1};`);
+  assert.match(run("npcLifeMeetingBrief(npcLifeMeeting('冯嫔'))"),/玩家此前未收到.*绢料名册.*核对结果交给了掌事.*先交代/s);
+  run("recordNpcActivity('冯嫔',fact,'亲见',xunSerial(state.time))");
+  assert.match(run("npcLifeMeetingBrief(npcLifeMeeting('冯嫔'))"),/玩家已收到这件事的消息/);
+});
+
+test('只展示半句或寒暄不能凭模型的标记把NPC暗账写成玩家亲见',()=>{
+  const {run}=fixture();
+  run(`const fact='冯嫔亲自将藏书阁借来的画样登记在名册中，又请女史确认归还日期。';
+    state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'画样已归还',due:state.turn+1,rev:1};
+    sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[{who:'npc',name:'冯嫔',text:'妹妹过来喝茶罢。'}]};
+    syncActionState=()=>{};
+    Game.recordSceneActivity({npcLifeMeeting:true},0,npcLifeMeeting('冯嫔'));`);
+  assert.equal(run("Boolean(state.npcs.冯嫔.lastLifeDisclosure)"),false);
+  assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
+  run("sceneCtx.lines=[{who:'npc',name:'冯嫔',text:fact}];Game.recordSceneActivity({npcLifeMeeting:true},0,npcLifeMeeting('冯嫔'))");
+  assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),true);
+});

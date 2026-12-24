@@ -58,6 +58,11 @@ function promptNpcHidden(s,id,n){
   }
   return h;
 }
+function playerKnownChronicle(s){
+  const unread=new Set((s?.npcLife?.news||[]).map(r=>timelineTextKey(r?.text)).filter(Boolean));
+  return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
+}
+const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意，自然引入相关近况。';
 function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
@@ -83,8 +88,6 @@ function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一
     out.factions=s.factions.filter(f=>!exits.has(f.leader)&&!retired(f.name)).map(f=>({
       name:f.name,leader:f.leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,supplyTruce:f.supplyTruce||undefined,supplyChannelLost:f.supplyChannelLost||undefined,
       members:(f.members||[]).filter(w=>!exits.has(w)).slice(0,10),
-      step:String(f.step||'').slice(0,90),
-      notes:(f.notes||[]).slice(-2).map(n=>({xun:n.xun,text:n.text})),
       defunct:!!f.defunct
     }));
     out.world={...out.world,factions:out.factions.map(f=>f.name)}; // 旧字段与派系账同名同源，别让模型看到两套名字
@@ -195,7 +198,7 @@ function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一
     return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
       wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
   }).filter(Boolean);
-  if(Array.isArray(s.chronicle))out.chronicle=retain(s.chronicle).slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
+  if(Array.isArray(s.chronicle))out.chronicle=retain(playerKnownChronicle(s)).slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s,exits);
@@ -337,7 +340,7 @@ function scenePlayerWordBrief(s,who){
   return '\n【此人听到过的主控原话】'+JSON.stringify(spoken)+'。只有已确认的共同经历或这些原话，才能写成以前她亲口对本人说过的话；没有对应记录就谈眼下。';
 }
 function chronicleContinuity(s,focus='',who='',recall=null){
-  const all=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const all=playerKnownChronicle(s);
   const entries=recall?all.filter(recall.keep):all;
   const log=heqinSecret(s)?entries.filter(e=>!heqinCharterTask(e?.text||e,s)&&!/(?:雁国议和|两国和约|母亲的信，径送)/.test(String(e?.text||e))):entries;
   const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
@@ -403,7 +406,7 @@ function buildSystem(focusMsg,kind,recall=null){
   const compact=openingState(state,focusMsg,kind,recall);
   const sisterId=state.familyHouse?.sister;
   const imperial=kind!=='routine'&&emperorOpening(focusMsg);
-  const sys=buildStaticSystem(kind)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg,'',recall)
+  const sys=buildStaticSystem(kind)+(kind==='routine'?'':'\n'+SCENE_COMMON_GROUND)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg,'',recall)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall)
@@ -610,6 +613,7 @@ function sceneRules(social){
   return [
 social?'你正在《红墙引》中扮演皇帝。用他本人的口吻和行动与眼前的她相处。只输出一个 JSON 对象。':'你是文字游戏《红墙引》的主持人。只演场上人物对玩家这一步的反应。只输出一个 JSON 对象。',
 social?'':NO_DIALOGUE_TICS,
+SCENE_COMMON_GROUND,
 social?EMPEROR_TALK_STYLE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
