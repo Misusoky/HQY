@@ -649,3 +649,35 @@ test('代递原单的当面返还按归还语义结算，拒绝归还、计划�
     assert.equal(run('state.protagonist.silver'),expected,reply);
   }
 });
+
+test('专门玩法中已经结算的求助只供剧情承接，不再生成普通待办或再次兑现',()=>{
+  const run=fixture();
+  run(`const aidQuote='我替你递句话。', request='为「冒领宫物」一事向你求助。';
+    player('娘娘近日安好？');say('多劳挂念。');
+    sceneCtx.lines.push({who:'me',text:request,layoutHelp:'case-1'},{who:'npc',name:'方嫔',text:aidQuote,layoutHelp:'case-1'});
+    const task={op:'add',actor:'npc',npc:'方嫔',speaker:'方嫔',source:'say',quote:aidQuote,topic:'请方嫔为冒领宫物一事递话',next:'下月有回音'};
+    audit([],{},[task]);`);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run("Game.sceneItemReviewRows(sceneCtx).some(r=>r.text===aidQuote)"),false);
+  assert.match(run('Game.sceneContextBlock({review:true})'),/已结算求助/);
+  run(`player('请娘娘替我查一查这个月的茶叶份例。');say('这件差事我这就去办，下旬回话。');
+    audit([],{},[{op:'add',npc:'方嫔',actor:'npc',speaker:'方嫔',source:'say',quote:'这件差事我这就去办，下旬回话。',topic:'查茶叶份例',next:'核对茶叶份例'}]);`);
+  assert.equal(run('state.pending.length'),1);
+  assert.match(run('state.pending[0].t'),/茶叶份例/);
+});
+
+test('旧档重复求助待办按承办人、案由和援助收据清理，其他差事保留',()=>{
+  const run=fixture();
+  run(`const title=RESPONSE_CASES.allotment.title;
+    state.schemes=[{id:'case-1',firedTurn:4,response:{kind:'allotment',aid:[{id:'方嫔',points:5,role:'帮忙递话',speech:'我替你递句话。'}]}}];
+    const item=(id,npc,t,quote)=>({id,t,createdTurn:4,dialogueTask:{actor:'npc',npc},work:{note:quote,next:'等回话',due:6}});
+    state.pending=[item('repeat','方嫔','请方嫔为'+title+'一事递话','我替你递句话。'),
+      item('other-case','方嫔','请方嫔为另一件事递话','我替你递句话。'),
+      item('other-npc','沈美人','请沈美人为'+title+'一事递话','我替你递句话。'),
+      item('new-action','方嫔','请方嫔查'+title+'的领物簿','我会查明白。')];
+    pruneSettledResponseAidTasks(state);`);
+  assert.equal(run('state.pending.length'),3);
+  assert.equal(run("state.pending.some(x=>x.id==='repeat')"),false);
+  assert.equal(run("settledResponseAidTask(state,'方嫔',title+'递话','我会去递话。')"),true);
+  assert.equal(run("settledResponseAidTask(state,'方嫔',title+'查领物簿','我会去查。')"),false);
+});

@@ -6536,8 +6536,8 @@ const Game={
     const recent=rows.slice(Math.max(0,end-(withEmperor?32:10)),end);
     // 结算另附逐句实况，只补充其中没有的转述、传闻和系统提示。保留时间、地点、本场账与判定。
     const earlier=includeHistory&&!review?sceneEarlierExchanges(rows.slice(0,end),withEmperor?32:10):'';
-    const context=!includeHistory?[]:review?recent.filter(l=>l.rumor||l.who==='quote'||l.who==='sys'||l.who==='npc'&&!l.name):recent;
-    const lines=context.map(l=>`${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
+    const context=!includeHistory?[]:review?recent.filter(l=>l.layoutHelp||l.rumor||l.who==='quote'||l.who==='sys'||l.who==='npc'&&!l.name):recent;
+    const lines=context.map(l=>`${l.layoutHelp?'已结算求助 · ':''}${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
     const led=(sceneCtx.ledger||[]).slice(-12);
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
@@ -6568,7 +6568,7 @@ const Game={
   },
   sceneItemReviewRows(ctx){
     // 全场复核只看已经展示的动作、台词和旁白，不采用转述或收场新写的证词。
-    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor)});
+    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor&&!row.layoutHelp)});
   },
   sceneItemCandidates(ctx,rows){
     if(!rows?.length)return [];

@@ -595,6 +595,7 @@ function normalizeState(s){
   normalizeLayoutBook(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
+  pruneSettledResponseAidTasks(s);
   s.dialogueReceipts=recentDialogueReceipts(s.dialogueReceipts,s.turn);
   for(const key of ['dialogueFacts','taskUpdates','dialogueGifts'])delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条

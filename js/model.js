@@ -409,7 +409,7 @@ function buildSystem(focusMsg,kind,recall=null){
     +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall)
     +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES+'\n【旧事与见闻】人物名册、交情数值、暗账和当前计划只能说明眼下处境。过去与主控的具体谈话、见过的人、约定和动作，以本档可见记录中的明确内容为准；没有记录就视为首次谈及。宫人归属和皇嗣抚养者按名册而非所在地点判断。')
     +'\n\n'+presenceBrief(state) // 当前外貌/忌惮档位，每旬随存档变化
-    +'\n\n'+addressBrief(state,['event','appointment','banquet'].includes(kind)&&typeof sceneWhoHint!=='undefined'?sceneWhoHint:'')
+    +'\n\n'+addressBrief(state,['event','appointment','banquet'].includes(kind)&&typeof sceneWhoHint!=='undefined'?sceneWhoHint:'',kind!=='routine')
     +(kind==='routine'?'':scenePlayerWordBrief(state,typeof sceneWhoHint!=='undefined'&&sceneWhoHint||imperial&&'皇帝'))
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
     +'\n\n'+personaActTable() // 本档在场人物的性情→言行对照：随存档变动，不能进静态前缀
@@ -614,7 +614,7 @@ social?EMPEROR_TALK_STYLE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
-'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
 '【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
 social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,

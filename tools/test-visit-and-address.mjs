@@ -75,3 +75,15 @@ test('称谓按现位号、双方尊卑和亲疏给出可直接说的话',()=>{
   run("state.protagonist.rank='正九品 采女';state.protagonist.rankEpithet='';state.courtTable=defaultCourtTable();state.courtTable.正九品.names=['奉花','采女'];state.courtRankChoice={grade:'正九品',name:'奉花'}");
   assert.equal(run("sceneAddress('周蘅').callMe"),'李奉花');
 });
+
+test('开场与接话共用按现位份计算的自称，包括自定位号及纠正后的自然台词',()=>{
+  const {run}=fixture();
+  run("state.protagonist.rank='嫔';state.protagonist.rankEpithet='容';state.npcs.周选侍.rank='才人'");
+  assert.match(run("addressBrief(state,'周蘅')"),/对方自称：嫔妾/);
+  assert.match(run("addressBrief(state,'',true)"),/周.*＝嫔妾/);
+  assert.equal(run("sceneNpcSpeech('周蘅','容嫔娘娘肯来，本宫……我受宠若惊。')"),'容嫔娘娘肯来，嫔妾受宠若惊。');
+  assert.equal(run("sceneNpcSpeech('周蘅','臣妾愿听娘娘吩咐。')"),'嫔妾愿听娘娘吩咐。');
+  assert.equal(run("sceneNpcSpeech('周蘅','这本宫内室的名册要留好。她说：「本宫知道了。」')"),'这本宫内室的名册要留好。她说：「本宫知道了。」');
+  assert.equal(run("state.protagonist.rank='采女';sceneNpcSpeech('周蘅','本宫愿送你一枝花。')"),'我愿送你一枝花。');
+  assert.equal(run("sceneNpcSpeech('皇贵妃','嫔妾愿送你一枝花。')"),'本宫愿送你一枝花。');
+});
