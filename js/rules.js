@@ -18518,23 +18518,30 @@ function sceneServantSpeech(who,text){
     return clause.replace(/(^|[，、：:\s]|(?:药|东西|这事|此事|礼|信))本宫(?=[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得)|打听(?:过|了|到|清楚)|见(?:过|了|到)|看(?:过|了|到))/gu,(_,before)=>before+proper);
   })).join('');
 }
-function sceneConsortSelfSpeech(who,text){
+function sceneNpcSelfSpeech(who,text){
   const id=canonicalSceneWho(who),n=state?.npcs?.[id];
-  if(!n||!isConsortNpc(id,n)||isServantWho(id))return text;
-  const proper=npcSelfToPlayer(state,id);
+  const proper=npcSelfToPlayer(state,id)||sceneServantSelf(id);
   if(!proper)return text;
-  const others=(sceneCtx?.cast||[]).map(x=>canonicalSceneWho(x)).filter(x=>x&&x!==id&&state.npcs?.[x]);
-  if(others.some(x=>{const label=npcLifeName(x,state);return label&&text.includes(label+'娘娘，')||label&&text.includes(label+'，')}))return text;
+  if(n&&isConsortNpc(id,n)&&!isEmperorInSave(state,id)&&proper!=='哀家'){
+    const others=(sceneCtx?.cast||[]).map(x=>canonicalSceneWho(x)).filter(x=>x&&x!==id&&state.npcs?.[x]);
+    if(others.some(x=>{const label=npcLifeName(x,state);return label&&(text.includes(label+'娘娘，')||text.includes(label+'，'))}))return text;
+  }
   const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
   return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/[^。！？；;\n]+/gu,clause=>{
-    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作)/u.test(clause))return clause;
-    // 礼制自称只修正明确作为说话人的第一人称，宫室名词及引话保持原意。
-    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾/.test(words)?before+proper:all);
-    return clause.replace(/(^|[，,、：:\s])(臣妾|嫔妾|本宫)(?=$|[，,、：:\s]|[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先受有无怕想肯敢求谢请]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得))/gu,(_,before)=>before+proper);
+    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)/u.test(clause)&&
+      !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)/u.test(clause))return clause;
+    // 自称由当前说话人决定；引话、动作、宫室及复数人称保留原义。
+    clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴/.test(words)?before+proper:all);
+    return clause.replace(/(^|[，,、：:\s])(臣妾|嫔妾|本宫|朕|哀家|奴婢|奴才|老奴|我)(?=$|[，,、：:\s]|[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先受有无怕想肯敢求谢请照看教改等见说问给读写留答感认信让恕许得]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得))/gu,
+      (all,before,self,offset,source)=>{
+        const after=source.slice(offset+all.length);
+        if(self==='我'&&/^(?:们|俩|等[人辈]|辈|方|国|军|朝|家人|家|族)/u.test(after))return all;
+        return before+proper;
+      });
   })).join('');
 }
 function sceneNpcSpeech(who,text){
-  text=sceneConsortSelfSpeech(who,sceneServantSpeech(who,text));
+  text=sceneNpcSelfSpeech(who,sceneServantSpeech(who,text));
   if(!text.includes('小主'))return text;
   const id=canonicalSceneWho(who),npc=state?.npcs?.[id];
   if(!npc||!isConsortNpc(id,npc)||isServantWho(id))return text;

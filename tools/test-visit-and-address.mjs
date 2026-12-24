@@ -87,3 +87,13 @@ test('开场与接话共用按现位份计算的自称，包括自定位号及�
   assert.equal(run("state.protagonist.rank='采女';sceneNpcSpeech('周蘅','本宫愿送你一枝花。')"),'我愿送你一枝花。');
   assert.equal(run("sceneNpcSpeech('皇贵妃','嫔妾愿送你一枝花。')"),'本宫愿送你一枝花。');
 });
+
+test('皇帝、太后、宫人和妃嫔的自称走同一角色规则，引文与复数不误改',()=>{
+  const {run}=fixture();
+  run("state.npcs.皇帝={name:'皇帝',rank:'皇帝'};state.npcs.太后={name:'太后',rank:'太后'};state.npcs.春桃.servant.role='maid'");
+  assert.equal(run("sceneNpcSpeech('皇帝','上回你说那页抄法好，我照着改了两处。')"),'上回你说那页抄法好，朕照着改了两处。');
+  assert.equal(run("sceneNpcSpeech('皇帝','我知道你的意思。我们明日还要一道去。她说：「我愿意。」')"),'朕知道你的意思。我们明日还要一道去。她说：「我愿意。」');
+  assert.equal(run("sceneNpcSpeech('太后','我今日乏了。')"),'哀家今日乏了。');
+  assert.equal(run("sceneNpcSpeech('春桃','我这就去取。')"),'奴婢这就去取。');
+  assert.equal(run("sceneNpcSpeech('皇贵妃','我愿替你说一声。')"),'本宫愿替你说一声。');
+});
