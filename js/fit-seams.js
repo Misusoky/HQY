@@ -284,6 +284,100 @@ const FitSeams=(()=>{
     FitPortraits.drawNeck(ctx);
     ctx.restore();
   }
+  // 每个控制点为原画的行、左右外轮廓、两侧向内的位移。
+  // 领角和肩线分开校准，只在接缝局部取样，前襟和下颌保持原位。
+  const contours={
+    '001':[
+      [277,485,551,0,0],[281,484.9,551.1,1.5,1.5],[284,484,552,2.1,2.1],
+      [286,482,554,2,2],[288,477,559,0,0]
+    ],
+    '045':[
+      [277,485,551,0,0],[281,484.9,551.1,1.5,1.5],[284,484.2,551.8,2.3,2.3],
+      [288,482,554,3.2,3.2],[293,478.4,557.6,1.6,1.6],[299,470,566,0,0]
+    ],
+    chunjian:[
+      [277,485,551,0,0],[282,484.9,551.1,-1,-1],[287,484.4,551.6,-1.6,-1.7],
+      [290,483,553,-1,-1],[292,475,557,0,0]
+    ],
+    feideng:[
+      [277,485,551,0,0],[283,484.8,551.2,-.6,-1.1],[288,484.3,551.7,-1,-1.4],
+      [290,483,553,-.4,-.6],[292,476,558,0,0]
+    ],
+    wuting:[
+      [277,485,551,0,0],[282,484.9,551.1,-1.1,-1.2],[287,484.5,551.5,-1.8,-1.8],
+      [290,483,553,-1,-1],[292,477,558,0,0]
+    ],
+    xingxue:[[277,485,551,0,0],[280,484,554,0,0],[283,479,557,0,0],[287,471,562,0,0]],
+    shuangting:[[277,485,551,0,0],[281,484.8,552,0,0],[285,481,554,0,0],[288,477,557,0,0]],
+    yuelan:[[277,485,551,0,0],[281,484.9,552,0,0],[285,481,554,0,0],[288,477,557,0,0]],
+    '003':[
+      [277,485,551,0,0],[281,484.9,551.1,1.5,1.5],[284,484.5,551.5,2.7,2.7],
+      [288,482.5,553.5,3.3,3.3],[292,480,556,2.6,2.6],[296,478,558,0,0],
+      [301,475.8,560,0,-1],[306,473.2,561.8,0,-1.4],[311,469.9,564,0,0]
+    ]
+  };
+  // 左后领原画以水平断面起笔。沿领口抬起这几列，向两侧及下方渐退。
+  // 参数为领角横坐标、提升量、左右影响半径。仅移动已有布料。
+  const lift={xingxue:[482,4.2,10,5],chunjian:[483,3.2,8,4],
+    feideng:[483,2.7,7,4],wuting:[483,2.4,6,4]};
+  // 排除旧颈侧留在新领口里面的短竖线，取同一行紧邻的原有皮肤。
+  const traces={xingxue:[487,281,288],shuangting:[486,280,290],
+    yuelan:[486,280,283],yutang:[487,281,286]};
+  function fitEdge(ctx,key){
+    const points=contours[key];
+    const corner=lift[key],trace=traces[key];
+    if(!(points||corner||trace)||!ctx.getImageData)return;
+    const x0=448,y0=277,w=140,h=34;
+    const patch=ctx.getImageData(x0,y0,w,h),dst=patch.data;
+    if(trace){
+      const [x,start,end]=trace;
+      for(let y=start;y<end;y++){
+        const center=4*((y-y0)*w+x-x0);
+        for(let dx=-1;dx<=1;dx++){
+          const j=center+dx*4;
+          for(let c=0;c<3;c++)dst[j+c]=dst[center+8+c];
+        }
+      }
+    }
+    function raiseCorner(){
+      const [x,dy,l,r]=corner;
+      for(let row=0;row<24;row++)for(let dx=-l;dx<=r;dx++){
+        const shift=dy*smooth(row/4)*(1-smooth((row-12)/12))*(1-smooth(dx/(dx<0?-l:r)));
+        const to=4*(row*w+x+dx-x0),a=to+4*w*Math.floor(shift),b=a+4*w;
+        const f=shift%1,wa=dst[a+3]*(1-f),wb=dst[b+3]*f;
+        if(wa+wb)for(let c=0;c<3;c++)dst[to+c]=(dst[a+c]*wa+dst[b+c]*wb)/(wa+wb);
+        dst[to+3]=wa+wb;
+      }
+    }
+    if(key==='xingxue')raiseCorner();
+    if(!points){ctx.putImageData(patch,x0,y0);return}
+    const src=dst.slice();
+    let i=0;
+    for(let row=0;row<points[points.length-1][0]-y0;row++){
+      const y=y0+row+.5;
+      while(y>points[i+1][0])i++;
+      const a=points[i],b=points[i+1],prev=points[i-1]||a,next=points[i+2]||b;
+      const span=b[0]-a[0],t=(y-a[0])/span;
+      const value=n=>a[n]+(b[n]-a[n])*smooth(t)+t*(1-t)*span*(
+        (1-t)*(b[n]-prev[n])/(b[0]-prev[0])-t*(next[n]-a[n])/(next[0]-a[0]));
+      for(const side of [1,-1]){
+        const edge=value(side===1?1:2),shift=value(side===1?3:4);
+        for(let col=0;col<70;col++){
+          const x=side===1?col:w-1-col,inside=side*(x+x0+.5-edge);
+          const to=4*(row*w+x);
+          if(inside<-.7){dst[to+3]=0;continue}
+          if(inside>17)break;
+          const sx=x-side*shift*(1-smooth((inside-3)/14));
+          const lo=Math.floor(sx),f=sx-lo,from=4*(row*w+lo);
+          const left=src[from+3]*(1-f),right=src[from+7]*f,alpha=left+right;
+          if(alpha)for(let c=0;c<3;c++)dst[to+c]=(src[from+c]*left+src[from+c+4]*right)/alpha;
+          dst[to+3]=alpha*smooth((inside+.7)/1.4);
+        }
+      }
+    }
+    if(corner&&key!=='xingxue')raiseCorner();
+    ctx.putImageData(patch,x0,y0);
+  }
   // 未开放发妆的版本继续使用原头像。
   function classicHead(portrait){
     const layer=document.createElement('canvas');
@@ -347,6 +441,7 @@ const FitSeams=(()=>{
       FitPortraits.drawNeck(ctx,napes[key]?.[1]??284,roots[key]?.[0]===482);
       ctx.restore();
     }
+    fitEdge(ctx,key);
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
     // 仅在头像覆盖的颈内让衣片渐入，避开两侧领缘。
     if(head!==undefined){

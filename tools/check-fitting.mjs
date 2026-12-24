@@ -609,7 +609,21 @@ async function checkLayers(){
     // 原图对中后的颈缘。只查连通外轮廓，不能用固定宽度的颈条截掉衣角。
     const dx={'wardrobe-001':4,'wardrobe-003':4,'wardrobe-033':5,'wardrobe-034':6,
       'wardrobe-042':6,'wardrobe-043':4,'wardrobe-045':4,'wardrobe-046':5,'wardrobe-047':4}[id];
-    if(dx!==undefined){
+    // 带台阶的三件用校准轮廓做基准，另外六件仍逐像素核对原画。
+    const samples={
+      'wardrobe-001':[[281,485,551],[284,484,552],[290,467,565]],
+      'wardrobe-003':[[281,485,551],[288,482,554],[298,477,559],[305,474,562],[310,470,563]],
+      'wardrobe-045':[[281,485,551],[287,482,554],[293,478,558]]
+    }[id];
+    if(samples){
+      for(const [y,left,right] of samples){
+        const pixels=ctx.getImageData(450,y,136,1).data;
+        const solid=[];
+        for(let i=3;i<pixels.length;i+=4)if(pixels[i]>=128)solid.push(450+(i>>2));
+        if(!solid.length||Math.abs(solid[0]-left)>1||Math.abs(solid[solid.length-1]+1-right)>1)
+          throw Error(id+' 领角位置异常 @ '+[y,solid[0],solid[solid.length-1]]);
+      }
+    }else if(dx!==undefined){
       const raw=empty.getContext('2d');
       raw.clearRect(0,0,1024,400);
       raw.drawImage(layers.full||layers.top,dx,0);
