@@ -23,7 +23,7 @@ const FitSeams=(()=>{
   };
   // 自带颈部的衣片只接合皮肤，不重画交领。中线按颈根取，不能按画布中点取。
   const napes={
-    '001':[514,284], '003':[514,282], '033':[513,288], '034':[512,290],
+    '001':[514,284], '003':[514,300], '033':[513,288], '034':[512,290],
     '042':[512,289], '043':[514,284], '045':[514,284], '046':[513,282],
     '047':[514,285], xingxue:[516,284], daishu:[516,288], yutang:[516,284],
     chunjian:[518,290], feideng:[518,290], wuting:[518,290]
@@ -264,7 +264,7 @@ const FitSeams=(()=>{
     ctx.closePath();ctx.clip();
   }
   // 未开放发妆的版本继续使用原头像。
-  function classicHead(portrait){
+  function classicHead(portrait,fitted=false){
     const layer=document.createElement('canvas');
     layer.width=224;layer.height=277;
     const ctx=layer.getContext('2d');
@@ -282,17 +282,18 @@ const FitSeams=(()=>{
       }
     }
     ctx.putImageData(patch,0,0);
+    if(fitted)FitPortraits.shadeNape(ctx);
     return layer;
   }
-  function headLayer(portrait,hair,style,makeup,color){
-    if(!makeup)return classicHead(portrait);
+  function headLayer(portrait,hair,style,makeup,color,fitted=false){
+    if(!makeup)return classicHead(portrait,fitted);
     return FitPortraits.compose(FitPortraits.project(style,hair),FitPortraits.project(color,makeup));
   }
   function dress(ctx,img,key){
     const p=collars[key],[center,join]=napes[key]||[517,284];
     ctx.save();
     if(p)clipCollar(ctx,p);
-    else clipNape(ctx,join);
+    else if(key!=='003')clipNape(ctx,join);
     garment(ctx,img,key,518-(p?p[0]:center));
     ctx.restore();
   }
@@ -310,6 +311,10 @@ const FitSeams=(()=>{
       ctx.drawImage(layer,0,start,W,H-start,0,start,W,H-start);
     }
     if(p)neck(ctx,p[1]);
+    else if(key==='003'){
+      ctx.save();ctx.beginPath();ctx.rect(485,277,66,4);ctx.clip();
+      FitPortraits.drawNeck(ctx);ctx.restore();
+    }
     if(collarOnly){
       // 与 FitPose 同样先在透明衣片上裁领，再叠在颈部上，保留领边半透明像素的取整次序。
       const layer=document.createElement('canvas');
@@ -318,7 +323,18 @@ const FitSeams=(()=>{
       ctx.drawImage(layer,0,0);
     }else if(hands)FitPose.draw(ctx,key,full||top,hands,dress);
     else dress(ctx,full||top,key);
-    if(!p)FitPortraits.drawNeck(ctx,napes[key]?.[1]??284);
+    if(!p){
+      if(key==='003'){
+        ctx.save();ctx.globalCompositeOperation='source-atop';
+        FitPortraits.drawNeck(ctx,napes[key][1],true);ctx.restore();
+        const pix=ctx.getImageData(448,277,140,11);
+        for(let y=0;y<11;y++)for(let x=0;x<140;x++){
+          const inside=Math.min(x+448+.5-485,551-x-448-.5);
+          pix.data[4*(y*140+x)+3]*=smooth((inside+.7)/1.4);
+        }
+        ctx.putImageData(pix,448,277);
+      }else FitPortraits.drawNeck(ctx,napes[key]?.[1]??284);
+    }
     // 两层单独放大时，硬透明边在高质量插值下会多出一条亮线。
     // 仅在头像覆盖的颈内让衣片渐入，避开两侧领缘。
     if(head!==undefined){
@@ -326,7 +342,7 @@ const FitSeams=(()=>{
       ctx.globalCompositeOperation='destination-out';
       for(let i=0;i<3;i++){
         ctx.globalAlpha=1-smooth((i+.5)/3);
-        ctx.fillRect(485,277+i,66,1);
+        ctx.fillRect(key==='003'?487:485,277+i,key==='003'?62:66,1);
       }
       ctx.restore();
     }
