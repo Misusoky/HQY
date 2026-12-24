@@ -2154,7 +2154,13 @@ const Game={
     const id=chamberChief();
     if(!id||!state.chamberIntel?.told&&!chamberIntelReady()||phase!=='FOCUS_SELECT')return;
     if(Number(state.energy)<focusEnergyCost('社交拜访')){toast('精力不足');return}
-    this.enterPlace('yangxin');this.visitNpc(id);
+    this.visitPalaceStaff(id);
+  },
+  visitPalaceStaff(id){
+    const person=palaceStaffInfo(state,id);
+    if(!person||!person.public&&!state.npcs?.[id]?.known&&layoutRelation(state,id).r==null||phase!=='FOCUS_SELECT'||courtDetained()||npcVisitedThisXun(id))return;
+    if(Number(state.energy)<focusEnergyCost('社交拜访')){toast('精力不足');return}
+    this.enterPlace(person.place);this.visitNpc(id);
   },
   actChamberIntel(action){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -3244,8 +3250,8 @@ const Game={
     const phits=matchPending([who,npc]);
     const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const room=residenceOf(state,visitId);
-    const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。${room?'名册中此人居于'+room+'；此次应到她的实际住处。':''}依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。${leadHint}${pendHint}`;
+    const staff=palaceStaffInfo(state,visitId),room=residenceOf(state,visitId)||staff?.where;
+    const msg=`第${xunNo()}旬第一轮：玩家主动出门拜访「${npc}」。${room?(staff?'此人平日在'+room+'一带当差；此次求见本人，地点写当前当值处。':'名册中此人居于'+room+'；此次应到她的实际住处。'):''}依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。若接见，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。${leadHint}${pendHint}`;
     this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean),ids:hits.map(p=>p.id)}});
   },
   recoverVisitOpening(p,who){

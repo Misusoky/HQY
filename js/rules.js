@@ -5644,7 +5644,7 @@ function addressBrief(s,who='',speech=false){
   const self=a&&npcSelfToPlayer(s,canonicalSceneWho(who)||who);
   const meeting=a?'【这次见面】对方称主控：'+a.callMe+'；主控称对方：'+a.iCall+'；主控自称：'+a.mySelf+(self?'；对方自称：'+self:'')+'。'+(a.亲称?a.亲称+'。':''):'',
     voices=speech&&!a?Object.keys(s.npcs||{}).map(id=>{const self=npcSelfToPlayer(s,id);return self?npcLifeName(id,s)+'＝'+self:''}).filter(Boolean):[];
-  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，自称奴婢、奴才或老奴。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称，台词直接呈现人物说出口的完整话。':'');
+  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，自称奴婢、奴才或老奴。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
 }
 function visitCourtesyBrief(s,guest){
   const n=s?.npcs?.[guest];
@@ -12592,6 +12592,14 @@ function nightSummonAllowed(){
   return ti>=30;
 }
 const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,base:50,slope:1.5,bondLoss:2,successLoss:2};
+function palaceStaffInfo(s,id){
+  const n=s?.npcs?.[id];if(!n||n.servant||s.servantIds?.includes(id)||s.protagonist?.maids?.includes(id)||npcStoryExit(s,id,n))return null;
+  const rank=String(n.rank||'').trim();
+  const knownPublic=/^(?:太监总管|御前总管|侍卫总领|掌事姑姑|太医|院判|医官|御医)$/.test(rank);
+  if(!knownPublic&&!/宫女|宫婢|宫人|侍女|太监|内侍|宦官|姑姑|嬷嬷|女官|女史|侍卫|太医|院判|医官|御医/.test(rank))return null;
+  const place=/太监总管|御前总管|御前内侍/.test(rank)?'yangxin':/太医|院判|医官|御医/.test(rank)?'hospital':/掌事姑姑|女官|女史/.test(rank)?'palaceOffice':'liugong';
+  return {public:knownPublic,place,where:residenceOf(s,id)||PLACES[place].name};
+}
 function chamberChief(s=state){
   return Object.entries(s?.npcs||{}).find(([id,n])=>/太监总管|御前总管/.test(String(n?.rank||''))&&!npcStoryExit(s,id,n))?.[0]||'';
 }
@@ -18549,10 +18557,13 @@ function sceneNpcSelfSpeech(who,text){
     const others=(sceneCtx?.cast||[]).map(x=>canonicalSceneWho(x)).filter(x=>x&&x!==id&&state.npcs?.[x]);
     if(others.some(x=>{const label=npcLifeName(x,state);return label&&(text.includes(label+'娘娘，')||text.includes(label+'，'))}))return text;
   }
+  const titles=n&&isConsortNpc(id,n)?[...new Set([rankWithoutGrade(courtLabel(n.rank,id,state)),rankTitleOf(n.rank)].filter(Boolean))]:[];
+  const bareRank=titles.length?new RegExp('(^|[，,、：:\\s……—])('+titles.map(title=>title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?=[这那不没未已自要会能愿也却只今明便就可应须还替来去送拿取带转递办回知晓听记领在先受有无怕想肯敢求谢请照看等见说问给读写留答感认信让恕许得]|$)','gu'):null;
   const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
   return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/[^。！？；;\n]+/gu,clause=>{
     if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|曾说|她说|他说|称作).*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause)&&
       !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)/u.test(clause))return clause;
+    if(bareRank&&['臣妾','嫔妾'].includes(proper))clause=clause.replace(bareRank,(_,lead)=>lead+proper);
     // 自称由当前说话人决定；引话、动作、宫室及复数人称保留原义。
     clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴[婢才妾嫔]|老奴/.test(words)?before+proper:all);
     return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴[婢才妾嫔]|老奴|我/gu,(self,offset,source)=>{

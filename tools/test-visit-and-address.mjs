@@ -106,3 +106,12 @@ test('皇帝、太后、宫人和妃嫔的自称走同一角色规则，引文�
   assert.equal(run("sceneNpcSpeech('周蘅','何必劳烦娘娘理奴妾，奴嫔这便告退。')"),'何必劳烦娘娘理臣妾，臣妾这便告退。');
   assert.equal(run("sceneNpcSpeech('周蘅','她说：「本宫自会处置。」先来本宫住处，我们一道商议。')"),'她说：「本宫自会处置。」先来本宫住处，我们一道商议。');
  });
+test('自拟位号被用于自称时按本人实际品级校正，第三人称和转述保留',()=>{
+ const {run}=fixture();
+ run("state.protagonist.rank='昭容';state.npcs.周选侍.rank='正八品 选侍';state.courtTable=defaultCourtTable();state.courtTable.正八品.names=['御女']");
+ assert.equal(run("npcSelfToPlayer(state,'周选侍')"),'嫔妾');
+ assert.equal(run("sceneNpcSpeech('周蘅','娘娘肯来，御女这茶便没白沏。御女还没有稳妥的法子。')"),'娘娘肯来，嫔妾这茶便没白沏。嫔妾还没有稳妥的法子。');
+ assert.equal(run("sceneNpcSpeech('周蘅','娘娘可认识徐御女？她说：「御女还未核对。」')"),'娘娘可认识徐御女？她说：「御女还未核对。」');
+ run("state.courtTable.正八品.names=['奉仪']");
+ assert.equal(run("sceneNpcSpeech('周蘅','奉仪愿意效劳。')"),'嫔妾愿意效劳。');
+});

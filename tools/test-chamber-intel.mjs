@@ -90,3 +90,19 @@ test('御前传召与回帖使用本档总管，缺人以职衔传话',()=>{
   run('state.npcs.刘总管.dead=true');
   assert.equal(run('imperialMessengerName()'),'御前内侍');
 });
+test('宫谱列出尚未相识的在册当差人员，并可发起拜访，保留本人宫人名册',()=>{
+ const run=fixture();
+ run('delete state.relationships[chief];state.npcs[chief].known=false;var publicStaff=Object.keys(state.npcs).filter(id=>palaceStaffInfo(state,id)?.public)');
+ assert.equal(run('publicStaff.length'),3);
+ assert.match(run('UI.sheetNpcs()'),/其他宫人（3）/);
+ for(const id of JSON.parse(run('pack(publicStaff)')))assert.ok(run('UI.sheetNpcs()').includes(id));
+ assert.equal(run('UI.relInfo(chief).num'),0);assert.equal(run('UI.relInfo(chief).tag'),'未相识');
+ assert.match(run('UI.sheetNpcDetail(chief)'),/拜访 · 精力/);assert.match(run('UI.sheetNpcDetail(chief)'),/尚不清楚/);
+ assert.equal(run('state.npcs[chief].known'),false);assert.equal(run('Object.hasOwn(state.relationships,chief)'),false);
+ assert.equal(run('UI.gongServantHtml().includes(chief)'),false);
+ assert.ok(run('UI.sheetServantDetail(maid).includes("问话")'));
+ run('var called=[];Game.enterPlace=k=>called.push(k);Game.visitNpc=id=>called.push(id);Game.visitPalaceStaff(chief)');
+ assert.deepEqual(JSON.parse(run('pack(called)')),['yangxin',run('chief')]);
+ run('state.energy=0;Game.visitPalaceStaff(chief)');assert.equal(run('called.length'),2);
+ run('state.npcs[chief].dead=true;');assert.equal(run('UI.sheetNpcs().includes(chief)'),false);
+});
