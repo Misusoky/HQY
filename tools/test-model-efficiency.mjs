@@ -594,3 +594,18 @@ test('只展示半句或寒暄不能凭模型的标记把NPC暗账写成玩家�
   assert.match(run("state.npcs.冯嫔.lastActivityTell.text"),/少了两匹湖色纱/);
   assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
  });
+test('普通相见只给可选话题，玩家问到近况才把当前私事带进对白，暗账仍保留',()=>{
+  const {run}=fixture();
+  run(`const fact='冯嫔亲自清点绒线四箱，发觉有一箱混入旧线。';
+    state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'交割结果已呈女史',due:state.turn+2,rev:1};
+    state.npcs.冯嫔.hidden={当前目标:'请出母家旧账'};
+    sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[],round:1,ordinaryVisit:true,lifeCandidate:npcLifeMeeting('冯嫔'),lifeMeeting:null};`);
+  const opening=run("buildSystem('访冯嫔【寻常相见】','appointment')");
+  assert.doesNotMatch(opening,/混入旧线|交割结果已呈女史|请出母家旧账/);
+  const small=run("buildSceneSystem('冯嫔',false,'今日花开得不错。')");
+  assert.doesNotMatch(small,/混入旧线|交割结果已呈女史|请出母家旧账/);
+  const ask=run("buildSceneSystem('冯嫔',false,'姐姐近日忙什么？')");
+  assert.match(ask,/玩家此前未收到.*混入旧线.*交割结果已呈女史/s);
+  assert.equal(run('state.npcs.冯嫔.lifeArc.observed'),run('fact'));
+  assert.equal(run("Boolean(state.npcs.冯嫔.lastLifeDisclosure)"),false);
+});

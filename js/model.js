@@ -62,7 +62,7 @@ function playerKnownChronicle(s){
   const unread=new Set((s?.npcLife?.news||[]).map(r=>timelineTextKey(r?.text)).filter(Boolean));
   return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
 }
-const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意，自然引入相关近况。';
+const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意。回忆与近况仅是备用谈资，普通相见可以从眼前寒暄、共同兴趣开始，不必自陈近况或提出请托；话题有了自然由头才引入一件。';
 function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
@@ -358,7 +358,7 @@ function chronicleContinuity(s,focus='',who='',recall=null){
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
   return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。每轮写一点新的行动、事实或关系变化。';
+const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。有正事就推进一件；日常闲谈可以只接住话头和情绪。';
 const DIALOGUE_STYLE_CHECK='【核对对白】台词直接给出人物的态度、答复或下一步。答过的沿用，谢绝的转写对方如何处理，委托的由经手人接手，换题就接新话。只有缺一项决定下一步的事实，且现场无法核实时，问一个具体问题。';
 const STORY_OUTPUT_CHECK={
   common:'本轮从上一轮结果接起；who、发言和自称一致。本人话语用 say，引文用 quote，客观经过用 narr。',
@@ -386,6 +386,12 @@ function familyBackstoryContext(messages,save,expect='payload'){
 }
 function openingState(s,msg,kind,recall=null){
   const out=compactState(s,msg,recall);
+  if(String(msg||'').includes('【寻常相见】')){
+    for(const n of Object.values(out.npcs||{})){
+      delete n.arc;delete n.goal;
+      if(n.hidden){n.hidden={...n.hidden};delete n.hidden.当前目标}
+    }
+  }
   if(!['appointment','banquet'].includes(kind))return out;
   // 不在场者仅留身份，避免将陌生人的私事、近期暗账和整本行囊带上桌。
   const ids=npcFocusIds(msg,s);
@@ -705,7 +711,10 @@ function buildSceneSystem(who,interaction=false,choice){
   const recall=sceneCtx?.courtVisit||sceneCtx?.envoy||scope?settledCourtContext(state,choice):null;
   const keep=(...values)=>(!scope||scope.keep(...values))&&(!recall||values.every(recall.keep));
   const prior=rows=>recall?rows.filter(recall.keep):rows;
-  const arc=n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||'';
+  const topicChoice=choice??sceneCtx?.lines?.findLast(l=>l.who==='me')?.text??'';
+  const mayMentionPersonal=!sceneCtx?.ordinaryVisit||!!sceneCtx.lifeMeeting||personalTopicAsk(sceneCtx.lifeCandidate,topicChoice);
+  const arc=mayMentionPersonal?(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''):'';
+  if(!mayMentionPersonal&&hidden)delete hidden.当前目标;
   const strainedTies=scope?Object.entries(n.lifeArc?.ties||{}).filter(([id,value])=>
     Number(value)<0&&state.npcs?.[id]&&!npcStoryExit(state,id)).sort((a,b)=>Number(a[1])-Number(b[1]))
     .slice(0,4).map(([id])=>dispName(id)):[];
@@ -732,7 +741,7 @@ function buildSceneSystem(who,interaction=false,choice){
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
     draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准
     fixedPast:npcLifeFixedResults(who),
-    personalTopic:sceneCtx?.lifeCandidate?.npc===who?npcLifeMeetingBrief(sceneCtx.lifeCandidate):undefined,
+    personalTopic:mayMentionPersonal&&sceneCtx?.lifeCandidate?.npc===who?npcLifeMeetingBrief(sceneCtx.lifeCandidate):undefined,
     fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'

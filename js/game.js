@@ -3276,15 +3276,11 @@ const Game={
     UI.closeSheet();
     const visitId=npcVisitKey(who);
     const npc=dispName(visitId);
-    const hits=matchLeads(whoNamesOf(who));
-    const phits=matchPending([who,npc]);
-    const leadHint=hits.length?`\n【呼应引线】此人与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑真相关的推进或了结——能兑现的当旬兑现并回写台账；暂不能的让会面与之产生实质关联（新信息、态度变化、埋下下一步）即可，不必每条都演到。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
-    const pendHint=phits.length?`\n【呼应待续】此次行动与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请在本旬演绎中顺手办理或问起此事，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
     const staff=palaceStaffInfo(state,visitId),room=residenceOf(state,visitId)||staff?.where;
     const staffVisit=staff||palaceStaffFearDefault(state.npcs[visitId])!=null;
     const arrival=staffVisit?'玩家前往当值处见「'+npc+'」。'+(room?'此人平日在'+room+'一带当差；地点写当前当值处。':'')+'依宫廷礼制，妃嫔是主位，宫人是当差之人：按职分上前行礼、听候问话。尊重御前及各处当值规矩；若正在办差或不在，可说明实情另候，不以宫人个人准许为见面资格。':'玩家主动出门拜访「'+npc+'」。'+(room?'名册中此人居于'+room+'；此次应到她的实际住处。':'')+'依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。';
-    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。${leadHint}${pendHint}`;
-    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean),ids:hits.map(p=>p.id)}});
+    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
+    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean)}});
   },
   recoverVisitOpening(p,who){
     if(!p||p._exitBlocked||!who||npcStoryExit(state,who))return;
@@ -4406,7 +4402,10 @@ const Game={
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
     if(gear.length)msg+='\n随身物：'+gear.map(x=>x.name).join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
-    const adj=adjudicatePlots(opts&&opts.skipDice,(opts&&opts.mode)||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
+    const ordinaryVisitRequested=!!(opts?.visitId||opts?.socialAppointment||opts?.meetWho||opts?.displayGuest)&&
+      !opts?._npcLifeVisitor&&!opts?._pendingWork&&!opts?._schemePop&&!opts?._mainPubPop;
+    const mode=opts?.mode;
+    const adj=adjudicatePlots(opts&&opts.skipDice,mode&&ordinaryVisitRequested?{...mode,casualVisit:true}:mode||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
     if(opts&&opts.meetWho)adj.gardenMeet=opts.meetWho; // 御花园偶遇命中：本轮必须触发与这个人的 scene 事件
     for(const sc of (adj.schemeFire||[]))if(sc.firedTurn==null)sc.firedTurn=state.turn; // 发难已交给本轮：同旬不再重复强弹，下一旬没应对才结账
     for(const sc of (adj.schemeClue||[]))sc.clueShown=true;
@@ -4433,8 +4432,14 @@ const Game={
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
     if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho),recall);
     const lifeCandidate=meetingWho&&!adj.fest?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
-    const lifeMeeting=!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
-    const priorityCue=npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
+    const ordinaryVisit=ordinaryVisitRequested&&!adj.fest&&
+      !adj.due.length&&!adj.overdue.length&&!adj.schemeFire.length;
+    const shareNews=!ordinaryVisit||ordinaryVisitNews(state,canonicalSceneWho(meetingWho));
+    if(ordinaryVisit)msg+='\n【寻常相见】这是普通交游，先从眼前环境、礼数与对方此刻的兴致接话。'+
+      (shareNews?'对方若真有想分享的事，可以自然谈起一件；先给主控回应的空间。':'开场只作自然寒暄，等主控开口；近况与旧事留到话题实际涉及的时候。')+
+      '已做过的准备以玩家实际选择为准，直接从相见写起；先把一件事说完，等待主控接话。';
+    const lifeMeeting=shareNews&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
+    const priorityCue=shareNews&&npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
     if(lifeMeeting&&!priorityCue){
       const fixed=npcLifeFixed(lifeMeeting.fixed);
       if(fixed)msg+='\n【固定暗流】「'+fixed.title+'」。只演眼下见到的事，结局由游戏另行结算。';
@@ -4448,7 +4453,7 @@ const Game={
     const lookGuest=canonicalSceneWho(opts?.displayGuest||opts?.visitId);
     const canLookTalk=lookGuest&&isConsortNpc(lookGuest,state.npcs?.[lookGuest])&&
       !bigEvent&&!opts?._schemePop&&!opts?._mainPubPop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
-    const visitCue=canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
+    const visitCue=shareNews&&canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
     const writing=opts?.freeAction&&!bigEvent?opts.mode.text:'';
     const attempt=writing?planCourtMove(writing):null;
     const counsel=writing?planCourtCounsel(writing,'',attempt):null;
@@ -4530,6 +4535,7 @@ const Game={
         p._counsel=commitCourtCounsel(counsel,[],null,{missed,delivered:p.narrative});
         if(p._counsel&&p.hasEvent)p.narrative=[p.narrative,p._counsel].filter(Boolean).join('\n');
       }
+      p._ordinaryVisit=ordinaryVisit;
       p._npcLifeCandidate=visitCue?null:lifeCandidate;
       if(p.scene?.npcLifeMeeting===true&&p._npcLifeCandidate)p._npcLifeMeeting=lifeMeeting;
       if(opts?.visitId&&p.scene&&residenceOf(state,opts.visitId)){
@@ -5372,6 +5378,7 @@ const Game={
     const adj0=Game._lastAdj||{};
     sceneCtx.promotion=!!p._promotion;
     sceneCtx.envoy=sceneEnvoy(p);
+    sceneCtx.ordinaryVisit=p._ordinaryVisit===true;
     sceneCtx.lifeCandidate=sceneCtx.envoy?null:p._npcLifeCandidate||null;
     sceneCtx.lifeMeeting=sceneCtx.envoy?null:p._npcLifeMeeting||null;
     sceneCtx.courtVisit=p._courtVisit===true;

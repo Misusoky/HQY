@@ -4633,6 +4633,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
+  const casualLedger=!!mode?.casualVisit&&!schemeFire&&!due.length&&!overdue.length&&!stale.length&&!pendStale.length;
   const lines=[];
   if(festJoining){lines.push(festivalBlock(fest));lines.push(festApproachBlock(fest,meta,now));}
   else if(fest&&state.lastFestSerial===now)lines.push(`【节令】主控已赴「${fest.name}」，不再重复摆宴；只在自然相关时承接余波。`);
@@ -4640,7 +4641,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else {const soon=festivalSoon(state.time);if(soon)lines.push(`【节令·预告】下一场固定节宴：${festWhen(soon.fest)}「${soon.fest.name}」（每年此旬必至）。本旬不必演，可让主控听见备办风声，或提前备办献物、衣裳、贺礼。`)}
   if(overdue.length)lines.push(`【须立即兑现·已超期】${overdue.map(describePlot).join('；')}。本轮必须触发，且正文须体现其搁置期间发酵的后果；原场景不成立时，改写为符合当前处境的兑现方式。`);
   if(due.length)lines.push(`【须兑现·本旬到期】${due.map(describePlot).join('；')}。本轮必须触发，嵌入主控所选重心场景自然发生。`);
-  if(parked&&(parkedList.length||staleAll.length||pendStaleAll.length)){
+  if(!casualLedger&&parked&&(parkedList.length||staleAll.length||pendStaleAll.length)){
     const others=[...parkedList.map(describePlot),...staleAll.map(describePlot),...pendStaleAll.map(pendText)];
     lines.push(mode.kind==='fest'
       ? `【节宴·另案】这些账目不在本场宴里了结：${others.join('；')}。宴是照常过的，不因它们改戏；席间有人顺口提起、或主控自己想起，带一句即可，不当场逼迫、不结账，下个旬首另行催办。`
@@ -4651,7 +4652,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!pendStale.includes(x));
-  if(freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
+  if(!casualLedger&&freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，就此停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
@@ -4669,7 +4670,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，等玩家应对。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并逐字引用本场实据。不得代扣宠爱与忌惮。不按按钮判输赢；没有演出胜负时可以暂时停住。');
   { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
     const activeNow=activePlots();
-    if(activeNow.length){
+    if(!casualLedger&&activeNow.length){
       const persons=[...new Set([
         ...Object.keys(state.relationships||{}),
         ...(((state.world||{}).keyServants)||[]).map(s=>String(s).replace(/（[^）]*）|\([^)]*\)/g,'').trim())
@@ -4691,8 +4692,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
       lines.push(`【自查·在途账目】以下条目仍在账上（stage=进行中）。请逐条对照截至本旬已真实发生的剧情事实（含手作记录、行囊变动、人物相处、面板数值）自查：条件其实已经满足的——东西已做成并送出/被收下、事已办成、约定已履行、数值已达成——本轮必须兑现（stage 改"已兑现"，写任务进度（积分由前端按条目发放）），不得继续挂账；确未发生的照实留账，可顺手在 note 写一句现状。客观线索仅供对照、不作裁决，以剧情事实为准：\n${rows.map((r,i)=>`${i+1}. ${r}`).join('\n')}`);
     }
   }
-  if(ledged.length||mainPub)lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
-  if(parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
+  if(!casualLedger&&(ledged.length||mainPub))lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
+  if(!casualLedger&&parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
   return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
@@ -11857,6 +11858,20 @@ function playerKnowsNpcFact(id,fact,s=state){
   return rows.some(r=>NPC_ACTIVITY_SOURCES.includes(r?.source)&&timelineTextKey(r.text).includes(key))||
     (s?.recentConfirmedFacts||[]).some(text=>timelineTextKey(text).includes(key));
 }
+function ordinaryVisitNews(s,id){
+  if(!s||!id||!['familiar','close','ally'].includes(relTier(id).key))return false;
+  return hashStr([s.time?.era,s.protagonist?.name,s.turn,id,'visit-news'].join('|'))%100<25;
+}
+function personalTopicAsk(meeting,choice){
+  if(!meeting||!choice)return false;
+  const question=String(choice).replace(/（[^）]*）|\([^)]*\)/g,'').trim();
+  if(/近况|近来|近日|最近|这几日|这些日子|这阵子|忙什么|可有什么事|有何心事|怎么了|如何了|后来如何|有眉目|进展|说来听听/.test(question))return true;
+  const key=timelineTextKey(question);
+  if(key.length<4)return false;
+  const fact=timelineTextKey([meeting.observed?.text,meeting.opening].filter(Boolean).join(''));
+  for(let i=0;i<=key.length-4;i++)if(fact.includes(key.slice(i,i+4)))return true;
+  return false;
+}
 function npcLifeMeetingBrief(meeting){
   if(!meeting)return '';
   const known=playerKnowsNpcFact(meeting.npc,meeting.observed?.text),name=npcLifeName(meeting.npc);
@@ -11864,7 +11879,7 @@ function npcLifeMeetingBrief(meeting){
     String(meeting.observed?.text||meeting.opening)+'。'+
     (meeting.opening!==meeting.observed?.text?'此刻可谈的后续：'+meeting.opening+'。':'')+
     (known?'初次提及这件事时简短带出完整来由。':'若她愿意主动说起，先交代事情如何发生、人物与物件及她为何要谈，再说眼下的进展。')+
-    '依此人的处境和亲疏自然开口，给玩家可回应的内容。本人没有见到或只寒暄时，照常相见即可；现场确实谈了这件事才写 scene.npcLifeMeeting=true。';
+    '这只是一件备用谈资，按亲疏及当下话题决定是否说。先接主控眼下的言行，寻常寒暄可以不提此事；一场最多自然引出一件相关近况。本人没有见到或只寒暄时，照常相见即可；现场确实谈了这件事才写 scene.npcLifeMeeting=true。';
 }
 function npcLifeMeeting(id,recall=null){
   const n=state.npcs?.[id],a=n?.lifeArc;
