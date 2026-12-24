@@ -869,7 +869,7 @@ const UI={
       }
     }
     const mine=heirMine(state);
-    const heirs=mine.map(h=>`<button class="itemrow" onclick="UI.goSheet('子女')"><span>${esc(h.gender)}${esc(h.name)}</span><span class="cnt">${h.age}岁${h.health==='偏弱'?' · 体弱':''} · 学识${Math.round(Number(h['学识'])||0)} 礼仪${Math.round(Number(h['礼仪'])||0)}</span><span class="go">教养›</span></button>`).join('');
+    const heirs=mine.map(h=>`<button class="itemrow" onclick="UI.goSheet('子女')"><span>${esc(h.gender)}${esc(h.name)}</span><span class="cnt">${heirAgeOf(h,state.turn)}岁${h.health==='偏弱'?' · 体弱':''}${heirFamilyRequest(h)?' · 有话想说':''} · 学识${Math.round(Number(h['学识'])||0)} 礼仪${Math.round(Number(h['礼仪'])||0)}</span><span class="go">教养›</span></button>`).join('');
     return `<div class="sec"><div class="sec-cap">孕事与皇嗣</div>
       ${preg||'<div class="sheet-note">尚无身孕。</div>'}
       ${heirs||'<div class="sheet-note">尚无子女。</div>'}
@@ -885,9 +885,46 @@ const UI={
     body.scrollTop=0;
     $('#actModal').classList.add('on');
   },
+  heirFamilyActions(h,i){
+    if(!heirCanLearn(h))return '';
+    const request=heirFamilyRequest(h);
+    const rows=heirFamilyActList(h).map(([k,a])=>{
+      const why=heirFamilyStatus(h,k);
+      return `<button class="npcrow heir-family-action" ${why?'disabled':''} onclick="Game.heirFamilyAction(${i},'${k}')">
+        <span class="nr-main"><span class="nr-name">${a.label}</span>${why?`<span class="nr-role">${esc(why)}</span>`:''}</span>
+        <span class="nr-rel num">精力 ${a.cost}</span></button>`;
+    }).join('');
+    return `<div class="heir-family"><div class="sec-cap">相伴</div>
+      ${request?`<div class="heir-request"><span class="em">${esc(h.name)}</span> · ${esc(request.text.replace(h.name,''))}</div>`:''}
+      ${rows}</div>`;
+  },
+  heirFamilyResult(h,label,flavor,deltas,kind){
+    $('#actTitle').innerHTML=this.markHtml(esc(h.name+' · '+label));
+    $('#actBody').innerHTML=this.markHtml(`<div class="heir-visit heir-family-result">
+      ${kind==='garden'?'<div class="heir-garden-view" role="img" aria-label="御花园"></div>':''}
+      <div class="heir-story">${esc(flavor).replace(/\n/g,'<br>')}</div>
+      <div class="heir-result-deltas">${deltas.map(d=>`<div class="delta">${esc(d)}</div>`).join('')}</div></div>`);
+    $('#actModal').classList.add('on');
+  },
+  heirTalkBox(session){
+    const h=session.child;
+    $('#actTitle').innerHTML=this.markHtml(esc('聊天 · '+h.name));
+    $('#actBody').innerHTML=this.markHtml(`<div class="heir-visit heir-talk">
+      <div class="heir-talk-rows">${session.lines.slice(-16).map(l=>`<div class="heir-talk-row ${l.who==='me'?'is-me':''}">
+        ${l.who==='me'?'<span>你</span>':`<span>${esc(h.name)}</span>`}
+        <p>${l.act?'（'+esc(l.text)+'）':esc(l.text)}</p></div>`).join('')}</div>
+      ${session.charged?`<div class="heir-talk-receipt">亲密度 +${session.gain} · 精力 −${session.energy}</div>`:''}
+      ${session.error?`<div class="heir-info" role="status">${esc(session.error)}</div>`:''}
+      <textarea id="heirTalkInput" rows="2" maxlength="500" placeholder="跟孩子说些什么…" ${session.busy?'disabled':''}>${esc(session.draft||'')}</textarea>
+      <div class="setbtns"><button class="btn btn-line heir-talk-send" onclick="Game.sendHeirTalk()" ${session.busy?'disabled':''}>${session.busy?'等孩子回话…':'说话'}</button></div>
+    </div>`);
+    $('#actModal').classList.add('on');
+    const rows=$('#actBody .heir-talk-rows');if(rows)rows.scrollTop=rows.scrollHeight;
+    const parent=$('#actBody');if(parent)parent.scrollTop=parent.scrollHeight;
+  },
   heirGrowth(h,i,acts,stats){
     const g=h.growth||{},age=heirAgeOf(h,state.turn),visitor=heirVisitor(h);
-    const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':'学龄期';
+    const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':age<13?'学龄期':'少年期';
     const choices=heirContacts(h).filter(id=>id!==visitor);
     const l=g.leaf,ready=heirLeafReady(h),resume=heirLeafAvailable(h);
     const canVisit=visitor&&g.lastVisit!==state.turn;
@@ -908,6 +945,8 @@ const UI={
     }
     return `<div class="heir-detail">
       <div class="heir-stage">${stage}　·　${esc(h.traits?.join('、')||'性情待察')}${h.health==='偏弱'?' · 体弱':''}</div>
+      ${this.meter('亲密度',h.依赖||0,'m-ink')}
+      ${this.heirFamilyActions(h,i)}
       ${story}
       ${acts}
       ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
@@ -943,7 +982,7 @@ const UI={
       const tr=(Array.isArray(h.traits)&&h.traits.length)?h.traits.join('、'):'';
       const tinfo=h.teacher?`${esc(h.teacher.name)} · ${esc(h.teacher.label||'')}`:'未择师';
       const detail=index!==undefined&&heirCanLearn(h)&&phase==='FOCUS_SELECT';
-      const acts=HEIR_ACTIONS.map(a=>{
+      const acts=HEIR_ACTIONS.filter(a=>a.k!=='bond'||heirAgeOf(h,state.turn)>12).map(a=>{
         const capped=(Number(h[a.cap])||0)>=100;
         const young=heirAgeOf(h,state.turn)<a.min;
         const cost=a.k==='bond'?10:focusEnergyCost('子女教育');
@@ -956,11 +995,12 @@ const UI={
       const stats=`${this.meter('学识',h['学识']||0,'m-indigo')}
         ${this.meter('礼仪',h['礼仪']||0,'m-gold')}
         ${this.meter('体魄',h['体魄']||0,'m-cinnabar')}
-        ${this.meter('依赖',h['依赖']||0,'m-ink')}`;
+        ${this.meter('亲密度',h['依赖']||0,'m-ink')}`;
       const header=`<div class="sec-cap heir-name">${esc(h.name)} · ${esc(h.gender)} · ${heirAgeOf(h,state.turn)}岁</div>`;
       if(detail)return `<div class="sec">${header}${this.heirGrowth(h,i,acts,stats)}</div>`;
       return `<div class="sec">${header}
         <div class="itemrow"><span>性情</span><span class="cnt">${esc(tr||'—')}${h.health==='偏弱'?' · 体弱':''}</span></div>
+        ${this.heirFamilyActions(h,i)}
         ${stats}
         <div class="itemrow"><span>师傅</span><span class="cnt">${tinfo}</span></div>
         <div class="setbtns"><button class="minibtn" ${!heirCanLearn(h)||heirAgeOf(h,state.turn)<3?'disabled':''} onclick="UI.goSheet('择师',${i})">择师${heirAgeOf(h,state.turn)<3?'（三岁起）':''}</button></div>

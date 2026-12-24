@@ -2514,7 +2514,7 @@ const Game={
     const energy=Math.round(state&&state.energy!=null?state.energy:ENERGY_MAX);
     const childButtons=this._place==='nursery'?heirMine(state).map(h=>{
       const i=state.heirs.indexOf(h);
-      return `<button type="button" class="place-act" onclick="Game.openNurseryHeir(${i})"><span>${esc(h.name)}</span></button>`;
+      return `<button type="button" class="place-act" onclick="Game.openNurseryHeir(${i})"><span>${esc(h.name)}</span>${heirFamilyRequest(h)?'<span class="pa-cost">有话想说</span>':''}</button>`;
     }).join(''):'';
     $('#placeActs').innerHTML=childButtons+p.acts.map((a,i)=>{
       if(a.show&&!a.show())return '';
@@ -2718,6 +2718,82 @@ const Game={
     syncActionState();
     UI.renderSheet('子女详情');
     UI.actResult('叶谱 · '+h.name,text,[]);
+  },
+  heirFamilyAction(i,kind){
+    const h=state.heirs?.[i],a=HEIR_FAMILY_ACTS[kind];
+    if(phase!=='FOCUS_SELECT'||!a||!h)return;
+    const reason=heirFamilyStatus(h,kind);
+    if(reason){toast(reason);return}
+    if(kind==='talk'){this.startHeirTalk(i);return}
+    ensureXunBook();
+    const scene=heirFamilyScene(h,kind);
+    const before=Math.min(100,Math.max(0,Number(h.依赖)||0));
+    const gain=Math.min(100-before,Math.max(1,paceDelta(1+scene.extra)));
+    h.依赖=before+gain;
+    state.energy=Math.max(0,(Number(state.energy)||0)-a.cost);
+    logXunAction('子女·'+a.label);
+    heirFamilyRecord(h,kind,scene.text,scene.memory,gain);
+    syncActionState();UI.updateStatusbar();
+    if($('#sheet')?.classList.contains('on'))UI.renderSheet($('#sheetTitle').textContent==='子女详情'?'子女详情':'子女');
+    UI.heirFamilyResult(h,a.label,scene.text,[`亲密度 +${gain}（${before} → ${h.依赖}）`,`精力 −${a.cost}`],kind);
+  },
+  startHeirTalk(i){
+    const h=state.heirs?.[i];
+    if(phase!=='FOCUS_SELECT'||heirFamilyStatus(h,'talk'))return;
+    const f=heirFamilyOf(h),age=heirAgeOf(h,state.turn),old=f.memories?.at(-1),request=heirFamilyRequest(h);
+    let opener;
+    if(f.missed==='talk')opener='上回没等到母妃……今天能多坐一会儿吗？';
+    else if(request?.kind==='talk')opener='母妃来了！我正有事想跟你说。';
+    else if(age<4)opener='母妃，你来陪我呀！';
+    else if(old&&old.kind!=='talk')opener='母妃，我还记得上回你来看我的时候。';
+    else if(/沉静|害羞|胆小/.test(Array.isArray(h.traits)?h.traits.join(' '):String(h.traits||'')))opener='母妃……你今儿忙不忙？';
+    else opener=age>=6?'母妃，今儿我想和你说会儿话。':'母妃，你听我说！';
+    this._heirTalk={owner:state,epoch:runEpoch,turn:state.turn,i,child:h,lines:[{who:'child',text:opener.replaceAll('母妃',heirMotherAddress())}],charged:false,busy:false};
+    UI.heirTalkBox(this._heirTalk);
+  },
+  async sendHeirTalk(){
+    const session=this._heirTalk;
+    if(!session||session.busy||session.owner!==state||session.epoch!==runEpoch||session.turn!==state.turn||phase!=='FOCUS_SELECT')return;
+    const h=session.child;
+    if(state.heirs?.[session.i]!==h||heirFamilyAccess(h,'talk')||!session.charged&&heirFamilyStatus(h,'talk'))return;
+    const input=$('#heirTalkInput'),said=String(input?.value||'').trim().slice(0,500);
+    if(!said)return;
+    const age=heirAgeOf(h,state.turn),f=heirFamilyOf(h);
+    const snapshot={姓名:h.name,年龄:age,性别:h.gender,性情:h.traits||[],亲密度:Number(h.依赖)||0,生母:h.mother,抚养人:h.raisedBy||h.mother,
+      学识:h.学识||0,礼仪:h.礼仪||0,近来:f.memories?.slice(-4).map(x=>({事:x.memory,经过:x.text}))||[],称呼:heirMotherAddress(),本次邀约:heirFamilyRequest(h)?.text||'',本轮之前:session.lines.slice(-8),玩家说:said};
+    session.busy=true;session.error='';session.draft=said;
+    const controller=new AbortController();session.controller=controller;
+    UI.heirTalkBox(session);
+    const inkAction=storyInk('story');
+    if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),'story')&&!inkAction){session.busy=false;session.error='笔墨回执未能建立，请重试。';UI.heirTalkBox(session);return}
+    const valid=()=>this._heirTalk===session&&state===session.owner&&session.epoch===runEpoch&&session.turn===state.turn&&phase==='FOCUS_SELECT'&&$('#actModal')?.classList.contains('on')&&!controller.signal.aborted;
+    try{
+      const system='你是架空宫廷游戏中一个孩子。本场只有孩子与母妃，按给定实龄、性情、亲密度、已发生的来往和玩家此刻的话自然接话，使用资料中的确切称呼。两至五岁用短小具体的句子，只谈身边生活，年长孩子也有自己的心思，不替成年人作主、不替母妃发言。只描写眼前动作及孩子说的话，不编造已发生的大事或实际数值、赠物、承诺兑现和宫斗决定。允许撒娇、害羞、闹脾气、提出一个小愿望；根据母妃说的话回应，不重复提问。返回 JSON：{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"孩子姓名","parts":[{"type":"act","who":"孩子姓名","text":"动作"},{"type":"say","who":"孩子姓名","text":"一句话"}]}}。总字数不超过100。';
+      const data=JSON.stringify(snapshot);
+      const raw=await callModel(data,{modelLane:'story',maxTokens:350,inkAction,signal:controller.signal,privateLife:true,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:data}]});
+      if(!valid())return;
+      const p=parsePayload(raw),parts=Array.isArray(p.scene?.parts)?p.scene.parts:[];
+      const clean=parts.filter(x=>(x.type==='act'||x.type==='say')&&(!x.who||x.who===h.name)&&typeof x.text==='string'&&x.text.trim())
+        .filter(x=>x.type!=='say'||heirMaySay(state,h.name,x.text)).map(x=>({who:'child',act:x.type==='act',text:x.text.trim().slice(0,120)}));
+      if(!clean.length||!clean.some(x=>!x.act))throw new Error('孩子没有说出有效的回话');
+      if(!session.charged){
+        if(heirFamilyStatus(h,'talk'))throw new Error('现在不能继续这次聊天');
+        ensureXunBook();
+        const before=Math.min(100,Math.max(0,Number(h.依赖)||0)),gain=Math.min(100-before,Math.max(1,paceDelta(heirFamilyRequest(h)?.kind==='talk'?2:1)));
+        h.依赖=before+gain;state.energy=Math.max(0,(Number(state.energy)||0)-HEIR_FAMILY_ACTS.talk.cost);
+        logXunAction('子女·聊天');
+        heirFamilyRecord(h,'talk',said+'\n'+clean.map(x=>x.text).join('。'),heirMotherAddress()+'与孩子说话',gain);
+        session.charged=true;session.gain=gain;session.energy=HEIR_FAMILY_ACTS.talk.cost;
+      }else{
+        const rows=heirFamilyOf(h,true).memories,record=rows?.at(-1);
+        if(record?.kind==='talk'&&record.turn===state.turn)record.text=(record.text+'\n'+said+'\n'+clean.map(x=>x.text).join('。')).slice(-300);
+      }
+      session.lines.push({who:'me',text:said},...clean);session.draft='';
+      syncActionState();UI.updateStatusbar();
+      if($('#sheet')?.classList.contains('on'))UI.renderSheet($('#sheetTitle').textContent==='子女详情'?'子女详情':'子女');
+      if(inkAction)void settleTrialInk(inkAction,raw);
+    }catch(e){if(valid())session.error=e.noKey?'请先在设置里接入接口或选择笔墨。':'这次没听清，重新发送即可。'}
+    finally{if(valid()){session.busy=false;session.controller=null;UI.heirTalkBox(session)}}
   },
   trainHeir(i,kind){ // 子女教养：本地结算，不调模型；按年龄开项，按主控才艺与师傅定进益
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -3614,6 +3690,7 @@ const Game={
     this.tickOpeningSchemes(); // 人选、案号和预警都随旬首一起保存
     if(this.showCourtEnding())return;
     tickHeirRites(); // 洗三与满月各到其旬，前端记礼，不进普通回话。
+    tickHeirFamily();
     syncActionState();UI.updateStatusbar();
     phase='FOCUS_SELECT'; // 新的一旬从住处即可直接安排行事
     UI.goHome();
@@ -4244,6 +4321,7 @@ const Game={
   dismissRest(){UI.hideRestTip();this.wake()},
   closeActResult(){
     $('#actModal').classList.remove('on');
+    if(this._heirTalk){this._heirTalk.controller?.abort();this._heirTalk=null;}
     if(this.showCourtEnding())return;
     if($('#actBody').firstElementChild?.classList.contains('heir-visit'))return; // 探望仍留在子女详情，不走旬务收场
     if((state.energy??0)<0){this.collapse();return}

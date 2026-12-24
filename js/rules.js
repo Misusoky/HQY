@@ -12950,6 +12950,118 @@ function heirMine(s){ // 主控能教养的：亲生或抚养
 function heirCanLearn(h){
   return !!h&&heirMine(state).includes(h)&&!h.dead&&h.alive!==false&&!npcStoryExit(state,h.name);
 }
+// 每个孩子沿用原有依赖值，生活来往单独留下真实记忆。
+const HEIR_FAMILY_ACTS={
+  hold:{label:'抱哄',min:0,max:2,cost:8},
+  play:{label:'陪玩',min:1,max:12,cost:10},
+  talk:{label:'聊天',min:2,cost:10},
+  garden:{label:'同游御花园',min:2,cost:15}
+};
+function heirMotherAddress(){return rankTitleOf(state.protagonist.rank)==='皇后'?'母后':'母妃'}
+function heirFamilyOf(h,create=false){
+  if(!h)return {};
+  if(create){h.growth??={};h.growth.family??={};return h.growth.family}
+  return h.growth?.family||{};
+}
+function heirFamilyAccess(h,kind){
+  const a=HEIR_FAMILY_ACTS[kind];
+  if(!a||!heirCanLearn(h)||cityTripActive(state))return '眼下不能相见';
+  if(h.raisedBy&&h.raisedBy!==state.protagonist.name)return '孩子由别宫抚养，暂不能自行带走';
+  const locked=state.mainLine?.fanScroll?.facts?.noPrivateVisit;
+  if(locked&&(locked===h.id||locked===h.name))return '御前有令，暂不能单独相见';
+  const age=heirAgeOf(h,state.turn);
+  if(age<a.min||a.max!=null&&age>a.max)return '年龄未到';
+  if(kind==='garden'&&(courtDetained()||h.health==='病重'||h.health==='卧床'))return '眼下不宜出门';
+  return '';
+}
+function heirFamilyStatus(h,kind){
+  const a=HEIR_FAMILY_ACTS[kind],why=heirFamilyAccess(h,kind);
+  if(why)return why;
+  if(heirFamilyOf(h).used?.[kind]===state.turn)return '本旬已完成';
+  if((state.energy??0)<a.cost)return '精力不足';
+  return '';
+}
+function heirFamilyActList(h){
+  const age=heirAgeOf(h,state.turn);
+  return Object.entries(HEIR_FAMILY_ACTS).filter(([,a])=>age>=a.min&&(a.max==null||age<=a.max));
+}
+function heirFamilyRequest(h){
+  const r=heirFamilyOf(h).request;
+  return r&&r.turn===state.turn&&!r.done&&!heirFamilyAccess(h,r.kind)?r:null;
+}
+function tickHeirFamily(){
+  const now=state.turn;
+  let queued=heirMine(state).some(h=>heirFamilyOf(h).request?.turn===now);
+  for(const h of heirMine(state)){
+    const f=heirFamilyOf(h);
+    if(f.request&&f.request.turn<now&&!f.request.done){
+      f.missed=f.request.kind;f.request.done='expired';
+    }
+    if(queued||heirAgeOf(h,now)<2||!heirCanLearn(h)||f.request?.turn===now)continue;
+    const age=heirAgeOf(h,now),kind=age<=12?(hashStr(h.name+now+'kind')%2?'play':'garden'):'talk';
+    if(heirFamilyAccess(h,kind))continue;
+    const close=Math.max(0,Number(h.依赖)||0);
+    const chance=close>=75?26:close>=40?18:12;
+    if(hashStr(h.name+'亲子'+now)%100>=chance)continue;
+    const next=heirFamilyOf(h,true);
+    const line=kind==='play'?h.name+'遣人来问，今天能不能陪着玩一会儿？':kind==='garden'?h.name+'想跟你去御花园走走，特地托人来问。':h.name+'遣人来问你是否有空，想跟你说说心里话。';
+    next.request={turn:now,kind,text:line.replaceAll('母妃',heirMotherAddress())};
+    // 旬报私下通知，对应孩子详情中实际可办理的邀约。
+    npcLifeIssue(h.name,'约定/子女/'+kind,next.request.text+'（庭院·子女）');
+    queued=true;
+  }
+}
+function heirFamilyScene(h,kind){
+  const age=heirAgeOf(h,state.turn),f=heirFamilyOf(h),tag=Array.isArray(h.traits)?h.traits.join(' '):String(h.traits||'');
+  const high=(Number(h.依赖)||0)>=70,shy=/沉静|羞怯|胆小|内向/.test(tag),lively=/好动|活泼|顽皮|俏皮/.test(tag),stubborn=/倔强|好胜/.test(tag),bright=/早慧|爱读书|懂事/.test(tag);
+  const seed=hashStr(h.name+'|'+kind+'|'+state.turn),pick=(...xs)=>xs[seed%xs.length];
+  const prior=f.memories?.findLast(x=>x.kind===kind);
+  const missed=f.missed;
+  let text='',memory='',extra=0;
+  if(kind==='hold'){
+    text=age<1?pick('你将孩子抱到窗下，轻轻拍背。'+h.name+'原本哼唧了几声，听着你的声音渐渐睡着。',
+      h.name+'伸手攥住你的指头。乳母把软毯递过来，你就这样抱了一会儿。'):
+      pick(h.name+'哭得鼻尖发红，你蹲下来张开手。孩子犹豫片刻，扑进你怀里，把脸埋在你肩头。',
+      '你坐到榻边，轻哼一支小曲。'+h.name+'伏在你膝前，不一会儿便不闹了。');
+    memory='母妃抱哄';extra=high?1:0;
+  }else if(kind==='play'){
+    if(age<2){text=h.name+'把布球推到你脚边。你推还给孩子，'+(lively?'小脚一蹬，又追了过去。':'孩子抿着嘴笑，又小心地推了一回。');memory='一起滚布球'}
+    else if(stubborn){text=h.name+'将积木搭成小楼，倒了两次也不肯让你替搭。「我自己来！」等最上一块放稳，'+(high?'孩子立刻转身给你看。':'孩子方才小声问你像不像宫里的楼。');memory='一起搭积木'}
+    else if(bright){text='你陪'+h.name+'把纸叠成小船，孩子非要把船头折得一样齐。'+(age>=6?'「母妃，下回造一艘能浮在水上的吧。」':'「这只最像！」');memory='一起折纸船'}
+    else if(shy){text=h.name+'把画纸往你面前推了推，等你拿起笔，才慢慢在旁边添了一只小雀。画成后，孩子将纸藏到枕下。';memory='一起画小雀'}
+    else{text=pick('你与'+h.name+'在廊下踢毽子。孩子接不到索性笑着追，跑累了才坐回你身旁。',
+      h.name+'把几枚木玩意儿摆成一队，指着最大的那枚：「你看，这个便是我！」你陪着孩子玩到日影斜了。');memory='一起在廊下玩耍'}
+  }else if(kind==='garden'){
+    const sibling=(state.heirs||[]).filter(x=>x&&x!==h&&!x.dead&&x.alive!==false&&!npcStoryExit(state,x.name)&&heirAgeOf(x,state.turn)>=3&&Math.abs(heirAgeOf(x,state.turn)-age)<=4);
+    const peer=seed%4===0&&sibling.length?sibling[seed%sibling.length]:null;
+    const visitor=heirVisitor(h);
+    if(visitor&&seed%4===1){text=h.name+'在御花园认出了'+dispName(visitor)+'，欢欢喜喜上前见礼。'+(age>=3&&h.growth?.visits?.some(v=>v.who===visitor&&v.drawings>0)?'还同她说起从前描过的叶子。':'孩子紧紧拉着你的手，不时朝她笑。');memory='在御花园遇见'+dispName(visitor)}
+    else if(peer){text=h.name+'在御花园碰见'+peer.name+'，两人一同去看池边的锦鲤。'+(stubborn?h.name+'坚持自己数清了几尾，才把位置让给对方。': '孩子把手中的草叶分了一半，请对方一块儿看鱼。');memory='同'+peer.name+'在御花园看鱼'}
+    else if(age>=13){text='你与'+h.name+'沿御花园长廊散步。'+(bright?'孩子谈起近来读书所得，又停下问你从前的见闻。':stubborn?'孩子说自己已长大，不想事事劳你照看，却仍问你能否常来走走。':'孩子说起近些日子的心事，等你听完，便陪着你在亭边坐了一会儿。');memory='在御花园谈心'}
+    else if(lively){text=h.name+'在御花园追着风动的叶子跑，见你走慢了，又跑回来拉你的手。「母妃，快看那边！」';memory='在御花园追落叶'}
+    else if(bright){text='你与'+h.name+'沿御花园小径辨认花木。孩子一连问了好些问题，临回去还拾了片叶子夹在书里。';memory='在御花园识花木'}
+    else{text=pick('御花园池水微漾，'+h.name+'紧挨着你看鱼，低低数着游过的红尾巴。','你与'+h.name+'坐在御花园亭边，风吹过花枝，孩子将一片落花轻轻放在你手心。');memory='在御花园赏景'}
+    extra=1;
+  }
+  if(missed===kind&&age>=2)text=h.name+'还记着上次没等到你，起初有些闷闷不乐；见你这回真的来了，才慢慢靠过来。\n'+text;
+  else if(prior&&age>=3&&prior.memory===memory)text=h.name+'还记得上回'+prior.memory+'的事。\n'+text;
+  const request=heirFamilyRequest(h);
+  if(request?.kind===kind)extra++;
+  text=text.replaceAll('母妃',heirMotherAddress());memory=memory.replaceAll('母妃',heirMotherAddress());
+  return {text,memory,extra};
+}
+function heirFamilyRecord(h,kind,text,memory,gain=0){
+  const f=heirFamilyOf(h,true);
+  f.used??={};f.used[kind]=state.turn;
+  f.lastTurn=state.turn;
+  if(f.request?.turn===state.turn&&f.request.kind===kind)f.request.done=true;
+  if(f.missed===kind)delete f.missed;
+  (f.memories??=[]).push({turn:state.turn,kind,memory:String(memory||HEIR_FAMILY_ACTS[kind].label).slice(0,80),text:String(text).slice(0,300)});
+  f.memories=f.memories.slice(-8);
+  h.growth.parentVisits=(h.growth.parentVisits||0)+1;
+  heirRecord(h,HEIR_FAMILY_ACTS[kind].label+' · '+memory);
+  history.push({turn:state.turn,focus:'子女·'+HEIR_FAMILY_ACTS[kind].label,choice:'',narrative:text,log:h.name+' 亲密度 +'+gain});
+}
 function heirTeacherAge(t){
   return HEIR_ACTIONS.find(a=>a.k===t?.subject)?.min??Infinity;
 }

@@ -255,9 +255,9 @@ async function run(save){
     await tap('#screen-main [data-tab="状态"]');
     if(await $('.sheet-snav button.on').innerText()!=='孕事')await tap('.sheet-snav [data-pane="孕事"]');
     await check('有子女后首次引导',/承安/);
-    await tap('.sheet-pane.on button.itemrow');await check('子女',/陪伴/);
-    await tap('button.npcrow:has-text("陪伴")');
-    assert.equal(await energy(),90);
+    await tap('.sheet-pane.on button.itemrow');await check('子女',/抱哄/);
+    await tap('button.npcrow:has-text("抱哄")');
+    assert.equal(await energy(),92);
     assert.ok(await page.evaluate(()=>state.heirs[0].依赖>20));
     assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     return baseline;

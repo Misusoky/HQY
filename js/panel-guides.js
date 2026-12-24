@@ -119,8 +119,8 @@ const PanelGuides=(()=>{
     药房错旬簿:tip(['@交回更正条', '.sec button', '.sheet-note'],'怎么查明错在何处？','从下面选一种你付得起精力的查法，看清是当旬还是下旬有回音。等凭据到了，再来点「交回更正条」，院判收下后给你 6 两赏银。'),
     司衣坊:tip(['@制衣', '.workbench-tabs button', '.craftchip'],'怎样做出新衣？','选一匹衣料，按想做的衣服挑风格，再点「制衣」。颜色和风格都对得上新衣式，才会用掉这匹料和 20 两银子，下旬在「本旬新鲜事」里收衣服。'),
     马球场:tip(['@下场学骑射', '@场边观赛'],'骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力「下场学骑射」。每练满 20 点骑射，气血根基就多 1 点。只想听场边闲话就选「场边观赛」。'),
-    子女:tip(['.npcrow:not(:disabled)[onclick*="bond"]','@陪伴'],'孩子还小，能做什么？','在孩子的名字下方点「陪伴」，花 10 点精力就能增加孩子对你的依赖，最多到 100。等孩子满三岁，就可以点「启蒙读书」了。'),
-    子女详情:tip(['@陪伴', '.sec button'],'孩子几岁能上课？','点「陪伴」花 10 点精力增进感情。孩子三岁能启蒙，四岁能习礼，五岁能健体，每次上课花 20 点精力。想让一门功课进步得更快，可以点「择师」。'),
+    子女:skip('相伴和教养由当前可操作的项目分别说明'),
+    子女详情:skip('相伴和教养由当前可操作的项目分别说明'),
     择师:tip(['button.itemrow', '.sec button', '.sheet-note'],'怎么选师傅？','选一位教得了孩子这门课的师傅，付一次束脩，往后上对应的课就有额外进益。比如想让三岁的孩子多长学识，可以请老翰林，再回去点「启蒙读书」。'),
     设置:tip('.sheet-snav button.on','在哪儿存档、配接口？','要保存这局就选「存档」，想改声音、配色或时间流速就选「通用」。自配模型去「API设置」。看到「笔墨」时，也可以先看内测余额。'),
     编辑数值:tip('@保存修改','改的是哪一档？','这里改的是当前这一档。搜到要改的人或数值，填好后点「保存修改」才会生效。修改前会留下备份，趁还没继续游戏，可以在这次打开的页面里撤销上一次修改。'),
@@ -242,7 +242,7 @@ const PanelGuides=(()=>{
     }else if(!child){
       steps.push(manualTip(pane+'.sheet-note','什么时候会有记录？','太医请脉确认有孕后，这里会写明孕月、胎象和预计临盆的时间。你生下或抚养的孩子也会列在下方。'));
     }
-    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。想和孩子亲近些，找到孩子的名字，往下看「陪伴」。'));
+    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。想和孩子亲近些，找到孩子的名字，选择「相伴」中的行动。'));
     return steps;
   }
   const filterOnly=shared('同一份物品清单按类筛选，交付或赠送方法由所在页面说明');
@@ -280,7 +280,7 @@ const PanelGuides=(()=>{
       死讯:tip('.court-obituary','人走了，事情还没完','死讯记在「宫谱 → 后宫 → 故人」。接下来几旬认准同一个短题，留意谁奉命查问。跟经手人熟，可去「六宫」私下打听。'),
       败局:tip('.court-defeat','这一局输了什么？','看这次实际扣了多少。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。回住处可在「状态」核对。')
     },
-    actModal:{递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
+    actModal:{子女聊天:tip('#heirTalkInput','跟孩子说什么？','可以直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
       出手:tip('.court-receipt','这一步办成了吗？','框内是已经发生的结果。点「好」后，去相关人物的「近来」核对这一步，过旬再看「本旬新鲜事」里谁改了主意。')},
     butterflyEnding:{失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
     restModal:{
@@ -402,7 +402,9 @@ const PanelGuides=(()=>{
     才艺详情:{作品:historyOnly},修习练法:{作品:tip(['@温习', '.piecegroup summary'],'想练熟一件作品？','挑一件点「温习」，花精力提高这一件的熟练度。想做一件新的就回上面选练法，温习不会另起功课。')},
     命途:{章节一览:historyOnly,开局之赐与长赐:historyOnly,结案实绩:historyOnly,清册详情:historyOnly,
       改道:tip(['details[open] button', '@改道'],'换条路会失去什么？','中途只有一次换路的机会。点想走的命途看清要放弃的进度与旧债，确认后会从新路的开头走起。')},
-    子女详情:{'听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
+    子女详情:{相伴:tip('.heir-family-action:not(:disabled)','与孩子相伴','孩子会随年纪解锁抱哄、陪玩、聊天和同游御花园。每种相伴每旬一次，聊天按实际模型用量计笔墨，亲密度和来往留在成长记录里。'),
+      教养:tip('.heir-detail .npcrow:not([class*="heir-family-action"]):not(:disabled)','孩子几岁能上课？','三岁启蒙、四岁习礼、五岁健体。择师后对应功课有额外进益。'),
+      '听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
       安排常来照看:tip(['@安排常来照看', 'details[open] button'],'以后谁陪孩子？','选一位相识、能走动的妃嫔当常客，确认人选后还要点「请来探望」才会见面。每个孩子每旬能见一次，托她来照看不会改变抚养归属。'),成长记录与属性:historyOnly},
     设置:{按人翻账:tip('.court-ledger-link','想看六宫背后发生了什么？','点「查看暗流账」，挑一个人，逐旬读她的经历。这里会提前看见内情，想自己查就先别打开。'),
       笔墨:shared('沿用设置页入口说明。按余额、领取和模型分工提示。'),
@@ -598,7 +600,8 @@ const PanelGuides=(()=>{
       case 'palaceNewsModal':return [one('.layout-echo')&&'布局回音',one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
-      case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
+      case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
+      case 'actModal':return [one('#heirTalkInput')&&'子女聊天',one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
       case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
