@@ -4481,9 +4481,19 @@ function spyCanBringLead(s,id){
 function normalizeProxyGift(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
   const {carrier,target,item}=value;
+  if(value.amount!=null){
+    if(typeof value.payer!=='string'||!value.payer||value.payer===target||!silverAmountValid(value.amount)||!carrier||!target||
+      typeof carrier!=='string'||typeof target!=='string'||target===carrier)return null;
+    return {kind:'silver',direction:'pay',payer:value.payer,carrier,target,amount:value.amount,gift:value.gift===true};
+  }
   if(typeof carrier!=='string'||!carrier.trim()||typeof target!=='string'||!target.trim()||
      !item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim())return null;
   return {carrier:carrier.slice(0,60),target:target.slice(0,60),item:{...item,count:1}};
+}
+function dialogueGiftRecord(npc,direction,item,stage='promised'){
+  const giving=direction==='give';
+  return {npc,direction,item,sender:giving?'player':npc,target:giving?npc:'player',
+    stage:!giving&&stage==='arrived'?'arrived':'promised'};
 }
 function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
@@ -4501,9 +4511,12 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
         {factionTalk:normalizeTalkFaction(x.factionTalk)}:{}),
       ...(typeof x.allyVisit==='string'&&x.id?.startsWith?.('ally-visit-')&&Number.isInteger(x.work?.due)?{allyVisit:x.allyVisit}:{}),
       ...(x.id?.startsWith?.('dialogue-gift-')&&['give','receive'].includes(x.dialogueGift?.direction)&&typeof x.dialogueGift.npc==='string'&&typeof x.dialogueGift.item==='string'?
-        {dialogueGift:{npc:x.dialogueGift.npc,direction:x.dialogueGift.direction,item:x.dialogueGift.item.slice(0,46)}}:{}),
+        {dialogueGift:dialogueGiftRecord(x.dialogueGift.npc,x.dialogueGift.direction,x.dialogueGift.item.slice(0,46),x.dialogueGift.stage)}:{}),
       ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{
         actor:x.dialogueTask.actor,npc:x.dialogueTask.npc,
+        ...(typeof x.dialogueTask.request==='string'?{request:x.dialogueTask.request.slice(0,120)}:{}),
+        ...(x.dialogueTask.actor==='npc'?{stage:x.dialogueTask.stage==='working'?'working':'promised'}:{}),
+        ...(x.dialogueTask.actor==='npc'&&dialogueEffect(x.dialogueTask.effect)?{effect:dialogueEffect(x.dialogueTask.effect)}:{}),
         ...(x.dialogueTask.kind===FACTION_INVITATION_REPLY?{kind:FACTION_INVITATION_REPLY}:{})
       }}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
@@ -5029,13 +5042,14 @@ function residenceWrite(s,id,palace,hall){
   }else s.npcs[id].residence=destination;
   return destination;
 }
-function residenceRecord(s,text){
+function residenceRecord(s,text,speaker='',target=''){
   const at=s.time?fmtTime(s.time):'';
   (s.chronicle??=[]).push({time:at,text});
   s.chronicle=s.chronicle.slice(-160);
   s.recentConfirmedFacts=[...(s.recentConfirmedFacts||[]),text].slice(-30);
+  if(s===state)for(const id of new Set([speaker,target]))if(id&&id!=='player')npcMemoryAdd(id,text);
 }
-function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true}={}){
+function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true,speaker=''}={}){
   if(!s.world||!residenceEligible(s,id,palace,{build}))return '';
   if((s.world.residenceOrders||[]).some(o=>o.target!==id&&o.palace===palace&&residenceRankHall(residenceRank(s,id))==='正殿'))return '';
   if(build&&!residencePalaces(s).includes(palace)){
@@ -5046,7 +5060,7 @@ function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true}={}
   if(from===palace+hall)return '';
   const to=residenceWrite(s,id,palace,hall),name=id==='player'?'你':npcLifeName(id,s);
   const text=reason+'：'+name+(from?'由'+from:'')+'迁居'+to+'。';
-  if(record)residenceRecord(s,text);
+  if(record)residenceRecord(s,text,speaker,id);
   return text;
 }
 function residenceNormalize(s){
@@ -5173,7 +5187,7 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
     if(!order||!(quote.includes(order.palace)||/迁居|迁宫|新宫|住处/.test(quote))||!/撤销|取消|作罢|收回/.test(quote))return '';
     w.residenceOrders=w.residenceOrders.filter(o=>o!==order);
     const text='原定迁往'+order.palace+'的安排已撤回。';
-    residenceRecord(s,text);return text;
+    residenceRecord(s,text,speaker,target);return text;
   }
   if(palace&&!named)return '';
   const build=v.kind==='build'&&palace&&!residencePalaces(s).includes(palace);
@@ -5192,10 +5206,10 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
   const wait=completed?0:Math.max(v.kind==='build'||/(?:下旬|下一旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入))/.test(quote)?1:0,Math.min(3,Math.round(Number(v.wait)||0)));
   // 未来的安排始终写入同一订单，直至到期自动迁居；不交给通用待办重新生成。
   w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
-  if(!wait)return residenceApply(s,target,selected,{reason:'赐居',build:!!build});
-  (w.residenceOrders??=[]).push({target,palace:selected,due:(s.turn||0)+wait,build:!!build});
+  if(!wait)return residenceApply(s,target,selected,{reason:'赐居',build:!!build,speaker});
+  (w.residenceOrders??=[]).push({target,palace:selected,due:(s.turn||0)+wait,build:!!build,speaker});
   const text=(target==='player'?'你':npcLifeName(target,s))+'获准迁往'+selected+'，'+turnDateLabel((s.turn||0)+wait,s)+'办理。';
-  residenceRecord(s,text);return text;
+  residenceRecord(s,text,speaker,target);return text;
 }
 function residencePendingPrompt(s,item){
   const actor=item?.dialogueTask?.npc;
@@ -5215,11 +5229,11 @@ function residenceTick(s){
   for(const o of [...(w.residenceOrders||[])]){
     if(o.due>(s.turn||0))continue;
     w.residenceOrders=w.residenceOrders.filter(x=>x!==o);
-    const text=residenceApply(s,o.target,o.palace,{build:!!o.build,reason:'迁宫'});
+    const text=residenceApply(s,o.target,o.palace,{build:!!o.build,reason:'迁宫',speaker:o.speaker});
     if(text)out.push(text);
     else if(residenceOf(s,o.target)!==o.palace+residenceRankHall(residenceRank(s,o.target))){
       const msg='原定迁往'+o.palace+'的安排因位份或宫室归属变动未能办理。';
-      residenceRecord(s,msg);out.push(msg);
+      residenceRecord(s,msg,o.speaker,o.target);out.push(msg);
     }
   }
   const rank=residenceSyncRank(s);if(rank)out.push(rank);
@@ -7312,7 +7326,7 @@ function _schemeAttr(name,delta){
 function _schemeSilver(delta){
   const p=state.protagonist;if(!p)return '';
   const before=Number(p.silver)||0;
-  p.silver=Math.max(0,Math.round(before+delta));
+  p.silver=Math.max(0,roundSilver(before+delta));
   const d=p.silver-before;
   return d?`银两 ${d>0?'+':''}${d}`:'';
 }
@@ -7816,6 +7830,13 @@ function legacyNpcFearDefault(n,id){
   const rank=rankScoreOf(n.rank||n.name||id);
   // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
   return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
+}
+function roundSilver(value){return Math.round(Number(value)*100)/100}
+function silverAmountValid(value){
+  return typeof value==='number'&&Number.isFinite(value)&&value>0&&Number.isSafeInteger(Math.round(value*100))&&Math.abs(value*100-Math.round(value*100))<1e-6;
+}
+function palaceStaffSilverGain(amount){
+  return !silverAmountValid(amount)?0:amount>=50?8:amount>=20?5:amount>=5?2:1;
 }
 function palaceStaffFearDefault(n){
   const rank=String(n?.rank||'').trim();
@@ -8855,7 +8876,7 @@ function statDeltaList(b){
     const type=(v&&typeof v==='object'&&v.type)||'好感';
     out.push(`${dispName(who)} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
   }
-  const dS=(Number(p.silver)||0)-b.silver,dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
+  const dS=roundSilver((Number(p.silver)||0)-b.silver),dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
   if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
   if(dP)out.push(`积分 ${dP>0?'+':'−'}${Math.abs(dP)}`);
   return out;
@@ -9070,6 +9091,12 @@ function dialogueGiftStock(text){
     return {name,kind,usable:kind==='食物'||market?.usable===true,quality:market?.tier||(city[3]==='fine'?'精巧':'寻常'),
       ...(kind==='食物'?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[name])}:{})};
   }
+  // 未编入市货的普通小物只作留念。功能物、凭证、专属赏物不由对白创设。
+  if(/^[\u3400-\u9fff]{2,18}$/.test(name)&&!SHOP_CATALOG[name]&&!CRAFT_MATERIALS[name]&&
+    !Object.values(RANK_GIFTS).some(g=>g.name===name)&&!isRemovedFabric({name})&&
+    !HIDDEN_FORMULAS.some(f=>f.material===name||f.products.some(p=>p.name===name))&&
+    !/银两|银子|银票|金锭|金子|铜钱|两银|药|毒|配方|秘方|令牌|腰牌|地契|信物|密信|旨|印玺|金印|凤印|凭据|当票|典当|系统|禁物|御赐|证物|证据|线索|道具|异宝|积分|易容|功绩|宫权|好感|宠爱|赏赐|东西|物品|这件|此物|礼物|礼品|回礼|贺礼/.test(name))
+    return {name,kind:'礼物',keepsake:true,usable:false,pawnable:false};
   return null;
 }
 // 对话只提交对待办的建议。每个请求拿自己的编号快照，只认本轮已呈现的证据。
@@ -9080,6 +9107,730 @@ function factionInvitationReplyTopic(text){
 }
 function factionInvitationReplyPending(s){
   return (s.pending||[]).some(row=>row.dialogueTask?.kind===FACTION_INVITATION_REPLY);
+}
+// 日常对白只传事实候选。行囊、银账、册命和掌宴仍由各自的本地入口办理。
+// 在场未交付的礼物留在本场，跨场承诺沿用 pending，已核结果才写进人物记忆。
+function dialogueFactPrompt(s,ctx,review=false){
+  const who=canonicalSceneWho(ctx?.who);
+  const recent=(s.dialogueReceipts||[]).filter(r=>[r.npc,r.target,r.payer,r.carrier].includes(who)||ctx?.cast?.includes(r.npc)).slice(-6);
+  const held=(s.pending||[]).filter(r=>r.proxyGift?.amount&&[r.proxyGift.carrier,r.proxyGift.target,r.proxyGift.payer].includes(who)).map(r=>silverRouteText(s,r.proxyGift));
+  const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
+  return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
+    '顶层 dialogueFacts 数组，无事填 []。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
+    (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
+    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
+    '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
+    (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
+    (offers.length?' 本场来礼：'+JSON.stringify(offers):'')+
+    (recent.length?' 已核回执（与转述冲突时以此为准，旧事勿重办）：'+JSON.stringify(recent.map(r=>r.text)):'');
+}
+function recentDialogueReceipts(rows,turn){
+  // 当旬的去重依据不截断。过旬后只留近期回执，长期后果由行囊、账册与人物档案保存。
+  if(!Array.isArray(rows))return [];
+  const valid=rows.filter(r=>r&&typeof r.npc==='string'&&typeof r.text==='string'&&Number.isInteger(r.turn)&&r.turn<=turn);
+  return valid.filter((r,i)=>r.turn===turn||i>=valid.length-60);
+}
+function dialogueReceipt(s,f,text){
+  const row={...f,turn:s.turn||0,text};
+  s.dialogueReceipts=recentDialogueReceipts([...(s.dialogueReceipts||[]),row],row.turn);
+  const witnesses=new Set([f.npc]);
+  if(f.kind==='silver'){
+    witnesses.add(f.payer);witnesses.add(f.carrier);
+    if(f.stage==='done')witnesses.add(f.target);
+  }
+  for(const id of witnesses)if(id&&id!=='player')npcMemoryAdd(id,text);
+  chronicleAdd(text);
+  return text;
+}
+function dialogueActorAvailable(s,npc){
+  return !!npc&&Object.hasOwn(s.npcs||{},npc)&&dialogueGiftAlive(s,npc)&&!npcStoryExit(s,npc)&&
+    !disguiseActive(s)&&!(isDowagerOf(s,npc)&&dowagerUnavailable(s));
+}
+function dialogueFriendly(s,npc){
+  const r=s.relationships?.[npc];
+  return r?.type!=='仇恨'&&Number(r?.value??r??0)>=0;
+}
+function dialogueGiftPending(s,npc,item){
+  const name=dialogueGiftStock(item)?.name;
+  return (s.pending||[]).find(x=>x.dialogueGift?.direction==='receive'&&x.dialogueGift.npc===npc&&
+    (x.dialogueGift.item===item||name&&dialogueGiftStock(x.dialogueGift.item)?.name===name));
+}
+function dialogueGiftFinish(s,g,stage,row=null){
+  const {npc,item}=g,stock=dialogueGiftStock(item);
+  if(!stock||row&&(!(s.pending||[]).includes(row)||row.dialogueGift!==g))return '';
+  const name=npcLifeName(npc,s),turn=s.turn||0;
+  if(stage==='done'){
+    const inventory=s.npcs?.[npc]?.inventory;
+    const held=Array.isArray(inventory)?inventory.find(it=>[item,stock.name].includes(it?.name)&&it.count>0):null;
+    if(Array.isArray(inventory)&&!held)return '';
+    if(!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc)||!deliverDialogueGift(s,npc,stock,!!row))return '';
+    if(held&&--held.count<=0)inventory.splice(inventory.indexOf(held),1);
+    s.npcs[npc].lastDialogueGift=turn;
+  }
+  if(row){
+    s.pending=s.pending.filter(x=>x!==row);
+    s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic:pendText(row),npc,turn}].slice(-20);
+  }
+  const verb={done:'已收下',refused:'已谢绝',withdrawn:'已撤回',failed:'未送达'}[stage];
+  return dialogueReceipt(s,{kind:'gift',npc,sender:npc,target:'player',item:stock.name,stage},name+'所赠「'+stock.name+'」×1 · '+verb);
+}
+function dialogueGiftAnswer(s,row,accept){
+  if(typeof accept!=='boolean'||row?.dialogueGift?.direction!=='receive'||row.dialogueGift.stage!=='arrived')return '';
+  return dialogueGiftFinish(s,row.dialogueGift,accept?'done':'refused',row);
+}
+const FACT_TENTATIVE=/[？?]|倘|若|如果|要是|不妨|考虑|暂缓|或许|打算|听说|据说|传闻|尚未|还没|未曾|并未|不曾|曾经|先前|上回|上次|昨日|早已|已经给过/;
+const FACT_LATER=/下次|下回|来旬|明日|明天|稍后|回头|下旬|下月|改日|日后|届时|过几|将要|将会|再派|待.{0,10}再/;
+const GIFT_HAND=/递(?:了)?(?:出|上|来|过|给|向|到)|捧(?:了)?(?:上|来|给|到)|奉(?:了)?(?:上|给)|呈(?:了)?(?:上|给)|交(?:了)?(?:到|给|在)|放(?:了)?(?:在|进|到)|塞(?:了)?(?:入|进|给|到)|送(?:了)?(?:到|上|来|给)|搁(?:了)?(?:在|到)|授予|赏给|赐给/;
+// 实物进入本人随身收纳处，属于已经接手，而非单纯口头应允。
+const DIALOGUE_CUSTODY=/(?:[入进](?:了)?(?:自己(?:的)?|贴身(?:的)?|随身(?:的)?)?(?:袖|怀|衣襟|荷包|钱囊|钱袋|袖匣|掌心|手中|手里)|贴身(?:收|藏|放))/;
+const GIFT_TAKE=/揣进|拢入|纳进|接在手|收入袖|收下|收了|收好|收着|领受|领下|接过|接了|接下|收进|收入|纳入|纳下|笑纳|受了|受下/;
+const GIFT_DECLINE=/谢绝|婉拒|拒收|不(?:能|敢|必|肯|要|用|愿|便|好意思)?(?:再)?(?:收|接|受|领|送|给)|退回|退还|推回|送回|拿回|带回|留着自用|免了|使不得/;
+const GIFT_CANCEL=/收回|撤回|取回|拿回|不送|不给|作罢|作废|不作数/;
+// 用语义极性区分拒绝、退物与否认拒绝。只剔除被否定的拒绝动作，保留真实「不收」等决定。
+function dialogueRefusal(text){
+  return String(text||'').split(/[，,。；;！？!?\n]/).some(clause=>{
+    const actual=clause.replace(/(?:并未|没有|并没有|未曾|不曾|无意|不欲|不想|不打算|未|没|不)(?:再|直接|当场|真的|立即|要)?(?:谢绝|婉拒|拒收|退回|退还|推回|送回|拿回|带回|留着自用|推辞|推拒|拒绝)(?:的意思|之意)?/g,'');
+    return GIFT_DECLINE.test(actual);
+  });
+}
+
+function dialogueGiftResponse(text){
+  const t=String(text||'').trim();
+  if(!t||FACT_TENTATIVE.test(t)||/你.{0,6}(?:收|接)|她.{0,5}(?:收下|接过)|替.{0,6}(?:收下|接过)|等.*再|没(?:有)?(?:收|接)|莫要|别收|怎敢|岂敢|哪里敢|哪敢|未收|无法|(?:让|请|叫|命).{0,8}(?:收|接)|收回/.test(t))return '';
+  if(dialogueRefusal(t))return 'refused';
+  if(GIFT_TAKE.test(t)&&!FACT_LATER.test(t)&&!/(?:不|没|未|难以|不能|不可|不要|不想|不该|不愿|不便|不敢).{0,5}(?:收|接|领|受)/.test(t))return 'accepted';
+  return '';
+}
+function dialogueDeliveryRows(s,ctx,rows){
+  // 有些回包把动作写进旁白。只还原在场本人作主语的可见交接，别人的转述不能替他签收。
+  const cast=new Set([ctx.who,...(ctx.cast||[]),...rows.filter(r=>r.type==='say'||r.type==='act').map(r=>r.who)]
+    .map(canonicalSceneWho).filter(Boolean));
+  return rows.map((r,i)=>{
+    if(r.type!=='narr'||!GIFT_HAND.test(r.text)&&!GIFT_TAKE.test(r.text)&&
+      !DIALOGUE_CUSTODY.test(r.text)||
+      /[“「"？?]|听说|据说|据报|传闻|说起|转述|吩咐|命令|让|似乎|仿佛|曾经|此前/.test(r.text))return r;
+    let actors=[...cast].filter(id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName,npcLifeName(id,s)]
+      .some(n=>n&&n.length>=2&&r.text.startsWith(n)));
+    if(!actors.length&&/^[她他](?!们)/.test(r.text)){
+      // 同一轮只有一位实际发言者时，紧随其对白的第三人称动作仍属此人。
+      // 多人交谈、他人被指名或无紧邻发言时不推断主语。
+      const prior=rows.slice(0,i),start=prior.findLastIndex(x=>x.type==='player');
+      const exchange=prior.slice(start+1),last=exchange.at(-1);
+      const speakers=[...new Set(exchange.filter(x=>['say','act'].includes(x.type)).map(x=>canonicalSceneWho(x.who)).filter(Boolean))];
+      if(last&&['say','act'].includes(last.type)&&speakers.length===1&&cast.has(speakers[0])&&
+        !Object.keys(s.npcs||{}).some(id=>id!==speakers[0]&&Game.proxyReceiptName(id,r.text)))actors=speakers;
+    }
+    if(actors.length!==1||[...cast].some(id=>id!==actors[0]&&Game.proxyReceiptName(id,r.text)))return r;
+    return {...r,type:'act',who:actors[0],narrated:true};
+  });
+}
+// 按时间顺序对照本人台词、递物和玩家的下一次答复。收场重放与逐轮使用同一笔记录。
+function dialogueNamedGiftObjects(text){
+  const names=[];
+  for(const part of String(text||'').split(/[，,。；;！？!?\n]/)){
+    for(const m of part.matchAll(/(?:一|这|那|此)(?:方|枚|条|件|只|支|枝|朵|把|匹|幅|册|本|块|串|对|双|盒|匣|包|袋|瓶|盏|碟|盘)([\u3400-\u9fff]{2,18})(?=$|(?:递|交|送|给|赠|赏|留|放|塞|搁)(?:出|上|来|过|给|向|到|在|入|进|你|您|娘娘|小主|妹妹|姐姐))/g)){
+      const n=m[1].replace(/(?:递|交|送|给|赠|赏|留|放|塞|搁)(?:出|上|来|过|给|向|到|在|入|进|你|您|娘娘|小主|妹妹|姐姐).*$/,'').trim();
+      if(!n||/东西|物件|礼物|礼品|心意|赏赐|银|钱|话|手|自己|给|送|拿|收|接|过去|过来|看|罢|吧|如何|好了|就是|要是|不嫌/.test(n)||!dialogueGiftStock(n))continue;
+      if(!names.includes(n))names.push(n);
+    }
+  }
+  return names;
+}
+// 以赠与方的处分意愿和接收方的实际接手共同确认来礼，物件名称必须有双方实录。
+function dialogueGiftFromReceipt(s,ctx,rows,i,facts){
+  const rec=rows[i],receipt=String(rec?.text||'');
+  if(rec?.type!=='player'||dialogueGiftResponse(receipt)!=='accepted'||
+    !/[（(][^）)]*(?:接过|接下|接在手|收进|收入|揣进|拢入|纳入|握在|放入)/.test(receipt)||
+    /借来|借用|借看|看完|稍后还|还给|代收|代拿|替.{0,8}(?:收|拿)/.test(receipt))return null;
+  const current=rows.slice(0,i).findLastIndex(r=>r.type==='player');
+  const prior=rows.slice(current+1,i).filter(r=>['say','act'].includes(r.type));
+  const speakers=[...new Set(prior.map(r=>canonicalSceneWho(r.who)).filter(Boolean))];
+  const npc=canonicalSceneWho(rec.listener)||canonicalSceneWho(ctx.who);
+  if(!npc||speakers.length!==1||speakers[0]!==npc||!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))return null;
+  const names=dialogueNamedGiftObjects(receipt);
+  if(names.length!==1)return null;
+  const item=names[0],stock=dialogueGiftStock(item);
+  if(!stock)return null;
+  // 本次赠与的实物应当在赠与方的言行中出现，名称由明确的物件而非包装、纹样或玩家假定决定。
+  const candidates=[];
+  for(const [j,r] of prior.entries()){
+    const t=String(r.text||'');
+    if(/[？?]/.test(t)||FACT_LATER.test(t)||TASK_STILL_WAITING.test(t)||/(?:^|[，,。；;])(?:待|等)[^，,。；;]{1,22}(?:再|后|才|便|就|罢|吧)/.test(t)||dialogueRefusal(t)||GIFT_CANCEL.test(t)||
+      /借|代送|转交|转赠|给你看|给您看|展示|试戴|试用|还给|归还|送去|送往/.test(t)||
+      Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t)))continue;
+    const report=facts.find(f=>f.kind==='gift'&&f.target==='player'&&canonicalSceneWho(f.npc)===npc&&
+      f.item===item&&f.stage==='done'&&f.source===r.type&&typeof f.answer==='string'&&
+      receipt.includes(f.answer)&&GIFT_TAKE.test(f.answer)&&
+      dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
+    const grant=t.split(/[。；;！？!?\n]/).some(clause=>!FACT_TENTATIVE.test(clause)&&
+      !dialogueRefusal(clause)&&/(?:送|赠|赏|赐|留|给).{0,10}(?:你|您|娘娘|小主|妹妹|姐姐)|(?:拿去|收着|收下|笑纳|归你|归您|带走|留作|留个|就当|权当|算作|算是|作个).{0,12}(?:礼|心意|谢意|纪念|念想|留念|念物)|(?:归你|归您|(?:你|您|娘娘|小主|妹妹|姐姐).{0,6}(?:收下|收着|拿去|拿着|留着|带走)|(?:拿去|拿着|带走|收下|收着|留着)(?:罢|吧))/.test(clause));
+    const handed=r.type==='act'&&GIFT_HAND.test(t);
+    if(!grant&&!handed&&!report)continue;
+    const donorText=prior.slice(0,j+1).map(q=>q.text).join('。');
+    // 若接收人补上了纹样等修饰，只以赠与方真正指明的物件为准。
+    const shared=donorText.includes(item)?item:[...Array(Math.max(0,item.length-2))].map((_,k)=>item.slice(k+1))
+      .find(n=>t.includes(n)&&dialogueGiftStock(n));
+    if(!shared)continue;
+    const delivered=dialogueGiftStock(shared);
+    candidates.push({npc,item:shared,name:delivered.name,start:rows.indexOf(r),stage:'accepted',handed:true});
+  }
+  if(!candidates.length)return null;
+  // 接手之后赠与方必须仍认可交付；拒绝、撤回或者借用不形成玩家的所有权。
+  const next=rows.slice(i+1);
+  const end=next.findIndex(r=>r.type==='player');
+  const answer=next.slice(0,end<0?next.length:end).filter(r=>['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===npc);
+  if(!answer.length||answer.some(r=>dialogueRefusal(r.text)||GIFT_CANCEL.test(r.text)||TASK_STILL_WAITING.test(r.text)||/借给|借用|只是借|须.{0,5}归还|还给我|不许拿走|不是给你|不是送你/.test(r.text)))return null;
+  return candidates.at(-1);
+}
+function settleIncomingGifts(s,ctx,rows,facts){
+  const list=ctx.incoming??=[],notes=[];
+  const candidates=facts.filter(f=>f?.kind==='gift'&&f.target==='player'&&typeof f.item==='string'&&f.item.length<=46&&
+    dialogueGiftStock(f.item)&&['say','act'].includes(f.source)&&['proposed','working','done','refused','withdrawn'].includes(f.stage));
+  // 礼约仍共用原定日期换算和待办，不把承诺视作已把实物交出。
+  const promises=facts.filter(f=>f?.kind==='gift'&&f.target==='player'&&f.source==='say'&&['promised','working'].includes(f.stage))
+    .map(f=>({npc:f.npc,quote:f.quote,item:f.item,direction:'receive'}));
+  for(const row of dialogueGiftPromises(s,ctx,promises)){
+    (ctx.recordedDialogueGifts??=[]).push(row.id);
+    notes.push('待办已记下 · '+row.t+'｜'+pendingWaitLabel(row.work.due));
+  }
+  const items=new Set([...candidates.map(f=>f.item),...list.map(g=>g.item)]);
+  for(const row of s.pending||[])if(row.dialogueGift?.direction==='receive')items.add(row.dialogueGift.item);
+  // 漏字段时只补已知物品的实际递交，不从主控请求、泛称或展示猜造物品。
+  let catalog;
+  for(const [i,r] of rows.entries()){
+    const t=String(r.text||'');
+    if(r.type==='player'){
+      const answer=dialogueGiftResponse(t);
+      if(!answer)continue;
+      if(answer==='refused'){
+        const prior=rows.slice(0,i).findLast(x=>x.type==='say'||x.type==='act');
+        const pending=(s.pending||[]).filter(row=>{
+          const g=row.dialogueGift;
+          return g?.direction==='receive'&&canonicalSceneWho(prior?.who)===g.npc&&
+            (t.includes(g.item)||prior.text.includes(g.item))&&!list.some(x=>x.npc===g.npc&&x.item===g.item);
+        });
+        if(pending.length===1)notes.push(dialogueGiftFinish(s,pending[0].dialogueGift,'refused',pending[0]));
+      }
+      let open=list.filter(g=>!g.closed&&g.start<i);
+      const named=open.filter(g=>t.includes(g.item));
+      if(named.length)open=named;
+      else if(dialogueNamedGiftObjects(t).length)open=[];
+      else open=open.filter(g=>!rows.slice(g.last+1,i).some(x=>x.type==='player'||x.type==='say'&&canonicalSceneWho(x.who)!==g.npc));
+      if(!open.length&&answer==='accepted'){
+        const pair=dialogueGiftFromReceipt(s,ctx,rows,i,candidates);
+        if(pair&&!list.some(g=>g.npc===pair.npc&&g.name===pair.name)&&
+          !(s.dialogueReceipts||[]).some(x=>x.turn===s.turn&&x.kind==='gift'&&x.npc===pair.npc&&x.item===pair.name)){
+          list.push(pair);open=[pair];
+        }
+      }
+      if(open.length!==1)continue;
+      const g=open[0];
+      if(!named.length&&r.listener&&canonicalSceneWho(r.listener)!==g.npc&&!candidates.some(f=>f.answer===t&&canonicalSceneWho(f.npc)===g.npc&&f.item===g.item))continue;
+      if(answer==='refused')g.closed='refused';
+      else{
+        g.stage='accepted';
+        if(/[（(].*(?:接过|接在手|收进|揣进|拢入|纳入|收入袖|放入.{0,6}(?:袖|袋|怀|囊|匣))/.test(t))g.handed=true;
+      }
+      continue;
+    }
+    if(!['act','say'].includes(r.type)||FACT_TENTATIVE.test(t))continue;
+    const npc=canonicalSceneWho(r.who);
+    if(!dialogueActorAvailable(s,npc))continue;
+    const active=list.filter(g=>!g.closed&&g.npc===npc&&g.start<=i);
+    const linked=candidates.filter(f=>canonicalSceneWho(f.npc)===npc&&f.source===r.type&&
+      dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
+    if(GIFT_CANCEL.test(t)){
+      for(const row of (s.pending||[]).slice()){
+        const g=row.dialogueGift;
+        if(g?.direction==='receive'&&g.npc===npc&&t.includes(g.item)&&!active.some(x=>x.item===g.item)){
+          const note=dialogueGiftFinish(s,g,'withdrawn',row);
+          if(note)notes.push(note);
+        }
+      }
+      for(const g of active)if(t.includes(g.item)||active.length===1&&linked.some(f=>f.stage==='withdrawn'&&f.item===g.item))g.closed='withdrawn';
+      continue;
+    }
+    if(!dialogueFriendly(s,npc)||FACT_LATER.test(t)||dialogueRefusal(t)||
+      /(?:不|别|未|没).{0,5}(?:递|送|交|给|赠|赏)|只(?:看|是)|借|代送|转交|托你|还给|归还|展示|瞧瞧|看看|给你看|给您看|试试|送去|送往/.test(t))continue;
+    const hand=r.type==='act'&&GIFT_HAND.test(t);
+    if(!hand&&!linked.length&&!/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)|(?:你|您|娘娘|小主|妹妹|姐姐).{0,6}(?:收下|笑纳|拿去)/.test(t))continue;
+    if(!linked.length&&!hand&&r.type!=='say')continue;
+    const explicitObjects=hand||r.type==='say'&&/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)/.test(t)?
+      dialogueNamedGiftObjects(t):[];
+    // 交物动作没有量词时，用受礼人接手时确切说出的物件名消解指代。
+    // 名字须已出现在送礼人的实际交物动作里，不能由玩家单方面请求或凭空宣称。
+    const accepted=rows.slice(i+1).find(x=>x.type==='player');
+    const namedReceipt=accepted&&(!accepted.listener||canonicalSceneWho(accepted.listener)===npc)&&
+      dialogueGiftResponse(accepted.text)==='accepted'?dialogueNamedGiftObjects(accepted.text):[];
+    const shared=hand?namedReceipt.filter(n=>t.includes(n)):[];
+    // 双方均指认同一件实物时，以该交接物为准；旁及的花样、包装或陈设不能另作礼物。
+    if(shared.length===1)explicitObjects.splice(0,explicitObjects.length,shared[0]);
+    const names=shared.length===1?[shared[0]]:[...items].filter(name=>t.includes(name));
+    if(!names.length&&explicitObjects.length===1)names.push(explicitObjects[0]);
+    if(!names.length){
+      catalog??=[...new Set(ordinaryDialogueGiftNames())].sort((a,b)=>b.length-a.length);
+      for(const name of catalog)if(t.includes(name)&&!names.some(n=>n.includes(name)))names.push(name);
+    }
+    if(!names.length&&active.length===1&&hand&&(linked.some(f=>f.item===active[0].item)||
+      i-active[0].last<=2&&!rows.slice(active[0].last+1,i).some(row=>row.who&&canonicalSceneWho(row.who)!==npc)))names.push(active[0].item);
+    if(!names.length&&hand){
+      const prev=rows[i-1];
+      if(prev&&canonicalSceneWho(prev.who)===npc&&!FACT_TENTATIVE.test(prev.text)&&
+        !GIFT_CANCEL.test(prev.text)&&!dialogueRefusal(prev.text)&&!FACT_LATER.test(prev.text)&&!/[不没未]|借|只看|代送|转交/.test(prev.text)){
+        const named=[...new Set([...items,...catalog].filter(x=>prev.text.includes(x)))];
+        const unique=named.filter(x=>!named.some(other=>other!==x&&other.includes(x)));
+        if(unique.length===1)names.push(unique[0]);
+      }
+    }
+    for(const item of names){
+      const stock=dialogueGiftStock(item);
+      if(!stock)continue;
+      const report=linked.find(f=>f.item===item);
+      const addressed=/(?:给|向|递与|赠|赏|赐|到|入|进|在|送与|请)(?:了)?(?:你|您|娘娘|小主|妹妹|姐姐)|(?:你|您|娘娘|小主|妹妹|姐姐)(?:的)?(?:手|掌|面前|跟前|案|袖|收下|笑纳|拿去)/.test(t)&&
+        !Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t));
+      if(!addressed&&(!report&&!active.some(g=>g.item===item)||!hand||/给|向|代|转|旁人/.test(t)))continue;
+      if(stock.keepsake&&!report&&!active.some(g=>g.item===item)&&!dialogueGiftPending(s,npc,item)&&
+        !(explicitObjects.length===1&&explicitObjects[0]===item&&addressed&&
+          namedReceipt.length===1&&namedReceipt[0]===item&&
+          (hand||/[（(].*(?:接过|接在手|收进|收入|揣进|拢入|纳入)/.test(accepted.text))))continue;
+      if(!hand&&!/(?:送|赠|赏|赐|给|收下|拿去|笑纳|收着)/.test(t))continue;
+      if(report&&['refused','withdrawn'].includes(report.stage))continue;
+      let g=list.find(x=>x.npc===npc&&x.name===stock.name);
+      if(g?.closed||g&&i<g.start)continue;
+      if(!g){
+        if((s.dialogueReceipts||[]).some(x=>x.turn===s.turn&&x.kind==='gift'&&x.npc===npc&&x.item===stock.name))continue;
+        g={npc,sender:npc,target:'player',item,name:stock.name,start:i,stage:'proposed'};
+        list.push(g);
+      }
+      g.last=i;
+      if(hand)g.handed=true;
+    }
+  }
+  for(const g of list){
+    if(g.recorded)continue;
+    const stage=g.closed||(g.stage==='accepted'&&g.handed?'done':'');
+    if(!stage)continue;
+    const row=dialogueGiftPending(s,g.npc,g.item);
+    const text=dialogueGiftFinish(s,row?.dialogueGift||g,stage,row);
+    if(text){g.recorded=true;g.closed=g.stage=stage;notes.push(text)}
+  }
+  return notes;
+}
+// 银两与实物共用代送待办。经手时款项离开出资人的账，既不算经手人私银，也不算收礼人所得。
+function dialogueAmount(text,{singleInstruction=false}={}){
+  const matches=[...String(text||'').normalize('NFKC').matchAll(/([-负0-9零一二两三四五六七八九十百千万点.半]+)\s*两(?![日天旬年次趟件份])(半)?/g)];
+  const value=m=>{const base=sceneSilverAmount(m[1]);return m[2]&&Number.isInteger(base)?base+0.5:m[2]?NaN:base};
+  if(matches.length===1)return value(matches[0]);
+  // 同一轮既口头交代又描写递银动作，重复的数额属于同一笔。并列、追加和分拆给付仍需各自明确。
+  if(singleInstruction&&matches.length>1&&!/(?:另|再|又|各|分别|加上|合计|共计|总共|两笔|两份|一并|一半|剩下)/.test(text)){
+    const amounts=matches.map(value);
+    if(amounts.every(a=>silverAmountValid(a)&&a===amounts[0])&&
+       /[（(][^）)]*(?:取|拿|递|交|捧|放|奉|赏|给)[^）)]*[）)]/.test(text))return amounts[0];
+  }
+  return NaN;
+}
+function dialogueSilverBalance(s,id){
+  if(id==='player')return s.protagonist?.silver??0;
+  const n=s.npcs?.[id];
+  if(!n)return NaN;
+  // 暗流账同口径。无个人银账和俸禄的宫人不能凭话支取公帑。
+  return n.silver??(isConsortNpc(id,n)||residenceAuthority(s,id)?monthlySalaryFor(n.rank):0);
+}
+function moveDialogueSilver(s,from,to,amount){
+  if(!silverAmountValid(amount)||from===to)return false;
+  const updates=[];
+  for(const [id,delta] of [[from,-amount],[to,amount]]){
+    if(!id)continue; // 代送在途的金额只保存在待办里
+    const person=id==='player'?s.protagonist:s.npcs?.[id];
+    if(!person)return false;
+    const balance=dialogueSilverBalance(s,id),cents=Math.round(balance*100),next=cents+Math.round(delta*100);
+    if(!Number.isSafeInteger(cents)||!Number.isSafeInteger(next)||next<0)return false;
+    updates.push([person,next/100]);
+  }
+  withDeltas(()=>{for(const [person,value] of updates)person.silver=value});
+  return true;
+}
+function silverRouteName(s,id){return id==='player'?'主控':npcLifeName(id,s)}
+function silverRouteText(s,g){
+  return silverRouteName(s,g.payer)+'出银'+g.amount+'两'+(g.carrier?'，托'+silverRouteName(s,g.carrier)+'转交':'交给')+silverRouteName(s,g.target);
+}
+function silverReceived(s,g){
+  let gain=0;
+  if(g.payer==='player'&&g.gift){
+    gain=servantOf(g.target,s)&&servantRewardGain(g.amount)?
+      applyServantReward(s,g.target,g.amount):grantGiftGoodwill(giftRelationKey(g.target),palaceStaffInfo(s,g.target)?palaceStaffSilverGain(g.amount):1);
+  }
+  return silverRouteText(s,g)+'，已收下。'+(gain?(isEmperorRelKey(g.target)?'宠爱':'好感')+' +'+gain:'');
+}
+function silverAmountAgrees(g,text){
+  if(!SILVER_UNIT.test(text))return SILVER_OBJECT.test(text);
+  return dialogueAmount(text)===g.amount;
+}
+function silverReceiptProof(g,text){
+  if(!silverAmountAgrees(g,text)||FACT_TENTATIVE.test(text)||FACT_LATER.test(text)||
+    /未收|没收|不.{0,6}(?:收|接)|退回|带回|拒绝|推回|送还|改口|转交给了|代收|暂收|代管/.test(text))return false;
+  const to=Game.proxyReceiptName(g.target,text);
+  if(!to)return false;
+  return text.split(/[。！？；;\n]/).some(t=>{
+    const pos=t.indexOf(to);
+    if(pos<0||/(?:替|给|为|交|托|让|向|请|代|转告|告诉|带到|送到|送去|送往|捎到|交由|转交|等|劝|问)$/.test(t.slice(0,pos)))return false;
+    const after=t.slice(pos+to.length);
+    return !/让|命|请|转交|代为|旁人|奴婢|奴才|日后|愿意|答应|准备|不|没|未|[，,]我/.test(after)&&
+      !Game.proxyReceiptName(g.carrier,after)&&/(?:收下|收了|收妥|收好|收进|收入|领受|领下|笑纳|留下)/.test(after);
+  });
+}
+const SILVER_RETURN=/(?:原路|原数|原样|全数)?(?:带回|拿回|取回|捧回|送回|退回|归还|还给|还回|[退交奉送捧递缴]还)/;
+function settleSilverReport(s,entry,text,status,finalReply=false,personal=false){
+  const g=entry?.proxyGift;
+  if(!g?.amount||!s.pending?.includes(entry))return '';
+  const unavailable=!dialogueActorAvailable(s,g.target)||!dialogueActorAvailable(s,g.carrier);
+  const received=status==='received'&&!unavailable&&dialogueFriendly(s,g.target)&&(personal||silverReceiptProof(g,text));
+  const returned=status==='returned'&&silverAmountAgrees(g,text)&&!FACT_TENTATIVE.test(text)&&text.split(/[，,。；]/).some(t=>{
+    const verb=t.match(SILVER_RETURN);
+    if(!verb||/未|没|不|[？?]|正要|准备/.test(t)||FACT_LATER.test(t))return false;
+    const destination=t.slice(verb.index+verb[0].length);
+    return !Object.keys(s.npcs||{}).some(id=>id!==g.payer&&id!==g.carrier&&Game.proxyReceiptName(id,destination));
+  });
+  // 无法履行时按原路退回。回话缺证或与原账冲突时保留在途，不擅自改作退银。
+  if(!received&&!returned&&!(finalReply&&unavailable))return '';
+  if(!moveDialogueSilver(s,'',received?g.target:g.payer,g.amount))return '';
+  s.pending=s.pending.filter(x=>x!==entry);
+  const note=received?silverReceived(s,g):silverRouteText(s,g)+'，未成，原银已退回'+silverRouteName(s,g.payer)+'。';
+  return dialogueReceipt(s,{...g,kind:'silver',npc:g.carrier,stage:received?'done':'returned'},note);
+}
+const SILVER_UNIT=/[0-9０-９零一二两三四五六七八九十百千万点.半]\s*两(?![日天旬年次趟件份])/;
+const SILVER_OBJECT=/银|钱|赏赐|赏封|荷包|钱囊|钱袋|锦囊|袋子|赏钱/;
+const SILVER_PROXY=/转交|转送|转呈|代送|代交|代递|代转|捎|带给|送去|送到|送往|送给|交到|递给|交给/;
+function dialogueSilverTask(ctx,text,npc=''){
+  if(!ctx?.silverParties?.length||npc&&!ctx.silverParties.includes(npc))return false;
+  return (SILVER_OBJECT.test(text)||SILVER_UNIT.test(text))&&
+    (SILVER_PROXY.test(text)||/代送|代递|转给|付|交接|收下|收受|接过|赏|给|退还|送达/.test(text));
+}
+// 回溯同一笔给付。受领人无需复述金额，但数额、去向和付款意愿必须来自出资人自己。
+// 另一笔金额、换人、撤回、拒绝和新的交物会截断关联，不拿旧对话或模型字段填补缺口。
+function silverFactQuote(row,quote){
+  if(typeof quote!=='string'||!quote.trim()||!row)return false;
+  const key=dialogueQuoteKey, q=key(quote), text=key(row.text);
+  const shown=row.type==='say'?key(sceneNpcSpeech(row.who,quote)):q;
+  return !!q&&(text.includes(q)||text.includes(shown));
+}
+function settleModelSilver(s,ctx,rows,facts){
+  const notes=[],turn=s.turn||0;
+  for(const f of facts){
+    if(f?.kind!=='silver'||f.payer!=='player'||!['done','working'].includes(f.stage)||
+      typeof f.gift!=='boolean'||!silverAmountValid(f.amount))continue;
+    const npc=canonicalSceneWho(f.npc),target=canonicalSceneWho(f.target),carrier=f.carrier?canonicalSceneWho(f.carrier):'';
+    if(!dialogueActorAvailable(s,npc)||!dialogueActorAvailable(s,target)||
+      (carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done'))continue;
+    if(carrier&&!servantRows(s).some(x=>x.id===carrier)&&!s.protagonist?.maids?.includes(carrier)&&
+      !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend))continue;
+    const i=rows.findLastIndex((r,j)=>['act','say'].includes(r.type)&&r.type===f.source&&canonicalSceneWho(r.who)===npc&&
+      (!f.line||f.line==='L'+(j+1))&&silverFactQuote(r,f.quote));
+    if(i<0)continue;
+    const j=f.basis?Number(f.basis.slice(1))-1:rows.findLastIndex((r,j)=>j<i&&r.type==='player'&&silverFactQuote(r,f.basisQuote));
+    const basis=rows[j];
+    if(j<0||j>=i||basis?.type!=='player'||basis.listener&&canonicalSceneWho(basis.listener)!==npc)continue;
+    // 只核对可追溯的本人原话、账款上限、实际人物和重复回执。交付的语义由模型给出。
+    const explicit=dialogueAmount(basis.text,{singleInstruction:true});
+    if(Number.isFinite(explicit)&&explicit!==f.amount)continue;
+    const amount=f.amount,g={kind:'silver',direction:'pay',payer:'player',carrier,target,amount,gift:f.gift};
+    if((s.pending||[]).some(x=>x.proxyGift?.amount===amount&&x.proxyGift.target===target)||
+       (s.dialogueReceipts||[]).some(x=>x.kind==='silver'&&x.turn===turn&&x.payer==='player'&&x.target===target&&x.amount===amount))continue;
+    if(!carrier&&g.gift&&servantRewardGain(amount)&&servantOf(target,s)?.lastRewardTurn===turn)continue;
+    const note=carrier?bookSilverDelivery(s,g):moveDialogueSilver(s,'player',target,amount)?silverReceived(s,g):'';
+    if(note){trackSilverParties(ctx,npc,target);notes.push(dialogueReceipt(s,{...g,npc,stage:f.stage},note))}
+  }
+  return notes;
+}
+function silverAccepted(row,g,fact,reply){
+  // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
+  if(!g||dialogueRefusal(g.carrier?String(reply).replace(/[^。；！？]*?(?:若|如果|倘)(?:是)?(?:不收|拒收|推辞|不肯收|谢绝)[^。；！？]*/g,''):reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
+  return row.text.split(/[。；;！!\n]/).some(line=>{
+    if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
+    if(SILVER_UNIT.test(line)&&dialogueAmount(line)!==g.amount)return false;
+    // 两段证据和账目相符时，由模型判读动作的完成语义。本人必须实际掌控该笔钱，不能只凭点头谢恩。
+    const linked=fact?.line&&fact.basis&&fact.payer===g.payer&&fact.amount===g.amount&&
+      canonicalSceneWho(fact.target)===g.target&&fact.stage===(g.carrier?'working':'done');
+    if(linked&&row.type==='act'&&SILVER_OBJECT.test(line)&&!FACT_LATER.test(line)&&
+      !/未|没|不|欲|想|拟|正要|递给|还给|交给|代收|暂放/.test(line)&&
+      /贴身|随身|在手|手[中里]|掌心|携.{0,10}(?:离|去|走)|揣|揽入|藏|纳[入进]|系在.{0,6}腰/.test(line))return true;
+    const action=line.split(/[，,]/).find(t=>!FACT_LATER.test(t)&&!FACT_TENTATIVE.test(t)&&
+      !/(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)/.test(t)&&
+      (GIFT_TAKE.test(t)||DIALOGUE_CUSTODY.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
+    if(!action||FACT_LATER.test(action))return false;
+    const held=/收下|收了|收妥|收起|收好|收着|领受|领下|笑纳|领了|受下|(?:收|揣|放|装|藏|拢|纳|塞)[入进].{0,10}(?:袖|袋|怀|包|囊|匣)|贴身(?:收|藏|放)/.test(line);
+    const bare=/^(?:我|本宫|奴婢|奴才|老奴|卑职|下官|朕|臣妾|他|她|便|已|已经|双手|伸手|躬身|俯身|低头|亲手|当即|恭敬|郑重|小心|地|\s)*(?:收下|收好|接过|接了|接住|接到手|领受|收妥|收了|收起)(?:了|来|去|赏|在手中)?[，,。！!\s]*$/.test(action);
+    if(!SILVER_OBJECT.test(line)&&!SILVER_UNIT.test(line)&&!bare)return false;
+    if(row.type==='say')return /(?:我|本宫|奴婢|奴才|老奴|卑职|下官|臣妾|朕|在下|臣).{0,18}(?:已.{0,8}(?:收|接|领)|(?:收下|接过|领受|收妥|收好|领下|收)[了啦])/.test(line);
+    return held||GIFT_TAKE.test(action)||DIALOGUE_CUSTODY.test(action)&&SILVER_OBJECT.test(line)||
+      /接住|接到手|捧过|拿过/.test(action);
+  });
+}
+function bookSilverDelivery(s,g){
+  if(!moveDialogueSilver(s,g.payer,'',g.amount))return '';
+  const turn=s.turn||0,seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
+  const note=silverRouteText(s,g)+'，经手人已接，待复命。';
+  (s.pending??=[]).push({id:'proxy-silver-'+turn+'-'+seq,t:silverRouteText(s,g),touch:turn,createdTurn:turn,
+    proxyGift:g,work:{note,next:'听'+npcLifeName(g.carrier,s)+'复命。',due:turn+1}});
+  return note;
+}
+function dialogueSilverReportRow(s,ctx,npc,q,i){
+  // 锁定这句话出现时可唯一对应的原单。后文销掉别单，不能把前文含糊的回话倒推成另一笔签收。
+  const links=ctx.silverReports??={};
+  const key=JSON.stringify([i,npc,q]);
+  if(Object.hasOwn(links,key))return links[key]?pendingByKey(links[key],s):null;
+  const amount=SILVER_UNIT.test(q)?dialogueAmount(q):null;
+  const possible=(s.pending||[]).filter(({proxyGift:h})=>h?.amount&&[h.carrier,h.target].includes(npc)&&
+    (amount===null||h.amount===amount));
+  const named=possible.filter(({proxyGift:h})=>Game.proxyReceiptName(npc===h.carrier?h.target:h.carrier,q));
+  const matches=named.length?named:possible;
+  const row=matches.length===1?matches[0]:null;
+  links[key]=row?pendingKey(row):'';
+  return row;
+}
+function trackSilverParties(ctx,...ids){
+  ctx.silverParties=[...new Set([...(ctx.silverParties||[]),...ids])];
+}
+function settleSpokenSilverReport(s,row,npc,q,fact){
+  const g=row?.proxyGift;
+  if(!g?.amount||!silverAmountAgrees(g,q))return '';
+  if(fact&&(fact.amount!=null&&fact.amount!==g.amount||fact.payer&&fact.payer!==g.payer||
+    fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier||
+    fact.target&&fact.stage!=='returned'&&canonicalSceneWho(fact.target)!==g.target))return '';
+  if(npc===g.target){
+    if(!Game.proxyReceiptName(g.carrier,q)&&canonicalSceneWho(fact?.carrier)!==g.carrier)return '';
+    if(fact&&fact.stage!=='done'||!/^(?:我|本宫|奴婢|奴才|臣妾|朕|已|亲手|当面|接过|收下)/.test(q)||
+      /未|没|不|听说|若|[？?]|退回|拒绝|稍后|明日|准备|答应|暂存|代收/.test(q)||!GIFT_TAKE.test(q))return '';
+    return settleSilverReport(s,row,q,'received',false,true);
+  }
+  if(!Game.proxyReceiptName(g.target,q)&&Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,q)))return '';
+  return settleSilverReport(s,row,q,silverReceiptProof(g,q)?'received':'returned');
+}
+function linkedSilverReturn(s,entry,rows,i,npc,fact){
+  const g=entry?.proxyGift,r=rows[i];
+  if(!g?.amount||npc!==g.carrier||fact&&(fact.stage!=='returned'||fact.amount!=null&&fact.amount!==g.amount||fact.payer&&fact.payer!==g.payer||fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier)||r.type!=='act'||!SILVER_OBJECT.test(r.text)||
+    FACT_TENTATIVE.test(r.text)||FACT_LATER.test(r.text)||!(GIFT_HAND.test(r.text)||SILVER_RETURN.test(r.text))||
+    !(/(?:递|交|奉|捧|送|还)[^。！？；]{0,14}(?:你|您|娘娘|小主)/.test(r.text)||SILVER_RETURN.test(r.text)&&/原样|原数|原封|全数|双手|亲手|当面/.test(r.text)))return '';
+  const parts=[r.text];
+  for(let j=i+1;j<rows.length&&['act','say'].includes(rows[j].type)&&canonicalSceneWho(rows[j].who)===npc;j++)parts.push(rows[j].text);
+  const q=parts.join('。');
+  if(Object.keys(s.npcs||{}).some(id=>id!==npc&&id!==g.target&&Game.proxyReceiptName(id,q)))return '';
+  // 原单唯一、实物递回且同一轮说明原款退还，才把分散动作和口述合在一起核收。
+  if(!/(?:原样|原数|原封|全数|一枚(?:也)?没少|一两(?:也)?没少|一分不差)/.test(q)||
+    !parts.some(t=>t.split(/[，,。；]/).some(x=>SILVER_RETURN.test(x)&&!FACT_TENTATIVE.test(x)&&!FACT_LATER.test(x)&&!/没|未|不|要|准备/.test(x))))return '';
+  return settleSilverReport(s,entry,q,'returned');
+}
+function settleSilverRows(s,ctx,rows,facts){
+  const notes=settleModelSilver(s,ctx,rows,facts),turn=s.turn||0;
+  if(!rows.some(r=>SILVER_UNIT.test(r.text))&&!s.pending?.some(x=>x.proxyGift?.amount))return notes;
+  for(const [i,r] of rows.entries()){
+    if(!['say','act'].includes(r.type))continue;
+    const npc=canonicalSceneWho(r.who),q=r.text;
+    if(!dialogueActorAvailable(s,npc))continue;
+    let fact=facts.find(f=>f?.kind==='silver'&&(!f.line||f.line==='L'+(i+1))&&canonicalSceneWho(f.npc)===npc&&
+      dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
+    let g=null;
+    if(fact?.payer==='player'&&['done','working'].includes(fact.stage)&&(fact.basisQuote||fact.basis))continue;
+    const original=dialogueSilverReportRow(s,ctx,npc,q,i);
+    const report=settleSpokenSilverReport(s,original,npc,q,fact)||linkedSilverReturn(s,original,rows,i,npc,fact);
+    if(report){
+      trackSilverParties(ctx,original.proxyGift.carrier,original.proxyGift.target);
+      notes.push(report);continue;
+    }
+    const amount=SILVER_UNIT.test(q)?dialogueAmount(q):g?.amount??(fact?.payer&&fact.payer!=='player'?fact.amount:null);
+    if(!silverAmountValid(amount))continue;
+    if(g){
+      trackSilverParties(ctx,npc,g.target);
+      if(amount!==g.amount)continue;
+    }
+    // 当面退回的必须是此前实付给本人的同笔银，不能凭单独一条退款声明生银。
+    if(!original&&r.type==='act'&&/(?:退还|退回|退给|奉还|交还|还给).{0,6}(?:你|您|娘娘|小主)/.test(q)&&
+      !FACT_LATER.test(q)&&!FACT_TENTATIVE.test(q)&&!/[未没不]/.test(q)){
+      const paid=(s.dialogueReceipts||[]).findLast(x=>x.kind==='silver'&&x.payer==='player'&&x.target===npc&&x.amount===amount);
+      if(paid?.stage==='done'&&(paid.turn===turn||fact?.stage==='returned')&&moveDialogueSilver(s,npc,'player',amount)){
+        const route={kind:'silver',npc,payer:'player',target:npc,carrier:paid.carrier,amount,stage:'returned'};
+        notes.push(dialogueReceipt(s,route,npcLifeName(npc,s)+'已将原银'+amount+'两退还主控。'));
+        trackSilverParties(ctx,npc);
+      }
+      continue;
+    }
+    if(fact&&(fact.amount!=null&&fact.amount!==amount||!['working','done'].includes(fact.stage)))continue;
+    if(fact?.payer&&fact.payer!=='player'&&r.type==='act'){
+      // 不能因有人受托跑腿就扣主控的钱。第三方出资须本人先当场给付，且款项去向唯一。
+      const payer=canonicalSceneWho(fact.payer),target=canonicalSceneWho(fact.target);
+      if(!payer||!target||payer===target||payer===npc||!dialogueActorAvailable(s,payer)||!dialogueActorAvailable(s,target)||
+        !dialogueFriendly(s,payer)||!dialogueFriendly(s,npc)||!dialogueFriendly(s,target))continue;
+      const paid=rows.slice(0,i).findLast(x=>x.type==='act'&&canonicalSceneWho(x.who)===payer&&
+        dialogueAmount(x.text)===amount&&GIFT_HAND.test(x.text)&&Game.proxyReceiptName(npc,x.text)&&
+        !FACT_TENTATIVE.test(x.text)&&!FACT_LATER.test(x.text)&&!/[未不没]/.test(x.text));
+      if(!paid||!Game.proxyReceiptName(target,paid.text+q))continue;
+      g={kind:'silver',direction:'pay',payer,target,carrier:npc===target?'':npc,amount,gift:false};
+    }
+    if(!g||fact&&(fact.payer&&fact.payer!==g.payer&&canonicalSceneWho(fact.payer)!==g.payer||fact.target&&canonicalSceneWho(fact.target)!==g.target||
+      fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))continue;
+    if(!g.carrier&&fact?.stage==='working')continue;
+    const response=[];
+    for(let j=i;j<rows.length&&['act','say'].includes(rows[j].type)&&canonicalSceneWho(rows[j].who)===npc;j++)response.push(rows[j].text);
+    if(!silverAccepted(r,g,fact,response.join('。')))continue;
+    if(!g.carrier&&g.gift&&servantRewardGain(amount)&&servantOf(g.target,s)?.lastRewardTurn===turn)continue;
+    if((s.pending||[]).some(x=>x.proxyGift?.amount===amount&&x.proxyGift.target===g.target)||
+      (s.dialogueReceipts||[]).some(x=>x.kind==='silver'&&x.turn===turn&&x.payer===g.payer&&x.target===g.target&&x.amount===amount))continue;
+    const note=g.carrier?bookSilverDelivery(s,g):moveDialogueSilver(s,g.payer,g.target,amount)?silverReceived(s,g):'';
+    trackSilverParties(ctx,npc,g.target);
+    if(note)notes.push(dialogueReceipt(s,{...g,npc,stage:g.carrier?'working':'done'},note));
+  }
+  return notes;
+}
+// 承诺只保留不可由回话改写的标的，办理时重验余额、权限和资格。
+function dialogueEffect(v){
+  if(v?.kind==='silver'&&silverAmountValid(v.amount)&&v.target==='player'&&!v.carrier&&v.direction!=='pay'){
+    const payer=v.npc?canonicalSceneWho(v.payer||v.npc):typeof v.payer==='string'?v.payer:'';
+    if(payer&&(!v.npc||payer===canonicalSceneWho(v.npc)))return {kind:'silver',amount:v.amount,payer,carrier:'',target:'player',direction:'receive'};
+  }
+  if(v?.kind==='rank'&&typeof v.rank==='string'&&v.rank.length<=18&&v.rank.trim())return {kind:'rank',rank:v.rank.trim()};
+  if(v?.kind==='office'&&['lead','second'].includes(v.action))return {kind:'office',action:v.action};
+  return null;
+}
+function dialogueEffectKey(npc,e){return JSON.stringify([npc,dialogueEffect(e)])}
+function dialogueEffectEvidence(s,npc,e,q,rows,i,stage){
+  if(FACT_TENTATIVE.test(q)||/不准|不许|不曾|不会|不能|不肯|不愿|没有|不再|未准|拟议|打听|请示|代为|替你问|求情/.test(q))return false;
+  if(stage==='done'&&FACT_LATER.test(q))return false;
+  if(e.kind==='silver'){
+    return dialogueAmount(q)===e.amount&&!/月俸|月例|份例|例银|价钱|借阅|未|没|不|退回|代付|转交/.test(q)&&
+      /(?:给|赏|赐|交|递|送|还|放|塞|付).{0,9}(?:你|您|娘娘|小主)/.test(q)&&
+      (stage!=='done'||rows[i].type==='act'&&!/答应|许诺|准备|打算|欲|待|正要/.test(q));
+  }
+  if(e.kind==='rank')return isEmperorInSave(s,npc)&&rows[i].type==='say'&&!!courtPatchRank(s,e.rank)&&
+    q.includes(rankWithoutGrade(e.rank))&&/(?:册|封|晋|擢|升|降|贬).{0,5}你|你.{0,6}(?:晋|降|封|贬)/.test(q);
+  if(e.kind==='office'){
+    const request=rows.slice(0,i).findLast(r=>r.type==='player')?.text||'';
+    return stage==='done'&&rows[i].type==='say'&&/应下|领命|愿意|遵命|接下|定当|听命|领差/.test(q)&&
+      !/不|未|没|难以/.test(q)&&/宴|席/.test(request+q)&&
+      (e.action==='lead'?/主事|领班/:/副手|协办/).test(request+q)&&!!request&&/请|托|任|让|命|你|派|由|烦/.test(request)&&!/[不没未别]/.test(request);
+  }
+  return false;
+}
+function applyDialogueEffect(s,npc,e){
+  if(!dialogueActorAvailable(s,npc)||courtInExile(s))return '';
+  if(e.kind==='silver'){
+    if(e.payer!==npc||!dialogueFriendly(s,npc)||!moveDialogueSilver(s,npc,'player',e.amount))return '';
+    return silverReceived(s,e);
+  }
+  if(e.kind==='rank'){
+    const title=courtPatchRank(s,e.rank),before=s.protagonist.rank;
+    if(!isEmperorInSave(s,npc)||!title||!RANK_ORDER.includes(title)||title==='皇后'||s.rankProg?.rankChangedTurn===s.turn)return '';
+    if(rankScoreOf(title)>rankScoreOf(before)){
+      const ladder=rankLadder(s);
+      if(!ladder.canPush||RANK_GRADE[promotionResult(ladder)]!==RANK_GRADE[title])return '';
+    }else if(title!==courtLower(s,rankTitleOf(before)))return '';
+    applyPatch({'protagonist.rank':e.rank},new Set([npc]));
+    return before!==s.protagonist.rank?'册命已定 · '+courtLabel(s.protagonist.rank):'';
+  }
+  if(e.kind==='office'){
+    const j=feastJob();
+    if(!j||j.host!==FEAST_ME||!dialogueFriendly(s,npc)||!feastAssign(j,e.action,npc))return '';
+    feastPromises(j);
+    return j[e.action]===npc?j.reply:'';
+  }
+  return '';
+}
+function finishDialogueEffect(s,row,stage){
+  const {npc,effect}=row.dialogueTask;
+  if(!s.pending?.includes(row))return '';
+  const note=stage==='done'?applyDialogueEffect(s,npc,effect):'';
+  if(!note&&stage==='done')stage='failed';
+  s.pending=s.pending.filter(x=>x!==row);
+  s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic:pendText(row),npc,turn:s.turn||0}].slice(-20);
+  return dialogueReceipt(s,{...effect,npc,target:'player',stage},note||'「'+pendText(row)+'」'+
+    ({refused:'已拒绝',withdrawn:'已撤回',failed:'未能办成'}[stage])+'。');
+}
+function dialogueEffectTick(s){
+  for(const row of (s.pending||[]).slice()){
+    if(!row.dialogueTask?.effect||!Number.isInteger(row.work?.due)||row.work.due>s.turn)continue;
+    const note=finishDialogueEffect(s,row,'done');
+    npcLifeIssue(row.dialogueTask.npc,'约定/'+row.id,note);
+  }
+}
+function settleDialogueFacts(s,p,ctx,rows){
+  if(!ctx||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked)return [];
+  rows=dialogueDeliveryRows(s,ctx,rows);
+  const facts=Array.isArray(p.dialogueFacts)?p.dialogueFacts.slice(0,8):[];
+  for(const f of facts)if(f?.source==='narr'&&['silver','gift'].includes(f.kind)&&rows.some(r=>
+    r.narrated&&r.who===canonicalSceneWho(f.npc)&&dialogueQuoteKey(r.text)===dialogueQuoteKey(f.quote)))f.source='act';
+  // 旧协议漏报时，仅用已经呈现、给付方向和数额都明确的动作补证。
+  for(const r of rows){
+    if(r.type!=='act'||!sceneSilverDeltaMatches([{who:'npc',text:r.text}],dialogueAmount(r.text)))continue;
+    const npc=canonicalSceneWho(r.who);
+    if(!facts.some(f=>f?.kind==='silver'&&canonicalSceneWho(f.npc)===npc&&f.quote===r.text))
+      facts.push({kind:'silver',npc,payer:npc,target:'player',amount:dialogueAmount(r.text),source:'act',stage:'done',quote:r.text});
+  }
+  const notes=settleIncomingGifts(s,ctx,rows,facts);
+  notes.push(...settleSilverRows(s,ctx,rows,facts));
+  const handled=new Set();
+  for(const f of facts){
+    if(!f||f.target!=='player'||!['say','act'].includes(f.source)||!['promised','working','done','refused','withdrawn'].includes(f.stage))continue;
+    const npc=canonicalSceneWho(f.npc),e=dialogueEffect(f);
+    if(!dialogueActorAvailable(s,npc)||!e&&f.kind!=='matter')continue;
+    const i=rows.findLastIndex(r=>dialogueTaskProof({...f,speaker:npc,op:'add'},[r],3));
+    if(i<0)continue;
+    const quote=f.quote.trim(),stage=f.stage,turn=s.turn||0;
+    const v={op:'add',source:f.source,speaker:npc,npc,actor:'npc',quote,topic:f.topic,next:f.next,wait:f.wait,stage};
+    if(!e){
+      // 无数值的决定也要有可追溯的原话。指定在办编号时交还委办校验，不另造结论。
+      if(FACT_TENTATIVE.test(stage==='withdrawn'?quote.replace(/先前|上回|上次|昨日/g,''):quote)||/晋位|册封|晋封|降位|贬为|迁宫|赐居|银两|宫权|掌宴|核查权|入系|退系|赏赐/.test(quote)||dialogueAmount(quote)>0)continue;
+      const waiting=['promised','working'].includes(stage);
+      if(waiting&&(!dialogueFriendly(s,npc)||/未允|不愿|不肯|不答应|办不了|不能|不行|不必|推辞|容后再议/.test(quote)))continue;
+      if(!waiting&&(TASK_STILL_WAITING.test(quote)||FACT_LATER.test(quote)))continue;
+      if(f.id||waiting){
+        if(!Array.isArray(p.taskUpdates))p.taskUpdates=[];
+        if(!p.taskUpdates.some(x=>x?.quote===quote&&canonicalSceneWho(x.speaker)===npc)){
+          if(f.id)Object.assign(v,{id:f.id,op:waiting?'update':'done',result:stage==='done'?'success':'failed'});
+          p.taskUpdates.push(v);
+        }
+      }else if(!(s.dialogueReceipts||[]).some(r=>r.npc===npc&&r.quote===quote)&&
+        (stage==='done'?f.source==='act'||/准许|准了|准你|决定|作准|已办|办妥|作数|定下|同意|已交|已查/.test(quote):/拒绝|回绝|作罢|不办|不能|不准|撤回|取消|收回/.test(quote))){
+        const text=npcLifeName(npc,s)+' · '+quote;
+        notes.push(dialogueReceipt(s,{kind:'matter',npc,stage,quote,target:'player'},text));
+      }
+      continue;
+    }
+    const key=dialogueEffectKey(npc,e);
+    if(handled.has(key)||(s.dialogueReceipts||[]).some(r=>r.turn===turn&&dialogueEffectKey(r.npc,r)===key))continue;
+    const pending=(s.pending||[]).find(x=>x.dialogueTask?.effect&&dialogueEffectKey(x.dialogueTask.npc,x.dialogueTask.effect)===key);
+    if(['refused','withdrawn'].includes(stage)){
+      if(e.kind==='silver'&&dialogueAmount(quote)!==e.amount||e.kind==='rank'&&!quote.includes(rankWithoutGrade(e.rank)))continue;
+      if(pending&&/作罢|不再|撤回|取消|收回|拒绝|不办|不成|不能|不准/.test(quote))notes.push(finishDialogueEffect(s,pending,stage));
+      continue;
+    }
+    if(e.kind==='silver'&&((s.pending||[]).some(row=>row.proxyGift?.carrier===npc&&row.proxyGift.amount===e.amount)||
+      (s.dialogueReceipts||[]).some(row=>row.turn===turn&&row.carrier===npc&&row.amount===e.amount)))continue;
+    if(e.kind==='silver'&&/退还|退回|退给|奉还|交还|还给/.test(quote))continue;
+    if(!dialogueEffectEvidence(s,npc,e,quote,rows,i,stage))continue;
+    if(e.kind==='silver'&&stage==='done'&&rows.slice(i+1).some(r=>r.type==='player'&&
+      (dialogueAmount(r.text)===e.amount||/银子|银两|赏银/.test(r.text))&&dialogueRefusal(r.text)))continue;
+    if(stage==='done'){
+      handled.add(key);
+      if(pending)notes.push(finishDialogueEffect(s,pending,stage));
+      else{
+        const note=applyDialogueEffect(s,npc,e);
+        if(note)notes.push(dialogueReceipt(s,{...e,npc,target:'player',stage},note));
+        else notes.push('此事未获核准，原状不变。');
+      }
+    }else if(pending&&stage==='working'&&pending.dialogueTask.stage!=='working'){
+      pending.dialogueTask.stage='working';pending.work.note=quote;
+      notes.push('待办已更新 · '+pendText(pending)+'｜'+pendingWaitLabel(pending.work.due));
+    }else if(!pending&&dialogueFriendly(s,npc)){
+      const subject=e.kind==='rank'?'册封'+e.rank:'交付银两'+e.amount+'两';
+      v.topic=npcLifeName(npc,s)+' · '+subject;v.next='等'+npcLifeName(npc,s)+'办理。';
+      const event=settleDialogueTasks(s,{taskUpdates:[v]},[],rows,ctx)[0];
+      if(event){
+        event.row.dialogueTask.effect=e;
+        notes.push('待办已记下 · '+v.topic+'｜'+pendingWaitLabel(event.row.work.due));
+      }
+    }
+  }
+  return notes;
 }
 function dialogueTaskManaged(x){return !!(feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
@@ -9098,14 +9849,16 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
   const rows=entries.map(({ref,row:x})=>({id:ref,topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
+    stage:x.dialogueTask?.stage||x.dialogueGift?.stage,
     fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':x.factionTalk?'退系／投靠':undefined}));
   const transcript=sharedRecord?'整场实况见上方本场完整记录。me 为玩家，npc 为发言者，括号内为动作，quote 与 rumor 不可作证。'
-    :review?'整场实况（按时序）：'+JSON.stringify(review)
+    :review?'整场实况（按时序）：'+JSON.stringify(review.map((row,i)=>({line:'L'+(i+1),...row})))+
+      '。taskUpdates、dialogueFacts 和 residenceMove 可用 line 指向本人实际言行代替抄写 quote，basis 指向相关的玩家原话。只按已展示的行核实，依次分清发起人、承办人、最终对象、期限及是否完成。'
     :storyOnly?'只更新或完结现有待办，不新增。':'只引用本轮新言行，不引用旧话、选项或总结。';
   return (review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
     '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
     '每事一条（普通轮≤2，收场≤8）：{op:"add|update|done",id:"已有T编号",topic:"新增用稳定主题",npc:"在册对方",actor:"player|npc",next:"下一步",wait:约定等几旬的整数或省略,result:"仅done填success|failed",source:"player|say|act|narr",speaker:"说话或动作人的原称谓",quote:"对应的完整一句原文"}。'+
-    '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
+    '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。对照前文补齐主题、行动和回话期限，承领即记，开始办理置 stage:"working"。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
     '未兑现礼约加 gift:"give|receive" 与 item。主控许诺送为 give，NPC 许诺回礼为 receive，引用送礼人原话，物件可取同人紧邻动作。已收礼物不新建。御前引荐、实际退系或投靠走专门结算。'+
     (review?'\n【主控答复入系邀请】对方当面邀请且主控明确承诺日后答复，散场仍未答或撤回，记一次 add，kind:"faction-invitation-reply"，actor、source 均为 player，npc 填邀请者，保留原话日数，省略 wait。早段承诺也算。犹豫或已作答不记。答复承诺不等于入系，不改成员、不重复立账。\n':'')+
     transcript+
@@ -9113,29 +9866,161 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
 }
 const TASK_NO_PROOF=/听说|据说|传闻|听人说|听闻|也许|或许|大概|未必|恐怕|再说吧|再议吧|以后再议|有空再|得空再|回头再说|暂且不论|不知能否/;
 const TASK_STILL_WAITING=/尚未|还没|还未|未到|未办|未送|没送|没收到|等.{0,10}(?:回话|答复|来报)|将要|将会|明日.{0,10}(?:送|办|去|再|交)|[改择]日.{0,10}(?:送|办|去|再|交)|备好.{0,12}(?:再|才|待|让|叫|去)|(?:若是|倘若|倘使|如果|要是)|不知是否/;
+function dialogueQuoteKey(t){
+  return String(t||'').trim().replace(/^[（(“「]+|[）)。”」！!；;]+$/g,'').replace(/[\s，,]/g,'');
+}
+// 行号只在本次请求的完整实录内有效。还原为同一份原文，继续经过各机制的实际履行、权限和资源校验。
+function bindDialogueEvidence(p,rows){
+  const index=ref=>typeof ref==='string'&&/^L[1-9]\d*$/.test(ref)?Number(ref.slice(1))-1:-1;
+  const bind=v=>{
+    if(!v||typeof v!=='object'||Array.isArray(v))return null;
+    const out={...v};
+    delete out.request;delete out.deadline;
+    if(v.basis!=null&&rows[index(v.basis)]?.type!=='player')return null;
+    if(v.line!=null){
+      const i=index(v.line),r=rows[i];
+      if(!r||v.source&&v.source!==r.type)return null;
+      const who=canonicalSceneWho(r.who);
+      if(['say','act'].includes(r.type)){
+        if(!who||v.speaker&&canonicalSceneWho(v.speaker)!==who||
+          v.kind&&!v.op&&v.npc&&canonicalSceneWho(v.npc)!==who)return null;
+        out.speaker=who;
+        if(!out.npc)out.npc=who;
+      }
+      out.source=r.type;
+      if(!v.quote)out.quote=r.text;
+      else if(v.kind==='silver'?!silverFactQuote(r,v.quote):!dialogueTaskProof(out,[r],2))return null;
+      if(v.basis!=null){
+        const j=index(v.basis),b=rows[j];
+        if(j>=i||b?.type!=='player'||who&&b.listener&&canonicalSceneWho(b.listener)!==who)return null;
+      }
+    }
+    return out;
+  };
+  if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.map(bind).filter(Boolean);
+  if(p.residenceMove?.line)p.residenceMove=bind(p.residenceMove);
+  if(Array.isArray(p.dialogueFacts))p.dialogueFacts=p.dialogueFacts.map(bind).filter(Boolean).map(f=>{
+    if(!f.npc&&f.speaker)f.npc=f.speaker;
+    if(f.kind==='matter'&&!f.target)f.target='player';
+    if(f.kind==='silver'&&typeof f.amount==='string'){const raw=f.amount.trim();f.amount=SILVER_UNIT.test(raw)?dialogueAmount(raw):sceneSilverAmount(raw)}
+    return f;
+  });
+}
 function dialogueTaskProof(v,rows,minLength=5){
   const q=typeof v.quote==='string'?v.quote.trim():'';
   if(q.length<minLength||q.length>180||!['player','say','act','narr'].includes(v.source)||TASK_NO_PROOF.test(q))return null;
   const cuts=t=>t.match(/[^。！？!?；;\n]+[。！？!?；;]*/g)||[];
-  const key=t=>String(t).trim().replace(/[。！!？?；;“”「」]+$/,'').replace(/^[“”「」]+/,'').trim();
+  const key=dialogueQuoteKey;
   for(const row of rows){
     if(row.type!==v.source)continue;
     if(['say','act'].includes(row.type)&&(!canonicalSceneWho(row.who)||canonicalSceneWho(row.who)!==canonicalSceneWho(v.speaker)))continue;
     const text=String(row.text||'');
     const usable=row.type==='player'?text.replace(/（[^）]*）|\([^)]*\)/g,''):text;
-    if(!cuts(usable).some(line=>!/[？?]/.test(line)&&key(line)===key(q))||TASK_NO_PROOF.test(usable)||/[？?]$/.test(q))continue;
+    const line=[usable,...cuts(usable)].find(t=>!/[？?]/.test(t)&&key(t)===key(q));
+    if(!line||!key(q)||TASK_NO_PROOF.test(line)||/[？?]/.test(q))continue;
     if(v.op==='done'&&(row.type==='player'||TASK_STILL_WAITING.test(usable)))continue;
-    return {quote:q,who:canonicalSceneWho(row.who),type:row.type};
+    return {quote:line.trim(),who:canonicalSceneWho(row.who),type:row.type};
   }
   return null;
+}
+function dialogueDueIn(s,text){
+  const day=[1,2,3,4,5,6].find(d=>{
+    const label=turnDateLabel((s.turn||0)+d,s);
+    return label&&text.includes(label);
+  });
+  if(day)return day;
+  const span=text.match(/([一二两三四五六1-6])\s*旬(?:后|内|之内|工夫|之后)/);
+  if(span)return sceneSilverAmount(span[1]);
+  if(/下月|下个月/.test(text))return (s.time?.xun==='上旬'?2:1)+Number(/下月下旬|下个月下旬/.test(text));
+  return /下旬|下一旬|来旬|明[日天]/.test(text)?1:null;
+}
+const DUTY_DECLINE=/拒绝|推辞|撤回|作罢|作废|收回|不作数|不愿|不肯|不答应|不能|不便|不敢接|不领|不接|不去|不办|办不到|办不了|没法|未允|暂缓|且慢|不必再|再商量|再议|回头再说/;
+const DUTY_CONDITION=/若|倘|如果|要是|只要|除非|打算|尚需|想想|待定|得空|有空|或可|看情况|试试看|再说吧/;
+const DUTY_ACCEPT=/应下|应承|应诺|领命|遵命|谨遵|奉命|领差|接下|承领|承下|领了.{0,4}差|定当|一定|必定|这就|这便|马上|即刻|立刻|亲自去|我来办|我去办|交给我|已在|正在|着手/;
+const DUTY_REPORT=/复命|回禀|回话|禀明|禀报|回报|来报|报信|答复|回音|准信|给.{0,6}消息/;
+const DUTY_ACTION=/查|问|核|访|寻|找|探|打听|打探|留意|留心|盯|打点|料理|经办|安排|整理|清点|盘点|准备|备妥|备齐|收拾|打扫|修补|缝制|抄|拟|传话|传信|通知|传唤|请来|带话|回禀|报信/;
+const DUTY_SPECIAL=/迁宫|迁居|赐居|晋位|册封|晋封|降位|宫权|掌宴|主事|协办|派系|投靠|入系|退系|转送|转呈|转交|代送|代递|送礼|赠礼|赏银|赏钱|银两|银子|银票|付钱|交钱/;
+// 模型给出主题和阶段，实录给出承办人、约期及证词。漏项时只补「明确交办 + 本人应承」，
+// 不把提问、客套、递物或需要权限的决定转成能自行结案的一般待办。
+function dialogueDutyCandidates(s,ctx,rows,updates){
+  if(!ctx||ctx.pendingWork||ctx.intrigue||ctx.scheme||ctx.promotion||ctx.destiny||ctx.investigation||ctx.supplyHearing)return updates;
+  const out=updates.slice();
+  for(const [i,r] of rows.entries()){
+    if(r.type!=='player')continue;
+    const request=r.text.replace(/（[^）]*）|\([^)]*\)/g,'').trim();
+    if(!request||TASK_NO_PROOF.test(request)||DUTY_DECLINE.test(request)||DUTY_CONDITION.test(request)||SILVER_UNIT.test(request)||DUTY_SPECIAL.test(request))continue;
+    const npc=canonicalSceneWho(r.listener||ctx.who);
+    if(!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))continue;
+    const reply=[];
+    for(let j=i+1;j<rows.length&&rows[j].type!=='player';j++){
+      if(['act','say'].includes(rows[j].type)&&canonicalSceneWho(rows[j].who)===npc)reply.push(rows[j]);
+    }
+    if(!reply.length)continue;
+    const answer=reply.map(r=>r.text).join('。');
+    if(DUTY_DECLINE.test(answer)||DUTY_CONDITION.test(answer)||TASK_NO_PROOF.test(answer)||DUTY_SPECIAL.test(answer))continue;
+    const deadline=dialogueDueIn(s,answer)??dialogueDueIn(s,request);
+    const prior=out.filter(v=>v&&canonicalSceneWho(v.npc||v.speaker)===npc&&
+      dialogueTaskProof({...v,speaker:v.speaker||npc},reply,2));
+    if(prior.length){
+      for(const v of prior)if(v.op==='add'&&!v.gift&&v.actor!=='player'){
+        v.speaker??=npc;v.npc??=npc;v.actor??='npc';
+        v.next||='等'+npcLifeName(npc,s)+'回话。';
+        if(!v.topic&&DUTY_ACTION.test(request))v.topic=request;
+        if(prior.length===1&&(DUTY_ACCEPT.test(answer)||DUTY_REPORT.test(answer)))v.request=request.slice(0,120);
+        v.deadline=deadline;
+      }
+      continue;
+    }
+    if(!DUTY_ACTION.test(request)||!/(?:你|请|托|劳|烦|让|去|替|帮|命|派|交给|吩咐|给我|给本宫)/.test(request)||
+      /别|不必|不用|不要|莫要|无需|你说|听闻|曾经|上次|之前|还记得/.test(request)||
+      /已办妥|办完了|已查明|已经办好|当场办结/.test(answer))continue;
+    const evidence=reply.find(x=>!/[？?]/.test(x.text)&&DUTY_REPORT.test(x.text)&&(deadline||DUTY_ACCEPT.test(answer)))||
+      reply.find(x=>!/[？?]/.test(x.text)&&DUTY_ACCEPT.test(x.text));
+    if(!evidence||!DUTY_ACCEPT.test(answer)&&!deadline)continue;
+    const subject=request.split(/[，,。；;！!？?]/).filter(x=>DUTY_ACTION.test(x)).join('，')||request;
+    out.push({op:'add',actor:'npc',npc,speaker:npc,source:evidence.type,quote:evidence.text,
+      request:request.slice(0,120),topic:npcLifeName(npc,s)+' · '+subject,next:'等'+npcLifeName(npc,s)+'回话。',
+      stage:/已在|正在|着手/.test(answer)?'working':'promised',deadline});
+  }
+  return out;
+}
+function rememberDialogueTaskClose(s,row,success,note){
+  const topic=pendText(row),{npc,request}=row.dialogueTask;
+  s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn:s.turn||0,...(request?{request}:{})}].slice(-20);
+  npcMemoryAdd(npc,'「'+topic+'」'+(success?'已办结':'未成')+'。'+note);
+}
+// 已由本场委托人明确叫停，不能在收场重放早段承诺时把同一件事再挂起来。
+function withdrawDialogueDuties(s,rows){
+  const events=[];
+  for(const [i,r] of rows.entries()){
+    if(!['player','say'].includes(r.type)||!/(?:作罢|作废|取消|撤回|收回.{0,5}吩咐|不必再(?:去|查|办|问)|不用(?:再)?(?:去|查|办|问)了)/.test(r.text)||
+      FACT_TENTATIVE.test(r.text)||DUTY_CONDITION.test(r.text)||/不(?:能|要|会|曾|可)?(?:作罢|取消|撤回)/.test(r.text))continue;
+    const npc=canonicalSceneWho(r.type==='player'?r.listener:r.who);
+    const matches=(s.pending||[]).filter(x=>{
+      const d=x.dialogueTask;
+      if(!npc||!d?.request||d.actor!=='npc'||d.npc!==npc||d.effect||dialogueTaskManaged(x))return false;
+      const at=rows.slice(0,i).findLastIndex(t=>t.type==='player'&&t.text.includes(d.request));
+      if(at<0)return false;
+      return pendingSimilar(pendText(x),r.text)||!rows.slice(at+1,i).some(t=>t.type==='player');
+    });
+    if(matches.length!==1)continue;
+    const row=matches[0],topic=pendText(row);
+    s.pending=s.pending.filter(x=>x!==row);
+    rememberDialogueTaskClose(s,row,false,r.text);
+    chronicleAdd('「'+topic+'」已撤回。'+r.text);
+    events.push({op:'done',row,topic,result:'failed',note:'已撤回。'});
+  }
+  return events;
 }
 function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullReview=false}={}){
   if(!Array.isArray(p?.taskUpdates)||!s)return [];
   const events=[],refs=new Map(entries.map(x=>[x.ref,x.row])),turn=s.turn||0;
   const said=new Set([ctx?.who,...rows.filter(x=>x.type==='say'||x.type==='act').map(x=>x.who)].map(canonicalSceneWho).filter(Boolean));
   const clean=(x,n)=>typeof x==='string'?npcLifeText(x,n):'';
-  for(const v of p.taskUpdates.slice(0,fullReview?8:2)){
+  for(const v of p.taskUpdates.slice(0,16)){
+    if(events.length>=(fullReview?8:2))break;
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly)continue;
+    if(v.op==='add'&&['proposed','refused','withdrawn','done','returned'].includes(v.stage))continue;
     const existing=refs.get(v.id);
     if(v.op!=='add'&&!(s.pending||[]).includes(existing))continue;
     if(v.op==='add'&&v.id!=null&&v.id!=='')continue;
@@ -9143,7 +10028,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const proposed=clean(v.topic,48),step=clean(v.next,90);
     const invitation=existing?.dialogueTask?.kind===FACTION_INVITATION_REPLY||
       v.op==='add'&&(v.kind===FACTION_INVITATION_REPLY||factionInvitationReplyTopic(proposed+' '+step));
-    const proof=dialogueTaskProof(v,rows,invitation&&v.op!=='done'?4:5);
+    const proof=dialogueTaskProof(v,rows,v.request&&v.actor==='npc'&&v.op==='add'?2:invitation&&v.op!=='done'?4:5);
     if(!proof)continue;
     if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc&&
       (proof.type==='act'||v.op==='update'||!proof.quote.includes(dispName(npc))))continue;
@@ -9155,6 +10040,11 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const actor=invitation?'player':['player','npc'].includes(v.actor)?v.actor:'';
     if(v.op==='add'){
       if(actor==='npc'&&settledResponseAidTask(s,npc,topic+' '+next,proof.quote))continue;
+      if(actor==='npc'&&(!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc)||DUTY_DECLINE.test(proof.quote)||
+        DUTY_CONDITION.test(proof.quote)||/不准|没答应/.test(proof.quote)))continue;
+      if(dialogueSilverTask(ctx,topic+' '+next+' '+proof.quote,npc))continue;
+      if(actor==='npc'&&ctx?.silverParties?.includes(npc)&&dialogueAmount(proof.quote)>0)continue;
+      if(actor==='npc'&&(s.pending||[]).some(x=>x.dialogueTask?.effect&&x.dialogueTask.npc===npc&&x.work?.note===proof.quote))continue;
       if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc)))continue;
       if((s.openingRoute?.letterRulesSubmitted||heqinSecret(s))&&heqinCharterTask({t:topic,next},s))continue;
       if(!invitation&&/退系|退出.{0,10}(?:派系|一系)|改投|投靠|转投|拉拢入系|脱离.{0,12}(?:派系|一系)/.test(topic+' '+next))continue;
@@ -9171,12 +10061,13 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       // 对方尚未接话的请求、主控替对方承诺、未说出口的打算，不生成事项。
       if(actor==='npc'&&proof.type==='player'||actor==='player'&&proof.type==='act')continue;
       if(/(?:立刻加|扣除|自动加).{0,8}(?:好感|积分|银两|忌惮)|直接晋位/.test(topic+' '+next))continue;
-      if(/代(?:送|递|转交)|(?:托|让|请|替).{0,16}(?:转交|捎给|带给|送给|转送|送到)/.test(topic+' '+next)||ctx?.maid&&/复命|(?:送|递|交|捎)(?:物|礼|给|到|去)|收礼人/.test(topic+' '+next))continue;
+      if(/代(?:送|递|转交)|(?:托|让|请|替).{0,16}(?:转交|捎给|带给|送给|转送|送到)/.test(topic+' '+next)||ctx?.maid&&/(?:送|递|交|捎)(?:物|礼|给|到|去)|收礼人/.test(topic+' '+next))continue;
       if(/御前引荐|皇帝.{0,8}(?:召见|探望)|邀帝.{0,4}探望/.test(topic+' '+next))continue;
       const duplicate=(s.pending||[]).find(x=>pendingNorm(pendText(x))===pendingNorm(topic)||
-        (x.dialogueTask?.npc===npc&&pendingSimilar(pendText(x),topic)));
+        (x.dialogueTask?.npc===npc&&(v.request&&x.dialogueTask.request===v.request||pendingSimilar(pendText(x),topic))));
       if(duplicate)continue;
-      if((s.dialogueTaskClosed||[]).some(x=>turn-x.turn<=1&&x.npc===npc&&pendingSimilar(x.topic,topic)))continue;
+      if((s.dialogueTaskClosed||[]).some(x=>turn-x.turn<=1&&x.npc===npc&&
+        (v.request&&v.request===x.request||pendingSimilar(x.topic,topic))))continue;
       if(v.gift!=null){
         if(!['give','receive'].includes(v.gift)||v.gift==='give'&&(actor!=='player'||proof.type!=='player')||
           v.gift==='receive'&&(actor!=='npc'||proof.type!=='say'))continue;
@@ -9190,7 +10081,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
         /送|赠|回礼/.test(topic+' '+next)))continue;
       if(/(?:答应|许诺|日后|改日|下旬|明日|回头).{0,14}(?:送你|送给|带来|给你|给您).{0,20}(?:布|绢|字|画|礼|绣|帕|糕|食)/.test(proof.quote))continue;
     }else{
-      if(existing.allyVisit||existing.factionTalk)continue; // 引荐仍由游戏安排相见并结算。
+      if(existing.dialogueTask?.effect||existing.allyVisit||existing.factionTalk)continue; // 引荐仍由游戏安排相见并结算。
       if(existing.dialogueGift){
         if(v.op!=='done')continue;
         const g=existing.dialogueGift;
@@ -9198,24 +10089,25 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
           if(g.direction==='give'){
             if(!(ctx?.gifts||[]).some(gift=>gift.removed&&gift.who===g.npc&&gift.name===g.item))continue;
           }else{
-            const stock=dialogueGiftStock(g.item);
-            if(!stock||!(proof.type==='narr'||proof.who===g.npc)||
-              ![g.item,stock.name].some(name=>proof.quote.includes(name))||
-              !/送到了|送来了|已送到|递给了你|送到你|交到你|交到手|已收到|入了行囊/.test(proof.quote)||
-              !dialogueGiftAlive(s,g.npc))continue;
-            const raw=p.statePatch?.['inventory.add'];
-            if(raw!=null)p.statePatch['inventory.add']=(Array.isArray(raw)?raw:[raw]).filter(it=>
-              ![g.item,stock.name].includes(typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name));
-            deliverDialogueGift(s,g.npc,stock);
-            s.npcs[g.npc].lastDialogueGift=turn;
+            // 送到、签收分开。模型的 done 无权替玩家收礼或调用第二次入库。
+            continue;
           }
         }else if(v.result!=='failed'||proof.who!==g.npc||!/不送了|不会送|不再送|不收|不能收|作罢|取回|收回|不作数/.test(proof.quote))continue;
       }
       if(v.op==='done'){
         if(!['success','failed'].includes(v.result))continue;
         if(!existing.dialogueGift&&pendingDeliveryOf(existing)&&v.result==='success')continue; // 有物件须走实际交付，不凭一句话扣库存。
+        if(existing.dialogueGift?.direction==='receive'){
+          const note=dialogueGiftFinish(s,existing.dialogueGift,'withdrawn',existing);
+          if(note)events.push({op:'done',row:existing,topic,result:'failed',note});
+          continue;
+        }
         s.pending=s.pending.filter(x=>x!==existing);
-        s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
+        if(existing.dialogueTask)rememberDialogueTaskClose(s,existing,v.result==='success',proof.quote);
+        else{
+          s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
+          if(npc)npcMemoryAdd(npc,'「'+topic+'」'+(v.result==='failed'?'未成':'已办结')+'。'+proof.quote);
+        }
         const courtTopic=courtChronicleTopic(existing);
         if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,v.result==='failed'?'closed':'done');
         else chronicleAdd('「'+topic+'」'+(v.result==='failed'?'未成':'办结')+'。'+proof.quote);
@@ -9225,18 +10117,15 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       if(!actor||!next||!npc||!Object.hasOwn(s.npcs||{},npc))continue;
       if(actor==='npc'&&proof.type==='player')continue;
     }
-    const explicit=actor==='npc'?[1,2,3,4,5,6].find(days=>proof.quote.includes(turnDateLabel(turn+days,s))):null;
-    const count=proof.quote.match(/([一二两三四五六1-6])旬/);
-    const span=count?{'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6}[count[1]]||Number(count[1]):null;
-    const wait=explicit??(actor==='npc'&&/(?:下旬|下一旬)/.test(proof.quote)?1:
-      actor==='npc'&&span===v.wait?span:null);
+    const wait=actor==='npc'?(dialogueDueIn(s,proof.quote)??v.deadline??null):null;
     const priorDue=actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work?.due:null;
     const due=actor==='npc'?(priorDue!=null?Math.min(priorDue,wait!=null?turn+wait:priorDue):turn+(wait??2)):null;
     let row=existing;
     if(row?.work?.due!=null&&row.work.due<=turn&&actor==='npc'&&wait!=null){
       s.pending=s.pending.filter(x=>x!==row);
-      s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
       const note='到期未得到明确结果，本次未成。';
+      if(row.dialogueTask)rememberDialogueTaskClose(s,row,false,note);
+      else s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
       const courtTopic=courtChronicleTopic(row);
       if(courtTopic)rememberCourtScene(s,courtTopic,note,'closed');
       else chronicleAdd('「'+topic+'」未成。'+note);
@@ -9248,8 +10137,11 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
       (s.pending??=[]).push(row);
     }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote)continue;
-    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc};row.touch=turn;
+    const request=existing?.dialogueTask?.request||v.request;
+    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(request?{request}:{})};row.touch=turn;
+    if(actor==='npc')row.dialogueTask.stage=v.stage==='working'||v.op==='update'?'working':'promised';
     row.work={...row.work,next,note:proof.quote,due};
+    if(actor==='npc')npcMemoryAdd(npc,'「'+topic+'」'+(v.op==='add'?'已应下':'办理中')+'。'+proof.quote);
     if(v.op==='update')rememberCourtScene(s,courtChronicleTopic(row),proof.quote,'progress');
     events.push({op:v.op,row,topic});
   }
@@ -9469,7 +10361,9 @@ function applyTalkFactionLetter(s,row,letter){
 }
 function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
-  return !!(n&&n.known!==false&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
+  // 人物谱发现状态与在册人物能否交付无关，实际参与者由交接实录确定。
+  const available=n?.servant?s.servantIds?.includes(id)&&n.servant.status!=='已遣出':!!n;
+  return !!(n&&available&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
 }
 // 模型漏报礼约时，只从本轮真的说出口的送礼承诺补记；不生成台词，也不把点选的接话或请求当作承诺。
 function dialogueGiftBackfill(s,ctx,rows){
@@ -9578,7 +10472,7 @@ function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
     const names=[id,s.npcs[id].realName,s.npcs[id].name,npcLifeName(id,s)].filter(Boolean);
     const from=i=>giving?lines[i].who==='me':lines[i].who==='npc'&&canonicalSceneWho(lines[i].name)===id;
     const at=lines.findLastIndex((l,i)=>{
-      if(!from(i))return false;
+      if(!from(i)||l.rumor)return false;
       const speech=String(l.text||'').replace(/（[^）]*）|\([^)]*\)/g,'');
       const loc=speech.indexOf(q);
       if(loc<0)return false;
@@ -9593,7 +10487,7 @@ function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
     const stock=giving?null:dialogueGiftStock(item);
     if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&
       (x.dialogueGift.item===item||stock&&dialogueGiftStock(x.dialogueGift.item)?.name===stock.name)))continue;
-    if(!giving&&!stock)continue;
+    if(!giving&&(!stock||!dialogueActorAvailable(s,id)||!dialogueFriendly(s,id)||(s.dialogueReceipts||[]).some(r=>r.turn===turn&&r.npc===id&&r.kind==='gift'&&r.item===stock.name)))continue;
     if((s.dialogueTaskClosed||[]).some(x=>x.turn===turn&&x.npc===id&&x.topic==='等'+npcLifeName(id,s)+'送来 · '+item))continue;
     if(giving&&/剧毒|信物|御赐|禁物|当票/.test(item))continue;
     const name=npcLifeName(id,s);
@@ -9617,40 +10511,43 @@ function dialogueGiftPromises(s,scene,raw,{linkedItem=''}={}){
     const row={id:'dialogue-gift-'+turn+'-'+v.direction+'-'+id+'-'+item,
       t:giving?'送'+name+' · '+item:'等'+name+'送来 · '+item,
       touch:turn,createdTurn:turn,
-      dialogueGift:{npc:id,direction:v.direction,item},
+      dialogueGift:dialogueGiftRecord(id,v.direction,item),
       work:{note,next,due:giving?null:due,...(giving?{delivery:{name:item}}:{})}};
     (s.pending??=[]).push(row);
     out.push(row);
   }
   return out;
 }
-function deliverDialogueGift(s,id,stock){
-  const item={...stock,count:1,src:npcLifeName(id,s)+'赠',note:'应先前约定送来。'};
-  if(stock.kind==='首饰'){
+function deliverDialogueGift(s,id,stock,promised=true){
+  const src=npcLifeName(id,s)+'赠';
+  const item={...stock,count:1,src,note:src+(promised?' · 依约送来':' · 当面收下')};
+  if(stock.kind==='首饰'||stock.kind==='妆品'){
     const imperial=isEmperorInSave(s,id);
     item.src=imperial?'御赐':item.src;
-    item.note=item.src+' · 依约送来';
+    item.note=item.src+(promised?' · 依约送来':' · 当面收下');
     item.pawnable=!imperial;
   }
-  craftPushItemTo(s,item);
+  if(!Array.isArray(s.inventory))s.inventory=[];
+  const count=()=>s.inventory.reduce((n,x)=>n+(x.name===item.name?Number(x.count)||0:0),0);
+  const before=count();
+  addToInventory([item]);
+  return count()===before+1;
 }
 function dialogueGiftArrivalTick(){
   const turn=state.turn||0;
   for(const row of (state.pending||[]).slice()){
     const g=row.dialogueGift;
-    if(g?.direction!=='receive'||!Number.isInteger(row.work?.due)||row.work.due>turn)continue;
-    state.pending=state.pending.filter(p=>p!==row);
-    if(!Object.hasOwn(state.npcs||{},g.npc))continue;
+    if(g?.direction!=='receive'||g.stage==='arrived'||!Number.isInteger(row.work?.due)||row.work.due>turn)continue;
     const stock=dialogueGiftStock(g.item),name=npcLifeName(g.npc);
-    if(!stock||!dialogueGiftAlive(state,g.npc)){
-      npcLifeIssue(g.npc,'约定/未到',name+'先前答应送来的「'+g.item+'」未能送到。没有物品入囊。');
+    if(!stock||!dialogueActorAvailable(state,g.npc)||!dialogueFriendly(state,g.npc)){
+      if(!dialogueGiftFinish(state,g,'failed',row))state.pending=state.pending.filter(p=>p!==row);
+      npcLifeIssue(g.npc,'约定/未到/'+row.id,name+'先前答应送来的「'+g.item+'」未能送到。没有物品入囊。');
       continue;
     }
-    const n=state.npcs[g.npc];
-    n.lastDialogueGift=turn;
-    deliverDialogueGift(state,g.npc,stock);
-    state.dialogueTaskClosed=[...(state.dialogueTaskClosed||[]),{topic:pendText(row),npc:g.npc,turn}].slice(-20);
-    npcLifeIssue(g.npc,'约定/送到',name+'依约差人送来「'+stock.name+'」×1，已入行囊。');
+    g.stage='arrived';
+    row.work.note=name+'依约差人送来「'+stock.name+'」×1，尚未收下。';
+    row.work.next='在宫务 · 行事中收下或谢绝。';
+    npcLifeIssue(g.npc,'约定/送到/'+row.id,row.work.note+row.work.next);
   }
 }
 function allyVisitEligible(s,id){
@@ -10321,6 +11218,7 @@ function npcLifePrepare(journal){
   if(book.turn===turn)return book;
   npcLifeAllyVisitTick();
   dialogueGiftArrivalTick();
+  dialogueEffectTick(state);
   talkFactionTick();
   const ids=Object.keys(state.npcs||{}).filter(id=>npcLifeEligible(id));
   // 在等人或在等日子的故事不到期就先放一放，其余按最久未推进排队。
@@ -14680,7 +15578,7 @@ function scenePaceRequested(choice){
 }
 function scenePaceEffect(p){
   const sc=p?.scene||{};
-  return !!(sc.skillTest||sc.npcRumor||p?.giftFollowup||p?.proxyTransfer||p?.allyVisit||p?.residenceMove||p?.taskUpdates?.length||
+  return !!(sc.skillTest||sc.npcRumor||p?.giftFollowup||p?.proxyTransfer||p?.allyVisit||p?.residenceMove||p?.dialogueFacts?.length||p?.taskUpdates?.length||
     p?.changes?.length||Object.keys(p?.statePatch||{}).length);
 }
 function scenePaceText(s){
@@ -15146,6 +16044,17 @@ function servantNumericAffinity(r){
 function servantAffinity(id,s=state){
   const sv=servantOf(id,s);
   return servantNumericAffinity(s?.relationships?.[id])??servantNumericAffinity(sv?.loyalty)??servantStartingAffinity(sv);
+}
+function servantRewardGain(amount){
+  return ({5:2,20:5,50:8})[amount]||0;
+}
+function applyServantReward(s,id,amount){
+  const sv=servantOf(id,s),gain=servantRewardGain(amount);
+  if(!gain||!sv||sv.status==='已遣出'||sv.lastRewardTurn===s.turn)return 0;
+  const before=servantAffinity(id,s);
+  const bond=setServantAffinity(id,before+paceDelta(gain),s);
+  sv.lastRewardTurn=s.turn;sv.lastTouch=s.turn;
+  return bond-before;
 }
 function setServantAffinity(id,value,s=state){
   const sv=servantOf(id,s);
@@ -18147,7 +19056,7 @@ function feastOrnament(s,tier){
 function ornamentGiftGuide(){
   const names=marketOrnaments(marketKey()).map(it=>it.name);
   if(!names.length)return '';
-  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。确已当场送到才在 statePatch 的 inventory.add 写一件，kind 按实际物件写首饰或妆品，写明来历，御赐的 src 写御赐。\n';
+  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。对白来礼按 dialogueFacts 报实际交付，品类与来历由游戏核定。\n';
 }
 const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};
@@ -18506,6 +19415,22 @@ function feastPromises(j){
 function feastPublish(j,key,text){
   npcLifeIssue(feastName(j.host),'宫权/'+j.serial+'/'+key,j.name+' · '+text);
 }
+function feastAssign(j,action,id){
+  if(!['lead','second'].includes(action)||state.lastFestSerial===j.serial||courtDetained(state)||disguiseActive(state))return false;
+  if(id===j.lead||id===j.second||j.refused.includes(id)||action==='second'&&!j.lead)return false;
+  if(id!==FEAST_CLERK){
+    const c=feastCandidates().find(c=>c.id===id);
+    if(!c)return false;
+    if(!c.trusted&&!(c.patron&&action==='lead'&&!relIsHatred(id))){
+      j.refused.push(id);
+      j.reply=feastName(id)+'辞了这份差事，原议不变。';
+      return true;
+    }
+  }
+  j[action]=id;
+  j.reply=feastName(id)+'已应下'+(action==='lead'?'主事，核签引座。':'副手，守侧席补位。');
+  return true;
+}
 function feastDecide(serial,action,id){
   const fest=festivalOf(state.time);
   if(!fest||serial!==xunSerial(state.time)||phase!=='FOCUS_SELECT'||courtDetained(state)||disguiseActive(state))return false;
@@ -18537,18 +19462,7 @@ function feastDecide(serial,action,id){
     else if(action==='standard')j.seats='依原席单';
     else if(action==='dismiss')j.second='';
     else if(action==='lead'||action==='second'){
-      if(id===j.lead||id===j.second||j.refused.includes(id)||action==='second'&&!j.lead)return false;
-      if(id!==FEAST_CLERK){
-        const c=feastCandidates().find(c=>c.id===id);
-        if(!c)return false;
-        if(!c.trusted&&!(c.patron&&action==='lead'&&!relIsHatred(id))){
-          j.refused.push(id);
-          j.reply=feastName(id)+'辞了这份差事，原议不变。';
-          return true;
-        }
-      }
-      j[action]=id;
-      j.reply=feastName(id)+'已应下'+(action==='lead'?'主事，核签引座。':'副手，守侧席补位。');
+      if(!feastAssign(j,action,id))return false;
     }else return false;
   }
   feastPromises(j);

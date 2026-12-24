@@ -140,6 +140,7 @@ document.addEventListener('pointerdown',()=>applyBgm(),{once:true}); // 首次�
 const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function syncActionState(autosave=true){
   if(!state)return;
+  if(Number.isFinite(state.protagonist?.silver))state.protagonist.silver=roundSilver(state.protagonist.silver);
   if(typeof ButterflyTasks!=='undefined'&&ButterflyTasks.checkFavor(state)){
     persistCurrent();
     toast('蝶笺已完成，积分 +4',2400);
@@ -165,7 +166,12 @@ function queueActionAutosave(){
   });
 }
 function saveActionProgress(atStart=false,confirmedAid=false){
-  if(!state?.protagonist||(!atStart&&(typeof phase==='undefined'||phase!=='FOCUS_SELECT'&&!(confirmedAid&&phase==='EVENT_CHOICE'))))return false;
+  if(!state?.protagonist)return false;
+  if(!atStart){
+    if(typeof phase==='undefined')return false;
+    const confirmed=confirmedAid===true&&phase==='EVENT_CHOICE'||confirmedAid==='dialogueClosed'&&phase==='RESOLVING';
+    if(phase!=='FOCUS_SELECT'&&!confirmed)return false;
+  }
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
   const checkpoint=!atStart&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
   try{
@@ -591,6 +597,8 @@ function normalizeState(s){
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
   pruneSettledResponseAidTasks(s);
+  s.dialogueReceipts=recentDialogueReceipts(s.dialogueReceipts,s.turn);
+  for(const key of ['dialogueFacts','taskUpdates','dialogueGifts'])delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
   if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
@@ -860,6 +868,10 @@ function itemDisplayCategory(it){
 }
 function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出别人送的净材料；自动归类
   if(!it)return it;
+  if(it.keepsake){
+    it.usable=false;it.pawnable=false;it.mat=false;it.bag='story';
+    return it;
+  }
   if(rankGiftOf(it)){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=(isOrnament(it)||(typeof Dressing!=='undefined'&&Dressing.partOf(it)==='makeup'))&&!CRAFT_MATERIALS[it.name];

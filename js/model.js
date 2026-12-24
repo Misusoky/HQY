@@ -375,7 +375,7 @@ function storyOutputChecklist(mode){
 const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
-  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation')return messages;
+  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -822,6 +822,27 @@ async function requestDressing(maid,part,item,choices,signal){
   }
   return reply.id;
 }
+function parseSilverReview(raw){
+  let o;
+  try{const t=String(raw||'');o=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}catch{}
+  if(!o||!Array.isArray(o.transfers))throw Object.assign(new Error('银账复核未返回完整结果'),{invalidJson:true});
+  const valid=o.transfers.filter(f=>f&&typeof f.npc==='string'&&typeof f.target==='string'&&
+    typeof f.carrier==='string'&&typeof f.gift==='boolean'&&silverAmountValid(f.amount)&&
+    ['done','working'].includes(f.stage)&&/^L[1-9]\d*$/.test(f.basis)&&/^L[1-9]\d*$/.test(f.line))
+    .map(f=>({...f,kind:'silver',payer:'player'}));
+  if(valid.length!==o.transfers.length)throw Object.assign(new Error('银账复核缺少交接信息'),{invalidJson:true});
+  return valid;
+}
+async function reviewSpokenSilver(s,ctx,rows){
+  const roster=Object.entries(s.npcs||{}).filter(([id])=>dialogueActorAvailable(s,id))
+    .map(([id,n])=>({id,name:n.name,rank:n.rank}));
+  const receipts=(s.dialogueReceipts||[]).filter(r=>r.kind==='silver'&&r.turn===s.turn);
+  const prompt='你是这场互动结束事实的判读者，不创作剧情。理解双方已经发生的实际言行、指代、款项性质、交付进展。仅判读主控出资的银两。收取人已经实际接手才记录；直接馈赠的用途与后续请托不等于代交给另一个人。已登记的款项不再申报。承诺、推辞、撤回、曾经发生的旧事、未真正交付均不计。直接送给本人则 stage=done，实际接手代送给明确在册他人则 stage=working。依据实际对白判读，不需要固定措辞。必须返回 JSON {transfers:[{npc:"实际接手者id",target:"最终收受人id",carrier:"直接交付填空字符串，代递填经手人id",amount:正数,gift:布尔值,stage:"done|working",basis:"玩家授权给付所在L编号",line:"实际接手者言行所在L编号"}]}，无给付则 transfers=[]。每一笔必须同时有玩家授权行和实际接手行。人物只使用名册 id。';
+  const msg=JSON.stringify({current:ctx.who,available:s.protagonist.silver,roster,receipts:receipts.map(r=>r.text),rows:rows.map((r,i)=>({line:'L'+(i+1),...r}))});
+  const action=storyInk('other');
+  const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'silverReview',modelLane:'other',maxTokens:500,noStream:true,noRetry:true,inkAction:action});
+  return {facts:parseSilverReview(raw),raw,action};
+}
 function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
   return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
@@ -888,6 +909,7 @@ async function callModel(userMsg,opts){
       }
       return;
     }
+    if(expect==='silverReview'){parseSilverReview(raw);return}
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='privateLife')return parsePrivateLife(raw);
     if(expect==='payload'){
@@ -1590,7 +1612,7 @@ function guardExitedStory(p,s){
   if(blocked){p.hasEvent=false;delete p.scene;p.options=[];p.changes=[];p.todo=[];p.statePatch={};p.dossier=[];p._exitBlocked=true;delete p.pendingOutcome;delete p.schemeOutcome;delete p.itemOutcome;delete p.giftFollowup;delete p.proxyTransfer;}
   p.narrative=a;
   p.options=list(p.options,eligibleRow);
-  for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts']){
+  for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts','dialogueFacts']){
     if(p[k]!=null)p[k]=Array.isArray(p[k])?list(p[k],eligibleRow):eligibleRow(p[k]);
   }
   if(named(p.eventSource))delete p.eventSource;
@@ -1829,10 +1851,16 @@ function parsePayload(raw,inkForm=''){
   }
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
-  // Model effects are commands, not persistent state. Normalize the common nested form before the witnessed-action gate.
-  if(p.statePatch&&Object.hasOwn(p.statePatch,'residenceMove')){
-    if(p.residenceMove==null)p.residenceMove=p.statePatch.residenceMove;
-    delete p.statePatch.residenceMove;
+  // 这些是待核的提案。兼容单对象及误放在场景、补丁内的回包，不让它们成为存档字段。
+  for(const key of ['dialogueFacts','taskUpdates','dialogueGifts','residenceMove']){
+    for(const obj of [p,p.scene,p.statePatch]){
+      if(!obj||!Object.hasOwn(obj,key))continue;
+      const raw=obj[key];
+      if(obj!==p)delete obj[key];
+      if(obj!==p&&p[key]!=null&&(!Array.isArray(p[key])||p[key].length))continue;
+      if(key==='residenceMove')p[key]=raw;
+      else p[key]=asList(raw).filter(x=>x&&typeof x==='object'&&!Array.isArray(x));
+    }
   }
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   if(p.mainBeat!=null)p.mainBeat=String(p.mainBeat).trim();
