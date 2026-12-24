@@ -9141,10 +9141,18 @@ const GIFT_HAND=/递(?:出|上|来|过|给|向|到)|捧(?:上|来|给|到)|奉(?
 const GIFT_TAKE=/揣进|拢入|纳进|接在手|收入袖|收下|收了|收好|收着|领受|领下|接过|接了|接下|收进|收入|纳入|纳下|笑纳|受了|受下/;
 const GIFT_DECLINE=/谢绝|婉拒|拒收|不(?:能|敢|必|肯|要|用|愿|便|好意思)?(?:再)?(?:收|接|受|领|送|给)|退回|退还|推回|送回|拿回|带回|留着自用|免了|使不得/;
 const GIFT_CANCEL=/收回|撤回|取回|拿回|不送|不给|作罢|作废|不作数/;
+// 用语义极性区分拒绝、退物与否认拒绝。只剔除被否定的拒绝动作，保留真实「不收」等决定。
+function dialogueRefusal(text){
+  return String(text||'').split(/[，,。；;！？!?\n]/).some(clause=>{
+    const actual=clause.replace(/(?:并未|没有|并没有|未曾|不曾|无意|不欲|不想|不打算|未|没|不)(?:再|直接|当场|真的|立即|要)?(?:谢绝|婉拒|拒收|退回|退还|推回|送回|拿回|带回|留着自用|推辞|推拒|拒绝)(?:的意思|之意)?/g,'');
+    return GIFT_DECLINE.test(actual);
+  });
+}
+
 function dialogueGiftResponse(text){
   const t=String(text||'').trim();
   if(!t||FACT_TENTATIVE.test(t)||/你.{0,6}(?:收|接)|她.{0,5}(?:收下|接过)|替.{0,6}(?:收下|接过)|等.*再|没(?:有)?(?:收|接)|莫要|别收|怎敢|岂敢|哪里敢|哪敢|未收|无法|(?:让|请|叫|命).{0,8}(?:收|接)|收回/.test(t))return '';
-  if(GIFT_DECLINE.test(t))return 'refused';
+  if(dialogueRefusal(t))return 'refused';
   if(GIFT_TAKE.test(t)&&!FACT_LATER.test(t)&&!/(?:不|没|未|难以|不能|不可|不要|不想|不该|不愿|不便|不敢).{0,5}(?:收|接|领|受)/.test(t))return 'accepted';
   return '';
 }
@@ -9243,7 +9251,7 @@ function settleIncomingGifts(s,ctx,rows,facts){
       for(const g of active)if(t.includes(g.item)||active.length===1&&linked.some(f=>f.stage==='withdrawn'&&f.item===g.item))g.closed='withdrawn';
       continue;
     }
-    if(!dialogueFriendly(s,npc)||FACT_LATER.test(t)||GIFT_DECLINE.test(t)||
+    if(!dialogueFriendly(s,npc)||FACT_LATER.test(t)||dialogueRefusal(t)||
       /(?:不|别|未|没).{0,5}(?:递|送|交|给|赠|赏)|只(?:看|是)|借|代送|转交|托你|还给|归还|展示|瞧瞧|看看|给你看|给您看|试试|送去|送往/.test(t))continue;
     const hand=r.type==='act'&&GIFT_HAND.test(t);
     if(!hand&&!linked.length&&!/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)|(?:你|您|娘娘|小主|妹妹|姐姐).{0,6}(?:收下|笑纳|拿去)/.test(t))continue;
@@ -9261,7 +9269,7 @@ function settleIncomingGifts(s,ctx,rows,facts){
     if(!names.length&&hand){
       const prev=rows[i-1];
       if(prev&&canonicalSceneWho(prev.who)===npc&&!FACT_TENTATIVE.test(prev.text)&&
-        !GIFT_CANCEL.test(prev.text)&&!GIFT_DECLINE.test(prev.text)&&!FACT_LATER.test(prev.text)&&!/[不没未]|借|只看|代送|转交/.test(prev.text)){
+        !GIFT_CANCEL.test(prev.text)&&!dialogueRefusal(prev.text)&&!FACT_LATER.test(prev.text)&&!/[不没未]|借|只看|代送|转交/.test(prev.text)){
         const named=[...new Set([...items,...catalog].filter(x=>prev.text.includes(x)))];
         const unique=named.filter(x=>!named.some(other=>other!==x&&other.includes(x)));
         if(unique.length===1)names.push(unique[0]);
@@ -9388,7 +9396,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
     const row=rows[j],t=row.text;
     if(row.type!=='player'){
       if(['act','say'].includes(row.type)&&(canonicalSceneWho(row.who)!==npc||
-        GIFT_DECLINE.test(t)&&!/[?？]/.test(t)))break;
+        dialogueRefusal(t)&&!/[?？]/.test(t)))break;
       continue;
     }
     if(row.listener&&canonicalSceneWho(row.listener)!==npc)break;
@@ -9434,7 +9442,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
 }
 function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
-  if(!g||GIFT_DECLINE.test(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
+  if(!g||dialogueRefusal(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
   return row.text.split(/[。；;！!\n]/).some(line=>{
     if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
     if(SILVER_UNIT.test(line)&&dialogueAmount(line)!==g.amount)return false;
@@ -9685,7 +9693,7 @@ function settleDialogueFacts(s,p,ctx,rows){
     if(e.kind==='silver'&&/退还|退回|退给|奉还|交还|还给/.test(quote))continue;
     if(!dialogueEffectEvidence(s,npc,e,quote,rows,i,stage))continue;
     if(e.kind==='silver'&&stage==='done'&&rows.slice(i+1).some(r=>r.type==='player'&&
-      (dialogueAmount(r.text)===e.amount||/银子|银两|赏银/.test(r.text))&&GIFT_DECLINE.test(r.text)))continue;
+      (dialogueAmount(r.text)===e.amount||/银子|银两|赏银/.test(r.text))&&dialogueRefusal(r.text)))continue;
     if(stage==='done'){
       handled.add(key);
       if(pending)notes.push(finishDialogueEffect(s,pending,stage));
