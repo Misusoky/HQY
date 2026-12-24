@@ -81,3 +81,12 @@ test('看消息不重新掷点、模型不能回写私密记录，提示文案�
  run('var before=pack(state.chamberIntel);applyPatch({"chamberIntel.plan":{kind:"me"}})');assert.equal(run('pack(state.chamberIntel)===before'),true);
  assert.equal(run('Object.hasOwn(compactState(state,"拜访"),"chamberIntel")'),false);
 });
+test('御前传召与回帖使用本档总管，缺人以职衔传话',()=>{
+  const run=fixture();
+  run('state.npcs[chief].rank="宫中内侍";state.npcs.刘总管={name:"刘总管",rank:"太监总管"}');
+  assert.equal(run('imperialMessengerName()'),'刘总管');
+  run('var replyNames=Array.from({length:30},()=>inviteRefusalText(emperorKey())).join("。")');
+  assert.equal(run('replyNames.includes("高德全")'),false);
+  run('state.npcs.刘总管.dead=true');
+  assert.equal(run('imperialMessengerName()'),'御前内侍');
+});

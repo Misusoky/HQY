@@ -12491,6 +12491,9 @@ const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,b
 function chamberChief(s=state){
   return Object.entries(s?.npcs||{}).find(([id,n])=>/太监总管|御前总管/.test(String(n?.rank||''))&&!npcStoryExit(s,id,n))?.[0]||'';
 }
+function imperialMessengerName(s=state){
+  const id=chamberChief(s);return id?npcLifeName(id,s):'御前内侍';
+}
 function nightNpcEligible(id,n=state.npcs?.[id]){
   return !!(n&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
     !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
@@ -13629,13 +13632,13 @@ function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对�
   const honor=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
   if(UI.isEmperorId(who)){
     const e=(state&&state.emperor)||{};
-    const absence=String(e.absence||'').trim();
+    const absence=String(e.absence||'').trim(),messenger=imperialMessengerName();
     return absence
-      ? pick([`高德全捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
+      ? pick([`${messenger}捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
               `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替${honor}寻空。”`])
-      : pick([`高德全捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
+      : pick([`${messenger}捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
               `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
-              `高德全把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
+              `${messenger}把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
   }
   const t=relTier(who);
   if(t.key==='feud'||t.key==='cold'){
