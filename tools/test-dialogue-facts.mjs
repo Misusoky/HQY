@@ -743,3 +743,14 @@ test('模型对半两、小数与间接表达的确认进入同一账务机制',
   assert.equal(run('state.protagonist.silver'),20);
   assert.equal(run('moveDialogueSilver(state,"player","",0.001)'),false);
 });
+
+test('独立模型账务复核按实际对话行号落账，结构错误不变更状态',()=>{
+  const run=fixture();
+  run(`state.npcs.周叙={name:'周叙',rank:'侍卫总领'};sceneCtx.who='周叙';
+    player('（把十两银子递给他）你们值守辛苦。');say('卑职替众人谢过娘娘。','周叙');
+    const raw=JSON.stringify({transfers:[{npc:'周叙',target:'周叙',carrier:'',amount:10,gift:true,stage:'done',basis:'L1',line:'L2'}]});
+    const facts=parseSilverReview(raw);audit(facts);audit(facts)`);
+  assert.equal(run('state.protagonist.silver'),10);
+  assert.equal(run('relNumOf("周叙")'),2);
+  assert.throws(()=>run("parseSilverReview(JSON.stringify({transfers:[{amount:100}]}))"));
+});

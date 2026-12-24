@@ -6793,6 +6793,21 @@ const Game={
     }
     return events;
   },
+  async reviewSceneSilver(p,ctx,rows){
+    if(!ctx||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked)return;
+    // 路由只决定是否需要账务复核；转手的含义、金额和结果由模型从实录判断。
+    const recent=rows.slice(ctx.silverReviewRows||0);
+    if(!recent.length||!recent.some(r=>SILVER_UNIT.test(r.text)||/银|钱|赏封|赏赐/.test(r.text))&&
+      !p.dialogueFacts?.some(f=>f?.kind==='silver'&&f.payer==='player'))return;
+    const owner=state,epoch=runEpoch;
+    try{
+      const result=await reviewSpokenSilver(owner,ctx,rows);
+      if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch)return;
+      p.dialogueFacts=[...(p.dialogueFacts||[]).filter(f=>f?.kind!=='silver'||f.payer!=='player'),...result.facts];
+      ctx.silverReviewRows=rows.length;
+      if(result.action)void settleTrialInk(result.action,result.raw);
+    }catch(e){if(e.name!=='AbortError')console.warn('[银账复核]',e.message)}
+  },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
     const originalMsg=msg; // 失败后从原话重试，交物清单和待办审查只附一次
@@ -6941,6 +6956,7 @@ const Game={
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
+      if(endReq&&taskEnabled){await this.reviewSceneSilver(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;}
       if(endReq){if(settleAtXun(()=>{
         if(!p._exitBlocked)keepCourtReply(replyDraft,p._courtPlan);
         if(sceneCtx?.endingAtThreshold){
@@ -7058,7 +7074,11 @@ const Game={
           this.bubble('sys','','引荐已记下 · '+turnDateLabel(visit.due,state)+'见'+npcLifeName(visit.id));
         }
       }
-      if(taskEnabled)settleAtXun(()=>this.dialogueTaskResult(p,taskEntries,choice,sceneCtx));
+      if(taskEnabled){
+        await this.reviewSceneSilver(p,offerScene,this.sceneItemReviewRows(offerScene));
+        if(sceneCtx!==offerScene||lastRequest!==request)return;
+        settleAtXun(()=>this.dialogueTaskResult(p,taskEntries,choice,sceneCtx));
+      }
       if(sceneCtx!==offerScene)return;
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
       const hasText=!!(parts||sc.line||narr||rumor);
