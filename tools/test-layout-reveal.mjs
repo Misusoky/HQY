@@ -86,7 +86,9 @@ test('结算铺排没有接口、存档失败、超时或格式错误时只展�
   if(kind==='invalid'){
     assert.throws(()=>f.run(`parseLayoutStory('{"status":"success","reply":"模型试图说她已经办成了这件事。"}','failure')`));
     const wrong=local.status==='success'?'failure':'success';
-    f.run('resolveScene('+JSON.stringify(JSON.stringify({status:wrong,reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}}))+')');
+    // 非法改判会纠正一次，第二次也返回同一非法内容，避免无计时器的测试悬空。
+    const raw=JSON.stringify({status:wrong,reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}});
+    f.run('globalThis.callModel=async()=>'+JSON.stringify(raw)+';resolveScene('+JSON.stringify(raw)+')');
   }
   await done;
   assert.deepEqual(f.openings(),[kind==='timeout'||kind==='invalid'?['正在铺排','','']:[local.title,local.story,local.effect]]);
@@ -110,6 +112,7 @@ test('取消、切档、离开当旬焦点或弹窗卸载，晚回包不重开�
   const reply='一阵风从窗边吹来，这是一条不应当回写的篇章。';
   f.run('resolveScene('+JSON.stringify(JSON.stringify({status:local.status,target:local.name,reply}))+')');
   const receipt=await done;
+  assert.equal(f.run('notes.filter(n=>n.request).length'),1);
   assert.equal(receipt.story,local.story);
   assert.equal(f.openings().length,1);
   assert.equal(f.get('#layoutResultStory').textContent,'');

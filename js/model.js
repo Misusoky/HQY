@@ -1214,34 +1214,72 @@ const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“�
 只回一个 JSON 对象，五个字段各写一次，值均为字符串。status、target、purpose 分别原样复制案卷里的结果代码、对象、目的。scene 写起因、攻防与转折，可分段。ending 接着写处置落到谁身上，写出一个看得见的后果。
 正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，明确区分指控、伪件上的说法、已查明的事实、以及最终裁定；伪件没被识破也只代表当场未拆穿。双方各自的断言须有明确说话人或归属，不以全知旁白坐实任何未证之事。每份证据都以案卷中的完整题名入戏，紧接一句它核得什么、如何改变争点；逐份写，不能合称几份凭据。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
 以发生日期为这一场的时间，写到本次处置当场落实为止。结尾按落点和即时数值变化的方向与幅度演出，用一次眼下的可逆变化收笔，不预告此后数日或将来、也不把小幅影响写成永久后果。可自拟现场动作与对白；主控用第二人称叙述，其对白按案卷给出的位份及对象使用自称。正文不抄数值或面板。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
-function layoutCastMismatch(text,f,s){
+// 将案内记录和现场人物分开。已确认的援助可以追叙，不能因此给案中人添加新的现场对白。
+function layoutUnverifiedLead(text,kind,titles){
+  return RESPONSE_CASES[kind]?.leads?.some(([,title])=>text.includes(title)&&!titles.includes(title));
+}
+function layoutRecordIssue(text,record){
+  if(!record)return '';
+  const roles=record.援助.map(x=>x.split(' · '));
+  const names=[record.递状人,...roles.map(([n])=>n)].filter(Boolean);
+  // 引号前后的署名归属都要核验。卷内的既往动作不授权现场对白。
+  for(const quote of text.matchAll(/[「“『"]([^」”』"]+)[」”』"]/gu)){
+    const prior=text.slice(0,quote.index).split(/[。！？；\n]/u).pop().trim();
+    const next=text.slice(quote.index+quote[0].length).trim();
+    if(names.some(n=>prior.startsWith(n)&&!/[，,].+[：:]$/.test(prior)&&/[，,：:]$/.test(prior)||
+      next.startsWith(n)&&/^(?:娘娘)?[^。！？；，,]{0,6}(?:说|问|道|答|喝|言|辩)/.test(next.slice(n.length))))return 'P1';
+  }
+  for(const clause of text.split(/[。！？；，,\n]/u)){
+    for(const name of names){
+      const at=clause.indexOf(name);
+      if(at<0)continue;
+      const before=clause.slice(0,at),after=clause.slice(at+name.length);
+      if(/^[^「“」”]{0,14}(?:说|问|道|答|喝|言|辩|：|:)\s*[「“]/u.test(after))return 'P1';
+      if(name!==record.递状人&&/(?:递状人|主使|幕后之人)(?:正是|是|为|乃|系)$/.test(before))return 'P2';
+      const action=after.match(/^(?:娘娘)?(?:曾|先前|当时|已|为你|替你|亲自|出面)*(据实作证|作证|作保|代递申辩|帮忙递话)/u);
+      if(action&&!roles.some(([actor,role])=>name===actor&&role.endsWith(action[1])))return 'P3';
+    }
+  }
+  return '';
+}
+function layoutCastMismatch(text,f,s,report=()=>{}){
+  const issue=code=>{report(code);return true};
+  const role=layoutRecordIssue(text,f.原案记录);
+  if(role)return issue(role);
+  if(f.指控){
+    const kind=Object.keys(RESPONSE_CASES).find(k=>RESPONSE_CASES[k].claim===f.指控);
+    if(layoutUnverifiedLead(text,kind,f.证据.map(e=>e.题名)))return issue('E3');
+  }
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
   const material=[f.把柄,f.所求,f.前案?.把柄,f.前案?.当时称呼,...(f.证据||[]).map(e=>e.核得)].filter(Boolean).join(' ');
   // 能在正文出现，不等于能换成递状人。先核实案内人物所做的事，再屏蔽允许的称呼。
   const assertions=f.指控?layoutAssertions(text):'';
   const wrongAccuser=name=>name!==f.对手?.称呼&&assertions.includes(name)&&
     assertions.split(name).slice(1).some(after=>/^(?:娘娘)?(?:先前|原来|原|亲自|才|正|就|竟|却|曾|差人|命人|是){0,4}(?:递(?:上|来|的|了|过)?(?:这份|那份|一纸)?状(?!人|者)|主使|幕后之人|递状人(?:[。！”，」]|$))/u.test(after));
-  if(names.some(wrongAccuser))return true;
-  let other=text;
+  if(names.some(wrongAccuser))return issue('P2');
+  // 只宽认当面呼语中的主控现称，不把名册外的人名、主控署名或角色转换当成呼语。
+  const title=f.你?.现称;
+  let other=title?text.replace(/([「“])([^，,。！？「”」]{1,12})(?=[，,。！？])/gu,
+    (all,q,who)=>who===title||who===title+'娘娘'?q+'你':all):text;
   for(const name of names.sort((a,b)=>b.length-a.length))other=other.replaceAll(name,'');
   for(const [id,n] of Object.entries(s?.npcs||{})){
     if(f.场所==='御前'&&isEmperorInSave(s,id))continue;
     // 名册键常常还是初封位号。皇贵妃这类不冠姓的现称尤其不能只靠姓氏匹配。
     for(const name of new Set([id,n?.name,n?.realName,npcLifeName(id,s),n?.lifeArc?.previousTitle])){
       if(!name||name.length<2||!other.includes(name))continue;
-      if(!material.includes(name)||wrongAccuser(name))return true;
+      if(!material.includes(name)||wrongAccuser(name))return issue('P4');
       other=other.replaceAll(name,'');
     }
   }
   if(f.场所==='御前')other=other.replaceAll('皇帝','');
-  if(s&&s===state&&courtForeignName(other,[]))return true;
-  if(f.对手==='未明'&&/(?:幕后(?:之人|人)?|主使|指使者|递状人|递状的)(?:原来|果然|竟然|就|正)?(?:是|乃|出自|为|系)(?!谁|何人|何处|哪|未明)|(?:供出|查明|指认出|查清了)(?:了|真正的)?(?:幕后|主使|递状人)/.test(text))return true;
+  if(s&&s===state&&courtForeignName(other,[]))return issue('P5');
+  if(f.对手==='未明'&&/(?:幕后(?:之人|人)?|主使|指使者|递状人|递状的)(?:原来|果然|竟然|就|正)?(?:是|乃|出自|为|系)(?!谁|何人|何处|哪|未明)|(?:供出|查明|指认出|查清了)(?:了|真正的)?(?:幕后|主使|递状人)/.test(text))return issue('P6');
   // 允许在案材料再次出示，不能借转折凭空取得另一份物证。
   const evidence=(f.证据||[]).map(e=>e.题名).join(' ');
   for(const part of other.split(/[。！？\n]/)){
-    if(/(?:另有|又有|忽有|新添).{0,6}(?:人证|证人|物证|供状|作证)/.test(part))return true;
+    if(/(?:另有|又有|忽有|新添).{0,6}(?:人证|证人|物证|供状|作证)/.test(part))return issue('E1');
     const added=part.match(/(?:呈上|取出|拿出|亮出|递来|搜出|查出)(?:了|来)?(?:另|又|新|一).{0,6}?(密信|证词|字据|账簿|账册|信件|供状|口供|凭证|手谕|证人)/);
-    if(added&&!(material+evidence).includes(added[1]))return true;
+    if(added&&!(material+evidence).includes(added[1]))return issue('E2');
   }
   return false;
 }
@@ -1436,15 +1474,19 @@ function parseLayoutStory(raw,mark,s){
   stage='正文不完整';
   const proseParts=layoutProse(p,fail);
   const text=sceneNameNow(proseParts.text,s),end=sceneNameNow(proseParts.end,s);
-  stage='人物或处置越界';
+  stage='数值越界 N1';
   // 旧档编号、原有时辰和案中物品数量可以保留；属性、罚金、补丁和另行处罚不进正文。
   const prose=f.证据.reduce((out,e)=>out.replaceAll(e.题名,'凭据'),text);
   if(/[{}<>]|statePatch|[+−%％]|[零一二三四五六七八九十百千万\d０-９]+两(?:银|[。！])|(?:忌惮|体质|银两|宠爱|好感|成算).{0,3}[零一二三四五六七八九十百千万\d０-９]+(?:两|点|成|级)/.test(prose))
     fail('只写可见经过，删掉数字结算、面板字段和新增处罚');
-  if(layoutCastMismatch(text,f,s)||layoutExtraDisposition(text,f,mark.purpose))
-    fail('只用案卷内的称呼、凭据及既定后果，不能添人、添证或追加处罚');
-  if(f.对手.称呼&&!text.includes(f.对手.称呼)||f.牵涉盟友&&!text.includes(f.牵涉盟友.称呼))
-    fail('用现称写出已知对手与涉案盟友，不调换两人');
+  if(layoutCastMismatch(text,f,s,code=>{stage=(code.startsWith('E')?'凭据越界 ':'人物越界 ')+code}))
+    fail('只追叙原案记录的递状与援助。按现称写明各自所为，勿代案外人说话或添加证据。');
+  stage='额外处置 R1';
+  if(layoutExtraDisposition(text,f,mark.purpose))fail('删去案卷未裁定的新增处置，只写已定落点。');
+  stage='未提对手 P7';
+  if(f.对手.称呼&&!text.includes(f.对手.称呼))fail('指控来源已核实，须用案卷中的对手现称交代来由。');
+  stage='未提盟友 P8';
+  if(f.牵涉盟友&&!text.includes(f.牵涉盟友.称呼))fail('须用案卷中牵涉盟友的现称交代所涉之事。');
   stage='案由或途径不合';
   const fact=String(f.把柄||'').replaceAll(f.对手.称呼||'','');
   if(!(f.指控?layoutMatchesFact(f.案由,text)||layoutMatchesFact(f.指控,text):layoutMatchesFact(fact,text)))
@@ -1470,7 +1512,13 @@ function parseLayoutStory(raw,mark,s){
 async function requestLayoutStory(s,mark,job){
   const signal=job.controller.signal,help=['help','decline'].includes(mark.status);
   const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回一个 JSON 对象，三个字段各写一次。status、target 分别原样复制结果代码、对象，reply 写一句神态。':LAYOUT_SCENE_PROMPT;
-  const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:mark.effect,已定事实:mark.facts||mark.summary,逐份证据题名:mark.facts?.证据?.map(e=>e.题名),在场援助:mark.facts?.援助?.map(a=>a.称呼+'：'+a.所为)});
+  const f=mark.facts,record=f?.原案记录;
+  const facts=record?{...f,你:{...f.你,姓名:undefined},即时数值变化:undefined}:f;
+  const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,已定后果:record?f.落点:mark.effect,已定事实:facts||mark.summary,
+    逐份证据题名:f?.证据?.map(e=>e.题名),已获援助:f?.援助?.map(a=>a.称呼+'：'+a.所为),
+    交锋分工:record?{叙述:'主控只称你。由经手人传达质疑，以卷上材料回应。按落点写结果，数值由游戏另列。',
+      案中人:'递状人与援手只按原案记录的现称和动作追叙，不另写他们到场或开口。未明的身份保持未知。',
+      递状:record.递状人||'未明'}:undefined});
   const timeoutMs=LAYOUT_RULES.timeout,inkAction=job.inkAction=storyInk('story');
   const deadline=Date.now()+timeoutMs;
   const messages=[{role:'system',content:system},{role:'user',content:request}];
@@ -1494,7 +1542,7 @@ async function requestLayoutStory(s,mark,job){
         return text;
       }catch(e){
         // 只纠正未采纳的格式或内容；同一已定案卷、同一笔墨行动、同一总时限。
-        if(help||attempt!==1||signal.aborted||!e.invalidJson||deadline-Date.now()<12000||(inkAction?.sent||0)>=2)throw e;
+        if(help||attempt!==1||signal.aborted||job.isLive?.()===false||!e.invalidJson||deadline-Date.now()<12000||(inkAction?.sent||0)>=2)throw e;
         job.correction='【复核】请针对以下校验要求重新写整场，不改变卷内材料及裁决：'+String(e.message||'按案卷字段完整返回').slice(0,200)+'。';
       }
     }

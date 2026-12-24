@@ -3400,6 +3400,7 @@ const Game={
         status.textContent='正在铺排这一段经过……';
         button.hidden=true;
         if(!dialog.open)UI.openNativePopup(dialog);
+        job.isLive=()=>live()&&dialog.open;
         const text=await requestLayoutStory(owner,draft,job);
         if(live()&&dialog.open){
           const fallback=result.story;
@@ -5371,6 +5372,25 @@ const Game={
     const box=$('#chatOpts');
     const chapter=sceneCtx?.destiny;
     const guide=chapter?DestinyScenes.guide(state,chapter,sceneCtx.lines):null;
+    if(guide?.waiting){
+      // 待裁决时只读本案。没有可结章行动，也不把“去办理”送入对话。
+      const id=guide.waiting.id;
+      const label=pendingResponse(state)?.id===id?'去宫务查看待应对':
+        !courtInExile(state)&&officeSupplyCases().some(x=>x.id===id)?'去内务府查看原案':'暂离本章';
+      box.innerHTML='<div class="chat-warn">'+esc(guide.direction)+'</div><div class="cloud-actions"><button type="button" class="minibtn" id="chatEnd">暂离本章</button>'+
+        (label==='暂离本章'?'':'<button type="button" class="minibtn" id="goChapterCase">'+label+'</button>')+'</div>';
+      $('#chatEnd').onclick=()=>{if(sceneCtx?.destiny===chapter&&phase==='EVENT_CHOICE')this.sceneDone()};
+      if(label==='暂离本章')return;
+      box.querySelector('#goChapterCase').onclick=()=>{
+        if(sceneCtx?.destiny!==chapter||phase!=='EVENT_CHOICE')return;
+        const owner=state;
+        this.sceneDone();
+        if(state!==owner||phase!=='FOCUS_SELECT'||Game._questOpen)return;
+        if(pendingResponse(state)?.id===id)UI.openSheet('宫务');
+        else if(officeSupplyCases().some(x=>x.id===id))this.goSupplyOffice(id);
+      };
+      return;
+    }
     if(guide?.ready){
       box.innerHTML='<button type="button" class="btn btn-primary" onclick="Game.finishDestinyScene()">收束本章</button>';
       return;
@@ -5453,7 +5473,7 @@ const Game={
   },
   async playDestiny(choice){
     const ctx=sceneCtx,d=ctx.destiny,owner=state,epoch=runEpoch;
-    if(!DestinyScenes.current(owner,d))return;
+    if(!DestinyScenes.current(owner,d)||d.cloud&&DestinyScenes.guide(owner,d).waiting)return;
     delete d.retryReply;
     const opening=choice==='（绘卷开场）'&&!ctx.lines.some(l=>l.who==='me');
     const req={run:()=>{if(valid()&&phase==='EVENT_CHOICE')this.playDestiny(choice)}};

@@ -1125,3 +1125,31 @@ test('结案只收成功落档的完整回包，校验纠错沿用一次行动�
     assert.equal(story,run('loadCurrent().state.schemes[0].receipt.story'));
   }
 });
+
+test('旬末复核具名递状、三份凭据和作保。原案人可追叙，不代言，不混用身份，诊断匿名',async()=>{
+ const {run}=fixture();
+ run(`state.mainLine=null;state.relationships[friend].value=95;
+ const sc=forced('duty',2);
+ sc.response.purpose='fear';
+ sc.response.identified=true;
+ sc.response.evidence=RESPONSE_CASES.duty.leads.map(([,title,text])=>({title,text}));
+ askResponseAid(state,sc,friend);
+ layoutRoll=()=>({won:false,roll:90});
+ const result=resolveResponse(sc),mark=layoutDrafts.get(result);
+ const good={status:'success',target:'主控',purpose:'fear',
+   scene:'值房里有人指你私换当值。递状人是王贵妃。掌事问：「沈美人，换班可是你吩咐的？」你请她翻看交班牌，发牌时你还没遣人到值房。轮值旧册上，两班历来可以互代。值房具结也写明，经手人没见过你亲自点人。周嫔出面作保。掌事把旧例与今日的时辰一一核对，没再追问。',
+   ending:'值房撤了这道问话。再传差事时，众人仍如常应声。'};
+ const parse=scene=>parseLayoutStory(JSON.stringify({...good,scene}),mark,state);
+ const why=scene=>{try{parse(scene);return ''}catch(e){return e.layoutReason}};
+ var req;callModel=async(q,opt)=>{req=opt.messages;return JSON.stringify(good)};`);
+ assert.equal(run('mark.facts.原案记录.援助[0]'),'周嫔 · 出面作保');
+ assert.match(run('parse(good.scene)'),/周嫔出面作保/);
+ const story=await run('requestLayoutStory(state,mark,{controller:new AbortController()})');
+ assert.match(story,/递状人是王贵妃/);
+ assert.doesNotMatch(run('JSON.stringify(req)'),/沈月华|王玉容|在场援助/);
+ for(const [append,code] of [['周嫔道：「此事交给我。」','P1'],['「我来处置。」周嫔答道。','P1'],['递状人是周嫔。','P2'],['周嫔作证。','P3'],['另有证人递来一封信。','E1'],['遂罚禁足三日。','R1'],['沈月华上前。','P5']]){
+   const reason=run('why(good.scene+'+JSON.stringify(append)+')');
+   assert.ok(reason?.endsWith(code),code+' '+reason);
+   assert.doesNotMatch(reason,/沈月华|周嫔|王贵妃|交班牌/);
+ }
+});

@@ -275,7 +275,7 @@ const DestinyScenes=(()=>{
   function guide(s,ctx,lines=ctx.c.lines){
     if(ctx.cloud){
       const {cue,options,path}=cloudView(s,ctx);
-      return {cue,options,direction:path?.direction,ready:false};
+      return {cue,options,direction:path?.direction,waiting:path?.direction?path.file:null,ready:false};
     }
     const n=review(s,ctx,lines).length;
     const table=card(s,ctx.k)===legacyTong[ctx.k-1]?legacyCues:cues[ctx.route];
@@ -309,14 +309,18 @@ const DestinyScenes=(()=>{
   function caseRows(s){
     return (s.schemes||[]).filter(x=>x?.id&&(x.supply&&(x.clueShown||x.done)||x.response&&['seat','duty','allotment'].includes(x.response.kind)));
   }
-  function caseView(x){
+  function caseView(x,s){
     if(!x)return null;
     const r=x.receipt;
+    // 只从本案公开结果取人名。婉拒、未查明的递状人和底稿不成为可用证人。
+    const accuser=r?.accuser||(x.response?.identified?responseAccuser(x,s):'未明');
+    const support=(x.response?responseAidRows(x,s):[]).map(a=>({称呼:a.name,所为:a.role,points:a.points}));
+    const record=x.response?layoutRecordFacts(accuser,support):undefined;
     return {id:x.id,title:x.response?RESPONSE_CASES[x.response.kind].title:'份例旧案',level:x.severity,
       turn:x.firedTurn,done:!!(x.done||r?.summary),result:x.result,verdict:r?.summary|| (x.done?schemeOutcomeText(x.result):'待办'),
       evidence:r?.evidence||(x.response?leverageEvidenceRows(x.response).map(e=>e.title):
         ['ledger','witness','order'].flatMap((key,i)=>x.supply[key]?[['副册','证词','存根'][i]]:[])),
-      aid:r?.aid||x.response?.aid?.map(a=>a.name||a.role)||[]};
+      aid:record?.援助||[],record,kind:x.response?.kind};
   }
   // 提醒与实际开章共用选案顺序。这里只读现卷，不触发开章、建案或延期。
   function existingCase(s,c){
@@ -339,7 +343,7 @@ const DestinyScenes=(()=>{
   }
   function appealPath(s,c,x){
     const id=c?.caseId||c?.snapshot?.id;
-    const file=caseView(x)||(c?.snapshot?.id===id&&c?.snapshot?.done?c.snapshot:null);
+    const file=caseView(x,s)||(c?.snapshot?.id===id&&c?.snapshot?.done?c.snapshot:null);
     if(file?.done)return {file,goal:'核收「'+file.title+'」原案裁决，不再另判。'};
     if(file)return {file,goal:'「'+file.title+'」尚未结案。',direction:caseDirection(s,x)};
     if(id)return {missing:true,goal:'原卷已不可查，核对卷号后注明缺卷。'};
@@ -371,7 +375,7 @@ const DestinyScenes=(()=>{
         else x=null;
       }
     }
-    if(x){c.caseId=x.id;c.snapshot=caseView(x)}
+    if(x){c.caseId=x.id;c.snapshot=caseView(x,s)}
   }
   function cloudOpen(s,k,c,ruler){
     const b=book(s),prev=i=>b.chapters[i],d=scroll[k-1];
@@ -385,7 +389,7 @@ const DestinyScenes=(()=>{
     if(k===4){
       bindCase(s,c);
       const linked=caseRows(s).find(x=>x.id===c.caseId);
-      if(linked)c.snapshot=caseView(linked);
+      if(linked)c.snapshot=caseView(linked,s);
     }
     if(k===7&&!Object.hasOwn(c.roles,'trader')){
       const {low,enemy}=c.roles;
@@ -402,6 +406,11 @@ const DestinyScenes=(()=>{
     c.lastScene=v.scene;
     ctx.cast=v.cast;ctx.who=Object.values(v.cast)[0]||ruler;
     ctx.opening=[prev(k-1)?.memory?.result||prev(k-1)?.ending,v.scene].filter(Boolean).join('　');
+    if(v.path?.direction){
+      const f=v.file;
+      ctx.opening=['「'+f.title+'」尚待裁决。',f.record?.递状人&&'递状人：'+f.record.递状人,
+        '已核凭据：'+(f.evidence.join('、')||'暂无'), '已获援助：'+(f.record?.援助.join('、')||'暂无')].filter(Boolean).join('　');
+    }
     return ctx;
   }
   function cloudView(s,ctx){
@@ -416,8 +425,8 @@ const DestinyScenes=(()=>{
     const cases=caseRows(s),linked=c.caseId||past(4).caseId;
     const live=cases.find(x=>x.id===linked);
     const path=k===4?appealPath(s,c,live):null;
-    const file=path?path.file:caseView(live)||c.snapshot||past(4).file;
-    const recent=cases.filter(x=>x.id!==linked&&(!x.done||x.resolvedTurn>=(b.chapters[k-1]?.beganTurn??s.turn))).map(caseView);
+    const file=path?path.file:caseView(live,s)||c.snapshot||past(4).file;
+    const recent=cases.filter(x=>x.id!==linked&&(!x.done||x.resolvedTurn>=(b.chapters[k-1]?.beganTurn??s.turn))).map(x=>caseView(x,s));
     const proof=!!(file?.done&&file.evidence?.length||past(6).checked||past(7).verified);
     const judge=alive(occupyingQueen(s))?occupyingQueen(s):ruler;
     const cast={},options=[];
@@ -597,7 +606,7 @@ const DestinyScenes=(()=>{
     const present=Object.entries(cast).map(([role,id])=>({role,id,称谓:who(id),位份:id===ctx.ruler?'皇帝':s.npcs[id]?.rank,
       身份:({low:k===1?'遭撤席的本人，非替主控看签':'受调班影响者',high:({2:'可请托的熟人',3:'提出条件的同系',6:'旧约当事人',8:'在场证人'})[k],judge:'主持',ruler:'御前裁决者',other:'另一名可具结者',opponent:k===7?'持证求交易者':'坚持照旧册的掌差者'})[role],
       职掌:s.npcs[id]?.lifeArc?.office,态度:trust(s,id)<0?'交恶':role==='high'?v.condition:''}));
-    return {...scene,title,present,step,owner,authority,low,high,other};
+    return {...scene,title,present,step,owner,authority,low,high,other,docket:v.path?.file};
   }
 
   // 每项行动有自己的问答和可见实作。下列经过同时是断网、刷新时的完整回看底本。
@@ -675,6 +684,7 @@ const DestinyScenes=(()=>{
   function cloudActor(s,ctx,b,value){
     if(typeof value!=='string'||!value.trim())return '';
     const token=value.trim(),ids=new Set(b.present.map(x=>x.id));
+    if(token===s.protagonist.name)return '';
     if(ids.has(token))return token;
     const candidates=new Set([...Object.keys(s.npcs||{}),ctx.ruler].filter(id=>id&&
       (id===token||(id===ctx.ruler?'皇帝':name(s,id))===token||s.npcs?.[id]?.realName===token)));
@@ -708,11 +718,13 @@ const DestinyScenes=(()=>{
   function cloudPrompt(s,ctx,v,b,lines,locked){
     const asked=locked?null:cloudAddress(b,lines);
     const people=b.present.map(x=>({...x,...courtSpeaker(s,x.id)}));
+    const archive=b.docket?.done?'原案只供核对，可照录案卷中列出的事实短句。案内人不因此到场，不替他们说话、行动或追加证词。':'';
+
     const speaker=locked?locked.回应人:asked||b.present.find(x=>x.称谓===b.subject)?.id||b.present[0]?.id;
     const req=speaker?{type:'say',who:speaker,text:'此人亲口说的一句话'}:{type:'narr',text:'眼前可见的动作'};
     if(locked){
       const shape=speaker?{who:speaker,say:'一句顾虑或追问'}:{narr:'经手动作'};
-      return '【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
+      return archive+'【行动已锁定】你只扮演回应人。玩家起手已发生，实际应对和确定后果由游戏稍后展示。此刻只可依据眼前物件和本人利害提出一个具体问题或顾虑，至多四十字。不得替人作证、宣布允否、推定原因或叙述后续结果。仅输出一个 JSON，不加解释、括号或引号内的转述。格式 '+JSON.stringify(shape)+'\n'+JSON.stringify({
         可出场:people.filter(x=>x.id===speaker),在场不发言:people.filter(x=>x.id!==speaker),章:ctx.title,当事人:b.subject,物件归属:b.object,未知:b.unknown,权限:b.handler,
         同盟:v.condition,已知案卷:v.path?.file,已定行动:locked});
     }
@@ -720,7 +732,7 @@ const DestinyScenes=(()=>{
       '【交涉中】开场从切身处境提出请求。已有玩家问话时先直接回答，点名谁就由谁答。只能说自己目睹的事，未知就坦言不知。不得执行玩家提议或替任何人作决定。'+
       '只返回 JSON，结构为 '+JSON.stringify({narrative:'',scene:{state:'ongoing',parts:[req]}})+
       (speaker?'。who 照抄存档 id。只写本人台词，不用引号，不加说话人的名字。可另附同一人一段 act 动作，动作只写可见举止，不含对白或内心话。台词与动作合计不超过 80 字。':'。没有回应人，只写眼前的经手过程。');
-    return task+'只写现场所见，退场者、台下人和幕后人不出场。谁的物件、谁受损、谁经手不可互换。未知处明确不知道。不得替玩家回答、添加证据或改变人事。\n'+JSON.stringify({
+    return archive+task+'只写现场所见，退场者、台下人和幕后人不出场。谁的物件、谁受损、谁经手不可互换。未知处明确不知道。不得替玩家回答、添加证据或改变人事。\n'+JSON.stringify({
       可出场:people,分工:v.cast,本轮问话:!locked&&lines.at(-1)?.who==="me"?lines.at(-1).text:undefined,点名:asked,章:ctx.title,眼前:b.title,当事人:b.subject,物件归属:b.object,权限:b.handler,所求:v.path?.goal||ctx.goal,利害:b.pressure,未知:b.unknown,
       交涉阶段:locked?undefined:(inquiry(s,ctx).cue||"等候决定"),本轮进展:locked?undefined:b.step,已定行动:locked,旧事:Object.entries(book(s).chapters).filter(([i,c])=>i<ctx.k&&c.done).map(([章,c])=>({章,决定:c.memory?.choice,结果:c.memory?.result||c.ending})),未了:v.thread,
       已知案卷:v.file,同期:v.recent,同盟:v.condition,实际核查:v.authority,可商议:locked?undefined:v.options.map(a=>a.label),
@@ -808,6 +820,15 @@ const DestinyScenes=(()=>{
     ['F05',/答应|应下|同意|允了|拒绝|不允|准了|驳回|接受|许下|作保|交权|接印|联署|结盟|允诺|应了|批了|答允|应允/],
     ['F06',/作废|不准|依你|准奏|撤差|当场交|收回|退还|改判|另判|结案|判定|罚俸|扣去|改为|改由/]
   ];
+  // 以整句中的分句为界核验卷内引用。只在校验副本中折叠准确事实，原句仍按原署名呈现。
+  function docketClause(part,docket){
+    if(!docket?.done||!docket.record)return false;
+    const clean=part.trim().replace(/[。！？!?]+$/,'').replace(/^(?:原卷|卷上|卷中|案卷|原案)(?:所载|记载|载明|写着|记着|记的是|上写着)?/,'');
+    if(!clean)return false;
+    const facts=docket.record.可引用;
+    return facts.includes(clean)||docket.verdict?.split(/[。；，]/).includes(clean)||
+      facts.some(f=>clean===f+'一事'||clean===f+'在案');
+  }
   function reactionReview(scope,row,unit){
     const {ctx,b,locked}=scope,spoken=row.type==='say',{who}=row;
     if(/银两|\d+两|[+-]\d|(?:好感|忌惮).{0,3}(?:升|降|加|减|增|扣|涨|跌|[0-9一二三四五六七八九十])/.test(unit))return {error:'F00'};
@@ -821,6 +842,7 @@ const DestinyScenes=(()=>{
       const other=b.present.some(x=>x.id!==who&&part.includes(x.称谓));
       const named=other||/(?:是|由|奉)(?:她|他|你|您|皇后|陛下|太后)|(?:她|他|皇后|陛下|太后)(?:亲口|亲自|已|曾|的)/.test(part);
       // 真实结果可以照实提及。不能用一条相符的事实给后面另加的决定背书。
+      if(spoken&&docketClause(part,b.docket))continue;
       if(scope.known(part)&&!/[「」“”]/.test(part))continue;
       if(spoken&&other&&/(?:吩咐|命令|承认|亲口|交代|传旨|答应|说过|承诺)/.test(part))return {error:'Q'};
       if(ctx.k===1){
@@ -1006,7 +1028,22 @@ const DestinyScenes=(()=>{
         if(!who||labels.some(x=>cloudActor(s,ctx,b,x)!==who))return reject('人物署名');
         if(roleMismatch(s,ctx,who,type,text,people)||locked&&who!==locked.回应人)return reject('人物错位');
       }
-      if(offstage.some(n=>text.includes(n)))return reject('场外人物');
+      const docket=b.docket;
+      let check=text;
+      if(docket?.done&&docket.record){
+        if(type==='say'){
+          check=text.split(/([，,；;。！？!?：:])/).map(part=>docketClause(part,docket)?'卷内记载':part).join('');
+          for(const title of [...docket.evidence,...docket.record.可提及]){
+            check=check.replaceAll('「'+title+'」','卷内材料').replaceAll('“'+title+'”','卷内材料').replaceAll(title,'卷内材料');
+          }
+        }
+        if(layoutUnverifiedLead(text,docket.kind,docket.evidence))return reject('凭据未核','D1');
+        if(layoutRecordIssue(text,docket.record))return reject('案中身份越界','D5');
+        if(check.includes(s.protagonist.name))return reject('人物错位','D2');
+        if(type==='say'&&/[「“『"]/.test(check))return reject('转述越界','D3');
+        if(courtForeignName(check,[...ids]))return reject('场外人物','D6');
+      }
+      if(offstage.some(n=>check.includes(n)))return reject('场外人物','D4');
       if(who&&who!==ctx.ruler&&/朕|寡人/.test(text))return reject('事实或权限','E');
       out.push(type==='narr'?{type,text}:{type,who,text});
     }

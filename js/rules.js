@@ -6341,6 +6341,15 @@ function layoutHearing(purpose,fact){
     parry:'她把接话、回话的先后一一讲清。传话慢了一步，终究不能坐实是她有意耽搁。'};
   return route;
 }
+// 原案里的发难与援助都是既往动作，不授予下一场的发言权。只接受已确认的结构化身份。
+function layoutRecordFacts(accuser,helpers){
+  const who=accuser&&accuser!=='未明'?accuser:null;
+  const aid=helpers.filter(a=>a.称呼&&a.所为&&LAYOUT_RULES.aid.includes(a.points));
+  const titles={出面作保:'保结',据实作证:'证词',代递申辩:'代呈的申辩',帮忙递话:'口信'};
+  return {递状人:who,援助:aid.map(a=>a.称呼+' · '+a.所为),
+    可提及:[...(who?[who+'的状子',who+'的指控']:[]),...aid.filter(a=>titles[a.所为]).map(a=>a.称呼+'的'+titles[a.所为])],
+    可引用:[...(who?['递状人是'+who,who+'递状']:[]),...aid.flatMap(a=>[...new Set([a.所为,a.所为.replace(/^(出面|据实|帮忙)/,'')])].map(role=>a.称呼+role))]};
+}
 function layoutPerson(s,id){
   const n=s.npcs?.[id]||{},v=n.servant?servantAffinity(id,s):layoutRelation(s,id).value;
   return {称呼:npcLifeName(id,s),身份:(n.rank&&courtLabel(n.rank,id,s))||n.servant?.job||'宫中人',当值:n.servant?.job||undefined,
@@ -6412,6 +6421,11 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor,withoutProof,withoutAi
     争点:reverse?d.question:route.challenge,所求:reverse?LAYOUT_GOALS[r.purpose]:receipt.goal,
     裁定:receipt.title,转折依据:reason,胜负所系:layoutDecisiveActions(receipt,withoutProof,withoutAid),
     落点:ruling,挡险:protectedLoss||undefined,已到下限:spared||undefined};
+  if(reverse){
+    const me=protagonistRankParts(s);
+    facts.你.现称=consortTitleOf(s.protagonist.name,me.rank,me.epithet,s);
+    facts.原案记录=layoutRecordFacts(facts.对手.称呼,aid.map(a=>({称呼:npcLifeName(a.id,s),所为:a.role,points:a.points})));
+  }
   // 切断所有回指，核对正文时也只准使用明面上的称呼。
   const mark={status:receipt.status,target:reverse?'主控':receipt.name,purpose:receipt.purpose,
     effect:receipt.effect,facts};

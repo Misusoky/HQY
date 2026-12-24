@@ -153,7 +153,7 @@ const FanScrollUI=(()=>{
       const v=DestinyScenes.view(state,n);if(!v)return;
       if(!v.completed&&!v.available){lockNotice(v);return;}
       if(v.completed){page=n;mode='scene';render();top();return;}
-      if(!routedModelReady('story')){
+      if(!v.direction&&!routedModelReady('story')){
         const api=configuredApi(loadSettings(),'story');
         const reason=api.missing?'剧情对话所选的常用接口已删除，请在设置中重新分配。':
           api.profileId?.startsWith('@ink')?'本站不能使用所选笔墨，请为剧情对话分配个人接口。':
@@ -168,8 +168,10 @@ const FanScrollUI=(()=>{
         if(state!==s||phase!=='FOCUS_SELECT'||!DestinyScenes.current(s,ctx))return;
         Game._lastAdj=null;Game._lastPlot=null;Game._pendingScheme=null;Game._lastFocus='绘卷·'+ctx.title;
         persist();
-        Game.openScene({eventSource:ctx.title,narrative:'',scene:{state:'ongoing',who:ctx.who,when:fmtTime(),where:ctx.where,parts:ctx.c.lines.length?[]:[{type:'narr',text:ctx.opening}]}},{localOpening:true,destiny:ctx});
-        if(!ctx.c.lines.length)
+        const waiting=ctx.cloud&&DestinyScenes.guide(s,ctx).waiting;
+        Game.openScene({eventSource:ctx.title,narrative:'',scene:{state:'ongoing',who:ctx.who,when:fmtTime(),where:ctx.where,parts:ctx.c.lines.length||waiting?[]:[{type:'narr',text:ctx.opening}]}},{localOpening:true,destiny:ctx});
+        if(waiting)Game.bubble('narr','',ctx.opening);
+        else if(!ctx.c.lines.length)
           Game.requestScene('由在场 NPC 开场，让玩家看见眼下正发生什么。不替玩家回答。','（绘卷开场）',undefined,true,true);
       },{once:true});
       close();

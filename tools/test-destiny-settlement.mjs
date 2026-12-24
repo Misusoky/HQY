@@ -1064,3 +1064,24 @@ test('翻案缺卷不串案不补造证人，只有已存裁决才能核收，�
    assert.equal(r('JSON.stringify([state.schemes,state.energy,state.protagonist.attributes])'),before);
  }
 });
+
+test('核收可引用原案递状和援助，场外人不能发言、换角或补证，重载不重判',async()=>{
+ const f=routedFixture('fan','@ink-songyan'),r=f.run;
+ r(`state.mainLine.stage=4;state.mainLine.destinyBook.chapters={3:{done:true,facts:{pledge:'递保书',assignment:{who:'方嫔'}}}};
+ state.schemes=[{id:'original',who:'罗贵妃',method:'duty',stage:'布子',severity:1,clues:[]}];
+ state.relationships.方嫔.value=95;const sc=state.schemes[0];openResponse(sc);
+ sc.response.identified=true;
+ sc.response.evidence=RESPONSE_CASES.duty.leads.slice(0,2).map(([,title,text])=>({title,text}));
+ askResponseAid(state,sc,'方嫔');resolveResponse(sc);reload();openChapter();
+ const receiptPlan=DestinyScenes.cloudPlan(state,chapter,'receipt');
+ const evaluateScene=(say,who=receiptPlan.locked.回应人)=>DestinyScenes.cloudShow(state,chapter,receiptPlan,DestinyScenes.cloudPayload(JSON.stringify({who,say}),'talk',chapter));`);
+ assert.throws(()=>r("evaluateScene('我愿意受罚。','董秋水')"),/缺少可显示/);
+ assert.ok(r("evaluateScene('递状人是罗贵妃，方嫔出面作保。交班牌可核过了？')"),r('chapter.shape')+' '+r('JSON.stringify(receiptPlan.locked)'));
+ for(const [message,actor] of [['方嫔说：「我来作保。」'],['方嫔出面作保，又呈上新的证据。'],['递状人是方嫔。'],['方嫔出面作保。','方嫔'],['值房具结上写了什么？'],['罗贵妃上前答话。'],['贺才人也来了。']]) assert.equal(r('evaluateScene(...'+JSON.stringify(actor?[message,actor]:[message])+')'),null,message);
+ const before=r('JSON.stringify(state.schemes[0].receipt)');
+ f.out.push({who:r('receiptPlan.locked.回应人'),say:'递状人是罗贵妃，方嫔出面作保。轮值旧册可带来了？'});
+ await r("Game.finishDestinyScene('receipt')");await tick();
+ assert.equal(r('settled().length'),1,r('chapter.shape'));r('reload()');
+ assert.equal(r('state.mainLine.stage'),5);
+ assert.equal(r('JSON.stringify(state.schemes[0].receipt)'),before);
+});
