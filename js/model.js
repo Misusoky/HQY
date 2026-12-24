@@ -435,7 +435,8 @@ function emperorPersonaBrief(){ // 帝设每旬点一次：不靠模型自己翻
   return '\n\n【帝设·执行】帝出场时照帝设写。选合时宜的口吻、动作或分寸自然显露，邻近轮次不反复用同一口癖或手势。帝设与随机性情冲突时，以帝设为先。';
 }
 function emperorOpening(msg){
-  return UI.isEmperorId(sceneWhoHint)||/【恩宠账·(?:到期|未了约定)】|帝主动与主控相见|帝已在本宫门外通传|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(msg||''));
+  if(sceneWhoHint&&!isPlaceholderWho(sceneWhoHint))return UI.isEmperorId(sceneWhoHint);
+  return /【恩宠账·(?:到期|未了约定)】|帝主动与主控相见|帝已在本宫门外通传|(?:求见|拜见|探望|相邀|私见|邀约|拜访)[^\n]{0,10}(?:皇帝|陛下|圣上)/.test(String(msg||''));
 }
 function emperorMoodBrief(){
   const mood=state.emperor?.privateMood;

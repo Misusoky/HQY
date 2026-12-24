@@ -26,9 +26,9 @@ function currentApiSettings(s){return configuredApi({...s,storyApiProfile:''},'s
 function configuredModel(s,lane='story'){return configuredApi(s,lane).model}
 function applyTheme(){const t=loadSettings().theme;document.documentElement.dataset.theme=t==='auto'?'':t}
 applyTheme();
-/* 常用接口：最多三份快照（地址＋模型＋Key＋流式）。切换只写回本机设置，不动存档。
+/* 常用接口快照（地址＋模型＋Key＋流式）。切换只写回本机设置，不动存档。
    去重按「地址＋模型＋Key」三样全同；同一份再存一次即覆盖。 */
-const API_PROFILES_MAX=3;
+const API_PROFILES_MAX=5;
 function apiHostOf(u){
   const raw=String(u||'').trim();
   try{return new URL(raw).host||raw}

@@ -3279,8 +3279,21 @@ const Game={
     const staff=palaceStaffInfo(state,visitId),room=residenceOf(state,visitId)||staff?.where;
     const staffVisit=staff||palaceStaffFearDefault(state.npcs[visitId])!=null;
     const arrival=staffVisit?'玩家前往当值处见「'+npc+'」。'+(room?'此人平日在'+room+'一带当差；地点写当前当值处。':'')+'依宫廷礼制，妃嫔是主位，宫人是当差之人：按职分上前行礼、听候问话。尊重御前及各处当值规矩；若正在办差或不在，可说明实情另候，不以宫人个人准许为见面资格。':'玩家主动出门拜访「'+npc+'」。'+(room?'名册中此人居于'+room+'；此次应到她的实际住处。':'')+'依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。';
-    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成正主本人（帝写「皇帝」），不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
+    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成实际拜访的本人，不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
     this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean)}});
+  },
+  visitOpeningCastIssue(p,who){
+    const expected=canonicalSceneWho(who)||who,sc=p?.scene;
+    if(!sc||!expected||!p.hasEvent)return '';
+    const parts=this.sceneParts(sc)||[];
+    const ids=[sc.who,...parts.filter(x=>['act','say'].includes(x.type)).map(x=>x.who),
+      ...(Array.isArray(sc.speakers)?sc.speakers:[])].filter(w=>w&&!isPlaceholderWho(w));
+    const unrelated=ids.find(w=>{
+      const id=canonicalSceneWho(w)||w;
+      return id!==expected&&!isServantWho(id)&&!palaceStaffInfo(state,id);
+    });
+    if(unrelated)return '【相见人物】此次普通会面是与'+dispName(expected)+'，只有本人和当场引见的宫人参与。请重新演绎，scene.who及每段 act/say 的 who 对应实际行动者。提及的其他人物只作谈资或引语，不作在场人物。';
+    return '';
   },
   recoverVisitOpening(p,who){
     if(!p||p._exitBlocked||!who||npcStoryExit(state,who))return;
@@ -4435,7 +4448,7 @@ const Game={
     const ordinaryVisit=ordinaryVisitRequested&&!adj.fest&&
       !adj.due.length&&!adj.overdue.length&&!adj.schemeFire.length;
     const shareNews=!ordinaryVisit||ordinaryVisitNews(state,canonicalSceneWho(meetingWho));
-    if(ordinaryVisit)msg+='\n【寻常相见】这是普通交游，先从眼前环境、礼数与对方此刻的兴致接话。'+
+    if(ordinaryVisit)msg+='\n【寻常相见】这是普通交游，本场与'+dispName(canonicalSceneWho(meetingWho)||meetingWho)+'相见，只有本人及必要的在场引见宫人开口。每段明确 who，再按其身份落笔。先从眼前环境、礼数与对方此刻的兴致接话。'+
       (shareNews?'对方若真有想分享的事，可以自然谈起一件；先给主控回应的空间。':'开场只作自然寒暄，等主控开口；近况与旧事留到话题实际涉及的时候。')+
       '已做过的准备以玩家实际选择为准，直接从相见写起；先把一件事说完，等待主控接话。';
     const lifeMeeting=shareNews&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
@@ -4648,7 +4661,9 @@ const Game={
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
+    const visitCastWho=ordinaryVisit&&!adj.empDue&&(opts?.visitId||opts?.socialAppointment&&meetingWho||opts?.meetWho||opts?.displayGuest);
     const review=p0=>{
+      if(visitCastWho){const issue=this.visitOpeningCastIssue(p0,visitCastWho);if(issue)return issue}
       if(adj.schemeFire?.length&&schemeContradictorySanction(p0))return schemeSceneOutcomeGuide();
       if(opts?.socialAppointment&&(p0.scene?.state!=='ongoing'||this._gardenMeetMissed(p0,opts.whoHint)))return '【纠正】此场是已应下的交游约定，请让约定的本人亲口说话，scene.state=ongoing，停在玩家能够回应的地方。';
       const newMainIn=Array.isArray(p0.statePatch&&p0.statePatch.plots)&&p0.statePatch.plots.some(x=>x&&x.line==='主线'&&(!x.stage||x.stage==='进行中')); // 新主线已借正文或与发酵处置同场埋入并落账：hasEvent=false 也算兑现，不再纠正
@@ -4682,7 +4697,7 @@ const Game={
       lastRequest=request;request.busy=true;
       const job=shortAction||{kind:reqKind,review,planTask,openingForm};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      callModel(msg,{...job,inkAction,storyAction,strictReview:!!adj.schemeFire?.length,reviewError:"这次暗流铺排未能和实际剧情状态一致，请重试。" }).then(raw=>{
+      callModel(msg,{...job,inkAction,storyAction,strictReview:!!adj.schemeFire?.length||!!visitCastWho,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
         const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
@@ -5138,42 +5153,8 @@ const Game={
   sayParts(parts,who,closing=false){ // 按 API 给的语义段渲染：act 与 say 并入同一只对方气泡，quote 走转述，narr 走完全旁白
     const fallback=who||(sceneCtx?sceneCtx.who:'');
     const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
-    const plan=(parts&&Array.isArray(parts.speakers))?parts.speakers.map(w=>canonicalSceneWho(String(w||'').trim())||String(w||'').trim()).filter(Boolean):[];
     parts=(Array.isArray(parts)?parts:[]).map(p=>Object.assign({},p)).filter(p=>
       !(['say','quote'].includes(p.type)&&p.who&&!heirMaySay(state,p.who,p.text)));
-    // 帝的自称是硬标记：一段里出现「朕／寡人」，无论模型把它标在谁名下（或没标），都归帝。
-    // 模型常把帝的插话接在宫人那段后面又不写 who，只往回认就会并进宫人气泡里。
-    // 若同一段前半截是对主控说的话（小主／主子／娘娘…），先在最近一个句末断开，前半还给原说话人。
-    {
-      const empKey=chamberFavorKey();
-      const out=[];
-      for(const p of parts){
-        if(!p||(p.type!=='say'&&p.type!=='act')||!/朕|寡人/.test(String(p.text||''))){out.push(p);continue}
-        const raw=String(p.who||'').trim();
-        if(raw&&UI.isEmperorId(canonicalSceneWho(raw)||raw)){out.push(p);continue}
-        const t=String(p.text||''),head=t.slice(0,t.search(/朕|寡人/));
-        if(/小主|主子|娘娘|殿下/.test(head)){
-          const cut=Math.max(head.lastIndexOf('。'),head.lastIndexOf('！'),head.lastIndexOf('？'),head.lastIndexOf('」'));
-          if(cut>=0){
-            out.push(Object.assign({},p,{text:t.slice(0,cut+1)}));
-            out.push({type:'say',who:empKey,text:t.slice(cut+1)});
-            continue;
-          }
-        }
-        out.push(Object.assign({},p,{who:empKey}));
-      }
-      parts=out;
-      // 帝开口前的那个动作（「他由人搀着起身」）若没标人，跟着下一句帝的话归帝，别留在宫人气泡里
-      for(let i=0;i<parts.length;i++){
-        const p=parts[i];
-        if(!p||p.type!=='act'||p.who)continue;
-        if(!/他|帝|陛下|圣驾/.test(String(p.text||'')))continue;
-        const nx=parts[i+1];
-        if(!nx||nx.type!=='say')continue;
-        const nw=String(nx.who||'').trim();
-        if(/朕|寡人/.test(String(nx.text||''))||(nw&&UI.isEmperorId(canonicalSceneWho(nw)||nw)))p.who=nw||empKey;
-      }
-    }
     // 没标 who 的段认人：
     // 台词是当前说话人接着说的，只往回认；若往后认，上一句就会被挂到下一位名下，同一只气泡里混进两个人的话。
     // 动作默认也算当前说话人的；只有这条动作点名了后面那位（「（赵贵妃从廊那头过来）」），才算是对方的过场。
@@ -5193,16 +5174,6 @@ const Game={
       }
       if(!pick)for(let j=i-1;j>=0;j--){const q=parts[j];if(!q||q.type==='narr'||q.type==='quote')break;if(q.who){pick=q.who;break}}
       if(pick)p.who=pick;
-    }
-    // 反向认人之后：宫人腔的台词落在帝名下（「奴才遵旨」接在帝的话后面），交给本轮在场的宫人
-    if(plan.length)for(const p of parts){
-      if(!p||p.type!=='say'||!p.who)continue;
-      const t=String(p.text||'');
-      if(/朕|寡人/.test(t)||!/奴婢|奴才|老奴|小的|咱家/.test(t))continue;
-      const w=canonicalSceneWho(p.who)||p.who;
-      if(!UI.isEmperorId(w))continue;
-      const sv=plan.map(x=>canonicalSceneWho(x)||x).find(x=>isServantWho(x));
-      if(sv)p.who=sv;
     }
     let group=[],groupWho='';
     const baseWho=who||(sceneCtx?sceneCtx.who:'')||fallback; // 没标 who 的段归此刻的对话人
@@ -10045,7 +10016,7 @@ const Game={
     if(idx>=0){entry.note=list[idx].note||'';entry.id=list[idx].id;entry.otherModel=list[idx].otherModel;list[idx]=entry;msg='已更新常用接口'}
     else if(list.length>=API_PROFILES_MAX){
       saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream}));
-      UI.renderSheet('设置');toast('当前配置已保存，但常用位已满（最多三个），请先删一个');
+      UI.renderSheet('设置');toast('当前配置已保存，但常用位已满（最多'+API_PROFILES_MAX+'个），请先删一个');
       return;
     }else{list.push(entry);msg='已存为常用接口'}
     saveSettings(Object.assign({},s,{apiKey:key,baseUrl:base,model,stream,apiProfiles:list}));

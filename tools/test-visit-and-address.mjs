@@ -124,3 +124,24 @@ test('侍卫与其他宫人按官职自称，身份不依赖人物头像或姓�
  assert.equal(run("sceneNpcSpeech('沈拓','她说：「奴婢知道了。」')"),'她说：「奴婢知道了。」');
  assert.equal(run("sceneNpcSpeech('春桃','卑职替您传话。')"),'奴婢替您传话。');
 });
+
+test('普通拜访以实际指定对象和模型标注的人物为准，自称不改变角色',()=>{
+  const {run}=fixture();
+  run(`state.protagonist.rank='昭容';state.protagonist.name='秦听澜';state.npcs.宋贵妃={name:'宋贵妃',rank:'贵妃'};state.npcs.皇帝={name:'皇帝',rank:'天子'};
+    sceneWhoHint='宋贵妃';sceneCtx={who:'宋贵妃',cast:['宋贵妃'],lines:[]};
+    const act={type:'act',who:'宋贵妃',text:'她指尖点着榻上摊开的册子，抬眼打量你。'};
+    const say={type:'say',who:'宋贵妃',text:'秦昭容？坐。朕倒是头一回见你登门，稀客。说吧，什么事。'};
+    const p=payload('宋贵妃正坐在窗边，见你进来，搁册抬眼。',{hasEvent:true,scene:{who:'宋贵妃',state:'ongoing',parts:[act,say]}});
+    Game.sayParts(Game.sceneParts(p.scene));`);
+  assert.equal(run('sceneCtx.lines.length'),1);
+  assert.equal(run('sceneCtx.lines[0].name'),'宋贵妃');
+  assert.match(run('sceneCtx.lines[0].text'),/本宫倒是头一回/);
+  assert.equal(run("emperorOpening('拜访宋贵妃。旧闻：她邀约皇帝。')"),false);
+  assert.equal(run("Game.visitOpeningCastIssue(p,'宋贵妃')"),'');
+  assert.match(run("Game.visitOpeningCastIssue({...p,scene:{...p.scene,parts:[act,{...say,who:'皇帝'}]}},'宋贵妃')"),/相见人物/);
+  assert.equal(run("Game.visitOpeningCastIssue({...p,scene:{...p.scene,parts:[act,{type:'quote',who:'皇帝',text:'朕准了。'}]}},'宋贵妃')"),'');
+  assert.equal(run("sceneHandoffTarget([{...say,who:''}],'宋贵妃抬眼看你。','宋贵妃')"),'');
+  run("sceneWhoHint='皇帝';sceneCtx={who:'皇帝',cast:['皇帝'],lines:[]};Game.sayParts([{type:'say',who:'皇帝',text:'朕许了。'}]);");
+  assert.equal(run("emperorOpening('拜访皇帝')"),true);
+  assert.equal(run('sceneCtx.lines[0].name'),'皇帝');
+});

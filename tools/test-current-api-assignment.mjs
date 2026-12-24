@@ -43,3 +43,21 @@ test('Current interface is an explicit live personal route in both lanes',async(
  await run("Game.assignApiProfile('story','')");
  assert.equal(run("Trial.usesInk(loadSettings(),'story')"),true);
 });
+
+test('五个常用接口可保存、持久读取及分别分配；第六个无法覆盖已有入口',()=>{
+ const store=new Map(),ctx=vm.createContext({localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{documentElement:{dataset:{}},addEventListener(){},getElementById(){return null}},location:{hostname:'localhost'},console});
+ const run=code=>vm.runInContext(code,ctx);
+ run(read('storage.js'));
+ const game=read('game.js');
+ run("let draft,notice;const UI={renderSheet(){}};const toast=t=>notice=t;const Game={apiFields(){return draft},"+game.slice(game.indexOf('  saveApiProfile(){'),game.indexOf('  testApi(lane='))+"};");
+ for(let i=1;i<=6;i++)run("draft={baseUrl:'https://api"+i+".invalid/v1',model:'model"+i+"',apiKey:'test-key"+i+"'};Game.saveApiProfile()");
+ assert.equal(run('readApiProfiles().length'),5);
+ assert.equal(run('readApiProfiles().at(-1).model'),'model5');
+ assert.match(run('notice'),/最多5个/);
+ run("const list=readApiProfiles();saveSettings({...loadSettings(),storyApiProfile:list[4].id,otherApiProfile:list[3].id})");
+ assert.equal(run("configuredApi(loadSettings(),'story').model"),'model5');
+ assert.equal(run("configuredApi(loadSettings(),'other').model"),'model4');
+ run("draft={baseUrl:'https://api5.invalid/v1',model:'model5',apiKey:'test-key5'};Game.saveApiProfile()");
+ assert.equal(run('readApiProfiles().length'),5);
+ assert.equal(run('notice'),'已更新常用接口');
+});

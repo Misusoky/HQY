@@ -18779,8 +18779,6 @@ function sceneHandoffTarget(parts,narr,cur){ // 该不该把对话人交回正�
   const says=(parts||[]).filter(p=>p&&p.type==='say').map(p=>String(p.text||'')).join(' ');
   const acts=(parts||[]).filter(p=>p&&p.type==='act').map(p=>String(p.text||'')).join(' ');
   const narrs=(parts||[]).filter(p=>p&&p.type==='narr').map(p=>String(p.text||'')).join(' ');
-  const strayEmp=(parts||[]).some(p=>p&&p.type==='say'&&/朕|寡人/.test(String(p.text||'').replace(/「[^」]*」|“[^”]*”/gu,''))&&!isEmpId(p.who)); // 只有帝自称，却挂在旁人名下
-  if(strayEmp)return emperorSceneId();
   if(!isServantWho(curW))return '';
   const scene=String(narr||'')+' '+narrs+' '+acts;
   const presence=[emperorSceneId(),'天子','圣上','皇上','陛下'].some(w=>scenePresentHere(w,scene))&&
@@ -18804,45 +18802,23 @@ function servantOnStage(cur,narrAll){ // 场上那个宫人：旁白里正点到
   }
   return hits.length===1?hits[0]:'';
 }
-function sceneHandoffAway(parts,narr,cur){ // 帝走了、留下的人接话：帝这一轮没开口，台词却在称「陛下」、自称「奴才」，就不能再挂在他名下
-  const curW=String(cur||'').trim();
-  const isEmp=w=>typeof UI!=='undefined'?UI.isEmperorId(w):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(w||'').trim());
-  if(!curW||!isEmp(curW))return '';
-  const says=(parts||[]).filter(p=>p&&p.type==='say');
-  if(!says.length)return '';
-  if(says.some(p=>/朕|寡人/.test(String(p.text||''))))return ''; // 帝这一轮真开了口
-  const servantish=t=>/陛下|皇上|圣上|万岁|圣驾|奴才|老奴|奴婢|小的/.test(String(t||''));
-  const empLabeled=says.filter(p=>(canonicalSceneWho(p.who)||'')===curW);
-  if(empLabeled.some(p=>!servantish(p.text)))return ''; // 帝标了名的台词不像宫人腔：帝还在这场上
-  const narrAll=[String(narr||''),...(parts||[]).filter(p=>p&&/narr/i.test(String(p.type||p.t||''))).map(p=>String(p.text||''))].join(' ');
-  // 帝只是被丢在台上不开口，还不算离场：旁白要写出他真走了（起驾、袍角消失、退出去），才把对话人交出去
+function sceneHandoffAway(parts,narr,cur){
+  const curW=canonicalSceneWho(cur)||String(cur||'').trim();
+  if(!curW||!isEmperorInSave(state,curW))return '';
+  const narrAll=[String(narr||''),...(parts||[]).filter(p=>p?.type==='narr').map(p=>String(p.text||''))].join(' ');
   const gone=/(帝|御驾|圣驾|袍角|龙袍|明黄|玄色)[^。！？]{0,26}(离开|消失|起驾|摆驾|远去|走了|出门|退了出去|不见了|不见)/.test(narrAll);
-  if(!gone&&!empLabeled.length)return '';
-  const labeled=[...new Set(says.map(p=>canonicalSceneWho(p.who)).filter(w=>w&&w!==curW))];
-  if(labeled.length===1)return labeled[0]; // 模型自己标了别人
-  if(labeled.length>1)return '';
-  const text=says.map(p=>String(p.text||'')).join(' ');
-  if(!servantish(text))return '';
+  if(!gone)return '';
+  const speakers=[...new Set((parts||[]).filter(p=>p?.type==='say').map(p=>canonicalSceneWho(p.who)).filter(Boolean))];
+  if(speakers.includes(curW))return '';
+  if(speakers.length===1)return speakers[0];
+  if(speakers.length>1)return '';
   return servantOnStage(curW,narrAll);
 }
 function applySceneHandoff(parts,narr,cur){ // 交人：未标 who 的台词归正主，交人后的动作也归正主，宫人的陪衬动作仍归宫人
   const narrAll=[String(narr||''),...(parts||[]).filter(p=>p&&/narr/i.test(String(p.type||p.t||''))).map(p=>String(p.text||''))].join(' ');
   const curIsEmp=typeof UI!=='undefined'?UI.isEmperorId(cur):/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(cur||'').trim());
-  // 帝还在场时，未标 who 却自称奴才的话也是宫人说的：先把这类段落摘给场上那个宫人，标题仍留在帝
-  if(curIsEmp)for(const p of parts||[]){if(p&&p.type==='say'&&isPlaceholderWho(p.who)&&/奴才|老奴|奴婢|小的/.test(String(p.text||''))){const sv=servantOnStage(cur,narrAll);if(sv)p.who=sv}}
-  const away=sceneHandoffAway(parts,narr,cur); // 帝离场、留下的人接话：先把错挂到帝名下的话摘出来
-  if(away){
-    const empId=emperorSceneId();
-    for(const p of parts||[]){
-      if(!p||(p.type!=='act'&&p.type!=='say'))continue;
-      const txt=String(p.text||'');
-      if(/朕|寡人/.test(txt)){p.who=empId;continue} // 帝自己的话：仍归帝
-      const labeled=canonicalSceneWho(p.who)||'';
-      if(labeled&&labeled!==empId)continue; // 模型标了第三个人：不动
-      if(/陛下|皇上|圣上|万岁|圣驾|奴才|老奴|奴婢|小的/.test(txt))p.who=away; // 称陛下、自称奴才：归留下的那位
-    }
-    return away;
-  }
+  const away=sceneHandoffAway(parts,narr,cur);
+  if(away){for(const p of parts||[])if(p?.type==='say'&&isPlaceholderWho(p.who))p.who=away;return away}
   if(typeof sceneCtx!=='undefined'&&sceneCtx?.envoy)return '';
   const to=sceneHandoffTarget(parts,narr,cur);
   if(!to)return '';
@@ -18850,7 +18826,6 @@ function applySceneHandoff(parts,narr,cur){ // 交人：未标 who 的台词归�
   const empSpeaks=(parts||[]).some(p=>p&&p.type==='say'&&isPlaceholderWho(p.who)); // 正主开口却没标 who：这时没点名的动作就是在写他
   for(const p of parts||[]){
     if(!p)continue;
-    if(p.who&&p.type==='say'&&/朕|寡人/.test(String(p.text||''))&&canonicalSceneWho(p.who)!==to)p.who=to; // 帝自称的台词被错挂到旁人名下
     if(!isPlaceholderWho(p.who)||(p.type!=='act'&&p.type!=='say'))continue;
     if(p.type==='say'){p.who=to;continue}
     const txt=String(p.text||'');
