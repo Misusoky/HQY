@@ -6438,8 +6438,8 @@ const Game={
       if(l.who==='me')return /^（(?:结束|告辞|散席|宴罢)/.test(l.text)?[]:[{type:'player',text:l.text,...(l.listener?{listener:l.listener}:{})}];
       if(l.who==='narr')return [{type:'narr',text:l.text}];
       if(l.who!=='npc'||!l.name)return [];
-      return String(l.text).split(/(（[^）]*）)/).filter(t=>t.trim()).map(t=>
-        t.startsWith('（')?{type:'act',who:l.name,text:t.slice(1,-1)}:{type:'say',who:l.name,text:t});
+      return String(l.text).split(/(（[^）]*）|\([^)]*\))/).filter(t=>t.trim()).map(t=>
+        /^[（(]/.test(t)?{type:'act',who:l.name,text:t.slice(1,-1)}:{type:'say',who:l.name,text:t});
     });
   },
   sceneItemReviewRows(ctx){

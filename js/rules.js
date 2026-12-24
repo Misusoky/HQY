@@ -9162,6 +9162,17 @@ function dialogueDeliveryRows(s,ctx,rows){
   });
 }
 // 按时间顺序对照本人台词、递物和玩家的下一次答复。收场重放与逐轮使用同一笔记录。
+function dialogueNamedGiftObjects(text){
+  const names=[];
+  for(const part of String(text||'').split(/[，,。；;！？!?\n]/)){
+    for(const m of part.matchAll(/(?:一|这|那|此)(?:方|枚|条|件|只|支|枝|朵|把|匹|幅|册|本|块|串|对|双|盒|匣|包|袋|瓶|盏|碟|盘)([\u3400-\u9fff]{2,18})(?=$|(?:递|交|送|给|赠|赏|留|放|塞|搁)(?:出|上|来|过|给|向|到|在|入|进|你|您|娘娘|小主|妹妹|姐姐))/g)){
+      const n=m[1].replace(/(?:递|交|送|给|赠|赏|留|放|塞|搁)(?:出|上|来|过|给|向|到|在|入|进|你|您|娘娘|小主|妹妹|姐姐).*$/,'').trim();
+      if(!n||/东西|物件|礼物|礼品|心意|赏赐|银|钱|话|手|自己|给|送|拿|收|接|过去|过来|看|罢|吧|如何|好了|就是|要是|不嫌/.test(n)||!dialogueGiftStock(n))continue;
+      if(!names.includes(n))names.push(n);
+    }
+  }
+  return names;
+}
 function settleIncomingGifts(s,ctx,rows,facts){
   const list=ctx.incoming??=[],notes=[];
   const candidates=facts.filter(f=>f?.kind==='gift'&&f.target==='player'&&typeof f.item==='string'&&f.item.length<=46&&
@@ -9201,7 +9212,7 @@ function settleIncomingGifts(s,ctx,rows,facts){
       if(answer==='refused')g.closed='refused';
       else{
         g.stage='accepted';
-        if(/[（(].*(?:接过|接在手|收进|揣进|拢入|纳入|收入袖)/.test(t))g.handed=true;
+        if(/[（(].*(?:接过|接在手|收进|揣进|拢入|纳入|收入袖|放入.{0,6}(?:袖|袋|怀|囊|匣))/.test(t))g.handed=true;
       }
       continue;
     }
@@ -9222,11 +9233,15 @@ function settleIncomingGifts(s,ctx,rows,facts){
       for(const g of active)if(t.includes(g.item)||active.length===1&&linked.some(f=>f.stage==='withdrawn'&&f.item===g.item))g.closed='withdrawn';
       continue;
     }
-    if(!dialogueFriendly(s,npc)||FACT_LATER.test(t)||/不|别|未|没|只(?:看|是)|借|代送|转交|托你|还给|归还|展示|瞧瞧|看看|给你看|给您看|试试|送去|送往/.test(t))continue;
+    if(!dialogueFriendly(s,npc)||FACT_LATER.test(t)||GIFT_DECLINE.test(t)||
+      /(?:不|别|未|没).{0,5}(?:递|送|交|给|赠|赏)|只(?:看|是)|借|代送|转交|托你|还给|归还|展示|瞧瞧|看看|给你看|给您看|试试|送去|送往/.test(t))continue;
     const hand=r.type==='act'&&GIFT_HAND.test(t);
-    if(!hand&&!linked.length&&!/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主)|(?:你|您|娘娘|小主).{0,6}(?:收下|笑纳|拿去)/.test(t))continue;
+    if(!hand&&!linked.length&&!/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)|(?:你|您|娘娘|小主|妹妹|姐姐).{0,6}(?:收下|笑纳|拿去)/.test(t))continue;
     if(!linked.length&&!hand&&r.type!=='say')continue;
+    const explicitObjects=hand||r.type==='say'&&/(?:送|赠|赏|赐|留|给).{0,8}(?:你|您|娘娘|小主|妹妹|姐姐)/.test(t)?
+      dialogueNamedGiftObjects(t):[];
     const names=[...items].filter(name=>t.includes(name));
+    if(!names.length&&explicitObjects.length===1)names.push(explicitObjects[0]);
     if(!names.length){
       catalog??=[...new Set(ordinaryDialogueGiftNames())].sort((a,b)=>b.length-a.length);
       for(const name of catalog)if(t.includes(name)&&!names.some(n=>n.includes(name)))names.push(name);
@@ -9246,9 +9261,13 @@ function settleIncomingGifts(s,ctx,rows,facts){
       const stock=dialogueGiftStock(item);
       if(!stock)continue;
       const report=linked.find(f=>f.item===item);
-      const addressed=/(?:给|向|递与|赠|赏|赐|到|入|进|在|送与|请)(?:了)?(?:你|您|娘娘|小主)|(?:你|您|娘娘|小主)(?:的)?(?:手|掌|面前|跟前|案|袖|收下|笑纳|拿去)/.test(t);
+      const addressed=/(?:给|向|递与|赠|赏|赐|到|入|进|在|送与|请)(?:了)?(?:你|您|娘娘|小主|妹妹|姐姐)|(?:你|您|娘娘|小主|妹妹|姐姐)(?:的)?(?:手|掌|面前|跟前|案|袖|收下|笑纳|拿去)/.test(t)&&
+        !Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t));
       if(!addressed&&(!report&&!active.some(g=>g.item===item)||!hand||/给|向|代|转|旁人/.test(t)))continue;
-      if(stock.keepsake&&!report&&!active.some(g=>g.item===item)&&!dialogueGiftPending(s,npc,item))continue;
+      if(stock.keepsake&&!report&&!active.some(g=>g.item===item)&&!dialogueGiftPending(s,npc,item)&&
+        !(explicitObjects.length===1&&explicitObjects[0]===item&&addressed&&
+          (hand||rows.slice(i+1).some(x=>x.type==='player'&&(!x.listener||canonicalSceneWho(x.listener)===npc)&&
+            x.text.includes(item)&&/[（(].*(?:接过|接在手|收进|收入|揣进|拢入|纳入)/.test(x.text)))))continue;
       if(!hand&&!/(?:送|赠|赏|赐|给|收下|拿去|笑纳|收着)/.test(t))continue;
       if(report&&['refused','withdrawn'].includes(report.stage))continue;
       let g=list.find(x=>x.npc===npc&&x.name===stock.name);
@@ -9354,7 +9373,7 @@ function dialogueSilverTask(ctx,text,npc=''){
 // 回溯同一笔给付。受领人无需复述金额，但数额、去向和付款意愿必须来自出资人自己。
 // 另一笔金额、换人、撤回、拒绝和新的交物会截断关联，不拿旧对话或模型字段填补缺口。
 function dialogueSilverInstruction(s,rows,i,npc,fact){
-  let at=-1,amount,parts=[];
+  let at=-1,amount,parts=[],confirmedAmounts=[];
   for(let j=i-1;j>=0;j--){
     const row=rows[j],t=row.text;
     if(row.type!=='player'){
@@ -9362,7 +9381,15 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
         GIFT_DECLINE.test(t)&&!/[?？]/.test(t)))break;
       continue;
     }
-    if(row.listener&&canonicalSceneWho(row.listener)!==npc||SILVER_CANCEL.test(t))break;
+    if(row.listener&&canonicalSceneWho(row.listener)!==npc)break;
+    // 核对已交代的钱款不另立指令；新的给付或撤回应截断原关联。
+    if(/[？?]/.test(t)&&/(?:点|数|清点|收妥|收好|收到了|在手|手上|手里|几两|多少|齐全|妥当)/.test(t)&&
+      !/(?:别|不|勿|莫).{0,4}(?:给|交|递|转|送|付|收)|收回|退回|改为|改成|换成|另给|再给|多给|少给/.test(t)&&
+      !Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t))){
+      if(SILVER_UNIT.test(t))confirmedAmounts.push(dialogueAmount(t));
+      continue;
+    }
+    if(SILVER_CANCEL.test(t))break;
     if(SILVER_UNIT.test(t)){
       if(FACT_TENTATIVE.test(t)||FACT_LATER.test(t)||/未付|没给|不曾|不肯|不给|打算|想要|可否|索要|价钱|记得|给我|还我|交给我|给本宫|你(?:自己|自个儿)?出|你的(?:钱|银)|自掏|代我垫/.test(t))break;
       at=j;amount=dialogueAmount(t);parts.unshift(t);
@@ -9371,7 +9398,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
     if(FACT_TENTATIVE.test(t)||GIFT_HAND.test(t)&&!SILVER_OBJECT.test(t)&&!/递过去|递过来|交给[他她你]/.test(t))break;
     parts.unshift(t);
   }
-  if(at<0||!Number.isSafeInteger(amount)||amount<=0)return null;
+  if(at<0||!Number.isSafeInteger(amount)||amount<=0||confirmedAmounts.some(n=>n!==amount))return null;
   // 金额在追问后才给出时，允许沿用紧邻的明确托付。
   const previous=rows.slice(0,at).findLast(x=>x.type==='player');
   if(previous&&(!previous.listener||canonicalSceneWho(previous.listener)===npc)&&
@@ -9397,7 +9424,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
 }
 function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
-  if(!g||GIFT_DECLINE.test(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还/.test(reply))return false;
+  if(!g||GIFT_DECLINE.test(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
   return row.text.split(/[。；;！!\n]/).some(line=>{
     if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让).{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
     if(SILVER_UNIT.test(line)&&dialogueAmount(line)!==g.amount)return false;
@@ -9407,14 +9434,16 @@ function silverAccepted(row,g,fact,reply){
     if(linked&&row.type==='act'&&SILVER_OBJECT.test(line)&&!FACT_LATER.test(line)&&
       !/未|没|不|欲|想|拟|正要|递给|还给|交给|代收|暂放/.test(line)&&
       /贴身|随身|在手|手[中里]|掌心|携.{0,10}(?:离|去|走)|揣|揽入|藏|纳[入进]|系在.{0,6}腰/.test(line))return true;
-    const action=line.split(/[，,]/).find(t=>GIFT_TAKE.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|揣入|放[入进]|装[入进]|藏[入进]|拢进/.test(t));
+    const action=line.split(/[，,]/).find(t=>!FACT_LATER.test(t)&&!FACT_TENTATIVE.test(t)&&
+      !/(?:未|没|不|别|莫|要|会|请|愿意|让).{0,6}(?:收|接|领|受|拿)/.test(t)&&
+      (GIFT_TAKE.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
     if(!action||FACT_LATER.test(action))return false;
     const held=/收下|收了|收妥|收起|收好|收着|领受|领下|笑纳|领了|受下|(?:收|揣|放|装|藏|拢|纳|塞)[入进].{0,10}(?:袖|袋|怀|包|囊|匣)|贴身(?:收|藏|放)/.test(line);
     const bare=/^(?:我|本宫|奴婢|奴才|老奴|朕|臣妾|他|她|便|已|已经|双手|伸手|躬身|俯身|低头|亲手|当即|恭敬|郑重|小心|地|\s)*(?:收下|收好|接过|接了|接住|接到手|领受|收妥|收了|收起)(?:了|来|去|赏|在手中)?[，,。！!\s]*$/.test(action);
     if(!SILVER_OBJECT.test(line)&&!SILVER_UNIT.test(line)&&!bare)return false;
     if(row.type==='say')return /(?:我|本宫|奴婢|奴才|老奴|臣妾|朕|在下|臣).{0,18}(?:已.{0,8}(?:收|接|领)|(?:收下|接过|领受|收妥|收好|领下|收)[了啦])/.test(line);
-    return held||GIFT_TAKE.test(action)&&(g.carrier||!g.gift||fact?.stage==='done')||
-      g.carrier&&/接住|接到手|捧过|拿过/.test(action);
+    return held||GIFT_TAKE.test(action)||
+      /接住|接到手|捧过|拿过/.test(action);
   });
 }
 function bookSilverDelivery(s,g){
@@ -9464,9 +9493,12 @@ function settleSilverRows(s,ctx,rows,facts){
     if(!['say','act'].includes(r.type))continue;
     const npc=canonicalSceneWho(r.who),q=r.text;
     if(!dialogueActorAvailable(s,npc))continue;
-    const fact=facts.find(f=>f?.kind==='silver'&&(!f.line||f.line==='L'+(i+1))&&canonicalSceneWho(f.npc)===npc&&
+    let fact=facts.find(f=>f?.kind==='silver'&&(!f.line||f.line==='L'+(i+1))&&canonicalSceneWho(f.npc)===npc&&
       dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
-    let g=dialogueSilverInstruction(s,rows,i,npc,fact);
+    let g=dialogueSilverInstruction(s,rows,i,npc,null);
+    if(g&&fact&&(fact.payer&&fact.payer!=='player'||fact.amount!=null&&fact.amount!==g.amount||
+      fact.target&&canonicalSceneWho(fact.target)!==g.target||
+      fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))fact=undefined;
     const original=dialogueSilverReportRow(s,ctx,npc,q,i);
     const report=settleSpokenSilverReport(s,original,npc,q,fact);
     if(report){
