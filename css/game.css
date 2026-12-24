@@ -3291,10 +3291,3 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .heir-family-result .heir-story{font-size:15px;line-height:1.85;margin:10px 0}
 .heir-garden-view{width:100%;height:clamp(92px,24vw,150px);background:var(--paper-deep) url('../assets/scenes/garden.jpg') center 46%/cover no-repeat;border:1px solid var(--line)}
 .heir-result-deltas{display:grid;gap:6px}
-.heir-talk-rows{max-height:32vh;overflow:auto}
-.heir-talk-row{margin:9px 0;padding:8px 12px;border-left:2px solid var(--line-gold);background:var(--card)}
-.heir-talk-row.is-me{border-color:var(--cinnabar);background:var(--paper-deep)}
-.heir-talk-row>span{font-size:12px;color:var(--emphasis)}
-.heir-talk-row p{font-size:15px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
-.heir-talk textarea{width:100%;resize:vertical;min-height:58px;padding:8px 10px;border:1px solid var(--line-strong);background:var(--card);font-size:16px;outline-offset:2px}
-.heir-talk-receipt{font-size:12px;color:var(--emphasis);margin:6px 0}

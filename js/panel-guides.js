@@ -280,7 +280,7 @@ const PanelGuides=(()=>{
       死讯:tip('.court-obituary','人走了，事情还没完','死讯记在「宫谱 → 后宫 → 故人」。接下来几旬认准同一个短题，留意谁奉命查问。跟经手人熟，可去「六宫」私下打听。'),
       败局:tip('.court-defeat','这一局输了什么？','看这次实际扣了多少。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。回住处可在「状态」核对。')
     },
-    actModal:{子女聊天:tip('#heirTalkInput','跟孩子说什么？','可以直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
+    actModal:{递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
       出手:tip('.court-receipt','这一步办成了吗？','框内是已经发生的结果。点「好」后，去相关人物的「近来」核对这一步，过旬再看「本旬新鲜事」里谁改了主意。')},
     butterflyEnding:{失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
     restModal:{
@@ -426,7 +426,7 @@ const PanelGuides=(()=>{
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点图试梳。普通发式可自由选，御赐发式随专属首饰解锁。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
     fanScrollDialog:{绘卷:chapterHelp,剧情对话:skip('回看已过章节')},
-    chatview:{对证:hearingHelp,绘卷:chapterChat,
+    chatview:{对证:hearingHelp,绘卷:chapterChat,子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
       求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),
       问证:courtChatHelp,
@@ -601,7 +601,7 @@ const PanelGuides=(()=>{
         one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
         one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
       case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
-      case 'actModal':return [one('#heirTalkInput')&&'子女聊天',one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
+      case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
       case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];

@@ -21,7 +21,7 @@ function fixture(){
     for(const id of ['林贵人','杨贵人'])state.npcs[id]={known:true,rank:'贵人',arc:'合成',name:id,realName:id+'甲'};
     state.heirs=['阿玉','阿宁'].map(name=>({name,age:6,gender:'皇女',mother:state.protagonist.name,traits:['懂事']}));
     confirm=()=>true;toast=()=>{};syncActionState=()=>{};UI.flashDeltas=UI.updateStatusbar=UI.renderSheet=UI.actResult=()=>{};
-    UI.heirFamilyResult=()=>{};UI.heirTalkBox=()=>{};
+    UI.heirFamilyResult=()=>{};
     const scenes=[];UI.heirVisitScene=(name,lines)=>scenes.push({name,lines});
     const child=()=>state.heirs[0],reload=()=>state=normalizeState(JSON.parse(JSON.stringify(state)));
     function prepare(){
@@ -78,20 +78,27 @@ test('聊天只在收到有效孩子台词后扣一次精力；失败不扣，�
   const r=fixture();
   r(`globalThis.AbortController=class{constructor(){this.signal={aborted:false}}abort(){this.signal.aborted=true}};
     child().age=6;child().依赖=10;
-    $('#actModal').classList.contains=()=>true;$('#heirTalkInput').value='今天过得怎么样？';
+    Game.openScene=(_,local)=>{phase='EVENT_CHOICE';sceneCtx={heirFamily:local.heirFamily,who:child().name,lines:[]}};Game.chatBusy=Game.bubble=Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase='EVENT_CHOICE'};saveActionProgress=()=>true;UI.closeSheet=()=>{};
     storyInk=()=>null;Game.startHeirTalk(0);callModel=async()=>{throw new Error('network')}`);
-  await r('Game.sendHeirTalk()');
+  await r('Game.sendHeirTalk("今天过得怎么样？")');
   assert.equal(r('state.energy'),100);
   assert.equal(r('child().growth'),undefined);
   r(`callModel=async()=>JSON.stringify({narrative:'',hasEvent:true,scene:{state:'ongoing',who:child().name,parts:[{type:'say',who:child().name,text:'我学会折一只小雀啦。'}]},statePatch:{'protagonist.silver':99999}})`);
-  await r('Game.sendHeirTalk()');
+  await r('Game.sendHeirTalk("今天过得怎么样？")');
   assert.equal(r('state.energy'),90);
   assert.equal(r('state.protagonist.silver'),300);
   const before=r('child().依赖');
-  await r('Game.sendHeirTalk()');
+  await r('Game.sendHeirTalk("今天过得怎么样？")');
   assert.equal(r('state.energy'),90);
   assert.equal(r('child().依赖'),before);
   assert.equal(r('child().growth.family.memories.length'),1);
-  r('reload();Game._heirTalk=null;Game.heirFamilyAction(0,"talk")');
-  assert.equal(r('Game._heirTalk'),null);
+  r('reload();phase="FOCUS_SELECT";sceneCtx=null;Game.heirFamilyAction(0,"talk")');
+  assert.equal(r('sceneCtx'),null);
+});
+
+test('婴儿界面只显示实际开放的照看动作，不误报精力不足',()=>{
+  const r=fixture();
+  r('child().age=0;child().依赖=40');
+  const html=r('UI.sheetHeirs(0)');
+  assert.match(html,/抱哄/);assert.doesNotMatch(html,/精力不足/);assert.doesNotMatch(html,/聊天 精力/);
 });

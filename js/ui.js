@@ -906,22 +906,6 @@ const UI={
       <div class="heir-result-deltas">${deltas.map(d=>`<div class="delta">${esc(d)}</div>`).join('')}</div></div>`);
     $('#actModal').classList.add('on');
   },
-  heirTalkBox(session){
-    const h=session.child;
-    $('#actTitle').innerHTML=this.markHtml(esc('聊天 · '+h.name));
-    $('#actBody').innerHTML=this.markHtml(`<div class="heir-visit heir-talk">
-      <div class="heir-talk-rows">${session.lines.slice(-16).map(l=>`<div class="heir-talk-row ${l.who==='me'?'is-me':''}">
-        ${l.who==='me'?'<span>你</span>':`<span>${esc(h.name)}</span>`}
-        <p>${l.act?'（'+esc(l.text)+'）':esc(l.text)}</p></div>`).join('')}</div>
-      ${session.charged?`<div class="heir-talk-receipt">亲密度 +${session.gain} · 精力 −${session.energy}</div>`:''}
-      ${session.error?`<div class="heir-info" role="status">${esc(session.error)}</div>`:''}
-      <textarea id="heirTalkInput" rows="2" maxlength="500" placeholder="跟孩子说些什么…" ${session.busy?'disabled':''}>${esc(session.draft||'')}</textarea>
-      <div class="setbtns"><button class="btn btn-line heir-talk-send" onclick="Game.sendHeirTalk()" ${session.busy?'disabled':''}>${session.busy?'等孩子回话…':'说话'}</button></div>
-    </div>`);
-    $('#actModal').classList.add('on');
-    const rows=$('#actBody .heir-talk-rows');if(rows)rows.scrollTop=rows.scrollHeight;
-    const parent=$('#actBody');if(parent)parent.scrollTop=parent.scrollHeight;
-  },
   heirGrowth(h,i,acts,stats){
     const g=h.growth||{},age=heirAgeOf(h,state.turn),visitor=heirVisitor(h);
     const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':age<13?'学龄期':'少年期';
@@ -949,7 +933,7 @@ const UI={
       ${this.heirFamilyActions(h,i)}
       ${story}
       ${acts}
-      ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
+      ${!acts&&HEIR_ACTIONS.some(a=>(a.k!=='bond'||age>12)&&age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
       ${l&&!l.done&&!resume?`<div class="heir-info">${state.turn<=l.turn?'下旬可续做叶谱。':'原约的人眼下不在，叶谱暂搁。'}</div>`:''}
       ${canVisit?`<button class="minibtn" onclick="Game.heirVisit(${i})">请来探望</button>`:''}
       ${choices.length?`<details class="libgroup heir-picker"><summary>安排常来照看</summary>
