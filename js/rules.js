@@ -9074,7 +9074,7 @@ function dialogueFactPrompt(s,ctx,review=false){
   const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
     '顶层 dialogueFacts 数组，无事省略。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
-    '来礼填 item 原名，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际答复或动作，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际答复或动作，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
     '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
@@ -9225,6 +9225,7 @@ function settleIncomingGifts(s,ctx,rows,facts){
       let open=list.filter(g=>!g.closed&&g.start<i);
       const named=open.filter(g=>t.includes(g.item));
       if(named.length)open=named;
+      else if(dialogueNamedGiftObjects(t).length)open=[];
       else open=open.filter(g=>!rows.slice(g.last+1,i).some(x=>x.type==='player'||x.type==='say'&&canonicalSceneWho(x.who)!==g.npc));
       if(open.length!==1)continue;
       const g=open[0];
@@ -9262,15 +9263,13 @@ function settleIncomingGifts(s,ctx,rows,facts){
       dialogueNamedGiftObjects(t):[];
     // 交物动作没有量词时，用受礼人接手时确切说出的物件名消解指代。
     // 名字须已出现在送礼人的实际交物动作里，不能由玩家单方面请求或凭空宣称。
-    if(hand&&!explicitObjects.length){
-      const accepted=rows.slice(i+1).find(x=>x.type==='player');
-      if(accepted&&(!accepted.listener||canonicalSceneWho(accepted.listener)===npc)&&
-        dialogueGiftResponse(accepted.text)==='accepted'){
-        const shared=dialogueNamedGiftObjects(accepted.text).filter(n=>t.includes(n));
-        if(shared.length===1)explicitObjects.push(shared[0]);
-      }
-    }
-    const names=[...items].filter(name=>t.includes(name));
+    const accepted=rows.slice(i+1).find(x=>x.type==='player');
+    const namedReceipt=accepted&&(!accepted.listener||canonicalSceneWho(accepted.listener)===npc)&&
+      dialogueGiftResponse(accepted.text)==='accepted'?dialogueNamedGiftObjects(accepted.text):[];
+    const shared=hand?namedReceipt.filter(n=>t.includes(n)):[];
+    // 双方均指认同一件实物时，以该交接物为准；旁及的花样、包装或陈设不能另作礼物。
+    if(shared.length===1)explicitObjects.splice(0,explicitObjects.length,shared[0]);
+    const names=shared.length===1?[shared[0]]:[...items].filter(name=>t.includes(name));
     if(!names.length&&explicitObjects.length===1)names.push(explicitObjects[0]);
     if(!names.length){
       catalog??=[...new Set(ordinaryDialogueGiftNames())].sort((a,b)=>b.length-a.length);
@@ -9296,8 +9295,8 @@ function settleIncomingGifts(s,ctx,rows,facts){
       if(!addressed&&(!report&&!active.some(g=>g.item===item)||!hand||/给|向|代|转|旁人/.test(t)))continue;
       if(stock.keepsake&&!report&&!active.some(g=>g.item===item)&&!dialogueGiftPending(s,npc,item)&&
         !(explicitObjects.length===1&&explicitObjects[0]===item&&addressed&&
-          (hand||rows.slice(i+1).some(x=>x.type==='player'&&(!x.listener||canonicalSceneWho(x.listener)===npc)&&
-            x.text.includes(item)&&/[（(].*(?:接过|接在手|收进|收入|揣进|拢入|纳入)/.test(x.text)))))continue;
+          namedReceipt.length===1&&namedReceipt[0]===item&&
+          (hand||/[（(].*(?:接过|接在手|收进|收入|揣进|拢入|纳入)/.test(accepted.text))))continue;
       if(!hand&&!/(?:送|赠|赏|赐|给|收下|拿去|笑纳|收着)/.test(t))continue;
       if(report&&['refused','withdrawn'].includes(report.stage))continue;
       let g=list.find(x=>x.npc===npc&&x.name===stock.name);
