@@ -91,6 +91,9 @@ function settleAtXun(action){
     return false;
   }
 }
+function relationshipSettlementLabel(s,id){
+  return isEmperorInSave(s,id)?'皇帝':npcLifeName(id,s);
+}
 function refundSummary(from,to){
   if(!from||!to)return[];
   const out=[];
@@ -100,9 +103,9 @@ function refundSummary(from,to){
     const d=Math.round((b-a)*10)/10;
     out.push(`${label} ${d>0?'+':''}${d}`);
   };
-  const addMap=(label,a,b)=>{
+  const addMap=(label,a,b,nameOf=k=>k)=>{
     const keys=new Set([...Object.keys(a||{}),...Object.keys(b||{})]);
-    for(const k of keys)add(`${label}·${k}`,(a||{})[k],(b||{})[k]);
+    for(const k of keys)add(`${label}·${nameOf(k)}`,(a||{})[k],(b||{})[k]);
   };
   add('精力',from.energy,to.energy);
   const pf=from.protagonist||{},pt=to.protagonist||{};
@@ -113,7 +116,7 @@ function refundSummary(from,to){
   const rf={},rt={};
   for(const k in (from.relationships||{}))rf[k]=relVal(from.relationships[k]);
   for(const k in (to.relationships||{}))rt[k]=relVal(to.relationships[k]);
-  addMap('关系',rf,rt);
+  addMap('关系',rf,rt,id=>relationshipSettlementLabel(to,id));
   const invCounts=s=>{const o={};for(const it of (s&&s.inventory)||[]){if(!it||!it.name)continue;o[it.name]=(o[it.name]||0)+(Number(it.count)||0)}return o};
   addMap('行囊',invCounts(from),invCounts(to));
   return out;
@@ -1005,16 +1008,16 @@ function buildXunSummary(){
     const d=Math.round((z-a)*10)/10;
     diffs.push(`${label}　${a} → ${z}（${d>0?'+':''}${d}）`);
   };
-  const addMap=(label,from,to)=>{
+  const addMap=(label,from,to,nameOf=k=>k)=>{
     const keys=new Set([...Object.keys(from||{}),...Object.keys(to||{})]);
-    for(const k of keys)add(`${label}·${k}`,(from||{})[k],(to||{})[k]);
+    for(const k of keys)add(`${label}·${nameOf(k)}`,(from||{})[k],(to||{})[k]);
   };
   const labelWisdom=values=>Object.fromEntries(Object.entries(values||{}).map(([k,v])=>[k==='才华'?'慧心':k,v]));
   addMap('属性',labelWisdom(s.attributes),labelWisdom(now.attributes));
   addMap('才艺',s.skills,now.skills);
   add('银两',s.silver,now.silver);
   add('积分',s.points,now.points);
-  addMap('关系',s.relationships,now.relationships);
+  addMap('关系',s.relationships,now.relationships,id=>relationshipSettlementLabel(state,id));
   if(s.rank&&now.rank&&s.rank!==now.rank)diffs.push(`位份　${s.rank} → ${now.rank}`);
   const invNames=new Set([...Object.keys(s.inventory||{}),...Object.keys(now.inventory||{})]);
   for(const n of invNames){
