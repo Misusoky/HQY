@@ -3,7 +3,7 @@ import {routeTrial} from '../../_lib/trial-route.mjs';
 import {ensureDevInkCodes,demoBalanceSql,redeemDevInk} from '../../_lib/dev-ink-redeem.mjs';
 /* Isolated dev ink ledger, never shared with the public trial or provider billing. */
 const HOST='dev.hongqiangyin-preview.pages.dev', COOKIE='__Host-hqy_dev_ink';
-const SLOTS=4, DAILY=1_000_000, TOTAL=6_000_000, DAY=86400_000, TTL=3*DAY, MAX_BODY=140_000;
+const SLOTS=4, DAILY=1_000_000, DAY=86400_000, TTL=3*DAY, MAX_BODY=140_000;
 const BEIJING=8*3_600_000, HEADROOM=8192, RECEIPT_TTL=10*60_000;
 const PRICE_CALENDAR_END=Date.parse('2027-01-31T00:00:00+08:00');
 const CN_NEW_YEAR=new Set(['2027-01-01','2027-01-02','2027-01-03']);
@@ -60,7 +60,6 @@ function providerFailure(res){
 const key=v=>typeof v==='string'&&/^[!-~]+$/.test(v.trim())?v.trim():'';
 const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 // User debits and provider safety reserves deliberately never share a sum.
-const totalSql="COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE outcome!='billed'),0)";
 const passSql=(demo=false)=>demo?`COALESCE((SELECT SUM(c.charge-COALESCE(d.amount,0)) FROM dev_ink_calls c LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
  WHERE c.pass_id=? AND c.created_at>=? AND c.outcome IN ('billed','generated')),0)`:"COALESCE((SELECT SUM(charge) FROM dev_ink_calls WHERE pass_id=? AND created_at>=? AND outcome IN ('billed','generated')),0)";
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)?x:null;
@@ -106,20 +105,19 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     await settleInterrupted(db,now);
     const regularSeats=demo?' AND NOT EXISTS(SELECT 1 FROM dev_ink_redemption_sessions rs WHERE rs.pass_id=dev_ink_passes.id)':'';
     if(action==='status'&&request.method==='GET'){
-      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,${totalSql} AS total,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats}) AS seats`).bind(id,now,id,today,now).first();
-      if(!row||!Number.isSafeInteger(row.total))return json({available:false},503);
-      const pool=Math.max(0,TOTAL-row.total);
+      const row=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,${passSql(demo)} AS used,(SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats}) AS seats`).bind(id,now,id,today,now).first();
+      if(!row||!Number.isSafeInteger(row.used))return json({available:false},503);
       const redeemed=demo&&row.active?(await db.prepare(`SELECT ${demoBalanceSql('?')} AS current`).bind(id,id).first()).current:0;
-      const remaining=row.active?Math.max(0,DAILY-row.used)+redeemed:null; // provider reserves can pause generation, not shrink the player's balance
-      return json({available:true,enabledInkTypes,devMetered:true,billingVersion:'actual-v1',active:!!row.active,eligible:!row.active&&pool>0&&row.seats<SLOTS,
-        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:demo?null:inkOf(DAILY),redeemEnabled:demo,redeemedInk:redeemed/1000,poolExhausted:pool===0,nextRefillAt:pool>0?today+DAY:null});
+      const remaining=row.active?Math.max(0,DAILY-row.used)+redeemed:null; // settled player credit is independent of provider accounting
+      return json({available:true,enabledInkTypes,devMetered:true,billingVersion:'actual-v1',active:!!row.active,eligible:!row.active&&row.seats<SLOTS,
+        remaining,ink:remaining===null?null:inkOf(remaining),inkLimit:demo?null:inkOf(DAILY),redeemEnabled:demo,redeemedInk:redeemed/1000,poolExhausted:false,nextRefillAt:today+DAY});
     }
     if(request.method!=='POST'||request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return err('请求无效',403);
     if(action==='start'){
       if(id&&await db.prepare('SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?').bind(id,now).first())return json({active:true});
       const pass=(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
       const row=await db.prepare(`INSERT INTO dev_ink_passes(id,expires_at) SELECT ?,? WHERE
-       (SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats})<? AND ${totalSql}<? RETURNING id`).bind(await digest(pass),now+TTL,now,SLOTS,TOTAL).first();
+       (SELECT COUNT(*) FROM dev_ink_passes WHERE expires_at>?${regularSeats})<? RETURNING id`).bind(await digest(pass),now+TTL,now,SLOTS).first();
       if(!row)return noInk();
       return json({active:true},200,{'set-cookie':COOKIE+'='+pass+'; Path=/; Max-Age='+TTL/1000+'; HttpOnly; Secure; SameSite=Strict'});
     }
@@ -162,14 +160,13 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
     const inputBytes=messages.reduce((n,m)=>n+enc.encode(m.content).length,0);
     const reserve=(inputBytes+HEADROOM)*2+max_tokens*8;
     const receipt=crypto.randomUUID(),callId='try:'+act+':'+receipt,bill='bill:'+id+':'+act;
-    // The shared cost ceiling protects all in-flight calls; player credit is checked separately.
+    // Record each in-flight provider estimate separately from the player's settled credit.
     const row=await db.prepare(`INSERT INTO dev_ink_calls(id,pass_id,ink_type,created_at,charge)
        SELECT ?,?,?,?,? FROM dev_ink_passes WHERE id=? AND expires_at>? AND ${passSql(demo)}<?+${demo?demoBalanceSql('dev_ink_passes.id'):0}
-       AND ${totalSql}+?<=?
        AND NOT EXISTS(SELECT 1 FROM dev_ink_calls WHERE id=?)
        AND (SELECT COUNT(*) FROM dev_ink_calls WHERE pass_id=? AND id GLOB ?)<2 RETURNING id`)
-      .bind(callId,id,ink,now,reserve,id,now,id,today,DAILY,reserve,TOTAL,bill,id,'try:'+act+':*').first();
-    const safetyError=()=>err('上游可用额度暂不足以承接这段剧情，未扣笔墨。可稍后再试或使用自配接口。',429,'ink_safety_busy');
+      .bind(callId,id,ink,now,reserve,id,now,id,today,DAILY,bill,id,'try:'+act+':*').first();
+    const safetyError=()=>err('本次请求未能完成登记，未扣笔墨。请重试。',429,'ink_safety_busy');
     if(!row){
       const check=await db.prepare(`SELECT EXISTS(SELECT 1 FROM dev_ink_passes WHERE id=? AND expires_at>?) AS active,
         ${passSql(demo)} AS used,${demo?demoBalanceSql('?'):0} AS redeemed,
@@ -181,12 +178,11 @@ export async function handleTrial({request,env},upstream=(...a)=>fetch(...a),clo
       return check?.active&&check.used<DAILY+check.redeemed?safetyError():noInk();
     }
     const costOf=attempts=>attempts.reduce((sum,a)=>sum+devProviderAttemptCost(a,reserve),0);
-    // Each fallback reserves the next call against the shared ceiling before sending it.
+    // Record the next provider attempt before sending it.
     const reserveAttempt=async attempts=>{
       const hold=costOf(attempts)+reserve;
-      return !!await db.prepare(`UPDATE dev_ink_calls SET charge=? WHERE id=? AND pass_id=? AND outcome='held'
-        AND ${totalSql}-charge+?<=? RETURNING id`)
-        .bind(hold,callId,id,hold,TOTAL).first();
+      return !!await db.prepare(`UPDATE dev_ink_calls SET charge=? WHERE id=? AND pass_id=? AND outcome='held' RETURNING id`)
+        .bind(hold,callId,id).first();
     };
     const core={messages,max_tokens,stream:false};
     const deepSeekBody={...core,temperature:.75,thinking:{type:'disabled'},...(b.response_format?.type==='json_object'?{response_format:{type:'json_object'}}:{})};

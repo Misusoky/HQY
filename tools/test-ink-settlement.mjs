@@ -137,19 +137,28 @@ test('1920 笔墨仍可接住实际长度的登门请求，两墨均只为已发
     assert.equal((await extra.json()).code,'ink_already_settled');assert.equal(f.calls.length,1);
   }
 });
-test('接力须逐跳原子续占。确认未受理可转线，未知用量不能挤穿安全额度',async()=>{
+test('累计成本超过此前额度时仍正常接话、接力和记账，个人扣费独立',async()=>{
   for(const known of [false,true]){
-    const f=await fixture();pressure(f,5_908_000);
+    const f=await fixture();pressure(f,7_000_000);
     const scene=longScene('songyan');
     f.behavior(()=>f.calls.length>1?reply(10000,300):known?
       Response.json({error:{code:'model_not_found'}},{status:404}):new Response(null,{status:502}));
-    const r=await f.req('chat',scene);
-    assert.equal(r.status,known?200:429);
-    assert.equal(f.calls.length,known?2:1);
-    if(!known)assert.equal((await r.json()).code,'ink_safety_busy');
+    const r=await f.req('chat',scene),data=await r.json();
+    assert.equal(r.status,200);
+    assert.equal(f.calls.length,2);
     assert.equal((await f.status()).ink,1920);
-    assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=6_000_000);
+    assert.equal((await f.status()).poolExhausted,false);
+    assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n>7_000_000);
+    const paid=await f.settle(scene.actionId,data);
+    assert.equal(paid.settled,true);assert.equal((await f.status()).remaining,1920000-Math.round(paid.inkCharge*1000));
   }
+});
+test('累计成本不影响内测领取资格，席位限制仍按原规则',async()=>{
+  const f=await fixture();pressure(f,7_000_000);
+  f.clearCookie();
+  const status=await f.status();
+  assert.equal(status.eligible,true);assert.equal(status.poolExhausted,false);
+  assert.equal((await f.req('start',{})).status,200);
 });
 test('区分请求过长、上游超时、HTTP 异常、空白、格式、内容与上下文限制，不暴露上游原文',async()=>{
   const cases=[
