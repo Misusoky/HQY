@@ -12480,21 +12480,125 @@ function nightSummonAllowed(){
   const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||0;
   return ti>=30;
 }
-function pickNightPartner(intent){
+const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,base:50,slope:1.5,bondLoss:2,successLoss:2};
+function chamberChief(s=state){
+  return Object.entries(s?.npcs||{}).find(([id,n])=>/太监总管|御前总管/.test(String(n?.rank||''))&&!npcStoryExit(s,id,n))?.[0]||'';
+}
+function nightNpcEligible(id,n=state.npcs?.[id]){
+  return !!(n&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
+    !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
+}
+function chamberIntelBond(s,id){return id?layoutRelation(s,id).value:0}
+function chamberIntelReady(s=state){
+  const chief=chamberChief(s);
+  return !!(chief&&chamberIntelBond(s,chief)>=CHAMBER_INTEL.chiefBond&&!s?.tutorialOpening);
+}
+function chamberIntelChance(id,s=state){
+  const n=s?.npcs?.[id],favor=Number(n?.favor??0)||0;
+  return Math.max(CHAMBER_INTEL.minChance,Math.min(CHAMBER_INTEL.maxChance,Math.round(CHAMBER_INTEL.base+
+    CHAMBER_INTEL.slope*(mlFavor(s)-favor))));
+}
+function chamberIntelRoll(s,kind){
+  // 同一局同一旬的消息与递话掷点固定，刷新不会改变已得到的消息。
+  let h=hashStr([s.noticeRunId||'',s.protagonist?.name,s.world?.emperor?.name,s.world?.dynasty,s.turn,kind].join('|'));
+  h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h=(h^(h>>>16))>>>0;
+  return h/4294967296;
+}
+function chamberIntelCurrent(s=state){
+  const p=s?.chamberIntel?.plan;return s&&p?.turn===s.turn?p:null;
+}
+function chamberIntelUpdate(){
+  if(!state?.protagonist||state.tutorialOpening||state.butterflyEnd||state.heqinFinale)return;
+  const chief=chamberChief(),cfg=CHAMBER_INTEL;
+  if(!chief)return;
+  const maid=servantRows(state).find(({id,sv})=>sv.role==='maid'&&servantHasJob(sv,'贴身')&&servantAffinity(id,state)>=cfg.maidBond&&!npcStoryExit(state,id));
+  if(!state.chamberIntel?.told&&maid){
+    const intel=state.chamberIntel??={};
+    intel.told={turn:state.turn,maid:maid.id,chief};
+    if(!state.npcs[chief].known)unlockNpc(chief,'听说');
+    const line=dispName(maid.id)+'悄声提醒：御前'+dispName(chief)+'最知道翻牌的消息，若肯给些赏银或礼物、与他交好，或许能提前得信。';
+    npcLifeIssue(maid.id,'递话/御前消息/提点',line);
+    npcMemoryAdd(maid.id,line);
+    if(typeof toast==='function')toast(dispName(maid.id)+'提点：可打点御前'+dispName(chief)+'，到宫务 · 承宠查看。',4500);
+  }
+  if(!chamberIntelReady()||chamberIntelCurrent())return;
+  const intel=state.chamberIntel??={};
+  if(intel.openedChief!==chief){
+    intel.openedChief=chief;
+    npcMemoryAdd(chief,dispName(chief)+'愿提前告知本旬御前翻牌的动向。');
+    if(!state.npcs[chief].known)unlockNpc(chief,'听说');
+  }
+  const e=state.emperor||{},intent=state.xunIntent?.turn===state.turn?state.xunIntent:{mode:'wait'};
+  const choice=e.absence?.reason?{kind:'none'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'plan'));
+  const p=intel.plan={turn:state.turn,chief,kind:choice.kind,target:choice.id||'',status:'pending'};
+  const who=p.kind==='npc'?dispName(p.target):p.kind==='me'?'你':'无人';
+  const line=dispName(chief)+'私下递来话：'+(p.kind==='npc'?'陛下今夜原定去'+who+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。');
+  npcLifeIssue(chief,'递话/御前消息/翻牌',line);
+  if(typeof toast==='function')toast('有新的御前消息',2600);
+}
+function chamberIntelCanAct(s=state){
+  const p=chamberIntelCurrent(s);if(!p||p.status!=='pending'||p.kind!=='npc')return false;
+  return !!(s===state&&chamberIntelReady(s)&&nightNpcEligible(p.target)&&nightSummonAllowed()&&
+    !s.emperor?.absence?.reason&&s.xunIntent?.mode!=='avoid'&&(s.nightForce==null||Number(s.nightForce)!==Number(s.turn))&&!disguiseActive(s));
+}
+function chamberIntelAttempt(){
+  const p=chamberIntelCurrent(),c=CHAMBER_INTEL;
+  if(!chamberIntelCanAct()||Number(state.energy)<c.cost)return null;
+  const chance=chamberIntelChance(p.target),roll=Math.floor(chamberIntelRoll(state,'intercept')*100)+1;
+  p.status='attempted';p.chance=chance;p.roll=roll;p.win=roll<=chance;
+  state.energy-=c.cost;
+  p.bondLoss=-layoutRelationChange(state,p.target,-c.bondLoss);
+  npcMemoryAdd(p.target,fmtTime()+'传来消息，主控托御前内侍递话争取召幸。');
+  return p;
+}
+function chamberIntelDecline(){
+  const p=chamberIntelCurrent();if(p?.status!=='pending'||p.kind!=='npc')return false;
+  p.status='passed';return true;
+}
+function chamberIntelPick(intent,forced,report){
+  const p=chamberIntelCurrent();
+  if(!p)return forced?{kind:'me'}:pickNightPartner(intent);
+  if(p.settled){if(p.settled.intercept)report.intercept={...p.settled.intercept};return {...p.settled.pick}}
+  const attempted=p.status==='attempted',validNpc=p.kind==='npc'&&nightNpcEligible(p.target);
+  let result=forced?{kind:'me'}:validNpc?{kind:'npc',id:p.target}:p.kind==='me'&&nightSummonAllowed()&&intent.mode!=='avoid'?{kind:'me'}:
+    p.kind==='alone'||p.kind==='none'?{kind:'alone'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'changed'));
+  if(attempted){
+    const eligible=!forced&&validNpc&&nightSummonAllowed()&&intent.mode!=='avoid';
+    const won=eligible&&p.win;
+    if(won){
+      result={kind:'me'};
+      p.bondLoss+=-layoutRelationChange(state,p.target,-CHAMBER_INTEL.successLoss);
+    }
+    const name=dispName(p.target);
+    report.intercept={who:name,success:won,interrupted:!eligible,bondLoss:p.bondLoss};
+    npcMemoryAdd(p.target,fmtTime()+(won?'御前递话得了召幸，原定的牌子落空。':eligible?'御前递话未能改动召幸。':'当晚召幸另有变故。'));
+  }
+  p.settled={pick:{...result},intercept:report.intercept?{...report.intercept}:null};
+  return result;
+}
+function normalizeChamberIntel(s){
+  const b=s.chamberIntel;if(!b||typeof b!=='object'||Array.isArray(b)){delete s.chamberIntel;return}
+  if(b.told&&!b.told.maid)delete b.told;
+  const p=b.plan;
+  if(!p||p.turn!==s.turn||!['npc','me','alone','none'].includes(p.kind)||!['pending','passed','attempted'].includes(p.status)||
+    (p.kind==='npc'&&!s.npcs?.[p.target])||(p.status==='attempted'&&(!Number.isFinite(p.chance)||!Number.isInteger(p.roll)||p.roll<1||p.roll>100||
+      p.chance<CHAMBER_INTEL.minChance||p.chance>CHAMBER_INTEL.maxChance||!Number.isFinite(p.bondLoss))))delete b.plan;
+  else if(p.status==='attempted')p.win=p.roll<=p.chance;
+}
+function pickNightPartner(intent,random=Math.random){
   const entries=[];
   if(nightSummonAllowed()&&(!intent||intent.mode!=='avoid')){
     const w=nightMeWeight(intent);if(w>0)entries.push({kind:'me',w});
   }
   for(const id in (state.npcs||{})){
     const n=state.npcs[id];
-    if(!npcLifeEligible(id,n)||npcLifeRestricted(n)||courtInPeril(id)||n.lifeArc?.pregnancy?.confirmed||(n.lifeArc?.postpartumUntil||0)>(state.turn||0))continue;
-    if(state.protagonist&&id===state.protagonist.name)continue;
+    if(!nightNpcEligible(id,n))continue;
     entries.push({kind:'npc',id,w:nightNpcWeight(id,n)});
   }
   const alone=nightAloneWeight();
   entries.push({kind:'alone',w:alone});
   const total=entries.reduce((a,x)=>a+x.w,0);
-  let r=Math.random()*total;
+  let r=random()*total;
   for(const x of entries){r-=x.w;if(r<=0)return x}
   return entries[entries.length-1];
 }
@@ -13043,13 +13147,14 @@ function resolveNight(prevTurn){
   if(e.absence&&e.absence.reason){
     if(state.nightForce!=null)delete state.nightForce; // 帝不进后宫：承恩香也白点
     report.kind='none';report.reason=String(e.absence.reason).slice(0,60);
+    const p=chamberIntelCurrent();if(p?.status==='attempted')report.intercept={who:dispName(p.target),success:false,interrupted:true,bondLoss:p.bondLoss};
     chamberRecord({turn:state.turn,time:fmtTime(),kind:'none',who:'',note:'帝未召人：'+report.reason,intent:intent.mode,paid:!!intent.paid});
     state.xunIntent=null;
     return report;
   }
   const forced=(state.nightForce!=null&&Number(state.nightForce)===Number(state.turn)&&nightSummonAllowed()); // 承恩香：今夜必得召幸
   if(state.nightForce!=null)delete state.nightForce;
-  const pick=forced?{kind:'me'}:pickNightPartner(intent);
+  const pick=chamberIntelPick(intent,forced,report);
   if(pick.kind==='me'){
     report.kind='me';
     const rel=state.relationships[chamberFavorKey()];
@@ -13129,6 +13234,7 @@ function migrateChamber(s){ // 旧档接入：建承宠账/皇嗣册，旧档 wo
   if(s.pregnancy&&typeof s.pregnancy!=='object')s.pregnancy=null;
   if(typeof s.postpartumUntil!=='number')s.postpartumUntil=0;
   if(!s.xunIntent||typeof s.xunIntent!=='object'||s.xunIntent.turn!==s.turn)s.xunIntent=null; // 跨旬旧打算作废
+  normalizeChamberIntel(s);
   s.chamberV1=true;
 }
 function dawnReportHtml(r,inBrief=false){
@@ -13153,6 +13259,10 @@ function dawnReportHtml(r,inBrief=false){
     head=`${when}，帝宿在御书房，未召任何人。`;
     if(r.intent==='strive')rows.push('你的牌子递上去了，帝没有翻。');
     if(r.intent==='avoid')rows.push('你称病避了牌子，帝也未召旁人。');
+  }
+  if(r.intercept){
+    const a=r.intercept;
+    rows.push((a.interrupted?'已托内侍递话，当晚召幸另有变故。':a.success?'御前递话得手，原定去'+a.who+'处的牌子改了。':'御前递话未成，原定的牌子未改。')+(a.bondLoss?' '+a.who+'好感 −'+a.bondLoss+'。':''));
   }
   if(r.pregnancy)rows.push(`太医请脉：已孕${r.pregnancy.month}月，胎象${r.pregnancy.health}。`);
   if(r.loss)rows.push(`<b style="color:var(--cinnabar)">小月</b>　${esc(r.loss.text)}`);

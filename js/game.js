@@ -648,7 +648,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
     if(/^(topGrant|courtRankChoice|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
-    if(/^(pregnancy|heirs|bedchamber)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
+    if(/^(pregnancy|heirs|bedchamber|chamberIntel)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
     if(v===undefined||v===null)continue; // 空值不参与结算，避免整块字段被 null 冲掉
@@ -2148,12 +2148,33 @@ const Game={
     d.current=id;
     syncActionState();applyDecor();RoomPan.sync(id);UI.updateStatusbar();UI.renderSheet('宫务');
   },
+  visitChamberChief(){
+    const id=chamberChief();
+    if(!id||!state.chamberIntel?.told&&!chamberIntelReady()||phase!=='FOCUS_SELECT')return;
+    if(Number(state.energy)<focusEnergyCost('社交拜访')){toast('精力不足');return}
+    this.enterPlace('yangxin');this.visitNpc(id);
+  },
+  actChamberIntel(action){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    if(action==='attempt'){
+      const result=withDeltas(()=>chamberIntelAttempt());
+      if(!result){toast('本旬暂不能递话');return}
+      logXunAction('承宠·御前递话');
+      syncActionState();saveActionProgress();UI.updateStatusbar();UI.renderSheet('宫务',null,true);
+      toast('已托御前内侍递话，旬末见分晓');return;
+    }
+    if(action==='pass'&&chamberIntelDecline()){
+      syncActionState();saveActionProgress();UI.updateStatusbar();UI.renderSheet('宫务',null,true);
+    }
+  },
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(courtDetained()){toast('禁足期间已撤牌');return}
     if(state.pregnancy){toast('有孕在身，太医嘱咐静养，不宜承宠');return}
     if((Number(state.postpartumUntil)||0)>(state.turn||0)){toast('产后调养未满，暂不宜承宠');return}
     const turn=state.turn||0;
+    const intel=chamberIntelCurrent();
+    if(intel&&(mode==='strive'||intel.status==='attempted')){toast('御前已有安排，请查看御前消息');return}
     const cur=state.xunIntent&&state.xunIntent.turn===turn?state.xunIntent:null;
     if(cur&&cur.mode==='strive'&&mode!=='strive'&&!confirm('已递了牌子、花了打点，改口也不退；仍要改吗？'))return;
     if(mode==='strive'){

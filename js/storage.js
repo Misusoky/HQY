@@ -145,6 +145,7 @@ function syncActionState(autosave=true){
   if(typeof DestinyScenes!=='undefined')DestinyScenes.noteContacts(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
+  if(typeof chamberIntelUpdate==='function')chamberIntelUpdate();
   if(typeof Game!=='undefined')schedulePalaceNotices();
   if(autosave)queueActionAutosave();
 }
