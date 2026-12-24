@@ -9152,11 +9152,21 @@ function dialogueDeliveryRows(s,ctx,rows){
   // 有些回包把动作写进旁白。只还原在场本人作主语的可见交接，别人的转述不能替他签收。
   const cast=new Set([ctx.who,...(ctx.cast||[]),...rows.filter(r=>r.type==='say'||r.type==='act').map(r=>r.who)]
     .map(canonicalSceneWho).filter(Boolean));
-  return rows.map(r=>{
-    if(r.type!=='narr'||!GIFT_HAND.test(r.text)&&!GIFT_TAKE.test(r.text)||
+  return rows.map((r,i)=>{
+    if(r.type!=='narr'||!GIFT_HAND.test(r.text)&&!GIFT_TAKE.test(r.text)&&
+      !/(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(r.text)||
       /[“「"？?]|听说|据说|据报|传闻|说起|转述|吩咐|命令|让|似乎|仿佛|曾经|此前/.test(r.text))return r;
-    const actors=[...cast].filter(id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName,npcLifeName(id,s)]
+    let actors=[...cast].filter(id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName,npcLifeName(id,s)]
       .some(n=>n&&n.length>=2&&r.text.startsWith(n)));
+    if(!actors.length&&/^[她他](?!们)/.test(r.text)){
+      // 同一轮只有一位实际发言者时，紧随其对白的第三人称动作仍属此人。
+      // 多人交谈、他人被指名或无紧邻发言时不推断主语。
+      const prior=rows.slice(0,i),start=prior.findLastIndex(x=>x.type==='player');
+      const exchange=prior.slice(start+1),last=exchange.at(-1);
+      const speakers=[...new Set(exchange.filter(x=>['say','act'].includes(x.type)).map(x=>canonicalSceneWho(x.who)).filter(Boolean))];
+      if(last&&['say','act'].includes(last.type)&&speakers.length===1&&cast.has(speakers[0])&&
+        !Object.keys(s.npcs||{}).some(id=>id!==speakers[0]&&Game.proxyReceiptName(id,r.text)))actors=speakers;
+    }
     if(actors.length!==1||[...cast].some(id=>id!==actors[0]&&Game.proxyReceiptName(id,r.text)))return r;
     return {...r,type:'act',who:actors[0],narrated:true};
   });
@@ -9426,7 +9436,7 @@ function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
   if(!g||GIFT_DECLINE.test(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
   return row.text.split(/[。；;！!\n]/).some(line=>{
-    if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让).{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
+    if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
     if(SILVER_UNIT.test(line)&&dialogueAmount(line)!==g.amount)return false;
     // 两段证据和账目相符时，由模型判读动作的完成语义。本人必须实际掌控该笔钱，不能只凭点头谢恩。
     const linked=fact?.line&&fact.basis&&fact.payer===g.payer&&fact.amount===g.amount&&
@@ -9435,7 +9445,7 @@ function silverAccepted(row,g,fact,reply){
       !/未|没|不|欲|想|拟|正要|递给|还给|交给|代收|暂放/.test(line)&&
       /贴身|随身|在手|手[中里]|掌心|携.{0,10}(?:离|去|走)|揣|揽入|藏|纳[入进]|系在.{0,6}腰/.test(line))return true;
     const action=line.split(/[，,]/).find(t=>!FACT_LATER.test(t)&&!FACT_TENTATIVE.test(t)&&
-      !/(?:未|没|不|别|莫|要|会|请|愿意|让).{0,6}(?:收|接|领|受|拿)/.test(t)&&
+      !/(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)/.test(t)&&
       (GIFT_TAKE.test(t)||/收妥|收起|领了|接住|接到手|捧过|拿过|收拢|(?:收|揣|放|装|藏|拢|纳|塞)[入进]/.test(t)));
     if(!action||FACT_LATER.test(action))return false;
     const held=/收下|收了|收妥|收起|收好|收着|领受|领下|笑纳|领了|受下|(?:收|揣|放|装|藏|拢|纳|塞)[入进].{0,10}(?:袖|袋|怀|包|囊|匣)|贴身(?:收|藏|放)/.test(line);
