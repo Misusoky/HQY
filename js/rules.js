@@ -3755,6 +3755,25 @@ function courtIntelEvidenceText(row,step){
   if(row.source==='spy')return courtSpyIntelQuote(step);
   return row.id==='rival-court-case'&&step.id==='letter'?step.quote.replace('身边人的去留相逼','身边人相逼'):step.quote;
 }
+const SPY_INVESTIGATION_CHANCE=65;
+function settleSpyInvestigation(row){
+  if(!row||row.source!=='spy'||row.closed||row.archived||row.spyInvestigation||courtIntelObservation(row))return null;
+  const contact=courtIntelInquiry(row,row.steps.find(step=>!row.found.includes(step.id)));
+  if(!contact)return null;
+  const chance=SPY_INVESTIGATION_CHANCE;
+  const roll=1+layoutPercent(layoutSeed(state,row.id,row.createdTurn),'spy-investigation');
+  const verified=roll<=chance;
+  if(verified)for(const step of row.steps)verifyCourtTestimony(row,step,null,null,true);
+  row.closed=true;
+  const reward=grantCourtLeverage(row);
+  const facts=row.steps.filter(step=>row.found.includes(step.id)).map(step=>courtIntelEvidenceText(row,step));
+  const outcome=reward?'leverage':verified?'cleared':'unproven';
+  const summary=reward?'取得'+['','一级','二级','三级'][row.level]+'把柄 · '+row.title:'本次未取得把柄';
+  const name=dispName(contact.who);
+  const story=verified?name+'暗中核过这条线索。'+facts.join('')+(reward?'此事已记入把柄册。':'此事另有缘由，不能据此发难。'):
+    name+'私下查访一番，仍未能找到足以坐实传闻的凭据。此事暂且查结。';
+  return row.spyInvestigation={outcome,chance,roll,contact:name,facts,summary,story,turn:state.turn||0};
+}
 function grantCourtLeverage(row){
   if(!row?.closed||row.awarded||!row.level||!row.steps.every(step=>row.found.includes(step.id)))return null;
   const id='verified-'+row.id,fact=row.steps.map(x=>(row.source==='spy'?'暗查所得：':dispName(x.who)+(x.type==='act'?'交证：':'作证：'))+courtIntelEvidenceText(row,x)).join('');

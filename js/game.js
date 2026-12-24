@@ -50,6 +50,8 @@ function abortedError(){const e=new Error('已中止本次生成');e.name='Abort
 function cancelInFlight(){
   runEpoch++;
   Game.cancelLayoutResultReveal();
+  const spyDialog=document.getElementById?.('spyInvestigationDialog');
+  if(spyDialog?.open)spyDialog.close();
   for(const job of npcJournalJobs.values())job.ctrl.abort();
   npcJournalJobs.clear();
   if(typeof PoetryMeet!=='undefined')PoetryMeet.reset();
@@ -7526,16 +7528,52 @@ const Game={
     if(!input||!question||input.value.trim())return;
     input.value=question;
   },
+  async resolveSpyIntel(row){
+    if(phase!=='FOCUS_SELECT'||!routedModelReady('story')){toast('请先结束当前旬务并设置模型接口。');return}
+    const owner=state,epoch=runEpoch,result=settleSpyInvestigation(row);
+    if(!result){toast('这条线索暂时无法追查');return}
+    syncActionState();saveActionProgress();
+    const dialog=$('#spyInvestigationDialog'),title=$('#spyInvestigationTitle'),story=$('#spyInvestigationStory'),
+      effect=$('#spyInvestigationEffect'),status=$('#spyInvestigationStatus'),done=$('#spyInvestigationDone');
+    UI.closeSheet();
+    phase='RESOLVING';
+    title.textContent='正在暗查';story.hidden=true;effect.hidden=true;done.hidden=true;
+    status.textContent='正在整理查证结果……';
+    UI.openNativePopup(dialog);
+    const live=()=>state===owner&&runEpoch===epoch&&phase==='RESOLVING'&&dialog.open;
+    const inkAction=storyInk('story');
+    const request=JSON.stringify({对象:dispName(row.suspect),情报:row.report,经办人:result.contact,判定:result.outcome,已核材料:result.facts});
+    let raw=null,accepted=false;
+    try{
+      raw=await callModel(request,{modelLane:'story',expect:'spyInvestigation',spyOutcome:result.outcome,inkAction,noRetry:true,noStream:true,timeoutMs:45000,maxTokens:480,messages:[
+        {role:'system',content:'为古风宫廷游戏写一段暗查后的调查结果，约80至160字，直接以旁白叙述。按已定判定和已核材料写：leverage 为查出可用把柄，cleared 为查清但不足以作为把柄，unproven 为未查实。尚未核实的传闻仍为传闻。只使用提供的人物、材料和结论，不增添新的事实、证据、处置或数值。返回 JSON 对象，outcome 原样复制判定，story 写完整结果。'},
+        {role:'user',content:request}
+      ]});
+      if(live()){result.story=parseSpyInvestigation(raw,result.outcome);accepted=true;}
+    }catch(e){}
+    if(!live())return;
+    phase='FOCUS_SELECT';syncActionState();
+    if(saveActionProgress()&&accepted&&inkAction)void settleTrialInk(inkAction,raw);
+    title.textContent='查证结果';story.textContent=result.story;effect.textContent=result.summary;
+    status.textContent='查证成算 '+result.chance+'%';story.hidden=false;effect.hidden=false;done.hidden=false;
+    UI.updateStatusbar();
+  },
+  finishSpyInvestigation(){
+    const dialog=$('#spyInvestigationDialog');
+    if(!$('#spyInvestigationDone').hidden)UI.closeNativePopup(dialog);
+  },
   openCourtIntel(id,stepId){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const row=courtIntelById(id),step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
+    const row=courtIntelById(id);
+    if(row?.source==='spy')return this.resolveSpyIntel(row);
+    const step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
-    const who=step.who,privateSpy=row.source==='spy',where=privateSpy?'本宫内室':'御花园',name=dispName(who);
+    const who=step.who,where='御花园',name=dispName(who);
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='追查·'+row.title;
     UI.closeSheet();
     this.openScene({eventSource:who,scene:{who,state:'ongoing',when:fmtTime(),where,
-      parts:[{type:'narr',text:privateSpy?'你在内室单独唤来'+name+'。此事还未惊动被查的人。':'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
+      parts:[{type:'narr',text:'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
       {investigation:{id,stepId},localOpening:true});
   },
   readCourtLetter(id){

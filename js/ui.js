@@ -1382,6 +1382,13 @@ const UI={
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
     if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
     if(courtIntelObservation(r))return back+`<div class="sec"><div class="nd-nm">${esc(dispName(r.suspect))} · 眼线见闻</div><div class="sheet-note">${esc(r.report)}</div><div class="sheet-note">仅供知悉，没有可追查的线索。</div></div>`;
+    if(r.source==='spy'&&(r.spyInvestigation||!r.closed)){
+      const result=r.spyInvestigation,ok=!!courtIntelInquiry(r,r.steps.find(step=>!r.found.includes(step.id)));
+      return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
+        <div class="sec spy-direct-intel">${result?`<div class="sec-cap">查证结果</div><div class="sheet-note">${esc(result.story)}</div><div class="sheet-note">${esc(result.summary)}</div>`:
+        r.archived?'':`<div class="sheet-note">查证成算 ${SPY_INVESTIGATION_CHANCE}% · 查实后有机会获得把柄</div><button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.openCourtIntel(this.dataset.id)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>去查</span><span class="cnt">›</span></button>`}</div>
+        ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
+    }
     const steps=r.steps.map(step=>{
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
