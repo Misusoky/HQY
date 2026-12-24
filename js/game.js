@@ -3286,8 +3286,8 @@ const Game={
     const expected=canonicalSceneWho(who)||who,sc=p?.scene;
     if(!sc||!expected||!p.hasEvent)return '';
     const parts=this.sceneParts(sc)||[];
-    const ids=[sc.who,...parts.filter(x=>['act','say'].includes(x.type)).map(x=>x.who),
-      ...(Array.isArray(sc.speakers)?sc.speakers:[])].filter(w=>w&&!isPlaceholderWho(w));
+    const players=scenePlayerAliases(state);
+    const ids=[sc.who,...parts.filter(x=>['act','say'].includes(x.type)).map(x=>x.who)].filter(w=>w&&!isPlaceholderWho(w)&&!players.has(w));
     const unrelated=ids.find(w=>{
       const id=canonicalSceneWho(w)||w;
       return id!==expected&&!isServantWho(id)&&!palaceStaffInfo(state,id);
@@ -4697,7 +4697,7 @@ const Game={
       lastRequest=request;request.busy=true;
       const job=shortAction||{kind:reqKind,review,planTask,openingForm};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      callModel(msg,{...job,inkAction,storyAction,strictReview:!!adj.schemeFire?.length||!!visitCastWho,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
+      callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
         const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
