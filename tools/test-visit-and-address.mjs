@@ -145,3 +145,17 @@ test('普通拜访以实际指定对象和模型标注的人物为准，自称�
   assert.equal(run("emperorOpening('拜访皇帝')"),true);
   assert.equal(run('sceneCtx.lines[0].name'),'皇帝');
 });
+
+test('本旬关系结算按稳定人物键算差值，晋降位后展示当前称谓，回退按目标存档称谓',()=>{
+ const {run}=fixture();
+ run(`state.npcs.王贵妃={name:'王贵妃',realName:'王小棠',rank:'贵妃'};
+ state.npcs.皇帝={name:'皇帝',rank:'天子'};state.relationships={王贵妃:{type:'好感',value:22},皇帝:{type:'宠爱',value:95}};
+ state.protagonist.attributes={};state.protagonist.skills={};state.protagonist.silver=1500;state.inventory=[];state.energy=50;
+ resetXunBook();const before=JSON.parse(JSON.stringify(state));state.npcs.王贵妃.rank='嫔';state.npcs.王贵妃.lifeArc={rankChanged:true};state.relationships.王贵妃.value=26;state.relationships.皇帝.value=98;`);
+ const sum=run('buildXunSummary().diffs.join(" ")');
+ assert.match(sum,/关系·王嫔.*22 → 26（\+4）/);
+ assert.match(sum,/关系·皇帝.*95 → 98（\+3）/);
+ assert.doesNotMatch(sum,/关系·王贵妃/);
+ assert.match(run('refundSummary(state,before).join(" ")'),/关系·王贵妃 -4/);
+ assert.equal(run("Object.keys(state.relationships).includes('王贵妃')"),true);
+});
