@@ -620,3 +620,14 @@ test('口头赏银与同轮实际递银重复数额只结算一笔，明确追�
     assert.equal(other('state.protagonist.silver'),20);
   }
 });
+test('代交前已实际接手，附带未来拒收退回条件并不取消当次交付；当面退还分散在动作与答话也要核销原单',()=>{
+  const run=household();
+  run(`turnTalk('晚晴，这里有三两银子，烦你代我送给方嫔。（亲手将三两银子交给晚晴）她若不收，就原数带回来。',[part('act','双手接过银锭，拢入袖中。'),part('say','娘娘放心，奴婢这就去。方嫔那里若推辞，奴婢原数捧回来便是。')]);`);
+  assert.equal(run('state.protagonist.silver'),17);
+  assert.equal(run('state.pending.length'),1);
+  run(`turnTalk('（唤她折回来）且慢，今天先不送了。把你刚才收下的三两银子原数退还给我吧。',[part('act','回身掀帘，将三枚银锭原样捧出，托在掌心，垂首递到你面前'),part('say','娘娘既改了主意，奴婢原样奉还，一枚也没少。')]);closeTalk();closeTalk();`);
+  assert.equal(run('state.protagonist.silver'),20);
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.dialogueReceipts.at(-1).stage'),'returned');
+  assert.equal(run('relNumOf("方嫔")'),50);
+});

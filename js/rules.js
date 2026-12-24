@@ -9461,10 +9461,17 @@ function dialogueSilverTask(ctx,text,npc=''){
 }
 // 回溯同一笔给付。受领人无需复述金额，但数额、去向和付款意愿必须来自出资人自己。
 // 另一笔金额、换人、撤回、拒绝和新的交物会截断关联，不拿旧对话或模型字段填补缺口。
+function silverCurrentInstruction(text){
+  const str=String(text||'');
+  // 明确交付之后附带的拒收退回条件，只约束下一步转交，不否定已经发生的交手。
+  const match=str.match(/^(.*[。；;）)])\s*(?:他|她|对方|那边|收受人|[^。；，,！？]{1,8})(?:若|如若|如果|倘若|倘)(?:是)?(?:不收|拒收|推辞|谢绝|不肯收)[，,]?(?:就|便|则)?(?:原数|原样|原封|全数)?(?:带回|退回|退还|拿回|捧回|奉还|送回)(?:来|去|给我|给本宫)?[。！!\s]*$/s);
+  if(!match||!SILVER_UNIT.test(match[1])||!SILVER_PROXY.test(match[1])||!SILVER_GIVE.test(match[1]))return str;
+  return match[1];
+}
 function dialogueSilverInstruction(s,rows,i,npc,fact){
   let at=-1,amount,parts=[],confirmedAmounts=[];
   for(let j=i-1;j>=0;j--){
-    const row=rows[j],t=row.text;
+    const row=rows[j],t=row.type==='player'?silverCurrentInstruction(row.text):row.text;
     if(row.type!=='player'){
       if(['act','say'].includes(row.type)&&(canonicalSceneWho(row.who)!==npc||
         dialogueRefusal(t)&&!/[?？]/.test(t)))break;
@@ -9513,7 +9520,7 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
 }
 function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
-  if(!g||dialogueRefusal(reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
+  if(!g||dialogueRefusal(g.carrier?String(reply).replace(/[^。；！？]*?(?:若|如果|倘)(?:是)?(?:不收|拒收|推辞|不肯收|谢绝)[^。；！？]*/g,''):reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
   return row.text.split(/[。；;！!\n]/).some(line=>{
     if(FACT_TENTATIVE.test(line)||/月俸|月例|份例|例银|借给|退回|交还|打算|想要|正要|准备|差点|答应|许诺|转述|据报|原来|当初|再说|(?:未|没|不|别|莫|要|会|请|愿意|让)[^，,。；;！？!?]{0,6}(?:收|接|领|受|拿)|你.{0,6}(?:收下|接过|收好)|收下吧/.test(line))return false;
     if(SILVER_UNIT.test(line)&&dialogueAmount(line)!==g.amount)return false;
@@ -9575,6 +9582,20 @@ function settleSpokenSilverReport(s,row,npc,q,fact){
   if(!Game.proxyReceiptName(g.target,q)&&Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,q)))return '';
   return settleSilverReport(s,row,q,silverReceiptProof(g,q)?'received':'returned');
 }
+function linkedSilverReturn(s,entry,rows,i,npc,fact){
+  const g=entry?.proxyGift,r=rows[i];
+  if(!g?.amount||npc!==g.carrier||fact&&(fact.stage!=='returned'||fact.amount!=null&&fact.amount!==g.amount||fact.payer&&fact.payer!==g.payer||fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier)||r.type!=='act'||!SILVER_OBJECT.test(r.text)||
+    FACT_TENTATIVE.test(r.text)||FACT_LATER.test(r.text)||!GIFT_HAND.test(r.text)||
+    !/(?:递|交|奉|捧|送|还)[^。！？；]{0,14}(?:你|您|娘娘|小主)/.test(r.text))return '';
+  const parts=[r.text];
+  for(let j=i+1;j<rows.length&&['act','say'].includes(rows[j].type)&&canonicalSceneWho(rows[j].who)===npc;j++)parts.push(rows[j].text);
+  const q=parts.join('。');
+  if(Object.keys(s.npcs||{}).some(id=>id!==npc&&id!==g.target&&Game.proxyReceiptName(id,q)))return '';
+  // 原单唯一、实物递回且同一轮说明原款退还，才把分散动作和口述合在一起核收。
+  if(!/(?:原样|原数|原封|全数|一枚(?:也)?没少|一两(?:也)?没少|一分不差)/.test(q)||
+    !parts.some(t=>t.split(/[，,。；]/).some(x=>/退还|退回|奉还|交还|还给|送回|带回/.test(x)&&!FACT_TENTATIVE.test(x)&&!FACT_LATER.test(x)&&!/没|未|不|要|准备/.test(x))))return '';
+  return settleSilverReport(s,entry,q,'returned');
+}
 function settleSilverRows(s,ctx,rows,facts){
   const notes=[],turn=s.turn||0;
   if(!rows.some(r=>SILVER_UNIT.test(r.text))&&!s.pending?.some(x=>x.proxyGift?.amount))return notes;
@@ -9589,7 +9610,7 @@ function settleSilverRows(s,ctx,rows,facts){
       fact.target&&canonicalSceneWho(fact.target)!==g.target||
       fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier))continue;
     const original=dialogueSilverReportRow(s,ctx,npc,q,i);
-    const report=settleSpokenSilverReport(s,original,npc,q,fact);
+    const report=settleSpokenSilverReport(s,original,npc,q,fact)||linkedSilverReturn(s,original,rows,i,npc,fact);
     if(report){
       trackSilverParties(ctx,original.proxyGift.carrier,original.proxyGift.target);
       notes.push(report);continue;
