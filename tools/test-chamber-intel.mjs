@@ -106,3 +106,27 @@ test('宫谱列出尚未相识的在册当差人员，并可发起拜访，保�
  run('state.energy=0;Game.visitPalaceStaff(chief)');assert.equal(run('called.length'),2);
  run('state.npcs[chief].dead=true;');assert.equal(run('UI.sheetNpcs().includes(chief)'),false);
 });
+test('宫人威势按职权分档，旧默认值只迁移一次，既有变动保留',()=>{
+ const run=fixture();
+ for(const [rank,expected] of [['太监总管',60],['侍卫总领',45],['掌事姑姑',40],['太医',30],['宫女',10],['太监',10]]){
+  assert.equal(run('npcFearOf({rank:'+JSON.stringify(rank)+'})'),expected);
+ }
+ assert.equal(run('npcFearOf(state.npcs[chief],chief)'),60);
+ run('delete state.staffFearDefaultV1;state.npcs[chief].fear=legacyNpcFearDefault(state.npcs[chief],chief);state=normalizeState(state)');
+ assert.equal(run('state.npcs[chief].fear'),60);
+ assert.match(run('UI.sheetNpcDetail(chief)'),/<span class="rk">忌惮<\/span><span class="rv num">60<\/span>/);
+ run('state.npcs[chief].fear=53;state=normalizeState(JSON.parse(pack(state)))');
+ assert.equal(run('state.npcs[chief].fear'),53);
+ run('delete state.staffFearDefaultV1;state.npcs[chief].fear=0;state=normalizeState(state)');
+ assert.equal(run('state.npcs[chief].fear'),0);
+});
+test('前往宫人当值处问话按尊卑与当差规矩，妃嫔拜访仍保留接待结果',()=>{
+ const run=fixture();
+ run('var prompt=""; UI.closeSheet=()=>{};Game.round1=msg=>prompt=msg;Game.visitNpc(chief)');
+ assert.match(run('prompt'),/前往当值处见/);
+ assert.match(run('prompt'),/上前行礼、听候问话/);
+ assert.doesNotMatch(run('prompt'),/求见本人|吃闭门羹/);
+ run('Game.visitNpc(rival)');
+ assert.match(run('prompt'),/玩家主动出门拜访/);
+ assert.match(run('prompt'),/婉拒、不在宫中/);
+});

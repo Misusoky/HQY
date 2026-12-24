@@ -7840,11 +7840,23 @@ function legacyNpcFearDefault(n,id){
   // 旧档只补一次：已有嫔位的独立领袖也能站住；以后不随位份重置。
   return Math.min(85,rank>=rankScoreOf('嫔')?52+2*(rank-rankScoreOf('嫔')):10+3*rank);
 }
+function palaceStaffFearDefault(n){
+  const rank=String(n?.rank||'').trim();
+  // 宫中威势按实际官职与掌事范围定档；本宫差使与御前、六宫的职权有别。
+  if(n?.servant)return n.servant.job==='掌事'||n.servant.role==='matron'?20:10;
+  if(/^(?:太监总管|御前总管|总管太监|内务府总管)$/.test(rank))return 60;
+  if(/^(?:侍卫总领|侍卫统领|侍卫首领)$/.test(rank))return 45;
+  if(/^(?:掌事姑姑|掌事女官|院判|御医)$/.test(rank))return 40;
+  if(/^(?:太医|医官|女官|女史|管事|御前内侍)$/.test(rank))return 30;
+  if(/^(?:姑姑|嬷嬷|侍卫)$/.test(rank))return 20;
+  if(/^(?:宫女|宫婢|宫人|侍女|太监|内侍|宦官)$/.test(rank))return 10;
+  return null;
+}
 function npcFearOf(n,id=''){
   if(!n)return 0;
   const stored=n.fear;
   if(stored!==null&&stored!==undefined&&stored!==''&&Number.isFinite(Number(stored)))return clamp01_100(Number(stored));
-  return isRoyalFearNpc(n,id)?100:legacyNpcFearDefault(n,id);
+  return isRoyalFearNpc(n,id)?100:(palaceStaffFearDefault(n)??legacyNpcFearDefault(n,id));
 }
 function factionNpcKey(s,name){
   if(!name)return '';
