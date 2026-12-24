@@ -5,7 +5,7 @@ const Fitting=(()=>{
   const {heads,labels:headLabels,headId}=Dressing;
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
-  const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':'');
+  const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':id==='wardrobe-003'?'?v=385':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
   // iPhone 主屏幕版的系统栏跟随当前可见的页顶，游戏信息栏本身保留原配色。
