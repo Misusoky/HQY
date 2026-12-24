@@ -6780,10 +6780,12 @@ const Game={
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
+    const reward=!endReq&&!gift&&!perf?staffRewardOffer(state,sceneCtx,choice):null;
     const originalMsg=msg; // 失败后从原话重试，交物清单和待办审查只附一次
     sceneCtx?.miaoyan?.controller?.abort();
     phase='RESOLVING';this.chatBusy(true);
     if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
+    if(reward)msg+='\n【当场赏赐】主控已经明确赏给当前当差人'+reward.amount+'两银子，数额与余额核实无误，本轮按礼领受。演本人当场接过、收妥并谢赏；具体数值由游戏结算。';
     const offerScene=sceneCtx;
     const destiny=offerScene?.destiny; const debut=!!destiny&&choice==='（绘卷开场）';
     if(sceneCtx?.who&&storyExitAliases(state).has(sceneCtx.who)){
@@ -6913,6 +6915,10 @@ const Game={
           p.scene={who:e.who,state:endReq?'resolve':'ongoing',parts:[{type:'say',who:e.who,
             text:'主子没交代这层意思，我不敢替她作主。您的话，我会照实带到。'}]};
         }
+      }
+      if(reward&&!p._exitBlocked){
+        const revised=staffRewardResponse(p,reward,state);
+        if(revised!==p){p=revised;acceptedInkReply=null;paceHeld=false;}
       }
       // 被舍弃的草稿、本地兜底、已切档或中断的结算都不确认扣费。
       const accept=()=>{

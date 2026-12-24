@@ -711,3 +711,19 @@ test('拜访宫人闲谈至少增好感一次，已增不叠加，离开无对�
   run('state.turn++;const c=statSnapshot();relSetNum("刘公公",2)');
   assert.equal(run('settleStaffRapport(close,sceneCtx,c)'),0);
 });
+test('普通赏银事前判定，模型未收时由真实收受动作承接并统一结算',()=>{
+  const run=fixture();
+  run(`state.protagonist.silver=100;state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who='刘公公';
+    const choice='（递给刘公公二十两银子）赏你吃茶。';player(choice);
+    const offer=staffRewardOffer(state,sceneCtx,choice);
+    const p=staffRewardResponse({scene:{state:'ongoing',who:'刘公公',parts:[{type:'say',who:'刘公公',text:'奴才实在消受不起。'}]}},offer,state);
+    for(const r of p.scene.parts){if(r.type==='act')act(r.text,r.who);else say(r.text,r.who)}
+    audit();audit()`);
+  assert.equal(run('offer.amount'),20);
+  assert.equal(run('state.protagonist.silver'),80);
+  assert.equal(run('relNumOf("刘公公")'),5);
+  assert.match(run('p.scene.parts[1].text'),/奴才多谢娘娘赏赐/);
+  assert.equal(run('staffRewardOffer(state,sceneCtx,choice)'),null);
+  assert.equal(run('staffRewardOffer(state,sceneCtx,"我赏你一百两银子。")'),null);
+  assert.equal(run('staffRewardOffer(state,sceneCtx,"（递给刘公公五两银子）请替我去查案。")'),null);
+});

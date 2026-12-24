@@ -9600,6 +9600,26 @@ function dialogueSilverInstruction(s,rows,i,npc,fact){
   const gift=!/采买|买|代付|还债|欠|还款|归还|借|工钱|费用|诊金|支付|付给|付了|花销|办事用|置办/.test(text);
   return {kind:'silver',direction:'pay',payer:'player',carrier,target,amount,gift};
 }
+function staffRewardOffer(s,ctx,choice){
+  if(!ctx||ctx.scheme||ctx.intrigue||ctx.promotion||ctx.pendingWork||ctx.investigation||ctx.supplyHearing||ctx.banquet||ctx.destiny)return null;
+  const id=canonicalSceneWho(ctx.wantWho||ctx.who);
+  if(!palaceStaffInfo(s,id)||!dialogueFriendly(s,id))return null;
+  const g=dialogueSilverInstruction(s,[{type:'player',text:String(choice||''),listener:id}],1,id,null);
+  if(!g?.gift||g.carrier||g.target!==id||dialogueSilverBalance(s,'player')<g.amount)return null;
+  // 有附带请托或条件的交涉仍交由实际情节判定。
+  if(/(?:替|帮|烦|劳|托|请|求).{0,12}(?:办|做|问|查|递|送|传|瞒|说情|通融)|(?:条件|交换|只要|务必|不许|保密)/.test(choice))return null;
+  if((s.dialogueReceipts||[]).some(r=>r.kind==='silver'&&r.turn===s.turn&&r.payer==='player'&&r.target===id&&r.amount===g.amount))return null;
+  return g;
+}
+function staffRewardResponse(p,g,s){
+  if(!g||p?._exitBlocked)return p;
+  const rows=(Game.sceneParts(p?.scene)||[]).filter(r=>['act','say'].includes(r.type)&&canonicalSceneWho(r.who||p.scene.who)===g.target);
+  const reply=rows.map(r=>r.text).join('。');
+  if(rows.some(r=>silverAccepted(r,g,null,reply)))return p;
+  const title=consortHonorific(s.protagonist?.rank);
+  const speech=npcSelfToPlayer(s,g.target)||sceneServantSelf(g.target)||'';
+  return {scene:{state:'ongoing',who:g.target,parts:[{type:'act',who:g.target,text:'双手接过'+g.amount+'两赏银，妥帖收下。'},{type:'say',who:g.target,text:speech+'多谢'+title+'赏赐。'}]},narrative:'',changes:[],statePatch:{},options:[]};
+}
 function silverAccepted(row,g,fact,reply){
   // 一轮里收钱和下一步的承诺可以并存。只判实际接手的分句；同次应答中的推拒、暂管仍优先。
   if(!g||dialogueRefusal(g.carrier?String(reply).replace(/[^。；！？]*?(?:若|如果|倘)(?:是)?(?:不收|拒收|推辞|不肯收|谢绝)[^。；！？]*/g,''):reply)||/暂拿|暂存|暂收|代管|代为保管|看看|过目|只看|推还|退给|送还|收回|交还|掂量|端详|放回|搁回/.test(reply))return false;
