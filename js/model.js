@@ -62,7 +62,7 @@ function playerKnownChronicle(s){
   const unread=new Set((s?.npcLife?.news||[]).map(r=>timelineTextKey(r?.text)).filter(Boolean));
   return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
 }
-const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意，自然引入相关近况。';
+const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意，自然引入相关近况。';
 function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
@@ -619,6 +619,7 @@ social?EMPEROR_TALK_STYLE:TURN_STYLE,
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
 '【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【近况记录】若在本轮亲口告知一件自己实际做过的事，在 scene.npcActivity 写 {\"who\":\"说话人\",\"text\":\"一句事实摘要\",\"quote\":\"本轮此人亲口说出的原句片段\"}。只有确实说过的事实才记录，尚未开口的近况、寒暄、传闻与计划留空。',
 '【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
 social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,
@@ -731,6 +732,7 @@ function buildSceneSystem(who,interaction=false,choice){
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
     draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准
     fixedPast:npcLifeFixedResults(who),
+    personalTopic:sceneCtx?.lifeCandidate?.npc===who?npcLifeMeetingBrief(sceneCtx.lifeCandidate):undefined,
     fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'

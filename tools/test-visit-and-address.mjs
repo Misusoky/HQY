@@ -97,3 +97,11 @@ test('皇帝、太后、宫人和妃嫔的自称走同一角色规则，引文�
   assert.equal(run("sceneNpcSpeech('春桃','我这就去取。')"),'奴婢这就去取。');
   assert.equal(run("sceneNpcSpeech('皇贵妃','我愿替你说一声。')"),'本宫愿替你说一声。');
 });
+
+ test('直接自称不取决于后接动词，宾语位置、连贯多句及宫室义也区分',()=>{
+  const {run}=fixture();
+  run("state.protagonist.rank='贵妃';state.npcs.周选侍.rank='妃'");
+  assert.equal(run("sceneNpcSpeech('周蘅','娘娘原谅本宫，臣妾听人提过。是本宫说得不妥。')"),'娘娘原谅臣妾，臣妾听人提过。是臣妾说得不妥。');
+  assert.equal(run("sceneNpcSpeech('周蘅','我把茶盏挪过来，我被叫去问话。本宫倒有些迟疑。')"),'臣妾把茶盏挪过来，臣妾被叫去问话。臣妾倒有些迟疑。');
+  assert.equal(run("sceneNpcSpeech('周蘅','她说：「本宫自会处置。」先来本宫住处，我们一道商议。')"),'她说：「本宫自会处置。」先来本宫住处，我们一道商议。');
+ });

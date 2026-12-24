@@ -5334,6 +5334,7 @@ const Game={
     const adj0=Game._lastAdj||{};
     sceneCtx.promotion=!!p._promotion;
     sceneCtx.envoy=sceneEnvoy(p);
+    sceneCtx.lifeCandidate=sceneCtx.envoy?null:p._npcLifeCandidate||null;
     sceneCtx.lifeMeeting=sceneCtx.envoy?null:p._npcLifeMeeting||null;
     sceneCtx.courtVisit=p._courtVisit===true;
     sceneCtx.banquet=p._fest||null; // 本场是照常过的节宴：群聊场，不锁单一对话人（由结算时按本轮裁决打标）
@@ -5500,9 +5501,7 @@ const Game={
     if(showed&&!said.some(line=>line.includes(key))&&!validReport)fact='';
     if(journal){
       const full=key&&said.some(line=>line.includes(key));
-      const told=validReport&&timelineTextKey(report.text);
-      fact=full?observed.text:told&&said.some(line=>line.includes(told))?fact:
-        validReport&&matches&&key.includes(quote)?'「'+npcLifeText(report.quote,80)+'」':'';
+      fact=full?observed.text:validReport?'「'+npcLifeText(report.quote,80)+'」':'';
     }
     if(!fact)return;
     const known=npc.lastLifeDisclosure;
@@ -7000,7 +6999,7 @@ const Game={
           if(this.showCourtEnding())return;
         }
       }
-      this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeMeeting);
+      this.recordSceneActivity(sc,firstNewLine,sceneCtx?.lifeCandidate||sceneCtx?.lifeMeeting);
       this.resolvePendingGift(p,pendingGift,firstNewLine,choice);
       if(visitOffer){
         let visit=acceptAllyVisit(state,visitOffer,p.allyVisit,parts);
@@ -7353,7 +7352,7 @@ const Game={
         this.bubble('sys','',state.openingRoute.letterRulesApproved?'大事记：雁国家书递送章程已获准施行。':'大事记：雁国家书递送章程已呈交，不必再拟。');
       }
     }
-    this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeMeeting);
+    this.recordSceneActivity(p.scene,firstNewLine,sceneCtx?.lifeCandidate||sceneCtx?.lifeMeeting);
     this.recordNpcRumor(p.scene,sceneCtx?.rumorTopics,p,firstNewLine);
     if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
       try{

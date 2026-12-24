@@ -18555,12 +18555,13 @@ function sceneNpcSelfSpeech(who,text){
       !/^\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)/u.test(clause))return clause;
     // 自称由当前说话人决定；引话、动作、宫室及复数人称保留原义。
     clause=clause.replace(/(^|[，,、：:\s])((?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我)(?:\s*[……—]+\s*(?:本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴|我))+)/gu,(all,before,words)=>/本宫|臣妾|嫔妾|朕|哀家|奴婢|奴才|老奴/.test(words)?before+proper:all);
-    return clause.replace(/(^|[，,、：:\s])(臣妾|嫔妾|本宫|朕|哀家|奴婢|奴才|老奴|我)(?=$|[，,、：:\s]|[不没未已自要会能定愿也却只今明亲便就可应须还替来去送拿取带转递办回知晓听记领在先受有无怕想肯敢求谢请照看教改等见说问给读写留答感认信让恕许得]|这就|一定|当即|问(?:过|了|清|到|明白|得)|查(?:过|了|清|到|明白|得))/gu,
-      (all,before,self,offset,source)=>{
-        const after=source.slice(offset+all.length);
-        if(self==='我'&&/^(?:们|俩|等[人辈]|辈|方|国|军|朝|家人|家|族)/u.test(after))return all;
-        return before+proper;
-      });
+    return clause.replace(/臣妾|嫔妾|本宫|朕|哀家|奴婢|奴才|老奴|我/gu,(self,offset,source)=>{
+      const before=source.slice(0,offset),after=source.slice(offset+self.length);
+      // 普通代词只在独立起句处判断；正式自称也可作宾语。宫室所指、复数与固定称谓保留。
+      if(self==='我'&&(before&&!/[，,、：:\s……—]$/u.test(before)||/^(?:们|俩|等[人辈]|辈|方|国|军|朝|家人|家|族)/u.test(after)))return self;
+      if(self==='本宫'&&(/^(?:内|外|中|里|门|殿|院|室|住处|宫室|宫门)/u.test(after)||/(?:到|往|回|去|来|入|进|出|离|从|由|至|赴)$/u.test(before)&&!/^的/u.test(after)))return self;
+      return proper;
+    });
   })).join('');
 }
 function sceneNpcSpeech(who,text){
