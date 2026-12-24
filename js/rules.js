@@ -10400,8 +10400,8 @@ function applyTalkFactionLetter(s,row,letter){
 }
 function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
-  // 人物谱是否解锁不决定本宫能否差遣在册宫人。跟宫务问话使用同一份名册。
-  const available=n?.servant?s.servantIds?.includes(id)&&n.servant.status!=='已遣出':n?.known!==false;
+  // 人物谱发现状态与在册人物能否交付无关，实际参与者由交接实录确定。
+  const available=n?.servant?s.servantIds?.includes(id)&&n.servant.status!=='已遣出':!!n;
   return !!(n&&available&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
 }
 // 模型漏报礼约时，只从本轮真的说出口的送礼承诺补记；不生成台词，也不把点选的接话或请求当作承诺。
