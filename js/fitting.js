@@ -6,7 +6,7 @@ const Fitting=(()=>{
   const headPart=key=>Object.hasOwn(heads,key);
   const headEnabled=true;
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
-  const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':id==='wardrobe-003'?'?v=385':'');
+  const url=id=>'assets/appearance/'+id+'.webp'+(id.startsWith('portraits/')?'?v=260':id==='fuqu-skirt'?'?v=178':id==='wardrobe-001'?'?v=386':id==='wardrobe-003'?'?v=385':'');
   const panel=document.getElementById('fitting');
   const find=sel=>panel.querySelector(sel);
   // iPhone 主屏幕版的系统栏跟随当前可见的页顶，游戏信息栏本身保留原配色。
@@ -144,7 +144,7 @@ const Fitting=(()=>{
     }
     return sources.get(src);
   }
-  function face(hair,makeup,load=source,fitted=false){
+  function face(hair,makeup,load=source){
     const sourceId=hair&&FitPortraits.hairSource(hair);
     const style=sourceId&&load(url('portraits/'+sourceId));
     const base=makeup===sourceId?style:makeup&&load(url('portraits/'+makeup));
@@ -155,7 +155,7 @@ const Fitting=(()=>{
       }));
     }
     return Promise.all([load(url('portrait')),style,base])
-      .then(([portrait,locks,skin])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,makeup,fitted)}));
+      .then(([portrait,locks,skin])=>({portrait,makeHead:()=>FitSeams.headLayer(portrait,locks,hair,skin,makeup)}));
   }
   // 以双眼中点 (518,195) 定取景框。优先让小头像里的五官清楚，不截取受屏幕尺寸影响的预览。
   function snapshot(head,clothes){
@@ -172,7 +172,7 @@ const Fitting=(()=>{
     // 读档只合成取景范围内的衣领，裙装与手势均在框外。用完释放原图。
     const id=full||top,clothes=document.createElement('canvas');
     clothes.width=1024;clothes.height=400;
-    const [{portrait,makeHead},upper]=await Promise.all([face(hair,makeup,loadImage,id==='wardrobe-003'),loadImage(url(id))]);
+    const [{portrait,makeHead},upper]=await Promise.all([face(hair,makeup,loadImage),loadImage(url(id))]);
     if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id,collarOnly:true}))throw Error('无法合成头像');
     return snapshot(makeHead(),clothes);
   }
@@ -421,12 +421,11 @@ const Fitting=(()=>{
     if(motion){stopMotion();draw()}
     if(key===shown?.key)return;
     const sameBody=shown?.body===body;
-    const fitted=full==='wardrobe-003';
-    const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup&&shown.fitted===fitted;
+    const sameHead=shown&&shown.hair===hair&&shown.makeup===makeup;
     const reference=!sameBody&&source(url(FitPose.source));
     const blouse=!sameBody&&!full&&(top===FitPose.source?reference:loadImage(url(top)));
     const garment=sameBody?null:full==='feideng'?source(url('feideng-hd')).catch(()=>loadImage(url(full))):loadImage(url(full||skirt));
-    Promise.all([face(hair,makeup,source,fitted),garment,blouse,reference])
+    Promise.all([face(hair,makeup,source),garment,blouse,reference])
       .then(([{portrait,makeHead},bottom,upper,hands])=>{
         if(!owner||token!==stageRequest)return;
         const head=sameHead?shown.head:makeHead();
@@ -434,7 +433,7 @@ const Fitting=(()=>{
         if(detail&&!sameBody){bottom=document.createElement('canvas');bottom.width=art.width;bottom.height=art.height;const g=bottom.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(detail,0,0,bottom.width,bottom.height);}
         if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
-        shown={key,body,hair,makeup,head,detail,fitted};
+        shown={key,body,hair,makeup,head,detail};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
         if(swatch&&!swatch.firstElementChild)thumbnail(swatch,part,head);
         view.hidden=false;
