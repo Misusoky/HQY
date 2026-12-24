@@ -116,8 +116,9 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   assert.deepEqual(topics('actModal',null,'.court-discussion','.court-receipt'),['递话']);
   assert.deepEqual(topics('宫务','行事','#focusCost[data-counsel]'),['捎话']);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-account'),['旬报因果']);
-  assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-support'),['旬报因果','声援']);
-  assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-guarantee'),['旬报因果','作保']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-tidings','.court-account','.court-route'),['旬报因果']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-support'),['旬报因果']);
+  assert.deepEqual(topics('palaceNewsModal',null,'.court-account','.court-guarantee'),['旬报因果']);
   assert.deepEqual(topics('查看暗流账',null,'.journal-more[open] .court-news-source'),['旬报来源']);
   assert.deepEqual(topics('宫务','行事'),[]);
   assert.deepEqual(topics('palaceNewsModal',null,'.court-bulletin','.court-tidings','.court-route'),['自主暗流','可出手']);
@@ -300,8 +301,15 @@ test('旬报说明只用当前这一则公开可办的行动，不替换成别�
   const guide=example=>explain({querySelector:sel=>sel==='.court-account'?{dataset:{courtExample:example}}:null});
   const step=guide('给冯嫔递话，先别签原稿的联名呈词');
   assert.equal(step.target,'.court-account');
-  assert.match(step.text,/要查.*还没查实.*经手.*接触过/);
-  assert.match(step.text,/记下了.*宫务.*行事.*给冯嫔递话.*原稿/);
+  assert.doesNotMatch(step.text,/要查|经手/);
+  assert.match(step.text,/记下了.*宫务.*行事.*自己安排一件.*给冯嫔递话.*原稿.*安排下去/);
+  assert.match(step.text,/不想插手.*歇下/);
+  assert.ok(step.text.length<100);
+  const active={dataset:{courtExample:'把药方底稿封存，留一份副本'}};
+  const actionable=explain({querySelector:sel=>sel==='.court-account[data-court-example]'?active:sel==='.court-account'?{dataset:{}}:null});
+  assert.equal(actionable.target,'.court-account[data-court-example]');
+  assert.match(actionable.text,/药方底稿封存.*安排下去/);
+
   assert.doesNotMatch(step.text,/何贵人|名簿/);
   assert.match(guide().text,/近来/);
   assert.doesNotMatch(guide().text,/宫务|行事|递话|原稿/);

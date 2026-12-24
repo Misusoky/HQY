@@ -262,22 +262,33 @@ const PanelGuides=(()=>{
       当众:tip('.journal-public','当众发生了什么？','这里只写旁人看得见的经过。点「记下了」，当事人的「近来」会记下这一旬。想知道她为什么这样做，可以去六宫找她聊聊。'),
       布局回音:tip('.layout-echo','她打算怎么收场？','受损后她可能来修好、避让，也可能先忍着。接连得罪她，或碰上争宠、争差事，旧怨可能再起。到「布局 → 暗流账」回看。若有发难，本旬去宫务查证，拜访时可求助。'),
       言行下文:tip('.court-echo','上旬的话管用了吗？','先看她当时听了几分，再看后来做了什么。肯私下说情，未必肯签字。没听进去也会告诉你。点「记下了」，去当事人的「近来」回看。'),
-      自主暗流:tip('.court-tidings','这一桩，认准物件名','两宫自己会往下走。点「记下了」，已公开的事会进相关人物的「近来」。下旬看同名消息，上回发生的事也会带上一句。'),
+      自主暗流:tip('.court-tidings','后宫又起了纷争','这是其他妃嫔之间的事。你可以插手，也可以照常过旬，看看后来发生什么。'),
       旬报因果:root=>{
-        const example=root.querySelector('.court-account')?.dataset?.courtExample;
-        return tip('.court-account','谁想做什么，办成了吗？','先看各人所求，再看谁办成了。「要查」还没查实。「经手」只说明她接触过这件东西。'+
-          (example?'想插手，点「记下了」，再去「宫务 → 行事」写「'+example+'」。':'点「记下了」后，能在相关人物的「近来」回看。'));
+        const active=root.querySelector('.court-account[data-court-example]');
+        const row=active||root.querySelector('.court-account');
+        const example=row?.dataset?.courtExample;
+        const card=row?.closest?.('.court-free');
+        const target=active?'.court-account[data-court-example]':'.court-account';
+        if(example){
+          const urgent=card?.querySelector('.court-rescue');
+          return tip(target,urgent?'想救她？':'想插手这件事？',
+            '点「记下了」，到「宫务 → 行事」下方的「自己安排一件」，输入「'+example+'」，再点「安排下去」。'+
+            (urgent?'要在本旬歇下前去办。':'不想插手，照常歇下即可。'));
+        }
+        const support=row?.classList?.contains('court-support')?'她愿意帮对方说话，但还没有作证。':
+          row?.classList?.contains('court-guarantee')?'她已替对方作保。':'这是其他妃嫔之间的事，不用急着处理。';
+        return tip(target,'这件事可以先记下',support+'点「记下了」，以后到宫谱找当事人，查看「近来」。');
       },
-      声援:tip('.court-support','肯帮腔，算答应了什么？','她肯替人说话，受助的一方就多了个帮手。她还没签字担保。要让她当面作证，可以先去「六宫」拜访，听听她的顾虑。'),
-      作保:tip('.court-guarantee','签字作保，要担什么？','签字人肯替对方的说法负责。日后若有出入，她也会被追问。要查清事实，还得核对原物。她是否愿意出面作证，要看后来的事。'),
-      施救:tip('.court-rescue','这一旬还能救人','她已病危，不能接见你。点「记下了」，在歇下前去「宫务 → 行事」写请太医去救谁。看见施救回音，再过旬看结果。'),
-      补证:tip('.court-review','悬案还有机会吗？','原物已经核过，只缺经手人署名。读完这条消息，最迟在两旬后去「宫务 → 行事」请她补证。也能先旁观，看她会不会自己改口。'),
-      私请:tip('.court-plea','东西递给谁了？','私下递给对方，还没呈到御前。收件人下旬可以让她先陈情，也能另递一份。若想让收件人先别答应，去「宫务 → 行事」写明人和物件，给她递话。'),
-      试探:tip('.court-offer','收下就算答应了吗？','还没。收下呈词，下旬才决定签不签。若想劝她先别签，在「宫务 → 行事」写明给谁递话、哪件东西。'),
-      退回:tip('.court-return','东西退回，就算完了吗？','收件人没答应，但已经知道对方所求。下旬看她会怎么用这条消息。想保住凭据，记下物件名，去「宫务 → 行事」写清如何留底。'),
-      可出手:tip('.court-route','想插手，从哪里开始？','去「六宫」私访经手人，或到「宫务 → 行事」自己写一句。同一件事可以帮不同的人。也可以照常歇下，等下一旬。'),
-      六宫:tip('.court-bulletin','两宫的事，管不管都行','同一桩事沿用同一个短题。点「记下了」就进相关人物的「近来」。可以照常歇下看后续，也能去「宫务 → 行事」递话或保护证物。'),
-      死讯:tip('.court-obituary','人走了，事情还没完','死讯记在「宫谱 → 后宫 → 故人」。接下来几旬认准同一个短题，留意谁奉命查问。跟经手人熟，可去「六宫」私下打听。'),
+      声援:tip('.court-support','她愿意帮忙说话','这只是帮腔，还没有作证。你可以去六宫拜访她，问清她知道什么。'),
+      作保:tip('.court-guarantee','她已签字作保','她愿意替对方的说法负责。想查明真假，还需要核对证据。'),
+      施救:tip('.court-rescue','想救她？','本旬歇下前，到「宫务 → 行事」写「请太医去救」和她的名字，再点「安排下去」。'),
+      补证:tip('.court-review','想让旧案重审？','到「宫务 → 行事」写清请谁、为哪件事补证，再点「安排下去」。'),
+      私请:tip('.court-plea','她还没答应','若想劝收件人别答应，到「宫务 → 行事」写清给谁递话、说什么。'),
+      试探:tip('.court-offer','收下不等于答应','若想劝她别签字，到「宫务 → 行事」写清给谁递话、说什么。'),
+      退回:tip('.court-return','对方没有答应','你可以等下一旬看后续；若想保住证据，到「宫务 → 行事」安排留底。'),
+      可出手:tip('.court-route','想插手，从哪儿开始？','点「记下了」，到「宫务 → 行事」写下你想做什么，再点「安排下去」。也可以直接歇下。'),
+      六宫:tip('.court-bulletin','后宫有了新消息','点「记下了」，以后到宫谱找当事人看「近来」。不必每件事都插手。'),
+      死讯:tip('.court-obituary','这位妃嫔已经离世','到「宫谱 → 后宫 → 故人」查看她的档案；想了解死因，可以去六宫拜访知情人。'),
       败局:tip('.court-defeat','这一局输了什么？','看这次实际扣了多少。宠爱低于 −10 会进冷宫，忌惮低于 0 会终局。回住处可在「状态」核对。')
     },
     actModal:{递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
@@ -322,8 +333,8 @@ const PanelGuides=(()=>{
         tip('#focusCost','先看看会不会失势','输入要做的事。若会破坏封条，这里会列出宠爱和忌惮的变化，提醒你是否会入冷宫或走到终章。点「安排下去」前都能改。')
       ],
       自由出手:[
-        tip('#focusText','自己决定怎样插手','框里的例子来自你读过的旬报。换成自己的话，写清要提醒谁、防什么，或要怎样处置那件东西。只问问不会替你动手。'),
-        tip('#focusCost','发送前先看这一行','精力旁会显示动作和物件名。若显示「未认出干预」，写清人名、物件和动作再试。点「安排下去」才会办，回音能去「近来」查。')
+        tip('#focusText','在这里写你想做的事','可以按输入框里的例子写，也可以自己想。写清人名、物件和要做的事。'),
+        tip('#focusCost','确认后再安排','这里会显示精力和游戏认出的行动。若没认出来，就补全人名或物件名。点「安排下去」才会执行。')
       ],
       介入:courtActionHelp,
       行事:[
@@ -578,12 +589,7 @@ const PanelGuides=(()=>{
     return tip('#chatInput','接着上回的事问','例如说'+line+'点「发送」后，留意她的回话和「近来」提示。可去宫谱核对，隔旬还能追问。');
   }
   function courtActionHelp(){
-    const c=knownCases(true)[0];
-    const last=c?.trail.findLast(r=>r.notice&&r.heard!=null);
-    const copy=last?.title==='争印'?'例如写「给'+npcLifeName(c.victim)+'递话，千万别在请印书上落花押」。':
-      last?.title==='封门'?'例如写「为'+npcLifeName(c.victim)+'求通行令，带太医从侧门进去」。':
-      '写清要提醒谁、劝她防什么，或要把哪份证物封好。碰过封条可能败露。';
-    return tip('#focusText','想改变这桩事？',copy+'点「安排下去」才会办。只问消息不会替你动手。');
+    return tip('#focusText','想帮谁？','写清你要帮的人和想做的事，例如提醒她留心某件证物。点「安排下去」才会执行。不想管也可以直接过旬。');
   }
   function courtTopics(root,key,sub){
     const one=s=>root.querySelector(s);
@@ -597,9 +603,14 @@ const PanelGuides=(()=>{
         one('.journal-more[open] .court-step-source')&&'谋划',one('.journal-more[open] .court-news-source')&&'旬报来源',
         one('.journal-more[open] .court-trace')&&'留痕',one('.journal-more[open] .court-private')&&'私话',
         one('.journal-more[open] .court-judgment')&&'裁断',one('.court-fall')&&'失手'];
-      case 'palaceNewsModal':return [one('.layout-echo')&&'布局回音',one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',one('.court-obituary')?'死讯':one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫',
-        one('.court-account')&&'旬报因果',one('.court-support')&&'声援',one('.court-guarantee')&&'作保',
-        one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手',one('.court-defeat')&&'败局'];
+      case 'palaceNewsModal':{
+        const account=one('.court-account');
+        return [one('.layout-echo')&&'布局回音',one('.court-echo')&&'言行下文',one('.journal-public')&&'当众',
+          one('.court-obituary')?'死讯':!account&&(one('.court-tidings')?'自主暗流':one('.court-bulletin')&&'六宫'),
+          account?'旬报因果':(one('.court-support')&&'声援'),!account&&one('.court-guarantee')&&'作保',
+          !account&&(one('.court-rescue')?'施救':one('.court-review')?'补证':one('.court-offer')?'试探':one('.court-plea')?'私请':one('.court-return')?'退回':one('.court-route')&&'可出手'),
+          one('.court-defeat')&&'败局'];
+      }
       case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
       case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
