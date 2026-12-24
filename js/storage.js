@@ -590,6 +590,7 @@ function normalizeState(s){
   normalizeLayoutBook(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
+  pruneSettledResponseAidTasks(s);
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
   if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
@@ -613,6 +614,8 @@ function normalizeState(s){
     }else delete n.spy;
     // 只迁移旧版默认值；有其他已记数值的档案原样保留。
     if(!s.royalFearDefaultV1&&isRoyalFearNpc(n,id)&&Number(n.fear)===legacyNpcFearDefault(n,id))n.fear=100;
+    const staffFear=palaceStaffFearDefault(n);
+    if(!s.staffFearDefaultV1&&staffFear!=null&&n.fear!=null&&n.fear!==''&&Number(n.fear)===legacyNpcFearDefault(n,id))n.fear=staffFear;
     n.fear=npcFearOf(n,id);
     ensureNpcSkills(n,id); // 补才艺：求师名单据此生成
     if(n.skillIntel!=null&&(typeof n.skillIntel!=='object'||Array.isArray(n.skillIntel)))n.skillIntel={}; // 已知才艺见闻
@@ -634,6 +637,7 @@ function normalizeState(s){
     }
   }
   s.royalFearDefaultV1=true;
+  s.staffFearDefaultV1=true;
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
   for(const [id,n] of Object.entries(s.npcs))ensureConsortVitality(id,n);
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};

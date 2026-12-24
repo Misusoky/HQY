@@ -140,7 +140,7 @@ const SocialVisits=(()=>{
     const where=location(r),who=r.who,emp=UI.isEmperorId(who);
     const clothes=typeof Wardrobe!=='undefined'?Wardrobe.worn(state).map(x=>x?.name).filter(Boolean).join('、'):'';
     const host=r.from==='player'&&r.kind==='home';
-    const msg=`第${xunNo()}旬：主控与${name(who)}早已约定本旬在${where}${kinds[r.kind].label}，现在双方如约相见。邀请方为${r.from==='player'?'主控':name(who)}。${host?'主控备了'+(food.map(x=>x.item.name).join('、')||'寻常茶水')+'；只有列明的道具是主控事前备的，实际消耗由前端结算。':''}主控赴约穿着：${clothes||'当前装束'}。以两人的真实交情、位份、性情、可见近况及彼此旧事铺开有内容的交游。由约定的本人先开口，允许谈趣事、旧怨、共同兴趣或不同立场，有具体话题和行动，不要代玩家说话。用 scene.state="ongoing"、scene.who="${emp?'皇帝':who}"、scene.where="${where}"，parts 内至少一段本人亲口对白。开场只写相见，不另行扣物或数值。玩家结束对话后照常结算。 `;
+    const msg=`第${xunNo()}旬：主控与${name(who)}早已约定本旬在${where}${kinds[r.kind].label}，现在双方如约相见。邀请方为${r.from==='player'?'主控':name(who)}。${host?'主控备了'+(food.map(x=>x.item.name).join('、')||'寻常茶水')+'；只有列明的道具是主控事前备的，实际消耗由前端结算。':''}主控赴约穿着：${clothes||'当前装束'}。以两人的真实交情、位份与性情铺开交游。由约定的本人自然开口，可聊眼前风物、吃食、共同兴趣或趣事；先让主控接话，话题转到旧事或近况时再自然承接，不要代玩家说话。用 scene.state="ongoing"、scene.who="${emp?'皇帝':who}"、scene.where="${where}"，parts 内至少一段本人亲口对白。开场只写相见，不另行扣物或数值。玩家结束对话后照常结算。 `;
     UI.closeSheet();
     Game.round1(msg,'赴约·'+name(who),0,{skipDice:true,forceScene:true,whoHint:emp?'皇帝':who,hostGuest:host?who:undefined,displayGuest:!emp&&host?who:undefined,
       socialAppointment:{id:key,where,who,food:food.map(x=>x.key)},mode:{kind:'act',who:emp?'皇帝':who,text:'赴约·'+name(who),ctx:[who,name(who)]}});

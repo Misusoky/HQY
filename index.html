@@ -418,6 +418,18 @@ if (navigator.standalone === true ||
   </div>
 </dialog>
 
+<dialog id="spyInvestigationDialog" class="rules-dialog menu-gauze" oncancel="event.preventDefault();Game.finishSpyInvestigation()" aria-labelledby="spyInvestigationTitle">
+  <div class="rm-card">
+    <div class="rm-title" id="spyInvestigationTitle" tabindex="-1" autofocus>查证结果</div>
+    <div class="rm-body">
+      <p id="spyInvestigationStory" style="white-space:pre-line"></p>
+      <p class="case-risk" id="spyInvestigationEffect"></p>
+      <p class="sheet-note" id="spyInvestigationStatus" aria-live="polite"></p>
+    </div>
+    <div class="rm-ops"><button type="button" id="spyInvestigationDone" class="btn btn-primary btn-paper" onclick="Game.finishSpyInvestigation()">知道了</button></div>
+  </div>
+</dialog>
+
 <dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
@@ -700,14 +712,14 @@ if (navigator.standalone === true ||
   </form>
 </dialog>
 <script src="js/content.js?v=370"></script>
-<script src="js/rules.js?v=377"></script>
+<script src="js/rules.js?v=421"></script>
 <script src="js/wardrobe.js?v=370"></script>
-<script src="js/social-visits.js?v=370"></script>
-<script src="js/storage.js?v=377"></script>
+<script src="js/social-visits.js?v=421"></script>
+<script src="js/storage.js?v=421"></script>
 <script src="js/sfx.js?v=370"></script>
 <script src="js/formal-ink.js?v=370"></script>
-<script src="js/model.js?v=370"></script>
-<script src="js/ui.js?v=386"></script>
+<script src="js/model.js?v=421"></script>
+<script src="js/ui.js?v=421"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=377"></script>
 <script src="js/fit-pose.js?v=370"></script>
@@ -725,8 +737,8 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=370"></script>
 <script src="js/studio-practice.js?v=370"></script>
 <script src="js/poetry-meet.js?v=370"></script>
-<script src="js/game.js?v=377"></script>
-<script src="js/panel-guides.js?v=377"></script>
+<script src="js/game.js?v=421"></script>
+<script src="js/panel-guides.js?v=421"></script>
 <script src="js/courtyard-planting.js?v=370"></script>
 </body>
 </html>

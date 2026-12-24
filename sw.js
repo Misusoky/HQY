@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-386';
+const VERSION = 'hqy-421';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -18,14 +18,14 @@ const ASSETS = [
   './css/garden-apothecary.css?v=370',
   './css/studio-practice.css?v=370',
   './js/content.js?v=370',
-  './js/rules.js?v=377',
+  './js/rules.js?v=421',
   './js/wardrobe.js?v=370',
-  './js/social-visits.js?v=370',
-  './js/storage.js?v=377',
+  './js/social-visits.js?v=421',
+  './js/storage.js?v=421',
   './js/sfx.js?v=370',
   './js/formal-ink.js?v=370',
-  './js/model.js?v=370',
-  './js/ui.js?v=386',
+  './js/model.js?v=421',
+  './js/ui.js?v=421',
   './js/fit-portraits.js?v=386',
   './js/dressing.js?v=377',
   './js/fit-pose.js?v=370',
@@ -43,8 +43,8 @@ const ASSETS = [
   './js/arts-practice.js?v=370',
   './js/studio-practice.js?v=370',
   './js/poetry-meet.js?v=370',
-  './js/game.js?v=377',
-  './js/panel-guides.js?v=377',
+  './js/game.js?v=421',
+  './js/panel-guides.js?v=421',
   './js/courtyard-planting.js?v=370',
 
   './assets/appearance/portrait.webp',

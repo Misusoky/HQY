@@ -1321,6 +1321,13 @@ const UI={
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
     if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
     if(courtIntelObservation(r))return back+`<div class="sec"><div class="nd-nm">${esc(dispName(r.suspect))} · 眼线见闻</div><div class="sheet-note">${esc(r.report)}</div><div class="sheet-note">仅供知悉，没有可追查的线索。</div></div>`;
+    if(r.source==='spy'&&(r.spyInvestigation||!r.closed)){
+      const result=r.spyInvestigation,ok=!!courtIntelInquiry(r,r.steps.find(step=>!r.found.includes(step.id)));
+      return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
+        <div class="sec spy-direct-intel">${result?`<div class="sec-cap">查证结果</div><div class="sheet-note">${esc(result.story)}</div><div class="sheet-note">${esc(result.summary)}</div>`:
+        r.archived?'':`<div class="sheet-note">查证成算 ${SPY_INVESTIGATION_CHANCE}% · 查实后有机会获得把柄</div><button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.openCourtIntel(this.dataset.id)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>去查</span><span class="cnt">›</span></button>`}</div>
+        ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
+    }
     const steps=r.steps.map(step=>{
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
@@ -3283,7 +3290,8 @@ const UI={
       <div class="sheet-note" style="margin-top:10px">${it.mat?'入手作料。':'入行囊。'}</div>`;
   },
   relInfo(who){
-    const r=(state.relationships||{})[who];
+    const staff=palaceStaffInfo(state,who),r=(state.relationships||{})[who]??(staff?layoutRelation(state,who).r:undefined);
+    if(staff&&r==null)return {tag:state.npcs?.[who]?.known?'初识':'未相识',cls:'p-mid',num:0,label:'好感'};
     const isObj=r&&typeof r==='object';
     const val=isObj?r.value:r;
     const num=(typeof val==='number')?val:null;
@@ -3293,7 +3301,7 @@ const UI={
     }
     const cls=num==null?'p-mid':(num>=50?'p-good':(num>0?'p-mid':'p-bad'));
     const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
-    return {tag,cls,num,label:isObj&&r.type==='好感'?'好感':'关系'};
+    return {tag,cls,num,label:staff||isObj&&r.type==='好感'?'好感':'关系'};
   },
   relBadge(who,info=this.relInfo(who)){
     const {tag,cls,num}=info;
@@ -3452,7 +3460,7 @@ const UI={
     Object.entries(npcs).forEach(([id,n])=>{
       for(const key of [n?.name,n?.realName])if(key&&key!==id&&!Object.hasOwn(npcs,key))aliases.set(key,id);
     });
-    const ids=[...new Set([...Object.keys(npcs).filter(id=>npcs[id]?.known),...rels].map(id=>aliases.get(id)||id))];
+    const ids=[...new Set([...Object.keys(npcs).filter(id=>npcs[id]?.known||palaceStaffInfo(state,id)?.public),...rels].map(id=>aliases.get(id)||id))];
     const top=[],others=[],seenTop=new Set();
     for(const id of ids){
       if(household.has(id)||consortSet.has(id)||exits.has(id)||npcStoryExit(state,id))continue;
@@ -3462,8 +3470,7 @@ const UI={
         if(!seenTop.has(kind)){top.push(id);seenTop.add(kind)}
         continue;
       }
-      const staff=/宫女|宫婢|宫人|侍女|太监|内侍|宦官|掌事姑姑|嬷嬷|女官|女史/;
-      if(staff.test(n?.rank||'')||staff.test(id)||staff.test(n?.name||''))others.push(id);
+      if(palaceStaffInfo(state,id))others.push(id);
     }
     const row=(who,badge='')=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',badge);
     const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup${badge==='已故'?' court-departed':''}"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
@@ -3471,7 +3478,7 @@ const UI={
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
     const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
     return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
-      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('别宫宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
+      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('其他宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
@@ -3591,8 +3598,10 @@ const UI={
     };
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
-    const bond=this.relInfo(id);
+    const bond=this.relInfo(id),staff=palaceStaffInfo(state,id);
     const showBond=bond.num!=null&&!exit;
+    const cost=focusEnergyCost('社交拜访');
+    const visit=staff&&!exit?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.visitPalaceStaff(this.dataset.id)" ${phase!=='FOCUS_SELECT'||courtDetained()||npcVisitedThisXun(id)||Number(state.energy)<cost?'disabled':''}>${npcVisitedThisXun(id)?'本旬已拜访':'拜访 · 精力 '+cost}</button></div>`:'';
     const identity=`<div class="nd-head npc-portrait">
         <div class="portrait-sprig" aria-hidden="true"></div>${avatarHtml(id,'nd-av')}
         <div class="portrait-caption">
@@ -3611,9 +3620,10 @@ const UI={
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button><div class="npcbody" data-exit="${escAttr(exit||'')}">
       ${identity}
       ${section('overview','概况',overview)}
+      ${visit}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
-      ${exit?'':section('mind',ta+'对你',this.mindSection(id))}
+      ${exit||staff&&!n?.known?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
   },
   npcTimelineHtml(id,full=false){
