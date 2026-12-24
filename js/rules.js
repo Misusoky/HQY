@@ -9074,7 +9074,7 @@ function dialogueFactPrompt(s,ctx,review=false){
   const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
     '顶层 dialogueFacts 数组，无事省略。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
-    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际答复或动作，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两填 amount 正整数、payer 出资人、carrier 经手人（直交留空）、target 最终收受人（主控写 player）。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
     '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
@@ -9193,6 +9193,52 @@ function dialogueNamedGiftObjects(text){
   }
   return names;
 }
+// 以赠与方的处分意愿和接收方的实际接手共同确认来礼，物件名称必须有双方实录。
+function dialogueGiftFromReceipt(s,ctx,rows,i,facts){
+  const rec=rows[i],receipt=String(rec?.text||'');
+  if(rec?.type!=='player'||dialogueGiftResponse(receipt)!=='accepted'||
+    !/[（(][^）)]*(?:接过|接下|接在手|收进|收入|揣进|拢入|纳入|握在|放入)/.test(receipt)||
+    /借来|借用|借看|看完|稍后还|还给|代收|代拿|替.{0,8}(?:收|拿)/.test(receipt))return null;
+  const current=rows.slice(0,i).findLastIndex(r=>r.type==='player');
+  const prior=rows.slice(current+1,i).filter(r=>['say','act'].includes(r.type));
+  const speakers=[...new Set(prior.map(r=>canonicalSceneWho(r.who)).filter(Boolean))];
+  const npc=canonicalSceneWho(rec.listener)||canonicalSceneWho(ctx.who);
+  if(!npc||speakers.length!==1||speakers[0]!==npc||!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))return null;
+  const names=dialogueNamedGiftObjects(receipt);
+  if(names.length!==1)return null;
+  const item=names[0],stock=dialogueGiftStock(item);
+  if(!stock)return null;
+  // 本次赠与的实物应当在赠与方的言行中出现，名称由明确的物件而非包装、纹样或玩家假定决定。
+  const candidates=[];
+  for(const [j,r] of prior.entries()){
+    const t=String(r.text||'');
+    if(/[？?]/.test(t)||FACT_LATER.test(t)||TASK_STILL_WAITING.test(t)||/(?:^|[，,。；;])(?:待|等)[^，,。；;]{1,22}(?:再|后|才|便|就|罢|吧)/.test(t)||dialogueRefusal(t)||GIFT_CANCEL.test(t)||
+      /借|代送|转交|转赠|给你看|给您看|展示|试戴|试用|还给|归还|送去|送往/.test(t)||
+      Object.keys(s.npcs||{}).some(id=>id!==npc&&Game.proxyReceiptName(id,t)))continue;
+    const report=facts.find(f=>f.kind==='gift'&&f.target==='player'&&canonicalSceneWho(f.npc)===npc&&
+      f.item===item&&f.stage==='done'&&f.source===r.type&&typeof f.answer==='string'&&
+      receipt.includes(f.answer)&&GIFT_TAKE.test(f.answer)&&
+      dialogueTaskProof({...f,speaker:npc,op:'add'},[r],2));
+    const grant=t.split(/[。；;！？!?\n]/).some(clause=>!FACT_TENTATIVE.test(clause)&&
+      !dialogueRefusal(clause)&&/(?:送|赠|赏|赐|留|给).{0,10}(?:你|您|娘娘|小主|妹妹|姐姐)|(?:拿去|收着|收下|笑纳|归你|归您|带走|留作|留个|就当|权当|算作|算是|作个).{0,12}(?:礼|心意|谢意|纪念|念想|留念|念物)|(?:归你|归您|(?:你|您|娘娘|小主|妹妹|姐姐).{0,6}(?:收下|收着|拿去|拿着|留着|带走)|(?:拿去|拿着|带走|收下|收着|留着)(?:罢|吧))/.test(clause));
+    const handed=r.type==='act'&&GIFT_HAND.test(t);
+    if(!grant&&!handed&&!report)continue;
+    const donorText=prior.slice(0,j+1).map(q=>q.text).join('。');
+    // 若接收人补上了纹样等修饰，只以赠与方真正指明的物件为准。
+    const shared=donorText.includes(item)?item:[...Array(Math.max(0,item.length-2))].map((_,k)=>item.slice(k+1))
+      .find(n=>t.includes(n)&&dialogueGiftStock(n));
+    if(!shared)continue;
+    const delivered=dialogueGiftStock(shared);
+    candidates.push({npc,item:shared,name:delivered.name,start:rows.indexOf(r),stage:'accepted',handed:true});
+  }
+  if(!candidates.length)return null;
+  // 接手之后赠与方必须仍认可交付；拒绝、撤回或者借用不形成玩家的所有权。
+  const next=rows.slice(i+1);
+  const end=next.findIndex(r=>r.type==='player');
+  const answer=next.slice(0,end<0?next.length:end).filter(r=>['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===npc);
+  if(!answer.length||answer.some(r=>dialogueRefusal(r.text)||GIFT_CANCEL.test(r.text)||TASK_STILL_WAITING.test(r.text)||/借给|借用|只是借|须.{0,5}归还|还给我|不许拿走|不是给你|不是送你/.test(r.text)))return null;
+  return candidates.at(-1);
+}
 function settleIncomingGifts(s,ctx,rows,facts){
   const list=ctx.incoming??=[],notes=[];
   const candidates=facts.filter(f=>f?.kind==='gift'&&f.target==='player'&&typeof f.item==='string'&&f.item.length<=46&&
@@ -9227,9 +9273,16 @@ function settleIncomingGifts(s,ctx,rows,facts){
       if(named.length)open=named;
       else if(dialogueNamedGiftObjects(t).length)open=[];
       else open=open.filter(g=>!rows.slice(g.last+1,i).some(x=>x.type==='player'||x.type==='say'&&canonicalSceneWho(x.who)!==g.npc));
+      if(!open.length&&answer==='accepted'){
+        const pair=dialogueGiftFromReceipt(s,ctx,rows,i,candidates);
+        if(pair&&!list.some(g=>g.npc===pair.npc&&g.name===pair.name)&&
+          !(s.dialogueReceipts||[]).some(x=>x.turn===s.turn&&x.kind==='gift'&&x.npc===pair.npc&&x.item===pair.name)){
+          list.push(pair);open=[pair];
+        }
+      }
       if(open.length!==1)continue;
       const g=open[0];
-      if(!named.length&&r.listener&&r.listener!==g.npc&&!candidates.some(f=>f.answer===t&&canonicalSceneWho(f.npc)===g.npc&&f.item===g.item))continue;
+      if(!named.length&&r.listener&&canonicalSceneWho(r.listener)!==g.npc&&!candidates.some(f=>f.answer===t&&canonicalSceneWho(f.npc)===g.npc&&f.item===g.item))continue;
       if(answer==='refused')g.closed='refused';
       else{
         g.stage='accepted';
