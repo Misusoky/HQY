@@ -631,3 +631,21 @@ test('代交前已实际接手，附带未来拒收退回条件并不取消当�
   assert.equal(run('state.dialogueReceipts.at(-1).stage'),'returned');
   assert.equal(run('relNumOf("方嫔")'),50);
 });
+test('代递原单的当面返还按归还语义结算，拒绝归还、计划归还、短款与转交他人不核销',()=>{
+  for(const [reply,expected] of [
+    ['回身从袖中取出那三两银子，双手捧还',20],
+    ['从袖中取出三两银子，当面递还',20],
+    ['将三两银子悉数奉还',20],
+    ['说改日把三两银子交还',17],
+    ['只拿出三两银子看了看',17],
+    ['立在原地，不肯归还三两银子',17],
+    ['将二两银子双手捧还',17],
+    ['将三两银子交还方嫔',17],
+  ]){
+    const run=household();
+    run(`turnTalk('请将这三两银子转交给方嫔。',[part('act','双手接过银子。')]);`);
+    assert.equal(run('state.protagonist.silver'),17);
+    run(`turnTalk('先不送了，把原来的三两银子还给我。',[part('act',${JSON.stringify(reply)})]);closeTalk();closeTalk();`);
+    assert.equal(run('state.protagonist.silver'),expected,reply);
+  }
+});

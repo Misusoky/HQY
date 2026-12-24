@@ -9435,13 +9435,18 @@ function silverReceiptProof(g,text){
       !Game.proxyReceiptName(g.carrier,after)&&/(?:收下|收了|收妥|收好|收进|收入|领受|领下|笑纳|留下)/.test(after);
   });
 }
+const SILVER_RETURN=/(?:原路|原数|原样|全数)?(?:带回|拿回|取回|捧回|送回|退回|归还|还给|还回|[退交奉送捧递缴]还)/;
 function settleSilverReport(s,entry,text,status,finalReply=false,personal=false){
   const g=entry?.proxyGift;
   if(!g?.amount||!s.pending?.includes(entry))return '';
   const unavailable=!dialogueActorAvailable(s,g.target)||!dialogueActorAvailable(s,g.carrier);
   const received=status==='received'&&!unavailable&&dialogueFriendly(s,g.target)&&(personal||silverReceiptProof(g,text));
-  const returned=status==='returned'&&silverAmountAgrees(g,text)&&!FACT_TENTATIVE.test(text)&&text.split(/[，,。；]/).some(t=>
-    /带回|交还|奉还|退还|退回|送还|送回|拿回/.test(t)&&!/未|没|不|[？?]|正要|准备/.test(t)&&!FACT_LATER.test(t));
+  const returned=status==='returned'&&silverAmountAgrees(g,text)&&!FACT_TENTATIVE.test(text)&&text.split(/[，,。；]/).some(t=>{
+    const verb=t.match(SILVER_RETURN);
+    if(!verb||/未|没|不|[？?]|正要|准备/.test(t)||FACT_LATER.test(t))return false;
+    const destination=t.slice(verb.index+verb[0].length);
+    return !Object.keys(s.npcs||{}).some(id=>id!==g.payer&&id!==g.carrier&&Game.proxyReceiptName(id,destination));
+  });
   // 无法履行时按原路退回。回话缺证或与原账冲突时保留在途，不擅自改作退银。
   if(!received&&!returned&&!(finalReply&&unavailable))return '';
   if(!moveDialogueSilver(s,'',received?g.target:g.payer,g.amount))return '';
@@ -9585,15 +9590,15 @@ function settleSpokenSilverReport(s,row,npc,q,fact){
 function linkedSilverReturn(s,entry,rows,i,npc,fact){
   const g=entry?.proxyGift,r=rows[i];
   if(!g?.amount||npc!==g.carrier||fact&&(fact.stage!=='returned'||fact.amount!=null&&fact.amount!==g.amount||fact.payer&&fact.payer!==g.payer||fact.carrier&&canonicalSceneWho(fact.carrier)!==g.carrier)||r.type!=='act'||!SILVER_OBJECT.test(r.text)||
-    FACT_TENTATIVE.test(r.text)||FACT_LATER.test(r.text)||!GIFT_HAND.test(r.text)||
-    !/(?:递|交|奉|捧|送|还)[^。！？；]{0,14}(?:你|您|娘娘|小主)/.test(r.text))return '';
+    FACT_TENTATIVE.test(r.text)||FACT_LATER.test(r.text)||!(GIFT_HAND.test(r.text)||SILVER_RETURN.test(r.text))||
+    !(/(?:递|交|奉|捧|送|还)[^。！？；]{0,14}(?:你|您|娘娘|小主)/.test(r.text)||SILVER_RETURN.test(r.text)&&/原样|原数|原封|全数|双手|亲手|当面/.test(r.text)))return '';
   const parts=[r.text];
   for(let j=i+1;j<rows.length&&['act','say'].includes(rows[j].type)&&canonicalSceneWho(rows[j].who)===npc;j++)parts.push(rows[j].text);
   const q=parts.join('。');
   if(Object.keys(s.npcs||{}).some(id=>id!==npc&&id!==g.target&&Game.proxyReceiptName(id,q)))return '';
   // 原单唯一、实物递回且同一轮说明原款退还，才把分散动作和口述合在一起核收。
   if(!/(?:原样|原数|原封|全数|一枚(?:也)?没少|一两(?:也)?没少|一分不差)/.test(q)||
-    !parts.some(t=>t.split(/[，,。；]/).some(x=>/退还|退回|奉还|交还|还给|送回|带回/.test(x)&&!FACT_TENTATIVE.test(x)&&!FACT_LATER.test(x)&&!/没|未|不|要|准备/.test(x))))return '';
+    !parts.some(t=>t.split(/[，,。；]/).some(x=>SILVER_RETURN.test(x)&&!FACT_TENTATIVE.test(x)&&!FACT_LATER.test(x)&&!/没|未|不|要|准备/.test(x))))return '';
   return settleSilverReport(s,entry,q,'returned');
 }
 function settleSilverRows(s,ctx,rows,facts){
