@@ -38,6 +38,10 @@ function fixture({realContext=false}={}){
     const offer={id:'闻采女',round:1};
     const payload=(quote=oath,target=offer.id)=>({quote,target});
     const say=(text=oath,who='皇帝',type='say')=>({type,who,text});
+    const collect=()=>{
+      const row=state.pending.find(x=>x.dialogueGift?.stage==='arrived');
+      return dialogueGiftAnswer(state,row,true);
+    };
     const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
   `);
   return {run,async turn(text,reply){
@@ -113,7 +117,7 @@ test('同一轮有明确日期和无条件应允时，模型漏字段也不丢�
   await turn('求陛下多去看看我的族妹。',reply('朕三月下旬去看看她。'));
   assert.equal(run('allyVisitPending()?.work.due'),5);
 });
-test('一诺一单：NPC答应送布先排回音，到期只入一件；玩家许诺留待自行交物',()=>{
+test('一诺一单：NPC答应送布先排回音，到期收下只入一件；玩家许诺留待自行交物',()=>{
   const {run}=fixture();
   run(`
     sceneCtx.who='沈美人';
@@ -127,6 +131,9 @@ test('一诺一单：NPC答应送布先排回音，到期只入一件；玩家�
   assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[1]))"),/三月下旬有回音.*届时在「本旬新鲜事」/s);
   assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[0]))"),/选物提交.*《春山图》/s);
   run('state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();');
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
+  assert.equal(run('collect()'),'');
   assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').reduce((a,x)=>a+x.count,0)"),1);
   assert.equal(run('state.pending.length'),1);
   assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人依约.*上等素绢/);
@@ -254,7 +261,7 @@ test('非对话剧情真的发生结果，已有待办可就地结清；不从�
   assert.equal(run('state.pending.length'),0);
   assert.match(run('p.changes.at(-1)'),/待办办结.*荐书回话/);
 });
-test('收到现有的约赠物，跨场从原条办结，只发一份并过滤重复物品回写',()=>{
+test('旁白不能替主控签收，约赠物跨场从原条办结，只发一份并过滤重复物品回写',()=>{
   const {run}=fixture();
   run(`
     sceneCtx.who='沈美人';
@@ -266,6 +273,8 @@ test('收到现有的约赠物，跨场从原条办结，只发一份并过滤�
       taskUpdates:[{op:'done',id:'T1',result:'success',source:'narr',quote:line}]};
     Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});next();
   `);
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
   assert.equal(run('state.pending.length'),0);
   assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').length"),1);
   assert.equal(run("p.statePatch['inventory.add'].length"),0);
@@ -286,9 +295,11 @@ test('实机复现：先推辞素绢、改送碎绢；玩家接受后本轮立�
   await turn('多谢。',taskScene(repeat));
   assert.equal(run('state.pending.length'),1);
   run('state=JSON.parse(JSON.stringify(state));next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
   assert.equal(run('state.pending.length'),0);
   assert.equal(run("state.inventory.find(x=>x.name==='碎绢').count"),1);
-  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='约定/送到').text"),/碎绢.*已入行囊/);
+  assert.match(run("npcLifeReadyNews().find(r=>r.kind.startsWith('约定/送到')).text"),/碎绢.*尚未收下/);
 });
 
 test('实机复现：玩家说以后送已有帕子，不等收场、不提前扣；真正交付才关单',async()=>{
@@ -352,9 +363,11 @@ test('实机回放：碎绢只在动作里，十一月上旬只在台词里，�
   assert.match(run("messages.at(-1)"),/待办已记下.*碎绢.*冬月上旬有回音/);
   assert.equal(run("state.inventory.length"),0);
   run("state.pending=normalizePending(state.pending,state.turn);state.turn++;state.time.month=11;state.time.xun='上旬';npcLifePrepare();dialogueGiftArrivalTick()");
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
   assert.equal(run("state.pending.length"),0);
   assert.equal(run("state.inventory.find(x=>x.name==='碎绢').count"),1);
-  assert.match(run("npcLifeReadyNews().find(r=>r.kind==='约定/送到').text"),/碎绢.*已入行囊/);
+  assert.match(run("npcLifeReadyNews().find(r=>r.kind.startsWith('约定/送到')).text"),/碎绢.*尚未收下/);
 });
 test('实机回放：同一句群里另有“不用着急给”，不影响前一件回礼；两个方向可同轮并存',async()=>{
   const {run,turn}=fixture();
@@ -452,6 +465,8 @@ test('NPC 说下次送你普通礼物：不等模型填字段，记在听回话�
   assert.equal(run("state.inventory.length"),0);
   assert.match(run("UI.questLedgerHtml()"),/听回话<\/h3>.*等沈美人送来 · 桂花糕/s);
   run("state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
   assert.equal(run('state.pending.length'),0);
   assert.equal(run("state.inventory.find(x=>x.name==='桂花糕')?.count"),1);
 });
@@ -499,6 +514,8 @@ test('多人同场，非当前对话对象亲口许礼也按本人登记；读�
   await turn('好呀。',reply);
   assert.equal(run('state.pending.length'),1);
   run("state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
+  assert.equal(run('state.inventory.length'),0);
+  assert.match(run('collect()'),/已收下/);
   assert.equal(run("state.inventory.find(x=>x.name==='桂花糕')?.count"),1);
   assert.equal(run('state.pending.length'),0);
 });

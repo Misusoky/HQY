@@ -1278,7 +1278,7 @@ const UI={
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(sceneNameNow(pendText(item),state))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
-    const giftReplies=incomingGifts.map(x=>pendingRow(x,pendingWaitLabel(x.work.due)||'等对方')).join('');
+    const giftReplies=incomingGifts.map(x=>pendingRow(x,x.dialogueGift.stage==='arrived'?'待收礼':pendingWaitLabel(x.work.due)||'等对方')).join('');
     const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
       (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
       feastDutyPending(x)?'席上验收':x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
@@ -1485,7 +1485,14 @@ const UI={
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.work?.next||'')}</div></div>
       <div class="sheet-note">礼成后见于「本旬新鲜事」和大事记，不用催办。</div>`;
     const work=item.work;
-    const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.allyVisit||item.dialogueGift?.direction==='receive';
+    if(item.dialogueGift?.direction==='receive'&&item.dialogueGift.stage==='arrived'){
+      const disabled=phase==='FOCUS_SELECT'?'':'disabled';
+      return back+`<div class="sec"><div class="nd-nm">来礼 · ${esc(item.dialogueGift.item)}</div>
+        <div class="sheet-note">${esc(work?.note||'')}</div></div>
+        <div class="setbtns"><button class="btn btn-primary" ${disabled} onclick="Game.answerIncomingGift('${key}',true)">收下</button>
+        <button class="btn btn-line" ${disabled} onclick="Game.answerIncomingGift('${key}',false)">谢绝</button></div>`;
+    }
+    const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.dialogueTask?.effect||!!item.allyVisit||item.dialogueGift?.direction==='receive';
     const otherHandles=item.dialogueTask?.actor==='npc'||item.dialogueGift?.direction==='receive';
     const cost=work?.due==null&&!otherHandles?focusEnergyCost('宫务'):0;
     const status=!work?'待办':waiting?pendingWaitLabel(work.due):work.due!=null&&!automatic?'可听回话':
@@ -1502,7 +1509,7 @@ const UI={
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
       ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
-       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">原物由宫女带着，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
+       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';

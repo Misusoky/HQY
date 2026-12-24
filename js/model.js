@@ -1633,7 +1633,7 @@ function guardExitedStory(p,s){
   if(blocked){p.hasEvent=false;delete p.scene;p.options=[];p.changes=[];p.todo=[];p.statePatch={};p.dossier=[];p._exitBlocked=true;delete p.pendingOutcome;delete p.schemeOutcome;delete p.itemOutcome;delete p.giftFollowup;delete p.proxyTransfer;}
   p.narrative=a;
   p.options=list(p.options,eligibleRow);
-  for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts']){
+  for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts','dialogueFacts']){
     if(p[k]!=null)p[k]=Array.isArray(p[k])?list(p[k],eligibleRow):eligibleRow(p[k]);
   }
   if(named(p.eventSource))delete p.eventSource;
@@ -1873,6 +1873,10 @@ function parsePayload(raw,inkForm=''){
   if(p.dossier!=null&&!Array.isArray(p.dossier))p.dossier=[];
   if(p.statePatch!=null&&(typeof p.statePatch!=='object'||Array.isArray(p.statePatch)))p.statePatch={};
   // Model effects are commands, not persistent state. Normalize the common nested form before the witnessed-action gate.
+  if(p.statePatch&&Object.hasOwn(p.statePatch,'dialogueFacts')){
+    if(p.dialogueFacts==null)p.dialogueFacts=p.statePatch.dialogueFacts;
+    delete p.statePatch.dialogueFacts;
+  }
   if(p.statePatch&&Object.hasOwn(p.statePatch,'residenceMove')){
     if(p.residenceMove==null)p.residenceMove=p.statePatch.residenceMove;
     delete p.statePatch.residenceMove;

@@ -280,20 +280,22 @@ test('宫市按月轮换、跨年连续三个月覆盖全部。旧档已售旧�
   assert.ok(run(`Fitting.dressingEnabled=false;marketFallback('1-1').length===20&&!UI.sheetMarket().includes('梳妆首饰')&&
     !UI.sheetCityMarket('eastMarket').includes('首饰铺')&&!ornamentGiftGuide()&&!feastOrnament(state,'great')`));
 });
-test('20 件首饰都能由人物依约送达。口头许诺不入囊，重复结算只送一次',()=>{
+test('目录首饰都能由人物依约送达。口头许诺不入囊，重复签收只送一次',()=>{
   const run=ornamentFixture();
   run(`const promiseGift=(npc,text)=>dialogueGiftBackfill(state,{who:npc,lines:[{who:'npc',name:npc,text}]},[{type:'say',who:npc,text}]);`);
   assert.equal(run("promiseGift('沈美人','明日送你桃枝绢花可好？').length"),0);
-  for(let i=0;i<20;i++){
+  for(let i=0;i<run('catalog.length');i++){
     const name=run(`catalog[${i}].name`);
     assert.equal(run(`promiseGift('沈美人','明日我送你'+catalog[${i}].name+'。').length`),1,name);
   }
   assert.equal(run('state.inventory.length'),0);
   run('state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);state.turn++;dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
-  assert.ok(run(`state.inventory.length===20&&state.inventory.every(it=>it.count===1&&it.src==='沈美人赠'&&
-    giftAllowed(it)&&dressingAllowed(it)&&it.kind==='首饰'&&Dressing.match(it))`));
+  assert.equal(run('state.inventory.length'),0);
+  run('for(const row of state.pending.slice()){dialogueGiftAnswer(state,row,true);dialogueGiftAnswer(state,row,true)}');
+  assert.ok(run(`state.inventory.length===catalog.length&&state.inventory.every(it=>it.count===1&&it.src==='沈美人赠'&&
+    giftAllowed(it)&&dressingAllowed(it)&&['首饰','妆品'].includes(it.kind)&&Dressing.match(it))`));
   assert.equal(run("promiseGift('皇帝','明日朕送你赤金双凤钗。').length"),1);
-  assert.ok(run(`state.turn++;dialogueGiftArrivalTick();const imperial=state.inventory.at(-1);
+  assert.ok(run(`state.turn++;dialogueGiftArrivalTick();dialogueGiftAnswer(state,state.pending[0],true);const imperial=state.inventory.at(-1);
     imperial.src==='御赐'&&!giftAllowed(imperial)&&!imperial.pawnable&&dressingAllowed(imperial)`));
   assert.ok(run(`addToInventory([{name:'海棠绒花',src:'御赐',pawnable:true}],{fromModel:true});
     const now=state.inventory.at(-1);now.kind==='首饰'&&!now.pawnable&&dressingAllowed(now)`));

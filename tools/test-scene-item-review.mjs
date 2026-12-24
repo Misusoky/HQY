@@ -114,6 +114,8 @@ test('马贵人收香篆与许诺木片独立结算：快进赠礼 +2、拒绝�
  assert.equal(run('state.pending[0].dialogueGift.direction'),'receive');
  assert.equal(run('state.pending[0].work.due'),34);
  run('state.turn=34;dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
+ assert.equal(run("state.inventory.some(i=>i.name==='木片')"),false);
+ assert.match(run('dialogueGiftAnswer(state,state.pending[0],true)'),/已收下/);
  assert.equal(run("state.inventory.find(i=>i.name==='木片').count"),1);
  assert.equal(run('state.pending.length'),0);
 });

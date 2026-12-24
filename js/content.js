@@ -1013,7 +1013,7 @@ const TURN_CORE = [
 '【时间与权限】每月上、下两旬，按存档日期，同旬可有多次行动。时间、精力、俸禄、份例、积分、商品、技艺修习、孕产、皇嗣成长、妃嫔名册与升降由游戏管，已经落账不重复。没有本轮明确的议位授权不改位份。短暂外出不改 location，宫外照本轮指令。',
 '【格式】{"narrative":"正文","haremNews":"","changes":[],"hasEvent":false,"options":[],"statePatch":{"log":"一句摘要"}}。正文必填字符串，例行≤70字、日常≤120字、重大≤'+NARRATIVE_LIMIT+'字，不用 emoji。haremNews 仅写可感知动态，传闻标明。changes 最多5条，每条≤20字。无选择时直接结算。statePatch 只写真变化，用点号路径和变动后总值，例如 "protagonist.silver"、"protagonist.attributes.体质"、"relationships.称谓.value"。不复写存档。',
 '【数值】普通变化±1—5，重大±5—20须有铺垫或代价，失去也结算，银两逐笔核。基础属性0—100，才华、才艺可过百，技艺过百进益递减至0—1。忌惮只随大事变。体质即气血，不超根基，恢复每旬至多+1。获准提升根基时同时写 protagonist.constitutionBase 和体质，至多+1。',
-'【物品】真正收交才写 statePatch["inventory.add"] 数组 [{name,count,note,usable,pawnable,mat?,matKind?,plotId?}]。名称不含件数，消耗/送出写负数。可消耗生效才 usable，御赐、信物、禁物及涉密不可典卖。纯材料标 mat:true 和类别。库存只列相关与近期物件，未列不推断丢失或虚构持有。'
+'【物品】日常对白的赠受、转交和银两只报交付事实，由游戏核实去向。其他物品真正收交才写 statePatch["inventory.add"] 数组 [{name,count,note,usable,pawnable,mat?,matKind?,plotId?}]。名称不含件数，消耗/送出写负数。可消耗生效才 usable，御赐、信物、禁物及涉密不可典卖。纯材料标 mat:true 和类别。库存只列相关与近期物件，未列不推断丢失或虚构持有。'
 ].join('\n');
 const TURN_CAST = [
 '【人物】npcs 键为稳定称谓，回写用键，正文用当前 name 与 rank。只用在册妃嫔及本宫 servants，不新造姓名位份。尊卑由低到高为官女子、采女、更衣、选侍、答应、常在、宝林、美人、才人、贵人、嫔、贵嫔、九嫔、妃、四妃、贵妃、皇贵妃、皇后。',
@@ -1093,8 +1093,8 @@ const COURT_INTEL_ASSESS_RULES=[
 
 ].join('\n');
 
-const SCENE_TALK_RESULT_RULE='【普通接话】只演当下这一轮。narrative 为空，changes=[]，statePatch={}。整场数值在玩家结束对话时结算。明确的任务进展按待办规则用 taskUpdates 引用现场原话。';
-const SCENE_ACTION_RESULT_RULE='【互动当场结算】照本轮动作的要求演出结果，只把这次动作直接造成的关系、物品、任务或其他指定变化写入 changes 与 statePatch，没有实际变化可以留空。由游戏扣除的精力或物品不重复记账。scene.state 仍是 ongoing；整场交谈的影响留到收尾。';
+const SCENE_TALK_RESULT_RULE='【普通接话】只演当下这一轮。narrative 为空，changes=[]，statePatch={}。实际交付和决定按对白事实核验，其余整场数值在玩家结束对话时结算。明确的任务进展按待办规则用 taskUpdates 引用现场原话。';
+const SCENE_ACTION_RESULT_RULE='【互动当场结算】照本轮动作的要求演出结果，只把这次动作直接造成的关系、物品、任务或其他指定变化写入 changes 与 statePatch，没有实际变化可以留空。由游戏核收的物品、银两、好感和精力不重复记账。scene.state 仍是 ongoing；整场交谈的影响留到收尾。';
 /* 收尾轮专用：只收束本场，不结算本旬养成 */
 const SCENE_SETTLE_RULES = [
 '- 以可见原话和最后决定为准，区分谁托付、谁经办、给谁。拒绝、暂缓、改口照实保留，不以散场代替同意。未来礼约、托人接手均非送达；无实际履行依据不销待办、不扣物、不补成绩。',
