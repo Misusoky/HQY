@@ -1866,3 +1866,26 @@ test('先点名争执，再写暗招。同一件东西可用简称，不放过�
   assert.equal(step(news.replace('借此笺','借此')).report,'据实简述');
   assert.equal(step(news+'，暗中另找人动手。').report,'据实简述');
 });
+
+// 新提案由实际的出手人、对手和经手人组成一份公报，背景不重复编写请托和答复。
+test('新公报按实际角色串起争端与作保结果，换边时角色不串线',()=>{
+  const r=game();r(registerPlan);
+  const row=r('draft({...proposal,stake:"名簿损坏由谁负责",news:"唐贵妃想请何贵人担保，李更衣不愿签字。",ifSigned:null,ifRefused:null},99)');
+  assert.equal(row.title,'结盟');
+  assert.equal(row.success,false);
+  assert.match(row.notice,/何贵人与唐贵妃的争议是「名簿损坏由谁负责」/);
+  assert.match(row.notice,/何贵人请经手旧织户名簿的李更衣为自己的说法担保/);
+  assert.match(row.notice,/李更衣怕被牵连，拒绝替何贵人担保/);
+  assert.doesNotMatch(row.notice,/唐贵妃想请何贵人担保|李更衣签了字/);
+  assert.equal(row.report,'据实简述');
+  const reverse=r(`const c=latest();const p={pair:{a:B,b:A},news:"何贵人请唐贵妃作保，唐贵妃拒绝。"};
+    courtMoveDispatch(c,p,'结盟',true,courtBondResult(npcLifeName(B),npcLifeName(A),npcLifeName(W),'结盟',true,false,false),'',false)`);
+  assert.match(reverse.notice,/唐贵妃请经手旧织户名簿的李更衣为自己的说法担保/);
+  assert.match(reverse.notice,/李更衣签了字，愿意为唐贵妃的说法作保/);
+  assert.doesNotMatch(reverse.notice,/何贵人请唐贵妃|拒绝/);
+  r('read();refresh()');
+  assert.equal(r('facts(W)[0].text'),row.notice);
+  const html=r('UI.layoutLedgerHtml()');
+  assert.match(html,/第 \d+ 旬/);
+  assert.match(html,/名簿损坏由谁负责/);
+});

@@ -768,7 +768,7 @@ const UI={
     const notices=[...(book.fixedResults||[]),...(book.currents||[]).flatMap(c=>c.trail||[])]
       .filter(row=>row?.heard!=null&&row.notice).sort((a,b)=>b.turn-a.turn);
     const bulletin=notices.length?'<section class="sec"><div class="sec-cap">宫中暗流 · 已阅公报</div>'+
-      notices.map(row=>'<p>'+esc(row.notice)+'</p>').join('')+'</section>':'';
+      notices.map(row=>'<div class="tl-item"><div class="tl-time">第 '+esc(xunNoOf(row.turn))+' 旬</div><p>'+esc(row.notice)+'</p></div>').join('')+'</section>':'';
     return pending+'<section class="sec"><div class="sec-cap">结案记录</div>'+
       (records.map(r=>`<details class="case-record"><summary>第 ${xunNoOf(r.turn)} 旬 · ${esc(r.title)} · ${esc(r.claim?r.goal:r.name)}</summary>
         ${r.claim||r.leverage?'<p>'+esc(r.claim||r.leverage)+'</p>':''}<p>${esc(r.summary)}</p>
