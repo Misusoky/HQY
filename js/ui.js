@@ -1941,7 +1941,8 @@ const UI={
       const dis=full||left<=0||lack;
       const gain=paceDelta(mealGainOf(d,i));
       const after=Math.min(ENERGY_MAX,energy+gain);
-      const tag=d.attr?`<span class="m-tag">${esc(d.attr==='体质'?'根基':d.attr)} +1</span>`:'';
+      const attrGain=d.attr==='体质'?paceDelta(1):Math.min(paceDelta(1),Math.max(0,100-(Number(p.attributes?.[d.attr])||0)));
+      const tag=d.attr?`<span class="m-tag">${esc(d.attr==='体质'?'根基':d.attr)} +${attrGain}</span>`:'';
       return `<button class="mealrow"${dis?' disabled':''} onclick="Game.eatDish(${i})">
         <span class="m-name">${esc(d.name)}</span>${tag}
         <span class="m-meta"><b>精力 +${after-energy}</b>${after-energy<gain?'（近满）':''}<br>${esc(String(d.cost))} 两${lack?' · 银两不足':''}</span></button>`;
@@ -4022,7 +4023,7 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">时间流速</div>
       ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!requestedFastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${requestedFastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
-      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}<span id="paceStatus">${esc(paceStatusText(state))}</span>。流速与行动数值倍率一起于下月生效，精力、标价、物品件数和门槛不变。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
+      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}<span id="paceStatus">${esc(paceStatusText(state))}</span>。流速与行动数值倍率一起于下月生效，精力消耗、标价、物品件数和门槛不变。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
       ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line court-ledger-link" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
       ${typeof DevNumbers!=='undefined'?DevNumbers.controls():''}`;
   },
