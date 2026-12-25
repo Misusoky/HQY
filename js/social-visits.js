@@ -24,7 +24,7 @@ const SocialVisits=(()=>{
   function chance(who,kind='home'){
     if(!available(state,who)||pending(state).some(r=>r.who===who))return 0;
     let c=inviteChance(who);
-    if(UI.isEmperorId(who))return kind==='home'?c:0;
+    if(UI.isEmperorId(who))return c;
     if(!c)return 0;
     const n=state.npcs[who],a=n.lifeArc||{},gap=Math.max(0,rankGapToMe(who));
     // 身子不便、宫务忙碌与位份礼数各有影响，同一近况只扣一次。
@@ -53,7 +53,7 @@ const SocialVisits=(()=>{
     if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
     if(courtDetained()){toast('禁足期间不便相邀');return}
     if(!inviteCandidates().some(c=>c.id===who)||!Object.hasOwn(kinds,kind)||!available(state,who)||
-      pending(state).some(r=>r.who===who)||(UI.isEmperorId(who)&&kind!=='home')){toast('此人眼下不便赴约');return}
+      pending(state).some(r=>r.who===who)){toast('此人眼下不便赴约');return}
     if(state.inviteTurn===state.turn){toast('本旬的帖子已经递过了');return}
     if((state.energy??0)<INVITE_ENERGY){toast('精力不足');return}
     const probability=chance(who,kind);
@@ -67,7 +67,7 @@ const SocialVisits=(()=>{
       UI.actResult('相邀 · '+name(who),'回帖已送来，'+name(who)+'愿与你'+kinds[kind].label+'。本旬可在「宫务 · 行事」赴约。',[]);
     }else{
       syncActionState();UI.updateStatusbar();UI.closeSheet();
-      UI.actResult('相邀 · '+name(who),inviteRefusalText(who),[]);
+      UI.actResult('相邀 · '+name(who),inviteRefusalText(who,kind),[]);
     }
   }
   function offer(v,next){

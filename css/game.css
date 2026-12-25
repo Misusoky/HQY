@@ -1280,7 +1280,16 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .setbtns{display:flex;gap:10px;margin-top:16px}
 .setbtns .btn{min-height:46px;font-size:15px;letter-spacing:.1em;text-indent:.1em}
 .social-kinds{margin:8px 0;gap:6px}.social-kinds .btn{flex:1;min-width:0;padding-inline:5px;letter-spacing:0;text-indent:0}
-.social-kinds .btn[aria-pressed=true]{background:var(--gauze-wash);color:var(--cinnabar);border-color:var(--line-strong)}
+#sheet .social-kinds .btn{position:relative}
+#sheet .social-kinds .btn[aria-pressed=true]{
+  background:var(--grain),linear-gradient(171deg,color-mix(in srgb,var(--card) 83%,var(--cinnabar)),color-mix(in srgb,var(--paper-deep) 78%,var(--cinnabar)));
+  color:var(--cinnabar);border-color:color-mix(in srgb,var(--line-strong) 55%,var(--cinnabar));
+  box-shadow:inset 0 1px #fff8e835,0 1px 3px #32221413;
+}
+#sheet .social-kinds .btn[aria-pressed=true]::after{
+  content:"";position:absolute;inset-inline-end:5px;top:50%;transform:translateY(-50%);
+  width:10px;height:10px;background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none;
+}
 .api-config{font-size:14px}
 .api-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:6px 0 14px}
 .api-fields label,.api-route label{color:var(--ink-soft)}

@@ -13831,7 +13831,7 @@ function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结
   for(const id of consortVisitIds())out.push({id,kind:'consort',name:dispName(id)});
   return out;
 }
-function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对象与交情分档
+function inviteRefusalText(who,kind='home'){ // 相邀落空：写好的回绝话，按对象与交情分档
   const pick=arr=>arr[Math.floor(Math.random()*arr.length)];
   const honor=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
   if(UI.isEmperorId(who)){
@@ -13840,7 +13840,7 @@ function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对�
     return absence
       ? pick([`${messenger}捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
               `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替${honor}寻空。”`])
-      : pick([`${messenger}捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
+      : pick([kind==='home'?`${messenger}捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`:`${messenger}捧着帖子出来：“陛下近来政务繁忙，怕是误了${honor}的雅兴，改日再约。”`,
               `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
               `${messenger}把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
   }

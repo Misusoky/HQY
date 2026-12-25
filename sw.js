@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-428';
+const VERSION = 'hqy-429';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -16,7 +16,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=403',
+  './css/game.css?v=429',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -29,14 +29,14 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=395',
-  './js/rules.js?v=427',
+  './js/rules.js?v=429',
   './js/wardrobe.js?v=239',
-  './js/social-visits.js?v=416',
+  './js/social-visits.js?v=429',
   './js/storage.js?v=420',
   './js/trial.js?v=331',
   './js/model.js?v=422',
   './js/sfx.js?v=216',
-  './js/ui.js?v=415',
+  './js/ui.js?v=429',
   './js/dev-numbers.js?v=224',
   './css/dev-numbers.css?v=172',
   './js/room-pan.js?v=216',

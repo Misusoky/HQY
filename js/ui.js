@@ -373,7 +373,7 @@ const UI={
     const kind=Object.hasOwn(SocialVisits.kinds,Game._socialKind)?Game._socialKind:'home';
     const used=state.inviteTurn===state.turn,low=(state.energy??0)<INVITE_ENERGY;
     const options=Object.entries(SocialVisits.kinds).map(([k,v])=>`<button class="btn btn-line" aria-pressed="${kind===k}" onclick="Game.chooseSocialKind('${k}')">${v.label}</button>`).join('');
-    const rows=inviteCandidates().filter(c=>kind==='home'||c.kind!=='emperor').map(c=>{
+    const rows=inviteCandidates().map(c=>{
       const pct=Math.round(SocialVisits.chance(c.id,kind)*100);
       const off=used||low||pct===0;
       return `<button class="npcrow"${off?' disabled style="opacity:.45"':''} data-id="${escAttr(c.id)}" onclick="Game.inviteNpc(this.dataset.id,'${kind}')"><span class="nr-name">${esc(dispName(c.id))}</span><span class="nr-depth">成算 ${pct}% · 精力 ${INVITE_ENERGY}</span></button>`;
