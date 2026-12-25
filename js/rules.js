@@ -1379,26 +1379,24 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     m==='争取'&&!c?'亲递御前或向对方交底求助，写清要她做什么':COURT_MOVE_RULES[m])).join('，');
   // 起意先争事，再挑人和手段，最后落到物件。不给默认行号，也不让最显眼的才艺代替人物处境。
   // 短笺给完整外壳，混写时只补一个字段，不能盖掉原本的剧情请求。
-  const bond=moves.includes('结盟')||moves.includes('策反');
   // 先选涉事的人、写明面上的争执，再谋划暗招，减少把尚未查出的做法写进旬报的情况。
   const shape=JSON.stringify(courtPlanShape(!!c));
   if(journal)return '\n【六宫谋划】另拟一招，尚未发生，不写进任何人的经过。'+
     (c||history.length||context.避开旧题和开手?.length?'\n已定前情 '+JSON.stringify(context):'')+'\n'+rows.join('\n')+
     '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。courtPlan各栏只能写这一行的妃嫔，不许从别行借人。move只填同行一个二字招名。'+
-    (c?'续上文，沿用原物。':'从本人的差事、亲历或所求找新利害和手段，同样的过程不能换名再演。stake填带“谁”或“能否”的问句。item填关键实物名，2至10字。')+
+    (c?'续上文，沿用原物。':'从本人的差事、亲历或所求找新利害和手段，同样的过程不能换名再演。stake填一句能独立理解的具体争议，比如谁担任哪项差事、谁应为哪件事负责。item填实际物件或文书的常用名称，2至10字。')+
     'why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
     '。seen写物件变化，sign是原物上能复验的痕迹，next写失手怎么办。各限20字。'+
-    'news只报公开分歧。两句白话，写全双方称谓和物件名，第一人想凭它办什么，第二人有何顾虑。此时尚未出手。'+(bond?COURT_NEWS_BOND:'');
+    COURT_NEWS_RULES;
   return (solo?'':'\n')+COURT_PLAN_RULES+(journal?'':'\n'+d.cast.map(id=>courtPortrait(id,!c)).join('\n'))+
     '\n前情 '+JSON.stringify(context)+'\n选一行，左方出手，右方承受。方括号里任选一招\n'+rows.join('\n')+
     '\n'+(solo?'只填一个JSON对象 {"narrative":"","statePatch":{"courtPlan":'+shape+'}}':
       '仅向原回包的 statePatch 增加 courtPlan 对象 '+shape+'。绝不能透露给主控或写入旁白、对白、人物近况和其余字段。')+
     '\n'+(c?'只续原事和物件。':
-      '凭本人差事、亲历或旧怨另选手段，不能只换称谓和物件。stake用一句带“谁”或“能否”的问句，写明哪件差事、谁的家人或前程受影响，限22字。item填相关实物短名，2至10字。')+
+      '凭本人差事、亲历或旧怨另选手段，不能只换称谓和物件。stake用一句完整的具体问句，写明争什么、谁的利益受影响，限22字。item填真实可理解的物件或文书常用名称，2至10字。')+
     'pair填行号。'+COURT_NEWS_RULES+
     '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
     '。seen只写旁人能看见的物件变化。sign是可复验的细节，next是失手后怎么办。各一句短话。'+
-    (bond?'\n'+COURT_NEWS_BOND:'')+
     (afterMove?'\n这招是对刚才插手的回应，留到下一旬才可能发生。眼前场景只演主控这一步，绝不可提前说出反应。':'');
 }
 
@@ -2236,6 +2234,17 @@ function courtPublicEnding(c,p,move,a,b,w,success){
 }
 function courtMoveDispatch(c,p,move,success,impact,prefix,first){
   const a=npcLifeName(p.pair.a),b=npcLifeName(p.pair.b),handler=courtHandler(c),w=handler?npcLifeName(handler):'';
+  // 新提案只交代争端，实际求助与答复按这一轮确定的人物和结果记述。
+  if((move==='结盟'||move==='策反')&&w&&!p.ifSigned&&!p.ifRefused){
+    const issue=courtPublicStake(c).replace(/[。！？]+$/,'');
+    const side=[a,b].find(name=>issue.startsWith(name));
+    const topic=courtConcealedTopic(issue,side);
+    const context=topic?courtPublicOpening(c,move,a,b,w,p.spokenSupport):a+'与'+b+'的争议是「'+issue+'」。'+
+      a+'请经手'+c.item+'的'+w+(p.spokenSupport
+        ?(move==='策反'?'改为替'+a+'说话。':'替自己说句话。')
+        :(move==='策反'?'改为替'+a+'担保。':'为自己的说法担保。'));
+    return {notice:context+prefix+impact,report:'据实简述',breakAt:context.length};
+  }
   const preliminary=courtPublicLeadText(c,p,move,a,b,w,first);
   const ending=courtPublicEnding(c,p,move,a,b,w,success);
   const bond=move==='结盟'||move==='策反';
@@ -10774,7 +10783,6 @@ function npcJournalRequest(seed){
   const prior=earlier.size?'【前情，已经结束】\n'+[...earlier].join('\n')+'\n【此刻的处境】\n':'';
   // 写下那行的行号和行动。局中已换人时按原名册重核，绝不能拿旧行号套新人。
   const proposal=docket&&{pair:'',move:'',...courtPlanShape(!!docket.id)};
-  if(proposal&&docket.pairs.some(p=>p.moves.some(m=>m==='结盟'||m==='策反')))Object.assign(proposal,{ifSigned:'',ifRefused:''});
   const messages=[{role:'system',content:NPC_JOURNAL_SYSTEM},{role:'user',content:
     prior+fmtTime()+'，名册共'+ids.length+'人。\n'+roster.join('\n')+
     (settled.length?'\n本旬已定，只接各自的反应，不再安排同一件事或编新证词：'+settled.join(' '):'')+
