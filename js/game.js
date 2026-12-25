@@ -9883,7 +9883,14 @@ const Game={
     if(ok){UI.renderSheet('设置');toast('已保存')}
     else toast(state?'保存失败':'当前没有可保存的进度');
   },
-  deleteSlot(key){localStorage.removeItem(key);UI.renderSheet('设置');toast('已删除')},
+  deleteSlot(key){
+    const slots=[SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)];
+    const index=slots.indexOf(key);
+    if(index<0||localStorage.getItem(key)===null)return;
+    const label=index===0?'自动存档':'档位 '+index;
+    if(!confirm('确定删除「'+label+'」吗？删除后无法恢复。'))return;
+    localStorage.removeItem(key);UI.renderSheet('设置');toast('已删除');
+  },
   exportSave(){
     const save=state?{state,history,xunStart:safePoint}:loadCurrent();
     if(!save){toast('当前没有可导出的进度');return}
