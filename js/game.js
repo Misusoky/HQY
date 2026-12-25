@@ -1219,8 +1219,8 @@ function finalPendingReply(act,item,payload,played=[]){
 function finalPendingReplyMessages(msg,extra=''){
   return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
 用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
-只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true}}。没办成用布尔值 false；正文已经是结果，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。`},
-    {role:'user',content:msg}];
+只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true}}。没办成用布尔值 false；正文已经是结果，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。仅当原委办对应实际迁居时，按照附加迁居契约给出 residenceMove。`},
+    {role:'user',content:msg+(extra||'')}];
 }
 // 暗流收场只接受旁证与台词，不让另一份整表或点路径补丁覆盖本地扣减。
 function keepCourtSettlement(payload){
@@ -6682,7 +6682,8 @@ const Game={
     for(const text of receipts)this.bubble('sys','',text);
     const residenceNote=residenceDialogue(state,p,witnessed);
     if(residenceNote){
-      if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>!/迁宫|迁居|赐居|搬迁|修建宫室/.test(String(v.topic||'')+' '+String(v.next||''))||!residenceAuthority(state,canonicalSceneWho(v.speaker)||v.speaker));
+      if(ctx)ctx.residenceConfirmed=true;
+      if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>v.kind!=='residence'&&!residenceLegacyOrder(state,v.topic));
       if(ctx)this.bubble('sys','',residenceNote);
       else (p.changes??=[]).push(residenceNote);
     }
@@ -6731,6 +6732,18 @@ const Game={
       ctx.silverReviewRows=rows.length;
       if(result.action)void settleTrialInk(result.action,result.raw);
     }catch(e){if(e.name!=='AbortError')console.warn('[银账复核]',e.message)}
+  },
+  async reviewSceneResidence(p,ctx,rows){
+    if(!ctx||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked||!rows.some(r=>r.type==='player'))return;
+    if(!residenceAuthority(state,'player')&&!rows.some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who)))return;
+    if(ctx.residenceConfirmed)return;
+    const owner=state,epoch=runEpoch;
+    try{
+      const result=await reviewSpokenResidence(owner,ctx,rows);
+      if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch)return;
+      if(result.move)p.residenceMove=result.move;
+      if(result.action)void settleTrialInk(result.action,result.raw);
+    }catch(e){if(e.name!=='AbortError')console.warn('[迁宫复核]',e.message)}
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
@@ -6880,7 +6893,7 @@ const Game={
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
-      if(endReq&&taskEnabled){await this.reviewSceneSilver(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;}
+      if(endReq&&taskEnabled){await this.reviewSceneSilver(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;await this.reviewSceneResidence(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;}
       if(endReq){if(settleAtXun(()=>{
         if(!p._exitBlocked)keepCourtReply(replyDraft,p._courtPlan);
         if(sceneCtx?.endingAtThreshold){
@@ -8057,7 +8070,7 @@ const Game={
       if(!result.unresolved){
         if(settleAtXun(()=>{
           residenceNote=residencePendingComplete(state,item,payload,result);
-          if(payload.residenceMove&&result.success&&!residenceNote){
+          if((payload.residenceMove||residenceLegacyOrder(state,item))&&result.success&&!residenceNote){
             result.success=false;result.note='原迁居安排未获实际核准，本次未迁居。';
             result.noReply=true;
           }

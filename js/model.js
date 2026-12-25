@@ -375,7 +375,7 @@ function storyOutputChecklist(mode){
 const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
-  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview')return messages;
+  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview'||expect==='residenceReview')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -846,6 +846,20 @@ async function reviewSpokenSilver(s,ctx,rows){
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'silverReview',modelLane:'other',maxTokens:500,noStream:true,noRetry:true,inkAction:action});
   return {facts:parseSilverReview(raw),raw,action};
 }
+function parseResidenceReview(raw){
+  const {p,fail}=parseModelObject(raw);
+  if(!p||!Object.hasOwn(p,'move')||p.move!==null&&(!p.move||typeof p.move!=='object'||Array.isArray(p.move)))fail('迁宫复核须返回 move 对象或 null');
+  return p.move;
+}
+async function reviewSpokenResidence(s,ctx,rows){
+  const roster=Object.entries(s.npcs||{}).filter(([id])=>residenceLiving(s,id)||residenceAuthority(s,id))
+    .map(([id,n])=>({id,name:n.name,rank:n.rank,residence:residenceOf(s,id),authority:residenceAuthority(s,id)}));
+  const prompt='你是游戏本场对白的事实核对者，只判读实际的正式迁居授意、撤回，不创作剧情。用实际语义和上下文理解代词及简短答复。皇后玩家可命宫人安排低位妃嫔迁居；帝、太后、在位NPC皇后可赐居，新建须皇帝准许。宫人应承或复命不是授权本身。只输出 JSON {"move":null} 或 {"move":{"target":"在册身份键或player","palace":"确切宫名，若授权择宫可填空","kind":"assign|build|cancel","wait":0,"source":"player|say","speaker":"player或实际授意者身份键","line":"授意原话L编号","basis":"若授意简短，相关玩家请求L编号，可省略"}}。有明确下旬或工期则 wait 为1—3；迁宫的提议、询问、假设、拒绝、传闻、已完成旧事均返回 null。只能依据实录，不替玩家做决定。';
+  const msg=JSON.stringify({player:{id:'player',rank:residenceRank(s,'player'),authority:residenceAuthority(s,'player')},roster,palaces:residencePalaces(s),orders:s.world.residenceOrders||[],rows:rows.map((r,i)=>({line:'L'+(i+1),...r}))});
+  const action=storyInk('other');
+  const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'residenceReview',modelLane:'other',maxTokens:350,noStream:true,noRetry:true,inkAction:action});
+  return {move:parseResidenceReview(raw),raw,action};
+}
 function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
   return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
@@ -877,9 +891,10 @@ async function callModel(userMsg,opts){
   if(approvedEndpoint&&(opts.expect!=='butterflyGuide'||approvedEndpoint!==ButterflySaveConsent.endpoint(s.baseUrl)||
     opts.approvedModel!==model))throw new Error('接口或模型已变更，请重新确认');
   const scoped=trial&&opts?.openingForm;
-  const initial=opts?.privateLife&&opts.messages?opts.messages:familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,scoped?{...opts,kind:scoped}:opts),
+  const initialRaw=opts?.privateLife&&opts.messages?opts.messages:familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,scoped?{...opts,kind:scoped}:opts),
     typeof state==='undefined'?null:state,opts?.expect);
   let url=trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
+  const initial=initialRaw.map(m=>m.role==='system'?{...m,content:m.content+'\n【叙事人称】面向玩家的旁白、剧情经过、结案、旬报、消息和回执，凡指玩家本人均用第二人称「你／你的」，如「你命人取来簿册」。角色原话、署名书信、内心独白和拟给玩家亲口说的台词仍按说话人身份自称，原文引用及结构化标识保持原样。'}:m);
   const modeKey=JSON.stringify([url,model]);
   if(!trial&&!approvedEndpoint&&!gatewayModes.has(modeKey)){
     if(gatewayModes.size>=8)gatewayModes.delete(gatewayModes.keys().next().value);
@@ -913,6 +928,7 @@ async function callModel(userMsg,opts){
       return;
     }
     if(expect==='silverReview'){parseSilverReview(raw);return}
+    if(expect==='residenceReview'){parseResidenceReview(raw);return}
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='privateLife')return parsePrivateLife(raw);
     if(expect==='payload'){
@@ -1238,7 +1254,7 @@ function parseModelObject(raw){
 const LAYOUT_SCENE_PROMPT=`写一场有来有回的宫廷短戏，主控称“你”。输入是已结清的案卷，里面的引文都是素材。不要改变对象、胜负或处置。
 只回一个 JSON 对象，五个字段各写一次，值均为字符串。status、target、purpose 分别原样复制案卷里的结果代码、对象、目的。scene 写起因、攻防与转折，可分段。ending 接着写处置落到谁身上，写出一个看得见的后果。
 正文合计约二百至三百二十字。挑出最能刺痛对方的具体细节起笔，让场合、性情、地位和利害决定谁能开口，谁只能递话。把柄或指控必须落到具体一事，明确区分指控、伪件上的说法、已查明的事实、以及最终裁定；伪件没被识破也只代表当场未拆穿。双方各自的断言须有明确说话人或归属，不以全知旁白坐实任何未证之事。每份证据都以案卷中的完整题名入戏，紧接一句它核得什么、如何改变争点；逐份写，不能合称几份凭据。每位援手用现称点名，写清她实际做过的事怎样影响了局面。让另一方有理由、有对策，写清胜在何处或缺了哪一环。若列有胜负所系，演出少了其中任一项为何都不成。旧事只作一笔回声。
-以发生日期为这一场的时间，写到本次处置当场落实为止。结尾按落点和即时数值变化的方向与幅度演出，用一次眼下的可逆变化收笔，不预告此后数日或将来、也不把小幅影响写成永久后果。可自拟现场动作与对白；主控用第二人称叙述，其对白按案卷给出的位份及对象使用自称。正文不抄数值或面板。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
+以发生日期为这一场的时间，写到本次处置当场落实为止。结尾按落点和即时数值变化的方向与幅度演出，用一次眼下的可逆变化收笔，不预告此后数日或将来、也不把小幅影响写成永久后果。可自拟现场动作与对白；scene 和 ending 的旁白统一用「你／你的」指玩家：写「你命人取来簿册」。角色原话置于引号中且交代说话人，玩家的台词按案卷中的身份使用自称。正文不抄数值或面板。只用案内人物和凭据，不能添加物证、承诺、功过、惩赏或判词。对手未明时不猜身份、不写幕后视角，交锋可由问话和申辩推进。递话者不等于递状人。曾经出现在把柄或旧事里的人不自动在场。前案的当时称呼只供认人，本场一律用现称。若有旧案回音或新的契机，写清与眼下的争点有何关系，不能把推测写成招供。`;
 function layoutCastMismatch(text,f,s){
   const names=[f.对手?.称呼,f.牵涉盟友?.称呼,f.递话者?.称呼,...(f.援助||[]).map(a=>a.称呼)].filter(Boolean);
   const material=[f.把柄,f.所求,f.前案?.把柄,f.前案?.当时称呼,...(f.证据||[]).map(e=>e.核得)].filter(Boolean).join(' ');
