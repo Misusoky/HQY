@@ -730,7 +730,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
 .tab[data-festival-unread] .festival-tab-dot{display:block}
-.tab[data-response-pending] .festival-tab-dot{display:block}
+.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
@@ -3273,3 +3273,11 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .studio-sprig[data-hue=青],.studio-sprig[data-hue=绿],.studio-sprig[data-hue=无]{color:#72846b}
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
 .cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
+
+.heir-family{margin:12px 0 8px}
+.heir-family .npcrow{min-height:44px}
+.heir-family .npcrow:disabled{opacity:.48}
+.heir-request{padding:8px 10px;border-left:2px solid var(--cinnabar);margin:6px 0;color:var(--ink);font-size:13px;line-height:1.6}
+.heir-family-result .heir-story{font-size:15px;line-height:1.85;margin:10px 0}
+.heir-garden-view{width:100%;height:clamp(92px,24vw,150px);background:var(--paper-deep) url('../assets/scenes/garden.jpg') center 46%/cover no-repeat;border:1px solid var(--line)}
+.heir-result-deltas{display:grid;gap:6px}

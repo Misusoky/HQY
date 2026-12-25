@@ -10561,66 +10561,36 @@ function allyVisitNames(s,id){
   return [...new Set([id,n.name,n.realName,npcLifeName(id,s),...(s.familyHouse?.sister===id?['族妹','堂妹']:[])])]
     .filter(name=>typeof name==='string'&&name.length>=2);
 }
-const ALLY_VISIT_ACTION=/(?:看[看望她一]|去看|探望|见[见她一面]|一见|召见|去她|瞧[瞧她一]|去.{0,10}(?:坐坐|用茶|说话)|叫.{0,10}(?:来|到))/;
-function allyVisitTarget(s,text){
-  // 只从玩家说出的台词找已知盟友；括号里没说出口的盘算不算请托。
-  const speech=String(text||'').replace(/（[^）]*）|\([^)]*\)/g,'');
-  if(!ALLY_VISIT_ACTION.test(speech)||
-    !/请|求|盼|希望|劳烦|不妨|愿不愿|能否|可否|肯不肯|可愿|要不要|有空|得空|多去/.test(speech)||
-    /(?:不必|不要|不用|别|不许|不想让).{0,4}(?:去看|去见|探望|召见)|收回/.test(speech))return '';
-  const ids=Object.keys(s.npcs||{}).filter(id=>allyVisitEligible(s,id)&&allyVisitNames(s,id).some(name=>speech.includes(name)));
-  return ids.length===1?ids[0]:'';
-}
-function allyVisitOffer(s,scene,choice){
-  if(!scene||!isEmperorInSave(s,scene.who))return null;
-  const id=allyVisitTarget(s,choice);
-  if(id)return {id,round:scene.round};
-  const prior=scene.allyVisitOffer;
-  if(!prior||scene.round-prior.round>2||!allyVisitEligible(s,prior.id))return null;
-  if(/不必|不要|不用|算了|别去|收回|改说|另一件/.test(choice))return null;
-  return prior;
-}
 function allyVisitPending(s=state){
   return (s.pending||[]).find(item=>item.allyVisit&&Number.isInteger(item.work?.due));
 }
-function allyVisitPrompt(s,offer){
-  if(!offer)return '';
-  const id=offer.id,name=npcLifeName(id,s),book=s.npcLife;
-  const next=turnDateLabel((s.turn||0)+1,s),pending=allyVisitPending(s);
-  if(pending?.allyVisit===id)return '\n【引荐】已约好在'+turnDateLabel(pending.work.due,s)+'去见'+name+'，同一件事不重约。';
-  if(pending)return '\n【引荐】已有一桩待赴的引荐，眼下不再应第二桩；可说明御前暂排不开。';
-  if((book?.allyVisitAfter??0)>(s.turn||0))return '\n【引荐】最近刚议过一次引荐；若玩家再提，这一轮不能承诺另排探望。';
-  return '\n【引荐】玩家向皇帝提请日间见「'+name+'」（在册键 '+JSON.stringify(id)+'）。她不是当场说话人。不必强行答应；只在玩家仍在谈这桩请托时接话，婉拒、观望也可。皇帝若明确承诺，在 scene.parts 用 who="皇帝" 的 say 说出会在'+next+'亲自去看她或召她相见，同时顶层加 allyVisit:{"target":'+JSON.stringify(id)+',"quote":"逐字摘录这一句完整承诺"}。例如：「朕答应你，'+next+'去看看她。」配相同的 quote；「朕知道了」「得空再说」「若是得空，朕再去」都不算，不写字段。不要替她答话、抢演见面、许诺侍寝或直接加宠、晋位。';
+function allyVisitCandidates(s,scene){
+  if(!scene||!isEmperorInSave(s,scene.who)||s.emperor?.absence||
+     scene.scheme||scene.intrigue||scene.investigation||scene.supplyHearing||scene.destiny)return [];
+  return Object.keys(s.npcs||{}).filter(id=>allyVisitEligible(s,id)&&!npcLifeRestricted(s.npcs[id]));
 }
-function acceptAllyVisit(s,offer,data,parts){
-  if(!offer||!data||data.target!==offer.id||!allyVisitEligible(s,offer.id)||s.emperor?.absence)return null;
-  const q=typeof data.quote==='string'?data.quote.trim():'';
-  if(q.length<7||q.length>140||!ALLY_VISIT_ACTION.test(q)||
-    /[？?]|得空|有空|再说|再议|未必|不一定|不去|不会|或许|也许|若|倘|要是|视情|看情况|不宜|恐怕|不能|不便|改日|来日|哪天|明日|今日|今夜|今晚|明晚|侍寝|翻牌/.test(q)||
-    !/(?:朕.{0,28}(?:会|就|定|答应|去|召)|下旬|[月][上下]旬|下一旬)/.test(q))return null;
-  const due=(s.turn||0)+1;
-  const dated=q.match(/(?:明年|今年)?(?:正月|冬月|腊月|[一二三四五六七八九十]+月)[上下]旬/g)||[];
-  if(dated.some(date=>date.replace(/^今年/,'')!==turnDateLabel(due,s)))return null;
-  if(/下旬/.test(q)&&!dated.length&&!turnDateLabel(due,s).endsWith('下旬'))return null;
-  const names=allyVisitNames(s,offer.id);
-  if(!names.some(name=>q.includes(name))&&!/她|你那位|这个人/.test(q))return null;
-  if(!(parts||[]).some(p=>{
-    if(p?.type!=='say'||!isEmperorInSave(s,p.who))return false;
-    const line=String(p.text||'');
-    const hit=line.indexOf(q);
-    if(hit<0)return false;
-    // 不允许从「若得空，朕就去……」这类附条件的完整台词截掉前半冒充承诺。
-    const before=line.slice(0,hit).split(/[。！!？?；;]/).at(-1);
-    const after=line.slice(hit+q.length).split(/[。！!？?；;]/)[0];
-    return !/若|倘|要是|得空|有空|未必|不一定|再议|罢了|不算|算了|不能|只怕|恐怕/.test(before+after)
-      &&!/^\s*[，,、：:]*\s*(?:但|不过|只是|可若)/.test(after);
-  }))return null;
-  const book=npcLifeBook(s),turn=s.turn||0;
-  if(allyVisitPending(s)||(book.allyVisitAfter??0)>turn)return null;
-  const id=offer.id,name=npcLifeName(id,s);
-  (s.pending??=[]).push({id:'ally-visit-'+turn+'-'+id,t:'御前引荐 · '+name,
-    touch:turn,createdTurn:turn,allyVisit:id,work:{due,note:'皇帝已应下相见。',next:'等御前相见后的回话。'}});
-  return {id,due};
+function allyVisitPrompt(s,ids){
+  if(!ids.length)return '';
+  if(allyVisitPending(s)||(s.npcLife?.allyVisitAfter??0)>(s.turn||0))return '\n【御前引荐】近来已有引荐，若玩家又提起，皇帝可说眼下不再另议。';
+  const candidates=ids.map(id=>({id,names:allyVisitNames(s,id)}));
+  return '\n【御前引荐】可引荐的人：'+JSON.stringify(candidates)+
+    '。结合本轮主控台词与本场前文理解她是否确实向皇帝引荐其中一人；单纯提及、转述或心里盘算不算。对象不清可问，不替主控决断。由皇帝按情境决定是否应下，可以拒绝或观望。皇帝当面明确答应时，完整写在本轮 scene.parts 的本人 say，并在顶层填 allyVisit:{status:"accepted",target:"上表对应的 id",quote:"逐字引用皇帝这条完整台词"}。看完整一轮的实际答话；还要日后再议、有条件尚未满足、客套、答别的事、拒绝或后面又收回的，省略 allyVisit。只演索引指向的引荐，不写宠爱、忌惮或位份数值，不演她已受召、侍寝或晋位。';
+}
+function acceptAllyVisit(s,scene,data,parts,allowed){
+  const id=data?.target;
+  if(data?.status!=='accepted'||typeof id!=='string'||!allowed?.includes(id)||!allyVisitCandidates(s,scene).includes(id)||allyVisitPending(s))return null;
+  const turn=s.turn||0,prev=s.npcLife;
+  if((prev?.allyVisitAfter??0)>turn||scene.allyIntroductionSettled)return null;
+  const spoken=(parts||[]).filter(row=>row?.type==='say'&&isEmperorInSave(s,row.who));
+  const quote=typeof data.quote==='string'?data.quote.trim():'';
+  const exact=spoken.findLastIndex(row=>String(row.text??'').trim()===quote);
+  if(exact<0||quote.length<2||quote.length>220)return null;
+  const book=npcLifeBook(s),n=s.npcs[id],favor=clamp01_100(Number(n.favor)||0),fear=npcFearOf(n,id);
+  scene.allyIntroductionSettled=id;
+  book.allyVisitAfter=turn+3;
+  n.favor=clamp01_100(favor+2);n.fear=clamp01_100(fear+1);
+  recalcFactionPower(s);
+  return {id,favor:n.favor-favor,fear:n.fear-fear};
 }
 function npcLifeAllyVisitTick(){
   const book=npcLifeBook(),row=allyVisitPending(),turn=state.turn||0;
@@ -11750,7 +11720,7 @@ function npcLifePregnancyTick(){
     const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
     const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
     const heir={id:'h-npc-'+turn+'-'+name,name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:turn,mother,traits:[trait],
-      health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:70};
+      health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:0};
     (state.heirs??(state.heirs=[])).push(heir);
     n.child=true;
     const baby={name,rank:'皇嗣',age:0,known:false,profile:{traits:[trait],biography:[],recent:[],impressions:{},depth:'听说'},hidden:{生母:mother}};
@@ -12550,6 +12520,7 @@ function nightSummonAllowed(){
   const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||0;
   return ti>=30;
 }
+const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,base:50,slope:1.5,bondLoss:2,successLoss:2};
 function palaceStaffInfo(s,id){
   const n=s?.npcs?.[id];if(!n||n.servant||s.servantIds?.includes(id)||s.protagonist?.maids?.includes(id)||npcStoryExit(s,id,n))return null;
   const rank=String(n.rank||'').trim();
@@ -12558,21 +12529,127 @@ function palaceStaffInfo(s,id){
   const place=/太监总管|御前总管|御前内侍/.test(rank)?'yangxin':/太医|院判|医官|御医/.test(rank)?'hospital':/掌事姑姑|女官|女史/.test(rank)?'palaceOffice':'liugong';
   return {public:knownPublic,place,where:residenceOf(s,id)||PLACES[place].name};
 }
-function pickNightPartner(intent){
+function chamberChief(s=state){
+  return Object.entries(s?.npcs||{}).find(([id,n])=>/太监总管|御前总管/.test(String(n?.rank||''))&&!npcStoryExit(s,id,n))?.[0]||'';
+}
+function imperialMessengerName(s=state){
+  const id=chamberChief(s);return id?npcLifeName(id,s):'御前内侍';
+}
+function nightNpcEligible(id,n=state.npcs?.[id]){
+  return !!(n&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
+    !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
+}
+function chamberIntelBond(s,id){return id?layoutRelation(s,id).value:0}
+function chamberIntelReady(s=state){
+  const chief=chamberChief(s);
+  return !!(chief&&chamberIntelBond(s,chief)>=CHAMBER_INTEL.chiefBond&&!s?.tutorialOpening);
+}
+function chamberIntelChance(id,s=state){
+  const n=s?.npcs?.[id],favor=Number(n?.favor??0)||0;
+  return Math.max(CHAMBER_INTEL.minChance,Math.min(CHAMBER_INTEL.maxChance,Math.round(CHAMBER_INTEL.base+
+    CHAMBER_INTEL.slope*(mlFavor(s)-favor))));
+}
+function chamberIntelRoll(s,kind){
+  // 同一局同一旬的消息与递话掷点固定，刷新不会改变已得到的消息。
+  let h=hashStr([s.noticeRunId||'',s.protagonist?.name,s.world?.emperor?.name,s.world?.dynasty,s.turn,kind].join('|'));
+  h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h=(h^(h>>>16))>>>0;
+  return h/4294967296;
+}
+function chamberIntelCurrent(s=state){
+  const p=s?.chamberIntel?.plan;return s&&p?.turn===s.turn?p:null;
+}
+function chamberIntelUpdate(){
+  if(!state?.protagonist||state.tutorialOpening||state.butterflyEnd||state.heqinFinale)return;
+  const chief=chamberChief(),cfg=CHAMBER_INTEL;
+  if(!chief)return;
+  const maid=servantRows(state).find(({id,sv})=>sv.role==='maid'&&servantHasJob(sv,'贴身')&&servantAffinity(id,state)>=cfg.maidBond&&!npcStoryExit(state,id));
+  if(!state.chamberIntel?.told&&maid){
+    const intel=state.chamberIntel??={};
+    intel.told={turn:state.turn,maid:maid.id,chief};
+    if(!state.npcs[chief].known)unlockNpc(chief,'听说');
+    const line=dispName(maid.id)+'悄声提醒：御前'+dispName(chief)+'最知道翻牌的消息，若肯给些赏银或礼物、与他交好，或许能提前得信。';
+    npcLifeIssue(maid.id,'递话/御前消息/提点',line);
+    npcMemoryAdd(maid.id,line);
+    if(typeof toast==='function')toast(dispName(maid.id)+'提点：可打点御前'+dispName(chief)+'，到宫务 · 承宠查看。',4500);
+  }
+  if(!chamberIntelReady()||chamberIntelCurrent())return;
+  const intel=state.chamberIntel??={};
+  if(intel.openedChief!==chief){
+    intel.openedChief=chief;
+    npcMemoryAdd(chief,dispName(chief)+'愿提前告知本旬御前翻牌的动向。');
+    if(!state.npcs[chief].known)unlockNpc(chief,'听说');
+  }
+  const e=state.emperor||{},intent=state.xunIntent?.turn===state.turn?state.xunIntent:{mode:'wait'};
+  const choice=e.absence?.reason?{kind:'none'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'plan'));
+  const p=intel.plan={turn:state.turn,chief,kind:choice.kind,target:choice.id||'',status:'pending'};
+  const who=p.kind==='npc'?dispName(p.target):p.kind==='me'?'你':'无人';
+  const line=dispName(chief)+'私下递来话：'+(p.kind==='npc'?'陛下今夜原定去'+who+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。');
+  npcLifeIssue(chief,'递话/御前消息/翻牌',line);
+  if(typeof toast==='function')toast('有新的御前消息',2600);
+}
+function chamberIntelCanAct(s=state){
+  const p=chamberIntelCurrent(s);if(!p||p.status!=='pending'||p.kind!=='npc')return false;
+  return !!(s===state&&chamberIntelReady(s)&&nightNpcEligible(p.target)&&nightSummonAllowed()&&
+    !s.emperor?.absence?.reason&&s.xunIntent?.mode!=='avoid'&&(s.nightForce==null||Number(s.nightForce)!==Number(s.turn))&&!disguiseActive(s));
+}
+function chamberIntelAttempt(){
+  const p=chamberIntelCurrent(),c=CHAMBER_INTEL;
+  if(!chamberIntelCanAct()||Number(state.energy)<c.cost)return null;
+  const chance=chamberIntelChance(p.target),roll=Math.floor(chamberIntelRoll(state,'intercept')*100)+1;
+  p.status='attempted';p.chance=chance;p.roll=roll;p.win=roll<=chance;
+  state.energy-=c.cost;
+  p.bondLoss=-layoutRelationChange(state,p.target,-c.bondLoss);
+  npcMemoryAdd(p.target,fmtTime()+'传来消息，主控托御前内侍递话争取召幸。');
+  return p;
+}
+function chamberIntelDecline(){
+  const p=chamberIntelCurrent();if(p?.status!=='pending'||p.kind!=='npc')return false;
+  p.status='passed';return true;
+}
+function chamberIntelPick(intent,forced,report){
+  const p=chamberIntelCurrent();
+  if(!p)return forced?{kind:'me'}:pickNightPartner(intent);
+  if(p.settled){if(p.settled.intercept)report.intercept={...p.settled.intercept};return {...p.settled.pick}}
+  const attempted=p.status==='attempted',validNpc=p.kind==='npc'&&nightNpcEligible(p.target);
+  let result=forced?{kind:'me'}:validNpc?{kind:'npc',id:p.target}:p.kind==='me'&&nightSummonAllowed()&&intent.mode!=='avoid'?{kind:'me'}:
+    p.kind==='alone'||p.kind==='none'?{kind:'alone'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'changed'));
+  if(attempted){
+    const eligible=!forced&&validNpc&&nightSummonAllowed()&&intent.mode!=='avoid';
+    const won=eligible&&p.win;
+    if(won){
+      result={kind:'me'};
+      p.bondLoss+=-layoutRelationChange(state,p.target,-CHAMBER_INTEL.successLoss);
+    }
+    const name=dispName(p.target);
+    report.intercept={who:name,success:won,interrupted:!eligible,bondLoss:p.bondLoss};
+    npcMemoryAdd(p.target,fmtTime()+(won?'御前递话得了召幸，原定的牌子落空。':eligible?'御前递话未能改动召幸。':'当晚召幸另有变故。'));
+  }
+  p.settled={pick:{...result},intercept:report.intercept?{...report.intercept}:null};
+  return result;
+}
+function normalizeChamberIntel(s){
+  const b=s.chamberIntel;if(!b||typeof b!=='object'||Array.isArray(b)){delete s.chamberIntel;return}
+  if(b.told&&!b.told.maid)delete b.told;
+  const p=b.plan;
+  if(!p||p.turn!==s.turn||!['npc','me','alone','none'].includes(p.kind)||!['pending','passed','attempted'].includes(p.status)||
+    (p.kind==='npc'&&!s.npcs?.[p.target])||(p.status==='attempted'&&(!Number.isFinite(p.chance)||!Number.isInteger(p.roll)||p.roll<1||p.roll>100||
+      p.chance<CHAMBER_INTEL.minChance||p.chance>CHAMBER_INTEL.maxChance||!Number.isFinite(p.bondLoss))))delete b.plan;
+  else if(p.status==='attempted')p.win=p.roll<=p.chance;
+}
+function pickNightPartner(intent,random=Math.random){
   const entries=[];
   if(nightSummonAllowed()&&(!intent||intent.mode!=='avoid')){
     const w=nightMeWeight(intent);if(w>0)entries.push({kind:'me',w});
   }
   for(const id in (state.npcs||{})){
     const n=state.npcs[id];
-    if(!npcLifeEligible(id,n)||npcLifeRestricted(n)||courtInPeril(id)||n.lifeArc?.pregnancy?.confirmed||(n.lifeArc?.postpartumUntil||0)>(state.turn||0))continue;
-    if(state.protagonist&&id===state.protagonist.name)continue;
+    if(!nightNpcEligible(id,n))continue;
     entries.push({kind:'npc',id,w:nightNpcWeight(id,n)});
   }
   const alone=nightAloneWeight();
   entries.push({kind:'alone',w:alone});
   const total=entries.reduce((a,x)=>a+x.w,0);
-  let r=Math.random()*total;
+  let r=random()*total;
   for(const x of entries){r-=x.w;if(r<=0)return x}
   return entries[entries.length-1];
 }
@@ -12888,6 +12965,118 @@ function heirMine(s){ // 主控能教养的：亲生或抚养
 function heirCanLearn(h){
   return !!h&&heirMine(state).includes(h)&&!h.dead&&h.alive!==false&&!npcStoryExit(state,h.name);
 }
+// 每个孩子沿用原有依赖值，生活来往单独留下真实记忆。
+const HEIR_FAMILY_ACTS={
+  hold:{label:'抱哄',min:0,max:2,cost:8},
+  play:{label:'陪玩',min:1,max:12,cost:10},
+  talk:{label:'聊天',min:2,cost:10},
+  garden:{label:'同游御花园',min:2,cost:15}
+};
+function heirMotherAddress(){return rankTitleOf(state.protagonist.rank)==='皇后'?'母后':'母妃'}
+function heirFamilyOf(h,create=false){
+  if(!h)return {};
+  if(create){h.growth??={};h.growth.family??={};return h.growth.family}
+  return h.growth?.family||{};
+}
+function heirFamilyAccess(h,kind){
+  const a=HEIR_FAMILY_ACTS[kind];
+  if(!a||!heirCanLearn(h)||cityTripActive(state))return '眼下不能相见';
+  if(h.raisedBy&&h.raisedBy!==state.protagonist.name)return '孩子由别宫抚养，暂不能自行带走';
+  const locked=state.mainLine?.fanScroll?.facts?.noPrivateVisit;
+  if(locked&&(locked===h.id||locked===h.name))return '御前有令，暂不能单独相见';
+  const age=heirAgeOf(h,state.turn);
+  if(age<a.min||a.max!=null&&age>a.max)return '年龄未到';
+  if(kind==='garden'&&(courtDetained()||h.health==='病重'||h.health==='卧床'))return '眼下不宜出门';
+  return '';
+}
+function heirFamilyStatus(h,kind){
+  const a=HEIR_FAMILY_ACTS[kind],why=heirFamilyAccess(h,kind);
+  if(why)return why;
+  if(heirFamilyOf(h).used?.[kind]===state.turn)return '本旬已完成';
+  if((state.energy??0)<a.cost)return '精力不足';
+  return '';
+}
+function heirFamilyActList(h){
+  const age=heirAgeOf(h,state.turn);
+  return Object.entries(HEIR_FAMILY_ACTS).filter(([,a])=>age>=a.min&&(a.max==null||age<=a.max));
+}
+function heirFamilyRequest(h){
+  const r=heirFamilyOf(h).request;
+  return r&&r.turn===state.turn&&!r.done&&!heirFamilyAccess(h,r.kind)?r:null;
+}
+function tickHeirFamily(){
+  const now=state.turn;
+  let queued=heirMine(state).some(h=>heirFamilyOf(h).request?.turn===now);
+  for(const h of heirMine(state)){
+    const f=heirFamilyOf(h);
+    if(f.request&&f.request.turn<now&&!f.request.done){
+      f.missed=f.request.kind;f.request.done='expired';
+    }
+    if(queued||heirAgeOf(h,now)<2||!heirCanLearn(h)||f.request?.turn===now)continue;
+    const age=heirAgeOf(h,now),kind=age<=12?(hashStr(h.name+now+'kind')%2?'play':'garden'):'talk';
+    if(heirFamilyAccess(h,kind))continue;
+    const close=Math.max(0,Number(h.依赖)||0);
+    const chance=close>=75?26:close>=40?18:12;
+    if(hashStr(h.name+'亲子'+now)%100>=chance)continue;
+    const next=heirFamilyOf(h,true);
+    const line=kind==='play'?h.name+'遣人来问，今天能不能陪着玩一会儿？':kind==='garden'?h.name+'想跟你去御花园走走，特地托人来问。':h.name+'遣人来问你是否有空，想跟你说说心里话。';
+    next.request={turn:now,kind,text:line.replaceAll('母妃',heirMotherAddress())};
+    // 旬报私下通知，对应孩子详情中实际可办理的邀约。
+    npcLifeIssue(h.name,'约定/子女/'+kind,next.request.text+'（庭院·子女）');
+    queued=true;
+  }
+}
+function heirFamilyScene(h,kind){
+  const age=heirAgeOf(h,state.turn),f=heirFamilyOf(h),tag=Array.isArray(h.traits)?h.traits.join(' '):String(h.traits||'');
+  const high=(Number(h.依赖)||0)>=70,shy=/沉静|羞怯|胆小|内向/.test(tag),lively=/好动|活泼|顽皮|俏皮/.test(tag),stubborn=/倔强|好胜/.test(tag),bright=/早慧|爱读书|懂事/.test(tag);
+  const seed=hashStr(h.name+'|'+kind+'|'+state.turn),pick=(...xs)=>xs[seed%xs.length];
+  const prior=f.memories?.findLast(x=>x.kind===kind);
+  const missed=f.missed;
+  let text='',memory='',extra=0;
+  if(kind==='hold'){
+    text=age<1?pick('你将孩子抱到窗下，轻轻拍背。'+h.name+'原本哼唧了几声，听着你的声音渐渐睡着。',
+      h.name+'伸手攥住你的指头。乳母把软毯递过来，你就这样抱了一会儿。'):
+      pick(h.name+'哭得鼻尖发红，你蹲下来张开手。孩子犹豫片刻，扑进你怀里，把脸埋在你肩头。',
+      '你坐到榻边，轻哼一支小曲。'+h.name+'伏在你膝前，不一会儿便不闹了。');
+    memory='母妃抱哄';extra=high?1:0;
+  }else if(kind==='play'){
+    if(age<2){text=h.name+'把布球推到你脚边。你推还给孩子，'+(lively?'小脚一蹬，又追了过去。':'孩子抿着嘴笑，又小心地推了一回。');memory='一起滚布球'}
+    else if(stubborn){text=h.name+'将积木搭成小楼，倒了两次也不肯让你替搭。「我自己来！」等最上一块放稳，'+(high?'孩子立刻转身给你看。':'孩子方才小声问你像不像宫里的楼。');memory='一起搭积木'}
+    else if(bright){text='你陪'+h.name+'把纸叠成小船，孩子非要把船头折得一样齐。'+(age>=6?'「母妃，下回造一艘能浮在水上的吧。」':'「这只最像！」');memory='一起折纸船'}
+    else if(shy){text=h.name+'把画纸往你面前推了推，等你拿起笔，才慢慢在旁边添了一只小雀。画成后，孩子将纸藏到枕下。';memory='一起画小雀'}
+    else{text=pick('你与'+h.name+'在廊下踢毽子。孩子接不到索性笑着追，跑累了才坐回你身旁。',
+      h.name+'把几枚木玩意儿摆成一队，指着最大的那枚：「你看，这个便是我！」你陪着孩子玩到日影斜了。');memory='一起在廊下玩耍'}
+  }else if(kind==='garden'){
+    const sibling=(state.heirs||[]).filter(x=>x&&x!==h&&!x.dead&&x.alive!==false&&!npcStoryExit(state,x.name)&&heirAgeOf(x,state.turn)>=3&&Math.abs(heirAgeOf(x,state.turn)-age)<=4);
+    const peer=seed%4===0&&sibling.length?sibling[seed%sibling.length]:null;
+    const visitor=heirVisitor(h);
+    if(visitor&&seed%4===1){text=h.name+'在御花园认出了'+dispName(visitor)+'，欢欢喜喜上前见礼。'+(age>=3&&h.growth?.visits?.some(v=>v.who===visitor&&v.drawings>0)?'还同她说起从前描过的叶子。':'孩子紧紧拉着你的手，不时朝她笑。');memory='在御花园遇见'+dispName(visitor)}
+    else if(peer){text=h.name+'在御花园碰见'+peer.name+'，两人一同去看池边的锦鲤。'+(stubborn?h.name+'坚持自己数清了几尾，才把位置让给对方。': '孩子把手中的草叶分了一半，请对方一块儿看鱼。');memory='同'+peer.name+'在御花园看鱼'}
+    else if(age>=13){text='你与'+h.name+'沿御花园长廊散步。'+(bright?'孩子谈起近来读书所得，又停下问你从前的见闻。':stubborn?'孩子说自己已长大，不想事事劳你照看，却仍问你能否常来走走。':'孩子说起近些日子的心事，等你听完，便陪着你在亭边坐了一会儿。');memory='在御花园谈心'}
+    else if(lively){text=h.name+'在御花园追着风动的叶子跑，见你走慢了，又跑回来拉你的手。「母妃，快看那边！」';memory='在御花园追落叶'}
+    else if(bright){text='你与'+h.name+'沿御花园小径辨认花木。孩子一连问了好些问题，临回去还拾了片叶子夹在书里。';memory='在御花园识花木'}
+    else{text=pick('御花园池水微漾，'+h.name+'紧挨着你看鱼，低低数着游过的红尾巴。','你与'+h.name+'坐在御花园亭边，风吹过花枝，孩子将一片落花轻轻放在你手心。');memory='在御花园赏景'}
+    extra=1;
+  }
+  if(missed===kind&&age>=2)text=h.name+'还记着上次没等到你，起初有些闷闷不乐；见你这回真的来了，才慢慢靠过来。\n'+text;
+  else if(prior&&age>=3&&prior.memory===memory)text=h.name+'还记得上回'+prior.memory+'的事。\n'+text;
+  const request=heirFamilyRequest(h);
+  if(request?.kind===kind)extra++;
+  text=text.replaceAll('母妃',heirMotherAddress());memory=memory.replaceAll('母妃',heirMotherAddress());
+  return {text,memory,extra};
+}
+function heirFamilyRecord(h,kind,text,memory,gain=0){
+  const f=heirFamilyOf(h,true);
+  f.used??={};f.used[kind]=state.turn;
+  f.lastTurn=state.turn;
+  if(f.request?.turn===state.turn&&f.request.kind===kind)f.request.done=true;
+  if(f.missed===kind)delete f.missed;
+  (f.memories??=[]).push({turn:state.turn,kind,memory:String(memory||HEIR_FAMILY_ACTS[kind].label).slice(0,80),text:String(text).slice(0,300)});
+  f.memories=f.memories.slice(-8);
+  h.growth.parentVisits=(h.growth.parentVisits||0)+1;
+  heirRecord(h,HEIR_FAMILY_ACTS[kind].label+' · '+memory);
+  history.push({turn:state.turn,focus:'子女·'+HEIR_FAMILY_ACTS[kind].label,choice:'',narrative:text,log:h.name+' 亲密度 +'+gain});
+}
 function heirTeacherAge(t){
   return HEIR_ACTIONS.find(a=>a.k===t?.subject)?.min??Infinity;
 }
@@ -13071,7 +13260,7 @@ function birthChild(report){
   const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:state.turn,
     mother:p.name,raisedBy:p.name,traits:[trait],health:weak?'偏弱':'康健',teacher:null,
     学识:Math.floor(Math.random()*8),礼仪:Math.floor(Math.random()*8),
-    体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:70+Math.floor(Math.random()*21)};
+    体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:0};
   state.heirs=Array.isArray(state.heirs)?state.heirs:[];
   state.heirs.push(heir);
   state.world=state.world||{};
@@ -13083,7 +13272,7 @@ function birthChild(report){
     hidden:{生母:p.name,性情:[trait],对主控:'依赖'},avatarCat:cat};
   npc.avatar=giveAvatar(state,name,'皇嗣',[trait],0,cat);
   state.npcs[name]=npc;
-  state.relationships[name]={type:'亲子',value:85};
+  state.relationships[name]={type:'亲子',value:0};
   if(p.attributes)p.attributes['体质']=clamp01_100((Number(p.attributes['体质'])||50)-(weak?5:2));
   const rel=state.relationships[chamberFavorKey()];
   if(rel&&typeof rel==='object')rel.value=Math.min(heqinFavorCap(state),(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
@@ -13121,13 +13310,14 @@ function resolveNight(prevTurn){
   if(e.absence&&e.absence.reason){
     if(state.nightForce!=null)delete state.nightForce; // 帝不进后宫：承恩香也白点
     report.kind='none';report.reason=String(e.absence.reason).slice(0,60);
+    const p=chamberIntelCurrent();if(p?.status==='attempted')report.intercept={who:dispName(p.target),success:false,interrupted:true,bondLoss:p.bondLoss};
     chamberRecord({turn:state.turn,time:fmtTime(),kind:'none',who:'',note:'帝未召人：'+report.reason,intent:intent.mode,paid:!!intent.paid});
     state.xunIntent=null;
     return report;
   }
   const forced=(state.nightForce!=null&&Number(state.nightForce)===Number(state.turn)&&nightSummonAllowed()); // 承恩香：今夜必得召幸
   if(state.nightForce!=null)delete state.nightForce;
-  const pick=forced?{kind:'me'}:pickNightPartner(intent);
+  const pick=chamberIntelPick(intent,forced,report);
   if(pick.kind==='me'){
     report.kind='me';
     const rel=state.relationships[chamberFavorKey()];
@@ -13207,6 +13397,7 @@ function migrateChamber(s){ // 旧档接入：建承宠账/皇嗣册，旧档 wo
   if(s.pregnancy&&typeof s.pregnancy!=='object')s.pregnancy=null;
   if(typeof s.postpartumUntil!=='number')s.postpartumUntil=0;
   if(!s.xunIntent||typeof s.xunIntent!=='object'||s.xunIntent.turn!==s.turn)s.xunIntent=null; // 跨旬旧打算作废
+  normalizeChamberIntel(s);
   s.chamberV1=true;
 }
 function dawnReportHtml(r,inBrief=false){
@@ -13231,6 +13422,10 @@ function dawnReportHtml(r,inBrief=false){
     head=`${when}，帝宿在御书房，未召任何人。`;
     if(r.intent==='strive')rows.push('你的牌子递上去了，帝没有翻。');
     if(r.intent==='avoid')rows.push('你称病避了牌子，帝也未召旁人。');
+  }
+  if(r.intercept){
+    const a=r.intercept;
+    rows.push((a.interrupted?'已托内侍递话，当晚召幸另有变故。':a.success?'御前递话得手，原定去'+a.who+'处的牌子改了。':'御前递话未成，原定的牌子未改。')+(a.bondLoss?' '+a.who+'好感 −'+a.bondLoss+'。':''));
   }
   if(r.pregnancy)rows.push(`太医请脉：已孕${r.pregnancy.month}月，胎象${r.pregnancy.health}。`);
   if(r.loss)rows.push(`<b style="color:var(--cinnabar)">小月</b>　${esc(r.loss.text)}`);
@@ -13590,13 +13785,13 @@ function inviteRefusalText(who){ // 相邀落空：写好的回绝话，按对�
   const honor=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
   if(UI.isEmperorId(who)){
     const e=(state&&state.emperor)||{};
-    const absence=String(e.absence||'').trim();
+    const absence=String(e.absence||'').trim(),messenger=imperialMessengerName();
     return absence
-      ? pick([`高德全捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
+      ? pick([`${messenger}捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
               `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替${honor}寻空。”`])
-      : pick([`高德全捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
+      : pick([`${messenger}捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`,
               `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
-              `高德全把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
+              `${messenger}把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
   }
   const t=relTier(who);
   if(t.key==='feud'||t.key==='cold'){
@@ -17904,7 +18099,7 @@ function buildOpeningWorld(proto,table=null){
     used.add(d.surname+given);
     heirs.push({name:d.surname+given, given, gender:Math.random()<0.6?'皇子':'皇女',
       age, mother:mother.name, traits:wlPick(WORLD_LIB.heirTraits),
-      学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:wlInt(40,80)});
+      学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:0});
   }
 
   /* 关键下人：世界级的太监总管、侍卫、太医仍从旧库取；本宫宫人另按编制从人物库抽 */
