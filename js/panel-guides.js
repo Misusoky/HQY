@@ -136,17 +136,17 @@ const PanelGuides=(()=>{
     poetryMeet:tip(['textarea', 'input', '@接令'],'轮到你怎么接？','找出这一轮的令字，在下面写一句带这个字的古诗，点「接令」。想先听别人接，可以点「不开口」。一场有三次出声机会，离席后这场就不能再进了。')
   };
   function visitHelp(root){
-    const available=[...root.querySelectorAll('[onclick^="Game.visitNpc("]:enabled')];
+    const available=[...root.querySelectorAll('.npcrow[onclick^="Game.visitNpc("]:enabled')];
     const person=courtContact(root);
     if(person?.row.disabled)return [];
     const row=person?.row||available.find(b=>/品/.test(b.querySelector('.nr-role')?.textContent))||available[0];
     if(!row)return tip(['.npcrow','.sheet-note'],'现在没有能登门的人','此宫没有可拜访的妃嫔。同一个人一旬只能拜访一次。若已经去过，就等下一旬再来。');
     const name=row.querySelector('.nr-name').textContent;
-    const cost=focusEnergyCost('社交拜访');
+    const cost=Number(row.dataset.visitCost)||focusEnergyCost('社交拜访');
     const setup=!routedModelReady('story');
     return [
       setup&&tip('.sheet-close','先配好对话用的接口','拜访需要模型回应。先点「收起」，在顶栏「设置」里选「API设置」，填好接口再回来。'),
-      tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
+      tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。'+(row.classList.contains('palace-resident')?'同宫正殿主位可传召侧殿，侧殿也可向本宫主位请安或求庇护。':'')+'禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
     ];
   }
   function chapterHelp(root){

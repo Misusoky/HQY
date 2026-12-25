@@ -853,7 +853,7 @@ function courtContenders(){
 }
 function courtConfidant(victim,except){
   // 经手人先看旧交，再看同系、与主控的交情。未经手的熟人不能凭空知情。
-  const score=id=>2*courtTie(id,victim)+(state.npcs[id].faction&&state.npcs[id].faction===state.npcs[victim].faction?20:0)+
+  const score=id=>2*courtTie(id,victim)+(sharedResidencePalace(state,id,victim)?8:0)+(state.npcs[id].faction&&state.npcs[id].faction===state.npcs[victim].faction?20:0)+
     Math.max(-30,Math.min(50,relValueOf(id)||0))+(state.npcs[id].known?6:0);
   return courtContenders().filter(id=>id!==victim&&id!==except&&courtTie(id,victim)>-16)
     .sort((a,b)=>score(b)-score(a))[0];
@@ -1115,7 +1115,8 @@ function courtTension(a,b,previous){
   const fresh=!!(tie<0&&npcJournalEnabled()&&npcJournalRecent(a).some(step=>step.other===b&&step.tie==='结怨'&&state.turn-step.turn<=4));
   const score=Math.min(40,-tie*1.6)-fatigue+(fresh?16:0)+(hostile?17:0)+(bold?9:0)+(office?12:0)+(rising?10:0)+
     (high?8:0)+(x.child&&y.child?10:0)-(previous?Math.max(0,11-(state.turn-previous.closed))*5:0);
-  return {a,b,seeking,reason:reasons.slice(0,2).join('。')+'。',origin:tie<0?previous?.id:undefined,score:score+(seeking?26:0)};
+  const shared=sharedResidencePalace(state,a,b);
+  return {a,b,seeking,reason:reasons.slice(0,2).join('。')+'。'+(shared?'两人同住'+shared+'，日常碰面的机会多。':''),origin:tie<0?previous?.id:undefined,score:score+(seeking?26:0)+(shared?12:0)};
 }
 function courtEvidence(c,offender){
   // 旧痕留在账中供回看。原件已毁，不再列出针对它的取证、告发或灭证。
@@ -1265,7 +1266,7 @@ function courtDocket(turn=state.turn||0,draw=Math.random,reserve){
     if(cast.length<3&&pool.length>2)cast.push(pool.find(id=>!cast.includes(id)));
     for(const p of pairs){
       if(p.w)continue;
-      const affinity=id=>courtTie(id,p.b)+courtTie(id,p.a)+Math.min(18,(relValueOf(id)||0)/3);
+      const affinity=id=>courtTie(id,p.b)+courtTie(id,p.a)+Math.min(18,(relValueOf(id)||0)/3)+(sharedResidencePalace(state,id,p.b)||sharedResidencePalace(state,id,p.a)?6:0);
       p.w=cast.filter(id=>id!==p.a&&id!==p.b).sort((x,y)=>affinity(y)-affinity(x))[0];
     }
   }
@@ -1340,7 +1341,7 @@ function courtPortrait(id,opening=false,journal=false){
   const last=a.facts?.at(-1);
   const family=courtBirthFamily(id);
   const skill=!opening&&Object.entries(n.skills||{}).filter(x=>Number(x[1])>=40).sort((a,b)=>b[1]-a[1])[0]?.[0];
-  return [npcLifeName(id),!journal&&courtLabel(n.rank,id),npcTraits(n).slice(0,3).join('、'),n.faction,a.office,
+  return [npcLifeName(id),!journal&&courtLabel(n.rank,id),npcTraits(n).slice(0,3).join('、'),n.faction,a.office,residenceParts(state,residenceOf(state,id))?.palace&&'住'+residenceOf(state,id),
     journal?family.replace(/出身$/,''):family,!journal&&skill&&'善'+skill,
     '宠'+(Number(n.favor)||0)+' 忌'+npcFearOf(n,id),child?(child.mother===id?(opening?'生':'护'):'抚养')+(child.gender||'孩子')+child.name+(child.age>=0?'('+child.age+'岁)':''):n.child?'有子女':'',n.courtOfficeBar?'被撤差':'',
     concern?(journal?'牵挂 ':'忌被问')+concern:'',goal,
@@ -1393,7 +1394,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     (c||history.length||context.避开旧题和开手?.length?'\n已定前情 '+JSON.stringify(context):'')+'\n'+rows.join('\n')+
     '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。courtPlan各栏只能写这一行的妃嫔，不许从别行借人。move只填同行一个二字招名。'+
     (c?'续上文，沿用原物。':'从本人的差事、亲历或所求找新利害和手段，同样的过程不能换名再演。stake填一句能独立理解的具体争议，比如谁担任哪项差事、谁应为哪件事负责。item填实际物件或文书的常用名称，2至10字。')+
-    'why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
+    '若同宫，从真实相处机会出发，按性情、旧交、利害决定相助、回护、摩擦或据实呈报。同宫不等于亲厚或知情。why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
     '。seen写物件变化，sign是原物上能复验的痕迹，next写失手怎么办。各限20字。'+
     COURT_NEWS_RULES;
   return (solo?'':'\n')+COURT_PLAN_RULES+(journal?'':'\n'+d.cast.map(id=>courtPortrait(id,!c)).join('\n'))+
@@ -1402,7 +1403,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
       '仅向原回包的 statePatch 增加 courtPlan 对象 '+shape+'。绝不能透露给主控或写入旁白、对白、人物近况和其余字段。')+
     '\n'+(c?'只续原事和物件。':
       '凭本人差事、亲历或旧怨另选手段，不能只换称谓和物件。stake用一句完整的具体问句，写明争什么、谁的利益受影响，限22字。item填真实可理解的物件或文书常用名称，2至10字。')+
-    'pair填行号。'+COURT_NEWS_RULES+
+    'pair填行号。若同宫，从真实相处机会出发，按性情、旧交、利害选择相助、回护、摩擦或据实呈报。同宫不等于亲厚或知情。'+COURT_NEWS_RULES+
     '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
     '。seen只写旁人能看见的物件变化。sign是可复验的细节，next是失手后怎么办。各一句短话。'+
     (afterMove?'\n这招是对刚才插手的回应，留到下一旬才可能发生。眼前场景只演主控这一步，绝不可提前说出反应。':'');
@@ -5030,6 +5031,21 @@ function residenceOccupants(s,palace,except=''){
   return ['player',...Object.keys(s.npcs||{})].filter(id=>id!==except&&residenceLiving(s,id)&&
     residenceParts(s,residenceOf(s,id))?.palace===palace&&residenceParts(s,residenceOf(s,id))?.hall==='正殿');
 }
+function sharedResidencePalace(s,a,b){
+  if(!a||!b||a===b||!residenceLiving(s,a)||!residenceLiving(s,b))return '';
+  const x=residenceParts(s,residenceOf(s,a)),y=residenceParts(s,residenceOf(s,b));
+  return x&&y&&x.palace===y.palace?x.palace:'';
+}
+function samePalacePeer(s,id){return id!=='player'&&!!sharedResidencePalace(s,'player',id);}
+function samePalaceActions(s,id){
+  if(!samePalacePeer(s,id))return [];
+  const a=residenceParts(s,residenceOf(s,'player')),b=residenceParts(s,residenceOf(s,id));
+  const me=rankScoreOf(residenceRank(s,'player')),other=rankScoreOf(residenceRank(s,id));
+  if(a.hall==='正殿'&&b.hall!=='正殿'&&me>other)return ['summon'];
+  if(a.hall!=='正殿'&&b.hall==='正殿'&&other>me)return ['respect','shelter'];
+  return [];
+}
+function npcVisitEnergy(s,id){return samePalacePeer(s,id)?5:focusEnergyCost('社交拜访');}
 function residenceResidents(s,palace){
   return ['player',...Object.keys(s.npcs||{})].filter(id=>residenceLiving(s,id)).map(id=>({
     id,...(residenceParts(s,residenceOf(s,id))||{}),name:id==='player'?'你':npcLifeName(id,s),rank:residenceRank(s,id)
@@ -6071,9 +6087,10 @@ function responseCandidate(s,who,detail){
   const personal=harm*LAYOUT_RULES.reaction.pressure+(bold?6:0)-(gentle?6:0)+(wary&&source?.level?5:0);
   const motive=(hate?32:0)+Math.max(0,14-value)+(envy?18:0)+(hostile?15:0)+(intent?.directed?16:intent?8:0)+
     (source?.level?40:source?24:0)+personal-caution;
-  const score=motive+gap*.65+Math.max(-12,Math.min(12,rank))+(source?.type==='借势'?10:0);
+  const baseScore=motive+gap*.65+Math.max(-12,Math.min(12,rank))+(source?.type==='借势'?10:0);
+  if(baseScore<c.minimum){if(detail)Object.assign(detail,{source:source?.type||interest,score:baseScore});return skip('动机不足以冒险')}
+  const score=baseScore+(sharedResidencePalace(s,id,'player')?6:0);
   if(detail)Object.assign(detail,{source:source?.type||interest,score});
-  if(score<c.minimum)return skip('动机不足以冒险');
   const stakeGoal=source?.stake?{purpose:source.kind?RESPONSE_CASES[source.kind].purpose:'favor',named:[]}:null;
   const escalate=!!(hate||hostile||harm>=c.heavy||intent?.directed||envy&&
     (n.child||n.lifeArc?.pregnancy||(s.heirs||[]).some(h=>h&&(h.mother===id||h.raisedBy===id))));
@@ -10759,7 +10776,7 @@ function npcJournalGroups(people,draw){
   for(let i=0;i<free.length;i++)for(const b of free.slice(i+1)){
     const a=free[i],x=state.npcs[a.id],y=state.npcs[b.id];
     const tie=Math.abs(courtTie(a.id,b.id)),met=npcJournalRecent(a.id).filter(r=>r.other===b.id&&state.turn-r.turn<=3).length;
-    const score=Math.min(tie,16)+(x.faction&&x.faction===y.faction?6:0)+(x.child&&y.child?8:0)+
+    const score=Math.min(tie,16)+(sharedResidencePalace(state,a.id,b.id)?18:0)+(x.faction&&x.faction===y.faction?6:0)+(x.child&&y.child?8:0)+
       (!npcJournalRecent(a.id)[0]?.other?4:0)+(!npcJournalRecent(b.id)[0]?.other?4:0)-met*15+draw()*26;
     choices.push({a,b,score});
   }
@@ -10779,7 +10796,7 @@ function npcJournalRequest(seed){
   const last=id=>npcJournalRecent(id).find(r=>r.own)?.turn??-1;
   ids.sort((a,b)=>Number(!!lastCourtCounsel(b,turn))-Number(!!lastCourtCounsel(a,turn))||last(a)-last(b));
   const earlier=new Set(),roster=[];
-  const people=ids.map(id=>({id,name:npcLifeName(id),rev:state.npcs[id].lifeArc?.rev||0,line:npcJournalLine(id,earlier,roster)}));
+  const people=ids.map(id=>({id,name:npcLifeName(id),rev:state.npcs[id].lifeArc?.rev||0,residence:residenceOf(state,id)||'',line:npcJournalLine(id,earlier,roster)}));
   const settled=courtCurrents().flatMap(c=>c.trail.filter(r=>r.turn===turn).map(r=>r.fact)).slice(-3);
   const draft=courtDocket(turn+1,npcJournalDraw(seed));
   const hasReply=draft?.id&&courtCurrents().some(c=>c.id===draft.id&&c.reply?.turn===turn+1&&c.reply.revision===draft.revision);
@@ -10793,7 +10810,7 @@ function npcJournalRequest(seed){
   const visible=open.find(p=>listeners.includes(p))||(open.length?open[(seed>>>0)%open.length]:null);
   for(let i=0;i<people.length;i++){
     const p=people[i],other=meet.get(p);
-    if(other)roster[i]+='｜可找'+other.name;
+    if(other){const shared=sharedResidencePalace(state,p.id,other.id);roster[i]+='｜可找'+other.name+(shared?'（同住'+shared+'）':'');}
     if(p===visible)roster[i]+='｜当众';
   }
   const prior=earlier.size?'【前情，已经结束】\n'+[...earlier].join('\n')+'\n【此刻的处境】\n':'';
@@ -10803,7 +10820,7 @@ function npcJournalRequest(seed){
     prior+fmtTime()+'，名册共'+ids.length+'人。\n'+roster.join('\n')+
     (settled.length?'\n本旬已定，只接各自的反应，不再安排同一件事或编新证词：'+settled.join(' '):'')+
     dowagerContinuityBrief(state)+
-    '\n【现在往后写十天】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。两人若相遇，写明双方全称，后一人给出对策。':'')+
+    '\n【现在往后写十天】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。同宫可因实际往来互相帮衬、回护、起摩擦或据实呈报，也可各过各的；按性情、旧交和具体利害选，不因同宫默认结怨、结盟或知道隐情。两人若相遇，写明双方全称，后一人给出对策。':'')+
     (listeners.length?'主角不在名册，不能把主角的话安到旁人头上。'+listeners.map(p=>p.name).join('、')+'各填回话，照已定态度私下答主角一句，用“你”称主角，明说接受、保留或拒绝，限28字。别提第三人的名字、隐情或新事实。':'')+
     (visible?'只有标“当众”的那位在经过中用这两个字。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。'+plan+
     '\n'+JSON.stringify({statePatch:{courtPlan:proposal||undefined,npcLife:table}})}];
@@ -10896,7 +10913,7 @@ function npcJournalChildMismatch(text,cast){
   return false;
 }
 function npcJournalLive(p){
-  return p&&!p.stale&&npcLifeEligible(p.id)&&(state.npcs[p.id].lifeArc?.rev||0)===p.rev&&npcLifeName(p.id)===p.name;
+  return p&&!p.stale&&npcLifeEligible(p.id)&&(state.npcs[p.id].lifeArc?.rev||0)===p.rev&&npcLifeName(p.id)===p.name&&(p.residence===undefined||p.residence===(residenceOf(state,p.id)||''));
 }
 function npcJournalPlanPair(docket,plan){
   if(!docket||!plan)return;
@@ -11410,7 +11427,7 @@ function npcLifePrompt(){
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
     const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
-    return {npc:id,name:n.realName,rank:courtLabel(n.rank,id),age:n.age,traits:npcTraits(n),family:openingFam?.text,watched:dueNpcSpyIds().includes(id)||undefined,
+    return {npc:id,name:n.realName,rank:courtLabel(n.rank,id),age:n.age,traits:npcTraits(n),family:openingFam?.text,residence:residenceOf(state,id),neighbors:Object.keys(state.npcs||{}).filter(other=>sharedResidencePalace(state,id,other)).map(other=>({npc:other,tie:courtTie(id,other)})),watched:dueNpcSpyIds().includes(id)||undefined,
       favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
       ties:Object.entries(a.ties||{}).slice(-4),avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
@@ -11418,7 +11435,7 @@ function npcLifePrompt(){
   if(!rows.length)return '';
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,courtLabel(n.rank,id),npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
-  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
+  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。neighbors 是实际同宫妃嫔，可优先安排自然碰面，按她们的性情、旧交和具体利害相助、回护、起摩擦或据实呈报；同宫不自动改变交情，也不等于知道对方隐情。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。交好、结怨须在 others 中以 with 指明对手；得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
@@ -13781,6 +13798,7 @@ function pickConsortVisitor(){ // 在可来的妃嫔里按交情、由头与位�
     let w=r.weight*(0.4+bond/140);
     if(gap>=3)w*=0.35; // 高三四级：来得少，多是居高施恩的姿态
     else if(gap<=0)w*=1.3; // 平位与低位：更爱登门试探、结交、投靠
+    if(samePalacePeer(state,id))w*=1.35;
     pool.push({id,kind:'consort',reason:r.text,reasonKind:r.kind,w});
   }
   if(!pool.length)return null;

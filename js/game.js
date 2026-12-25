@@ -3271,7 +3271,7 @@ const Game={
     logXunAction('黑市采买·'+good.name);
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
   },
-  visitNpc(who){
+  visitNpc(who,kind='visit'){
     if(courtDetained()){toast('禁足期间不能登门拜访');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法求见');return}
@@ -3281,14 +3281,24 @@ const Game={
     if(npcVisitedThisXun(who)){toast('本旬已拜访此人');return}
     if((state.energy??0)<0){this.collapse();return}
     {const dg=disguiseActive(state);if(dg&&(who===dg.who||who===dg.name)){toast('顶着她的脸去见她本人，只会当场穿帮',3000);return}}
-    UI.closeSheet();
     const visitId=npcVisitKey(who);
+    if(kind!=='visit'&&!samePalaceActions(state,visitId).includes(kind)){toast('当前身份或住处不适用');return}
+    const cost=npcVisitEnergy(state,visitId);
+    if(samePalacePeer(state,visitId)&&(state.energy??0)<cost){toast('精力不足');return}
+    UI.closeSheet();
     const npc=dispName(visitId);
     const staff=palaceStaffInfo(state,visitId),room=residenceOf(state,visitId)||staff?.where;
     const staffVisit=staff||palaceStaffFearDefault(state.npcs[visitId])!=null;
-    const arrival=staffVisit?'玩家前往当值处见「'+npc+'」。'+(room?'此人平日在'+room+'一带当差；地点写当前当值处。':'')+'依宫廷礼制，妃嫔是主位，宫人是当差之人：按职分上前行礼、听候问话。尊重御前及各处当值规矩；若正在办差或不在，可说明实情另候，不以宫人个人准许为见面资格。':'玩家主动出门拜访「'+npc+'」。'+(room?'名册中此人居于'+room+'；此次应到她的实际住处。':'')+'依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。';
-    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where 写对方所在宫室而不是本宫住处；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成实际拜访的本人，不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
-    this.round1(msg,'拜访·'+npc,focusEnergyCost('社交拜访'),{visitId,skipDice:true,whoHint:npc,mode:{kind:'act',text:'拜访'+npc,who:npc,ctx:[who,npc,room].filter(Boolean)}});
+    const meetingRoom=kind==='summon'?residenceOf(state,'player'):room;
+    const special={
+      summon:'你以本宫正殿主位身份遣人请「'+npc+'」至你的正殿听唤。这是合乎礼数的主位传召，她按本宫礼数赴召；只有确有病、禁足、不在或明确宫务冲突才说明实情，不因私下好恶拒召。她来到正殿后可持不同意见或拒绝不合权限的请求。',
+      respect:'你到同宫主位「'+npc+'」的正殿请安，循礼问候，按对方性情、眼下事务与真实交情演绎接见，由玩家自行接话。',
+      shelter:'你到同宫主位「'+npc+'」的正殿求得照应。她依交情、身份、利害回应，不预定承诺、偏袒或结盟，由玩家自行决定接话。'
+    };
+    const arrival=kind!=='visit'?special[kind]+(meetingRoom?'会面地点：'+meetingRoom+'。':''):samePalacePeer(state,visitId)?'你去同宫的「'+npc+'」住处串门，地点是'+room+'；依真实身份、交情与眼下事务演绎接待，不把近处往来写成跨宫求见。':staffVisit?'玩家前往当值处见「'+npc+'」。'+(room?'此人平日在'+room+'一带当差；地点写当前当值处。':'')+'依宫廷礼制，妃嫔是主位，宫人是当差之人：按职分上前行礼、听候问话。尊重御前及各处当值规矩；若正在办差或不在，可说明实情另候，不以宫人个人准许为见面资格。':'玩家主动出门拜访「'+npc+'」。'+(room?'名册中此人居于'+room+'；此次应到她的实际住处。':'')+'依双方关系、位份、情理与时机如实演接待结果——接见、婉拒、不在宫中都可能，吃闭门羹也是有效结果，见面与否顺其自然。';
+    const msg=`第${xunNo()}旬第一轮：${arrival}若见到本人，用剧情对话 scene 结构呈现此次会面（scene.who 填「${npc}」，scene.where ${kind==='visit'?'写对方所在宫室而不是本宫住处':'写本次实际会面地点'+(meetingRoom?'（'+meetingRoom+'）':'')}；scene.parts 按语义分段，act 写对方动作神态、say 写对方台词、quote 写转述他人原话、narr 只写其他人物与客观场面，台词都不带引号；对方说话、玩家接话，聊多久由玩家决定，点「结束对话」后才结算；若由宫人/太监引见，引见者只是开场，正主开口的那一轮 scene.who 必须改成实际拜访的本人，不要一直写成引见者）；顶层写 visitReception：亲眼见到本人为 met，拒见 refused，不在 away，尚在等候 waiting。只有 met 须进入接话，不代玩家答。若未见到，安静结算本旬。`;
+    const action=({summon:'传召',respect:'请安',shelter:'求庇护'})[kind]||'拜访';
+    this.round1(msg,action+'·'+npc,cost,{visitId,visitWhere:kind==='visit'?undefined:meetingRoom,skipDice:true,whoHint:npc,mode:{kind:'act',text:action+npc,who:npc,ctx:[who,npc,meetingRoom].filter(Boolean)}});
   },
   visitOpeningCastIssue(p,who){
     const expected=canonicalSceneWho(who)||who,sc=p?.scene;
@@ -4560,9 +4570,9 @@ const Game={
       p._npcLifeCandidate=visitCue?null:lifeCandidate;
       if(p.scene?.npcLifeMeeting===true&&p._npcLifeCandidate)p._npcLifeMeeting=lifeMeeting;
       if(opts?.visitId&&p.scene&&residenceOf(state,opts.visitId)){
-        const expected=residenceOf(state,opts.visitId);
+        const expected=opts.visitWhere||residenceOf(state,opts.visitId);
         const actual=residenceParts(state,p.scene.where),registered=residenceParts(state,expected);
-        if(!p.scene.where||actual&&registered&&actual.palace!==registered.palace)p.scene.where=expected;
+        if(opts.visitWhere||!p.scene.where||actual&&registered&&actual.palace!==registered.palace)p.scene.where=expected;
       }
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck){

@@ -33,6 +33,7 @@ const SocialVisits=(()=>{
       /养病|抱恙|守丧|忙|病/.test(String(n.status||'')+String(n.note||''))?0.10:0);
     const etiquette=gap>=3?(kind==='home'?Math.min(0.18,0.06+0.02*(gap-3)):Math.min(0.10,0.04+0.01*(gap-3))):0;
     c-=health+etiquette+(npcVisitedThisXun(who)?0.06:0)+(kind==='home'?0.04:0);
+    if(samePalacePeer(state,who))c+=0.15;
     return Math.max(relTier(who).key==='cold'?0.05:0.20,Math.min(.95,c));
 
   }
@@ -47,7 +48,7 @@ const SocialVisits=(()=>{
     if(r.from==='player')return Game.homeLocation()||'本宫住处';
     const n=state.npcs?.[r.who]||{};
     const place=typeof n.palace==='object'?n.palace?.name:n.palace;
-    return String(n.location||place||name(r.who)+'住处');
+    return String(residenceOf(state,r.who)||n.location||place||name(r.who)+'住处');
   }
   function invited(who,kind){
     if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
@@ -72,7 +73,7 @@ const SocialVisits=(()=>{
   }
   function offer(v,next){
     if(!v||v.kind!=='consort'||!['friend','familiar','stake','errand'].includes(v.reasonKind)||!available(state,v.id)||
-      pending(state).some(r=>r.who===v.id)||Math.random()>=.55)return false;
+      pending(state).some(r=>r.who===v.id)||Math.random()>=(samePalacePeer(state,v.id)?0.70:0.55))return false;
     const kind=rankGapToMe(v.id)>=3?'home':(['garden','tea','home'][Math.floor(Math.random()*3)]);
     const r=add(state,v.id,'npc',kind,'offered');
     if(!r)return false;

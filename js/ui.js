@@ -2810,10 +2810,14 @@ const UI={
       if(r.id==='player')return `<div class="itemrow"><span>你的住处</span><span class="cnt">${esc(r.hall)}</span></div>`;
       const card=this.npcCard(r.id);
       const unavailable=dg&&(r.id===dg.who||r.id===dg.name)?'不便拜访':courtInPeril(npcVisitKey(r.id))?'病危谢客':npcVisitedThisXun(r.id)?'本旬已拜访':'';
-      return `<button class="npcrow palace-resident" ${unavailable?'disabled':''}${unavailable==='病危谢客'?' data-court-ill':''} onclick="Game.visitNpc('${esc(r.id)}')"><span class="nr-main"><span class="nr-name">${esc(card.name)}</span><span class="nr-role">${esc(card.role||courtLabel(r.rank,r.id,state))}</span></span><span class="nr-rel">${esc(r.hall)} · ${esc(unavailable||'拜访 ›')}</span></button>`;
+      const actions=samePalaceActions(state,r.id),cost=npcVisitEnergy(state,r.id);
+      const actionLabels={summon:'传召',respect:'请安',shelter:'求庇护'};
+      const disabled=!!unavailable||phase!=='FOCUS_SELECT'||courtDetained()||(samePalacePeer(state,r.id)&&(state.energy??0)<cost);
+      const extra=actions.length?'<div class="setbtns">'+actions.map(kind=>`<button class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.visitNpc(this.dataset.id,'${kind}')" ${disabled?'disabled':''}>${actionLabels[kind]} · ${cost}精力</button>`).join('')+'</div>':'';
+      return `<button class="npcrow palace-resident" data-visit-cost="${cost}" ${disabled?'disabled':''}${unavailable==='病危谢客'?' data-court-ill':''} onclick="Game.visitNpc('${esc(r.id)}')"><span class="nr-main"><span class="nr-name">${esc(card.name)}</span><span class="nr-role">${esc(card.role||courtLabel(r.rank,r.id,state))}</span></span><span class="nr-rel">${esc(r.hall)} · ${esc(unavailable||'拜访 '+cost+'精力 ›')}</span></button>`+extra;
     }).join('');
     return `<button class="backbtn" onclick="UI.renderSheet('六宫')">◀ 各宫</button><div class="sec"><div class="sec-cap">${esc(palace)} · 宫室名册</div>
-      ${rows||'<div class="sheet-note">此宫暂无妃嫔居住。</div>'}</div>${residents.some(r=>r.id!=='player')?'<div class="sheet-note">拜访耗精力 '+focusEnergyCost('社交拜访')+'，每人每旬一次。</div>':''}`;
+      ${rows||'<div class="sheet-note">此宫暂无妃嫔居住。</div>'}</div>${residents.some(r=>r.id!=='player')?'<div class="sheet-note">同宫往来耗5精力，其他拜访耗'+focusEnergyCost('社交拜访')+'精力，每人每旬一次。</div>':''}`;
   },
   sheetVisit(kind){ // 出门拜访：kind='妃'（六宫）/'医'（太医院）/缺省=全部相识
     const npcs=state.npcs||{};
@@ -2827,7 +2831,7 @@ const UI={
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
     const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,courtInPeril(npcVisitKey(who))?'病危谢客':npcVisitedThisXun(who)?'本旬已拜访':'');
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
-      `<div class="sheet-note">拜访耗精力 ${focusEnergyCost('社交拜访')}，每人每旬一次。</div>`;
+      `<div class="sheet-note">${kind==='医'?'拜访耗精力 '+focusEnergyCost('社交拜访'):'同宫往来耗5精力，其他拜访耗'+focusEnergyCost('社交拜访')+'精力'}，每人每旬一次。</div>`;
   },
   sheetHorse(){ // 马球场：观赛与学骑射；骑射每满20点，根基+1
     const p=state.protagonist||{},at=p.attributes||{},sk=p.skills||{};
