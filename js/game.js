@@ -6737,6 +6737,7 @@ const Game={
     for(const text of receipts)this.bubble('sys','',text);
     const residenceNote=residenceDialogue(state,p,witnessed);
     if(residenceNote){
+      if(ctx)ctx.residenceConfirmed=true;
       if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>v.kind!=='residence'&&!residenceLegacyOrder(state,v.topic));
       if(ctx)this.bubble('sys','',residenceNote);
       else (p.changes??=[]).push(residenceNote);
@@ -6786,6 +6787,18 @@ const Game={
       ctx.silverReviewRows=rows.length;
       if(result.action)void settleTrialInk(result.action,result.raw);
     }catch(e){if(e.name!=='AbortError')console.warn('[银账复核]',e.message)}
+  },
+  async reviewSceneResidence(p,ctx,rows){
+    if(!ctx||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked||!rows.some(r=>r.type==='player'))return;
+    if(!residenceAuthority(state,'player')&&!rows.some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who)))return;
+    if(ctx.residenceConfirmed)return;
+    const owner=state,epoch=runEpoch;
+    try{
+      const result=await reviewSpokenResidence(owner,ctx,rows);
+      if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch)return;
+      if(result.move)p.residenceMove=result.move;
+      if(result.action)void settleTrialInk(result.action,result.raw);
+    }catch(e){if(e.name!=='AbortError')console.warn('[迁宫复核]',e.message)}
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
@@ -6935,7 +6948,7 @@ const Game={
       const sopts=destiny?[]:scenePayloadReplies(p);
       const parts=this.maidSettledQuestions(this.sceneParts(sc),pendingGift?.proxy?pendingGift:null,choice);
       const narr=filterText(p.narrative||'').trim();
-      if(endReq&&taskEnabled){await this.reviewSceneSilver(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;}
+      if(endReq&&taskEnabled){await this.reviewSceneSilver(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;await this.reviewSceneResidence(p,offerScene,taskReview||[]);if(sceneCtx!==offerScene||lastRequest!==request)return;}
       if(endReq){if(settleAtXun(()=>{
         if(!p._exitBlocked)keepCourtReply(replyDraft,p._courtPlan);
         if(sceneCtx?.endingAtThreshold){

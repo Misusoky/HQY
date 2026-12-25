@@ -5135,7 +5135,7 @@ function residenceDialoguePrompt(s,who){
   if(who&&!authority&&!playerAuthority)return '';
   const roster=residencePalaces(s).map(p=>({宫室:p,住户:residenceResidents(s,p).map(r=>({身份:r.id,人:r.name,殿:r.hall})),已定迁居:(s.world.residenceOrders||[]).filter(o=>o.palace===p).map(o=>({身份:o.target,期限:turnDateLabel(o.due,s)}))}));
   return '\n【宫室与迁居】你现住'+s.world.residence+'。各宫实际住户和已定迁居：'+JSON.stringify(roster)+'。'+
-    '每宫一正殿、最多两侧殿（配殿计入侧殿）；椒房殿正殿专属皇后，侧殿允许低位妃嫔入住。帝、太后或中宫有权正式赐居，新建宫室须帝明确准建。玩家是皇后时有权命宫人迁置低于其位份的在册妃嫔，不必另候帝准。凡确定迁居或撤销，按实际语义当轮输出顶层 residenceMove:{target:"player 或在册妃嫔身份键",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"player 或 say",speaker:"player 或有权者原称",quote:"授权者明确授意的原句",line:"原话 L 编号（如有）",basis:"相关玩家请求 L 编号（帝、太后或 NPC 皇后简短允准时）"}。' +
+    '每宫一正殿、最多两侧殿（配殿计入侧殿）；椒房殿正殿专属皇后，侧殿允许低位妃嫔入住。帝、太后或中宫有权正式赐居，新建宫室须帝明确准建。玩家是皇后时有权命宫人迁置低于其位份的在册妃嫔，不必另候帝准。有真正授意时必须与本轮正文一起返回顶层 residenceMove:{target:"player 或在册妃嫔身份键",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"player 或 say",speaker:"player 或有权者原称",quote:"授权者明确授意的原句",line:"原话 L 编号（如有）",basis:"相关玩家请求 L 编号（帝、太后或 NPC 皇后简短允准时）"}。' +
     '由皇后玩家下令则 source:"player",speaker:"player"，以玩家实际原话为准；宫人答应承办或复命不等于授意。若有工期填写 wait，由已定迁居订单到期办理，迁居不另建 taskUpdates。只询问、提议、未准或传闻不填；正文演绎授意和工期，实际迁居以游戏回执为准。';
 }
 function residenceDialogue(s,p,rows,{completed=false}={}){

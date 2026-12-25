@@ -375,7 +375,7 @@ function storyOutputChecklist(mode){
 const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。性情、欲望与可能的反应只作人物倾向，不是主控已说、已做或与某人已经共同经历的事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
-  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview')return messages;
+  if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview'||expect==='residenceReview')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -851,6 +851,20 @@ async function reviewSpokenSilver(s,ctx,rows){
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'silverReview',modelLane:'other',maxTokens:500,noStream:true,noRetry:true,inkAction:action});
   return {facts:parseSilverReview(raw),raw,action};
 }
+function parseResidenceReview(raw){
+  const {p,fail}=parseModelObject(raw);
+  if(!p||!Object.hasOwn(p,'move')||p.move!==null&&(!p.move||typeof p.move!=='object'||Array.isArray(p.move)))fail('迁宫复核须返回 move 对象或 null');
+  return p.move;
+}
+async function reviewSpokenResidence(s,ctx,rows){
+  const roster=Object.entries(s.npcs||{}).filter(([id])=>residenceLiving(s,id)||residenceAuthority(s,id))
+    .map(([id,n])=>({id,name:n.name,rank:n.rank,residence:residenceOf(s,id),authority:residenceAuthority(s,id)}));
+  const prompt='你是游戏本场对白的事实核对者，只判读实际的正式迁居授意、撤回，不创作剧情。用实际语义和上下文理解代词及简短答复。皇后玩家可命宫人安排低位妃嫔迁居；帝、太后、在位NPC皇后可赐居，新建须皇帝准许。宫人应承或复命不是授权本身。只输出 JSON {"move":null} 或 {"move":{"target":"在册身份键或player","palace":"确切宫名，若授权择宫可填空","kind":"assign|build|cancel","wait":0,"source":"player|say","speaker":"player或实际授意者身份键","line":"授意原话L编号","basis":"若授意简短，相关玩家请求L编号，可省略"}}。有明确下旬或工期则 wait 为1—3；迁宫的提议、询问、假设、拒绝、传闻、已完成旧事均返回 null。只能依据实录，不替玩家做决定。';
+  const msg=JSON.stringify({player:{id:'player',rank:residenceRank(s,'player'),authority:residenceAuthority(s,'player')},roster,palaces:residencePalaces(s),orders:s.world.residenceOrders||[],rows:rows.map((r,i)=>({line:'L'+(i+1),...r}))});
+  const action=storyInk('other');
+  const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'residenceReview',modelLane:'other',maxTokens:350,noStream:true,noRetry:true,inkAction:action});
+  return {move:parseResidenceReview(raw),raw,action};
+}
 function modelLaneFor(opts){
   // 眼前的剧情开场和接话走主模型；收场核账及其他辅助工作走另一档。
   return opts?.modelLane||(opts?.storyCheck==='scene'||opts?.storyCheck==='emperor'||opts?.kind==='event'?'story':'other');
@@ -933,6 +947,7 @@ async function callModel(userMsg,opts){
       return;
     }
     if(expect==='silverReview'){parseSilverReview(raw);return}
+    if(expect==='residenceReview'){parseResidenceReview(raw);return}
     if(expect==='courtIntel'){parseCourtIntelPayload(raw);return}
     if(expect==='privateLife')return parsePrivateLife(raw);
     if(expect==='payload'){
