@@ -325,14 +325,6 @@ const PanelGuides=(()=>{
       待应对:tip('.layout-case .case-head','这一旬怎么应对？','先看这次争什么、失手会怎样。往下查证或拜访求助，拿到凭据和援助再看成算。查清递状人后可对照旧事。歇下结案，到「暗流账」回看。'),
       捎话:tip('#focusCost[data-counsel]','不登门也能劝她','写「给某人递话」，换成她的称谓，再写你想说的话。可以劝和、相助、激将或示警，也能请她替旁人说情。看清这行认出的人和意思，再点「安排下去」。'),
       补证:tip('#focusText[data-court-review]','怎样让旧案重审？','写清请谁、为哪件东西补证。下方出现「补证重审」再安排，过旬看裁断。原件已毁的案子不能这样办。'),
-      验样:[
-        tip('#focusText','器物怎么留证？','写清物名和动作。花木或器物可以画样封存，由收件人签押留底。想帮另一方，也能去给当事人递话。'),
-        tip('#focusCost','先看认出了哪一步','认出「封存凭据」再点「安排下去」。等回音写明原物与验样图分开封存，过旬看谁用上了图样。')
-      ],
-      封条:[
-        tip('#focusText','已经封过，还能做什么？','你留过底，照常歇下就能等后续。要插手，可以按眼下的情形递话或请经手人作证。再动原物会露馅。'),
-        tip('#focusCost','先看看会不会失势','输入要做的事。若会破坏封条，这里会列出宠爱和忌惮的变化，提醒你是否会入冷宫或走到终章。点「安排下去」前都能改。')
-      ],
       自由出手:[
         tip('#focusText','在这里写你想做的事','可以按输入框里的例子写，也可以自己想。写清人名、物件和要做的事。'),
         tip('#focusCost','确认后再安排','这里会显示精力和游戏认出的行动。若没认出来，就补全人名或物件名。点「安排下去」才会执行。')
@@ -614,7 +606,7 @@ const PanelGuides=(()=>{
       }
       case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
-      case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
+      case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-review]')?'补证':sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [sub==='把柄'&&'败局'];
@@ -675,7 +667,7 @@ const PanelGuides=(()=>{
       return [].concat(steps).filter(Boolean).map(s=>({...s,key,node:locate(root,s.target)})).filter(s=>s.node);
     });
     // 在同一输入框原来的位置讲具体案情，保留后续发送、收场步骤。避免新玩家先被请去闲聊。
-    const contextual=all.find(s=>['宫务/补证','宫务/验样','宫务/封条','宫务/自由出手','宫务/介入','chatview/问证','chatview/私访','chatview/布局','chatview/发难'].includes(s.key));
+    const contextual=all.find(s=>['宫务/补证','宫务/自由出手','宫务/介入','chatview/问证','chatview/私访','chatview/布局','chatview/发难'].includes(s.key));
     if(!contextual||!all.some(s=>s!==contextual&&s.node===contextual.node))return all;
     const ordered=all.filter(s=>s!==contextual).map(s=>s.node===contextual.node?contextual:s);
     const step=ordered.find(s=>s.key===contextual.key&&s.node!==contextual.node);
