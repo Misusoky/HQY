@@ -2813,7 +2813,7 @@ const UI={
       const actions=samePalaceActions(state,r.id),cost=npcVisitEnergy(state,r.id);
       const actionLabels={summon:'传召',respect:'请安',shelter:'求庇护'};
       const disabled=!!unavailable||phase!=='FOCUS_SELECT'||courtDetained()||(samePalacePeer(state,r.id)&&(state.energy??0)<cost);
-      const extra=actions.length?'<div class="setbtns">'+actions.map(kind=>`<button class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.visitNpc(this.dataset.id,'${kind}')" ${disabled?'disabled':''}>${actionLabels[kind]} · ${cost}精力</button>`).join('')+'</div>':'';
+      const extra=actions.length?'<div class="palace-actions">'+actions.map(kind=>`<button class="minibtn" data-id="${escAttr(r.id)}" onclick="Game.visitNpc(this.dataset.id,'${kind}')" ${disabled?'disabled':''}>${actionLabels[kind]} · ${cost}精力</button>`).join('')+'</div>':'';
       return `<button class="npcrow palace-resident" data-visit-cost="${cost}" ${disabled?'disabled':''}${unavailable==='病危谢客'?' data-court-ill':''} onclick="Game.visitNpc('${esc(r.id)}')"><span class="nr-main"><span class="nr-name">${esc(card.name)}</span><span class="nr-role">${esc(card.role||courtLabel(r.rank,r.id,state))}</span></span><span class="nr-rel">${esc(r.hall)} · ${esc(unavailable||'拜访 '+cost+'精力 ›')}</span></button>`+extra;
     }).join('');
     return `<button class="backbtn" onclick="UI.renderSheet('六宫')">◀ 各宫</button><div class="sec"><div class="sec-cap">${esc(palace)} · 宫室名册</div>

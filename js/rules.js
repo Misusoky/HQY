@@ -5037,6 +5037,10 @@ function sharedResidencePalace(s,a,b){
   return x&&y&&x.palace===y.palace?x.palace:'';
 }
 function samePalacePeer(s,id){return id!=='player'&&!!sharedResidencePalace(s,'player',id);}
+function samePalaceSceneBrief(s,id){
+  if(!samePalacePeer(s,id))return '';
+  return '\n【当前居所】你住'+residenceOf(s,'player')+'；'+npcLifeName(id,s)+'住'+residenceOf(s,id)+'。此为当前名册，旧日住处与会面地点均不得取代。';
+}
 function samePalaceActions(s,id){
   if(!samePalacePeer(s,id))return [];
   const a=residenceParts(s,residenceOf(s,'player')),b=residenceParts(s,residenceOf(s,id));

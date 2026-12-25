@@ -3300,3 +3300,6 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .heir-family-result .heir-story{font-size:15px;line-height:1.85;margin:10px 0}
 .heir-garden-view{width:100%;height:clamp(92px,24vw,150px);background:var(--paper-deep) url('../assets/scenes/garden.jpg') center 46%/cover no-repeat;border:1px solid var(--line)}
 .heir-result-deltas{display:grid;gap:6px}
+
+.palace-actions{display:flex;justify-content:flex-end;gap:6px;margin:4px 0 8px;flex-wrap:wrap}
+.palace-actions .minibtn{flex:0 0 auto;min-width:0;width:auto}
