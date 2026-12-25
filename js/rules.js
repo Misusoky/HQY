@@ -4213,7 +4213,7 @@ function layoutDamage(s,defender,level,{purpose,ally,emperor}){
   const c=LAYOUT_RULES,points=layoutTier(level).gain,player=defender==='player';
   const n=player?s.protagonist:s.npcs?.[defender];
   if(!n)return null;
-  const name=player?'主控':npcLifeName(defender,s);
+  const name=player?'你的':npcLifeName(defender,s);
   const entry=(label,value,apply,floor=0)=>{
     const amount=purpose==='silver'?points*c.silverPerPoint:points;
     const loss=Math.min(amount,Math.max(0,(Number(value)||0)-floor));
@@ -4260,8 +4260,8 @@ function layoutDamage(s,defender,level,{purpose,ally,emperor}){
 }
 function settleLayoutEffects(s,{attacker,target,level,won,goal,known=false,protectedBy,receipt}){
   const player=attacker==='player',gain=layoutTier(level).gain,effects=[];
-  const attackerName=player?'主控':known?npcLifeName(attacker,s):'发难者';
-  const targetName=target==='player'?'主控':npcLifeName(target,s);
+  const attackerName=player?'你的':known?npcLifeName(attacker,s):'发难者';
+  const targetName=target==='player'?'你的':npcLifeName(target,s);
   effects.push(layoutFearEffect(s,won?attacker:target,gain,won?attackerName:targetName));
   if(!won){
     // 守方反制成功，发难者失势，原定目的落空。
@@ -4280,7 +4280,7 @@ function settleLayoutEffects(s,{attacker,target,level,won,goal,known=false,prote
     const before=layoutRelation(s,target).value;
     const loss=-layoutRelationChange(s,target,-LAYOUT_RULES.goodwill);
     layoutIncidentalLoss(s,target,before,before-loss);
-    effects.push(loss?'对主控好感 −'+loss:'对主控好感已到下限');
+    effects.push(loss?'对你的好感 −'+loss:'对你的好感已到下限');
   }
   recalcFactionPower(s);
   return effects;
@@ -5038,16 +5038,18 @@ function residenceResidents(s,palace){
 function residenceEligible(s,id,palace,{build=false}={}){
   if(!residenceLiving(s,id)||!palace)return false;
   if(!residencePalaces(s).includes(palace)&&!build)return false;
-  const rank=residenceRank(s,id),queen=residenceIsQueen(rank);
-  if(queen!== (palace==='椒房殿'))return false;
-  return residenceRankHall(rank)!=='正殿'||residenceOccupants(s,palace,id).length===0;
+  const rank=residenceRank(s,id),queen=residenceIsQueen(rank),hall=residenceRankHall(rank);
+  if(queen&&palace!=='椒房殿'||!queen&&hall==='正殿'&&palace==='椒房殿')return false;
+  const booked=(s.world?.residenceOrders||[]).filter(o=>o.target!==id&&o.palace===palace&&residenceLiving(s,o.target));
+  const residents=residenceResidents(s,palace).filter(r=>r.id!==id);
+  if(hall==='正殿')return !residents.some(r=>r.hall==='正殿')&&!booked.some(o=>residenceRankHall(residenceRank(s,o.target))==='正殿');
+  const sides=new Set([...residents.filter(r=>r.hall!=='正殿').map(r=>r.id),...booked.filter(o=>residenceRankHall(residenceRank(s,o.target))!=='正殿').map(o=>o.target)]);
+  return sides.size<2;
 }
 function residenceOptions(s,id){
-  const rank=residenceRank(s,id);
   const available=residencePalaces(s).filter(p=>residenceEligible(s,id,p));
-  if(residenceRankHall(rank)==='正殿')return available.filter(p=>!(s.world?.residenceOrders||[]).some(o=>o.target!==id&&o.palace===p));
-  const hosted=available.filter(p=>residenceOccupants(s,p,id).length);
-  return hosted.length?hosted:available;
+  if(residenceRankHall(residenceRank(s,id))==='正殿')return available;
+  return available.sort((a,b)=>Number(a==='椒房殿')-Number(b==='椒房殿')||residenceResidents(s,a).length-residenceResidents(s,b).length||Number(!!residenceOccupants(s,b,id).length)-Number(!!residenceOccupants(s,a,id).length));
 }
 function residenceWrite(s,id,palace,hall){
   const destination=palace+hall;
@@ -5068,7 +5070,6 @@ function residenceRecord(s,text,speaker='',target=''){
 }
 function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true,speaker=''}={}){
   if(!s.world||!residenceEligible(s,id,palace,{build}))return '';
-  if((s.world.residenceOrders||[]).some(o=>o.target!==id&&o.palace===palace&&residenceRankHall(residenceRank(s,id))==='正殿'))return '';
   if(build&&!residencePalaces(s).includes(palace)){
     if(!/^[\u3400-\u9fff]{2,10}[宫殿阁轩]$/.test(palace))return '';
     (s.world.extraPalaces??=[]).push(palace);
@@ -5124,94 +5125,39 @@ function residenceSyncRank(s){
   return p?residenceApply(s,'player',p,{reason:'按位份分配宫室'}):'';
 }
 function residenceAuthority(s,who){
+  if(who==='player')return residenceIsQueen(s?.protagonist?.rank)&&residenceLiving(s,'player');
   return !!who&&!npcStoryExit(s,who)&&(isEmperorInSave(s,who)||isDowagerOf(s,who)&&!dowagerUnavailable(s)||occupyingQueen(s)===who);
 }
 function residenceDialoguePrompt(s,who){
   if(!s?.world?.residence)return '';
   const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
-  if(who&&!authority)return '';
-  const available=residencePalaces(s).filter(x=>residenceEligible(s,'player',x)&&residenceParts(s,s.world.residence)?.palace!==x);
-  const planned=(s.world.residenceOrders||[]).find(o=>o.target==='player');
-  return '\n【宫室与迁居】主控现住'+s.world.residence+'；可分配宫室：'+(available.join('、')||'暂无')+'。'+
-    (planned?'已定迁往'+planned.palace+'，约'+turnDateLabel(planned.due,s)+'办理。':'')+
-    '真实迁居由游戏核定。帝、太后或中宫有权正式赐居；现场明确授意时当轮同步输出顶层 residenceMove:{target:"player 或在册妃嫔",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"say",speaker:"有权者原称",quote:"有权者明确授权的完整原句"}。若本人答复简短，目的地和对象可由紧邻的玩家请求确定。新建宫室须帝明确准建，已择名则写该名并给工期。明确撤销已定迁居用 cancel。只询问、提议、未准或传闻不填；正文写授意和工期，实际迁居以游戏回执为准。勿直接改 world、人物住所或把尚未迁居写成已经入住。';
-}
-// 只从本场实际发言恢复授权。简短准许与紧邻的明确请求属于同一决定。
-function residenceSpokenGrant(s,rows){
-  const housing=/(?:迁居|迁宫|搬(?:去|到|往|迁|入)|移居|赐居|住(?:去|在|进|入|到)|修建|新建|建(?:一|座|宫)|宫室|住处)/;
-  const refused=/(?:不准|不许|不肯|不愿|暂缓|再议|再考虑|尚未|未定|不必|收回|撤销|取消|作罢|听说|传闻)/;
-  const conditional=/(?:若|倘|如果|要是|假如|只要|等你)[^。！？]*?(?:才|再|便|就|方|准|许)/;
-  const approved=/(?:朕|哀家|本宫)(?:这便|今日|已经|这就|便|就|也)?(?:准|许|允|同意|赐|拨)[^。！？]{0,25}|(?:准了|许了|允了|应允|同意|依你|就这么办|照此办理)(?:[。！；]|$)/;
-  const sites=residencePalaces(s);
-  const destinations=source=>sites.filter(palace=>source.split(/[。！？；，]/).some(line=>{
-    const at=line.indexOf(palace);if(at<0)return false;
-    const before=line.slice(0,at);
-    return /(?:迁(?:往|至|入|去|到)?|搬(?:去|到|往|迁|入)|移居(?:至|到)?|住(?:去|在|进|入|到)|赐居(?:于)?|赐(?:给你)?|拨(?:给你)?|安排(?:你去)?)[^宫殿阁轩]{0,5}$/.test(before);
-  }));
-  const housingIntent=source=>housing.test(source)||destinations(source).length>0;
-  let request='',speaker='',reply='',found=null;
-  const decide=()=>{
-    if(!speaker||!reply||refused.test(reply)||conditional.test(reply))return;
-    const yes=reply.split(/(?<=[。！？；])/).find(t=>!/[？?]/.test(t)&&approved.test(t));
-    if(!yes)return;
-    const combined=reply+' '+request;
-    if(!housingIntent(combined))return;
-    const directed=destinations(reply).length?destinations(reply):destinations(request);
-    const named=directed.length?directed:sites.filter(x=>combined.includes(x));
-    if(named.length!==1)return;
-    const palace=named[0];
-    // 玩家自己请求赐居；第三人的迁居须由明确点名的结构化指令核对。
-    const askingSelf=/(?:嫔妾|臣妾|妾身|我|主控).{0,30}(?:想|请|愿|求|迁|搬|移居|住|赐居)/.test(request)&&housingIntent(request);
-    const directSelf=/(?:准|许|赐|拨|给|命)[^。！？]{0,12}(?:你|小主|娘娘)/.test(reply)&&housingIntent(reply);
-    if(!askingSelf&&!directSelf&&!/(?:你|小主|娘娘).{0,12}(?:迁居|迁宫|搬迁|住入|搬去|居住)/.test(reply))return;
-    if(request&&housingIntent(request)&&!request.includes(palace)&&!reply.includes(palace))return;
-    const requestOther=Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName,npcLifeName(id,s)].filter(x=>x&&x.length>=2).some(x=>new RegExp('(?:请|让|给|命|准)'+x+'(?:迁|搬|住)').test(request)));
-    if(requestOther)return;
-    const wait=pendingWaitFromText(reply)||(/下[一]?旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入)/.test(reply)?1:0);
-    found={target:'player',palace,kind:'assign',wait,speaker,source:'say',quote:yes.trim(),spoken:true};
-  };
-  for(const r of rows||[]){
-    if(r.type==='player'){decide();request=String(r.text||'');speaker='';reply='';continue}
-    if(r.type!=='say')continue;
-    const id=factionNpcKey(s,r.who)||canonicalSceneWho(r.who)||r.who;
-    if(!residenceAuthority(s,id)){decide();speaker='';reply='';continue}
-    if(id!==speaker){decide();speaker=id;reply=''}
-    reply+=String(r.text||'');
-    if(refused.test(reply)&&housingIntent(reply+' '+request))found=null;
-  }
-  decide();return found;
+  const playerAuthority=residenceAuthority(s,'player');
+  if(who&&!authority&&!playerAuthority)return '';
+  const roster=residencePalaces(s).map(p=>({宫室:p,住户:residenceResidents(s,p).map(r=>({身份:r.id,人:r.name,殿:r.hall})),已定迁居:(s.world.residenceOrders||[]).filter(o=>o.palace===p).map(o=>({身份:o.target,期限:turnDateLabel(o.due,s)}))}));
+  return '\n【宫室与迁居】你现住'+s.world.residence+'。各宫实际住户和已定迁居：'+JSON.stringify(roster)+'。'+
+    '每宫一正殿、最多两侧殿（配殿计入侧殿）；椒房殿正殿专属皇后，侧殿允许低位妃嫔入住。帝、太后或中宫有权正式赐居，新建宫室须帝明确准建。玩家是皇后时有权命宫人迁置低于其位份的在册妃嫔，不必另候帝准。凡确定迁居或撤销，按实际语义当轮输出顶层 residenceMove:{target:"player 或在册妃嫔身份键",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"player 或 say",speaker:"player 或有权者原称",quote:"授权者明确授意的原句",line:"原话 L 编号（如有）",basis:"相关玩家请求 L 编号（帝、太后或 NPC 皇后简短允准时）"}。' +
+    '由皇后玩家下令则 source:"player",speaker:"player"，以玩家实际原话为准；宫人答应承办或复命不等于授意。若有工期填写 wait，由已定迁居订单到期办理，迁居不另建 taskUpdates。只询问、提议、未准或传闻不填；正文演绎授意和工期，实际迁居以游戏回执为准。';
 }
 function residenceDialogue(s,p,rows,{completed=false}={}){
-  const proposed=p?.residenceMove,w=s?.world;
-  const inferred=completed?null:residenceSpokenGrant(s,rows);
-  const v=inferred&&(!proposed||proposed.kind==='assign'&&proposed.target==='player')?inferred:proposed&&{...proposed,spoken:false};
+  const v=p?.residenceMove,w=s?.world;
   if(!w?.residence||!v||typeof v!=='object'||!['assign','build','cancel'].includes(v.kind))return '';
-  const target=v.target==='player'||v.target===s.protagonist?.name?'player':factionNpcKey(s,v.target);
-  const speaker=factionNpcKey(s,v.speaker)||canonicalSceneWho(v.speaker)||v.speaker;
+  const target=v.target==='player'||v.target===s.protagonist?.name?'player':Object.hasOwn(s.npcs||{},v.target)?v.target:factionNpcKey(s,v.target);
+  const speaker=v.source==='player'?'player':factionNpcKey(s,v.speaker)||canonicalSceneWho(v.speaker)||v.speaker;
   if(!target||!residenceLiving(s,target)||!residenceAuthority(s,speaker)||v.kind==='build'&&!isEmperorInSave(s,speaker))return '';
-  const proof=v.spoken&&inferred===v?{type:'say',who:speaker,quote:v.quote}:dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},rows);
-  if(!proof||proof.type!=='say'||!sameNpcName(proof.who,speaker))return '';
+  if(speaker==='player'&&(target==='player'||rankScoreOf(residenceRank(s,target))>=rankScoreOf(residenceRank(s,'player'))))return '';
+  const proof=dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},rows,2);
+  if(!proof||(speaker==='player'?proof.type!=='player':proof.type!=='say'||!sameNpcName(proof.who,speaker)))return '';
   const quote=proof.quote;
-  if(/[？?]|若|倘|如果|要是|以后再议|再想|暂缓|不准|不肯|不许|不必|不会|不愿|尚未|未定|考虑|听说|传闻/.test(quote))return '';
-  const requested=String(v.palace||'').trim();
-  const palace=residenceParts(s,requested)?.palace||requested;
-  const named=palace&&(quote.includes(palace)||v.spoken&&inferred===v);
-  const housing=/(?:宫室|住处|新宫|一宫|正殿|侧殿|配殿|独院|殿宇|宫殿|寝殿|迁居|迁宫|搬迁)/.test(quote)||named;
-  if(!housing||!v.spoken&&!/(?:准|许|赐|给|拨|分|迁|搬|置|安排|建|修|住|入|撤销|取消|作罢)/.test(quote))return '';
-  if(target!=='player'&&![target,s.npcs[target]?.name,s.npcs[target]?.realName,npcLifeName(target,s)].filter(Boolean).some(n=>quote.includes(n)))return '';
+  const requested=String(v.palace||'').trim(),palace=residenceParts(s,requested)?.palace||requested;
   if(v.kind==='cancel'){
     const order=(w.residenceOrders||[]).find(o=>o.target===target);
-    if(!order||!(quote.includes(order.palace)||/迁居|迁宫|新宫|住处/.test(quote))||!/撤销|取消|作罢|收回/.test(quote))return '';
+    if(!order)return '';
     w.residenceOrders=w.residenceOrders.filter(o=>o!==order);
-    const text='原定迁往'+order.palace+'的安排已撤回。';
-    residenceRecord(s,text,speaker,target);return text;
+    const text='原定迁往'+order.palace+'的安排已撤回。';residenceRecord(s,text,speaker,target);return text;
   }
-  if(palace&&!named)return '';
   const build=v.kind==='build'&&palace&&!residencePalaces(s).includes(palace);
-  if(build&&!/建|修|起造/.test(quote))return '';
   const selected=palace||residenceOptions(s,target).find(p=>residenceParts(s,residenceOf(s,target))?.palace!==p);
   if(!selected||!residenceEligible(s,target,selected,{build:!!build}))return '';
-  if((w.residenceOrders||[]).some(o=>o.target!==target&&o.palace===selected&&residenceRankHall(residenceRank(s,target))==='正殿'))return '';
   const oldKey=[s.turn||0,target,speaker,quote].join('|');
   const key=[s.turn||0,target,speaker,selected,v.kind,quote].join('|');
   if(w.residenceHistory?.includes(key)||w.residenceHistory?.includes(oldKey))return '';
@@ -5220,7 +5166,7 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
     w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
     return (target==='player'?'你':npcLifeName(target,s))+'已居'+residenceOf(s,target)+'。';
   }
-  const wait=completed?0:Math.max(v.kind==='build'||/(?:下旬|下一旬|待.{0,12}(?:建成|修好|竣工|收拾|迁入))/.test(quote)?1:0,Math.min(3,Math.round(Number(v.wait)||0)));
+  const wait=completed?0:Math.max(v.kind==='build'?1:0,Math.min(3,Math.round(Number(v.wait)||0)));
   // 未来的安排始终写入同一订单，直至到期自动迁居；不交给通用待办重新生成。
   w.residenceHistory=[...(w.residenceHistory||[]),key].slice(-40);
   if(!wait)return residenceApply(s,target,selected,{reason:'赐居',build:!!build,speaker});
@@ -5228,15 +5174,35 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
   const text=(target==='player'?'你':npcLifeName(target,s))+'获准迁往'+selected+'，'+turnDateLabel((s.turn||0)+wait,s)+'办理。';
   residenceRecord(s,text,speaker,target);return text;
 }
+function residenceLegacyOrder(s,item){
+  const title=String(pendText(item)||'').trim();
+  for(const id of Object.keys(s.npcs||{})){
+    if(!residenceLiving(s,id))continue;
+    const n=s.npcs[id];
+    for(const name of new Set([id,n.name,n.realName,npcLifeName(id,s)].filter(Boolean)))
+      for(const palace of residencePalaces(s))for(const hall of ['', '侧殿','配殿','正殿'])
+        if([name+'迁'+palace+hall,name+'迁居'+palace+hall,name+'迁往'+palace+hall].includes(title))return {target:id,palace};
+  }
+  return null;
+}
 function residencePendingPrompt(s,item){
-  const actor=item?.dialogueTask?.npc;
-  if(!actor||!residenceAuthority(s,actor)||!item?.work?.note)return '';
-  return residenceDialoguePrompt(s,actor)+'\n若这件到期委办本来就是已获准的迁居，且本次明确办妥，仍使用同一 residenceMove 契约，quote 必须取自上方原待办保存的授权本人原话，不另造上谕。只回具体办理结果，不提前写已经入住。其他委办不填 residenceMove。';
+  const actor=item?.dialogueTask?.npc,note=item?.work?.note,legacy=residenceLegacyOrder(s,item);
+  if(!actor||!note||(!residenceAuthority(s,actor)&&!(legacy&&residenceAuthority(s,'player'))))return '';
+  if(legacy)return '\n【原迁居委办】本事项对应在册妃嫔 '+legacy.target+' 迁往 '+legacy.palace+'。原承办人 '+actor+' 留下的话：'+note+'。若确实办妥，除 pendingOutcome 外同步给出 residenceMove:{target:'+JSON.stringify(legacy.target)+',palace:'+JSON.stringify(legacy.palace)+',kind:"assign",wait:0,source:"say",speaker:'+JSON.stringify(actor)+',quote:"原承办人实际原话"}；实际入住由游戏核定。';
+  return residenceDialoguePrompt(s,actor)+'\n若这件到期委办本来就是已获准的迁居，且本次明确办妥，仍使用同一 residenceMove 契约，quote 取自原待办保存的授权本人原话。其他委办不填 residenceMove。';
 }
 function residencePendingComplete(s,item,p,result){
   if(!p?.residenceMove||!result||result.status!=='done'||result.success!==true)return '';
-  const actor=item?.dialogueTask?.npc,note=item?.work?.note;
-  if(!actor||!note||!residenceAuthority(s,actor)||!sameNpcName(actor,p.residenceMove.speaker))return '';
+  const actor=item?.dialogueTask?.npc,note=item?.work?.note,v=p.residenceMove;
+  if(!actor||!note||!sameNpcName(actor,v.speaker))return '';
+  const legacy=residenceLegacyOrder(s,item);
+  if(legacy&&residenceAuthority(s,'player')&&v.kind==='assign'&&rankScoreOf(residenceRank(s,legacy.target))<rankScoreOf(residenceRank(s,'player'))){
+    const target=Object.hasOwn(s.npcs||{},v.target)?v.target:factionNpcKey(s,v.target),palace=residenceParts(s,v.palace)?.palace||v.palace;
+    if(target!==legacy.target||palace!==legacy.palace||!dialogueQuoteKey(note)||dialogueQuoteKey(v.quote)!==dialogueQuoteKey(note))return '';
+    if(residenceOf(s,target)===palace+residenceRankHall(residenceRank(s,target)))return npcLifeName(target,s)+'已居'+residenceOf(s,target)+'。';
+    return residenceApply(s,target,palace,{reason:'迁宫',speaker:'player'});
+  }
+  if(!residenceAuthority(s,actor))return '';
   return residenceDialogue(s,p,[{type:'say',who:actor,text:note}],{completed:true});
 }
 function residenceTick(s){
@@ -7254,7 +7220,7 @@ function finishSupplyCase(sc,action){
       factionClearStep(f);
       f.stepNow=null;f.stepLine='';f.stepGoal='';f.stepNext='';f.esc=0;
     }
-    f.notes=[...(f.notes||[]),{xun:fmtTime(),text:action==='expose'?'经手人被撤，退出内务府份例争斗。':'承诺撤告，此后停止对主控发难。'}].slice(-4);
+    f.notes=[...(f.notes||[]),{xun:fmtTime(),text:action==='expose'?'经手人被撤，退出内务府份例争斗。':'承诺撤告，此后停止对你发难。'}].slice(-4);
     for(const other of state.schemes||[]){
       if(other!==sc&&!other.done&&other.stage==='布子'&&supplyFaction(state,other.who)===f)resolveSchemeByModel(other,'defuse');
     }
@@ -7579,7 +7545,7 @@ function settleIntrigueImpact(p,lines,{attacker,defender,verifiedPublicLoss},res
   const id=side==='attacker'?attacker:side==='defender'?defender:'';
   if(!id||typeof applyIntrigueFearLoss!=='function'||id==='player'&&result!=='lose')return '';
   const lost=applyIntrigueFearLoss(state,id,side==='defender'?power:8);
-  return lost?(id==='player'?'主控':dispName(id))+' 忌惮 −'+lost:'';
+  return lost?(id==='player'?'你的':dispName(id))+' 忌惮 −'+lost:'';
 }
 function courtRulingQuote(npc,level){
   return level===3?dispName(npc)+'涉案已核实，即日起发落冷宫。':
@@ -8328,11 +8294,11 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
     goal:leadIsMe?'把这一系站稳，替自己看住六宫':'与你结伴，在六宫里争一席之地',
     power:0,
     attitude:leadIsMe?'盟友':'拉拢',members:[follower],step:'',stepLine:'支线',stepGoal:'',stepNext:'',
-    lastMove:xunSerial(state.time),lastMoveKind:'',notes:[{xun:fmtTime(),text:'与主控结伴自立一系'}],defunct:false};
+    lastMove:xunSerial(state.time),lastMoveKind:'',notes:[{xun:fmtTime(),text:'与你结伴自立一系'}],defunct:false};
   state.factions=state.factions||[];state.factions.push(f);
   n.faction=f.name;
   recalcFactionPower(state);
-  chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与主控结伴）`);
+  chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与你结伴）`);
   syncFamilySisterFaction();
   logXunAction('自立一系');
   return {ok:true,f};
@@ -8344,9 +8310,9 @@ function joinFaction(f){ // 自动加入：把主控记进该系成员（须位�
   const leadRank=factionMemberRank(f.leader);
   if(leadRank>0&&rankScoreOf(me.rank)>leadRank)return false;
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
-  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'主控入系'}].slice(-4);
+  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'你加入该派系'}].slice(-4);
   recalcFactionPower(state);
-  chronicleAdd(`主控入了${f.name}（领袖${f.leader||'未明'}）`);
+  chronicleAdd(`你加入了${f.name}（领袖${f.leader||'未明'}）`);
   syncFamilySisterFaction();
   logXunAction('入系');
   return true;
@@ -9176,7 +9142,7 @@ function dialogueFactPrompt(s,ctx,review=false){
     (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
     '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人接手为 working，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
-    '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
+    '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，由迁宫订单实际执行，不生成通用 taskUpdates；派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
     (offers.length?' 本场来礼：'+JSON.stringify(offers):'')+
     (recent.length?' 已核回执（与转述冲突时以此为准，旧事勿重办）：'+JSON.stringify(recent.map(r=>r.text)):'');
@@ -9507,7 +9473,7 @@ function moveDialogueSilver(s,from,to,amount){
   withDeltas(()=>{for(const [person,value] of updates)person.silver=value});
   return true;
 }
-function silverRouteName(s,id){return id==='player'?'主控':npcLifeName(id,s)}
+function silverRouteName(s,id){return id==='player'?'你':npcLifeName(id,s)}
 function silverRouteText(s,g){
   return silverRouteName(s,g.payer)+'出银'+g.amount+'两'+(g.carrier?'，托'+silverRouteName(s,g.carrier)+'转交':'交给')+silverRouteName(s,g.target);
 }
@@ -9706,7 +9672,7 @@ function settleSilverRows(s,ctx,rows,facts){
       const paid=(s.dialogueReceipts||[]).findLast(x=>x.kind==='silver'&&x.payer==='player'&&x.target===npc&&x.amount===amount);
       if(paid?.stage==='done'&&(paid.turn===turn||fact?.stage==='returned')&&moveDialogueSilver(s,npc,'player',amount)){
         const route={kind:'silver',npc,payer:'player',target:npc,carrier:paid.carrier,amount,stage:'returned'};
-        notes.push(dialogueReceipt(s,route,npcLifeName(npc,s)+'已将原银'+amount+'两退还主控。'));
+        notes.push(dialogueReceipt(s,route,npcLifeName(npc,s)+'已将原银'+amount+'两退还给你。'));
         trackSilverParties(ctx,npc);
       }
       continue;
@@ -10078,6 +10044,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly)continue;
     if(v.op==='add'&&['proposed','refused','withdrawn','done','returned'].includes(v.stage))continue;
     const existing=refs.get(v.id);
+    if(v.kind==='residence'||residenceLegacyOrder(s,v.op==='add'?v.topic:existing))continue;
     if(v.op!=='add'&&!(s.pending||[]).includes(existing))continue;
     if(v.op==='add'&&v.id!=null&&v.id!=='')continue;
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||canonicalSceneWho(v.npc);
@@ -16835,7 +16802,7 @@ const SHOP_CATALOG = {
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
     fx:'拔高体质根基（单次至多+1，根基不设上限，须同写 constitutionBase 与体质）。'},
   '替身纸人': {kind:'consumable', mode:'guard', cost:65,
-    desc:'剪纸成人形，以指尖血点目，眉目酷似主控。',
+    desc:'剪纸成人形，以指尖血点目，眉目与你相似。',
     usage:'贴身收好，不言不动，祸起时它代你受过；挡过即焚。',
     fx:'自动替身：挡一次暗算或小祸（毒、针、坠物、顶罪皆可）。'},
   '小还丹': {kind:'consumable', mode:'instant', cost:60,
