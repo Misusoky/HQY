@@ -144,6 +144,7 @@ test('开局生成皇嗣不与主控或兄弟姐妹同名',()=>{
     const pickDefault=wlPick;wlPick=pool=>pool.includes(0)&&pool.includes(3)&&pool.length===8?3:pickDefault(pool);
     state=buildOpeningWorld({name:'闻人令仪',rank:'答应',attributes:{外貌:72,才华:72,体质:72,忌惮:90},constitutionBase:72,skills:{棋:62}}).state`);
   assert.equal(r('state.heirs.length'),3);
+  assert.ok(r('state.heirs.every(h=>h.依赖===0)'));
   assert.ok(r('state.heirs.every(h=>h.given!=="令仪"&&!heirNameConflict(h))'));
 });
 
@@ -156,4 +157,14 @@ test('陪伴结果与本档实际依赖一致，封顶后不再收费',()=>{
   r("child().依赖=99;Game.trainHeir(0,'bond');Game.trainHeir(0,'bond')");
   assert.equal(r('reported'),'依赖 +1（99 → 100）');
   assert.equal(r('state.energy'),80);
+});
+
+test('NPC皇嗣出生时依赖从0开始',()=>{
+ const r=fixture();
+ r(`state.heirs=[];state.npcs.林贵人.lifeArc={pregnancy:{confirmed:true,due:state.turn}};
+    npcLifeEligible=(id)=>id==='林贵人';paceElapsedSince=()=>20;
+    newHeirName=()=> '陆新';giveAvatar=()=> '';npcLifeIssue=()=>{};npcLifeCredit=()=>{};
+    npcLifePregnancyTick()`);
+ assert.equal(r('state.heirs[0].依赖'),0);
+ assert.equal(r('state.heirs[0].mother'),'林贵人');
 });

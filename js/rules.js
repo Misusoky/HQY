@@ -11761,7 +11761,7 @@ function npcLifePregnancyTick(){
     const name=newHeirName(),gender=Math.random()<0.5?'皇子':'皇女';
     const trait=wlPick(WORLD_LIB.heirTraits),mother=id;
     const heir={id:'h-npc-'+turn+'-'+name,name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:turn,mother,traits:[trait],
-      health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:70};
+      health:'康健',teacher:null,学识:0,礼仪:0,体魄:12,依赖:0};
     (state.heirs??(state.heirs=[])).push(heir);
     n.child=true;
     const baby={name,rank:'皇嗣',age:0,known:false,profile:{traits:[trait],biography:[],recent:[],impressions:{},depth:'听说'},hidden:{生母:mother}};
@@ -13311,7 +13311,7 @@ function birthChild(report){
   const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:state.turn,
     mother:p.name,raisedBy:p.name,traits:[trait],health:weak?'偏弱':'康健',teacher:null,
     学识:Math.floor(Math.random()*8),礼仪:Math.floor(Math.random()*8),
-    体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:70+Math.floor(Math.random()*21)};
+    体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:0};
   state.heirs=Array.isArray(state.heirs)?state.heirs:[];
   state.heirs.push(heir);
   state.world=state.world||{};
@@ -13323,7 +13323,7 @@ function birthChild(report){
     hidden:{生母:p.name,性情:[trait],对主控:'依赖'},avatarCat:cat};
   npc.avatar=giveAvatar(state,name,'皇嗣',[trait],0,cat);
   state.npcs[name]=npc;
-  state.relationships[name]={type:'亲子',value:85};
+  state.relationships[name]={type:'亲子',value:0};
   if(p.attributes)p.attributes['体质']=clamp01_100((Number(p.attributes['体质'])||50)-(weak?5:2));
   const rel=state.relationships[chamberFavorKey()];
   if(rel&&typeof rel==='object')rel.value=Math.min(heqinFavorCap(state),(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
@@ -18150,7 +18150,7 @@ function buildOpeningWorld(proto,table=null){
     used.add(d.surname+given);
     heirs.push({name:d.surname+given, given, gender:Math.random()<0.6?'皇子':'皇女',
       age, mother:mother.name, traits:wlPick(WORLD_LIB.heirTraits),
-      学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:wlInt(40,80)});
+      学识:wlInt(20,60), 礼仪:wlInt(20,60), 体魄:wlInt(25,65), 依赖:0});
   }
 
   /* 关键下人：世界级的太监总管、侍卫、太医仍从旧库取；本宫宫人另按编制从人物库抽 */

@@ -34,6 +34,11 @@ test('真实出生入口 + 两次跨旬：同一张日程分两步，不请求�
   const {run}=fixture();
   run('birthChild(born)');
   assert.equal(run('born.birth.name'),'陆令仪');
+  assert.equal(run('state.heirs[0].依赖'),0);
+  assert.equal(run('state.relationships.陆令仪.value'),0);
+  run('state.heirs[0].依赖=37;state.relationships.陆令仪.value=12;state=normalizeState(JSON.parse(JSON.stringify(state)))');
+  assert.equal(run('state.heirs[0].依赖'),37);
+  assert.equal(run('state.relationships.陆令仪.value'),12);
   assert.equal(run('state.pending.length'),1);
   const key=run('pendingKey(state.pending[0])');
   let html=run(`UI.sheetPendingDetail(${JSON.stringify(key)})`);
