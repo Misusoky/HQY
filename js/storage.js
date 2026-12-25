@@ -145,6 +145,7 @@ function syncActionState(autosave=true){
     persistCurrent();
     toast('蝶笺已完成，积分 +4',2400);
   }
+  if(typeof chamberIntelUpdate==='function')chamberIntelUpdate();
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
   if(typeof Game!=='undefined')schedulePalaceNotices();

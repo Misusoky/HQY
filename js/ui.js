@@ -18,11 +18,12 @@ const UI={
     return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
   },
   syncFestivalBadge(){
-    const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state);
+    const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state),intel=!!(state&&chamberIntelCurrent()?.kind==='npc'&&chamberIntelCurrent()?.status==='pending'&&chamberIntelCanAct());
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
       button.toggleAttribute('data-festival-unread',unread);
       button.toggleAttribute('data-response-pending',response);
-      button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(unread?'，有未查看的宴席':''));
+      button.toggleAttribute('data-chamber-intel',intel);
+      button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
     }
   },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
@@ -339,7 +340,7 @@ const UI={
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
@@ -810,6 +811,28 @@ const UI={
     }).join('');
     return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现有 ${silver} 两。存续中的眼线每三旬带回一条情报；败露会中止回报并降低被盯之人的好感。银两交付后，宫人也可能拒绝。败露风险通常每旬增加 5 个百分点；协助密用毒物后，该眼线此后每旬增加 10 个百分点，不叠加。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
+  chamberIntelHtml(){
+    const chief=chamberChief(),b=state.chamberIntel,p=chamberIntelCurrent(),c=CHAMBER_INTEL;
+    if(!chief||!b?.told&&!p)return '';
+    const phaseOK=phase==='FOCUS_SELECT';
+    const name=esc(dispName(chief)),bond=chamberIntelBond(state,chief);
+    const visit='<button class="btn btn-line" onclick="Game.visitChamberChief()" '+(!phaseOK||courtDetained()||npcVisitedThisXun(chief)||Number(state.energy)<focusEnergyCost('社交拜访')?'disabled':'')+'>拜访'+name+'</button>';
+    let body='';
+    if(!p)body='<div class="sheet-note">'+name+'好感 '+bond+' / '+c.chiefBond+' · 可拜访打点</div><div class="setbtns">'+visit+'</div>';
+    else{
+      const target=esc(p.target?dispName(p.target):'');
+      body='<div class="sheet-note">'+name+'来话：'+(p.kind==='npc'?'陛下今夜原定去'+target+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。')+'</div>';
+      if(p.status==='attempted')body+='<div class="sheet-note">已递话 · 成算 '+p.chance+'% · 待旬末回音</div>';
+      else if(p.status==='passed')body+='<div class="sheet-note">本旬不动声色。</div>';
+      else if(p.kind==='npc'){
+        const eligible=chamberIntelCanAct(),can=phaseOK&&eligible&&Number(state.energy)>=c.cost;
+        if(eligible)body+='<div class="sheet-note">成算 '+chamberIntelChance(p.target)+'% · 精力 '+c.cost+' · 尝试会损及对方好感</div><div class="setbtns"><button class="btn btn-line" onclick="Game.actChamberIntel(\'attempt\')" '+(can?'':'disabled')+'>托内侍递话</button><button class="btn btn-line" onclick="Game.actChamberIntel(\'pass\')" '+(!phaseOK?'disabled':'')+'>不动声色</button></div>';
+        else body+='<div class="sheet-note">本旬暂不能递话。</div>';
+      }
+      if(bond<c.chiefBond)body+='<div class="setbtns">'+visit+'</div>';
+    }
+    return '<section class="sec chamber-intel"><h2 class="sec-cap focus-section-title">御前消息</h2>'+body+'</section>';
+  },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
     const turn=state.turn||0;
     const cur=state.xunIntent&&state.xunIntent.turn===turn?state.xunIntent:null;
@@ -818,18 +841,19 @@ const UI={
     const pp=(Number(state.postpartumUntil)||0)>turn;
     const lowE=(Number(state.energy)||0)<10;
     const banned=courtDetained();
-    const canStrive=!banned&&!preg&&!pp&&!lowE;
+    const revealed=!!chamberIntelCurrent(),attempted=chamberIntelCurrent()?.status==='attempted';
+    const canStrive=!revealed&&!banned&&!preg&&!pp&&!lowE;
     const opt=(m,label,desc,dis)=>`<button class="nightopt${mode===m?' on':''}" ${dis?'disabled':''} onclick="Game.setNightIntent('${m}')"><span class="no-main">${esc(label)}</span><span class="no-sub">${esc(desc)}</span></button>`;
     let status='尚未打算；不选则按静候。';
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
-    return `<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
+    const hint=revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
+    return this.chamberIntelHtml()+`<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
       ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}
-      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',banned||preg||pp)}
-      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',banned||preg||pp)}
+      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',attempted||banned||preg||pp)}
+      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',attempted||banned||preg||pp)}
       <div class="sheet-note" style="margin-top:6px">「结束本旬」后结算。</div>
     </div>`;
   },
@@ -845,7 +869,7 @@ const UI={
       }
     }
     const mine=heirMine(state);
-    const heirs=mine.map(h=>`<button class="itemrow" onclick="UI.goSheet('子女')"><span>${esc(h.gender)}${esc(h.name)}</span><span class="cnt">${h.age}岁${h.health==='偏弱'?' · 体弱':''} · 学识${Math.round(Number(h['学识'])||0)} 礼仪${Math.round(Number(h['礼仪'])||0)}</span><span class="go">教养›</span></button>`).join('');
+    const heirs=mine.map(h=>`<button class="itemrow" onclick="UI.goSheet('子女')"><span>${esc(h.gender)}${esc(h.name)}</span><span class="cnt">${heirAgeOf(h,state.turn)}岁${h.health==='偏弱'?' · 体弱':''}${heirFamilyRequest(h)?' · 有话想说':''} · 学识${Math.round(Number(h['学识'])||0)} 礼仪${Math.round(Number(h['礼仪'])||0)}</span><span class="go">教养›</span></button>`).join('');
     return `<div class="sec"><div class="sec-cap">孕事与皇嗣</div>
       ${preg||'<div class="sheet-note">尚无身孕。</div>'}
       ${heirs||'<div class="sheet-note">尚无子女。</div>'}
@@ -861,9 +885,30 @@ const UI={
     body.scrollTop=0;
     $('#actModal').classList.add('on');
   },
+  heirFamilyActions(h,i){
+    if(!heirCanLearn(h))return '';
+    const request=heirFamilyRequest(h);
+    const rows=heirFamilyActList(h).map(([k,a])=>{
+      const why=heirFamilyStatus(h,k);
+      return `<button class="npcrow heir-family-action" ${why?'disabled':''} onclick="Game.heirFamilyAction(${i},'${k}')">
+        <span class="nr-main"><span class="nr-name">${a.label}</span>${why?`<span class="nr-role">${esc(why)}</span>`:''}</span>
+        <span class="nr-rel num">精力 ${a.cost}</span></button>`;
+    }).join('');
+    return `<div class="heir-family"><div class="sec-cap">相伴</div>
+      ${request?`<div class="heir-request"><span class="em">${esc(h.name)}</span> · ${esc(request.text.replace(h.name,''))}</div>`:''}
+      ${rows}</div>`;
+  },
+  heirFamilyResult(h,label,flavor,deltas,kind){
+    $('#actTitle').innerHTML=this.markHtml(esc(h.name+' · '+label));
+    $('#actBody').innerHTML=this.markHtml(`<div class="heir-visit heir-family-result">
+      ${kind==='garden'?'<div class="heir-garden-view" role="img" aria-label="御花园"></div>':''}
+      <div class="heir-story">${esc(flavor).replace(/\n/g,'<br>')}</div>
+      <div class="heir-result-deltas">${deltas.map(d=>`<div class="delta">${esc(d)}</div>`).join('')}</div></div>`);
+    $('#actModal').classList.add('on');
+  },
   heirGrowth(h,i,acts,stats){
     const g=h.growth||{},age=heirAgeOf(h,state.turn),visitor=heirVisitor(h);
-    const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':'学龄期';
+    const stage=age<1?'婴儿期':age<3?'学步期':age<6?'幼年':age<13?'学龄期':'少年期';
     const choices=heirContacts(h).filter(id=>id!==visitor);
     const l=g.leaf,ready=heirLeafReady(h),resume=heirLeafAvailable(h);
     const canVisit=visitor&&g.lastVisit!==state.turn;
@@ -884,9 +929,11 @@ const UI={
     }
     return `<div class="heir-detail">
       <div class="heir-stage">${stage}　·　${esc(h.traits?.join('、')||'性情待察')}${h.health==='偏弱'?' · 体弱':''}</div>
+      ${this.meter('亲密度',h.依赖||0,'m-ink')}
+      ${this.heirFamilyActions(h,i)}
       ${story}
       ${acts}
-      ${!acts&&HEIR_ACTIONS.some(a=>age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
+      ${!acts&&HEIR_ACTIONS.some(a=>(a.k!=='bond'||age>12)&&age>=a.min&&(h[a.cap]||0)<100)?'<div class="heir-info">精力不足，歇息后再来。</div>':''}
       ${l&&!l.done&&!resume?`<div class="heir-info">${state.turn<=l.turn?'下旬可续做叶谱。':'原约的人眼下不在，叶谱暂搁。'}</div>`:''}
       ${canVisit?`<button class="minibtn" onclick="Game.heirVisit(${i})">请来探望</button>`:''}
       ${choices.length?`<details class="libgroup heir-picker"><summary>安排常来照看</summary>
@@ -919,7 +966,7 @@ const UI={
       const tr=(Array.isArray(h.traits)&&h.traits.length)?h.traits.join('、'):'';
       const tinfo=h.teacher?`${esc(h.teacher.name)} · ${esc(h.teacher.label||'')}`:'未择师';
       const detail=index!==undefined&&heirCanLearn(h)&&phase==='FOCUS_SELECT';
-      const acts=HEIR_ACTIONS.map(a=>{
+      const acts=HEIR_ACTIONS.filter(a=>a.k!=='bond'||heirAgeOf(h,state.turn)>12).map(a=>{
         const capped=(Number(h[a.cap])||0)>=100;
         const young=heirAgeOf(h,state.turn)<a.min;
         const cost=a.k==='bond'?10:focusEnergyCost('子女教育');
@@ -932,11 +979,12 @@ const UI={
       const stats=`${this.meter('学识',h['学识']||0,'m-indigo')}
         ${this.meter('礼仪',h['礼仪']||0,'m-gold')}
         ${this.meter('体魄',h['体魄']||0,'m-cinnabar')}
-        ${this.meter('依赖',h['依赖']||0,'m-ink')}`;
+        ${this.meter('亲密度',h['依赖']||0,'m-ink')}`;
       const header=`<div class="sec-cap heir-name">${esc(h.name)} · ${esc(h.gender)} · ${heirAgeOf(h,state.turn)}岁</div>`;
       if(detail)return `<div class="sec">${header}${this.heirGrowth(h,i,acts,stats)}</div>`;
       return `<div class="sec">${header}
         <div class="itemrow"><span>性情</span><span class="cnt">${esc(tr||'—')}${h.health==='偏弱'?' · 体弱':''}</span></div>
+        ${this.heirFamilyActions(h,i)}
         ${stats}
         <div class="itemrow"><span>师傅</span><span class="cnt">${tinfo}</span></div>
         <div class="setbtns"><button class="minibtn" ${!heirCanLearn(h)||heirAgeOf(h,state.turn)<3?'disabled':''} onclick="UI.goSheet('择师',${i})">择师${heirAgeOf(h,state.turn)<3?'（三岁起）':''}</button></div>

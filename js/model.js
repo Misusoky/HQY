@@ -691,6 +691,8 @@ function buildSceneSystem(who,interaction=false,choice){
   const isChamber=typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.chamber;
   const empPersonaOn=!!(w.emperor&&String(w.emperor.persona||'').trim()); // 帝设在档：随机性情全部退场，帝设独大
   const nameOf=String(n.name||''),realOf=String(n.realName||'');
+  const child=(state.heirs||[]).find(h=>h?.name&&(h.name===who||h.name===nameOf));
+  const familyMoments=child?.growth?.family?.memories?.slice(-3).map(m=>({旬:m.turn,经历:m.memory,经过:String(m.text||'').slice(0,120)}));
   const relItems=(state.inventory||[]).filter(x=>x&&Number(x.count)!==0).filter(x=>{ // 与眼前这人有关的旧物：他赐的、他经手的、他给的
     const s=String(x.note||'')+' '+String(x.src||'')+' '+String(x.name||'');
     return isEmp?/御赐|御前|御笔|御用|御览|陛下|帝赐|帝所赐|先皇后|太后所赐/.test(s)
@@ -725,6 +727,7 @@ function buildSceneSystem(who,interaction=false,choice){
     outsidePalace:cityTripActive(state)||undefined,
     npc:{name:dispName(who),realName:n.realName,residence:n.residence||undefined,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,
+      familyMoments:familyMoments?.length?familyMoments:undefined,
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:isEmp?undefined:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
       emp:isEmp?empTier():null,arc:recall&&!recall.keep(arc)?'':String(arc),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
