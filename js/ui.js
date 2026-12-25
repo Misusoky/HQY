@@ -741,7 +741,7 @@ const UI={
       ${title}<div class="case-meter" aria-hidden="true"><i style="width:${odds.counter}%"></i></div>
       <div>${esc(d.claim)}</div><div class="sheet-note">幕后人${r.identified?' · ':''}${esc(actor)}${r.identified?'（已核实递状人）':''}</div>
       ${history?'<div class="sheet-note">'+esc(history)+'</div>':''}${risk}
-      <div class="sheet-note">反制成功，主控忌惮 +${tier.gain}，发难者忌惮 −${tier.gain}。对方得手时，发难者忌惮 +${tier.gain}。</div>
+      <div class="sheet-note">反制成功，你的忌惮 +${tier.gain}，发难者忌惮 −${tier.gain}。对方得手时，发难者忌惮 +${tier.gain}。</div>
       <div class="sheet-note">本身 ${odds.baseCounter}%${odds.guard?(r.bellUsed?' · 耳报铃已示警，耗去一件 +':' · 预备 +')+odds.guard:''} · 查证 +${odds.proof} · 援助 +${odds.aid}<br>
       ${overflow?'已达 '+odds.counter+'% 上限，超出 '+overflow+' 点。':'随才华、忌惮和位份变化，最高 '+(100-c.min)+'%。'}歇下时按最终成算结案。</div>
       ${this.layoutEvidenceHtml(sc)}
@@ -784,7 +784,7 @@ const UI={
     const spec=leverageGoalSpec(item,selection);
     if(!spec)return !selection.id?'选定目的后可查看得手的效果。':selection.id==='bond'?'请选一位相识的盟友。':'写下想办成的事后，可在这里查看得手的效果。';
     const l=item.spyLeverage,d=layoutDamage(state,l.npc,l.level,spec);
-    return '得手　主控忌惮 +'+layoutTier(l.level).gain+'，'+(d?this.layoutLossText(d):'只记所求之事，不扣对方属性。');
+    return '得手　你的忌惮 +'+layoutTier(l.level).gain+'，'+(d?this.layoutLossText(d):'只记所求之事，不扣对方属性。');
   },
   sheetIntrigue(){
     const tab=k=>`<button class="${intriguePane===k?'on':''}" onclick="Game.setIntriguePane('${k}')">${k}</button>`;
@@ -1136,7 +1136,7 @@ const UI={
     if(!confirm(`作废「${p.title}」？作废后不再出现在「要紧事」与到期裁决里。`))return;
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」
-    chronicleAdd(`${p.line}「${p.title}」：由主控自行作罢`);
+    chronicleAdd(`${p.line}「${p.title}」：由你自行作罢`);
     syncActionState();UI.updateStatusbar();
     toast('已作废');
     this.sheetBack();
@@ -1480,7 +1480,7 @@ const UI={
       <div class="case-risk" id="layoutPreview" role="status">${esc(this.layoutGoalPreview(item,{id,text,ally:draft?.ally}))}</div>
       <p class="sheet-note">对方的才华、位份与忌惮会影响成算。每条不同的旁证 +${LAYOUT_RULES.proof} 个百分点，最高 ${100-LAYOUT_RULES.min}%。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
-      <p class="sheet-note">被反制时，对方忌惮 +${tier.gain}，主控忌惮 −${tier.gain}。点「布局」即结算，成败都消耗把柄，对方对你的好感 −${LAYOUT_RULES.goodwill}。</p></div>`;
+      <p class="sheet-note">被反制时，对方忌惮 +${tier.gain}，你的忌惮 −${tier.gain}。点「布局」即结算，成败都消耗把柄，对方对你的好感 −${LAYOUT_RULES.goodwill}。</p></div>`;
   },
   leverageEvidenceHtml(item,key){
     const evidence=leverageEvidenceRows(item),left=LEVERAGE_EVIDENCE_LIMIT-leverageEvidenceAttempts(item);
@@ -1504,7 +1504,7 @@ const UI={
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
       const {npc,fact,level,forgery}=item.spyLeverage;
       return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
-        <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是主控掌握的见闻，不等于已经当众查实。'}</div></div>
+        <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是你掌握的见闻，不等于已经当众查实。'}</div></div>
         ${this.leverageGoalHtml(item,key)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
