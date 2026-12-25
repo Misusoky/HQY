@@ -44,7 +44,7 @@ function promptItems(list,text,limit,important){
 }
 function emperorPersonaText(s){
   const original=String(s.world?.emperor?.persona||'');
-  const preset=EMP_PRESETS.find(p=>p.legacyText===original);
+  const preset=LEGACY_EMP_PRESETS.find(p=>p.legacyText===original);
   return (preset?.text||original).split('<player>').join(String(s.protagonist?.name||'主控'));
 }
 function promptNpcHidden(s,id,n){
