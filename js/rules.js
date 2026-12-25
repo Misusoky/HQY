@@ -37,7 +37,13 @@ function applyDecor(){
    模型只负责演绎：把到期剧情写成戏，并用 statePatch.plots 增量回写台账。 */
 function xunSerial(t){return ((Number(t.year)||1)-1)*24+((Number(t.month)||1)-1)*2+(t.xun==='下旬'?1:0)} // 元年正月上旬=0，逐旬+1
 // 快进只改变可玩的旬历和行动结算，不跳过旬首结算，也不伪造回合号。
-function fastPace(s=typeof state==='undefined'?null:state){return s?.fastPace===true}
+// 月内结算以实际旬历为准，设置中的选择只决定下月起的旬历。
+function requestedFastPace(s=typeof state==='undefined'?null:state){return s?.fastPace===true}
+function fastPace(s=typeof state==='undefined'?null:state){return s?.time?.fastMonth===true}
+function paceStatusText(s){
+  const active=fastPace(s),next=requestedFastPace(s);
+  return active===next?`本月${active?'快进 · 数值 ×2':'通常 · 数值 ×1'}`:`本月仍为${active?'快进 · 数值 ×2':'通常 · 数值 ×1'}，下月起切换为${next?'快进 · 数值 ×2':'通常 · 数值 ×1'}`;
+}
 function paceDelta(delta,s=typeof state==='undefined'?null:state){return delta*(fastPace(s)?2:1)}
 function paceValue(before,after,s=typeof state==='undefined'?null:state){
   return fastPace(s)&&typeof after==='number'&&Number.isFinite(after)?2*after-(Number(before)||0):after;
@@ -53,7 +59,7 @@ function paceRememberDate(s,previousSerial){
 function paceSerialAtTurn(s,turn){
   const now=xunSerial(s.time),current=Number(s.turn)||0,d=Math.trunc(Number(turn))-current;
   if(d>0){
-    if(fastPace(s))return now+(s.time.xun==='下旬'?0:-1)+2*d;
+    if(requestedFastPace(s))return now+(s.time.xun==='下旬'?0:-1)+2*d;
     return now+d;
   }
   const trail=s.paceTrail||[];
@@ -71,7 +77,9 @@ function paceElapsedSince(s,turn){
 function pregnancyTimeLeft(s,p){
   const start=Number(p.startTurn??s.turn)||0;
   const due=Number(p.dueTurn??start+20);
-  return Math.max(0,Math.ceil((due-start-paceElapsedSince(s,start))/(fastPace(s)?2:1)));
+  const remaining=Math.max(0,due-start-paceElapsedSince(s,start));
+  if(!requestedFastPace(s)||!remaining)return remaining;
+  return s.time?.xun==='上旬'?1+Math.ceil((remaining-1)/2):Math.ceil(remaining/2);
 }
 function displayedXun(t){return t?.fastMonth?'':t?.xun||''}
 function serialTimeText(s){ // 旬号还原成年月旬：给剧情账详情页显示"起于／限期"用
@@ -88,7 +96,7 @@ function turnDateLabel(turn,s=state){ // 事项 due 用存档 turn，换算为�
   const now=xunSerial(s.time);
   const due=Math.max(0,paceSerialAtTurn(s,turn));
   const yearDelta=Math.floor(due/24)-Math.floor(now/24);
-  const label=MONTHS[Math.floor((due%24)/2)+1]+(((Number(turn)===(Number(s.turn)||0)&&s.time.fastMonth)||(fastPace(s)&&Math.floor(due/2)>Math.floor(now/2)))?'':due%2?'下旬':'上旬');
+  const label=MONTHS[Math.floor((due%24)/2)+1]+(((Number(turn)===(Number(s.turn)||0)&&s.time.fastMonth)||(requestedFastPace(s)&&Number(turn)>(Number(s.turn)||0)&&Math.floor(due/2)>Math.floor(now/2)))?'':due%2?'下旬':'上旬');
   return (yearDelta===1?'明年':yearDelta===-1?'去年':yearDelta?`${toCN(Math.floor(due/24)+1)}年`:'')+label;
 }
 function nextMonthSerial(t,m){ // 下一处「m 月下旬」的旬号（m：正月=1…腊月=12）
@@ -175,7 +183,7 @@ function festivalOf(t){ // 本旬是否有固定节宴（月旬写死）
 function festWhen(f){return (MONTHS[f.m]||'')+f.x}
 function festivalSoon(t){ // 本旬之后最近的一场节宴（最多找一年）
   let tt=Object.assign({},t||{});
-  for(let i=0;i<24;i++){tt=advanceTime(tt,fastPace(typeof state==='undefined'?null:state));const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
+  for(let i=0;i<24;i++){tt=advanceTime(tt,requestedFastPace(typeof state==='undefined'?null:state));const f=festivalOf(tt);if(f)return{fest:f,time:tt}}
   return null;
 }
 function festivalNoticeKey(s){return `festival:${xunSerial(s.time)}`}
@@ -5384,7 +5392,7 @@ function rankLadder(s,{ignoreHeir=false}={}){
   const windowSerial=currentWindow?now:deferredWindow?savedWindow:null;
   const windowOpen=windowSerial!==null;
   const calendarWait=1+nextRankWindow(now+1);
-  const nextWinIn=currentWindow?0:fastPace(st)?Math.floor((now+calendarWait)/2)-Math.floor(now/2)+(st.time?.xun==='上旬'?1:0):calendarWait;
+  const nextWinIn=currentWindow?0:requestedFastPace(st)?Math.floor((now+calendarWait)/2)-Math.floor(now/2)+(st.time?.xun==='上旬'?1:0):calendarWait;
   const turn=Number(st&&st.turn)||0,lastPush=Number(prog.lastPush??-99);
   const breakAge=turn-Number(prog.breakTurn);
   const breakOpen=!!prog.break&&breakAge>=0&&breakAge<=1; // 破格只留两旬
@@ -5395,7 +5403,7 @@ function rankLadder(s,{ignoreHeir=false}={}){
   const crownBlocked=next===TOP_PEER&&queenOccupied&&st.courtTable.正一品.names.length===1&&st.courtTable.正一品.names[0]==='皇后';
   const full=!!(steps&&ok&&!steps.length&&!crownBlocked);
   return {cur,idx,next,queenOccupied,steps,choices,full,crownBlocked,grade:RANK_GRADE[next]||'',need:gate.need,items,met,ok,canPush:canPush&&!full&&!crownBlocked,
-    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(currentWindow?now:now+calendarWait).replace(fastPace(st)?/下旬$/:/$^/,''),
+    windowOpen,windowSerial,winMonth:win.month,nextWinIn,nextWinLabel:rankWindowLabel(currentWindow?now:now+calendarWait).replace((currentWindow?fastPace(st):requestedFastPace(st)&&Math.floor((now+calendarWait)/2)>Math.floor(now/2))?/下旬$/:/$^/,''),
     breakOpen,breakNote:String(prog.breakNote||''),
     block:String(prog.block||''),denied:Number(prog.denied)||0,
     lastDenied:Number(prog.lastDenied??-99),lastPush};

@@ -4021,8 +4021,8 @@ const UI={
       <div class="setrow"><label class="sk" for="setTheme">配色</label><select id="setTheme" onchange="Game.setTheme(this.value)"><option value="auto" ${s.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${s.theme==='light'?'selected':''}>宣纸（浅色）</option><option value="dark" ${s.theme==='dark'?'selected':''}>墨底（深色）</option></select></div>
       </div>
       <div class="sec"><div class="sec-cap">时间流速</div>
-      ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!fastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${fastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
-      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}快进时行动数值收益和损失 ×2，精力、标价、物品件数和门槛不变。日历从下个月起切换。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
+      ${state?`<div class="setrow"><label class="sk" for="setPace">当前存档</label><select id="setPace" aria-label="时间流速" onchange="Game.setTimePace(this.value==='fast')" ${phase!=='FOCUS_SELECT'?'disabled':''}><option value="normal" ${!requestedFastPace(state)?'selected':''}>通常 · 每月两旬</option><option value="fast" ${requestedFastPace(state)?'selected':''}>快进 · 每月一旬</option></select></div>
+      <div class="sheet-note">${phase!=='FOCUS_SELECT'?'请在本场结束后切换。':''}<span id="paceStatus">${esc(paceStatusText(state))}</span>。流速与行动数值倍率一起于下月生效，精力、标价、物品件数和门槛不变。</div>`:'<div class="sheet-note">进入存档后可调整时间流速。</div>'}</div>
       ${state&&this.previewLedgerEnabled()?`<div class="sec"><button class="btn btn-line court-ledger-link" onclick="UI.goSheet('查看暗流账')">查看暗流账</button></div>`:''}
       ${typeof DevNumbers!=='undefined'?DevNumbers.controls():''}`;
   },

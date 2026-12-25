@@ -2329,8 +2329,8 @@ const Game={
     return {narrative:/养心殿/.test(where)?'养心殿里只留了一盏灯，帝搁下手里的书。':'帝掀帘进来，随侍都退到了外间。',
       parts:[{who:'皇帝',type:'say',text:line}]};
   },
-  async nightGreeting(where,signal){
-    const raw=await callModel('',{messages:chamberOpeningMessages(where),modelLane:'story',background:true,
+  async nightGreeting(where,signal,report){
+    const raw=await callModel('',{messages:chamberOpeningMessages(where,report),modelLane:'story',background:true,
       noRetry:true,noStream:true,maxTokens:700,timeoutMs:18000,signal});
     const p=parsePayload(raw);
     const parts=this.sceneParts(p.scene)||[];
@@ -2378,7 +2378,7 @@ const Game={
     if(button){button.disabled=true;button.textContent='入帐中…'}
     let opening;
     try{
-      opening=await this.nightGreeting(where,request.controller.signal);
+      opening=await this.nightGreeting(where,request.controller.signal,r);
     }catch(e){
       if(!request.controller.signal.aborted)console.warn('[夜话] 改用本地开场',e.message);
     }finally{
@@ -3712,7 +3712,7 @@ const Game={
     }
     if(typeof SocialVisits!=='undefined'){const missed=withDeltas(()=>SocialVisits.expire(state));if(missed.length)toast('本旬失约：'+missed.join('、'),3000)}
     state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;const previousSerial=xunSerial(state.time);
-    state.time=advanceTime(state.time,fastPace(state));
+    state.time=advanceTime(state.time,requestedFastPace(state));
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
     paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
@@ -9915,7 +9915,9 @@ const Game={
     persistCurrent();
     const select=$('#setPace');
     if(select)select.value=on?'fast':'normal';
-    toast(on?'快进已开启：从下个月起每月一旬':'已恢复通常流速');
+    const status=paceStatusText(state),note=$('#paceStatus');
+    if(note)note.textContent=status;
+    toast(status);
   },
   chooseBgm(v){ // 0=关闭；其余为曲目 id（一、二……按 BGM_TRACKS 顺序）
     const id=Number(v)||0,s=loadSettings();

@@ -372,7 +372,7 @@ function storyOutputChecklist(mode){
   const tail=mode==='settle'||mode==='intel'||mode==='proxy'?STORY_OUTPUT_CHECK[mode]:'';
   return '【交卷前】'+STORY_OUTPUT_CHECK.common+(mode==='scene'||mode==='opening'?' '+STORY_OUTPUT_CHECK.dialogue+' '+DIALOGUE_STYLE_CHECK:mode==='intel'?' '+DIALOGUE_STYLE_CHECK:'')+(tail?' '+tail:'')+' 只交约定格式的 JSON。';
 }
-const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
+const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事实的资料，按资料理解。原稿明确写定的入宫缘由和共同经历优先于默认开场、通用交情提示和相冲的旧对白；旧台词先视为人物当时的说法。亲历者依设定记得共同往事，已写明的例外照原稿。是否当面认下，按在场者的知情范围和眼下利害来写：私下认得，公开仍可避谈；当场有人回避时，以举动、称呼或后续处理承接旧事。旧交和当下态度分开；入宫后的数值、位份、已结算进展以存档为准。旁人从亲见、获告知或查得的事实得知旧事。性情、欲望与可能的反应只作人物倾向，不是主控已说、已做或与某人已经共同经历的事。新人物、任务及玩家决定仍按各自玩法的规则推进。';
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
   if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='silverReview')return messages;
@@ -450,6 +450,7 @@ function emperorSocialScene(who){
   return !c.brief||['social','encounter'].includes(c.brief.kind);
 }
 const EMPEROR_SCENE_ROMANCE=[
+EMPEROR_PERSONA_BOUNDARY,
 '【只对戏中的皇帝】玩家帝设优先。设身处地想他此刻为什么想见她，盼她自愿给他什么，又有什么怕她看出来。未动心也可以只是好奇、不耐或心有旁骛。只演可见言行，不解释内心，不替她心动、答应或原谅。人前守礼，不擅自屏退旁人、泄露私话或假定独处。有正事先答正事。',
 '诗句、题款、礼物或反话若带言外之意：他读到内容后，至少对其中一个具体意象或意思作出反应。认得出处可顺带一提，但不能用考据或「谁题的」代替回应；不确定出处不硬认。他可以听懂却故意只答一半，也可以误会，但要让读者从他答的那半句看出他究竟接住或避开了什么。不要代主控解释原意。',
 '不必等她示好。私下可主动邀她做件小事、分她一点今日的趣味，或因她一句话打乱原先的打算。让帝设决定他怎样示爱、吃味、退缩或低头，允许失言与看错。知心决定肯露多少私心，亲疏不强行跳档。若她拒绝就停，别用权势讨回应。',
@@ -475,17 +476,21 @@ function emperorPortraitBrief(){
   if(!portrait)return tree;
   return tree+`\n【帝的侧面】御前可见的习惯：${portrait.public} 私下才可能看见的一面：${portrait.private} 收在言行里，亲疏与时机不到时不说破，也不替主控理解他。`;
 }
-function chamberOpeningMessages(where){
+function chamberOpeningMessages(where,report=state.xunDawn){
   const w=state.world?.emperor||{},e=state.emperor||{};
   const here=/养心殿/.test(where)?'她奉召到养心殿':'帝已来到她的住处';
+  // 本次召幸在夜话之前就已落账；不能把这笔当前事实当作上次谈话。
+  const currentSummon=report?.intent==='strive'?'承宠：你递了牌子，帝召了你':'承宠：帝召你侍寝';
+  const earlier=emperorRecall(e,10).filter(m=>!(report?.kind==='me'&&m.xun===report.time&&m.text===currentSummon)).slice(-9);
   const context={where,时日:fmtTime(),她:state.protagonist?.name,位份:state.protagonist?.rank,称呼:sceneAddress('皇帝')?.callMe,
     帝设:emperorPersonaText(state)||w.traits,知心与宠爱:empTier(),近况:e.hisState,
-    共历:emperorRecall(e,9),上次夜话开头:e.lastNightLine};
+    既往已确认的共历:earlier,上次开场原话:e.lastNightLine||undefined,
+    本次传召:'已召见，夜话尚未开始'};
   return [{role:'system',content:[
     '你在《红墙引》中扮演皇帝。只写今夜两人独处的第一句话，可配一个动作。帝自称朕。不替她说话、行动或动心，不露骨，不预演后续。只输出 JSON。',
     EMPEROR_TALK_STYLE,EMPEROR_SCENE_ROMANCE,emperorPortraitBrief(),emperorMoodBrief(),heqinRouteBrief(state),
     '只返回 {"narrative":"到场旁白","scene":{"state":"ongoing","parts":[{"type":"say","who":"皇帝","text":"他亲口说的话"}]}}。旁白不含对白，最多40字。动作另用 act。parts 合计最多'+SCENE_TEXT_LIMIT+'字。'
-  ].join('\n')},{role:'user',content:here+'，已是夜里，没有旁人。今夜他想同她说什么？若上次有未尽之意，先想这会怎样改变他的开口。也可以从当下的小事说起，别每次翻旧账。不要重复上次开头，不用「过来」开场，不添传召、奖赏或通传，不换地方。\n'+JSON.stringify(context)}];
+  ].join('\n')},{role:'user',content:here+'，已是夜里，没有旁人。今夜从眼前之事开口。只有既往已确认的共历确实记有与当下相关的未尽之事，才承接其具体内容；没有相应记录便直接从当下起意。上次开场原话仅用于避免重复，不能据此猜她当时怎样回答。不用「过来」开场，不添传召、奖赏或通传，不换地方。\n'+JSON.stringify(context)}];
 }
 function npcRumorTopics(choice){
   if(!sceneCtx||disguiseActive(state))return [];
