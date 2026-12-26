@@ -6159,24 +6159,32 @@ const Game={
     const owner=state, epoch=runEpoch, {carrier,target}=offer, to=dispName(target), via=dispName(carrier);
     const item=offer.amount?{name:offer.amount+'两银'}:offer.item;
     const npc=state.npcs?.[target];
-    if(offer.amount&&(!dialogueActorAvailable(state,target)||!dialogueActorAvailable(state,carrier))){
-      this.finishProxyGift(entry,{status:'returned',amount:offer.amount,narrative:'未能递交，原银退回。'});
-      UI.closeSheet();return;
+    const reachable=dialogueActorAvailable(state,target),canReport=dialogueActorAvailable(state,carrier);
+    if(offer.amount&&!canReport){
+      toast('经手人暂时无法复命，原银仍记在途。',3200);return;
     }
-    if(!dialogueActorAvailable(state,target)||!dialogueActorAvailable(state,carrier)){
+    if(!offer.amount&&(!reachable||!canReport)){
       this.finishProxyGift(entry,{status:'returned',narrative:via+'回报：未能当面递交，原物带回。'});
       UI.closeSheet();return;
     }
     phase='RESOLVING';UI.closeSheet();UI.showBusy('差事复命','听'+via+'回禀。',true);
-    const prescription=offer.amount?'这笔原银已在信使手中。按原数、原收受人回报，写明谁收了多少，或原数带回。不把代办写成信使收礼。proxyReport 必须另填 amount，原样复制原单数字。':item.craftFx==='recovery'?
+    const prescription=offer.amount?(reachable?'':'原收件人当前无法接触，不能让其出场或凭空签收。')+'原银已交经手人。只写信使本旬亲历的实际结果，不让收件人凭空现身。按收件人处境与关系自然演绎，正常送达写明本人实际收妥，确有阻碍才说明原因及原款是否已如数交还给你。条件式退回约定不代表送达失败。写清金额和去向，不改数值。只返回 JSON {"narrative":"信使复命，120字以内"}。':item.craftFx==='recovery'?
       (craftRecoveryEligible(target)?'【这是给正在养病的妃嫔的药】送到后可写她本人收下并当场服用，也可以拒收，或只收下未用，按人物决定。若她确实用了，另用一句写清「收礼人姓名＋亲自服下＋原物全名」，不是仆从试药，不是打算日后服；不写气血或数值。':
       '【这是给正在养病的妃嫔的药】她如今不宜再用；不要演她服下。'):'';
-    const msg='差事：'+JSON.stringify({id:entry.id,carrier,target,信使:via,收礼人:to,原物:item.name,amount:offer.amount,位份:courtLabel(npc.rank,to)||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
-      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"id":"原单id",'+(offer.amount?'"amount":'+offer.amount+',':'')+'"carrier":"信使身份键","target":"收件人身份键","status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，必填","reception":"warm|polite|unwelcome"}}。';
+    const msg='差事：'+JSON.stringify({id:entry.id,carrier,target,信使:via,收礼人:to,原物:item.name,amount:offer.amount,位份:courtLabel(npc?.rank,to)||'',性情:npc?.personality||npc?.traits||'',关系:relNumOf(target)})+prescription+(offer.amount?'':
+      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"id":"原单id","carrier":"信使身份键","target":"收件人身份键","status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，必填","reception":"warm|polite|unwelcome"}}。');
     try{
-      const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560,storyCheck:'proxy'});
+      const action=offer.amount?storyInk('other'):null;
+      const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560,storyCheck:'proxy',...(offer.amount?{inkAction:action,noRetry:true}:{})});
       if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
-      const p=parsePayload(raw), v=p.proxyReport;
+      const p=parsePayload(raw);
+      let v=p.proxyReport;
+      if(offer.amount){
+        const check=await reviewSilverReport(entry,p.narrative,action);
+        if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
+        if(action)void settleTrialInk(action,check.raw);
+        v=check.report;
+      }
       if(v?.id!==entry.id||v.carrier!==carrier||v.target!==target||!this.finishProxyGift(entry,{...v,narrative:p.narrative}))
         toast('回话未能核清去向，差事仍在途，稍后可再听回话。',3200);
     }catch(e){

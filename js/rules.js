@@ -4506,7 +4506,8 @@ function normalizeProxyGift(value){
     const linked=Number.isSafeInteger(paymentScene)&&paymentScene>0&&Number.isSafeInteger(authorization)&&authorization>=0&&
       Number.isSafeInteger(acceptance)&&acceptance>authorization;
     return {kind:'silver',direction:'pay',payer:value.payer,carrier,target,amount:value.amount,gift:value.gift===true,
-      ...(linked?{paymentScene,authorization,acceptance}:{})};
+      ...(linked?{paymentScene,authorization,acceptance}:{}),
+      ...(Number.isSafeInteger(value.part)&&value.part>0&&value.part<=16?{part:value.part}:{})};
   }
   if(typeof carrier!=='string'||!carrier.trim()||typeof target!=='string'||!target.trim()||
      !item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim())return null;
@@ -8937,12 +8938,27 @@ function silverReceived(s,g){
   }
   return silverRouteText(s,g)+'，已收下。'+(gain?(isEmperorRelKey(g.target)?'宠爱':'好感')+' +'+gain:'');
 }
+// 账单 ID 跨旬保留，行号仅在原会话内可用。
+function silverDeliveryRecords(s,ctx){
+  const orders=new Map();
+  function record(id,g,stage,due){
+    if(!id||!g?.carrier||!g.amount)return;
+    const local=ctx?.paymentScene&&g.paymentScene===ctx.paymentScene;
+    orders.set(id,{deliveryId:id,stage,payer:g.payer,carrier:g.carrier,target:g.target,amount:g.amount,gift:g.gift,due,
+      ...(local?{basis:'L'+(g.authorization+1),line:'L'+(g.acceptance+1),part:g.part??1}:{})});
+  }
+  for(const r of s.dialogueReceipts||[])if(r.kind==='silver'&&['done','returned'].includes(r.stage))
+    record(r.deliveryId,r,r.stage);
+  for(const row of s.pending||[])if(row.proxyGift?.amount)record(row.id,row.proxyGift,'working',row.work?.due);
+  return [...orders.values()];
+}
 function settleSilverReport(s,entry,amount,status){
   const g=entry?.proxyGift;
   if(!g?.amount||!s.pending?.includes(entry)||!['received','returned'].includes(status))return '';
   const unavailable=!dialogueActorAvailable(s,g.target)||!dialogueActorAvailable(s,g.carrier);
   const received=status==='received';
-  if(received&&(unavailable||!dialogueFriendly(s,g.target)))return '';
+  if(received&&unavailable)return '';
+  if((s.dialogueReceipts||[]).some(r=>r.kind==='silver'&&r.deliveryId===entry.id&&['done','returned'].includes(r.stage)))return '';
   if(!silverAmountValid(amount)||amount!==g.amount)return '';
   if(!moveDialogueSilver(s,'',received?g.target:g.payer,g.amount))return '';
   s.pending=s.pending.filter(x=>x!==entry);
@@ -9013,7 +9029,8 @@ function bookSilverDelivery(s,g,wait=1){
   if(!moveDialogueSilver(s,g.payer,'',g.amount))return '';
   const turn=s.turn||0,seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
   const note=silverRouteText(s,g)+'，经手人已接，待复命。';
-  (s.pending??=[]).push({id:'proxy-silver-'+turn+'-'+seq,t:silverRouteText(s,g),touch:turn,createdTurn:turn,
+  g.deliveryId='proxy-silver-'+turn+'-'+seq;
+  (s.pending??=[]).push({id:g.deliveryId,t:silverRouteText(s,g),touch:turn,createdTurn:turn,
     proxyGift:g,work:{note,next:'听'+npcLifeName(g.carrier,s)+'复命。',due:turn+wait}});
   return note;
 }
@@ -9030,8 +9047,8 @@ function settleSilverRows(s,ctx,rows,facts){
       const entry=(s.pending||[]).find(x=>x.id===f.deliveryId),g=entry?.proxyGift;
       if(!g?.amount||g.amount!==f.amount||g.target!==target||g.payer!==f.payer||g.carrier!==canonicalSceneWho(f.carrier))continue;
       if(g.paymentScene&&g.paymentScene===ctx.paymentScene&&dialogueIndex(f.line)<=g.acceptance)continue;
-      const received=f.stage==='done'&&[g.target,g.carrier].includes(npc);
-      const returned=f.stage==='returned'&&npc===g.carrier&&f.source==='act';
+      const received=f.stage==='done'&&f.outcome==='received'&&[g.target,g.carrier].includes(npc);
+      const returned=f.stage==='returned'&&f.outcome==='returned'&&npc===g.carrier;
       if(!received&&!returned)continue;
       const note=settleSilverReport(s,entry,f.amount,received?'received':'returned');
       if(note){trackSilverParties(ctx,g.carrier,g.target);notes.push(note)}
@@ -9294,6 +9311,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(events.length>=8){dialogueTrace('task-limit');break}
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly){dialogueTrace('task-operation');continue;}
     if(v.op!=='done'&&v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6)){dialogueTrace('task-wait');continue;}
+    if(v.deliveryId||v.asset==='silver'){dialogueTrace('task-delivery-linked');continue}
     const existing=refs.get(v.id);
     if(v.id&&ctx?.taskClosedRefs?.includes(v.id)){dialogueTrace('task-closed');continue}
     if(existing&&ctx&&dialogueTaskRef(ctx,existing,false)!==v.id){dialogueTrace('task-ref-mismatch');continue}
@@ -9357,6 +9375,10 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
         const giftRows=dialogueGiftPromises(s,ctx,[{...v,direction:v.gift,npc}],rows);
         for(const row of giftRows)events.push({op:'add',row,topic:pendText(row)});
         continue;
+      }
+      if(!invitation&&silverDeliveryRecords(s,ctx).some(d=>d.basis&&d.carrier===npc&&
+        (d.basis===(v.basis||v.line)||d.line===v.line)&&(!v.part||v.part===d.part))){
+        dialogueTrace('task-delivery-origin');continue;
       }
       if(v.kind&&v.kind!=='matter'&&v.kind!=='duty'&&!invitation){dialogueTrace('task-kind');continue;}
       const same=x=>x.npc===npc&&x.topic===topic;
@@ -9661,7 +9683,7 @@ function dialogueGiftPromises(s,scene,raw,rows){
   if(!Array.isArray(raw)||!scene||!rows?.length)return [];
   const out=[],turn=s.turn||0;
   for(const v of raw.slice(0,8)){
-    if(v?.stage!=='promised'||v.effective!==true||v.asset&&v.asset!=='item'||!['give','receive'].includes(v.direction))continue;
+    if(v?.stage!=='promised'||v.deliveryId||v.effective!==true||v.asset&&v.asset!=='item'||!['give','receive'].includes(v.direction))continue;
     const id=canonicalSceneWho(v.npc),giving=v.direction==='give',r=rows[dialogueIndex(v.line)];
     const item=typeof v.item==='string'?v.item.trim():'';
     if(v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6))continue;
