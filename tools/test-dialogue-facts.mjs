@@ -701,7 +701,9 @@ test('拜访宫人闲谈至少增好感一次，已增不叠加，离开无对�
   const run=fixture();
   run(`state.npcs.刘公公={name:'刘公公',rank:'太监总管',known:true};sceneCtx.who=sceneCtx.visitId='刘公公';
    player('近日当值可辛苦？');say('劳娘娘惦记，奴才忙得过来。','刘公公');
-   const close={changes:[]};const snap=statSnapshot()`);
+   const close={changes:[],staffRapport:'cordial'};const snap=statSnapshot()`);
+  assert.equal(run("settleStaffRapport({staffRapport:'neutral'},sceneCtx,snap)"),0);
+  assert.equal(run("settleStaffRapport({},sceneCtx,snap)"),0);
   assert.equal(run('settleStaffRapport(close,sceneCtx,snap)'),1);
   assert.equal(run('relNumOf("刘公公")'),1);
   assert.equal(run('settleStaffRapport(close,sceneCtx,snap)'),0);
@@ -753,4 +755,74 @@ test('独立模型账务复核按实际对话行号落账，结构错误不变�
   assert.equal(run('state.protagonist.silver'),10);
   assert.equal(run('relNumOf("周叙")'),2);
   assert.throws(()=>run("parseSilverReview(JSON.stringify({transfers:[{amount:100}]}))"));
+});
+
+test('同题不同承办人读档不合并，旁人不能代结，已结编号不复用',()=>{
+  const run=fixture();
+  run(`state.pending=['方嫔','沈美人'].map((npc,i)=>({id:'dialogue-task-4-'+i,t:'查问当值人',work:{due:6},dialogueTask:{npc,actor:'npc'}}));
+    reload();const q='方嫔已问明当值的是何人。';say(q,'沈美人');
+    const done={op:'done',result:'success',id:'T2',line:'L1'};audit([],{},[done]);`);
+  assert.equal(run('state.pending.length'),2);
+  run("audit([],{},[{...done,id:'T1'}]);audit([],{},[{...done,id:'T1'}])");
+  assert.equal(run('state.pending[0].dialogueTask.npc'),'方嫔');
+  assert.equal(run('dialogueTaskEntries(state,sceneCtx)[0].ref'),'T2');
+  assert.equal(run('state.dialogueTaskClosed.length'),1);
+});
+
+test('原单改期需本人确认，撤回只认当面委托者，复核不重记',()=>{
+  const run=fixture();
+  run(`state.pending=[{id:'dialogue-task-4-1',t:'查问当值人',work:{due:5},dialogueTask:{npc:'方嫔',actor:'npc'}}];
+    say('我改在三旬后给你准信。');
+    const change={op:'update',stage:'rescheduled',actor:'npc',id:'T1',line:'L1',wait:3,next:'等方嫔回话'};
+    audit([],{},[{...change,wait:9}]);`);
+  assert.equal(run('state.pending[0].work.due'),5);
+  run('audit([],{},[change]);audit([],{},[change])');
+  assert.equal(run('state.pending[0].work.due'),7);
+  run(`const cancel={op:'done',stage:'withdrawn',result:'failed',id:'T1',line:'L2'};
+    sceneCtx.lines.push({who:'me',listener:'沈美人',text:'那桩差事到这里为止。'});audit([],{},[cancel]);`);
+  assert.equal(run('state.pending.length'),1);
+  run("sceneCtx.lines[1].listener='方嫔';audit([],{},[cancel]);audit([],{},[cancel])");
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.dialogueTaskClosed[0].stage'),'withdrawn');
+  assert.equal(run('state.dialogueTaskClosed.length'),1);
+});
+
+test('同额独立授权各付一次，重复复核不扣款',()=>{
+  const run=fixture();
+  run(`const q='接过银钱收入袖中。',f={...pay('方嫔',1.5,'给你1.5两。',q),line:'L2',basis:'L1'};
+    player('给你1.5两。');act(q);audit([f]);player('另给你1.5两。');act(q);
+    const again={...f,line:'L4',basis:'L3',fresh:true};audit([f,again]);audit([again]);`);
+  assert.equal(run('money()'),'[17,12]');
+  assert.equal(run('state.dialogueReceipts.length'),2);
+});
+
+test('在途款未通知收件人，明确空待办不按字面补差事',()=>{
+  const run=fixture();
+  run(`dialogueReceipt(state,{npc:'沈美人',kind:'silver',payer:'player',carrier:'沈美人',target:'方嫔',stage:'working'},'银钱仍在途中');
+    player('请你查问当值人。');say('我一定去查，下旬回话。');audit();`);
+  assert.doesNotMatch(run('dialogueFactPrompt(state,sceneCtx)'),/银钱仍在途中/);
+  assert.equal(run('state.pending.length'),0);
+});
+
+test('御前口头应允到期不能代下旨，持正式册命仍可按原条件结算',()=>{
+  const run=fixture();
+  run(`state.turn=5;state.time.month=2;state.time.xun='下旬';state.protagonist.rank='从九品官女子';
+    state.protagonist.attributes.忌惮=99;state.rankProg={break:1,breakTurn:5,merit:1};state.relationships.皇帝.value=0;
+    const title=promotionResult(rankLadder(state)),q='朕今日晋你为'+title+'。';
+    state.pending=[{id:'dialogue-task-4-1',t:'待册命',work:{due:5},dialogueTask:{npc:'皇帝',actor:'npc',effect:{kind:'rank',rank:title}}}];
+    dialogueEffectTick(state);dialogueEffectTick(state);`);
+  assert.equal(run('state.protagonist.rank'),'从九品官女子');
+  assert.equal(run('state.dialogueReceipts[0].stage'),'undecided');
+  assert.equal(run('state.protagonist.silver'),20);
+  run("say(q,'皇帝');audit([{kind:'rank',npc:'皇帝',target:'player',source:'say',stage:'done',quote:q,rank:title}])");
+  assert.equal(run('rankTitleOf(state.protagonist.rank)'),run('title'));
+});
+
+test('一个交办行包含两件独立差事，简短答复绑定本人后分单，收场不重立',()=>{
+  const run=fixture();
+  run(`player('烦你核对值守名册，再问问晚膳时辰。');say('遵命。');
+    const jobs=['核对值守名册','询问晚膳时辰'].map(topic=>({op:'add',actor:'npc',line:'L2',basis:'L1',topic,next:'等回话'}));
+    audit([],{},jobs);audit([],{},jobs);`);
+  assert.equal(run('state.pending.length'),2);
+  assert.notEqual(run('state.pending[0].id'),run('state.pending[1].id'));
 });

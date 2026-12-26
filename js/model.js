@@ -708,11 +708,11 @@ function buildSceneSystem(who,interaction=false,choice){
   const invitationTalk=(sceneCtx?.lines||[]).slice(-10).some(l=>/拟.{0,6}(名单|单子)|请帖|只请.{0,8}走动|邀客名单/.test(String(l.text||'')));
   const draftContacts=invitationTalk?palaceConsortIds(state)
     .filter(id=>id!==who&&state.npcs[id]?.known===true&&!npcStoryExit(state,id))
-    .map(id=>({id,affinity:relNumOf(id),memories:(state.npcs[id].memories||[]).slice(-1),
+    .map(id=>({id,affinity:relNumOf(id),
       visits:sceneReplyArchive(state,id).filter(x=>x.source==='亲见'&&/登门|来访|拜访|来坐|同席|叙话|走动|吃茶/.test(x.text)).slice(0,2)}))
-    .filter(x=>x.visits.length||x.memories.length||Number(x.affinity)>0)
+    .filter(x=>x.visits.length||Number(x.affinity)>0)
     .sort((a,b)=>b.visits.length-a.visits.length||Number(b.affinity)-Number(a.affinity)).slice(0,8)
-    .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text),recentKnown:x.memories.map(m=>String(m.text||'').slice(0,55))})):undefined;
+    .map(x=>({name:dispName(x.id),seenVisits:x.visits.map(v=>v.text)})):undefined;
   const scope=visitContextScope(state,sceneCtx,who,choice,interaction);
   const recall=sceneCtx?.courtVisit||sceneCtx?.envoy||scope?settledCourtContext(state,choice):null;
   const keep=(...values)=>(!scope||scope.keep(...values))&&(!recall||values.every(recall.keep));
@@ -756,7 +756,10 @@ function buildSceneSystem(who,interaction=false,choice){
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who,recall),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
-      pending:(state.pending||[]).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(-6).map(x=>{
+      replies:(Array.isArray(state.dialogueTaskClosed)?state.dialogueTaskClosed:[])
+        .filter(x=>x?.npc===canonicalSceneWho(who)&&typeof x.success==='boolean'&&keep(x.topic,x.note))
+        .slice(-4).map(x=>({旬:x.turn,事项:x.topic,办成:x.success,状态:x.stage,依据:x.note})),
+      pending:(state.pending||[]).filter(x=>dialogueKnownPending(x,canonicalSceneWho(who))).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(-6).map(x=>{
         const t=pendText(x);if(!t)return '';
         const d=x.work||x;
         return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWaitLabel(x.work.due)}）`:t;
@@ -845,8 +848,8 @@ async function reviewSpokenSilver(s,ctx,rows){
   const roster=Object.entries(s.npcs||{}).filter(([id])=>dialogueActorAvailable(s,id))
     .map(([id,n])=>({id,name:n.name,rank:n.rank}));
   const receipts=(s.dialogueReceipts||[]).filter(r=>r.kind==='silver'&&r.turn===s.turn);
-  const prompt='你是这场互动结束事实的判读者，不创作剧情。理解双方已经发生的实际言行、指代、款项性质、交付进展。仅判读主控出资的银两。收取人已经实际接手才记录；直接馈赠的用途与后续请托不等于代交给另一个人。已登记的款项不再申报。承诺、推辞、撤回、曾经发生的旧事、未真正交付均不计。直接送给本人则 stage=done，实际接手代送给明确在册他人则 stage=working。依据实际对白判读，不需要固定措辞。必须返回 JSON {transfers:[{npc:"实际接手者id",target:"最终收受人id",carrier:"直接交付填空字符串，代递填经手人id",amount:正数,gift:布尔值,stage:"done|working",basis:"玩家授权给付所在L编号",line:"实际接手者言行所在L编号"}]}，无给付则 transfers=[]。每一笔必须同时有玩家授权行和实际接手行。人物只使用名册 id。';
-  const msg=JSON.stringify({current:ctx.who,available:s.protagonist.silver,roster,receipts:receipts.map(r=>r.text),rows:rows.map((r,i)=>({line:'L'+(i+1),...r}))});
+  const prompt='你是这场互动结束事实的判读者，不创作剧情。理解双方已经发生的实际言行、指代、款项性质、交付进展。仅判读主控出资的银两。收取人已经实际接手才记录；直接馈赠的用途与后续请托不等于代交给另一个人。已登记的款项不再申报。承诺、推辞、撤回、曾经发生的旧事、未真正交付均不计。直接送给本人则 stage=done，实际接手代送给明确在册他人则 stage=working。依据实际对白判读，不需要固定措辞。必须返回 JSON {transfers:[{npc:"实际接手者id",target:"最终收受人id",carrier:"直接交付填空字符串，代递填经手人id",amount:正数,gift:布尔值,stage:"done|working",basis:"玩家授权给付所在L编号",line:"实际接手者言行所在L编号"}]}，无给付则 transfers=[]。每一笔必须同时有玩家授权行和实际接手行。改口取交付前最后有效授权，分赠按收件人列明。若与已登记款同额同人，仅另一次独立授权且再次真实接手才加 fresh:true，复述不报。人物只使用名册 id。';
+  const msg=JSON.stringify({current:ctx.who,available:s.protagonist.silver,roster,receipts:receipts.map(r=>r.paymentScene&&r.paymentScene===ctx.paymentScene?{text:r.text,basis:'L'+(r.authorization+1),line:'L'+(r.acceptance+1)}:r.text),rows:rows.map((r,i)=>({line:'L'+(i+1),...r}))});
   const action=storyInk('other');
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:msg}],expect:'silverReview',modelLane:'other',maxTokens:500,noStream:true,noRetry:true,inkAction:action});
   return {facts:parseSilverReview(raw),raw,action};

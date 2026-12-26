@@ -90,7 +90,7 @@ test('新合的香可由明确的近期指代定位，泛说一盒香不猜物�
 
 test('马贵人收香篆与许诺木片独立结算：快进赠礼 +2、拒绝虚构玩家任务、回礼只到账一次',()=>{
  const run=fixture();
- run(`state.fastPace=true;state.protagonist.attributes={体质:60};
+ run(`state.fastPace=true;state.time.fastMonth=true;state.protagonist.attributes={体质:60};
   state.npcs['马常在']={name:'马常在',realName:'马红绡',rank:'正五品·贵人',lifeArc:{rankChanged:true},known:true};
   state.relationships['马常在']={type:'好感',value:20};
   Object.assign(item,{name:'云岫香篆',count:1});sceneCtx.who='马常在';

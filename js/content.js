@@ -1053,7 +1053,9 @@ const SCENE_REPLY_PAIR_RULE='每项动作、台词、括号和标点合计最多
 const SCENE_CONTINUITY_RULE='【时地与在场】沿用上一笔已呈现的时间、地点与在场人。确实到别处时，写一笔经过并更新 scene.where；时辰实际推进才写 scene.when。委托他人外出时，各人按实际所在行动。给实际在场者发言，宫人和皇嗣按名册中所属宫室、亲生或抚养关系行动。需要新人物出场时先写实际到场。旧事取存档中已确认的经历、原话及来源；没有相应记录就从眼前起新话头。主控自己的输入已由界面呈现，不在返回的台词中重复。';
 // Few-shot examples illustrate a decision, not interchangeable plot templates.
 const SCENE_DRAMATIC_FOCUS='【戏从人起】先定来人为何而来、她敢做哪一步。寻常寒暄可以只聊眼前；有正事，就从她自己的难处、欲求或共同约定开口。礼数写在称谓、座次、谁先开口和谁肯让步上。';
+const SCENE_KNOWLEDGE_RULE='【知情边界】按当前身份称呼。只承接本人亲历、亲耳听到或确已传到的事，开场从眼下的来意起，不罗列近况。暗流、私账、候选名单与帝设性格不属于共同回忆。第三人的消息保留来源和疑点，未相识、失联或退场者不得凭转述到场。replies 是本人已结委托，问起照实回话，不再立账。好感按实际相处和已做的事合计，称谓、提及礼物或重复确认不计，已落账的代价与收益不再计算。';
 const SCENE_MODULE = [
+SCENE_KNOWLEDGE_RULE,
 '【开场】有当面言行便用 scene，摆一个能接话的局面。开场 narrative 最多 60 字，交代时地和怎样相遇；把第一句当面话交给开口的人。冲突交代指控、依据与得失，串门问安可只寒暄。演到该主控开口或行动时停。',
 '{"hasEvent":true,"eventSource":"在册称谓","narrative":"相遇经过。","scene":{"state":"ongoing","who":"在册称谓","speakers":["在册称谓"],"when":"当场时辰","where":"实际地点","parts":[{"who":"在册称谓","type":"say","text":"本人开场白。"}]},"options":[],"statePatch":{}}',
 SCENE_DRAMATIC_FOCUS,
@@ -1066,6 +1068,7 @@ const SCENE_TURN_RULE=[
 '只在缺一项新答案、又确实影响下一步时问一次，原问题仍悬着就照已知的部分接下去。让见证者说有来源的话、经办人做职责内的事，有权者当场裁定。每轮交一个看得见的新结果。'
 ].join('\n');
 const SCENE_PROGRESS_RULES = [
+SCENE_KNOWLEDGE_RULE,
 SCENE_TURN_RULE,
 '【谁接下一步】先从实录找这个决定或行动归谁。主控选择等候、旁听或已交由别人处理，就由在场且有职责和权限的人做眼下可行的一步：交出新信息、落实安排、明确拒绝，或说明卡在哪个条件。确需某人到场时先写来由；条件未具备便把阻碍写清。留给玩家本人的决定，由她亲自作答。闲谈可以只接话或让关系有一点变化。',
 '【已答就用】玩家说「由你拿主意」，由受托人依性情作决定、动手或谢绝。说「先拟、备选、给我过目」就呈可改的草稿，等她批准再办。draftContacts 是已识的备选人；用实录确认来往，拿不准的另列。',
@@ -1098,6 +1101,7 @@ const SCENE_TALK_RESULT_RULE='【普通接话】只演当下这一轮。narrativ
 const SCENE_ACTION_RESULT_RULE='【互动当场结算】照本轮动作的要求演出结果，只把这次动作直接造成的关系、物品、任务或其他指定变化写入 changes 与 statePatch，没有实际变化可以留空。由游戏核收的物品、银两、好感和精力不重复记账。scene.state 仍是 ongoing；整场交谈的影响留到收尾。';
 /* 收尾轮专用：只收束本场，不结算本旬养成 */
 const SCENE_SETTLE_RULES = [
+SCENE_KNOWLEDGE_RULE,
 '- 通读整场实录，串联发起、同意和履行，按最后有效决定区分谁托付、谁经办、给谁。拒绝、暂缓、改口照实保留，不以散场代替同意。未来礼约、托人接手均非送达；无实际履行依据不销待办、不扣物、不补成绩。',
 '- 收尾轮才写 scene.state="resolve"，并一并输出 narrative（收尾旁白，不写台词）、changes、statePatch（含 plots 变动条目）。',
 '- narrative 用一句旁白交代尚未呈现的退场或直接结果（最多 40 字），已经交代清楚就留空。约定与已知事实沿用场内实录。',
