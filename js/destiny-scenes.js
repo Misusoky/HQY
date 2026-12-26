@@ -352,29 +352,34 @@ const DestinyScenes=(()=>{
   }
   // 模型只判断同场与行动语义。逐项绑定本地分支，绝不接受它提供的效果、结果或后继节点。
   function continuation(s,d,lines,reply){
-    if(!current(s,d)||reply?.actor!==d.who||reply.through!==lines.length)return null;
-    const {actor,through,presence}=reply,options=[],key=contextKey(s,d);
+    const number=v=>typeof v==='string'&&/^\d+$/.test(v.trim())?Number(v):v;
+    const id=reply?.actor?.id??reply?.actor,through=number(reply?.through);
+    const actor=typeof id==='string'&&(id===d?.who||canonicalSceneWho(id)===d?.who)?d.who:null;
+    if(!current(s,d)||actor!==d.who||through!==lines.length)return null;
+    const {presence}=reply,options=[],key=contextKey(s,d);
     if(presence==='apart')return {key,actor,through,presence,options};
-    const local=choices(d.r);
-    if(presence!=='together'||!Array.isArray(reply.options)||reply.options.length!==local.length)return null;
-    const exits=storyExitAliases(s),seen=new Set();
-    let confirmed=false;
-    for(const item of reply.options){
-      const {index,mode,basis}=item||{};
-      if(!Number.isInteger(index)||!local[index]||seen.has(index))return null;
-      seen.add(index);
-      if(mode==='blocked'){options.push({index,mode});continue}
-      const label=typeof item.label==='string'?item.label.trim():'';
-      if(!label||label.length>40||/[<>\n\r{}]|statePatch|scrollIntent/i.test(label)||storyExitText(label,exits)||
-        options.some(x=>x.label===label))return null;
-      if(mode==='confirm'){
-        if(confirmed||!Number.isInteger(basis)||!dialogueRows(lines).some(l=>l.id===basis&&l.role==='me'))return null;
-        const speaker=lines[basis-1],answer=lines[basis];
-        if(speaker.listener!==actor||answer?.who!=='npc'||answer.name!==actor)return null;
-        confirmed=true;
-        options.push({index,mode,label,basis});
-      }else if(mode==='act')options.push({index,mode,label});
-      else return null;
+    if(presence!=='together')return null;
+    const local=choices(d.r),exits=storyExitAliases(s);
+    const entries=Array.isArray(reply.options)?reply.options:[];
+    const latest=lines.findLastIndex(l=>l.who==='me')+1;
+    const confirmations=entries.filter(x=>x?.mode==='confirm'&&number(x.basis)===latest);
+    for(const [index,branch] of local.entries()){
+      const matches=entries.filter(x=>number(x?.index)===index);
+      const wasBlocked=d.c.followup?.key===key&&Array.isArray(d.c.followup.options)&&
+        d.c.followup.options.some(x=>x?.index===index&&x.mode==='blocked');
+      if(matches.some(x=>x.mode==='blocked')||wasBlocked&&!matches.length){options.push({index,mode:'blocked'});continue}
+      const item=matches.length===1?matches[0]:null;
+      const mode=item?.mode,basis=number(item?.basis);
+      const label=typeof item?.label==='string'?item.label.trim():'';
+      const usable=label&&label.length<=40&&!/[<>\n\r{}]|statePatch|scrollIntent/i.test(label)&&
+        !storyExitText(label,exits)&&!options.some(x=>x.label===label);
+      if(mode==='confirm'&&latest>0&&basis===latest&&confirmations.length===1&&
+         lines[basis-1].listener===actor&&lines[basis]?.who==='npc'&&lines[basis].name===actor&&
+         !lines.slice(basis).some(l=>l.reunion)){
+        options.push({index,mode,label:usable?label:branch.label,basis});
+      }else if(mode==='act'&&usable)options.push({index,mode,label});
+      // 在场已核实，选项缺失或依据不明确时只展示本地分支，等待玩家亲自选择。
+      else options.push({index,mode:'choose',label:branch.label});
     }
     return {key,actor,through,presence,options};
   }
