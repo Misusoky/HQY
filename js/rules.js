@@ -9262,7 +9262,7 @@ function unclassifiedDuty(row){
   const d=row?.dialogueTask;
   return !!d&&!d.effect&&d.kind!==FACTION_INVITATION_REPLY&&!dialogueTaskManaged(row)&&!ordinaryDutyScope(d.scope);
 }
-const DUTY_SCOPE_RULES='按每个独立目标的实际结果填 scope。actor 为 player 只限玩家亲自承诺自己经办，命令别人或准许他人办事不得记为玩家自办。ordinary 为一般差事；petition 只负责向有权者请示、递呈并回报；inquiry 只调查或核实。直接要求改变居所、位份、宫权等专门状态，含传令执行、筹办、催办和复命，分别为 residence、rank、power 或 special，无论有无权限均不得写成普通差事。请示和调查须本人明确接受独立目标，不得将未获准的命令改写成请示。犹豫、待准、条件未满足、复述及单方指令均非有效承诺，填 none。';
+const DUTY_SCOPE_RULES='按每个独立目标的实际结果填 scope。actor 为 player 只限玩家亲自承诺自己经办，命令别人或准许他人办事不得记为玩家自办。ordinary 为一般差事；petition 只负责向有权者请示、递呈并回报；inquiry 只调查或核实。直接要求改变居所、位份、宫权等专门状态，含传令执行、筹办、催办和复命，分别为 residence、rank、power 或 special，无论有无权限均不得写成普通差事。请示和调查须本人明确接受独立目标，不得将未获准的命令改写成请示。分别判断承办人是否已承诺去办和有权者是否批准。已承诺递呈、询问并带回答复即为有效委办，即使所请之事尚待裁定；只记请示回话，不执行所请之事。此前拒绝只约束原目标，改口后明确提出的独立请示或调查另按新委托及其承领行判断。仅承办人犹豫、承办本身附未满足条件、复述或单方指令填 none。';
 function dutyAuthorityPrompt(s){
   return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
     '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
