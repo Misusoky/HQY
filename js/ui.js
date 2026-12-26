@@ -1124,7 +1124,7 @@ const UI={
     const goOffice=Game._place==='palaceOffice'?'':`<div class="setbtns"><button class="btn btn-primary" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${phase==='FOCUS_SELECT'?'':'disabled'}>前往内务府</button></div>`;
     return goOffice+`<div class="sec"><div class="sec-cap">当前进展 · ${esc(stage)}</div>
       <div class="sheet-note">${esc(c.resultText||'领用簿上多出一笔你从未领过的绸缎。')}</div>
-      <div class="sheet-note">${c.penalty?'份例核查暂扣。再逾期，此案按败诉归档。':'逾期会暂扣份例核查权，并留一旬申辩。'}</div>
+      <div class="sheet-note">${c.penalty?'内务府已'+supplyHoldText(state)+'。再逾期，你将败诉。':'逾期会'+supplyHoldText(state)+'，你还有一旬申辩。'}</div>
       ${row('库房副册',c.ledger?'已核对押记':c.lead?'已有收存线索':'待查')}
       ${row('经手人证词',c.witness?'已签字':'待取')}
       ${row('传令存根',c.order?'已核实 · '+dispName(sc.who):c.orderDue!=null?(ready?'已送到':serialTimeText(c.orderDue)+'送到'):'待调取')}
