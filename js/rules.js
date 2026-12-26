@@ -8880,7 +8880,9 @@ function settleIncomingGifts(s,ctx,rows,facts){
   for(const f of facts){
     if(f.kind!=='gift'||f.target!=='player'||typeof f.item!=='string'||f.item.length>46)continue;
     const npc=canonicalSceneWho(f.npc),stock=dialogueGiftStock(f.item),i=dialogueIndex(f.line);
-    if(!stock||!dialogueActorAvailable(s,npc)||!['act','say'].includes(f.source)||i<0)continue;
+    if(!stock){dialogueTrace('gift-stock');continue}
+    if(!dialogueActorAvailable(s,npc)||!['act','say'].includes(f.source)||rows[i]?.type!==f.source||
+       canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('gift-source');continue}
     const row=dialogueGiftPending(s,npc,f.item);
     if(f.asset&&f.asset!=='item'||!row&&stock.keepsake&&f.asset!=='item')continue;
     if(f.stage==='promised'){
@@ -8891,17 +8893,31 @@ function settleIncomingGifts(s,ctx,rows,facts){
       continue;
     }
     if(!['proposed','working','done','refused','withdrawn'].includes(f.stage))continue;
-    const prior=list.find(g=>g.npc===npc&&g.name===stock.name);
-    if(prior?.closed||prior&&i<prior.start)continue;
-    if(['done','refused'].includes(f.stage)&&!dialoguePlayerLine(rows,f.answerLine,npc))continue;
-    if(f.stage==='done'&&f.handed!==true)continue;
-    if(!prior&&(s.dialogueReceipts||[]).some(r=>r.turn===s.turn&&r.kind==='gift'&&r.npc===npc&&r.item===stock.name))continue;
-    const g=prior||{npc,sender:npc,target:'player',item:f.item,name:stock.name,start:i};
+    const prior=f.offerId?list.find((g,k)=>f.offerId==='G'+(k+1)):list.find(g=>g.npc===npc&&g.name===stock.name);
+    const part=f.part??prior?.part??1,j=dialogueIndex(f.answerLine);
+    if(!Number.isInteger(part)||part<1||part>16||f.offerId&&!prior||prior&&(prior.npc!==npc||i<prior.start)){
+      dialogueTrace('gift-reference');continue;
+    }
+    const answered=['done','refused'].includes(f.stage);
+    if(answered&&(j<=i||!dialoguePlayerLine(rows,f.answerLine,npc))){dialogueTrace('gift-answer');continue}
+    if(f.stage==='done'&&f.handed!==true){dialogueTrace('gift-handed');continue}
+    if(prior?.closed||list.some(g=>g.closed&&g.npc===npc&&g.part===part&&
+       (g.handLine===i||answered&&g.answerLine===j))||
+       (s.dialogueReceipts||[]).some(r=>r.turn===s.turn&&r.kind==='gift'&&r.npc===npc&&r.item===stock.name)){
+      dialogueTrace('gift-duplicate');continue;
+    }
+    const g=prior||{npc,sender:npc,target:'player',start:i};
     if(!prior)list.push(g);
-    g.stage=f.stage;g.handed=f.handed===true;
+    if(g.handLine!=null&&(i<g.handLine||f.stage==='proposed'))continue;
+    Object.assign(g,{item:f.item,name:stock.name,part,stage:f.stage,handed:f.handed===true});
+    if(g.handed)g.handLine=i;
+    if(answered)g.answerLine=j;
     if(['proposed','working'].includes(f.stage))continue;
     const text=dialogueGiftFinish(s,row?.dialogueGift||g,f.stage,row);
-    if(text){g.closed=f.stage;g.recorded=true;notes.push(text)}
+    if(text){
+      g.closed=f.stage;g.recorded=true;notes.push(text);
+      dialogueTrace(f.stage==='done'?'gift-posted':'gift-closed');
+    }else dialogueTrace('gift-inventory');
   }
   return notes;
 }

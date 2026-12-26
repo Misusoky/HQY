@@ -6433,12 +6433,13 @@ const Game={
     const stamp=JSON.stringify(rows);
     const prior=dialogueAudits.get(ctx);
     const same=prior?.stamp===stamp&&(!end||prior.closed);
-    const proposed=core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&(x.kind==='silver'||x.stage!=='proposed')));
+    const proposed=core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&(x.kind==='silver'||x.kind==='gift'||x.stage!=='proposed')));
     // 收场独立复核，避免逐轮漏报或未通过校验的结果封住最终结算。
     const lastPlayer=rows.findLastIndex(r=>r.type==='player');
     const reporting=ownerId=>rows.some((r,i)=>i>lastPlayer&&['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===ownerId);
     const inTransit=(state.pending||[]).some(({proxyGift:g})=>g?.amount&&(reporting(g.carrier)||reporting(g.target)));
-    const checkCore=end||proposed||inTransit||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
+    const openGift=ctx.incoming?.some(g=>!g.closed&&g.start<lastPlayer&&dialoguePlayerLine(rows,'L'+(lastPlayer+1),g.npc));
+    const checkCore=end||proposed||openGift||inTransit||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
     if(checkCore&&!same)for(const key of core)fields.add(key);
     if(end&&items.length&&(!same||!Array.isArray(p.sceneItemTransfers)||p.sceneItemTransfers.some(x=>
       x?.stage!=='done'||!items.some(it=>it.id===x.id)||typeof x.gift!=='boolean'||
@@ -6453,12 +6454,13 @@ const Game={
       let stage='request';
       try{
         const proposals=[...(Array.isArray(p.taskUpdates)?p.taskUpdates:[]),
-          ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'||x?.kind==='silver'):[])].filter(Boolean);
+          ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'||x?.kind==='silver'||x?.kind==='gift'):[]),
+          ...(Array.isArray(p.dialogueGifts)?p.dialogueGifts.filter(x=>x?.direction==='receive').map(x=>({...x,kind:'gift',target:'player'})):[])].filter(Boolean);
         dialogueTrace(end?'close-request':'turn-request',{rows:rows.length,proposals:proposals.length});
         const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals);
         if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest){dialogueTrace('stale');return}
         stage='binding';
-        dialogueTrace('parsed',{outcomes:result.deliveryResults?.length,tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
+        dialogueTrace('parsed',{gifts:result.dialogueFacts?.filter(x=>x?.kind==='gift').length,outcomes:result.deliveryResults?.length,tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
         for(const key of fields){
           const value=result?.[key];
           if(key==='residenceMove'){
@@ -6470,7 +6472,7 @@ const Game={
         }
         const checked={...answer};
         bindDialogueEvidence(checked,rows);
-        dialogueTrace('bound',{tasks:checked.taskUpdates?.length,silver:checked.dialogueFacts?.filter(x=>x.kind==='silver').length});
+        dialogueTrace('bound',{gifts:checked.dialogueFacts?.filter(x=>x.kind==='gift').length,tasks:checked.taskUpdates?.length,silver:checked.dialogueFacts?.filter(x=>x.kind==='silver').length});
         const complete=core.every(k=>Array.isArray(checked[k])&&checked[k].length===result?.[k]?.length);
         // 绘卷没有另一次整场收束。缺字段或缺原话时保留待核游标，让玩家重试。
         if(ctx.destiny&&(!complete||!Array.isArray(result.payments)||
