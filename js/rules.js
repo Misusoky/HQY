@@ -8798,9 +8798,9 @@ function dialogueFactPrompt(s,ctx,review=false){
   const held=(s.pending||[]).filter(r=>r.proxyGift?.amount&&[r.proxyGift.carrier,r.proxyGift.payer].includes(who)).map(r=>({deliveryId:r.id,...r.proxyGift}));
   const offers=(ctx?.incoming||[]).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
-    '顶层 dialogueFacts 数组，无事填 []。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"gift|silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
+    '顶层 dialogueFacts 数组，无事填 []。每条 {npc:本人在册称谓,target:收受人或主控 player,kind:"silver|rank|office|matter",stage:"proposed|promised|working|done|refused|withdrawn",source:"say|act",quote:本人完整原句或动作}。依次为提议、明确承诺、办理中、实际完成或生效、拒绝、撤回。回忆、假设、传闻、替人表态不作证。'+
     (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
-    '来礼填 item 实际受领的物件名，物件与外包装、纹样、来源描述分清，递出待答属提议，玩家确实收下且交到手才算完成，answer 引玩家实际接手原话或动作；对照送出者已明确同意转移物件、玩家的接手和双方后续言行，交接可分散在多轮，按同一件实物和最终去向记录，不代答。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人实际持款即为 working，填 carrier、最终 target、handed:true、authorized:true 和复命 wait 旬数，不另立普通待办，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
+    '实物交割另填 itemTransfers，按同一件实物跨轮核对。sender 是实际交出人，recipient 是实际接手人，玩家固定用 player。item 只填实物全名，gift 填是否赠礼，status 填 offered（提议）、handed（递出待答）、accepted（已交出且收妥）、refused 或 withdrawn。无行号时 quote 引交出者言行，answer 引接手者本人言行。不要替接手人表态。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人实际持款即为 working，填 carrier、最终 target、handed:true、authorized:true 和复命 wait 旬数，不另立普通待办，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
     '实际能力：你现有银两为'+dialogueSilverBalance(s,'player')+'两（主控私账，旁人不知）。分赠逐笔报最终金额和各自去向，另一次独立出资才加 fresh:true。问价、展示、借看、重复确认、条件未满足均不交割。'+
     '晋降须皇帝亲定且满足册命条件，已正式下旨才报 rank 的 done，口头应允和待议到期不会自动晋降；请托、代呈、待裁不算定旨。office 只派掌宴主副手。赐号、宫权、处分、承宠、专案改判、教养均循专门流程，不以口谕改档。无对应玩法只演可见回应，缺钱、缺物或无权时由人物说明缘由。'+
     '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
@@ -8948,7 +8948,8 @@ function settleIncomingGifts(s,ctx,rows,facts){
     const answered=['done','refused'].includes(f.stage);
     if(answered&&(j<=Math.max(i,actor)||!dialoguePlayerLine(rows,f.answerLine,npc))){dialogueTrace('gift-answer');continue}
     if(f.stage==='done'&&f.handed!==true){dialogueTrace('gift-handed');continue}
-    if(prior?.closed||list.some(g=>g.closed&&g.npc===npc&&g.part===part&&
+    if(ctx.gifts?.some(g=>g.removed&&g.name===stock.name&&g.recipient===npc&&
+       (g.acceptance===actor||g.acceptance===i))||prior?.closed||list.some(g=>g.closed&&g.npc===npc&&g.part===part&&
        (g.handLine===i||answered&&g.answerLine===j))||
        (s.dialogueReceipts||[]).some(r=>r.turn===s.turn&&r.kind==='gift'&&r.npc===npc&&r.item===stock.name)){
       dialogueTrace('gift-duplicate');continue;

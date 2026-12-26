@@ -6315,11 +6315,11 @@ const Game={
       [{id:'I'+(i+1),item,recent:made?.name===item.name&&made.turn>=state.turn-1}]:[]);
   },
   sceneItemReviewPrompt(candidates){
-    return '\n【全场物品复核】只有实录能唯一确定的原件才报 sceneItemTransfers；按最后去向核对。'+
+    return '\n【全场物品复核】只有实录能唯一确定的原件才报 itemTransfers；按最后去向核对。'+
       JSON.stringify(candidates.map(({id,item,recent})=>({id,名称:item.name,类别:item.category||item.kind,出处:item.src,近期合成:recent||undefined})));
   },
   settleSceneItemReview(p,ctx,candidates,rows){
-    if(!ctx||p._exitBlocked||!Array.isArray(p.sceneItemTransfers))return [];
+    if(!ctx||p._exitBlocked||!reviewedDialoguePayloads.has(p)||!Array.isArray(p.sceneItemTransfers))return [];
     const out=[],flags=new Map(candidates.map(({item})=>[item.name,false]));
     for(const v of p.sceneItemTransfers){
       if(v?.stage!=='done'||typeof v.gift!=='boolean'||typeof v.id!=='string')continue;
@@ -6331,7 +6331,7 @@ const Game={
       if(!state.inventory?.includes(item)||!giftAllowed(item)||!dialogueActorAvailable(state,whoId)||
          v.quote!=null&&(typeof v.quote!=='string'||!v.quote.trim()||!r?.text.includes(v.quote))||
          ctx.pendingWork?.delivery?.it===item||
-         ctx.gifts?.some(g=>g.removed&&(g.itemRef===v.id||g.authorization===j&&g.acceptance===i&&g.name===item.name)))continue;
+         ctx.gifts?.some(g=>g.removed&&(g.itemRef===v.id&&g.name===item.name||g.authorization===j&&g.acceptance===i&&g.name===item.name)))continue;
       if(v.target){
         if(!ctx.maid||whoId!==canonicalSceneWho(ctx.who)||ctx.pendingGift&&ctx.pendingGift.item!==item)continue;
         const prior=ctx.pendingGift,offer={proxy:true,item,who:whoId,target:v.target};
@@ -6353,6 +6353,7 @@ const Game={
       out.push({name:item.name,who:decisive});
       this.bubble('sys','',giftProof?`赠礼 · ${dispName(who)}收下「${item.name}」`+
         (delta?`｜${type} +${delta}${tasteBonus?'（合口味 +'+tasteBonus+'）':''}`:`｜${type}未变`):`物品已转手 · ${dispName(decisive)}带走「${item.name}」×1`);
+      dialogueTrace('gift-outgoing-posted');
       logXunAction('物品转手·'+item.name);
     }
     // 同一物品不能由回包再扣或凭空补回；没确认转手则丢弃模型自报的负库存。
@@ -6435,7 +6436,7 @@ const Game={
     const stamp=JSON.stringify(rows);
     const prior=dialogueAudits.get(ctx);
     const same=prior?.stamp===stamp&&(!end||prior.closed);
-    const proposed=core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&(x.kind==='silver'||x.kind==='gift'||x.stage!=='proposed')));
+    const proposed=!!p.itemTransfers?.length||!!p.sceneItemTransfers?.length||core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&(x.kind==='silver'||x.kind==='gift'||x.stage!=='proposed')));
     // 收场独立复核，避免逐轮漏报或未通过校验的结果封住最终结算。
     const lastPlayer=rows.findLastIndex(r=>r.type==='player');
     const reporting=ownerId=>rows.some((r,i)=>i>lastPlayer&&['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===ownerId);
@@ -6443,8 +6444,8 @@ const Game={
     const openGift=ctx.incoming?.some(g=>!g.closed&&g.start<lastPlayer&&dialoguePlayerLine(rows,'L'+(lastPlayer+1),g.npc));
     const checkCore=end||proposed||openGift||inTransit||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
     if(checkCore&&!same)for(const key of core)fields.add(key);
-    if(end&&items.length){
-      delete p.sceneItemTransfers;
+    delete p.sceneItemTransfers;
+    if(checkCore&&items.length){
       if(!same||!Array.isArray(prior.result.sceneItemTransfers))fields.add('sceneItemTransfers');
     }
     if(state.world?.residence&&(end||p.residenceMove||checkCore)&&
@@ -6455,7 +6456,8 @@ const Game={
     if(fields.size){
       let stage='request';
       try{
-        const proposals=[...(Array.isArray(p.taskUpdates)?p.taskUpdates:[]),
+        const proposals=[...(Array.isArray(p.itemTransfers)?p.itemTransfers.filter(Boolean).map(x=>({...x,kind:'gift'})):[]),
+          ...(Array.isArray(p.taskUpdates)?p.taskUpdates:[]),
           ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'||x?.kind==='silver'||x?.kind==='gift'):[]),
           ...(Array.isArray(p.dialogueGifts)?p.dialogueGifts.filter(x=>x?.direction==='receive').map(x=>({...x,kind:'gift',target:'player'})):[])].filter(Boolean);
         dialogueTrace(end?'close-request':'turn-request',{rows:rows.length,proposals:proposals.length});
@@ -6480,7 +6482,7 @@ const Game={
         if(ctx.destiny&&(!complete||!Array.isArray(result.payments)||
           items.length&&(!Array.isArray(answer.sceneItemTransfers)||answer.sceneItemTransfers.length!==result.sceneItemTransfers?.length)||
           fields.has('residenceMove')&&!Object.hasOwn(answer,'residenceMove')))return false;
-        const pending=result.payments?.some(x=>x?.status==='pending')===true;
+        const pending=result.itemPending||result.payments?.some(x=>x?.status==='pending')===true;
         if(pending)dialogueAudits.set(ctx,{pending});
         if(complete&&checked.dialogueFacts.every(x=>x.kind!=='silver'||x.payer!=='player'||x.deliveryId||
           !['working','done'].includes(x.stage)||x.authorized===true&&x.handed===true&&x.basis&&
@@ -6499,9 +6501,9 @@ const Game={
         else if(Array.isArray(p[key]))p[key]=p[key].filter(x=>key==='taskUpdates'?x?.op!=='add':
           key==='dialogueFacts'&&!['gift','silver'].includes(x?.kind)&&!['promised','working'].includes(x?.stage));
       }
-      if(core.some(k=>Array.isArray(answer[k])))reviewedDialoguePayloads.add(p);
+      if(core.some(k=>Array.isArray(answer[k]))||Array.isArray(answer.sceneItemTransfers))reviewedDialoguePayloads.add(p);
     }
-    if(end&&Array.isArray(answer.sceneItemTransfers))p.sceneItemTransfers=answer.sceneItemTransfers;
+    if(checkCore&&Array.isArray(answer.sceneItemTransfers))p.sceneItemTransfers=answer.sceneItemTransfers;
     if(Object.hasOwn(answer,'residenceMove'))p.residenceMove=answer.residenceMove;
     return core.every(k=>Array.isArray(answer[k]))&&(!items.length||Array.isArray(answer.sceneItemTransfers));
   },
@@ -6553,7 +6555,7 @@ const Game={
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice)+residenceDialoguePrompt(state,(taskReview||[]).some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who))?null:sceneCtx?.who);
     if(taskEnabled&&!sceneCtx.scheme&&!sceneCtx.intrigue&&!sceneCtx.destiny&&!sceneCtx.promotion)
       msg+=dialogueFactPrompt(state,sceneCtx,!!taskReview)+'\n'+DIALOGUE_AUDIT_RULES+
-        '顶层 dialogueCheck 填 action（本轮有授权、实物交接、应承、撤回、拒收或复命）、uncertain（跨轮待确认）或 none（闲谈或纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts 数组，无事填 []，无迁令填 residenceMove:null。';
+        '顶层 dialogueCheck 填 action（本轮有授权、实物交接、应承、撤回、拒收或复命）、uncertain（跨轮待确认）或 none（闲谈或纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts、itemTransfers 数组，无事填 []，无迁令填 residenceMove:null。';
     const proxyEntries=taskReview?(state.pending||[]).filter(x=>x.proxyGift&&!x.proxyGift.amount&&taskReview.some(l=>l.type==='say'&&
       sameNpcName(l.who,x.proxyGift.carrier))).map((row,i)=>({row,ref:'P'+(i+1)})):[];
     if(proxyEntries.length)msg+='\n【代送复命审查】只有经办人已亲口报告收件人实际收到、原物已退回或明确尚未交付才填 proxyReports:[{id:"P编号",line:"经办人亲口复命的L编号",status:"received|returned|pending",quote:"逐字引用经办人已说过的完整一句，包含收件人和物件",reception:"warm|polite|unwelcome"}]。经办人自己接下不算送到。到期要给明确的送达或未成退回；不能以待下旬作结果。当前代送：'+JSON.stringify(proxyEntries.map(({row:{proxyGift:g},ref:id})=>({id,经办:dispName(g.carrier),收件人:dispName(g.target),物件:g.item.name})));
@@ -6759,9 +6761,13 @@ const Game={
         }
       }
       if(taskEnabled){
-        await this.reviewDialogue(p,offerScene,this.sceneItemReviewRows(offerScene),taskEntries,[]);
+        const rows=this.sceneItemReviewRows(offerScene),items=this.sceneItemCandidates(offerScene,rows);
+        await this.reviewDialogue(p,offerScene,rows,taskEntries,items);
         if(sceneCtx!==offerScene||lastRequest!==request)return;
-        settleAtXun(()=>this.dialogueTaskResult(p,taskEntries,choice,sceneCtx));
+        settleAtXun(()=>{
+          this.settleSceneItemReview(p,sceneCtx,items,rows);
+          return this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
+        });
       }
       if(sceneCtx!==offerScene)return;
       const rumor=this.recordNpcRumor(sc,rumorTopics,p,firstNewLine);
