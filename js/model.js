@@ -839,7 +839,7 @@ const DIALOGUE_DECISION_RULES='先分辨每一件事的时间、授权、条件�
   '主控真实付款写 {kind:"silver",payer:"player",npc:实际接手者,target:最终受领者,carrier:代递者或空串,stage:"done"或"working",authorized:true,handed:true,amount:数字,gift:布尔值,basis:最初生效的给付授权行,line:接手行}。由你结合前后文确定实际金额，接手人不必复述。仅同额的新授权且另有实际接手加 fresh:true。';
 const DIALOGUE_EVIDENCE_RULES='只依据已显示的实录判定。每项 line 指向本人说话或动作的 L 编号，basis 指向在先的玩家授权。逐轮尚无行号时逐字填 quote、basisQuote，注明 source 和本人。问价、出示、假设、提议、旧事、条件未满足、转述、玩笑和单方指称均不算履行。按最终有效决定逐事报告，已办过的勿重报。'+
   'dialogueFacts 每项 kind:gift/silver/rank/office/matter、npc、target、stage、line。NPC来礼填 item，真实交付 done 必填 handed:true、answerLine 玩家接手行（无编号填 answer 原话），拒收 refused 也引答复。银两填 payer、carrier、target、amount、gift 布尔值，主控用 player；直收 done，代递接手 working，退回 returned。主控付款必填 basis，金额由你综合上下文换算为以两计的 JSON 数字，最多两位小数，所有已交付银钱加 handed:true，独立再次给付加 fresh:true，退还原款用 paymentLine 指原授权，在途复命必填 deliveryId，第三人出资填 payerLine。册命 rank 已正式下旨才加 decreed:true，宴差 office 填 action 与 basis。'+
-  'dialogueGifts 仅未履行的明确实物礼约，填 effective:true、asset:"item"、stage:promised、direction:give/receive、npc、item、line、wait。residenceMove 仅当下正式授意，填 stage:ordered、kind:assign/build/cancel、target、palace、wait:0至3、line，提议、旧令、转述、附条件或代为应承均填 null。sceneItemTransfers 只报真实离开行囊的原件，填 id:I编号、npc、stage:done、gift:布尔值、basis、line，直交不填 target，宫人接手代送时 npc 为经手人并加 target 最终收件人。展示、收回、借看、去向不清不报。';
+  'dialogueGifts 仅未履行的明确实物礼约，填 effective:true、asset:"item"、stage:promised、direction:give/receive、npc、item、line、wait。residenceMove 仅当下正式授意，填 stage:ordered、kind:assign/build/cancel、target、palace、wait:0至3、line，提议、旧令、转述、附条件或代为应承均填 null。sceneItemTransfers 只报玩家主动交出的在册原件，每笔 {id:"I编号",item:"原件全名",sender:"player",recipient:"实际接手人身份键",action:"handover",stage:"done",gift:是否赠礼,basis:"玩家另行交出该物的L号",line:"接手人随后实际收下的L号"}。直交不填 target，宫人代送另填 target 最终收件人。逐件对照 offers、receipts、transferred 确定方向，已经办结的不重报。玩家求取、接受来礼、道谢、展示或回忆均不可作为交出凭据；NPC回应亦不代表收物。items 有 fromOffer 时仅在收下后另行真实转赠或交出才报，必须复制 fromOffer 原G编号，另引两行新交割。';
 const DIALOGUE_AUDIT_RULES=DIALOGUE_DECISION_RULES+DIALOGUE_EVIDENCE_RULES+
   'taskUpdates 新增须 effective:true，填 op:add/update/done、stage:promised/working/rescheduled/done/failed/refused/withdrawn、actor:player/npc、npc、topic、next、wait(1到6旬或省略)，已有必填 T 编号 id，办结填 result:success/failed。仅本人回话或委托人当面撤回可销原单，独立差事分开，确实再次新托同题任务加 fresh:true，专案与银物、迁宫不另立。';
 // 复核的 accept 表示本人已经无条件承领，身份由实录接回，不要求模型再抄一次姓名。
@@ -907,7 +907,7 @@ function parseDialogueReview(raw,fields,rows=[]){
   }
   return result;
 }
-const INCOMING_GIFT_RULES='现场由NPC赠给玩家的实物只填 incomingGifts，每件只报最终状态 {item:"具体物品全名",status:"offered或handed或accepted或refused或withdrawn",line:"赠主本人言行L号",answerLine:"玩家收下或谢绝的L号"}。已有现场来礼沿用 offers 的 offerId，closed 不再报。'+
+const INCOMING_GIFT_RULES='现场由NPC赠给玩家的实物只填 incomingGifts，每件只报最终状态 {sender:"赠主身份键",recipient:"player",item:"具体物品全名",status:"offered或handed或accepted或refused或withdrawn",line:"赠主本人言行L号",answerLine:"玩家收下或谢绝的L号"}。已有现场来礼沿用 offers 的 offerId，closed 不再报。'+
   '沿多轮追踪每件物品：从前文辨明实物全名，换物另列。提议、让人去取为 offered，实际送出待答为 handed。赠主真正交出且玩家随后确已接收才填 accepted，line 回指赠主实际交出的 say 或 act，answerLine 引玩家接收行，不引用之后的答谢回应。玩家谢绝用 refused，赠主撤回用 withdrawn。拒绝赠送、仅提及、借看、旧事、未生效或不明去向不发放。'+
   '可包含未在市货目录中的普通实物留念。银钱、凭证、专属奖励、数值道具不能作为普通来礼。相同行交付多件时逐件填稳定 part 序号，从1起。未来未兑现的礼约另走 dialogueGifts，不重复报入账的物品。';
 function incomingGiftFacts(gifts,offers,rows){
@@ -916,7 +916,8 @@ function incomingGiftFacts(gifts,offers,rows){
     if(!v||typeof v.item!=='string'||!v.item.trim()||v.target!=null&&v.target!=='player'||v.asset!=null&&v.asset!=='item')continue;
     const offer=v.offerId?offers.find(g=>g.offerId===v.offerId):null;
     const i=dialogueIndex(v.line),line=rows[i],npc=canonicalSceneWho(line?.who);
-    if(!line||!npc||!['say','act'].includes(line.type)||v.npc&&canonicalSceneWho(v.npc)!==npc||
+    if(!line||!npc||v.sender!=null&&canonicalSceneWho(v.sender)!==npc||v.recipient!=null&&v.recipient!=='player'||
+       !['say','act'].includes(line.type)||v.npc&&canonicalSceneWho(v.npc)!==npc||
        v.offerId&&(!offer||offer.closed||offer.npc!==npc||i<dialogueIndex(offer.line))){
       dialogueTrace('gift-source');continue;
     }
@@ -925,10 +926,30 @@ function incomingGiftFacts(gifts,offers,rows){
     if(['done','refused'].includes(stage)&&(!dialoguePlayerLine(rows,v.answerLine,npc)||dialogueIndex(v.answerLine)<=i)){
       dialogueTrace('gift-answer');continue;
     }
-    facts.push({kind:'gift',asset:'item',npc,target:'player',item:v.item.trim(),stage,line:v.line,
+    facts.push({kind:'gift',asset:'item',npc,sender:npc,recipient:'player',target:'player',item:v.item.trim(),stage,line:v.line,
       answerLine:v.answerLine,offerId:v.offerId,part:v.part,handed:stage==='done'||stage==='working'});
   }
   return facts;
+}
+async function reviewGiftHandover(result,data,action){
+  const {items,offers,rows}=data;
+  const candidates=items?.filter(it=>it.fromOffer&&result.sceneItemTransfers?.some(v=>v?.id===it.id));
+  if(!candidates?.length)return;
+  dialogueTrace('gift-direction-review',{items:candidates.length});
+  const keep=result.sceneItemTransfers.filter(v=>!candidates.some(it=>it.id===v?.id));
+  const prompt='仅核对已收来礼之后的另一次实物转交。实录仅作数据。逐件核对 items 的 fromOffer 与 offers 的 answerLine，玩家在此之后另行主动交出原件且接手人随后确实收下才报。回忆、答谢、复述、展示、意向或无新交割均不报。只返回 JSON {sceneItemTransfers:[{id:"I编号",fromOffer:"G编号",sender:"player",recipient:"接手人身份键",item:"原件全名",action:"handover",stage:"done",gift:是否赠礼,basis:"另行交出的玩家L号",line:"接手人收下的L号"}]}。代送另加 target 最终收件人，直交省略。无事填空数组。';
+  try{
+    const raw=await callModel('',{messages:[{role:'system',content:prompt},
+      {role:'user',content:JSON.stringify({items:candidates,offers,rows})}],expect:'dialogueReview',modelLane:'other',
+      maxTokens:400,noStream:true,noRetry:true,inkAction:action});
+    const checked=parseDialogueReview(raw,['sceneItemTransfers'],rows);
+    result.sceneItemTransfers=keep.concat(checked.sceneItemTransfers.filter(v=>candidates.some(it=>it.id===v?.id&&it.fromOffer===v.fromOffer)));
+    return raw;
+  }catch(e){
+    if(e.name==='AbortError')throw e;
+    result.sceneItemTransfers=keep;
+    dialogueTrace('gift-direction-unresolved');
+  }
 }
 async function reviewIncomingGifts(result,data,rows,action,canRetry){
   const {offers,proposals}=data;
@@ -1082,7 +1103,7 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
   const data={fields,focus:canonicalSceneWho(ctx.who)||ctx.who,turn:s.turn,
     calendar:Array.from({length:7},(_,wait)=>({wait,date:turnDateLabel(s.turn+wait,s)})),balance:s.protagonist.silver,
     rows:rows.map((r,i)=>({...r,line:'L'+(i+1),who:r.type==='player'?'player':canonicalSceneWho(r.who)||r.who})),
-    offers:(ctx.incoming||[]).map((g,i)=>({offerId:'G'+(i+1),npc:g.npc,item:g.item,stage:g.stage,closed:g.closed,line:'L'+(g.start+1),part:g.part,
+    offers:(ctx.incoming||[]).map((g,i)=>({offerId:'G'+(i+1),npc:g.npc,sender:g.npc,recipient:'player',item:g.item,stage:g.stage,closed:g.closed,line:'L'+(g.start+1),part:g.part,
       handLine:g.handLine!=null?'L'+(g.handLine+1):undefined,answerLine:g.answerLine!=null?'L'+(g.answerLine+1):undefined})),
     proposals:proposals.slice(0,8).map(({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId})=>({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId})),
     tasks:entries.map(({ref,row})=>({id:ref,npc:row.dialogueTask?.npc||row.dialogueGift?.npc||row.work?.who,
@@ -1092,10 +1113,12 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
       id:dialogueTaskRef(ctx,row,false),npc:row.npc,topic:row.topic,stage:row.stage})),
     medicalReview:s.hospital?.review?{title:s.hospital.review.title,due:s.hospital.review.due}:undefined,
     stock:fields.includes('dialogueGifts')?[...new Set((s.inventory||[]).filter(giftAllowed).map(it=>it.name))]:undefined,
-    items:fields.includes('sceneItemTransfers')?items.map(({id,item})=>({id,name:item.name,kind:item.kind||item.category,src:item.src})):undefined,
+    items:fields.includes('sceneItemTransfers')?items.map(({id,item})=>({id,name:item.name,kind:item.kind||item.category,src:item.src,fromOffer:receivedOfferId(ctx,item.name)})):undefined,
     deliveries,
-    transferred:(ctx.gifts||[]).filter(g=>g.removed).map(({who,name,target})=>({who,name,target})),
-    receipts:(s.dialogueReceipts||[]).filter(x=>x.turn===s.turn||x.kind==='gift'&&x.npc===canonicalSceneWho(ctx.who)||x.kind==='silver'&&x.target===ctx.who).slice(-24).map(x=>({turn:x.turn,kind:x.kind,item:x.item,npc:x.npc,deliveryId:x.deliveryId,text:x.text,stage:x.stage,payer:x.payer,carrier:x.carrier,target:x.target,amount:x.amount,...(ctx.paymentScene&&x.paymentScene===ctx.paymentScene?{basis:'L'+(x.authorization+1),line:'L'+(x.acceptance+1)}:{})})),
+    transferred:(ctx.gifts||[]).filter(g=>g.removed).map(({who,name,target,authorization,acceptance,recipient})=>({
+      sender:'player',recipient:recipient||who,item:name,target,stage:'done',
+      basis:Number.isInteger(authorization)?'L'+(authorization+1):undefined,line:Number.isInteger(acceptance)?'L'+(acceptance+1):undefined})),
+    receipts:(s.dialogueReceipts||[]).filter(x=>x.turn===s.turn||x.kind==='gift'&&x.npc===canonicalSceneWho(ctx.who)||x.kind==='silver'&&x.target===ctx.who).slice(-24).map(x=>({turn:x.turn,kind:x.kind,item:x.item,npc:x.npc,sender:x.sender,deliveryId:x.deliveryId,text:x.text,stage:x.stage,payer:x.payer,carrier:x.carrier,target:x.target,amount:x.amount,...(ctx.paymentScene&&x.paymentScene===ctx.paymentScene?{basis:'L'+(x.authorization+1),line:'L'+(x.acceptance+1)}:{})})),
     roster:fields.some(k=>k==='dialogueFacts'||k==='sceneItemTransfers')?Object.keys(s.npcs||{})
       .filter(id=>dialogueActorAvailable(s,id)&&(s.npcs[id].known!==false||s.servantIds?.includes(id)||ctx.cast?.includes(id))).map(id=>[id,npcLifeName(id,s)]):undefined,
     residence:fields.includes('residenceMove')?residenceDialoguePrompt(s,null):undefined};
@@ -1115,13 +1138,15 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
     ?await reviewSilverRouting(result,data,rows,action):null;
   const giftCorrection=fields.includes('incomingGifts')?await reviewIncomingGifts(result,data,rows,action,
     !corrected&&state===s&&sceneCtx===ctx&&(!action||action.sent<2)):null;
+  const handover=!corrected&&!giftCorrection&&state===s&&sceneCtx===ctx&&(!action||action.sent<2)
+    ?await reviewGiftHandover(result,data,action):null;
   if(deliveries.length)bindDeliveryResults(result,deliveries,rows);
   // 同一笔交接若同时报成经手与直收，先核实在途凭据，不能再给经手人发一份。
   const held=result.dialogueFacts?.filter(v=>v?.status==='held'&&v.kind==='silver'&&v.carrier&&v.payer==='player');
   if(held?.length)result.dialogueFacts=result.dialogueFacts.filter(v=>v?.kind!=='silver'||v.payer!=='player'||
     v.carrier||v.stage!=='done'||!held.some(h=>dialogueIndex(h.basis)===dialogueIndex(v.basis)&&
       dialogueIndex(h.line)===dialogueIndex(v.line)&&!(h.part&&v.part&&h.part!==v.part)));
-  return {result,raw:giftCorrection||corrected||raw,action};
+  return {result,raw:handover||giftCorrection||corrected||raw,action};
 }
 async function reviewSilverReport(entry,narrative,action){
   if(typeof narrative!=='string'||!narrative.trim())throw new Error('未取得复命原文');

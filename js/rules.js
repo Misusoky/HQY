@@ -8875,11 +8875,34 @@ function dialoguePlayerLine(rows,ref,npc){
   const row=rows[dialogueIndex(ref)];
   return row?.type==='player'&&(!row.listener||canonicalSceneWho(row.listener)===npc)?row:null;
 }
+function receivedOfferId(ctx,name){
+  const k=ctx.incoming?.findIndex(g=>g.closed==='done'&&g.name===name);
+  return k>=0?'G'+(k+1):undefined;
+}
+function validOutgoingItem(ctx,rows,v,item,recipient,facts){
+  const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
+  if(v.sender!=='player'||v.action!=='handover'||v.item!==item.name||!recipient||
+     canonicalSceneWho(v.recipient)!==recipient||v.npc!=null&&canonicalSceneWho(v.npc)!==recipient||
+     !dialoguePlayerLine(rows,v.basis,recipient)||j>=i||!['say','act'].includes(rows[i]?.type)||
+     canonicalSceneWho(rows[i].who)!==recipient)return false;
+  const origin=receivedOfferId(ctx,item.name);
+  if((v.fromOffer??undefined)!==origin)return false;
+  if(origin){
+    const g=ctx.incoming[Number(origin.slice(1))-1];
+    if(!Number.isInteger(g.answerLine)||j<=g.answerLine||!dialoguePlayerLine(rows,g.answerLine+1,g.npc))return false;
+  }
+  // 收场才补报的来礼还没有原单编号，接收凭据也不能当作出赠授权。
+  return !(facts||[]).some(f=>f?.kind==='gift'&&f.target==='player'&&f.stage==='done'&&
+    (dialogueIndex(f.answerLine)===j||dialogueIndex(f.line)===i)&&dialogueGiftStock(f.item)?.name===item.name);
+}
 function settleIncomingGifts(s,ctx,rows,facts){
   const notes=[],list=ctx.incoming??=[];
   for(const f of facts){
     if(f.kind!=='gift'||f.target!=='player'||typeof f.item!=='string'||f.item.length>46)continue;
     const npc=canonicalSceneWho(f.npc),stock=dialogueGiftStock(f.item),i=dialogueIndex(f.line);
+    if(f.sender!=null&&canonicalSceneWho(f.sender)!==npc||f.recipient!=null&&f.recipient!=='player'){
+      dialogueTrace('gift-direction');continue;
+    }
     if(!stock){dialogueTrace('gift-stock');continue}
     if(!dialogueActorAvailable(s,npc)||!['act','say'].includes(f.source)||rows[i]?.type!==f.source||
        canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('gift-source');continue}

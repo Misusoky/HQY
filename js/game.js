@@ -6323,18 +6323,20 @@ const Game={
     const out=[],flags=new Map(candidates.map(({item})=>[item.name,false]));
     for(const v of p.sceneItemTransfers){
       if(v?.stage!=='done'||typeof v.gift!=='boolean'||typeof v.id!=='string')continue;
-      const item=candidates.find(x=>x.id===v.id)?.item,whoId=canonicalSceneWho(v.npc);
+      const item=candidates.find(x=>x.id===v.id)?.item,whoId=canonicalSceneWho(v.recipient);
+      if(!item||!validOutgoingItem(ctx,rows,v,item,whoId,p.dialogueFacts)){
+        dialogueTrace('gift-direction');continue;
+      }
       const i=dialogueIndex(v.line),j=dialogueIndex(v.basis),r=rows[i];
-      if(!item||!state.inventory?.includes(item)||!giftAllowed(item)||!dialogueActorAvailable(state,whoId)||
+      if(!state.inventory?.includes(item)||!giftAllowed(item)||!dialogueActorAvailable(state,whoId)||
          v.quote!=null&&(typeof v.quote!=='string'||!v.quote.trim()||!r?.text.includes(v.quote))||
-         !dialoguePlayerLine(rows,v.basis,whoId)||j>=i||!['say','act'].includes(r?.type)||canonicalSceneWho(r.who)!==whoId||
          ctx.pendingWork?.delivery?.it===item||
          ctx.gifts?.some(g=>g.removed&&(g.itemRef===v.id||g.authorization===j&&g.acceptance===i&&g.name===item.name)))continue;
       if(v.target){
         if(!ctx.maid||whoId!==canonicalSceneWho(ctx.who)||ctx.pendingGift&&ctx.pendingGift.item!==item)continue;
         const prior=ctx.pendingGift,offer={proxy:true,item,who:whoId,target:v.target};
         ctx.pendingGift=offer;
-        if(this.bookProxyGift({proxyTransfer:{...v,status:'accepted'}},offer,0,true)){
+        if(this.bookProxyGift({proxyTransfer:{...v,npc:whoId,status:'accepted'}},offer,0,true)){
           flags.set(item.name,true);out.push({name:item.name,who:whoId});
         }else ctx.pendingGift=prior;
         continue;
@@ -6347,7 +6349,7 @@ const Game={
       const tasteBonus=giftProof?grantNpcTasteGift(who,item):0;
       const delta=(relNumOf(who)??before)-before;
       const type=state.relationships?.[who]?.type||(isEmperorRelKey(who)?'宠爱':'好感');
-      (ctx.gifts??=[]).push({name:item.name,who,kind:giftProof?'gift':'hand',removed:true,delta,type,reviewed:true,itemRef:v.id,authorization:j,acceptance:i});
+      (ctx.gifts??=[]).push({name:item.name,who,kind:giftProof?'gift':'hand',removed:true,delta,type,reviewed:true,sender:'player',recipient:whoId,fromOffer:v.fromOffer,itemRef:v.id,authorization:j,acceptance:i});
       out.push({name:item.name,who:decisive});
       this.bubble('sys','',giftProof?`赠礼 · ${dispName(who)}收下「${item.name}」`+
         (delta?`｜${type} +${delta}${tasteBonus?'（合口味 +'+tasteBonus+'）':''}`:`｜${type}未变`):`物品已转手 · ${dispName(decisive)}带走「${item.name}」×1`);
@@ -6441,10 +6443,10 @@ const Game={
     const openGift=ctx.incoming?.some(g=>!g.closed&&g.start<lastPlayer&&dialoguePlayerLine(rows,'L'+(lastPlayer+1),g.npc));
     const checkCore=end||proposed||openGift||inTransit||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
     if(checkCore&&!same)for(const key of core)fields.add(key);
-    if(end&&items.length&&(!same||!Array.isArray(p.sceneItemTransfers)||p.sceneItemTransfers.some(x=>
-      x?.stage!=='done'||!items.some(it=>it.id===x.id)||typeof x.gift!=='boolean'||
-      !dialoguePlayerLine(rows,x.basis,canonicalSceneWho(x.npc))||dialogueIndex(x.line)<=dialogueIndex(x.basis)||
-      canonicalSceneWho(rows[dialogueIndex(x.line)]?.who)!==canonicalSceneWho(x.npc))))fields.add('sceneItemTransfers');
+    if(end&&items.length){
+      delete p.sceneItemTransfers;
+      if(!same||!Array.isArray(prior.result.sceneItemTransfers))fields.add('sceneItemTransfers');
+    }
     if(state.world?.residence&&(end||p.residenceMove||checkCore)&&
       (residenceAuthority(state,'player')||rows.some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who))))&&
       (!same||!Object.hasOwn(prior.result,'residenceMove')))fields.add('residenceMove');
