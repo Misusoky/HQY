@@ -7725,7 +7725,7 @@ const Game={
     UI.sheetBack();logXunAction(text);syncActionState();UI.updateStatusbar();
     if(accept)flushAcquired();else toast(text);
   },
-  pendingAction(key,itemIndex=null){ // 待办办理：由模型按事由开场（差人去办或当面问话），前端不预设对话人
+  async pendingAction(key,itemIndex=null){ // 待办办理：由模型按事由开场（差人去办或当面问话），前端不预设对话人
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
@@ -7748,6 +7748,34 @@ const Game={
     }
     const {note,next,due}=item.work;
     if(due!=null&&due>(state.turn||0))return;
+    if(unclassifiedDuty(item)){
+      const owner=state,turn=state.turn,d=item.dialogueTask;
+      if(!dialogueActorAvailable(owner,d.npc)){toast('原当事人眼下无法核实这件事。');return}
+      let review;
+      phase='NARRATING';UI.showBusy('核对旧约','正在核实原来的约定……');
+      try{review=await reviewLegacyDuty(owner,item)}
+      catch(e){dialogueTrace('task-legacy-unresolved')}
+      finally{
+        if(state===owner&&phase==='NARRATING'){UI.hideBusy();phase='FOCUS_SELECT'}
+      }
+      if(state!==owner||phase!=='FOCUS_SELECT'||turn!==state.turn||pendingByKey(key)!==item||item.dialogueTask!==d)return;
+      if(!review){toast('暂未核实旧约，原记录保留，未扣精力。');return}
+      if(review.effective&&ordinaryDutyScope(review.scope)){
+        d.scope=review.scope;
+      }else{
+        legacyResidenceProof.delete(item);
+        const {speaker,target,palace,quote}=review;
+        if(review.effective&&review.scope==='residence'&&d.actor==='npc'&&due!=null&&
+           (speaker==='player'||speaker===d.npc)&&typeof quote==='string'&&quote.trim()&&
+           quote===(speaker==='player'?d.request:note)&&typeof target==='string'&&typeof palace==='string'){
+          legacyResidenceProof.set(item,{speaker,target,palace,quote});
+        }
+        if(!residenceLegacyOrder(owner,item)){
+          dialogueTrace('task-legacy-restricted');
+          toast('原约未能核实或须另获正式授权，未办理、未扣精力。可移出这条旧待办。',3600);return;
+        }
+      }
+    }
     const otherHandles=item.dialogueTask?.actor==='npc';
     const cost=due==null&&!otherHandles?focusEnergyCost('宫务'):0;
     const need=due!=null||otherHandles?null:pendingDeliveryOf(item);
@@ -7773,7 +7801,8 @@ const Game={
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
     this._lastFocus=(listening?'回话·':activeCheck?'问进度·':'办理·')+text.slice(0,16);
     const ask=listening?`【到期最终回话】当下是${fmtTime()}。事项「${text}」。承办人：${dispName(item.dialogueTask?.npc)||'原承办人'}。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论，不能下旬再报。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
-    this.round1(ask,this._lastFocus,0,{skipDice:true,allowScene:!listening&&!activeCheck,
+    const boundary=item.dialogueTask?.scope?'\n'+dutyAuthorityPrompt(state)+'此单只办理原约范围 '+item.dialogueTask.scope+'。'+DUTY_SCOPE_RULES:'';
+    this.round1(ask+boundary,this._lastFocus,0,{skipDice:true,allowScene:!listening&&!activeCheck,
       mode:{kind:'act',text,who:null,ctx:[text,next||'',note||''],ids:[]},
       _pendingWork:{key,text,note,next,cost,delivery,finalReply:listening,activeCheck}});
   },
@@ -7802,7 +7831,7 @@ const Game={
       if(!result.unresolved){
         if(settleAtXun(()=>{
           residenceNote=residencePendingComplete(state,item,payload,result);
-          if((payload.residenceMove||residenceLegacyOrder(state,item))&&result.success&&!residenceNote){
+          if((payload.residenceMove||legacyResidenceProof.has(item))&&result.success&&!residenceNote){
             result.success=false;result.note='原迁居安排未获实际核准，本次未迁居。';
             result.noReply=true;
           }

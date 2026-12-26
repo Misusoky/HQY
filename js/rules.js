@@ -4537,6 +4537,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
         {dialogueGift:dialogueGiftRecord(x.dialogueGift.npc,x.dialogueGift.direction,x.dialogueGift.item.slice(0,46),x.dialogueGift.stage)}:{}),
       ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{
         actor:x.dialogueTask.actor,npc:x.dialogueTask.npc,
+        ...(ordinaryDutyScope(x.dialogueTask.scope)?{scope:x.dialogueTask.scope}:{}),
         ...(typeof x.dialogueTask.request==='string'?{request:x.dialogueTask.request.slice(0,120)}:{}),
         ...(x.dialogueTask.actor==='npc'?{stage:x.dialogueTask.stage==='working'?'working':'promised'}:{}),
         ...(x.dialogueTask.actor==='npc'&&dialogueEffect(x.dialogueTask.effect)?{effect:dialogueEffect(x.dialogueTask.effect)}:{}),
@@ -5151,7 +5152,7 @@ function residenceDialoguePrompt(s,who){
   if(!s?.world?.residence)return '';
   const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
   const playerAuthority=residenceAuthority(s,'player');
-  if(who&&!authority&&!playerAuthority)return '';
+  if(who&&!authority&&!playerAuthority)return '\n'+dutyAuthorityPrompt(s);
   const roster=residencePalaces(s).map(p=>({宫室:p,住户:residenceResidents(s,p).map(r=>({身份:r.id,人:r.name,殿:r.hall})),已定迁居:(s.world.residenceOrders||[]).filter(o=>o.palace===p).map(o=>({身份:o.target,期限:turnDateLabel(o.due,s)}))}));
   return '\n【宫室与迁居】你现住'+s.world.residence+'。各宫实际住户和已定迁居：'+JSON.stringify(roster)+'。'+
     '每宫一正殿、最多两侧殿（配殿计入侧殿）；椒房殿正殿专属皇后，侧殿允许低位妃嫔入住。帝、太后或中宫有权正式赐居，新建宫室须帝明确准建。玩家是皇后时有权命宫人迁置低于其位份的在册妃嫔，不必另候帝准。有真正授意时必须与本轮正文一起返回顶层 residenceMove:{stage:"ordered",target:"player 或在册妃嫔身份键",palace:"确切宫名或空串由游戏择宫",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"player 或 say",speaker:"player 或有权者原称",quote:"授权者明确授意的原句",line:"原话 L 编号（如有）",basis:"相关玩家请求 L 编号（帝、太后或 NPC 皇后简短允准时）"}。' +
@@ -5194,36 +5195,25 @@ function residenceDialogue(s,p,rows,{completed=false}={}){
   const text=(target==='player'?'你':npcLifeName(target,s))+'获准迁往'+selected+'，'+turnDateLabel((s.turn||0)+wait,s)+'办理。';
   residenceRecord(s,text,speaker,target);return text;
 }
+const legacyResidenceProof=new WeakMap();
 function residenceLegacyOrder(s,item){
-  const title=String(pendText(item)||'').trim();
-  for(const id of Object.keys(s.npcs||{})){
-    if(!residenceLiving(s,id))continue;
-    const n=s.npcs[id];
-    for(const name of new Set([id,n.name,n.realName,npcLifeName(id,s)].filter(Boolean)))
-      for(const palace of residencePalaces(s))for(const hall of ['', '侧殿','配殿','正殿'])
-        if([name+'迁'+palace+hall,name+'迁居'+palace+hall,name+'迁往'+palace+hall].includes(title))return {target:id,palace};
-  }
-  return null;
+  const order=legacyResidenceProof.get(item);
+  if(!order||!residenceAuthority(s,order.speaker)||!residenceLiving(s,order.target)||
+     !residenceEligible(s,order.target,order.palace)||s.world?.residenceOrders?.some(o=>o.target===order.target))return null;
+  if(order.speaker==='player'&&(order.target==='player'||rankScoreOf(residenceRank(s,order.target))>=rankScoreOf(residenceRank(s,'player'))))return null;
+  return order;
 }
 function residencePendingPrompt(s,item){
-  const actor=item?.dialogueTask?.npc,note=item?.work?.note,legacy=residenceLegacyOrder(s,item);
-  if(!actor||!note||(!residenceAuthority(s,actor)&&!(legacy&&residenceAuthority(s,'player'))))return '';
-  if(legacy)return '\n【原迁居委办】本事项对应在册妃嫔 '+legacy.target+' 迁往 '+legacy.palace+'。原承办人 '+actor+' 留下的话：'+note+'。原话须能确认原单是有效委办，复述、附条件、已撤销或未确定的旧令均不得执行。若确实办妥，除 pendingOutcome 外同步给出 residenceMove:{stage:"ordered",target:'+JSON.stringify(legacy.target)+',palace:'+JSON.stringify(legacy.palace)+',kind:"assign",wait:0,source:"say",speaker:'+JSON.stringify(actor)+',quote:"原承办人实际原话"}；实际入住由游戏核定。';
-  return residenceDialoguePrompt(s,actor)+'\n若这件到期委办本来就是已获准的迁居，且本次明确办妥，仍使用同一 residenceMove 契约，quote 取自原待办保存的授权本人原话。其他委办不填 residenceMove。';
+  const order=residenceLegacyOrder(s,item);
+  if(!order)return '';
+  return '\n原单已有迁居授权：'+JSON.stringify(order)+'。仅当承办人确实办妥才报成功，由游戏核准实际迁居。';
 }
 function residencePendingComplete(s,item,p,result){
-  if(p?.residenceMove?.stage!=='ordered'||!result||result.status!=='done'||result.success!==true)return '';
-  const actor=item?.dialogueTask?.npc,note=item?.work?.note,v=p.residenceMove;
-  if(!actor||!note||!dialogueActorAvailable(s,actor)||!sameNpcName(actor,v.speaker))return '';
-  const legacy=residenceLegacyOrder(s,item);
-  if(legacy&&residenceAuthority(s,'player')&&v.kind==='assign'&&rankScoreOf(residenceRank(s,legacy.target))<rankScoreOf(residenceRank(s,'player'))){
-    const target=Object.hasOwn(s.npcs||{},v.target)?v.target:factionNpcKey(s,v.target),palace=residenceParts(s,v.palace)?.palace||v.palace;
-    if(target!==legacy.target||palace!==legacy.palace||!dialogueQuoteKey(note)||dialogueQuoteKey(v.quote)!==dialogueQuoteKey(note))return '';
-    if(residenceOf(s,target)===palace+residenceRankHall(residenceRank(s,target)))return npcLifeName(target,s)+'已居'+residenceOf(s,target)+'。';
-    return residenceApply(s,target,palace,{reason:'迁宫',speaker:'player'});
-  }
-  if(!residenceAuthority(s,actor))return '';
-  return residenceDialogue(s,p,[{type:'say',who:actor,text:note}],{completed:true});
+  const order=residenceLegacyOrder(s,item);
+  if(!order||result?.status!=='done'||result.success!==true||!dialogueActorAvailable(s,item.dialogueTask.npc))return '';
+  const source=order.speaker==='player'?'player':'say';
+  return residenceDialogue(s,{residenceMove:{...order,source,kind:'assign',stage:'ordered',wait:0}},
+    [{type:source,who:order.speaker,text:order.quote}],{completed:true});
 }
 function residenceTick(s){
   if(!s?.world)return [];
@@ -9217,7 +9207,7 @@ function settleDialogueFacts(s,p,ctx,rows){
     const i=dialogueIndex(f.line);
     if(i<0||!rows[i]||canonicalSceneWho(rows[i].who)!==npc)continue;
     const quote=f.quote.trim(),stage=f.stage,turn=s.turn||0;
-    const v={op:'add',effective:f.effective,basis:f.basis,part:f.part,line:f.line,source:f.source,speaker:npc,npc,actor:'npc',quote,topic:f.topic,next:f.next,wait:f.wait,stage};
+    const v={op:'add',scope:f.scope,effective:f.effective,basis:f.basis,part:f.part,line:f.line,source:f.source,speaker:npc,npc,actor:'npc',quote,topic:f.topic,next:f.next,wait:f.wait,stage};
     if(!e){
       const waiting=['promised','working'].includes(stage);
       if(waiting&&!dialogueFriendly(s,npc))continue;
@@ -9258,7 +9248,7 @@ function settleDialogueFacts(s,p,ctx,rows){
     }else if(!pending&&f.effective===true&&dialogueFriendly(s,npc)){
       const subject=e.kind==='rank'?'册封'+e.rank:'交付银两'+e.amount+'两';
       v.topic=npcLifeName(npc,s)+' · '+subject;v.next='等'+npcLifeName(npc,s)+'办理。';
-      const event=settleDialogueTasks(s,{taskUpdates:[v]},[],rows,ctx)[0];
+      const event=settleDialogueTasks(s,{taskUpdates:[v]},[],rows,ctx,{effect:e})[0];
       if(event){
         event.row.dialogueTask.effect=e;
         notes.push('待办已记下 · '+v.topic+'｜'+pendingWaitLabel(event.row.work.due));
@@ -9266,6 +9256,16 @@ function settleDialogueFacts(s,p,ctx,rows){
     }
   }
   return notes;
+}
+function ordinaryDutyScope(scope){return ['ordinary','petition','inquiry'].includes(scope)}
+function unclassifiedDuty(row){
+  const d=row?.dialogueTask;
+  return !!d&&!d.effect&&d.kind!==FACTION_INVITATION_REPLY&&!dialogueTaskManaged(row)&&!ordinaryDutyScope(d.scope);
+}
+const DUTY_SCOPE_RULES='按每个独立目标的实际结果填 scope。actor 为 player 只限玩家亲自承诺自己经办，命令别人或准许他人办事不得记为玩家自办。ordinary 为一般差事；petition 只负责向有权者请示、递呈并回报；inquiry 只调查或核实。直接要求改变居所、位份、宫权等专门状态，含传令执行、筹办、催办和复命，分别为 residence、rank、power 或 special，无论有无权限均不得写成普通差事。请示和调查须本人明确接受独立目标，不得将未获准的命令改写成请示。犹豫、待准、条件未满足、复述及单方指令均非有效承诺，填 none。';
+function dutyAuthorityPrompt(s){
+  return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
+    '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
 }
 function dialogueTaskManaged(x){return !!(feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueKnownPending(row,who){
@@ -9295,7 +9295,7 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
 }
 function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false){
   if(storyOnly&&!entries.length&&!review)return '';
-  const rows=entries.map(({ref,row:x})=>({id:ref,topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
+  const rows=entries.map(({ref,row:x})=>({id:ref,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     note:x.work?.note,next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
     stage:x.dialogueTask?.stage||x.dialogueGift?.stage,
@@ -9304,7 +9304,7 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
     :review?'整场实况（按时序）：'+JSON.stringify(review.map((row,i)=>({line:'L'+(i+1),...row})))+
       '。taskUpdates、dialogueFacts 和 residenceMove 可用 line 指向本人实际言行代替抄写 quote，basis 指向相关的玩家原话。只按已展示的行核实，依次分清发起人、承办人、最终对象、期限及是否完成。'
     :storyOnly?'只更新或完结现有待办，不新增。':'只引用本轮新言行，不引用旧话、选项或总结。';
-  return (review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
+  return dutyAuthorityPrompt(state)+DUTY_SCOPE_RULES+(review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
     '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
     '每事一条（普通轮≤2，收场≤8）：{stage:"promised|working|rescheduled|done|failed|refused|withdrawn",op:"add|update|done",id:"已有T编号",topic:"新增用稳定主题",npc:"在册对方",actor:"player|npc",next:"下一步",wait:约定等几旬的整数或省略,result:"仅done填success|failed",source:"player|say|act|narr",speaker:"说话或动作人的原称谓",quote:"对应的完整一句原文"}。'+
     '已有普通委托只认原承办人的实际进展。提前或延期用 update、stage:"rescheduled"、actor:"npc"、wait 为从现在起 1 至 6 旬，basis 引玩家授权改期行，line 引原承办人随后确认行。无行号时分别用 basisQuote、quote。单方要求或转述不能改期。玩家当面撤销自己交办的事用 done、stage:"withdrawn"、result:"failed"、source:"player"，引用撤回原话。拒办或未办成由承办人自己回话，done 加 failed。重复询问、转述、假设、玩笑均不更新。多次改口只报最后有效状态。'+
@@ -9370,7 +9370,7 @@ function rememberDialogueTaskClose(s,row,success,note,stage=''){
     note:String(note||'').slice(0,120),...(request?{request}:{})}].slice(-20);
   npcMemoryAdd(npc,'「'+topic+'」'+(stage==='withdrawn'?'已撤回':success?'已办结':'未成')+'。'+note);
 }
-function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullReview=false}={}){
+function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullReview=false,effect=null}={}){
   // 开场请求先于正式场景建立，沿用请求发出时的编号，销单后也不复用空位。
   if(ctx&&!ctx.taskRefKeys&&entries?.length)ctx.taskRefKeys=entries.map(x=>pendingKey(x.row));
   if(!Array.isArray(p?.taskUpdates)||!s)return [];
@@ -9398,6 +9398,12 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       v.op==='add'&&v.kind===FACTION_INVITATION_REPLY;
     const duty=existing?.dialogueTask;
     const cancel=v.op==='done'&&v.stage==='withdrawn'&&v.result==='failed'&&v.source==='player';
+    const scope=v.scope??duty?.scope;
+    if(!invitation&&!effect&&!existing?.dialogueGift&&!(v.op==='add'&&['give','receive'].includes(v.gift))&&!cancel&&
+       (v.op==='add'||duty||v.op==='update')&&(!ordinaryDutyScope(scope)||unclassifiedDuty(existing)||
+        duty?.scope&&duty.scope!==scope)){
+      dialogueTrace('task-scope');continue;
+    }
     const cancelGive=cancel&&existing?.dialogueGift?.direction==='give';
     const postpone=v.op==='update'&&v.stage==='rescheduled';
     if((cancel&&!cancelGive||postpone)&&(!duty||duty.actor!=='npc'||duty.effect||dialogueTaskManaged(existing)||!dialogueActorAvailable(s,npc))){dialogueTrace('task-restricted');continue;}
@@ -9508,7 +9514,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       (s.pending??=[]).push(row);
     }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote){dialogueTrace('task-unchanged');continue;}
     const request=existing?.dialogueTask?.request||v.request;
-    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(request?{request}:{})};row.touch=turn;
+    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(!effect?{scope}:{}),...(request?{request}:{})};row.touch=turn;
     if(actor==='npc')row.dialogueTask.stage=v.stage==='working'||v.op==='update'?'working':'promised';
     row.work={...row.work,next,note:proof.quote,due};
     if(ctx){
