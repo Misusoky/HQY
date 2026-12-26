@@ -9557,6 +9557,13 @@ function dialogueKnownPending(row,who){
   const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.allyVisit||canonicalSceneWho(row.work?.who);
   return !owner||owner===who;
 }
+function dialogueTaskRef(ctx,row,allocate=true){
+  if(!ctx||!row||!row.id&&!row.t)return;
+  const keys=ctx.taskRefKeys??=[],key=pendingKey(row);
+  let i=keys.indexOf(key);
+  if(i<0&&allocate)i=keys.push(key)-1;
+  return i<0?undefined:'T'+(i+1);
+}
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.who,...(ctx?.cast||[])].map(canonicalSceneWho).filter(Boolean));
   const turn=s.turn||0;
@@ -9567,12 +9574,8 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
       peers.has(x.work?.who),
       due:x.work?.due!=null&&x.work.due<=turn}))
     .sort((a,b)=>Number(b.relevant)-Number(a.relevant)||Number(b.due)-Number(a.due)||b.i-a.i)
-    .slice(0,10).map(({x},i)=>{
-      if(!ctx)return {ref:'T'+(i+1),row:x};
-      const keys=ctx.taskRefKeys??=[],key=pendingKey(x);
-      if(!keys.includes(key))keys.push(key);
-      return {ref:'T'+(keys.indexOf(key)+1),row:x};
-    });
+    .slice(0,10).map(({x},i)=>({ref:ctx?dialogueTaskRef(ctx,x):'T'+(i+1),row:x}))
+    .sort((a,b)=>Number(a.ref.slice(1))-Number(b.ref.slice(1)));
 }
 function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false){
   if(storyOnly&&!entries.length&&!review)return '';
@@ -9588,7 +9591,7 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
   return (review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
     '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
     '每事一条（普通轮≤2，收场≤8）：{stage:"promised|working|rescheduled|done|failed|refused|withdrawn",op:"add|update|done",id:"已有T编号",topic:"新增用稳定主题",npc:"在册对方",actor:"player|npc",next:"下一步",wait:约定等几旬的整数或省略,result:"仅done填success|failed",source:"player|say|act|narr",speaker:"说话或动作人的原称谓",quote:"对应的完整一句原文"}。'+
-    '已有普通委托只认原承办人的实际进展。明确改期用 update、stage:"rescheduled"、wait 为从现在起 1 至 6 旬，引用本人确认新期限的原话。玩家当面撤销自己交办的事用 done、stage:"withdrawn"、result:"failed"、source:"player"，引用撤回原话。拒办或未办成由承办人自己回话，done 加 failed。重复询问、转述、假设、玩笑均不更新。多次改口只报最后有效状态。'+
+    '已有普通委托只认原承办人的实际进展。提前或延期用 update、stage:"rescheduled"、actor:"npc"、wait 为从现在起 1 至 6 旬，basis 引玩家授权改期行，line 引原承办人随后确认行。无行号时分别用 basisQuote、quote。单方要求或转述不能改期。玩家当面撤销自己交办的事用 done、stage:"withdrawn"、result:"failed"、source:"player"，引用撤回原话。拒办或未办成由承办人自己回话，done 加 failed。重复询问、转述、假设、玩笑均不更新。多次改口只报最后有效状态。'+
     '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。对照前文补齐主题、行动和回话期限，承领即记，开始办理置 stage:"working"。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
     '新委托仅在明确生效时加 effective:true。银两不作礼约。未兑现实物礼约只填 dialogueGifts。主控许诺送为 give，NPC 许诺回礼为 receive，引用送礼人原话，物件可取同人紧邻动作。已收礼物不新建。御前引荐、实际退系或投靠走专门结算。'+
     (review?'\n【主控答复入系邀请】对方当面邀请且主控明确承诺日后答复，散场仍未答或撤回，记一次 add，kind:"faction-invitation-reply"，actor、source 均为 player，npc 填邀请者，保留原话日数，省略 wait。早段承诺也算。犹豫或已作答不记。答复承诺不等于入系，不改成员、不重复立账。\n':'')+
@@ -9652,6 +9655,8 @@ function rememberDialogueTaskClose(s,row,success,note,stage=''){
   npcMemoryAdd(npc,'「'+topic+'」'+(stage==='withdrawn'?'已撤回':success?'已办结':'未成')+'。'+note);
 }
 function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullReview=false}={}){
+  // 开场请求先于正式场景建立，沿用请求发出时的编号，销单后也不复用空位。
+  if(ctx&&!ctx.taskRefKeys&&entries?.length)ctx.taskRefKeys=entries.map(x=>pendingKey(x.row));
   if(!Array.isArray(p?.taskUpdates)||!s)return [];
   const events=[],refs=new Map(entries.map(x=>[x.ref,x.row])),turn=s.turn||0;
   const said=new Set([ctx?.who,...rows.filter(x=>x.type==='say'||x.type==='act').map(x=>x.who)].map(canonicalSceneWho).filter(Boolean));
@@ -9661,6 +9666,8 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly){dialogueTrace('task-operation');continue;}
     if(v.op!=='done'&&v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6)){dialogueTrace('task-wait');continue;}
     const existing=refs.get(v.id);
+    if(v.id&&ctx?.taskClosedRefs?.includes(v.id)){dialogueTrace('task-closed');continue}
+    if(existing&&ctx&&dialogueTaskRef(ctx,existing,false)!==v.id){dialogueTrace('task-ref-mismatch');continue}
     if(v.op==='add'&&v.effective!==true){dialogueTrace('task-not-effective');continue}
     if(v.kind==='residence'||v.op==='add'&&!['promised','working'].includes(v.stage)){dialogueTrace('task-stage');continue;}
     if(v.op==='add'&&v.asset&&!v.gift){dialogueTrace('task-asset');continue;}
@@ -9689,7 +9696,16 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       if(!dialogueActorAvailable(s,npc)||v.npc&&canonicalSceneWho(v.npc)!==npc){dialogueTrace('task-owner');continue;}
       if(proof.type==='narr'||proof.who&&proof.who!==npc||duty.actor==='npc'&&proof.type==='player'){dialogueTrace('task-reporter');continue;}
     }
-    if(postpone&&(v.actor!=null&&v.actor!=='npc'||proof.type!=='say'||!Number.isInteger(v.wait)||v.wait<1||v.wait>6||!Number.isInteger(existing.work?.due)||existing.work.due<=turn)){dialogueTrace('task-reschedule');continue;}
+    if(postpone){
+      const j=dialogueIndex(v.basis),request=rows[j];
+      if(request?.type!=='player'||canonicalSceneWho(request.listener)!==npc||proof.who!==npc||
+         j>=dialogueIndex(v.line)||j<=(ctx?.taskLastLine?.[pendingKey(existing)]??-1)){
+        dialogueTrace('task-reschedule-authorization');continue;
+      }
+      if(v.confirmed===false||!Number.isInteger(v.wait)||!Number.isInteger(existing.work?.due)||existing.work.due<=turn){
+        dialogueTrace('task-reschedule');continue;
+      }
+    }
     if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc){dialogueTrace('task-reporter');continue;}
     if(existing&&!duty&&!existing.dialogueGift&&(!proof.who||!dialogueActorAvailable(s,npc))){
       dialogueTrace('task-owner');continue;
@@ -9743,6 +9759,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
           continue;
         }
         s.pending=s.pending.filter(x=>x!==existing);
+        if(ctx)(ctx.taskClosedRefs??=[]).push(v.id);
         if(existing.dialogueTask)rememberDialogueTaskClose(s,existing,v.result==='success',proof.quote,cancel?'withdrawn':'');
         else{
           s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:existing.id,topic,npc,turn,stage:v.stage}].slice(-20);
@@ -9759,7 +9776,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     }
     const wait=actor==='npc'?v.wait??null:null;
     const priorDue=actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work?.due:null;
-    const due=postpone?turn+wait:actor==='npc'?(priorDue!=null?Math.min(priorDue,wait!=null?turn+wait:priorDue):turn+(wait??2)):null;
+    const due=postpone?turn+wait:actor==='npc'?(priorDue??turn+(wait??2)):null;
     let row=existing;
     if(row?.work?.due!=null&&row.work.due<=turn&&actor==='npc'&&wait!=null){
       dialogueTrace('task-due');continue;
@@ -9773,7 +9790,11 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(request?{request}:{})};row.touch=turn;
     if(actor==='npc')row.dialogueTask.stage=v.stage==='working'||v.op==='update'?'working':'promised';
     row.work={...row.work,next,note:proof.quote,due};
-    if(ctx)(ctx.taskLastLine??={})[pendingKey(row)]=dialogueIndex(v.line);
+    if(ctx){
+      dialogueTaskRef(ctx,row);
+      (ctx.taskLastLine??={})[pendingKey(row)]=dialogueIndex(v.line);
+    }
+    if(postpone)dialogueTrace('task-rescheduled',{changed:priorDue!==due});
     if(actor==='npc')npcMemoryAdd(npc,'「'+topic+'」'+(v.op==='add'?'已应下':'办理中')+'。'+proof.quote);
     if(v.op==='update')rememberCourtScene(s,courtChronicleTopic(row),proof.quote,'progress');
     events.push({op:v.op,row,topic});
