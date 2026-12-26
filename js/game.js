@@ -1517,6 +1517,8 @@ function finishNpcJournal(force=false){
   return true;
 }
 
+const dialogueAudits=new WeakMap();
+const reviewedDialoguePayloads=new WeakSet();
 const Game={
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
   _placeCloseAfterResult:false, // 场景里的行动已结算：结果弹窗先压在景上，关闭弹窗再收场景页
@@ -6509,7 +6511,7 @@ const Game={
     if(p._exitBlocked)return [];
     const witnessed=review||(ctx?this.sceneItemReviewRows(ctx):rows);
     bindDialogueEvidence(p,witnessed);
-    if(ctx&&!review&&choice){
+    if(ctx&&!review&&choice&&!reviewedDialoguePayloads.has(p)){
       const start=witnessed.findLastIndex(r=>r.type==='player');
       const current=x=>dialogueIndex(x.line)>=start||x.kind==='gift'&&dialogueIndex(x.answerLine)>=start;
       for(const key of ['taskUpdates','dialogueFacts','dialogueGifts'])if(Array.isArray(p[key]))p[key]=p[key].filter(current);
@@ -6554,47 +6556,56 @@ const Game={
   },
   async reviewDialogue(p,ctx,rows,entries,items,end=false){
     if(!ctx||p._exitBlocked||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.promotion||ctx.investigation||ctx.supplyHearing||
-       !rows.some(r=>r.type==='player'))return;
-    const start=end?0:Math.max(0,rows.findLastIndex(r=>r.type==='player'));
-    const keys=['taskUpdates','dialogueFacts','dialogueGifts'];
-    if(items.length)keys.push('sceneItemTransfers');
-    if(state.world?.residence&&(residenceAuthority(state,'player')||rows.some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)))))keys.push('residenceMove');
-    const missing=keys.filter(k=>{
-      const v=p[k];
-      if(k==='residenceMove'&&v===null)return false;
-      if(k==='residenceMove'?(!v||v.stage!=='ordered'):!Array.isArray(v))return true;
-      const list=k==='residenceMove'?[v]:v;
-      if(list.some(x=>!x?.stage||end&&!x.line||k==='sceneItemTransfers'&&!x.basis))return true;
-      if(k==='sceneItemTransfers')return list.some(x=>!items.some(it=>it.id===x.id)||typeof x.gift!=='boolean'||
-        !dialoguePlayerLine(rows,x.basis,canonicalSceneWho(x.npc))||dialogueIndex(x.line)<=dialogueIndex(x.basis)||
-        canonicalSceneWho(rows[dialogueIndex(x.line)]?.who)!==canonicalSceneWho(x.npc));
-      const check={[k]:v};bindDialogueEvidence(check,rows);
-      if(k==='residenceMove')return !check[k]||!Number.isInteger(v.wait)||!v.target||!v.kind||
-        dialogueIndex(check[k].line)<start;
-      if(k==='taskUpdates'&&list.some(x=>x.op==='add'?!x.npc||!x.topic||!x.next||!x.actor:!entries.some(e=>e.ref===x.id)))return true;
-      if(k==='dialogueGifts'&&list.some(x=>!x.direction||!x.item))return true;
-      return check[k].length!==list.length||check[k].some(x=>
-        x.kind==='rank'&&x.stage==='done'&&x.decreed!==true||
-        x.kind==='silver'&&!silverAmountValid(x.amount)||
-        x.kind==='silver'&&x.basis&&!x.amountQuote&&SILVER_UNIT.test(rows[dialogueIndex(x.basis)].text)&&
-          !Number.isFinite(dialogueAmount(rows[dialogueIndex(x.basis)].text,{singleInstruction:true}))||
-        x.kind==='silver'&&x.payer==='player'&&!x.deliveryId&&['working','done'].includes(x.stage)&&!x.basis||
-        x.kind==='gift'&&x.stage==='done'&&(!x.answerLine||!x.handed));
-    });
-    if(!missing.length)return;
+       !rows.some(r=>r.type==='player')||!rows.some(r=>r.type==='say'||r.type==='act'))return;
+    const core=['dialogueFacts','dialogueGifts','taskUpdates'];
+    const fields=new Set();
+    const stamp=JSON.stringify(rows);
+    const prior=dialogueAudits.get(ctx);
+    const same=prior?.stamp===stamp;
+    const proposed=core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&x.stage!=='proposed'));
+    // 每段实录至多一次完整核对。逐轮只在主回包报出行动或有待核提案时请求。
+    const checkCore=end||proposed||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
+    if(checkCore&&!same)for(const key of core)fields.add(key);
+    if(end&&items.length&&(!same||!Array.isArray(p.sceneItemTransfers)||p.sceneItemTransfers.some(x=>
+      x?.stage!=='done'||!items.some(it=>it.id===x.id)||typeof x.gift!=='boolean'||
+      !dialoguePlayerLine(rows,x.basis,canonicalSceneWho(x.npc))||dialogueIndex(x.line)<=dialogueIndex(x.basis)||
+      canonicalSceneWho(rows[dialogueIndex(x.line)]?.who)!==canonicalSceneWho(x.npc))))fields.add('sceneItemTransfers');
+    if(state.world?.residence&&(end||p.residenceMove||checkCore)&&
+      (residenceAuthority(state,'player')||rows.some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who))))&&
+      (!same||!Object.hasOwn(prior.result,'residenceMove')))fields.add('residenceMove');
     const owner=state,epoch=runEpoch,request=lastRequest;
-    try{
-      const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,missing,start);
-      if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest)return;
-      for(const key of missing){
-        const v=result?.[key];
-        if(key==='residenceMove'){
-          if(v===null||v?.stage==='ordered'&&dialogueIndex(v.line)>=start)p[key]=v;
-        }else if(Array.isArray(v))p[key]=v.filter(x=>x&&dialogueIndex(x.line)>=start||
-          x?.kind==='gift'&&dialogueIndex(x.answerLine)>=start);
+    const answer=same?{...prior.result}:{};
+    if(fields.size){
+      try{
+        const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields]);
+        if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest)return;
+        for(const key of fields){
+          const value=result?.[key];
+          if(key==='residenceMove'){
+            if(value===null||value?.stage==='ordered'&&rows[dialogueIndex(value.line)])answer[key]=value;
+          }else if(Array.isArray(value))answer[key]=value.filter(x=>x&&rows[dialogueIndex(x.line)]);
+        }
+        const checked={...answer};
+        bindDialogueEvidence(checked,rows);
+        const complete=core.every(k=>Array.isArray(checked[k])&&checked[k].length===result?.[k]?.length);
+        if(complete&&checked.dialogueFacts.every(x=>x.kind!=='silver'||x.payer!=='player'||x.deliveryId||
+          !['working','done'].includes(x.stage)||x.authorized===true&&x.handed===true&&x.basis&&
+          typeof x.gift==='boolean'&&silverAmountValid(x.amount)&&x.target))
+          dialogueAudits.set(ctx,{stamp,result:answer});
+        if(action)void settleTrialInk(action,raw);
+      }catch(e){if(e.name!=='AbortError')console.warn('[对白复核]',e.message)}
+    }
+    // 原回应中未经复核的交付和新承诺不入账。复核中断时仍可在收场核对原实录。
+    if(checkCore){
+      for(const key of core){
+        if(Array.isArray(answer[key]))p[key]=answer[key].map(x=>({...x}));
+        else if(Array.isArray(p[key]))p[key]=p[key].filter(x=>key==='taskUpdates'?x?.op!=='add':
+          key==='dialogueFacts'&&!['gift','silver'].includes(x?.kind)&&!['promised','working'].includes(x?.stage));
       }
-      if(action)void settleTrialInk(action,raw);
-    }catch(e){if(e.name!=='AbortError')console.warn('[对白复核]',e.message)}
+      if(core.some(k=>Array.isArray(answer[k])))reviewedDialoguePayloads.add(p);
+    }
+    if(end&&Array.isArray(answer.sceneItemTransfers))p.sceneItemTransfers=answer.sceneItemTransfers;
+    if(Object.hasOwn(answer,'residenceMove'))p.residenceMove=answer.residenceMove;
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
     if(sceneCtx?.destiny&&!gift&&!perf)return this.playDestiny(choice);
@@ -6645,7 +6656,7 @@ const Game={
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice)+residenceDialoguePrompt(state,(taskReview||[]).some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who))?null:sceneCtx?.who);
     if(taskEnabled&&!sceneCtx.scheme&&!sceneCtx.intrigue&&!sceneCtx.destiny&&!sceneCtx.promotion)
       msg+=dialogueFactPrompt(state,sceneCtx,!!taskReview)+'\n'+DIALOGUE_AUDIT_RULES+
-        '逐轮和收场均须返回 taskUpdates、dialogueFacts、dialogueGifts 数组，无事填 []，无迁令填 residenceMove:null。';
+        '顶层 dialogueCheck 填 action（本轮有授权、实物交接、应承、撤回、拒收或复命）、uncertain（跨轮待确认）或 none（闲谈或纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts 数组，无事填 []，无迁令填 residenceMove:null。';
     const proxyEntries=taskReview?(state.pending||[]).filter(x=>x.proxyGift&&!x.proxyGift.amount&&taskReview.some(l=>l.type==='say'&&
       sameNpcName(l.who,x.proxyGift.carrier))).map((row,i)=>({row,ref:'P'+(i+1)})):[];
     if(proxyEntries.length)msg+='\n【代送复命审查】只有经办人已亲口报告收件人实际收到、原物已退回或明确尚未交付才填 proxyReports:[{id:"P编号",line:"经办人亲口复命的L编号",status:"received|returned|pending",quote:"逐字引用经办人已说过的完整一句，包含收件人和物件",reception:"warm|polite|unwelcome"}]。经办人自己接下不算送到。到期要给明确的送达或未成退回；不能以待下旬作结果。当前代送：'+JSON.stringify(proxyEntries.map(({row:{proxyGift:g},ref:id})=>({id,经办:dispName(g.carrier),收件人:dispName(g.target),物件:g.item.name})));
@@ -7126,7 +7137,7 @@ const Game={
     const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
     const promiseMentioned=(sceneCtx.lines||[]).some(l=>!l.rumor&&['me','npc'].includes(l.who));
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
-      ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
+      ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${gardenNote}${staffNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
