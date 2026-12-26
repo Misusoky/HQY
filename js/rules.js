@@ -9521,6 +9521,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       dialogueTaskRef(ctx,row);
       (ctx.taskLastLine??={})[pendingKey(row)]=dialogueIndex(v.line);
     }
+    if(v.op==='add')dialogueTrace('task-created',{stored:s.pending.includes(row),due:due==null?null:due-turn});
     if(postpone)dialogueTrace('task-rescheduled',{changed:priorDue!==due});
     if(actor==='npc')npcMemoryAdd(npc,'「'+topic+'」'+(v.op==='add'?'已应下':'办理中')+'。'+proof.quote);
     if(v.op==='update')rememberCourtScene(s,courtChronicleTopic(row),proof.quote,'progress');

@@ -862,6 +862,11 @@ function reviewedTask(v,rows){
     if(t.actor!=null&&!['npc','player'].includes(t.actor)){dialogueTrace('task-actor');return null}
     Object.assign(t,{op:'update',stage:'rescheduled',actor:'npc',basis,line:confirmation});
   }
+  if((t.op==='accept'||t.op==='add'&&t.actor==='npc')&&ordinaryDutyScope(t.scope)){
+    if(t.basis==null&&t.basisQuote)t.basis=dialogueLineFor(rows,null,t.basisQuote,r=>r.type==='player');
+    if(t.line==null&&t.confirmLine==null&&t.quote)t.line=dialogueLineFor(rows,null,t.quote,r=>
+      ['say','act'].includes(r.type)&&(!t.npc||canonicalSceneWho(r.who)===canonicalSceneWho(t.npc)));
+  }
   if(t.op==='accept'){
     const player=rows[dialogueIndex(t.line)]?.type==='player';
     if(t.confirmLine!=null){
@@ -882,6 +887,27 @@ function reviewedTask(v,rows){
   }
   return t;
 }
+// 请示对象与承办人分开。只归并已有双行凭据的明确委办，审批结果仍交专门流程。
+function collectReviewedDuties(result,rows){
+  if(!Array.isArray(result.dialogueFacts))return;
+  result.dialogueFacts=result.dialogueFacts.filter(f=>{
+    if(f?.kind!=='matter'||f.id||f.deliveryId||f.asset||f.gift||!ordinaryDutyScope(f.scope)||
+       !['promised','working'].includes(f.stage)||f.effective!==true||f.basis==null&&!f.basisQuote||
+       f.actor!=null&&f.actor!=='npc')return true;
+    const task=reviewedTask({...f,op:'accept'},rows);
+    if(!task)return true;
+    const npc=canonicalSceneWho(rows[dialogueIndex(task.line)]?.who);
+    if(!npc||!dialoguePlayerLine(rows,task.basis,npc)||task.npc&&canonicalSceneWho(task.npc)!==npc)return true;
+    const list=result.taskUpdates??=[];
+    if(!list.some(x=>x.op==='add'&&x.actor==='npc'&&x.effective===true&&ordinaryDutyScope(x.scope)&&
+       dialogueIndex(x.basis)===dialogueIndex(task.basis)&&dialogueIndex(x.line)===dialogueIndex(task.line)&&
+       (x.part!=null&&task.part!=null?x.part===task.part:x.topic===task.topic))){
+      list.push(task);
+      dialogueTrace('task-from-matter');
+    }
+    return false;
+  });
+}
 function parseDialogueReview(raw,fields,rows=[]){
   const {p,fail}=parseModelObject(raw);
   const result={};
@@ -890,7 +916,7 @@ function parseDialogueReview(raw,fields,rows=[]){
     if(key==='residenceMove'){
       if(v||p?.[key]===null)result[key]=v??null;
     }else if(Array.isArray(v))result[key]=v;
-    else if(v&&typeof v==='object'&&(v.line!=null||key==='taskUpdates'&&v.confirmLine!=null))result[key]=[v];
+    else if(v&&typeof v==='object'&&(v.line!=null||key==='taskUpdates'&&(v.confirmLine!=null||v.quote!=null)))result[key]=[v];
     else if(key==='taskUpdates')dialogueTrace(v==null?'task-missing':'task-format');
   }
   if(!Object.keys(result).length)fail('复核缺少结构化字段');
@@ -1125,9 +1151,10 @@ async function reviewSilverRouting(result,data,rows,action){
          v.scope!=null&&v.scope!==route.scope&&!([v.scope,route.scope].every(x=>['petition','inquiry'].includes(x)))){dialogueTrace('task-route');return}
       v.scope??=route.scope;
       const origin=dialogueIndex(route.origin),source=dialogueIndex(v.basis??v.line);
-      if(!rows[origin]||origin!==source||!Number.isInteger(route.part)||route.part<1||route.part>16)return;
-      if(v.part!=null&&v.part!==route.part)return;
-      v.part=route.part;
+      const part=route.part??v.part;
+      if(!rows[origin]||origin!==source||!Number.isInteger(part)||part<1||part>16||
+         v.part!=null&&v.part!==part){dialogueTrace('task-route-origin');return}
+      v.part=part;
       keep.add(v);
     });
     const recovered=(fix.dialogueFacts||[]).filter(v=>v.status==='held');
@@ -1190,8 +1217,11 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify(data)}],
     expect:'dialogueReview',modelLane:'other',maxTokens:900,noStream:true,noRetry:true,inkAction:action});
   const result=parseDialogueReview(raw,fields,rows);
+  dialogueTrace('task-input',{proposed:proposals.filter(x=>x.op||x.kind==='matter').length,
+    tasks:result.taskUpdates?.length,matters:result.dialogueFacts?.filter(x=>x?.kind==='matter').length});
   const corrected=fields.includes('payments')&&state===s&&sceneCtx===ctx&&(!action||action.sent<2)
     ?await reviewSilverRouting(result,data,rows,action):null;
+  collectReviewedDuties(result,rows);
   const giftCorrection=reviewGoods?await reviewItems(result,data,rows,action,
     !corrected&&state===s&&sceneCtx===ctx&&(!action||action.sent<2)):null;
   if(deliveries.length)bindDeliveryResults(result,deliveries,rows);
