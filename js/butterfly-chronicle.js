@@ -132,6 +132,7 @@ const ButterflyChronicle=(()=>{
     if(!id||!Object.hasOwn(LifeEndings.routes,id))return false;
     if(!state.butterflyEnd.card){LifeEndings.sealCard(state);saveActionProgress(true)}
     phase='DREAM_END';
+    if(typeof Game!=='undefined')Game._clearTurnNotices();
     paintEnding();
     UI.openNativePopup(document.getElementById('butterflyEnding'));
     return true;
@@ -148,9 +149,10 @@ const ButterflyChronicle=(()=>{
   }
   function leaveEnding(){
     if(phase!=='DREAM_END'||state?.butterflyEnd?.awake!==true)return;
+    phase='START';
+    if(typeof Game!=='undefined')Game._clearTurnNotices();
     UI.closeNativePopup(document.getElementById('butterflyEnding'));
     LifeCard.reset();
-    phase='START';
     UI.show('#screen-start');
     if(typeof refreshCoverContinue==='function')refreshCoverContinue();
   }

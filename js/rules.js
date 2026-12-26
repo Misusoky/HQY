@@ -11081,19 +11081,21 @@ function palaceExtraNotices(s,{baseline=false}={}){
   return out;
 }
 function palaceQuestReceipt(q){return q.kind==='todo'||q.kind==='reply'?q.id:'plot:'+q.kind+':'+q.id}
+function palaceNoticesActive(s=state){return !!s&&!s.butterflyEnd&&!s.heqinFinale}
 function schedulePalaceNotices(){
-  if(!state||Game._palaceNoticeScheduled===state)return;
+  if(!palaceNoticesActive()||Game._palaceNoticeScheduled===state)return;
   const owner=state;Game._palaceNoticeScheduled=owner;
   queueMicrotask(()=>{
-    if(Game._palaceNoticeScheduled===owner)Game._palaceNoticeScheduled=null;
-    if(state!==owner||state.tutorialOpening)return;
+    if(Game._palaceNoticeScheduled!==owner)return;
+    Game._palaceNoticeScheduled=null;
+    if(state!==owner||!palaceNoticesActive(owner)||owner.tutorialOpening)return;
     checkPlotNotices();
   });
 }
 // 旧章节即使曾排队，读档后也不再弹出。
 function currentScrollNotice(q){return !/^p-destiny(?:-|$)/.test(q?.id||'')}
 function queueQuest(q){
-  if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
+  if(!q||!palaceNoticesActive()||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
   if(!currentScrollNotice(q))return false;
   Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue.filter(currentScrollNotice):[];
   if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
@@ -11118,7 +11120,7 @@ function markQuestNotice(q){
   }
 }
 function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依次提醒。
-  if(!state||Game._questOpen)return false;
+  if(!palaceNoticesActive()||Game._questOpen)return false;
   const queue=Array.isArray(Game._questQueue)?Game._questQueue:[];
   const receipts=new Set(palaceNoticeReceipts(state));
   const current=new Set(palaceExtraNotices(state).map(q=>q.id));
@@ -11128,7 +11130,10 @@ function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依�
   const blockers=[...document.querySelectorAll('.restmodal, dialog, #chatview, #mapview, #cityview, #sheet')];
   if(phase!=='FOCUS_SELECT'||blockers.some(el=>el.open||el.classList.contains('on'))){
     if(!Game._questWait&&typeof MutationObserver!=='undefined'){
-      Game._questWait=new MutationObserver(()=>flushQuestQueue());
+      const owner=state;
+      const wait=Game._questWait=new MutationObserver(()=>{
+        if(Game._questWait===wait&&state===owner)flushQuestQueue();
+      });
       for(const el of blockers)Game._questWait.observe(el,{attributes:true,attributeFilter:['open','class']});
     }
     return false;
@@ -11138,7 +11143,7 @@ function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依�
   return true;
 }
 function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公开的暗流不弹
-  if(!state||!Array.isArray(state.plots))return;
+  if(!palaceNoticesActive()||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
   initPalaceNotices(state);
   const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&p.stage!=='已作废'); // 暗流镜像、派系棋、已作废一律不弹
@@ -11167,7 +11172,7 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
 
 function checkMainQuestNotices(){return checkPlotNotices()}
 function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
-  if(!state||!Array.isArray(state.plots))return;
+  if(!palaceNoticesActive()||!Array.isArray(state.plots))return;
   checkMainQuestNotices();
   const now=xunSerial(state.time);
   const main=state.plots.find(p=>p.line==='主线'&&p.stage==='进行中'&&p.id!==DESTINY_PLOT_ID)||null;

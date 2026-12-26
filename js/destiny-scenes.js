@@ -330,7 +330,65 @@ const DestinyScenes=(()=>{
     return {r,c,who,reviewFailed:!!c.awaitingReview,title:def.title+' · 第'+(r.scenes.length+1)+'场',where:def.place,cast:{actor:who}};
   }
   function current(s,d){
-    return !!d&&d.r.current===d.c&&d.r.node===d.c.node&&playable(s,d.r);
+    return !!d&&d.who===d.r.who&&d.r.current===d.c&&d.r.node===d.c.node&&playable(s,d.r);
+  }
+  // 已收场的直接点选只在末尾追加一行主控动作。前面有玩家与对手的问答，才需承接实录。
+  function spoken(c){
+    return Array.isArray(c.lines)&&c.lines.some((l,i)=>l?.who==='me'&&c.lines[i+1]?.who==='npc');
+  }
+  function contextKey(s,d){
+    const {r,who}=d;
+    return JSON.stringify([r.id,r.kind,r.node,who,r.identity,npcLifeName(who,s),s.protagonist.rank,
+      s.npcs[who].rank,r.child?heirDialogueAge(s,who):null,choices(r).map(x=>x.label)]);
+  }
+  function dialogueRows(lines,tail=24){
+    if(!Array.isArray(lines))return [];
+    // 保留开场与最近的原话，行号仍指向未截取的实录，确认时可回溯到原句。
+    const out=[];
+    lines.forEach((l,i)=>{
+      if(l&&(i<2||i>=lines.length-tail||l.reunion))out.push({id:i+1,role:l.who,text:l.text,meeting:l.reunion||undefined});
+    });
+    return out;
+  }
+  // 模型只判断同场与行动语义。逐项绑定本地分支，绝不接受它提供的效果、结果或后继节点。
+  function continuation(s,d,lines,reply){
+    if(!current(s,d)||reply?.actor!==d.who||reply.through!==lines.length)return null;
+    const {actor,through,presence}=reply,options=[],key=contextKey(s,d);
+    if(presence==='apart')return {key,actor,through,presence,options};
+    const local=choices(d.r);
+    if(presence!=='together'||!Array.isArray(reply.options)||reply.options.length!==local.length)return null;
+    const exits=storyExitAliases(s),seen=new Set();
+    let confirmed=false;
+    for(const item of reply.options){
+      const {index,mode,basis}=item||{};
+      if(!Number.isInteger(index)||!local[index]||seen.has(index))return null;
+      seen.add(index);
+      if(mode==='blocked'){options.push({index,mode});continue}
+      const label=typeof item.label==='string'?item.label.trim():'';
+      if(!label||label.length>40||/[<>\n\r{}]|statePatch|scrollIntent/i.test(label)||storyExitText(label,exits)||
+        options.some(x=>x.label===label))return null;
+      if(mode==='confirm'){
+        if(confirmed||!Number.isInteger(basis)||!dialogueRows(lines).some(l=>l.id===basis&&l.role==='me'))return null;
+        const speaker=lines[basis-1],answer=lines[basis];
+        if(speaker.listener!==actor||answer?.who!=='npc'||answer.name!==actor)return null;
+        confirmed=true;
+        options.push({index,mode,label,basis});
+      }else if(mode==='act')options.push({index,mode,label});
+      else return null;
+    }
+    return {key,actor,through,presence,options};
+  }
+  function actionPlan(s,d){
+    if(!current(s,d))return null;
+    const {r,c}=d;
+    if(!c.lines.some(l=>l.who==='me'||l.reunion)&&!r.scenes.some(spoken)){
+      return {presence:'together',options:choices(r).map(({label},index)=>({index,label,mode:'act'}))};
+    }
+    // 旧档或已换情境的场次先核对原话。不能在等待期间退回固定选项。
+    if(c.followup?.key!==contextKey(s,d))return null;
+    const plan=continuation(s,d,c.lines,c.followup);
+    if(!plan)return null;
+    return {presence:plan.presence,options:plan.options.filter(x=>x.mode!=='blocked')};
   }
   // 新的得失仅针对这一次选择。案卷、原单和宴席的赏罚已经由它们自己的结算入口记过。
   function effects(s,r,fx,text){
@@ -425,14 +483,15 @@ const DestinyScenes=(()=>{
     const {r,c}=d,option=currentNode(r).choices[index];
     if(c.awaitingReview||c.reviewed!==c.lines.length)return null;
     if(!option||option.next&&!Object.hasOwn(definition(r).nodes,option.next))return null;
-    const bySpeech=c.intent===index&&c.lines.at(-2)?.who==='me'&&c.lines.at(-1)?.who==='npc';
-    const quote=bySpeech?c.lines.at(-2).text:'';
-    if(!bySpeech)c.lines.push({who:'me',listener:r.who,text:'（'+option.label+'）'});
+    const action=actionPlan(s,d)?.options.find(x=>x.index===index);
+    if(!action)return null;
+    const quote=action.mode==='confirm'?c.lines[action.basis-1].text:'';
+    if(!quote)c.lines.push({who:'me',listener:r.who,text:'（'+action.label+'）'});
     const memory=option.result;
     const order=s.lifeScroll.order=(s.lifeScroll.order||0)+1;
     const extra=effects(s,r,option.effects,memory);
-    Object.assign(c,{order,decision:option.label,quote,result:memory,extra,settled:s.turn,date:fmtTime(s.time),speaker:npcLifeName(r.who,s)});
-    delete c.intent;
+    Object.assign(c,{order,branch:index,decision:action.label,quote,result:memory,extra,settled:s.turn,date:fmtTime(s.time),speaker:npcLifeName(r.who,s)});
+    delete c.intent;delete c.followup;
     r.scenes.push(c);
     delete r.current;
     r.node=option.next;
@@ -456,5 +515,5 @@ const DestinyScenes=(()=>{
     for(const r of available(s))if(playable(s,r))r.unread=false;
   }
   function unread(s){return !!s&&available(s).some(r=>r.unread&&playable(s,r))}
-  return {normalize,refresh,open,current,decide,available,remaining,choices,suspended,skip,definition,stories,read,unread,children,ruler,imperialShared,playable};
+  return {normalize,refresh,open,current,decide,available,remaining,choices,actionPlan,continuation,contextKey,dialogueRows,suspended,skip,definition,stories,read,unread,children,ruler,imperialShared,playable};
 })();

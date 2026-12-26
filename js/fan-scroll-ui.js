@@ -140,6 +140,8 @@ const FanScrollUI=(()=>{
     Game.openScene({eventSource:d.title,narrative:'',scene:{state:'ongoing',who:d.who,when:fmtTime(),where:d.where,parts:[]}},
       {localOpening:true,destiny:d});
     saveActionProgress(false,true);
+    // 玩家主动翻开有过自由交谈的续场或旧档时接续实录。回看、只读档和纯点选均不发起请求。
+    if(sceneCtx?.destiny===d&&DestinyScenes.actionPlan(s,d)===null)void Game.playDestiny();
     return true;
   }
   function begin(i){
