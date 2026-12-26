@@ -1447,7 +1447,6 @@ function finishNpcJournal(force=false){
 }
 
 const dialogueAudits=new WeakMap();
-const scrollCandidates=new WeakMap();
 const reviewedDialoguePayloads=new WeakSet();
 const Game={
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
@@ -5618,50 +5617,37 @@ const Game={
     delete d.error;
     if(choice)d.draft=choice;
     try{
-      const saved=scrollCandidates.get(d);
-      const reuse=choice&&saved?.choice===choice&&saved.key===key&&saved.turn===turn&&saved.size===size;
-      const inkAction=reuse?saved.inkAction:choice?storyInk('story'):null,reviewInk=storyInk('other',reuse?saved.reviewInk:null);
-      if(!reuse)scrollCandidates.delete(d);
-      // 对手的演出只是候选。续接模型读到的必须是与最终气泡相同的原话和动作。
-      // 仅给不合场的候选一次纠正机会，同一用途沿用本次笔墨回执，失效和弃用的回包不入账。
-      for(let attempt=0;attempt<(choice&&!reuse?2:1);attempt++){
-        let raw;
-        const added=[];
-        if(choice){
-          raw=reuse&&!attempt?saved.raw:await callModel('',{modelLane:'story',inkAction,storyAction:'talk',privateLife:true,noRetry:true,maxTokens:700,
-            messages:scrollMessages(owner,d,choice,attempt>0)});
-          if(!valid())return;
-          const line=scrollReply(owner,d,parsePayload(raw,inkAction?'talk':''));
-          if(!line){dialogueTrace('scroll-reply-invalid');continue}
-          scrollCandidates.set(d,{key,turn,size,choice,raw,inkAction,reviewInk});
-          added.push({who:'me',text:choice,listener:d.who},line);
-        }else if(reunion){
-          added.push({who:'narr',reunion:true,text:fmtTime(owner.time)+'，你与'+npcLifeName(d.who,owner)+'在'+d.where+'重新相见。'});
-        }
-        const lines=c.lines.concat(added);
-        const checked=await reviewScrollContinuation(owner,d,lines,reviewInk);
+      const inkAction=storyInk(choice?'story':'other'),added=[];
+      let raw,reply;
+      if(choice){
+        raw=await callModel('',{modelLane:'story',expect:'scrollReply',inkAction,storyAction:'talk',
+          privateLife:true,noRetry:true,maxTokens:700,messages:scrollMessages(owner,d,choice)});
         if(!valid())return;
-        const plan=DestinyScenes.continuation(owner,d,lines,checked.reply);
-        // 演出提前结束才重写回话。续接格式不合约定时保留草稿，不能据此另编对话。
-        if(choice&&['apart','invalid'].includes(checked.reply?.presence)){
-          dialogueTrace('scroll-'+checked.reply.presence);
-          scrollCandidates.delete(d);continue;
+        const response=scrollReply(owner,d,parseModelObject(raw).p);
+        if(!response){
+          dialogueTrace('scroll-reply-invalid');
+          d.error='未取得本场人物的有效回话，原句已保留。';return;
         }
-        if(!plan||added.length&&plan.presence!=='together'){dialogueTrace('scroll-context-invalid');break}
-        scrollCandidates.delete(d);
-        if(plan.options.some(x=>x.mode==='choose'))dialogueTrace('scroll-choice-pending');
-        for(const l of added)this.bubble(l.who,l.name||'',l.text,l.who==='me'?this.playerSegs(l.text):l.segments,[]);
-        ctx.lines.push(...added);c.lines.push(...added);
-        c.followup=plan;delete c.intent;
-        if(choice){ctx.round++;delete d.draft;delete d.reviewFailed}
-        if(reunion)c.reviewed=c.lines.length; // 新增的只有相见旁白，之前的交付已在暂离时核过
-        if(inkAction)void settleTrialInk(inkAction,raw);
-        if(reviewInk)void settleTrialInk(reviewInk,checked.raw);
-        return;
+        added.push({who:'me',text:choice,listener:d.who},response.line);
+        reply=response.reply;
+      }else{
+        if(reunion)added.push({who:'narr',reunion:true,text:fmtTime(owner.time)+'，你与'+npcLifeName(d.who,owner)+'在'+d.where+'重新相见。'});
+        ({raw,reply}=await reviewScrollContinuation(owner,d,c.lines.concat(added),inkAction));
+        if(!valid())return;
       }
-      d.error=scrollCandidates.has(d)?'未能核实在场情况。再次发送原句可接着核对已有回话。':choice?'这句回话未能接上眼前的情形，没有写入绘卷。原句已保留，可重发。':'还没接上前文，可重试或暂离绘卷。';
+      const plan=DestinyScenes.continuation(owner,d,c.lines.concat(added),reply);
+      if(!plan||reunion&&plan.presence!=='together'){
+        dialogueTrace('scroll-context-invalid');
+        d.error='还没接上前文，可重试或暂离绘卷。';return;
+      }
+      for(const l of added)this.bubble(l.who,l.name||'',l.text,l.who==='me'?this.playerSegs(l.text):l.segments,[]);
+      ctx.lines.push(...added);c.lines.push(...added);
+      c.followup=plan;delete c.intent;
+      if(choice){ctx.round++;delete d.draft;delete d.reviewFailed}
+      if(reunion)c.reviewed=c.lines.length;
+      if(inkAction)void settleTrialInk(inkAction,raw);
     }catch(e){
-      if(same())d.error=(e.noKey||e.trialError)?e.message:scrollCandidates.has(d)?'核对未完成。再次发送原句可接着核对已有回话。':choice?'没有接到合适的回话，原句已保留。':'未能接上前文，可重试或暂离绘卷。';
+      if(same())d.error=(e.noKey||e.trialError)?e.message:choice?'没有接到有效回话，原句已保留。':'未能接上前文，可重试或暂离绘卷。';
     }finally{
       if(same()){
         lastRequest=null;phase='EVENT_CHOICE';

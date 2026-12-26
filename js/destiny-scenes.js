@@ -359,7 +359,7 @@ const DestinyScenes=(()=>{
     const {presence}=reply,options=[],key=contextKey(s,d);
     if(presence==='apart')return {key,actor,through,presence,options};
     if(presence!=='together')return null;
-    const local=choices(d.r),exits=storyExitAliases(s);
+    const local=choices(d.r);
     const entries=Array.isArray(reply.options)?reply.options:[];
     const latest=lines.findLastIndex(l=>l.who==='me')+1;
     const confirmations=entries.filter(x=>x?.mode==='confirm'&&number(x.basis)===latest);
@@ -372,7 +372,7 @@ const DestinyScenes=(()=>{
       const mode=item?.mode,basis=number(item?.basis);
       const label=typeof item?.label==='string'?item.label.trim():'';
       const usable=label&&label.length<=40&&!/[<>\n\r{}]|statePatch|scrollIntent/i.test(label)&&
-        !storyExitText(label,exits)&&!options.some(x=>x.label===label);
+        !options.some(x=>x.label===label);
       if(mode==='confirm'&&latest>0&&basis===latest&&confirmations.length===1&&
          lines[basis-1].listener===actor&&lines[basis]?.who==='npc'&&lines[basis].name===actor&&
          !lines.slice(basis).some(l=>l.reunion)){
