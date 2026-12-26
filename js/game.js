@@ -362,7 +362,7 @@ function settleStaffRapport(payload,scene,before){
   const who=canonicalSceneWho(scene.visitId);
   if(!palaceStaffInfo(state,who)||!dialogueFriendly(state,who)||relIsHatred(who))return 0;
   const n=state.npcs[who],old=before.rels[who]??0,now=relNumOf(who)??0;
-  if(n.staffRapportTurn===state.turn||now<old||now>=100)return 0;
+  if(scene.silverCarriers?.includes(who)||n.staffRapportTurn===state.turn||now<old||now>=100)return 0;
   // 与本人确实一问一答才算社交；单纯打开、告退、只交银两或托办不算闲谈。
   const rows=scene.lines||[];
   const talked=rows.some((l,i)=>l.who==='me'&&!l.layoutHelp&&canonicalSceneWho(l.listener||scene.who)===who&&
@@ -6172,7 +6172,7 @@ const Game={
       (craftRecoveryEligible(target)?'【这是给正在养病的妃嫔的药】送到后可写她本人收下并当场服用，也可以拒收，或只收下未用，按人物决定。若她确实用了，另用一句写清「收礼人姓名＋亲自服下＋原物全名」，不是仆从试药，不是打算日后服；不写气血或数值。':
       '【这是给正在养病的妃嫔的药】她如今不宜再用；不要演她服下。'):'';
     const msg='差事：'+JSON.stringify({id:entry.id,carrier,target,信使:via,收礼人:to,原物:item.name,amount:offer.amount,位份:courtLabel(npc.rank,to)||'',性情:npc.personality||npc.traits||'',关系:relNumOf(target)})+prescription+
-      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"id":"原单id","carrier":"信使身份键","target":"收件人身份键","status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，必填","reception":"warm|polite|unwelcome"}}。';
+      '。只演信使本旬的实际回报，不让收礼人凭空现身。若实际送到且收礼人亲口表示收下、或确已把礼留下，写 received；礼未送到、被退回且原物实际带回写 returned；没见到人或无法确认送达，本次以未成结案，原物带回，写 returned。这个到期回音只写一次，不用 pending，不顺延。复命正文必须写明原物，并写清收礼人本人收下的动作或原话，不要只写信使接手。若有明确结果就写对应状态，不能一面说已经收下、一面写尚未送达。quote 摘录原文，叙述可自然分句。只有收礼人确实领情才写 warm，客套写 polite。不得编造之前已收下、替主控允诺、改库存或结算关系。只返回 JSON：{"narrative":"信使原话，120字以内","proxyReport":{"id":"原单id",'+(offer.amount?'"amount":'+offer.amount+',':'')+'"carrier":"信使身份键","target":"收件人身份键","status":"received|returned","quote":"逐字引用正文中确证的完整话或动作，必填","reception":"warm|polite|unwelcome"}}。';
     try{
       const raw=await callModel(msg,{messages:[{role:'system',content:'你是中文宫廷文游的复命叙事者。仅负责本趟实际结果，不改数值。'},{role:'user',content:msg}],maxTokens:560,storyCheck:'proxy'});
       if(state!==owner||runEpoch!==epoch||pendingByKey(key)!==entry)return;
@@ -6442,12 +6442,12 @@ const Game={
       let stage='request';
       try{
         const proposals=[...(Array.isArray(p.taskUpdates)?p.taskUpdates:[]),
-          ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'):[])].filter(Boolean);
+          ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'||x?.kind==='silver'):[])].filter(Boolean);
         dialogueTrace(end?'close-request':'turn-request',{rows:rows.length,proposals:proposals.length});
         const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals);
         if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest){dialogueTrace('stale');return}
         stage='binding';
-        dialogueTrace('parsed',{tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
+        dialogueTrace('parsed',{tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
         for(const key of fields){
           const value=result?.[key];
           if(key==='residenceMove'){
