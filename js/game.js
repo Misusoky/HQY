@@ -3928,6 +3928,7 @@ const Game={
         result=clerk+'奉传核对本案副册，签字作证。';
       }else{
         c.ruling=action==='jointCase'?officeEvidenceActions(sc).jointCase:action==='openCase'?'公开复核':'御前裁定';
+        if(action==='jointCase')c.coSigner=state.mainLine.destinyBook.chapters[3].facts.assignment.who;
         withDeltas(()=>{result=finishSupplyCase(sc,'expose')});
         chronicleAdd(c.ruling+' · '+dispName(sc.who)+'授意冒领，撤去经手人的差事。');
       }
@@ -3969,7 +3970,7 @@ const Game={
       result='金牌挡下了当场处分，留出一旬找证人。';
     }else if(action==='plead'&&now>=sc.fireAt&&!c.penalty&&!c.protected){
       supplyCasePenalty(sc,now);
-      result='当场证据不足，份例核查暂扣；下一旬仍可申辩。';
+      result='当场证据不足，内务府已'+supplyHoldText(state)+'。下旬你仍可申辩。';
     }else if(Object.hasOwn(SUPPLY_HEARING_ROUTES,action)){
       const route=supplyHearingRoute(sc,action,now,state.turn||0);
       if(!route){toast(c.hearingAttemptTurn===(state.turn||0)?'本旬对证已暂结，下旬还可再议。':'对证所需的凭据尚不齐全。');return}
@@ -3985,18 +3986,21 @@ const Game={
     persistCurrent();UI.renderSheet('剧情详情',sid);
   },
   openSupplyHearing(sc,action,route){
+    const officers=[canonicalSceneWho('内务府管事'),...Object.keys(state.npcs||{}).filter(id=>
+      /内务府.*管事|总管太监|太监总管/.test(id)||state.npcs[id]?.rank==='太监总管')];
+    if(!officers.some(Boolean))officers.push('内务府管事');
+    const who=[...officers,emperorSceneId()].find(id=>id&&mlFanActiveOf(state,id,state.npcs?.[id])&&!caseParticipant(state,sc,id));
+    if(!who){toast('眼下无人能主持对证，案卷仍为你保留。');return}
     UI.closeSheet();
     Game._pendingScheme=null;Game._lastAdj=null;Game._lastPlot=null;Game._plotCraft=null;
     Game._lastFocus='份例案·对证';
-    const who=canonicalSceneWho('内务府管事')||
-      Object.keys(state.npcs||{}).find(id=>/内务府.*管事|总管太监|太监总管/.test(id))||'内务府管事';
     const c=sc.supply;
     const proof=['库房副册：押记与领用簿对不上',c.witness?'经手人证词：已核过副册、签字作证':'',
       c.order?`传令存根：签押与证词相合，指向${dispName(sc.who)}授意`:''].filter(Boolean).join('；');
-    const audience=action==='peace'?'管事将门掩上，示意经手人留下。':'管事将领用簿摆在案上，请你当面陈说。';
+    const audience=isEmperorInSave(state,who)?'管事回避，案卷呈到御前。皇帝命你当面陈说。':action==='peace'?'管事将门掩上，示意经手人留下。':'管事将领用簿摆在案上，请你当面陈说。';
     this.openScene({eventSource:'份例案',narrative:audience,
-      scene:{state:'ongoing',who,line:route.question,when:fmtTime(),where:'内务府'}
-    },{supplyHearing:{id:sc.id,action,proof,goal:route.goal,standard:route.standard},localOpening:true});
+      scene:{state:'ongoing',who,line:route.question,when:fmtTime(),where:isEmperorInSave(state,who)?'养心殿':'内务府'}
+    },{supplyHearing:{id:sc.id,host:who,action,proof,goal:route.goal,standard:route.standard},localOpening:true});
   },
   finishSupplyHearing(payload){
     const h=sceneCtx?.supplyHearing;if(!h)return;
@@ -4006,6 +4010,8 @@ const Game={
     const verdict=lines.length?supplyHearingVerdict(payload?.supplyVerdict,lines):null;
     let result='';
     if(!route)result='眼下已不能按这一条路结案，先回案卷查清进展。';
+    else if(!sceneCtx.who||caseParticipant(state,sc,sceneCtx.who)||!mlFanActiveOf(state,sceneCtx.who,state.npcs?.[sceneCtx.who])||
+        h.host&&!sameSchemeActor(state,h.host,sceneCtx.who))result='主持人须回避或已离场。请回案卷重新对证。';
     else if(!lines.length)result='你没有当面陈说。本次不结案，证据仍留在案卷中。';
     else if(!verdict)result='本次没有得到可核实的判词，案卷不变。你可以重新对证。';
     else{
@@ -6882,7 +6888,7 @@ const Game={
     if(paceTurn)req.sceneBudget={retried:false};
     if(compact)req.messages=[{role:'system',content:buildSceneSystem(sceneCtx?.who||'',!!(gift||perf),paceTurn&&!destiny&&!move&&!courtCue?choice:undefined)},{role:'user',content:msg}];
     else if(endReq&&sceneCtx?.supplyHearing)req.messages=[
-      {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。成功的 quote 必须原样摘录玩家一句有实质的陈述；失败可留空。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
+      {role:'system',content:'你是架空文字游戏的对证判词裁定者。只按给定证据、路线和玩家实际说的话判断，不掷骰，也不补玩家未说的理由。只返回 JSON：{"narrative":"","supplyVerdict":{"success":false,"reason":"具体哪里说清了或没说清","quote":"玩家有力陈述的连续原文片段"}}。reason 只写一句，不超过 24 字，不复盘。成功时 quote 只摘玩家同一句中连续的 6 至 24 字实质原话（标点不计），逐字照录，不拼接，不加省略号；失败时填空字符串。只有对照整场实际记录才可另填 taskUpdates 与 sceneItemTransfers；不得自行输出状态变更或发奖励。'},
       {role:'user',content:msg}
     ];
     else if(endReq)req.messages=buildSettleMessages(msg,replyDraft?.prompt); // 收尾轮：精简提示词，输入少一半，慢模型上省的是整段 prefill
@@ -7233,7 +7239,7 @@ const Game={
     if(sceneCtx)sceneCtx.wantWho=addressee?addressee.id:null; // 玩家当面叫到谁：这一轮若那人应了声，就把对话人换过去
     const h=sceneCtx.supplyHearing;
     const caseNote=h?`
-【份例案对证】只围绕「${h.goal}」和这些已核证据：${h.proof}。待玩家说明关键证据怎样支持所求。逐轮让管事针对玩家刚说的具体一句提出质问、承认一点或指出漏洞。不得替玩家补证、宣布已结案或让无关人物接管本场。只有点「结束对证」才裁定。`:'';
+【份例案对证】只围绕「${h.goal}」和这些已核证据：${h.proof}。待玩家说明关键证据怎样支持所求。逐轮让主持对证的人针对玩家刚说的具体一句提出质问、承认一点或指出漏洞。不得替玩家补证、宣布已结案或让无关人物接管本场。只有点「结束对证」才裁定。`:'';
     const offer=sceneCtx.pendingGift;
     if(offer&&(!state.inventory?.includes(offer.item)||!giftAllowed(offer.item)))sceneCtx.pendingGift=null;
     if(sceneCtx.pendingGift?.proxy){

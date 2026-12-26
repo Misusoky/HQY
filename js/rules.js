@@ -7099,6 +7099,18 @@ function fanHostileFactions(s){
     (f.attitude==='敌对'||(f.attitude==='压制'&&factionHostileEvidence(f,s).near>0))&&
     f.leader&&mlFanActiveOf(s,f.leader,s.npcs?.[f.leader]));
 }
+// 回避只核对原案的存档身份，不解析判词、旧台词或援助说明。
+function caseParticipant(s,sc,id){
+  if(!sc||!id)return false;
+  const parties=[sc.who,sc.insider,sc.response?.ally,sc.receipt?.ally,sc.supply?.coSigner,
+    ...(sc.response?.aid||[]).filter(a=>a?.points>0).map(a=>a.id||a.name)];
+  if(!sc.who)parties.push(sc.receipt?.accuser);
+  return parties.some(w=>w&&(sameSchemeActor(s,id,w)||(!s.npcs?.[w]&&npcLifeName(id,s)===w)||
+    isEmperorInSave(s,id)&&isEmperorInSave(s,w)));
+}
+function supplyHoldText(s){
+  return s.palaceOffice?'暂扣你的份例和查账权':'暂扣你的份例';
+}
 function supplyDisposition(sc){
   if(!sc?.supply||!sc.done)return '';
   return sc.supply.disposition||(sc.result==='win'?'expose':sc.result==='defuse'&&sc.supply.ledger?'peace':'');
@@ -7178,7 +7190,7 @@ function updateSupplyPlot(s,sc){
   plot.goal='领用簿上多出一笔你从未领过的绸缎。核清押记、证词和传令记录，决定查到哪一步。';
   const progress=supplyCaseProgress(sc,xunSerial(s.time),s.turn||0);
   plot.next=progress.next;
-  plot.note=progress.stage+(c.penalty?'。份例核查暂扣，可在限期前申辩。':'。');
+  plot.note=progress.stage+(c.penalty?'。内务府已'+supplyHoldText(s)+'，你仍可申辩。':'。');
   plot.latest=sc.fireAt+1;
   plot.dueText=serialTimeText(plot.latest);
 }
@@ -7195,7 +7207,7 @@ function supplyCasePenalty(sc,now){
   if(state.palaceOffice)state.palaceOffice.suspended=true;
   sc.fireAt=now; // 再给一旬翻案，逾期归档
   updateSupplyPlot(state,sc);
-  chronicleAdd('份例账上的栽赃：内务府暂扣份例核查权，留待申辩。');
+  chronicleAdd('份例账上的栽赃：内务府已'+supplyHoldText(state)+'，你仍可申辩。');
 }
 const SUPPLY_HEARING_ROUTES=Object.freeze({
   clear:{
@@ -19620,7 +19632,7 @@ function officeEvidenceActions(sc){
     const ally=state.mainLine?.destinyBook?.chapters?.[3]?.facts?.assignment?.who;
     if(state.mainLine?.destinyBook?.chapters?.[3]?.roles&&
       (layoutRelation(state,ally).value<BOND_GATE.destinyAlly||rankScoreOf(state.npcs?.[ally]?.rank)<rankScoreOf('才人')))return actions;
-    if(ally&&state.npcs?.[ally]&&mlFanActiveOf(state,ally,state.npcs[ally])&&
+    if(ally&&state.npcs?.[ally]&&!caseParticipant(state,sc,ally)&&mlFanActiveOf(state,ally,state.npcs[ally])&&
        mlFanOwnFactions(state).some(f=>f.leader===ally||f.members?.includes(ally)))
       actions.jointCase='会同'+dispName(ally)+'复核 · 联署撤差';
   }

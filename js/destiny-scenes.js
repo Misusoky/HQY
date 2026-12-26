@@ -405,14 +405,22 @@ const DestinyScenes=(()=>{
       c.lines.push({who:'narr',text:'眼下　'+v.scene});
     }
     c.lastScene=v.scene;
-    ctx.cast=v.cast;ctx.who=Object.values(v.cast)[0]||ruler;
+    ctx.cast=v.cast;ctx.who=Object.values(v.cast)[0]||(k===4?'':ruler);
     ctx.opening=[prev(k-1)?.memory?.result||prev(k-1)?.ending,v.scene].filter(Boolean).join('　');
     if(v.path?.direction){
       const f=v.file;
+      if(f.done){ctx.opening=v.path.direction;return ctx}
       ctx.opening=['「'+f.title+'」尚待裁决。',f.record?.递状人&&'递状人：'+f.record.递状人,
         '已核凭据：'+(f.evidence.join('、')||'暂无'), '已获援助：'+(f.record?.援助.join('、')||'暂无')].filter(Boolean).join('　');
     }
     return ctx;
+  }
+  function chapterJudge(s,ruler,sc,archiveOnly=false){
+    const queen=occupyingQueen(s);
+    // 旧档只剩结案快照时无法核实中宫是否涉案，交御前核收。
+    if(!archiveOnly&&queen&&consorts(s).includes(queen)&&!caseParticipant(s,sc,queen))return queen;
+    if(ruler&&isEmperorInSave(s,ruler)&&mlFanActiveOf(s,ruler,s.npcs?.[ruler])&&!caseParticipant(s,sc,ruler))return ruler;
+    return '';
   }
   function cloudView(s,ctx){
     const {c,k,ruler}=ctx,b=book(s),past=i=>b.chapters[i]?.facts||{};
@@ -429,7 +437,7 @@ const DestinyScenes=(()=>{
     const file=path?path.file:caseView(live,s)||c.snapshot||past(4).file;
     const recent=cases.filter(x=>x.id!==linked&&(!x.done||x.resolvedTurn>=(b.chapters[k-1]?.beganTurn??s.turn))).map(x=>caseView(x,s));
     const proof=!!(file?.done&&file.evidence?.length||past(6).checked||past(7).verified);
-    const judge=alive(occupyingQueen(s))?occupyingQueen(s):ruler;
+    const judge=k===4?chapterJudge(s,ruler,live,!!linked&&!live):k===1?chapterJudge(s,ruler):'';
     const cast={},options=[];
     const add=(id,label,result,facts={},when=true)=>{if(when)options.push({id,label,result,facts})};
     const offer=(role,id)=>{if(alive(id))cast[role]=id};
@@ -477,6 +485,12 @@ const DestinyScenes=(()=>{
         add('no','各自担责','保结分开收存，往后各自答辩。',{split:true});break;
       }
       case 4:{
+        if(!judge){
+          pending='眼下无人可主持核收，待有合适的人选再回绘卷。';
+          if(file)path.direction=pending;
+          scene=pending;
+          break;
+        }
         cast.judge=judge;
         scene=name(s,judge)+'当面听取陈情。'+scene;
         if(path.missing){
@@ -553,7 +567,7 @@ const DestinyScenes=(()=>{
         add('later','暂缓朝议','保留现状，待局势有变再议。',{pause:true},c.deferred!==s.turn);
       }
     }
-    if(k===4&&file)scene=name(s,judge)+'面前的案上摊开的是「'+file.title+'」原卷。'+
+    if(k===4&&file&&judge)scene=name(s,judge)+'面前的案上摊开的是「'+file.title+'」原卷。'+
       (file.done?file.verdict:'查核仍未完结。');
     const condition=k<4?'':absent?'旧盟友已退场':hostile?'旧盟友交恶':h&&!ally&&k>3?'旧约无人履行':loyal?'同系仍在':'';
     const cue=[path?.goal||ctx.goal,path?.direction&&'暂离本章。'+path.direction,condition,path?.file?.done&&file.verdict].filter(Boolean).join('　');
@@ -719,7 +733,7 @@ const DestinyScenes=(()=>{
   function cloudPrompt(s,ctx,v,b,lines,locked){
     const asked=locked?null:cloudAddress(b,lines);
     const people=b.present.map(x=>({...x,...courtSpeaker(s,x.id)}));
-    const archive=b.docket?.done?'原案只供核对。谈原案时可称「原卷」「递状人」，引用姓名及证据时沿用案卷中的可引用事实或可提及材料原词。案内人不因此到场，不替他们说话、行动或追加证词。':'';
+    const archive=b.docket?.done?'本场只核收原批，主持人只问卷号、已入卷材料或核对步骤，不复述处分、授权或人员去留，不传旨、不重判。谈原案时可称「原卷」「递状人」，引用姓名及证据时沿用案卷中的可引用事实或可提及材料原词。案内人不因此到场，不替他们说话、行动或追加证词。':'';
 
     const speaker=locked?locked.回应人:asked||b.present.find(x=>x.称谓===b.subject)?.id||b.present[0]?.id;
     const req=speaker?{type:'say',who:speaker,text:'此人亲口说的一句话'}:{type:'narr',text:'眼前可见的动作'};
@@ -1104,6 +1118,7 @@ const DestinyScenes=(()=>{
   }
   function cloudShow(s,ctx,plan,p){
     const {b,local,locked}=plan;
+    if(ctx.k===4&&locked.回应人!==cloudView(s,ctx).cast.judge)return null;
     if(b.present.some(x=>x.id!==ctx.ruler&&(!active(s,x.id)||s.npcs[x.id].rank!==x.位份)))return null;
     const parts=cloudParts(s,ctx,p,b,locked);
     if(!parts.length)return null;
@@ -1250,7 +1265,10 @@ const DestinyScenes=(()=>{
       if(!Object.hasOwn(ROMANCE,b.romance))b.romance=romanceChoice(s,ruler);
       romance=b.romance;
     }
-    const holder=occupyingQueen(s),judge=consorts(s).includes(holder)?holder:ruler;
+    const linked=route==='fan'&&k===4&&(c.caseId||c.snapshot?.id);
+    const original=linked&&s.schemes?.find(x=>x.id===linked);
+    const judge=chapterJudge(s,ruler,original,!!linked&&!original);
+    if(!judge&&d.beats.some(x=>x.role==='judge'))return null;
     const previous=c.cast||{};
     const choose=(slot,ids,fallback)=>[previous[slot],b.contacts[slot],...ids].find(id=>ids.includes(id))||fallback;
     const rivals=rivalCandidates(s,b,route);
