@@ -730,7 +730,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
 .tab[data-festival-unread] .festival-tab-dot{display:block}
-.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
+.tab[data-scroll-unread] .festival-tab-dot,.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
@@ -1710,6 +1710,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 }
 .hs>span:not(.hs-badge){position:relative;display:inline-flex;align-items:center;white-space:nowrap}
 .hs>span:not(.hs-badge)::after{content:"";position:absolute;inset:-5px}
+#hsScroll:not([data-scroll-unread]) .hs-dot{display:none}
 .hs>span .hs-dot{position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:#a63a2e;box-shadow:0 0 0 1.5px #fdf0d6}
 #hsAllowance,#mapview .map-bg>.hs:last-child,#cityview .city-map-art+.hs{
   --sign-ink:#fffaf0;--sign-edge:#f1d098;--sign-face:var(--silk-red);
@@ -2940,7 +2941,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .fan-scroll-progress>span{color:var(--ink-soft);font:11px/1.4 var(--sans)}
 
 
-/* 绘卷的章节目录与固定对白。选择区无键盘输入，手机只需点按预设台词。 */
+/* 绘卷目录与存档对白。 */
 .fan-chapter-list{display:grid;gap:5px;list-style:none;margin:12px 0 17px}
 .fan-chapter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--gauze-line);text-align:left}
 .fan-chapter-row small,.fan-cast small{font-size:12px;color:var(--ink-soft)}
@@ -3283,14 +3284,37 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
 .cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
 
-/* 绘卷 · 当前章 */
-.scroll-now{padding:14px 0 18px;border-bottom:1px solid var(--gauze-line)}
+/* 命途与绘卷。长篇记录只在红纱页内滚动。 */
+.scroll-notice .itemrow{min-height:42px;width:100%;color:var(--emphasis);text-align:left}
+.scroll-notice .sheet-note{margin-top:2px}
+.scroll-ready{margin-top:6px;font-size:14px;color:var(--emphasis)}
+.fan-scroll-body{overflow-wrap:anywhere}
+.fan-scroll-body section{margin:16px 0 22px}
+.fan-scroll-body .fan-scroll-heading{padding-bottom:6px;border-bottom:1px solid var(--gauze-line)}
+.fan-scroll-body .destiny-fold summary{min-height:42px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;color:var(--emphasis)}
+.fan-scroll-body .destiny-fold summary::after{content:'＋';font:15px var(--sans)}
+.fan-scroll-body .destiny-fold[open] summary::after{content:'－'}
+.scroll-now{padding:10px 0}
+.scroll-now+.scroll-now{border-top:1px solid var(--gauze-line)}
 .scroll-now h3{font-size:20px;color:var(--emphasis);margin:0}
 .scroll-now p{line-height:1.7;margin:8px 0 12px}
-.scroll-now .btn{width:100%;min-height:44px}
-.scroll-need{border-left:2px solid var(--emphasis);padding-left:12px}
-.scroll-need p{margin:3px 0}
-.fan-scroll-body .destiny-fold summary{min-height:42px;display:flex;align-items:center}
+.scroll-now .btn,.scroll-endings .btn{width:100%;min-height:42px}
+.scroll-links{display:flex;gap:14px;align-items:center;justify-content:flex-end;color:var(--ink-soft)}
+.scroll-links small{margin-right:auto}
+.scroll-links button{font-size:14px;color:var(--emphasis);min-height:40px}
+.scroll-ending,.scroll-condition{padding:8px 0}
+.scroll-ending strong,.scroll-condition strong{color:var(--emphasis)}
+.scroll-choices .minibtn{flex:1 1 44%;white-space:normal;overflow-wrap:anywhere;line-height:1.45;min-height:44px;padding:7px 10px;font-size:15px}
+.scroll-choices .minibtn.scroll-intent{border-color:var(--cinnabar);color:var(--cinnabar)}
+.chat-opts:has(.scroll-choices){max-height:min(54dvh,320px);overflow-y:auto;overscroll-behavior:contain}
+.chat-opts:has(.scroll-choices)>*{flex-shrink:0}
+#scrollDiscard{font-size:13px;line-height:1.5}
+#lifeCard{margin:12px 0 0;text-align:center}
+#lifeCardImage{display:block;width:100%;height:auto;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+#lifeCardText{white-space:pre-line;overflow-wrap:anywhere;text-align:left}
+.life-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 5px}
+.life-card-actions .btn{flex:auto;min-height:44px}
+#lifeCardStatus{font-size:12px;color:var(--ink-soft)}
 
 /* 子女相伴 */
 .heir-family{margin:12px 0 8px}

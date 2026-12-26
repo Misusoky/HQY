@@ -17,20 +17,20 @@ function fixture(){
   return run;
 }
 
-test('别名去重、排除已故成员，等于 50 不散，跌至 49 真正瓦解并推进剪羽',()=>{
+test('别名去重、排除已故成员，等于 50 不散，跌至 49 真正瓦解并保留旧章原进度',()=>{
   const run=fixture();
   assert.equal(run('factionPowerOf(state.factions[0])'),51);
   assert.equal(run("applyIntrigueFearLoss(state,'member',1)"),1);
   assert.equal(run('state.factions[0].power'),50);
   assert.equal(run('!!state.factions[0].defunct'),false);
-  assert.equal(run('mlStageCheck(state,state.mainLine).beatDone'),false);
+  assert.equal(run('state.mainLine.stage'),2);
   assert.equal(run("applyIntrigueFearLoss(state,'王清',1)"),1);
   assert.equal(run('state.factions[0].power'),49);
   assert.equal(run('state.factions[0].defunct'),true);
   assert.equal(run('state.factions[0].step'), '');
   assert.equal(run('state.npcs.lead.faction'), '');
   assert.equal(run('state.plots[0].stage'), '已作废');
-  assert.equal(run('mlStageCheck(state,state.mainLine).done'),true);
+  assert.equal(run('state.mainLine.stage'),2);
   run("applyIntrigueFearLoss(state,'lead',100); ensureFactions(state)");
   assert.equal(run('state.npcs.lead.fear'),0);
   assert.equal(run('state.factions[0].fearDissolution.power'),49);
@@ -48,7 +48,7 @@ test('主控入系或领系只计一次；己方瓦解不算拆掉对手',()=>{
   assert.equal(run('factionPowerOf(state.factions[0])'),60);
   assert.equal(run("applyIntrigueFearLoss(state,'player',11)"),11);
   assert.equal(run('state.factions[0].defunct'),true);
-  assert.equal(run('mlStageCheck(state,state.mainLine).beatDone'),false);
+  assert.equal(run('state.mainLine.stage'),2);
 });
 
 test('旧档嫔位可撑住一系，明确 0 不重置；模型不能另改实力',()=>{

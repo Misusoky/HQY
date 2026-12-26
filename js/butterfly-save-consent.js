@@ -41,10 +41,9 @@ const ButterflySaveConsent=(()=>{
           return {事项:text(pendText(x),90),状态:w.due>current?'等回音':x.dialogueTask?.actor==='npc'?'等对方':x.work?'可办理':'待办理',
             日期:Number.isInteger(w.due)?turnDateLabel(w.due,s):undefined};
         });
-        const shown=list(s.plots).filter(x=>x?.stage==='进行中'&&!x.factionId&&!x.schemeId).map(x=>({事项:text(x.title,90),状态:'进行中'}));
-        const line=s.mainLine,def=MAIN_LINES[line?.id],check=def&&!line.finished?mlStageCheck(s,line):null;
-        data[label]={待办:active.concat(shown),命途:def?{名称:def.name,阶段:num(line.stage),已圆满:!!line.finished,
-          当前关目:check?.st?.title,门槛:list(check?.reqs).map(x=>({名称:text(x.label),当前:x.have,门槛:x.need,已达成:x.ok}))}:null};
+        const shown=list(s.plots).filter(x=>x?.stage==='进行中'&&x.id!=='p-destiny'&&!x.factionId&&!x.schemeId).map(x=>({事项:text(x.title,90),状态:'进行中'}));
+        const def=MAIN_LINES[s.mainLine?.id];
+        data[label]={待办:active.concat(shown),命途:def?{入宫志向:def.name}:null};
       }else if(id==='skills'){
         data[label]={才艺:Object.entries(p.skills||{}).filter(([,v])=>typeof v==='number'&&Number.isFinite(v))
           .map(([名称,数值])=>({名称:text(名称,32),数值})),

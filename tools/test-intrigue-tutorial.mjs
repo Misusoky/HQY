@@ -50,7 +50,7 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
   check(tabs.宫谱,ids(section('sheetRegistry').split('];')[0],/'([^']+)'/g));
   for(const key of ['行囊','提交待办物品','物品'])check(tabs[key],ids(read('js/storage.js').split('const ITEM_TABS=')[1].split(';')[0],/\['([^']+)'/g));
   check(tabs.fitting,ids(html,/Fitting.tab\('([^']+)'/g));
-  check(tabs.命途,ids(ui,/this.destinyFold\('([^']+)'/g));
+  check(tabs.命途,ids(read('js/fan-scroll-ui.js'),/fold\('([^']+)'/g));
   for(const [key,method] of [['NPC详情','sheetNpcDetail'],['宫人详情','sheetServantDetail']])check(tabs[key],ids(section(method),/section\('([^']+)'/g));
   check(tabs.墨妙斋,ids(ui,/typeRow\('([^']+)'/g));
   check(tabs.小厨房,ids(section('sheetKitchen').split('const tabs=')[1].split('.map')[0],/\['([^']+)'/g));
@@ -327,11 +327,14 @@ test('把柄详情的首次说明定位到目的和成算',()=>{
   assert.match(ui,/tab\('暗流账'\)/);
 });
 
-test('执柄行动提示沿用绘卷入口，先交代行动、再告诉玩家如何回宫务',()=>{
- const chapter=vm.runInNewContext(src+';PanelGuides.tabs.chatview.绘卷',{sceneCtx:{destiny:{cloud:true}}});
- const [first,next]=chapter();
- assert.equal(first.target,'.chat-warn');
- assert.match(first.text,/大事记/);
+test('绘卷说明依次指向行动、自由回话、暂离，并解释选项须确认和交付核对',()=>{
+ const chapter=vm.runInNewContext(src+';PanelGuides.tabs.chatview.绘卷');
+ const [first,speech,next]=chapter();
+ assert.equal(first.target,'.scroll-choices');
+ assert.match(first.text,/行动/);
+ assert.equal(speech.target,'#chatDraft .go');
+ assert.match(speech.text,/按此意.*点选确认/);
  assert.equal(next.target,'#chatEnd');
- assert.match(next.text,/宫务/);
+ assert.match(next.text,/暂离.*交付.*核对.*续读/);
+ for(const tag of ['scroll-choices','chatDraft','chatEnd'])assert.ok(game.includes(tag));
 });

@@ -22,6 +22,7 @@ export function buttonAppendix(){
     ['封面、住处、地图、对话与弹窗','index.html'],
     ['页签、道具、档案、案件、差事及设置','js/ui.js'],
     ['对话、场景选择、确认与反馈','js/game.js'],
+    ['命途与绘卷','js/fan-scroll-ui.js'],
     ['开局与题名入册','js/rules.js']
   ];
   return ['<!-- fixed-buttons:start -->','## 固定按钮称呼索引',

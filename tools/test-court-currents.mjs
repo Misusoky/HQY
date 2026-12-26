@@ -4,13 +4,13 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const sources=['content','rules','storage','model','ui','game','butterfly-chronicle']
+const sources=['content','rules','storage','model','ui','game','scroll-stories','destiny-scenes','life-endings','life-card','butterfly-chronicle']
   .map(name=>new vm.Script(readFileSync('js/'+name+'.js','utf8'),{filename:name+'.js'}));
 function game(){
   const elements=new Map();
   const get=id=>{
     if(!elements.has(id))elements.set(id,{style:{},innerHTML:'',classList:{add(){},remove(){},contains(){return false}},
-      insertAdjacentHTML(_side,html){this.innerHTML+=html},focus(){},showModal(){this.open=true}});
+      insertAdjacentHTML(_side,html){this.innerHTML+=html},focus(){},removeAttribute(){},showModal(){this.open=true}});
     return elements.get(id);
   };
   const context=vm.createContext({console,navigator:{},setTimeout(){},window:{addEventListener(){}},

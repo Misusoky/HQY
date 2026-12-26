@@ -8,7 +8,7 @@ function fixture(offered=true){
   const ctx=vm.createContext({console,window:{addEventListener(){}},setTimeout(){},navigator:{},location:{search:''},
     document:{documentElement:{dataset:{}},addEventListener(){}},
     localStorage:{getItem:key=>data.get(key)||null,setItem:(key,val)=>data.set(key,val)}});
-  for(const file of ['content','rules','storage','model','ui','game','destiny-scenes'])
+  for(const file of ['content','rules','storage','model','ui','game','scroll-stories','destiny-scenes','life-endings'])
     vm.runInContext(readFileSync('js/'+file+'.js','utf8'),ctx,{filename:file});
   const run=s=>vm.runInContext(s,ctx);
   run(`state=normalizeState(buildOpeningWorld({name:'董秋水',rank:'答应',attributes:{外貌:72,才华:72,体质:72,忌惮:90},constitutionBase:72,skills:{棋:62}}).state);

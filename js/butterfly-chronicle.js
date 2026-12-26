@@ -9,13 +9,7 @@ const ButterflyChronicle=(()=>{
     book:{title:'翻开一页',hint:'到藏书阁点「寻书借阅」，再「翻阅书目」一次。'},
     painting:{title:'纸上留春',hint:'在墨妙斋完成一幅画或一件字。'}
   };
-  const endings={
-    poison:{label:'宫门深锁',text:'门只开了一条缝。一碗汤递了进来，没有食单，也没人试味。你尝到一丝苦，想敲碗唤人，手却已抬不起来。翌日，起居簿只添了一个「薨」字。那碗毒汤是谁送的，始终无人提起。'},
-    tong:{label:'白首同心',text:'临去，他握住你的手，像很多年前在帘后那样。你想还有一句话没告诉他，才开口，先松开的却是你自己的手。'},
-    an:{label:'长乐岁安',text:'院里有人把早饭搁在窗下。你听着瓷盏碰在木案上的轻响，心想今日不必赶着去见谁，便又闭了会儿眼。'},
-    fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
-    regicide:{label:'弑君',text:'丧钟在宫墙之间回荡。你以为还会响第三声，等了很久，却只听见有人在窗外扫落花。'}
-  };
+  let requested=null;
   const turn=s=>Math.max(0,Math.trunc(Number(s?.turn)||0));
   function tick(s,random=Math.random){
     if(s?.butterflyKnown!==true||s.butterflyEnd||s.heqinFinale)return false;
@@ -77,33 +71,42 @@ const ButterflyChronicle=(()=>{
     }
     paintTask(s);refreshBadge(s);
   }
-  function eligible(s,id){
-    if(!s||id==='poison'||!Object.hasOwn(endings,id)||s.butterflyEnd)return false;
-    if(id==='regicide')return s.heqinFinale?.id==='regicide';
-    return !s.heqinFinale&&s.mainLine?.id===id&&(s.mainLine.finished===true||s.mainLine.legacyFinished===true);
-  }
-  function requestEnd(){
-    if(phase!=='FOCUS_SELECT'||!eligible(state,state?.mainLine?.id))return;
+  function eligible(s,id){return LifeEndings.eligible(s,id)}
+  function requestEnd(id){
+    if(phase!=='FOCUS_SELECT'||!LifeEndings.voluntary.includes(id)||!eligible(state,id))return;
     const dlg=document.getElementById('butterflyEndConfirm');
-    document.getElementById('butterflyEndRoute').textContent=endings[state.mainLine.id].label;
+    if(dlg.open)return;
+    requested={owner:state,id};
+    document.getElementById('butterflyEndRoute').textContent=LifeEndings.routes[id].label;
     UI.openNativePopup(dlg);
   }
-  function enterEnding(id){
-    if(!eligible(state,id))return false;
-    if(id==='regicide'?(phase!=='HEQIN_END'||!document.getElementById('heqinFinale').open):
-       (phase!=='FOCUS_SELECT'||!document.getElementById('butterflyEndConfirm').open))return false;
-    state.butterflyEnd={id,turn:turn(state),awake:id==='regicide'};
-    if(persistCurrent()===false){delete state.butterflyEnd;return false}
-    UI.closeNativePopup(document.getElementById(id==='regicide'?'heqinFinale':'butterflyEndConfirm'));
-    if(id!=='regicide')UI.closeSheet();
+  function enterEnding(id=requested?.id){
+    const special=id==='regicide';
+    const dlg=document.getElementById(special?'heqinFinale':'butterflyEndConfirm');
+    if(!dlg.open||dlg.inert||(special?phase!=='HEQIN_END':
+       phase!=='FOCUS_SELECT'||requested?.owner!==state||id!==requested.id))return false;
+    checkCourtStanding(state);
+    if(!eligible(state,id)){
+      UI.closeNativePopup(dlg);
+      if(state.butterflyEnd)return Game.showCourtEnding();
+      toast('境遇已有变化，请重新查看可落幕的结局。');return false;
+    }
+    state.butterflyEnd={id,turn:turn(state),awake:special};
+    LifeEndings.sealCard(state);
+    if(!saveActionProgress(true)){delete state.butterflyEnd;return false}
+    requested=null;
+    UI.closeNativePopup(dlg);
+    if(!special&&document.getElementById('fanScrollDialog').open)FanScrollUI.close();
+    if(document.getElementById('sheet').classList.contains('on'))UI.closeSheet();
     return showEnding();
   }
   function paintEnding(){
-    const id=state.butterflyEnd.id,route=endings[id],awake=state.butterflyEnd.awake===true;
+    const id=state.butterflyEnd.id,route=LifeEndings.routes[id],awake=state.butterflyEnd.awake===true;
     const heqin=state.openingRoute?.id==='heqin';
     const $id=id=>document.getElementById(id);
     $id('butterflyEndingRoute').textContent=route.label+' · 终章';
     const poison=id==='poison';
+    if(awake)LifeCard.paint(state);else LifeCard.reset();
     $id('butterflyWakeNext').textContent=poison?'入夜':'循蝶而去';
     $id('butterflyWakeBody').hidden=poison||!awake;
     $id('butterflyEndingText').hidden=!poison&&awake;
@@ -126,7 +129,8 @@ const ButterflyChronicle=(()=>{
   }
   function showEnding(){
     const id=state?.butterflyEnd?.id;
-    if(!Object.hasOwn(endings,id))return false;
+    if(!id||!Object.hasOwn(LifeEndings.routes,id))return false;
+    if(!state.butterflyEnd.card){LifeEndings.sealCard(state);saveActionProgress(true)}
     phase='DREAM_END';
     paintEnding();
     UI.openNativePopup(document.getElementById('butterflyEnding'));
@@ -136,7 +140,7 @@ const ButterflyChronicle=(()=>{
     const end=state?.butterflyEnd;
     if(phase!=='DREAM_END'||!end||end.awake||!document.getElementById('butterflyEnding').open)return false;
     end.awake=true;
-    const saved=end.id==='poison'?saveActionProgress(true):persistCurrent();
+    const saved=saveActionProgress(true);
     if(saved===false){end.awake=false;return false}
     paintEnding();
     document.getElementById('butterflyEndingTitle').focus();
@@ -145,6 +149,7 @@ const ButterflyChronicle=(()=>{
   function leaveEnding(){
     if(phase!=='DREAM_END'||state?.butterflyEnd?.awake!==true)return;
     UI.closeNativePopup(document.getElementById('butterflyEnding'));
+    LifeCard.reset();
     phase='START';
     UI.show('#screen-start');
     if(typeof refreshCoverContinue==='function')refreshCoverContinue();

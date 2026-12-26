@@ -143,7 +143,9 @@ const SV={cur:'sgd_current',auto:'sgd_slot_auto',manual:i=>'sgd_slot_'+i};
 function syncActionState(autosave=true){
   if(!state)return;
   if(Number.isFinite(state.protagonist?.silver))state.protagonist.silver=roundSilver(state.protagonist.silver);
-  if(typeof DestinyScenes!=='undefined')DestinyScenes.noteContacts(state);
+  if(typeof checkCourtStanding==='function')checkCourtStanding(state);
+  if(typeof DestinyScenes!=='undefined')DestinyScenes.refresh(state);
+  if(typeof LifeEndings!=='undefined')LifeEndings.sync(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
   if(typeof chamberIntelUpdate==='function')chamberIntelUpdate();
@@ -161,7 +163,7 @@ function queueActionAutosave(){
     queuedActionState=null;
     if(state!==owner)return;
     // 毒汤已经结案。即使在收场对白上刷新，也不能用旧自动档抹去这次败局。
-    if(owner.butterflyEnd?.id==='poison')saveActionProgress(true);
+    if(owner.butterflyEnd)saveActionProgress(true);
     else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
@@ -173,11 +175,13 @@ function saveActionProgress(atStart=false,confirmedAid=false){
     if(phase!=='FOCUS_SELECT'&&!confirmed)return false;
   }
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
-  const checkpoint=!atStart&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
+  const checkpoint=!atStart&&!state.butterflyEnd&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
+  let currentWritten=false;
   try{
     const log=state.lastNode||(history.length&&history[history.length-1].log)||'';
     const saved=JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:checkpoint});
     localStorage.setItem(SV.cur,saved);
+    currentWritten=true;
     localStorage.setItem(SV.auto,saved);
     if(queuedActionState===state)queuedActionState=null; // 刚才同步的改动已写入两份，无需再排一次
     actionAutosaveWarned=false;
@@ -185,7 +189,8 @@ function saveActionProgress(atStart=false,confirmedAid=false){
   }catch{
     if(!actionAutosaveWarned&&typeof toast==='function')toast('自动存档失败，请手动备份',4200);
     actionAutosaveWarned=true;
-    return false;
+    // 当前档已封存而第二份超额时，不能把内存回滚为仍可游玩的旧状态。
+    return currentWritten&&!!state.butterflyEnd;
   }
 }
 // 提醒已读单独保存在浏览器，不写入本旬游戏进度。
@@ -719,21 +724,23 @@ function normalizeState(s){
   dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条
   if(!s.plotItemLinksV1){linkLegacyPlotItems(s);s.plotItemLinksV1=true}
   removeCompletedPlotItems(s);
-  if(s.mainLine&&typeof s.mainLine==='object'&&s.mainLine.id==='dan'){ // 丹墀已并入翻手为云：旧档顺着同一阶改走执柄
-    s.mainLine.id='fan';
-    if(!(Number(s.mainLine.fanBase)>0))s.mainLine.fanBase=mlFanRivals(s).length;
+  // 既存志向（包括已改道的旧档）不补发开局奖励，不按当前目录重算章节或功绩。
+  // 极早的入梦存档可能只写入了空壳。保留一切带奖励或章节的记录。
+  if(s.tutorialOpening&&s.mainLine&&typeof s.mainLine==='object'&&!Object.keys(s.mainLine).length)delete s.mainLine;
+  const ml=s.mainLine;
+  if(ml?.id==='dan')ml.id='fan';
+  for(const legacy of s.plots.filter(p=>p?.id===DESTINY_PLOT_ID)){
+    if(legacy.stage==='进行中')legacy.stage='已归档';
+    legacy.latest=null;legacy.dueText='';
   }
-  if(s.mainLine&&typeof s.mainLine==='object'&&MAIN_LINES[s.mainLine.id]){ // 命途：字段补齐，坏档不至于卡死
-    const m=s.mainLine;
-    m.stage=Math.max(1,Math.min(MAIN_LINES[m.id]?.stages.length||5,Number(m.stage)||1));
-    m.beats=(m.beats&&typeof m.beats==='object')?m.beats:{};
-    ['rankBase','maxRank','startAt','fails','debt'].forEach(k=>{m[k]=Number(m[k])||0});
-    ['fireOpen','switched','finished'].forEach(k=>{m[k]=!!m[k]});
-    delete m.dueAt;delete m.dueWarned;m.blocked=false;m.hard=false; // 命途不设期限：旧档的期限、堵路与硬撑一并作废
-    if(m.id==='fan'&&!(Number(m.fanBase)>0))m.fanBase=mlFanRivals(s).length; // 翻手为云：剪羽门槛要一个起手人数，旧档补记一次
-    const dp=(s.plots||[]).find(p=>p&&p.id===DESTINY_PLOT_ID);
-    if(dp){dp.latest=null;dp.dueText='';} // 命途不挂限期：旧档那条 p-destiny 的期限当场清掉
-  }else if(s.mainLine)s.mainLine=null; // 认不出的线路（旧档/写坏）：当作没有，旬首按现状补记
+  if(ml&&typeof ml==='object'){
+    ml.openingSettled=true;
+    if(MAIN_LINE_IDS.includes(ml.id)){
+      const sys=s.system??={};
+      if(/^命途|^入梦/.test(sys.mainQuests||''))sys.mainQuests='入宫志向 · '+MAIN_LINES[ml.id].name;
+      if(/^(?:白首同心|长乐岁安|翻手为云|入梦定途)/.test(sys.activeQuest||''))sys.activeQuest='';
+    }
+  }
   s.plotMeta=s.plotMeta&&typeof s.plotMeta==='object'?s.plotMeta:{lastEventTurn:-99,lastBigTurn:-99};
   if(!Array.isArray(s.plotMeta.seenMain))s.plotMeta.seenMain=s.plots.filter(p=>p.line==='主线'&&p.stage==='进行中').map(p=>p.id); // 首接：现有主线不补报；之后新发布的主线才弹窗
   if(!s.plotMeta.plotNoticeV1){ // 首接：现有支线也不补报，此后新立／了结的任务才弹任务卡提示
@@ -762,21 +769,13 @@ function normalizeState(s){
   backfillAvatars(s);
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
-  if(typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s)){
-    const continued=DestinyScenes.migrate(s);
-    const ml=s.mainLine;
-    if(!ml.finished){ml.beats={};ml.forcePass=false;}
-    DestinyScenes.noteContacts(s);
-    const plot=s.plots.find(x=>x.id===DESTINY_PLOT_ID);
-    if(plot){
-      plot.title=MAIN_LINES[ml.id].name+'·'+DestinyScenes.card(s,ml.stage).title;
-      plot.goal=DestinyScenes.goal(s,ml.stage);
-      if(continued){plot.stage='进行中';plot.note='旧章圆满已保留；可自选何时在绘卷继续第六章。';}
-      (s.system??={}).activeQuest=ml.finished?MAIN_LINES[ml.id].name+'·圆满':plot.title+'：'+plot.goal;
-    }
-  }else if(typeof FanScroll!=='undefined')FanScroll.seed(s);
   checkCourtStanding(s);
   residenceNormalize(s);
+  if(typeof DestinyScenes!=='undefined'){DestinyScenes.normalize(s);DestinyScenes.refresh(s)}
+  if(typeof LifeEndings!=='undefined'){
+    LifeEndings.sync(s);
+    if(s.butterflyEnd)LifeEndings.sealCard(s);
+  }
   return s;
 }
 function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（备注），按词条推断可否典卖

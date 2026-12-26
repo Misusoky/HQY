@@ -1,206 +1,160 @@
-/* 绘卷目录与锁定提示。新章走通常的剧情气泡，旧档固定对白只供回看。 */
+/* 住处、宫务与旧版的命途链接共用这一本目录。回看只读定稿和当时的对白。 */
 const FanScrollUI=(()=>{
-  let page=0,mode='directory',owner=null;
+  let owner=null,view=null;
   const dialog=()=>document.getElementById('fanScrollDialog');
-  const locked=()=>document.getElementById('fanScrollLocked');
-  const body=()=>document.getElementById('fanScrollBody');
   const title=()=>document.getElementById('fanScrollTitle');
+  const body=()=>document.getElementById('fanScrollBody');
   const text=t=>esc(String(t??''));
-  const choiceAttr=t=>escAttr(String(t??''));
-  const chapterCount=ml=>MAIN_LINES[ml?.id]?.stages.length||0;
-  const live=()=>typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(state);
-  const canRead=()=>live()||fanScrollEnabled(state);
-  const paragraph=t=>String(t||'').split(/\n\s*\n/).filter(Boolean).map(p=>'<p>'+text(p)+'</p>').join('');
-  function top(bottom=false){
-    title().focus({preventScroll:true});
-    body().scrollTop=bottom?body().scrollHeight:0;
+  const shown=()=>state&&state===owner&&phase==='FOCUS_SELECT'&&dialog().open&&!dialog().inert&&!state.butterflyEnd;
+  const fold=(label,html)=>'<details class="destiny-fold"><summary>'+text(label)+'</summary>'+html+'</details>';
+  const row=(label,note,action)=>'<button type="button" class="fan-chapter-row" onclick="'+action+'"><span>'+text(label)+'</span><small>'+text(note)+' ›</small></button>';
+  const heading=t=>'<h3 class="fan-scroll-heading">'+text(t)+'</h3>';
+  const empty=t=>'<p class="sheet-note">'+text(t)+'</p>';
+  const storyName=r=>DestinyScenes.definition(r)?.title||'旧日一卷';
+  function unread(s){
+    return !!s&&(DestinyScenes.unread(s)||LifeEndings.unread(s));
   }
-  function summary(ml){
-    if(!ml||!MAIN_LINES[ml.id])return '';
-    const n=chapterCount(ml);
-    return '<div class="fan-scroll-progress"><strong>'+text(MAIN_LINES[ml.id].name)+'</strong><span>'+
-      (ml.finished?'已圆满':'第 '+ml.stage+' / '+n+' 阶')+'</span></div>';
+  function palace(s){
+    if(!s||s.butterflyEnd||s.heqinFinale)return '';
+    const list=DestinyScenes.available(s).filter(r=>DestinyScenes.playable(s,r)),newest=list.filter(r=>r.unread);
+    const endings=LifeEndings.available(s);
+    const note=newest.length?'新剧情 · '+newest.map(storyName).join('、'):
+      list.length?'可续读 · '+list.map(storyName).join('、'):'入宫志向 · '+(MAIN_LINES[s.mainLine?.id]?.name||'未记');
+    return '<section class="sec scroll-notice"><button type="button" class="itemrow" onclick="FanScrollUI.open()" aria-haspopup="dialog">'+
+      '<span>命途与绘卷'+(unread(s)?' <i class="festival-unread" aria-label="未读"></i>':'')+'</span><span class="go">翻阅 ›</span></button>'+
+      '<div class="sheet-note">'+text(note)+'</div>'+
+      (endings.length?'<div class="scroll-ready">此生可落幕 · '+text(endings.map(id=>LifeEndings.routes[id].label).join('、'))+'</div>':'')+'</section>';
   }
-  function fallbackProgress(ml){
-    const d=MAIN_LINES[ml?.id];if(!d)return '';
-    const steps=d.stages.map((x,i)=>{
-      const n=i+1,status=ml.finished||n<ml.stage?'已过':n===ml.stage?'当前':'未到';
-      return '<li class="fan-chapter-row"><span>'+text(x.title)+'</span><small>'+status+'</small></li>';
-    }).join('');
-    return '<ul class="fan-chapter-list">'+steps+'</ul>';
-  }
-  function castList(){
-    const people=live()?DestinyScenes.people(state):FanScroll.people(state);
-    return people.length?'<section class="fan-cast"><h3>主线人物</h3>'+people.map(x=>
-      '<button type="button" class="itemrow" data-cast="'+choiceAttr(x.id)+'" onclick="FanScrollUI.person(this.dataset.cast)"><span>'+text(x.name)+'</span><small>查看人物 ›</small></button>'
-    ).join('')+'</section>':'';
-  }
-  function hasReplay(ml,n){
-    const current=ml.destinyBook?.chapters?.[n],old=ml.fanScroll?.chapters?.[n];
-    return !!((live()&&current?.done&&current.lines?.length)||old?.dialogue?.length||(!live()&&old?.opening));
-  }
-  function directory(ml){
-    if(!ml)return '<p class="fan-scroll-prose">尚未选定命途。</p>';
-    if(live()){
-      const def=MAIN_LINES[ml.id],k=ml.stage,v=DestinyScenes.view(state,k);
-      const button=n=>'data-chapter="'+n+'" onclick="FanScrollUI.pickPage('+n+')"';
-      const current=ml.finished?'':'<section class="scroll-now"><h3>第 '+k+' 章 · '+text(v.heading)+'</h3><p>'+text(v.goal)+'</p>'+(v.direction?'<p>'+text(v.direction)+'</p>':'')+
-        (v.available?'<button class="btn btn-primary btn-paper" aria-current="step" '+button(k)+'>'+(v.started?'继续':'开始')+'本章</button>':
-          '<div class="scroll-need" aria-current="step" data-chapter="'+k+'"><strong>还需</strong>'+v.reasons.map(r=>'<p>'+text(r)+'</p>').join('')+'</div>')+'</section>';
-      const previous=[],future=[];
-      def.stages.forEach((_,i)=>{
-        const n=i+1,c=DestinyScenes.view(state,n);
-        if(c.completed)previous.push('<button class="fan-chapter-row" '+button(n)+(hasReplay(ml,n)?'':' disabled')+'><span>第 '+n+' 章 · '+text(c.heading)+'</span><small>'+(hasReplay(ml,n)?'回看 ›':'无对白')+'</small></button>');
-        else if(n>k)future.push('<div class="itemrow"><span>第 '+n+' 章</span><span class="cnt">'+text(c.reasons[1]||'完成上一章')+'</span></div>');
-      });
-      const fold=(label,html)=>html?UI.destinyFold(label,html):'';
-      return '<div class="fan-scroll-progress"><strong>'+text(def.name)+'</strong><span>'+(ml.finished?'已圆满':'共 '+def.stages.length+' 章')+'</span></div>'+
-        current+UI.sheetDestiny(true,fold('往章回看',previous.reverse().join(''))+fold('后续章节',future.join('')));
+  function oldChapters(s){
+    const list=[];
+    for(const key of ['destinyBook','fanScroll']){
+      const chapters=s.mainLine?.[key]?.chapters;
+      for(const [n,c] of Object.entries(chapters||{})){
+        if(!c||!(c.opening||c.lines?.length||c.dialogue?.length||c.ending||c.memory?.result||c.done))continue;
+        list.push({c,label:(key==='fanScroll'?'旧本':'旧卷')+' · 第 '+n+' 章'});
+      }
     }
-    if(!canRead())return summary(ml)+fallbackProgress(ml)+'<p class="sheet-note">这条命途的章节剧情暂未开放。</p>';
-    return summary(ml)+(live()?'<p class="sheet-note">绘卷是你主动开启的命途主线。章节有要办的事，办成才推进命途；和日常聊天一样自由回话，没办完也能回来续。</p>':'')+'<ol class="fan-chapter-list">'+Array.from({length:chapterCount(ml)},(_,i)=>{
-      const n=i+1,v=live()?DestinyScenes.view(state,n):FanScroll.chapter(state,n);
-      const current=!ml.finished&&n===ml.stage;
-      const status=v.completed?(hasReplay(ml,n)?'已过 · 回看':'已过 · 无对白'):v.available?(v.started?'继续':'可游玩'):'查看条件';
-      const missing=current&&!v.available&&v.reasons?.length?'<div class="sheet-note">'+text(v.reasons[0])+(v.reasons.length>1?' 等 '+v.reasons.length+' 项':'')+'</div>':'';
-      const objective=live()&&v.available&&v.goal?'<div class="sheet-note">本章要事：'+text(v.goal)+'</div>':'';
-      return '<li><button type="button" class="fan-chapter-row" '+(current?'aria-current="step" ':'')+'data-chapter="'+n+'" onclick="FanScrollUI.pickPage(Number(this.dataset.chapter))">'+
-        '<span><small>'+(current?'当前 · ':'')+'第 '+n+' 章</small> '+text(v.completed||v.available?(v.heading||MAIN_LINES[ml.id].stages[n-1].title):'？？？')+'</span><small>'+status+'</small></button>'+objective+missing+'</li>';
-    }).join('')+'</ol>'+castList();
+    return list;
   }
-  function bubble(kind,content,who){
-    if(!content)return '';
-    if(kind==='narr')return '<div class="bubble narr fan-scene-narr">'+paragraph(content)+'</div>';
-    return '<div class="msg '+kind+'"><div class="mcol"><div class="mwho">'+text(who)+'</div><div class="bubble '+kind+'">'+text(content)+'</div></div></div>';
+  function present(s,r){
+    const i=DestinyScenes.stories(s).indexOf(r),why=DestinyScenes.suspended(s,r);
+    const resume=r.status==='playing',part=resume?'续读 · 第 '+(r.scenes.length+1)+' 场':'翻开此卷';
+    const left=DestinyScenes.remaining(s,r);
+    return '<article class="scroll-now"><div class="fan-scroll-progress"><h3>'+text(storyName(r))+'</h3><span>'+
+      text(npcLifeName(r.who,s))+'</span></div><p>'+text(r.cause)+'</p>'+
+      (resume&&r.scenes.length?empty('前情 · '+r.scenes.at(-1).result):'')+
+      (why?empty(why):'<button type="button" class="btn btn-primary btn-paper" onclick="FanScrollUI.begin('+i+')">'+part+'</button>')+
+      '<div class="scroll-links">'+(left!=null?'<small>尚余 '+left+' 旬</small>':'')+
+      (resume?'<button type="button" onclick="FanScrollUI.replay('+i+')">回看前情</button>':'')+
+      (!r.returnOffice?'<button type="button" onclick="FanScrollUI.skip('+i+')">就此略过</button>':'')+'</div></article>';
   }
-  function scene(){
-    const record=live()?state.mainLine.destinyBook?.chapters?.[page]:null;
-    if(record?.done&&record.lines?.length){
-      return '<h3 class="fan-scroll-heading">'+text(DestinyScenes.card(state,page).title)+'</h3><div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+
-        record.lines.map(x=>bubble(x.who==='me'?'me':x.who==='npc'?'npc':'narr',x.text,x.who==='me'?state.protagonist.name:x.name)).join('')+(record.ending?bubble('narr',record.ending):'')+'</div>';
-    }
-    if(live()&&!state.mainLine.fanScroll?.chapters?.[page]?.dialogue?.length)
-      return '<p class="fan-scroll-prose">此章已过，旧档没有可回看的对白。</p>';
-    const v=FanScroll.inspect(state,page),book=state.mainLine.fanScroll,c=book?.chapters?.[page]||{},turns=Array.isArray(c.dialogue)?c.dialogue:[];
-    const done=c.done||page<state.mainLine.stage||state.mainLine.finished;
-    const opening=c.opening||(!done?v.body:'');
-    const transcript=turns.map(t=>bubble('me',t.player,state.protagonist.name||'你')+bubble('npc',t.reply,t.speaker||'御前')+bubble('narr',t.narr)).join('');
-    const choices=!done?v.choices.map(c=>{
-      const line=FanChapterData.line(state,page,c.id,book);
-      return '<button class="btn btn-line" type="button" data-choice="'+choiceAttr(c.id)+'" onclick="FanScrollUI.act(this.dataset.choice)">'+text(line?.label||c.label)+'</button>';
-    }).join(''):'';
-    return '<h3 class="fan-scroll-heading">'+text(v.heading||v.title)+'</h3><div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+
-      bubble('narr',opening)+transcript+(!turns.length&&done?bubble('narr',v.body):'')+
-      (!done&&!choices&&v.reason?bubble('narr',v.reason):'')+'</div><div class="fan-scroll-options">'+choices+'</div>';
+  function directory(s=state){
+    const ml=s.mainLine,def=MAIN_LINES[ml?.id],stories=DestinyScenes.stories(s);
+    const current=DestinyScenes.available(s).reverse();
+    const done=stories.filter(r=>r.status==='done').reverse();
+    const past=stories.filter(r=>r.status==='closed'&&(r.scenes.length||r.current?.lines?.length)).reverse();
+    const older=oldChapters(s);
+    const aspiration='<div class="fan-scroll-progress"><strong>入宫志向 · '+text(def?.name||'旧档未记')+'</strong><span>入宫'+text(LifeEndings.tenure(s))+'</span></div>';
+    const wish=def?fold('当年所愿',empty(def.wish)+(ml.openingBuff?empty(ml.openingBuff):'')+empty('长赐 · '+def.longBuff)):'';
+    const archive=(list,closed)=>list.map(r=>row(storyName(r)+' · '+(r.scenes.at(-1)?.speaker||r.who),
+      closed?r.reason||'未续':r.scenes.length+' 场','FanScrollUI.replay('+stories.indexOf(r)+')')).join('');
+    const oldHtml=older.map(({c,label},i)=>row(label,c.done?'重温':'回看','FanScrollUI.legacy('+i+')')).join('');
+    const ready=LifeEndings.available(s),route=id=>LifeEndings.routes[id];
+    const endings=ready.map(id=>'<div class="scroll-ending"><strong>'+text(route(id).label)+'</strong>'+
+      empty(route(id).hint)+'<button type="button" class="btn btn-paper" onclick="ButterflyChronicle.requestEnd(\''+id+'\')">就此落幕</button></div>').join('');
+    const further=LifeEndings.voluntary.filter(id=>!ready.includes(id)).map(id=>'<div class="scroll-condition"><strong>'+
+      text(route(id).label)+'</strong>'+empty(route(id).hint)+'</div>').join('');
+    const prior=ml?.finished||ml?.legacyFinished?empty('旧章已圆满'+(ml.cloudEnding?' · '+ml.cloudEnding:'')):'';
+    return aspiration+wish+
+      '<section class="scroll-present">'+heading('眼前故事')+(current.map(r=>present(s,r)).join('')||empty('此刻没有待续的故事。'))+'</section>'+
+      '<section class="scroll-endings">'+heading('人生结局')+(endings||empty('尚无可落幕的结局。'))+
+      (ready.length?'<button type="button" class="btn btn-line" onclick="FanScrollUI.close()">继续游玩</button>':'')+
+      fold('其余际遇',further)+UI.heqinDestinyHtml()+'</section>'+
+      '<section class="scroll-finished">'+heading('已完成的故事 · '+done.length)+(archive(done,false)||empty('尚无已完成的故事。'))+
+      (past.length?fold('未竟的故事',archive(past,true)):'')+
+      (oldHtml||prior?fold('旧章留存',prior+oldHtml):'')+'</section>';
   }
-  function render(){
-    const ml=state?.mainLine;
-    title().textContent=mode==='scene'?'剧情对话':'绘卷';
-    document.getElementById('fanScrollBack').hidden=mode!=='scene';
-    dialog().classList.toggle('fan-scroll-scene',mode==='scene');
-    const html=mode==='scene'?scene():directory(ml);
+  function bubble(kind,t,who){
+    if(!t)return '';
+    if(kind==='narr')return '<div class="bubble narr fan-scene-narr">'+text(t)+'</div>';
+    return '<div class="msg '+kind+'"><div class="mcol"><div class="mwho">'+text(who)+'</div><div class="bubble '+kind+'">'+text(t)+'</div></div></div>';
+  }
+  function transcript(c){
+    const me=state.protagonist.name||'你';
+    const lines=(Array.isArray(c.lines)?c.lines:[]).map(x=>bubble(x.who==='me'?'me':x.who==='npc'?'npc':'narr',x.text,
+      x.who==='me'?me:x.display||x.name)).join('');
+    const old=(Array.isArray(c.dialogue)?c.dialogue:[]).map(x=>bubble('me',x.player,me)+bubble('npc',x.reply,x.speaker)+bubble('narr',x.narr)).join('');
+    return '<div class="fan-fixed-chat" role="log" aria-label="剧情对白">'+bubble('narr',c.opening)+lines+old+
+      (c.quote?empty('所择 · '+c.decision):'')+bubble('narr',c.result||c.ending||c.memory?.result)+
+      (Array.isArray(c.extra)&&c.extra.length?empty(c.extra.join('　')):'')+'</div>';
+  }
+  function render(html){
+    title().textContent=view?'剧情对话':'绘卷';
+    document.getElementById('fanScrollBack').hidden=!view;
+    dialog().classList.toggle('fan-scroll-scene',!!view);
     body().innerHTML=UI.markHtml(html);
-  }
-  function persist(){
-    if(!persistCurrent())toast('无法保存本章，请先备份存档。',4000);
+    title().focus({preventScroll:true});body().scrollTop=0;
   }
   function open(){
-    if(!state||phase!=='FOCUS_SELECT')return;
-    if(!state.mainLine)return UI.openSheet('命途');
-    if(document.getElementById('sheet')?.classList?.contains('on'))UI.closeSheet();
-    owner=state;page=0;mode='directory';
-    if(live())DestinyScenes.noteContacts(state);
-    else if(canRead()&&FanScroll.seed(state))persist();
-    render();if(!dialog().open)UI.openNativePopup(dialog());top();
+    if(!state||phase!=='FOCUS_SELECT'||state.butterflyEnd||state.heqinFinale||state.tutorialOpening||state.layoutReveal)return;
+    if(document.getElementById('sheet')?.classList.contains('on'))UI.closeSheet();
+    if(phase!=='FOCUS_SELECT'||Game._questOpen)return;
+    owner=state;view=null;
+    DestinyScenes.refresh(state);LifeEndings.sync(state);
+    const fresh=unread(state);
+    DestinyScenes.read(state);LifeEndings.read(state);
+    render(directory());UI.openNativePopup(dialog());
+    UI.syncFestivalBadge();
+    if(fresh)saveActionProgress();
   }
-  function close(){
-    if(locked()?.open)UI.closeNativePopup(locked());
-    const d=dialog();
-    if(!d?.open)return;
-
-    UI.closeNativePopup(d);
+  function close(){if(dialog()?.open)UI.closeNativePopup(dialog())}
+  function back(){
+    if(!shown())return;
+    view=null;render(directory());
   }
-  function openViaSheet(name,param){
-    if(!dialog()?.open||state!==owner)return;
-    const s=owner;
-    dialog().addEventListener('close',()=>{if(state===s)UI.openSheet(name,null,param);},{once:true});
+  function replay(i){
+    if(!shown()||view)return;
+    const r=DestinyScenes.stories(owner)[i];
+    if(!r)return;
+    view=r;
+    const scenes=r.current?[...r.scenes,r.current]:r.scenes;
+    render(heading(storyName(r))+empty(r.cause)+scenes.map((c,j)=>heading('第 '+(j+1)+' 场')+
+      (c.date?empty(c.date):'')+transcript(c)).join('')+(r.reason?empty(r.reason):''));
+  }
+  function legacy(i){
+    if(!shown()||view)return;
+    const old=oldChapters(owner)[i];if(!old)return;
+    view=old;render(heading(old.label)+transcript(old.c));
+  }
+  function skip(i){
+    if(!shown()||view)return;
+    const r=DestinyScenes.stories(owner)[i];
+    if(!r||!confirm('略过「'+storyName(r)+'」？已经做过的选择仍作数，往后无法再接着演。'))return;
+    if(!shown()||!DestinyScenes.skip(state,r))return;
+    saveActionProgress();UI.syncFestivalBadge();back();
+  }
+  function start(s,r){
+    const d=DestinyScenes.open(s,r);
+    if(!d)return false;
+    Game._lastAdj=null;Game._lastPlot=null;Game._pendingScheme=null;Game._lastFocus='绘卷·'+d.title;
+    Game.openScene({eventSource:d.title,narrative:'',scene:{state:'ongoing',who:d.who,when:fmtTime(),where:d.where,parts:[]}},
+      {localOpening:true,destiny:d});
+    saveActionProgress(false,true);
+    return true;
+  }
+  function begin(i){
+    if(!shown()||view)return;
+    const s=owner,r=DestinyScenes.stories(s)[i];
+    if(!DestinyScenes.playable(s,r))return;
+    dialog().addEventListener('close',()=>{
+      if(state!==s||owner!==s||phase!=='FOCUS_SELECT'||Game._questOpen||dialog().open)return;
+      start(s,r);
+    },{once:true});
     close();
   }
-  function destiny(){showProgress();}
-  function person(id){
-    if((live()?DestinyScenes.people(state):FanScroll.people(state)).some(x=>x.id===id))openViaSheet('NPC详情',id);
+  function continueStory(r,ctx){
+    if(state!==owner||sceneCtx!==ctx||ctx.destiny?.r!==r||phase!=='RESOLVING'||lastRequest)return;
+    if(!start(state,r))Game.sceneDone();
   }
-  function showProgress(){
-    if(!dialog()?.open||state!==owner)return;
-    mode='directory';page=0;render();top();
-  }
-  function back(){
-    if(mode==='scene'){showProgress();return;}
-    mode='directory';page=0;render();top();
-  }
-  function lockNotice(info){
-    const message=document.getElementById('fanScrollLockedBody');
-    document.getElementById('fanScrollLockedTitle').textContent=info.needsApi?'剧情对话接口不可用':'章节尚未解锁';
-    message.replaceChildren(...(info.reasons||[]).map(r=>{
-      const p=document.createElement('p');p.textContent=r;return p;
-    }));
-    UI.openNativePopup(locked());
-  }
-  function closeLocked(){UI.closeNativePopup(locked());}
-  function pickPage(n){
-    if(state!==owner||mode!=='directory'||!canRead()||!Number.isInteger(n))return;
-    if(live()){
-      const v=DestinyScenes.view(state,n);if(!v)return;
-      if(!v.completed&&!v.available){lockNotice(v);return;}
-      if(v.completed){page=n;mode='scene';render();top();return;}
-      if(!v.direction&&!routedModelReady('story')){
-        const api=configuredApi(loadSettings(),'story');
-        const reason=api.missing?'剧情对话所选的常用接口已删除，请在设置中重新分配。':
-          api.profileId?.startsWith('@ink')?'本站不能使用所选笔墨，请为剧情对话分配个人接口。':
-          '剧情对话尚未配置密钥。请在设置中填写个人接口的 API Key'+
-          (typeof Trial!=='undefined'&&Trial.scope?'，或到「笔墨」为「剧情对话」选择徽墨或松烟墨。':'。');
-        lockNotice({needsApi:true,reasons:[reason]});return;
-      }
-      const ctx=DestinyScenes.opener(state,n,emperorSceneId());
-      if(!ctx)return;
-      const s=state,d=dialog();
-      d.addEventListener('close',()=>{
-        if(state!==s||phase!=='FOCUS_SELECT'||!DestinyScenes.current(s,ctx))return;
-        Game._lastAdj=null;Game._lastPlot=null;Game._pendingScheme=null;Game._lastFocus='绘卷·'+ctx.title;
-        persist();
-        const waiting=ctx.cloud&&DestinyScenes.guide(s,ctx).waiting;
-        Game.openScene({eventSource:ctx.title,narrative:'',scene:{state:'ongoing',who:ctx.who,when:fmtTime(),where:ctx.where,parts:ctx.c.lines.length||waiting?[]:[{type:'narr',text:ctx.opening}]}},{localOpening:true,destiny:ctx});
-        if(waiting)Game.bubble('narr','',ctx.opening);
-        else if(!ctx.c.lines.length)
-          Game.requestScene('由在场 NPC 开场，让玩家看见眼下正发生什么。不替玩家回答。','（绘卷开场）',undefined,true,true);
-      },{once:true});
-      close();
-      return;
-    }
-    const v=FanScroll.chapter(state,n);
-    if(!v.completed&&!v.available){lockNotice(v);return;}
-    if(!v.completed&&!v.started){
-      const result=FanScroll.begin(state,n);
-      if(!result.ok){lockNotice({reasons:[result.reason]});return;}
-      persist();
-    }
-    page=n;mode='scene';render();top();
-  }
-  function act(choice){
-    if(live()||state!==owner||phase!=='FOCUS_SELECT'||!dialog()?.open||!canRead()||mode!=='scene')return;
-    const ml=state.mainLine;
-    if(ml.finished||ml.stage!==page)return;
-    const v=FanScroll.inspect(state,page);
-    if(!v?.available||!v.choices.some(x=>x.id===choice))return;
-    let result;
-    withDeltas(()=>{
-      result=FanScroll.resolve(state,page,choice);
-      if(!result?.ok)return;
-      if(result.proof)mainLineAfterSettle();
-      syncActionState();UI.updateStatusbar();persist();
-    });
-    if(!result?.ok){lockNotice({reasons:[result?.reason||'局面变了，这一步暂时走不通。']});return;}
-    render();top(true);
-  }
-  return {directory,open,close,act,pickPage,destiny,showProgress,back,person,closeLocked};
+  return {open,close,back,begin,continueStory,replay,legacy,skip,unread,directory,palace};
 })();

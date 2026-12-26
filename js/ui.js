@@ -19,11 +19,18 @@ const UI={
   },
   syncFestivalBadge(){
     const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state),intel=!!(state&&chamberIntelCurrent()?.kind==='npc'&&chamberIntelCurrent()?.status==='pending'&&chamberIntelCanAct());
+    const scroll=typeof FanScrollUI!=='undefined'&&FanScrollUI.unread(state);
+    const sign=$('#hsScroll');
+    if(sign){
+      sign.toggleAttribute('data-scroll-unread',scroll);
+      sign.setAttribute('aria-label',scroll?'绘卷，有新故事或可落幕的结局':'命途与绘卷');
+    }
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
+      button.toggleAttribute('data-scroll-unread',scroll);
       button.toggleAttribute('data-festival-unread',unread);
       button.toggleAttribute('data-response-pending',response);
       button.toggleAttribute('data-chamber-intel',intel);
-      button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
+      button.setAttribute('aria-label','宫务'+(scroll?'，有新故事或可落幕的结局':'')+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
     }
   },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
@@ -340,7 +347,7 @@ const UI={
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+(typeof FanScrollUI!=='undefined'?FanScrollUI.palace(state):'')+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
@@ -607,7 +614,7 @@ const UI={
       auditNext='本月可查一笔。花 '+OFFICE_AUDIT_COST+' 精力当场结案，或花 '+OFFICE_AUDIT_ASK_COST+' 精力问经手人，下旬听回话。办结都记 1 点功绩。';
       auditButton=action('去内务府选一笔账','Game.goOfficeAudit()',busy);
     }else if(reviewing){
-      auditNext='御前正在重议查账人选。请回「绘卷」续谈第四章。';
+      auditNext='御前正在重议查账人选。可在「绘卷」续谈「印在谁手」。';
       if(typeof FanScrollUI!=='undefined')auditButton=action('回绘卷续谈','FanScrollUI.open()',busy);
     }else if(cases.length){
       auditNext='你要接手查账，须备齐三份凭据，当众对证，查实谁授意冒领。';
@@ -615,11 +622,11 @@ const UI={
       const pending=state.schemes?.find(x=>x.supply&&!x.done);
       const turn=state.turn||0;
       const first=now+Math.max(state.schemeMeta?.tickTurn===turn?1:0,(state.plotMeta?.graceTurn||0)-turn);
-      const earliest=Math.max(first,fanSupplyHost(state)?fanSupplyAvailableAt(state):dailySupplyAt(state))+1;
+      const earliest=Math.max(first,dailySupplyAt(state))+1;
       auditNext=pending?'领用簿待核，'+serialTimeText(pending.clueAt)+'回来查副册。':
         courtDetained(state)?'等你能出门后，再来查看份例案。':
         !Number.isFinite(earliest)?'眼下另有要事，待风波平息后再来查看。':
-        '不论你选了哪条命途，旬首都可能有人冒你的名领绸缎。最早'+serialTimeText(earliest)+'可来查看。';
+        '旬首可能有人冒你的名领绸缎。最早'+serialTimeText(earliest)+'可来查看。';
       auditNext+=' 你可在这里查副册、请经手人作证、调取并查验传令存根。当众对证胜诉后，你就能查账。';
     }
     const caseLinks=cases.map(sc=>{
@@ -632,7 +639,7 @@ const UI={
         note(canLeave?status.next:'你暂时不能前往内务府。')+`<button type="button" class="itemrow" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${canLeave?'':'disabled'}><span>去内务府查份例案</span><span class="go">›</span></button>`;
     }).join('');
     const seatReviews=courtIntelRows().filter(canReviewSeats).map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)"><span>${esc(r.title)}</span><span>问责 ›</span></button>`).join('');
-    const permanent=feastHolder()===FEAST_ME;
+    const permanent=feastHolder()===FEAST_ME,partner=officeCoSigner(state);
     const auditStatus=mode?'你 · '+mode:state.palaceOffice?.suspended?'暂扣':courtInExile(state)&&state.palaceOffice?'暂不可用':'尚未掌握';
     const feastStatus=permanent?'你已掌宴':mine?'你承办本场':'尚未掌握';
     const latest=state.schemes?.findLast(x=>x.supply&&x.done);
@@ -640,7 +647,7 @@ const UI={
       (latest.result==='lose'?'上回份例案败诉。':''));
     const guide=cases.length?'宫权办案':mode?'宫权查账':'宫权入门';
     return `<section class="sec" data-guide-page="${guide}"><h2 class="sec-cap">你的宫权</h2>
-      ${row('份例查账',auditStatus)}${row('掌宴',feastStatus)}</section>
+      ${row('份例查账',auditStatus)}${mode==='盟友分担'?row('联署人',partner?npcLifeName(partner):'暂不能联署，可呈御前'):''}${row('掌宴',feastStatus)}</section>
       <section class="sec" data-guide-audit><h2 class="sec-cap">${cases.length?'查办份例案':mode?'本月查账':'如何取得查账权'}</h2>
       ${!cases.length&&verdict?note(verdict):''}${caseLinks}${note(auditNext)}${auditButton}</section>
       <section class="sec" data-guide-feast><h2 class="sec-cap">${permanent?'安排节宴':'如何掌宴'}</h2>
@@ -1095,16 +1102,13 @@ const UI={
         ${destiny?'':`<div class="sheet-note">也可以到宫务·行事里自己安排。</div>`}
         ${actions}
       </div>
-      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途总览</button></div>`:''}
+      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途与绘卷</button></div>`:''}
       ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="UI.dropPlot(this.dataset.id)">与实情不符，作废此条</button></div>`:''}`;
   },
   supplyActionRows(sc,plot){
     const c=sc.supply,now=xunSerial(state.time);
     if(sc.done){
-      const result=supplyDisposition(sc);
-      const credit=destinyChapterMode(state)?'':result==='expose'?'当众对证可计入立威、剪羽和清宫。':result==='peace'?'私下撤告可计入剪羽。':'';
-      return `<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">${esc((c.disposition&&c.resultText)||plot.note)}</div>
-        ${credit&&state.mainLine?.id==='fan'?`<div class="sheet-note">${credit}</div><button class="itemrow" onclick="UI.goSheet('命途')"><span>翻手为云</span><span class="go">查看进度 ›</span></button>`:''}</div>`;
+      return '<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">'+esc((c.disposition&&c.resultText)||plot.note)+'</div></div>';
     }
     const {hearing,ready,canRequestOrder,next,stage}=supplyCaseProgress(sc,now);
     const button=(action,label,enabled=true)=>`<div class="setbtns" style="margin-top:6px"><button type="button" class="btn btn-line" ${enabled&&phase==='FOCUS_SELECT'?'':'disabled'} data-id="${escAttr(sc.id)}" onclick="Game.supplyCaseAction('${action}',this.dataset.id)">${esc(label)}</button></div>`;
@@ -1156,159 +1160,22 @@ const UI={
     toast('已作废');
     this.sheetBack();
   },
-  destinyFold(cap,body){ // 命途页的折叠栏：默认收起，只把本阶与终局留在明面上
-    return `<details class="sec destiny-fold"><summary class="sec-cap">${cap}<span class="fold"></span></summary>${body}</details>`;
+  destinyFold(cap,body){
+    return '<details class="sec destiny-fold"><summary class="sec-cap">'+cap+'<span class="fold"></span></summary>'+body+'</details>';
   },
-  sheetDestiny(inside=false,chapters=''){ // 命途总览：终局与本阶固定可见，接口／五阶／赏赐／改道／清册折叠
-    const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
-    const ml=state&&state.mainLine;
-    if(!ml){
-      return back+`<div class="sec"><div class="sec-cap">命途未定</div>
-        <div class="sheet-note" style="margin-top:0">旧档未曾入梦。按你眼下的处境与手段，也可以自选一条路——完成所选命途的全部章节即可圆满，选定后从头走起。</div>
-        ${MAIN_LINE_IDS.map(id=>{const d=MAIN_LINES[id];return `<button class="destinycard" onclick="UI.askSwitch('${id}',1)">
-          <span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>
-          <span class="dc-win"><span class="dc-k">终局</span>${esc(courtGoal(d.win))}</span>
-          <span class="dc-note"><span class="dc-k">起手</span>${esc(d.stages[0].goal)}</span></button>`}).join('')}</div>`;
-    }
-    const def=MAIN_LINES[ml.id],st=def.stages[ml.stage-1];
-    const c=mlStageCheck(state,ml),pct=mlPct(c);
-    const reqRows=c?c.reqs.map(r=>{
-      const plain=r.text?r.text.replace(/\s*✓$/,''):'';
-      const numeric=`${r.label} ${Math.round(r.have)}/${Math.round(r.need)}${r.unit||''}`;
-      const val=plain===numeric?`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`:(plain||`${Math.round(r.have)} / ${Math.round(r.need)}${r.unit||''}`);
-      return `<div class="itemrow destiny-req"><span>${esc(r.label)}</span><span class="cnt">${esc(val)}${r.ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
-    }).join(''):'';
-    const chaptered=destinyChapterMode(state);
-    const chapter=chaptered?DestinyScenes.card(state,ml.stage):null;
-    const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
-    const beatRow=c?`<div class="itemrow"><span>关目</span><span class="cnt">${c.caseProof?'份例案已记功':c.beatDone?'已成':'待办'}</span></div><div class="destiny-beat">${esc(chaptered?'达到条件后，在「绘卷」主动游玩本章。':authored?fanScrollBeatText(ml):st.beat.text)}</div>`:'';
-    const steps=def.stages.map((s,i)=>{
-      const done=ml.finished||i+1<ml.stage;
-      const cur=!ml.finished&&i+1===ml.stage;
-      return `<span class="dstep${done?' done':''}${cur?' cur':''}">${i+1} ${esc(chaptered?done||cur?DestinyScenes.card(state,i+1).title:'？？？':s.title)}</span>`;
-    }).join('');
-    const switchBody=ml.finished?'':(ml.switched
-      ?'<div class="sheet-note">已改道一次，不能再改。</div>'
-      :`<div class="sheet-note">只此一次：换一条路，进度与旧债全部清零。</div>
-        ${MAIN_LINE_IDS.filter(id=>id!==ml.id).map(id=>{const d=MAIN_LINES[id];return `<button class="itemrow" onclick="UI.askSwitch('${id}')"><span>${esc(d.name)} · ${esc(d.sub)}</span><span class="go">改走›</span></button>`}).join('')}`);
-    const buffBody=[
-      ml.openingBuff?`<div class="sheet-note">${esc(ml.openingBuff)}</div>`:'',
-      def.buff?`<div class="sheet-note">开局：${esc(def.buff)}</div>`:'',
-      def.longBuff?`<div class="sheet-note">${esc(def.longBuff)}</div>`:''
-    ].filter(Boolean).join('');
-    const fanActive=ml.id==='fan'&&!ml.finished;
-    const fanSec=fanActive&&!chaptered?this.fanDestinySec():'';
-    const fanProgress=!chaptered&&fanActive&&(!chaptered||ml.stage<=5)?(chaptered||authored?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">展开 ›</span></button>':'')+this.fanDestinyProgress(ml,c):'';
-    const authoredScroll=(chaptered&&(!fanActive||ml.stage>5)||authored&&ml.finished)?'<button class="itemrow" type="button" onclick="FanScrollUI.open()"><span>绘卷</span><span class="go">查看 ›</span></button>':'';
-    const stateNote=ml.finished
-      ?`<div class="sheet-note">此路已走到头：${esc(ml.cloudEnding||def.finale)}。要不要就此收束，由你决定。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束命途</button></div>`
-      :ml.legacyFinished?`<div class="sheet-note">旧章已经圆满。可以继续绘卷续章，也可以按旧章收束。</div><div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.requestEnd()">收束旧章</button></div>`
-      :(ml.fails?`<div class="sheet-note">已记债 ${ml.fails}：路还照走，账先记着。</div>`:'');
-    if(chaptered&&typeof FanScrollUI!=='undefined'){
-      if(!inside)return FanScrollUI.directory(ml);
-      return stateNote.replace('ButterflyChronicle.requestEnd()', 'FanScrollUI.close();ButterflyChronicle.requestEnd()')+
-        chapters+(buffBody?this.destinyFold('开局之赐与长赐',buffBody):'')+
-        (switchBody?this.destinyFold('改道',switchBody):'')+this.heqinDestinyHtml();
-    }
-    return back+`<div class="sec destiny-head">
-        <div class="nd-head"><div><div class="nd-nm">${esc(def.name)}</div><div class="nd-rk">${esc(def.sub)} · ${esc(def.call)}</div></div><span class="destiny-stage num">第 ${ml.stage} / ${def.stages.length} 阶</span></div>
-        <div class="meter m-gold"><span class="meter-nm">命途</span><span class="meter-track"><span class="meter-fill" style="width:${ml.finished?100:pct}%"></span></span><span class="meter-v num">${ml.finished?'圆满':pct+'%'}</span></div>
-        <div class="destiny-win"><span class="destiny-k">终局</span><span>${esc(courtGoal(def.win))}</span></div>
-        ${stateNote}
-      </div>
-      <div class="sec"><div class="sec-cap">本阶 · ${esc(chapter?.title||st.title)}</div>
-        <div class="destiny-goal">${esc(chapter?DestinyScenes.goal(state,ml.stage):st.goal)}</div>
-        ${reqRows}
-        ${beatRow}</div>
-      ${fanProgress}${authoredScroll}
-      ${this.destinyFold('章节一览', `<div class="destiny-steps">${steps}</div>`)}
-      ${buffBody?this.destinyFold('开局之赐与长赐',buffBody):''}
-      ${switchBody?this.destinyFold('改道',switchBody):''}
-      ${fanSec}${this.heqinDestinyHtml()}`;
-  },
+  sheetDestiny(){return typeof FanScrollUI!=='undefined'?FanScrollUI.directory(state):this.heqinDestinyHtml()},
   heqinDestinyHtml(){
     const data=heqinFinaleStatus(state);if(!data)return '';
-    const unfinished=MAIN_LINE_IDS.filter(id=>!data.completed.includes(id));
-    const next=(state.mainLine?.finished||state.mainLine?.legacyFinished)?unfinished.map(id=>`<button class="itemrow" onclick="Game.continueHeqinLine('${id}')" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>接着走 · ${esc(MAIN_LINES[id].name)}</span><span class="go">›</span></button>`).join(''):'';
     const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
     return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
-      ${row('普通命途',data.completed.length+' / 3')}
-      ${MAIN_LINE_IDS.map(id=>row(MAIN_LINES[id].name,data.completed.includes(id)?'已圆满':'未圆满')).join('')}
-      ${next}
-      ${!data.unlocked?'<div class="sheet-note">三条命途都圆满后解锁；圆满一条后可接下一条，已完成的不清零。</div>':
+      ${row('不同绘卷与旧章圆满',data.progress+' / 3')}
+      ${!data.unlocked?'<div class="sheet-note">写完三种不同的故事即可解锁，旧章圆满仍计在内。</div>':
         row('帝宠 >100',String(data.favor))+row('兄长好感 >'+BOND_GATE.brother,String(data.brother))+
         row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
         row('致命道具',data.item?'已在行囊':'尚未取得')+
         '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
       </div>`;
   },
-  fanDestinyProgress(ml,check){
-    const now=xunSerial(state.time);
-    const hostile=fanHostileFactions(state);
-    const settled=(state.factions||[]).filter(f=>f.supplyTruce||f.supplyChannelLost);
-    const sc=(state.schemes||[]).find(x=>x?.supply&&!x.done);
-    const ready=sc&&now>=sc.clueAt;
-    const grace=Math.max(0,(state.plotMeta?.graceTurn||0)-(state.turn||0));
-    const firstTick=state.schemeMeta?.tickTurn===(state.turn||0)?1:0;
-    const upcoming=sc?.clueAt??(fanSupplyHost(state)?Math.max(now+Math.max(firstTick,grace),fanSupplyAvailableAt(state))+1:null);
-    const row=(title,value)=>`<div class="itemrow"><span>${esc(title)}</span><span class="cnt">${esc(value)}</span></div>`;
-    const rivals=hostile.map(f=>row(f.name,'仍在施压')).join('');
-    const outcomes=settled.filter(f=>!hostile.includes(f)).map(f=>row(f.name,f.defunct?'已瓦解':f.supplyChannelLost?'已撤手 · 失去份例门路':'已撤手')).join('');
-    const cases=(state.schemes||[]).filter(x=>x?.supply&&x.done&&x.clueShown&&
-      state.plots?.some(p=>p.id===x.id)).slice(-6).reverse();
-    const records=cases.map(x=>{
-      const result=supplyDisposition(x);
-      const title=x.supply.factionName||(result==='peace'||result==='expose'?supplyFaction(state,x.who)?.name:'')||'份例案';
-      const verdict=result==='expose'?'当众对证':result==='peace'?'私下撤告':result==='clear'?'洗清嫌疑':x.result==='lose'?'逾期结案':'已了结';
-      return `<button class="itemrow" data-id="${escAttr(x.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(title)}</span><span class="cnt">${verdict}</span><span class="go">详情 ›</span></button>`;
-    }).join('');
-    const hints={1:'凭三份证据完成当众对证，可以记下立威的关目。',
-      2:'拿到证词让对方撤告，或查实存根后当众对证，都可算剪羽实绩。',
-      3:'争取一个派系公开倒向你。撤告的派系仍需另行争取。',
-      4:'当众对证可以接掌份例核查。此前做成的公开结案也算。'};
-    const finalSteps=check?.reqs.filter(r=>!r.ok).map(r=>({
-      '仍在施压的派系':'让仍在施压的派系撤手',
-      '位份':courtGoal('晋至正三品（妃）'),
-      '份例核查权':state.palaceOffice?.suspended?'恢复份例核查权':'接掌份例核查权'
-    })[r.label]).filter(Boolean);
-    const hint=ml.stage===5?(finalSteps?.length?'还需'+finalSteps.join('、')+'。':''):hints[ml.stage];
-    const authored=typeof FanScroll!=='undefined'&&fanScrollEnabled(state);
-    const canFinish=!authored&&check?.all&&(check.beatDone||ml.stage===5);
-    return `<div class="sec"><div class="sec-cap">接下来怎么走</div>
-      ${canFinish?`<button class="itemrow" onclick="Game.finishFanMilestone()" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${ml.stage===5&&!check.beatDone?'当众定下宫务':'确认过阶'}</span><span class="go">›</span></button>`:
-        !authored&&!check?.beatDone&&hint?`<div class="sheet-note">${hint}</div>`:''}
-      ${ready?`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="Game.openSupplyCase(this.dataset.id)"><span>份例案</span><span class="cnt">${esc(supplyCaseProgress(sc,now).stage)}</span><span class="go">查办 ›</span></button>`:
-        upcoming!=null?row('份例案',(sc?'':'最早 ')+serialTimeText(upcoming)+'可查'):''}
-      ${row('份例核查权',state.palaceOffice?.suspended?'暂扣':state.palaceOffice?'在手':'尚未接掌')}
-      ${row('仍在施压',hostile.length+' 系')}${rivals}${outcomes}
-      ${records?this.destinyFold('结案实绩',records):''}</div>`;
-  },
-  fanDestinySec(){
-    const rivals=mlFanRivals(state);
-    const camps=mlFanOwnFactions(state);
-    const rankOf=w=>{const n=(state.npcs||{})[w];return (n&&n.rank)||rankTitleOf(w)||''};
-    const rows=rivals.length?rivals.map((w,i)=>`<div class="itemrow"><span>${i+1}. ${esc(w)}</span><span class="cnt">${esc(courtLabel(rankOf(w),w))}</span></div>`).join('')
-      :'<div class="sheet-note">除你这一系的人，六宫里已无人还在走动。</div>';
-    const campRows=camps.length?camps.map(f=>`<div class="itemrow"><span>${esc(f.name)}</span><span class="cnt">${esc(f.leader||'领袖未明')} · ${esc(f.attitude)}</span></div>`).join('')
-      :'<div class="sheet-note">眼下还没有一系公开站在你这边。门槛只把“态度为盟友或拉拢的派系”算作你的人。</div>';
-    return `<div class="sec"><div class="itemrow"><span>清册</span><span class="cnt">六宫尚有 ${rivals.length} 人 · 你这一系 ${camps.length} 系</span></div>
-      ${this.destinyFold('清册详情', `${rows}<div class="sec-cap">你这一系</div>${campRows}<div class="sheet-note">已死、已废、幽禁、冷宫、禁足、逐出、出家的人不再计入；新人入宫会重新计入。</div>`)}</div>`;
-  },
-  askSwitch(id,force){ // 改道：一次机会；force=旧档补选（不算改道）
-    const ml=state&&state.mainLine;
-    if(ml&&!force&&ml.switched)return;
-    const d=MAIN_LINES[id];if(!d)return;
-    const msg=force?`选定「${d.name}」·${d.sub}，从第一阶走起？`:`改走「${d.name}」？当前进度与旧债全部清零，这条机会只有一次。`;
-    if(!confirm(msg))return;
-    if(!ml){
-      startMainLine(id,true);
-      const buff=applyOpeningBuff(id); // 入梦被打断、从命途页补选：开局之赐照发
-      if(buff){chronicleAdd(buff);toast(buff,4200)}
-    }else if(!mainLineSwitch(id))return;
-    UI.renderSheet('命途');
-    toast('已定命途：'+d.name,3200);
-  },
-
   palaceWork(){
     const now=xunSerial(state.time);
     const visibleCases=new Set((state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now).map(sc=>sc.id));
@@ -2265,18 +2132,6 @@ const UI={
       $('#questModal').classList.add('on');
       return;
     }
-    if(scrollNoticeStage(q)&&destinyChapterMode(state)){
-      const info=DestinyScenes.chapterNotice(state);
-      if(info){
-        Game._questNotice={...q,title:MAIN_LINES[state.mainLine.id].name+' · '+info.title,goal:info.goal,note:info.tip};
-        $('#questTitle').textContent=q.id==='p-destiny-switch'?'绘卷 · 改道':'绘卷 · '+MAIN_LINES[state.mainLine.id].name;
-        $('#questBody').innerHTML=this.markHtml('<div class="sec"><div class="nd-nm">'+esc(info.title)+'</div><p>'+esc(info.goal)+'</p>'+
-          (info.need?'<p>还需　'+esc(info.need)+'</p>':'')+'<div class="sheet-note">'+esc(info.tip)+'</div></div>');
-        $('#questBtn').textContent='记下了';
-        $('#questModal').classList.add('on');
-        return;
-      }
-    }
     const isNew=q.kind==='new',main=q.line==='主线';
     $('#questTitle').textContent=isNew?'宫斗系统 · 要紧事':'宫斗系统 · 要紧事了结';
     const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
@@ -2308,7 +2163,7 @@ const UI={
     this.openSheet('子女详情');
   },
   openSheet(name,tabEl,param){
-    if(name==='命途'&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'&&destinyChapterMode(state)){
+    if((name==='命途'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
       return FanScrollUI.open();
     }
@@ -2317,7 +2172,7 @@ const UI={
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
+    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()||typeof FanScrollUI!=='undefined'&&FanScrollUI.unread(state)))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');
@@ -2342,7 +2197,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
-    if(name==='命途'&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'&&destinyChapterMode(state)){
+    if((name==='命途'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
       return FanScrollUI.open();
     }

@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=437">
+<link rel="stylesheet" href="css/game.css?v=445">
 <link rel="stylesheet" href="css/panel-guides.css?v=368">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=378">
@@ -78,7 +78,7 @@ if (navigator.standalone === true ||
         <button class="minibtn" onclick="Game.resetCourt()">恢复默认</button>
         <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，同品异称共用名额，默认位号也可以换到别的品级，同一张表内不可重名。正一品填 1 至 99，其他品级填 0 至 99，官女子不限。初封用首名；晋位时若该品有并列位号，可任选一名。</p>
         <p>开局中宫占正一品一席，有「皇后」用皇后，否则用首名。想与中宫并列，请填至少两席并另设位号。晋至正一品时，只有中宫空缺才可选「皇后」。其他位号沿用从一品份例和宫人编制，不自动掌权。</p>
-        <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线及命途条件沿用原品级，设为 0 会影响达成。</p>
+        <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线沿用原品级，设为 0 会影响达成。</p>
         <button class="minibtn" onclick="Game.courtRows(defaultCourtTable())">重填初始值</button>
         <div id="courtRows" oninput="Game.updateOpeningRank()"></div>
         <div>从九品　官女子　不限</div>
@@ -152,7 +152,7 @@ if (navigator.standalone === true ||
       <path class="bf-body" d="M24 27v-9m0 1-3-6m3 6 3-6"/>
     </svg><b class="hs-dot" id="hsButterflyDot" aria-hidden="true" hidden></b></button>
     <button class="hs" id="hsDressing" data-x="0.62" data-y="0.38" type="button" onclick="Fitting.open()" aria-haspopup="dialog"><i></i><span>梳妆</span></button>
-    <button class="hs" id="hsScroll" data-x="0.70" data-y="0.57" type="button" onclick="FanScrollUI.open()" aria-haspopup="dialog"><i></i><span>绘卷</span></button>
+    <button class="hs" id="hsScroll" data-x="0.70" data-y="0.57" type="button" onclick="FanScrollUI.open()" aria-haspopup="dialog"><i></i><span>绘卷<i class="hs-dot" aria-hidden="true"></i></span></button>
     <button class="hs" id="hsCraft" data-x="0.33" data-y="0.70" onclick="Game.openCraft()"><i></i><span>手作</span></button>
     <button class="hs" id="hsOut" data-x="0.52" data-y="0.40" onclick="Game.hsGoOut()"><i></i><span>出<b class="map-door-men">门</b></span></button>
     <button class="hs" id="hsCourtyard" data-x="0.64" data-y="0.53" onclick="Game.hsCourtyard()"><i></i><span>庭院</span></button>
@@ -338,13 +338,6 @@ if (navigator.standalone === true ||
     </div>
   </div>
 </dialog>
-<dialog id="fanScrollLocked" class="rules-dialog menu-gauze fan-scroll-locked" aria-labelledby="fanScrollLockedTitle" oncancel="event.preventDefault();FanScrollUI.closeLocked()">
-  <div class="rm-card">
-    <div class="rm-title" id="fanScrollLockedTitle">章节尚未解锁</div>
-    <div class="rm-body"><div id="fanScrollLockedBody"></div></div>
-    <div class="rm-ops"><button class="btn btn-line" type="button" onclick="FanScrollUI.closeLocked()">知道了</button></div>
-  </div>
-</dialog>
 <dialog id="cityPurchaseConfirm" class="rules-dialog menu-gauze" aria-labelledby="cityPurchaseTitle" aria-describedby="cityPurchaseQuote" oncancel="event.preventDefault();UI.closeNativePopup(this)">
   <div class="rm-card">
     <div class="rm-title" id="cityPurchaseTitle">确认购买</div>
@@ -357,9 +350,9 @@ if (navigator.standalone === true ||
 </dialog>
 <dialog id="butterflyEndConfirm" class="rules-dialog menu-gauze" aria-labelledby="butterflyEndConfirmTitle" oncancel="event.preventDefault();UI.closeNativePopup(this)">
   <div class="rm-card">
-    <div class="rm-title" id="butterflyEndConfirmTitle">此路已尽</div>
-    <div class="rm-body"><p>「<span id="butterflyEndRoute"></span>」已经走完。收束后，本档只可回看终章，不再继续推进。也可以留在宫中照常过日子。</p></div>
-    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('butterflyEndConfirm'))">再留一阵</button><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.enterEnding(state.mainLine.id)">收束此档</button></div>
+    <div class="rm-title" id="butterflyEndConfirmTitle">此生可落幕</div>
+    <div class="rm-body"><p>此时落幕，将以「<span id="butterflyEndRoute"></span>」为结局。落幕后本档只可回看终章与结局卡。继续游玩，结局会随境遇变化。</p></div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('butterflyEndConfirm'))">继续游玩</button><button type="button" class="btn btn-primary btn-paper" onclick="ButterflyChronicle.enterEnding()">就此落幕</button></div>
   </div>
 </dialog>
 <dialog id="butterflyEnding" class="rules-dialog butterfly-ending" aria-labelledby="butterflyEndingTitle" oncancel="event.preventDefault()">
@@ -370,6 +363,15 @@ if (navigator.standalone === true ||
       <p id="butterflyEndingText"></p>
       <div id="butterflyWakeBody" hidden><p id="butterflyWakeText"></p>
       <p>你抬手推窗。袖口上没有宫里的沉香味，只沾了一星朱色的蝶粉。</p></div>
+      <section id="lifeCard" aria-label="结局卡" hidden>
+        <img id="lifeCardImage" alt="" hidden>
+        <p id="lifeCardText"></p>
+        <div class="life-card-actions">
+          <button type="button" class="btn btn-line" id="lifeSave" onclick="LifeCard.save()">保存结局卡</button>
+          <button type="button" class="btn btn-primary btn-paper" id="lifeShare" hidden onclick="LifeCard.share()">分享结局卡</button>
+        </div>
+        <small id="lifeCardStatus" role="status"></small>
+      </section>
     </div>
     <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeNext" onclick="ButterflyChronicle.wake()">循蝶而去</button><button type="button" class="btn btn-primary btn-paper" id="butterflyWakeExit" onclick="ButterflyChronicle.leaveEnding()" hidden>回到标题</button></div>
   </div>
@@ -716,15 +718,15 @@ if (navigator.standalone === true ||
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
-<script src="js/content.js?v=440"></script>
-<script src="js/rules.js?v=444"></script>
+<script src="js/content.js?v=445"></script>
+<script src="js/rules.js?v=445"></script>
 <script src="js/wardrobe.js?v=239"></script>
 <script src="js/social-visits.js?v=437"></script>
-<script src="js/storage.js?v=420"></script>
+<script src="js/storage.js?v=445"></script>
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=444"></script>
-<script src="js/ui.js?v=439"></script>
+<script src="js/model.js?v=445"></script>
+<script src="js/ui.js?v=445"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=377"></script>
@@ -737,19 +739,20 @@ if (navigator.standalone === true ||
 <script src="js/room-pan.js?v=216"></script>
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=77"></script>
-<script src="js/butterfly-catalog.js?v=401"></script>
-<script src="js/butterfly-save-consent.js?v=151"></script>
-<script src="js/butterfly.js?v=401"></script>
-<script src="js/butterfly-chronicle.js?v=351"></script>
-<script src="js/fan-chapter-data.js?v=151"></script>
-<script src="js/fan-story.js?v=151"></script>
-<script src="js/destiny-scenes.js?v=439"></script>
-<script src="js/fan-scroll-ui.js?v=382"></script>
+<script src="js/butterfly-catalog.js?v=445"></script>
+<script src="js/butterfly-save-consent.js?v=445"></script>
+<script src="js/butterfly.js?v=445"></script>
+<script src="js/scroll-stories.js?v=445"></script>
+<script src="js/destiny-scenes.js?v=445"></script>
+<script src="js/life-endings.js?v=445"></script>
+<script src="js/life-card.js?v=445"></script>
+<script src="js/butterfly-chronicle.js?v=445"></script>
+<script src="js/fan-scroll-ui.js?v=445"></script>
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=247"></script>
-<script src="js/game.js?v=444"></script>
-<script src="js/panel-guides.js?v=440"></script>
+<script src="js/game.js?v=445"></script>
+<script src="js/panel-guides.js?v=445"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>
 </html>

@@ -4642,13 +4642,9 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const overdue=parked?[]:overdueAll;
   const stale=parked?[]:staleAll;
   const pendStale=parked?[]:pendStaleAll;
-  const hasMain=(state.plots||[]).some(p=>p.stage==='进行中'&&p.line==='主线'); // 主线断档检测：进行中的主线清零即须发布新主线，主线没有"完结散场"
-  const graceNow=(meta.graceTurn||0)>(state.turn||0); // 新入宫缓冲期不开新主线：引导内容已占剧情额度
-  const needMain=!graceNow&&!hasMain&&!state.mainLine&&eligible.some(p=>!p.rumor&&p.line!=='目标'&&!BOOKKEEPING_RE.test([p.title,p.goal,p.next].join(' '))); // 有命途时不再随机发主线：主线由三途接手
   const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
   const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
-  const mainPub=needMain&&!skipDice&&!mode&&!(due.length||overdue.length)&&((meta.lastEventTurn??-99)<(state.turn||0)); // 主线断档：到期/超期主线优先（死线当场兑现）；与在途引线、发酵条目共存可同场处置；本旬剧情额度已用掉则顺延至本旬后续行动或下一旬
-  const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,mainPub:!!mainPub,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
+  const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
   const casualLedger=!!mode?.casualVisit&&!schemeFire&&!due.length&&!overdue.length&&!stale.length&&!pendStale.length;
@@ -4673,8 +4669,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(!casualLedger&&freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
-  if(mainPub&&!schemeFire)lines.push(`【发布·新主线（可选）】剧情账中已无进行中的主线。若这两三旬里确有自然长出的线头（位份、子嗣、母族、派系、才艺、身体、眼前实事等已在演的伏笔），可开立一条新主线：从主控处境与既有伏笔长出来，与在途引线、发酵条目并行不悖——若本旬同时列有须处置的发酵条目，可同一场戏处置：了结旧事时引出新线头；新主线以剧情对话 scene 结构呈现，就此停止，不结算应对后果。若确无线头，就空着本轮不发布：不要为了填主线槽位硬编名字、硬挂期限，也不要拿不相干的在途支线改个标题充数。发布时以 statePatch.plots 新增一条 line="主线" 的台账条目（id 用 "p-" 加与内容相符的短标题，goal 写清要做什么、找谁、怎样算成，note 一句话写清走向；dueText 只写这一件事真正的期限，如「九月内」「三旬内」，没有期限就不写——起于与限期由前端按 dueText 换算，不要写 earliest/latest 数字）。${meta._mainMissed?'此前已提示开立新主线仍未见台账回写：仍无自然线头就继续空着，不必硬补。':''}`);
-  else if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
+  if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
   if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
@@ -4682,7 +4677,6 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(!due.length&&!overdue.length&&!schemeFire)lines.push('本轮只承接已给出的行事、来访、暗流或人物近况。寻常照面无需冲突，当前情无事可接时，照常办事或聊天。');
   if(due.length||overdue.length)lines.push('本旬至多突出一条主要剧情；到期剧情兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果。');
   else if(stale.length||pendStale.length)lines.push('发酵条目兑现时 hasEvent=true，给出选项或 scene 对话后停止，不结算应对后果；改写期限或作废（琐事办掉/升级/改写）则 hasEvent 可保持 false，但 statePatch.plots 与 statePatch.pending 必须回写。');
-  else if(mainPub)lines.push('新主线是可选件：确有自然线头才发，每旬至多一条；没有就空着，不必硬编。发布时以 scene 对话呈现，等待玩家应对；与发酵条目同场时 hasEvent 随那场处置戏；条目随本轮 statePatch.plots 落账，标题要与 goal 说同一件事，dueText 只写真实期限或不写。');
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
   if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，等玩家应对。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并逐字引用本场实据。不得代扣宠爱与忌惮。不按按钮判输赢；没有演出胜负时可以暂时停住。');
@@ -4710,11 +4704,11 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
       lines.push(`【自查·在途账目】以下条目仍在账上（stage=进行中）。请逐条对照截至本旬已真实发生的剧情事实（含手作记录、行囊变动、人物相处、面板数值）自查：条件其实已经满足的——东西已做成并送出/被收下、事已办成、约定已履行、数值已达成——本轮必须兑现（stage 改"已兑现"，写任务进度（积分由前端按条目发放）），不得继续挂账；确未发生的照实留账，可顺手在 note 写一句现状。客观线索仅供对照、不作裁决，以剧情事实为准：\n${rows.map((r,i)=>`${i+1}. ${r}`).join('\n')}`);
     }
   }
-  if(!casualLedger&&(ledged.length||mainPub))lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
+  if(!casualLedger&&ledged.length)lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
   if(!casualLedger&&parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
-  const self={due,overdue,stale,pendStale,mainPub:!!mainPub,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),mainPub:!!mainPub,needMain:!!needMain,fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理＋主线断档强制发布，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+(state.mainLine?mainLineBrief():'')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  const self={due,overdue,stale,pendStale,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
+  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -4742,7 +4736,7 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
   const now=xunSerial(state.time);
   const settled=[],expired=[];
   for(const old of [...(adj.overdue||[]),...(adj.due||[])]){
-    if(String(old.id)===DESTINY_PLOT_ID)continue; // 命途不设期限、不结账，只随门槛与关目推进
+    if(String(old.id)===DESTINY_PLOT_ID)continue; // 旧命途只供回看，不再结账
     const cur=(state.plots||[]).find(p=>p.id===old.id);
     if(!cur||cur.stage!=='进行中')continue;
     const snap=adj.before&&adj.before[old.id];
@@ -6785,6 +6779,9 @@ function courtCrisisEffect(s=state){const e=s?.courtCrisis?.effect;return e&&Num
 function courtInExile(s=state){return !!s?.npcLife?.downfall?.cold}
 function checkCourtStanding(s){
   if(!s?.protagonist||s.butterflyEnd||s.heqinFinale)return;
+  if(s.protagonist.dead===true||s.protagonist.alive===false){
+    s.butterflyEnd={id:'passed',turn:s.turn||0,awake:false};return;
+  }
   const favor=mlFavor(s),fear=Number(s.protagonist.attributes?.忌惮);
   if(favor>=-10&&!(fear<0))return;
   const fall=npcLifeBook(s).downfall??={};
@@ -7065,7 +7062,7 @@ function schemeTick(){ // 仅在旬首调用，写入旬首快照后同旬不再
     }
   }
   const grace=(ensurePlotMeta().graceTurn||0)>turn;
-  const rival=fanSupplyHost(state)||(!queued.length&&now>=dailySupplyAt(state)&&supplyHost(state));
+  const rival=!queued.length&&now>=dailySupplyAt(state)&&supplyHost(state);
   if(!grace&&rival&&!(state.schemes||[]).some(sc=>!sc.done&&sc.supply)&&now>=fanSupplyAvailableAt(state)){
     if(spawnScheme(state,rival,SCHEME_METHOD_BY_ID.accounts))meta.lastSpawn=now;
   }
@@ -7119,36 +7116,14 @@ function supplyDisposition(sc){
 function supplyClosedAt(s,sc){
   return sc.supply.closedAt??(sc.resolvedTurn==null?null:xunSerial(s.time)-(s.turn-sc.resolvedTurn));
 }
-function fanCaseProof(s,ml,publicOnly=false){
-  const began=ml.routeStartAt??(ml.stage===1?ml.startAt:0)??0;
-  return (s.schemes||[]).find(sc=>{
-    const result=supplyDisposition(sc);
-    if(result!=='expose'&&(publicOnly||result!=='peace'))return false;
-    const closed=supplyClosedAt(s,sc);
-    return closed==null||closed>=began;
-  });
-}
 function fanSupplyAvailableAt(s){
   const last=(s.schemes||[]).filter(sc=>sc?.supply).at(-1);
   if(!last)return 0;
   return Number(last.clueAt)+(last.result==='lose'?3:4);
 }
-function fanSupplyHost(s){
-  const ml=s.mainLine;
-  if(ml?.id!=='fan'||ml.finished||ml.stage===3)return '';
-  const check=mlStageCheck(s,ml);
-  if(!check)return '';
-  if((destinyChapterMode(s)&&(ml.stage<=4||ml.stage>=6))||(!destinyChapterMode(s)&&fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&(ml.stage===1||(ml.stage===2&&check.reqs[0].ok)||(ml.stage===4&&check.reqs[0].ok))))return '';
-  if(ml.stage===1&&check.beatDone)return '';
-  if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
-  // 执柄之途在御前交割核查权，无须为旧门槛另派一宗栽赃。
-  if(destinyChapterMode(s)&&fanScrollEnabled(s))return '';
-  if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone))&&!fanHostileFactions(s).length)return '';
-  return supplyHost(s);
-}
-// 日常案只占空闲的旬首。原命途专案仍按原关目排期，两路只立一卷。
+// 各志向共用份例原案，绘卷不自行排案。
 function dailySupplyAt(s){
-  if(!s.mainLine||auditAuthority(s)||officeUnderReview(s)||courtDetained(s)||courtCrisisActive(s)||
+  if(auditAuthority(s)||officeUnderReview(s)||courtDetained(s)||courtCrisisActive(s)||
       pendingResponse(s)||s.schemes?.some(x=>!x.done&&(x.supply||x.mainLine)))return Infinity;
   const now=xunSerial(s.time),turn=s.turn||0,meta=s.schemeMeta||{},gap=LAYOUT_RULES.opening.gap;
   const last=s.schemes?.findLast(x=>x.supply);
@@ -7288,11 +7263,6 @@ function finishSupplyCase(sc,action){
     longBuffQuestPoints(1,true);
     plot.paid=true;plot.paidXun=xunSerial(state.time);
   }
-  const stage=state.mainLine?.id==='fan'?state.mainLine.stage:0;
-  if(stage===1&&action==='expose')mainLineNoteBeat('awe');
-  if(stage===2&&action!=='clear')mainLineNoteBeat('purge');
-  if(stage===4&&action==='expose')mainLineNoteBeat('cull');
-  mainLineAfterSettle();
   chronicleAdd('份例账上的栽赃：'+message);
   return message;
 }
@@ -7688,7 +7658,6 @@ function resolveSchemeByModel(sc,result){ // 只为命途专案和旧档中已�
   chronicleAdd(`暗流「${sc.who}」：${sc.methodName||sc.aim||'出手'}——${schemeOutcomeText(r)}`);
   npcMemoryAdd(sc.who,`对主控使了${sc.methodName||sc.aim||'手段'}——${schemeOutcomeText(r)}`);
   if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 这一手已当面发作：态度当旬就翻，别留在「观望」
-  try{if(sc.mainLine)mainLineOnScheme(sc,r)}catch(e){console.warn('[命途] 发难结账失败',e)}
 }
 function applySchemeOutcome(sc,result,opt){ // result: win 挫败 / draw 勉强挡下 / lose 得手 / defuse 提前化解
   if(!sc||sc.done||ordinaryScheme(sc))return [];
@@ -7717,7 +7686,6 @@ function applySchemeOutcome(sc,result,opt){ // result: win 挫败 / draw 勉强�
   }
   chronicleAdd(`暗流「${sc.who}」：${sc.methodName||sc.aim||'出手'}——${schemeOutcomeText(result)}`);
   npcMemoryAdd(sc.who,`对主控使了${sc.methodName||sc.aim||'手段'}——${schemeOutcomeText(result)}`);
-  try{if(sc.mainLine)mainLineOnScheme(sc,result)}catch(e){console.warn('[命途] 发难结账失败',e)}
   return ch.filter(Boolean);
 }
 
@@ -8278,7 +8246,7 @@ function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一
   const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${factionPowerOf(own,state)}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
   const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
   const anyNow=live.some(f=>Number(f.stepNow)===now);
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.mainPub||adj.fest);
+  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.fest);
   const rule2=busy
     ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
     : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
@@ -8476,11 +8444,7 @@ function applyIntervention(mode){ // 插手派系争斗的前端落账：帮的�
   longBuffAfterGains(before);
   return ch.filter(Boolean);
 }
-/* ============================================================ 三途 · 命途（写死的主线）
-   前端管路线、五阶门槛、关目与过阶；模型只负责演，并在演完后写 statePatch.mainBeat。
-   命途不设期限：门槛与关目都到了就过阶，不催、不扣、不设考场。
-   存档 state.mainLine={id,stage,rankBase,maxRank,startAt,beats,switched,finished}
-   剧情账里 id='p-destiny' 的条目前端维护，模型不得回写。 */
+/* 入宫志向与旧档。p-destiny、stage、beats、旧章及其已领标记只留作历史凭据。 */
 const DESTINY_PLOT_ID='p-destiny';
 function mlAttr(s,k){return Number((((s||{}).protagonist||{}).attributes||{})[k])||0}
 function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能是他的本名：两处都要认
@@ -8494,11 +8458,6 @@ function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能
 function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
-function mlAllyCount(s,minRank){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return r?.type!=='仇恨'&&Number.isFinite(v)&&v>=BOND_GATE.destinyAlly&&rk>=minRank}).length}
-function mlSkillCount(s,min){const sk=((s||{}).protagonist||{}).skills||{};return Object.values(sk).filter(v=>Number(v)>=min).length}
-function mlSpread(s){const vs=ATTR3.map(k=>mlAttr(s,k));return Math.max.apply(null,vs)-Math.min.apply(null,vs)}
-function mlHateCount(s,min){const rels=(s||{}).relationships||{};return Object.keys(rels).filter(w=>{const r=rels[w];return r&&typeof r==='object'&&r.type==='仇恨'&&Number(r.value)>=min}).length}
-function mlFavCount(s,min){const rels=(s||{}).relationships||{},npcs=(s||{}).npcs||{};return Object.keys(rels).filter(w=>{if(w==='皇帝')return false;const r=rels[w];const v=Number(r&&typeof r==='object'?r.value:r);if(r?.type==='仇恨'||!(v>=min))return false;const rk=rankScoreOf((npcs[w]&&npcs[w].rank)||rankTitleOf(w));return rk>0&&rk<27}).length}
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
    “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
 const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
@@ -8598,256 +8557,25 @@ function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的�
   });
 }
 
-function fanFearDissolutionProof(s,ml){
-  const start=Number(ml?.routeStartAt??ml?.startAt);
-  return Number.isFinite(start)&&(s.factions||[]).some(f=>f?.fearDissolution?.rival&&f.fearDissolution.at>=start);
-}
-
-function mlAttrFloor(label,need){
-  const name=label==='才华'?'慧心':label;
-  return {label:name,need,get:s=>mlAttr(s,label),disp:(have,min)=>name+' '+have+'／要求至少 '+min};
-}
-function mlHealthReq(){
-  const base=s=>Number(s.protagonist?.constitutionBase)||mlAttr(s,'体质');
-  return {label:'气血',need:5,dir:'low',get:s=>Math.max(0,base(s)-mlAttr(s,'体质')),
-    disp:(_,max,s)=>'气血 '+mlAttr(s,'体质')+'／根基 '+base(s)+'（最多差 '+max+'）'};
-}
-function mlArtReq(count,min){
-  return {label:'才艺',need:count,get:s=>mlSkillCount(s,min),
-    disp:(have,need)=>'至少 '+need+' 门才艺各达 '+min+'（现有 '+have+' 门）'};
-}
-
 const MAIN_LINES={
-  tong:{name:'白首同心',sub:'一心之途',call:'痴心人',finale:'愿得一心人，白首不相离',win:'宠爱至少 64、知心至少 60，并演完第五阶关目「一心」',cost:'他先是皇帝，才是你的；每一分偏宠，都要有人来讨。',buff:'帝心先偏你三分：初始宠爱 +20，知心 +10',longBuff:'长赐：帝宠每涨一次，额外 +1（每旬至多 +5）',
-    stages:[
-      {title:'入眼',
-       goal:'他先得看见你，且看见的不是你的位份。',
-       reqs:[{label:'宠爱',need:30,get:s=>mlFavor(s)},
-             {label:'知心',need:12,get:s=>mlIntimacy(s)}],
-       beat:{id:'remembered',text:'他主动记住你的一件小事，并在下一回提起'},
-       slots:{block:'挡在他与后宫之间的人——例行的规矩、别人的牌子、他自己不肯多看一眼的性子',
-              help:'肯替你递话的御前太监、看得见你的主位、一句恰到好处的引荐',
-              twist:'一场雨、一件旧物、一次并不刻意的偶遇'}},
-      {title:'知意',
-       goal:'召见谢恩不算。得有一次像样的私下相处。',
-       reqs:[{label:'宠爱',need:40,get:s=>mlFavor(s)},
-             {label:'知心',need:22,get:s=>mlIntimacy(s)}],
-       beat:{id:'private',text:'一次有内容的私下相处：谈的不是赏赐，也不是请安'},
-       slots:{block:'宫里不许人有私情的那套规矩——言官、太后、中宫的耳报神',
-              help:'肯替你们遮掩的人；一间能说话的偏阁；一个不必惊动六宫的由头',
-              twist:'他烦心的事、他念着的旧人旧物、他身体不好的一夜'}},
-      {title:'交心',
-       goal:'他要能听你说一句不顺从的话，而这句话没有把你推远。',
-       reqs:[{label:'宠爱',need:48,get:s=>mlFavor(s)},
-             {label:'知心',need:34,get:s=>mlIntimacy(s)}],
-       beat:{id:'dissent',text:'你敢对他说一句逆着他意思的话，他没有走'},
-       slots:{block:'你们之间真正的那道坎——他的身份、你的处境、一个不能提的名字',
-              help:'一次只有两个人在场的时机；一件你们都放在心上过的事',
-              twist:'前朝出事、故人旧事、一场病、一封不该到的信'}},
-      {title:'独钟',
-       goal:'他得为你破一次例，并且自己担下代价。',
-       reqs:[{label:'宠爱',need:56,get:s=>mlFavor(s)},
-             {label:'知心',need:46,get:s=>mlIntimacy(s)}],
-       beat:{id:'exception',text:'他为你破例一次，并为此受了阻力或代价'},
-       slots:{block:'不许他偏心的所有东西——祖制、言官、太后、其余妃嫔的眼睛',
-              help:'一个非他不可的时刻；他自己愿意认下的那份私心',
-              twist:'一次该按规矩办却办不下去的事；一场你被推到风口上的危机'}},
-      {title:'一心',
-       goal:'把最后一句话说出口。要的不是名分，是一个回答。',
-       reqs:[{label:'宠爱',need:64,get:s=>mlFavor(s)},
-             {label:'知心',need:60,get:s=>mlIntimacy(s)}],
-       beat:{id:'vow',text:'把那句“愿得一心人”说出口，并得到他的回答'},
-       slots:{block:'最后横在中间的东西——他的身份、你的位份、一个更大的局',
-              help:'这些年你们一起攒下的每一件小事；他自己心里那点不肯认的软',
-              twist:'一个只有你们两个人在场的夜晚；一件旧物；一次几乎失去'}}
-    ]},
-  an:{name:'长乐岁安',sub:'岁岁之途',call:'惜命人',finale:'朔风如解意，容易莫摧残',win:'外貌、慧心各至少 72；气血距根基最多 5；至少 6 门才艺各达 60；无人仇恨达到 50，并渡过终局之劫',cost:'你求的是不出事；可宫里的事，从来不问你求不求。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'长赐：任何人好感每涨一次，额外 +1（每旬至多 +3）',
-    stages:[
-      {title:'立身',
-       goal:'先把自己安顿好：住处、人手、身子，一样都不能塌。',
-       reqs:[mlHealthReq()],
-       beat:{id:'home',text:'把住处与身边人理顺：谁管什么、哪里能藏东西、门口几道手'},
-       slots:{block:'宫里对新人的轻慢与盘剥——份例短、人手懒、住得偏',
-              help:'掌事姑姑、两个宫女、一个肯多说一句的旧仆',
-              twist:'一场雨、一次份例差错、一个偷懒的下人'}},
-      {title:'结善',
-       goal:'不求人人喜欢你，只求没有人非踩你一脚不可。',
-       reqs:[{label:'妃嫔交好',need:2,get:s=>mlFavCount(s,BOND_GATE.destinyGoodwill),disp:(have,need)=>`好感至少 ${BOND_GATE.destinyGoodwill} 的妃嫔：现有 ${have} 人／要求 ${need} 人`},
-             {label:'结怨',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,40),
-              disp:(have)=>`仇恨≥40 的人 ${have}（须为 0）`}],
-       beat:{id:'grudge',text:'主动化解一次小怨：赔礼、递梯子、或把话说开'},
-       slots:{block:'记着你小错的人；看你不顺眼却还不至于下手的同侪',
-              help:'一场可以递梯子的宴；一个能替你说话的人',
-              twist:'一件被误传的小事；一份送错的东西'}},
-      {title:'修艺',
-       goal:'练出几样真能拿得出手的本领。',
-       reqs:[mlArtReq(4,50)],
-       beat:{id:'grace',text:'一次不争输赢、却得了体面的露脸：献艺、抄经、侍疾、替人补台皆可'},
-       slots:{block:'抢你风头的人；一场非要分出高下的比较',
-              help:'良师、一间安静的屋子、一件拿得出手的旧物',
-              twist:'节宴、太后点人、一幅字一件事被人记住'}},
-      {title:'持盈',
-       goal:'最难的不是往上走，是有人出手时全身而退。',
-       reqs:[mlAttrFloor('外貌',66),mlAttrFloor('才华',66)],
-       beat:{id:'storm',text:'有人明着对你出手，你全身而退，且没把谁逼到绝路'},
-       slots:{block:'这一次真的冲你来的那双手——暗流、构陷、当众难堪',
-              help:'你自己攒下的眼线、人证、退路',
-              twist:'一件恰好留在你手里的东西；一个不肯作证的人'}},
-      {title:'岁安',
-       goal:'走到这里，你想要的不是赢，是没有人再敢动你。',
-       reqs:[mlAttrFloor('外貌',72),mlAttrFloor('才华',72),mlHealthReq(),mlArtReq(6,60),
-             {label:'死敌',need:0,dir:'low',unit:'人',get:s=>mlHateCount(s,50),disp:(have)=>'仇恨达到 50 的人：现有 '+have+' 人／要求 0 人'}],
-       beat:{id:'safe',text:'一场几乎让你失去一切、最终站住的劫'},
-       slots:{block:'最后一波要把你按下去的人——旧怨、派系、前朝的风向',
-              help:'这些年你留过的每一条退路、每一个人情',
-              twist:'一场大病、一次宫变风声、一件旧案翻出来'}}
-    ]},
-  fan:{name:'翻手为云',sub:'执柄之途',call:'执柄人',finale:'宫务在手，六宫再无一系与你相抗',win:'位至正三品（妃）或以上、掌份例核查权、无仍在施压的派系，并在六宫面前定下宫务',cost:'你每接过一项差事，就有人想把它夺回去。',buff:'积分 +100，忌惮 +5',longBuff:'长赐：每完成一件任务，额外 +10 积分',
-    stages:[
-      {title:'立威',
-       goal:'先让人怕你。敬可以装，怕装不出来。',
-       reqs:[{label:'位份',need:1,text:'晋一阶位份',get:(s,ml)=>mlRankNow(s)-ml.rankBase,unit:'阶'},
-             {label:'忌惮',need:30,get:s=>mlAttr(s,'忌惮')}],
-       beat:{id:'awe',text:'当众压住一个不肯低头的人，且她真的退了'},
-       slots:{block:'不服你的旧人——位份比你高、资历比你老、背后有人',
-              help:'肯替你传话的宫人；一个可以借来立威的由头',
-              twist:'一场当众的争执、一次份例差错、一句传到御前的话'}},
-      {title:'剪羽',
-       goal:'拆掉对手的一道助力，让她知道这回伸手要付代价。',
-       reqs:[{label:'拆去对手助力',need:1,get:(s,ml)=>Number(!!fanCaseProof(s,ml)||fanFearDissolutionProof(s,ml)||
-          (fanScrollEnabled(s)&&typeof FanScroll!=='undefined'&&!!FanScroll.proof(s,2))||mlFanRivals(s).length<Number(ml.fanBase??mlFanRivals(s).length))},
-             {label:'忌惮',need:42,get:s=>mlAttr(s,'忌惮')}],
-       beat:{id:'purge',text:'迫使对手撤下一名经手人、一次发难，或退出争斗'},
-       slots:{block:'你要动的那个人，与她身后的派系、娘家、旧恩',
-              help:'把柄、眼线、一个愿意替你办脏事的人',
-              twist:'一场病、一桩旧案、一次宫里丢了东西'}},
-      {title:'立系',
-       goal:'一个人杀不完六宫。得有一系人替你看着、替你办、替你顶。',
-       reqs:[{label:'倒向你的派系',need:1,unit:'系',get:s=>mlFanOwnFactions(s).length,
-              disp:(have,need)=>`肯与你共进退的派系 ${have} 系（须不少于 ${need}）`},
-             {label:'从五品及以上盟友',need:1,get:s=>mlAllyCount(s,rankScoreOf('才人')),unit:'人',
-              disp:(have,need)=>`从五品及以上、好感 ≥${BOND_GATE.destinyAlly} 的妃嫔 ${have}/${need} 人`},
-             {label:'忌惮',need:50,get:s=>mlAttr(s,'忌惮')}],
-       beat:{id:'banner',text:'让一派公开改口：或扶人上位后倒向你，或受降一系'},
-       slots:{block:'不肯倒向你的那一系；被你要扶的那个人自己的心思',
-              help:'一个够得着的位子、一次派系内部的裂缝、一份足够重的人情',
-              twist:'派系领袖出事、宫里重新排位、前朝风向变了'}},
-      {title:'清宫',
-       goal:'把内务府的一桩差事握在自己手里。',
-       reqs:[{label:'份例核查权',need:1,text:'掌握份例核查权',get:s=>Number(!!s.palaceOffice&&!s.palaceOffice.suspended)},
-             {label:'忌惮',need:58,get:s=>mlAttr(s,'忌惮')}],
-       beat:{id:'cull',text:'当众对清一桩份例旧账，接手或保住份例核查'},
-       slots:{block:'想夺回核查差事的经手人与背后的派系',
-              help:'你这一系的刀、御前的默许、一桩足够大的罪证',
-              twist:'一次大宴、一道圣旨、一桩翻出来的旧案'}},
-      {title:'独掌',
-       goal:'让最后一个还在发难的派系退让，在六宫站稳。',
-       reqs:[{label:'仍在施压的派系',need:0,dir:'low',unit:'系',get:s=>fanHostileFactions(s).length},
-             {label:'位份',need:rankScoreOf('妃'),text:'位份达到正三品（妃）或以上',get:s=>mlRankNow(s)},
-             {label:'份例核查权',need:1,text:'掌握份例核查权',get:s=>Number(!!s.palaceOffice&&!s.palaceOffice.suspended)}],
-       beat:{id:'cloud',text:'在六宫面前定下宫务安排，最后一个敌对派系退让或承认安排'},
-       slots:{block:'最后一个不肯让出宫务的派系；帝与太后要听明白你的安排',
-              help:'你这些年布下的每一颗子；一个不得不动手的时机',
-              twist:'一场宫变风声、一次大丧、一道迟来的旨意'}}
-    ]}
+  tong:{name:'白首同心',sub:'一心之途',wish:'愿他卸下冕旒，肯同我说一句真心话。',buff:'宠爱 +20，知心 +10',longBuff:'帝宠每涨一次，额外 +1（每旬至多 +5）'},
+  an:{name:'长乐岁安',sub:'岁岁之途',wish:'愿这方小院，年年都能安稳地过冬。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'好感每涨一次，额外 +1（每旬至多 +3）'},
+  fan:{name:'翻手为云',sub:'执柄之途',wish:'愿有一日，六宫的事也听我说一句。',buff:'积分 +100，忌惮 +5',longBuff:'每完成一件任务，额外 +10 积分'}
 };
-const MAIN_LINE_IDS=['tong','an','fan'];
-
-// 和亲线仍沿用原有命途；秀女的翻手为云从绘卷主动开折。
-function fanScrollEnabled(s){return s?.mainLine?.id==='fan'&&(!s.openingRoute?.id||['normal','xiunv'].includes(s.openingRoute.id));}
-function destinyChapterMode(s){return typeof DestinyScenes!=='undefined'&&DestinyScenes.enabled(s);}
-function fanScrollBeatText(ml){
-  return ['当众替人留座，让主事的人退一步','让对手失去一道真实助力','让自己这一系当众站队','在中宫的安排里保住或夺回宫务','在六宫面前定下新的安排'][Number(ml?.stage)-1]||'';
-}
-
-
-function mlStageCheck(s,ml){
-  if(!s||!ml)return null;
-  const d=MAIN_LINES[ml.id];if(!d)return null;
-  const st=d.stages[ml.stage-1];if(!st)return null;
-  let reqs=st.reqs.map(r=>{
-    let have=0;try{have=Number(r.get(s,ml))||0}catch(e){have=0}
-    const need=(typeof r.need==='function')?(Number(r.need(s,ml))||0):r.need; // 门槛可随开局人数浮动（翻手为云·剪羽）
-    const ok=(r.dir==='low')?(have<=need):(have>=need);
-    const body=r.disp?r.disp(have,need,s):(r.text?r.text:(r.label+' '+Math.round(have)+'/'+need+(r.unit||'')));
-    return {label:r.label,have,need,ok,dir:r.dir||'high',text:courtGoal(body,s)+(ok?' ✓':'')};
-  });
-  if(destinyChapterMode(s))reqs=DestinyScenes.reqOverride(s,ml.stage,reqs);
-  const authored=destinyChapterMode(s)||(fanScrollEnabled(s)&&typeof FanScroll!=='undefined');
-  const caseProof=!authored&&ml.id==='fan'&&['awe','purge','cull'].includes(st.beat.id)?fanCaseProof(s,ml,st.beat.id!=='purge'):null;
-  const beatDone=!!ml.finished||(destinyChapterMode(s)?!!ml.destinyBook?.chapters?.[ml.stage]?.done:ml.beats?.[st.beat.id]!=null)||!!caseProof||
-    (!authored&&ml.id==='fan'&&st.beat.id==='purge'&&fanFearDissolutionProof(s,ml));
-  return {def:d,st,reqs,all:reqs.every(x=>x.ok),beatDone,caseProof,done:reqs.every(x=>x.ok)&&beatDone};
-}
-function mlPct(c){
-  if(!c)return 0;
-  let sum=0;
-  for(const x of c.reqs){
-    if(x.ok){sum+=1;continue}
-    if(x.dir==='low'){sum+=x.need>0?Math.max(0,1-x.have/x.need):0}
-    else sum+=x.need>0?Math.max(0,Math.min(0.95,x.have/x.need)):0;
-  }
-  const reqAvg=c.reqs.length?sum/c.reqs.length:1;
-  return Math.round((reqAvg*0.8+(c.beatDone?0.2:0))*100);
-}
-function mainLinePlot(){
-  if(!state)return null;
-  let p=(state.plots||[]).find(x=>x.id===DESTINY_PLOT_ID);
-  if(!p){p={id:DESTINY_PLOT_ID,line:'主线',title:'命途',stage:'进行中',earliest:null,latest:null,dueText:'',goal:'',note:'',touch:xunSerial(state.time),staleMiss:0};(state.plots=state.plots||[]).push(p)}
-  return p;
-}
-function mainLineSync(){
-  const ml=state&&state.mainLine;if(!ml)return null;
-  const c=mlStageCheck(state,ml);if(!c)return null;
-  const p=mainLinePlot();
-  p.line='主线';
-  const chapter=destinyChapterMode(state)?DestinyScenes.card(state,ml.stage):null;
-  p.title=c.def.name+'·'+(chapter?.title||c.st.title);
-  p.goal=chapter?DestinyScenes.goal(state,ml.stage):c.st.goal;
-  if(chapter)(state.system??={}).activeQuest=ml.finished?c.def.name+(ml.cloudEnding?'·卷终':'·圆满'):p.title+'：'+p.goal;
-  p.earliest=ml.startAt||null;p.latest=null; // 命途不设期限：剧情账里只记起于，不挂限期
-  p.dueText='';
-  p.stage=ml.finished?'已兑现':'进行中';
-  if(ml.finished){p.note='此路已走到头：'+(ml.cloudEnding||c.def.finale)}
-  else{
-    const gaps=c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,''));
-    p.note='第'+ml.stage+'阶：'+(c.beatDone?'关目已成，':'关目待办，')+(gaps.length?'还差 '+gaps.join('、'):c.beatDone?'本阶条件齐备':'门槛已足，只差关目')+(ml.fails?'；已记债 '+ml.fails+'/2':'');
-    if(ml.id==='fan')p.note+='；仍在施压 '+fanHostileFactions(state).length+' 系';
-  }
-  p.touch=xunSerial(state.time);
-  return {p,c};
-}
-function startMainLine(id,silent){
-  const def=MAIN_LINES[id];if(!def||!state)return false;
-  const now=xunSerial(state.time);
-  const st=def.stages[0];
-  const rk=mlRankNow(state);
-  state.mainLine={id,stage:1,rankBase:rk,maxRank:rk,startAt:now,beats:{},fails:0,debt:0,
-    fireOpen:false,fireScheme:null,blocked:false,hard:false,switched:false,finished:false,beatWait:0};
-  if(id==='fan'){
-    state.mainLine.fanBase=mlFanRivals(state).length; // 起手时六宫还有多少人：剪羽的门槛按这个折算
-    state.mainLine.routeStartAt=now;
-    if(!destinyChapterMode(state)&&typeof FanScroll!=='undefined')FanScroll.seed(state);
-  }
-  if(destinyChapterMode(state))DestinyScenes.noteContacts(state);
-  state.system=state.system||{};
-  for(const p of (state.plots||[])){ // 旧档遗留的“主线”条目并到命途之下，剧情账只留一条主线
-    if(p&&p.id!==DESTINY_PLOT_ID&&p.line==='主线'&&p.stage==='进行中'){
-      p.line='支线';p.note=(p.note?p.note+'；':'')+'归入命途之下的支线';
-    }
-  }
-  state.system.mainQuests='命途「'+def.name+'」：'+def.sub;
-  state.system.activeQuest=def.name+'·'+st.title+'：'+st.goal;
-  const {p}=mainLineSync();
-  chronicleAdd('入梦定途：愿作'+def.call+'，走「'+def.name+'」——'+def.sub+'。');
-  if(!silent)queueQuest({kind:'new',id:'p-destiny-1',title:p.title,goal:p.goal,note:destinyChapterMode(state)?'在绘卷主动开始本章。':'第一阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(state.mainLine):st.beat.text),dueText:''});
+const MAIN_LINE_IDS=Object.keys(MAIN_LINES);
+function startMainLine(id){
+  if(!state||state.mainLine||!MAIN_LINE_IDS.includes(id))return false;
+  const def=MAIN_LINES[id];
+  state.mainLine={id,startAt:xunSerial(state.time)};
+  (state.system??={}).mainQuests='入宫志向 · '+def.name;
+  state.system.activeQuest='';
+  chronicleAdd('入梦时许下「'+def.name+'」之愿。');
   return true;
 }
-function applyOpeningBuff(id){ // 入梦定线时的一次性开局赏赐；改道与旧档补记不发；同一档只发一次
-  if(!state||!id)return '';
+function applyOpeningBuff(id){ // 只在初次定志时给一次，读入旧档不补发。
+  if(!state?.mainLine||id!==state.mainLine.id||!MAIN_LINE_IDS.includes(id)||state.mainLine.openingBuff||state.mainLine.openingSettled)return '';
   const p=state.protagonist||{};
-  const ml=state.mainLine;
-  if(ml&&ml.openingBuff)return ''; // 已经领过：入梦重进、手滑连点都不再叠加
+  const ml=state.mainLine; // 已经领过：入梦重进、手滑连点都不再叠加
   let text='';
   if(id==='tong'){
     const rels=state.relationships=state.relationships||{};
@@ -8874,13 +8602,6 @@ function applyOpeningBuff(id){ // 入梦定线时的一次性开局赏赐；改�
   }
   if(text&&ml)ml.openingBuff=text; // 记在命途上：命途页可查，也不会再发第二次
   return text;
-}
-function grantMissedOpeningBuff(){ // 刚开局却漏领（入梦被打断、从命途页补选）：读档时补发一次，旧档不追溯
-  if(!state||!state.mainLine||state.mainLine.openingBuff)return '';
-  if((state.turn||0)>6)return '';
-  const b=applyOpeningBuff(state.mainLine.id);
-  if(b){chronicleAdd(b);toast(b,4200)}
-  return b;
 }
 function openingWooActive(){
   const w=state&&state.openingWoo;
@@ -8989,116 +8710,6 @@ function longBuffQuestPoints(n,silent){ // 翻手为云：每兑现一件任务�
   p.points=(Number(p.points)||0)+add;
   if(!silent)toast('命途长赐：任务积分 +'+add,2600);
   return add;
-}
-function mainLineAdvance(){
-  const ml=state&&state.mainLine;if(!ml||ml.finished)return false;
-  const def=MAIN_LINES[ml.id];if(!def)return false;
-  const now=xunSerial(state.time),st=def.stages[ml.stage-1];
-  chronicleAdd(destinyChapterMode(state)?'命途「'+def.name+'」第'+ml.stage+'阶已过，见绘卷「'+DestinyScenes.card(state,ml.stage).title+'」。':'命途「'+def.name+'」第'+ml.stage+'阶「'+st.title+'」已过：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):st.beat.text)+'。');
-  if(ml.stage>=def.stages.length){
-    ml.finished=true;ml.finishedAt=now;ml.beats={};
-    if(heqinSecret(state))state.heqinCompletedLines=heqinCompletedLines(state);
-    mainLineSync();
-    const p=mainLinePlot();p.stage='已兑现';p.note='此路已走到头：'+(ml.cloudEnding||def.finale);
-    queueQuest({kind:'done',id:'p-destiny-final',title:def.name+'·此路已尽',goal:ml.cloudEnding||def.finale,note:'终局条件达成；要不要就此收束，由你决定',dueText:''});
-    return true;
-  }
-  ml.stage++;
-  const nx=def.stages[ml.stage-1];
-  ml.startAt=now;ml.fireOpen=false;ml.fireScheme=null;ml.fails=0;ml.debt=0;ml.beats={};ml.beatWait=0;
-  state.system.activeQuest=def.name+'·'+nx.title+'：'+nx.goal;
-  const {p}=mainLineSync();
-  queueQuest({kind:'new',id:'p-destiny-'+ml.stage,title:p.title,goal:p.goal,note:destinyChapterMode(state)?'在绘卷主动开始本章。':'第'+ml.stage+'阶关目：'+(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'?fanScrollBeatText(ml):nx.beat.text),dueText:''});
-  return true;
-}
-function mainLineNoteBeat(v){
-  const ml=state&&state.mainLine;if(!ml||ml.finished||!v||(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')))return false;
-  const c=mlStageCheck(state,ml);if(!c)return false;
-  const raw=String(v).trim().toLowerCase(),id=String(c.st.beat.id).toLowerCase();
-  if(!raw)return false;
-  if(raw===id||raw===String(ml.stage)+'.'+id||raw.indexOf(id)>=0||raw.indexOf(String(c.st.beat.text))>=0){
-    ml.beats[c.st.beat.id]=state.turn;return true;
-  }
-  return false;
-}
-function mainLineAfterSettle(chapter=null){
-  const ml=state&&state.mainLine;if(!ml)return;
-  if(ml.finished)return;
-  if(destinyChapterMode(state))DestinyScenes.noteContacts(state);
-  const rk=mlRankNow(state);
-  if(rk>ml.maxRank)ml.maxRank=rk;
-  else if(rk<ml.maxRank)ml.demoted=true; // 降过位：长乐岁安线的"未降位"从此不再满足
-  const c=mlStageCheck(state,ml);
-  mainLineSync();
-  if(!c)return;
-  if(destinyChapterMode(state)){
-    ml.forcePass=false;ml.beatWait=0;
-    if(c.done&&chapter?.route===ml.id&&chapter.k===ml.stage&&chapter.c===ml.destinyBook?.chapters?.[ml.stage])mainLineAdvance();
-    return;
-  }
-  if(ml.forcePass&&(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'))ml.forcePass=false;
-  if(ml.forcePass){
-    ml.forcePass=false;
-    // 旧档的命途考仍可作关目凭据，但不替代终局的数值与状态条件。
-    if(ml.stage===c.def.stages.length&&!c.all){
-      chronicleAdd('命途「'+c.def.name+'」：这一关赢了，终局条件仍未齐。');
-      mainLineSync();return;
-    }
-    mainLineAdvance();return;
-  }
-  if(c.done){mainLineAdvance();return}
-  if(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'){ml.beatWait=0;return}
-  if(c.all&&!c.beatDone){
-    ml.beatWait=(ml.beatWait||0)+1;
-    if(ml.beatWait===4)chronicleAdd('命途「'+c.def.name+'」：门槛已足，只差一场戏——'+c.st.beat.text+'。');
-  }else ml.beatWait=0;
-}
-function mainLineOnScheme(sc,result){
-  const ml=state&&state.mainLine;if(!ml||!sc||!sc.mainLine||ml.finished)return;
-  if(sc.mlStage!=null&&sc.mlStage!==ml.stage)return;
-  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined'))return;
-  const def=MAIN_LINES[ml.id];if(!def)return;
-  const st=def.stages[ml.stage-1];
-  ml.fireOpen=false;ml.fireScheme=null;
-  if(result==='win'||result==='defuse'){
-    ml.beats[st.beat.id]=state.turn; // 旧档遗留的命途考：赢了以战代关目
-    ml.forcePass=true;
-    chronicleAdd('命途（'+st.title+'）：'+(result==='win'?'你接住了这一手':'你抢先按住了')+'——以战代关目，此阶算过。');
-  }else if(result==='draw'){
-    chronicleAdd('命途（'+st.title+'）：勉强挡下，这一关先记着。');
-  }else{
-    ml.fails=(ml.fails||0)+1;ml.debt=(ml.debt||0)+1;
-    chronicleAdd('命途（'+st.title+'）：你败了这一手，记一债（'+ml.fails+'）。');
-  }
-  mainLineSync();
-}
-function mainLineBrief(){
-  const ml=state&&state.mainLine;if(!ml)return '';
-  const def=MAIN_LINES[ml.id];if(!def)return '';
-  const st=def.stages[ml.stage-1];if(!st)return '';
-  if(ml.finished)return '\n【命途·'+def.name+'】终局条件已达成（'+(ml.cloudEnding||def.finale)+'）。玩家若选择收束，可进入结局篇；不主动收束则照常过日子。';
-  const c=mlStageCheck(state,ml);
-  const gaps=c?c.reqs.filter(x=>!x.ok).map(x=>x.text.replace(/\s*✓$/,'')):[];
-  if(destinyChapterMode(state)||(fanScrollEnabled(state)&&typeof FanScroll!=='undefined')){
-    const book=ml.fanScroll;
-    const restricted=book?.facts?.noPrivateVisit;
-    const child=restricted&&(state.heirs||[]).find(h=>h&&(h.id||h.name)===restricted&&!h.dead&&h.alive!==false);
-    return '\n【命途·'+def.name+'】主线关目只在玩家主动打开「绘卷」时推进。不要在日常对话、铺排或旬首代演关目，不得补写这条主线的角色、认亲、恩怨或宫务结果，不要写 mainBeat。可以承接已明载于大事记的事实；普通暗流照常。'+
-      (child?'御前已定：主控不得单独见'+child.name+'，不安排私下见面。':'');
-  }
-  const lines=[];
-  lines.push('【命途·'+def.name+'（'+def.sub+'）第'+ml.stage+'阶「'+st.title+'」】不设期限：门槛与关目都到了才算过阶。');
-  lines.push('目标：'+st.goal);
-  lines.push('门槛：'+(gaps.length?'还差 '+gaps.join('、'):'数值已足')+'；关目：'+st.beat.text+(c&&c.beatDone?'（已演毕）':'（必须在本阶的戏里真演出来，只报数值不算）'));
-  lines.push('本阶接口：阻力——'+st.slots.block+'；助力——'+st.slots.help+'；意外——'+st.slots.twist+'。在途引线只要人物、事由、地点对得上接口，就并进同一场戏推进，别另开一场；一场最多吸收两条引线。');
-  if(ml.beatWait>=4&&c&&c.all&&!c.beatDone)lines.push('门槛早够了，却一直没演关目：本旬务必把「'+st.beat.text+'」演出来。');
-  if(ml.id==='fan'){
-    const rivals=fanHostileFactions(state).map(f=>f.name);
-    lines.push('【翻手为云·清册】仍在施压的派系：'+(rivals.join('、')||'无')+'；份例核查：'+(state.palaceOffice?.suspended?'暂扣':state.palaceOffice?'在手':'未掌握')+'。中立妃嫔不计入终局门槛。');
-    lines.push('份例案和宫权由前端结算，不得另写领用簿证据、份例权或已立停争约的派系出手。普通场合可写有来由的撤差、倒戈、退让；派系的新闻须和现有记录一致。');
-  }
-  lines.push('命途的剧情账条目（p-destiny）由前端维护：不要改它的 title/goal/note/dueText/stage。关目演完时，在 statePatch 里写 "mainBeat":"'+st.beat.id+'"；没有真演就不要写。');
-  return '\n'+lines.join('\n');
 }
 function personaActTable(){ // 本档在场人物的性情→言行对照（只列存档里真实出现的性情词）
   if(!state)return '';
@@ -9488,7 +9099,7 @@ function dialogueEffectTick(s){
   }
 }
 function settleDialogueFacts(s,p,ctx,rows){
-  if(!ctx||ctx.scheme||ctx.intrigue||ctx.destiny||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked)return [];
+  if(!ctx||ctx.scheme||ctx.intrigue||ctx.investigation||ctx.supplyHearing||ctx.promotion||p._exitBlocked)return [];
   const facts=Array.isArray(p.dialogueFacts)?p.dialogueFacts.slice(0,16)
     .sort((a,b)=>dialogueIndex(a.line)-dialogueIndex(b.line)):[];
   const notes=settleIncomingGifts(s,ctx,rows,facts);
@@ -11333,33 +10944,6 @@ function npcMoveBrief(){
   const news=npcLifeReadyNews().filter(row=>!privateCourtNews(row.kind)).map(row=>row.text);
   return news.length?'\n【宫中已公开】这些是已定的消息，可供演绎参考，勿另造原因或把私事写作公开：'+news.join('；'):'';
 }
-function mainLineSwitch(id){
-  const ml=state&&state.mainLine;if(!ml||!MAIN_LINES[id]||id===ml.id)return false;
-  if(ml.switched)return false;
-  const oldName=(MAIN_LINES[ml.id]||{}).name||ml.id;
-  const next=MAIN_LINES[id];
-  chronicleAdd('改道：舍「'+oldName+'」，自「'+next.name+'」重走。');
-  const oldSchemes=(state.schemes||[]).filter(sc=>sc&&sc.mainLine&&!sc.done);
-  for(const sc of oldSchemes){sc.done=true;sc.stage='已了';sc.result='defuse';}
-  startMainLine(id,true);
-  state.mainLine.switched=true;
-  state.mainLine.switchedAt=xunSerial(state.time);
-  mainLineSync();
-  queueQuest({kind:'new',id:'p-destiny-switch',title:'改道 · '+next.name+'·'+next.stages[0].title,goal:next.stages[0].goal,note:'从头走起；这一条路的积分与旧账都已清零',dueText:''});
-  return true;
-}
-function ensureMainLine(){ // 旧档补记：没有命途按现状推一条，别让老档卡死
-  if(!state||state.mainLine)return state&&state.mainLine;
-  if((state.turn||0)<=0)return null; // 新档由入梦定线
-  const tong=mlFavor(state)*0.6+mlIntimacy(state)*1.2;
-  const bal=ATTR3.map(k=>mlAttr(state,k)).reduce((a,b)=>a+b,0)/ATTR3.length-mlSpread(state)*0.5-mlHateCount(state,50)*4;
-  const fan=mlAttr(state,'忌惮')*1.2+mlHateCount(state,50)*5; // 威势重、仇家多、宫里怕她：才推到翻手为云
-  const id=(fan>tong&&fan>bal)?'fan':(tong>=bal?'tong':'an');
-  startMainLine(id,true);
-  chronicleAdd('旧档补记命途：按你眼下的处境与威势，系统替你认定——「'+MAIN_LINES[id].name+'」。');
-  return state.mainLine;
-}
-
 function palaceExtraNotices(s,{baseline=false}={}){
   const turn=Number(s?.turn)||0,now=xunSerial(s?.time);
   const out=[];
@@ -11390,18 +10974,11 @@ function schedulePalaceNotices(){
     checkPlotNotices();
   });
 }
-// 章节提醒沿用原收讫键。排队期间若已改道、过章或收卷，不再弹出旧章。
-function scrollNoticeStage(q){
-  const m=q?.kind==='new'&&/^p-destiny-(\d+|switch)$/.exec(q.id);
-  return m?(m[1]==='switch'?1:Number(m[1])):0;
-}
-function currentScrollNotice(q){
-  const k=scrollNoticeStage(q),ml=state?.mainLine;
-  return !k||!!(ml&&!ml.finished&&k===Number(ml.stage)&&(!q.scrollRoute||ml.id===q.scrollRoute));
-}
+// 旧章节即使曾排队，读档后也不再弹出。
+function currentScrollNotice(q){return !/^p-destiny(?:-|$)/.test(q?.id||'')}
 function queueQuest(q){
   if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
-  if(scrollNoticeStage(q)&&state?.mainLine)q={...q,scrollRoute:state.mainLine.id};
+  if(!currentScrollNotice(q))return false;
   Game._questQueue=Array.isArray(Game._questQueue)?Game._questQueue.filter(currentScrollNotice):[];
   if(Game._questNotice&&Game._questNotice.kind===q.kind&&Game._questNotice.id===q.id)return false;
   if(Game._questQueue.some(x=>x.kind===q.kind&&x.id===q.id))return false;
@@ -11475,7 +11052,6 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
 function checkMainQuestNotices(){return checkPlotNotices()}
 function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
   if(!state||!Array.isArray(state.plots))return;
-  try{ensureMainLine()}catch(e){console.warn('[命途] 旧档补记失败',e)}
   checkMainQuestNotices();
   const now=xunSerial(state.time);
   const main=state.plots.find(p=>p.line==='主线'&&p.stage==='进行中'&&p.id!==DESTINY_PLOT_ID)||null;
@@ -11977,7 +11553,7 @@ function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注�
   const win=emperorVisitInterval(state,favor);
   const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
   const stage=emperorStage(e.intimacy);
-  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.mainPub||ctx.skipDice||ctx.playerAct);
+  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.skipDice||ctx.playerAct);
   const lines=[`【恩宠账】宠爱 ${favor}（每 ${win} 旬须至少一次有内容相处，现距上次 ${Math.max(0,gap)} 旬）；知心阶段「${stage}」${e.hisState?`；他近来：${e.hisState}`:''}。世界后台给帝安排一处注意力落点（这旬他看了谁、宿在何处、为何事烦），主控可感知的部分写入 haremNews；本旬与主控有相处则不必单写。`];
   let due=false;
   if(openVows.length){
@@ -12565,7 +12141,7 @@ function tickHeirFamily(){
   for(const h of heirMine(state)){
     const f=heirFamilyOf(h);
     if(f.request&&f.request.turn<now&&!f.request.done){
-      f.missed=f.request.kind;f.request.done='expired';
+      f.missed=f.request.kind;f.missedAt=f.request.turn;f.request.done='expired';
     }
     if(queued||heirAgeOf(h,now)<2||!heirCanLearn(h)||f.request?.turn===now)continue;
     const age=heirAgeOf(h,now),kind=age<=12?(hashStr(h.name+now+'kind')%2?'play':'garden'):'talk';
@@ -12625,7 +12201,7 @@ function heirFamilyRecord(h,kind,text,memory,gain=0){
   f.used??={};f.used[kind]=state.turn;
   f.lastTurn=state.turn;
   if(f.request?.turn===state.turn&&f.request.kind===kind)f.request.done=true;
-  if(f.missed===kind)delete f.missed;
+  if(f.missed===kind){delete f.missed;delete f.missedAt}
   (f.memories??=[]).push({turn:state.turn,kind,memory:String(memory||HEIR_FAMILY_ACTS[kind].label).slice(0,80),text:String(text).slice(0,300)});
   f.memories=f.memories.slice(-8);
   h.growth.parentVisits=(h.growth.parentVisits||0)+1;
@@ -14637,16 +14213,6 @@ function heqinCompletedLines(s){
   if((s?.mainLine?.finished||s?.mainLine?.legacyFinished)&&MAIN_LINE_IDS.includes(s.mainLine.id))set.add(s.mainLine.id);
   return [...set];
 }
-function heqinContinueLine(s,id){
-  if(s!==state||!heqinSecret(s)||s.openingRoute.unifiedDestiny||!(s.mainLine?.finished||s.mainLine?.legacyFinished)||!MAIN_LINE_IDS.includes(id))return false;
-  const complete=heqinCompletedLines(s);
-  if(complete.includes(id))return false;
-  s.heqinCompletedLines=complete;
-  if(!startMainLine(id,true))return false;
-  // 改走第 2、3 道时，已发生的晋封仍可作为立威门槛的依据。
-  if(id==='fan'){s.mainLine.rankBase=Math.min(s.mainLine.rankBase,rankScoreOf('妃'));mainLineSync()}
-  return true;
-}
 function heqinFinaleStatus(s=state){
   if(!heqinSecret(s)||s.openingRoute.unifiedDestiny||s.familyHouse?.secret!==true)return null;
   const h=s.familyHouse,turn=Number(s.turn)||0;
@@ -14655,9 +14221,12 @@ function heqinFinaleStatus(s=state){
   const contact=last!=null&&turn>=last&&turn-last<=HEQIN_CONTACT_GAP&&h.exposedAt==null;
   const item=(s.inventory||[]).find(it=>Number(it?.count)>0&&!it.displayed&&
     (it.heqinRelic===true||hiddenFormulaProduct(it.hiddenFormula)?.product?.kind==='death'));
-  const unlocked=MAIN_LINE_IDS.every(id=>completed.includes(id));
+  // 和亲旧档的专属终局保留原有解锁进度。新绘卷按不同故事计，不能靠重温叠加。
+  const stories=new Set((s.lifeScroll?.stories||[]).filter(r=>r.status==='done'&&r.kind&&r.scenes?.length>=2)
+    .map(r=>r.kind));
+  const progress=Math.min(3,completed.length+stories.size),unlocked=progress===3;
   const favor=mlFavor(s);
-  return {completed,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
+  return {completed,progress,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
     ready:unlocked&&favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
 // 自拟预设只确立身世，不启动旧版和亲路线，也不让另一门家世接管家书。
@@ -17871,7 +17440,7 @@ function buildOpeningWorld(proto,table=null){
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
     {title:'迷糊蝶',depth:'',
-      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。它带你去看三条命途，由你选定一条：十章，每章有门槛与一场必须演出来的关目，不设期限，都到了才过阶。点宫务·行事里的「要紧事」，在长远目标里可看命途走到第几阶、还差什么。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。宫务有了新消息，可到「绘卷」看一看。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处${ownPalace?'':'、去给主位'+openingName(main.name)+'请安'}、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
@@ -19082,13 +18651,31 @@ function sceneBgFileOf(where,home){ // 只认去处本身：认不出时留空�
 /* 宫权。核查仍只认 palaceOffice，宴差以赴宴所用的旬号为准。 */
 function officeUnderReview(s=state){
   const legacy=s.mainLine?.fanScroll?.chapters?.[4],current=s.mainLine?.destinyBook?.chapters?.[4];
-  return s.mainLine?.id==='fan'&&s.mainLine.stage===4&&
+  return !s.lifeScroll?.officeReturned&&!!s.palaceOffice?.suspended&&s.mainLine?.id==='fan'&&s.mainLine.stage===4&&
     (legacy?.terms==='heard'&&!legacy.done||current?.officeHeard&&!current.done);
 }
 function auditAuthority(s=state){
   const office=s.palaceOffice;
   if(!office||office.suspended||courtInExile(s))return '';
   return office.staffing||(office.delegated?'御前裁定':'自行裁定');
+}
+// 协办人只认当面应下并具名的人。旧章没有新式任命时沿用当年的分工。
+function officePartnerEligible(s,id,legacy=false){
+  const n=s.npcs?.[id];
+  if(!id||!n||n.known===false||!isConsortNpc(id,n)||rankTitleOf(n.rank)==='皇后')return false;
+  if(!legacy&&(layoutRelation(s,id).value<BOND_GATE.destinyAlly||rankScoreOf(n.rank)<rankScoreOf('才人')))return false;
+  const groups=[protagonistFactionOf(s),...mlFanOwnFactions(s)];
+  return groups.some(f=>f&&(factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id)));
+}
+function officeCoSigner(s,sc=null){
+  if(auditAuthority(s)!=='盟友分担')return '';
+  const appointed=s.palaceOffice.partner,old=s.mainLine?.destinyBook?.chapters?.[3];
+  const id=appointed?.id||old?.facts?.assignment?.who,n=s.npcs?.[id];
+  if(!officePartnerEligible(s,id,!appointed&&!old?.roles)||caseParticipant(s,sc,id)||
+    !mlFanActiveOf(s,id,n)||n.lifeArc?.dead||n.secretFormulaEffects?.death||
+    n.lifeArc?.penaltyUntil>s.turn||courtInPeril(id,s)||/病重|卧床/.test(n.health||''))return '';
+  if(appointed&&appointed.identity!==(n.realName||n.name||id))return '';
+  return id;
 }
 function officeEvidenceActions(sc){
   const mode=auditAuthority(),c=sc?.supply;
@@ -19098,14 +18685,8 @@ function officeEvidenceActions(sc){
   if(!c.order||!supplyCaseProgress(sc,xunSerial(state.time)).hearing)return {};
   const actions={submitCase:'三证呈御前裁定'};
   if(mode==='自行裁定')actions.openCase='公开复核 · 撤经手人';
-  if(mode==='盟友分担'){
-    const ally=state.mainLine?.destinyBook?.chapters?.[3]?.facts?.assignment?.who;
-    if(state.mainLine?.destinyBook?.chapters?.[3]?.roles&&
-      (layoutRelation(state,ally).value<BOND_GATE.destinyAlly||rankScoreOf(state.npcs?.[ally]?.rank)<rankScoreOf('才人')))return actions;
-    if(ally&&state.npcs?.[ally]&&!caseParticipant(state,sc,ally)&&mlFanActiveOf(state,ally,state.npcs[ally])&&
-       mlFanOwnFactions(state).some(f=>f.leader===ally||f.members?.includes(ally)))
-      actions.jointCase='会同'+dispName(ally)+'复核 · 联署撤差';
-  }
+  const ally=officeCoSigner(state,sc);
+  if(ally)actions.jointCase='会同'+dispName(ally)+'复核 · 联署撤差';
   return actions;
 }
 const FEAST_RULES={候选位份:'才人',留任位份:'妃',交情:30,棋艺:40,委托概率:30};

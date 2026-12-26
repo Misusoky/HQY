@@ -1,91 +1,111 @@
-import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import vm from 'node:vm';
-const src=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
-function fixture(){
-  const env=vm.createContext({console,document:{addEventListener(){},documentElement:{dataset:{}}},location:{search:''},window:{addEventListener(){}},
-    localStorage:{getItem(){return null}},navigator:{},setTimeout(){},clearTimeout(){}});
-  for(const file of ['content','rules','storage','ui','fan-chapter-data','fan-story','game'])vm.runInContext(src('js/'+file+'.js'),env);
-  const run=x=>vm.runInContext(x,env);
-  run(`crRollAttrs();state=buildOpeningWorld({name:'秦清如',rank:'答应',attributes:cr.attrs,skills:{}}).state;
-    state.npcs={
-      '沈皇后':{name:'沈皇后',rank:'皇后',fear:85,arc:'名册',profile:{traits:['圆融']}},
-      '罗贵妃':{name:'罗贵妃',rank:'贵妃',fear:70,arc:'名册',profile:{traits:['好胜']}},
-      '商更衣':{name:'商更衣',rank:'更衣',fear:35,arc:'名册',profile:{traits:['温婉']}},
-      '段才人':{name:'段才人',rank:'才人',fear:65,arc:'名册',profile:{traits:['端方']}},
-      '朱美人':{name:'朱美人',rank:'美人',fear:45,arc:'名册',profile:{traits:['争强']}}
-    };
-    state.world.factionLeaders=[];
-    state.relationships={'皇帝':{type:'宠爱',value:72},'段才人':{type:'好感',value:22},'商更衣':{type:'好感',value:20},'罗贵妃':{type:'好感',value:5}};
-    state.factions=[{name:'本宫',leader:'秦清如',members:['段才人'],attitude:'盟友',player:true},{name:'罗系',leader:'罗贵妃',members:['朱美人'],attitude:'敌对'}];
-    state.heirs=[{id:'h1',name:'景宁',age:5,gender:'皇子',mother:'沈皇后',raisedBy:'沈皇后'}];
-    startMainLine('fan',true);
-    const go=(n,id)=>{if(!FanScroll.inspect(state,n).started)FanScroll.begin(state,n);return FanScroll.resolve(state,n,id);};
-  `);
-  return run;
-}
-test('定途即定角色及已有皇嗣，读档与晋位不动身份；和亲不生成',()=>{
-  const run=fixture();
-  const cast=JSON.parse(run('JSON.stringify(state.mainLine.fanScroll.cast)'));
-  assert.equal(cast.beneficiary,'商更衣');assert.equal(cast.witness,'段才人');assert.equal(cast.firstRival,'罗贵妃');assert.equal(cast.prince,'h1');
-  run("state.npcs['商更衣'].rank='正六品美人';state.npcs['商更衣'].lifeArc={rankChanged:true};state=normalizeState(JSON.parse(JSON.stringify(state)))");
-  for(const [key,id] of Object.entries(cast))assert.equal(run('state.mainLine.fanScroll.cast['+JSON.stringify(key)+']'),id);
-  assert.match(run('FanScroll.people(state).find(x=>x.id==="商更衣").name'),/美人/);
-  run("state=buildHeqinOpening();startMainLine('fan',true)");
-  assert.equal(run('state.mainLine.fanScroll'),undefined);
+import assert from 'node:assert/strict';
+import {fixture} from './life-scroll-fixture.mjs';
+
+test('所有可选分支都在 2–4 场内独立闭合，落账参数只在本地',()=>{
+  const {stories}=fixture();
+  for(const [key,graph] of Object.entries(stories)){
+    const visited=new Set();
+    function walk(node,depth){
+      assert.ok(depth<=4,key);
+      const scene=graph.nodes[node];
+      assert.ok(scene?.opening,key+' '+node);
+      assert.ok(scene.choices.length>=2);
+      visited.add(node);
+      for(const option of scene.choices){
+        assert.ok(option.label&&option.result&&Object.keys(option.effects).length);
+        if(option.next)walk(option.next,depth+1);
+        else assert.ok(depth>=2,key);
+      }
+    }
+    walk('start',1);
+    assert.equal(visited.size,Object.keys(graph.nodes).length,key);
+  }
 });
-test('逐章只放行当前条件；提前查看具体 NPC 门槛不改变存档',()=>{
-  const run=fixture();
-  run("state.protagonist.attributes.忌惮=10");
-  const old=run('JSON.stringify(state)');
-  assert.ok(run("FanScroll.chapter(state,1).reasons.some(x=>x.includes('忌惮'))"));
-  assert.match(run("FanScroll.chapter(state,3).reasons.join('；')"),/完成第 2 章.*段才人的好感达到 45/);
-  assert.equal(run('JSON.stringify(state)'),old);
-  assert.equal(run('FanScroll.chapter(state,3).available'),false);
-});
-test('固定台词走五章，在编故事内实际改变好感、派系、宫权与抚养',()=>{
-  const run=fixture();
-  run("state.protagonist.attributes.忌惮=90;state.protagonist.rank='妃'");
-  assert.equal(run("go(1,'support:商更衣').proof"),true);
-  assert.equal(run("state.relationships['商更衣'].value"),25);
-  assert.equal(run("go(1,'support:商更衣').ok"),false);
-  run("mainLineAfterSettle()");
-  assert.equal(run('state.mainLine.stage'),2);
-  assert.equal(run("go(2,'watch').proof"),true);
-  assert.equal(run("state.factions[1].supplyChannelLost"),true);
-  run("mainLineAfterSettle();state.relationships['段才人'].value=55;");
-  assert.equal(run("go(3,'stand:段才人').proof"),true);
-  run("mainLineAfterSettle();state.palaceOffice={suspended:false}");
-  assert.equal(run("go(4,'hear').ok"),true);
-  assert.equal(run('state.palaceOffice.suspended'),true);
-  assert.equal(run("go(4,'appeal').proof"),true);
-  assert.equal(run('state.palaceOffice.suspended'),false);
-  run("mainLineAfterSettle();state.factions[1].supplyTruce=true;");
-  assert.equal(run("go(5,'take').proof"),true);
-  assert.equal(run('state.heirs[0].raisedBy'),'秦清如');
-  run('mainLineAfterSettle()');
-  assert.equal(run('state.mainLine.finished'),true);
-  assert.equal(run('state.mainLine.fanScroll.chapters[4].dialogue.length'),2);
-  assert.match(run('state.mainLine.fanScroll.chapters[4].dialogue[1].player'),/当面签字/);
-});
-test('私下联名的选择改变下一章援手，血缘分支不凭空补人',()=>{
-  const run=fixture();
-  run("state.protagonist.attributes.忌惮=90;state.protagonist.rank='妃';state.relationships['段才人'].value=55;state.mainLine.stage=3;");
-  assert.equal(run("go(3,'soft:段才人').proof"),true);
-  assert.equal(run("state.relationships['皇帝'].value"),74);
-  run("mainLineAfterSettle();state.palaceOffice={suspended:false};");
-  assert.equal(run("go(4,'challenge').ok"),true);
-  assert.equal(run("FanScroll.inspect(state,4).choices.some(x=>x.id==='appeal')"),false);
-  run("state.relationships['段才人'].value=65");
-  assert.equal(run("FanScroll.inspect(state,4).choices.some(x=>x.id==='appeal')"),true);
-  assert.doesNotMatch(run("FanScroll.inspect(state,4).body"),/母妃/);
-});
-test('目录调用标准剧情气泡，不另造自由输入框；旧对话可回看',()=>{
- const html=src('index.html'),code=src('js/fan-scroll-ui.js');
- assert.match(html,/id="fanScrollLocked"[^>]*aria-labelledby/);
- assert.match(code,/查看主线进度/);assert.match(code,/？？？/);
- assert.doesNotMatch(code,/<textarea|<input|callModel/);
- assert.match(code,/Game\.openScene/);assert.match(code,/Game\.requestScene/);
- assert.doesNotMatch(code,/openingRoute\?\.id==='heqin'[^\n]*暂未开放/);
+
+test('走遍每篇故事的全部选择组合，每场跨存档仍然只记一次真实结果',t=>{
+  const {env,D,s,peer,maid,child,me,stories,advance,offer,perform}=fixture();
+  maid();
+  const quiet=JSON.stringify(s),pool=new Map();
+  // 用各自发生过的事件排出每一篇。时令小事从连续四年安静宫历中采样。
+  for(let i=0;i<32;i++){
+    D.refresh(s);
+    const r=D.available(s).at(-1);
+    assert.ok(r,'旬号 '+s.turn);
+    assert.equal(r.issued,s.turn);
+    if(!pool.has(r.kind))pool.set(r.kind,JSON.stringify(s));
+    while(r.status!=='done')perform(r);
+    advance(3);
+  }
+  assert.equal(new Set(D.stories(s).map(r=>r.source)).size,32);
+  function prepare(k){
+    if(pool.has(k))return;
+    for(const prop of Object.keys(s))delete s[prop];
+    Object.assign(s,JSON.parse(quiet));
+    switch(k){
+      case 'gate':peer();break;
+      case 'shelter':peer(30);break;
+      case 'split':peer(68);break;
+      case 'aftermath':
+        peer();s.layoutResults=[{id:'layout-1',status:'failure',target:'赵妃',turn:s.turn}];break;
+      case 'witness':
+        peer();s.npcLife={currents:[{id:'c1',actor:'赵妃',closed:1,trail:[{heard:2,notice:'赵妃交印。',about:['赵妃']}]}]};break;
+      case 'joint':
+        peer(50).fear=90;s.protagonist.attributes.忌惮=60;
+        s.factions=[{name:'东篱',leader:s.protagonist.name,player:true,members:['赵妃']}];
+        s.palaceOffice={name:'份例核查',staffing:'自行裁定'};break;
+      case 'office':s.palaceOffice={name:'份例核查'};break;
+      case 'feast':
+        peer();s.feastOffice={holder:me,last:{name:'中秋宴',host:me,lead:'赵妃',serial:120,credit:['赵妃']}};break;
+      case 'heart':
+      case 'vow':{
+        s.bedchamber={log:[{kind:'me'}]};s.relationships.皇帝.value=35;
+        if(k==='vow'){
+          const r=offer('heart');perform(r);perform(r);perform(r);advance(3);
+        }
+        break;
+      }
+      case 'quarrel':s.emperor.memories=[{xun:'去年',text:'未赴约',type:'分歧',open:true}];break;
+      case 'child':child();break;
+      case 'first':child(1);break;
+      case 'parting':child(13);break;
+      case 'missed':child(5).growth={family:{missed:'talk',missedAt:1}};break;
+      case 'receipt':peer();s.dialogueReceipts=[{npc:'赵妃',kind:'gift',stage:'done',text:'收到锦囊',turn:2}];break;
+      case 'art':s.protagonist.skills.画=49;break;
+      case 'rank':D.normalize(s);s.protagonist.rank='贵人';break;
+      default:assert.fail('没有真实触发来源 '+k);
+    }
+    offer(k);pool.set(k,JSON.stringify(s));
+  }
+  let total=0;
+  for(const [k,story] of Object.entries(stories)){
+    prepare(k);
+    function check(node,save){
+      for(const [i,branch] of story.nodes[node].choices.entries()){
+        let a=env.state=JSON.parse(save);
+        D.normalize(a);D.refresh(a);
+        const r=D.stories(a).at(-1);
+        assert.equal(r.kind,k);
+        assert.equal(r.node,node);
+        const start=JSON.stringify([a.protagonist.points,a.rankProg,a.schemes,a.inventory]);
+        const d=D.open(a,r);
+        assert.ok(d,k+' '+node);
+        if(k==='first')assert.equal(d.c.lines.some(x=>x.who==='npc'),false);
+        const winner=D.decide(a,d,i);
+        assert.ok(winner,k+' '+node+' '+i);
+        assert.ok(a.npcs[r.who].memories.some(m=>m.text===winner.result));
+        assert.equal(JSON.stringify([a.protagonist.points,a.rankProg,a.schemes,a.inventory]),start);
+        const settled=JSON.stringify(a);
+        assert.equal(D.decide(a,d,i),null);assert.equal(JSON.stringify(a),settled);
+        if(branch.next)check(branch.next,settled);
+        else{
+          assert.equal(r.status,'done');assert.equal(D.open(a,r),null);
+          total++;
+        }
+      }
+    }
+    check('start',pool.get(k));
+    env.state=s;
+  }
+  t.diagnostic(pool.size+' 篇，共 '+total+' 条完整的分支路径');
 });
