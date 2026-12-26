@@ -679,7 +679,7 @@ function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读�
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.spyLeverage&&!item.spyLeverage&&!x.proxyGift&&!item.proxyGift&&!x.allyVisit&&!item.allyVisit&&pendingSimilar(pendText(x),t));
+    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.dialogueTask&&!item.dialogueTask&&!x.spyLeverage&&!item.spyLeverage&&!x.proxyGift&&!item.proxyGift&&!x.allyVisit&&!item.allyVisit&&pendingSimilar(pendText(x),t));
     if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
@@ -9346,9 +9346,14 @@ function settleModelSilver(s,ctx,rows,facts){
     }
     if(!silverAmountValid(f.amount)){dialogueTrace('payment-amount');continue}
     const npc=canonicalSceneWho(f.npc),target=canonicalSceneWho(f.target),carrier=f.carrier?canonicalSceneWho(f.carrier):'';
-    if(f.carrier&&!carrier||!dialogueActorAvailable(s,npc)||!dialogueActorAvailable(s,target)||
-      carrier&&s.npcs[target].known===false&&!s.servantIds?.includes(target)&&!ctx.cast?.includes(target)||
-      (carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done')){dialogueTrace('payment-recipient');continue;}
+    if(!target||f.carrier&&!carrier){dialogueTrace('payment-identity');continue}
+    if(!dialogueActorAvailable(s,npc)||!dialogueActorAvailable(s,target)){dialogueTrace('payment-unavailable');continue}
+    if(carrier&&s.npcs[target].known===false&&!s.servantIds?.includes(target)&&!ctx.cast?.includes(target)){
+      dialogueTrace('payment-unknown-target');continue;
+    }
+    if(carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done'){
+      dialogueTrace('payment-recipient',{via:!!carrier});continue;
+    }
     if(carrier&&!servantRows(s).some(x=>x.id===carrier)&&!s.protagonist?.maids?.includes(carrier)&&
       !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend)){dialogueTrace('payment-carrier');continue;}
     const i=dialogueIndex(f.line),j=dialogueIndex(f.basis);
@@ -9496,13 +9501,14 @@ function settleDialogueFacts(s,p,ctx,rows){
     const i=dialogueIndex(f.line);
     if(i<0||!rows[i]||canonicalSceneWho(rows[i].who)!==npc)continue;
     const quote=f.quote.trim(),stage=f.stage,turn=s.turn||0;
-    const v={op:'add',effective:f.effective,line:f.line,source:f.source,speaker:npc,npc,actor:'npc',quote,topic:f.topic,next:f.next,wait:f.wait,stage};
+    const v={op:'add',effective:f.effective,basis:f.basis,part:f.part,line:f.line,source:f.source,speaker:npc,npc,actor:'npc',quote,topic:f.topic,next:f.next,wait:f.wait,stage};
     if(!e){
       const waiting=['promised','working'].includes(stage);
       if(waiting&&!dialogueFriendly(s,npc))continue;
       if(f.id||waiting){
         if(!Array.isArray(p.taskUpdates))p.taskUpdates=[];
-        if(!p.taskUpdates.some(x=>x?.quote===quote&&canonicalSceneWho(x.speaker)===npc)){
+        if(!p.taskUpdates.some(x=>f.id?x?.id===f.id:
+          x?.line===f.line&&x.topic===f.topic&&canonicalSceneWho(x.speaker)===npc)){
           if(f.id)Object.assign(v,{id:f.id,op:waiting?'update':'done',result:stage==='done'?'success':'failed'});
           p.taskUpdates.push(v);
         }
@@ -9548,7 +9554,7 @@ function settleDialogueFacts(s,p,ctx,rows){
 function dialogueTaskManaged(x){return !!(feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueKnownPending(row,who){
   if(row.proxyGift)return !!who&&[row.proxyGift.payer,row.proxyGift.carrier].includes(who);
-  const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.allyVisit;
+  const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.allyVisit||canonicalSceneWho(row.work?.who);
   return !owner||owner===who;
 }
 function dialogueTaskEntries(s=state,ctx=null,hint=''){
@@ -9599,8 +9605,9 @@ function dialogueLineFor(rows,ref,quote,match){
   return indexes.length===1?'L'+(indexes[0]+1):null;
 }
 function bindDialogueEvidence(p,rows){
-  const bind=v=>{
+  const bind=(v,field)=>{
     if(!v||typeof v!=='object'||Array.isArray(v))return null;
+    const task=field==='taskUpdates'||v.kind==='matter';
     const out={...v};
     delete out.request;delete out.deadline;
     const line=dialogueLineFor(rows,v.line,v.quote,r=>{
@@ -9610,15 +9617,15 @@ function bindDialogueEvidence(p,rows){
       return ['act','say'].includes(r.type)&&who&&(!v.speaker||canonicalSceneWho(v.speaker)===who)&&
         (!v.npc||canonicalSceneWho(v.npc)===who);
     });
-    if(!line){if(v.kind==='silver')dialogueTrace('binding-recipient');return null;}
+    if(!line){if(task)dialogueTrace('task-binding-speaker');if(v.kind==='silver')dialogueTrace('binding-recipient');return null;}
     const i=dialogueIndex(line),r=rows[i],who=canonicalSceneWho(r.who);
-    if(r.type==='player'&&v.speaker&&v.speaker!=='player')return null;
+    if(r.type==='player'&&v.speaker&&v.speaker!=='player'){if(task)dialogueTrace('task-binding-player');return null}
     Object.assign(out,{line,quote:r.text,source:r.type,speaker:who||'player'});
     if(who)out.npc=who;
     if(v.basis!=null||v.basisQuote!=null){
       out.basis=dialogueLineFor(rows,v.basis,v.basisQuote,b=>b.type==='player'&&(!b.listener||!who||canonicalSceneWho(b.listener)===who));
       const j=dialogueIndex(out.basis);
-      if(j<0||j>=i){if(v.kind==='silver')dialogueTrace('binding-authorization');return null;}
+      if(j<0||j>=i){if(task)dialogueTrace('task-binding-request');if(v.kind==='silver')dialogueTrace('binding-authorization');return null;}
       if(v.op==='add'&&v.actor==='npc')out.request=rows[j].text.slice(0,120);
     }
     if(v.kind==='gift'&&(v.answerLine||v.answer))
@@ -9627,7 +9634,7 @@ function bindDialogueEvidence(p,rows){
     return out;
   };
   for(const field of ['taskUpdates','dialogueFacts','dialogueGifts'])
-    if(Array.isArray(p[field]))p[field]=p[field].map(bind).filter(Boolean);
+    if(Array.isArray(p[field]))p[field]=p[field].map(v=>bind(v,field)).filter(Boolean);
   if(p.residenceMove)p.residenceMove=bind(p.residenceMove);
 }
 function dialogueTaskProof(v,rows,minLength=1){
@@ -9650,16 +9657,18 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
   const said=new Set([ctx?.who,...rows.filter(x=>x.type==='say'||x.type==='act').map(x=>x.who)].map(canonicalSceneWho).filter(Boolean));
   const clean=(x,n)=>typeof x==='string'?npcLifeText(x,n):'';
   for(const v of p.taskUpdates.slice(0,16)){
-    if(events.length>=(fullReview?8:2))break;
-    if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly)continue;
-    if(v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6))continue;
+    if(events.length>=8){dialogueTrace('task-limit');break}
+    if(!v||!['add','update','done'].includes(v.op)||v.op==='add'&&storyOnly){dialogueTrace('task-operation');continue;}
+    if(v.op!=='done'&&v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6)){dialogueTrace('task-wait');continue;}
     const existing=refs.get(v.id);
-    if(v.kind==='residence'||v.op==='add'&&(v.effective!==true||!['promised','working'].includes(v.stage)))continue;
-    if(v.op==='add'&&v.asset&&!v.gift)continue;
-    if(v.op!=='add'&&!(s.pending||[]).includes(existing))continue;
-    if(v.op==='add'&&v.id!=null&&v.id!=='')continue;
-    if(existing&&dialogueTaskManaged(existing)&&!existing.dialogueGift)continue;
-    const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||canonicalSceneWho(v.npc);
+    if(v.op==='add'&&v.effective!==true){dialogueTrace('task-not-effective');continue}
+    if(v.kind==='residence'||v.op==='add'&&!['promised','working'].includes(v.stage)){dialogueTrace('task-stage');continue;}
+    if(v.op==='add'&&v.asset&&!v.gift){dialogueTrace('task-asset');continue;}
+    if(v.op!=='add'&&!(s.pending||[]).includes(existing)){dialogueTrace('task-unknown-id');continue;}
+    if(v.op==='add'&&v.id!=null&&v.id!==''){dialogueTrace('task-unexpected-id');continue;}
+    if(existing&&dialogueTaskManaged(existing)&&!existing.dialogueGift){dialogueTrace('task-managed');continue;}
+    const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||
+      canonicalSceneWho(existing?.work?.who)||canonicalSceneWho(v.npc);
     const proposed=clean(v.topic,48),step=clean(v.next,90);
     const invitation=existing?.dialogueTask?.kind===FACTION_INVITATION_REPLY||
       v.op==='add'&&v.kind===FACTION_INVITATION_REPLY;
@@ -9667,60 +9676,67 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const cancel=v.op==='done'&&v.stage==='withdrawn'&&v.result==='failed'&&v.source==='player';
     const cancelGive=cancel&&existing?.dialogueGift?.direction==='give';
     const postpone=v.op==='update'&&v.stage==='rescheduled';
-    if((cancel&&!cancelGive||postpone)&&(!duty||duty.actor!=='npc'||duty.effect||dialogueTaskManaged(existing)||!dialogueActorAvailable(s,npc)))continue;
+    if((cancel&&!cancelGive||postpone)&&(!duty||duty.actor!=='npc'||duty.effect||dialogueTaskManaged(existing)||!dialogueActorAvailable(s,npc))){dialogueTrace('task-restricted');continue;}
     const evidence=rows[dialogueIndex(v.line)];
-    if(existing&&ctx&&dialogueIndex(v.line)<(ctx.taskLastLine?.[pendingKey(existing)]??-1))continue;
+    if(existing&&ctx&&dialogueIndex(v.line)<=(ctx.taskLastLine?.[pendingKey(existing)]??-1)){dialogueTrace('task-stale');continue;}
     const proof=evidence&&dialogueTaskProof(v,[evidence]);
-    if(!proof||proof.type==='player'&&proof.listener&&npc&&canonicalSceneWho(proof.listener)!==npc)continue;
-    if(v.op==='update'&&!['working','rescheduled','promised'].includes(v.stage))continue;
-    if(v.op==='done'&&!(v.result==='success'?v.stage==='done':['withdrawn','failed','refused'].includes(v.stage)))continue;
-    if(v.op!=='add'&&v.source==='player'&&!cancel&&v.op==='done')continue;
-    if(cancel&&(!dialogueActorAvailable(s,npc)||v.npc&&canonicalSceneWho(v.npc)!==npc||!proof.listener||canonicalSceneWho(proof.listener)!==npc||!ctx||!said.has(npc)))continue;
+    if(!proof||proof.type==='player'&&proof.listener&&npc&&canonicalSceneWho(proof.listener)!==npc){dialogueTrace('task-proof');continue;}
+    if(v.op==='update'&&(v.effective===false||!['working','rescheduled','promised'].includes(v.stage))){dialogueTrace('task-update-stage');continue;}
+    if(v.op==='done'&&!(v.result==='success'?v.stage==='done':v.result==='failed'&&['withdrawn','failed','refused'].includes(v.stage))){dialogueTrace('task-result');continue;}
+    if(v.op!=='add'&&v.source==='player'&&!cancel&&v.op==='done'){dialogueTrace('task-player-report');continue;}
+    if(cancel&&(!dialogueActorAvailable(s,npc)||v.npc&&canonicalSceneWho(v.npc)!==npc||!proof.listener||canonicalSceneWho(proof.listener)!==npc||!ctx||!said.has(npc))){dialogueTrace('task-withdrawal');continue;}
     if(duty&&v.op!=='add'&&!cancel){
-      if(!dialogueActorAvailable(s,npc)||v.npc&&canonicalSceneWho(v.npc)!==npc)continue;
-      if(proof.type==='narr'||proof.who&&proof.who!==npc||duty.actor==='npc'&&proof.type==='player')continue;
+      if(!dialogueActorAvailable(s,npc)||v.npc&&canonicalSceneWho(v.npc)!==npc){dialogueTrace('task-owner');continue;}
+      if(proof.type==='narr'||proof.who&&proof.who!==npc||duty.actor==='npc'&&proof.type==='player'){dialogueTrace('task-reporter');continue;}
     }
-    if(postpone&&(v.actor!=='npc'||proof.type!=='say'||!Number.isInteger(v.wait)||v.wait<1||v.wait>6||!Number.isInteger(existing.work?.due)||existing.work.due<=turn))continue;
-    if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc)continue;
-    if(invitation&&v.op!=='done'&&proof.type!=='player')continue;
+    if(postpone&&(v.actor!=null&&v.actor!=='npc'||proof.type!=='say'||!Number.isInteger(v.wait)||v.wait<1||v.wait>6||!Number.isInteger(existing.work?.due)||existing.work.due<=turn)){dialogueTrace('task-reschedule');continue;}
+    if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc){dialogueTrace('task-reporter');continue;}
+    if(existing&&!duty&&!existing.dialogueGift&&(!proof.who||!dialogueActorAvailable(s,npc))){
+      dialogueTrace('task-owner');continue;
+    }
+    if(invitation&&v.op!=='done'&&proof.type!=='player'){dialogueTrace('task-invitation');continue;}
     const topic=v.op!=='add'?pendText(existing):invitation?'答复'+npcLifeName(npc,s)+'入系邀请':proposed;
-    const next=invitation?'亲自答复入系邀请':step;
-    const actor=invitation?'player':['player','npc'].includes(v.actor)?v.actor:'';
+    const actor=invitation?'player':v.actor??duty?.actor;
+    if(v.op!=='done'&&!['player','npc'].includes(actor)){dialogueTrace('task-actor');continue}
+    if(duty?.actor==='npc'&&v.op==='update'&&actor!=='npc'){dialogueTrace('task-owner');continue}
+    const next=invitation?'亲自答复入系邀请':step||existing?.work?.next||(actor==='npc'?topic:'');
     if(v.op==='add'){
-      if(actor==='npc'&&settledResponseAidTask(s,npc,topic+' '+next,proof.quote))continue;
-      if(!topic||!next||!actor||!npc||!dialogueActorAvailable(s,npc)||!said.has(npc))continue;
-      if(actor==='npc'&&(!dialogueFriendly(s,npc)||proof.who!==npc)||actor==='player'&&proof.type!=='player')continue;
-      if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc)))continue;
-      if((s.openingRoute?.letterRulesSubmitted||heqinSecret(s))&&heqinCharterTask({t:topic,next},s))continue;
-      if(v.gift!=null){
+      if(actor==='npc'&&settledResponseAidTask(s,npc,topic+' '+next,proof.quote)){dialogueTrace('task-case');continue;}
+      if(!topic||!next){dialogueTrace('task-fields');continue;}
+      if(!dialogueActorAvailable(s,npc)||!said.has(npc)){dialogueTrace('task-unavailable');continue;}
+      if(actor==='npc'&&!dialogueFriendly(s,npc)){dialogueTrace('task-eligibility');continue;}
+      if(actor==='npc'?proof.who!==npc:proof.type!=='player'){dialogueTrace('task-reporter');continue;}
+      if(invitation&&(!fullReview||!rows.some(r=>r.type==='say'&&canonicalSceneWho(r.who)===npc))){dialogueTrace('task-invitation');continue;}
+      if((s.openingRoute?.letterRulesSubmitted||heqinSecret(s))&&heqinCharterTask({t:topic,next},s)){dialogueTrace('task-charter');continue;}
+      if(v.gift!=null&&v.gift!==false){
         const giftRows=dialogueGiftPromises(s,ctx,[{...v,direction:v.gift,npc}],rows);
         for(const row of giftRows)events.push({op:'add',row,topic:pendText(row)});
         continue;
       }
-      if(v.kind&&v.kind!=='matter'&&v.kind!=='duty'&&!invitation)continue;
+      if(v.kind&&v.kind!=='matter'&&v.kind!=='duty'&&!invitation){dialogueTrace('task-kind');continue;}
       const same=x=>x.npc===npc&&x.topic===topic;
-      const key=JSON.stringify([npc,actor,v.line,topic]);
-      if(ctx?.taskOrigins?.includes(key))continue;
+      if(v.part!=null&&(!Number.isSafeInteger(v.part)||v.part<1||v.part>16)){dialogueTrace('task-part');continue}
+      const key=JSON.stringify([npc,actor,v.basis||v.line,v.part??topic]);
+      if(ctx?.taskOrigins?.includes(key)){dialogueTrace('task-origin');continue;}
       if(v.fresh!==true&&((s.pending||[]).some(x=>same({npc:x.dialogueTask?.npc,topic:pendText(x)}))||
-         (s.dialogueTaskClosed||[]).some(x=>turn-x.turn<=1&&same(x))))continue;
+         (s.dialogueTaskClosed||[]).some(x=>turn-x.turn<=1&&same(x)))){dialogueTrace('task-duplicate');continue;}
       if(ctx)(ctx.taskOrigins??=[]).push(key);
     }else{
-      if(existing.dialogueTask?.effect||existing.allyVisit||existing.factionTalk)continue; // 引荐仍由游戏安排相见并结算。
+      if(existing.dialogueTask?.effect||existing.allyVisit||existing.factionTalk){dialogueTrace('task-managed');continue;} // 引荐仍由游戏安排相见并结算。
       if(existing.dialogueGift){
-        if(v.op!=='done')continue;
+        if(v.op!=='done'){dialogueTrace('task-managed');continue;}
         const g=existing.dialogueGift;
         if(v.result==='success'){
           if(g.direction==='give'){
-            if(!(ctx?.gifts||[]).some(gift=>gift.removed&&gift.who===g.npc&&gift.name===g.item))continue;
+            if(!(ctx?.gifts||[]).some(gift=>gift.removed&&gift.who===g.npc&&gift.name===g.item)){dialogueTrace('task-gift-operation');continue;}
           }else{
             // 送到、签收分开。模型的 done 无权替玩家收礼或调用第二次入库。
             continue;
           }
-        }else if(!cancelGive&&(v.result!=='failed'||proof.who!==g.npc||!['withdrawn','refused'].includes(v.stage)))continue;
+        }else if(!cancelGive&&(v.result!=='failed'||proof.who!==g.npc||!['withdrawn','refused'].includes(v.stage))){dialogueTrace('task-gift-unverified');continue;}
       }
       if(v.op==='done'){
-        if(!['success','failed'].includes(v.result))continue;
-        if(!existing.dialogueGift&&pendingDeliveryOf(existing)&&v.result==='success')continue; // 有物件须走实际交付，不凭一句话扣库存。
+        if(!existing.dialogueGift&&pendingDeliveryOf(existing)&&v.result==='success'){dialogueTrace('task-delivery');continue;} // 有物件须走实际交付，不凭一句话扣库存。
         if(existing.dialogueGift?.direction==='receive'){
           const note=dialogueGiftFinish(s,existing.dialogueGift,'withdrawn',existing);
           if(note)events.push({op:'done',row:existing,topic,result:'failed',note});
@@ -9738,31 +9754,21 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
         events.push({op:'done',row:existing,topic,result:v.result,...(cancel?{note:'已撤回。'}:{})});
         continue;
       }
-      if(!actor||!next||!npc||!Object.hasOwn(s.npcs||{},npc))continue;
-      if(actor==='npc'&&proof.type==='player')continue;
+      if(!actor||!next||!npc||!Object.hasOwn(s.npcs||{},npc)){dialogueTrace('task-update-fields');continue;}
+      if(actor==='npc'&&proof.type==='player'){dialogueTrace('task-reporter');continue;}
     }
-    const interval=Number.isInteger(v.wait)&&v.wait>=1&&v.wait<=6?v.wait:null;
-    if(interval==null&&(v.wait!=null||postpone))continue;
-    const wait=actor==='npc'?interval:null;
+    const wait=actor==='npc'?v.wait??null:null;
     const priorDue=actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work?.due:null;
     const due=postpone?turn+wait:actor==='npc'?(priorDue!=null?Math.min(priorDue,wait!=null?turn+wait:priorDue):turn+(wait??2)):null;
     let row=existing;
     if(row?.work?.due!=null&&row.work.due<=turn&&actor==='npc'&&wait!=null){
-      s.pending=s.pending.filter(x=>x!==row);
-      const note='到期未得到明确结果，本次未成。';
-      if(row.dialogueTask)rememberDialogueTaskClose(s,row,false,note);
-      else s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{topic,npc,turn}].slice(-20);
-      const courtTopic=courtChronicleTopic(row);
-      if(courtTopic)rememberCourtScene(s,courtTopic,note,'closed');
-      else chronicleAdd('「'+topic+'」未成。'+note);
-      events.push({op:'done',row,topic,result:'failed',note});
-      continue;
+      dialogueTrace('task-due');continue;
     }
     if(!row){
       const seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
       (s.pending??=[]).push(row);
-    }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote)continue;
+    }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote){dialogueTrace('task-unchanged');continue;}
     const request=existing?.dialogueTask?.request||v.request;
     row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(request?{request}:{})};row.touch=turn;
     if(actor==='npc')row.dialogueTask.stage=v.stage==='working'||v.op==='update'?'working':'promised';

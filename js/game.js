@@ -6465,7 +6465,10 @@ const Game={
     const gifts=!storyOnly&&ctx&&!ctx.pendingWork&&!ctx.intrigue&&!ctx.scheme&&!ctx.promotion&&!ctx.supplyHearing&&!ctx.investigation
       ?dialogueGiftPromises(state,ctx,p.dialogueGifts,witnessed):[];
     const events=[...gifts.map(row=>({op:'add',row,topic:pendText(row)})),...factionEvents];
-    events.push(...settleDialogueTasks(state,p,entries,witnessed,ctx,{storyOnly,fullReview:!!review}));
+    const tasks=settleDialogueTasks(state,p,entries,witnessed,ctx,{storyOnly,fullReview:!!review});
+    events.push(...tasks);
+    if(p.taskUpdates?.length)dialogueTrace('task-settled',{submitted:p.taskUpdates.length,applied:tasks.length,
+      added:tasks.filter(e=>e.op==='add').length,closed:tasks.filter(e=>e.op==='done').length});
     for(const e of events){
       if(ctx&&e.op==='add'&&e.row.dialogueGift)(ctx.recordedDialogueGifts??=[]).push(e.row.id);
       const text=e.op==='done'?'待办'+(e.result==='failed'?'未成':'办结')+' · '+e.topic+(e.note?'｜'+e.note:''):
@@ -6509,23 +6512,25 @@ const Game={
     if(fields.size){
       let stage='request';
       try{
-        dialogueTrace(end?'close-request':'turn-request',{rows:rows.length});
-        const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields]);
+        const proposals=[...(Array.isArray(p.taskUpdates)?p.taskUpdates:[]),
+          ...(Array.isArray(p.dialogueFacts)?p.dialogueFacts.filter(x=>x?.kind==='matter'):[])].filter(Boolean);
+        dialogueTrace(end?'close-request':'turn-request',{rows:rows.length,proposals:proposals.length});
+        const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals);
         if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest){dialogueTrace('stale');return}
         stage='binding';
-        dialogueTrace('parsed',{payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
+        dialogueTrace('parsed',{tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
         for(const key of fields){
           const value=result?.[key];
           if(key==='residenceMove'){
             if(value===null||value?.stage==='ordered'&&rows[dialogueIndex(value.line)])answer[key]=value;
           }else if(Array.isArray(value)){
             answer[key]=value.filter(x=>x&&rows[dialogueIndex(x.line)]);
-            if(answer[key].length!==value.length)dialogueTrace('invalid-line',{dropped:value.length-answer[key].length});
+            if(answer[key].length!==value.length)dialogueTrace(key==='taskUpdates'?'task-invalid-line':'invalid-line',{dropped:value.length-answer[key].length});
           }
         }
         const checked={...answer};
         bindDialogueEvidence(checked,rows);
-        dialogueTrace('bound',{silver:checked.dialogueFacts?.filter(x=>x.kind==='silver').length});
+        dialogueTrace('bound',{tasks:checked.taskUpdates?.length,silver:checked.dialogueFacts?.filter(x=>x.kind==='silver').length});
         const complete=core.every(k=>Array.isArray(checked[k])&&checked[k].length===result?.[k]?.length);
         const pending=result.payments?.some(x=>x?.status==='pending')===true;
         if(pending)dialogueAudits.set(ctx,{pending});
