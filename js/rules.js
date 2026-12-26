@@ -8963,6 +8963,7 @@ function settleSilverReport(s,entry,amount,status){
   if(!moveDialogueSilver(s,'',received?g.target:g.payer,g.amount))return '';
   s.pending=s.pending.filter(x=>x!==entry);
   const note=received?silverReceived(s,g):silverRouteText(s,g)+'，未成，原银已退回'+silverRouteName(s,g.payer)+'。';
+  dialogueTrace(received?'custody-received-posted':'custody-returned-posted');
   return dialogueReceipt(s,{...g,deliveryId:entry.id,kind:'silver',npc:g.carrier,stage:received?'done':'returned'},note);
 }
 function dialogueTrace(stage,counts={}){
@@ -9046,12 +9047,17 @@ function settleSilverRows(s,ctx,rows,facts){
     if(f.deliveryId){
       const entry=(s.pending||[]).find(x=>x.id===f.deliveryId),g=entry?.proxyGift;
       if(!g?.amount||g.amount!==f.amount||g.target!==target||g.payer!==f.payer||g.carrier!==canonicalSceneWho(f.carrier))continue;
-      if(g.paymentScene&&g.paymentScene===ctx.paymentScene&&dialogueIndex(f.line)<=g.acceptance)continue;
+      const index=dialogueIndex(f.line),witness=rows[index];
+      if(!witness||witness.type!==f.source||canonicalSceneWho(witness.who)!==npc||
+        g.paymentScene&&g.paymentScene===ctx.paymentScene&&index<=g.acceptance)continue;
       const received=f.stage==='done'&&f.outcome==='received'&&[g.target,g.carrier].includes(npc);
       const returned=f.stage==='returned'&&f.outcome==='returned'&&npc===g.carrier;
       if(!received&&!returned)continue;
       const note=settleSilverReport(s,entry,f.amount,received?'received':'returned');
-      if(note){trackSilverParties(ctx,g.carrier,g.target);notes.push(note)}
+      if(note){
+        ctx.silverCarriers=[...new Set([...(ctx.silverCarriers||[]),g.carrier])];
+        trackSilverParties(ctx,g.carrier,g.target);notes.push(note);
+      }
       continue;
     }
     if(f.payer==='player'){

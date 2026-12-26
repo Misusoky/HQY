@@ -6435,7 +6435,10 @@ const Game={
     const same=prior?.stamp===stamp&&(!end||prior.closed);
     const proposed=core.some(k=>Array.isArray(p[k])&&p[k].some(x=>x&&(x.kind==='silver'||x.stage!=='proposed')));
     // 收场独立复核，避免逐轮漏报或未通过校验的结果封住最终结算。
-    const checkCore=end||proposed||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
+    const lastPlayer=rows.findLastIndex(r=>r.type==='player');
+    const reporting=ownerId=>rows.some((r,i)=>i>lastPlayer&&['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===ownerId);
+    const inTransit=(state.pending||[]).some(({proxyGift:g})=>g?.amount&&(reporting(g.carrier)||reporting(g.target)));
+    const checkCore=end||proposed||inTransit||prior?.pending||['action','uncertain'].includes(p.dialogueCheck||p.scene?.dialogueCheck);
     if(checkCore&&!same)for(const key of core)fields.add(key);
     if(end&&items.length&&(!same||!Array.isArray(p.sceneItemTransfers)||p.sceneItemTransfers.some(x=>
       x?.stage!=='done'||!items.some(it=>it.id===x.id)||typeof x.gift!=='boolean'||
@@ -6455,7 +6458,7 @@ const Game={
         const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals);
         if(state!==owner||sceneCtx!==ctx||epoch!==runEpoch||request!==lastRequest){dialogueTrace('stale');return}
         stage='binding';
-        dialogueTrace('parsed',{tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
+        dialogueTrace('parsed',{outcomes:result.deliveryResults?.length,tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
         for(const key of fields){
           const value=result?.[key];
           if(key==='residenceMove'){
