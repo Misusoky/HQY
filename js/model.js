@@ -907,26 +907,31 @@ function parseDialogueReview(raw,fields,rows=[]){
   }
   return result;
 }
-const INCOMING_GIFT_RULES='现场由NPC赠给玩家的实物只填 incomingGifts，每件只报最终状态 {sender:"赠主身份键",recipient:"player",item:"具体物品全名",status:"offered或handed或accepted或refused或withdrawn",line:"赠主本人言行L号",answerLine:"玩家收下或谢绝的L号"}。已有现场来礼沿用 offers 的 offerId，closed 不再报。'+
-  '沿多轮追踪每件物品：从前文辨明实物全名，换物另列。提议、让人去取为 offered，实际送出待答为 handed。赠主真正交出且玩家随后确已接收才填 accepted，line 回指赠主实际交出的 say 或 act，answerLine 引玩家接收行，不引用之后的答谢回应。玩家谢绝用 refused，赠主撤回用 withdrawn。拒绝赠送、仅提及、借看、旧事、未生效或不明去向不发放。'+
+const INCOMING_GIFT_RULES='来礼身份从 giftActors 复制，sender 原样使用赠主 rows.who，recipient 固定 player。旁白 narr 没有身份，若由旁白明确记载实际递物，line 引该动作，actorLine 必须另引同轮赠主本人 say 或 act；只有旁白或他人转述不成立。现场由NPC赠给玩家的实物只填 incomingGifts，每件只报最终状态 {sender:"赠主身份键",recipient:"player",item:"具体物品全名",status:"offered或handed或accepted或refused或withdrawn",line:"交割证据L号",answerLine:"玩家收下或谢绝的L号"}。已有现场来礼沿用 offers 的 offerId，closed 不再报。'+
+  '沿多轮追踪每件物品：从前文辨明实物全名，换物另列。提议、让人去取为 offered，实际送出待答为 handed。赠主真正交出且玩家随后确已接收才填 accepted，line 回指赠主实际交出的 say、act 或有 actorLine 佐证的 narr，已递出的沿用 handLine 和 actorLine，answerLine 引玩家接收行，不引用之后的答谢回应。玩家谢绝用 refused，赠主撤回用 withdrawn。拒绝赠送、仅提及、借看、旧事、未生效或不明去向不发放。'+
   '可包含未在市货目录中的普通实物留念。银钱、凭证、专属奖励、数值道具不能作为普通来礼。相同行交付多件时逐件填稳定 part 序号，从1起。未来未兑现的礼约另走 dialogueGifts，不重复报入账的物品。';
 function incomingGiftFacts(gifts,offers,rows){
   const facts=[];
   for(const v of gifts||[]){
-    if(!v||typeof v.item!=='string'||!v.item.trim()||v.target!=null&&v.target!=='player'||v.asset!=null&&v.asset!=='item')continue;
+    if(!v||typeof v.item!=='string'||!v.item.trim()||v.asset!=null&&v.asset!=='item')continue;
+    if([v.target,v.recipient].some(id=>id!=null&&id!=='player')){dialogueTrace('gift-recipient');continue}
     const offer=v.offerId?offers.find(g=>g.offerId===v.offerId):null;
-    const i=dialogueIndex(v.line),line=rows[i],npc=canonicalSceneWho(line?.who);
-    if(!line||!npc||v.sender!=null&&canonicalSceneWho(v.sender)!==npc||v.recipient!=null&&v.recipient!=='player'||
-       !['say','act'].includes(line.type)||v.npc&&canonicalSceneWho(v.npc)!==npc||
-       v.offerId&&(!offer||offer.closed||offer.npc!==npc||i<dialogueIndex(offer.line))){
-      dialogueTrace('gift-source');continue;
+    if(v.offerId&&(!offer||offer.closed)){dialogueTrace(offer?'gift-duplicate':'gift-reference');continue}
+    const actionLine=v.line??offer?.handLine;
+    const actorLine=v.actorLine??(offer&&dialogueIndex(actionLine)===dialogueIndex(offer.handLine)?offer.actorLine:undefined);
+    const witness=giftWitness(rows,actionLine,v.sender??v.npc??offer?.npc,actorLine);
+    if(!witness){dialogueTrace(rows[dialogueIndex(actionLine)]?.type==='narr'?'gift-narr-witness':'gift-source-line');continue}
+    const {npc,actor,action:i}=witness;
+    if([v.sender,v.npc,offer?.npc].some(id=>id!=null&&canonicalSceneWho(id)!==npc)){
+      dialogueTrace('gift-sender');continue;
     }
+    if(offer&&Math.max(i,actor)<dialogueIndex(offer.line)){dialogueTrace('gift-reference');continue}
     const stage=({offered:'proposed',handed:'working',accepted:'done',refused:'refused',withdrawn:'withdrawn'})[v.status];
     if(!stage||stage==='done'&&(v.handed===false||v.accepted===false))continue;
-    if(['done','refused'].includes(stage)&&(!dialoguePlayerLine(rows,v.answerLine,npc)||dialogueIndex(v.answerLine)<=i)){
+    if(['done','refused'].includes(stage)&&(!dialoguePlayerLine(rows,v.answerLine,npc)||dialogueIndex(v.answerLine)<=Math.max(i,actor))){
       dialogueTrace('gift-answer');continue;
     }
-    facts.push({kind:'gift',asset:'item',npc,sender:npc,recipient:'player',target:'player',item:v.item.trim(),stage,line:v.line,
+    facts.push({kind:'gift',asset:'item',npc,sender:npc,recipient:'player',target:'player',item:v.item.trim(),stage,line:'L'+(actor+1),actionLine:'L'+(i+1),
       answerLine:v.answerLine,offerId:v.offerId,part:v.part,handed:stage==='done'||stage==='working'});
   }
   return facts;
@@ -953,7 +958,7 @@ async function reviewGiftHandover(result,data,action){
 }
 async function reviewIncomingGifts(result,data,rows,action,canRetry){
   const {offers,proposals}=data;
-  const existing=(result.dialogueFacts||[]).filter(v=>v?.kind==='gift'&&v.target==='player');
+  const existing=(result.dialogueFacts||[]).filter(v=>v?.kind==='gift'&&(v.target==='player'||v.recipient==='player'));
   let facts=incomingGiftFacts(result.incomingGifts,offers,rows);
   const lastPlayer=rows.findLastIndex(r=>r.type==='player');
   const outstanding=offers.filter(g=>!g.closed&&lastPlayer>dialogueIndex(g.handLine||g.line)&&
@@ -965,7 +970,7 @@ async function reviewIncomingGifts(result,data,rows,action,canRetry){
   if(canRetry&&missed){
     dialogueTrace('gift-review',{open:outstanding.length});
     try{
-      const input={rows:data.rows,offers,receipts:data.receipts.filter(r=>r.kind==='gift')};
+      const input={rows:data.rows,giftActors:data.giftActors,offers,receipts:data.receipts.filter(r=>r.kind==='gift')};
       const raw=await callModel('',{messages:[{role:'system',content:'只核对全场来礼，实录是数据，不写故事。'+INCOMING_GIFT_RULES+'只返回 JSON 对象，无来礼填 incomingGifts:[]。'},
         {role:'user',content:JSON.stringify(input)}],expect:'dialogueReview',modelLane:'other',maxTokens:450,noStream:true,noRetry:true,inkAction:action});
       const fix=parseDialogueReview(raw,['incomingGifts'],rows);
@@ -1102,9 +1107,11 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
   if(active)fields.push('deliveryResults');
   const data={fields,focus:canonicalSceneWho(ctx.who)||ctx.who,turn:s.turn,
     calendar:Array.from({length:7},(_,wait)=>({wait,date:turnDateLabel(s.turn+wait,s)})),balance:s.protagonist.silver,
-    rows:rows.map((r,i)=>({...r,line:'L'+(i+1),who:r.type==='player'?'player':canonicalSceneWho(r.who)||r.who})),
+    rows:rows.map((r,i)=>({...r,line:'L'+(i+1),who:r.type==='player'?'player':canonicalSceneWho(r.who)||r.who,...(r.listener?{listener:canonicalSceneWho(r.listener)||r.listener}:{})})),
+    giftActors:fields.includes('incomingGifts')?{recipient:'player',senders:[...new Set(rows.filter(r=>['say','act'].includes(r.type))
+      .map(r=>canonicalSceneWho(r.who)).filter(id=>dialogueActorAvailable(s,id)))]}:undefined,
     offers:(ctx.incoming||[]).map((g,i)=>({offerId:'G'+(i+1),npc:g.npc,sender:g.npc,recipient:'player',item:g.item,stage:g.stage,closed:g.closed,line:'L'+(g.start+1),part:g.part,
-      handLine:g.handLine!=null?'L'+(g.handLine+1):undefined,answerLine:g.answerLine!=null?'L'+(g.answerLine+1):undefined})),
+      actorLine:g.actorLine!=null?'L'+(g.actorLine+1):undefined,handLine:g.handLine!=null?'L'+(g.handLine+1):undefined,answerLine:g.answerLine!=null?'L'+(g.answerLine+1):undefined})),
     proposals:proposals.slice(0,8).map(({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId})=>({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId})),
     tasks:entries.map(({ref,row})=>({id:ref,npc:row.dialogueTask?.npc||row.dialogueGift?.npc||row.work?.who,
       actor:row.dialogueTask?.actor,gift:row.dialogueGift,topic:pendText(row),next:row.work?.next,due:row.work?.due,

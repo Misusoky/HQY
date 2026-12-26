@@ -8875,6 +8875,27 @@ function dialoguePlayerLine(rows,ref,npc){
   const row=rows[dialogueIndex(ref)];
   return row?.type==='player'&&(!row.listener||canonicalSceneWho(row.listener)===npc)?row:null;
 }
+// 旁白只作动作凭据，赠主必须在同一轮有可绑定的本人言行。
+function giftWitness(rows,actionLine,sender,actorLine){
+  const i=dialogueIndex(actionLine),r=rows[i];
+  if(!r)return null;
+  const who=k=>['say','act'].includes(rows[k]?.type)?canonicalSceneWho(rows[k].who):'';
+  if(r.type!=='narr')return who(i)?{npc:who(i),actor:i,action:i}:null;
+  const npc=canonicalSceneWho(sender);
+  if(!npc)return null;
+  let first=i,last=i;
+  while(first>0&&rows[first-1].type!=='player')first--;
+  while(last+1<rows.length&&rows[last+1].type!=='player')last++;
+  let actor=dialogueIndex(actorLine);
+  if(actorLine==null){
+    for(let k=first;k<=last;k++){
+      if(!['say','act'].includes(rows[k].type))continue;
+      if(who(k)!==npc)return null;
+      if(actor<0||Math.abs(k-i)<Math.abs(actor-i))actor=k;
+    }
+  }
+  return actor>=first&&actor<=last&&who(actor)===npc?{npc,actor,action:i}:null;
+}
 function receivedOfferId(ctx,name){
   const k=ctx.incoming?.findIndex(g=>g.closed==='done'&&g.name===name);
   return k>=0?'G'+(k+1):undefined;
@@ -8899,13 +8920,16 @@ function settleIncomingGifts(s,ctx,rows,facts){
   const notes=[],list=ctx.incoming??=[];
   for(const f of facts){
     if(f.kind!=='gift'||f.target!=='player'||typeof f.item!=='string'||f.item.length>46)continue;
-    const npc=canonicalSceneWho(f.npc),stock=dialogueGiftStock(f.item),i=dialogueIndex(f.line);
+    const npc=canonicalSceneWho(f.npc),stock=dialogueGiftStock(f.item),actor=dialogueIndex(f.line);
+    const witness=giftWitness(rows,f.actionLine??f.line,npc,f.line);
+    if(!witness||witness.actor!==actor||witness.npc!==npc){dialogueTrace('gift-witness');continue}
+    const i=witness.action;
     if(f.sender!=null&&canonicalSceneWho(f.sender)!==npc||f.recipient!=null&&f.recipient!=='player'){
-      dialogueTrace('gift-direction');continue;
+      dialogueTrace('gift-incoming-direction');continue;
     }
     if(!stock){dialogueTrace('gift-stock');continue}
-    if(!dialogueActorAvailable(s,npc)||!['act','say'].includes(f.source)||rows[i]?.type!==f.source||
-       canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('gift-source');continue}
+    if(!dialogueActorAvailable(s,npc)){dialogueTrace('gift-unavailable');continue}
+    if(rows[actor].type!==f.source){dialogueTrace('gift-speaker');continue}
     const row=dialogueGiftPending(s,npc,f.item);
     if(f.asset&&f.asset!=='item'||!row&&stock.keepsake&&f.asset!=='item')continue;
     if(f.stage==='promised'){
@@ -8918,22 +8942,22 @@ function settleIncomingGifts(s,ctx,rows,facts){
     if(!['proposed','working','done','refused','withdrawn'].includes(f.stage))continue;
     const prior=f.offerId?list.find((g,k)=>f.offerId==='G'+(k+1)):list.find(g=>g.npc===npc&&g.name===stock.name);
     const part=f.part??prior?.part??1,j=dialogueIndex(f.answerLine);
-    if(!Number.isInteger(part)||part<1||part>16||f.offerId&&!prior||prior&&(prior.npc!==npc||i<prior.start)){
+    if(!Number.isInteger(part)||part<1||part>16||f.offerId&&!prior||prior&&(prior.npc!==npc||Math.max(i,actor)<prior.start)){
       dialogueTrace('gift-reference');continue;
     }
     const answered=['done','refused'].includes(f.stage);
-    if(answered&&(j<=i||!dialoguePlayerLine(rows,f.answerLine,npc))){dialogueTrace('gift-answer');continue}
+    if(answered&&(j<=Math.max(i,actor)||!dialoguePlayerLine(rows,f.answerLine,npc))){dialogueTrace('gift-answer');continue}
     if(f.stage==='done'&&f.handed!==true){dialogueTrace('gift-handed');continue}
     if(prior?.closed||list.some(g=>g.closed&&g.npc===npc&&g.part===part&&
        (g.handLine===i||answered&&g.answerLine===j))||
        (s.dialogueReceipts||[]).some(r=>r.turn===s.turn&&r.kind==='gift'&&r.npc===npc&&r.item===stock.name)){
       dialogueTrace('gift-duplicate');continue;
     }
-    const g=prior||{npc,sender:npc,target:'player',start:i};
+    const g=prior||{npc,sender:npc,target:'player',start:Math.min(i,actor)};
     if(!prior)list.push(g);
-    if(g.handLine!=null&&(i<g.handLine||f.stage==='proposed'))continue;
+    if(g.handLine!=null&&(Math.max(i,actor)<Math.min(g.handLine,g.actorLine??g.handLine)||f.stage==='proposed'))continue;
     Object.assign(g,{item:f.item,name:stock.name,part,stage:f.stage,handed:f.handed===true});
-    if(g.handed)g.handLine=i;
+    if(g.handed){g.handLine=i;g.actorLine=actor}
     if(answered)g.answerLine=j;
     if(['proposed','working'].includes(f.stage))continue;
     const text=dialogueGiftFinish(s,row?.dialogueGift||g,f.stage,row);
