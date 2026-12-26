@@ -506,7 +506,7 @@ function heqinClearSubmittedCharter(s){
     !(hadActive&&!row.proxyGift&&!row.factionTalk&&!row.allyVisit&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(row))));
   if(heqinCharterTask(s.nextStep,s))delete s.nextStep;
 }
-function pendingWaitFromText(text){
+function legacyPendingWait(text){
   const m=String(text||'').match(/([1-3一二两三])\s*旬后/);
   if(m)return ({一:1,二:2,两:2,三:3})[m[1]]||Number(m[1]);
   return /(?:等待|等候|等|候).{0,30}(?:回话|回音|回信|答复|批示)|(?:回话|回音|回信|答复|批示).{0,8}(?:未到|未至|未回)/.test(String(text||''))?1:0;
@@ -643,12 +643,12 @@ function repairHeqinPending(s){
   const follow=rows.filter(x=>x!==main&&(originals.includes(x)||(main.work&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(x)))));
   for(const x of follow){
     const d=x.work||x, text=pendText(x);
-    const wait=pendingWaitFromText(d.next||text);
+    const wait=legacyPendingWait(d.next||text);
     const due=Number.isInteger(d.due)?d.due:wait?(Number.isInteger(x.touch)?x.touch:s.turn||0)+wait:undefined;
     pendingRecord(main,{note:d.note||text,next:d.next||(wait?text:undefined),due},s.turn||0);
   }
   if(!hasCanonical&&!follow.length){
-    const wait=pendingWaitFromText(oldTitle);
+    const wait=legacyPendingWait(oldTitle);
     if(wait&&main.work?.due==null)pendingRecord(main,{next:oldTitle,due:(Number.isInteger(main.touch)?main.touch:s.turn||0)+wait},s.turn||0);
   }
   s.pending=rows.filter(x=>!follow.includes(x));
@@ -710,7 +710,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   const item={t:t.slice(0,80),touch:Number(state.turn)||0,createdTurn:Number(state.turn)||0,staleMiss:0};
   if(heqinPendingMatches(t)){
     item.id=HEQIN_LETTER_ID;item.t=HEQIN_LETTER_TITLE;
-    if(!data&&t!==item.t)pendingRecord(item,{next:t,wait:pendingWaitFromText(t)});
+    if(!data&&t!==item.t)pendingRecord(item,{next:t});
   }
   if(data)pendingRecord(item,data);
   state.pending.push(item);
@@ -9252,7 +9252,8 @@ function dialogueGiftAnswer(s,row,accept){
   return dialogueGiftFinish(s,row.dialogueGift,accept?'done':'refused',row);
 }
 function dialogueIndex(ref){
-  return typeof ref==='string'&&/^L[1-9]\d*$/.test(ref)?Number(ref.slice(1))-1:-1;
+  const n=typeof ref==='string'?ref.trim().replace(/^L/i,''):ref;
+  return (typeof n==='number'||typeof n==='string'&&/^[1-9]\d*$/.test(n))&&Number.isSafeInteger(+n)&&+n>0?+n-1:-1;
 }
 function dialoguePlayerLine(rows,ref,npc){
   const row=rows[dialogueIndex(ref)];
@@ -9288,16 +9289,6 @@ function settleIncomingGifts(s,ctx,rows,facts){
   }
   return notes;
 }
-function dialogueAmount(text,{singleInstruction=false}={}){
-  const matches=[...String(text||'').normalize('NFKC').matchAll(/([-负0-9零一二两三四五六七八九十百千万点.半]+)\s*两(?![日天旬年次趟件份])(半)?/g)];
-  const value=m=>{const base=sceneSilverAmount(m[1]);return m[2]&&Number.isInteger(base)?base+0.5:m[2]?NaN:base};
-  if(matches.length===1)return value(matches[0]);
-  if(singleInstruction&&matches.length>1){
-    const amounts=matches.map(value);
-    if(amounts.every(a=>silverAmountValid(a)&&a===amounts[0]))return amounts[0];
-  }
-  return NaN;
-}
 function dialogueSilverBalance(s,id){
   if(id==='player')return s.protagonist?.silver??0;
   const n=s.npcs?.[id];
@@ -9331,57 +9322,56 @@ function silverReceived(s,g){
   }
   return silverRouteText(s,g)+'，已收下。'+(gain?(isEmperorRelKey(g.target)?'宠爱':'好感')+' +'+gain:'');
 }
-function settleSilverReport(s,entry,text,status,finalReply=false){
+function settleSilverReport(s,entry,amount,status){
   const g=entry?.proxyGift;
   if(!g?.amount||!s.pending?.includes(entry)||!['received','returned'].includes(status))return '';
   const unavailable=!dialogueActorAvailable(s,g.target)||!dialogueActorAvailable(s,g.carrier);
   const received=status==='received';
   if(received&&(unavailable||!dialogueFriendly(s,g.target)))return '';
-  if(!unavailable&&(SILVER_UNIT.test(text)||finalReply)&&dialogueAmount(text)!==g.amount)return '';
+  if(!silverAmountValid(amount)||amount!==g.amount)return '';
   if(!moveDialogueSilver(s,'',received?g.target:g.payer,g.amount))return '';
   s.pending=s.pending.filter(x=>x!==entry);
   const note=received?silverReceived(s,g):silverRouteText(s,g)+'，未成，原银已退回'+silverRouteName(s,g.payer)+'。';
   return dialogueReceipt(s,{...g,kind:'silver',npc:g.carrier,stage:received?'done':'returned'},note);
 }
-const SILVER_UNIT=/[0-9０-９零一二两三四五六七八九十百千万点.半]\s*两(?![日天旬年次趟件份])/;
+function dialogueTrace(stage,counts={}){
+  if(typeof Trial!=='undefined'&&Trial.scope)console.debug('[对白复核]',stage,counts);
+}
 function settleModelSilver(s,ctx,rows,facts){
   const notes=[],turn=s.turn||0;
   for(const f of facts){
-    if(f?.kind!=='silver'||f.payer!=='player'||f.authorized!==true||f.handed!==true||f.deliveryId||!f.basis||!f.line||!['done','working'].includes(f.stage)||
-      typeof f.gift!=='boolean'||!silverAmountValid(f.amount))continue;
+    if(f?.kind!=='silver'||f.payer!=='player'||f.deliveryId||f.stage==='returned')continue;
+    if(f.authorized!==true||f.handed!==true||f.effective===false||!['done','working'].includes(f.stage)||typeof f.gift!=='boolean'){
+      dialogueTrace('payment-status');continue;
+    }
+    if(!silverAmountValid(f.amount)){dialogueTrace('payment-amount');continue}
     const npc=canonicalSceneWho(f.npc),target=canonicalSceneWho(f.target),carrier=f.carrier?canonicalSceneWho(f.carrier):'';
     if(f.carrier&&!carrier||!dialogueActorAvailable(s,npc)||!dialogueActorAvailable(s,target)||
       carrier&&s.npcs[target].known===false&&!s.servantIds?.includes(target)&&!ctx.cast?.includes(target)||
-      (carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done'))continue;
+      (carrier?carrier!==npc||carrier===target||f.stage!=='working':target!==npc||f.stage!=='done')){dialogueTrace('payment-recipient');continue;}
     if(carrier&&!servantRows(s).some(x=>x.id===carrier)&&!s.protagonist?.maids?.includes(carrier)&&
-      !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend))continue;
+      !(Number(s.relationships?.[carrier]?.value)>=BOND_GATE.sharedFriend)){dialogueTrace('payment-carrier');continue;}
     const i=dialogueIndex(f.line),j=dialogueIndex(f.basis);
-    if(!['act','say'].includes(rows[i]?.type)||canonicalSceneWho(rows[i].who)!==npc)continue;
+    if(!['act','say'].includes(rows[i]?.type)||canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('payment-acceptance');continue;}
     const basis=rows[j];
-    if(j<0||j>=i||basis?.type!=='player'||basis.listener&&canonicalSceneWho(basis.listener)!==npc)continue;
-    // 只核对可追溯的本人原话、账款上限、实际人物和重复回执。交付的语义由模型给出。
-    const amountLine=f.amountLine?dialoguePlayerLine(rows,f.amountLine,npc):basis;
-    if(!amountLine||f.amountLine&&dialogueIndex(f.amountLine)>j)continue;
-    if(amountLine!==basis){
-      const revised=dialogueAmount(basis.text,{singleInstruction:true});
-      if(Number.isFinite(revised)&&revised!==f.amount)continue;
+    if(j<0||j>=i||basis?.type!=='player'||basis.listener&&canonicalSceneWho(basis.listener)!==npc){dialogueTrace('payment-authorization');continue;}
+    if(f.amountLine!=null&&(!dialoguePlayerLine(rows,f.amountLine,npc)||dialogueIndex(f.amountLine)>i)||
+       f.confirmLine!=null&&(!dialoguePlayerLine(rows,f.confirmLine,npc)||dialogueIndex(f.confirmLine)<=j)){
+      dialogueTrace('payment-reference');continue;
     }
-    const explicit=dialogueAmount(amountLine.text,{singleInstruction:true});
-    if(!Number.isFinite(explicit)&&SILVER_UNIT.test(amountLine.text)){
-      if(typeof f.amountQuote!=='string'||!amountLine.text.includes(f.amountQuote)||dialogueAmount(f.amountQuote)!==f.amount)continue;
-    }
-    if(Number.isFinite(explicit)&&explicit!==f.amount)continue;
-    if(f.confirmLine!=null&&(!dialoguePlayerLine(rows,f.confirmLine,npc)||dialogueIndex(f.confirmLine)<=j))continue;
     const amount=f.amount,g={kind:'silver',direction:'pay',payer:'player',carrier,target,amount,gift:f.gift};
     // 同一授权对同一收件人只能入账一次。全场复核沿用实录位置，金额修订不能作为新授权。
     const prior=(s.dialogueReceipts||[]).filter(x=>x.kind==='silver'&&x.turn===turn&&x.payer==='player'&&x.target===target);
-    if(ctx.paymentScene&&prior.some(x=>x.paymentScene===ctx.paymentScene&&(x.authorization===j||x.acceptance===i)))continue;
-    if((s.pending||[]).some(x=>x.proxyGift?.amount===amount&&x.proxyGift.target===target)||
-       prior.some(x=>x.amount===amount)&&(f.fresh!==true||!Number.isFinite(explicit)))continue;
+    if(ctx.paymentScene&&prior.some(x=>x.paymentScene===ctx.paymentScene&&(x.authorization===j||x.acceptance===i))){dialogueTrace('payment-duplicate');continue;}
+    if(f.fresh!==true&&(prior.some(x=>x.amount===amount)||(s.pending||[]).some(x=>
+       x.proxyGift?.payer==='player'&&x.proxyGift.amount===amount&&x.proxyGift.target===target))){
+      dialogueTrace('payment-repeat');continue;
+    }
     if(!ctx.paymentScene)ctx.paymentScene=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
     Object.assign(g,{paymentScene:ctx.paymentScene,authorization:j,acceptance:i});
 
     const note=carrier?bookSilverDelivery(s,g):moveDialogueSilver(s,'player',target,amount)?silverReceived(s,g):'';
+    dialogueTrace(note?'payment-posted':'payment-balance');
     if(note){trackSilverParties(ctx,npc,target);notes.push(dialogueReceipt(s,{...g,npc,stage:f.stage},note))}
   }
   return notes;
@@ -9409,13 +9399,14 @@ function settleSilverRows(s,ctx,rows,facts){
       const received=f.stage==='done'&&[g.target,g.carrier].includes(npc);
       const returned=f.stage==='returned'&&npc===g.carrier&&f.source==='act';
       if(!received&&!returned)continue;
-      const note=settleSilverReport(s,entry,f.quote,received?'received':'returned');
+      const note=settleSilverReport(s,entry,f.amount,received?'received':'returned');
       if(note){trackSilverParties(ctx,g.carrier,g.target);notes.push(note)}
       continue;
     }
     if(f.payer==='player'){
       if(f.stage!=='returned'||npc!==target||f.source!=='act'||f.carrier)continue;
-      const paid=(s.dialogueReceipts||[]).findLast(r=>r.kind==='silver'&&r.payer==='player'&&r.target===npc&&r.amount===f.amount);
+      const paid=(s.dialogueReceipts||[]).findLast(r=>r.kind==='silver'&&r.payer==='player'&&r.target===npc&&r.amount===f.amount&&
+        r.paymentScene===ctx.paymentScene&&r.authorization===dialogueIndex(f.paymentLine));
       if(paid?.stage!=='done'||paid.carrier||paid.paymentScene!==ctx.paymentScene||!paid.paymentScene||
          dialogueIndex(f.paymentLine)!==paid.authorization||dialogueIndex(f.line)<=paid.acceptance)continue;
       if(moveDialogueSilver(s,npc,'player',f.amount))notes.push(dialogueReceipt(s,{...paid,stage:'returned'},npcLifeName(npc,s)+'已将原银'+f.amount+'两退还给你。'));
@@ -9424,7 +9415,7 @@ function settleSilverRows(s,ctx,rows,facts){
     if(f.target==='player'||!payer||!target||payer===target||payer===npc||f.source!=='act'||f.stage==='returned')continue;
     const hand=rows[dialogueIndex(f.payerLine)],carrier=npc===target?'':npc;
     if(hand?.type!=='act'||canonicalSceneWho(hand.who)!==payer||dialogueIndex(f.payerLine)>=dialogueIndex(f.line)||
-       dialogueAmount(hand.text)!==f.amount||f.stage!==(carrier?'working':'done')||(f.carrier||'')!==carrier||
+       f.handed!==true||f.stage!==(carrier?'working':'done')||(f.carrier||'')!==carrier||
        ![payer,target,npc].every(id=>dialogueActorAvailable(s,id)&&dialogueFriendly(s,id)))continue;
     if((s.pending||[]).some(x=>x.proxyGift?.target===target&&x.proxyGift.amount===f.amount)||
        (s.dialogueReceipts||[]).some(x=>x.turn===s.turn&&x.payer===payer&&x.target===target&&x.amount===f.amount))continue;
@@ -9445,7 +9436,7 @@ function dialogueEffect(v){
 }
 function dialogueEffectKey(npc,e){return JSON.stringify([npc,dialogueEffect(e)])}
 function dialogueEffectEvidence(s,npc,e,rows,i,f){
-  if(e.kind==='silver')return dialogueAmount(rows[i].text)===e.amount&&(f.stage!=='done'||f.source==='act');
+  if(e.kind==='silver')return f.stage!=='done'||f.handed===true;
   if(e.kind==='rank')return isEmperorInSave(s,npc)&&f.source==='say'&&!!courtPatchRank(s,e.rank)&&
     (f.stage!=='done'||f.decreed===true);
   return e.kind==='office'&&f.stage==='done'&&f.source==='say'&&!!dialoguePlayerLine(rows,f.basis,npc);
@@ -9619,7 +9610,7 @@ function bindDialogueEvidence(p,rows){
       return ['act','say'].includes(r.type)&&who&&(!v.speaker||canonicalSceneWho(v.speaker)===who)&&
         (!v.npc||canonicalSceneWho(v.npc)===who);
     });
-    if(!line)return null;
+    if(!line){if(v.kind==='silver')dialogueTrace('binding-recipient');return null;}
     const i=dialogueIndex(line),r=rows[i],who=canonicalSceneWho(r.who);
     if(r.type==='player'&&v.speaker&&v.speaker!=='player')return null;
     Object.assign(out,{line,quote:r.text,source:r.type,speaker:who||'player'});
@@ -9627,15 +9618,12 @@ function bindDialogueEvidence(p,rows){
     if(v.basis!=null||v.basisQuote!=null){
       out.basis=dialogueLineFor(rows,v.basis,v.basisQuote,b=>b.type==='player'&&(!b.listener||!who||canonicalSceneWho(b.listener)===who));
       const j=dialogueIndex(out.basis);
-      if(j<0||j>=i)return null;
+      if(j<0||j>=i){if(v.kind==='silver')dialogueTrace('binding-authorization');return null;}
       if(v.op==='add'&&v.actor==='npc')out.request=rows[j].text.slice(0,120);
     }
     if(v.kind==='gift'&&(v.answerLine||v.answer))
       out.answerLine=dialogueLineFor(rows,v.answerLine,v.answer,b=>b.type==='player'&&(!b.listener||canonicalSceneWho(b.listener)===who));
     if(v.kind==='matter'&&!v.target)out.target='player';
-    if(v.kind==='silver'&&typeof v.amount==='string'){
-      const raw=v.amount.trim();out.amount=SILVER_UNIT.test(raw)?dialogueAmount(raw):sceneSilverAmount(raw);
-    }
     return out;
   };
   for(const field of ['taskUpdates','dialogueFacts','dialogueGifts'])
@@ -9649,17 +9637,6 @@ function dialogueTaskProof(v,rows,minLength=1){
     (r.type==='player'||['say','act'].includes(r.type)&&canonicalSceneWho(r.who)&&canonicalSceneWho(r.who)===canonicalSceneWho(v.speaker)));
   if(!row||v.op==='done'&&row.type==='player'&&!(v.stage==='withdrawn'&&v.result==='failed'))return null;
   return {quote,who:canonicalSceneWho(row.who),type:row.type,listener:row.listener};
-}
-function dialogueDueIn(s,text){
-  const day=[1,2,3,4,5,6].find(d=>{
-    const label=turnDateLabel((s.turn||0)+d,s);
-    return label&&text.includes(label);
-  });
-  if(day)return day;
-  const span=text.match(/([一二两三四五六1-6])\s*旬(?:后|内|之内|工夫|之后)/);
-  if(span)return sceneSilverAmount(span[1]);
-  if(/下月|下个月/.test(text))return (s.time?.xun==='上旬'?2:1)+Number(/下月下旬|下个月下旬/.test(text));
-  return /下旬|下一旬|来旬|明[日天]/.test(text)?1:null;
 }
 function rememberDialogueTaskClose(s,row,success,note,stage=''){
   const topic=pendText(row),{npc,request}=row.dialogueTask;
@@ -9765,8 +9742,8 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       if(actor==='npc'&&proof.type==='player')continue;
     }
     const interval=Number.isInteger(v.wait)&&v.wait>=1&&v.wait<=6?v.wait:null;
-    const wait=actor==='npc'?(interval??dialogueDueIn(s,proof.quote)):null;
-    if(postpone&&(existing.work.note===proof.quote||dialogueDueIn(s,proof.quote)!=null&&dialogueDueIn(s,proof.quote)!==interval))continue;
+    if(interval==null&&(v.wait!=null||postpone))continue;
+    const wait=actor==='npc'?interval:null;
     const priorDue=actor==='npc'&&existing?.dialogueTask?.actor==='npc'?existing.work?.due:null;
     const due=postpone?turn+wait:actor==='npc'?(priorDue!=null?Math.min(priorDue,wait!=null?turn+wait:priorDue):turn+(wait??2)):null;
     let row=existing;
@@ -10047,22 +10024,7 @@ function dialogueGiftPromises(s,scene,raw,rows){
     const name=npcLifeName(id,s);
     const note=giving?'答应'+name+'日后送去「'+item+'」。':name+'答应差人送来「'+item+'」。';
     const next=giving?'备好后，选择行囊中的「'+item+'」送给'+name+'。':'等'+name+'遣人送来。';
-    const date=q.match(/(明年|今年)?(正|冬|腊|十一|十二|[一二三四五六七八九十]|1[0-2]|[1-9])月([上下])旬/);
-    const later=q.match(/(?:等|再过|过)?([一二两三四五六1-6])旬(?:后|以后)/)?.[1];
-    const wait=Number.isInteger(v.wait)&&v.wait>=1&&v.wait<=6?v.wait:1;
-    let due=turn+(later?(later==='两'?2:cnNum(later)):wait);
-    if(!giving&&date){
-      if(!s.time)continue;
-      const month=({正:1,冬:11,腊:12})[date[2]]||cnNum(date[2]);
-      const year=Number(s.time.year)||1;
-      const serial=xunSerial({year:year+(date[1]==='明年'?1:0),month,xun:date[3]+'旬'});
-      const now=xunSerial(s.time);
-      const span=serial-now;
-      // 没说年份时最多看未来六旬，腊月可跨年；不把刚过的日子误排到下一年。
-      const wait=span>0?span:!date[1]&&span<0?span+24:0;
-      if(wait<=0||wait>(date[1]?47:6))continue;
-      due=turn+wait;
-    }
+    const due=turn+(v.wait??1);
     const row={id:'dialogue-gift-'+turn+'-'+v.direction+'-'+id+'-'+item,
       t:giving?'送'+name+' · '+item:'等'+name+'送来 · '+item,
       touch:turn,createdTurn:turn,
