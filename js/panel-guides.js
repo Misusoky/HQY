@@ -156,28 +156,20 @@ const PanelGuides=(()=>{
       tip(row,'怎样开章？','先在日常达成列出的条件，再回绘卷。要找人可以去宫谱查看位份和交情。');
   }
   function authorityHelp(root){
-    const mode=auditAuthority();
-    const held=(feastJob()?.host||feastHolder())===FEAST_ME;
-    const feast=held?'往后的节宴由你经办。开宴时点「安排本场排席」就能自己挑主事，也可以交由尚仪局另派。':
-      '节宴时若有「查看排席委托」，点进去接差事，位份低也能挑人排席。谁办得好谁领功。若你已到'+grade('妃')+'位或更高，办妥后可在散席当旬选「留任掌宴」。';
+    const steps=[];
+    const link=root.querySelector('[data-guide-audit] [data-id]');
     const book=root.querySelector('[onclick="Game.goOfficeAudit()"]');
-    const pending=book?.textContent.includes('听经手人');
-    const caseLink=['@去内务府查份例案','@只想脱身'];
-    const owner='[data-guide-audit] .itemrow';
-    const steps=[
-      tip(['.sheet-spane [onclick="Game.openFestival()"]','@怎么领到宴差'],held?'掌宴后能安排什么？':'怎样争取掌宴？',feast)
-    ];
-    if(!mode){
-      if(state.palaceOffice?.suspended&&officeUnderReview()){
-        steps.push(tip('@回绘卷续谈','为什么暂时查不了账？','御前正在重议由谁经手，先回绘卷续谈第四章。明确接任并获裁定后，才能再来查账。'));
-      }else steps.push(tip(caseLink,'想接手查账，先查什么？','查账不用先掌宴。等有人冒你的名领东西，点「去内务府查份例案」。拿到副册就能自辩，想接手查账，还得找证词和传令存根，当众查实谁在背后授意。'));
-      steps.push(tip(owner,'拿到核查权有什么用？','往后每月可以选一笔账，自己纠正，或先问经手人、下旬听回话。办结能得 1 点功绩，点顶栏「位份」可以看晋位还差多少。'));
-    }else{
-      const lead=pending?'上回问过的经手人已经回话了。点这里听完才算办结，记 1 点功绩。':book?'你每月能查一笔账。点这里去内务府选一笔，自己纠正或先问经手人都行，办结得 1 点功绩，能用来晋位。':'一个月只能选一笔账。问过经手人的要等下旬听回话，已经办结的等下个月再选，办结一次记 1 点功绩。';
-      steps.unshift(tip(book||owner,pending?'听完回话才记功':'这月能查哪笔账？',lead));
-      const option=mode==='自行裁定'?'也可以自己公开复核。':mode==='盟友分担'?'有合资格的同系盟友时，还能请她联署。':'';
-      steps.push(tip(caseLink,'以后遇上份例案呢？','你可以调出本案副册、传经手人核押。凑齐副册、证词和传令存根后，可以交御前裁定。'+option));
+    if(link)steps.push(tip(link,'这笔绸缎是谁领的？','你可以从这里或「行事」打开同一份案卷。最迟在开始对证那一旬调取存根，下一旬查验后再当众对证。'));
+    if(auditAuthority()){
+      steps.push(tip(book||'[data-guide-audit]','掌权后怎样查账？','你每月可复核一笔账，自己纠正或先问经手人。若请人回话，下旬再来听。办结记 1 点功绩，点顶栏「位份」可查。'));
+    }else if(officeUnderReview()){
+      steps.push(tip('@回绘卷续谈','谁来查账？','御前正在重议分工。回绘卷接着谈，按裁定交接。'));
+    }else if(!link){
+      steps.push(tip('[data-guide-audit]','怎样取得查账权？','你不必先掌宴，也不用改命途。旬首若有冒领的消息，回这里查案。只洗清嫌疑不能接手查账，你要当众查实谁在背后授意。'));
     }
+    steps.push(tip(['[data-guide-feast] button','[data-guide-feast] h2'],'节宴由谁安排？',
+      feastHolder()===FEAST_ME?'你可以挑主事、设副手，也可以交还尚仪局。':
+      '节宴有排席委托时，你就能接。办妥后，若你已到'+grade('妃')+'位或更高，记得在散席当旬决定是否留任。'));
     return steps;
   }
   function chapterChat(){
@@ -335,7 +327,7 @@ const PanelGuides=(()=>{
         tip('#focusText','想办的事找不到按钮？','比如想多了解主位娘娘，可以在这里写“请侍女去打听主位娘娘喜欢什么点心”。写清找谁、要做什么就行。'),
         tip('@安排下去','写好了怎么交代？','看一眼输入框下方要花的精力，再点「安排下去」。有的事当场有结果，有的得等人回来答复。')
       ],
-      宫权:authorityHelp,
+      宫权:authorityHelp,宫权入门:authorityHelp,宫权办案:authorityHelp,宫权查账:authorityHelp,
       宴席:feastHelp,
       承宠:[
         tip('@争取','想多些机会见到皇帝？','点「争取」花 10 点精力递牌子，银两够时还会花 10 两打点，改主意也不退。歇下才知道结果，禁足、有孕或产后调养时不能承宠。'),

@@ -307,7 +307,7 @@ const DestinyScenes=(()=>{
     ['翻手为云','养心殿','交代同伴与异议者的去处，定下印信归属。','朝见将散，案上还留着一张空白交割单。往后遇上错发，谁能开库复查，谁又能驳回？']
   ].map(([title,where,goal,opening])=>({title,where,goal,opening,beats:[beat('low',opening),beat('judge',goal)]}));
   function caseRows(s){
-    return (s.schemes||[]).filter(x=>x?.id&&(x.supply&&(x.clueShown||x.done)||x.response&&['seat','duty','allotment'].includes(x.response.kind)));
+    return (s.schemes||[]).filter(x=>x?.id&&(x.supply&&(x.clueShown||x.done||x.clueAt<=xunSerial(s.time))||x.response&&['seat','duty','allotment'].includes(x.response.kind)));
   }
   function caseView(x,s){
     if(!x)return null;
@@ -317,7 +317,7 @@ const DestinyScenes=(()=>{
     const support=(x.response?responseAidRows(x,s):[]).map(a=>({称呼:a.name,所为:a.role,points:a.points}));
     const record=x.response?layoutRecordFacts(accuser,support):undefined;
     return {id:x.id,title:x.response?RESPONSE_CASES[x.response.kind].title:'份例旧案',level:x.severity,
-      turn:x.firedTurn,done:!!(x.done||r?.summary),result:x.result,verdict:r?.summary|| (x.done?schemeOutcomeText(x.result):'待办'),
+      turn:x.firedTurn,done:!!(x.done||r?.summary),result:x.result,verdict:r?.summary||(x.done?((x.supply?.disposition&&x.supply.resultText)||schemeOutcomeText(x.result)):'待办'),
       evidence:r?.evidence||(x.response?leverageEvidenceRows(x.response).map(e=>e.title):
         ['ledger','witness','order'].flatMap((key,i)=>x.supply[key]?[['副册','证词','存根'][i]]:[])),
       aid:record?.援助||[],record,kind:x.response?.kind};
@@ -328,7 +328,8 @@ const DestinyScenes=(()=>{
     const id=c?.caseId||c?.snapshot?.id;
     if(id)return rows.find(x=>x.id===id);
     return rows.find(x=>!x.done&&x.response)||rows.find(x=>!x.done)||
-      rows.findLast(x=>x.done&&(x.id===last?.facts?.caseId||x.resolvedTurn>=(chapters[1]?.beganTurn??s.turn)));
+      rows.findLast(x=>x.done&&(x.id===last?.facts?.caseId||x.resolvedTurn>=(chapters[1]?.beganTurn??s.turn)))||
+      rows.findLast(x=>x.done&&supplyDisposition(x)==='expose');
   }
   function caseDirection(s,x){
     if(!x||x.done||x.receipt)return '';
@@ -338,7 +339,7 @@ const DestinyScenes=(()=>{
       return '本旬到「宫务 · 行事」的「待应对」查证，或拜访相识的人求助。歇下结案后回绘卷核收。';
     }
     if(x.supply&&courtInExile(s))return '眼下无法前往内务府，留意份例案期限，结案后回绘卷。';
-    if(x.supply&&x.clueAt<=xunSerial(s.time))return '到「内务府」查看在办份例案，核对证据与期限，结案后回绘卷。';
+    if(x.supply&&x.clueAt<=xunSerial(s.time))return '到「宫务 · 宫权」接着查份例案，结案后回绘卷。';
     return '原卷尚待处理，待裁决后回绘卷。';
   }
   function appealPath(s,c,x){

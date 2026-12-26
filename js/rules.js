@@ -7064,7 +7064,7 @@ function schemeTick(){ // 仅在旬首调用，写入旬首快照后同旬不再
     }
   }
   const grace=(ensurePlotMeta().graceTurn||0)>turn;
-  const rival=fanSupplyHost(state);
+  const rival=fanSupplyHost(state)||(!queued.length&&now>=dailySupplyAt(state)&&supplyHost(state));
   if(!grace&&rival&&!(state.schemes||[]).some(sc=>!sc.done&&sc.supply)&&now>=fanSupplyAvailableAt(state)){
     if(spawnScheme(state,rival,SCHEME_METHOD_BY_ID.accounts))meta.lastSpawn=now;
   }
@@ -7130,26 +7130,44 @@ function fanSupplyHost(s){
   if(ml.stage===2&&check.reqs[0].ok&&check.beatDone)return '';
   // 执柄之途在御前交割核查权，无须为旧门槛另派一宗栽赃。
   if(destinyChapterMode(s)&&fanScrollEnabled(s))return '';
-  const rival=fanHostileFactions(s)[0];
+  if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone))&&!fanHostileFactions(s).length)return '';
+  return supplyHost(s);
+}
+// 日常案只占空闲的旬首。原命途专案仍按原关目排期，两路只立一卷。
+function dailySupplyAt(s){
+  if(!s.mainLine||auditAuthority(s)||officeUnderReview(s)||courtDetained(s)||courtCrisisActive(s)||
+      pendingResponse(s)||s.schemes?.some(x=>!x.done&&(x.supply||x.mainLine)))return Infinity;
+  const now=xunSerial(s.time),turn=s.turn||0,meta=s.schemeMeta||{},gap=LAYOUT_RULES.opening.gap;
+  const last=s.schemes?.findLast(x=>x.supply);
+  return Math.max(now+(s.plotMeta?.graceTurn||0)-turn,fanSupplyAvailableAt(s),
+    (meta.lastSpawn??-99)+gap,now+(meta.lastResponseTurn??-99)+gap-turn,
+    last?(supplyClosedAt(s,last)??-99)+gap:0);
+}
+function supplyHost(s){
+  const rival=fanHostileFactions(s).find(f=>!f.supplyChannelLost);
   if(rival)return rival.leader;
-  if(s.palaceOffice&&!s.palaceOffice.suspended&&(ml.stage===5||(ml.stage===4&&check.beatDone)))return '';
-  return mlFanRivals(s).find(w=>!supplyFaction(s,w)?.supplyTruce&&!schemeHostReluctant(s,w))||
-    Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管')||'内务府管事';
+  return mlFanRivals(s).find(w=>{
+    const f=supplyFaction(s,w);
+    return !f?.supplyTruce&&!f?.supplyChannelLost&&!schemeHostReluctant(s,w);
+  })||Object.keys(s.npcs||{}).find(w=>s.npcs[w]?.rank==='太监总管'&&!npcStoryExit(s,w))||'内务府管事';
 }
 const SUPPLY_EVIDENCE_COST=10;
-function supplyCaseProgress(sc,now){
+function supplyCaseProgress(sc,now,turn=state?.turn||0){
   const c=sc.supply;
   const hearing=now>=sc.fireAt;
   const ready=c.orderDue!=null&&now>=c.orderDue;
   const canRequestOrder=now<sc.fireAt+1;
   let next='';
-  if(!c.ledger)next=c.lead?'取库房副册。已有线索，此步免精力。':'先查库房副册，核对押记。可直接查，也可先找线索省下精力。';
-  else if(!c.witness)next='副册能洗清你的嫌疑。请经手人签字作证，才有凭据让对方撤告。';
-  else if(c.order)next='三份证据齐备，可以申请当众对证。';
-  else if(c.orderDue!=null)next=ready?'调来的传令存根已到，可以查验。':`传令存根将在${serialTimeText(c.orderDue)}送到。可等存根，也可在对证时先让对方撤告。`;
-  else next=canRequestOrder?'证词能指认经手人。要查到谁授意，须调取传令存根。':'已到结案期限，来不及调取传令存根。本旬可凭副册自辩，或凭证词让对方撤告。';
-  if(!hearing&&!c.orderDue&&c.ledger)next+=` ${serialTimeText(sc.fireAt)}起可结案。`;
-  const stage=c.order?'可以公开呈证':c.witness?(c.orderDue==null?'待查授意者':ready?'待验传令存根':'等传令存根'):c.ledger?'已有自辩证据':c.lead?'已有副册线索':'待查副册';
+  const attempted=c.hearingAttemptTurn===turn;
+  if(!c.ledger)next=c.lead?'你已找到线索，可直接取副册，不费精力。':'先查库房副册，核对押记。你也可以先找线索，省下查册的精力。';
+  else if(!c.witness)next='请经手人核对副册，签字作证。';
+  else if(c.order)next=attempted?'':'三份凭据齐了。请当众对证，说清是谁授意冒领。';
+  else if(c.orderDue!=null)next=ready?'传令存根已送到，请查验签押。':`等到${serialTimeText(c.orderDue)}再来查验传令存根。`;
+  else if(canRequestOrder)next='最迟在'+serialTimeText(sc.fireAt)+'调取传令存根，下一旬送到后再查验。';
+  else next=attempted?'':'已来不及调取传令存根。你还可凭副册自辩，或凭证词私下谈撤告。';
+  if(attempted)next=c.penalty&&now>=sc.fireAt+1?'本旬已对证，申辩期满后将按败诉归档。':'本旬已对证，下旬可再陈说。'+next;
+  else if(!hearing&&c.ledger)next+=serialTimeText(sc.fireAt)+'起可对证。';
+  const stage=attempted?'本旬已对证':c.order?'三证齐备':c.witness?(c.orderDue==null?'待查授意者':ready?'待验传令存根':'等传令存根'):c.ledger?'已有自辩证据':c.lead?'已有副册线索':'待查副册';
   return {hearing,ready,canRequestOrder,next,stage};
 }
 function updateSupplyPlot(s,sc){
@@ -7158,7 +7176,7 @@ function updateSupplyPlot(s,sc){
   const c=sc.supply;
   plot.title='份例账上的栽赃';
   plot.goal='领用簿上多出一笔你从未领过的绸缎。核清押记、证词和传令记录，决定查到哪一步。';
-  const progress=supplyCaseProgress(sc,xunSerial(s.time));
+  const progress=supplyCaseProgress(sc,xunSerial(s.time),s.turn||0);
   plot.next=progress.next;
   plot.note=progress.stage+(c.penalty?'。份例核查暂扣，可在限期前申辩。':'。');
   plot.latest=sc.fireAt+1;

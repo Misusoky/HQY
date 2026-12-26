@@ -572,9 +572,8 @@ const UI={
     const note=text=>`<p class="sheet-note">${esc(text)}</p>`;
     const row=(label,value)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
     const action=(label,call,disabled=false)=>`<button type="button" class="itemrow" onclick="${call}" ${disabled?'disabled':''}><span>${esc(label)}</span><span class="go">›</span></button>`;
-    const help=(title,text)=>`<details class="sec"><summary class="sheet-note">${esc(title)}</summary>${note(text)}</details>`;
     let feastNext,feastButton='';
-    if(!fest)feastNext=mine?'你负责往后的节宴。下次开宴时再排席。':'这旬没有节宴，不用跑尚仪局。';
+    if(!fest)feastNext=mine?'你负责往后的节宴。下次开宴时再排席。':'下次节宴时，留意尚仪局有没有排席委托。';
     else if(last?.serial===now){
       const keep=last.offer&&feastQualified(FEAST_ME);
       const returnIt=last.offer&&!keep;
@@ -596,7 +595,7 @@ const UI={
       feastButton=action('查看本场宴席','Game.openFestival()');
     }
     const audit=state.officeAudit,month=allowanceMonthKey();
-    const reviewing=!!state.palaceOffice?.suspended&&officeUnderReview();
+    const reviewing=officeUnderReview();
     let auditNext,auditButton='';
     if(mode&&audit?.status==='waiting'){
       const ready=now>=audit.due;
@@ -608,30 +607,46 @@ const UI={
       auditNext='本月可查一笔。花 '+OFFICE_AUDIT_COST+' 精力当场结案，或花 '+OFFICE_AUDIT_ASK_COST+' 精力问经手人，下旬听回话。办结都记 1 点功绩。';
       auditButton=action('去内务府选一笔账','Game.goOfficeAudit()',busy);
     }else if(reviewing){
-      auditNext='核查权正由御前重议。回「绘卷」续谈第四章，定下谁来经手。';
+      auditNext='御前正在重议查账人选。请回「绘卷」续谈第四章。';
       if(typeof FanScrollUI!=='undefined')auditButton=action('回绘卷续谈','FanScrollUI.open()',busy);
     }else if(cases.length){
-      auditNext='先查副册，再拿经手人证词，最后核对传令存根。三证齐后当众对证，查实授意者才有机会接掌核查。';
-    }else if(state.palaceOffice?.suspended){
-      auditNext='核查权暂扣。眼下没有可办的份例案，留意宫中后续消息。';
-    }else auditNext='眼下由内务府管账。等份例案出现，才能跟着案子查账争取接手。';
-    const role=mode==='自行裁定'?'三证齐可自行公开复核；也可交御前裁定。':
-      mode==='盟友分担'?'三证齐可交御前；有合资格的盟友时也可联署。':
-      mode?'三证齐交御前裁定。':'';
+      auditNext='你要接手查账，须备齐三份凭据，当众对证，查实谁授意冒领。';
+    }else{
+      const pending=state.schemes?.find(x=>x.supply&&!x.done);
+      const turn=state.turn||0;
+      const first=now+Math.max(state.schemeMeta?.tickTurn===turn?1:0,(state.plotMeta?.graceTurn||0)-turn);
+      const earliest=Math.max(first,fanSupplyHost(state)?fanSupplyAvailableAt(state):dailySupplyAt(state))+1;
+      auditNext=pending?'领用簿待核，'+serialTimeText(pending.clueAt)+'回来查副册。':
+        courtDetained(state)?'等你能出门后，再来查看份例案。':
+        !Number.isFinite(earliest)?'眼下另有要事，待风波平息后再来查看。':
+        '不论你选了哪条命途，旬首都可能有人冒你的名领绸缎。最早'+serialTimeText(earliest)+'可来查看。';
+      auditNext+=' 你可在这里查副册、请经手人作证、调取并查验传令存根。当众对证胜诉后，你就能查账。';
+    }
     const caseLinks=cases.map(sc=>{
-      const status=supplyCaseProgress(sc,now);
-      return `<button type="button" class="itemrow" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${canLeave?'':'disabled'}><span>去内务府查份例案</span><span class="cnt">${esc(status.stage)} ›</span></button>`;
+      const c=sc.supply,status=supplyCaseProgress(sc,now);
+      const evidence=[['副册',c.ledger],['经手人证词',c.witness],['传令存根',c.order]];
+      const list=done=>evidence.filter(([,ok])=>!!ok===done).map(([label])=>label).join('、');
+      const deadline=sc.fireAt+1===now?'本旬截止':serialTimeText(sc.fireAt+1)+'截止';
+      return row('份例案 · '+status.stage,deadline)+note('有人冒你的名领了绸缎。'+(c.penalty?'这是最后的申辩机会。':''))+
+        (list(true)?row('已查',list(true)):'')+(list(false)?row('待查',list(false)):'')+
+        note(canLeave?status.next:'你暂时不能前往内务府。')+`<button type="button" class="itemrow" data-id="${escAttr(sc.id)}" onclick="Game.goSupplyOffice(this.dataset.id)" ${canLeave?'':'disabled'}><span>去内务府查份例案</span><span class="go">›</span></button>`;
     }).join('');
     const seatReviews=courtIntelRows().filter(canReviewSeats).map(r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)"><span>${esc(r.title)}</span><span>问责 ›</span></button>`).join('');
-    return `<section class="sec"><h2 class="sec-cap">宫权能做什么</h2>${note('掌宴能决定谁排席、谁领功；掌份例能查账记功绩，功绩可用来晋位。两项各管各的，不必一起拿。')}</section>
-      <section class="sec"><h2 class="sec-cap">掌宴</h2>
-      ${row(j?'本场由谁承办':'现由谁掌宴',mine?'你':feastName(held))}${note(feastNext)}${feastButton}${seatReviews}
-      ${last?note('上回'+last.name+'：'+last.result):''}
-      ${help('怎么领到宴差？','尚仪局偶尔会在节宴当旬请人排席。办成后，位份达妃或以上才可留任；办砸便交还宴差。只是去赴宴，不等于接了差。')}</section>
-      <section class="sec" data-guide-audit><h2 class="sec-cap">份例核查</h2>
-      ${row('现由谁查账',mode?'你 · '+mode:state.palaceOffice?.suspended?'暂扣':'内务府')}${note(auditNext)}${auditButton}${caseLinks}
-      ${mode?note(role):''}
-      ${help('只想脱身，非得查到底吗？','不必。副册可用来自辩，拿到证词也可私下谈撤告。想拿查账的权，才要追到传令存根，当众查实谁授意。')}</section>`;
+    const permanent=feastHolder()===FEAST_ME;
+    const auditStatus=mode?'你 · '+mode:state.palaceOffice?.suspended?'暂扣':courtInExile(state)&&state.palaceOffice?'暂不可用':'尚未掌握';
+    const feastStatus=permanent?'你已掌宴':mine?'你承办本场':'尚未掌握';
+    const latest=state.schemes?.findLast(x=>x.supply&&x.done);
+    const verdict=latest&&({clear:'你已洗清嫌疑。',peace:'对方已撤告，你留下了把柄。',expose:'你已当众查实冒领一事。'}[supplyDisposition(latest)]||
+      (latest.result==='lose'?'上回份例案败诉。':''));
+    const guide=cases.length?'宫权办案':mode?'宫权查账':'宫权入门';
+    return `<section class="sec" data-guide-page="${guide}"><h2 class="sec-cap">你的宫权</h2>
+      ${row('份例查账',auditStatus)}${row('掌宴',feastStatus)}</section>
+      <section class="sec" data-guide-audit><h2 class="sec-cap">${cases.length?'查办份例案':mode?'本月查账':'如何取得查账权'}</h2>
+      ${!cases.length&&verdict?note(verdict):''}${caseLinks}${note(auditNext)}${auditButton}</section>
+      <section class="sec" data-guide-feast><h2 class="sec-cap">${permanent?'安排节宴':'如何掌宴'}</h2>
+      ${note(feastNext)}${feastButton}${seatReviews}
+      ${!permanent?note('接排席委托不限位份。你若已晋至妃位或更高，办妥后可在散席当旬选「留任掌宴」。'):''}
+      ${last?'<details><summary class="sheet-note">上回'+esc(last.name)+'</summary>'+note(last.result)+'</details>':''}</section>`+this.questCaseArchiveHtml();
   },
   feastControls(){
     const serial=xunSerial(state.time),j=feastJob(),last=state.feastOffice?.last;
@@ -1087,8 +1102,8 @@ const UI={
     const c=sc.supply,now=xunSerial(state.time);
     if(sc.done){
       const result=supplyDisposition(sc);
-      const credit=result==='expose'?'当众对证可计入立威、剪羽和清宫。':result==='peace'?'私下撤告可计入剪羽。':'';
-      return `<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">${esc(c.resultText||plot.note)}</div>
+      const credit=destinyChapterMode(state)?'':result==='expose'?'当众对证可计入立威、剪羽和清宫。':result==='peace'?'私下撤告可计入剪羽。':'';
+      return `<div class="sec"><div class="sec-cap">结案结果</div><div class="sheet-note">${esc((c.disposition&&c.resultText)||plot.note)}</div>
         ${credit&&state.mainLine?.id==='fan'?`<div class="sheet-note">${credit}</div><button class="itemrow" onclick="UI.goSheet('命途')"><span>翻手为云</span><span class="go">查看进度 ›</span></button>`:''}</div>`;
     }
     const {hearing,ready,canRequestOrder,next,stage}=supplyCaseProgress(sc,now);
@@ -1113,7 +1128,7 @@ const UI={
       ${row('库房副册',c.ledger?'已核对押记':c.lead?'已有收存线索':'待查')}
       ${row('经手人证词',c.witness?'已签字':'待取')}
       ${row('传令存根',c.order?'已核实 · '+dispName(sc.who):c.orderDue!=null?(ready?'已送到':serialTimeText(c.orderDue)+'送到'):'待调取')}
-      ${row('对证',hearing?'本旬可办':serialTimeText(sc.fireAt)+'起')}</div>
+      ${row('对证',c.hearingAttemptTurn===(state.turn||0)?'本旬已办':hearing?'本旬可办':serialTimeText(sc.fireAt)+'起')}</div>
       <div class="sec"><div class="sec-cap">下一步做法</div><div class="sheet-note">${esc(next)}</div>
       ${Object.entries(officeEvidenceActions(sc)).map(([a,t])=>button(a,t)).join('')}
       ${!c.ledger?button('ledger',c.lead?'取库房副册':`查库房副册 · ${cost} 精力`,c.lead||enough):''}
@@ -1364,7 +1379,7 @@ const UI={
       +(groups.long.length?group('长远目标',rowsOf('long')):'');
   },
   questCaseArchiveHtml(){
-    const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown).slice(-6).reverse();
+    const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown&&state.plots?.some(p=>p.id===sc.id)).slice(-6).reverse();
     return closedCases.length?`<details class="sec"><summary>已结份例案</summary>
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
