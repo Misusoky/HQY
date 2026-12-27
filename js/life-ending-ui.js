@@ -29,29 +29,37 @@ const LifeEndingUI=(()=>{
     try{items=Achievements.list()}catch{return note('你暂时无法读取本机成就。')}
     return '<section class="scroll-endings">'+(items.map(item=>
       '<article class="scroll-ending"><div class="fan-scroll-progress"><strong>'+text(item.name)+'</strong><span>'+
-      text(item.reward)+'</span></div>'+note(item.line)+'</article>').join('')||note('你尚未获得成就。'))+'</section>';
+      text(item.reward)+'</span></div>'+note(item.line)+(item.pending?
+      '<button type="button" class="btn btn-line scroll-claim" onclick="LifeEndingUI.claim(\''+item.id+'\')">领取 '+item.pending+' 积分</button>':'')+'</article>').join('')||note('你尚未获得成就。'))+'</section>';
   }
   function tab(showAwards=false){
+    if(showAwards&&typeof Achievements!=='undefined')Achievements.clearNotice();
     const button=(active,label,value)=>'<button type="button" aria-pressed="'+active+'" onclick="LifeEndingUI.tab('+value+')">'+label+'</button>';
     body().innerHTML='<div class="scroll-tabs" data-guide-page="'+(showAwards?'成就':'进度')+'">'+
       button(!showAwards,'进度',false)+button(showAwards,'成就',true)+'</div>'+
       (showAwards?awards():UI.markHtml(directory()));
     body().scrollTop=0;
   }
-  function open(){
+  function open(showAwards=false){
     if(!state||phase!=='FOCUS_SELECT'||state.butterflyEnd||state.heqinFinale||state.tutorialOpening||state.layoutReveal)return;
     if(document.getElementById('sheet')?.classList.contains('on'))UI.closeSheet();
     if(phase!=='FOCUS_SELECT'||Game._questOpen)return;
     LifeEndings.sync(state);
     const fresh=unread(state);
     LifeEndings.read(state);
-    tab();
+    tab(showAwards);
     UI.openNativePopup(dialog());
     document.getElementById('fanScrollTitle').focus({preventScroll:true});
     body().scrollTop=0;
     UI.syncFestivalBadge();
     if(fresh)saveActionProgress();
+    if(showAwards)Achievements.clearNotice();
+    return true;
+  }
+  function claim(id){
+    if(Achievements.claim(id)){tab(true);toast('积分已领取');}
+    else{tab(true);toast('暂时无法领取，请稍后再试');}
   }
   function close(){if(dialog()?.open)UI.closeNativePopup(dialog())}
-  return {tab,open,close,unread,directory,palace};
+  return {tab,open,close,unread,directory,palace,claim};
 })();

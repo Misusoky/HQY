@@ -81,11 +81,69 @@ const Achievements=(()=>{
     for(const {id,test} of events.get(kind)||[])if(test(result,s))set.add(id);
     if(set.size)pending.set(s,set);
   }
+  // 解锁与领取分别写在同一本浏览器图鉴。旧版数字代表已经发放的积分。
   function reward(id,dress,s){
-    if(!extra.has(id))return dress||awardQuestPoints(1);
+    if(dress)return dress;
     if(extra.get(id)==='ending')return 0;
-    s.protagonist.points=(Number(s.protagonist.points)||0)+2;
-    return 2;
+    return {points:extra.has(id)?2:paceDelta(QUEST_POINTS,s),claimed:false};
+  }
+  function pendingPoints(value){
+    return value&&typeof value==='object'&&value.claimed===false&&
+      Number.isInteger(value.points)&&value.points>0?value.points:0;
+  }
+  function claim(id){
+    const s=state;
+    if(!s?.protagonist||s.butterflyEnd||s.heqinFinale||s.tutorialOpening||
+       typeof phase==='undefined'||phase!=='FOCUS_SELECT'||!rows.some(row=>row[0]===id))return false;
+    let book,before,amount;
+    try{
+      book=read();amount=pendingPoints(book[id]);if(!amount)return false;
+      before=JSON.stringify(book);book[id]=amount;
+      localStorage.setItem(key,JSON.stringify(book));
+    }catch{return false}
+    const points=s.protagonist.points;
+    s.protagonist.points=(Number(points)||0)+amount;
+    if(!saveActionProgress()){
+      // 当前档已成功、自动档副本失败时仍视作领取成功，避免重复增加。
+      let persisted=false;
+      try{persisted=JSON.stringify(JSON.parse(localStorage.getItem(SV.cur)||'null')?.state)===JSON.stringify(s)}catch{}
+      if(!persisted){
+        s.protagonist.points=points;
+        try{localStorage.setItem(key,before)}catch{}
+        return false;
+      }
+    }
+    if(typeof UI!=='undefined')UI.updateStatusbar();
+    return true;
+  }
+  let notices=[],noticeTimer=null;
+  function clearNotice(){
+    if(noticeTimer!==null)clearTimeout(noticeTimer);noticeTimer=null;notices=[];
+    if(typeof document!=='undefined')document.getElementById('achievementNotice')?.classList?.remove('on');
+  }
+  function nextNotice(){
+    const el=typeof document!=='undefined'&&document.getElementById('achievementNotice');
+    if(!el?.classList||!notices.length){noticeTimer=null;return}
+    if(!state?.protagonist||state.butterflyEnd||state.heqinFinale){clearNotice();return}
+    if(typeof phase==='undefined'||phase!=='FOCUS_SELECT'||document.querySelector?.('dialog[open]')?.open){
+      noticeTimer=setTimeout(nextNotice,400);return;
+    }
+    const title=document.getElementById('achievementNoticeTitle');
+    if(!title){clearNotice();return}
+    title.textContent='达成成就：'+notices.shift();
+    el.classList.add('on');
+    noticeTimer=setTimeout(()=>{
+      el.classList.remove('on');
+      noticeTimer=setTimeout(nextNotice,250);
+    },7000);
+  }
+  function notify(fresh){
+    if(typeof document==='undefined'||!document.getElementById('achievementNotice')?.classList)return;
+    notices.push(...fresh.map(row=>row[1]));
+    if(noticeTimer===null)nextNotice();
+  }
+  function view(){
+    if(typeof LifeEndingUI!=='undefined'&&LifeEndingUI.open(true))clearNotice();
   }
   function read(){return JSON.parse(localStorage.getItem(key)||'{}')}
   function earned(){
@@ -113,11 +171,11 @@ const Achievements=(()=>{
       queen:p.lowStart&&LifeEndings.crowned(s),gifts:gifts.size>=5
     };
   }
-  // 和当前档同步写入。当前档写失败时撤回本批积分及领取标记。
+  // 和当前档同步写入。当前档写失败时撤回新解锁记录。
   function save(write){
     const s=state;
     if(!s?.protagonist||s.tutorialOpening||s.heqinFinale||s.butterflyEnd&&!pending.has(s))return write();
-    let before,points,book,fresh;
+    let before,book,fresh=[];
     try{
       book=read();
       const met=s.butterflyEnd?{}:check(s);
@@ -130,28 +188,26 @@ const Achievements=(()=>{
       fresh=rows.filter(([id])=>met[id]&&!Object.hasOwn(book,id));
       if(fresh.length){
         before=JSON.stringify(book);
-        points=s.protagonist.points;
         for(const [id,,,dress] of fresh)book[id]=reward(id,dress,s);
         localStorage.setItem(key,JSON.stringify(book));
       }
     }catch{
-      if(before!==undefined)s.protagonist.points=points;
       return write();
     }
     try{write()}catch(error){
       if(fresh.length){
-        s.protagonist.points=points;
         localStorage.setItem(key,before);
       }
       throw error;
     }
     pending.delete(s);
-    if(fresh.length&&!s.butterflyEnd&&typeof toast==='function')toast('你获得了成就「'+fresh.map(r=>r[1]).join('」「')+'」 · 绘卷可查',3600);
+    if(fresh.length&&!s.butterflyEnd)notify(fresh);
   }
   function list(){
     const book=read();
     return rows.filter(([id])=>Object.hasOwn(book,id)).map(([id,name,line,dress])=>
-      ({name,line,reward:dress?'下装 · '+dress:book[id]===0?'落幕留念':'积分 +'+Number(book[id])}));
+      ({id,name,line,pending:pendingPoints(book[id]),reward:dress?'下装 · '+dress:
+        book[id]===0?'落幕留念':pendingPoints(book[id])?'积分 +'+pendingPoints(book[id]):'积分 +'+Number(book[id])+' · 已领取'}));
   }
-  return {record,save,earned,list};
+  return {record,save,earned,list,claim,view,clearNotice};
 })();

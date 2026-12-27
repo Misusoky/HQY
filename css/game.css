@@ -1524,6 +1524,15 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 /* toast */
 .toast{position:fixed;left:50%;bottom:calc(96px + var(--sab));transform:translateX(-50%) translateY(20px);z-index:90;background:var(--grain),var(--ink);color:var(--paper);font-size:13px;padding:8px 16px;border:1px solid var(--line-gold);border-radius:3px;opacity:0;pointer-events:none;transition:all .25s;max-width:80vw;text-align:center;font-family:var(--sans)}
 .toast.on{opacity:.92;transform:translateX(-50%) translateY(0)}
+.achievement-notice{position:fixed;left:50%;bottom:calc(96px + var(--sab));transform:translate(-50%,12px);z-index:100;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:max-content;max-width:min(92vw,420px);
+  box-sizing:border-box;padding:9px 12px;background:rgba(53,39,35,.88);color:#fff8eb;border:1px solid rgba(215,186,134,.65);
+  border-radius:5px;font:14px/1.5 var(--sans);box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s,transform .22s}
+.achievement-notice.on{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto}
+.achievement-notice>span{min-width:0;overflow-wrap:anywhere}
+.achievement-notice>button{flex:none;color:#f5d49b;padding:4px 5px;border:0;background:none;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.scroll-endings .scroll-claim{display:block;width:auto;margin:6px 0 4px auto;min-height:36px;font-size:13px}
+@media(prefers-reduced-motion:reduce){.achievement-notice{transition:none}}
 /* 数值变动：当场结算的属性／关系变化，压在提示条上方，几息自散 */
 .deltas{position:fixed;left:50%;bottom:calc(148px + var(--sab));transform:translateX(-50%) translateY(10px);z-index:89;min-width:126px;max-width:78vw;padding:7px 13px;border-radius:3px;background:rgba(96,93,86,.9);color:#f7f2e8;font-family:var(--sans);font-size:12.5px;line-height:1.75;letter-spacing:.02em;text-align:center;opacity:0;pointer-events:none;transition:all .22s;box-shadow:0 2px 10px rgba(0,0,0,.16)}
 .deltas.on{opacity:.96;transform:translateX(-50%) translateY(0)}

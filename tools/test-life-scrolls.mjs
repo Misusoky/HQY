@@ -56,16 +56,20 @@ function awardFixture(cache=new Map()){
  for(const name of ['achievements','wardrobe'])vm.runInContext(readFileSync('js/'+name+'.js','utf8'),env);
  const awards=vm.runInContext('Achievements',env),wardrobe=vm.runInContext('Wardrobe',env);
  s.protagonist.points=0;
- return {awards,wardrobe,s,env,save:()=>awards.save(()=>cache.set('current',JSON.stringify(s)))};
+ const save=()=>awards.save(()=>cache.set('current',JSON.stringify(s)));
+ env.phase='FOCUS_SELECT';env.saveActionProgress=()=>{save();return true};env.SV={cur:'saved'};
+ return {awards,wardrobe,s,env,save};
 }
-test('成就只在首次写入时发分，回档、删档、新档与刷新不重复发放',()=>{
+test('成就解锁和手动领奖分开，回档、删档、新档与刷新不重复发放',()=>{
  const cache=new Map(),{awards,s,save}=awardFixture(cache);
  s.relationships.皇帝.value=100;s.emperor.intimacy=99;save();
  assert.equal(awards.list().length,0);
  s.emperor.intimacy=100;
  assert.throws(()=>awards.save(()=>{throw Error('quota')}));
  assert.equal(s.protagonist.points,0);assert.equal(awards.list().length,0);
- save();save();assert.equal(JSON.parse(cache.get('current')).protagonist.points,10);
+ save();save();assert.equal(JSON.parse(cache.get('current')).protagonist.points,0);
+ assert.equal(awards.list()[0].pending,10);assert.equal(awards.claim('heart'),true);
+ assert.equal(awards.claim('heart'),false);assert.equal(JSON.parse(cache.get('current')).protagonist.points,10);
  cache.delete('current');
  const next=awardFixture(cache);
  next.s.relationships.皇帝.value=100;next.s.emperor.intimacy=100;next.save();
@@ -84,7 +88,7 @@ test('成就仅展示已得，结怨认同一人，限定下装跨档且不自�
  s.scrollProgress.lowStart=true;s.palaceOffice.suspended=false;save();
  const next=awardFixture(cache);
  assert.ok(next.wardrobe.unlocked('biShui')&&next.wardrobe.unlocked('jinXia'));
- assert.equal(s.dressLayers,undefined);assert.equal(s.protagonist.points,10);
+ assert.equal(s.dressLayers,undefined);assert.equal(s.protagonist.points,0);assert.equal(awards.list().find(x=>x.id==='friend').pending,10);
  vm.runInContext('LifeEndingUI.tab(true)',env);
  assert.match(body.innerHTML,/六宫执印/);assert.doesNotMatch(body.innerHTML,/一心人/);
 });
@@ -97,7 +101,7 @@ test('晋位首饰按品去重，三名在世子女、三夜和两项结构化�
  assert.equal(awards.list().length,0);
  s.inventory.push(last);s.heirs[0].dead=false;
  Object.assign(s.scrollProgress,{nights:3,restored:true,exposed:true});save();
- assert.equal(awards.list().length,5);assert.equal(s.protagonist.points,50);
+ assert.equal(awards.list().length,5);assert.equal(s.protagonist.points,0);assert.equal(awards.list().reduce((n,x)=>n+x.pending,0),50);
 });
 
 test('绘卷两侧切换时只有当前页使用朱底、浅字和分类结纹',()=>{
@@ -162,7 +166,7 @@ test('新增回执覆盖各类成就，旧档记录不重放，保存失败回�
  assert.throws(()=>a.save(()=>{throw Error('quota')}));
  assert.equal(s.protagonist.points,0);assert.equal(a.list().length,0);
  save();replay();save();
- assert.equal(a.list().length,45);assert.equal(s.protagonist.points,90);
+ assert.equal(a.list().length,45);assert.equal(s.protagonist.points,0);assert.equal(a.list().reduce((n,x)=>n+x.pending,0),90);
  for(const id of ['phoenix','quiet','together','mother','cold']){
    const next=awardFixture(cache);
    next.awards.record(next.s,'ending',id);next.s.butterflyEnd={id};next.save();
@@ -200,7 +204,11 @@ test('宫人赏银 → 当前档 → 房间绘卷 → 成就，重读旧档不�
  run('LifeEndingUI.tab(true)');
  assert.match(body.innerHTML,/手比库门宽/);assert.match(body.innerHTML,/银子暖人心/);
  assert.match(body.innerHTML,/主子比我穷/);assert.doesNotMatch(body.innerHTML,/冷月照归途|纸上有刀/);
+ assert.equal(JSON.parse(cache.get('sgd_current')).state.protagonist.points,0);
+ assert.match(body.innerHTML,/领取 2 积分/);
+ run("LifeEndingUI.claim('fifty');LifeEndingUI.claim('last');LifeEndingUI.claim('loyal')");
  assert.equal(JSON.parse(cache.get('sgd_current')).state.protagonist.points,6);
+ assert.match(body.innerHTML,/已领取/);assert.doesNotMatch(body.innerHTML,/领取 2 积分/);
  run('state=JSON.parse(original);Game.servantReward(maid,50);saveActionProgress()');
  assert.equal(run('state.protagonist.points'),0);
  run(`state.socialVisits=[{turn:4,who:maid,kind:'home',from:'npc',status:'offered'}];
@@ -221,6 +229,8 @@ test('赏银后好感79不触发，80触发，超过80不重发',()=>{
  assert.equal(run('servantAffinity(maid)'),80);
  assert.match(body.innerHTML,/银子暖人心/);
  run('state.turn++;Game.servantReward(maid,5);saveActionProgress()');
+ assert.equal(run('state.protagonist.points'),0);
+ run("LifeEndingUI.claim('loyal');LifeEndingUI.claim('loyal')");
  assert.equal(run('state.protagonist.points'),2);
 });
 test('已撤下的九项旧记录不展示、不再发分，也不扣回旧奖励',()=>{
@@ -236,4 +246,40 @@ test('已撤下的九项旧记录不展示、不再发分，也不扣回旧奖�
    ['visit',fresh.s.socialVisits[2]],['practice',{go:true,silk:true,solved:'画'}],['practice',{solved:'歌'}],['market',{stock:0,silver:5}]])
    fresh.awards.record(fresh.s,kind,r);
  fresh.save();assert.equal(fresh.awards.list().length,0);assert.equal(fresh.s.protagonist.points,0);
+});
+
+test('新成就未领取跨档共享，旧版奖励不重领，失败时保留待领取',()=>{
+ const cache=new Map([['hqy.scroll.awards.v1',JSON.stringify({friend:10,seal:'锦霞牡丹裙'})]]);
+ const first=awardFixture(cache);first.s.relationships.皇帝.value=100;first.s.emperor.intimacy=100;first.save();
+ assert.equal(first.s.protagonist.points,0);assert.equal(first.awards.list().find(x=>x.id==='heart').pending,10);
+ const next=awardFixture(cache);next.env.saveActionProgress=()=>false;
+ assert.equal(next.awards.claim('heart'),false);assert.equal(next.s.protagonist.points,0);
+ assert.equal(next.awards.list().find(x=>x.id==='heart').pending,10);
+ next.env.saveActionProgress=()=>{next.save();return true};
+ assert.equal(next.awards.claim('friend'),false);assert.equal(next.awards.claim('seal'),false);
+ assert.equal(next.awards.claim('heart'),true);assert.equal(next.s.protagonist.points,10);
+ assert.equal(awardFixture(cache).awards.claim('heart'),false);
+});
+test('半透明成就提醒持续七秒，点查看直接进入成就页并停止排队',()=>{
+ const {awards,s,env,save}=awardFixture();
+ const nodes=new Map(),timers=new Map();let next=0;
+ function el(id){
+   if(!nodes.has(id)){
+     const classes=new Set();
+     nodes.set(id,{classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)}});
+   }
+   return nodes.get(id);
+ }
+ env.document={getElementById:el,querySelector:()=>null};
+ env.setTimeout=(fn,ms)=>{timers.set(++next,{fn,ms});return next};
+ env.clearTimeout=id=>timers.delete(id);
+ env.Game={_questOpen:false};env.UI={openNativePopup:d=>d.open=true,markHtml:x=>x,syncFestivalBadge(){}};
+ el('fanScrollTitle').focus=()=>{};
+ awards.record(s,'reward',{cost:50,left:0,bond:80});save();
+ assert.equal(el('achievementNoticeTitle').textContent,'达成成就：手比库门宽');
+ assert.equal(el('achievementNotice').classList.contains('on'),true);
+ assert.equal([...timers.values()][0].ms,7000);
+ awards.view();assert.equal(el('achievementNotice').classList.contains('on'),false);
+ assert.equal(el('fanScrollDialog').open,true);assert.equal(timers.size,0);
+ assert.match(el('fanScrollBody').innerHTML,/成就.*[\s\S]+领取 2 积分/);
 });
