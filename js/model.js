@@ -1307,7 +1307,12 @@ async function callModel(userMsg,opts){
   const trial=typeof Trial!=='undefined'&&Trial.usesInk(settings,lane);
   const inkType=trial?Trial.routeType(settings,lane):null;
   const inkAction=trial&&Trial.scope?(opts?.inkAction||newTrialInkAction()):null;
-  if(trial&&Trial.scope&&!inkAction)throw new Error('当前浏览器无法创建笔墨回执，未发起请求。');
+  // 评诗只回传选用的通道和 HTTP 状态，不透传网关正文或请求信息。
+  const poetry=opts?.expect==='poetryGrade';
+  const report=poetry?opts.onPoetryRoute:null;
+  const route=trial?(inkType==='hui'?'徽墨':'松烟墨'):'自配接口';
+  report?.(route);
+  if(trial&&Trial.scope&&!inkAction)throw Object.assign(new Error('当前浏览器无法创建笔墨回执，未发起请求。'),{inkInit:true});
   if(trial&&(opts?.expect==='butterflyGuide'||opts?.approvedEndpoint))throw new Error('迷糊蝶问答请先使用自己的模型接口。');
   const s=trial?settings:configuredApi(settings,lane);
   if(!s.apiKey&&!trial){const err=new Error(s.missing?'所选常用接口已删除，请重新分配。':'尚未填写 API Key');err.noKey=true;throw err}
@@ -1319,7 +1324,7 @@ async function callModel(userMsg,opts){
   const initialRaw=opts?.privateLife&&opts.messages?opts.messages:familyBackstoryContext((opts&&opts.messages)||buildMessages(userMsg,scoped?{...opts,kind:scoped}:opts),
     typeof state==='undefined'?null:state,opts?.expect);
   const url=trial?Trial.endpoint():approvedEndpoint||s.baseUrl.replace(/\/+$/,'')+'/chat/completions';
-  const initial=initialRaw.map(m=>m.role==='system'?{...m,content:m.content+'\n【叙事人称】面向玩家的旁白、剧情经过、结案、旬报、消息和回执，凡指玩家本人均用第二人称「你／你的」，如「你命人取来簿册」。角色原话、署名书信、内心独白和拟给玩家亲口说的台词仍按说话人身份自称，原文引用及结构化标识保持原样。'}:m);
+  const initial=poetry?initialRaw:initialRaw.map(m=>m.role==='system'?{...m,content:m.content+'\n【叙事人称】面向玩家的旁白、剧情经过、结案、旬报、消息和回执，凡指玩家本人均用第二人称「你／你的」，如「你命人取来簿册」。角色原话、署名书信、内心独白和拟给玩家亲口说的台词仍按说话人身份自称，原文引用及结构化标识保持原样。'}:m);
   const modeKey=JSON.stringify([url,model]);
   if(!trial&&!approvedEndpoint&&!gatewayModes.has(modeKey)){
     if(gatewayModes.size>=8)gatewayModes.delete(gatewayModes.keys().next().value);
@@ -1418,6 +1423,7 @@ async function callModel(userMsg,opts){
           headers:{'Content-Type':'application/json',...(trial?{}:{'Authorization':'Bearer '+s.apiKey})},
           body:encoded
         });
+        report?.(route,res.status);
         if(trial)trace+=' · HTTP '+res.status;
         if(ctrl.signal.aborted||epoch!==runEpoch)throw abortedError();
         if(trial&&(!inkAction||!res.ok))void Trial.refresh();
@@ -1499,7 +1505,7 @@ async function callModel(userMsg,opts){
           let data;
           try{data=JSON.parse(raw)}catch(e){
             const err=new Error(`接口返回的不是 JSON（HTTP ${res.status}${ctype?`，${ctype.split(';')[0]}`:''}）`);
-            err.raw=raw.slice(0,1200);
+            if(poetry)err.badEnvelope=true;else err.raw=raw.slice(0,1200);
             throw err;
           }
           takeObj(data);
@@ -1533,7 +1539,7 @@ async function callModel(userMsg,opts){
         err.empty=true;err.raw='';err.detail=`模型：${respModel||s.model||'—'}${finish?`｜finish_reason：${finish}`:''}`;
         throw err;
       }
-      if(inkAction&&!inkReceipt)throw new Error('缺少本次笔墨的生成回执，未结算。');
+      if(inkAction&&!inkReceipt)throw Object.assign(new Error('缺少本次笔墨的生成回执，未结算。'),{missingReceipt:true});
       if(inkAction)inkAction.receipts.set(content,inkReceipt);
       return content;
     }catch(e){
