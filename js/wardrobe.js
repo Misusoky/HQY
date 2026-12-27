@@ -202,6 +202,10 @@ const Wardrobe=(()=>{
     }
     if(later.length)s.wardrobeOrders=later;else delete s.wardrobeOrders;
     if(delivered.length)s.wardrobeOwned=[...known];
+    if(typeof Achievements!=='undefined'&&delivered.length)Achievements.record(s,'tailor',{
+      parts:new Set([...known].filter(id=>!starter.includes(id)).map(id=>byId.get(id)?.part)),
+      gala:delivered.some(g=>g.style==='礼服')
+    });
     return delivered;
   }
   // 人物档案的喜好词与衣橱标签分开写，仅在相近的颜色／风格上对应。

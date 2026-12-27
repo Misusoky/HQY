@@ -260,6 +260,7 @@ function tickNpcSpies(){
     spy.risk=Math.min(95,(Number(spy.risk)||6)+npcSpyRiskGrowth(spy));
     if(Math.random()*100>=spy.risk)continue;
     spy.active=false;spy.exposed=true;
+    if(typeof Achievements!=='undefined')Achievements.record(state,'exposure',id);
     const who=giftRelationKey(id),before=relNumOf(who)??0;
     const after=Math.max(-100,before-8);
     relSetNum(who,after);
@@ -312,6 +313,7 @@ function settledPaceChanges(changes,before){
   });
 }
 function grantGiftGoodwill(who,base=1){ // 每件真正确认的赠礼各结一次；口味单独加成
+  if(typeof Achievements!=='undefined'&&isConsortNpc(who,state.npcs?.[who])&&relTier(who).key==='feud')Achievements.record(state,'rival',who);
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
   const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
   if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
@@ -335,6 +337,7 @@ function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，
   const delta=Math.min(cap,before+paceDelta(bonus))-before;
   if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
   relSetNum(who,before+delta);
+  if(typeof Achievements!=='undefined')Achievements.record(state,'gift',delta);
   return delta;
 }
 function gardenRapportWho(scene){
@@ -792,6 +795,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       prog.previousTitle=oldAddress;
       const progress=state.scrollProgress??={};
       if(ni<oi)progress.demoted=true;
+      if(typeof Achievements!=='undefined'&&ni<oi)Achievements.record(state,'demotion',addressIsHighRank(rankBefore)&&!addressIsHighRank(v));
       if(ni>oi&&progress.demoted)progress.restored=true;
       delete prog.deferredWindow;
       if(promotionWindow!==null)prog.usedWindow=promotionWindow;
@@ -804,6 +808,11 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         noteFamilyPromotion(v);
         chronicleAdd(`晋位：${oldLabel||'—'} → ${courtLabel(v)}`);
         grantPromotionGifts(v,localGrant);
+        if(typeof Achievements!=='undefined'){
+          const steps=rankPromotionRungs(state).filter(t=>rankScoreOf(t)>oi&&rankScoreOf(t)<=ni).length;
+          Achievements.record(state,'promotion',{steps,aid:!!heirAid,favor:mlFavor(state),
+            high:!addressIsHighRank(rankBefore)&&addressIsHighRank(v),back:progress.demoted&&ni>=rankScoreOf('妃')});
+        }
         if(!localGrant)toast(`晋位：${courtLabel(v)}`,3600);
       }
     }
@@ -2763,6 +2772,10 @@ const Game={
     const gain=paceDelta(heirGain(h,kind));
     h[act.cap]=Math.min(100,before+gain);
     heirLesson(h,kind);
+    if(typeof Achievements!=='undefined'&&act.cap!=='依赖')Achievements.record(state,'lesson',{
+      master:h[act.cap]===100,
+      both:['学识','体魄'].includes(act.cap)&&before<60&&h.学识>=60&&h.体魄>=60
+    });
     if(kind==='bond'&&Math.random()<0.5)h.依赖=Math.min(100,(Number(h.依赖)||0)+1); // 陪伴多一层亲近
     state.energy=Math.max(0,Math.round((state.energy??0)-cost));
     logXunAction('子女·'+act.label);
@@ -3303,6 +3316,7 @@ const Game={
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
     p.silver=(Number(p.silver)||0)-cost;
     const gain=applyServantReward(state,id,cost);
+    if(typeof Achievements!=='undefined'&&gain>0)Achievements.record(state,'reward',{cost,left:p.silver,bond:servantAffinity(id)});
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(`赏${n.name||id} ${cost} 两，好感 +${gain}`,2800);
   },
@@ -3774,6 +3788,7 @@ const Game={
       record={key,month,status:waiting?'waiting':'done',due:waiting?now+1:null,result:flavor};
     }
     state.officeAudit=record;
+    if(typeof Achievements!=='undefined'&&record.status==='done')Achievements.record(state,'audit',record);
     const title=OFFICE_AUDITS[record.key].title;
     const changes=[];
     logXunAction('内务府核查·'+title);
@@ -6116,6 +6131,7 @@ const Game={
     const val=Math.round(Number(((state.protagonist||{}).skills||{})[skill])||0);
     const win=val+Math.round(Math.random()*10-5)>=dc; // 临场 ±5
     tests.push({skill,dc,val,win});
+    if(typeof Achievements!=='undefined')Achievements.record(state,'test',{val,dc,win});
     const line=`【当众考较·${skill}】修为 ${val} 对 门槛 ${dc}：${win?'成功应对':'应对失利'}`;
     this.bubble('sys','',line);
     this.recordLine('sys',line);
@@ -8021,6 +8037,7 @@ const Game={
     const mode=shopModeOf(it.name);
     toast(mode==='instant'?`已购「${it.name}」· 点「现在就用」即刻生效`:(mode==='guard'?`已购「${it.name}」，即刻随身生效`:`已购「${it.name}」，即刻入囊`));
     logXunAction(`商城·${it.name}`);
+    if(typeof Achievements!=='undefined'&&it.cost>0)Achievements.record(state,'shop',state.protagonist.points);
     syncActionState();UI.renderSheet('商品详情',i);UI.updateStatusbar();
   },
   /* 市集采买 */
@@ -8076,6 +8093,7 @@ const Game={
     if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
     addToInventory([obj]);
     logXunAction(`采买·${it.name}`);
+    if(typeof Achievements!=='undefined')Achievements.record(state,'market',{stock:it.stock,silver:p.silver});
     syncActionState();UI.updateStatusbar();UI.renderSheet('采买详情',i);
     toast(`已购「${it.name}」，${it.price} 两，即刻入囊`);
   },
@@ -8513,6 +8531,10 @@ const Game={
     gain=Math.min(roomToGrow,baseGain+needleBonus+goBonus+artsBonus);
     p.skills[key]=before+gain;
     const wisdomGain=recordWisdomPractice(state,k,before,p.skills[key]);
+    if(typeof Achievements!=='undefined')Achievements.record(state,'practice',{
+      go:goBonus>0,silk:needleBonus>0,solved:artsBonus>0?k:null,
+      self:mode==='teacher'&&!!teacher&&!accepted&&gain>0,master:before<100&&p.skills[key]>=100
+    });
     state.energy=Math.max(0,Math.round(state.energy-cost));
     const workRes=advanceSkillWork(k,skillName,mode,accepted,p.skills[key]); // 同一门功课：三次成一件
     const level=SKILL_LEVEL(before);

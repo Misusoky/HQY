@@ -3786,6 +3786,7 @@ function settleSpyInvestigation(row){
   const reward=grantCourtLeverage(row);
   const facts=row.steps.filter(step=>row.found.includes(step.id)).map(step=>courtIntelEvidenceText(row,step));
   const outcome=reward?'leverage':verified?'cleared':'unproven';
+  if(typeof Achievements!=='undefined')Achievements.record(state,'spy',outcome);
   const summary=reward?'取得'+['','一级','二级','三级'][row.level]+'把柄 · '+row.title:'本次未取得把柄';
   const name=dispName(contact.who);
   const story=verified?name+'暗中核过这条线索。'+facts.join('')+(reward?'此事已记入把柄册。':'此事另有缘由，不能据此发难。'):
@@ -4437,6 +4438,7 @@ function recordLeverageResult(s,item,receipt){
   receipt.reaction=layoutReaction(s,receipt);
   s.spyLeverages=spyLeverageRows(s).filter(x=>x!==item);
   s.layoutResults=[...layoutResultRows(s),receipt].slice(-LAYOUT_RULES.recordLimit);
+  if(typeof Achievements!=='undefined')Achievements.record(s,'attack',receipt);
   return receipt;
 }
 function resolveLeverageLayout(s,item,selection){
@@ -6593,6 +6595,7 @@ function resolveResponse(sc){
   sc.done=true;sc.stage='已了';sc.resolvedTurn=state.turn;sc.result=withdrawn?'stood-down':won?'lose':'win';
   // 回执从主控视角记点数和成算，仍然只用原来那一次判定。
   sc.receipt=receipt;
+  if(typeof Achievements!=='undefined')Achievements.record(state,'defend',receipt);
   const p=state.plots?.find(x=>x.id===sc.id||x.schemeId===sc.id);
   if(p){p.stage=withdrawn?'已作废':'已兑现';p.title='暗流 · '+d.title;p.note=summary;p.latest=null;p.dueText=''}
   if(state.npcLife?.news)state.npcLife.news=state.npcLife.news.filter(x=>x.kind!=='暗流/待应对');
@@ -7222,6 +7225,7 @@ function finishSupplyCase(sc,action){
   if(!sc?.supply||sc.done||sc.supply.disposition)return '';
   const c=sc.supply,f=supplyFaction(state,sc.who);
   c.disposition=action;
+  if(typeof Achievements!=='undefined')Achievements.record(state,'case',action);
   c.closedAt=xunSerial(state.time);
   c.factionName=f?.name||'';
   if(action==='expose'){
@@ -7374,6 +7378,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
         delete state.topGrant;
         p.rank=rankWithGrade(state.courtTable?courtLower(state,RANK_ORDER[i]):RANK_ORDER[i-1]);
         if(rankScoreOf(p.rank)<i)(state.scrollProgress??={}).demoted=true;
+        if(typeof Achievements!=='undefined')Achievements.record(state,'demotion',addressIsHighRank(old)&&!addressIsHighRank(p.rank));
         p.salary=`每月${monthlySalaryFor(p.rank)}两，月初份例领取`;
         ch.push(`位份 ${previous} → ${courtLabel(p.rank)}`);
       }
@@ -11935,6 +11940,7 @@ function chamberRecord(rec){
   b.seq=(Number(b.seq)||0)+1;rec.seq=b.seq;
   b.last=rec;b.log=Array.isArray(b.log)?b.log:[];
   b.log.push(rec);if(b.log.length>30)b.log=b.log.slice(-30);
+  if(typeof Achievements!=='undefined')Achievements.record(state,'night',rec);
   return rec;
 }
 function nightRecordText(rec){
@@ -12345,6 +12351,10 @@ function heirFamilyScene(h,kind){
 function heirFamilyRecord(h,kind,text,memory,gain=0){
   const f=heirFamilyOf(h,true);
   f.used??={};f.used[kind]=state.turn;
+  if(typeof Achievements!=='undefined')Achievements.record(state,'family',{
+    request:f.request?.turn===state.turn&&f.request.kind===kind&&!f.request.done,
+    late:f.missed===kind,garden:kind==='garden'&&Number.isInteger(f.used.hold)&&f.used.hold<state.turn
+  });
   f.lastTurn=state.turn;
   if(f.request?.turn===state.turn&&f.request.kind===kind)f.request.done=true;
   if(f.missed===kind){delete f.missed;delete f.missedAt}
@@ -12540,6 +12550,7 @@ function birthChild(report){
     体魄:weak?Math.floor(Math.random()*6):10+Math.floor(Math.random()*8),依赖:0};
   state.heirs=Array.isArray(state.heirs)?state.heirs:[];
   state.heirs.push(heir);
+  if(typeof Achievements!=='undefined')Achievements.record(state,'birth',heir);
   state.world=state.world||{};
   refreshHeirAges(state);
   state.world.heirs=heirSummary(state);

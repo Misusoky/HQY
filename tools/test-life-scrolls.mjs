@@ -134,3 +134,105 @@ test('异机导入不授予染色，预览、复原、穿着与订单一致，�
    assert.equal(local.wardrobe.layers(unlocked).skirt,id);assert.equal(local.wardrobe.worn(unlocked)[1].id,id);
  }
 });
+
+test('新增回执覆盖各类成就，旧档记录不重放，保存失败回滚，五次落幕不改积分',()=>{
+ const cache=new Map(),{s,save,awards:a}=awardFixture(cache);
+ s.socialVisits=[{turn:2,who:'甲',kind:'tea',status:'attended',from:'npc'},{turn:3,who:'乙',kind:'garden',status:'attended',from:'player'}];
+ s.layoutResults=[{status:'success',evidenceCount:2}];
+ s.heirs=['皇子','皇女'].map(gender=>({gender,name:gender,mother:s.protagonist.name}));
+ s.bedchamber={log:[1,2,3].map(turn=>({turn,kind:'me'}))};
+ s.openingRoute={id:'heqin'};s.relationships.皇帝.value=110;
+ save();assert.equal(a.list().length,0);
+ const results={
+   demotion:[true],promotion:[{steps:2,aid:true,favor:15,high:true,back:true}],
+   night:[{turn:3,kind:'me',intent:'strive',paid:false,favor:0},{kind:'npc',paid:true},{kind:'alone',intent:'avoid'}],
+   visit:[{from:'npc',status:'missed'},{from:'player',status:'missed'},
+     {turn:3,who:'甲',kind:'home',from:'player',status:'attended',served:['一','二','三','四']}],
+   birth:[{}],family:[{request:true,late:true,garden:true}],lesson:[{master:true,both:true}],
+   audit:[{due:4},{due:null}],case:['peace'],attack:[{status:'success',purpose:'bond',loss:3,evidenceCount:1},{status:'exposed'}],
+   defend:[{status:'success',aid:['甲']},{status:'success',aid:[],evidence:['乙']},{status:'withdrawn'}],
+   spy:['leverage','unproven'],exposure:['甲'],reward:[{cost:50,left:0,bond:100}],gift:[1],rival:['甲'],
+   practice:[{go:true,silk:true,solved:'画',self:true,master:true},{solved:'歌'}],
+   test:[{win:true,val:30,dc:31},{win:false,val:32,dc:31}],market:[{stock:0,silver:1000}],shop:[0],
+   tailor:[{gala:true,parts:new Set(['top','skirt'])}]
+ };
+ s.socialVisits.push(results.visit[2]);
+ function replay(){for(const [kind,items] of Object.entries(results))for(const item of items)a.record(s,kind,item)}
+ replay();replay();
+ assert.throws(()=>a.save(()=>{throw Error('quota')}));
+ assert.equal(s.protagonist.points,0);assert.equal(a.list().length,0);
+ save();replay();save();
+ assert.equal(a.list().length,54);assert.equal(s.protagonist.points,108);
+ for(const id of ['phoenix','quiet','together','mother','cold']){
+   const next=awardFixture(cache);
+   next.awards.record(next.s,'ending',id);next.s.butterflyEnd={id};next.save();
+   assert.equal(next.s.protagonist.points,0);
+ }
+ assert.equal(a.list().length,59);assert.equal(a.list().filter(x=>x.reward==='落幕留念').length,5);
+ const imported=awardFixture();imported.s.butterflyEnd={id:'cold'};imported.save();
+ assert.equal(imported.awards.list().length,0);
+});
+function roomFixture(){
+ const cache=new Map(),nodes=new Map();
+ function get(id){
+   if(!nodes.has(id))nodes.set(id,{classList:{contains:()=>false,add(){},remove(){}},focus(){},style:{}});
+   return nodes.get(id);
+ }
+ const ctx=vm.createContext({console,window:{addEventListener(){}},navigator:{},location:{search:''},
+   document:{getElementById:get,querySelector:get,querySelectorAll:()=>[],documentElement:{dataset:{}},addEventListener(){}},
+   setTimeout(){},clearTimeout(){},queueMicrotask(){},localStorage:{getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v)}});
+ for(const file of ['content','rules','wardrobe','social-visits','storage','model','ui','life-endings','achievements','life-ending-ui','game'])
+   vm.runInContext(readFileSync('js/'+file+'.js','utf8'),ctx,{filename:file});
+ const run=code=>vm.runInContext(code,ctx);
+ run(`state=normalizeState(buildOpeningWorld({name:'秦云',age:19,rank:'正九品采女',family:'官宦之家',origin:'京师',attributes:{体质:60,忌惮:12,才华:60,外貌:60},skills:{},silver:50,emperorPersona:EMP_PRESETS[1].text}).state);
+   phase='FOCUS_SELECT';delete state.tutorialOpening;state.turn=4;state.protagonist.silver=50;state.protagonist.points=0;
+   var maid=servantRows().find(r=>r.sv.role==='maid').id;setServantAffinity(maid,95);
+   UI.updateStatusbar=UI.renderSheet=UI.flashDeltas=UI.syncFestivalBadge=toast=()=>{};
+   UI.openNativePopup=d=>d.open=true;UI.markHtml=x=>x;
+   const original=JSON.stringify(state);
+`);
+ return {run,cache,body:get('fanScrollBody')};
+}
+test('宫人赏银 → 当前档 → 房间绘卷 → 成就，重读旧档不补发',()=>{
+ const {run,cache,body}=roomFixture();
+ run('Game.servantReward(maid,50);saveActionProgress();LifeEndingUI.open()');
+ assert.match(body.innerHTML,/入宫心愿/);
+ run('LifeEndingUI.tab(true)');
+ assert.match(body.innerHTML,/手比库门宽/);assert.match(body.innerHTML,/银子暖人心/);
+ assert.match(body.innerHTML,/主子比我穷/);assert.doesNotMatch(body.innerHTML,/冷月照归途|纸上有刀/);
+ assert.equal(JSON.parse(cache.get('sgd_current')).state.protagonist.points,6);
+ run('state=JSON.parse(original);Game.servantReward(maid,50);saveActionProgress()');
+ assert.equal(run('state.protagonist.points'),0);
+ run(`state.socialVisits=[{turn:4,who:maid,kind:'home',from:'npc',status:'offered'}];
+   SocialVisits.expire(state);saveActionProgress();`);
+ assert.equal(run('state.protagonist.points'),0);
+ run(`state.socialVisits[0].status='booked';SocialVisits.expire(state);saveActionProgress();LifeEndingUI.tab(true)`);
+ assert.match(body.innerHTML,/空等一旬/);
+});
+test('雁过重门只认和亲获召，当前档过百、旧档封顶；重载不重领',()=>{
+ for(const route of ['current','legacy','normal']){
+   const {run,body}=roomFixture();
+   run(`state=normalizeState(buildHeqinOpening());delete state.tutorialOpening;
+     state.turn=7;state.pregnancy=null;state.postpartumUntil=0;state.emperor.absence=null;
+     if('${route}'==='legacy')delete state.openingRoute.secretVersion;
+     if('${route}'==='normal')delete state.openingRoute;
+     const emperor=emperorRelKeyIn(state);state.relationships[emperor].value=98;
+     Math.random=()=>0.8;state.nightForce=state.turn;
+     const first=JSON.stringify(state);const startPoints=state.protagonist.points;
+     const dawn=resolveNight(state.turn);saveActionProgress();LifeEndingUI.open();LifeEndingUI.tab(true)`);
+   assert.equal(run('heqinFavorCap(state)'),route==='current'?120:100);
+   assert.equal(run('dawn.kind'),'me');
+   assert.equal(run('mlFavor(state)'),100);
+   assert.equal(body.innerHTML.includes('雁过重门'),route==='legacy');
+   if(route==='current'){
+     run(`state.turn++;state.nightForce=state.turn;resolveNight(state.turn);saveActionProgress();LifeEndingUI.tab(true)`);
+     assert.equal(run('mlFavor(state)'),102);
+     assert.match(body.innerHTML,/雁过重门/);
+   }
+   assert.equal(run('state.protagonist.points-startPoints'),route==='normal'?0:2);
+   run(`state=JSON.parse(first);if('${route}'==='current')state.relationships[emperor].value=100;
+     resolveNight(state.turn);saveActionProgress();`);
+   assert.equal(run('state.protagonist.points-startPoints'),0);
+   assert.equal(run('Achievements.list().filter(r=>r.name==="雁过重门").length'),route==='normal'?0:1);
+ }
+});

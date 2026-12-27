@@ -91,6 +91,7 @@ const ButterflyChronicle=(()=>{
       if(state.butterflyEnd)return Game.showCourtEnding();
       toast('境遇已有变化，请重新查看可落幕的结局。');return false;
     }
+    if(typeof Achievements!=='undefined'&&!special)Achievements.record(state,'ending',id);
     state.butterflyEnd={id,turn:turn(state),awake:special};
     LifeEndings.sealCard(state);
     if(!saveActionProgress(true)){delete state.butterflyEnd;return false}

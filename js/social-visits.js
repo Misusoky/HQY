@@ -161,6 +161,7 @@ const SocialVisits=(()=>{
     }
     state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0));
     r.status='attended';
+    if(typeof Achievements!=='undefined')Achievements.record(state,'visit',r);
     r.food=[];
     chronicleAdd('与'+name(r.who)+'赴'+kinds[r.kind].label+'之约。');
     return true;
@@ -171,6 +172,7 @@ const SocialVisits=(()=>{
       if(r.turn!==turn(s)||!['booked','offered'].includes(r.status))continue;
       if(r.status==='offered'||!available(s,r.who)){r.status='cancelled';continue}
       r.status='missed';r.food=[];
+      if(typeof Achievements!=='undefined')Achievements.record(s,'visit',r);
       const who=UI.isEmperorId(r.who)?emperorKey():r.who;
       const n=s.npcs?.[who]||{},a=n.profile?.traits||n.hidden?.真实性情||n.personality||'';
       const proud=/骄矜|傲慢|暴躁|记仇|好胜|多疑|刻薄/.test(String(a));
