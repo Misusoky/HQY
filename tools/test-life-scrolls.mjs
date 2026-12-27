@@ -162,13 +162,13 @@ test('新增回执覆盖各类成就，旧档记录不重放，保存失败回�
  assert.throws(()=>a.save(()=>{throw Error('quota')}));
  assert.equal(s.protagonist.points,0);assert.equal(a.list().length,0);
  save();replay();save();
- assert.equal(a.list().length,54);assert.equal(s.protagonist.points,108);
+ assert.equal(a.list().length,45);assert.equal(s.protagonist.points,90);
  for(const id of ['phoenix','quiet','together','mother','cold']){
    const next=awardFixture(cache);
    next.awards.record(next.s,'ending',id);next.s.butterflyEnd={id};next.save();
    assert.equal(next.s.protagonist.points,0);
  }
- assert.equal(a.list().length,59);assert.equal(a.list().filter(x=>x.reward==='落幕留念').length,5);
+ assert.equal(a.list().length,50);assert.equal(a.list().filter(x=>x.reward==='落幕留念').length,5);
  const imported=awardFixture();imported.s.butterflyEnd={id:'cold'};imported.save();
  assert.equal(imported.awards.list().length,0);
 });
@@ -186,7 +186,7 @@ function roomFixture(){
  const run=code=>vm.runInContext(code,ctx);
  run(`state=normalizeState(buildOpeningWorld({name:'秦云',age:19,rank:'正九品采女',family:'官宦之家',origin:'京师',attributes:{体质:60,忌惮:12,才华:60,外貌:60},skills:{},silver:50,emperorPersona:EMP_PRESETS[1].text}).state);
    phase='FOCUS_SELECT';delete state.tutorialOpening;state.turn=4;state.protagonist.silver=50;state.protagonist.points=0;
-   var maid=servantRows().find(r=>r.sv.role==='maid').id;setServantAffinity(maid,95);
+   var maid=servantRows().find(r=>r.sv.role==='maid').id;setServantAffinity(maid,72);
    UI.updateStatusbar=UI.renderSheet=UI.flashDeltas=UI.syncFestivalBadge=toast=()=>{};
    UI.openNativePopup=d=>d.open=true;UI.markHtml=x=>x;
    const original=JSON.stringify(state);
@@ -207,32 +207,33 @@ test('宫人赏银 → 当前档 → 房间绘卷 → 成就，重读旧档不�
    SocialVisits.expire(state);saveActionProgress();`);
  assert.equal(run('state.protagonist.points'),0);
  run(`state.socialVisits[0].status='booked';SocialVisits.expire(state);saveActionProgress();LifeEndingUI.tab(true)`);
- assert.match(body.innerHTML,/空等一旬/);
+ assert.doesNotMatch(body.innerHTML,/空等一旬/);
+ assert.equal(run('state.protagonist.points'),0);
+ run("state.socialVisits[0].from='player';state.socialVisits[0].status='booked';SocialVisits.expire(state);saveActionProgress();LifeEndingUI.tab(true)");
+ assert.match(body.innerHTML,/主人去哪了/);
 });
-test('雁过重门只认和亲获召，当前档过百、旧档封顶；重载不重领',()=>{
- for(const route of ['current','legacy','normal']){
-   const {run,body}=roomFixture();
-   run(`state=normalizeState(buildHeqinOpening());delete state.tutorialOpening;
-     state.turn=7;state.pregnancy=null;state.postpartumUntil=0;state.emperor.absence=null;
-     if('${route}'==='legacy')delete state.openingRoute.secretVersion;
-     if('${route}'==='normal')delete state.openingRoute;
-     const emperor=emperorRelKeyIn(state);state.relationships[emperor].value=98;
-     Math.random=()=>0.8;state.nightForce=state.turn;
-     const first=JSON.stringify(state);const startPoints=state.protagonist.points;
-     const dawn=resolveNight(state.turn);saveActionProgress();LifeEndingUI.open();LifeEndingUI.tab(true)`);
-   assert.equal(run('heqinFavorCap(state)'),route==='current'?120:100);
-   assert.equal(run('dawn.kind'),'me');
-   assert.equal(run('mlFavor(state)'),100);
-   assert.equal(body.innerHTML.includes('雁过重门'),route==='legacy');
-   if(route==='current'){
-     run(`state.turn++;state.nightForce=state.turn;resolveNight(state.turn);saveActionProgress();LifeEndingUI.tab(true)`);
-     assert.equal(run('mlFavor(state)'),102);
-     assert.match(body.innerHTML,/雁过重门/);
-   }
-   assert.equal(run('state.protagonist.points-startPoints'),route==='normal'?0:2);
-   run(`state=JSON.parse(first);if('${route}'==='current')state.relationships[emperor].value=100;
-     resolveNight(state.turn);saveActionProgress();`);
-   assert.equal(run('state.protagonist.points-startPoints'),0);
-   assert.equal(run('Achievements.list().filter(r=>r.name==="雁过重门").length'),route==='normal'?0:1);
- }
+test('赏银后好感79不触发，80触发，超过80不重发',()=>{
+ const {run,body}=roomFixture();
+ run('setServantAffinity(maid,77);Game.servantReward(maid,5);saveActionProgress();LifeEndingUI.open();LifeEndingUI.tab(true)');
+ assert.equal(run('servantAffinity(maid)'),79);
+ assert.doesNotMatch(body.innerHTML,/银子暖人心/);
+ run('state.turn++;setServantAffinity(maid,78);Game.servantReward(maid,5);saveActionProgress();LifeEndingUI.tab(true)');
+ assert.equal(run('servantAffinity(maid)'),80);
+ assert.match(body.innerHTML,/银子暖人心/);
+ run('state.turn++;Game.servantReward(maid,5);saveActionProgress()');
+ assert.equal(run('state.protagonist.points'),2);
+});
+test('已撤下的九项旧记录不展示、不再发分，也不扣回旧奖励',()=>{
+ const removed=['quietNight','stood','tour','go','silk','brush','song','sellout','foreign'];
+ const cache=new Map([['hqy.scroll.awards.v1',JSON.stringify(Object.fromEntries(removed.map(id=>[id,2])))]]);
+ const {s,save,awards:a}=awardFixture(cache);
+ s.protagonist.points=18;save();assert.equal(a.list().length,0);
+ assert.equal(s.protagonist.points,18);
+ const fresh=awardFixture();
+ fresh.s.bedchamber={log:[]};fresh.s.openingRoute={id:'heqin'};fresh.s.relationships.皇帝.value=110;
+ fresh.s.socialVisits=['home','tea','garden'].map((kind,turn)=>({kind,turn,status:'attended',from:'player',who:'甲'}));
+ for(const [kind,r] of [['night',{kind:'alone',intent:'avoid'}],['night',{kind:'me',favor:2}],['visit',{status:'missed',from:'npc'}],
+   ['visit',fresh.s.socialVisits[2]],['practice',{go:true,silk:true,solved:'画'}],['practice',{solved:'歌'}],['market',{stock:0,silver:5}]])
+   fresh.awards.record(fresh.s,kind,r);
+ fresh.save();assert.equal(fresh.awards.list().length,0);assert.equal(fresh.s.protagonist.points,0);
 });
