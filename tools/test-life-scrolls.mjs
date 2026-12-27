@@ -99,3 +99,38 @@ test('晋位首饰按品去重，三名在世子女、三夜和两项结构化�
  Object.assign(s.scrollProgress,{nights:3,restored:true,exposed:true});save();
  assert.equal(awards.list().length,5);assert.equal(s.protagonist.points,50);
 });
+
+test('绘卷两侧切换时只有当前页使用朱底、浅字和分类结纹',()=>{
+ const {env}=awardFixture(),body={};
+ env.document={getElementById:()=>body};env.UI={markHtml:x=>x};
+ for(const awards of [false,true,false]){
+   vm.runInContext('LifeEndingUI.tab('+awards+')',env);
+   const tabs=body.innerHTML.split('</div>')[0];
+   assert.match(tabs,/class="scroll-tabs"/);
+   assert.doesNotMatch(tabs,/btn-paper|btn-primary/);
+   assert.deepEqual([...tabs.matchAll(/aria-pressed="(true|false)"[^>]*>([^<]+)/g)].map(m=>m.slice(1)),
+     [[String(!awards),'进度'],[String(awards),'成就']]);
+   assert.match(body.innerHTML,awards?/你尚未获得成就/:/入宫心愿/);
+ }
+ const css=readFileSync('css/game.css','utf8');
+ const selected='#fanScrollDialog .scroll-tabs button[aria-pressed="true"]';
+ assert.match(css.split(selected+'{')[1].split('}')[0],/color:#fff8e8;background:#842f2a/);
+ assert.match(css.split(selected+'::after{')[1].split('}')[0],/var\(--selected-menu-mark\)/);
+ assert.match(css,/#fanScrollDialog\{--selected-menu-mark:url\('.*knot.svg'/);
+});
+test('异机导入不授予染色，预览、复原、穿着与订单一致，已解锁保留原装',()=>{
+ for(const id of ['biShui','jinXia']){
+   const {wardrobe:w,s}=awardFixture();
+   s.dressLayers={top:'haitang',skirt:id,hair:'original'};
+   s.wardrobeOwned=[id,'wardrobe-041'];s.wardrobeOrders=[{id,due:1}];
+   assert.equal(w.layers(s).skirt,'brocade');assert.equal(w.worn(s)[1].id,'brocade');
+   assert.ok(!w.owned(s).has(id));assert.equal(w.deliver(s).length,0);
+   const unlocked=structuredClone(s);
+   w.restore(s);assert.equal(s.dressLayers.skirt,'brocade');assert.equal(s.dressLayers.hair,'original');
+   assert.deepEqual([...s.wardrobeOwned],['wardrobe-041']);
+   s.dressLayers.skirt='wardrobe-041';assert.equal(w.layers(s).skirt,'wardrobe-041');
+   const local=awardFixture(new Map([['hqy.scroll.awards.v1',JSON.stringify({[w.dyes[id].award]:true})]]));
+   local.wardrobe.restore(unlocked);
+   assert.equal(local.wardrobe.layers(unlocked).skirt,id);assert.equal(local.wardrobe.worn(unlocked)[1].id,id);
+ }
+});

@@ -33,8 +33,7 @@ const Fitting=(()=>{
   }
   function equipped(s){
     const saved=s?.dressLayers||{};
-    const valid=(key,fallback)=>typeof saved[key]==='string'&&Object.hasOwn(groups[key],saved[key])?saved[key]:fallback;
-    const layers={top:valid('top','haitang'),skirt:valid('skirt','brocade'),full:valid('full',null)};
+    const layers=Wardrobe.layers(s);
     if(internal)for(const key of Object.keys(heads))layers[key]=headId(key,saved[key]);
     if(internal&&!Dressing.available(s,layers.hair))layers.hair='original';
     return layers;

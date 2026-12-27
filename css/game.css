@@ -779,7 +779,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .sheet-title[data-mark="lantern"]{--sheet-title-art:url('../assets/ui/menu-marks/lantern.svg')}
 .sheet-title[data-mark="fan"]{--sheet-title-art:url('../assets/ui/menu-marks/fan.svg')}
 .sheet-title[data-mark="vessel"]{--sheet-title-art:url('../assets/ui/menu-marks/vessel.svg')}
-#sheet{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
+#sheet,#fanScrollDialog{--selected-menu-mark:url('../assets/ui/menu-marks/knot.svg')}
 .sheet-close{font-size:18px;font-weight:700;color:var(--ink-soft);letter-spacing:.1em;min-width:48px;min-height:44px;padding:0 6px;margin-inline-start:auto;transition:color .14s ease}
 .sheet-close:is(:active,:focus-visible){color:var(--cinnabar)}
 .sheet-close:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}
@@ -2931,6 +2931,18 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
 
 /* 心愿与结局。 */
+#fanScrollDialog .scroll-tabs{display:flex;gap:10px;margin:4px 0 16px}
+#fanScrollDialog .scroll-tabs button{
+  flex:1;position:relative;min-height:44px;padding:0 24px;border:1px solid var(--gauze-line);
+  border-radius:6px;font-size:16px;letter-spacing:.1em;background:transparent;color:var(--ink);
+}
+#fanScrollDialog .scroll-tabs button[aria-pressed="true"]{
+  color:#fff8e8;background:#842f2a;border-color:#842f2a;font-weight:700;
+}
+#fanScrollDialog .scroll-tabs button[aria-pressed="true"]::after{
+  content:"";position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);
+  width:12px;height:12px;background:var(--selected-menu-mark) center/contain no-repeat;pointer-events:none;
+}
 .fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}
 .fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .fan-scroll-heading{margin:8px 0 10px;color:var(--emphasis);font-size:17px}

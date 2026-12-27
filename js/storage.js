@@ -260,6 +260,7 @@ function readSave(data,allowBare=false){
   return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
 }
 function releaseFittingItems(s){
+  if(typeof Wardrobe!=='undefined')Wardrobe.restore(s);
   if(typeof Fitting!=='undefined'&&Fitting.freeLooks)Dressing.releaseHeld(s);
 }
 function loadCurrent(){

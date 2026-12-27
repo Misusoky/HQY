@@ -32,9 +32,8 @@ const LifeEndingUI=(()=>{
       text(item.reward)+'</span></div>'+note(item.line)+'</article>').join('')||note('你尚未获得成就。'))+'</section>';
   }
   function tab(showAwards=false){
-    const button=(active,label,value)=>'<button type="button" class="btn '+(active?'btn-primary':'btn-paper')+
-      '" aria-pressed="'+active+'" onclick="LifeEndingUI.tab('+value+')">'+label+'</button>';
-    body().innerHTML='<div class="setbtns" data-guide-page="'+(showAwards?'成就':'进度')+'">'+
+    const button=(active,label,value)=>'<button type="button" aria-pressed="'+active+'" onclick="LifeEndingUI.tab('+value+')">'+label+'</button>';
+    body().innerHTML='<div class="scroll-tabs" data-guide-page="'+(showAwards?'成就':'进度')+'">'+
       button(!showAwards,'进度',false)+button(showAwards,'成就',true)+'</div>'+
       (showAwards?awards():UI.markHtml(directory()));
     body().scrollTop=0;

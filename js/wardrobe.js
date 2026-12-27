@@ -106,10 +106,21 @@ const Wardrobe=(()=>{
   const ordering=s=>Array.isArray(s?.wardrobeOrders)?s.wardrobeOrders:[];
   const noMatch='这样的衣服暂时还制不出来';
   const already='小主已经制过这样的衣裳了，宫中不尚奢靡，小主还是另择样式吧';
+  // 限定染色只认当前浏览器。旧档穿着记录、持有列表和制衣订单均不能授予染色。
+  function layers(s){
+    const saved=s?.dressLayers||{};
+    const valid=(part,id,fallback)=>byId.get(id)?.part===part&&(!Object.hasOwn(dyes,id)||unlocked(id))?id:fallback;
+    return {top:valid('top',saved.top,starter[0]),skirt:valid('skirt',saved.skirt,starter[1]),full:valid('full',saved.full,null)};
+  }
+  function restore(s){
+    if(!s)return;
+    if(Object.hasOwn(dyes,s.dressLayers?.skirt)&&!unlocked(s.dressLayers.skirt))s.dressLayers.skirt=starter[1];
+    if(Array.isArray(s.wardrobeOwned))s.wardrobeOwned=s.wardrobeOwned.filter(id=>!Object.hasOwn(dyes,id));
+  }
   function owned(s){
     const worn=s?.dressLayers||{};
     return new Set([...starter,...(Array.isArray(s?.wardrobeOwned)?s.wardrobeOwned:[]),
-      ...Object.entries(worn).filter(([part,id])=>byId.get(id)?.part===part).map(([,id])=>id)].filter(id=>byId.has(id)));
+      ...Object.entries(worn).filter(([part,id])=>byId.get(id)?.part===part).map(([,id])=>id)].filter(id=>byId.has(id)&&!Object.hasOwn(dyes,id)));
   }
   const aliases={
     月白:/月白|银白|雪白|白色|白[绫绢绸缎锦罗纱布]|素白/,
@@ -185,7 +196,7 @@ const Wardrobe=(()=>{
     const known=owned(s),later=[],delivered=[];
     for(const order of orders){
       const garment=byId.get(order?.id);
-      if(!garment||!Number.isSafeInteger(order.due)||order.due<1||known.has(garment.id))continue;
+      if(!garment||Object.hasOwn(dyes,garment.id)||!Number.isSafeInteger(order.due)||order.due<1||known.has(garment.id))continue;
       if(order.due>(Number(s.turn)||0)){later.push(order);continue;}
       known.add(garment.id);delivered.push(garment);
     }
@@ -206,10 +217,8 @@ const Wardrobe=(()=>{
   const festivalStyles={yuandan:['礼服','端庄'],duanwu:['清雅','端庄'],qixi:['婉约','清雅'],
     zhongqiu:['礼服','端庄'],chuxi:['礼服','端庄']};
   function worn(s){
-    const dress=s?.dressLayers||{};
-    const from=(part,id)=>byId.get(id)?.part===part?byId.get(id):null;
-    const full=from('full',dress.full);
-    return full?[full]:[from('top',dress.top)||byId.get(starter[0]),from('skirt',dress.skirt)||byId.get(starter[1])];
+    const {full,top,skirt}=layers(s);
+    return (full?[full]:[top,skirt]).map(id=>byId.get(id));
   }
   function visitLook(s,tastes){
     const rows=worn(s);
@@ -280,5 +289,5 @@ const Wardrobe=(()=>{
     if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
-  return {dyes,unlocked,colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
+  return {layers,restore,dyes,unlocked,colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();

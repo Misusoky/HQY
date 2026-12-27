@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-465';
+const VERSION = 'hqy-466';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -10,13 +10,13 @@ const ASSETS = [
   './js/dressing.js?v=377',
   './js/fit-pose.js?v=262',
   './js/fit-seams.js?v=386',
-  './js/fitting.js?v=465',
+  './js/fitting.js?v=466',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=461',
+  './css/game.css?v=466',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -30,9 +30,9 @@ const ASSETS = [
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=461',
   './js/rules.js?v=465',
-  './js/wardrobe.js?v=465',
+  './js/wardrobe.js?v=466',
   './js/social-visits.js?v=437',
-  './js/storage.js?v=465',
+  './js/storage.js?v=466',
   './js/trial.js?v=331',
   './js/model.js?v=464',
   './js/sfx.js?v=216',
@@ -52,13 +52,13 @@ const ASSETS = [
   './js/life-card.js?v=445',
   './js/butterfly-chronicle.js?v=461',
   './js/achievements.js?v=465',
-  './js/life-ending-ui.js?v=465',
+  './js/life-ending-ui.js?v=466',
   './js/arts-practice.js?v=216',
   './js/studio-practice.js?v=177',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=463',
   './js/game.js?v=465',
-  './js/panel-guides.js?v=465',
+  './js/panel-guides.js?v=466',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=284',
   './css/courtyard-planting.css?v=284',
