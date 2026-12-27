@@ -1,7 +1,7 @@
 /* 衣装和发妆共用试穿草稿。立绘、头像只在确认后写入当前搭配。 */
 const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
-  const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries(Wardrobe.catalog.filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
+  const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries([...Wardrobe.byId.values()].filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
   const {heads,labels:headLabels,headId}=Dressing;
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
@@ -28,6 +28,7 @@ const Fitting=(()=>{
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
   let accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
+    if(Object.hasOwn(Wardrobe.dyes,id))return Wardrobe.unlocked(id);
     return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
   }
   function equipped(s){
@@ -283,6 +284,11 @@ const Fitting=(()=>{
     const paint=async swatch=>{
       if(!owner||!swatch.isConnected)return;
       if(!head){
+        const dye=Wardrobe.dyes[swatch.dataset.garment];
+        if(dye){
+          swatch.style.backgroundImage=`linear-gradient(${dye.tint}66,${dye.tint}66),url('${url(dye.source)}')`;
+          return;
+        }
         swatch.style.backgroundImage=`url('${url(swatch.dataset.garment)}')`;
         return;
       }
@@ -343,6 +349,17 @@ const Fitting=(()=>{
     };
     motion=requestAnimationFrame(step);
   }
+  function dyedSkirt(image,dye){
+    const layer=document.createElement('canvas');
+    layer.width=image.naturalWidth;layer.height=image.naturalHeight;
+    const g=layer.getContext('2d');
+    g.drawImage(image,0,0);
+    g.globalCompositeOperation='source-atop';
+    g.fillStyle=dye.tint+'66';
+    g.fillRect(0,0,layer.width,layer.height);
+    layer.src=dye.award; // FitSeams 按原稿和裁片编号缓存褶裥
+    return layer;
+  }
   function preview(){
     const {top,skirt,full,hair,makeup}=draft;
     const body=full||top+'|'+skirt;
@@ -357,9 +374,10 @@ const Fitting=(()=>{
     const reference=!sameBody&&source(url(FitPose.source));
     const blouse=!sameBody&&!full&&(top===FitPose.source?reference:loadImage(url(top)));
     // 列表和存档头像仍取原图，仅实际试穿时按需解码。旧离线缓存缺图时回退。
+    const dye=!full&&Wardrobe.dyes[skirt];
     const garment=sameBody?null:internal&&full==='feideng'
       ?source(url('feideng-hd')).catch(()=>loadImage(url(full)))
-      :loadImage(url(full||skirt));
+      :loadImage(url(full||dye?.source||skirt));
     Promise.all([face(hair,makeup),garment,blouse,reference])
       .then(([{portrait,makeHead},bottom,upper,hands])=>{
         if(!owner||token!==stageRequest)return;
@@ -373,7 +391,7 @@ const Fitting=(()=>{
           g.imageSmoothingQuality='high';
           g.drawImage(detail,0,0,bottom.width,bottom.height);
         }
-        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:skirt,skirt:full?null:bottom,
+        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:dye?.source||skirt,skirt:full?null:dye?dyedSkirt(bottom,dye):bottom,
           full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head,detail};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
@@ -442,7 +460,7 @@ const Fitting=(()=>{
     syncActionState();
     if(safePoint?.state?.turn===state.turn){
       const savedOwned=Wardrobe.owned(safePoint.state);
-      if(changedClothes&&garments.every(id=>!id||savedOwned.has(id))){
+      if(changedClothes&&garments.every(id=>!id||savedOwned.has(id)||Wardrobe.unlocked(id))){
         safePoint.state.wardrobeOwned=[...savedOwned];
         safePoint.state.dressLayers={...safePoint.state.dressLayers,top:draft.top,skirt:draft.skirt,full:draft.full};
       }

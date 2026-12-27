@@ -90,6 +90,17 @@ const Wardrobe=(()=>{
   const catalog=Object.freeze(Object.entries(groups).flatMap(([part,entries])=>Object.entries(entries).map(([id,[name,color,style,fabric,description]])=>
     Object.freeze({id,part,name,color,style,fabric:fabric==='绢'?'素绢':fabric,description}))));
   const byId=new Map(catalog.map(item=>[item.id,item]));
+  // 限定染色沿用原裙裁片，独立于司衣坊配方。
+  const dyes={
+    jinXia:{source:'wardrobe-041',tint:'#a52836',award:'seal',name:'锦霞牡丹裙',color:'绛红'},
+    biShui:{source:'wardrobe-002',tint:'#4baf93',award:'queen',name:'碧水玉兰裙',color:'青瓷'}
+  };
+  for(const [id,dye] of Object.entries(dyes)){
+    byId.set(id,{...byId.get(dye.source),id,color:dye.color,name:dye.name,description:'你在绘卷中获得的限定裙装。'});
+  }
+  function unlocked(id){
+    return Object.hasOwn(dyes,id)&&typeof Achievements!=='undefined'&&Achievements.earned().some(([key])=>key===dyes[id].award);
+  }
   const starter=['haitang','brocade'];
   const sewingFee=20;
   const ordering=s=>Array.isArray(s?.wardrobeOrders)?s.wardrobeOrders:[];
@@ -269,5 +280,5 @@ const Wardrobe=(()=>{
     if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
-  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
+  return {dyes,unlocked,colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();

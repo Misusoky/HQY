@@ -24,6 +24,21 @@ const LifeEndingUI=(()=>{
       note(ready.length?'可选择结局，也可以继续游玩。':'你的人生仍在继续，尚未达成结局。')+
       endings+'</section>';
   }
+  function awards(){
+    let items;
+    try{items=Achievements.list()}catch{return note('你暂时无法读取本机成就。')}
+    return '<section class="scroll-endings">'+(items.map(item=>
+      '<article class="scroll-ending"><div class="fan-scroll-progress"><strong>'+text(item.name)+'</strong><span>'+
+      text(item.reward)+'</span></div>'+note(item.line)+'</article>').join('')||note('你尚未获得成就。'))+'</section>';
+  }
+  function tab(showAwards=false){
+    const button=(active,label,value)=>'<button type="button" class="btn '+(active?'btn-primary':'btn-paper')+
+      '" aria-pressed="'+active+'" onclick="LifeEndingUI.tab('+value+')">'+label+'</button>';
+    body().innerHTML='<div class="setbtns" data-guide-page="'+(showAwards?'成就':'进度')+'">'+
+      button(!showAwards,'进度',false)+button(showAwards,'成就',true)+'</div>'+
+      (showAwards?awards():UI.markHtml(directory()));
+    body().scrollTop=0;
+  }
   function open(){
     if(!state||phase!=='FOCUS_SELECT'||state.butterflyEnd||state.heqinFinale||state.tutorialOpening||state.layoutReveal)return;
     if(document.getElementById('sheet')?.classList.contains('on'))UI.closeSheet();
@@ -31,7 +46,7 @@ const LifeEndingUI=(()=>{
     LifeEndings.sync(state);
     const fresh=unread(state);
     LifeEndings.read(state);
-    body().innerHTML=UI.markHtml(directory());
+    tab();
     UI.openNativePopup(dialog());
     document.getElementById('fanScrollTitle').focus({preventScroll:true});
     body().scrollTop=0;
@@ -39,5 +54,5 @@ const LifeEndingUI=(()=>{
     if(fresh)saveActionProgress();
   }
   function close(){if(dialog()?.open)UI.closeNativePopup(dialog())}
-  return {open,close,unread,directory,palace};
+  return {tab,open,close,unread,directory,palace};
 })();

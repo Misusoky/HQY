@@ -48,3 +48,54 @@ test('绘卷只展示当前实际达成的结局，不提前泄露名称、条�
  assert.doesNotMatch(html,/凤仪天下|母凭子贵|深宫自守|失势冷宫|弑君/);
  assert.match(ui.palace(s),/白首同心/);
 });
+
+function awardFixture(cache=new Map()){
+ const {env,s}=fixture();
+ env.toast=()=>{};
+ env.localStorage={getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v)};
+ for(const name of ['achievements','wardrobe'])vm.runInContext(readFileSync('js/'+name+'.js','utf8'),env);
+ const awards=vm.runInContext('Achievements',env),wardrobe=vm.runInContext('Wardrobe',env);
+ s.protagonist.points=0;
+ return {awards,wardrobe,s,env,save:()=>awards.save(()=>cache.set('current',JSON.stringify(s)))};
+}
+test('成就只在首次写入时发分，回档、删档、新档与刷新不重复发放',()=>{
+ const cache=new Map(),{awards,s,save}=awardFixture(cache);
+ s.relationships.皇帝.value=100;s.emperor.intimacy=99;save();
+ assert.equal(awards.list().length,0);
+ s.emperor.intimacy=100;
+ assert.throws(()=>awards.save(()=>{throw Error('quota')}));
+ assert.equal(s.protagonist.points,0);assert.equal(awards.list().length,0);
+ save();save();assert.equal(JSON.parse(cache.get('current')).protagonist.points,10);
+ cache.delete('current');
+ const next=awardFixture(cache);
+ next.s.relationships.皇帝.value=100;next.s.emperor.intimacy=100;next.save();
+ assert.equal(next.s.protagonist.points,0);assert.equal(next.awards.list()[0].name,'一心人');
+});
+test('成就仅展示已得，结怨认同一人，限定下装跨档且不自动换装',()=>{
+ const cache=new Map(),{env,s,save,awards,wardrobe}=awardFixture(cache);
+ const body={};env.document={getElementById:()=>body};
+ vm.runInContext('LifeEndingUI.tab(true)',env);
+ assert.doesNotMatch(body.innerHTML,/一心人|六宫执印|玉兰裙|积分/);
+ s.npcs.甲={rank:'嫔'};s.npcs.乙={rank:'贵人'};s.relationships.甲=-20;save();
+ s.relationships.乙=80;save();assert.equal(awards.list().length,0);
+ s.relationships.甲=80;save();assert.equal(awards.list()[0].name,'敌手成知己');
+ s.protagonist.rank='皇后';s.feastOffice={holder:'主控'};s.palaceOffice={suspended:true};save();
+ assert.equal(wardrobe.unlocked('biShui'),false);assert.equal(wardrobe.unlocked('jinXia'),false);
+ s.scrollProgress.lowStart=true;s.palaceOffice.suspended=false;save();
+ const next=awardFixture(cache);
+ assert.ok(next.wardrobe.unlocked('biShui')&&next.wardrobe.unlocked('jinXia'));
+ assert.equal(s.dressLayers,undefined);assert.equal(s.protagonist.points,10);
+ vm.runInContext('LifeEndingUI.tab(true)',env);
+ assert.match(body.innerHTML,/六宫执印/);assert.doesNotMatch(body.innerHTML,/一心人/);
+});
+test('晋位首饰按品去重，三名在世子女、三夜和两项结构化结果独立结算',()=>{
+ const {env,s,awards,save}=awardFixture();
+ s.inventory=vm.runInContext("Object.values(RANK_GIFTS).filter(g=>g.hair&&g.grade!=='从九品').slice(0,5).map(g=>rankOrnament(g,'晋位'))",env);
+ const last=s.inventory.pop();s.inventory.push(s.inventory[0]);
+ s.heirs=['安','宁','乐'].map(name=>({name,mother:s.protagonist.name,依赖:100}));
+ s.heirs[0].dead=true;s.scrollProgress={nights:2,demoted:true};save();
+ assert.equal(awards.list().length,0);
+ s.inventory.push(last);s.heirs[0].dead=false;
+ Object.assign(s.scrollProgress,{nights:3,restored:true,exposed:true});save();
+ assert.equal(awards.list().length,5);assert.equal(s.protagonist.points,50);
+});

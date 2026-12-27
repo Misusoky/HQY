@@ -108,5 +108,5 @@ const LifeEndings=(()=>{
     if(!end||!Object.hasOwn(routes,end.id))return null;
     return end.card??=cardFacts(s,end.id);
   }
-  return {routes,voluntary,available,eligible,sync,unread,read,rank,tenure,sealCard};
+  return {children,crowned,routes,voluntary,available,eligible,sync,unread,read,rank,tenure,sealCard};
 })();

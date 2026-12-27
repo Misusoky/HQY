@@ -178,8 +178,11 @@ function saveActionProgress(atStart=false,confirmedAid=false){
   let currentWritten=false;
   try{
     const log=state.lastNode||(history.length&&history[history.length-1].log)||'';
-    const saved=JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:checkpoint});
-    localStorage.setItem(SV.cur,saved);
+    let saved;
+    writeCurrentProgress(()=>{
+      saved=JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:checkpoint});
+      localStorage.setItem(SV.cur,saved);
+    });
     currentWritten=true;
     localStorage.setItem(SV.auto,saved);
     if(queuedActionState===state)queuedActionState=null; // 刚才同步的改动已写入两份，无需再排一次
@@ -229,8 +232,12 @@ function initPalaceNotices(s){
   meta.seenMain=[...new Set([...(meta.seenMain||[]),...prior])];
   meta.palaceNoticeSeen=palaceExtraNotices(s,{baseline:true}).map(q=>q.id);
 }
+function writeCurrentProgress(write){
+  if(typeof Achievements==='undefined')return write();
+  return Achievements.save(write);
+}
 function persistCurrent(){
-  try{localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history}));return true}
+  try{writeCurrentProgress(()=>localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history})));return true}
   catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
 function readSave(data,allowBare=false){

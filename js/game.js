@@ -443,6 +443,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
+  for(const key of Object.keys(patch))if(key==='scrollProgress'||key.startsWith('scrollProgress.'))delete patch[key];
   if(patch.emperor&&typeof patch.emperor==='object'){
     for(const field of ['contact','intimacy','memories','absence','hisState','privateMood']){
       const key='emperor.'+field;
@@ -789,6 +790,9 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       prog.break=0;prog.breakNote=''; // 破格口子用过即收
       prog.rankChangedTurn=state.turn;
       prog.previousTitle=oldAddress;
+      const progress=state.scrollProgress??={};
+      if(ni<oi)progress.demoted=true;
+      if(ni>oi&&progress.demoted)progress.restored=true;
       delete prog.deferredWindow;
       if(promotionWindow!==null)prog.usedWindow=promotionWindow;
       if(ni>oi){ // 晋位：威势随位份起，功绩折一件

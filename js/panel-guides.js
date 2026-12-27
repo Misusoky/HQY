@@ -398,7 +398,11 @@ const PanelGuides=(()=>{
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点图试梳。普通发式可自由选，御赐发式随专属首饰解锁。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
-    fanScrollDialog:{绘卷:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
+    fanScrollDialog:{
+      进度:[tip('.setbtns','你的绘卷','你可以在进度中查看入宫心愿与已达成的结局，在成就中查看你获得的奖励。'),
+        tip('.scroll-endings','何时落幕？','你可以选择已达成的结局，也可以继续游玩。落幕会封存本档，你可以先手动另存。')],
+      成就:tip('.setbtns','你的成就','你获得的成就在本浏览器各档共享。积分只发到你首次达成的存档，限定裙装可在下装中试穿。'),
+      绘卷:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
     chatview:{对证:hearingHelp,子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
       求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),

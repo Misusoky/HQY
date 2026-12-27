@@ -7225,6 +7225,7 @@ function finishSupplyCase(sc,action){
   c.closedAt=xunSerial(state.time);
   c.factionName=f?.name||'';
   if(action==='expose'){
+    if(c.ledger&&c.witness&&c.order)(state.scrollProgress??={}).exposed=true;
     _schemeAttr('忌惮',7);
     state.palaceOffice={...state.palaceOffice,name:'份例核查',suspended:courtInExile()};
     if(f)f.supplyChannelLost=true;
@@ -7372,6 +7373,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
         const previous=courtLabel(old);
         delete state.topGrant;
         p.rank=rankWithGrade(state.courtTable?courtLower(state,RANK_ORDER[i]):RANK_ORDER[i-1]);
+        if(rankScoreOf(p.rank)<i)(state.scrollProgress??={}).demoted=true;
         p.salary=`每月${monthlySalaryFor(p.rank)}两，月初份例领取`;
         ch.push(`位份 ${previous} → ${courtLabel(p.rank)}`);
       }
@@ -11887,6 +11889,11 @@ function chamberIntelPick(intent,forced,report){
     const eligible=!forced&&validNpc&&nightSummonAllowed()&&intent.mode!=='avoid';
     const won=eligible&&p.win;
     if(won){
+      const progress=state.scrollProgress??={},serial=xunSerial(state.time);
+      if(progress.lastNight!==serial){
+        progress.lastNight=serial;
+        progress.nights=Math.min(3,(progress.nights||0)+1);
+      }
       result={kind:'me'};
       p.bondLoss+=-layoutRelationChange(state,p.target,-CHAMBER_INTEL.successLoss);
     }
@@ -17464,6 +17471,7 @@ function buildOpeningWorld(proto,table=null){
 
   const openingName=id=>table?npcLifeName(id,{courtTable:table,npcs}):id;
   const state={
+    scrollProgress:{lowStart:!addressIsHighRank(protagonist.rank)},
     game:'带着系统去宫斗', saveVersion:'web-2', turn:0,
     time, location, lastNode:`${backstory?'初入红墙':'选秀入宫'}，居${location}`,
     energy:100, energyWarned:false, mealCount:0,
