@@ -9268,6 +9268,7 @@ function unclassifiedDuty(row){
   const d=row?.dialogueTask;
   return !!d&&!d.effect&&d.kind!==FACTION_INVITATION_REPLY&&!dialogueTaskManaged(row)&&!ordinaryDutyScope(d.scope);
 }
+const DUTY_EVENT_RULES='taskUpdates 逐事独立。玩家交办且本人已明确承领用 {op:"accept",decision:"accepted",effective:true,scope:"ordinary或petition或inquiry",topic:"一项目标",part:本次委托行内序号从1起,wait:回话相隔旬数}。逐轮无行号用 basisQuote 引玩家原话、quote 引承领人原话；复核用 basis 和 line 分别填两行 L 编号。NPC主动许诺或玩家亲自承诺用 op:add、effective:true、stage:promised、actor、npc、scope、topic、next。新单一律省略 id，编号由程序分配。候选 P 编号只填 proposal，不得当作 id 或 part。拒绝或取消尚未成立的事项不新增。已有单的变更才用 id，必须照抄 tasks 的 T 编号。拒办用 op:done、stage:refused、result:failed，撤回用 op:done、stage:withdrawn、result:failed。';
 const DUTY_SCOPE_RULES='按每个独立目标的实际结果填 scope。actor 为 player 只限玩家亲自承诺自己经办，命令别人或准许他人办事不得记为玩家自办。ordinary 为一般差事；petition 只负责向有权者请示、递呈并回报；inquiry 只调查或核实。直接要求改变居所、位份、宫权等专门状态，含传令执行、筹办、催办和复命，分别为 residence、rank、power 或 special，无论有无权限均不得写成普通差事。请示和调查须本人明确接受独立目标，不得将未获准的命令改写成请示。分别判断承办人是否已承诺去办和有权者是否批准。已承诺递呈、询问并带回答复即为有效委办，即使所请之事尚待裁定；只记请示回话，不执行所请之事。此前拒绝只约束原目标，改口后明确提出的独立请示或调查另按新委托及其承领行判断。仅承办人犹豫、承办本身附未满足条件、复述或单方指令填 none。';
 function dutyAuthorityPrompt(s){
   return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
@@ -9310,9 +9311,9 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
     :review?'整场实况（按时序）：'+JSON.stringify(review.map((row,i)=>({line:'L'+(i+1),...row})))+
       '。taskUpdates、dialogueFacts 和 residenceMove 可用 line 指向本人实际言行代替抄写 quote，basis 指向相关的玩家原话。只按已展示的行核实，依次分清发起人、承办人、最终对象、期限及是否完成。'
     :storyOnly?'只更新或完结现有待办，不新增。':'只引用本轮新言行，不引用旧话、选项或总结。';
-  return dutyAuthorityPrompt(state)+DUTY_SCOPE_RULES+(review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
+  return dutyAuthorityPrompt(state)+DUTY_SCOPE_RULES+DUTY_EVENT_RULES+(review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
     '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
-    '每事一条（普通轮≤2，收场≤8）：{stage:"promised|working|rescheduled|done|failed|refused|withdrawn",op:"add|update|done",id:"已有T编号",topic:"新增用稳定主题",npc:"在册对方",actor:"player|npc",next:"下一步",wait:约定等几旬的整数或省略,result:"仅done填success|failed",source:"player|say|act|narr",speaker:"说话或动作人的原称谓",quote:"对应的完整一句原文"}。'+
+    '已有单进展用 update，办结用 done、stage:done、result:success。无行号时引用完整本人原话，填 source、speaker、quote。'+
     '已有普通委托只认原承办人的实际进展。提前或延期用 update、stage:"rescheduled"、actor:"npc"、wait 为从现在起 1 至 6 旬，basis 引玩家授权改期行，line 引原承办人随后确认行。无行号时分别用 basisQuote、quote。单方要求或转述不能改期。玩家当面撤销自己交办的事用 done、stage:"withdrawn"、result:"failed"、source:"player"，引用撤回原话。拒办或未办成由承办人自己回话，done 加 failed。重复询问、转述、假设、玩笑均不更新。多次改口只报最后有效状态。'+
     '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。对照前文补齐主题、行动和回话期限，承领即记，开始办理置 stage:"working"。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
     '新委托仅在明确生效时加 effective:true。银两不作礼约。未兑现实物礼约只填 dialogueGifts。主控许诺送为 give，NPC 许诺回礼为 receive，引用送礼人原话，物件可取同人紧邻动作。已收礼物不新建。御前引荐、实际退系或投靠走专门结算。'+
@@ -9391,11 +9392,11 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const existing=refs.get(v.id);
     if(v.id&&ctx?.taskClosedRefs?.includes(v.id)){dialogueTrace('task-closed');continue}
     if(existing&&ctx&&dialogueTaskRef(ctx,existing,false)!==v.id){dialogueTrace('task-ref-mismatch');continue}
-    if(v.op==='add'&&v.effective!==true){dialogueTrace('task-not-effective');continue}
+    if(v.op==='add'&&v.effective!==true){dialogueTrace('task-not-effective',{missing:v.effective==null,denied:v.effective===false});continue}
     if(v.kind==='residence'||v.op==='add'&&!['promised','working'].includes(v.stage)){dialogueTrace('task-stage');continue;}
     if(v.op==='add'&&v.asset&&!v.gift){dialogueTrace('task-asset');continue;}
     if(v.op!=='add'&&!(s.pending||[]).includes(existing)){dialogueTrace('task-unknown-id');continue;}
-    if(v.op==='add'&&v.id!=null&&v.id!==''){dialogueTrace('task-unexpected-id');continue;}
+    if(v.op==='add'&&v.id!=null&&v.id!==''){dialogueTrace('task-unexpected-id',{existing:refs.has(v.id)});continue;}
     if(existing&&dialogueTaskManaged(existing)&&!existing.dialogueGift){dialogueTrace('task-managed');continue;}
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||
       canonicalSceneWho(existing?.work?.who)||canonicalSceneWho(v.npc);
