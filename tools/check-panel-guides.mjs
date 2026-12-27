@@ -176,35 +176,12 @@ async function run(save){
     });
     // 原生底部弹层过渡时可能成为固定定位的包含块，校验同一坐标系。
     await page.addStyleTag({content:'#fanScrollDialog[open]{transform:translateZ(0)!important}'});
-    await tap('#hsScroll');await tour('08-scroll',2);
+    await tap('#hsScroll');await tour('08-endings',1);
     await close();
-    assert.match(await $('.scroll-need').innerText(),/30/);
+    assert.match(await $('#fanScrollBody').innerText(),/人生结局/);
     assert.equal(await $('dialog[open]').count(),1);
     await tap('#fanScrollDialog .sheet-close');
     await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
-    // 仅准备后期条件，目录判定、实际对话、续章与查账结算仍走游戏。
-    const actor=await page.evaluate(()=>{
-      const id=palaceConsortIds(state).find(id=>rankScoreOf(state.npcs[id].rank)<=rankScoreOf('贵人')&&!npcStoryExit(state,id));
-      unlockNpc(id,'初识');state.relationships[id]={type:'好感',value:30};DestinyScenes.noteContacts(state);
-      return id;
-    });
-    assert.ok(actor);
-    await tap('#hsScroll');await silent();await silent();
-    assert.match(await $('[data-chapter="1"]').innerText(),/开始本章/);
-    await again();await tap('.guide-advance');await check('10-unlocked',/开始本章/);
-    replies.push(scene(actor,'席签原在这里，怎么撤了我的位置？'),scene(await page.evaluate(()=>occupyingQueen(state)||emperorSceneId()),'原是近门的那个位置。'));
-    await tap('[data-chapter="1"]');
-    await page.waitForSelector('#chatInput');
-    await tour('11-chapter',2);await close();
-    const line='原本坐在哪儿，是谁撤的签？';
-    await $('#chatInput').fill(line);await tap('#chatDraft .go');
-    await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('近门的那个位置'));
-    await finishChat();
-    await tap('#hsScroll');
-    assert.match(await $('[data-chapter="1"]').innerText(),/继续/);
-    await tap('[data-chapter="1"]');await page.waitForSelector('#chatInput');
-    assert.ok((await $('#chatBody').innerText()).includes(line));
-    await silent();await finishChat();
     await page.evaluate(()=>{state.palaceOffice={name:'份例核查',staffing:'自行裁定'}});
     await power();await silent();
     await again();await tour('12-authority',3);await close();

@@ -12,7 +12,7 @@ const PanelGuides=(()=>{
       tip('#hsAllowance','先领这个月的份例','点绛红色的「领取份例」，就能领月俸、手作材料和食材。每月能领一次，不花精力，领完这枚签就会收起来。'),
       tip('[data-tab="宫务"]','这一旬先做什么？','每旬能办多少事，要看顶栏还剩多少精力。没想好从哪儿开始，就来「宫务」看看谁在等你回话。'),
       tip('#hsOut','出门结识宫里的人','点门边竖着的「出门」签去看宫城图。比如去「六宫」登门，聊熟了可以打听对方的喜好，也有机会拜她为师。'),
-      tip('#hsScroll','看看最近的际遇','左右滑动屋子找到「绘卷」。新故事和可落幕的结局都会在这里、宫务里亮起红点。'),
+      tip('#hsScroll','查看人生结局','左右滑动屋子找到「结局」，查看心愿增益和达成条件。已有可选结局时，住处和宫务会亮红点。'),
       tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
     ],
     mapview:[
@@ -41,8 +41,8 @@ const PanelGuides=(()=>{
     位份表:skip('按品级列出位份及名额，无操作'),
     状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
     大事记:skip('按时间列出已发生的事，日期和内容可直接阅读'),
-    命途:tip('.fan-scroll-progress','当年所愿','入宫志向留在卷首。往后会遇到什么，取决于你在宫中的经历。'),
-    fanScrollDialog:tip('.fan-scroll-progress','命途与绘卷','入宫志向不限制结局。这里可翻开新故事、重温旧事，也可选择落幕。'),
+    命途:tip('.fan-scroll-progress','当年所愿','心愿提供开局与长期增益，人生结局取决于你实际取得的数值。'),
+    fanScrollDialog:tip('.fan-scroll-progress','心愿与结局','达成条件后可选择结局，或继续游玩。'),
     chatview:chatHelp,
     物品:tip(['.sheet-spane button', '.sheet-snav button.on'],'怎么把东西递出去？','点一件东西带回对话，再写明是给人看、请她转交，还是送给她。比如写「把这盘点心送给你尝尝」，点「发送」才会递出去。只给她看或被她推回来，东西还留在行囊里。'),
     献艺:tip(['.npcrow', '.sheet-note'],'送上一曲','选一首练过的曲子或舞段，也可以用已入门的才艺即席表演。回到对话点「发送」才会献艺，花 15 点精力。选错了就点输入框里的动作撤掉。'),
@@ -149,13 +149,6 @@ const PanelGuides=(()=>{
       tip(row,'点人名就会登门','点「'+name+'」就会花 '+cost+' 点精力去拜访。'+(row.classList.contains('palace-resident')?'同宫正殿主位可传召侧殿，侧殿也可向本宫主位请安或求庇护。':'')+'禁足时不能去，每人每旬限一次，没见成也算去过。见到本人再点「前往应对」说话。')
     ];
   }
-  function chapterHelp(root){
-    return [
-      tip(['.scroll-now .btn','.scroll-present'],'这些故事从哪里来？','同宫、相知、结怨、掌权或养育孩子，都可能带来新故事。可以略过，已开篇的故事可以暂离再续。'),
-      tip('.scroll-endings','这一生何时落幕？','任何志向都能走向不同结局。达到条件后可选落幕或继续游玩，境遇变了，能选的结局也会变。落幕会封存本档，想留住此刻可以先手动另存。'),
-      tip('.scroll-finished','旧事到哪里看？','点书名可重读当时的对话和决定。旧档的章节也保存在这里。')
-    ];
-  }
   function authorityHelp(root){
     const steps=[];
     const link=root.querySelector('[data-guide-audit] [data-id]');
@@ -163,8 +156,6 @@ const PanelGuides=(()=>{
     if(link)steps.push(tip(link,'这笔绸缎是谁领的？','你可以从这里或「行事」打开同一份案卷。最迟在开始对证那一旬调取存根，下一旬查验后再当众对证。'));
     if(auditAuthority()){
       steps.push(tip(book||'[data-guide-audit]','掌权后怎样查账？','你每月可复核一笔账，自己纠正或先问经手人。若请人回话，下旬再来听。办结记 1 点功绩，点顶栏「位份」可查。'));
-    }else if(officeUnderReview()){
-      steps.push(tip('@回绘卷续谈','谁来查账？','御前正在重议分工。回绘卷接着谈，按裁定交接。'));
     }else if(!link){
       steps.push(tip('[data-guide-audit]','怎样取得查账权？','无论入宫志向如何，都有机会掌权。旬首若有冒领的消息，回这里查案。只洗清嫌疑不能接手查账，你要当众查实谁在背后授意。'));
     }
@@ -173,16 +164,9 @@ const PanelGuides=(()=>{
       '节宴有排席委托时，你就能接。办妥后，若你已到'+grade('妃')+'位或更高，记得在散席当旬决定是否留任。'));
     return steps;
   }
-  function chapterChat(){
-    return [
-      tip('.scroll-choices','这一场由你决定','可以直接选行动，也可先自由接话。可选的行动会随对白和在场情形变化。旧事里若已散场，可点「另行相见」。'),
-      tip('#chatDraft .go','怎样按自己的意思来？','写一句话或一个动作。若你已把意思说定，选项会标出「按此意」，由你点选确认，无需重复刚才的动作。'),
-      tip('#chatEnd','暂时不想决定？','暂离保留对白和已做的选择。当面交付与承诺会照常核对，再回绘卷可从此处续读。')
-    ];
-  }
   function chatHelp(){
     const input=tip('#chatInput','这一场由你接话','括号里是动作。你可以写一句话，也可以写一个动作。想请人帮忙，就说清要帮谁、怎么办。');
-    if(sceneCtx?.destiny||sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
+    if(sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
     const court=sceneCtx?.intrigue||sceneCtx?.scheme||courtVisitCase();
     return [input,
       tip('#chatDraft .go','写好再发',court?'点「发送」才会开口。先听她如何回应，再接着问。若只是打听，写明想问的事就行。':'拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
@@ -317,7 +301,7 @@ const PanelGuides=(()=>{
       ],
       介入:courtActionHelp,
       行事:[
-        tip('.scroll-notice button','新故事与人生结局','见到红点就来翻翻绘卷。要不要入戏、要不要落幕，都由你自己决定。'),
+        tip('.scroll-notice button','可达成结局','点进来查看达成的结局。要不要落幕，由你自己决定。'),
         tip(['.layout-case .case-head','.focus-section-title'],'先看看谁在等你','有「待应对」时，本旬内可查证，拜访或找当值宫人问话时可求助。歇下就结案，记录在「布局」的「暗流账」。其他待办在「要紧事」里。'),
         tip('#focusText','想办的事找不到按钮？','比如想多了解主位娘娘，可以在这里写“请侍女去打听主位娘娘喜欢什么点心”。写清找谁、要做什么就行。'),
         tip('@安排下去','写好了怎么交代？','看一眼输入框下方要花的精力，再点「安排下去」。有的事当场有结果，有的得等人回来答复。')
@@ -391,7 +375,6 @@ const PanelGuides=(()=>{
     墨妙斋:{字:art,画:art,新作:skip('作品已入囊，结果自带品质和去处')},
     藏书阁:{经史子集:tip(['details[open] button', '@经史子集'],'读书也能长慧心','挑一本还没读过的书在阁里研读，可以长慧心。它和才艺书共用每旬一次的研读机会，想学新才艺的话记得把这次机会留下。'),藏书夹页:skip('仅列已经发现的配方和原料，制作另在手作')},
     才艺详情:{作品:historyOnly},修习练法:{作品:tip(['@温习', '.piecegroup summary'],'想练熟一件作品？','挑一件点「温习」，花精力提高这一件的熟练度。想做一件新的就回上面选练法，温习不会另起功课。')},
-    命途:{当年所愿:historyOnly,其余际遇:historyOnly,未竟的故事:historyOnly,旧章留存:historyOnly},
     子女详情:{相伴:tip('.heir-family-action:not(:disabled)','与孩子相伴','孩子会随年纪解锁抱哄、陪玩、聊天和同游御花园。每种相伴每旬一次，聊天按实际模型用量计笔墨，亲密度和来往留在成长记录里。'),
       教养:tip('.heir-detail .npcrow:not([class*="heir-family-action"]):not(:disabled)','孩子几岁能上课？','三岁启蒙、四岁习礼、五岁健体。择师后对应功课有额外进益。'),
       '听孩子说':tip(['@听孩子说', 'details[open] button'],'孩子想跟谁做叶谱？','听听孩子想跟谁做叶谱，再选同意或拒绝。商量好以后，下一旬回孩子的详情点「续做叶谱」，看看这次和谁一起做。'),
@@ -415,8 +398,8 @@ const PanelGuides=(()=>{
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点图试梳。普通发式可自由选，御赐发式随专属首饰解锁。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
-    fanScrollDialog:{绘卷:chapterHelp,剧情对话:skip('只读当时的对话')},
-    chatview:{对证:hearingHelp,绘卷:chapterChat,子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
+    fanScrollDialog:{心愿与结局:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
+    chatview:{对证:hearingHelp,子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
       求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),
       问证:courtChatHelp,
@@ -459,7 +442,7 @@ const PanelGuides=(()=>{
     dawnModal:'晨报',pregModal:'孕事通知',questModal:'任务通知',dreamModal:'开局剧情与命途说明',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
-  const aliases={绘卷:'fanScrollDialog',人物:'宫谱',人物详情:'NPC详情',局面:'大事记',吩咐:'宫谱'};
+  const aliases={结局:'fanScrollDialog',人物:'宫谱',人物详情:'NPC详情',局面:'大事记',吩咐:'宫谱'};
   const inlineExceptions={
     '题名、后宫设定、故事、入梦':'新档必经流程保留原说明，不插入引导',
     '规则折叠、人物名单分组、已办家事、暗流账条目':'原文说明或同类记录展示，不产生独立操作',
@@ -498,7 +481,6 @@ const PanelGuides=(()=>{
     if(key==='chatview'){
       const menu=one('.miao-panel:not([hidden])');
       if(menu)return menu.id;
-      if(sceneCtx?.destiny)return '绘卷';
       if(sceneCtx?.supplyHearing)return '对证';
       return;
     }
@@ -597,7 +579,7 @@ const PanelGuides=(()=>{
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [sub==='把柄'&&'败局'];
       case 'chatview':{
-        if(!sceneCtx||sub&&sub!=='对证'&&sub!=='绘卷')return [];
+        if(!sceneCtx||sub&&sub!=='对证')return [];
         const speak=one('#chatDraft[data-counsel]')&&'言行';
         if(sub||sceneCtx.banquet||sceneCtx.investigation)return [speak];
         if(sceneCtx.intrigue||sceneCtx.scheme)return [sceneCtx.intrigue?'布局':'发难',speak];
@@ -779,7 +761,7 @@ const PanelGuides=(()=>{
     view.open.hidden=true;
     showStep(view,0,manual);
   }
-  const introPages=new Set(['宫务/行事','宫谱/后宫','状态/属性','布局/眼线','设置/存档','fanScrollDialog/绘卷','小厨房/self','墨妙斋/字','手作/绣','fitting/top','butterflyDialog/问答']);
+  const introPages=new Set(['宫务/行事','宫谱/后宫','状态/属性','布局/眼线','设置/存档','fanScrollDialog/心愿与结局','小厨房/self','墨妙斋/字','手作/绣','fitting/top','butterflyDialog/问答']);
   function mount(view){
     const {root,key,parts}=view;
     const head=root.querySelector('.sheet-head,.chat-head,.rm-title,.poetry-mast,#fitting header');

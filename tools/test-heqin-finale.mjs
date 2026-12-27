@@ -13,7 +13,7 @@ function game(){
     }
     return nodes.get(id);
   };
-  const ctx=vm.createContext({document:{querySelector,addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},
+  const ctx=vm.createContext({document:{querySelector,getElementById:id=>querySelector("#"+id),addEventListener(){},documentElement:{dataset:{}}},window:{addEventListener(){}},
     location:{search:''},confirm:()=>true,localStorage:{getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)},navigator:{},setTimeout(){},clearTimeout(){}});
   for(const file of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+file+'.js','utf8'),ctx);
   return src=>vm.runInContext(src,ctx);
@@ -60,19 +60,13 @@ test('按旬收到真实密信才涨兄长好感，成功请托只给一件，�
   assert.match(run("familyMailBlocked('secret','letter')"),/败露/);
 });
 
-test('秘终合计旧路线与不同新绘卷、100/55 边界、通信、库存和当前夜召，且只结算一次',()=>{
+test('秘终独立于心愿、100/55 边界、通信、库存和当前夜召，且只结算一次',()=>{
   const run=game();
   run(`state=normalizeState(buildHeqinOpening());phase='FOCUS_SELECT';
     state.turn=25;startMainLine('tong',true);state.mainLine.finished=true;
     var h=state.familyHouse;h.people[0].affection=55;h.lastSecretReply=18;
     var emp=emperorRelKeyIn(state);state.relationships[emp].value=100;
     var item={name:HEQIN_SECRET_ITEM,heqinRelic:true,count:2};state.inventory.push(item)`);
-  assert.equal(run("heqinFinaleStatus().unlocked"),false);
-  run("state.heqinCompletedLines=['an'];state.lifeScroll={stories:[{kind:'gate',status:'playing',scenes:[{}]}]}");
-  assert.equal(run("heqinFinaleStatus().progress"),2);
-  run("state.lifeScroll.stories[0].status='done';state.lifeScroll.stories[0].scenes.push({})");
-  assert.equal(run("heqinFinaleStatus().completed.sort().join()"),'an,tong');
-  assert.equal(run("heqinFinaleStatus().progress"),3);
   assert.match(run("UI.heqinDestinyHtml()"),/帝宠 &gt;100/);
   assert.equal(run("heqinFinaleStatus().contact"),false);
   run("h.lastSecretReply=19;h.people[0].affection=56;");

@@ -144,7 +144,6 @@ function syncActionState(autosave=true){
   if(!state)return;
   if(Number.isFinite(state.protagonist?.silver))state.protagonist.silver=roundSilver(state.protagonist.silver);
   if(typeof checkCourtStanding==='function')checkCourtStanding(state);
-  if(typeof DestinyScenes!=='undefined')DestinyScenes.refresh(state);
   if(typeof LifeEndings!=='undefined')LifeEndings.sync(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
@@ -771,7 +770,6 @@ function normalizeState(s){
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   checkCourtStanding(s);
   residenceNormalize(s);
-  if(typeof DestinyScenes!=='undefined'){DestinyScenes.normalize(s);DestinyScenes.refresh(s)}
   if(typeof LifeEndings!=='undefined'){
     LifeEndings.sync(s);
     if(s.butterflyEnd)LifeEndings.sealCard(s);

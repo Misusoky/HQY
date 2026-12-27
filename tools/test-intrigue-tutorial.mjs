@@ -50,7 +50,6 @@ test('子面板独立覆盖，新增标签未登记时失败',()=>{
   check(tabs.宫谱,ids(section('sheetRegistry').split('];')[0],/'([^']+)'/g));
   for(const key of ['行囊','提交待办物品','物品'])check(tabs[key],ids(read('js/storage.js').split('const ITEM_TABS=')[1].split(';')[0],/\['([^']+)'/g));
   check(tabs.fitting,ids(html,/Fitting.tab\('([^']+)'/g));
-  check(tabs.命途,ids(read('js/fan-scroll-ui.js'),/fold\('([^']+)'/g));
   for(const [key,method] of [['NPC详情','sheetNpcDetail'],['宫人详情','sheetServantDetail']])check(tabs[key],ids(section(method),/section\('([^']+)'/g));
   check(tabs.墨妙斋,ids(ui,/typeRow\('([^']+)'/g));
   check(tabs.小厨房,ids(section('sheetKitchen').split('const tabs=')[1].split('.map')[0],/\['([^']+)'/g));
@@ -63,8 +62,8 @@ test('说明步骤有明确目标，例外有理由，同名子页按真实页�
   for(const [page,method] of [['核查宫务','sheetOfficeAudit'],['位份','rankPaneHtml']]){
     check(tabs[page],ids(ui.split('  '+method+'(')[1].split('\n  },')[0],/data-guide-page="([^"$]+)"/g));
   }
-  check(tabs.fanScrollDialog,ids(read('js/fan-scroll-ui.js').match(/title\(\).textContent=.+/)[0],/[?:]'([^']+)'/g));
-  check(tabs.chatview,['绘卷','对证','chatMiaoMenu','chatInter']);
+  check(tabs.fanScrollDialog,['心愿与结局']);
+  check(tabs.chatview,['对证','chatMiaoMenu','chatInter']);
   for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
   assert.ok(pages['screen-main'].some(s=>s.target==='#hsAllowance'));
   assert.deepEqual(Array.from(tabs.核查宫务.复核,s=>s.target),['@照册纠正','@先问经手人']);
@@ -327,14 +326,8 @@ test('把柄详情的首次说明定位到目的和成算',()=>{
   assert.match(ui,/tab\('暗流账'\)/);
 });
 
-test('绘卷说明依次指向行动、自由回话、暂离，并解释选项须确认和交付核对',()=>{
- const chapter=vm.runInNewContext(src+';PanelGuides.tabs.chatview.绘卷');
- const [first,speech,next]=chapter();
- assert.equal(first.target,'.scroll-choices');
- assert.match(first.text,/行动/);
- assert.equal(speech.target,'#chatDraft .go');
- assert.match(speech.text,/按此意.*点选确认/);
- assert.equal(next.target,'#chatEnd');
- assert.match(next.text,/暂离.*交付.*核对.*续读/);
- for(const tag of ['scroll-choices','chatDraft','chatEnd'])assert.ok(game.includes(tag));
+test('结局指引说明不同心愿可自主选择落幕',()=>{
+ const guide=vm.runInNewContext(src+';PanelGuides.tabs.fanScrollDialog.心愿与结局');
+ assert.equal(guide.target,'.scroll-endings');
+ assert.match(guide.text,/继续游玩/);
 });

@@ -19,11 +19,11 @@ const UI={
   },
   syncFestivalBadge(){
     const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state),intel=!!(state&&chamberIntelCurrent()?.kind==='npc'&&chamberIntelCurrent()?.status==='pending'&&chamberIntelCanAct());
-    const scroll=typeof FanScrollUI!=='undefined'&&FanScrollUI.unread(state);
+    const scroll=typeof LifeEndingUI!=='undefined'&&LifeEndingUI.unread(state);
     const sign=$('#hsScroll');
     if(sign){
       sign.toggleAttribute('data-scroll-unread',scroll);
-      sign.setAttribute('aria-label',scroll?'绘卷，有新故事或可落幕的结局':'命途与绘卷');
+      sign.setAttribute('aria-label',scroll?'结局，已有可达成的结局':'心愿与结局');
     }
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
       button.toggleAttribute('data-scroll-unread',scroll);
@@ -347,7 +347,7 @@ const UI={
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+(typeof FanScrollUI!=='undefined'?FanScrollUI.palace(state):'')+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+(typeof LifeEndingUI!=='undefined'?LifeEndingUI.palace(state):'')+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
@@ -602,7 +602,6 @@ const UI={
       feastButton=action('查看本场宴席','Game.openFestival()');
     }
     const audit=state.officeAudit,month=allowanceMonthKey();
-    const reviewing=officeUnderReview();
     let auditNext,auditButton='';
     if(mode&&audit?.status==='waiting'){
       const ready=now>=audit.due;
@@ -613,9 +612,6 @@ const UI={
     }else if(mode){
       auditNext='本月可查一笔。花 '+OFFICE_AUDIT_COST+' 精力当场结案，或花 '+OFFICE_AUDIT_ASK_COST+' 精力问经手人，下旬听回话。办结都记 1 点功绩。';
       auditButton=action('去内务府选一笔账','Game.goOfficeAudit()',busy);
-    }else if(reviewing){
-      auditNext='御前正在重议查账人选。可在「绘卷」续谈「印在谁手」。';
-      if(typeof FanScrollUI!=='undefined')auditButton=action('回绘卷续谈','FanScrollUI.open()',busy);
     }else if(cases.length){
       auditNext='你要接手查账，须备齐三份凭据，当众对证，查实谁授意冒领。';
     }else{
@@ -1102,7 +1098,7 @@ const UI={
         ${destiny?'':`<div class="sheet-note">也可以到宫务·行事里自己安排。</div>`}
         ${actions}
       </div>
-      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">命途与绘卷</button></div>`:''}
+      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">心愿与结局</button></div>`:''}
       ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="UI.dropPlot(this.dataset.id)">与实情不符，作废此条</button></div>`:''}`;
   },
   supplyActionRows(sc,plot){
@@ -1163,14 +1159,12 @@ const UI={
   destinyFold(cap,body){
     return '<details class="sec destiny-fold"><summary class="sec-cap">'+cap+'<span class="fold"></span></summary>'+body+'</details>';
   },
-  sheetDestiny(){return typeof FanScrollUI!=='undefined'?FanScrollUI.directory(state):this.heqinDestinyHtml()},
+  sheetDestiny(){return typeof LifeEndingUI!=='undefined'?LifeEndingUI.directory(state):this.heqinDestinyHtml()},
   heqinDestinyHtml(){
     const data=heqinFinaleStatus(state);if(!data)return '';
     const row=(label,value)=>`<div class="itemrow destiny-req"><span>${esc(label)}</span><span class="cnt">${esc(value)}</span></div>`;
     return `<div class="sec"><div class="sec-cap">和亲公主 · 弑君</div>
-      ${row('不同绘卷与旧章圆满',data.progress+' / 3')}
-      ${!data.unlocked?'<div class="sheet-note">写完三种不同的故事即可解锁，旧章圆满仍计在内。</div>':
-        row('帝宠 >100',String(data.favor))+row('兄长好感 >'+BOND_GATE.brother,String(data.brother))+
+      ${row('帝宠 >100',String(data.favor))+row('兄长好感 >'+BOND_GATE.brother,String(data.brother))+
         row('密信往来',data.exposed?'已败露':data.contact?'近日有回信':'近六旬无回信')+
         row('致命道具',data.item?'已在行囊':'尚未取得')+
         '<div class="sheet-note">'+(data.ready?'下次得召侍寝，可在夜召中选择是否收束。':'密信经宫谱 · 家族私递。')+'</div>'}
@@ -1197,7 +1191,7 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
-    // 命途在住处「绘卷」查看；这儿只从显示列表略去，原剧情账留档。
+    // 心愿在住处「结局」查看；这儿只从显示列表略去，原剧情账留档。
     const active=plots.filter(p=>p.id!==DESTINY_PLOT_ID).sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
@@ -2163,16 +2157,16 @@ const UI={
     this.openSheet('子女详情');
   },
   openSheet(name,tabEl,param){
-    if((name==='命途'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'){
+    if((name==='命途'||name==='结局')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
-      return FanScrollUI.open();
+      return LifeEndingUI.open();
     }
     if(name==='行囊')bagPaneTouched=false;
     if(name==='差事安排'){this._dutySelection=null;this._dutyReturnJob=null}
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()||typeof FanScrollUI!=='undefined'&&FanScrollUI.unread(state)))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
+    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()||typeof LifeEndingUI!=='undefined'&&LifeEndingUI.unread(state)))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');
@@ -2197,9 +2191,9 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
-    if((name==='命途'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof FanScrollUI!=='undefined'){
+    if((name==='命途'||name==='结局')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
-      return FanScrollUI.open();
+      return LifeEndingUI.open();
     }
     if(typeof Game!=='undefined')Game._workshopDraft?.abort();
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
@@ -2219,7 +2213,7 @@ const UI={
       const marks={
         flower:['状态','位份','位份表','子女','子女详情','亲眷详情','NPC详情','妃嫔详情','宫人详情','迷糊蝶'],
         bag:['行囊','物品','物品详情','商城','商品详情','采买','采买详情','东市','西市','铺子','黑市','提交待办物品'],
-        book:['宫谱','人物','藏书阁','大事记','绘卷','命途','完整记录','家中来信','内务府案卷','份例簿','剧情详情'],
+        book:['宫谱','人物','藏书阁','大事记','结局','命途','完整记录','家中来信','内务府案卷','份例簿','剧情详情'],
         lantern:['宫务','待办详情','情报详情','布局','差事安排','核查宫务','宴席','暗流重案','查看暗流账','设置'],
         fan:['手作','手作结果','墨妙斋','才艺修习','才艺详情','修习练法','献艺','对弈','求艺','节宴献艺','外观','陈设住处'],
         vessel:['小厨房','小厨房结果','传膳','太医院','问诊','个人脉案','翻阅妃嫔脉案','迷香','密用'],
@@ -2569,7 +2563,7 @@ const UI={
     const office=state.palaceOffice;
     if(office&&courtInExile())return `<div class="sec" data-guide-page="冷宫"><div class="sec-cap">份例核查权</div><p class="sheet-note">人在冷宫，核查权已停。</p></div>`;
     if(!office||office.suspended)return `<div class="sec" data-guide-page="未掌核查"><div class="sec-cap">份例核查权</div>
-      <p class="sheet-note">${office?(officeUnderReview()?'核查权暂扣，可回绘卷看这一折。':'核查权暂扣，须先处理份例案。'):'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
+      <p class="sheet-note">${office?'核查权暂扣，须先处理份例案。':'接掌份例核查权后，每月可复核一笔账。'}</p></div>`;
     const audit=state.officeAudit,now=xunSerial(state.time);
     const open=phase==='FOCUS_SELECT'&&!disguiseActive(state);
     if(audit?.status==='waiting'){

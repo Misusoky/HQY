@@ -128,7 +128,7 @@ test('六间房盆栽配色文件各异，绘卷落盆栽，梳妆仍在屏风',
     }
   }
   const html=source('index.html').toString();
-  assert.match(html,/id="hsScroll"[^>]*onclick="FanScrollUI.open\(\)"/);
+  assert.match(html,/id="hsScroll"[^>]*onclick="LifeEndingUI.open\(\)"/);
   assert.match(html,/id="hsDressing"[^>]*onclick="Fitting.open\(\)"[^>]*><i><\/i><span>梳妆/);
 });
 test('紫绡花盆退到墙角，不压琴案，绘卷同盆栽锚定',()=>{

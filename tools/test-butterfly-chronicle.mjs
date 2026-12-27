@@ -14,7 +14,7 @@ function fixture(){
     persistCurrent:()=>!ctx.blockSave,saveActionProgress:()=>!ctx.blockSave,LifeCard:{paint(){},reset(){}},
     UI:{openNativePopup:d=>d.open=true,closeNativePopup:d=>d.open=false,closeSheet(){},show:s=>ctx.screen=s}
   });
-  for(const path of ['content','rules','scroll-stories','destiny-scenes','life-endings','butterfly-chronicle'])
+  for(const path of ['content','rules','life-endings','butterfly-chronicle'])
     vm.runInContext(readFileSync('js/'+path+'.js','utf8'),ctx);
   ctx.toast=text=>ctx.notice=text;
   return {ctx,node,run:x=>vm.runInContext('ButterflyChronicle.'+x,ctx)};

@@ -7118,9 +7118,9 @@ function fanSupplyAvailableAt(s){
   if(!last)return 0;
   return Number(last.clueAt)+(last.result==='lose'?3:4);
 }
-// 各志向共用份例原案，绘卷不自行排案。
+// 份例原案独立于入宫心愿。
 function dailySupplyAt(s){
-  if(auditAuthority(s)||officeUnderReview(s)||courtDetained(s)||courtCrisisActive(s)||
+  if(auditAuthority(s)||courtDetained(s)||courtCrisisActive(s)||
       pendingResponse(s)||s.schemes?.some(x=>!x.done&&(x.supply||x.mainLine)))return Infinity;
   const now=xunSerial(s.time),turn=s.turn||0,meta=s.schemeMeta||{},gap=LAYOUT_RULES.opening.gap;
   const last=s.schemes?.findLast(x=>x.supply);
@@ -7226,14 +7226,14 @@ function finishSupplyCase(sc,action){
   c.factionName=f?.name||'';
   if(action==='expose'){
     _schemeAttr('忌惮',7);
-    state.palaceOffice={...state.palaceOffice,name:'份例核查',suspended:courtInExile()||!!officeUnderReview()};
+    state.palaceOffice={...state.palaceOffice,name:'份例核查',suspended:courtInExile()};
     if(f)f.supplyChannelLost=true;
   }else if(action==='peace'){
     _schemeAttr('忌惮',2);
     const secret=secretAdd(sc.who,'曾因冒领绸缎一案私下撤告，库房副册与经手人的签字可查。','把柄');
     if(secret)secret.learned=true;
   }
-  if(c.penalty&&state.palaceOffice&&!courtInExile()&&!officeUnderReview())state.palaceOffice.suspended=false;
+  if(c.penalty&&state.palaceOffice&&!courtInExile())state.palaceOffice.suspended=false;
   const stoodDown=action!=='clear'&&f&&!mlFanOwnFactions(state).includes(f);
   if(stoodDown){
     f.supplyTruce=true;
@@ -7249,7 +7249,7 @@ function finishSupplyCase(sc,action){
       if(other!==sc&&!other.done&&other.stage==='布子'&&supplyFaction(state,other.who)===f)resolveSchemeByModel(other,'defuse');
     }
   }
-  const outcome=action==='expose'?`传令存根坐实${dispName(sc.who)}授意冒领。经手人撤差，${officeUnderReview()?'核查钥匙仍待御前交定。':'份例核查由你掌管。'}`:
+  const outcome=action==='expose'?`传令存根坐实${dispName(sc.who)}授意冒领。经手人撤差，份例核查由你掌管。`:
     action==='peace'?'对方交回冒领的凭据、撤告并退让。你留下了把柄。':'内务府核准副册，撤销对你的指控。此案就此归档。';
   const message=outcome+(stoodDown?f.name+'已撤手。':'');
   const plot=(state.plots||[]).find(p=>p.id===sc.id);
@@ -8597,7 +8597,7 @@ function applyOpeningBuff(id){ // 只在初次定志时给一次，读入旧档�
     at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+5);
     text='开局之赐：积分 +100，忌惮 +5';
   }
-  if(text&&ml)ml.openingBuff=text; // 记在命途上：命途页可查，也不会再发第二次
+  if(text&&ml)ml.openingBuff=text; // 记在命途上：心愿页可查，也不会再发第二次
   return text;
 }
 function openingWooActive(){
@@ -14346,26 +14346,17 @@ function heqinCourier(s=state){
   return activePersonalMaids(s).filter(({id})=>servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail)
     .sort((a,b)=>servantEffectiveLoyalty(b.id,s)-servantEffectiveLoyalty(a.id,s))[0]?.id||'';
 }
-function heqinCompletedLines(s){
-  const set=new Set((Array.isArray(s?.heqinCompletedLines)?s.heqinCompletedLines:[]).filter(id=>MAIN_LINE_IDS.includes(id)));
-  if((s?.mainLine?.finished||s?.mainLine?.legacyFinished)&&MAIN_LINE_IDS.includes(s.mainLine.id))set.add(s.mainLine.id);
-  return [...set];
-}
 function heqinFinaleStatus(s=state){
   if(!heqinSecret(s)||s.openingRoute.unifiedDestiny||s.familyHouse?.secret!==true)return null;
   const h=s.familyHouse,turn=Number(s.turn)||0;
-  const completed=heqinCompletedLines(s),brother=Number(h.people[0]?.affection)||0;
+  const brother=Number(h.people[0]?.affection)||0;
   const last=Number.isInteger(h.lastSecretReply)?h.lastSecretReply:null;
   const contact=last!=null&&turn>=last&&turn-last<=HEQIN_CONTACT_GAP&&h.exposedAt==null;
   const item=(s.inventory||[]).find(it=>Number(it?.count)>0&&!it.displayed&&
     (it.heqinRelic===true||hiddenFormulaProduct(it.hiddenFormula)?.product?.kind==='death'));
-  // 和亲旧档的专属终局保留原有解锁进度。新绘卷按不同故事计，不能靠重温叠加。
-  const stories=new Set((s.lifeScroll?.stories||[]).filter(r=>r.status==='done'&&r.kind&&r.scenes?.length>=2)
-    .map(r=>r.kind));
-  const progress=Math.min(3,completed.length+stories.size),unlocked=progress===3;
   const favor=mlFavor(s);
-  return {completed,progress,brother,contact,item,unlocked,favor,exposed:h.exposedAt!=null,
-    ready:unlocked&&favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
+  return {brother,contact,item,favor,exposed:h.exposedAt!=null,
+    ready:favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
 // 自拟预设只确立身世，不启动旧版和亲路线，也不让另一门家世接管家书。
 function isYanPrincessBackground(p){
@@ -17578,7 +17569,7 @@ function buildOpeningWorld(proto,table=null){
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
     {title:'迷糊蝶',depth:'',
-      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。宫务有了新消息，可到「绘卷」看一看。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。在住处点「结局」，查看达成条件，决定何时落幕。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处${ownPalace?'':'、去给主位'+openingName(main.name)+'请安'}、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
@@ -18787,11 +18778,6 @@ function sceneBgFileOf(where,home){ // 只认去处本身：认不出时留空�
 }
 
 /* 宫权。核查仍只认 palaceOffice，宴差以赴宴所用的旬号为准。 */
-function officeUnderReview(s=state){
-  const legacy=s.mainLine?.fanScroll?.chapters?.[4],current=s.mainLine?.destinyBook?.chapters?.[4];
-  return !s.lifeScroll?.officeReturned&&!!s.palaceOffice?.suspended&&s.mainLine?.id==='fan'&&s.mainLine.stage===4&&
-    (legacy?.terms==='heard'&&!legacy.done||current?.officeHeard&&!current.done);
-}
 function auditAuthority(s=state){
   const office=s.palaceOffice;
   if(!office||office.suspended||courtInExile(s))return '';

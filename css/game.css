@@ -2930,7 +2930,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 #butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
 #butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
 
-/* 绘卷：页次与正文随同一张纸页切换，局内动效沿用原生弹窗。 */
+/* 心愿与结局。 */
 .fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}
 .fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .fan-scroll-heading{margin:8px 0 10px;color:var(--emphasis);font-size:17px}
@@ -3284,7 +3284,7 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .studio-sprig[data-hue=黄]{color:#b79752}.studio-sprig[data-hue=紫]{color:#8b7396}
 .cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
 
-/* 命途与绘卷。长篇记录只在红纱页内滚动。 */
+/* 心愿与结局面板。 */
 .scroll-notice .itemrow{min-height:42px;width:100%;color:var(--emphasis);text-align:left}
 .scroll-notice .sheet-note{margin-top:2px}
 .scroll-ready{margin-top:6px;font-size:14px;color:var(--emphasis)}
@@ -3302,7 +3302,11 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .scroll-links{display:flex;gap:14px;align-items:center;justify-content:flex-end;color:var(--ink-soft)}
 .scroll-links small{margin-right:auto}
 .scroll-links button{font-size:14px;color:var(--emphasis);min-height:40px}
-.scroll-ending,.scroll-condition{padding:8px 0}
+.scroll-ending{padding:10px 0;border-bottom:1px solid var(--gauze-line)}
+.scroll-ending .sheet-note{margin:4px 0}
+.fan-scroll-body .sheet-note{padding:4px 0;margin:3px 0}
+.ending-stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;line-height:1.45;color:var(--ink-soft);margin-top:6px}
+.scroll-ending .btn{margin-top:8px}
 .scroll-ending strong,.scroll-condition strong{color:var(--emphasis)}
 .scroll-choices .minibtn{flex:1 1 44%;white-space:normal;overflow-wrap:anywhere;line-height:1.45;min-height:44px;padding:7px 10px;font-size:15px}
 .scroll-choices .minibtn.scroll-intent{border-color:var(--cinnabar);color:var(--cinnabar)}

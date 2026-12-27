@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const sources=['content','rules','storage','model','ui','game','scroll-stories','destiny-scenes','life-endings','life-card','butterfly-chronicle']
+const sources=['content','rules','storage','model','ui','game','life-endings','life-card','butterfly-chronicle']
   .map(name=>new vm.Script(readFileSync('js/'+name+'.js','utf8'),{filename:name+'.js'}));
 function game(){
   const elements=new Map();

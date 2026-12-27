@@ -96,7 +96,7 @@ const ButterflyChronicle=(()=>{
     if(!saveActionProgress(true)){delete state.butterflyEnd;return false}
     requested=null;
     UI.closeNativePopup(dlg);
-    if(!special&&document.getElementById('fanScrollDialog').open)FanScrollUI.close();
+    if(!special&&document.getElementById('fanScrollDialog').open)LifeEndingUI.close();
     if(document.getElementById('sheet').classList.contains('on'))UI.closeSheet();
     return showEnding();
   }
