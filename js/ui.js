@@ -30,7 +30,7 @@ const UI={
       button.toggleAttribute('data-festival-unread',unread);
       button.toggleAttribute('data-response-pending',response);
       button.toggleAttribute('data-chamber-intel',intel);
-      button.setAttribute('aria-label','宫务'+(scroll?'，有新故事或可落幕的结局':'')+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
+      button.setAttribute('aria-label','宫务'+(scroll?'，已有可达成的结局':'')+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
     }
   },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
