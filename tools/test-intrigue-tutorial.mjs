@@ -62,7 +62,7 @@ test('说明步骤有明确目标，例外有理由，同名子页按真实页�
   for(const [page,method] of [['核查宫务','sheetOfficeAudit'],['位份','rankPaneHtml']]){
     check(tabs[page],ids(ui.split('  '+method+'(')[1].split('\n  },')[0],/data-guide-page="([^"$]+)"/g));
   }
-  check(tabs.fanScrollDialog,['心愿与结局']);
+  check(tabs.fanScrollDialog,['绘卷']);
   check(tabs.chatview,['对证','chatMiaoMenu','chatInter']);
   for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
   assert.ok(pages['screen-main'].some(s=>s.target==='#hsAllowance'));
@@ -327,7 +327,7 @@ test('把柄详情的首次说明定位到目的和成算',()=>{
 });
 
 test('结局指引说明不同心愿可自主选择落幕',()=>{
- const guide=vm.runInNewContext(src+';PanelGuides.tabs.fanScrollDialog.心愿与结局');
+ const guide=vm.runInNewContext(src+';PanelGuides.tabs.fanScrollDialog.绘卷');
  assert.equal(guide.target,'.scroll-endings');
  assert.match(guide.text,/继续游玩/);
 });

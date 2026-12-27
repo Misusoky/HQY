@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 function fixture(){
  const env=vm.createContext({console,state:null,history:[]});
- for(const name of ['content','rules','life-endings'])vm.runInContext(readFileSync('js/'+name+'.js','utf8'),env);
+ for(const name of ['content','rules','life-endings','life-ending-ui'])vm.runInContext(readFileSync('js/'+name+'.js','utf8'),env);
  const E=vm.runInContext('LifeEndings',env);
  env.state={turn:48,protagonist:{name:'陆青蘅',rank:'答应',attributes:{忌惮:22},skills:{}},npcs:{皇帝:{rank:'皇帝',realName:'萧琮'}},world:{emperor:{name:'萧琮'}},relationships:{皇帝:{type:'宠爱',value:60}},emperor:{intimacy:70},heirs:[],rankProg:{},inventory:[]};
  return {E,s:env.state,env};
@@ -32,4 +32,19 @@ test('封存卡保留真实数值事实且以后不再重写；旧章节不干�
  E.sync(s);assert.ok(!E.unread(s));s.butterflyEnd={id:'together'};const card=E.sealCard(s);
  assert.equal(card.name,s.protagonist.name);assert.equal(card.title,'白首同心');assert.doesNotMatch(card.biography,/故事占位|绘卷/);
  s.protagonist.name='新名字';assert.equal(E.sealCard(s),card);assert.ok(!E.eligible(s,'together'));
+});
+
+test('绘卷只展示当前实际达成的结局，不提前泄露名称、条件及专属结局',()=>{
+ const {E,s,env}=fixture();
+ const ui=vm.runInContext('LifeEndingUI',env);
+ s.mainLine={id:'fan'}; s.turn=1;s.emperor.intimacy=0;
+ let html=ui.directory(s);
+ assert.match(html,/尚未达成结局/);
+ assert.doesNotMatch(html,/凤仪天下|白首同心|母凭子贵|深宫自守|失势冷宫|弑君|选择此结局|未达成<\//);
+ assert.equal(ui.palace(s),'');
+ s.turn=48;s.emperor.intimacy=70;
+ html=ui.directory(s);
+ assert.match(html,/白首同心/);assert.match(html,/选择此结局/);
+ assert.doesNotMatch(html,/凤仪天下|母凭子贵|深宫自守|失势冷宫|弑君/);
+ assert.match(ui.palace(s),/白首同心/);
 });

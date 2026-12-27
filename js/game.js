@@ -2250,22 +2250,6 @@ const Game={
     // 只接收帝的开场，不应用模型自带的台账、地点、选项或收尾。
     return {narrative:p.narrative,parts:parts.map(x=>({...x,who:'皇帝'}))};
   },
-  resolveHeqinFinale(){
-    const report=Game._chamberReport,gate=heqinFinaleStatus(state);
-    if(phase!=='FOCUS_SELECT'||report?.kind!=='me'||report.turn!==state.turn||
-      !$('#dawnModal').classList.contains('on')||!gate?.ready)return false;
-    if(!confirm('走到「弑君」结局？本档在这一夜收束。'))return false;
-    if(!consumeInventoryRef(gate.item))return false;
-    this._nightRequest?.controller.abort();
-    state.heqinFinale={id:'regicide',turn:state.turn};
-    chronicleAdd('和亲旧事落幕，是夜帝崩。');
-    delete state.xunDawn;
-    Game._chamberReport=null;Game._dawnPending=false;Game._pregPending=false;
-    $('#dawnModal').classList.remove('on');
-    persistCurrent();
-    this.showHeqinFinale();
-    return true;
-  },
   showHeqinFinale(){
     if(!heqinSecret(state)||state.heqinFinale?.id!=='regicide')return false;
     phase='HEQIN_END';

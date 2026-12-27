@@ -2,14 +2,14 @@
    终章与卡片在同一时刻定稿，后来读档、重绘、保存图片不再抽取或改写经历。 */
 const LifeEndings=(()=>{
   const routes={
-    phoenix:{label:'凤仪天下',hint:'正式册立，入主中宫',text:'六宫朝见的脚步渐远。你回身望了一眼那张曾经遥不可及的座椅，伸手扶正了自己的凤冠。'},
-    together:{label:'白首同心',hint:'入宫满两年，宠爱达 60，知心达 70',text:'帘外有人候着传话，他却把手里的事放了一放。两个人坐在窗下，连岁月过去也没有听见。'},
-    mother:{label:'母凭子贵',hint:'有在世子女且曾凭子嗣晋位，或与同一在世子女来往至少三次，孩子满三岁、亲密度达 60 且学识、礼仪、体魄中至少一项达 60',text:'旧日殿前，人们先问你的位号。如今提起孩子的名字，便有人抬头望向你。'},
-    quiet:{label:'深宫自守',hint:'安居满三年，未居中宫，未掌核查、宴差，眼下未遭禁足',text:'你替自己留住了一方清静。日影移过窗棂，宫墙外又是一春，门内仍有一盏为自己留的灯。'},
-    cold:{label:'失势冷宫',hint:'已被迁入冷宫',text:'旧牌已折，殿前无人唱名。你亲手掩上了那扇门，把外头的脚步声关在了风里。'},
+    phoenix:{label:'凤仪天下',text:'六宫朝见的脚步渐远。你回身望了一眼那张曾经遥不可及的座椅，伸手扶正了自己的凤冠。'},
+    together:{label:'白首同心',text:'帘外有人候着传话，他却把手里的事放了一放。两个人坐在窗下，连岁月过去也没有听见。'},
+    mother:{label:'母凭子贵',text:'旧日殿前，人们先问你的位号。如今提起孩子的名字，便有人抬头望向你。'},
+    quiet:{label:'深宫自守',text:'你替自己留住了一方清静。日影移过窗棂，宫墙外又是一春，门内仍有一盏为自己留的灯。'},
+    cold:{label:'失势冷宫',text:'旧牌已折，殿前无人唱名。你亲手掩上了那扇门，把外头的脚步声关在了风里。'},
     passed:{label:'红颜早逝',text:'帘前的光从白移到昏黄，再没有人起来挑灯。后来翻过这一页的人，只知道有人曾在这里住过。'},
     poison:{label:'红颜早逝',text:'门只开了一条缝。一碗汤递了进来，没有食单，也没人试味。你尝到一丝苦，想敲碗唤人，手却已抬不起来。翌日，起居簿只添了一个「薨」字。那碗毒汤是谁送的，始终无人提起。'},
-    // 已封的旧档和和亲秘终沿用原来的标记，旧志向不再作为新档的终章入口。
+    // 兼容已封存的旧结局卡。
     tong:{label:'白首同心',text:'临去，他握住你的手，像很多年前在帘后那样。你想还有一句话没告诉他，才开口，先松开的却是你自己的手。'},
     an:{label:'长乐岁安',text:'院里有人把早饭搁在窗下。你听着瓷盏碰在木案上的轻响，心想今日不必赶着去见谁，便又闭了会儿眼。'},
     fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
@@ -103,30 +103,10 @@ const LifeEndings=(()=>{
     return {name,rank:title,tenure:time,years:Math.floor(duration(s)/24),date:s.time?fmtTime(s.time):'',
       title:routes[id].label,achievements,biography:life.join('')};
   }
-  function progress(s,id){
-    const kids=children(s),kid=kids.slice().sort((a,b)=>Number(grownClose(s,b))-Number(grownClose(s,a))||
-      Number(b.依赖||0)-Number(a.依赖||0))[0];
-    const yrs=Math.floor(duration(s)/24);
-    const n=(label,current,target)=>label+' '+current+' / '+target;
-    switch(id){
-      case 'phoenix':return ['当前位份：'+rank(s),'目标：皇后 · 入主中宫'];
-      case 'together':return [n('入宫年数',yrs,2),n('宠爱',mlFavor(s),60),n('知心',mlIntimacy(s),70),...(!emperorAvailable(s)?['皇帝已故或离场']:[])];
-      case 'mother':if(kids.length&&heirAidSpent(s.rankProg))return ['在世子女 '+kids.length+' 人','凭子嗣晋位：已达成'];
-        return [kids.length?'在世子女 '+kids.length+' 人':'尚无在世子女',
-        '凭子嗣晋位：'+(heirAidSpent(s.rankProg)?'已达成':'未达成'),
-        ...(kid?[kid.name+'：'+n('年龄',heirAgeOf(kid,s.turn,s),3),n('相伴次数',Number(kid.growth?.parentVisits)||0,3),
-          n('亲密度',Number(kid.依赖)||0,60),n('学识、礼仪、体魄最高值',Math.max(...['学识','礼仪','体魄'].map(k=>Number(kid[k])||0)),60)]:[])];
-      case 'quiet':return [n('入宫年数',yrs,3),'中宫：'+(crowned(s)?'已入主':'未入主'),
-        '份例核查或宴差：'+(s.palaceOffice||s.feastOffice?.holder===FEAST_ME?'已掌管':'未掌管'),
-        '禁足：'+(courtDetained(s)?'是':'否')];
-      case 'cold':return ['当前：'+(courtInExile(s)?'冷宫':'未迁入冷宫')];
-      default:return [];
-    }
-  }
   function sealCard(s){
     const end=s?.butterflyEnd;
     if(!end||!Object.hasOwn(routes,end.id))return null;
     return end.card??=cardFacts(s,end.id);
   }
-  return {routes,voluntary,available,eligible,sync,unread,read,rank,tenure,progress,sealCard};
+  return {routes,voluntary,available,eligible,sync,unread,read,rank,tenure,sealCard};
 })();

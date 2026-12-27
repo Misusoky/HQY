@@ -12,7 +12,7 @@ const PanelGuides=(()=>{
       tip('#hsAllowance','先领这个月的份例','点绛红色的「领取份例」，就能领月俸、手作材料和食材。每月能领一次，不花精力，领完这枚签就会收起来。'),
       tip('[data-tab="宫务"]','这一旬先做什么？','每旬能办多少事，要看顶栏还剩多少精力。没想好从哪儿开始，就来「宫务」看看谁在等你回话。'),
       tip('#hsOut','出门结识宫里的人','点门边竖着的「出门」签去看宫城图。比如去「六宫」登门，聊熟了可以打听对方的喜好，也有机会拜她为师。'),
-      tip('#hsScroll','查看人生结局','左右滑动屋子找到「结局」，查看心愿增益和达成条件。已有可选结局时，住处和宫务会亮红点。'),
+      tip('#hsScroll','查看绘卷','左右滑动屋子找到「绘卷」，查看入宫心愿。达成结局时，住处和宫务会亮红点。'),
       tip('#hsRest','办完事再歇下','通常每月分上、下两旬。确认歇下才会进入下一旬，醒来能恢复精力，有期限的事也少了一旬。')
     ],
     mapview:[
@@ -42,7 +42,7 @@ const PanelGuides=(()=>{
     状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
     大事记:skip('按时间列出已发生的事，日期和内容可直接阅读'),
     命途:tip('.fan-scroll-progress','当年所愿','心愿提供开局与长期增益，人生结局取决于你实际取得的数值。'),
-    fanScrollDialog:tip('.fan-scroll-progress','心愿与结局','达成条件后可选择结局，或继续游玩。'),
+    fanScrollDialog:tip('.fan-scroll-progress','绘卷','达成条件后可选择结局，或继续游玩。'),
     chatview:chatHelp,
     物品:tip(['.sheet-spane button', '.sheet-snav button.on'],'怎么把东西递出去？','点一件东西带回对话，再写明是给人看、请她转交，还是送给她。比如写「把这盘点心送给你尝尝」，点「发送」才会递出去。只给她看或被她推回来，东西还留在行囊里。'),
     献艺:tip(['.npcrow', '.sheet-note'],'送上一曲','选一首练过的曲子或舞段，也可以用已入门的才艺即席表演。回到对话点「发送」才会献艺，花 15 点精力。选错了就点输入框里的动作撤掉。'),
@@ -398,7 +398,7 @@ const PanelGuides=(()=>{
     编辑数值:Object.fromEntries(['all','basic','people','skills','other'].map(k=>[k,shared('同一数值表的分类筛选，保存和撤销共用')])),
     fitting:{top:tip('.fit-rack nav [aria-pressed=true]','上装怎么试？','点一次上装看样式和短评，再点同一件试穿。'),skirt:tip('.fit-rack nav [aria-pressed=true]','试试这身搭配','点两次想试的下装，看看它和上衣配不配。'),full:tip('.fit-rack nav [aria-pressed=true]','怎样试穿整套？','点同一套衣服两次就能试穿整套，改穿上装或下装会回到分开搭配。'),
       hair:tip('.fit-rack nav [aria-pressed=true]','想换个发式？','点图试梳。普通发式可自由选，御赐发式随专属首饰解锁。想只换回头发就选「原发式」，妆容会保留。'),makeup:tip('.fit-rack nav [aria-pressed=true]','试妆会换掉发式吗？','点一张图就能试妆，选「原妆」可以只把妆容换回去。')},
-    fanScrollDialog:{心愿与结局:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
+    fanScrollDialog:{绘卷:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
     chatview:{对证:hearingHelp,子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
       言行:tip('#chatDraft[data-counsel]','你说的话也算数','直接劝和、相助或挑拨。提到好几个人时，把称谓写清，发送前看下方认出了谁。她肯听几分，要看好感、性情和你的忌惮。看当场反应，过旬再读「本旬新鲜事」。'),
       求助:tip('#caseAsk','请她为这件事说句话','点「求助」听答复。她肯不肯帮、帮得上多少，要看与你的交情、立场和这件事是否相关。每人每案只能问一次。'),
@@ -442,7 +442,7 @@ const PanelGuides=(()=>{
     dawnModal:'晨报',pregModal:'孕事通知',questModal:'任务通知',dreamModal:'开局剧情与命途说明',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };
-  const aliases={结局:'fanScrollDialog',人物:'宫谱',人物详情:'NPC详情',局面:'大事记',吩咐:'宫谱'};
+  const aliases={绘卷:'fanScrollDialog',结局:'fanScrollDialog',人物:'宫谱',人物详情:'NPC详情',局面:'大事记',吩咐:'宫谱'};
   const inlineExceptions={
     '题名、后宫设定、故事、入梦':'新档必经流程保留原说明，不插入引导',
     '规则折叠、人物名单分组、已办家事、暗流账条目':'原文说明或同类记录展示，不产生独立操作',
@@ -761,7 +761,7 @@ const PanelGuides=(()=>{
     view.open.hidden=true;
     showStep(view,0,manual);
   }
-  const introPages=new Set(['宫务/行事','宫谱/后宫','状态/属性','布局/眼线','设置/存档','fanScrollDialog/心愿与结局','小厨房/self','墨妙斋/字','手作/绣','fitting/top','butterflyDialog/问答']);
+  const introPages=new Set(['宫务/行事','宫谱/后宫','状态/属性','布局/眼线','设置/存档','fanScrollDialog/绘卷','小厨房/self','墨妙斋/字','手作/绣','fitting/top','butterflyDialog/问答']);
   function mount(view){
     const {root,key,parts}=view;
     const head=root.querySelector('.sheet-head,.chat-head,.rm-title,.poetry-mast,#fitting header');

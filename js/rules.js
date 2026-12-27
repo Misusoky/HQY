@@ -14320,7 +14320,7 @@ const FAMILY_LETTER_COST=5;
 const FAMILY_AID_GAP=6;
 
 const FAMILY_FOLLOWUP_GAP=4;
-const HEQIN_SECRET_VERSION=1, HEQIN_CONTACT_GAP=6, HEQIN_SECRET_ITEM='封缄毒药';
+const HEQIN_SECRET_VERSION=1, HEQIN_SECRET_ITEM='封缄毒药';
 function heqinSecret(s){return s?.openingRoute?.id==='heqin'&&s.openingRoute.secretVersion===HEQIN_SECRET_VERSION}
 function heqinFavorCap(s){return heqinSecret(s)?120:100}
 function prepareHeqinFamily(s){
@@ -14346,18 +14346,6 @@ function prepareHeqinFamily(s){
 function heqinCourier(s=state){
   return activePersonalMaids(s).filter(({id})=>servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail)
     .sort((a,b)=>servantEffectiveLoyalty(b.id,s)-servantEffectiveLoyalty(a.id,s))[0]?.id||'';
-}
-function heqinFinaleStatus(s=state){
-  if(!heqinSecret(s)||s.openingRoute.unifiedDestiny||s.familyHouse?.secret!==true)return null;
-  const h=s.familyHouse,turn=Number(s.turn)||0;
-  const brother=Number(h.people[0]?.affection)||0;
-  const last=Number.isInteger(h.lastSecretReply)?h.lastSecretReply:null;
-  const contact=last!=null&&turn>=last&&turn-last<=HEQIN_CONTACT_GAP&&h.exposedAt==null;
-  const item=(s.inventory||[]).find(it=>Number(it?.count)>0&&!it.displayed&&
-    (it.heqinRelic===true||hiddenFormulaProduct(it.hiddenFormula)?.product?.kind==='death'));
-  const favor=mlFavor(s);
-  return {brother,contact,item,favor,exposed:h.exposedAt!=null,
-    ready:favor>100&&brother>BOND_GATE.brother&&contact&&!!item&&!s.heqinFinale};
 }
 // 自拟预设只确立身世，不启动旧版和亲路线，也不让另一门家世接管家书。
 function isYanPrincessBackground(p){
@@ -14649,7 +14637,7 @@ function receiveFamilyMail(h,turn){
       h.replyCount=(h.replyCount||0)+1;h.lastSecretReply=turn;
       person.affection=Math.min(100,person.affection+3);
       if(m.request==='gift'&&!h.relicSent){
-        addToInventory([{name:HEQIN_SECRET_ITEM,count:1,src:'兄长私信',note:'剧情禁物 · 弑君命途',usable:false,pawnable:false,heqinRelic:true}]);
+        addToInventory([{name:HEQIN_SECRET_ITEM,count:1,src:'兄长私信',note:'兄长私递的违禁物',usable:false,pawnable:false,heqinRelic:true}]);
         h.relicSent=true;
         m.reply='你的意思我明白。东西已托人送到。至于用不用，哥哥不替你拿主意。';
       }
@@ -17570,7 +17558,7 @@ function buildOpeningWorld(proto,table=null){
       text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
       unlock:[headMaid.name,...maids.map(m=>m.name)]},
     {title:'迷糊蝶',depth:'',
-      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。在住处点「结局」，查看达成条件，决定何时落幕。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
+      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。在住处点「绘卷」，查看入宫心愿和已达成的结局，决定何时落幕。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
       unlock:[]},
     {title:'第一旬',depth:'',
       text:`从这一旬起，没有现成的路。你可以先熟悉住处${ownPalace?'':'、去给主位'+openingName(main.name)+'请安'}、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
