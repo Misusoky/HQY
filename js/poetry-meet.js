@@ -32,14 +32,22 @@ const PoetryMeet=(()=>{
   }
   const themeAt=(m,i=m.word)=>themes[(m.seed+i)%themes.length];
   const bare=s=>String(s||'').replace(/風/g,'风').replace(/[^\p{Script=Han}]/gu,'');
-  const pieces=s=>String(s||'').split(/[，。；！？、,.!?;\s]+/).map(bare).filter(x=>x.length>=4);
+  // 整段忽略标点和空白；分句兼顾空格断句与字间留空。
+  function pieces(line){
+    const text=String(line||'');
+    return [text,...text.split(/[\p{P}\s]+/u),...text.split(/\p{P}+/u)].map(bare).filter(x=>x.length>=4);
+  }
+  // 与玩家原规则一致，凡已展示的作答都判重，counts 只管令内进度。
+  function seenAtMeet(rows){
+    const shown=new Set(rows.flatMap(r=>pieces(r.line)));
+    return line=>pieces(line).some(x=>shown.has(x));
+  }
   const active=()=>owner===state&&phase==='FOCUS_SELECT'&&Game._place==='qushui'&&el('poetryMeet').classList.contains('on');
   function proof(line,theme,entries){
     const chars=bare(line);
     if(chars.length<4||chars.length>60)return '请写一句古诗词。';
     if(!chars.includes(theme.word))return '这一句须带「'+theme.word+'」字。';
-    const shown=entries.flatMap(x=>pieces(x.line));
-    if(pieces(line).some(x=>shown.includes(x)))return '这句席上已经念过，换一句吧。';
+    if(seenAtMeet(entries)(line))return '这句席上已经念过，换一句吧。';
     return '';
   }
   function grade(raw){
@@ -64,13 +72,14 @@ const PoetryMeet=(()=>{
     return m;
   }
   function npcLine(m){
-    const theme=themeAt(m),shown=new Set(m.rows.filter(r=>r.word===m.word&&r.counts).flatMap(r=>pieces(r.line)));
-    const verse=theme.lines.find(([line])=>!pieces(line).some(x=>shown.has(x)));
-    if(!verse)return;
+    const seen=seenAtMeet(m.rows);
+    const verse=themeAt(m).lines.find(([line])=>!seen(line));
+    if(!verse)return false;
     const cast=[...m.guests.map(id=>({id,name:dispName(id)})),...['掌令女史','席间女史','司书女官'].map(name=>({id:null,name}))].slice(0,3);
     const speaker=cast[m.npcTurn++%cast.length];
     m.rows.push({word:m.word,who:speaker.name,npcId:speaker.id,line:verse[0],source:verse[1],counts:true});
     m.lines++;
+    return true;
   }
   function settle(s,m,completed){
     if(m.result)return;
@@ -93,15 +102,15 @@ const PoetryMeet=(()=>{
     logXunAction('曲水亭·飞花令');
     history.push({turn:s.turn,focus:'曲水亭·飞花令',choice:'',narrative:'曲水亭诗会散席。',log:notes.join(' · ')||'诗会散席'});
   }
-  function advance(m){
+  function advance(m,passedWithoutVerse=false){
     if(m.used>=chances){
       withDeltas(()=>settle(state,m,true));
       return;
     }
-    if(m.lines>=linesPerWord){
+    if(m.lines>=linesPerWord||passedWithoutVerse){
       if(m.word+1>=themes.length){withDeltas(()=>settle(state,m,true));return;}
       // 换令照常，但末句是旁人时，先把接或不接的选择交回玩家。
-      const playerEndedWord=m.rows.at(-1)?.me===true;
+      const playerEndedWord=!passedWithoutVerse&&m.rows.at(-1)?.me===true;
       m.word++;m.lines=0;
       if(playerEndedWord)npcLine(m);
     }
@@ -156,8 +165,9 @@ const PoetryMeet=(()=>{
     if(!active()||pending)return;
     const m=owner.poetryMeet;
     if(m.result)return;
-    npcLine(m);
-    advance(m);
+    // 仅在玩家选了「不开口」且无人可接时提前换令，自动接句落空仍留给玩家。
+    const spoken=npcLine(m);
+    advance(m,!spoken);
     el('poetryNote').textContent='';
     el('poetryAnswer').value='';
     syncActionState();paint(m);
