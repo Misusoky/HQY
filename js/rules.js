@@ -4537,6 +4537,8 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
         {dialogueGift:dialogueGiftRecord(x.dialogueGift.npc,x.dialogueGift.direction,x.dialogueGift.item.slice(0,46),x.dialogueGift.stage)}:{}),
       ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{
         actor:x.dialogueTask.actor,npc:x.dialogueTask.npc,
+        ...(typeof x.dialogueTask.target==='string'?{target:x.dialogueTask.target}:{}),
+        ...(validDutyOrigin(x.dialogueTask.origin)?{origin:x.dialogueTask.origin}:{}),
         ...(ordinaryDutyScope(x.dialogueTask.scope)?{scope:x.dialogueTask.scope}:{}),
         ...(typeof x.dialogueTask.request==='string'?{request:x.dialogueTask.request.slice(0,120)}:{}),
         ...(x.dialogueTask.actor==='npc'?{stage:x.dialogueTask.stage==='working'?'working':'promised'}:{}),
@@ -9257,6 +9259,10 @@ function settleDialogueFacts(s,p,ctx,rows){
   }
   return notes;
 }
+function validDutyOrigin(o){
+  return Number.isSafeInteger(o?.scene)&&o.scene>0&&Number.isSafeInteger(o.basis)&&o.basis>=0&&
+    Number.isSafeInteger(o.part)&&o.part>=1&&o.part<=16;
+}
 function ordinaryDutyScope(scope){return ['ordinary','petition','inquiry'].includes(scope)}
 function unclassifiedDuty(row){
   const d=row?.dialogueTask;
@@ -9295,7 +9301,7 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
 }
 function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false){
   if(storyOnly&&!entries.length&&!review)return '';
-  const rows=entries.map(({ref,row:x})=>({id:ref,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
+  const rows=entries.map(({ref,row:x})=>({id:ref,target:x.dialogueTask?.target,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     note:x.work?.note,next:x.work?.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
     stage:x.dialogueTask?.stage||x.dialogueGift?.stage,
@@ -9365,8 +9371,8 @@ function dialogueTaskProof(v,rows,minLength=1){
   return {quote,who:canonicalSceneWho(row.who),type:row.type,listener:row.listener};
 }
 function rememberDialogueTaskClose(s,row,success,note,stage=''){
-  const topic=pendText(row),{npc,request}=row.dialogueTask;
-  s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:row.id,topic,npc,turn:s.turn||0,success,stage:stage||(success?'done':'failed'),
+  const topic=pendText(row),{npc,request,target,origin}=row.dialogueTask;
+  s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:row.id,topic,npc,target,origin,turn:s.turn||0,success,stage:stage||(success?'done':'failed'),
     note:String(note||'').slice(0,120),...(request?{request}:{})}].slice(-20);
   npcMemoryAdd(npc,'「'+topic+'」'+(stage==='withdrawn'?'已撤回':success?'已办结':'未成')+'。'+note);
 }
@@ -9399,6 +9405,10 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     const duty=existing?.dialogueTask;
     const cancel=v.op==='done'&&v.stage==='withdrawn'&&v.result==='failed'&&v.source==='player';
     const scope=v.scope??duty?.scope;
+    const requestedTarget=['petition','inquiry'].includes(scope)?canonicalSceneWho(v.target):'';
+    const target=duty?.target||(requestedTarget&&Object.hasOwn(s.npcs,requestedTarget)&&
+      s.npcs[requestedTarget]?.known!==false?requestedTarget:'');
+    const origin=duty?.origin??(ctx&&v.op==='add'&&v.actor==='npc'&&ordinaryDutyScope(scope)&&v.basis&&v.part!=null?{scene:ctx.taskScene,basis:dialogueIndex(v.basis),part:v.part}:null);
     if(!invitation&&!effect&&!existing?.dialogueGift&&!(v.op==='add'&&['give','receive'].includes(v.gift))&&!cancel&&
        (v.op==='add'||duty||v.op==='update')&&(!ordinaryDutyScope(scope)||unclassifiedDuty(existing)||
         duty?.scope&&duty.scope!==scope)){
@@ -9457,11 +9467,16 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
         dialogueTrace('task-delivery-origin');continue;
       }
       if(v.kind&&v.kind!=='matter'&&v.kind!=='duty'&&!invitation){dialogueTrace('task-kind');continue;}
-      const same=x=>x.npc===npc&&x.topic===topic;
+      const same=x=>{
+        if(x.npc!==npc)return false;
+        if(validDutyOrigin(origin)&&origin.scene===x.origin?.scene&&origin.basis===x.origin.basis)
+          return origin.part===x.origin.part;
+        return x.topic===topic&&!(target&&x.target&&target!==x.target);
+      };
       if(v.part!=null&&(!Number.isSafeInteger(v.part)||v.part<1||v.part>16)){dialogueTrace('task-part');continue}
       const key=JSON.stringify([npc,actor,v.basis||v.line,v.part??topic]);
       if(ctx?.taskOrigins?.includes(key)){dialogueTrace('task-origin');continue;}
-      if(v.fresh!==true&&((s.pending||[]).some(x=>same({npc:x.dialogueTask?.npc,topic:pendText(x)}))||
+      if(v.fresh!==true&&((s.pending||[]).some(x=>same({...x.dialogueTask,topic:pendText(x)}))||
          (s.dialogueTaskClosed||[]).some(x=>turn-x.turn<=1&&same(x)))){dialogueTrace('task-duplicate');continue;}
       if(ctx)(ctx.taskOrigins??=[]).push(key);
     }else{
@@ -9510,11 +9525,12 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     }
     if(!row){
       const seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
+      if(origin)origin.scene=ctx.taskScene??=seq;
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
       (s.pending??=[]).push(row);
     }else if(row.work?.next===next&&row.dialogueTask?.actor===actor&&row.dialogueTask?.npc===npc&&row.work?.due===due&&row.work?.note===proof.quote){dialogueTrace('task-unchanged');continue;}
     const request=existing?.dialogueTask?.request||v.request;
-    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(!effect?{scope}:{}),...(request?{request}:{})};row.touch=turn;
+    row.dialogueTask=invitation?{actor,npc,kind:FACTION_INVITATION_REPLY}:{actor,npc,...(!effect?{scope}:{}),...(target?{target}:{}),...(origin?{origin}:{}),...(request?{request}:{})};row.touch=turn;
     if(actor==='npc')row.dialogueTask.stage=v.stage==='working'||v.op==='update'?'working':'promised';
     row.work={...row.work,next,note:proof.quote,due};
     if(ctx){
