@@ -1496,7 +1496,7 @@ const MIAOYAN_TOPICS=Object.freeze({
   '告退':'合乎双方身份与眼前关系地辞别；只拟一句话，不替玩家离开，不宣布已经退场。'
 });
 const MIAOYAN_POLISH='只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。';
-const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「话题要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词标点完整，最多36字；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「话题要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词自然、简洁，通常一两句、50字以内；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
 const STRATEGY_TIPS=Object.freeze({
   '以退为进':'先让一步，换对方说清条件。',
   '声东击西':'先把话头引向别处，藏住真正的用意。',
@@ -6298,7 +6298,7 @@ const Game={
         '主控来历·玩家原稿':privateScene?normalizeFamilyBackstory(state.protagonist?.familyBackstory):undefined,
         夜话:ctx.night?{时辰:ctx.meta.when,缘由:CHAMBER_REASONS[ctx.night.source],分寸:'仍在寝殿，不写离场。不得代为同意或编造亲近，润色保留原意。'}:undefined,
         原草稿:style==='润色'?original:undefined});
-      req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(36,Array.from(original.trim()).length+12):36};
+      req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(120,Array.from(original.trim()).length+40):120};
     }
     ctx.miaoyan=req;
     this.closeMiaoyan(false);
@@ -6320,9 +6320,10 @@ const Game={
       if(!current()||strategy&&strategyDraft(ctx,selected,this.responseVisitor())!==req.prompt)return;
       if(String(editor.value||'')!==original){toast('你已改了草稿，这次不覆盖');return}
       const text=parseMiaoyanReply(raw);
-      if(Array.from(text).length>req.maxChars||strategy&&!this.playerSegs(text)?.every(p=>p.text)||
-         !sceneReplyFitsAudience(text,state,ctx.who)||storyExitText(text,storyExitAliases(state))){
-        toast('这句不合适，点 ↻ 再试一次');return;
+      const rejectReason=Array.from(text).length>req.maxChars?'length':strategy&&!this.playerSegs(text)?.every(p=>p.text)?'format':
+         !sceneReplyFitsAudience(text,state,ctx.who)?'address':storyExitText(text,storyExitAliases(state))?'retired-person':'';
+      if(rejectReason){
+        console.warn('[妙言] 草稿未采用：'+rejectReason);toast('这句不合适，点 ↻ 再试一次');return;
       }
       editor.value=text;
       if(privateScene)ctx.romance.words=text;
