@@ -101,10 +101,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     delete out.world.residenceOrders;
     if(Array.isArray(s.factions))delete out.world.factionLeaders;
   }
-  if(s.rankProg){
-    const {recognized,meritLog,previousTitle,...rank}=s.rankProg;
-    out.rankProg=rank;
-  }
+  if(s.rankProg)out.rankProg={merit:s.rankProg.merit};
   if(s.feastOffice&&typeof state!=='undefined'&&s===state)out.掌宴=feastBrief();
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
@@ -497,10 +494,10 @@ SCENE_CONTINUITY_RULE
 ].join('\n');
 function emperorSettleBrief(){
   return emperorPersonaBrief()+emperorPortraitBrief()+emperorMoodBrief()+
-    '\n【留住这一次相处】有值得延续的事，记她实际说过的短句或所做的事、他如何回应、还有什么没说开。题款记他接住的意思。勿凭空补旧事、听闻或和好。已化解的分歧、误会或兑现的约定，用原文和原 type 写 open:false。仅单方面盼望不立约。'+
+    '\n【留住这一次相处】有值得延续的事，记她实际说过的短句或所做的事、他如何回应、还有什么没说开。题款记他接住的意思。勿凭空补旧事、听闻或和好。已化解的分歧、误会或明确履行、作废的约定，用原 text 和 type 写 open:false，另填 quote 引帝本人当场确认的完整原话。双方明确约定才立约，写 open:true，同填 player 和 quote 逐字引双方各一句完整原话。'+
     '\n若这次相处改变了他下次想如何待她，用 statePatch["emperor.privateMood"] 留一句缘由和他的心绪或打算（90字内，只供扮演）。取代已过时的心绪，已经放下则写空串，没变化省略。别替她断定心意。'+
     (sceneCtx.chamber?'夜话只用 emperor.memories 留共历，不写 contact、宠爱或知心。':
-      '有内容才写 emperor.contact。普通问安不涨宠爱。帝主动袒护、明显破例、兑现约定或确因她改变态度，可酌加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，不重复计夜账或互动。');
+      '只在收场按本次有内容的直接相处写 emperor.contact 与知心；开场、传话、献艺和交割不重复写。普通问安不涨宠爱。帝主动袒护、明显破例、兑现约定或确因她改变态度，可酌加 2–4 点明面宠爱，不因位份、忌惮或单次送礼自动涨，不重复计夜账或互动。');
 }
 function emperorPortraitBrief(){
   const portrait=emperorPortrait(state);
@@ -2726,7 +2723,7 @@ function parsePayload(raw,inkForm=''){
   if(p.scene&&typeof p.scene==='string'&&/^\s*\{/.test(p.scene)){
     try{p.scene=JSON.parse(p.scene)}catch(e){try{p.scene=JSON.parse(repairJsonText(p.scene))}catch(e2){}}
   }
-  // 下划线键是本地审过的凭据，例如议位授权和本场人物。回包不能自签。
+  // 下划线键是本地审过的凭据，例如已核准安排和本场人物。回包不能自签。
   for(const value of [p,p.scene,p.statePatch])if(value&&typeof value==='object')
     for(const key of Object.keys(value))if(key.startsWith('_'))delete value[key];
   if(inkForm)inkStoryShape(p,inkForm,fail);

@@ -425,7 +425,7 @@ function relationshipProposals(raw){
   function take(name,value,priority){
     if(!patchNumber(value)||typeof name!=='string'||!name||['__proto__','prototype','constructor'].includes(name))return;
     const id=canonicalSceneWho(name);
-    if(!id||npcStoryExit(state,id)||typeof Romance!=='undefined'&&Romance.reserved(state,id))return;
+    if(!id||npcStoryExit(state,id)||isEmperorInSave(state,id)&&!activeEmperor(state)||typeof Romance!=='undefined'&&Romance.reserved(state,id))return;
     const who=isEmperorInSave(state,id)?emperorRelKeyIn(state):id;
     // 存档键优先于称呼。两个相同优先级的别名给出不同数值时，不能任选一项。
     const order=priority+(name===who?4:0),prev=rows.get(who);
@@ -525,6 +525,13 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
   const source=patch;
   patch=normalizeCourtPatch(patch);
+  const meeting=imperialMeetings.get(source);
+  if(meeting){
+    if(creditedMeetings.has(meeting))for(const k of Object.keys(patch)){
+      if(k.startsWith('emperor.'))delete patch[k];
+    }
+    else creditedMeetings.add(meeting);
+  }
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
   _relBlockedGains=[];
@@ -908,6 +915,9 @@ function guardDialoguePatch(p,ctx){
   if(ctx||p.scene||controlled){
     // 普通相见不能改变皇帝是否在宫。御前相处仍可记接触旬，不准以概述补写未核准的封赏。
     const imperial=speakers&&[...speakers].some(id=>isEmperorInSave(state,id));
+    // 同场交割由专账处理，另有双方直接约定时仍须逐件核实，不能因谈了礼物就一并抹掉。
+    const agreements=controlled&&imperial&&ctx?[patch['emperor.memories']??patch.emperor?.memories].flat().filter(
+      m=>m?.type==='约定'&&typeof m.open==='boolean'&&typeof m.quote==='string'):[];
     for(const k of Object.keys(patch)){
       const [root,field]=k.split('.');
       if(root!=='emperor'||!field)continue;
@@ -932,6 +942,7 @@ function guardDialoguePatch(p,ctx){
            key==='emperor.memories'||key.startsWith('emperor.memories.'))delete patch[key];
       }
       if(patch.emperor&&typeof patch.emperor==='object')delete patch.emperor.memories;
+      if(agreements.length)patch['emperor.memories']=agreements;
       // 未核回包的叙事、提案不得以旁观者人物小传或新任务重新写入。
       if(ctx&&patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots])
         .filter(r=>r?.id&&scenePlotIncludes(ctx,r.id)&&activeScenePlot(state,r.id));
@@ -1439,10 +1450,63 @@ function settleImperialMerit(patch){
   prog.recognized.push(row.evidence);
   addCourtMerit(state,row.deed,1,{story:true});
 }
+// 开场、交割、献艺与收场可能都带御前字段。共历、知心和破格只认一次完整的实际相处。
+const imperialMeetings=new WeakMap(),creditedMeetings=new WeakSet();
+function dropImperialFields(patch,keep=[]){
+  for(const key of Object.keys(patch))if(key.startsWith('emperor.')&&!keep.includes(key.slice(8)))delete patch[key];
+  if(Object.hasOwn(patch,'emperor')){
+    if(!patchRecord(patch.emperor)||!keep.length)delete patch.emperor;
+    else patch.emperor=Object.fromEntries(Object.entries(patch.emperor).filter(([k])=>keep.includes(k)));
+  }
+}
+function imperialMemoryReview(raw,rows){
+  const accepted=[],decisions=new Map();
+  for(const row of [raw].flat()){
+    if(!patchRecord(row)||typeof row.text!=='string'||!row.text.trim()||row.text.trim().length>90||
+       row.open!=null&&typeof row.open!=='boolean'||row.type&&!EMPEROR_MEM_TYPES.includes(row.type))continue;
+    const {type='共历',open}=row,text=row.text.trim(),item={text,type,...(open==null?{}:{open})};
+    if(type!=='约定'&&!(open===false&&['分歧','误会'].includes(type))){accepted.push(item);continue}
+    const speaker=rows.findLastIndex(r=>r.imperial&&r.text===row.quote&&(open===false||r.type==='say'));
+    if(speaker<0||typeof open!=='boolean')continue;
+    const original=(state.emperor.memories||[]).filter(m=>m.open&&m.type===type&&m.text===text);
+    if(original.length>1)continue;
+    // 双方必须真有此话。随后被撤回或改口的约定看最后一句确认，不看回包数组的顺序。
+    const player=open?rows.findLastIndex(r=>r.type==='player'&&r.text===row.player&&
+      dialogueAddressedTo(r,canonicalSceneWho(emperorKey()))):-1;
+    if(open&&player<0)continue;
+    const key=type+'·'+text,at=Math.max(player,speaker),old=decisions.get(key);
+    if(!old||at>old.at||at===old.at&&!open)decisions.set(key,{item,at,exists:original.length===1});
+  }
+  for(const {item,exists} of decisions.values())if(item.open!==exists)accepted.push(item);
+  return accepted;
+}
+function guardImperialSettlement(patch,p,ctx,meta){
+  const live=activeEmperor(state)&&!disguiseActive(state);
+  if(!live||ctx?.chamber||p._exitBlocked||ctx?.promotion){
+    dropImperialFields(patch);
+    if(!live)for(const k of ['emperorFavor','emperorStory'])delete patch[k];
+    return;
+  }
+  const end=!!ctx&&meta?.choice==='剧情应对';
+  if(!end){
+    // 无会面时后台只可交代帝本人的近况。缺席的原因确已消除可以销账，不冒充一次接触。
+    dropImperialFields(patch,ctx||p.hasEvent||p.scene?[]:['hisState','absence']);
+    return;
+  }
+  const rows=Game.sceneItemReviewRows(ctx).map(r=>({...r,imperial:dialogueWitnessFor(r)&&
+    isEmperorInSave(state,canonicalSceneWho(r.who))&&typeof r.text==='string'&&!!r.text.trim()}));
+  if(state.emperor?.absence||!rows.some(r=>r.imperial)){dropImperialFields(patch);return}
+  dropImperialFields(patch,['contact','intimacy','memories','hisState','privateMood']);
+  if(patch['emperor.memories']!=null)patch['emperor.memories']=imperialMemoryReview(patch['emperor.memories'],rows);
+  if(patch.emperor?.memories!=null)patch.emperor.memories=imperialMemoryReview(patch.emperor.memories,rows);
+  if(Object.keys(patch).some(k=>k.startsWith('emperor.')||k==='emperor'&&Object.keys(patch[k]).length))
+    imperialMeetings.set(patch,ctx);
+}
 function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
   if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text,meta?.opts?.leadIds);
   for(const key of ['rankProg','rankProg.merit','rankPush','rankBlock','rankBreak','rankBreakNote'])delete patch[key];
+  guardImperialSettlement(patch,payload,sceneCtx,meta);
   if(!act)reviewRankEvent(payload,sceneCtx,meta,patch);
   if(sceneCtx?.skillTests?.length)guardSkillPatch(patch,true);
   // 册命窗和已核准的御前原话分别经专用入口落账。日常、后台与普通收场不自行授位。
@@ -4911,14 +4975,10 @@ const Game={
     const dueNow=[...(adj.overdue||[]),...(adj.due||[])].filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
     // 旬首帝至：恩宠≥40、无缺席、上旬未有相处，且本旬不与发酵处置抢戏——掷骰决定帝是否主动相见（宠爱兑现成动静）
     const meta=ensurePlotMeta();
-    const e=state.emperor;
-    const favor=mlFavor(state); // 帝的存档键可能是「皇帝」，也可能是本名
-    const win=emperorVisitInterval(state,favor);
-    const now=xunSerial(state.time);
-    const gap=now-(typeof(e&&e.lastContact)==='number'?e.lastContact:now);
+    const {ready,favor,gap,win}=imperialVisitWindow(state);
     const graceOk=(meta.graceTurn||0)<=(state.turn||0);
     const noOther=!adj.stale.length&&!adj.pendStale.length&&!schemeHit&&!dueNow.length; // 发酵、暗流和到期引线优先
-    const baseOk=graceOk&&!courtDetained(state)&&favor>=40&&!!e&&!e.absence&&activeEmperor(state)&&gap>=1&&meta.visitThisTurn!==state.turn;
+    const baseOk=graceOk&&ready&&meta.visitThisTurn!==state.turn;
     const clearOk=baseOk&&noOther;
     if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<emperorVisitChance(favor)}
     if(baseOk&&gap>=win){if(clearOk)meta.visitHit=true;else meta.visitPending=true} // 一旬一骰，同旬重复调用不重复掷；恩宠越高越常来
@@ -4953,8 +5013,9 @@ const Game={
       if(dueNow.length)msg+=`本旬有引线到期，须先了结：${dueNow.map(describePlot).join('；')}。用剧情对话 scene 结构开场（对方遣人来请、当面寻上门、或你按约前去），等玩家应对；了结、改写期限或作废都须回写 statePatch.plots。`;
       if(items)msg+=`以下事项已搁置发酵，须立即处置：${items}。`;
       if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；等玩家应对，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${schemeSceneOutcomeGuide()}`;
-      if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
-      if(visitHit&&!emperorAtGate)msg+=`${items?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣'+imperialMessengerName()+'接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，肯花心思，怎么见她看帝设和近来相处':'经'+imperialMessengerName()+'传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
+      const imperial=visitHit?{id:emperorKey(),kind:'emperor',atHome:emperorAtGate}:null;
+      if(imperial?.atHome)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。scene.where 填「'+(this.homeLocation()||'本宫住处')+'」。';
+      if(imperial&&!imperial.atHome)msg+='本旬旬首，帝主动与主控相见。依时地写他亲自来见或在可到达处相遇，不虚构先前奉召、不代玩家启程。';
       if(npcVisit)msg+='本旬旬首，'+dispName(npcVisit.id)+'主动登门（由头：'+npcVisit.reason+'）。'+visitorBrief(npcVisit)+
         '本人在主控住处开口，scene.who 填「'+npcVisit.id+'」，scene.where 填「'+(this.homeLocation()||'本宫住处')+'」。';
       msg+='请用剧情对话 scene 结构开场（state="ongoing"），在本场地点由本人先开口，留给玩家回应，不提前结算。';
@@ -4963,7 +5024,7 @@ const Game={
       else msg+='玩家点「结束对话」后统一结算本旬；';
       const focusLabel=schemeHit?'旬首·暗流 '+adj.schemeFire[0].who:dueNow.length?'旬首·引线到期 '+dueNow[0].title:
         visitHit?'旬首·帝至':npcVisit?'旬首·来访 '+dispName(npcVisit.id):factionTurn?'旬首·派系动向':'旬首·发酵处置';
-      return this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_factionTurn:factionTurn,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,arrival:npcVisit||null,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
+      return this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_factionTurn:factionTurn,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,arrival:npcVisit||imperial,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
     };
     const consortGate=()=>{
       if(npcVisit&&!woo&&typeof SocialVisits!=='undefined'&&SocialVisits.offer(npcVisit,()=>{npcVisit=null;proceed()}))return;
@@ -4972,7 +5033,7 @@ const Game={
           if(!stale)this.resolveArrival(npcVisit,false);
           npcVisit=null;
         }
-        proceed();
+        return proceed();
       },{firstCall:!!woo}))return;
       return proceed();
     };
@@ -4980,7 +5041,7 @@ const Game={
     if(visitHit&&favor>=60&&this.offerGateVisit(emperorKey(),yes=>{
       emperorAtGate=yes;
       if(!yes)visitHit=false;
-      consortGate();
+      return consortGate();
     }))return;
     return consortGate();
   },
@@ -5571,7 +5632,7 @@ const Game={
     if(adj.stale&&adj.stale.length)names.push(`「${adj.stale.map(p=>p.title).join('」「')}」发酵须处置`);
     if(adj.pendStale&&adj.pendStale.length)names.push(`待续琐事（${adj.pendStale.map(pendText).join('；')}）发酵须处置`);
     if(adj.gardenMeet)names.push(`御花园偶遇「${adj.gardenMeet}」须触发`);
-    if(adj.empDue)names.push('「恩宠账」到期须安排有内容的帝相处并回写 emperor.contact');
+    if(adj.empDue)names.push('由帝本人开口，实际相处在收场时核对');
     return names.join('；')||'已安排的剧情';
   },
   /* 本宫住处：以存档 world.residence 为准，旧档回退推算；外出地点不写进这里 */
@@ -6866,6 +6927,7 @@ const Game={
     guardDialoguePatch(stripStandaloneGrowth(p),ctx);
     const who=giftRelationKey(gift.who);
     const patch=giftRelationshipPatch(p.statePatch||{},who);
+    dropImperialFields(patch);
     // 赠礼的关系收益只由真实交割发放。保留展示引出的独立情节，不采信回包的物品增减。
     if(p.itemOutcome!=='show'&&p.itemOutcome!=='none'){
       for(const k of Object.keys(patch))if(k==='relationships'||k.startsWith('relationships.'))delete patch[k];
@@ -8847,6 +8909,8 @@ const Game={
   arrivalIssue(p,v){
     if(p?.scene?.state!=='ongoing'||this._gardenMeetMissed(p,v.id))
       return '【来客】须由通传的来客本人到场、开口，scene.state="ongoing"，不换人或改为传召。';
+    if(v.kind==='emperor'&&v.atHome===false)
+      return typeof p.scene.where==='string'&&p.scene.where.trim()?'':'【相见】请写明本次与帝相见的实际地点。';
     const home=this.homeLocation()||'本宫住处';
     if(p.scene.where!==home)return '【登门】须在你的住处「'+home+'」相见，scene.where 用原地点。';
     return '';
@@ -8886,17 +8950,17 @@ const Game={
     if(state!==visit.save||state.turn!==visit.turn)return;
     if(Object.hasOwn(visit,'actor')&&(visit.actor!==state.npcs?.[canonicalSceneWho(visit.who)]||
       visit.realName!==visit.actor?.realName||!ordinaryVisitorAvailable(state,visit.who,visit.firstCall))){
-      visit.next(false,true);return;
+      return visit.next(false,true);
     }
-    if(visit.invite){visit.next(!!accept);return;}
-    if(accept){visit.next(true);return}
+    if(visit.invite)return visit.next(!!accept);
+    if(accept)return visit.next(true);
     const who=UI.isEmperorId(visit.who)?emperorKey():giftRelationKey(visit.who);
     const {label,delta}=relAdjust(who,-1);
     const change=delta?label+(delta>0?' +':' −')+Math.abs(delta):'关系已到界限';
     chronicleAdd('婉拒'+visit.name+'来访：'+change+'。');
     syncActionState();UI.updateStatusbar();
     toast(visit.name+' · '+change,2400);
-    visit.next(false);
+    return visit.next(false);
   },
   maybeIncomingVisit(){ // 旬中来客：每次行动收尾掷一回（本旬尚无戏、尚未来客），越到后半晌越容易有人找上门
     if(!state||phase!=='FOCUS_SELECT')return false;

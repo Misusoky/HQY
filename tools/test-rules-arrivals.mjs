@@ -119,3 +119,117 @@ test('旬首慢回包不替换角色或迁居后的本人完成初赐',async()=>
     assert.deepEqual(json("[entry(),n.known,state.energy-paid]"),[false,false,0],change);
   }
 });
+
+function imperial(){
+  const f=opening();
+  f.run(`state.openingWoo.done=true;state.plotMeta.graceTurn=0;state.relationships[emperorKey()]={type:'宠爱',value:79};
+    const ruler=canonicalSceneWho('皇帝'),e=state.emperor,now=xunSerial(state.time);
+    e.memories=[];e.lastContact=now-5;e.intimacy=33;e.absence=null;
+    const mine='下回我还带这支箫来。',his='好，我这回去找谱，咱们下次一同试。';
+    const vow={type:'约定',text:'下回带箫试谱',open:true,player:mine,quote:his};
+    const rows=()=>[{who:'me',text:mine,listener:ruler},{who:'npc',name:ruler,text:his}];
+    const meet=()=>sceneCtx={who:ruler,cast:[ruler,guest],lines:rows()};
+    const post=(fields,extra={},meta={choice:'剧情应对'})=>{
+      const p={scene:{state:'resolve'},statePatch:fields,...extra};
+      guardDialoguePatch(p,sceneCtx);applyPatch(settlementPatch(p,null,meta),castSetOf(p))
+    };
+    let rolls=0;rankBreakRoll=()=>{rolls++;return false};
+    const imperialPacket=()=>({...packet(ruler),statePatch:{emperor:{contact:'伪造相处',intimacy:80}}});
+    const openingStateNow=()=>[e.lastContact,e.intimacy,e.memories.length,rolls];`);
+  return f;
+}
+
+test('皇帝亲临仍核对到场本人和准见地点，慢回包不替换来客，开场不预记接触、知心或破格',async()=>{
+  for(const mutation of ["p.scene.where='御花园'","p.scene.who=guest;p.scene.parts[0].who=guest","p.scene.parts[0].unverified=true"]){
+    const {run,json}=imperial();
+    await run(`servantGateReporter=()=>'明珠';const p=imperialPacket();${mutation};results.push(p,imperialPacket());
+      Game._xunStartPop();Game.answerGateVisit(true)`);
+    assert.equal(run('calls.length'),1,mutation);
+    assert.equal(run('errors.length'),1,mutation);
+    await run('Game.retry()');
+    assert.equal(run('calls.length'),2,mutation);
+    assert.deepEqual(json('openingStateNow()'),[run('now-5'),33,0,0]);
+    assert.equal(run("$('#incidentModal').classList.contains('on')&&Game._pendingEvent.scene.where===room"),true);
+    run("Game.incidentGo()");
+    // 帝不用妃嫔会面次数判断交情。确认进入对话后须有本人的一条直接发言。
+    assert.equal(run("state.npcMeets[ruler]"),undefined);
+    assert.deepEqual(json("[phase,sceneCtx.who,Game.sceneItemReviewRows(sceneCtx).filter(r=>r.who===ruler&&r.type==='say').length]"),['EVENT_CHOICE',run('ruler'),1]);
+  }
+  const {run}=imperial();
+  run(`let back;results.push(()=>new Promise(resolve=>back=resolve));
+    const job=Game._xunStartPop();e.absence={reason:'出巡'};back(imperialPacket())`);
+  await run('job');
+  assert.equal(run('e.lastContact===now-5&&rolls===0'),true);
+});
+
+test('未问候的名册、引述、给旁人的话、夜间互动与回话摘要不能算帝前相处，正式散场只结一次',()=>{
+  const {run,json}=imperial();
+  run(`const patch=()=>({'emperor.contact':'箫与乐谱',emperor:{intimacy:36,memories:[vow]}})`);
+  for(const wrong of ["sceneCtx.lines.pop()","sceneCtx.lines[1].rumor=true","sceneCtx.lines[1].name=guest",
+    "sceneCtx.lines[1].evidence=[{type:'say',to:guest,text:his}]","sceneCtx.chamber=true",
+    "sceneCtx.proofEnd=1","sceneCtx.lines[1].closing=true"]){
+    run("meet();"+wrong+";post(patch())");
+    assert.deepEqual(json("openingStateNow()"),[run('now-5'),33,0,0],wrong);
+  }
+  run("meet();post(patch(),{},null);post(patch(),{},{});post(patch());post({'emperor.contact':'又来一笔','emperor.intimacy':89})");
+  assert.deepEqual(json("openingStateNow()"),[run('now'),36,2,1]);
+});
+
+test('相约要双方本场实话，已赴约或撤约须核本人答复和原约，另约相似也不混并',()=>{
+  const {run,json}=imperial();
+  run(`const memory=row=>post({emperor:{memories:[row]}});
+    const second='下一回咱们在亭里试那支新箫，试完曲谱再去见太后。';
+    const third='下一回咱们在亭里试那支新箫，试完曲谱再去见皇后。';
+    meet();memory({...vow,player:'并无此话'});meet();sceneCtx.lines[0].listener=guest;memory(vow);
+    meet();memory({...vow,quote:'我不曾允准。'});
+    meet();memory({...vow,open:false})`);
+  assert.equal(run('e.memories.length'),0);
+  run(`meet();memory(vow);state.turn++;state.time.month++;
+    const closed={type:'约定',text:vow.text,open:false};
+    meet();memory({...closed,quote:'不存在'});meet();memory({...closed,text:'另约',quote:his});`);
+  assert.deepEqual(json('e.memories.map(x=>x.open)'),[true]);
+  run(`meet();memory({...closed,quote:his});meet();memory({text:second});meet();memory({text:third});
+    state=normalizeState(JSON.parse(JSON.stringify(state)))`);
+  assert.deepEqual(json('state.emperor.memories.map(x=>x.open)'),[false,false,false]);
+});
+
+test('已排定的事不夹带未了帝约，后台解除缺席不冒记会面，去世后不再涨宠或留共历',()=>{
+  const {run,json}=imperial();
+  run(`e.memories.push({...vow,xun:'上月'});const check=c=>adjudicateEmperor(now,c)`);
+  assert.equal(run('check().due'),true);
+  for(const busy of ['skipDice:true','playerAct:true','due:[{}]','overdue:[{}]','pendStale:[{}]']){
+    assert.deepEqual(json('check({'+busy+'})'),{lines:[],due:false});
+  }
+  run(`e.absence={reason:'省亲'};sceneCtx=null;
+    const off=()=>{const p={statePatch:{emperor:{absence:null,contact:'宫外',intimacy:88,memories:[vow]}}};
+      applyPatch(settlementPatch(p),castSetOf(p))};off();`);
+  assert.deepEqual(json('[e.absence,...openingStateNow()]'),[null,run('now-5'),33,1,0]);
+  run("state.world.emperor.dead=true;meet();post({'relationships.皇帝.value':98,'emperor.contact':'旧事重述','emperor.intimacy':80})");
+  assert.equal(run('mlFavor(state)'),79);
+  assert.deepEqual(json('openingStateNow()'),[run('now-5'),33,1,0]);
+});
+
+test('礼物和新约逐件办理，后来取消不立约，同一原约跨旬不重建。已经相处不补排积压来访',()=>{
+  const {run,json}=imperial();
+  run(`const revoke={...vow,open:false,quote:'这一趟先取消。'};
+    const later=()=>sceneCtx.lines.push({who:'npc',name:ruler,text:revoke.quote});
+    const agreement=memories=>post({emperor:{memories}},{dialogueAction:true});
+    meet();later();agreement([revoke,vow]);`);
+  assert.equal(run('e.memories.length'),0);
+  run(`meet();sceneCtx.confirmedDialogue=true;agreement([vow,vow]);state.time.month++;
+    meet();agreement([vow]);`);
+  assert.deepEqual(json("e.memories.map(m=>m.open)"),[true]);
+  run(`state.plotMeta.visitPending=true;meet();later();
+    post({'emperor.contact':vow.text,'emperor.memories':[revoke,vow]});`);
+  assert.equal(run('e.memories.some(m=>m.open)'),false);
+  assert.equal(run('state.plotMeta.visitPending'),false);
+});
+
+test('旧档缺席字段统一到实际身份，帝的任一档案明确身故即不再允许来访、择人或赠结',()=>{
+  const {run}=imperial();
+  run("e.absence='出宫未归';migrateEmperor(state)");
+  assert.equal(run('e.absence.reason'),'出宫未归');
+  assert.equal(run('imperialVisitWindow(state).available'),false);
+  run("e.absence=null;state.world.emperor.dead=true");
+  for(const kind of ['择人','迷香','赠结'])assert.equal(run("courtItemTargets(state,'"+kind+"').includes(ruler)"),false);
+});

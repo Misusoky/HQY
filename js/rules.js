@@ -12829,8 +12829,8 @@ function emperorRecall(e,limit=14){
 }
 function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由前端补当前旬）
   if(!m||typeof m!=='object')return null;
-  const text=String(m.text||'').slice(0,90);if(!text)return null;
-  return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:!!m.open};
+  const text=String(m.text||'').trim().slice(0,90);if(!text)return null;
+  return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:m.open===true||m.open===1||m.open==='true'};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
 function sceneCalendarDate(text){
@@ -13241,17 +13241,13 @@ function sameEmperorMemory(a,b){
   if(a.xun!==b.xun)return false;
   const left=timelineTextKey(a.text),right=timelineTextKey(b.text);
   if(left===right)return a.type===b.type||a.type==='共历'||b.type==='共历';
-  // 同旬的共历须同时对上开头和后续细节。约定、信物等只按原文匹配。
-  if(!a.xun||a.type!=='共历'||b.type!=='共历'||Math.min(left.length,right.length)<18||left.slice(0,5)!==right.slice(0,5))return false;
-  const pairs=text=>new Set(Array.from({length:text.length-1},(_,i)=>text.slice(i,i+2)));
-  const l=pairs(left.slice(5)),r=pairs(right.slice(5));
-  const shared=[...l].filter(pair=>r.has(pair)).length;
-  return shared>=8&&2*shared/(l.size+r.size)>=0.43;
+  // 同场里措辞相似的两件事仍须分别保留。模型须以同一原文指认同一事。
+  return false;
 }
 function addEmperorMemory(entries,m,updateOpen=false){
   const exact=entry=>timelineTextKey(entry.text)===timelineTextKey(m.text);
-  const existing=entries.find(entry=>sameEmperorMemory(entry,m))
-    ||(updateOpen&&['约定','误会','分歧'].includes(m.type)&&!m.open?entries.find(entry=>entry.type===m.type&&entry.open&&exact(entry)):null);
+  const existing=(updateOpen&&['约定','误会','分歧'].includes(m.type)&&!m.open?entries.find(entry=>entry.type===m.type&&entry.open&&exact(entry)):null)
+    ||entries.find(entry=>sameEmperorMemory(entry,m));
   if(!existing){entries.push(m);return}
   const sameText=exact(existing);
   if(existing.type==='共历')existing.type=m.type;
@@ -13277,6 +13273,13 @@ function trimEmperorMemories(e){
   const recent=new Set([...keep].slice(0,30));
   e.memories=e.memories.filter(m=>recent.has(m));
 }
+function noteImperialContact(s){
+  const e=s.emperor??={};
+  e.lastContact=xunSerial(s.time);
+  e.absence=null;
+  // 到期来访让给其他事以后，若已借别的场合相见，就不再补一次。
+  if(s.plotMeta)s.plotMeta.visitPending=false;
+}
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];
@@ -13286,11 +13289,13 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
     e.intimacy=clamp01_100(Number.isFinite(e.intimacy)?old+paceDelta(delta):v);
     if(e.intimacy!==old)majors.push('知心变化');
   }
-  else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
+  else if(field==='contact'&&typeof v==='string'&&v.trim()){
+    noteImperialContact(state);
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
     if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
     majors.push('帝相处');
-    try{rankBreakRoll('御前那日他心情极好')}catch(err){console.warn('[晋位] 破格掷骰失败',err)}} // 相处得好也可能开一道破格口子
+    rankBreakRoll('御前那日他心情极好');
+  }
   else if(field==='memories'){
     e.memories=Array.isArray(e.memories)?e.memories:[];
     for(const raw of Array.isArray(v)?v:[v]){
@@ -13315,31 +13320,36 @@ function migrateEmperor(s){ // 支持只有部分御前旧账、或以本名作�
   e.intimacy=e.intimacy!=null&&e.intimacy!==''&&Number.isFinite(Number(e.intimacy))?clamp01_100(Number(e.intimacy))
     :favor>=70?50:favor>=50?35:favor>=30?20:8;
   if(!Number.isFinite(e.lastContact))e.lastContact=xunSerial(s.time);
+  if(e.absence){
+    const reason=String(typeof e.absence==='string'?e.absence:e.absence.reason||e.absence.note||'').trim();
+    e.absence=reason?{reason:reason.slice(0,60),since:Number.isFinite(e.absence.since)?e.absence.since:xunSerial(s.time)}:null;
+  }
   s.emperorV1=true;
 }
-function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注意力经济软约束；与剧情账并行，剧情额度紧张时降格"并账"
-  const e=state.emperor;if(!e||courtInExile()||!activeEmperor(state))return{lines:[],due:false};
-  const openVows=(e.memories||[]).filter(m=>m.type==='约定'&&m.open&&m.xun&&m.xun!==fmtTime()); // 许在往旬、至今未了的约定（如"定戌时来"）：不许无声放过
-  const favor=mlFavor(state);
-  if(favor<40&&!openVows.length)return{lines:[],due:false}; // 恩宠未至：相处随缘，不查岗（但未了约定仍要交代）
-  const win=emperorVisitInterval(state,favor);
-  const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
-  const stage=emperorStage(e.intimacy);
-  const busy=ctx&&(ctx.due.length||ctx.overdue.length||ctx.stale.length||ctx.pendStale.length||ctx.skipDice||ctx.playerAct);
-  const lines=[`【恩宠账】宠爱 ${favor}（每 ${win} 旬须至少一次有内容相处，现距上次 ${Math.max(0,gap)} 旬）；知心阶段「${stage}」${e.hisState?`；他近来：${e.hisState}`:''}。世界后台给帝安排一处注意力落点（这旬他看了谁、宿在何处、为何事烦），主控可感知的部分写入 haremNews；本旬与主控有相处则不必单写。`];
-  let due=false;
-  if(openVows.length){
-    due=!busy;
-    lines.push(`${due?'【恩宠账·未了约定】':'【恩宠账·未了约定·并账】'}${openVows.map(m=>`「${m.text}」`).join('；')}——许自往旬，至今未兑现：本旬必须给出交代。①依约兑现：补演这场相处（他来了/改期再约），写 statePatch["emperor.contact"] 并把该条约定 open 改 false；②他失约：演绎主控空等与被失约的分寸，给出世界内原因（前朝急务、他人阻挠、他改了主意），可另立"分歧/误会"条目，原约定作废或重订，同样回写；③实为远期之约：改写该条文本写明新的兑现时点。不得无声略过。`);
+// 旬首、旬中与后台共用当前缺席、宠爱和相处间隔。旧档的 lastContact 是历法半月格，沿用旧口径。
+function imperialVisitWindow(s,now=xunSerial(s.time)){
+  const e=s.emperor,favor=mlFavor(s),win=emperorVisitInterval(s,favor);
+  const gap=Number.isFinite(e?.lastContact)?Math.max(0,now-e.lastContact):0;
+  const live=!!e&&activeEmperor(s)&&!courtInExile(s);
+  const available=live&&!e.absence&&!courtDetained(s);
+  return {live,available,favor,win,gap,ready:available&&favor>=40&&gap>=1};
+}
+function adjudicateEmperor(now,ctx){
+  const {live,available,favor,win,gap}=imperialVisitWindow(state,now),e=state.emperor;
+  if(!live)return {lines:[],due:false};
+  // 玩家指定的事、已排定的来客和旧案优先。帝本人上场时另有可用的共历，不把私约塞入旁人的戏。
+  const busy=ctx&&(ctx.skipDice||ctx.playerAct||ctx.due?.length||ctx.overdue?.length||ctx.stale?.length||ctx.pendStale?.length);
+  const vows=(e.memories||[]).filter(m=>m.type==='约定'&&m.open&&m.xun&&m.xun!==fmtTime());
+  if(busy||favor<40&&!vows.length&&!e.absence)return {lines:[],due:false};
+  if(e.absence?.reason)return {due:false,lines:['【恩宠账·搁置】帝未能相见。原因「'+e.absence.reason+'」只供后台，旁人未必知道。缘由确实消除才写 statePatch["emperor.absence"]=null；解除本身不记相见。']};
+  if(!available)return {lines:[],due:false};
+  const due=favor>=40&&gap>=win||vows.length>0;
+  const lines=[];
+  if(due){
+    lines.push('【恩宠账·到期】由帝主动来见，本人先开口，给玩家回应的机会。可谈寻常事，不能代她赴约、应承或作亲密选择。等收场才按相处实况记账。');
+    if(vows.length)lines.push('往日约定'+JSON.stringify(vows.slice(-6).map(m=>m.text))+'。按原约时地，尚未到期的可不提，依约履行、明确改期或失约才据实交代，不把回忆当作兑现。');
   }
-  if(favor<40)return{lines,due}; // 恩宠未至：只催未了约定，不查相处节奏
-  if(e.absence&&e.absence.reason){
-    lines.push(`【恩宠账·搁置】不召见原因「${e.absence.reason}」已挂 ${Math.max(0,now-(typeof e.absence.since==='number'?e.absence.since:now))} 旬：本旬须推进——让主控可感知地接近缘由、化解误会，或任其发酵成剧情线；原因消除当旬恢复相处并写 statePatch["emperor.contact"]，不得无声揭过。`);
-  }else if(gap>=win){
-    due=!busy;
-    lines.push(`${due?'【恩宠账·到期】':'【恩宠账·并账】'}已 ${gap} 旬未见有内容相处（上限 ${win} 旬）。${due?'本旬必须安排一场有内容的帝相处戏（召见、夜访、共膳、游园、书信往还皆可，须有具体内容，不得走赏赐过场），scene 或 narrative 呈现':'本旬剧情额度另有安排：有自然时机才演真正相处；若只写挂念或传话，不能当已见面，不写相处注记，等有空再主动相见'}，${due?'确有相处才经 statePatch["emperor.contact"] 记一句注记。':''}若确不宜相见，给出主控可感知的世界内原因，写 statePatch["emperor.absence"]={reason,note}，并使之成为日后可追查消除的线头。`);
-  }
-  return{lines,due};
+  return {lines,due};
 }
 /* ============================================================ 承宠与子嗣（前端裁决）
    侍寝、夜账、孕事、生产都由前端结算：模型只写戏，不得改写招幸对象、日期、孕事与皇嗣性别。
@@ -14432,8 +14442,7 @@ function chamberRest(n,outcome,step){
     kind:shared?'me':declined?'declined':'company',favor:0};
   rec.note=nightRecordText(rec);
   if(!declined){
-    const e=state.emperor??={};
-    e.lastContact=xunSerial(state.time);
+    noteImperialContact(state);
     const touches=[...new Set(n.events.filter(v=>v.result==='mutual'&&v.action!=='share').map(v=>CHAMBER_ACTS[v.action]))];
     const detail=touches.length?'，相互应允后有过'+touches.join('、'):'';
     const last=n.events.at(-1);
@@ -14916,7 +14925,7 @@ function courtItemTargets(s,kind){
     if(dg&&(id===dg.who||id===dg.name)||npcStoryExit(s,id,n)||courtInPeril(id,s))return false;
     if(typeof Romance!=='undefined'&&Romance.reserved(s,id))return false;
     // 邂逅笺可在暂不召见期间短暂照面；真正离宫、已故和病危仍由上面的在场校验排除。
-    if(emperor)return id===emp&&(kind==='择人'||!s.emperor?.absence);
+    if(emperor)return id===emp&&activeEmperor(s)&&(kind==='择人'||!s.emperor?.absence);
     if(isDowagerOf(s,id))return !dowagerUnavailable(s);
     if(kind==='择人'&&(n?.lifeArc?.penaltyUntil||0)>(s.turn||0))return false;
     if((s.heirs||[]).some(h=>h&&(h.id===id||h.name===id)&&(h.dead||h.alive===false)))return false;
@@ -15076,12 +15085,8 @@ function pickConsortVisitor(){ // 在可来的妃嫔里按交情、由头与位�
   return {id:pool[pool.length-1].id,kind:'consort',reason:pool[pool.length-1].reason,reasonKind:pool[pool.length-1].reasonKind};
 }
 function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按交情与由头，各掷一回
-  const e=(state&&state.emperor)||{};
-  const favor=mlFavor(state);
-  const now=xunSerial(state.time);
-  const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
-  const absence=String(e.absence||'').trim();
-  if(favor>=35&&!absence&&gap>=1&&activeEmperor(state)&&Math.random()<emperorVisitChance(favor)*(stage==='mid'?0.55:1)){
+  const {available,favor,gap}=imperialVisitWindow(state);
+  if(available&&favor>=35&&gap>=1&&Math.random()<emperorVisitChance(favor)*(stage==='mid'?0.55:1)){
     return {id:emperorKey(),kind:'emperor',reason:'恩宠所致，他肯亲自走一趟'};
   }
   if(Math.random()<(stage==='mid'?0.6:0.34))return pickConsortVisitor();
