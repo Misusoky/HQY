@@ -50,6 +50,8 @@ function emperorPersonaText(s){
 function promptNpcHidden(s,id,n){
   const h={};
   for(const [k,v] of Object.entries(n.hidden||{}))h[k]=typeof v==='string'?v.slice(0,180):v;
+  delete h.aimTags;
+  if(n.lifeArc?.rev)delete h.当前目标;
   if(isEmperorInSave(s,id)){
     // 旧档的开局印象不会随关系更新。帝的近况、知心与帝设才代表本场。
     if(h.对主控==='尚未留意')delete h.对主控;
@@ -225,7 +227,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s,exits);
     if(speaker)focus.add(speaker);
-    const goalOf=(id,n)=>{if(n.lifeArc?.rev||isEmperorInSave(s,id))return '';const cards=s.npcGoalCards||{};return String(cards[n.realName]||cards[n.name]||cards[id]||(n.hidden&&n.hidden.当前目标)||'').slice(0,100)};
+    const goalOf=(id,n)=>n.lifeArc?.rev||isEmperorInSave(s,id)?'':String(npcCurrentAim(s,id)).slice(0,100);
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
       const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
@@ -282,7 +284,6 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       }
       if(c.hidden&&typeof c.hidden==='object'){
         const h=promptNpcHidden(s,id,n);
-        if(a?.rev)delete h.当前目标;
         c.hidden=h;
       }
       npcs[id]=c;

@@ -171,7 +171,7 @@ const RomanceRisk=(()=>{
     const data={receipt,who,name:speakerName,role:n.rank,job:n.servant?.job,
       playerIdentity:{name:playerName,rank:courtLabel(s.protagonist.rank,'',s),address:address?.callMe},
       speakerSelf:emp?'朕':address?.对方自称,issueParticipant,
-      traits:n.hidden?.真实性情||n.profile?.traits,position:n.faction,goal:n.hidden?.当前目标||n.servant?.want||n.goal,
+      traits:n.hidden?.真实性情||n.profile?.traits,position:n.faction,goal:npcCurrentAim(s,who)||n.servant?.want||n.goal,
       concern:n.servant?.fear,voice:n.servant?.voice,attitude:n.hidden?.对主控,ties:ties||undefined,relation:s.relationships?.[who]?.value,
       loyalty:n.servant?servantEffectiveLoyalty(who,s):undefined,emperor:emp?emperorPersonaText(s):undefined,
       facts,issue:fact(s,t),source:t.via?'经'+display(s,find(s,t.via))+'转述':'本人亲历',

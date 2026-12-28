@@ -1391,9 +1391,8 @@ function courtTension(a,b,previous){
   const cause=recentBond&&PalaceBonds.changes[recentBond.event.kind][0]<0?recentBond.event:null;
   const origin=previous&&cause?.ref.startsWith('case/'+previous.id+'/')?previous.id:undefined;
   // 没有靠山的人也会找出路。对面确能在所求之事上说得上话，才值得押上自己的名字。
-  const aim=x.hidden?.当前目标||state.npcGoalCards?.[a]||'';
   const seeking=tie>=0&&!x.faction&&!x.lifeArc?.office&&rankScoreOf(x.rank)<rankScoreOf(y.rank)&&
-    (office||rising||high)&&/靠得住|(?:寻|攀|找|求).{0,5}靠山|站稳脚跟|母家.*风向|攒些体面/.test(aim);
+    (office||rising||high)&&npcInterests(state,a).patron;
   if(tie>=0&&(Math.max(courtTie(a,b),courtTie(b,a))>=8||x.faction&&x.faction===y.faction))return;
   const reasons=[
     seeking&&name(a)+'还没有靠山，想请'+name(b)+'一道出面',
@@ -1628,9 +1627,9 @@ function courtPortrait(id,opening=false,journal=false){
   const secrets=(state.secrets||[]).filter(s=>s?.who===id&&!s.used&&typeof s.text==='string');
   const sensitive=!journal&&secrets[0]?.text.match(/生辰帖|旧档|母家|母族|宫外|回礼|夜祭|旧人|母亲|亡母|选秀|出身|旧识|私信|御赐|医案|太医|皇后|兄长|避宠|生母|家书|先帝|潜邸|外放/)?.[0];
   const faction=(state.factions||[]).find(f=>!f.defunct&&f.name===n.faction);
-  const aim=a.next&&a.goal||n.hidden?.当前目标||state.npcGoalCards?.[id]||faction?.goal||'';
+  const aim=npcCurrentAim(state,id)||faction?.goal||'';
   const child=courtChildren(id)[0];
-  const cares=[aim,n.arc,faction?.goal].filter(Boolean).map(x=>String(x).replace(/^眼下的心思[：:]/,'').split(/主控|下一步/)[0].slice(0,24))
+  const cares=[aim,!a.rev&&n.arc,faction?.goal].filter(Boolean).map(x=>String(x).replace(/^眼下的心思[：:]/,'').split(/主控|下一步/)[0].slice(0,24))
     .filter(x=>x&&!courtKinMismatch(x,id,[id])&&!/赚银|攒些银钱|攒钱|多存银|份例|小宫人|给本宫/.test(x));
   // 合写只提示她在意的事，隐情原话和缘故留在把柄账中。滤去重复的泛泛心愿，免得整宫一起称病。
   const topics=journal&&secrets.map(s=>s.text.replaceAll(id,'').match(/生辰帖|卷宗|病档|脉案|太医|先皇后|宫外|回礼|御赐|生母|亡母|私信|外放|兄长|旧档|选秀|太妃|另一派|尚宫局|母家|表兄|先帝|潜邸|来信|旧识|家书|家世/)?.[0])
@@ -1863,7 +1862,7 @@ function checkCourtPlan(raw,d,c){
     why=c?(t?npcLifeName(pair.b)+'已留下'+t.move+'的破绽':'两宫仍在争「'+c.stake+'」'):pair.reason;
   }
   if(wrongFamily&&!c){
-    const goal=courtPlanLine(state.npcs[pair.a].hidden?.当前目标,28);
+    const goal=courtPlanLine(npcCurrentAim(state,pair.a),28);
     if(goal.length>=4&&!COURT_PLAN_FORBIDDEN.test(goal)&&!NPC_LIFE_OFFSTAGE.test(goal)&&!courtForeignName(goal,cast))why=goal;
   }
   const text=[stake,item,act].join('。');
@@ -2031,7 +2030,7 @@ function courtInterest(p){
   const a=state.npcs[p.a],b=state.npcs[p.b],older=courtCurrents().slice(-5);
   const options=[];
   const add=(stake,item,priority=1)=>options.push({stake,item,priority});
-  const ambition=a.lifeArc?.goal||a.hidden?.当前目标||state.npcGoalCards?.[p.a]||'';
+  const interests=npcInterests(state,p.a);
   // 重审只走 courtReviewable 的旧卷。输过一场可以结怨，但不另造一份翻案书。
   for(const id of [p.b,p.a]){
     const office=state.npcs[id].lifeArc?.office;
@@ -2048,7 +2047,7 @@ function courtInterest(p){
     for(const heir of courtChildren(id)){
       const age=heirAgeOf(heir);
       if(age<heirTeacherAge(HEIR_TEACHERS.scholar)||age>=18)continue;
-      const care=/孩子|皇子|皇女|子嗣|养育|读书|学业|师傅/.test(ambition)||p.reason?.includes('孩子');
+      const care=interests.study||a.child&&b.child;
       add('谁能为'+heir.name+'举荐老师',heir.name+'的荐师帖',care?2:1);
     }
   }
@@ -2069,15 +2068,15 @@ function courtInterest(p){
   }
   if(faction){
     const desire=(state.factions||[]).find(f=>!f.defunct&&f.name===faction)?.goal||'';
-    if(/外|家|族|亲/.test(desire+ambition))add(faction+'母家入宫的资格',faction+'命妇名册',/母家|家人|族人|父兄/.test(ambition)?2:1);
-    if(/子|储|养|嗣|学/.test(desire+ambition))add('谁能替'+faction+'举荐女学师傅',faction+'保举状');
+    if(interests.family||/外|家|族|亲/.test(desire))add(faction+'母家入宫的资格',faction+'命妇名册',interests.family?2:1);
+    if(interests.study||/子|储|养|嗣|学/.test(desire))add('谁能替'+faction+'举荐女学师傅',faction+'保举状');
     add('谁能代表'+faction+'在御前议事',faction+'联名帖',p.seeking?2:1);
   }
   if(recentCourtPromotion(b.lifeArc))add('谁来主持'+house+'晋位后的贺礼','贺仪礼单',2);
   if(Number(b.favor)>=40&&b.favor-(Number(a.favor)||0)>=15&&
       [a,b].some(n=>Object.entries(n.skills||{}).some(([skill,v])=>/琴|曲|歌|乐|箫|笛/.test(skill)&&Number(v)>=20)))
     add('谁能在御前试新曲','点曲牙牌',1);
-  if(/银|钱|财|家/.test(ambition))add('谁来核查'+house+'宫中的开支',house+'宫中总账');
+  if(interests.silver)add('谁来核查'+house+'宫中的开支',house+'宫中总账');
   add('谁来替'+house+'掌管宫务',house+'的荐书',0);
   add('谁可以在御前代两宫陈情',npcLifeName(p.a)+'的请见帖',p.seeking?2:0);
   // 名字换了也可能还在反复争同一件事。备选项仍须出自这两宫，先让近期没反复争过的机会排在前面。
@@ -6386,8 +6385,7 @@ function sharedLayoutInterest(s,id){
   const f=supplyFaction(s,id),mine=protagonistFactionOf(s);
   const rivalry=f&&(f.attitude==='压制'||f.attitude==='敌对'||mine&&mine!==f);
   const {bold,wary}=layoutDisposition(n);
-  const aim=n.lifeArc?.goal||n.hidden?.当前目标||s.npcGoalCards?.[id]||'';
-  const seeks=/争.{0,4}圣心|守住.*位份|争宠|站稳脚跟|不被人踩|锋芒/.test(aim);
+  const seeks=npcInterests(s,id).standing;
   const standing=rankScoreOf(n.rank)-rankScoreOf(me.rank);
   const peer=Math.abs(standing)<=config.sameRank;
   const favor=mlFavor(s),other=Number(n.favor)||0;
@@ -6647,9 +6645,62 @@ const RESPONSE_PURPOSES={
   health:{match:/伤身|损伤.{0,8}(?:体质|身子|元气)|动.{0,4}胎气|害胎|下毒/,upheld:'连日查问耽误了调养，你的气色也差了些。'},
   bond:{match:/离间|孤立|挑拨|拆散.{0,8}(?:同盟|盟友)/,upheld:'问话的帖子传到了两宫。往来虽未断，话里已有了隔阂。'}
 };
+// 新人的处境与各人续写的下一步分开。共同利害只影响原有候选，不是出手、得手或有罪的依据。
+const NPC_INITIAL_AIMS={
+  high:[['争一争圣心','standing'],['守住现有位份','standing'],['扶持自己人'],['看清宫里谁可用']],
+  low:[['熬出资历'],['攀上一门靠山','patron'],['攒些银钱','silver'],['不被人踩下去','standing']],
+  annual:[['站稳脚跟，先看清谁说得上话','patron','standing'],['寻一位靠得住的姐姐','patron'],
+    ['攒些体面，好在人前不怯','patron'],['替母家探一探宫里的风向','patron','family']]
+};
+function npcInitialAim(kind){
+  const [当前目标,...tags]=wlPick(NPC_INITIAL_AIMS[kind]);
+  return {当前目标,aimTags:tags};
+}
+function npcCurrentAim(s,id){
+  const n=s.npcs?.[id],a=n?.lifeArc,cards=s.npcGoalCards||{};
+  if(!n)return '';
+  if(a?.rev)return a.next?a.goal||'':'';
+  return a?.goal||n.hidden?.当前目标||cards[id]||cards[n.realName]||cards[n.name]||'';
+}
+function npcInterests(s,id){
+  const n=s.npcs?.[id],a=n?.lifeArc;
+  if(a?.rev){
+    if(!a.next)return {};
+    return {patron:a.intent?.purpose==='patron',standing:['standing','favor'].includes(a.intent?.purpose),
+      family:a.topic==='亲族',study:a.topic==='教养',silver:a.topic==='营生'};
+  }
+  if(Array.isArray(n?.hidden?.aimTags))return Object.fromEntries(n.hidden.aimTags.map(k=>[k,true]));
+  // 只有未续写、没有目录标记的旧目标需要还原早期存档的权重。
+  const aim=npcCurrentAim(s,id);
+  return {patron:/靠得住|(?:寻|攀|找|求).{0,5}靠山|站稳脚跟|母家.*风向|攒些体面/.test(aim),
+    standing:/争.{0,4}圣心|守住.*位份|争宠|站稳脚跟|不被人踩|锋芒/.test(aim),
+    family:/外|家|族|亲/.test(aim),study:/孩子|皇子|皇女|子嗣|养育|读书|学业|师傅/.test(aim),
+    silver:/银|钱|财|家/.test(aim)};
+}
+function npcLifeIntent(s,id,raw,next){
+  if(!next||!raw||typeof raw.purpose!=='string'||!npcLifeEligible(id,s.npcs?.[id],s))return null;
+  const {purpose,target,ally}=raw;
+  if(target==='self'&&['patron','standing'].includes(purpose)&&!ally)return {target,purpose};
+  // 只取同一行 next 明指的对象。没有对象、自保、他宫之争均不得推成针对主角。
+  if(target!=='player'||purpose!=='consult'&&!Object.hasOwn(RESPONSE_PURPOSES,purpose)||
+    !['主控','主角',s.protagonist?.name].some(k=>k&&next.includes(k)))return null;
+  if(purpose!=='bond')return ally?null:{target,purpose};
+  if(typeof ally!=='string'||!layoutAllies(s,'player',id).includes(ally)||
+    !allyVisitNames(s,ally).some(name=>name&&next.includes(name)))return null;
+  return {target,purpose,ally};
+}
 function npcLayoutPurpose(s,who){
-  const id=factionNpcKey(s,who)||who,n=s.npcs?.[id],cards=s.npcGoalCards||{};
-  const goal=n?.lifeArc?.goal||n?.hidden?.当前目标||cards[id]||cards[n?.realName]||cards[n?.name];
+  const id=factionNpcKey(s,who)||who,n=s.npcs?.[id],a=n?.lifeArc;
+  if(a?.rev){
+    const intent=a.intent;
+    if(!a.next||intent?.target!=='player'||typeof intent.purpose!=='string'||!Object.hasOwn(RESPONSE_PURPOSES,intent.purpose)||
+      intent.purpose==='bond'&&!intent.ally)return null;
+    return {purpose:intent.purpose,named:intent.ally?[intent.ally]:[],directed:true};
+  }
+  if(Array.isArray(n?.hidden?.aimTags))return null;
+  return legacyNpcPurpose(s,id,npcCurrentAim(s,id));
+}
+function legacyNpcPurpose(s,id,goal){
   if(typeof goal!=='string'||/不(?:愿|再|想|求|争|打算|要)|避免|无意|防备|提防|担心|害怕|以免|唯恐/.test(goal))return null;
   const matches=Object.keys(RESPONSE_PURPOSES).filter(k=>RESPONSE_PURPOSES[k].match.test(goal));
   if(matches.length!==1)return null;
@@ -11951,7 +12002,7 @@ function npcJournalStore(s,page,usage){
       if(row.bond&&!row.publicBond)arc.privateAt=turn;
       else delete arc.privateAt;
       Object.assign(arc,{rev:(arc.rev||0)+1,observed:text,observedTurn:turn,meeting:text,due:s.turn+1,
-        touched:turn,fixed:null,journalAt:turn});
+        touched:turn,fixed:null,intent:null,journalAt:turn});
     }
   }
   page.rows=accepted;
@@ -12176,17 +12227,18 @@ function npcLifePrompt(){
   const rows=book.slots.filter(id=>npcLifeEligible(id)&&!book.fixedSlots?.[id]&&!npcLifeFixed(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed)).map(id=>{
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
-    const goal=n.hidden?.当前目标||(state.npcGoalCards||{})[id]||'';
+    const goal=npcCurrentAim(state,id);
     return {npc:id,name:n.realName,rank:courtLabel(n.rank,id),age:n.age,traits:npcTraits(n),family:openingFam?.text,residence:residenceOf(state,id),neighbors:Object.keys(state.npcs||{}).filter(other=>PalaceBonds.active(state,other)&&sharedResidencePalace(state,id,other)).map(other=>({npc:other,tie:courtTie(id,other)})),watched:dueNpcSpyIds().includes(id)||undefined,
-      favor:n.favor,children:!!n.child,office:a.office,goal:a.goal||(a.rev?'':goal),
+      favor:n.favor,children:!!n.child,office:a.office,goal,
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
       ties:Object.entries(a.ties||{}).filter(([peer])=>PalaceBonds.active(state,peer)&&courtTie(id,peer)).slice(-4),往来:PalaceBonds.memories(state,id),应允:PalaceBonds.intention(state,id)||undefined,avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
   });
   if(!rows.length)return '';
   const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,courtLabel(n.rank,id),npcTraits(n)[0]]);
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
-  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。neighbors 是实际同宫妃嫔，可优先安排自然碰面，按她们的性情、旧交和具体利害相助、回护、起摩擦或据实呈报；同宫不自动改变交情，也不等于知道对方隐情。新线避开献礼、旧账、份例，也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
+  return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。neighbors 是实际同宫妃嫔，可优先安排自然碰面，按她们的性情、旧交和具体利害相助、回护、起摩擦或据实呈报；同宫不自动改变交情，也不等于知道对方隐情。只想得到献礼、查旧账、争份例就略过这条新线，不改头换面套题材。也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
+    +'个人打算不算行动。只有 next 明说要自保争位、寻靠山时可附 intent={target:"self",purpose:"standing"或"patron"}。只有 next 明指主控，确想找她商量或损其威势、圣眷、银两、体质、交情才填 intent 的 target:"player"，purpose 依次为 consult、fear、favor、silver、health、bond，离间另填 next 点名的 ally 在册键。其他情形省略，别为填字段制造冲突。\n'
     +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。两人来往只算双方亲历的实作，须在 fact 点出对方全称，在 others 中以 with 指明对方。还情要有欠情，结盟须之前相助过且双方此次真立约，背弃要有原约。猜测、请托和打算不算。得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
@@ -12206,7 +12258,8 @@ function npcLifeApplyStep(id,row,fixed){
   const fromJournal=!a.next&&!fixed&&a.journalAt===turn-1&&a.observedTurn===a.journalAt&&a.meeting&&npcJournalRecent(id)[0];
   const topic=a.next?a.topic:fromJournal?'心愿':row.topic,goal=a.next?a.goal:fromJournal?fromJournal.why:npcLifeText(row.goal,54);
   if(!goal||!NPC_LIFE_TOPICS.includes(topic)||fact.length<8||NPC_LIFE_OFFSTAGE.test([fact,next,goal,observed].join(' ')))return false;
-  if(!fixed&&!a.next&&!fromJournal&&(a.recentTopics?.slice(-2).includes(topic)||BOOKKEEPING_RE.test([goal,fact,next].join(' '))))return false;
+  // 题材由本人整段近况提报。只核在册题材与近期重复，不拿旁人的引语或回顾判作新案。
+  if(!fixed&&!a.next&&!fromJournal&&a.recentTopics?.slice(-2).includes(topic))return false;
   const key=timelineTextKey(fact);
   if(!key||(a.facts||[]).some(old=>timelineTextKey(old)===key))return false;
   const others=[...new Set((Array.isArray(row.others)?row.others:[])
@@ -12222,7 +12275,7 @@ function npcLifeApplyStep(id,row,fixed){
   const arc=a.next?a.arc:(a.rev||0)+1;
   const previous=Array.isArray(a.facts)?a.facts.slice():[];
   n.lifeArc=Object.assign(a,{rev:(a.rev||0)+1,arc,touched:turn,due:turn+Math.max(1,Math.min(3,Math.round(Number(row.wait))||1)),
-    topic,goal,steps,next,others,observed,observedTurn:observed?turn:null,meeting:NPC_LIFE_OFFSTAGE.test(meeting)?'':meeting,
+    topic,goal,steps,next,others,intent:fixed?null:npcLifeIntent(state,id,row.intent,next),observed,observedTurn:observed?turn:null,meeting:NPC_LIFE_OFFSTAGE.test(meeting)?'':meeting,
     facts:[...(a.facts||[]),fact].slice(-5)});
   if(steps===1)a.fixed=fixed||null;
   delete a.journalAt;
@@ -14993,7 +15046,8 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   const tier=relTier(id);
   if(tier.key==='feud')return null;
   const a=n.lifeArc;
-  const goal=String(a?.rev?a.observed||'':(state.npcGoalCards||{})[id]||n.arc||'');
+  const consult=a?.rev?a.next&&a.intent?.target==='player'&&a.intent.purpose==='consult':
+    !n.hidden?.aimTags&&state.protagonist?.name&&String(state.npcGoalCards?.[id]||n.arc||'').includes(state.protagonist.name);
   const enemies=Object.keys((state&&state.relationships)||{}).filter(k=>{
     if(k===id)return false;
     const r=state.relationships[k];const v=(r&&typeof r==='object')?Number(r.value):Number(r);
@@ -15014,7 +15068,7 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   }
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
   if(tier.key==='familiar')return {kind:'familiar',text:'相熟了，顺路来坐坐',weight:0.85};
-  if(goal&&state.protagonist&&(String(state.protagonist.name||'')&&goal.includes(state.protagonist.name)))return {kind:'business',text:'她有事要与你商量',weight:0.9};
+  if(consult)return {kind:'business',text:'她有事要与你商量',weight:0.9};
   if(tier.key==='new')return {kind:'errand',text:'新近照过面，提了些时令东西来认认门',weight:0.55}; // 初识只送东西、闲话，不托事
   return null;
 }
@@ -19306,10 +19360,10 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   const {name,realName}=annualConsortName(short);
   const traits=freshConsortPersona();
   const age=wlInt(15,19);
-  const goal=wlPick(['站稳脚跟，先看清谁说得上话','寻一位靠得住的姐姐','攒些体面，好在人前不怯','替母家探一探宫里的风向']);
+  const aim=npcInitialAim('annual');
   const npc={known:false,metAt:fmtTime(),name,realName,rank,faction:'',age,
     profile:{traits,biography:[{time:fmtTime(),text:`今岁选秀入宫，出身${String(family||'').split('，')[0]}`,src:'听说'}],impressions:{},recent:[],depth:'初识'},
-    hidden:{真实性情:personaLine(traits,'初入宫，锋芒还收着'),当前目标:goal,对主控:'新入宫，先看你在这宫里站得稳不稳'}};
+    hidden:{真实性情:personaLine(traits,'初入宫，锋芒还收着'),...aim,对主控:'新入宫，先看你在这宫里站得稳不稳'}};
   npc.avatarCat='consort';
   npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
   npc.favor=clamp01_100(10+rankScoreOf(rank)*2+wlInt(-4,8));
@@ -19329,7 +19383,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   ensureNpcSkills(npc,name);
   ensureConsortVitality(name,npc,true);
   state.npcGoalCards=state.npcGoalCards||{};
-  state.npcGoalCards[name]=goal+'；下一步：先给主控递个话头，试她接不接';
+  state.npcGoalCards[name]=aim.当前目标;
   addPending(`新入宫：${dispName(name)}（${courtLabel(rank,name)}，${traits.join('、')}）。尚未照面，宜往见或探她站哪一边`);
   chronicleAdd(`${MONTHS[(state.time||{}).month]||''}，今岁选秀新人入宫：${dispName(name)}，封${courtLabel(rank,name)}，性情${traits.join('、')}。`);
   maybeNewNpcFaction(); // 新人在册，旧人也可能借势另立门户
@@ -19408,7 +19462,7 @@ function buildOpeningWorld(proto,table=null){
       age:wlInt(21,29), palace:jiaofang, isQueen:true, faction:'',
       traits:queenTraits,
       family:wlPick(WORLD_LIB.highFamilies),
-      hidden:{真实性情:personaLine(queenTraits,'最重中宫体面'), 当前目标:'稳住六宫次序，不让任何一派坐大', 对主控:'尚未留意'}};
+      hidden:{真实性情:personaLine(queenTraits,'最重中宫体面'), 当前目标:'稳住六宫次序，不让任何一派坐大',aimTags:[], 对主控:'尚未留意'}};
     consorts.push(queen);
   }
   for(const short of highTitles){
@@ -19422,7 +19476,7 @@ function buildOpeningWorld(proto,table=null){
       family:wlPick(WORLD_LIB.highFamilies),
       hidden:{
         真实性情:personaLine(traits),
-        当前目标:wlPick(['争一争圣心','守住现有位份','扶持自己人','看清宫里谁可用']),
+        ...npcInitialAim('high'),
         对主控:'先看她的分量与用处'
       }});
   }
@@ -19446,7 +19500,7 @@ function buildOpeningWorld(proto,table=null){
       family:wlPick(WORLD_LIB.lowFamilies),
       hidden:{
         真实性情:personaLine(traits),
-        当前目标:wlPick(['熬出资历','攀上一门靠山','攒些银钱','不被人踩下去']),
+        ...npcInitialAim('low'),
         对主控:'尚不相熟，先看她如何待人'
       }});
   }
