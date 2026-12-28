@@ -18575,7 +18575,7 @@ const COOK_INSPIRATION_MAX=120;
 const COOK_SYSTEM=[
 '你是文字游戏《红墙引》的小厨房裁定器。玩家在架空盛唐后宫的庭院小厨房里，用食材与精力做一道吃食，也可以另写一句“灵感”指明想做什么。你只负责裁定这道菜，不推进剧情、不结算剧情、不输出解释。',
 '',
-'【输入】materials 是实际投入的食材（含种类、份数、品级、性质），energy 是下厨投入（10—50）；cook 是实际下厨者，skill 是其烹饪修为；代做时不要用玩家的烹饪修为或把玩家写成下厨者，inspiration 是玩家写的灵感（可以为空：空时按食材本身推断做法与菜式，不要因此降品或判黑暗料理），protagonist 是点菜者。',
+'【输入】只用 materials 所列食材。energy 是投入档位，代做不扣点菜者精力。cook 是实际下厨者，依其 skill 判断，protagonist 是点菜者。inspiration 为可选灵感，空时按食材推断，勿因此降品或判黑暗料理。',
 '【先判食材】先看这些食材放在一起是否合庖厨之理：荤素、主辅、调味是否相配，火候与做法能不能成立。',
 '- 合情理的，做正常菜式：dark=false。',
 '- 明显不合（生熟相冲、甜咸乱掺、把药材当菜、玩家写了灵感而食材与灵感南辕北辙、该去腥的不去、该焯水的不焯），就做黑暗料理：dark=true。黑暗料理也要像一道真做出来的东西，不要写成“无法完成”。',
@@ -18597,31 +18597,33 @@ const CRAFT_SYSTEM=[
 '你是文字游戏《红墙引》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
 '',
 '【输入】materials 是实际投入的材料（含种类、份数、品级、性质），energy 是投入精力（10—50），inspiration 是玩家写的灵感（可以为空；空时按实际材料、精力和才艺决定做什么，不因留空降品，也不要编造玩家的用意），protagonist.skills 是相关才艺。',
-'【用料】所有投入的材料必须是同一类（绣／香／药），不得跨类混用；category 取材料类。材料只影响形貌与品质。',
+'【用料】仅限输入的同类材料，不跨类混用。',
 '【品质】只能是：粗陋、寻常、精巧、珍品、绝品。',
 '- 材料品级高、份数足、精力多、若写了灵感且具体合料、相关才艺高，则品质高；反之则低。',
 '- 有填写灵感且与材料明显不合时降品，但仍须做出成品，不要拒绝。',
-'- 技艺门槛：绣作看女红，合香看香道，丸散看医术/药理，花作看莳花。相关技艺未习或很低时，成品仍可做，但品质最多寻常，effect 要写出将就、生涩或火候不足；相关技艺达到 50 才可能出珍品，达到 80 才可能出绝品。',
+'- 绣作看女红，合香看香道，丸散看医术或旧档药理。程序核准入门和品质上限，未满 20 最高寻常，20 起精巧，50 起珍品，80 起绝品。',
 '- 绝品极罕见：至少需要高档材料、足量精力、具体灵感与高才艺之一加持；没有就不给。',
 '【成品】',
 '- name：2—8 个汉字，古风，像宫里人会叫的名字，不要引号。',
-'- category：绣、香、药、花、杂 之一。',
+'- category 跟随输入 kind。form 只写实际形制，绣可用荷包、扇套、帕，香可用香饼、香丸、香片，药可用丸、散。无对应形制留空。名字由程序按形制定稿。',
 '- traits：1—3 项，每项 2—6 个汉字，只写风格、纹样、色泽、质地或香调。成品确实有相应风格时，风格词优先用「素净、疏朗、华贵、端正、古朴、灵动、温润、明快、典雅」中的一项，不合适就不加。',
 '- description：一句，不超过 50 字，只写形貌。',
 '- effect：空字符串。不要编造功效、使用结果、药方或数值，效用由游戏另行决定。',
 '- pawnable：能否典卖；御赐、禁物、信物、剧毒之物为 false，寻常手作为 true。',
 '【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
-'{"name":"","category":"绣","quality":"精巧","traits":["典雅","安神"],"description":"","effect":"","usable":true,"pawnable":true}'
+'{"name":"","category":"绣","form":"帕","quality":"精巧","traits":["典雅"],"description":"","effect":"","pawnable":true}'
 ].join('\n');
 
 function craftPushItemTo(s,item){ // 不依赖全局 state 的入库：供旧档迁移补入门材料
   if(!s||!Array.isArray(s.inventory)||!item||!item.name)return null;
   const it=itemFlags(Object.assign({count:1,note:''},item));
-  const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
-  if(it.count<=0)return null;
-  if(!it.crafted){
-    const ex=s.inventory.find(o=>o&&o.name===it.name&&o.note===it.note&&!o.crafted);
-    if(ex){ex.count=(Number(ex.count)||0)+it.count;return ex}
+  it.count=Number(it.count);
+  if(!Number.isSafeInteger(it.count)||it.count<=0)return null;
+  const ex=s.inventory.find(o=>o&&sameStock(o,it));
+  if(ex){
+    const count=Number(ex.count);
+    if(!Number.isSafeInteger(count)||count<0||!Number.isSafeInteger(count+it.count))return null;
+    ex.count=count+it.count;return ex;
   }
   s.inventory.push(it);
   return it;
@@ -18696,41 +18698,44 @@ function craftInferMat(name,note){ // 按名字辨认别人送的净材料：明
   if(/干花|干桂|桂花|茉莉|白菊|黄菊|红梅|腊梅|荷花|芙蓉|忍冬|花瓣|干梅|桃枝|梅枝/.test(s))return{kind:'花',tier:1,tags:['花']};
   return null;
 }
-function craftIsMaterialItem(it){ // 材料判定：有 mat 标记，或名字在材料库中且不是同名成品
-  return !!(it&&it.name&&it.matKind!=='衣料'&&(it.mat||(CRAFT_MATERIALS[it.name]&&!it.crafted)));
+function craftIsMaterialItem(it){
+  return !!(it?.name&&!Object.hasOwn(Object.prototype,it.name)&&it.matKind!=='衣料'&&
+    !it.crafted&&!it.cook&&!it.keepsake&&!it.rankGift&&!it.hiddenFormula&&!it.heqinRelic&&
+    !it.plotId&&!it.pieceId&&!it.durable&&!it.displayed&&!it.equipped&&!it.pawned&&
+    !(it.src==='市集'&&['食物','玩意儿'].includes(it.kind))&&
+    (it.mat||it.mat!==false&&Object.hasOwn(CRAFT_MATERIALS,it.name)));
 }
-function craftMaterialMeta(name){
-  const key=String(name||'').trim();
-  if(CRAFT_MATERIALS[key])return CRAFT_MATERIALS[key];
-  const it=(state&&Array.isArray(state.inventory))?state.inventory.find(x=>x&&x.name===key&&craftIsMaterialItem(x)):null;
-  if(!it)return null;
-  return {kind:it.matKind||'杂',tier:Number(it.matTier)||1,tags:Array.isArray(it.matTags)?it.matTags:[]};
+function craftMaterialUnits(it){
+  const n=Number(it?.count);
+  return craftIsMaterialItem(it)&&Number.isSafeInteger(n)&&n>0?n:0;
 }
-function craftInventoryCount(name,s){
-  s=s||state;
-  if(!s||!Array.isArray(s.inventory))return 0;
-  return s.inventory.reduce((a,it)=>a+((it&&it.name===name&&craftIsMaterialItem(it))?(Number(it.count)||0):0),0);
+// 每种只取一份，与面板所列品级、标签和最后实际消耗的堆叠相同。已成菜肴不能再当原料。
+function craftMaterialRef(s,name){
+  return s?.inventory?.findLast(it=>it?.name===name&&craftMaterialUnits(it)>0);
 }
-function craftMaterialsInBag(){ // 手作面板用：只列真正可当材料的东西；同名材料合并计数
-  if(!state||!Array.isArray(state.inventory))return [];
-  const byName={};
-  for(const it of state.inventory){
-    const n=Number(it&&it.count)||0;
-    if(n<=0||!craftIsMaterialItem(it)||HIDDEN_FORMULAS.some(f=>f.material===it.name))continue;
-    if(['食','花'].includes(it.matKind||CRAFT_MATERIALS[it.name]?.kind))continue; // 花材留档，食料归小厨房
-    const cat=CRAFT_MATERIALS[it.name]||{};
-    if(!byName[it.name]){
-      byName[it.name]={
-        name:it.name,count:0,
-        kind:it.matKind||cat.kind||'杂',
-        tier:Number(it.matTier)||Number(cat.tier)||1,
-        tags:(Array.isArray(it.matTags)&&it.matTags.length)?it.matTags:(cat.tags||[])
-      };
-    }
-    byName[it.name].count+=n;
+function craftMaterialMeta(name,s=state){
+  const key=String(name||'').trim(),it=craftMaterialRef(s,key);
+  const cat=Object.hasOwn(CRAFT_MATERIALS,key)?CRAFT_MATERIALS[key]:null;
+  if(!it)return cat;
+  return {kind:cat?.kind||it.matKind||'杂',tier:Number(it.matTier)||Number(cat?.tier)||1,
+    tags:it.matTags?.length&&Array.isArray(it.matTags)?it.matTags:cat?.tags||[]};
+}
+function craftInventoryCount(name,s=state){
+  return (s?.inventory||[]).reduce((a,it)=>a+(it?.name===name?craftMaterialUnits(it):0),0);
+}
+function workshopMaterials(kitchen){
+  const byName=new Map();
+  for(const it of state?.inventory||[]){
+    const n=craftMaterialUnits(it);
+    if(!n||HIDDEN_FORMULAS.some(f=>f.material===it.name))continue;
+    if(byName.has(it.name)){byName.get(it.name).count+=n;continue}
+    const meta=kitchen?kitchenMetaOf(it.name):craftMaterialMeta(it.name);
+    if(!meta||!kitchen&&['食','花'].includes(meta.kind))continue;
+    byName.set(it.name,{name:it.name,count:n,...meta});
   }
-  return Object.keys(byName).map(k=>byName[k]);
+  return [...byName.values()];
 }
+function craftMaterialsInBag(){return workshopMaterials(false)}
 function needleworkDutyDiscount(kind,s=state){
   return kind==='绣'&&servantRows(s).some(({id,n,sv})=>sv.role==='maid'&&servantHasJob(sv,'针线')&&
     servantJobFit(sv,'针线')&&!npcStoryExit(s,id,n))?3:0;
@@ -18762,15 +18767,17 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
     if(have<count)errs.push('「'+name+'」不够（有 '+have+' 份，需 '+count+' 份）');
     mats.push({name,count,kind:meta.kind||'杂',tier:Number(meta.tier)||1,tags:Array.isArray(meta.tags)?meta.tags:[]});
   }
+  if(!mats.length&&!errs.length)errs.push('至少放一样材料');
   if(mats.length>CRAFT_MAX_KINDS)errs.push('材料至多 '+CRAFT_MAX_KINDS+' 种');
   const kinds=[];for(const m of mats)if(!kinds.includes(m.kind))kinds.push(m.kind);
+  if(kinds.includes('食'))errs.push('食材须往小厨房下厨。');
   if(kinds.includes('花'))errs.push('花料可赠送；部分品种另可在小厨房入菜。');
   if(kinds.length>1)errs.push('做一类东西只能用同类材料（'+kinds.join('、')+' 不能混用）');
   if(kinds.length===1&&!craftSkillValue(kinds[0]))errs.push('须先习得'+craftSkillsFor(kinds[0]).filter(k=>k!=='药理').join('或')+'才能开做');
   const total=mats.reduce((a,m)=>a+m.count,0);
   if(total>CRAFT_MAX_TOTAL)errs.push('材料总数至多 '+CRAFT_MAX_TOTAL+' 份');
-  const energy=Math.round(Number(input&&input.energy));
-  if(!Number.isFinite(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
+  const energy=Number(input&&input.energy);
+  if(!Number.isInteger(energy)||energy<CRAFT_ENERGY_MIN||energy>CRAFT_ENERGY_MAX)errs.push('精力须在 '+CRAFT_ENERGY_MIN+'—'+CRAFT_ENERGY_MAX+' 之间');
   const discount=kinds.length===1?needleworkDutyDiscount(kinds[0]):0;
   const energyCost=energy-discount;
   if((Number(state&&state.energy)||0)<energyCost)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'，需 '+energyCost+'）');
@@ -18781,7 +18788,7 @@ function craftValidate(input){ // 只校验、不扣料；返回 {ok,errors,data
 function craftBuildPayload(data){
   const p=(state&&state.protagonist)||{};
   const sk=p.skills||{},relevant={};
-  for(const k in sk)if(/女红|香道|医术|药理|莳花|画|书/.test(k))relevant[k]=sk[k];
+  for(const k of craftSkillsFor(data.materials[0]?.kind)){const key=skillKeyIn(sk,k);if(key)relevant[key]=sk[key]}
   return {
     time:fmtTime(),
     place:(state&&state.location)||'',
@@ -18807,8 +18814,8 @@ function craftCleanText(v,max){
 function craftNormalizeQuality(q){
   const s=String(q||'').trim();
   if(CRAFT_QUALITY.includes(s))return s;
-  for(const k in CRAFT_QUALITY_ALIAS)if(s.includes(k))return CRAFT_QUALITY_ALIAS[k];
-  return '寻常';
+  if(Object.hasOwn(CRAFT_QUALITY_ALIAS,s))return CRAFT_QUALITY_ALIAS[s];
+  throw new Error('成品回执缺少有效品质');
 }
 function craftSkillsFor(category){
   return {绣:['女红'],香:['香道'],药:['医术','药理'],花:['莳花']}[category]||['女红','香道','医术','药理','莳花'];
@@ -18840,12 +18847,6 @@ function craftNormalizeCategory(c,data){
   if(['绣','香','药','花','杂'].includes(kind))return kind; // 材料决定手作门类
   const s=String(c||'').trim();
   if(['绣','香','药','花','杂'].includes(s))return s;
-  if(/绣|织|帕|囊|屏|衣|线/.test(s))return '绣';
-  if(/香|熏|线香|露/.test(s))return '香';
-  if(/药|丹|丸|散|膏|汤/.test(s))return '药';
-  if(/花|草|枝/.test(s))return '花';
-  const kinds=((data&&data.materials)||[]).map(m=>m.kind);
-  for(const k of ['绣','香','药','花'])if(kinds.includes(k))return k;
   return '杂';
 }
 function craftFallbackDescription(category,traits){
@@ -18866,9 +18867,8 @@ function craftParse(raw,data){
   const description=craftCleanText(obj.description,60)||craftFallbackDescription(category,traits);
   const effect=craftCleanText(obj.effect||obj.useEffect||obj.use,100)||craftFallbackEffect(traits);
   const usable=obj.usable!==false;
-  let pawnable=obj.pawnable!==false;
-  if(/剧毒|禁物|御赐|僭越|信物/.test(traits.join('')+description+effect))pawnable=false;
-  return {name,category,quality,traits,description,effect,usable,pawnable};
+  const pawnable=obj.pawnable!==false;
+  return {name,category,form:obj.form,quality,traits,description,effect,usable,pawnable};
 }
 function craftMaterialValue(mats){ // 料钱：按材料品级与份数折算
   return (mats||[]).reduce((a,m)=>{
@@ -18900,18 +18900,14 @@ function revalueCraftItem(it){ // 旧档手作按「料钱＋工钱」重估：�
   it.craftValue=Math.max(1,Math.round(it.matValue+it.labor));
 }
 function craftConsumeMaterials(s,mats){
+  const seen=new Set(),refs=[];
   for(const m of mats){
-    let left=m.count;
-    for(let i=(s.inventory||[]).length-1;i>=0&&left>0;i--){
-      const it=s.inventory[i];
-      if(!it||it.name!==m.name||!craftIsMaterialItem(it))continue;
-      const have=Number(it.count)||0;
-      const take=Math.min(have,left);
-      it.count=have-take;left-=take;
-      if(it.count<=0)s.inventory.splice(i,1);
-    }
-    if(left>0)throw new Error('材料「'+m.name+'」不足');
+    const it=craftMaterialRef(s,m.name);
+    if(!it||seen.has(it)||m.count!==1)throw new Error('材料「'+m.name+'」不足或重复');
+    seen.add(it);refs.push(it);
   }
+  if(!refs.length)throw new Error('没有可用材料');
+  for(const it of refs)if(--it.count===0)s.inventory.splice(s.inventory.indexOf(it),1);
 }
 function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，才真正扣料、扣精力、入库
   s=s||state;
@@ -18970,12 +18966,12 @@ function craftEffectDescription(it){
   if(it?.craftFx!=='quiet')return it?.effect||'';
   return `本旬每次「临帖／读谱」少耗 ${quietScentDiscount(it.quality)} 点精力。行囊点使用，不耗精力，同旬不叠加。`;
 }
-function craftRandomName(category,rng=Math.random,appearance=''){
+function craftRandomName(category,rng=Math.random,shape=''){
   const stems=['疏月','折枝','微雨','归雁','晴岚','流霞','远岫','栖鹤','暮云','溪月','白露','晚雪','兰舟','墨痕','拂柳','青筠'];
   const middle=['浅','叠','细','新','疏','晚','初','明','轻','闲','寒','小'];
   const forms={绣:[['荷包',['绣荷包','绢荷包']],['扇套',['绣扇套','绢扇套']],['帕',['绣帕','锦帕']]],
     香:[['香饼',['香饼']],['香丸',['香丸']],['香片',['香片']]],药:[['丸',['丸']],['散',['散']]]};
-  const ends=(forms[category]||[]).find(([form])=>appearance.includes(form))?.[1]||{绣:['绣作','绣件'],香:['香篆','香品'],药:['小方','药剂']}[category]||['小样'];
+  const ends=(forms[category]||[]).find(([form])=>form===shape)?.[1]||{绣:['绣作','绣件'],香:['香篆','香品'],药:['小方','药剂']}[category]||['小样'];
   const pick=a=>a[Math.min(a.length-1,Math.floor(rng()*a.length))];
   return pick(stems)+pick(middle)+pick(ends);
 }
@@ -19014,8 +19010,8 @@ function rollCraftEffect(category,mats=[],rng=Math.random,order=null){
 function craftAssignOutcome(parsed,s,nameRoll=Math.random,fxRoll=Math.random,mats=[],order=null){
   const category=parsed.category;
   const names=new Set((s.inventory||[]).map(it=>it.name));
-  let name=craftRandomName(category,nameRoll,parsed.description||'');
-  for(let i=0;i<8&&names.has(name);i++)name=craftRandomName(category,nameRoll,parsed.description||'');
+  let name=craftRandomName(category,nameRoll,parsed.form);
+  for(let i=0;i<8&&names.has(name);i++)name=craftRandomName(category,nameRoll,parsed.form);
   if(names.has(name)){
     const base=name,ord='甲乙丙丁戊己庚辛壬癸';
     for(let i=0;names.has(name);i++)name=base+ord[i%10]+(i>=10?Math.floor(i/10)+1:'');
@@ -19095,61 +19091,84 @@ function embroideryQuality(data, result, skill=craftSkillValue('绣')){
   const penalty=result?.penalty===1?1:0;
   return CRAFT_QUALITY[Math.max(0,Math.min(cap,earned)-penalty)];
 }
-async function craftMake(input,stitches=null,incense=null,press=null){ // 公开入口：失败不扣料、不扣精力
+// 同一笔制作只认下单时的存档、制作者、实际料堆与报价。重试从原单重验，不占用原料。
+function workshopOrder(s,data,kitchen){
+  return {owner:s,turn:s.turn,player:s.protagonist,epoch:typeof runEpoch==='undefined'?null:runEpoch,
+    kitchen,actor:data.cook?s.npcs?.[data.cook.id]:s.protagonist,
+    refs:data.materials.map(m=>craftMaterialRef(s,m.name)),quote:JSON.stringify(data)};
+}
+function workshopOrderIssue(t,v){
+  if(!t||state!==t.owner||state?.protagonist!==t.player||state.turn!==t.turn||
+    t.epoch!=null&&t.epoch!==runEpoch)return '存档或时辰已有变化';
+  const data=v.data;
+  if(t.actor!==t.player&&(!data.cook||t.actor!==state.npcs?.[data.cook.id]))return '代做条件已变，菜未入行囊';
+  if(!v.ok)return v.errors[0];
+  if(t.quote!==JSON.stringify(data)||data.materials.some((m,i)=>t.refs[i]!==craftMaterialRef(state,m.name)))return '原料或耗费已有变化，请重新选料';
+  return '';
+}
+function checkWorkshopOrder(ticket,input,job){
+  const key=ticket.kitchen?'cookErrors':'craftErrors';
+  const issue=workshopOrderIssue(ticket,ticket.kitchen?cookValidate(input):craftValidate(input));
+  if(issue)throw Object.assign(new Error(issue),{[key]:[issue]});
+  if(job&&(!job.live()||job.accepted))throw Object.assign(new Error('本次制作已结束'),{name:'AbortError'});
+}
+// 一个请求、一次小游戏。先完成的一方等另一方；无论何时取消，都不能让迟到的回包继续结算。
+async function workshopResult(userMsg,prompt,session,kind,job){
+  const kitchen=kind==='食',signal=session?.signal??job?.controller?.signal;
+  const cancelled=()=>Object.assign(new Error(kitchen?'已取消下厨':'已取消制作'),
+    {name:'AbortError',[kitchen?'cookCancelled':'craftCancelled']:true});
+  if(signal?.aborted)throw cancelled();
+  let onAbort;
+  const abort=signal&&new Promise((_,reject)=>{
+    onAbort=()=>reject(cancelled());
+    signal.addEventListener('abort',onAbort,{once:true});
+  });
+  try{
+    const request=callModel(userMsg,{messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
+      maxTokens:700,expect:'craft',signal});
+    const choice=session?.result.then(value=>{
+      if(value==null||(['食','药'].includes(kind)&&value!==true))throw cancelled();
+      return value;
+    });
+    const output=Promise.resolve(request).then(raw=>{
+      if(kind==='绣'&&session&&!signal?.aborted&&(!job||job.live()))session.modelReady?.();
+      return raw;
+    });
+    const result=Promise.all([output,choice]);
+    const rows=await (abort?Promise.race([result,abort]):result);
+    if(signal?.aborted)throw cancelled();
+    return rows;
+  }catch(e){
+    if(signal?.aborted)throw cancelled();
+    throw e;
+  }finally{
+    if(onAbort)signal.removeEventListener('abort',onAbort);
+  }
+}
+async function craftMake(input,stitches=null,incense=null,press=null,job=null){
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再开手作');
   const s=state; // 捕获本次手作所属存档：请求期间即使切档，也不把成品写进别的档
   const v=craftValidate(input);
   if(!v.ok){const e=new Error(v.errors[0]||'手作条件不足');e.craftErrors=v.errors;throw e}
-  const data=v.data;
+  const data=v.data,ticket=job?.ticket||workshopOrder(s,data,false);
   const payload=craftBuildPayload(data);
   const userMsg='请按规则生成一件手作成品。输入：'+JSON.stringify(payload);
   const isStitching=!!stitches&&data.materials[0].kind==='绣';
   const isIncense=!!incense&&data.materials[0].kind==='香';
   const gate=isIncense?incense:data.materials[0].kind==='药'?press:null;
   const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':isIncense?CRAFT_SYSTEM+'\n本次先闻、留香与实际效用由玩家和程序决定，只写香品形貌和整体气息，不规定香气的先后，也不编功效。':CRAFT_SYSTEM;
-  const request=callModel(userMsg,{
-    messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
-    maxTokens:700,
-    expect:'craft',
-    signal:gate?.signal??stitches?.signal
-  });
-  const cancel=()=>{throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});};
-  let raw,order=null;
-  if(gate){
-    const fail=()=>Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});
-    const signal=gate.signal;
-    let rejectAbort;
-    const aborted=new Promise((_,reject)=>{
-      rejectAbort=()=>reject(fail());
-      if(signal.aborted)rejectAbort();
-      else signal.addEventListener('abort',rejectAbort,{once:true});
-    });
-    try{
-      const [output,choice]=await Promise.race([Promise.all([request,gate.result.then(row=>{
-        if(row===null||(!isIncense&&row!==true))throw fail();
-        return row;
-      })]),aborted]);
-      if(signal.aborted)throw fail();
-      raw=output;if(isIncense)order=choice;
-    }catch(e){
-      if(signal.aborted)throw fail();
-      throw e;
-    }finally{signal.removeEventListener('abort',rejectAbort);}
-  }else{
-    raw=await (isStitching?Promise.race([request,stitches.result.then(score=>score===null?cancel():request)]):request)
-      .catch(e=>{if(stitches?.signal?.aborted)cancel();throw e;});
-  }
-  if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
+  const session=isStitching?stitches:gate;
+  const [raw,result]=await workshopResult(userMsg,prompt,session,data.materials[0].kind,job);
+  if(session?.signal?.aborted)throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});
+  checkWorkshopOrder(ticket,input,job);
   const parsed=craftParse(raw,data);
   if(!craftSkillValue(parsed.category))throw new Error('尚未习得成品所需的才艺，未扣材料或精力');
   if(isStitching){
-    stitches.modelReady?.();
-    const result=await stitches.result;
-    if(result===null)cancel();
-    if(state!==s)throw new Error('手作期间存档已切换，成品未入库');
     parsed.quality=embroideryQuality(data,result);
     parsed.stitchPenalty=parsed.quality!==embroideryQuality(data);
   }
+  const order=isIncense?result:null;
+  if(job)job.accepted=true;
   return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials,order),s);
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
@@ -19167,7 +19186,7 @@ const Craft={ // 后端公开接口：供手作面板与调试台调用
    食材 + 精力 + 灵感 → 单独调模型裁定菜式；再离谱也要出成品，只是变成黑暗料理。 */
 function kitchenMetaOf(name){
   const key=String(name||'').trim();
-  if(KITCHEN_MATERIALS[key]){
+  if(Object.hasOwn(KITCHEN_MATERIALS,key)){
     const k=KITCHEN_MATERIALS[key];
     return {kind:'食',tier:Number(k.tier)||1,tags:['食'].concat(k.tags||[])};
   }
@@ -19175,18 +19194,7 @@ function kitchenMetaOf(name){
   if(c&&KITCHEN_SHARED.indexOf(key)>=0)return {kind:'食',tier:Number(c.tier)||1,tags:['食'].concat(c.tags||[])};
   return null;
 }
-function kitchenMaterialsInBag(){ // 厨下可用的食材：同名合并计数
-  if(!state||!Array.isArray(state.inventory))return [];
-  const byName={};
-  for(const it of state.inventory){
-    const n=Number(it&&it.count)||0;
-    if(n<=0||!kitchenMetaOf(it.name))continue;
-    const meta=kitchenMetaOf(it.name);
-    if(!byName[it.name])byName[it.name]={name:it.name,count:0,tier:meta.tier,tags:meta.tags};
-    byName[it.name].count+=n;
-  }
-  return Object.keys(byName).map(k=>byName[k]);
-}
+function kitchenMaterialsInBag(){return workshopMaterials(true)}
 function cookSkillValue(){
   const sk=(state&&state.protagonist&&state.protagonist.skills)||{};
   const key=skillKeyIn(sk,'烹饪');
@@ -19226,17 +19234,19 @@ function cookValidate(input){ // 只校验、不扣料
     if(have<count)errs.push('「'+name+'」不够（有 '+have+' 份，需 '+count+' 份）');
     mats.push({name,count,kind:'食',tier:meta.tier,tags:meta.tags});
   }
+  if(!mats.length&&!errs.length)errs.push('至少放一样食材');
+  if(input?.mode!=null&&!['self','maid'].includes(input.mode))errs.push('请重新选择下厨人');
   if(mats.length>COOK_MAX_KINDS)errs.push('食材至多 '+COOK_MAX_KINDS+' 种');
   const total=mats.reduce((a,m)=>a+m.count,0);
   if(total>COOK_MAX_TOTAL)errs.push('食材总数至多 '+COOK_MAX_TOTAL+' 份');
   const delegated=input?.mode==='maid';
   const cook=delegated?kitchenMaidCooks().find(x=>x.id===input?.maidId):null;
-  const energy=delegated?0:Math.round(Number(input&&input.energy));
+  const energy=delegated?0:Number(input&&input.energy);
   if(delegated){
     if(!cook)errs.push('请选择一位负责膳食的本宫宫女');
     if(kitchenDelegatedThisTurn())errs.push('本旬已请宫女代做');
   }else{
-    if(!Number.isFinite(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
+    if(!Number.isInteger(energy)||energy<COOK_ENERGY_MIN||energy>COOK_ENERGY_MAX)errs.push('精力须在 '+COOK_ENERGY_MIN+'—'+COOK_ENERGY_MAX+' 之间');
     if((Number(state&&state.energy)||0)<energy)errs.push('本旬精力不足（余 '+(Number(state&&state.energy)||0)+'）');
   }
   const inspiration=String((input&&input.inspiration)||'').replace(/\s+/g,' ').trim();
@@ -19246,7 +19256,7 @@ function cookValidate(input){ // 只校验、不扣料
 function cookBuildPayload(data){
   const p=(state&&state.protagonist)||{};
   const sk=p.skills||{},relevant={};
-  for(const k in sk)if(/烹饪|药理|医术/.test(k))relevant[k]=sk[k];
+  if(!data.cook)for(const k of ['烹饪','药理','医术']){const key=skillKeyIn(sk,k);if(key)relevant[key]=sk[key]}
   return {
     time:fmtTime(),place:'小厨房',
     protagonist:{name:p.name,rank:courtLabel(p.rank),adult:protagonistAdult(state),personality:normalizePersona(p.personality),skills:relevant},
@@ -19262,7 +19272,9 @@ function cookParse(raw,data){
   const traits=craftNormalizeTraits(obj.traits);
   const description=craftCleanText(obj.description,60)||`一道${traits[0]||'寻常'}的${data.materials[0]?data.materials[0].name:'家常'}菜。`;
   const effect=craftCleanText(obj.effect||obj.taste,100)||'入口之后，滋味一时说不清。';
-  const dark=obj.dark===true||traits.some(t=>/焦糊|腥|馊|苦涩|怪味|夹生/.test(t));
+  if(obj.dark!=null&&typeof obj.dark!=='boolean')throw new Error('菜式回执缺少明确的成败判断');
+  // 早期接口未返回 dark 时只兼容原有完整标签。明确为正常的菜式不因「无腥气」等描述改判。
+  const dark=obj.dark??traits.some(t=>['焦糊','腥气','馊','苦涩','怪味','夹生'].includes(t));
   const quality=cookCapQuality(craftNormalizeQuality(obj.quality),data.cook?.skill,data.cook?.specialist&&!dark?1:0);
   const usable=obj.usable!==false;
   const pawnable=obj.pawnable!==false;
@@ -19332,7 +19344,7 @@ function cookCommit(data,parsed,s){
     cookEnergy,cookQi:!parsed.dark&&qIdx>=2,cookGlow:!parsed.dark&&qIdx>=4,
     skillGain
   };
-  craftPushItemTo(s,item);
+  const storedItem=craftPushItemTo(s,item);
   if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
     acquiredThisTurn.push({name:item.name,usable:true,pawnable:true});
     if(typeof flushAcquired==='function')flushAcquired();
@@ -19346,47 +19358,23 @@ function cookCommit(data,parsed,s){
   if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name,s===state&&!data.cook&&!item.dark?'cook':'');
   if(typeof syncActionState==='function')syncActionState();
   if(typeof UI!=='undefined'&&UI.updateStatusbar)UI.updateStatusbar();
-  item.skillGain=skillGain;item.wisdomGain=wisdomGain;
-  return item;
+  storedItem.wisdomGain=wisdomGain;
+  return storedItem;
 }
-async function cookMake(input,catching=null){
+async function cookMake(input,catching=null,job=null){
   if(abortCtrl)throw new Error('已有请求正在进行，稍候再下厨');
   const s=state;
   const v=cookValidate(input);
   if(!v.ok){const e=new Error(v.errors[0]||'下厨条件不足');e.cookErrors=v.errors;throw e}
-  const data=v.data;
+  const data=v.data,ticket=job?.ticket||workshopOrder(s,data,true);
   const payload=cookBuildPayload(data);
   const userMsg='请按规则裁定这道菜。输入：'+JSON.stringify(payload);
-  const interactive=catching&&!data.cook;
-  const canceled=()=>Object.assign(new Error('已取消下厨'),{name:'AbortError',cookCancelled:true});
-  const signal=interactive?catching.signal:undefined;
-  if(signal?.aborted)throw canceled();
-  let cancelListener;
-  const cancellation=signal&&new Promise((_,reject)=>{
-    cancelListener=()=>reject(canceled());
-    signal.addEventListener('abort',cancelListener,{once:true});
-  });
-  let raw;
-  try{
-    const model=callModel(userMsg,{
-      messages:[{role:'system',content:COOK_SYSTEM},{role:'user',content:userMsg}],
-      maxTokens:700,
-      expect:'craft',
-      signal
-    });
-    if(interactive){
-      const selection=catching.result.then(ok=>{if(ok!==true)throw canceled()});
-      [raw]=await Promise.race([Promise.all([model,selection]),cancellation]);
-    }else raw=await model;
-  }catch(e){
-    if(signal?.aborted)throw canceled();
-    throw e;
-  }finally{
-    if(cancelListener)signal.removeEventListener('abort',cancelListener);
-  }
-  if(signal?.aborted)throw canceled();
-  if(state!==s)throw new Error('下厨期间存档已切换，菜式未入库');
+  const session=data.cook?null:catching;
+  const [raw]=await workshopResult(userMsg,COOK_SYSTEM,session,'食',job);
+  if(session?.signal?.aborted)throw Object.assign(new Error('已取消下厨'),{name:'AbortError',cookCancelled:true});
+  checkWorkshopOrder(ticket,input,job);
   const parsed=cookParse(raw,data);
+  if(job)job.accepted=true;
   return cookCommit(data,parsed,s);
 }
 const Cook={

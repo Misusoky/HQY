@@ -80,7 +80,7 @@ const PanelGuides=(()=>{
     才艺详情:skip('只列修为、功课与作品，练习入口已在状态和修习页说明'),
     修习练法:[
       tip('@独自苦练','没有谱，也没人教？','点「独自苦练」就能练一次，通常花 15 点精力。同一门练三次能做完一份功课，比如练琴会得到可以献艺的曲目。'),
-      tip('@临帖／读谱','想练得快一点','有这门的谱册可以选「临帖／读谱」。请相熟且技艺更高的人陪练，对方婉拒就按独练算。取消小游戏不耗精力。')
+      tip('@临帖／读谱','想练得快一点','有这门的谱册可以选「临帖／读谱」。请相熟且技艺更高的人陪练，对方婉拒就按独练算。跳过小游戏照常修习，取消不耗精力。')
     ],
     求艺:[
       tip('@往藏书阁寻书','先找本书自己学','点这里找这门才艺的书，借到后花 10 点精力「研读」入门。'),
@@ -96,7 +96,7 @@ const PanelGuides=(()=>{
     手作:[
       tip('.workbench-tabs button.on','材料能做什么？','领过月份例后，就能把材料做成礼物或自己用的东西。先选上面的一类，比如「绣作」。'),
       tip('.workbench-material','放多少料？','同一类的料最多选四种，每种用一份。选好以后，往下挑这次想花多少精力。'),
-      tip('#craftGo','怎样开做？','灵感可以留空。材料、精力都够了再点「开做」，做成后才扣料和精力。')
+      tip('#craftGo','怎样开做？','灵感可以留空。点「开做」，做成后才扣料和精力。走针或等绣品时可以点「取消制作」。')
     ],
     手作结果:skip('成品页已写明品质、用途与入囊结果'),
     小厨房:tip(['.sheet-snav button.on', '.workbench-tabs button.on', '.craftchip'],'先备好食材','做好的菜会放进「行囊」的「食品」里，可以自己吃，也能送人。食材从每月的份例里领，不够可以点顶栏「银两」采买。'),
@@ -544,7 +544,7 @@ const PanelGuides=(()=>{
       if(fold.matches('.craft-formulas'))return '配方';
       if(key==='设置'&&fold.matches('.api-fold'))return fold.querySelector('summary').firstChild.textContent;
       if(fold.matches('.duty-section'))return '分配';
-      if(fold.matches('.piecegroup'))return '作品';
+      if(fold.matches('.piecegroup'))return key!=='修习练法'||fold.querySelector('[data-practice-piece]:enabled')?'作品':undefined;
       const label=fold.querySelector('summary')?.textContent.split(' · ')[0].trim();
       if(Object.hasOwn(tabs[key]||{},label))return label;
       if(key==='藏书阁')return fold.querySelector('.lg-name')?.textContent;

@@ -660,7 +660,10 @@ if (navigator.standalone === true ||
     <p id="goRules">点一个空位落下黑子，堵住白棋最后一口气。</p>
     <div id="goBoard" role="group" aria-label="五路棋盘"></div>
     <p id="goStatus" role="status"></p>
-    <div class="rm-ops"><button type="button" class="btn btn-line" id="goSkip">跳过 · 照常修习</button></div>
+    <div class="rm-ops">
+      <button type="button" class="btn btn-line" id="goCancel">取消修习</button>
+      <button type="button" class="btn btn-line" id="goSkip">跳过 · 照常修习</button>
+    </div>
   </section>
 </div>
 

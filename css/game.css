@@ -681,7 +681,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 .news{background:var(--grain),var(--delta-up);border-radius:2px;padding:10px 12px;font-size:13px;line-height:1.7;color:var(--ink-soft)}
 .news b{color:var(--cinnabar);font-weight:600;font-size:12px;letter-spacing:.2em;display:block;margin-bottom:2px}
 .deltas{margin-top:10px;display:flex;flex-direction:column;gap:6px}
-.delta{display:flex;align-items:center;gap:8px;background:var(--grain),var(--delta-up);border-left:3px solid var(--cinnabar);border-radius:0 2px 2px 0;padding:6px 10px;font-size:13px;font-family:var(--sans)}
+.delta{display:flex;overflow-wrap:anywhere;align-items:center;gap:8px;background:var(--grain),var(--delta-up);border-left:3px solid var(--cinnabar);border-radius:0 2px 2px 0;padding:6px 10px;font-size:13px;font-family:var(--sans)}
 .delta.down{background:var(--grain),var(--delta-down);border-left-color:var(--indigo)}
 .delta .dv{margin-left:auto;font-weight:600;color:var(--cinnabar)}
 .delta.down .dv{color:var(--indigo)}
@@ -1552,10 +1552,10 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .scroll-endings .scroll-claim{display:block;width:auto;margin:6px 0 4px auto;min-height:36px;font-size:13px}
 @media(prefers-reduced-motion:reduce){.achievement-notice{transition:none}}
 /* 数值变动：当场结算的属性／关系变化，压在提示条上方，几息自散 */
-.deltas{position:fixed;left:50%;bottom:calc(148px + var(--sab));transform:translateX(-50%) translateY(10px);z-index:89;min-width:126px;max-width:78vw;padding:7px 13px;border-radius:3px;background:rgba(96,93,86,.9);color:#f7f2e8;font-family:var(--sans);font-size:12.5px;line-height:1.75;letter-spacing:.02em;text-align:center;opacity:0;pointer-events:none;transition:all .22s;box-shadow:0 2px 10px rgba(0,0,0,.16)}
-.deltas.on{opacity:.96;transform:translateX(-50%) translateY(0)}
+#deltas{position:fixed;left:50%;bottom:calc(148px + var(--sab));transform:translateX(-50%) translateY(10px);z-index:89;min-width:126px;max-width:78vw;padding:7px 13px;border-radius:3px;background:rgba(96,93,86,.9);color:#f7f2e8;font-family:var(--sans);font-size:12.5px;line-height:1.75;letter-spacing:.02em;text-align:center;opacity:0;pointer-events:none;transition:all .22s;box-shadow:0 2px 10px rgba(0,0,0,.16)}
+#deltas.on{opacity:.96;transform:translateX(-50%) translateY(0)}
 #deltas :is(em,.em){color:#fffaf0} /* 深底结算浮窗：人名不沿用正文的强调色 */
-.deltas .dl-more{opacity:.62;font-size:11.5px}
+#deltas .dl-more{opacity:.62;font-size:11.5px}
 
 /* 全局设置入口：压在加载/弹窗之上，对话与铺排中也能打开 */
 
@@ -2801,8 +2801,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .stitch-status{color:#765b47;min-height:1.5em}
 #embroideryModal .rm-ops{margin-top:10px}
 #embroideryModal [hidden]{display:none!important}
-#embroideryModal.stitch-practice .rm-ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#embroideryModal.stitch-practice .rm-ops>.btn{min-width:0;padding-inline:4px;white-space:nowrap}
+#embroideryModal .rm-ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#embroideryModal .rm-ops>.btn{min-width:0;padding-inline:4px;white-space:nowrap}
 
 /* 小厨房翻牌：纸笺菜谱与双面食材牌。 */
 #cookCatch{padding:8px;overscroll-behavior:contain}
@@ -2945,6 +2945,8 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .go-card{width:min(365px,100%);max-height:calc(100% - 4px);overflow:auto}
 .go-card #goRules,.go-card #goStatus{font-size:14px;line-height:1.5;margin:.55em 0;color:var(--ink)}
 .go-card #goStatus{min-height:3em}
+.go-card .rm-ops{display:grid;grid-template-columns:2fr 3fr;gap:6px}
+.go-card .rm-ops .btn{min-width:0;padding-inline:3px}
 #goBoard{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));aspect-ratio:1;width:min(100%,275px,46dvh);margin:auto;
   background:linear-gradient(120deg,#e6c99b,#d8ae78);border:1px solid #a77e4e;border-radius:5px;box-shadow:inset 0 0 16px #7c51242f,0 2px 4px #130e121f}
 #goBoard .go-point{position:relative;display:grid;place-items:center;padding:0;min-width:0;border:0;border-radius:0;background:transparent;box-shadow:none;

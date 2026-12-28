@@ -53,6 +53,8 @@ function cancelInFlight(){
   Game._familyRequest?.cancel();
   Game.cancelMarket();
   Game._practiceJob?.cancel();
+  Game._workshopJob?.cancel();
+  Game._workshopDraft?.abort();
   if(typeof Fitting!=='undefined'&&document.getElementById?.('fitting')?.open)Fitting.close();
   sceneCtx?.heirFamily?.controller?.abort();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
@@ -3425,18 +3427,34 @@ const Game={
     const msg=`第${xunNo()}旬第一轮：玩家往马球场观赛（耗精力 ${HORSE_WATCH_COST}）。写场上谁在打球、谁在看台、场边人如何说话；马球是宫中少见的武戏，可带出前朝、武将家眷、帝或宗室的动向，也可只写一场热闹与几句闲话。若触发剧情，停下等玩家应对；若无事，完整结算本旬。事毕回宫，statePatch.location 仍写本宫住处。${leadHint}${pendHint}`;
     this.round1(msg,'马球场·观赛',HORSE_WATCH_COST,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'马球场观赛',returnHome:true,ctx}});
   },
+  // 继承的 visibility 在动画首帧可能仍为 hidden。补聚焦须等弹窗可见，只在原操作还有效且焦点未入窗时执行。
+  focusActivityDialog(live){
+    if(typeof requestAnimationFrame!=='function')return;
+    const modal=document.querySelector('.restmodal.on:is(#goPuzzle,#embroideryModal,#incenseModal,#artsPractice,#cookCatch,#pillModal)');
+    if(!modal||modal.contains(document.activeElement))return;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(live()&&modal.classList.contains('on')&&!modal.contains(document.activeElement))
+        modal.querySelector('h2[tabindex]')?.focus({preventScroll:true});
+    }));
+  },
   // 共享小游戏窗口只归一次操作所有。读档时立即关闭，不让旧 finally 关掉新档的同名窗口。
   async practiceSession(open){
     if(this._practiceJob||!state?.protagonist||phase!=='FOCUS_SELECT')return null;
     const owner=state,turn=state.turn,epoch=runEpoch,p=state.protagonist;
     let session,release,closed=false;
+    const sheet=$('#sheet'),priorInert=sheet?.inert,origin=document.activeElement;
     const cancelled=new Promise(resolve=>{release=resolve});
     const close=cancel=>{
       if(closed)return;
       closed=true;
-      if(this._practiceJob===job)this._practiceJob=null;
+      if(this._practiceJob===job){
+        this._practiceJob=null;
+        if(sheet)sheet.inert=!!priorInert;
+      }
       if(cancel)release(null);
       session?.close(cancel);
+      if(!cancel&&current()&&origin?.isConnected&&sheet?.contains(origin)&&document.activeElement===document.body)
+        origin.focus({preventScroll:true});
     };
     const job=this._practiceJob={cancel:()=>close(true)};
     const current=()=>state===owner&&runEpoch===epoch&&state.turn===turn&&state.protagonist===p;
@@ -3444,6 +3462,8 @@ const Game={
     phase='RESOLVING';
     try{
       session=open(isCurrent);
+      if(sheet)sheet.inert=true;
+      this.focusActivityDialog(isCurrent);
       const score=await Promise.race([session.result,cancelled]);
       if(!score||!isCurrent())return null;
       return {score,valid:()=>current()&&phase==='FOCUS_SELECT'&&!this._practiceJob};
@@ -9194,8 +9214,6 @@ const Game={
       return this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf,r.inkAction);
     }
     else if(r.type==='intel'&&sceneCtx===r.ctx)this.requestCourtIntel(r.choice);
-    else if(r.type==='craft')this.craftRun(r.input);
-    else if(r.type==='cook'&&this._place==='kitchen')this.kitRun(r.input);
     else if(r.type==='newgame'){if(this._createdProtagonist)this.startWorldGen();else this.askNewGame()}
   },
   errRetry(){
@@ -9478,7 +9496,7 @@ const Game={
     const input={materials,energy:craftSel.energy,inspiration:craftSel.inspiration};
     const v=Craft.validate(input);
     if(!v.ok){toast(v.errors[0]||'手作条件不足',3200);return}
-    this.craftRun(input);
+    return this.craftRun(input);
   },
   craftHiddenFormula(id){
     if(phase!=='FOCUS_SELECT')return;
@@ -9489,45 +9507,73 @@ const Game={
     craftSel={mats:{},energy:20,inspiration:'',kind:null};
     UI.renderSheet('手作结果');
   },
-  async craftRun(input){
-    if(!state||!state.protagonist||phase!=='FOCUS_SELECT')return;
-    const origin=state;
-    const validated=Craft.validate(input);
-    if(!validated.ok){toast(validated.errors[0]||'手作条件不足',3200);this.openCraft(false);return}
-    ensureXunBook(); // 先记本旬起点，旬末小结才看得到扣料
+  craftRun(input){return this.runWorkshop(input,false)},
+  kitRun(input){return this.runWorkshop(input,true)},
+  async runWorkshop(input,kitchen,original=null){
+    if(!state?.protagonist||phase!=='FOCUS_SELECT'||this._workshopJob||kitchen&&this._place!=='kitchen')return;
+    const owner=state,epoch=runEpoch;
+    if(original&&(original.owner!==state||original.epoch!==epoch||original.turn!==state.turn))return;
+    const valid=(kitchen?Cook:Craft).validate(input);
+    const issue=original?workshopOrderIssue(original,valid):valid.errors?.[0];
+    const back=()=>kitchen?this.openKitchen(false):this.openCraft(false);
+    if(!valid.ok||issue){toast(issue||'请重新选料',3200);back();return}
+    const ticket=original||workshopOrder(owner,valid.data,kitchen);
+    const kind=valid.data.materials[0].kind;
+    const controller=typeof AbortController!=='undefined'?new AbortController():null;
+    ensureXunBook();
+    this._workshopDraft?.abort();
     UI.closeSheet();
     phase='RESOLVING';
-    lastRequest={type:'craft',input};
-    let stitches,incense,press;
-    const sewing=validated.data.materials[0].kind==='绣';
+    let session,closed=false,busy=false;
+    const current=()=>this._workshopJob===job&&owner===state&&runEpoch===epoch;
+    const close=cancel=>{
+      if(closed)return;
+      closed=true;
+      if(cancel)controller?.abort();
+      if(session)session.close(cancel);
+      else if(busy)UI.hideBusy();
+    };
+    const job=this._workshopJob=lastRequest={type:kitchen?'cook':'craft',busy:true,controller,ticket,
+      live:()=>current()&&phase==='RESOLVING'&&(!kitchen||this._place==='kitchen'),
+      cancel:()=>{if(lastRequest===job)lastRequest=null;if(this._workshopJob===job)this._workshopJob=null;close(true)},
+      run:()=>this.runWorkshop(input,kitchen,ticket)};
+    let item,failure;
     try{
-      if(sewing)stitches=Embroidery.open({canDowngrade:embroideryQuality(validated.data)!==Craft.quality[0]});
-      else if(validated.data.materials[0].kind==='香')incense=IncenseDial.open();
-      else if(validated.data.materials[0].kind==='药')press=PillPress.open();
-      else UI.showBusy('手作中','正在裁料、调香或合药……',true);
-      const item=await Craft.make(input,stitches,incense,press);
-      if(stitches)stitches.close();
-      else if(incense)incense.close();
-      else if(press)press.close();
-      else if(state===origin)UI.hideBusy();
-      if(state!==origin)return;
+      if(kitchen&&!valid.data.cook)session=CookCatch.open(valid.data.materials.map(row=>row.name));
+      else if(!kitchen&&kind==='绣')session=Embroidery.open({canDowngrade:embroideryQuality(valid.data)!==Craft.quality[0]});
+      else if(!kitchen&&kind==='香')session=IncenseDial.open();
+      else if(!kitchen&&kind==='药')session=PillPress.open();
+      else{
+        busy=true;
+        UI.showBusy(kitchen?'下厨中':'手作中',kitchen?'正在备料、起灶、看火……':'正在裁料、调香或合药……',true);
+      }
+      if(session)this.focusActivityDialog(job.live);
+      item=kitchen?await Cook.make(input,session,job):
+        await Craft.make(input,kind==='绣'?session:null,kind==='香'?session:null,kind==='药'?session:null,job);
+    }catch(e){failure=e}
+    if(!current())return;
+    const live=job.live();
+    this._workshopJob=null;
+    close(false);
+    job.busy=false;
+    if(phase==='RESOLVING')phase='FOCUS_SELECT';
+    const errors=failure?.craftErrors||failure?.cookErrors;
+    if(lastRequest===job&&(!live||item||job.accepted||errors||failure?.name==='AbortError'))lastRequest=null;
+    if(!live)return;
+    if(failure){
+      if(errors){toast(errors[0],3200);back();return}
+      if(failure.craftCancelled||failure.cookCancelled){back();return}
+      this.handleCallErr(failure);return;
+    }
+    if(kitchen){
+      cookResult=item;
+      kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
+    }else{
       craftResult=item;
       craftSel={mats:{},energy:20,inspiration:'',kind:null};
-      phase='FOCUS_SELECT';
-      UI.updateStatusbar();
-      UI.openSheet('手作结果');
-    }catch(e){
-      if(stitches)stitches.close();
-      else if(incense)incense.close();
-      else if(press)press.close();
-      else if(state===origin)UI.hideBusy();
-      if(state!==origin)return;
-      phase='FOCUS_SELECT';
-      if(e?.craftCancelled){this.openCraft(false);return}
-      if(e&&e.name==='AbortError')return;
-      if(e&&e.craftErrors){toast(e.craftErrors[0]||'手作条件不足',3200);this.openCraft(false);return}
-      this.handleCallErr(e);
     }
+    UI.updateStatusbar();
+    UI.openSheet(kitchen?'小厨房结果':'手作结果');
   },
   craftAgain(){
     if(!state)return;
@@ -9625,39 +9671,7 @@ const Game={
     const input=this.kitInput();
     const v=Cook.validate(input);
     if(!v.ok){toast(v.errors[0]||'下厨条件不足',3200);return}
-    this.kitRun(input);
-  },
-  async kitRun(input){
-    if(!state?.protagonist||phase!=='FOCUS_SELECT'||this._place!=='kitchen')return;
-    const valid=Cook.validate(input);
-    if(!valid.ok){toast(valid.errors[0]||'下厨条件不足',3200);this.openKitchen(false);return}
-    const s=state;
-    ensureXunBook();
-    UI.closeSheet();
-    phase='RESOLVING';
-    lastRequest={type:'cook',input};
-    let catching;
-    try{
-      if(valid.data.cook)UI.showBusy('下厨中','正在备料、起灶、看火……',true);
-      else catching=CookCatch.open(valid.data.materials.map(row=>row.name));
-      const item=await Cook.make(input,catching);
-      if(state!==s)return;
-      cookResult=item;
-      kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
-      phase='FOCUS_SELECT';
-      UI.updateStatusbar();
-      UI.openSheet('小厨房结果');
-    }catch(e){
-      if(state!==s)return;
-      phase='FOCUS_SELECT';
-      if(e?.cookCancelled){lastRequest=null;this.openKitchen(false);return}
-      if(e?.name==='AbortError')return;
-      if(e?.cookErrors){toast(e.cookErrors[0]||'下厨条件不足',3200);this.openKitchen(false);return}
-      this.handleCallErr(e);
-    }finally{
-      if(catching)catching.close();
-      else UI.hideBusy();
-    }
+    return this.kitRun(input);
   },
   kitAgain(){
     if(!state)return;

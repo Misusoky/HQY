@@ -83,7 +83,8 @@ const Embroidery = (() => {
     const from=document.activeElement;
     title.textContent=practice?'女红走针':'绣绷走针';
     kicker.textContent=practice?'才艺修习 · 女红':'手作 · 绣作';
-    cancelPractice.hidden=!practice;
+    cancelPractice.hidden=false;
+    cancelPractice.textContent=practice?'取消修习':'取消制作';
     modal.classList.toggle('stitch-practice',practice);
     guide.setAttribute('d',pattern.d); name.textContent=pattern.name;
     // 提前绘制初始状态，避免与原工坊收起同一帧时跳过渐进。
@@ -162,18 +163,15 @@ const Embroidery = (() => {
     });
     listen(redraw,'click',()=>{if(confirming){restart();title.focus({preventScroll:true});}});
     listen(warning.querySelector('#embroideryAccept'),'click',()=>{if(confirming)finish();});
-    listen(warning.querySelector('#embroideryCancel'),'click',()=>{
-      if(!confirming||finished)return;
+    function cancelWork(){
+      if(controller.signal.aborted||practice&&finished)return;
       finished=true;setWarning(false);resolve(null);controller.abort();
-    });
-    function cancelTraining(){
-      if(!practice||finished)return;
-      finished=true;resolve(null);controller.abort();
     }
-    listen(cancelPractice,'click',cancelTraining);
-    if(practice)listen(modal,'keydown',e=>{
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelTraining();return}
-      if(e.key==='Tab'){
+    listen(warning.querySelector('#embroideryCancel'),'click',cancelWork);
+    listen(cancelPractice,'click',cancelWork);
+    listen(modal,'keydown',e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelWork();return}
+      if(e.key==='Tab'&&!confirming){
         const buttons=[cancelPractice,reset,done].filter(b=>!b.disabled);
         const i=buttons.indexOf(document.activeElement);
         e.preventDefault();buttons[i<0?(e.shiftKey?buttons.length-1:0):(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus();
@@ -181,11 +179,12 @@ const Embroidery = (() => {
     });
     show();
     gameStatus.textContent=practice?'没达标也照常修习，不降档。':'绣品正在生成，可以先走针。';
-    if(practice)title.focus({preventScroll:true});
+    title.focus({preventScroll:true});
     return {
       result, signal:controller.signal,
       modelReady(){completedModel=true;if(!finished)gameStatus.textContent='绣品已备好，收针后即可查看。';},
-      close(){
+      close(cancelled=false){
+        if(cancelled)cancelWork();
         listeners.abort();setWarning(false);
         if(pointer!==null && board.hasPointerCapture(pointer))board.releasePointerCapture(pointer);
         needle.style.visibility='hidden';
