@@ -996,7 +996,7 @@ test('宗室与宿卫在宫谱妃嫔及皇嗣之后、其他宫人之前',()=>{
 
 test('真实赠物动作与关系阶段分别分类；坏格式可低温纠错，仍需独立核对再交割',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id;state.inventory.push({name:"绣梅荷包",kind:"礼物",count:2,crafted:true});const it=state.inventory.at(-1);const c=R.context(state,id,"这枚绣梅荷包是我送给你的，请收下。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(calls===1)return "回包不完整";if(msg.proposal)return JSON.stringify(msg.format);if(opts.expect!=="dialogueReview"||!msg.valid.step.includes("talk")||!msg.valid.gift.includes("give"))throw Error("没有纠错选项");return JSON.stringify({...msg.context.format,say:"我收下了。",act:"他伸手接过荷包。",step:"talk",gift:"give",you:"yes",he:"yes",basis:msg.context.words,reply:"我收下了。"})}');
+  run('const se=open(),id=se.id;state.inventory.push({name:"绣梅荷包",kind:"礼物",count:2,crafted:true});const it=state.inventory.at(-1);const c=R.context(state,id,"这枚绣梅荷包是我送给你的，请收下。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(calls===1)return "回包不完整";if(msg.proposal)return JSON.stringify(msg.format);if(opts.expect!=="dialogueReview"||!msg.choices.includes("give"))throw Error("没有纠错选项");return JSON.stringify({...msg.format,decision:"give",say:"我收下了。",act:"他伸手接过荷包。",basis:msg.words})}');
   assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
   assert.equal(run('calls'),3);
   assert.equal(run('state.inventory.find(i=>i.name==="绣梅荷包").count'),1);
@@ -1010,4 +1010,16 @@ test('递信宫女本人亲历与玩家身份明确，封中原文不进入知�
   assert.equal(run('c.data.speakerSelf'),'奴婢');
   assert.match(run('c.data.playerIdentity.address'),/小主|娘娘/);
   assert.doesNotMatch(run('JSON.stringify(c.data)'),/未公开的信文/);
+});
+
+test('正式邀帖只由模型回帖决定应允或婉拒，独立核对后每旬只计一帖',async()=>{
+  for(const decision of ['agree','decline']){
+    const {run}=game();
+    run('const id=linked();while(!R.venue(state,id))next();const c=R.context(state,id,"本旬得空，愿相见吗？","invite");const before=state.energy;storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,decision:"'+decision+'",say:"'+(decision==='agree'?'可以，届时相见。':'这次不便赴约。')+'",basis:d.words})}');
+    assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
+    assert.equal(run('calls'),2);
+    assert.equal(run('before-state.energy'),5);
+    assert.equal(run('R.visitReason(state,id)'), '你们本旬已有过约帖。');
+    assert.equal(run('SocialVisits.pending(state).length'),decision==='agree'?1:0);
+  }
 });

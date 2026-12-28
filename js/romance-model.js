@@ -77,7 +77,47 @@ const RomanceModel=(()=>{
       return result;
     }catch(e){console.warn('[私下往来] 回包格式错误');if(e?.invalidJson)e.inkAction=inkAction;throw e}
   }
+  // 已选择实物或正式递帖时，请模型单独判定本次交割/应约。不让礼物动作冒充情意阶段。
+  function actionDraft(c){
+    const invite=c.channel==='invite',{format:unused,...context}=data(c);
+    const choices=invite?c.visits:c.gifts;
+    const format={id:c.key,who:c.id,decision:invite?'decline':'none',say:'',basis:''};
+    if(!invite)Object.assign(format,{act:'',witness:''});
+    const task=invite
+      ?'这是本旬向本人递出的正式邀帖。结合已有关系、当值和允许地点独立判断愿意与否。decision 只能是 agree（本人明确接受实际邀约）或 decline（本人明确婉拒）；若玩家没有实际邀约，只返回 none，不承诺。say 只写不超过100字的本人回帖。不要写动作、旁白或在场人。'
+      :'玩家已选拿出物件；结合本句实际意思判断是否只是展示、赠予或没有交付意图，本人可自主拒收。decision 从 choices 选：none 无交割、show 仅过目、give 玩家确切相赠且本人确切接过、refuse 玩家相赠但本人谢绝。未实际收下就不得说已收；give 时 act 明确写本人接过这一件（不超过60字）。witness 只可填实际看清交割的 nearby 原键，act 须描述当时可见迹象；只是近旁不算目击，否则留空。say 为不超过100字的本人直接原话。此次物件往来不自动确立新关系，不夹带其他行动。';
+    return envelope(voice+'\n'+task+'\n只输出同 format 键的 JSON，id/who 原样照抄，decision 按实际语义从 choices 选。basis 为本轮 words 中的连续原文，勿拼接旧话；即使拒绝也不能擅自更改玩家字句。',{context,words:c.words,choices,nearby:context.near,format});
+  }
+  function actionResult(c,v){
+    const invite=c.channel==='invite',choices=invite?c.visits:c.gifts;
+    if(!v||typeof v!=='object'||v.id!==c.key||v.who!==c.id||!choices.includes(v.decision)||
+      typeof v.say!=='string'||!v.say.trim()||v.say.length>120||
+      Object.keys(v).some(k=>!(invite?['id','who','decision','say','basis']:['id','who','decision','say','basis','act','witness']).includes(k)))return null;
+    const act=invite?'':v.act??'',witness=invite?'':v.witness==='none'?'':v.witness??'';
+    if(typeof act!=='string'||typeof witness!=='string')return null;
+    // 完整引用短原话；长原话必须由模型挑取真实片段。结算依据来自原文而非文字触发规则。
+    const basis=c.words.length<=120?c.words:v.basis;
+    if(typeof basis!=='string'||!basis||!c.words.includes(basis)||basis.length>120)return null;
+    const agreed=['agree','give'].includes(v.decision),declined=['decline','refuse'].includes(v.decision);
+    const r={id:c.key,who:c.id,say:v.say,act,step:'talk',you:agreed||declined?'yes':'unclear',he:agreed?'yes':declined?'no':'unclear',
+      basis,reply:v.say,visit:invite?v.decision:'none',gift:invite?'none':v.decision,mail:'none',reveal:'',witness};
+    return R.validate(c,r)?r:null;
+  }
+  async function actionTurn(c,signal,receipts){
+    const lane=c.face?'story':'other',base=actionDraft(c);
+    let v,r,previous;
+    try{v=await request(base,lane,signal,receipts,true);r=actionResult(c,v)}catch(e){if(!e?.invalidJson||signal.aborted)throw e;previous=e.inkAction}
+    if(!r){
+      previous=previous||receipts.pop()?.inkAction;
+      const prompt=JSON.parse(base[1].content);
+      v=await request([base[0],{role:'system',content:'重新核对实际选择，严格只返回 format 的键，不加其他行动字段。decision 从 choices 中原样选。正确区分收下与拒收、应约与婉拒。'},{role:'user',content:JSON.stringify({...prompt,previous:v??null})}],lane,signal,receipts,true,previous);
+      r=actionResult(c,v);
+      if(!r){console.warn('[私下往来] 专项动作回包校验未过');return false;}
+    }
+    return finishTurn(c,r,signal,receipts,true);
+  }
   async function turn(c,signal,receipts){
+    if(c.channel==='invite'||c.item)return actionTurn(c,signal,receipts);
     const lane=c.face?'story':'other',base=messages(c);
     let r,malformed=false,priorAttempt;
     try{r=await request(base,lane,signal,receipts)}catch(e){if(!e?.invalidJson||signal.aborted)throw e;malformed=true;priorAttempt=e.inkAction;}
@@ -105,8 +145,11 @@ const RomanceModel=(()=>{
       r=await request([base[0],{role:'system',content:correction},{role:'user',content:JSON.stringify({context,previous:r??null,valid:{step:context.allowed,gift:context.gifts,visit:context.visits,mail:context.mailOptions}})}],lane,signal,receipts,false,prior,true);
       if(!R.validate(c,r)){console.warn('[私下往来] 重试校验未过');return false;}
     }
+    return finishTurn(c,r,signal,receipts);
+  }
+  async function finishTurn(c,r,signal,receipts,requireAudit=false){
     let audit;
-    if(R.material(r)){
+    if(requireAudit||R.material(r)){
       const verdict=await request(review(c,r),'other',signal,receipts,true);
       if(verdict?.verdict==='confirmed'&&verdict.id===r.id&&verdict.who===r.who&&
         Object.keys(verdict).every(k=>['id','who','verdict'].includes(k))){
