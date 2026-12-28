@@ -8,6 +8,10 @@ const ButterflyCatalog=(()=>{
     const main=MAIN_LINE_IDS.map(id=>({志向:MAIN_LINES[id].name,开局:MAIN_LINES[id].buff,长赐:MAIN_LINES[id].longBuff}));
     return {
       御前消息:CHAMBER_INTEL,掌宴:FEAST_RULES,地图和场景行动:places,宫门打点银两:CITY_GATE_COST,太医院查妃嫔气血银两:HOSPITAL_PULSE_FEE,
+      寝殿夜话:{互动:Object.values(CHAMBER_ACTS),按钮:Object.values(CHAMBER_BUTTONS),
+        条件:'你与皇帝都须年满十八岁。夜召时「略过」是辞召，「入帐相见」只赴约。传召、递牌、用香或截宠成功都不代表同意。',
+        相处:'你可以说话、献艺、赠礼。互动随关系和心意变化，点亲近的动作只准备询问，发送后双方都愿意、你再确认才会发生。你们都可以拒绝、迟疑或改意。',
+        安寝:'你们确认共寝才记侍寝并有机会怀孕。你点两次分寝按钮就各自安歇。谈心也可改变知心。次晨你辞别回宫，帝来你的住处时由你送驾。'},
       才艺:SKILL_POOL,修习和求师:{知悉才艺好感:SKILL_INTEL_BOND,求师好感:SKILL_TEACH_BOND,师傅才艺严格超过:SKILL_TEACH_MIN},
       宫人差事:SERVANT_DUTY_INFO,子女择师:HEIR_TEACHERS,伪造把柄门槛:FORGED_LEVERAGE_TIERS,品级月俸:rank,命途:main,
       藏书夹页:HIDDEN_FORMULAS.map(f=>({册名:f.title,对应才艺:f.skill==='香'?'香道':'医术',才艺必须严格超过:f.threshold,说明:'进藏书阁后最下方查看，不靠反复翻书抽取'})),

@@ -37,7 +37,7 @@ const groups={
   'intrigue-tutorial', 'butterfly-catalog', 'butterfly', 'precache-singleflight'
     ]
   }:{}),
-  audit:['dialogue-audit']
+  audit:['dialogue-audit','chamber-romance']
 };
 const execAsync=promisify(execFile);
 const nodes=['tests','pass','fail','cancelled','skipped','todo'];

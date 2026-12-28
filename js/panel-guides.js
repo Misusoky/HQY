@@ -319,7 +319,7 @@ const PanelGuides=(()=>{
       宴席:feastHelp,
       承宠:[
         tip('@争取','想多些机会见到皇帝？','点「争取」花 10 点精力递牌子，银两够时还会花 10 两打点，改主意也不退。歇下才知道结果，禁足、有孕或产后调养时不能承宠。'),
-        tip('@静候','想顺其自然？','选「静候」就不用打点，今晚也有机会见到皇帝。若是暂时不想见他，可以选「避宠」，日子久了可能失宠。'),
+        tip('@静候','想顺其自然？','你与皇帝都须年满十八岁。选「静候」也有机会见他，接到夜召仍能辞召。选「避宠」可能失宠。'),
         tip('.chamber-intel','御前消息','贴身侍女好感达到55会提点你。御前总管好感达到20便提前告知翻牌；若原定他人，可费5精力托递话，成算随双方宠爱差变化，尝试会损及对方好感。')
       ],
       邀请:tip(['.sheet-spane .npcrow', '@邀请'],'怎样递帖相邀？','选好活动、看成算，再点人名递帖。当面正式相邀也算本旬这一次，递出就花 5 点精力。约好了，歇下前到「宫务 · 行事」赴约。'),
@@ -418,6 +418,11 @@ const PanelGuides=(()=>{
       成就:tip('.scroll-tabs','你的成就','你获得的成就在本浏览器各档共享。积分可在此领取一次，发到领取时的存档；限定裙装可在下装中试穿。'),
       绘卷:tip('.scroll-endings','这一生何时落幕？','达成条件后可选择此结局，也可继续游玩。落幕会封存本档，想保留此刻可以先手动另存。')},
     chatview:{对证:hearingHelp,宫外交谈:tip('#chatInput','想和对方谈什么？','你可问近况、托事或答复上回的请托。第一次收到回话才扣精力。想日后通书，可先征求对方同意。说完点「结束对话」，你仍在宫外。'),
+      寝殿夜话:[tip('#chatInput','今夜想说什么？','你可以写对白或动作，想聊多久都行。点左上角「返回」暂歇，回来可接着上次的话说。'),
+        tip('#chatInterTrigger','你想靠近他吗？','点「互动」挑一句想问的话。可以补充、改口，发出前也能点掉动作。他也可能迟疑或拒绝。'),
+        tip('#chatEnd','你可以只谈心','想各自安歇，点两次「分寝安置」。分寝不会有孕。天亮后，你再辞别或送驾。')],
+      夜话互动:tip('#chatInter .chat-tool','先问他的心意','亲近的动作只用来询问。你也可以献艺、拿出物品，或收起菜单继续聊天。'),
+      夜话应邀:tip('.night-choice','这一次由你决定','你亲自确认才会继续。可以再等等、婉拒，或开口说别的。牵手、拥抱、亲吻之后仍可叫停，只有确认共寝才可能有孕。'),
       子女聊天:tip('#chatInput','跟孩子说什么？','直接写想说的话，孩子会按自己的年龄、性情和亲密度回应。第一次成功回话才消耗这次相伴的精力。'),
       交割:tip('#chatInterTrigger','说了几件事，怎么核对？','可以直接写，也能点「互动」选物。说清每件托谁、给谁、交多少。等对方接手再看行囊和银两，约好的差事到「宫务 · 行事」逐件查。'),
       求师:tip('#chatInput','师傅答应了吗？','先回应师傅的要求。等她明确准许入门，再到「状态」查看这门才艺。这场求师只计一次精力。'),
@@ -636,7 +641,11 @@ const PanelGuides=(()=>{
     const key=root.id==='placeview'?'place/'+Game._place:aliases[name]||name;
     if(root.id==='placeview' ? !places[Game._place] : !pages[key])return;
     if(key==='chatview'&&!root.querySelector('#chatInput,#chatEnd'))return;
-    const variant=root.querySelector('[data-guide-page]')?.dataset.guidePage;
+    let variant=root.querySelector('[data-guide-page]')?.dataset.guidePage;
+    if(key==='chatview'&&sceneCtx?.night){
+      const menu=root.querySelector('.miao-panel:not([hidden])');
+      if(menu)variant=menu.id==='chatInter'?'夜话互动':menu.id;
+    }
     const sub=variant||child(root,key);
     const parts=entries(key,sub,!!variant);
     const base=parts.at(-1)?.[0];

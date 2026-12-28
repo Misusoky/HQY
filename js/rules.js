@@ -12146,7 +12146,7 @@ function npcLifeRestricted(n){
 }
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
-  if(!npcLifeEligible(id,n)||courtInPeril(id))return;
+  if(!n||!chamberAdults(state,n)||!npcLifeEligible(id,n)||courtInPeril(id))return;
   if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
   if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
   (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
@@ -12942,7 +12942,7 @@ function favorOf(who){
 function nightCharmActive(){ // 子嗣缘符：佩戴中才有效（长期之物 equipped!==false）
   return (state.inventory||[]).some(it=>it&&it.name==='子嗣缘符'&&it.durable&&it.equipped!==false&&(Number(it.count)||0)>0);
 }
-function chamberFavorKey(){return Object.keys(state.relationships||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
+function chamberFavorKey(){return emperorRelKeyIn(state)}
 function chamberFavor(){return favorOf(chamberFavorKey())}
 function chamberRankTier(rank){
   const r=String(rank||'');
@@ -12998,10 +12998,17 @@ function nightMeWeight(intent){
   if(intent&&intent.mode==='strive'&&intent.paid)w*=1.12;
   return Math.max(0,w);
 }
-function nightSummonAllowed(){
-  if(courtDetained(state)||state.pregnancy)return false;
-  if((Number(state.postpartumUntil)||0)>(state.turn||0))return false;
-  const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||0;
+// 只认本档明载的年龄。旧档缺失或另有未成年记录时，不从位份或外貌推断成年。
+function chamberAdults(s,partner=s?.protagonist){
+  const adult=age=>(typeof age==='number'||typeof age==='string'&&/^\d+$/.test(age))&&Number.isSafeInteger(Number(age))&&Number(age)>=18;
+  const emperor=s?.world?.emperor;
+  return adult(partner?.age)&&adult(emperor?.age)&&
+    ['皇帝',emperor.name,emperorRelKeyIn(s)].every(k=>s.npcs?.[k]?.age==null||adult(s.npcs[k].age));
+}
+function nightSummonAllowed(s=state){
+  if(!chamberAdults(s)||courtDetained(s)||s.pregnancy||s.butterflyEnd||s.heqinFinale)return false;
+  if((Number(s.postpartumUntil)||0)>(s.turn||0))return false;
+  const ti=Number(s.protagonist?.attributes?.体质)||0;
   return ti>=30;
 }
 const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,base:50,slope:1.5,bondLoss:2,successLoss:2};
@@ -13020,7 +13027,7 @@ function imperialMessengerName(s=state){
   const id=chamberChief(s);return id?npcLifeName(id,s):'御前内侍';
 }
 function nightNpcEligible(id,n=state.npcs?.[id]){
-  return !!(n&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
+  return !!(n&&chamberAdults(state,n)&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
     !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
 }
 function chamberIntelBond(s,id){return id?layoutRelation(s,id).value:0}
@@ -13043,6 +13050,7 @@ function chamberIntelCurrent(s=state){
   const p=s?.chamberIntel?.plan;return s&&p?.turn===s.turn?p:null;
 }
 function chamberIntelUpdate(){
+  if(state?.bedchamber?.active?.turn===state?.turn)return;
   if(!state?.protagonist||state.tutorialOpening||state.butterflyEnd||state.heqinFinale)return;
   const chief=chamberChief(),cfg=CHAMBER_INTEL;
   if(!chief)return;
@@ -13111,7 +13119,7 @@ function chamberIntelPick(intent,forced,report){
     }
     const name=dispName(p.target);
     report.intercept={who:name,success:won,interrupted:!eligible,bondLoss:p.bondLoss};
-    npcMemoryAdd(p.target,fmtTime()+(won?'御前递话得了召幸，原定的牌子落空。':eligible?'御前递话未能改动召幸。':'当晚召幸另有变故。'));
+    npcMemoryAdd(p.target,fmtTime()+(won?'御前递话改了传召，原定的牌子落空。':eligible?'御前递话未能改动召幸。':'当晚召幸另有变故。'));
   }
   p.settled={pick:{...result},intercept:report.intercept?{...report.intercept}:null};
   return result;
@@ -13152,6 +13160,9 @@ function chamberRecord(rec){
 }
 function nightRecordText(rec){
   if(!rec)return '尚无记档';
+  if(rec.kind==='summoned')return '帝今夜召你相见';
+  if(rec.kind==='company')return '你与帝相伴，分寝安置';
+  if(rec.kind==='declined')return '你辞了夜召';
   if(rec.kind==='me')return '帝召你侍寝';
   if(rec.kind==='npc')return `帝召${rec.who}侍寝`;
   if(rec.kind==='none')return '帝未召人';
@@ -13791,10 +13802,181 @@ function birthChild(report){
   planHeirRites(state,heir);
   report.birth={name,gender,health:heir.health,weak,trait};
 }
+// 夜话的有效动作只来自本场结构化回话。有效＝可以询问，不代表任何一方同意。
+const CHAMBER_ACTS=Object.freeze({hand:'牵手',hug:'拥抱',kiss:'亲吻',share:'共寝'});
+const CHAMBER_BUTTONS=Object.freeze({resume:'继续相处',wait:'再等等',decline:'婉拒',stop:'先停下',
+  separate:'分寝安置',confirm:'确定分寝',skip:'略过晨话',seeOff:'送驾',leave:'辞别回宫'});
+const CHAMBER_REASONS=Object.freeze({
+  summon:'敬事房奉旨传召，帝今夜翻了你的牌子。',
+  strive:'你本旬递了牌子，敬事房传来帝的夜召。',
+  incense:'你用过承恩香，今夜敬事房传召了你。',
+  intercept:'你托御前内侍递了话，帝改了原定的牌子，今夜召你相见。'
+});
+function chamberCurrent(s=state){
+  const b=s?.bedchamber,n=b?.active;
+  return n?.v===1&&n.turn===s.turn&&n.kind==='me'&&n.who===s.protagonist?.name&&n.emperor===s.world?.emperor?.name&&
+    b.last?.turn===s.turn&&b.last.who===n.who?n:null;
+}
+function chamberAvailable(n,s=state){
+  const pick=chamberIntelCurrent(s)?.settled?.pick;
+  return !!n&&n===chamberCurrent(s)&&s.bedchamber.last.kind==='summoned'&&(!pick||pick.kind==='me')&&
+    !s.bedchamber.log.some(r=>r?.turn===n.turn)&&
+    ['summons','together'].includes(n.phase)&&nightSummonAllowed(s)&&!s.emperor?.absence?.reason;
+}
+function chamberTime(n){return n.step>=5?'三更':n.step>=2?'夜深':'入夜'}
+function chamberChoices(n,s=state,initiative=false){
+  if(!chamberAvailable(n,s))return [];
+  // 生疏时给彼此熟悉的余地。帝已叫停，等他自己重新开口，不能靠反复点选催促。
+  if(!initiative&&['emperor','both'].includes(n.distance))return [];
+  const familiar=mlIntimacy(s)>=30||s.bedchamber.log.some(r=>r?.kind==='me')||
+    n.events.some(v=>v.result==='mutual');
+  return Object.keys(CHAMBER_ACTS).filter(k=>k!=='kiss'||familiar);
+}
+function chamberOffer(n,s=state){
+  const o=n?.offer;
+  if(!o||n.phase!=='together'||o.step!==n.step||n.distance||
+    !chamberChoices(n,s).includes(o.action))return null;
+  return (o.player==='request'&&o.emperor==='accept'||o.player==='none'&&o.emperor==='invite')?o:null;
+}
+function chamberEvent(n,action,result,by){
+  n.events.push({step:n.step,action,result,by});
+  if(result!=='mutual'&&n.distance!==by)n.distance=n.distance?'both':by;
+}
+function chamberReact(n,r){
+  // 只记已演出的意向。连玩家的自由输入被理解为同意时，也要等本人按下本次确认。
+  n.step++;
+  n.mood=r.mood;
+  delete n.offer;
+  const {action,player,emperor}=r;
+  const stops=['decline','hesitate','withdraw'];
+  if(player==='request')n.distance=n.distance==='both'?'emperor':n.distance==='player'?'':n.distance;
+  if(stops.includes(player)||stops.includes(emperor)){
+    if(stops.includes(player))chamberEvent(n,action,player,'player');
+    if(stops.includes(emperor))chamberEvent(n,action,emperor,'emperor');
+  }else if(emperor==='invite'||emperor==='accept'){
+    n.distance='';
+    n.offer={action,player,emperor,step:n.step,manner:r.manner};
+  }
+  n.actions=chamberChoices(n).filter(k=>r.actions.includes(k));
+}
+// 拒绝、稍待、叫停即时生效。不依赖生成成功，也不会冲销已发生的相处。
+function chamberPause(n,result){
+  if(!chamberAvailable(n)||n.phase!=='together'||!['decline','hesitate','withdraw'].includes(result))return false;
+  const last=n.events.at(-1);
+  const action=chamberOffer(n)?.action||(result==='withdraw'&&last?.result==='mutual'?last.action:null);
+  if(!action)return false;
+  n.step++;
+  chamberEvent(n,action,result,'player');
+  delete n.offer;
+  return true;
+}
+function chamberAcceptTouch(n,action,step){
+  const o=chamberOffer(n);
+  if(!o||o.step!==step||o.action!==action||action==='share')return false;
+  n.step++;
+  chamberEvent(n,action,'mutual','both');
+  delete n.offer;
+  return true;
+}
+// 回包只表达此刻的意愿与神态，确实发生的动作在你按下确认后才写进实录。
+function chamberTouchText(offer){
+  const {action,manner}=offer;
+  const close=mlIntimacy(state)>=50||state.bedchamber.log.some(r=>r?.kind==='me');
+  const tone=manner||(close?'gentle':'quiet');
+  if(tone==='playful')return {
+    hand:'你把手递给他。他握住了，却将两人的手挪到灯下，让你看墙上那只歪歪斜斜的影子。',
+    hug:'你才靠进他怀里，他便低声笑了。你抬眼看他，他指了指被你压皱的衣襟。',
+    kiss:'你应了声好。他凑近时也笑了，两人轻轻一吻，分开时笑意还在。'
+  }[action];
+  if(tone==='gentle')return {
+    hand:'你递过手去。他握住你的手，拇指在你指节上轻轻一停。',
+    hug:'你走近一步，靠进他怀里。他拢住你的肩，直到你抬起头来。',
+    kiss:'你凑近时，他也迎了上来。一个轻浅的吻落下，又分开。'
+  }[action];
+  return {
+    hand:'你把手放在他掌心。他的手指慢慢合拢，掌心的暖意传了过来。',
+    hug:'你张开双臂。他俯身与你相拥，肩头那点紧绷渐渐松了。',
+    kiss:'你点了头。他才低下头，与你轻轻一吻。'
+  }[action];
+}
+function chamberRest(n,outcome,step){
+  if(!chamberAvailable(n)||n.step!==step)return false;
+  const declined=outcome==='declined',shared=outcome==='shared';
+  if(!['declined','shared','separate'].includes(outcome)||n.phase!==(declined?'summons':'together'))return false;
+  if(shared&&chamberOffer(n)?.action!=='share')return false;
+  n.step++;
+  n.phase=declined?'morning':'rest';
+  n.outcome=outcome;
+  delete n.offer;
+  n.actions=[];
+  if(shared)chamberEvent(n,'share','mutual','both');
+  const rec={time:n.time,turn:n.turn,who:n.who,intent:n.intent,paid:n.paid,
+    kind:shared?'me':declined?'declined':'company',favor:0};
+  rec.note=nightRecordText(rec);
+  if(!declined){
+    const e=state.emperor??={};
+    e.lastContact=xunSerial(state.time);
+    const touches=[...new Set(n.events.filter(v=>v.result==='mutual'&&v.action!=='share').map(v=>CHAMBER_ACTS[v.action]))];
+    const detail=touches.length?'，相互应允后有过'+touches.join('、'):'';
+    const last=n.events.at(-1);
+    const pause=last&&last.result!=='mutual'?
+      (last.by==='player'?'你':'帝')+({decline:'婉拒了这次邀约',hesitate:'想再等一等',withdraw:'示意先停下'})[last.result]+'，彼此没有勉强。':'';
+    const fact='你与帝在'+n.where+'夜话'+detail+'。'+pause+(shared?'你们相约共寝。':'你们各自安寝。');
+    applyEmperorPatch('memories',{text:fact,type:'共历',open:false});
+  }
+  if(shared){
+    const before=mlFavor(state),snapshot=relSnapshotNum(),key=chamberFavorKey();
+    const cap=heqinFavorCap(state);
+    relSetNum(key,Math.min(cap,before+paceDelta(2+(Math.random()<0.35?1:0))));
+    longBuffAfterGains(snapshot);
+    relSetNum(key,Math.min(cap,mlFavor(state)));
+    rec.favor=mlFavor(state)-before;
+    rankBreakRoll('侍寝那夜他心情极好');
+    if(!state.pregnancy&&Math.random()<conceptionChance())startPregnancy();
+  }
+  chamberRecord(rec);
+  return true;
+}
+// 以已展示的前后两句核实谈心。玩家确认动作、模型报出的绝对值均不构成知心依据。
+function chamberBond(n,bond){
+  const changes={same:0,understanding:1,repair:2,dispute:-1};
+  if(!n||n!==chamberCurrent()||n.phase!=='morning'||n.bond||!bond||typeof bond.kind!=='string'||
+    !Object.hasOwn(changes,bond.kind)||typeof bond.player!=='string'||typeof bond.emperor!=='string')return;
+  const witnessed=n.lines.some((l,i)=>{
+    const reply=n.lines[i+1];
+    return l.who==='me'&&l.talk===true&&l.text===bond.player&&reply?.who==='npc'&&
+      reply.evidence?.some(x=>x.type==='say'&&x.text===bond.emperor);
+  });
+  if(!witnessed)return;
+  const old=state.emperor.memories?.find(m=>m.open&&m.text===bond.issue);
+  if(bond.kind==='repair'&&(!old||!['误会','分歧'].includes(old.type)))return;
+  if(old&&(bond.kind==='repair'||old.type==='约定'&&bond.fulfilled===true)){
+    applyEmperorPatch('memories',{...old,open:false});
+  }
+  n.bond=bond.kind;
+  // 不接收模型另编的共同经历。只摘双方确实说过的原话，不把长句截成另一个意思。
+  const text='你说「'+bond.player+'」，帝答「'+bond.emperor+'」。';
+  const type=bond.kind==='repair'?'和解':bond.kind==='dispute'?'分歧':'共历';
+  applyEmperorPatch('memories',{text:text.length<=90?text:'夜话时帝说「'+bond.emperor+'」。',type,open:type==='分歧'});
+  if(changes[bond.kind])applyEmperorPatch('intimacy',mlIntimacy(state)+changes[bond.kind]);
+}
+function chamberMorningText(n){
+  const last=n.events.at(-1);
+  if(n.outcome==='shared')return mlIntimacy(state)>=50?
+    '天蒙蒙亮，帝醒了，却没急着起身。见你也醒着，他把被角往你肩上掖了掖。':
+    '晨光透过帐子。帝先起了身，见你醒来，伸手替你挑起帐帘。';
+  if(last&&last.result!=='mutual')return '清早，你们在外间碰面。帝没有重提昨夜停下的事，只把一盏热茶推到你手边。';
+  if(last?.action==='hand')return '清晨再见，你们隔案而坐。帝垂眼看了看昨夜与你相握的那只手，嘴角微微一弯。';
+  if(last)return '天亮后你走进外间，帝放下茶盏，朝你笑了一下。昨夜的亲近，他没有拿到人前说。';
+  return '你一早出了寝间，帝已在外间束好冠带。他朝窗外望了一眼，提醒你晨间风凉。';
+}
 function resolveNight(prevTurn){
-  const report={turn:state.turn,time:fmtTime(),kind:'alone',who:'',rank:'',intent:'wait'};
+  const b=state.bedchamber??={log:[],last:null,seq:0};
+  if(chamberCurrent())return b.active;
+  if(b.last?.turn===state.turn)return b.report?.turn===state.turn?b.report:b.last;
+  delete b.active;
+  const report=b.report={turn:state.turn,time:fmtTime(),kind:'alone',who:'',rank:'',intent:'wait'};
   const buffBefore=relSnapshotNum(); // 承宠与召幸带来的好感上涨，同样吃命途长赐
-  state.bedchamber=state.bedchamber&&typeof state.bedchamber==='object'?state.bedchamber:{log:[],last:null,seq:0};
   if(!Array.isArray(state.bedchamber.log))state.bedchamber.log=[];
   revivePregnancy(); // 旧档/读档后孕月对齐
   if(state.pregnancy)advancePregnancy(report);
@@ -13810,27 +13992,22 @@ function resolveNight(prevTurn){
     state.xunIntent=null;
     return report;
   }
-  const forced=(state.nightForce!=null&&Number(state.nightForce)===Number(state.turn)&&nightSummonAllowed()); // 承恩香：今夜必得召幸
+  const forced=(state.nightForce!=null&&Number(state.nightForce)===Number(state.turn)&&nightSummonAllowed()); // 承恩香只影响传召
   if(state.nightForce!=null)delete state.nightForce;
   const pick=chamberIntelPick(intent,forced,report);
-  if(pick.kind==='me'){
-    report.kind='me';
-    const rel=state.relationships[chamberFavorKey()];
-    if(rel&&typeof rel==='object'){
-      const before=Number(rel.value)||0,add=2+(Math.random()<0.35?1:0);
-      rel.value=Math.min(heqinFavorCap(state),before+paceDelta(add));
-      report.favor=rel.value-before;
-    }
-    e.lastContact=xunSerial(state.time);
-    e.absence=null;
-    e.memories=Array.isArray(e.memories)?e.memories:[];
-    e.memories.push({xun:fmtTime(),text:intent.mode==='strive'?'承宠：你递了牌子，帝召了你':'承宠：帝召你侍寝',type:'共历',open:false});
-    trimEmperorMemories(e);
-    report.where=Math.random()<0.5?'养心殿':((state.world&&state.world.residence)||state.location||'你的住处');
-    chamberRecord({turn:state.turn,time:fmtTime(),kind:'me',who:state.protagonist.name,note:'帝召主控侍寝',favor:report.favor||0,intent:intent.mode,paid:!!intent.paid});
-    try{if(rankBreakRoll('侍寝那夜他心情极好'))report.rankBreak=true}catch(err){console.warn('[晋位] 破格掷骰失败',err)} // 帝意偶动：资已足时偶开一道破格口子
-    if(!state.pregnancy&&Math.random()<conceptionChance()){startPregnancy();report.conceived=true}
-  }else if(pick.kind==='npc'){
+  if(pick.kind==='me'&&nightSummonAllowed()){
+    // 传召只确定人、地点和缘由。夜账、破格、孕育要等玩家亲自作出决定。
+    const visit=Math.random()>=0.5;
+    const where=visit?(state.world?.residence||'你的住处'):'养心殿';
+    const source=forced?'incense':report.intercept?.success?'intercept':intent.mode==='strive'?'strive':'summon';
+    const who=state.protagonist.name;
+    b.last={turn:state.turn,time:report.time,kind:'summoned',who,note:'帝传夜召，尚未安置'};
+    b.active={...report,v:1,kind:'me',who,emperor:state.world.emperor.name,where,visit,source,paid:!!intent.paid,
+      phase:'summons',step:0,actions:[],events:[],lines:[],ledger:[]};
+    state.xunIntent=null;
+    delete b.report;
+    return b.active;
+  }else if(pick.kind==='npc'&&nightNpcEligible(pick.id)){
     const id=pick.id,n=state.npcs[id]||{};
     report.kind='npc';report.who=dispName(id);report.rank=courtLabel(n.rank,id)||'';
     npcLifeConceive(id);
@@ -13900,15 +14077,20 @@ function dawnReportHtml(r,inBrief=false){
   const rows=[];
   let head='';
   if(r.kind==='me'){
-    head=`本旬末，敬事房的记档上添了你的名字。帝召你侍寝${r.where?`，在${r.where}`:''}。`;
-    rows.push('事毕你回到住处，宫人看你的眼神比往日多了几分小心。');
-    if(r.favor)rows.push(`恩宠 +${r.favor}。`);
-    if(r.conceived)rows.push('敬事房照例记了档。');
+    if(r===chamberCurrent()){
+      head=r.paused?'你暂歇在'+r.where+'。今夜的话还可以接着说。':CHAMBER_REASONS[r.source];
+      rows.push(r.paused?'你已确认的相处都已记下。':
+        r.visit?'帝将驾临你的住处。随侍已在'+esc(r.where)+'外候着。':'引路的宫人提灯候在门外，陪你去养心殿。');
+      if(!r.paused)rows.push('点「略过」，你便辞了今夜的传召。入帐后你可以只谈心，分寝不会有孕。');
+    }else{
+      head='敬事房已经记下你昨夜的传召'+(r.where?'，地点在'+r.where:'')+'。';
+      if(r.favor)rows.push('宠爱 +'+Number(r.favor)+'。');
+    }
   }else if(r.kind==='npc'){
     head=`${when}，帝翻了「${r.who}」的牌子。`;
     if(r.intent==='strive')rows.push('你的牌子也递上去了，到底落到了旁人手里。');
     if(r.intent==='avoid')rows.push('你称病避了牌子；帝便召了旁人。');
-    if(r.gossip)rows.push('转日六宫都在传：'+r.gossip);
+    if(r.gossip)rows.push('转日六宫都在传：'+esc(r.gossip));
   }else if(r.kind==='none'){
     head=`帝近来${r.reason}，${when}未召任何人。`;
     if(r.intent==='strive')rows.push('你的牌子递上去了，帝未召人。');
@@ -13920,15 +14102,13 @@ function dawnReportHtml(r,inBrief=false){
   }
   if(r.intercept){
     const a=r.intercept;
-    rows.push((a.interrupted?'已托内侍递话，当晚召幸另有变故。':a.success?'御前递话得手，原定去'+a.who+'处的牌子改了。':'御前递话未成，原定的牌子未改。')+(a.bondLoss?' '+a.who+'好感 −'+a.bondLoss+'。':''));
+    rows.push(esc((a.interrupted?'你托内侍递了话，当晚召幸另有变故。':a.success?'帝原定去'+a.who+'处。':'你托内侍递话未成，原定的牌子未改。')+(a.bondLoss?' '+a.who+'好感 −'+a.bondLoss+'。':'')));
   }
   if(r.pregnancy)rows.push(`太医请脉：已孕${r.pregnancy.month}月，胎象${r.pregnancy.health}。`);
   if(r.loss)rows.push(`<b style="color:var(--cinnabar)">小月</b>　${esc(r.loss.text)}`);
   if(r.birth)rows.push(`<b style="color:var(--cinnabar)">生产</b>　你诞下${r.birth.gender}「${esc(r.birth.name)}」，${esc(r.birth.health)}${r.birth.weak?'，太医嘱咐仔细将养':''}。`);
-  if(r.kind==='me'&&!r.pregnancy&&!r.birth&&!r.conceived)rows.push('敬事房问要不要留档；你让人记下了。');
   return `<div style="font-size:14px;line-height:1.9;color:var(--ink)">${esc(head)}</div>`
-    +(rows.length?`<div style="font-size:13px;line-height:1.85;color:var(--ink-soft);margin-top:8px">${rows.map(x=>`<div>${x}</div>`).join('')}</div>`:'')
-    +(r.kind==='me'?`<div class="sheet-note" style="margin-top:12px">要入帐，点下面「入帐相见」。</div>`:'');
+    +(rows.length?`<div style="font-size:13px;line-height:1.85;color:var(--ink-soft);margin-top:8px">${rows.map(x=>`<div>${x}</div>`).join('')}</div>`:'');
 }
 /* 外貌/忌惮分档：提示词、剧情对话与面板共用，数值以存档为准 */
 function presenceLook(v){
@@ -16135,7 +16315,7 @@ function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才
   return _crNameDeck.pop();
 }
 function crRollName(){cr.name=crDrawName()}
-function crRollAge(){cr.age=15+Math.floor(Math.random()*4)} // 15—18：只在档内记录，不再让玩家挑
+function crRollAge(){cr.age=18+Math.floor(Math.random()*4)} // 新档以成年入宫，不改旧档年龄
 function crRollFamily(){cr.family=Math.floor(Math.random()*CR_FAMILIES.length)}
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
 const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 体质／才华／外貌各 60 起，另给 10 点自由分配
@@ -17212,7 +17392,7 @@ const SHOP_CATALOG = {
   '承恩香': {kind:'consumable', mode:'instant', cost:60,
     desc:'一匣暗红香末，甜暖里带一点辛，据说是前朝教坊司流出来的方子。',
     usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。',
-    fx:'今夜敬事房必记你的名字：本旬末必得召幸。有孕、产后、气血亏虚或帝不进后宫时用不得。'},
+    fx:'本旬末你将获夜召，是否共寝由你们决定。你与皇帝都须年满十八岁，有孕、产后、气血亏虚或帝不进后宫时用不得。'},
   '壮骨膏': {kind:'consumable', mode:'scene', cost:60,
     desc:'黑亮膏药一方，药气辛辣，专治筋骨亏虚。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',

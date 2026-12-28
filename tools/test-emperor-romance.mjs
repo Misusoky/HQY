@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 function fixture(){
-  const els=new Map(),calls=[],replies=[];
+  const els=new Map(),calls=[],replies=[],storage=new Map();
   const get=id=>{
     if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){},contains(){return false}}});
     return els.get(id);
@@ -13,7 +13,8 @@ function fixture(){
   const ctx=vm.createContext({AbortController,TextDecoder,clearTimeout,setTimeout(){},console,
     window:{addEventListener(){}},navigator:{},location:{search:''},
     document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
-    localStorage:{getItem:()=>JSON.stringify({apiKey:'offline',model:'fake',baseUrl:'https://invalid.example/v1',stream:false})},
+    localStorage:{getItem:k=>storage.get(k)??JSON.stringify({apiKey:'offline',model:'fake',baseUrl:'https://invalid.example/v1',stream:false}),
+      setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     fetch:async(_,opts)=>{
       calls.push(JSON.parse(opts.body).messages);
       const reply=replies.shift();
@@ -30,8 +31,16 @@ function fixture(){
     state.emperor.memories=[{text:'昨夜失约，棋局未下。',type:'分歧',open:true,xun:'去年'}];
     state.emperor.privateMood='怕她以后不愿再等，想先赔罪';
     sceneCtx={who:'皇帝',lines:[],cast:['皇帝'],round:1,ledger:[]};phase='EVENT_CHOICE';
-    const night=()=>{sceneCtx=null;Game._chamberReport={kind:'me',where:'养心殿'};return Game.openChamberScene()};
-    Game.renderSceneOpts=Game.bubble=Game.setChatBg=Game.scrollChatEnd=Game.chatBusy=()=>{};
+    const night=()=>{
+      sceneCtx=null;state.nightForce=state.turn;
+      const n=resolveNight(state.turn);n.where='养心殿';n.visit=false;
+      Game.resumeChamber(n);
+      return Game.openChamberScene();
+    };
+    Game.renderSceneOpts=()=>{phase='EVENT_CHOICE'};
+    Game.bubble=Game.setChatBg=Game.scrollChatEnd=Game.chatBusy=Game.backHome=()=>{};
+    Game.finishXun=()=>{state.turn++;phase='FOCUS_SELECT'};
+    confirmNpcJournal=()=>{};palaceNoticesActive=()=>true;UI.markHtml=s=>s;
     Game.recordSceneActivity=Game.recordNpcRumor=()=>{};
     Game.handleCallErr=e=>{globalThis.err=e.stack};
     Game.homeLocation=()=>'桂宫';UI.syncGlobalBar=UI.updateStatusbar=UI.flashDeltas=()=>{};
@@ -40,6 +49,11 @@ function fixture(){
   return {run,calls,replies,ctx,get};
 }
 const scene=text=>({narrative:'',scene:{state:'ongoing',who:'皇帝',parts:[{type:'say',who:'皇帝',text}]}});
+const nightScene=(text,fields={})=>{
+  const p=scene(text);
+  p.scene.chamber={phase:'together',mood:'略有歉意',action:'none',player:'none',emperor:'none',actions:['hand','hug'],...fields};
+  return p;
+};
 const npc=prompt=>JSON.parse(prompt.split('【本场信息】\n')[1].split('\n')[0]).npc;
 const next=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -66,17 +80,20 @@ test('皇帝各称谓均不带普通初识，六档知心独立于明面宠爱�
 
 test('十份旧版帝设可承接相处倾向，改过一个字也不覆盖，断网夜话各有口吻',()=>{
   const {run}=fixture();
-  const lines=new Set();
+  const lines=new Set(),current=new Set();
   for(let i=0;i<10;i++){
-    run(`state.emperor.memories=[];state.world.emperor.persona=EMP_PRESETS[${i}].legacyText`);
-    assert.equal(run("emperorPersonaText(state)"),run(`EMP_PRESETS[${i}].text`));
+    run(`state.emperor.memories=[];state.world.emperor.persona=LEGACY_EMP_PRESETS[${i}].legacyText`);
+    assert.equal(run("emperorPersonaText(state)"),run(`LEGACY_EMP_PRESETS[${i}].text`));
     assert.match(run("emperorPersonaText(state)"),/私下相处/);
     lines.add(run("Game.chamberOpening('养心殿').parts[0].text"));
     run("state.world.emperor.persona+='。'");
     assert.equal(run("emperorPersonaText(state)"),run("state.world.emperor.persona"));
     assert.doesNotMatch(run('emperorPersonaText(state)'),/私下相处/);
+    run(`state.world.emperor.persona=EMP_PRESETS[${i}].text`);
+    current.add(run("Game.chamberOpening('养心殿').parts[0].text"));
   }
   assert.equal(lines.size,10);
+  assert.equal(current.size,10);
 });
 
 test('实际聊天能问感情，不会被口味、旁人闲话或发出前的办事规则打断',async()=>{
@@ -117,7 +134,7 @@ test('应邀、主动来访均记得上次心情，宴席和办案仍先办事�
 
 test('入帐只取当夜开场，争执可跨旬和解，收尾更新私心且不重复结算数值',async()=>{
   const {run,replies,calls}=fixture();
-  replies.push({...scene('昨夜失约，是朕的过错。'),statePatch:{'emperor.intimacy':0}});
+  replies.push({...nightScene('昨夜失约，是朕的过错。'),statePatch:{'emperor.intimacy':0}});
   await run('night()');
   assert.match(JSON.stringify(calls[0]),/昨夜失约/);
   assert.match(JSON.stringify(calls[0]),/想先赔罪/);
@@ -125,14 +142,25 @@ test('入帐只取当夜开场，争执可跨旬和解，收尾更新私心且�
   assert.match(run("sceneCtx.lines.at(-1).text"),/昨夜失约/);
   assert.match(run("buildSceneSystem('皇帝')"),/【夜话】/);
   assert.match(run("buildSettleMessages('收场')[0].content"),/emperor.privateMood/);
-  run(`sceneCtx.lines.push({who:'me',text:'下回别让我等。'});
-    Game._sceneResolve({scene:{state:'resolve'},statePatch:{emperor:{intimacy:2,privateMood:'想早些赴约',
-      memories:[{text:'昨夜失约，棋局未下。',type:'分歧',open:false}]},'relationships.皇帝.value':2}})`);
-  assert.equal(run('state.emperor.memories.length'),1);
-  assert.equal(run('state.emperor.memories[0].open'),false);
+  replies.push(nightScene('朕记下了。'));
+  await run("Game.sceneRound('下回别让我等。')");
+  const morning=scene('往后朕会先遣人知会你。');
+  morning.scene.state='resolve';
+  morning.scene.chamber={phase:'morning',outcome:'separate',
+    bond:{kind:'repair',issue:'昨夜失约，棋局未下。',player:'下回别让我等。',emperor:'朕记下了。'}};
+  morning.statePatch={emperor:{intimacy:2,privateMood:'想早些赴约',
+    memories:[{text:'伪造的一次赏赐。',type:'共历',open:false}]},'relationships.皇帝.value':2};
+  replies.push(morning);
+  await run(`Game.restChamber('separate',sceneCtx.night.step)`);
+  assert.equal(run('state.emperor.memories.length'),3);
+  assert.doesNotMatch(run('JSON.stringify(state.emperor.memories)'),/伪造/);
+  assert.equal(run("state.emperor.memories.find(m=>m.type==='分歧').open"),false);
+  assert.equal(run("state.bedchamber.log.length"),1);
+  assert.equal(run("state.bedchamber.last.kind"),'company');
+  assert.equal(calls.length,3);
   assert.equal(run('mlFavor(state)'),80);
-  assert.equal(run('mlIntimacy(state)'),92);
-  run('state=normalizeState(JSON.parse(JSON.stringify(state)))');
+  assert.equal(run('mlIntimacy(state)'),94);
+  run('state=normalizeState(JSON.parse(JSON.stringify(state)));Game.resumeChamber(chamberCurrent())');
   assert.match(run("buildSceneSystem('皇帝')"),/想早些赴约/);
   run("applyPatch({'emperor.privateMood':''})");
   assert.equal(run('state.emperor.privateMood'),undefined);
@@ -147,10 +175,10 @@ test('夜话连点只发一次，略过后迟到的回复不打开对话，错�
   assert.equal(calls.length,1);
   assert.ok(get('#dawnOps .btn-primary').disabled);
   run('xunMainQuestCheck=()=>{};Game.closeDawn()');
-  release(scene('迟来的台词。'));
+  release(nightScene('迟来的台词。'));
   await pending;
   assert.equal(run('sceneCtx'),null);
-  const bad=scene('奴婢请安。');
+  const bad=nightScene('奴婢请安。');
   bad.scene.parts[0].who='王贵妃';
   replies.push(bad);
   await run('night()');

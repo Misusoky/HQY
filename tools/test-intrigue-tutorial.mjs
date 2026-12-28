@@ -32,6 +32,8 @@ test('检查实际路由、直达入口、场景、原生窗口和弹窗',()=>{
   check(pages,names.map(k=>aliases[k]||k).concat(ids(rules,/const HOSPITAL_CASE=\{title:'([^']+)'/g)));
   check(pages,['宫外故交','宫外来信','家中来信','当面所托','递信回报','亲眷详情','familyCompose','回府家事']);
   check(tabs.chatview,['宫外交谈','子女聊天']);
+  check(tabs.chatview,['寝殿夜话','夜话互动','夜话应邀']);
+  assert.match(tabs.chatview.夜话应邀.text,/亲自确认.*婉拒.*确认共寝/);
   check(pages,ids(html+ui+game+outside,/\b(?:goSheet|openSheet|renderSheet)\(['"]([^'"]+)/g).map(k=>aliases[k]||k));
   check(places,ids(rules.split('const PLACES={')[1].split('\n};')[0],/^  (\w+):\{name:/gm));
   const windows=html.match(/<(?:dialog|div)\b[^>]*>/g).filter(t=>/^<dialog|class="(?:restmodal|mapview|chatview|placeview|sheet )/.test(t));

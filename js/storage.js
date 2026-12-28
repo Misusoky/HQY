@@ -170,7 +170,8 @@ function saveActionProgress(atStart=false,confirmedAid=false){
   if(!state?.protagonist)return false;
   if(!atStart){
     if(typeof phase==='undefined')return false;
-    const confirmed=confirmedAid===true&&phase==='EVENT_CHOICE'||confirmedAid==='dialogueClosed'&&phase==='RESOLVING';
+    const confirmed=confirmedAid===true&&phase==='EVENT_CHOICE'||confirmedAid==='dialogueClosed'&&phase==='RESOLVING'||
+      confirmedAid==='chamber'&&chamberCurrent()&&['CHAMBER','EVENT_CHOICE','RESOLVING'].includes(phase);
     if(phase!=='FOCUS_SELECT'&&!confirmed)return false;
   }
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
@@ -632,6 +633,53 @@ function normalizeLayoutBook(s){
   }
 }
 
+// 旧 xunDawn 在上一版已经结过夜账，保留为只读通知，绝不合成同意或补掷孕育。
+function normalizeChamberNight(s){
+  const b=s.bedchamber;
+  if(b.report?.turn!==s.turn)delete b.report;
+  const done=b.log.findLast(r=>r&&r.turn===s.turn);
+  if(done)b.last=done;
+  const n=chamberCurrent(s);
+  const cancel=()=>{
+    delete b.active;
+    // 残缺档不能凭传召重新抽人、补演动作或推进孕月。
+    if(!done&&b.last?.turn===s.turn&&b.last.kind==='summoned'){
+      b.last={turn:s.turn,time:b.last.time,kind:'none',who:'',note:'当夜传召中止'};
+      b.report={...b.last,reason:'临时改变安排'};
+    }
+  };
+  if(!n||!chamberAdults(s)||typeof n.where!=='string'||!n.where.trim()||
+     typeof n.visit!=='boolean'||n.where!==(n.visit?s.world?.residence||'你的住处':'养心殿')||
+     typeof n.source!=='string'||!Object.hasOwn(CHAMBER_REASONS,n.source)||
+     !Number.isSafeInteger(n.step)||n.step<0||!Array.isArray(n.lines)||!Array.isArray(n.events)||
+     !['summons','together','rest','morning'].includes(n.phase))return cancel();
+  if(done){
+    // 同一旬已有正式夜账，恢复时以账为准，不再开放选择或计奖。
+    if(!['me','company'].includes(done.kind)||done.who!==n.who)return cancel();
+    n.outcome=done.kind==='me'?'shared':'separate';
+    if(n.phase!=='morning')n.phase='rest';
+  }else if(!chamberAvailable(n,s)||n.outcome||n.phase==='summons'&&n.step!==0||n.phase==='together'&&!n.step)return cancel();
+  delete s.xunDawn;
+  n.paused=n.phase==='together'&&n.paused===true;
+  n.events=n.events.filter(v=>v&&Number.isSafeInteger(v.step)&&v.step>0&&v.step<=n.step&&
+    (v.action==='none'||Object.hasOwn(CHAMBER_ACTS,v.action))&&
+    (v.result==='mutual'?v.by==='both'&&v.action!=='none'&&(v.action!=='share'||done?.kind==='me'):
+      ['decline','hesitate','withdraw'].includes(v.result)&&['player','emperor'].includes(v.by)));
+  n.lines=n.lines.filter(l=>l&&['me','npc','sys','narr'].includes(l.who)&&typeof l.text==='string'&&
+    (l.who!=='npc'||isEmperorInSave(s,l.name)&&Array.isArray(l.evidence)&&l.evidence.every(x=>
+      ['act','say'].includes(x?.type)&&typeof x.text==='string')));
+  n.ledger=Array.isArray(n.ledger)?n.ledger.filter(l=>typeof l==='string').slice(-12):[];
+  if(n.phase==='together'&&!n.lines.some(l=>l.who==='npc'))return cancel();
+  n.gifts=Array.isArray(n.gifts)?n.gifts.filter(x=>x&&typeof x.name==='string'):[];
+  n.itemRefs=Array.isArray(n.itemRefs)?n.itemRefs.map(x=>Number.isInteger(x?.index)?x:{index:-1}):[];
+  n.selections=Array.isArray(n.selections)?n.selections.filter(v=>Number.isInteger(v?.basis)&&isEmperorInSave(s,v.who)):[];
+  n.stopped=Array.isArray(n.stopped)?n.stopped.filter(v=>v&&typeof v.kind==='string'):[];
+  if(!Number.isInteger(n.paymentScene))delete n.paymentScene;
+  if(!['player','emperor','both'].includes(n.distance))delete n.distance;
+  n.actions=n.phase==='together'?chamberChoices(n,s).filter(k=>Array.isArray(n.actions)&&n.actions.includes(k)):[];
+  const last=n.lines.findLast(l=>l.who!=='sys');
+  if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'))delete n.offer;
+}
 function normalizeState(s){
   if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
   normalizeLayoutResults(s);
@@ -806,6 +854,7 @@ function normalizeState(s){
   migrateNpcActivity(s.emperor);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
   revivePregnancy(s); refreshHeirAges(s);
+  normalizeChamberNight(s);
   healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];
   dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条

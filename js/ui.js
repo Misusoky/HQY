@@ -833,7 +833,8 @@ const UI={
     const name=esc(dispName(chief)),bond=chamberIntelBond(state,chief);
     const visit='<button class="btn btn-line" onclick="Game.visitChamberChief()" '+(!phaseOK||courtDetained()||npcVisitedThisXun(chief)||Number(state.energy)<focusEnergyCost('社交拜访')?'disabled':'')+'>拜访'+name+'</button>';
     let body='';
-    if(!p)body='<div class="sheet-note">'+name+'好感 '+bond+' / '+c.chiefBond+' · 可拜访打点</div><div class="setbtns">'+visit+'</div>';
+    if(chamberCurrent())body='<div class="sheet-note">你已收到今夜的传召。</div>';
+    else if(!p)body='<div class="sheet-note">'+name+'好感 '+bond+' / '+c.chiefBond+' · 可拜访打点</div><div class="setbtns">'+visit+'</div>';
     else{
       const target=esc(p.target?dispName(p.target):'');
       body='<div class="sheet-note">'+name+'来话：'+(p.kind==='npc'?'陛下今夜原定去'+target+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。')+'</div>';
@@ -857,19 +858,20 @@ const UI={
     const lowE=(Number(state.energy)||0)<10;
     const banned=courtDetained();
     const revealed=!!chamberIntelCurrent(),attempted=chamberIntelCurrent()?.status==='attempted';
-    const canStrive=!revealed&&!banned&&!preg&&!pp&&!lowE;
+    const adults=chamberAdults(state),unavailable=!adults||!!chamberCurrent()||phase!=='FOCUS_SELECT';
+    const canStrive=!unavailable&&!revealed&&nightSummonAllowed()&&!lowE;
     const opt=(m,label,desc,dis)=>`<button class="nightopt${mode===m?' on':''}" ${dis?'disabled':''} onclick="Game.setNightIntent('${m}')"><span class="no-main">${esc(label)}</span><span class="no-sub">${esc(desc)}</span></button>`;
     let status='尚未打算；不选则按静候。';
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':lowE&&!preg?'精力不足十点，本旬无法打点争取。':'';
+    const hint=!adults?'你与皇帝都须年满十八岁，年龄不明时也不能承宠。':chamberCurrent()?'今夜已有安排。':revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':!nightSummonAllowed()?'你气血不足，今夜不宜承宠。':lowE?'精力不足十点，本旬无法打点争取。':'';
     return this.chamberIntelHtml()+`<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
       ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}
-      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',attempted||banned||preg||pp)}
-      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',attempted||banned||preg||pp)}
-      <div class="sheet-note" style="margin-top:6px">「结束本旬」后结算。</div>
+      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',unavailable||attempted||banned||preg||pp)}
+      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',unavailable||attempted||banned||preg||pp)}
+      <div class="sheet-note" style="margin-top:6px">你结束本旬后才知道是否有夜召。你可以辞召，也可以只谈心、各自安寝。</div>
     </div>`;
   },
   nightLedgerHtml(){ // 状态页：只放主控自己的孕事与皇嗣（帝的侍寝只在旬末通报一句，不留记档）
@@ -2005,12 +2007,14 @@ const UI={
   },
   hideRestTip(){$('#restModal').classList.remove('on')},
   dawnReport(r){
-    Game._chamberReport=r&&r.kind==='me'?r:null;
-    $('#dawnTitle').textContent=r&&r.kind==='me'?'夜召 · 本旬末':'敬事房 · 本旬末';
+    const night=r&&r===chamberCurrent()?r:null;
+    Game._chamberReport=night;
+    $('#dawnTitle').textContent=night?(night.paused?'夜话暂歇':night.visit?'今夜 · 迎驾':'今夜 · 赴召'):'敬事房 · 昨夜';
     $('#dawnBody').innerHTML=this.markHtml(dawnReportHtml(r));
-    $('#dawnOps').innerHTML=r&&r.kind==='me'
-      ? `<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary btn-paper" onclick="Game.openChamberScene()">入帐相见</button>`
-      : `<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>`;
+    $('#dawnOps').innerHTML=night?.paused?
+      `<button class="btn btn-primary btn-paper" onclick="Game.openChamberScene()">${CHAMBER_BUTTONS.resume}</button>`:
+      night?'<button class="btn btn-line" onclick="Game.closeDawn()">略过</button><button class="btn btn-primary btn-paper" onclick="Game.openChamberScene()">入帐相见</button>':
+      '<button class="btn btn-primary" onclick="Game.closeDawn()">记下了</button>';
     $('#dawnModal').classList.add('on');
   },
   courtNewsLine(row,c){

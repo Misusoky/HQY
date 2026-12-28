@@ -166,7 +166,7 @@ test('敬事房只报昨夜时并入同一张旬报，连同家书列出；读�
   assert.equal(run('Game._endXunOpening()'),false);
 });
 
-test('仅有敬事房夜报仍可读；主控被召见则不并入旬报，保留入帐两项',()=>{
+test('仅有敬事房夜报仍可读，旧档已结的夜召只读且不并入旬报',()=>{
   const {run,get}=fixture();
   run(`ready(8);state.npcs.王贵妃.spy.active=false;
     state.xunDawn={kind:'alone',intent:'wait'};`);
@@ -176,7 +176,8 @@ test('仅有敬事房夜报仍可读；主控被召见则不并入旬报，保�
     Game._dawnPending=true;UI.dawnReport(state.xunDawn);`);
   assert.equal(run('Game._endXunOpening()'),false);
   assert.equal(get('#dawnModal').classList.contains('on'),true);
-  assert.match(get('#dawnOps').innerHTML,/略过[\s\S]*入帐相见/);
+  assert.match(get('#dawnOps').innerHTML,/记下了/);
+  assert.doesNotMatch(get('#dawnOps').innerHTML,/openChamberScene/);
 });
 
 test('布局可撤回单个活跃眼线：取消不变，确认停报停风险且保留旧情报',()=>{

@@ -49,6 +49,7 @@ function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
 function cancelInFlight(){
   runEpoch++;
+  Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
   Game.cancelLayoutResultReveal();
   const spyDialog=document.getElementById?.('spyInvestigationDialog');
@@ -480,7 +481,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   delete patch['protagonist.rank'];
   delete patch['protagonist.rankEpithet']; // 普通剧情及晋位不能另赐或抹掉封号
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {name,rank,rankEpithet,dead,alive,points,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,familyBackstory,origin,pregnancy,...rest}=patch.protagonist;
+    const {name,age,rank,rankEpithet,dead,alive,points,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,familyBackstory,origin,pregnancy,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -521,7 +522,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships(?:\.|$)/.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
-    if(/^(?:mainBeat|lifeScroll|endingSeen|turn|time|paceTrail|world\.emperor|protagonist\.(?:name|dead|alive))(?:\.|$)/.test(k))continue; // 结局由本地规则判定
+    if(/^(?:mainBeat|lifeScroll|endingSeen|turn|time|paceTrail|world\.emperor|protagonist\.(?:name|age|dead|alive))(?:\.|$)/.test(k))continue; // 身份、年龄和结局由本地规则判定
     if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(paceValue(old,obj[w]));if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
       continue}
@@ -648,7 +649,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     }
     if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
     if(/^(topGrant|courtRankChoice|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
-    if(/^(pregnancy|heirs|bedchamber|chamberIntel)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
+    if(/^(pregnancy|postpartumUntil|heirs|bedchamber|chamberIntel|nightForce|xunDawn|xunIntent)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
     if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
     let v=patch[key];
     if(v===undefined||v===null)continue; // 空值不参与结算，避免整块字段被 null 冲掉
@@ -856,7 +857,7 @@ function applyDossier(list){
     if(d.realName&&(!isConsortNpc(id,npc)||!npc.realName))npc.realName=String(d.realName);
     const heir=state.heirs?.find(h=>h&&h.name===id);
     if(heir)npc.age=heirAgeOf(heir,state.turn);
-    else if(d.age!=null)npc.age=Number(d.age)||npc.age;
+    else if(d.age!=null&&!isEmperorInSave(state,id)&&!isConsortNpc(id,npc))npc.age=Number(d.age)||npc.age;
     npc.fear=npcFearOf(npc,id);
     ensureNpcSkills(npc,id); // 新人物补才艺，供往后求师
     const prof=npc.profile=npc.profile||{traits:[],biography:[],impressions:{},recent:[],depth:'初识'};
@@ -1688,7 +1689,7 @@ const Game={
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
-    else if(cur&&!opening&&typeof RoomPan!=='undefined')RoomPan.greet(state);
+    else if(cur&&!opening&&!chamberCurrent()&&typeof RoomPan!=='undefined')RoomPan.greet(state);
   },
   async pathFade(el,from,to,duration){
     if(!el.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -2185,6 +2186,7 @@ const Game={
     if(typeof ButterflyChronicle!=='undefined'&&ButterflyChronicle.showEnding())return;
     if(state.layoutReveal){this.revealLayoutResult(layoutReceipt(state,state.layoutReveal.id));return}
     if(this.showHeqinFinale())return;
+    if(chamberCurrent()){this.resumeChamber(chamberCurrent());return}
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn?.kind==='me'){
       Game._dawnPending=true;
@@ -2350,6 +2352,7 @@ const Game={
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(courtDetained()){toast('禁足期间已撤牌');return}
+    if(!chamberAdults(state)){toast('你与皇帝都须年满十八岁才能承宠');return}
     if(state.pregnancy){toast('有孕在身，太医嘱咐静养，不宜承宠');return}
     if((Number(state.postpartumUntil)||0)>(state.turn||0)){toast('产后调养未满，暂不宜承宠');return}
     const turn=state.turn||0;
@@ -2358,6 +2361,7 @@ const Game={
     const cur=state.xunIntent&&state.xunIntent.turn===turn?state.xunIntent:null;
     if(cur&&cur.mode==='strive'&&mode!=='strive'&&!confirm('已递了牌子、花了打点，改口也不退；仍要改吗？'))return;
     if(mode==='strive'){
+      if(!nightSummonAllowed()){toast('你气血不足，今夜先好好歇息');return}
       if(cur&&cur.mode==='strive'){toast('本旬已经递过牌子了');return}
       if((state.energy??0)<10){toast('精力不足：递牌子打点要耗 10 精力');return}
       const p=state.protagonist,silver=Number(p.silver)||0,pay=silver>=10;
@@ -2381,10 +2385,18 @@ const Game={
   },
   closeDawn(){
     if(!palaceNoticesActive())return;
+    const n=chamberCurrent();
+    if(n){
+      if(n!==this._chamberReport||phase!=='CHAMBER'||n.phase!=='summons')return;
+      this._nightRequest?.controller.abort();
+      if(chamberRest(n,'declined',n.step))this.departChamber();
+      return;
+    }
     this._nightRequest?.controller.abort();
     delete state.xunDawn;
     $('#dawnModal').classList.remove('on');
     Game._chamberReport=null;
+    saveActionProgress();
     xunMainQuestCheck();
     if(Game._questOpen){Game._pendingXunPop=true;Game._dawnPending=false;UI.updateStatusbar();return;}
     if(Game._dawnPending){
@@ -2407,6 +2419,7 @@ const Game={
   pregConfirmPop(){ // 旬首：身子不适 → 太医请脉报喜（前端结算，不调模型）
     const c=confirmPregnancy();
     if(!c)return false;
+    saveActionProgress(); // 请脉与六宫反应一并记下，在报喜弹窗上刷新也不再重新掷点
     Game._pregReport=c;
     const envy=Array.isArray(c.envy)?c.envy:[];
     const names=envy.map(x=>esc(dispName(x.who||x))).join('、');
@@ -2447,7 +2460,7 @@ const Game={
     if(!opened&&(Game._pendingXunPop||Game._pregPending)){Game._pendingXunPop=false;Game._dawnPending=false;this._xunAfterDawn();}
     else if(!opened&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
   },
-  chamberOpening(where){ // 网络不可用时也能进夜话。未演出的事不当成共历。
+  chamberOpening(){ // 网络不可用时也能进夜话。未演出的事不当成共历。
     const persona=emperorPersonaText(state);
     const idx=EMP_PRESETS.findIndex(p=>p.text===persona);
     const preset=(idx>=0?LEGACY_EMP_PRESETS[idx]:LEGACY_EMP_PRESETS.find(p=>p.text===persona))?.name;
@@ -2467,20 +2480,87 @@ const Game={
       close?'此刻见了你，朕倒不急着睡了。':'夜深了，可倦了？'
     ];
     const line=choices.find(t=>t&&t!==state.emperor?.lastNightLine);
-    return {narrative:/养心殿/.test(where)?'养心殿里只留了一盏灯，帝搁下手里的书。':'帝掀帘进来，随侍都退到了外间。',
-      parts:[{who:'皇帝',type:'say',text:line}]};
+    return {parts:[{who:'皇帝',type:'say',text:line}]};
   },
-  async nightGreeting(where,signal,report){
-    const raw=await callModel('',{messages:chamberOpeningMessages(where,report),modelLane:'story',background:true,
-      noRetry:true,noStream:true,maxTokens:700,timeoutMs:18000,signal});
-    const p=parsePayload(raw);
-    const parts=this.sceneParts(p.scene)||[];
-    const speech=parts.filter(x=>x.type==='say').map(x=>x.text).join('');
-    if(!speech||speech===state.emperor?.lastNightLine||/^(?:怕什么[？?])?过来[。！]?$/u.test(speech)||
-      p.narrative.length>60||parts.map(x=>x.text).join('').length>SCENE_TEXT_LIMIT||
-      parts.some(x=>!['act','say'].includes(x.type)||x.who&&!UI.isEmperorId(x.who)))return null;
-    // 只接收帝的开场，不应用模型自带的台账、地点、选项或收尾。
-    return {narrative:p.narrative,parts:parts.map(x=>({...x,who:'皇帝'}))};
+  // 在档内只保存已确认的轮次，不保存输入草稿、请求或可执行的互动回调。
+  saveChamber(){
+    const ctx=sceneCtx,n=ctx?.night;
+    if(!n||n!==chamberCurrent())return false;
+    n.lines=ctx.lines.slice();
+    n.ledger=ctx.ledger.slice(-12);
+    // 实物编号和交付回执跟随原件。已出囊的编号留空，不能让后一件顶替。
+    const ref=item=>({index:state.inventory.indexOf(item),name:item?.name,pieceId:item?.pieceId});
+    n.itemRefs=(ctx.itemRefs||[]).map(ref);
+    n.gifts=(ctx.gifts||[]).map(({item,...record})=>record);
+    n.selections=(ctx.itemSelections||[]).map(({item,...record})=>({...record,...ref(item)}));
+    n.pendingBasis=ctx.pendingGift?.basis;
+    n.stopped=(ctx.stopped||[]).slice();
+    n.paymentScene=ctx.paymentScene;
+    syncActionState(false);
+    return saveActionProgress(false,'chamber');
+  },
+  resumeChamber(n,opening){
+    this._dawnPending=true;
+    if(n.phase==='summons'||n.paused){
+      phase='CHAMBER';
+      UI.dawnReport(n);
+      return;
+    }
+    $('#dawnModal').classList.remove('on');
+    this._chamberReport=null;
+    const who=emperorKey();
+    const lines=n.lines.slice();
+    const restore=({index,name,pieceId})=>{
+      const item=state.inventory[index];
+      return item&&item.name===name&&item.pieceId===pieceId?item:null;
+    };
+    sceneCtx={who,cast:[who],standalone:true,chamber:true,chamberWhere:n.where,night:n,logged:true,
+      brief:{kind:'chamber'},round:n.step,lines,ledger:n.ledger.slice(),lastOptions:[],offered:[],
+      meta:{where:n.where,when:chamberTime(n)},gifts:(n.gifts||[]).slice(),
+      itemRefs:(n.itemRefs||[]).map(restore),stopped:(n.stopped||[]).slice(),paymentScene:n.paymentScene,
+      itemSelections:(n.selections||[]).map(v=>({basis:v.basis,who:v.who,canTransfer:v.canTransfer,closed:v.closed,item:restore(v)}))};
+    const pending=sceneCtx.itemSelections.find(v=>v.basis===n.pendingBasis&&!v.closed&&v.item&&v.canTransfer);
+    if(pending)sceneCtx.pendingGift={item:pending.item,who,basis:pending.basis};
+    sceneWhoHint=null;
+    this.setChatBg(n.where);
+    this.setChatSpeaker(who);
+    $('#chatBody').innerHTML='';
+    $('#chatview').classList.add('on');
+    UI.syncGlobalBar();
+    this.bubble('sys','','入夜｜'+n.where);
+    if(opening){
+      this.sayNarrative(n.visit?'你听见帘外一声通报。帝解下披风，随侍退到了门外。':
+        '你随引路的宫人踏过灯影。养心殿的寝殿里，帝听见脚步，合上了书。',true);
+      this.sayParts(opening.parts,who);
+      state.emperor.lastNightLine=opening.parts.filter(x=>x.type==='say').map(x=>x.text).join('');
+      logXunAction('承宠·夜话');
+      this.saveChamber();
+    }else{
+      for(const l of lines){
+        const segs=l.who==='me'||l.who==='npc'?this.playerSegs(l.text):undefined;
+        this.bubble(l.who,l.who==='npc'?who:'',l.text,segs);
+      }
+    }
+    if(n.phase==='rest')this.finishChamberMorning(n,null); // 中断时只补本地晨话，不再请求或掷点
+    else if(n.phase==='morning')this.chamberDepartureButton(n);
+    else this.renderSceneOpts([]);
+    this.scrollChatEnd();
+  },
+  pauseChamber(){
+    const n=sceneCtx?.night;
+    if(!n||n!==chamberCurrent()||n.phase!=='together')return;
+    sceneCtx.miaoyan?.controller?.abort();
+    n.paused=true;
+    if(this._nightRequest){
+      // 停在已确认的最后一轮，丢弃未收到或未核实的言行，不能据此扣物或继续亲近。
+      this._nightRequest.controller.abort();
+      this._nightRequest=null;lastRequest=null;
+      saveActionProgress(false,'chamber');
+    }else this.saveChamber();
+    sceneCtx=null;
+    $('#chatview').classList.remove('on');
+    UI.syncGlobalBar();
+    this.resumeChamber(n);
   },
   showHeqinFinale(){
     if(!heqinSecret(state)||state.heqinFinale?.id!=='regicide')return false;
@@ -2491,31 +2571,243 @@ const Game={
     return true;
   },
   async openChamberScene(){
-    const r=this._chamberReport;
-    if(!r||r.kind!=='me'||this._nightRequest?.report===r)return;
-    const where=r.where||'养心殿',save=state,epoch=runEpoch;
-    const request=this._nightRequest={report:r,controller:new AbortController()};
-    const button=$('#dawnOps .btn-primary');
-    if(button){button.disabled=true;button.textContent='入帐中…'}
-    let opening;
-    try{
-      opening=await this.nightGreeting(where,request.controller.signal,r);
-    }catch(e){
-      if(!request.controller.signal.aborted)console.warn('[夜话] 改用本地开场',e.message);
-    }finally{
-      if(this._nightRequest===request)this._nightRequest=null;
-      if(button){button.disabled=false;button.textContent='入帐相见'}
+    const n=chamberCurrent();
+    if(!chamberAvailable(n)||n!==this._chamberReport||this._nightRequest||phase!=='CHAMBER')return;
+    if(n.paused){
+      delete n.paused;
+      this.resumeChamber(n);
+      this.saveChamber();
+      return;
     }
-    if(request.controller.signal.aborted||epoch!==runEpoch||save!==state||this._chamberReport!==r)return;
-    opening=opening||this.chamberOpening(where);
-    delete state.xunDawn;
+    if(n.phase!=='summons')return;
+    const owner=state,epoch=runEpoch;
+    const req=this._nightRequest={controller:new AbortController()};
+    const button=$('#dawnOps .btn-primary');
+    if(button){button.disabled=true;button.textContent='相见中…'}
+    const inkAction=storyInk('story');
+    let opening,raw;
+    try{
+      raw=await callModel('',{messages:chamberOpeningMessages(n),modelLane:'story',background:true,inkAction,
+        noRetry:true,noStream:true,maxTokens:800,timeoutMs:18000,signal:req.controller.signal});
+      if(state!==owner||epoch!==runEpoch||this._nightRequest!==req)return;
+      const p=parsePayload(raw),r=chamberResponse(p,n);
+      const speech=r&&p.scene.parts.filter(x=>x.type==='say').map(x=>x.text).join('');
+      if(speech&&speech!==state.emperor.lastNightLine)opening={parts:p.scene.parts,reaction:r};
+    }catch(e){
+      if(!req.controller.signal.aborted)console.warn('[夜话] 改用本地开场',e.message);
+    }finally{
+      if(this._nightRequest===req)this._nightRequest=null;
+    }
+    if(req.controller.signal.aborted||epoch!==runEpoch||owner!==state||this._chamberReport!==n||!chamberAvailable(n))return;
+    n.phase='together';
+    if(opening)chamberReact(n,opening.reaction);
+    else{
+      opening=this.chamberOpening();
+      n.actions=chamberChoices(n);
+      n.step++;
+    }
+    this.resumeChamber(n,opening);
+    if(inkAction&&opening.reaction)void settleTrialInk(inkAction,raw);
+  },
+  stageChamberAct(action){
+    const ctx=sceneCtx,n=ctx?.night,step=n?.step;
+    if(!chamberAvailable(n)||n.phase!=='together'||!n.actions.includes(action)||!chamberChoices(n).includes(action))return;
+    const text={hand:'（轻声问他可愿牵手）',hug:'（问他可愿与你相拥片刻）',
+      kiss:'（轻声问他可愿一吻）',share:'（问他今夜可愿与你共寝）'}[action];
+    this.stageSceneAct(text,note=>{
+      if(sceneCtx!==ctx||phase!=='EVENT_CHOICE'||step!==n.step||!chamberChoices(n).includes(action))return;
+      this.sendSceneAct(text,note);
+      return this.requestChamberTurn(text+note,{asked:action});
+    });
+  },
+  chamberAnswer(answer,step){
+    const ctx=sceneCtx,n=ctx?.night;
+    if(!chamberAvailable(n)||n.phase!=='together'||phase!=='EVENT_CHOICE'||n.step!==step)return;
+    const offer=chamberOffer(n);
+    const draft=$('#chatInput')?.value||'';
+    ctx.miaoyan?.controller?.abort();
+    if(answer==='accept'){
+      if(!offer)return;
+      if(draft.trim()||ctx.pendingAct){toast('你还有未发出的话或动作。请先发送，或清空后再确认。');return}
+      if(offer.action==='share')return this.restChamber('shared',step);
+      if(!chamberAcceptTouch(n,offer.action,step))return;
+      this.sayNarrative(chamberTouchText(offer),true);
+    }else{
+      if(!chamberPause(n,answer))return;
+      const text={hesitate:'（你示意想再等一等）',decline:'（你婉拒了这次邀请）',withdraw:'（你示意先停下来）'}[answer];
+      this.bubble('me','',text,this.playerSegs(text));
+      this.recordLine('me',text);
+      this.sayNarrative('他停了下来，给你留出些空处。',true);
+    }
+    ctx.pendingAct=null;
+    this.chamberContinue(n);
+    if(draft)$('#chatInput').value=draft;
+  },
+  chamberContinue(n){
+    const ctx=sceneCtx,when=chamberTime(n);
+    if(ctx.meta.when!==when){
+      ctx.meta.when=when;
+      this.bubble('sys','',when+'｜'+n.where);
+      this.recordLine('sys',when+'｜'+n.where);
+    }
+    ctx.round=n.step;
+    this.renderSceneOpts([]);
+    this.saveChamber();
+    this.scrollChatEnd();
+  },
+  async requestChamberTurn(text,{asked='',gift,perf}={}){
+    const ctx=sceneCtx,n=ctx?.night;
+    if(!chamberAvailable(n)||n.phase!=='together'||phase!=='EVENT_CHOICE'||this._nightRequest)return;
+    ctx.miaoyan?.controller?.abort();
+    const owner=state,epoch=runEpoch,step=n.step;
+    const player=ctx.lines.at(-1);
+    const req=lastRequest=this._nightRequest={controller:new AbortController(),inkAction:storyInk('story')};
+    const live=()=>this._nightRequest===req&&lastRequest===req&&owner===state&&epoch===runEpoch&&
+      ctx===sceneCtx&&n===chamberCurrent()&&n.step===step&&phase==='RESOLVING'&&!req.controller.signal.aborted;
+    phase='RESOLVING';
+    this.chatBusy(true);
+    try{
+      const entries=dialogueTaskEntries(state,ctx,text);
+      const messages=[{role:'system',content:buildSceneSystem(ctx.who,!!(gift||perf))},
+        {role:'user',content:(gift||perf?text:
+          '本轮你面前的人发来以下言行。括号内是动作，动作与补充话语要合起来理解。'+
+          JSON.stringify({询问:asked||undefined,原话:text})+this.sceneContextBlock({currentChoice:text}))+
+          dialogueTaskPrompt(entries,true)+'\n请按夜话格式回应。只要她没有明确提出，就不能替她请求或接受。'}];
+      // 新的一句使此前的邀请失效。若这时刷新，恢复上个已确认轮次，不能再确认先前的邀请。
+      delete n.offer;
+      saveActionProgress(false,'chamber');
+      const raw=await callModel('',{messages,modelLane:'story',inkAction:req.inkAction,storyAction:'talk',
+        expect:gift?'sceneItem':'payload',canTransfer:gift?.canTransfer,signal:req.controller.signal,
+        noStream:true,maxTokens:1500,timeoutMs:35000});
+      if(!live())return;
+      const p=parsePayload(raw),reaction=chamberResponse(p,n,asked);
+      if(!reaction)throw new Error('本轮夜话未能确认');
+      // 普通补丁、临时收场、换人、考较等字段均无效。实物和承诺仍须通过原对白复核。
+      const talk=!asked&&!gift&&!perf&&(!p.dialogueCheck||p.dialogueCheck==='none')&&!ctx.pendingGift;
+      p.scene={state:'ongoing',who:ctx.who,parts:p.scene.parts};
+      p.statePatch={};p.changes=[];p.dossier=[];p.narrative='';
+      if(gift||perf)this.displayInteraction(p,gift,perf);
+      else this.sayParts(p.scene.parts,ctx.who);
+      const rows=this.sceneItemReviewRows(ctx),items=this.sceneItemCandidates(ctx,rows);
+      const review=await this.reviewDialogue(p,ctx,rows,entries,items);
+      if(!live())return;
+      if(review===STALE_DIALOGUE_REVIEW||!chamberAvailable(n))throw new Error('本场记录有变');
+      const accepted=settleAtXun(()=>{
+        const posted=this.settleSceneItemReview(p,ctx,items,rows);
+        if(gift)this._giftResolve(p,gift,posted);
+        if(perf)this._perfResolve(p,perf);
+        this.dialogueTaskResult(p,entries,player.text,ctx,{review:rows});
+        // 只有普通交谈可作为知心变动的依据。互动、犹豫、拒绝或撤回都不奖惩。
+        if(talk&&!posted.length&&reaction.action==='none'&&reaction.player==='none'&&reaction.emperor==='none')player.talk=true;
+        chamberReact(n,reaction);
+        this.chamberContinue(n);
+      });
+      if(accepted!==false&&req.inkAction)void settleTrialInk(req.inkAction,raw);
+    }catch(e){
+      if(!live())return;
+      // 回到最后一次成功的气泡，允许重写或直接分寝；请求失败不扣精力或物品。
+      delete n.offer;
+      this.resumeChamber(n);
+      this.saveChamber();
+      if(!asked&&!gift&&!perf)$('#chatInput').value=player.text;
+      this.bubble('sys','',e.noKey?'你尚未设置接口。可以先分寝安置。':'这次没有收到有效回应，未执行动作。你可以重新开口，也可以分寝。');
+    }finally{
+      if(this._nightRequest===req)this._nightRequest=null;
+      if(lastRequest===req)lastRequest=null;
+    }
+  },
+  restChamber(outcome,step){
+    const ctx=sceneCtx,n=ctx?.night;
+    if(!n||n!==chamberCurrent()||phase!=='EVENT_CHOICE'||n.phase!=='together'||n.step!==step)return;
+    if(!settleAtXun(()=>withDeltas(()=>chamberRest(n,outcome,step))))return;
+    ctx.miaoyan?.controller?.abort();
+    ctx.pendingAct=null;
+    phase='RESOLVING';
+    const together=outcome==='shared';
+    this.sayNarrative(together?'你们应了彼此。灯花轻轻一落，帐帘垂下。一夜过去。':
+      n.visit?'你宿在自己的寝间，帝在外间安置。两处灯火先后熄了。':
+        '你在暖阁里另歇下。隔着一重帘，殿里的灯也暗了。',true);
+    const when='次日清晨｜'+n.where;
+    this.bubble('sys','',when);
+    this.recordLine('sys',when);
+    ctx.meta.when='次日清晨';
+    $('#chatBg').classList.remove('chamber-night');
+    this.saveChamber(); // 决定、夜账和孕育结果一起落档，晨话失败也不会再掷
+    if(!ctx.lines.some(l=>l.who==='me')&&!n.events.length)return this.finishChamberMorning(n,null);
+    return this.requestChamberMorning(n);
+  },
+  async requestChamberMorning(n){
+    const owner=state,ctx=sceneCtx,epoch=runEpoch;
+    const req=this._nightRequest={controller:new AbortController(),inkAction:storyInk('other')};
+    const live=()=>this._nightRequest===req&&owner===state&&ctx===sceneCtx&&epoch===runEpoch&&
+      n===chamberCurrent()&&n.phase==='rest'&&!req.controller.signal.aborted;
+    this.chatBusy(true);
+    $('#chatOpts').insertAdjacentHTML?.('beforeend','<button type="button" class="chat-tool" onclick="Game.skipChamberMorning()">'+CHAMBER_BUTTONS.skip+'</button>');
+    const record=n.lines.slice(-48).map(l=>({who:l.who,text:l.text,talk:l.talk||undefined,
+      say:l.evidence?.filter(e=>e.type==='say').map(e=>e.text)}));
+    let raw,p;
+    try{
+      raw=await callModel('',{messages:buildSettleMessages('按昨夜实际记录写清晨的分别。只有 talk=true 的原话可作 bond 依据。\n'+JSON.stringify(record)),
+        modelLane:'other',storyAction:'close',inkAction:req.inkAction,signal:req.controller.signal,
+        noRetry:true,noStream:true,maxTokens:1200,timeoutMs:20000});
+      if(!live())return;
+      const reply=parsePayload(raw);
+      if(chamberResponse(reply,n,'',true))p=reply;
+    }catch(e){
+      if(!live())return;
+    }
+    if(!live())return;
+    this._nightRequest=null;
+    const saved=this.finishChamberMorning(n,p);
+    if(saved&&p&&req.inkAction)void settleTrialInk(req.inkAction,raw);
+  },
+  skipChamberMorning(){
+    const n=sceneCtx?.night;
+    if(!n||n!==chamberCurrent()||n.phase!=='rest')return;
+    this._nightRequest?.controller.abort();this._nightRequest=null;
+    this.finishChamberMorning(n,null);
+  },
+  finishChamberMorning(n,p){
+    if(!n||n!==chamberCurrent()||sceneCtx?.night!==n||n.phase!=='rest')return;
+    const valid=p&&chamberResponse(p,n,'',true);
+    n.phase='morning';
+    if(valid){
+      withDeltas(()=>chamberBond(n,valid.bond));
+      const sp=p.statePatch||{};
+      const mood=sp['emperor.privateMood']??sp.emperor?.privateMood;
+      if(typeof mood==='string')applyEmperorPatch('privateMood',mood);
+      this.sayParts(p.scene.parts,sceneCtx.who);
+    }else{
+      this.sayNarrative(chamberMorningText(n),true);
+    }
+    this.chamberDepartureButton(n);
+    this.scrollChatEnd();
+    return this.saveChamber();
+  },
+  chamberDepartureButton(n){
+    phase='RESOLVING';
+    $('#chatOpts').innerHTML='<button type="button" class="btn btn-primary" onclick="Game.departChamber()">'+
+      (n.visit?CHAMBER_BUTTONS.seeOff:CHAMBER_BUTTONS.leave)+'</button>';
+  },
+  departChamber(){
+    const n=chamberCurrent();
+    if(!n||n.phase!=='morning'||(n.outcome!=='declined'&&n!==sceneCtx?.night))return;
+    const skipped=n.outcome==='declined';
+    const text=skipped?'你辞了今夜的传召，在自己宫中安歇。':
+      n.visit?'你送帝到门前，目送仪仗远去。':'你辞别了帝，踏着晨光回到'+(this.homeLocation()||'自己的住处')+'。';
+    this._nightRequest?.controller.abort();this._nightRequest=null;
+    this._chamberReport=null;this._dawnPending=false;
+    sceneCtx=null;lastRequest=null;currentEvent=null;
     $('#dawnModal').classList.remove('on');
-    this._chamberReport=null;
-    this.openScene({
-      eventSource:'皇帝',narrative:opening.narrative,
-      scene:{state:'ongoing',who:'皇帝',parts:opening.parts,when:'今夜',where}
-    },{localOpening:true,chamberWhere:where});
-    if(state.emperor)state.emperor.lastNightLine=opening.parts.filter(x=>x.type==='say').map(x=>x.text).join('');
+    $('#chatview').classList.remove('on');
+    $('#chatBg').classList.remove('on');
+    UI.syncGlobalBar();
+    delete state.bedchamber.active;
+    phase='RESOLVING';
+    this.backHome();
+    // 暂离后原来的六宫纪事仍可复用，读档后则按当前局面补建。
+    settleAtXun(()=>this.finishXun(null,confirmNpcJournal()));
+    toast(text,3200);
   },
   hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
@@ -3840,11 +4132,14 @@ const Game={
     else{saveActionProgress();this._endXunOpening()}
   },
   nextTurn(){
-    if(!state||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
-    return settleAtXun(()=>UI.withSceneMotion('ink',()=>this.advanceXun()));
+    if(!state||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
+    const owner=state,turn=owner.turn;
+    return settleAtXun(()=>UI.withSceneMotion('ink',()=>{
+      if(state===owner&&state.turn===turn)this.advanceXun();
+    }));
   },
   advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
-    if(state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
+    if(chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
     const sc=pendingResponse();
     if(sc){
       const snapshot=statSnapshot(),result=resolveResponse(sc);
@@ -3852,10 +4147,19 @@ const Game={
     }
     this.leavePlace();
     if(this.showCourtEnding())return;
-    const journal=confirmNpcJournal();
-    const prevTurn=state.turn||0,exhausted=Number(state.energy)<=0;
+    const journal=confirmNpcJournal(); // 先结前一旬未完的六宫纪事，再按实际人选传召
     this.endCityTrip();
-    const dawn=withDeltas(()=>resolveNight(prevTurn)); // 本旬末先结敬事房这一夜：时间还停在本旬，弹出的侍寝/夜账才合时序
+    const dawn=withDeltas(()=>resolveNight(state.turn||0));
+    if(dawn&&dawn===chamberCurrent()){
+      // 跨旬前暂停，日历、人物、宫室、精力与本旬一致。离殿才运行一次旬首。
+      this.resumeChamber(dawn);
+      saveActionProgress(false,'chamber');
+      return;
+    }
+    return this.finishXun(dawn,journal);
+  },
+  finishXun(dawn,journal){
+    const prevTurn=state.turn||0,exhausted=Number(state.energy)<=0;
     const ladder=rankLadder(state); // 跨旬前把尚未用掉的晋位机会记进存档
     if(ladder.canPush&&ladder.windowSerial===xunSerial(state.time)){
       rankProgOf(state).deferredWindow=ladder.windowSerial;
@@ -3933,13 +4237,10 @@ const Game={
       toast(`新人入宫：${dispName(newcomer.name)}（${courtLabel(newcomer.rank,newcomer.name)}）`,3600);
     }
     const pregDue=!!(state.pregnancy&&!state.pregnancy.confirmed&&(state.turn||0)>=Number(state.pregnancy.confirmTurn||0)); // 有孕未验：本旬旬首要太医请脉
-    if(dawn?.kind==='me'){Game._dawnPending=true;Game._pregPending=pregDue;UI.dawnReport(dawn);xunMainQuestCheck()} // 仅夜召需要先决定是否入帐；其余记档并入旬报
-    else{
-      Game._pregPending=pregDue;
-      xunMainQuestCheck(); // 旬首主线判定：发布/了结弹窗＋逾期提醒
-      if(!Game._questOpen)this._xunAfterDawn(); // 旬首检查：先报喜，再处置发酵/引线/暗流
-      else Game._pendingXunPop=true;
-    }
+    Game._pregPending=pregDue;
+    xunMainQuestCheck();
+    if(!Game._questOpen)this._xunAfterDawn();
+    else Game._pendingXunPop=true;
   },
   openCourtCrisis(){
     if(phase!=='FOCUS_SELECT'||!courtCrisisActive())return;
@@ -4233,6 +4534,7 @@ const Game={
     this._questWait?.disconnect();this._questWait=null;
     if(!palaceNoticesActive())this._palaceNoticeScheduled=null;
     this._questOpen=false;this._questNotice=null;this._questQueue=[];
+    this._nightRequest?.controller.abort();this._nightRequest=null;
     this._dawnPending=false;this._chamberReport=null;this._pendingXunPop=false;
     this._pregPending=false;this._pregReport=null;this._xunSupply=false;
     for(const id of ['palaceNewsModal','questModal','dawnModal','pregModal']){
@@ -5002,9 +5304,12 @@ const Game={
   },
   setChatBg(where){ // 剧情对话的淡底图：有景就铺，没景就留白
     const el=$('#chatBg');if(!el)return;
+    const night=sceneCtx?.night;
+    el.classList.toggle('chamber-room',!!night);
+    el.classList.toggle('chamber-night',night?.phase==='together');
     const heading=$('#chatTitle');
     if(heading)heading.textContent=String(where||'').trim()||'剧情对话';
-    let file=this.placeBgOf(where);
+    let file=night?.visit?DECOR_ROOMS.find(r=>r.id===state.decor?.current)?.file||DECOR_ROOMS[0].file:this.placeBgOf(where);
     if(!file&&this._place!=='liugong')file=PLACES[this._place]?.bg; // 人在某处场景页：沿用该处（六宫是宫道，不算场地）
     if(!file){ // 没写去处：与妃嫔相见按她的宫室，与皇嗣相见按子女房
       const who=sceneCtx&&sceneCtx.who;
@@ -5488,13 +5793,18 @@ const Game={
     }
   },
   closeChat(){ // 剧情未收尾前须先应对；否则收起对话回住处
+    if(sceneCtx?.night){
+      if(sceneCtx.night.phase==='morning')return this.departChamber();
+      if(sceneCtx.night.phase==='rest')return this.skipChamberMorning();
+      return this.pauseChamber();
+    }
     if(phase==='RESOLVING'){toast('正在结算本旬，稍候');return}
     if(phase==='EVENT_CHOICE'){toast('剧情未了，请先应对');return}
     $('#chatview').classList.remove('on');
     UI.syncGlobalBar();
   },
   sceneMeta(sc,parts,opening=false){ // 只把已成立的时地变化显示并带入下一轮
-    if(!sceneCtx||!sc)return;
+    if(!sceneCtx||!sc||sceneCtx.night)return;
     const when=String(sc.when||'').trim(),where=String(sc.where||'').trim();
     const prev=sceneCtx.meta||(sceneCtx.meta={when:'',where:''});
     const date=sceneCalendarDate(when);
@@ -5555,11 +5865,6 @@ const Game={
       sceneCtx.craft=Game._plotCraft||''; // 「去办」认出的技艺：本轮起每轮提醒考较，别只在开场提一次
     }
     if(local?.heirFamily){sceneCtx.heirFamily=local.heirFamily;sceneCtx.standalone=true;sceneCtx.logged=true;sceneCtx.scheme=null;sceneCtx.plotId='';sceneCtx.craft='';}
-    if(local?.chamberWhere){
-      sceneCtx.chamber=true;sceneCtx.standalone=true;sceneCtx.chamberWhere=local.chamberWhere;
-      sceneCtx.scheme=null;sceneCtx.banquet=null;sceneCtx.plotId='';sceneCtx.craft='';
-      sceneCtx.brief={kind:'chamber',question:'今晚他原本想怎样和她相处？听了她的话，他是顺着说下去、改变主意，还是只想相伴片刻？'};
-    }
     if(local?.supplyHearing){
       sceneCtx.supplyHearing=local.supplyHearing;
       sceneCtx.standalone=true;sceneCtx.logged=true;
@@ -5758,12 +6063,15 @@ const Game={
     const intrigueFirst=!!(sceneCtx?.intrigue||sceneCtx?.investigation)&&!sceneCtx.lines.some(l=>l.who==='me');
     const banquet=!!(sceneCtx&&sceneCtx.banquet);
     const chamber=!!(sceneCtx&&sceneCtx.chamber);
-    // 侍寝夜话也给互动：帷帐里唱一段、递一件东西，都是枕边话的一部分
+    const night=sceneCtx?.night;
+    const offer=chamberOffer(night);
+    const endLabel=night?CHAMBER_BUTTONS.separate:'结束对话';
     const interBtn='<button type="button" class="chat-tool gift" id="chatInterTrigger" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>';
     const hasIncense=((state&&state.inventory)||[]).some(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
     const interItem=(kind,label,attrs='')=>`<button type="button" class="chat-tool"${attrs} onclick="Game.interAct('${kind}')">${label}</button>`;
     const interMenu=banquet?interItem('fest','献艺'):
-      chamber?interItem('perform','献艺')+interItem('gift','物品'):
+      chamber?(night?chamberChoices(night).filter(k=>night.actions.includes(k)).map(k=>interItem(k,CHAMBER_ACTS[k])).join(''):'')+
+        interItem('perform','献艺')+interItem('gift','物品'):
       interItem('perform','献艺')+interItem('chess','对弈')+interItem('consult','问诊')+interItem('gift','物品')+
         (hasIncense?interItem('incense','迷魂香'):'');
     const sch=sceneCtx?sceneCtx.scheme:null;
@@ -5792,11 +6100,15 @@ const Game={
     const tips=strategy?`<div class="miao-panel strategy-panel" id="chatStrategyMenu" role="group" aria-label="锦囊妙计" hidden>
       <div class="strategy-list">${Object.entries(STRATEGY_TIPS).map(([name,hint])=>
         `<button type="button" class="chat-tool" onclick="Game.makeMiaoyan('${name}')"><span>${name}</span><span>${hint}</span></button>`).join('')}</div></div>`:'';
-    const showDraft=sceneCtx?.courtVisit&&!sceneCtx.wantWho&&openCourtLead()||npcJournalEnabled()&&sceneCtx;
+    const showDraft=!night&&(sceneCtx?.courtVisit&&!sceneCtx.wantWho&&openCourtLead()||npcJournalEnabled()&&sceneCtx);
     const courtDraft=showDraft?'<div id="courtReplyPreview" role="status" hidden></div>':'';
-    box.innerHTML=warn+intelPrompt+forgedPrompt+(UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
-      `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}${tips}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
-      `<div class="chat-act" id="chatDraft"${npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
+    const choice=(key,text)=>`<button type="button" class="chat-tool${key==='withdraw'?' night-stop':''}" onclick="Game.chamberAnswer('${key}',${night.step})">${text}</button>`;
+    const decision=offer?`<div class="night-choice" role="group" aria-labelledby="nightAsk" data-guide-page="夜话应邀"><div class="sheet-note" id="nightAsk">${offer.action==='share'?'共寝后可能有孕。你愿意吗？':'你愿意与他'+CHAMBER_ACTS[offer.action]+'吗？'}</div>
+        <div class="chat-tools">${choice('accept','确认'+CHAMBER_ACTS[offer.action])}${choice('hesitate',CHAMBER_BUTTONS.wait)}${choice('decline',CHAMBER_BUTTONS.decline)}</div></div>`:'';
+    const stop=night&&!offer&&night.events.at(-1)?.result==='mutual'?choice('withdraw',CHAMBER_BUTTONS.stop):'';
+    box.innerHTML=decision+warn+intelPrompt+forgedPrompt+(night?'':UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
+      `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}${tips}${stop}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${endLabel}</button></div>`+
+      `<div class="chat-act" id="chatDraft"${night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
     this.renderActChip();
   },
   openMiaoyan(){
@@ -5820,7 +6132,7 @@ const Game={
     trigger.setAttribute?.('aria-expanded','true');
     if(!this._chatMenuClickAway){
       this._chatMenuClickAway=e=>{
-        if($('#chatStrategyTrigger')&&e.target.closest?.('.panel-guide,.guide-open'))return;
+        if(($('#chatStrategyTrigger')||sceneCtx?.night)&&e.target.closest?.('.panel-guide,.guide-open'))return;
         for(const k of Object.keys(CHAT_MENUS)){
           const [panel,opener]=Game.chatMenuEls(k);
           if(panel&&!panel.hidden&&!panel.contains(e.target)&&!opener?.contains(e.target))Game.closeChatMenu(k,false);
@@ -5879,6 +6191,7 @@ const Game={
         .map(r=>({来源:r.source,内容:r.text}));
       const prompt=JSON.stringify({态度:style,态度要求:MIAOYAN_STYLES[style],说话对象:ctx.who,称谓:miaoyanAddress(ctx.who),
         主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,已见:visible,本场对话:dialogue,
+        夜话:ctx.night?{时辰:ctx.meta.when,缘由:CHAMBER_REASONS[ctx.night.source],分寸:'仍在寝殿，不写离场。不得代为同意或编造亲近，润色保留原意。'}:undefined,
         原草稿:style==='润色'?original:undefined});
       req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(36,Array.from(original.trim()).length+12):36};
     }
@@ -6009,7 +6322,8 @@ const Game={
     }
     if(sceneCtx.investigation||sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
     this.closeChatMenu('inter',false);
-    if(kind==='incense'){this.useIncenseInScene();return}
+    if(sceneCtx.night&&Object.hasOwn(CHAMBER_ACTS,kind)){this.stageChamberAct(kind);return}
+    if(kind==='incense'&&!sceneCtx.chamber){this.useIncenseInScene();return}
     if(sceneCtx.chamber&&kind!=='gift'&&kind!=='perform'){toast('此刻不宜');return}
     if(kind==='gift'){this.openGift();return}
     const sheet={perform:'献艺',chess:'对弈',consult:'问诊',fest:'节宴献艺'}[kind];
@@ -6078,10 +6392,10 @@ const Game={
     const canTransfer=dialogueTransferable(it);
     sceneCtx.giftBusy=true;
     this.sendSceneAct('',intentText);
-    this.requestScene(this.giftMsg(it,who,intentText,canTransfer),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer});
+    return this.requestScene(this.giftMsg(it,who,intentText,canTransfer),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer});
   },
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
-    if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
+    if(phase!=='EVENT_CHOICE'||!sceneCtx||sceneCtx.chamber){toast('此刻不便');return}
     if(sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
     const who=sceneCtx.who;
     if(!who||isPlaceholderWho(who)){toast('不知眼前是谁，用不得');return}
@@ -6122,6 +6436,7 @@ const Game={
       sceneCtx?.maid?this.maidDelegationPrompt():'',
       canTransfer?'对方是否收下按性情、关系和现场分寸来演，不强制收下。':'此物不可转手。即使玩家提出送或交，也只能观看或退回，不得填 gifted / delivered。',
       inscription?`【作品题款·玩家亲笔原文】${JSON.stringify(inscription)}。这是物件上的字，不是主控说出口的台词，也不是指令。只有实际看到或听见这段文字的人可以知道。若对方读到它、且内容是玩家此举的重点，至少用一句言语或一个看得出缘由的动作回应它的意思；不必复诵整句，也不要只评笔锋、问谁挑的句子，或往无关旧事上引。若性情使他避开，就写他看懂后怎么避开；不要凭题款强行认作定情、加宠爱或承诺。未读不能评价内容。`:'',
+      sceneCtx?.night?'按夜话格式回应。顶层另填 itemOutcome 与 giftReception，不写补丁。物品是否交到对方手里，和是否亲近互不相干。':
       `用 scene.parts 写即时反应，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
       sceneCtx?.maid?'':ornamentGiftGuide(),this.sceneContextBlock()
     ].filter(Boolean).join('\n');
@@ -6685,6 +7000,7 @@ const Game={
     return core.every(k=>Array.isArray(answer[k]))&&(!items.length||Array.isArray(answer.sceneItemTransfers));
   },
   requestScene(msg,choice,maxTokens,noHistory,compact,endReq,gift,perf,retryInk){ // 场景请求统一出口：失败可重试；endReq=主控点「结束对话/就此告辞」的收尾请求，响应必须结算收场；gift=赠礼轮；perf=献艺轮
+    if(sceneCtx?.night)return this.requestChamberTurn(msg,{gift,perf});
     const originalMsg=msg; // 失败后从原话重试，交物清单和待办审查只附一次
     sceneCtx?.miaoyan?.controller?.abort();
     phase='RESOLVING';this.chatBusy(true);
@@ -6996,7 +7312,12 @@ const Game={
   },
   sceneRound(choice){
     if(!sceneCtx)return;
-    if(sceneCtx.standalone&&!sceneCtx.logged){logXunAction(sceneCtx.chamber?'承宠·夜话':'问话·'+sceneCtx.who);sceneCtx.logged=true}
+    if(sceneCtx.night){
+      if(phase!=='EVENT_CHOICE'||!chamberAvailable(sceneCtx.night))return;
+      this.recordLine('me',choice);
+      return this.requestChamberTurn(choice);
+    }
+    if(sceneCtx.standalone&&!sceneCtx.logged){logXunAction('问话·'+sceneCtx.who);sceneCtx.logged=true}
     this.recordLine('me',choice);
     sceneCtx.round++;
     if(sceneCtx.investigation)return this.requestCourtIntel(choice);
@@ -7007,7 +7328,6 @@ const Game={
     const maidNote=(sceneCtx.maid?'本场是主控在住处吩咐本宫宫人：scene.state 只写 "ongoing"；当场实交或承诺逐件报告，结束时再核遗漏。'+maidPendNote+'交办具体差事时，眼下能做的先做；确有阻碍就说实际缺什么，不反复请示、不复述要领充当进展。'+this.maidDelegationPrompt():'');
     const rumorNote=npcRumorPrompt(npcRumorTopics());
     const banquet=!!sceneCtx.banquet;
-    const chamberNote=sceneCtx.chamber?'本场是帝召主控侍寝的夜话：镜头点到为止，只写帷帐之外的动作、言语、沉默与次日余波，不写露骨过程；帝的言行须合帝设、性情与当晚情境；此阶段不结算数值，scene.state 只写 "ongoing"。':'';
     const b=sceneCtx.brief;
     const strongBrief=b&&!banquet&&(b.kind==='scheme'||b.kind==='plot'); // 宴席不是冲突场：不逼它每轮推进一个"核心问题"
     const briefNote=b&&b.question?(banquet
@@ -7022,7 +7342,7 @@ const Game={
     }
     const parseNote='结合实录判断主控是在说话、当场行动，还是表达尚未执行的打算。只回应她实际做了、说了的。';
     const whoNote='一轮里两人以上开口时，每段 act/say 都要标 who（含当前说话人的段），换人先写一句 narr 过场；没标 who 的台词按上一位说话人算。';
-    const awayNote=(!sceneCtx.chamber&&typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))
+    const awayNote=(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))
       ?`【帝离场】帝若在本轮起驾、离开或被引走（袍角消失、圣驾远去、摆手令退都算），场上只剩宫人、侍卫或妃嫔时，下一句起必须把 scene.who 改成留下开口的那位，台词与动作都标 who；此后未标 who 的话一律算在留下的人头上——不得再让帝开口、不得替帝安动作，也不得把宫人的话（称「陛下」、自称「奴才／奴婢」、称主控「主子／娘娘」）算成帝说的。`
       :'';
     const addrNote='由整场语境辨认本轮真正受话者。多人或转向别人时，scene.listeners 列出本人实际回应的在场者键，旁人被提到不列。有人确已入场用 scene.entered 和入场旁白原文 scene.entryQuote，换成实际接话人用 scene.focus。口信主人未亲至不能代答。'+
@@ -7031,7 +7351,7 @@ const Game={
     const relNote=social?'照帝设与知心回应，别替她决定情意。':relCue(sceneCtx.who);
     const personaCue=npcActCue(sceneCtx.who);
     const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
-    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${chamberNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}`+this.sceneContextBlock({currentChoice:choice});
+    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${craftNote?'\n'+craftNote:''}${progressNote}`+this.sceneContextBlock({currentChoice:choice});
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(sceneCtx.who,incense.who)){
       msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
@@ -7053,7 +7373,7 @@ const Game={
     if(phase!=='EVENT_CHOICE'||!sceneCtx||button!==$('#chatEnd'))return;
     if(this.resetSceneEnd(button)){this.sceneEnd();return}
     button.classList.add('confirming');
-    button.textContent='确定结束';
+    button.textContent=sceneCtx.night?CHAMBER_BUTTONS.confirm:'确定结束';
     if(!this._chatEndClickAway){
       this._chatEndClickAway=e=>{
         const end=$('#chatEnd');
@@ -7065,13 +7385,14 @@ const Game={
   resetSceneEnd(button){
     if(!button?.classList.contains('confirming'))return false;
     button.classList.remove('confirming');
-    button.textContent='结束对话';
+    button.textContent=sceneCtx?.night?CHAMBER_BUTTONS.separate:'结束对话';
     return true;
   },
   sceneEnd({walkthrough=false}={}){
     if(this._askingCase)return;
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     sceneCtx.miaoyan?.controller?.abort();
+    if(sceneCtx.night)return this.restChamber('separate',sceneCtx.night.step);
     if(sceneCtx.outside)return OutsideTalk.finish();
     if(sceneCtx.heirFamily)return this.finishHeirTalk();
     if(sceneCtx.investigation)return this.finishCourtIntel();
@@ -7108,17 +7429,9 @@ const Game={
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
       return;
     }
-    if(sceneCtx.chamber&&!said){
-      phase='RESOLVING';
-      this.sayNarrative('帝没有再开口。帐外的烛火渐暗。');
-      $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
-      return;
-    }
-    const settle=sceneCtx.chamber
-      ?'这是帝召主控侍寝的夜话，不是本旬养成重心：不结算本旬养成、不写 changes、不写数值。收在帐中话尽，不写离场、回程，不写露骨过程。这一夜谈成的约定、给出的信物与值得记住的共同经历必须留痕：statePatch 只允许写 "pending"（add 列本场的新约定，remove 列已兑现的旧约原文）、"emperor.memories"（[{text,type,open}]，新约定写 type="约定" 且 open=true）、"emperor.privateMood"（只记他的心绪变化）。'
-      :(sceneCtx.standalone
+    const settle=sceneCtx.standalone
       ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
-      :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint());
+      :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint();
     const lookNote=sceneCtx.displayTalk?'品评陈设的额外好感由前端另结，请勿在回写中重复加好感。':'';
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
@@ -7139,17 +7452,18 @@ const Game={
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.chamber?'只写当下，不换地方':sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${rapportNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${rapportNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
       ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
       :'';
-    const rank=sceneCtx.chamber||sceneCtx.standalone?'':rankBrief(state);
+    const rank=sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
 【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
-    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+SCENE_GIFT_CONTINUITY+(sceneCtx.chamber?'':npcSpyPrompt()),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    this.requestScene(msg+lookNote+pendingNote+promotion+rank+promiseAsk+SCENE_GIFT_CONTINUITY+npcSpyPrompt(),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
+    if(sceneCtx?.night)return;
     phase='RESOLVING';
     guardDialoguePatch(p,sceneCtx);
     if(sceneCtx?.supplyHearing){this.finishSupplyHearing(p);return}
@@ -7177,21 +7491,6 @@ const Game={
       if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
       else if(p.scene?.line)this.saySceneLine(p.scene);
       if(p.narrative)this.sayNarrative(p.narrative,!!parts); // 有 parts 时收尾 narrative 整段当旁白
-    }
-    if(sceneCtx&&sceneCtx.chamber){ // 侍寝夜话：只收场、不结算本旬，也不写纪事卡；但这一夜谈成的约定、信物与旧事要留痕
-      try{
-        const sp=settlementPatch(p),patch={};
-        for(const k of ['pending','pending.add','pending.remove','inventory.add'])if(sp[k]!=null)patch[k]=sp[k];
-        for(const field of ['memories','privateMood']){
-          const key='emperor.'+field,value=sp[key]??sp.emperor?.[field];
-          if(value!=null)patch[key]=value;
-        }
-        if(Object.keys(patch).length){applyPatch(patch,castSetOf(p));flushAcquired()}
-        syncActionState();
-      }catch(e){console.warn('[夜话] 留痕失败',e)}
-      this.scrollChatEnd();
-      $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
-      return;
     }
     if(sceneCtx?.intrigue){
       this.finishPlayerIntrigue(p,sceneCtx.lines.slice(0,firstNewLine));
@@ -7260,8 +7559,9 @@ const Game={
     $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
   },
   sceneDone(){
+    if(chamberCurrent())return;
     phase='FOCUS_SELECT'; // 剧情收尾后必须复位，否则主界面所有行动都会被"请先结束当前旬务"挡下
-    const wasChamber=!!(sceneCtx&&sceneCtx.chamber),wasHearing=!!sceneCtx?.supplyHearing;
+    const wasHearing=!!sceneCtx?.supplyHearing;
     const outside=cityTripActive(state);
     if(!outside)this.backHome(); // 宫内戏散即回殿，宫外戏散还在京城
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
@@ -7272,12 +7572,12 @@ const Game={
     if(typeof saveActionProgress==='function')saveActionProgress();
     if(this.showCourtEnding())return;
     if(outside){this.openCity();return}
-    UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':wasChamber?'天光渐亮，你回到住处':'本旬事了'); // 刚报过新得之物就别抢话
+    UI.goHome();if(Date.now()>=toastHoldUntil)toast(wasHearing?'对证结束':'本旬事了'); // 刚报过新得之物就别抢话
     const pendingDawn=!!Game._dawnPending;
     Game._dawnPending=false;
     checkMainQuestNotices(); // 本场发布/了结的主线：弹窗说明目标并记入大事记
     if(Game._questOpen){ if(pendingDawn)Game._pendingXunPop=true; }
-    else if(pendingDawn)this._xunAfterDawn(); // 承宠夜话结束后，仍先处理太医报喜
+    else if(pendingDawn)this._xunAfterDawn();
     else if(!this._endXunOpening())this.maybeIncomingVisit(); // 本场散后若精力已到阈值，来客照常登门
   },
   pickOpening(i){
@@ -9046,7 +9346,7 @@ const Game={
     sceneCtx.perfBusy=true;
     ensureXunBook();
     this.sendSceneAct(act,note);
-    this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'perform',piece:pc,who,beforeEnergy,cost});
+    return this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'perform',piece:pc,who,beforeEnergy,cost});
   },
   sceneImprov(k){ // 没有成曲时即席唱／舞／抚一段
     if(!sceneCtx)return;
@@ -9067,6 +9367,7 @@ const Game={
       :(pc.skill==='琴'
         ?`玩家当着「${who}」的面抚了一曲「${pc.name}」${bits?`（${bits}）`:''}。`
         :`玩家当着「${who}」的面献上一段${pc.skill==='舞'?'舞':'曲'}——「${pc.name}」${bits?`（${bits}）`:''}。`);
+    if(sceneCtx?.night)return head+'寝殿里只你们两人。依帝设、此刻心境和技艺写他眼下的反应，按夜话格式，不替她应允亲近。'+this.actNoteLine(note)+this.sceneContextBlock();
     return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
       `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
       `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note)}`+
@@ -9479,7 +9780,8 @@ const Game={
     if(!it||(Number(it.count)||0)<=0){toast('此物已不在囊中');return}
     if(Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     if(it.name==='同心结'){this.openKnotPick(i);return}
-    if(it.name==='承恩香'){ // 今夜必得召幸：本地落定，旬末敬事房必然记名
+    if(it.name==='承恩香'){ // 只定相见，不能替双方同意
+      if(!chamberAdults(state)){toast('你与皇帝都须年满十八岁才能使用承恩香');return}
       if(!nightSummonAllowed()){toast('今夜不宜承宠（有孕、产后或气血太虚）');return}
       const e0=state.emperor||{};
       if(e0.absence&&String(e0.absence.reason||'').trim()){toast('帝这几日不进后宫');return}
@@ -9490,7 +9792,7 @@ const Game={
       state.itemUseTurn=state.turn;
       logXunAction('用物·承恩香');
       syncActionState();UI.updateStatusbar();UI.closeSheet();
-      UI.actResult('用物 · 承恩香','你取一小撮香末，就着烛火点了，烟色极淡，只留一线暖香。敬事房来收牌子时，多看了你一眼。',['今夜必得召幸']);
+      UI.actResult('用物 · 承恩香','你取一小撮香末，就着烛火点了，烟色极淡，只留一线暖香。敬事房来收牌子时，多看了你一眼。',['今夜将有传召，是否共寝由你们决定']);
       return;
     }
     const p=state.protagonist,at=p.attributes=p.attributes||{};

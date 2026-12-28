@@ -40,6 +40,7 @@ async function run(save){
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',routeRequest);
   page.setDefaultTimeout(5200);
+  page.setDefaultNavigationTimeout(30000);
   const $=s=>page.locator(s).first();
   const tap=async s=>{await $(s).tap();await page.waitForTimeout(360)};
   const close=()=>tap('.guide-close'),again=()=>tap('.guide-open'),dismiss=async()=>{if(await $('.guide-close').count())await close()};
@@ -147,11 +148,14 @@ async function run(save){
       return row.getAttribute('onclick').split("'")[1];
     });
     const name=await page.evaluate(id=>dispName(id),who);
-    replies.push(scene(name,'你来了，坐下说说话吧。'),scene(name,'我喜欢甜口的桂花糕。'),end());
+    replies.push(scene(name,'你来了，坐下说说话吧。'),scene(name,'我喜欢甜口的桂花糕。'));
     await tap('#sheetBody [onclick*="'+who+'"]');
     await tap('#incidentModal button:has-text("前往应对")');
     await tour('05-chat',3);
     await close();
+    assert.equal(await $('#chatEnd').innerText(),'结束对话');
+    assert.equal(await page.evaluate(()=>!!sceneCtx.night||!!document.querySelector('.night-choice,.chamber-night')),false);
+    assert.doesNotMatch(await $('#chatInter').textContent(),/牵手|拥抱|亲吻|共寝/);
     await tap('#chatTabbar [data-tab="状态"]');await silent();
     assert.equal(await $('.sheet-snav button.on').innerText(),'孕事');
     await again();await check('对话里重看孕事',/尚无身孕/);await close();
@@ -159,6 +163,10 @@ async function run(save){
     await $('#chatInput').fill('平日爱吃什么点心？');
     await tap('#chatDraft .go');
     await page.waitForFunction(()=>document.querySelector('#chatBody').innerText.includes('桂花糕'));
+    // 普通拜访仍走独立的收场复核。喜好须由当事人本轮披露，不能只靠气泡中的词入档。
+    const line=await page.evaluate(()=>1+Game.sceneItemReviewRows(sceneCtx).findLastIndex(r=>r.type==='say'));
+    replies.push(end(),{dialogueFacts:[{kind:'taste',topic:'food',value:'甜口',npc:who,target:who,
+      stage:'done',effective:true,disclosed:true,line:'L'+line}],taskUpdates:[],dialogueGifts:[],residenceMove:null});
     await finishChat();
     assert.equal(await energy(),80);
     assert.ok(await page.evaluate(id=>npcVisitedThisXun(id)&&state.npcTastes[id]?.discovered.includes('food'),who));
@@ -166,7 +174,7 @@ async function run(save){
     await tour('06-work',4);
     await close();
     await tap('.sheet-snav button:text-is("宫权")');
-    await tour('07-power',3);await close();
+    await tour('07-power',2);assert.equal(await $('.guide-advance').innerText(),'知道了');await close();
     await tap('#sheet .sheet-close');
     // 模拟手机浏览器工具栏占去屏幕底部：底部按钮仍露出，但说明卡不能画进工具栏。
     await page.evaluate(()=>{
@@ -183,8 +191,10 @@ async function run(save){
     await tap('#fanScrollDialog .sheet-close');
     await page.evaluate(()=>{delete window.visualViewport;window.dispatchEvent(new Event('resize'))});
     await page.evaluate(()=>{state.palaceOffice={name:'份例核查',staffing:'自行裁定'}});
-    await power();await silent();
-    await again();await tour('12-authority',3);await close();
+    await power();
+    // 宫权入门、取得查账权后的指引分开记。已有记录时手动重看。
+    if(!await $('.guide-close').count())await again();
+    await tour('12-authority',2);assert.equal(await $('.guide-advance').innerText(),'知道了');await close();
     await tap('button:has-text("去内务府选一笔账")');
     await check('13-audit',/绢料发放/);
     assert.ok(!(await keys()).includes('hqy.guide.place/palaceOffice'));
@@ -239,7 +249,7 @@ async function run(save){
     assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     return baseline;
   }catch(e){
-    console.error(await page.evaluate(()=>[phase,document.querySelector('dialog[open],.restmodal.on')?.id,document.querySelector('.panel-guide')?.innerText,document.querySelector('#sheet.on #sheetTitle')?.innerText]),errors);
+    console.error(await page.evaluate(()=>[phase,document.querySelector('dialog[open],.restmodal.on')?.id,document.querySelector('.panel-guide')?.innerText,document.querySelector('#sheet.on #sheetTitle')?.innerText]).catch(()=>[]),errors);
     throw e;
   }finally{await page.close()}
 }
