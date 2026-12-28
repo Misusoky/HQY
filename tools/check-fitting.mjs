@@ -18,6 +18,12 @@ async function applyStyle(page,id){
   await page.waitForSelector('#fitClothes .btn-paper:enabled');
   assert.equal(await page.getAttribute('#fitItems [aria-pressed=true]','data-id'),id);
 }
+// 旧版行囊流程仍按原顺序和断言单独运行。新入口复用此处完整的逐像素与状态栏检查。
+export {checkLayers,checkTop};
+if(import.meta.main??(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))){
+  await checkFitting();
+}
+async function checkFitting(){
 const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)
 });
@@ -57,6 +63,7 @@ try{
   assert.deepEqual(errors,[]);
   console.log('外观预览、保存及合成检查通过',counts,'每套手形对照像素',handPixels);
 }finally{await browser.close()}
+}
 
 // 分别检查住处的深色信息栏和外观页的纸色。原生状态栏需真机验收。
 async function checkStatusEdge(page,sat,mode,home=false){

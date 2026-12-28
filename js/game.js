@@ -52,6 +52,7 @@ function cancelInFlight(){
   Game.cancelMindRead();Game._targetPick=null;
   Game._familyRequest?.cancel();
   Game.cancelMarket();
+  if(typeof Fitting!=='undefined'&&document.getElementById?.('fitting')?.open)Fitting.close();
   sceneCtx?.heirFamily?.controller?.abort();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
@@ -8983,9 +8984,8 @@ const Game={
     const ym=marketKey();
     if(state.market?.ym===ym&&state.market.version===MARKET_VERSION&&Array.isArray(state.market.items)){
       // 已开过这月宫市的旧档只补首饰页，原价与已售数量都不变。
-      const haveAccessories=state.market.items.some(it=>it.origin==='ornament');
-      const haveMakeup=state.market.items.some(it=>it.origin==='ornament'&&Dressing.partOf(it)==='makeup');
-      const extra=marketOrnaments(ym).filter(it=>!haveAccessories||(!haveMakeup&&Dressing.partOf(it)==='makeup'));
+      const existing=new Set(state.market.items.filter(it=>it.origin==='ornament').map(it=>Dressing.partOf(it)));
+      const extra=marketOrnaments(ym).filter(it=>!existing.has(Dressing.partOf(it)));
       if(extra.length){state.market.items.push(...extra);syncActionState()}
       UI.openSheet('采买');return;
     }

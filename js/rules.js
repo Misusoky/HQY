@@ -20397,7 +20397,7 @@ function feastOrnament(s,tier){
   if(tier!=='good'&&tier!=='great')return;
   const pool=dressingOrnaments().filter(o=>tier==='great'||o.tier!=='珍罕');
   if(!pool.length)return;
-  const owned=new Set((s.inventory||[]).filter(dressingAllowed).map(it=>it.name));
+  const owned=new Set((s.inventory||[]).filter(it=>dressingAllowed(it,undefined,s)).map(it=>it.name));
   for(const key of ['hair','makeup'])owned.add(Dressing.active(s,key)?.item.name);
   const missing=pool.filter(o=>!owned.has(o.name));
   return wlPick(missing.length?missing:pool);

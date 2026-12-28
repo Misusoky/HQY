@@ -273,12 +273,9 @@ const FitSeams=(()=>{
     ctx.save();ctx.beginPath();
     ctx.moveTo(485,277);ctx.lineTo(551,277);
     ctx.quadraticCurveTo(551,278,r,y);
-    // 部分衣片首行仅半透明（绯霞的二倍图缩回后尤其明显）。
-    // 只在颈内向下重叠，不进入两侧领边，外轮廓仍取衣片原有透明度。
-    if(l===482||key==='046'||key==='feideng'){
-      ctx.lineTo(549,y);ctx.lineTo(549,y+3);
-      ctx.lineTo(487,y+3);ctx.lineTo(487,y);
-    }
+    // 衣片颈根有数行半透明过渡。与头像一样在中间重叠六行，外轮廓仍取衣片原来的透明度。
+    ctx.lineTo(549,y);ctx.lineTo(549,y+6);
+    ctx.lineTo(487,y+6);ctx.lineTo(487,y);
     ctx.lineTo(l,y);ctx.quadraticCurveTo(485,278,485,277);
     ctx.closePath();ctx.clip();
     FitPortraits.drawNeck(ctx);

@@ -1014,7 +1014,8 @@ function isOrnament(it){
   return /^(?:首饰|饰品|头饰|发饰|耳饰|佩饰)$/.test(String(it?.kind||it?.category||'').trim())||
     /(?:簪子?|钗|钏|镯子?|环佩|耳坠子?|耳珰|耳环|耳饰|步摇|珠花|绢花|绒花|宫花|头花|簪花|花钿|额钿|抹额|戒指|指环|扳指|璎珞|发梳|篦梳|发箍|发带|发冠|凤冠|花冠|项链|项圈|坠子|手链|手串|玉佩|佩玉|珠串|禁步)(?:一[匣对双副支枚])?$/.test(name);
 }
-function dressingAllowed(it,part){
+function dressingAllowed(it,part,s=typeof state==='undefined'?null:state){
+  if(it?.pieceId&&(!s?.inventory?.includes(it)||!Keepsakes.canMove(s,it)))return false;
   if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
     it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
   const gift=rankGiftOf(it);
@@ -1362,7 +1363,7 @@ const Keepsakes=(()=>{
     delete s.dressLayers.hairPiece;
     if(!id||!s.dressLayers.hair||s.dressLayers.hair==='original'||Dressing.exclusive.has(s.dressLayers.hair))return;
     const it=s.inventory?.find(x=>x.pieceId===id);
-    if(it&&lookup(s,it)?.owner==='player'&&dressingAllowed(it,'hair'))s.dressLayers.hairPiece=id;
+    if(it&&lookup(s,it)?.owner==='player'&&dressingAllowed(it,'hair',s))s.dressLayers.hairPiece=id;
   }
   function learn(s,it,who,proof){
     const r=lookup(s,it);
@@ -1378,7 +1379,7 @@ const Keepsakes=(()=>{
     for(const it of s.inventory||[]){
       if(!it.pieceId||!(it.count>0))continue;
       const gift=rankGiftOf(it),layers=s.dressLayers;
-      const selected=it.pieceId===layers?.hairPiece&&dressingAllowed(it,'hair')&&
+      const selected=it.pieceId===layers?.hairPiece&&dressingAllowed(it,'hair',s)&&
         layers.hair!=='original'&&Object.hasOwn(Dressing.heads.hair,layers.hair);
       const exclusive=gift&&gift.hair===layers?.hair&&!Dressing.active(s,'hair');
       if(selected||exclusive||it.durable&&it.equipped===true)worn.push(it);

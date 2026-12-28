@@ -235,7 +235,10 @@ const Fitting=(()=>{
     if(pending){stopDressing();updateState();return}
     if(!internal||!owner||owner!==state||!headPart(part)||!accessory||!maid)return;
     const s=owner,key=part,epoch=runEpoch,turn=s.turn,item=accessory,who=maid;
-    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item,key)&&activePersonalMaids(s).some(r=>r.id===who.id);
+    const original=[item.name,item.pieceId,who.n.name,who.n.realName];
+    const ready=()=>s.inventory?.includes(item)&&dressingAllowed(item,key,s)&&
+      item.name===original[0]&&item.pieceId===original[1]&&activePersonalMaids(s).some(r=>
+        r.id===who.id&&r.n===who.n&&r.sv===who.sv&&r.n.name===original[2]&&r.n.realName===original[3]);
     if(!ready()){suggestionNote='饰品或差事已变动';updateSuggestion();return}
     const choices=Dressing.choices(key,draft[key],item);
     if(!choices.length)return;
@@ -261,7 +264,8 @@ const Fitting=(()=>{
     inspected=null;
     const head=headPart(key),refocus=headPart(part)!==head;
     part=key;
-    if(head&&accessory&&!dressingAllowed(accessory,key))accessory=null;
+    // 切到另一部位只收起推荐。切回来仍认行囊原件，不借发饰配妆。
+    const canAsk=head&&accessory&&owner.inventory?.includes(accessory)&&dressingAllowed(accessory,key,owner);
     if(refocus)frameHead(true);
     panel.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',[...Object.keys(groups),...Object.keys(heads)][i]===key));
     const list=find('#fitItems');
@@ -269,7 +273,7 @@ const Fitting=(()=>{
     list.classList.toggle('fit-looks',head);
     swatchObserver?.disconnect();
     if(head){
-      const ask=accessory?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
+      const ask=canAsk?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
       list.innerHTML=ask+Object.entries(heads[key]).filter(([id])=>Dressing.available(owner,id)).map(([id,name])=>
         `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-head-swatch" aria-hidden="true"></span><span>${name}</span><small></small></button>`
       ).join('');
@@ -309,7 +313,7 @@ const Fitting=(()=>{
       swatches.forEach(swatch=>swatchObserver.observe(swatch));
     }else swatches.forEach(paint);
     render();
-    if(!head||!accessory)reveal();
+    if(!canAsk)reveal();
   }
   function reveal(){
     if(panel.open)find('#fitItems [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -459,7 +463,7 @@ const Fitting=(()=>{
       return;
     }
     syncActionState();
-    if(safePoint?.state?.turn===state.turn){
+    if(currentXunCheckpoint()){
       const savedOwned=Wardrobe.owned(safePoint.state);
       if(changedClothes&&garments.every(id=>!id||savedOwned.has(id)||Wardrobe.unlocked(id))){
         safePoint.state.wardrobeOwned=[...savedOwned];

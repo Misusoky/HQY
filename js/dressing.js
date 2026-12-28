@@ -5,7 +5,7 @@ const Dressing=(()=>{
   for(const [id,gift] of exclusive)heads.hair[id]=gift.style;
   function available(s,id){
     const gift=exclusive.get(id);
-    return !gift||!!s?.inventory?.some(it=>rankGiftOf(it)===gift&&dressingAllowed(it));
+    return !gift||!!s?.inventory?.some(it=>rankGiftOf(it)===gift&&dressingAllowed(it,'hair',s));
   }
   const labels={hair:'发型',makeup:'妆容'};
   const keywords={
@@ -133,7 +133,7 @@ const Dressing=(()=>{
   }
   // 同名异物按来历、备注、可否典卖等完整信息区分，手作独立存放。
   function sameStack(item,it){
-    return !item.crafted&&it?.name===item.name&&Number(it.count)>0&&
+    return !item.crafted&&!item.pieceId&&it?.name===item.name&&Number(it.count)>0&&
       Object.keys(it).length===Object.keys(item).length&&
       Object.keys(item).every(k=>k==='count'||JSON.stringify(it[k])===JSON.stringify(item[k]));
   }
@@ -157,7 +157,7 @@ const Dressing=(()=>{
   }
   function wear(s,part,id,item,maidId,save){
     const index=s.inventory?.indexOf(item)??-1;
-    if(index<0||rankGiftOf(item)||active(s,part)||!dressingAllowed(item,part)||!Object.hasOwn(heads,part))return false;
+    if(index<0||rankGiftOf(item)||active(s,part)||!dressingAllowed(item,part,s)||!Object.hasOwn(heads,part))return false;
     const maid=activePersonalMaids(s).find(row=>row.id===maidId);
     const before=headId(part,s.dressLayers?.[part]);
     if(!maid||!choices(part,before,item).some(c=>c.id===id))return false;
@@ -174,6 +174,10 @@ const Dressing=(()=>{
     const {before,index,item}=entry;
     const layers=changePart(s,part,headId(part,before),null);
     const inventory=(s.inventory||[]).slice();
+    // 旧的暂借记录不能复制行囊中已有的原件，也不能收回已经转交给别人的信物。
+    if(item.pieceId&&(inventory.some(it=>it?.pieceId===item.pieceId)||
+      (s.keepsakeBook?.records||[]).some(r=>r?.id===item.pieceId&&r.owner!=='player')))
+      return commit(s,layers,inventory,save);
     const position=index>vacantIndex(s,part)?index-1:index;
     const stack=sameStack(item,inventory[position])?position:inventory.findIndex(it=>sameStack(item,it));
     if(stack<0)inventory.splice(Math.max(0,position||0),0,{...item,count:1});
