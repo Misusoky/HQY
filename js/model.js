@@ -681,7 +681,7 @@ social?EMPEROR_TALK_STYLE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
-'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。其余妃嫔依尊卑和当前位号称呼：上位称下位用姓或封号加位号，下位称上位在嫔及以上加「娘娘」，其余用现称。亲厚或知己私下可沿用「姐姐／妹妹」。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按主子的位份用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。依 address.对方身份 和 双方品级 区分说话人。妃嫔间上位称下位用姓或封号加现位号、名字或「你」；下位称上位从四品及以上在现称后加「娘娘」，其余用现称；同品按真实关系。只有宫人对低位妃嫔称「小主」，妃嫔相互称呼不使用「小主」，包括句中宾语（例如惊扰、劳烦的对象）；亲厚或知己私下可沿用「姐姐／妹妹」。实际品阶以本档品级为准，不按位号字面猜测。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按实际品阶用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
 '【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
 social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,
@@ -740,7 +740,7 @@ function sceneConsortIdentities(s,focusIds=null){
   const names=focusIds?new Set(available.filter(id=>focusIds.has(id)).map(surname)):null;
   return available.filter(id=>!focusIds||focusIds.has(id)||names.has(surname(id))).map(id=>{
     const n=s.npcs[id];
-    return {id,现称:npcLifeName(id,s),本名:n.realName||undefined,位份:rankTitleOf(n.rank),住处:n.residence||undefined};
+    return {id,现称:npcLifeName(id,s),本名:n.realName||undefined,位份:courtLabel(n.rank,id,s),品级:addressGrade(n.rank),住处:n.residence||undefined};
   });
 }
 const SCENE_IDENTITY_RULE='【人物辨识】现称、本名、位份和身份键共同指向同一人；同姓但不同位份或本名者是不同人。按玩家实际所指称谓接话，不得改成另一个同姓人物；若实录前后矛盾以最近明确指代为准，确实无法确认就自然询问，不猜、不替换。身份表不是共同经历或私下知情凭据。';

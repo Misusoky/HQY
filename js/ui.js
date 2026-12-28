@@ -2674,8 +2674,8 @@ const UI={
       if(r.id==='player')return `<div class="itemrow"><span>你的住处</span><span class="cnt">${esc(r.hall)}</span></div>`;
       const card=this.npcCard(r.id);
       const unavailable=dg&&(r.id===dg.who||r.id===dg.name)?'不便拜访':courtInPeril(npcVisitKey(r.id))?'病危谢客':npcVisitedThisXun(r.id)?'本旬已拜访':'';
-      const actions=samePalaceActions(state,r.id),cost=npcVisitEnergy(state,r.id);
-      const actionLabels={summon:'传召',respect:'请安',shelter:'求庇护'};
+      const actions=samePalaceActions(state,r.id).filter(kind=>kind==='summon'),cost=npcVisitEnergy(state,r.id);
+      const actionLabels={summon:'传召'};
       const disabled=!!unavailable||phase!=='FOCUS_SELECT'||courtDetained()||(samePalacePeer(state,r.id)&&(state.energy??0)<cost);
       const extra=actions.length?'<div class="palace-actions">'+actions.map(kind=>`<button class="minibtn" data-id="${escAttr(r.id)}" onclick="Game.visitNpc(this.dataset.id,'${kind}')" ${disabled?'disabled':''}>${actionLabels[kind]} · ${cost}精力</button>`).join('')+'</div>':'';
       return `<button class="npcrow palace-resident" data-visit-cost="${cost}" ${disabled?'disabled':''}${unavailable==='病危谢客'?' data-court-ill':''} onclick="Game.visitNpc('${esc(r.id)}')"><span class="nr-main"><span class="nr-name">${esc(card.name)}</span><span class="nr-role">${esc(card.role||courtLabel(r.rank,r.id,state))}</span></span><span class="nr-rel">${esc(r.hall)} · ${esc(unavailable||'拜访 '+cost+'精力 ›')}</span></button>`+extra;

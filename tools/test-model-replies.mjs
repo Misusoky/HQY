@@ -475,11 +475,11 @@ test('同一轮可保留旧候选，换轮须重新取证；单独筛选不写�
   assert.equal(run('sceneCtx.lastOptions[0]===candidate'),true);
 });
 
-test('妙言称崔贵人为崔贵人，误称小主不写进输入框，宫人对主控仍可称小主',async()=>{
+test('妙言按实际听者提示称谓，但不以称谓文字筛掉可编辑草稿，宫人仍可称小主',async()=>{
   const {run,get}=fixture();
   run(readFileSync('js/model.js','utf8'));
   run(`state.protagonist.name='华明妆';state.protagonist.rank='答应';
-    state.npcs['崔贵人']={name:'崔氏',rank:'正四品 贵人'};
+    state.npcs['崔贵人']={name:'崔氏',rank:'正五品 贵人'};
     state.npcs['半夏']={name:'半夏',rank:'宫女'};
     sceneCtx.who='崔贵人'; phase='EVENT_CHOICE'; let got=[];toast=()=>{};
     callModel=async msg=>{got.push(JSON.parse(msg));return JSON.stringify({reply:got.length===1?'（起身）那嫔妾便不耽搁小主了，改日再来取模子。':'嫔妾便不耽搁崔贵人了，改日再来取模子。'})};`);
@@ -491,7 +491,7 @@ test('妙言称崔贵人为崔贵人，误称小主不写进输入框，宫人�
   assert.equal(run("sceneReplyFitsAudience('她只说「小主保重」。',state,'崔贵人')"),true);
   get('#chatInput').value='原草稿';
   await run("Game.pickMiaoyanTopic('告退');Game.makeMiaoyan('拟一句')");
-  assert.equal(get('#chatInput').value,'原草稿');
+  assert.equal(get('#chatInput').value,'（起身）那嫔妾便不耽搁小主了，改日再来取模子。');
   assert.equal(run('got[0].称谓.我称对方'),'崔贵人');
   assert.equal(run('got[0].称谓.我自称'),'嫔妾');
   assert.deepEqual(JSON.parse(run('JSON.stringify(Object.keys(got[0].称谓))')),['我自称','我称对方']);
@@ -553,4 +553,30 @@ test('妙言内容可空，默认按上下文自由接话，重按选项及清�
  run("Game.pickMiaoyanTopic('追问');Game.pickMiaoyanTopic('追问')");assert.equal(run('miaoyanSelection(sceneCtx).topic'),'');
  run("Game.pickMiaoyanNpc('皇后');Game.pickMiaoyanNpc('')");assert.equal(run('miaoyanSelection(sceneCtx).topic'),'');assert.equal(run('calls.length'),1);
  assert.equal(get('#chatInput').value,'娘娘，这章程还有何处要改？');
+});
+
+test('普通妙言展示已故人物的回忆、转述称谓及较长的有效草稿；无效回包不覆盖',async()=>{
+  const {run,get}=fixture();run(readFileSync('js/model.js','utf8'));
+  run(`state.npcs['故去的宋贵妃']={name:'宋贵妃',rank:'正二品 贵妃',dead:true,known:true};
+    state.npcs['冯嫔']={name:'冯嫔',rank:'从三品 嫔',known:true};
+    sceneCtx.who='皇后';sceneCtx.wantWho='冯嫔';phase='EVENT_CHOICE';
+    let reply='';let got=[];toast=()=>{};callModel=async msg=>{got.push(JSON.parse(msg));return reply};`);
+  const recollection='当年宋贵妃也说过「小主保重」，姐姐可还记得？';
+  run('reply='+JSON.stringify(JSON.stringify({reply:recollection})));
+  assert.equal(run('storyExitText('+JSON.stringify(recollection)+',storyExitAliases(state))'),true);
+  await run("Game.makeMiaoyan('拟一句')");
+  assert.equal(get('#chatInput').value,recollection);
+  assert.equal(run('got[0].说话对象'),'冯嫔');
+  assert.equal(run('got[0].实际听者位份'),'从三品 嫔');
+  assert.equal(run('got[0].称谓.我称对方'),'冯嫔');
+  assert.equal(run('sceneCtx.lines.length'),1);
+  const long=recollection+'愿姐姐日后少烦心。'.repeat(14);
+  run('reply='+JSON.stringify(JSON.stringify({reply:long})));
+  await run('Game.makeMiaoyan()');assert.equal(get('#chatInput').value,long);
+  get('#chatInput').value='玩家编辑过的草稿';
+  for(const bad of ['非JSON','{}','{"reply":""}','{"reply":"   "}','{"reply":"「 」"}',JSON.stringify({reply:'长'.repeat(1501)})]){
+    run('reply='+JSON.stringify(bad));await run("Game.makeMiaoyan('拟一句')");
+    assert.equal(get('#chatInput').value,'玩家编辑过的草稿');
+  }
+  assert.equal(run('sceneCtx.lines.length'),1);
 });

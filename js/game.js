@@ -1498,7 +1498,7 @@ const MIAOYAN_TOPICS=Object.freeze({
   '告退':'合乎双方身份与眼前关系地辞别；只拟一句话，不替玩家离开，不宣布已经退场。'
 });
 const MIAOYAN_POLISH='只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。';
-const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「内容要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词自然、简洁，通常一两句、50字以内；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「内容要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。明确「说话对象」是本轮实际听者；提到第三人、引用别人的称呼或回忆故人，不等于第三人在场。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词自然、简洁，通常一两句、50字以内；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
 const STRATEGY_TIPS=Object.freeze({
   '以退为进':'先让一步，换对方说清条件。',
   '声东击西':'先把话头引向别处，藏住真正的用意。',
@@ -6283,7 +6283,8 @@ const Game={
       if(style==='润色'&&!original.trim()){this.closeMiaoyan();toast('先写一句，再点润色');return}
       if(style==='润色'&&original.length>1500){this.closeMiaoyan();toast('这段有点长，先选一小段来润色');return}
       const role=ctx.romance?.session?.p;
-      const speaker=role?.name||ctx.who,pick=miaoyanSelection(ctx);
+      const listener=ctx.wantWho||ctx.who,listenerId=canonicalSceneWho(listener)||listener;
+      const speaker=role?.name||npcLifeName(listenerId,state)||listener,pick=miaoyanSelection(ctx);
       const person=style==='拟一句'&&pick.topic==='NPC'?miaoyanKnownPeople(state).find(p=>p.id===pick.npc):null;
       if(style==='拟一句'&&pick.topic==='NPC'&&!person){toast('请先选择人物');return}
       const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-24)
@@ -6293,16 +6294,16 @@ const Game={
       const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic||undefined:undefined,
         内容要求:style==='拟一句'?(MIAOYAN_TOPICS[pick.topic]||'由当前真实对话和场景自由择取自然的一句接话：有待回应的问题就接住它，否则顺势推进或聊些贴合当下的话；不要预设固定话题。'):undefined,谈及人物:person?.name,
         态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
-        说话对象:speaker,称谓:miaoyanAddress(ctx.who),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,
+        说话对象:speaker,实际听者位份:role?.rank||state.npcs?.[listenerId]?.rank,称谓:miaoyanAddress(listenerId),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,
         本场来意:role?(ctx.romance.session.visit?'已约好赴约':'你自行到此与对方照面，并非奉召或执行差事。'):undefined,
         已见:visible,本场对话:dialogue,
-        已知近况:!privateScene&&style==='拟一句'&&pick.topic==='近况'?sceneReplyArchive(state,ctx.who).map(r=>({来源:r.source,内容:r.text})):undefined,
+        已知近况:!privateScene&&style==='拟一句'&&pick.topic==='近况'?sceneReplyArchive(state,listenerId).map(r=>({来源:r.source,内容:r.text})):undefined,
         私下往来:role?{身份:role.rank,关系:Romance.labels[role.stage],当场差事:ctx.romance.session.duty,
           分寸:role.boundary?'已有明确界限，不能擅自撤回、发展关系或安排亲近。':'不代为承诺、应邀、赠礼或认定对方心意，只拟本人台词。'}:undefined,
         '主控来历·玩家原稿':privateScene?normalizeFamilyBackstory(state.protagonist?.familyBackstory):undefined,
         夜话:ctx.night?{时辰:ctx.meta.when,缘由:CHAMBER_REASONS[ctx.night.source],分寸:'仍在寝殿，不写离场。不得代为同意或编造亲近，润色保留原意。'}:undefined,
         原草稿:style==='润色'?original:undefined});
-      req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(120,Array.from(original.trim()).length+40):120};
+      req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(1500,Array.from(original.trim()).length+40):1500};
     }
     ctx.miaoyan=req;
     this.closeMiaoyan(false);
@@ -6324,10 +6325,13 @@ const Game={
       if(!current()||strategy&&strategyDraft(ctx,selected,this.responseVisitor())!==req.prompt)return;
       if(String(editor.value||'')!==original){toast('你已改了草稿，这次不覆盖');return}
       const text=parseMiaoyanReply(raw);
-      const rejectReason=Array.from(text).length>req.maxChars?'length':strategy&&!this.playerSegs(text)?.every(p=>p.text)?'format':
-         !sceneReplyFitsAudience(text,state,ctx.who)?'address':storyExitText(text,storyExitAliases(state))?'retired-person':'';
+      // 妙言只是玩家可编辑的草稿；人名与称谓的语义由模型理解，实际行动仍以发送后的结算为准。
+      const rejectReason=!text.trim()?'empty':Array.from(text).length>req.maxChars?'length':
+        strategy&&(!this.playerSegs(text)?.every(p=>p.text)?'format':
+          !sceneReplyFitsAudience(text,state,ctx.who)?'address':storyExitText(text,storyExitAliases(state))?'retired-person':'');
       if(rejectReason){
-        console.warn('[妙言] 草稿未采用：'+rejectReason);toast('这句不合适，点 ↻ 再试一次');return;
+        console.warn('[妙言] 草稿未采用：'+rejectReason);
+        toast(strategy?'这句不合适，点 ↻ 再试一次':rejectReason==='length'?'草稿太长，点 ↻ 拟短一点':'未生成有效草稿，点 ↻ 重试');return;
       }
       editor.value=text;
       if(privateScene)ctx.romance.words=text;

@@ -9,8 +9,8 @@ const studio=vm.runInContext('StudioPractice',ctx);
 test('新六艺都有入口，琴书与厨房不改',()=>{
   for(const skill of ['画','舞','莳花','歌','医术','骑射']) assert.equal(studio.has(skill),true);
   for(const skill of ['琴','书','棋','香道','女红','烹饪']) assert.equal(studio.has(skill),false);
-  assert.match(src('index.html'),/studio-practice\.js\?v=177/);
-  assert.match(src('sw.js'),/studio-practice\.js\?v=177/);
+  const version=src('index.html').match(/studio-practice\.js\?v=(\d+)/)?.[1];assert.ok(version);
+  assert.ok(src('sw.js').includes('./js/studio-practice.js?v='+version+"'"));
   assert.match(src('js/game.js'),/StudioPractice\.open\('骑射'/);
 });
 test('舞艺容许错过两拍',()=>{
@@ -191,4 +191,23 @@ test('筛面每轮四块碎石，点错不扣分，最后一块才算完成',asy
   assert.equal((await skipped.result).solved,false);skipped.close();
   const canceled=open('医术');get('artsCancel').click();
   assert.equal(await canceled.result,null);canceled.close();
+});
+
+
+test('画卷是独立构图，八幅轮完才重现；连续两次及跨轮换袋不重复',()=>{
+  const names=Array.from(studio.layouts,x=>x[0]);assert.equal(names.length,8);assert.equal(new Set(names).size,8);
+  const pictures=Array.from(studio.layouts,x=>studio.scrollArt(x));assert.equal(new Set(pictures).size,8);
+  // 固定随机数仍应完整遍历，不靠重新掷出不同项。
+  const c=vm.createContext({});vm.runInContext(src('js/studio-practice.js')+'\nMath.random=()=>0;',c);const r=vm.runInContext('StudioPractice',c);
+  const picked=Array.from({length:16},()=>r.nextScroll()[0]);assert.equal(new Set(picked.slice(0,8)).size,8);assert.equal(new Set(picked.slice(8)).size,8);assert.notEqual(picked[7],picked[8]);
+});
+
+test('画艺真实弹窗入口：每轮不同原画，小样和六片使用同一原画',async()=>{
+  const {open,get,button}=fakePractice();const seen=[];
+  for(let i=0;i<8;i++){const session=open('画');let board=get('artsBoard');
+    const tiles=()=>board.querySelectorAll().filter(x=>Object.hasOwn(x.attrs||{},'data-studio-cell'));
+    assert.equal(tiles().length,6);const picture=tiles()[0].style.backgroundImage;assert.ok(tiles().every(x=>x.style.backgroundImage===picture));
+    button('看原画小样').click();const sample=board.querySelectorAll().find(x=>x.className==='studio-paint-sample');assert.equal(sample.style.backgroundImage,picture);seen.push(picture);
+    get('artsCancel').click();assert.equal(await session.result,null);session.close();
+  }assert.equal(new Set(seen).size,8);
 });

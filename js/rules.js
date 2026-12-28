@@ -5930,14 +5930,18 @@ function rankTitleOf(name){
 /* ============================================================ 称呼系统（全局统一）
    以「嫔」（从四品）为分水岭：嫔及以上为尊（娘娘／臣妾／本宫），贵人及以下为卑（小主／嫔妾／我）。
    详见世界书 8.5「称呼」；界面与提示词都走这里，别在各处另写一套。 */
-const ADDRESS_HIGH_INDEX=RANK_ORDER.indexOf('嫔');
-function addressIsHighRank(rank){return rankScoreOf(rank)>=ADDRESS_HIGH_INDEX}
-function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'} // 宫人／低位者当面称主控
-function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}   // 对帝、太后、皇后及位份高于己者
-function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}   // 对平级、低于己者与宫人
+const ADDRESS_GRADES=[...new Set(RANK_ORDER.map(t=>RANK_GRADE[t]))];
+function addressGrade(rank){ // 册命品阶优先；未带品级的旧档使用内部位号。
+  const r=String(rank||'');
+  return /^(?:正|从)[一二三四五六七八九]品/.exec(r)?.[0]||RANK_GRADE[rankTitleOf(r)]||'';
+}
+function addressGradeIndex(rank){return ADDRESS_GRADES.indexOf(addressGrade(rank))}
+function addressIsHighRank(rank){return addressGradeIndex(rank)>=ADDRESS_GRADES.indexOf('从四品')}
+function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'} // 宫人当面称妃嫔
+function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}
+function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}
 function consortSelfBetween(s,rank,otherRank,forceUp=false){
-  const sameGrade=s?.courtTable&&rankTitleOf(rank)&&RANK_GRADE[rankTitleOf(rank)]===RANK_GRADE[rankTitleOf(otherRank)];
-  return forceUp||!sameGrade&&rankScoreOf(otherRank)>rankScoreOf(rank)?consortSelfUp(rank):consortSelfPeer(rank);
+  return forceUp||addressGradeIndex(otherRank)>addressGradeIndex(rank)?consortSelfUp(rank):consortSelfPeer(rank);
 }
 function npcSelfToPlayer(s,id){
   const n=s?.npcs?.[id];
@@ -5964,14 +5968,14 @@ function protagonistRankParts(s){
 }
 function mindReadCourt(s,id){
   const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
-  const myGrade=RANK_GRADE[rankTitleOf(me.rank)]||'',npcRank=String(npc.rank||'').trim();
-  const npcTitle=rankTitleOf(npcRank),npcGrade=RANK_GRADE[npcTitle]||'';
+  const myGrade=addressGrade(me.rank),npcRank=String(npc.rank||'').trim();
+  const npcTitle=rankTitleOf(npcRank),npcGrade=addressGrade(npcRank);
   const comparable=!!(myGrade&&npcGrade&&!/太后/.test(npcRank));
   const sameGrade=comparable&&myGrade===npcGrade;
   return {
     player:{name:p.name||'主控',rank:courtLabel(me.rank,'',s)||'未定',epithet:me.epithet,title:me.rank?consortTitleOf(p.name,me.rank,me.epithet,s):'',isLow:myGrade?!addressIsHighRank(me.rank):null},
-    npc:{name:npc.name||id,rank:courtLabel(npcRank,id,s)||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcTitle):null},
-    npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':rankScoreOf(npcTitle)<rankScoreOf(me.rank)?'低于主控':'高于主控'
+    npc:{name:npc.name||id,rank:courtLabel(npcRank,id,s)||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcRank):null},
+    npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':addressGradeIndex(npcRank)<addressGradeIndex(me.rank)?'低于主控':'高于主控'
   };
 }
 function parseMindImpression(raw){
@@ -6054,18 +6058,18 @@ function addressBrief(s,who='',speech=false){
   const roster=s.courtTable?'【本档位号】回写认人物索引，正文用名册现称：'+Object.keys(s.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id])).map(id=>id+'称'+npcLifeName(id,s)).join('；')+'。':'';
   const low=courtThreshold('贵人',s),upper=courtThreshold('嫔',s);
   const a=who&&typeof state!=='undefined'&&s===state?sceneAddress(who):null;
-  const self=a&&npcSelfToPlayer(s,canonicalSceneWho(who)||who);
+  const self=a?.对方自称||a&&npcSelfToPlayer(s,canonicalSceneWho(who)||who);
   const meeting=a?'【这次见面】对方称主控：'+a.callMe+'；主控称对方：'+a.iCall+'；主控自称：'+a.mySelf+(self?'；对方自称：'+self:'')+'。'+(a.亲称?a.亲称+'。':''):'',
-    voices=speech&&!a?Object.keys(s.npcs||{}).map(id=>{const self=npcSelfToPlayer(s,id);return self?npcLifeName(id,s)+'＝'+self:''}).filter(Boolean):[];
-  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。宫人称她「'+consortHonorific(rank)+'」，按职分自称：宫女奴婢、内侍奴才、嬷嬷老奴、侍卫卑职、太医臣。妃嫔上称下用姓或封号加现位号；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
+    voices=speech&&!a?Object.keys(s.npcs||{}).map(id=>{const self=npcSelfToPlayer(s,id),a=typeof state!=='undefined'&&s===state?sceneAddress(id):null;return self?npcLifeName(id,s)+'＝'+self+(a?'（称玩家'+a.callMe+'）':''):''}).filter(Boolean):[];
+  return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。只有宫人当面称她「'+consortHonorific(rank)+'」，按职分自称：宫女奴婢、内侍奴才、嬷嬷老奴、侍卫卑职、太医臣。妃嫔之间按实际品阶和亲疏相称：上位称下位用姓或封号加现位号、名字或「你」；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称或按交情称名字。「小主」是宫人对低位妃嫔的称呼，不用于妃嫔互称；不能因为客气便改称小主。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
 }
 function visitCourtesyBrief(s,guest){
   const n=s?.npcs?.[guest];
   if(!n||!isConsortNpc(guest,n))return '';
   const host=consortTitleOf(s.protagonist?.name,s.protagonist?.rank,s.protagonist?.rankEpithet,s)||'主控';
   const name=npcLifeName(guest,s)||guest;
-  const a=rankScoreOf(n.rank),b=rankScoreOf(s.protagonist?.rank);
-  const equal=a===b||s.courtTable&&RANK_GRADE[rankTitleOf(n.rank)]===RANK_GRADE[rankTitleOf(s.protagonist?.rank)];
+  const a=addressGradeIndex(n.rank),b=addressGradeIndex(s.protagonist?.rank);
+  const equal=a===b;
   const greeting=equal?'两人平辈相见，各问一声安好，各依自己的交情说话。':
     a>b?name+'在上位，来认门、送礼时以颔首或温言招呼；正式请安是'+host+'向'+name+'行。主控本人决定怎样行礼。':
       name+'在下位，到门时先向'+host+'见礼，再说自己的来意；主控本人决定如何回应。';
@@ -6078,12 +6082,12 @@ function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前�
   const p=state.protagonist,{rank,epithet}=protagonistRankParts(state);
   const npc=state.npcs?.[id]||{},npcRank=String(npc.rank||'');
   const emp=typeof UI!=='undefined'&&UI.isEmperorId?.(id);
-  const isQueen=/皇后/.test(npcRank)||(!currentRankOnly||!npcRank)&&/皇后/.test(id);
+  const isQueen=npcRank?rankTitleOf(npcRank)==='皇后':!currentRankOnly&&/皇后/.test(id);
   const isDowager=/太后/.test(id)||/太后/.test(npcRank);
   const servant=isServantWho(id)||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
-  const peer=state.courtTable&&rankTitleOf(npcRank)&&RANK_GRADE[rankTitleOf(npcRank)]===RANK_GRADE[rankTitleOf(rank)];
-  const npcHigh=isQueen||isDowager||(!peer&&rankScoreOf(npcRank)>rankScoreOf(rank));
-  const meHigh=!peer&&rankScoreOf(rank)>rankScoreOf(npcRank);
+  const npcGrade=addressGrade(npcRank),myGrade=addressGrade(rank);
+  const npcHigh=isQueen||isDowager||addressGradeIndex(npcRank)>addressGradeIndex(rank);
+  const meHigh=addressGradeIndex(rank)>addressGradeIndex(npcRank);
   const title=consortTitleOf(p.name,rank,epithet)||p.name||'主控';
   const consort=isConsortNpc(id,npc)&&!servant;
   const named=String(dispName(id)||npc.name||id||'你');
@@ -6097,8 +6101,10 @@ function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前�
     iCall=npcHigh&&addressIsHighRank(npcRank)?named+'娘娘':named;
   }else{callMe=title;iCall=named}
   const intimate=consort&&!isQueen&&rankTitleOf(rank)!=='皇后'&&['close','ally'].includes(relTier(id).key);
-  return {protagonistRank:courtLabel(rank),callMe,iCall,mySelf:consortSelfBetween(state,rank,npcRank,emp||isQueen||isDowager),
-    peerSelf:consortSelfPeer(rank),honorific:consortHonorific(rank),title,
+  return {protagonistRank:courtLabel(rank),对方身份:emp?'帝':isDowager?'太后':consort||isQueen?'妃嫔':servant?'宫人':'其他',
+    双方品级:myGrade&&npcGrade?{玩家:myGrade,对方:npcGrade,对方位次:npcHigh?'高于玩家':meHigh?'低于玩家':'同品'}:undefined,
+    callMe,iCall,mySelf:consortSelfBetween(state,rank,npcRank,emp||isQueen||isDowager),
+    peerSelf:consortSelfPeer(rank),title,
     ...((consort||servant)&&npcSelfToPlayer(state,id)?{对方自称:npcSelfToPlayer(state,id)}:{}),
     ...(intimate?{亲称:'两人私下可按彼此已知的长幼或旧例叫姐姐、妹妹，人前按现位号'}:{})};
 }
@@ -19248,20 +19254,7 @@ function sceneNpcSelfSpeech(who,text){
   })).join('');
 }
 function sceneNpcSpeech(who,text){
-  text=sceneNpcSelfSpeech(who,sceneServantSpeech(who,text));
-  if(!text.includes('小主'))return text;
-  const id=canonicalSceneWho(who),npc=state?.npcs?.[id];
-  if(!npc||!isConsortNpc(id,npc)||isServantWho(id))return text;
-  const p=state.protagonist;
-  if(!p?.name)return text;
-  const title=sceneAddress(id)?.callMe;
-  if(!title||title==='小主')return text;
-  // Only clear second-person usage. Quotes, stage directions and reports keep their words.
-  const protectedSpan=/(「[^」]*(?:」|$)|『[^』]*(?:』|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)|（[^）]*(?:）|$)|\([^)]*(?:\)|$))/u;
-  return text.split(protectedSpan).map((part,i)=>i%2?part:part.replace(/([^。！？；;\n]+)/gu,clause=>{
-    if(/(?:听说|听见|转述|传话|原话|信上|信里|说是|说小主|称小主|叫小主)/u.test(clause))return clause;
-    return clause.replace(/(^\s*|[，,]\s*)小主(?=[，,。！？：；\s]|$|这[一几两]向|这[几两]日|今[日儿夜]|近来|可(?:还|曾|要|知|好|愿|有|能|吃|肯|想)|也(?:请|尝|坐|来)|且|请|先|只管|莫|别|不必|要不要|怎么|觉得|看呢|……)/gu,(_,before)=>before+title);
-  })).join('');
+  return sceneNpcSelfSpeech(who,sceneServantSpeech(who,text));
 }
 function sceneActPronoun(who,part){
   const text=String(part?.text||'');

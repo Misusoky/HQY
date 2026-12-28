@@ -205,3 +205,16 @@ test('收场通过行号复核迁居，授权者记住安排和到期实际结�
   assert.match(run('state.npcs.陈皇后.memories.at(-1).text'),/迁居/);
   assert.equal(run('state.npcs.陈皇后.memories.length'),2);
 });
+
+test('同宫侧殿仅保留普通拜访，正殿仍可传召，精力开销不变',()=>{
+  const {run}=fixture();
+  const side=run("UI.sheetPalaceResidence('玉堂殿')");
+  assert.match(side,/data-visit-cost="5"[^>]*onclick="Game\.visitNpc\('王贵妃'\)"/);
+  assert.doesNotMatch(side,/请安|求庇护|,'respect'|,'shelter'/);
+  assert.equal(run("npcVisitEnergy(state,'王贵妃')"),5);
+  run("state.protagonist.rank='嫔';normalize();residenceApply(state,'柳贵人',state.world.mainPalace)");
+  const main=run('UI.sheetPalaceResidence(state.world.mainPalace)');
+  assert.match(main,/Game\.visitNpc\(this\.dataset\.id,'summon'\).*传召 · 5精力/);
+  assert.doesNotMatch(main,/请安|求庇护|,'respect'|,'shelter'/);
+  assert.equal(run("npcVisitEnergy(state,'柳贵人')"),5);
+});

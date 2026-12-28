@@ -45,14 +45,14 @@ test('拒见、不在、在门外候着、转述和路过不会被改成会面',
   assert.equal(run("recover(payload('见了一面。',{visitReception:'met',_exitBlocked:true})).hasEvent"),false);
   assert.equal(run("recover(payload('',{hasEvent:true,scene:{state:'ongoing',who:'春桃',line:'请稍候。'}})).scene.who"),'春桃');
 });
-test('妃嫔按玩家现位号称呼；宫女、转述和动作不改',()=>{
+test('礼数由模型按场景生成，程序保留称呼、转述和动作原文',()=>{
   const {run}=fixture();
   const base=run("sceneNpcSpeech('周蘅','（小主坐下）配殿的药味重，我闻着都发闷。小主这一向可还吃得下？')");
-  assert.match(base,/李采女这一向可还吃得下/);
+  assert.match(base,/小主这一向可还吃得下/);
   assert.match(base,/（小主坐下）/);
   assert.equal(run("sceneNpcSpeech('春桃','小主，可还吃得下？')"),'小主，可还吃得下？');
   assert.equal(run("sceneNpcSpeech('周选侍','她说：「小主，可还吃得下？」')"),'她说：「小主，可还吃得下？」');
-  assert.match(run("state.protagonist.rank='美人';state.protagonist.rankEpithet='容';sceneNpcSpeech('周选侍','小主，你坐。')"),/容美人，你坐/);
+  assert.match(run("state.protagonist.rank='美人';state.protagonist.rankEpithet='容';sceneNpcSpeech('周选侍','小主，你坐。')"),/小主，你坐/);
 });
 
 test('称谓按现位号、双方尊卑和亲疏给出可直接说的话',()=>{
@@ -70,7 +70,7 @@ test('称谓按现位号、双方尊卑和亲疏给出可直接说的话',()=>{
   run("state.protagonist.rank='嫔';state.protagonist.rankEpithet='容'");
   assert.equal(run("sceneAddress('周蘅').callMe"),'容嫔娘娘');
   assert.equal(run("sceneAddress('周蘅')['对方自称']"),'嫔妾');
-  assert.equal(run("sceneNpcSpeech('周蘅','小主，请坐。')"),'容嫔娘娘，请坐。');
+  assert.equal(run("sceneNpcSpeech('周蘅','小主，请坐。')"),'小主，请坐。');
   assert.equal(run("sceneAddress('春桃').callMe"),'娘娘');
   run("state.protagonist.rank='正九品 采女';state.protagonist.rankEpithet='';state.courtTable=defaultCourtTable();state.courtTable.正九品.names=['奉花','采女'];state.courtRankChoice={grade:'正九品',name:'奉花'}");
   assert.equal(run("sceneAddress('周蘅').callMe"),'李奉花');
@@ -158,4 +158,27 @@ test('本旬关系结算按稳定人物键算差值，晋降位后展示当前�
  assert.doesNotMatch(sum,/关系·王贵妃/);
  assert.match(run('refundSummary(state,before).join(" ")'),/关系·王贵妃 -4/);
  assert.equal(run("Object.keys(state.relationships).includes('王贵妃')"),true);
+});
+
+
+test('从四品高贵人与官女子，按真实品阶双向称谓；宫人仍称小主',()=>{
+  const {run}=fixture();
+  run(`state.protagonist={name:'岑清妍',rank:'从九品官女子'};
+    state.courtTable=defaultCourtTable();[state.courtTable.从四品.names,state.courtTable.正五品.names]=[state.courtTable.正五品.names,state.courtTable.从四品.names];
+    state.npcs.高嫔={name:'高嫔',realName:'高玉宁',rank:'从四品嫔',known:true};`);
+  assert.equal(run("sceneAddress('高嫔').callMe"),'岑官女子');
+  assert.equal(run("sceneAddress('高嫔').iCall"),'高贵人娘娘');
+  assert.equal(run("sceneAddress('高嫔')['对方自称']"),'本宫');
+  assert.equal(run("sceneAddress('高嫔').mySelf"),'嫔妾');
+  assert.equal(run("sceneAddress('高嫔').双方品级.对方位次"),'高于玩家');
+  assert.equal(run("sceneAddress('春桃').callMe"),'小主');
+  assert.match(run("addressBrief(state,'高嫔',true)"),/对方称主控：岑官女子.*主控称对方：高贵人娘娘/);
+  assert.match(run("sceneRules(false)"),/妃嫔相互称呼不使用「小主」/);
+  assert.equal(run("addressGrade('从四品贵人')"),'从四品');
+  assert.equal(run("consortSelfPeer('从四品贵人')"),'本宫');
+  assert.equal(run("consortHonorific('正五品嫔')"),'小主');
+  run("state.protagonist.rank='从四品嫔';state.npcs.周选侍.rank='从四品嫔'");
+  assert.equal(run("sceneAddress('周选侍').双方品级.对方位次"),'同品');
+  assert.equal(run("sceneAddress('周选侍')['对方自称']"),'本宫');
+  assert.equal(run("sceneAddress('春桃').callMe"),'娘娘');
 });
